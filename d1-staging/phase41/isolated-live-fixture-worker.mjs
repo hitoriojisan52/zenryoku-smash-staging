@@ -10,7 +10,7 @@ export const OWNER_MARKER='ZENRYOKU_P41_EPHEMERAL_NATIVE_20261122';
 const hex = bytes => [...bytes].map(x=>x.toString(16).padStart(2,'0')).join('');
 const denied=(status,error)=>new Response(JSON.stringify({error}),{
   status,headers:{'content-type':'application/json','cache-control':'no-store',
-    'x-content-type-options':'nosniff','referrer-policy':'no-referrer'}
+    'x-content-type-options':'nosniff','referrer-policy':'no-referrer','x-p41-owner-marker':OWNER_MARKER}
 });
 function equal(a,b){
   if(typeof a!=='string'||typeof b!=='string'||a.length!==b.length)return false;
