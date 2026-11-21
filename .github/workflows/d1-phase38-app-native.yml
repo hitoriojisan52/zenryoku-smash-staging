@@ -1,0 +1,38 @@
+name: D1 phase38 app-native schema (offline only)
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'd1-staging/phase38/**'
+      - 'tests/check-d1-phase38-*'
+      - '.github/workflows/d1-phase38-app-native.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  phase38-offline-safety:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate existing 20-table D1 skeleton on fabricated SQLite
+        run: python3 tests/check-d1-business-schema.py
+      - name: Validate phase38 app-native candidate without remote D1 writes
+        run: python3 tests/check-d1-phase38-app-native-sqlite.py
+      - name: Check all 47 real routes, 20-table mapping and no live cutover
+        run: node tests/check-d1-phase38-route-contract.cjs
+      - name: Guard existing 47-route GAS_ONLY contract
+        run: node tests/check-d1-phase5-route-parity.cjs
+      - name: Guard ledger strict confirmation order and balance
+        run: node tests/check-stage-ledger-confirm-order-v1651.cjs
+      - name: Guard schedule publishing and deleting
+        run: node tests/check-stage-schedule-v1638.cjs
+      - name: Guard member withdrawal and rejoining
+        run: node tests/check-stage-withdraw-rejoin-v1653.cjs
+      - name: Guard match revision and creation behavior
+        run: node tests/check-stage-match-create-v1639a.cjs
+      - name: Guard finance permission and balance
+        run: node tests/check-stage-finance-guard-v1672.cjs
