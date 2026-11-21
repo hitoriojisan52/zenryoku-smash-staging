@@ -1518,3 +1518,11 @@
 - 前工程までの47 GAS_ONLY、元Googleの移行ゼロ、opening日付/金額のユーザー明示、LINE本人認証・権限/最終管理者、操作ID/監査/CASを維持。Phase39は`d1-staging/migrations`と`cloudflare-worker/worker.js`に変更がないため、CI/Pages/Workerの成功は新D1 APIが外部から動く証拠ではない。
 - 進行中の他PR #42/#96/#100/#102は独立保持。Issue #219 は実Cloudflare staging D1・バックアップ/復元・初期化画面など未完了を残すため閉じない。
 - [ACTIVE_TASK.md](ACTIVE_TASK.md) に短い最新状態を保存。次の工程はまず独立D1のバックアップ/restore・Cloudflare binding/rollback/安全な架空テスターの実演習を設計。現在のユーザー作業はなし。本番変更は都度事前承認。
+
+## 146. 第40工程：独立D1バックアップ・復元の架空実接続準備（2026/11/22）
+
+- **GitHub起点の実測**：main `ec58d5aa9d830fdea55ab6cbebc4c8fac63cc231`、Issue #219。Phase39統合済み。未統合PR #42/#96/#100/#102の保護と現47 GAS_ONLYを再確認した。
+- **作業ブランチ**：`feature/d1-phase40-synthetic-backup-restore-20261122`。第40工程の新スクリプト、PR offline専用/検証main remote専用のGitHub Actions、復旧設計・No-Goを記録した。
+- **独立環境の方式**：初期D1（業務20表0行）とPhase14で生成した架空fixture D1の2DBを厳密に照合。前者READ ONLY、後者の追加probe表に架空2行だけ書く。Cloudflare実exportはprobe表限定、別名新設の一時D1だけにrestore、二重CASと不正batch rollbackを実測し、一時DBだけ識別・削除する。既存本番/GAS/Worker/LINE/実会計/管理者/旧Google/Phase39実SQLに触れない。
+- **区別**：今節作成時はPR CI、検証用main統合、Cloudflare remote export/restore、Worker native D1 bindingの本工程再試験、Pages/Worker Builds、LINE実機、本番は**すべて未確認**。正常時と異常時の実測だけを後で追記し、途中のエラーなら停止。実験用SQLはrunner一時保管のみで長期バックアップの完成としない。
+- **次**：PR CIを確認して修正→検証用mainに安全な成果を保存→実D1失敗時は再実行せず対象・ログを調査→別独立fixture Workerのnative batch実測と初期管理者/残高画面・実LINE本人認証を次の小タスクに分割。旧Sheetsの移行0件・本番反映別承認を維持。
