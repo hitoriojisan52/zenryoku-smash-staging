@@ -53,6 +53,7 @@ reject("INSERT INTO phase34_source_schedule_trace VALUES (?,?,?,?,?)",
        ("PR-OTHER-0001","練習日程マスタ",5,0,"BATCH-FICTION"))
 reject("INSERT INTO phase34_source_schedule_trace VALUES (?,?,?,?,?)",
        ("PR-FICTION-0002","フォームの回答",4,0,"BATCH-FICTION"))
+db.rollback()  # integrity errors left an implicit transaction open
 
 # A fake server-controlled manual publication, simulated only after
 # server-side review gates in the JS prototype were satisfied. This SQL
@@ -92,6 +93,7 @@ reject("INSERT INTO phase34_publish_audit(operation_id,practice_id,"
        "from_enabled,to_enabled,confirmed_for_go_live) VALUES (?,?,?,?,?,?,?,?)",
        ("OP-FICTION-0002","PR-FICTION-0001","M-FICTION-ADMIN",
         "RV-FICTION-0001","2099-01-01T00:00:00+09:00",0,1,1))
+db.rollback()  # retain earlier committed publish but close the failed write tx
 
 # Model a replay attempt in a transaction. An audit failure must mean
 # NO publish and no mutation to any other practice (rollback).
