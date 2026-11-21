@@ -1,0 +1,54 @@
+name: D1 Phase34 manual practice publication after reviewed cutover offline
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'd1-staging/analysis/phase34-*'
+      - 'tests/check-d1-phase34-*'
+      - '.github/workflows/d1-phase34-manual-schedule-publish-offline.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'd1-staging/analysis/phase34-*'
+      - 'tests/check-d1-phase34-*'
+      - '.github/workflows/d1-phase34-manual-schedule-publish-offline.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  frozen-original-G-and-manual-publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Test initial all-disabled schedule and strict manual-admin publication guard
+        run: |
+          node --check d1-staging/analysis/phase34-manual-publish-gate-offline.mjs
+          node tests/check-d1-phase34-manual-publish-gate-offline.mjs
+      - name: Fictional SQLite exercise of separate immutable G and atomic audit rollback
+        run: |
+          python3 tests/check-d1-phase34-schedule-provenance-sqlite-offline.py
+      - name: Preserve legacy GAS confirm/order and no live access
+        run: |
+          node tests/check-stage-ledger-confirm-order-v1651.cjs
+          python3 - <<'PY'
+          from pathlib import Path
+          src=Path('d1-staging/analysis/phase34-manual-publish-gate-offline.mjs').read_text()
+          sql=Path('d1-staging/analysis/phase34-original-g-and-manual-publish-offline.sql').read_text()
+          assert not any(x in src for x in ['fetch(', 'process.env', 'wrangler', 'D1Database',
+                                           'googleapis','https://','http://'])
+          assert 'importInitiallyEnabled:false' in src
+          assert 'preserveOriginalG:true' in src
+          assert 'autoPublish:false' in src
+          assert 'productionCutoverAuthorized:false' in src
+          assert 'actualCloudflareD1WriteAuthorized:false' in src
+          assert 'enabled=0' in sql
+          assert 'SOURCE_G_IMMUTABLE' in sql
+          assert 'NOT a Cloudflare D1 migration' in sql
+          print('PHASE34_NO_LIVE_MIGRATION_PASS')
+          PY
