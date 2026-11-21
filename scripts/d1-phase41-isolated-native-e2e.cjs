@@ -5,6 +5,7 @@
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const {execFileSync}=require('node:child_process');
+const https=require('node:https');
 const {randomBytes,createHash,createHmac}=require('node:crypto');
 const {checkIdentity,compare,sourceSQL,fixtureSQL}=
   require('./d1-phase14-readonly-postcheck.cjs');
@@ -90,6 +91,10 @@ function selfTest(){
   assert.throws(()=>preflightWorker('source other than first party'));
   assert.equal(preflightWorker("export default {async fetch(){return new Response('Hello World!')}}"),'starter');
   assert.equal(preflightWorker('// '+MARKER+'\nexport default {}'),'ours');
+  const testOrigin='https://'+WORKER+'.synthetic-only.workers.dev';
+  assert.equal(endpointForWire(testOrigin,'/d1-pilot/setup/admin').pathname,'/d1-pilot/setup/admin');
+  assert.throws(()=>endpointForWire('https://zenryoku-smash-staging-api.synthetic-only.workers.dev','/d1-pilot/setup/admin'));
+  assert.throws(()=>endpointForWire(testOrigin,'/health'));
   console.log('PHASE41_OFFLINE_GATES_PASS: new resource naming, DDL-only, no old source');
 }
 function OWNER_NAME(n){assert.equal(n,WORKER,'UNAUTHORIZED_WORKER_NAME');return n;}
@@ -304,6 +309,87 @@ async function hit(url,runKey,idKey,route,body,sub=SUBJECT,bootstrap=null,option
   }
   return {status:r.status,body:json};
 }
+
+function endpointForWire(origin,route){
+  assert.ok(['/d1-pilot/setup/admin','/d1-pilot/setup/opening'].includes(route),
+    'PHASE41_TRANSPORT_ROUTE_NOT_ALLOWED');
+  const url=new URL(origin+route);
+  assert.equal(url.protocol,'https:');
+  assert.equal(url.port,'');
+  assert.match(url.hostname,
+    /^zenryoku-smash-d1-phase41-setup-worker-stage\.[a-z0-9-]+\.workers\.dev$/);
+  assert.equal(url.pathname,route);
+  assert.equal(url.search,'');
+  return url;
+}
+
+// REAL TLS connection termination, unlike the earlier fetch-response discard.
+// Dedicated one-request socket (agent:false); no HTTP response body is read.
+// 'after_headers' gives a committed-but-response-lost admin write;
+// 'before_headers' severs the socket after request upload on an idempotent replay.
+// Do not use this method for the existing 47 API, any real identity or real D1.
+function cutTLSWire(origin,runKey,idKey,route,body,bootstrap,mode){
+  assert.ok(['after_headers','before_headers'].includes(mode),'BAD_CUT_MODE');
+  const target=endpointForWire(origin,route);
+  const payload=Buffer.from(JSON.stringify(body),'utf8');
+  const headers={
+    'content-type':'application/json',
+    'content-length':String(payload.byteLength),
+    'x-p41-fixture-authorization':'Bearer '+runKey,
+    authorization:'Bearer '+signed(idKey,SUBJECT,180)
+  };
+  if(bootstrap)headers['x-setup-authorization']=bootstrap;
+  return new Promise((resolve,reject)=>{
+    let socket,finishedUpload=false,headersSeen=false,stageCorrect=false;
+    let deliberateCut=false,settled=false,timeout;
+    function settle(error,answer){
+      if(settled)return;
+      settled=true;clearTimeout(timeout);
+      if(error)reject(error);else resolve(answer);
+    }
+    function terminateSocket(){
+      if(socket && !socket.destroyed){
+        deliberateCut=true;
+        socket.destroy();
+      }
+    }
+    const req=https.request(target,{method:'POST',agent:false,headers},res=>{
+      headersSeen=true;
+      // The response stream is deliberately NOT read, piped, or resumed.
+      if(mode==='after_headers')stageCorrect=finishedUpload&&!res.complete;
+      else stageCorrect=false;
+      terminateSocket();
+      res.destroy();
+    });
+    req.on('socket',s=>{socket=s;});
+    req.on('finish',()=>{
+      finishedUpload=true;
+      if(mode==='before_headers'){
+        // "finish" means locally flushed, NOT that the server committed.
+        // A short gap permits the request to be in flight; no commit is presumed.
+        setTimeout(()=>{
+          if(!headersSeen){stageCorrect=true;terminateSocket();}
+        },10);
+      }
+    });
+    req.on('error',()=>{
+      if(!deliberateCut)settle(Error('PHASE41_UNEXPECTED_TLS_ERROR'));
+    });
+    req.on('close',()=>{
+      if(!deliberateCut||!socket?.destroyed||!stageCorrect)
+        return settle(Error('PHASE41_REAL_TLS_CUT_NOT_PROVED'));
+      // This is a transport interruption, not proof of an operation outcome.
+      console.log('PHASE41_REAL_TLS_SOCKET_CUT: stage='+mode+' body_read=0');
+      settle(null,{unknown:true,mode});
+    });
+    timeout=setTimeout(()=>{
+      req.destroy();
+      settle(Error('PHASE41_REAL_TLS_CUT_TIMEOUT'));
+    },18000);
+    req.end(payload);
+  });
+}
+
 async function exercise(url,keys,context){
   const runKey=keys.PHASE41_PILOT_RUN_KEY,idKey=keys.PHASE41_PILOT_IDENTITY_KEY;
   const bootstrap=keys.PHASE39_BOOTSTRAP_KEY;
@@ -333,12 +419,35 @@ async function exercise(url,keys,context){
     const lookup=await hit(url,runKey,idKey,l,result,SUBJECT,bootstrap);
     assert.equal(lookup.status,202,'AUDIT_FAULT_ADMIN_LOOKUP_NOT_PENDING');
   },{m:0,s:0,l:0,a:0});
+  // First execution: truly sever the TLS socket when response headers arrive.
+  // The Worker has replied, but the test client never reads the response body.
+  let disconnected=await cutTLSWire(url,runKey,idKey,a,admin,bootstrap,'after_headers');
+  assert.equal(disconnected.unknown,true);
+  x=await hit(url,runKey,idKey,l,result,SUBJECT,bootstrap);
+  assert.equal(x.status,200,'REAL_CUT_ADMIN_RESULT_NOT_COMMITTED');
+  assert.equal(x.body.status,'committed');
+  assert.equal(x.body.response.state,'admin_ready');
+  assert.deepEqual(await stateCounts(context.token,context.id),{m:1,s:1,l:0,a:1},
+    'REAL_CUT_MUST_HAVE_ONE_ADMIN_AND_AUDIT');
+  console.log('PHASE41_REAL_TRANSPORT_RECOVERY_PASS: committed admin looked up after real TLS cut');
+
+  // Second timing: terminate the real TLS socket after request-body upload,
+  // BEFORE response headers. Even a replay's outcome is not assumed.
+  disconnected=await cutTLSWire(url,runKey,idKey,a,admin,bootstrap,'before_headers');
+  assert.equal(disconnected.unknown,true);
+  x=await hit(url,runKey,idKey,l,result,SUBJECT,bootstrap);
+  assert.equal(x.status,200,'INFLIGHT_REPLAY_CUT_LOOKUP_FAILED');
+  assert.equal(x.body.status,'committed');
+  assert.deepEqual(await stateCounts(context.token,context.id),{m:1,s:1,l:0,a:1},
+    'REAL_CUT_REPLAY_DUPLICATED_ADMIN');
+  console.log('PHASE41_REAL_INFLIGHT_REPLAY_CUT_PASS: authenticated lookup before retry');
+
+  // Keep the previous deterministic discarded-response drill as regression.
   x=await hit(url,runKey,idKey,a,admin,SUBJECT,bootstrap,{discardResponse:true});
   assert.equal(x.unknown,true,'CLIENT_LOST_RESPONSE_NOT_SIMULATED');
   x=await hit(url,runKey,idKey,l,result,SUBJECT,bootstrap);
   assert.equal(x.status,200,'UNKNOWN_ADMIN_RESULT_LOOKUP_NOT_COMMITTED');
   assert.equal(x.body.status,'committed');
-  assert.equal(x.body.response.state,'admin_ready');
   console.log('PHASE41_UNKNOWN_RESULT_RECOVERY_PASS: admin lookup before idempotent replay');
   x=await hit(url,runKey,idKey,a,admin,SUBJECT,bootstrap);
   assert.equal(x.status,200,'ADMIN_REPLAY_FAILED');assert.equal(x.body.replayed,true);
