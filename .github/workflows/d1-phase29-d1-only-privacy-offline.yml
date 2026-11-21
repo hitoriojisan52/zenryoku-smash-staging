@@ -1,0 +1,59 @@
+name: D1 Phase29 approved D1-only privacy exception offline
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'd1-staging/analysis/phase29-*'
+      - 'tests/check-d1-phase29-*'
+      - '.github/workflows/d1-phase29-d1-only-privacy-offline.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'd1-staging/analysis/phase29-*'
+      - 'tests/check-d1-phase29-*'
+      - '.github/workflows/d1-phase29-d1-only-privacy-offline.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  d1-only-scope:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Reject false full-erasure across Google/backups in a fictional model
+        run: |
+          node --check d1-staging/analysis/phase29-d1-only-scope-guard.mjs
+          node tests/check-d1-phase29-d1-only-scope-guard.mjs
+          python3 tests/check-d1-phase29-d1-only-status-offline.py
+      - name: No network, no actual migration, no external data writes
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import ast
+          root=Path('tests/check-d1-phase29-d1-only-status-offline.py')
+          tree=ast.parse(root.read_text())
+          banned={'requests','httpx','urllib','socket','subprocess',
+                  'googleapiclient','cloudflare','wrangler','boto3'}
+          for n in ast.walk(tree):
+            if isinstance(n,ast.Import):
+              assert not ({a.name.split('.')[0] for a in n.names} & banned)
+            if isinstance(n,ast.ImportFrom) and n.module:
+              assert n.module.split('.')[0] not in banned
+          sql=Path('d1-staging/analysis/phase29-d1-only-case-status-offline.sql').read_text().lower()
+          js=Path('d1-staging/analysis/phase29-d1-only-scope-guard.mjs').read_text()
+          assert not any(x in sql for x in ['attach database','drop table',
+                  'create table ledger_rows','create table practices',
+                  'create table attendances','d1database'])
+          assert not any(x in js for x in ['fetch(', 'process.env',
+                  'wrangler', 'D1Database','googleapis', 'https://','http://'])
+          assert 'google_original_status' in sql and 'backup_status' in sql
+          assert 'D1_SELECTED_ROWS_APPLIED_OTHER_STORES_UNRESOLVED' in sql
+          assert 'overallDeletionComplete: false' in js
+          print('PHASE29_D1_ONLY_NONLIVE_SCOPE_GUARD_PASS')
+          PY
