@@ -1,3 +1,11 @@
+## 第37工程の検証済みチェックポイント（2026/11/22）：新D1「旧Sheet非移行」方針を検証用mainへ保存
+
+- **確定仕様（最優先）**：[新アプリ中心・スプレッドシート既存データ移行ゼロ](D1_APPROVED_FRESH_START_APP_NATIVE_POLICY.md)。従来13シート（収支・日程含む）と旧フォーム/別シートは移行・DB設計根拠から完全除外。公開前に新アプリ画面から収支・練習日程・初期残高等を新規登録。**旧列のH/I/B、旧日程G、旧openingの照合・確認待ちは終了**。
+- **GitHub保存実証**：[PR #216](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/216) を**PR上の3種類CIが全てsuccess**（[D1 schema #44940047123](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44940047123)、[仕様/新チャット #44940047179](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44940047179)、[継続性 #44940047188](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44940047188)）確認後、**検証用main `6af50da195d4859cb0eafbd02a66ad34f055364d`にsquash統合**、新確定仕様/README/移行計画/旧仕様の撤回案内/SESSION_HANDOFFを再取得確認済み。
+- **旧残件整理**：旧[Draft PR #214](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/214)は**マージせずclosed**、旧[Issue #205](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/205)は**superseded/not_plannedでclosed**。それぞれコメントに旧方針撤回を記録。別機能の未統合PR #42/#96/#100/#102はそのまま。
+- **環境別**：第37工程の変更は**設計/ドキュメントのみ**。GASデプロイ対象のソース/設定、Worker/LIFF/UIコード、D1 migrations、実Google原本、D1業務データと**本番は不変更**。当該統合後のmain Pages/Worker Buildsの新しい結果、LINE実機/会計E2Eは**未確認**（PRのCI successと区別）。
+- **次作業**：[Issue #215・第38工程](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/215)で**新アプリ47 API/画面とD1既存20表・インデックスを再評価**し、認証・権限・CAS/冪等・残高/確定順・試合・初期管理者/初期残高/日程/収支の新規登録設計を進める。完全架空データで検証。**本番反映・実データの登録は別途ユーザーの事前承認**。
+
 ## 第37工程（2026/11/22）：ユーザー確定・旧13シート非移行／新アプリロジック中心のD1新規構築へ転換
 
 - **最新のユーザー決定・最優先**：旧「全力☆スマッシュ 運用管理ツール」13シート（`全体収支管理表`・`練習日程マスタ`含む）、旧フォーム・旧3シート、検証用21シート等の**業務データをD1へ一切移行しない**。データは公開前にユーザーが**新アプリ画面から新規登録**する。D1スキーマ・Workerは**開発中の新アプリの確定業務ロジック基準**。旧数式/列・旧B/H/I・旧G出典保存・旧opening技術日付・旧会計値パリティ調査は**現在の承認待ちから削除**。[最新確定仕様](D1_APPROVED_FRESH_START_APP_NATIVE_POLICY.md)。
