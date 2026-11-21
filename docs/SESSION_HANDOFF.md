@@ -1635,3 +1635,12 @@
 - 実Cloudflare export→別新規restore D1で業務状態を完全一致確認。バックアップSQL SHA256 `b8bc9f8b9fc4cf004fad60e1d8d87f0e8fe2f15f1e77a66242406dc924b9c8c2`。Workerを無効化し、前回失敗を踏まえた `wrangler secret bulk` 追加削除で一時5 Secretが残存0と再GET確認。新D1 `zenryoku-smash-p41-44955648753-db` と `zenryoku-smash-p41-44955648753-restore` を両方UUID/名前照合して削除。`PHASE41_ALL_RESOURCES_CLEANED` まで実ログが揃い、元2 D1だけに戻ってread-only元状態チェックを再通過。Pages [#44955648081](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44955648081) success、既存Workers Builds/GAS/LIFF実機はこの修正で変更・再検証なし。
 - 重要：実HTTPは完全架空HMACサブジェクト＋別Bearerであり、**実LINE ID token認証試験ではない**。実D1正常経路audit原子保存は照合できたが、**故意にaudit側だけ失敗させるrollback故障注入のlive試験／通信途絶後のリアル復旧／期限切れのlive拒否／長期バックアップ手順と本番復旧／実機**は未完了。オフラインの関連ケース合格とliveの合格範囲を混同しない。
 - **残件の次小タスク**：Issue #227/#219を維持し、他環境へ変更しない独立した監査書込失敗のnative batch rollback試験、結果不明の通信タイミングと期限切れのテスト、長期バックアップ要件レビューを小PR単位で設計。旧Sheets移送0、既存47 GAS_ONLY、本番/実会員/実額登録別承認、未統合PR #42/#96/#100/#102保護。
+
+
+## 161. 第41工程残件：native監査故障注入・結果不明時照合・架空期限切れ（2026/11/22、候補）
+
+- 起点は[第160節の実native E2E成功](#160-第41工程実cloudflare架空native-e2e成功後片付け完了20261122)、[PR #240](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/240) 統合main `5b49aaf4e0649717fb58a8f81afdff92e62ac37c`。PR #239/#240 merged、Issue #219/#227 open、未統合 #42/#96/#100/#102維持。
+- `test/d1-phase41-audit-fault-unknown-expiry-20261122`：`scripts/d1-phase41-isolated-native-e2e.cjs` だけ実行ロジックを拡張。所有権/DB UUIDを検証した**実行毎の新規D1**に対象operationIdだけの監査INSERT強制ABORTトリガーを一時設置。Phase39 `db.batch()` のadmin 3行とopening 3行について、409 resultUnknown＋本人照合202＋業務/状態/監査全件rollbackを照合し、トリガーを削除。以降は同IDの安全な再試行、CAS、最終スナップショットと別新D1 restoreを既存条件で検査する。
+- クライアントが初期admin成功レスポンスを**意図的に破棄**した扱いで、再送前のoperationId照合200→同一内容の冪等再送200を確認。架空HMAC期限切れトークンの各操作401を加える。意図的レスポンス破棄は**実ネットワーク断の検証ではない**。実LINE署名検証・長期バックアップ/RPO/RTO/暗号化は引き続き別タスク。
+- **現時点の合格未確認**：作業PR、CI、main native Cloudflareはこの候補を作成する時点では未実施。実run後に `PHASE41_AUDIT_NATIVE_ROLLBACK_PASS`（admin/opening各1回）、`PHASE41_UNKNOWN_RESULT_RECOVERY_PASS`、元のE2E/backup/Secret0/newDB削除/元2D1保全のログ・ジョブ・Pagesを個別照合して更新する。失敗時はNo-Go、実データ・本番には触れない。
+- 旧Sheets移送ゼロ、47 API GAS_ONLY、実ユーザー・実残高・本番別承認、独立fixture Workerのみ・PR段階はオフラインの原則を保持。
