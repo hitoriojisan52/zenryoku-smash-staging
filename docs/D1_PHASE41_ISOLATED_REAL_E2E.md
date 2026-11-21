@@ -48,3 +48,10 @@ Cloudflare公式 [Workers Secrets](https://developers.cloudflare.com/workers/con
 - 検証main `010a2d38e758ad24c372cd715e3b1f491e51948a` の[実Cloudflare #44955019207](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44955019207)は専用Worker/新DB作成まで進んだが `HTTP_REAL_NATIVE_E2E` で停止、元native cleanupも失敗。新D11件の削除ログあり、Phase39/41およびexport/restore成功とは判定しない。
 - 既存47 API等を一切使わない独立緊急Worker復旧[PR #238](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/238)・[live #44955367034](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44955367034) では、無効化+JSON null deployは成功したが**Secretが5件残った**。追加の `wrangler secret bulk` により0件となり、専用Workerのdisabledソースを再取得して成功を確認。
 - これを元native試験の必須後片付けへ反映。必ずdisabled deploy後にSecret名一覧を確認して、既知5件だけなら追加bulk null削除を実施。最終0件とdisabled Worker実コードをGET照合する。原因切り分けの実HTTPログは**合成リクエストのケース番号＋HTTP数字だけ**に限定し、本文・URL・認証ヘッダ・実利用者を記録しない。再試行の成功可否は新runの実ログで判定。
+
+
+## 第41工程残件：故障注入と結果不明・期限切れの安全試験候補（2026/11/22）
+
+- `test/d1-phase41-audit-fault-unknown-expiry-20261122` の独立 native テストは**新規実行IDごとの破棄可能D1**だけに `operation_audit` 一時ABORT triggerを設置し、admin/openingのD1 `batch()` 全体がrollbackすることを直読で証明する。triggerは次の正常操作前に必ず削除。元2D1にSQL/triggerを適用せず既存47 API/Workerを変更しない。
+- 実行ログは架空リクエストケース番号＋HTTP数字、結果マーカーだけを出力し、opId・token・本文・個人情報を出さない。期限制約は短命な架空署名でのみ試し、**実LINE ID tokenの有効期限検証ではない**。クライアント側でHTTP応答を無視してoperationId照合する結果不明ドリルは実物理回線断とは区別する。
+- 判定はPR offline→検証mainで明示gate後live→audit故障2件／復旧／期限切れ／バックアップ復元／無効Workerと5 Secret削除／一時D1 2件削除／元2D1保全を実測するまで**未完了**。異常時に再試験を連打せず先にcleanup。Issue #219/#227継続、実利用者/実金額/本番/旧Sheetsは禁止。
