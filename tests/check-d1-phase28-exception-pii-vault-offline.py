@@ -47,7 +47,7 @@ for snapshot,row,cells in records:
     db.execute(
         "INSERT INTO phase28_synthetic_private_vault "
         "(snapshot_id,source_row_number,displayed_cells_json) VALUES(?,?,?)",
-        (snapshot,row,json.dumps(cells,separators=(',',':')))
+        (snapshot,row,json.dumps(cells,ensure_ascii=False,separators=(',',':')))
     )
 db.commit()
 
@@ -90,6 +90,7 @@ forbidden(
     "VALUES ('SYNTHETIC-INVALID',2,'historical-3-tabs-readonly','2099',7)"
 )
 assert payload("SYNTHETIC-A001",2)[0]=="original"
+db.rollback()  # failed DML may still open a sqlite3 implicit transaction
 
 def approve_case(case_id,action,targets,audit_id,actor="MEMBER-FICTIONAL-ADMIN1"):
     db.execute(
@@ -123,7 +124,7 @@ def change(snapshot,row,action,case):
         "SET privacy_state=?,displayed_cells_json=?,last_case_id=?,version=? "
         "WHERE snapshot_id=? AND source_row_number=?",
         (("masked" if action=="mask" else "erased"),
-         json.dumps(newcells,separators=(',',':')) if newcells is not None else None,
+         json.dumps(newcells,ensure_ascii=False,separators=(',',':')) if newcells is not None else None,
          case,version+1,snapshot,row)
     )
 
@@ -167,11 +168,13 @@ forbidden(
     "WHERE snapshot_id='SYNTHETIC-A001' AND source_row_number=2",
     (json.dumps(records[0][2]),)
 )
+
 forbidden(
     "UPDATE phase28_synthetic_private_vault "
     "SET last_case_id='CASE-SYNTHETIC-ERASE1',version=version+1 "
     "WHERE snapshot_id='SYNTHETIC-A001' AND source_row_number=2"
 )
+db.rollback()
 
 # A case that names a *different* target can't modify a non-target record,
 # even if that record has the same email.
