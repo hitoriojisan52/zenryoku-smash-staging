@@ -368,10 +368,13 @@ function endpointForWire(origin,route){
 // 'after_headers' gives a committed-but-response-lost admin write;
 // 'before_headers' severs the socket after request upload on an idempotent replay.
 // Do not use this method for the existing 47 API, any real identity or real D1.
-function cutTLSWire(origin,runKey,idKey,route,body,bootstrap,mode,hold=false){
+function cutTLSWire(origin,runKey,idKey,route,body,bootstrap,mode,hold=false,arrivedProof=null){
   assert.ok(['after_headers','before_headers'].includes(mode),'BAD_CUT_MODE');
-  if(hold)assert.ok(mode==='before_headers'&&route==='/d1-pilot/setup/opening',
-    'HOLD_IS_DISPOSABLE_FIRST_OPENING_ONLY');
+  if(hold){
+    assert.ok(mode==='before_headers'&&route==='/d1-pilot/setup/opening',
+      'HOLD_IS_DISPOSABLE_FIRST_OPENING_ONLY');
+    assert.equal(typeof arrivedProof,'function','ARRIVAL_PROOF_REQUIRED_BEFORE_CUT');
+  }
   const target=endpointForWire(origin,route);
   const payload=Buffer.from(JSON.stringify(body),'utf8');
   const headers={
@@ -408,11 +411,26 @@ function cutTLSWire(origin,runKey,idKey,route,body,bootstrap,mode,hold=false){
     req.on('finish',()=>{
       finishedUpload=true;
       if(mode==='before_headers'){
-        // "finish" means locally flushed, NOT that the server committed.
-        // A short gap permits the request to be in flight; no commit is presumed.
-        setTimeout(()=>{
-          if(!headersSeen){stageCorrect=true;terminateSocket();}
-        },10);
+        if(hold){
+          // A local write finish is NOT evidence the Worker received a POST.
+          // Keep TLS connected while a separate, read-only D1 call confirms
+          // the first, uncommitted operation reached the fixture's hold gate.
+          // Only THEN sever this original TLS socket, still before headers.
+          Promise.resolve().then(arrivedProof).then(()=>{
+            if(!headersSeen && !deliberateCut){
+              stageCorrect=true;
+              terminateSocket();
+            } else settle(Error('PHASE41_ARRIVAL_BEFORE_HEADERS_NOT_PROVED'));
+          }).catch(()=>{
+            settle(Error('PHASE41_SYNTHETIC_ARRIVAL_NOT_PROVED'));
+            req.destroy();
+          });
+        } else {
+          // Original idempotent replay cut is unchanged.
+          setTimeout(()=>{
+            if(!headersSeen){stageCorrect=true;terminateSocket();}
+          },10);
+        }
       }
     });
     req.on('error',()=>{
@@ -519,6 +537,8 @@ async function exercise(url,keys,context){
   x=await hit(url,runKey,idKey,o,{...payload,operationId:openingA},SUBJECT,null,{expiredToken:true});
   assert.equal(x.status,401,'EXPIRED_OPENING_TOKEN_ALLOWED');
   // Both are FIRST, not-yet-committed opening writes, not idempotent replays.
+  // A prior run demonstrated that destroying TLS only 10ms after local upload
+  // could drop a request before Cloudflare ever receives it; do not repeat it.
   // The synthetic Worker first acknowledges receipt in a separate test table,
   // then keeps the real Phase39 batch suspended via waitUntil after actual TLS
   // sockets are destroyed before either response headers or body arrive.
@@ -526,11 +546,16 @@ async function exercise(url,keys,context){
   await gateMutation(context,GATE_ARM,openingB);
   for(const op of [openingA,openingB]){
     const cut=await cutTLSWire(url,runKey,idKey,o,{...payload,operationId:op},
-      null,'before_headers',true);
+      null,'before_headers',true,async()=>{
+        const arrived=await awaitGate(context,op,'arrived',1);
+        assert.equal(arrived.released,0,'GATE_RELEASED_BEFORE_TLS_CUT');
+        assert.equal(arrived.finished,0,'ALREADY_COMMITTED_BEFORE_TLS_CUT');
+      });
     assert.equal(cut.unknown,true,'FIRST_WRITE_CUT_MUST_BE_UNKNOWN');
-    const arrived=await awaitGate(context,op,'arrived',1);
-    assert.equal(arrived.released,0);
-    assert.equal(arrived.finished,0);
+    const afterCut=await gateState(context,op);
+    assert.equal(afterCut.arrived,1,'SERVER_ARRIVAL_MUST_BE_PROVED');
+    assert.equal(afterCut.released,0);
+    assert.equal(afterCut.finished,0);
   }
   assert.deepEqual(await stateCounts(context.token,context.id),{m:1,s:1,l:0,a:1},
     'GATED_FIRST_WRITES_MUST_NOT_COMMIT_BEFORE_LOOKUP');
