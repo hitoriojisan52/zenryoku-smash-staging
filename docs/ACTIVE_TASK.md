@@ -1,3 +1,10 @@
+## 第41工程・専用Worker緊急復旧完了／安全診断つき再試験候補（2026/11/22）
+
+- **成功が実証された限定復旧**: [PR #238](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/238)はoffline3系統成功後、検証main `23a7c86d139c7a4e5ac5ef2585c8d109d97b6c67`へ統合。[実Remote #44955367034](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44955367034) completed/success、専用Worker owner GET 200、**5一時Secret→0件**、無効化Workerソース再GET 200、`P41_RECOVERY_DISABLED_WORKER_PASS` と `P41_RECOVERY_SUCCESS` を実ログで確認。D1 API操作なし、既存Workerへの操作なし。
+- **新しい根拠**: 実Remoteで `wrangler deploy --secrets-file` のJSON nullを実行しても5 Secretが残った。その後 `wrangler secret bulk` により0件を確認。前回の `PHASE41_WORKER_DISABLE_FAILED` は主として**残存Secretチェックに落ちた可能性**があるが、元の後片付け内部はエラーを秘匿したため確定原因ではない。
+- **現小タスク**: `fix/d1-phase41-http-status-and-safe-bulk-cleanup-20261122`。元のPhase41 nativeスクリプトに**数値のみのHTTP case/status診断**と、無効化deploy後の残存Secret再照合・`secret bulk` fallback・最終disabled確認を追加。PR offline/CIに合格するまではlive再試験なし。main統合後の新空D1/専用Worker実runでPhase39/41本人/操作ID/CAS/監査、バックアップ復元、Secret0、2一時DB UUID削除、元2DB確認を区別して検証。
+- **まだNo-Go**: Phase39/41本体の実HTTP成功、監査原子性、復元成功、全ライフサイクル合格は一度も確認なし。旧Sheets/Form移行0、47 GAS_ONLY、実LINE本人・実金額・本番未変更/別承認、未統合PR #42/#96/#100/#102保護。
+
 ## 第41工程・緊急No-Go：専用Worker一時Secret片付け失敗（2026/11/22）
 
 - **実験ジョブ**: [#44955019207](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44955019207)（検証main `010a2d38e758ad24c372cd715e3b1f491e51948a`、PR #237統合）。専用GitHub Worker token+flagを使うgate成功、専用Hello World Worker ownership通過、独立の新D1作成とWorker配備まで到達。
