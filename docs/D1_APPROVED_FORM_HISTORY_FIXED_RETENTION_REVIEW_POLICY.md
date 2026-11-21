@@ -1,3 +1,5 @@
+> **【最新ユーザー判断（2026-11-22・第31工程）が優先】** 本書の固定保存期間Aは**ユーザーが全データで固定期限を設けない方針を明示して撤回**。年数や期限起点の再質問は不要。容量制約などで必要になった時に棚卸しする。自動削除はしない。 [新しい確定仕様](D1_APPROVED_REVISED_TRIAL_MIGRATION_AND_RETENTION_POLICY.md)／[移行差分・安全性](D1_PHASE31_REVISED_MIGRATION_SCOPE_AND_RETENTION.md)。以下は**当時の設計/調査履歴**であり、最新の移行指示や保存期限の判断に使用しない。
+
 # 確定仕様：D1フォーム原回答履歴は保存期間を設け、期限到来時に管理者が個別審査する（ユーザー承認A）
 
 確認日：2026/11/22。前提：[現13シートだけを将来の移行元とする承認](D1_APPROVED_13TAB_FORM_HISTORY_POLICY.md)、[管理者のみ閲覧](D1_APPROVED_FORM_HISTORY_ADMIN_ONLY_POLICY.md)、[PII例外的マスク/削除設計](D1_APPROVED_FORM_HISTORY_PRIVACY_EXCEPTION_POLICY.md)、[例外処理対象はD1限定B](D1_APPROVED_D1_ONLY_HISTORY_ERASURE_SCOPE_POLICY.md)。
