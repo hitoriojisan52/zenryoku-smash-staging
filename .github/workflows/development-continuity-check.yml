@@ -1,0 +1,26 @@
+name: Development continuity / checkpoint
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  continuity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Record PR changes
+        if: github.event_name == 'pull_request'
+        run: git diff --name-only origin/main...HEAD > "$RUNNER_TEMP/changed-files.txt"
+      - name: Verify durable checkpoint contract
+        env:
+          CHANGE_LIST_FILE: ${{ runner.temp }}/changed-files.txt
+        run: node tests/check-development-continuity.cjs

@@ -1,0 +1,51 @@
+#!/usr/bin/env node
+'use strict';
+const fs = require('node:fs');
+const path = require('node:path');
+const assert = require('node:assert/strict');
+const root = path.resolve(__dirname, '..');
+const file = p => fs.readFileSync(path.join(root, p), 'utf8');
+const exists = p => fs.existsSync(path.join(root, p));
+const required = [
+  'docs/ACTIVE_TASK.md',
+  'docs/DEVELOPMENT_CONTINUITY_POLICY.md',
+  'docs/NEW_CHAT_START_PROMPT.md',
+  'docs/SESSION_HANDOFF.md',
+  'docs/SPEC_PRIORITY_POLICY.md',
+  'README.md',
+  '.github/pull_request_template.md',
+  '.github/ISSUE_TEMPLATE/development-task.md'
+];
+for (const p of required) assert.ok(exists(p), 'missing continuity file: ' + p);
+for (const p of ['README.md', 'docs/NEW_CHAT_START_PROMPT.md', 'docs/SESSION_HANDOFF.md']) {
+  const s = file(p);
+  assert.ok(s.includes('ACTIVE_TASK.md'), p + ' must link short current task');
+  assert.ok(s.includes('DEVELOPMENT_CONTINUITY_POLICY.md'), p + ' must link continuity policy');
+}
+const active = file('docs/ACTIVE_TASK.md');
+for (const section of ['## 完了済み', '## 未完了', '## 懸念', '## 作業再開']) {
+  assert.ok(active.includes(section), 'ACTIVE_TASK missing section: ' + section);
+}
+for (const term of ['No-Go', 'ユーザー', 'GitHub', 'main', 'SESSION_HANDOFF.md']) {
+  assert.ok(active.includes(term), 'ACTIVE_TASK missing safety/trace term: ' + term);
+}
+const policy = file('docs/DEVELOPMENT_CONTINUITY_POLICY.md');
+assert.ok(policy.includes('本番') && policy.includes('GitHub Actions') &&
+  policy.includes('SPEC_PRIORITY_POLICY.md'), 'continuity policy must preserve contracts');
+
+// PR scope check: verify code changes have a contemporaneous, committed handoff.
+// CHANGE_LIST_FILE is emitted by the workflow. Standalone local invocation runs static checks.
+const listFile = process.env.CHANGE_LIST_FILE;
+if (listFile && fs.existsSync(listFile)) {
+  const changed = fs.readFileSync(listFile, 'utf8').split(/\r?\n/).filter(Boolean);
+  const isImplementation = p =>
+    /^(gas-staging|cloudflare-worker|d1-staging|scripts|tests)\//.test(p) ||
+    /^(?!docs\/|\.github\/)[^/]+\.(js|mjs|cjs|html|css)$/.test(p) ||
+    /^\.github\/workflows\/.*\.ya?ml$/.test(p);
+  const implementation = changed.some(isImplementation);
+  const updatedHandoff = changed.includes('docs/ACTIVE_TASK.md') ||
+    changed.includes('docs/SESSION_HANDOFF.md');
+  assert.ok(!implementation || updatedHandoff,
+    'Implementation/workflow changes require same-PR docs/ACTIVE_TASK.md or docs/SESSION_HANDOFF.md update');
+}
+console.log('PASS: development continuity links, current state, and PR checkpoint rule');

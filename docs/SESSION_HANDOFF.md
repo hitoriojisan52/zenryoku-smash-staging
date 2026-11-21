@@ -1,5 +1,7 @@
 # 全力☆スマッシュ — 開発継続・現行仕様保護（SESSION_HANDOFF）
 
+> **新しいチャットでまず読む短い入口**：[ACTIVE_TASK.md](ACTIVE_TASK.md) と [DEVELOPMENT_CONTINUITY_POLICY.md](DEVELOPMENT_CONTINUITY_POLICY.md)。この文書は累積履歴であり、以下の旧い「更新日／最新検証用main」は当時の記録であって今日の最新SHAを保証しない。最新のGitHub main・未統合PR/Issueと第127・128節を必ず照合する。
+
 このファイルは、新しいChatGPTチャットで必ず最初に確認する**継続開発用の入口**。
 単なる実装履歴ではなく、旧アプリの業務仕様を無断変更しないための確認事項。
 更新日：2026-11-20。**最新検証用main：v0.16.80（PR #94、SHA 87f7b42eb6fb4d0e0454c9e5eede73920f44a3c7）**。3系統CI、GitHub Pages/Worker Builds、公開GET-onlyスモーク成功。検証GAS既存Webアプリは**@46**。検証用LIFFは https://liff.line.me/2012602642-XBSkXduO。一般メンバー管理LIFFは実権限切換を除く全ホーム操作非活性、参加連絡の別入口は維持。初回は管理者が登録され、別の架空管理者の実在確認が必要。ビジター本人の承認待ち申請取下げと、承認済みの管理者却下のみの削除を維持。黄色枠は⚠️、青は処理、赤はエラー。本番は未変更。**LINE実機の権限切換・復帰は未受入**。
@@ -1344,3 +1346,13 @@
 - **main CI/検証用配信実測**：[Phase29 #44926323744](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44926323744)と[Phase21 #44926323648](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44926323648) **success**。[GitHub Pages #44926323234](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44926323234) **build/deploy/report-build-status の3 jobすべてsuccess**。[既存Cloudflare Worker Builds](https://dash.cloudflare.com/5817f07a73dbb56011012074ce1b11c5/workers/services/view/zenryoku-smash-staging-api/production/builds/040a6898-3c90-4404-9562-70d8d927b97d)は同main SHAのcheck run **completed/success**。GitHub Pagesと既存Workerの自動ビルドは履歴PII削除APIの実装/本番配備を意味しない。
 - **未実施・No-Go**：現行13シート原本・Google Drive/バックアップ/bkに対する読取・変更・コピー、新規Cloudflare実D1 SQLや行数照合、個人情報移送・削除/マスク、実認証・閲覧/編集API公開、GAS/LIFF/LINE、業務47 GAS_ONLY APIや本番の切替/反映は全て**未実施**。第26工程のPII依存の永久不変JSON/SHA案をそのまま最終DDLにしない。会計確定順/残高、本人・権限/退会・領収書、旧試合SHA不一致46件の不変・全体データ整合性は維持。
 - **次のユーザー確認地点（ここで停止）**：[第29工程の次判断](D1_PHASE29_D1_ONLY_EXCEPTION_SCOPE_PREFLIGHT.md)に記載の**原フォーム回答履歴の保管期間**を選択。A（推奨）明示的な期間・起点を決め、期限到来時は管理者審査（自動削除なし）。B 期間を固定せず定期的に管理者レビュー、適法性/同意を無断推定せず実移行は引き続きNo-Go。選択時も過去回答115行の無断移行対象除外・自動削除を認めない。実移行/本番/Google原本対応は独立の事前承認を要する。D1移行完了まで性能・LINE拡張は保留。
+
+
+
+## 129. チャット上限対策・GitHubチェックポイント管理方針の導入（2026/11/22）
+
+- ユーザー依頼で**Codex導入を除いた**開発継続性の改善を採用。確定済みの仕様優先順位・D1移行承認境界・既存GAS/Worker/Pagesのデプロイ方針は一切変更しない。
+- 現在の作業を短く読める [ACTIVE_TASK.md](ACTIVE_TASK.md) と、作業分割・こまめなGitコミット・未統合PRでの復旧・GitHub Issue活用・新チャット切替を定義した [DEVELOPMENT_CONTINUITY_POLICY.md](DEVELOPMENT_CONTINUITY_POLICY.md) を追加。README、NEW_CHAT_START_PROMPTに入口を追加し、旧いこの文書の冒頭を最新と誤認しないよう明記。
+- PRテンプレート、Issueテンプレート、PR時にコード差分の引継ぎ更新有無をチェックするGitHub Actionsを追加。Actionsは**文書更新の抜けを検査するだけ**で、ChatGPT会話を自動保存・再開するものではない。mainへ直接pushする場合はPRゲートの対象外。
+- 検証用mainの観測起点は `b0ea424fb1e9c3e0ca171931fdcbcd5cbb1ca1de`（PR #200反映）。**今回のPR/CI/マージ・Pages/Worker Builds/実機は、この節の作成時点では未確認**。検証後に実測した内容だけを追記する。
+- 業務の次の未決定は**D1フォーム回答履歴の保存期間A/B**（第128節）。B=保存先はD1の指定行のみという承認済み仕様とは別の判断。ユーザー未回答の保存期間を推測で確定せず、実Google/Cloudflare D1書込、本番、47 GAS_ONLY API/権限/会計/試合SHAの停止条件を維持する。
