@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 'use strict';
 /** No network, no Cloudflare account, no real LINE users, entirely fictional. */
-const assert=require('node:assert/strict');
-const fs=require('node:fs');
-const {createHash}=require('node:crypto');
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import {createHash} from 'node:crypto';
 
 const subject='U'+'a'.repeat(32);
 const another='U'+'b'.repeat(32);
