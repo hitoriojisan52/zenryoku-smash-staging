@@ -1,3 +1,10 @@
+## 第41工程残件：監査native rollback・結果不明・期限切れの独立検証候補（2026/11/22）
+
+- **作業ブランチ**：`test/d1-phase41-audit-fault-unknown-expiry-20261122`。基準mainは [PR #240](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/240) 統合後の `5b49aaf4e0649717fb58a8f81afdff92e62ac37c`。Issue #219/#227。**本節は実験準備中のcheckpointであり、PR CI・実Cloudflare検証はまだ成功未確認**。
+- **今回の変更範囲**：既存独立Phase41 native E2Eスクリプトのみ。各実行で新規作成する `zenryoku-smash-p41-<runId>-db` にだけ一時SQLiteトリガーを設置し、監査INSERTで故意にABORT→admin/初期openingの業務行・状態遷移・監査が**全てrollback**されるか実D1で確認、トリガーを解除。同じoperationIdを安全に再実行し、監査と業務状態を確定する。正常なCAS・復元・cleanup・元2 D1保護を維持。
+- **結果不明・認証**：架空adminの成功HTTP応答をクライアント側で意図的に破棄（**物理的な通信切断試験ではない**）、本人認証付きoperationId照合でcommittedを確かめてから冪等再送。架空署名の期限切れでadmin/lookup/openingを401拒否し、業務行数・監査数を検証。**本物のLINE idToken認証・回線断・長期バックアップは未検証**。
+- **操作・停止条件**：PR時はオフラインだけ。検証mainで既存独立Worker専用権限/opt-in gateが成立した場合だけ実Cloudflare新空D1/専用Workerを使用し、Worker無効化・5 Secret残存0・新規D1 2件UUID削除・元2 D1 read-only postcheckまで必須。途中失敗はNo-Go、結果をIssue #227へ記録。旧Sheets/Form移送0、47 API GAS_ONLY、実ユーザー・本番は別承認。未統合 #42/#96/#100/#102保護。
+
 ## 第41工程・実Cloudflare新規空D1＋専用Worker E2E成功の確定チェックポイント（2026/11/22）
 
 - **最新実測main基準**：`41a217d6f3453574f1928fba6cb0de9242796897`（[PR #239](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/239)をoffline 3系統CI成功後squash統合）。[Phase41本番とは独立の実検証 #44955648753](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44955648753) **offline-gates/isolated-real-native両方completed/success、実Cloudflare STEPもsuccess**。[同SHA Pages #44955648081](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44955648081) completed/success。既存業務Worker Builds / GAS再配備 / LINE LIFF実機は今回変更対象外・未検証、本番は未承認。
