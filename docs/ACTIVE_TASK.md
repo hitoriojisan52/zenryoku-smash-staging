@@ -1,3 +1,10 @@
+## 第41工程残件：実TLSソケット切断→本人認証照合の新規空D1検証（進行中・2026/11/22）
+
+- **作業ブランチ**：`test/d1-phase41-real-transport-cut-20261122`。開始時の実main `e83e07200e6625faff4798ee3177bc9bfb902f4c`（PR #241/#242 統合済み）。Issue #219/#227 はopen、未統合PR #42/#96/#100/#102には手を触れない。
+- **変更対象**：専用Phase41 native E2Eスクリプトとそのrunbookのみ。新規run-IDの架空D1に初期adminを書き込むHTTPリクエストで、応答ヘッダ受信時に**実TLSソケットをdestroy**し本文を読まない。返答から成功を推定せず本人認証付きoperationId照合200、D1のmember/setup/audit=1/1/1を照合してから同ID再送。さらに確定済みadminの冪等再送を、本文送信後・応答ヘッダ前に別の実TLSソケット切断として試し、本人照合と監査・業務行の二重化防止を検証。従前の模擬応答破棄・audit故障注入・架空期限切れ・CAS・復元とcleanupも回帰。
+- **検証対象の厳密な意味**：GitHub Actions runnerから専用workers.devへの実TCP/TLSクライアント接続を切る試験であり、携帯回線・ISP等の物理的な断線や実LINE認証の実証ではない。前段のTLS切断はHTTP応答ヘッダ到達後、後段は**既に確定済み操作の冪等再送**である。初回未確定操作を応答前に中断した場合の「202→遅延commit/同ID再送」全分岐は別件として扱い、成功とみなさない。
+- **ゲートと残件**：PR段階はオフラインCIのみ、mainで既存の専用Worker opt-in gate成立時にだけ実Cloudflareを使用。Cloudflare本番・既存業務Worker/元2 D1・47 GAS_ONLY・実ユーザーに触れない。Worker無効化/一時Secret5件→0/新D12件削除/元2D1 read-only postcheckまでを実ログで判定する。**現時点ではPR CI・実通信断・Cloudflare E2E・後片付けの成功は未確認**。旧Sheets/Formデータ移行0件、本番・実データは別事前承認を維持。
+
 ## 第41工程残件・実Cloudflare監査故障注入／結果不明／架空期限切れの合格チェックポイント（2026/11/22）
 
 - **実GitHub検証main**：`0c274acf874319212e2e26f8e88dc1e89f6cb5a9`。[PR #241](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/241) をPhase41 offline [#44957893023](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44957893023)、仕様 [#44957893019](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44957893019)、継続 [#44957893035](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44957893035) **3/3 completed/success**（PRのremoteはskip）後squash統合。**実Cloudflare [#44957939110](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44957939110) のoffline-gatesとisolated-real-native、実STEPともcompleted/success**。[同SHA Pages #44957938644](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44957938644) completed/success。既存Worker Builds/GAS/LIFF実機は今回の変更対象外・未確認。
