@@ -14,6 +14,9 @@ const FIXTURE='zenryoku-smash-d1-atomic-fixture-stage';
 const MARKER='ZENRYOKU_P41_EPHEMERAL_NATIVE_20261122';
 const WORKER='zenryoku-smash-d1-phase41-setup-worker-stage';
 const DISABLED_SOURCE='d1-staging/phase41/disabled-worker.mjs';
+const TEMP_SECRETS=Object.freeze(['PHASE41_PILOT_RUN_KEY','PHASE41_PILOT_IDENTITY_KEY',
+  'PHASE39_BOOTSTRAP_KEY','PHASE39_AUDIT_HMAC_KEY','PHASE39_BOOTSTRAP_SUB_SHA256']);
+const purgeJSON=()=>Object.fromEntries(TEMP_SECRETS.map(name=>[name,null]));
 const UUID=/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 const SUBJECT='U'+'a'.repeat(32),OTHER='U'+'b'.repeat(32);
 const CHANNEL='p41-synthetic-no-real-line';
@@ -60,6 +63,15 @@ function selfTest(){
   });
   assert.equal(g.worker,WORKER);
   assert.equal(ddlFiles.length,4);
+  assert.equal(TEMP_SECRETS.length,5);
+  assertWranglerSupportsNullSecretPurge('wrangler 4.97.0');
+  assertWranglerSupportsNullSecretPurge('wrangler 4.111.2');
+  assert.throws(()=>assertWranglerSupportsNullSecretPurge('wrangler 4.96.9'));
+  assert.throws(()=>assertWranglerSupportsNullSecretPurge('wrangler 5.1.0'));
+  assert.deepEqual(Object.values(purgeJSON()),[null,null,null,null,null]);
+  assert.deepEqual(readSecretNames('[]'),[]);
+  assert.deepEqual(readSecretNames('[{"name":"PHASE39_BOOTSTRAP_KEY","type":"secret_text"}]'),['PHASE39_BOOTSTRAP_KEY']);
+  assert.throws(()=>readSecretNames('{"value":"EXPOSED"}'));
   for(const f of ddlFiles){
     const s=fs.readFileSync(path.join(root,f),'utf8');
     assert.match(s,/CREATE (?:TABLE|INDEX|UNIQUE INDEX|TRIGGER)/);
@@ -76,6 +88,24 @@ function selfTest(){
   console.log('PHASE41_OFFLINE_GATES_PASS: new resource naming, DDL-only, no old source');
 }
 function OWNER_NAME(n){assert.equal(n,WORKER,'UNAUTHORIZED_WORKER_NAME');return n;}
+function assertWranglerSupportsNullSecretPurge(output){
+  const m=String(output).match(/\b(\d+)\.(\d+)\.(\d+)\b/);
+  assert.ok(m&&Number(m[1])===4&&Number(m[2])>=97,'WRANGLER_4_97_REQUIRED');
+}
+function readSecretNames(raw){
+  assert.ok(typeof raw==='string'&&raw.length<20000);
+  const data=JSON.parse(raw.trim());
+  assert.ok(Array.isArray(data),'BAD_SECRET_LIST');
+  const names=data.map(x=>{
+    assert.ok(x&&typeof x.name==='string'&&/^[A-Z][A-Z0-9_]{1,100}$/.test(x.name));
+    return x.name;
+  });
+  assert.equal(new Set(names).size,names.length);
+  return names;
+}
+function listSecretNames(config,token){
+  return readSecretNames(wrangler(['secret','list','--format','json','--config',config],token,60000));
+}
 function preflightWorker(script){
   assert.ok(typeof script==='string'&&script.length>0&&script.length<200000);
   if(script.includes(MARKER))return 'ours';
@@ -278,11 +308,16 @@ async function run(e=process.env){
   let db=null,restore=null,workerDeployed=false,passed=false,clean=true,phase='PREFLIGHT';
   try{
     await checkOld(token,cfg.baseId);
+    phase='CLI_VERSION_PREFLIGHT';
+    assertWranglerSupportsNullSecretPurge(wrangler(['--version'],token,70000));
     phase='WORKER_OWNERSHIP_PREFLIGHT';
     const ownership=await workerCheck(workerToken,cfg.worker);
     console.log('PHASE41_WORKER_OWNERSHIP_PREFLIGHT: '+(ownership.status===404?'not_present':ownership.status===200?'unexpected_existing':'blocked'));
     assert.equal(ownership.status,200,'DEDICATED_WORKER_STUB_MISSING');
     console.log('PHASE41_EXISTING_DEDICATED_WORKER: '+preflightWorker(ownership.body));
+    // A starter Worker must be clean; prior aborted runs with residual keys are No-Go.
+    assert.deepEqual(listSecretNames(makeDisabledConfig(dir),workerToken),[],
+      'DEDICATED_WORKER_RETAINS_SECRETS');
     phase='FRESH_DB_CREATE';
     db=await createDb(token,cfg.db);
     await dbDetail(token,db,cfg.db);
@@ -350,11 +385,17 @@ async function run(e=process.env){
         const kind=preflightWorker(own.body);
         if(kind==='ours'){
           const disabled=makeDisabledConfig(dir);
-          wrangler(['deploy','--config',disabled],workerToken,180000);
+          // Wrangler >=4.97: JSON null removes each named ephemeral secret
+          // in the SAME upload as the inert Worker code. No value is logged.
+          const purgeFile=path.join(dir,'p41-purge-secrets.json');
+          writeMode600(purgeFile,JSON.stringify(purgeJSON()));
+          wrangler(['deploy','--config',disabled,'--secrets-file',purgeFile],workerToken,180000);
           const after=await workerCheck(workerToken,cfg.worker);
           assert.equal(after.status,200);
           assert.equal(preflightWorker(after.body),'ours');
-          console.log('PHASE41_DEDICATED_WORKER_DISABLED: no D1 binding or fixture routes');
+          assert.deepEqual(listSecretNames(disabled,workerToken),[],
+            'EPHEMERAL_SECRETS_SURVIVED_DISABLING');
+          console.log('PHASE41_DEDICATED_WORKER_DISABLED: no D1/API routes and zero residual secrets');
         } else {
           console.log('PHASE41_ORIGINAL_STARTER_PRESERVED');
         }

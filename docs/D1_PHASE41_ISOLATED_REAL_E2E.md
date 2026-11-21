@@ -17,7 +17,7 @@
 - 実認証はHMAC署名付きの完全架空LINE subject/期限/チャネル値で、Workerが内部でだけ注入する専用検証器。外部HTTPには**別のランダムな一時Bearer鍵**も必須。本人/管理者・操作区分・audit.actor_member_id一致、初期adminには元の一度限りの鍵＋固定subjectを要求。実LINE認証の代替ではない。
 - E2Eは架空の初期admin→同一operationId再送→異なる本人拒否、**明示的な架空日付2027-04-01/架空金額12345円**のopening同時2件から1件だけ確定、監査/監査失敗ロールバック、結果照合の202/200、他本人/別操作拒否、replay/不正金額を検査。DB中身と監査をread-onlyで照合する。
 - **バックアップ**は今回の架空DBを一時RunnerにSQL exportし、別新D1へrestoreして完全な業務状態を比較する。長期バックアップやRPO/RTOが完成したことにはならない。
-- **片付け**：Workerは同名/Owner markerが本リポジトリのものであることを再確認し、**DELETEせず**DB binding/APIを持たない`d1-staging/phase41/disabled-worker.mjs`へ再デプロイして待機（完全無効）。新D1 2件は各UUID/名前を再照合して削除し、元2DBが無変更か再照合。停止時も安全な片付けを試み、不完全ならNo-Goとして対象名を報告する。
+- **片付け**：Workerは同名/Owner markerが本リポジトリのものであることを再確認し、**DELETEせず**DB binding/APIを持たない`d1-staging/phase41/disabled-worker.mjs`へ再デプロイ。同時に**架空用の5 SecretをJSON null値で削除**し、`wrangler secret list`で残存0を再検査する。Cloudflareでは普通の再デプロイだけではSecretsが残るため、事前に**Wrangler 4.97以上を確認**する。新D1 2件は各UUID/名前を再照合して削除し、元2DBが無変更か再照合。専用Workerに既存Secretがあれば新規D1作成前に停止。停止時も安全な片付けを試み、不完全ならNo-Goとして対象名を報告する。
 - PR上はOFFLINEのみ、Remoteはmain pushかつ明示 `D1_PHASE41_WORKER_DEPLOY_ENABLED=true` の場合のみ。GitHub Remoteのジョブログの「実native合格」「復元合格」「Worker無効化」「新DB削除」「元2DB不変」が全て揃うまで完了扱いしない。
 
 ## ユーザーが最初の一回だけ行う安全な操作（導入後はGitHub経由）
@@ -30,3 +30,7 @@
 ## 停止と承認境界
 
 実データや元Sheetsの移行は常に0。既存D1/Worker/LINE/LIFF/GAS/Pagesの切替を行わず、実LINE本人/実初期管理者/実日付・残高/本番は改めて事前承認。未統合PR #42/#96/#100/#102を保護。Cloudflareの権限不足や所有者不一致、D1復元・監査・CAS不正、片付け不完全なら直ちにNo-Go。
+
+## 一時Secretの残存対策（第4安全チェックポイント）
+
+Cloudflare公式 [Workers Secrets](https://developers.cloudflare.com/workers/configuration/secrets/) によれば、通常の `wrangler deploy` は既存Secretを削除しない。そこで新規Workerの初回preflightではSecret名一覧0件を厳守し、架空専用5個のSecretを配備した場合は、最後の無効Workerデプロイの`--secrets-file` JSONに5個の`null`を指定して削除する（Wrangler 4.97以上の機能）。再度Secret名一覧0件を検証し、残存があれば**No-Go**。ユーザーの別WorkerのSecretは一切列挙・変更・削除しない。実Cloudflareでこの削除動作が成功した証跡は専用Worker初期設定後の実ジョブまで未確認。
