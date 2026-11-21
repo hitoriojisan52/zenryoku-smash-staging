@@ -8,7 +8,7 @@
 - 最初の管理者: LINE Login idTokenをLINE公式 `/oauth2/v2.1/verify` で検証し、`iss/aud/exp/sub` を検査する。Worker専用Secret `PHASE39_BOOTSTRAP_KEY` と、Workerで保持する初期管理者のLINE subject SHA256 `PHASE39_BOOTSTRAP_SUB_SHA256` が両方一致した本人に限定。一般申請JSONから`isAdmin`/他人のID/roleを指定できない。申請承認とは別の、一度きりのアプリ初期化。
 - 初期残高: **既に登録され有効なD1管理者本人**のみ。アプリから`openingDate` （実在するYYYY-MM-DD）と`amountYen`（明示した0以上の安全整数円）を入力。0円を自動設定しない。歴史的な旧Sheetsの値、繰越日付を参照しない。
 - 両経路共通: 必須`operationId`と`expectedGeneration`、サーバー算出HMAC要求ハッシュ、サーバー側操作監査と結果JSON、重複同一要求のみリプレイ、異なる内容/競合は409。Token/Secret/生LINE subject/名前はoperation_auditとレスポンスエラーへ出力しない（`members`には本人紐付けのLINE subjectを保存）。
-- D1接続候補は **1回の`D1Database.batch`** に会員＋setup＋監査、またはopening＋setup CAS＋監査を並べる。 [SQL候補](../d1-staging/phase39/initialization-guards-candidate.sql) のcommit-assertionトリガーが、CAS更新0行なら**監査INSERTで失敗**させ、前段もrollbackさせる。SQL最終管理者guardは降格・無効化・物理退会を拒否する。直接のSQL設計レビューと本物のD1 binding E2Eは後続必須。
+- D1接続候補は **1回の`D1Database.batch`** に会員＋setup＋監査、またはopening＋setup CAS＋監査を並べる。 [SQL候補](../d1-staging/phase39/initialization-guards-candidate.sql) のcommit-assertionトリガーが、CAS更新0行なら**監査INSERTで失敗**させ、前段もrollbackさせる。SQL最終管理者guardは降格・無効化・物理退会を拒否する。最初の管理者登録には他の19業務表も空であることが必要。ready到達後の初期openingと初期化監査は直接UPDATE/DELETEを拒否し、後続の訂正は別の会計承認フローで扱う。直接のSQL設計レビューと本物のD1 binding E2Eは後続必須。
 - APIレスポンスはキャッシュ無効・認証/権限違反や想定外SQL例外で内部データを返さずfail-closed。通信失敗後の結果不明は**操作IDで状態確認するまで新たな送信禁止**（UI実装は後続）。
 
 ### 将来の入力形式（現時点ではリクエスト送信先なし）
@@ -23,7 +23,7 @@
 
 ### セーフティ検証
 
-- [架空SQLiteトランザクション](../tests/check-d1-phase39-setup-sqlite.py): 初期全ゼロ、別初期化拒否、単一管理者、最後の管理者の停止/降格/削除拒否、CAS失敗、監査INSERT失敗時の全面rollback、同一opening二重登録拒否、0円**明示**登録、後続収支の負残高、確定種別順。
+- [架空SQLiteトランザクション](../tests/check-d1-phase39-setup-sqlite.py): 初期全ゼロ、別初期化拒否、単一管理者、最後の管理者の停止/降格/削除拒否、CAS失敗、監査INSERT失敗時の全面rollback、既存他領域レコードが1件でもあれば開始拒否、初期opening/監査の確定後改変拒否、同一opening二重登録拒否、0円**明示**登録、後続収支の負残高、確定種別順。
 - [架空LINE/D1 Mock](../tests/check-d1-phase39-setup-api.mjs): 異なる/期限切れLINE ID、チャネル偽装、他人、認証なし、初期化鍵相違、JSONロール追加拒否、重複operationId、再送/内容差分、無効日付/金額、再試行・途中失敗、GAS_ONLY 47経路。
 - [CI](../.github/workflows/d1-phase39-setup-offline.yml): Node 22とPython SQLite、Phase38スキーマ・現行収支確定順・権限/退会/日程/試合を回帰。結果はGitHub Actionsの**実測**で別記。
 - Cloudflare D1ドキュメントの`db.batch()`は一件失敗でトランザクション全体rollbackと記載。ただし**D1実binding** / Cloudflare実時間の多重リクエスト / UI のテストはこの工程では未実施。
