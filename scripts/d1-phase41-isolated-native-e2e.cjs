@@ -64,6 +64,10 @@ function selfTest(){
   assert.equal(g.worker,WORKER);
   assert.equal(ddlFiles.length,4);
   assert.equal(TEMP_SECRETS.length,5);
+  assertWranglerSupportsNullSecretPurge('wrangler 4.97.0');
+  assertWranglerSupportsNullSecretPurge('wrangler 4.111.2');
+  assert.throws(()=>assertWranglerSupportsNullSecretPurge('wrangler 4.96.9'));
+  assert.throws(()=>assertWranglerSupportsNullSecretPurge('wrangler 5.1.0'));
   assert.deepEqual(Object.values(purgeJSON()),[null,null,null,null,null]);
   assert.deepEqual(readSecretNames('[]'),[]);
   assert.deepEqual(readSecretNames('[{"name":"PHASE39_BOOTSTRAP_KEY","type":"secret_text"}]'),['PHASE39_BOOTSTRAP_KEY']);
@@ -84,6 +88,10 @@ function selfTest(){
   console.log('PHASE41_OFFLINE_GATES_PASS: new resource naming, DDL-only, no old source');
 }
 function OWNER_NAME(n){assert.equal(n,WORKER,'UNAUTHORIZED_WORKER_NAME');return n;}
+function assertWranglerSupportsNullSecretPurge(output){
+  const m=String(output).match(/\b(\d+)\.(\d+)\.(\d+)\b/);
+  assert.ok(m&&Number(m[1])===4&&Number(m[2])>=97,'WRANGLER_4_97_REQUIRED');
+}
 function readSecretNames(raw){
   assert.ok(typeof raw==='string'&&raw.length<20000);
   const data=JSON.parse(raw.trim());
@@ -300,6 +308,8 @@ async function run(e=process.env){
   let db=null,restore=null,workerDeployed=false,passed=false,clean=true,phase='PREFLIGHT';
   try{
     await checkOld(token,cfg.baseId);
+    phase='CLI_VERSION_PREFLIGHT';
+    assertWranglerSupportsNullSecretPurge(wrangler(['--version'],token,70000));
     phase='WORKER_OWNERSHIP_PREFLIGHT';
     const ownership=await workerCheck(workerToken,cfg.worker);
     console.log('PHASE41_WORKER_OWNERSHIP_PREFLIGHT: '+(ownership.status===404?'not_present':ownership.status===200?'unexpected_existing':'blocked'));
