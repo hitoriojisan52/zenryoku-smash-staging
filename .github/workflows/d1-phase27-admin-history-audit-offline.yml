@@ -1,0 +1,56 @@
+name: D1 Phase27 admin-only historical access offline
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'd1-staging/analysis/phase27-*'
+      - 'tests/check-d1-phase27-*'
+      - '.github/workflows/d1-phase27-admin-history-audit-offline.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'd1-staging/analysis/phase27-*'
+      - 'tests/check-d1-phase27-*'
+      - '.github/workflows/d1-phase27-admin-history-audit-offline.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  offline-admin-only-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify only fresh authenticated admin passes and audit is metadata-only
+        run: |
+          node --check d1-staging/analysis/phase27-admin-history-access-offline.mjs
+          node tests/check-d1-phase27-admin-history-access-offline.mjs
+          python3 tests/check-d1-phase27-history-read-audit-offline.py
+      - name: Assert offline test has no remote or production IO
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import ast
+          source = Path('tests/check-d1-phase27-history-read-audit-offline.py').read_text()
+          tree = ast.parse(source)
+          bad = {'requests','httpx','urllib','socket','subprocess',
+                 'googleapiclient','cloudflare','wrangler','boto3'}
+          for node in ast.walk(tree):
+            if isinstance(node,ast.Import):
+              assert not ({part.name.split('.')[0] for part in node.names} & bad)
+            if isinstance(node,ast.ImportFrom) and node.module:
+              assert node.module.split('.')[0] not in bad
+          js=Path('d1-staging/analysis/phase27-admin-history-access-offline.mjs').read_text()
+          sql=Path('d1-staging/analysis/phase27-history-read-audit-offline.sql').read_text().lower()
+          assert not any(token in js for token in ('fetch(', 'D1Database', 'process.env',
+                     'googleapis', 'wrangler', 'https://', 'http://'))
+          assert not any(token in sql for token in ('attach database', 'drop table',
+                     'create table practices', 'create table attendances',
+                     'create table ledger_rows', 'd1database'))
+          print('PHASE27_OFFLINE_ONLY_NO_ACTUAL_DATA_PASS')
+          PY
