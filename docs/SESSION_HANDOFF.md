@@ -1526,3 +1526,12 @@
 - **独立環境の方式**：初期D1（業務20表0行）とPhase14で生成した架空fixture D1の2DBを厳密に照合。前者READ ONLY、後者の追加probe表に架空2行だけ書く。Cloudflare実exportはprobe表限定、別名新設の一時D1だけにrestore、二重CASと不正batch rollbackを実測し、一時DBだけ識別・削除する。既存本番/GAS/Worker/LINE/実会計/管理者/旧Google/Phase39実SQLに触れない。
 - **区別**：今節作成時はPR CI、検証用main統合、Cloudflare remote export/restore、Worker native D1 bindingの本工程再試験、Pages/Worker Builds、LINE実機、本番は**すべて未確認**。正常時と異常時の実測だけを後で追記し、途中のエラーなら停止。実験用SQLはrunner一時保管のみで長期バックアップの完成としない。
 - **次**：PR CIを確認して修正→検証用mainに安全な成果を保存→実D1失敗時は再実行せず対象・ログを調査→別独立fixture Workerのnative batch実測と初期管理者/残高画面・実LINE本人認証を次の小タスクに分割。旧Sheetsの移行0件・本番反映別承認を維持。
+
+## 147. 第40工程：remote export/restoreとCAS/rollbackの実測成功、およびnative bindingの再実証（2026/11/22）
+
+- 第40工程PR [#223](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/223) はoffline/spec/continuity PR CI success、検証用main `007b771578b7e63ab9929a1710f0f891d47c9944` に統合。Cloudflare初回ジョブ #44943604461 のremote検証は失敗したが、都度一時復元D1の削除・元2DB復帰は成功。
+- 第2回ジョブ #44943829035 は `INVALID_BATCH_ROLLBACK` で停止。原因は検証SQLでCHECK違反を `INSERT OR IGNORE` により無視したため。PR #224 で工程別の秘匿診断・SQL個別success確認、PR #225 で制約違反を発生させるstrict INSERTに修正し、両PRのoffline/continuity CI success後に検証mainへ統合。
+- **実Cloudflare D1検証成功**：[run #44944021980](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44944021980) のoffline/remote 2 job completed/success。ログに `PHASE40_REMOTE_PASS` と `PHASE40_TEMP_RESTORE_DATABASE_CLEANED` を確認。架空専用D1の独立probe表に固定2行を作りSQL export、**一度新設した別の一時D1へ復元して完全一致**、remote REST CAS 2件同時は1勝1敗、CHECK違反のREST batch全rollback、元ステージングD1の20業務表0行と元fixtureの業務件数不変を再検査。一時D1はUUID/名前を再照合し削除、元2DBへ復帰。長期保存用バックアップや実データの復元保証ではない。
+- 上記成功時のmain `52bfff283bde091f6210405b80faf4fb4633a358` でGitHub Pages build/deploy/report、既存Worker Buildsもcompleted/success確認。ただし既存Workerの新D1業務APIやLINE本人認証/画面・初期管理者・初期残高は未開通。
+- 第40工程の残るnative binding再実証は `d1-staging/native-fixture/PHASE40_REVERIFY.md` 追加で**従来の隔離fixture Worker専用** workflowを起動する。既存Worker/LIFF/47 GAS_ONLY切替は不可。native Worker jobの実際の結果/元D1 postcheckを確認するまで成功扱いにしない。
+- 本番承認未取得。旧Sheets/旧フォーム/検証SheetからD1移送0件、Phase38/39候補SQL migrations非適用、実LINE/実残高入力なし、既存別PR #42/#96/#100/#102は無断統合しない。Issue #219は開いたまま。
