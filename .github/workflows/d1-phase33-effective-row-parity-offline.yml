@@ -1,0 +1,52 @@
+name: D1 Phase33 two-sheet effective rows and ledger parity offline
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'd1-staging/analysis/phase33-*'
+      - 'tests/check-d1-phase33-*'
+      - '.github/workflows/d1-phase33-effective-row-parity-offline.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'd1-staging/analysis/phase33-*'
+      - 'tests/check-d1-phase33-*'
+      - '.github/workflows/d1-phase33-effective-row-parity-offline.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  effective-row-parity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate formula-filled ledger rows vs actual business rows without any live data
+        run: |
+          node --check d1-staging/analysis/phase33-two-sheet-effective-rows-offline.mjs
+          node tests/check-d1-phase33-two-sheet-effective-rows-offline.mjs
+      - name: Check against the existing GAS legacy confirmed-ledger rules
+        run: |
+          node tests/check-stage-ledger-confirm-order-v1651.cjs
+          node tests/check-stage-ledger-single-snapshot-v1694.cjs
+      - name: Verify no transport, live migration or hidden retention policy
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          s=Path('d1-staging/analysis/phase33-two-sheet-effective-rows-offline.mjs').read_text()
+          banned=['fetch(', 'process.env', 'googleapis', 'D1Database',
+                  'wrangler', 'https://', 'http://']
+          assert not any(token in s for token in banned)
+          assert 'actualDataCopyAuthorized: false' in s
+          assert 'productionCutoverAuthorized: false' in s
+          assert 'targetFieldMappingApproved: false' in s
+          assert 'autoDeleteEnabled: false' in s
+          assert 'UNUSED_FORMULA_OR_BLANK_ROW' in s
+          assert 'RUNNING_BALANCE_MISMATCH' in s
+          print('PHASE33_NO_LIVE_ACCESS_PASS')
+          PY
