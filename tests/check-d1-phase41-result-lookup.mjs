@@ -233,7 +233,8 @@ try{
       assert.equal(prepared.length,3,'member+setup+audit batch only');
     }
   };
-  const writeOk=await handlePhase39Setup(adminWriteRequest(),env,{db:newDb});
+  const writeOk=await handlePhase39Setup(adminWriteRequest(),
+    {...env,PHASE39_AUDIT_HMAC_KEY:secret},{db:newDb});
   assert.equal(writeOk.status,201,'Phase39 verified official response permits synthetic setup');
   assert.equal(newDb.batchCalls,1);
   const lookupOk=await handlePhase41SetupResult(adminReadRequest(),env,{db});
