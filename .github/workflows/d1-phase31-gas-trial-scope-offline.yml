@@ -42,7 +42,7 @@ jobs:
           assert 'timeBasedAutomaticDelete: false' in x
           assert 'capacityTriggeredAutomaticDelete: false' in x
           assert 'legacyGoogleFormAnswerD1Archive: false' in x
-          assert "source === 'LEGACY_GOOGLE_FORM_TRIAL'" in x
-          assert 'DEPENDENCY_REVIEW_REQUIRED' in x
+          assert "supersededBy:'PHASE32_TWO_SHEET_ONLY'" in x
+          assert 'BLOCKED_SUPERSEDED_PHASE32_SCOPE' in x
           print('PHASE31_NONLIVE_GUARD_PASS')
           PY
