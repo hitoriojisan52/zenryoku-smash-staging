@@ -1,3 +1,11 @@
+## 第34工程（2026/11/22）：G列保存・初期全非公開Aを承認済み、繰越日付の判断待ち
+
+- **確定済み**：元`練習日程マスタ`G「参加者一覧作成」true/falseを保持。**新D1移行直後の全日程`enabled=false`**。正式運用開始・管理者による対象日程の確認/公開は別の本番事前承認後。自動公開禁止・過去日受付再開禁止・元G変更禁止。[第34工程の確定仕様](D1_APPROVED_SCHEDULE_G_MANUAL_PUBLISH_POLICY.md)。
+- **現時点の実装差分**：基準main `7ac8ab3b5e13e83a33fba3c36de52682c590e56b`、ブランチ`feature/d1-phase34-manual-schedule-publish-20261122`、[Phase34の分析/テスト](D1_PHASE34_SCHEDULE_G_AND_OPENING_DATE_PREFLIGHT.md)。元Gを別保持するimmutable provenance + 管理者公開の監査案、本人認証/有効admin/二段階確認・version・収支P-ID/残高の保護を完全架空JS/SQLite :memory:で検証。**D1のmigration/API・Cloudflare実DB/Google元/Worker/GAS/LINE/LIFFは未更新**。旧47 GAS_ONLY APIを維持。
+- **次のユーザー判断（ここで停止）**：旧`全体収支管理表`2行目のopening繰越は非日付で、D1`ledger_rows.ledger_date`は必須。A（推奨）**最初の実収支日と同日を技術的なopening基準日**（同日種別順ではopening先頭）／B 別途明示指定の基準日。元の繰越発生日を捏造せず、出典/ラベル/残金を保持。**A/Bどちらでも実移送・本番反映は未承認**。
+- **維持/未完了**：移行元2シートのみ、旧フォーム/過去出欠/会員/集金個票は移行しない。全データ固定保存年限なし・自動削除なし。openingの基準日以外にも元収支B時間/I現金確認のD1持続保存、`kind`/`rowId`/`version`、原収支物理順とD1の種別順の残高同値、初期管理者/本人LINE本人確認・監査/原子性が**未解決**。既存の確定収支/負残高/確定順、試合、権限、安全ゲートを保護。元Google/実D1/本番無断操作を禁止。
+- **Issue**：[ #205](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/205) を今回の決定と次のopening日付の回答待ちへ更新する。作業PR/CIは実測後にリンクと成功/未実施を分離して記録する。
+
 # 開発の現在地 — 最優先の最新ユーザー確定範囲
 
 > 最終的な正本は実GitHub `main` + 未統合PR/Issue/CI。以下SHAは観測時点の値。古い第26〜31工程の広範な引き継ぎ判断を現行と解釈しない。
