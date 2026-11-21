@@ -1543,3 +1543,10 @@
 - **GitHub**：第40工程PR #223/#224/#225/#226はPR上の関連CIすべてsuccess後に検証mainへ統合、直近の検証main `292e8661b096dacd59dd3182e5247c4c7bedc5c3`。Pages build/deploy/report + 既存Worker Builds同SHA success。Issue #219は第39工程の実API・UI等を残しopen、次タスク[第41工程 Issue #227](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/227)に分割。未統合PR #42/#96/#100/#102は保護。
 - **未完了/No-Go**：Phase39初期admin/opening独立APIはまだWorkerに接続せず、Phase38/39候補SQLも実運用DBへ適用していない。本人の実LINE idToken、会計の実額/初期日付、運用UI/実機、全47 APIのD1切替、長期暗号化バックアップと復旧計画、本番は未実施。旧Google Sheet/Formからの移行禁止を厳守し、実ユーザー/本番は必ず別の事前承認。短期の架空dump復元成功を運用バックアップ完了と誤報しない。
 - **次チャットの起点**：GitHub最新main/未統合PR/Issue #219・#227/ACTIVE_TASK/本書と新確定仕様を照合し、まず独立・完全架空D1へのPhase39 APIと候補SQLの認証付きWorker実接続/結果不明照合を検証する。現状、ユーザーの手動作業はなし。
+
+## 149. 第41工程：結果不明時の本人限定照合APIを架空・非配備で準備（2026/11/22）
+
+- 最新main開始点 `61f677bc2e65cfa71babaf541cdef257c94ae6db`。第40工程実D1 export→復元/CAS/REST batch rollback [#44944021980](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44944021980) のPASS2行、および独立fixture Worker native batch/CAS/監査rollback [#44944238647](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44944238647) のPASSログをGitHubから再確認。第40工程は完了記録、第41工程は [Issue #227](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/227) で継続。Issue #219もopen。未統合PR #42/#96/#100/#102は非干渉。
+- 作業ブランチ `feature/d1-phase41-result-lookup-offline-20261122` にREAD ONLY `handlePhase41SetupResult`候補、架空Node回帰と専用offline workflow、[境界/停止条件](D1_PHASE41_OPERATION_RESULT_PREFLIGHT.md)を保存。本人有効管理者/監査actor一致と、admin初期化のみ専用鍵・固定LINE subjectを要求。未発見auditは `202 pending_or_not_found` として安全な新ID再発行は禁止。照合APIはオプトイン無指定時503・現行Workerに未配備・既存D1に未接続。LINE verifyは本番接続ではなく架空注入テストだけ。
+- **まだ未実測**：この小タスクのPR CI・main統合・新独立空D1へのPhase38/39 SQL適用と実Worker native API、通信途絶/本人検証/長期バックアップ/実機。本番/実LINE本人/実会計/既存47 GAS_ONLY/旧Google移行なし。明示承認前に作業しない。
+- 次はPR CI結果を確認し、安全なオフライン変更だけをmain checkpointへ進める。その後さらに別の破棄可能D1+専用Workerの対象/バックアップ・復旧ガードから始める。Cloudflare live成功は実ログが出るまで完了扱いにしない。
