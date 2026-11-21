@@ -1,0 +1,40 @@
+name: D1 phase39 initialization API (offline only)
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'd1-staging/phase39/**'
+      - 'tests/check-d1-phase39-*'
+      - '.github/workflows/d1-phase39-setup-offline.yml'
+      - 'docs/D1_PHASE39_SETUP_API.md'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  phase39-synthetic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Phase39 real SQLite transactional/last-admin verification
+        run: python3 tests/check-d1-phase39-setup-sqlite.py
+      - name: Phase39 Worker-style mocked LINE/D1 setup API regression
+        run: node tests/check-d1-phase39-setup-api.mjs
+      - name: Phase38 schema and app-native invariants
+        run: python3 tests/check-d1-phase38-app-native-sqlite.py
+      - name: All 47 existing routes remain GAS_ONLY
+        run: node tests/check-d1-phase38-route-contract.cjs
+      - name: Existing 20-table offline schema
+        run: python3 tests/check-d1-business-schema.py
+      - name: Existing ledger confirm order and balance
+        run: node tests/check-stage-ledger-confirm-order-v1651.cjs
+      - name: Existing member withdrawal and last-admin behavior
+        run: node tests/check-stage-withdraw-rejoin-v1653.cjs
+      - name: Existing finance, scheduling and matches
+        run: |
+          node tests/check-stage-finance-guard-v1672.cjs
+          node tests/check-stage-schedule-v1638.cjs
+          node tests/check-stage-match-create-v1639a.cjs
