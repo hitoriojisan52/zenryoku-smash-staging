@@ -9,7 +9,7 @@
 - **設計/試験**：2行目繰越/日付あり会計/数式埋設だけの未使用行を区別、日付シリアル・日本円整数・負残高、日程の曜日/時間帯/時間一致を架空Nodeで検証。実GASの確定順序/残高と同じ回帰もCIに追加。元B開催時間/I現金確認と`ledger_rows`の欠損、元G参加者一覧作成とD1`enabled`の意味の差、元openingの日付欠損・行ID/種別/version未確定を監査事項として保持。[詳細](D1_PHASE33_EFFECTIVE_ROWS_AND_SCHEDULE_FLAG_PREFLIGHT.md)。
 - **次のユーザー判断（停止）**：元`練習日程マスタ`の**G列「参加者一覧作成」**を、新D1の`enabled`（日程公開/参加受付）へどう反映するか。A（推奨）G旧値は別途保持し初期D1 enabledは全件false、正式開始時に管理者が公開対象を確認／B 未来または受付中のG=trueだけenabled=trueに引継ぎ、過去はfalse。どちらも実移送/本番別承認。会計opening日付・種別/IDと旧B/I列の保存は次の別小タスク。
 - **禁止**：移行元は`全体収支管理表`と`練習日程マスタ`だけ、他11タブ/過去出欠/旧会員等はコピーせず、テストデータは架空のみ、固定保存期限・自動削除なし。実Google原本/Cloudflare D1・GAS/Worker/LINE/LIFF/API・本番変更は未承認。旧47 GAS_ONLYと会計確定・残高/権限/監査を保護。
-- **PR/CI/配信**：第33工程の実測結果をGitHub保存成功後に追記し、未確認を成功扱いしない。
+- **PR/CI/配信実測**：[PR #208](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/208) を検証用main **`b678207956ffe850335da03a4cf91490a5943982`**へ統合。[PRの5種CI](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/208/checks)はPhase33・D1 schema・spec・continuity・READ ONLY**全success**。[main Phase33 #44933055097](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44933055097)、[READ ONLY #44933055123](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44933055123) success。[GitHub Pages #44933054352](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44933054352) はbuild/deploy/report全success。既存Worker Builds同SHAチェックも**completed/success**（実D1移行/業務コード切替なし）。[Issue #205](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/205)は日程G列のA/Bユーザー判断待ち。
 
 ## 第32工程（2026/11/22）：初期移行元は実Googleの2シートだけ
 
