@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {handlePhase41SetupResult} from '../d1-staging/phase41/operation-result-api.mjs';
+import {handlePhase39Setup} from '../d1-staging/phase39/initialization-api.mjs';
 
 const subject='U'+'a'.repeat(32), other='U'+'b'.repeat(32);
 const member='M-FICTIONAL-1', second='M-FICTIONAL-2';
@@ -133,3 +134,120 @@ assert.equal(r.status,503);
 assert.equal(rows.size,2); // read-only inquiry has not modified audit
 console.log('PASS phase41 read-only inquiry: isolated-off switch, pending-or-unknown, '
   +'LINE/role/owner, admin bootstrap, audit response, no secrets, fail-closed');
+
+
+/**
+ * Separate OFFLINE boundary: exercise the DEFAULT LINE ID-token verification
+ * transport in BOTH candidate handlers, without injecting verifyIdToken.
+ * Replace global fetch with a strict endpoint-only fake: no real LINE call,
+ * no real user, no Cloudflare credential, no business Worker/D1 mutation.
+ */
+const realFetch=globalThis.fetch;
+const verifyUrl='https://api.line.me/oauth2/v2.1/verify';
+const validLineClaims={
+  iss:'https://access.line.me',aud:env.LINE_LOGIN_CHANNEL_ID,sub:subject,
+  exp:Math.floor(Date.now()/1000)+600
+};
+let responseClaims=validLineClaims,providerMode='ok',providerCalls=0;
+globalThis.fetch=async (url,options) => {
+  providerCalls++;
+  assert.equal(url,verifyUrl);
+  assert.equal(options?.method,'POST');
+  assert.equal(options?.redirect,'error');
+  assert.equal(options?.headers?.['content-type'],'application/x-www-form-urlencoded');
+  assert.equal(options?.body?.get('id_token'),token);
+  assert.equal(options?.body?.get('client_id'),env.LINE_LOGIN_CHANNEL_ID);
+  assert.equal([...options.body.keys()].sort().join(','),'client_id,id_token');
+  if(providerMode==='network-error')throw Error('synthetic unreachable LINE');
+  if(providerMode==='invalid-json')return new Response('{INVALID',{status:200});
+  if(providerMode==='provider-401')return new Response('denied',{status:401});
+  if(providerMode==='provider-500')return new Response('unavailable',{status:500});
+  return new Response(JSON.stringify(responseClaims),{status:200});
+};
+const adminWriteRequest=()=>new Request('https://fictional.invalid/d1-pilot/setup/admin',{
+  method:'POST',headers:{'authorization':'Bearer '+token,'content-type':'application/json',
+    'x-setup-authorization':secret},
+  body:JSON.stringify({operationId:'P41LINEVERIFYADMIN0001',expectedGeneration:0,
+    displayName:'架空管理者',nameKana:'カクウ'})
+});
+const adminReadRequest=()=>new Request('https://fictional.invalid/d1-pilot/setup/result',{
+  method:'POST',headers:{'authorization':'Bearer '+token,'content-type':'application/json',
+    'x-setup-authorization':secret},
+  body:JSON.stringify({operation:'setup.admin',operationId:adminId})
+});
+const counts={read:0,write:0};
+const denyDb={
+  prepare(){counts.read++;throw Error('must never read D1 before rejecting LINE token');},
+  batch(){counts.write++;throw Error('must never write D1 before rejecting LINE token');}
+};
+const fullOfflineCases=[
+  ['wrong issuer',{...validLineClaims,iss:'https://spoofed.invalid'},'ok'],
+  ['wrong audience',{...validLineClaims,aud:'different-fictional-channel'},'ok'],
+  ['missing subject',{...validLineClaims,sub:null},'ok'],
+  ['invalid subject shape',{...validLineClaims,sub:'Uinvalid'},'ok'],
+  ['expired token',{...validLineClaims,exp:Math.floor(Date.now()/1000)-1},'ok'],
+  ['expiry boundary',{...validLineClaims,exp:Math.floor(Date.now()/1000)},'ok'],
+  ['string expiry',{...validLineClaims,exp:String(validLineClaims.exp)},'ok'],
+  ['fractional expiry',{...validLineClaims,exp:validLineClaims.exp+0.5},'ok'],
+  ['missing claims',null,'ok'],
+  ['LINE provider 401',validLineClaims,'provider-401'],
+  ['LINE provider 500',validLineClaims,'provider-500'],
+  ['malformed LINE response',validLineClaims,'invalid-json'],
+  ['LINE network failure',validLineClaims,'network-error']
+];
+try{
+  for(const [name,claimsFromProvider,mode] of fullOfflineCases){
+    responseClaims=claimsFromProvider;providerMode=mode;providerCalls=0;
+    counts.read=0;counts.write=0;
+    const write=await handlePhase39Setup(adminWriteRequest(),env,{db:denyDb});
+    const lookup=await handlePhase41SetupResult(adminReadRequest(),env,{db:denyDb});
+    assert.equal(write.status,401,'Phase39 '+name);
+    assert.equal(lookup.status,401,'Phase41 '+name);
+    assert.equal(providerCalls,2,'both official verify calls: '+name);
+    assert.equal(counts.read,0,'no D1 reads for '+name);
+    assert.equal(counts.write,0,'no D1 writes for '+name);
+    for(const response of [write,lookup]){
+      const payload=JSON.stringify(await response.json());
+      assert.ok(!payload.includes(subject));
+      assert.ok(!payload.includes(secret));
+      assert.ok(!payload.includes(token));
+      assert.equal(response.headers.get('cache-control'),'no-store');
+    }
+  }
+  responseClaims=validLineClaims;providerMode='ok';providerCalls=0;
+  const newDb={
+    batchCalls:0,
+    prepare(sql){
+      return {
+        bind(){return this;},
+        async first(){
+          if(sql.startsWith('SELECT operation, result_json FROM operation_audit'))return null;
+          if(sql.startsWith('SELECT state FROM app_setup_state'))return null;
+          if(sql.startsWith('SELECT COUNT(*) AS c FROM members'))return {c:0};
+          throw Error('unexpected synthetic SQL read');
+        }
+      };
+    },
+    async batch(prepared){
+      this.batchCalls++;
+      assert.equal(prepared.length,3,'member+setup+audit batch only');
+    }
+  };
+  const writeOk=await handlePhase39Setup(adminWriteRequest(),env,{db:newDb});
+  assert.equal(writeOk.status,201,'Phase39 verified official response permits synthetic setup');
+  assert.equal(newDb.batchCalls,1);
+  const lookupOk=await handlePhase41SetupResult(adminReadRequest(),env,{db});
+  assert.equal(lookupOk.status,200,'Phase41 verified official response permits same-owner lookup');
+  assert.deepEqual((await lookupOk.json()).response,adminResponse);
+  assert.equal(providerCalls,2);
+  // Even a previously committed audit entry cannot be disclosed after expiry.
+  responseClaims={...validLineClaims,exp:Math.floor(Date.now()/1000)-10};
+  const expiredAfterCommit=await handlePhase41SetupResult(adminReadRequest(),env,{db:denyDb});
+  assert.equal(expiredAfterCommit.status,401);
+  assert.equal(counts.read,0);
+  console.log('PASS phase41 real LINE verify contract MOCK: '+fullOfflineCases.length
+    +' negative cases × 2 endpoints, no D1 access; successful signed-claim path,'
+    +' committed audit denial after expiry; ZERO external network calls');
+}finally{
+  globalThis.fetch=realFetch;
+}
