@@ -17,6 +17,7 @@ const DATA=[{probe_id:'P40-FAKE-A',payload:'fictional-A',version:0},
             {probe_id:'P40-FAKE-B',payload:'fictional-B',version:0}];
 const DDL='CREATE TABLE IF NOT EXISTS '+TABLE+' (probe_id TEXT PRIMARY KEY NOT NULL, payload TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 0 CHECK(version >= 0))';
 const INSERT='INSERT OR IGNORE INTO '+TABLE+'(probe_id,payload,version) VALUES(?,?,?)';
+const STRICT_INSERT='INSERT INTO '+TABLE+'(probe_id,payload,version) VALUES(?,?,?)';
 const READ='SELECT probe_id,payload,version FROM '+TABLE+' ORDER BY probe_id';
 const CAS='UPDATE '+TABLE+' SET version=version+1 WHERE probe_id=? AND version=0';
 let remoteCalls=0;
@@ -77,9 +78,9 @@ async function list(token){
 }
 async function query(token,id,sql,params=[],batch=null){
   assert.match(id,UUID);
-  assert.ok([sourceSQL(),fixtureSQL(),READ,DDL,INSERT,CAS,
+  assert.ok([sourceSQL(),fixtureSQL(),READ,DDL,INSERT,STRICT_INSERT,CAS,
     "SELECT COUNT(*) AS n FROM members WHERE member_id LIKE 'fake-member-%' AND line_user_id LIKE 'fake-line-%'"].includes(sql)||batch!==null,'SQL_NOT_ALLOWLISTED');
-  if(batch!==null)assert.deepEqual(batch.map(x=>x.sql),[INSERT,INSERT]);
+  if(batch!==null)assert.deepEqual(batch.map(x=>x.sql),[INSERT,STRICT_INSERT]);
   const body=batch===null?{sql,params}:{batch};
   const result=await api('POST','/d1/database/'+id+'/query',token,body);
   if(!Array.isArray(result.result)||result.result.some(x=>x?.success!==true))
@@ -162,7 +163,7 @@ async function run(e=process.env){
     let failed=false;
     try{await query(token,made,INSERT,[],[
       {sql:INSERT,params:['P40-FAKE-FAIL','fictional',0]},
-      {sql:INSERT,params:['P40-FAKE-BAD','fictional',-1]}
+      {sql:STRICT_INSERT,params:['P40-FAKE-BAD','fictional',-1]}
     ])}catch(_){failed=true}
     assert.equal(failed,true,'INVALID_BATCH_NOT_REJECTED');
     assert.deepEqual(rows(await query(token,made,READ)),afterCAS,'BATCH_NOT_ROLLED_BACK');
@@ -210,6 +211,9 @@ function selfTest(){
   assert.throws(()=>filterExport(sql+'DELETE FROM members;'));
   assert.throws(()=>filterExport(sql+'CREATE TABLE members(id TEXT);'));
   assert.throws(()=>envGuard({}));
+  assert.ok(STRICT_INSERT.startsWith('INSERT INTO '));
+  assert.ok(!STRICT_INSERT.includes('OR IGNORE'));
+  assert.deepEqual([INSERT,STRICT_INSERT].map(s=>s.includes('OR IGNORE')),[true,false]);
   console.log('PASS Phase40 offline: target identity, synthetic-only dump, no legacy, cleanup guard');
 }
 if(require.main===module) {

@@ -1,3 +1,5 @@
+> **第40工程の第2実D1ジョブと修正（2026/11/22）**：PR #224の診断を統合したmain `a1b35d2026500a8505261ee1ba93b7dbd60c46f1`、Remote実行 [#44943829035](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44943829035) は**INVALID_BATCH_ROLLBACK工程で失敗**。第2回も一時復元DBの削除・元2DB構成復帰をジョブログで確認。原因は検証SQLが制約違反も無視する `INSERT OR IGNORE` を使っていたこと。Phase40のバックアップ/復元・CAS検査は異常なく後続ステップまで進んだが、**全項目成功とは扱わない**。PR #225候補で意図的制約違反の二番目のSQLを普通の `INSERT` に修正し、同一batchの第一行までロールバックされたことを再実証する。旧データ移送0、本番・既存47API不変更。
+
 > **第40工程のCloudflare再診断（2026/11/22）**：PR #223 はPR offline/spec/continuity全成功後、検証用main `007b771578b7e63ab9929a1710f0f891d47c9944` に統合。実D1ジョブ [#44943604461](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44943604461) は**失敗**。一時復元D1について `PHASE40_TEMP_RESTORE_DATABASE_CLEANED` を記録し、元の2DBに戻したが、backup/restore/CAS/rollbackの全成功は**未確認・No-Go**。原因切分けのためPR #224にCloudflareステートメントごとのsuccess検証・機密を含まない工程別エラーコードを追加。再実行は厳密な元2DBのUUID/名称・架空行・元DB0行検証の成功時だけとする。47 GAS_ONLY、旧Sheetsデータ移行0、本番承認制を維持。
 
 ## 第40工程：独立D1の架空データ限定バックアップ・復元・排他実接続（2026/11/22・Issue #219）
