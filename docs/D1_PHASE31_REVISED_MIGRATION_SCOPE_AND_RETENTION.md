@@ -1,3 +1,5 @@
+> **【第32工程で引継ぎ範囲を限定・本書の広範なGAS入力候補は失効】** ユーザーが初期実データ移行元を**現行「全力☆スマッシュ 運用管理ツール」の`全体収支管理表`と`練習日程マスタ`だけ**に確定。会員/出欠/集金個票/操作履歴などの既存レコードは移さない。旧Google Form導線は正式開始時停止、検証は架空ユーザー/データ可能、全データ固定保存期限なし。移行設計の最新正本は[第32工程仕様](D1_APPROVED_TWO_SHEET_CUTOVER_POLICY.md)／[現物確認と2シート変換計画](D1_PHASE32_TWO_SHEET_TRANSFORM_PREFLIGHT.md)。旧Phase31分類コードは**移行禁止の互換ガード**へ変更。以下は古い検討履歴。
+
 # 第31工程：試行Googleフォーム回答の移行撤回・GAS試運用入力情報の継承・全データ期限固定なし
 
 作成日：2026/11/22。開始前GitHub main：`12d3d795ad1a945a8d369e2ecde02b2c17ef78f2`。参照：[ACTIVE_TASK](ACTIVE_TASK.md)、[継続ルール](DEVELOPMENT_CONTINUITY_POLICY.md)、[仕様優先順位](SPEC_PRIORITY_POLICY.md)、[旧第24工程サンプル除外](D1_PHASE24_EXCLUDE_LEGACY_SAMPLE_3TAB.md)、[旧第26工程フォーム全件保存](D1_APPROVED_13TAB_FORM_HISTORY_POLICY.md)、[旧第30工程固定期限](D1_APPROVED_FORM_HISTORY_FIXED_RETENTION_REVIEW_POLICY.md)、`gas-staging/コード.gs`、`gas-staging/AccessAndGuestV160.gs`、[実GAS試作と異なる21タブ架空テスト構造](D1_SCHEMA_DESIGN.md)、`d1-staging/migrations/0002_business_skeleton.sql`と`d1-staging/phase8/source-column-contract.json`（架空ワークブック用候補）。
