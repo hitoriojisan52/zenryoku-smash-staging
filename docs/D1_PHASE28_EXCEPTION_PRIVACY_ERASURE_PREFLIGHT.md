@@ -47,3 +47,12 @@
 ## 検証・デプロイ結果
 
 PR、CI、main統合、GitHub Pages、Worker Builds結果は**実測確認後に記録する**。設計ファイルやテストの作成自体をデプロイ完了・実データ移行成功と扱わない。
+
+
+## 第28工程GitHub統合・PR/main CIと既存Worker Buildsの実測（2026/11/22）
+
+[PR #197](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/197)を検証用main `88baff42bc8eb8f0f15b75684dd4f62d39f519b5` にsquash統合。
+
+- PR [Phase28 #44925276470](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44925276470)、[spec #44925276437](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44925276437)、[Phase21 #44925276346](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44925276346)、[schema #44925276343](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44925276343)は全て**success**。
+- main [Phase28 #44925343602](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44925343602)、[Phase21 #44925343615](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44925343615) **success**。[Pages #44925343093](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44925343093) build/deploy/report-build-status job全success。[既存Worker Builds](https://dash.cloudflare.com/5817f07a73dbb56011012074ce1b11c5/workers/services/view/zenryoku-smash-staging-api/production/builds/2f965f7a-a27a-4e84-ac28-4e72cbc45af2) check run **completed/success**。
+- 実D1 migration/Native SQLとリモート行数再確認・実Google/Cloudflare個人情報の書込・移送・削除/修正、GAS/LINE実機、公開APIと本番切替は**未実施**。試験の監査ID重複は**変更前の失敗**でトランザクションを取消確認したもので、実D1の実行途中失敗注入/暗号学的消去・Google原本/バックアップの個人情報消去証明ではない。ユーザー承認範囲は**設計のみ**、次は保存先横断A/Bのユーザー判断待ち。
