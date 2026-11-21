@@ -6,10 +6,10 @@
 
 - **今回のユーザー承認**：D1の現行13シート元フォーム回答履歴は**固定保存期間を設け、期限到来時に管理者個別審査**するA。**保存年数と起点は未決定**。次に両項目をユーザーへ確認する。自動削除、実データの変更/移送、本番は未承認。
 - **基準main観測**：`a4a6d710417f4493667f2651f604b9b00e130af2`。ユーザーA/B判断前にD1第29工程PR #199/#200済み。未統合PR #42/#96/#100/#102は別の旧機能なので本作業と混ぜない。
-- **現在の第30工程作業ブランチ**：`feature/d1-phase30-retention-period-review-policy-20261122`（この行のPR・CI・コミットは次の保存チェックポイントに更新。実在しない状態を完了扱いしない）。
+- **第30工程の完成PR**：[PR #203](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/203)（ブランチ `feature/d1-phase30-retention-period-review-policy-20261122`）を検証用main `6c10168cf95df3c955cef176573aa19f3d38cef4`に統合済み。次の作業は**保存年数と起点のユーザー回答**。
 - **変更対象**：保存期間の承認仕様・設計と、年数/起点未設定で期限未算定、設定されても自動削除せず管理者審査のみの**架空オフラインJS/CI**。会計・認証/47 GAS_ONLY API・Google原本/Cloudflare実D1/本番には変更なし。
 - **次に必要なユーザー判断**：何年間か、および「練習開催日／フォーム回答日／D1初回移行日」のいずれを期限計算起点とするか。どちらも未承認なので現時点で閾値の実設定はしない。確定後も元同意/利用目的、Google/バックアップ未解決、本番・実D1移送/データコピーの別承認が必要。
-- **検証欄**：第30工程のPR/CI/Pages/Worker Build結果は確認した時点で記録し、架空テストと実D1操作を区別する。[詳細](D1_PHASE30_FIXED_RETENTION_REVIEW_PREFLIGHT.md)／[承認仕様](D1_APPROVED_FORM_HISTORY_FIXED_RETENTION_REVIEW_POLICY.md)／[引継ぎ§130](SESSION_HANDOFF.md)。
+- **検証欄（PR #203）**：第30工程offline CI、spec、schema、READ ONLY、continuity **全成功**。main Phase30・READ ONLYも成功。Pages build/deploy/report-build-status 全成功。Worker Buildsは §131 の最終実測を参照。**実Cloudflare D1移送/個人情報変更は未実施**。[詳細](D1_PHASE30_FIXED_RETENTION_REVIEW_PREFLIGHT.md)／[承認仕様](D1_APPROVED_FORM_HISTORY_FIXED_RETENTION_REVIEW_POLICY.md)／[引継ぎ§130](SESSION_HANDOFF.md)。
 
 ## 最終観測チェックポイント
 - 観測日：2026-11-22（日本時間）
@@ -23,7 +23,7 @@
 - 既存のGAS/Worker/Pages/GitHub Actions経由の検証環境デプロイ方針と本番事前承認は継続。[デプロイ手順](DEPLOYMENT_AND_USER_ACTIONS.md)
 
 ## 未完了・次の業務タスク
-1. **次のユーザー判断を待つ**：原フォーム回答履歴の保管期間。A＝年数・起点を明示し期限到来時は管理者審査（自動削除なし）、B＝期間固定なしで定期的な管理者レビュー。詳細は [Phase29設計](D1_PHASE29_D1_ONLY_EXCEPTION_SCOPE_PREFLIGHT.md) を参照。ここで**A/Bを推測で選択しない**。
+1. **ユーザーは保存方式Aを承認済み**：固定保存期間を設け、期限到来時に管理者審査（自動削除なし）。次は **①保存年数、②開始起点（練習開催日/回答日/D1初回移行日）** の回答待ち。2項目とも未承認で `null` のまま。[第30工程](D1_PHASE30_FIXED_RETENTION_REVIEW_PREFLIGHT.md)。
 2. 決定後も、仕様優先順位・本人認証・会計整合・47 GAS_ONLY API・実データ移行/Google原本/本番変更の個別承認ゲートを維持。
 3. ChatGPTチャット継続性の改善：この状態ファイル、[継続ポリシー](DEVELOPMENT_CONTINUITY_POLICY.md)、PRテンプレート、GitHub Actionsの引継ぎチェックを導入。**導入PRのCI・merge・配信結果は実測確認後にだけ記録する**。
 
