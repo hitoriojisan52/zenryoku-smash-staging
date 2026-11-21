@@ -1663,3 +1663,11 @@
 - **切断タイミングB（確定済みadminの再送）**：同操作の冪等再送のみ、リクエスト本文送信完了後・HTTP応答ヘッダ前にsocket destroy。ログ `PHASE41_REAL_TLS_SOCKET_CUT: stage=before_headers body_read=0`、別接続lookup HTTP200、D1件数1/1/0/1不変。`PHASE41_REAL_INFLIGHT_REPLAY_CUT_PASS`。このBは**初回未確定writeをヘッダ前に切る検証ではない**。従前のHTTPレスポンス破棄模擬・lookup200・同ID再送200も維持成功。
 - **追加の回帰と保存/片付け**：admin/opening一時audit ABORTで実native D1.batch rollback、期限切れ架空署名401、opening CAS 201と409、全30の通常HTTP数字ケース成功。最終member/setup/ledger/audit=**1/1/1/2**・架空日付2027-04-01/架空金額12345円。SQL export SHA256 `3076e9b20e42eee2afb940325a5cea2236ca56417d0223b51dafec0e02b8ab33`→別新D1 restoreの状態完全一致（`PHASE41_BACKUP_RESTORE_PASS`）。専用Workerをdisabledへ戻し5一時Secretをbulk purgeで**0**、新D1 `zenryoku-smash-p41-44960992860-db` および `zenryoku-smash-p41-44960992860-restore` はUUID/名前を照合し削除。元2D1 read-only不変を検証、`PHASE41_ALL_RESOURCES_CLEANED`。[Issue #227 証跡](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/227#issuecomment-7070788366)。
 - **明確に未検証**：スマホ・ISPの物理的回線断そのもの、**初回未確定書込をヘッダ前に切った場合の202/pending→遅延commit・CAS二重競合・安全再送**の全分岐、実LINE idToken認証/有効期限/aud、長期暗号化バックアップRPO/RTO、実人員・本番。今回の成功は検証用の独立で破棄可能な新D1＋架空subjectに限定。本番移行の承認ではない。旧Sheets移行0、47 API GAS_ONLY、既存2D1/業務Worker/本番不変、未統合4 PR保護。次工程では初回未確定書込の安全なTCP断競合を別小タスクで設計し、実験停止/cleanupを必須とする。
+
+
+## 164. 第41工程残件：初回未確定openingの応答前TLS切断とCAS遅延復旧（準備中・2026/11/22）
+
+- **開始点**：main `17411f5877f908bd13ac87b728f1f7d4da0581b1`、第163節とPR #243/#244の実成功を確認。Issue #219/#227 open、未統合PR #42/#96/#100/#102には触れず。
+- **新しい検証用のみの変更**：`test/d1-p41-preheader-pending-cas-20261122`。独立Workerのfixtureと毎run新設D1専用E2Eに「初回未commit openingリクエストが届いたことをDBで確認できる短期gate」を導入。clientは本文・HTTPヘッダを一切受け取る前に実TLS socketをdestroyする。認証付き結果照合202→gate A解除→遅延201/照合200/同ID再送200、gate B解除→CAS409/照合202/同ID再送409の検証を実行予定。旧確定adminの切断回帰、監査native rollback/バックアップ・復元・2D1削除・Secret0・元2D1 read-onlyは維持。Phase39本体・本番Worker/47ルート・migrationsには変更を入れない。
+- **結果ステータス**：作業ブランチへ保存する検証候補であり、現時点のPR CIと実Cloudflare E2E、後片付けは**未確認**。成功を事前宣言しない。次にPR・CI安全判定、mainでの独立実測、Issue #227証跡、ACTIVE_TASK/本節更新を実施。
+- **保護**：旧Sheets/Form移送0、既存2D1/業務Worker/実LINE/本番・実ユーザー/会計値は不変更、47 API GAS_ONLY。本番と実データは別途事前承認。

@@ -1,3 +1,11 @@
+## 第41工程残件：初回未確定openingの応答前TLS切断／202→遅延commit／CAS競合（PR検証前・2026/11/22）
+
+- **現作業ブランチ**：`test/d1-p41-preheader-pending-cas-20261122`。起点main `17411f5877f908bd13ac87b728f1f7d4da0581b1`（PR #243/#244は統合済み）。Issue #219/#227 open、未統合 #42/#96/#100/#102 は保護。
+- **実装候補（合格未判定）**：毎回新規・破棄可能D1にのみ `p41_delay_gate`（架空テスト専用）を作成。専用Workerが「初回opening書込を受信済み、未commit」を別表で示し、`waitUntil`で初回リクエストの生存を保持。クライアントのTLSを**初回POSTのHTTP応答ヘッダ到達前**に実際にdestroy。本人認証付き同operationId照合202、業務行0をD1直読した後で解除し、Aの遅延commit201→本人照合200→同ID再送200、Bの旧generation競合409→照合202→同ID再送409→業務/監査行二重化なしを確認する計画。前回adminのafter-headers・確定済み再送before-headers・audit rollback・期限切れ架空署名・SQL export/restore/一時Secret5→0/新D1 2件UUID cleanupは残す。
+- **現在の判定**：ここまでは**コード/設計候補**。PR CI、実TLS、D1バッチ、復元、cleanup、元2D1不変の**新しい実行結果は未確認**。実CloudflareジョブはPR上ではskip、mainの明示opt-in gateのみ。No-Go条件を満たした場合はIssue #227へ記録し、実測まで成功扱い禁止。
+- **境界**：旧Sheets/Form移行0、現47 API GAS_ONLY、既存D1/業務Worker/実LINE・本番・実データは未変更。本番/実ユーザーは別途事前承認。新D1に限る架空日付2027-04-01/12345円。
+- **次の具体作業**：PR offline CI→安全レビュー→検証用main統合（承認済み範囲の独立Cloudflareのみ）→main Actionsのremote実STEP/元2DB read-only postcheck/cleanupを照合→Issue #227と本書/SESSION_HANDOFFへ証跡保存。
+
 ## 第41工程残件：実TLS切断・本人照合・一時D1復元/削除まで実成功（2026/11/22）
 
 - **実GitHub検証main**：`e9f25e6a251175efe167cf5005ac76047af10c5c`。[PR #243](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/243)をオフライン [#44960951198](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44960951198)（offline成功／PR remote skip）・継続性 [#44960951154](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44960951154) completed/successの後、squash統合。同mainの [**実Cloudflare #44960992860**](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44960992860) はoffline-gates＋isolated-real-native実STEPとも**completed/success**、[同SHA Pages #44960991411](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44960991411) success。既存業務Worker Builds/GAS/LIFF実機は対象外・未確認。

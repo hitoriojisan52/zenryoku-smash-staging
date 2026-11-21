@@ -95,6 +95,9 @@ function selfTest(){
   assert.equal(endpointForWire(testOrigin,'/d1-pilot/setup/admin').pathname,'/d1-pilot/setup/admin');
   assert.throws(()=>endpointForWire('https://zenryoku-smash-staging-api.synthetic-only.workers.dev','/d1-pilot/setup/admin'));
   assert.throws(()=>endpointForWire(testOrigin,'/health'));
+  assert.match(GATE_DDL,/CREATE TABLE p41_delay_gate/);
+  assert.throws(()=>gateOperation('P41OPENA1234'));
+  assert.equal(gateOperation('P41OPENA'+'a'.repeat(20)),'P41OPENA'+'a'.repeat(20));
   console.log('PHASE41_OFFLINE_GATES_PASS: new resource naming, DDL-only, no old source');
 }
 function OWNER_NAME(n){assert.equal(n,WORKER,'UNAUTHORIZED_WORKER_NAME');return n;}
@@ -233,6 +236,43 @@ function verifyUrl(output,worker){
   return u.origin;
 }
 
+// The gate exists ONLY in each new disposable D1; it is not part of the
+// business schema, migrations, original D1, or Phase39 production candidate.
+const GATE_DDL="CREATE TABLE p41_delay_gate ("+
+  "operation_id TEXT PRIMARY KEY,operation TEXT NOT NULL CHECK(operation='setup.opening'),"+
+  "arrived INTEGER NOT NULL DEFAULT 0,released INTEGER NOT NULL DEFAULT 0,"+
+  "finished INTEGER NOT NULL DEFAULT 0,http_status INTEGER NOT NULL DEFAULT 0);";
+const GATE_ARM="INSERT INTO p41_delay_gate(operation_id,operation) VALUES(?,'setup.opening')";
+const GATE_RELEASE="UPDATE p41_delay_gate SET released=1 WHERE operation_id=? AND arrived=1 AND released=0";
+function gateOperation(id){
+  assert.match(id,/^P41OPEN[AB][a-f0-9]{20}$/,'SYNTHETIC_GATE_OPERATION_ONLY');
+  return id;
+}
+async function gateMutation(ctx,sql,op){
+  gateOperation(op);
+  assert.ok([GATE_ARM,GATE_RELEASE].includes(sql),'UNAUTHORIZED_GATE_SQL');
+  assert.match(ctx.name,/^zenryoku-smash-p41-[0-9]{8,15}-db$/);
+  assert.match(ctx.id,UUID);
+  assert.notEqual(ctx.id,ctx.baseId);
+  await dbDetail(ctx.token,ctx.id,ctx.name);
+  const r=await cf('POST','/d1/database/'+ctx.id+'/query',ctx.token,{sql,params:[op]});
+  assert.equal(r.result?.[0]?.success,true,'SYNTHETIC_GATE_WRITE_FAILED');
+}
+async function gateState(ctx,op){
+  const rows=await query(ctx.token,ctx.id,
+    'SELECT arrived,released,finished,http_status FROM p41_delay_gate WHERE operation_id=?',[gateOperation(op)]);
+  assert.equal(rows.length,1,'MISSING_SYNTHETIC_GATE');
+  return Object.fromEntries(Object.entries(rows[0]).map(([k,v])=>[k,Number(v)]));
+}
+async function awaitGate(ctx,op,field,value){
+  assert.ok(['arrived','finished'].includes(field));
+  for(let i=0;i<30;i++){
+    const state=await gateState(ctx,op);
+    if(state[field]===value)return state;
+    await new Promise(r=>setTimeout(r,180));
+  }
+  throw Error('P41_SYNTHETIC_GATE_TIMEOUT');
+}
 function auditFailureSql(operation,operationId){
   assert.ok(['setup.admin','setup.opening'].includes(operation),'FAULT_OPERATION_ALLOWLIST');
   assert.match(operationId,/^[a-zA-Z0-9_-]{12,80}$/);
@@ -328,8 +368,10 @@ function endpointForWire(origin,route){
 // 'after_headers' gives a committed-but-response-lost admin write;
 // 'before_headers' severs the socket after request upload on an idempotent replay.
 // Do not use this method for the existing 47 API, any real identity or real D1.
-function cutTLSWire(origin,runKey,idKey,route,body,bootstrap,mode){
+function cutTLSWire(origin,runKey,idKey,route,body,bootstrap,mode,hold=false){
   assert.ok(['after_headers','before_headers'].includes(mode),'BAD_CUT_MODE');
+  if(hold)assert.ok(mode==='before_headers'&&route==='/d1-pilot/setup/opening',
+    'HOLD_IS_DISPOSABLE_FIRST_OPENING_ONLY');
   const target=endpointForWire(origin,route);
   const payload=Buffer.from(JSON.stringify(body),'utf8');
   const headers={
@@ -339,6 +381,7 @@ function cutTLSWire(origin,runKey,idKey,route,body,bootstrap,mode){
     authorization:'Bearer '+signed(idKey,SUBJECT,180)
   };
   if(bootstrap)headers['x-setup-authorization']=bootstrap;
+  if(hold)headers['x-p41-test-hold']='before_batch';
   return new Promise((resolve,reject)=>{
     let socket,finishedUpload=false,headersSeen=false,stageCorrect=false;
     let deliberateCut=false,settled=false,timeout;
@@ -475,11 +518,59 @@ async function exercise(url,keys,context){
   },{m:1,s:1,l:0,a:1});
   x=await hit(url,runKey,idKey,o,{...payload,operationId:openingA},SUBJECT,null,{expiredToken:true});
   assert.equal(x.status,401,'EXPIRED_OPENING_TOKEN_ALLOWED');
-  const [one,two]=await Promise.all([openingA,openingB].map(operationId=>
-    hit(url,runKey,idKey,o,{...payload,operationId})));
-  assert.deepEqual([one.status,two.status].sort(),[201,409],'CONCURRENT_OPENING_SINGLE_WINNER');
-  const winner=one.status===201?openingA:openingB;
-  const loser=one.status===201?openingB:openingA;
+  // Both are FIRST, not-yet-committed opening writes, not idempotent replays.
+  // The synthetic Worker first acknowledges receipt in a separate test table,
+  // then keeps the real Phase39 batch suspended via waitUntil after actual TLS
+  // sockets are destroyed before either response headers or body arrive.
+  await gateMutation(context,GATE_ARM,openingA);
+  await gateMutation(context,GATE_ARM,openingB);
+  for(const op of [openingA,openingB]){
+    const cut=await cutTLSWire(url,runKey,idKey,o,{...payload,operationId:op},
+      null,'before_headers',true);
+    assert.equal(cut.unknown,true,'FIRST_WRITE_CUT_MUST_BE_UNKNOWN');
+    const arrived=await awaitGate(context,op,'arrived',1);
+    assert.equal(arrived.released,0);
+    assert.equal(arrived.finished,0);
+  }
+  assert.deepEqual(await stateCounts(context.token,context.id),{m:1,s:1,l:0,a:1},
+    'GATED_FIRST_WRITES_MUST_NOT_COMMIT_BEFORE_LOOKUP');
+  for(const op of [openingA,openingB]){
+    const pendingResult=await hit(url,runKey,idKey,l,{operation:'setup.opening',operationId:op});
+    assert.equal(pendingResult.status,202,'INFLIGHT_UNCOMMITTED_MUST_BE_202');
+    assert.equal(pendingResult.body.status,'pending_or_not_found');
+  }
+  console.log('PHASE41_FIRST_UNCOMMITTED_PREHEADER_202_PASS: two arrived requests, two actual cuts, no business commit');
+
+  // Release A: a *late native commit*, followed by authenticated lookup and
+  // SAME operationId/payload replay. Do not treat 202 as evidence of failure.
+  await gateMutation(context,GATE_RELEASE,openingA);
+  const committedGate=await awaitGate(context,openingA,'finished',1);
+  assert.equal(committedGate.http_status,201,'LATE_FIRST_COMMIT_FAILED');
+  let resolved=await hit(url,runKey,idKey,l,{operation:'setup.opening',operationId:openingA});
+  assert.equal(resolved.status,200,'LATE_COMMIT_RESULT_NOT_FOUND');
+  assert.equal(resolved.body.status,'committed');
+  assert.equal(resolved.body.response.amountYen,12345);
+  assert.deepEqual(await stateCounts(context.token,context.id),{m:1,s:1,l:1,a:2},
+    'LATE_COMMIT_DUPLICATED_BUSINESS_ROWS');
+  console.log('PHASE41_LATE_COMMIT_RESULT_PASS: new native opening+audit atomically committed after 202');
+
+  // Release B after A has committed: its stale generation must lose CAS and
+  // roll back its ledger and audit. A 202 for B still means UNKNOWN, not "safe
+  // to invent a new operationId". Re-query, same-id retry => conflict only.
+  await gateMutation(context,GATE_RELEASE,openingB);
+  const loserGate=await awaitGate(context,openingB,'finished',1);
+  assert.equal(loserGate.http_status,409,'LATE_CAS_LOSER_WAS_NOT_REJECTED');
+  const winner=openingA,loser=openingB;
+  resolved=await hit(url,runKey,idKey,o,{...payload,operationId:winner});
+  assert.equal(resolved.status,200,'LATE_COMMIT_SAME_ID_REPLAY_FAILED');
+  assert.equal(resolved.body.replayed,true);
+  resolved=await hit(url,runKey,idKey,l,{operation:'setup.opening',operationId:loser});
+  assert.equal(resolved.status,202,'LOSING_ID_MUST_NOT_APPEAR_COMMITTED');
+  resolved=await hit(url,runKey,idKey,o,{...payload,operationId:loser});
+  assert.equal(resolved.status,409,'STALE_CAS_SAME_ID_MUST_NOT_WRITE');
+  assert.deepEqual(await stateCounts(context.token,context.id),{m:1,s:1,l:1,a:2},
+    'LOSING_LATE_CAS_CREATED_ORPHAN_LEDGER_OR_AUDIT');
+  console.log('PHASE41_LATE_CAS_SAFE_RECOVERY_PASS: original loser ID 202, same-id 409, no second commit');
   x=await hit(url,runKey,idKey,o,{...payload,operationId:winner});
   assert.equal(x.status,200,'OPENING_REPLAY_FAILED');assert.equal(x.body.replayed,true);
   x=await hit(url,runKey,idKey,o,{...payload,operationId:winner,amountYen:12346});
@@ -505,10 +596,15 @@ async function snapshot(token,id){
   assert.deepEqual(Object.values(r).map(Number),[1,1,1,2,0,0],'BUSINESS_FINGERPRINT');
   const setup=(await query(token,id,"SELECT state,generation FROM app_setup_state"))[0];
   assert.deepEqual(setup,{state:'ready',generation:2});
+  const gates=await query(token,id,
+    'SELECT operation,arrived,released,finished,http_status FROM p41_delay_gate ORDER BY operation_id');
+  assert.deepEqual(gates.map(x=>[x.operation,...['arrived','released','finished','http_status'].map(k=>Number(x[k]))]),
+    [['setup.opening',1,1,1,201],['setup.opening',1,1,1,409]],
+    'DELAYED_CAS_EVIDENCE_NOT_RESTORED');
   const opening=(await query(token,id,"SELECT kind,ledger_date,balance_yen,income_yen,expense_yen,status FROM ledger_rows"))[0];
   assert.deepEqual(opening,{kind:'opening',ledger_date:'2027-04-01',
     balance_yen:12345,income_yen:0,expense_yen:0,status:'confirmed'});
-  return {r,setup,opening};
+  return {r,setup,opening,gates};
 }
 async function run(e=process.env){
   const cfg=envGuard(e),token=e.D1_STAGE_API_TOKEN,workerToken=e.D1_PHASE41_WORKER_STAGE_API_TOKEN;
@@ -540,6 +636,11 @@ async function run(e=process.env){
     }
     const empty=(await query(token,db,'SELECT COUNT(*) AS n FROM members'))[0].n;
     assert.equal(Number(empty),0,'DATABASE_NOT_EMPTY');
+    // This throwaway fixture table is deliberately absent from the canonical
+    // Phase38/39 candidate SQL and every existing D1.
+    const gateFile=path.join(dir,'p41-synthetic-delay-gate.sql');
+    writeMode600(gateFile,GATE_DDL);
+    wrangler(['d1','execute',cfg.db,'--remote','--file',gateFile,'--config',mainCfg],token);
     phase='WORKER_PRIVATE_DEPLOY';
     const keys={
       PHASE41_PILOT_RUN_KEY:random(),PHASE41_PILOT_IDENTITY_KEY:random(),

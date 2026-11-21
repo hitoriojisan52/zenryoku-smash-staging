@@ -64,3 +64,14 @@ Cloudflare公式 [Workers Secrets](https://developers.cloudflare.com/workers/con
 - もう一つの送受信タイミングとして、**確定済みadminの冪等再送**をリクエスト送信完了直後、応答ヘッダ前にTLS切断し、本人照合200と業務行/監査行の重複なしを確認する。これは初回の書込をヘッダ前に切る検証と同等ではない。既存のHTTP応答破棄模擬と監査故障試験も保持する。
 - **No-Go**：専用Worker以外への接続、TLS切断の証明失敗、応答本文読取、本人照合不一致、監査/会計/CAS不整合、DB復元不一致、専用Worker無効化/一時Secret削除/2つの新D1削除/元2 D1不変確認失敗。Secret値、request body、operationId、URLは実ログへ出さない。PR offline→検証mainで別ゲートlive→証跡記録の順序を維持。
 - モバイル通信の実断、実LINE idToken/実本人/本番、未確定書込がサーバ処理中の応答前切断による202→commit競合、長期バックアップの暗号化・RPO/RTOはこの試験の範囲外として残す。旧Sheets/フォーム移行0、47 API GAS_ONLY、本番/実会員・実金額は別事前承認。
+
+
+## 第41工程残件・初回未確定openingの応答前通信切断（検証用候補・新実測未確認）
+
+- 既存の成功済みPR #243/#244と第163節は**応答ヘッダ後の初回admin成功**／**確定済みadmin再送の応答前切断**であり、初回未確定処理の応答前切断を証明しない。新検証の狙いはそこを補うこと。
+- 新規run-IDの破棄可能D1**だけ**に架空 `p41_delay_gate` を作り、専用Worker内の架空署名＋外側Bearer通過後、初回 `setup.opening`（A/B）の受付を表に記録し、`waitUntil`で業務バッチを一時停止させる。書込本体のPhase39関数・候補SQL・既存業務Workerは変更しない。
+- 応答ヘッダ前の実TLS socket destroy 2件後、本人署名＋同operationId結果照合 `202 pending_or_not_found`、D1 member/setup/ledger/audit=1/1/0/1、gate到達・未解除を照合。**202だけで失敗・成功を判定しない**。
+- Gate A解除→新規native commit `201`、本人照合 `200 committed`、D1 1/1/1/2、同ID同内容再送 `200 replayed`。Gate B解除→先行確定と競合し `409`、本人照合 `202` のまま、**Bの同ID同内容再送は409**。競合を新IDで無断再実行せず、安全停止して最新状態・Aの結果を再取得する。tr_p39_opening_audit_guardによりCAS失敗時の会計行と監査はまとめてrollback。
+- `p41_delay_gate` は**一時検証スキーマ**であり新アプリ本番スキーマや業務APIには組み込まない。片付け時に毎回新規D1ごと削除する。既存のaudit故障注入、期限切れ架空署名、実admin切断、バックアップ→別新D1復元、5一時Secret完全削除、2新D1 UUID照合削除、元2DB read-only不変ゲートを維持。
+- **実行前提**：PRはofflineのみ。mainで専用Workerの個別Tokenと `D1_PHASE41_WORKER_DEPLOY_ENABLED=true` を満たしたときだけrun。worker hold timeout/初回TLS切断未成立/202または201・409不一致/cleanup失敗時はNo-Go。架空本人と架空金額のみ。スマホ回線の物理断・実LINE idToken・本番・長期暗号化バックアップは別件。
+- **新検証成功の証跡**：`PHASE41_FIRST_UNCOMMITTED_PREHEADER_202_PASS`、`PHASE41_LATE_COMMIT_RESULT_PASS`、`PHASE41_LATE_CAS_SAFE_RECOVERY_PASS`、従前の実native/復元/全片付けマーカーとmain CIをすべて個別に実確認するまで**未合格**。
