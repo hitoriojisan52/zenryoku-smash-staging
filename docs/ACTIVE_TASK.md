@@ -1,3 +1,13 @@
+## 第39工程：初期管理者・初期openingのD1 API候補（2026/11/22・Issue #219）
+
+- **基準**：最新main `a1f2d18e7f6dda659a0b8c41b5fb7dbe52ff1803`。作業ブランチ `feature/d1-phase39-initial-setup-offline-20261122`。旧Sheets/フォーム/検証台帳の移行0件、新アプリの確定業務のみを基準。[Phase39設計・検証記録](D1_PHASE39_SETUP_API.md)。
+- **保存済み**：現行Workerに接続しない独立のLINE idToken認証+Worker保持一度限り許可の初期admin API、既存有効adminによる日付/非負整数円のopening API、操作ID要求HMAC・監査・CAS、SQLの最終管理者保護と監査commit assertion、架空SQLite/D1 mockの異常系テスト、専用offline CI。
+- **触れていないもの**：既存47 GAS_ONLY/Worker/GAS/LIFF/Pages/検証D1の実binding/Cloudflare migration/旧Google/Secrets/本番。初期管理者の実LINE情報、opening実日付・金額の設定なし。SQLは`d1-staging/phase39/`の非適用候補のみ。
+- **未統合PR**：#42/#96/#100/#102を読み取り、Worker/登録/退会/タイムアウトの差分保護。無断統合しない。
+- **PR/CI実測**：[Draft PR #221](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/221)。候補head `d3dc80338d83cfd0ed005d18c9b01855110faf52` で第39工程[架空API/SQLite/既存回帰 #44942546766](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44942546766)、[継続性 #44942546776](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44942546776)、[D1 schema #44942546792](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44942546792) は3件とも success。最終引継ぎ追記後のCI・PR状態は**再確認待ち**であり、実Worker/D1/実機は未検証。
+- **未完了・懸念**：LINE実検証、D1実batch/CAS競合、独立staging binding/バックアップ/rollback演習、本人・残高入力UI/結果不明の照合、実機E2E。現20表とphase38候補DDLの実適用承認はまだない。**現時点の実適用No-Go**。本番の実登録・本番反映は事前承認待ち。
+- **次作業**：PR CI+回帰の実測・失敗修正→合格時は検証用mainへ統合→実ステージング分離・バックアップ/復元・Cloudflare D1 binding のゲートをレビュー→Phase40で別工程として独立テスターの実検証。ユーザーによる実設定は今は不要。
+
 ## 第38工程の検証済み最終チェックポイント（2026/11/22）：新アプリ中心D1候補設計を検証用mainに統合
 
 - **最優先確定**：旧Google Sheets/フォーム/旧13・2・3シート/検証21シートのレコードはD1へ**1件も移さない**。公開前に新アプリ画面から本人/初期残高/日程/収支を新規登録する。旧列・数式・技術opening日付のパリティ/保持待ちはすべて廃止。[確定仕様](D1_APPROVED_FRESH_START_APP_NATIVE_POLICY.md)。
