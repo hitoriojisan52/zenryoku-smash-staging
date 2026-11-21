@@ -48,3 +48,8 @@ Google Drive上の「全力☆スマッシュ 個人情報の取り扱いおよ�
 - PR [Phase27 #44924168969](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44924168969)、[schema #44924168917](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44924168917)、[spec #44924168961](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44924168961)、[Phase21 #44924168902](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44924168902) **全success**。
 - main [Phase27 #44924242866](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44924242866)、[Phase21 #44924242897](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44924242897) **success**。[GitHub Pages #44924242414](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44924242414) **build/deploy/report-build-status全成功**。[既存Cloudflare Worker Builds](https://dash.cloudflare.com/5817f07a73dbb56011012074ce1b11c5/workers/services/view/zenryoku-smash-staging-api/production/builds/b36f7c54-9a83-4afe-8461-a738771d6869)は**completed/success**を実測。
 - 今回の変更はGitHubの設計資料と架空のローカルSQLite/JSテストだけ。実Google行/同意回答個票は読取/コピー/移送なし（同意シートのA1:L1見出しのみREAD ONLY）、Cloudflare実D1 SQLや実PII・GAS/Worker業務ソース・LINE/LIFF・本番反映は**未実施**。**管理者だけ閲覧の設計は正式承認済み**、本人削除・訂正申出の例外フローA/Bと保存期間・原本同意は未決定。
+
+
+## 第28工程でユーザーが例外処理設計Aを承認（2026/11/22）
+
+本資料で提示した削除/訂正申出の例外フローA/Bは**Aが明示承認されたため決定済み**。通常のフォーム回答履歴は参照専用、管理者だけ閲覧、本人と対象回答を確認し保存必要性を審査した例外的な個人情報マスキング/削除の**設計**を進める。第26工程の元7セル不変JSONは例外処理で元値が残存する不整合があるため、新しい**出典索引＋例外消去可能な私的ペイロード分離案**をオフラインで試験する。最新[確定仕様](D1_APPROVED_FORM_HISTORY_PRIVACY_EXCEPTION_POLICY.md)、[第28工程設計と次のユーザー判断](D1_PHASE28_EXCEPTION_PRIVACY_ERASURE_PREFLIGHT.md)。Google実データ/バックアップ/Cloudflare実D1/本番/公開APIの変更は未承認。**次の判断は他の保存先まで例外フローの設計範囲に含めるか**であり、今のA/Bを再質問しない。
