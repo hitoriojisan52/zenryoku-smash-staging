@@ -68,6 +68,11 @@ const setRow=(id,op,who,response)=>rows.set(id,{operation:op,actor_member_id:who
 let r=await call(adminId,'setup.admin',{env:{...env,PHASE41_ISOLATED_FIXTURE:'false'}});
 assert.equal(r.status,503);
 assert.equal(rows.size,0);
+// The initial admin member is not yet present during an in-flight write.
+active=false;
+r=await call(adminId);
+assert.equal(r.status,202);
+active=true;
 r=await call(adminId);
 assert.equal(r.status,202);
 assert.equal(r.data.status,'pending_or_not_found');
