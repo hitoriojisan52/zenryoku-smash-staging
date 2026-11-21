@@ -64,6 +64,11 @@ def first_admin(member=actor, op=op_admin):
 
 # A forged direct setup record cannot mint an admin without members/audit checks.
 tx([(state_insert,(actor,op_admin,ts))],should_fail=True)
+# A single unrelated record in any business domain makes initial setup unsafe.
+tx([("INSERT INTO duty_teams(team_id,team_name,active) VALUES('T-OLD','fixture',1)",())])
+tx(first_admin(),should_fail=True)
+assert db.execute("SELECT count(*) FROM members").fetchone()[0] == 0
+tx([("DELETE FROM duty_teams WHERE team_id='T-OLD'",())])
 tx(first_admin())
 assert db.execute("SELECT state,generation FROM app_setup_state").fetchone() == ("admin_ready",1)
 assert db.execute("SELECT count(*) FROM operation_audit").fetchone()[0] == 1
@@ -116,6 +121,11 @@ tx([("UPDATE app_setup_state SET state='admin_ready',opening_row_id=NULL WHERE s
 tx([("DELETE FROM app_setup_state",())],should_fail=True)
 assert db.execute("SELECT count(*) FROM ledger_rows WHERE kind='opening'").fetchone()[0] == 1
 assert db.execute("SELECT count(*) FROM operation_audit").fetchone()[0] == 2
+tx([("UPDATE ledger_rows SET balance_yen=999 WHERE kind='opening'",())],should_fail=True)
+tx([("DELETE FROM ledger_rows WHERE kind='opening'",())],should_fail=True)
+tx([("DELETE FROM operation_audit WHERE operation='setup.admin'",())],should_fail=True)
+tx([("UPDATE operation_audit SET result_json='{}' WHERE operation='setup.opening'",())],
+   should_fail=True)
 
 # Another authorized admin can be deleted, but never the final active admin.
 tx([(admin_insert,("M-FICTIONAL-SECOND","架空2","U"+"c"*32,""))])
