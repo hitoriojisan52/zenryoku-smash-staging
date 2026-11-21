@@ -1,0 +1,36 @@
+name: D1 phase41 isolated result lookup (offline only)
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'd1-staging/phase41/**'
+      - 'tests/check-d1-phase41-*'
+      - '.github/workflows/d1-phase41-result-lookup-offline.yml'
+      - 'docs/D1_PHASE41_OPERATION_RESULT_PREFLIGHT.md'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  result-inquiry-fictional:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Phase41 operation result inquiry (offline, fictional identity)
+        run: node tests/check-d1-phase41-result-lookup.mjs
+      - name: Phase39 setup API (offline, fictional identity)
+        run: node tests/check-d1-phase39-setup-api.mjs
+      - name: Phase39 transactional SQL (SQLite in-memory)
+        run: python3 tests/check-d1-phase39-setup-sqlite.py
+      - name: Phase38 app-native schema, 47 GAS_ONLY routes
+        run: |
+          python3 tests/check-d1-phase38-app-native-sqlite.py
+          node tests/check-d1-phase38-route-contract.cjs
+      - name: Existing finance and withdrawal/match regression
+        run: |
+          node tests/check-stage-ledger-confirm-order-v1651.cjs
+          node tests/check-stage-withdraw-rejoin-v1653.cjs
+          node tests/check-stage-match-create-v1639a.cjs
