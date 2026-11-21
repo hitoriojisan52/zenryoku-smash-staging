@@ -1,3 +1,11 @@
+## 第41工程・実Cloudflare新規空D1＋専用Worker E2E成功の確定チェックポイント（2026/11/22）
+
+- **最新実測main基準**：`41a217d6f3453574f1928fba6cb0de9242796897`（[PR #239](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/239)をoffline 3系統CI成功後squash統合）。[Phase41本番とは独立の実検証 #44955648753](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44955648753) **offline-gates/isolated-real-native両方completed/success、実Cloudflare STEPもsuccess**。[同SHA Pages #44955648081](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44955648081) completed/success。既存業務Worker Builds / GAS再配備 / LINE LIFF実機は今回変更対象外・未検証、本番は未承認。
+- **実Cloudflare架空E2E**：専用Worker所有者コードを再確認し、新設空D1に候補DDLを適用。架空本人HMAC＋別Bearerによる外側401・偽認証401・別本人403、初期admin201/冪等再送200/本人限定照合200、初期openingの実CAS同時2件は201と409の1勝1敗、再送200、別内容409、照合200・未確定202・別操作404・別本人403・不正金額400を、HTTP番号18ケースとD1実状態で確認。使用した2027-04-01・12345円は**架空fixture**のみ。実LINE idTokenは使用せず。
+- **実D1/復元・全削除**：正常書込後にmember1/setup1/opening1/audit2を実D1 read-only照合、初期日付・金額・確定状態を一致確認。新D1 export SHA256 `b8bc9f8b9fc4cf004fad60e1d8d87f0e8fe2f15f1e77a66242406dc924b9c8c2`、**別の新規D1への復元とスナップショット完全一致**（`PHASE41_BACKUP_RESTORE_PASS`）。検証後、無効Workerソースに戻し一時5 Secretをbulk null削除して**残存0**、新規D1 `zenryoku-smash-p41-44955648753-db`／`zenryoku-smash-p41-44955648753-restore` 2件のUUID/名前を確認して削除。最終 `PHASE41_ALL_RESOURCES_CLEANED`：元2D1だけに戻し元状態の読み取り照合を通過。既存Worker/47 APIは手を触れない。
+- **留保する未完了**：実Cloudflareでの**意図的な監査書込失敗によるnative batch rollback故障注入**、通信途絶で結果不明からのクライアント復旧、実トークン期限切れ、実LINE ID token本人認証、長期バックアップRPO/RTO・暗号化・保管運用、実機と本番反映は**今回のlive合格からは証明できない**。監査同時保存の**正常成功経路**とオフライン回帰は合格。上記はIssue #227/#219で後続小タスクとして扱う。
+- **安全境界**：旧Google Sheets/フォーム/旧13シートの移送0件、現在の47 API **GAS_ONLY維持**、実会員・本物の日付/残高登録0、本番反映/経路切替0、実データ/本番は別事前承認。未統合PR #42/#96/#100/#102を保護。第41工程のmain実成功と環境cleanupを証拠の上で記録し、次工程は残る故障注入の**独立安全設計→別PR**から始める。
+
 ## 第41工程・専用Worker緊急復旧完了／安全診断つき再試験候補（2026/11/22）
 
 - **成功が実証された限定復旧**: [PR #238](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/238)はoffline3系統成功後、検証main `23a7c86d139c7a4e5ac5ef2585c8d109d97b6c67`へ統合。[実Remote #44955367034](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44955367034) completed/success、専用Worker owner GET 200、**5一時Secret→0件**、無効化Workerソース再GET 200、`P41_RECOVERY_DISABLED_WORKER_PASS` と `P41_RECOVERY_SUCCESS` を実ログで確認。D1 API操作なし、既存Workerへの操作なし。
