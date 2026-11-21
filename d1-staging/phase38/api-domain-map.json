@@ -1,0 +1,765 @@
+{
+  "phase": 38,
+  "source": "d1-staging/phase5/route-catalog.json",
+  "sourceOfTruth": "current main Worker/GAS; not the legacy 13 sheets",
+  "coverage": 47,
+  "cutoverStatus": "NOT_APPROVED",
+  "routes": [
+    {
+      "path": "/api/session",
+      "operation": "session",
+      "domain": "identity",
+      "access": "authenticated read",
+      "candidateTables": [
+        "members",
+        "registration_requests",
+        "duty_teams",
+        "team_memberships",
+        "withdrawal_history",
+        "operation_audit"
+      ],
+      "routing": "GAS_ONLY",
+      "cutoverApproved": false
+    },
+    {
+      "path": "/api/attendance/mine",
+      "operation": "attendance.mine",
+      "domain": "participation",
+      "access": "authenticated read",
+      "candidateTables": [
+        "practices",
+        "attendances",
+        "participant_action_archive",
+        "match_sessions",
+        "ledger_rows",
+        "operation_audit"
+      ],
+      "routing": "GAS_ONLY",
+      "cutoverApproved": false
+    },
+    {
+      "path": "/api/attendance/submit",
+      "operation": "attendance.submit",
+      "domain": "participation",
+      "access": "authenticated mutation",
+      "candidateTables": [
+        "practices",
+        "attendances",
+        "participant_action_archive",
+        "match_sessions",
+        "ledger_rows",
+        "operation_audit"
+      ],
+      "routing": "GAS_ONLY",
+      "cutoverApproved": false
+    },
+    {
+      "path": "/api/member/status",
+      "operation": "member.status",
+      "domain": "identity",
+      "access": "authenticated read",
+      "candidateTables": [
+        "members",
+        "registration_requests",
+        "duty_teams",
+        "team_memberships",
+        "withdrawal_history",
+        "operation_audit"
+      ],
+      "routing": "GAS_ONLY",
+      "cutoverApproved": false
+    },
+    {
+      "path": "/api/member/apply",
+      "operation": "member.apply",
+      "domain": "identity",
+      "access": "authenticated mutation",
+      "candidateTables": [
+        "members",
+        "registration_requests",
+        "duty_teams",
+        "team_memberships",
+        "withdrawal_history",
+        "operation_audit"
+      ],
+      "routing": "GAS_ONLY",
+      "cutoverApproved": false
+    },
+    {
+      "path": "/api/member/manage/list",
+      "operation": "member.manage.list",
+      "domain": "identity",
+      "access": "authenticated read",
+      "candidateTables": [
+        "members",
+        "registration_requests",
+        "duty_teams",
+        "team_memberships",
+        "withdrawal_history",
+        "operation_audit"
+      ],
+      "routing": "GAS_ONLY",
+      "cutoverApproved": false
+    },
+    {
+      "path": "/api/member/manage/decide",
+      "operation": "member.manage.decide",
+      "domain": "identity",
+      "access": "authenticated mutation",
+      "candidateTables": [
+        "members",
+        "registration_requests",
+        "duty_teams",
+        "team_memberships",
+        "withdrawal_history",
+        "operation_audit"
+      ],
+      "routing": "GAS_ONLY",
+      "cutoverApproved": false
+    },
+    {
+      "path": "/api/member/manage/role",
+      "operation": "member.manage.role",
+      "domain": "identity",
+      "access": "authenticated mutation",
+      "candidateTables": [
+        "members",
+        "registration_requests",
+        "duty_teams",
+        "team_memberships",
+        "withdrawal_history",
+        "operation_audit"
+      ],
+      "routing": "GAS_ONLY",
+      "cutoverApproved": false
+    },
+    {
+      "path": "/api/stage/self-role",
+      "operation": "stage.selfRole",
+      "domain": "identity",
+      "access": "staging-only role read/write",
+      "candidateTables": [
+        "members",
+        "registration_requests",
+        "duty_teams",
+        "team_memberships",
+        "withdrawal_history",
+        "operation_audit"
+      ],
+      "routing": "GAS_ONLY",
+      "cutoverApproved": false
+    },
+    {
+      "path": "/api/member/manage/edit",
+      "operation": "member.manage.edit",
+      "domain": "identity",
+      "access": "authenticated mutation",
+      "candidateTables": [
+        "members",
+        "registration_requests",
+        "duty_teams",
+        "team_memberships",
+        "withdrawal_history",
+        "operation_audit"
+      ],
+      "routing": "GAS_ONLY",
+      "cutoverApproved": false
+    },
+    {
+      "path": "/api/member/manage/withdraw",
+      "operation": "member.manage.withdraw",
+      "domain": "identity",
+      "access": "authenticated mutation",
+      "candidateTables": [
+        "members",
+        "registration_requests",
+        "duty_teams",
+        "team_memberships",
+        "withdrawal_history",
+        "operation_audit"
+      ],
+      "routing": "GAS_ONLY",
+      "cutoverApproved": false
+    },
+    {
+      "path": "/api/member/manage/withdraw/check",
+      "operation": "member.manage.withdraw.check",
+      "domain": "identity",
+      "access": "authenticated read",
+      "candidateTables": [
+        "members",
+        "registration_requests",
+        "duty_teams",
+        "team_memberships",
+        "withdrawal_history",
+        "operation_audit"
+      ],
+      "routing": "GAS_ONLY",
+      "cutoverApproved": false
+    },
+    {
+      "path": "/api/match/share",
+      "operation": "match.share.issue",
+      "domain": "matches",
+      "access": "authenticated mutation",
+      "candidateTables": [
+        "match_sessions",
+        "match_revision_chunks",
+        "match_operation_audit",
+        "match_delete_archive_chunks",
+        "guest_links",
+        "practices",
+        "attendances",
+        "operation_audit"
+      ],
+      "routing": "GAS_ONLY",
+      "cutoverApproved": false
+    },
+    {
+      "path": "/api/match/share/revoke",
+      "operation": "match.share.revoke",
+      "domain": "matches",
+      "access": "authenticated mutation",
+      "candidateTables": [
+        "match_sessions",
+        "match_revision_chunks",
+        "match_operation_audit",
+        "match_delete_archive_chunks",
+        "guest_links",
+        "practices",
+        "attendances",
+        "operation_audit"
+      ],
+      "routing": "GAS_ONLY",
+      "cutoverApproved": false
+    },
+    {
+      "path": "/api/match/guest",
+      "operation": "match.guest.get",
+      "domain": "matches",
+      "access": "short-lived guest capability",
+      "candidateTables": [
+        "match_sessions",
+        "match_revision_chunks",
+        "match_operation_audit",
+        "match_delete_archive_chunks",
+        "guest_links",
+        "practices",
+        "attendances",
+        "operation_audit"
+      ],
+      "routing": "GAS_ONLY",
+      "cutoverApproved": false
+    },
+    {
+      "path": "/api/overview",
+      "operation": "overview",
+      "domain": "collection",
+      "access": "authenticated read with accounting side effect",
+      "candidateTables": [
+        "practices",
+        "attendances",
+        "payments",
+        "ledger_rows",
+        "operation_audit"
+      ],
+      "routing": "GAS_ONLY",
+      "cutoverApproved": false
+    },
+    {
+      "path": "/api/payment",
+      "operation": "payment.set",
+      "domain": "collection",
+      "access": "authenticated mutation",
+      "candidateTables": [
+        "practices",
+        "attendances",
+        "payments",
+        "ledger_rows",
+        "operation_audit"
+      ],
+      "routing": "GAS_ONLY",
+      "cutoverApproved": false
+    },
+    {
+      "path": "/api/category",
+      "operation": "category.set",
+      "domain": "collection",
+      "access": "authenticated mutation",
+      "candidateTables": [
+        "practices",
+        "attendances",
+        "payments",
+        "ledger_rows",
+        "operation_audit"
+      ],
+      "routing": "GAS_ONLY",
+      "cutoverApproved": false
+    },
+    {
+      "path": "/api/adjustment",
+      "operation": "adjustment.set",
+      "domain": "collection",
+      "access": "authenticated mutation",
+      "candidateTables": [
+        "practices",
+        "attendances",
+        "payments",
+        "ledger_rows",
+        "operation_audit"
+      ],
+      "routing": "GAS_ONLY",
+      "cutoverApproved": false
+    },
+    {
+      "path": "/api/expense",
+      "operation": "expense.set",
+      "domain": "collection",
+      "access": "authenticated mutation",
+      "candidateTables": [
+        "practices",
+        "attendances",
+        "payments",
+        "ledger_rows",
+        "operation_audit"
+      ],
+      "routing": "GAS_ONLY",
+      "cutoverApproved": false
+    },
+    {
+      "path": "/api/ledger",
+      "operation": "ledger.list",
+      "domain": "accounting",
+      "access": "authenticated read",
+      "candidateTables": [
+        "ledger_rows",
+        "cash_audits",
+        "operation_audit"
+      ],
+      "routing": "GAS_ONLY",
+      "cutoverApproved": false
+    },
+    {
+      "path": "/api/ledger/change",
+      "operation": "ledger.change",
+      "domain": "accounting",
+      "access": "authenticated mutation",
+      "candidateTables": [
+        "ledger_rows",
+        "cash_audits",
+        "operation_audit"
+      ],
+      "routing": "GAS_ONLY",
+      "cutoverApproved": false
+    },
+    {
+      "path": "/api/receipt/upload",
+      "operation": "receipt.upload",
+      "domain": "accounting",
+      "access": "authenticated mutation",
+      "candidateTables": [
+        "ledger_rows",
+        "cash_audits",
+        "operation_audit"
+      ],
+      "routing": "GAS_ONLY",
+      "cutoverApproved": false
+    },
+    {
+      "path": "/api/receipt/get",
+      "operation": "receipt.get",
+      "domain": "accounting",
+      "access": "authenticated read",
+      "candidateTables": [
+        "ledger_rows",
+        "cash_audits",
+        "operation_audit"
+      ],
+      "routing": "GAS_ONLY",
+      "cutoverApproved": false
+    },
+    {
+      "path": "/api/cash/get",
+      "operation": "cash.get",
+      "domain": "accounting",
+      "access": "authenticated read",
+      "candidateTables": [
+        "ledger_rows",
+        "cash_audits",
+        "operation_audit"
+      ],
+      "routing": "GAS_ONLY",
+      "cutoverApproved": false
+    },
+    {
+      "path": "/api/cash/save",
+      "operation": "cash.save",
+      "domain": "accounting",
+      "access": "authenticated mutation",
+      "candidateTables": [
+        "ledger_rows",
+        "cash_audits",
+        "operation_audit"
+      ],
+      "routing": "GAS_ONLY",
+      "cutoverApproved": false
+    },
+    {
+      "path": "/api/schedule/list",
+      "operation": "schedule.list",
+      "domain": "schedule",
+      "access": "authenticated read",
+      "candidateTables": [
+        "practices",
+        "ledger_rows",
+        "attendances",
+        "payments",
+        "cash_audits",
+        "practice_delete_archive_chunks",
+        "match_sessions",
+        "match_revision_chunks",
+        "guest_links",
+        "operation_audit"
+      ],
+      "routing": "GAS_ONLY",
+      "cutoverApproved": false
+    },
+    {
+      "path": "/api/schedule/change",
+      "operation": "schedule.change",
+      "domain": "schedule",
+      "access": "authenticated mutation",
+      "candidateTables": [
+        "practices",
+        "ledger_rows",
+        "attendances",
+        "payments",
+        "cash_audits",
+        "practice_delete_archive_chunks",
+        "match_sessions",
+        "match_revision_chunks",
+        "guest_links",
+        "operation_audit"
+      ],
+      "routing": "GAS_ONLY",
+      "cutoverApproved": false
+    },
+    {
+      "path": "/api/schedule/delete-preview",
+      "operation": "schedule.delete.preview",
+      "domain": "schedule",
+      "access": "authenticated read",
+      "candidateTables": [
+        "practices",
+        "ledger_rows",
+        "attendances",
+        "payments",
+        "cash_audits",
+        "practice_delete_archive_chunks",
+        "match_sessions",
+        "match_revision_chunks",
+        "guest_links",
+        "operation_audit"
+      ],
+      "routing": "GAS_ONLY",
+      "cutoverApproved": false
+    },
+    {
+      "path": "/api/visitor/practices",
+      "operation": "visitor.practices",
+      "domain": "visitors",
+      "access": "authenticated read",
+      "candidateTables": [
+        "visitor_requests",
+        "visitor_decision_archive",
+        "attendances",
+        "practices",
+        "operation_audit"
+      ],
+      "routing": "GAS_ONLY",
+      "cutoverApproved": false
+    },
+    {
+      "path": "/api/visitor/register",
+      "operation": "visitor.register",
+      "domain": "visitors",
+      "access": "authenticated mutation",
+      "candidateTables": [
+        "visitor_requests",
+        "visitor_decision_archive",
+        "attendances",
+        "practices",
+        "operation_audit"
+      ],
+      "routing": "GAS_ONLY",
+      "cutoverApproved": false
+    },
+    {
+      "path": "/api/visitor/request",
+      "operation": "visitor.request",
+      "domain": "visitors",
+      "access": "authenticated mutation",
+      "candidateTables": [
+        "visitor_requests",
+        "visitor_decision_archive",
+        "attendances",
+        "practices",
+        "operation_audit"
+      ],
+      "routing": "GAS_ONLY",
+      "cutoverApproved": false
+    },
+    {
+      "path": "/api/visitor/mine",
+      "operation": "visitor.mine",
+      "domain": "visitors",
+      "access": "authenticated read",
+      "candidateTables": [
+        "visitor_requests",
+        "visitor_decision_archive",
+        "attendances",
+        "practices",
+        "operation_audit"
+      ],
+      "routing": "GAS_ONLY",
+      "cutoverApproved": false
+    },
+    {
+      "path": "/api/visitor/modify",
+      "operation": "visitor.modify",
+      "domain": "visitors",
+      "access": "authenticated mutation",
+      "candidateTables": [
+        "visitor_requests",
+        "visitor_decision_archive",
+        "attendances",
+        "practices",
+        "operation_audit"
+      ],
+      "routing": "GAS_ONLY",
+      "cutoverApproved": false
+    },
+    {
+      "path": "/api/visitor/admin-list",
+      "operation": "visitor.admin.list",
+      "domain": "visitors",
+      "access": "authenticated read",
+      "candidateTables": [
+        "visitor_requests",
+        "visitor_decision_archive",
+        "attendances",
+        "practices",
+        "operation_audit"
+      ],
+      "routing": "GAS_ONLY",
+      "cutoverApproved": false
+    },
+    {
+      "path": "/api/visitor/decide",
+      "operation": "visitor.decide",
+      "domain": "visitors",
+      "access": "authenticated mutation",
+      "candidateTables": [
+        "visitor_requests",
+        "visitor_decision_archive",
+        "attendances",
+        "practices",
+        "operation_audit"
+      ],
+      "routing": "GAS_ONLY",
+      "cutoverApproved": false
+    },
+    {
+      "path": "/api/participant/list",
+      "operation": "participant.list",
+      "domain": "participation",
+      "access": "authenticated read",
+      "candidateTables": [
+        "practices",
+        "attendances",
+        "participant_action_archive",
+        "match_sessions",
+        "ledger_rows",
+        "operation_audit"
+      ],
+      "routing": "GAS_ONLY",
+      "cutoverApproved": false
+    },
+    {
+      "path": "/api/participant/change",
+      "operation": "participant.change",
+      "domain": "participation",
+      "access": "authenticated mutation",
+      "candidateTables": [
+        "practices",
+        "attendances",
+        "participant_action_archive",
+        "match_sessions",
+        "ledger_rows",
+        "operation_audit"
+      ],
+      "routing": "GAS_ONLY",
+      "cutoverApproved": false
+    },
+    {
+      "path": "/api/roster/line",
+      "operation": "roster.line",
+      "domain": "participation",
+      "access": "authenticated read",
+      "candidateTables": [
+        "practices",
+        "attendances",
+        "participant_action_archive",
+        "match_sessions",
+        "ledger_rows",
+        "operation_audit"
+      ],
+      "routing": "GAS_ONLY",
+      "cutoverApproved": false
+    },
+    {
+      "path": "/api/match/bootstrap",
+      "operation": "match.bootstrap",
+      "domain": "matches",
+      "access": "authenticated read",
+      "candidateTables": [
+        "match_sessions",
+        "match_revision_chunks",
+        "match_operation_audit",
+        "match_delete_archive_chunks",
+        "guest_links",
+        "practices",
+        "attendances",
+        "operation_audit"
+      ],
+      "routing": "GAS_ONLY",
+      "cutoverApproved": false
+    },
+    {
+      "path": "/api/match/practices",
+      "operation": "match.practices",
+      "domain": "matches",
+      "access": "authenticated read",
+      "candidateTables": [
+        "match_sessions",
+        "match_revision_chunks",
+        "match_operation_audit",
+        "match_delete_archive_chunks",
+        "guest_links",
+        "practices",
+        "attendances",
+        "operation_audit"
+      ],
+      "routing": "GAS_ONLY",
+      "cutoverApproved": false
+    },
+    {
+      "path": "/api/match/get",
+      "operation": "match.get",
+      "domain": "matches",
+      "access": "authenticated read",
+      "candidateTables": [
+        "match_sessions",
+        "match_revision_chunks",
+        "match_operation_audit",
+        "match_delete_archive_chunks",
+        "guest_links",
+        "practices",
+        "attendances",
+        "operation_audit"
+      ],
+      "routing": "GAS_ONLY",
+      "cutoverApproved": false
+    },
+    {
+      "path": "/api/match/line",
+      "operation": "match.line",
+      "domain": "matches",
+      "access": "authenticated read",
+      "candidateTables": [
+        "match_sessions",
+        "match_revision_chunks",
+        "match_operation_audit",
+        "match_delete_archive_chunks",
+        "guest_links",
+        "practices",
+        "attendances",
+        "operation_audit"
+      ],
+      "routing": "GAS_ONLY",
+      "cutoverApproved": false
+    },
+    {
+      "path": "/api/match/create",
+      "operation": "match.create",
+      "domain": "matches",
+      "access": "authenticated mutation",
+      "candidateTables": [
+        "match_sessions",
+        "match_revision_chunks",
+        "match_operation_audit",
+        "match_delete_archive_chunks",
+        "guest_links",
+        "practices",
+        "attendances",
+        "operation_audit"
+      ],
+      "routing": "GAS_ONLY",
+      "cutoverApproved": false
+    },
+    {
+      "path": "/api/match/delete",
+      "operation": "match.delete",
+      "domain": "matches",
+      "access": "authenticated mutation",
+      "candidateTables": [
+        "match_sessions",
+        "match_revision_chunks",
+        "match_operation_audit",
+        "match_delete_archive_chunks",
+        "guest_links",
+        "practices",
+        "attendances",
+        "operation_audit"
+      ],
+      "routing": "GAS_ONLY",
+      "cutoverApproved": false
+    },
+    {
+      "path": "/api/match/change",
+      "operation": "match.change",
+      "domain": "matches",
+      "access": "authenticated mutation",
+      "candidateTables": [
+        "match_sessions",
+        "match_revision_chunks",
+        "match_operation_audit",
+        "match_delete_archive_chunks",
+        "guest_links",
+        "practices",
+        "attendances",
+        "operation_audit"
+      ],
+      "routing": "GAS_ONLY",
+      "cutoverApproved": false
+    },
+    {
+      "path": "/api/match/operation",
+      "operation": "match.operation",
+      "domain": "matches",
+      "access": "authenticated mutation",
+      "candidateTables": [
+        "match_sessions",
+        "match_revision_chunks",
+        "match_operation_audit",
+        "match_delete_archive_chunks",
+        "guest_links",
+        "practices",
+        "attendances",
+        "operation_audit"
+      ],
+      "routing": "GAS_ONLY",
+      "cutoverApproved": false
+    }
+  ]
+}
