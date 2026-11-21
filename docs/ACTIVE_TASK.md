@@ -1,3 +1,10 @@
+## 第41工程後続：LINE verify架空本人認証・結果照合の両API回帰をGitHub CIで合格・検証用main統合（2026/11/22）
+
+- **確定main**：`933770b75b7dd3eb38d4d947d3577fcec4c374c8`。[PR #248](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/248)をsquash統合。PR [本人認証＋D1/会計/試合回帰 #44963183891](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44963183891)・[仕様 #44963184006](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44963184006)・[継続性 #44963183951](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44963183951)は**3/3 completed/success**、実ログで`PASS phase41 real LINE verify contract MOCK`とPhase39/38/旧業務の成功を確認。第1回 #44963145440 は架空テスト監査HMAC鍵の設定漏れで**failure**、修正後に成功（失敗履歴は維持）。
+- **架空・オフラインで実証**：Phase39 初回admin書込とPhase41本人限定結果照合の両デフォルトLINE verify要求形式を、外部へ出ない`fetch`モックで検証。iss/aud/sub/expの異常、LINE API 401/500、JSON破損・通信例外など**13条件×2経路**全件401拒否、認証拒否時D1アクセス0。正しい架空claim→初期admin batch候補201、同本人監査照合200、期限切れ後の確定監査照合401。実LINEトークン・実プロバイダHTTPは**未実施**。[検証範囲と次の承認](D1_PHASE41_LINE_IDTOKEN_OFFLINE_PREFLIGHT.md)・[Issue #227成功記録](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/227#issuecomment-7071072544)。
+- **配備区分・既存保護**：テスト・文書のみの4ファイルを更新。Phase39/41本体、専用Worker/実D1作成スクリプトとRemote workflowのパスは不変更。Cloudflare実D1/Worker再実験なし、業務Worker Builds/GAS/LINE/LIFF実機/本番は対象外・未確認。元2D1、全47 `GAS_ONLY`、旧Sheets/Form移行0・実データ/本番事前承認制、未統合PR #42/#96/#100/#102を維持。Issue #219/#227はopen。
+- **残件／次に必要なユーザー判断**：実LINE IDトークンの検証（実チャネル・nonce/セッション結合・発行者・aud/期限・本人確認）に進む場合は、個人情報を扱うため**実LINEテスター利用と検証用通信だけの事前承認**が必要。生トークン/Secretをチャット・GitHubに貼らない。実管理者登録/実opening・旧Sheets移送・本番配信は引き続き禁止。携帯/ISP物理回線断、暗号化長期バックアップ/RPO/RTOは別タスク。今回のチェックポイント更新は**docs-only**でPhase41実D1 workflowを再起動しない。
+
 ## 第41工程後続：LINE idTokenのverify境界を完全架空・オフラインで検証（PR/CI確認前・2026/11/22）
 
 - **作業中**：基準main `db20f20a1ecb070eb477e07489b793d72802db63`、ブランチ `test/d1-phase41-line-verifier-boundary-offline-20261122`。第41工程の初回未commit TLS切断・202/late CAS・復元/cleanupは[実Cloudflare #44962351158](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44962351158)で成功・第166節保存済み。Issue #219/#227 open、未統合PR #42/#96/#100/#102保護。
