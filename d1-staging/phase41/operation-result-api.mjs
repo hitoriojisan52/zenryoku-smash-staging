@@ -82,17 +82,31 @@ export async function handlePhase41SetupResult(request,env,options={}) {
     let parsed;
     try { parsed=JSON.parse(raw); } catch { throw error(400); }
     const {operation,operationId}=requireBody(parsed);
-    if (operation==='setup.admin') await requireBootstrap(request,env,sub);
-    // Check the CURRENT server-side role even for a successful past operation.
-    const member=await db.prepare(
-      'SELECT member_id FROM members WHERE line_user_id=? AND active=1 AND is_admin=1'
-    ).bind(sub).first();
-    if (!member) throw error(403);
+    const bootstrap=operation==='setup.admin';
+    if (bootstrap) await requireBootstrap(request,env,sub);
+    // Opening inquiries always need current admin authority. For initial
+    // admin inquiries, the member may not exist YET while its write is in
+    // flight, so permit a pending result with the original subject+key.
+    let member;
+    if (!bootstrap) {
+      member=await db.prepare(
+        'SELECT member_id FROM members WHERE line_user_id=? AND active=1 AND is_admin=1'
+      ).bind(sub).first();
+      if (!member) throw error(403);
+    }
     const audit=await db.prepare(
       'SELECT operation,actor_member_id,result_json FROM operation_audit WHERE operation_id=?'
     ).bind(operationId).first();
     if (!audit) return json(202,{status:'pending_or_not_found',operationId,
       retryWithSameOperationId:true});
+    // A committed admin result requires the active member to be this very
+    // subject as well as the original setup authorization.
+    if (bootstrap) {
+      member=await db.prepare(
+        'SELECT member_id FROM members WHERE line_user_id=? AND active=1 AND is_admin=1'
+      ).bind(sub).first();
+      if (!member) throw error(403);
+    }
     // No cross-person, cross-operation or detached/member-replaced disclosure.
     if (audit.operation!==operation || audit.actor_member_id!==member.member_id)
       return json(404,{error:'not_found'});
