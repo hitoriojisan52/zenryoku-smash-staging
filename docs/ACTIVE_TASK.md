@@ -1,3 +1,10 @@
+## 第41工程・第4安全チェックポイント：専用Workerの一時Secret残存防止（2026/11/22）
+
+- **発見した既知の安全リスク**：Cloudflareの仕様では無効Workerへ通常再deployするだけでは以前のSecretが残る。個別Worker初期設定前にこの問題を防ぐ。公式根拠：[Workers Secrets](https://developers.cloudflare.com/workers/configuration/secrets/)。
+- **作業ブランチ**：`fix/d1-phase41-ephemeral-secret-purge-20261122`。Workerに想定外のSecretがある場合は新D1を作る前に停止。Wrangler v4.97以降であることを事前確認し、検証後はdisabled Workerデプロイと**完全架空の5 Secretのnull削除を一度に実施**、最後にSecret名の残存0を再検証。その他のWorker/Secretに触れない。
+- **確認待ち**：この変更のPR/CI/main統合は未確認。実Cloudflare Phase39/41 E2Eも未実施。ユーザーが行う一度限りの専用Worker/個別Editor Token/opt-in設定は[手順](D1_PHASE41_ISOLATED_REAL_E2E.md)。既存D1/Worker/GAS/47 GAS_ONLYと旧Google移送0、本番別承認、Issue #219/#227継続。
+- **次**：オフラインCI・GitHub mainへの安全なcheckpointを確認したうえで、専用Workerのユーザー初期設定を依頼し、その後の実E2EでSecret0/Worker disabled/新D1削除/元2D1不変を検証する。
+
 ## 第41工程・最新チェックポイント：3PRを検証main統合、実接続は個別Worker権限待ち（2026/11/22）
 
 - **GitHub統合済み**：[PR #231](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/231) →main `c4fbbbac74633758c542c6abd10875f1b104b75b`、[PR #232](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/232) →main `b6243d4d147eb586a26517eb03d00a02db21e7a3`、[PR #233](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/233) →**最新検証main `8824faffb670bc4e47bb73570e529a868db40624`**。各PRの専用Phase39/41、schema、仕様、continuity/既存回帰チェックはすべてsuccess（PR上実Cloudflare jobはSKIP）。[main Pages #44952934990](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44952934990) completed/success。Worker BuildsとLINE実機はこのコミットで未確認。
