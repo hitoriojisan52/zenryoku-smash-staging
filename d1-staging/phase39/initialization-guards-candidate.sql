@@ -14,6 +14,21 @@ WHEN NEW.state <> 'admin_ready'
   OR (SELECT COUNT(*) FROM ledger_rows) <> 0
   OR (SELECT COUNT(*) FROM registration_requests) <> 0
   OR (SELECT COUNT(*) FROM operation_audit) <> 0
+  OR EXISTS(SELECT 1 FROM duty_teams)
+  OR EXISTS(SELECT 1 FROM team_memberships)
+  OR EXISTS(SELECT 1 FROM attendances)
+  OR EXISTS(SELECT 1 FROM payments)
+  OR EXISTS(SELECT 1 FROM match_sessions)
+  OR EXISTS(SELECT 1 FROM match_revision_chunks)
+  OR EXISTS(SELECT 1 FROM match_operation_audit)
+  OR EXISTS(SELECT 1 FROM guest_links)
+  OR EXISTS(SELECT 1 FROM withdrawal_history)
+  OR EXISTS(SELECT 1 FROM cash_audits)
+  OR EXISTS(SELECT 1 FROM practice_delete_archive_chunks)
+  OR EXISTS(SELECT 1 FROM participant_action_archive)
+  OR EXISTS(SELECT 1 FROM match_delete_archive_chunks)
+  OR EXISTS(SELECT 1 FROM visitor_requests)
+  OR EXISTS(SELECT 1 FROM visitor_decision_archive)
 BEGIN SELECT RAISE(ABORT,'P39_UNSAFE_INITIAL_ADMIN'); END;
 
 -- Only one-way admin_ready -> ready, with an exact generation increment.
@@ -82,3 +97,24 @@ WHEN OLD.active=1 AND OLD.is_admin=1
   AND NOT EXISTS(SELECT 1 FROM members
     WHERE member_id<>OLD.member_id AND active=1 AND is_admin=1)
 BEGIN SELECT RAISE(ABORT,'P39_LAST_ADMIN_PROTECTED'); END;
+
+-- Once ready, initial opening is an immutable accounting anchor. Future
+-- correction must be a separately reviewed authorized ledger operation.
+CREATE TRIGGER tr_p39_opening_no_update
+BEFORE UPDATE ON ledger_rows
+WHEN OLD.kind='opening' AND EXISTS(SELECT 1 FROM app_setup_state WHERE state='ready')
+BEGIN SELECT RAISE(ABORT,'P39_OPENING_IMMUTABLE'); END;
+CREATE TRIGGER tr_p39_opening_no_delete
+BEFORE DELETE ON ledger_rows
+WHEN OLD.kind='opening' AND EXISTS(SELECT 1 FROM app_setup_state WHERE state='ready')
+BEGIN SELECT RAISE(ABORT,'P39_OPENING_IMMUTABLE'); END;
+
+-- Initialization operations remain durable audit evidence after the bootstrap.
+CREATE TRIGGER tr_p39_setup_audit_no_update
+BEFORE UPDATE ON operation_audit
+WHEN OLD.operation IN ('setup.admin','setup.opening')
+BEGIN SELECT RAISE(ABORT,'P39_SETUP_AUDIT_IMMUTABLE'); END;
+CREATE TRIGGER tr_p39_setup_audit_no_delete
+BEFORE DELETE ON operation_audit
+WHEN OLD.operation IN ('setup.admin','setup.opening')
+BEGIN SELECT RAISE(ABORT,'P39_SETUP_AUDIT_IMMUTABLE'); END;
