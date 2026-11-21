@@ -1,3 +1,11 @@
+## 第41工程・第2チェックポイント：新規空D1＋専用Worker架空実E2E候補（2026/11/22・進行中）
+
+- **起点**：検証main `e63c479bc4bafbaa015d93a92c0d38855bcc4b66`、PR #229/#230統合、Issue #219/#227 open、未統合PR #42/#96/#100/#102維持。
+- **作業ブランチ**：`feature/d1-phase41-isolated-native-e2e-20261122`。新規 `isolated-live-fixture-worker.mjs`／`scripts/d1-phase41-isolated-native-e2e.cjs`／専用CI／[実験設計](D1_PHASE41_ISOLATED_REAL_E2E.md) により、元2DB read-only保護→**新設の破棄可能空D1**へ候補DDL→専用Worker認証付き架空Phase39/41 HTTP検証→全架空DB export/別D1復元→一時Worker/D1識別削除を計画。既存WorkerやGASには未配線。
+- **証跡区分**：この記載時点は**コードのブランチ保存のみ**。PR・offline CI・main統合・実Cloudflare Worker/D1・backup/restore・削除・Pages/Worker Buildsの結果は**未確認**。完了/成功と報告しない。
+- **不変条件**：旧Sheets/旧フォーム移行0、元2DB業務変更なし、47 GAS_ONLY、実LINE本人・実初期残高・本番反映なし。実APIが停止/clean up失敗ならNo-Go。ユーザー手動作業は現時点なし。
+- **次**：PRとCIを実測→安全ゲート合格なら検証用mainのみ統合→GitHub Actionsの実ジョブログとCloudflare独立3/4DB状態・cleanupを確認し、Issue #227/ACTIVE_TASK/SESSION_HANDOFF更新。
+
 ## 第41工程・第1チェックポイント オフライン実装/CI確認済み（2026/11/22）
 
 - **完了・GitHub正本**：[PR #229](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/229) は最終head `bd1e631296353dd26f442c964ac3ce98afc61b12` のPR CI **4/4 completed/success** を確認後、検証用main `780d2d989527142b8f86b7284a099259e5bb3cd4` へsquash統合。確認済み：Phase41オフライン [#44951218321](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44951218321)、既存D1 schema [#44951218309](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44951218309)、仕様 [#44951218343](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44951218343)、継続性 [#44951218315](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44951218315)。
