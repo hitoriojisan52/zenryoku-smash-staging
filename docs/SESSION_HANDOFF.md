@@ -1620,3 +1620,10 @@
 - **緊急残件**: `PHASE41_WORKER_DISABLE_FAILED` が出力され、Workerが無効化されたか、一時5 Secretを削除できたか不明。新作成D1 `zenryoku-smash-p41-44955019207-db` は終了ログで識別削除済み、復元D1は未作成。最後の旧2D1 postcheckは合格証拠なし。既存2D1への書込みコードはないが、live不変成功は未確認。
 - User Secretをチャットへ貼らせず既存Workerや本番へ触れない。復旧用に `fix/d1-phase41-emergency-dedicated-worker-recovery-20261122` を作成し、**独立した専用Workerのみ**のリカバリコードと限定Actionsを追加。Worker exact-name＋owner marker＋5 Secret allowlist、disabled code、JSON null再deploy、失敗時bulk fallback、Secret残存0/API無効化を検証。PR offline合格・main triggerとジョブログの実結果を追跡する。ライブ復旧成功までは本来のPhase39/41 HTTP/restore再実行を禁止。
 - 引き続き旧Sheets/Forms移行0、47 GAS_ONLY、実LINE本人/実額/本番反映別事前承認。未統合PR #42/#96/#100/#102を保護し、Issue #219/#227 open。
+
+
+## 159. 第41工程緊急Worker復旧成功／HTTP数値診断とcleanup修正（2026/11/22）
+
+- [PR #238](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/238) は3系統offline CI success後、検証main `23a7c86d139c7a4e5ac5ef2585c8d109d97b6c67`に統合。[Remote #44955367034](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44955367034)もcompleted/success。専用Worker ownership GET 200→開始時一時Secret5件→disabled deploy with JSON null実行→**5件残存**→`wrangler secret bulk`で0件→disabled source GET 200、`P41_RECOVERY_DISABLED_WORKER_PASS`、`P41_RECOVERY_SUCCESS`。本復旧はD1 APIや他Workerに書込みしない。
+- [Cloudflare公式Secrets仕様](https://developers.cloudflare.com/workers/configuration/secrets/)と[Wrangler secret bulkコマンド](https://developers.cloudflare.com/workers/wrangler/commands/workers/)に一致するよう、新分岐 `fix/d1-phase41-http-status-and-safe-bulk-cleanup-20261122` で元nativeスクリプトを改修。まず実HTTPケース番号＋HTTP statusのみを出力（名前/token/operationId/response本文/URL非出力）。後片付けではdisabled deploy後に残存Secret名が既知5件だけか照合し、残存分を `secret bulk` null削除、0件およびdisabledソース一致を強制。削除/確認失敗ならNo-Go。
+- **新CI/main/remote結果はこの段階では未確認**。main統合後に別の新空D1でPhase39/41実HTTP・CAS・監査/操作照合・SQL export→restore・2一時DBと元2DBの照合を再試行する。失敗はケース番号とstatusだけから再現を探り、資格情報をログに出さない。旧Sheets移行0、47 GAS_ONLY、実LINE/実会計/本番別事前承認、未統合PR #42/#96/#100/#102保持。
