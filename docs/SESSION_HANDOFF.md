@@ -1588,3 +1588,11 @@
 - 先行した[remote #44952451711](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44952451711)、[remote #44952618200](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44952618200) はworker ownership GETで停止し後者で403を実測。いずれも**新D1作成前**で、実Phase39/41 API書込み、バックアップ/復元、cleanupはゼロ回。既存の2D1には読み取り検査のみで変更しない。
 - 修正実装の待機型独立Workerは `zenryoku-smash-d1-phase41-setup-worker-stage`。ユーザーが1回だけCloudflare UIのHello Worldスタブを作成し、その1 Worker専用Editor Tokenを新Secretへ、flag trueをGitHub Environmentへ設定すれば、以降のmain CIが新空D1を実作成・D1 native batch/CAS・audit・本人限定操作結果照合を完全架空で実測。Workerは無D1・無APIの無効コードへ復帰、作成した2D1のみ識別削除。Cloudflare Workers Admin製品全体権限は要求しない。手順・制限：[D1_PHASE41_ISOLATED_REAL_E2E.md](D1_PHASE41_ISOLATED_REAL_E2E.md)。
 - [Issue #227](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/227) に全PR・run・未完了結果をコメント保存。Issue #219もopen、未統合#42/#96/#100/#102保護。旧Sheets/Formデータ移行0、47 API GAS_ONLY、実LINE・本当の開始残高/日付・本番は改めてユーザー事前承認。新しいチャットでは新Secret/flagの設定完了状況をまず確認し、未設定ならCloudflare remote成功を主張しない。
+
+
+## 155. 第41工程第4安全チェックポイント：Cloudflare Secretsは通常deploy後も残存（2026/11/22）
+
+- 新専用Workerはまだユーザー未設定、Cloudflare実E2E/restore/cleanup未実施。安全設計レビューで、Cloudflare公式は `wrangler deploy` により**既存Secretsが削除されない**と明記することを確認（[Secrets](https://developers.cloudflare.com/workers/configuration/secrets/)）。
+- 作業ブランチ `fix/d1-phase41-ephemeral-secret-purge-20261122` は、Workerの初期preflightでSecret名0件、Wrangler v4.97以降を確認し、実行終了時に5つの完全架空用SecretをJSON nullで無効Workerと同時deploy、再度一覧で0件を検査するよう改修。削除失敗はNo-Goであり、残った可能性を黙って完了扱いしない。別Worker/既存Secretや旧2D1には触れない。
+- **状態**：この時点は保存したブランチ/オフライン候補のみ。PR CI/main統合はこの節作成時点未確認。ユーザーによる独立Worker Hello World作成＋個別Worker Editor Token GitHub secret/有効化フラグの一回セットアップが必要。確認後の実Cloudflare HTTP・D1 native rollback/operationId照合・SQL export/restore・無効化とSecret0・D1 cleanupは別途実ログで確認する。
+- 旧Sheets/フォームの既存データ移行0、47 GAS_ONLY、実LINE本人/実初期額/本番の無承認反映禁止、未統合PR #42/#96/#100/#102保護、Issue #219/#227 open。最新の作業状態はACTIVE_TASK冒頭と[第41工程の導入手順](D1_PHASE41_ISOLATED_REAL_E2E.md)を再読。
