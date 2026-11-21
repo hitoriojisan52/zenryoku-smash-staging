@@ -1,3 +1,12 @@
+## 第38工程（2026/11/22）作業ブランチで保存中：新アプリ中心のD1候補SQL・47 API棚卸し
+
+- **最優先確定**：旧Google Sheets/フォーム/旧13・2・3シート/検証21シートのレコードはD1へ**1件も移さない**。公開前に新アプリ画面から本人/初期残高/日程/収支を新規登録する。旧列・数式・技術opening日付のパリティ/保持待ちはすべて廃止。[確定仕様](D1_APPROVED_FRESH_START_APP_NATIVE_POLICY.md)。
+- **基準main**：開始SHA 03bdcb88e1a3e458460aa05388178c6f9d83ba8a、作業ブランチ feature/d1-phase38-app-native-schema-review-20261122、Issue [#215](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/215)。未統合 PR #42/#96/#100/#102 は現時点で開いたまま、内容を勝手に採用しない。
+- **保存した差分**：[第38工程設計書](D1_PHASE38_APP_NATIVE_DESIGN.md)／[47経路対応表](../d1-staging/phase38/api-domain-map.json)／[非適用候補SQL](../d1-staging/phase38/app-native-candidate.sql)／架空SQLiteと静的経路テスト／専用PR用CI。現20表は削除/統合せず、app_setup_state、開催日・opening・日程会計の一意性と会計CASE種別順の索引を候補化した。**既存SQL migrationには入れない**。
+- **試験段階**：コミットされた候補試験はGitHub PRのCIで実測する。CI未実行/失敗を成功扱いしない。PR番号・CIリンク・結果・main統合状況は実際の確認後に更新する。
+- **変更していないもの**：現行47 APIは全てGAS_ONLY。既存D1実DB/業務データ、GAS/Worker/LIFF/Pages画面、元Google、Secrets、本番は不変更。新D1の本人認証付き初期管理者/opening/日程/会計API、環境分離/バックアップ・実機/性能検証は**次工程以降**。本番はユーザー個別承認必須。
+- **次作業**：PR CIを実測し、候補設計と回帰を修正→保存済みチェックポイント/CI状態を追記。次の第39工程で初期管理者/初期繰越の実D1 APIを、事前承認とセキュリティ・原子性・冪等の確認後に独立PRで実装する。
+
 ## 第37工程の検証済みチェックポイント（2026/11/22）：新D1「旧Sheet非移行」方針を検証用mainへ保存
 
 - **確定仕様（最優先）**：[新アプリ中心・スプレッドシート既存データ移行ゼロ](D1_APPROVED_FRESH_START_APP_NATIVE_POLICY.md)。従来13シート（収支・日程含む）と旧フォーム/別シートは移行・DB設計根拠から完全除外。公開前に新アプリ画面から収支・練習日程・初期残高等を新規登録。**旧列のH/I/B、旧日程G、旧openingの照合・確認待ちは終了**。
