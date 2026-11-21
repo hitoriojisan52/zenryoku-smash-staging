@@ -56,3 +56,8 @@ PR、CI、main統合、GitHub Pages、Worker Builds結果は**実測確認後に
 - PR [Phase28 #44925276470](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44925276470)、[spec #44925276437](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44925276437)、[Phase21 #44925276346](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44925276346)、[schema #44925276343](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44925276343)は全て**success**。
 - main [Phase28 #44925343602](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44925343602)、[Phase21 #44925343615](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44925343615) **success**。[Pages #44925343093](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44925343093) build/deploy/report-build-status job全success。[既存Worker Builds](https://dash.cloudflare.com/5817f07a73dbb56011012074ce1b11c5/workers/services/view/zenryoku-smash-staging-api/production/builds/2f965f7a-a27a-4e84-ac28-4e72cbc45af2) check run **completed/success**。
 - 実D1 migration/Native SQLとリモート行数再確認・実Google/Cloudflare個人情報の書込・移送・削除/修正、GAS/LINE実機、公開APIと本番切替は**未実施**。試験の監査ID重複は**変更前の失敗**でトランザクションを取消確認したもので、実D1の実行途中失敗注入/暗号学的消去・Google原本/バックアップの個人情報消去証明ではない。ユーザー承認範囲は**設計のみ**、次は保存先横断A/Bのユーザー判断待ち。
+
+
+## 第29工程：ユーザーが保存先範囲Bを承認（2026/11/22）
+
+本書の最後で提示した「A：将来D1・Google原本・バックアップ全体の審査を設計」対「B：例外的なマスキング/削除の設計を当面D1に限定する」は、ユーザーが**Bを正式承認**。過去の選択肢は検討履歴であり、現行の確定方針は[第29工程のD1限定B](D1_APPROVED_D1_ONLY_HISTORY_ERASURE_SCOPE_POLICY.md)と[第29工程の未解決保存先・状態検証](D1_PHASE29_D1_ONLY_EXCEPTION_SCOPE_PREFLIGHT.md)。Google原本・バックアップは**未解決**のままであり、自動処理/変更しない。**「全保存先から完全削除済み」扱いも禁止**。実データ移送/実Cloudflare書込/API公開/本番は未承認。次の判断は履歴保存期間の方式・年数であり、保存先横断A/Bの再質問は不要。
