@@ -1407,3 +1407,13 @@
 - **ユーザーへの重要な技術報告**：元`全体収支管理表`は9列A:I（旧フォーム/参加者別タブ等の`INDIRECT`/`SUMIFS`/`QUERY`による集計結果あり、F残高は前行を参照）、元`練習日程マスタ`は7列A:G（Gは`参加者一覧作成`であってD1 `enabled`と同義未確定）。架空21タブ由来の現D1候補`ledger_rows`16列/`practices`9列へ直接セルコピーできない。実効値と業務上の`kind`/`row_id`/`practice_id`/`version`などの承認済み型変換規則、残高/確定順・同日順序/受付条件、実会計の整合、初期管理者/LINE新規登録の準備が整わない限り**本番移行No-Go**。
 - **実操作を行わなかった範囲**：Google原本/旧フォーム/バックアップ/bk、実Cloudflare D1ユーザーデータ/業務テーブル、GAS/Worker/LINE/LIFF/旧Googleフォーム導線、本番、実会計額や個人IDのコピー・更新・削除は未実施。Google2タブの少数行をREAD ONLYで構造/数式確認しただけで**全件の会計値/差額実照合や原子的切替は未実施**。ステージング用の**架空SQLite :memory:** への投入しかしていない。20表D1 remoteのempty guardを無断解除しない。
 - **次の小タスク**：[Issue #205](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/205)へ2シート限定の厳密変換規則/元数式の実効値・会計同値と初期管理者の安全な新規構築を記録。旧フォーム導線の本番切断も正式切替時の個別承認が必要。ユーザーに過去の保存年数や旧Googleフォーム原回答移行A/Bを再質問しない。
+
+
+## 135. 第33工程：元2シートの実効値行・元残高の匿名READ ONLYパリティ、公開G列の判断手前で停止（2026/11/22）
+
+- **開始時の状態**：検証用main `14725d3ad9ed67b36e9ebac7589959c4a5863f4c`、未統合PR #42/#96/#100/#102、唯一の進行Issue [#205](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/205)、直近GitHub Pages成功。README、ACTIVE_TASK、DEVELOPMENT_CONTINUITY_POLICY、SPEC_PRIORITY_POLICY、SESSION_HANDOFF最新§132–134、DEPLOYMENT_AND_USER_ACTIONS、[第32工程2シート確定仕様](D1_APPROVED_TWO_SHEET_CUTOVER_POLICY.md)、関連GASソースとテストを再照合。対象はGoogleの「全力☆スマッシュ 運用管理ツール」の`全体収支管理表`と`練習日程マスタ`の**2シートのみ**、他11タブ移行は禁止。
+- **追加で実施したREAD ONLY**：Google Sheets metadataを確認し、収支A1:I495（FORMULA/UNFORMATTED_VALUE）、練習日程A2:G975（UNFORMATTED_VALUE）を2シートだけ取得。**値・個人名・実日時/金額・ファイルID/数式原文はGitHubに保存せず**、集計値のみ記録。収支は1行目見出し、2行目の非日付opening候補+3–8行目の6日付明細、B–Gに各487セルの長い未使用数式、Hは空日付でもfalseのチェックボックス。F2を繰越とする元物理行順の6件は**元シートのD/E/F残高不一致0件、A日付逆行0件**。**これはD1 `kind`/rowIdに従う再ソート後の収支パリティではない**。I現金確認は少なくとも1明細で値あり、現D1 `ledger_rows`に同列なし。日程は8件、G checked真1/偽7、Cは時間帯のテキストでD時間と照合が必要。双方の実データは**D1に移送していない**。
+- **既存GAS照合**：実`gas-staging/コード.gs`の`ledgerChronologyCompare_`と`balanceRecalc_`は日付→opening/practice/reimbursement/other→rowId順で確定保護。元の13タブの会計物理順と同じとは限らない。元シートには`row_id`,`kind`,`version`がなく推測で補うのは禁止。元A2の繰越行に日付がないためD1 `ledger_date NOT NULL`の変換は未決定。元日程Gの`参加者一覧作成`を自動的にD1 `enabled`（公開/参加受付）へコピーしない。
+- **架空オフラインPoC**：`d1-staging/analysis/phase33-two-sheet-effective-rows-offline.mjs` と対応Node test/専用Actions。2行目opening候補、日付シリアルのある会計行、式があっても実効値空の未使用行を区別。日付欠損+数値あり、金銭値不正、残高差異、日付順逆転等は拒否。時間帯/曜日/時間長、G型・独立公開フラグ未承認を検証し、現GASの確定順/楽観ロック回帰も同Actionsで実行。**純粋な架空入力で、D1 migration/GAS/Worker/LINE/LIFF/Google変更はない**。
+- **ユーザーに確認が必要な唯一の次判断**：元日程G`参加者一覧作成`と新D1`enabled`の関係。A（安全優先推奨）G旧値は保持、D1初期enabledは全件false、正式開始前に管理者が公開対象を確認。B 未来/受付中のG=trueのみenabled=trueに引き継ぎ、G=false/過去はfalse。**承認されても実D1移送や本番反映の許可ではない**。会計openingの基準日、同日区分/安定行ID、B開催時間/I現金確認をどう維持するかは次の小タスクで継続。
+- **PR・CI・検証用main・Pages/Worker Builds**：本節作成時点で第33工程の検証未実施。実測後に更新する。
