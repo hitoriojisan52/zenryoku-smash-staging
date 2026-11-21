@@ -55,3 +55,12 @@ Cloudflare公式 [Workers Secrets](https://developers.cloudflare.com/workers/con
 - `test/d1-phase41-audit-fault-unknown-expiry-20261122` の独立 native テストは**新規実行IDごとの破棄可能D1**だけに `operation_audit` 一時ABORT triggerを設置し、admin/openingのD1 `batch()` 全体がrollbackすることを直読で証明する。triggerは次の正常操作前に必ず削除。元2D1にSQL/triggerを適用せず既存47 API/Workerを変更しない。
 - 実行ログは架空リクエストケース番号＋HTTP数字、結果マーカーだけを出力し、opId・token・本文・個人情報を出さない。期限制約は短命な架空署名でのみ試し、**実LINE ID tokenの有効期限検証ではない**。クライアント側でHTTP応答を無視してoperationId照合する結果不明ドリルは実物理回線断とは区別する。
 - 判定はPR offline→検証mainで明示gate後live→audit故障2件／復旧／期限切れ／バックアップ復元／無効Workerと5 Secret削除／一時D1 2件削除／元2D1保全を実測するまで**未完了**。異常時に再試験を連打せず先にcleanup。Issue #219/#227継続、実利用者/実金額/本番/旧Sheetsは禁止。
+
+
+## 第41工程残件：実TLS通信途絶の追加試験（2026/11/22・試験準備／未検証）
+
+- 直前のPR #241/#242 により、監査INSERT故障注入の完全rollback、架空署名期限切れ401、**クライアントがHTTP応答を意図的に捨てるだけ**の模擬結果不明復旧は実Cloudflare合格。今回の追加は、その模擬手順とは区別した、GitHub Actions runnerの**実TLSクライアントソケット切断**。
+- 同じ完全新規run-ID空D1と専用Workerの架空admin初回POSTで、HTTP応答ヘッダが届いた時点でTLSソケットを強制破棄。本文を一切読まず、その応答からは結果判定しない。別接続で有効な架空本人署名＋同一operationIdのread-only結果照合を先行し、`committed` 200、member/setup/audit各1・ledger0を確認。再送は同じoperationId/同じpayloadに限定し、冪等200を確認する。
+- もう一つの送受信タイミングとして、**確定済みadminの冪等再送**をリクエスト送信完了直後、応答ヘッダ前にTLS切断し、本人照合200と業務行/監査行の重複なしを確認する。これは初回の書込をヘッダ前に切る検証と同等ではない。既存のHTTP応答破棄模擬と監査故障試験も保持する。
+- **No-Go**：専用Worker以外への接続、TLS切断の証明失敗、応答本文読取、本人照合不一致、監査/会計/CAS不整合、DB復元不一致、専用Worker無効化/一時Secret削除/2つの新D1削除/元2 D1不変確認失敗。Secret値、request body、operationId、URLは実ログへ出さない。PR offline→検証mainで別ゲートlive→証跡記録の順序を維持。
+- モバイル通信の実断、実LINE idToken/実本人/本番、未確定書込がサーバ処理中の応答前切断による202→commit競合、長期バックアップの暗号化・RPO/RTOはこの試験の範囲外として残す。旧Sheets/フォーム移行0、47 API GAS_ONLY、本番/実会員・実金額は別事前承認。
