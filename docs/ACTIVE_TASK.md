@@ -1,3 +1,5 @@
+> **第40工程のCloudflare再診断（2026/11/22）**：PR #223 はPR offline/spec/continuity全成功後、検証用main `007b771578b7e63ab9929a1710f0f891d47c9944` に統合。実D1ジョブ [#44943604461](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44943604461) は**失敗**。一時復元D1について `PHASE40_TEMP_RESTORE_DATABASE_CLEANED` を記録し、元の2DBに戻したが、backup/restore/CAS/rollbackの全成功は**未確認・No-Go**。原因切分けのためPR #224にCloudflareステートメントごとのsuccess検証・機密を含まない工程別エラーコードを追加。再実行は厳密な元2DBのUUID/名称・架空行・元DB0行検証の成功時だけとする。47 GAS_ONLY、旧Sheetsデータ移行0、本番承認制を維持。
+
 ## 第40工程：独立D1の架空データ限定バックアップ・復元・排他実接続（2026/11/22・Issue #219）
 
 - **起点**：検証用main `ec58d5aa9d830fdea55ab6cbebc4c8fac63cc231`、ブランチ `feature/d1-phase40-synthetic-backup-restore-20261122`。Phase39のPR #221、文書整理PR #222の統合済み状態から継続。既存未統合PR #42/#96/#100/#102を無断統合しない。
