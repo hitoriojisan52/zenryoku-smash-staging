@@ -53,7 +53,8 @@ assert.equal('finalBalanceYen' in parity,false); // never return financial info
 
 const mismatched=ledger(4,[serial('2099-01-06'),null,'架空の費用',0,180,123,'',false,null]);
 assert.equal(reviewLedgerBalanceChain([opening,first,mismatched]).code,'RUNNING_BALANCE_MISMATCH');
-assert.equal(reviewLedgerBalanceChain([opening,second,first]).code,'SOURCE_DATE_ORDER_REVIEW_REQUIRED');
+const backwardDate=ledger(4,[serial('2099-01-04'),0,'架空の先行費用',0,180,880,'',false,null]);
+assert.equal(reviewLedgerBalanceChain([opening,first,backwardDate]).code,'SOURCE_DATE_ORDER_REVIEW_REQUIRED');
 assert.equal(reviewLedgerBalanceChain([opening,first,first]).code,'DUPLICATE_SOURCE_ROW');
 assert.equal(reviewLedgerBalanceChain([opening,first,emptyPreallocated]).code,'INVALID_OR_AMBIGUOUS_SOURCE_ROWS');
 assert.equal(reviewLedgerBalanceChain([first]).code,'OPENING_UNRESOLVED');
