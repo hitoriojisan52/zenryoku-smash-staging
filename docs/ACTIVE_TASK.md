@@ -1,3 +1,10 @@
+## 第41工程・専用Worker設定完了の申告／実Cloudflare実行トリガー（2026/11/22、今回のチャット）
+
+- **起点の実GitHub main**: `101a35ed1f7121f7a8b4f4e230a6aaaf76c99a23`（PR #236統合）。PR #231～#236全てmerged、未統合 #42/#96/#100/#102は保護、Issue #219/#227はopen。
+- **ユーザーから完了報告を受領**: 独立の新規Cloudflare Worker `zenryoku-smash-d1-phase41-setup-worker-stage` 作成、GitHub Environment `d1-staging` の専用Secret `D1_PHASE41_WORKER_STAGE_API_TOKEN` 登録、Variable `D1_PHASE41_WORKER_DEPLOY_ENABLED=true`。**GitHubのSecret値・Cloudflare側のWorker実設定やトークン権限の直接読取検証ではなくユーザー申告**。実ジョブの所有権/権限ゲートで確かめる。
+- **今回の専用チェックポイントPR**: `docs/d1-phase41-scoped-worker-activation-20261122`。本PRは文書だけを変更し、PR上のremoteは実行しない。対象の `docs/D1_PHASE41_ISOLATED_REAL_E2E.md` 更新がmain pushで専用workflowを起動するため、CI合格後に検証用mainへ統合して**架空・独立Worker/D1のみ**の実接続試験を実施。結果が出るまでは本人確認、CAS、監査原子性、復元、Secret purge、DB cleanup、既存2D1不変の**live成功は未確認**。
+- **停止・No-Go**: リモート権限403／想定外のSecret／Workerの既存コード違い／既存2D1との差分／復元や片付け不完全なら成功として扱わず停止・報告。旧Sheets/Formの移送0、既存47 API GAS_ONLY、実LINE本人と本番・実金額投入は**別事前承認**。Live終了後はrun・Step・一時資源・元D1・CIを照合して本書/SESSION_HANDOFF/Issue #227に証跡を反映する。
+
 ## 第41工程・最終チェックポイント：専用Worker一度設定待ち（2026/11/22）
 
 - **GitHub最新検証main**：`b5a8effd2f264197ce205149ad449b26a538f78b`。PR #231→#232→#233→#234→**[#235](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/235)** は全て関連PR CI成功後に検証用mainへsquash統合済み。[PR #235専用offline #44953266041](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44953266041) completed/success、continuity/spec success、PR real-native skip。mainの [Phase41 #44953319791](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44953319791) は offline PASS / isolated-real-native job success **ただし実Cloudflare STEPはSKIPPED**（個別Worker Secret・flag未設定）、[Pages #44953318842](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44953318842) completed/success。同mainの既存Worker Builds・実LINE/実機は未確認。
