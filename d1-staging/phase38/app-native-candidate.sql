@@ -57,3 +57,33 @@ CREATE INDEX IF NOT EXISTS ix_p38_visitor_own
   ON visitor_requests(requested_by_member_id, status, requested_at_raw);
 CREATE INDEX IF NOT EXISTS ix_p38_match_ready_revision
   ON match_revision_chunks(practice_id, stage, revision_id, chunk_index);
+
+-- Guard direct SQL as well as future Worker validation: the bootstrap opening
+-- must point to a true opening kind, not just any existing ledger row.
+CREATE TRIGGER IF NOT EXISTS tr_p38_setup_ready_insert
+BEFORE INSERT ON app_setup_state
+WHEN NEW.state='ready' AND COALESCE(
+  (SELECT kind FROM ledger_rows WHERE row_id=NEW.opening_row_id), '') <> 'opening'
+BEGIN SELECT RAISE(ABORT, 'SETUP_OPENING_REQUIRED'); END;
+CREATE TRIGGER IF NOT EXISTS tr_p38_setup_ready_update
+BEFORE UPDATE ON app_setup_state
+WHEN NEW.state='ready' AND COALESCE(
+  (SELECT kind FROM ledger_rows WHERE row_id=NEW.opening_row_id), '') <> 'opening'
+BEGIN SELECT RAISE(ABORT, 'SETUP_OPENING_REQUIRED'); END;
+
+-- Current GAS jpy_(opening balance,false): nonnegative safe integer yen,
+-- initial opening does not itself represent income or expense.
+CREATE TRIGGER IF NOT EXISTS tr_p38_opening_amount_insert
+BEFORE INSERT ON ledger_rows
+WHEN NEW.kind='opening' AND (
+  typeof(NEW.balance_yen)<>'integer' OR NEW.balance_yen<0
+  OR NEW.income_yen<>0 OR NEW.expense_yen<>0
+)
+BEGIN SELECT RAISE(ABORT, 'INVALID_OPENING_AMOUNT'); END;
+CREATE TRIGGER IF NOT EXISTS tr_p38_opening_amount_update
+BEFORE UPDATE ON ledger_rows
+WHEN NEW.kind='opening' AND (
+  typeof(NEW.balance_yen)<>'integer' OR NEW.balance_yen<0
+  OR NEW.income_yen<>0 OR NEW.expense_yen<>0
+)
+BEGIN SELECT RAISE(ABORT, 'INVALID_OPENING_AMOUNT'); END;
