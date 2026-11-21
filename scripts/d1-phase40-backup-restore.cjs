@@ -81,7 +81,10 @@ async function query(token,id,sql,params=[],batch=null){
     "SELECT COUNT(*) AS n FROM members WHERE member_id LIKE 'fake-member-%' AND line_user_id LIKE 'fake-line-%'"].includes(sql)||batch!==null,'SQL_NOT_ALLOWLISTED');
   if(batch!==null)assert.deepEqual(batch.map(x=>x.sql),[INSERT,INSERT]);
   const body=batch===null?{sql,params}:{batch};
-  return api('POST','/d1/database/'+id+'/query',token,body);
+  const result=await api('POST','/d1/database/'+id+'/query',token,body);
+  if(!Array.isArray(result.result)||result.result.some(x=>x?.success!==true))
+    throw new Error('SQL_STATEMENT_NOT_COMMITTED');
+  return result;
 }
 function rows(reply){assert.equal(reply.result?.length,1);assert.equal(reply.result[0].success,true);return reply.result[0].results;}
 function cfg(dir,db,id) {
@@ -104,29 +107,35 @@ function summary(line){
 }
 async function run(e=process.env){
   const base=envGuard(e),token=e.D1_STAGE_API_TOKEN;
-  let made=null,dir=null,verified=false,cleaned=false;
+  let made=null,dir=null,verified=false,cleaned=false,phase='BEFORE_PREFLIGHT';
   try{
+    phase='READ_ONLY_PREFLIGHT';
     const before=await list(token),source=identity(before,base);
+    phase='FINAL_SOURCE_PROTECTION';
     compare(rows(await query(token,base,sourceSQL()))[0],
       rows(await query(token,source,fixtureSQL()))[0]);
     const fake=rows(await query(token,source,
       "SELECT COUNT(*) AS n FROM members WHERE member_id LIKE 'fake-member-%' AND line_user_id LIKE 'fake-line-%'"));
     assert.equal(Number(fake[0].n),1,'MEMBERS_ARE_NOT_SYNTHETIC');
     // Only write two deterministic synthetic rows to a separately named source probe table.
+    phase='PROBE_SQL';
     await query(token,source,DDL);
     for(const x of DATA)await query(token,source,INSERT,[x.probe_id,x.payload,x.version]);
     const snapshot=rows(await query(token,source,READ));
     syntheticRows(snapshot);
     dir=fs.mkdtempSync(path.join(e.RUNNER_TEMP||os.tmpdir(),'d1-p40-'));
     const srcCfg=cfg(dir,SOURCE,source),backup=path.join(dir,'backup.sql');
+    phase='REMOTE_EXPORT';
     wrangler(['d1','export',SOURCE,'--remote','--table',TABLE,'--output',backup,
       '--config',srcCfg,'--skip-confirmation']);
     const dump=fs.readFileSync(backup,'utf8');
+    phase='EXPORT_CONTENT_GUARD';
     const importSQL=filterExport(dump);
     const digest=createHash('sha256').update(dump).digest('hex');
     const importFile=path.join(dir,'restore.sql');
     fs.writeFileSync(importFile,importSQL,{mode:0o600});
     identity(await list(token),base);
+    phase='TEMP_DB_CREATE';
     const created=await api('POST','/d1/database',token,{name:TARGET});
     assert.equal(created.result?.name,TARGET);
     assert.match(created.result?.uuid||'',UUID);
@@ -135,16 +144,21 @@ async function run(e=process.env){
     const detail=await api('GET','/d1/database/'+made,token);
     assert.equal(detail.result?.name,TARGET);
     identity(await list(token),base,true);
+    phase='REMOTE_RESTORE';
     wrangler(['d1','execute',TARGET,'--remote','--file',importFile,
       '--config',cfg(dir,TARGET,made)]);
+    phase='RESTORED_ROW_PARITY';
     assert.deepEqual(rows(await query(token,made,READ)),snapshot,'RESTORED_ROWS_DIFFER');
+    phase='CONCURRENT_CAS';
     const r=await Promise.all([
       query(token,made,CAS,[DATA[0].probe_id]),
       query(token,made,CAS,[DATA[0].probe_id])
     ]);
     assert.deepEqual(r.map(x=>Number(x.result?.[0]?.meta?.changes)).sort(),[0,1],'CAS_FAILED');
+    phase='CAS_POSTCHECK';
     const afterCAS=rows(await query(token,made,READ));
     assert.deepEqual(afterCAS,[{...DATA[0],version:1},DATA[1]]);
+    phase='INVALID_BATCH_ROLLBACK';
     let failed=false;
     try{await query(token,made,INSERT,[],[
       {sql:INSERT,params:['P40-FAKE-FAIL','fictional',0]},
@@ -155,11 +169,15 @@ async function run(e=process.env){
     compare(rows(await query(token,base,sourceSQL()))[0],
       rows(await query(token,source,fixtureSQL()))[0]);
     syntheticRows(rows(await query(token,source,READ)));
+    phase='COMPLETE';
     verified=true;
     console.log('PHASE40_REMOTE_PASS: backup, fresh D1 restore, exact snapshot, CAS 1 winner, failed batch rollback');
     summary('PASS: two synthetic-only records exported from isolated fixture and restored into NEW isolated D1');
     summary('PASS: same rows; real REST CAS single winner; REST failed batch fully rolled back');
     summary('Synthetic-only SQL SHA256 '+digest+' (ephemeral runner storage only; not an archival backup)');
+  }catch(_){
+    console.log('PHASE40_SAFE_STAGE_FAILURE: '+phase);
+    throw new Error('REMOTE_STAGE_FAILED_'+phase);
   }finally{
     // Delete ONLY database created in this process, identity-checked again.
     if(made){
