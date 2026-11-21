@@ -1,3 +1,11 @@
+## 第41工程・第3チェックポイント：Worker 403のため権限最小化方式へ（2026/11/22）
+
+- [実Cloudflare job #44952451711](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44952451711) は専用Worker ownership preflightで失敗。[診断PR #232](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/232) をCI success後、検証用main `b6243d4d147eb586a26517eb03d00a02db21e7a3`に統合した [再実行 #44952618200](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44952618200) では `PHASE41_WORKER_READ_HTTP_STATUS: 403` を実測。いずれも**新空D1作成前の安全停止**。Phase39/41 native API・復元/cleanupは未実施。
+- **安全判断**：既存の個別Worker Editor Tokenで別Workerは操作できず、CloudflareのWorkers Editorは新Worker作成/削除不可。製品全体Admin権限を既存Tokenに付与しない。新しい**専用Worker `zenryoku-smash-d1-phase41-setup-worker-stage`**を一回作成後、**この1 WorkerのみのEditor** Tokenを別Secretとして持つ方式へ変更。
+- **作業ブランチ**：`fix/d1-phase41-dedicated-scoped-worker-20261122`。実行毎の新空D1 2件＋同一の専用Worker、本人架空HMAC/独立Bearer、Remote起動の独立 `D1_PHASE41_WORKER_DEPLOY_ENABLED=true` opt-in、試験後WorkerはD1/API非接続のdisabled状態へ復帰、runの新D1のみUUID照合削除。[導入手順](D1_PHASE41_ISOLATED_REAL_E2E.md)。
+- **現在の合否**：ブランチ変更保存のみ。PR/CI/main統合と独立Worker用Secret/実D1 native E2E・restore・cleanupは**未実施・未確認**。Worker初期作成/個別Editor TokenのGitHub登録はユーザー1回の設定が必要（Token値をチャットに貼らない）。既存Cloudflare Secrets・47 GAS_ONLY/API/Worker/GAS/LINE/Pagesに変更なし。
+- **次**：本ブランチのPR CIを確認→安全なら検証用mainへ統合（Remote gate未設定ならSKIP）→ユーザー1回設定後、mainトリガーの実Remoteを再実行して結果証跡を保存。Issue #219/#227継続、未統合PR #42/#96/#100/#102保護、旧Google移送0、本番別承認。
+
 ## 第41工程・第2検証チェックポイント：実Cloudflare所有権ゲートで停止（2026/11/22）
 
 - [PR #231](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/231) のPhase39/41・D1 schema・仕様・継続性・独立native専用offline CIは全対象success（remoteはPR時skip）。検証用main `c4fbbbac74633758c542c6abd10875f1b104b75b`へsquash統合。

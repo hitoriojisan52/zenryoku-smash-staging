@@ -1,30 +1,32 @@
-# 第41工程・第2チェックポイント：新設/破棄可能D1と専用Workerの実E2E
+# D1第41工程：権限を限定した専用Workerと新設空D1の架空E2E
 
-2026/11/22、Issue #227 / #219。最新確定仕様は [旧Sheetsを一切移行しない新D1方式](D1_APPROVED_FRESH_START_APP_NATIVE_POLICY.md)。
+2026-11-22、関連 Issue #219 / #227。最優先仕様：[旧Googleデータ移送ゼロ](D1_APPROVED_FRESH_START_APP_NATIVE_POLICY.md)。**本番・実LINE本人・実会計値は未承認。**既存47 APIは全件GAS_ONLY。
 
-## 現在の状態
+## 初回Remoteの確定実測：403で停止、実業務試験未実施
 
-本書の作成時点では **独立した実Cloudflare D1/Workerでの実E2Eは未実測**。本PRに入れたコード・構成は安全ゲートと検証実行候補であり、PR CI/Remote結果を確認するまで成功と記載しない。第40工程の復元成功は今回のPhase39/41 API実接続成功の代替ではない。
+- PR #231 の全オフライン検証が成功した後、検証main `c4fbbbac74633758c542c6abd10875f1b104b75b` で実ジョブ [#44952451711](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44952451711) を起動したが `WORKER_OWNERSHIP_PREFLIGHT` で失敗。元2D1の読み取り検査後、**新D1の作成前に安全停止**。
+- PR #232 の非機密数値診断をmain `b6243d4d147eb586a26517eb03d00a02db21e7a3` に統合し [#44952618200](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44952618200) で再確認：`PHASE41_WORKER_READ_HTTP_STATUS: 403`、同じ箇所で停止。Workerの新規作成・更新、D1書込み、初期管理者/opening/lookup、restoreはいずれも**未実施**。
+- Cloudflare公式の [Workersの権限仕様](https://developers.cloudflare.com/workers/authorization/)：Workers Editor（製品全体または個別Worker）は既存Workerの編集が可能だが、新規Workerの作成・削除には製品スコープAdminが必要。現在の既存Worker用Tokenで新しいリソースを扱うことは許可されていない。**既存Tokenを広域Adminに格上げしない。**
 
-## 試験の隔離と手順
+## 安全な採用構成：一回限りの独立Workerセットアップ + 個別Worker Editor
 
-- 対象アカウントと既存D1は `scripts/d1-phase14-readonly-postcheck.cjs` のread-only照合を転用。開始時のD1は**既存正本`zenryoku-smash-staging-d1`と既存独立fixture`zenryoku-smash-d1-atomic-fixture-stage`の2件だけ**であること、元の20業務表0行、架空fixtureの行数固定を検証する。既存2DBにDDL・DMLを実施しない。
-- GitHub Actionsの **main push に限定**して実実験。PRはofflineのみ。GitHub Environment `d1-staging` の既存独立D1 tokenと既存独立Worker Editor tokenが存在しない場合は**実実行せず**、成功扱いしない。アカウント、DB UUID、run ID、名前を確認する。
-- 新設`zenryoku-smash-p41-<run-id>-db`のUUIDを検証し、そこだけに`0001`/`0002`/Phase38/Phase39候補SQLを順に適用。DDL-only検査を前置。**既存のmigrationsにPhase38/39候補を移さず、既存D1に適用しない**。
-- 別途`zenryoku-smash-p41-<run-id>-worker`が存在しないことを確認してから一時配備。専用D1 binding `P41_FRESH_DB`を一つだけ付与。現行Worker/GAS/47経路/Pages/LIFFとは配線しない。Wranglerの最初の配備時に`--secrets-file`で**一時ランダムSecretを同時投入**し、認証なしの空白時間を作らない。SecretsはRunnerの一時ファイルのみ。
-- LINE本人認証は**本物のLINE IDを使用せず**、一時HMACで署名した架空subjectを専用Worker内部の注入verifierでのみ検証。外部HTTPからは独立のランダムBearer鍵を追加要求し、既存Workerにこのverifierを一切importしない。本物のLINE検証や本番本人保証の代替ではない。
-- 最初の架空管理者・同一operationId再送・異なるsub拒否、架空`2027-04-01`と**明示入力12345円（架空）**のopening（同時2要求から一勝のみ）、同一/異なるoperationId、監査記録・結果不明の202/committedの200・クロス操作拒否・不正金額を実HTTP/実D1 native batch/CASで試験。
-- D1の本人・setup・opening・監査が各1/1/1/2であること、他業務0であることを検査。完全架空の全DB SQLをRunner内に一時exportし、**さらに別の新規復元D1** `zenryoku-smash-p41-<run-id>-restore` にimportし、人数/金額/状態/監査件数を比較する。長期バックアップの保存運用ではない。
-- 最後に作成した専用Workerを**名前とOwner markerが一致した場合だけ**削除し、run自身が作成したD1 2件を**UUID/名前再確認してからのみ**削除。既存2DBと元データ不変を再確認する。途中で失敗・拒否した場合もcleanupを試み、cleanup失敗・元DB不一致は**No-Go**として対象名だけ記録し、所有権のないものを削除しない。
+- 新規専用Workerを `zenryoku-smash-d1-phase41-setup-worker-stage` の名称で **Cloudflare Dashboardから1回のみ作成**し、初期は空のHello Worldのままにする。既存 `zenryoku-smash-staging-api` / `zenryoku-smash-d1-pilot-stage` / `zenryoku-smash-d1-atomic-fixture-worker-stage` と無関係。編集権限は**この新Workerに限定した**専用API Token `D1_PHASE41_WORKER_STAGE_API_TOKEN`。
+- 既存のGitHub Environment `d1-staging` に上記TokenをSecretとして保存し、Variable `D1_PHASE41_WORKER_DEPLOY_ENABLED=true` を設定するまではリモートジョブは**明示的にSKIP**。トークン値・個人情報をチャット/リポジトリ/ログへ出さない。既存Token/Secrets/Worker設定は変更しない。
+- D1は毎実行完全新規の空 `zenryoku-smash-p41-<GitHub run ID>-db` と復元専用 `zenryoku-smash-p41-<GitHub run ID>-restore` の2件。開始時Cloudflareアカウントと既存2DBの名前/UUID、元20業務表0行、架空fixture固定件数をread-only確認し、必ず**新規DBだけ**に0001/0002/Phase38/Phase39のDDL-onlyを順に適用する。既存DB/migrationsには追記しない。
+- Workerの読取で既存のHello World starter又は本リポジトリの所有者marker `ZENRYOKU_P41_EPHEMERAL_NATIVE_20261122` の一致だけを許可。第三者コードが置かれていれば無断上書きせず停止。新D1への単一binding `P41_FRESH_DB`、独立の短期Secret群を`wrangler deploy --secrets-file`で同時設定し、本番/現47 APIには接続しない。
+- 実認証はHMAC署名付きの完全架空LINE subject/期限/チャネル値で、Workerが内部でだけ注入する専用検証器。外部HTTPには**別のランダムな一時Bearer鍵**も必須。本人/管理者・操作区分・audit.actor_member_id一致、初期adminには元の一度限りの鍵＋固定subjectを要求。実LINE認証の代替ではない。
+- E2Eは架空の初期admin→同一operationId再送→異なる本人拒否、**明示的な架空日付2027-04-01/架空金額12345円**のopening同時2件から1件だけ確定、監査/監査失敗ロールバック、結果照合の202/200、他本人/別操作拒否、replay/不正金額を検査。DB中身と監査をread-onlyで照合する。
+- **バックアップ**は今回の架空DBを一時RunnerにSQL exportし、別新D1へrestoreして完全な業務状態を比較する。長期バックアップやRPO/RTOが完成したことにはならない。
+- **片付け**：Workerは同名/Owner markerが本リポジトリのものであることを再確認し、**DELETEせず**DB binding/APIを持たない`d1-staging/phase41/disabled-worker.mjs`へ再デプロイして待機（完全無効）。新D1 2件は各UUID/名前を再照合して削除し、元2DBが無変更か再照合。停止時も安全な片付けを試み、不完全ならNo-Goとして対象名を報告する。
+- PR上はOFFLINEのみ、Remoteはmain pushかつ明示 `D1_PHASE41_WORKER_DEPLOY_ENABLED=true` の場合のみ。GitHub Remoteのジョブログの「実native合格」「復元合格」「Worker無効化」「新DB削除」「元2DB不変」が全て揃うまで完了扱いしない。
 
-## 停止条件と結果の区別
+## ユーザーが最初の一回だけ行う安全な操作（導入後はGitHub経由）
 
-- 既存のD1数/UUID/業務件数が予定と違う、Worker名が既存、Cloudflare permission不足、バックアップ/復元不一致、CAS複数勝利、監査不整合、auth bypass、不明なSecret/対象の場合は停止。
-- 未実行、offline合格、実Worker API合格、復元合格、cleanup合格、Pages/既存Worker Builds合格、LINE実機合格は**別の合否**。成功ジョブログを確認してからACTIVE_TASK/SESSION_HANDOFF/Issueを更新する。
-- 旧Sheets/フォーム/全13シートなどの業務レコードは一切読み込み/移送しない。既存47 APIは全てGAS_ONLY。実LINE ID、実開始残高/日付、公開LIFF、本番Cloudflare Worker・D1の配備には別途ユーザー承認を要する。
+1. [Cloudflare Workers & Pages](https://dash.cloudflare.com/) にログインし、検証用D1と**同じCloudflareアカウント**でWorkers & Pages → Create → Workerの標準Hello Worldを選択し、名前を正確に `zenryoku-smash-d1-phase41-setup-worker-stage` として作成する。既存Workerを選択/上書きしない。Workerが「Hello World!」のまま表示されることを確認。
+2. [Cloudflare API Tokens](https://dash.cloudflare.com/profile/api-tokens) で新しいTokenを作成。権限 `Workers → Editor`（UIでIndividual Workers Editor等）を選び、**対象を上記専用Worker 1件だけ**に絞る。Workers Admin全体権限にしない。Tokenは一度だけ表示されるため画面上で秘密に扱う。
+3. [GitHub repository Environments](https://github.com/hitoriojisan52/zenryoku-smash-staging/settings/environments) → `d1-staging` → Environment secrets → Add secret：`D1_PHASE41_WORKER_STAGE_API_TOKEN` にTokenを登録。Environment variables → Add variable：`D1_PHASE41_WORKER_DEPLOY_ENABLED` を値 `true` で登録。**既存の**`D1_STAGE_API_TOKEN`, `D1_NATIVE_WORKER_STAGE_API_TOKEN`, UUID, Account ID は変更しない。
+4. ChatGPTには**Tokenの値を貼らず**「専用Worker作成済み／専用Secret登録済み／有効化フラグtrue」と結果だけ報告。ChatGPTがPR/CI・main反映によるRemote E2Eを再起動し、失敗/成功と掃除証跡を確認する。
 
-## コード位置
+## 停止と承認境界
 
-- `d1-staging/phase41/isolated-live-fixture-worker.mjs`（Phase39＋41だけの独立adapter）
-- `scripts/d1-phase41-isolated-native-e2e.cjs`（資源所有権・schema・HTTP・backup/restore・cleanup）
-- `.github/workflows/d1-phase41-isolated-native-e2e.yml`（PRはoffline／main pushにのみ実Cloudflare）
+実データや元Sheetsの移行は常に0。既存D1/Worker/LINE/LIFF/GAS/Pagesの切替を行わず、実LINE本人/実初期管理者/実日付・残高/本番は改めて事前承認。未統合PR #42/#96/#100/#102を保護。Cloudflareの権限不足や所有者不一致、D1復元・監査・CAS不正、片付け不完全なら直ちにNo-Go。

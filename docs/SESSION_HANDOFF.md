@@ -1571,3 +1571,11 @@
 - [PR #231](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/231) の新規架空・隔離D1/Worker検証候補はPR offline CI success後main `c4fbbbac74633758c542c6abd10875f1b104b75b`にsquash統合。
 - [remote #44952451711](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44952451711): offline successful; Cloudflare 実job **failed** at `WORKER_OWNERSHIP_PREFLIGHT` (log `PHASE41_SAFE_STAGE_FAILURE`)。元2DBのread-only照合は通過したが、新DBを作成する前で停止。初期admin/opening/lookup、export/restore、Worker deployの実結果は未実施、完了扱い禁止。
 - 次のbranch `fix/d1-phase41-owner-preflight-diagnostic-20261122`：Cloudflare worker GETのHTTPステータス数字のみ非機密ログへ追加しstatus 200/403/404等を切り分ける。Workerが既存なら停止（上書き不可）、権限不足なら停止。検証用mainに安全な診断をマージできた場合だけ再検証し、成功/残件をIssue #227/ACTIVE_TASKへ記録。
+
+
+## 153. 第41工程第3小タスク：403を受け専用Worker個別Editor方式へ（2026/11/22）
+
+- PR #231(main `c4fbbbac74633758c542c6abd10875f1b104b75b`) remote #44952451711の所有権ゲート停止を受け、PR #232の数値のみ診断をオフラインCI成功後main `b6243d4d147eb586a26517eb03d00a02db21e7a3`に統合。実ジョブ [#44952618200](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44952618200) は `PHASE41_WORKER_READ_HTTP_STATUS: 403`・同stage失敗。**2回ともWorker deploy・新D1作成より前に停止**。元2D1読み取りゲートのみ到達し、Phase39 admin/opening・Phase41 lookup・復元は実測なし。
+- Cloudflare公式はWorkers Editor（個別/製品）による新規Worker作成・削除を禁止し、Workers Admin（製品全体）を要する。既存Editor Tokenの広域権限化は安全上採用せず、ユーザーに一度だけ**全既存と別の `zenryoku-smash-d1-phase41-setup-worker-stage` Hello Worldスタブを新設**してもらい、この1 Workerに限ったEditor TokenをGitHub Environment `d1-staging` の新Secret `D1_PHASE41_WORKER_STAGE_API_TOKEN` に登録。Variable `D1_PHASE41_WORKER_DEPLOY_ENABLED=true` 明示設定までRemoteはSKIP。[手順](D1_PHASE41_ISOLATED_REAL_E2E.md)。
+- 現在の作業ブランチ `fix/d1-phase41-dedicated-scoped-worker-20261122`：実runごとに新設空D1/復元D1を作り、専用の**既存個別Workerを所有権確認後だけ**架空APIを一時配備、最後にD1/API不接続のdisabled Workerへ戻す。新規DBのみUUID照合削除。既存Worker・D1・47 GAS_ONLY・本番と旧Sheetsは未変更。
+- **この記載時点で本ブランチのPR/CI/main統合は未確認**、専用Worker一回設定とCloudflare Phase39/41 native E2Eは未実施。次はオフラインCI→main checkpoint（remote opt-in未設定ならSKIP）→ユーザー安全設定→remote実ログを確認しIssue #227に記録。本番/実LINE subject/実開始金額は別事前承認、未統合PR #42/#96/#100/#102保護。

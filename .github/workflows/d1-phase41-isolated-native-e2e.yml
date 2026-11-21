@@ -56,19 +56,21 @@ jobs:
       D1_STAGE_ACCOUNT_ID: ${{ vars.D1_STAGE_ACCOUNT_ID }}
       D1_STAGE_DATABASE_ID: ${{ vars.D1_STAGE_DATABASE_ID }}
       D1_STAGE_API_TOKEN: ${{ secrets.D1_STAGE_API_TOKEN }}
-      D1_NATIVE_WORKER_STAGE_API_TOKEN: ${{ secrets.D1_NATIVE_WORKER_STAGE_API_TOKEN }}
+      D1_PHASE41_WORKER_STAGE_API_TOKEN: ${{ secrets.D1_PHASE41_WORKER_STAGE_API_TOKEN }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Guard actual staging credentials; never touch production
+      - name: Guard dedicated new Worker Editor, explicit activation and D1 stage credentials
         id: gate
+        env:
+          PHASE41_ENABLED: ${{ vars.D1_PHASE41_WORKER_DEPLOY_ENABLED }}
         shell: bash
         run: |
-          if [[ -z "$D1_STAGE_ACCOUNT_ID" || -z "$D1_STAGE_DATABASE_ID" || -z "$D1_STAGE_API_TOKEN" || -z "$D1_NATIVE_WORKER_STAGE_API_TOKEN" ]]; then
+          if [[ "$PHASE41_ENABLED" != "true" || -z "$D1_STAGE_ACCOUNT_ID" || -z "$D1_STAGE_DATABASE_ID" || -z "$D1_STAGE_API_TOKEN" || -z "$D1_PHASE41_WORKER_STAGE_API_TOKEN" ]]; then
             echo "ready=false" >> "$GITHUB_OUTPUT"
-            echo "PHASE41_NOT_RUN: missing independent staging permissions; no Cloudflare operation" >> "$GITHUB_STEP_SUMMARY"
+            echo "PHASE41_NOT_RUN: dedicated Worker opt-in or stage permissions missing; no Cloudflare operation" >> "$GITHUB_STEP_SUMMARY"
           else
             echo "ready=true" >> "$GITHUB_OUTPUT"
           fi

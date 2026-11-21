@@ -12,6 +12,8 @@ const ACCOUNT='5817f07a73dbb56011012074ce1b11c5';
 const ORIGINAL='zenryoku-smash-staging-d1';
 const FIXTURE='zenryoku-smash-d1-atomic-fixture-stage';
 const MARKER='ZENRYOKU_P41_EPHEMERAL_NATIVE_20261122';
+const WORKER='zenryoku-smash-d1-phase41-setup-worker-stage';
+const DISABLED_SOURCE='d1-staging/phase41/disabled-worker.mjs';
 const UUID=/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 const SUBJECT='U'+'a'.repeat(32),OTHER='U'+'b'.repeat(32);
 const CHANNEL='p41-synthetic-no-real-line';
@@ -32,14 +34,14 @@ function envGuard(e){
   assert.equal(e.CLOUDFLARE_ACCOUNT_ID,ACCOUNT);
   assert.match(e.D1_STAGE_DATABASE_ID||'',UUID);
   assert.ok((e.D1_STAGE_API_TOKEN||'').length>20);
-  assert.ok((e.D1_NATIVE_WORKER_STAGE_API_TOKEN||'').length>20);
+  assert.ok((e.D1_PHASE41_WORKER_STAGE_API_TOKEN||'').length>20);
   assert.match(e.GITHUB_RUN_ID||'',/^[0-9]{8,15}$/);
   const suffix=e.GITHUB_RUN_ID;
   const db='zenryoku-smash-p41-'+suffix+'-db';
   const restore='zenryoku-smash-p41-'+suffix+'-restore';
-  const worker='zenryoku-smash-p41-'+suffix+'-worker';
+  const worker=WORKER;
   for(const name of [db,restore,worker]){
-    assert.match(name,/^zenryoku-smash-p41-[0-9]{8,15}-(db|restore|worker)$/);
+    assert.ok(name===WORKER || /^zenryoku-smash-p41-[0-9]{8,15}-(db|restore)$/.test(name));
     assert.ok(name.length<63);
     assert.notEqual(name,ORIGINAL);assert.notEqual(name,FIXTURE);
   }
@@ -53,10 +55,10 @@ function selfTest(){
     CLOUDFLARE_ACCOUNT_ID:ACCOUNT,D1_STAGE_ACCOUNT_ID:ACCOUNT,
     D1_STAGE_DATABASE_ID:'11111111-2222-4333-8444-555555555555',
     D1_STAGE_API_TOKEN:'synthetic_only_token_long_enough',
-    D1_NATIVE_WORKER_STAGE_API_TOKEN:'synthetic_worker_token_long_enough',
+    D1_PHASE41_WORKER_STAGE_API_TOKEN:'synthetic_worker_token_long_enough',
     GITHUB_RUN_ID:'44951218321'
   });
-  assert.equal(g.worker,'zenryoku-smash-p41-44951218321-worker');
+  assert.equal(g.worker,WORKER);
   assert.equal(ddlFiles.length,4);
   for(const f of ddlFiles){
     const s=fs.readFileSync(path.join(root,f),'utf8');
@@ -67,14 +69,29 @@ function selfTest(){
   assert.equal(OWNER_NAME(g.worker),g.worker);
   assert.throws(()=>OWNER_NAME('zenryoku-smash-staging-api'));
   assert.throws(()=>OWNER_NAME(FIXTURE));
+  assert.equal(OWNER_NAME(WORKER),WORKER);
+  assert.throws(()=>preflightWorker('source other than first party'));
+  assert.equal(preflightWorker("export default {async fetch(){return new Response('Hello World!')}}"),'starter');
+  assert.equal(preflightWorker('// '+MARKER+'\nexport default {}'),'ours');
   console.log('PHASE41_OFFLINE_GATES_PASS: new resource naming, DDL-only, no old source');
 }
-function OWNER_NAME(n){assert.match(n,/^zenryoku-smash-p41-[0-9]{8,15}-worker$/);return n;}
+function OWNER_NAME(n){assert.equal(n,WORKER,'UNAUTHORIZED_WORKER_NAME');return n;}
+function preflightWorker(script){
+  assert.ok(typeof script==='string'&&script.length>0&&script.length<200000);
+  if(script.includes(MARKER))return 'ours';
+  const s=script.trim();
+  assert.ok(s.length<12000,'UNKNOWN_WORKER_TOO_LARGE');
+  assert.match(s,/export\s+default\s*\{/);
+  assert.match(s,/new\s+Response\s*\(/);
+  assert.match(s,/Hello\s+(?:World|Worker)!?/i);
+  assert.doesNotMatch(s,/\b(?:GAS_WEB_APP_URL|LINE_LOGIN|D1_STAGE|P41_FRESH_DB|PHASE39_|PHASE41_|Bearer|sharedSecret)\b/i);
+  return 'starter';
+}
 async function cf(method,endpoint,token,body,okCodes=[200,201,204]){
   assert.ok(++calls<=140,'API_CALL_LIMIT');
   const isD1=endpoint.startsWith('/d1/database');
   const d1Allowed=/^\/d1\/database(?:\?per_page=100&page=1|\/[0-9a-f-]{36}(?:\/query)?)?$/.test(endpoint);
-  const workerAllowed=/^\/workers\/scripts\/zenryoku-smash-p41-[0-9]{8,15}-worker$/.test(endpoint);
+  const workerAllowed=endpoint==='/workers/scripts/'+WORKER;
   assert.ok((isD1&&d1Allowed)||workerAllowed,'ENDPOINT_NOT_ALLOWLISTED');
   if(workerAllowed)assert.ok(['GET','DELETE'].includes(method));
   if(method==='DELETE'&&!workerAllowed)
@@ -148,6 +165,7 @@ function wrangler(args,token,timeout=150000){
 }
 function makeConfig(dir,name,id,workerName){
   assert.match(id,UUID);
+  assert.equal(workerName,WORKER);
   const cfg={
     name:workerName,main:path.join(root,'d1-staging/phase41/isolated-live-fixture-worker.mjs'),
     compatibility_date:'2026-11-21',workers_dev:true,preview_urls:false,
@@ -157,6 +175,12 @@ function makeConfig(dir,name,id,workerName){
   const output=path.join(dir,name+'.json');writeMode600(output,JSON.stringify(cfg));
   return output;
 }
+function makeDisabledConfig(dir){
+  const cfg={name:WORKER,main:path.join(root,DISABLED_SOURCE),
+    compatibility_date:'2026-11-21',workers_dev:true,preview_urls:false,
+    vars:{PHASE41_ISOLATED_FIXTURE:'false'}};
+  const p=path.join(dir,'p41-disabled.json');writeMode600(p,JSON.stringify(cfg));return p;
+}
 function verifyUrl(output,worker){
   const matches=[...output.matchAll(/https:\/\/[a-z0-9-.]+\.workers\.dev/g)]
     .map(m=>m[0]).filter(u=>{try{return new URL(u).hostname.startsWith(worker+'.')}catch{return false}});
@@ -165,7 +189,7 @@ function verifyUrl(output,worker){
   assert.equal(urls.length,1,'MULTIPLE_WORKER_URLS');
   const u=new URL(urls[0]);
   assert.equal(u.protocol,'https:');
-  assert.match(u.hostname,/^zenryoku-smash-p41-[0-9]{8,15}-worker\.[a-z0-9-]+\.workers\.dev$/);
+  assert.match(u.hostname,/^zenryoku-smash-d1-phase41-setup-worker-stage\.[a-z0-9-]+\.workers\.dev$/);
   return u.origin;
 }
 function signed(identityKey,sub){
@@ -249,15 +273,16 @@ async function snapshot(token,id){
   return {r,setup,opening};
 }
 async function run(e=process.env){
-  const cfg=envGuard(e),token=e.D1_STAGE_API_TOKEN,workerToken=e.D1_NATIVE_WORKER_STAGE_API_TOKEN;
+  const cfg=envGuard(e),token=e.D1_STAGE_API_TOKEN,workerToken=e.D1_PHASE41_WORKER_STAGE_API_TOKEN;
   const dir=fs.mkdtempSync(path.join(e.RUNNER_TEMP||os.tmpdir(),'p41-native-'));
-  let db=null,restore=null,workerMayExist=false,passed=false,clean=true,phase='PREFLIGHT';
+  let db=null,restore=null,workerDeployed=false,passed=false,clean=true,phase='PREFLIGHT';
   try{
     await checkOld(token,cfg.baseId);
     phase='WORKER_OWNERSHIP_PREFLIGHT';
     const ownership=await workerCheck(workerToken,cfg.worker);
     console.log('PHASE41_WORKER_OWNERSHIP_PREFLIGHT: '+(ownership.status===404?'not_present':ownership.status===200?'unexpected_existing':'blocked'));
-    assert.equal(ownership.status,404,'WORKER_EXISTS');
+    assert.equal(ownership.status,200,'DEDICATED_WORKER_STUB_MISSING');
+    console.log('PHASE41_EXISTING_DEDICATED_WORKER: '+preflightWorker(ownership.body));
     phase='FRESH_DB_CREATE';
     db=await createDb(token,cfg.db);
     await dbDetail(token,db,cfg.db);
@@ -280,7 +305,7 @@ async function run(e=process.env){
     };
     const secretFile=path.join(dir,'worker-secrets.json');
     writeMode600(secretFile,JSON.stringify(keys));
-    workerMayExist=true;
+    workerDeployed=true;
     const output=wrangler(['deploy','--config',mainCfg,'--secrets-file',secretFile],workerToken,180000);
     const origin=verifyUrl(output,cfg.worker);
     const owned=await workerCheck(workerToken,cfg.worker);
@@ -318,16 +343,25 @@ async function run(e=process.env){
     throw Error('PHASE41_REMOTE_FAILED_'+phase);
   }finally{
     // Do not allow errors in cleanup to be hidden behind a passed test.
-    if(workerMayExist){
-      try{
+    if(workerDeployed){
+      try {
         const own=await workerCheck(workerToken,cfg.worker);
-        if(own.status===200){
-          assert.ok(own.body.includes(MARKER),'WORKER_OWNERSHIP_UNPROVEN');
-          await cf('DELETE','/workers/scripts/'+cfg.worker,workerToken);
-          assert.equal((await workerCheck(workerToken,cfg.worker)).status,404);
+        assert.equal(own.status,200,'DEDICATED_WORKER_DISAPPEARED');
+        const kind=preflightWorker(own.body);
+        if(kind==='ours'){
+          const disabled=makeDisabledConfig(dir);
+          wrangler(['deploy','--config',disabled],workerToken,180000);
+          const after=await workerCheck(workerToken,cfg.worker);
+          assert.equal(after.status,200);
+          assert.equal(preflightWorker(after.body),'ours');
+          console.log('PHASE41_DEDICATED_WORKER_DISABLED: no D1 binding or fixture routes');
+        } else {
+          console.log('PHASE41_ORIGINAL_STARTER_PRESERVED');
         }
-        console.log('PHASE41_TEMP_WORKER_CLEANED');
-      }catch{clean=false;console.log('PHASE41_WORKER_CLEANUP_FAILED: manual isolated-resource review required')}
+      }catch {
+        clean=false;
+        console.log('PHASE41_WORKER_DISABLE_FAILED: do not reuse; manual dedicated-worker review required');
+      }
     }
     for(const [id,name] of [[restore,cfg.restore],[db,cfg.db]]){
       if(!id)continue;
@@ -343,7 +377,7 @@ async function run(e=process.env){
     if(!clean)process.exitCode=1;
   }
   assert.ok(passed&&clean,'PHASE41_NOT_COMPLETE');
-  console.log('PHASE41_ALL_RESOURCES_CLEANED: original two D1 only; no real data moved');
+  console.log('PHASE41_ALL_RESOURCES_CLEANED: original two D1 only, dedicated Worker disabled; no real data moved');
 }
 async function checkOldAfter(token,baseId,names){
   const list=await listing(token);
