@@ -1,3 +1,10 @@
+## 第41工程・第2検証チェックポイント：実Cloudflare所有権ゲートで停止（2026/11/22）
+
+- [PR #231](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/231) のPhase39/41・D1 schema・仕様・継続性・独立native専用offline CIは全対象success（remoteはPR時skip）。検証用main `c4fbbbac74633758c542c6abd10875f1b104b75b`へsquash統合。
+- [main実ジョブ #44952451711](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44952451711) は offline-gates 成功、real-native **failure**。ジョブログの唯一の到達点は `PHASE41_SAFE_STAGE_FAILURE: WORKER_OWNERSHIP_PREFLIGHT`。**新D1作成の前に停止しており、初期admin/opening/lookupの実試験もバックアップ/復元も未実行**。
+- **現在の修正**：`fix/d1-phase41-owner-preflight-diagnostic-20261122`。専用Worker読取HTTPステータスを数字だけ表示し、既存Workerの上書きを許さないfail-closed診断を追加。Token/本文/LINE/SQLはログに出さない。再実行PR/CI/mainの成功は未確認。
+- **境界**：既存2D1への書込み、既存Worker/GAS/LINE/47 GAS_ONLYの変更なし、旧Google移行0、実本人/実残高/本番は承認なし。未統合 #42/#96/#100/#102保護。Issue #219/#227継続。
+
 ## 第41工程・第2チェックポイント：新規空D1＋専用Worker架空実E2E候補（2026/11/22・進行中）
 
 - **起点**：検証main `e63c479bc4bafbaa015d93a92c0d38855bcc4b66`、PR #229/#230統合、Issue #219/#227 open、未統合PR #42/#96/#100/#102維持。
