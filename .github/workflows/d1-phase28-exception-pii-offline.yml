@@ -1,0 +1,57 @@
+name: D1 Phase28 exceptional privacy masking erasure offline
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'd1-staging/analysis/phase28-*'
+      - 'tests/check-d1-phase28-*'
+      - '.github/workflows/d1-phase28-exception-pii-offline.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'd1-staging/analysis/phase28-*'
+      - 'tests/check-d1-phase28-*'
+      - '.github/workflows/d1-phase28-exception-pii-offline.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  exception-pii-synthetic-only:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify administrator-reviewed exceptional masking and erasure
+        run: |
+          node --check d1-staging/analysis/phase28-exception-decision-offline.mjs
+          node tests/check-d1-phase28-exception-decision-offline.mjs
+          python3 tests/check-d1-phase28-exception-pii-vault-offline.py
+      - name: Offline only, not an actual migration
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import ast
+          py=Path('tests/check-d1-phase28-exception-pii-vault-offline.py')
+          tree=ast.parse(py.read_text(encoding='utf-8'))
+          banned={'requests','httpx','urllib','socket','subprocess',
+                  'googleapiclient','cloudflare','wrangler','boto3'}
+          for n in ast.walk(tree):
+            if isinstance(n,ast.Import):
+              assert not ({a.name.split('.')[0] for a in n.names} & banned)
+            if isinstance(n,ast.ImportFrom) and n.module:
+              assert n.module.split('.')[0] not in banned
+          sql=Path('d1-staging/analysis/phase28-exception-pii-vault-offline.sql').read_text().lower()
+          js=Path('d1-staging/analysis/phase28-exception-decision-offline.mjs').read_text()
+          assert not any(k in sql for k in ['attach database','drop table','d1database',
+                      'create table practices','create table attendances','create table ledger_rows'])
+          assert not any(k in js for k in ['fetch(', 'process.env','wrangler',
+                                           'D1Database','googleapis','http://','https://'])
+          assert 'phase28_synthetic_private_vault' in sql
+          assert 'backupAndGoogleErasureScopeUnapproved' in js
+          print('PHASE28_NO_REAL_DATA_OR_MIGRATION_PASS')
+          PY
