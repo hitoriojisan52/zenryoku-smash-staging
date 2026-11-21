@@ -1604,3 +1604,11 @@
 - 前の実2ジョブ #44952451711 / #44952618200 は新D1作成前のWorker ownership HTTP 403/不達で安全停止。**Phase39初期管理者/初期opening・Phase41操作結果照合の実HTTP+D1 native・完全架空export/restore・Worker disabled/5一時Secret null削除・新D1 UUID照合削除を一度も実測していない。**
 - [Issue #227](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/227) へPR/CI/実接続未実施の証跡コメントを追記済み。必要なユーザー操作は[一回だけの安全セットアップ](D1_PHASE41_ISOLATED_REAL_E2E.md)：新独立Hello World Worker `zenryoku-smash-d1-phase41-setup-worker-stage` とその個別Editor Token→GitHub d1-staging Secret `D1_PHASE41_WORKER_STAGE_API_TOKEN` とVariable `D1_PHASE41_WORKER_DEPLOY_ENABLED=true`。Token値をチャットへ貼らせず、他WorkerにAdmin全体権限を与えない。設定完了報告後にGitHub mainから新E2Eを実行、ログ証跡を検査する。
 - 既存2D1/Worker/GAS/LIFF/47 GAS_ONLY不変更、旧Google Sheets/Form移行0、本番・実LINE本人/実会計額は別承認、未統合PR #42/#96/#100/#102を保護。新チャットではまず最新main/本書/ACTIVE_TASK/Issue #219/#227とCloudflare専用Worker設定状態を確認する。
+
+
+## 157. 第41工程：個別Worker設定のユーザー完了申告と実remote再開用文書チェックポイント（2026/11/22）
+
+- 実GitHub main `101a35ed1f7121f7a8b4f4e230a6aaaf76c99a23` をGitHubから確認。PR #231～#236は全件merge、未統合 #42/#96/#100/#102およびopen Issue #219/#227を確認。主な前回結果：#44952451711/#44952618200 はCloudflare Worker ownership/read HTTP 403で新空D1作成前に停止、後続 #44953319791 はremote STEP skipped。**旧結果をPhase41 live成功としない**。
+- ユーザーが `zenryoku-smash-d1-phase41-setup-worker-stage` の新規作成、およびGitHub Environment `d1-staging` に専用 `D1_PHASE41_WORKER_STAGE_API_TOKEN` と有効化変数 `D1_PHASE41_WORKER_DEPLOY_ENABLED=true` を設定済みと報告。Secret内容/権限は読み取らず、Runnerにおける実ガードで初めて権限・所有者・Secret0を実証する。
+- `docs/d1-phase41-scoped-worker-activation-20261122` の文書限定checkpointを作成。変更対象は本書、ACTIVE_TASK、D1_PHASE41_ISOLATED_REAL_E2E。PR時はofflineだけ、PR合格・main統合の `docs/D1_PHASE41_ISOLATED_REAL_E2E.md` 更新でmain push remoteを起動する。ジョブが成功してもRemote STEPがskipなら不合格扱い。**run/ログからPHASE41_REAL_NATIVE_PASS / BACKUP_RESTORE_PASS / DEDICATED_WORKER_DISABLED / TEMP_D1_CLEANED 2件 / ALL_RESOURCES_CLEANEDを全て確認すること**。
+- ユーザー承認境界は変更なし：新空D1で架空subject、2027-04-01、12345円のfixtureのみ。旧Google Sheets/Form移行0、既存2D1書込なし、47 GAS_ONLY、実LINEアカウント/本物の初期日付残高/本番デプロイなし。実機は別検証。途中失敗・Cleanup failureはNo-Go、詳細をIssue #227とACTIVE_TASKへ保存する。
