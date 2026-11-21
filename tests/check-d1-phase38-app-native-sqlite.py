@@ -83,6 +83,14 @@ with DB:
         VALUES('OP-OPENING-TWO','setup.opening','M-FICTIVE-ADMIN',
                '2027-01-01T00:01:00+09:00','OPENING-NEW','{}')""")
 assert DB.execute("SELECT state FROM app_setup_state").fetchone()[0] == "ready"
+reject_integrity(lambda: DB.execute(
+    "UPDATE ledger_rows SET balance_yen=-1 WHERE row_id='OPENING-NEW'"))
+reject_integrity(lambda: DB.execute(
+    "UPDATE ledger_rows SET balance_yen=1.5 WHERE row_id='OPENING-NEW'"))
+reject_integrity(lambda: DB.execute(
+    "UPDATE ledger_rows SET income_yen=2 WHERE row_id='OPENING-NEW'"))
+assert DB.execute("SELECT balance_yen FROM ledger_rows WHERE row_id='OPENING-NEW'").fetchone()[0] == 12000
+
 assert DB.execute("""UPDATE app_setup_state SET generation=100
     WHERE singleton_key='app' AND generation=1""").rowcount == 0
 reject_integrity(lambda: DB.execute("""INSERT INTO ledger_rows(
@@ -130,6 +138,8 @@ with DB:
     DB.execute("""INSERT INTO ledger_rows(
         row_id,ledger_date,label,income_yen,expense_yen,balance_yen,kind,status,version)
         VALUES('O-FICTIVE','2027-01-02','架空その他',0,0,-12000,'other','open',1)""")
+reject_integrity(lambda: DB.execute(
+    "UPDATE app_setup_state SET opening_row_id='R-FICTIVE' WHERE singleton_key='app'"))
 order_sql = """SELECT row_id FROM ledger_rows ORDER BY ledger_date,
     CASE kind WHEN 'opening' THEN 0 WHEN 'practice' THEN 1
               WHEN 'reimbursement' THEN 2 WHEN 'other' THEN 3 ELSE 5 END, row_id"""
