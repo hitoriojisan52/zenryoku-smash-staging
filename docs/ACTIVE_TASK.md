@@ -8,8 +8,9 @@
 - **作業時のmain**：`12d3d795ad1a945a8d369e2ecde02b2c17ef78f2`（PR #204まで反映）。未統合PR #42/#96/#100/#102は別の旧作業、無断統合しない。
 - **今回の作業ブランチ**：`feature/d1-phase31-revised-gas-input-scope-no-expiry-20261122`。成果は仕様・影響分析・架空の移行可否ガードとCIのみ。**実Google/Cloudflare D1/GAS/Worker/LINE/本番変更なし**。
 - **衝突対応**：旧13シートフォーム回答115件（うち過去73・反復11）への不変アーカイブ作成は不採用。一方、旧13シート**他の業務情報**やGAS版の実稼働データを全除外しない。GAS`出欠回答`を過去分のみ除外しても、`集金記録`/会計/領収書・操作履歴の整合は維持。候補D1`payments`→`attendances` FKの安全な取扱いは**未解決/実移送No-Go**。[技術](D1_PHASE31_REVISED_MIGRATION_SCOPE_AND_RETENTION.md)。
-- **次の小タスク**：①GAS試運用の**実データ正本/入力画面の保存先**をREAD ONLYで特定（架空21タブを実データと混同しない）、②正式運用開始日の境界と「過去出欠」対「受付中/未開催の出欠」を区別、③会計/集金と過去出欠FKの整合設計・オフラインテスト。実データコピー/本番/API公開は個別承認までNo-Go。
+- **次の小タスク**：[Issue #205](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/205)で①GAS試運用の**実データ正本/入力画面の保存先**をREAD ONLYで特定（架空21タブを実データと混同しない）、②正式運用開始日の境界と「過去出欠」対「受付中/未開催の出欠」を区別、③会計/集金と過去出欠FKの整合設計・オフラインテスト。実データコピー/本番/API公開は個別承認までNo-Go。
 - **引継ぎ**：[SESSION_HANDOFFの第132節](SESSION_HANDOFF.md)、[DEVELOPMENT_CONTINUITY_POLICY](DEVELOPMENT_CONTINUITY_POLICY.md)、[SPEC_PRIORITY_POLICY](SPEC_PRIORITY_POLICY.md)。
+- **Issue管理**：[旧保存年数のIssue #202](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/202)は最新撤回でclose済み。次の実GASデータ確認・集金/会計FK問題はIssue #205で追跡。
 - **PR・CI・配信**：この第31工程差分のPR/CIは作成・実測後に記録する。PR上の全テスト成功のみで現物移送の確認済みとは扱わない。
 
 ## 共通保護・停止条件
