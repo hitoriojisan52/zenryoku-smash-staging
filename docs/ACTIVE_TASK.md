@@ -1,3 +1,10 @@
+## 第41工程・緊急No-Go：専用Worker一時Secret片付け失敗（2026/11/22）
+
+- **実験ジョブ**: [#44955019207](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44955019207)（検証main `010a2d38e758ad24c372cd715e3b1f491e51948a`、PR #237統合）。専用GitHub Worker token+flagを使うgate成功、専用Hello World Worker ownership通過、独立の新D1作成とWorker配備まで到達。
+- **不合格**: `PHASE41_SAFE_STAGE_FAILURE: HTTP_REAL_NATIVE_E2E`、後片付け `PHASE41_WORKER_DISABLE_FAILED`。一時5 Secretの残存、Worker無効化、Worker D1 binding解除は**未確認＝No-Go**。完全架空の新D1 `zenryoku-smash-p41-44955019207-db` は `PHASE41_TEMP_D1_CLEANED` とログにあり、復元用D1は未作成。最終旧2D1 postcheckは成功マーカーなし。Phase39/41 API、backup/restoreの実成功はまだなし。
+- **最優先復旧ブランチ**: `fix/d1-phase41-emergency-dedicated-worker-recovery-20261122`。本来のnative E2Eとは**独立した**専用Workerのみの安全リカバリActionsを追加し、Worker ownership marker/既知5 Secret名だけを検査し、無効コード/Secret null+bulk fallback/残存0を確認する。元D1/API/既存Workerへ書込みなし。PR時オフラインのみ、mainで実remoteを起動。**復旧成功ログまでE2E再開禁止**。
+- **禁止事項**: 旧Google Sheets/フォームからの移行0、47 API GAS_ONLY、実LINE ID/実残高・本番変更なし。Issue #219/#227 open、既存未統合PR #42/#96/#100/#102保護。失敗は[Issue #227](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/227)へ速報記録済み。
+
 ## 第41工程・専用Worker設定完了の申告／実Cloudflare実行トリガー（2026/11/22、今回のチャット）
 
 - **起点の実GitHub main**: `101a35ed1f7121f7a8b4f4e230a6aaaf76c99a23`（PR #236統合）。PR #231～#236全てmerged、未統合 #42/#96/#100/#102は保護、Issue #219/#227はopen。

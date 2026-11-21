@@ -1,0 +1,59 @@
+name: D1 Phase41 dedicated Worker EMERGENCY recovery (no D1 writes)
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'scripts/d1-phase41-dedicated-worker-recover.cjs'
+      - '.github/workflows/d1-phase41-dedicated-worker-recover.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/d1-phase41-dedicated-worker-recover.cjs'
+      - '.github/workflows/d1-phase41-dedicated-worker-recover.yml'
+permissions:
+  contents: read
+concurrency:
+  group: d1-phase41-single-disposable-native
+  cancel-in-progress: false
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate dedicated Worker-only recovery script without credentials
+        run: |
+          node --check scripts/d1-phase41-dedicated-worker-recover.cjs
+          node scripts/d1-phase41-dedicated-worker-recover.cjs self-test
+  emergency-remote:
+    needs: offline
+    if: github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    environment: d1-staging
+    env:
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.D1_STAGE_ACCOUNT_ID }}
+      D1_STAGE_ACCOUNT_ID: ${{ vars.D1_STAGE_ACCOUNT_ID }}
+      D1_PHASE41_WORKER_DEPLOY_ENABLED: ${{ vars.D1_PHASE41_WORKER_DEPLOY_ENABLED }}
+      D1_PHASE41_WORKER_STAGE_API_TOKEN: ${{ secrets.D1_PHASE41_WORKER_STAGE_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Guard exact target and approved scoped Worker opt-in
+        id: gate
+        shell: bash
+        run: |
+          if [[ "$D1_PHASE41_WORKER_DEPLOY_ENABLED" != "true" || -z "$D1_STAGE_ACCOUNT_ID" || -z "$D1_PHASE41_WORKER_STAGE_API_TOKEN" ]]; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "P41_RECOVERY_NOT_RUN: explicit dedicated Worker gate unavailable" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Inert Worker redeploy + five known temporary Secrets removal + secret zero check
+        if: steps.gate.outputs.ready == 'true'
+        run: node scripts/d1-phase41-dedicated-worker-recover.cjs recover

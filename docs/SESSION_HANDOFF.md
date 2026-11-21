@@ -1612,3 +1612,11 @@
 - ユーザーが `zenryoku-smash-d1-phase41-setup-worker-stage` の新規作成、およびGitHub Environment `d1-staging` に専用 `D1_PHASE41_WORKER_STAGE_API_TOKEN` と有効化変数 `D1_PHASE41_WORKER_DEPLOY_ENABLED=true` を設定済みと報告。Secret内容/権限は読み取らず、Runnerにおける実ガードで初めて権限・所有者・Secret0を実証する。
 - `docs/d1-phase41-scoped-worker-activation-20261122` の文書限定checkpointを作成。変更対象は本書、ACTIVE_TASK、D1_PHASE41_ISOLATED_REAL_E2E。PR時はofflineだけ、PR合格・main統合の `docs/D1_PHASE41_ISOLATED_REAL_E2E.md` 更新でmain push remoteを起動する。ジョブが成功してもRemote STEPがskipなら不合格扱い。**run/ログからPHASE41_REAL_NATIVE_PASS / BACKUP_RESTORE_PASS / DEDICATED_WORKER_DISABLED / TEMP_D1_CLEANED 2件 / ALL_RESOURCES_CLEANEDを全て確認すること**。
 - ユーザー承認境界は変更なし：新空D1で架空subject、2027-04-01、12345円のfixtureのみ。旧Google Sheets/Form移行0、既存2D1書込なし、47 GAS_ONLY、実LINEアカウント/本物の初期日付残高/本番デプロイなし。実機は別検証。途中失敗・Cleanup failureはNo-Go、詳細をIssue #227とACTIVE_TASKへ保存する。
+
+
+## 158. 第41工程の実Cloudflare HTTP失敗と専用Worker緊急復旧（2026/11/22）
+
+- [PR #237](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/237) は3系統offline CI success後、検証main `010a2d38e758ad24c372cd715e3b1f491e51948a` へ統合。実ジョブ[#44955019207](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44955019207)は明示gate success、Cloudflare専用Worker ownershipをstarterとして通過して独立D1作成/Worker一時配備まで進んだが `PHASE41_SAFE_STAGE_FAILURE: HTTP_REAL_NATIVE_E2E`。詳細HTTP失敗原因は安全上ログに出していないため未特定。
+- **緊急残件**: `PHASE41_WORKER_DISABLE_FAILED` が出力され、Workerが無効化されたか、一時5 Secretを削除できたか不明。新作成D1 `zenryoku-smash-p41-44955019207-db` は終了ログで識別削除済み、復元D1は未作成。最後の旧2D1 postcheckは合格証拠なし。既存2D1への書込みコードはないが、live不変成功は未確認。
+- User Secretをチャットへ貼らせず既存Workerや本番へ触れない。復旧用に `fix/d1-phase41-emergency-dedicated-worker-recovery-20261122` を作成し、**独立した専用Workerのみ**のリカバリコードと限定Actionsを追加。Worker exact-name＋owner marker＋5 Secret allowlist、disabled code、JSON null再deploy、失敗時bulk fallback、Secret残存0/API無効化を検証。PR offline合格・main triggerとジョブログの実結果を追跡する。ライブ復旧成功までは本来のPhase39/41 HTTP/restore再実行を禁止。
+- 引き続き旧Sheets/Forms移行0、47 GAS_ONLY、実LINE本人/実額/本番反映別事前承認。未統合PR #42/#96/#100/#102を保護し、Issue #219/#227 open。
