@@ -69,6 +69,11 @@ function selfTest(){
   assert.throws(()=>assertWranglerSupportsNullSecretPurge('wrangler 4.96.9'));
   assert.throws(()=>assertWranglerSupportsNullSecretPurge('wrangler 5.1.0'));
   assert.deepEqual(Object.values(purgeJSON()),[null,null,null,null,null]);
+  assert.match(auditFailureSql('setup.admin','P41ADMIN1234567890'),/RAISE\(ABORT/);
+  assert.throws(()=>auditFailureSql('setup.ledger','P41ADMIN1234567890'));
+  assert.throws(()=>auditFailureSql('setup.admin',"x';DROP TABLE members;--"));
+  assert.ok(Number(signed('synthetic-only-key'.repeat(3),SUBJECT,-60).split('.')[1])<
+    Math.floor(Date.now()/1000));
   assert.deepEqual(readSecretNames('[]'),[]);
   assert.deepEqual(readSecretNames('[{"name":"PHASE39_BOOTSTRAP_KEY","type":"secret_text"}]'),['PHASE39_BOOTSTRAP_KEY']);
   assert.throws(()=>readSecretNames('{"value":"EXPOSED"}'));
@@ -222,8 +227,49 @@ function verifyUrl(output,worker){
   assert.match(u.hostname,/^zenryoku-smash-d1-phase41-setup-worker-stage\.[a-z0-9-]+\.workers\.dev$/);
   return u.origin;
 }
-function signed(identityKey,sub){
-  const exp=String(Math.floor(Date.now()/1000)+180);
+
+function auditFailureSql(operation,operationId){
+  assert.ok(['setup.admin','setup.opening'].includes(operation),'FAULT_OPERATION_ALLOWLIST');
+  assert.match(operationId,/^[a-zA-Z0-9_-]{12,80}$/);
+  return "CREATE TRIGGER p41_forced_audit_abort BEFORE INSERT ON operation_audit "+
+    "WHEN NEW.operation='"+operation+"' AND NEW.operation_id='"+operationId+"' "+
+    "BEGIN SELECT RAISE(ABORT,'p41_synthetic_audit_fault'); END;\n";
+}
+async function stateCounts(token,id){
+  const r=(await query(token,id,"SELECT (SELECT COUNT(*) FROM members) AS m,"+
+    "(SELECT COUNT(*) FROM app_setup_state) AS s,"+
+    "(SELECT COUNT(*) FROM ledger_rows) AS l,"+
+    "(SELECT COUNT(*) FROM operation_audit) AS a"))[0];
+  return Object.fromEntries(Object.entries(r).map(([k,v])=>[k,Number(v)]));
+}
+async function auditFaultProbe(ctx,operation,operationId,attempt,expected){
+  // Only the freshly-created run-ID D1 is writable. No old DB or Worker change.
+  assert.match(ctx.id,UUID);
+  assert.match(ctx.name,/^zenryoku-smash-p41-[0-9]{8,15}-db$/);
+  assert.notEqual(ctx.id,ctx.baseId);
+  await dbDetail(ctx.token,ctx.id,ctx.name);
+  const sqlPath=path.join(ctx.dir,'p41-single-audit-fault.sql');
+  writeMode600(sqlPath,auditFailureSql(operation,operationId));
+  let installed=false;
+  try{
+    wrangler(['d1','execute',ctx.name,'--remote','--file',sqlPath,'--config',ctx.config],ctx.token);
+    installed=true;
+    assert.equal(Number((await query(ctx.token,ctx.id,
+      "SELECT COUNT(*) AS n FROM sqlite_master WHERE type='trigger' AND name='p41_forced_audit_abort'"))[0].n),1);
+    await attempt();
+    assert.deepEqual(await stateCounts(ctx.token,ctx.id),expected,
+      'AUDIT_FAILURE_MUST_ROLL_BACK_ALL_BUSINESS_WRITES');
+  } finally {
+    if(installed)wrangler(['d1','execute',ctx.name,'--remote',
+      '--command','DROP TRIGGER p41_forced_audit_abort','--config',ctx.config],ctx.token);
+  }
+  assert.equal(Number((await query(ctx.token,ctx.id,
+    "SELECT COUNT(*) AS n FROM sqlite_master WHERE type='trigger' AND name='p41_forced_audit_abort'"))[0].n),0);
+  console.log('PHASE41_AUDIT_NATIVE_ROLLBACK_PASS: '+operation);
+}
+
+function signed(identityKey,sub,ttlSeconds=180){
+  const exp=String(Math.floor(Date.now()/1000)+ttlSeconds);
   const data='p41.'+exp+'.'+sub;
   return data+'.'+createHmac('sha256',identityKey).update(data).digest('hex');
 }
@@ -234,7 +280,7 @@ async function hit(url,runKey,idKey,route,body,sub=SUBJECT,bootstrap=null,option
   const caseNo=++httpCase;
   const headers={'content-type':'application/json',
     'x-p41-fixture-authorization':options.noGate?'invalid':'Bearer '+runKey,
-    authorization:options.badToken?'Bearer fakeinvalidtoken00000000000':'Bearer '+signed(idKey,sub)};
+    authorization:options.badToken?'Bearer fakeinvalidtoken00000000000':'Bearer '+signed(idKey,sub,options.expiredToken?-60:180)};
   if(bootstrap)headers['x-setup-authorization']=bootstrap;
   let r;
   try {
@@ -244,6 +290,12 @@ async function hit(url,runKey,idKey,route,body,sub=SUBJECT,bootstrap=null,option
     console.log('PHASE41_HTTP_TRANSPORT_FAILURE: case='+caseNo);
     throw Error('PHASE41_HTTP_TRANSPORT_FAILED');
   }
+  if(options.discardResponse){
+    // This is a deterministic lost-response CLIENT drill, not a physical TCP cut.
+    if(r.body)await r.body.cancel();
+    console.log('PHASE41_CLIENT_RESPONSE_DISCARDED: case='+caseNo);
+    return {unknown:true};
+  }
   console.log('PHASE41_HTTP_STATUS: case='+caseNo+' status='+r.status);
   let json;
   try { json=await r.json(); } catch {
@@ -252,7 +304,7 @@ async function hit(url,runKey,idKey,route,body,sub=SUBJECT,bootstrap=null,option
   }
   return {status:r.status,body:json};
 }
-async function exercise(url,keys){
+async function exercise(url,keys,context){
   const runKey=keys.PHASE41_PILOT_RUN_KEY,idKey=keys.PHASE41_PILOT_IDENTITY_KEY;
   const bootstrap=keys.PHASE39_BOOTSTRAP_KEY;
   const adminId='P41ADMIN'+randomBytes(10).toString('hex');
@@ -265,14 +317,29 @@ async function exercise(url,keys){
   assert.equal(x.status,401,'OUTER_GATE_MISSING');
   x=await hit(url,runKey,idKey,a,admin,SUBJECT,bootstrap,{badToken:true});
   assert.equal(x.status,401,'FORGED_TOKEN_ALLOWED');
+  x=await hit(url,runKey,idKey,a,admin,SUBJECT,bootstrap,{expiredToken:true});
+  assert.equal(x.status,401,'EXPIRED_ADMIN_TOKEN_ALLOWED');
+  x=await hit(url,runKey,idKey,l,result,SUBJECT,bootstrap,{expiredToken:true});
+  assert.equal(x.status,401,'EXPIRED_PREADMIN_LOOKUP_ALLOWED');
   x=await hit(url,runKey,idKey,l,result,SUBJECT,bootstrap);
   assert.equal(x.status,202,'NO_ADMIN_PENDING_LOOKUP');
   assert.equal(x.body.status,'pending_or_not_found');
   x=await hit(url,runKey,idKey,a,admin,OTHER,bootstrap);
   assert.equal(x.status,403,'OTHER_BOOTSTRAP_SUBJECT');
-  x=await hit(url,runKey,idKey,a,admin,SUBJECT,bootstrap);
-  assert.equal(x.status,201,'ADMIN_CREATE_FAILED');
-  assert.equal(x.body.state,'admin_ready');
+  await auditFaultProbe(context,'setup.admin',adminId,async()=>{
+    const blocked=await hit(url,runKey,idKey,a,admin,SUBJECT,bootstrap);
+    assert.equal(blocked.status,409,'AUDIT_FAULT_ADMIN_NOT_REJECTED');
+    assert.equal(blocked.body.resultUnknown,true);
+    const lookup=await hit(url,runKey,idKey,l,result,SUBJECT,bootstrap);
+    assert.equal(lookup.status,202,'AUDIT_FAULT_ADMIN_LOOKUP_NOT_PENDING');
+  },{m:0,s:0,l:0,a:0});
+  x=await hit(url,runKey,idKey,a,admin,SUBJECT,bootstrap,{discardResponse:true});
+  assert.equal(x.unknown,true,'CLIENT_LOST_RESPONSE_NOT_SIMULATED');
+  x=await hit(url,runKey,idKey,l,result,SUBJECT,bootstrap);
+  assert.equal(x.status,200,'UNKNOWN_ADMIN_RESULT_LOOKUP_NOT_COMMITTED');
+  assert.equal(x.body.status,'committed');
+  assert.equal(x.body.response.state,'admin_ready');
+  console.log('PHASE41_UNKNOWN_RESULT_RECOVERY_PASS: admin lookup before idempotent replay');
   x=await hit(url,runKey,idKey,a,admin,SUBJECT,bootstrap);
   assert.equal(x.status,200,'ADMIN_REPLAY_FAILED');assert.equal(x.body.replayed,true);
   x=await hit(url,runKey,idKey,l,result,SUBJECT,bootstrap);
@@ -284,6 +351,21 @@ async function exercise(url,keys){
   x=await hit(url,runKey,idKey,l,pending);
   assert.equal(x.status,202,'OPENING_PENDING_LOOKUP');
   const payload={expectedGeneration:1,openingDate:'2027-04-01',amountYen:12345};
+  x=await hit(url,runKey,idKey,l,result,SUBJECT,bootstrap,{expiredToken:true});
+  assert.equal(x.status,401,'EXPIRED_COMMITTED_ADMIN_LOOKUP_ALLOWED');
+  await auditFaultProbe(context,'setup.opening',openingA,async()=>{
+    const blocked=await hit(url,runKey,idKey,o,{...payload,operationId:openingA});
+    assert.equal(blocked.status,409,'AUDIT_FAULT_OPENING_NOT_REJECTED');
+    assert.equal(blocked.body.resultUnknown,true);
+    const lookup=await hit(url,runKey,idKey,l,{operation:'setup.opening',operationId:openingA});
+    assert.equal(lookup.status,202,'AUDIT_FAULT_OPENING_LOOKUP_NOT_PENDING');
+    const state=(await query(context.token,context.id,
+      "SELECT state,generation FROM app_setup_state WHERE singleton_key='app'"))[0];
+    assert.deepEqual(state,{state:'admin_ready',generation:1},
+      'OPENING_FAULT_MUST_PRESERVE_PREVIOUS_ADMIN');
+  },{m:1,s:1,l:0,a:1});
+  x=await hit(url,runKey,idKey,o,{...payload,operationId:openingA},SUBJECT,null,{expiredToken:true});
+  assert.equal(x.status,401,'EXPIRED_OPENING_TOKEN_ALLOWED');
   const [one,two]=await Promise.all([openingA,openingB].map(operationId=>
     hit(url,runKey,idKey,o,{...payload,operationId})));
   assert.deepEqual([one.status,two.status].sort(),[201,409],'CONCURRENT_OPENING_SINGLE_WINNER');
@@ -293,6 +375,8 @@ async function exercise(url,keys){
   assert.equal(x.status,200,'OPENING_REPLAY_FAILED');assert.equal(x.body.replayed,true);
   x=await hit(url,runKey,idKey,o,{...payload,operationId:winner,amountYen:12346});
   assert.equal(x.status,409,'CONFLICTING_REPLAY_ALLOWED');
+  x=await hit(url,runKey,idKey,l,{operation:'setup.opening',operationId:winner},SUBJECT,null,{expiredToken:true});
+  assert.equal(x.status,401,'EXPIRED_COMMITTED_OPENING_LOOKUP_ALLOWED');
   x=await hit(url,runKey,idKey,l,{operation:'setup.opening',operationId:winner});
   assert.equal(x.status,200,'COMMITTED_OPENING_LOOKUP');
   assert.equal(x.body.response.amountYen,12345);
@@ -362,7 +446,7 @@ async function run(e=process.env){
     assert.equal(owned.status,200,'WORKER_DEPLOYED_NOT_FOUND');
     assert.ok(owned.body.includes(MARKER),'WORKER_MARKER_NOT_FOUND');
     phase='HTTP_REAL_NATIVE_E2E';
-    await exercise(origin,keys);
+    await exercise(origin,keys,{token,id:db,name:cfg.db,baseId:cfg.baseId,config:mainCfg,dir});
     const originalSnapshot=await snapshot(token,db);
     phase='D1_EXPORT';
     const dump=path.join(dir,'p41-backup.sql');
