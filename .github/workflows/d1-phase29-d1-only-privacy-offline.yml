@@ -53,7 +53,7 @@ jobs:
           assert not any(x in js for x in ['fetch(', 'process.env',
                   'wrangler', 'D1Database','googleapis', 'https://','http://'])
           assert 'google_original_status' in sql and 'backup_status' in sql
-          assert 'D1_SELECTED_ROWS_APPLIED_OTHER_STORES_UNRESOLVED' in sql
+          assert 'd1_selected_rows_applied_other_stores_unresolved' in sql
           assert 'overallDeletionComplete: false' in js
           print('PHASE29_D1_ONLY_NONLIVE_SCOPE_GUARD_PASS')
           PY
