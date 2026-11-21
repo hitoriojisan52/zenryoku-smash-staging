@@ -1,4 +1,11 @@
-## 第41工程・第1チェックポイント（進行中／架空・オフラインのみ、2026/11/22）
+## 第41工程・第1チェックポイント オフライン実装/CI確認済み（2026/11/22）
+
+- **完了・GitHub正本**：[PR #229](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/229) は最終head `bd1e631296353dd26f442c964ac3ce98afc61b12` のPR CI **4/4 completed/success** を確認後、検証用main `780d2d989527142b8f86b7284a099259e5bb3cd4` へsquash統合。確認済み：Phase41オフライン [#44951218321](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44951218321)、既存D1 schema [#44951218309](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44951218309)、仕様 [#44951218343](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44951218343)、継続性 [#44951218315](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44951218315)。
+- **実装したもの**：独立 [本人限定・読取専用operationId照合候補](D1_PHASE41_OPERATION_RESULT_PREFLIGHT.md)、`d1-staging/phase41/operation-result-api.mjs`、架空Node回帰・専用offline CI。初回adminの未作成期間も `202 pending_or_not_found`（勝手な新ID再発行禁止）、成功監査のみ本人/現在の管理者/元鍵一致で照合。専用fixture明示許可なしは503、既存Worker/APIに配線なし。
+- **未完了/境界**：**Phase41実Cloudflare Worker+新空D1配備/Phase39 API実bindingは未実施**。既存実D1の業務20表とPhase39候補 SQL/現47 GAS_ONLY・Worker/GAS/LINE/Pagesは変更なし。旧Google移行0、本番と実LINE本人/実初期残高の登録はユーザー別事前承認。第40工程の実remote復元・native batch/CASは別途成功済み、長期バックアップは未完成。未統合PR #42/#96/#100/#102保護、Issue [#219](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/219)と[#227](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/227)を継続。
+- **次**：GitHub main Pages/Worker Buildsの同SHA結果は別確認。Phase41の新規空・破棄可能D1と専用Workerの所有権・UUID・既存2DB不変、バックアップ/復旧と架空だけの本人認証試験ゲートを設計→安全な実接続を一工程ずつ実施。ユーザー手動操作は現時点なし。
+
+
 
 - **起点**：main `61f677bc2e65cfa71babaf541cdef257c94ae6db`、[Issue #227](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/227)、作業ブランチ `feature/d1-phase41-result-lookup-offline-20261122`。第40工程の実D1/独立Workerは [実測証跡](D1_PHASE40_VERIFIED_RESULTS.md) と実ジョブログ #44944021980/#44944238647 のPASSを再確認済み。
 - **保存する差分**：[結果不明後の本人限定READ ONLY照合API候補と境界](D1_PHASE41_OPERATION_RESULT_PREFLIGHT.md)、`d1-staging/phase41/operation-result-api.mjs`、架空Nodeテスト、PR用offline CI。旧47 API GAS_ONLY、Phase39候補は現Worker/実D1非適用、旧Googleデータ移行0、未統合PR #42/#96/#100/#102保護。

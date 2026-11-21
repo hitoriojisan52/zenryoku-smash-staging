@@ -1550,3 +1550,9 @@
 - 作業ブランチ `feature/d1-phase41-result-lookup-offline-20261122` にREAD ONLY `handlePhase41SetupResult`候補、架空Node回帰と専用offline workflow、[境界/停止条件](D1_PHASE41_OPERATION_RESULT_PREFLIGHT.md)を保存。本人有効管理者/監査actor一致と、admin初期化のみ専用鍵・固定LINE subjectを要求。未発見auditは `202 pending_or_not_found` として安全な新ID再発行は禁止。照合APIはオプトイン無指定時503・現行Workerに未配備・既存D1に未接続。LINE verifyは本番接続ではなく架空注入テストだけ。
 - **まだ未実測**：この小タスクのPR CI・main統合・新独立空D1へのPhase38/39 SQL適用と実Worker native API、通信途絶/本人検証/長期バックアップ/実機。本番/実LINE本人/実会計/既存47 GAS_ONLY/旧Google移行なし。明示承認前に作業しない。
 - 次はPR CI結果を確認し、安全なオフライン変更だけをmain checkpointへ進める。その後さらに別の破棄可能D1+専用Workerの対象/バックアップ・復旧ガードから始める。Cloudflare live成功は実ログが出るまで完了扱いにしない。
+
+## 150. 第41工程第1オフライン checkpoint のPR CI・main統合（2026/11/22）
+
+- [PR #229](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/229) の最終head `bd1e631296353dd26f442c964ac3ce98afc61b12`。専用Phase41照合テスト [run #44951218321](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44951218321)、D1 schema [#44951218309](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44951218309)、仕様 [#44951218343](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44951218343)、継続 [#44951218315](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44951218315) が全てcompleted/success、検証用main `780d2d989527142b8f86b7284a099259e5bb3cd4` にsquash統合して同SHAを再取得確認。
+- 処理結果照合は権限と監査対象が一致した過去のcommitのみ成功、初期admin未作成でも本人+固定sub+元セットアップ鍵が正しければ未確認=202。監査欠落/通信不明を成功や失敗として断定せず、同一operationIdの照合・状況調査とする。独立read-only候補のままで、**現行Workerや実Cloudflare D1には未配備・未接続**。オンラインなPhase39本体とは未連携。
+- 残件は[Issue #227](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/227)：新設破棄可能な空D1＋専用Workerにのみ候補SQL/Phase39 write/Phase41 inquiryを配線し、本人認証のモックが公開バイパスにならない厳格な隔離、CAS/監査故障/復元/元2DB維持を架空実験する。旧Sheets全データ移行0、本番反映/実本人/実開始残高は承認なし。47 GAS_ONLYと他PR #42/#96/#100/#102を維持。
