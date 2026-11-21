@@ -34,3 +34,10 @@
 ## 一時Secretの残存対策（第4安全チェックポイント）
 
 Cloudflare公式 [Workers Secrets](https://developers.cloudflare.com/workers/configuration/secrets/) によれば、通常の `wrangler deploy` は既存Secretを削除しない。そこで新規Workerの初回preflightではSecret名一覧0件を厳守し、架空専用5個のSecretを配備した場合は、最後の無効Workerデプロイの`--secrets-file` JSONに5個の`null`を指定して削除する（Wrangler 4.97以上の機能）。再度Secret名一覧0件を検証し、残存があれば**No-Go**。ユーザーの別WorkerのSecretは一切列挙・変更・削除しない。実Cloudflareでこの削除動作が成功した証跡は専用Worker初期設定後の実ジョブまで未確認。
+
+
+## 2026/11/22：ユーザーの一回設定完了報告後の再試行起動チェックポイント
+
+- 新専用Worker作成とGitHub Environment `d1-staging` の `D1_PHASE41_WORKER_STAGE_API_TOKEN` および `D1_PHASE41_WORKER_DEPLOY_ENABLED=true` の設定完了を、ユーザーから報告として受領。Secretそのもの／Worker側権限や実状態の直接読取を確認したものではない。
+- 基準main `101a35ed1f7121f7a8b4f4e230a6aaaf76c99a23`。今回の文書限定PRをCI合格後にmainへ統合することで、本ファイルの変更を含む `push main` イベントから既存の `d1-phase41-isolated-native-e2e.yml` がトリガーされる。PRではremoteを実行しない。
+- **成功の必要証拠**: GitHub Actions実runnerが専用Worker/元2D1所有権、秘密値残存0を確認し、架空Phase39/41 native、監査とCAS、export/restore、Worker disabled+5 Secret null purge、2つの新D1 UUID確認削除、元2D1 postcheckを全て完了。前段停止・途中cleanup失敗はNo-Goとし、live合格とみなさない。既存Worker/実ユーザー/本番・旧Google移行は禁止のまま。
