@@ -1535,3 +1535,11 @@
 - 上記成功時のmain `52bfff283bde091f6210405b80faf4fb4633a358` でGitHub Pages build/deploy/report、既存Worker Buildsもcompleted/success確認。ただし既存Workerの新D1業務APIやLINE本人認証/画面・初期管理者・初期残高は未開通。
 - 第40工程の残るnative binding再実証は `d1-staging/native-fixture/PHASE40_REVERIFY.md` 追加で**従来の隔離fixture Worker専用** workflowを起動する。既存Worker/LIFF/47 GAS_ONLY切替は不可。native Worker jobの実際の結果/元D1 postcheckを確認するまで成功扱いにしない。
 - 本番承認未取得。旧Sheets/旧フォーム/検証SheetからD1移送0件、Phase38/39候補SQL migrations非適用、実LINE/実残高入力なし、既存別PR #42/#96/#100/#102は無断統合しない。Issue #219は開いたまま。
+
+## 148. 第40工程実D1/独立Worker検証の最終証跡と第41工程への分割（2026/11/22）
+
+- **完全な実測証拠**：[D1_PHASE40_VERIFIED_RESULTS.md](D1_PHASE40_VERIFIED_RESULTS.md)。Phase40最終Cloudflare run [#44944021980](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44944021980) はoffline+remote completed/success。remote単一架空テーブルSQL export、今回新設した独立一時D1への2行完全一致restore、REST CAS1件成功1件競合、strict CHECK違反2文REST batch全rollback、元D1の20業務表0件、UUID/DB名確認後に一時D1削除・元2DB復帰をジョブログで実証。過去2回の失敗 (#44943604461 / #44943829035) と削除成功、`INSERT OR IGNORE`異常系検証バグ修正も保存。元fixtureの独立probe表には完全架空2行だけを残し、実データ0件移送。
+- **独立native Worker real E2E**：Phase40 reproof [#44944238647](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44944238647) はoffline+deploy-native-fixture-worker completed/success。実 `D1Database.batch` commit/失敗rollback、実HTTP並行CAS1勝1敗/operationId同一リプレイ、監査失敗rollback、架空試合版/削除/復元/ハッシュ、最終元D1全20表0行を同一runのログで確認。既存テストWorker `zenryoku-smash-d1-atomic-fixture-worker-stage` **のみ**配信し、通常のステージングWorker/LINE業務APIを変更しない。
+- **GitHub**：第40工程PR #223/#224/#225/#226はPR上の関連CIすべてsuccess後に検証mainへ統合、直近の検証main `292e8661b096dacd59dd3182e5247c4c7bedc5c3`。Pages build/deploy/report + 既存Worker Builds同SHA success。Issue #219は第39工程の実API・UI等を残しopen、次タスク[第41工程 Issue #227](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/227)に分割。未統合PR #42/#96/#100/#102は保護。
+- **未完了/No-Go**：Phase39初期admin/opening独立APIはまだWorkerに接続せず、Phase38/39候補SQLも実運用DBへ適用していない。本人の実LINE idToken、会計の実額/初期日付、運用UI/実機、全47 APIのD1切替、長期暗号化バックアップと復旧計画、本番は未実施。旧Google Sheet/Formからの移行禁止を厳守し、実ユーザー/本番は必ず別の事前承認。短期の架空dump復元成功を運用バックアップ完了と誤報しない。
+- **次チャットの起点**：GitHub最新main/未統合PR/Issue #219・#227/ACTIVE_TASK/本書と新確定仕様を照合し、まず独立・完全架空D1へのPhase39 APIと候補SQLの認証付きWorker実接続/結果不明照合を検証する。現状、ユーザーの手動作業はなし。
