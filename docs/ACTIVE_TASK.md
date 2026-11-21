@@ -1,3 +1,10 @@
+## 第41工程・最終チェックポイント：専用Worker一度設定待ち（2026/11/22）
+
+- **GitHub最新検証main**：`b5a8effd2f264197ce205149ad449b26a538f78b`。PR #231→#232→#233→#234→**[#235](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/235)** は全て関連PR CI成功後に検証用mainへsquash統合済み。[PR #235専用offline #44953266041](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44953266041) completed/success、continuity/spec success、PR real-native skip。mainの [Phase41 #44953319791](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44953319791) は offline PASS / isolated-real-native job success **ただし実Cloudflare STEPはSKIPPED**（個別Worker Secret・flag未設定）、[Pages #44953318842](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44953318842) completed/success。同mainの既存Worker Builds・実LINE/実機は未確認。
+- **失敗を含む証跡**：main #44952451711 は新D1作成前のWorker ownershipで停止、main #44952618200 は GET HTTP **403**で同位置に停止。したがってPhase39初期管理者/初期opening APIとPhase41結果照合APIの**実Cloudflare D1 native E2E・バックアップ復元・一時Secret削除/DB削除はまだ1回も成功を確認していない**。
+- **解決済みのコード課題**：同一クラウドアカウントの既存Workerを変更せず、新設 `zenryoku-smash-d1-phase41-setup-worker-stage` の**個別Worker Editor権限**だけを使う安全な構成を保存。実runは新規空D1 2件のみに書込み、既存2D1はread-only。Worker所有権・Wrangler v4.97以上・秘密鍵残存0チェック→架空Phase39/41 HTTP、復元→無効化＋架空用5 Secret null削除→残存0とUUID削除を計画。[完全な一回設定手順](D1_PHASE41_ISOLATED_REAL_E2E.md)。
+- **次の停止条件・ユーザー作業**：ユーザーがCloudflareの新専用WorkerをHello Worldで作成し、[GitHub Environment](https://github.com/hitoriojisan52/zenryoku-smash-staging/settings/environments) の `d1-staging` に新Secret `D1_PHASE41_WORKER_STAGE_API_TOKEN`（その1WorkerだけのEditor）とVariable `D1_PHASE41_WORKER_DEPLOY_ENABLED=true`を一回だけ追加。値はChatGPTへ貼らない。完了報告後、ChatGPTが新PRのmainトリガーで実remoteと後片付けを検証する。旧Sheets/Form移行0、47 GAS_ONLY、実LINE本人・実金額・本番別承認、Issue #219/#227 open、未統合 #42/#96/#100/#102保護。
+
 ## 第41工程・第4安全チェックポイント：専用Workerの一時Secret残存防止（2026/11/22）
 
 - **発見した既知の安全リスク**：Cloudflareの仕様では無効Workerへ通常再deployするだけでは以前のSecretが残る。個別Worker初期設定前にこの問題を防ぐ。公式根拠：[Workers Secrets](https://developers.cloudflare.com/workers/configuration/secrets/)。
