@@ -40,3 +40,12 @@
 ## PR・CI・配信実測
 
 本文章作成時点では未確認。実測の後で追記する。GitHubや架空テスト成功を実Cloudflare D1/Googleの削除完了と誤って報告しない。
+
+
+## 第29工程のPR/CI/Pages/Worker Builds実測結果（2026/11/22）
+
+[PR #199](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/199) を検証用main `35969475215e8d15f65aebb215d59d488c0983b2` にsquash統合。
+
+- 初回PR [Phase29 CI #44926197024](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44926197024) は、SQLテキストを小文字にしてから大文字定数を探した**CIの照合ミス**でfailure。同ジョブのNode/SQLite機能テストは両方PASS。CIの定数照合を小文字に変更後、[Phase29 #44926272644](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44926272644)、[schema #44926272621](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44926272621)、[spec #44926272705](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44926272705)、[Phase21 #44926272725](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44926272725) は**全success**。修正前の失敗ブランチはmainへ統合していない。
+- main [Phase29 #44926323744](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44926323744)、[Phase21 #44926323648](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44926323648) **success**。[Pages #44926323234](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44926323234) **build/deploy/report-build-status 全job success**。[既存Worker Builds](https://dash.cloudflare.com/5817f07a73dbb56011012074ce1b11c5/workers/services/view/zenryoku-smash-staging-api/production/builds/040a6898-3c90-4404-9562-70d8d927b97d) はGitHub check run **completed/success**。
+- **実Googleの原本/バックアップ、Cloudflare実D1データ/SQL、実個人情報の移送・削除/変更、履歴の実Worker/LINE API公開、本番は未実施**。架空オフラインの成功は全D1・Google・バックアップの消去証明でない。ユーザーに次の**保存期間A/B**の業務判断を提示するまで、実データ移送No-Goを維持。
