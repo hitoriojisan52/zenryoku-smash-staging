@@ -1356,3 +1356,13 @@
 - PRテンプレート、Issueテンプレート、PR時にコード差分の引継ぎ更新有無をチェックするGitHub Actionsを追加。Actionsは**文書更新の抜けを検査するだけ**で、ChatGPT会話を自動保存・再開するものではない。mainへ直接pushする場合はPRゲートの対象外。
 - 検証用mainの観測起点は `b0ea424fb1e9c3e0ca171931fdcbcd5cbb1ca1de`（PR #200反映）。**今回のPR/CI/マージ・Pages/Worker Builds/実機は、この節の作成時点では未確認**。検証後に実測した内容だけを追記する。
 - 業務の次の未決定は**D1フォーム回答履歴の保存期間A/B**（第128節）。B=保存先はD1の指定行のみという承認済み仕様とは別の判断。ユーザー未回答の保存期間を推測で確定せず、実Google/Cloudflare D1書込、本番、47 GAS_ONLY API/権限/会計/試合SHAの停止条件を維持する。
+
+
+## 130. D1第30工程：保存期間を設け、期限到来時は管理者個別審査するAを正式承認（2026/11/22）
+
+- **ユーザー承認**：フォーム回答履歴には**明示的な保存期間を設けるA**。期限到来時は現在有効な管理者が個別審査。**自動削除・実データ変更・実D1移送・本番反映は明示的に未承認**。ユーザーは「**保存年数と起点を次に確認**」と指定し、両方まだ未決定。仮に3年/5年や移行日をデフォルトにしない。[確定仕様](D1_APPROVED_FORM_HISTORY_FIXED_RETENTION_REVIEW_POLICY.md)／[第30工程設計](D1_PHASE30_FIXED_RETENTION_REVIEW_PREFLIGHT.md)。
+- **開始時の実測**：検証用main `a4a6d710417f4493667f2651f604b9b00e130af2`、未統合PR #42、#96、#100、#102（第30工程とは別の旧作業）、最新GitHub check runsを確認。README、ACTIVE_TASK、DEVELOPMENT_CONTINUITY_POLICY、SPEC_PRIORITY_POLICY、SESSION_HANDOFF§127–129、DEPLOYMENT_AND_USER_ACTIONS、Phase29設計・確定Bを参照。PR/継続文書の上位ルールに従い、旧open PRを勝手に上書き・統合せず、専用ブランチとPRで作業する。
+- **完全架空のオフラインPoC**：`d1-staging/analysis/phase30-retention-review-offline.mjs`ではユーザー承認済み「固定年数・管理者審査」だけを方針値として保持。`yearsApproved:null`と`startBasisApproved:null`を未決定として保持。架空の未来日付だけを使うNodeテストで起点別の違い、期限当日、うるう日、日付不正、年数不正・未設定時の拒否、期限到来時も自動消去/マスク/履歴移行対象除外ができないことを試験する。`d1-staging/migrations/`やWorker/GAS/LIFF・LINE、実Cloudflare D1、Google原本/バックアップには触れない。
+- **次のユーザー確認（ここで停止）**：①保管年数（整数で何年間か）、②起点は「練習開催日／フォーム回答日／D1初回移行日」のどれか。練習開催日を使えば古い73回答の一部が期限超過になり得るが、保存と個別審査のみで**自動削除・移行除外禁止**。起点の選択で法令/会計保存義務の適用や本人同意を推定しない。
+- **維持する停止条件**：旧3シートサンプル全除外、現13シート全回答の参照専用履歴、閲覧・審査は管理者のみ、本人・対象個別確認に基づくPII例外はD1限定、Google原本/バックアップは未解決。収支確定順/残高・権限/退会/ビジター/領収書/試合SHA不一致46版・47業務API GAS_ONLYを保護。D1実データ移送/本番は別承認。性能・LINE拡張はD1完了後。
+- **PR、CI、main統合、Pages/Worker Buildsは本節作成時点で未確認**。検証後に別節へ実測証跡を記録する。
