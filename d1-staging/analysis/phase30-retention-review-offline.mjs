@@ -77,7 +77,8 @@ export function evaluateHistoryReview({
   if (policy?.approved !== 'FIXED_PERIOD_WITH_ADMIN_REVIEW' ||
       policy.autoDelete !== false || policy.autoMask !== false ||
       policy.autoExcludeHistoricalImport !== false ||
-      !Number.isSafeInteger(policy.yearsApproved) ||
+      (!Number.isSafeInteger(policy.yearsApproved) ||
+       policy.yearsApproved < 1 || policy.yearsApproved > 50) ||
       !['practice_date','response_date','first_d1_import_date'].includes(policy.startBasisApproved)) {
     return Object.freeze(result);
   }
