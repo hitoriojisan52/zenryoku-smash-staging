@@ -1,0 +1,348 @@
+#!/usr/bin/env node
+'use strict';
+// Phase41: disposable NEW D1/Worker only, fictional identity and money only.
+// No Google reads/import, existing D1 writes, 47-route Worker or production.
+const assert=require('node:assert/strict');
+const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+const {execFileSync}=require('node:child_process');
+const {randomBytes,createHash,createHmac}=require('node:crypto');
+const {checkIdentity,compare,sourceSQL,fixtureSQL}=
+  require('./d1-phase14-readonly-postcheck.cjs');
+const ACCOUNT='5817f07a73dbb56011012074ce1b11c5';
+const ORIGINAL='zenryoku-smash-staging-d1';
+const FIXTURE='zenryoku-smash-d1-atomic-fixture-stage';
+const MARKER='ZENRYOKU_P41_EPHEMERAL_NATIVE_20261122';
+const UUID=/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
+const SUBJECT='U'+'a'.repeat(32),OTHER='U'+'b'.repeat(32);
+const CHANNEL='p41-synthetic-no-real-line';
+const ddlFiles=[
+  'd1-staging/migrations/0001_bootstrap_probe.sql',
+  'd1-staging/migrations/0002_business_skeleton.sql',
+  'd1-staging/phase38/app-native-candidate.sql',
+  'd1-staging/phase39/initialization-guards-candidate.sql'
+];
+const root=path.resolve(__dirname,'..');
+const random=()=>randomBytes(32).toString('base64url');
+let calls=0;
+function envGuard(e){
+  assert.equal(e.GITHUB_REPOSITORY,'hitoriojisan52/zenryoku-smash-staging');
+  assert.equal(e.GITHUB_REF,'refs/heads/main');
+  assert.equal(e.GITHUB_EVENT_NAME,'push');
+  assert.equal(e.D1_STAGE_ACCOUNT_ID,ACCOUNT);
+  assert.equal(e.CLOUDFLARE_ACCOUNT_ID,ACCOUNT);
+  assert.match(e.D1_STAGE_DATABASE_ID||'',UUID);
+  assert.ok((e.D1_STAGE_API_TOKEN||'').length>20);
+  assert.ok((e.D1_NATIVE_WORKER_STAGE_API_TOKEN||'').length>20);
+  assert.match(e.GITHUB_RUN_ID||'',/^[0-9]{8,15}$/);
+  const suffix=e.GITHUB_RUN_ID;
+  const db='zenryoku-smash-p41-'+suffix+'-db';
+  const restore='zenryoku-smash-p41-'+suffix+'-restore';
+  const worker='zenryoku-smash-p41-'+suffix+'-worker';
+  for(const name of [db,restore,worker]){
+    assert.match(name,/^zenryoku-smash-p41-[0-9]{8,15}-(db|restore|worker)$/);
+    assert.ok(name.length<63);
+    assert.notEqual(name,ORIGINAL);assert.notEqual(name,FIXTURE);
+  }
+  return {db,restore,worker,baseId:e.D1_STAGE_DATABASE_ID.toLowerCase()};
+}
+function selfTest(){
+  assert.throws(()=>envGuard({}));
+  const g=envGuard({
+    GITHUB_REPOSITORY:'hitoriojisan52/zenryoku-smash-staging',
+    GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'push',
+    CLOUDFLARE_ACCOUNT_ID:ACCOUNT,D1_STAGE_ACCOUNT_ID:ACCOUNT,
+    D1_STAGE_DATABASE_ID:'11111111-2222-4333-8444-555555555555',
+    D1_STAGE_API_TOKEN:'synthetic_only_token_long_enough',
+    D1_NATIVE_WORKER_STAGE_API_TOKEN:'synthetic_worker_token_long_enough',
+    GITHUB_RUN_ID:'44951218321'
+  });
+  assert.equal(g.worker,'zenryoku-smash-p41-44951218321-worker');
+  assert.equal(ddlFiles.length,4);
+  for(const f of ddlFiles){
+    const s=fs.readFileSync(path.join(root,f),'utf8');
+    assert.match(s,/CREATE (?:TABLE|INDEX|UNIQUE INDEX|TRIGGER)/);
+    assert.doesNotMatch(s,/^\s*(?:INSERT|UPDATE|DELETE|DROP|ALTER|REPLACE|ATTACH)\b/im);
+  }
+  assert.ok(!ddlFiles.some(x=>x.includes('migration-plan')||x.includes('sheet')));
+  assert.equal(OWNER_NAME(g.worker),g.worker);
+  assert.throws(()=>OWNER_NAME('zenryoku-smash-staging-api'));
+  assert.throws(()=>OWNER_NAME(FIXTURE));
+  console.log('PHASE41_OFFLINE_GATES_PASS: new resource naming, DDL-only, no old source');
+}
+function OWNER_NAME(n){assert.match(n,/^zenryoku-smash-p41-[0-9]{8,15}-worker$/);return n;}
+async function cf(method,endpoint,token,body,okCodes=[200]){
+  assert.ok(++calls<=140,'API_CALL_LIMIT');
+  const isD1=endpoint.startsWith('/d1/database');
+  const d1Allowed=/^\/d1\/database(?:\?per_page=100&page=1|\/[0-9a-f-]{36}(?:\/query)?)?$/.test(endpoint);
+  const workerAllowed=/^\/workers\/scripts\/zenryoku-smash-p41-[0-9]{8,15}-worker$/.test(endpoint);
+  assert.ok((isD1&&d1Allowed)||workerAllowed,'ENDPOINT_NOT_ALLOWLISTED');
+  if(workerAllowed)assert.ok(['GET','DELETE'].includes(method));
+  if(method==='DELETE'&&!workerAllowed)
+    assert.match(endpoint,/^\/d1\/database\/[0-9a-f-]{36}$/);
+  const res=await fetch('https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+endpoint,{
+    method,redirect:'error',signal:AbortSignal.timeout(25000),
+    headers:{Authorization:'Bearer '+token,Accept:'application/json',
+      ...(body?{'content-type':'application/json'}:{})},
+    ...(body?{body:JSON.stringify(body)}:{})
+  });
+  assert.ok(okCodes.includes(res.status),'REMOTE_HTTP_STATUS');
+  if(workerAllowed)return {status:res.status,body:res.status===200?await res.text():''};
+  let obj;try{obj=await res.json()}catch{}
+  assert.equal(obj?.success,true,'REMOTE_API_FAILURE');
+  return obj;
+}
+async function listing(token){
+  const x=await cf('GET','/d1/database?per_page=100&page=1',token);
+  assert.ok(Array.isArray(x.result)&&!(x.result_info?.total_pages>1));
+  return x.result;
+}
+function identity(list,baseId,allowed=[]){
+  assert.equal(list.length,2+allowed.length,'DATABASE_COUNT_CHANGED');
+  const fresh=list.filter(x=>allowed.includes(x.name));
+  assert.equal(fresh.length,allowed.length);
+  const original=list.filter(x=>!allowed.includes(x.name));
+  const source=checkIdentity(original,baseId);
+  for(const d of fresh){assert.match(d.uuid,UUID);assert.notEqual(d.uuid.toLowerCase(),baseId);assert.notEqual(d.uuid.toLowerCase(),source)}
+  return source;
+}
+async function query(token,id,sql,params=[]){
+  assert.match(id,UUID);
+  assert.ok(!sql.includes(';') && /^SELECT |^PRAGMA /i.test(sql),'QUERY_ONLY');
+  const x=await cf('POST','/d1/database/'+id+'/query',token,{sql,params});
+  assert.equal(x.result?.length,1);assert.equal(x.result[0]?.success,true);
+  return x.result[0].results;
+}
+async function checkOld(token,baseId){
+  const list=await listing(token),fixtureId=identity(list,baseId);
+  const original=(await query(token,baseId,sourceSQL()))[0];
+  const fixture=(await query(token,fixtureId,fixtureSQL()))[0];
+  compare(original,fixture);
+  return fixtureId;
+}
+async function createDb(token,name){
+  const made=await cf('POST','/d1/database',token,{name});
+  assert.equal(made.result?.name,name,'CREATE_NAME_MISMATCH');
+  assert.match(made.result.uuid,UUID);
+  return made.result.uuid.toLowerCase();
+}
+async function dbDetail(token,id,name){
+  const x=await cf('GET','/d1/database/'+id,token);
+  assert.equal(x.result?.name,name,'DATABASE_OWNERSHIP_MISMATCH');
+}
+async function workerCheck(token,name){
+  const x=await cf('GET','/workers/scripts/'+OWNER_NAME(name),token,undefined,[200,404]);
+  return x;
+}
+function writeMode600(p,s){fs.writeFileSync(p,s,{mode:0o600})}
+function wrangler(args,token,timeout=150000){
+  try{return execFileSync('npx',['--yes','wrangler@4',...args],{
+    cwd:root,encoding:'utf8',timeout,
+    env:{...process.env,CLOUDFLARE_API_TOKEN:token},
+    stdio:['ignore','pipe','pipe']
+  })}catch{throw Error('WRANGLER_COMMAND_FAILED');}
+}
+function makeConfig(dir,name,id,workerName){
+  assert.match(id,UUID);
+  const cfg={
+    name:workerName,main:path.join(root,'d1-staging/phase41/isolated-live-fixture-worker.mjs'),
+    compatibility_date:'2026-11-21',workers_dev:true,preview_urls:false,
+    vars:{PHASE41_ISOLATED_FIXTURE:'true',LINE_LOGIN_CHANNEL_ID:CHANNEL},
+    d1_databases:[{binding:'P41_FRESH_DB',database_name:name,database_id:id}]
+  };
+  const output=path.join(dir,name+'.json');writeMode600(output,JSON.stringify(cfg));
+  return output;
+}
+function verifyUrl(output,worker){
+  const matches=[...output.matchAll(/https:\/\/[a-z0-9-.]+\.workers\.dev/g)]
+    .map(m=>m[0]).filter(u=>{try{return new URL(u).hostname.startsWith(worker+'.')}catch{return false}});
+  assert.ok(matches.length,'NO_EXPECTED_WORKER_URL');
+  const urls=[...new Set(matches)];
+  assert.equal(urls.length,1,'MULTIPLE_WORKER_URLS');
+  const u=new URL(urls[0]);
+  assert.equal(u.protocol,'https:');
+  assert.match(u.hostname,/^zenryoku-smash-p41-[0-9]{8,15}-worker\.[a-z0-9-]+\.workers\.dev$/);
+  return u.origin;
+}
+function signed(identityKey,sub){
+  const exp=String(Math.floor(Date.now()/1000)+180);
+  const data='p41.'+exp+'.'+sub;
+  return data+'.'+createHmac('sha256',identityKey).update(data).digest('hex');
+}
+async function hit(url,runKey,idKey,route,body,sub=SUBJECT,bootstrap=null,options={}){
+  const headers={'content-type':'application/json',
+    'x-p41-fixture-authorization':options.noGate?'invalid':'Bearer '+runKey,
+    authorization:options.badToken?'Bearer fakeinvalidtoken00000000000':'Bearer '+signed(idKey,sub)};
+  if(bootstrap)headers['x-setup-authorization']=bootstrap;
+  const r=await fetch(url+route,{method:'POST',headers,
+    body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(20000)});
+  const json=await r.json();
+  return {status:r.status,body:json};
+}
+async function exercise(url,keys){
+  const runKey=keys.PHASE41_PILOT_RUN_KEY,idKey=keys.PHASE41_PILOT_IDENTITY_KEY;
+  const bootstrap=keys.PHASE39_BOOTSTRAP_KEY;
+  const adminId='P41ADMIN'+randomBytes(10).toString('hex');
+  const openingA='P41OPENA'+randomBytes(10).toString('hex');
+  const openingB='P41OPENB'+randomBytes(10).toString('hex');
+  const a='/d1-pilot/setup/admin',o='/d1-pilot/setup/opening',l='/d1-pilot/setup/result';
+  const admin={operationId:adminId,expectedGeneration:0,displayName:'架空管理者',nameKana:'カクウ'};
+  const result={operation:'setup.admin',operationId:adminId};
+  let x=await hit(url,runKey,idKey,a,admin,SUBJECT,bootstrap,{noGate:true});
+  assert.equal(x.status,401,'OUTER_GATE_MISSING');
+  x=await hit(url,runKey,idKey,a,admin,SUBJECT,bootstrap,{badToken:true});
+  assert.equal(x.status,401,'FORGED_TOKEN_ALLOWED');
+  x=await hit(url,runKey,idKey,l,result,SUBJECT,bootstrap);
+  assert.equal(x.status,202,'NO_ADMIN_PENDING_LOOKUP');
+  assert.equal(x.body.status,'pending_or_not_found');
+  x=await hit(url,runKey,idKey,a,admin,OTHER,bootstrap);
+  assert.equal(x.status,403,'OTHER_BOOTSTRAP_SUBJECT');
+  x=await hit(url,runKey,idKey,a,admin,SUBJECT,bootstrap);
+  assert.equal(x.status,201,'ADMIN_CREATE_FAILED');
+  assert.equal(x.body.state,'admin_ready');
+  x=await hit(url,runKey,idKey,a,admin,SUBJECT,bootstrap);
+  assert.equal(x.status,200,'ADMIN_REPLAY_FAILED');assert.equal(x.body.replayed,true);
+  x=await hit(url,runKey,idKey,l,result,SUBJECT,bootstrap);
+  assert.equal(x.status,200,'ADMIN_COMMITTED_LOOKUP');
+  assert.equal(x.body.status,'committed');
+  x=await hit(url,runKey,idKey,l,result,OTHER,bootstrap);
+  assert.equal(x.status,403,'OTHER_ADMIN_LOOKUP_ALLOWED');
+  const pending={operation:'setup.opening',operationId:openingA};
+  x=await hit(url,runKey,idKey,l,pending);
+  assert.equal(x.status,202,'OPENING_PENDING_LOOKUP');
+  const payload={expectedGeneration:1,openingDate:'2027-04-01',amountYen:12345};
+  const [one,two]=await Promise.all([openingA,openingB].map(operationId=>
+    hit(url,runKey,idKey,o,{...payload,operationId})));
+  assert.deepEqual([one.status,two.status].sort(),[201,409],'CONCURRENT_OPENING_SINGLE_WINNER');
+  const winner=one.status===201?openingA:openingB;
+  const loser=one.status===201?openingB:openingA;
+  x=await hit(url,runKey,idKey,o,{...payload,operationId:winner});
+  assert.equal(x.status,200,'OPENING_REPLAY_FAILED');assert.equal(x.body.replayed,true);
+  x=await hit(url,runKey,idKey,o,{...payload,operationId:winner,amountYen:12346});
+  assert.equal(x.status,409,'CONFLICTING_REPLAY_ALLOWED');
+  x=await hit(url,runKey,idKey,l,{operation:'setup.opening',operationId:winner});
+  assert.equal(x.status,200,'COMMITTED_OPENING_LOOKUP');
+  assert.equal(x.body.response.amountYen,12345);
+  x=await hit(url,runKey,idKey,l,{operation:'setup.opening',operationId:loser});
+  assert.equal(x.status,202,'LOSING_OPERATION_MUST_NOT_COMMIT');
+  x=await hit(url,runKey,idKey,l,{operation:'setup.admin',operationId:winner},SUBJECT,bootstrap);
+  assert.equal(x.status,404,'CROSS_OPERATION_DISCLOSURE');
+  x=await hit(url,runKey,idKey,l,{operation:'setup.opening',operationId:winner},OTHER);
+  assert.equal(x.status,403,'OTHER_OPENING_LOOKUP');
+  x=await hit(url,runKey,idKey,o,{...payload,operationId:'P41BAD'+randomBytes(9).toString('hex'),amountYen:-1});
+  assert.equal(x.status,400,'INVALID_OPENING_AMOUNT');
+  return {adminId,winner,loser};
+}
+async function snapshot(token,id){
+  const sql="SELECT (SELECT COUNT(*) FROM members) AS m,(SELECT COUNT(*) FROM app_setup_state) AS s,(SELECT COUNT(*) FROM ledger_rows) AS l,(SELECT COUNT(*) FROM operation_audit) AS a,(SELECT COUNT(*) FROM practices) AS p,(SELECT COUNT(*) FROM payments) AS pay";
+  const r=(await query(token,id,sql))[0];
+  assert.deepEqual(Object.values(r).map(Number),[1,1,1,2,0,0],'BUSINESS_FINGERPRINT');
+  const setup=(await query(token,id,"SELECT state,generation FROM app_setup_state"))[0];
+  assert.deepEqual(setup,{state:'ready',generation:2});
+  const opening=(await query(token,id,"SELECT kind,ledger_date,balance_yen,income_yen,expense_yen,status FROM ledger_rows"))[0];
+  assert.deepEqual(opening,{kind:'opening',ledger_date:'2027-04-01',
+    balance_yen:12345,income_yen:0,expense_yen:0,status:'confirmed'});
+  return {r,setup,opening};
+}
+async function run(e=process.env){
+  const cfg=envGuard(e),token=e.D1_STAGE_API_TOKEN,workerToken=e.D1_NATIVE_WORKER_STAGE_API_TOKEN;
+  const dir=fs.mkdtempSync(path.join(e.RUNNER_TEMP||os.tmpdir(),'p41-native-'));
+  let db=null,restore=null,workerMayExist=false,passed=false,clean=true,phase='PREFLIGHT';
+  try{
+    await checkOld(token,cfg.baseId);
+    phase='WORKER_OWNERSHIP_PREFLIGHT';
+    assert.equal((await workerCheck(workerToken,cfg.worker)).status,404,'WORKER_EXISTS');
+    phase='FRESH_DB_CREATE';
+    db=await createDb(token,cfg.db);
+    await dbDetail(token,db,cfg.db);
+    identity(await listing(token),cfg.baseId,[cfg.db]);
+    const mainCfg=makeConfig(dir,cfg.db,db,cfg.worker);
+    phase='SCHEMA_APPLY';
+    for(const rel of ddlFiles){
+      const contents=fs.readFileSync(path.join(root,rel),'utf8');
+      assert.doesNotMatch(contents,/^\s*(?:INSERT|UPDATE|DELETE|DROP|ALTER|REPLACE|ATTACH)\b/im,'NON_DDL_SQL');
+      const file=path.join(root,rel);
+      wrangler(['d1','execute',cfg.db,'--remote','--file',file,'--config',mainCfg],token);
+    }
+    const empty=(await query(token,db,'SELECT COUNT(*) AS n FROM members'))[0].n;
+    assert.equal(Number(empty),0,'DATABASE_NOT_EMPTY');
+    phase='WORKER_PRIVATE_DEPLOY';
+    const keys={
+      PHASE41_PILOT_RUN_KEY:random(),PHASE41_PILOT_IDENTITY_KEY:random(),
+      PHASE39_BOOTSTRAP_KEY:random(),PHASE39_AUDIT_HMAC_KEY:random(),
+      PHASE39_BOOTSTRAP_SUB_SHA256:createHash('sha256').update(SUBJECT).digest('hex')
+    };
+    const secretFile=path.join(dir,'worker-secrets.json');
+    writeMode600(secretFile,JSON.stringify(keys));
+    workerMayExist=true;
+    const output=wrangler(['deploy','--config',mainCfg,'--secrets-file',secretFile],workerToken,180000);
+    const origin=verifyUrl(output,cfg.worker);
+    const owned=await workerCheck(workerToken,cfg.worker);
+    assert.equal(owned.status,200,'WORKER_DEPLOYED_NOT_FOUND');
+    assert.ok(owned.body.includes(MARKER),'WORKER_MARKER_NOT_FOUND');
+    phase='HTTP_REAL_NATIVE_E2E';
+    await exercise(origin,keys);
+    const originalSnapshot=await snapshot(token,db);
+    phase='D1_EXPORT';
+    const dump=path.join(dir,'p41-backup.sql');
+    wrangler(['d1','export',cfg.db,'--remote','--output',dump,'--config',mainCfg,'--skip-confirmation'],token);
+    const raw=fs.readFileSync(dump,'utf8');
+    assert.ok(raw.length>3000 && raw.length<1000000,'UNEXPECTED_BACKUP_SIZE');
+    assert.match(raw,/app_setup_state/);
+    assert.match(raw,/operation_audit/);
+    const digest=createHash('sha256').update(raw).digest('hex');
+    const cleaned=raw.replace(/^\s*(?:BEGIN(?:\s+TRANSACTION)?|COMMIT|END)\s*;\s*$/gmi,'');
+    const restoreSql=path.join(dir,'p41-restore.sql');
+    writeMode600(restoreSql,cleaned);
+    phase='FRESH_RESTORE_DB_CREATE';
+    restore=await createDb(token,cfg.restore);
+    await dbDetail(token,restore,cfg.restore);
+    identity(await listing(token),cfg.baseId,[cfg.db,cfg.restore]);
+    const restoreCfg=makeConfig(dir,cfg.restore,restore,cfg.worker);
+    phase='BACKUP_RESTORE';
+    wrangler(['d1','execute',cfg.restore,'--remote','--file',restoreSql,'--config',restoreCfg],token,200000);
+    const restoredSnapshot=await snapshot(token,restore);
+    assert.deepEqual(restoredSnapshot,originalSnapshot,'RESTORED_STATE_MISMATCH');
+    await checkOldAfter(token,cfg.baseId,[cfg.db,cfg.restore]);
+    passed=true;phase='PASS';
+    console.log('PHASE41_REAL_NATIVE_PASS: disposable Worker and NEW D1; synthetic admin/opening, auth, lookup, concurrent CAS, idempotency');
+    console.log('PHASE41_BACKUP_RESTORE_PASS: full fictional D1 state restored to second new DB; SHA256 '+digest);
+  }catch(_){
+    console.log('PHASE41_SAFE_STAGE_FAILURE: '+phase);
+    throw Error('PHASE41_REMOTE_FAILED_'+phase);
+  }finally{
+    // Do not allow errors in cleanup to be hidden behind a passed test.
+    if(workerMayExist){
+      try{
+        const own=await workerCheck(workerToken,cfg.worker);
+        if(own.status===200){
+          assert.ok(own.body.includes(MARKER),'WORKER_OWNERSHIP_UNPROVEN');
+          await cf('DELETE','/workers/scripts/'+cfg.worker,workerToken);
+          assert.equal((await workerCheck(workerToken,cfg.worker)).status,404);
+        }
+        console.log('PHASE41_TEMP_WORKER_CLEANED');
+      }catch{clean=false;console.log('PHASE41_WORKER_CLEANUP_FAILED: manual isolated-resource review required')}
+    }
+    for(const [id,name] of [[restore,cfg.restore],[db,cfg.db]]){
+      if(!id)continue;
+      try{
+        await dbDetail(token,id,name);
+        assert.notEqual(id,cfg.baseId);
+        await cf('DELETE','/d1/database/'+id,token);
+        console.log('PHASE41_TEMP_D1_CLEANED: '+name);
+      }catch{clean=false;console.log('PHASE41_D1_CLEANUP_FAILED: manual isolated-resource review required: '+name)}
+    }
+    try{await checkOld(token,cfg.baseId)}catch{clean=false;console.log('PHASE41_ORIGINAL_D1_POSTCHECK_FAILED')}
+    fs.rmSync(dir,{recursive:true,force:true});
+    if(!clean)process.exitCode=1;
+  }
+  assert.ok(passed&&clean,'PHASE41_NOT_COMPLETE');
+  console.log('PHASE41_ALL_RESOURCES_CLEANED: original two D1 only; no real data moved');
+}
+async function checkOldAfter(token,baseId,names){
+  const list=await listing(token);
+  identity(list,baseId,names);
+  // There are no operations that write either original database.
+}
+if(process.argv[2]==='self-test')selfTest();
+else if(process.argv[2]==='run')run().catch(e=>{console.error(e.message);process.exitCode=1});
+else{console.error('Usage: self-test | run');process.exitCode=1}
