@@ -1,3 +1,10 @@
+## 第41工程・第1チェックポイント（進行中／架空・オフラインのみ、2026/11/22）
+
+- **起点**：main `61f677bc2e65cfa71babaf541cdef257c94ae6db`、[Issue #227](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/227)、作業ブランチ `feature/d1-phase41-result-lookup-offline-20261122`。第40工程の実D1/独立Workerは [実測証跡](D1_PHASE40_VERIFIED_RESULTS.md) と実ジョブログ #44944021980/#44944238647 のPASSを再確認済み。
+- **保存する差分**：[結果不明後の本人限定READ ONLY照合API候補と境界](D1_PHASE41_OPERATION_RESULT_PREFLIGHT.md)、`d1-staging/phase41/operation-result-api.mjs`、架空Nodeテスト、PR用offline CI。旧47 API GAS_ONLY、Phase39候補は現Worker/実D1非適用、旧Googleデータ移行0、未統合PR #42/#96/#100/#102保護。
+- **合否区分**：この節保存時点は候補コード・回帰テストと作業ブランチのみ。**第41工程のPR/CI/main統合/Cloudflare新独立Worker・新空D1実接続はまだ未実施・未確認**。結果不明の照合対象は実Cloudflareではまだ存在しない。
+- **次作業**：PRを作り専用オフラインCI/既存回帰を実測・失敗時修正→安全にmain統合可能なら検証用mainへcheckpoint→Cloudflare新D1/専用Workerを既存と完全分離して確認してからPhase39 write APIとlookupの架空E2Eを段階検証。実LINE本人/実初期残高・本番は必ずユーザー事前承認。ユーザー作業は現時点なし。
+
 ## 第40工程 完了チェックポイント：実D1復元・Worker native排他・監査rollback（2026/11/22）
 
 - **完了・根拠**：[第40工程 実測結果の総括](D1_PHASE40_VERIFIED_RESULTS.md)。Cloudflare remote単一架空表export→新設一時D1へrestore完全一致・CAS1勝1敗・故障REST batch全rollback・一時DBのUUID/名照合削除・元2DB維持が [run #44944021980](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44944021980) completed/success。第1/2回異常系失敗と削除・修正も同資料に記録。
