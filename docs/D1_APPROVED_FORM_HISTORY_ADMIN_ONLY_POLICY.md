@@ -1,3 +1,5 @@
+> **【最新ユーザー判断（2026-11-22・第31工程）が優先】** 本書は移行対象外になったGoogleフォーム原回答アーカイブの閲覧権限についての当時の設計記録。現在の会員/管理者の権限仕様は引き続き保護するが、そのアーカイブ/APIは新設しない。 [新しい確定仕様](D1_APPROVED_REVISED_TRIAL_MIGRATION_AND_RETENTION_POLICY.md)／[移行差分・安全性](D1_PHASE31_REVISED_MIGRATION_SCOPE_AND_RETENTION.md)。以下は**当時の設計/調査履歴**であり、最新の移行指示や保存期限の判断に使用しない。
+
 # 確定仕様：D1に分離保存するフォーム回答の参照専用履歴は管理者だけ閲覧可（ユーザー承認A）
 
 確定日：2026/11/22。[履歴保存方式Aの正式承認](D1_APPROVED_13TAB_FORM_HISTORY_POLICY.md)／[第26工程の設計記録](D1_PHASE26_APPROVED_HISTORY_DESIGN.md)／[仕様優先順位と旧アプリ保護](SPEC_PRIORITY_POLICY.md)。

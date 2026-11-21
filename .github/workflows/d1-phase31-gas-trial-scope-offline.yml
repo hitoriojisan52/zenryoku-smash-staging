@@ -1,0 +1,48 @@
+name: D1 Phase31 revised trial source and no-fixed-expiry offline
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'd1-staging/analysis/phase31-*'
+      - 'tests/check-d1-phase31-*'
+      - '.github/workflows/d1-phase31-gas-trial-scope-offline.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'd1-staging/analysis/phase31-*'
+      - 'tests/check-d1-phase31-*'
+      - '.github/workflows/d1-phase31-gas-trial-scope-offline.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  exclusion-and-no-expiry:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Enforce legacy Google Form and past attendance exclusion
+        run: |
+          node --check d1-staging/analysis/phase31-trial-input-migration-boundary-offline.mjs
+          node tests/check-d1-phase31-trial-input-migration-boundary-offline.mjs
+      - name: Ensure pure offline no network and no live data
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          x=Path('d1-staging/analysis/phase31-trial-input-migration-boundary-offline.mjs').read_text()
+          assert not any(t in x for t in
+            ['fetch(', 'process.env', 'D1Database', 'wrangler',
+             'googleapis', 'https://', 'http://'])
+          assert 'actualD1DataTransferAuthorized:false' in x
+          assert 'timeBasedAutomaticDelete:false' in x
+          assert 'capacityTriggeredAutomaticDelete:false' in x
+          assert 'legacyGoogleFormAnswerD1Archive:false' in x
+          assert "supersededBy:'PHASE32_TWO_SHEET_ONLY'" in x
+          assert 'BLOCKED_SUPERSEDED_PHASE32_SCOPE' in x
+          print('PHASE31_NONLIVE_GUARD_PASS')
+          PY

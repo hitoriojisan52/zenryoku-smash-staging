@@ -1,0 +1,56 @@
+name: D1 Phase32 two sheet only cutover transform offline
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'd1-staging/analysis/phase32-*'
+      - 'tests/check-d1-phase32-*'
+      - '.github/workflows/d1-phase32-two-sheet-cutover-offline.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'd1-staging/analysis/phase32-*'
+      - 'tests/check-d1-phase32-*'
+      - '.github/workflows/d1-phase32-two-sheet-cutover-offline.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  two-sheet-only:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate two-sheet-only cutover policy and spreadsheet headers
+        run: |
+          node --check d1-staging/analysis/phase32-two-sheet-cutover-guard.mjs
+          node tests/check-d1-phase32-two-sheet-cutover-guard.mjs
+      - name: Synthetic offline SQLite candidate rehearsal with no copied data
+        run: |
+          python3 tests/check-d1-phase32-two-sheet-sqlite-offline.py
+      - name: No real network or user-data migration permitted
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          source=Path('d1-staging/analysis/phase32-two-sheet-cutover-guard.mjs').read_text()
+          sqltest=Path('tests/check-d1-phase32-two-sheet-sqlite-offline.py').read_text()
+          assert not any(x in source for x in
+              ['fetch(', 'process.env','googleapis','D1Database','wrangler','https://'])
+          import ast
+          tree=ast.parse(sqltest)
+          disallowed={'requests','httpx','googleapiclient','cloudflare','wrangler','subprocess','os'}
+          for n in ast.walk(tree):
+            if isinstance(n,ast.Import):
+              assert not ({alias.name.split('.')[0] for alias in n.names} & disallowed)
+            if isinstance(n,ast.ImportFrom) and n.module:
+              assert n.module.split('.')[0] not in disallowed
+          assert "sourceFormulaValuesVerified" in source
+          assert "dataCopyOrLiveD1WriteAuthorized: false" in source
+          assert "automaticDeleteAllowed: false" in source
+          print('PHASE32_ONLY_TWO_SOURCE_SHEETS_NONLIVE_PASS')
+          PY

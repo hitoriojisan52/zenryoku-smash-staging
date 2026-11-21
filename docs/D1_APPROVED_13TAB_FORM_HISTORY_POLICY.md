@@ -1,3 +1,5 @@
+> **【最新ユーザー判断（2026-11-22・第31工程）が優先】** Googleフォーム全回答を将来D1に参照履歴として保存するAは撤回・不採用。元13シートのフォーム回答は移行対象外。実原本は変更しない。 [新しい確定仕様](D1_APPROVED_REVISED_TRIAL_MIGRATION_AND_RETENTION_POLICY.md)／[移行差分・安全性](D1_PHASE31_REVISED_MIGRATION_SCOPE_AND_RETENTION.md)。以下は**当時の設計/調査履歴**であり、最新の移行指示や保存期限の判断に使用しない。
+
 # 確定仕様：現行13シートのフォーム回答履歴は将来D1の参照専用領域に分離保存（ユーザー承認A）
 
 承認日：2026/11/21。基準：[第25工程READ ONLY調査](D1_PHASE25_FORM_ANSWER_HISTORY_CONFLICT_AUDIT.md)、[13シートの正本候補指定と旧3シートのサンプル除外](D1_PHASE24_EXCLUDE_LEGACY_SAMPLE_3TAB.md)、[仕様優先順位](SPEC_PRIORITY_POLICY.md)。
