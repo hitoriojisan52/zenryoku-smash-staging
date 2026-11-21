@@ -75,3 +75,10 @@ Cloudflare公式 [Workers Secrets](https://developers.cloudflare.com/workers/con
 - `p41_delay_gate` は**一時検証スキーマ**であり新アプリ本番スキーマや業務APIには組み込まない。片付け時に毎回新規D1ごと削除する。既存のaudit故障注入、期限切れ架空署名、実admin切断、バックアップ→別新D1復元、5一時Secret完全削除、2新D1 UUID照合削除、元2DB read-only不変ゲートを維持。
 - **実行前提**：PRはofflineのみ。mainで専用Workerの個別Tokenと `D1_PHASE41_WORKER_DEPLOY_ENABLED=true` を満たしたときだけrun。worker hold timeout/初回TLS切断未成立/202または201・409不一致/cleanup失敗時はNo-Go。架空本人と架空金額のみ。スマホ回線の物理断・実LINE idToken・本番・長期暗号化バックアップは別件。
 - **新検証成功の証跡**：`PHASE41_FIRST_UNCOMMITTED_PREHEADER_202_PASS`、`PHASE41_LATE_COMMIT_RESULT_PASS`、`PHASE41_LATE_CAS_SAFE_RECOVERY_PASS`、従前の実native/復元/全片付けマーカーとmain CIをすべて個別に実確認するまで**未合格**。
+
+
+## 第41工程・送信直後切断のNo-GoとWorker受信証明を先行する修正
+
+- [初回live #44962057124](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44962057124)：手元のHTTP送信完了10ms後のsocket.destroyは実行されたが、Worker側に到達したことを示す一時D1 gate `arrived=1` が確認できず安全停止（No-Go）。旧admin切断・audit rollbackはPASS、専用Worker disabled / Secret5→0 / 当回新D1削除。遅延commit・CAS・restoreは未実施であり、成功として扱わない。
+- 修正：初回未確定openingだけはTLSを維持して専用run-ID D1へ読み取り専用でgate `arrived=1,released=0,finished=0` を照合してから、その**元のTLS接続**を応答ヘッダ前に切断。受付と処理未確定の証明なしに切断成功を宣言しない。到着確認timeoutやヘッダ先着ならNo-Go。既存の確定済み再送切断の10msルートは回帰用に据え置く。
+- 第2回remote・復元/後片付けは新PRのCI合格後のみ検証。旧Sheets移行0、47 GAS_ONLY、本番/実LINE/実残高/既存Worker/元2D1は不変・別承認。

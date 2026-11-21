@@ -1671,3 +1671,11 @@
 - **新しい検証用のみの変更**：`test/d1-p41-preheader-pending-cas-20261122`。独立Workerのfixtureと毎run新設D1専用E2Eに「初回未commit openingリクエストが届いたことをDBで確認できる短期gate」を導入。clientは本文・HTTPヘッダを一切受け取る前に実TLS socketをdestroyする。認証付き結果照合202→gate A解除→遅延201/照合200/同ID再送200、gate B解除→CAS409/照合202/同ID再送409の検証を実行予定。旧確定adminの切断回帰、監査native rollback/バックアップ・復元・2D1削除・Secret0・元2D1 read-onlyは維持。Phase39本体・本番Worker/47ルート・migrationsには変更を入れない。
 - **結果ステータス**：作業ブランチへ保存する検証候補であり、現時点のPR CIと実Cloudflare E2E、後片付けは**未確認**。成功を事前宣言しない。次にPR・CI安全判定、mainでの独立実測、Issue #227証跡、ACTIVE_TASK/本節更新を実施。
 - **保護**：旧Sheets/Form移送0、既存2D1/業務Worker/実LINE/本番・実ユーザー/会計値は不変更、47 API GAS_ONLY。本番と実データは別途事前承認。
+
+
+## 165. 第41工程残件：初回未確定openingの応答前切断第1回No-Goと受信証明の修正（2026/11/22）
+
+- [PR #245](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/245) はoffline CI全成功で検証用main `a4173cf4b2417e5de19815b65955be48224d2d0f`へ統合。実 [Actions #44962057124](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44962057124) は**failure**。既存admin TLS2種、監査rollbackなど前半は成功。新初回openingの送信直後（10ms）に実TLS切断はできたが、Worker側gate arrived=1 の確認に失敗。要求がサーバーに到達したことを証明できないので、初回未確定の202/遅延commit/CAS検証は不合格。失敗前提でNo-Goを [Issue #227](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/227#issuecomment-7070930497) に報告。
+- 後片付けログは専用Worker disabled・一時Secret5→0・新規DB `zenryoku-smash-p41-44962057124-db` 削除。復元DBは未作成。元2 D1 postcheck失敗マーカーなしだが、合格マーカーなしなので成功と言い換えない。
+- **修正**：`fix/d1-p41-await-worker-arrival-before-tls-cut-20261122` でTLSを保ったまま別D1 read-only queryでgate到着1を確認し、その時点で未解除・未確定・応答ヘッダなしならsocket destroy。ローカルflush 10msで切断する方法は確定済みadmin再送回帰にのみ残す。全て専用Worker/新規run-ID D1の架空データで検証する。
+- **未完了**：修正PR CI、main実Cloudflareの202/遅延commit/CAS、バックアップ/復元・完全cleanupの再実測。旧Sheets移行なし・47 GAS_ONLY、既存業務/本番/実会員は別承認。

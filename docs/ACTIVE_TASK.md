@@ -1,3 +1,10 @@
+## 第41工程残件：初回未確定openingの応答前TLS切断／第1回No-Go・到着確認後切断へ修正（2026/11/22）
+
+- **実main第1回**：PR #245をoffline CI成功後 `a4173cf4b2417e5de19815b65955be48224d2d0f` へsquash統合。実Cloudflare [#44962057124](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44962057124) は**failure**。従来admin real cut・audit rollbackは成功したが、初回openingの応答前TLSを送信完了10ms後に切ったところ、専用D1 gate `arrived=1` が確認できず `HTTP_REAL_NATIVE_E2E` 停止。**初回未確定の202→遅延commit/CASの新しい実成功は未成立**。 [Issue #227 No-Goコメント](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/227#issuecomment-7070930497)。
+- **後片付け実測**：Worker disabled＋Secret5→0、新規D1 `zenryoku-smash-p41-44962057124-db` は名前/UUID照合削除。復元DBは作成前。失敗実行のため `PHASE41_ALL_RESOURCES_CLEANED` は出ず、live E2E完了とは扱わない。
+- **修正ブランチ**：`fix/d1-p41-await-worker-arrival-before-tls-cut-20261122`。問題は送信完了（ローカル）とWorker到着（サーバー）の混同。初回openingのTLS接続を維持して、別のread-only D1照合で gate arrived=1/未解除/未commitを証明した**後**に、HTTP応答ヘッダ受信前にそのTLS socketをdestroyする。旧管理者・確定済み再送の切断、202/遅延commit/CAS・復元・cleanup・元2D1不変を再検証する。
+- **現在の判定と次**：修正PRとoffline CI、mainの独立実測は未確認。元2D1/47 GAS_ONLY・業務Worker/本番/実LINE/実データは保護、旧Sheets移送0。PR CI合格→main独立再試験→片付け/元2 D1 postcheck→Issue/ACTIVE_TASK/SESSION_HANDOFF保存の順に進める。
+
 ## 第41工程残件：初回未確定openingの応答前TLS切断／202→遅延commit／CAS競合（PR検証前・2026/11/22）
 
 - **現作業ブランチ**：`test/d1-p41-preheader-pending-cas-20261122`。起点main `17411f5877f908bd13ac87b728f1f7d4da0581b1`（PR #243/#244は統合済み）。Issue #219/#227 open、未統合 #42/#96/#100/#102 は保護。
