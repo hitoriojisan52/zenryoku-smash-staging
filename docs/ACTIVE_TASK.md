@@ -1,3 +1,10 @@
+## 第41工程後続：LINE idTokenのverify境界を完全架空・オフラインで検証（PR/CI確認前・2026/11/22）
+
+- **作業中**：基準main `db20f20a1ecb070eb477e07489b793d72802db63`、ブランチ `test/d1-phase41-line-verifier-boundary-offline-20261122`。第41工程の初回未commit TLS切断・202/late CAS・復元/cleanupは[実Cloudflare #44962351158](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44962351158)で成功・第166節保存済み。Issue #219/#227 open、未統合PR #42/#96/#100/#102保護。
+- **今回の変更候補**：`tests/check-d1-phase41-result-lookup.mjs`の末尾にLINE公式verifyエンドポイントの応答を差し替える**実外部通信0件の架空テスト**を追加。Phase39 write/Phase41 read両デフォルト検証器で、発行者・チャネル・期限・subject誤り、API 401/500、JSON破損・通信例外を401で拒否、拒否時D1 read/write0・非漏洩。有効な架空応答からのadmin候補batch・認証付き既存監査照合200、確定後期限切れ拒否を検査。[試験・承認境界](D1_PHASE41_LINE_IDTOKEN_OFFLINE_PREFLIGHT.md)。
+- **未判定**：このブランチのPR/CIはこれから確認する。現業務Worker/API/47 GAS_ONLY、元2D1、既存専用Worker、GAS/LIFF、旧Sheets移行、実LINE/本番には変更を加えない。今回はPhase41 remoteのpath対象を更新しないためCloudflare新規D1作成・実行を起動しない。
+- **次**：PR作成→オフラインCI/既存回帰を実測→成功時のみ検証main統合→引継ぎ証拠更新。実LINE IDトークン/公式ネットワーク照合の実ユーザー試験は**別途事前承認**（トークンをチャットやログへ掲載しない）。携帯/ISP物理断と長期バックアップRPO/RTOも別小タスク。
+
 ## 第41工程残件：初回未確定openingの応答前実TLS切断・202→遅延commit/CAS競合・完全cleanupまで実成功（2026/11/22）
 
 - **実main確定**：`406ce12450db40a1e4285609a0419bdc65cd6fbb`。[PR #246](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/246)はPhase41 [offline CI #44962298728](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44962298728)成功/PR remote skip、仕様 #44962298675・継続性 #44962298672 completed/success 後、squash統合。修正mainの[実Cloudflare #44962351158](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44962351158) はoffline-gates/isolated-real-native/実STEP **すべてcompleted/success**、[同SHA Pages #44962351007](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44962351007) completed/success。業務Worker Builds/GAS/LIFF実機は今回の対象外・未確認。
