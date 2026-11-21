@@ -1,0 +1,48 @@
+name: D1 Phase30 retention administrator review offline
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'd1-staging/analysis/phase30-*'
+      - 'tests/check-d1-phase30-*'
+      - '.github/workflows/d1-phase30-retention-review-offline.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'd1-staging/analysis/phase30-*'
+      - 'tests/check-d1-phase30-*'
+      - '.github/workflows/d1-phase30-retention-review-offline.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  retention-review-only:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify retention uses user-selected years and origin and does not erase
+        run: |
+          node --check d1-staging/analysis/phase30-retention-review-offline.mjs
+          node tests/check-d1-phase30-retention-review-offline.mjs
+      - name: Confirm no external live read/write or migration
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          x=Path('d1-staging/analysis/phase30-retention-review-offline.mjs').read_text()
+          assert not any(token in x for token in
+            ['fetch(', 'process.env', 'D1Database', 'wrangler',
+            'googleapis', 'https://', 'http://'])
+          assert 'yearsApproved: null' in x
+          assert 'startBasisApproved: null' in x
+          assert 'autoDelete: false' in x
+          assert 'autoMask: false' in x
+          assert 'autoExcludeHistoricalImport: false' in x
+          assert 'liveD1WriteAuthorized: false' in x
+          print('PHASE30_RETENTION_NO_REAL_DATA_PASS')
+          PY
