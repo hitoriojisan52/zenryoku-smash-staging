@@ -10,14 +10,16 @@
 
 ## まず確認する資料
 
-GitHubリポジトリ `hitoriojisan52/zenryoku-smash-staging` の最新 `main` を確認し、最低限次の順に読んでください。
+GitHubリポジトリ `hitoriojisan52/zenryoku-smash-staging` の最新 `main` **および未統合PR・Issue・CI** を確認し、最低限次の順に読んでください。**チェックポイント復旧では `main` だけを見て未統合作業を見落とさないこと。**
 
 1. `README.md`
-2. `docs/SESSION_HANDOFF.md`
-3. `docs/SPEC_PRIORITY_POLICY.md`
-4. **`docs/DEPLOYMENT_AND_USER_ACTIONS.md`（ChatGPTによるGitHub→GAS/Worker/Pages更新方法、ユーザーにお願いする作業の案内方法、現在の確認済み状態）**
-5. `docs/ui-standard-v1632.md` と対象機能の設計・差分記録（過去版の記述があるため鵜呑みにしない）
-6. 該当するソース、直近PR、回帰テスト、GitHub Actions・Cloudflare Workers Builds・実公開/healthの結果。必要に応じて過去チャットと旧アプリのファイル・画像も確認する。
+2. **`docs/ACTIVE_TASK.md`（短い最新状況。古いSHAと実GitHubの差分を確認）**
+3. **`docs/DEVELOPMENT_CONTINUITY_POLICY.md`（小タスク分割・GitHubチェックポイント・復旧ルール）**
+4. `docs/SESSION_HANDOFF.md` の関係する最新節（全文の無条件読み直しは不要）
+5. `docs/SPEC_PRIORITY_POLICY.md`
+6. **`docs/DEPLOYMENT_AND_USER_ACTIONS.md`（ChatGPTによるGitHub→GAS/Worker/Pages更新方法、ユーザーにお願いする作業の案内方法、現在の確認済み状態）**
+7. `docs/ui-standard-v1632.md` と対象機能の設計・差分記録（過去版の記述があるため鵜呑みにしない）
+8. 該当するソース、直近PR、回帰テスト、GitHub Actions・Cloudflare Workers Builds・実公開/healthの結果。必要に応じて過去チャットと旧アプリのファイル・画像も確認する。
 
 **資料と現行動作を実際に照合するまで、チャットの要約・古い推測・現在の検証コードだけから仕様を決めないでください。**
 
@@ -34,6 +36,9 @@ GitHubリポジトリ `hitoriojisan52/zenryoku-smash-staging` の最新 `main` �
 報告内容は「対象機能」「既存の仕様・根拠」「今回の変更」「影響する優先順位（1～4）」「懸念と回避案」「判断が必要な事項」としてください。
 
 ## 作業方法
+
+- **チャット上限対策**：原則1チャット1小タスク。開始時に作業IDと基準SHAを明記し、調査/実装/テストの節目で作業ブランチ・コミット・PRにチェックポイントを保存する。**上限直前まで引継ぎ更新を先送りしない**。コード/テスト変更PRは `docs/ACTIVE_TASK.md` または `docs/SESSION_HANDOFF.md` を同一PRで更新する。最新のブランチ・PR、完了/未完了、CI・配信結果、次の1操作を記録する。未完成の作業を検証mainへ混ぜず、作業ブランチまたはDraft PRに残す。
+- **コミットは実際にGitHub書込み結果を確認する**。保存できていない作業を「引き継ぎ済み」と報告しない。新しいチャットでは最新main・未統合PR・Issue・[現在の作業状態](ACTIVE_TASK.md)を照合し、重複開発を避ける。履歴全文を会話に貼り付けず必要な節だけ参照する。
 
 - 着手前に、**維持する既存仕様／今回変更する箇所／影響範囲／未確認点／テスト方針**を整理してください。
 - 特に、収支の確定順序、残高計算、権限判定、ボタンの活性条件、日程・出欠・集金の同期、LINE本人識別、退会時の履歴保護、エラー・二重送信対策を確認してください。
