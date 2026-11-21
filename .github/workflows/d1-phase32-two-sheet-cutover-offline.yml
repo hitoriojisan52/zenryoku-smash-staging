@@ -41,8 +41,14 @@ jobs:
           sqltest=Path('tests/check-d1-phase32-two-sheet-sqlite-offline.py').read_text()
           assert not any(x in source for x in
               ['fetch(', 'process.env','googleapis','D1Database','wrangler','https://'])
-          assert not any(x in sqltest for x in
-              ['requests','httpx','googleapiclient','Cloudflare','wrangler','subprocess','import os'])
+          import ast
+          tree=ast.parse(sqltest)
+          disallowed={'requests','httpx','googleapiclient','cloudflare','wrangler','subprocess','os'}
+          for n in ast.walk(tree):
+            if isinstance(n,ast.Import):
+              assert not ({alias.name.split('.')[0] for alias in n.names} & disallowed)
+            if isinstance(n,ast.ImportFrom) and n.module:
+              assert n.module.split('.')[0] not in disallowed
           assert "sourceFormulaValuesVerified" in source
           assert "dataCopyOrLiveD1WriteAuthorized: false" in source
           assert "automaticDeleteAllowed: false" in source
