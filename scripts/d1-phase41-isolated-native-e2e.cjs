@@ -227,14 +227,29 @@ function signed(identityKey,sub){
   const data='p41.'+exp+'.'+sub;
   return data+'.'+createHmac('sha256',identityKey).update(data).digest('hex');
 }
+let httpCase=0;
 async function hit(url,runKey,idKey,route,body,sub=SUBJECT,bootstrap=null,options={}){
+  // These case indices and numeric status codes contain no identity, amount,
+  // key, operationId, URL, or response body. Needed for safe live diagnosis.
+  const caseNo=++httpCase;
   const headers={'content-type':'application/json',
     'x-p41-fixture-authorization':options.noGate?'invalid':'Bearer '+runKey,
     authorization:options.badToken?'Bearer fakeinvalidtoken00000000000':'Bearer '+signed(idKey,sub)};
   if(bootstrap)headers['x-setup-authorization']=bootstrap;
-  const r=await fetch(url+route,{method:'POST',headers,
-    body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(20000)});
-  const json=await r.json();
+  let r;
+  try {
+    r=await fetch(url+route,{method:'POST',headers,
+      body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(20000)});
+  } catch {
+    console.log('PHASE41_HTTP_TRANSPORT_FAILURE: case='+caseNo);
+    throw Error('PHASE41_HTTP_TRANSPORT_FAILED');
+  }
+  console.log('PHASE41_HTTP_STATUS: case='+caseNo+' status='+r.status);
+  let json;
+  try { json=await r.json(); } catch {
+    console.log('PHASE41_HTTP_NON_JSON: case='+caseNo);
+    throw Error('PHASE41_HTTP_NON_JSON');
+  }
   return {status:r.status,body:json};
 }
 async function exercise(url,keys){
@@ -389,12 +404,31 @@ async function run(e=process.env){
           // in the SAME upload as the inert Worker code. No value is logged.
           const purgeFile=path.join(dir,'p41-purge-secrets.json');
           writeMode600(purgeFile,JSON.stringify(purgeJSON()));
-          wrangler(['deploy','--config',disabled,'--secrets-file',purgeFile],workerToken,180000);
+          try {
+            wrangler(['deploy','--config',disabled,'--secrets-file',purgeFile],workerToken,180000);
+          } catch {
+            // Fail-closed but recover when null-removal in deploy is rejected.
+            // Deploy inert code BEFORE any non-atomic purge.
+            console.log('PHASE41_INERT_DEPLOY_FALLBACK: use bulk null purge');
+            wrangler(['deploy','--config',disabled],workerToken,180000);
+          }
+          let survivors=listSecretNames(disabled,workerToken);
+          assert.ok(survivors.every(n=>TEMP_SECRETS.includes(n)),
+            'UNRECOGNIZED_SECRET_ON_DEDICATED_WORKER');
+          if(survivors.length){
+            // Observed in real run #44955367034: deploy --secrets-file
+            // succeeded but all five null-target secrets survived.
+            console.log('PHASE41_SECRET_BULK_REQUIRED: '+survivors.length);
+            wrangler(['secret','bulk',purgeFile,'--config',disabled],workerToken,180000);
+            survivors=listSecretNames(disabled,workerToken);
+          }
+          assert.deepEqual(survivors,[],
+            'EPHEMERAL_SECRETS_SURVIVED_DISABLING');
           const after=await workerCheck(workerToken,cfg.worker);
           assert.equal(after.status,200);
           assert.equal(preflightWorker(after.body),'ours');
-          assert.deepEqual(listSecretNames(disabled,workerToken),[],
-            'EPHEMERAL_SECRETS_SURVIVED_DISABLING');
+          assert.ok(after.body.includes('fixture_disabled'),
+            'INERT_WORKER_NOT_CONFIRMED');
           console.log('PHASE41_DEDICATED_WORKER_DISABLED: no D1/API routes and zero residual secrets');
         } else {
           console.log('PHASE41_ORIGINAL_STARTER_PRESERVED');
