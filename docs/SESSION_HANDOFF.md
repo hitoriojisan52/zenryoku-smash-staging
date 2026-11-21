@@ -1509,3 +1509,12 @@
 - 第39工程PR head `d3dc80338d83cfd0ed005d18c9b01855110faf52` の **PR CI 3種すべてsuccess**：phase39 offline [#44942546766](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44942546766)、開発継続 [#44942546776](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44942546776)、D1 schema [#44942546792](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44942546792)。最初のNode ESM読込失敗はコミット`95a4e581`で修正し以後再実行success。最終文書追記後の新headは別途CI再確認。
 - 本試験は**完全架空**のSQLite実SQLトランザクションとD1/LINE mock。Cloudflare実D1`batch`・同時多重競合・実LINE idToken・バックアップ復元・LIFF/現場E2Eは未検証。現在のWorkerデプロイや本番公開の成功と混同しない。
 - **次**：Phase39 CI最終成功とPR確認→検証用mainへ統合後の状態を再確認→工程40でバックアップ・分離D1 binding/rollbackと架空のステージング実証を先に設計・実測。本人・初期残高/日付・本番DB/Secrets/公開導線への実操作は別の事前承認が必要で、ユーザーの手動設定は現段階で不要。
+
+
+## 145. 第39工程PR #221最終CI・検証用main統合（2026/11/22）
+
+- 初期管理者/openingの独立候補、SQL guardと架空SQLite/Worker mock、仕様・ACTIVE_TASKの[PR #221](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/221) は最終head `b832146ff2eaf37a0f75102cf8f0b1f24f4758c2`。PR CI **4/4 success**：phase39 [#44942633954](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44942633954)、D1 schema [#44942633956](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44942633956)、spec [#44942633925](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44942633925)、continuity [#44942634148](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44942634148)。全成功後にsquash mergeし、main `a2877fe81efd298f9b1040e094156f7abb65c362` とmain上のPhase39 API候補を再取得確認した。
+- main GitHub Pages [#44942684203](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44942684203) のbuild/deploy/reportはこの節の保存時点で**completed/success**を実確認。既存Worker Buildsはその時点では**in_progress**のため未確定。実GAS deployment、実D1のschema適用・データ投入、D1 binding/LINE本人確認、実機の業務API/運用、バックアップ復元、本番は**未実施/未確認**で分離して報告する。
+- 前工程までの47 GAS_ONLY、元Googleの移行ゼロ、opening日付/金額のユーザー明示、LINE本人認証・権限/最終管理者、操作ID/監査/CASを維持。Phase39は`d1-staging/migrations`と`cloudflare-worker/worker.js`に変更がないため、CI/Pages/Workerの成功は新D1 APIが外部から動く証拠ではない。
+- 進行中の他PR #42/#96/#100/#102は独立保持。Issue #219 は実Cloudflare staging D1・バックアップ/復元・初期化画面など未完了を残すため閉じない。
+- [ACTIVE_TASK.md](ACTIVE_TASK.md) に短い最新状態を保存。次の工程はまず独立D1のバックアップ/restore・Cloudflare binding/rollback/安全な架空テスターの実演習を設計。現在のユーザー作業はなし。本番変更は都度事前承認。
