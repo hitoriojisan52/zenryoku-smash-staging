@@ -70,7 +70,7 @@ function selfTest(){
   console.log('PHASE41_OFFLINE_GATES_PASS: new resource naming, DDL-only, no old source');
 }
 function OWNER_NAME(n){assert.match(n,/^zenryoku-smash-p41-[0-9]{8,15}-worker$/);return n;}
-async function cf(method,endpoint,token,body,okCodes=[200]){
+async function cf(method,endpoint,token,body,okCodes=[200,201,204]){
   assert.ok(++calls<=140,'API_CALL_LIMIT');
   const isD1=endpoint.startsWith('/d1/database');
   const d1Allowed=/^\/d1\/database(?:\?per_page=100&page=1|\/[0-9a-f-]{36}(?:\/query)?)?$/.test(endpoint);
@@ -87,6 +87,7 @@ async function cf(method,endpoint,token,body,okCodes=[200]){
   });
   assert.ok(okCodes.includes(res.status),'REMOTE_HTTP_STATUS');
   if(workerAllowed)return {status:res.status,body:res.status===200?await res.text():''};
+  if(method==='DELETE'&&res.status===204)return {success:true};
   let obj;try{obj=await res.json()}catch{}
   assert.equal(obj?.success,true,'REMOTE_API_FAILURE');
   return obj;
