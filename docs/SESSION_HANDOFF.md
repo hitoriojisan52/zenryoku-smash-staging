@@ -1499,3 +1499,13 @@
 - 同mainのGitHub Pages build/deploy/reportおよび Cloudflare 既存Worker Buildsはすべて**completed/success**（Pages run 44941510312）。**本工程は業務ソース・migrations・D1実データを変更しておらず、Build成功は新D1 APIや実機疎通を意味しない**。本番反映は未承認・未実施。
 - 継続タスクは [Issue #219](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/219)：新アプリの最初の管理者およびopeningの安全な手入力・本人認証・CAS/operationId/監査の実装。候補app_setup_stateの安全な初期化条件を本実装/DB transactional boundaryで再検証。旧Sheetsのコピー/変換/旧列情報は一切採らない。別未統合PR #42/#96/#100/#102は保護。
 - この節を保存する最終ドキュメントPRは別途CI/検証用main統合後に確認する。実D1 migration/Worker API切替・LINE実機・本番入力や移行は未実施のまま。
+
+
+## 144. 第39工程初期admin・opening API候補と架空回帰（2026/11/22）
+
+- 正本開始mainは `a1f2d18e7f6dda659a0b8c41b5fb7dbe52ff1803`。Issue [#219](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/219)、作業ブランチ `feature/d1-phase39-initial-setup-offline-20261122`、[Draft PR #221](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/221) で進行。未統合PR #42/#96/#100/#102は維持。詳細は [第39工程仕様・No-Go](D1_PHASE39_SETUP_API.md)、短い状態は [ACTIVE_TASK](ACTIVE_TASK.md)。
+- 独立した `d1-staging/phase39/initialization-api.mjs` にLINE ID tokenサーバー検証/Worker保持の初期管理者許可・本人固定、初期admin作成、明示日付・非負整数円のopening、operationId/HMAC/idempotent replay、setup CASとD1 `batch`を実装。SQLは `d1-staging/phase39/initialization-guards-candidate.sql`、本番・検証用`migrations`には入れない。
+- 全業務表が空でない初期設定拒否、最後の管理者降格/削除拒否、初期状態/opening/監査の改変拒否をSQLトリガーで追加。監査のINSERTをcommit assertionとし、競合UPDATEが0件ならバッチrollback。旧Sheets/旧フォームからの移行処理なし。現47 GAS_ONLY API/既存Worker/Pages/LIFF/GAS/Secrets/実D1/binding/本番は変更なし。
+- 第39工程PR head `d3dc80338d83cfd0ed005d18c9b01855110faf52` の **PR CI 3種すべてsuccess**：phase39 offline [#44942546766](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44942546766)、開発継続 [#44942546776](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44942546776)、D1 schema [#44942546792](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44942546792)。最初のNode ESM読込失敗はコミット`95a4e581`で修正し以後再実行success。最終文書追記後の新headは別途CI再確認。
+- 本試験は**完全架空**のSQLite実SQLトランザクションとD1/LINE mock。Cloudflare実D1`batch`・同時多重競合・実LINE idToken・バックアップ復元・LIFF/現場E2Eは未検証。現在のWorkerデプロイや本番公開の成功と混同しない。
+- **次**：Phase39 CI最終成功とPR確認→検証用mainへ統合後の状態を再確認→工程40でバックアップ・分離D1 binding/rollbackと架空のステージング実証を先に設計・実測。本人・初期残高/日付・本番DB/Secrets/公開導線への実操作は別の事前承認が必要で、ユーザーの手動設定は現段階で不要。
