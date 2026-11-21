@@ -1366,3 +1366,13 @@
 - **次のユーザー確認（ここで停止）**：①保管年数（整数で何年間か）、②起点は「練習開催日／フォーム回答日／D1初回移行日」のどれか。練習開催日を使えば古い73回答の一部が期限超過になり得るが、保存と個別審査のみで**自動削除・移行除外禁止**。起点の選択で法令/会計保存義務の適用や本人同意を推定しない。
 - **維持する停止条件**：旧3シートサンプル全除外、現13シート全回答の参照専用履歴、閲覧・審査は管理者のみ、本人・対象個別確認に基づくPII例外はD1限定、Google原本/バックアップは未解決。収支確定順/残高・権限/退会/ビジター/領収書/試合SHA不一致46版・47業務API GAS_ONLYを保護。D1実データ移送/本番は別承認。性能・LINE拡張はD1完了後。
 - **PR、CI、main統合、Pages/Worker Buildsは本節作成時点で未確認**。検証後に別節へ実測証跡を記録する。
+
+
+## 131. 第30工程のPR #203統合・オフラインCI/Pagesの実測証跡（2026/11/22）
+
+- [PR #203](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/203) を検証用main `6c10168cf95df3c955cef176573aa19f3d38cef4` にsquash統合。ユーザーは**固定保存期間＋期限到来の管理者個別審査Aを承認**、ただし**年数と起点は未指定**なので`null`保持。元13シートの原回答を期限によって無断で移行対象除外・削除・マスクしない。実Google原本/バックアップ/Cloudflare D1/Worker業務API/本番のデータ変更なし。
+- **PR CIの初回のみ**：第30工程オフライン試験 [#44928591652](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44928591652) で、0年等の不正年数を**日付不備**として誤分類するテスト不一致が生じてfailure。0年/負数/非整数/50年超は**設定不備`CONFIGURATION_REQUIRED`**として、削除などのアクションを行わず拒否するよう設計ヘルパーを修正し、失敗版をmainに統合していない。
+- **修正後のPR CI（全success）**：[Phase30 #44928669615](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44928669615)、[既存D1 schema #44928669532](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44928669532)、[READ ONLY #44928669601](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44928669601)、[仕様 #44928669550](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44928669550)、[継続性 #44928669548](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44928669548)。
+- **main実測**：[Phase30 #44928799099](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44928799099) **success**、[READ ONLY #44928799169](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44928799169) **success**。[Pages #44928798165](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44928798165) **build/deploy/report-build-status全成功**。同mainの**既存Worker Builds** [この実行](https://dash.cloudflare.com/5817f07a73dbb56011012074ce1b11c5/workers/services/view/zenryoku-smash-staging-api/production/builds/dfe07b5d-91ce-427a-b9c2-0df10cb80eba) は本節作成時点では**in_progress**、成功とはまだ記録しない。Worker実コード・D1 DBを改修したわけではない。
+- **進捗管理**：[Issue #202](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/202)を「第30工程A承認済み・年数と起点は回答待ち」に更新、[ACTIVE_TASK](ACTIVE_TASK.md)を入口として維持。未統合PR #42/#96/#100/#102の旧作業は本工程に混ぜず、勝手に統合しない。
+- **次のユーザー確認（ここで停止）**：**何年間？ どの日から？** 起点は①練習開催日、②フォーム回答日、③D1初回移行日。候補間で過去の73行の期限が変わるが、過去回答の無断削除/対象外化はしない。期日到来でも管理者の個別審査のみ。Google原本・バックアップは別未解決として残す。元フォーム同意・保管目的、法的/会計必要性、本人/代理申込、実D1移送/API公開/本番は別審査・承認。性能/LINE機能拡張はD1移行完了まで保留。
