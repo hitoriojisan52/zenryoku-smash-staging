@@ -1,0 +1,59 @@
+name: D1 Phase35 technical opening anchor and source order offline
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'd1-staging/analysis/phase35-*'
+      - 'tests/check-d1-phase35-*'
+      - '.github/workflows/d1-phase35-opening-anchor-offline.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'd1-staging/analysis/phase35-*'
+      - 'tests/check-d1-phase35-*'
+      - '.github/workflows/d1-phase35-opening-anchor-offline.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  opening-anchor-technical-not-historic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Fictional opening first-date and strict kind/rowId parity
+        run: |
+          node --check d1-staging/analysis/phase35-opening-anchor-offline.mjs
+          node tests/check-d1-phase35-opening-anchor-offline.mjs
+      - name: Fictional SQLite actual candidate D1 structure, no real migration
+        run: |
+          python3 tests/check-d1-phase35-opening-sqlite-offline.py
+      - name: Real GAS chronology/confirmation/snapshot regression (offline)
+        run: |
+          node tests/check-stage-ledger-confirm-order-v1651.cjs
+          node tests/check-stage-ledger-single-snapshot-v1694.cjs
+      - name: Authoritative source limits, no remote or live migration
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          code=Path('d1-staging/analysis/phase35-opening-anchor-offline.mjs').read_text()
+          sql=Path('d1-staging/analysis/phase35-opening-anchor-provenance-offline.sql').read_text()
+          assert not any(token in code for token in
+              ['fetch(', 'process.env', 'wrangler', 'D1Database','googleapis','https://'])
+          for token in ['openingAnchorIsActualTransactionDate:false',
+                        'dataImportAuthorized:false',
+                        'productionAuthorized:false',
+                        'kindAndStableIdMappingApproved:false',
+                        'sourceExtraColumnsMappingApproved:false',
+                        'noFixedRetention:true',
+                        'automaticDelete:false']:
+              assert token in code,token
+          assert 'source_opening_date_observed=0' in sql
+          assert 'NOT an executable Cloudflare D1 schema migration' in sql
+          print('PHASE35_NONLIVE_TECHNICAL_ANCHOR_PASS')
+          PY

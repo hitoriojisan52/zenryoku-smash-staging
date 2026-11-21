@@ -1,3 +1,5 @@
+> **【第35工程で繰越基準日Aは正式承認済み・本書のA/B回答待ちは終了】** 元2行目のopeningは**最初の実収支日と同じ日を技術基準日**とし、同日ではkind=openingを最初に並べる。元繰越発生日の史実を捏造しない。実データ移送/本番反映未承認。[最新確定仕様](D1_APPROVED_TECHNICAL_OPENING_ANCHOR_POLICY.md)／[Phase35設計/次に確認する元B/I保存方式](D1_PHASE35_OPENING_AND_LEGACY_EXTRA_FIELDS_PREFLIGHT.md)。以下のA/Bは当時の検討履歴。
+
 # 第34工程：旧G保持・全日程非公開移送・管理者明示公開の設計と次の繰越日付判断
 
 作成日：2026/11/22。開始時main `7ac8ab3b5e13e83a33fba3c36de52682c590e56b`。参照：[README](../README.md)、[ACTIVE_TASK](ACTIVE_TASK.md)、[DEVELOPMENT_CONTINUITY_POLICY](DEVELOPMENT_CONTINUITY_POLICY.md)、[SPEC_PRIORITY_POLICY](SPEC_PRIORITY_POLICY.md)、[SESSION_HANDOFF](SESSION_HANDOFF.md)第135–136節、[DEPLOYMENT_AND_USER_ACTIONS](DEPLOYMENT_AND_USER_ACTIONS.md)、[2シート正本](D1_APPROVED_TWO_SHEET_CUTOVER_POLICY.md)、[第33工程の元G実測](D1_PHASE33_EFFECTIVE_ROWS_AND_SCHEDULE_FLAG_PREFLIGHT.md)。GitHub main・未統合PR #42/#96/#100/#102・Issue #205・最新Actions/Pagesを確認。
