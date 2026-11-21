@@ -1,3 +1,5 @@
+> **【第34工程でG列の判断Aは確定（2026/11/22）】** 元G`参加者一覧作成`は出典属性として不変保存、D1`enabled`は移行直後**全件false**、正式開始時に有効管理者が個別確認して公開。元Gがtrueでも自動公開しない。本書末尾のA/Bは**過去の選択肢**であり再質問しない。[最新確定仕様](D1_APPROVED_SCHEDULE_G_MANUAL_PUBLISH_POLICY.md)／[第34工程・次のopening日付の判断](D1_PHASE34_SCHEDULE_G_AND_OPENING_DATE_PREFLIGHT.md)。
+
 # D1第33工程 — 元2シートの実効値行識別・会計残高チェーン・日程G列の次の業務判断
 
 作成：2026/11/22。開始時main `14725d3ad9ed67b36e9ebac7589959c4a5863f4c`。本書は[最新2シート限定の承認](D1_APPROVED_TWO_SHEET_CUTOVER_POLICY.md)、[第32工程変換設計](D1_PHASE32_TWO_SHEET_TRANSFORM_PREFLIGHT.md)、[仕様優先順位](SPEC_PRIORITY_POLICY.md)、[Issue #205](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/205)に従う。旧Googleフォーム回答・旧GAS全般・21タブ架空fixtureから実業務レコードを移してはならない。
