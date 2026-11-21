@@ -1564,3 +1564,10 @@
 - 新ブランチ `feature/d1-phase41-isolated-native-e2e-20261122` に専用実験Worker adapter・ライフサイクルガード・PR offline/main push remote CIを保存。環境/DB/Workerの同定、完全架空HMAC LINE相当署名＋独立秘密鍵による二重防御、実native batchとCAS、audit/結果不明照合、full export/別新DBへのrestore、一時資源のUUID/owner確認削除を計画。[詳細](D1_PHASE41_ISOLATED_REAL_E2E.md)。
 - **未証明**：Cloudflare新DB作成・実配備・実認証・全E2E・復元・cleanup・PR CI・main統合。確定/成功扱い禁止。次はPR offline CIを確かめてからmain反映による新規資源実検証の実ログを確認する。
 - 境界：旧Googleデータの移行0、47 GAS_ONLY、元Cloudflare D1とWorker不変、実LINE本人・実会計・本番はユーザー別承認。今回のCLIは隔離した一時作成物だけへの書込みを許容。
+
+
+## 152. 第41工程: 初回Cloudflare native jobの所有権段階停止（2026/11/22）
+
+- [PR #231](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/231) の新規架空・隔離D1/Worker検証候補はPR offline CI success後main `c4fbbbac74633758c542c6abd10875f1b104b75b`にsquash統合。
+- [remote #44952451711](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44952451711): offline successful; Cloudflare 実job **failed** at `WORKER_OWNERSHIP_PREFLIGHT` (log `PHASE41_SAFE_STAGE_FAILURE`)。元2DBのread-only照合は通過したが、新DBを作成する前で停止。初期admin/opening/lookup、export/restore、Worker deployの実結果は未実施、完了扱い禁止。
+- 次のbranch `fix/d1-phase41-owner-preflight-diagnostic-20261122`：Cloudflare worker GETのHTTPステータス数字のみ非機密ログへ追加しstatus 200/403/404等を切り分ける。Workerが既存なら停止（上書き不可）、権限不足なら停止。検証用mainに安全な診断をマージできた場合だけ再検証し、成功/残件をIssue #227/ACTIVE_TASKへ記録。

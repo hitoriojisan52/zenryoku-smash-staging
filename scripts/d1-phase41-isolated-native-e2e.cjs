@@ -85,7 +85,11 @@ async function cf(method,endpoint,token,body,okCodes=[200,201,204]){
       ...(body?{'content-type':'application/json'}:{})},
     ...(body?{body:JSON.stringify(body)}:{})
   });
-  assert.ok(okCodes.includes(res.status),'REMOTE_HTTP_STATUS');
+  if(!okCodes.includes(res.status)){
+    // Numeric status only; never log authorization, body, SQL or Cloudflare URLs.
+    if(workerAllowed)console.log('PHASE41_WORKER_READ_HTTP_STATUS: '+res.status);
+    throw Error('REMOTE_HTTP_STATUS');
+  }
   if(workerAllowed)return {status:res.status,body:res.status===200?await res.text():''};
   if(method==='DELETE'&&res.status===204)return {success:true};
   let obj;try{obj=await res.json()}catch{}
@@ -251,7 +255,9 @@ async function run(e=process.env){
   try{
     await checkOld(token,cfg.baseId);
     phase='WORKER_OWNERSHIP_PREFLIGHT';
-    assert.equal((await workerCheck(workerToken,cfg.worker)).status,404,'WORKER_EXISTS');
+    const ownership=await workerCheck(workerToken,cfg.worker);
+    console.log('PHASE41_WORKER_OWNERSHIP_PREFLIGHT: '+(ownership.status===404?'not_present':ownership.status===200?'unexpected_existing':'blocked'));
+    assert.equal(ownership.status,404,'WORKER_EXISTS');
     phase='FRESH_DB_CREATE';
     db=await createDb(token,cfg.db);
     await dbDetail(token,db,cfg.db);
