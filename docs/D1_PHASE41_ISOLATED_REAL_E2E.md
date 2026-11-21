@@ -41,3 +41,10 @@ Cloudflare公式 [Workers Secrets](https://developers.cloudflare.com/workers/con
 - 新専用Worker作成とGitHub Environment `d1-staging` の `D1_PHASE41_WORKER_STAGE_API_TOKEN` および `D1_PHASE41_WORKER_DEPLOY_ENABLED=true` の設定完了を、ユーザーから報告として受領。Secretそのもの／Worker側権限や実状態の直接読取を確認したものではない。
 - 基準main `101a35ed1f7121f7a8b4f4e230a6aaaf76c99a23`。今回の文書限定PRをCI合格後にmainへ統合することで、本ファイルの変更を含む `push main` イベントから既存の `d1-phase41-isolated-native-e2e.yml` がトリガーされる。PRではremoteを実行しない。
 - **成功の必要証拠**: GitHub Actions実runnerが専用Worker/元2D1所有権、秘密値残存0を確認し、架空Phase39/41 native、監査とCAS、export/restore、Worker disabled+5 Secret null purge、2つの新D1 UUID確認削除、元2D1 postcheckを全て完了。前段停止・途中cleanup失敗はNo-Goとし、live合格とみなさない。既存Worker/実ユーザー/本番・旧Google移行は禁止のまま。
+
+
+## 2026/11/22：専用Worker Secret cleanupの実測と新しい必須ゲート
+
+- 検証main `010a2d38e758ad24c372cd715e3b1f491e51948a` の[実Cloudflare #44955019207](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44955019207)は専用Worker/新DB作成まで進んだが `HTTP_REAL_NATIVE_E2E` で停止、元native cleanupも失敗。新D11件の削除ログあり、Phase39/41およびexport/restore成功とは判定しない。
+- 既存47 API等を一切使わない独立緊急Worker復旧[PR #238](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/238)・[live #44955367034](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44955367034) では、無効化+JSON null deployは成功したが**Secretが5件残った**。追加の `wrangler secret bulk` により0件となり、専用Workerのdisabledソースを再取得して成功を確認。
+- これを元native試験の必須後片付けへ反映。必ずdisabled deploy後にSecret名一覧を確認して、既知5件だけなら追加bulk null削除を実施。最終0件とdisabled Worker実コードをGET照合する。原因切り分けの実HTTPログは**合成リクエストのケース番号＋HTTP数字だけ**に限定し、本文・URL・認証ヘッダ・実利用者を記録しない。再試行の成功可否は新runの実ログで判定。
