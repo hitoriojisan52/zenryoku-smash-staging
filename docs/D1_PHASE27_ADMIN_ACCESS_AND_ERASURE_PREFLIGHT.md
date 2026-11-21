@@ -39,3 +39,12 @@ Google Drive上の「全力☆スマッシュ 個人情報の取り扱いおよ�
 ## 完了・未完了（CI/反映）
 
 この文章の作成時点でPR、CI、Pages、Worker Buildsは未確認。結果を実測後に引き継ぎへ追記する。**実Google原本の編集・コピー、Cloudflare D1実SQL・実PII、GAS/Worker/LINE/LIFF、本番変更を実施済みと記述しない**。
+
+
+## 第27工程PR/CI/main/Pages/Worker Buildsの実測（2026/11/22）
+
+[PR #195](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/195)を検証用main `5eeee96a27aeca8e6edae1b0155c8e1c9d064460` にsquash統合。
+
+- PR [Phase27 #44924168969](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44924168969)、[schema #44924168917](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44924168917)、[spec #44924168961](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44924168961)、[Phase21 #44924168902](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44924168902) **全success**。
+- main [Phase27 #44924242866](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44924242866)、[Phase21 #44924242897](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44924242897) **success**。[GitHub Pages #44924242414](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44924242414) **build/deploy/report-build-status全成功**。[既存Cloudflare Worker Builds](https://dash.cloudflare.com/5817f07a73dbb56011012074ce1b11c5/workers/services/view/zenryoku-smash-staging-api/production/builds/b36f7c54-9a83-4afe-8461-a738771d6869)は**completed/success**を実測。
+- 今回の変更はGitHubの設計資料と架空のローカルSQLite/JSテストだけ。実Google行/同意回答個票は読取/コピー/移送なし（同意シートのA1:L1見出しのみREAD ONLY）、Cloudflare実D1 SQLや実PII・GAS/Worker業務ソース・LINE/LIFF・本番反映は**未実施**。**管理者だけ閲覧の設計は正式承認済み**、本人削除・訂正申出の例外フローA/Bと保存期間・原本同意は未決定。
