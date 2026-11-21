@@ -8,9 +8,9 @@
 - **変更点**：直前の第31工程の「会員/登録/集金等の旧入力を継承」の広い候補は最新指示により取り消し。旧Googleフォーム参加連絡導線は正式開始時に廃止。**固定保存期限は全データで設定せず**、容量/業務制約が生じた際に棚卸し・判断。期限/容量の自動削除禁止。
 - **検証環境**：ユーザーが**架空テストデータ/テストユーザーの使用を許可**。本番の実会員を架空ユーザーとして扱わず、本番切替時は混入防止・初期管理者の本人認証/新規登録・復旧を別ゲートで検証。
 - **対象2タブのREAD ONLY現物確認**：元`全体収支管理表`は1行目A:I、式で他タブを参照/残高Fの前行繰越。元`練習日程マスタ`は2行目A:G、C時間帯、D時間、G参加者一覧作成。旧架空21タブD1`ledger_rows`/`practices`の列と1:1でないため変換規則・金額/確定順・ID/kind/enabledの欠損を精査、**本番は不整合で停止**。[変換設計](D1_PHASE32_TWO_SHEET_TRANSFORM_PREFLIGHT.md)。
-- **作業対象**：元main `12d3d795ad1a945a8d369e2ecde02b2c17ef78f2`、ブランチ `feature/d1-phase31-revised-gas-input-scope-no-expiry-20261122`、[PR #206](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/206) **統合前に今回の明確化を反映**。以前の「Phase31で広く旧GASを移す」架空分類は**SUPERSEDEDとして常に拒否**、Phase32の2タブ限定ガードと候補SQLへの架空変換試験を優先。
+- **作業実績**：元main `12d3d795ad1a945a8d369e2ecde02b2c17ef78f2` からブランチ `feature/d1-phase31-revised-gas-input-scope-no-expiry-20261122` を作成し、[PR #206](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/206) を**6種類のCI成功後**に検証用main `c38496ffbb8e98748f70749ee3338461c5b5dcdb` へ統合済み。以前の広い旧GAS入力分類は常時拒否のSUPERSEDED、Phase32だけが2タブ限定の設計判定。
 - **次のタスク**：[Issue #205](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/205)を2タブ変換・構造差/確定順と本番切替審査へ更新し、次工程で未確定ID/kind/version/enabled・会計処理規則・初期管理者の新規構築方法を解決。実2シートの全件変換/Cloudflare実D1データ移行・本番反映は**別の事前ユーザー承認**。
-- **PR/CI/デプロイ**：更新した #206 の新CIでPhase31/32、既存D1 schema/READ ONLY/spec/continuity全成功を確認後に検証用mainへ統合。GitHub/Pages/Worker/GAS/D1実機を区別して報告する。
+- **PR/CI/デプロイ**：[PR #206](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/206) は Phase31失効ガード、Phase32 2タブ変換架空SQLite、D1 schema、READ ONLY、spec、continuity **全6 job success**、main Phase31/32/READ ONLY **全success**。mainの[Pages #44931875311](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44931875311) build/deploy/report **全success**。既存Worker Buildsの同SHA結果は[第134節](SESSION_HANDOFF.md)に実測状況を区別。GAS/実Cloudflare D1移行/Google原本変更/LINE実機/本番は**未実施**。
 
 ## 完了済み（観測・変更範囲）
 
