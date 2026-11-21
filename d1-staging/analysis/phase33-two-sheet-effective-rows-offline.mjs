@@ -128,7 +128,7 @@ export function classifyLegacyScheduleRow({rowNumber,effective} = {}) {
   const v = Array.from({length:7},(_,i)=>effective[i]);
   const [when, weekday, timeBand, hours, place, note, listCreation] = v;
   if (blank(when)) {
-    return v.every(blank)
+    return (v.slice(0,6).every(blank) && (blank(v[6]) || v[6]===false))
       ? result('UNUSED_SCHEDULE_ROW', {sourceRow:rowNumber})
       : result('UNDEFINED_SCHEDULE_DATE', {sourceRow:rowNumber});
   }
