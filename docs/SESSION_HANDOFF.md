@@ -1448,3 +1448,13 @@
 
 
 **第34工程mainのWorker最終追認（2026/11/22）**：第138節に記録した旧main SHA `2becd102053df5f45c3e7c73340b51ed0d4027b3` の[既存Worker Builds](https://github.com/hitoriojisan52/zenryoku-smash-staging/runs/136938621995)が**completed/success**に変わったことをGitHub check runで確認。GitHub Pages/Phase34/READ ONLYも既述どおりsuccess。**本件がCloudflare実D1への業務データ移行・本番公開・新管理者公開API実装を示すものではない**。
+
+
+## 139. 第35工程：openingの技術的基準日Aを確定し、元B/I列の意味を壊さず次判断へ（2026/11/22）
+
+- **ユーザー明示承認**：元「全力☆スマッシュ 運用管理ツール」`全体収支管理表`の2行目openingには実日付がない。**最初の実収支行と同じ日付をD1上の技術的基準日**とし、同日でもopeningを先頭に処理するA。元の繰越に記録されていた日付/実際の発生日であると誤認させない。**実データ移行・本番反映は明示的に未承認**。旧移行元2シート限定・G真偽別保持で日程全件初期非公開A・全データ固定期限なし/自動削除なしを維持。[確定仕様](D1_APPROVED_TECHNICAL_OPENING_ANCHOR_POLICY.md)／[技術/次の判断](D1_PHASE35_OPENING_AND_LEGACY_EXTRA_FIELDS_PREFLIGHT.md)。
+- **開始状態**：GitHub main`4d9f627503b413c3b64a7c368abd9a73ddefd275`、未統合旧PR #42/#96/#100/#102、Issue #205、直近Pages/Worker成功。README/ACTIVE_TASK/DEVELOPMENT_CONTINUITY_POLICY/SPEC_PRIORITY_POLICY/SESSION_HANDOFF§137-138/DEPLOYMENT_AND_USER_ACTIONSと元GAS`ledgerChronologyCompare_`/`balanceRecalc_`、D1候補`ledger_rows`16列、既存Phase33/34架空テストを照合。GASは日付→kind（opening,practice,reimbursement,other）→rowId順、openingは非負整数・1行のみ・元後続確定残高を保護する。
+- **実Google READ ONLYの追加確認**：メタデータから指定元スプレッドシート・2シートを再確認。**`全体収支管理表!A1:I11`**の実効値の**型のみを確認**。B`開催時間(h)`は数値/テキスト混在、I`現金確認`にはテキスト値を持つ日付行が存在する。元H`確認済`のboolやD1`cash_audits`の金種別集計と同じと**断定しない**。個人/金額/日付・セル生値や実IDをGitHubへ記録しない。旧2行目Aは非日付の繰越ラベル。
+- **第35工程設計**：`phase35-opening-anchor-offline.mjs`が第33工程の架空分類結果から2行目のopening/最初の有効日付付き会計行を特定、繰越＋源泉D/E/Fの残高チェーン・日付順・欠損/行重複を検算し、**技術日付と元行番号/実日付なしの由来**だけを出力（実金額は出力しない）。別`checkCandidateD1Order`で架空のkind/rowId並べ替え後に元物理行順が崩れる場合は停止。SQLは元opening取引日なし、日付導出根拠と元行を**immutable provenance**として格納する候補案で、SQLite :memory:だけ。元D1 business skeletonに架空4行を配置し、同日openingが先、負残高許容、source行ごとの残金同値、他テーブルの旧会員/出欠/集金コピーなしを試験。**実D1`migrations`/Cloudflare/Worker/GASは改修なし**。
+- **未決定・次ユーザー確認**：元B`開催時間(h)`とI`現金確認`の保存/運用先。A（推奨）元行番号別の出典用別領域に元の型・値を保存、今の会計/現金確認業務へ自動連動しない／B D1会計業務テーブルへ列とUI・権限・操作規則も伴って統合する。**元2シート内の情報を捨てず**、元IテキストをH確認済フラグへ無断変換しない。移行元を2シート以外へ広げず、G仕様・固定期限なし・本番別承認は変更しない。
+- **第35工程PR/CI/配信**は本節作成時点では未確認。実測後に保存状況を追記。元kind/安定rowId/version、実行時の元Google凍結/残高照合、後続確定残高/初期管理者、実Cloudflare D1移行、LIFF/LINE実機は未完了。前提を無断で補って完了と報告しない。
