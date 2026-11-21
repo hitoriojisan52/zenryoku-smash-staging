@@ -1,3 +1,11 @@
+## 第40工程：独立D1の架空データ限定バックアップ・復元・排他実接続（2026/11/22・Issue #219）
+
+- **起点**：検証用main `ec58d5aa9d830fdea55ab6cbebc4c8fac63cc231`、ブランチ `feature/d1-phase40-synthetic-backup-restore-20261122`。Phase39のPR #221、文書整理PR #222の統合済み状態から継続。既存未統合PR #42/#96/#100/#102を無断統合しない。
+- **新規差分**：[第40工程の手順・停止条件](D1_PHASE40_STAGING_RESTORE_VALIDATION.md)、`scripts/d1-phase40-backup-restore.cjs`、`.github/workflows/d1-phase40-backup-restore.yml`。架空の2行だけを専用D1 fixtureの独立probe表に保管、remote単一表export、今回新設する一時D1だけにimportして元行の完全一致、CAS 1勝1敗、失敗REST batch rollbackを検証、一時D1はUUID/名前を再照合して削除する。PR上ではofflineのみ、Cloudflare環境には接続しない。
+- **安全方針**：旧Google Sheets/旧フォーム/旧検証シートのデータ移行は0件。元`zenryoku-smash-staging-d1`の20表0行・既存架空fixtureを実行前後に確認し、現行業務47 API GAS_ONLY、既存Worker/LIFF/GAS/本番/実管理者/初期残高/Secrets・設定に触らない。Phase38/39 SQLは非適用候補のまま。
+- **検証状態**：第40工程PR・CI・main統合・remote D1・復元・native Worker再試験は**現時点未確認/未実施**。PR CIと実Cloudflare実測結果を区別して後続で更新。実データ・本番反映は別の事前承認制。
+- **次作業**：PR作成→オフラインCIと会計/認可/試合回帰の実測→必要な修正→検証用main統合後のみ実D1専用検証のCloudflareログを確認→独立Worker native binding/CAS再実測→Issue #219に記録。欠陥・資格情報不備・対象不一致時は停止し、復元成功と報告しない。
+
 ## 第39工程：初期管理者・初期openingのD1 API候補（2026/11/22・Issue #219）
 
 - **基準**：最新main `a1f2d18e7f6dda659a0b8c41b5fb7dbe52ff1803`。作業ブランチ `feature/d1-phase39-initial-setup-offline-20261122`。旧Sheets/フォーム/検証台帳の移行0件、新アプリの確定業務のみを基準。[Phase39設計・検証記録](D1_PHASE39_SETUP_API.md)。
