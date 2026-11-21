@@ -1,11 +1,11 @@
-## 第38工程（2026/11/22）作業ブランチで保存中：新アプリ中心のD1候補SQL・47 API棚卸し
+## 第38工程の検証済み最終チェックポイント（2026/11/22）：新アプリ中心D1候補設計を検証用mainに統合
 
 - **最優先確定**：旧Google Sheets/フォーム/旧13・2・3シート/検証21シートのレコードはD1へ**1件も移さない**。公開前に新アプリ画面から本人/初期残高/日程/収支を新規登録する。旧列・数式・技術opening日付のパリティ/保持待ちはすべて廃止。[確定仕様](D1_APPROVED_FRESH_START_APP_NATIVE_POLICY.md)。
 - **基準main**：開始SHA 03bdcb88e1a3e458460aa05388178c6f9d83ba8a、作業ブランチ feature/d1-phase38-app-native-schema-review-20261122、Issue [#215](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/215)。未統合 PR #42/#96/#100/#102 は現時点で開いたまま、内容を勝手に採用しない。
 - **保存した差分**：[第38工程設計書](D1_PHASE38_APP_NATIVE_DESIGN.md)／[47経路対応表](../d1-staging/phase38/api-domain-map.json)／[非適用候補SQL](../d1-staging/phase38/app-native-candidate.sql)／架空SQLiteと静的経路テスト／専用PR用CI。現20表は削除/統合せず、app_setup_state、開催日・opening・日程会計の一意性と会計CASE種別順の索引を候補化した。**既存SQL migrationには入れない**。
-- **PR/CI（実測）**：[Draft PR #218](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/218)、候補SQLの追加opening型/非負金額ガードと対応テストを含むコミット 3cce64cc81189a41f303fbfd14f6fd30311ea133 のPR CI **4件全てsuccess**： [phase38 offline #44941375752](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44941375752)、[D1 schema #44941375823](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44941375823)、[仕様 #44941375806](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44941375806)、[継続 #44941375858](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44941375858)。**この記録を加える後続コミットのCIは別途再確認する**。CI成功は実D1/実LINEの確認ではない。
+- **PR/CI（最終実測）**：[PR #218](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/218) を最終head `b4f555a35a54e622643e800cb4911d051720297e` の **PR CI 4/4 success**（[phase38 offline #44941456400](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44941456400)、[D1 schema #44941456331](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44941456331)、[仕様 #44941456350](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44941456350)、[継続 #44941456348](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44941456348)）確認後にsquash統合。検証用main `281b50b135f6e044022afa58803bd4c6845e198c` を再取得して確認。**mainのPages build/deploy/reportと既存Worker Buildsも4/4 completed/success**。候補SQLは migrations 外に置いたため実D1更新はない。実LINE/D1 API E2E・本番は未実施。
 - **変更していないもの**：現行47 APIは全てGAS_ONLY。既存D1実DB/業務データ、GAS/Worker/LIFF/Pages画面、元Google、Secrets、本番は不変更。新D1の本人認証付き初期管理者/opening/日程/会計API、環境分離/バックアップ・実機/性能検証は**次工程以降**。本番はユーザー個別承認必須。
-- **次作業**：PR CIを実測し、候補設計と回帰を修正→保存済みチェックポイント/CI状態を追記。次の第39工程で初期管理者/初期繰越の実D1 APIを、事前承認とセキュリティ・原子性・冪等の確認後に独立PRで実装する。
+- **次作業**：[Issue #219・第39工程](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/219) にて初期管理者・明示的な初期繰越の本人認証付きD1 APIを設計・架空実装する。既存47 GAS_ONLYを切り替えず、本人認証/最終管理者保護/単一操作ID/原子的書込/バックアップを検証。本番・実データ登録には別途事前承認が必要。旧Issue #215は第38工程の実施記録。
 
 ## 第37工程の検証済みチェックポイント（2026/11/22）：新D1「旧Sheet非移行」方針を検証用mainへ保存
 
