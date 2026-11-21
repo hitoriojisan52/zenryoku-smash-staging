@@ -1,3 +1,5 @@
+> **【最新ユーザー判断（2026-11-22・第31工程）が優先】** 新D1移行は旧Googleフォーム試行回答を引き継がず、試運用GAS版の業務入力を引き継ぐ（過去出欠回答は除外）。全データの固定保存期限は設定しない。旧3シートのサンプルは引き続き移行対象外。 [新しい確定仕様](D1_APPROVED_REVISED_TRIAL_MIGRATION_AND_RETENTION_POLICY.md)／[移行差分・安全性](D1_PHASE31_REVISED_MIGRATION_SCOPE_AND_RETENTION.md)。以下は**当時の設計/調査履歴**であり、最新の移行指示や保存期限の判断に使用しない。
+
 # Cloudflare D1 移行基盤（第1工程：検証専用・業務データ移行前）
 
 制定：2026/11/21。対象：`hitoriojisan52/zenryoku-smash-staging`。**本番環境は変更しない**。
