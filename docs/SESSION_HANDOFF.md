@@ -1478,3 +1478,13 @@
 - **開始時GitHub**：main`d5d1943e5d5c9729afbfdf3375427740b237ecd4`、旧オープンDraft [PR #214](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/214)（旧B/H/Iの確認）と旧[Issue #205](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/205)は新方針により**採用しない／閉じる**。旧別PR #42/#96/#100/#102はそのまま保護。新[工程38 Issue #215](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/215)を作成。作業ブランチ`feature/d1-phase37-fresh-start-app-native-policy-20261122`で新確定仕様、README/移行計画/旧優先仕様の撤回案内、ACTIVE_TASKとこのSESSION_HANDOFFを更新。
 - **試験/デプロイ状態**：工程37はドキュメント改定だけ。実Cloudflare D1スキーマ変更・データ書込、GAS/Worker/LIFF/Pages業務コード、Google原本、本番、実機の新規検証は**未実施**。PR CIは作成後に実測・記録し、main統合・環境反映を実施した場合は個別区別して記録。**本番反映はユーザーの事前承認必須**。
 - **新しいチャットの開始**：最初にGitHub最新main、未統合PR/Issue、[ACTIVE_TASK](ACTIVE_TASK.md)、[新確定D1方針](D1_APPROVED_FRESH_START_APP_NATIVE_POLICY.md)を確認する。**旧13シートの現物・過去のデータ移送仕様は最早入力基準としない**。工程38は新アプリ47 API/画面のデータ操作とD1 20表の最適化レビュー/新規登録初期化の設計から再開する。
+
+
+## 142. 第38工程：47 API・20表を現行新アプリから再評価した保存済み設計（2026/11/22）
+
+- **基準**：着手main 03bdcb88e1a3e458460aa05388178c6f9d83ba8a、Issue #215、ブランチ feature/d1-phase38-app-native-schema-review-20261122。未統合PR #42/#96/#100/#102は保護。旧13シート版、旧2シート、旧フォーム、検証21シート等のデータは**一切取り込まず、現物照合も行っていない**。最優先は D1_APPROVED_FRESH_START_APP_NATIVE_POLICY.md。
+- **棚卸し**：main Workerの47 APIを 10本人/権限・5出欠・5集金・6会計・3日程・7ビジター・11試合 に分類。d1-staging/phase38/api-domain-map.jsonへ全path/operationと20候補表を対応付け、すべてGAS_ONLY、cutoverApproved=falseのまま。overviewの読取時収支生成、日程公開と収支行生成、本人LINE、当番/管理者、試合版SHA、領収書外部ファイル等の要件を明示した。
+- **20表の評価**：全20表を現行新アプリに対応づけて暫定維持。新規 app_setup_state、日程の日付一意・単一opening・P-日程行一意の制約、GASの種別順位と一致する式索引、出欠本人/申請/訪問者/試合版の索引を候補化。既存実D1への破壊的変更を防ぐため候補SQLを d1-staging/phase38/app-native-candidate.sql へ置き、migrations/へ追加していない。
+- **安全な初期登録の次工程境界**：初期管理者はLINE本人idToken検証＋サーバー限定一度限りの権限確認が必要で、申請者の自己昇格は禁止。初期opening金額/基準日は新アプリ管理者が明示し、推定0円・旧行日付を使わない。アプリからの日程作成は非公開、公開時に固定P-ID収支を一回だけ作成。CAS/operationId/監査/残高/確定順を同じ原子境界で実装する。初期管理者・会計・日程API本体は**未実装**。
+- **作成済みチェックと限界**：tests/check-d1-phase38-app-native-sqlite.py、tests/check-d1-phase38-route-contract.cjs、.github/workflows/d1-phase38-app-native.ymlを保存。架空SQLite・静的ソース解析と既存会計/日程/退会/試合回帰をPR CIで走らせる。CIの実測状態とPR番号は後続の確認結果で別途追記し、実Workerの認証、実D1 SQL書込、LINE実機/性能、バックアップ復元の完了とはみなさない。
+- **環境**：既存GAS/Worker/LIFF/Pages/実D1/実Google/Secrets/本番は不変更。本番事前承認制。詳細は D1_PHASE38_APP_NATIVE_DESIGN.md と ACTIVE_TASK.md。次はPR上のCI確認、必要なら修正、チェックポイントを確定し、第39工程で一段ずつ初期化APIを検討する。
