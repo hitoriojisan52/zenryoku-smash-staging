@@ -1556,3 +1556,11 @@
 - [PR #229](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/229) の最終head `bd1e631296353dd26f442c964ac3ce98afc61b12`。専用Phase41照合テスト [run #44951218321](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44951218321)、D1 schema [#44951218309](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44951218309)、仕様 [#44951218343](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44951218343)、継続 [#44951218315](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44951218315) が全てcompleted/success、検証用main `780d2d989527142b8f86b7284a099259e5bb3cd4` にsquash統合して同SHAを再取得確認。
 - 処理結果照合は権限と監査対象が一致した過去のcommitのみ成功、初期admin未作成でも本人+固定sub+元セットアップ鍵が正しければ未確認=202。監査欠落/通信不明を成功や失敗として断定せず、同一operationIdの照合・状況調査とする。独立read-only候補のままで、**現行Workerや実Cloudflare D1には未配備・未接続**。オンラインなPhase39本体とは未連携。
 - 残件は[Issue #227](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/227)：新設破棄可能な空D1＋専用Workerにのみ候補SQL/Phase39 write/Phase41 inquiryを配線し、本人認証のモックが公開バイパスにならない厳格な隔離、CAS/監査故障/復元/元2DB維持を架空実験する。旧Sheets全データ移行0、本番反映/実本人/実開始残高は承認なし。47 GAS_ONLYと他PR #42/#96/#100/#102を維持。
+
+
+## 151. 第41工程第2小タスク：専用新規空D1/Workerの実験候補（2026/11/22・PR前checkpoint）
+
+- 基準main `e63c479bc4bafbaa015d93a92c0d38855bcc4b66`。PR #229/#230統合後にIssue #219/#227を照合、未統合 #42/#96/#100/#102を保護。
+- 新ブランチ `feature/d1-phase41-isolated-native-e2e-20261122` に専用実験Worker adapter・ライフサイクルガード・PR offline/main push remote CIを保存。環境/DB/Workerの同定、完全架空HMAC LINE相当署名＋独立秘密鍵による二重防御、実native batchとCAS、audit/結果不明照合、full export/別新DBへのrestore、一時資源のUUID/owner確認削除を計画。[詳細](D1_PHASE41_ISOLATED_REAL_E2E.md)。
+- **未証明**：Cloudflare新DB作成・実配備・実認証・全E2E・復元・cleanup・PR CI・main統合。確定/成功扱い禁止。次はPR offline CIを確かめてからmain反映による新規資源実検証の実ログを確認する。
+- 境界：旧Googleデータの移行0、47 GAS_ONLY、元Cloudflare D1とWorker不変、実LINE本人・実会計・本番はユーザー別承認。今回のCLIは隔離した一時作成物だけへの書込みを許容。
