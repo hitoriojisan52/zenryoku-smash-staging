@@ -66,3 +66,8 @@
 - PR [Phase26 #44917139998](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44917139998)、[schema #44917139912](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44917139912)、[spec #44917139971](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44917139971)、[Phase21 #44917139922](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44917139922) **すべてsuccess**。
 - main [Phase26 #44917199528](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44917199528)、[Phase21 #44917199558](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44917199558) **success**。[Pages #44917199035](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44917199035) build/deploy/report-build-status job全success。[既存Worker Builds](https://dash.cloudflare.com/5817f07a73dbb56011012074ce1b11c5/workers/services/view/zenryoku-smash-staging-api/production/builds/dcc08c49-4f59-4863-ad12-44fac8e32d2e)もGitHub check run **completed/success**。
 - **実データ移行・Cloudflare実SQL適用・D1行数新規検査・既存GASの再デプロイ・LINE実機/本番切替は未実施**。Google原本/旧3シートbk/Worker業務API/47 GAS_ONLY API/本番設定の今回の変更なし。Aの履歴保存設計は確定、閲覧ロールA/Bと個人情報の実移送は別途事前承認が必要。
+
+
+## 第27工程の確定変更（2026/11/22）：閲覧ロールAが正式承認
+
+上記の暫定「管理者のみ／管理者＋当番」選択は、ユーザーが**A 管理者のみ閲覧可能**を明示承認したため**判断済み**。一般と当番の閲覧は不可。過去のA/B提示は履歴記録であり、最新版は[管理者のみの確定仕様](D1_APPROVED_FORM_HISTORY_ADMIN_ONLY_POLICY.md)に従う。実データ移送・閲覧API公開・本番反映は引き続き明示的に未承認。次の判断は[本人削除・訂正申出への例外フロー](D1_PHASE27_ADMIN_ACCESS_AND_ERASURE_PREFLIGHT.md)であり、閲覧ロールの再確認は不要。
