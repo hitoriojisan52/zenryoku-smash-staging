@@ -108,11 +108,11 @@ def test_participation_guest_finance(path):
            modify("edit"),"P64-DENY-SPONSOR-00001"),"not the sponsor")
     original=p62.ledger_rows(db)
     db.execute("INSERT INTO p64_payment VALUES(?,?,1)",(PR,PV))
-    db.execute("UPDATE p62_ledger SET income_yen=1000,version=version+1 WHERE row_id=?",
+    db.execute("UPDATE p62_ledger SET income_yen=900,version=version+1 WHERE row_id=?",
                ("P-"+PR,))
     p62.recalc(db,original)
     assert db.execute("SELECT income_yen FROM p62_ledger WHERE row_id=?",
-                      ("P-"+PR,)).fetchone()==(1000,)
+                      ("P-"+PR,)).fetchone()==(900,)
     assert p64.mutate(db,MEMBER,member,"visitor.modify",
        modify("edit",attending=False),"P64-SPONSOR-EDIT-00001")["version"]==2
     assert db.execute("SELECT COUNT(*) FROM p64_payment WHERE participant_id=?",(PV,)).fetchone()==(0,)
