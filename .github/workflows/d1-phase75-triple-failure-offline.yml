@@ -1,0 +1,44 @@
+name: D1 Phase75 triple fake-store incident recovery No-Go (OFFLINE ONLY)
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'd1-staging/phase75/**'
+      - 'tests/check-d1-phase75-*'
+      - 'docs/D1_PHASE75_TRIPLE_FAILURE_NO_GO_OFFLINE.md'
+      - '.github/workflows/d1-phase75-triple-failure-offline.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  synthetic-third-db-worm-and-restore:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - name: Phase75 three-system composite restore, missing Drive and immutable claims
+        run: |
+          python3 -m py_compile d1-staging/phase75/fictional_composite_recovery_no_go.py tests/check-d1-phase75-composite-failure-no-go-offline.py
+          python3 tests/check-d1-phase75-composite-failure-no-go-offline.py
+          python3 tests/check-d1-phase74-worm-restore-offline.py
+      - name: Phase73 through Phase59 audit, receipts, member and ledger protections
+        run: |
+          python3 tests/check-d1-phase73-review-hmac-chain-offline.py
+          python3 tests/check-d1-phase72-admin-review-audit-offline.py
+          python3 tests/check-d1-phase71-admin-receipt-audit-offline.py
+          python3 tests/check-d1-phase70-upload-cas-delete-race-offline.py
+          python3 tests/check-d1-phase69-stable-anchor-archive-offline.py
+          python3 tests/check-d1-phase68-receipt-intent-readonly-offline.py
+          python3 tests/check-d1-phase67-approved-a-receipt-archive-offline.py
+          python3 tests/check-d1-phase65-schedule-delete-offline.py
+          python3 tests/check-d1-phase64-participation-visitor-offline.py
+          python3 tests/check-d1-phase63-drive-saga-offline.py
+          python3 tests/check-d1-phase62-schedule-receipt-offline.py
+          python3 tests/check-d1-phase61-approved-fence-privacy-offline.py
+          python3 tests/check-d1-phase60-money-crossguards-offline.py
+          python3 tests/check-d1-phase59-ledger-confirm-atomic-offline.py
+      - name: 47 GAS_ONLY routes and finance confirmation/withdrawal
+        run: |
+          node tests/check-d1-phase38-route-contract.cjs
+          node tests/check-stage-ledger-confirm-order-v1651.cjs
+          node tests/check-stage-withdraw-rejoin-v1653.cjs
