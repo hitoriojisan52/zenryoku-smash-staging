@@ -1,3 +1,11 @@
+## 第42工程：ユーザーの専用LIFF ID受領・Worker実接続前のREAD ONLY照合（2026/11/22）
+
+- **入力・承認済み**：ユーザーがLINE Login検証専用の公開LIFF ID `2012602642-R0wz2VVM` を報告。運用管理用 `2012602642-XBSkXduO` とchannel部分一致。限定承認は実LINE idTokenの独立本人検証のみ、実管理者/opening/D1業務書込/本番は未承認。Endpoint `https://hitoriojisan52.github.io/zenryoku-smash-staging/p42-line-auth-probe.html` と `openid` はLINE管理画面から独立再読取できていない。
+- **基準GitHub**：検証main `98917872cb860de03d2ebc5fabec2e53bd9993f3`、引継ぎ§170、Issue #219/#227 open、未統合PR #42/#96/#100/#102保護。前回PR #250/#251はCI・Pages成功、Phase42 Worker有効化は**0回**（`P42_NOT_ACTIVATED`）。
+- **作業ブランチ**：`feat/d1-phase42-line-readonly-preflight-20261122`。公開configに新LIFF IDと**推定の専用Worker URL** `https://zenryoku-smash-d1-phase41-setup-worker-stage.hitori-ojisan-52.workers.dev` を設定するが `mode:'preflight'` とし、ユーザー画面の検証ボタンは無効。GitHub ActionsはREAD ONLY Worker script GET/owner marker/disabled/Secrets0・公開Worker GET 503とmarkerを照合してから、**配備せず終了**する安全ゲートを追加。[Phase42計画](D1_PHASE42_READONLY_LINE_PILOT.md)。URLは実接続成功まで未確認。
+- **次**：PR/オフラインCI確認→検証mainに統合→main preflight Actions実ログ確認。**すべて合格のときだけ**、別PRで `mode:'active'` にして一時Worker有効化（実D1 binding/業務APIなし、最大1時間）→本人の手動ボタン1回を実機確認→別PRで `mode:'cleanup'`・Secret0まで実測。実LINE結果/自動復旧を先取り報告しない。失敗したらNo-Go・元worker/既存2 D1/GAS/47 GAS_ONLY/本番保護。
+- **残件**：実LINE認証結果・LIFF本機、OIDC nonce/sessionの完全確認、携帯/ISP物理回線断、長期暗号化バックアップRPO/RTO。旧Sheets/フォーム移行は禁止、実本番/実業務書込みは別事前承認。
+
 ## 第42工程・限定実LINE認証の準備PR/オフラインCI/Pages成功、専用LIFF登録待ち（2026/11/22）
 
 - **確定main**：`3bcb2913381eb049715b3c9675261edabc485351`。[PR #250](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/250)はPhase42/仕様/継続/スキーマ**4/4 PR CI成功後squash統合**。Phase42初回CIはテスト正規表現構文不正、次回は無効設定とactive設定の静的期待値混同で**2回failure**、修正`c9ec13e17f2b979d5a188a87bfe7b6af1bb01cb9`の[Phase42オフライン #44965647244の後続実行](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/250/checks)で全系成功。架空本人・LINE verify応答・チャレンジ署名90秒、時間失効、CORS、D1アクセス0、Phase39/41/会計/退会/試合、47 GAS_ONLYが実ログPASS。
