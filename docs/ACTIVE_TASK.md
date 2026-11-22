@@ -1,8 +1,8 @@
-## 【第51工程・承認済み設計A／架空単一D1実装・CI判定前】（2026/11/22）
+## 【第51工程・承認済みA／架空単一D1原子化・PR CI成功・main統合前】（2026/11/22）
 
 - **基準**：最新main `b74153585cce1581a495c1daf68be9c7c0e57363`／§200、第50工程 PR #289/#290。ユーザーが**設計方針A（新アプリ単一D1内で権限/失効/監査を一元管理）を承認**。[正式記録](D1_APPROVED_SINGLE_D1_AUTHORITY_DESIGN_POLICY.md)。子[Issue #291](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/291)、親 #219/#227 open。ブランチ `feat/d1-phase51-single-db-authz-offline-20261122`。未統合PR #42/#96/#100/#102保護。
 - **新規候補（既存環境非配備）**：[設計preflight](D1_PHASE51_SINGLE_D1_AUTHORITY_ATOMIC_OFFLINE_PREFLIGHT.md)、[未適用SQL](../d1-staging/phase51/single-d1-authority-candidate.sql)＋[パラメータCAS](../d1-staging/phase51/single-d1-review-queries.json)、[架空SQLite FILEテスト](../tests/check-d1-phase51-single-db-offline.py)、[専用OFFLINE Workflow](../.github/workflows/d1-phase51-single-db-offline.yml)。`members`候補への権限変更・物理退会トリガー、fence世代/セッション失効/監査イベントatomic rollback、最後の管理者保護、本人/ケース/epoch/CSRF/期限CASの架空証明を対象。初期管理者bootstrapは未実装。
-- **この時点の証跡区分**：ソースを作業ブランチへ保存、**PR CI・最終検証main・配信は判定前**。Cloudflare実native D1、実BFF/OIDC/ブラウザー/LINE/LIFF/実機/本番は未実施。既存Pages/Workers Buildsの成功だけで本機能を実配備としない。
+- **この時点の証跡区分**：実装と§201を[PR #292](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/292)に保存。[Phase51 #44997872239](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44997872239)、[continuity #44997872285](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44997872285)、[schema #44997872263](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44997872263) **3/3 CI completed/success**（架空単一D1、REPLACE迂回防止、失効/退会/role・監査rollback、8並列、Phase50以前と47 GAS_ONLY/会計/退会/試合）。**最終headのCI再実行・検証main統合は別途確認**。Cloudflare実native D1、実BFF/OIDC/ブラウザー/LINE/LIFF/実機/本番は未実施。既存Pages/Workers Buildsの成功だけで本機能を実配備としない。
 - **絶対保護**：旧Sheets/Form→D1移行0、現47 API GAS_ONLY、既存GAS/業務Worker/元2D1/LINE/LIFF/Pages/本番・既存会計/本人/退会/操作ID/試合の実動作変更0。ユーザーA承認は設計方針のみで、実管理者登録・実opening金額/日付・実LINE認証・業務API切替・本番は別承認。
 - **次**：Issue #291のPR CI、失敗時の安全修正、成功後に検証main統合、ACTIVE_TASK/SESSION_HANDOFF §201/§202へ実測結果保存。次の実接続/管理者委譲/本人再結合は別途ユーザー判断。
 
