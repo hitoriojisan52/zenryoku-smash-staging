@@ -38,11 +38,11 @@ function fixture({failure='',existing=true}={}) {
      const phase=name==='試合操作履歴'?'audit-append':'session-append';
      calls.push(phase);check(phase);tables[name].push(clone(values));return this;
    },
-   getRange(first,col,n,cols){
+   getRange(first,col,n=1,cols=1){
      const phase= name==='試合版管理' ?
        (col===1&&cols===9? 'staging-write': 'ready-write') :
        (col===3&&cols===3?'session-metadata-write':
-        col===2&&cols===undefined?'pointer-write':'unexpected-range');
+        col===2&&cols===1?'pointer-write':'unexpected-range');
      if(!Number.isInteger(first)||first<2||!Number.isInteger(n)||n<1) throw Error('FICTIONAL_RANGE_INVALID');
      return {
        setValues(values) {
