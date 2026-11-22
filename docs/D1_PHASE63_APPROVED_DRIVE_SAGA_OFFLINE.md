@@ -14,7 +14,7 @@
 2. **Drive helper**：信頼済みサーバー補助処理だけが、保持先を承認済み固定親として作成。**D1トランザクションとDrive保存は原子的ではない**。未知結果の自動再POST禁止。作成済かの確認はREAD ONLY調査。
 3. **observe**：サーバーからDrive側を再取得し、親/ACLスナップショット/バイトSHA/形式を照合。クライアントが指定したDrive ID、公開リンク、成功フラグは採用しない。
 4. **finalize**：現在role/session/epoch、未確定/版の再確認後、**単一D1トランザクション内だけで**収支行の参照・版CAS・置換証拠保全・監査をcommit。失敗時のD1参照はrollback。Driveの新規ファイルは残り、管理者のREAD ONLY確認対象。
-5. **download**：本人/当番・親/旧保存先・MIME/size/bytes SHAをサーバーで再照合、公開URLを直接返さない。過去証拠の自動削除はしない。
+5. **download**：本人/当番・現親（既存link-readable）または旧親（既存private）・MIME/size/bytes SHAをサーバーで再照合、公開URLを直接返さない。過去証拠の自動削除はしない。
 6. **reconcile**：管理者専用のREAD ONLY inventoryで参照済み/未参照を判別。**未参照=安全に削除できる、ではない**。自動削除・孤立ファイル再POST/自動リンク復旧は禁止。
 
 ## 架空テスト範囲
