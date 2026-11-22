@@ -1,10 +1,11 @@
-## 【第61工程・実装候補・CI確認中】#319=A #318=B 承認済み権限/退会プライバシー架空回帰（2026/11/22）
+## 【第61工程・CI成功・検証main統合待ち】承認済み #319=A / #318=B（2026/11/22）
 
-- **ユーザーの正式判断**：2026/11/22 に Issue #319 を **A**（有効会員fence＋別途is_admin＋有効チーム/所属）、Issue #318 を **B**（退会中断の追加仮名subject HMACを保持せず、既存履歴ベースの原管理者READ ONLY手動調査）として承認。承認は設計範囲のみ。実D1/LINE/管理者/残高/47 API切替/本番の承認ではない。
-- **起点・保存**：検証用main `f3450446a9d43b1a6648fce929a8367f66b724a0`、[Issue #329](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/329)、[PR #330](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/330)、ブランチ `feat/d1-phase61-approved-fence-withdrawal-minimal-20261122`。親 #219/#227 および保護PR #42/#96/#100/#102は維持。
-- **架空候補**：[Phase61 overlay](../d1-staging/phase61/approved-member-fence-minimal-review-offline.sql) はPhase51管理者限定のfence role triggerを一時SQL内のみ置換し、会員資格/明示失効原因、admin/当番/チーム変更でepoch+session無効、最終管理者、退会歴、新memberId、追加HMACを持たない未解決手動調査を整理。[Phase61回帰](../tests/check-d1-phase61-approved-fence-privacy-offline.py) と [PR-only workflow](../.github/workflows/d1-phase61-approved-fence-offline.yml) を追加。詳細 [Phase61承認仕様](D1_PHASE61_APPROVED_FENCE_MINIMAL_REVIEW.md)。
-- **検証状態**：PR CI/検証main統合/Pages配信の検証は作業中。ローカルSQLite架空テストのみであり実Worker/D1 native/API/LIFF/GASの動作確認ではない。既存47業務API GAS_ONLY、旧Sheets/Form移送禁止、元2 D1/既存本番を一切変更しない。
-- **後続**：同PRのCI/旧回帰が成功してから検証用main統合し、GitHubチェックポイントとIssueを更新。M3業務メタのREAD ONLY精査に着手する。必要な次のユーザー承認が生じればそこで停止。チャット移動は現時点で不要。
+- **確定仕様**：ユーザーは Issue #319 **A**（同一新D1で会員資格fenceと管理者`is_admin`分離、有効当番team+membershipを照合）、Issue #318 **B**（退会中断の追加仮名subject HMACを保存せず既存履歴による元管理者READ ONLY監査）を2026/11/22に明示承認。既存の会計/出欠/試合/LIFF動作を変更する承認ではない。
+- **GitHubチェックポイント**：起点 main `f3450446a9d43b1a6648fce929a8367f66b724a0`、[Issue #329](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/329)、[PR #330](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/330)、branch `feat/d1-phase61-approved-fence-withdrawal-minimal-20261122`。保護PR #42/#96/#100/#102・親Issue #219/#227は維持。
+- **架空SQL/テスト**：[Phase61 overlay](../d1-staging/phase61/approved-member-fence-minimal-review-offline.sql)、[権限・手動審査・再加入の架空回帰](../tests/check-d1-phase61-approved-fence-privacy-offline.py)、[PR-only CI](../.github/workflows/d1-phase61-approved-fence-offline.yml)。管理者降格でfence失効させない、旧session/role/当番変更epoch、明示失効の自動解除拒否、最終admin保護、退会処理中の原adminのみ未解決レビュー/監査rollback、物理削除後の新memberIdを検証。[仕様とNo-Go](D1_PHASE61_APPROVED_FENCE_MINIMAL_REVIEW.md)。
+- **CI証跡**：初回 [#45008484553](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45008484553) は架空再加入fixtureの新member scopeが既存管理者と同一値だったため failure（実データ影響なし）。修正後 head `04384bfd0b45f3bf4887842a594dd50ee81c5a07` の [Phase61 #45008547882](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45008547882)、[D1 schema/47 GAS_ONLY #45008547887](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45008547887)、[開発継続 #45008547885](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45008547885) **3/3 completed/success**。Phase60〜55・現GAS収支順/退会/API契約のPRオフライン回帰success。
+- **配備区分**：架空SQLite検証のみ成功。現47 API GAS_ONLY、旧Sheets/Formデータ移送0。今回の実Cloudflare D1/実Worker新業務API/GAS/実LINE・LIFF/実機/実管理者/実残高/本番は未変更・未検証。検証用main/Pagesの確認は統合後に別記録する。
+- **次**：PR #330をCI確認のうえ検証mainへ統合し、判断済みIssue #318/#319・作業Issue #329を完了扱いにする。第62工程は新アプリ業務メタのREAD ONLY照合と架空整合性試験へ進む。新チャット移動は不要。
 
 ## 【第60工程・最終・ユーザー判断待ち】現GAS集金/当日補正/支出/収支変動の架空原子回帰（2026/11/22）
 
