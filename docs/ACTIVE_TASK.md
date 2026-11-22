@@ -1,3 +1,11 @@
+## 第45工程後続 仕込み済・実native実測はPR/main Actions待ち（2026/11/22）
+
+- **作業ブランチ**：`feat/d1-phase45-native-isolated-bff-20261122`（現段階のコード・安全策は**未検証候補**、main未統合）。主な実装：[一時Worker](../d1-staging/phase45/isolated-native-fictional-bff-worker.mjs)／[native runner](../scripts/d1-phase45-isolated-native-bff.cjs)／[専用Actions](../.github/workflows/d1-phase45-isolated-native-bff.yml)／[検証条件とNo-Go](D1_PHASE45_NATIVE_POST_REST_VERIFICATION.md)。
+- **入口**：最新main `f40c4ebb4940ee4ca6e92f29704a9b78d6a871b2`、§182、[PR #265](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/265)・[#266](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/266)双方統合済。Issue #219/#227 open、保護PR #42/#96/#100/#102は未統合。第45の実REST CAS #44976822134 は**以前の実績**でnative proofではない。
+- **検証予定**：run-ID専用で毎回作る新規Worker＋新規D1＋別新規restore D1、Worker `D1Database.batch()` 5並列claim/complete、session一意違反・監査ABORT rollback、session revoke、架空同一origin HTTP Cookie/CSRF/replay/logout、別DB全行復元、元2 D1不変、Worker/DB 3リソース後片付け。PRではofflineのみ、実Cloudflareはmain push＋既存stage環境の明示gateでのみ起動。**実ログ取得前は成功扱い禁止**。
+- **絶対保護**：旧Sheets/Form/検証用原本→D1移送0、既存47 API GAS_ONLY、現業務Worker/GAS/Pages/LINE/LIFF・元2 D1不変更。実LINE認可nonce、実本人/管理者/実残高・日付、本番公開は別ユーザー事前承認。新Workerは架空HTTP/Identityのみ、LINE交換なし。既存4 PRの内容は改変しない。
+- **次**：PR作成→CI実ログと不具合修正→安全合格後に検証mainへ統合→独立main real runの10マーカー/配信とcleanupを確認→docs/Issueへ実結果を後続checkpoint保存。Worker権限不足・gate false・後片付け不全はNo-Goとして残し、実測済みと混同しない。
+
 ## 第45工程 最初の小工程完了：同一origin BFF契約・独立D1実REST CAS（2026/11/22）
 
 - **検証main**： [PR #265](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/265) はPhase45 4表候補／架空same-origin Cookie・CSRF規約／別接続5並列SQLite CAS・rollback／独立REST試験を検証main `4a2b2ef425a17bab42f86b874236cd450c2c78d7` へsquash統合。独立 [設計とNo-Go](D1_PHASE45_SAME_ORIGIN_ATOMIC_AUTH_PREFLIGHT.md)、[新候補](../d1-staging/phase45/)、[REST runner](../scripts/d1-phase45-remote-cas.cjs)を保存。既存業務Workerへのimport/route、GAS・旧Sheets・LIFF・LINE設定/本番の変更0。
