@@ -56,7 +56,7 @@ def decide(action,version=0,id=VR):
     return {"practiceId":PR,"requestId":id,"action":action,"expectedVersion":version}
 def modify(action,version=1,attending=True,id=VR):
     return {"practiceId":PR,"requestId":id,"action":action,
-       "expectedVersion":version,"expectedParticipantVersion":0,
+       "expectedVersion":version,
        "attending":attending,"name":"架空修正","nameKana":"カクウ",
        "memo":"備考","category":"visitor"}
 def member_submit(attending=True,version=None):
