@@ -80,13 +80,19 @@ export default {async fetch(request,env){
       // Native D1Database.batch: ACK + read event in one transaction.
       // SQL UPDATE's audit trigger is also atomic. A failed trigger aborts batch.
       step='batch_ack';
-      const ack=bindNamed(db,QUERIES.acknowledgeInspection,params);
+      // D1 meta.changes includes the AFTER UPDATE audit-trigger INSERT.
+      // It can be 2 for ONE updated inspection. Only RETURNING row cardinality
+      // proves a single receipt update; never use meta.changes as a winner flag.
+      const ack=bindNamed(db,
+        QUERIES.acknowledgeInspection+' RETURNING inspection_ref',params);
       const check=db.prepare('SELECT COUNT(*) AS n FROM p51_inspection_event WHERE inspection_ref=?')
         .bind(a.inspection_ref);
       const result=await db.batch([ack,check]);
-      const updated=changes(result[0]);
+      const updated=Array.isArray(result[0]?.results)?result[0].results.length:-1;
       const count=Number(result[1]?.results?.[0]?.n||0);
-      return out(updated===1&&count===1?200:409,{changed:updated,event:count});
+      return out(updated===1&&count===1?200:409,{
+        changed:updated,event:count,writeEffects:changes(result[0])
+      });
     }
     if(u.pathname==='/p53/role'){
       step='member_role';
