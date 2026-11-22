@@ -16,7 +16,7 @@ const claims={iss:'https://access.line.me',aud:env.P42_CHANNEL_ID,sub:subject,ex
 const responseData=r=>r.json();
 const request=(path,body,method='POST',headers={})=>new Request(base+path,{
   method,headers:{origin,'content-type':'application/json',...headers},
-  ...(body===undefined?{}:{body:JSON.stringify(body)})
+  ...(body===undefined||method==='GET'||method==='HEAD'?{}:{body:JSON.stringify(body)})
 });
 const run=(req,options={})=>handleP42LineProbe(req,options.env||env,{
   now:options.now||now,fetcher:options.fetcher
