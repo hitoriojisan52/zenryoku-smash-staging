@@ -36,7 +36,7 @@ async function main(){
  ])assert(mainSource.includes(name),'main push preflight lacks '+name);
  for(const signal of [
    "stateWorker.text.includes(OWNER)",
-   "assert.equal(stateWorker.status,404",
+   "assert.equal(workerPre.status,404",
    "await invariant(tok,c)",
    "await invariant(e.D1_STAGE_API_TOKEN,c)",
    "PHASE93_ORIGINAL_TWO_D1_READONLY_PRECHECK_PASS",
