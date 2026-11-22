@@ -1821,6 +1821,12 @@
 
 - **PR/CI/main追記（最終確認）**：[PR #424](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/424) 最終head `be3789d2f96b460cf2c5a296da57984071cba74e` の4系統CIは全て completed/success：Phase94/93/47 GAS_ONLY/収支/退会 [#45084301921](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45084301921)、schema [#45084301928](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45084301928)、continuity [#45084301900](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45084301900)、spec [#45084301800](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45084301800)。検証main `3ea0772b7ea16bde4c1998eebe7dc3e9d919c97a` へsquash統合済み。main Pages [#45084334152](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45084334152)は**completed/success** を確認（GitHub Pagesのみ。業務Worker/GAS/LINE/実機とは別）。新CIはCloudflare接続・Secret参照・Workerのdeploy/cleanupは**0回**、第93 REST実測を今回のnative実測と混同しない。次は方式A/B/Cと専用Token Secret例外のユーザー判断待ち（未承認ならC継続）。
 
+## 261. 第95工程：ユーザー方式A明示承認／新規専用Worker Individual AdminのGET-onlyゲート（2026/11/23・PR前）
+
+- **ユーザー判断**：2026/11/23、前§260のA「新規Workerを1件だけ事前作成し、そのWorkerに限るIndividual Workers Admin権限を用いる」を承認。従来Secrets変更禁止への**限定された新規専用Token＋GitHub新Secret1件**の例外であり、既存Secretsの変更・Workers product Adminの広域付与、本番・実業務Workerの変更承認ではない。新Worker名は先行設計の`zenryoku-smash-p94-native-cron-fixture-stage`を継承。Issue #426、親 #419。既存元2実D1、47 GAS_ONLY、実LINE/管理者/残高、旧Sheets/Form→D1移行禁止は不変。
+- **GitHubの起点と保存**：main `b216bbbac6b784e5a2aabdce2b05dc2d887debf4`、branch `feat/d1-phase95-individual-admin-preflight-20261123`。GET-only preflight `scripts/d1-phase95-precreated-worker-readonly.cjs`（ソース/設定bindings/cron/secretsを指定WorkerだけGET、固定名・main/push/account/runID/opt-inを厳格検査）と、mock故障注入テスト、別専用CI、[初回設定手順](D1_PHASE95_PRECREATED_WORKER_A_SETUP.md)を保存。旧Phase45 Worker token・新Worker product Adminを使わない。
+- **境界**：実Token/新Workerが未作成ならCIの遠隔ステップはskip＝**未実施**。READ ONLYステップが成功しても真正Worker作成者/他Routes/削除権限/Worker native D1 batch/Cron発火は未証明。実nativeとheartbeat・収支監査rollback・D1 backup/restore・Worker削除/残存0検証は、初回設定と安全preflight完了後の別段階。PR/CI/Pagesは未確認（この節を保存した時点）。元2D1/業務Worker/GAS/LINE/LIFF/既存Secrets/実管理者/残高/本番未変更、保護PR #42/#96/#100/#102、親Issue #219/#227維持。
+
 ## 258. 【第93工程・オフラインCI成功／main実接続前】REST D1/新Worker権限を分離（2026/11/23）
 
 - **ユーザー限定承認**：[Issue #419](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/419)、新規独立・破棄可能Worker/D1に限定した架空データのCron・排他・監査原子性・backup/restore/cleanup実接続。元2実D1/業務Worker/GAS/Google Drive/LINE/LIFF・実会員/管理者/初期残高/Secrets/本番不変更、旧Sheets/Form移送0、47 API GAS_ONLY。
