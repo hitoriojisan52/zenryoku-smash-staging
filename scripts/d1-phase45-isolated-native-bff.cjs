@@ -373,18 +373,45 @@ async function run(e=process.env){
     console.log('PHASE45_NATIVE_NO_GO_STAGE: '+stage);
     throw Error('PHASE45_NATIVE_FAILURE_AT_'+stage);
   }finally{
-    if(workerAttempted&&workerPreflightAbsent){
+    if(workerAttempted&&workerPreflightOwned){
       try{
         const w=await workerState(workerToken,cfg.worker);
-        if(w.status===200){
-          assert.ok(w.body.includes(MARKER),'REFUSE_TO_DELETE_UNKNOWN_WORKER');
-          const deleted=await api('DELETE','/workers/scripts/'+cfg.worker,workerToken,undefined,[200,202,204]);
-          assert.ok([200,202,204].includes(deleted.status));
-          const gone=await workerState(workerToken,cfg.worker);
-          assert.equal(gone.status,404,'EPHEMERAL_WORKER_SURVIVED');
-        }else assert.equal(w.status,404);
-        console.log('PHASE45_NATIVE_TEMP_WORKER_DELETED');
-      }catch{clean=false;console.log('PHASE45_NATIVE_WORKER_CLEANUP_FAILED: review exact run-ID resource')}
+        assert.equal(w.status,200,'PRECREATED_WORKER_DISAPPEARED');
+        // No cleanup mutation if an unrelated Worker replaced our fixture.
+        assert.ok(w.body.includes(MARKER)||['starter','disabled'].includes(preflightWorker(w.body)),
+          'WORKER_SOURCE_NOT_OWNED');
+        const inert=disabledConfig(dir,cfg);
+        const purge=cfgFile(dir,{P45_PROBE_KEY:null},'purge-secret');
+        let disabledOutput;
+        try {
+          disabledOutput=wrangler(['deploy','--config',inert,'--secrets-file',purge],workerToken,180000);
+        }catch {
+          // Inert code first; then bulk removal. Fail-closed on any failure.
+          console.log('PHASE45_PRECREATED_INERT_DEPLOY_FALLBACK');
+          disabledOutput=wrangler(['deploy','--config',inert],workerToken,180000);
+        }
+        let survivors=listSecrets(inert,workerToken);
+        assert.ok(survivors.every(n=>n==='P45_PROBE_KEY'),'FOREIGN_SECRET_ON_WORKER');
+        if(survivors.length){
+          console.log('PHASE45_PRECREATED_SECRET_BULK_REQUIRED: '+survivors.length);
+          wrangler(['secret','bulk',purge,'--config',inert],workerToken,180000);
+          survivors=listSecrets(inert,workerToken);
+        }
+        assert.deepEqual(survivors,[],'P45_SECRET_SURVIVED_CLEANUP');
+        const after=await workerState(workerToken,cfg.worker);
+        assert.equal(after.status,200);
+        assert.equal(preflightWorker(after.body),'disabled');
+        const noAccess=await fetch(workerOrigin(disabledOutput,cfg.worker)+'/probe/owner',{
+          redirect:'manual',signal:AbortSignal.timeout(20000)
+        });
+        assert.equal(noAccess.status,503,'WORKER_PUBLIC_NOT_DISABLED');
+        assert.equal(noAccess.headers.get('x-zs-p45-disabled'),DISABLED_MARKER);
+        assert.equal(await noAccess.text(),'fixture_disabled');
+        console.log('PHASE45_PRECREATED_WORKER_INERT_ZERO_SECRETS_PASS: worker preserved, no D1 binding or auth routes, public 503');
+      }catch {
+        clean=false;
+        console.log('PHASE45_PRECREATED_WORKER_DISABLE_FAILED: manual review of single dedicated Worker required');
+      }
     }
     for(const [id,name] of [[restore,cfg.restore],[db,cfg.db]]){
       if(!id)continue;
@@ -401,7 +428,7 @@ async function run(e=process.env){
     if(!clean)process.exitCode=1;
   }
   assert.ok(passed&&clean,'P45_NOT_CLEANED');
-  console.log('PHASE45_REAL_NATIVE_AND_FICTIONAL_HTTP_PASS_CLEANED: only original two D1, no temporary Worker');
+  console.log('PHASE45_REAL_NATIVE_AND_FICTIONAL_HTTP_PASS_CLEANED: only original two D1, fixed Worker disabled and zero secrets');
 }
 if(process.argv[2]==='self-test')selfTest();
 else if(process.argv[2]==='run')run().catch(e=>{console.error(e.message);process.exitCode=1});
