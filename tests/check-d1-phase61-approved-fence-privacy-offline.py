@@ -306,7 +306,10 @@ def read_source_contract():
     gas=(ROOT/"gas-staging/AccessAndGuestV160.gs").read_text()
     schema=(ROOT/SOURCES[-1]).read_text()
     approved=(ROOT/"docs/D1_PHASE60_APPROVAL_GATE_AND_ROADMAP.md").read_text()
-    assert "GAS_ONLY" in worker
+    assert "fetchGasOnce(env.GAS_WEB_APP_URL" in worker
+    routes=__import__("json").loads((ROOT/"d1-staging/phase38/api-domain-map.json").read_text())
+    assert len(routes["routes"])==47
+    assert all(x["routing"]=="GAS_ONLY" and not x["cutoverApproved"] for x in routes["routes"])
     assert "'member.manage.withdraw'" in gas and "'member.manage.role'" in gas
     assert "Issue #319" in approved and "Issue #318" in approved
     assert "p61_member_role_atomic" in schema and "p61_review_actor_epoch_gate" in schema
