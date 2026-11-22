@@ -1802,6 +1802,16 @@
 - **架空のみの限界**：署名/実LINE交換/LINE Developers callback登録、D1原子的state CAS、secure cookie HTTP/BFF、github.io↔workers.dev cross-site、LIFF実機・携帯/ISP物理断は未実施。オフラインMapの単回消費やテスト上のnonceVerified:trueを実証の証拠に流用しない。**PR #263 のコード最終head f6d9a9ce61c9b19b1d15329fbd7f4f008bbe5b77 で Phase44 #44975673364、D1 schema #44975673298、継続性 #44975673395、仕様 #44975673339 が **4/4 completed/success**。初回 Phase44 #44975581968 は説明コメントへの静的検査で failure、コメント修正後再実行は success。** 検証mainへの統合/配信はこの記録段階で未確認。
 - **継続・No-Go**：旧Sheets/Form移行禁止、既存47 API GAS_ONLY、元2 D1/現業務Worker/GAS/本番/既存LIFF不変更、実管理者と実opening（日付/金額）未登録。第42実LINE実績・第43独立D1実績はそのまま保存。Issue #219/#227 open、未統合PR保護、暗号化長期バックアップ/RPO/RTO/権限は未確定。次はPR/CI確認→検証main（成功時）→Issue/ACTIVE_TASK最終証跡保存。
 
+## 232. 【第78工程・最終】実運用Ready/No-Go READ ONLY証拠台帳と承認差分（2026/11/22）
+
+- **再開時点**：第77最終main `c5cde11cca50f51fc1191f1fa61a62b41da13e92`、Issue #378、[PR #379](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/379)統合main `5d2a2df555b1d8cf8717f7ecf8cb34140d7e9847`。旧機能、47業務API、実Worker/GAS/LINE/Google、元2実D1にコードの接続・切替/書込なし。保護PR #42/#96/#100/#102、親Issues #219/#227変更なし。
+- **第78実装**：`d1-staging/phase78/readiness-evidence.json`を既存仕様と第39/42/44/45/76/77の実装証拠にリンクし、静的local `scripts/d1-phase78-readiness-report.cjs` が全47業務API`GAS_ONLY`、cutover未承認、証拠と10個の承認/実検証ゲート、実復旧・claim解除・再POST/PII/旧Sheets移行・本番の禁止を fail-closed 検査。ソース内容の参照はlocal path・実体パス閉域検査のみ、ネットワーク/Secrets/Google/D1/LINEアクセスなし。10個の未承認・未実証ゲートは真正な実管理者/開始額/同一origin LINE OIDC/WORM/独立監査/RPO/RTO/PII/領収書/47 API移管等。
+- **証拠の正確な解釈**：第42の独立LINE ID token実照合はPhase44の実OIDC nonce・PKCEや現新アプリの実認可ではない。第45の隔離された実native D1 `batch`、短期復元、clean-up実績は47 APIの実移管ではない。Phase76/77の第4/5架空DB、公開鍵epoch/自己整合なhashは真正な独立WORM/外部信頼根や権限発行元を保証しない。第78で本物の認証/鍵/Secrets/業務APIを実装したわけではない。
+- **オフラインCI 3/3 completed/success**：最終head `0ad90e993fba3603de2c6c1b1d06c519bd3f87c0`、[Phase78 #45030965607](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45030965607)、[D1 schema #45030965608](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45030965608)、[continuity #45030965601](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45030965601)。Phase77〜74、GAS_ONLY 47、会計確定順/退会回帰もsuccess。初回CI [#45030900153](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45030900153)は`docs/../`を同一ROOT内なら認めてしまうpath検査の不備でfailure、path segmentとsymlink実体検査を強化して後続CI成功。欠陥を無視してmainへ統合しなかった。
+- **配備区分**：PRコード/オフラインCIは成功、main統合コード保存済み。**第78 main Pages、実業務Worker/GAS/元2D1/実Google Drive/LINE/LIFF・実機と本番の動作は未確認・未変更**。実本番/RPO/RTO・個人情報保管年限・実ドメイン/認証/鍵・新初期管理者/残高・本番DRは別のユーザーの明示事前承認待ち。現47 `GAS_ONLY`と旧Sheets移行禁止維持。
+- **次**：安全に自律実装できるならread-only一領域の候補API契約・認可/パリティのオフライン回帰を既存GAS仕様と比較し、PR/CIに保存する。実LINE/実管理者/残高・環境切替/本番デプロイはこの工程の承認を意味しない。GitHub最新mainとACTIVE_TASK・SESSION_HANDOFF最節を確認して同チャット継続。
+
+
 ## 231. 【第77工程・最終】第三独立架空アンカーの世代照合・鍵epochライフサイクルとNo-Go（2026/11/22）
 
 - **現在のGitHub正本**：第76最終main `624ae74731b6b0477a626155a58101eae2879f7c`から、[Issue #375](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/375)／[PR #376](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/376)の新しい完全架空第5アンカーと鍵epoch設計・回帰を統合し、検証main `67645bf44af773670301e3fda3b157375d6691d5`。第75/76モデルの本体・業務API/Worker/GASには変更を加えない。保護PR #42/#96/#100/#102、親Issue #219/#227、承認 #341=A/#333=A/#318=B/#319=Aは維持。
