@@ -204,7 +204,7 @@ def test_after_claim_ledger_cas_and_evidence_errors(home):
     result=audit(db,drive,auth)
     assert result["review_state"]=="HOLD_LEDGER_CAS_OR_ARCHIVE"
     assert result["server_proof_matches"]
-    rejected(lambda:p70.observe(db,drive,ADMIN,auth,OP) if False else p70.attach(db,drive,ADMIN,auth,OP),
+    rejected(lambda:p70.attach(db,drive,ADMIN,auth,OP),
              "no attach without observed stage")
     rejected(lambda:base.p69.execute(db,drive,ADMIN,auth,PR,2,DELETE),
              "pending still blocks delete")
