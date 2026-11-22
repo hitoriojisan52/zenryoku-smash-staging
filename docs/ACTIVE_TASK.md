@@ -1,3 +1,9 @@
+## 【第87工程・実装checkpoint／CI前】8GASタブ＋収支9表の厳密行座標・試合UTF-16/SHA・リンク失効READ ONLY（2026/11/23）
+
+- **起点**：第86最終検証main `60ee05f2d940b0632db08eab9b803d2a5ebaa9b7`、[Issue #404](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/404)、branch `test/d1-phase87-row-utf16-link-readonly-20261123`。未統合保護PR #42/#96/#100/#102、親Issue #219/#227、日程公開判断 #384不変更。
+- **保存済み・CI前**：[GAS8タブとD1候補表の物理行/全列/厳密型、収支元16項目の架空照合](../d1-staging/phase87/fictional_snapshot_field_parity.py)、[UTF-16 30,000文字分割・全体SHAの架空診断](../d1-staging/phase87/fictional-match-utf16-sha.cjs)、[全列・受領書/リンク架空回帰](../tests/check-d1-phase87-snapshot-fields-offline.py)、[サロゲート分割・SHA改ざんテスト](../tests/check-d1-phase87-match-utf16-offline.cjs)、[専用CI](../.github/workflows/d1-phase87-row-utf16-readonly-offline.yml)、[業務ソース差分とNo-Go](D1_PHASE87_ROW_UTF16_LINK_READONLY_NO_GO.md)。実Cloudflare D1に一切接続しない。
+- **未解決/次**：旧GASの8タブに物理行番号あり、日程/会計には同じ行番号証拠なし。実Sheets native型→D1型、実46件SHA・リンク失効、外部Drive/WORM/PII/原子性は未証明、全て実削除No-Go。旧Sheets/Form業務移行0、47 API GAS_ONLY、元2実D1・業務Worker/GAS/LINE/LIFF/Drive/実管理者/初期残高/Secrets/本番は不変更。PR/CI（Phase86〜74、47 GAS_ONLY、会計/退会）成功確認後、main統合・SESSION_HANDOFFチェックポイントを保存。同じチャット継続。
+
 ## 【第86工程・最終／第87工程入口】削除アーカイブ分割構造の架空READ ONLY照合（2026/11/23）
 
 - **GitHub最終確定**：第85最終main `43e6b2c56020f878d64af09279648e5bbf85895d` を起点に [Issue #402](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/402)／[実装PR #403](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/403)をCI後squash統合。検証main **`2f00755b727ec9e30060b21ff81c27549a296df5`**。Issue #402 closed、保護PR #42/#96/#100/#102維持。第85 Issue #400もclosed。
