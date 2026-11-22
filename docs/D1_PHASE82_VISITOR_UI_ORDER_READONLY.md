@@ -28,3 +28,6 @@
 [オフラインSELECT候補](../d1-staging/phase82/visitor-history-projection-SELECT-only.sql) と[SQLite試験](../tests/check-d1-phase82-visitor-sql-order-offline.py) は :memory: の完全架空D1候補schemaで公開日程・架空利用者に紐づく申請だけを取得し、同日複数日程、本人別抽出、FKのある日程削除の原子性懸念を確認。**今の schema と routeを変更しない**。日付重複は現GASの日程追加で拒否される一方、候補D1の practice_id PK だけでは同日複数IDが保存できる。この差を新スキーマへ無断採用しない。実日程削除、既存preimage/領収書/会計の復元、実D1 FK・ACID実証は実施しない。
 
 **継続No-Go：** 未公開日程の会員閲覧の仕様変更は[Issue #384](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/384)で別判断待ち。旧Sheets/Form→D1移行0、既存47 API GAS_ONLY、元2実D1・業務Worker/GAS/Google Drive/LINE/LIFF/実本人・管理者/開始残高/Secrets/実機/本番には接続・変更なし。保護PR #42/#96/#100/#102と親Issue #219/#227維持。本テストの「架空」成功は実サービス本人認証・操作権限やD1 SQL性能の証拠ではない。
+## 第82工程 PR #392 最終CI実証（2026/11/22）
+
+[PR #392](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/392) 最終head `ccb3f0b99d61d2fe15f27ff8e0198216f2a43177`：[Phase82専用 #45033515563](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45033515563)、[D1 schema #45033515018](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45033515018)、[継続性 #45033515020](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45033515020) **3/3 completed/success**、検証main統合 `8b6c28991295b414b1bb8d5b4923966f565f388a`。実D1/LINE/LIFF/Worker/GAS/実機/本番の動作確認とは別。
