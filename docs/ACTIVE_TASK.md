@@ -1,3 +1,10 @@
+## 第45工程 第2回HTTP No-Goの原因確定・Node TLS擬似ナビゲーション修正（2026/11/22）
+
+- [main Actions #44980777377](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44980777377) は native CAS/セッション一意rollback/監査rollback/失効CAS **再成功**、一方 `PHASE45_FAKE_HTTP_STEP_START_STATUS: 403` でHTTPフロー停止。固定Worker disabled HTTP503/Secrets0・新一時D1 `zenryoku-smash-p45-44980777377-native` 削除は**成功**。架空HTTP/バックアップ復元は引き続き**未達**、CI全体failure。
+- **原因確認**：Node v22のfetchに `sec-fetch-mode: navigate` を渡してもHTTP受信側には `sec-fetch-mode: cors` となる（ローカルHTTPサーバで実測）。Worker側の「cross-siteでもtop-level navigateのみ許可」という既存保護が403を返したのは期待通り。Workerの認証制限を緩めてはならない。
+- **修正ブランチ**：`fix/d1-phase45-node-navigation-http-20261122`。Runnerの架空 `/auth/start` 1件に限り `node:https.request` を用い、`sec-fetch-site: cross-site` + `sec-fetch-mode: navigate` を明示送信。TLS、固定workers.dev host、redirect自動追従なし、timeout、レスポンス本文・Secret/URL非ログを強制。その他POST/無効Origin/CSRF検証のfetchとWorkerコード、失敗時Worker無効化・D1削除、元2 D1保護は維持。**偽装HTTP headerのサーバー試験であり実ブラウザー・LIFFの証明ではない**。
+- **次**：PR offline回帰→main統合→新実jobでHTTP全段・新D1バックアップ復元・Worker 503/Secrets0・一時D1×2削除/元2D1匿名不変を確認してから成功判定。旧Sheets/Form移行0、47 API GAS_ONLY、実LINE・実admin/残高・本番は別承認。未統合PR #42/#96/#100/#102とIssue #219/#227保護。
+
 ## 第45工程・固定Worker実Cloudflare第1回：native実証4件成功／架空HTTP途中No-Go（2026/11/22）
 
 - ユーザー画像にて専用Worker `zenryoku-smash-p45-native-fixture-stage`、Individual Workers Editor、Secret `D1_PHASE45_SCOPED_WORKER_TOKEN`、Variable `D1_PHASE45_FIXED_WORKER_ENABLED=true`を確認。Token本文を取得せず。設定完了後 [PR #272](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/272) offline 2/2 successでmain `a9cbc2018f5d4b24ef2bebf9e2c0e6e5fccf9e19`に統合。

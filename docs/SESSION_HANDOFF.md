@@ -1802,6 +1802,13 @@
 - **架空のみの限界**：署名/実LINE交換/LINE Developers callback登録、D1原子的state CAS、secure cookie HTTP/BFF、github.io↔workers.dev cross-site、LIFF実機・携帯/ISP物理断は未実施。オフラインMapの単回消費やテスト上のnonceVerified:trueを実証の証拠に流用しない。**PR #263 のコード最終head f6d9a9ce61c9b19b1d15329fbd7f4f008bbe5b77 で Phase44 #44975673364、D1 schema #44975673298、継続性 #44975673395、仕様 #44975673339 が **4/4 completed/success**。初回 Phase44 #44975581968 は説明コメントへの静的検査で failure、コメント修正後再実行は success。** 検証mainへの統合/配信はこの記録段階で未確認。
 - **継続・No-Go**：旧Sheets/Form移行禁止、既存47 API GAS_ONLY、元2 D1/現業務Worker/GAS/本番/既存LIFF不変更、実管理者と実opening（日付/金額）未登録。第42実LINE実績・第43独立D1実績はそのまま保存。Issue #219/#227 open、未統合PR保護、暗号化長期バックアップ/RPO/RTO/権限は未確定。次はPR/CI確認→検証main（成功時）→Issue/ACTIVE_TASK最終証跡保存。
 
+## 188. 第45工程2回目HTTP403・Node fetch forbidden-headerの原因確定とTLS再試験候補（2026/11/22）
+
+- **第2回ジョブログ**：[Actions #44980777377](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44980777377) の `PHASE45_FAKE_HTTP_STEP_START_STATUS: 403` を確認。Worker native 5並列CAS/unique session rollback/監査abort rollback/session revokeは**再成功**。Workerは最終disabled HTTP503/Secrets0・D1 bindingなし、runID新一時D1削除済み。実job failure、架空HTTP BFFとD1 export→restoreは**未達**。
+- **原因確認**：`fetch('/auth/start', headers: {'sec-fetch-mode':'navigate','sec-fetch-site':'cross-site'})` はNode v22 undiciの予約ヘッダー扱いで `sec-fetch-mode` が実際には **cors** へ変更される。ローカルNode v22.16.0 + HTTP serverで要求を送り、受信側`sec-fetch-mode:'cors'`と`sec-fetch-site:'cross-site'`を実測。Workerのクロスサイト非navigateを403拒否する処理は正しいため変更しない。
+- **修正候補**：`fix/d1-phase45-node-navigation-http-20261122`。Runnerだけ、架空 `/auth/start` への1 GETをTLS `node:https.request` と固定Host `zenryoku-smash-p45-native-fixture-stage.*.workers.dev` / `Sec-Fetch-Mode:navigate` / `Sec-Fetch-Site:cross-site`で実行し、資格情報/HTTP本文/URLをログ出さない。既存Worker、GAS/LINE/LIFF、本番、47 APIは変更しない。**HTTP擬似ヘッダーの試験はブラウザー実動作・実LINE認証の証明ではない**。
+- **再試験計画**：安全CI成功後検証mainへ統合→新native Workflowの全マーカーと backup restore /固定Worker disabled HTTP503/Secret0 /独立D1×2削除、元2D1照合を同一run実ログで確認。失敗時はNo-Goとして安全停止と証拠を維持。旧Sheets/Form移行0、実admin/残高・本番は別承認、Issue #219/#227・未統合PR #42/#96/#100/#102保護。
+
 ## 187. 第45工程固定Worker実native試験 #44980534144：CAS/rollback/失効実証、HTTP段階失敗・cleanup成功（2026/11/22）
 
 - **前提**：ユーザーがCloudflare Worker専用 `zenryoku-smash-p45-native-fixture-stage` の新規作成、対象1 WorkerへのIndividual Workers Editorトークン、GitHub `d1-staging` Secret `D1_PHASE45_SCOPED_WORKER_TOKEN` と Variable `D1_PHASE45_FIXED_WORKER_ENABLED=true` を画像で報告。Tokenの値は閲覧・保存せず。[PR #272](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/272) CI2/2 success、main `a9cbc2018f5d4b24ef2bebf9e2c0e6e5fccf9e19` に統合して実Cloudflareを起動。
