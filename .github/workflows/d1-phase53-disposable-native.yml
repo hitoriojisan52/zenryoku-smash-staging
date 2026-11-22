@@ -5,6 +5,7 @@ on:
     paths:
       - 'd1-staging/phase53/**'
       - 'scripts/d1-phase53-disposable-native.cjs'
+      - 'tests/check-d1-phase53-*'
       - '.github/workflows/d1-phase53-disposable-native.yml'
       - 'docs/D1_PHASE53_DISPOSABLE_NATIVE_APPROVED_PREFLIGHT.md'
   push:
@@ -32,6 +33,7 @@ jobs:
           node --check scripts/d1-phase53-disposable-native.cjs
           node --check d1-staging/phase53/disposable-native-audit-worker.mjs
           node scripts/d1-phase53-disposable-native.cjs self-test
+          node tests/check-d1-phase53-trigger-returning-offline.mjs
       - name: Phase52/51/50/49/48/47/46/41/44/45 and GAS_ONLY rollback regressions
         run: |
           node tests/check-d1-phase52-integrated-bff-sqlite-offline.mjs

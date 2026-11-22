@@ -1,3 +1,10 @@
+## 【第53工程・実native誤判定の根因確定／修正PR進行中】2026/11/22
+
+- **3回目実native結果**：[Actions #45000080274](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45000080274) は架空inspection A/B/C/D各200、8並列ACK全件HTTP409で**workflow失敗**。匿名診断で `changes=2,event=1,step=none` を取得。第51候補の監査UPDATEは AFTER triggerがイベントを1行INSERTするため **Cloudflare D1 `meta.changes` に両方の変更が含まれ2となる**。旧Workerは`meta.changes===1`を成功条件としており、監査成功を誤409にしていた。native E2E全体合格とは判定しない。
+- **安全後片付け実測**：最新runも固定fixture Workerのdisabled HTTP503/Secrets0/D1 bindingなし、`zenryoku-smash-p53-45000080274-native`所有者確認削除、元2 D1だけ残存。旧run #44999553866/#44999864226もcleanup成功。元2 D1/業務Worker/GAS/LINE/LIFF/本番変更0。
+- **新修正の実装方針**：`UPDATE ... RETURNING inspection_ref` の**更新対象行の戻り件数1件**と同一batch内の監査イベント1件で合格判定し、AFTER triggerを含んだ`meta.changes=2`で誤判定しない。新しい[オフライン検証](../tests/check-d1-phase53-trigger-returning-offline.mjs)で更新1件+監査1件が総変更2となる事実、ACK重複0・イベント失敗rollbackを固定。専用CI・PR/main native再検証が終わるまで成功扱いしない。
+- **承認範囲保護**：子[Issue #296](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/296)に初回/2回目/3回目の実測記録あり。旧Sheets/Form移送0、現47 API GAS_ONLY、元2 D1・業務Worker/GAS/Pages/LINE/LIFF/本番、実管理者/実opening額・日付・LINE OIDCは不変更/別承認。親 #219/#227 open、保護PR #42/#96/#100/#102未統合。
+
 ## 【第53工程・native ACK 409原因調査／cleanup成功継続】2026/11/22
 
 - **2回目の実native結果**：[Actions #44999864226](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44999864226) は新規 runID D1で owner 200、架空inspection A/B/C/D各200、duplicate409まで実測。しかし**同時ACK 8件が全件409で native CAS未達（failure）**。Cloudflare nativeバッチ/WHERE不一致の原因は現ログだけでは断定しない。
