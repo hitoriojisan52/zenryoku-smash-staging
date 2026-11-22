@@ -1,3 +1,10 @@
+## 【第81工程・実装checkpoint／CI未確認】日程SELECT候補・同日重複検知・過去順序No-Go（2026/11/22）
+
+- **基準**：第80最終main `9b98b5e157e5a2e8f57d953ccbd6976a2a5fabdf`、[Issue #388](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/388)、branch `test/d1-phase81-practice-select-contract-20261122`。第80 Issue #385 closed、仕様判断Issue #384と保護PR #42/#96/#100/#102、親Issues #219/#227を維持。
+- **GitHubへ実装保存済み（CI未確認）**：[架空日程SELECT候補](../d1-staging/phase81/practice-read-contract-offline.sql)、[メモリ内SQLite/GASソース差分テスト](../tests/check-d1-phase81-practice-select-offline.py)、[専用CI](../.github/workflows/d1-phase81-practice-select-offline.yml)、[残リスク/No-Go資料](D1_PHASE81_PRACTICE_SELECT_SCOPE_NO_GO.md)。Phase80/79/78のGAS関数同値・架空監査、現47 GAS_ONLYと会計確定順/退会回帰を予定。今後PR/CI結果で確定値を更新する。
+- **未承認差分**：`visitor.mine`の公開日程候補は旧GASではSheet物理行順で、D1テーブルに表示順カラムがない。架空SQLのSELECT対応は保留。既存`practices_`と`scheduleRows_`で重複日程の破損時挙動も異なり、同日重複診断のみREAD ONLYで追加、実D1へのUNIQUE制約・移管は行わない。未公開日程の会員閲覧変更もIssue #384判断待ち。
+- **固定No-Go**：旧Sheets/Form→D1移送0、既存47業務API`GAS_ONLY`。元2実Cloudflare D1、既存業務Worker/GAS/Drive/LINE/LIFF・実本人/管理者・開始残高/Secrets・実機/本番へ接続・変更なし。実D1移管や仕様変更は別途承認。GitHubチェックポイントとチャット切替は独立管理。
+
 ## 【第80工程・最終】日程公開と参加・ビジター受付の現行GAS直接同値検証（2026/11/22）
 
 - **GitHub確定**：第79最終main `64044125c10314fc1f951574c34749fea28836cd`、[Issue #385](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/385)／[PR #386](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/386)の架空テストと候補をCI 3/3成功後squash統合。検証main **`f6cc5522b3dfae15175354f5d064f3b98896f4c1`**。未統合保護PR #42/#96/#100/#102、親Issues #219/#227、ユーザー判断待ち #384は未変更。
