@@ -1,0 +1,40 @@
+name: D1 Phase70 upload CAS, unknown outcome and deletion race (OFFLINE ONLY)
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'd1-staging/phase69/fictional_stable_receipt_anchor.py'
+      - 'd1-staging/phase70/**'
+      - 'tests/check-d1-phase70-*'
+      - 'docs/D1_PHASE70_UPLOAD_CAS_DELETE_RACE_OFFLINE.md'
+      - '.github/workflows/d1-phase70-upload-race-offline.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  synthetic-upload-race:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Phase70 new-app once-only external claim, upload CAS and archive race
+        run: |
+          python3 -m py_compile d1-staging/phase69/fictional_stable_receipt_anchor.py d1-staging/phase70/fictional_upload_cas.py tests/check-d1-phase70-upload-cas-delete-race-offline.py
+          python3 tests/check-d1-phase70-upload-cas-delete-race-offline.py
+      - name: Approved A and earlier Phase69-59 business/receipt protections
+        run: |
+          python3 tests/check-d1-phase69-stable-anchor-archive-offline.py
+          python3 tests/check-d1-phase68-receipt-intent-readonly-offline.py
+          python3 tests/check-d1-phase67-approved-a-receipt-archive-offline.py
+          python3 tests/check-d1-phase65-schedule-delete-offline.py
+          python3 tests/check-d1-phase64-participation-visitor-offline.py
+          python3 tests/check-d1-phase63-drive-saga-offline.py
+          python3 tests/check-d1-phase62-schedule-receipt-offline.py
+          python3 tests/check-d1-phase61-approved-fence-privacy-offline.py
+          python3 tests/check-d1-phase60-money-crossguards-offline.py
+          python3 tests/check-d1-phase59-ledger-confirm-atomic-offline.py
+      - name: 47 GAS_ONLY routes and confirmed accounting/withdrawal regression
+        run: |
+          node tests/check-d1-phase38-route-contract.cjs
+          node tests/check-stage-ledger-confirm-order-v1651.cjs
+          node tests/check-stage-withdraw-rejoin-v1653.cjs
