@@ -76,9 +76,8 @@ async function afterAdminAddedSchedule({instantMs,context,adapter}) {
  // A post-25th addition in the open window is reconciled immediately in
  // addition to the daily retry. The recheck is done by the DB transaction,
  // never through a read-time enabled=true shortcut.
- if(!context.schedulerDelegationApproved) {
-   return {syntheticOnly:true,pendingSchedulerRecheck:true};
- }
+ // The service orchestrates the internal catch-up after a successful
+ // admin add. Do not accept any client-provided scheduler token or role.
  return reconcile({instantMs,context:{
     serverVerified:true,active:true,internalScheduledEvent:true
  },adapter});
