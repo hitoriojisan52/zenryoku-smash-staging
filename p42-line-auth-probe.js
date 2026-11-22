@@ -55,7 +55,7 @@ verifyButton.addEventListener('click',async()=>{
   try{
     const idToken=liff.getIDToken(); // In memory ONLY, never log/URL/store.
     if(!idToken)throw Error('missing_token');
-    const one=await post('/p42/challenge',{});
+    const one=await post('/p42/challenge',undefined);
     if(!/^p42\.\d{10}\.[a-f0-9]{32}\.[a-f0-9]{64}$/.test(one.challenge||''))
       throw Error('invalid_challenge');
     const result=await post('/p42/verify',{challenge:one.challenge,idToken});
