@@ -1,10 +1,11 @@
-## 第45工程 作業中：同一origin BFF契約 + D1認可試行CAS（2026/11/22）
+## 第45工程 最初の小工程完了：同一origin BFF契約・独立D1実REST CAS（2026/11/22）
 
-- **基準GitHub**：main `40618a116ebc81a7f1169ece1d150fab581b3824`（第44工程後のdocs追記）。作業ブランチ `feat/d1-phase45-same-origin-atomic-auth-20261122`。Issue #219 / #227 open、未統合PR #42 / #96 / #100 / #102を保護。
-- **今回保存した候補**：`d1-staging/phase45/` に`.invalid`専用・同一originのCookie/Callback/CSRFルール、独立D1専用認可4表SQL、claim→audit / complete→session→auditの原子的batch候補と、架空・オフラインSQLite別接続5並列CAS/rollback・Node BFF規約テストを追加。詳細 [第45工程設計](D1_PHASE45_SAME_ORIGIN_ATOMIC_AUTH_PREFLIGHT.md)。
-- **検証**：PR #265の初期head `36074e953d7f55b5a3e8b25042d74ee8551e2366` にてPhase45・schema・spec・continuityの**4/4 completed/success**を確認。追加の独立一時D1専用REST batch試験は PR上で**offline self-testのみ**、main統合後の新runで実行し、結果まで判定未了。第44のMapは真正OIDCではなく、本RESTの成功も**Worker native D1Database.batchの成功ではない**。既存業務Worker/LINE/GAS/既存2D1への実適用は行わない。
-- **保護／承認**：旧Google Sheets/Form→D1移行 **禁止（0件）**、47 API **GAS_ONLY**、既存2 D1・GAS/業務Worker/現LINE/LIFF・本番不変更。実LINE Web OAuth/nonce、実管理者/実残高・日付、実業務データ、本番反映は各々別ユーザー事前承認。
-- **次**：PRを作成→Phase45 / 第44 / 既存業務回帰CIを実ログ照合→必要なら修正。次の小工程で既存2D1とは独立した**破棄可能D1の実native CAS/rollback/backup/restore/cleanup**を追加検証し、実LINE nonceは承認後へ分離。PRが未統合の場合は**mainから同じ作業を再作成せず本ブランチとPRから復旧**する。
+- **検証main**： [PR #265](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/265) はPhase45 4表候補／架空same-origin Cookie・CSRF規約／別接続5並列SQLite CAS・rollback／独立REST試験を検証main `4a2b2ef425a17bab42f86b874236cd450c2c78d7` へsquash統合。独立 [設計とNo-Go](D1_PHASE45_SAME_ORIGIN_ATOMIC_AUTH_PREFLIGHT.md)、[新候補](../d1-staging/phase45/)、[REST runner](../scripts/d1-phase45-remote-cas.cjs)を保存。既存業務Workerへのimport/route、GAS・旧Sheets・LIFF・LINE設定/本番の変更0。
+- **最終PR CI 5/5 completed/success**：head `412eb7929b1fa34663ccd3ed18fb74b51be16420` のPhase45、REST offline、D1/schema、仕様、継続。REST remoteジョブはPRでは**skipped**。Phase44/39/41/42/43・旧確定順・退会・試合・47 GAS_ONLYのオフライン回帰合格。
+- **実Cloudflare D1 REST batch E2E成功**：[main Actions #44976822134](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44976822134)、offline-guard / isolated-real-rest **2/2 success**。実ログ`PHASE45_REAL_REST_CAS_PASS`（新規一時D1だけの架空認可state 5並列からclaim1勝・4敗、session二重発行なし）、`PHASE45_REAL_REST_ATOMIC_ROLLBACK_PASS`（セッション一意制約違反後もclaimed/監査不変）、`PHASE45_ORIGINAL_TWO_D1_READ_ONLY_INVARIANT_PASS`、`PHASE45_DISPOSABLE_D1_DELETED`、`PHASE45_REAL_D1_REST_PASS_CLEANED`を同ジョブで取得。**元2 D1は読取のみ**、新一時D1は削除済み、実個人情報/会計データなし。REST API batchの実測は**Cloudflare Worker native `D1Database.batch()`保証の代替ではない**。
+- **検証main配信を分離**：Pages [#44976820947](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44976820947) build/deploy/report **success**。同main Workers Builds `zenryoku-smash-staging-api` **success**、ただし新Phase45のBFFやrouteを現業務Workerにimportしていないため**BFF実配備成功を示さない**。検証GAS変更なし、実LINE Web認可/nonce・実際のCookie/SameSite/LIFF実機は未実施。
+- **不変／承認境界**：旧Google Sheets/Form/旧運用データからD1への移行は**禁止（0）**、47 API **GAS_ONLY**、現業務Worker/GAS/既存LIFF/LINE・本番/実管理者/実初期残高・日付/元2D1不変更。実LINE認可nonce、実管理者/残高、本番はすべて**個別事前承認**。Issue #219/#227 open、未統合PR #42/#96/#100/#102を保護。
+- **次の小工程／残件**：完全独立の一時Worker＋新規一時D1の**native `D1Database.batch()`**で同一認可SQLのatomicity/CAS/監査rollback・別D1バックアップ復元・セッション失効・片付けを実測。その後に、架空providerで単一HTTPS originにおけるtop-level callback/HttpOnly Cookieを実証。真正LINE Web OIDC nonceと実機は別途限定承認後。携帯ISP物理断、長期暗号化backup/鍵/保持期限/RPO/RTO、47 API D1移管、実会計/初期adminは未完了。ユーザーによる追加操作は現在不要。
 
 ## 第44工程 完了（架空オフラインのみ）：OIDC nonce / state / PKCE / セッション結合の安全性候補（2026/11/22）
 
