@@ -1,3 +1,12 @@
+## 第45工程後続 最終No-Go：nativeの一時Worker所有者確認はHTTP 403、実験は未実行（2026/11/22）
+
+- **検証main**：コード[PR #267](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/267)はPRオフラインCI全success後に検証main `52ec168fcbfedd21d3c430612e3c2c9d38e9ef2b`へ統合。診断[PR #268](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/268)は修正後PR CI offline-preflight/continuity **2/2 success**、検証main `d601fe2826235fe36e585e5db559a19f232e4467`へ統合。
+- **実Cloudflareの結果**：[初回 #44977600952](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44977600952)と[診断 #44977762412](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44977762412)は双方 offline-preflight success / isolated-real-native **failure**。診断ジョブは `P45_WORKER_READ_HTTP_STATUS: 403`、`PHASE45_NATIVE_NO_GO_STAGE: WORKER_OWNERSHIP_PREFLIGHT` を出力。**新規一時D1 0件・新規Worker 0件のまま停止**し、native `D1Database.batch`・監査rollback・復元・架空HTTP実測は **未実施・未達**。以前成功したREST #44976822134（および再実行#44977600961 success）と混同しない。
+- **原因の切り分け**：403は、`D1_PHASE41_WORKER_STAGE_API_TOKEN`で**今回のrun-ID新規WorkerのGETが許可されない**ことを示す。Cloudflare公式では、既存Worker単位のEditorは新規Workerを作成・削除できず、動的な新規Worker生成にはWorkers製品スコープAdminが必要（[Cloudflare公式権限表](https://developers.cloudflare.com/workers/authorization/workers/)）。既存トークンの実際のrole/scopeは未閲覧のため、詳細原因は未確定。**権限の自動拡大、既存Worker流用、Secretのログ公開を禁止**。
+- **配信区分**：[Pages #44977761766](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44977761766) success。既存Cloudflare業務Workerの新規認証BFF import/routeは0、実LIFF/ブラウザー、GAS、Workers Buildsのこのmainでの状態は別途確認扱い。**GitHub main配信成功を認証実稼働の証明にしない**。
+- **次の作業と承認境界**：専用の**破棄可能な事前作成Worker1個＋そのWorkerに限定した権限**へ検証Runnerを変更する低権限案を優先検討。または期間・目的を限定して新規作成/削除権限を与える案は広範なWorkers製品管理権限が必要なため**ユーザー承認・設定操作が先**。どちらも無断で変更しない。まずユーザーに方針を提示し、承認された場合のみ設定・PR/CI・再実験・後片付けを行う。現時点では**実Cloudflare native CAS・復元・HTTP BFFはNo-Go**、本番切替不可。
+- **全維持**：旧Sheets/Formから新D1へのデータ移送禁止・0件、既存47 API **GAS_ONLY**、既存2D1・業務Worker/GAS/既存LINE/LIFF/実管理者/実残高/本番不変更。実LINE OIDC nonce/Web認証は別承認、Issue #219/#227 open、未統合PR #42/#96/#100/#102保護。次のチャットは本項＋最新SESSION_HANDOFF §184から再開。
+
 ## 第45工程後続：独立native実Cloudflareの事前所有者検査でNo-Go（2026/11/22）
 
 - **事実**：コード[PR #267](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/267) はPRオフラインCI合格後に検証main `52ec168fcbfedd21d3c430612e3c2c9d38e9ef2b`へsquash統合。新native [Actions #44977600952](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44977600952) はoffline-preflight success、**isolated-real-native failure**。ステージ `WORKER_OWNERSHIP_PREFLIGHT` のfail-closed停止。**新D1作成・新Worker deploy・native/復元の実証には到達していない**。既存D1 postcheckに失敗メッセージなし。過去のREST CAS実績は別。
