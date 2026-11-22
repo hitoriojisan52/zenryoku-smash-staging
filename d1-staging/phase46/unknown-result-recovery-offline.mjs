@@ -22,7 +22,7 @@ function freezeTicket(state){
   return ticket;
 }
 export function createPhase46RecoveryTicket({operation,operationId,expectedGeneration,openingDate,amountYen}={}){
-  if(!OP.test(operationId||'') ||
+  if(typeof operationId!=='string' || !OP.test(operationId) ||
      !['setup.admin','setup.opening'].includes(operation))throw fail();
   if(operation==='setup.admin'){
     if(expectedGeneration!==0 || openingDate!==undefined || amountYen!==undefined)throw fail();
