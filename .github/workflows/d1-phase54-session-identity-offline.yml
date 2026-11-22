@@ -1,0 +1,47 @@
+name: D1 Phase54 identity/session lifecycle guards (OFFLINE ONLY)
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'd1-staging/phase54/**'
+      - 'tests/check-d1-phase54-*'
+      - 'docs/D1_PHASE54_SESSION_IDENTITY_GUARDS_OFFLINE_PREFLIGHT.md'
+      - '.github/workflows/d1-phase54-session-identity-offline.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  synthetic-lifecycle-offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Phase54 synthetic-only memberId, cookie, browser, CSRF and actor binding gates
+        run: |
+          python3 -m py_compile tests/check-d1-phase54-session-identity-guards-offline.py
+          python3 tests/check-d1-phase54-session-identity-guards-offline.py
+      - name: Phase53 through Phase41 existing offline authority / audit regressions
+        run: |
+          node tests/check-d1-phase53-trigger-returning-offline.mjs
+          node tests/check-d1-phase52-integrated-bff-sqlite-offline.mjs
+          python3 tests/check-d1-phase51-single-db-offline.py
+          node tests/check-d1-phase50-bff-audit-offline.mjs
+          python3 tests/check-d1-phase49-audit-atomic-sqlite.py
+          node tests/check-d1-phase48-manual-audit-offline.mjs
+          node tests/check-d1-phase47-session-rebind.mjs
+          python3 tests/check-d1-phase47-server-registry-sqlite.py
+          node tests/check-d1-phase46-unknown-result.mjs
+          node tests/check-d1-phase41-result-lookup.mjs
+          node tests/check-d1-phase44-oidc-nonce-session.mjs
+          node tests/check-d1-phase45-same-origin.mjs
+          python3 tests/check-d1-phase45-atomic-sqlite.py
+      - name: Existing GAS_ONLY, accounting confirmation, withdrawal and match regressions
+        run: |
+          node tests/check-d1-phase38-route-contract.cjs
+          python3 tests/check-d1-phase38-app-native-sqlite.py
+          node tests/check-stage-ledger-confirm-order-v1651.cjs
+          node tests/check-stage-withdraw-rejoin-v1653.cjs
+          node tests/check-stage-match-create-v1639a.cjs
