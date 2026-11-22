@@ -1,3 +1,10 @@
+## 【第53工程・native ACK/監査/batch部分成功、role/退会判定修正中】2026/11/22
+
+- **実native4回目：[Actions #45000377178](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45000377178)**。runID一時D1上で4ケース作成、**8並列ACKは1成功7拒否**、監査イベント障害時rollback、D1 native batch中間エラーrollbackはいずれもPASS。その後のrole/withdraw領域でHTTP409となり**全体workflowはfailure**。前3回の失敗記録・根因は下の第53工程チェックポイント参照。
+- **毎回の安全後片付けは実測PASS**：本runも固定fixture Workerはdisabled HTTP503/Secrets0/D1 binding0、一時`zenryoku-smash-p53-45000377178-native`所有者確認削除、元2 D1のみ残存。未作成のrestore D1を作成済みとは扱わない。元2 D1/業務Worker/GAS/LINE/LIFF/Pages/本番不変。
+- **修正**：監査ACKでD1 `meta.changes`がtriggerを含み2件となることを確認済み。`members`降格・物理退会についても同じD1内triggerがfence/session/履歴を追加変更するため、`meta.changes===1`ではなく`UPDATE/DELETE ... RETURNING member_id`による対象会員1行を成功条件とする候補。専用Node offlineテスト/匿名HTTP状況を追加しPR CIで再検証する。実native最新成功は未確定。
+- **承認境界**：[Issue #296](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/296)は新規runID独立一時D1検証・架空SQL/backup/restore/cleanupのみ承認。現47 API GAS_ONLY、旧Sheets/Form移行禁止、実LINE OIDC/実管理者・実opening額・日付/業務API切替/本番は引き続き別承認。親 #219/#227 open、PR #42/#96/#100/#102保護。
+
 ## 【第53工程・実native誤判定の根因確定／修正PR進行中】2026/11/22
 
 - **3回目実native結果**：[Actions #45000080274](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45000080274) は架空inspection A/B/C/D各200、8並列ACK全件HTTP409で**workflow失敗**。匿名診断で `changes=2,event=1,step=none` を取得。第51候補の監査UPDATEは AFTER triggerがイベントを1行INSERTするため **Cloudflare D1 `meta.changes` に両方の変更が含まれ2となる**。旧Workerは`meta.changes===1`を成功条件としており、監査成功を誤409にしていた。native E2E全体合格とは判定しない。

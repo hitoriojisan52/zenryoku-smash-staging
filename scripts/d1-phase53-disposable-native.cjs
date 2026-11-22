@@ -351,16 +351,26 @@ async function exercise(origin,key,token,id,c,dir,dbCfg){
   s=await state();assert.equal(s.batch.length,0);
   console.log('PHASE53_NATIVE_FAILED_BATCH_ALL_ROLLBACK_PASS');
   // A third acknowledgement is historical even if the role is later revoked.
-  assert.equal((await post('/p53/ack',ref('C01'))).status,200);
-  assert.equal((await post('/p53/role',{member:'P53_MEMBER_A',mode:'demote'})).status,200);
+  const cAck=await post('/p53/ack',ref('C01'));
+  console.log('PHASE53_DIAG_ACK_C01: '+cAck.status);
+  assert.equal(cAck.status,200);
+  const demoted=await post('/p53/role',{member:'P53_MEMBER_A',mode:'demote'});
+  console.log('PHASE53_DIAG_ROLE_A_STATUS: '+demoted.status+
+    ' updated='+(demoted.data?.changed??-1)+' effects='+(demoted.data?.writeEffects??-1));
+  assert.equal(demoted.status,200);
   s=await state();
   assert.deepEqual(s.fences.find(x=>x.member_id==='P53_MEMBER_A'),
     {member_id:'P53_MEMBER_A',revision:2,status:'revoked'});
   assert.equal(s.sessions.find(x=>x.member_id==='P53_MEMBER_A')?.revoked,1);
   assert.equal((await post('/p53/ack',ref('D01'))).status,409);
-  assert.equal((await post('/p53/role',{member:'P53_MEMBER_B',mode:'demote'})).status,409,
+  const last=await post('/p53/role',{member:'P53_MEMBER_B',mode:'demote'});
+  console.log('PHASE53_DIAG_LAST_ADMIN_REJECT: '+last.status);
+  assert.equal(last.status,409,
     'LAST_ADMIN_DEMOTED');
-  assert.equal((await post('/p53/withdraw',{member:'P53_MEMBER_A'})).status,200);
+  const withdrew=await post('/p53/withdraw',{member:'P53_MEMBER_A'});
+  console.log('PHASE53_DIAG_WITHDRAW_A_STATUS: '+withdrew.status+
+    ' updated='+(withdrew.data?.changed??-1)+' effects='+(withdrew.data?.writeEffects??-1));
+  assert.equal(withdrew.status,200);
   s=await state();
   assert.equal(s.members.some(x=>x.member_id==='P53_MEMBER_A'),false);
   assert.equal(s.fences.find(x=>x.member_id==='P53_MEMBER_A')?.revision,3);
