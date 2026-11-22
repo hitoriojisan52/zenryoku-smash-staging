@@ -30,3 +30,12 @@
 4. ChatGPTへ「専用LIFF作成済み。LIFF ID: ...、openid有効、Endpoint URL一致」と返信。LIFF IDは公開識別子だが**IDトークンやLINEアカウントのユーザーIDは送らない**。
 
 この報告を受けたらChatGPTが既存Cloudflareの専用Worker hostname・権限/所有者を照合し、公開設定の更新→オフラインCI→検証main→専用Worker一時有効化のActions実測を行う。その後にユーザーへ専用`https://liff.line.me/<LIFF ID>`の起動・ボタン1回の実機確認を依頼する。**現時点では実LIFF/Worker・LINE公式への実通信は未実施**。
+
+
+## 2026/11/22：専用LIFF ID受領・二段階の安全な有効化
+
+- ユーザーから公開LIFF ID `2012602642-R0wz2VVM` を受領。既存運用管理LIFF `2012602642-XBSkXduO` と**チャネルID部分 `2012602642` が一致**。これはLINE Developers管理画面上のEndpoint/scopeの外部確認ではない。
+- 一度に実トークン用Workerを有効化せず、まず公開configを `mode:'preflight'` にし、新LIFF IDと専用Workerの**想定公開URL**を設定する。このモードでは画面の検証ボタンは有効化されない。GitHub main ActionsはCloudflare **既存の専用WorkerをREAD ONLYでGET**し、所有者marker、無効コード、Secret0、公開GET応答503+marker+fixture_disabledを確認するだけで、Worker/D1/LIFFの設定を書き換えない。
+- 公開URL候補は既存業務Workerと同じaccount subdomainに専用Worker名を付けた `https://zenryoku-smash-d1-phase41-setup-worker-stage.hitori-ojisan-52.workers.dev`。**URLは構造から推定しただけなので、実HTTPで裏付ける前にactiveにしてはならない**。GETが失敗・未知コード・権限/Secretが想定外ならNo-Go・Worker書込0で中止。
+- read-only事前点検成功を**同一runの実ログ**で確認してから、別PRでconfigを `mode:'active'` に変更する。main Actionsはもう一度所有者・Secret0・公開無効状態を事前照合してから、初めて既存専用Workerだけを短時間有効化する。最新1時間有効期限・本人の手動ボタン操作・認証後のdisabled復旧とSecret4→0を確認する。旧D1 2件、業務Worker/GAS/既存LIFF/47 GAS_ONLY/本番は変更禁止。
+- UIは `mode:'preflight'` 中は未準備と表示し、実LINEトークン送信や自動認証は行わない。実機検証を依頼するのは `mode:'active'` とCloudflare独立専用Workerの配備・GET preflightが**実成功した後のみ**。
