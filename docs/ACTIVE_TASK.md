@@ -1,3 +1,18 @@
+## 【第90工程・CI成功checkpoint／main統合前】承認済D1①B/②Bの架空SQL原子性（2026/11/23）
+
+- **PR**：[Issue #412](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/412)、[PR #413](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/413)。第89最終main `8ea936b49798fad8f0aa8c992777d06b83d49068` 起点。実GASで起こり得る後段監査失敗との差分に対し、D1向け①B操作ID操作/actor/対象一致＋②B版/有効ポインタ/二監査全rollbackを架空SQLite :memory:で証明するモデルとテストを追加。
+- **コード＋PR記録head `bb091981b2586a442ae3760f67ea9a53bf16c6b5`の4/4 CI success**：[Phase90〜74・47 GAS_ONLY・会計確定順/退会 #45045918176](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45045918176)、[schema #45045918188](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45045918188)、[continuity #45045918334](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45045918334)、[spec #45045918215](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45045918215)。GitHub Actions実行一覧への反映に遅延があったが、commit `check-runs` 4件completed/successおよびPhase90各ステップsuccessを実確認。docs最終head CI/main統合は別確認。
+- **実サービスNo-Go**：ASCIIだけの架空SQLモデルであり、実Unicode/UTF16分割/TEXT同値・D1 native batch・LINE実本人/管理者・初期残高/Secrets・業務Worker/GAS/LIFF/Drive・実機/本番は未実施。旧Sheets/Form移行0、47 API GAS_ONLY、元2実D1不変更。未統合保護PR #42/#96/#100/#102、親Issues #219/#227、未公開日程の判断 #384維持。
+- **次のユーザー判断**：[Issue #384](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/384) の「未公開(enabled=false)日程を認証済み会員の日程一覧に表示するか」A/Bは既存動作への影響があるため本人判断が必要。実D1/LIFF/初期設定/本番の反映も別承認。まず第90docs CI確認→検証mainへ安全に統合し、GitHubへ最終証拠を保存する。
+
+## 【第90工程・実装checkpoint／CI前】承認済D1①B/②Bの架空SQL一括rollback比較（2026/11/23）
+
+- **PR作成済／CI結果未取得**：[PR #413](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/413)（[Issue #412](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/412)）。GitHub Actionsがまだ確認できないため、未検証のまま統合しない。第89 main [Pages #45045434631](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45045434631) completed/success（業務E2Eではない）。
+- **起点**：第89[PR #411](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/411) を最終head `478cde8218a4772411bdc2131658b262940f8960` の4/4 CI success後、検証main `8ea936b49798fad8f0aa8c992777d06b83d49068` へsquash統合。[Issue #409](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/409) closed。第90[Issue #412](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/412)、branch `test/d1-phase90-approved-match-atomic-rollback-20261123`。
+- **架空コード保存（CI前）**：[承認済①B operationId/actor/対象一致・②B試合チャンク/ready/active版/監査の単一SQLite :memory: transaction](../d1-staging/phase90/fictional_approved_match_atomic.py)、[段階故障/監査trigger/不完全監査/再送/ACK消失/版数競合をrollbackするテスト](../tests/check-d1-phase90-approved-match-atomic-offline.py)、[専用Phase90〜74＋47 GAS_ONLY・会計/退会CI](../.github/workflows/d1-phase90-match-atomic-offline.yml)、[既存GASとの差と実D1 No-Go](D1_PHASE90_APPROVED_MATCH_ATOMIC_NO_GO.md)。
+- **境界**：架空ASCIIのみでSQLite TEXT Unicode/UTF16実同値はNo-Go。実Cloudflare D1 native CAS/Worker実業務実装、LINE本人・実管理者/初期残高は未実施。旧Sheets/Form→D1移送0、47 API GAS_ONLY、元2実D1/業務Worker/GAS/Drive/LINE/LIFF/Secrets/本番不変更。保護PR #42/#96/#100/#102、親Issues #219/#227、未公開日程判断待ち #384維持。
+- **次**：Phase90 PR/CI成功→main統合→最終引継ぎ保存。正式な公開/会員への未公開日程表示や実D1業務適用はユーザー判断が必要であり、無承認で実環境へ切り替えない。
+
 ## 【第89工程・CI成功checkpoint／main統合前】現GAS matchCommit_の段階失敗（2026/11/23）
 
 - **実装と証跡**：[Issue #409](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/409)、[PR #411](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/411)。現GAS `matchCommit_` 実関数を架空VMの可変配列で検証し、staging/readback/ready/セッション版数/active pointer/監査の故障順を確定。GASの後段flush・監査追記失敗で新activeのみ残る差とD1承認②B全rollback、①B操作ID/対象一致を明確化。
