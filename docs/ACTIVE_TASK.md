@@ -1,8 +1,8 @@
-## 【第52工程・架空BFF→単一SQLite統合実装／CI判定前】（2026/11/22）
+## 【第52工程・架空BFF→単一SQLite統合／オフラインCI成功・main統合前】（2026/11/22）
 
 - **基準**：main `4c38390e6b480b3b4d99ff5f29d3d818bcf9c768`、第51工程PR #292/#293・§202、ユーザーが新アプリ単一D1 A設計を承認。[子Issue #294](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/294)、親 #219/#227 open。ブランチ `feat/d1-phase52-bff-sqlite-integration-offline-20261122`。保護PR #42/#96/#100/#102を維持。
 - **新候補**：[Phase52設計](D1_PHASE52_BFF_SQLITE_INTEGRATION_OFFLINE_PREFLIGHT.md)、[架空BFF→SQLite Node22統合](../tests/check-d1-phase52-integrated-bff-sqlite-offline.mjs)、Phase50のBFFへCookie/Browser/CSRFハッシュをCASに渡す境界、Phase51の同一session行のcookie_hash+CAS両段照合、Phase51 Python fixture回帰、[専用OFFLINE CI](../.github/workflows/d1-phase52-bff-sqlite-offline.yml)。Node experimental SQLiteの一時ファイルに限定。実LINE・実管理者・実残高・実HTTP/Cloudflare D1は一切接続しない。
-- **現段階**：GitHub作業ブランチへソースを保存中、**PR CI/Main統合は判定前**。以前のPhase51/50 CI成功を新Phase52統合実証の成功と誤記しない。新機能のnative D1/実BFF・実Browser/LIFF/スマホ/本番未実施。
+- **現段階**：[PR #295](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/295)保存済み。[Phase52専用 #44998424155](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44998424155)、[Phase51 #44998424120](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44998424120)、[Phase50 #44998424073](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44998424073)、[schema #44998424132](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44998424132)、[continuity #44998424135](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44998424135) **PR CI 5/5 completed/success**。§203/チェックポイント追記後の最終head CIおよびmain統合は別途確認。以前のPhase51/50 CI成功を新Phase52統合実証の成功と誤記しない。新機能のnative D1/実BFF・実Browser/LIFF/スマホ/本番未実施。
 - **厳守**：旧Sheets/FormからD1移行0、現47業務API GAS_ONLY、既存GAS/業務Worker/Pages/LINE/LIFF/元2 D1/本番・会計/本人認証/権限/操作履歴/退会/試合不変更。bootstrap初期管理者、委譲、LINE再結合、実LINE OIDC/実admin/実opening額・日付/本番は別承認。
 - **次**：Issue #294のPR CI・不具合修正・成功時main統合→§203/§204最終証跡。実native D1や実本人操作はユーザー判断前に勝手に行わない。
 
