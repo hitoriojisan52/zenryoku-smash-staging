@@ -1,3 +1,11 @@
+## 【第51工程・最終確定】設計A：新アプリ単一D1架空原子化／PR 4系統CI・検証main（2026/11/22）
+
+- **ソース確定**：[PR #292](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/292) squash main `c5220fdef0e51cb7583c41900874cbea6606f706`、最終head `4f7bb020235dfc9b76a17fec32dccc3390f7d788`。子Issue #291 は架空小工程完了（close予定）。親 #219/#227 open、保護PR #42/#96/#100/#102不変更。[正式A承認文書](D1_APPROVED_SINGLE_D1_AUTHORITY_DESIGN_POLICY.md)／[Phase51レビュー](D1_PHASE51_SINGLE_D1_AUTHORITY_ATOMIC_OFFLINE_PREFLIGHT.md)。
+- **最終実装PR CI 4/4 completed/success**：[Phase51専用 #44997950621](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44997950621)（架空SQLite FILE同一D1 role/退会/失効・CAS監査・8並列一勝・6失効競合・REPLACE迂回拒否・監査イベント失敗時全rollback、Phase50以前と47 GAS_ONLY/会計/退会/試合）、[schema #44997950608](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44997950608)、[continuity #44997950648](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44997950648)、[spec #44997950677](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44997950677)。
+- **環境別**：検証main[Pages #44997997511](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44997997511) **completed/success**、[既存Workers Builds](https://dash.cloudflare.com/5817f07a73dbb56011012074ce1b11c5/workers/services/view/zenryoku-smash-staging-api/production/builds/f647cd1d-a597-4851-a939-f2a56e1342a4) **completed/success**。**新Phase51コードは既存Worker/Pages/GAS/LINE/LIFFへimport/route/binding追加なし**。新機能のCloudflare native D1・実BFF/OIDC・実Browser・実機・本番は未実施。
+- **不変更/No-Go**：旧Sheets/Form→D1移行0、47業務API GAS_ONLY、元2 D1/業務Worker/GAS/LINE/LIFF/本番・会計確定順/本人/権限/退会/操作ID/試合の実動作不変更。今回のA承認は**単一D1の設計のみ**で、実LINE本人・実初期管理者・実opening額/日付・実D1 migrations/API切替・本番反映は別承認。
+- **次小タスク**：架空の同一origin BFFとPhase51パラメータSQLを同じSQLite FILEに接続したオフライン契約/E2Eで検証（実D1/BFFではない）。必要なユーザー判断は実native D1へ進める時の対象環境/後片付け/権限・本人/最初の管理者の業務仕様、管理者交代/本人ID再結合、実LINE OIDC/本番の個別承認。架空開発は継続可能、ユーザー設定作業なし。
+
 ## 【第51工程・承認済みA／架空単一D1原子化・PR CI成功・main統合前】（2026/11/22）
 
 - **基準**：最新main `b74153585cce1581a495c1daf68be9c7c0e57363`／§200、第50工程 PR #289/#290。ユーザーが**設計方針A（新アプリ単一D1内で権限/失効/監査を一元管理）を承認**。[正式記録](D1_APPROVED_SINGLE_D1_AUTHORITY_DESIGN_POLICY.md)。子[Issue #291](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/291)、親 #219/#227 open。ブランチ `feat/d1-phase51-single-db-authz-offline-20261122`。未統合PR #42/#96/#100/#102保護。
