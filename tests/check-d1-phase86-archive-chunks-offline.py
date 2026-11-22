@@ -113,22 +113,22 @@ def run():
         c.close()
 
         c = db(table, op)
-        c.execute('UPDATE "' + table + """ SET status='completed'
-          WHERE operation_id=? AND chunk_index=2""", (op,))
+        c.execute('UPDATE "' + table + '" SET status=? WHERE operation_id=? AND chunk_index=2',
+                  ('completed', op))
         c.commit()
         assert "FIRST_ROW_STATUS_CONTRACT_INVALID" in reasons(c, table, op)
         c.close()
 
         c = db(table, op)
-        c.execute('UPDATE "' + table + """ SET snapshot_chunk='BROKEN'
-          WHERE operation_id=? AND chunk_index=1""", (op,))
+        c.execute('UPDATE "' + table + '" SET snapshot_chunk=? WHERE operation_id=? AND chunk_index=1',
+                  ('BROKEN', op))
         c.commit()
         assert "SNAPSHOT_JSON_INVALID" in reasons(c, table, op)
         c.close()
 
         c = db(table, op)
-        c.execute('UPDATE "' + table + """ SET practice_id='SYN-OTHER'
-          WHERE operation_id=? AND chunk_index=2""", (op,))
+        c.execute('UPDATE "' + table + '" SET practice_id=? WHERE operation_id=? AND chunk_index=2',
+                  ('SYN-OTHER', op))
         c.commit()
         assert "OPERATION_ID_CROSSES_PRACTICE_BOUNDARY" in reasons(c, table, op)
         c.close()
