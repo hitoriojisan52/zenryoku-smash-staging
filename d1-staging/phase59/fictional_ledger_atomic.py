@@ -95,7 +95,7 @@ def fictional_ledger_action(
     if action not in ("confirm","unlock"):
         raise Denied("ledger_action_not_supported")
     _checked_date(today)
-    if not operation_id or not row_id:
+    if not row_id or not re.fullmatch(r"[A-Za-z0-9_-]{8,100}",operation_id or ""):
         raise Denied("operation_id_and_target_required")
     db.execute("BEGIN IMMEDIATE")
     try:
