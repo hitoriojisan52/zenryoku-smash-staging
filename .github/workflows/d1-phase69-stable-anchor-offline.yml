@@ -1,0 +1,38 @@
+name: D1 Phase69 stable receipt anchor and immutable archive (OFFLINE ONLY)
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'd1-staging/phase69/**'
+      - 'tests/check-d1-phase69-*'
+      - 'docs/D1_PHASE69_STABLE_RECEIPT_ANCHOR_OFFLINE.md'
+      - '.github/workflows/d1-phase69-stable-anchor-offline.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  synthetic-fresh-app-archive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Phase69 new-app stable anchors, immutable attachments and archive
+        run: |
+          python3 -m py_compile d1-staging/phase69/fictional_stable_receipt_anchor.py tests/check-d1-phase69-stable-anchor-archive-offline.py
+          python3 tests/check-d1-phase69-stable-anchor-archive-offline.py
+      - name: Prior approved A/Phase68 and other financial/membership regressions
+        run: |
+          python3 tests/check-d1-phase68-receipt-intent-readonly-offline.py
+          python3 tests/check-d1-phase67-approved-a-receipt-archive-offline.py
+          python3 tests/check-d1-phase65-schedule-delete-offline.py
+          python3 tests/check-d1-phase64-participation-visitor-offline.py
+          python3 tests/check-d1-phase63-drive-saga-offline.py
+          python3 tests/check-d1-phase62-schedule-receipt-offline.py
+          python3 tests/check-d1-phase61-approved-fence-privacy-offline.py
+          python3 tests/check-d1-phase60-money-crossguards-offline.py
+          python3 tests/check-d1-phase59-ledger-confirm-atomic-offline.py
+      - name: Existing 47 GAS_ONLY API routes, confirmed ledger order and withdrawal
+        run: |
+          node tests/check-d1-phase38-route-contract.cjs
+          node tests/check-stage-ledger-confirm-order-v1651.cjs
+          node tests/check-stage-withdraw-rejoin-v1653.cjs
