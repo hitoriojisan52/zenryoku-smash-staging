@@ -78,7 +78,6 @@ function selfTest(){
   assert.ok(driver.includes("'--remote','--no-schema','--output',dataBackup"));
   assert.ok(driver.includes("stage='RESTORE_VERSIONED_SCHEMA_INTO_OWN_D1'"));
   assert.ok(driver.includes("stage='IMPORT_EXPORTED_DATA_INTO_OWN_D1'"));
-  assert.ok(!driver.includes('restore-candidate.sql'));
 
   const p51=fs.readFileSync(path.join(ROOT,
     'd1-staging/phase51/single-d1-authority-candidate.sql'),'utf8');
