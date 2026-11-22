@@ -1,0 +1,44 @@
+name: D1 Phase60 collection and financial crossguards (OFFLINE ONLY)
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'd1-staging/phase60/**'
+      - 'tests/check-d1-phase60-*'
+      - 'docs/D1_PHASE60_FINANCIAL_COLLECTION_CROSSGUARDS_OFFLINE.md'
+      - '.github/workflows/d1-phase60-financial-crossguards-offline.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  phase60-fake-atomic-money:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Phase60 synthetic SQLite fee and finance transaction test (no cloud)
+        run: |
+          python3 -m py_compile d1-staging/phase60/fictional_money_mutations.py tests/check-d1-phase60-money-crossguards-offline.py
+          python3 tests/check-d1-phase60-money-crossguards-offline.py
+      - name: Previous Phase59-54 identity ledger role audit concurrency offline regressions
+        run: |
+          python3 tests/check-d1-phase59-ledger-confirm-atomic-offline.py
+          python3 tests/check-d1-phase58-operation-permission-offline.py
+          python3 tests/check-d1-phase57-role-fence-split-offline.py
+          python3 tests/check-d1-phase56-withdrawal-review-offline.py
+          python3 tests/check-d1-phase55-registration-withdrawal-offline.py
+          python3 tests/check-d1-phase54-session-identity-guards-offline.py
+          node tests/check-d1-phase53-trigger-returning-offline.mjs
+          node tests/check-d1-phase52-integrated-bff-sqlite-offline.mjs
+          python3 tests/check-d1-phase51-single-db-offline.py
+      - name: Confirm GAS_ONLY 47 and legacy collection ledger withdrawal match regression
+        run: |
+          node tests/check-d1-phase38-route-contract.cjs
+          python3 tests/check-d1-phase38-app-native-sqlite.py
+          node tests/check-stage-ledger-confirm-order-v1651.cjs
+          node tests/check-stage-withdraw-rejoin-v1653.cjs
+          node tests/check-stage-member-kana-approval-v1657b.cjs
+          node tests/check-stage-match-create-v1639a.cjs
