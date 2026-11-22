@@ -53,7 +53,8 @@ function inspectFictionalRevision({practiceId, activeRevisionId, rows, originalJ
        r.state_json_chunk.length>MAX_CHARS ||
        (r.chunk_index!==all.length && r.state_json_chunk.length!==MAX_CHARS)))
     issues.add('UTF16_BOUNDARY_OR_CHUNK_LENGTH_INVALID');
-  if (!issues.has('CHUNK_SEQUENCE_INCOMPLETE') && ordered.every(x=>typeof x.state_json_chunk==='string')) {
+  if (ordered.length && !issues.has('CHUNK_SEQUENCE_INCOMPLETE') &&
+      ordered.every(x=>typeof x.state_json_chunk==='string')) {
     const assembled = ordered.map(r=>r.state_json_chunk).join('');
     if (sha256(assembled)!==ordered[0].sha256) issues.add('SHA256_MISMATCH');
     if (originalJson !== undefined && assembled!==originalJson)
