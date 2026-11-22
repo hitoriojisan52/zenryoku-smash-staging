@@ -1,8 +1,8 @@
-## 【第49工程・架空実装チェックポイント／CI判定前】独立監査権限CASと原子的確認記録（2026/11/22）
+## 【第49工程・PR CI 3/3成功／main統合前】独立監査権限CASと原子的確認記録（2026/11/22）
 
 - **正本起点**：main `94f1bd310c5db6c9949ac0f29a414d699c8383d2`、前工程PR #283/#284、引継ぎ§196、子[Issue #285](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/285)、親 #219/#227 open。作業ブランチ `feat/d1-phase49-audit-atomic-offline-20261122`。未統合PR #42/#96/#100/#102は保護。
 - **今回の保存対象**：[安全設計](D1_PHASE49_AUDIT_ATOMIC_AUTHORITY_OFFLINE_PREFLIGHT.md)、[未適用独立SQL候補](../d1-staging/phase49/manual-audit-atomic-candidate.sql)、[SQLite FILE架空原子/失効・8並列・監査rollback回帰](../tests/check-d1-phase49-audit-atomic-sqlite.py)、[専用OFFLINE Workflow](../.github/workflows/d1-phase49-atomic-audit-offline.yml)。確認と監査イベントを同一SQLite UPDATEトリガーで原子的に記録し、同一DBの現在権限revision・失効、owner/case/sessionを再照合。元操作の再POST・業務ロック解除なし。
-- **現在の正確な状態**：GitHub作業ブランチに候補とテストを保存。**第49工程のGitHub CI実行、CI合否、PR、検証用main統合は判定前**。Phase48のCI成功は第49工程の成功を証明しない。Cloudflare native D1、実HTTP、実ブラウザー、実LINE/LIFF/実機・本番は**未実施**。
+- **現在の正確な状態**：GitHub作業ブランチと[PR #286](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/286)に保存。[Phase49専用 #44988733379](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44988733379)（合成SQLite・8並列・権限失効競合・イベントrollback・前工程/47 GAS_ONLY/会計/退会/試合）、[schema #44988733322](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44988733322)、[continuity #44988733281](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44988733281) **PR CI 3/3 completed/success**。**検証用main統合・配信はまだ未確認**。Cloudflare native D1、実HTTP、実ブラウザー、実LINE/LIFF/実機・本番は**未実施**。
 - **No-Go**：実会員/管理者権限原本と独立監査D1の失効が別DBなら原子性は保証できないため、実同一origin BFF結合は禁止。別管理者への委譲、実LINE OIDC、実admin/実opening額・日付、本番は別ユーザー事前承認。旧Sheets/Form移行0、47 API GAS_ONLY、元2 D1・既存Worker/GAS/LINE/LIFF/Pagesと会計/試合/退会業務不変更。
 - **次**：専用PRを作り第49工程・既存回帰CIを実測し、不具合修正→成功時だけ検証用mainに安全統合→正確なSHA/CI/各環境区分を引継ぎ§197へ記録。ユーザー追加操作なし。
 
