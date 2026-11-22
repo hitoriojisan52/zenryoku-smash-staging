@@ -29,3 +29,7 @@
 - [専用CI](../.github/workflows/d1-phase80-eligibility-parity-offline.yml) は第79/78のREAD ONLY/第77〜74監査・復元No-Goと47 API・会計順/退会回帰を実行する。
 
 **停止条件**：旧Sheets/Form→D1移行0。実GAS/Worker/D1/Google Drive/LINE/LIFF/実本人/管理者・残高/Secrets・本番には接続しない。47 API `GAS_ONLY`、既存業務/公開範囲は変更しない。第79/80の架空CI成功は実LINE認可やD1 API動作を証明しない。Issue #384は選択待ちのまま。保護PR #42/#96/#100/#102、親Issue #219/#227を維持。
+
+## PR/CI最終証跡（2026/11/22）
+
+[PR #386](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/386) head `6c68fc37d363c5ad98783ad4b7972637d1d14b23` のオフラインCI 3/3 completed/success：[Phase80専用 #45032171230](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45032171230)、[D1 schema #45032171094](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45032171094)、[development continuity #45032171091](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45032171091)。検証main統合 `f6cc5522b3dfae15175354f5d064f3b98896f4c1`。CIは架空GAS関数のテストであり実GAS/LINE/Cloudflare D1への接続確認ではない。
