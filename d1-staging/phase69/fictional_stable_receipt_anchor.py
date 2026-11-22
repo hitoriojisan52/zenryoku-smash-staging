@@ -303,7 +303,8 @@ def require_archive_manifest(db,archive_op,snap):
     if workflow is not None:
         ids={row[0] for row in anchors}
         current=phase70_workflow_snapshot(db,ids)
-        require(current==workflow,"archived Phase70 intent/stage audit differs")
+        require(json_obj(current)==json_obj(workflow),
+                "archived Phase70 intent/stage audit differs")
     return len(actual)
 
 def inspect_admin_read_only(db,actor,auth,practice):
