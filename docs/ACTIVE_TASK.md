@@ -1,3 +1,12 @@
+## 【第61工程・CI成功・検証main統合待ち】承認済み #319=A / #318=B（2026/11/22）
+
+- **確定仕様**：ユーザーは Issue #319 **A**（同一新D1で会員資格fenceと管理者`is_admin`分離、有効当番team+membershipを照合）、Issue #318 **B**（退会中断の追加仮名subject HMACを保存せず既存履歴による元管理者READ ONLY監査）を2026/11/22に明示承認。既存の会計/出欠/試合/LIFF動作を変更する承認ではない。
+- **GitHubチェックポイント**：起点 main `f3450446a9d43b1a6648fce929a8367f66b724a0`、[Issue #329](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/329)、[PR #330](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/330)、branch `feat/d1-phase61-approved-fence-withdrawal-minimal-20261122`。保護PR #42/#96/#100/#102・親Issue #219/#227は維持。
+- **架空SQL/テスト**：[Phase61 overlay](../d1-staging/phase61/approved-member-fence-minimal-review-offline.sql)、[権限・手動審査・再加入の架空回帰](../tests/check-d1-phase61-approved-fence-privacy-offline.py)、[PR-only CI](../.github/workflows/d1-phase61-approved-fence-offline.yml)。管理者降格でfence失効させない、旧session/role/当番変更epoch、明示失効の自動解除拒否、最終admin保護、退会処理中の原adminのみ未解決レビュー/監査rollback、物理削除後の新memberIdを検証。[仕様とNo-Go](D1_PHASE61_APPROVED_FENCE_MINIMAL_REVIEW.md)。
+- **CI証跡**：初回 [#45008484553](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45008484553) は架空再加入fixtureの新member scopeが既存管理者と同一値だったため failure（実データ影響なし）。修正後 head `04384bfd0b45f3bf4887842a594dd50ee81c5a07` の [Phase61 #45008547882](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45008547882)、[D1 schema/47 GAS_ONLY #45008547887](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45008547887)、[開発継続 #45008547885](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45008547885) **3/3 completed/success**。Phase60〜55・現GAS収支順/退会/API契約のPRオフライン回帰success。
+- **配備区分**：架空SQLite検証のみ成功。現47 API GAS_ONLY、旧Sheets/Formデータ移送0。今回の実Cloudflare D1/実Worker新業務API/GAS/実LINE・LIFF/実機/実管理者/実残高/本番は未変更・未検証。検証用main/Pagesの確認は統合後に別記録する。
+- **次**：PR #330をCI確認のうえ検証mainへ統合し、判断済みIssue #318/#319・作業Issue #329を完了扱いにする。第62工程は新アプリ業務メタのREAD ONLY照合と架空整合性試験へ進む。新チャット移動は不要。
+
 ## 【第60工程・最終・ユーザー判断待ち】現GAS集金/当日補正/支出/収支変動の架空原子回帰（2026/11/22）
 
 - **統合された成果**：起点main `4f7b1241cb642df41a2dfbba07055e0cc1df62c5`、[Issue #326](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/326)、[PR #327](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/327)をsquashで検証用mainコード `eef8d934b79dbf2196a83ad405f7c88d5cec8c62`へ統合。親Issues #219/#227、承認待ち #318/#319 open、未統合保護PR #42/#96/#100/#102は不変更。
