@@ -1,0 +1,48 @@
+name: D1 Phase58 exact 47 API operation permissions (OFFLINE ONLY)
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'd1-staging/phase58/**'
+      - 'tests/check-d1-phase58-*'
+      - 'docs/D1_PHASE58_47_OPERATION_PERMISSIONS_OFFLINE_PREFLIGHT.md'
+      - '.github/workflows/d1-phase58-operation-permissions-offline.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  source-anchored-permissions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Phase58 47-route/GAS parity and artificial single-SQLite authority/ownership
+        run: |
+          python3 -m py_compile d1-staging/phase58/fictional_access_matrix.py tests/check-d1-phase58-operation-permission-offline.py
+          python3 tests/check-d1-phase58-operation-permission-offline.py
+      - name: Previous Phase57-54 member role, withdrawal and audit guards
+        run: |
+          python3 tests/check-d1-phase57-role-fence-split-offline.py
+          python3 tests/check-d1-phase56-withdrawal-review-offline.py
+          python3 tests/check-d1-phase55-registration-withdrawal-offline.py
+          python3 tests/check-d1-phase54-session-identity-guards-offline.py
+          node tests/check-d1-phase53-trigger-returning-offline.mjs
+          node tests/check-d1-phase52-integrated-bff-sqlite-offline.mjs
+          python3 tests/check-d1-phase51-single-db-offline.py
+          node tests/check-d1-phase50-bff-audit-offline.mjs
+          python3 tests/check-d1-phase49-audit-atomic-sqlite.py
+          node tests/check-d1-phase48-manual-audit-offline.mjs
+          node tests/check-d1-phase47-session-rebind.mjs
+          python3 tests/check-d1-phase47-server-registry-sqlite.py
+          node tests/check-d1-phase46-unknown-result.mjs
+      - name: Existing GAS_ONLY 47 endpoints, stage registration, financial and match regressions
+        run: |
+          node tests/check-d1-phase38-route-contract.cjs
+          python3 tests/check-d1-phase38-app-native-sqlite.py
+          node tests/check-stage-member-kana-approval-v1657b.cjs
+          node tests/check-stage-withdraw-rejoin-v1653.cjs
+          node tests/check-stage-ledger-confirm-order-v1651.cjs
+          node tests/check-stage-match-create-v1639a.cjs
