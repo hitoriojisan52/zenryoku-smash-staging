@@ -51,3 +51,20 @@ GitHubの実行run ID・`offline`/Cloudflare REST D1` / native Worker` / Cron発
 架空D1に残す heartbeat（`SYN-P93-CRON-HEARTBEAT-`）を後日READ ONLY照合すれば、HTTP模擬呼出でなく**本当のCronが発火したこと**を区別できる。ただし今は[完全架空のNodeテスト](../tests/check-d1-phase93-cron-native-offline.mjs)で関数構造・日時・`batch`呼出・拒否状態を確認するのみで、Cloudflareでの実Cron実行、実DB binding、ランタイムのトランザクション保証は**一切未検証**。
 
 実デプロイには新規・実行ID付きのWorker名、専用Run-ID D1 binding、期間限定Cron、失効後削除、残留Worker/Secrets 0件の実証が必須。現行の固定Phase45専用Workerを上書きしてこの条件を満たしたと宣言することは禁止。**新規Worker作成・削除の権限がない場合、native/Cronの実測はNo-Goとして停止**する。
+
+## 6. 2026/11/23 実Cloudflare RESTとcleanupの検証結果（最終）
+
+[PR #421](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/421) は最終head `2a9c56722b8a49b797a53c7c28b443c6ecf36f70` のoffline-guard/schema/continuity/spec **4/4 completed/success**を確認してmain `cce78d2c0bf04c2d3c2af51970bfe4fdae8646d3`に統合。[main Actions #45082710072](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45082710072) **completed/success**。実D1専用ジョブで以下を**Cloudflare API/Wranglerの実測結果**として確認：
+
+- `PHASE93_REAL_D1_REST_BATCH_8_PARALLEL_ONE_WIN_PASS`（新run-ID D1内のREST batchのみ、8並列CAS一勝）。
+- `PHASE93_REAL_D1_REST_CAS_IDEMPOTENT_NO_DUPLICATE_PASS`（既存公開の再送で収支/監査を二重生成しない）。
+- `PHASE93_REAL_D1_REST_AUDIT_TRIGGER_FULL_ROLLBACK_PASS`（監査の意図的なtrigger失敗により公開状態/収支/監査の部分成功ゼロ）。
+- `PHASE93_REAL_D1_REST_MANUAL_CONFIRM_BEYOND_NEXT_MONTH_PASS`（架空管理者モードで自動公開期間外を確定）。
+- `PHASE93_REAL_D1_REST_LATER_CONFIRMED_FINANCE_GUARD_PASS`（後続に確定済会計がある場合の原子拒否）。
+- `PHASE93_REAL_D1_REST_LINE_UNCONFIRMED_READONLY_PASS`（LINE日程確認用の未公開を含む将来日程SELECT、**LINEへ送信はしていない**）。
+- `PHASE93_REAL_D1_EXPORT_RESTORE_EXACT_ROWS_PASS`（新native DBのデータexport→新restore DBへimport→架空全行一致）、`PHASE93_ORIGINAL_TWO_D1_READONLY_INVARIANT_PASS`（元2実D1不変）。
+- `PHASE93_DISPOSABLE_D1_DELETED: restore` および `: native`、`PHASE93_ONLY_ORIGINAL_TWO_D1_REMAIN_PASS`、`PHASE93_REAL_REST_D1_CLEANUP_SUCCESS_NO_WORKER_OR_ORIGINAL_CHANGE`。**残留したPhase93一時D1は0件**。
+
+Cloudflare GitHub Pages main [#45082709660](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45082709660) もcompleted/success。**実業務Worker/GAS・元2D1・Google Drive/LINE/LIFF・実会員/管理者/初期残高・既存Secrets/本番は一切更新していない**。現47 APIはGAS_ONLY、旧Sheets/Form→D1移行0。実RESTの成功とGitHub Pages配信は**native Workerの実`D1Database.batch()`・本物のCron発火・LINE実機成功ではない**。
+
+mainの`new-worker-permission-boundary`ジョブはcompleted/successだが、GitHub Environmentに`D1_PHASE93_NEW_WORKER_ADMIN_TOKEN`が**未設定**であることを検出しただけ。**実Worker作成/Cron登録/新Worker削除は0回（未実施）**。既存の個別Worker限定Editor権限を流用せず、ユーザーの「Secrets変更禁止」を守った。必要な次の本人判断は「新規かつ短期のWorker管理用GitHub Environment Secretを追加する例外を認めるか」。権限の問題とCloudflare Workers product Adminの範囲は独立に審査する。[Issue #419の証跡コメント](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/419#issuecomment-7087518670)と[ACTIVE_TASK](ACTIVE_TASK.md)、[引き継ぎ §259](SESSION_HANDOFF.md)に保存し、**新Worker/native/Cron部分のIssue #419はopen**とする。
