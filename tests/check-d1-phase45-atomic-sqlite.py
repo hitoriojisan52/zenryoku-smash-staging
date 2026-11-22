@@ -71,7 +71,6 @@ with tempfile.TemporaryDirectory(prefix='p45-fake-cas-') as tmp:
     assert claim(now=NOW+301,claim_id='expired')==[0,0]
     assert scalar('SELECT phase FROM p45_auth_attempts WHERE state_hash=?',(STATE,))=='pending'
     assert scalar('SELECT COUNT(*) FROM p45_auth_audit')==0
-    assert scalar(Q['claimedSecret'],(STATE,BROWSER,'foreign')) if False else True
 
     # D1 batch equivalent on a separate connection: one writer, four failures.
     barrier=threading.Barrier(5)
