@@ -31,6 +31,8 @@ jobs:
       - name: New-resource ownership and synthetic-only SQL self-test
         run: |
           node --check scripts/d1-phase93-disposable-schedule-rest.cjs
+          node --check d1-staging/phase93/new-disposable-cron-worker.mjs
+          node tests/check-d1-phase93-cron-native-offline.mjs
           node scripts/d1-phase93-disposable-schedule-rest.cjs self-test
           node tests/check-d1-phase93-source-and-scope-offline.cjs
           node tests/check-d1-phase92-worker-schedule-offline.cjs
