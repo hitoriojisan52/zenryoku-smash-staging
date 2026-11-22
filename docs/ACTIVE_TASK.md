@@ -1,3 +1,10 @@
+## 【第86工程・最終／第87工程入口】削除アーカイブ分割構造の架空READ ONLY照合（2026/11/23）
+
+- **GitHub最終確定**：第85最終main `43e6b2c56020f878d64af09279648e5bbf85895d` を起点に [Issue #402](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/402)／[実装PR #403](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/403)をCI後squash統合。検証main **`2f00755b727ec9e30060b21ff81c27549a296df5`**。Issue #402 closed、保護PR #42/#96/#100/#102維持。第85 Issue #400もclosed。
+- **最終PR head `e8d76fdde59a04f6c957b0bd7677fc1094ba5ae1`の4/4 CI success**：[Phase86＋Phase85〜74/47 GAS_ONLY/会計確定順・退会 #45042531850](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45042531850)、[D1 schema #45042531845](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45042531845)、[continuity #45042531875](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45042531875)、[spec #45042531831](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45042531831)。
+- **成果と維持**：既存GASの日程/試合削除アーカイブfirst-only prepared→completed、後続status空、先行flush、試合削除後監査catchを直接確認。D1承認済み一括rollbackとの違いを架空READ ONLY構造テスト/No-Goに固定。旧Sheets/Form移行0、47 API `GAS_ONLY`、元2実D1・実業務Worker/GAS/Google Drive/LINE/LIFF・実本人/管理者/開始残高/Secrets/本番不変更。第86工程のmain Pages・実D1/Worker/GAS/実機/本番動作は未確認。
+- **未解決/次**：[Issue #404](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/404) 第87工程：9表preimageの行座標・元フィールド、試合UTF-16/SHA、リンク失効・外部証跡のREAD ONLY同値。実移管/削除/復旧/アーカイブ公開/本番はユーザー別承認制。親Issues #219/#227、未公開日程の判断待ち #384を維持。同一チャットで継続可能。
+
 ## 【第86工程・CI成功checkpoint／main統合前】削除アーカイブchunk構造と非FK監査のNo-Go（2026/11/23）
 
 - **起点/PR**：[Issue #402](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/402)、[PR #403](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/403)。第85検証main `43e6b2c56020f878d64af09279648e5bbf85895d` 起点。
