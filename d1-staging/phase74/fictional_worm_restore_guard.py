@@ -77,6 +77,10 @@ def _evaluate(app,worm,op):
         if i<=local_count and links[i-1]!=(i,link):
             return {**ans,"review_state":"HOLD_DIVERGED"}
         prev=tag
+    # If the independent witness is AHEAD, the app may have been restored
+    # to an older snapshot; missing local claims are a symptom of rollback.
+    if remote_count>local_count:
+        return {**ans,"review_state":"HOLD_RESTORED_APP"}
     # A fake WORM anchor MUST have had an app-side durable one-time claim.
     if len(attempts)<remote_count:
         return {**ans,"review_state":"HOLD_CLAIM_INTEGRITY"}
