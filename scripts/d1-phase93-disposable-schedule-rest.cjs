@@ -213,20 +213,26 @@ async function exercise(token,id){
  state=await snapshot(token,id);
  assert.equal(state.p93_audit.length,2);
  console.log('PHASE93_REAL_D1_REST_AUDIT_TRIGGER_FULL_ROLLBACK_PASS');
+ // Admin manual confirmation is permitted beyond next-month auto window,
+ // while the synthetic server controller owns actor/mode (not user input).
+ const advanced=await batch(token,id,id,'SYN-P93-MANUAL','SYN-P93-MANUAL-OP',
+  '2026-11-25','manual');
+ assert.equal(advanced[0],1,'MANUAL_CONFIRM_OUTSIDE_AUTO_WINDOW');
+ state=await snapshot(token,id);
+ assert.equal(state.p93_audit.length,3);
+ console.log('PHASE93_REAL_D1_REST_MANUAL_CONFIRM_BEYOND_NEXT_MONTH_PASS');
  // The later confirmed row blocks older schedule. Do NOT bypass ledger order.
  await write(token,id,id,'INSERT INTO p93_ledger(row_id,practice_id,ledger_date,balance_yen,kind,status) VALUES(?,?,?,?,?,?)',
   ['SYN-P93-LATER',null,'2026-12-30',1000,'other','confirmed']);
  state=await snapshot(token,id);
  await batchExpectFail(token,id,'SYN-P93-BLOCK','SYN-P93-DEC03');
  assert.deepEqual(await snapshot(token,id),state);
- // Manual confirmation beyond current automated window must also respect
- // the financial lock. Test this separately BEFORE inserting later confirmed.
  console.log('PHASE93_REAL_D1_REST_LATER_CONFIRMED_FINANCE_GUARD_PASS');
  // All upcoming dates (including unconfirmed) are visible in LINE calendar.
  const publicDates=await select(token,id,
   "SELECT practice_id,enabled FROM p93_practices WHERE practice_date>='2026-11-25' ORDER BY practice_date");
  assert.equal(publicDates.length,4);
- assert.equal(publicDates.filter(x=>x.enabled===0).length,2);
+ assert.equal(publicDates.filter(x=>x.enabled===0).length,1);
  console.log('PHASE93_REAL_D1_REST_LINE_UNCONFIRMED_READONLY_PASS');
  return await snapshot(token,id);
 }
