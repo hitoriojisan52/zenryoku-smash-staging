@@ -1,0 +1,195 @@
+{
+  "schemaVersion": 1,
+  "phase": 78,
+  "issue": 378,
+  "baselineMain": "c5cde11cca50f51fc1191f1fa61a62b41da13e92",
+  "readOnly": true,
+  "cutoverApproved": false,
+  "recoveryGoAuthorized": false,
+  "legacySheetImportAllowed": false,
+  "fixturesAreProductionProof": false,
+  "evidence": [
+    {
+      "id": "current_business_routes",
+      "classification": "current_source_contract",
+      "source": "d1-staging/phase38/api-domain-map.json",
+      "scope": "47業務APIのルーティング定義。実Worker稼働状態の証明ではない。"
+    },
+    {
+      "id": "fresh_start_policy",
+      "classification": "approved_policy",
+      "source": "docs/D1_APPROVED_FRESH_START_APP_NATIVE_POLICY.md",
+      "scope": "旧Sheets/Formから移行しない。新アプリから日程と開始残高を明示入力する。"
+    },
+    {
+      "id": "initial_admin_opening",
+      "classification": "synthetic_candidate",
+      "source": "d1-staging/phase39/initialization-api.mjs",
+      "scope": "初期管理者・初期残高候補APIは業務Workerに組み込まれていない。実管理者/金額の初期化は未承認。"
+    },
+    {
+      "id": "real_line_id_token_fixture",
+      "classification": "isolated_real_previously_observed",
+      "source": "docs/D1_PHASE44_OIDC_NONCE_SESSION_PREFLIGHT.md",
+      "scope": "第42工程の独立LIFF/Workerで実LINE ID token照合した記録。nonce/PKCE実ブラウザー統合や現業務認証を立証しない。"
+    },
+    {
+      "id": "same_origin_nonce_pkce",
+      "classification": "synthetic_candidate",
+      "source": "docs/D1_PHASE44_OIDC_NONCE_SESSION_PREFLIGHT.md",
+      "scope": "同一origin BFF/Cookie・OIDC nonce/PKCEの実LINE認可コード交換は未検証。"
+    },
+    {
+      "id": "real_native_d1_fixture",
+      "classification": "isolated_real_previously_observed",
+      "source": "d1-staging/phase45/precreated-disabled-worker.mjs",
+      "scope": "第45工程の専用Worker/独立D1 native CAS・復元・cleanup実測。元2D1/本業務APIの移行ではない。"
+    },
+    {
+      "id": "ledger_confirm_guard",
+      "classification": "synthetic_candidate",
+      "source": "docs/D1_APPROVED_FRESH_START_APP_NATIVE_POLICY.md",
+      "scope": "日付・種別・rowIdの収支確定順／残高は確定業務仕様。新D1版の実業務同値性は未実証。"
+    },
+    {
+      "id": "receipt_audit",
+      "classification": "synthetic_candidate",
+      "source": "d1-staging/phase72/fictional_admin_review_audit.py",
+      "scope": "領収書の結果不明、操作ID監査、二重POST抑止は架空検証。実Drive+D1は非分散atomic。"
+    },
+    {
+      "id": "independent_audit_roles",
+      "classification": "synthetic_candidate",
+      "source": "d1-staging/phase76/fictional_independent_authority_no_go.py",
+      "scope": "架空監査者と復旧担当者の役割分離。実本人/権限発行元・鍵の真正性はない。"
+    },
+    {
+      "id": "third_anchor_and_key_epoch",
+      "classification": "synthetic_candidate",
+      "source": "d1-staging/phase77/fictional_third_anchor_key_no_go.py",
+      "scope": "第5架空DBと鍵epochは実WORM/KMS/第三者信頼根や真正な災害復旧を証明しない。"
+    },
+    {
+      "id": "deployment_reference",
+      "classification": "documented_prior_only",
+      "source": "docs/DEPLOYMENT_AND_USER_ACTIONS.md",
+      "scope": "過去のPages/Worker/GAS接続実績は今回の第78工程の実配備や実機動作を保証しない。"
+    }
+  ],
+  "pendingGates": [
+    {
+      "id": "live_oidc_same_origin",
+      "status": "not_verified",
+      "owner": "開発・ユーザー承認",
+      "requires": "実LINE nonce/PKCE、redirect/cookie/BFF、CSRF、LINE Developer設定・LIFF実機"
+    },
+    {
+      "id": "bootstrap_admin",
+      "status": "needs_separate_user_approval",
+      "owner": "ユーザー",
+      "requires": "本人確認済み実LINEユーザー、初期管理者の一度限りの承認、最後の管理者保護"
+    },
+    {
+      "id": "opening_amount_date",
+      "status": "needs_separate_user_approval",
+      "owner": "ユーザー",
+      "requires": "アプリ画面から明示する開始日・非負整数円、残高/確定順序の実データ検証"
+    },
+    {
+      "id": "business_api_d1_cutover",
+      "status": "needs_separate_user_approval",
+      "owner": "ユーザー",
+      "requires": "47 API単位の旧業務回帰、実D1 native/排他/監査、Rollback/性能のE2E、導線切替"
+    },
+    {
+      "id": "third_party_auditor_identity",
+      "status": "needs_separate_user_approval",
+      "owner": "ユーザー",
+      "requires": "独立本人認証・権限発行元、管理者との兼任禁止、権限失効と責任分界"
+    },
+    {
+      "id": "real_anchor_key_management",
+      "status": "needs_separate_user_approval",
+      "owner": "ユーザー",
+      "requires": "外部WORM/別信頼根、秘密鍵保管/更新/失効、第三者アンカーの検証と署名"
+    },
+    {
+      "id": "receipt_consistency",
+      "status": "not_verified",
+      "owner": "開発・ユーザー承認",
+      "requires": "Google Drive ACL/本人権限、アップロード結果不明・単回claimとD1監査照合"
+    },
+    {
+      "id": "retention_and_privacy",
+      "status": "needs_separate_user_approval",
+      "owner": "ユーザー",
+      "requires": "個人情報・領収書/日程preimageの閲覧主体、保存期限判断、訂正/削除例外、バックアップ"
+    },
+    {
+      "id": "rpo_rto_disaster_recovery",
+      "status": "needs_separate_user_approval",
+      "owner": "ユーザー",
+      "requires": "RPO/RTO、独立世代backup/鍵/DR責任者、二系統同時巻戻しの実対策"
+    },
+    {
+      "id": "production_release",
+      "status": "needs_separate_user_approval",
+      "owner": "ユーザー",
+      "requires": "各機能E2E、CI/Pages/Worker/GAS/LINE/実機と本番への個別事前承認"
+    }
+  ],
+  "channels": [
+    {
+      "id": "github_pr_ci",
+      "phase78": "requires_pr_run",
+      "meaning": "PR headのオフラインCIが別途成功した場合のみ"
+    },
+    {
+      "id": "github_main_pages",
+      "phase78": "not_checked",
+      "meaning": "main統合後のPagesビルド・配信は別確認"
+    },
+    {
+      "id": "real_fixture_d1",
+      "phase78": "not_run",
+      "meaning": "第45工程実測を今回の実行実績として流用しない"
+    },
+    {
+      "id": "business_worker",
+      "phase78": "not_touched",
+      "meaning": "業務Worker/GAS接続とCloudflare Builds結果は未変更"
+    },
+    {
+      "id": "gas",
+      "phase78": "not_touched",
+      "meaning": "検証用GASとGoogle原本には操作なし"
+    },
+    {
+      "id": "drive",
+      "phase78": "not_touched",
+      "meaning": "実Drive/ACL/領収書データには操作なし"
+    },
+    {
+      "id": "line_liff_device",
+      "phase78": "not_run",
+      "meaning": "第78工程のLINE実機受入・ブラウザーCookieの実測なし"
+    },
+    {
+      "id": "production",
+      "phase78": "not_touched",
+      "meaning": "本番変更は別事前承認"
+    }
+  ],
+  "neverAuthorize": [
+    "restore",
+    "claim_reset",
+    "upload_retry",
+    "witness_retry",
+    "automatic_resume",
+    "pii_access",
+    "evidence_purge",
+    "legacy_import",
+    "business_cutover",
+    "production_deploy"
+  ]
+}

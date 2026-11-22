@@ -1,0 +1,37 @@
+name: D1 Phase78 READ ONLY readiness evidence and approval No-Go
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'd1-staging/phase78/**'
+      - 'scripts/d1-phase78-readiness-report.cjs'
+      - 'tests/check-d1-phase78-*'
+      - 'docs/D1_PHASE78_READINESS_GAP_AND_APPROVAL_MATRIX.md'
+      - '.github/workflows/d1-phase78-readiness-offline.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  readiness-evidence-no-go:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Phase78 READ ONLY source evidence and anti-promotion gates
+        run: |
+          node scripts/d1-phase78-readiness-report.cjs
+          node tests/check-d1-phase78-readiness-no-go.cjs
+      - name: Phase77 through Phase74 synthetic rollback and independent authority regressions
+        run: |
+          python3 tests/check-d1-phase77-third-anchor-key-no-go-offline.py
+          python3 tests/check-d1-phase76-auditor-retention-no-go-offline.py
+          python3 tests/check-d1-phase75-composite-failure-no-go-offline.py
+          python3 tests/check-d1-phase74-worm-restore-offline.py
+      - name: D1 and legacy application regressions
+        run: |
+          node tests/check-d1-phase38-route-contract.cjs
+          node tests/check-stage-ledger-confirm-order-v1651.cjs
+          node tests/check-stage-withdraw-rejoin-v1653.cjs
+          python3 tests/check-d1-phase73-review-hmac-chain-offline.py
+          python3 tests/check-d1-phase72-admin-review-audit-offline.py
+          python3 tests/check-d1-phase59-ledger-confirm-atomic-offline.py
