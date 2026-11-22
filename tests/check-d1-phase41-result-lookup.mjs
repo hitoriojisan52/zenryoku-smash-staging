@@ -153,7 +153,7 @@ globalThis.fetch=async (url,options) => {
   providerCalls++;
   assert.equal(url,verifyUrl);
   assert.equal(options?.method,'POST');
-  assert.equal(options?.redirect,'error');
+  assert.equal(options?.redirect,'manual'); // Cloudflare Workers: never follow redirect
   assert.equal(options?.headers?.['content-type'],'application/x-www-form-urlencoded');
   assert.equal(options?.body?.get('id_token'),token);
   assert.equal(options?.body?.get('client_id'),env.LINE_LOGIN_CHANNEL_ID);
