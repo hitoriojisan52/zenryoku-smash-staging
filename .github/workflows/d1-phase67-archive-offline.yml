@@ -1,0 +1,37 @@
+name: D1 Phase67 approved A receipt custody and atomic archive (OFFLINE ONLY)
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'd1-staging/phase67/**'
+      - 'tests/check-d1-phase67-*'
+      - 'docs/D1_APPROVED_DELETED_PRACTICE_ARCHIVE_POLICY.md'
+      - 'docs/D1_PHASE67_APPROVED_A_RECEIPT_CUSTODY_OFFLINE.md'
+      - '.github/workflows/d1-phase67-archive-offline.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  synthetic-archive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Phase67 approved A D1-origin synthetic reference custody only
+        run: |
+          python3 -m py_compile d1-staging/phase67/fictional_approved_a_receipt_archive.py tests/check-d1-phase67-approved-a-receipt-archive-offline.py
+          python3 tests/check-d1-phase67-approved-a-receipt-archive-offline.py
+      - name: Protect Phase65/66 archive and Phase64-59 business gates
+        run: |
+          python3 tests/check-d1-phase65-schedule-delete-offline.py
+          python3 tests/check-d1-phase64-participation-visitor-offline.py
+          python3 tests/check-d1-phase63-drive-saga-offline.py
+          python3 tests/check-d1-phase62-schedule-receipt-offline.py
+          python3 tests/check-d1-phase61-approved-fence-privacy-offline.py
+          python3 tests/check-d1-phase60-money-crossguards-offline.py
+          python3 tests/check-d1-phase59-ledger-confirm-atomic-offline.py
+      - name: Preserve GAS_ONLY 47 routes and legacy financial/withdrawal rules
+        run: |
+          node tests/check-d1-phase38-route-contract.cjs
+          node tests/check-stage-ledger-confirm-order-v1651.cjs
+          node tests/check-stage-withdraw-rejoin-v1653.cjs
