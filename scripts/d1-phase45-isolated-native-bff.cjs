@@ -188,12 +188,12 @@ async function exercise(origin,key,token,id,dbName,dir,nativeCfg){
   const races=await Promise.all(Array.from({length:5},(_,i)=>claim(stateA,'nativeClaim'+i+'abcdef')));
   assert.equal(races.filter(x=>x.status===200).length,1,'CLAIM_MORE_THAN_ONE_WINNER');
   assert.equal(races.filter(x=>x.status===409).length,4,'CLAIM_MISSING_LOSER');
-  const id='nativeClaim'+races.findIndex(x=>x.status===200)+'abcdef';
+  const winnerClaim='nativeClaim'+races.findIndex(x=>x.status===200)+'abcdef';
   assert.equal((await claim(stateA,'nativeReplay123456')).status,409);
   const complete=async(state,claimId,who,session)=>
     hit(origin,key,'/probe/complete','POST',{state,claim:claimId,id:who,session,csrf});
   const cmp=await Promise.all(Array.from({length:5},(_,i)=>
-    complete(stateA,id,'nativeDone'+i+'abcdef',H('native-session-'+i))));
+    complete(stateA,winnerClaim,'nativeDone'+i+'abcdef',H('native-session-'+i))));
   assert.equal(cmp.filter(x=>x.status===200).length,1,'MORE_THAN_ONE_COMPLETE');
   assert.equal(cmp.filter(x=>x.status===409).length,4,'COMPLETE_MISSING_LOSER');
   const sessionA=H('native-session-'+cmp.findIndex(x=>x.status===200));
