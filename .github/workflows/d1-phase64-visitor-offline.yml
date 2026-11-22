@@ -1,0 +1,34 @@
+name: D1 Phase64 attendance visitor finance and match locks (OFFLINE ONLY)
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'd1-staging/phase64/**'
+      - 'tests/check-d1-phase64-*'
+      - 'docs/D1_PHASE64_PARTICIPATION_VISITOR_OFFLINE.md'
+      - '.github/workflows/d1-phase64-visitor-offline.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  fake-participation-visitor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Phase64 source-anchored single-fake-D1 attendance visitor finance and match locks
+        run: |
+          python3 -m py_compile d1-staging/phase64/fictional_participation_visitor.py tests/check-d1-phase64-participation-visitor-offline.py
+          python3 tests/check-d1-phase64-participation-visitor-offline.py
+      - name: Phase63 existing approved Drive contract and Phase62-59 money regressions
+        run: |
+          python3 tests/check-d1-phase63-drive-saga-offline.py
+          python3 tests/check-d1-phase62-schedule-receipt-offline.py
+          python3 tests/check-d1-phase61-approved-fence-privacy-offline.py
+          python3 tests/check-d1-phase60-money-crossguards-offline.py
+          python3 tests/check-d1-phase59-ledger-confirm-atomic-offline.py
+      - name: Existing 47 GAS_ONLY and withdrawal, ledger, match regression
+        run: |
+          node tests/check-d1-phase38-route-contract.cjs
+          node tests/check-stage-ledger-confirm-order-v1651.cjs
+          node tests/check-stage-withdraw-rejoin-v1653.cjs
