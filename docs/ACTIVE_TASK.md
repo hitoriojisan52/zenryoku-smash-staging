@@ -1,10 +1,15 @@
-## 【第67工程・CI前checkpoint】承認済みA：削除済み日程の領収書参照・immutable preimage（2026/11/22）
+## 【第68工程・PR/CI前checkpoint】Phase63添付intent/FK・immutable履歴の安全なREAD ONLY調査（2026/11/22）
 
-- **確定判断**：[Issue #341](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/341) はユーザーが **A** を正式承認、closed。[確定仕様](D1_APPROVED_DELETED_PRACTICE_ARCHIVE_POLICY.md)に保存。新D1で新規作成した削除日程の関連preimage/領収書**参照IDのみ**をimmutable・現役管理者READ ONLYで保全。既存Google Driveファイル/ACL不変更。公開リンク・自動復元/消去なし、固定期限を無断設定しない。
-- **現在の作業**：第66最終main `dfed057797cc00d5d3da93e623423f7c571d115a` 起点、[Issue #346](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/346)、branch `test/d1-phase67-approved-a-receipt-custody-offline-20261122`。未統合保護PR #42/#96/#100/#102と親 #219/#227不変更。
-- **架空成果のcheckpoint**：[独立Phase67候補SQL](../d1-staging/phase67/fictional-approved-a-receipt-archive.sql)、[receipt custody/参照ID snapshot](../d1-staging/phase67/fictional_approved_a_receipt_archive.py)、[権限/外部不整合/監査rollback/8並列回帰](../tests/check-d1-phase67-approved-a-receipt-archive-offline.py)、[専用CI](../.github/workflows/d1-phase67-archive-offline.yml)、[詳細設計](D1_PHASE67_APPROVED_A_RECEIPT_CUSTODY_OFFLINE.md)。架空独立Drive DBのserver-checked証拠と会計行参照IDが一致した場合にのみ、その参照をimmutableアーカイブして同一架空D1内で原子削除。Phase63 intent/準備済み領収書FK/保持履歴/外部shadowは**引き続き安全拒否**。
-- **未検証**：この記録時点ではPR作成・CI・main統合・Pagesは未確認。既存GAS/業務Worker/元2D1/実Drive/LINE/LIFF/実機/本番変更なし、旧Sheets/Form移行0、47 API GAS_ONLY。実LINE OIDC・実管理者・実opening日付/金額・実D1 migration・本番反映は別事前承認。
-- **次**：PR/CIを実測し修正→検証main統合→環境別配信状況記録。次の別小工程はPhase63 attached/pending・retained historyのFK/監査保全と外部Drive結果不明時の手動復旧No-Goを検討する。新チャットへの移動不要。
+- **起点**：第67検証main `78da1373a89d1f5f7f9e3c7cd81cbaf8bd1abec9`、[Issue #348](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/348)、branch `test/d1-phase68-immutable-receipt-intent-preflight-20261122`。承認済み[#341=A](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/341)は維持、親 #219/#227と未統合保護PR #42/#96/#100/#102不変更。
+- **本小工程**：第63工程 `p63_receipt_intent` のLedger FK／イベント・置換履歴のimmutableトリガを壊さず、pending/observed/attached・外部Drive模擬の親/ACL/hash・管理者role/fenceをREAD ONLYで点検。監査/FKが残れば`HOLD_IMMUTABLE_DEPENDENCIES`、結果不明・改変は`HOLD_UNKNOWN_EXTERNAL`、単純参照もこの調査だけでは削除を許可しない。新[コード](../d1-staging/phase68/fictional_receipt_dependency_preflight.py)＋[テスト](../tests/check-d1-phase68-receipt-intent-readonly-offline.py)＋[CI](../.github/workflows/d1-phase68-intent-offline.yml)＋[設計](D1_PHASE68_RECEIPT_INTENT_FK_PREFLIGHT.md)。
+- **第67工程確定結果**：[PR #347](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/347) squash統合 main `78da1373a89d1f5f7f9e3c7cd81cbaf8bd1abec9`、[#346](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/346) closed。PR head `6783f2cf28b4a11664805ab797d8cb713f4d60e3` で[Phase67 #45014703101](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45014703101)、[D1 schema/47 GAS_ONLY #45014703054](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45014703054)、[仕様 #45014703107](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45014703107)、[継続 #45014703059](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45014703059) **4/4 completed/success**。main [Pages #45014753972](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45014753972) completed/success。
+- **未確認・No-Go**：第68専用PR/CI/main/Pagesはこの時点で未実施/未確認。旧Sheets/Form→D1移行0、47 GAS_ONLY、元2実D1/業務Worker/GAS/実Drive/LINE/LIFF・実管理者/実opening/実残高/本番不変更。実Driveの分散原子性、添付履歴を安全に新D1正本へ再設計した正式schemaは未承認。次はPR CI照合→成功したらmain統合/配信を個別確認。
+
+## 【第67工程・最終】承認Aのimmutable領収書参照保全（2026/11/22）
+
+- **ユーザー確定**：Issue [#341](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/341) **A承認・closed**。[確定仕様](D1_APPROVED_DELETED_PRACTICE_ARCHIVE_POLICY.md)。新D1起源の日程削除の必要なpreimage＋領収書参照IDのみimmutable/管理者READ ONLY、既存Driveファイル/ACL不変、公開URL/自動復元/自動削除なし。
+- **架空実装と証拠**：Phase67 custody→immutable参照manifest＋操作監査＋親日程/会計/関連行を1架空SQLiteで原子的に処理。外部模擬Driveを別DBからREAD ONLY照合し、実Driveファイルの消失/ACL/hash不一致では削除拒否。未解決Phase63 intent/準備済みfile/保持履歴・外部shadowは引き続き拒否。本人role/会計確定済み残高/監査rollback/8並列と旧Phase65〜59を回帰。CIとPagesは上記の通り成功。
+- **実環境区分**：GitHub main/Pages成功だが実Cloudflare D1・実業務Worker/実GAS・Drive/LINE/LIFF/実機/本番のPhase67処理は未実施。現47 API GAS_ONLY、元2D1不変更。#219/#227 open、保護PR維持。次は添付intent/監査履歴のFKを安全に保護するREAD ONLY調査へ。
 
 ## 【第66工程・最終】アーカイブ管理者限定・領収書5経路削除拒否の架空回帰（2026/11/22）
 

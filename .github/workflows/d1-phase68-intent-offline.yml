@@ -1,0 +1,37 @@
+name: D1 Phase68 immutable receipt intent FK preflight (OFFLINE ONLY)
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'd1-staging/phase68/**'
+      - 'tests/check-d1-phase68-*'
+      - 'docs/D1_PHASE68_RECEIPT_INTENT_FK_PREFLIGHT.md'
+      - '.github/workflows/d1-phase68-intent-offline.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  synthetic-intent:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Phase68 READ ONLY pending/observed/attached and immutable FK guards
+        run: |
+          python3 -m py_compile d1-staging/phase68/fictional_receipt_dependency_preflight.py tests/check-d1-phase68-receipt-intent-readonly-offline.py
+          python3 tests/check-d1-phase68-receipt-intent-readonly-offline.py
+      - name: Approved A and prior schedule/Drive/finance regressions
+        run: |
+          python3 tests/check-d1-phase67-approved-a-receipt-archive-offline.py
+          python3 tests/check-d1-phase65-schedule-delete-offline.py
+          python3 tests/check-d1-phase64-participation-visitor-offline.py
+          python3 tests/check-d1-phase63-drive-saga-offline.py
+          python3 tests/check-d1-phase62-schedule-receipt-offline.py
+          python3 tests/check-d1-phase61-approved-fence-privacy-offline.py
+          python3 tests/check-d1-phase60-money-crossguards-offline.py
+          python3 tests/check-d1-phase59-ledger-confirm-atomic-offline.py
+      - name: Current 47 GAS_ONLY and legacy accounting/withdrawal
+        run: |
+          node tests/check-d1-phase38-route-contract.cjs
+          node tests/check-stage-ledger-confirm-order-v1651.cjs
+          node tests/check-stage-withdraw-rejoin-v1653.cjs
