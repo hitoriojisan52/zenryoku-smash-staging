@@ -1,3 +1,10 @@
+## 【第69工程・PR/CI前checkpoint】stable ledger anchorによる添付履歴・会計削除整合（2026/11/22）
+
+- **確認基準**：第68工程最終証拠main `7f3fb187869d8b4ff2474df00093b338496fec46`、未統合保護PR #42/#96/#100/#102のみ。Issue #341=A（復旧に必要な新データpreimage/領収書IDを不可変admin READ ONLY）を維持。[Issue #351](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/351)、branch `test/d1-phase69-stable-receipt-anchor-archive-offline-20261122` で完全架空の第69工程を着手。
+- **技術候補（実schema適用禁止）**：[新アプリ用anchor/immutableイベント候補SQL](../d1-staging/phase69/fictional-stable-ledger-anchor-schema.sql)＋[原子削除・真正参照照合候補](../d1-staging/phase69/fictional_stable_receipt_anchor.py)＋[異常系・8並列回帰](../tests/check-d1-phase69-stable-anchor-archive-offline.py)＋[専用CI](../.github/workflows/d1-phase69-stable-anchor-offline.yml)＋[詳細設計](D1_PHASE69_STABLE_RECEIPT_ANCHOR_OFFLINE.md)。新アプリの将来データでledgerとは独立のstable anchorを作り、intent/event/置換履歴をanchorへ参照。添付済み・イベント鎖・現在/過去すべての架空Drive証拠が一致したときだけimmutable preimage/manifestと監査を原子保存し、活動会計/日程を削除。添付未完了/不明/履歴改変/旧Phase63 FKはfail-closed。第68の旧FK/immutableトリガは不変更。
+- **検証状態**：ここではコード・テスト・設計・CI・checkpointのみ作業branchに保存済み。PR/CI結果、検証用main統合、Pagesはまだ未確認。実Google Drive/D1/Worker/GAS/LINE/LIFF・実本人/管理者/初期残高・実機/本番変更0、旧Sheets/Form移行0、現47 API `GAS_ONLY`維持。親 #219/#227 open。
+- **次**：PRを作成し第69〜59と会計確定/退会/47 API回帰をCIで検証、failureなら修正。成功時のみ検証mainに統合して個別配信結果を記録。実アップロードpending→observed→attachedの公式新schema/CAS・実Drive分散原子性は別工程、無断運用開始禁止。チャット切替不要。
+
 ## 【第68工程・最終】Phase63添付intentとimmutable履歴/FKの安全なREAD ONLY照合（2026/11/22）
 
 - **GitHub確定**：第67 main `78da1373a89d1f5f7f9e3c7cd81cbaf8bd1abec9` 起点。[Issue #348](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/348)／[PR #349](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/349)をsquash統合、検証main **`30af56070a2b59a063fd56b3ffb0beb02206cfa4`**。#348 closed。Issue #341 A承認はすでに確定済み、#219/#227 open、未統合保護PR #42/#96/#100/#102不変更。
