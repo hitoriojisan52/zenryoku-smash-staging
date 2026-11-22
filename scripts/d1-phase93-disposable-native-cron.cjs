@@ -301,7 +301,14 @@ async function verifyNative(origin,key,token,id,c,f){
  assert.equal(m.status,200);assert.equal(m.body?.published,true);
  const repeated=await post(origin,key,'/p93/manual',
   req('MANUAL','manual','SYN-ADMIN','MANUAL'));
- assert.equal(repeated.status,200);assert.equal(repeated.body?.alreadyPublished,true);
+ assert.equal(repeated.status,200);assert.equal(repeated.body?.replayed,true);
+ const reused=await post(origin,key,'/p93/manual',
+  req('DEC','manual','SYN-ADMIN','MANUAL'));
+ assert.equal(reused.status,409);
+ assert.equal(reused.body?.code,'OP_ID_REUSE');
+ assert.equal((await select(token,id,
+  'SELECT enabled FROM z_p93_practice WHERE practice_id=?',[f.ids.DEC]))[0]?.enabled,0);
+
 
  // 8 independently arriving native UPDATE/CAS requests: 1 wins 7 lose.
  const race=await Promise.all(Array.from({length:8},(_,i)=>
