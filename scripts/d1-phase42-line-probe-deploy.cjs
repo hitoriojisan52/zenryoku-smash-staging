@@ -163,6 +163,8 @@ async function main(){
     }
     assert.deepEqual(secretNames(off,token),[],'P42_RESIDUAL_SECRETS');
     await ownership(token,'disabled');
+    // The cleanup contract must prove public traffic is inert as well.
+    await verifyPublicDisabled(state.apiBaseUrl);
     console.log('P42_WORKER_INERT_ZERO_SECRETS: no D1 or business route');
   }
   try{
@@ -177,6 +179,7 @@ async function main(){
     if(state.mode==='cleanup'){
       await ownership(token,'probe');
       await disable();
+      console.log('P42_REAL_LINE_CLEANUP_COMPLETE: owner disabled, Secrets0, public 503');
       return;
     }
     activationStage='owner_precheck';
