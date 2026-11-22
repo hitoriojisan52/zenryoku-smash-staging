@@ -28,3 +28,7 @@
 [テスト](../tests/check-d1-phase81-practice-select-offline.py)は架空日程を一時`:memory:` SQLiteへINSERT（実データではない）、SELECTと破損のGROUP BY、`query_only=ON`で削除拒否、実GASソース構造・既存インデックスの存在と軽量ローカルplan取得を確認。[専用CI](../.github/workflows/d1-phase81-practice-select-offline.yml)は第80/79/78の直接GASパリティ、第77〜74架空監査、47 API GAS_ONLY、会計確定順/退会回帰を実行。
 
 **厳守：** 旧Sheets/Form→D1移行0。既存47 APIは`GAS_ONLY`。実Cloudflare D1/Worker、GAS、Google Drive/LINE/LIFF・実管理者/残高/Secrets、実機/本番の更新・接続禁止。公開ルート・現業務API・現スキーマは一切書換えない。保護PR #42/#96/#100/#102、親Issue #219/#227、未公開日程の判断 #384は維持。Phase81の成功は実D1の業務同値性や本人認証の実証ではない。
+
+## PR #389 CI/統合最終証跡（2026/11/22）
+
+head `9814794955aee2ce1fd9d9e8be0be4edb009fa2c`、[Phase81 #45032607861](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45032607861)、[D1 schema #45032607802](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45032607802)、[継続 #45032607805](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45032607805) **3/3 completed/success**。検証main統合 `1cf9af03cc9739d2691259a756434ff83e439547`。実D1/既存Worker/GAS/LINE/LIFF/本番成功の証拠ではない。
