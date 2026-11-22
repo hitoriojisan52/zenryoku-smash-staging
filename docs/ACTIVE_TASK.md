@@ -1,3 +1,10 @@
+## 【第83工程・実装checkpoint／CI未確認】ビジター申請削除preimageとD1 FKの架空巻戻し（2026/11/22）
+
+- **起点**：第82最終main `289a8af845047ffa2e7b865520d56dcfe5ac8a82`、[Issue #394](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/394)、branch `test/d1-phase83-fake-delete-preimage-atomic-20261122`。第82 Issue #391 closed、仕様判断 Issue #384・保護PR #42/#96/#100/#102、親 #219/#227は不変更。
+- **GitHub保存済み（CI未確認）**：[完全架空日程削除トランザクション](../d1-staging/phase83/fictional_schedule_delete_preimage.py)、[故障注入/会計確定/FK拒否テスト](../tests/check-d1-phase83-delete-preimage-offline.py)、[専用CI](../.github/workflows/d1-phase83-delete-preimage-offline.yml)、[現GAS削除preimageとの差分/No-Go](D1_PHASE83_DELETE_ARCHIVE_TRANSACTION_NO_GO.md)。実D1、実Worker/GAS/Drive/LINEには接続しない。Phase82〜74、47 GAS_ONLY、会計確定順・退会を回帰予定。
+- **現GAS実動作と候補の差**：`scheduleDeletePlan_`は確定済み収支/開始繰越を保護し、`scheduleArchivePrepare_`は削除対象ビジター申請を含め8タブのpreimageをprepared→flush後に削除する。`visitorMine_`は削除済みアーカイブの申請を一般会員へ復元表示しない。新D1はFK付きのためアーカイブ、申請子行、収支、日程親行、監査の整合が必要。第83は架空の一部範囲のみであり、実D1/外部Driveの原子的削除の証明でない。
+- **No-Go**：旧Sheets/Formからの移行0、既存47業務API`GAS_ONLY`、元2実D1/業務Worker/GAS/LINE/LIFF/Google Drive/実本人・管理者/開始残高/Secrets・本番不変更。候補のSQLiteで削除成功してもreal_go=false。次：PR/CI成功確認→検証main統合→SESSION_HANDOFF第237節・証跡保存。同チャット継続。
+
 ## 【第82工程・最終】実ビジターUIの確定日程順と新D1配列順の区別（2026/11/22）
 
 - **GitHub確定**：第81最終main `f6579c31bc84c45286273f18e99a1c580c8554bf`、[Issue #391](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/391)／[PR #392](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/392)をCI 3/3 success後squash統合、検証main **`8b6c28991295b414b1bb8d5b4923966f565f388a`**。保護PR #42/#96/#100/#102、親Issue #219/#227、未公開日程の判断待ちIssue #384不変更。
