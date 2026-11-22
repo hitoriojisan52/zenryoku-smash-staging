@@ -104,7 +104,7 @@ function run(){
  const blank=fixture();
  assert.equal(blank.commit(state).code,'STORAGE_INCOMPLETE');
  assert.equal(blank.report().active_revision,'SYN-OLD-REV');
- assert.equal(blank.report().staged_count,1);
+ assert.equal(blank.report().staged_count,2); // two 30000-unit chunks were staged
  assert.equal(blank.report().audit_count,1);
  assert.equal(hash(full),compileActualGAS().hash(full));
 
