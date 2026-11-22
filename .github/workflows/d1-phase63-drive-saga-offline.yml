@@ -1,0 +1,34 @@
+name: D1 Phase63 approved existing Drive receipt saga (OFFLINE ONLY)
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'd1-staging/phase63/**'
+      - 'tests/check-d1-phase63-*'
+      - 'docs/D1_PHASE63_APPROVED_DRIVE_SAGA_OFFLINE.md'
+      - '.github/workflows/d1-phase63-drive-saga-offline.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  fake-drive-d1-failure-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Approved Drive contract / TWO unrelated local SQLite databases
+        run: |
+          python3 -m py_compile d1-staging/phase63/fictional_drive_saga.py tests/check-d1-phase63-drive-saga-offline.py
+          python3 tests/check-d1-phase63-drive-saga-offline.py
+      - name: Previous phase62/61/60/59 finance and authority regressions
+        run: |
+          python3 tests/check-d1-phase62-schedule-receipt-offline.py
+          python3 tests/check-d1-phase61-approved-fence-privacy-offline.py
+          python3 tests/check-d1-phase60-money-crossguards-offline.py
+          python3 tests/check-d1-phase59-ledger-confirm-atomic-offline.py
+          python3 tests/check-d1-phase58-operation-permission-offline.py
+      - name: Existing 47 GAS_ONLY, withdrawal and financial order contract
+        run: |
+          node tests/check-d1-phase38-route-contract.cjs
+          node tests/check-stage-ledger-confirm-order-v1651.cjs
+          node tests/check-stage-withdraw-rejoin-v1653.cjs
