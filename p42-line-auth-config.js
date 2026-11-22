@@ -2,6 +2,7 @@
  * have been verified and explicitly activated in a separate checkpoint.
  * Never include a LINE token, channel secret, Cloudflare token or PII here. */
 window.P42_LINE_PROBE_CONFIG=Object.freeze({
+  mode:'disabled',
   liffId:'',
   apiBaseUrl:''
 });
