@@ -40,7 +40,9 @@ def run():
     assert db.reconcile("2026-11-24")=={}
     before=db.snapshot()
     assert db.publish("SYN-NOV","2026-11-24",
-             mode="auto",role="system")["already_published"]
+             mode="auto",role="system")["replayed"]
+    assert db.publish("SYN-NOV","2026-11-24",mode="auto",role="system",
+             operation_id="SYN-P91-OTHER-SAFELY-ID")["already_published"]
     assert db.snapshot()==before
 
     # On 25th automatically open registered, still-unconfirmed next-month.
