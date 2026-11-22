@@ -1,3 +1,11 @@
+## 【第62工程・架空実装・PR/CI待ち】現GAS日程公開＋収支行/領収書参照メタの整合検証（2026/11/22）
+
+- **起点と範囲**：第61統合main `61f363007472d50adb559f574347c176e36bade0`、[Issue #331](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/331)、branch `test/d1-phase62-schedule-receipt-metadata-offline-20261122`。#318=B/#319=Aは既にユーザー承認済みでIssue閉鎖。親 #219/#227・保護PR #42/#96/#100/#102は維持。
+- **現行GAS READ ONLY検証**：`scheduleData_/scheduleChange_` の公開前日程追加/編集、同日重複禁止・version CAS、確定時の`P-<practiceId>`未確定会計行1件作成、後日確定済み会計行の先行保護、公開後編集拒否、全日程削除アーカイブ・試合/参加者連動の保護。`mutateLedger_` の立替精算の費目/立替者/正支出、`receiptUpload_` のpractice/reimbursementのみ・未確定/CAS・1.5MB/形式・既存参照保持、Driveの既存承認済み親/アクセスを現状維持。
+- **架空成果物**：[Phase62 SQL](../d1-staging/phase62/fictional-schedule-receipt-schema.sql)、[架空演算](../d1-staging/phase62/fictional_schedule_receipt.py)、[回帰](../tests/check-d1-phase62-schedule-receipt-offline.py)、[CI](../.github/workflows/d1-phase62-schedule-receipt-offline.yml)、[詳細/No-Go](D1_PHASE62_SCHEDULE_RECEIPT_METADATA_OFFLINE.md)。第61架空session/role/epochと同じ一時SQLiteで日程・ledger・偽領収書準備状態・監査を1`BEGIN IMMEDIATE`にまとめ、失敗時rollback。**実ファイル保存・実Drive/R2の権限・外部I/O原子性は実証していない**。
+- **CI/配信状況**：今回のPR専用CI・検証main Pagesは未確認。第61 [PR #330](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/330) は統合main `61f363007472d50adb559f574347c176e36bade0`、PR CI 4/4成功、main [Pages #45008707139](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45008707139) success。実Worker/D1/GAS/LINE/LIFF/実機/本番はPhase61でも未変更・未検証。
+- **次/判断**：Phase62 PR回帰・CI→検証mainへ統合→Issue保存。その後、実領収書ストレージ（既存Google Drive継続か新R2等）と外部ストレージの非原子失敗復旧についてユーザー判断を得るまでは**実ファイル/ACL/業務APIの切替を行わない**。現47 API GAS_ONLY、旧Sheets/Form移送0、実管理者・残高・実LINE/本番は別事前承認。新チャット移動の必要性は現時点でない。
+
 ## 【第61工程・CI成功・検証main統合待ち】承認済み #319=A / #318=B（2026/11/22）
 
 - **確定仕様**：ユーザーは Issue #319 **A**（同一新D1で会員資格fenceと管理者`is_admin`分離、有効当番team+membershipを照合）、Issue #318 **B**（退会中断の追加仮名subject HMACを保存せず既存履歴による元管理者READ ONLY監査）を2026/11/22に明示承認。既存の会計/出欠/試合/LIFF動作を変更する承認ではない。
