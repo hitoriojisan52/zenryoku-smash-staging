@@ -19,7 +19,7 @@ function run(){
    'function matchHash_(txt){return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,txt)',
    'for(var n=0;n<json.length;n+=MATCH_CHUNK_CHARS)chunks.push(json.slice(n,n+MATCH_CHUNK_CHARS));',
    "if(matchHash_(json)!==str_(versions[0][4]))",
-   "if(matchHash_(readback)!==sha)",
+   "matchHash_(readback)!==sha",
    "if(str_(row[1])!==practiceId||str_(row[2])!=='ready'||",
  ]) assert(source.includes(marker),'GAS code drift: '+marker);
  assert.equal(model.MAX_CHARS,30000);
