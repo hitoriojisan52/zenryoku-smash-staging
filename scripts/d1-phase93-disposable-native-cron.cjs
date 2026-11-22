@@ -516,7 +516,8 @@ async function run(e=process.env) {
    clean=false;console.log('PHASE93_FINAL_CLEANUP_VERIFICATION_FAILED');
   }
   fs.rmSync(dir,{recursive:true,force:true});
-  if(fs.existsSync(manifest()))fs.rmSync(manifest(),{force:true});
+  if(clean&&fs.existsSync(manifest()))fs.rmSync(manifest(),{force:true});
+  if(!clean)save({...state,workerAttempt,cleanupRequired:true});
   if(e.GITHUB_STEP_SUMMARY)fs.appendFileSync(e.GITHUB_STEP_SUMMARY,
    'Phase93 remote: native='+realNative+', actualCron='+cronObserved+
    ', verifiedCleanup='+clean+'; new run-owned Worker/D1 only.\n');
@@ -531,9 +532,17 @@ async function run(e=process.env) {
 async function onlyCleanup(e=process.env){
  const c=config(e);
  const state=fs.existsSync(manifest())?JSON.parse(fs.readFileSync(manifest(),'utf8')):{};
+ if(Object.keys(state).length){
+  assert.equal(state.owner,OWNER);
+  assert.equal(state.run,c.run);
+  assert.equal(state.worker,c.worker);
+  assert.equal(state.live,c.live);
+  assert.equal(state.restore,c.restore);
+ }
  const result=await cleanup(e,c,state);
  if(!result.workerClean||!result.dbClean)throw Error('PHASE93_CLEANUP_STILL_UNCONFIRMED');
  await invariant(e.D1_STAGE_API_TOKEN,c);
+ if(fs.existsSync(manifest()))fs.rmSync(manifest(),{force:true});
  console.log('PHASE93_ALWAYS_CLEANUP_IDEMPOTENT_PASS');
 }
 if(require.main===module){
