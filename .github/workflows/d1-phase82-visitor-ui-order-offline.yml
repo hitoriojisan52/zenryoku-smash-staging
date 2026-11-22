@@ -1,0 +1,38 @@
+name: D1 Phase82 real visitor UI historical order (OFFLINE ONLY)
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'd1-staging/phase82/**'
+      - 'tests/check-d1-phase82-*'
+      - 'docs/D1_PHASE82_VISITOR_UI_ORDER_READONLY.md'
+      - '.github/workflows/d1-phase82-visitor-ui-order-offline.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  offline-current-ui-parity-and-sql:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Phase82 actual visitor UI rendered option order and isolated SQLite
+        run: |
+          node tests/check-d1-phase82-visitor-ui-order-offline.cjs
+          python3 tests/check-d1-phase82-visitor-sql-order-offline.py
+          python3 tests/check-d1-phase81-practice-select-offline.py
+          node tests/check-d1-phase80-scope-parity-offline.cjs
+          node tests/check-d1-phase79-schedule-parity-offline.cjs
+          node tests/check-d1-phase78-readiness-no-go.cjs
+      - name: Phase77 through Phase74 fake audit and recovery No-Go
+        run: |
+          python3 tests/check-d1-phase77-third-anchor-key-no-go-offline.py
+          python3 tests/check-d1-phase76-auditor-retention-no-go-offline.py
+          python3 tests/check-d1-phase75-composite-failure-no-go-offline.py
+          python3 tests/check-d1-phase74-worm-restore-offline.py
+      - name: 47 GAS_ONLY, finance confirmation order and withdrawal guards
+        run: |
+          node tests/check-d1-phase38-route-contract.cjs
+          node tests/check-stage-ledger-confirm-order-v1651.cjs
+          node tests/check-stage-withdraw-rejoin-v1653.cjs
+          python3 tests/check-d1-phase59-ledger-confirm-atomic-offline.py
