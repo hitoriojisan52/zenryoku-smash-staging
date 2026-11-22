@@ -80,7 +80,8 @@ export function createPhase50OfflineAuditBff(config){
     return {scope:await hmac('scope\n'+session.subject+'\n'+operation),
       binding:await hmac('binding\n'+session.subject+'\n'+grant.actorKey+'\n'+grant.epoch),
       sessionHash:await hmac('session\n'+session.sessionId),
-      revision:grant.revision,now};
+      cookieHash:await sha256(sessionToken),browserHash:await sha256(browserToken),
+      csrfHash:await sha256(csrf),revision:grant.revision,now};
   };
   return Object.freeze({
     async acknowledge(request){
@@ -102,11 +103,15 @@ export function createPhase50OfflineAuditBff(config){
         const still=await verify(request,csrf,envelope.sessionToken,
           envelope.browserToken,payload.operation);
         if(still.scope!==owner.scope||still.binding!==owner.binding||
-          still.sessionHash!==owner.sessionHash||still.revision!==owner.revision)
+          still.sessionHash!==owner.sessionHash||still.cookieHash!==owner.cookieHash||
+          still.browserHash!==owner.browserHash||still.csrfHash!==owner.csrfHash||
+          still.revision!==owner.revision)
           throw error(403);
         const cas=await config.store.acknowledgeAtomic({
           scope:owner.scope,binding:owner.binding,revision:owner.revision,
-          sessionHash:owner.sessionHash,operation:payload.operation,
+          sessionHash:owner.sessionHash,cookieHash:owner.cookieHash,
+          browserHash:owner.browserHash,csrfHash:owner.csrfHash,
+          operation:payload.operation,
           caseRef:payload.caseRef,inspectionRef:payload.inspectionRef,now:still.now
         });
         // An unknown result (including remote timeout) is never acknowledged as
@@ -115,7 +120,9 @@ export function createPhase50OfflineAuditBff(config){
         const final=await verify(request,csrf,envelope.sessionToken,
           envelope.browserToken,payload.operation);
         if(final.scope!==owner.scope||final.binding!==owner.binding||
-          final.sessionHash!==owner.sessionHash||final.revision!==owner.revision)
+          final.sessionHash!==owner.sessionHash||final.cookieHash!==owner.cookieHash||
+          final.browserHash!==owner.browserHash||final.csrfHash!==owner.csrfHash||
+          final.revision!==owner.revision)
           throw error(403);
         return reply(200,{status:'review_recorded',writeAllowed:false,
           canRetryWrite:false,canCreateOperationId:false,
