@@ -1,0 +1,47 @@
+name: Phase42 LINE read-only probe opt-in / existing isolated Worker ONLY
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'p42-line-auth-config.js'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: d1-phase41-single-disposable-native
+  cancel-in-progress: false
+jobs:
+  guard-offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Source, disabled-by-default, read-only and existing regression
+        run: |
+          node --check scripts/d1-phase42-line-probe-deploy.cjs
+          node scripts/d1-phase42-line-probe-deploy.cjs self-test
+          node tests/check-d1-phase42-line-verifier.mjs
+          node tests/check-d1-phase41-result-lookup.mjs
+          node tests/check-d1-phase38-route-contract.cjs
+  isolated-worker-only:
+    needs: guard-offline
+    if: github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: d1-staging
+    env:
+      GITHUB_REPOSITORY_EXPECTED: hitoriojisan52/zenryoku-smash-staging
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.D1_STAGE_ACCOUNT_ID }}
+      D1_STAGE_ACCOUNT_ID: ${{ vars.D1_STAGE_ACCOUNT_ID }}
+      D1_PHASE41_WORKER_STAGE_API_TOKEN: ${{ secrets.D1_PHASE41_WORKER_STAGE_API_TOKEN }}
+      P42_OPT_IN: ${{ vars.D1_PHASE41_WORKER_DEPLOY_ENABLED }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Explicit main config state controls activation or cleanup; disabled defaults NO REMOTE
+        run: node scripts/d1-phase42-line-probe-deploy.cjs apply
