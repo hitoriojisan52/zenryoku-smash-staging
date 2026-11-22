@@ -55,7 +55,9 @@ export async function runTrustedScheduled(event,env){
  const db=dbGuard(env);
  // Cloudflare's scheduled() handler supplies the event. Never accept an
  // HTTP request field as the actual time or as an internal scheduler actor.
- const ms=Number(event?.scheduledTime);
+ if(typeof event?.scheduledTime!=='number'||!Number.isFinite(event.scheduledTime))
+  fail('P93_TRUSTED_CRON_TIME_REQUIRED');
+ const ms=event.scheduledTime;
  const today=jstDay(ms),cutoff=monthEnd(today);
  // A persistent heartbeat allows verifying an *actual Cloudflare Cron*
  // occurred, as distinct from a synthetic HTTP or local simulation.
