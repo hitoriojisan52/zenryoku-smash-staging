@@ -171,6 +171,69 @@ def test_parallel(path):
     assert d.execute("SELECT COUNT(*) FROM p65_operation_audit").fetchone()==(1,)
     d.close()
 
+def test_phase66_admin_only_archive_read(path):
+    db,auth,member=setup(path)
+    p65.execute(db,ADMIN,auth,PR,2,"P66-ADMIN-ARCH-000001")
+    # A duty person may operate under the existing business permission, but
+    # must never read archive contents or even private archive row counts.
+    db.execute("INSERT INTO duty_teams(team_id,team_name,active) VALUES('T-P66','架空当番',1)")
+    db.execute("INSERT INTO team_memberships(team_id,member_id,active) VALUES('T-P66',?,1)",
+               (p61.DUTY,))
+    duty_auth=p61.login(db,p61.DUTY,"d")
+    assert p61.eligible(db,p61.DUTY,duty_auth,"duty")
+    denied(lambda:p65.inspect_archive_read_only(db,p61.DUTY,duty_auth,PR),
+           "current duty is not an archive reader")
+    denied(lambda:p65.inspect_archive_read_only(db,MEMBER,member,PR),
+           "general member is not an archive reader")
+    assert p65.inspect_archive_read_only(db,ADMIN,auth,PR)["hashVerified"]
+    db.execute("UPDATE members SET is_admin=0 WHERE member_id=?",(ADMIN,))
+    denied(lambda:p65.inspect_archive_read_only(db,ADMIN,auth,PR),
+           "revoked former administrator session cannot read archive")
+    backup=p61.login(db,p61.BACKUP,"q")
+    assert p65.inspect_archive_read_only(db,p61.BACKUP,backup,PR)["hashVerified"]
+    assert db.execute("SELECT COUNT(*) FROM p65_operation_audit").fetchone()==(1,)
+    db.close()
+
+
+def test_phase66_all_receipt_reference_forms_fail_closed(home):
+    # Independently seed each synthetic pointer: p63 intent alone is not an
+    # exhaustive proof that a linked Drive receipt does not exist.
+    def seed_direct(db):
+        db.execute("UPDATE p62_ledger SET receipt_ref='FAKE-REF-P66' WHERE row_id=?",
+                   ("P-"+PR,))
+    def seed_history(db):
+        db.execute("""INSERT INTO p62_retained_receipt_history
+             (ledger_row_id,old_receipt_ref,new_receipt_ref,operation_id)
+             VALUES(?,?,?,?)""",
+             ("P-"+PR,"FAKE-OLD-P66","FAKE-NEW-P66","P66-HISTORY-000001"))
+    def seed_prepared(db):
+        db.execute("""INSERT INTO p62_fake_prepared_receipt
+             (receipt_ref,ledger_row_id,file_name,mime_type,byte_count,magic_kind)
+             VALUES(?,?,?,?,?,?)""",
+             ("FAKE-PREPARED-P66","P-"+PR,"test.pdf","application/pdf",12,"PDF"))
+    def seed_shadow(db):
+        db.execute("""INSERT INTO p65_related
+             (source_name,record_id,practice_id,info)
+             VALUES('receipt_history_shadow','R-FAKE-P66',?,'{}')""",(PR,))
+    home.mkdir(parents=True,exist_ok=True)
+    for label,seed in [("direct",seed_direct),("retained",seed_history),
+                       ("prepared",seed_prepared),("shadow",seed_shadow)]:
+        db,auth,_=setup(home/(label+".sqlite"))
+        seed(db)
+        original_ledger=db.execute("SELECT * FROM p62_ledger ORDER BY row_id").fetchall()
+        original_related=db.execute("SELECT * FROM p65_related").fetchall()
+        denied(lambda:p65.preview(db,ADMIN,auth,PR,2),
+               label+" receipt must block preview")
+        denied(lambda:p65.execute(db,ADMIN,auth,PR,2,"P66-RECEIPT-OP-000001"),
+               label+" receipt must block atomic deletion")
+        assert db.execute("SELECT * FROM p62_ledger ORDER BY row_id").fetchall()==original_ledger
+        assert db.execute("SELECT * FROM p65_related").fetchall()==original_related
+        assert db.execute("SELECT COUNT(*) FROM p62_practice").fetchone()==(1,)
+        assert db.execute("SELECT COUNT(*) FROM p65_schedule_archive").fetchone()==(0,)
+        assert db.execute("SELECT COUNT(*) FROM p65_operation_audit").fetchone()==(0,)
+        db.close()
+
+
 def main():
     source_readonly()
     with tempfile.TemporaryDirectory(prefix="phase65-fake-delete-") as tmp:
@@ -179,6 +242,10 @@ def main():
         test_hold_pending_receipt_and_audit_failure(home/"intent.sqlite")
         test_later_confirmed_balance(home/"later.sqlite")
         test_parallel(home/"parallel.sqlite")
+        test_phase66_admin_only_archive_read(home/"admin.sqlite")
+        test_phase66_all_receipt_reference_forms_fail_closed(home/"receipts")
+    print("PHASE66_ADMIN_ONLY_ARCHIVE_READ_AND_REVOKED_ROLE_DENIED_PASS")
+    print("PHASE66_ALL_FOUR_LINKED_RECEIPT_FORMS_BLOCK_DELETE_ATOMIC_PASS")
     print("PHASE65_SCHEDULE_DELETE_PREVIEW_DEPENDENT_SNAPSHOT_ATOMIC_PASS")
     print("PHASE65_IMMUTABLE_ARCHIVE_AUDIT_ROLLBACK_AND_8_PARALLEL_PASS")
     print("PHASE65_PROTECTED_CONFIRMED_BALANCE_AND_UNRESOLVED_DRIVE_HOLD_PASS")
