@@ -1,0 +1,43 @@
+name: D1 Phase73 synthetic review HMAC chain (OFFLINE ONLY)
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'd1-staging/phase72/fictional_admin_review_audit.py'
+      - 'd1-staging/phase73/**'
+      - 'tests/check-d1-phase73-*'
+      - 'docs/D1_PHASE73_SYNTHETIC_HMAC_CHAIN_OFFLINE.md'
+      - '.github/workflows/d1-phase73-review-chain-offline.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  review-chain-regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Phase73 HMAC chained immutable admin audit, rollback and eight-concurrency
+        run: |
+          python3 -m py_compile d1-staging/phase72/fictional_admin_review_audit.py d1-staging/phase73/fictional_review_hmac_chain.py tests/check-d1-phase73-review-hmac-chain-offline.py
+          python3 tests/check-d1-phase73-review-hmac-chain-offline.py
+      - name: Phase72 through Phase59 immutable review, receipt, schedule and finance
+        run: |
+          python3 tests/check-d1-phase72-admin-review-audit-offline.py
+          python3 tests/check-d1-phase71-admin-receipt-audit-offline.py
+          python3 tests/check-d1-phase70-upload-cas-delete-race-offline.py
+          python3 tests/check-d1-phase69-stable-anchor-archive-offline.py
+          python3 tests/check-d1-phase68-receipt-intent-readonly-offline.py
+          python3 tests/check-d1-phase67-approved-a-receipt-archive-offline.py
+          python3 tests/check-d1-phase65-schedule-delete-offline.py
+          python3 tests/check-d1-phase64-participation-visitor-offline.py
+          python3 tests/check-d1-phase63-drive-saga-offline.py
+          python3 tests/check-d1-phase62-schedule-receipt-offline.py
+          python3 tests/check-d1-phase61-approved-fence-privacy-offline.py
+          python3 tests/check-d1-phase60-money-crossguards-offline.py
+          python3 tests/check-d1-phase59-ledger-confirm-atomic-offline.py
+      - name: 47 GAS_ONLY routes, confirmed balance/withdrawal regression
+        run: |
+          node tests/check-d1-phase38-route-contract.cjs
+          node tests/check-stage-ledger-confirm-order-v1651.cjs
+          node tests/check-stage-withdraw-rejoin-v1653.cjs
