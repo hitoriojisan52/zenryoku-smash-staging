@@ -1802,6 +1802,14 @@
 - **架空のみの限界**：署名/実LINE交換/LINE Developers callback登録、D1原子的state CAS、secure cookie HTTP/BFF、github.io↔workers.dev cross-site、LIFF実機・携帯/ISP物理断は未実施。オフラインMapの単回消費やテスト上のnonceVerified:trueを実証の証拠に流用しない。**PR #263 のコード最終head f6d9a9ce61c9b19b1d15329fbd7f4f008bbe5b77 で Phase44 #44975673364、D1 schema #44975673298、継続性 #44975673395、仕様 #44975673339 が **4/4 completed/success**。初回 Phase44 #44975581968 は説明コメントへの静的検査で failure、コメント修正後再実行は success。** 検証mainへの統合/配信はこの記録段階で未確認。
 - **継続・No-Go**：旧Sheets/Form移行禁止、既存47 API GAS_ONLY、元2 D1/現業務Worker/GAS/本番/既存LIFF不変更、実管理者と実opening（日付/金額）未登録。第42実LINE実績・第43独立D1実績はそのまま保存。Issue #219/#227 open、未統合PR保護、暗号化長期バックアップ/RPO/RTO/権限は未確定。次はPR/CI確認→検証main（成功時）→Issue/ACTIVE_TASK最終証跡保存。
 
+## 195. 第48工程：手動監査復旧UI・認可／元操作照合の独立架空実装（2026/11/22・CI判定前）
+
+- **起点**：main d274651aa0a7c7e5bd6774a24bc281b86248a3cb、[§194](SESSION_HANDOFF.md)、PR #280/#281統合済み、[Issue #282](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/282)、親 #219/#227はopen。作業ブランチ feat/d1-phase48-manual-audit-ui-offline-20261122。PR #42/#96/#100/#102不変更。
+- **新規**：[安全設計](D1_PHASE48_MANUAL_AUDIT_UI_OFFLINE_PREFLIGHT.md)、d1-staging/phase48の架空serverゲート/fixture Map、画面状態モデル/エスケープHTML/手動DOM mount、専用Node架空テストとOFFLINE CI。Phase47 manual_reviewまたは900秒期限切れpendingのみ、同一本人・bootstrap/admin操作別権限とactor/epoch・CSRF・同一sessionを再照合し、Phase41同じ元IDのREAD ONLYを明示1回だけPhase46で検証。202/不正200/503は未確定に留め、確認記録のメタデータCASは**業務状態を変えない**。新操作ID・元POST自動再送なし。
+- **境界**：初期管理者は実LINE利用者ではなく完全架空のbootstrap fixture。別の管理者が監査を引き継ぐ業務権限は未決定なので、原actorを越える検索/閲覧を設けない。Phase48 UIは本物のPages/LIFF/Workerへimportもroute設定もしない。実D1原子監査や物理ブラウザー切断/実LINEは**実証していない**。
+- **チェックポイント**：作業ブランチへファイル保存済み。PR/CI/main統合/Pagesは**未判定**。成功した過去のPhase47 CIやPhase46 native実証と混同しない。
+- **No-Go**：旧Sheets/Form→D1移行0、現47 API GAS_ONLY、既存Worker/GAS/LINE/LIFF/元2D1/本番不変更。実LINE nonce+PKCE/実管理者/実opening金額・日付/本番は別事前承認。暗号化長期backup/鍵/RPO/RTO、実手動監査業務運用は別工程。次はPR→CI→検証main統合可能性を判定し証拠を追記。
+
 ## 194. 【第47工程・最終確定】独立架空再起動／本人セッション結合・オフラインCI・検証main統合（2026/11/22）
 
 - **検証main**：[PR #280](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/280) squash統合 `2d23962c0cabf4cd965b4ee8a169f13b2fb58092`。最終PR head `998d2dd51ea7514400430eaa4b541999fb7b3d18`。子[Issue #279](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/279) は**架空オフライン小工程として完了・closed**。親 #219/#227 open、未統合PR #42/#96/#100/#102保護。
