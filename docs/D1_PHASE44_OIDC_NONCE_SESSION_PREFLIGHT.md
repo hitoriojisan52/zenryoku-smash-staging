@@ -33,11 +33,11 @@ tests/check-d1-phase44-oidc-nonce-session.mjs：
 - セッション別ブラウザー・CSRF/Origin・退会/ロール降格・照会障害・logout/期限の拒否
 - Phase42 nonceVerified:falseおよび47 GAS_ONLY維持、現業務Worker/既存LIFFの非import
 
-.github/workflows/d1-phase44-oidc-nonce-offline.yml で、Phase44に加え第39/41/42/43工程・D1 app-native/47 API/収支確定順/退会/試合の回帰を実行。**CI完了まで成功と記載しない**。
+.github/workflows/d1-phase44-oidc-nonce-offline.yml で、Phase44に加え第39/41/42/43工程・D1 app-native/47 API/収支確定順/退会/試合の回帰を実行。**PR #263のCIは4/4成功。実LINE/実D1の成功ではない**。
 
 | 区分 | 現状態 |
 | --- | --- |
-| Phase44の架空コード/テスト | GitHub PR候補。CI待ち |
+| Phase44の架空コード/テスト | PR #263 head f6d9a9c、Phase44/schema/仕様/継続性CI 4/4 success（main統合前） |
 | Phase44の本物のLINE認可・OIDC nonce/PKCE | **未実施** |
 | Phase44のCloudflare Worker/D1接続 | **未実施** |
 | Phase44のPages/LIFF/携帯実機 | **未実施** |
@@ -51,3 +51,6 @@ tests/check-d1-phase44-oidc-nonce-session.mjs：
 - https://developers.line.biz/ja/docs/line-login/integrate-pkce/
 - https://developers.line.biz/ja/docs/line-login/verify-id-token/
 - https://developers.line.biz/en/reference/line-login/
+
+### PR #263 CIの検証記録（2026-11-22）
+PR #263 のコード最終head f6d9a9ce61c9b19b1d15329fbd7f4f008bbe5b77 で Phase44 #44975673364、D1 schema #44975673298、継続性 #44975673395、仕様 #44975673339 が **4/4 completed/success**。初回 Phase44 #44975581968 は説明コメントへの静的検査で failure、コメント修正後再実行は success。 各検査はGitHub Actionsの架空オフライン試験。Cloudflare D1書込、実LINE nonce、LIFF実機、本番の検証を追加実施したとは解釈しない。
