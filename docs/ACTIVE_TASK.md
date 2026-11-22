@@ -1,3 +1,11 @@
+## 【第55工程・作業中】利用申請→管理者承認→退会→新ID再入会とD1候補の架空整合性（2026/11/22）
+
+- **起点**：検証main `0fa621036e989b2bf0efab4ec14ad29e470d3703`（第54実装/文書統合）、[Issue #309](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/309)、ブランチ `feat/d1-phase55-registration-withdrawal-contract-offline-20261122`。第54 child Issue #306 closed、親 #219/#227 open、未統合PR #42/#96/#100/#102保護。
+- **確認した事実**：旧20表候補には `registration_requests`/`withdrawal_history`/`guest_links`/`team_memberships` の**テーブル自体は存在**。不足はpending申請重複、審査状態遷移、退会処理中・監査/原子性と履歴保護の業務契約。GAS現行の`member.apply/status/manage.decide/withdraw`と確定v1653/v1657/v1688をGitHub READ ONLY照合済み。旧20表を正式採用する承認はない。
+- **今回の未適用架空差分**：[Phase55 SQL](../d1-staging/phase55/registration-withdrawal-candidate.sql)、[一時SQLite FILEテスト](../tests/check-d1-phase55-registration-withdrawal-offline.py)、[PR専用オフラインCI](../.github/workflows/d1-phase55-registration-withdrawal-offline.yml)、[調査根拠とNo-Go](D1_PHASE55_REGISTRATION_WITHDRAWAL_OFFLINE_PREFLIGHT.md)。申請pending重複、管理者決裁と新memberId一般会員、退会processing→completed・前処理不足拒否、監査失敗時のrollback、旧memberId禁止と旧履歴保護を検証する。
+- **現時点の境界**：変更は作業ブランチの候補と文書だけ。Phase55のCI/PR/main反映/実Cloudflare・LINE実機はまだ確認しておらず、**成功扱い禁止**。実LINE本人/初期管理者/実opening額・日付/元Google移行/47 API D1切替/本番は個別承認。既存2 D1/業務Worker/GAS/Pages/LINE/LIFFと47 GAS_ONLY、会計確定順/試合/退会は維持。
+- **次の手順**：PR→第55専用オフラインCI/既存回帰・継続性チェック→安全修正→検証main統合（合格の場合）→CI/Pages/Workers Buildsを個別区分→引き継ぎ文書更新。未承認の実環境データ/認証操作なし。
+
 ## 【第54工程・最終】退会旧memberIdとCookie衝突／session binding保護・架空CI全合格（2026/11/22）
 
 - **検証mainへ保存**：[PR #307](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/307) を squash 統合、コードmain **`33061e34981aa430ac05d76b944a68a8c4c555c9`**。起点 `5c6dbff417315f699ae65062a18b78e3d4254e94`。[Issue #306](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/306)。親 #219/#227 open、未統合PR #42/#96/#100/#102不変更。
