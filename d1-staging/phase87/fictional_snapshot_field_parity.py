@@ -7,7 +7,6 @@ No value from a source snapshot is emitted in the report.
 """
 from __future__ import annotations
 
-from collections import Counter
 import sqlite3
 
 # GAS SM.headers / MATCH_SHEETS order; candidate SQL storage order is checked
@@ -58,7 +57,8 @@ def _id(cells, indexes):
 
 def _snapshot_rows(snapshot, tab, pid, findings):
     _, columns, ids, practice_index = FIELDS[tab]
-    rows = snapshot.get("targets", {}).get(tab)
+    targets=snapshot.get("targets")
+    rows = targets.get(tab) if isinstance(targets,dict) else None
     if not isinstance(rows, list):
         findings.add("TARGET_ROWS_ABSENT:" + tab)
         return {}
@@ -79,7 +79,7 @@ def _snapshot_rows(snapshot, tab, pid, findings):
         if cells[practice_index]!=pid:
             findings.add("SOURCE_WRONG_PRACTICE:" + tab)
         key=_id(cells,ids)
-        if any(value is None or value=="" for value in key) or key in source:
+        if any(type(value) not in (str,int) or value=="" for value in key) or key in source:
             findings.add("SOURCE_IDENTITY_INVALID_OR_DUPLICATE:" + tab)
         else:
             source[key]=tuple(cells)
@@ -119,7 +119,7 @@ def examine(con: sqlite3.Connection, pid: str, source_snapshot: dict) -> dict:
         if set(source)!=set(actual):
             findings.add("SOURCE_CANDIDATE_IDENTITY_MISMATCH:"+table)
         for k in source.keys()&actual.keys():
-            if source[k]!=actual[k]:
+            if any(type(a) is not type(b) or a!=b for a,b in zip(source[k],actual[k])):
                 findings.add("SOURCE_CANDIDATE_EXACT_CELLS_MISMATCH:"+table)
         if len(source)!=len(rows):
             findings.add("SOURCE_CANDIDATE_ROW_COUNT_MISMATCH:"+table)
@@ -166,7 +166,7 @@ def examine(con: sqlite3.Connection, pid: str, source_snapshot: dict) -> dict:
     for row in removed:
         if not isinstance(row,dict) or row.get("rowId") not in found:
             continue
-        if any(k not in row or row[k]!=v for (k,_),v in zip(LEDGER_FIELDS,found[row["rowId"]])):
+        if any(k not in row or type(row[k]) is not type(v) or row[k]!=v for (k,_),v in zip(LEDGER_FIELDS,found[row["rowId"]])):
             findings.add("LEDGER_EXACT_FIELDS_MISMATCH")
     if any(x[7]=="confirmed" or x[7]=="opening" for x in rows):
         findings.add("CONFIRMED_OR_OPENING_LEDGER_NO_GO")
