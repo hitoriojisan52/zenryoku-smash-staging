@@ -53,7 +53,12 @@ function runWrangler(args,token,timeout=150000){
       cwd:root,encoding:'utf8',timeout,maxBuffer:1024*1024,
       env:{...process.env,CLOUDFLARE_API_TOKEN:token},stdio:['ignore','pipe','pipe']
     });
-  }catch{throw Error('P42_WRANGLER_COMMAND_FAILED')}
+  }catch(err){
+    // Fixed numeric diagnostic only: never log stderr, URL, env or secrets.
+    const exitCode=Number.isSafeInteger(err?.status)?err.status:-1;
+    console.log('P42_WRANGLER_NUMERIC_EXIT: '+exitCode);
+    throw Error('P42_WRANGLER_COMMAND_FAILED')
+  }
 }
 function secretNames(config,token){
   const raw=runWrangler(['secret','list','--format','json','--config',config],token,60000);
@@ -146,7 +151,7 @@ async function main(){
   const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'p42-line-'));
   fs.chmodSync(tmp,0o700);
   const on=makeConfig(tmp,true),off=makeConfig(tmp,false);
-  let attempted=false;
+  let attempted=false,activationStage='not_started';
   async function disable(){
     const names=secretNames(off,token);
     assert.ok(names.every(x=>P42.includes(x)),'P42_UNKNOWN_SECRET_WILL_NOT_DELETE');
@@ -174,10 +179,14 @@ async function main(){
       await disable();
       return;
     }
+    activationStage='owner_precheck';
     await ownership(token,'disabled');
+    activationStage='secret_precheck';
     assert.deepEqual(secretNames(off,token),[],'P42_PREEXISTING_SECRET_BLOCK');
+    activationStage='public_precheck';
     await verifyPublicDisabled(state.apiBaseUrl);
     attempted=true;
+    activationStage='deployment';
     const secrets=path.join(tmp,'pilot.json');
     write(secrets,JSON.stringify({
       P42_ENABLED:'true',P42_CHANNEL_ID:channel,
@@ -185,18 +194,27 @@ async function main(){
       P42_EXPIRES_AT:String(Math.floor(Date.now()/1000)+3600)
     }));
     const result=runWrangler(['deploy','--config',on,'--secrets-file',secrets],token);
+    activationStage='deployment_url';
     matchHost(result,state.apiBaseUrl);
+    activationStage='probe_owner';
     await ownership(token,'probe');
+    activationStage='probe_secrets';
     assert.deepEqual(secretNames(on,token).sort(),P42.slice().sort());
+    activationStage='challenge_http';
     // Test the challenge without sending any real user identity or token.
     const check=await fetch(state.apiBaseUrl+'/p42/challenge',{
       method:'POST',headers:{origin:'https://hitoriojisan52.github.io',
         'content-type':'application/json'},redirect:'error',signal:AbortSignal.timeout(12000)});
     assert.equal(check.status,200,'P42_NOT_CHALLENGING');
+    activationStage='challenge_payload';
     const resultBody=await check.json();
     assert.match(resultBody.challenge||'',/^p42\.\d{10}\.[a-f0-9]{32}\.[a-f0-9]{64}$/);
     console.log('P42_READONLY_LIVE_CHALLENGE_READY: one hour maximum, no real LINE called');
   }catch{
+    if(state.mode==='active'){
+      // All values are hardcoded short stage labels; never log credentials.
+      console.log('P42_ACTIVATION_FAILED_AT_STAGE: '+activationStage);
+    }
     if(attempted){
       try{await disable()}catch{throw Error('P42_ACTIVATION_FAILED_AND_CLEANUP_UNVERIFIED')}
     }
