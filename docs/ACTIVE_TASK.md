@@ -1,3 +1,10 @@
+## 【第87工程・CI成功checkpoint／PR統合前】8タブ9表・UTF16/SHA・失効READ ONLY（2026/11/23）
+
+- **成果**：[Issue #404](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/404)、[PR #406](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/406)。第86最終main `60ee05f2d940b0632db08eab9b803d2a5ebaa9b7` を起点に、旧GAS8タブの`rowNumber/cells`とD1候補8表の全列の厳密照合、会計`ledgerRemoved/Before`と第9表の16項目、試合UTF-16 30000文字跨ぎのSHA結合と閲覧リンクの失効を架空READ ONLY検証。
+- **コードhead `4288cf05d49ab55c4442288114d16d24c757eda1` はオフラインCI 4/4 success**：[Phase87〜74 / 47 GAS_ONLY / 会計確定順・退会 #45043713747](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45043713747)、[D1 schema #45043713734](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45043713734)、[spec #45043713758](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45043713758)、[continuity #45043713825](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45043713825)。
+- **失敗→修正履歴**：初回[Phase87 #45043607502](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45043607502)は架空収支のstatus/kind列の参照番号誤り、2回目[Phase87 #45043666797](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45043666797)は既存GASのreadbackハッシュ式とテスト文字列の不一致。ソース確認のうえ修正し3回目成功。docs追記後の最終head CIと検証main統合はこの時点で未確認。
+- **No-Go/次**：旧Sheets/Form移行0、47 API GAS_ONLY、元2実D1/業務Worker/GAS/Google Drive/LINE/LIFF/実本人/管理者/残高/Secrets/本番不変更。実SHA46件、外部リンクの失効証拠、実WORM/権限/復旧・型/物理順の同値は未証明。保護PR #42/#96/#100/#102、親Issues #219/#227、公開Issue #384維持。最終docs CI→main統合→最終証跡を保存。同チャット継続。
+
 ## 【第87工程・実装checkpoint／CI前】8GASタブ＋収支9表の厳密行座標・試合UTF-16/SHA・リンク失効READ ONLY（2026/11/23）
 
 - **起点**：第86最終検証main `60ee05f2d940b0632db08eab9b803d2a5ebaa9b7`、[Issue #404](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/404)、branch `test/d1-phase87-row-utf16-link-readonly-20261123`。未統合保護PR #42/#96/#100/#102、親Issue #219/#227、日程公開判断 #384不変更。
