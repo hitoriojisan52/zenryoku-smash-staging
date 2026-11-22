@@ -30,3 +30,7 @@
 現47業務APIは`GAS_ONLY`のまま。元2実D1、業務Worker/GAS、LINE/LIFF、Google Drive、実本人・管理者・開始残高、Secrets、本番は**未変更**。未統合保護PR #42/#96/#100/#102、親Issues #219/#227、[未公開日程閲覧のユーザー判断 Issue #384](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/384)を保持する。
 
 [第90専用CI](../.github/workflows/d1-phase90-match-atomic-offline.yml) はPhase89〜74、47 GAS_ONLY、収支確定順・退会も合わせて回帰。実Cloudflare D1/実LINE OIDC・実管理者/開始残高/実データ/本番の操作は**今回の承認範囲外**であり、次のユーザー判断が必要となる。実D1に仮パターンを流しただけで正式cutoverを承認済みと報告してはならない。
+
+## 初回コード＋PR記録CI成功の証跡（2026/11/23）
+
+[PR #413](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/413)、head `bb091981b2586a442ae3760f67ea9a53bf16c6b5` に対しGitHub commit check-runsで4/4 completed/successを確認：[Phase90＋89〜74/47 GAS_ONLY/会計順/退会 #45045918176](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45045918176)、[D1 schema #45045918188](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45045918188)、[continuity #45045918334](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45045918334)、[spec #45045918215](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45045918215)。Phase90専用ジョブの個別ステップもすべてsuccess。GitHub Actions実行一覧に反映遅延があったが確認済み。docs追記後の最終CI/main統合は別途確認。実D1/Worker/GAS/LINE/LIFF/Google/実機・本番は本工程では未実施。
