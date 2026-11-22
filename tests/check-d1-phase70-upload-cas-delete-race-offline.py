@@ -196,7 +196,6 @@ def test_replacement_chain_and_authority_fence(home):
     assert db.execute("SELECT COUNT(*) FROM p70_upload WHERE state='attached'").fetchone()==(2,)
     assert db.execute("SELECT COUNT(*) FROM p70_stage_event").fetchone()==(6,)
     assert db.execute("SELECT COUNT(*) FROM p69_archive_receipt_manifest").fetchone()==(2,)
-    assert db.execute("SELECT COUNT(*) FROM fake_drive").fetchone()==(0,) if False else True
     assert drive.execute("SELECT COUNT(*) FROM fake_drive").fetchone()==(2,)
     db.close();drive.close()
 
