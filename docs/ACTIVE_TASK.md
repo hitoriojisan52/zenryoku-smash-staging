@@ -1,10 +1,11 @@
-## 【第57工程・作業中】一般メンバー認可と管理者fenceの意味分離・完全架空比較（2026/11/22）
+## 【第57工程・最終】一般会員のセッション資格と管理者fenceの意味差・架空比較成功（2026/11/22）
 
-- **基準GitHub**：第56 PR #313/#314 main統合後 `75c724d8b824aaa551960e2363b720f17ac49996`、[Issue #315](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/315)。親 #219/#227 open、未統合PR #42/#96/#100/#102不変更。第56結果は§209。
-- **発見した最終仕様候補の差分**：Phase51 `p51_member_role_atomic` は`active=1,is_admin=0`に降格した会員の`fence.status='revoked'`を設定する。管理者監査`setup.opening`では安全だが、将来一般会員ログインをこの条件で共通判定すると有効一般メンバーも拒否される。他方`members.active`だけでは明示fence失効を無視する。現GAS/LINE一般メンバー参加連絡の確定仕様に照らし、分離する最終schema/認可契約の検討が必要。
-- **今回の完全オフライン証跡候補**：[2つのSQLite FILE比較](../tests/check-d1-phase57-role-fence-split-offline.py)、[PR専用CI](../.github/workflows/d1-phase57-role-fence-offline.yml)、[仕様差/候補A・BとNo-Go](D1_PHASE57_ROLE_FENCE_GENERAL_MEMBER_OFFLINE_PREFLIGHT.md)。Phase51の本体ソースは一切編集せず、**別の架空DBでだけメモリー中のSQL役割更新式を仮変更**し、会員/管理者資格と失効epoch、Cookie/期限、role変更、最終管理者保護・物理削除後の旧session停止を比較。
-- **未実施・承認**：第57新PR/CIは現時点未確認。提案A「fence.statusを一般の有効会員状態とする」も最終schema採用・実運用適用は未承認（B別状態表も未実装）。現Phase51/55/56の候補や既存2 D1/業務Worker/GAS/LINE/LIFF/Pages/本番は不変更。旧Sheets/Form→D1移行0、47 API GAS_ONLY、実LINE OIDC/実管理者/実opening額・日付・業務切替/本番は別事前承認。
-- **次**：PR/オフラインCIと既存会計/退会/試合回帰→成功後だけ検証main統合→引継ぎ§210へ記録。未承認の権限schemaを実クラウドに適用しない。
+- **検証main統合**：[PR #316](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/316) をsquash `212ba8d90e76803a4e5b3600e3e59e8832260937`。起点main `75c724d8b824aaa551960e2363b720f17ac49996`、[Issue #315](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/315)。親 #219/#227 open、未統合PR #42/#96/#100/#102不変更。第56成果は§209と本書旧節に保存済み。
+- **仕様差を明確化**：Phase51の権限監査用`p51_member_role_atomic`は、有効会員が非管理者になってもfence.statusを`revoked`とする。Phase51の元の`setup.opening`管理者認可には適切だが、将来一般会員APIへ同じstatus条件をそのまま流用すれば正しい会員ログインまで拒否する。一方`members.active`のみの許可は明示fence revokedを迂回し得る。**現行GASの不具合ではなく新D1最終設計の未決差分**。
+- **安全な比較**：[架空SQLite FILE 2個テスト](../tests/check-d1-phase57-role-fence-split-offline.py)で①Phase51元管理者用SQL、②SQL文字列をテストのメモリー中でだけ「会員activeならfence active」へ仮に組み替えた案Aを比較。元Phase51/54/55/56ソースには一切変更なし。新しい本人確認済みsessionのみ一般会員操作可、管理者操作には`m.is_admin=1`が別途必要、降格→再昇格/epoch変更の旧セッション禁止、明示revoked・inactive/物理退会拒否、最後の管理者保護を架空検証。[検討/No-Go文書](D1_PHASE57_ROLE_FENCE_GENERAL_MEMBER_OFFLINE_PREFLIGHT.md)。
+- **CI結果**：head `5baa52b5c52191d8aee30223458eb2dd1049e6fb`の[Phase57 offline #45003858361](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45003858361) と[継続性 #45003858318](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45003858318) **2/2 completed/success**。Phase56〜旧権限/監査・47 GAS_ONLY、会計確定順、退会/再入会、試合回帰も成功。検証main [Pages #45003896050](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45003896050) は独立結果として確認する。
+- **本番・仕様承認境界**：案Aは新アプリのfence.statusに与える意味・一般会員新規登録時のfence初期値を変更する**未承認の最終schema候補**。案B別テーブルも未実装。現47 API GAS_ONLY、旧Sheets/Form→D1移行0、元2D1/業務Worker/GAS/Pages/LINE/LIFF/本番・現行本人/会計/退会/試合動作不変更。実LINE OIDC、実管理者、実opening額・日付、API D1切替/本番は別承認。第56のHMAC追加保持も未承認のまま。
+- **次**：現行GAS/LIFFの一般会員・当番担当・管理者の有効資格と、将来単一D1の権限/セッション/監査仕様を機能単位で精査し、案A/Bの正式仕様判断前の架空・非破壊API契約試験を追加する。既存業務APIのD1切替や実ユーザー登録は行わない。詳細をSESSION_HANDOFF §210に保存。
 
 ## 【第56工程・最終】退会中断の操作別仮名HMAC／元管理者手動監査の架空検証CI成功（2026/11/22）
 
