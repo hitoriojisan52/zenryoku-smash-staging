@@ -1,3 +1,10 @@
+## 【第83工程・最終】日程削除preimage／ビジター・会計FKの架空原子性No-Go（2026/11/22）
+
+- **GitHub確定**：第82最終main 289a8af845047ffa2e7b865520d56dcfe5ac8a82、[Issue #394](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/394)／[PR #395](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/395)を3/3 CI成功後にsquash統合。検証main **9561c0c7efcfb229267eb68522a025382c18ea1b**。未統合保護PR #42/#96/#100/#102、親Issues #219/#227・判断待ち #384を変更しない。
+- **完全架空の成果**：[削除前preimageと限定的トランザクション候補](../d1-staging/phase83/fictional_schedule_delete_preimage.py)、[3点故障注入/FK/会計ガード回帰](../tests/check-d1-phase83-delete-preimage-offline.py)、[専用CI](../.github/workflows/d1-phase83-delete-preimage-offline.yml)、[現GASとの違い・No-Go](D1_PHASE83_DELETE_ARCHIVE_TRANSACTION_NO_GO.md)。現GASの削除アーカイブはビジター申請を含む8タブ分を先行保全し、confirmed会計を拒否、削除後は現在のvisitor.mine申請一覧に自動再表示しない。架空D1は一部子データ/監査でatomic rollbackを模擬し、未処理attendance FKがあれば削除を拒否。**他8業務領域、実WORM/Drive/PII、実D1原子性の証明ではない**。
+- **最終head 69117b9082bc5c92b4f976fbfdd5d7e1570e624e の3/3 CI success**：[Phase83 #45034205366](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45034205366)（Phase82〜74、47 GAS_ONLY、会計確定順/退会含む）、[D1 schema #45034205334](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45034205334)、[continuity #45034205494](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45034205494)。**第83 main Pages・実D1/Worker/GAS/Drive/LINE/LIFF・実機/本番は未確認・不変更**。SQLite :memory: にのみ架空レコードを投入・削除した。
+- **No-Go/次**：旧Sheets/Form→D1移送0、現47業務API GAS_ONLY、元2実D1/業務Worker/GAS/Drive/LINE/LIFF・実会員/管理者/開始残高/Secrets/本番不変更。架空成功でもreal_go=false。今後は新D1の業務ドメイン全体の削除従属性・会計順序・欠落時READ ONLY診断の差分を優先し、勝手に実D1 schema/配備/本番・実復旧・再送/PIIを変更しない。仕様変更は既存動作との影響を報告してから判断を得る。同一チャット継続。
+
 ## 【第83工程・実装checkpoint／CI未確認】ビジター申請削除preimageとD1 FKの架空巻戻し（2026/11/22）
 
 - **起点**：第82最終main `289a8af845047ffa2e7b865520d56dcfe5ac8a82`、[Issue #394](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/394)、branch `test/d1-phase83-fake-delete-preimage-atomic-20261122`。第82 Issue #391 closed、仕様判断 Issue #384・保護PR #42/#96/#100/#102、親 #219/#227は不変更。
