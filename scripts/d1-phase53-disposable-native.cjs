@@ -309,6 +309,19 @@ async function exercise(origin,key,token,id,c,dir,dbCfg){
   assert.equal(duplicate.status,409);
   const result=await Promise.all(Array.from({length:8},()=>post('/p53/ack',ref('A01'))));
   console.log('PHASE53_DIAG_ACK_PARALLEL_STATUS: '+result.map(x=>x.status).sort().join(','));
+  const sample=result.find(x=>x.status!==200);
+  if(sample){
+    const data=sample.data||{};
+    // No parameter values, SQL, cookies or tokens may enter Actions logs.
+    const safeReason=['binding','schema','constraint','sql','other'].includes(data.reason)?
+      data.reason:'none';
+    const safeStep=['guard','recognized','insert_inspection','batch_ack',
+      'member_role','withdraw'].includes(data.step)?data.step:'none';
+    const changed=Number.isSafeInteger(data.changed)?data.changed:-1;
+    const event=Number.isSafeInteger(data.event)?data.event:-1;
+    console.log('PHASE53_DIAG_ACK_409_SAMPLE: step='+safeStep+
+      ' reason='+safeReason+' changes='+changed+' event='+event);
+  }
   for(const x of result.filter(x=>x.status!==200&&x.status!==409))
     console.log('PHASE53_DIAG_ACK_ERROR: '+(x.data?.step||'unknown')+'/'+(x.data?.reason||'unknown'));
   assert.equal(result.filter(x=>x.status===200).length,1,'ACK_WINNER_NOT_ONE');

@@ -1,3 +1,10 @@
+## 【第53工程・native ACK 409原因調査／cleanup成功継続】2026/11/22
+
+- **2回目の実native結果**：[Actions #44999864226](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44999864226) は新規 runID D1で owner 200、架空inspection A/B/C/D各200、duplicate409まで実測。しかし**同時ACK 8件が全件409で native CAS未達（failure）**。Cloudflare nativeバッチ/WHERE不一致の原因は現ログだけでは断定しない。
+- **後片付け実測**：`PHASE53_FIXED_WORKER_DISABLED_ZERO_SECRETS_NO_D1_BINDING_PASS`、`PHASE53_DISPOSABLE_D1_DELETED: zenryoku-smash-p53-44999864226-native`、`PHASE53_ONLY_ORIGINAL_TWO_D1_REMAIN_PASS`。backup/restore用D1は未作成、元2 D1と既存業務Worker/GAS/LINE/LIFF/本番は不変。前回初回run #44999553866も同様にcleanup完了。
+- **切り分け中**：固定sourceの匿名fixture Workerから429/409理由をenum-onlyで返す改修PR #299はCI合格・main統合済み `7fd0dd4989f75ad554b640d59f6591f153d69807`。新作業ブランチ `fix/d1-phase53-native-ack-409-cause-20261122` で**409のsample 1件の安全な enum/整数カウンタのみ**Actionsに記録し、誤った権限/SQL想定を修正する。PR CI/新nativeはこれから、成功として報告しない。
+- **ユーザー許可範囲**：完全独立・一時D1での架空native検証・backup/restore・cleanupのみ。旧Sheets移行0、現47 API GAS_ONLY、実LINE認証/実初期管理者・残高/日付/業務API切替/本番は別承認。親 #219/#227、[Issue #296](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/296)はOpen、保護PR #42/#96/#100/#102不変更。
+
 ## 【第53工程・初回実native失敗／後片付け成功・原因診断中】2026/11/22
 
 - **結果区分を厳守**：初回実行 [Actions #44999553866](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44999553866) はmain `7062b210b9f1b3b26455805a5cb789669806b365` で offline **success**、native **failure**。ステージ `NATIVE_WORKER_D1_BATCH_AUDIT_AND_REVOCATION` にて失敗。**native CAS/監査の成功とは扱わない**。
