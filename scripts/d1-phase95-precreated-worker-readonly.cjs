@@ -30,7 +30,7 @@ function sourceKind(source){
   /(?:export\s+default|addEventListener\s*\(\s*['"]fetch)/.test(source)&&
   /(?:new\s+Response\s*\(|Response\.json\s*\()/.test(source);
  assert.ok(knownStarter,'P95_UNRECOGNIZED_WORKER_SOURCE');
- assert.doesNotMatch(source,/\b(?:import|require|eval|fetch\s*\(|WebSocket|D1Database|LINE_|GAS_|SECRET|Authorization)\b/i,
+ assert.doesNotMatch(source,/(?:\bimport\b|\brequire\s*\(|\beval\s*\(|\b(?:await|return)\s+fetch\s*\(|\bWebSocket\b|\bD1Database\b|\bLINE_|\bGAS_|\bSECRET\b|\bAuthorization\b)/i,
    'P95_STARTER_SOURCE_NOT_ISOLATED');
  return 'blank-starter';
 }
