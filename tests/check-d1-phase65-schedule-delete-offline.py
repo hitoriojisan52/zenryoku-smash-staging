@@ -91,11 +91,11 @@ def test_archive_atomic_and_history(path):
     assert prev["counts"]["出欠回答"]==2
     assert prev["counts"]["ビジター申請"]==1
     assert prev["counts"]["試合版管理"]==1
-    assert db.execute("SELECT COUNT(*) FROM p65_schedule_archive").fetchone()==0
+    assert db.execute("SELECT COUNT(*) FROM p65_schedule_archive").fetchone()==(0,)
     denied(lambda:p65.execute(db,ADMIN,auth,PR,900,OP),"stale version")
     result=p65.execute(db,ADMIN,auth,PR,2,OP)
     assert result["archived"] and result["removed"]["出欠回答"]==2
-    assert db.execute("SELECT COUNT(*) FROM p62_practice WHERE practice_id=?",(PR,)).fetchone()==0
+    assert db.execute("SELECT COUNT(*) FROM p62_practice WHERE practice_id=?",(PR,)).fetchone()==(0,)
     for name in ("p62_ledger","p64_attendance","p64_payment","p64_visitor",
                  "p64_match_lock","p65_related"):
         col="row_id" if name=="p62_ledger" else "practice_id"
@@ -119,7 +119,7 @@ def test_hold_pending_receipt_and_audit_failure(path):
     assert original["state"]=="pending"
     denied(lambda:p65.execute(db,ADMIN,auth,PR,2,OP),
            "cannot orphan pending new Drive receipt intent")
-    assert db.execute("SELECT COUNT(*) FROM p62_practice").fetchone()==1
+    assert db.execute("SELECT COUNT(*) FROM p62_practice").fetchone()==(1,)
     # A new independent fixture, not deletion of an actual/old receipt.
     db.close()
     path=path.parent/"rollback.sqlite"
@@ -128,9 +128,9 @@ def test_hold_pending_receipt_and_audit_failure(path):
         BEGIN SELECT RAISE(ABORT,'simulated audit failure'); END""")
     denied(lambda:p65.execute(db,ADMIN,auth,PR,2,OP),
            "a failed audit must rollback archive and ALL child deletions")
-    assert db.execute("SELECT COUNT(*) FROM p65_schedule_archive").fetchone()==0
-    assert db.execute("SELECT COUNT(*) FROM p62_practice WHERE practice_id=?",(PR,)).fetchone()==1
-    assert db.execute("SELECT COUNT(*) FROM p62_ledger WHERE row_id=?",("P-"+PR,)).fetchone()==1
+    assert db.execute("SELECT COUNT(*) FROM p65_schedule_archive").fetchone()==(0,)
+    assert db.execute("SELECT COUNT(*) FROM p62_practice WHERE practice_id=?",(PR,)).fetchone()==(1,)
+    assert db.execute("SELECT COUNT(*) FROM p62_ledger WHERE row_id=?",("P-"+PR,)).fetchone()==(1,)
     db.execute("DROP TRIGGER p65_fail_audit")
     db.execute("UPDATE p62_ledger SET status='confirmed' WHERE row_id=?",("P-"+PR,))
     denied(lambda:p65.preview(db,ADMIN,auth,PR,2),"confirmed row cannot be deleted")
@@ -167,8 +167,8 @@ def test_parallel(path):
     assert sum(x.get("reconciled_read_only",False) for x in results)==7
     assert sum(not x.get("reconciled_read_only",False) for x in results)==1
     d=p61.connect(path)
-    assert d.execute("SELECT COUNT(*) FROM p65_schedule_archive").fetchone()==1
-    assert d.execute("SELECT COUNT(*) FROM p65_operation_audit").fetchone()==1
+    assert d.execute("SELECT COUNT(*) FROM p65_schedule_archive").fetchone()==(1,)
+    assert d.execute("SELECT COUNT(*) FROM p65_operation_audit").fetchone()==(1,)
     d.close()
 
 def main():
