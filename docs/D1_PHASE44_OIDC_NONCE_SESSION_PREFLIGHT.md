@@ -54,3 +54,7 @@ tests/check-d1-phase44-oidc-nonce-session.mjs：
 
 ### PR #263 CIの検証記録（2026-11-22）
 PR #263 のコード最終head f6d9a9ce61c9b19b1d15329fbd7f4f008bbe5b77 で Phase44 #44975673364、D1 schema #44975673298、継続性 #44975673395、仕様 #44975673339 が **4/4 completed/success**。初回 Phase44 #44975581968 は説明コメントへの静的検査で failure、コメント修正後再実行は success。 各検査はGitHub Actionsの架空オフライン試験。Cloudflare D1書込、実LINE nonce、LIFF実機、本番の検証を追加実施したとは解釈しない。
+
+## 最終チェックポイント（2026-11-22）
+
+[PR #263](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/263) を検証main d106f84cbe9016c52d7fc21d51a4eb0570611b59へ統合。最終head 9424b785cb6da1b32c147ff653bc146d990e26e4 の **5 CI成功**：Phase44 #44975764282、Phase42 #44975764302、D1 schema #44975764281、spec #44975764306、continuity #44975764311。既存Phase42テストの稀な署名改ざん失敗を確定的な1文字差へ直し再実行で成功。GitHub Pages #44975801076 deploy success、Workers Builds同main success。**新規OIDC handler/実nonce/実LINEサーバー交換/実D1 session store/LIFF実機は未配備・未検証**。初回/中間CIの失敗履歴 #44975581968/#44975729220 は別途保存。
