@@ -1,3 +1,10 @@
+## 【第77工程・CI前checkpoint】独立架空第5アンカー・鍵epochで同時旧復元を検知するNo-Go（2026/11/22）
+
+- **起点**：第76最終検証main `624ae74731b6b0477a626155a58101eae2879f7c`、[Issue #375](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/375)、branch `test/d1-phase77-third-anchor-key-no-go-20261122`。Issue #372 closed、第76 [PR #373/#374](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/374)統合済み。保護PR #42/#96/#100/#102、親 #219/#227不変更。
+- **GitHub保存済み（CI未確認）**：[新しいREAD ONLY第5アンカー判定](../d1-staging/phase77/fictional_third_anchor_key_no_go.py)、[架空独立DBと鍵epoch](../d1-staging/phase77/fictional-fifth-anchor.sql)、[ダブル復元/鍵失効・旧鍵再使用/証拠改変のテスト](../tests/check-d1-phase77-third-anchor-key-no-go-offline.py)、[専用CI](../.github/workflows/d1-phase77-external-anchor-offline.yml)、[No-Go設計](D1_PHASE77_THIRD_ANCHOR_KEY_LIFECYCLE_NO_GO.md)。従来Phase76〜59と47 GAS_ONLY、会計確定順・退会を再検証予定。
+- **境界**：架空の第5DBがapp+WORM同時旧復元を検知できても、実外部アンカー/信頼根・真正鍵・本物の独立権限・RPO/RTO/保持期限の証明ではない。実復元・claim解除/二重POST・自動削除・PII閲覧すべてfalse。旧Sheets/Form移送0、47 `GAS_ONLY`、元2実D1/業務Worker/GAS/実Google Drive/LINE/LIFF/実本人/管理者/残高/実機/本番に操作なし。
+- **次**：PR・CI確認（失敗時修正）→検証用mainの統合→最終SESSION_HANDOFF/ACTIVE_TASK・Issue・Pages/実環境別判定を保存。チャット切替は不要。
+
 ## 【第76工程・統合済み】架空の独立監査者・復旧担当者権限分離と証拠保持No-Go（2026/11/22）
 
 - **コードと最終基準**：第75最終main `0e650fb8518e69f1b6b1e13facd6b73a5970b939`起点、[Issue #372](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/372)／[PR #373](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/373) をオフラインCI確認後squash統合。検証main **`85957f3fe6f3680bc01fce2c59d435a7c75dc3e5`**。保護PR #42/#96/#100/#102と親Issue #219/#227には変更なし。承認済 #341=A/#333=A/#318=B/#319=Aを維持。
