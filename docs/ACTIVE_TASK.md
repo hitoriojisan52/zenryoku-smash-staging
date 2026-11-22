@@ -1,3 +1,11 @@
+## 第43工程：Phase39/41のLINE上流リダイレクト安全化（架空/オフライン、PR/CI判定待ち・2026/11/22）
+
+- **最新基準**：第42工程の完了main `b2954dab5f5707a17f1ac63963fbbe569a5c4f8e`・SESSION_HANDOFF §177・Issue #219/#227（open）と未統合PR #42/#96/#100/#102を確認。Phase42実LINE verify 1回成功、専用Worker disabled/Secrets0/公開503、GitHub Pages成功を引き継ぐ。専用Workerを再配備しない。
+- **今回の安全差分**：第39工程初期admin/opening API候補と第41工程operationId結果照合API候補に残ったLINE公式fetchのCloudflare非対応 `redirect:'error'` を、Phase42と同じ `redirect:'manual'` へ変更。認証上流の3xx・非2xx・通信失敗は401に拒否、転送先へのトークン追跡なし。架空LINEトークンだけの新オフライン拒否テストと回帰CIを追加。[技術・No-Go](D1_PHASE43_LINE_UPSTREAM_REDIRECT_GUARD.md)。
+- **作業中のGitHub**：ブランチ `fix/d1-phase43-line-redirect-fail-closed-20261122`。CI/PR/検証main統合・GitHub Pages/Cloudflare実結果は**このcheckpoint時点で未判定**。Phase39/41独立候補以外へroute/bindingしない。
+- **残件**：本物のOIDC nonceとセッションの結合（Phase42 challengeは別物）、実端末回線途絶時のoperationId照合と再送、長期暗号化backup・鍵/保持期間・RPO/RTO、第39–41工程の本格的な分離検証。現時点で実D1操作・LINEトークン再送・実管理者登録・opening・本番は未承認/未実施。旧Sheets/Form移行0、47 GAS_ONLY、元2D1・GAS・業務Worker・既存LIFFは不変更。
+- **次のゲート**：PR→Phase43/Phase39/Phase41/spec/continuityと旧会計・退会のCIを確認し、成功時のみ検証mainへの統合を判断。CI成功≠Cloudflare/D1実機検証成功。結果はIssue #227と本資料/§178へ更新する。
+
 ## 第42工程 完了：実LINE IDトークン検証成功・隔離Worker完全無効化・Secret0・公開503実証（2026/11/22）
 
 - **実機合格**：ユーザーが新専用LIFF `2012602642-R0wz2VVM`の「本人認証を検証する」を押し、緑の **「成功：LINE公式のIDトークン検証に合格しました。」**のスクリーンショットと「成功しました。」を報告。専用LIFF→D1バインディングなし独立Worker→LINE公式`/oauth2/v2.1/verify`での**本物のID token有効性照合に一回成功**（issuer/audience/subject/expを検証）。生token・LINE user ID・氏名・秘密値をGithub/CI/文書に記載していない。完全OIDC nonce/セッション結合は未検証、初期管理者/会計/D1業務書込も行っていない。
