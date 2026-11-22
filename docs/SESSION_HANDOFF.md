@@ -1802,6 +1802,14 @@
 - **架空のみの限界**：署名/実LINE交換/LINE Developers callback登録、D1原子的state CAS、secure cookie HTTP/BFF、github.io↔workers.dev cross-site、LIFF実機・携帯/ISP物理断は未実施。オフラインMapの単回消費やテスト上のnonceVerified:trueを実証の証拠に流用しない。**PR #263 のコード最終head f6d9a9ce61c9b19b1d15329fbd7f4f008bbe5b77 で Phase44 #44975673364、D1 schema #44975673298、継続性 #44975673395、仕様 #44975673339 が **4/4 completed/success**。初回 Phase44 #44975581968 は説明コメントへの静的検査で failure、コメント修正後再実行は success。** 検証mainへの統合/配信はこの記録段階で未確認。
 - **継続・No-Go**：旧Sheets/Form移行禁止、既存47 API GAS_ONLY、元2 D1/現業務Worker/GAS/本番/既存LIFF不変更、実管理者と実opening（日付/金額）未登録。第42実LINE実績・第43独立D1実績はそのまま保存。Issue #219/#227 open、未統合PR保護、暗号化長期バックアップ/RPO/RTO/権限は未確定。次はPR/CI確認→検証main（成功時）→Issue/ACTIVE_TASK最終証跡保存。
 
+## 199. 第50工程：架空同一origin BFFと現在権限失効fence／オフライン3系統CI成功（2026/11/22）
+
+- **起点**：main `9fd358c52d3f73cf990ece5c91d6d1fb7ed6ef37`／§198。[Issue #288](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/288)／[PR #289](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/289)（実装検証、コードmain統合前）、親 #219/#227 open、保護PR #42/#96/#100/#102。
+- **変更**：[Phase50設計](D1_PHASE50_BFF_AUTHORITY_FENCE_OFFLINE_PREFLIGHT.md)／`d1-staging/phase50/bff-audit-fence-offline.mjs`／`tests/check-d1-phase50-bff-audit-offline.mjs`／専用OFFLINE Workflow。Phase45の固定HTTPS `.invalid`同一Origin/host-only Cookie/CSRF契約とPhase49の同一DB原子的ack+監査イベントを接続する**架空インターフェイス**。期限、権限role+actor+epoch+revision、セッションhash、重複Cookie/route/query/Originを厳格チェック。クロスDBに権限原本がある場合は**実接続不可**。成功でも業務操作再送/ロック解除は一切認めず、結果不明は未確定。
+- **PR CI成功**：専用[Phase50 #44996965259](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44996965259) completed/success（新BFF架空異常系・8並列/結果喪失・Phase49〜旧Phase41/44/45・47 GAS_ONLY/会計確定順/退会/試合）。[D1 schema #44996965275](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44996965275)、[continuity #44996965250](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44996965250) completed/success。**3/3 PR CI success** は架空コードとSQLite FILEの別々の試験に限る。
+- **未実施・No-Go**：実LINE OIDC/PKCE/nonce、実BFF Cookie/HTTP、Cloudflare native D1、実権限原本・実管理者/実opening額・日付、LIFF/実ブラウザー/端末、本番は未実施。元2D1/業務GAS/Worker/Pages/LINE/LIFF・既存47 GAS_ONLY/旧Sheets移行0/会計・試合保護。
+- **次判断**：推奨A＝新アプリD1を単一権限・監査正本とし認可失効と監査確認CASを同一原子DBで扱う設計（別途実接続承認）。B＝別DBを維持するなら新しい強整合性設計が必要。C＝監査メタ書込みの実接続延期。別管理者への監査委譲は別途承認するまで禁止。まだユーザーの新しい選択は受領していないので、**どの実配備も先取りしない**。
+
 ## 198. 【第49工程・最終確定】監査原子CAS／権限失効競合オフライン回帰・検証main統合／環境別証跡（2026/11/22）
 
 - **GitHub確定**：[PR #286](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/286) をsquash統合、main `d28433214a4c0031a36de483cb2d475af1eee8a6`、PR head `11ab1808697df0cdf95210d0a7be6478f1e270f9`。子[Issue #285](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/285) closed。親 #219/#227 open、未統合PR #42/#96/#100/#102保護。最終実装と境界は§197、[Phase49設計](D1_PHASE49_AUDIT_ATOMIC_AUTHORITY_OFFLINE_PREFLIGHT.md)参照。
