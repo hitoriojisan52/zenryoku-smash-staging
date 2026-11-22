@@ -1,3 +1,9 @@
+## 【第89工程・CI成功checkpoint／main統合前】現GAS matchCommit_の段階失敗（2026/11/23）
+
+- **実装と証跡**：[Issue #409](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/409)、[PR #411](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/411)。現GAS `matchCommit_` 実関数を架空VMの可変配列で検証し、staging/readback/ready/セッション版数/active pointer/監査の故障順を確定。GASの後段flush・監査追記失敗で新activeのみ残る差とD1承認②B全rollback、①B操作ID/対象一致を明確化。
+- **修正後head `1b439ba68cf1d7ed518050d71d2cd91b213162d3`のオフラインCI 4/4 success**：[Phase89〜74/47 GAS_ONLY/会計確定順・退会 #45045278140](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45045278140)、[D1 schema #45045278242](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45045278242)、[continuity #45045278173](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45045278173)、[spec #45045278168](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45045278168)。初回[Phase89 #45045225537](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45045225537)は2分割架空stagingを1件と誤認した**テスト期待値の誤り**で失敗、2件と修正して成功。docs最終head/検証mainのCIは別確認。
+- **No-Go**：旧Sheets/Form→D1移行0、47 API GAS_ONLY、元2実D1/業務Worker/GAS/Drive/LINE/LIFF/本人/管理者/初期残高/Secrets/本番不変更、実46件SHA不修正。保護PR #42/#96/#100/#102、親Issues #219/#227、日程公開範囲判断 #384維持。次はdocs CI/main統合後、安全な完全架空SQLiteの原子rollback・操作ID差分回帰。実環境接続/本番は別承認。
+
 ## 【第89工程・実装checkpoint／CI前】現GAS matchCommit_直接VM故障注入（2026/11/23）
 
 - **入口**：第88最終・文書統合済みmain `5a31d8f35db41b32090601840046e9904d07d779`、[Issue #409](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/409)、branch `test/d1-phase89-actual-gas-matchcommit-failure-20261123`。保護PR #42/#96/#100/#102、親Issue #219/#227・日程公開範囲 #384を維持。
