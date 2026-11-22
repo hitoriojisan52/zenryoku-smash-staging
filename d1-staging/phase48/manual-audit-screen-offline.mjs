@@ -113,3 +113,35 @@ export function renderPhase48OfflineMarkup(view){
       '<button type="button" data-action="close"'+disabled(view?.canClose)+'>閉じる</button>'+
     '</div><p class="audit-warning">この画面から初期設定を再実行・承認・解除することはできません。</p></main>';
 }
+
+
+/** Explicitly mount ONLY to an injected local fixture root, never the live app. */
+export function mountPhase48OfflineScreen(root,screen){
+  if(!root||typeof root.addEventListener!=='function'||
+     typeof root.removeEventListener!=='function'||
+     typeof screen?.view!=='function')throw new Error('fixture_root_required');
+  let mounted=true;
+  const paint=()=>{if(mounted)root.innerHTML=renderPhase48OfflineMarkup(screen.view());};
+  async function click(event){
+    const target=event?.target?.closest?.('[data-action]');
+    const action=target?.dataset?.action;
+    if(!target||target.disabled||!['open','inspect','acknowledge','close'].includes(action))
+      return;
+    if(typeof screen[action]!=='function')return;
+    const pending=screen[action]();
+    paint(); // loading state + spinner rendered before the promise finishes
+    await pending;
+    paint();
+  }
+  function change(event){
+    if(event?.target?.id!=='audit-operation')return;
+    screen.selectOperation(event.target.value);paint();
+  }
+  root.addEventListener('click',click);
+  root.addEventListener('change',change);
+  paint();
+  return Object.freeze({unmount(){
+    mounted=false;root.removeEventListener('click',click);
+    root.removeEventListener('change',change);root.innerHTML='';
+  }});
+}
