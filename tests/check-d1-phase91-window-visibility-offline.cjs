@@ -28,7 +28,7 @@ assert.equal(w.tokyoDate(Date.parse('2026-11-24T15:00:00Z')),'2026-11-25');
 assert.deepEqual(w.autoCandidates(s,'2026-11-24'),['SYN-NOV']);
 assert.deepEqual(w.autoCandidates(s,'2026-11-25'),
  ['SYN-NOV','SYN-DEC','SYN-DEC-END']);
-assert.deepEqual(w.autoCandidates(s,'2026-12-25'),['SYN-DEC','SYN-DEC-END','SYN-JAN']);
+assert.deepEqual(w.autoCandidates(s,'2026-12-25'),['SYN-DEC-END','SYN-JAN']);
 assert.deepEqual(w.autoCandidates(s,'2027-01-25'),[]);
 const inquiry=w.lineUnheld(s,'2026-11-24');
 assert.deepEqual(inquiry.map(x=>x.practiceId),
