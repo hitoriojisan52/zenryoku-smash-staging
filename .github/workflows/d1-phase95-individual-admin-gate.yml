@@ -1,0 +1,74 @@
+name: D1 Phase95 user-precreated Individual Worker Admin READ ONLY gate
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'scripts/d1-phase95-precreated-worker-readonly.cjs'
+      - 'tests/check-d1-phase95-*'
+      - '.github/workflows/d1-phase95-individual-admin-gate.yml'
+      - 'docs/D1_PHASE95_PRECREATED_WORKER_A_SETUP.md'
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/d1-phase95-precreated-worker-readonly.cjs'
+      - 'tests/check-d1-phase95-*'
+      - '.github/workflows/d1-phase95-individual-admin-gate.yml'
+permissions:
+  contents: read
+concurrency:
+  group: d1-phase41-single-disposable-native
+  cancel-in-progress: false
+jobs:
+  offline-preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Phase95 Individual Admin offline mock and 47 GAS_ONLY regressions
+        run: |
+          node --check scripts/d1-phase95-precreated-worker-readonly.cjs
+          node tests/check-d1-phase95-individual-admin-gate.cjs
+          node tests/check-d1-phase94-worker-ownership-offline.mjs
+          node tests/check-d1-phase93-cron-native-offline.mjs
+          node tests/check-d1-phase93-source-and-scope-offline.cjs
+          node tests/check-d1-phase38-route-contract.cjs
+          node tests/check-stage-ledger-confirm-order-v1651.cjs
+          node tests/check-stage-withdraw-rejoin-v1653.cjs
+          python3 tests/check-d1-phase91-auto-publish-ledger-offline.py
+  new-worker-readonly-cloudflare:
+    needs: offline-preflight
+    if: github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: d1-staging
+    env:
+      D1_STAGE_ACCOUNT_ID: ${{ vars.D1_STAGE_ACCOUNT_ID }}
+      D1_PHASE95_SCOPED_WORKER_ADMIN_TOKEN: ${{ secrets.D1_PHASE95_SCOPED_WORKER_ADMIN_TOKEN }}
+      P95_PREFLIGHT_ENABLED: ${{ vars.D1_PHASE95_PREFLIGHT_ENABLED }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Explicit single Worker token and opt-in gate
+        id: gate
+        env:
+          ENABLED: ${{ vars.D1_PHASE95_PREFLIGHT_ENABLED }}
+        shell: bash
+        run: |
+          if [[ "$ENABLED" != "true" || -z "$D1_STAGE_ACCOUNT_ID" || -z "$D1_PHASE95_SCOPED_WORKER_ADMIN_TOKEN" ]]; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "PHASE95_REAL_PREFLIGHT_NOT_RUN: missing user-created dedicated Worker/token or opt-in. Zero Cloudflare API calls." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Cloudflare GET-only fixed Worker source/bindings/cron/secrets
+        if: steps.gate.outputs.ready == 'true'
+        run: node scripts/d1-phase95-precreated-worker-readonly.cjs preflight
+      - name: Distinguish scope from native Cron proof
+        if: steps.gate.outputs.ready == 'true'
+        run: |
+          echo "PHASE95_READ_ONLY_ONLY: even PASS does not prove token deletion scope, identity, routes, native D1 or actual scheduled() execution." >> "$GITHUB_STEP_SUMMARY"
