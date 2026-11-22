@@ -1792,3 +1792,12 @@
 - **復元・完全後片付け**：架空fixture全状態を別の新規D1へ復元し、`PHASE41_BACKUP_RESTORE_PASS`・SHA256一致。専用Worker disabled/Secrets0 `PHASE41_DEDICATED_WORKER_DISABLED` と、一時DB2件 `PHASE41_TEMP_D1_CLEANED` x2の削除、`PHASE41_ALL_RESOURCES_CLEANED: original two D1 only, dedicated Worker disabled; no real data moved` が**同一runに存在**。元2D1は実数2を保持、旧Sheets/Form移送0。第42工程の公開503は以前の専用cleanup runで実証済みだが、今回のE2Eを別の実LINE認証成功と扱わない。
 - **配信区分**：同main [Pages #44974784180](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44974784180) build/deploy/report completed/success、検証用業務WorkerのCloudflare Workers Builds completed/success（候補APIルートは追加しておらず本機能配備ではない）。本番は未変更。
 - **残るNo-Goと次工程**：真正のOIDC認可nonceとセッション結合（現Phase42は`nonceVerified:false`）、challenge使い回し・他本人・有効期限・ログアウト/権限降格の保護、端末ISP実回線断、暗号化長期バックアップ（保管先/暗号鍵/保存・復元権限、RPO/RTO実測）は別小工程。実管理者と実初期opening/日付/金額、47 API切替/本番は別途事前承認。未統合PR #42/#96/#100/#102には手を触れず、Issue #219/#227もopen。**次の主要タスクはOIDC nonce/sessionの架空実装・安全性回帰**。この最終報告のdocs-only PRを作成してCI/検証main/Pagesを確認後、新しいチャットへの移行を推奨する。
+
+
+## 180. Phase44開始：OIDC認可nonce/PKCEと短命ブラウザーセッションの完全架空候補（2026/11/22）
+
+- **開始点**：検証main `da6820a313d6ab87e480184ce51389bc86016680`、ACTIVE_TASK先頭・§179、第42工程実LINE/cleanup成功§177、Issue #219/#227 open、未統合PR #42/#96/#100/#102は変更なし。第42工程HMACチャレンジと真正OIDC nonceを同一視しない。
+- **作業ブランチ**：`feat/d1-phase44-oidc-nonce-session-offline-20261122`。独立ソース `d1-staging/phase44/oidc-nonce-session-offline.mjs`、完全架空テスト `tests/check-d1-phase44-oidc-nonce-session.mjs`、Phase44専用オフラインActions、[技術判断](D1_PHASE44_OIDC_NONCE_SESSION_PREFLIGHT.md)を追加。現業務Worker/GAS/LINE/LIFF/元2 D1にimport/route/deployなし。
+- **設計したセキュリティ境界**：Web OIDC認可開始はサーバー生成state/nonce+PKCE S256、短期状態にnonce digest・ブラウザーdigest・verifierを保持。callbackでブラウザー・期限・単回消費、LINE tokenの**サーバー側信頼済み検証後**nonce/iss/aud/sub/iat/expを照合。認証済み主体でも管理者に自動昇格せず、短期セッション・CSRFと毎操作の実会員/role再照合が必要。
+- **架空のみの限界**：署名/実LINE交換/LINE Developers callback登録、D1原子的state CAS、secure cookie HTTP/BFF、github.io↔workers.dev cross-site、LIFF実機・携帯/ISP物理断は未実施。オフラインMapの単回消費やテスト上のnonceVerified:trueを実証の証拠に流用しない。**PR #263 のコード最終head f6d9a9ce61c9b19b1d15329fbd7f4f008bbe5b77 で Phase44 #44975673364、D1 schema #44975673298、継続性 #44975673395、仕様 #44975673339 が **4/4 completed/success**。初回 Phase44 #44975581968 は説明コメントへの静的検査で failure、コメント修正後再実行は success。** 検証mainへの統合/配信はこの記録段階で未確認。
+- **継続・No-Go**：旧Sheets/Form移行禁止、既存47 API GAS_ONLY、元2 D1/現業務Worker/GAS/本番/既存LIFF不変更、実管理者と実opening（日付/金額）未登録。第42実LINE実績・第43独立D1実績はそのまま保存。Issue #219/#227 open、未統合PR保護、暗号化長期バックアップ/RPO/RTO/権限は未確定。次はPR/CI確認→検証main（成功時）→Issue/ACTIVE_TASK最終証跡保存。

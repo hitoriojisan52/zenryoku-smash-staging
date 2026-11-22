@@ -90,7 +90,7 @@ r=await run(request('/p42/verify',validBody),{fetcher:async()=>{throw Error('off
 r=await run(request('/p42/verify',validBody),{fetcher:async()=>new Response('{',{status:200})});assert.equal(r.status,503);
 const counter={n:0},never=async()=>{counter.n++;throw Error('should not fetch')};
 const bad=[
-  request('/p42/verify',{...validBody,challenge:challenge.slice(0,-1)+'0'}),
+  request('/p42/verify',{...validBody,challenge:challenge.slice(0,-1)+(challenge.endsWith('0')?'1':'0')}),
   request('/p42/verify',{...validBody,challenge:''}),
   request('/p42/verify',{...validBody,idToken:'bad'}),
   request('/p42/verify',{...validBody,extra:'untrusted'}),
