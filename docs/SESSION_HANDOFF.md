@@ -1775,3 +1775,11 @@
 - **後片付けの意味**：専用WorkerのPhase42検証処理は既存のdisabled Workerソースに戻り、短期一時Secretが**4件→0件**、公開Workers.dev URLのGETは**HTTP503、固定所有者マーカー・fixture_disabledの期待形式**。失効時刻だけを待つ保留ではなく、Cloudflareで実復旧が証明済み。[同SHA Pages #44974018622](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44974018622)も**completed/success**、LINE側で同じLIFFを開いてもクライアントは`mode:'cleanup'`のため認証送信できない。[Issue #227 成功/cleanup証跡](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/227#issuecomment-7072620432)に記録。
 - **保護範囲・次工程**：旧Sheets/Form移行0、元の2D1/現業務Worker/GAS/47業務API GAS_ONLY/既存LINEメニュー・既存LIFF/業務DB・会計確定順/排他/監査・本番を保護、**実管理者や実opening/会計への書込み承認は未取得**。未統合PR #42/#96/#100/#102は変更なし、Issue #219/#227は閉じない。第42工程の**実LINE本人ID token検証と完全cleanupは完了**。後続はOIDC nonce/session結合、実機/ISPの物理回線断、バックアップ暗号化・長期保持・RPO/RTO、残りの第39–41工程の実運用承認検証を別作業単位で進める。
 - **最終checkpoint作業**：この節と`ACTIVE_TASK.md`をdocs-only PRで保存し、CI/最新main/Pagesを確認してから新チャットへの切替を推奨。今回のスコープでユーザー追加操作なし。専用Workerの無断再配備や本番反映は禁止。
+
+## 178. Phase43着手：Phase39/41に残るLINE公式verifyのリダイレクト設定差異・架空回帰（2026/11/22）
+
+- **最新main基準**：`b2954dab5f5707a17f1ac63963fbbe569a5c4f8e`、§177で実LINE検証成功・専用Worker disabled/Secrets4→0/公開HTTP503、PR #260 docs-only/Pages successまで保存済み。Issue #219/#227 open、未統合 #42/#96/#100/#102保護。
+- **発見した差異**：第42工程のCloudflare互換修正 #256 は公式LINEへのfetchを`redirect:'manual'`に修正済みだが、独立した第39工程 `initialization-api.mjs` と第41工程 `operation-result-api.mjs` は `redirect:'error'` が残存。既存の本番/業務Workerに混入させず、両候補だけ`manual`へ変更し、3xx/非2xx/通信例外を401で拒否する架空テストを追加する。
+- **今回の保存先**：ブランチ `fix/d1-phase43-line-redirect-fail-closed-20261122`、[技術・停止条件](D1_PHASE43_LINE_UPSTREAM_REDIRECT_GUARD.md)、[Phase43 CI](../.github/workflows/d1-phase43-line-upstream-safety.yml)。本節時点ではPR/CIは未判定。実D1 remote操作・専用Worker再配備・LINE本人トークン再送・実金銭/会員入力・本番反映は**行わない**。
+- **残るD1安全性検証**：完全OIDC nonce/セッション結合、実スマホ/ISP切断からの同一operationId照合、暗号化長期バックアップ/鍵/RPO/RTO。Phase40～42成功をそれらの代用とはしない。旧Google台帳移行0、既存47 API GAS_ONLY、2D1・GAS・業務Worker/LIFFと本番を維持する。
+- **次**：安全候補差分のPRを作り、Phase43/39/41と旧会計/退会/仕様継続CIを確認し、成功時のみ検証main統合。GitHub/PAGESとCloudflare/D1/実機を分けてIssue #227へ証拠を記録する。
