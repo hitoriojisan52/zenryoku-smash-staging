@@ -1802,6 +1802,13 @@
 - **架空のみの限界**：署名/実LINE交換/LINE Developers callback登録、D1原子的state CAS、secure cookie HTTP/BFF、github.io↔workers.dev cross-site、LIFF実機・携帯/ISP物理断は未実施。オフラインMapの単回消費やテスト上のnonceVerified:trueを実証の証拠に流用しない。**PR #263 のコード最終head f6d9a9ce61c9b19b1d15329fbd7f4f008bbe5b77 で Phase44 #44975673364、D1 schema #44975673298、継続性 #44975673395、仕様 #44975673339 が **4/4 completed/success**。初回 Phase44 #44975581968 は説明コメントへの静的検査で failure、コメント修正後再実行は success。** 検証mainへの統合/配信はこの記録段階で未確認。
 - **継続・No-Go**：旧Sheets/Form移行禁止、既存47 API GAS_ONLY、元2 D1/現業務Worker/GAS/本番/既存LIFF不変更、実管理者と実opening（日付/金額）未登録。第42実LINE実績・第43独立D1実績はそのまま保存。Issue #219/#227 open、未統合PR保護、暗号化長期バックアップ/RPO/RTO/権限は未確定。次はPR/CI確認→検証main（成功時）→Issue/ACTIVE_TASK最終証跡保存。
 
+## 242. 【第87工程・実装checkpoint／CI前】8GASタブ+収支9表・試合UTF-16/SHA・共有リンクREAD ONLY（2026/11/23）
+
+- **再開正本**：最新main `60ee05f2d940b0632db08eab9b803d2a5ebaa9b7`（第86最終PR #405の文書統合後）、[Issue #404](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/404)、branch `test/d1-phase87-row-utf16-link-readonly-20261123`。保護PR #42/#96/#100/#102、親Issue #219/#227、未公開日程判断 #384は保持。
+- **直接ソース照合**：GASの`scheduleDeleteTargets_`は8タブ全件`{rowNumber:i+2,cells:row}`保存、日程snapshotは9セル・会計は`entries_`の`ledgerBefore/ledgerRemoved`オブジェクトで両者に同じ行番号証拠なし。試合`matchCommit_/matchLoad_`は30,000 UTF-16単位の分割・最大30チャンク・全文SHA-256一致/ready/有効ポインタ照合。閲覧リンクは失効前の6セル・元行番号をarchiveし、削除後D列失効。旧GASの試合削除後監査catchと、承認済みD1監査一括rollbackを混同しない。
+- **架空コードとテスト（CI前）**：[8タブ物理行座標・全フィールドと候補D1列の型厳密照合、会計16項目](../d1-staging/phase87/fictional_snapshot_field_parity.py)、[UTF-16サロゲート分割・元JSONの全体SHA・操作IDを比較する純JS診断](../d1-staging/phase87/fictional-match-utf16-sha.cjs)、[オフラインフィールド/異常回帰](../tests/check-d1-phase87-snapshot-fields-offline.py)、[30,000境界改ざん/失敗注入](../tests/check-d1-phase87-match-utf16-offline.cjs)、[Phase87 CI](../.github/workflows/d1-phase87-row-utf16-readonly-offline.yml)、[No-Go](D1_PHASE87_ROW_UTF16_LINK_READONLY_NO_GO.md)。架空SQLite `:memory:`、SYN-ID限定。旧Sheets原本データや機密情報を取得しない。実ソースの型/物理位置変換を承認済み実移送契約と誤認しない。
+- **固定No-Go・次**：旧Sheets/Formからの移行0・禁止、47 API GAS_ONLY、元2実D1・業務Worker/GAS/Google Drive/LINE/LIFF・実本人/管理者/開始残高/Secrets/本番は不変更。監査WORM・外部リンク/Drive・PII、実46件SHAや復旧、本番/実機は未実施。PR/CIでPhase86〜74、会計順/退会/47 APIを確認しmainへ保存。同一チャット継続。
+
 ## 241. 【第86工程・最終】日程/試合削除チャンク整合と非FK監査No-Go（2026/11/23）
 
 - **GitHub確定**：[Issue #402](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/402) closed、[PR #403](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/403) を最終head `e8d76fdde59a04f6c957b0bd7677fc1094ba5ae1` の4/4 CI成功後検証main `2f00755b727ec9e30060b21ff81c27549a296df5` へsquash統合。保護PR #42/#96/#100/#102、親Issues #219/#227、未公開日程判断待ち #384維持。
