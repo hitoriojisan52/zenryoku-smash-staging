@@ -139,11 +139,7 @@ def test_schedule_and_cash_immutability(path):
            "OP-F62-OK-CONFIRM-2")
     # Existing finalized later row forbids backdated schedule publication.
     db.execute("UPDATE p62_ledger SET status='confirmed' WHERE row_id=?",("P-"+P2,))
-    third="PR-FAKE-62000003"
-    invoke(db,ADMIN,admin,"schedule.change",add_payload(third,"2026-02-01"),
-           "OP-F62-BACKDATE-ADD") if False else None
-    # Prior practice already occupies 2026-02-01, choose an earlier date by
-    # a separate initialized file below (not by changing a persisted schedule).
+    # The separate backdated test below models later confirmed row protection.
     db.close()
 
 def test_ledger_item_payee_and_receipts(path):
