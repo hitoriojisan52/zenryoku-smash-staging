@@ -21,7 +21,8 @@ try{
   const before=db.prepare('SELECT total_changes() AS changes').get().changes;
   const sql='UPDATE receipt SET ack=? WHERE id=? AND ack IS NULL RETURNING id';
   const rows=db.prepare(sql).all(1000,'FAKE_ACK_53');
-  assert.deepEqual(rows,[{id:'FAKE_ACK_53'}]);
+  assert.equal(rows.length,1);
+  assert.equal(rows[0].id,'FAKE_ACK_53'); // node:sqlite returns null-prototype objects
   assert.equal(db.prepare('SELECT total_changes() AS changes').get().changes-before,2);
   assert.equal(db.prepare('SELECT count(*) AS n FROM audit').get().n,1);
   assert.deepEqual(db.prepare(sql).all(1000,'FAKE_ACK_53'),[]);
