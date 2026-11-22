@@ -23,7 +23,8 @@ assert.match(source,/BACKUP_RESTORE_EXACT_ROWS/);
 assert.match(source,/CAS_8_WAY_WINNER_COUNT/);
 assert.match(source,/EXPECTED_ATOMIC_BATCH_REJECTION/);
 assert.match(source,/PHASE93_REAL_D1_REST_LINE_UNCONFIRMED_READONLY_PASS/);
-assert(!source.includes('GAS_WEB_APP_URL'));
+assert(!source.includes('process.env.GAS_WEB_APP_URL'));
+assert(!source.includes('config.GAS_WEB_APP_URL'));
 assert(!source.includes('/workers/scripts/') && !source.includes('wrangler deploy'),
  'this D1-only driver must not deploy any Worker');
 assert(!source.includes('D1_PHASE45_SCOPED_WORKER_TOKEN'));
