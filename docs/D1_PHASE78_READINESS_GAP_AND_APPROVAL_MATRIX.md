@@ -47,7 +47,7 @@
 
 | 対象 | 第78工程の実行前判定 | どの証拠で更新できるか |
 | --- | --- | --- |
-| PRコード/架空オフラインCI | **CI未確認**（PR確認後更新） | 対象PRのrun ID・commit一致・completed/success |
+| PRコード/架空オフラインCI | **PR #379 offline CI 3/3 success**（Phase78 #45030965607、schema #45030965608、continuity #45030965601。初回専用 #45030900153 はパス走査拒否不足で失敗し修正） | 対象PRのrun ID・commit一致・completed/success |
 | 検証用main / GitHub Pages | 未確認 | main統合SHAとPages run成功を別確認 |
 | 独立Cloudflare D1 fixture | 第45工程の過去実績のみ、今回は再実行しない | 隔離対象・run・後片付けまでの実Cloudflareログ |
 | 業務Worker/GAS・Drive | 本工程で未接続・未変更 | 対象環境のビルドと業務API・データ同値試験 |
