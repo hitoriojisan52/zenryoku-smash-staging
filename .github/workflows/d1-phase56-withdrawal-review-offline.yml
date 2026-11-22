@@ -1,0 +1,46 @@
+name: D1 Phase56 pseudonymous withdrawal review (OFFLINE ONLY)
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'd1-staging/phase56/**'
+      - 'tests/check-d1-phase56-*'
+      - 'docs/D1_PHASE56_WITHDRAWAL_PSEUDONYMOUS_REVIEW_PREFLIGHT.md'
+      - '.github/workflows/d1-phase56-withdrawal-review-offline.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  fictional-review-offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Phase56 fictional keyed-HMAC same-admin, one-winner, missing-member and rollback
+        run: |
+          python3 -m py_compile tests/check-d1-phase56-withdrawal-review-offline.py
+          python3 tests/check-d1-phase56-withdrawal-review-offline.py
+      - name: Phase55 and Phase54/53/52/51/50/49/48/47/46 identity and audit regression
+        run: |
+          python3 tests/check-d1-phase55-registration-withdrawal-offline.py
+          python3 tests/check-d1-phase54-session-identity-guards-offline.py
+          node tests/check-d1-phase53-trigger-returning-offline.mjs
+          node tests/check-d1-phase52-integrated-bff-sqlite-offline.mjs
+          python3 tests/check-d1-phase51-single-db-offline.py
+          node tests/check-d1-phase50-bff-audit-offline.mjs
+          python3 tests/check-d1-phase49-audit-atomic-sqlite.py
+          node tests/check-d1-phase48-manual-audit-offline.mjs
+          node tests/check-d1-phase47-session-rebind.mjs
+          python3 tests/check-d1-phase47-server-registry-sqlite.py
+          node tests/check-d1-phase46-unknown-result.mjs
+      - name: Existing 47 GAS_ONLY routes, original withdrawal, accounting and match protections
+        run: |
+          node tests/check-d1-phase38-route-contract.cjs
+          python3 tests/check-d1-phase38-app-native-sqlite.py
+          node tests/check-stage-withdraw-rejoin-v1653.cjs
+          node tests/check-stage-member-kana-approval-v1657b.cjs
+          node tests/check-stage-ledger-confirm-order-v1651.cjs
+          node tests/check-stage-match-create-v1639a.cjs
