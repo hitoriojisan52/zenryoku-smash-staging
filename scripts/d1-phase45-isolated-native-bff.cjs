@@ -76,6 +76,7 @@ async function api(method,endpoint,token,body,allow=[200,201,204]){
       ...(body?{'content-type':'application/json'}:{})},
     ...(body?{body:JSON.stringify(body)}:{})
   });
+  if(workerEndpoint && method==='GET') console.log('P45_WORKER_READ_HTTP_STATUS: '+r.status);
   if(!allow.includes(r.status))throw Error('CF_HTTP_'+r.status);
   if(workerEndpoint)return {status:r.status,body:r.status===200?await r.text():''};
   if(method==='DELETE'&&r.status===204)return {success:true};
@@ -279,6 +280,7 @@ async function run(e=process.env){
     stage='WORKER_OWNERSHIP_PREFLIGHT';
     const wk=await workerState(workerToken,cfg.worker);
     assert.equal(wk.status,404,'RUN_ID_WORKER_ALREADY_EXISTS_NO_OVERWRITE');
+    console.log('PHASE45_NATIVE_WORKER_ABSENT_PREFLIGHT_PASS');
     workerPreflightAbsent=true;
     stage='CREATE_NEW_NATIVE_D1';
     db=await createDB(token,cfg.db);
