@@ -24,3 +24,11 @@
 - 旧Sheets/Form→新D1へのデータ移行**0件・禁止**。今開発中アプリの確定業務仕様を基準にし、旧原本を再び移行元にしない。
 - 47業務API `GAS_ONLY`、元2実D1・実業務Worker/GAS/Google Drive/LINE/LIFF・実利用者/管理者/残高・Secrets/本番不変更。実D1削除/復元・旧SHA補正・外部共有リンク再有効化・個人情報公開は別途ユーザー承認。
 - 既存保護PR #42/#96/#100/#102、親Issue #219/#227、未公開日程可視性の仕様判断 #384を維持。実D1/実外部WORM/PII/実端末は未検証。
+
+## 第88工程初回PR CI成功の実測
+
+[PR #408](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/408) 初回head `67908289ca1bd27262b3a07a457c25adf8c94287` の4/4 completed/success：
+[Phase88専用 #45044221671](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45044221671)（Phase87〜74、47 GAS_ONLY、会計確定順・退会回帰）、
+[D1 schema #45044221728](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45044221728)、
+[continuity #45044221639](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45044221639)、
+[spec #45044221499](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45044221499)。後続docs追記headのCI/検証main統合は別途確認する。これは実Cloudflare D1・Worker/GAS/Google・LINE・実機/本番の成功ではない。
