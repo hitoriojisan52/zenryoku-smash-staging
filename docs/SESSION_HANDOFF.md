@@ -1802,6 +1802,15 @@
 - **架空のみの限界**：署名/実LINE交換/LINE Developers callback登録、D1原子的state CAS、secure cookie HTTP/BFF、github.io↔workers.dev cross-site、LIFF実機・携帯/ISP物理断は未実施。オフラインMapの単回消費やテスト上のnonceVerified:trueを実証の証拠に流用しない。**PR #263 のコード最終head f6d9a9ce61c9b19b1d15329fbd7f4f008bbe5b77 で Phase44 #44975673364、D1 schema #44975673298、継続性 #44975673395、仕様 #44975673339 が **4/4 completed/success**。初回 Phase44 #44975581968 は説明コメントへの静的検査で failure、コメント修正後再実行は success。** 検証mainへの統合/配信はこの記録段階で未確認。
 - **継続・No-Go**：旧Sheets/Form移行禁止、既存47 API GAS_ONLY、元2 D1/現業務Worker/GAS/本番/既存LIFF不変更、実管理者と実opening（日付/金額）未登録。第42実LINE実績・第43独立D1実績はそのまま保存。Issue #219/#227 open、未統合PR保護、暗号化長期バックアップ/RPO/RTO/権限は未確定。次はPR/CI確認→検証main（成功時）→Issue/ACTIVE_TASK最終証跡保存。
 
+## 215. 第62工程・現GAS日程公開と会計行・領収書参照の架空原子検証（2026/11/22）
+
+- **起点と変更境界**：検証main `61f363007472d50adb559f574347c176e36bade0`（Phase61 PR #330統合済み）から [Issue #331](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/331)／[PR #332](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/332)。Issue #318はB、#319はAとしてユーザー承認・closed。親 #219/#227と保護PR #42/#96/#100/#102は維持。
+- **現業務READ ONLY**：`gas-staging/コード.gs`の`scheduleData_/Rows_/Change_`、`scheduleDeletePlan_/Execute_`、`mutateLedger_`、`receiptUpload_/Download_`。同一日練習重複防止、現日以降登録/時間2-4区分、公開と同時に収支行1件生成（将来日も）、後続確定残高保護、参加/試合/削除アーカイブ、立替精算費目/立替者、領収書practice/reimbursement/未確定/版/形式/1.5MB/旧参照保護。収支確定順や参加者/試合の確定仕様を上書きしない。
+- **架空SQLite研究**：`d1-staging/phase62/fictional-schedule-receipt-schema.sql`、`fictional_schedule_receipt.py`、`tests/check-d1-phase62-schedule-receipt-offline.py`。Phase61役割epochと同じ破棄可能DBに`p62_*`架空テーブルを重ね、日程追加→非公開→公開時の収支行0円1件/版/監査を`BEGIN IMMEDIATE`原子化。立替費目/立替者・receipt metadataの版CAS、既存参照保持、監査失敗rollback、8並列同じ操作IDの1書込7読み取り照合を試す。日程削除・外部ファイルバイナリ/実Drive/R2操作は研究に含めない。
+- **GitHub PR/CI**：PR #332のコードhead `a71a93558979758b9a7b95099b8be94a8521d8e4`で[Phase62 #45009415722](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45009415722) success、[継続 #45009415738](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45009415738) success。[schema #45009415743](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45009415743)は当節記載時に確認待ち。前head `e3a9c82a9c150f6ed45a496ad797e57fe757ae9b` でPhase62・schema・継続 3/3 completed/success。[詳細](D1_PHASE62_SCHEDULE_RECEIPT_METADATA_OFFLINE.md)を参照。
+- **外部領収書の判断待ち**：現行検証GASの承認済みDrive親フォルダ/「リンクを知る人」権限と既存ファイルを勝手に移動/ACL変更しない。新Worker+D1完成時、Drive継続（GAS補助のみの可能性）か新R2等（新規bucket/アクセス要件/費用/バックアップ）かはユーザー判断を要する。D1の1transactionは外部Drive/R2アップロードの同時commitを保証しない。旧Sheets/Form→D1移送0、47 API GAS_ONLY、実LINE/管理者/残高/実D1 SQL適用/本番反映別承認。
+- **次**：第62 PR #332がすべてCI successなら検証main squash統合→Pages確認→Issue #331更新。以後はユーザーの外部ストレージ選択を踏まえ、未配備の二段階アップロード/版CAS/操作ID照合の設計に進む。現チャット継続可能。
+
 ## 214. 第61工程・承認済み会員資格fence Aと退会中断最小プライバシーBの架空契約（2026/11/22）
 
 - **ユーザーの明示承認**：2026-11-22 Issue #319「A」を採用（`p51_authority_fence.status`は会員資格＋明示失効、`members.is_admin`を管理者の追加条件、当番は有効team+membership）。Issue #318「B」を採用（退会操作別の追加subject HMACは保存せず、`withdrawal_history.state=processing`は既存operation/member/actorの情報から元管理者がREAD ONLYの未解決調査のみ）。この判断は実OIDC、実LINE ID、実D1 migration、47 API切替、実初期admin/残高、本番の承認ではない。
