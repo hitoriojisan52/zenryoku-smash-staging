@@ -1,3 +1,17 @@
+## 【第93工程・オフラインCI成功／main実D1試験の直前】新規run-ID D1と未配備Cron候補（2026/11/23）
+
+- **権限の明示承認**：[Issue #419](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/419)の**完全独立・破棄可能な架空Worker/D1実接続限定**。元2実D1/業務Worker/GAS/LINE/LIFF/既存Secrets/実管理者/残高/本番は不変更。旧Sheets/Form→D1移行0、47業務API GAS_ONLY、保護PR #42/#96/#100/#102、親Issues #219/#227を保護。
+- **第93[PR #421](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/421)**：独立run-IDの新D1 REST 8並列CAS/監査失敗全rollback/後続確定残高保護、全行のデータのみexport→別新D1 restore・厳格比較・2件削除と元2D1 READ ONLY不変検査、[SYN 4表](../d1-staging/phase93/synthetic_schedule_only.sql)、[未配備Worker専用`scheduled()`とnative batch構文・外部HTTP503](../d1-staging/phase93/new-disposable-cron-worker.mjs)を用意。**native Worker/Cronにはまだ実配備していない。**
+- **最新コード＋仕様書head `3b8003c3759bed8a81de13598564103ba5da780d` のPRオフラインCI4/4 success**：[Phase93/92/91/90〜87+47 GAS_ONLY/会計順/退会 #45082549779](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45082549779)、[schema #45082549794](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45082549794)、[continuity #45082549791](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45082549791)、[spec #45082549796](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45082549796)。PRの`real-isolated-d1-rest`/Worker権限ジョブは**skipped（未実施）**で正常な境界。文書追記後の最終head CI・main統合・実Cloudflare API/cleanupは**別確認**。
+- **次**：最終headのCI確認→検証mainへ統合。main pushの環境gateが成立した場合だけ元2 D1に触れず新run-ID D1 RESTの作成→試験→別新D1復元→削除を実行、GitHub run/journalから結果と残存リスクを確認。新Worker create/deleteは従来の特定Worker Editorでは不可かつSecrets変更禁止なので実Cron/nativeは**No-Goのまま**。必要権限・秘密情報の追加/変更について別の具体的判断を求めるまで既存Worker流用はしない。
+
+## 【第93工程・ユーザー限定承認済／PR前】新規D1 REST実接続安全ゲート＋新Worker権限待ち（2026/11/23）
+
+- **今回のユーザー明示承認**：[Issue #419](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/419)：新規・独立・破棄可能な架空Worker/D1のみ、Cron・排他・原子性・バックアップ・復元・削除の実接続を許可。**元2実D1/業務Worker/GAS/LINE/LIFF/既存Secrets・実本人/管理者/残高/本番は変更禁止**、旧Sheets/Form→D1移送禁止、既存47 API GAS_ONLYを維持。基準main `2d4fe768ca076270438561bd4040a2a9f29dd510`、branch `test/d1-phase93-disposable-real-gate-20261123`。保護PR #42/#96/#100/#102、親Issues #219/#227は不変更。
+- **安全な実行経路**：[Phase93独立run-ID D1 RESTバッチ・後段監査失敗rollback・8並列一勝・全行backup→新restore D1照合・両一時D1削除script](../scripts/d1-phase93-disposable-schedule-rest.cjs)、[SYN-だけの独立4表DDL](../d1-staging/phase93/synthetic_schedule_only.sql)、[オーナーガード自己検査](../tests/check-d1-phase93-source-and-scope-offline.cjs)、[専用CI/環境ゲート](../.github/workflows/d1-phase93-isolated-approved.yml)、[詳細・実環境No-Go](D1_PHASE93_DISPOSABLE_NATIVE_AUTHORIZED_RUN.md)をbranch保存。**PR CI前、実Cloudflare操作・Worker作成/削除・Cronは未実施。**
+- **既存資格情報／別権限の境界**：旧Phase45/53で検証済み`d1-staging` Environmentの既存`D1_STAGE_API_TOKEN`は**値を変えず**、main push後の安全ゲートが成立する場合のみ新run-ID D1のREST検証に使用する。従来の既存Worker限定Editorは新規Workerの作成/削除不可。今回の指示はSecrets変更禁止につき、新しい`D1_PHASE93_NEW_WORKER_ADMIN_TOKEN`を**作成・設定しない**。新Worker/Cron/native binding実測は、必要権限と一時削除の可否を別途確認できるまで未実施と記録する。
+- **次**：PR作成→Phase93/92〜87、47 GAS_ONLY/収支確定順/退会とspec/continuity/schema CIを確認→main統合で独立D1 remote job実行（スキップは成功に含めない）→証跡/削除・元2実D1不変を追跡。CloudflareのWorker Admin権限/Secrets追加が不可なら実WorkerはNo-Goとして次のユーザー承認を求める。実D1 REST成功≠native Worker/Cron成功。
+
 ## 【第92工程・最終／第93工程は実接続承認待ち】25日自動受付の架空scheduled・手動・LINE（2026/11/23）
 
 - **ユーザー確定仕様**：[新しい日程・受付・LINE正式仕様](D1_APPROVED_SCHEDULE_25TH_AUTO_AND_LINE_INQUIRY_POLICY.md) は、管理者の新日程登録後、25日JSTに当月残り＋翌月末の日程を参加連絡可能、管理者手動確定も先行受付可、確定済日程は参加者一覧/ビジター/集金/収支などの業務候補に表示、LINE日程確認は未確定を含む未開催全日程を表示。既存の会計確定順・収支残高・権限・監査・冪等を保護。[Issue #384](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/384)は既存A（確認系は未確定も閲覧）で解決closed。

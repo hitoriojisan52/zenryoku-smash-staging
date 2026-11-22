@@ -1,0 +1,97 @@
+name: D1 Phase93 approved NEW disposable D1 REST check and Worker permission gate
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'd1-staging/phase93/**'
+      - 'scripts/d1-phase93-disposable-schedule-rest.cjs'
+      - 'tests/check-d1-phase93-*'
+      - '.github/workflows/d1-phase93-isolated-approved.yml'
+      - 'docs/D1_PHASE93_DISPOSABLE_NATIVE_AUTHORIZED_RUN.md'
+  push:
+    branches: [main]
+    paths:
+      - 'd1-staging/phase93/**'
+      - 'scripts/d1-phase93-disposable-schedule-rest.cjs'
+      - '.github/workflows/d1-phase93-isolated-approved.yml'
+permissions:
+  contents: read
+concurrency:
+  group: d1-phase41-single-disposable-native
+  cancel-in-progress: false
+jobs:
+  offline-guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: New-resource ownership and synthetic-only SQL self-test
+        run: |
+          node --check scripts/d1-phase93-disposable-schedule-rest.cjs
+          node --check d1-staging/phase93/new-disposable-cron-worker.mjs
+          node tests/check-d1-phase93-cron-native-offline.mjs
+          node scripts/d1-phase93-disposable-schedule-rest.cjs self-test
+          node tests/check-d1-phase93-source-and-scope-offline.cjs
+          node tests/check-d1-phase92-worker-schedule-offline.cjs
+          node tests/check-d1-phase91-window-visibility-offline.cjs
+          python3 tests/check-d1-phase91-auto-publish-ledger-offline.py
+      - name: Prior match/finance guarantees and all 47 GAS_ONLY
+        run: |
+          python3 tests/check-d1-phase90-approved-match-atomic-offline.py
+          node tests/check-d1-phase89-actual-gas-matchcommit-faults-offline.cjs
+          node tests/check-d1-phase88-actual-gas-matchload-vm-offline.cjs
+          node tests/check-d1-phase87-match-utf16-offline.cjs
+          node tests/check-d1-phase38-route-contract.cjs
+          node tests/check-stage-ledger-confirm-order-v1651.cjs
+          node tests/check-stage-withdraw-rejoin-v1653.cjs
+          python3 tests/check-d1-phase59-ledger-confirm-atomic-offline.py
+  real-isolated-d1-rest:
+    needs: offline-guard
+    if: github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    environment: d1-staging
+    env:
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.D1_STAGE_ACCOUNT_ID }}
+      D1_STAGE_ACCOUNT_ID: ${{ vars.D1_STAGE_ACCOUNT_ID }}
+      D1_STAGE_DATABASE_ID: ${{ vars.D1_STAGE_DATABASE_ID }}
+      D1_STAGE_API_TOKEN: ${{ secrets.D1_STAGE_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Read-only credential gate (no existing D1/Worker mutations)
+        id: gate
+        shell: bash
+        run: |
+          if [[ -z "$D1_STAGE_ACCOUNT_ID" || -z "$D1_STAGE_DATABASE_ID" || -z "$D1_STAGE_API_TOKEN" ]]; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "PHASE93_REAL_D1_NOT_RUN: isolated-only credentials missing; no remote D1 mutation" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: New run-ID D1 only - REST batch CAS, rollback, export and restore, delete/verify
+        if: steps.gate.outputs.ready == 'true'
+        run: node scripts/d1-phase93-disposable-schedule-rest.cjs run
+  new-worker-permission-boundary:
+    needs: offline-guard
+    if: github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: d1-staging
+    env:
+      PHASE93_NEW_WORKER_TOKEN: ${{ secrets.D1_PHASE93_NEW_WORKER_ADMIN_TOKEN }}
+    steps:
+      - name: Check independent Worker create/delete entitlement
+        shell: bash
+        run: |
+          if [[ -z "$PHASE93_NEW_WORKER_TOKEN" ]]; then
+            echo "PHASE93_REAL_CRON_WORKER_NOT_RUN: separate new-Worker create/delete token not set." >> "$GITHUB_STEP_SUMMARY"
+            echo "Do NOT substitute Phase45/Phase41 existing per-Worker Editor token." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "PHASE93_NEW_WORKER_TOKEN_PRESENT: separately scoped identity may be examined in an explicit follow-up gate. No Worker resources created by this step." >> "$GITHUB_STEP_SUMMARY"
+          fi
