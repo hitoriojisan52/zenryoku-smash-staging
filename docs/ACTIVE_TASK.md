@@ -1,8 +1,8 @@
-## 【第50工程・架空オフライン実装／CI判定前】同一origin BFF + 単一D1失効fence（2026/11/22）
+## 【第50工程・架空BFF／オフラインCI 3/3成功・main統合前】同一origin BFF + 単一D1失効fence（2026/11/22）
 
 - **正本起点**：main `9fd358c52d3f73cf990ece5c91d6d1fb7ed6ef37`、§198、前工程PR #286/#287、[Issue #288](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/288)／親 #219/#227 open。ブランチ `feat/d1-phase50-bff-authority-offline-20261122`、保護PR #42/#96/#100/#102。
 - **今回の作業（独立・非配備）**：[設計](D1_PHASE50_BFF_AUTHORITY_FENCE_OFFLINE_PREFLIGHT.md)、[架空BFFガード](../d1-staging/phase50/bff-audit-fence-offline.mjs)、[架空異常/競合試験](../tests/check-d1-phase50-bff-audit-offline.mjs)、[OFFLINE CI](../.github/workflows/d1-phase50-bff-authority-offline.yml)。HTTPS .invalidのみ、同一origin/CSRF/重複Cookie/本人セッション/actor+epoch+revisionのサーバー再照合、同一DB原子的ack+監査イベントを必要とする模擬契約。異常・結果不明はfail-closed。Phase49 SQLite FILEとは別々の架空検証。
-- **現段階**：ソース/ドキュメントを作業ブランチに保存中。**第50工程PR CI／検証main統合／配信は未確認**。実Cloudflare native D1、実BFF HTTP/Cookie/ブラウザー、実LINE OIDC/LIFF実機・本番は未実施。従来の実D1/LINE成果を今回へ流用しない。
+- **現段階**：実装は[PR #289](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/289)へ保存済み。[Phase50専用 #44996965259](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44996965259)、[schema #44996965275](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44996965275)、[continuity #44996965250](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44996965250) **3/3 completed/success**。**検証main統合・本機能配信は未確認**。実Cloudflare native D1、実BFF HTTP/Cookie/ブラウザー、実LINE OIDC/LIFF実機・本番は未実施。従来の実D1/LINE成果を今回へ流用しない。
 - **維持するNo-Go**：旧Sheets/Form→D1移行0、現47 API GAS_ONLY、既存Worker/GAS/Pages/LINE/LIFF/元2 D1と実管理者/初期残高/本番不変更。認可・監査が異なるDBなら失効の原子性を証明できず、実接続禁止。別管理者への監査委譲・実LINE OIDC・実admin/初期残高・本番は別承認。
 - **次の判断**：権限原本を将来の新アプリD1内に統合（A推奨）、別DBを維持し強整合性の新設計（B）、監査記録の実接続を先送り（C）。案Aも既存GAS_ONLY実APIの切替承認や実LINE/管理者/残高の承認ではない。CIを確認し§199/§200へ引継ぎを保存する。
 
