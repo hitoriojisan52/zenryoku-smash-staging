@@ -1802,6 +1802,14 @@
 - **架空のみの限界**：署名/実LINE交換/LINE Developers callback登録、D1原子的state CAS、secure cookie HTTP/BFF、github.io↔workers.dev cross-site、LIFF実機・携帯/ISP物理断は未実施。オフラインMapの単回消費やテスト上のnonceVerified:trueを実証の証拠に流用しない。**PR #263 のコード最終head f6d9a9ce61c9b19b1d15329fbd7f4f008bbe5b77 で Phase44 #44975673364、D1 schema #44975673298、継続性 #44975673395、仕様 #44975673339 が **4/4 completed/success**。初回 Phase44 #44975581968 は説明コメントへの静的検査で failure、コメント修正後再実行は success。** 検証mainへの統合/配信はこの記録段階で未確認。
 - **継続・No-Go**：旧Sheets/Form移行禁止、既存47 API GAS_ONLY、元2 D1/現業務Worker/GAS/本番/既存LIFF不変更、実管理者と実opening（日付/金額）未登録。第42実LINE実績・第43独立D1実績はそのまま保存。Issue #219/#227 open、未統合PR保護、暗号化長期バックアップ/RPO/RTO/権限は未確定。次はPR/CI確認→検証main（成功時）→Issue/ACTIVE_TASK最終証跡保存。
 
+## 183. 第45工程後続・独立Worker native D1候補（2026/11/22・PR/実CI前）
+
+- **入口検証**：最新main `f40c4ebb4940ee4ca6e92f29704a9b78d6a871b2`、ACTIVE_TASK、§182、PR #265/#266の統合、Issue #219/#227 open、未統合PR #42/#96/#100/#102を確認。第45 REST D1成功はrun #44976822134の過去実績であり、今回のnativeには未流用。
+- **作業branch**：`feat/d1-phase45-native-isolated-bff-20261122`。独立 [Worker](../d1-staging/phase45/isolated-native-fictional-bff-worker.mjs)、[runner](../scripts/d1-phase45-isolated-native-bff.cjs)、[検証workflow](../.github/workflows/d1-phase45-isolated-native-bff.yml)、[実証・停止条件](D1_PHASE45_NATIVE_POST_REST_VERIFICATION.md)を保存。**PR/CI/実Cloudflare前の候補**であり、成功実績とは記載しない。
+- **設計ガード**：新規run-ID worker/認可用新D1/復元用新D1のみ書込、元2D1はID/状態匿名照合でREAD ONLY、別ID/既存Workerの上書き禁止。Phase45既存2/3文SQLをWorker native batchし、5並列1勝4敗、session PK失敗・監査trigger失敗の原子rollback、session revocation、架空同一origin HTTPS-cookie/CSRF/replay/logoutを試験。export復元は別新DBの4表完全一致まで。最後にWorker削除・両DB削除・元2DB事後不変を確認。
+- **実行境界**：PRはoffline-only。main push＋`d1-staging` GitHub Environment＋既存stage Worker opt-in/tokenの条件一致のみ新一時リソースを作る。架空providerの固定コードだけを使用し、真正LINEのaccess/token/nonce/OIDC、実管理者、実残高・日付、旧Google Sheets移行、47 API切替、本番反映、既存LINE/LIFF変更を行わない。HTTP runnerによるCookie手動持ち回りは実ブラウザーCookie/E2E成功ではない。
+- **未完了**：PR採番・CI結果・Cloudflare native実測・HTTP結果・DB完全復元・Worker/D1 cleanup・検証main/Pages/Workers Builds証跡、長期暗号化backup・RPO/RTOと実機。以後の作業者はPR有無・CI/cleanupを必ず確認し、候補だけで完了と扱わない。
+
 ## 182. 第45工程最終チェックポイント：同一origin契約・実Cloudflare D1 REST CAS/rollback/片付け（2026/11/22）
 
 - **統合main**：[PR #265](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/265) をsquash、`4a2b2ef425a17bab42f86b874236cd450c2c78d7`。最終PR head `412eb7929b1fa34663ccd3ed18fb74b51be16420`、Phase45 / REST guard / schema / spec / continuityのCI **5/5 completed/success**。既存Phase44 Map模擬は変更せず、独立`d1-staging/phase45/`の4表認可用DDL、claim+audit/complete+session+auditの条件付きSQL、同一origin `.invalid` cookie/CSRF/callback規約を追加。新規ノード/SQLiteの架空5並列と監査/セッションrollbackのオフラインテストが通過。現業務Worker/既存47 APIへのimport/routeなし。
