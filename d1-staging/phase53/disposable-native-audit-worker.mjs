@@ -34,6 +34,7 @@ function bindNamed(db,sql,values){
 }
 const changes=r=>Number(r?.meta?.changes??-1);
 export default {async fetch(request,env){
+  let step='guard';
   try{
     const u=new URL(request.url);
     if(!env.P53_FRESH_DB||env.P53_DISPOSABLE!=='true'||
@@ -45,6 +46,7 @@ export default {async fetch(request,env){
     if(!env.P53_PROBE_KEY||request.headers.get('x-p53-fixture-key')!==env.P53_PROBE_KEY)
        return bad(404);
     const db=env.P53_FRESH_DB;
+    step='recognized';
     if(request.method==='GET'&&u.pathname==='/p53/owner')
       return out(200,{marker:MARKER,fictional:true,runId:env.P53_RUN_ID});
     if(request.method==='GET'&&u.pathname==='/p53/state'){
@@ -71,11 +73,13 @@ export default {async fetch(request,env){
       const now=Math.floor(Date.now()/1000);
       const params={...a,now,...(u.pathname==='/p53/inspect'?{finding:'unresolved'}:{})};
       if(u.pathname==='/p53/inspect'){
+        step='insert_inspection';
         const x=await bindNamed(db,QUERIES.insertInspection,params).run();
         return out(changes(x)===1?200:409,{changed:changes(x)});
       }
       // Native D1Database.batch: ACK + read event in one transaction.
       // SQL UPDATE's audit trigger is also atomic. A failed trigger aborts batch.
+      step='batch_ack';
       const ack=bindNamed(db,QUERIES.acknowledgeInspection,params);
       const check=db.prepare('SELECT COUNT(*) AS n FROM p51_inspection_event WHERE inspection_ref=?')
         .bind(a.inspection_ref);
@@ -85,6 +89,7 @@ export default {async fetch(request,env){
       return out(updated===1&&count===1?200:409,{changed:updated,event:count});
     }
     if(u.pathname==='/p53/role'){
+      step='member_role';
       if(JSON.stringify(Object.keys(data||{}).sort())!==JSON.stringify(['member','mode'])||
          !MEMBER.test(data.member)||data.mode!=='demote')return bad(400);
       const x=await db.prepare('UPDATE members SET is_admin=0 WHERE member_id=? AND is_admin=1')
@@ -92,6 +97,7 @@ export default {async fetch(request,env){
       return out(changes(x)===1?200:409,{changed:changes(x)});
     }
     if(u.pathname==='/p53/withdraw'){
+      step='withdraw';
       if(JSON.stringify(Object.keys(data||{}).sort())!==JSON.stringify(['member'])||
          !MEMBER.test(data.member))return bad(400);
       const x=await db.prepare('DELETE FROM members WHERE member_id=?')
@@ -110,5 +116,14 @@ export default {async fetch(request,env){
       return bad(500); // if returned, caller treats as test failure.
     }
     return bad(404);
-  }catch{return bad(409);}
+  }catch(e){
+    // Diagnostics are only an enum and never expose SQL, parameters, tokens,
+    // cookies, credentials, user IDs, or secrets. The Worker is temporary.
+    const message=String(e?.message||'');
+    const reason=/binding|parameter|argument/i.test(message)?'binding':
+      /no such table|no such column/i.test(message)?'schema':
+      /constraint|CHECK|UNIQUE|FOREIGN KEY/i.test(message)?'constraint':
+      /syntax|prepare|SQLITE/i.test(message)?'sql':'other';
+    return out(409,{error:'synthetic_fixture_rejected',step,reason});
+  }
 }};
