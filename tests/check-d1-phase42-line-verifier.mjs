@@ -121,7 +121,8 @@ if(config.includes("mode:'disabled'")){
   assert.match(config,/liffId:''/);
   assert.match(config,/apiBaseUrl:''/);
 }else{
-  assert.ok(config.includes("mode:'active'")||config.includes("mode:'cleanup'"));
+  assert.ok(config.includes("mode:'active'")||config.includes("mode:'cleanup'")||
+    config.includes("mode:'preflight'"));
   assert.match(config,/liffId:'[0-9]{9,15}-[A-Za-z0-9]{6,30}'/);
   assert.match(config,/apiBaseUrl:'https:[/][/]zenryoku-smash-d1-phase41-setup-worker-stage[.][a-z0-9-]+[.]workers[.]dev'/);
 }
