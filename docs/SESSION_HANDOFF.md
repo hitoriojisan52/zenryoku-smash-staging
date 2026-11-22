@@ -1802,6 +1802,13 @@
 - **架空のみの限界**：署名/実LINE交換/LINE Developers callback登録、D1原子的state CAS、secure cookie HTTP/BFF、github.io↔workers.dev cross-site、LIFF実機・携帯/ISP物理断は未実施。オフラインMapの単回消費やテスト上のnonceVerified:trueを実証の証拠に流用しない。**PR #263 のコード最終head f6d9a9ce61c9b19b1d15329fbd7f4f008bbe5b77 で Phase44 #44975673364、D1 schema #44975673298、継続性 #44975673395、仕様 #44975673339 が **4/4 completed/success**。初回 Phase44 #44975581968 は説明コメントへの静的検査で failure、コメント修正後再実行は success。** 検証mainへの統合/配信はこの記録段階で未確認。
 - **継続・No-Go**：旧Sheets/Form移行禁止、既存47 API GAS_ONLY、元2 D1/現業務Worker/GAS/本番/既存LIFF不変更、実管理者と実opening（日付/金額）未登録。第42実LINE実績・第43独立D1実績はそのまま保存。Issue #219/#227 open、未統合PR保護、暗号化長期バックアップ/RPO/RTO/権限は未確定。次はPR/CI確認→検証main（成功時）→Issue/ACTIVE_TASK最終証跡保存。
 
+## 247. 【第89工程・CI前】現GAS matchCommit_実コードの架空段階故障・監査差（2026/11/23）
+
+- **基準**：第88文書統合main `5a31d8f35db41b32090601840046e9904d07d779`、[Issue #409](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/409)、branch `test/d1-phase89-actual-gas-matchcommit-failure-20261123`。未統合保護PR #42/#96/#100/#102、親Issue #219/#227、公開判断 #384は不変更。
+- **直接現ソースを実行**：`gas-staging/コード.gs`の`matchCommit_`をソース無変更で架空Node VMへ抽出し、`試合版管理`staging→flush→readback sha→ready→flush→既存セッション版数→flush→activeポインタ→flush→監査appendの順序と中途故障を架空配列で検証する。[診断器](../d1-staging/phase89/actual-gas-matchcommit-failure-vm.cjs)、[障害注入回帰](../tests/check-d1-phase89-actual-gas-matchcommit-faults-offline.cjs)、[CI](../.github/workflows/d1-phase89-matchcommit-faults-offline.yml)、[No-Go](D1_PHASE89_ACTUAL_GAS_MATCHCOMMIT_FAULT_NO_GO.md)。現GAS `matchLoad_`第88架空VMを回帰に含める。
+- **守る承認**：[D1承認済①B/②B](D1_APPROVED_OPERATION_MATCH_ATOMIC_POLICY.md)の操作ID対象一致と試合version/ready/pointer/audit一括rollbackは変更しない。旧GASではactive更新後監査失敗がcatchされ成功に見える可能性、後段flush失敗でもactiveのみ更新済みになる可能性を記録するが、**実例発生の証拠ではない**。
+- **CI/実環境**：実装コード・文書はbranch保存済み、PR/CI/統合はこの時点未確認。旧Sheets/Form移送0、47 GAS_ONLY、元2実D1・業務Worker/GAS/LINE/LIFF/Drive・実本人/管理者/残高/Secrets/本番不変更。旧SHA46件の上書き・実削除/復旧禁止。次はPR/CI→検証main、架空D1原子性の追加検証。
+
 ## 246. 【第88工程・最終】現GAS matchLoad_直接実行・旧7列互換とtrim空白境界No-Go（2026/11/23）
 
 - **統合結果**：[Issue #407](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/407) closed、[PR #408](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/408)最終head `0a32a06af104c2f0cc96b6ce902ce12789fa62a0` のCI 4/4 success後、検証main `a4e36d04270e5c8329a08348bdfc480770a5670d`にsquash統合。未統合保護PR #42/#96/#100/#102、親Issue #219/#227・未公開日程 #384維持。
