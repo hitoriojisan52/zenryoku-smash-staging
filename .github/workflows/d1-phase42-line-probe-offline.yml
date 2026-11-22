@@ -1,0 +1,38 @@
+name: D1 Phase42 read-only REAL LINE preparation (OFFLINE)
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'd1-staging/phase42/**'
+      - 'p42-line-auth-*'
+      - 'tests/check-d1-phase42-line-verifier.mjs'
+      - '.github/workflows/d1-phase42-line-probe-offline.yml'
+      - 'docs/D1_PHASE42_READONLY_LINE_PILOT.md'
+permissions:
+  contents: read
+jobs:
+  p42-fictional-no-network:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Phase42 source syntax and fictional LINE verification boundaries
+        run: |
+          node --check d1-staging/phase42/line-verify-probe.mjs
+          node --check p42-line-auth-probe.js
+          node --check p42-line-auth-config.js
+          node --check tests/check-d1-phase42-line-verifier.mjs
+          node tests/check-d1-phase42-line-verifier.mjs
+      - name: Phase39/41 auth, isolated D1 and existing GAS_ONLY regression
+        run: |
+          node tests/check-d1-phase41-result-lookup.mjs
+          node tests/check-d1-phase39-setup-api.mjs
+          python3 tests/check-d1-phase39-setup-sqlite.py
+          python3 tests/check-d1-phase38-app-native-sqlite.py
+          node tests/check-d1-phase38-route-contract.cjs
+          node tests/check-stage-ledger-confirm-order-v1651.cjs
+          node tests/check-stage-withdraw-rejoin-v1653.cjs
+          node tests/check-stage-match-create-v1639a.cjs
