@@ -1,3 +1,10 @@
+## 【第88工程・実装checkpoint／PR・CI前】現GAS matchLoad_ 実関数の架空VM同値・空白境界No-Go（2026/11/23）
+
+- **起点**：第87最終main `049c745867bc6babe26502f7916600215cbccfc6`、[Issue #407](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/407)、branch `test/d1-phase88-actual-gas-matchload-vm-20261123`。第87 [PR #406](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/406) は最終head `5f9e69954ba1789e9374ef5942a5523b8c849106` の**4/4 CI成功後squash統合**、Issue #404 closed。
+- **作業ブランチ保存（CI前）**：[既存GASのMATCH_SHEETS/matchRows_/matchHash_/matchFindSession_/matchLoad_を無変更でVM架空実行](../d1-staging/phase88/actual-gas-matchload-offline.cjs)、[UTF16境界・旧7列・SHA/重複・空白trim差の直接回帰](../tests/check-d1-phase88-actual-gas-matchload-vm-offline.cjs)、[専用CI](../.github/workflows/d1-phase88-actual-gas-matchload-offline.yml)、[旧GASと第87候補の差/No-Go](D1_PHASE88_ACTUAL_GAS_MATCHLOAD_VM_NO_GO.md)。
+- **確認した実ソース差**：`matchLoad_` はチャンク値を`str_`でtrimしてから結合するため、架空JSONのチャンク境界が空白なら保存値全体のSHAが正しい場合も拒否する。第87候補はtrimしないので結果が異なる。既存GASを無断変更せず、仕様差を新D1の実移管前No-Go/追加同値検証事項として保持。
+- **固定No-Go・次**：旧Sheets/FormからD1移行0/禁止、47 GAS_ONLY、元2実D1/業務Worker/GAS/Drive/LINE/LIFF・実管理者/本人/初期残高/Secrets/本番不変更。保護PR #42/#96/#100/#102、親Issues #219/#227、日程公開判断待ち #384保持。Phase88〜74・会計・退会CI→PR統合→引継ぎ最終保存。同チャット継続、実D1/実機/本番未確認。
+
 ## 【第87工程・CI成功checkpoint／PR統合前】8タブ9表・UTF16/SHA・失効READ ONLY（2026/11/23）
 
 - **成果**：[Issue #404](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/404)、[PR #406](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/406)。第86最終main `60ee05f2d940b0632db08eab9b803d2a5ebaa9b7` を起点に、旧GAS8タブの`rowNumber/cells`とD1候補8表の全列の厳密照合、会計`ledgerRemoved/Before`と第9表の16項目、試合UTF-16 30000文字跨ぎのSHA結合と閲覧リンクの失効を架空READ ONLY検証。
