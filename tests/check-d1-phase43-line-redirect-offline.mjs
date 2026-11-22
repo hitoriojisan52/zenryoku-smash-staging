@@ -85,7 +85,7 @@ try{
     'd1-staging/phase41/operation-result-api.mjs']){
     const source=readFileSync(file,'utf8');
     assert.match(source,/redirect:'manual'/);
-    assert.doesNotMatch(source,/redirect\\s*:\\s*['"]error['"]/);
+    assert.doesNotMatch(source,/redirect\s*:\s*['"]error['"]/);
     assert.doesNotMatch(source,/GAS_WEB_APP_URL|SPREADSHEET_ID/);
   }
   console.log('PASS Phase43 synthetic LINE verify upstream redirect denial: '
