@@ -87,6 +87,25 @@ function makeConfig(dir,active){
   write(dest,JSON.stringify(cfg));
   return dest;
 }
+async function verifyPublicDisabled(url){
+  assert.match(url,ORIGIN,'P42_PUBLIC_HOST_DENIED');
+  let response;
+  try{
+    response=await fetch(url+'/',{
+      method:'GET',redirect:'error',
+      headers:{accept:'application/json'},signal:AbortSignal.timeout(12000)
+    });
+  }catch{throw Error('P42_PUBLIC_READONLY_UNAVAILABLE')}
+  assert.equal(response.status,503,'P42_PUBLIC_WORKER_NOT_DISABLED');
+  assert.equal(response.headers.get('x-p41-owner-marker'),MARKER,
+    'P42_PUBLIC_OWNER_MARKER_MISMATCH');
+  const body=await response.text();
+  assert.ok(body.length<1500,'P42_PUBLIC_RESPONSE_TOO_LARGE');
+  let json;
+  try{json=JSON.parse(body)}catch{throw Error('P42_PUBLIC_BODY_NOT_JSON')}
+  assert.equal(json?.error,'fixture_disabled','P42_PUBLIC_WRONG_SCRIPT');
+  console.log('P42_PUBLIC_INERT_OWNER_VERIFIED: GET only, no token or D1');
+}
 function matchHost(text,expected){
   const hosts=[...text.matchAll(/https:\/\/[a-z0-9-.]+\.workers\.dev/g)]
     .map(x=>x[0]).filter(x=>ORIGIN.test(x));
@@ -99,7 +118,8 @@ function selfTest(){
   const current=publicConfig();
   if(current.mode==='disabled'){
     assert.equal(current.liffId,'');assert.equal(current.apiBaseUrl,'');
-  } else if(current.mode==='active') checkActivation(current);
+  } else if(current.mode==='active'||current.mode==='preflight')
+    checkActivation({...current,mode:'active'});
   else assert.equal(current.mode,'cleanup');
   assert.throws(()=>checkActivation({mode:'active',liffId:'',apiBaseUrl:''}));
   assert.equal(checkActivation({mode:'active',liffId:'1234567890-AbcdEfgh',
@@ -120,8 +140,8 @@ async function main(){
     console.log('P42_NOT_ACTIVATED: no LIFF setup, no Cloudflare request');
     return;
   }
-  assert.ok(['active','cleanup'].includes(state.mode));
-  const channel=state.mode==='active'?checkActivation(state):null;
+  assert.ok(['preflight','active','cleanup'].includes(state.mode));
+  const channel=state.mode!=='cleanup'?checkActivation({...state,mode:'active'}):null;
   const token=gate(process.env);
   const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'p42-line-'));
   fs.chmodSync(tmp,0o700);
@@ -141,6 +161,14 @@ async function main(){
     console.log('P42_WORKER_INERT_ZERO_SECRETS: no D1 or business route');
   }
   try{
+    if(state.mode==='preflight'){
+      await ownership(token,'disabled');
+      assert.deepEqual(secretNames(off,token),[],'P42_PREEXISTING_SECRET_BLOCK');
+      await verifyPublicDisabled(state.apiBaseUrl);
+      console.log('P42_READONLY_PREFLIGHT_PASS: channel='+channel+
+        ' existing isolated Worker disabled; Secrets0; no Cloudflare mutation');
+      return;
+    }
     if(state.mode==='cleanup'){
       await ownership(token,'probe');
       await disable();
@@ -148,6 +176,7 @@ async function main(){
     }
     await ownership(token,'disabled');
     assert.deepEqual(secretNames(off,token),[],'P42_PREEXISTING_SECRET_BLOCK');
+    await verifyPublicDisabled(state.apiBaseUrl);
     attempted=true;
     const secrets=path.join(tmp,'pilot.json');
     write(secrets,JSON.stringify({
