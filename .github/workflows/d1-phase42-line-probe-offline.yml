@@ -21,6 +21,8 @@ jobs:
           node-version: '22'
       - name: Phase42 source syntax and fictional LINE verification boundaries
         run: |
+          node --check scripts/d1-phase42-line-probe-deploy.cjs
+          node scripts/d1-phase42-line-probe-deploy.cjs self-test
           node --check d1-staging/phase42/line-verify-probe.mjs
           node --check p42-line-auth-probe.js
           node --check p42-line-auth-config.js
