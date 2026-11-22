@@ -1,3 +1,11 @@
+## 第42工程：実LINEトークン検証専用Workerの短期有効化・実機確認前（2026/11/22）
+
+- **READ ONLY事前点検実成功**：[PR #252](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/252)をCI 3/3 success後main `1f588077f33a9e92975d020c20557dd194e019b7`へ統合。[実GitHub Actions #44971349869](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44971349869)はguard-offline/isolated-worker-only成功、専用Workerの公開URL実GET503・`x-p41-owner-marker`・`fixture_disabled`一致、専用Workerコードowner marker＋無効状態、Secret0。ログ `P42_PUBLIC_INERT_OWNER_VERIFIED`・`P42_READONLY_PREFLIGHT_PASS`。**Cloudflare変更0・実LINE検証0**。[Pages #44971349065](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44971349065)成功。[Issue #227証跡](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/227#issuecomment-7072200155)。
+- **今回のブランチ**：`feat/d1-phase42-real-line-probe-active-20261122`。ユーザーから受領した新規公開LIFF ID `2012602642-R0wz2VVM`（既存LINE Login channel `2012602642`一致）と実到達確認済みWorker URLを維持し、公開`p42-line-auth-config.js`の`mode:'preflight'`を**`mode:'active'`**にする。限定事前承認はこの本人認証検証だけ。PR CI/差分・main Workflow結果はこれから、**この時点では実Worker有効化/LINE本人照合の成功を主張しない**。
+- **安全なmain動作**：main pushのPhase42専用Actionsが再度Worker owner・無効状態・Secrets0・公開GET503を検査してから、既存**独立Workerのみ**にD1なしのverify候補とランダムSecret4件を配備（hard expiry最大1時間）。GitHub Runnerは**架空/無ユーザーのchallenge POSTのみ**。有効化成功ログ `P42_READONLY_LIVE_CHALLENGE_READY` と同main Pages successが揃ったら、ユーザー本人に新LIFFをLINEから開き「本人認証を検証する」ボタン1回を依頼する。取得したidTokenは画面メモリ→専用Worker→LINE公式verifyのみに送信し、ログ/DB/チャットへ保存しない。
+- **後片付け必須**：本人実機結果を確認したら別PRで `mode:'cleanup'` に変更。専用Worker disabled・一時Secret4→0を実ログ/公開GETで確かめる。期限切れ時は自動的に503だが、Workerソース/Secretsの明示復元は別途必要。後片付け未確認を「完了」と報告しない。OIDC nonce本物検証は未達。
+- **不変更**：元2D1、既存業務Worker/GAS/現47 API GAS_ONLY、旧Sheets/フォーム移行、本番/実管理者/会計書込、既存LIFF/リッチメニュー。Issue #219/#227 open、未統合PR #42/#96/#100/#102保護。
+
 ## 第42工程：ユーザーの専用LIFF ID受領・Worker実接続前のREAD ONLY照合（2026/11/22）
 
 - **入力・承認済み**：ユーザーがLINE Login検証専用の公開LIFF ID `2012602642-R0wz2VVM` を報告。運用管理用 `2012602642-XBSkXduO` とchannel部分一致。限定承認は実LINE idTokenの独立本人検証のみ、実管理者/opening/D1業務書込/本番は未承認。Endpoint `https://hitoriojisan52.github.io/zenryoku-smash-staging/p42-line-auth-probe.html` と `openid` はLINE管理画面から独立再読取できていない。
