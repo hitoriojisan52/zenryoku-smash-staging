@@ -160,6 +160,6 @@ const source=readFileSync('d1-staging/phase47/session-operation-recovery-offline
 const routes=readFileSync('tests/check-d1-phase38-route-contract.cjs','utf8');
 assert.doesNotMatch(business,/phase47|session-operation-recovery-offline/);
 assert.match(routes,/GAS_ONLY/);
-assert.doesNotMatch(source,/localStorage|sessionStorage|indexedDB|fetch\\(|setTimeout|setInterval/);
+assert.doesNotMatch(source,/localStorage|sessionStorage|indexedDB|fetch\(|setTimeout|setInterval/);
 assert.equal(reads.every(r=>r.operationId===OP_OPEN||r.operationId===OP_ADMIN),true);
 console.log('PASS Phase47 OFFLINE: restart+reauth original ID, cross-subject/role/CSRF denied, durable attempt cap, no write/replay, 47 GAS_ONLY');
