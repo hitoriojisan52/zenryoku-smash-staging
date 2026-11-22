@@ -150,7 +150,27 @@ async function ownWrite(token,id,owned,sql,params=[]){
   return x.result[0];
 }
 async function workerState(token,name){
+  assert.equal(name,WORKER,'WORKER_NAME_NOT_OWNED');
   return api('GET','/workers/scripts/'+name,token,undefined,[200,404]);
+}
+function preflightWorker(source){
+  assert.ok(typeof source==='string'&&source.length>0&&source.length<12000,'UNTRUSTED_PRECREATED_WORKER');
+  if(source.includes(DISABLED_MARKER)&&source.includes('fixture_disabled'))return 'disabled';
+  assert.ok(!source.includes(MARKER),'ACTIVE_WORKER_MUST_FAIL_PREFLIGHT');
+  assert.match(source,/export\s+default\s*\{/);
+  assert.match(source,/new\s+Response\s*\(/);
+  assert.match(source,/Hello\s+(?:World|Worker)!?/i);
+  assert.doesNotMatch(source,/GAS_WEB_APP_URL|LINE_LOGIN|P45_FRESH_DB|Authorization/i);
+  return 'starter';
+}
+function readSecretNames(raw){
+  const arr=JSON.parse(raw.trim());assert.ok(Array.isArray(arr));
+  const names=arr.map(x=>{assert.match(x.name||'',/^[A-Z][A-Z0-9_]{1,70}$/);return x.name});
+  assert.equal(new Set(names).size,names.length);
+  return names;
+}
+function listSecrets(config,token){
+  return readSecretNames(wrangler(['secret','list','--format','json','--config',config],token,70000));
 }
 async function snapshot(token,id){
   const snapshot={};
@@ -173,12 +193,17 @@ function restoreConfig(dir,cfg,name,id){
     main:path.join(ROOT,'d1-staging/phase45/isolated-native-fictional-bff-worker.mjs'),
     d1_databases:[{binding:'P45_FRESH_DB',database_name:name,database_id:id}]},'restore-db');
 }
+function disabledConfig(dir,cfg){
+  return cfgFile(dir,{name:cfg.worker,main:path.join(ROOT,DISABLED_SOURCE),
+    compatibility_date:'2026-11-21',workers_dev:true,preview_urls:false,
+    vars:{P45_DISPOSABLE:'false'}},'disabled');
+}
 function workerOrigin(output,expected){
   const urls=[...output.matchAll(/https:\/\/[a-z0-9.-]+\.workers\.dev/g)].map(x=>x[0])
     .filter(x=>{try{return new URL(x).hostname.startsWith(expected+'.')}catch{return false}});
   const unique=[...new Set(urls)];
   assert.equal(unique.length,1,'WORKER_URL_UNEXPECTED');
-  assert.match(new URL(unique[0]).hostname,/^zenryoku-smash-p45-[0-9]{8,15}-http\.[a-z0-9-]+\.workers\.dev$/);
+  assert.ok(new URL(unique[0]).hostname.startsWith(WORKER+'.'),'WORKER_HOST_MISMATCH');
   return new URL(unique[0]).origin;
 }
 async function hit(origin,key,route,method='GET',body,extra={}){
@@ -290,14 +315,17 @@ async function exercise(origin,key,token,id,dbName,dir,nativeCfg){
 async function run(e=process.env){
   const cfg=guard(e),token=e.D1_STAGE_API_TOKEN,workerToken=e.D1_PHASE45_SCOPED_WORKER_TOKEN;
   const dir=fs.mkdtempSync(path.join(e.RUNNER_TEMP||os.tmpdir(),'p45-native-'));
-  let db=null,restore=null,workerAttempted=false,workerPreflightAbsent=false,passed=false,clean=true,stage='PRECHECK';
+  let db=null,restore=null,workerAttempted=false,workerPreflightOwned=false,passed=false,clean=true,stage='PRECHECK';
   try{
     const before=await oldInvariant(token,cfg.base);
     stage='WORKER_OWNERSHIP_PREFLIGHT';
     const wk=await workerState(workerToken,cfg.worker);
-    assert.equal(wk.status,404,'RUN_ID_WORKER_ALREADY_EXISTS_NO_OVERWRITE');
-    console.log('PHASE45_NATIVE_WORKER_ABSENT_PREFLIGHT_PASS');
-    workerPreflightAbsent=true;
+    assert.equal(wk.status,200,'PRECREATED_WORKER_NOT_ACCESSIBLE');
+    const ownerKind=preflightWorker(wk.body);
+    workerPreflightOwned=true;
+    const inertCfg=disabledConfig(dir,cfg);
+    assert.deepEqual(listSecrets(inertCfg,workerToken),[],'PRECREATED_WORKER_SECRET_NOT_EMPTY');
+    console.log('PHASE45_PRECREATED_WORKER_OWNER_AND_ZERO_SECRETS_PASS: '+ownerKind);
     stage='CREATE_NEW_NATIVE_D1';
     db=await createDB(token,cfg.db);
     await detail(token,db,cfg.db);
@@ -307,9 +335,9 @@ async function run(e=process.env){
     wrangler(['d1','execute',cfg.db,'--remote','--file',
       path.join(ROOT,'d1-staging/phase45/auth-state-fixture-candidate.sql'),'--config',nativeCfg],token);
     assert.equal((await read(token,db,"SELECT COUNT(*) AS n FROM p45_auth_attempts"))[0].n,0);
-    stage='CREATE_RUN_ID_WORKER';
+    stage='DEPLOY_SCOPED_PRECREATED_WORKER';
     const key=rand(),file=cfgFile(dir,{P45_PROBE_KEY:key},'secret');
-    workerAttempted=true; // even a failed deployment may have created a script
+    workerAttempted=true; // even a rejected update can leave partial deployment
     const output=wrangler(['deploy','--config',nativeCfg,'--secrets-file',file],workerToken,180000);
     const origin=workerOrigin(output,cfg.worker);
     const deployed=await workerState(workerToken,cfg.worker);
