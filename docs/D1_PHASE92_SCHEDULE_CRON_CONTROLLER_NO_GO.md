@@ -32,3 +32,9 @@
 ## 第92工程・初回PRのオフラインCI実測（2026/11/23）
 
 [PR #418](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/418) 初回head `9d822bb1289624e3fad3b65b64c45700bee99643` の[Phase92専用 #45080288969](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45080288969)（Phase91〜74、47 GAS_ONLY、会計確定順、退会も同時回帰）、[schema #45080288981](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45080288981)、[continuity #45080288959](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45080288959)、[spec #45080288943](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45080288943) **4/4 completed/success**。docs追記後head・main統合・Pages・実Worker/Cron/D1/LINE/実機は別確認。CIが成功しても実サービスには未接続。
+
+## 第92工程の最終検証main結果
+
+[PR #418](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/418)の最終head `05787fc74cea89c18f681c7df522d71954d18868` はschema/continuity/spec/Phase92テスト**4/4 completed/success**を確認後、検証main `b69285db1a5467a0bb16ae6a3934eef4012683e6`へsquash統合。[Issue #417](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/417) closed。検証main [Pages #45080449976](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45080449976) completed/success。
+
+新規の実環境操作は[第93承認待ちIssue #419](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/419)で分離し、独立Worker/D1一時作成/架空native検証/後片付けのユーザー承認なしに実行しない。既存業務Worker/GAS・元2実D1・LINE/LIFF・Google/本番・実管理者/残高には変更なし。追加した架空コードは現業務APIやCronへimportしていない。
