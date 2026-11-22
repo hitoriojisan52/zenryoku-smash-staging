@@ -29,7 +29,7 @@ const db={
       bind(...params){
         return {
           async first(){
-            if(sql.includes('FROM members'))return adminPresent?{member_id:memberId}:null;
+            if(sql.includes('FROM members'))return adminPresent && params[0]===sub?{member_id:memberId}:null;
             if(sql.includes('FROM operation_audit'))
               return params[0]===operationId?adminAudit:
                 params[0]===openingId?openingAudit:null;
