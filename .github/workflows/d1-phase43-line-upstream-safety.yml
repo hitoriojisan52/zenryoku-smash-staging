@@ -1,0 +1,35 @@
+name: D1 phase43 LINE verify upstream redirect safety (offline only)
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'd1-staging/phase39/**'
+      - 'd1-staging/phase41/**'
+      - 'tests/check-d1-phase43-*'
+      - '.github/workflows/d1-phase43-line-upstream-safety.yml'
+      - 'docs/D1_PHASE43_LINE_UPSTREAM_REDIRECT_GUARD.md'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  phase43-fictional-only:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Redirect and upstream failure fail-closed on setup and result lookup
+        run: node tests/check-d1-phase43-line-redirect-offline.mjs
+      - name: Phase39 + Phase41 authentication and operation-result regressions
+        run: |
+          node tests/check-d1-phase39-setup-api.mjs
+          node tests/check-d1-phase41-result-lookup.mjs
+          python3 tests/check-d1-phase39-setup-sqlite.py
+      - name: Existing app-native D1 candidate and all 47 GAS_ONLY contracts
+        run: |
+          python3 tests/check-d1-phase38-app-native-sqlite.py
+          node tests/check-d1-phase38-route-contract.cjs
+          node tests/check-stage-ledger-confirm-order-v1651.cjs
+          node tests/check-stage-withdraw-rejoin-v1653.cjs
