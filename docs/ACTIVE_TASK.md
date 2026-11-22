@@ -1,3 +1,10 @@
+## 【第79工程・実装checkpoint／CI待ち】現GAS日程一覧と架空D1読取候補の同値検証（2026/11/22）
+
+- **基準**：第78最終main `4726c80d3891d32d3aaae84c2fcf69047619f3f3`、[Issue #381](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/381)、branch `test/d1-phase79-schedule-read-parity-offline-20261122`。第78 Issue #378 closed、保護PR #42/#96/#100/#102、親 #219/#227維持。
+- **GitHub保存済み（CI未確認）**：[架空D1日程読取候補](../d1-staging/phase79/schedule-list-fixture-only.mjs)、[現GAS関数を直接実行するパリティ・不正入力/権限検査](../tests/check-d1-phase79-schedule-parity-offline.cjs)、[専用CI](../.github/workflows/d1-phase79-schedule-read-parity-offline.yml)、[現行仕様と公開範囲リスク](D1_PHASE79_SCHEDULE_READ_PARITY_OFFLINE.md)。現47 API `GAS_ONLY`、旧会計確定順・退会/Phase78〜74を既存回帰で保護予定。
+- **重要なGAS実動作**：`scheduleList_` は当日以降・date→startTime昇順・行番号除外・`data.schedules`応答。**enabled=false未公開も認証済み会員の一覧に含む**。これを新D1で無断変更しない。将来未公開を一般会員へ隠すなら既存仕様の影響と権限を示してユーザーの別判断を得る。
+- **安全No-Go**：旧Sheets/Form移送0、47 API GAS_ONLY、元2実D1/業務Worker/GAS/Drive/LINE/LIFF/実会員/残高/Secrets/本番不変更。架空callbackは実LINE本人認証でない。次はPR/CI成功→検証main統合→引継ぎ/実環境未確認を記録。同じチャットで継続。
+
 ## 【第78工程・最終】新アプリ実運用Ready/No-Go差分とREAD ONLY証拠ゲート（2026/11/22）
 
 - **GitHub確定**：第77最終main `c5cde11cca50f51fc1191f1fa61a62b41da13e92`起点、[Issue #378](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/378)／[実装PR #379](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/379)をCI成功後squash統合。検証main **`5d2a2df555b1d8cf8717f7ecf8cb34140d7e9847`**。保護PR #42/#96/#100/#102、親Issues #219/#227は変更せず。

@@ -1,0 +1,34 @@
+name: D1 Phase79 schedule.list actual GAS contract parity (OFFLINE ONLY)
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'd1-staging/phase79/**'
+      - 'tests/check-d1-phase79-*'
+      - 'docs/D1_PHASE79_SCHEDULE_READ_PARITY_OFFLINE.md'
+      - '.github/workflows/d1-phase79-schedule-read-parity-offline.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  schedule-parity-offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Phase79 current GAS schedule.list and offline D1 candidate parity
+        run: |
+          node tests/check-d1-phase79-schedule-parity-offline.cjs
+          node tests/check-d1-phase78-readiness-no-go.cjs
+      - name: Phase77 through Phase74 external proof and rollback protections
+        run: |
+          python3 tests/check-d1-phase77-third-anchor-key-no-go-offline.py
+          python3 tests/check-d1-phase76-auditor-retention-no-go-offline.py
+          python3 tests/check-d1-phase75-composite-failure-no-go-offline.py
+          python3 tests/check-d1-phase74-worm-restore-offline.py
+      - name: Existing 47 GAS_ONLY, ledger confirmation and withdrawal
+        run: |
+          node tests/check-d1-phase38-route-contract.cjs
+          node tests/check-stage-ledger-confirm-order-v1651.cjs
+          node tests/check-stage-withdraw-rejoin-v1653.cjs
+          python3 tests/check-d1-phase59-ledger-confirm-atomic-offline.py
