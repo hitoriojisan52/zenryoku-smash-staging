@@ -41,3 +41,10 @@
 5. **承認境界**：旧Sheets/Form移送は**0件・引き続き禁止**。現47業務APIは `GAS_ONLY`。元2実D1/業務Worker/GAS/Google Drive/LINE/LIFF・実管理者・実残高/日付・Secrets/本番・実機は不変更。実接続・実削除・復元・移行・公開はユーザー別承認制。保護PR #42/#96/#100/#102、親Issue #219/#227を維持。
 
 第85工程は**READ ONLYで停止理由を検証する工程**であり、日程削除移管の完了ではない。
+
+## 第85工程 PR初回headのオフラインCI実測
+
+[PR #401](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/401) 初回実装head `82117d6c7dcaf9d4e9e0700c03a2cfb001abbf50`：
+[Phase85専用 #45041857813](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45041857813)、
+[D1 schema #45041857727](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45041857727)、
+[continuity #45041857730](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45041857730) **3/3 completed/success**。Phase85専用CIはPhase84〜74、47 GAS_ONLY、会計確定順・退会のオフライン回帰を含む。Docs最終追記後のheadに別途CIを照合する。既存GAS/業務Worker/実D1/Google/LINE/LIFF/実機/本番を検証したという意味ではない。
