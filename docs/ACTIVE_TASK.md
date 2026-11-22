@@ -1,3 +1,10 @@
+## 【第94工程・新Worker権限/所有権のオフライン予防ゲート・PR/CI前】2026/11/23
+
+- **起点**：検証main `c49bb0cdf9146a032a02e48ebeea3e0186b7fbfe`。第93工程の新run-ID D1 REST batch 8並列CAS/rollback/backup→別D1復元・一時2D1削除成功は維持。真正Worker native D1・Cron発火は新Worker専用権限が不足し**未実施/No-Go**。未統合PR #42/#96/#100/#102、親Issue #219/#227、Issue #419保持。
+- **第94安全作業**：`feat/d1-phase94-worker-ownership-offline-20261123` に[オフライン専用Worker所有権プラン](../d1-staging/phase94/worker-ownership-offline.mjs)、[悪条件回帰](../tests/check-d1-phase94-worker-ownership-offline.mjs)、[無資格情報CI](../.github/workflows/d1-phase94-offline-only.yml)、[権限選択肢/停止条件](D1_PHASE94_NEW_WORKER_PERMISSION_AND_LIFECYCLE.md)を保存。事前作成した専用Worker1件のIndividual Admin方式A（低権限推奨）と、Workers product Adminの新run-ID方式Bを比較。**実実装はオフラインCのみ**で、Secret追加/実Workerデプロイ・Cron/元2D1等の変更は0。
+- **未実施・次の作業**：PR作成、専用offline CI＋従来47 GAS_ONLY/会計確定/退会/Phase93回帰の確認、通過なら検証main統合、Pages/実環境の結果分離、記録更新。CI未確認を成功と扱わない。Cloudflare実Worker/native/CronはSecrets例外のユーザー事前承認までNo-Go。
+- **不変更**：旧Sheets/Form移行禁止、47 API GAS_ONLY、元2実D1/業務Worker/GAS/LINE/LIFF/実会員・管理者・残高・既存Secrets・本番不変更。次のユーザー判断は[第94文書](D1_PHASE94_NEW_WORKER_PERMISSION_AND_LIFECYCLE.md)のA（推奨）/B/C。承認前にユーザー設定を要求しない。
+
 ## 【第93工程・実Cloudflare D1 REST成功／新Worker・native Cronの次承認待ち】2026/11/23
 
 - **ユーザー明示承認の範囲**：[Issue #419](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/419) 新規独立・破棄可能なSYN架空Worker/D1に限る。元2実D1、業務Worker/GAS、LINE/LIFF、実会員/管理者/残高、Secrets、本番、旧Sheets/Form移行、47 APIのGAS_ONLY変更は禁止。保護PR #42/#96/#100/#102、親Issue #219/#227は維持。
