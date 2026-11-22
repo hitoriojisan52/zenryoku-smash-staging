@@ -36,7 +36,7 @@ MIME="application/pdf"
 def denied(fn,why):
     try:
         fn()
-    except (p70.Denied,p63.Blocked,sqlite3.IntegrityError,p62.Denied):
+    except (p70.Denied,p69.Denied,p65.Denied,p63.Blocked,sqlite3.IntegrityError,p62.Denied):
         return
     raise AssertionError("unsafe action accepted: "+why)
 def setup(home,label):
@@ -276,7 +276,7 @@ def test_eight_parallel_and_delete_race(home):
                 return ("attached",p70.attach(a,d,ADMIN,auth,OP1))
             try:
                 return ("delete",p69.execute(a,d,ADMIN,auth,PR,2,DEL))
-            except (p70.Denied,sqlite3.IntegrityError):
+            except (p70.Denied,p69.Denied,p65.Denied,sqlite3.IntegrityError):
                 return ("held",None)
         finally: d.close();a.close()
     with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
