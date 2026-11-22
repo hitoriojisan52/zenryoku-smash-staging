@@ -57,3 +57,7 @@ D1では自動/手動に共通して、**日程版数CAS、重複収支行拒否
 旧Sheets/Form/旧13シートはD1への**データ移行元ではない**（移行0件、今後も禁止）。新日程/会計はアプリ画面から新規登録する。現47業務APIは`GAS_ONLY`。元2実D1、業務Worker/GAS・Google Drive/LINE/LIFF、実本人/管理者/開始残高・Secrets・本番は個別の事前承認まで不変更。既存URL・ID・未統合保護PR #42/#96/#100/#102、親Issues #219/#227、手動確定/後続確定残高保護・過去の履歴・退会の業務仕様を守る。
 
 **Issue #384について**：旧A/Bの選択は本指示で実質確定し、**「日程確認には未確定も表示／参加連絡と関連業務の候補は確定のみ」**を採用する。Bの「未確定は管理者にしか見せない」は採用しない。本指示は実D1 cutoverや本番反映承認を意味しない。
+
+## 第91工程の初回オフラインCI証跡（2026/11/23）
+
+[PR #416](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/416) 初回[Phase91 #45079638161](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45079638161) は同一operationIdの再送結果再現をテストが別IDの既確定無更新と混同したため失敗。テスト期待値のみ分離修正し、コードhead `426330a3e6aa3b714f4fd150f8de99cdd5909e80` の[Phase91 #45079710358](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45079710358)（Phase90〜74、47 GAS_ONLY、会計順、退会を含む）、[schema #45079710364](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45079710364)、[spec #45079710422](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45079710422)、[continuity #45079710360](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45079710360) **4/4 completed/success**。docs追記headとmain統合、実D1/GAS/Worker/LINE/LIFF/実機/本番はこの時点で未確認・未適用。
