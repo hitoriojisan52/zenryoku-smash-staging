@@ -40,7 +40,12 @@ def inspect(app,drive,worm,auth,admin=t74.ADMIN):
 
 def blocked(fn):
     try: fn()
-    except (p74.Denied,p73.Denied,p72.Denied,sqlite3.Error): return
+    except Exception as exc:
+        # Historical offline fixture modules are loaded under distinct names;
+        # their independent Denied classes have different Python identities.
+        if isinstance(exc,sqlite3.Error) or type(exc).__name__=="Denied":
+            return
+        raise
     raise AssertionError("forbidden operation accepted")
 
 def make(home,name):
