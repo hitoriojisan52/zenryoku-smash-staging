@@ -42,6 +42,11 @@ selfTest();
  }
  // No Worker API routes other than the new dedicated name. No deployed code
  // uses the fixed Phase45 Worker, existing staging Worker or product-Admin token.
+ const disabled=fs.readFileSync(path.join(ROOT,
+  'd1-staging/phase95/precreated-disabled-worker.mjs'),'utf8');
+ assert.equal(sourceKind(disabled),'phase95-disabled');
+ assert(disabled.includes('fixture_disabled'));
+ assert(!disabled.includes('GAS_WEB_APP_URL'));
  const script=fs.readFileSync(path.join(ROOT,'scripts/d1-phase95-precreated-worker-readonly.cjs'),'utf8');
  for(const banned of ['execFileSync','wrangler deploy','GAS_WEB_APP_URL',
   'D1_PHASE45_SCOPED_WORKER_TOKEN','D1_PHASE93_NEW_WORKER_ADMIN_TOKEN',
