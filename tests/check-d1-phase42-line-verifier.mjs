@@ -27,6 +27,19 @@ assert.equal(r.headers.get('cache-control'),'no-store');
 assert.equal(r.headers.get('access-control-allow-origin'),origin);
 let challenge=(await responseData(r)).challenge;
 assert.match(challenge,/^p42\.\d{10}\.[a-f0-9]{32}\.[a-f0-9]{64}$/);
+// Unlike Node's empty-body POST, incoming Cloudflare workerd may provide
+// a non-null ReadableStream for Content-Length: 0.
+const streamRequest=(bytes)=>new Request(base+'/p42/challenge',{
+  method:'POST',headers:{origin,'content-type':'application/json'},
+  body:new ReadableStream({start(controller){
+    if(bytes.length)controller.enqueue(new Uint8Array(bytes));
+    controller.close();
+  }}),duplex:'half'
+});
+r=await run(streamRequest([]));
+assert.equal(r.status,200,'non-null ZERO-BYTE POST stream must be accepted');
+r=await run(streamRequest([123]));
+assert.equal(r.status,400,'NONEMPTY POST stream must be rejected');
 assert.notEqual((await responseData(await run(request('/p42/challenge',undefined)))).challenge,
   challenge,'fresh challenge per call');
 const validBody={challenge,idToken:token};
@@ -35,7 +48,7 @@ const syntheticVerify=async (url,options)=>{
   upstreamCount++;
   assert.equal(url,'https://api.line.me/oauth2/v2.1/verify');
   assert.equal(options.method,'POST');
-  assert.equal(options.redirect,'error');
+  assert.equal(options.redirect,'manual');
   assert.equal(options.body.get('client_id'),env.P42_CHANNEL_ID);
   assert.equal(options.body.get('id_token'),token);
   return new Response(JSON.stringify(claims),{status:200});
@@ -63,6 +76,10 @@ for(const [name,payload] of faults){
   assert.ok(!JSON.stringify(obj).includes(subject));
   assert.ok(!JSON.stringify(obj).includes(token));
 }
+r=await run(request('/p42/verify',validBody),{
+  fetcher:async()=>new Response(null,{status:302,headers:{location:'https://untrusted.invalid/'}})
+});
+assert.equal(r.status,401,'manual LINE redirect must be rejected without follow');
 for(const code of [401,500]){
   r=await run(request('/p42/verify',validBody),{
     fetcher:async()=>new Response('{}',{status:code})

@@ -205,6 +205,7 @@ async function main(){
     const check=await fetch(state.apiBaseUrl+'/p42/challenge',{
       method:'POST',headers:{origin:'https://hitoriojisan52.github.io',
         'content-type':'application/json'},redirect:'error',signal:AbortSignal.timeout(12000)});
+    console.log('P42_CHALLENGE_HTTP_STATUS: '+check.status);
     assert.equal(check.status,200,'P42_NOT_CHALLENGING');
     activationStage='challenge_payload';
     const resultBody=await check.json();

@@ -55,6 +55,26 @@ async function challengeValid(challenge,env,now){
   const expected=await hmac(env.P42_CHALLENGE_KEY,base+'|'+ORIGIN);
   return equal(utf.encode(expected),utf.encode(signature));
 }
+async function emptyPostBody(request){
+  // Cloudflare workerd can surface an empty POST as a NON-NULL body stream
+  // (Content-Length: 0). Check actual bytes, not stream object presence.
+  const header=request.headers.get('content-length');
+  if(header!==null && (!/^\d{1,6}$/.test(header)||Number(header)!==0))
+    return false;
+  if(!request.body)return true;
+  let reader;
+  try{
+    reader=request.body.getReader();
+    // Reject any nonempty chunk and avoid accepting endless empty chunks.
+    for(let i=0;i<4;i++){
+      const {done,value}=await reader.read();
+      if(done)return true;
+      if(value?.byteLength>0)return false;
+    }
+    return false;
+  }catch{return false}
+  finally{try{reader?.releaseLock()}catch{}}
+}
 async function readJson(request){
   const rawLen=Number(request.headers.get('content-length')||0);
   if(rawLen>12000)throw Error('large');
@@ -91,7 +111,7 @@ export async function handleP42LineProbe(request,env,options={}){
   if(request.headers.get('content-type')!=='application/json')
     return reply(415,{ok:false},true);
   if(url.pathname==='/p42/challenge'){
-    if(request.body)return reply(400,{ok:false},true);
+    if(!await emptyPostBody(request))return reply(400,{ok:false},true);
     return reply(200,{challenge:await newChallenge(env,now)},true);
   }
   let body;
@@ -108,7 +128,7 @@ export async function handleP42LineProbe(request,env,options={}){
   let response;
   try{
     const fetcher=options.fetcher||fetch;
-    response=await fetcher(VERIFY,{method:'POST',redirect:'error',
+    response=await fetcher(VERIFY,{method:'POST',redirect:'manual',
       headers:{'content-type':'application/x-www-form-urlencoded'},
       body:new URLSearchParams({id_token:token,client_id:env.P42_CHANNEL_ID}),
       signal:AbortSignal.timeout(8000)});
