@@ -44,6 +44,16 @@
 
 Cloudflare公式はD1 `batch()` の順次・トランザクション実行、途中失敗時の全体rollbackを説明している。ただし今回のPython SQLiteトランザクションはD1 Worker native/batchの実測ではない。RESTによるSQL実行とも区別する。https://developers.cloudflare.com/d1/worker-api/d1-database/
 
+## 一時Cloudflare D1 REST batch実測（追加候補、未実行）
+
+`scripts/d1-phase45-remote-cas.cjs` と [Remote workflow](../.github/workflows/d1-phase45-remote-cas.yml)を追加。PRでは**remote実行なし**、mainへの安全な統合後にのみGitHub Environment `d1-staging` の既存D1専用権限で起動する。mainでもrunnerの環境・Cloudflareアカウント・元2DBのUUID/20表0件・架空fixtureを厳密照合し、**実行ID専用の全く新しいD1 1個だけ**を作成する。既存の元2DB、Phase41 Worker、GitHub Pages/LIFF/GAS/現業務Worker、47 APIの変更はない。新規D1にはPhase45の4表のみを実適用し、実LINE利用者や実会計情報を入れない。
+
+実D1 REST `POST /d1/database/{新UUID}/query`の`{batch:[{sql,params},...]}`で並行claim 5件の1勝4敗、complete 5件の1勝4敗、セッション一意制約違反時のrollback、状態・監査の一致を検査。SQLを送る際は対象UUIDを**新DB作成で返されたUUID**に固定し、元DB向けには`SELECT`専用関数しか使わない。正常・異常の両方で新DBのname/UUID/元2DB所有者を再点検してから専用DBだけ削除し、最後に元2DB不変を再確認する。HTTPSの権限とtokenはGitHub Actions環境内のみ、ログに秘密値なし。
+
+**成功判定**：`PHASE45_REAL_REST_CAS_PASS`、`PHASE45_REAL_REST_ATOMIC_ROLLBACK_PASS`、`PHASE45_ORIGINAL_TWO_D1_READ_ONLY_INVARIANT_PASS`、`PHASE45_DISPOSABLE_D1_DELETED`、`PHASE45_REAL_D1_REST_PASS_CLEANED` の**当該main runでの実ログ**がすべて揃った場合のみ。この試験が成功しても**REST batchとWorker native D1Database.batchは別**であり、後者および実HTTP/BFF・バックアップ復元は別途必須。本試験の失敗・cleanup不全時はNo-Goとし、前工程の成功を流用しない。
+
+Cloudflare REST API: https://developers.cloudflare.com/api/resources/d1/subresources/database/methods/query/ 。
+
 ## 検証・停止ゲート
 
 | 区分 | 今工程の判定 |
