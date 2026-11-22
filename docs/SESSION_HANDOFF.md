@@ -1802,13 +1802,19 @@
 - **架空のみの限界**：署名/実LINE交換/LINE Developers callback登録、D1原子的state CAS、secure cookie HTTP/BFF、github.io↔workers.dev cross-site、LIFF実機・携帯/ISP物理断は未実施。オフラインMapの単回消費やテスト上のnonceVerified:trueを実証の証拠に流用しない。**PR #263 のコード最終head f6d9a9ce61c9b19b1d15329fbd7f4f008bbe5b77 で Phase44 #44975673364、D1 schema #44975673298、継続性 #44975673395、仕様 #44975673339 が **4/4 completed/success**。初回 Phase44 #44975581968 は説明コメントへの静的検査で failure、コメント修正後再実行は success。** 検証mainへの統合/配信はこの記録段階で未確認。
 - **継続・No-Go**：旧Sheets/Form移行禁止、既存47 API GAS_ONLY、元2 D1/現業務Worker/GAS/本番/既存LIFF不変更、実管理者と実opening（日付/金額）未登録。第42実LINE実績・第43独立D1実績はそのまま保存。Issue #219/#227 open、未統合PR保護、暗号化長期バックアップ/RPO/RTO/権限は未確定。次はPR/CI確認→検証main（成功時）→Issue/ACTIVE_TASK最終証跡保存。
 
-## 217. 第64工程：本人出欠・スポンサー/管理者ビジター・集金・対戦表ロック架空単一DB（2026/11/22・PR検証中）
+## 218. 第65工程・日程削除アーカイブと関連8系統の架空原子検証（2026/11/22・PR CI確認前）
 
-- **起点**：第63 main `a89e2b32b8bb675b9745c5566609b9e77950c0d7`、Issue #337、PR #338、branch `test/d1-phase64-attendance-visitor-crosslocks-offline-20261122`。保護PR #42/#96/#100/#102、親 #219/#227。
-- **現GASのREAD ONLY参照**：`attendanceSubmit_`の本人server固定＋版/過去日/試合/会計確定ロック、`participantChange_`の支払済→欠席のチェック解除・残高修正、`visitorRequest_/Decision_/Modify_`の申請者限定と管理者承認、試合削除アーカイブ、`fee_`の区分/時間数100円切り上げ。正式仕様を無断変更しない。
-- **架空試験候補**：p64_出欠・代理申請/承認・集金・試合/復旧ロックと監査を、Phase61権限/Phase62日程・会計と一時SQLite同一ファイルで実行。ID/actor/operation/payload、epoch/CAS、8並列/監査障害全rollback。真正OIDC/実Cloudflare D1/LIFF/実金額は未実証。
-- **状態**：PR保存段階。CI完了・main統合・Pagesを確認した時点で追記/更新する。旧Sheets移行0、47 API GAS_ONLY、Drive方針A、実LINE・実管理者・実残高・本番すべて別承認。
-- **次**：CI修復・統合後に日程削除/中断アーカイブ・対戦表統合のREAD ONLY検討へ。
+- **起点**：第64 main `114921b557e8e7ea5dedd526b7cebab902b1540b`、Issue #339、PR #340、branch `test/d1-phase65-schedule-delete-archive-offline-20261122`。保護PR #42/#96/#100/#102、親 #219/#227を不変更。
+- **確定GASのREAD ONLY確認**：日程削除preview/planのversion、確定済み収支・後続確定済み残高保護、対象8シート、日程削除アーカイブが未完了なら復旧待ち。現GAS多段Sheet削除では事前アーカイブ→非公開化→連動削除→completed。新D1候補は同一DB内だけで一transactionを試験し、外部Drive/共有リンクの実原子性は主張しない。
+- **完全架空の成果**：Phase61〜64架空DBにp65関連子行/immutable archive/操作ID auditを追加。試合・出欠/来場者・集金・財務/確定順・外部添付intentを再照合。未完了添付/外部参照はfail closed。実Cloudflare D1/実Drive/実LINE・実管理者・実残高/旧Sheets移送/本番には手を触れない。
+- **現状**：PR作成/テスト定義保存まで、CIと統合/配信は未確認。最新状況はACTIVE_TASKを参照。
+
+## 217. 第64工程最終・出欠/ビジター/集金/試合ロックの架空原子回帰（2026/11/22）
+
+- **GitHub保存/統合**：Issue #337/PR #338、最終コードmain `114921b557e8e7ea5dedd526b7cebab902b1540b`。専用CI初回 #45012531434 失敗はテスト側の3時間ビジターfeeを1000円と誤ったもの。確定GAS`fee_`に従い900円にfixtureだけ修正し、業務計算式は一切変更しない。
+- **最終CI/配信**：PR最終 #45012600955(Phase64)/#45012600979(D1 schema・47 GAS_ONLY)/#45012601024(仕様優先)/#45012600943(継続性)すべてcompleted/success、main Pages #45012646826 completed/success。実D1/Worker/LINE/実機とは別。
+- **架空候補と確定仕様保護**：Phase61本人role/epoch、Phase62日程/会計、Phase63 Drive Aを保護。本人出欠とビジターowner/admin承認・match/金融/削除アーカイブロック、paid→欠席時の集金解除/収支額、監査rollback、同一ID8並列1更新7READ ONLYを単一fake SQLiteで検証。実個人データ/元2D1/Worker/GAS/本番不変更。
+- **次**：第65工程のスケジュール削除全関連行・原子的snapshot、日程削除アーカイブ/領収書保持の未解決境界を研究。
 
 ## 216. 第63工程・A承認済みDrive継続と2ストア架空復旧／CI・main統合・Pages success（2026/11/22）
 
