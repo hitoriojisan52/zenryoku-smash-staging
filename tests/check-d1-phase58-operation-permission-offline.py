@@ -305,6 +305,7 @@ def role_epoch_and_rejoin(path):
             **server_identity(M,MEMBER_SESSION)),"explicitly revoked active user")
 
     # Withdrawal removes account, never resurrects its old memberId/session.
+    db.execute("DELETE FROM p58_membership WHERE member_id=?",(M,))
     db.execute("DELETE FROM p58_member WHERE member_id=?",(M,))
     refused(lambda: authorize_snapshot(db,"session",
             **server_identity(M,MEMBER_SESSION)),"removed member")
