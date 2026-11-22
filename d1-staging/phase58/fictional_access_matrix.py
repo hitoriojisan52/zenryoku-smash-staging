@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import sqlite3
+import re
 from pathlib import Path
 
 GROUPS = {
@@ -279,8 +280,28 @@ def authorize_snapshot(
             raise Denied("visitor_ledger_or_match_locked")
         if item[2] != data.get("expectedVersion"):
             raise Denied("visitor_stale_version")
-    if operation == "member.manage.withdraw" and not withdraw_gate:
-        raise Denied("withdrawal_requires_independent_protection")
+    if operation == "member.manage.withdraw":
+        if not withdraw_gate:
+            raise Denied("withdrawal_requires_independent_protection")
+        target_id = data.get("memberId")
+        target = db.execute(
+            "SELECT active,is_admin,verified_line_subject FROM p58_member WHERE member_id=?",
+            (target_id,),
+        ).fetchone()
+        if (not target or target_id == member_id or target_id != data.get("confirmMemberId")
+            or target[0] != 1 or target[1] != 0):
+            raise Denied("withdrawal_target_confirmation_or_role_forbidden")
+        if not re.fullmatch(
+            r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}",
+            str(data.get("operationId") or ""),
+        ):
+            raise Denied("withdrawal_uuid4_required")
+        pending = db.execute(
+            "SELECT status FROM p58_request WHERE verified_line_subject=?",
+            (target[2],),
+        ).fetchone()
+        if pending and pending[0] == "withdrawal_processing":
+            raise Denied("withdrawal_already_processing")
     # Never return member permissions based on client-supplied role/memberId.
     # Read-only ordinary members receive the reduced match view (GAS behavior).
     return {"allowed": True, "kind": "registered_operation", "member_id": member_id,
@@ -310,7 +331,7 @@ def synthetic_write(
     """Toy atomic authorization + audit + mutation. NOT a business write API."""
     if operation not in FICTIONAL_WRITE_OPS:
         raise Denied("operation_not_suitable_for_generic_write_or_replay")
-    if not operation_id or not target:
+    if not operation_id or not target or not re.fullmatch(r"[A-Za-z0-9_-]{8,100}",operation_id):
         raise Denied("operation_id_and_target_required")
     db.execute("BEGIN IMMEDIATE")
     try:
@@ -318,6 +339,13 @@ def synthetic_write(
         if proof["kind"] != "registered_operation":
             raise Denied("registered_operation_required")
         member_id = proof["member_id"]
+        supplied_payload = verified_server_only.get("payload") or {}
+        if operation == "visitor.modify" and target != supplied_payload.get("requestId"):
+            raise Denied("visitor_mutation_target_binding_mismatch")
+        if operation == "attendance.submit" and target != (
+            str(supplied_payload.get("practiceId")) + "|" + member_id
+        ):
+            raise Denied("attendance_mutation_target_binding_mismatch")
         old = db.execute(
             "SELECT actor_member_id,operation,target FROM p58_operation_audit WHERE operation_id=?",
             (operation_id,),
