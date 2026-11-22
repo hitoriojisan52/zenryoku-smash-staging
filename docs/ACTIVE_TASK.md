@@ -1,3 +1,9 @@
+## 第45工程後続：独立native実Cloudflareの事前所有者検査でNo-Go（2026/11/22）
+
+- **事実**：コード[PR #267](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/267) はPRオフラインCI合格後に検証main `52ec168fcbfedd21d3c430612e3c2c9d38e9ef2b`へsquash統合。新native [Actions #44977600952](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44977600952) はoffline-preflight success、**isolated-real-native failure**。ステージ `WORKER_OWNERSHIP_PREFLIGHT` のfail-closed停止。**新D1作成・新Worker deploy・native/復元の実証には到達していない**。既存D1 postcheckに失敗メッセージなし。過去のREST CAS実績は別。
+- **調査ブランチ**：`fix/d1-phase45-worker-owner-preflight-20261122`（PR #268）。安全停止を解除せず、Cloudflare Workerリソース取得の**HTTPステータス数値だけ**をCIログに追加する最小変更。ユーザーの機密情報・応答本文をログ出力しない。CI/実診断の結果が確定するまで、Cloudflare Workerの権限変更や既存Worker再利用を行わない。
+- **不変条件**：旧Sheets/Form移送禁止、元2 D1と既存Worker不変更、47業務API GAS_ONLY、実LINE認可/本人・実管理者/残高・本番別承認。未統合PR #42/#96/#100/#102は保護。Issue #219/#227 open。次：PR #268のCIとmain診断実ログ→403/404/200等による原因確定。新Worker権限不足なら無断で権限拡大せず、その事実をNo-Goとして報告する。
+
 ## 第45工程後続 仕込み済・実native実測はPR/main Actions待ち（2026/11/22）
 
 - **作業ブランチ**：`feat/d1-phase45-native-isolated-bff-20261122`（現段階のコード・安全策は**未検証候補**、main未統合）。主な実装：[一時Worker](../d1-staging/phase45/isolated-native-fictional-bff-worker.mjs)／[native runner](../scripts/d1-phase45-isolated-native-bff.cjs)／[専用Actions](../.github/workflows/d1-phase45-isolated-native-bff.yml)／[検証条件とNo-Go](D1_PHASE45_NATIVE_POST_REST_VERIFICATION.md)。
