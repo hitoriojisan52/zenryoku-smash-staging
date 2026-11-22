@@ -22,3 +22,7 @@
 - [専用CI](../.github/workflows/d1-phase79-schedule-read-parity-offline.yml)で第78・第77〜74、旧会計確定順・退会と47 API GAS_ONLYも再確認。
 
 **No-Go:** 旧Sheets/Form→D1移行0、現47 API `GAS_ONLY` 維持、元2実D1、実業務Worker/GAS/Drive/LINE/LIFF/実本人/初期管理者・残高/Secrets/本番変更なし。本番・公開切替・実データ投入はユーザー別事前承認。Phase79は**新D1実接続成功や実LINE本人認証の証拠ではない**。前工程のREAD ONLY境界は維持。
+
+## CI最終証拠（2026/11/22）
+
+[実装PR #382](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/382) head `46b2e855a15bbe55691c75a019076316d5642294`：Phase79 [#45031438057](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45031438057)、D1 schema [#45031438000](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45031438000)、継続性 [#45031437969](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45031437969) **3/3 completed/success**。検証main統合 `0bb5c4d098590e12311b15025ba1084794c531c9`。架空契約同値が成立しただけで実D1/Worker/GAS/LINEの第79動作検証済みではない。

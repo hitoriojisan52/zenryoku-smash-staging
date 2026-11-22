@@ -1,3 +1,11 @@
+## 【第79工程・最終】現行GASの日程一覧GETと架空D1候補の厳密パリティ（2026/11/22）
+
+- **GitHub確定**：第78最終main `4726c80d3891d32d3aaae84c2fcf69047619f3f3`、[Issue #381](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/381)／[実装PR #382](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/382)をPR CI成功後squash統合。検証main **`0bb5c4d098590e12311b15025ba1084794c531c9`**。未統合保護PR #42/#96/#100/#102、親Issue #219/#227不変更。
+- **架空の成果**：[孤立した日程GET候補](../d1-staging/phase79/schedule-list-fixture-only.mjs) と[現GAS `scheduleList_` ソースを直接評価する契約試験](../tests/check-d1-phase79-schedule-parity-offline.cjs)、[専用CI](../.github/workflows/d1-phase79-schedule-read-parity-offline.yml)、[契約/差分・決定事項](D1_PHASE79_SCHEDULE_READ_PARITY_OFFLINE.md)。当日以降、date→startTime順、rowNumber除外、9フィールド、`data.schedules`の架空パリティ成功。本人権限は架空adapterのみで実LINE ID/token認証ではない。
+- **特に重要な現行仕様**：現GAS `schedule.list` は**未公開（enabled=false）でも認証済みメンバーの日程一覧へ表示**する。現行挙動と同じ候補に固定した。新D1へ切り替える際に一般メンバーへ隠すなら既存仕様の変更・影響確認として**ユーザー判断待ち**。候補の破損入力厳格化もGASとの差があり本番採用未承認。現APIは`GAS_ONLY`のまま。
+- **最終PR head `46b2e855a15bbe55691c75a019076316d5642294`のオフラインCI 3/3 completed/success**：[Phase79 #45031438057](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45031438057)（Phase78/77〜74、47 GAS_ONLY/会計確定順/退会）、[D1 schema #45031438000](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45031438000)、[継続 #45031437969](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45031437969)。**第79 main Pages・実Worker/GAS/D1/Drive/LINE/LIFF・実機/本番の新規検証なし**。GitHub Actions成功は実D1/実LINE成功の証拠ではない。
+- **禁止/次の範囲**：旧Sheets/Form→D1移行0、47 API `GAS_ONLY`、元2実D1・業務Worker/GAS/Drive/LINE・実管理者/実開始残高・本番/Secrets不変更。今後は既存画面に影響しない別のREAD ONLYドメインの契約比較、または日程の公開条件差異をユーザーの判断待ちIssueで管理し、無断実接続・本番切替は行わない。新チャットへの切替は不要。
+
 ## 【第79工程・実装checkpoint／CI待ち】現GAS日程一覧と架空D1読取候補の同値検証（2026/11/22）
 
 - **基準**：第78最終main `4726c80d3891d32d3aaae84c2fcf69047619f3f3`、[Issue #381](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/381)、branch `test/d1-phase79-schedule-read-parity-offline-20261122`。第78 Issue #378 closed、保護PR #42/#96/#100/#102、親 #219/#227維持。
