@@ -1802,6 +1802,12 @@
 - **架空のみの限界**：署名/実LINE交換/LINE Developers callback登録、D1原子的state CAS、secure cookie HTTP/BFF、github.io↔workers.dev cross-site、LIFF実機・携帯/ISP物理断は未実施。オフラインMapの単回消費やテスト上のnonceVerified:trueを実証の証拠に流用しない。**PR #263 のコード最終head f6d9a9ce61c9b19b1d15329fbd7f4f008bbe5b77 で Phase44 #44975673364、D1 schema #44975673298、継続性 #44975673395、仕様 #44975673339 が **4/4 completed/success**。初回 Phase44 #44975581968 は説明コメントへの静的検査で failure、コメント修正後再実行は success。** 検証mainへの統合/配信はこの記録段階で未確認。
 - **継続・No-Go**：旧Sheets/Form移行禁止、既存47 API GAS_ONLY、元2 D1/現業務Worker/GAS/本番/既存LIFF不変更、実管理者と実opening（日付/金額）未登録。第42実LINE実績・第43独立D1実績はそのまま保存。Issue #219/#227 open、未統合PR保護、暗号化長期バックアップ/RPO/RTO/権限は未確定。次はPR/CI確認→検証main（成功時）→Issue/ACTIVE_TASK最終証跡保存。
 
+## 225. 第71工程・現役管理者READ ONLY添付結果不明の分類・再送禁止監査（2026/11/22・CI前）
+
+- **起点**：第70最終main `03941dfe829d7165d4b7135a65cfb313e187d4e1`、[Issue #357](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/357)、branch `test/d1-phase71-admin-readonly-external-recovery-20261122`。ユーザー承認 #341=A（将来新アプリデータの必要preimage/領収書参照IDをimmutable管理者READ ONLY）・#333=A・#318=B・#319=A、47 GAS_ONLY、旧Sheets移行0、保護PR #42/#96/#100/#102、親Issue #219/#227を維持。
+- **完全架空の調査候補**：[admin READ ONLY照合](../d1-staging/phase71/fictional_admin_receipt_audit_readonly.py)、[専用回帰](../tests/check-d1-phase71-admin-receipt-audit-offline.py)、[workflow](../.github/workflows/d1-phase71-admin-audit-offline.yml)、[仕様・No-Go](D1_PHASE71_ADMIN_READONLY_AMBIGUITY_AUDIT.md)。現役admin session/fenceとactorの過去権限を混同せず、指定日程/ledger/operationの一致を確認して、別SQLiteの模擬DriveをREAD ONLYで再照合。claimなし、claim済み外部不明/障害・ACL/親/MIME/SHA/bytes不整合・内部stage/版不整合とverified pending/observed/attached/archivedを分類。**どの分類でも自動継続/再POST/日程削除の許可は与えない**。応答にはファイル参照ID/氏名/PII/bytes/公開URLを含めない。元D1や外部DBを書き換えず、Phase69/70のimmutable event/claim/排他・会計残高を維持。
+- **GitHub checkpoint**：branchに候補実装・テスト・専用CI・設計・ACTIVE_TASK/§225を保存、現時点ではPR/CI/main/Pages未確認。実D1/業務Worker/GAS/Google Drive/LINE/LIFF・実会員/admin/残高・実機/本番変更なし。実外部結果不明のclaim解除/再試行は観測できる証拠とユーザー事前承認なしに進めない。次はPR/回帰CI、合格後のみ検証main統合・最終証拠記録。
+
 ## 224. 【第70工程・最終】新アプリ向け添付CAS・外部一度限りclaim・日程削除競合の架空原子検証（2026/11/22）
 
 - **GitHub成果・継続状態**：起点main `b2a386517e8742e3319a8390edf1b6111e5dd5ef`、[Issue #354](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/354)／[PR #355](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/355)をsquash統合した検証main **`834cff28a9c6ca5e915d66cf54db0e990afeb63d`**。#354 closed。ユーザーが承認した #341=A（必要な新D1 preimage/領収書参照ID・管理者READ ONLY・Drive ACL不変更）、#333=A、#318=B、#319=A、47 GAS_ONLY、旧Sheets/Form移行0、保護PR #42/#96/#100/#102・親 #219/#227を維持。
