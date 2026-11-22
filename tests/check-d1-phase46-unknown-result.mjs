@@ -23,15 +23,23 @@ const request=(operation,id,key=bootstrap)=>new Request('https://fixture.invalid
     'x-setup-authorization':key},body:JSON.stringify({operation,operationId:id})
 });
 let adminPresent=false,adminAudit=null,openingAudit=null;
-const db={prepare(sql){
-  return {bind(...params){return {async first(){
-    if(sql.includes('FROM members'))return adminPresent?{member_id:memberId}:null;
-    if(sql.includes('FROM operation_audit'))
-      return params[0]===operationId?adminAudit:
-        params[0]===openingId?openingAudit:null;
-    throw new Error('unexpected mock SQL');
-  }}};
-}};
+const db={
+  prepare(sql){
+    return {
+      bind(...params){
+        return {
+          async first(){
+            if(sql.includes('FROM members'))return adminPresent?{member_id:memberId}:null;
+            if(sql.includes('FROM operation_audit'))
+              return params[0]===operationId?adminAudit:
+                params[0]===openingId?openingAudit:null;
+            throw new Error('unexpected mock SQL');
+          }
+        };
+      }
+    };
+  }
+};
 const get=async(operation,id)=>handlePhase41SetupResult(request(operation,id),env,{
   db,verifyIdToken:goodVerify
 });
