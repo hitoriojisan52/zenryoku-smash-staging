@@ -44,13 +44,13 @@
 
 Cloudflare公式はD1 `batch()` の順次・トランザクション実行、途中失敗時の全体rollbackを説明している。ただし今回のPython SQLiteトランザクションはD1 Worker native/batchの実測ではない。RESTによるSQL実行とも区別する。https://developers.cloudflare.com/d1/worker-api/d1-database/
 
-## 一時Cloudflare D1 REST batch実測（追加候補、未実行）
+## 一時Cloudflare D1 REST batch実測（2026-11-22 実行成功）
 
 `scripts/d1-phase45-remote-cas.cjs` と [Remote workflow](../.github/workflows/d1-phase45-remote-cas.yml)を追加。PRでは**remote実行なし**、mainへの安全な統合後にのみGitHub Environment `d1-staging` の既存D1専用権限で起動する。mainでもrunnerの環境・Cloudflareアカウント・元2DBのUUID/20表0件・架空fixtureを厳密照合し、**実行ID専用の全く新しいD1 1個だけ**を作成する。既存の元2DB、Phase41 Worker、GitHub Pages/LIFF/GAS/現業務Worker、47 APIの変更はない。新規D1にはPhase45の4表のみを実適用し、実LINE利用者や実会計情報を入れない。
 
 実D1 REST `POST /d1/database/{新UUID}/query`の`{batch:[{sql,params},...]}`で並行claim 5件の1勝4敗、complete 5件の1勝4敗、セッション一意制約違反時のrollback、状態・監査の一致を検査。SQLを送る際は対象UUIDを**新DB作成で返されたUUID**に固定し、元DB向けには`SELECT`専用関数しか使わない。正常・異常の両方で新DBのname/UUID/元2DB所有者を再点検してから専用DBだけ削除し、最後に元2DB不変を再確認する。HTTPSの権限とtokenはGitHub Actions環境内のみ、ログに秘密値なし。
 
-**成功判定**：`PHASE45_REAL_REST_CAS_PASS`、`PHASE45_REAL_REST_ATOMIC_ROLLBACK_PASS`、`PHASE45_ORIGINAL_TWO_D1_READ_ONLY_INVARIANT_PASS`、`PHASE45_DISPOSABLE_D1_DELETED`、`PHASE45_REAL_D1_REST_PASS_CLEANED` の**当該main runでの実ログ**がすべて揃った場合のみ。この試験が成功しても**REST batchとWorker native D1Database.batchは別**であり、後者および実HTTP/BFF・バックアップ復元は別途必須。本試験の失敗・cleanup不全時はNo-Goとし、前工程の成功を流用しない。
+**今回の実証**：[PR #265](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/265) の5/5 CI合格→検証main `4a2b2ef425a17bab42f86b874236cd450c2c78d7` へ統合。実remote [Actions #44976822134](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44976822134) のisolated-real-restとoffline-guardは**2/2 success**。同ジョブログで`PHASE45_REAL_REST_CAS_PASS`（5並列claim1勝/4敗、session1件）、`PHASE45_REAL_REST_ATOMIC_ROLLBACK_PASS`（一意制約違反で事前更新/監査が残らない）、`PHASE45_ORIGINAL_TWO_D1_READ_ONLY_INVARIANT_PASS`、`PHASE45_DISPOSABLE_D1_DELETED`、`PHASE45_REAL_D1_REST_PASS_CLEANED`を確認。開始前/削除後の元2 D1不変チェックが通り、新一時D1のみ削除。RESTの**その実行での挙動**は確認済みだが、Cloudflare APIの将来の保証範囲やWorker nativeとの同等性は別の問題。この試験が成功しても**REST batchとWorker native D1Database.batchは別**であり、後者および実HTTP/BFF・バックアップ復元は別途必須。本試験の失敗・cleanup不全時はNo-Goとし、前工程の成功を流用しない。
 
 Cloudflare REST API: https://developers.cloudflare.com/api/resources/d1/subresources/database/methods/query/ 。
 
@@ -61,7 +61,7 @@ Cloudflare REST API: https://developers.cloudflare.com/api/resources/d1/subresou
 | .invalid BFF：callback/cookie/Origin/CSRF/他origin/重複 | Node架空オフラインテスト |
 | SQLite別接続5並列CAS、監査失敗とsession失敗のrollback、再送 | SQLiteファイル架空テスト。**Cloudflare実D1ではない** |
 | Phase44 nonce/PKCE、Phase42/43、Phase39/41、47 GAS_ONLY、会計・退会・試合 | PR CIのオフライン回帰で判定 |
-| 独立Cloudflare D1 native `batch()`・Worker同一origin Cookie/実LINE OIDC/LIFF | **未実施。後続の隔離実験と限定承認を分離** |
+| 独立Cloudflare D1 REST `{batch:[...]}`並行CAS・rollback・一時DB削除・元2D1事後不変 | **実測成功**：Actions #44976822134（上記5マーカー） |\n| 独立Cloudflare D1 Worker **native** `D1Database.batch()`・Worker同一origin Cookie/実LINE OIDC/LIFF | **未実施。後続の隔離実験と限定承認を分離** |
 | 既存2D1、47 API、GAS/Worker、LINE/LIFF、本番 | **書込/切替禁止** |
 
 ## 必須の次の小工程
@@ -71,3 +71,7 @@ Cloudflare REST API: https://developers.cloudflare.com/api/resources/d1/subresou
 3. 長期暗号化backup/鍵/データ保持・スマホ物理通信断の受入基準、実管理者/実opening/本番・47 API切替は各々別承認。
 
 公式参照：LINE Web Login https://developers.line.biz/ja/docs/line-login/integrate-line-login/ 、PKCE https://developers.line.biz/ja/docs/line-login/integrate-pkce/ 、Cookie https://developer.mozilla.org/ja/docs/Web/HTTP/Reference/Headers/Set-Cookie
+
+### 第45工程の検証main配信（区別）
+
+[Pages Actions #44976820947](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44976820947) のbuild/deploy/reportはすべてsuccess、同mainのWorkers Builds `zenryoku-smash-staging-api` もcompleted/success。**Phase45新規BFFは現業務Workerにimportしていない**ため、これは認証BFF稼働の証明ではない。GASと既存LIFF、本番は不変更。ユーザー追加設定は今回不要。
