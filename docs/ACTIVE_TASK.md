@@ -1,3 +1,12 @@
+## 【第53工程・限定実D1承認受領／安全実装・PR CI前】完全独立run-ID D1 native／復元・cleanup（2026/11/22）
+
+- **ユーザー明示承認**：既存2 D1・業務Worker/GAS/LINE/LIFF/本番保護、独立した一時Cloudflare D1内の**架空データ限定native検証・backup/restore・削除**のみ許可。実LINE OIDC、実初期管理者、実残高額/日付、47 API切替、本番は引き続き**事前別承認**。親Issue #219/#227と[実行計画Issue #296](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/296)を優先。
+- **基準main** `1648adca00a9f5e271a3472704ac1ba866aedb56`、§204、第52工程PR #295/#297。作業ブランチ `feat/d1-phase53-disposable-native-20261122`。保護PR #42/#96/#100/#102に触れない。
+- **実装・未実行**：[Phase53承認/No-Go設計](D1_PHASE53_DISPOSABLE_NATIVE_APPROVED_PREFLIGHT.md)、[一時D1だけの最小空members DDL](../d1-staging/phase53/minimal-new-app-fixture.sql)、[一時専用 native Worker probe](../d1-staging/phase53/disposable-native-audit-worker.mjs)、[runID D1×2/原本read-only/rollback/復元/cleanupガード](../scripts/d1-phase53-disposable-native.cjs)、[専用Workflow](../.github/workflows/d1-phase53-disposable-native.yml)。既存の固定専用Worker `zenryoku-smash-p45-native-fixture-stage` のper-Worker Editorと既存環境 `d1-staging` を使い、worker状態/Secrets0/元2 D1 ID/業務件数の合格前は新D1を作らない。PRは**オフラインのみ**、mainへのコード統合後、既存 opt-inが有効ならremote1回。
+- **このチェックポイントの状態**：GitHub branchに保存中。**第53工程PR CI/実D1 native/復元/cleanup/main/各環境は未確認・未実施**。完了扱い禁止。途中で権限・DB数・Worker ownership不一致ならfail-closed、実クラウドでの書込/デプロイを停止する。
+- **絶対維持**：旧Sheets/Form→D1データ移送0、現47 API GAS_ONLY、元2 D1と既存業務アプリ/本人/会計確定順/退会/操作履歴/試合・本番の変更0。実LINE/実管理者・残高/本番への連結を行わない。
+- **次**：PR offline CIのエラー修正、成功後だけ検証mainへ統合。main GitHub Actions `native-run-id-disposable` を確認し、skip/失敗/成功を分けて報告。cleanupと元2 D1保全の証跡をACTIVE_TASK/SESSION_HANDOFF §205-206へ保存。
+
 ## 【第52工程・最終確定】架空BFF＋単一SQLite統合E2E／PR 6/6 CI・検証main保存（2026/11/22）
 
 - **コードmain統合**：[PR #295](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/295) squash `0670e461969d7e183e423dd2fcffab23e83509cc`（最終head `d0913234533289f8946f8a80d6eea0d012f2ad7e`）。子[Issue #294](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/294)は本架空工程で完了（closed予定）。親 #219/#227 open、未統合PR #42/#96/#100/#102は保護。
