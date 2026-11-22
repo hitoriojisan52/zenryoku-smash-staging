@@ -1,0 +1,77 @@
+name: D1 Phase45 isolated RUN-ID Worker native CAS and fictional HTTPS BFF
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'd1-staging/phase45/**'
+      - 'scripts/d1-phase45-isolated-native-bff.cjs'
+      - 'docs/D1_PHASE45_NATIVE_POST_REST_VERIFICATION.md'
+      - '.github/workflows/d1-phase45-isolated-native-bff.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'd1-staging/phase45/**'
+      - 'scripts/d1-phase45-isolated-native-bff.cjs'
+      - 'docs/D1_PHASE45_NATIVE_POST_REST_VERIFICATION.md'
+      - '.github/workflows/d1-phase45-isolated-native-bff.yml'
+permissions:
+  contents: read
+concurrency:
+  group: d1-phase41-single-disposable-native
+  cancel-in-progress: false
+jobs:
+  offline-preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Syntax and fail-closed owner/fixture boundaries
+        run: |
+          node --check scripts/d1-phase45-isolated-native-bff.cjs
+          node --check d1-staging/phase45/isolated-native-fictional-bff-worker.mjs
+          node scripts/d1-phase45-isolated-native-bff.cjs self-test
+          node tests/check-d1-phase45-same-origin.mjs
+          python3 tests/check-d1-phase45-atomic-sqlite.py
+      - name: Regression 47 GAS_ONLY, fictional OIDC, accounting and membership
+        run: |
+          node tests/check-d1-phase44-oidc-nonce-session.mjs
+          node tests/check-d1-phase38-route-contract.cjs
+          node tests/check-stage-ledger-confirm-order-v1651.cjs
+          node tests/check-stage-withdraw-rejoin-v1653.cjs
+          node tests/check-stage-match-create-v1639a.cjs
+          python3 tests/check-d1-business-schema.py
+  isolated-real-native:
+    needs: offline-preflight
+    if: github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: d1-staging
+    env:
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.D1_STAGE_ACCOUNT_ID }}
+      D1_STAGE_ACCOUNT_ID: ${{ vars.D1_STAGE_ACCOUNT_ID }}
+      D1_STAGE_DATABASE_ID: ${{ vars.D1_STAGE_DATABASE_ID }}
+      D1_STAGE_API_TOKEN: ${{ secrets.D1_STAGE_API_TOKEN }}
+      D1_PHASE41_WORKER_STAGE_API_TOKEN: ${{ secrets.D1_PHASE41_WORKER_STAGE_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Require existing approved staging-only Worker opt-in
+        id: gate
+        env:
+          ENABLED: ${{ vars.D1_PHASE41_WORKER_DEPLOY_ENABLED }}
+        shell: bash
+        run: |
+          if [[ "$ENABLED" != "true" || -z "$D1_STAGE_ACCOUNT_ID" || -z "$D1_STAGE_DATABASE_ID" || -z "$D1_STAGE_API_TOKEN" || -z "$D1_PHASE41_WORKER_STAGE_API_TOKEN" ]]; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "PHASE45_NATIVE_NOT_RUN: gated; no Cloudflare changes" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Real new Worker and two new D1 only, native CAS, fake HTTP, restore and delete
+        if: steps.gate.outputs.ready == 'true'
+        run: node scripts/d1-phase45-isolated-native-bff.cjs run
