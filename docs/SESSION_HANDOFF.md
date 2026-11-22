@@ -1802,6 +1802,13 @@
 - **架空のみの限界**：署名/実LINE交換/LINE Developers callback登録、D1原子的state CAS、secure cookie HTTP/BFF、github.io↔workers.dev cross-site、LIFF実機・携帯/ISP物理断は未実施。オフラインMapの単回消費やテスト上のnonceVerified:trueを実証の証拠に流用しない。**PR #263 のコード最終head f6d9a9ce61c9b19b1d15329fbd7f4f008bbe5b77 で Phase44 #44975673364、D1 schema #44975673298、継続性 #44975673395、仕様 #44975673339 が **4/4 completed/success**。初回 Phase44 #44975581968 は説明コメントへの静的検査で failure、コメント修正後再実行は success。** 検証mainへの統合/配信はこの記録段階で未確認。
 - **継続・No-Go**：旧Sheets/Form移行禁止、既存47 API GAS_ONLY、元2 D1/現業務Worker/GAS/本番/既存LIFF不変更、実管理者と実opening（日付/金額）未登録。第42実LINE実績・第43独立D1実績はそのまま保存。Issue #219/#227 open、未統合PR保護、暗号化長期バックアップ/RPO/RTO/権限は未確定。次はPR/CI確認→検証main（成功時）→Issue/ACTIVE_TASK最終証跡保存。
 
+## 227. 第73工程・管理者レビューの時系列HMAC鎖と不変監査照合（2026/11/22・CI前）
+
+- **開始基準**：第72最終main `c6a5a6c8e6be7d52b9d7ec584631a05e5e26ee24`、[Issue #363](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/363)、branch `test/d1-phase73-chain-review-hmac-offline-20261122`。保護未統合PR #42/#96/#100/#102、親 #219/#227、確定仕様 #341=A・#333=A・#318=B・#319=A、旧Sheets/Form移行0・47 GAS_ONLY不変更。
+- **新設（完全架空）**：[p73新設HMAC鎖SQL](../d1-staging/phase73/fictional-review-hmac-chain.sql)、[同D1内の原子追加+管理者READ ONLY照合](../d1-staging/phase73/fictional_review_hmac_chain.py)、[専用回帰](../tests/check-d1-phase73-review-hmac-chain-offline.py)、[CI](../.github/workflows/d1-phase73-review-chain-offline.yml)、[設計とNo-Go](D1_PHASE73_SYNTHETIC_HMAC_CHAIN_OFFLINE.md)。元第72 `p72_admin_review_event` の内容・ID・immutableトリガを保持。別のp73 head/linkで第72元rowidの記録順・元event SHA・前件MAC・現件MACを連結。第72の新レビュー記録を外側架空SQLite `BEGIN IMMEDIATE`から呼び、そのINSERT＋link追加＋head CASを1 transactionでcommit/rollbackする内部引数だけ追加。現時点の管理者本人session/fenceで全歴史をREAD ONLYで検証し、元イベント/リンク欠損・改変/順序異常・単独p72新規記録はfail closed。古い第72単独記録を密かに連鎖へ変換しない。結果から再POST/claim解除/削除は一切許可しない。
+- **境界**：本工程のHMACキー `PHASE73-PUBLIC-TEST-KEY-NOT-DEPLOYABLE-20261122` は公開fixtureであり実秘密鍵ではない。現DBとキーを両方操作できる者による証拠の書換え防止は**実証していない**。本番の秘密鍵作成/保管・ローテーション、外部anchor/immutable保管、復元監査・長期PII・実D1 nativeなどは未承認/未実装。元2実D1、業務Worker/GAS、Google Drive/LINE/LIFF、実会員/管理者/残高・実機・本番には未接続・変更なし。
+- **現在のcheckpoint**：branchにモデル/新設schema/CI/テスト/設計/ACTIVE_TASK/§227まで保存。PR/CI/main Pages結果は未確認。合格後に限り検証mainへ統合、失敗時はbranchで修正し、CIと配信の検証区分を最終証拠としてGitHubに保存。同じチャットで継続。
+
 ## 226. 【第72工程・最終】管理者調査の不変レビューイベント・外部再POST禁止を保持した監査（2026/11/22）
 
 - **最終GitHub**：第71最終main `d01876409d8ce5118e53ba88c815b854a7583d39`起点に、[Issue #360](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/360)／[PR #361](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/361)をsquash統合した検証main **`fb11ea45a7ff95c333a6ae4201bcd5f0d26a91e4`**。Issue #360 closed。承認 #341=A、#333=A、#318=B、#319=A／現47 GAS_ONLY／旧Sheets/Form移行0。保護PR #42/#96/#100/#102・親Issues #219/#227不変更。

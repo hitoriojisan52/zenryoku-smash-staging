@@ -130,14 +130,17 @@ def review_preview(db,drive,reviewer,auth,practice,row_id,receipt_op):
 
 def record_review(db,drive,reviewer,auth,review_op,
                   practice,row_id,receipt_op,expected_evidence_sha256,
-                  expected_state):
+                  expected_state,*,_existing_tx=False):
     """Only a new immutable audit event is written in a single fake-D1 tx."""
     require(isinstance(review_op,str) and len(review_op)>10,
             "distinct immutable review operation ID required")
     require(isinstance(expected_evidence_sha256,str) and
             len(expected_evidence_sha256)==64 and expected_state in STATES,
             "prior read-only observation proof required")
-    db.execute("BEGIN IMMEDIATE")
+    if _existing_tx:
+        require(db.in_transaction,"Phase73 outer transaction required")
+    else:
+        db.execute("BEGIN IMMEDIATE")
     try:
         rev,binding=reviewer_epoch(db,reviewer,auth)
         observation,evidence=observation_in_tx(
@@ -168,7 +171,8 @@ def record_review(db,drive,reviewer,auth,review_op,
         if old:
             require(tuple(old[:10])==tuple(event) and old[10]==event_hash,
                     "review operation ID collision, reviewer/epoch or proof drift")
-            db.execute("COMMIT")
+            if not _existing_tx:
+                db.execute("COMMIT")
             return {**summary,"reconciled_read_only":True,
                     "recorded_new_event":False,"event_hash_verified":True}
         db.execute("""INSERT INTO p72_admin_review_event
@@ -177,11 +181,13 @@ def record_review(db,drive,reviewer,auth,review_op,
             evidence_sha256,observation_state,observation_json,event_sha256)
            VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
            (*event,event_hash))
-        db.execute("COMMIT")
+        if not _existing_tx:
+            db.execute("COMMIT")
         return {**summary,"reconciled_read_only":False,
                 "recorded_new_event":True,"event_hash_verified":True}
     except Exception:
-        db.execute("ROLLBACK")
+        if not _existing_tx:
+            db.execute("ROLLBACK")
         raise
 
 def read_review_count(db,reviewer,auth,practice,row_id,receipt_op):

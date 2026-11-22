@@ -1,3 +1,10 @@
+## 【第73工程・CI前checkpoint】管理者レビューの時系列HMACリンク・元第72記録不変の架空検証（2026/11/22）
+
+- **開始時main**：`c6a5a6c8e6be7d52b9d7ec584631a05e5e26ee24`。[Issue #363](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/363)／branch `test/d1-phase73-chain-review-hmac-offline-20261122`。未統合保護PR #42/#96/#100/#102、親 #219/#227 open。ユーザー承認 #341=A／#333=A／#318=B／#319=A不変、旧Sheets/Form移行0、47 GAS_ONLY維持。
+- **今回の完全架空候補**：[新設連鎖/先頭CAS SQL](../d1-staging/phase73/fictional-review-hmac-chain.sql)、[管理者HMAC連鎖追記・欠損/改ざん照合モデル](../d1-staging/phase73/fictional_review_hmac_chain.py)、[専用回帰](../tests/check-d1-phase73-review-hmac-chain-offline.py)、[CI](../.github/workflows/d1-phase73-review-chain-offline.yml)、[安全設計/No-Go](D1_PHASE73_SYNTHETIC_HMAC_CHAIN_OFFLINE.md)。第72immutable eventを**書換えない**。review ID/原event rowid・event SHA・前件MAC・現在MAC・連番を第73新設linkとheadに記録。第72新規監査と第73 link/head CASを同一架空SQLite `BEGIN IMMEDIATE`に統合。欠損/順序改変/生event改変、外部証拠変化、同review ID8並列1新規7再照合・別ID8並列、rollback、現管理者のみREAD ONLYを回帰。過去の第72単独記録を後付け認証済みと偽らずfail closed。**テスト用HMAC鍵は公開固定定数で本物の認証/改ざん防止を提供しない**。
+- **checkpoint**：上記SQL・コード・テスト・workflow・仕様をbranchへ保存済み。PR・CI/検証main統合/Pagesは未確認。監査成功でも外部二重POST/自動復旧/日程削除を許可しない。実D1/native・業務Worker/GAS・Google Drive/LINE/LIFF・実会員/管理者/残高/本番/実機は未変更。現47 API `GAS_ONLY`、旧Sheets/Form移行0。
+- **次**：PR→CI（Phase73〜59/47 GAS_ONLY/会計順/退会）を実測、合格時のみmain統合・Pages区別。実Secret/HMAC鍵管理・チェーンheadの外部証跡/WORM/DR・PII等は別承認課題。チャット切替不要。
+
 ## 【第72工程・最終】管理者の結果不明添付調査をimmutable監査へ原子保存（2026/11/22）
 
 - **GitHub最終**：第71工程main `d01876409d8ce5118e53ba88c815b854a7583d39`起点。[Issue #360](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/360)／[PR #361](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/361) をsquash統合、検証main **`fb11ea45a7ff95c333a6ae4201bcd5f0d26a91e4`**。Issue #360 closed。未統合保護PR #42/#96/#100/#102・親Issue #219/#227は不変更。確定仕様 #341=A（新アプリ必要preimage/領収書参照ID immutable現管理者READ ONLY）・#333=A・#318=B・#319=A維持。
