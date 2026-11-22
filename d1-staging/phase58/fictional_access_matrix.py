@@ -286,7 +286,7 @@ def authorize_snapshot(
     return {"allowed": True, "kind": "registered_operation", "member_id": member_id,
             "role_from_db": role,
             "expose_private_match_state": operation == "match.get" and role in ("admin","duty"),
-            "write_allowed_by_role_only": operation != "match.guest.get"}
+            "synthetic_operation_journal_supported": operation in FICTIONAL_WRITE_OPS}
 
 
 # Only these hypothetical write paths use the synthetic operation journal.
