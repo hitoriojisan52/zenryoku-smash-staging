@@ -1,3 +1,10 @@
+## 【第84工程・実装checkpoint／CI前】全20候補表の日程削除従属性・8GASタブ照合（2026/11/23）
+
+- **起点**：main `5fc6f409a5047bb4bb4a1349575a48228ee51d45`、[Issue #397](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/397)、branch `test/d1-phase84-fk-dependency-inventory-20261123`。保護PR #42/#96/#100/#102、親Issues #219/#227、未公開日程判断 #384は不変更。
+- **保存済み・CI前**：[20表/外部キーを実schemaから解析する架空SQLiteテスト](../tests/check-d1-phase84-delete-dependency-inventory-offline.py)、[現GASの8削除タブとの照合・No-Go](D1_PHASE84_FULL_DELETE_FK_INVENTORY_NO_GO.md)、[専用オフラインCI](../.github/workflows/d1-phase84-delete-fk-inventory-offline.yml)。実D1には接続しない。
+- **重要な差分**：20表のうち日程親1、直接FK8、間接FK1（payments→attendances）、日程IDを保持するFKなしarchive4、操作監査1、その他マスタ・退会履歴5。第83の架空モデルはvisitor_requests/ledger_rowsの2直接FKのみであり、**残り直接FK6＋間接payments1の7表が未対応**。実削除や復旧の準備完了を意味しない。
+- **禁止と次**：旧Sheets/Form移行0、47 API `GAS_ONLY`、元2実D1/業務Worker/GAS/Drive/LINE/LIFF・実管理者/開始残高/Secrets・本番不変更。PR/CIでPhase83〜74、47 GAS_ONLY、会計確定順・退会回帰後にmainへ保存、引継ぎ第238節更新。同チャット継続。
+
 ## 【第83工程・最終】日程削除preimage／ビジター・会計FKの架空原子性No-Go（2026/11/22）
 
 - **GitHub確定**：第82最終main 289a8af845047ffa2e7b865520d56dcfe5ac8a82、[Issue #394](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/394)／[PR #395](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/395)を3/3 CI成功後にsquash統合。検証main **9561c0c7efcfb229267eb68522a025382c18ea1b**。未統合保護PR #42/#96/#100/#102、親Issues #219/#227・判断待ち #384を変更しない。
