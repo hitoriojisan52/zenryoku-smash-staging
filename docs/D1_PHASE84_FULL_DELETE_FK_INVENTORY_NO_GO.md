@@ -45,3 +45,7 @@
 [専用テスト](../tests/check-d1-phase84-delete-dependency-inventory-offline.py)は現在のGASと候補schemaの実ソースを読み、20表/8直接FK/1間接FK/4非FKアーカイブ/8GASタブの同値を診断する。架空SQLiteのみでFKの拒否を検証。Phase83〜78、Phase77〜74、47 GAS_ONLY、会計確定順・退会もオフラインCIで回帰する。
 
 **固定禁止**：旧Sheets/Form→D1移行0、現47業務API GAS_ONLY、元2実D1・業務Worker/GAS/Google Drive/LINE/LIFF・実本人/管理者/開始残高/Secrets/本番の接続・変更なし。未統合保護PR #42/#96/#100/#102、親Issue #219/#227、未公開日程判断 #384維持。実D1移行・実削除・実復旧・アーカイブ公開は別ユーザー事前承認。
+
+## 第84工程 CI確定（2026/11/23）
+
+[PR #398](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/398) 最終head `1bc33950025c4eb78195c8431471ce1ad8ab89ff`で [Phase84専用 #45041039162](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45041039162) と [継続性 #45041039113](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45041039113) **2/2 success**、検証main `fd6215ae1447c476cc9d20ce0e552d899be38be6`に統合。schema単独CIは未発火。実D1/Worker/GAS/LINE/実機/本番の検証ではない。
