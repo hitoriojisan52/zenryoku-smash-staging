@@ -1,3 +1,10 @@
+## 【第85工程・CI成功checkpoint／PR統合前】7未対応preimage診断と非FK監査No-Go（2026/11/23）
+
+- **開発成果**：[Issue #400](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/400)・[PR #401](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/401)。第84最終main `e06f6ba51cbaf2e55721a94c403aeb1d36a84517` から作業branch `test/d1-phase85-preimage-readonly-gate-20261123` にREAD ONLY架空診断、7表不足判定、試合/リンク/現金/非FK監査の停止理由を保存。
+- **初回実装head `82117d6c7dcaf9d4e9e0700c03a2cfb001abbf50` のオフラインCI 3/3成功**：[Phase85+Phase84〜74・47 GAS_ONLY・会計/退会 #45041857813](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45041857813)、[D1 schema #45041857727](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45041857727)、[continuity #45041857730](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45041857730)。本checkpoint追記後のPR head/CIと検証main統合は**現時点未確認**。
+- **維持**：旧Sheets/Form移行0、47 API GAS_ONLY、元2D1・業務Worker/GAS/Drive/LINE/LIFF・本番/実本人/管理者/開始残高/Secrets不変更。実D1/Pages/実機未確認。7表のpreimage実保全、WORM/PII/外部領収書・監査実証がないため日程実削除/復旧No-Go。保護PR #42/#96/#100/#102、親Issues #219/#227、未公開日程Issue #384維持。
+- **次**：PR最終docs CIを確認→検証main統合→統合SHAとCIを追記し第86工程（全9表preimage同値性と非FK監査のREAD ONLY契約強化）へ。同一チャット継続。
+
 ## 【第85工程・実装checkpoint／CI前】7未対応preimage・READ ONLY監査No-Go（2026/11/23）
 
 - **正本と起点**：第84最終検証main `e06f6ba51cbaf2e55721a94c403aeb1d36a84517`、[Issue #400](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/400)。作業branch `test/d1-phase85-preimage-readonly-gate-20261123`。未統合保護PR #42/#96/#100/#102、親Issues #219/#227、未公開日程判断待ち #384は保持。
