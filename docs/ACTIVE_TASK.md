@@ -1,3 +1,10 @@
+## 【第85工程・実装checkpoint／CI前】7未対応preimage・READ ONLY監査No-Go（2026/11/23）
+
+- **正本と起点**：第84最終検証main `e06f6ba51cbaf2e55721a94c403aeb1d36a84517`、[Issue #400](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/400)。作業branch `test/d1-phase85-preimage-readonly-gate-20261123`。未統合保護PR #42/#96/#100/#102、親Issues #219/#227、未公開日程判断待ち #384は保持。
+- **GitHub保存済み（CI前）**：[架空SQLite :memory:専用READ ONLY診断](../d1-staging/phase85/read_only_delete_preflight.py)、[7表+元2表の架空回帰](../tests/check-d1-phase85-delete-preflight-offline.py)、[専用CI](../.github/workflows/d1-phase85-delete-preimage-readonly-offline.yml)、[旧GAS8タブ対応・WORM/PII/Drive/FKのNo-Go](D1_PHASE85_DELETE_PREIMAGE_READONLY_NO_GO.md)。本工程は読み取り診断であり、削除候補APIを実業務コードに追加していない。
+- **仕様維持／残課題**：旧Sheets/Form→D1移行0、現47業務API `GAS_ONLY`、元2実D1/業務Worker/GAS/Drive/LINE/LIFF・実管理者/本人/残高/Secrets/本番不変更。9候補表のうち第83で対象外だった7表のpreimage欠落を拒否。非FK4アーカイブ+operation_audit、試合UTF-16/SHA、guest_links失効、外部領収書、WORM/個人情報の実証なしでは `real_go=false`。
+- **次**：PR作成→Phase85〜74、47 GAS_ONLY、会計確定順/退会のCI確認→失敗は修正→検証mainへ統合→SESSION_HANDOFFと最終CI証跡を保存。同じチャットで継続。Pages・実D1・実Worker/GAS・実機・本番は今回未検証。
+
 ## 【第84工程・最終】全20表の日程削除FK従属性と8タブpreimage不足の特定（2026/11/23）
 
 - **GitHub確定**：第83最終main `5fc6f409a5047bb4bb4a1349575a48228ee51d45`起点、[Issue #397](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/397)、[実装PR #398](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/398)をCI成功後検証main `fd6215ae1447c476cc9d20ce0e552d899be38be6`へsquash統合。保護PR #42/#96/#100/#102、親Issues #219/#227、未公開日程の判断待ち #384維持。
