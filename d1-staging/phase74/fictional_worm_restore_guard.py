@@ -128,17 +128,21 @@ def enroll_new_receipt_only(app,worm,reviewer,auth,practice,row_id,receipt_op):
         p72.reviewer_epoch(app,reviewer,auth)
         p73.ensure_scope(app,receipt_op,practice,row_id)
         result=_evaluate(app,worm,receipt_op)
-        require(result["review_state"]=="EMPTY_VERIFIED",
-                "cannot enroll nonempty, unavailable or inconsistent review history")
         existing=app.execute("""SELECT 1 FROM p74_enrollment
                                  WHERE receipt_op_id=?""",(receipt_op,)).fetchone()
-        if not existing:
+        if existing:
+            # Future valid reviews reuse the already enrolled scope, NEVER
+            # re-enroll or backdate an existing authenticated chain.
+            require(result["review_state"] in ("EMPTY_VERIFIED","ALIGNED_VERIFIED"),
+                    "existing witness is ambiguous or unaligned")
+        else:
+            require(result["review_state"]=="EMPTY_VERIFIED",
+                    "cannot backdate nonempty, unavailable or invalid history")
             app.execute("""INSERT INTO p74_enrollment
                 (receipt_op_id,genesis_mac) VALUES(?,?)""",
                 (receipt_op,anchor_genesis(receipt_op)))
         app.execute("COMMIT")
-        return _public({"review_state":"EMPTY_VERIFIED",
-                        "review_count":0,"witness_count":0})
+        return _public(result)
     except Exception:
         app.execute("ROLLBACK")
         raise
