@@ -1,3 +1,11 @@
+## 【第50工程・最終確定】架空BFF/失効fence・4系統CI／検証main統合（2026/11/22）
+
+- **確定GitHub**：[PR #289](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/289) squash統合、検証main `f6602061ed31b5c03c3181f10e363cf4521f24b8`（PR最終head `2bf6b4b1b113a2733de19f7677d1d8df25a15084`）。子[Issue #288](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/288) は架空第50工程完了としてclosed予定／親 #219/#227 open。保護PR #42/#96/#100/#102不変更。
+- **PR CI 4/4 verified success**：[Phase50専用 #44997038877](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44997038877) (same-origin/CSRF/Cookie/actor+epoch/revision・権限失効・8並列・結果不明・Phase49/48/47/46/41/44/45＋47 GAS_ONLY/会計/退会/試合)、[schema #44997038914](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44997038914)、[continuity #44997038921](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44997038921)、[spec #44997038888](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44997038888) **completed/success**。
+- **main配信区分**：[Pages #44997071848](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44997071848) **completed/success**、[Workers Builds（既存業務Worker・main `f6602061`）](https://dash.cloudflare.com/5817f07a73dbb56011012074ce1b11c5/workers/services/view/zenryoku-smash-staging-api/production/builds/92c363a5-dd9a-4617-a783-bba50e07c05d) **completed/success**。ただし第50工程のコードは既存Worker/GAS/Pagesアプリに取り込んでおらず**新監査機能は未配備**。Cloudflare native D1、BFF実HTTP/Cookie、実Browser/LINE OIDC/LIFF/端末、本番は未実施。
+- **確定安全境界**：[Phase50設計](D1_PHASE50_BFF_AUTHORITY_FENCE_OFFLINE_PREFLIGHT.md)／§199/§200。権限正本が監査D1と別ならSQLのatomic CASで権限失効を保証できない。架空注入契約は本物の権限原本の証明ではない。202/503/結果不明で元POST再送/新ID発行・ロック解除は禁止。旧Sheets/Form→D1移行0、47 API GAS_ONLY、元2D1・業務Worker/GAS/LINE/LIFF/本番/既存権限・会計・退会・試合不変更。
+- **次のユーザー判断（追加開発停止条件）**：監査・権限原本を将来の新アプリ単一D1へ統合（A・推奨）／別D1を維持して強整合性設計を別検討（B）／監査確認メタの実接続を延期（C）。いずれも**今すぐ実データ・実LINE・実管理者・開始残高・本番への承認ではない**。他管理者への監査委譲は引き続き禁止。設計判断前に架空調査・回帰は継続可能だが、実接続に進まない。ユーザー設定作業なし。
+
 ## 【第50工程・架空BFF／オフラインCI 3/3成功・main統合前】同一origin BFF + 単一D1失効fence（2026/11/22）
 
 - **正本起点**：main `9fd358c52d3f73cf990ece5c91d6d1fb7ed6ef37`、§198、前工程PR #286/#287、[Issue #288](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/288)／親 #219/#227 open。ブランチ `feat/d1-phase50-bff-authority-offline-20261122`、保護PR #42/#96/#100/#102。
