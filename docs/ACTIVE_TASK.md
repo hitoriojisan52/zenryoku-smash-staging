@@ -1,3 +1,11 @@
+## 【第93工程・実Cloudflare D1 REST成功／新Worker・native Cronの次承認待ち】2026/11/23
+
+- **ユーザー明示承認の範囲**：[Issue #419](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/419) 新規独立・破棄可能なSYN架空Worker/D1に限る。元2実D1、業務Worker/GAS、LINE/LIFF、実会員/管理者/残高、Secrets、本番、旧Sheets/Form移行、47 APIのGAS_ONLY変更は禁止。保護PR #42/#96/#100/#102、親Issue #219/#227は維持。
+- **GitHub確定**：[PR #421](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/421) を最終head `2a9c56722b8a49b797a53c7c28b443c6ecf36f70`のPR CI **4/4 success**（Phase93 offline・schema・continuity・spec）後に検証main `cce78d2c0bf04c2d3c2af51970bfe4fdae8646d3`へsquash統合。[GitHub main Actions #45082710072](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45082710072) **completed/success**、[Pages #45082709660](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45082709660) completed/success。Pages/CIは実業務Worker/GAS/LINE/実機成功とは別。
+- **実Cloudflare D1 REST検証成功・後片付け完了**：main Actionsの`real-isolated-d1-rest`ジョブで新規 `zenryoku-smash-p93-<RUN_ID>-native`/同restore D1のみを作成。REST batch **8並列CAS一勝**・同日再送無重複、監査trigger失敗で日程/収支/監査全rollback、手動確定の自動窓外日程、後続確定済収支ロック、LINE用未確定日程SELECT、export→別新D1 restoreの全SYN行一致を実確認。**一時D1 2件とも削除成功、元2 D1のREAD ONLYスナップショット不変・元2件だけ残存**をCloudflare APIで確認。全ログは[Issue #419確認コメント](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/419#issuecomment-7087518670)へ保存。実金額・個人情報・旧シートの移送なし。
+- **次の本人判断が必要な阻害要因**：`new-worker-permission-boundary`はジョブsuccessだが、**新Worker作成・削除用資格情報 `D1_PHASE93_NEW_WORKER_ADMIN_TOKEN` 未設定**と実確認。旧Phase45の既存Worker限定Editorにはcreate/delete権限がない。今回のSecrets変更禁止を守り、新しいSecretは作成せず、既存Workerも一切変更していない。[未配備`scheduled()`/native`D1Database.batch()`候補](../d1-staging/phase93/new-disposable-cron-worker.mjs) は架空Nodeでのみテスト済みで、**実Cloudflare Cron・Worker nativeは未検証/No-Go**。
+- **次**：第93結果ドキュメント最終CI→mainへ保存。新規・短期Worker管理用Secret追加について**現行「Secrets変更禁止」の例外をユーザーが明示許可するか**確認する。許可されても既存Secrets値/権限/業務Workerは不変更とし、専用run-ID Workerの作成/実Cron/D1 native/削除のコードゲート・事後残存0照合まで別々に検証する。承認前は実Worker作成、Cron登録、任意Secrets変更は行わない。
+
 ## 【第93工程・オフラインCI成功／main実D1試験の直前】新規run-ID D1と未配備Cron候補（2026/11/23）
 
 - **権限の明示承認**：[Issue #419](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/419)の**完全独立・破棄可能な架空Worker/D1実接続限定**。元2実D1/業務Worker/GAS/LINE/LIFF/既存Secrets/実管理者/残高/本番は不変更。旧Sheets/Form→D1移行0、47業務API GAS_ONLY、保護PR #42/#96/#100/#102、親Issues #219/#227を保護。
