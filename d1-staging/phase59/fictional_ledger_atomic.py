@@ -159,7 +159,7 @@ def fictional_ledger_action(
                    (operation_id,actor,"ledger.change",row_id,
                     "synthetic_write_only"))
         db.execute("""INSERT INTO p59_ledger_result
-                      VALUES(?,?,?,?,?,?)""",
+                      VALUES(?,?,?,?,?,?,?)""",
                    (operation_id,actor,row_id,action,expected_version,
                     expected_version+1,new_status))
         # Confirm/unlock must NOT silently alter balances, old confirmed
