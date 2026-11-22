@@ -1802,6 +1802,15 @@
 - **架空のみの限界**：署名/実LINE交換/LINE Developers callback登録、D1原子的state CAS、secure cookie HTTP/BFF、github.io↔workers.dev cross-site、LIFF実機・携帯/ISP物理断は未実施。オフラインMapの単回消費やテスト上のnonceVerified:trueを実証の証拠に流用しない。**PR #263 のコード最終head f6d9a9ce61c9b19b1d15329fbd7f4f008bbe5b77 で Phase44 #44975673364、D1 schema #44975673298、継続性 #44975673395、仕様 #44975673339 が **4/4 completed/success**。初回 Phase44 #44975581968 は説明コメントへの静的検査で failure、コメント修正後再実行は success。** 検証mainへの統合/配信はこの記録段階で未確認。
 - **継続・No-Go**：旧Sheets/Form移行禁止、既存47 API GAS_ONLY、元2 D1/現業務Worker/GAS/本番/既存LIFF不変更、実管理者と実opening（日付/金額）未登録。第42実LINE実績・第43独立D1実績はそのまま保存。Issue #219/#227 open、未統合PR保護、暗号化長期バックアップ/RPO/RTO/権限は未確定。次はPR/CI確認→検証main（成功時）→Issue/ACTIVE_TASK最終証跡保存。
 
+## 194. 【第47工程・最終確定】独立架空再起動／本人セッション結合・オフラインCI・検証main統合（2026/11/22）
+
+- **検証main**：[PR #280](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/280) squash統合 `2d23962c0cabf4cd965b4ee8a169f13b2fb58092`。最終PR head `998d2dd51ea7514400430eaa4b541999fb7b3d18`。子[Issue #279](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/279) は**架空オフライン小工程として完了・closed**。親 #219/#227 open、未統合PR #42/#96/#100/#102保護。
+- **CI最終 4/4成功**：Phase47 [#44986992061](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44986992061)（架空再起動/権限/操作ID、SQLite FILE CAS、Phase46/41/44/45、GAS_ONLY/確定順/退会/試合）、D1 schema [#44986992013](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44986992013)、spec [#44986992073](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44986992073)、continuity [#44986992025](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44986992025)。初回のregex SyntaxError失敗 [#44986890976](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44986890976) は修正後CI成功で解消し、履歴を保持。
+- **検証用配信区分**：GitHub Pages [main #44987036809](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44987036809) **completed/success**。第47工程のコードは**業務Workerに取り込まれていない**ため、Pages successを本機能の配備/実動作としない。GAS・業務Worker BuildsのPhase47配備、Cloudflare native D1/実Browser/実LINE/LIFF実機は**未実施/未確認**（前第46工程の独立native成功とは別）。
+- **新保護**：書込前の原操作ID登録と同一本人＋現在権限epoch HMAC再照合、認証済み新セッションからのREAD ONLY再発見、サーバー台帳4観測上限・期限切れ手動停止。JS MapとSQLite FILEは架空検証のみ。ブラウザー保存なし、元POST自動再送・新操作ID自動発行なし、別本人/降格/退会/CSRF異常は拒否。
+- **不変更・No-Go**：旧Sheets/Form移行0、現47 API GAS_ONLY、元2 D1/業務Worker/GAS/LINE/LIFF/本番不変更。実LINE Web OIDC nonce+PKCE・実admin・実opening金額と日付・本番は各ユーザー事前承認。長期暗号化backupと鍵/RPO/RTO、実ブラウザー・物理通信断・Cookie/BFF接続・手動監査UIは未完了。
+- **次小工程**：実認証を使わないまま架空の「手動監査復旧UI」認可/監査設計、または独立D1向け台帳SQL/原子登録順の追加検証をIssue化。実LINE/実残高/本番は承認待ち。**ユーザー操作なし**。
+
 ## 193. 第47工程・オフライン実装／CI最終照合（2026/11/22）
 
 - **PR** [#280](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/280)（第47工程専用）、[Issue #279](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/279)。起点main `789166288082f773b46eefc858bae32cd5eab4fa`。Phase47のサーバー側原操作ID登録・本人/HMAC権限epoch再結合・再起動後照合・4回観測上限/権限失効を独立JS/未適用SQLとテストへ追加。既存Worker/GAS/47 route/元2 D1は変更0。
