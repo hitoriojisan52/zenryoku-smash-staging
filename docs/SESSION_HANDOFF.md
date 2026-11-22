@@ -1718,3 +1718,11 @@
 - **統合と配備区分**：squash検証main `3bcb2913381eb049715b3c9675261edabc485351`へ統合。[main Phase42 GitHub Actions #44965764299](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44965764299) はguard-offlineとisolated-worker-onlyともcompleted/success。**実ジョブログ `P42_NOT_ACTIVATED: no LIFF setup, no Cloudflare request`**で、GitHub Actionsは走ったがCloudflare APIには一切アクセスしていない。[同main Pages #44965763794](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44965763794) completed/success。**実LINE/LIFF専用試験、専用Workerへの一時deploy/cleanup、LINE公式への実HTTPは未実施**。
 - **現在の依頼・次工程**：既存LINE Loginチャネルへ新規専用LIFF（名前 全力☆スマッシュ 本人認証検証、Full、Endpoint `https://hitoriojisan52.github.io/zenryoku-smash-staging/p42-line-auth-probe.html`、Scope openid）を**ユーザーが作成**し、公開LIFF IDのみ報告。ChatGPTはLIFF ID受領後にWorker URL/既存所有権/権限を照合し、公開config更新をPR/CI/mainへ反映して1時間限りの実LINE本人検証を自動起動し、本人の一回操作後にdisabled復元/一時Secrets0を検証する。生トークン・実LINEユーザーID・機密値はGitHub/ログ/チャットへ出さない。
 - **境界継続**：ユーザー承認は実IDトークン**検証だけ**。実初期管理者作成/実会計opening、既存D1の書込/旧Sheets移行/業務Worker/47 API変更/本番切替は未承認。OIDC login nonceの完全な照合は未実施、独自短期challengeで代替したと扱わない。携帯/ISP物理断、長期バックアップRPO/RTOも後続の別工程。#219/#227 open、未統合PR #42/#96/#100/#102保護。
+
+## 171. Phase42：公開LIFF IDを受領し、実Worker配備前のREAD ONLY検証を追加（2026/11/22）
+
+- **受領した新LIFF公開ID**：`2012602642-R0wz2VVM`。既存運用管理用 `2012602642-XBSkXduO` とLINE Login channel ID部分一致。ユーザーは「限定された実LINE IDトークン検証のみ」承認済み。LINE管理画面の実Endpoint/openid権限はIDの報告のみでは直接証明できないので実機で確認。
+- **GitHub基準**：main `98917872cb860de03d2ebc5fabec2e53bd9993f3`／§170／Issue #219/#227 open、未統合 #42/#96/#100/#102不変更。
+- **第1段階**：`feat/d1-phase42-line-readonly-preflight-20261122`。公開configに新LIFF IDと専用Workerの**想定URL** `https://zenryoku-smash-d1-phase41-setup-worker-stage.hitori-ojisan-52.workers.dev` を登録し、`mode:'preflight'`。UIはまだ無効。GitHub mainの専用 Actionsが同名WorkerのAPI GET（所有marker+disabled source）・Secret0・公開GET 503+ヘッダ marker+`fixture_disabled`を**READ ONLY**で照合。推定URLが間違っていれば失敗して**書込み0**。アカウントID・所有者/Worker名・専用Tokenの安全境界を厳格に維持。
+- **後続**：PR offline CIとmain preflightの実測が全部成功するまで `mode:'active'` にしない。成功時は別PRでactiveを明示、有効1時間・認証成功/失敗は本人の専用LIFF画面だけで確認。トークン・生LINE ID・メール・表示名/SecretsをGitHub/ログ/チャットに出さない。確認後は `mode:'cleanup'` でdisabled WorkerとSecret4→0を実確認。既存2 D1・業務Worker/GAS/既存47 GAS_ONLY/本番・旧Sheets移行には触れない。
+- **本節保存時の結果区分**：実LIFF/実Worker GET・config PR/CI・専用Worker実配備・実LINE公式verify・実機確認・cleanupはいずれも**未判定**。外部到達不能での推測を成功と報告せず、Actions上のREAD ONLY事前点検を行う。
