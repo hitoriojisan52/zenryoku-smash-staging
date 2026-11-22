@@ -1,0 +1,35 @@
+name: D1 Phase80 GAS attendance/visitor visibility parity (OFFLINE ONLY)
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'd1-staging/phase80/**'
+      - 'tests/check-d1-phase80-*'
+      - 'docs/D1_PHASE80_SCHEDULE_ELIGIBILITY_GAS_PARITY.md'
+      - '.github/workflows/d1-phase80-eligibility-parity-offline.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  gas-direct-eligibility:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Phase80 actual GAS attendance/visitor/participant read eligibility
+        run: |
+          node tests/check-d1-phase80-scope-parity-offline.cjs
+          node tests/check-d1-phase79-schedule-parity-offline.cjs
+          node tests/check-d1-phase78-readiness-no-go.cjs
+      - name: Phase77 through Phase74 audit/receipt recovery regressions
+        run: |
+          python3 tests/check-d1-phase77-third-anchor-key-no-go-offline.py
+          python3 tests/check-d1-phase76-auditor-retention-no-go-offline.py
+          python3 tests/check-d1-phase75-composite-failure-no-go-offline.py
+          python3 tests/check-d1-phase74-worm-restore-offline.py
+      - name: Preserve GAS_ONLY route, finance and last-admin/withdrawal guards
+        run: |
+          node tests/check-d1-phase38-route-contract.cjs
+          node tests/check-stage-ledger-confirm-order-v1651.cjs
+          node tests/check-stage-withdraw-rejoin-v1653.cjs
+          python3 tests/check-d1-phase59-ledger-confirm-atomic-offline.py
