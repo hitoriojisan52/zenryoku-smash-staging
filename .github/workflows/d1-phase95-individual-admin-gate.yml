@@ -3,6 +3,7 @@ on:
   pull_request:
     branches: [main]
     paths:
+      - 'd1-staging/phase95/**'
       - 'scripts/d1-phase95-precreated-worker-readonly.cjs'
       - 'tests/check-d1-phase95-*'
       - '.github/workflows/d1-phase95-individual-admin-gate.yml'
@@ -30,6 +31,7 @@ jobs:
       - name: Phase95 Individual Admin offline mock and 47 GAS_ONLY regressions
         run: |
           node --check scripts/d1-phase95-precreated-worker-readonly.cjs
+          node --check d1-staging/phase95/precreated-disabled-worker.mjs
           node tests/check-d1-phase95-individual-admin-gate.cjs
           node tests/check-d1-phase94-worker-ownership-offline.mjs
           node tests/check-d1-phase93-cron-native-offline.mjs
