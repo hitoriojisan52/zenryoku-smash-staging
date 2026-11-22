@@ -5,7 +5,7 @@
 // Per-Worker Editor may deploy but cannot create/delete Worker scripts.
 // Run only from protected staging main with dedicated per-environment credentials.
 const assert=require('node:assert/strict');
-const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
+const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),https=require('node:https');
 const {execFileSync}=require('node:child_process');
 const {randomBytes,createHash}=require('node:crypto');
 const {checkIdentity,compare,sourceSQL,fixtureSQL}=require('./d1-phase14-readonly-postcheck.cjs');
@@ -214,6 +214,32 @@ async function hit(origin,key,route,method='GET',body,extra={}){
   let data;try{data=JSON.parse(t)}catch{}
   return {status:r.status,headers:r.headers,data};
 }
+// Node's fetch forcibly overwrites Sec-Fetch-Mode: navigate with cors.
+ // Use TLS client without forbidden-header rewriting to test ONLY the
+ // fictional top-level-navigation request. This is NOT a real browser test.
+function hitSyntheticNavigation(origin,key){
+  const root=new URL(origin);
+  assert.equal(root.protocol,'https:','NAV_HTTPS_ONLY');
+  assert.ok(root.hostname.startsWith(WORKER+'.')&&root.hostname.endsWith('.workers.dev'),'NAV_FIXTURE_HOST_ONLY');
+  return new Promise((resolve,reject)=>{
+    const req=https.request(new URL('/auth/start',root),{
+      method:'GET',timeout:25000,
+      headers:{'x-p45-fixture-key':key,'sec-fetch-site':'cross-site','sec-fetch-mode':'navigate'}
+    },res=>{
+      // Never log, follow redirects, or read a response body containing cookies.
+      const safeHeaders={get:name=>{
+        const v=res.headers[String(name).toLowerCase()];
+        return Array.isArray(v)?v[0]:(v??null);
+      }};
+      res.resume();
+      res.once('end',()=>resolve({status:res.statusCode,headers:safeHeaders}));
+      res.once('error',reject);
+    });
+    req.once('timeout',()=>req.destroy(Error('P45_NAV_TLS_TIMEOUT')));
+    req.once('error',reject);
+    req.end();
+  });
+}
 function cookieValue(setCookie){
   const one=(setCookie||'').split(';')[0];
   assert.match(one,/^__Host-zs_p45_(browser|session)=[A-Za-z0-9_-]{43}$/);
@@ -282,7 +308,8 @@ async function exercise(origin,key,token,id,dbName,dir,nativeCfg){
     console.log('PHASE45_FAKE_HTTP_STEP_'+step+'_STATUS: '+res.status);
     return res;
   };
-  const start=await httpHit('START',origin,key,'/auth/start','GET',null,{'sec-fetch-mode':'navigate','sec-fetch-site':'cross-site'});
+  const start=await hitSyntheticNavigation(origin,key);
+  console.log('PHASE45_FAKE_HTTP_STEP_START_STATUS: '+start.status);
   assert.equal(start.status,302);
   const bCookie=cookieValue(start.headers.get('set-cookie'));
   assert.ok(start.headers.get('set-cookie').includes('Secure; HttpOnly; SameSite=Lax'));
