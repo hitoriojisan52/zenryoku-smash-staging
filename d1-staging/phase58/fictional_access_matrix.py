@@ -79,6 +79,12 @@ CREATE TABLE p58_visitor(
   ledger_confirmed INTEGER NOT NULL DEFAULT 0 CHECK(ledger_confirmed IN(0,1)),
   match_locked INTEGER NOT NULL DEFAULT 0 CHECK(match_locked IN(0,1))
 );
+CREATE TABLE p58_practice_guard(
+  practice_id TEXT PRIMARY KEY, enabled INTEGER NOT NULL CHECK(enabled IN(0,1)),
+  is_past INTEGER NOT NULL CHECK(is_past IN(0,1)),
+  match_locked INTEGER NOT NULL CHECK(match_locked IN(0,1)),
+  ledger_confirmed INTEGER NOT NULL CHECK(ledger_confirmed IN(0,1))
+);
 CREATE TABLE p58_guest(
   token_hash TEXT PRIMARY KEY, expires_at INTEGER NOT NULL,
   revoked INTEGER NOT NULL CHECK(revoked IN(0,1)),
@@ -252,7 +258,11 @@ def authorize_snapshot(
     if operation == "attendance.submit":
         if set(data) - {"operationId","practiceId","attending","memo","expectedVersion"}:
             raise Denied("attendance_identity_or_category_spoof")
-        if data.get("matchLocked") or data.get("ledgerConfirmed"):
+        p = db.execute(
+            "SELECT enabled,is_past,match_locked,ledger_confirmed FROM p58_practice_guard WHERE practice_id=?",
+            (data.get("practiceId"),),
+        ).fetchone()
+        if not p or not p[0] or p[1] or p[2] or p[3]:
             raise Denied("attendance_business_lock")
     if operation == "visitor.modify":
         request_id = data.get("requestId")
@@ -279,11 +289,27 @@ def authorize_snapshot(
             "write_allowed_by_role_only": operation != "match.guest.get"}
 
 
+# Only these hypothetical write paths use the synthetic operation journal.
+# In particular, match.share.issue currently has special non-replay semantics,
+# member.apply uses a pending uniqueness lock instead of a client operation ID,
+# and destructive withdrawal must not be blindly replayed after uncertainty.
+FICTIONAL_WRITE_OPS = frozenset({
+    "attendance.submit", "visitor.register", "visitor.request", "visitor.modify",
+    "visitor.decide", "member.manage.decide", "member.manage.role",
+    "member.manage.edit", "match.share.revoke", "payment.set", "category.set",
+    "adjustment.set", "expense.set", "ledger.change", "receipt.upload",
+    "cash.save", "schedule.change", "participant.change",
+    "match.create", "match.delete", "match.change",
+})
+
+
 def synthetic_write(
     db: sqlite3.Connection, operation: str, operation_id: str, target: str,
     **verified_server_only,
 ) -> str:
     """Toy atomic authorization + audit + mutation. NOT a business write API."""
+    if operation not in FICTIONAL_WRITE_OPS:
+        raise Denied("operation_not_suitable_for_generic_write_or_replay")
     if not operation_id or not target:
         raise Denied("operation_id_and_target_required")
     db.execute("BEGIN IMMEDIATE")
