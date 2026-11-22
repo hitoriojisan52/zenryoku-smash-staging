@@ -54,24 +54,24 @@ jobs:
       D1_STAGE_ACCOUNT_ID: ${{ vars.D1_STAGE_ACCOUNT_ID }}
       D1_STAGE_DATABASE_ID: ${{ vars.D1_STAGE_DATABASE_ID }}
       D1_STAGE_API_TOKEN: ${{ secrets.D1_STAGE_API_TOKEN }}
-      D1_PHASE41_WORKER_STAGE_API_TOKEN: ${{ secrets.D1_PHASE41_WORKER_STAGE_API_TOKEN }}
+      D1_PHASE45_SCOPED_WORKER_TOKEN: ${{ secrets.D1_PHASE45_SCOPED_WORKER_TOKEN }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Require existing approved staging-only Worker opt-in
+      - name: Require opt-in for separately pre-created per-Worker Editor token (default disabled)
         id: gate
         env:
-          ENABLED: ${{ vars.D1_PHASE41_WORKER_DEPLOY_ENABLED }}
+          ENABLED: ${{ vars.D1_PHASE45_FIXED_WORKER_ENABLED }}
         shell: bash
         run: |
-          if [[ "$ENABLED" != "true" || -z "$D1_STAGE_ACCOUNT_ID" || -z "$D1_STAGE_DATABASE_ID" || -z "$D1_STAGE_API_TOKEN" || -z "$D1_PHASE41_WORKER_STAGE_API_TOKEN" ]]; then
+          if [[ "$ENABLED" != "true" || -z "$D1_STAGE_ACCOUNT_ID" || -z "$D1_STAGE_DATABASE_ID" || -z "$D1_STAGE_API_TOKEN" || -z "$D1_PHASE45_SCOPED_WORKER_TOKEN" ]]; then
             echo "ready=false" >> "$GITHUB_OUTPUT"
             echo "PHASE45_NATIVE_NOT_RUN: gated; no Cloudflare changes" >> "$GITHUB_STEP_SUMMARY"
           else
             echo "ready=true" >> "$GITHUB_OUTPUT"
           fi
-      - name: Real new Worker and two new D1 only, native CAS, fake HTTP, restore and delete
+      - name: Existing dedicated Worker Editor plus two run-ID D1, native CAS, fake HTTP, restore and disable/clear
         if: steps.gate.outputs.ready == 'true'
         run: node scripts/d1-phase45-isolated-native-bff.cjs run

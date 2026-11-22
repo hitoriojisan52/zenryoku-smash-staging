@@ -1,4 +1,6 @@
-# 第45工程後続：一時Worker native CAS・架空BFF HTTP・独立D1復元の検証計画
+# 第45工程後続：固定Worker native CAS・架空BFF HTTP・独立D1復元の検証計画
+
+> **2026-11-22 承認済みの低権限方式が最新**：[固定Workerの初回設定・安全な無効化](D1_PHASE45_PRECREATED_WORKER_SETUP.md)。前回のrun-ID一時Worker自動作成/削除はCloudflare GET HTTP403（main #44977762412）のため廃止。以降は **事前作成した専用Worker1件＋per-Worker Editor token** を利用する。Workerは削除せず **disabled HTTP503／Secrets 0／D1 bindingなし**に戻す。run-IDの一時D1×2は引き続き作成・復元・所有者検証後削除。ユーザーの初回Worker/Token/GitHub Secret設定完了まではremote jobはskip、成功とはしない。
 
 2026-11-22。検証対象は **完全架空データ**、GitHub Actions の検証用 `d1-staging` 環境のみ。
 基準は [ACTIVE_TASK](ACTIVE_TASK.md)、[§182](SESSION_HANDOFF.md)、[Phase45のREST成功](D1_PHASE45_SAME_ORIGIN_ATOMIC_AUTH_PREFLIGHT.md)。
@@ -16,15 +18,15 @@
 - 新スクリプト：`scripts/d1-phase45-isolated-native-bff.cjs`。
 - 新専用Worker：`d1-staging/phase45/isolated-native-fictional-bff-worker.mjs`。LINE token通信なし、独立fixture JSON SQLのみ使用。
 - Workflow：`.github/workflows/d1-phase45-isolated-native-bff.yml`。
-- main push＋既存の検証専用 Environment `d1-staging`＋`D1_PHASE41_WORKER_DEPLOY_ENABLED=true`＋既存の専用stage token の場合だけ実行。PRでは **offline検査のみ**。
-- 実行ID `<RUN_ID>` ごとに `zenryoku-smash-p45-<RUN_ID>-native`、`...-restore` の2個の新規D1、`zenryoku-smash-p45-<RUN_ID>-http` の新規一時Workerを作る。存在済みWorkerに上書きせず、既存2 D1の名前/UUID/業務表の匿名状態を読取照合してから作成。
+- main push＋既存の検証専用 Environment `d1-staging`＋`D1_PHASE45_FIXED_WORKER_ENABLED=true`＋新規のWorker専用stage token `D1_PHASE45_SCOPED_WORKER_TOKEN` が登録済みの場合だけ実行。PRでは **offline検査のみ**。
+- 実行ID `<RUN_ID>` ごとに `zenryoku-smash-p45-<RUN_ID>-native`、`...-restore` の2個の新規D1を作る。Workerは新規作成せず、既存1件 `zenryoku-smash-p45-native-fixture-stage` のみ更新する。専用Workerが既存のHello World又は自分のdisabled sourceであることとSecrets 0を確認してから、既存2 D1の名前/UUID/業務表の匿名状態を読取照合してから作成。
 - Workerへの公開fixtureアクセスはランダムな専用Secret `P45_PROBE_KEY` 必須。既存LIFF/LINE IDや実Cookieを使わない。worker source の所有マーカーを削除前に再確認し、名称・UUIDは発行時のものだけに固定。
 - SQLのclaim + audit、complete + session + auditは**同じ既存Phase45のJSONクエリ**をWorker native `db.batch()`で実行し、結果が[1,1]、[1,1,1]の場合のみ成功。5並列同一stateで勝者1、他4が失敗。
 - セッション一意制約違反（2番目の文）／監査 `RAISE(ABORT)`（3番目の文）の両方で、その前のUPDATE/INSERTがロールバックするか、処理後のD1実行結果で検査。
 - セッション失効5並列1勝4敗、失効後参照拒否。
 - 同一workers.dev originの**架空** `/auth/start → /mock/provider → /oidc/callback`、`__Host-` CookieのSecure/HttpOnly/SameSite=Lax/Domainなし、stateとbrowser結合、重複callback拒否、別Origin/CSRF拒否、logout後拒否を実HTTPで検査。HTTP runnerがCookieを明示的に持ち回るため、**実ブラウザーによるCookie保持・cross-site top-level遷移／LIFF実機の成功とは扱わない**。
 - `wrangler d1 export` → 新規`...-restore`へのSQL restore → 4表全行・列の完全一致。短期架空復元の成功を長期暗号化バックアップ/鍵管理/RPO・RTOの承認済み保証へ昇格しない。
-- `finally`で所有者マーカー確認後の一時Worker削除・新規D1 2件削除・既存2 D1事後不変を確認。削除不全時は**No-Go**として実行ID・対象リソース名をログに残す。Cleanupや元DB保全の未確認を成功にしない。
+- `finally`で専用Workerをdisabled sourceへ更新し、Secrets 0・公開HTTP503・D1 bindingなしを確認、さらに新規D1 2件を所有者確認して削除、既存2 D1の事後不変を確認。削除不全時は**No-Go**として実行ID・対象リソース名をログに残す。Cleanupや元DB保全の未確認を成功にしない。
 
 ## 合格と未合格の区別
 
@@ -39,7 +41,7 @@ PR CIでのみ確認できるもの：syntax、owner-guard self-test、Phase45 S
 - `PHASE45_FICTIONAL_SAME_ORIGIN_HTTP_PASS`
 - `PHASE45_NATIVE_BACKUP_RESTORE_PASS`
 - `PHASE45_NATIVE_ORIGINAL_TWO_D1_READ_ONLY_PASS`
-- `PHASE45_NATIVE_TEMP_WORKER_DELETED`
+- `PHASE45_PRECREATED_WORKER_INERT_ZERO_SECRETS_PASS`
 - `PHASE45_NATIVE_TEMP_D1_DELETED`（2件）
 - `PHASE45_REAL_NATIVE_AND_FICTIONAL_HTTP_PASS_CLEANED`
 
@@ -47,4 +49,4 @@ PR CIでのみ確認できるもの：syntax、owner-guard self-test、Phase45 S
 
 ## 修正の注意
 
-一時WorkerのルートはすべてSecret必須。デプロイは既存Workerへ一切上書きしない。GitHub Actionsで利用するstage専用Worker tokenとD1 tokenの権限・ownership不一致時は書込せず停止。元2 D1のUIDや元データ値をGitHubへ記録しない。いずれの工程でも結果に基づかず実認証済み／実管理者実装済み等と表記しない。
+一時WorkerのルートはすべてSecret必須。既存業務Workerや第41工程Workerを上書きせず、事前作成の専用固定Worker1件だけを更新する。GitHub Actionsで利用する専用固定WorkerだけのEditor tokenとD1 tokenの権限・ownership不一致時は書込せず停止。元2 D1のUIDや元データ値をGitHubへ記録しない。いずれの工程でも結果に基づかず実認証済み／実管理者実装済み等と表記しない。

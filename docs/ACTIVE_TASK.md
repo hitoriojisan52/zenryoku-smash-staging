@@ -1,3 +1,11 @@
+## 第45工程後続：ユーザー承認A・固定Worker低権限方式を実装中（2026/11/22）
+
+- **ユーザー方針**：個人サークル稼働前のため架空・独立検証を継続し、**事前作成した専用Worker1個＋そのWorker限定Editorの方式Aを承認**。本番・既存業務環境へ広く変更してよいという承認ではない。実LINE OIDC/実管理者/実残高・日付/本番は別事前承認、旧Sheets/Form移行禁止、47 API GAS_ONLY維持。
+- **作業ブランチ**：`feat/d1-phase45-precreated-worker-least-priv-20261122`。既存main `abf8381488814f32df074a26ded5aee715728eaf`、§184、Issue #219/#227 open、未統合PR #42/#96/#100/#102を起点。前回run-ID Worker直接GET 403は権限のNo-Goとして保持し消去しない。
+- **今回候補**：`zenryoku-smash-p45-native-fixture-stage` という**事前作成の固定Workerだけ**を scoped `Editor` Tokenで更新。新規run-ID D1×2のみ新設/削除。main Actionsは新 Secret `D1_PHASE45_SCOPED_WORKER_TOKEN`＋新 Variable `D1_PHASE45_FIXED_WORKER_ENABLED=true`がなければ remote skip。過去の第41工程用Token/Variableは触らない。Workerは**削除せず**実験後にdisabled HTTP503・Secrets 0・D1 bindingなしへ復元する。詳細 [初回Cloudflare/GitHub操作手順](D1_PHASE45_PRECREATED_WORKER_SETUP.md)／[native検証仕様](D1_PHASE45_NATIVE_POST_REST_VERIFICATION.md)。
+- **現段階の区別**：コード・docsを作業ブランチに保存した段階。PR CI/検証main/実Cloudflareログは**まだ判定前**（本段落作成時点）。真の Worker native batch / backup restore /架空HTTPは実Cloudflare success marker必須。前回 REST CAS #44976822134 の成功は継承するが**本方式のnative成功ではない**。
+- **次の小タスク**：PR作成→offine/security/schema/spec/continuity CI確認→安全なら検証main統合→stage専用Worker事前作成と指定token・GitHub Secretのユーザー初回設定後にremote試験を起動。No-Goなら権限・APIの数値statusだけで診断。旧Sheets、47API、実LINE、実admin/残高、本番、既存業務Worker/2 D1は変更しない。
+
 ## 第45工程後続 最終No-Go：nativeの一時Worker所有者確認はHTTP 403、実験は未実行（2026/11/22）
 
 - **検証main**：コード[PR #267](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/267)はPRオフラインCI全success後に検証main `52ec168fcbfedd21d3c430612e3c2c9d38e9ef2b`へ統合。診断[PR #268](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/268)は修正後PR CI offline-preflight/continuity **2/2 success**、検証main `d601fe2826235fe36e585e5db559a19f232e4467`へ統合。

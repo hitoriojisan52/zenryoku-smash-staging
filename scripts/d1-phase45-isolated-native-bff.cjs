@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 'use strict';
 // Phase45 native Worker experiment. NEVER uses original D1 for writes.
-// Temporary Worker/DB names include run ID; synthetic HTTP/OIDC only.
+// D1 names are run-ID disposable. Worker is a single pre-created, isolated, inert fixture.
+// Per-Worker Editor may deploy but cannot create/delete Worker scripts.
 // Run only from protected staging main with dedicated per-environment credentials.
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
@@ -11,6 +12,9 @@ const {checkIdentity,compare,sourceSQL,fixtureSQL}=require('./d1-phase14-readonl
 const ROOT=path.resolve(__dirname,'..'),ACCOUNT='5817f07a73dbb56011012074ce1b11c5';
 const ORIGINAL='zenryoku-smash-staging-d1',OLD_FIXTURE='zenryoku-smash-d1-atomic-fixture-stage';
 const MARKER='ZS_PHASE45_RUN_ID_NATIVE_FIXTURE_20261122';
+const DISABLED_MARKER='ZS_PHASE45_PRECREATED_DISABLED_20261122';
+const WORKER='zenryoku-smash-p45-native-fixture-stage';
+const DISABLED_SOURCE='d1-staging/phase45/precreated-disabled-worker.mjs';
 const UUID=/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 const H=v=>createHash('sha256').update(v).digest('hex');
 const rand=()=>randomBytes(32).toString('base64url');
@@ -23,18 +27,19 @@ function guard(e){
   assert.equal(e.D1_STAGE_ACCOUNT_ID,ACCOUNT);
   assert.match(e.D1_STAGE_DATABASE_ID||'',UUID);
   assert.ok((e.D1_STAGE_API_TOKEN||'').length>20);
-  assert.ok((e.D1_PHASE41_WORKER_STAGE_API_TOKEN||'').length>20);
+  assert.ok((e.D1_PHASE45_SCOPED_WORKER_TOKEN||'').length>20);
   assert.match(e.GITHUB_RUN_ID||'',/^[0-9]{8,15}$/);
   const n=e.GITHUB_RUN_ID;
   const cfg={db:'zenryoku-smash-p45-'+n+'-native',
     restore:'zenryoku-smash-p45-'+n+'-restore',
-    worker:'zenryoku-smash-p45-'+n+'-http',
+    worker:WORKER,
     base:e.D1_STAGE_DATABASE_ID.toLowerCase()};
-  for(const s of [cfg.db,cfg.restore,cfg.worker]){
-    assert.match(s,/^zenryoku-smash-p45-[0-9]{8,15}-(native|restore|http)$/);
-    assert.ok(s.length<63);
-    assert.ok(![ORIGINAL,OLD_FIXTURE,'zenryoku-smash-staging-api'].includes(s));
+  for(const name of [cfg.db,cfg.restore]){
+    assert.match(name,/^zenryoku-smash-p45-[0-9]{8,15}-(native|restore)$/);
+    assert.ok(name.length<63&&!name.includes('staging-api'));
   }
+  assert.equal(cfg.worker,WORKER);
+  assert.ok(![ORIGINAL,OLD_FIXTURE,'zenryoku-smash-staging-api'].includes(cfg.worker));
   return cfg;
 }
 function selfTest(){
@@ -44,10 +49,11 @@ function selfTest(){
     D1_STAGE_ACCOUNT_ID:ACCOUNT,CLOUDFLARE_ACCOUNT_ID:ACCOUNT,
     D1_STAGE_DATABASE_ID:'11111111-2222-4333-8444-555555555555',
     D1_STAGE_API_TOKEN:'synthetic_staging_only_token',
-    D1_PHASE41_WORKER_STAGE_API_TOKEN:'synthetic_worker_only_token',
+    D1_PHASE45_SCOPED_WORKER_TOKEN:'synthetic_worker_only_token',
     GITHUB_RUN_ID:'44976822134'});
-  assert.equal(x.worker,'zenryoku-smash-p45-44976822134-http');
-  assert.throws(()=>guard({...{GITHUB_REPOSITORY:'hitoriojisan52/zenryoku-smash-staging',GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'push',D1_STAGE_ACCOUNT_ID:ACCOUNT,CLOUDFLARE_ACCOUNT_ID:ACCOUNT,D1_STAGE_DATABASE_ID:'11111111-2222-4333-8444-555555555555',D1_STAGE_API_TOKEN:'synthetic_staging_only_token',D1_PHASE41_WORKER_STAGE_API_TOKEN:'synthetic_worker_only_token',GITHUB_RUN_ID:'44976822134'},GITHUB_REF:'refs/heads/not-main'}));
+  assert.equal(x.worker,WORKER);
+  assert.equal(x.db,'zenryoku-smash-p45-44976822134-native');
+  assert.throws(()=>guard({...{GITHUB_REPOSITORY:'hitoriojisan52/zenryoku-smash-staging',GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'push',D1_STAGE_ACCOUNT_ID:ACCOUNT,CLOUDFLARE_ACCOUNT_ID:ACCOUNT,D1_STAGE_DATABASE_ID:'11111111-2222-4333-8444-555555555555',D1_STAGE_API_TOKEN:'synthetic_staging_only_token',D1_PHASE45_SCOPED_WORKER_TOKEN:'synthetic_worker_only_token',GITHUB_RUN_ID:'44976822134'},GITHUB_REF:'refs/heads/not-main'}));
   const sql=fs.readFileSync(path.join(ROOT,'d1-staging/phase45/auth-state-fixture-candidate.sql'),'utf8');
   assert.equal((sql.match(/^CREATE TABLE /gm)||[]).length,4);
   assert.doesNotMatch(sql,/^\s*(?:INSERT|DROP|UPDATE|DELETE|ALTER|ATTACH)\b/im);
@@ -55,7 +61,17 @@ function selfTest(){
   assert.ok(worker.includes(MARKER)&&worker.includes('db.batch(')&&worker.includes('P45_FRESH_DB'));
   assert.doesNotMatch(worker,/fetch\(['"]https:\/\/api\.line\.me|GAS_WEB_APP_URL|ledger_rows|LINE_LOGIN_CHANNEL_ID/);
   assert.match(worker,/fictional-code-ONLY-123456/);
-  console.log('PHASE45_NATIVE_OFFLINE_GUARD_PASS: separate run-ID Worker and DB, fictional-only, owner and write boundaries');
+  const disabled=fs.readFileSync(path.join(ROOT,DISABLED_SOURCE),'utf8');
+  assert.match(disabled,/fixture_disabled/);
+  assert.match(disabled,/ZS_PHASE45_PRECREATED_DISABLED_20261122/);
+  assert.doesNotMatch(disabled,/P45_FRESH_DB|D1_PHASE41|GAS_WEB_APP_URL|LINE_LOGIN_CHANNEL_ID/);
+  assert.equal(preflightWorker(disabled),'disabled');
+  assert.equal(preflightWorker("export default {async fetch(){return new Response('Hello World!')}}"),'starter');
+  assert.throws(()=>preflightWorker(worker));
+  assert.throws(()=>preflightWorker("export default {async fetch(){return new Response('unknown')}}"));
+  assert.deepEqual(readSecretNames('[]'),[]);
+  assert.deepEqual(readSecretNames('[{"name":"P45_PROBE_KEY","type":"secret_text"}]'),['P45_PROBE_KEY']);
+  console.log('PHASE45_NATIVE_OFFLINE_GUARD_PASS: fixed pre-created Worker, per-worker scope, two run-ID D1, safe disabled cleanup');
 }
 function cfgFile(dir,obj,name){const file=path.join(dir,name+'.json');fs.writeFileSync(file,JSON.stringify(obj),{mode:0o600});return file}
 function wrangler(args,token,timeout=190000){
@@ -67,9 +83,9 @@ function wrangler(args,token,timeout=190000){
 async function api(method,endpoint,token,body,allow=[200,201,204]){
   assert.ok(++calls<210,'CF_REQUEST_LIMIT');
   assert.ok(/^\/d1\/database(?:\?per_page=100&page=1|\/[0-9a-f-]{36}(?:\/query)?)?$/.test(endpoint)||
-    /^\/workers\/scripts\/zenryoku-smash-p45-[0-9]{8,15}-http$/.test(endpoint),'CF_ENDPOINT_NOT_ALLOWED');
+    endpoint==='/workers/scripts/'+WORKER,'CF_ENDPOINT_NOT_ALLOWED');
   const workerEndpoint=endpoint.startsWith('/workers/');
-  if(workerEndpoint)assert.ok(['GET','DELETE'].includes(method));
+  if(workerEndpoint)assert.equal(method,'GET','WORKER_DELETE_FORBIDDEN_PER_WORKER_EDITOR');
   const r=await fetch('https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+endpoint,{
     method,redirect:'error',signal:AbortSignal.timeout(30000),
     headers:{Authorization:'Bearer '+token,Accept:'application/json',
@@ -134,7 +150,27 @@ async function ownWrite(token,id,owned,sql,params=[]){
   return x.result[0];
 }
 async function workerState(token,name){
+  assert.equal(name,WORKER,'WORKER_NAME_NOT_OWNED');
   return api('GET','/workers/scripts/'+name,token,undefined,[200,404]);
+}
+function preflightWorker(source){
+  assert.ok(typeof source==='string'&&source.length>0&&source.length<12000,'UNTRUSTED_PRECREATED_WORKER');
+  if(source.includes(DISABLED_MARKER)&&source.includes('fixture_disabled'))return 'disabled';
+  assert.ok(!source.includes(MARKER),'ACTIVE_WORKER_MUST_FAIL_PREFLIGHT');
+  assert.match(source,/export\s+default\s*\{/);
+  assert.match(source,/new\s+Response\s*\(/);
+  assert.match(source,/Hello\s+(?:World|Worker)!?/i);
+  assert.doesNotMatch(source,/GAS_WEB_APP_URL|LINE_LOGIN|P45_FRESH_DB|Authorization/i);
+  return 'starter';
+}
+function readSecretNames(raw){
+  const arr=JSON.parse(raw.trim());assert.ok(Array.isArray(arr));
+  const names=arr.map(x=>{assert.match(x.name||'',/^[A-Z][A-Z0-9_]{1,70}$/);return x.name});
+  assert.equal(new Set(names).size,names.length);
+  return names;
+}
+function listSecrets(config,token){
+  return readSecretNames(wrangler(['secret','list','--format','json','--config',config],token,70000));
 }
 async function snapshot(token,id){
   const snapshot={};
@@ -157,12 +193,17 @@ function restoreConfig(dir,cfg,name,id){
     main:path.join(ROOT,'d1-staging/phase45/isolated-native-fictional-bff-worker.mjs'),
     d1_databases:[{binding:'P45_FRESH_DB',database_name:name,database_id:id}]},'restore-db');
 }
+function disabledConfig(dir,cfg){
+  return cfgFile(dir,{name:cfg.worker,main:path.join(ROOT,DISABLED_SOURCE),
+    compatibility_date:'2026-11-21',workers_dev:true,preview_urls:false,
+    vars:{P45_DISPOSABLE:'false'}},'disabled');
+}
 function workerOrigin(output,expected){
   const urls=[...output.matchAll(/https:\/\/[a-z0-9.-]+\.workers\.dev/g)].map(x=>x[0])
     .filter(x=>{try{return new URL(x).hostname.startsWith(expected+'.')}catch{return false}});
   const unique=[...new Set(urls)];
   assert.equal(unique.length,1,'WORKER_URL_UNEXPECTED');
-  assert.match(new URL(unique[0]).hostname,/^zenryoku-smash-p45-[0-9]{8,15}-http\.[a-z0-9-]+\.workers\.dev$/);
+  assert.ok(new URL(unique[0]).hostname.startsWith(WORKER+'.'),'WORKER_HOST_MISMATCH');
   return new URL(unique[0]).origin;
 }
 async function hit(origin,key,route,method='GET',body,extra={}){
@@ -272,16 +313,19 @@ async function exercise(origin,key,token,id,dbName,dir,nativeCfg){
   assert.equal(s.p45_auth_audit.length,6);
 }
 async function run(e=process.env){
-  const cfg=guard(e),token=e.D1_STAGE_API_TOKEN,workerToken=e.D1_PHASE41_WORKER_STAGE_API_TOKEN;
+  const cfg=guard(e),token=e.D1_STAGE_API_TOKEN,workerToken=e.D1_PHASE45_SCOPED_WORKER_TOKEN;
   const dir=fs.mkdtempSync(path.join(e.RUNNER_TEMP||os.tmpdir(),'p45-native-'));
-  let db=null,restore=null,workerAttempted=false,workerPreflightAbsent=false,passed=false,clean=true,stage='PRECHECK';
+  let db=null,restore=null,workerAttempted=false,workerPreflightOwned=false,passed=false,clean=true,stage='PRECHECK';
   try{
     const before=await oldInvariant(token,cfg.base);
     stage='WORKER_OWNERSHIP_PREFLIGHT';
     const wk=await workerState(workerToken,cfg.worker);
-    assert.equal(wk.status,404,'RUN_ID_WORKER_ALREADY_EXISTS_NO_OVERWRITE');
-    console.log('PHASE45_NATIVE_WORKER_ABSENT_PREFLIGHT_PASS');
-    workerPreflightAbsent=true;
+    assert.equal(wk.status,200,'PRECREATED_WORKER_NOT_ACCESSIBLE');
+    const ownerKind=preflightWorker(wk.body);
+    workerPreflightOwned=true;
+    const inertCfg=disabledConfig(dir,cfg);
+    assert.deepEqual(listSecrets(inertCfg,workerToken),[],'PRECREATED_WORKER_SECRET_NOT_EMPTY');
+    console.log('PHASE45_PRECREATED_WORKER_OWNER_AND_ZERO_SECRETS_PASS: '+ownerKind);
     stage='CREATE_NEW_NATIVE_D1';
     db=await createDB(token,cfg.db);
     await detail(token,db,cfg.db);
@@ -291,9 +335,9 @@ async function run(e=process.env){
     wrangler(['d1','execute',cfg.db,'--remote','--file',
       path.join(ROOT,'d1-staging/phase45/auth-state-fixture-candidate.sql'),'--config',nativeCfg],token);
     assert.equal((await read(token,db,"SELECT COUNT(*) AS n FROM p45_auth_attempts"))[0].n,0);
-    stage='CREATE_RUN_ID_WORKER';
+    stage='DEPLOY_SCOPED_PRECREATED_WORKER';
     const key=rand(),file=cfgFile(dir,{P45_PROBE_KEY:key},'secret');
-    workerAttempted=true; // even a failed deployment may have created a script
+    workerAttempted=true; // even a rejected update can leave partial deployment
     const output=wrangler(['deploy','--config',nativeCfg,'--secrets-file',file],workerToken,180000);
     const origin=workerOrigin(output,cfg.worker);
     const deployed=await workerState(workerToken,cfg.worker);
@@ -329,18 +373,45 @@ async function run(e=process.env){
     console.log('PHASE45_NATIVE_NO_GO_STAGE: '+stage);
     throw Error('PHASE45_NATIVE_FAILURE_AT_'+stage);
   }finally{
-    if(workerAttempted&&workerPreflightAbsent){
+    if(workerAttempted&&workerPreflightOwned){
       try{
         const w=await workerState(workerToken,cfg.worker);
-        if(w.status===200){
-          assert.ok(w.body.includes(MARKER),'REFUSE_TO_DELETE_UNKNOWN_WORKER');
-          const deleted=await api('DELETE','/workers/scripts/'+cfg.worker,workerToken,undefined,[200,202,204]);
-          assert.ok([200,202,204].includes(deleted.status));
-          const gone=await workerState(workerToken,cfg.worker);
-          assert.equal(gone.status,404,'EPHEMERAL_WORKER_SURVIVED');
-        }else assert.equal(w.status,404);
-        console.log('PHASE45_NATIVE_TEMP_WORKER_DELETED');
-      }catch{clean=false;console.log('PHASE45_NATIVE_WORKER_CLEANUP_FAILED: review exact run-ID resource')}
+        assert.equal(w.status,200,'PRECREATED_WORKER_DISAPPEARED');
+        // No cleanup mutation if an unrelated Worker replaced our fixture.
+        assert.ok(w.body.includes(MARKER)||['starter','disabled'].includes(preflightWorker(w.body)),
+          'WORKER_SOURCE_NOT_OWNED');
+        const inert=disabledConfig(dir,cfg);
+        const purge=cfgFile(dir,{P45_PROBE_KEY:null},'purge-secret');
+        let disabledOutput;
+        try {
+          disabledOutput=wrangler(['deploy','--config',inert,'--secrets-file',purge],workerToken,180000);
+        }catch {
+          // Inert code first; then bulk removal. Fail-closed on any failure.
+          console.log('PHASE45_PRECREATED_INERT_DEPLOY_FALLBACK');
+          disabledOutput=wrangler(['deploy','--config',inert],workerToken,180000);
+        }
+        let survivors=listSecrets(inert,workerToken);
+        assert.ok(survivors.every(n=>n==='P45_PROBE_KEY'),'FOREIGN_SECRET_ON_WORKER');
+        if(survivors.length){
+          console.log('PHASE45_PRECREATED_SECRET_BULK_REQUIRED: '+survivors.length);
+          wrangler(['secret','bulk',purge,'--config',inert],workerToken,180000);
+          survivors=listSecrets(inert,workerToken);
+        }
+        assert.deepEqual(survivors,[],'P45_SECRET_SURVIVED_CLEANUP');
+        const after=await workerState(workerToken,cfg.worker);
+        assert.equal(after.status,200);
+        assert.equal(preflightWorker(after.body),'disabled');
+        const noAccess=await fetch(workerOrigin(disabledOutput,cfg.worker)+'/probe/owner',{
+          redirect:'manual',signal:AbortSignal.timeout(20000)
+        });
+        assert.equal(noAccess.status,503,'WORKER_PUBLIC_NOT_DISABLED');
+        assert.equal(noAccess.headers.get('x-zs-p45-disabled'),DISABLED_MARKER);
+        assert.equal(await noAccess.text(),'fixture_disabled');
+        console.log('PHASE45_PRECREATED_WORKER_INERT_ZERO_SECRETS_PASS: worker preserved, no D1 binding or auth routes, public 503');
+      }catch {
+        clean=false;
+        console.log('PHASE45_PRECREATED_WORKER_DISABLE_FAILED: manual review of single dedicated Worker required');
+      }
     }
     for(const [id,name] of [[restore,cfg.restore],[db,cfg.db]]){
       if(!id)continue;
@@ -357,7 +428,7 @@ async function run(e=process.env){
     if(!clean)process.exitCode=1;
   }
   assert.ok(passed&&clean,'P45_NOT_CLEANED');
-  console.log('PHASE45_REAL_NATIVE_AND_FICTIONAL_HTTP_PASS_CLEANED: only original two D1, no temporary Worker');
+  console.log('PHASE45_REAL_NATIVE_AND_FICTIONAL_HTTP_PASS_CLEANED: only original two D1, fixed Worker disabled and zero secrets');
 }
 if(process.argv[2]==='self-test')selfTest();
 else if(process.argv[2]==='run')run().catch(e=>{console.error(e.message);process.exitCode=1});
