@@ -18,6 +18,7 @@ CREATE TABLE p51_authority_fence (
 -- a permanently revoked authority tombstone and historical pseudonymous audits.
 CREATE TABLE p51_bff_session (
   session_hash TEXT PRIMARY KEY CHECK(length(session_hash)=64),
+  cookie_hash TEXT NOT NULL UNIQUE CHECK(length(cookie_hash)=64),
   member_id TEXT NOT NULL,
   owner_scope_hmac TEXT NOT NULL CHECK(length(owner_scope_hmac)=64),
   browser_hash TEXT NOT NULL CHECK(length(browser_hash)=64),
@@ -203,6 +204,7 @@ CREATE TRIGGER p51_no_session_resurrection
 BEFORE UPDATE ON p51_bff_session
 WHEN (OLD.revoked_at IS NOT NULL AND NEW.revoked_at IS NULL)
   OR NEW.session_hash<>OLD.session_hash
+  OR NEW.cookie_hash<>OLD.cookie_hash
   OR NEW.member_id<>OLD.member_id
   OR NEW.owner_scope_hmac<>OLD.owner_scope_hmac
   OR NEW.authority_revision<>OLD.authority_revision
