@@ -277,34 +277,39 @@ async function exercise(origin,key,token,id,dbName,dir,nativeCfg){
 
   // Fictional HTTPS same-origin BFF. Node manually carries Cookies: NOT
   // evidence of real browser/LIFF/SameSite persistence or LINE authenticity.
-  const start=await hit(origin,key,'/auth/start','GET',null,{'sec-fetch-mode':'navigate','sec-fetch-site':'cross-site'});
+  const httpHit=async(step,...args)=>{
+    const res=await hit(...args);
+    console.log('PHASE45_FAKE_HTTP_STEP_'+step+'_STATUS: '+res.status);
+    return res;
+  };
+  const start=await httpHit('START',origin,key,'/auth/start','GET',null,{'sec-fetch-mode':'navigate','sec-fetch-site':'cross-site'});
   assert.equal(start.status,302);
   const bCookie=cookieValue(start.headers.get('set-cookie'));
   assert.ok(start.headers.get('set-cookie').includes('Secure; HttpOnly; SameSite=Lax'));
   assert.ok(!start.headers.get('set-cookie').includes('Domain='));
   const location=start.headers.get('location');
   assert.match(location,/^\/mock\/provider\?state=/);
-  const provider=await hit(origin,key,location);
+  const provider=await httpHit('PROVIDER',origin,key,location);
   assert.equal(provider.status,303);
   const callback=provider.headers.get('location');
   assert.match(callback,/^\/oidc\/callback\?state=/);
-  assert.equal((await hit(origin,key,callback,'GET',null,{'cookie':'__Host-zs_p45_browser=invalid'})).status,401);
-  const cb=await hit(origin,key,callback,'GET',null,{cookie:bCookie,'sec-fetch-mode':'navigate'});
+  assert.equal((await httpHit('INVALID_BROWSER',origin,key,callback,'GET',null,{'cookie':'__Host-zs_p45_browser=invalid'})).status,401);
+  const cb=await httpHit('CALLBACK',origin,key,callback,'GET',null,{cookie:bCookie,'sec-fetch-mode':'navigate'});
   assert.equal(cb.status,303);
   const sCookie=cookieValue(cb.headers.get('set-cookie'));
   const both=bCookie+'; '+sCookie;
-  const auth=await hit(origin,key,'/mock/session','GET',null,{cookie:both});
+  const auth=await httpHit('SESSION',origin,key,'/mock/session','GET',null,{cookie:both});
   assert.equal(auth.status,200);assert.equal(auth.data.fictional,true);
   const csrfToken=auth.data.csrf;assert.match(csrfToken,/^[A-Za-z0-9_-]{43}$/);
-  assert.equal((await hit(origin,key,'/mock/write','POST',{}, {cookie:both,origin:'https://other.invalid','x-csrf-token':csrfToken})).status,403);
-  assert.equal((await hit(origin,key,'/mock/write','POST',{}, {cookie:both,origin,'x-csrf-token':'x'})).status,403);
-  assert.equal((await hit(origin,key,'/mock/write','POST',{}, {cookie:both,origin,'x-csrf-token':csrfToken,'sec-fetch-site':'cross-site'})).status,403);
-  assert.equal((await hit(origin,key,'/mock/write','POST',{}, {cookie:both,origin,'x-csrf-token':csrfToken})).status,200);
-  assert.equal((await hit(origin,key,callback,'GET',null,{cookie:bCookie})).status,409);
-  assert.equal((await hit(origin,key,'/auth/logout','POST',{}, {cookie:both,origin,'x-csrf-token':csrfToken})).status,200);
-  assert.equal((await hit(origin,key,'/mock/session','GET',null,{cookie:both})).status,401);
-  assert.equal((await hit(origin,key,'/auth/logout','POST',{}, {cookie:both,origin,'x-csrf-token':csrfToken})).status,409);
-  const crossStart=await hit(origin,key,'/auth/start','GET',null,{'sec-fetch-mode':'cors','sec-fetch-site':'cross-site'});
+  assert.equal((await httpHit('CROSS_ORIGIN',origin,key,'/mock/write','POST',{}, {cookie:both,origin:'https://other.invalid','x-csrf-token':csrfToken})).status,403);
+  assert.equal((await httpHit('BAD_CSRF',origin,key,'/mock/write','POST',{}, {cookie:both,origin,'x-csrf-token':'x'})).status,403);
+  assert.equal((await httpHit('CROSS_SITE',origin,key,'/mock/write','POST',{}, {cookie:both,origin,'x-csrf-token':csrfToken,'sec-fetch-site':'cross-site'})).status,403);
+  assert.equal((await httpHit('VALID_WRITE',origin,key,'/mock/write','POST',{}, {cookie:both,origin,'x-csrf-token':csrfToken})).status,200);
+  assert.equal((await httpHit('REPLAY',origin,key,callback,'GET',null,{cookie:bCookie})).status,409);
+  assert.equal((await httpHit('LOGOUT',origin,key,'/auth/logout','POST',{}, {cookie:both,origin,'x-csrf-token':csrfToken})).status,200);
+  assert.equal((await httpHit('REVOKED_SESSION',origin,key,'/mock/session','GET',null,{cookie:both})).status,401);
+  assert.equal((await httpHit('LOGOUT_REPLAY',origin,key,'/auth/logout','POST',{}, {cookie:both,origin,'x-csrf-token':csrfToken})).status,409);
+  const crossStart=await httpHit('CROSS_START',origin,key,'/auth/start','GET',null,{'sec-fetch-mode':'cors','sec-fetch-site':'cross-site'});
   assert.equal(crossStart.status,403);
   console.log('PHASE45_FICTIONAL_SAME_ORIGIN_HTTP_PASS: top-level navigation simulation, cookie flags, state+browser, CSRF, replay, logout');
   const s=await snapshot(token,id);
