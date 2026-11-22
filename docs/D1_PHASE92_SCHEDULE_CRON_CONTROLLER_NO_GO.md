@@ -28,3 +28,7 @@
 [テスト](../tests/check-d1-phase92-worker-schedule-offline.cjs) は月25日/未公開将来LINE一覧/他画面遮断・管理者手動・二重起動・一部失敗・再試行・25日後の追加・本人未確認/LINE要求の認可拒否・PII非出力を架空fixtureで検証。[専用CI](../.github/workflows/d1-phase92-schedule-cron-offline.yml) は第91〜74の会計/退会等を回帰。GitHub Pages成功は実Cron・D1/Worker/GAS/LINE動作証明ではない。
 
 未統合保護PR #42/#96/#100/#102、親Issue #219/#227を引き続き保持。Issue #384は第91のユーザー明示指示で閲覧は既存Aに決まりclosed、Issue #415は架空実装の完了証跡としてclosed。旧フォーム/Sheets由来の公開フラグ移行は行わず、新アプリが管理する新しい日程だけを対象とする。
+
+## 第92工程・初回PRのオフラインCI実測（2026/11/23）
+
+[PR #418](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/418) 初回head `9d822bb1289624e3fad3b65b64c45700bee99643` の[Phase92専用 #45080288969](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45080288969)（Phase91〜74、47 GAS_ONLY、会計確定順、退会も同時回帰）、[schema #45080288981](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45080288981)、[continuity #45080288959](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45080288959)、[spec #45080288943](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45080288943) **4/4 completed/success**。docs追記後head・main統合・Pages・実Worker/Cron/D1/LINE/実機は別確認。CIが成功しても実サービスには未接続。
