@@ -1802,6 +1802,13 @@
 - **架空のみの限界**：署名/実LINE交換/LINE Developers callback登録、D1原子的state CAS、secure cookie HTTP/BFF、github.io↔workers.dev cross-site、LIFF実機・携帯/ISP物理断は未実施。オフラインMapの単回消費やテスト上のnonceVerified:trueを実証の証拠に流用しない。**PR #263 のコード最終head f6d9a9ce61c9b19b1d15329fbd7f4f008bbe5b77 で Phase44 #44975673364、D1 schema #44975673298、継続性 #44975673395、仕様 #44975673339 が **4/4 completed/success**。初回 Phase44 #44975581968 は説明コメントへの静的検査で failure、コメント修正後再実行は success。** 検証mainへの統合/配信はこの記録段階で未確認。
 - **継続・No-Go**：旧Sheets/Form移行禁止、既存47 API GAS_ONLY、元2 D1/現業務Worker/GAS/本番/既存LIFF不変更、実管理者と実opening（日付/金額）未登録。第42実LINE実績・第43独立D1実績はそのまま保存。Issue #219/#227 open、未統合PR保護、暗号化長期バックアップ/RPO/RTO/権限は未確定。次はPR/CI確認→検証main（成功時）→Issue/ACTIVE_TASK最終証跡保存。
 
+## 221. 第67工程：Issue #341のユーザーA承認／領収書参照ID付き削除snapshotの架空保全（2026/11/22・CI前）
+
+- **確定仕様判断**：ユーザーがIssue [#341](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/341)で **Aを明示承認**、Issueをclosed。削除日程の必要な出欠/集金/試合/ビジター/会計preimage＋領収書**参照IDだけ**を新D1のimmutableアーカイブに残し、現役管理者だけがREAD ONLY調査する。Drive実ファイル/ACL継続（#333=A）。削除済み日程の公開表示、自動復元/消去、公開ダウンロードなし。固定保管期限を無断設定しない。[正式確定仕様](D1_APPROVED_DELETED_PRACTICE_ARCHIVE_POLICY.md)。
+- **作業基準**：第66 main `dfed057797cc00d5d3da93e623423f7c571d115a`、新子Issue [#346](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/346)、branch `test/d1-phase67-approved-a-receipt-custody-offline-20261122`。保護PR #42/#96/#100/#102、親 #219/#227は不変更。
+- **架空設計**：Phase65/66出欠/集金/会計/試合CAS・確定済み残高/監査/操作ID・rollbackを踏襲し、Phase67の`p67_verified_receipt_custody`と`p67_archived_receipt_reference`を新規**未適用**SQLで検証。既存Driveとは**別の架空SQLite**からserver-onlyでparent/ACL/bytes SHAをread-only確認した参照のみsnapshot/immutable manifestへ保存し、関連行/会計/監査をひとつの架空SQLite transactionでcommit。未確認/ACL変更/添付intents・履歴の未解決FK、権限失効はfail closed。真正の実Drive証拠・外部分散原子性は未証明。[技術仕様](D1_PHASE67_APPROVED_A_RECEIPT_CUSTODY_OFFLINE.md)。
+- **この時点のcheckpoint**：SQL/架空コード/オフライン回帰/専用Workflow/正式仕様/ACTIVE_TASKが作業branchへ保存済み。**PR/CI成功・検証main統合・Pages配信は未確認**。次にPR作成、Phase67およびPhase65〜59、47 GAS_ONLY、会計確定順・退会回帰をCIで実証する。現GAS/業務Worker/元2実D1/実Drive/実LINE/LIFF・実管理者・実残高・本番/旧Sheets移行は実施しない。
+
 ## 220. 【第66工程・最終】削除アーカイブ管理者限定/領収書5経路fail-closed（2026/11/22）
 
 - **GitHub保存/統合**：第65コード main `7f790bdd4edf8402e480224187de18bbb0e34702` の後、第65結果PR #343で `a866a19dfe92ee568036ae2cd2bcb56b99d3877b`。これを起点に[Issue #342](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/342)／[PR #344](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/344) を作成し、検証main **`1513e8f4964acd00a087eaf9b42a39a23dfbe950`**へsquash統合。#342 closed。先行ブランチの差分は#343後mainにforward-port済みで、既存mainの最新§219/第65最終証拠を上書きしていない。
