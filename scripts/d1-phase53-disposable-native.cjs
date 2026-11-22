@@ -74,6 +74,12 @@ function selfTest(){
   const schema=fs.readFileSync(path.join(ROOT,'d1-staging/phase53/minimal-new-app-fixture.sql'),'utf8');
   assert.equal((schema.match(/^CREATE TABLE /gm)||[]).length,2);
   assert.doesNotMatch(schema,/CREATE TABLE (?:ledger_rows|operation_audit|practices)/);
+  const driver=fs.readFileSync(__filename,'utf8');
+  assert.ok(driver.includes("'--remote','--no-schema','--output',dataBackup"));
+  assert.ok(driver.includes("stage='RESTORE_VERSIONED_SCHEMA_INTO_OWN_D1'"));
+  assert.ok(driver.includes("stage='IMPORT_EXPORTED_DATA_INTO_OWN_D1'"));
+  assert.ok(!driver.includes('restore-candidate.sql'));
+
   const p51=fs.readFileSync(path.join(ROOT,
     'd1-staging/phase51/single-d1-authority-candidate.sql'),'utf8');
   assert.ok(p51.includes('p51_member_withdraw_atomic'));
