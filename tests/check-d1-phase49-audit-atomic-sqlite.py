@@ -103,16 +103,16 @@ def fixture(db):
     """, (CASE, SCOPE, OP, BINDING, 1, "manual_review", 900))
 
 def test_atomic_and_failclosed(db):
-    assert insert(db, "INSPECT_FAKE_000001", scope=OTHER) == 0
-    assert insert(db, "INSPECT_FAKE_000002", binding=OTHER) == 0
-    assert insert(db, "INSPECT_FAKE_000003", revision=2) == 0
-    assert insert(db, "INSPECT_FAKE_000004", operation="setup.admin") == 0
+    assert insert(db, "INSPECT_FAKE_0000001", scope=OTHER) == 0
+    assert insert(db, "INSPECT_FAKE_0000002", binding=OTHER) == 0
+    assert insert(db, "INSPECT_FAKE_0000003", revision=2) == 0
+    assert insert(db, "INSPECT_FAKE_0000004", operation="setup.admin") == 0
 
     db.execute("UPDATE phase49_review_case SET state='pending',recovery_until=1200")
-    assert insert(db, "INSPECT_FAKE_000005") == 0
+    assert insert(db, "INSPECT_FAKE_0000005") == 0
     db.execute("UPDATE phase49_review_case SET state='manual_review',recovery_until=900")
 
-    r1 = "INSPECT_FAKE_000006"
+    r1 = "INSPECT_FAKE_0000006"
     assert insert(db, r1) == 1
     try:
         insert(db, r1)
@@ -127,7 +127,7 @@ def test_atomic_and_failclosed(db):
     assert acknowledge(db, r1) == 0
     assert receipt(db, r1) == (1000,) and events(db, r1) == 1
 
-    r2 = "INSPECT_FAKE_000007"
+    r2 = "INSPECT_FAKE_0000007"
     assert insert(db, r2, finding="audit_confirmed") == 1
     assert acknowledge(db, r2, session=WRONG_SESSION) == 0
     assert receipt(db, r2) == (None,)
@@ -147,11 +147,11 @@ def test_atomic_and_failclosed(db):
     db.execute("DROP TRIGGER phase49_fixture_fail_audit")
     assert acknowledge(db, r2) == 1 and events(db, r2) == 1
 
-    r3 = "INSPECT_FAKE_000008"
+    r3 = "INSPECT_FAKE_0000008"
     assert insert(db, r3) == 1
     assert revoke(db) == 1
     assert acknowledge(db, r3) == 0
-    assert insert(db, "INSPECT_FAKE_000009") == 0
+    assert insert(db, "INSPECT_FAKE_0000009") == 0
     # Merely re-enabling with a NEW revision cannot resurrect original case.
     db.execute("UPDATE phase49_authority SET status='active' WHERE owner_scope_hmac=?",
                (SCOPE,))
