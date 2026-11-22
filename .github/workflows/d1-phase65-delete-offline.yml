@@ -1,0 +1,35 @@
+name: D1 Phase65 schedule deletion archive integrity (OFFLINE ONLY)
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'd1-staging/phase65/**'
+      - 'tests/check-d1-phase65-*'
+      - 'docs/D1_PHASE65_SCHEDULE_DELETE_ARCHIVE_OFFLINE.md'
+      - '.github/workflows/d1-phase65-delete-offline.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  fake-schedule-delete:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Phase65 single-fake-D1 immutable archive and delete regression
+        run: |
+          python3 -m py_compile d1-staging/phase65/fictional_schedule_delete.py tests/check-d1-phase65-schedule-delete-offline.py
+          python3 tests/check-d1-phase65-schedule-delete-offline.py
+      - name: Phase64-59 old attendance, Drive and finance regressions
+        run: |
+          python3 tests/check-d1-phase64-participation-visitor-offline.py
+          python3 tests/check-d1-phase63-drive-saga-offline.py
+          python3 tests/check-d1-phase62-schedule-receipt-offline.py
+          python3 tests/check-d1-phase61-approved-fence-privacy-offline.py
+          python3 tests/check-d1-phase60-money-crossguards-offline.py
+          python3 tests/check-d1-phase59-ledger-confirm-atomic-offline.py
+      - name: Retain 47 GAS_ONLY and existing ledger/withdrawal regression
+        run: |
+          node tests/check-d1-phase38-route-contract.cjs
+          node tests/check-stage-ledger-confirm-order-v1651.cjs
+          node tests/check-stage-withdraw-rejoin-v1653.cjs
