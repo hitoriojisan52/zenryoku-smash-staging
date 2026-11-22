@@ -1,3 +1,11 @@
+## 【第81工程・最終】メモリ内D1候補SELECT・重複日程検出・物理行順No-Go（2026/11/22）
+
+- **GitHub確定**：第80最終main `9b98b5e157e5a2e8f57d953ccbd6976a2a5fabdf`、[Issue #388](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/388)／[実装PR #389](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/389)をCI 3/3成功後squash統合。検証main **`1cf9af03cc9739d2691259a756434ff83e439547`**。未統合保護PR #42/#96/#100/#102、親Issue #219/#227、公開範囲判断待ち #384は未変更。
+- **架空のみの新成果**：[新D1候補SELECT集](../d1-staging/phase81/practice-read-contract-offline.sql)、[完全架空メモリ内SQLite試験](../tests/check-d1-phase81-practice-select-offline.py)、[専用CI](../.github/workflows/d1-phase81-practice-select-offline.yml)、[現GASとの差分/未承認事項](D1_PHASE81_PRACTICE_SELECT_SCOPE_NO_GO.md)。候補スキーマの`practices`をメモリ内で構築し、`schedule.list`未公開含む当日以降、`attendance.mine`/`visitor.practices`公開かつ当日以降、`participant.list`公開かつ過去日含むSELECT結果と、重複日程READ ONLY検出を確認。`visitor.mine`は元Sheet物理行順をD1テーブルで再現できる証拠がないため**SQL候補未提供/No-Go**。
+- **PR #389最終head `9814794955aee2ce1fd9d9e8be0be4edb009fa2c` のCI 3/3 completed/success**：[Phase81 #45032607861](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45032607861)（Phase80/79/78、Phase77〜74、47 GAS_ONLY、会計確定順/退会含む）、[D1 schema #45032607802](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45032607802)、[開発継続 #45032607805](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45032607805)。**main Pages・実Cloudflare D1/Worker/GAS/Drive/LINE/LIFF/実機の第81成果は未確認・未操作**。SQLiteの`EXPLAIN`は実Cloudflareの性能を証明しない。
+- **既存仕様とNo-Go**：`visitor.mine`の元Sheet物理行順とD1での並び順、同日複数日程／新D1の制約追加は判断未確定。現GASの`scheduleRows_`と`practices_`の破損日程処理差は保留し無断補正しない。`enabled=false`を会員の一覧から除く案は[Issue #384](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/384)のユーザー判断待ち。旧Sheets/Form→D1移行0、現47 API `GAS_ONLY`、元2実D1/業務Worker/GAS/Google Drive/LINE/LIFF・実会員/管理者/開始残高・Secrets/本番変更なし。
+- **次**：安全な範囲で現在の`visitor.mine`の並び・受付対象の区分を元GAS UIと照合し、日程の新規作成時に順序を決定する設計案（物理行の移行ではない）を比較。UI/データ/権限が変わる案はユーザー判断を要する。実業務接続・公開/本番反映は別事前承認。同チャットで継続。
+
 ## 【第81工程・実装checkpoint／CI未確認】日程SELECT候補・同日重複検知・過去順序No-Go（2026/11/22）
 
 - **基準**：第80最終main `9b98b5e157e5a2e8f57d953ccbd6976a2a5fabdf`、[Issue #388](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/388)、branch `test/d1-phase81-practice-select-contract-20261122`。第80 Issue #385 closed、仕様判断Issue #384と保護PR #42/#96/#100/#102、親Issues #219/#227を維持。
