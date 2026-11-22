@@ -134,6 +134,9 @@ def route_policy_matrix(path):
             data = {}
             if op == "ledger.change":
                 data = {"action":"confirm"}
+            elif op == "member.manage.withdraw":
+                data = {"memberId":M,"confirmMemberId":M,
+                        "operationId":"00000000-0000-4000-8000-000000000058"}
             elif op == "visitor.modify":
                 data = {"requestId":VISITOR,"action":"edit","expectedVersion":2}
             elif op == "attendance.submit":
@@ -208,6 +211,23 @@ def identity_and_dynamic_constraints(path):
     db.execute("UPDATE p58_guest SET revoked=0,practice_enabled=0")
     refused(lambda: authorize_snapshot(db,"match.guest.get",guest_token=GUEST_TOKEN),
             "disabled practice guest read")
+    # Withdrawal permission depends on the target and confirmation, not admin alone.
+    withdraw={"memberId":M,"confirmMemberId":M,
+              "operationId":"00000000-0000-4000-8000-000000000058"}
+    assert authorize_snapshot(db,"member.manage.withdraw",
+            **server_identity(A,ADMIN_SESSION,payload=withdraw,withdraw_gate=True))["allowed"]
+    for bad in (
+       dict(withdraw,confirmMemberId=D),
+       dict(withdraw,memberId=A,confirmMemberId=A),
+       dict(withdraw,memberId=B,confirmMemberId=B),
+       dict(withdraw,operationId="not-a-v4-uuid"),
+    ):
+        refused(lambda v=bad: authorize_snapshot(db,"member.manage.withdraw",
+            **server_identity(A,ADMIN_SESSION,payload=v,withdraw_gate=True)),
+            "withdrawal target or operation ID invalid")
+    refused(lambda: authorize_snapshot(db,"member.manage.withdraw",
+            **server_identity(D,DUTY_SESSION,payload=withdraw,withdraw_gate=True)),
+            "duty cannot withdraw members")
     # Own attendance never trusts a client-supplied member/category/lock.
     own=dict(operationId="OP-58-ATTEND",practiceId=PRACTICE,attending=True,memo="")
     assert authorize_snapshot(db,"attendance.submit",
