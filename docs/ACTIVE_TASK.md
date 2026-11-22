@@ -1,3 +1,10 @@
+## 【第53工程・実native主要CAS合格／復元SQL失敗を切り分け中】2026/11/22
+
+- **5回目実環境結果**：[Actions #45000664415](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45000664415) で完全独立の新D1において **ACK8並列1勝7敗、ACK監査トリガー失敗rollback、native batch失敗rollback、降格/セッション失効/最終管理者保護/物理退会と証跡保持がPASS**。ただし`IMPORT_RESTORE_INTO_OWN_D1`で失敗し、**復元一致および第53工程全体は未合格**。
+- **安全・cleanup**：固定fixture Worker無効化（公開HTTP503・Secrets0・D1 binding0）、新規一時D1 native/restoreの**2件とも所有者照合後削除**、元2 D1のみ残存のGitHubログを確認。既存業務Worker/GAS/Pages/LINE/LIFFと本番を変更せず、旧Sheets/Form移行0、47 API GAS_ONLY。
+- **切り分け**：`fix/d1-phase53-restore-import-error-20261122`で、Wrangler SQL importエラーを分類・秘匿情報削除した短いログだけ取得する。復元SQL本文、実会員/実残高/LINE情報やSecretをログ出力しない。PR CI合格後にのみ検証用mainへ統合し、新しいrunID・新しいD1だけで再検証。失敗時には毎回Worker無効化とD1削除/旧DB検証を優先する。
+- **承認範囲**：[Issue #296](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/296)の独立架空D1・backup/restore・cleanupのみ。実LINE OIDC、実管理者/残高、既存47 API切替・本番は禁止。親 #219/#227 open、保護PR #42/#96/#100/#102はそのまま。
+
 ## 【第53工程・native ACK/監査/batch部分成功、role/退会判定修正中】2026/11/22
 
 - **実native4回目：[Actions #45000377178](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45000377178)**。runID一時D1上で4ケース作成、**8並列ACKは1成功7拒否**、監査イベント障害時rollback、D1 native batch中間エラーrollbackはいずれもPASS。その後のrole/withdraw領域でHTTP409となり**全体workflowはfailure**。前3回の失敗記録・根因は下の第53工程チェックポイント参照。
