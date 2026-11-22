@@ -1,3 +1,11 @@
+## 【第58工程・作業中】現行47 APIの本人/会員/当番/管理者/所有者・ゲスト認可を架空DBで再検証（2026/11/22）
+
+- **開始状態**：main `80d47d7b0f479347e9792086f834a0d947295508`、直近main Pages #45004019685 success。SESSION_HANDOFF §210、親Issue #219/#227 open、判断待ち #318（退会の仮名HMAC保管）/#319（fence一般会員意味）、未統合PR #42/#96/#100/#102は保護。[小Issue #320](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/320)、作業ブランチ `test/d1-phase58-47-operation-access-matrix-offline-20261122`。
+- **GitHub一次情報照合**：`cloudflare-worker/worker.js`の47 ROUTES、`gas-staging/コード.gs`のmember_/dispatch_/requireDuty_/attendance/visitor/ledger/match、`gas-staging/AccessAndGuestV160.gs`のmember.apply/status/member.manage/share、旧仕様・試験の範囲を確認。仮の機能分類：事前LINE本人確認2、ゲストcapability1、有効会員以上14、当番・管理者20、管理者限定9、検証専用例外1＝47。既存ステージ専用 `stage.selfRole` は将来一般D1 APIでは許可しない候補。
+- **OFFLINE・未適用の差分**：[単一一時SQLite権限試験アダプター](../d1-staging/phase58/fictional_access_matrix.py)、[47路線・所有者/ロック/操作ID回帰](../tests/check-d1-phase58-operation-permission-offline.py)、[PR専用CI](../.github/workflows/d1-phase58-operation-permissions-offline.yml)、[具体的仕様差とNo-Go](D1_PHASE58_47_OPERATION_PERMISSIONS_OFFLINE_PREFLIGHT.md)。adminは有効本人、当番は有効team+membership、一般会員は自分の出欠/ビジター登録・修正のみ、ゲストは専用capability、ledger.unlockはadmin限定、match.getの一般会員は内部履歴を秘匿。認証済subject・session/epoch/CSRFの仮想照合を同じSQLiteトランザクションで架空監査・書込に結合。並列8件は1件のみ架空更新/7件読取結果再現、監査書込障害rollback、別対象の操作ID再利用拒否を試験する。
+- **境界**：**現行47 APIはGAS_ONLY**のまま。実LINE/OIDC/Cookie/CSRF/実管理者/実opening額・日付、業務API切替、実native D1/本番への適用、旧Sheets/Form→D1移行は禁止/別承認。Phase51/55/57候補のstatus意味・HMAC保持案 #318/#319も未採用。今回の`p58_`は完全架空fixtureであり最終schemaでも実APIでもない。
+- **現在**：候補コード・テスト・設計文書を作業ブランチにGitHub保存済み。PR/CI/Pagesはまだ第58工程としての成功を確認していないため、完了扱いしない。次：PR→専用CI/旧会計/退会/試合/47 GAS_ONLY回帰→合格時だけ検証main統合→配信別確認→§211を更新。
+
 ## 【第57工程・最終】一般会員のセッション資格と管理者fenceの意味差・架空比較成功（2026/11/22）
 
 - **検証main統合**：[PR #316](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/316) をsquash `212ba8d90e76803a4e5b3600e3e59e8832260937`。起点main `75c724d8b824aaa551960e2363b720f17ac49996`、[Issue #315](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/315)。親 #219/#227 open、未統合PR #42/#96/#100/#102不変更。第56成果は§209と本書旧節に保存済み。
