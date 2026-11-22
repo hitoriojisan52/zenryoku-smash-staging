@@ -289,17 +289,28 @@ async function exercise(origin,key,token,id,c,dir,dbCfg){
     const r=await hit(origin,key,'/p53/state');
     assert.equal(r.status,200);return r.data;
   };
-  assert.equal((await hit(origin,'incorrect-secret','/p53/owner')).status,404);
+  const unauth=await hit(origin,'incorrect-secret','/p53/owner');
+  console.log('PHASE53_DIAG_UNAUTH_HTTP: '+unauth.status);
+  assert.equal(unauth.status,404);
   const owner=await hit(origin,key,'/p53/owner');
+  console.log('PHASE53_DIAG_OWNER_HTTP: '+owner.status);
   assert.equal(owner.status,200);
   assert.equal(owner.data?.marker,MARKER);
   assert.equal(owner.data?.runId,c.run);
   const post=(route,body)=>hit(origin,key,route,'POST',body);
   for(const suffix of ['A01','B01','C01','D01']){
-    assert.equal((await post('/p53/inspect',ref(suffix))).status,200);
+    const inspection=await post('/p53/inspect',ref(suffix));
+    console.log('PHASE53_DIAG_INSPECTION_'+suffix+': '+inspection.status+' '+
+      (inspection.data?.step||'ok')+'/'+(inspection.data?.reason||'none'));
+    assert.equal(inspection.status,200);
   }
-  assert.equal((await post('/p53/inspect',ref('A01'))).status,409);
+  const duplicate=await post('/p53/inspect',ref('A01'));
+  console.log('PHASE53_DIAG_DUPLICATE_INSPECTION: '+duplicate.status);
+  assert.equal(duplicate.status,409);
   const result=await Promise.all(Array.from({length:8},()=>post('/p53/ack',ref('A01'))));
+  console.log('PHASE53_DIAG_ACK_PARALLEL_STATUS: '+result.map(x=>x.status).sort().join(','));
+  for(const x of result.filter(x=>x.status!==200&&x.status!==409))
+    console.log('PHASE53_DIAG_ACK_ERROR: '+(x.data?.step||'unknown')+'/'+(x.data?.reason||'unknown'));
   assert.equal(result.filter(x=>x.status===200).length,1,'ACK_WINNER_NOT_ONE');
   assert.equal(result.filter(x=>x.status===409).length,7,'ACK_LOSERS_NOT_SEVEN');
   assert.equal((await post('/p53/ack',ref('A01'))).status,409);
@@ -435,8 +446,13 @@ async function run(e=process.env){
     summary('Native Phase53 disposable D1: BFF-free fixture Worker D1.batch ACK 8 parallel winner=1, audit and batch rollback, role/withdrawal/session CAS PASS');
     summary('Native Phase53 export into independent restore D1: exact rows/triggers parity PASS; SHA256 '+digest);
     passed=true;stage='PASS';
-  }catch{
+  }catch(e){
     console.log('PHASE53_NATIVE_FAIL_CLOSED_STAGE: '+stage);
+    if(e?.code==='ERR_ASSERTION'){
+      const safe=String(e.message||'').replace(/\b[a-f0-9]{64}\b/gi,'<HASH>')
+        .replace(/\b[A-Za-z0-9_-]{43}\b/g,'<TOKEN>').slice(0,240);
+      console.log('PHASE53_DIAG_ASSERTION: '+safe.replace(/\s+/g,' '));
+    }else console.log('PHASE53_DIAG_ERROR_CLASS: '+String(e?.name||'error'));
     throw Error('PHASE53_NATIVE_FAILURE_AT_'+stage);
   }finally{
     // Disable the ONLY pre-created dedicated fixture Worker and remove secret
