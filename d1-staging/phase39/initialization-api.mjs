@@ -23,7 +23,7 @@ async function lineVerified(token, channel, fetchImpl) {
   const body = new URLSearchParams({id_token:token,client_id:channel});
   const reply = await fetchImpl('https://api.line.me/oauth2/v2.1/verify', {
     method:'POST', headers:{'content-type':'application/x-www-form-urlencoded'},
-    body, redirect:'error'
+    body, redirect:'manual'
   });
   if (!reply.ok) throw authError();
   return reply.json();
