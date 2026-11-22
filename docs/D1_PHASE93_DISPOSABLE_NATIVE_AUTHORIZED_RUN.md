@@ -43,3 +43,11 @@ GitHubの実行run ID・`offline`/Cloudflare REST D1` / native Worker` / Cron発
 - Pages成功＝新アプリPagesの配信でありD1/Worker/GAS/LINE/実機/本番E2Eを意味しない
 
 **元2実D1、業務Worker/GAS、Google Drive、LINE/LIFF、既存Secrets/URL/ID、実本人・初期管理者/初期残高/実会計、本番の変更は今回0件のまま維持**。全47業務APIは引き続き`GAS_ONLY`。旧Sheets/Formからのデータ移行は引き続き禁止。未統合保護PR #42/#96/#100/#102、親Issues #219/#227に手を触れない。
+
+## 5. 新規Workerだけで使うnative `scheduled()`候補（オフライン／未配備）
+
+[新規・破棄可能Worker専用のES Module候補](../d1-staging/phase93/new-disposable-cron-worker.mjs) は独立の `P93_EPHEMERAL_DB` binding（名称一致）を要求し、`fetch` は常時503 `fixture_disabled` で、HTTP/LINE/LIFF/実管理者への公開ルートは**ゼロ**。真のCloudflare `scheduled(event,env,ctx)` からのみ `ctx.waitUntil` で予定登録を試す設計で、JST基準日時（Cloudflare `event.scheduledTime`）を計算し、未開催・自動窓内・未確定の`SYN-P93-`だけをnative `D1Database.batch()`へ渡す。書込は CAS／練習収支／監査／guard解除が1件のbatchで、監査制約違反では公開変更をrollbackする狙い。
+
+架空D1に残す heartbeat（`SYN-P93-CRON-HEARTBEAT-`）を後日READ ONLY照合すれば、HTTP模擬呼出でなく**本当のCronが発火したこと**を区別できる。ただし今は[完全架空のNodeテスト](../tests/check-d1-phase93-cron-native-offline.mjs)で関数構造・日時・`batch`呼出・拒否状態を確認するのみで、Cloudflareでの実Cron実行、実DB binding、ランタイムのトランザクション保証は**一切未検証**。
+
+実デプロイには新規・実行ID付きのWorker名、専用Run-ID D1 binding、期間限定Cron、失効後削除、残留Worker/Secrets 0件の実証が必須。現行の固定Phase45専用Workerを上書きしてこの条件を満たしたと宣言することは禁止。**新規Worker作成・削除の権限がない場合、native/Cronの実測はNo-Goとして停止**する。
