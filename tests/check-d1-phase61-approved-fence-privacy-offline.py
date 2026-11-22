@@ -290,11 +290,11 @@ def test_completed_withdraw_and_new_id(path):
     rejects(lambda: add_person(db,VICTIM,SUBS[VICTIM],0,SCOPES[VICTIM]),
             "historical ID cannot be reused")
     new_id="M-F61-NEW"
-    add_person(db,new_id,SUBS[VICTIM],0,"a"*64)
+    add_person(db,new_id,SUBS[VICTIM],0,"9"*64)
     new_session_hash="q"*64
     db.execute("""INSERT INTO p51_bff_session(session_hash,cookie_hash,member_id,owner_scope_hmac,
         browser_hash,csrf_hash,authority_revision,expires_at) VALUES(?,?,?,?,?,?,?,?)""",
-       (new_session_hash,"Q"*64,new_id,"a"*64,"8"*64,"9"*64,1,100000))
+       (new_session_hash,"Q"*64,new_id,"9"*64,"8"*64,"9"*64,1,100000))
     assert eligible(db,new_id,(new_session_hash,"Q"*64),"member")
     assert not eligible(db,VICTIM,old,"member")
     assert db.execute("SELECT count(*) FROM withdrawal_history WHERE member_id=?",
