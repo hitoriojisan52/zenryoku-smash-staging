@@ -1,0 +1,83 @@
+name: D1 Phase53 run-ID isolated native authority CAS and restore
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'd1-staging/phase53/**'
+      - 'scripts/d1-phase53-disposable-native.cjs'
+      - '.github/workflows/d1-phase53-disposable-native.yml'
+      - 'docs/D1_PHASE53_DISPOSABLE_NATIVE_APPROVED_PREFLIGHT.md'
+  push:
+    branches: [main]
+    paths:
+      - 'd1-staging/phase53/**'
+      - 'scripts/d1-phase53-disposable-native.cjs'
+      - '.github/workflows/d1-phase53-disposable-native.yml'
+permissions:
+  contents: read
+concurrency:
+  group: d1-phase41-single-disposable-native
+  cancel-in-progress: false
+jobs:
+  offline-safety:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Hard fail-closed self-test, no Cloudflare credentials
+        run: |
+          node --check scripts/d1-phase53-disposable-native.cjs
+          node --check d1-staging/phase53/disposable-native-audit-worker.mjs
+          node scripts/d1-phase53-disposable-native.cjs self-test
+      - name: Phase52/51/50/49/48/47/46/41/44/45 and GAS_ONLY rollback regressions
+        run: |
+          node tests/check-d1-phase52-integrated-bff-sqlite-offline.mjs
+          python3 tests/check-d1-phase51-single-db-offline.py
+          node tests/check-d1-phase50-bff-audit-offline.mjs
+          python3 tests/check-d1-phase49-audit-atomic-sqlite.py
+          node tests/check-d1-phase48-manual-audit-offline.mjs
+          node tests/check-d1-phase47-session-rebind.mjs
+          python3 tests/check-d1-phase47-server-registry-sqlite.py
+          node tests/check-d1-phase46-unknown-result.mjs
+          node tests/check-d1-phase41-result-lookup.mjs
+          node tests/check-d1-phase44-oidc-nonce-session.mjs
+          node tests/check-d1-phase45-same-origin.mjs
+          python3 tests/check-d1-phase45-atomic-sqlite.py
+          node tests/check-d1-phase38-route-contract.cjs
+          node tests/check-stage-ledger-confirm-order-v1651.cjs
+          node tests/check-stage-withdraw-rejoin-v1653.cjs
+          node tests/check-stage-match-create-v1639a.cjs
+  native-run-id-disposable:
+    needs: offline-safety
+    if: github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: d1-staging
+    env:
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.D1_STAGE_ACCOUNT_ID }}
+      D1_STAGE_ACCOUNT_ID: ${{ vars.D1_STAGE_ACCOUNT_ID }}
+      D1_STAGE_DATABASE_ID: ${{ vars.D1_STAGE_DATABASE_ID }}
+      D1_STAGE_API_TOKEN: ${{ secrets.D1_STAGE_API_TOKEN }}
+      D1_PHASE45_SCOPED_WORKER_TOKEN: ${{ secrets.D1_PHASE45_SCOPED_WORKER_TOKEN }}
+      D1_PHASE45_FIXED_WORKER_ENABLED: ${{ vars.D1_PHASE45_FIXED_WORKER_ENABLED }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Existing scoped Worker and staging-only credentials opt-in gate
+        id: gate
+        shell: bash
+        run: |
+          if [[ "$D1_PHASE45_FIXED_WORKER_ENABLED" != "true" || -z "$D1_STAGE_ACCOUNT_ID" || -z "$D1_STAGE_DATABASE_ID" || -z "$D1_STAGE_API_TOKEN" || -z "$D1_PHASE45_SCOPED_WORKER_TOKEN" ]]; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "PHASE53_NATIVE_NOT_RUN: missing scoped opt-in/credentials; no Cloudflare writes" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Real disposable run-ID D1 native CAS, backup restore, scope cleanup
+        if: steps.gate.outputs.ready == 'true'
+        run: node scripts/d1-phase53-disposable-native.cjs run
