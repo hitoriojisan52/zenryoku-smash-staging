@@ -1,0 +1,42 @@
+name: D1 Phase57 member/admin fence semantics (OFFLINE ONLY)
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'tests/check-d1-phase57-*'
+      - 'docs/D1_PHASE57_ROLE_FENCE_GENERAL_MEMBER_OFFLINE_PREFLIGHT.md'
+      - '.github/workflows/d1-phase57-role-fence-offline.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  role-scope-only:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Phase57 historical and proposed role semantics in two empty SQLite FILEs
+        run: |
+          python3 -m py_compile tests/check-d1-phase57-role-fence-split-offline.py
+          python3 tests/check-d1-phase57-role-fence-split-offline.py
+      - name: Earlier Phase56/55/54/53/52/51 authority and withdrawal regressions
+        run: |
+          python3 tests/check-d1-phase56-withdrawal-review-offline.py
+          python3 tests/check-d1-phase55-registration-withdrawal-offline.py
+          python3 tests/check-d1-phase54-session-identity-guards-offline.py
+          node tests/check-d1-phase53-trigger-returning-offline.mjs
+          node tests/check-d1-phase52-integrated-bff-sqlite-offline.mjs
+          python3 tests/check-d1-phase51-single-db-offline.py
+          node tests/check-d1-phase50-bff-audit-offline.mjs
+          python3 tests/check-d1-phase49-audit-atomic-sqlite.py
+      - name: Unchanged 47 GAS_ONLY, ledger order, withdrawal and match regressions
+        run: |
+          node tests/check-d1-phase38-route-contract.cjs
+          python3 tests/check-d1-phase38-app-native-sqlite.py
+          node tests/check-stage-member-kana-approval-v1657b.cjs
+          node tests/check-stage-withdraw-rejoin-v1653.cjs
+          node tests/check-stage-ledger-confirm-order-v1651.cjs
+          node tests/check-stage-match-create-v1639a.cjs
