@@ -140,6 +140,20 @@ def safe_checks(path):
     assert ack(db) == 1
     assert ack(db) == 0
     assert receipt(db, base) == (1000,) and event_count(db, base) == 1
+    rejects(lambda: db.execute(
+        "DELETE FROM p51_inspection_event WHERE inspection_ref=?", (base,)
+    ), "immutable acknowledgement event delete")
+    rejects(lambda: db.execute(
+        "UPDATE p51_inspection_event SET created_at=123 WHERE inspection_ref=?",
+        (base,)
+    ), "immutable acknowledgement event rewrite")
+    rejects(lambda: db.execute(
+        "UPDATE p51_inspection SET finding='unresolved' WHERE inspection_ref=?",
+        (base,)
+    ), "immutable receipt evidence rewrite")
+    rejects(lambda: db.execute(
+        "DELETE FROM p51_inspection WHERE inspection_ref=?", (base,)
+    ), "immutable inspection record delete")
     # There must be no business mutation, operationId issuance, or value copy.
     assert db.execute("SELECT count(*) FROM ledger_rows").fetchone()[0] == 0
     assert db.execute("SELECT count(*) FROM operation_audit").fetchone()[0] == 0
@@ -170,6 +184,21 @@ def revoke_and_role_checks(path):
     fixture(db)
     ref = "INSPECT_FAKE_PHASE51_000004"
     assert insert(db, ref) == 1
+    rejects(lambda: db.execute(
+        """INSERT OR REPLACE INTO members
+        (member_id,display_name,line_user_id,active,is_admin)
+        VALUES(?,?,?,?,?)""", (M1, "架空上書き", "U" + "a" * 32, 0, 0)
+    ), "OR REPLACE bypass of last-admin/epoch triggers")
+    rejects(lambda: db.execute(
+        "INSERT OR REPLACE INTO p51_authority_fence VALUES(?,?,?,?,?)",
+        (M1, SCOPE, OTHER_BINDING, 1, "active")
+    ), "OR REPLACE fence tombstone reset")
+    rejects(lambda: db.execute(
+        """INSERT OR REPLACE INTO p51_bff_session
+        (session_hash,member_id,owner_scope_hmac,browser_hash,csrf_hash,
+         authority_revision,expires_at) VALUES(?,?,?,?,?,?,?)""",
+        (SESSION, M2, OTHER_SCOPE, BROWSER, CSRF, 1, 2000)
+    ), "OR REPLACE session rebind")
     db.execute("UPDATE members SET display_name=? WHERE member_id=?",
                ("架空修正", M1))
     assert authority(db) == (1, "active")  # non-privilege UI edit
@@ -216,6 +245,9 @@ def revoke_and_role_checks(path):
         "SELECT count(*) FROM p51_authority_event WHERE member_id=?", (M1,)
     ).fetchone()[0] == 1
     rejects(lambda: db.execute(
+        "DELETE FROM p51_authority_event WHERE member_id=?", (M1,)
+    ), "immutable authority event deletion")
+    rejects(lambda: db.execute(
         "UPDATE p51_bff_session SET revoked_at=NULL WHERE session_hash=?",
         (SESSION,)
     ), "revoked session resurrection")
@@ -232,6 +264,22 @@ def withdrawal_checks(path):
     fixture(db)
     ref = "INSPECT_FAKE_PHASE51_000007"
     assert insert(db, ref) == 1
+    db.execute("""
+        CREATE TRIGGER p51_fixture_fail_withdraw_audit
+        BEFORE INSERT ON p51_authority_event
+        BEGIN SELECT RAISE(ABORT,'fake_withdraw_audit_failure'); END
+    """)
+    rejects(lambda: db.execute(
+        "DELETE FROM members WHERE member_id=?", (M1,)
+    ), "withdrawal audit failure")
+    assert db.execute(
+        "SELECT count(*) FROM members WHERE member_id=?", (M1,)
+    ).fetchone()[0] == 1
+    assert authority(db) == (1, "active")
+    assert db.execute(
+        "SELECT revoked_at FROM p51_bff_session WHERE session_hash=?", (SESSION,)
+    ).fetchone() == (None,)
+    db.execute("DROP TRIGGER p51_fixture_fail_withdraw_audit")
     db.execute("DELETE FROM members WHERE member_id=?", (M1,))
     assert db.execute(
         "SELECT count(*) FROM members WHERE member_id=?", (M1,)
