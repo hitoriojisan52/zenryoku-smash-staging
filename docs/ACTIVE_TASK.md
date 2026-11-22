@@ -1,3 +1,10 @@
+## 【第78工程・実装checkpoint／PR CI待ち】新アプリ実接続Ready/No-Go証拠台帳（2026/11/22）
+
+- **起点・作業状態**：検証main `c5cde11cca50f51fc1191f1fa61a62b41da13e92`、[Issue #378](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/378)、branch `feat/d1-phase78-readiness-evidence-matrix-20261122`。第76/77工程PR #373/#374/#376/#377は架空範囲のみ完了。親 #219/#227・未統合PR #42/#96/#100/#102不変更。
+- **GitHub実装保存済み・CI未確認**：[準備状況証拠JSON](../d1-staging/phase78/readiness-evidence.json)、[READ ONLYオフライン点検](../scripts/d1-phase78-readiness-report.cjs)、[47 API/危険なGo昇格・承認偽装の回帰](../tests/check-d1-phase78-readiness-no-go.cjs)、[専用CI](../.github/workflows/d1-phase78-readiness-offline.yml)、[実運用差分・承認判断表](D1_PHASE78_READINESS_GAP_AND_APPROVAL_MATRIX.md)。これらはリポジトリ内のソース/過去記録だけを読む。Phase77〜59、現会計確定順と退会を既存回帰で保護。
+- **判明した重要な差**：第42実LINE ID token照合、第45独立Cloudflare D1 native/backup/cleanupは**過去の限定実環境試験**。第44のOIDC nonce/PKCE/同一origin BFF、第39実初期管理者/opening、Phase76/77独立監査/外部WORMは**候補・架空または未承認**。47業務APIは現ソース契約で全件 `GAS_ONLY` /未承認。PR/CI成功は実稼働の証明にはならない。
+- **禁止継続**：旧Sheets/Form→D1移行0、元2実D1/業務Worker/GAS/実Google Drive/LINE/LIFF/実本人/admin/残高・本番/実Secrets変更なし。復旧/claim解除/二重POST/証拠削除/PII閲覧はNo-Go。確定 #341=A/#333=A/#318=B/#319=A維持。次はPR/CI確認→必要なら安全修正→検証main統合→引継ぎ第232節に実結果記録。チャット切替なし。
+
 ## 【第77工程・統合済み】架空第5アンカー・鍵epochで同時旧復元を検知するNo-Go（2026/11/22）
 
 - **GitHub確定**：第76最終main `624ae74731b6b0477a626155a58101eae2879f7c`起点。[Issue #375](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/375)／[PR #376](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/376)をCI 3/3 success後にsquash統合、検証用main **`67645bf44af773670301e3fda3b157375d6691d5`**。第76 Issue #372 closed、保護PR #42/#96/#100/#102と親Issue #219/#227、確定 #341=A/#333=A/#318=B/#319=Aを維持。
