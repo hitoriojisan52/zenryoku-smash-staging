@@ -1,3 +1,12 @@
+## 【第48工程・最終確定】架空手動監査復旧UI／オフライン回帰・検証main統合（2026/11/22）
+
+- **コード確定**：[PR #283](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/283) squash統合、検証main a29464ed18855a711606460cb42d12df7780fae9、最終PR head 980bc6c436f1cb051757573232b978cdf0c09042。[子Issue #282](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/282) closed、親 #219/#227 open。未統合PR #42/#96/#100/#102不変更。
+- **PR CI 4/4 success**：Phase48専用 [#44987601344](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44987601344) **completed/success**（新架空監査/画面、前Phase47/46/41/44/45、47 GAS_ONLY/収支確定順/退会/試合、全3テストstep成功）。[D1 schema #44987601217](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44987601217)、[spec #44987601363](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44987601363)、[continuity #44987601243](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44987601243) も completed/success。
+- **main配信・区分**：[Pages #44987645618](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44987645618) **completed/success**。同mainの [Workers Builds](https://github.com/hitoriojisan52/zenryoku-smash-staging/runs/137101745018) **completed/success**。ただし第48工程は既存業務Worker/GAS/Pages画面にimport/route追加しておらず、**機能の実配備・実画面実行ではない**。GAS第48工程配信は対象変更なし。Cloudflare native D1、第48工程実HTTP/Browser、実LINE/LIFF/実機/本番は**未実施**。
+- **安全な実装範囲**：[Phase48設計](D1_PHASE48_MANUAL_AUDIT_UI_OFFLINE_PREFLIGHT.md)・独立Node架空ゲートとUIモデル、元操作IDの明示READ ONLY監査1回、本人+現在権限epoch/CSRF、二重確認CAS、処理中非活性・4状態メッセージ・HTML escape。200整合だけ監査上確認、202/503/偽200は未確定、メタ確認記録を残しても業務ロック解除なし。実LIFFへの統合や別管理者への権限委譲は別途判断。
+- **不変更・No-Go**：旧Sheets/Form移行0、現47 API GAS_ONLY、元2D1/業務Worker/GAS/LINE/LIFF/本番・既存業務仕様不変更。実LINE OIDC nonce/PKCE、実admin、実opening日付・額、本番は各ユーザー事前承認。長期暗号化backup/鍵/RPO/RTO・手動監査の実D1原子台帳/実ブラウザー通信断は未完了。
+- **次工程**：独立D1向け監査メタCAS/手動判断の許認可・権限委譲ポリシー、実ブラウザー/BFFとの結合は別小タスクと承認ゲートで扱う。ユーザー追加操作なし。GitHub引き継ぎは§196も参照。
+
 ## 【第48工程・実装チェックポイント／CI判定前】手動監査復旧UI・独立架空モデル（2026/11/22）
 
 - **基準main** d274651aa0a7c7e5bd6774a24bc281b86248a3cb、§194、親Issue #219/#227。[子Issue #282](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/282)、作業ブランチ feat/d1-phase48-manual-audit-ui-offline-20261122。未統合PR #42/#96/#100/#102を不変更。
