@@ -1,3 +1,10 @@
+## 【第82工程・実装checkpoint／CI前】実ビジター画面順序と新D1 READ ONLY候補の分離（2026/11/22）
+
+- **起点**：main `f6579c31bc84c45286273f18e99a1c580c8554bf`、[Issue #391](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/391)、branch `test/d1-phase82-visitor-ui-order-contract-20261122`。未統合保護PR #42/#96/#100/#102、親Issues #219/#227とユーザー判断待ち #384不変更。
+- **GitHub保存済み・CI未確認**：[実UI visitor-approval.js を直接動かす並び/過去日回帰](../tests/check-d1-phase82-visitor-ui-order-offline.cjs)、[新規D1に旧行番号を移さない架空SELECT候補](../d1-staging/phase82/visitor-history-projection-SELECT-only.sql)、[メモリ内SQLite対象/同日重複/FK破損検査](../tests/check-d1-phase82-visitor-sql-order-offline.py)、[専用CI](../.github/workflows/d1-phase82-visitor-ui-order-offline.yml)、[仕様比較とNo-Go](D1_PHASE82_VISITOR_UI_ORDER_READONLY.md)。Phase81〜78、架空監査Phase77〜74、47 GAS_ONLY、会計確定順・退会回帰をCIで実施予定。
+- **重要な現ソース確認**：GASの`visitor.mine` raw配列はSheet日程行順だが、**現行`visitor-approval.js` UI は候補を自己ソート**し、当日以降昇順→過去日降順→開始時刻→ID順、過去の会計確定日を除外、申請行を補完。したがって**実画面表示順の再現に旧Sheet物理行番号の移行は不要**。ただしraw API配列順は同値未証明であり実D1切替No-Go。未公開日程の一般メンバー表示はIssue #384保留。
+- **禁止と次**：旧Sheets/Form→D1移送0、47 API `GAS_ONLY`、実2D1/業務Worker/GAS/Google Drive/LINE/LIFF/実管理者・残高/Secrets/本番変更なし。CI成功を待ち、PR→main統合→引継ぎ第236節/次の安全な工程を記録。チャット切替は必要時のみ。
+
 ## 【第81工程・最終】メモリ内D1候補SELECT・重複日程検出・物理行順No-Go（2026/11/22）
 
 - **GitHub確定**：第80最終main `9b98b5e157e5a2e8f57d953ccbd6976a2a5fabdf`、[Issue #388](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/388)／[実装PR #389](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/389)をCI 3/3成功後squash統合。検証main **`1cf9af03cc9739d2691259a756434ff83e439547`**。未統合保護PR #42/#96/#100/#102、親Issue #219/#227、公開範囲判断待ち #384は未変更。
