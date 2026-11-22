@@ -177,7 +177,7 @@ function cookieValue(setCookie){
   assert.match(one,/^__Host-zs_p45_(browser|session)=[A-Za-z0-9_-]{43}$/);
   return one;
 }
-async function exercise(origin,key,token,id){
+async function exercise(origin,key,token,id,dbName,dir,nativeCfg){
   const browser=H('phase45-real-native-fictional-browser'),nonce=H('phase45-fictional-nonce');
   const stateA=H('phase45-native-state-a'),stateB=H('phase45-native-state-b'),csrf=H('phase45-fixture-csrf');
   for(const state of [stateA,stateB]){
@@ -211,13 +211,17 @@ async function exercise(origin,key,token,id){
   // Failure 2: synthetic audit trigger abort in statement 3. Must also undo
   // prior completion UPDATE and new session INSERT, not only the audit.
   const trigger="CREATE TRIGGER p45_synthetic_audit_abort BEFORE INSERT ON p45_auth_audit WHEN NEW.event='completed' AND NEW.state_hash='"+stateB+"' BEGIN SELECT RAISE(ABORT,'fictional_audit_failure'); END";
-  await ownWrite(token,id,id,trigger);
+  const triggerFile=path.join(dir,'p45-audit-fault.sql');
+  fs.writeFileSync(triggerFile,trigger+';',{mode:0o600});
+  wrangler(['d1','execute',dbName,'--remote','--file',triggerFile,'--config',nativeCfg],token);
   const sessionB=H('phase45-fake-second-session');
   assert.equal((await complete(stateB,'nativeClaimB123456','nativeAuditFault123456',sessionB)).status,409);
   state=(await hit(origin,key,'/probe/state')).data;
   assert.equal(state.attempts.find(x=>x.state_hash===stateB).phase,'claimed');
   assert.equal(state.sessions.length,1);assert.equal(state.audit.length,3);
-  await ownWrite(token,id,id,'DROP TRIGGER p45_synthetic_audit_abort');
+  const dropFile=path.join(dir,'p45-drop-trigger.sql');
+  fs.writeFileSync(dropFile,'DROP TRIGGER p45_synthetic_audit_abort;',{mode:0o600});
+  wrangler(['d1','execute',dbName,'--remote','--file',dropFile,'--config',nativeCfg],token);
   assert.equal((await complete(stateB,'nativeClaimB123456','nativeSecondSafe123456',sessionB)).status,200);
   state=(await hit(origin,key,'/probe/state')).data;
   assert.equal(state.sessions.length,2);assert.equal(state.audit.length,4);
@@ -293,7 +297,7 @@ async function run(e=process.env){
     const deployed=await workerState(workerToken,cfg.worker);
     assert.equal(deployed.status,200);assert.ok(deployed.body.includes(MARKER),'WRONG_WORKER_SOURCE');
     stage='REAL_NATIVE_BATCH_AND_FICTIONAL_HTTP';
-    await exercise(origin,key,token,db);
+    await exercise(origin,key,token,db,cfg.db,dir,nativeCfg);
     const original=await snapshot(token,db);
     stage='EXPORT_BACKUP';
     const backup=path.join(dir,'p45-native-export.sql');
