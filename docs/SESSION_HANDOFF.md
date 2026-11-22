@@ -1802,6 +1802,15 @@
 - **架空のみの限界**：署名/実LINE交換/LINE Developers callback登録、D1原子的state CAS、secure cookie HTTP/BFF、github.io↔workers.dev cross-site、LIFF実機・携帯/ISP物理断は未実施。オフラインMapの単回消費やテスト上のnonceVerified:trueを実証の証拠に流用しない。**PR #263 のコード最終head f6d9a9ce61c9b19b1d15329fbd7f4f008bbe5b77 で Phase44 #44975673364、D1 schema #44975673298、継続性 #44975673395、仕様 #44975673339 が **4/4 completed/success**。初回 Phase44 #44975581968 は説明コメントへの静的検査で failure、コメント修正後再実行は success。** 検証mainへの統合/配信はこの記録段階で未確認。
 - **継続・No-Go**：旧Sheets/Form移行禁止、既存47 API GAS_ONLY、元2 D1/現業務Worker/GAS/本番/既存LIFF不変更、実管理者と実opening（日付/金額）未登録。第42実LINE実績・第43独立D1実績はそのまま保存。Issue #219/#227 open、未統合PR保護、暗号化長期バックアップ/RPO/RTO/権限は未確定。次はPR/CI確認→検証main（成功時）→Issue/ACTIVE_TASK最終証跡保存。
 
+## 185. 第45工程後続の承認範囲：固定Worker単体Editor権限（2026/11/22・作業中）
+
+- **ユーザー承認**：個人サークル「全力☆スマッシュ」の未稼働・架空検証を適度に自律実行してよい。前の選択肢A **事前作成Worker1件＋そのWorkerに限定したEditor Token**を承認。これをWorkers製品全体Admin、旧Sheets移行、現47 API D1切替、実LINE Web認証、実管理者・実残高登録、本番反映の承認に読み替えない。
+- **起点**：main `abf8381488814f32df074a26ded5aee715728eaf`。§184の実Cloudflare Worker GET 403 No-Go、REST batchのみ成功を保持。Issue #219/#227 Open、未統合PR #42/#96/#100/#102保護。
+- **作業ブランチ**：`feat/d1-phase45-precreated-worker-least-priv-20261122`。既存native試験 Runner `scripts/d1-phase45-isolated-native-bff.cjs` のWorker名を固定 `zenryoku-smash-p45-native-fixture-stage` に変更。Worker DELETE禁止、初回Sourceを安全なHello World / own-disabledに厳格制限。専用 `Editor` token `D1_PHASE45_SCOPED_WORKER_TOKEN`と `D1_PHASE45_FIXED_WORKER_ENABLED=true` がない場合はremote skip。元のPhase41 secret/変数・現業務Worker不変更。run-ID新D1×2のみ作成/削除。
+- **後片付け**：固定Workerは削除せず `d1-staging/phase45/precreated-disabled-worker.mjs` を戻し、ランダムな `P45_PROBE_KEY` をnull purge、Secrets 0確認、公開HTTP503 `fixture_disabled`、D1 binding・API/LINE routesなし。Cloudflare本実験はこの検証と新D1×2の削除後の元2D1不変まで確認して初めて成功。前回REST/第41nativeとは証拠を分離。
+- **必要なユーザー初期設定**：[詳細手順](D1_PHASE45_PRECREATED_WORKER_SETUP.md) でCloudflareに上記名の新規空Workerだけ作成、個別Worker Editor tokenを発行し、GitHub Environment `d1-staging` Secretに登録、実行変数trueへ設定。秘密値をチャットへ貼らない。**ユーザー完了報告があるまで実Cloudflare検証を成功と主張しない**。PR CIとmain統合は別途確認。
+- **保護対象**：既存2 D1、業務Worker/GAS/現LINE/LIFF、47 GAS_ONLY、収支確定順・本人/権限/監査/排他の旧業務仕様、旧Sheets/Form移送禁止、実admin/残高/本番は別承認。長期暗号化backup/RPO/RTO、実端末・真正OIDC nonceは未実証。
+
 ## 184. 第45工程後続の実native事前検査No-Go：一時Worker HTTP 403（2026/11/22・確定結果）
 
 - **入口とGitHub**：検証main `d601fe2826235fe36e585e5db559a19f232e4467`、[PR #267](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/267)で新規run-ID専用Worker/D1・native CAS・監査rollback・restore・架空HTTP Runnerをmainに保存。[PR #268](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/268)でHTTP数値診断のみ追加し、権限判定を緩めずmainに統合。PR #267最終オフライン6/6 success、#268最終オフライン/continuity 2/2 success。
