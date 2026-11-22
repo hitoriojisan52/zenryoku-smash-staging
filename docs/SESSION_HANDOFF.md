@@ -1802,6 +1802,16 @@
 - **架空のみの限界**：署名/実LINE交換/LINE Developers callback登録、D1原子的state CAS、secure cookie HTTP/BFF、github.io↔workers.dev cross-site、LIFF実機・携帯/ISP物理断は未実施。オフラインMapの単回消費やテスト上のnonceVerified:trueを実証の証拠に流用しない。**PR #263 のコード最終head f6d9a9ce61c9b19b1d15329fbd7f4f008bbe5b77 で Phase44 #44975673364、D1 schema #44975673298、継続性 #44975673395、仕様 #44975673339 が **4/4 completed/success**。初回 Phase44 #44975581968 は説明コメントへの静的検査で failure、コメント修正後再実行は success。** 検証mainへの統合/配信はこの記録段階で未確認。
 - **継続・No-Go**：旧Sheets/Form移行禁止、既存47 API GAS_ONLY、元2 D1/現業務Worker/GAS/本番/既存LIFF不変更、実管理者と実opening（日付/金額）未登録。第42実LINE実績・第43独立D1実績はそのまま保存。Issue #219/#227 open、未統合PR保護、暗号化長期バックアップ/RPO/RTO/権限は未確定。次はPR/CI確認→検証main（成功時）→Issue/ACTIVE_TASK最終証跡保存。
 
+## 234. 【第80工程・最終】日程一覧、参加受付、ビジター対象と過去履歴のGAS直接同値（2026/11/22）
+
+- **GitHub正本**：第79検証main `64044125c10314fc1f951574c34749fea28836cd` 起点、[Issue #385](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/385)、[PR #386](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/386)を検証main `f6cc5522b3dfae15175354f5d064f3b98896f4c1`へsquash統合。第79までの既存確定仕様を変更せず、未統合保護PR #42/#96/#100/#102、親Issue #219/#227、会員未公開日程の仕様判断待ちIssue #384も維持。
+- **現GAS実動作の確認**：`gas-staging/コード.gs`の`practices_`は**enabled=trueのみ**。これを利用する`attendanceMine_` / `visitorAvailablePractices_`は**当日以降のみ**date→startTime昇順。日程一覧`scheduleList_`は**enabled=falseも含む当日以降**（第79確認済）。`visitorMine_`の画面内日程候補/自分の申請一覧と`participantList_`の候補は**過去のenabled=true日程も含む**。本人のビジター申請表示は申請者IDで絞り、`visitorAdminList_`だけが追加role='admin'を要求。業務入口の`member_`は有効登録メンバーIDの1件照合と当番/管理者ロール確定を行う。
+- **保存候補と操作制御**：`attendanceSubmit_`と`visitorRequest_`が用いる`practice_`は未公開日程のIDをNOT_FOUNDにする。過去日、収支確定、試合作成などの書込拒否は一覧候補フィルタとは別であり、今回実書込はしない。`visitor.practices`には収支確定や試合ロックを受けた表示候補があり得るので、一覧表示を登録許可と誤認しない。 `practices_`単体は重複日程を事前拒否せず、`scheduleRows_`はID/日付重複SETUP、`practice_`は重複IDをNOT_FOUND。**破損データ時の差は調査記録だけで無断改修なし**。
+- **完全架空コード/回帰**：`d1-staging/phase80/practice-eligibility-fixture-only.mjs`は画面別の対象日程を純粋な架空rowに投影するのみ。`tests/check-d1-phase80-scope-parity-offline.cjs`は実GAS関数をNode VMで直接抽出して架空シート、架空会員、固定日付、架空収支状態/訪問者申請で実行し比較。公開/未公開、過去/未来、本人/退会/管理者、申請自己範囲、確定・対戦表ロック、重複ID/出欠、47 GAS_ONLYを判定。現Worker/LIFF/実GASや実D1へimport/アクセスしない。第79・第78・第77〜74、旧会計確定順/退会回帰を同CIで確認。
+- **CI 3/3 completed/success**：PR head `6c68fc37d363c5ad98783ad4b7972637d1d14b23`、[Phase80 #45032171230](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45032171230)、[D1 schema #45032171094](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45032171094)、[continuity #45032171091](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45032171091)。検証main Pages/実D1/業務Worker/GAS/Drive/LINE/LIFF/実機/本番はこの工程で動作確認していない。
+- **承認境界/次**：未公開日程を会員の日程一覧からも隠す変更はIssue #384でユーザー判断を要する。破損データ検出の統一・新D1制約/権限強化は保護される既存仕様に影響するか別途確認。旧Sheets/Form→D1移送0、既存47 API GAS_ONLY、実初期管理者・残高/Secrets/本番操作なし。新チャットへ切り替えず次の非接続候補へ継続可能。
+
+
 ## 233. 【第79工程・最終】日程GETの現GAS実コードと架空D1候補を直接比較（2026/11/22）
 
 - **正本・工程**：第78最終main `4726c80d3891d32d3aaae84c2fcf69047619f3f3`起点、Issue #381、[PR #382](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/382)を検証main `0bb5c4d098590e12311b15025ba1084794c531c9`へ統合。保護PR #42/#96/#100/#102・親Issue #219/#227、ユーザー承認 #341=A/#333=A/#318=B/#319=Aを維持。
