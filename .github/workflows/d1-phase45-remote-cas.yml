@@ -1,0 +1,59 @@
+name: D1 Phase45 NEW disposable D1 REST CAS probe
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'd1-staging/phase45/**'
+      - 'scripts/d1-phase45-remote-cas.cjs'
+      - '.github/workflows/d1-phase45-remote-cas.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'd1-staging/phase45/**'
+      - 'scripts/d1-phase45-remote-cas.cjs'
+      - '.github/workflows/d1-phase45-remote-cas.yml'
+permissions:
+  contents: read
+concurrency:
+  group: d1-phase41-single-disposable-native
+  cancel-in-progress: false
+jobs:
+  offline-guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify strict remote target guard without secrets or network
+        run: |
+          node --check scripts/d1-phase45-remote-cas.cjs
+          node scripts/d1-phase45-remote-cas.cjs self-test
+          node tests/check-d1-phase45-same-origin.mjs
+          python3 tests/check-d1-phase45-atomic-sqlite.py
+      - name: Verify original 47 GAS_ONLY and fictional OIDC contract
+        run: |
+          node tests/check-d1-phase44-oidc-nonce-session.mjs
+          node tests/check-d1-phase38-route-contract.cjs
+          node tests/check-stage-ledger-confirm-order-v1651.cjs
+          node tests/check-stage-withdraw-rejoin-v1653.cjs
+          node tests/check-stage-match-create-v1639a.cjs
+  isolated-real-rest:
+    needs: offline-guard
+    if: github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: d1-staging
+    env:
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.D1_STAGE_ACCOUNT_ID }}
+      D1_STAGE_ACCOUNT_ID: ${{ vars.D1_STAGE_ACCOUNT_ID }}
+      D1_STAGE_DATABASE_ID: ${{ vars.D1_STAGE_DATABASE_ID }}
+      D1_STAGE_API_TOKEN: ${{ secrets.D1_STAGE_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Real Cloudflare REST-batch only, new run-ID D1; verify and delete
+        run: node scripts/d1-phase45-remote-cas.cjs run
