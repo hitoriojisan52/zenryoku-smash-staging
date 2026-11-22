@@ -1,3 +1,11 @@
+## 【第82工程・最終】実ビジターUIの確定日程順と新D1配列順の区別（2026/11/22）
+
+- **GitHub確定**：第81最終main `f6579c31bc84c45286273f18e99a1c580c8554bf`、[Issue #391](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/391)／[PR #392](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/392)をCI 3/3 success後squash統合、検証main **`8b6c28991295b414b1bb8d5b4923966f565f388a`**。保護PR #42/#96/#100/#102、親Issue #219/#227、未公開日程の判断待ちIssue #384不変更。
+- **直接確認した実装事実**：GAS `visitorMine_` の`practices` raw配列は旧Sheet行順。一方、**現行`visitor-approval.js`の`optionsFor`は入力配列順と無関係に候補をUIでソート**し、当日以降は日付昇順／過去は日付降順／同日なら開始時刻→ID順。過去の会計確定日を候補から除外し、申請に日付があれば補完、日付欠損の削除済み履歴候補は推測せず未表示。第81の「Sheet物理行順をD1へ移さないと画面順が再現不能」は**実UI表示については解消**。ただし生API配列順の完全互換は未証明であり実移管No-Go。
+- **保存した架空検証**：[現UIコード直接偽DOMテスト](../tests/check-d1-phase82-visitor-ui-order-offline.cjs)、[D1候補SELECTのみ](../d1-staging/phase82/visitor-history-projection-SELECT-only.sql)、[メモリ内SQLite本人別抽出/日程衝突/FK削除保護テスト](../tests/check-d1-phase82-visitor-sql-order-offline.py)、[専用CI](../.github/workflows/d1-phase82-visitor-ui-order-offline.yml)、[現仕様差分と設計選択肢](D1_PHASE82_VISITOR_UI_ORDER_READONLY.md)。既存UI/GAS/実業務Workerの配信コードは変更せず。
+- **最終PR head `ccb3f0b99d61d2fe15f27ff8e0198216f2a43177` のCI 3/3 completed/success**：[Phase82専用 #45033515563](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45033515563)（Phase81〜78、Phase77〜74、47 GAS_ONLY、会計確定順/退会を含む）、[D1 schema #45033515018](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45033515018)、[continuity #45033515020](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45033515020)。**第82 main Pages、実D1/業務Worker/GAS/Drive/LINE/LIFF/実機/本番は未確認・未変更**。オフラインCIの成功は実サービスの配備検証ではない。
+- **No-Go/次**：旧Sheets/Form→D1移送0、47 API `GAS_ONLY`、元2実D1/業務Worker/GAS/Drive/LINE/LIFF・実利用者/初期管理者・開始残高・Secrets・本番不変更。`visitor.mine`のraw API順保証、日付欠損の削除済み申請履歴、旧GASが許容しない同日複数新日程・削除時FKとアーカイブの原子性はユーザー判断/実環境証拠が必要。まず**画面からの新規日程と申請・削除の業務仕様をREAD ONLYで対照し、データ欠損防止のオフライン契約テスト**を優先。未公開日程の一般会員への表示を変えるならIssue #384で別途判断。同じチャットで開発継続。
+
 ## 【第82工程・実装checkpoint／CI前】実ビジター画面順序と新D1 READ ONLY候補の分離（2026/11/22）
 
 - **起点**：main `f6579c31bc84c45286273f18e99a1c580c8554bf`、[Issue #391](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/391)、branch `test/d1-phase82-visitor-ui-order-contract-20261122`。未統合保護PR #42/#96/#100/#102、親Issues #219/#227とユーザー判断待ち #384不変更。
