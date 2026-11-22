@@ -1,0 +1,40 @@
+name: D1 Phase44 OIDC nonce and browser-session candidate (OFFLINE)
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'd1-staging/phase44/**'
+      - 'tests/check-d1-phase44-oidc-nonce-session.mjs'
+      - '.github/workflows/d1-phase44-oidc-nonce-offline.yml'
+      - 'docs/D1_PHASE44_OIDC_NONCE_SESSION_PREFLIGHT.md'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  fictional-auth-only:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Syntax and isolated Phase44 negative/positive security matrix
+        run: |
+          node --check d1-staging/phase44/oidc-nonce-session-offline.mjs
+          node --check tests/check-d1-phase44-oidc-nonce-session.mjs
+          node tests/check-d1-phase44-oidc-nonce-session.mjs
+      - name: Phase42 auth/Phase43 upstream/Phase39 and Phase41 regression
+        run: |
+          node tests/check-d1-phase42-line-verifier.mjs
+          node tests/check-d1-phase43-line-redirect-offline.mjs
+          node tests/check-d1-phase39-setup-api.mjs
+          node tests/check-d1-phase41-result-lookup.mjs
+          python3 tests/check-d1-phase39-setup-sqlite.py
+      - name: All 47 routes stay GAS_ONLY; old accounting/withdrawal/matches
+        run: |
+          node tests/check-d1-phase38-route-contract.cjs
+          python3 tests/check-d1-phase38-app-native-sqlite.py
+          node tests/check-stage-ledger-confirm-order-v1651.cjs
+          node tests/check-stage-withdraw-rejoin-v1653.cjs
+          node tests/check-stage-match-create-v1639a.cjs
