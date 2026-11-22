@@ -1,3 +1,10 @@
+## 【第72工程・CI前checkpoint】外部添付結果不明の管理者不変監査・再POST禁止（2026/11/22）
+
+- **起点/Issue**：第71最終main `d01876409d8ce5118e53ba88c815b854a7583d39`。[Issue #360](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/360)、branch `test/d1-phase72-immutable-admin-review-no-repost-offline-20261122`。既存未統合保護PR #42/#96/#100/#102・親 #219/#227 open。#341=A・#333=A、47 GAS_ONLY、旧Sheets/Form移行禁止を維持。
+- **今回の完全架空モデル**：[別新設immutable review event schema](../d1-staging/phase72/fictional-admin-review-ledger.sql)、[管理者review preview→再検証→不変監査1件記録/READ ONLY照合](../d1-staging/phase72/fictional_admin_review_audit.py)、[専用回帰](../tests/check-d1-phase72-admin-review-audit-offline.py)、[CI](../.github/workflows/d1-phase72-admin-review-offline.yml)、[仕様とNo-Go](D1_PHASE72_IMMUTABLE_ADMIN_REVIEW_NO_REPOST_OFFLINE.md)。第71判定を内部の既存架空DB transactionから再利用可能にし、元単独READ ONLY APIは変更なし。現在管理者session/fence/role＋対象・操作ID＋外部証拠SHAを準備時・記録時に再照合。記録eventはreview操作ID、権限版とsession結合要約SHA、サーバー外部要約SHA、状態と監査SHAのみ、UPDATE/DELETE禁止。同ID同内容はREAD ONLY照合、異管理者・証拠更新/権限失効・監査書込失敗はfail closed。元Phase69/70 immutable履歴、claim/会計/Driveファイルを変更しない。どの調査も再POST/日程削除/自動継続は許可false。
+- **現在の段階**：branchへSQL・モデル・テスト・CI・設計を保存。PR/CI/検証main/Pages結果は未確認でsuccess扱いにしない。実D1/業務Worker/GAS/実Drive/LINE/LIFF・実会員/admin/残高・実機/本番不変更、旧Sheets/Form移行0。外部二系統atomic/長期PII/本物の証拠保持/claim解除・再送許可は今回の対象外。
+- **次**：PR CIでPhase72→59＋47 GAS_ONLY＋会計確定順・退会を実測、failならbranch内修正。CI合格時のみ検証mainへ統合、引き継ぎの証跡更新とPagesを区別して確認。チャット切替不要。
+
 ## 【第71工程・最終】現役管理者の外部添付結果不明 READ ONLY監査・二重POST禁止（2026/11/22）
 
 - **GitHub確定**：第70最終main `03941dfe829d7165d4b7135a65cfb313e187d4e1`起点。[Issue #357](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/357)／[PR #358](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/358)をsquash統合、検証main **`231bc7c08ebdcbce6dd2561a8fd936aff7f3692d`**。Issue #357 closed。ユーザー承認 #341=A（新アプリのpreimage＋領収書参照ID immutable/現役管理者READ ONLY）と #333=A、#318=B、#319=Aを保護、未統合PR #42/#96/#100/#102と親 #219/#227不変更。

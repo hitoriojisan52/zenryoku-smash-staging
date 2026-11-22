@@ -35,12 +35,18 @@ def _count(app,sql,arg):
     return app.execute(sql,(arg,)).fetchone()[0]
 
 def inspect_unknown_receipt_read_only(app,drive,admin,auth,
-                                      practice_id,ledger_row_id,operation_id):
+                                      practice_id,ledger_row_id,operation_id,
+                                      *,_existing_tx=False):
     """Opaque status only. Never returns actor/Drive alias/name/bytes/URL."""
     p69.require(all(isinstance(x,str) and x for x in
                  (practice_id,ledger_row_id,operation_id)),
                  "non-empty exact target/op required")
-    app.execute("BEGIN")             # Read transaction, no writes on app DB.
+    # Phase72 may reuse this exact classifier inside a BEGIN IMMEDIATE audit
+    # transaction; never open a second transaction or commit the caller's tx.
+    if _existing_tx:
+        p69.require(app.in_transaction,"existing D1 audit transaction required")
+    else:
+        app.execute("BEGIN")            # Legacy Phase71 standalone READ ONLY
     try:
         require_admin_read_only(app,admin,auth)
         row=p70.job(app,operation_id)
@@ -151,8 +157,10 @@ def inspect_unknown_receipt_read_only(app,drive,admin,auth,
           "upload_retry_authorized":False,
           "automatic_resume_authorized":False
         }
-        app.execute("COMMIT")
+        if not _existing_tx:
+            app.execute("COMMIT")
         return answer
     except Exception:
-        app.execute("ROLLBACK")
+        if not _existing_tx:
+            app.execute("ROLLBACK")
         raise
