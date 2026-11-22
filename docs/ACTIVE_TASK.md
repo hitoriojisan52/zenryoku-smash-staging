@@ -1,3 +1,11 @@
+## 【第93工程・ユーザー限定承認済／PR CI前】新規独立Worker+D1×2の実native Cron/監査/復元（2026/11/23）
+
+- **承認範囲**：ユーザーは[Issue #419](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/419)の**新規・独立・破棄可能なrun-ID専用WorkerとD1に限り**、架空日程/金額のみでCron・排他・原子性・バックアップ/復元・削除を実接続検証することを明示承認。元2実D1/業務Worker/GAS/LINE/LIFF/実会員・管理者・初期残高/既存Secrets/本番の変更、旧Sheets/Form→D1移送と47 API GAS_ONLY切替は引き続き禁止。
+- **入口**：最新main `2d4fe768ca076270438561bd4040a2a9f29dd510`、未統合保護PR #42/#96/#100/#102、親Issues #219/#227維持。作業branch `test/d1-phase93-disposable-native-cron-20261123`。
+- **CI前成果**：[run-ID検証Worker module](../d1-staging/phase93/ephemeral-native-scheduled-worker.mjs)（`scheduled()`・架空4表・token hash probeのみ）、[独立DDL/トリガー](../d1-staging/phase93/ephemeral-only-schema.sql)、[Cloudflare実D1 native runner](../scripts/d1-phase93-disposable-native-cron.cjs)（元2 D1 READ ONLY pre/post、run-ID新規D1×2・新規Worker、8並列CAS、監査失敗全rollback、架空LINE相当閲覧、Cron tick、data-only export/restore、Worker先行削除・D1×2削除・再照合）、[範囲/自己テスト](../tests/check-d1-phase93-remote-scope-offline.cjs)、[専用Workflow](../.github/workflows/d1-phase93-disposable-native-cron.yml)、[実検証/残存リスク記録](D1_PHASE93_DISPOSABLE_REAL_NATIVE_EVIDENCE.md)。既存固定Workerを使わない。
+- **CI・実環境状況**：現在branch保存のみ、PR/CI/実Cloudflare Worker・Cron・D1接続・復元・cleanupは**未実施/未確認**。PRはオフライン安全/Phase92〜74/47 GAS_ONLY/会計順・退会を確認し、Green後のmain pushのみremote試行。既存の固定Worker専用Tokenは新規Worker作成権限不足の可能性があるため、その場合は迂回して既存Workerを変更せず「実接続未実施」と報告する。
+- **次**：PR CI→main統合→Actionsのremote jobとcleanupの結果を実確認。失敗/権限不足/不確実な資源残存はIssue #419を未完了扱いにし、未承認の権限変更・旧環境への切替をしない。成功後もCronが実発火したか、LINE実機/業務cutover/本番とは分けて報告する。
+
 ## 【第92工程・最終／第93工程は実接続承認待ち】25日自動受付の架空scheduled・手動・LINE（2026/11/23）
 
 - **ユーザー確定仕様**：[新しい日程・受付・LINE正式仕様](D1_APPROVED_SCHEDULE_25TH_AUTO_AND_LINE_INQUIRY_POLICY.md) は、管理者の新日程登録後、25日JSTに当月残り＋翌月末の日程を参加連絡可能、管理者手動確定も先行受付可、確定済日程は参加者一覧/ビジター/集金/収支などの業務候補に表示、LINE日程確認は未確定を含む未開催全日程を表示。既存の会計確定順・収支残高・権限・監査・冪等を保護。[Issue #384](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/384)は既存A（確認系は未確定も閲覧）で解決closed。
