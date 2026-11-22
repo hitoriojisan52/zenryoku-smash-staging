@@ -273,12 +273,15 @@ async function run(e=process.env){
  const c=config(e),token=e.D1_STAGE_API_TOKEN;
  const dir=fs.mkdtempSync(path.join(e.RUNNER_TEMP||os.tmpdir(),'p93-only-'));
  let nativeId=null,restoreId=null,stage='PRECHECK',clean=true,passed=false;
+ let ownershipVerified=false,baseline=null;
  const names=[c.native,c.restore];
  try{
   const prev=await originals(token,c.base);
+  baseline=prev;
   assert(names.every(n=>n!==ORIGINAL&&n!==FIXTURE));
   const entries=await list(token);
   assert(names.every(n=>!entries.some(x=>x.name===n)),'RUN_ID_DB_ALREADY_EXISTS');
+  ownershipVerified=true; // prior absence is required before ANY run-ID cleanup
   stage='CREATE_ONLY_NEW_D1';
   nativeId=await create(token,c.native);
   await detail(token,nativeId,c.native);
@@ -301,7 +304,7 @@ async function run(e=process.env){
   console.log('PHASE93_REMOTE_NO_GO_STAGE: '+stage);
   throw Error('PHASE93_REAL_REST_FAILED_'+stage);
  }finally{
-  for(const [name,known] of [[c.restore,restoreId],[c.native,nativeId]]){
+  for(const [name,known] of (ownershipVerified ? [[c.restore,restoreId],[c.native,nativeId]] : [])){
    try{
     const matches=(await list(token)).filter(x=>x.name===name);
     assert(matches.length<=1,'UNKNOWN_DUPLICATE_D1');
@@ -317,8 +320,8 @@ async function run(e=process.env){
    }catch{clean=false;console.log('PHASE93_MANUAL_CLEANUP_REQUIRED: '+(name===c.restore?'restore':'native'))}
   }
   try{
-   assert.deepEqual(await originals(token,c.base),await originals(token,c.base));
-   console.log('PHASE93_ONLY_ORIGINAL_TWO_D1_REMAIN_PASS');
+   if(baseline)assert.deepEqual(await originals(token,c.base),baseline);
+   if(ownershipVerified)console.log('PHASE93_ONLY_ORIGINAL_TWO_D1_REMAIN_PASS');
   }catch{clean=false;console.log('PHASE93_ORIGINAL_D1_POST_CLEANUP_NO_GO')}
   fs.rmSync(dir,{force:true,recursive:true});
   if(!clean)process.exitCode=1;
