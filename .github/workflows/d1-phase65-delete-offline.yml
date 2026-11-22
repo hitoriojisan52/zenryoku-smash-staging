@@ -1,4 +1,4 @@
-name: D1 Phase65 schedule deletion archive integrity (OFFLINE ONLY)
+name: D1 Phase65/66 schedule deletion and archive access (OFFLINE ONLY)
 on:
   pull_request:
     branches: [main]
@@ -6,6 +6,7 @@ on:
       - 'd1-staging/phase65/**'
       - 'tests/check-d1-phase65-*'
       - 'docs/D1_PHASE65_SCHEDULE_DELETE_ARCHIVE_OFFLINE.md'
+      - 'docs/D1_PHASE66_ARCHIVE_ACCESS_RECEIPT_FAIL_CLOSED_OFFLINE.md'
       - '.github/workflows/d1-phase65-delete-offline.yml'
   workflow_dispatch:
 permissions:
@@ -16,7 +17,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - name: Phase65 single-fake-D1 immutable archive and delete regression
+      - name: Phase65/66 synthetic archive delete, receipt guard, admin-only read regression
         run: |
           python3 -m py_compile d1-staging/phase65/fictional_schedule_delete.py tests/check-d1-phase65-schedule-delete-offline.py
           python3 tests/check-d1-phase65-schedule-delete-offline.py
