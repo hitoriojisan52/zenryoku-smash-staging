@@ -1,0 +1,45 @@
+name: D1 Phase59 ledger chronology and atomic authorization (OFFLINE ONLY)
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'd1-staging/phase59/**'
+      - 'tests/check-d1-phase59-*'
+      - 'docs/D1_PHASE59_LEDGER_ROLE_ATOMIC_OFFLINE_PREFLIGHT.md'
+      - '.github/workflows/d1-phase59-ledger-atomic-offline.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ledger-auth-atomic-only:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Phase59 local SQLite money chronology role/epoch and audit CAS
+        run: |
+          python3 -m py_compile d1-staging/phase59/fictional_ledger_atomic.py tests/check-d1-phase59-ledger-confirm-atomic-offline.py
+          python3 tests/check-d1-phase59-ledger-confirm-atomic-offline.py
+      - name: Phase58-54 role/ownership/withdrawal/epoch offline regression
+        run: |
+          python3 tests/check-d1-phase58-operation-permission-offline.py
+          python3 tests/check-d1-phase57-role-fence-split-offline.py
+          python3 tests/check-d1-phase56-withdrawal-review-offline.py
+          python3 tests/check-d1-phase55-registration-withdrawal-offline.py
+          python3 tests/check-d1-phase54-session-identity-guards-offline.py
+          node tests/check-d1-phase53-trigger-returning-offline.mjs
+          node tests/check-d1-phase52-integrated-bff-sqlite-offline.mjs
+          python3 tests/check-d1-phase51-single-db-offline.py
+          node tests/check-d1-phase50-bff-audit-offline.mjs
+          python3 tests/check-d1-phase49-audit-atomic-sqlite.py
+      - name: Existing GAS_ONLY 47, original ledger confirm order, member and match regressions
+        run: |
+          node tests/check-d1-phase38-route-contract.cjs
+          python3 tests/check-d1-phase38-app-native-sqlite.py
+          node tests/check-stage-ledger-confirm-order-v1651.cjs
+          node tests/check-stage-withdraw-rejoin-v1653.cjs
+          node tests/check-stage-member-kana-approval-v1657b.cjs
+          node tests/check-stage-match-create-v1639a.cjs

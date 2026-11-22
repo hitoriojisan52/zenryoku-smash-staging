@@ -1,3 +1,11 @@
+## 【第59工程・作業中】収支の確定/解除の時系列・role/版・監査同一架空DB（2026/11/22）
+
+- **起点mainと対象**：第58検証main `17a88e1ffc2687a9a293a781171f7ead864a88ec`（PR #321/#322、SESSION_HANDOFF §211）。[Issue #323](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/323)、作業ブランチ `test/d1-phase59-ledger-confirm-atomic-audit-offline-20261122`。親 #219/#227・未承認#318/#319 open、未統合PR #42/#96/#100/#102を保護。
+- **GAS READ ONLY照合**：`コード.gs`の`ledgerChronologyCompare_`は日付→kind（opening0/practice1/reimbursement2/other3）→rowId。過去/同日の先行未確定がある後行confirm拒否、後続確定済みがある前行unlock拒否、unlock管理者限定、当番確認可、版/確定済み残高の破壊禁止。既存収支全体/金額の確定順を保持。
+- **OFFLINEだけの実装候補**：[Phase59 module](../d1-staging/phase59/fictional_ledger_atomic.py) はPhase58の架空1 SQLite FILEへ`p59_`台帳・操作結果を足し、1`BEGIN IMMEDIATE`内で本人/role/epoch→時系列/版/未来日/先行pending・後続confirmed→架空行書込/監査/操作ID→残金不変を検査。[テスト](../tests/check-d1-phase59-ledger-confirm-atomic-offline.py)は同日kind/rowId順、8並列同ID 1更新7照合、8並列別ID同版 1更新7競合、監査fail rollback・降格/当番停止の認可失効を架空検証。[専用CI](../.github/workflows/d1-phase59-ledger-atomic-offline.yml)、[設計/No-Go](D1_PHASE59_LEDGER_ROLE_ATOMIC_OFFLINE_PREFLIGHT.md)。
+- **現在未完了**：GitHub branchへ架空候補とテスト・文書をチェックポイント保存中。新PR・CI・Pagesはこの第59工程として**未確認**（成功と言わない）。監査試験は実D1 nativeや現アプリ収支ではない。次：PR→回帰CI→合格時検証main統合→main Pages/Worker/GAS実態を区別→SESSION_HANDOFF §212保存。
+- **禁止とユーザー操作**：旧Sheets/Form→D1移行0、現47 API GAS_ONLY。既存2 D1/業務Worker/GAS/Pages/LINE/LIFF/実データ・本番変更なし。第58の架空epoch/fenceの最終採用 #319、仮名HMAC #318は未承認。実LINE本人/管理者/実opening額・日付、D1業務API切替/本番は別事前承認。ユーザーの設定作業は不要。
+
 ## 【第58工程・最終】現行47 APIの役割・本人/所有者・ゲスト認可を単一架空SQLiteで検証成功（2026/11/22）
 
 - **保存・統合**：起点main `80d47d7b0f479347e9792086f834a0d947295508`、[Issue #320](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/320)、[PR #321](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/321) をsquash統合、コードmain **`fb5319beb60d23e9e560995c19fdca56485efe0d`**。親Issues #219/#227・判断待ち #318（仮名HMAC追加保持）/#319（一般会員fence意味）はopen、保護PR #42/#96/#100/#102は一切変更しない。
