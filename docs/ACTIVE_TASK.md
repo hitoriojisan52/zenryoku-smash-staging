@@ -1,7 +1,7 @@
 ## 【第61工程・実装候補・CI確認中】#319=A #318=B 承認済み権限/退会プライバシー架空回帰（2026/11/22）
 
 - **ユーザーの正式判断**：2026/11/22 に Issue #319 を **A**（有効会員fence＋別途is_admin＋有効チーム/所属）、Issue #318 を **B**（退会中断の追加仮名subject HMACを保持せず、既存履歴ベースの原管理者READ ONLY手動調査）として承認。承認は設計範囲のみ。実D1/LINE/管理者/残高/47 API切替/本番の承認ではない。
-- **起点・保存**：検証用main `f3450446a9d43b1a6648fce929a8367f66b724a0`、[Issue #329](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/329)、ブランチ `feat/d1-phase61-approved-fence-withdrawal-minimal-20261122`。親 #219/#227 および保護PR #42/#96/#100/#102は維持。
+- **起点・保存**：検証用main `f3450446a9d43b1a6648fce929a8367f66b724a0`、[Issue #329](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/329)、[PR #330](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/330)、ブランチ `feat/d1-phase61-approved-fence-withdrawal-minimal-20261122`。親 #219/#227 および保護PR #42/#96/#100/#102は維持。
 - **架空候補**：[Phase61 overlay](../d1-staging/phase61/approved-member-fence-minimal-review-offline.sql) はPhase51管理者限定のfence role triggerを一時SQL内のみ置換し、会員資格/明示失効原因、admin/当番/チーム変更でepoch+session無効、最終管理者、退会歴、新memberId、追加HMACを持たない未解決手動調査を整理。[Phase61回帰](../tests/check-d1-phase61-approved-fence-privacy-offline.py) と [PR-only workflow](../.github/workflows/d1-phase61-approved-fence-offline.yml) を追加。詳細 [Phase61承認仕様](D1_PHASE61_APPROVED_FENCE_MINIMAL_REVIEW.md)。
 - **検証状態**：PR CI/検証main統合/Pages配信の検証は作業中。ローカルSQLite架空テストのみであり実Worker/D1 native/API/LIFF/GASの動作確認ではない。既存47業務API GAS_ONLY、旧Sheets/Form移送禁止、元2 D1/既存本番を一切変更しない。
 - **後続**：同PRのCI/旧回帰が成功してから検証用main統合し、GitHubチェックポイントとIssueを更新。M3業務メタのREAD ONLY精査に着手する。必要な次のユーザー承認が生じればそこで停止。チャット移動は現時点で不要。
