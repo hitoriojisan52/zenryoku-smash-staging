@@ -1,0 +1,49 @@
+name: D1 Phase55 registration/withdrawal parity (OFFLINE ONLY)
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'd1-staging/phase55/**'
+      - 'tests/check-d1-phase55-*'
+      - 'docs/D1_PHASE55_REGISTRATION_WITHDRAWAL_OFFLINE_PREFLIGHT.md'
+      - '.github/workflows/d1-phase55-registration-withdrawal-offline.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  stage-contract-synthetic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Phase55 actual GAS/Worker/source contract + SQLite toy lifecycle
+        run: |
+          python3 -m py_compile tests/check-d1-phase55-registration-withdrawal-offline.py
+          python3 tests/check-d1-phase55-registration-withdrawal-offline.py
+      - name: Phase54 through Phase41 authority, audit, BFF and replay regression
+        run: |
+          python3 tests/check-d1-phase54-session-identity-guards-offline.py
+          node tests/check-d1-phase53-trigger-returning-offline.mjs
+          node tests/check-d1-phase52-integrated-bff-sqlite-offline.mjs
+          python3 tests/check-d1-phase51-single-db-offline.py
+          node tests/check-d1-phase50-bff-audit-offline.mjs
+          python3 tests/check-d1-phase49-audit-atomic-sqlite.py
+          node tests/check-d1-phase48-manual-audit-offline.mjs
+          node tests/check-d1-phase47-session-rebind.mjs
+          python3 tests/check-d1-phase47-server-registry-sqlite.py
+          node tests/check-d1-phase46-unknown-result.mjs
+          node tests/check-d1-phase41-result-lookup.mjs
+          node tests/check-d1-phase44-oidc-nonce-session.mjs
+          node tests/check-d1-phase45-same-origin.mjs
+          python3 tests/check-d1-phase45-atomic-sqlite.py
+      - name: Current GAS application and withdrawal plus payment and match protections
+        run: |
+          node tests/check-stage-member-kana-approval-v1657b.cjs
+          node tests/check-stage-withdraw-rejoin-v1653.cjs
+          node tests/check-d1-phase38-route-contract.cjs
+          python3 tests/check-d1-phase38-app-native-sqlite.py
+          node tests/check-stage-ledger-confirm-order-v1651.cjs
+          node tests/check-stage-match-create-v1639a.cjs
