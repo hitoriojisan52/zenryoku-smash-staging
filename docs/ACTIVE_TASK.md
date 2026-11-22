@@ -1,3 +1,12 @@
+## 第47工程・オフライン実装／CI最終照合（2026/11/22）
+
+- **PR** [#280](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/280)（第47工程専用）、[Issue #279](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/279)。起点main `789166288082f773b46eefc858bae32cd5eab4fa`。Phase47のサーバー側原操作ID登録・本人/HMAC権限epoch再結合・再起動後照合・4回観測上限/権限失効を独立JS/未適用SQLとテストへ追加。既存Worker/GAS/47 route/元2 D1は変更0。
+- **成功CI（実装head `2a78740ab38b9cb974740fe106d86620487dcd6b`）**：Phase47専用 [#44986921132](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44986921132) **completed/success**（Phase47架空Node／SQLite FILE reopen/8並列CAS最大4回／Phase46/41/44/45／47 GAS_ONLY・会計確定順・退会・試合全ステップ成功）。D1 schema [#44986921169](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44986921169)、仕様 [#44986921131](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44986921131)、開発継続 [#44986921187](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44986921187) **4/4 workflow success**。
+- **初回失敗を保存**：[Phase47初回run #44986890976](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44986890976) はテスト用regex escapingのSyntaxErrorでfailure。後続で修正し、最終実装headの上記CIは全成功。テスト異常を認証処理の成功と誤認しない。
+- **安全性**：クライアント側operationId/LINE token保存なし、同じ本人が再認証しても権限/actor epoch不一致なら拒否、期限後は手動監査。サーバー台帳の一意な元IDのみREAD ONLYで確認し、Phase39元POST再送/新操作ID発行禁止。JS Map/SQLiteは架空であり、D1 native atomic CAS／ブラウザー物理断／LIFF実機・実LINEを実証していない。
+- **未完了**：Phase47実Cloudflare Worker/D1/実ブラウザー/LINE OIDCの接続・手動監査UI、長期暗号化backup/鍵/RPO/RTO、実admin・実openingと本番。旧Sheets/Form移行**0**、47 API **GAS_ONLY**、元2 D1/業務Worker/GAS/LINE/LIFF・本番不変更。Issue #219/#227 open、PR #42/#96/#100/#102不変更。本番/実本人/実日付・金額は別ユーザー承認。ユーザー追加操作不要。
+- **確認中**：本チェックポイントのdocsコミット後のCI/検証main統合・Pages/既存Workers Buildsは別途照合。次はCIの成功を見て検証用main統合、§193へ確定SHA/配信区分を追記。実機実証扱いにしない。
+
 ## 第47工程・再起動後の操作ID再発見と本人セッション結合（架空・実装チェックポイント、2026/11/22）
 - **基準main** `789166288082f773b46eefc858bae32cd5eab4fa`（PR #277/#278統合、§191）、[小タスク #279](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/279)、作業ブランチ `feat/d1-phase47-session-rebind-offline-20261122`。
 - **変更候補**：独立[Phase47 broker](../d1-staging/phase47/session-operation-recovery-offline.mjs)／サーバーの未確定操作台帳の[未適用SQL](../d1-staging/phase47/server-pending-registry-candidate.sql)。Phase39書込み前の一意なID登録、再起動後に別の**同一本人・現在の権限**で原IDをREAD ONLY再取得、本人/HMAC権限epoch結合、最大4観測をサーバー側で保持、200不整合・認可/監査不正は手動停止。元POST再送/新ID発行なし。ブラウザー保存・実Cloudflare/LINE/GAS routeなし。
