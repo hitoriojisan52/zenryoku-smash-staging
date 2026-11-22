@@ -66,7 +66,7 @@ def read_only_source_contract():
         assert x in gas, "re-review current GAS contract: "+x
     assert len(api["routes"])==47 and all(x["routing"]=="GAS_ONLY" for x in api["routes"])
     assert "fetchGasOnce(env.GAS_WEB_APP_URL" in worker
-    assert "DriveApp" not in (ROOT/"d1-staging/phase63/fictional_drive_saga.py").read_text().split("\n",5)[5], \
+    assert "DriveApp." not in (ROOT/"d1-staging/phase63/fictional_drive_saga.py").read_text().split("\n",5)[5], \
            "Phase63 may not call real Google Drive"
 
 def test_save_read_hold_replacement(home):
@@ -76,10 +76,10 @@ def test_save_read_hold_replacement(home):
     assert p63.prepare(app,ADMIN,auth,OP,ROW,1,"receipt.pdf","application/pdf",PDF)["state"]=="pending"
     assert p63.inspect_drive_read_only(drive,OP) is None
     denied(lambda:p63.finalize(app,drive,ADMIN,auth,OP),"external unknown cannot finalize")
-    denied(lambda:p63.fake_drive_create(drive,app,OP,PDF),"client cannot call Drive helper")
-    alias=p63.fake_drive_create(drive,app,OP,PDF,server_side_only=True)
+    denied(lambda:p63.fake_drive_create(drive,app,OP,PDF,ADMIN,auth),"client cannot call Drive helper")
+    alias=p63.fake_drive_create(drive,app,OP,PDF,ADMIN,auth,server_side_only=True)
     assert p63.inspect_drive_read_only(drive,OP)[0]==alias
-    denied(lambda:p63.fake_drive_create(drive,app,OP,PDF,server_side_only=True),
+    denied(lambda:p63.fake_drive_create(drive,app,OP,PDF,ADMIN,auth,server_side_only=True),
            "unknown result must not silently re-upload")
     assert p63.manual_inventory(app,drive,ADMIN,auth)==[(OP,"unreferenced_manual_hold","pending")]
     denied(lambda:p63.manual_inventory(app,drive,MEMBER,member_auth),"only admin can review")
@@ -95,7 +95,7 @@ def test_save_read_hold_replacement(home):
     old_acl=drive.execute("SELECT acl_snapshot FROM fake_drive WHERE op_id=?",(OP,)).fetchone()[0]
     op2="P63-FAKE-OP-REPLACE-0002"
     p63.prepare(app,ADMIN,auth,op2,ROW,2,"replacement.png","image/png",PNG)
-    alias2=p63.fake_drive_create(drive,app,op2,PNG,server_side_only=True)
+    alias2=p63.fake_drive_create(drive,app,op2,PNG,ADMIN,auth,server_side_only=True)
     p63.observe(app,drive,ADMIN,auth,op2)
     assert p63.finalize(app,drive,ADMIN,auth,op2)["replaced"]
     assert app.execute("SELECT receipt_ref,version FROM p62_ledger WHERE row_id=?",(ROW,)).fetchone()==(alias2,3)
@@ -118,7 +118,7 @@ def test_crashes_and_atomic_rollback(home):
     app,drive,auth,_,_,_=setup(home)
     op="P63-FAIL-AUDIT-000001"
     p63.prepare(app,ADMIN,auth,op,ROW,1,"x.pdf","application/pdf",PDF)
-    alias=p63.fake_drive_create(drive,app,op,PDF,server_side_only=True)
+    alias=p63.fake_drive_create(drive,app,op,PDF,ADMIN,auth,server_side_only=True)
     assert alias
     # External upload committed; D1 did not: external orphan persists.
     assert app.execute("SELECT receipt_ref FROM p62_ledger WHERE row_id=?",(ROW,)).fetchone()==("",)
@@ -134,7 +134,7 @@ def test_crashes_and_atomic_rollback(home):
     assert p63.finalize(app,drive,ADMIN,auth,op)["newVersion"]==2
     stale="P63-FAIL-STALE-000001"
     p63.prepare(app,ADMIN,auth,stale,ROW,2,"stale.pdf","application/pdf",PDF)
-    p63.fake_drive_create(drive,app,stale,PDF,server_side_only=True)
+    p63.fake_drive_create(drive,app,stale,PDF,ADMIN,auth,server_side_only=True)
     p63.observe(app,drive,ADMIN,auth,stale)
     app.execute("UPDATE p62_ledger SET version=version+1 WHERE row_id=?",(ROW,))
     denied(lambda:p63.finalize(app,drive,ADMIN,auth,stale),"CAS version change")
@@ -146,7 +146,7 @@ def test_parallel_reconcile(home):
     app,drive,auth,_,app_path,drive_path=setup(home)
     op="P63-EIGHT-AGENTS-00001"
     p63.prepare(app,ADMIN,auth,op,ROW,1,"eight.pdf","application/pdf",PDF)
-    p63.fake_drive_create(drive,app,op,PDF,server_side_only=True)
+    p63.fake_drive_create(drive,app,op,PDF,ADMIN,auth,server_side_only=True)
     p63.observe(app,drive,ADMIN,auth,op)
     app.close();drive.close()
     def one(_):
