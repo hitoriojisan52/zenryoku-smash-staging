@@ -1,3 +1,10 @@
+## 【第70工程・CI前checkpoint】添付pending→observed→attachedのCAS・単回外部要求・日程削除競合（2026/11/22）
+
+- **最新GitHub起点**：第69最終証拠main `b2a386517e8742e3319a8390edf1b6111e5dd5ef`、未統合保護PR #42/#96/#100/#102と親 #219/#227 open。ユーザー承認 #341=A（新アプリ日程削除の必要preimage＋領収書参照ID immutable・現管理者READ ONLY/既存Drive ACL不変）維持。[Issue #354](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/354)、branch `test/d1-phase70-receipt-state-delete-race-offline-20261122`。
+- **作業ブランチ保存済み**：完全架空・新アプリfresh onlyの[Phase70 state machine/未完了削除禁止SQL](../d1-staging/phase70/fictional-upload-cas-delete-guard.sql)、[状態遷移・外部一回限りのclaim](../d1-staging/phase70/fictional_upload_cas.py)、[外部結果不明/8並列・競合・監査rollback回帰](../tests/check-d1-phase70-upload-cas-delete-race-offline.py)、[専用CI](../.github/workflows/d1-phase70-upload-race-offline.yml)、[仕様とNo-Go](D1_PHASE70_UPLOAD_CAS_DELETE_RACE_OFFLINE.md)。第69[アーカイブ照合](../d1-staging/phase69/fictional_stable_receipt_anchor.py)を任意Phase70監査preimageの検証へ拡張（Phase70未導入の既存第69試験は不変更）。prepared→external claim once→別DB模擬Driveのread only→observed→同一架空D1会計版CAS+terminal immutable+stage監査をatomic attach。claim後の通信結果不明は再POSTせず手動保留。添付未完了なら**旧Phase69からの直接日程削除でもDBトリガで拒否**、添付完了後は既存AアーカイブのSHA+監査照合を保護。
+- **検証現状**：このcheckpointではPR/CI/検証main統合/Pagesは未確認（successと記録しない）。対象は架空SQLite＋別の架空Drive DBのみ。旧Sheets/Form移行0、現47 API `GAS_ONLY`、元2実D1/既存業務Worker/GAS/実Drive/LINE/LIFF・実本人/管理者/初期残高・実機/本番不変更。実D1/Worker/GAS/実Driveの性能・外部分散原子性・本番反映は別承認。
+- **次**：PR作成→専用第70工程と第69〜59・47 GAS_ONLY・会計確定順/退会のCIを確認、failureならPR上修正。合格時のみ検証main統合と配信区分の記録。外部保存が本当に存在しない場合の手動復旧・再試行承認/可視化・鍵/PII/backup・実Cloudflare nativeは今後の工程。チャット切替不要。
+
 ## 【第69工程・最終】新アプリ用stable ledger anchorでimmutable領収書履歴を保護した架空原子削除（2026/11/22）
 
 - **GitHub確定**：第68最終main `7f3fb187869d8b4ff2474df00093b338496fec46`起点。[Issue #351](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/351)／[PR #352](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/352)をsquash統合、検証main **`7552f136ce9e59d86f0970519f5d51cc13372b6f`**。#351 closed。未統合保護PR #42/#96/#100/#102と親 #219/#227不変更。[#341=A承認](D1_APPROVED_DELETED_PRACTICE_ARCHIVE_POLICY.md)維持。
