@@ -65,6 +65,23 @@ def validate_delete(db,practice,version):
             "opening/confirmed financial record prevents schedule deletion")
     # Safeguard: a not-yet-modeled external receipt operation must never be
     # silently discarded by deleting its target's D1 row.
+    # Phase66 (synthetic only): receipt pointers and historical references may
+    # exist without a Phase63 intent row. Until Issue #341 is explicitly settled,
+    # no linked Drive proof can be orphaned by a successful delete.
+    require(not any(bool(row[12]) for row in ledgers),
+            "linked receipt reference needs archive-policy approval")
+    require(not db.execute("""SELECT 1 FROM p62_retained_receipt_history h
+       JOIN p62_ledger l ON l.row_id=h.ledger_row_id
+       WHERE l.practice_id=? OR l.row_id=?""",
+       (practice,"P-"+practice)).fetchone(),
+       "retained receipt history needs archive-policy approval")
+    require(not db.execute("""SELECT 1 FROM p62_fake_prepared_receipt r
+       JOIN p62_ledger l ON l.row_id=r.ledger_row_id
+       WHERE l.practice_id=? OR l.row_id=?""",
+       (practice,"P-"+practice)).fetchone(),
+       "prepared receipt needs archive-policy approval")
+    require(not any(kind=="receipt_history_shadow" for kind,_,_ in snapshot["related"]),
+            "external receipt history needs archive-policy approval")
     require(not db.execute("""SELECT 1 FROM p63_receipt_intent i
        JOIN p62_ledger l ON l.row_id=i.ledger_row_id
        WHERE l.practice_id=? OR l.row_id=?""",(practice,"P-"+practice)).fetchone(),
@@ -157,12 +174,25 @@ def execute(db,actor,auth,practice,version,op_id):
         raise
 
 def inspect_archive_read_only(db,actor,auth,practice):
-    check_duty(db,actor,auth)
-    row=db.execute("""SELECT snapshot_json,snapshot_sha256 FROM p65_schedule_archive
-      WHERE practice_id=?""",(practice,)).fetchone()
-    require(row is not None and digest(row[0])==row[1],"immutable archive missing or corrupt")
-    # Only a compact integrity summary; no personal names/private file IDs in UI.
-    snap=json.loads(row[0])
-    return {"practiceId":practice,"hashVerified":True,
-            "ledgerRows":len(snap["ledger"]),
-            "attendanceRows":len(snap["attendance"])}
+    # Snapshot the current authenticated session, authority fence AND role before
+    # returning even a compact count. Duty authority is NOT archive-read access.
+    db.execute("BEGIN")
+    try:
+        check_duty(db,actor,auth)
+        role=db.execute("""SELECT is_admin FROM members
+            WHERE member_id=? AND active=1""",(actor,)).fetchone()
+        require(role==(1,),"archive inspection requires current administrator")
+        row=db.execute("""SELECT snapshot_json,snapshot_sha256 FROM p65_schedule_archive
+          WHERE practice_id=?""",(practice,)).fetchone()
+        require(row is not None and digest(row[0])==row[1],
+                "immutable archive missing or corrupt")
+        snap=json.loads(row[0])
+        # No raw snapshot, member name, receipt reference, or Drive URL is exposed.
+        result={"practiceId":practice,"hashVerified":True,
+                "ledgerRows":len(snap["ledger"]),
+                "attendanceRows":len(snap["attendance"])}
+        db.execute("COMMIT")
+        return result
+    except Exception:
+        db.execute("ROLLBACK")
+        raise
