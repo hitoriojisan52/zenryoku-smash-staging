@@ -96,6 +96,17 @@ WHEN OLD.active=1 AND OLD.is_admin=1 AND NOT EXISTS(
 )
 BEGIN SELECT RAISE(ABORT,'p51_last_admin_protected'); END;
 
+-- Identity rebind is deliberately not authorized by design approval A.
+-- It requires a separate reviewed workflow; mutating LINE subject or immutable
+-- member IDs must not leave another subject able to reuse the same session.
+CREATE TRIGGER p51_no_member_identity_rebind
+BEFORE UPDATE OF member_id,line_user_id ON members
+WHEN NEW.member_id<>OLD.member_id OR NEW.line_user_id<>OLD.line_user_id
+BEGIN SELECT RAISE(ABORT,'p51_identity_rebind_not_approved'); END;
+CREATE TRIGGER p51_no_fence_delete
+BEFORE DELETE ON p51_authority_fence
+BEGIN SELECT RAISE(ABORT,'p51_historical_fence_must_remain'); END;
+
 -- Role changes/withdrawal are forbidden if a fence is missing. Never delete a
 -- member while leaving an active session or audit permission behind.
 CREATE TRIGGER p51_require_fence_update
