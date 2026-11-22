@@ -1,3 +1,10 @@
+## 第47工程・再起動後の操作ID再発見と本人セッション結合（架空・実装チェックポイント、2026/11/22）
+- **基準main** `789166288082f773b46eefc858bae32cd5eab4fa`（PR #277/#278統合、§191）、[小タスク #279](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/279)、作業ブランチ `feat/d1-phase47-session-rebind-offline-20261122`。
+- **変更候補**：独立[Phase47 broker](../d1-staging/phase47/session-operation-recovery-offline.mjs)／サーバーの未確定操作台帳の[未適用SQL](../d1-staging/phase47/server-pending-registry-candidate.sql)。Phase39書込み前の一意なID登録、再起動後に別の**同一本人・現在の権限**で原IDをREAD ONLY再取得、本人/HMAC権限epoch結合、最大4観測をサーバー側で保持、200不整合・認可/監査不正は手動停止。元POST再送/新ID発行なし。ブラウザー保存・実Cloudflare/LINE/GAS routeなし。
+- **検証対象**：架空Node再起動/別セッション/失効/降格/競合/悪意Origin/CSRF・SQLite file reopen/atomic CAS、Phase46/41/44/45・47 GAS_ONLY/収支確定順/退会/試合。専用OFFLINE CIを追加。[設計・未実装範囲](D1_PHASE47_RESTART_SESSION_REBIND_PREFLIGHT.md)。
+- **この段階の状態**：GitHub作業ブランチへの実装保存済み。PR採番・CI・main統合は**未確認**。本小工程の実Worker/D1 native、Pages、実ブラウザー/LIFF/実LINEは**未実施**。前工程のnative成功を新実装の成功と混同しない。
+- **保護と次**：旧Sheets/Form移行**0**、既存47 API **GAS_ONLY**、元2 D1/既存業務Worker/GAS/LINE/LIFF/本番不変更。実LINE OIDC nonce/PKCE・実管理者/残高/日付・本番は各別承認。未統合PR #42/#96/#100/#102保護、Issue #219/#227 open。次にPR→CI→必要修正→合格なら検証main→§192最終証跡更新。ユーザー操作不要。
+
 ## 第46工程最終チェックポイント：PR #277全CI成功・独立Phase41実native復元/cleanup再成功（2026/11/22）
 
 - **最新検証用main（第46工程実装）**：`5dae282bce0ae694ef176c319d533b1e376381f1`。[PR #277](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/277) squash統合。最終PR head `f30a4354d8f8f2d13ad0f9c6818d002f20613959` のPhase46、Phase41 result、Phase41 offline、Phase43、schema、仕様、開発継続 **7/7 completed/success**。
