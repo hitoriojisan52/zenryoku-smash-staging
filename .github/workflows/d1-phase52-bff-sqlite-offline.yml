@@ -1,0 +1,48 @@
+name: D1 Phase52 BFF + SQLite integration (OFFLINE ONLY)
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'd1-staging/phase50/**'
+      - 'd1-staging/phase51/**'
+      - 'tests/check-d1-phase52-*'
+      - 'tests/check-d1-phase51-*'
+      - 'docs/D1_PHASE52_BFF_SQLITE_INTEGRATION_OFFLINE_PREFLIGHT.md'
+      - '.github/workflows/d1-phase52-bff-sqlite-offline.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  bff-sqlite-offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Phase52 Node22 experimental SQLite same-process integration
+        run: |
+          node --version
+          node --check tests/check-d1-phase52-integrated-bff-sqlite-offline.mjs
+          node tests/check-d1-phase52-integrated-bff-sqlite-offline.mjs
+      - name: Phase51/50/49/48/47/46/41/44/45 offline gates
+        run: |
+          python3 tests/check-d1-phase51-single-db-offline.py
+          node tests/check-d1-phase50-bff-audit-offline.mjs
+          python3 tests/check-d1-phase49-audit-atomic-sqlite.py
+          node tests/check-d1-phase48-manual-audit-offline.mjs
+          node tests/check-d1-phase47-session-rebind.mjs
+          python3 tests/check-d1-phase47-server-registry-sqlite.py
+          node tests/check-d1-phase46-unknown-result.mjs
+          node tests/check-d1-phase41-result-lookup.mjs
+          node tests/check-d1-phase44-oidc-nonce-session.mjs
+          node tests/check-d1-phase45-same-origin.mjs
+          python3 tests/check-d1-phase45-atomic-sqlite.py
+      - name: Existing 47 GAS_ONLY, accounting, withdrawal and matches
+        run: |
+          node tests/check-d1-phase38-route-contract.cjs
+          python3 tests/check-d1-phase38-app-native-sqlite.py
+          node tests/check-stage-ledger-confirm-order-v1651.cjs
+          node tests/check-stage-withdraw-rejoin-v1653.cjs
+          node tests/check-stage-match-create-v1639a.cjs

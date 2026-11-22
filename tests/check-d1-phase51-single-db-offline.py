@@ -20,6 +20,7 @@ OTHER_SCOPE = "b" * 64
 BINDING = "c" * 64
 OTHER_BINDING = "9" * 64
 SESSION = "d" * 64
+COOKIE = "1" * 64
 BROWSER = "e" * 64
 CSRF = "f" * 64
 CASE = "CASE_FAKE_OPENING_PHASE51"
@@ -39,7 +40,8 @@ def connect(path):
 def inputs(ref="INSPECT_FAKE_PHASE51_000001", **changes):
     params = dict(inspection_ref=ref, case_ref=CASE, scope=SCOPE,
                   operation=OP, binding=BINDING, revision=1,
-                  session_hash=SESSION, browser_hash=BROWSER, csrf_hash=CSRF,
+                  session_hash=SESSION, cookie_hash=COOKIE,
+                  browser_hash=BROWSER, csrf_hash=CSRF,
                   finding="unresolved", now=1000)
     params.update(changes)
     return params
@@ -92,10 +94,10 @@ def fixture(db):
                    (member, scope, binding, 1, "active"))
     db.execute(
         """INSERT INTO p51_bff_session
-           (session_hash,member_id,owner_scope_hmac,browser_hash,csrf_hash,
+           (session_hash,cookie_hash,member_id,owner_scope_hmac,browser_hash,csrf_hash,
             authority_revision,expires_at)
-           VALUES(?,?,?,?,?,?,?)""",
-        (SESSION, M1, SCOPE, BROWSER, CSRF, 1, 2000)
+           VALUES(?,?,?,?,?,?,?,?)""",
+        (SESSION, COOKIE, M1, SCOPE, BROWSER, CSRF, 1, 2000)
     )
     db.execute("INSERT INTO p51_manual_case VALUES(?,?,?,?,?,?,?)",
                (CASE, SCOPE, OP, BINDING, 1, "manual_review", 900))
@@ -116,7 +118,8 @@ def safe_checks(path):
     for kw in (
         {"scope": OTHER_SCOPE}, {"binding": OTHER_BINDING},
         {"revision": 2}, {"operation": "setup.admin"},
-        {"session_hash": "8" * 64}, {"csrf_hash": "7" * 64},
+        {"session_hash": "8" * 64}, {"cookie_hash": "5" * 64},
+        {"csrf_hash": "7" * 64},
         {"browser_hash": "6" * 64}, {"now": 2000},
         {"case_ref": "CASE_OTHER_FAKE_PHASE51"}
     ):
@@ -131,7 +134,8 @@ def safe_checks(path):
     for kw in (
         {"scope": OTHER_SCOPE}, {"binding": OTHER_BINDING},
         {"revision": 2}, {"operation": "setup.admin"},
-        {"session_hash": "8" * 64}, {"csrf_hash": "7" * 64},
+        {"session_hash": "8" * 64}, {"cookie_hash": "5" * 64},
+        {"csrf_hash": "7" * 64},
         {"browser_hash": "6" * 64}, {"now": 1301},
         {"case_ref": "CASE_OTHER_FAKE_PHASE51"}
     ):
@@ -195,9 +199,9 @@ def revoke_and_role_checks(path):
     ), "OR REPLACE fence tombstone reset")
     rejects(lambda: db.execute(
         """INSERT OR REPLACE INTO p51_bff_session
-        (session_hash,member_id,owner_scope_hmac,browser_hash,csrf_hash,
-         authority_revision,expires_at) VALUES(?,?,?,?,?,?,?)""",
-        (SESSION, M2, OTHER_SCOPE, BROWSER, CSRF, 1, 2000)
+        (session_hash,cookie_hash,member_id,owner_scope_hmac,browser_hash,csrf_hash,
+         authority_revision,expires_at) VALUES(?,?,?,?,?,?,?,?)""",
+        (SESSION, COOKIE, M2, OTHER_SCOPE, BROWSER, CSRF, 1, 2000)
     ), "OR REPLACE session rebind")
     db.execute("UPDATE members SET display_name=? WHERE member_id=?",
                ("架空修正", M1))
