@@ -1802,6 +1802,14 @@
 - **架空のみの限界**：署名/実LINE交換/LINE Developers callback登録、D1原子的state CAS、secure cookie HTTP/BFF、github.io↔workers.dev cross-site、LIFF実機・携帯/ISP物理断は未実施。オフラインMapの単回消費やテスト上のnonceVerified:trueを実証の証拠に流用しない。**PR #263 のコード最終head f6d9a9ce61c9b19b1d15329fbd7f4f008bbe5b77 で Phase44 #44975673364、D1 schema #44975673298、継続性 #44975673395、仕様 #44975673339 が **4/4 completed/success**。初回 Phase44 #44975581968 は説明コメントへの静的検査で failure、コメント修正後再実行は success。** 検証mainへの統合/配信はこの記録段階で未確認。
 - **継続・No-Go**：旧Sheets/Form移行禁止、既存47 API GAS_ONLY、元2 D1/現業務Worker/GAS/本番/既存LIFF不変更、実管理者と実opening（日付/金額）未登録。第42実LINE実績・第43独立D1実績はそのまま保存。Issue #219/#227 open、未統合PR保護、暗号化長期バックアップ/RPO/RTO/権限は未確定。次はPR/CI確認→検証main（成功時）→Issue/ACTIVE_TASK最終証跡保存。
 
+## 182. 第45工程：同一origin Cookie/BFF安全契約と認可状態CASの独立候補（2026/11/22・作業中）
+
+- **入口**：main `40618a116ebc81a7f1169ece1d150fab581b3824`（§181以降のdocs commit）、Phase44 [PR #263](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/263)確定。Issue #219/#227 open、保護PR #42/#96/#100/#102。作業ブランチ `feat/d1-phase45-same-origin-atomic-auth-20261122`。
+- **判断・設計**：[第45工程技術記録](D1_PHASE45_SAME_ORIGIN_ATOMIC_AUTH_PREFLIGHT.md)。同一origin静的画面+BFFが将来のCookie境界（現github.io→workers.dev cross-site fetchでSameSite=Lax cookie共有を前提にしない）。LINE callbackはtop-level GET + state/ブラウザー結合、CSRFは業務書込に別途必要。既存公開LIFF/リッチメニュー/47 GAS_ONLYは維持。
+- **保存対象**：`d1-staging/phase45/auth-state-fixture-candidate.sql`、`atomic-queries.json`、`same-origin-bff-contract.mjs`および架空Node/SQLiteテスト/新規オフラインCI。D1 batch claim+auditの[1,1]、complete+session+auditの[1,1,1]だけ成功。失敗・結果不明は再交換禁止、サーバーセッション二重発行禁止。AES-GCM/鍵管理は設計条件であって実暗号実装済みではない。
+- **現段階の区別**：PR #265初期CI 4/4 success（head `36074e953d7f55b5a3e8b25042d74ee8551e2366`）、同PR追加のREST CASはCI再判定待ち。新 `scripts/d1-phase45-remote-cas.cjs` のmain限定GitHub Actionsは完全新規run-ID一時D1だけを使う**REST batch（native Workerではない）**。REST remote実行結果/後片付けは現時点未判定。独立Worker native・HTTP Cookie・真正LINE OIDC nonce・実機・携帯物理断・長期暗号化backupは**未実施**。第42/43の実LINE本人verify・独立D1実E2Eはその各工程の証跡であり今回の成功とは扱わない。
+- **安全境界**：旧Sheets/Form移行なし、既存2D1・業務Worker・GAS/LINE/LIFF/47 GAS_ONLY・本番不変更。実LINE認可/実管理者/実opening/本番は別承認。PRとCIを確認し、未統合ならそのPRから再開。次の小工程は新規破棄可能D1でのnative CAS+rollback+backup/restore+cleanupと元2D1不変証拠。
+
 ## 181. Phase44最終：PR #263・架空OIDC安全性CI・検証main・Pages/Workers Builds成功（2026/11/22）
 
 - **統合済み**：[PR #263](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/263) をsquash、検証main `d106f84cbe9016c52d7fc21d51a4eb0570611b59`。コード最終head `9424b785cb6da1b32c147ff653bc146d990e26e4`。Phase44独立 .invalid / offlineOnly 状態機械、nonce/state/PKCE S256、ブラウザー・セッション結合、模擬single winner、CSRF/毎操作role再照合・logout、別subject権限分離をオフライン実装。実業務Workerに新import/routeなし。

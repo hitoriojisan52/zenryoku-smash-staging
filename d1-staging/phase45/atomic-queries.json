@@ -1,0 +1,14 @@
+{
+  "claim": [
+    "UPDATE p45_auth_attempts SET phase='claimed',claim_id=?,claim_at=? WHERE state_hash=? AND browser_hash=? AND expires_at>? AND phase='pending' AND EXISTS(SELECT 1 FROM p45_auth_browsers WHERE browser_hash=? AND expires_at>? AND revoked_at IS NULL)",
+    "INSERT INTO p45_auth_audit(event_id,state_hash,event,created_at) SELECT ?,state_hash,'claimed',? FROM p45_auth_attempts WHERE state_hash=? AND claim_id=? AND phase='claimed'"
+  ],
+  "claimedSecret": "SELECT verifier_ciphertext,verifier_iv,nonce_hash,expires_at FROM p45_auth_attempts WHERE state_hash=? AND browser_hash=? AND claim_id=? AND phase='claimed'",
+  "complete": [
+    "UPDATE p45_auth_attempts SET phase='completed',completion_id=?,completed_at=? WHERE state_hash=? AND claim_id=? AND phase='claimed' AND expires_at>?",
+    "INSERT INTO p45_auth_sessions(session_hash,state_hash,browser_hash,subject_ciphertext,csrf_hash,expires_at) SELECT ?,state_hash,browser_hash,?,?,? FROM p45_auth_attempts WHERE state_hash=? AND completion_id=? AND phase='completed'",
+    "INSERT INTO p45_auth_audit(event_id,state_hash,event,created_at) SELECT ?,state_hash,'completed',? FROM p45_auth_attempts WHERE state_hash=? AND completion_id=? AND phase='completed'"
+  ],
+  "authorizeSession": "SELECT subject_ciphertext,csrf_hash,expires_at FROM p45_auth_sessions WHERE session_hash=? AND browser_hash=? AND expires_at>? AND revoked_at IS NULL",
+  "logout": "UPDATE p45_auth_sessions SET revoked_at=? WHERE session_hash=? AND browser_hash=? AND revoked_at IS NULL AND expires_at>?"
+}

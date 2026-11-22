@@ -1,3 +1,11 @@
+## 第45工程 作業中：同一origin BFF契約 + D1認可試行CAS（2026/11/22）
+
+- **基準GitHub**：main `40618a116ebc81a7f1169ece1d150fab581b3824`（第44工程後のdocs追記）。作業ブランチ `feat/d1-phase45-same-origin-atomic-auth-20261122`。Issue #219 / #227 open、未統合PR #42 / #96 / #100 / #102を保護。
+- **今回保存した候補**：`d1-staging/phase45/` に`.invalid`専用・同一originのCookie/Callback/CSRFルール、独立D1専用認可4表SQL、claim→audit / complete→session→auditの原子的batch候補と、架空・オフラインSQLite別接続5並列CAS/rollback・Node BFF規約テストを追加。詳細 [第45工程設計](D1_PHASE45_SAME_ORIGIN_ATOMIC_AUTH_PREFLIGHT.md)。
+- **検証**：PR #265の初期head `36074e953d7f55b5a3e8b25042d74ee8551e2366` にてPhase45・schema・spec・continuityの**4/4 completed/success**を確認。追加の独立一時D1専用REST batch試験は PR上で**offline self-testのみ**、main統合後の新runで実行し、結果まで判定未了。第44のMapは真正OIDCではなく、本RESTの成功も**Worker native D1Database.batchの成功ではない**。既存業務Worker/LINE/GAS/既存2D1への実適用は行わない。
+- **保護／承認**：旧Google Sheets/Form→D1移行 **禁止（0件）**、47 API **GAS_ONLY**、既存2 D1・GAS/業務Worker/現LINE/LIFF・本番不変更。実LINE Web OAuth/nonce、実管理者/実残高・日付、実業務データ、本番反映は各々別ユーザー事前承認。
+- **次**：PRを作成→Phase45 / 第44 / 既存業務回帰CIを実ログ照合→必要なら修正。次の小工程で既存2D1とは独立した**破棄可能D1の実native CAS/rollback/backup/restore/cleanup**を追加検証し、実LINE nonceは承認後へ分離。PRが未統合の場合は**mainから同じ作業を再作成せず本ブランチとPRから復旧**する。
+
 ## 第44工程 完了（架空オフラインのみ）：OIDC nonce / state / PKCE / セッション結合の安全性候補（2026/11/22）
 
 - **実装/統合**：[PR #263](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/263) は検証main **`d106f84cbe9016c52d7fc21d51a4eb0570611b59`** へsquash統合。独立 [Phase44候補](../d1-staging/phase44/oidc-nonce-session-offline.mjs)・[完全架空回帰](../tests/check-d1-phase44-oidc-nonce-session.mjs)・[安全設計と未解決ゲート](D1_PHASE44_OIDC_NONCE_SESSION_PREFLIGHT.md)を保存。旧Phase42テストの改ざん末尾を必ず異なる文字にする確定的修正も同PRで実施。実機・業務Workerへの新route/import、Cloudflare実D1・実LINE認可通信は**0**。
