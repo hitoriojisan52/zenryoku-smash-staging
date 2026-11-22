@@ -1,0 +1,96 @@
+name: D1 Phase93 disposable OWN Worker + D1 native Cron/atomic/restore (APPROVED)
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'd1-staging/phase93/**'
+      - 'scripts/d1-phase93-disposable-native-cron.cjs'
+      - 'tests/check-d1-phase93-*'
+      - '.github/workflows/d1-phase93-disposable-native-cron.yml'
+      - 'docs/D1_PHASE93_DISPOSABLE_REAL_NATIVE_EVIDENCE.md'
+  push:
+    branches: [main]
+    paths:
+      - 'd1-staging/phase93/**'
+      - 'scripts/d1-phase93-disposable-native-cron.cjs'
+      - '.github/workflows/d1-phase93-disposable-native-cron.yml'
+permissions:
+  contents: read
+concurrency:
+  group: d1-phase41-single-disposable-native
+  cancel-in-progress: false
+jobs:
+  offline-safety:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Explicit Phase93 single-run protection and Worker syntax
+        run: |
+          node --check scripts/d1-phase93-disposable-native-cron.cjs
+          node --check d1-staging/phase93/ephemeral-native-scheduled-worker.mjs
+          node scripts/d1-phase93-disposable-native-cron.cjs self-test
+          node tests/check-d1-phase93-remote-scope-offline.cjs
+      - name: Phase92/91/90 plus 89-74 and legacy 47 GAS_ONLY
+        run: |
+          node tests/check-d1-phase92-worker-schedule-offline.cjs
+          node tests/check-d1-phase91-window-visibility-offline.cjs
+          python3 tests/check-d1-phase91-auto-publish-ledger-offline.py
+          python3 tests/check-d1-phase90-approved-match-atomic-offline.py
+          node tests/check-d1-phase89-actual-gas-matchcommit-faults-offline.cjs
+          node tests/check-d1-phase88-actual-gas-matchload-vm-offline.cjs
+          node tests/check-d1-phase87-match-utf16-offline.cjs
+          python3 tests/check-d1-phase87-snapshot-fields-offline.py
+          python3 tests/check-d1-phase86-archive-chunks-offline.py
+          python3 tests/check-d1-phase85-delete-preflight-offline.py
+          python3 tests/check-d1-phase84-delete-dependency-inventory-offline.py
+          python3 tests/check-d1-phase83-delete-preimage-offline.py
+          node tests/check-d1-phase82-visitor-ui-order-offline.cjs
+          python3 tests/check-d1-phase82-visitor-sql-order-offline.py
+          python3 tests/check-d1-phase81-practice-select-offline.py
+          node tests/check-d1-phase80-scope-parity-offline.cjs
+          node tests/check-d1-phase79-schedule-parity-offline.cjs
+          node tests/check-d1-phase78-readiness-no-go.cjs
+          python3 tests/check-d1-phase77-third-anchor-key-no-go-offline.py
+          python3 tests/check-d1-phase76-auditor-retention-no-go-offline.py
+          python3 tests/check-d1-phase75-composite-failure-no-go-offline.py
+          python3 tests/check-d1-phase74-worm-restore-offline.py
+          node tests/check-d1-phase38-route-contract.cjs
+          node tests/check-stage-ledger-confirm-order-v1651.cjs
+          node tests/check-stage-withdraw-rejoin-v1653.cjs
+  real-run-id-worker-d1:
+    needs: offline-safety
+    if: github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    environment: d1-staging
+    env:
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.D1_STAGE_ACCOUNT_ID }}
+      D1_STAGE_ACCOUNT_ID: ${{ vars.D1_STAGE_ACCOUNT_ID }}
+      D1_STAGE_DATABASE_ID: ${{ vars.D1_STAGE_DATABASE_ID }}
+      D1_STAGE_API_TOKEN: ${{ secrets.D1_STAGE_API_TOKEN }}
+      D1_PHASE45_SCOPED_WORKER_TOKEN: ${{ secrets.D1_PHASE45_SCOPED_WORKER_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Exact account and preexisting staging auth available
+        id: gate
+        shell: bash
+        run: |
+          if [[ -z "$D1_STAGE_API_TOKEN" || -z "$D1_PHASE45_SCOPED_WORKER_TOKEN" || -z "$D1_STAGE_ACCOUNT_ID" || -z "$D1_STAGE_DATABASE_ID" ]]; then
+            echo 'ready=false' >> "$GITHUB_OUTPUT"
+            echo 'PHASE93_REMOTE_NOT_RUN_NO_EXISTING_CREDENTIALS; no Cloudflare write' >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'ready=true' >> "$GITHUB_OUTPUT"
+          fi
+      - name: ACTUAL disposable run-owned Worker+D1 only (approved)
+        if: steps.gate.outputs.ready == 'true'
+        run: node scripts/d1-phase93-disposable-native-cron.cjs run
+      - name: ALWAYS confirm run-owned cleanup and original D1 invariant
+        if: always() && steps.gate.outputs.ready == 'true'
+        run: node scripts/d1-phase93-disposable-native-cron.cjs cleanup
