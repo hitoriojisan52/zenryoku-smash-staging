@@ -1,3 +1,10 @@
+## 【第66工程・PR/CI検証中】日程削除アーカイブの管理者閲覧と添付参照fail-closed（2026/11/22）
+
+- **起点/作業**：第65最終Docs #343 統合main `a866a19dfe92ee568036ae2cd2bcb56b99d3877b`、[Issue #342](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/342)、branch `test/d1-phase66-archive-admin-receipt-guard-rebased-20261122`。先行保存checkpoint `test/d1-phase66-archive-admin-receipt-guard-offline-20261122` を最新main #343 文書へ安全にforward-port。未統合保護PR #42/#96/#100/#102、親 #219/#227維持。
+- **架空セキュリティ追加**：Phase65のREAD ONLY snapshot照合を現session/fence/管理者roleに限定し、当番/一般/降格管理者sessionを拒否。削除対象の `receipt_ref`・既存履歴・準備済み領収書・Phase63 intent・外部shadowのいずれかがあれば、[#341](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/341) A/B承認まで削除をfail closed。拒否時の収支/日程/監査不変更と権限失効の架空回帰を追加。[仕様](D1_PHASE66_ARCHIVE_ACCESS_RECEIPT_FAIL_CLOSED_OFFLINE.md)。
+- **チェックポイント**：Phase66コード `39606987949417a625ed053f7d5f271d4cb3f7e7`、テスト `c228258ad6a9dc8405c57fbf3558dbed6f7f4c06`、専用CI `16bb07afa3e477b25b39f63982b4eb25ac13e095`、仕様 `ec5d55e1595cde2d8eb6f5940521f28db9ea2b17`。**PR/CI/main統合/Pages結果はこの時点で未確認**。
+- **次**：PR→CIの結果を照合し不備があれば修正、成功なら検証mainへ統合して配信と実D1/業務Worker/実機を別々に評価。Issue #341はA/Bユーザー判断待ち。旧Sheets/Form移行0・47 GAS_ONLY、既存Drive/ACL・元2 D1・GAS/業務Worker・実LINE/実管理者/実残高・本番未変更。
+
 ## 【第65工程・最終／Issue #341 仕様判断待ち】日程削除のsnapshot・関連行・確定済み残高の架空原子回帰完了（2026/11/22）
 
 - **GitHubに保存/統合**：第64 main `114921b557e8e7ea5dedd526b7cebab902b1540b` 起点。[Issue #339](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/339)／[PR #340](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/340)をsquash統合した検証main **`7f790bdd4edf8402e480224187de18bbb0e34702`**、Issue #339 closed。保護PR #42/#96/#100/#102と親 #219/#227は不変更。
