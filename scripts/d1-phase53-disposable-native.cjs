@@ -100,7 +100,34 @@ function wrangler(args,token,timeout=210000){
   try{return execFileSync('npx',['--yes','wrangler@4',...args],{
     cwd:ROOT,encoding:'utf8',timeout,stdio:['ignore','pipe','pipe'],
     env:{...process.env,CLOUDFLARE_API_TOKEN:token}
-  })}catch{throw Error('WRANGLER_'+args[0].toUpperCase()+'_FAILED')}
+  })}catch(err){
+    const raw=String(err?.stderr||'').replace(/\x1b\[[0-9;]*m/g,'');
+    const classes=[
+      ['FOREIGN_KEY',/foreign.key|FOREIGN KEY constraint/i],
+      ['SQLITE_CONSTRAINT',/constraint failed|SQLITE_CONSTRAINT/i],
+      ['SYNTAX',/syntax error|parse error/i],
+      ['DUPLICATE',/already exists|duplicate/i],
+      ['MISSING_TABLE',/no such table|no such column/i],
+      ['D1_ERROR',/D1_ERROR/i],
+      ['AUTH',/unauthorized|forbidden|HTTP 403/i],
+      ['EXECUTE_FILE',/execute|import|query/i]
+    ];
+    const found=classes.filter(x=>x[1].test(raw)).map(x=>x[0]);
+    console.log('PHASE53_WRANGLER_FAILURE_CATEGORY: '+args[0]+' '+(found.join(',')||'UNKNOWN'));
+    // Only diagnostic error lines, redacted. Never print raw SQL, params,
+    // credentials, tokens, Subject/LINE IDs, HMACs, or full worker config.
+    const lines=raw.split(/\r?\n/).filter(x=>/error|failed|cause|sqlite|parse/i.test(x))
+      .filter(x=>!/authorization|bearer|api.token|secret/i.test(x)).slice(-4);
+    for(let line of lines){
+      line=line.replace(/\b[a-f0-9]{64}\b/gi,'<HASH>')
+        .replace(/\b[A-Za-z0-9_-]{43}\b/g,'<TOKEN>')
+        .replace(/['"][^'"]{1,300}['"]/g,'<LITERAL>')
+        .replace(/[0-9]{8,15}/g,'<RUN>')
+        .slice(0,170);
+      console.log('PHASE53_REDACTED_WRANGLER_ERROR: '+line);
+    }
+    throw Error('WRANGLER_'+args[0].toUpperCase()+'_FAILED');
+  }
 }
 function cfgFile(dir,name,obj){
   const p=path.join(dir,name+'.json');
