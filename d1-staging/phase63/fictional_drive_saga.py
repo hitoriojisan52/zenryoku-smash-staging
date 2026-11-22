@@ -8,11 +8,11 @@ import hashlib
 import re
 import sqlite3
 import json
-import unicodedata
 
 APPROVED_PARENT = "FAKE-APPROVED-STAGING-PARENT"
 LEGACY_PARENT = "FAKE-LEGACY-STAGING-PARENT"
 APPROVED_ACL = "EXISTING-LINK-READ-UNCHANGED"
+LEGACY_ACL = "EXISTING-PRIVATE-UNCHANGED"
 MIME_SUFFIX = {"application/pdf": (".pdf",),
                "image/jpeg": (".jpg", ".jpeg"),
                "image/png": (".png",),
@@ -48,18 +48,6 @@ def drive_setup(db):
       acl_snapshot TEXT NOT NULL, file_name TEXT NOT NULL,
       mime_type TEXT NOT NULL, file_sha TEXT NOT NULL, file_blob BLOB NOT NULL
     );""")
-
-def access(app, actor, auth):
-    # Phase61 session fence+role epoch and Phase62 current duty are checked
-    # at EVERY new logical action, not solely at initial upload.
-    import importlib.util
-    # explicit locally bundled import avoids runtime service wiring
-    from importlib import util
-    from pathlib import Path
-    p = Path(__file__).resolve().parent / "fictional_schedule_receipt_placeholder.py"
-    # imported below via a public helper to avoid production service assumptions
-    require(auth is not None, "session required")
-    return actor
 
 def check_duty(app, actor, auth):
     # Reuse the already source-anchored Phase62 mock authorization implementation.
@@ -113,16 +101,17 @@ def prepare(app, actor, auth, op_id, row_id, version, name, mime, raw):
         return {"state":"pending","external_upload_permitted":False}
     return transaction(app,run)
 
-def fake_drive_create(drive, app, op_id, raw, server_side_only=False):
+def fake_drive_create(drive, app, op_id, raw, actor, auth, server_side_only=False):
     """Simulate independent privileged helper; never retries automatically."""
     require(server_side_only, "client cannot supply a Drive proof")
-    row=app.execute("""SELECT file_hash,file_name,mime_type,byte_count,state,approved_parent
+    check_duty(app,actor,auth)
+    row=app.execute("""SELECT actor_member_id,file_hash,file_name,mime_type,byte_count,state,approved_parent
        FROM p63_receipt_intent WHERE op_id=?""",(op_id,)).fetchone()
-    require(row is not None and row[4]=="pending" and row[5]==APPROVED_PARENT,
+    require(row is not None and row[0]==actor and row[5]=="pending" and row[6]==APPROVED_PARENT,
             "prepared operation required")
-    require(isinstance(raw,bytes) and len(raw)==row[3] and sha(raw)==row[0],
+    require(isinstance(raw,bytes) and len(raw)==row[4] and sha(raw)==row[1],
             "stored intent and upload bytes mismatch")
-    accepted_file(row[1],row[2],raw)
+    accepted_file(row[2],row[3],raw)
     # The helper is an independent remote side effect: NO shared transaction.
     existing=drive.execute("SELECT file_alias FROM fake_drive WHERE op_id=?",(op_id,)).fetchone()
     require(existing is None, "unknown outcome: inspect read-only, never re-POST")
@@ -130,7 +119,7 @@ def fake_drive_create(drive, app, op_id, raw, server_side_only=False):
     drive.execute("""INSERT INTO fake_drive
        (file_alias,op_id,parent_alias,acl_snapshot,file_name,mime_type,file_sha,file_blob)
        VALUES(?,?,?,?,?,?,?,?)""",
-       (alias,op_id,APPROVED_PARENT,APPROVED_ACL,row[1],row[2],sha(raw),raw))
+       (alias,op_id,APPROVED_PARENT,APPROVED_ACL,row[2],row[3],sha(raw),raw))
     return alias
 
 def inspect_drive_read_only(drive, op_id):
@@ -217,8 +206,9 @@ def read_receipt(app, drive, actor, auth, row_id):
         # Only a D1-referenced receipt can be returned, and only by the helper.
         file=drive.execute("""SELECT parent_alias,acl_snapshot,mime_type,file_name,
           file_sha,file_blob FROM fake_drive WHERE file_alias=?""",(row[1],)).fetchone()
-        require(file and file[0] in (APPROVED_PARENT,LEGACY_PARENT) and
-                file[1]==APPROVED_ACL, "not in an approved receipt folder/ACL")
+        require(file and ((file[0]==APPROVED_PARENT and file[1]==APPROVED_ACL) or
+                  (file[0]==LEGACY_PARENT and file[1]==LEGACY_ACL)),
+                "not in an approved receipt folder/ACL")
         accepted_file(file[3],file[2],file[5])
         require(sha(file[5])==file[4], "receipt contents modified")
         app.execute("""INSERT INTO p63_receipt_event(op_id,event_kind,actor_member_id)
