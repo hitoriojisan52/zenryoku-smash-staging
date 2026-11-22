@@ -30,6 +30,7 @@
 - SQLのclaim + audit、complete + session + auditは**同じ既存Phase45のJSONクエリ**をWorker native `db.batch()`で実行し、結果が[1,1]、[1,1,1]の場合のみ成功。5並列同一stateで勝者1、他4が失敗。
 - セッション一意制約違反（2番目の文）／監査 `RAISE(ABORT)`（3番目の文）の両方で、その前のUPDATE/INSERTがロールバックするか、処理後のD1実行結果で検査。
 - セッション失効5並列1勝4敗、失効後参照拒否。
+- 2026-11-22の2回目実ジョブ #44980777377 により、Node v22の`fetch`が手指定 `Sec-Fetch-Mode: navigate` を `cors` に書き換えてWorkerに送ることを確認した。安全なクロスサイト非ナビゲーション403を維持し、架空の開始リクエスト**1件だけ** Node `https.request` で `Sec-Fetch-Mode: navigate` / `Sec-Fetch-Site: cross-site` を送る。これはリクエストヘッダーを合成するserver-side検証であり、実ブラウザー・LIFFセッション/認証を証明しない。
 - 同一workers.dev originの**架空** `/auth/start → /mock/provider → /oidc/callback`、`__Host-` CookieのSecure/HttpOnly/SameSite=Lax/Domainなし、stateとbrowser結合、重複callback拒否、別Origin/CSRF拒否、logout後拒否を実HTTPで検査。HTTP runnerがCookieを明示的に持ち回るため、**実ブラウザーによるCookie保持・cross-site top-level遷移／LIFF実機の成功とは扱わない**。
 - `wrangler d1 export` → 新規`...-restore`へのSQL restore → 4表全行・列の完全一致。短期架空復元の成功を長期暗号化バックアップ/鍵管理/RPO・RTOの承認済み保証へ昇格しない。
 - `finally`で専用Workerをdisabled sourceへ更新し、Secrets 0・公開HTTP503・D1 bindingなしを確認、さらに新規D1 2件を所有者確認して削除、既存2 D1の事後不変を確認。削除不全時は**No-Go**として実行ID・対象リソース名をログに残す。Cleanupや元DB保全の未確認を成功にしない。
