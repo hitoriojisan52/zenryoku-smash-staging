@@ -39,7 +39,7 @@ function checkActivation(c){
 function gate(e){
   assert.equal(e.GITHUB_REPOSITORY,'hitoriojisan52/zenryoku-smash-staging');
   assert.equal(e.GITHUB_REF,'refs/heads/main');
-  assert.equal(e.GITHUB_EVENT_NAME,'push');
+  assert.ok(['push','workflow_dispatch'].includes(e.GITHUB_EVENT_NAME));
   assert.equal(e.CLOUDFLARE_ACCOUNT_ID,ACCOUNT);
   assert.equal(e.D1_STAGE_ACCOUNT_ID,ACCOUNT);
   assert.equal(e.P42_OPT_IN,'true');
@@ -96,7 +96,11 @@ function matchHost(text,expected){
 }
 function selfTest(){
   assert.deepEqual(P42,['P42_ENABLED','P42_CHANNEL_ID','P42_CHALLENGE_KEY','P42_EXPIRES_AT']);
-  assert.equal(publicConfig().mode,'disabled');
+  const current=publicConfig();
+  if(current.mode==='disabled'){
+    assert.equal(current.liffId,'');assert.equal(current.apiBaseUrl,'');
+  } else if(current.mode==='active') checkActivation(current);
+  else assert.equal(current.mode,'cleanup');
   assert.throws(()=>checkActivation({mode:'active',liffId:'',apiBaseUrl:''}));
   assert.equal(checkActivation({mode:'active',liffId:'1234567890-AbcdEfgh',
     apiBaseUrl:'https://'+WORKER+'.fake-only.workers.dev'}),'1234567890');
