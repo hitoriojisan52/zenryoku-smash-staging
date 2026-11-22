@@ -20,6 +20,7 @@
 ## 現実のサービスへ適用する前の残課題
 
 - **第51工程は実native D1ではない**。D1 APIの`batch()`/transaction/複数Worker間CAS、実LINE nonce+PKCE／session cookieをPhase50 BFFへ束ねる処理、実ブラウザー・物理通信断、LINE/LIFFを実環境で証明していない。SQL候補に任意の権限を付与する公開routeを追加しない。
+- **重要な追加防御**：SQLiteの`INSERT OR REPLACE`が`recursive_triggers=OFF`のとき`DELETE`トリガーを経由せず会員/セッションを置換し得るため、候補SQLは会員・fence・セッションの重複INSERTを`BEFORE INSERT`で明示拒否する。監査イベント/記録の改ざん・物理削除も拒否。これは将来の業務更新経路を`UPSERT`へ無条件に変える承認ではなく、実導入前に既存の更新/退会・API操作ID規則と照合すること。
 - 実運用の会員変更・退会の**全ての書込経路**が同じD1のfenceトリガーを通ることが前提。既存GAS_ONLYの処理中は実行パスが異なるため二重正本化不可。SQLite `REPLACE`やtrigger無効化、管理者権限を直接偽造する未検証SQLは将来の導入No-Go。
 - 実アプリ用の最終membersスキーマ、初期管理者bootstrapの単回許可/本人真正性、退会後の再登録の独立審査、LINE identity link変更の例外、他管理者への監査委譲、鍵・長期バックアップ/RPO/RTOは別の仕様/承認確認が必要。今回の架空actorと金額は実データでない。
 - セッション認証・CSRF検証はPhase50での架空BFF契約を別途維持。Phase51は`session_hash/browser_hash/csrf_hash`が**正規のサーバー認証で生成済み**という条件付きSQL試験である。DBの同一性だけで本人が認証されたわけではない。
