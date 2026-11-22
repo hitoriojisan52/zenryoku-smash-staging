@@ -1,3 +1,10 @@
+## 【第93工程・オフラインCI成功／main実D1試験の直前】新規run-ID D1と未配備Cron候補（2026/11/23）
+
+- **権限の明示承認**：[Issue #419](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/419)の**完全独立・破棄可能な架空Worker/D1実接続限定**。元2実D1/業務Worker/GAS/LINE/LIFF/既存Secrets/実管理者/残高/本番は不変更。旧Sheets/Form→D1移行0、47業務API GAS_ONLY、保護PR #42/#96/#100/#102、親Issues #219/#227を保護。
+- **第93[PR #421](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/421)**：独立run-IDの新D1 REST 8並列CAS/監査失敗全rollback/後続確定残高保護、全行のデータのみexport→別新D1 restore・厳格比較・2件削除と元2D1 READ ONLY不変検査、[SYN 4表](../d1-staging/phase93/synthetic_schedule_only.sql)、[未配備Worker専用`scheduled()`とnative batch構文・外部HTTP503](../d1-staging/phase93/new-disposable-cron-worker.mjs)を用意。**native Worker/Cronにはまだ実配備していない。**
+- **最新コード＋仕様書head `3b8003c3759bed8a81de13598564103ba5da780d` のPRオフラインCI4/4 success**：[Phase93/92/91/90〜87+47 GAS_ONLY/会計順/退会 #45082549779](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45082549779)、[schema #45082549794](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45082549794)、[continuity #45082549791](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45082549791)、[spec #45082549796](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45082549796)。PRの`real-isolated-d1-rest`/Worker権限ジョブは**skipped（未実施）**で正常な境界。文書追記後の最終head CI・main統合・実Cloudflare API/cleanupは**別確認**。
+- **次**：最終headのCI確認→検証mainへ統合。main pushの環境gateが成立した場合だけ元2 D1に触れず新run-ID D1 RESTの作成→試験→別新D1復元→削除を実行、GitHub run/journalから結果と残存リスクを確認。新Worker create/deleteは従来の特定Worker Editorでは不可かつSecrets変更禁止なので実Cron/nativeは**No-Goのまま**。必要権限・秘密情報の追加/変更について別の具体的判断を求めるまで既存Worker流用はしない。
+
 ## 【第93工程・ユーザー限定承認済／PR前】新規D1 REST実接続安全ゲート＋新Worker権限待ち（2026/11/23）
 
 - **今回のユーザー明示承認**：[Issue #419](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/419)：新規・独立・破棄可能な架空Worker/D1のみ、Cron・排他・原子性・バックアップ・復元・削除の実接続を許可。**元2実D1/業務Worker/GAS/LINE/LIFF/既存Secrets・実本人/管理者/残高/本番は変更禁止**、旧Sheets/Form→D1移送禁止、既存47 API GAS_ONLYを維持。基準main `2d4fe768ca076270438561bd4040a2a9f29dd510`、branch `test/d1-phase93-disposable-real-gate-20261123`。保護PR #42/#96/#100/#102、親Issues #219/#227は不変更。
