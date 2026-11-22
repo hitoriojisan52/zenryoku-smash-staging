@@ -1,3 +1,11 @@
+## 第46工程・初期セットアップ結果不明時の厳格なREAD ONLY照合（2026/11/22・作業ブランチ）
+
+- **起点**：最新確認main `5a9fad081825910844555f4ecc96c3905033b1e7`／引継ぎ§189。第45工程の実native CAS・架空HTTP/バックアップ復元/cleanupの成功 [Actions #44981015492](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44981015492) は維持。[Issue #276](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/276) の小タスクに着手。
+- **変更保存先**：`feat/d1-phase46-setup-unknown-result-offline-20261122`。Phase41の監査結果を厳格検証（初期openingの日付・金額・generation、不正監査503）。新Phase46非配備の照合状態機械は不明な書込みを自動再送せず、本人照合後の202/一時障害なら同一operationIdのREAD ONLY確認のみ許す。最大4回で監査/手動停止。架空Phase41連携テストと専用OFFLINE PR CIを追加。[設計・停止条件](D1_PHASE46_SETUP_RESULT_UNKNOWN_PREFLIGHT.md)。
+- **検証状態（本記録作成時点）**：GitHubブランチに差分を保存中。PR/CI/検証main統合は**未確認**、Cloudflare実nativeや架空HTTPの**第46工程での再実行なし**。第45工程の成功と混同しない。
+- **永久保護**：旧Sheets/Form移行0、現47業務API GAS_ONLY、元2D1/既存Worker/GAS/LINE/LIFF・本番不変更、実LINE OIDC・実管理者・実残高/日付・本番の別途承認を維持。未統合PR #42/#96/#100/#102保護。第46工程のコードには新Worker route・D1 binding・migration・Secretsを追加しない。
+- **次の一手**：新規PR→Phase46＋既存Phase39/41/44/45・47 API/会計/退会/試合CIを確認→全成功のみ検証mainへ統合→§190/Issue #276/#227へ証跡保存。手動監査UI、実ブラウザー・通信断/LINE、実初期化、長期暗号化バックアップ・RPO/RTOは後続の別承認タスク。ユーザーの追加操作は不要。
+
 ## 第45工程後続・固定Worker最小権限の実native/架空HTTP/復元/cleanup全項目成功（2026/11/22）
 
 - **最終成功の実証**：[main Actions #44981015492](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44981015492) にてoffline-preflight・isolated-real-native **両ジョブ completed/success**、**同一実ジョブ内**に以下の成功マーカー全てを取得。ユーザー承認によるWorker `zenryoku-smash-p45-native-fixture-stage`（個別Worker Editorのみ）とrun-ID `44981015492` の新規D1×2だけで検証。旧一時Worker新規作成権限403は製品スコープAdminへ拡大せず解消した。

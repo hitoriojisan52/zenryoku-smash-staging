@@ -1,0 +1,43 @@
+name: D1 Phase46 setup result-unknown freeze (OFFLINE ONLY)
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'd1-staging/phase41/operation-result-api.mjs'
+      - 'd1-staging/phase46/**'
+      - 'tests/check-d1-phase46-*'
+      - 'docs/D1_PHASE46_SETUP_RESULT_UNKNOWN_PREFLIGHT.md'
+      - '.github/workflows/d1-phase46-recovery-offline.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  offline-phase46:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Phase46 strict operation-result recovery with fictional identities only
+        run: |
+          node --check d1-staging/phase41/operation-result-api.mjs
+          node --check d1-staging/phase46/unknown-result-recovery-offline.mjs
+          node --check tests/check-d1-phase46-unknown-result.mjs
+          node tests/check-d1-phase46-unknown-result.mjs
+      - name: Existing Phase39/41 and Phase44/45 isolation contracts
+        run: |
+          node tests/check-d1-phase39-setup-api.mjs
+          node tests/check-d1-phase41-result-lookup.mjs
+          node tests/check-d1-phase44-oidc-nonce-session.mjs
+          node tests/check-d1-phase45-same-origin.mjs
+          python3 tests/check-d1-phase39-setup-sqlite.py
+          python3 tests/check-d1-phase45-atomic-sqlite.py
+      - name: Existing 47 GAS_ONLY and finance/withdrawal/matches regressions
+        run: |
+          node tests/check-d1-phase38-route-contract.cjs
+          python3 tests/check-d1-phase38-app-native-sqlite.py
+          node tests/check-stage-ledger-confirm-order-v1651.cjs
+          node tests/check-stage-withdraw-rejoin-v1653.cjs
+          node tests/check-stage-match-create-v1639a.cjs
