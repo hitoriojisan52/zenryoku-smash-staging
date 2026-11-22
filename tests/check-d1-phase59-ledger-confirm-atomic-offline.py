@@ -113,7 +113,7 @@ def same_day_chronology_and_unlock(path):
     refused(lambda: act(db,ADMIN,"OPENING-FAKE-59","confirm","OP-59-OPEN"),
             "opening immutable","opening_immutable")
     refused(lambda: act(db,DUTY,"O-FAKE-59-FUTURE","confirm","OP-59-FUTURE"),
-            "future date","ledger_future_date_not_confirmable" if False else "ledger_prior_pending")
+            "future date","ledger_future_date_not_confirmable")
     for index,rid in enumerate(("P-FAKE-59-A","R-FAKE-59-A","O-FAKE-59-A",
                                 "O-FAKE-59-B","P-FAKE-59-NEXT"),start=1):
         result=act(db,DUTY,rid,"confirm",f"OP-59-CHECK-{index}")
