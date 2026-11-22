@@ -63,7 +63,7 @@ function run(){
  bad[0].sha256='0'.repeat(64);
  shouldBlock(bad);
  bad=structuredClone(original);
- bad[1].state_json_chunk=bad[1].state_json_chunk.replace('😀','X');
+ bad[1].state_json_chunk='X'+bad[1].state_json_chunk.slice(1);
  shouldBlock(bad);
  bad=structuredClone(original);
  bad[1].stage='staging';
