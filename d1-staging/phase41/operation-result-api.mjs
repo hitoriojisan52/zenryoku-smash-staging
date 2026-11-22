@@ -34,7 +34,7 @@ async function verifiedSubject(request,env,verify) {
 async function liveLineVerify(token,channel) {
   const response = await fetch('https://api.line.me/oauth2/v2.1/verify',{
     method:'POST',headers:{'content-type':'application/x-www-form-urlencoded'},
-    body:new URLSearchParams({id_token:token,client_id:channel}),redirect:'error'
+    body:new URLSearchParams({id_token:token,client_id:channel}),redirect:'manual'
   });
   if (!response.ok) throw error(401);
   return response.json();
