@@ -1,0 +1,45 @@
+name: D1 Phase76 fake independent roles and retention (OFFLINE ONLY)
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'd1-staging/phase76/**'
+      - 'tests/check-d1-phase76-*'
+      - 'docs/D1_PHASE76_INDEPENDENT_AUDITOR_RETENTION_NO_GO.md'
+      - '.github/workflows/d1-phase76-independent-audit-offline.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  fictional-separation-and-no-go:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Phase76 synthetic independent auditor and restorer authority / retention
+        run: |
+          python3 -m py_compile d1-staging/phase76/fictional_independent_authority_no_go.py tests/check-d1-phase76-auditor-retention-no-go-offline.py
+          python3 tests/check-d1-phase76-auditor-retention-no-go-offline.py
+          python3 tests/check-d1-phase75-composite-failure-no-go-offline.py
+      - name: Phase74 through Phase59 immutable audit, receipt, member and finance safety
+        run: |
+          python3 tests/check-d1-phase74-worm-restore-offline.py
+          python3 tests/check-d1-phase73-review-hmac-chain-offline.py
+          python3 tests/check-d1-phase72-admin-review-audit-offline.py
+          python3 tests/check-d1-phase71-admin-receipt-audit-offline.py
+          python3 tests/check-d1-phase70-upload-cas-delete-race-offline.py
+          python3 tests/check-d1-phase69-stable-anchor-archive-offline.py
+          python3 tests/check-d1-phase68-receipt-intent-readonly-offline.py
+          python3 tests/check-d1-phase67-approved-a-receipt-archive-offline.py
+          python3 tests/check-d1-phase65-schedule-delete-offline.py
+          python3 tests/check-d1-phase64-participation-visitor-offline.py
+          python3 tests/check-d1-phase63-drive-saga-offline.py
+          python3 tests/check-d1-phase62-schedule-receipt-offline.py
+          python3 tests/check-d1-phase61-approved-fence-privacy-offline.py
+          python3 tests/check-d1-phase60-money-crossguards-offline.py
+          python3 tests/check-d1-phase59-ledger-confirm-atomic-offline.py
+      - name: Legacy 47 GAS_ONLY / finance confirm order / withdrawal
+        run: |
+          node tests/check-d1-phase38-route-contract.cjs
+          node tests/check-stage-ledger-confirm-order-v1651.cjs
+          node tests/check-stage-withdraw-rejoin-v1653.cjs
