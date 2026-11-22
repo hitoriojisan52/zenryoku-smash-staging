@@ -1,0 +1,40 @@
+name: D1 Phase71 current-admin receipt ambiguity read-only audit (OFFLINE ONLY)
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'd1-staging/phase71/**'
+      - 'tests/check-d1-phase71-*'
+      - 'docs/D1_PHASE71_ADMIN_READONLY_AMBIGUITY_AUDIT.md'
+      - '.github/workflows/d1-phase71-admin-audit-offline.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  fictional-admin-readonly:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Phase71 admin-only external unknown result audit with no retry
+        run: |
+          python3 -m py_compile d1-staging/phase71/fictional_admin_receipt_audit_readonly.py tests/check-d1-phase71-admin-receipt-audit-offline.py
+          python3 tests/check-d1-phase71-admin-receipt-audit-offline.py
+      - name: Phase70 through Phase59 and prior receipt/archive rights
+        run: |
+          python3 tests/check-d1-phase70-upload-cas-delete-race-offline.py
+          python3 tests/check-d1-phase69-stable-anchor-archive-offline.py
+          python3 tests/check-d1-phase68-receipt-intent-readonly-offline.py
+          python3 tests/check-d1-phase67-approved-a-receipt-archive-offline.py
+          python3 tests/check-d1-phase65-schedule-delete-offline.py
+          python3 tests/check-d1-phase64-participation-visitor-offline.py
+          python3 tests/check-d1-phase63-drive-saga-offline.py
+          python3 tests/check-d1-phase62-schedule-receipt-offline.py
+          python3 tests/check-d1-phase61-approved-fence-privacy-offline.py
+          python3 tests/check-d1-phase60-money-crossguards-offline.py
+          python3 tests/check-d1-phase59-ledger-confirm-atomic-offline.py
+      - name: Current 47 GAS_ONLY APIs and financial/withdrawal operations
+        run: |
+          node tests/check-d1-phase38-route-contract.cjs
+          node tests/check-stage-ledger-confirm-order-v1651.cjs
+          node tests/check-stage-withdraw-rejoin-v1653.cjs

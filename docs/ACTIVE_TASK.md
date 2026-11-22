@@ -1,3 +1,10 @@
+## 【第71工程・PR/CI前checkpoint】現役管理者限定の外部添付結果不明・READ ONLY監査（2026/11/22）
+
+- **起点**：第70最終main `03941dfe829d7165d4b7135a65cfb313e187d4e1`、[Issue #357](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/357)、branch `test/d1-phase71-admin-readonly-external-recovery-20261122`。未統合保護PR #42/#96/#100/#102と親 #219/#227 open。#341=A（必要preimage/領収書IDをimmutable現役管理者READ ONLY）、#333=A/ #318=B/ #319=A不変更。
+- **完全架空の新規候補**：[現管理者READ ONLY監査](../d1-staging/phase71/fictional_admin_receipt_audit_readonly.py)、[専用回帰](../tests/check-d1-phase71-admin-receipt-audit-offline.py)、[CI](../.github/workflows/d1-phase71-admin-audit-offline.yml)、[安全境界](D1_PHASE71_ADMIN_READONLY_AMBIGUITY_AUDIT.md)。管理者現session/fence＋日程/ledger/操作ID一致をREAD内確認、独立模擬DriveもSELECTだけ。外部claim未発行・結果不明・欠損/改変・会計版/監査不整合・添付完了/削除済みを判定し、**全結果で再POST・自動継続・削除許可false**。公開レスポンスにはファイル参照/氏名/bytes/URLを含めない。アーカイブ/会計/第70の状態遷移・claim監査は変更しない。
+- **checkpoint状況**：branchへソース・テスト・文書・workflowを保存、PR/CI/main統合/Pagesは未確認。旧Sheets/Form移行0、47 API `GAS_ONLY`、元2実D1/現業務Worker/GAS・実Drive/LINE/LIFF・実会員/管理者/初期残高・実機/本番変更0。実Drive+D1分散atomic・真の不存在/実バックアップ/PII・操作再試行解除は未承認。
+- **次**：PR・CIでPhase71〜59/47 GAS_ONLY・収支確定順/退会を実測、成功したら検証main統合とPagesを区別して記録する。チャット切替不要。
+
 ## 【第70工程・最終】添付pending→observed→attached CAS／単回外部要求／日程削除競合の架空検証（2026/11/22）
 
 - **GitHub確定**：第69最終証拠main `b2a386517e8742e3319a8390edf1b6111e5dd5ef` 起点。[Issue #354](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/354)／[PR #355](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/355) をsquash統合した検証main **`834cff28a9c6ca5e915d66cf54db0e990afeb63d`**。#354 closed。保護PR #42/#96/#100/#102と親Issue #219/#227維持、承認済み #341=A、#333=A、#318=B、#319=A不変更。
