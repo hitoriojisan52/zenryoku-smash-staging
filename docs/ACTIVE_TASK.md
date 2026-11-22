@@ -1,3 +1,10 @@
+## 【第76工程・実装checkpoint／CI確認待ち】架空の監査者・復旧担当者分離と証拠保持No-Go（2026/11/22）
+
+- **起点**：検証main `0e650fb8518e69f1b6b1e13facd6b73a5970b939`、[Issue #372](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/372)、branch `test/d1-phase76-independent-roles-retention-no-go-20261122`。未統合保護PR #42/#96/#100/#102、親Issue #219/#227、承認 #341=A/#333=A/#318=B/#319=Aは変更しない。
+- **GitHub保存済み・CI未確認**：[架空独立役割台帳・READ ONLY監査ゲート](../d1-staging/phase76/fictional_independent_authority_no_go.py)、[完全架空SQLite schema](../d1-staging/phase76/fictional-separate-authority.sql)、[権限/退会・降格/fence/証拠改変/保持/8回読取の専用テスト](../tests/check-d1-phase76-auditor-retention-no-go-offline.py)、[専用CI](../.github/workflows/d1-phase76-independent-audit-offline.yml)、[設計/未決保持条件](D1_PHASE76_INDEPENDENT_AUDITOR_RETENTION_NO_GO.md)。第75・第74の元コード、既存業務Worker/GAS/47 APIは変更なし。
+- **安全境界**：架空役割分離が通っても、独立した実本人性/真正鍵・実WORM/外部アンカー・証拠保管/PII閲覧・RPO/RTOは未承認のため**復旧・claim解除・二重POST・自動削除・PII開示すべてNo-Go**。旧Sheets/Form→D1移行0、47 API `GAS_ONLY`、元2実D1・実Google Drive/LINE/LIFF・実管理者/実残高・実機/本番には操作なし。
+- **次の作業**：PR→Phase76〜59と会計順/退会・47 GAS_ONLYのCI確認→失敗時は原因修正、成功後に検証main統合→Pages、実D1/Worker/GAS/LINE/実機、本番を別々に確認。完了までは**CI/配備未確認**。同チャット継続、切替は会話量/継続リスクで必要時のみ判断。
+
 ## 【第75工程・最終】三系統複合障害と両系統同時巻戻しの復旧No-Go（2026/11/22）
 
 - **GitHub確定**：第74工程最終main `a67bf9f94e8385aef5f59f01c583c54a76aabff8`起点。[Issue #369](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/369)／[PR #370](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/370)をsquash統合、検証main **`86d63566e61a56728593141ae04bc33343a6a590`**。Issue #369 closed。保護PR #42/#96/#100/#102・親Issue #219/#227不変更。承認 #341=A・#333=A・#318=B・#319=A維持。
