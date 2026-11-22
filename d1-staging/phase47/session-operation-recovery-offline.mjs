@@ -12,7 +12,7 @@ const enc=new TextEncoder();
 const OP=/^[A-Za-z0-9_-]{12,80}$/;
 const fail=(status=409)=>Object.assign(new Error('phase47_recovery_unavailable'),{status});
 const civilDate=s=>{
-  if(typeof s!=='string'|| !/^\\d{4}-\\d{2}-\\d{2}$/.test(s))return false;
+  if(typeof s!=='string'|| !/^\d{4}-\d{2}-\d{2}$/.test(s))return false;
   const n=Date.parse(s+'T00:00:00Z');
   return Number.isFinite(n)&&new Date(n).toISOString().slice(0,10)===s;
 };
@@ -58,8 +58,8 @@ export function createPhase47OfflineRecoveryBroker(config){
     const grant=await config.authorize({subject:session.subject,operation});
     if(!grant||grant.allowed!==true||!OP.test(grant.actorKey||'')||
        !OP.test(grant.epoch||''))throw fail(403);
-    const scope=await hmac('scope\\n'+session.subject+'\\n'+operation);
-    const binding=await hmac('binding\\n'+session.subject+'\\n'+grant.actorKey+'\\n'+grant.epoch);
+    const scope=await hmac('scope\n'+session.subject+'\n'+operation);
+    const binding=await hmac('binding\n'+session.subject+'\n'+grant.actorKey+'\n'+grant.epoch);
     return {scope,binding,sessionId:session.sessionId,now};
   };
   const sameSession=async(request,operation,original)=>{
@@ -78,7 +78,7 @@ export function createPhase47OfflineRecoveryBroker(config){
       const owner=await verified(request,intent.operation);
       const canonical=JSON.stringify([intent.operation,intent.operationId,intent.expectedGeneration,
         intent.openingDate??null,intent.amountYen??null]);
-      const intentHash=await hmac('intent\\n'+canonical);
+      const intentHash=await hmac('intent\n'+canonical);
       const record=Object.freeze({scope:owner.scope,binding:owner.binding,
         intentHash,operation:intent.operation,operationId:intent.operationId,
         expectedGeneration:intent.expectedGeneration,
