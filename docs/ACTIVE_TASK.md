@@ -1,6 +1,6 @@
 ## 第44工程 着手：OIDC nonce / state / PKCE とサーバーセッション結合の**完全架空**セキュリティ回帰（2026/11/22）
 
-- **作業ブランチ**：`feat/d1-phase44-oidc-nonce-session-offline-20261122`（最新main `da6820a313d6ab87e480184ce51389bc86016680`から作成）。Phase44独立候補 `d1-staging/phase44/oidc-nonce-session-offline.mjs`、架空テスト `tests/check-d1-phase44-oidc-nonce-session.mjs`、オフラインCIと[安全設計・残るNo-Go](D1_PHASE44_OIDC_NONCE_SESSION_PREFLIGHT.md)を保存。**PR/CIはこれから確認。実D1/LINE/本番には配備していない**。
+- **作業ブランチ**：`feat/d1-phase44-oidc-nonce-session-offline-20261122`（最新main `da6820a313d6ab87e480184ce51389bc86016680`から作成）。Phase44独立候補 `d1-staging/phase44/oidc-nonce-session-offline.mjs`、架空テスト `tests/check-d1-phase44-oidc-nonce-session.mjs`、オフラインCIと[安全設計・残るNo-Go](D1_PHASE44_OIDC_NONCE_SESSION_PREFLIGHT.md)を保存。**PR #263 のコード最終head f6d9a9ce61c9b19b1d15329fbd7f4f008bbe5b77 で Phase44 #44975673364、D1 schema #44975673298、継続性 #44975673395、仕様 #44975673339 が **4/4 completed/success**。初回 Phase44 #44975581968 は説明コメントへの静的検査で failure、コメント修正後再実行は success。** 実D1/LINE/本番には配備していない。
 - **設計境界**：LINE Login認可コード+PKCE S256にnonce/stateをサーバーから付与する独立試行。偽造/nonce欠落/他ブラウザー/同時callback/期限・単回消費/CSRF/降格・退会/ログアウトを架空で検証。既存Phase42 challengeはOIDC nonceではなく `nonceVerified:false`を維持。Mapの一勝一敗は実D1 CAS・真正LINE token交換/検証の代用ではない。Pages/Workers.dev間Cookie同サイト化も未解決。
 - **成功済み前提**：第42工程は本人の実LINE verify成功＋専用Worker無効化・Secrets0・公開503、§177に証跡。第43工程は独立D1 native CAS/TLS断・backup/復元/cleanup成功、§179に証跡。**第44工程の実nonce成功を意味しない**。
 - **不変更**：旧Google Sheets/Form→D1移行0、47 API GAS_ONLY、GAS/業務Worker/既存LIFF/リッチメニュー・元2 D1・本番不変更、実管理者/実残高/日付登録禁止。未統合PR #42/#96/#100/#102は保護し、Issue #219/#227 open。
