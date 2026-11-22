@@ -1,3 +1,11 @@
+## 【第54工程・作業中チェックポイント】退会ID・Cookie衝突・認可セッション結合のオフライン保護（2026/11/22）
+
+- **基準と作業**：最新main確認時 `5c6dbff417315f699ae65062a18b78e3d4254e94`（§206第53最終文書統合）。[Issue #306](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/306)、ブランチ `feat/d1-phase54-session-identity-guards-offline-20261122`。親 #219/#227 open、未統合PR #42/#96/#100/#102は不変更。
+- **追加差分（未適用の候補）**：[Phase54保護SQL](../d1-staging/phase54/session-identity-guard-candidate.sql)、[SQLite FILE架空試験](../tests/check-d1-phase54-session-identity-guards-offline.py)、[PR専用offline workflow](../.github/workflows/d1-phase54-session-identity-offline.yml)、[停止条件・差分設計](D1_PHASE54_SESSION_IDENTITY_GUARDS_OFFLINE_PREFLIGHT.md)。退会旧memberId再利用拒否、session_hashが違うcookie_hash衝突でのOR REPLACE拒否、browser/CSRF/期限延長/失効日時・actor binding書換え拒否、最後の管理者と操作監査rollbackを架空で試す。
+- **現時点の状態**：作業ブランチに候補差分を保存。**Phase54 PRのCI/検証main統合/Cloudflare実D1・実Worker・LINE/ブラウザ実機は未実施**。Issue/PRとCIの証跡が確認されるまで実装成功・デプロイ済みと扱わない。第53工程実native/短期復元/cleanup成功は§206に別途確定済みで、Phase54の新候補を実D1へ適用した根拠ではない。
+- **不変の制約**：旧Sheets/Form→D1移行0、現47 API GAS_ONLY、実LINE/OIDC・実本人/管理者・実opening日付/金額・業務API切替・本番は別の事前承認。元2 D1、既存業務Worker/GAS/Pages/LIFF/LINE/会計確定・退会・試合機能不変更。
+- **次の手順**：PR作成→第54専用offline CI＋既存仕様/継続CI実測→失敗時は安全なテスト修正→成功した場合のみ検証mainへ統合→CI/Pages/Workers Buildsを区分して結果記録。既存第53限定実Cloudflare承認で新たなCloudflare SQL実行はしない。
+
 ## 【第53工程・最終確定】完全独立Cloudflare native D1排他・復元・後片付け全合格（2026/11/22）
 
 - **GitHub source**：実装[PR #298](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/298)・修正[PR #299](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/299)、[#300](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/300)、[#301](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/301)、[#302](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/302)、[#303](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/303)、[#304](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/304) すべて検証main統合。最新コードmain **`8d0ddedaa132cb964cbc70466d3c8af5ff065003`**。対象の[Issue #296](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/296)（ユーザーは独立D1架空実証のみ明示承認）、親 #219/#227 open、未統合PR #42/#96/#100/#102不変更。
