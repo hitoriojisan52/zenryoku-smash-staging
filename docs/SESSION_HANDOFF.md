@@ -1802,6 +1802,12 @@
 - **架空のみの限界**：署名/実LINE交換/LINE Developers callback登録、D1原子的state CAS、secure cookie HTTP/BFF、github.io↔workers.dev cross-site、LIFF実機・携帯/ISP物理断は未実施。オフラインMapの単回消費やテスト上のnonceVerified:trueを実証の証拠に流用しない。**PR #263 のコード最終head f6d9a9ce61c9b19b1d15329fbd7f4f008bbe5b77 で Phase44 #44975673364、D1 schema #44975673298、継続性 #44975673395、仕様 #44975673339 が **4/4 completed/success**。初回 Phase44 #44975581968 は説明コメントへの静的検査で failure、コメント修正後再実行は success。** 検証mainへの統合/配信はこの記録段階で未確認。
 - **継続・No-Go**：旧Sheets/Form移行禁止、既存47 API GAS_ONLY、元2 D1/現業務Worker/GAS/本番/既存LIFF不変更、実管理者と実opening（日付/金額）未登録。第42実LINE実績・第43独立D1実績はそのまま保存。Issue #219/#227 open、未統合PR保護、暗号化長期バックアップ/RPO/RTO/権限は未確定。次はPR/CI確認→検証main（成功時）→Issue/ACTIVE_TASK最終証跡保存。
 
+## 228. 第74工程・独立架空WORMアンカー・アプリ/外部バックアップ片系統復元（2026/11/22・CI前）
+
+- **GitHub起点**：第73最終main `10cfda4045950833b274fbff4f5b237ea0cd375e`、[Issue #366](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/366)、branch `test/d1-phase74-worm-restore-outcome-guard-20261122`。ユーザー承認 #341=A/#333=A/#318=B/#319=A、保護PR #42/#96/#100/#102、親 #219/#227維持。
+- **架空新設**：[アプリ側一度限りWORM試行SQL](../d1-staging/phase74/fictional-app-witness-claims.sql)、[別SQLite fake WORM SQL](../d1-staging/phase74/fictional-independent-worm.sql)、[現在管理者限定のREAD ONLY整合性判定と初回のみ外部アンカー送付](../d1-staging/phase74/fictional_worm_restore_guard.py)、[専用回帰](../tests/check-d1-phase74-worm-restore-offline.py)、[専用CI](../.github/workflows/d1-phase74-worm-restore-offline.yml)、[設計/絶対No-Go](D1_PHASE74_INDEPENDENT_WORM_RESTORE_OFFLINE.md)。第73の管理者レビューMAC鎖を別独立架空WORMへ固定、架空app側には未来監査開始前enrollmentと外部一度限りWORM claimを不変記録。別DBをatomic扱いしない。app先commit後にWORM書込前にclaimを永続commit。結果不明/DB単独復元なら保留し、もう一度書込まない。過去p72/p73記録は勝手に外部署名済みへ遡及しない。現管理者のみ安全分類/件数をREAD ONLY返却。前工程の元p70 upload claim・領収書・会計・外部Driveファイル不変。
+- **状況/承認境界**：この時点でGitHub branchへ実装・SQL・CI/回帰・設計を保存、PR/CI/main/Pagesは未確認。HMACの公開fixture定数・模擬WORMトリガは本物の鍵/immutable保管を実現しない。実Cloudflare native D1/業務Worker/GAS/実Drive/LINE/LIFF/実会員/管理者/実残高・実機/本番変更なし、旧Sheets/Form移行0、47 GAS_ONLY。実3系統分散atomic/実鍵発行・ローテーション・復元RPO/RTO/PII・本番は別事前承認。次はCI結果で修正可否を判断し、合格した場合のみ検証main統合と実測証拠の文書追記。
+
 ## 227. 【第73工程・最終】新アプリ管理者レビュー監査の連鎖MAC・欠損/差替検出（2026/11/22）
 
 - **確定GitHub**：第72最終main `c6a5a6c8e6be7d52b9d7ec584631a05e5e26ee24`から[Issue #363](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/363)／[PR #364](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/364)をsquash統合し検証main **`b8d49c553842df749a4ab91d19228fb82af384a8`**。Issue #363 closed。未統合PR #42/#96/#100/#102、親Issue #219/#227不変更。承認 #341=A・#333=A・#318=B・#319=A、旧Sheets/Form移行禁止、現47 GAS_ONLY維持。

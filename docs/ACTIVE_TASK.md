@@ -1,3 +1,10 @@
+## 【第74工程・CI前checkpoint】独立架空WORM証拠とバックアップ復元後の停止判定（2026/11/22）
+
+- **開始時main**：`10cfda4045950833b274fbff4f5b237ea0cd375e`。[Issue #366](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/366)、branch `test/d1-phase74-worm-restore-outcome-guard-20261122`。保護PR #42/#96/#100/#102・親 #219/#227 open、承認 #341=A/#333=A/#318=B/#319=A不変。
+- **完全架空・三SQLite分離**：[新アプリ側WORM一度限りclaim](../d1-staging/phase74/fictional-app-witness-claims.sql)、[別fake WORM schema](../d1-staging/phase74/fictional-independent-worm.sql)、[No-Go照合・複合追記モデル](../d1-staging/phase74/fictional_worm_restore_guard.py)、[専用回帰](../tests/check-d1-phase74-worm-restore-offline.py)、[CI](../.github/workflows/d1-phase74-worm-restore-offline.yml)、[詳細設計](D1_PHASE74_INDEPENDENT_WORM_RESTORE_OFFLINE.md)。元p72/p73/領収書・会計/第70外部claimは不変。app→fake WORMは分散atomicにできないため、WORM書込より先にappへ一度限り試行をimmutable記録。応答喪失・WORMのみ巻戻しで証拠がなくても**再POSTしない**。アプリのみ復元でWORMが先行なら異常検出。現在管理者READ ONLYで安全状態/件数だけ照合。8並列・外部改変・退会/権限失効・アーカイブ保全も回帰予定。既存p72/p73単独履歴を後付け認証したことにはしない。
+- **状況**：ソース/SQL/テスト/CI/設計をbranchにGitHub保存。PR/CI/Pages/main統合は未検証で完了扱いにしない。旧Sheets/Form移行0、47 API `GAS_ONLY`、元2実D1/実Drive/業務Worker/GAS/LINE/LIFF・実管理者/実残高/実機/本番変更なし。HMACは公開fixture鍵で実真正性は**未実装**。実WORM/鍵管理・3系統復元RPO/RTO・PIIは要別事前承認。
+- **次**：専用CIとPhase73〜59・47 GAS_ONLY/会計/退会回帰成功を確認してから検証mainへ統合、GitHub Pages/実環境を分けて引き継ぎ更新。
+
 ## 【第73工程・最終】新アプリ管理者レビューのHMAC連鎖・改ざん検出・保存排他（完全架空、2026/11/22）
 
 - **GitHub確定**：第72工程最終main `c6a5a6c8e6be7d52b9d7ec584631a05e5e26ee24`起点。[Issue #363](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/363)／[PR #364](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/364)をsquash統合した検証main **`b8d49c553842df749a4ab91d19228fb82af384a8`**。Issue #363 closed。既存保護PR #42/#96/#100/#102・親 #219/#227不変更、承認済み #341=A（新アプリの必要preimage/領収書ID immutable管理者READ ONLY）・#333=A・#318=B・#319=A継続。
