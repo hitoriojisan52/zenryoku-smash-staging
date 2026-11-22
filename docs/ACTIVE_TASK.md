@@ -1,10 +1,12 @@
-## 第43工程：Phase39/41のLINE上流リダイレクト安全化（架空/オフライン、PR/CI判定待ち・2026/11/22）
+## 第43工程 完了：Phase39/41のLINE上流リダイレクト保護と独立D1実E2E再検証（2026/11/22）
 
-- **最新基準**：第42工程の完了main `b2954dab5f5707a17f1ac63963fbbe569a5c4f8e`・SESSION_HANDOFF §177・Issue #219/#227（open）と未統合PR #42/#96/#100/#102を確認。Phase42実LINE verify 1回成功、専用Worker disabled/Secrets0/公開503、GitHub Pages成功を引き継ぐ。専用Workerを再配備しない。
-- **今回の安全差分**：第39工程初期admin/opening API候補と第41工程operationId結果照合API候補に残ったLINE公式fetchのCloudflare非対応 `redirect:'error'` を、Phase42と同じ `redirect:'manual'` へ変更。認証上流の3xx・非2xx・通信失敗は401に拒否、転送先へのトークン追跡なし。架空LINEトークンだけの新オフライン拒否テストと回帰CIを追加。[技術・No-Go](D1_PHASE43_LINE_UPSTREAM_REDIRECT_GUARD.md)。
-- **作業中のGitHub**：ブランチ `fix/d1-phase43-line-redirect-fail-closed-20261122`。CI/PR/検証main統合・GitHub Pages/Cloudflare実結果は**このcheckpoint時点で未判定**。Phase39/41独立候補以外へroute/bindingしない。
-- **残件**：本物のOIDC nonceとセッションの結合（Phase42 challengeは別物）、実端末回線途絶時のoperationId照合と再送、長期暗号化backup・鍵/保持期間・RPO/RTO、第39–41工程の本格的な分離検証。現時点で実D1操作・LINEトークン再送・実管理者登録・opening・本番は未承認/未実施。旧Sheets/Form移行0、47 GAS_ONLY、元2D1・GAS・業務Worker・既存LIFFは不変更。
-- **次のゲート**：PR→Phase43/Phase39/Phase41/spec/continuityと旧会計・退会のCIを確認し、成功時のみ検証mainへの統合を判断。CI成功≠Cloudflare/D1実機検証成功。結果はIssue #227と本資料/§178へ更新する。
+- **検証main**：コード[PR #261](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/261) は初回CIで従来Phase41モックが非対応`redirect:'error'`を期待して失敗、同PR内で期待値を安全な`redirect:'manual'`に修正。最終head `f126771093f66343ff1330ea087e53ab7e74b300` で **PR CI 7/7 success**（Phase43/39/41/schema/spec/continuity/Phase41 offline）。squash main **`cae3972da87637ee0b1fcdedc533710607733c93`**へ統合。
+- **修正範囲**：未配備`d1-staging/phase39/initialization-api.mjs`と`d1-staging/phase41/operation-result-api.mjs`のLINE公式verifyの`redirect:'error'`をCloudflare互換の`redirect:'manual'`へ変更し、301/302/303/307/308/非2xx/通信失敗を401・トークン追跡なしで拒否。新規オフライン架空回帰と旧認証/会計/退会/47 GAS_ONLY回帰成功。[技術記録](D1_PHASE43_LINE_UPSTREAM_REDIRECT_GUARD.md)。
+- **同mainの独立Cloudflare実証成功**：[Phase41実Workflow #44974784834](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44974784834) offline-gatesおよびisolated-real-native **2/2 completed/success**。実ログ`PHASE41_REAL_NATIVE_PASS`（完全架空admin/opening・認証・CAS・冪等）、`PHASE41_AUDIT_NATIVE_ROLLBACK_PASS`（admin/opening双方）、`PHASE41_REAL_TRANSPORT_RECOVERY_PASS`、`PHASE41_REAL_INFLIGHT_REPLAY_CUT_PASS`、`PHASE41_UNKNOWN_RESULT_RECOVERY_PASS`、`PHASE41_FIRST_UNCOMMITTED_PREHEADER_202_PASS`、`PHASE41_LATE_COMMIT_RESULT_PASS`、`PHASE41_LATE_CAS_SAFE_RECOVERY_PASS`、`PHASE41_BACKUP_RESTORE_PASS`（架空D1全状態を別の一時D1へ復元してSHA256一致）。**一時D1 2件削除** `PHASE41_TEMP_D1_CLEANED` x2、専用Worker disabled / Secrets0 `PHASE41_DEDICATED_WORKER_DISABLED`、`PHASE41_ALL_RESOURCES_CLEANED: original two D1 only` を同一run実ログで確認。**旧D1・GAS/業務Worker・本番への書込なし**。
+- **同mainの配信区分**：[Pages #44974784180](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44974784180) build/deploy/report success、Workers Builds `zenryoku-smash-staging-api` success。ただしPhase39/41候補は現業務Workerへimport/route追加していないため、業務API切替/実機LIFF成功の新規証明ではない。第42工程の実LINE本人認証・その後の無効化/Secrets0/公開503成功は§177のまま保護。第43工程は実LINE tokenを再送していない。
+- **必須残件・No-Go**：第42工程challengeは**LINE認可nonceではない**。真正OIDC nonce発行・session/subject結合、期限/単回消費・リプレイ/他人・権限再確認の設計/オフラインE2E→隔離実機を別工程で実施。今回のTLS切断はActions実HTTPでありスマホ/ISP実切断ではない。長期暗号化backup、鍵ローテーション、保管場所分離、復旧権限、保存期限、RPO/RTOの承認/実測は**未完了**。実初期管理者/opening/実業務会計・本番/切替は**別ユーザー事前承認まで禁止**。
+- **維持範囲**：旧Sheets/Form/GAS試行台帳からの移行0、既存47 API GAS_ONLY・現業務Worker/GAS・既存LINE/LIFF・元2D1不変更。未統合PR #42/#96/#100/#102保護、Issue #219/#227 open。次工程は**OIDC nonce/sessionの安全な架空設計・回帰**を主要タスクとして切り出し、その後に端末物理断・長期バックアップ基準を分ける。ユーザー追加操作なし。本番は事前承認制。
+- **最後の保存作業**：本ACTIVE_TASKとSESSION_HANDOFF §179のdocs-only PRをCI/検証main/Pages成功まで追跡し、次のチャットからこの先頭を再読する。
 
 ## 第42工程 完了：実LINE IDトークン検証成功・隔離Worker完全無効化・Secret0・公開503実証（2026/11/22）
 
