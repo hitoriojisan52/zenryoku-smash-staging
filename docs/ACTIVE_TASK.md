@@ -1,11 +1,18 @@
-## 【第63工程・実装差分保存・PR CI確認中】領収書Drive継続A・2ストア架空復旧契約（2026/11/22）
+## 【第64工程・作業PR・CI検証中】本人出欠／ビジター承認・申請者修正／集金・対戦表ロックの架空原子回帰（2026/11/22）
 
-- **ユーザー承認**：Issue [#333](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/333) の領収書保存先 **A: 既存承認済みGoogle Driveを維持** を正式採用。実ファイル・親フォルダ・ACL・共有範囲・旧証拠を変更しない。第61工程の #319=A/#318=B は既に確定。
-- **GitHub checkpoint**：基準検証main `e023d33e15cb43820b628390765801056c26aacb`、[Issue #335](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/335)と[PR #336](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/336)、branch `test/d1-phase63-approved-drive-receipt-saga-offline-20261122`。過去保護PR #42/#96/#100/#102・親Issue #219/#227に手を触れない。
-- **ソースREAD ONLY照合**：GAS `stageReceiptFolder_` 承認済み既存親チェック、`receiptUpload_` 未確定practice/reimbursement+expectedVersion+1.5MB/magic/拡張子/旧ファイル保持、`receiptDownload_` 承認済み現親または旧private親、サーバー側当番以上の本人権限。`47 ROUTES GAS_ONLY`不変。
-- **架空候補・未配備**：[二つの独立SQLiteストアのDrive/D1障害モデル](../d1-staging/phase63/fictional_drive_saga.py)＋[架空intent/監査SQL](../d1-staging/phase63/fictional-drive-d1-saga.sql)＋[専用回帰](../tests/check-d1-phase63-drive-saga-offline.py)＋[CI](../.github/workflows/d1-phase63-drive-saga-offline.yml)＋[設計/No-Go](D1_PHASE63_APPROVED_DRIVE_SAGA_OFFLINE.md)。prepare→別DB fake Drive create→READ ONLY inspect/observe→D1 CAS+監査 finalize。未知外部uploadは自動再POSTしない。失敗時は未参照ファイルを保持してadmin READ ONLY調査。旧証拠の自動削除なし。
-- **検証状況**：PR作成/コード保存まで実施。専用CI・過去回帰/検証main統合/Pagesは**結果確認前**（完了とは記載しない）。実Drive、実Cloudflare native D1/実Worker/LINE OIDC/実会員・残高/実機・本番は**未実施**。
-- **No-Go/次**：旧Sheets/Form→D1移行禁止、47業務API GAS_ONLY、元2D1・既存Worker/GAS/実Drive・LINE/LIFF・本番変更なし。次はPR CIと競合/監査を検証して安全ならmain統合、後続は出欠/ビジター/試合の完全架空整合性へ。実Drive helperへの接続/実ファイル投入は別承認。
+- **GitHub checkpoint**：基準main `a89e2b32b8bb675b9745c5566609b9e77950c0d7`、[Issue #337](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/337) と [PR #338](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/338)、branch `test/d1-phase64-attendance-visitor-crosslocks-offline-20261122`。#219/#227 open、保護PR #42/#96/#100/#102不変更。#333=A確定済。
+- **READ ONLY確認**：`attendanceSubmit_` 自分の会員ID/区分サーバー固定、初回null/更新版CAS、未公開/過去/試合/収支確定ロック。`visitorRequest_`申請はメンバーから、承認は管理者のみ。`visitorModify_`自分が申請したpendingの取下げとapprovedの編集のみ。承認済みビジターの支払→欠席はチェック/集金額の引戻し、試合セッション/削除復旧アーカイブでロック。収支確定済み残金保護。
+- **架空候補**：[単一SQLite出欠/ビジター契約](../d1-staging/phase64/fictional_participation_visitor.py)＋[架空テーブル](../d1-staging/phase64/fictional-participation-visitor-schema.sql)、[回帰](../tests/check-d1-phase64-participation-visitor-offline.py)、[専用CI](../.github/workflows/d1-phase64-visitor-offline.yml)、[仕様・限界](D1_PHASE64_PARTICIPATION_VISITOR_OFFLINE.md)。会員本人・申請者・adminの今のepoch/roleを一transaction内で照合。参照/版/集金/残高/監査を同じ架空DBでまとめ、同一操作IDの8並列/障害を回帰。
+- **テスト状態**：PR差分保存済、専用CI・既存回帰結果の最終確認/統合/Pagesは**未確認**。実Cloudflare新D1/実LINE・管理者/残高・GAS/Worker/API変更/本番は未実施。旧Sheets/Form移行禁止、47業務API GAS_ONLY継続。
+- **次**：CIの失敗を修正し成功を確認した後に検証main統合、Issue #337完了とPages配信を確認し、第65工程の安全な日程削除/復旧アーカイブへ。新チャット移動は不要。
+
+## 【第63工程・最終】既存Drive継続A・領収書の2ストア架空復旧/認可/監査（2026/11/22）
+
+- **正式ユーザー判断**：Issue [#333](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/333) **A＝既存承認済みGoogle Drive継続**。新R2へ移さず、既存ファイル/ACL・共有設定・旧private証拠を保護。Issue #333/#335は完了・closed、#318=B/#319=Aは以前に承認済み。
+- **保存/統合**：基準main `e023d33e15cb43820b628390765801056c26aacb`。[Issue #335](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/335)・[PR #336](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/336) をsquash統合した検証用main `a89e2b32b8bb675b9745c5566609b9e77950c0d7`。保護PR #42/#96/#100/#102と親 #219/#227を不変更。
+- **実装した架空コード/No-Go**：[Drive/D1分離障害候補](../d1-staging/phase63/fictional_drive_saga.py)、[架空SQL](../d1-staging/phase63/fictional-drive-d1-saga.sql)、[専用テスト](../tests/check-d1-phase63-drive-saga-offline.py)、[詳細設計](D1_PHASE63_APPROVED_DRIVE_SAGA_OFFLINE.md)。2つの異なる一時SQLiteでDrive外部保存結果不明/再POST禁止、独立read-only照合、D1版CAS/role再認証、旧証拠保持/監査rollback、admin read-only調査、8並列1勝7結果再照合。**実ファイル・実Drive API/ACL・実D1/業務Worker/LINE OIDCは使っていない**。
+- **CI/配信**：PR head `8a071bebb05ad0ce6e17c87fb6015c3961f44bad`、[Phase63専用 #45011951390](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45011951390)、[D1 schema/47 GAS_ONLY #45011951413](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45011951413)、[仕様優先 #45011951507](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45011951507)、[継続性 #45011951530](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45011951530) **4/4 completed/success**。main [Pages #45012007951](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45012007951) **completed/success**（ソース配信だけであり架空APIの実Cloudflare配備ではない）。
+- **維持した境界/次**：旧Sheets/Form→D1移送0、47 API GAS_ONLY、既存GAS/Worker/Drive/LINE/LIFF/元2D1/実機/本番不変更。実LINE/実管理者/実残高/業務D1 schema・API切替・実Drive新規ファイル書込・本番は別承認。第64工程は出欠/ビジター/集金/対戦表ロックを確定GASから再確認して架空整合性へ。
 
 ## 【第62工程・最終・領収書ストレージ仕様判断待ち】日程公開＋会計行・領収書メタの架空原子回帰完了（2026/11/22）
 

@@ -1802,14 +1802,20 @@
 - **架空のみの限界**：署名/実LINE交換/LINE Developers callback登録、D1原子的state CAS、secure cookie HTTP/BFF、github.io↔workers.dev cross-site、LIFF実機・携帯/ISP物理断は未実施。オフラインMapの単回消費やテスト上のnonceVerified:trueを実証の証拠に流用しない。**PR #263 のコード最終head f6d9a9ce61c9b19b1d15329fbd7f4f008bbe5b77 で Phase44 #44975673364、D1 schema #44975673298、継続性 #44975673395、仕様 #44975673339 が **4/4 completed/success**。初回 Phase44 #44975581968 は説明コメントへの静的検査で failure、コメント修正後再実行は success。** 検証mainへの統合/配信はこの記録段階で未確認。
 - **継続・No-Go**：旧Sheets/Form移行禁止、既存47 API GAS_ONLY、元2 D1/現業務Worker/GAS/本番/既存LIFF不変更、実管理者と実opening（日付/金額）未登録。第42実LINE実績・第43独立D1実績はそのまま保存。Issue #219/#227 open、未統合PR保護、暗号化長期バックアップ/RPO/RTO/権限は未確定。次はPR/CI確認→検証main（成功時）→Issue/ACTIVE_TASK最終証跡保存。
 
-## 216. 第63工程：ユーザー承認Drive継続A／二つの別ストアの架空障害境界（2026/11/22・PR検証中）
+## 217. 第64工程：本人出欠・スポンサー/管理者ビジター・集金・対戦表ロック架空単一DB（2026/11/22・PR検証中）
 
-- **承認証跡**：ユーザーはIssue #333=A（既存承認済みGoogle Drive継続、既存ファイル・親/ACL/共有範囲不変）を明示。Issue #318=B/#319=Aは既定。単一新D1業務正本は未実適用。旧Sheets移送/実LINE/実管理者/実残高/本番・47 API変更は未承認。
-- **起点/main**：`e023d33e15cb43820b628390765801056c26aacb`、作業Issue #335、[PR #336](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/336)で架空候補を保存。保護PR #42/#96/#100/#102、親Issue #219/#227を不変とする。
-- **確定GAS根拠**：`stageReceiptFolder_/Guard_`はステージング限定承認済み親、`receiptUpload_`は未確定会計行・当番/管理者・版・1.5MB/type/magicと既存Driveファイル証拠保護、`receiptDownload_`は現親と既存legacy private親双方を読み取り可能。今回GASには変更を加えない。
-- **二ストア非原子モデル**：別の一時ローカルSQLiteを業務D1相当とDrive相当として使用。本人role/epoch検証、操作ID/添付SHA・親ACLの相互照合、送信結果不明時のREAD ONLY inspect、再POST禁止、参照CAS+監査rollback、旧証拠保持、現権限を再照合したdownload、管理者READ ONLY inventoryを試験する。synthetic fake stringsとbytesのみ、実Drive OAuth/実ファイル/実IDは無し。
-- **テスト状態**：PR作成まで。専用CIの最終結果/検証main/Pagesは次に確認する。新旧D1業務migrationはなし。実認証と外部保存をD1だけで原子的に保証できると主張しない。
-- **次**：CIと従前47 GAS_ONLY/収支確定順/退会・日程回帰 → 正常なら検証mainへ統合、Issue #333/#335に完了証拠。第64工程の出欠/ビジター/試合関連制約はREAD ONLYから開始。UIと実Drive接続は別承認条件。
+- **起点**：第63 main `a89e2b32b8bb675b9745c5566609b9e77950c0d7`、Issue #337、PR #338、branch `test/d1-phase64-attendance-visitor-crosslocks-offline-20261122`。保護PR #42/#96/#100/#102、親 #219/#227。
+- **現GASのREAD ONLY参照**：`attendanceSubmit_`の本人server固定＋版/過去日/試合/会計確定ロック、`participantChange_`の支払済→欠席のチェック解除・残高修正、`visitorRequest_/Decision_/Modify_`の申請者限定と管理者承認、試合削除アーカイブ、`fee_`の区分/時間数100円切り上げ。正式仕様を無断変更しない。
+- **架空試験候補**：p64_出欠・代理申請/承認・集金・試合/復旧ロックと監査を、Phase61権限/Phase62日程・会計と一時SQLite同一ファイルで実行。ID/actor/operation/payload、epoch/CAS、8並列/監査障害全rollback。真正OIDC/実Cloudflare D1/LIFF/実金額は未実証。
+- **状態**：PR保存段階。CI完了・main統合・Pagesを確認した時点で追記/更新する。旧Sheets移行0、47 API GAS_ONLY、Drive方針A、実LINE・実管理者・実残高・本番すべて別承認。
+- **次**：CI修復・統合後に日程削除/中断アーカイブ・対戦表統合のREAD ONLY検討へ。
+
+## 216. 第63工程・A承認済みDrive継続と2ストア架空復旧／CI・main統合・Pages success（2026/11/22）
+
+- **正式承認/完了**：#333=A 既存Drive継続、既存ファイル/ACL/共有範囲変更なし、旧private読み取り保護。Issue #333/#335 closed。PR #336をsquashで検証main `a89e2b32b8bb675b9745c5566609b9e77950c0d7` へ統合。
+- **CI証跡**：Phase63専用 #45011951390、D1 schema/47 GAS_ONLY #45011951413、仕様優先 #45011951507、継続性 #45011951530 の4本すべてcompleted/success。main Pages #45012007951 completed/success。
+- **架空検証**：DriveとD1を別々のローカルSQLiteで模擬し、外部保存成功＋D1失敗の孤立ファイルhold、未知結果の自動再POST禁止・READ ONLY調査、サーバー真正受領・親/ACL・版/role再確認、監査障害rollback、8並列一回attach・7read-only、旧証拠保持を試験。実Drive/実native D1/実認証ではない。
+- **No-Goと次**：旧Sheets/Form移行0、47 API GAS_ONLY、実Drive/ACL、元2D1/GAS/Worker/LINE/LIFF/実機・本番変更なし。実LINE・管理者/残高/外部ファイル投入・業務D1切替/本番は別事前承認。次は第64工程。
 
 ## 215. 第62工程・現GAS日程公開と会計行・領収書参照の架空原子検証（2026/11/22）
 
