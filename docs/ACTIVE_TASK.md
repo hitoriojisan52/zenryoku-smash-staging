@@ -1,10 +1,16 @@
-## 【第65工程・PR作業中】日程削除の関連行・確定済み残高・復旧アーカイブ架空原子回帰（2026/11/22）
+## 【第66工程・PR/CI検証中】日程削除アーカイブ閲覧認可と全領収書参照の架空fail-closed（2026/11/22）
 
-- **GitHub checkpoint**：第64検証main `114921b557e8e7ea5dedd526b7cebab902b1540b` 起点、[Issue #339](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/339)・[PR #340](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/340)、branch `test/d1-phase65-schedule-delete-archive-offline-20261122`。保護PR #42/#96/#100/#102・親 #219/#227維持、#333=A確定。
-- **現GASの削除READ ONLY照合**：`scheduleDeletePlan_/Preview_/ArchivePrepare_/Execute_` は対象日/行のversionと既存アーカイブ重複/収支確定済み行を拒否。出欠回答/集金記録/現金確認/試合セッション/試合版管理/試合操作履歴/閲覧リンク/ビジター申請の8系統を事前保存し、日程を非公開化した後に関連行削除。削除で残存確定済み残金を変えない。
-- **架空候補**：[SQL](../d1-staging/phase65/fictional-schedule-delete-schema.sql)＋[原子アーカイブ/削除](../d1-staging/phase65/fictional_schedule_delete.py)＋[監査/版/並列回帰](../tests/check-d1-phase65-schedule-delete-offline.py)＋[専用CI](../.github/workflows/d1-phase65-delete-offline.yml)＋[範囲と限界](D1_PHASE65_SCHEDULE_DELETE_ARCHIVE_OFFLINE.md)。同一架空D1でpreimage immutable保存/childデータ除去/残高再計算/監査を`BEGIN IMMEDIATE`にまとめ、失敗なら全rollback。実Driveは外部ストアなので二つを原子化したものではなく、未解決添付intentがあれば削除を安全拒否する候補。
-- **結果待ち**：PR保存済み。専用CI/既存回帰/検証main統合/Pagesは**まだ確認前**。ユーザーによる実LINE・実管理者・実残高・業務API D1切替・本番の承認ではない。旧Sheets/Forms移送禁止/47 API GAS_ONLYを維持。
-- **次**：CI修復・成功・main統合・Pages確認後、旧ファイル添付を保持しつつ新D1の削除アーカイブへ移す**最終schema/保存期間・閲覧権限**は実データに適用する前に別途仕様レビューする。新チャット移動は不要。
+- **起点/作業**：第65 main `7f790bdd4edf8402e480224187de18bbb0e34702`、[Issue #342](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/342)、branch `test/d1-phase66-archive-admin-receipt-guard-offline-20261122`。Issue [#341](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/341) A/B未承認。親 #219/#227、保護PR #42/#96/#100/#102は維持。
+- **架空安全差分**：Phase65 `fictional_schedule_delete.py` の管理者限定snapshot照合（現session/fence/role、当番不可・降格旧session拒否）。対象 `receipt_ref`、retained history、prepared receipt、Phase63 intent、related shadow は **#341仕様判断まで削除をfail closed**。外部ファイルには一切触れない。テストには管理者/当番/降格と4種の残存参照、拒否時の原本/監査不変更を追加。[設計](D1_PHASE66_ARCHIVE_ACCESS_RECEIPT_FAIL_CLOSED_OFFLINE.md)。
+- **checkpoint（作業ブランチ）**：コード `20c8fe50405e99e4b947d17ab5a7cafd42dcbb62`、テスト `b255ed9c73b54f3d77a1b85a7a52731e901f42f4`、仕様 `e339728b1ed60ab53d02a87f282c70515c43d9c6`、CI `a4d7458433980680b42593c2c65b14d664605569`。**PR作成/CI結果/検証main統合/Pages/実環境はこの記録時点で未確認**。
+- **次**：PRと専用Phase65/66・既存47 GAS_ONLY/収支確定順/退会/仕様/継続CIを確認し、問題なければ検証main統合。#341の保存範囲・PII/領収書の最終扱いはユーザー選択前に固定しない。旧Sheets/Form移行0、既存GAS/Worker/元2 D1/実Drive/LINE/LIFF/実管理者/実残高/本番変更なし。
+
+## 【第65工程・最終】日程削除の全関連行・復旧snapshot原子回帰（2026/11/22）
+
+- **GitHub確定**：[Issue #339](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/339)・[PR #340](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/340) をsquash統合、検証main `7f790bdd4edf8402e480224187de18bbb0e34702`。初回一部CI失敗はSQLite COUNT tuple fixture修正で解消。
+- **CI/配信**：最終PR head `4ca68b8c1d13` でPhase65 [#45013126223](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45013126223)、仕様 [#45013126201](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45013126201)、D1 schema/47 API [#45013126196](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45013126196)、継続 [#45013126190](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45013126190) **4/4 completed/success**。main Pages [#45013204856](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45013204856) **completed/success**（公開業務API/D1実動作の証拠ではない）。
+- **既存GAS READ ONLY照合と架空成果**：`scheduleDeletePlan_/Preview_/ArchivePrepare_/Execute_` の対象版・アーカイブ重複/確定会計拒否、出欠/集金/現金/試合/共有/ビジター8系統のsnapshot、残存確定済み残金保護を確認。架空単一SQLiteのimmutable preimage、関連子行削除、再計算、監査を `BEGIN IMMEDIATE` 原子化し、rollbackと8並列を回帰。Drive外部ストアや実DB/実LINE/業務Workerは未接続。
+- **未解決**：[Issue #341](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/341) でPII/Drive領収書参照付き復旧アーカイブの範囲A/Bのユーザー判断待ち。#333=A既存Drive継続、固定保存期限なし/自動削除なし、旧Sheets/Form移行0・47 GAS_ONLY・本番承認制維持。
 
 ## 【第64工程・最終】本人出欠・ビジター申請/承認と集金/試合/会計ロック架空原子回帰（2026/11/22）
 
