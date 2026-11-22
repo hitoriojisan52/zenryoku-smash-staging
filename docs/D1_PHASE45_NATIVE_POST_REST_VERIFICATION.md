@@ -5,6 +5,12 @@
 2026-11-22。検証対象は **完全架空データ**、GitHub Actions の検証用 `d1-staging` 環境のみ。
 基準は [ACTIVE_TASK](ACTIVE_TASK.md)、[§182](SESSION_HANDOFF.md)、[Phase45のREST成功](D1_PHASE45_SAME_ORIGIN_ATOMIC_AUTH_PREFLIGHT.md)。
 
+## 2026-11-22 ユーザー設定完了の確認・実Cloudflare再試験の起動記録
+
+ユーザーの実画面で、Cloudflare `zenryoku-smash-p45-native-fixture-stage` の**新規Worker作成**・Bindings=0・Dashboard配備済み、Cloudflare Token確認画面で対象Worker1件限定 **Individual Workers Editor**、GitHub `d1-staging` **Secret名 `D1_PHASE45_SCOPED_WORKER_TOKEN` 存在**・**Variable名 `D1_PHASE45_FIXED_WORKER_ENABLED` の値 `true`**を確認。Token本文は見ていない・保存していない。Token発行の成功はGitHubへの登録完了報告からの判断でありCIの実読込・Cloudflare API 200はジョブで別途検証する。
+
+この文書への変更は専用の `push main` workflowパスに含まれ、PR上では**offlineのみ**、merge後main pushで**専用run-ID 2 D1と対象固定Workerの実検証を1回**開始する。GET所有者/Secretsチェックが失敗すれば新D1/Worker deploy前に停止。成果はGitHub Actionsの**同run**で確認するまでは一切成功扱いしない。成功/No-Go結果は別checkpointで最上位ACTIVE_TASKとSESSION_HANDOFFへ保存する。ユーザー承認の範囲は架空・独立の検証限定で、旧Sheets/Form→D1移行0、47 GAS_ONLY維持、実LINE OIDC/実本人/実金額/本番は別承認。
+
 ## 維持・禁止
 
 - 旧Google Sheets/フォームからのD1移行 **0**（将来の移送元としても使用しない）。
