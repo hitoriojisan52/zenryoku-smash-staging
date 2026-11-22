@@ -26,3 +26,7 @@
 Phase82/81/80/79/78の画面・既存GASソース同値、Phase77〜74架空監査No-Go、47 API GAS_ONLY、会計確定順・退会をCIで再確認。今回のオフラインテスト合格は実D1/Worker/GAS/LINE/Drive/実機検証の代わりにはならない。
 
 **変更禁止**：旧Sheets/Form→D1移行0、現47 API GAS_ONLY、元2実D1、実業務Worker/GAS・Google Drive/LINE/LIFF/本人・管理者/初期残高/Secrets・本番には変更なし。保護PR #42/#96/#100/#102、親Issues #219/#227、公開範囲判断待ち Issue #384 を維持。削除・復元・結果不明再POST・claim解除・PII閲覧は別承認なしに実施しない。
+
+## PR #395 オフラインCI確定証跡（2026/11/22）
+
+最終head 69117b9082bc5c92b4f976fbfdd5d7e1570e624e：[Phase83 #45034205366](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45034205366)、[D1 schema #45034205334](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45034205334)、[continuity #45034205494](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45034205494) **3/3 completed/success**。検証main統合9561c0c7efcfb229267eb68522a025382c18ea1b。実D1/Worker/GAS/LINE・本番の動作成功ではない。
