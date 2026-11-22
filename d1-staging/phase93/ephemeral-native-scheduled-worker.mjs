@@ -52,6 +52,15 @@ async function release(db,env,{id,expectedVersion,mode,asOf,operationId}){
     typeof operationId!=='string'||
     !operationId.startsWith('SYN-P93-'+env.P93_RUN_MARK+'-')||
     operationId.length>100) return {ok:false,code:'REJECTED_SYN_INPUT'};
+ const actor=mode==='auto'?'SYN-SCHEDULER':'SYN-ADMIN';
+ const prior=await db.prepare(
+   'SELECT practice_id,actor FROM z_p93_audit WHERE operation_id=?'
+ ).bind(operationId).first();
+ if(prior){
+   if(prior.practice_id!==id||prior.actor!==actor)
+     return {ok:false,code:'OP_ID_REUSE'};
+   return {ok:true,replayed:true};
+ }
  const row=await db.prepare(
    'SELECT day,enabled,version FROM z_p93_practice WHERE practice_id=?'
  ).bind(id).first();
