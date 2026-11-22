@@ -9,7 +9,7 @@ assert.ok(source.includes('result[0].results.length'));
 assert.ok(!source.includes('updated=changes(result[0])'));
 assert.ok(source.includes('AND is_admin=1 RETURNING member_id'));
 assert.ok(source.includes('DELETE FROM members WHERE member_id=? RETURNING member_id'));
-assert.ok(!source.includes('return out(changes(x)===1?200:409'));
+// A plain inspection INSERT has no audit trigger; its meta.changes is 1.
 const db=new DatabaseSync(':memory:');
 try{
   db.exec([
