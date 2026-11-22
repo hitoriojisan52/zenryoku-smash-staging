@@ -1,0 +1,43 @@
+name: D1 Phase48 manual audit UI (OFFLINE ONLY)
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'd1-staging/phase48/**'
+      - 'tests/check-d1-phase48-*'
+      - 'docs/D1_PHASE48_MANUAL_AUDIT_UI_OFFLINE_PREFLIGHT.md'
+      - '.github/workflows/d1-phase48-manual-audit-offline.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  manual-audit-offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Phase48 fictional manual audit and UI gates
+        run: |
+          node --check d1-staging/phase48/manual-audit-recovery-offline.mjs
+          node --check d1-staging/phase48/manual-audit-screen-offline.mjs
+          node --check tests/check-d1-phase48-manual-audit-offline.mjs
+          node tests/check-d1-phase48-manual-audit-offline.mjs
+      - name: Phase47/46 and offline native-CAS contract
+        run: |
+          node tests/check-d1-phase47-session-rebind.mjs
+          python3 tests/check-d1-phase47-server-registry-sqlite.py
+          node tests/check-d1-phase46-unknown-result.mjs
+          node tests/check-d1-phase41-result-lookup.mjs
+          node tests/check-d1-phase44-oidc-nonce-session.mjs
+          node tests/check-d1-phase45-same-origin.mjs
+          python3 tests/check-d1-phase45-atomic-sqlite.py
+      - name: Existing GAS_ONLY, accounting, withdrawal, matches
+        run: |
+          node tests/check-d1-phase38-route-contract.cjs
+          python3 tests/check-d1-phase38-app-native-sqlite.py
+          node tests/check-stage-ledger-confirm-order-v1651.cjs
+          node tests/check-stage-withdraw-rejoin-v1653.cjs
+          node tests/check-stage-match-create-v1639a.cjs
