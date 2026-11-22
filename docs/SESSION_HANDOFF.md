@@ -1807,7 +1807,7 @@
 - **入口**：main `40618a116ebc81a7f1169ece1d150fab581b3824`（§181以降のdocs commit）、Phase44 [PR #263](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/263)確定。Issue #219/#227 open、保護PR #42/#96/#100/#102。作業ブランチ `feat/d1-phase45-same-origin-atomic-auth-20261122`。
 - **判断・設計**：[第45工程技術記録](D1_PHASE45_SAME_ORIGIN_ATOMIC_AUTH_PREFLIGHT.md)。同一origin静的画面+BFFが将来のCookie境界（現github.io→workers.dev cross-site fetchでSameSite=Lax cookie共有を前提にしない）。LINE callbackはtop-level GET + state/ブラウザー結合、CSRFは業務書込に別途必要。既存公開LIFF/リッチメニュー/47 GAS_ONLYは維持。
 - **保存対象**：`d1-staging/phase45/auth-state-fixture-candidate.sql`、`atomic-queries.json`、`same-origin-bff-contract.mjs`および架空Node/SQLiteテスト/新規オフラインCI。D1 batch claim+auditの[1,1]、complete+session+auditの[1,1,1]だけ成功。失敗・結果不明は再交換禁止、サーバーセッション二重発行禁止。AES-GCM/鍵管理は設計条件であって実暗号実装済みではない。
-- **現段階の区別**：PR CI**未判定**、完全独立Cloudflare D1 native `batch()`実証/分散Worker/HTTP Cookie/真正LINE Web OIDC nonce/LIFF実機/携帯ISP断/暗号化長期backupは**未実施**。第42/43の実LINE本人verify・独立D1実E2Eはその各工程の証跡であり今回の成功とは扱わない。
+- **現段階の区別**：PR #265初期CI 4/4 success（head `36074e953d7f55b5a3e8b25042d74ee8551e2366`）、同PR追加のREST CASはCI再判定待ち。新 `scripts/d1-phase45-remote-cas.cjs` のmain限定GitHub Actionsは完全新規run-ID一時D1だけを使う**REST batch（native Workerではない）**。REST remote実行結果/後片付けは現時点未判定。独立Worker native・HTTP Cookie・真正LINE OIDC nonce・実機・携帯物理断・長期暗号化backupは**未実施**。第42/43の実LINE本人verify・独立D1実E2Eはその各工程の証跡であり今回の成功とは扱わない。
 - **安全境界**：旧Sheets/Form移行なし、既存2D1・業務Worker・GAS/LINE/LIFF/47 GAS_ONLY・本番不変更。実LINE認可/実管理者/実opening/本番は別承認。PRとCIを確認し、未統合ならそのPRから再開。次の小工程は新規破棄可能D1でのnative CAS+rollback+backup/restore+cleanupと元2D1不変証拠。
 
 ## 181. Phase44最終：PR #263・架空OIDC安全性CI・検証main・Pages/Workers Builds成功（2026/11/22）
