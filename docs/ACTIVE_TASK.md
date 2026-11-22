@@ -1,3 +1,12 @@
+## 【第63工程・実装差分保存・PR CI確認中】領収書Drive継続A・2ストア架空復旧契約（2026/11/22）
+
+- **ユーザー承認**：Issue [#333](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/333) の領収書保存先 **A: 既存承認済みGoogle Driveを維持** を正式採用。実ファイル・親フォルダ・ACL・共有範囲・旧証拠を変更しない。第61工程の #319=A/#318=B は既に確定。
+- **GitHub checkpoint**：基準検証main `e023d33e15cb43820b628390765801056c26aacb`、[Issue #335](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/335)と[PR #336](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/336)、branch `test/d1-phase63-approved-drive-receipt-saga-offline-20261122`。過去保護PR #42/#96/#100/#102・親Issue #219/#227に手を触れない。
+- **ソースREAD ONLY照合**：GAS `stageReceiptFolder_` 承認済み既存親チェック、`receiptUpload_` 未確定practice/reimbursement+expectedVersion+1.5MB/magic/拡張子/旧ファイル保持、`receiptDownload_` 承認済み現親または旧private親、サーバー側当番以上の本人権限。`47 ROUTES GAS_ONLY`不変。
+- **架空候補・未配備**：[二つの独立SQLiteストアのDrive/D1障害モデル](../d1-staging/phase63/fictional_drive_saga.py)＋[架空intent/監査SQL](../d1-staging/phase63/fictional-drive-d1-saga.sql)＋[専用回帰](../tests/check-d1-phase63-drive-saga-offline.py)＋[CI](../.github/workflows/d1-phase63-drive-saga-offline.yml)＋[設計/No-Go](D1_PHASE63_APPROVED_DRIVE_SAGA_OFFLINE.md)。prepare→別DB fake Drive create→READ ONLY inspect/observe→D1 CAS+監査 finalize。未知外部uploadは自動再POSTしない。失敗時は未参照ファイルを保持してadmin READ ONLY調査。旧証拠の自動削除なし。
+- **検証状況**：PR作成/コード保存まで実施。専用CI・過去回帰/検証main統合/Pagesは**結果確認前**（完了とは記載しない）。実Drive、実Cloudflare native D1/実Worker/LINE OIDC/実会員・残高/実機・本番は**未実施**。
+- **No-Go/次**：旧Sheets/Form→D1移行禁止、47業務API GAS_ONLY、元2D1・既存Worker/GAS/実Drive・LINE/LIFF・本番変更なし。次はPR CIと競合/監査を検証して安全ならmain統合、後続は出欠/ビジター/試合の完全架空整合性へ。実Drive helperへの接続/実ファイル投入は別承認。
+
 ## 【第62工程・最終・領収書ストレージ仕様判断待ち】日程公開＋会計行・領収書メタの架空原子回帰完了（2026/11/22）
 
 - **検証用mainへ保存済み**：第61 main `61f363007472d50adb559f574347c176e36bade0` 起点、[Issue #331](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/331)／[PR #332](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/332)をsquash統合、現在のコードmain **`a0f78491570b47b818a7b7028030c5745e29fac0`**。Issue #331閉鎖、#318=B/#319=A承認済み・閉鎖。親 #219/#227と保護PR #42/#96/#100/#102はそのまま。
