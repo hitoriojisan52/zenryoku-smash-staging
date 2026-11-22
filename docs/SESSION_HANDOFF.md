@@ -1802,12 +1802,20 @@
 - **架空のみの限界**：署名/実LINE交換/LINE Developers callback登録、D1原子的state CAS、secure cookie HTTP/BFF、github.io↔workers.dev cross-site、LIFF実機・携帯/ISP物理断は未実施。オフラインMapの単回消費やテスト上のnonceVerified:trueを実証の証拠に流用しない。**PR #263 のコード最終head f6d9a9ce61c9b19b1d15329fbd7f4f008bbe5b77 で Phase44 #44975673364、D1 schema #44975673298、継続性 #44975673395、仕様 #44975673339 が **4/4 completed/success**。初回 Phase44 #44975581968 は説明コメントへの静的検査で failure、コメント修正後再実行は success。** 検証mainへの統合/配信はこの記録段階で未確認。
 - **継続・No-Go**：旧Sheets/Form移行禁止、既存47 API GAS_ONLY、元2 D1/現業務Worker/GAS/本番/既存LIFF不変更、実管理者と実opening（日付/金額）未登録。第42実LINE実績・第43独立D1実績はそのまま保存。Issue #219/#227 open、未統合PR保護、暗号化長期バックアップ/RPO/RTO/権限は未確定。次はPR/CI確認→検証main（成功時）→Issue/ACTIVE_TASK最終証跡保存。
 
-## 218. 第65工程・日程削除アーカイブと関連8系統の架空原子検証（2026/11/22・PR CI確認前）
+## 219. 第65工程後の仕様承認待ち：削除日程の領収書参照・PII復旧アーカイブ（2026/11/22）
 
-- **起点**：第64 main `114921b557e8e7ea5dedd526b7cebab902b1540b`、Issue #339、PR #340、branch `test/d1-phase65-schedule-delete-archive-offline-20261122`。保護PR #42/#96/#100/#102、親 #219/#227を不変更。
-- **確定GASのREAD ONLY確認**：日程削除preview/planのversion、確定済み収支・後続確定済み残高保護、対象8シート、日程削除アーカイブが未完了なら復旧待ち。現GAS多段Sheet削除では事前アーカイブ→非公開化→連動削除→completed。新D1候補は同一DB内だけで一transactionを試験し、外部Drive/共有リンクの実原子性は主張しない。
-- **完全架空の成果**：Phase61〜64架空DBにp65関連子行/immutable archive/操作ID auditを追加。試合・出欠/来場者・集金・財務/確定順・外部添付intentを再照合。未完了添付/外部参照はfail closed。実Cloudflare D1/実Drive/実LINE・実管理者・実残高/旧Sheets移送/本番には手を触れない。
-- **現状**：PR作成/テスト定義保存まで、CIと統合/配信は未確認。最新状況はACTIVE_TASKを参照。
+- **Issue**：[ #341 ](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/341)。ユーザーの明示判断が必要で、現Phase65架空実装は実DBに適用しない。
+- **選択A（推奨）**：現GASの復旧前スナップショットに近い、必要な業務データとDrive領収書参照IDをimmutableな**管理者限定READ ONLYアーカイブ**に保全。実ファイル/ACLは継続、削除済み日程の通常画面表示・公開リンク・自動復元/削除は行わない。保持期限の具体化は別判断。
+- **選択B**：PII/領収書参照を削除済み日程のD1に保持しない。復旧/本人・領収書再特定能力が低下し、添付済み日程の削除は参照保全策の承認があるまでfail-closed。旧GAS仕様との相違をユーザーが判断。
+- **保護範囲**：#333=A既存Drive、#318=B追加退会仮名HMACなし、#319=A会員資格/fence、旧Sheets/Formデータ移行禁止、47 API GAS_ONLY、実LINE/業務D1/admin/残高/本番別承認。チャット切替不要。
+
+## 218. 第65工程最終・日程削除8系統snapshotと確定済み残高の架空原子検証（2026/11/22）
+
+- **起点/成果**：第64 main `114921b557e8e7ea5dedd526b7cebab902b1540b`、Issue #339 / PR #340、最終検証main `7f790bdd4edf8402e480224187de18bbb0e34702`。Issue closed、保護PR #42/#96/#100/#102維持、親 #219/#227 open。
+- **現GAS READ ONLY**：`scheduleDeletePlan_/Preview_/ArchivePrepare_/Execute_`の8タブと復旧アーカイブ、先行snapshot完了→関連行/会計削除、確定済み残金の同値性確認、削除された日程を再公開しない。元仕様/現在GASソース不変更。
+- **架空検証**：Phase61〜64架空単一SQLiteで同一DB内に限りpreimage archive+関連データ削除+監査を原子化、役割epoch、版/operationID、失敗rollback、8並列同IDの結果再照合。外部Drive未完了証拠が残る場合の破壊をfailclosed、実Driveファイルを削除せず、実D1/GAS/LINE/実管理者/本番に影響なし。
+- **CI履歴**：初回 #45013058008 failure は`COUNT(*)` SQLite戻りtupleへの誤比較であり、ソース業務式を変更せずテスト修復。最終 #45013126223(Phase65), #45013126196(schema/47 GAS_ONLY), #45013126201(spec), #45013126190(continuity) 4/4 completed/success。main Pages #45013204856 success。
+- **未判断**：削除後の本人/申請/集金および領収書ID等のpreimageを新D1アーカイブに残す範囲がPII管理に影響するためIssue #341へエスカレーション。既存Drive A、#318 B（退会HMAC無保持）、#319 A（会員/管理者別条件）は不変更。旧Sheetsデータ移行0、実D1 schema・47 API切替・本番は事前承認を待つ。
 
 ## 217. 第64工程最終・出欠/ビジター/集金/試合ロックの架空原子回帰（2026/11/22）
 
