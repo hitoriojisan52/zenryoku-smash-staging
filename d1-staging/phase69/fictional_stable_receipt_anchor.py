@@ -106,6 +106,45 @@ def receipt_chain(db,drive,row_id,current_alias):
     manifest=[(row_id,op,alias,h) for op,_,alias,h in intents]
     return intents,all_events,replacements,manifest
 
+def phase70_workflow_snapshot(db,ledger_row_ids):
+    """Optional Phase70 integration: preserve mutable-saga terminal proof on delete.
+
+    Phase69 legacy fixtures do not load p70 schema; their behavior is unchanged.
+    If Phase70 is installed, NEVER archive an unresolved/tampered upload task,
+    even if a caller bypasses Phase70 and invokes Phase69 directly.
+    """
+    present=db.execute("""SELECT 1 FROM sqlite_master WHERE type='table'
+                          AND name='p70_upload'""").fetchone()
+    if not present:
+        return None
+    jobs=[]
+    events=[]
+    for row_id in sorted(ledger_row_ids):
+        rows=db.execute("""SELECT op_id,anchor_row_id,actor,
+                expected_ledger_version,payload_sha256,file_sha256,
+                state,file_alias,revision FROM p70_upload
+                WHERE anchor_row_id=? ORDER BY op_id""",(row_id,)).fetchall()
+        for op,anchor,actor,expected,payload,h,state,alias,revision in rows:
+            require(state=="attached" and revision==3 and alias is not None,
+                    "Phase70 in-flight upload blocks schedule archive")
+            terminal=db.execute("""SELECT state,file_alias,file_sha256
+                FROM p69_receipt_intent
+                WHERE op_id=? AND ledger_anchor_id=?""",(op,row_id)).fetchone()
+            require(terminal==("attached",alias,h),
+                    "Phase70 attached upload without intact terminal evidence")
+            stage_rows=db.execute("""SELECT stage,actor,result_json
+                 FROM p70_stage_event WHERE op_id=? ORDER BY rowid""",
+                 (op,)).fetchall()
+            require([s for s,_,_ in stage_rows]==["prepare","observe","attach"] and
+                    all(who==actor for _,who,_ in stage_rows),
+                    "Phase70 immutable stage audit not complete")
+            require(db.execute("""SELECT 1 FROM p70_external_upload_claim
+                  WHERE op_id=? AND actor=?""",(op,actor)).fetchone() is not None,
+                  "Phase70 attached terminal missing once-only external claim")
+            jobs.append((op,anchor,actor,expected,payload,h,state,alias,revision))
+            events.extend((op,*event) for event in stage_rows)
+    return {"jobs":jobs,"events":events}
+
 def validate(db,drive,practice,version):
     require(isinstance(practice,str) and practice.startswith("PR-") and
             type(version) is int,"invalid schedule/version input")
@@ -124,6 +163,7 @@ def validate(db,drive,practice,version):
     require(not lock or lock[0]==0,"match archive recovery pending")
     legacy_fk_hold(db,practice)
     ids={row[0] for row in ledgers}
+    p70_workflow=phase70_workflow_snapshot(db,ids)
     anchor_rows=db.execute("""SELECT row_id,lifecycle,archive_operation_id
          FROM p69_ledger_anchor WHERE practice_id=? ORDER BY row_id""",
          (practice,)).fetchall()
@@ -173,6 +213,8 @@ def validate(db,drive,practice,version):
     snap["approvedAStableReceipts"]={
         "anchors":anchor_rows,"intents":intents,
         "events":events,"replacements":replacements,"manifest":manifest}
+    if p70_workflow is not None:
+        snap["p70ReceiptWorkflowAudit"]=p70_workflow
     return snap,counts,manifest,ids
 
 def preview(db,drive,actor,auth,practice,version):
@@ -257,6 +299,11 @@ def require_archive_manifest(db,archive_op,snap):
         require(not db.execute("SELECT 1 FROM p62_ledger WHERE row_id=?",
                                (row_id,)).fetchone(),
                 "archived financial row still operational")
+    workflow=snap.get("p70ReceiptWorkflowAudit")
+    if workflow is not None:
+        ids={row[0] for row in anchors}
+        current=phase70_workflow_snapshot(db,ids)
+        require(current==workflow,"archived Phase70 intent/stage audit differs")
     return len(actual)
 
 def inspect_admin_read_only(db,actor,auth,practice):
