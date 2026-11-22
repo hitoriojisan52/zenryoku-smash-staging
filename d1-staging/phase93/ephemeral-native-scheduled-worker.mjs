@@ -88,7 +88,7 @@ async function due(env,asOf,kind){
  }
  if(kind==='scheduled'){
   // ONLY native Cloudflare scheduled() may create this real-Cron marker.
-  const tick='SYN-P93-'+env.P93_RUN_MARK+'-TICK-'+Math.floor(Date.now()/60000);
+  const tick='SYN-P93-'+env.P93_RUN_MARK+'-TICK';
   await db.prepare(
    'INSERT OR IGNORE INTO z_p93_tick(tick_id,day,applied,blocked,source) VALUES(?,?,?,?,?)'
   ).bind(tick,asOf,success,blocked,'scheduled').run();
