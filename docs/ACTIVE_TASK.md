@@ -1,3 +1,10 @@
+## 【第75工程・CI前checkpoint】三系統複合障害・両系統同時復元の架空No-Go（2026/11/22）
+
+- **起点**：main `a67bf9f94e8385aef5f59f01c583c54a76aabff8`、[Issue #369](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/369)、branch `test/d1-phase75-triple-failure-recovery-no-go-20261122`。保護PR #42/#96/#100/#102、親 #219/#227不変更。
+- **架空実装**：[三系統障害READ ONLY照合](../d1-staging/phase75/fictional_composite_recovery_no_go.py)、[複合障害・二重復元回帰](../tests/check-d1-phase75-composite-failure-no-go-offline.py)、[専用CI](../.github/workflows/d1-phase75-triple-failure-offline.yml)、[設計/手動チェックリスト](D1_PHASE75_TRIPLE_FAILURE_NO_GO_OFFLINE.md)。第74/73/72既存監査・claim・会計/Drive/WORMは変更せず、現管理者session/fenceで内部監査鎖・fake WORMと外部fake Drive/会計を組み合わせ、状態と件数のみREAD ONLY返却。アプリ＋WORMを同時に古いsnapshotへ戻すと両者が整合して見えるため、**真正な第三の独立保全がない限り全件No-Go**。監査者/復旧者の自称フラグも承認扱いにしない。
+- **checkpoint**：架空モデル/テスト/CI/設計/ACTIVE_TASKをbranchに保存。PR/CI/main Pagesは未確認。旧Sheets/Form移行0、現47 API `GAS_ONLY`、元2実D1/業務Worker/GAS/実Drive/LINE/LIFF・実管理者/残高・実機/本番不変更。承認 #341=A/#333=A/#318=B/#319=A維持。
+- **次**：PRでPhase75〜59、会計確定順/退会/47 GAS_ONLYのCI確認。合格時のみmain統合しPages結果を別確認。RPO/RTO・実HMAC鍵・独立WORM・監査者権限・本番復元はユーザー別承認。
+
 ## 【第74工程・最終】独立架空WORMとアプリ・証拠片系統復元のNo-Go／単回外部試行（2026/11/22）
 
 - **GitHub確定**：第73工程最終main `10cfda4045950833b274fbff4f5b237ea0cd375e`起点。[Issue #366](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/366)／[PR #367](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/367)をsquash統合した検証main **`5ced8c0571f4bb5be8deff6a470fd14dce59921e`**。Issue #366 closed。保護PR #42/#96/#100/#102、親Issue #219/#227は未変更。確定仕様 #341=A（将来新アプリの削除日程preimage＋領収書参照ID immutable/current admin READ ONLY）・#333=A/#318=B/#319=A不変更。
