@@ -17,6 +17,15 @@ const equal = (a,b) => a.length === b.length && a.reduce((x,n,i) => x | (n ^ b[i
 const error = (status) => Object.assign(new Error('restricted'),{status});
 const validSub = s => typeof s === 'string' && /^U[a-fA-F0-9]{32}$/.test(s);
 const validOperationId = s => typeof s === 'string' && /^[a-zA-Z0-9_-]{12,80}$/.test(s);
+// Audit results are untrusted until their operation-specific shape and domain
+// values match the one-time setup contract. Never turn corrupt audit into 200.
+const validCivilDate = d => {
+  if (typeof d !== 'string' || !/^\\d{4}-\\d{2}-\\d{2}$/.test(d)) return false;
+  const t=Date.parse(d+'T00:00:00Z');
+  return Number.isFinite(t) && new Date(t).toISOString().slice(0,10) === d;
+};
+const validOpeningRow = s => typeof s === 'string' &&
+  /^OPENING-[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(s);
 
 async function verifiedSubject(request,env,verify) {
   const auth = request.headers.get('authorization') || '';
@@ -116,10 +125,13 @@ export async function handlePhase41SetupResult(request,env,options={}) {
     if (!/^[0-9a-f]{64}$/.test(record?.requestHash || '') ||
         !result || result.operationId!==operationId ||
         result.state!==(operation==='setup.admin'?'admin_ready':'ready') ||
-        !Number.isInteger(result.generation) ||
-        (operation==='setup.admin' && result.memberId!==member.member_id) ||
-        (operation==='setup.opening' && (!validOperationId(result.openingRowId) &&
-          !/^OPENING-[0-9a-fA-F-]{36}$/.test(result.openingRowId||''))))
+        !Number.isSafeInteger(result.generation) ||
+        (operation==='setup.admin' &&
+          (result.generation!==1 || result.memberId!==member.member_id)) ||
+        (operation==='setup.opening' &&
+          (result.generation!==2 || !validOpeningRow(result.openingRowId) ||
+           !validCivilDate(result.openingDate) ||
+           !Number.isSafeInteger(result.amountYen) || result.amountYen<0)))
       throw error(503);
     // Request hash, raw LINE identity, setup key and audit metadata stay private.
     return json(200,{status:'committed',operationId,response:result});
