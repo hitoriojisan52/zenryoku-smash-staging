@@ -229,7 +229,7 @@ function tokyoDay(ms=Date.now()){
 }
 function otherMonth(day){
  const y=+day.slice(0,4),m=+day.slice(5,7);
- const target=new Date(Date.UTC(y,m+1,12));
+ const target=new Date(Date.UTC(y,m,12));
  return target.toISOString().slice(0,10);
 }
 async function seed(token,id,c){
@@ -378,8 +378,10 @@ async function cleanup(e,c,state={}) {
  let workerClean=true,dbClean=true;
  // Remove a Worker before D1; never remove one not named by THIS job.
  let stateWorker;
- try{stateWorker=await api('GET','/workers/scripts/'+c.worker,workToken,undefined,[200,404]);}
- catch(_){workerClean=false;console.log('PHASE93_WORKER_LOOKUP_UNAVAILABLE');}
+ if(state.workerAttempt){
+  try{stateWorker=await api('GET','/workers/scripts/'+c.worker,workToken,undefined,[200,404]);}
+  catch(_){workerClean=false;console.log('PHASE93_WORKER_LOOKUP_UNAVAILABLE');}
+ }
  if(stateWorker?.status===200){
   // New run-name existed only after our initial explicit GET 404. If raw
   // script readable, require owner marker; do not delete a foreign script.
@@ -425,6 +427,7 @@ async function run(e=process.env) {
  const dir=fs.mkdtempSync(path.join(e.RUNNER_TEMP||os.tmpdir(),'phase93-'));
  let stage='READ_ONLY_PREFLIGHT',liveId,restoreId,workerAttempt=false;
  const state={owner:OWNER,run:c.run,worker:c.worker,live:c.live,restore:c.restore};
+ save(state);
  let clean=true,realNative=false,cronObserved=false,baseline=null;
  try{
   baseline=await invariant(tok,c);
@@ -452,6 +455,8 @@ async function run(e=process.env) {
   stage='CONFIRM_FICTIONAL_NATIVE_FUNCTION';
   await verifyNative(origin,authKey,tok,liveId,c,fixture);
   realNative=true;
+  stage='REAL_SCHEDULED_HANDLER_OBSERVATION';
+  cronObserved=await verifyCron(tok,liveId,2);
   stage='NATIVE_EXPORT';
   const allBackup=path.join(dir,'full.sql');
   wrangler(['d1','export',c.live,'--remote','--output',allBackup,
@@ -490,8 +495,6 @@ async function run(e=process.env) {
   const snapRestored=await snapshot(tok,restoreId);
   assert.deepEqual(snapRestored,snapBefore,'RESTORED_SYN_DATA_OR_TRIGGERS_DIFFER');
   console.log('PHASE93_REAL_D1_EXPORT_RESTORE_EXACT_SNAPSHOT_PASS: sha256='+SHA(full));
-  stage='REAL_SCHEDULED_HANDLER_OBSERVATION';
-  cronObserved=await verifyCron(tok,liveId,2);
   stage='ORIGINAL_READ_ONLY_POSTCHECK';
   const after=await invariant(tok,c,{[c.live]:liveId,[c.restore]:restoreId});
   assert.deepEqual(after,baseline,'ORIGINAL_TWO_D1_DRIFT');
@@ -502,7 +505,7 @@ async function run(e=process.env) {
   console.log('PHASE93_ERROR_CATEGORY: '+(error?.code==='ERR_ASSERTION'?'ASSERTION':String(error?.name||'ERROR')));
  }finally{
   try{
-   const result=await cleanup(e,c,state);
+   const result=await cleanup(e,c,{...state,workerAttempt});
    clean=result.workerClean&&result.dbClean;
    if(clean) {
     const after=await invariant(tok,c);
@@ -527,7 +530,8 @@ async function run(e=process.env) {
 }
 async function onlyCleanup(e=process.env){
  const c=config(e);
- const result=await cleanup(e,c);
+ const state=fs.existsSync(manifest())?JSON.parse(fs.readFileSync(manifest(),'utf8')):{};
+ const result=await cleanup(e,c,state);
  if(!result.workerClean||!result.dbClean)throw Error('PHASE93_CLEANUP_STILL_UNCONFIRMED');
  await invariant(e.D1_STAGE_API_TOKEN,c);
  console.log('PHASE93_ALWAYS_CLEANUP_IDEMPOTENT_PASS');
