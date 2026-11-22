@@ -96,6 +96,47 @@ WHEN OLD.active=1 AND OLD.is_admin=1 AND NOT EXISTS(
 )
 BEGIN SELECT RAISE(ABORT,'p51_last_admin_protected'); END;
 
+-- SQLite INSERT OR REPLACE may delete a conflicted row without firing DELETE
+-- triggers when recursive_triggers is OFF. Block such replacement explicitly at
+-- BEFORE INSERT, regardless of the conflict resolution algorithm.
+CREATE TRIGGER p51_guard_member_insert_replace
+BEFORE INSERT ON members
+WHEN EXISTS(SELECT 1 FROM members
+            WHERE member_id=NEW.member_id OR line_user_id=NEW.line_user_id)
+BEGIN SELECT RAISE(ABORT,'p51_member_replace_forbidden'); END;
+CREATE TRIGGER p51_guard_fence_insert_replace
+BEFORE INSERT ON p51_authority_fence
+WHEN EXISTS(SELECT 1 FROM p51_authority_fence
+            WHERE member_id=NEW.member_id OR owner_scope_hmac=NEW.owner_scope_hmac)
+BEGIN SELECT RAISE(ABORT,'p51_fence_replace_forbidden'); END;
+CREATE TRIGGER p51_guard_session_insert_replace
+BEFORE INSERT ON p51_bff_session
+WHEN EXISTS(SELECT 1 FROM p51_bff_session
+            WHERE session_hash=NEW.session_hash)
+BEGIN SELECT RAISE(ABORT,'p51_session_replace_forbidden'); END;
+
+-- Audit rows remain immutable after append. This preserves historical evidence
+-- of acknowledgements and physical withdrawals even if members are deleted.
+CREATE TRIGGER p51_no_inspection_event_update
+BEFORE UPDATE ON p51_inspection_event
+BEGIN SELECT RAISE(ABORT,'p51_audit_immutable'); END;
+CREATE TRIGGER p51_no_inspection_event_delete
+BEFORE DELETE ON p51_inspection_event
+BEGIN SELECT RAISE(ABORT,'p51_audit_immutable'); END;
+CREATE TRIGGER p51_no_authority_event_update
+BEFORE UPDATE ON p51_authority_event
+BEGIN SELECT RAISE(ABORT,'p51_authz_audit_immutable'); END;
+CREATE TRIGGER p51_no_authority_event_delete
+BEFORE DELETE ON p51_authority_event
+BEGIN SELECT RAISE(ABORT,'p51_authz_audit_immutable'); END;
+CREATE TRIGGER p51_no_inspection_delete
+BEFORE DELETE ON p51_inspection
+BEGIN SELECT RAISE(ABORT,'p51_inspection_immutable'); END;
+CREATE TRIGGER p51_no_inspection_rewrite
+BEFORE UPDATE OF case_ref,session_hash,actor_binding_hmac,authority_revision,
+                 finding,created_at ON p51_inspection
+BEGIN SELECT RAISE(ABORT,'p51_inspection_immutable'); END;
+
 -- Identity rebind is deliberately not authorized by design approval A.
 -- It requires a separate reviewed workflow; mutating LINE subject or immutable
 -- member IDs must not leave another subject able to reuse the same session.
