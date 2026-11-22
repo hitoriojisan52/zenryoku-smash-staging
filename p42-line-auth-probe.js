@@ -14,7 +14,7 @@ function show(message,tone='neutral'){
   }
   status.append(document.createTextNode(message));
 }
-const validCfg=()=>/^\d{9,15}-[A-Za-z0-9]{6,30}$/.test(cfg.liffId||'')&&
+const validCfg=()=>cfg.mode==='active'&&/^\d{9,15}-[A-Za-z0-9]{6,30}$/.test(cfg.liffId||'')&&
   /^https:\/\/zenryoku-smash-d1-phase41-setup-worker-stage\.[a-z0-9-]+\.workers\.dev$/.test(cfg.apiBaseUrl||'');
 async function post(path,payload){
   const controller=new AbortController();
