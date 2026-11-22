@@ -168,7 +168,7 @@ def examine(con: sqlite3.Connection, pid: str, source_snapshot: dict) -> dict:
             continue
         if any(k not in row or type(row[k]) is not type(v) or row[k]!=v for (k,_),v in zip(LEDGER_FIELDS,found[row["rowId"]])):
             findings.add("LEDGER_EXACT_FIELDS_MISMATCH")
-    if any(x[7]=="confirmed" or x[7]=="opening" for x in rows):
+    if any(x[9]=="confirmed" or x[7]=="opening" for x in rows):
         findings.add("CONFIRMED_OR_OPENING_LEDGER_NO_GO")
     if any(x[14] for x in rows):
         findings.add("DRIVE_RECEIPT_EXTERNAL_PRESERVATION_UNVERIFIED")
