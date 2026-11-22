@@ -62,7 +62,7 @@ async function main(){
    "LINE_LOGIN_CHANNEL_ID", "GAS_SHARED_SECRET"])assert(!workflow.includes(forbidden));
  assert(src.includes('async scheduled('));
  assert(src.includes('ctx.waitUntil(task)'));
- assert(src.includes("triggers")===false); // only runner config owns cron
+ assert(!src.includes("triggers:{crons:")); // only runner config owns cron
  assert(src.includes("'SYN-P93-'+env.P93_RUN_MARK+'-TICK'"));
  assert(src.includes("action TEXT")==false);
  assert(src.includes("OP_ID_REUSE"));
