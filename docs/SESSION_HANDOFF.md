@@ -1802,6 +1802,16 @@
 - **架空のみの限界**：署名/実LINE交換/LINE Developers callback登録、D1原子的state CAS、secure cookie HTTP/BFF、github.io↔workers.dev cross-site、LIFF実機・携帯/ISP物理断は未実施。オフラインMapの単回消費やテスト上のnonceVerified:trueを実証の証拠に流用しない。**PR #263 のコード最終head f6d9a9ce61c9b19b1d15329fbd7f4f008bbe5b77 で Phase44 #44975673364、D1 schema #44975673298、継続性 #44975673395、仕様 #44975673339 が **4/4 completed/success**。初回 Phase44 #44975581968 は説明コメントへの静的検査で failure、コメント修正後再実行は success。** 検証mainへの統合/配信はこの記録段階で未確認。
 - **継続・No-Go**：旧Sheets/Form移行禁止、既存47 API GAS_ONLY、元2 D1/現業務Worker/GAS/本番/既存LIFF不変更、実管理者と実opening（日付/金額）未登録。第42実LINE実績・第43独立D1実績はそのまま保存。Issue #219/#227 open、未統合PR保護、暗号化長期バックアップ/RPO/RTO/権限は未確定。次はPR/CI確認→検証main（成功時）→Issue/ACTIVE_TASK最終証跡保存。
 
+## 237. 【第83工程・最終】日程削除preimageの架空限定トランザクションとFK巻戻し（2026/11/22）
+
+- **基準**：第82最終main 289a8af845047ffa2e7b865520d56dcfe5ac8a82起点、[Issue #394](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/394)／[PR #395](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/395)を検証main **9561c0c7efcfb229267eb68522a025382c18ea1b**にCI成功後squash統合。保護PR #42/#96/#100/#102、親Issues #219/#227、公開範囲未承認 #384を維持。
+- **現GASの真正な業務仕様**：scheduleDeletePlan_ はopeningとconfirmed収支の削除を拒否し、balanceRecalc_で後続の確定残高保護。scheduleArchivePrepare_ はビジター申請を含む8タブと会計/日程のpreimageをprepared保存→flush、scheduleDeleteExecute_は日程を非公開→関連行/日程削除→completed。現visitorMine_は現役申請表の本人の未withdrawn行のみ返すので、削除済み日程の申請は自動復元表示しない。実D1でアーカイブの個人情報を新しい一般画面に表示するのは未承認。
+- **完全架空実装**：d1-staging/phase83/fictional_schedule_delete_preimage.py は実D1ではなく :memory: SQLite3 の候補20表を用い、架空actor/期待version/操作ID・確認済み会計・後続confirmedの保守的拒否を追加。架空schedule、visitor_requests、ledger_rows、preimage、auditの小さなトランザクションのみ候補実行。実業務の8タブ、Drive/証拠WORM、鍵/PII閲覧、分散環境は実装しない。追加のattendance FKがある場合は安全のためparent deleteに失敗・全rollback。部分削除の成功を装わない。
+- **回帰テスト**：tests/check-d1-phase83-delete-preimage-offline.py はアーカイブ直後、子削除直後、親削除直後の障害で全rollback、旧versionや不正role、対象/後続confirmed収支、未処理FK、単回preimage・操作監査の保存と二度目の同じ日程削除拒否を確認。架空モデルの成功応答は real_go=false / real_recovery_go=false / pii_access=false、実ユーザーの権限証明ではない。
+- **PR head 69117b9082bc5c92b4f976fbfdd5d7e1570e624e のオフラインCI 3/3 completed/success**：[Phase83 #45034205366](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45034205366)（Phase82〜Phase74、47 GAS_ONLY/会計確定順/退会回帰）、[D1 schema #45034205334](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45034205334)、[継続 #45034205494](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45034205494)。GitHub main Pages/実Cloudflare D1、業務Worker/GAS/Drive/LINE/LIFF、実機/本番の第83動作は**未確認・未接続**。
+- **No-Go**：旧Sheets/Form→D1移送0、現47業務API GAS_ONLY、元2実D1/実業務Worker/GAS/Google Drive/LINE/LIFF/実本人/管理者/開始残高/Secrets・本番不変更。実D1へ架空SQLや旧Sheets資産を投入しない。無断実復旧・削除・再POST・claim解除・PII閲覧を許可しない。次は削除従属性や個人情報保持・監査の影響をREAD ONLYで整理し、本物の外部接続とRPO/RTO/LINE本人・初期残高・本番は別承認。同じチャットで継続。
+
+
 ## 236. 【第82工程・最終】現行ビジターUIソートと新D1生レスポンス順・削除履歴の区別（2026/11/22）
 
 - **正本と統合証跡**：第81 main `f6579c31bc84c45286273f18e99a1c580c8554bf`起点、[Issue #391](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/391)、[PR #392](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/392) をCI成功後検証main `8b6c28991295b414b1bb8d5b4923966f565f388a` にsquash統合。保護PR #42/#96/#100/#102、親Issue #219/#227、仕様判断待ち #384は変更なし。
