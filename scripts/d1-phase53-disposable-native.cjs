@@ -74,6 +74,11 @@ function selfTest(){
   const schema=fs.readFileSync(path.join(ROOT,'d1-staging/phase53/minimal-new-app-fixture.sql'),'utf8');
   assert.equal((schema.match(/^CREATE TABLE /gm)||[]).length,2);
   assert.doesNotMatch(schema,/CREATE TABLE (?:ledger_rows|operation_audit|practices)/);
+  const driver=fs.readFileSync(__filename,'utf8');
+  assert.ok(driver.includes("'--remote','--no-schema','--output',dataBackup"));
+  assert.ok(driver.includes("stage='RESTORE_VERSIONED_SCHEMA_INTO_OWN_D1'"));
+  assert.ok(driver.includes("stage='IMPORT_EXPORTED_DATA_INTO_OWN_D1'"));
+
   const p51=fs.readFileSync(path.join(ROOT,
     'd1-staging/phase51/single-d1-authority-candidate.sql'),'utf8');
   assert.ok(p51.includes('p51_member_withdraw_atomic'));
@@ -474,21 +479,47 @@ async function run(e=process.env){
     assert.ok(!/CREATE TABLE ["']?(ledger_rows|payments|practices)["']?/i.test(dumped),
       'OLD_BUSINESS_SCHEMA_IN_EXPORT');
     const digest=H(dumped);
-    const normalized=dumped.replace(
+    // Cloudflare D1 supports data-only export. Restore the exact versioned
+    // Phase53+Phase51 schema/trigger DDL first, and import only exported
+    // synthetic rows. The full export is retained as an additional one-run
+    // backup integrity check, but is not re-executed as a trigger-rich SQL
+    // program: Wrangler d1 execute rejected that full dump (syntax offset).
+    stage='EXPORT_NATIVE_DATA_ONLY_BACKUP';
+    const dataBackup=path.join(dir,'native-data-only.sql');
+    wrangler(['d1','export',c.native,'--remote','--no-schema','--output',dataBackup,
+      '--config',dbCfg,'--skip-confirmation'],token,220000);
+    const rowsDump=fs.readFileSync(dataBackup,'utf8');
+    assert.ok(rowsDump.length>200&&rowsDump.length<500000,'DATA_BACKUP_SIZE');
+    assert.ok(/INSERT\s+INTO\s+["']?members\b/i.test(rowsDump),
+      'DATA_BACKUP_MEMBERS_MISSING');
+    assert.ok(!/\b(?:CREATE\s+(?:TABLE|TRIGGER)|ALTER\s+TABLE|DROP\s+(?:TABLE|TRIGGER))\b/i.test(rowsDump),
+      'DATA_BACKUP_MUST_NOT_MODIFY_SCHEMA');
+    assert.ok(!/\b(?:ledger_rows|payments|practices|GAS_WEB_APP_URL|LINE_LOGIN_CHANNEL_ID)\b/i.test(rowsDump),
+      'DATA_BACKUP_UNEXPECTED_BUSINESS_TABLE');
+    const normalized=rowsDump.replace(
       /^\s*(?:BEGIN(?:\s+TRANSACTION)?|COMMIT|END)\s*;\s*$/gmi,'');
-    const restoreSQL=path.join(dir,'restore-candidate.sql');
+    const restoreSQL=path.join(dir,'restore-data-only.sql');
     fs.writeFileSync(restoreSQL,normalized,{mode:0o600});
+    const dataDigest=H(rowsDump);
     stage='CREATE_RUN_ID_RESTORE_D1';
     restoreId=await makeDB(token,c.restore);
     await detail(token,restoreId,c.restore);
     await oldInvariant(token,c.base,{[c.native]:nativeId,[c.restore]:restoreId});
-    stage='IMPORT_RESTORE_INTO_OWN_D1';
+    stage='RESTORE_VERSIONED_SCHEMA_INTO_OWN_D1';
     const restoreCfg=dbConfig(dir,c.restore,restoreId,'restore-db');
+    for(const file of [
+      'd1-staging/phase53/minimal-new-app-fixture.sql',
+      'd1-staging/phase51/single-d1-authority-candidate.sql'
+    ]){
+      wrangler(['d1','execute',c.restore,'--remote','--file',
+        path.join(ROOT,file),'--config',restoreCfg],token);
+    }
+    stage='IMPORT_EXPORTED_DATA_INTO_OWN_D1';
     wrangler(['d1','execute',c.restore,'--remote','--file',
       restoreSQL,'--config',restoreCfg],token,220000);
     const restored=await snapshot(token,restoreId);
     assert.deepEqual(restored,original,'NATIVE_BACKUP_RESTORE_PARITY_FAIL');
-    console.log('PHASE53_NATIVE_BACKUP_RESTORE_EXACT_ROWS_AND_TRIGGERS_PASS: sha256 '+digest);
+    console.log('PHASE53_NATIVE_BACKUP_RESTORE_EXACT_ROWS_AND_TRIGGERS_PASS: full='+digest+' data='+dataDigest);
     stage='ORIGINAL_TWO_D1_POSTCHECK';
     const after=await oldInvariant(token,c.base,{[c.native]:nativeId,[c.restore]:restoreId});
     assert.deepEqual(after,before,'ORIGINAL_TWO_D1_DRIFT');

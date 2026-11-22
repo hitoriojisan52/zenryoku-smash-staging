@@ -1,3 +1,9 @@
+## 【第53工程・実Cloudflare native原子CAS成功／一時D1復元の修正中】2026/11/22
+
+- **第6回（run #45000995390）の実測**：完全独立一時D1にてPhase53 native ACK 8並列1勝7敗、監査trigger失敗rollback、native batch失敗rollback、降格/セッション失効/最後の管理者・退会証跡が引き続き**PASS**。ただし完全SQL dumpの`wrangler d1 execute`が `SYNTAX at offset 275` で失敗し、**復元一致は未合格**。[Actions #45000995390](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45000995390)。固定専用WorkerをHTTP503/Secrets0/D1 binding0へ無効化し、runID D1 native/restoreの2件を削除、元2 D1だけ残存を確認済み。
+- **新しい非破壊修正**：Cloudflare公式が提供する `wrangler d1 export --no-schema` を利用し、完全exportの内容/ハッシュを保持しつつ、全行データのみのexportも一時runnerに生成。新規restore D1にはGitHubで版管理した**Phase53最小テストmembers DDL→Phase51候補trigger DDLを先に適用**し、data-only exportを流し込む。事後は既存と同じ全行/監査event/trigger名前の完全一致検証、一時2D1削除/Worker無効化/元2 D1事後確認を必須。実Cloudflareへの実行はPRオフラインCI合格後の新runID限定。過去6回のnative復元失敗を成功とは扱わない。
+- **承認境界/継続性**：Issue [#296](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/296)に履歴保存。親 #219/#227 open、保護PR #42/#96/#100/#102不変更。旧Sheets/FormからD1移行0、47 API GAS_ONLY、元2 D1/業務Worker/GAS/Pages/LINE/LIFF/本番不変更。実LINE OIDC/実管理者/実残高額・日付は別承認。
+
 ## 【第53工程・実native主要CAS合格／復元SQL失敗を切り分け中】2026/11/22
 
 - **5回目実環境結果**：[Actions #45000664415](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45000664415) で完全独立の新D1において **ACK8並列1勝7敗、ACK監査トリガー失敗rollback、native batch失敗rollback、降格/セッション失効/最終管理者保護/物理退会と証跡保持がPASS**。ただし`IMPORT_RESTORE_INTO_OWN_D1`で失敗し、**復元一致および第53工程全体は未合格**。

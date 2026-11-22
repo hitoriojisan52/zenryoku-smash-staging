@@ -19,6 +19,12 @@
 5. 一時`...-native` D1を短期SQL exportし、別の実行専用`...-restore` D1へimport後、会員/権限/session/監査/イベント/トリガー行完全一致を照合する。バックアップSQLは一時runnerのみ、GitHub Artifact/ログに内容を残さず削除。これを長期暗号化バックアップ・鍵/RPO/RTO保証と見なさない。
 6. 終了/異常時の`finally`で**先に固定Workerを旧disabled HTTP503に戻し、D1 binding0/Secrets0を確認**、それから一時D1×2を本人所有名称+UUIDチェック後に削除。元2 D1をREAD ONLY再照合し、DB総数2を確認。削除/無効化/事後確認失敗時は成功として記録せず、runIDの対象を明示して手動復旧No-Go。
 
+## 第53工程6回目後の復元方式修正（2026/11/22）
+
+- 第6回 [Actions #45000995390](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45000995390) でnative CAS・トリガー/バッチrollback・会員の降格/退会/最後の管理者保護は実測PASS。一方、**完全SQL exportをそのまま`wrangler d1 execute`したところSYNTAX（offset275）で失敗**。その際の一時D1 2件削除と固定Worker無効化・元2 D1保全は実測PASS。復元合格とはしない。
+- Cloudflare公式の `wrangler d1 export --no-schema`（データのみ）を利用する。完全exportは別途一時runner内で安全検証/ハッシュ計算を継続するが、トリガー込みの完全SQLをそのまま再実行しない。**復元先一時D1**にはGitHubで管理する同一テスト用最小`members` DDLとPhase51の権限/監査/トリガーDDLを先に適用し、実source一時D1からexportした**data-only SQL**を取り込む。その結果を元DBのアプリ表8個の全行とトリガー名で厳密比較する。
+- 復元時にSQL構文/依存順/制約で拒否された場合はDBを黙って書き換えない。再試験を止め、固定Workerを無効化し、runIDの2つの新規D1だけを削除・元2 D1の保護を確認する。長期暗号化backup/RPO/RTOや実ユーザーデータ移行の保証と区別する。
+
 ## 対象ファイル
 
 - `scripts/d1-phase53-disposable-native.cjs`：上限付きCloudflare API allowlist、元2 D1 readonly、RunID所有者チェック、一時Worker最小権限配備、native検証、復元/cleanup。
