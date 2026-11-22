@@ -1,3 +1,11 @@
+## 【第48工程・実装チェックポイント／CI判定前】手動監査復旧UI・独立架空モデル（2026/11/22）
+
+- **基準main** d274651aa0a7c7e5bd6774a24bc281b86248a3cb、§194、親Issue #219/#227。[子Issue #282](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/282)、作業ブランチ feat/d1-phase48-manual-audit-ui-offline-20261122。未統合PR #42/#96/#100/#102を不変更。
+- **追加差分**：d1-staging/phase48/独立架空監査ゲート・UI状態モデル/HTMLレンダラ、専用Node架空回帰、Phase47/46/41/44/45＋47 GAS_ONLY/会計確定順/退会/試合のOFFLINE Workflow、[安全設計](D1_PHASE48_MANUAL_AUDIT_UI_OFFLINE_PREFLIGHT.md)。既存GAS/Worker/47 route、元2D1/LINE/LIFF/本番は変更なし。
+- **安全契約**：Phase47停止済み・期限切れの原operationIdだけをサーバーから解決、同一本人・現在役割/actor+epoch/同一セッション/CSRFを都度再照合。明示的READ ONLY Phase41/46監査を1回のみ。200不一致・202/503は未確定、再POST/新ID発行/自動再試行なし。メタ監査確認を1回記録しても業務ロックは解除しない。画面に実ID/トークン/金額/日付なし。本人以外への監査委譲は未承認。
+- **本段階の検証**：実装は作業ブランチに保存済み。専用PR/CIと検証mainへの統合/Pagesは**これから実確認**。第47工程の4系統CI成功は第48工程のCI成功を意味しない。第48工程のCloudflare実native D1、業務Worker/GAS配信、ブラウザー/LINE/LIFF/実機/本番は**未実施**。
+- **永久No-Go**：旧Sheets/Form移行0、47 API GAS_ONLY。実LINE OIDC nonce/PKCE、実管理者、実opening日付と金額、本番は各ユーザー事前承認。次は新PRのCI/修正、検証mainへ統合できた場合は正確なSHA・CI/配信区分を§195に追記。ユーザー追加操作なし。
+
 ## 【第47工程・最終確定】独立架空再起動／本人セッション結合・オフラインCI・検証main統合（2026/11/22）
 
 - **検証main**：[PR #280](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/280) squash統合 `2d23962c0cabf4cd965b4ee8a169f13b2fb58092`。最終PR head `998d2dd51ea7514400430eaa4b541999fb7b3d18`。子[Issue #279](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/279) は**架空オフライン小工程として完了・closed**。親 #219/#227 open、未統合PR #42/#96/#100/#102保護。
