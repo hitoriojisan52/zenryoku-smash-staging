@@ -1802,6 +1802,13 @@
 - **架空のみの限界**：署名/実LINE交換/LINE Developers callback登録、D1原子的state CAS、secure cookie HTTP/BFF、github.io↔workers.dev cross-site、LIFF実機・携帯/ISP物理断は未実施。オフラインMapの単回消費やテスト上のnonceVerified:trueを実証の証拠に流用しない。**PR #263 のコード最終head f6d9a9ce61c9b19b1d15329fbd7f4f008bbe5b77 で Phase44 #44975673364、D1 schema #44975673298、継続性 #44975673395、仕様 #44975673339 が **4/4 completed/success**。初回 Phase44 #44975581968 は説明コメントへの静的検査で failure、コメント修正後再実行は success。** 検証mainへの統合/配信はこの記録段階で未確認。
 - **継続・No-Go**：旧Sheets/Form移行禁止、既存47 API GAS_ONLY、元2 D1/現業務Worker/GAS/本番/既存LIFF不変更、実管理者と実opening（日付/金額）未登録。第42実LINE実績・第43独立D1実績はそのまま保存。Issue #219/#227 open、未統合PR保護、暗号化長期バックアップ/RPO/RTO/権限は未確定。次はPR/CI確認→検証main（成功時）→Issue/ACTIVE_TASK最終証跡保存。
 
+## 192. 第47工程：再起動後のoperationId再発見と認証済みセッション権限再結合（2026/11/22・作業チェックポイント）
+
+- 起点main `789166288082f773b46eefc858bae32cd5eab4fa`／§191。第46工程の[PR #277](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/277)でPhase41監査・Phase46 READ ONLY状態機械のCI 7/7、[PR #278](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/278)で最後のnative復元・後片付け完了証跡が保存済み。Issue #219/#227未完了、未統合PR #42/#96/#100/#102保護。
+- 新[Issue #279](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/279) / `feat/d1-phase47-session-rebind-offline-20261122`。独立Phase47では**最初の手動POST前の台帳登録が成功していなければ書込み禁止**。ブラウザー終了時は認証済み新セッションからサーバー側未確定台帳を本人・現在有効権限・権限epochと結合して原操作IDだけ取得。同一IDでPhase41 read-only→Phase46監査検証、照合4回上限はサーバー側でCAS、結果不明時の元POST/新ID自動発行は禁止。新規候補は既存業務Workerにimportせず、SQLは未適用の独立fixture。
+- 架空Node broker・SQLite FILE CAS・専用オフラインCIを追加中。[設計・未実装](D1_PHASE47_RESTART_SESSION_REBIND_PREFLIGHT.md)。**この記録時点ではPR CI未実施、Cloudflare実native/実ブラウザー/LINEは未検証**。前工程の架空HTTP/native結果は本工程の接続成功として扱わない。
+- 旧Google Sheets/Form移行禁止、47 API GAS_ONLY、既存業務Worker/GAS/LIFF/LINE・元2 D1/本番不変更。実LINE OIDC/実管理者/実opening額・日付、本番反映は個別事前承認。次はPR/CI/独立回帰確認後に証拠を追記し、安全ならmain統合。
+
 ## 191. 第46工程最終：オフライン7系統CI成功・main統合・独立Phase41 native復元/完全cleanup成功（2026/11/22）
 
 - **コード確定**：[PR #277](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/277) を基準main `5a9fad081825910844555f4ecc96c3905033b1e7` から作業し、最終head `f30a4354d8f8f2d13ad0f9c6818d002f20613959` にてPhase46の専用オフラインCI・Phase41 result・Phase41 E2Eオフライン・Phase43 LINE mock・D1 schema・仕様・開発継続の**7/7 completed/success**後、検証main `5dae282bce0ae694ef176c319d533b1e376381f1` へsquash統合。変更ファイルは既存Phase41のREAD ONLY候補、独立Phase46、架空テスト、CI、設計/引継ぎの7件に限定。
