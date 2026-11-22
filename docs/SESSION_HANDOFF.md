@@ -1811,6 +1811,14 @@
 - **次工程の分岐**：Issue #419はOPENのまま。新しい**短期Worker Admin管理用資格情報の追加を、Secrets変更禁止の例外として承認するか**本人の判断が必要。Cloudflare Workers product Adminは原則既存Workerにもアクセスし得る広い権限なので、実行IDの新規Worker名・事前未存在・元資源不変更・削除まで厳格に限定するコード/CI設計、ユーザーによるトークンの削除/無効化の手順も要検討。未承認の間はWorker実デプロイや既存Secrets変更を行わない。今回の実D1 REST成功は保全したが新Worker/native/Cron完了と報告しない。
 - **継続時の入口**：最新main/ACTIVE_TASK、Issue #419、Phase93の[安全説明](D1_PHASE93_DISPOSABLE_NATIVE_AUTHORIZED_RUN.md)、本節の実測、未統合PR #42/#96/#100/#102、親Issue #219/#227を確認。旧Sheets/Form→D1移送0、47 GAS_ONLY・本番別承認を維持して同じチャットで継続する。
 
+## 260. 第94工程：新Worker作成/削除資格情報の選択と所有権・残存ゼロ架空オフラインゲート（2026/11/23・PR前）
+
+- **基準**：main `c49bb0cdf9146a032a02e48ebeea3e0186b7fbfe` は第93[PR #421](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/421)＋結果[PR #423](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/423)までのcheckpoint。第93の新D1 REST成功（8並列一勝/監査rollback/別新D1復元/一時DB削除/元2DB不変）を継承し、Worker native `batch()` とCloudflare Cron発火は**未検証・No-Go**。Issue #419、親 #219/#227、保護PR #42/#96/#100/#102は触れない。
+- **独立作業**：branch `feat/d1-phase94-worker-ownership-offline-20261123`。専用1Workerの事前作成＋Individual Workers Admin（他Workerは対象外）の方式Aと、Workers product Adminでrun-ID Workerを作成/削除する方式Bを比較。[第94判断と停止条件](D1_PHASE94_NEW_WORKER_PERMISSION_AND_LIFECYCLE.md)。どちらも新GitHub Secret登録は**まだ未承認**。今は方式C＝架空のみ。
+- **保存コード**：[所有権/削除ゲート](../d1-staging/phase94/worker-ownership-offline.mjs)は repo/main/push/environment/run ID、元2 D1の名前+UUID、専用Worker事前不在または所有済み、binding/route/domain/secret/Cronゼロと事後残存ゼロの構造を fail-closed 判定するだけ。[悪条件回帰](../tests/check-d1-phase94-worker-ownership-offline.mjs)と[無資格情報専用CI](../.github/workflows/d1-phase94-offline-only.yml)で結果を判定予定。**実Cloudflareのsnapshotを取得せず、名称一覧だけで既存Workerの実内容不変を証明したとは言わない**。
+- **検証/次**：本節はPR/CI前のGitHub保存記録であり、offline CI成功・実native/Cron・削除実測は未確認。PR→CI回帰→検証main統合→結果記録、ユーザーのSecrets変更例外のA/B/C判断まで実Worker操作停止。旧Sheets/Form→D1移送0、47業務API GAS_ONLY、元業務Worker/GAS/LINE/LIFF/実管理者・初期残高・既存Secrets/本番未変更。
+
+
 ## 258. 【第93工程・オフラインCI成功／main実接続前】REST D1/新Worker権限を分離（2026/11/23）
 
 - **ユーザー限定承認**：[Issue #419](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/419)、新規独立・破棄可能Worker/D1に限定した架空データのCron・排他・監査原子性・backup/restore/cleanup実接続。元2実D1/業務Worker/GAS/Google Drive/LINE/LIFF・実会員/管理者/初期残高/Secrets/本番不変更、旧Sheets/Form移送0、47 API GAS_ONLY。
