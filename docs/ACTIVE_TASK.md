@@ -1,3 +1,10 @@
+## 【第80工程・実装チェックポイント／CI確認前】日程公開・参加受付・ビジター候補のGAS実コード同値（2026/11/22）
+
+- **基準**：最新main `64044125c10314fc1f951574c34749fea28836cd`、[Issue #385](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/385)、branch `test/d1-phase80-visibility-eligibility-parity-20261122`。[仕様判断Issue #384](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/384)は未承認、未統合PR #42/#96/#100/#102・親Issue #219/#227を維持。
+- **GitHub保存済み（テスト未確定）**：[架空D1行の画面別日程投影](../d1-staging/phase80/practice-eligibility-fixture-only.mjs)、[現GAS会員・日程・出欠/ビジター/参加者の直接関数試験](../tests/check-d1-phase80-scope-parity-offline.cjs)、[専用CI](../.github/workflows/d1-phase80-eligibility-parity-offline.yml)、[既存動作・差分・No-Go設計](D1_PHASE80_SCHEDULE_ELIGIBILITY_GAS_PARITY.md)を新規作成。初回PR/CIはまだ未確認で、失敗時は修正してから統合。
+- **現物から確定した区別**：`schedule.list`は未公開も当日以降を認証会員へ返す。対して`attendance.mine`と`visitor.practices`は`practices_`によって未公開を除外、当日以降のみ。`visitor.mine`の日程候補と`participant.list`は`enabled=true`の過去日も含み、参加申請・出欠の保存可否とは別。`visitor.admin.list`は管理者専用、各利用者の`visitor.mine`は自分が作成した申請のみ。破損日程の重複処理は`practices_`と`scheduleRows_`で差があるため無断修正しない。
+- **安全No-Go**：旧Sheets/Form→D1移送0、47 API `GAS_ONLY`、元2実D1・実業務Worker/GAS/Google Drive/LINE/LIFF・実管理者/開始残高/実機/Secrets/本番不変更。架空本人callbackは実認証にならず、実D1接続・本番切替承認と扱わない。次：PR/CI→検証main統合→ACTIVE_TASK/引継ぎ第234節に確定証跡。同チャット継続。
+
 ## 【第79工程・最終】現行GASの日程一覧GETと架空D1候補の厳密パリティ（2026/11/22）
 
 - **GitHub確定**：第78最終main `4726c80d3891d32d3aaae84c2fcf69047619f3f3`、[Issue #381](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/381)／[実装PR #382](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/382)をPR CI成功後squash統合。検証main **`0bb5c4d098590e12311b15025ba1084794c531c9`**。未統合保護PR #42/#96/#100/#102、親Issue #219/#227不変更。
