@@ -31,3 +31,9 @@
 4. 未統合保護PR #42/#96/#100/#102、Issue #219/#227、未公開日程の会員閲覧を判断待ちとした[Issue #384](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/384)を維持。
 
 **結論：架空フィールド/UTF-16/リンク診断を追加しただけであり、実削除・実データ移送・実復旧はNo-Go。**
+
+## 初回〜修正後PRのオフラインCI証跡（2026/11/23）
+
+[PR #406](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/406) の2つのCI失敗を記録：[#45043607502](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45043607502) は架空ledger診断が`kind` index7を`status`と取り違えた実装誤り、[#45043666797](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45043666797) は旧GAS readback SHA式に存在しない`if(`を静的テストが前提とした誤記。いずれも実業務ソースを変更せず修正した。
+
+修正後コードhead `4288cf05d49ab55c4442288114d16d24c757eda1` は[Phase87専用 #45043713747](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45043713747)（Phase86〜74、47 GAS_ONLY、会計/退会を含む）、[schema #45043713734](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45043713734)、[spec #45043713758](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45043713758)、[continuity #45043713825](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45043713825) **4/4 completed/success**。このdocs追記head/検証mainへの統合はまだ未確認。実D1/Worker/GAS/Drive/LINE/LIFF/Pages/実機・本番は未実施・未確認。
