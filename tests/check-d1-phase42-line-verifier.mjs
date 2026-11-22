@@ -118,7 +118,7 @@ assert.doesNotMatch(client,/\b(?:localStorage|sessionStorage|console\.|getDecode
 assert.match(client,/liff\.getIDToken\(\)/);
 assert.match(client,/referrerPolicy:'no-referrer'/);
 if(config.includes("mode:'disabled'")){
-  assert.match(config,/liffId:'[0-9]{9,15}-[A-Za-z0-9]{6,30}'/);
+  assert.match(config,/liffId:''/);
   assert.match(config,/apiBaseUrl:''/);
 }else{
   assert.ok(config.includes("mode:'active'")||config.includes("mode:'cleanup'"));
