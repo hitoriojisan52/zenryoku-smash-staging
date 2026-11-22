@@ -1,3 +1,16 @@
+## 【第89工程・CI成功checkpoint／main統合前】現GAS matchCommit_の段階失敗（2026/11/23）
+
+- **実装と証跡**：[Issue #409](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/409)、[PR #411](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/411)。現GAS `matchCommit_` 実関数を架空VMの可変配列で検証し、staging/readback/ready/セッション版数/active pointer/監査の故障順を確定。GASの後段flush・監査追記失敗で新activeのみ残る差とD1承認②B全rollback、①B操作ID/対象一致を明確化。
+- **修正後head `1b439ba68cf1d7ed518050d71d2cd91b213162d3`のオフラインCI 4/4 success**：[Phase89〜74/47 GAS_ONLY/会計確定順・退会 #45045278140](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45045278140)、[D1 schema #45045278242](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45045278242)、[continuity #45045278173](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45045278173)、[spec #45045278168](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45045278168)。初回[Phase89 #45045225537](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45045225537)は2分割架空stagingを1件と誤認した**テスト期待値の誤り**で失敗、2件と修正して成功。docs最終head/検証mainのCIは別確認。
+- **No-Go**：旧Sheets/Form→D1移行0、47 API GAS_ONLY、元2実D1/業務Worker/GAS/Drive/LINE/LIFF/本人/管理者/初期残高/Secrets/本番不変更、実46件SHA不修正。保護PR #42/#96/#100/#102、親Issues #219/#227、日程公開範囲判断 #384維持。次はdocs CI/main統合後、安全な完全架空SQLiteの原子rollback・操作ID差分回帰。実環境接続/本番は別承認。
+
+## 【第89工程・実装checkpoint／CI前】現GAS matchCommit_直接VM故障注入（2026/11/23）
+
+- **入口**：第88最終・文書統合済みmain `5a31d8f35db41b32090601840046e9904d07d779`、[Issue #409](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/409)、branch `test/d1-phase89-actual-gas-matchcommit-failure-20261123`。保護PR #42/#96/#100/#102、親Issue #219/#227・日程公開範囲 #384を維持。
+- **CI前GitHub保存**：[現GAS`matchCommit_`実関数のSYN架空Spreadsheet VM故障注入](../d1-staging/phase89/actual-gas-matchcommit-failure-vm.cjs)、[staging/readback/ready/metadata/pointer/audit/新規セッション/30チャンクの故障テスト](../tests/check-d1-phase89-actual-gas-matchcommit-faults-offline.cjs)、[専用CI](../.github/workflows/d1-phase89-matchcommit-faults-offline.yml)、[承認済みD1の監査一括rollback Bとの比較・No-Go](D1_PHASE89_ACTUAL_GAS_MATCHCOMMIT_FAULT_NO_GO.md)。実GASの保存コードを変更せず、架空配列だけが書込対象。
+- **維持/未実施**：現GASのcommit後監査catchや途中staging残存は旧環境の動作差であり、新D1に採用しない。承認済み①B`operationId`対象完全一致、②B監査/試合更新全rollback維持。旧Sheets/Form→D1移送0、47 API GAS_ONLY、元2実D1・業務Worker/GAS/Google Drive/LINE/LIFF・実本人/管理者/残高/Secrets/本番不変更。第89PR/CI、検証main、実D1/Worker/Pages・実機は未確認。
+- **次**：PR→Phase89〜74・47 GAS_ONLY/会計確定順・退会CI→検証main保存。安全な架空D1原子rollback候補の追加検証までは自主継続。実操作・権限・情報公開・本番はユーザー承認待ち。
+
 ## 【第88工程・最終／第89工程入口】現GAS matchLoad_ 実関数VM同値と空白境界差のNo-Go（2026/11/23）
 
 - **最新GitHub確定**：第87統合main `049c745867bc6babe26502f7916600215cbccfc6` 起点、[Issue #407](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/407)／[PR #408](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/408) を最終PR CI成功後squash統合。検証main **`a4e36d04270e5c8329a08348bdfc480770a5670d`**、Issue #407 closed。保護PR #42/#96/#100/#102は未統合のまま。
