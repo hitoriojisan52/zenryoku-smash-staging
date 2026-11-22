@@ -31,9 +31,15 @@ const REQUIRED_GATES = [
 function withinRepository(file) {
   assert.equal(typeof file, 'string');
   assert.match(file, /^[a-zA-Z0-9_.-]+(?:\/[a-zA-Z0-9_.-]+)*$/);
+  // A segment that consists solely of dots is not a repository file name.
+  // Reject traversal even when path.resolve() would remain within ROOT.
+  assert.equal(file.split('/').every(segment => segment !== '.' && segment !== '..'), true);
   const resolved = path.resolve(ROOT, file);
   assert.equal(resolved.startsWith(ROOT + path.sep), true);
-  return resolved;
+  // Reject a repository symlink resolving outside the checked-out worktree.
+  const real = fs.realpathSync(resolved);
+  assert.equal(real.startsWith(ROOT + path.sep), true);
+  return real;
 }
 function load() {
   return JSON.parse(fs.readFileSync(MANIFEST, 'utf8'));
