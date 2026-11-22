@@ -123,7 +123,7 @@ export function createPhase44OfflineOidcCandidate(config) {
       const state=randomSecret(), nonce=randomSecret(), verifier=randomSecret();
       const stateHash=await digest(state), nonceHash=await digest(nonce);
       const challenge=bytesToUrl(await hash(verifier));
-      // Short-lived server-only state, never a browser localStorage value.
+      // Short-lived server-only state; browser persistence is forbidden.
       pending.set(stateHash,{
         browserHash,nonceHash,codeVerifier:verifier,expiresAt:now+AUTH_TTL,
         status:'pending'
