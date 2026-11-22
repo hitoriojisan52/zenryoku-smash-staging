@@ -1,3 +1,11 @@
+## 【第49工程・コード統合確定／最終証跡】独立架空監査原子CAS・権限失効競合（2026/11/22）
+
+- **コード統合**：[PR #286](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/286) squash統合、検証用main `d28433214a4c0031a36de483cb2d475af1eee8a6`。子[Issue #285](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/285) closed、親 #219/#227 open、未統合PR #42/#96/#100/#102保護。
+- **最終PR CI 4/4成功**：専用[Phase49 #44988813240](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44988813240)、[schema #44988813220](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44988813220)、[continuity #44988813294](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44988813294)、[spec #44988813187](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44988813187) **completed/success**。合成SQLite FILEの8並列1勝7敗、監査書込失敗時の原子的rollback、失効競合、偽装委譲拒否、前工程/47 GAS_ONLY/会計/退会/試合回帰を実施。
+- **配信を区別**：mainの[Pages #44988866303](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44988866303) completed/success。既存Workerの[Workers Builds（同main）](https://dash.cloudflare.com/5817f07a73dbb56011012074ce1b11c5/workers/services/view/zenryoku-smash-staging-api/production/builds/e812f077-4c36-4132-a412-60378f61986a) は**completed/success**（配信パイプラインのみ）。第49工程は既存Pages/Worker/GAS/LINE/LIFFへのimport・route・D1 bindingを作成しておらず、**本監査機能の実配備や実動作の証拠はない**。今回のCloudflare native D1、実HTTP/BFF、実Browser、実LINE OIDC/LIFF実機、本番は未実施。
+- **保護・No-Go**：旧Sheets/Form→D1データ移送0、既存47 API GAS_ONLY、元2 D1/業務Worker/GAS・本番・確定済み会計順/本人/操作ID/退会/試合不変更。実権限原本が監査D1と別DBなら失効原子性は保証不能。実接続禁止、他管理者への監査委譲未承認。実LINE本人、実管理者/初期残高・日付、本番は別事前ユーザー承認。
+- **次**：[第49工程設計](D1_PHASE49_AUDIT_ATOMIC_AUTHORITY_OFFLINE_PREFLIGHT.md)と引継ぎ§197/§198を基に、実権限原本と独立D1の同期fence/BFF承認境界を次小工程として調査。既存Worker同main Buildsはsuccess確認済み（新監査機能は非配備）。ユーザー追加操作なし。
+
 ## 【第49工程・PR CI 3/3成功／main統合前】独立監査権限CASと原子的確認記録（2026/11/22）
 
 - **正本起点**：main `94f1bd310c5db6c9949ac0f29a414d699c8383d2`、前工程PR #283/#284、引継ぎ§196、子[Issue #285](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/285)、親 #219/#227 open。作業ブランチ `feat/d1-phase49-audit-atomic-offline-20261122`。未統合PR #42/#96/#100/#102は保護。
