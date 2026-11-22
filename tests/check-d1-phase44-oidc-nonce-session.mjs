@@ -33,7 +33,7 @@ const config={
   lookupMember:async sub=>{
     assert.ok([subject,other].includes(sub));
     if(lookupFails)throw Error('fake database down');
-    return {active,role,memberId};
+    return sub===other ? {active:true,role:'member',memberId:'M-FICTIONAL-OTHER'} : {active,role,memberId};
   }
 };
 const gate=createPhase44OfflineOidcCandidate(config);
@@ -182,7 +182,9 @@ for(const [label,overrides] of [
   claimOverride=makeClaims(p.nonce,other);
   const s=await complete(p);
   // A subject switch is a fresh session, not a privilege authorization.
-  assert.equal((await grant(s,p)).allowed,true); // fictional member lookup for other
+  await reject(grant(s,p),403,'other subject must not inherit first admin role');
+  assert.deepEqual(await grant(s,p,{requiredRole:'member'}),
+    {allowed:true,role:'member',memberId:'M-FICTIONAL-OTHER'});
   assert.ok(!JSON.stringify(s).includes(other));
 }
 const source=readFileSync('d1-staging/phase44/oidc-nonce-session-offline.mjs','utf8');
