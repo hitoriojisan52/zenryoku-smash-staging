@@ -1,3 +1,10 @@
+## 【第86工程・CI成功checkpoint／main統合前】削除アーカイブchunk構造と非FK監査のNo-Go（2026/11/23）
+
+- **起点/PR**：[Issue #402](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/402)、[PR #403](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/403)。第85検証main `43e6b2c56020f878d64af09279648e5bbf85895d` 起点。
+- **初回コードhead `708a53617d20aced29b6e31305358792f679c392` はオフラインCI 4/4 success**：[Phase86＋85〜74・47 GAS_ONLY・会計/退会 #45042448343](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45042448343)、[D1 schema #45042448284](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45042448284)、[continuity #45042448277](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45042448277)、[spec #45042448249](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45042448249)。docs追加後headのCI・main統合はまだ未確認。
+- **結果/No-Go**：旧GASの先頭チャンクだけprepared→completed/後続status空、flush→削除、match.delete監査失敗catchとD1承認B一括rollbackの違いを確認。架空SQLiteの2アーカイブで欠落/混在/非FK監査/JSON不正をREAD ONLYで検出しても、実アーカイブ保持・削除・復元Goではない。旧Sheets/Form移送0、現47 API GAS_ONLY、元2実D1・業務Worker/GAS/LINE/LIFF/Drive/実本人/管理者/残高/Secrets/本番不変更。PR #42/#96/#100/#102、Issue #219/#227/#384維持。
+- **次**：docs最終CI確認後に検証main統合→GitHubへ最終統合SHA/CI保存。次の小工程は9表preimageの元行番号、試合UTF-16/SHA・共有リンク失効とのREAD ONLY同値契約。実D1/Pages/実機/本番は未検証。
+
 ## 【第86工程・実装checkpoint／PR・CI前】日程/試合削除アーカイブの分割証拠と非FK監査の架空診断（2026/11/23）
 
 - **正本起点**：第85統合済み検証main `43e6b2c56020f878d64af09279648e5bbf85895d`、[Issue #402](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/402)、branch `test/d1-phase86-archive-chunk-readonly-20261123`。第85 [PR #401](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/401) 最終head `c90ec7864c7f07d2f757c21625bd85af4c4c1ec3` の4/4 CI success後squash統合、[Issue #400](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/400) closed。
