@@ -1802,6 +1802,12 @@
 - **架空のみの限界**：署名/実LINE交換/LINE Developers callback登録、D1原子的state CAS、secure cookie HTTP/BFF、github.io↔workers.dev cross-site、LIFF実機・携帯/ISP物理断は未実施。オフラインMapの単回消費やテスト上のnonceVerified:trueを実証の証拠に流用しない。**PR #263 のコード最終head f6d9a9ce61c9b19b1d15329fbd7f4f008bbe5b77 で Phase44 #44975673364、D1 schema #44975673298、継続性 #44975673395、仕様 #44975673339 が **4/4 completed/success**。初回 Phase44 #44975581968 は説明コメントへの静的検査で failure、コメント修正後再実行は success。** 検証mainへの統合/配信はこの記録段階で未確認。
 - **継続・No-Go**：旧Sheets/Form移行禁止、既存47 API GAS_ONLY、元2 D1/現業務Worker/GAS/本番/既存LIFF不変更、実管理者と実opening（日付/金額）未登録。第42実LINE実績・第43独立D1実績はそのまま保存。Issue #219/#227 open、未統合PR保護、暗号化長期バックアップ/RPO/RTO/権限は未確定。次はPR/CI確認→検証main（成功時）→Issue/ACTIVE_TASK最終証跡保存。
 
+## 243. 【第87工程・CI成功checkpoint／検証main統合前】旧行座標・全列・試合UTF16 SHAの架空回帰（2026/11/23）
+
+- **GitHub**：[Issue #404](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/404)・[PR #406](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/406)、第86最終main `60ee05f2d940b0632db08eab9b803d2a5ebaa9b7` を起点に、GAS行座標付き8タブ/会計16項目→D1候補9表の全列厳密READ ONLY比較、試合UTF-16コード単位と全体SHA-256、guest_links失効前後の差分検出を架空実装。日程とledgerRowsの元Sheet行番号はアーカイブから得られず、推定しない。
+- **検証**：コードhead `4288cf05d49ab55c4442288114d16d24c757eda1` の4/4 CI success：[Phase87〜74/47 GAS_ONLY/会計・退会 #45043713747](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45043713747)、[D1 schema #45043713734](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45043713734)、[spec #45043713758](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45043713758)、[continuity #45043713825](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45043713825)。初回Phase87 #45043607502で架空ledger status/kindの列参照誤り、2回目 #45043666797でGASのreadback hash式をテストが誤記、両者修正後3回目成功。最終docs追記headのCIとmain統合はこの記録段階未確認。
+- **不変更と未解決**：旧Sheets/Form移行0/禁止、47業務API GAS_ONLY、元2実D1/業務Worker/GAS/Drive/LINE/LIFF/実管理者/初期残高/Secrets・本番不変更。実46件の試合SHA不一致を補修せず、外部共有リンク/Drive/PII/独立WORM証拠・実復旧の実証は未完了。未統合PR #42/#96/#100/#102、親Issues #219/#227・公開範囲判断 #384保持。docs CI後main統合→次小工程検討、同一チャット継続。
+
 ## 242. 【第87工程・実装checkpoint／CI前】8GASタブ+収支9表・試合UTF-16/SHA・共有リンクREAD ONLY（2026/11/23）
 
 - **再開正本**：最新main `60ee05f2d940b0632db08eab9b803d2a5ebaa9b7`（第86最終PR #405の文書統合後）、[Issue #404](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/404)、branch `test/d1-phase87-row-utf16-link-readonly-20261123`。保護PR #42/#96/#100/#102、親Issue #219/#227、未公開日程判断 #384は保持。
