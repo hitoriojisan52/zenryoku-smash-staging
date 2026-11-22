@@ -1,3 +1,10 @@
+## 【第91工程・新確定仕様／CI前】25日自動受付・管理者手動確定・LINE未開催全日程（2026/11/23）
+
+- **ユーザーの新指示を受領**：[Issue #415](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/415)、[確定仕様書](D1_APPROVED_SCHEDULE_25TH_AUTO_AND_LINE_INQUIRY_POLICY.md)を作業ブランチ `test/d1-phase91-schedule-auto25-line-20261123` に保存。起点main `c6f136e33868d412a5136c73c159853aa6521496`。Issue #384で待っていた「未確定の日程を会員が閲覧できるか」は**LINE日程確認/日程一覧は未開催全件を表示（既存A）**、参加連絡・参加者一覧/ビジター/集金/収支等の対象候補は**確定済だけ**と分離して解決する。#384の実変更はユーザー承認前提ではなく今回の明示指示を根拠とする。
+- **自動25日・手動の同一公開条件**：毎月25日（JST）に当月残りと翌月末までを公開対象とし、以後の再実行/期間内の追加も追いつく。管理者手動は期間外でも将来日程を公開できる。収支のP-固定行・残高再計算/後続確定行保護・操作ID/CAS・監査を**同一原子処理**で作成したときのみ`enabled=true`。自動公開失敗時は未公開のまま、既存日程/会計に部分変更なし。LINE日程確認は公開前も未来全日程を閲覧可能で、個人情報を返さない。
+- **保存済み・CI前**：[JST月末ウィンドウ/LINE/各業務の架空候補モデル](../d1-staging/phase91/schedule-window-and-visibility.cjs)、[架空SQLite :memory:原子的自動/手動公開/会計/監査](../d1-staging/phase91/fictional_auto_publish_ledger.py)、[日付と各表示先回帰](../tests/check-d1-phase91-window-visibility-offline.cjs)、[会計/障害/手動権限/冪等回帰](../tests/check-d1-phase91-auto-publish-ledger-offline.py)、[専用CI](../.github/workflows/d1-phase91-schedule-auto25-offline.yml)。既存`gas-staging/`・UI配信ソース・Worker/LINE/D1実DBには接続/変更していない。第91PR/CI/Pages/実機はまだ未確認。
+- **次**：Phase91〜74、47 GAS_ONLY、会計確定順/退会CIを成功確認して検証mainへ保存し、Issue #384を今回判断として閉じる。業務Worker Cron・管理者実認証・LIFF/Webhookと実D1への公開適用、本番は個別承認・実接続検証までNo-Go。旧Sheets/Form→D1移行0、47 API GAS_ONLY、元2実D1/業務Worker/GAS/Drive/LINE/LIFF/Secrets/本番不変更。保護PR #42/#96/#100/#102、親Issues #219/#227維持。
+
 ## 【第90工程・最終／次のユーザー仕様判断】承認済D1①B/②Bの架空原子rollback（2026/11/23）
 
 - **最終GitHub確定**：[第89 Issue #409](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/409) closed、[PR #411](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/411)→検証main `8ea936b49798fad8f0aa8c992777d06b83d49068`。続いて[第90 Issue #412](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/412) closed、[PR #413](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/413) をCI成功後squash統合し**コード統合main `fc7f92c7d50d3b2804caf961e9458f6ceb5ba249`**。保護PR #42/#96/#100/#102維持。
