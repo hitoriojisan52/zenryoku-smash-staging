@@ -1,0 +1,37 @@
+name: D1 Phase81 candidate SELECT parity and corruption diagnostics (OFFLINE ONLY)
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'd1-staging/phase81/**'
+      - 'tests/check-d1-phase81-*'
+      - 'docs/D1_PHASE81_PRACTICE_SELECT_SCOPE_NO_GO.md'
+      - '.github/workflows/d1-phase81-practice-select-offline.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  sqlite-select-gas-source-parity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Phase81 SQLite memory-only SELECT scope, duplicate diagnostic, no new migration
+        run: |
+          python3 -m py_compile tests/check-d1-phase81-practice-select-offline.py
+          python3 tests/check-d1-phase81-practice-select-offline.py
+          node tests/check-d1-phase80-scope-parity-offline.cjs
+          node tests/check-d1-phase79-schedule-parity-offline.cjs
+          node tests/check-d1-phase78-readiness-no-go.cjs
+      - name: Phase77 through Phase74 synthetic audit and recovery No-Go
+        run: |
+          python3 tests/check-d1-phase77-third-anchor-key-no-go-offline.py
+          python3 tests/check-d1-phase76-auditor-retention-no-go-offline.py
+          python3 tests/check-d1-phase75-composite-failure-no-go-offline.py
+          python3 tests/check-d1-phase74-worm-restore-offline.py
+      - name: 47 GAS_ONLY, legacy ledger confirmation order and withdrawal
+        run: |
+          node tests/check-d1-phase38-route-contract.cjs
+          node tests/check-stage-ledger-confirm-order-v1651.cjs
+          node tests/check-stage-withdraw-rejoin-v1653.cjs
+          python3 tests/check-d1-phase59-ledger-confirm-atomic-offline.py
