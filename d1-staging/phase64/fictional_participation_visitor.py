@@ -62,6 +62,9 @@ def revoke_payment_and_ledger(db,practice,person,category,hours,attending):
     paid=db.execute("SELECT paid FROM p64_payment WHERE practice_id=? AND participant_id=?",
                     (practice,person)).fetchone()
     if paid and paid[0] and not attending:
+        old_person=db.execute("SELECT attending FROM p64_attendance WHERE practice_id=? AND participant_id=?",
+             (practice,person)).fetchone()
+        require(old_person and old_person[0]==1, "paid but previously absent is inconsistent")
         original=p62.ledger_rows(db)
         old=db.execute("""SELECT income_yen,status FROM p62_ledger
           WHERE row_id=?""",("P-"+practice,)).fetchone()
@@ -192,11 +195,10 @@ def apply(db,actor,operation,p):
           WHERE practice_id=? AND participant_id=?""",(practice,person)).fetchone()
         require(before and before[1]==actor and before[2]=="visitor",
                 "approved request/roster sponsor mismatch")
-        require(p.get("expectedParticipantVersion")==before[3],"visitor roster stale")
         revoke_payment_and_ledger(db,practice,person,"visitor",pinfo[2],attending)
         db.execute("""UPDATE p64_attendance SET name=?,name_kana=?,memo=?,
-          attending=?,version=version+1 WHERE practice_id=? AND participant_id=?""",
-          (name,kana,memo,int(attending),practice,person))
+          attending=?,version=version+1 WHERE practice_id=? AND participant_id=? AND version=?""",
+          (name,kana,memo,int(attending),practice,person,before[3]))
         db.execute("""UPDATE p64_visitor SET name=?,name_kana=?,memo=?,version=version+1
           WHERE request_id=?""",(name,kana,memo,request))
         return {"requestId":request,"status":"approved","version":version+1}
