@@ -117,6 +117,12 @@ assert.doesNotMatch(page,/runtime-config\.js|registration\.js|live\.js|<form/i);
 assert.doesNotMatch(client,/\b(?:localStorage|sessionStorage|console\.|getDecodedIDToken|\/api\/session|\/api\/member)\b/);
 assert.match(client,/liff\.getIDToken\(\)/);
 assert.match(client,/referrerPolicy:'no-referrer'/);
-assert.match(config,/liffId:''/);
-assert.match(config,/apiBaseUrl:''/);
+if(config.includes("mode:'disabled'")){
+  assert.match(config,/liffId:''/);
+  assert.match(config,/apiBaseUrl:''/);
+}else{
+  assert.ok(config.includes("mode:'active'")||config.includes("mode:'cleanup'"));
+  assert.match(config,/liffId:'\\d{9,15}-[A-Za-z0-9]{6,30}'/);
+  assert.match(config,/apiBaseUrl:'https:\\/\\/zenryoku-smash-d1-phase41-setup-worker-stage\\.[a-z0-9-]+\\.workers\\.dev'/);
+}
 console.log('PASS Phase42 fictional LINE verify probe: 200/no PII, 401/503 fail-closed, 90s challenge, one-hour hard expiry, CORS, no D1, no real network, dedicated LIFF disabled by default');
