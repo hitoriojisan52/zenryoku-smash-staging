@@ -1,0 +1,45 @@
+name: D1 Phase45 isolated OIDC CAS and same-origin BFF (OFFLINE)
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'd1-staging/phase45/**'
+      - 'tests/check-d1-phase45-*'
+      - 'docs/D1_PHASE45_SAME_ORIGIN_ATOMIC_AUTH_PREFLIGHT.md'
+      - '.github/workflows/d1-phase45-auth-cas-offline.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  offline-phase45:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Phase45 fictional same-origin and durable-SQL CAS simulation
+        run: |
+          node --check d1-staging/phase45/same-origin-bff-contract.mjs
+          node --check tests/check-d1-phase45-same-origin.mjs
+          python3 -m py_compile tests/check-d1-phase45-atomic-sqlite.py
+          node tests/check-d1-phase45-same-origin.mjs
+          python3 tests/check-d1-phase45-atomic-sqlite.py
+      - name: OIDC Phase44 and real-LINE-preflight isolation regressions (offline)
+        run: |
+          node tests/check-d1-phase44-oidc-nonce-session.mjs
+          node tests/check-d1-phase43-line-redirect-offline.mjs
+          node tests/check-d1-phase42-line-verifier.mjs
+          node tests/check-d1-phase41-result-lookup.mjs
+          node tests/check-d1-phase39-setup-api.mjs
+          python3 tests/check-d1-phase39-setup-sqlite.py
+      - name: Existing 47 GAS_ONLY APIs and accounting, withdrawal, matches
+        run: |
+          node tests/check-d1-phase38-route-contract.cjs
+          python3 tests/check-d1-phase38-app-native-sqlite.py
+          python3 scripts/d1-staging-check.py
+          python3 tests/check-d1-business-schema.py
+          node tests/check-stage-ledger-confirm-order-v1651.cjs
+          node tests/check-stage-withdraw-rejoin-v1653.cjs
+          node tests/check-stage-match-create-v1639a.cjs
