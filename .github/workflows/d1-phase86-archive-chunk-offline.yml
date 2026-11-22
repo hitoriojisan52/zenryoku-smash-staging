@@ -1,0 +1,44 @@
+name: D1 Phase86 fictional archive chunk READ ONLY (OFFLINE ONLY)
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'd1-staging/phase86/**'
+      - 'tests/check-d1-phase86-*'
+      - 'docs/D1_PHASE86_ARCHIVE_CHUNK_NO_GO.md'
+      - '.github/workflows/d1-phase86-archive-chunk-offline.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  synthetic-archive-evidence-review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Phase86 synthetic archive chunk READ ONLY checks
+        run: |
+          python3 tests/check-d1-phase86-archive-chunks-offline.py
+          python3 tests/check-d1-phase85-delete-preflight-offline.py
+          python3 tests/check-d1-phase84-delete-dependency-inventory-offline.py
+          python3 tests/check-d1-phase83-delete-preimage-offline.py
+      - name: Phase82 through Phase78 UI and schedule source parity
+        run: |
+          node tests/check-d1-phase82-visitor-ui-order-offline.cjs
+          python3 tests/check-d1-phase82-visitor-sql-order-offline.py
+          python3 tests/check-d1-phase81-practice-select-offline.py
+          node tests/check-d1-phase80-scope-parity-offline.cjs
+          node tests/check-d1-phase79-schedule-parity-offline.cjs
+          node tests/check-d1-phase78-readiness-no-go.cjs
+      - name: Phase77 through Phase74 audit and recovery guards
+        run: |
+          python3 tests/check-d1-phase77-third-anchor-key-no-go-offline.py
+          python3 tests/check-d1-phase76-auditor-retention-no-go-offline.py
+          python3 tests/check-d1-phase75-composite-failure-no-go-offline.py
+          python3 tests/check-d1-phase74-worm-restore-offline.py
+      - name: GAS_ONLY and old finance/withdrawal regression
+        run: |
+          node tests/check-d1-phase38-route-contract.cjs
+          node tests/check-stage-ledger-confirm-order-v1651.cjs
+          node tests/check-stage-withdraw-rejoin-v1653.cjs
+          python3 tests/check-d1-phase59-ledger-confirm-atomic-offline.py
