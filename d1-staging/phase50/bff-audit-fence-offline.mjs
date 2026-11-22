@@ -88,6 +88,9 @@ export function createPhase50OfflineAuditBff(config){
         // Both Cookies and CSRF must be validated by the same-origin contract.
         if(request?.method!=='POST'||request.headers.get('sec-fetch-site')!=='same-origin')
           throw error(403);
+        const url=new URL(request.url);
+        if(url.pathname!=='/api/audit/manual/acknowledge'||url.search||url.hash)
+          throw error(404);
         const csrf=request.headers.get('x-csrf-token');
         if(!TOKEN.test(csrf||''))throw error(403);
         const envelope=same.requireWrite(request,csrf);
