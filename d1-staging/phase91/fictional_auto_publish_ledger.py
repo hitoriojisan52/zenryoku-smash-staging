@@ -56,6 +56,8 @@ class FictionalSchedule:
         if not isinstance(pid,str) or not pid.startswith("SYN-") or not place.startswith("SYN-"):
             raise ValueError("FICTIONAL_INPUT_ONLY")
         self._day(day)
+        if self.db.execute("SELECT 1 FROM practices WHERE practice_date=? LIMIT 1",(day,)).fetchone():
+            raise ValueError("DUPLICATE_PRACTICE_DATE")
         self.db.execute(
             "INSERT INTO practices(practice_id,practice_date,place,start_time,end_time,"
             "hours,enabled,remark,version) VALUES(?,?,?,?,?,3,0,'',1)",
