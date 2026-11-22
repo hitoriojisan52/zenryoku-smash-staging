@@ -1,0 +1,41 @@
+name: D1 Phase84 full 20-table delete FK inventory (OFFLINE ONLY)
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'tests/check-d1-phase84-*'
+      - 'docs/D1_PHASE84_FULL_DELETE_FK_INVENTORY_NO_GO.md'
+      - '.github/workflows/d1-phase84-delete-fk-inventory-offline.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  isolated-full-dependency-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Phase84 actual GAS source and SQLite in-memory schema FK inventory
+        run: |
+          python3 tests/check-d1-phase84-delete-dependency-inventory-offline.py
+          python3 tests/check-d1-phase83-delete-preimage-offline.py
+          node tests/check-d1-phase82-visitor-ui-order-offline.cjs
+          python3 tests/check-d1-phase82-visitor-sql-order-offline.py
+          python3 tests/check-d1-phase81-practice-select-offline.py
+      - name: Prior GAS source parity and readiness
+        run: |
+          node tests/check-d1-phase80-scope-parity-offline.cjs
+          node tests/check-d1-phase79-schedule-parity-offline.cjs
+          node tests/check-d1-phase78-readiness-no-go.cjs
+      - name: Phase77 through Phase74 audit and recovery safeguards
+        run: |
+          python3 tests/check-d1-phase77-third-anchor-key-no-go-offline.py
+          python3 tests/check-d1-phase76-auditor-retention-no-go-offline.py
+          python3 tests/check-d1-phase75-composite-failure-no-go-offline.py
+          python3 tests/check-d1-phase74-worm-restore-offline.py
+      - name: 47 GAS_ONLY, ledger confirmation order, withdrawal
+        run: |
+          node tests/check-d1-phase38-route-contract.cjs
+          node tests/check-stage-ledger-confirm-order-v1651.cjs
+          node tests/check-stage-withdraw-rejoin-v1653.cjs
+          python3 tests/check-d1-phase59-ledger-confirm-atomic-offline.py
