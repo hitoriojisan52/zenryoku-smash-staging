@@ -1802,6 +1802,13 @@
 - **架空のみの限界**：署名/実LINE交換/LINE Developers callback登録、D1原子的state CAS、secure cookie HTTP/BFF、github.io↔workers.dev cross-site、LIFF実機・携帯/ISP物理断は未実施。オフラインMapの単回消費やテスト上のnonceVerified:trueを実証の証拠に流用しない。**PR #263 のコード最終head f6d9a9ce61c9b19b1d15329fbd7f4f008bbe5b77 で Phase44 #44975673364、D1 schema #44975673298、継続性 #44975673395、仕様 #44975673339 が **4/4 completed/success**。初回 Phase44 #44975581968 は説明コメントへの静的検査で failure、コメント修正後再実行は success。** 検証mainへの統合/配信はこの記録段階で未確認。
 - **継続・No-Go**：旧Sheets/Form移行禁止、既存47 API GAS_ONLY、元2 D1/現業務Worker/GAS/本番/既存LIFF不変更、実管理者と実opening（日付/金額）未登録。第42実LINE実績・第43独立D1実績はそのまま保存。Issue #219/#227 open、未統合PR保護、暗号化長期バックアップ/RPO/RTO/権限は未確定。次はPR/CI確認→検証main（成功時）→Issue/ACTIVE_TASK最終証跡保存。
 
+## 220. 第66工程・復旧アーカイブ権限と領収書全参照の架空fail-closed（2026/11/22・CI前）
+
+- **最新基準**：第65 PR #340 のコード統合main `7f790bdd4edf8402e480224187de18bbb0e34702`、第65最終証跡 [#343](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/343) 統合main `a866a19dfe92ee568036ae2cd2bcb56b99d3877b`。第65 Phase65/47 GAS_ONLY/仕様/継続 4 CIすべてsuccess、Pages success（実Cloudflare D1での第65業務接続ではない）。
+- **子Issue [#342](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/342)**：第66用branch `test/d1-phase66-archive-admin-receipt-guard-rebased-20261122`。架空 `d1-staging/phase65/fictional_schedule_delete.py` のアーカイブread-only照合は現本人session/fence/roleを同一読取transactionで照合し、管理者だけにcount/hashを返す。当番・一般・降格旧管理者拒否、代替の現役管理者許可。対象ledger receipt_ref、保持履歴、準備済み証拠、Phase63 intent、参照shadowにいずれか残れば削除preview/executeを拒否し業務行/監査不変。既存の元GAS日程削除・確定済み残金・出欠/ビジター・試合ロックを変更しない。
+- **forward portとcheckpoint**：主成果の元ブランチを#343統合mainに合わせて新branchへ移植。コード `39606987949417a625ed053f7d5f271d4cb3f7e7`、テスト `c228258ad6a9dc8405c57fbf3558dbed6f7f4c06`、CI `16bb07afa3e477b25b39f63982b4eb25ac13e095`、[設計](D1_PHASE66_ARCHIVE_ACCESS_RECEIPT_FAIL_CLOSED_OFFLINE.md) `ec5d55e1595cde2d8eb6f5940521f28db9ea2b17`。この記録時点でPR CI/統合/Pagesは未確認。後続の結果はACTIVE_TASKへ追記する。
+- **No-Go**：[#341](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/341) A/B未判断。#333=A既存DriveとACL不変更、#318=B、#319=A。旧Sheets/Form移行0、47 API GAS_ONLY、元2 D1/既存GAS/業務Worker/LINE/LIFF/本番および実管理者/実opening/実残高不変更。保護PR #42/#96/#100/#102、親Issue #219/#227維持。正式DB schema/新閲覧API/自動復元・自動削除・物理断/実Cloudflare native/実機は未実装・未実測。
+
 ## 219. 第65工程後の仕様承認待ち：削除日程の領収書参照・PII復旧アーカイブ（2026/11/22）
 
 - **Issue**：[ #341 ](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/341)。ユーザーの明示判断が必要で、現Phase65架空実装は実DBに適用しない。
