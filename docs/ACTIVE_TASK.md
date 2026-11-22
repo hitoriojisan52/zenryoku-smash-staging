@@ -1,3 +1,11 @@
+## 第45工程・固定Worker実Cloudflare第1回：native実証4件成功／架空HTTP途中No-Go（2026/11/22）
+
+- ユーザー画像にて専用Worker `zenryoku-smash-p45-native-fixture-stage`、Individual Workers Editor、Secret `D1_PHASE45_SCOPED_WORKER_TOKEN`、Variable `D1_PHASE45_FIXED_WORKER_ENABLED=true`を確認。Token本文を取得せず。設定完了後 [PR #272](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/272) offline 2/2 successでmain `a9cbc2018f5d4b24ef2bebf9e2c0e6e5fccf9e19`に統合。
+- **実Cloudflare 1回目**：[Actions #44980534144](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44980534144)、offline success、remoteジョブ **failure**。`P45_WORKER_READ_HTTP_STATUS: 200`、`PHASE45_PRECREATED_WORKER_OWNER_AND_ZERO_SECRETS_PASS: starter`、**native DB.batch 5並列claim/complete各1勝4敗**、**session UNIQUE rollback**、**監査トリガー rollback**、**revocation CAS** の4マーカー実成功。次の `REAL_NATIVE_BATCH_AND_FICTIONAL_HTTP` でNo-Go。HTTPフロー内の詳細箇所は旧runnerが例外を隠蔽するため未確定、**架空HTTPS BFFフローとD1 backup/restoreは未達**。
+- **後片付けは同実ジョブで成功**：`PHASE45_PRECREATED_WORKER_INERT_ZERO_SECRETS_PASS`（Worker disabled HTTP503/Secrets0・D1 bindingなし）、`PHASE45_NATIVE_TEMP_D1_DELETED: zenryoku-smash-p45-44980534144-native`、元2 D1匿名read-only事後照合エラーなし。restore DBは未作成。現業務Worker/GAS/LIFF/47 API/旧Sheets/本番は未変更。**ジョブ全体をsuccessとは記録しない**。
+- **修正ブランチ**：`fix/d1-phase45-fictional-http-safe-diagnostics-20261122`。HTTP段階名と数値statusだけを出す runner 観測を追加（Cookie/state/nonce/Secret/URLはログ出さない）。PR offline CI→mainで2回目実Cloudflareを試し、実ログから最小修正。これ以前の成功が再実証されるまで成功を推定しない。Issue #219/#227 open、未統合PR #42/#96/#100/#102保護。
+- **不変**：旧Sheets/FormからD1移送禁止、47 API GAS_ONLY、実LINE OIDC/本人・実管理者/残高・本番は別事前承認。次：安全な診断PR/CI→実ジョブのHTTP status→修正→架空HTTP/backup復元/cleanupまで合格→引継ぎ保存。
+
 ## 第45工程後続・低権限固定Worker方式のコード/CI確定、ユーザー初回設定待ち（2026/11/22）
 
 - **ユーザー承認済み方針A**：Cloudflareで専用Worker `zenryoku-smash-p45-native-fixture-stage` を1件だけ事前作成し、**そのWorker限定Editor**のトークンを使う。個人サークルの稼働前・独立の架空検証を積極的に進めてよいが、旧Sheets/Form移行禁止、47 GAS_ONLY、実LINE Web OIDC/実管理者/実残高/本番別承認は維持。
