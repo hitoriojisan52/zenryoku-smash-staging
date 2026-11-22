@@ -1,0 +1,56 @@
+name: D1 Phase92 fake scheduled auto-open, manual admin and LINE inquiry (OFFLINE)
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'd1-staging/phase92/**'
+      - 'tests/check-d1-phase92-*'
+      - 'docs/D1_PHASE92_SCHEDULE_CRON_CONTROLLER_NO_GO.md'
+      - '.github/workflows/d1-phase92-schedule-cron-offline.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  synthetic-scheduler-integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Phase92 fake Worker-like scheduled/after-add/admin/LINE integration
+        run: |
+          node tests/check-d1-phase92-worker-schedule-offline.cjs
+          node tests/check-d1-phase91-window-visibility-offline.cjs
+          python3 tests/check-d1-phase91-auto-publish-ledger-offline.py
+      - name: Phase90 transaction and 89/88/87 actual GAS guards
+        run: |
+          python3 tests/check-d1-phase90-approved-match-atomic-offline.py
+          node tests/check-d1-phase89-actual-gas-matchcommit-faults-offline.cjs
+          node tests/check-d1-phase88-actual-gas-matchload-vm-offline.cjs
+          node tests/check-d1-phase87-match-utf16-offline.cjs
+          python3 tests/check-d1-phase87-snapshot-fields-offline.py
+      - name: Phase86–83 archive deletion protections
+        run: |
+          python3 tests/check-d1-phase86-archive-chunks-offline.py
+          python3 tests/check-d1-phase85-delete-preflight-offline.py
+          python3 tests/check-d1-phase84-delete-dependency-inventory-offline.py
+          python3 tests/check-d1-phase83-delete-preimage-offline.py
+      - name: Phase82–78 UI schedule visitor parity
+        run: |
+          node tests/check-d1-phase82-visitor-ui-order-offline.cjs
+          python3 tests/check-d1-phase82-visitor-sql-order-offline.py
+          python3 tests/check-d1-phase81-practice-select-offline.py
+          node tests/check-d1-phase80-scope-parity-offline.cjs
+          node tests/check-d1-phase79-schedule-parity-offline.cjs
+          node tests/check-d1-phase78-readiness-no-go.cjs
+      - name: Phase77–74 WORM retention and backups
+        run: |
+          python3 tests/check-d1-phase77-third-anchor-key-no-go-offline.py
+          python3 tests/check-d1-phase76-auditor-retention-no-go-offline.py
+          python3 tests/check-d1-phase75-composite-failure-no-go-offline.py
+          python3 tests/check-d1-phase74-worm-restore-offline.py
+      - name: 47 GAS_ONLY, confirmed finance order and withdrawal
+        run: |
+          node tests/check-d1-phase38-route-contract.cjs
+          node tests/check-stage-ledger-confirm-order-v1651.cjs
+          node tests/check-stage-withdraw-rejoin-v1653.cjs
+          python3 tests/check-d1-phase59-ledger-confirm-atomic-offline.py
