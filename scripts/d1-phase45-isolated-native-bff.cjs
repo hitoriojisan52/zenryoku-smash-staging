@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 'use strict';
 // Phase45 native Worker experiment. NEVER uses original D1 for writes.
-// Temporary Worker/DB names include run ID; synthetic HTTP/OIDC only.
+// D1 names are run-ID disposable. Worker is a single pre-created, isolated, inert fixture.
+// Per-Worker Editor may deploy but cannot create/delete Worker scripts.
 // Run only from protected staging main with dedicated per-environment credentials.
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
@@ -11,6 +12,9 @@ const {checkIdentity,compare,sourceSQL,fixtureSQL}=require('./d1-phase14-readonl
 const ROOT=path.resolve(__dirname,'..'),ACCOUNT='5817f07a73dbb56011012074ce1b11c5';
 const ORIGINAL='zenryoku-smash-staging-d1',OLD_FIXTURE='zenryoku-smash-d1-atomic-fixture-stage';
 const MARKER='ZS_PHASE45_RUN_ID_NATIVE_FIXTURE_20261122';
+const DISABLED_MARKER='ZS_PHASE45_PRECREATED_DISABLED_20261122';
+const WORKER='zenryoku-smash-p45-native-fixture-stage';
+const DISABLED_SOURCE='d1-staging/phase45/precreated-disabled-worker.mjs';
 const UUID=/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 const H=v=>createHash('sha256').update(v).digest('hex');
 const rand=()=>randomBytes(32).toString('base64url');
@@ -23,18 +27,19 @@ function guard(e){
   assert.equal(e.D1_STAGE_ACCOUNT_ID,ACCOUNT);
   assert.match(e.D1_STAGE_DATABASE_ID||'',UUID);
   assert.ok((e.D1_STAGE_API_TOKEN||'').length>20);
-  assert.ok((e.D1_PHASE41_WORKER_STAGE_API_TOKEN||'').length>20);
+  assert.ok((e.D1_PHASE45_SCOPED_WORKER_TOKEN||'').length>20);
   assert.match(e.GITHUB_RUN_ID||'',/^[0-9]{8,15}$/);
   const n=e.GITHUB_RUN_ID;
   const cfg={db:'zenryoku-smash-p45-'+n+'-native',
     restore:'zenryoku-smash-p45-'+n+'-restore',
-    worker:'zenryoku-smash-p45-'+n+'-http',
+    worker:WORKER,
     base:e.D1_STAGE_DATABASE_ID.toLowerCase()};
-  for(const s of [cfg.db,cfg.restore,cfg.worker]){
-    assert.match(s,/^zenryoku-smash-p45-[0-9]{8,15}-(native|restore|http)$/);
-    assert.ok(s.length<63);
-    assert.ok(![ORIGINAL,OLD_FIXTURE,'zenryoku-smash-staging-api'].includes(s));
+  for(const name of [cfg.db,cfg.restore]){
+    assert.match(name,/^zenryoku-smash-p45-[0-9]{8,15}-(native|restore)$/);
+    assert.ok(name.length<63&&!name.includes('staging-api'));
   }
+  assert.equal(cfg.worker,WORKER);
+  assert.ok(![ORIGINAL,OLD_FIXTURE,'zenryoku-smash-staging-api'].includes(cfg.worker));
   return cfg;
 }
 function selfTest(){
@@ -44,10 +49,11 @@ function selfTest(){
     D1_STAGE_ACCOUNT_ID:ACCOUNT,CLOUDFLARE_ACCOUNT_ID:ACCOUNT,
     D1_STAGE_DATABASE_ID:'11111111-2222-4333-8444-555555555555',
     D1_STAGE_API_TOKEN:'synthetic_staging_only_token',
-    D1_PHASE41_WORKER_STAGE_API_TOKEN:'synthetic_worker_only_token',
+    D1_PHASE45_SCOPED_WORKER_TOKEN:'synthetic_worker_only_token',
     GITHUB_RUN_ID:'44976822134'});
-  assert.equal(x.worker,'zenryoku-smash-p45-44976822134-http');
-  assert.throws(()=>guard({...{GITHUB_REPOSITORY:'hitoriojisan52/zenryoku-smash-staging',GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'push',D1_STAGE_ACCOUNT_ID:ACCOUNT,CLOUDFLARE_ACCOUNT_ID:ACCOUNT,D1_STAGE_DATABASE_ID:'11111111-2222-4333-8444-555555555555',D1_STAGE_API_TOKEN:'synthetic_staging_only_token',D1_PHASE41_WORKER_STAGE_API_TOKEN:'synthetic_worker_only_token',GITHUB_RUN_ID:'44976822134'},GITHUB_REF:'refs/heads/not-main'}));
+  assert.equal(x.worker,WORKER);
+  assert.equal(x.db,'zenryoku-smash-p45-44976822134-native');
+  assert.throws(()=>guard({...{GITHUB_REPOSITORY:'hitoriojisan52/zenryoku-smash-staging',GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'push',D1_STAGE_ACCOUNT_ID:ACCOUNT,CLOUDFLARE_ACCOUNT_ID:ACCOUNT,D1_STAGE_DATABASE_ID:'11111111-2222-4333-8444-555555555555',D1_STAGE_API_TOKEN:'synthetic_staging_only_token',D1_PHASE45_SCOPED_WORKER_TOKEN:'synthetic_worker_only_token',GITHUB_RUN_ID:'44976822134'},GITHUB_REF:'refs/heads/not-main'}));
   const sql=fs.readFileSync(path.join(ROOT,'d1-staging/phase45/auth-state-fixture-candidate.sql'),'utf8');
   assert.equal((sql.match(/^CREATE TABLE /gm)||[]).length,4);
   assert.doesNotMatch(sql,/^\s*(?:INSERT|DROP|UPDATE|DELETE|ALTER|ATTACH)\b/im);
@@ -55,7 +61,17 @@ function selfTest(){
   assert.ok(worker.includes(MARKER)&&worker.includes('db.batch(')&&worker.includes('P45_FRESH_DB'));
   assert.doesNotMatch(worker,/fetch\(['"]https:\/\/api\.line\.me|GAS_WEB_APP_URL|ledger_rows|LINE_LOGIN_CHANNEL_ID/);
   assert.match(worker,/fictional-code-ONLY-123456/);
-  console.log('PHASE45_NATIVE_OFFLINE_GUARD_PASS: separate run-ID Worker and DB, fictional-only, owner and write boundaries');
+  const disabled=fs.readFileSync(path.join(ROOT,DISABLED_SOURCE),'utf8');
+  assert.match(disabled,/fixture_disabled/);
+  assert.match(disabled,/ZS_PHASE45_PRECREATED_DISABLED_20261122/);
+  assert.doesNotMatch(disabled,/P45_FRESH_DB|D1_PHASE41|GAS_WEB_APP_URL|LINE_LOGIN_CHANNEL_ID/);
+  assert.equal(preflightWorker(disabled),'disabled');
+  assert.equal(preflightWorker("export default {async fetch(){return new Response('Hello World!')}}"),'starter');
+  assert.throws(()=>preflightWorker(worker));
+  assert.throws(()=>preflightWorker("export default {async fetch(){return new Response('unknown')}}"));
+  assert.deepEqual(readSecretNames('[]'),[]);
+  assert.deepEqual(readSecretNames('[{"name":"P45_PROBE_KEY","type":"secret_text"}]'),['P45_PROBE_KEY']);
+  console.log('PHASE45_NATIVE_OFFLINE_GUARD_PASS: fixed pre-created Worker, per-worker scope, two run-ID D1, safe disabled cleanup');
 }
 function cfgFile(dir,obj,name){const file=path.join(dir,name+'.json');fs.writeFileSync(file,JSON.stringify(obj),{mode:0o600});return file}
 function wrangler(args,token,timeout=190000){
@@ -67,9 +83,9 @@ function wrangler(args,token,timeout=190000){
 async function api(method,endpoint,token,body,allow=[200,201,204]){
   assert.ok(++calls<210,'CF_REQUEST_LIMIT');
   assert.ok(/^\/d1\/database(?:\?per_page=100&page=1|\/[0-9a-f-]{36}(?:\/query)?)?$/.test(endpoint)||
-    /^\/workers\/scripts\/zenryoku-smash-p45-[0-9]{8,15}-http$/.test(endpoint),'CF_ENDPOINT_NOT_ALLOWED');
+    endpoint==='/workers/scripts/'+WORKER,'CF_ENDPOINT_NOT_ALLOWED');
   const workerEndpoint=endpoint.startsWith('/workers/');
-  if(workerEndpoint)assert.ok(['GET','DELETE'].includes(method));
+  if(workerEndpoint)assert.equal(method,'GET','WORKER_DELETE_FORBIDDEN_PER_WORKER_EDITOR');
   const r=await fetch('https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+endpoint,{
     method,redirect:'error',signal:AbortSignal.timeout(30000),
     headers:{Authorization:'Bearer '+token,Accept:'application/json',
@@ -272,7 +288,7 @@ async function exercise(origin,key,token,id,dbName,dir,nativeCfg){
   assert.equal(s.p45_auth_audit.length,6);
 }
 async function run(e=process.env){
-  const cfg=guard(e),token=e.D1_STAGE_API_TOKEN,workerToken=e.D1_PHASE41_WORKER_STAGE_API_TOKEN;
+  const cfg=guard(e),token=e.D1_STAGE_API_TOKEN,workerToken=e.D1_PHASE45_SCOPED_WORKER_TOKEN;
   const dir=fs.mkdtempSync(path.join(e.RUNNER_TEMP||os.tmpdir(),'p45-native-'));
   let db=null,restore=null,workerAttempted=false,workerPreflightAbsent=false,passed=false,clean=true,stage='PRECHECK';
   try{
