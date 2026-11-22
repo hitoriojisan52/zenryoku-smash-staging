@@ -1,3 +1,10 @@
+## 【第91工程・初回修正後CI成功／統合前】日程25日自動公開とLINE未開催全件（2026/11/23）
+
+- **新業務確定仕様**：[Issue #415](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/415)／[PR #416](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/416)。[仕様書](D1_APPROVED_SCHEDULE_25TH_AUTO_AND_LINE_INQUIRY_POLICY.md) に毎月25日JSTから当月残り・翌月分を受付可能とする自動処理、管理者個別確定、確定済の全部門の日程候補反映、LINE日程確認では未確定も含めた未開催全件表示を確定。受付公開と財務P行/残高/監査を原子的に確定するまで各業務には公開しない。
+- **修正後コードhead `426330a3e6aa3b714f4fd150f8de99cdd5909e80` オフラインCI 4/4 success**：[Phase91〜74 + 47 GAS_ONLY/収支確定順/退会 #45079710358](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45079710358)、[schema #45079710364](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45079710364)、[spec #45079710422](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45079710422)、[continuity #45079710360](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45079710360)。初回[Phase91 #45079638161](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45079638161)は**テスト期待値**が同一操作ID再送を「既確定」と誤認、実際の正しい「結果再現」と別IDの「既確定無更新」を分けて修正。最終docs head CI・検証main統合は未確認。
+- **不変/未実装**：旧Sheets/Form→D1移行0、47業務API GAS_ONLY、元2実D1/業務Worker/GAS/LINE/LIFF/Drive/Secrets/本番不変更。今回のSYN Node/SQLiteは現業務UIやLINE B/Webhookへ未接続で、実Cron/本人/管理者/実金額のE2Eも未確認。保護PR #42/#96/#100/#102、親Issues #219/#227維持。Issue #384は今回のユーザー指示で日程確認は旧A（未確定も閲覧）、入力候補は確定のみとして解決予定。
+- **次の安全作業**：最終docs CI→main保存→Issue #384/#415完了の証跡。実Worker Cron・同一D1原子サービス・UI/LINEへの切替は明示承認と段階的な実環境検証までNo-Go。
+
 ## 【第91工程・新確定仕様／CI前】25日自動受付・管理者手動確定・LINE未開催全日程（2026/11/23）
 
 - **ユーザーの新指示を受領**：[Issue #415](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/415)、[確定仕様書](D1_APPROVED_SCHEDULE_25TH_AUTO_AND_LINE_INQUIRY_POLICY.md)を作業ブランチ `test/d1-phase91-schedule-auto25-line-20261123` に保存。起点main `c6f136e33868d412a5136c73c159853aa6521496`。Issue #384で待っていた「未確定の日程を会員が閲覧できるか」は**LINE日程確認/日程一覧は未開催全件を表示（既存A）**、参加連絡・参加者一覧/ビジター/集金/収支等の対象候補は**確定済だけ**と分離して解決する。#384の実変更はユーザー承認前提ではなく今回の明示指示を根拠とする。
