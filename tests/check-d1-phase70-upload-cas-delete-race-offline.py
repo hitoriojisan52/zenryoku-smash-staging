@@ -151,7 +151,7 @@ def test_manual_hold_missing_and_external_drift(home):
 
 def test_observed_drift_and_atomic_attach_failures(home):
     for label in ("acl","ledger_version","confirmed","audit","demoted"):
-        db,drive,auth,_=setup(home,label)
+        db,drive,auth,_=setup(home,"attach_"+label)
         prepare(db,auth)
         file_post(db,drive,auth)
         p70.observe(db,drive,ADMIN,auth,OP1)
