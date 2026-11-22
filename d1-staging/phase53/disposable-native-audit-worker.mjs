@@ -98,17 +98,24 @@ export default {async fetch(request,env){
       step='member_role';
       if(JSON.stringify(Object.keys(data||{}).sort())!==JSON.stringify(['member','mode'])||
          !MEMBER.test(data.member)||data.mode!=='demote')return bad(400);
-      const x=await db.prepare('UPDATE members SET is_admin=0 WHERE member_id=? AND is_admin=1')
-        .bind(data.member).run();
-      return out(changes(x)===1?200:409,{changed:changes(x)});
+      // Role trigger changes the fence, sessions and audit in this SAME D1.
+      // D1 meta.changes includes those side effects, so use RETURNING rows.
+      const x=await db.prepare(
+        'UPDATE members SET is_admin=0 WHERE member_id=? AND is_admin=1 RETURNING member_id'
+      ).bind(data.member).all();
+      const members=Array.isArray(x?.results)?x.results.length:-1;
+      return out(members===1?200:409,{changed:members,writeEffects:changes(x)});
     }
     if(u.pathname==='/p53/withdraw'){
       step='withdraw';
       if(JSON.stringify(Object.keys(data||{}).sort())!==JSON.stringify(['member'])||
          !MEMBER.test(data.member))return bad(400);
-      const x=await db.prepare('DELETE FROM members WHERE member_id=?')
-        .bind(data.member).run();
-      return out(changes(x)===1?200:409,{changed:changes(x)});
+      // Physical withdrawal + tombstone/revocation/audit have multiple effects.
+      const x=await db.prepare(
+        'DELETE FROM members WHERE member_id=? RETURNING member_id'
+      ).bind(data.member).all();
+      const members=Array.isArray(x?.results)?x.results.length:-1;
+      return out(members===1?200:409,{changed:members,writeEffects:changes(x)});
     }
     if(u.pathname==='/p53/rollback'){
       if(JSON.stringify(Object.keys(data||{}).sort())!=='["probe"]'||
