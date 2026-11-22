@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="ja">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer">
+<title>全力☆スマッシュ｜LINE本人認証・独立検証</title>
+<style>
+*{box-sizing:border-box}body{font:15px/1.6 system-ui,-apple-system,sans-serif;color:#27333b;margin:0;background:#f5f7fa}
+main{max-width:480px;margin:20px auto;padding:18px;background:#fff;border-radius:12px;box-shadow:0 1px 7px #dce4ec}
+h1{font-size:19px;margin:0 0 12px}p{margin:8px 0}.hint{font-size:13px;color:#5b6670}
+button{min-height:44px;border:0;border-radius:8px;background:#1769aa;color:white;padding:9px 16px;font:inherit;font-weight:600;width:100%;margin:12px 0}
+button:disabled{background:#abb5bb;color:#fff}#status{padding:12px;border-radius:8px;background:#f0f2f5}
+#status.processing{background:#e8f3ff;color:#154f8d}
+#status.success{background:#e9f7ed;color:#186438}
+#status.error{background:#ffeded;color:#9d2323}
+#status.warning{background:#fff5d8;color:#6f5019}
+.spinner{display:inline-block;border:2px solid currentColor;border-top-color:transparent;border-radius:50%;height:14px;width:14px;vertical-align:-2px;margin-right:8px;animation:spin .7s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
+</style></head>
+<body><main>
+<h1>LINE本人認証・検証専用</h1>
+<p>本人のLINE IDトークンがLINE公式サーバーで検証できるかを確認します。<strong>会員登録・管理者登録・残高登録・D1更新は一切行いません。</strong></p>
+<p class="hint">送信先は独立した検証用Workerのみです。トークン・氏名・LINEユーザーIDは画面やログに表示・保存しません。</p>
+<p id="status" role="status" aria-live="polite">検証環境を確認しています。</p>
+<button id="verify" type="button" disabled>本人認証を検証する</button>
+<button id="close" type="button" style="background:#e7eaef;color:#263944">閉じる</button>
+<p class="hint">検証に失敗しても通常のLINE利用に影響しません。表示された結果（成功／失敗／設定未完了）のみを管理者へお知らせください。</p>
+</main>
+<script src="p42-line-auth-config.js"></script>
+<script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
+<script src="p42-line-auth-probe.js" defer></script>
+</body></html>
