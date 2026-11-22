@@ -1,3 +1,11 @@
+## 【第56工程・作業中】退会中断・操作限定匿名HMACと元管理者だけの手動監査（2026/11/22）
+
+- **入口GitHub確認**：main `b9d3d2694e13122566ef220f2e4c42fe440b8949`、第55/54最終PR #310/#311/#307/#308統合済み、Pages #45003026404 success。親Issue #219/#227 open、保護未統合PR #42/#96/#100/#102変えない。新[Issue #312](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/312)、作業branch `feat/d1-phase56-failclosed-withdrawal-review-offline-20261122`。
+- **GitHubに保存中の安全な候補**：[Phase56 UNAPPLIED SQL](../d1-staging/phase56/withdrawal-review-only-candidate.sql)、[完全架空SQLite FILEテスト](../tests/check-d1-phase56-withdrawal-review-offline.py)、[専用OFFLINE CI](../.github/workflows/d1-phase56-withdrawal-review-offline.yml)、[仕様・プライバシー影響と停止条件](D1_PHASE56_WITHDRAWAL_PSEUDONYMOUS_REVIEW_PREFLIGHT.md)。退会`processing`開始時に限って対象元memberId/操作IDと元管理者・現行epoch、操作IDごとのサーバーHMACを紐付ける**研究候補のみ**。レビューは元管理者の現在権限・同epochのみで、`unresolved_manual_review_only`メタを一度記録するだけ。結果不明から会員/権限/申請/操作IDの復旧・自動再実行はしない。
+- **重要な未承認仕様**：LINE IDを退会履歴に保存しない現行仕様は維持。HMACでも本人再識別可能な仮名情報であり**別領域への追加保持自体が未承認**。秘密鍵保管、鍵ローテーション、管理者委譲、プライバシー/保存方式は候補段階。今回のコードを`migrations/`、既存GAS/Worker、実D1へ適用しない。架空fixture以外のHMAC値/LINE ID/生トークン・Secretは扱わない。
+- **現状**：候補と仕様、専用回帰をbranchへ保存中。Phase56 PR・CI/main統合/Cloudflare native/実LINE/実機は**まだ未確認・未実施**、成功扱い禁止。第53工程の独立native成功は今回の候補の実Cloudflare成功根拠ではない。
+- **承認境界・次**：旧Sheets/Form→D1移行0、47 API GAS_ONLY、元2D1/業務Worker/GAS/Pages/LIFF/LINE/本番は不変更。実LINE nonce+PKCE/実管理者/実opening日付金額/実業務API切替は別途事前ユーザー判断。PR/オフラインCI+既存業務回帰合格後だけmain統合→配信/手渡し証跡を別々に確定する。
+
 ## 【第55工程・最終確定】現行申請/承認/退会・新ID再入会の架空単一D1契約検証合格（2026/11/22）
 
 - **検証用main**：[Issue #309](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/309)、[PR #310](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/310) をsquash統合し **`4cd9d8dfc4b9683172a343fa2917566909f78a56`**。第54PR #307/#308、§207を基準。Issue #306はclosed、親 #219/#227はopen、保護PR #42/#96/#100/#102は未統合・不変更。
