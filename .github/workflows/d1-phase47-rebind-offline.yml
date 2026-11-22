@@ -1,0 +1,41 @@
+name: D1 Phase47 restart/session-rebind (OFFLINE ONLY)
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'd1-staging/phase47/**'
+      - 'tests/check-d1-phase47-*'
+      - 'docs/D1_PHASE47_RESTART_SESSION_REBIND_PREFLIGHT.md'
+      - '.github/workflows/d1-phase47-rebind-offline.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  phase47-offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Phase47 fictional server recovery / restart / authority binding
+        run: |
+          node --check d1-staging/phase47/session-operation-recovery-offline.mjs
+          node --check tests/check-d1-phase47-session-rebind.mjs
+          node tests/check-d1-phase47-session-rebind.mjs
+          python3 tests/check-d1-phase47-server-registry-sqlite.py
+      - name: Existing Phase46/41/44/45 and security regressions
+        run: |
+          node tests/check-d1-phase46-unknown-result.mjs
+          node tests/check-d1-phase41-result-lookup.mjs
+          node tests/check-d1-phase44-oidc-nonce-session.mjs
+          node tests/check-d1-phase45-same-origin.mjs
+          python3 tests/check-d1-phase45-atomic-sqlite.py
+      - name: 47 GAS_ONLY, ledger confirmation, withdrawal, and matches regressions
+        run: |
+          node tests/check-d1-phase38-route-contract.cjs
+          python3 tests/check-d1-phase38-app-native-sqlite.py
+          node tests/check-stage-ledger-confirm-order-v1651.cjs
+          node tests/check-stage-withdraw-rejoin-v1653.cjs
+          node tests/check-stage-match-create-v1639a.cjs
