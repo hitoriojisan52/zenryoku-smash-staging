@@ -1,3 +1,10 @@
+## 【第84工程・最終】全20表の日程削除FK従属性と8タブpreimage不足の特定（2026/11/23）
+
+- **GitHub確定**：第83最終main `5fc6f409a5047bb4bb4a1349575a48228ee51d45`起点、[Issue #397](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/397)、[実装PR #398](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/398)をCI成功後検証main `fd6215ae1447c476cc9d20ce0e552d899be38be6`へsquash統合。保護PR #42/#96/#100/#102、親Issues #219/#227、未公開日程の判断待ち #384維持。
+- **確認済み**：候補D1 20表は日程親1、直接FK8、間接FK1（payments→attendances→practices）、日程IDあり非FKアーカイブ4、operation_audit1、その他5。現GAS SCHEDULE_DELETE_TABS_ 8タブとの対応を実ソースから照合。第83の架空削除候補はvisitor_requests/ledger_rowsの2表に限定され、残る直接FK6＋間接FK1の**7表が未対応**。出欠と集金を参照する親/中間行の先行削除をSQLite :memory: FKで拒否。監査、外部領収書/共有リンク、WORM/PIIは実D1で未検証。
+- **GitHub成果**：[現ソースとSQLite schema直接照合テスト](../tests/check-d1-phase84-delete-dependency-inventory-offline.py)、[詳細な全表分類/削除No-Go](D1_PHASE84_FULL_DELETE_FK_INVENTORY_NO_GO.md)、[Phase84専用CI](../.github/workflows/d1-phase84-delete-fk-inventory-offline.yml)。実装PR最終head `1bc33950025c4eb78195c8431471ce1ad8ab89ff` の**2/2 CI success**：[Phase84 #45041039162](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45041039162)（Phase83〜74、47 GAS_ONLY、会計確定順・退会含む）、[継続性 #45041039113](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45041039113)。今回のPR headにD1 schema単独CIの結果はない（schema変更なし）。
+- **No-Go/次**：旧Sheets/Form移送0、既存47 API `GAS_ONLY`、元2実D1/業務Worker/GAS/Google Drive/LINE/LIFF・実本人/管理者/開始残高/Secrets/本番不変更。GitHub main Pages/実D1/実Worker/GAS/実機の第84実動作は未確認。次は**未対応7表のpreimage要件と削除前READ ONLYゲート、非FK監査の保存契約**を現GASと比較し、既存仕様を変更せず架空検証する。実D1接続・migration・削除・復元はユーザー別承認制。同じチャットで継続。
+
 ## 【第84工程・実装checkpoint／CI前】全20候補表の日程削除従属性・8GASタブ照合（2026/11/23）
 
 - **起点**：main `5fc6f409a5047bb4bb4a1349575a48228ee51d45`、[Issue #397](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/397)、branch `test/d1-phase84-fk-dependency-inventory-20261123`。保護PR #42/#96/#100/#102、親Issues #219/#227、未公開日程判断 #384は不変更。
