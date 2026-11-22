@@ -1,3 +1,11 @@
+## 【第90工程・最終／次のユーザー仕様判断】承認済D1①B/②Bの架空原子rollback（2026/11/23）
+
+- **最終GitHub確定**：[第89 Issue #409](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/409) closed、[PR #411](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/411)→検証main `8ea936b49798fad8f0aa8c992777d06b83d49068`。続いて[第90 Issue #412](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/412) closed、[PR #413](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/413) をCI成功後squash統合し**コード統合main `fc7f92c7d50d3b2804caf961e9458f6ceb5ba249`**。保護PR #42/#96/#100/#102維持。
+- **最終PR head `c2ceb4274b1026ee0748c463e2ed39d9b446e0af` の4/4 CI success**：[Phase90〜74・47 GAS_ONLY・会計確定順/退会 #45046071755](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45046071755)、[schema #45046071766](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45046071766)、[continuity #45046072153](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45046072153)、[spec #45046071847](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45046071847)。第90コードmain[Pages #45046115868](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45046115868) completed/success。これは実D1/業務Worker/GAS/LIFF・実機/本番成功ではない。
+- **成果**：第89の現GAS`matchCommit_`を架空VMで直接故障注入し、監査失敗をcatchした後にactiveのみ残る可能性を確認。第90の完全架空SQLite `:memory:` では承認①B（operationId操作/actor/対象完全一致）と②B（試合stage/ready/pointer/版数＋二監査の一括rollback）を段階的失敗、監査trigger、結果不明再送でテスト。新アプリD1のUnicode/UTF16実格納、実D1 native・実監査WORM/PIIはNo-Go。旧GASの業務動作を無断変更しない。
+- **維持**：旧Sheets/Form→D1実移行0、既存47業務API `GAS_ONLY`、元2実D1・業務Worker/GAS・Google Drive/LINE/LIFF・実本人/管理者/開始残高/Secrets/本番不変更。親Issue #219/#227と保護PR維持。
+- **次の本人判断（仕様衝突）**：[Issue #384](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/384) 未公開(enabled=false)未来日を**認証済み会員の日程一覧で表示**する現GAS仕様を、新D1でも維持するA／一般メンバーからは非表示・管理者だけ確認可能にするB。後者は表示・権限・操作・参加連絡に影響するためユーザー承認前に実装しない。実D1/実LINE/初期管理者・初期残高/本番反映も別承認。これまでの実装の確認作業はユーザー不要。
+
 ## 【第90工程・CI成功checkpoint／main統合前】承認済D1①B/②Bの架空SQL原子性（2026/11/23）
 
 - **PR**：[Issue #412](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/412)、[PR #413](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/413)。第89最終main `8ea936b49798fad8f0aa8c992777d06b83d49068` 起点。実GASで起こり得る後段監査失敗との差分に対し、D1向け①B操作ID操作/actor/対象一致＋②B版/有効ポインタ/二監査全rollbackを架空SQLite :memory:で証明するモデルとテストを追加。
