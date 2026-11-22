@@ -1,0 +1,37 @@
+name: D1 Phase62 schedule receipt metadata crossguards (OFFLINE ONLY)
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'd1-staging/phase62/**'
+      - 'tests/check-d1-phase62-*'
+      - 'docs/D1_PHASE62_SCHEDULE_RECEIPT_METADATA_OFFLINE.md'
+      - '.github/workflows/d1-phase62-schedule-receipt-offline.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  phase62-synthetic-business-metadata:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Phase62 local-only schedule, receipt, reimbursement and ledger test
+        run: |
+          python3 -m py_compile d1-staging/phase62/fictional_schedule_receipt.py tests/check-d1-phase62-schedule-receipt-offline.py
+          python3 tests/check-d1-phase62-schedule-receipt-offline.py
+      - name: Approved A/B, finance and account historical regressions
+        run: |
+          python3 tests/check-d1-phase61-approved-fence-privacy-offline.py
+          python3 tests/check-d1-phase60-money-crossguards-offline.py
+          python3 tests/check-d1-phase59-ledger-confirm-atomic-offline.py
+          python3 tests/check-d1-phase58-operation-permission-offline.py
+          python3 tests/check-d1-phase57-role-fence-split-offline.py
+          python3 tests/check-d1-phase56-withdrawal-review-offline.py
+          python3 tests/check-d1-phase55-registration-withdrawal-offline.py
+      - name: Existing 47 GAS_ONLY and schedule deletion and receipts checks
+        run: |
+          node tests/check-d1-phase38-route-contract.cjs
+          node tests/check-stage-ledger-confirm-order-v1651.cjs
+          node tests/check-stage-withdraw-rejoin-v1653.cjs
+          node tests/check-stage-member-kana-approval-v1657b.cjs
