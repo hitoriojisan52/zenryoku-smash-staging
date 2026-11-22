@@ -50,7 +50,7 @@ selfTest();
  const script=fs.readFileSync(path.join(ROOT,'scripts/d1-phase95-precreated-worker-readonly.cjs'),'utf8');
  for(const banned of ['execFileSync','wrangler deploy','GAS_WEB_APP_URL',
   'D1_PHASE45_SCOPED_WORKER_TOKEN','D1_PHASE93_NEW_WORKER_ADMIN_TOKEN',
-  'zenryoku-smash-staging-api']){
+  'D1_STAGE_API_TOKEN']){
   assert(!script.includes(banned),'unexpected old or broader operation: '+banned);
  }
  for(const method of ['PUT','PATCH','POST','DELETE'])assert.throws(()=>pathGuard(method,PREFIX));
