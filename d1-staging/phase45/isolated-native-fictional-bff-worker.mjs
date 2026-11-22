@@ -46,6 +46,7 @@ export default {async fetch(request,env){
     const fixture=request.headers.get('x-p45-fixture-key');
     if(!fixture||!env.P45_PROBE_KEY||fixture!==env.P45_PROBE_KEY)return fail(404);
     const now=stamp(),origin=u.origin;
+    if(request.method==='GET'&&u.pathname==='/probe/owner')return json({marker:MARKER,fictional:true});
     if(u.pathname.startsWith('/probe/')){
       if(request.method==='GET'&&u.pathname==='/probe/state'){
         const rows=await db.prepare("SELECT state_hash,phase,claim_id,completion_id FROM p45_auth_attempts ORDER BY state_hash").all();
