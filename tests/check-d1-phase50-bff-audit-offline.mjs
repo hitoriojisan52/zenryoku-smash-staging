@@ -135,7 +135,7 @@ let hits=0;
 onGrant=()=>{if(++hits===2){atomicRevoked=true;}};
 await deny({},409);
 assert.equal(successes,0);reset();
-onGrant=()=>{if(++hits===4){grantEpoch='CHANGED_EPOCH_FAKE';}};
+onGrant=()=>{if(++hits===2){grantEpoch='CHANGED_EPOCH_FAKE';}};
 hits=0;
 await deny({},403);
 assert.equal(successes,0);reset();
