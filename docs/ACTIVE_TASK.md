@@ -1,3 +1,10 @@
+## 【第117工程・既存ブランチ再開／READ ONLY再起動監査・PR CI前】2026/11/23
+
+- **最新mainと既存作業の照合**：起点main `c1039608af7e526be5250a058709e5fa67bdbd5e`、Issue [#485](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/485)、branch `feat/d1-phase117-offline-v2-restart-readonly-audit-20261123`。最初の発見時はmainに対して ahead 5/behind 1、後続の§303/第116最終チェックポイントを本ファイルから消さず最新main版を継承。保護未統合PR #42/#96/#100/#102、親Issues #219/#227/#419を保持。
+- **作業ブランチ保存済み5ファイル**：[未適用p117_認証fixture](../d1-staging/phase117/isolated-restart-reauth-overlay.sql)、[完全架空READ ONLY照合器](../d1-staging/phase117/v2-restart-receipt-readonly-offline.py)、[再起動/結果不明・異常系回帰](../tests/check-d1-phase117-v2-restart-readonly.py)、[オフライン専用CI](../.github/workflows/d1-phase117-offline-v2-restart.yml)、[技術No-Go](D1_PHASE117_V2_RESTART_READONLY_PREFLIGHT.md)。現行session/CSRF/browser/role epoch・5分再認証・過去全HMAC署名/監査sealと、元operationId+元payloadを一つのSQLite mode=ro/query_only READ snapshotで照合し、新POST/新ID発行を一切認可しない。
+- **現時点**：再開時にブランチのコード/テスト/設計・mainとの差分は確認。**新規PR・今回のCI/検証main統合・実環境/実機/本番は未確認**。次はPRとPhase117/116/115/114・既存業務保護回帰を実行して成功を検証し、合格なら検証main統合→配信確認→引継ぎ§304。
+- **絶対保護**：旧Sheets/Form→D1実移送0/禁止、47業務API全GAS_ONLY。元2実D1/業務Worker/GAS/LINE/LIFF/Secrets/実本人・管理者・実残高/本番変更禁止。第95〜99退役実Cloudflare fixtureは復活させない。p117認証fixtureは本物のOIDC発行元でも第116Writerと原子的な権限更新でもなく、真D1/新Worker/backup・実機試験は別ユーザー承認。追加ユーザー操作不要。
+
 ## 【最新確定：第116工程・鍵付きプライバシーcommitmentと全件監査rollbackの完全架空SQLite検証／検証main CI成功】2026/11/23
 
 - **GitHub正本**：[Issue #483](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/483)・[PR #484](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/484)を検証main `7f2fb9cd21a0b1a89cf15a74e3f8e0661d52e6c0`へsquash統合。最終PR head `8b2aaa29bd8ad00d04f5da1b5a55cb16c6431582`、PR CI **4/4 completed/success**。[main Phase116 #45154041498](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45154041498) completed/success。[main Pages #45154040608](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45154040608) build/deploy/report completed/success、**同SHAの既存Workers Builds `zenryoku-smash-staging-api` completed/success**。本結果は実D1・実認証・業務処理E2Eの成功ではない。
