@@ -116,7 +116,8 @@ def attempt(db_path, *, operation, operation_id, expected_generation, payload,
         }))
         state, operations = _consistent(rows)
         owner = connection.execute(
-            "SELECT subject_hash,actor_key,role_epoch FROM p108_sessions AS s "
+            "SELECT g.subject_hash AS subject_hash,g.actor_key AS actor_key,"
+            "g.role_epoch AS role_epoch FROM p108_sessions AS s "
             "JOIN p108_grants AS g ON s.subject_hash=g.subject_hash "
             "AND s.actor_key=g.actor_key WHERE s.session_hash=?",
             (session_hash,)
