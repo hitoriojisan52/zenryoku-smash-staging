@@ -257,11 +257,12 @@ async function verifyWorkerAbsent(c){
  // Do not accept per-Worker 403 by itself. Cloudflare public 1022
  // explicitly documents a workers.dev URL where no Worker is serving it.
  const publicAbsent=(pubStatus===530&&pub1022)||(pubStatus===404&&pub1022);
- const differentAccountAbsent=another.status===404;
  const scopedGone=[403,404].includes(scoped.status);
- const absent=scopedGone&&!publicMarker&&
-  (differentAccountAbsent&&(pubStatus===null||pubStatus!==503)||
-   publicAbsent&&[403,404].includes(another.status));
+ // Insist on BOTH an independently observed Cloudflare workers.dev 1022
+ // "no Worker serving this URL" and disappearance of scoped API access.
+ // A 403 or 404 from a token alone is never deletion evidence.
+ const absent=scopedGone&&!publicMarker&&publicAbsent&&
+  [403,404].includes(another.status);
  assert.equal(absent,true,'P99_WORKER_DELETE_NOT_INDEPENDENTLY_PROVEN');
  return evidence;
 }
