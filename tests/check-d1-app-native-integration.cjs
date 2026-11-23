@@ -173,6 +173,29 @@ const path=require('node:path');
  assert.match(diagPart,/NO_REMOTE_WRITES/);
  assert.doesNotMatch(diagPart,/secret','put'|wrangler\(account,workerToken,\['deploy'/);
  assert.match(diagPart,/if\(records!==0\|\|!complete\)/);
+ assert.match(runner,/WRANGLER_VERSION='wrangler@4\.166\.0'/);
+ assert.ok(runner.includes("if(mode==='resume'){await resumeWorkerOnly(account,id,workerToken,d1Token);return;}"));
+ const resumeStart=runner.indexOf('async function resumeWorkerOnly(');
+ const resumeEnd=runner.indexOf('\nconst jsonPost=',resumeStart);
+ assert.ok(resumeStart>0&&resumeEnd>resumeStart,'isolated resume function must exist');
+ const resume=runner.slice(resumeStart,resumeEnd);
+ for(const essential of [
+  "ZS_APP_NATIVE_DEPLOY_ENABLED!=='true'",
+  "ZS_APP_NATIVE_ROUTES_EMPTY!=='true'",
+  "ZS_APP_NATIVE_MANUAL_DOMAIN_ROUTE_VERIFIED!=='true'",
+  "DATABASE_NAME_UUID_MISMATCH","RESUME_WORKER_NOT_EMPTY",
+  "assertFreshWorkerSurface","DIAG_TABLE_SQL","DIAG_GUARD_SQL",
+  "DIAG_BUSINESS_SQL","DIAG_AUDIT_TRIGGER_SQL",
+  "tables!==6||guard!==1||rows!==0||triggers!==3",
+  "dryRunNativeBundle","wrangler(account,workerToken,['deploy'",
+  "'ZS_APP_NATIVE_PROBE_TOKEN'","'ZS_APP_NATIVE_AUDIT_HMAC_KEY'",
+  "RESUME_DB_BINDING_NOT_VERIFIABLE","RESUME_SECRETS_NOT_VERIFIABLE"
+ ])assert.ok(resume.includes(essential),'required continuation guard: '+essential);
+ assert.doesNotMatch(resume,/d1','execute|--file|CREATE TABLE|DROP TABLE|INSERT INTO|DELETE FROM|UPDATE\s/);
+ assert.ok(runner.indexOf("if(mode==='resume')")<
+   runner.indexOf('const db=await cf(account,d1Token,'+
+     "'/d1/database/'+id);",runner.indexOf("if(mode==='resume')")),
+   'resume must not enter legacy empty-db path');
  assert.doesNotMatch(runner,/wrangler.*d1 delete|time-travel restore|wrangler.*routes/i);
  const wf=fs.readFileSync(path.join(
   __dirname,'../.github/workflows/d1-app-native-integration.yml'),'utf8');
