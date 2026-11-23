@@ -1,3 +1,10 @@
+## 【第123工程・架空ticket保留/cleanup No-Go 実装checkpoint／PR CI前】2026/11/23
+
+- **基準・担当Issue**：最新検証main `7d4a4766037b4f279bbd2a1dd2128831bac6bba3`、[第122最終PR #511](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/511)と引継ぎ§311、[Issue #510](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/510)。branch `feat/d1-phase123-offline-ticket-retention-20261123`。
+- **保存済み（CI未確認）**：[独立7表READ ONLY retention監査](../d1-staging/phase123/read-only-ticket-retention-audit-offline.py)、[異常系テスト](../tests/check-d1-phase123-ticket-retention-offline.py)、[専用offline CI](../.github/workflows/d1-phase123-offline-ticket-retention.yml)、[設計/No-Go](D1_PHASE123_TICKET_RETENTION_PREFLIGHT.md)。未使用ticketの現在/期限切れ/鍵rotation/失効状態を削除せず件数だけ分類し、使用済み履歴は永久証拠として保護。**未使用の不正削除は既存7表だけでは検知できない**ため、成功readでも`issuerHistoryComplete:false`・自動cleanup/再送/再発行禁止。
+- **次**：このcheckpointからPR→Phase123〜108、47 GAS_ONLY、収支順・退会・25日・退役fixture安全CIを確認。失敗なら修正して再検証。成功なら検証main統合、main CI/Pages/既存Worker Buildsと実Cloudflare/GAS/LINE/実機を区別して、引継ぎ§312をGitHub保存する。**現在のCI・デプロイ・実機成功は未確認/未実施**。
+- **絶対維持**：旧Sheets/Form→D1移送0禁止、47業務API全`GAS_ONLY`、元2実D1・既存Worker/GAS/LINE/LIFF/Secrets・実管理者/初期残高/本番不変更。実Cloudflare native/LINE OIDC/強整合READ/backup/本番はユーザー別事前承認までNo-Go。保護未統合PR #42/#96/#100/#102、親Issue #219/#227/#419 open。Phase95〜99退役Cloudflare fixtureを再実行しない。ユーザー追加設定不要。
+
 ## 【最終確定：第122工程・issuer発行後の実commit失効競合/WAL架空検証、main全CI/配信成功】2026/11/23
 
 - **GitHub正本**：第122 [Issue #507](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/507)を[PR #509](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/509)で完全架空の範囲のみ実装、最終head `76694d1f9b7c17579cf683a8a12d1cf1641cb9c7` のPR checks `phase122-local-only`/`schema-safety`/`continuity`/`offline-archival-gate` **4/4 completed/success**後、検証main `dde1ed706ba02dabe0828ab853ad15d2617e49d4`へsquash統合。第123の次[Issue #510](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/510)を作成（未実装）。
