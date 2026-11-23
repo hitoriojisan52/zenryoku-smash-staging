@@ -1,3 +1,10 @@
+## 【第109工程作業中・初回admin/openingと監査/旧session失効を架空SQLiteで原子確定／PR CI前】2026/11/23
+
+- **起点**：最新確認main `607244ae7cc7c87d732daea247c0fa43b9e5e9be`。第108実装PR #462、最終証跡PR #463、SESSION_HANDOFF §289、親Issues #219/#227/#419、未統合保護PR #42/#96/#100/#102を確認。[Issue #464](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/464)を作成。
+- **GitHub作業ブランチ**：`feat/d1-phase109-offline-atomic-setup-commit-20261123`。[未適用p109_ receipt/admin/opening架空SQLite追加表](../d1-staging/phase109/isolated-setup-writer-overlay.sql)、[phase108 READ ONLY SQLを利用する隔離Python原子Writer](../d1-staging/phase109/atomic-setup-writer-offline.py)、[SQL障害注入rollback・管理者セッション再認証・同じoperationId+intent HMACのみ再照合・8並列1勝の架空回帰](../tests/check-d1-phase109-atomic-writer-sqlite.py)、[専用GitHub-only CI](../.github/workflows/d1-phase109-offline-atomic-setup-writer.yml)、[詳細設計/No-Go](D1_PHASE109_ATOMIC_SETUP_WRITER_OFFLINE_PREFLIGHT.md)を保存。bootstrap admin/role/epoch旧session失効/監査/witness revisionを1transactionに、opening明示日時と0を含む非負整数円/監査を別の原子transactionにまとめる。失効や監査不一致はfail-closed、次のwriteAllowedは常にfalse。
+- **このチェックポイント時点**：SQL/Python/回帰/CI定義/設計のGitHubブランチ保存を確認。**PR作成/CI成功/main統合/Pages/Workers Builds/実Cloudflare native D1/LINE/実機・本番は未確認・未実施**。次はPhase109/108/39/41/44〜48/101〜107・47 GAS_ONLY/会計確定順/退会/25日安全回帰とspec/continuity/schema/retired CIを確認→main統合→配信結果を個別確認→詳細引継ぎ。
+- **保護/停止**：旧Sheets/Form→D1移送0・禁止。47業務API全GAS_ONLY、元2実D1/現業務Worker/GAS/LINE/LIFF/Secrets/実本人・管理者・金額/本番無変更。退役第95〜99実Cloudflare workflowは再有効化しない。SQLite書込成功を本物のD1 batch/CAS/公式LINE OIDC・セッション・実初期残高・本番成功と扱わない。ユーザー追加操作不要。
+
 ## 【第108工程最終・初回再起動の単一SQLite READ ONLY snapshot候補／CI・検証main成功】2026/11/23
 
 - **GitHub統合**：[PR #462](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/462) final head `377e1c7ef934223dc5462508a108b9cc6db69a44` のPhase108/schema/spec/continuity/退役fixture保護 **PR CI 5/5 completed/success**を確認後、検証main `8ae3e97f58cc309615b48cfc49efe2fa983eab00`にsquash統合。[Issue #461](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/461)は架空オフライン検証の完了としてclosed。
