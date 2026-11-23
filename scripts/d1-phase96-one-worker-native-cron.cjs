@@ -21,6 +21,23 @@ const SCHEMA=path.join(ROOT,'d1-staging/phase96/synthetic_native_only.sql');
 const WORKER_SRC=path.join(ROOT,'d1-staging/phase96/precreated-native-cron-worker.mjs');
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const hash=s=>createHash('sha256').update(s).digest('hex');
+// Cloudflare module-script GET can use a new multipart transport boundary
+// on every request. Hash the canonical MIME *parts* rather than that boundary.
+function workerFingerprint(source){
+ assert.ok(typeof source==='string'&&source.length>0&&source.length<200000,
+  'P96_WORKER_SOURCE_INVALID');
+ const m=/^--([^\r\n]{12,160})\r?\n/.exec(source);
+ if(m){
+  const boundary='--'+m[1],sections=source.split(boundary);
+  if(sections.length>=3&&sections[0]===''&&/^--\s*$/.test(sections.at(-1).trim())){
+   const parts=sections.slice(1,-1)
+    .map(x=>x.replace(/^\r?\n/,'').replace(/\r?\n$/,'')).sort();
+   return hash(parts.join('\n--P96_MULTIPART_PART--\n'));
+  }
+ }
+ return hash(source);
+}
+
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
 let budget=0;
 function config(e){
@@ -310,7 +327,7 @@ async function workerPreflight(workerToken,e){
  const current=await cfWorker('GET','/workers/scripts/'+WORKER,workerToken);
  assert.equal(current.status,200);
  assert.equal(P95.sourceKind(current.body),'blank-starter');
- return hash(current.body);
+ return workerFingerprint(current.body);
 }
 async function readSchedule(token){
  const result=await cfWorker('GET','/workers/scripts/'+WORKER+'/schedules',token);
@@ -331,13 +348,13 @@ async function workerUpdateProven(token,owned){
  assert.deepEqual(secrets.data?.result,[],'P96_WORKER_SECRET_APPEARED');
  const crons=await readSchedule(token);
  assert.deepEqual(crons,['* * * * *'],'P96_REAL_CRON_NOT_REGISTERED');
- return hash(current.body);
+ return workerFingerprint(current.body);
 }
 async function deleteWorker(token,sourceHash,attempted,owned,verifiedHash=null){
  // This function MUST NOT be called if Phase95 preflight failed.
  const current=await cfWorker('GET','/workers/scripts/'+WORKER,token,undefined,[200,404]);
  if(current.status===404)return true;
- const actual=hash(current.body);
+ const actual=workerFingerprint(current.body);
  if(verifiedHash)assert.equal(actual,verifiedHash,'P96_WORKER_VERSION_CHANGED_DO_NOT_DELETE');
  if(attempted){
   assert.ok(current.body.includes(MARKER)||actual===sourceHash,
@@ -443,7 +460,7 @@ async function run(e=process.env){
   console.log('PHASE96_SYN_ONLY_SEED_WINDOW_JST: today='+seeded.today+' cutoff='+seeded.cutoff);
   phase='WORKER_LAST_BEFORE_WRITE_PREFLIGHT';
   const before=await cfWorker('GET','/workers/scripts/'+WORKER,c.workerToken);
-  assert.equal(before.status,200);assert.equal(hash(before.body),sourceHash,
+  assert.equal(before.status,200);assert.equal(workerFingerprint(before.body),sourceHash,
    'P96_WORKER_CONCURRENT_CHANGE');
   phase='DEPLOY_NEW_WORKER_ONLY';
   const wcfg=workerConfig(dir,owned);
@@ -543,4 +560,4 @@ if(require.main===module){
  });
  else{console.error('P96_ONLY_SELF_TEST_OR_RUN');process.exitCode=1;}
 }
-module.exports={config,fixedWorker,fixedD1,seedDates,verifyNative,run,selfTest};
+module.exports={config,fixedWorker,fixedD1,seedDates,verifyNative,workerFingerprint,run,selfTest};
