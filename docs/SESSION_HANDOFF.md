@@ -1843,6 +1843,13 @@
 - **復旧実装**：branch fix/d1-phase96-canonical-source-and-orphan-20261123。multipart boundaryだけを正規化したWorker fingerprintと、元run-ID 45087959176 の新D1が1件だけ残っている状況専用の安全な回収関数を実装。Worker再GET/Hello World・bindings0・schedules0・secrets0・正規化fingerprint連続一致、元2 D1の名前/UUID/READ ONLY snapshot、旧新D1の5件SYN ID+全未公開+監査/guard/race行空+架空会計1行を完全照合できた場合**残存新D1だけ削除**。初期Workerは引き続き検証に用いるので保持し、その後新run-IDで本物のnative/Cronを再開する。どの前提が失敗しても削除せずNo-Go。事前配備の失敗ではWorkerをむやみに消さず、unboundを再検査できる場合にだけ新D1を回収する修正も追加。
 - **確認事項**：ユーザーによる追加Secrets/権限/Worker作成は不要（初期設定は完了済み）。まだ復旧実Cloudflare runは未実施で、成功を主張しない。実WorkerのCronは最大15分伝播の可能性を考慮。47 API GAS_ONLY、旧Sheets移行0、本番別承認、保護PR #42/#96/#100/#102、Issue #219/#227/#419/#426は変更しない。
 
+## 264. 第97工程・前残存SYN D1削除完了、配備済み専用WorkerのBinding No-Goを診断（2026/11/23）
+
+- [第96修正PR #430](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/430) は3系統offline CI成功後 main 90860989750afb6e5e587b41a4149274140105e4 に統合。[main実Action #45088542595](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45088542595) の実ログで **PHASE96_PRIOR_PREDEPLOY_NEW_D1_RECOVERED_AND_DELETED_PASS** を確認。前run #45087959176 の残存SYN D1 1件は正しい名前/UUID/5 SYN日程/1架空会計行・監査空・Worker未Binding/Cron0/秘密0・元2D1 READ ONLY不変を確認して削除済み。実Cloudflare Workerのmultipart境界正規化によって前回の生バイトhash誤検知は回避できた。
+- 同実行では新 run-ID D1 zenryoku-smash-p96-45088542595-native の作成・seed成功後、専用ユーザー作成Worker zenryoku-smash-p94-native-cron-fixture-stage への wrangler deploy がreturnした。しかし確認ステージ CHECK_ONE_WORKER_BINDING_AND_CRON の **P96_WORKER_UNEXPECTED_BINDINGS** で停止。後片付けも **P96_DELETE_NEW_FOREIGN_BINDING** で拒否され、**この新Workerと架空D1が残存**。Cronが設定・発火したか、native CASが1勝したかは独立実証前で未確認。旧2実D1/既存業務Worker/GAS/LINE/実管理者・残高/Secrets/本番には一切書込していない。
+- **次の設計判断**：Worker D1 binding に加え vars の plain_text binding が GET settings に含まれる可能性はあるが推測で無条件許可しない。Phase97独立READ ONLY GitHub main runで、指定Workerのsource marker、bindings名/型/UUID一致、Cron scheduleとSecrets件数、新SYN D1の実監査heartbeat/CAS probe件数、元2D1 read-only不変を確認。値・ソース本文はログ出力しない。branch feat/d1-phase97-postdeploy-readonly-diag-20261123、[詳細](D1_PHASE97_POSTDEPLOY_DIAGNOSTIC.md)、診断script、独立CIを保存。PR/offline成功までは実診断は未実行。
+- 調査で予定外Binding/Secret/Workerソースが検出される場合は Worker/D1削除を禁止し、狭いtokenのままNo-Goを報告する。確認できた場合のみ既配備Workerを使ったCron/nativeの結果検査、Worker先行削除→SYN D1 backup/restore/deleteへ進む。47 API GAS_ONLY、旧Sheets移行0、本番別承認、保護PR #42/#96/#100/#102とIssue #219/#227/#419/#426は維持。
+
 ## 258. 【第93工程・オフラインCI成功／main実接続前】REST D1/新Worker権限を分離（2026/11/23）
 
 - **ユーザー限定承認**：[Issue #419](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/419)、新規独立・破棄可能Worker/D1に限定した架空データのCron・排他・監査原子性・backup/restore/cleanup実接続。元2実D1/業務Worker/GAS/Google Drive/LINE/LIFF・実会員/管理者/初期残高/Secrets/本番不変更、旧Sheets/Form移送0、47 API GAS_ONLY。
