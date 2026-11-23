@@ -82,8 +82,10 @@ def writer(db, operation="setup.admin", opid=ADMIN_OP,
 
 
 def opening(db, **opts):
-    return writer(db, operation="setup.opening", opid=OPEN_OP,
-                  token=SESSION1, csrf=CSRF1, **opts)
+    args = dict(operation="setup.opening", opid=OPEN_OP,
+                token=SESSION1, csrf=CSRF1)
+    args.update(opts)
+    return writer(db, **args)
 
 
 def snapshot(db):
