@@ -81,3 +81,11 @@
 ChatGPTが続けること：失敗時の原因分析とGitHubコード修正、GitHub Actions/Cloudflare実native記録確認、真正LINEのnonce/PKCE/HttpOnly session・権限/初期管理者UIの新実装、既存47 APIとの**承認前GAS_ONLY維持**、実業務結合の検証。現状の承認は**この架空実接続だけ**。本番/実LINE/実管理者/実残高/正式Cron切替は改めて個別承認。
 
 [Cloudflare Wrangler D1 execute](https://developers.cloudflare.com/workers/wrangler/commands/d1/)／[Workers権限](https://developers.cloudflare.com/workers/authorization/workers/)／[GitHub ActionsのWorkerデプロイ](https://developers.cloudflare.com/workers/ci-cd/external-cicd/github-actions/)
+
+### 2026/11/24 改善：新Workerの4項目をActions側で自動GET確認
+
+[preflightの実ログ](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45219697867)では新Worker/D1名、D1 UUID、**空D1と空Bindingsのみ**確認済み。新たに`preflight`と`deploy`の両方へ**対象新Worker限定**のCloudflare GETを追加し、Routes、Custom Domains、Cron Triggers、Secretsが全て0であることを**SQL適用前**に自動検査する。既存2 D1や業務Workerには問い合わせない。
+
+Workerの既存**Individual Workers Editor**で取得できなければ安全停止し、広い権限を要求しない。`ZS_INTEGRATION_NO_GO_*_READ_UNAVAILABLE`、`*_NOT_PROVEN_EMPTY`等のステージだけを報告する。この場合のみ新Workerのダッシュボード画面で該当0件の証拠を確認して別途対処を判断する。GitHubの`ZS_APP_NATIVE_ROUTES_EMPTY=true`は自己申告フラグであり**GETで0件と確認できた証拠の代わりにはしない**。
+
+**GitHub Actionsの`workflow_dispatch`（mode=deploy）の起動そのものは、現在のChatGPT GitHub連携に操作機能がないためユーザーが一度押す必要がある。** Code/PRの統合によるpushから自動デプロイを発動させる変更は禁止。

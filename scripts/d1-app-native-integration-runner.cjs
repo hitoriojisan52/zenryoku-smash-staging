@@ -52,6 +52,40 @@ async function cf(account,token,endpoint){
  if(json.success!==true)stop('CLOUDFLARE_STATUS');
  return json.result;
 }
+/**
+ * Fail-closed GET-only inspection of the exact new Worker. The already
+ * approved token has Individual Workers Editor on THIS worker only.
+ * If Cloudflare does not expose a required read endpoint at this scope, stop
+ * BEFORE the first SQL/Worker mutation; never ask for broader tokens.
+ */
+async function assertFreshWorkerSurface(account,workerToken){
+ const prefix='/workers/scripts/'+NAME;
+ // Errors are stage labels ONLY: raw API responses, secret names/values and
+ // permission details must never appear in public GitHub Action logs.
+ const read=async(endpoint,stage)=>{
+  try{return await cf(account,workerToken,endpoint);}
+  catch{stop(stage+'_READ_UNAVAILABLE');}
+ };
+ const schedules=await read(prefix+'/schedules','CRON');
+ if(!Array.isArray(schedules?.schedules)||schedules.schedules.length!==0)
+  stop('CRON_NOT_PROVEN_EMPTY');
+ const secrets=await read(prefix+'/secrets','SECRETS');
+ if(!Array.isArray(secrets)||secrets.length!==0)
+  stop('SECRETS_NOT_PROVEN_EMPTY');
+ const domains=await read(
+  '/workers/domains?service='+encodeURIComponent(NAME),'CUSTOM_DOMAINS');
+ if(!Array.isArray(domains)||domains.length!==0)
+  stop('CUSTOM_DOMAINS_NOT_PROVEN_EMPTY');
+ // API lists routes attached to each script. A missing routes property
+ // is UNKNOWN, not proof of an empty set.
+ const scripts=await read('/workers/scripts','ROUTES');
+ if(!Array.isArray(scripts))stop('ROUTES_NOT_VERIFIABLE');
+ const own=scripts.filter(x=>x?.id===NAME);
+ if(own.length!==1||!Array.isArray(own[0].routes)||
+    own[0].routes.length!==0)stop('ROUTES_NOT_PROVEN_EMPTY');
+ console.log('ZS_NATIVE_WORKER_SURFACE_READONLY_PASS: routes/custom domains/cron/secrets all zero');
+}
+
 function writeConfig(dir,id){
  const dest=path.join(dir,'wrangler.json');
  fs.writeFileSync(dest,JSON.stringify({
@@ -150,6 +184,9 @@ async function main(){
  const existingBindings=script.bindings||[];
  if(!Array.isArray(existingBindings)||existingBindings.length!==0)
   stop('WORKER_NOT_EMPTY');
+ // Four Cloudflare GET checks run in preflight AND deploy; the GitHub
+ // attestation flag alone is not sufficient proof.
+ await assertFreshWorkerSurface(account,workerToken);
  if((process.env.ZS_APP_NATIVE_ROUTES_EMPTY||'false')!=='true'&&
     mode==='deploy')stop('ROUTES_NOT_VERIFIED_EMPTY');
  const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'zs-native-integration-'));
