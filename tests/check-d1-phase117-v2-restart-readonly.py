@@ -89,7 +89,7 @@ def snap(db):
            "p117_auth_grants","p117_auth_sessions")
     try:
         return tuple(tuple(tuple(x) for x in c.execute(
-            "SELECT * FROM "+table+" ORDER BY rowid"
+            "SELECT * FROM "+table+" ORDER BY 1,2"
         ).fetchall()) for table in names)
     finally:
         c.close()
