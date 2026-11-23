@@ -75,18 +75,83 @@ const path=require('node:path');
  assert.match(runner,/DATABASE_NOT_FRESH/);
  assert.match(runner,/DATABASE_NAME_UUID_MISMATCH/);
  for(const code of [
+   'CRON_READ_UNAVAILABLE','SECRETS_READ_UNAVAILABLE',
    'CRON_NOT_PROVEN_EMPTY','SECRETS_NOT_PROVEN_EMPTY',
    'CUSTOM_DOMAINS_NOT_PROVEN_EMPTY','ROUTES_NOT_PROVEN_EMPTY',
-   'ROUTES_NOT_VERIFIABLE'
+   'ROUTES_NOT_VERIFIABLE','WORKER_IDENTITY_NOT_PROVEN'
  ])assert.ok(runner.includes(code),'fail-closed check: '+code);
- assert.ok(runner.includes("stop(stage+'_READ_UNAVAILABLE')"),
-  'all Cloudflare GET failures must halt before mutating');
- for(const label of ["'CRON'","'SECRETS'","'CUSTOM_DOMAINS'","'ROUTES'"])
-  assert.ok(runner.includes(label),'GET failure stage: '+label);
- const surface=runner.indexOf('await assertFreshWorkerSurface(account,workerToken)');
+ assert.match(runner,/ZS_APP_NATIVE_MANUAL_DOMAIN_ROUTE_VERIFIED/);
+ assert.match(runner,/if\(!domainProof&&!manualVerified\)stop/);
+ assert.match(runner,/if\(!routeProof&&!manualVerified\)stop/);
+ const surface=runner.indexOf('await assertFreshWorkerSurface(account,workerToken');
  const sqlWrite=runner.indexOf('for(const file of files)wrangler(');
  assert.ok(surface>0&&sqlWrite>surface,
-  'read-only 4-point guard MUST run before the first SQL write');
+  'verified proof MUST run before the first SQL write');
+
+ const {assertFreshWorkerSurface:checkSurface}=require(
+  '../scripts/d1-app-native-integration-runner.cjs');
+ const workerName='zenryoku-smash-app-native-integration-stage';
+ const knownGood=async(account,token,endpoint)=>{
+  if(endpoint.endsWith('/schedules'))return {schedules:[]};
+  if(endpoint.endsWith('/secrets'))return [];
+  if(endpoint.startsWith('/workers/domains'))return [];
+  if(endpoint==='/workers/scripts')return [{id:workerName,routes:[]}];
+  throw Error('unexpected synthetic request');
+ };
+ await checkSurface('fake','fake',{fetcher:knownGood});
+ const denied=async(account,token,endpoint)=>{
+  if(endpoint.endsWith('/schedules'))return {schedules:[]};
+  if(endpoint.endsWith('/secrets'))return [];
+  throw Error('synthetic worker-scoped permission denied');
+ };
+ await assert.rejects(checkSurface('fake','fake',{fetcher:denied}),
+  /ZS_INTEGRATION_NO_GO_CUSTOM_DOMAINS_READ_UNAVAILABLE/);
+ await checkSurface('fake','fake',{fetcher:denied,manualVerified:true});
+ const beta=async(account,token,endpoint)=>{
+  if(endpoint==='/workers/workers')
+   return [{name:workerName,references:{domains:[]}}];
+  return denied(account,token,endpoint);
+ };
+ await assert.rejects(checkSurface('fake','fake',{fetcher:beta}),
+  /ZS_INTEGRATION_NO_GO_ROUTES_READ_UNAVAILABLE/);
+ await checkSurface('fake','fake',{fetcher:beta,manualVerified:true});
+ const nonEmptyDomains=async(account,token,endpoint)=>{
+  if(endpoint.startsWith('/workers/domains'))return [{hostname:'synthetic.example'}];
+  return knownGood(account,token,endpoint);
+ };
+ await assert.rejects(checkSurface('fake','fake',{
+  fetcher:nonEmptyDomains,manualVerified:true}),
+  /ZS_INTEGRATION_NO_GO_CUSTOM_DOMAINS_NOT_PROVEN_EMPTY/);
+ const nonEmptyRoutes=async(account,token,endpoint)=>{
+  if(endpoint==='/workers/scripts')
+   return [{id:workerName,routes:[{pattern:'example.com/*'}]}];
+  return knownGood(account,token,endpoint);
+ };
+ await assert.rejects(checkSurface('fake','fake',{
+  fetcher:nonEmptyRoutes,manualVerified:true}),
+  /ZS_INTEGRATION_NO_GO_ROUTES_NOT_PROVEN_EMPTY/);
+ const nonEmptyBeta=async(account,token,endpoint)=>{
+  if(endpoint==='/workers/workers')return [{
+   name:workerName,references:{domains:[{hostname:'synthetic.example'}]}}];
+  return denied(account,token,endpoint);
+ };
+ await assert.rejects(checkSurface('fake','fake',{
+  fetcher:nonEmptyBeta,manualVerified:true}),
+  /ZS_INTEGRATION_NO_GO_CUSTOM_DOMAINS_NOT_PROVEN_EMPTY/);
+ const missingCron=async(account,token,endpoint)=>{
+  if(endpoint.endsWith('/schedules'))throw Error('synthetic denied');
+  return knownGood(account,token,endpoint);
+ };
+ await assert.rejects(checkSurface('fake','fake',{
+  fetcher:missingCron,manualVerified:true}),
+  /ZS_INTEGRATION_NO_GO_CRON_READ_UNAVAILABLE/);
+ const hasSecret=async(account,token,endpoint)=>{
+  if(endpoint.endsWith('/secrets'))return [{name:'synthetic-sentinel'}];
+  return knownGood(account,token,endpoint);
+ };
+ await assert.rejects(checkSurface('fake','fake',{
+  fetcher:hasSecret,manualVerified:true}),
+  /ZS_INTEGRATION_NO_GO_SECRETS_NOT_PROVEN_EMPTY/);
  assert.doesNotMatch(runner,/wrangler.*d1 delete|time-travel restore|wrangler.*routes/i);
  const wf=fs.readFileSync(path.join(
   __dirname,'../.github/workflows/d1-app-native-integration.yml'),'utf8');

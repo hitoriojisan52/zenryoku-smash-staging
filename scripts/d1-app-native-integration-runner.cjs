@@ -58,32 +58,75 @@ async function cf(account,token,endpoint){
  * If Cloudflare does not expose a required read endpoint at this scope, stop
  * BEFORE the first SQL/Worker mutation; never ask for broader tokens.
  */
-async function assertFreshWorkerSurface(account,workerToken){
+/**
+ * Keep mandatory read-only checks on schedules/secrets. Cloudflare's
+ * account-wide domains and script-list endpoints may not accept a token
+ * scoped to just ONE Worker, even when the Worker Editor token can deploy.
+ *
+ * Never broaden the token. If the account-level GET cannot prove 0 routes
+ * / domains, an explicit manual verification of this exact Worker is needed.
+ * The independent GitHub Environment attestation flag is OFF by default;
+ * humans must verify the new Worker's Domains & Routes page first.
+ * A known non-empty result can NEVER be bypassed by that flag.
+ *
+ * fetcher injection is ONLY for offline test, and never supplied by main().
+ */
+async function assertFreshWorkerSurface(account,workerToken,
+  {manualVerified=false,fetcher=cf}={}){
  const prefix='/workers/scripts/'+NAME;
- // Errors are stage labels ONLY: raw API responses, secret names/values and
- // permission details must never appear in public GitHub Action logs.
- const read=async(endpoint,stage)=>{
-  try{return await cf(account,workerToken,endpoint);}
-  catch{stop(stage+'_READ_UNAVAILABLE');}
+ const read=async(endpoint)=>{
+  try{return await fetcher(account,workerToken,endpoint);}
+  catch{return undefined;}
  };
- const schedules=await read(prefix+'/schedules','CRON');
+ const schedules=await read(prefix+'/schedules');
+ if(schedules===undefined)stop('CRON_READ_UNAVAILABLE');
  if(!Array.isArray(schedules?.schedules)||schedules.schedules.length!==0)
   stop('CRON_NOT_PROVEN_EMPTY');
- const secrets=await read(prefix+'/secrets','SECRETS');
+ const secrets=await read(prefix+'/secrets');
+ if(secrets===undefined)stop('SECRETS_READ_UNAVAILABLE');
  if(!Array.isArray(secrets)||secrets.length!==0)
   stop('SECRETS_NOT_PROVEN_EMPTY');
- const domains=await read(
-  '/workers/domains?service='+encodeURIComponent(NAME),'CUSTOM_DOMAINS');
- if(!Array.isArray(domains)||domains.length!==0)
-  stop('CUSTOM_DOMAINS_NOT_PROVEN_EMPTY');
- // API lists routes attached to each script. A missing routes property
- // is UNKNOWN, not proof of an empty set.
- const scripts=await read('/workers/scripts','ROUTES');
- if(!Array.isArray(scripts))stop('ROUTES_NOT_VERIFIABLE');
- const own=scripts.filter(x=>x?.id===NAME);
- if(own.length!==1||!Array.isArray(own[0].routes)||
-    own[0].routes.length!==0)stop('ROUTES_NOT_PROVEN_EMPTY');
- console.log('ZS_NATIVE_WORKER_SURFACE_READONLY_PASS: routes/custom domains/cron/secrets all zero');
+
+ // Legacy domains API requires broader Workers Scripts Read/Write permissions.
+ // Try the resource-scoped beta Worker metadata API as a read-only fallback.
+ let domainProof=false;
+ const domains=await read('/workers/domains?service='+encodeURIComponent(NAME));
+ if(domains!==undefined){
+  if(!Array.isArray(domains)||domains.length!==0)
+   stop('CUSTOM_DOMAINS_NOT_PROVEN_EMPTY');
+  domainProof=true;
+ }else{
+  const workers=await read('/workers/workers');
+  if(workers!==undefined){
+   if(!Array.isArray(workers))stop('CUSTOM_DOMAINS_NOT_VERIFIABLE');
+   const own=workers.filter(x=>x?.name===NAME);
+   if(own.length!==1)stop('WORKER_IDENTITY_NOT_PROVEN');
+   const refs=own[0].references?.domains;
+   if(!Array.isArray(refs)||refs.length!==0)
+    stop('CUSTOM_DOMAINS_NOT_PROVEN_EMPTY');
+   domainProof=true;
+  }
+ }
+ if(!domainProof&&!manualVerified)stop('CUSTOM_DOMAINS_READ_UNAVAILABLE');
+
+ // Account-wide script listing can likewise reject Individual Workers Editor.
+ let routeProof=false;
+ const scripts=await read('/workers/scripts');
+ if(scripts!==undefined){
+  if(!Array.isArray(scripts))stop('ROUTES_NOT_VERIFIABLE');
+  const own=scripts.filter(x=>x?.id===NAME);
+  if(own.length!==1)stop('WORKER_IDENTITY_NOT_PROVEN');
+  if(Array.isArray(own[0].routes)){
+   if(own[0].routes.length!==0)stop('ROUTES_NOT_PROVEN_EMPTY');
+   routeProof=true;
+  }
+ }
+ if(!routeProof&&!manualVerified)stop('ROUTES_READ_UNAVAILABLE');
+
+ // Distinguish API-backed from user-approved dashboard verification.
+ console.log('ZS_NATIVE_WORKER_SURFACE_PASS: cron/secrets GET; domains='+
+  (domainProof?'GET':'MANUALLY_VERIFIED')+',routes='+
+  (routeProof?'GET':'MANUALLY_VERIFIED'));
 }
 
 function writeConfig(dir,id){
@@ -186,7 +229,9 @@ async function main(){
   stop('WORKER_NOT_EMPTY');
  // Four Cloudflare GET checks run in preflight AND deploy; the GitHub
  // attestation flag alone is not sufficient proof.
- await assertFreshWorkerSurface(account,workerToken);
+ await assertFreshWorkerSurface(account,workerToken,{
+  manualVerified:process.env.ZS_APP_NATIVE_MANUAL_DOMAIN_ROUTE_VERIFIED==='true'
+ });
  if((process.env.ZS_APP_NATIVE_ROUTES_EMPTY||'false')!=='true'&&
     mode==='deploy')stop('ROUTES_NOT_VERIFIED_EMPTY');
  const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'zs-native-integration-'));
@@ -227,9 +272,11 @@ async function main(){
   fs.rmSync(tmp,{recursive:true,force:true});
  }
 }
-main().catch(e=>{
+if(require.main===module)main().catch(e=>{
  // Do not log underlying provider responses (might contain a credential).
  console.error(e.message?.startsWith('ZS_INTEGRATION_NO_GO_')?e.message:
   'ZS_INTEGRATION_NO_GO_UNCLASSIFIED');
  process.exitCode=1;
 });
+
+module.exports={assertFreshWorkerSurface};
