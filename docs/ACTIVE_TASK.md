@@ -1,3 +1,10 @@
+## 【第115工程・作業ブランチチェックポイント／PR CI前】2026/11/23
+
+- **起点/追跡**：最新main `24a6e17c8e4871ccbed95b8f30f2732d1271e592`、第114 [PR #478](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/478)、引継ぎ§301。新[Issue #480](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/480)、branch `feat/d1-phase115-offline-bff-signed-batch-20261123`。親Issues #219/#227/#419と未統合保護PR #42/#96/#100/#102は維持。
+- **保存した架空差分**：[BFF署名アダプター](../d1-staging/phase115/synthetic-bff-signed-batch-offline.mjs)／[異常系テスト](../tests/check-d1-phase115-bff-signing-offline.mjs)／[専用オフラインCI](../.github/workflows/d1-phase115-offline-bff-signing.yml)／[技術・承認No-Go](D1_PHASE115_BFF_SIGNED_BATCH_PREFLIGHT.md)。架空のサーバー注入session/CSRF/role epoch/再認証5分・鍵ringのactive/verify_onlyと前admin監査sealを検証し、Python Phase109/112と互換形式のHMACをサーバー側で生成した後だけPhase114純粋SQL planを作る。**実HTTP/実LINE/実D1への結合ではない**。
+- **現時点**：上記新規ファイルと本チェックポイントはGitHub作業ブランチ保存。**PR/専用CI成功、main統合、Pages/Worker/実D1/端末/本番の結果はまだ未確認**。次：PR作成→専用・従来回帰CI確認→問題がなければ検証main統合→main CI/配信を個別確認→引継ぎ§302最終化。
+- **残ギャップ/保護**：架空server snapshotと再認証証拠の発行元・過去admin原payload保管/検証・D1 native同一transactionの履歴検証は未完成、実接続No-Go。旧Sheets/Form→D1移送0/禁止、47 API GAS_ONLY、元2実D1/既存業務Worker/GAS/LINE/LIFF/Secrets/実本人/実初期管理者・残高/本番無変更。退役Phase95〜99 live Cloudflare fixtureを再起動しない。実Cloudflare native/バックアップ/本番は別事前承認。ユーザー追加操作不要。
+
 ## 【最新確定：第114工程・native D1 batch CAS 0件ガード＋独立SQLite復元のオフライン検証／検証main CI成功】2026/11/23
 
 - **保存先/Issue**：[PR #478](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/478)をsquashで検証main `ab327b308fb6c69e81447e6ed22e6d5921c38652`へ統合。[Issue #477](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/477)は**オフライン架空の範囲だけ**closed。親Issues #219/#227/#419は実接続未完につきopen、保護PR #42/#96/#100/#102は未統合維持。

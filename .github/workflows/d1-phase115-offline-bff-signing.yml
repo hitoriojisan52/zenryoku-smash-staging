@@ -1,0 +1,64 @@
+name: D1 Phase115 OFFLINE synthetic BFF signing to batch
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'd1-staging/phase115/**'
+      - 'tests/check-d1-phase115-bff-signing-offline.mjs'
+      - '.github/workflows/d1-phase115-offline-bff-signing.yml'
+      - 'docs/D1_PHASE115_BFF_SIGNED_BATCH_PREFLIGHT.md'
+  push:
+    branches: [main]
+    paths:
+      - 'd1-staging/phase115/**'
+      - 'tests/check-d1-phase115-bff-signing-offline.mjs'
+      - '.github/workflows/d1-phase115-offline-bff-signing.yml'
+permissions:
+  contents: read
+jobs:
+  phase115-synthetic-local-only:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Phase115 server-side synthetic signer and attack cases
+        run: |
+          node --check d1-staging/phase115/synthetic-bff-signed-batch-offline.mjs
+          node --check tests/check-d1-phase115-bff-signing-offline.mjs
+          node tests/check-d1-phase115-bff-signing-offline.mjs
+      - name: Phase114 CAS and independent SQLite restore
+        run: python3 tests/check-d1-phase114-batch-restore-offline.py
+      - name: Phase108-113 original receipt audit session and rotation
+        run: |
+          python3 tests/check-d1-phase108-snapshot-sqlite.py
+          python3 tests/check-d1-phase109-atomic-writer-sqlite.py
+          python3 tests/check-d1-phase110-restart-audit-reconcile.py
+          python3 tests/check-d1-phase111-writer-audit-integrity.py
+          python3 tests/check-d1-phase112-key-epoch-readonly.py
+          python3 tests/check-d1-phase113-atomic-sealed-writer.py
+      - name: Prior BFF and result-unknown guard
+        run: |
+          node tests/check-d1-phase101-first-run-screen-offline.mjs
+          node tests/check-d1-phase102-postcommit-readonly-reconciliation.mjs
+          node tests/check-d1-phase103-setup-status-readonly-offline.mjs
+          node tests/check-d1-phase104-same-origin-setup-bff-offline.mjs
+          node tests/check-d1-phase105-reauth-setup-handoff-offline.mjs
+          node tests/check-d1-phase106-restart-audit-interlock-offline.mjs
+          node tests/check-d1-phase107-session-bound-restart-offline.mjs
+      - name: GAS_ONLY and ledger withdrawal schedule retired-fixture guards
+        run: |
+          node tests/check-d1-phase39-setup-api.mjs
+          node tests/check-d1-phase41-result-lookup.mjs
+          node tests/check-d1-phase44-oidc-nonce-session.mjs
+          node tests/check-d1-phase45-same-origin.mjs
+          node tests/check-d1-phase46-unknown-result.mjs
+          node tests/check-d1-phase47-session-rebind.mjs
+          node tests/check-d1-phase48-manual-audit-offline.mjs
+          node tests/check-d1-phase38-route-contract.cjs
+          node tests/check-stage-ledger-confirm-order-v1651.cjs
+          node tests/check-stage-withdraw-rejoin-v1653.cjs
+          python3 tests/check-d1-phase91-auto-publish-ledger-offline.py
+          node tests/check-d1-phase100-retired-fixture-workflows.cjs
