@@ -1,0 +1,38 @@
+name: D1 Phase100 retired synthetic Cloudflare fixture execution guard
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/d1-phase9*.yml'
+      - '.github/workflows/d1-phase100-retired-fixture-guard.yml'
+      - 'tests/check-d1-phase100-retired-fixture-workflows.cjs'
+      - 'docs/D1_PHASE100_RETIRED_WORKFLOW_GUARD.md'
+      - 'docs/ACTIVE_TASK.md'
+      - 'docs/SESSION_HANDOFF.md'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/d1-phase9*.yml'
+      - '.github/workflows/d1-phase100-retired-fixture-guard.yml'
+      - 'tests/check-d1-phase100-retired-fixture-workflows.cjs'
+permissions:
+  contents: read
+jobs:
+  offline-archival-gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate five archived fixture workflows never run remote Cloudflare jobs
+        run: |
+          node --check tests/check-d1-phase100-retired-fixture-workflows.cjs
+          node tests/check-d1-phase100-retired-fixture-workflows.cjs
+      - name: Keep 47 GAS_ONLY, ledger-confirm order, member guards and scheduler semantics
+        run: |
+          node tests/check-d1-phase38-route-contract.cjs
+          node tests/check-stage-ledger-confirm-order-v1651.cjs
+          node tests/check-stage-withdraw-rejoin-v1653.cjs
+          python3 tests/check-d1-phase91-auto-publish-ledger-offline.py
