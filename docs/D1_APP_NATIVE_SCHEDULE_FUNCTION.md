@@ -47,3 +47,9 @@
 - [schedule-auto-guards-candidate.sql](../d1-staging/app-native/schedule-auto-guards-candidate.sql)：新規・空・独立D1にだけ適用可能な監査一致／不変性の候補DDL。既存DBへのmigration・自動適用はしない。
 - [schedule-cron-entry.mjs](../d1-staging/app-native/schedule-cron-entry.mjs)：デフォルト無効・Cloudflare `scheduled()`だけの入口、HTTPは404。新規isolated WorkerフラグとCron有効フラグの両方がなければ何も書かない。**本入口のデプロイ・Cron Trigger登録・Secret投入はまだ実施しない**。
 - Nodeのwindow/隔離/結果不明・Pythonの実SQL rollback/会計/監査を[既存のPhase38 CI](../.github/workflows/d1-phase38-app-native.yml)に追加。CI成功は**完全架空のオフライン検証**。本物のCron、独立実D1、LINE B配信、実機性能は未確認。
+
+## 2026/11/24 — 実Cloudflare接続の新規独立検証（ユーザー承認済み）
+
+ユーザーは固定名の新規空Worker `zenryoku-smash-app-native-integration-stage` と新規空D1 `zenryoku-smash-app-native-integration-stage-d1` の作成・架空データのみの接続/更新/読取/結果照合を明示承認。既存の第124技術用Worker/D1や元2実D1とは区別。[専用初期設定](D1_APP_NATIVE_INTEGRATION_SETUP.md)の環境・Tokenを整えるまで、**Cloudflare新資源・実D1検証・Cron起動は未実施**。
+
+[専用synthetic Worker](../d1-staging/app-native-integration/worker.mjs)は、実LINEの認証・実データを一切使わず、固定の架空LINE subject・架空1000円・架空会場だけを扱う。既存47 API GAS_ONLYを切り替えない。新D1が専用markerを持たない限り動作を拒否し、手動main専用[GitHub Actions](../.github/workflows/d1-app-native-integration.yml)以外にCloudflareへの書込経路を設けない。
