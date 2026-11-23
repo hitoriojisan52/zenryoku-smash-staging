@@ -2750,3 +2750,16 @@
 - **重要な未達**：p112_メタデータは旧Phase109のcommitと一体で作られず、fixtureテストの後付けである。**本物の一括atomicity・実D1 native鍵移行・真正OIDC/HttpOnly Cookie・本番の鍵管理は未実装/未承認**。初回checkpointはGitHubブランチ5ファイルの保存だけ、PR/CI成功は未確認。次はPR CIと旧回帰→成功時main統合→配信確認、別工程で既存writerの鍵世代を原子的に記録する設計可否を判断。
 - **No-Go**：旧Sheets/Form→D1移送0/禁止、47 API GAS_ONLY、元2実D1/業務Worker/GAS/LINE/LIFF/Secrets/実管理者・残高・本番不変更、Phase95〜99退役実Cloudflare job再開禁止。親Issues #219/#227/#419維持。ユーザー追加操作なし。
 
+## 297. 第112工程最終：鍵世代・監査seal・架空再認証READ ONLYを検証mainへ保存（2026/11/23）
+
+- **PRと証跡**：[Issue #472](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/472)は架空オフライン範囲のみclosed。[PR #473](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/473) final head `e92a339072e746f616036d8f87a5d2bcc4300ff8`、Phase112/schema/spec/continuity/退役fixtureガード **PR CI 5/5 success**後、検証main `94bf58e1b9821411a34daa25c1466f1c5e6bd1a6`へsquash統合。[main Phase112 #45141287643](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45141287643) completed/success、[Pages #45141286474](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45141286474) build/deploy/report completed/success、同main SHAの既存Worker Builds completed/successを別々に確認。
+- **完了した架空範囲**：[未適用p112_ receipt key/seal](../d1-staging/phase112/isolated-key-seal-overlay.sql)、[READ ONLY別鍵照合](../d1-staging/phase112/key-epoch-restart-readonly-offline.py)、[異常系回帰](../tests/check-d1-phase112-key-epoch-readonly.py)。K1 verify_only/K2 active、元admin/op payloadと独立監査seal、現行session/role/CSRF/5分以内の架空再認証証拠、欠損/改竄・未知/失効鍵拒否。いずれもwriteAllowed/retryAllowed false。既存Phase109/111単一鍵Writerで鍵世代跨ぎ再送がNo-Goとなる限界も回帰で明示。
+- **現実の制約**：p112_鍵世代・監査sealは既存writer commit後の架空テスト後付けであり原子性未検証。実D1/LINE OIDC・Cookie/実秘密鍵/初期管理者・残高・実機/本番に接続なし。47全業務API GAS_ONLY、旧Sheets/Form移送0・禁止、元2実D1・業務Worker/GAS/LINE/LIFF/Secrets不変更。親Issues #219/#227/#419と保護PR #42/#96/#100/#102を維持。
+
+## 298. 第113工程初回チェックポイント：鍵ID/sealをPhase109架空Writer内で原子保存（2026/11/23・PR CI前）
+
+- **Issue/branch**：[Issue #474](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/474)、`feat/d1-phase113-offline-atomic-sealed-writer-20261123`、main `94bf58e1b9821411a34daa25c1466f1c5e6bd1a6`から開始。
+- **新差分**：第109のWriterはデフォルト動作を変更せず、synthetic internal callbackで旧鍵別metadata検証とcommit直前seal挿入を同一BEGIN IMMEDIATE内に限定。[Phase113架空adapter](../d1-staging/phase113/atomic-sealed-setup-writer-offline.py)はrole/現session/CSRF・直近架空再認証、監査owner・操作/結果/世代・全historical鍵ID/audit sealとopening明示額を検査して新admin/opening状態・receiptと同じcommitでp112_ sealを追加する。verify_onlyの古い署名鍵は元ID/replayのみ、新規はactive限定。after_sealを含む各段階障害注入、8並列1勝、鍵世代跨ぎ旧admin再照合・旧回帰維持を[新テスト](../tests/check-d1-phase113-atomic-sealed-writer.py)と[専用CI](../.github/workflows/d1-phase113-offline-atomic-seal.yml)に定義。[No-Go](D1_PHASE113_ATOMIC_SEAL_WRITER_PREFLIGHT.md)。
+- **この時点での区分**：GitHubブランチへソース/テスト/CI/文書保存のみ。第113 PR/CI/統合/配信や実D1/LINE/実機/本番はまだ実施・確認していない。次はPR CI/旧回帰→安全な場合のみmain統合→main CI/Pages/Workers Builds→最終引継ぎ。
+- **不変の承認境界**：既存47業務API GAS_ONLY、旧Sheets/Form→D1データ移送禁止、元2実D1/業務Worker/GAS/LINE/LIFF/Secrets/実会員・実金額・本番無変更。実native D1 CAS/原子性、Web OIDC/Cookie/CSRF、実初期管理者・開始日/残高、真正JST25 Cronは別事前承認。退役Phase95〜99 live fixture workflow再起動禁止、保護PR #42/#96/#100/#102、親Issue #219/#227/#419維持。
+
