@@ -1,6 +1,6 @@
 # 現在の開発作業（業務機能完成優先）
 
-更新：2026-11-24。GitHub検証用main `af212fa8bf6ca74bf83f9f058443e4f849d4b9aa`（PR #522・オフラインCI 4/4成功・main Pages/既存Workerビルド成功）。**実D1業務API・実LINE/LIFF実機の成功ではない**。
+更新：2026-11-24。検証用main `0476db9c6fd33054ffa9a6ded97ec8b404dd6395`（[PR #523](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/523) 統合済み、オフラインCI 4/4成功、main Pages配信成功）。**Cloudflare新独立D1の実業務検証とLINE/LIFF実機は未実施**。
 
 ## 完了済み
 - 第1〜124工程の機能別棚卸しと[完成計画](FEATURE_DELIVERY_PLAN.md)。旧全文は[保存版](archive/ACTIVE_TASK_through_phase124_20261123.md)、履歴は[SESSION_HANDOFF](SESSION_HANDOFF.md)に保持。
@@ -14,7 +14,7 @@
 - 次は本人nonce/PKCE・同一origin Session/CSRF/権限失効と、初期管理者／明示opening画面から日程追加・確定を安全に結合する。単独アダプターの架空CIを業務完成と判定しない。
 
 ## 未完了
-- 新規専用Worker/D1の初回作成・専用GitHub Environment/最小権限Token登録とread-only preflight → 手動の新規D1 schema適用／架空業務Worker native probe。これは**ユーザー初回設定が必要**、まだ実施していない。GitHub側の候補コードは専用PRでオフラインCI検証後に統合する。
+- 新規専用Worker/D1の初回作成・専用GitHub Environment/最小権限Token登録とread-only preflight → 手動の新規D1 schema適用／架空業務Worker native probe。これは**ユーザー初回設定が必要**、まだ実施していない。GitHub側の独立Worker・専用SQLガード・手動Cloudflare Actionsと架空E2E runnerはPR #523で**実装・CI成功・main統合済み**。
 - 初期管理者・実本人/LIFF、初期残高実登録、新規D1/Workerでの実業務検証、25日Cron Trigger登録、LINE B Webhook結合、既存画面と会計/参加/試合の実機E2E、GAS比較性能、本番承認。
 - [Issue #514](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/514)は第124の**別用途の独立Cloudflare native検証**として限定承認済みだが、初回Worker/Token/Secret/GET-only preflight設定待ち。その承認を業務用D1/Workerの新規配備へ流用しない。
 
@@ -23,5 +23,6 @@
 - 第95〜99退役危険workflow再実行なし。保護PR #42/#96/#100/#102は閉鎖/強制統合せず保持。親Issue [#219](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/219)・[#227](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/227)・[#419](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/419)・[#517](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517)の未完了を保護。
 
 ## 作業再開
+- **次のユーザー操作が必要**：[新規独立環境の設定手順](D1_APP_NATIVE_INTEGRATION_SETUP.md)に従ってCloudflareで固定名の新Worker/D1を各1件作成し、GitHub専用`app-native-integration` Environmentに3 Secrets/5 Variablesを登録。最初は[専用GitHub Actions](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/workflows/d1-app-native-integration.yml)の**preflight**のみ手動実行し、成功/失敗ステージを報告。実deploy/probe結果を未確認で成功扱いしない。
 - **ユーザー承認済み（2026/11/24）**：Issue #517の実業務用とは区別した、専用名の新Worker `zenryoku-smash-app-native-integration-stage` と新D1 `zenryoku-smash-app-native-integration-stage-d1` の作成・架空データによるネイティブ接続検証。既存2 D1/業務Worker等に触れない。専用の初回設定とGET-only preflightは[手順](D1_APP_NATIVE_INTEGRATION_SETUP.md)参照。Cloudflare資源の作成・接続は現時点で未確認。
 - 新実装PRの既存共通CIと該当Node/SQLite回帰を確認。全必須成功時にのみ検証用main統合。実D1/LINE/実機・新業務用Worker/triggerの作成・設定は別途対象・範囲の明示承認後。
