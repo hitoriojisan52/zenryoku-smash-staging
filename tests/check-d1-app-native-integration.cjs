@@ -168,7 +168,7 @@ const path=require('node:path');
   mainRoutine.indexOf("await assertFreshWorkerSurface(account,workerToken,"),
   'postfailure diagnose MUST avoid initial-only empty schema gates');
  const diagStart=runner.indexOf('async function diagnose(');
- const diagEnd=runner.indexOf('\nconst jsonPost=',diagStart);
+ const diagEnd=runner.indexOf('\nasync function resumeWorkerOnly(',diagStart);
  const diagPart=runner.slice(diagStart,diagEnd);
  assert.match(diagPart,/dryRunNativeBundle/);
  assert.match(diagPart,/NO_REMOTE_WRITES/);
