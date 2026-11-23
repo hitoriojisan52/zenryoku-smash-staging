@@ -1,3 +1,10 @@
+## 【第101工程・新アプリ初期管理者/開始残高の架空入力画面を実装・PR/CI前チェックポイント】2026/11/23
+
+- **起点**：検証main `3ef6f3a143f6aa75e7c0b0f8ad62e951e627e807`（Phase100完了報告PR #439）。Issue #426はclosed、残るIssue #219/#227/#419 open、未統合PR #42/#96/#100/#102保護。ユーザーの短期Token失効・新Secret/Variable削除は本人の完了報告として§272に記録済み。旧Cloudflare第95～99workflowは無条件skip固定。
+- **今回の実装**：ブランチ `feat/d1-phase101-offline-first-run-setup-ui-20261123`。新アプリ用[第101工程の画面候補](../d1-staging/phase101/first-run-setup-screen-offline.mjs)と[架空回帰](../tests/check-d1-phase101-first-run-screen-offline.mjs)、[オフライン専用CI](../.github/workflows/d1-phase101-first-run-setup-offline.yml)、[仕様/影響とNo-Go](D1_PHASE101_FIRST_RUN_SETUP_UI_OFFLINE.md)を保存。初期管理者氏名・全角カナと、空欄初期値の開始日/非負整数円を明示確認。結果不明時は再送・操作ID再発番禁止、第46照合のread-onlyと手動監査へ限定。API/実D1/LIFF/LINE実接続なし。
+- **このチェックポイント時点**：ソース・テスト・CI定義/文書をGitHubブランチへコミットしたが、第101PR/CI結果/main統合/Pages/Workers Buildsは**未確認**。CI通過まで完了扱いにしない。
+- **厳守と次**：旧Sheets/Form→D1データ移行0・禁止、現行47 API全GAS_ONLY、元2実D1・既存業務Worker/GAS/LINE/LIFF・実本人/管理者/開始残高・本番変更なし。第101PR CIで初期化API/operationId照合/後続回帰を実証し、合格時のみ検証mainへ統合して配信を個別確認。実LINE/OIDC/本物の管理者登録/実金額と本番は引き続き別承認。新チャット切替不要。
+
 ## 【第100工程の限定資格情報後片付け・ユーザー3操作完了報告を受領／Issue #426完了処理】2026/11/23
 
 - **ユーザー申告（完了）**：第95～99工程に限って発行した Cloudflare Account API Token `zenryoku-smash-p94-native-cron-fixture-stage`（専用Worker限定 Individual Workers Admin）を失効、GitHub `d1-staging` Environment Secret `D1_PHASE95_SCOPED_WORKER_ADMIN_TOKEN` を削除、同Variable `D1_PHASE95_PREFLIGHT_ENABLED` を削除したと本人から明示報告あり。秘密値は受領/転載していない。**Cloudflare/GitHub管理画面の失効・削除状態をAPIで独立照合したわけではない**ので、「ユーザー完了報告」と明記する。

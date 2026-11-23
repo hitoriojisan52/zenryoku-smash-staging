@@ -2544,3 +2544,12 @@
 - **事実の区別**：ユーザー本人より「Token失効・Secret削除・Variable削除済み」と3操作の完了報告を受領。対象は Cloudflare Account API Token `zenryoku-smash-p94-native-cron-fixture-stage`（個別Worker Admin）、GitHub Environment `d1-staging` 新Secret `D1_PHASE95_SCOPED_WORKER_ADMIN_TOKEN`、新Variable `D1_PHASE95_PREFLIGHT_ENABLED` の3件だけ。ChatGPTはこれらを直接削除しておらず、Cloudflare/GitHub管理APIで削除状態を独立照合したわけでもない。対象Tokenの値・既存Secretsは閲覧/記録せず、本人申告として記録。
 - **終了根拠**：既存 §269 に、Phase99実Cloudflareの真正Cron/native8way CAS・監査rollback・Worker削除独立404・SYN D1 backup/別DB restore一致・UUID限定削除/元2D1不変の成功。§271に Phase100 PR #437/#438 の5旧Cloudflare実ジョブ恒久skip・main配信/CI成功。ユーザーの後片付け報告をもって [Issue #426](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/426) の**限定fixture実験と一時資格情報片付け**を完了判定する。実Worker/D1/業務アプリの新たな変更ではない。
 - **次工程への引継ぎ**：未統合PR #42/#96/#100/#102 は無断統合しない。未解決Issue #219/#227（初期管理者・初期opening/実LINE本人認証）、#419（25日JST真正月次運用の残課題）を別承認境界で維持。旧Sheets/Form→D1移送0・禁止、47 API GAS_ONLY、元2D1/既存業務Worker/GAS/LINE/LIFF/実本人・実管理者・実残高・本番は不変更。今回のToken失効後に歴史的実Cronワークフローを再有効化しない。追加のユーザー設定は現時点で不要。
+
+
+## 273. 第101工程・初回セットアップ画面の架空オフライン実装と承認境界（2026/11/23・PR/CI前）
+
+- **前提と作業位置**：最新main `3ef6f3a143f6aa75e7c0b0f8ad62e951e627e807`、Issue #426 closed（専用Token失効・新Secret/Variable削除はユーザー完了報告）、引き継ぎ§272。未完了Issue #219/#227/#419、保護PR #42/#96/#100/#102。
+- **新しいソース候補**：ブランチ `feat/d1-phase101-offline-first-run-setup-ui-20261123` に [独立画面モデル/HTML](../d1-staging/phase101/first-run-setup-screen-offline.mjs)、[テスト](../tests/check-d1-phase101-first-run-screen-offline.mjs)、[GitHub-only CI](../.github/workflows/d1-phase101-first-run-setup-offline.yml)、[詳細](D1_PHASE101_FIRST_RUN_SETUP_UI_OFFLINE.md)。実Worker/LIFF/Pagesへimportせず、`https://setup.fixture.invalid` と `offlineOnly:true` 以外では画面モデルを生成しない。
+- **変えない業務仕様**：初期管理者の本人LINEサーバー認証/単回bootstrap/最終管理者保護、初期残高の日付/非負整数円の本人明示入力（初期値なし、明示0円を許す）、監査/operationId/分散排他と結果不明復旧。自動0円/旧Google残高複写を禁止。ユーザーの保存確認後も次の書込みを自動実施せず、最新状態をREAD ONLY再確認。結果不明時は第46の架空ticketで同じoperationIdだけを照合し、無監査の再送・再生成を許さない。
+- **本節保存時点ではテスト未確認**：第101PR/CI/main/Pages/Worker Builds/実機/実Cloudflare/LINE本人は未実施。旧47 API全GAS_ONLY、旧Sheets/Form移送0、元2実D1/業務Worker/GAS/LINE/LIFF/実本人・実管理者・残高/本番変更0。正規BFF・本物のLINE nonce/PKCE・Cookie/CSRF・実Native D1・本人/初期金額の実登録は事前承認が必要。
+- **次**：第101PR CIで安全回帰を確認→検証main統合→main CI/Pages/Workers Buildsを実際に確認→ACTIVE_TASKとSESSION_HANDOFFに最終証跡。CI成功は業務初回セットアップが本当に利用可能になった証拠ではない。

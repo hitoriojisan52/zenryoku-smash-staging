@@ -1,0 +1,45 @@
+name: D1 Phase101 isolated first-run setup screen offline CI
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'd1-staging/phase101/**'
+      - 'tests/check-d1-phase101-first-run-screen-offline.mjs'
+      - '.github/workflows/d1-phase101-first-run-setup-offline.yml'
+      - 'docs/D1_PHASE101_FIRST_RUN_SETUP_UI_OFFLINE.md'
+  push:
+    branches: [main]
+    paths:
+      - 'd1-staging/phase101/**'
+      - 'tests/check-d1-phase101-first-run-screen-offline.mjs'
+      - '.github/workflows/d1-phase101-first-run-setup-offline.yml'
+permissions:
+  contents: read
+jobs:
+  offline-first-run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Phase101 first-run UI and unknown-result safe transitions
+        run: |
+          node --check d1-staging/phase101/first-run-setup-screen-offline.mjs
+          node --check tests/check-d1-phase101-first-run-screen-offline.mjs
+          node tests/check-d1-phase101-first-run-screen-offline.mjs
+      - name: Existing Phase39/41/46/47/48 setup-auth and manual audit contract
+        run: |
+          node tests/check-d1-phase39-setup-api.mjs
+          node tests/check-d1-phase41-result-lookup.mjs
+          node tests/check-d1-phase46-unknown-result.mjs
+          node tests/check-d1-phase47-session-rebind.mjs
+          node tests/check-d1-phase48-manual-audit-offline.mjs
+          python3 tests/check-d1-phase39-setup-sqlite.py
+      - name: Preserve 47 GAS_ONLY, ledger confirmation order, withdrawal and schedule safety
+        run: |
+          node tests/check-d1-phase38-route-contract.cjs
+          node tests/check-stage-ledger-confirm-order-v1651.cjs
+          node tests/check-stage-withdraw-rejoin-v1653.cjs
+          python3 tests/check-d1-phase91-auto-publish-ledger-offline.py
