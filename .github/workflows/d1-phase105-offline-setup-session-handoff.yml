@@ -1,0 +1,50 @@
+name: D1 Phase105 initial setup reauth and audit handoff offline CI
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'tests/check-d1-phase105-reauth-setup-handoff-offline.mjs'
+      - '.github/workflows/d1-phase105-offline-setup-session-handoff.yml'
+      - 'docs/D1_PHASE105_SETUP_REAUTH_UNKNOWN_RESULT_PREFLIGHT.md'
+  push:
+    branches: [main]
+    paths:
+      - 'tests/check-d1-phase105-reauth-setup-handoff-offline.mjs'
+      - '.github/workflows/d1-phase105-offline-setup-session-handoff.yml'
+permissions:
+  contents: read
+jobs:
+  offline-reauth-handoff:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Phase105 bootstrap-admin and opening unknown-result reauthentication
+        run: |
+          node --check tests/check-d1-phase105-reauth-setup-handoff-offline.mjs
+          node tests/check-d1-phase105-reauth-setup-handoff-offline.mjs
+      - name: Phase101-104 isolated UI/BFF and Phase44/45 security regressions
+        run: |
+          node tests/check-d1-phase101-first-run-screen-offline.mjs
+          node tests/check-d1-phase102-postcommit-readonly-reconciliation.mjs
+          node tests/check-d1-phase103-setup-status-readonly-offline.mjs
+          node tests/check-d1-phase104-same-origin-setup-bff-offline.mjs
+          node tests/check-d1-phase44-oidc-nonce-session.mjs
+          node tests/check-d1-phase45-same-origin.mjs
+      - name: Setup API, operation result, server registry and manual audit
+        run: |
+          node tests/check-d1-phase39-setup-api.mjs
+          node tests/check-d1-phase41-result-lookup.mjs
+          node tests/check-d1-phase46-unknown-result.mjs
+          node tests/check-d1-phase47-session-rebind.mjs
+          node tests/check-d1-phase48-manual-audit-offline.mjs
+          python3 tests/check-d1-phase39-setup-sqlite.py
+      - name: Keep 47 GAS_ONLY and ledger/withdrawal/25th safety regressions
+        run: |
+          node tests/check-d1-phase38-route-contract.cjs
+          node tests/check-stage-ledger-confirm-order-v1651.cjs
+          node tests/check-stage-withdraw-rejoin-v1653.cjs
+          python3 tests/check-d1-phase91-auto-publish-ledger-offline.py
