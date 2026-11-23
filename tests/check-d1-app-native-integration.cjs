@@ -74,6 +74,19 @@ const path=require('node:path');
  assert.match(runner,/GITHUB_EVENT_NAME==='workflow_dispatch'/);
  assert.match(runner,/DATABASE_NOT_FRESH/);
  assert.match(runner,/DATABASE_NAME_UUID_MISMATCH/);
+ for(const code of [
+   'CRON_NOT_PROVEN_EMPTY','SECRETS_NOT_PROVEN_EMPTY',
+   'CUSTOM_DOMAINS_NOT_PROVEN_EMPTY','ROUTES_NOT_PROVEN_EMPTY',
+   'ROUTES_NOT_VERIFIABLE'
+ ])assert.ok(runner.includes(code),'fail-closed check: '+code);
+ assert.ok(runner.includes("stop(stage+'_READ_UNAVAILABLE')"),
+  'all Cloudflare GET failures must halt before mutating');
+ for(const label of ["'CRON'","'SECRETS'","'CUSTOM_DOMAINS'","'ROUTES'"])
+  assert.ok(runner.includes(label),'GET failure stage: '+label);
+ const surface=runner.indexOf('await assertFreshWorkerSurface(account,workerToken)');
+ const sqlWrite=runner.indexOf('for(const file of files)wrangler(');
+ assert.ok(surface>0&&sqlWrite>surface,
+  'read-only 4-point guard MUST run before the first SQL write');
  assert.doesNotMatch(runner,/wrangler.*d1 delete|time-travel restore|wrangler.*routes/i);
  const wf=fs.readFileSync(path.join(
   __dirname,'../.github/workflows/d1-app-native-integration.yml'),'utf8');
