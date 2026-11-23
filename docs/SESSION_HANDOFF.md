@@ -1873,6 +1873,12 @@
 - **CI/実証前の区別**：第99PR CI/Cloudflare独立Worker不在証拠/バックアップ復元/新D1削除はこの節を保存する時点で**未実施**。前工程の真正Cron/native成功は確定事実だがD1後片付けを成功と呼ばない。新Workerが削除済みと確定するまではユーザーにToken失効/Secret消去を求めない。確認後だけ新Scoped Tokenを失効し、GitHub `d1-staging` の新Secret `D1_PHASE95_SCOPED_WORKER_ADMIN_TOKEN` と新Variable `D1_PHASE95_PREFLIGHT_ENABLED` だけを除去するよう本人に案内（既存Secretは変更禁止）。
 - **守る仕様**：旧Sheets/Form→D1移行0、47 APIすべてGAS_ONLY、元2実D1/業務Worker/GAS/LINE/LIFF/実管理者・残高/元Secrets/本番変更0、保護PR #42/#96/#100/#102、Issues #219/#227/#419/#426維持。実Cronの25日JST月次発火は行っておらず、一時毎分Cronでの架空業務試験。
 
+## 268. 第99 Cloudflare Worker公開HTTP404実証と不在条件修正（2026/11/23）
+
+- **Phase99 PR #434** はoffline/仕様/継続性3/3 successで main e1646f82ba1718ee50e765898806a2f00f2719e5 へ統合。[main実診断 #45090442068](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45090442068) は元2D1 READ ONLY不変・新SYN D1に残る真正Cron/native8way CAS勝者1/audit rollback一意の成功を継続確認。公開Workerの実測は **限定Individual Workers Admin Token GET403、別D1 stage Token GET403、公開 `workers.dev` HTTPS GET HTTP404かつworker専用マーカー不在**。この観測は先行DELETE成功応答と整合するが、403単独で削除不在を証明しない。
+- **原因と対処**：初回Phase99の厳格過多な条件は公開HTTP404にもCloudflare1022本文を要求したため、安全停止して**新D1は未削除**。Cloudflare公開HTTP404自体は実測の独立証拠。新branch `fix/d1-phase99-independent-public-404-probe-20261123` に公開HTTP404＋旧専用マーカーなしを認める変更。ただし2回の独立GETが一致、限定Token GETが固定Workerを表示しない、旧workerが発信していた503/専用マーカーがないことも要求。未知ステータス・public503・再検査不一致はNo-Goで後片付け禁止。
+- **後続の作業状態**：PR CI→mainへ修正版統合→新D1 `zenryoku-smash-p96-45088542595-native` の独立restore/全SYN行比較と新restoreD1を含む2件DELETE、元2D1不変を本当のCloudflare APIで確定してからGitHubに保存。**第98真正Cron/native成功は確定済みでも、D1 backup/restore/削除は未完了**であり、Token失効や新Secret削除はまだユーザーに求めない。元2実D1・GAS/LINE/既存Secrets/本番不変更、旧Sheets移行0、47 API GAS_ONLY、保護PR #42/#96/#100/#102、Issue #219/#227/#419/#426維持。
+
 ## 258. 【第93工程・オフラインCI成功／main実接続前】REST D1/新Worker権限を分離（2026/11/23）
 
 - **ユーザー限定承認**：[Issue #419](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/419)、新規独立・破棄可能Worker/D1に限定した架空データのCron・排他・監査原子性・backup/restore/cleanup実接続。元2実D1/業務Worker/GAS/Google Drive/LINE/LIFF・実会員/管理者/初期残高/Secrets/本番不変更、旧Sheets/Form移送0、47 API GAS_ONLY。
