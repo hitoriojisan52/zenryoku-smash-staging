@@ -8,7 +8,7 @@
 - 原子的な順序：**preflight SQL条件 → state CAS → 1件確認CHECK → v2 commitment → 1件確認 → audit → 1件確認 → （初期adminのみ）grant CAS → 1件確認 → 旧session失効CAS → 1件確認 → 新session追加 → 1件確認 → post-state SQL条件**。全段階は一つのSQLite `BEGIN IMMEDIATE`でのみ実行する。
 - `UPDATE ... WHERE`が0件でもSQL本体は成功するため、直後に`INSERT INTO p119_barriers(..., changes())`を置く。`CHECK(changed=1)`違反で**SQLエラーとして全トランザクションrollback**する構成。INSERTの`RAISE(IGNORE)`で0件になっても同様。間にログや他のDMLを挟むと`changes()`意味が変わるため、SQL配列の分割や順序変更は禁止。これはD1向け**設計仮説**であり、native D1 APIでの実証ではない。
 - 第0段階は単一bootstrap grant/current sessionを同じSQL snapshotで確認し、v2署名メタデータ/監査とadmin昇格・旧sessionのrevoke・新sessionをまとめる。第1段階（opening）はadmin role/sessionを条件付き検査し、前adminのopId+MAC値と監査を比較したうえでv2次署名証跡を登録する。**この架空batch planは実際のopening日付/金額・会計残高を記録しない**。初期残高API完成を意味しない。
-- [専用回帰](../tests/check-d1-phase119-v2-batch-auth-offline.py)はp116/p117現行架空schemaを使用、段階ごとの全fault rollback、triggerで生じる0件DML、偽session/期限/role/過去MAC、不正入力と余計な字段、再POST拒否、p117元opId READ ONLY、8同時書込1件成功、p116 v2 History MAC検証と原名の不保存を確認する。
+- [専用回帰](../tests/check-d1-phase119-v2-batch-auth-offline.py)はp116/p117現行架空schemaにp119検証テーブルのみを加えて、全fault rollback、triggerの0件DML、偽session/期限/role/過去MAC、不正入力、再POST拒否、元opId READ ONLY、8同時書込1件成功、p116 v2全履歴MACと原名の不保存を確認する。**既存Phase117 READ ONLY照合器は未知テーブルを安全拒否する厳密な5表許可方式のため、本p119の6表DBは従来のPhase117 readerでは明示的にmanual_reviewになる。従来readerの安全制限は変更せず、p119専用の架空READ ONLY検査で6表と全バリア証拠の存在・元入力HMACを確認**する。これは真正サーバー再認証の代替ではなく、Phase120以降のネイティブ読取統合は未解決。
 
 ## Native接続に向けた重大No-Go（本工程では未解決）
 
