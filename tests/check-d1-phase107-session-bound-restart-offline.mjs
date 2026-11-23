@@ -70,7 +70,7 @@ async function fixture(stage=1,opts={}){
     const token=opts.currentToken||S;
     const row=records.get(token);
     if(opts.authorize)return opts.authorize({subject,setupState,row});
-    return {allowed:true,role:setupState==='uninitialized'?'bootstrap':'admin',
+    return {allowed:subject===A,role:setupState==='uninitialized'?'bootstrap':'admin',
       actorKey:own(subject),epoch:row.roleEpoch};
   };
   const bff=createPhase104OfflineSetupStatusBff({
