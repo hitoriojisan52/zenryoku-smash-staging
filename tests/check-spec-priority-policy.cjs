@@ -91,7 +91,7 @@ ok(read('cloudflare-worker/README.md').includes('2026/11/19 実反映確認済�
 ok(read('gas-staging/README.md').includes('2026/11/19 現在の補足'),
  'GAS-specific README flags old initialization directions as history');
 const delivery=read('docs/FEATURE_DELIVERY_PLAN.md');
-for(const term of ['第1〜124工程','GAS_ONLY','旧Sheets','Phase95','#42/#96/#100/#102','実機','日程']) {
+for(const term of ['第1〜124工程','GAS_ONLY','旧Sheets','第95〜99','#42/#96/#100/#102','実機','日程']) {
  ok(delivery.includes(term),'feature-first plan preserves '+term);
 }
 ok(read('docs/ACTIVE_TASK.md').length < 10000,
