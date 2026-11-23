@@ -1,0 +1,59 @@
+name: D1 Phase109 OFFLINE SQLite atomic setup writer
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'd1-staging/phase109/**'
+      - 'tests/check-d1-phase109-atomic-writer-sqlite.py'
+      - '.github/workflows/d1-phase109-offline-atomic-setup-writer.yml'
+      - 'docs/D1_PHASE109_ATOMIC_SETUP_WRITER_OFFLINE_PREFLIGHT.md'
+  push:
+    branches: [main]
+    paths:
+      - 'd1-staging/phase109/**'
+      - 'tests/check-d1-phase109-atomic-writer-sqlite.py'
+      - '.github/workflows/d1-phase109-offline-atomic-setup-writer.yml'
+permissions:
+  contents: read
+jobs:
+  phase109-offline-sqlite-atomic-writer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Phase109 isolated atomic bootstrap/admin, opening, replay, 8-writer race
+        run: |
+          python3 -m py_compile d1-staging/phase109/atomic-setup-writer-offline.py
+          python3 -m py_compile tests/check-d1-phase109-atomic-writer-sqlite.py
+          python3 tests/check-d1-phase109-atomic-writer-sqlite.py
+      - name: Phase108 isolated SQL snapshot, session/registry continuity
+        run: |
+          python3 tests/check-d1-phase108-snapshot-sqlite.py
+          node tests/check-d1-phase107-session-bound-restart-offline.mjs
+          node tests/check-d1-phase106-restart-audit-interlock-offline.mjs
+      - name: Preserve Phase101-105 first-run UI and credential boundaries
+        run: |
+          node tests/check-d1-phase101-first-run-screen-offline.mjs
+          node tests/check-d1-phase102-postcommit-readonly-reconciliation.mjs
+          node tests/check-d1-phase103-setup-status-readonly-offline.mjs
+          node tests/check-d1-phase104-same-origin-setup-bff-offline.mjs
+          node tests/check-d1-phase105-reauth-setup-handoff-offline.mjs
+      - name: Original setup and status audit contracts, BFF, SQL and manual review
+        run: |
+          node tests/check-d1-phase39-setup-api.mjs
+          node tests/check-d1-phase41-result-lookup.mjs
+          node tests/check-d1-phase44-oidc-nonce-session.mjs
+          node tests/check-d1-phase45-same-origin.mjs
+          node tests/check-d1-phase46-unknown-result.mjs
+          node tests/check-d1-phase47-session-rebind.mjs
+          node tests/check-d1-phase48-manual-audit-offline.mjs
+          python3 tests/check-d1-phase39-setup-sqlite.py
+      - name: Protect 47 GAS_ONLY, legacy ledger, withdrawal and JST25 invariants
+        run: |
+          node tests/check-d1-phase38-route-contract.cjs
+          node tests/check-stage-ledger-confirm-order-v1651.cjs
+          node tests/check-stage-withdraw-rejoin-v1653.cjs
+          python3 tests/check-d1-phase91-auto-publish-ledger-offline.py
