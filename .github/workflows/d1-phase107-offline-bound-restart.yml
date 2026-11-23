@@ -1,0 +1,55 @@
+name: D1 Phase107 session-bound restart audit OFFLINE only
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'd1-staging/phase107/**'
+      - 'tests/check-d1-phase107-session-bound-restart-offline.mjs'
+      - '.github/workflows/d1-phase107-offline-bound-restart.yml'
+      - 'docs/D1_PHASE107_SESSION_BOUND_RESTART_PREFLIGHT.md'
+  push:
+    branches: [main]
+    paths:
+      - 'd1-staging/phase107/**'
+      - 'tests/check-d1-phase107-session-bound-restart-offline.mjs'
+      - '.github/workflows/d1-phase107-offline-bound-restart.yml'
+permissions:
+  contents: read
+jobs:
+  phase107-offline-bound-session:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: New session-bound restart status/registry actor and role checks
+        run: |
+          node --check d1-staging/phase107/session-bound-restart-review-offline.mjs
+          node --check tests/check-d1-phase107-session-bound-restart-offline.mjs
+          node tests/check-d1-phase107-session-bound-restart-offline.mjs
+      - name: Prior 101-106 initial-setup, same-origin and browser restart regressions
+        run: |
+          node tests/check-d1-phase101-first-run-screen-offline.mjs
+          node tests/check-d1-phase102-postcommit-readonly-reconciliation.mjs
+          node tests/check-d1-phase103-setup-status-readonly-offline.mjs
+          node tests/check-d1-phase104-same-origin-setup-bff-offline.mjs
+          node tests/check-d1-phase105-reauth-setup-handoff-offline.mjs
+          node tests/check-d1-phase106-restart-audit-interlock-offline.mjs
+      - name: Auth, original operation and manual review safety
+        run: |
+          node tests/check-d1-phase44-oidc-nonce-session.mjs
+          node tests/check-d1-phase45-same-origin.mjs
+          node tests/check-d1-phase39-setup-api.mjs
+          node tests/check-d1-phase41-result-lookup.mjs
+          node tests/check-d1-phase46-unknown-result.mjs
+          node tests/check-d1-phase47-session-rebind.mjs
+          node tests/check-d1-phase48-manual-audit-offline.mjs
+          python3 tests/check-d1-phase39-setup-sqlite.py
+      - name: No 47-API GAS cutover, cash reorder, withdrawal or JST25 regression
+        run: |
+          node tests/check-d1-phase38-route-contract.cjs
+          node tests/check-stage-ledger-confirm-order-v1651.cjs
+          node tests/check-stage-withdraw-rejoin-v1653.cjs
+          python3 tests/check-d1-phase91-auto-publish-ledger-offline.py
