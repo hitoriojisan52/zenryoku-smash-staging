@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 import json
+import hmac
 import sqlite3
 import tempfile
 
@@ -180,6 +181,107 @@ def read_result(path, operation, opid, payload, *, old=False):
     )
 
 
+def p119_overlay_readonly(path, operation, opid, payload, *, old=False):
+    """Synthetic READ ONLY view of the EXACT six-table Phase119 overlay.
+
+    Existing Phase117's strict five-table allowlist MUST remain unchanged.
+    This is not a production or fully authenticated reauth implementation.
+    """
+    c = sqlite3.connect(Path(path).resolve().as_uri()+"?mode=ro",
+                        uri=True, isolation_level=None)
+    c.row_factory = sqlite3.Row
+    c.execute("PRAGMA query_only=ON")
+    try:
+        c.execute("BEGIN")
+        tables = {r["name"] for r in c.execute(
+            "SELECT name FROM sqlite_master WHERE type='table'"
+        )}
+        if tables != set(TABLES) or (
+            c.execute("PRAGMA quick_check").fetchone()[0] != "ok"
+        ) or c.execute("PRAGMA foreign_key_check").fetchone():
+            return dict(reader.DENIED)
+        state = base.history_check(c,rings(1),SUBJECT,ACTOR)
+        stage = 0 if operation == "setup.admin" else 1
+        if base._validate(operation,opid,payload) != stage or (
+            state["generation"] < stage+1
+        ):
+            return dict(reader.DENIED)
+        grants = c.execute("SELECT * FROM p117_auth_grants").fetchall()
+        sessions = c.execute("SELECT * FROM p117_auth_sessions").fetchall()
+        requested = S0 if old else S1
+        expected_browser = B0 if old else B1
+        expected_csrf = C0 if old else C1
+        expected_epoch = E0 if old else E1
+        if len(grants) != 1 or grants[0]["role"] != "admin" or (
+            grants[0]["subject_hash"] != SUBJECT or grants[0]["actor_key"] != ACTOR
+            or grants[0]["active"] != 1 or grants[0]["role_epoch"] != E1
+        ) or len(sessions) != 2 or sum(
+            s["revoked_at"] is None for s in sessions
+        ) != 1:
+            return dict(reader.DENIED)
+        current = [s for s in sessions if s["session_hash"] == requested]
+        if len(current) != 1 or current[0]["revoked_at"] is not None or (
+            current[0]["browser_hash"] != expected_browser or
+            current[0]["csrf_hash"] != expected_csrf or
+            current[0]["subject_hash"] != SUBJECT or
+            current[0]["actor_key"] != ACTOR or
+            current[0]["expires_at"] <= 1000 or expected_epoch != E1
+        ):
+            return dict(reader.DENIED)
+        proof = reader.reauth_fixture_proof(
+            REAUTH, session_hash=requested,browser_hash=expected_browser,
+            csrf_hash=expected_csrf,subject=SUBJECT,actor=ACTOR,
+            role_epoch=expected_epoch,issued_at=1000
+        )
+        live_proof = reader.reauth_fixture_proof(
+            REAUTH,session_hash=current[0]["session_hash"],
+            browser_hash=current[0]["browser_hash"],
+            csrf_hash=current[0]["csrf_hash"],subject=SUBJECT,actor=ACTOR,
+            role_epoch=grants[0]["role_epoch"],issued_at=1000
+        )
+        if not hmac.compare_digest(proof,live_proof):
+            return dict(reader.DENIED)
+        record = c.execute(
+            "SELECT * FROM p116_commitments WHERE operation_id=?", (opid,)
+        ).fetchone()
+        audit = c.execute(
+            "SELECT result FROM p116_audit WHERE operation_id=?", (opid,)
+        ).fetchone()
+        if record is None or audit is None or audit["result"]!="committed" or (
+            record["operation"] != operation or
+            record["expected_generation"] != stage or
+            record["subject_hash"] != SUBJECT or record["actor_key"] != ACTOR
+        ):
+            return dict(reader.DENIED)
+        _, key = base._ring(rings(1)["commitment"],
+                            kid=record["commitment_key_id"])
+        expected = base.sign(key,[
+            base.VERSION,"payload-commitment",operation,opid,stage,payload
+        ])
+        if not hmac.compare_digest(expected,record["commitment_mac"]):
+            return dict(reader.DENIED)
+        actual = {r["step"] for r in c.execute(
+            "SELECT step FROM p119_barriers WHERE operation_id=? "
+            "AND changed=1", (opid,)
+        )}
+        required = {"preflight","final"}
+        for tag in (("state","commitment","audit","grant",
+                     "revoke_session","new_session") if stage==0 else
+                    ("state","commitment","audit")):
+            required.update((tag,"barrier_"+tag))
+        if actual != required or c.execute(
+            "SELECT COUNT(*) FROM p119_barriers WHERE operation_id=?",
+            (opid,)
+        ).fetchone()[0] != len(required):
+            return dict(reader.DENIED)
+        c.rollback()
+        return dict(reader.COMMITTED)
+    except (sqlite3.Error, base.NoGo, ValueError, KeyError, TypeError):
+        return dict(reader.DENIED)
+    finally:
+        c.close()
+
+
 def rejected_plan(c):
     try:
         maker.build_plan(c)
@@ -269,8 +371,10 @@ with tempfile.TemporaryDirectory(prefix="SYN-p116-p119-") as tmp:
     assert sessions[S0][6]==1000 and sessions[S1][6] is None
     assert not execute(path,admin)  # Never replay POST after lost response.
     assert snap(path)==committed_admin
-    assert read_result(path,"setup.admin",O0,ADMIN,old=True)==reader.DENIED
-    assert read_result(path,"setup.admin",O0,ADMIN)==reader.COMMITTED
+    # Existing Phase117 must fail-closed on the new six-table schema.
+    assert read_result(path,"setup.admin",O0,ADMIN)==reader.DENIED
+    assert p119_overlay_readonly(path,"setup.admin",O0,ADMIN,old=True)==reader.DENIED
+    assert p119_overlay_readonly(path,"setup.admin",O0,ADMIN)==reader.COMMITTED
     assert ADMIN["displayName"] not in json.dumps(committed_admin,ensure_ascii=False)
     assert ADMIN["nameKana"] not in json.dumps(committed_admin,ensure_ascii=False)
 
@@ -299,8 +403,9 @@ with tempfile.TemporaryDirectory(prefix="SYN-p116-p119-") as tmp:
     assert len(committed_opening[1])==len(committed_opening[2])==2
     assert len(committed_opening[4])==2
     assert not execute(path,opening)
-    assert read_result(path,"setup.opening",O1,OPENING)==reader.COMMITTED
-    assert read_result(path,"setup.admin",O0,ADMIN)==reader.COMMITTED
+    assert read_result(path,"setup.opening",O1,OPENING)==reader.DENIED
+    assert p119_overlay_readonly(path,"setup.opening",O1,OPENING)==reader.COMMITTED
+    assert p119_overlay_readonly(path,"setup.admin",O0,ADMIN)==reader.COMMITTED
     assert snap(path)==committed_opening
 
 # CAS race: all workers must use one db file, BEGIN IMMEDIATE and distinct IDs.
