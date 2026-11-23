@@ -20,6 +20,7 @@ const SCHEDULE_SQL = `SELECT practice_id, practice_date, place, start_time, end_
        enabled, remark, version
 FROM practices
 WHERE practice_date >= ?
+  AND EXISTS (SELECT 1 FROM members WHERE line_user_id = ? AND active = 1)
 ORDER BY practice_date ASC, start_time ASC, practice_id ASC`;
 const lineSub = value => typeof value === 'string' && /^U[0-9a-f]{32}$/i.test(value);
 const dateOk = value => {
@@ -73,7 +74,9 @@ export async function readAppNativeScheduleList({db, verifiedLineSubject, now = 
     const member = await db.prepare(MEMBER_SQL).bind(verifiedLineSubject).first();
     if (!member || typeof member.member_id !== 'string' || !member.member_id)
       deny('schedule_read_forbidden');
-    const result = await db.prepare(SCHEDULE_SQL).bind(today).all();
+    // Recheck current membership in the SELECT itself: a revocation between
+    // the initial member read and schedule query must not disclose rows.
+    const result = await db.prepare(SCHEDULE_SQL).bind(today, verifiedLineSubject).all();
     if (!result || result.success !== true || !Array.isArray(result.results))
       deny('schedule_read_unavailable');
     const ids = new Set(), dates = new Set();

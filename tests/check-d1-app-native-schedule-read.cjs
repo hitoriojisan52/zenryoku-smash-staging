@@ -38,7 +38,7 @@ const path = require('node:path');
   assert.match(a.calls[1].sql,/FROM practices/);
   assert.match(a.calls[1].sql,/practice_date >= \?/);
   assert.doesNotMatch(a.calls[1].sql,/enabled\s*=\s*1/);
-  assert.deepEqual(a.calls[1].params,['2026-11-24']);
+  assert.deepEqual(a.calls[1].params,['2026-11-24',USER]);
   const expectCode = async (args, code) =>
     assert.rejects(readAppNativeScheduleList(args),e=>
       e instanceof AppNativeScheduleReadError && e.code===code &&
