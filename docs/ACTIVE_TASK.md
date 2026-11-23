@@ -1,3 +1,9 @@
+## 【第118工程統合後の内部安全修正・PR #494 CI再検証中】2026/11/23
+
+- **基準/変更対象**：第118の架空実装[PR #492](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/492)は検証main `f0f1ef6537a90f5c177b25e386ba093241782f37`へ統合済み。今回の[PR #494](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/494)、branch `fix/d1-phase118-atomic-private-hook-pair-20261123`は、元第116 Python Writerのデフォルト動作（`_preflight=None` / `_before_commit=None`）を保ち、架空認証フックを使う場合は**両方のcallableが対で渡された時だけ**許可。片方のみ・片方非callableはDBを開く前に拒否し、既存第118単一SQLite transactionの権限/セッション/監査整合を保護。
+- **テストとCIの正確な状態**：第118専用回帰へフック不完全3異常系とDB内容不変を追加。最初のPR CIの`phase118-local-atomic-only`は、直接ロードした旧Writerと第118 adapterが異なるPython moduleの`NoGo`型を持つためテスト例外捕捉でfailure、`continuity`は本PRの作業記録不足でfailureを確認。例外を2型とも捕捉するよう修正し、本記録を同一PRに追加。**修正後CI・main統合・実機/実Cloudflare D1/LINE/本番は現時点未確認**。次はPR #494 全CI合格を確認してから安全な場合のみmainへ統合。
+- **維持した承認境界**：旧Sheets/Form→D1移送0/禁止、現47 API全GAS_ONLY、元2実D1・既存業務Worker/GAS/LINE/LIFF/Secrets/実管理者・初期残高・本番不変更。真正OIDC/Cookie/CSRF・native D1 transaction・実本人/実機は別の事前承認。退役Phase95〜99実Cloudflare workflow再起動禁止。保護PR #42/#96/#100/#102、親Issue #219/#227/#419未完維持。ユーザーに必要な操作はなし。
+
 ## 【第118工程・v2管理者昇格/セッション失効/audit seal同一SQLite transaction／PR CI前】2026/11/23
 
 - **基準**：検証main `d25487e7dacb976b203ad58788376db83c408784`、第117実装[PR #487](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/487)と最終引継ぎ[#490](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/490)・§305、[Issue #485](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/485)は架空範囲のみclosed。新[Issue #491](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/491)、branch `feat/d1-phase118-offline-atomic-auth-seal-20261123`。
