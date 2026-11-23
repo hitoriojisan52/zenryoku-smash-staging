@@ -7,11 +7,6 @@ on:
       - 'tests/check-d1-phase98-cleanup-offline.mjs'
       - '.github/workflows/d1-phase98-resume-and-cleanup.yml'
       - 'docs/D1_PHASE98_NATIVE_CRON_CLEANUP_RESULTS.md'
-  push:
-    branches: [main]
-    paths:
-      - 'scripts/d1-phase98-observe-and-cleanup.cjs'
-      - '.github/workflows/d1-phase98-resume-and-cleanup.yml'
 permissions:
   contents: read
 concurrency:
@@ -39,7 +34,8 @@ jobs:
           python3 tests/check-d1-phase91-auto-publish-ledger-offline.py
   phase98-live-once:
     needs: phase98-offline
-    if: github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    # Phase100: completed synthetic fixture retired; Cloudflare live jobs require a new scoped approval/workflow.
+    if: ${{ false }}
     runs-on: ubuntu-latest
     timeout-minutes: 35
     environment: d1-staging

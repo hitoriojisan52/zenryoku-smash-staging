@@ -60,7 +60,10 @@ selfTest();
  const workflow=fs.readFileSync(path.join(ROOT,'.github/workflows/d1-phase95-individual-admin-gate.yml'),'utf8');
  assert(workflow.includes('D1_PHASE95_SCOPED_WORKER_ADMIN_TOKEN'));
  assert(workflow.includes('D1_PHASE95_PREFLIGHT_ENABLED'));
- assert(workflow.includes("github.event_name == 'push'"));
+ // Phase100 retired this completed Worker: PR-only offline runs and unconditional live skip.
+ assert(!/^  push:/m.test(workflow));
+ assert(workflow.includes('    if: ${{ false }}'));
+ assert(!workflow.includes("github.event_name == 'push'"));
  assert(!workflow.includes('wrangler deploy'));
  assert(!workflow.includes('D1_PHASE93_NEW_WORKER_ADMIN_TOKEN'));
  assert(!workflow.includes('D1_PHASE45_SCOPED_WORKER_TOKEN'));

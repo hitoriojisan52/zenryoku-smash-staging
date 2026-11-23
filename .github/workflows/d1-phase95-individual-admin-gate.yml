@@ -8,12 +8,6 @@ on:
       - 'tests/check-d1-phase95-*'
       - '.github/workflows/d1-phase95-individual-admin-gate.yml'
       - 'docs/D1_PHASE95_PRECREATED_WORKER_A_SETUP.md'
-  push:
-    branches: [main]
-    paths:
-      - 'scripts/d1-phase95-precreated-worker-readonly.cjs'
-      - 'tests/check-d1-phase95-*'
-      - '.github/workflows/d1-phase95-individual-admin-gate.yml'
 permissions:
   contents: read
 concurrency:
@@ -42,7 +36,8 @@ jobs:
           python3 tests/check-d1-phase91-auto-publish-ledger-offline.py
   new-worker-readonly-cloudflare:
     needs: offline-preflight
-    if: github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    # Phase100: completed synthetic fixture retired; Cloudflare live jobs require a new scoped approval/workflow.
+    if: ${{ false }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: d1-staging

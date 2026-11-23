@@ -7,11 +7,6 @@ on:
       - 'tests/check-d1-phase99-postdelete-offline.mjs'
       - '.github/workflows/d1-phase99-postdelete-recovery.yml'
       - 'docs/D1_PHASE99_WORKER_DELETE_PROOF_AND_D1_CLEANUP.md'
-  push:
-    branches: [main]
-    paths:
-      - 'scripts/d1-phase99-postdelete-proof-and-d1-cleanup.cjs'
-      - '.github/workflows/d1-phase99-postdelete-recovery.yml'
 permissions:
   contents: read
 concurrency:
@@ -38,7 +33,8 @@ jobs:
           python3 tests/check-d1-phase91-auto-publish-ledger-offline.py
   phase99-real-postdelete-backup-restore:
     needs: phase99-offline
-    if: github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    # Phase100: completed synthetic fixture retired; Cloudflare live jobs require a new scoped approval/workflow.
+    if: ${{ false }}
     runs-on: ubuntu-latest
     timeout-minutes: 23
     environment: d1-staging
