@@ -1,3 +1,10 @@
+## 【第112工程作業中・鍵世代/再認証/監査sealの完全架空READ ONLY候補・PR CI前】2026/11/23
+
+- **基準/追跡**：最新main `2fed2586badf8b2734ba6357bc34ca39d20ba5bd`、Phase110/111 PR #468/#470・証跡PR #471と引継ぎ§295。[Issue #472](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/472)、branch `feat/d1-phase112-offline-key-epoch-audit-seal-20261123`。保護未統合PR #42/#96/#100/#102、親Issues #219/#227/#419 open維持。
+- **保存した架空ソース**：[未適用p112_ receipt-key/監査sealメタデータ](../d1-staging/phase112/isolated-key-seal-overlay.sql)、[SQLite READ ONLY鍵世代・再認証監査器](../d1-staging/phase112/key-epoch-restart-readonly-offline.py)、[ローテーション/失効/改ざん/CSRF/ロール異常系](../tests/check-d1-phase112-key-epoch-readonly.py)、[専用GitHub-only CI](../.github/workflows/d1-phase112-offline-key-epoch.yml)、[設計No-Go](D1_PHASE112_KEY_EPOCH_REAUTH_AUDIT_PREFLIGHT.md)。旧Phase109/111の単一HMAC鍵writerは異なる鍵世代を正しくreplayできず、**本phaseはそのwriterに新仕組みを統合しない**。鍵ID/receipt HMAC/actor/世代を独立監査sealで結合し、verify_only過去鍵のみ読取可能・revoked/未知鍵/監査異常はmanual_review。サーバー側架空再認証証拠をsession/CSRF/role epochと5分以内に束縛する。
+- **この時点での実測区分**：新規5ファイルをGitHub作業ブランチへ保存済み。**PR/CI/test成功/main統合/Pages/Worker Builds/実D1/LINE/端末/本番は未確認・未実施**。試験のp112_ sealは既存writerのcommit後に完全架空テストが別transactionで作成するため**本当の監査一括commitは未実証**。欠損sealは勝手にbackfillせず停止。次はPR CI/旧回帰→成功した場合のみ検証main統合→配信確認→引継ぎ最終記録。
+- **絶対保護**：旧Sheets/Form→D1移送0/禁止、47業務API全GAS_ONLY、元2実D1/既存業務Worker/GAS/LINE/LIFF/Secrets/実本人・管理者・opening日付/金額・本番不変更。実OIDC/Cookie/CSRF、native D1鍵束縛・CAS・backup/restore、真正25日Cron、実データ/本番は別承認。退役Phase95〜99 Cloudflare live fixture再起動禁止。追加ユーザー操作不要。
+
 ## 【最新確定：第110・111工程（架空再起動照合＋Writer監査破損防御）検証main・CI成功】2026/11/23
 
 - **GitHub正本**：[第110 PR #468](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/468) main `97969990377f36536f5ed6d5ac25caf816b4f61e`、[第111 PR #470](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/470) main `68bcda9a9657301317802f3dff007a36d7b91864` までsquash統合。架空工程の[Issue #467](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/467)と[#469](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/469)はclosed。**親Issues #219/#227/#419は実接続未完了のためopen**、保護PR #42/#96/#100/#102は未統合のまま。
