@@ -134,7 +134,9 @@ def attempt(path, stage, **changes):
 def rejected(fn):
     try:
         fn()
-    except writer.NoGo:
+    except (writer.NoGo, base.NoGo):
+        # Imported fixture modules may each own a distinct NoGo type. The
+        # direct legacy writer guard must also reject partial hook pairs.
         return
     raise AssertionError("unsafe synthetic write was permitted")
 
@@ -154,6 +156,20 @@ with tempfile.TemporaryDirectory(prefix="SYN-p116-p118-") as work:
     path = Path(work) / "SYN-p116.sqlite"
     fresh(path)
     baseline = snap(path)
+
+    # A single hook would bypass either auth validation or auth-state
+    # transition. Neither is a valid mode, while both None is Phase116 legacy.
+    for hook_override in (
+        {"_preflight": lambda *args: None},
+        {"_before_commit": lambda *args: None},
+        {"_preflight": lambda *args: None, "_before_commit": 1},
+    ):
+        rejected(lambda kw=hook_override: base.attempt(
+            path,operation="setup.admin",operation_id=OP_A,
+            payload=ADMIN,subject=SUBJECT,actor=ACTOR,rings=rings0(),
+            **kw
+        ))
+        assert snap(path) == baseline
 
     # Previous writer fault injection + new role/session atomic fault points.
     for fault in (
