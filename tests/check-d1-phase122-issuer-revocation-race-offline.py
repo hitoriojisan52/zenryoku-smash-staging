@@ -152,6 +152,52 @@ for label,sql,params in revoke_cases:
         verify_unconsumed(path)
     case(scenario)
 
+# After admin promotion the second-stage ticket also fails closed when
+# its current ADMIN grant/session is durably downgraded by an independent tx.
+for label,sql,args in (
+    ("admin-role-demoted","UPDATE p117_auth_grants SET role='bootstrap'",
+     ()),
+    ("admin-epoch-changed",
+     "UPDATE p117_auth_grants SET role_epoch='SYN_P122_NEW_ADMIN_EPOCH'",
+     ()),
+    ("admin-grant-disabled",
+     "UPDATE p117_auth_grants SET active=0",()),
+    ("admin-session-revoked",
+     "UPDATE p117_auth_sessions SET revoked_at=1100 "
+     "WHERE session_hash=?",(S1,)),
+    ("admin-session-csrf-changed",
+     "UPDATE p117_auth_sessions SET csrf_hash=? WHERE session_hash=?",
+     ("f"*64,S1)),
+    ("admin-session-browser-changed",
+     "UPDATE p117_auth_sessions SET browser_hash=? WHERE session_hash=?",
+     ("f"*64,S1)),
+):
+    with tempfile.TemporaryDirectory(prefix="SYN-p116-p122-") as root:
+        path=Path(root)/"SYN-p116.sqlite"
+        fresh(path)
+        issue(path)
+        assert write(path)["generation"]==1
+        issue(path,1)
+        direct_commit(path,sql,args)
+        state=snap(path)
+        assert pending(path,stage=1,context=trusted(1),
+                       token=older["T1"],ring=issuer_ring(1))==probe.DENIED,label
+        assert_denied(lambda:write(path,1))
+        assert read(path,1)==x.DENIED,label
+        assert snap(path)==state,label
+        c=base._db(path)
+        try:
+            assert c.execute("SELECT generation FROM p116_state").fetchone()[0]==1
+            assert c.execute(
+                "SELECT COUNT(*) FROM p116_commitments"
+            ).fetchone()[0]==1
+            assert c.execute(
+                "SELECT consumed_at FROM p121_issuer_tickets "
+                "WHERE operation_id=?",(older["O1"],)
+            ).fetchone()[0] is None
+        finally:
+            c.close()
+
 # New authority context cannot override persisted historical ticket binding.
 for label,field,value in (
     ("subject","subjectHash","f"*64),
