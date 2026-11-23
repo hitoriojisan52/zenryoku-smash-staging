@@ -1,0 +1,54 @@
+name: D1 Phase106 restart-after-unknown-result audit interlock OFFLINE only
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'd1-staging/phase106/**'
+      - 'tests/check-d1-phase106-restart-audit-interlock-offline.mjs'
+      - '.github/workflows/d1-phase106-offline-restart-audit-interlock.yml'
+      - 'docs/D1_PHASE106_OFFLINE_RESTART_AUDIT_INTERLOCK.md'
+  push:
+    branches: [main]
+    paths:
+      - 'd1-staging/phase106/**'
+      - 'tests/check-d1-phase106-restart-audit-interlock-offline.mjs'
+      - '.github/workflows/d1-phase106-offline-restart-audit-interlock.yml'
+permissions:
+  contents: read
+jobs:
+  phase106-offline-only:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Phase106 source syntax and browser restart fail-closed server audit
+        run: |
+          node --check d1-staging/phase106/restart-audit-interlock-offline.mjs
+          node --check tests/check-d1-phase106-restart-audit-interlock-offline.mjs
+          node tests/check-d1-phase106-restart-audit-interlock-offline.mjs
+      - name: Phase101-105 first-run UI, state, same-origin BFF, reauthentication
+        run: |
+          node tests/check-d1-phase101-first-run-screen-offline.mjs
+          node tests/check-d1-phase102-postcommit-readonly-reconciliation.mjs
+          node tests/check-d1-phase103-setup-status-readonly-offline.mjs
+          node tests/check-d1-phase104-same-origin-setup-bff-offline.mjs
+          node tests/check-d1-phase105-reauth-setup-handoff-offline.mjs
+      - name: OIDC BFF and operation lookup/manual review/first admin invariants
+        run: |
+          node tests/check-d1-phase44-oidc-nonce-session.mjs
+          node tests/check-d1-phase45-same-origin.mjs
+          node tests/check-d1-phase39-setup-api.mjs
+          node tests/check-d1-phase41-result-lookup.mjs
+          node tests/check-d1-phase46-unknown-result.mjs
+          node tests/check-d1-phase47-session-rebind.mjs
+          node tests/check-d1-phase48-manual-audit-offline.mjs
+          python3 tests/check-d1-phase39-setup-sqlite.py
+      - name: Protect 47 GAS_ONLY, ledger/order, membership withdrawal and 25th rule
+        run: |
+          node tests/check-d1-phase38-route-contract.cjs
+          node tests/check-stage-ledger-confirm-order-v1651.cjs
+          node tests/check-stage-withdraw-rejoin-v1653.cjs
+          python3 tests/check-d1-phase91-auto-publish-ledger-offline.py
