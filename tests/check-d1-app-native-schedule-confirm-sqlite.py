@@ -57,11 +57,14 @@ def native_batch(db, pid=ID, op=OP, ver=1, actor=ADMIN, sub=SUB, today=TODAY,
         "response":{"practiceId":pid,"action":"confirm","version":ver+1,"ledgerCreated":True}})
     db.execute("BEGIN IMMEDIATE")
     try:
-        a = db.execute(SQL["ledger"],(actor,op,actor,sub,pid,ver,today)).rowcount
+        db.execute(SQL["ledger"],(actor,op,actor,sub,pid,ver,today))
+        a = db.execute("SELECT changes()").fetchone()[0]
         if fail_after == 1: raise RuntimeError("synthetic interruption")
-        b = db.execute(SQL["practice"],(op,pid,ver,actor,sub,op)).rowcount
+        db.execute(SQL["practice"],(op,pid,ver,actor,sub,op))
+        b = db.execute("SELECT changes()").fetchone()[0]
         if fail_after == 2: raise RuntimeError("synthetic interruption")
-        c = db.execute(SQL["audit"],(op,actor,"2026-11-23T15:00:00Z",pid,data)).rowcount
+        db.execute(SQL["audit"],(op,actor,"2026-11-23T15:00:00Z",pid,data))
+        c = db.execute("SELECT changes()").fetchone()[0]
         if fail_after == 3: raise RuntimeError("synthetic interruption")
         db.commit()
         return a,b,c
@@ -82,7 +85,8 @@ def rejects_without_mutation(db, **kw):
 # Fully atomic, with a preceding confirmed expense; the publication is zero yen,
 # so existing finalized balance 800 remains unchanged.
 db = make_db(other=True)
-assert native_batch(db)==(1,1,1)
+result=native_batch(db)
+assert result==(1,1,1), result
 p = db.execute("SELECT enabled,version,confirm_operation_id FROM practices WHERE practice_id=?",(ID,)).fetchone()
 assert p==(1,2,OP), p
 l = db.execute("SELECT row_id,balance_yen,kind,status,publish_operation_id FROM ledger_rows WHERE practice_id=?",(ID,)).fetchone()
