@@ -35,3 +35,11 @@
 - [PRはoffline／mainだけ真正Cloudflare](../.github/workflows/d1-phase96-one-worker-native-cron.yml)
 
 **判定区分**：PR/offline CI、main Cron実発火、native batch/CAS/rollback、D1バックアップ復元、Worker/D1削除、GitHub Pages、既存業務Worker/GAS/LINE/実機/本番の各々を明確に分ける。全ての実証ログに先んじて合格・本番利用可能としない。
+
+## 2026/11/23 実検証初回の安全停止と一回限りの回収
+
+[Action #45087959176](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45087959176) は新Workerのread-only初期状態・元2D1 read-only比較・新SYN D1の作成/seedまで成功し、配備直前の**生バイトhash不一致**で停止。Worker script GETのmultipart応答には可変のboundaryが含まれる可能性があり、これはWorkerソース自体の変更を意味しない。ログだけでは真偽を確定できないので、次のmain runでは **MIME部分内容を保持して境界のみ正規化したhashの連続一致**を先に確認する。
+
+初回run-IDの新D1 `zenryoku-smash-p96-45087959176-native` は旧2 D1とは別の完全架空データ（SYN日程5、架空会計1、実会員/実残高なし）で、**未削除**。次のmain runでは新Workerが初期Hello World、bindings0、Cron0、Secrets0、正規化fingerprint一致、D1のUUID/名称と5件のID・監査/guard/race全て空、旧2D1の不変性を確認した場合に限って**この1件の架空D1だけを削除**する。途中で疑義があれば削除を止める。初期Workerは次の実native/Cron検証に使用するため保持する。再検証成功時は既定通りWorkerを先に削除し、そのrunの新D1×2を削除する。
+
+この変更は**安全な前提条件の追加**であって、ソース不一致を無視して更新・削除する方針ではない。第96工程の真のCron/CAS/backup/cleanupが成功したとは、後続の実証ログ確認前に報告しない。
