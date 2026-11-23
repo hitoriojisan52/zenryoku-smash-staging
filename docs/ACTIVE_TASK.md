@@ -1,3 +1,10 @@
+## 【第103工程実装中・初期設定READ ONLYの架空本人・現行権限契約／PR CI前】2026/11/23
+
+- **基準**：第102工程[PR #444](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/444) main `3018a27009e231681ba3c6c79fe9a4591fc9b24f`、最終証跡[PR #445](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/445) main `e43acbf0c6c62cfba812c7f6103d1e4981b560c6`。第102 main Phase102/101 CIとPages/Workers Builds成功、§277。
+- **作業ブランチとIssue**：`feat/d1-phase103-offline-authenticated-setup-state-20261123`、[Issue #446](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/446)。第101/102 UIの`readOnlyStatus`が無認証fixtureであるギャップを、[完全架空の認証・CSRF・READ ONLY状態モデル](../d1-staging/phase103/setup-status-readonly-offline.mjs)、[権限失効/世代競合/PII不出力/画面連結の回帰](../tests/check-d1-phase103-setup-status-readonly-offline.mjs)、[専用offline CI](../.github/workflows/d1-phase103-setup-state-readonly-offline.yml)、[安全仕様とNo-Go](D1_PHASE103_SETUP_STATUS_READONLY_PREFLIGHT.md)で検査。今回の契約は実BFF/Cookie/LINE/OIDC/D1ではない。
+- **チェックポイント時点**：コード・新テスト・CI定義/説明をGitHubブランチに保存済み。PR/CI成功/検証main統合/Pages/Workers Builds/実Cloudflare/実機は**未確認**。次はPhase103/102/101/39/41/46/47/48、47 GAS_ONLY・旧会計/退会/25日・schema/spec/continuityのCIを確認し、検証main統合と各環境結果を個別検証する。
+- **不変・残課題**：旧Sheets/Form移送0/禁止、47 API GAS_ONLY、元2実D1/業務Worker/GAS/LINE/LIFF/既存Secrets・実初期管理者・実opening日付/金額・本番不変更。第95～99の履歴Cloudflare実ジョブ再起動禁止。未統合PR #42/#96/#100/#102保護、Issues #219/#227/#419は承認待ち。実同一origin OIDC nonce/PKCE、HTTP Cookie/CSRF、native D1監査/排他/backup、真正25日JST Cron、本番は別承認。
+
 ## 【第102工程最終・初回設定の保存後READ ONLY世代巻戻り防止／PR統合・CI成功】2026/11/23
 
 - **統合**：[PR #444](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/444) の最終head `2a5cc0da7fd1b0d2a9bfe10f7ca5db1a99bd44e6`でPhase102/Phase101/schema/spec/continuity/retired-fixture **PR CI 6/6 successful**。main `3018a27009e231681ba3c6c79fe9a4591fc9b24f` にsquash統合。[Issue #443](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/443) closed。
