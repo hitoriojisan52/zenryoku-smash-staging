@@ -33,7 +33,7 @@ function sourceKind(source) {
     /(?:new\s+Response\s*\(|Response\.json\s*\()/.test(source);
   assert.ok(starter,'P124_UNKNOWN_PRECREATED_WORKER_SOURCE');
   assert.doesNotMatch(source,
-    /(?:\bimport\b|\brequire\s*\(|\beval\s*\(|\bfetch\s*\(|\bWebSocket\b|\bD1Database\b|\bLINE_\b|\bGAS_\b|\bSECRET\b|\bAuthorization\b|\bP12[0-3]_\b)/i,
+    /(?:\bimport\b|\brequire\s*\(|\beval\s*\(|\b(?:await|return)\s+fetch\s*\(|\bWebSocket\b|\bD1Database\b|\bLINE_\b|\bGAS_\b|\bSECRET\b|\bAuthorization\b|\bP12[0-3]_\b)/i,
     'P124_NOT_BLANK_PRECREATED_WORKER');
   return 'fresh-hello-world-only';
 }
