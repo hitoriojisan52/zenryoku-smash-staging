@@ -1,0 +1,49 @@
+name: D1 Phase103 authenticated setup status read-only offline CI
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'd1-staging/phase103/**'
+      - 'tests/check-d1-phase103-setup-status-readonly-offline.mjs'
+      - '.github/workflows/d1-phase103-setup-state-readonly-offline.yml'
+      - 'docs/D1_PHASE103_SETUP_STATUS_READONLY_PREFLIGHT.md'
+  push:
+    branches: [main]
+    paths:
+      - 'd1-staging/phase103/**'
+      - 'tests/check-d1-phase103-setup-status-readonly-offline.mjs'
+      - '.github/workflows/d1-phase103-setup-state-readonly-offline.yml'
+permissions:
+  contents: read
+jobs:
+  isolated-read-only-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Phase103 strict authenticated read-only setup state contract
+        run: |
+          node --check d1-staging/phase103/setup-status-readonly-offline.mjs
+          node --check tests/check-d1-phase103-setup-status-readonly-offline.mjs
+          node tests/check-d1-phase103-setup-status-readonly-offline.mjs
+      - name: Preserve Phase101 and Phase102 setup screen and read-only guards
+        run: |
+          node tests/check-d1-phase101-first-run-screen-offline.mjs
+          node tests/check-d1-phase102-postcommit-readonly-reconciliation.mjs
+      - name: Preserve Phase39/41/46/47/48 and app-native initialization audit
+        run: |
+          node tests/check-d1-phase39-setup-api.mjs
+          node tests/check-d1-phase41-result-lookup.mjs
+          node tests/check-d1-phase46-unknown-result.mjs
+          node tests/check-d1-phase47-session-rebind.mjs
+          node tests/check-d1-phase48-manual-audit-offline.mjs
+          python3 tests/check-d1-phase39-setup-sqlite.py
+      - name: Protect GAS_ONLY 47 API and current accounting withdrawal schedule
+        run: |
+          node tests/check-d1-phase38-route-contract.cjs
+          node tests/check-stage-ledger-confirm-order-v1651.cjs
+          node tests/check-stage-withdraw-rejoin-v1653.cjs
+          python3 tests/check-d1-phase91-auto-publish-ledger-offline.py
