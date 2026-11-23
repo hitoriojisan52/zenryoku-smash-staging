@@ -77,10 +77,12 @@ const path=require('node:path');
  for(const code of [
    'CRON_NOT_PROVEN_EMPTY','SECRETS_NOT_PROVEN_EMPTY',
    'CUSTOM_DOMAINS_NOT_PROVEN_EMPTY','ROUTES_NOT_PROVEN_EMPTY',
-   'ROUTES_NOT_VERIFIABLE','CRON_READ_UNAVAILABLE',
-   'SECRETS_READ_UNAVAILABLE','CUSTOM_DOMAINS_READ_UNAVAILABLE',
-   'ROUTES_READ_UNAVAILABLE'
+   'ROUTES_NOT_VERIFIABLE'
  ])assert.ok(runner.includes(code),'fail-closed check: '+code);
+ assert.ok(runner.includes("stop(stage+'_READ_UNAVAILABLE')"),
+  'all Cloudflare GET failures must halt before mutating');
+ for(const label of ["'CRON'","'SECRETS'","'CUSTOM_DOMAINS'","'ROUTES'"])
+  assert.ok(runner.includes(label),'GET failure stage: '+label);
  const surface=runner.indexOf('await assertFreshWorkerSurface(account,workerToken)');
  const sqlWrite=runner.indexOf('for(const file of files)wrangler(');
  assert.ok(surface>0&&sqlWrite>surface,
