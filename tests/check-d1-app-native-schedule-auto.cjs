@@ -26,19 +26,31 @@ const assert=require('node:assert/strict');
  assert.match(AUTO_AUDIT_SQL,/schedule.auto',NULL/);
  const key='synthetic-schedule-auto-hmac-key-123456789';
  let touched=0;
- const db={prepare(sql){
-  return {async first(){touched++;return sql.includes('SELECT generation')?
-    {generation:2}:null;},
-   bind(){return {async first(){touched++;return null;},
-    async all(){touched++;return {success:true,results:[
-      {practice_id:'PR-test000001',practice_date:'2026-11-24',version:1},
-      {practice_id:'PR-test000002',practice_date:'2026-11-25',version:1}
-    ]};}}};},
-  async batch(queries){
-   touched++;
-   assert.equal(queries.length,3);
-   throw Error('synthetic independent D1 batch failure');
-  }};
+ const db={
+   prepare(sql){
+     return {
+       async first(){touched++;return sql.includes('SELECT generation')?
+         {generation:2}:null;},
+       bind(){
+         return {
+           async first(){touched++;return null;},
+           async all(){
+             touched++;
+             return {success:true,results:[
+               {practice_id:'PR-test000001',practice_date:'2026-11-24',version:1},
+               {practice_id:'PR-test000002',practice_date:'2026-11-25',version:1}
+             ]};
+           }
+         };
+       }
+     };
+   },
+   async batch(queries){
+     touched++;
+     assert.equal(queries.length,3);
+     throw Error('synthetic independent D1 batch failure');
+   }
+ };
  const fixtureNow=d('2026-11-23T15:00:00Z');
  const x=await run({db,auditHmacKey:key,now:fixtureNow});
  assert.equal(x.checked,2);
