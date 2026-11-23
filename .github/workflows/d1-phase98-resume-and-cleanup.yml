@@ -1,0 +1,74 @@
+name: D1 Phase98 resume exact scoped Worker real Cron, backup and zero-residue cleanup
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'scripts/d1-phase98-observe-and-cleanup.cjs'
+      - 'tests/check-d1-phase98-cleanup-offline.mjs'
+      - '.github/workflows/d1-phase98-resume-and-cleanup.yml'
+      - 'docs/D1_PHASE98_NATIVE_CRON_CLEANUP_RESULTS.md'
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/d1-phase98-observe-and-cleanup.cjs'
+      - '.github/workflows/d1-phase98-resume-and-cleanup.yml'
+permissions:
+  contents: read
+concurrency:
+  group: d1-phase41-single-disposable-native
+  cancel-in-progress: false
+jobs:
+  phase98-offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Exact one Worker, exact SYN D1 and 47 GAS_ONLY/finance regression
+        run: |
+          node --check scripts/d1-phase98-observe-and-cleanup.cjs
+          node scripts/d1-phase98-observe-and-cleanup.cjs self-test
+          node tests/check-d1-phase98-cleanup-offline.mjs
+          node tests/check-d1-phase96-native-cron-offline.mjs
+          node tests/check-d1-phase95-individual-admin-gate.cjs
+          node tests/check-d1-phase38-route-contract.cjs
+          node tests/check-stage-ledger-confirm-order-v1651.cjs
+          node tests/check-stage-withdraw-rejoin-v1653.cjs
+          python3 tests/check-d1-phase91-auto-publish-ledger-offline.py
+  phase98-live-once:
+    needs: phase98-offline
+    if: github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    environment: d1-staging
+    env:
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.D1_STAGE_ACCOUNT_ID }}
+      D1_STAGE_ACCOUNT_ID: ${{ vars.D1_STAGE_ACCOUNT_ID }}
+      D1_STAGE_DATABASE_ID: ${{ vars.D1_STAGE_DATABASE_ID }}
+      D1_STAGE_API_TOKEN: ${{ secrets.D1_STAGE_API_TOKEN }}
+      D1_PHASE95_SCOPED_WORKER_ADMIN_TOKEN: ${{ secrets.D1_PHASE95_SCOPED_WORKER_ADMIN_TOKEN }}
+      P95_PREFLIGHT_ENABLED: ${{ vars.D1_PHASE95_PREFLIGHT_ENABLED }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Require exactly configured option A worker/D1 scoped credentials
+        id: gate
+        shell: bash
+        run: |
+          if [[ "$P95_PREFLIGHT_ENABLED" != "true" || -z "$D1_STAGE_ACCOUNT_ID" || -z "$D1_STAGE_DATABASE_ID" || -z "$D1_STAGE_API_TOKEN" || -z "$D1_PHASE95_SCOPED_WORKER_ADMIN_TOKEN" ]]; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "PHASE98_LIVE_NOT_RUN: no Cloudflare modifications" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Existing already-deployed scoped Worker only - Cron proof, Worker first deletion, D1 export restore and deletion
+        if: steps.gate.outputs.ready == 'true'
+        run: node scripts/d1-phase98-observe-and-cleanup.cjs run
+      - name: Distinguish genuine native proof from guarded cleanup
+        if: always()
+        run: |
+          echo "CRITICAL: Workflow success does not replace the per-stage log evidence. Original 2 D1 are read only, 47 business APIs remain GAS_ONLY." >> "$GITHUB_STEP_SUMMARY"
