@@ -3,7 +3,7 @@
 /**
  * MANUAL-MAIN-ONLY integration for two explicitly approved, NEW resources.
  * No default/push deployment; no write to existing Workers or D1 databases.
- * Modes: preflight, deploy, probe, diagnose (read-only after partial deploy).
+ * Modes: preflight, deploy, probe, diagnose (read only), resume (guarded code-only continuation).
  */
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
@@ -14,6 +14,7 @@ const crypto=require('node:crypto');
 const NAME='zenryoku-smash-app-native-integration-stage';
 const DBNAME='zenryoku-smash-app-native-integration-stage-d1';
 const MARKER='ZS-APPNATIVE-SYNTHETIC-ONLY-20261124';
+const WRANGLER_VERSION='wrangler@4.166.0'; // Known release with scoped Worker token fixes.
 const ROOT=path.resolve(__dirname,'..');
 const mode=process.argv[2];
 function stop(stage){throw Error('ZS_INTEGRATION_NO_GO_'+stage);}
@@ -27,18 +28,32 @@ const canRemote=()=>process.env.GITHUB_REPOSITORY==='hitoriojisan52/zenryoku-sma
  process.env.GITHUB_EVENT_NAME==='workflow_dispatch';
 function ensureMain(){
  if(!canRemote())stop('NOT_MAIN_MANUAL');
- if(!['preflight','deploy','probe','diagnose'].includes(mode))stop('INVALID_MODE');
+ if(!['preflight','deploy','probe','diagnose','resume'].includes(mode))stop('INVALID_MODE');
 }
 const quietEnv=(token,account)=>({
  ...process.env,CLOUDFLARE_API_TOKEN:token,CLOUDFLARE_ACCOUNT_ID:account,
  WRANGLER_SEND_METRICS:'false'
 });
 function wrangler(account,token,args,{input}={}){
- const result=cp.spawnSync('npx',['--yes','wrangler@4',...args],{
+ const result=cp.spawnSync('npx',['--yes',WRANGLER_VERSION,...args],{
   cwd:ROOT,env:quietEnv(token,account),input,encoding:'utf8',
   timeout:180000,maxBuffer:6*1024*1024
  });
- if(result.error||result.status!==0)stop('WRANGLER_'+args[0].replace(/\W/g,'_'));
+ if(result.error||result.status!==0){
+  const stderr=String(result.stderr||'');
+  // Emit classified reason ONLY; do not print provider stderr or token values.
+  const stage=args[0].replace(/\W/g,'_');
+  const category=/Unable to fetch bindings, routes, or services metadata/i.test(stderr)
+    ?'DASHBOARD_METADATA_SCOPE':
+    /(?:403|10000|not.authorized|forbidden|permission)/i.test(stderr)
+    ?'TOKEN_SCOPE':
+    /(?:resolve|module|bundle|import|syntax)/i.test(stderr)
+    ?'WORKER_BUNDLE':
+    /(?:timeout|timed out|ETIMEDOUT|ECONNRESET)/i.test(stderr)
+    ?'RESULT_UNKNOWN':
+    'UNCLASSIFIED';
+  stop('WRANGLER_'+stage+'_'+category);
+ }
  return result.stdout;
 }
 async function cf(account,token,endpoint){
@@ -179,7 +194,7 @@ function readNewD1Count(account,token,config,sql){
 }
 function dryRunNativeBundle(config,dir){
  const out=path.join(dir,'bundle');
- const result=cp.spawnSync('npx',['--yes','wrangler@4','deploy','--dry-run',
+ const result=cp.spawnSync('npx',['--yes',WRANGLER_VERSION,'deploy','--dry-run',
    '--config',config,'--outdir',out],{
     cwd:ROOT,env:{...process.env,WRANGLER_SEND_METRICS:'false'},
     encoding:'utf8',timeout:180000,maxBuffer:6*1024*1024
@@ -212,6 +227,65 @@ async function diagnose(account,id,workerToken,d1Token){
    ', local_bundle=PASS; NO_REMOTE_WRITES');
   if(bindingState!=='ZERO')stop('DIAG_WORKER_BINDINGS_REVIEW_REQUIRED');
   // No deploy action follows. This mode always terminates after diagnostics.
+ }finally{fs.rmSync(tmp,{recursive:true,force:true});}
+}
+
+
+/**
+ * Safe continuation ONLY after the #9 post-failure witness was checked.
+ * All queries are D1 SELECT; no migrations or data inserts in this function.
+ * The Worker must still be untouched, in its Hello World empty-binding state.
+ * If ANY step fails, do not rerun: the remote Worker may now be partially
+ * uploaded and requires another read-only diagnosis.
+ */
+async function resumeWorkerOnly(account,id,workerToken,d1Token){
+ if(process.env.ZS_APP_NATIVE_DEPLOY_ENABLED!=='true'||
+    process.env.ZS_APP_NATIVE_ROUTES_EMPTY!=='true'||
+    process.env.ZS_APP_NATIVE_MANUAL_DOMAIN_ROUTE_VERIFIED!=='true')
+  stop('RESUME_MANUAL_GATE_NOT_READY');
+ const db=await cf(account,d1Token,'/d1/database/'+id);
+ if(db?.name!==DBNAME||db?.uuid!==id)stop('DATABASE_NAME_UUID_MISMATCH');
+ const settings=await cf(account,workerToken,'/workers/scripts/'+NAME+'/settings');
+ if(!settings||!Array.isArray(settings.bindings)||
+    settings.bindings.length!==0)stop('RESUME_WORKER_NOT_EMPTY');
+ await assertFreshWorkerSurface(account,workerToken,{
+  manualVerified:true
+ });
+ const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'zs-native-resume-'));
+ try{
+  const config=writeConfig(tmp,id);
+  const tables=readNewD1Count(account,d1Token,config,DIAG_TABLE_SQL);
+  const guard=readNewD1Count(account,d1Token,config,DIAG_GUARD_SQL);
+  const rows=readNewD1Count(account,d1Token,config,DIAG_BUSINESS_SQL);
+  const triggers=readNewD1Count(account,d1Token,config,DIAG_AUDIT_TRIGGER_SQL);
+  if(tables!==6||guard!==1||rows!==0||triggers!==3)
+   stop('RESUME_D1_SCHEMA_OR_DATA_NOT_EXPECTED');
+  dryRunNativeBundle(config,tmp);
+  const token=required('ZS_APP_NATIVE_PROBE_TOKEN',/^[A-Za-z0-9_-]{43,128}$/);
+  const hmac=crypto.createHmac('sha256',token)
+   .update('zs-app-native-audit-hmac-v1').digest('hex');
+  // UPLOAD ONLY; never re-run the six D1 migration files.
+  // An unknown result halts; subsequent stages must inspect remote state.
+  wrangler(account,workerToken,['deploy','--config',config]);
+  const after=await cf(account,workerToken,'/workers/scripts/'+NAME+'/settings');
+  const matches=after?.bindings?.filter(x=>
+   x?.name==='APP_NATIVE_DB'&&x?.type==='d1'&&
+   (x.id===id||x.database_id===id));
+  if(!Array.isArray(matches)||matches.length!==1)
+   stop('RESUME_DB_BINDING_NOT_VERIFIABLE');
+  // Do not create any business data. Secrets are installed only on this
+  // new Worker; each result must be confirmed before proceeding.
+  wrangler(account,workerToken,['secret','put','ZS_APP_NATIVE_PROBE_TOKEN',
+   '--config',config],{input:token+'\n'});
+  wrangler(account,workerToken,['secret','put','ZS_APP_NATIVE_AUDIT_HMAC_KEY',
+   '--config',config],{input:hmac+'\n'});
+  const secrets=await cf(account,workerToken,
+   '/workers/scripts/'+NAME+'/secrets');
+  if(!Array.isArray(secrets)||secrets.length!==2||
+     !['ZS_APP_NATIVE_PROBE_TOKEN','ZS_APP_NATIVE_AUDIT_HMAC_KEY']
+       .every(n=>secrets.some(x=>x?.name===n)))
+   stop('RESUME_SECRETS_NOT_VERIFIABLE');
+  console.log('ZS_NATIVE_RESUME_DEPLOY_PASS: new Worker bound to new D1, two protected secrets, no DB writes');
  }finally{fs.rmSync(tmp,{recursive:true,force:true});}
 }
 
@@ -278,6 +352,7 @@ async function main(){
  const d1Token=required('ZS_APP_NATIVE_D1_TOKEN',/^[^\s]{20,500}$/);
  if(mode==='probe'){await probe();return;}
  if(mode==='diagnose'){await diagnose(account,id,workerToken,d1Token);return;}
+ if(mode==='resume'){await resumeWorkerOnly(account,id,workerToken,d1Token);return;}
  // Prove the database UUID belongs to the EXACT freshly created name.
  const db=await cf(account,d1Token,'/d1/database/'+id);
  if(db?.name!==DBNAME||db?.uuid!==id)stop('DATABASE_NAME_UUID_MISMATCH');

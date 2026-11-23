@@ -126,3 +126,17 @@ Workerの既存**Individual Workers Editor**で取得できなければ安全停
 4. 診断状態を ZS_NATIVE_POSTFAIL_DIAG_PASS 等の機密を含まないカテゴリだけでGitHubログへ出力する。部分適用/不明/データ行ありは停止し、自動再実行・自動修正しない。
 
 この診断が成功しても本物のdeploy成功は意味しない。コードや既存権限を修正するかは診断結果を見て判断し、現有トークンの拡権をデフォルトの解決策にはしない。
+
+### 2026/11/24 — 実D1読取診断 #9 成功／新Workerだけの段階的続行
+
+[実Cloudflare Actions #9](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45289420564) の `diagnose` は、**新D1の必要6テーブル／専用Guard行1／主な保護トリガー3／業務データ行0／Worker Bindings ZERO／ローカルWorker dry-run PASS** を出力。D1には架空初期管理者・残高・日程は未登録。診断はSELECT/GET/ローカルビルドだけで、既存環境・新環境の変更なし。
+
+前回の `deploy` 再実行は**禁止のまま**。新たに専用 `resume` モードを用意する（このモードの手動実行はPRがmainに統合され、オフラインCI成功を確認した後だけ）：
+
+1. 既存新D1のUUIDと名前を再照合し、前記6テーブル・専用Guard行・3トリガー・業務データ0を全て再読取検証。
+2. 既存新WorkerのBindings空、Cron/Secrets空、既確認のCustom Domains/Routes空を再検査。設定済み専用Environmentの手動証跡フラグを確認。
+3. 固定バージョン `wrangler@4.166.0` でローカル `--dry-run` を通した後、**固定新Workerだけ**へコードと正確な新D1 bindingをアップロード（新D1へのSQL実行／バックアップ復元／削除一切なし）。
+4. アップロード成功とD1 bindingのUUID照合後にだけ専用Probe Tokenと監査Secretを新Workerへ格納。成功時 `ZS_NATIVE_RESUME_DEPLOY_PASS`。まだ架空データを作らない。
+5. 失敗時はprovider stderrを生ログ掲載せず、権限範囲・metadata・build等のカテゴリを表示する。**Workerが部分配備された可能性があるため、resumeも再実行禁止**。ダッシュボード/GETで現在値を確認してから復旧。
+
+Cloudflareの [workers-sdk #16531](https://github.com/cloudflare/workers-sdk/pull/16531) ではWorker限定Tokenによる関係のないRoutes/Custom Domains読取を避ける修正が2026/11/02に統合済み。固定の `wrangler@4.166.0` にはその後の修正が含まれる。ただし実 #7 の真因がそれかは不明で、権限拡大しない。
