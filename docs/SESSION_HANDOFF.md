@@ -2607,3 +2607,13 @@
 - **本当に確認したmain CI/配信**：[Phase103 #45111073447](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45111073447) completed/success、[GitHub Pages #45111072304](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45111072304) build/deploy/report success、同main SHAの Cloudflare `Workers Builds: zenryoku-smash-staging-api` check completed/success。今回の候補モジュールは業務Worker/LIFF/Pagesへのimport/routeを行っていないため、実初回画面の利用・実LINE/OIDC・実D1ネイティブ権限/書込み・GAS deploy・端末実機・本番は**未実施/未検証**。
 - **引き続く承認境界**：本物の同一origin BFF/LINE nonce/PKCE/HttpOnly Cookie/CSRF/Host/本人と現行role、実D1状態の原子照合と監査/排他/backup・復旧/結果不明、実管理者/初期残高（日付・金額）、真正25日JST月次Cron、47 GAS_ONLY切替、本番はいずれも別途事前承認が必要。旧Sheets/Form→D1移送0件・禁止、元2実D1・既存業務Worker/GAS/LINE/LIFF/Secrets/実会員/本番無変更。過去第95～99の実Cloudflare workflowは再開しない。未統合PR #42/#96/#100/#102とIssue #219/#227/#419の境界を保護。
 - **次の小工程**：実接続のNo-Goと導入順序の設計/回帰を、本人認証未接続の架空状態で進める。実Cloudflare環境や実LINEの接続は承認を求めるまで保留し、同一チャットで複数工程継続。ユーザー追加作業なし。
+
+
+## 280. 第104工程チェックポイント：同一origin Cookie/CSRF BFFと初期状態READ ONLY架空結合（2026/11/23・PR/CI前）
+
+- **入口**：第103最終PR #447/#448統合 main `ded543a0026721677540352dc16745a33c0de4e6`、§279、保護PR #42/#96/#100/#102、Issues #219/#227/#419 open。新[Issue #449](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/449)。
+- **先行ギャップ**：第45Same-origin BFFに__Host Cookie parser/CSRFヘッダー候補、第103に架空auth/現在権限とREAD ONLY状態2回照合が別々に存在したが、サーバーのセッション/ブラウザー/CSRFハッシュとHTTP要求を安全につなぐ架空入口は未接続だった。実HTTP/実LINE/実native D1に接続せず、これらの境界だけ検証する。
+- **新規保存**：ブランチ `feat/d1-phase104-offline-same-origin-setup-bff-20261123`。[Phase104 .invalid専用GET入口](../d1-staging/phase104/same-origin-setup-status-bff-offline.mjs)、[同一origin/CSRF/Cookie/セッション/権限変更/世代競合/機密非返却とPhase101 UI連結テスト](../tests/check-d1-phase104-same-origin-setup-bff-offline.mjs)、[GitHub-only CI](../.github/workflows/d1-phase104-offline-same-origin-bff.yml)、[仕様・No-Go](D1_PHASE104_OFFLINE_SAME_ORIGIN_BFF_SETUP_BRIDGE.md)とACTIVE_TASKを保存。LIVE Worker/GAS/LIFF/Pagesへimportしない。
+- **このcheckpoint時点**：ソース・テスト・資料のGitHubブランチcommitは確認。PR/CI/main統合/Pages/Workers Builds/実D1/実LINE/端末/本番結果は**未確認**。第103の成功を第104の結果と混同しない。
+- **継続とNo-Go**：第44/45 OIDC/同一originの架空候補、第39/41/46/47/48、初期画面101〜103、47 GAS_ONLY、確定順/退会/25日安全回帰を実施予定。旧Sheets/Form→D1移送0・禁止、元2実D1、業務Worker/GAS/LINE/LIFF/Secrets、実本人/管理者/初期日付・金額/本番無変更。第95～99退役Cloudflareジョブ再有効化禁止。実同一origin/OIDC nonce/PKCE/HttpOnly Cookie/CSRF/実D1 session/atomic audit/backup復旧と真のJST25日月次Cronは別途承認。
+- **次**：第104PRを作成し、CIと既存回帰合格時のみ検証mainへ統合、main CI/Pages/Workers Buildsを個別確認し最終証跡を保存。同じチャットで継続。
