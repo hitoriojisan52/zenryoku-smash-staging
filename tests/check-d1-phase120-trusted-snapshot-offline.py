@@ -181,10 +181,13 @@ with tempfile.TemporaryDirectory(prefix="SYN-p116-p120-") as root:
     assert snap(path)==initial
 
     # Fault on every SQL node, including every changes() CAS barrier.
-    plan0=auth.p119.build_plan(auth._signed_context(
-        client(), trusted(0),rings(),0,base._db(path)
-    ))
-    # Previous helper is connection-independent for generation 0.
+    preview=base._db(path)
+    try:
+        plan0=auth.p119.build_plan(auth._signed_context(
+            client(),trusted(0),rings(),0,preview
+        ))
+    finally:
+        preview.close()
     for step in plan0:
         rejects(lambda tag=step["tag"]:write(path,fault=tag))
         assert snap(path)==initial,step["tag"]
