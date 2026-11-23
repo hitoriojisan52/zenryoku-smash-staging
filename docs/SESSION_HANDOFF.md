@@ -2617,3 +2617,12 @@
 - **このcheckpoint時点**：ソース・テスト・資料のGitHubブランチcommitは確認。PR/CI/main統合/Pages/Workers Builds/実D1/実LINE/端末/本番結果は**未確認**。第103の成功を第104の結果と混同しない。
 - **継続とNo-Go**：第44/45 OIDC/同一originの架空候補、第39/41/46/47/48、初期画面101〜103、47 GAS_ONLY、確定順/退会/25日安全回帰を実施予定。旧Sheets/Form→D1移送0・禁止、元2実D1、業務Worker/GAS/LINE/LIFF/Secrets、実本人/管理者/初期日付・金額/本番無変更。第95～99退役Cloudflareジョブ再有効化禁止。実同一origin/OIDC nonce/PKCE/HttpOnly Cookie/CSRF/実D1 session/atomic audit/backup復旧と真のJST25日月次Cronは別途承認。
 - **次**：第104PRを作成し、CIと既存回帰合格時のみ検証mainへ統合、main CI/Pages/Workers Buildsを個別確認し最終証跡を保存。同じチャットで継続。
+
+
+## 281. 第104工程最終：same-origin Cookie/CSRF＋初回状態READ ONLY架空結合、PR/CI/配信成功（2026/11/23）
+
+- **完成とPR**：[PR #450](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/450) 最終head `8930bf7748eef10769a251ed6f6f91ff4e25ec54` のPhase104/schema/spec/continuity/archival PR CI **5/5 completed/success**を確認後、main `54a95d37aa11e624be2a5dc86a98a8eb0fbbbd4d` へsquash統合。[Issue #449](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/449)自動closedを確認。
+- **コードと既存仕様**：[Phase104架空BFF入口](../d1-staging/phase104/same-origin-setup-status-bff-offline.mjs)は第45の2つの__Host Cookieを重複なしで読取り、架空サーバー保持ブラウザー/CSRF SHA-256、同一origin/Host/Fetch Metadata、短期sessionの失効・途中CSRF/ブラウザー切替を照合、第103のcurrent bootstrap/admin権限＋state世代2回照合に引き渡す。結果の返却は`{state,generation}`のみ。明示GET/読取専用で、新しいCookieやsetup POSTは発行しない。第101/102画面は成功後に古い0世代を返されても新操作ID/二重保存を拒否。[新Phase104異常系テスト](../tests/check-d1-phase104-same-origin-setup-bff-offline.mjs)でこの境界を確認。
+- **CIの内訳とmain実検証**：[Phase104 main #45112137340](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45112137340) completed/success。専用jobでPhase104と旧Phase44/45、Phase101/102/103、Phase39/41/46/47/48、47 GAS_ONLY、旧収支確定順/退会/25日ルールの各stepをすべてsuccessと確認。[main Pages #45112136881](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45112136881) build/deploy/report completed/success、同main SHAの Cloudflare Workers Builds check completed/success。**実業務Workerへの新route/importはない**ため、これらは実LINE/LIFF/Cloudflare業務APIや画面が動作した証拠ではない。GAS deploy/実D1 write/実LINE本人/端末実機/本番は今回未実施。
+- **次のNo-Go**：今までの架空BFFは実OAuth code交換/公式id token署名・nonce/PKCE、実HttpOnly/Secure Cookie発行とCSRF配布、D1の実session/権限/監査原子性・operationId単回処理/再起動復旧、LIFFトップレベル/iframeのブラウザー互換性、実バックアップ/復元、実管理者/初期残高、真正25日JST月次Cronをまだ満たさない。未承認の実稼働ルートや47 GAS_ONLY切替をしない。
+- **保護**：旧Sheets/Form→D1移送0・禁止、元2実D1/業務Worker/GAS/LINE/LIFF/既存Secrets/実会員・管理者・残高/本番無変更。退役済みPhase95〜99 Cloudflare実ジョブを再有効化しない。保護PR #42/#96/#100/#102未統合、Issues #219/#227/#419 open維持。チャット上限や工程完了だけで切替提案せず、次も安全なオフライン設計・回帰は同チャットで継続。
