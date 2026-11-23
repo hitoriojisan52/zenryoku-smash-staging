@@ -157,8 +157,13 @@ def history_check(c, rings, subject, actor):
 
 
 def attempt(path, *, operation, operation_id, payload, subject, actor,
-            rings, fault=None):
-    """Synthetic atomic COMMIT only. No genuine server authentication."""
+            rings, fault=None, _preflight=None, _before_commit=None):
+    """Synthetic atomic COMMIT only. No genuine server authentication.
+
+    Optional PRIVATE Phase118 fixture hooks run on the SAME SQLite connection;
+    both default to None and do not change any existing Phase116 callers.
+    Never expose these hooks to HTTP, production or a caller-controlled BFF.
+    """
     generation = _validate(operation, operation_id, payload)
     if not HASH.fullmatch(subject) or not ID.fullmatch(actor):
         raise NoGo("unsafe synthetic owner")
@@ -166,12 +171,18 @@ def attempt(path, *, operation, operation_id, payload, subject, actor,
         "commitment","receipt","audit"
     }:
         raise NoGo("missing synthetic keys")
+    if (_preflight is not None and not callable(_preflight)) or (
+        _before_commit is not None and not callable(_before_commit)
+    ):
+        raise NoGo("invalid private synthetic hook")
     c = _db(path)
     try:
         c.execute("BEGIN IMMEDIATE")
         state = history_check(c,rings,subject,actor)
         if state["generation"] != generation:
             raise NoGo("conflicting/duplicate generation")
+        if _preflight is not None:
+            _preflight(c, state, generation)
         commitment_id,commitment_key = _ring(rings["commitment"],active=True)
         receipt_id,receipt_key = _ring(rings["receipt"],active=True)
         audit_id,audit_key = _ring(rings["audit"],active=True)
@@ -209,6 +220,8 @@ def attempt(path, *, operation, operation_id, payload, subject, actor,
             raise NoGo("fault injection")
         # Recheck within same SQLite transaction, including the new record.
         history_check(c,rings,subject,actor)
+        if _before_commit is not None:
+            _before_commit(c, state, generation)
         if fault == "before_commit":
             raise NoGo("fault injection")
         c.commit()
