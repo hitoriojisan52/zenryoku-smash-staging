@@ -174,6 +174,33 @@ const path=require('node:path');
  assert.match(diagPart,/NO_REMOTE_WRITES/);
  assert.doesNotMatch(diagPart,/secret','put'|wrangler\(account,workerToken,\['deploy'/);
  assert.match(diagPart,/if\(records!==0\|\|!complete\)/);
+ const forensics=require('../scripts/d1-app-native-integration-runner.cjs');
+ const id='11111111-2222-3333-4444-555555555555';
+ assert.equal(forensics.classifyWorkerBindings({bindings:[]},id),'ZERO');
+ assert.equal(forensics.classifyWorkerBindings({bindings:[
+  {type:'d1',name:'APP_NATIVE_DB',database_id:id}]},id),'EXPECTED_D1_ONLY');
+ assert.equal(forensics.classifyWorkerBindings({bindings:[
+  {type:'d1',name:'APP_NATIVE_DB',database_id:'other'}]},id),'UNEXPECTED');
+ assert.equal(forensics.classifyWorkerBindings({bindings:[
+  {type:'service',name:'UNKNOWN'}]},id),'UNEXPECTED');
+ assert.equal(forensics.classifyWorkerBindings({bindings:null},id),'UNKNOWN');
+ assert.deepEqual(forensics.classifyWranglerOutput(
+  '', 'A request to the Cloudflare API failed. [code: 10013]'),
+  {category:'CLOUDFLARE_API_UNKNOWN',cloudCode:'10013'});
+ assert.deepEqual(forensics.classifyWranglerOutput(
+  'Unable to fetch bindings, routes, or services metadata from the dashboard',
+  ''),
+  {category:'DASHBOARD_METADATA_SCOPE',cloudCode:'NONE'});
+ assert.deepEqual(forensics.classifyWranglerOutput(
+  'A request to the Cloudflare API failed [code: 10000]', ''),
+  {category:'TOKEN_SCOPE',cloudCode:'10000'});
+ assert.deepEqual(forensics.classifyWranglerOutput(
+  'irrelevant stdout with token-like-redacted-content', ''),
+  {category:'UNCLASSIFIED',cloudCode:'NONE'});
+ assert.ok(runner.includes("public_health='+healthState"),
+   'postfail diagnose must distinguish native Worker code from Hello World');
+ assert.match(runner,/checkNativePublicHealth\(\)/);
+ assert.match(runner,/ZS_NATIVE_WRANGLER_DIAG/);
  assert.match(runner,/WRANGLER_VERSION='wrangler@4\.166\.0'/);
  assert.ok(runner.includes("if(mode==='resume'){await resumeWorkerOnly(account,id,workerToken,d1Token);return;}"));
  const resumeStart=runner.indexOf('async function resumeWorkerOnly(');

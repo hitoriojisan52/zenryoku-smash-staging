@@ -140,3 +140,16 @@ Workerの既存**Individual Workers Editor**で取得できなければ安全停
 5. 失敗時はprovider stderrを生ログ掲載せず、権限範囲・metadata・build等のカテゴリを表示する。**Workerが部分配備された可能性があるため、resumeも再実行禁止**。ダッシュボード/GETで現在値を確認してから復旧。
 
 Cloudflareの [workers-sdk #16531](https://github.com/cloudflare/workers-sdk/pull/16531) ではWorker限定Tokenによる関係のないRoutes/Custom Domains読取を避ける修正が2026/11/02に統合済み。固定の `wrangler@4.166.0` にはその後の修正が含まれる。ただし実 #7 の真因がそれかは不明で、権限拡大しない。
+
+
+### 2026/11/24 — 実resume #13 の失敗と読み取り専用の次の診断
+
+[実Actions #13](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45291431436)：`offline-safety`成功、`resume`の新Worker Cron/Secrets GET・専用ドメイン/Routes手動証拠確認を通過。その後 `ZS_INTEGRATION_NO_GO_WRANGLER_deploy_UNCLASSIFIED` で停止した。
+
+- 新D1へのSQL再適用・初期管理者登録・残高操作は**なし**。ただしWorkerのアップロードが部分的に成功していたかはログだけで確定できない。専用Secretsの更新処理はWrangler成功後なので**未実行**。
+- `resume`/`deploy`/`probe`/`Re-run jobs` の実行は禁止。Cloudflare権限を広げず、旧Worker・旧D1には触れない。
+- 既存 `diagnose` を拡張。固定新WorkerのBindingsの状態を `ZERO` / `EXPECTED_D1_ONLY` / `UNEXPECTED` で識別し、固定のworkers.dev originの `/__zs-native/health` へ**GETのみ**を行い、配信中コードが独立native Workerか旧Hello Worldかを分類する。結果に応じて安全停止し、Secrets・D1/Workerを変更しない。
+- `wrangler`失敗の今後の記録は stdout/stderr両方を**限定したエラー分類とホワイトリストのAPIコード**にのみ変換。秘密値・APIレスポンス全文・本番IDは出力しない。今回の未取得の具体原因を推測で成功や確定原因とはしない。
+- [Cloudflare Workers SDK #16390](https://github.com/cloudflare/workers-sdk/issues/16390) のような指定Worker Tokenの問題やCloudflare API 10013は類似事例であり、#13の実原因は**未確定**。D1を初期化しない。強いアカウント全Worker権限をデフォルトで要求しない。
+
+**次のユーザー操作**：本変更PRのmain統合とオフラインCI成功を確認した後、[専用GitHub Actions](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/workflows/d1-app-native-integration.yml)でBranch `main`、mode `diagnose`を一度だけ手動実行。結果の状態に合わせてGitHub側に復旧案を作成する。再び`resume`を押すことは禁止。
