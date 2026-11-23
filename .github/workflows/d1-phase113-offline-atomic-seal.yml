@@ -1,0 +1,63 @@
+name: D1 Phase113 OFFLINE atomic sealed setup writer
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'd1-staging/phase113/**'
+      - 'd1-staging/phase109/atomic-setup-writer-offline.py'
+      - 'tests/check-d1-phase113-atomic-sealed-writer.py'
+      - '.github/workflows/d1-phase113-offline-atomic-seal.yml'
+      - 'docs/D1_PHASE113_ATOMIC_SEAL_WRITER_PREFLIGHT.md'
+  push:
+    branches: [main]
+    paths:
+      - 'd1-staging/phase113/**'
+      - 'd1-staging/phase109/atomic-setup-writer-offline.py'
+      - 'tests/check-d1-phase113-atomic-sealed-writer.py'
+      - '.github/workflows/d1-phase113-offline-atomic-seal.yml'
+permissions:
+  contents: read
+jobs:
+  phase113-offline-atomic-seal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Phase113 atomic key-ID, audit seal, old operation replay, eight writers
+        run: |
+          python3 -m py_compile d1-staging/phase109/atomic-setup-writer-offline.py
+          python3 -m py_compile d1-staging/phase113/atomic-sealed-setup-writer-offline.py
+          python3 -m py_compile tests/check-d1-phase113-atomic-sealed-writer.py
+          python3 tests/check-d1-phase113-atomic-sealed-writer.py
+      - name: Phase108-112 original authorization, rollback and key epoch guards
+        run: |
+          python3 tests/check-d1-phase108-snapshot-sqlite.py
+          python3 tests/check-d1-phase109-atomic-writer-sqlite.py
+          python3 tests/check-d1-phase110-restart-audit-reconcile.py
+          python3 tests/check-d1-phase111-writer-audit-integrity.py
+          python3 tests/check-d1-phase112-key-epoch-readonly.py
+      - name: Phase101-107 lost response, reauth and BFF guards
+        run: |
+          node tests/check-d1-phase101-first-run-screen-offline.mjs
+          node tests/check-d1-phase102-postcommit-readonly-reconciliation.mjs
+          node tests/check-d1-phase103-setup-status-readonly-offline.mjs
+          node tests/check-d1-phase104-same-origin-setup-bff-offline.mjs
+          node tests/check-d1-phase105-reauth-setup-handoff-offline.mjs
+          node tests/check-d1-phase106-restart-audit-interlock-offline.mjs
+          node tests/check-d1-phase107-session-bound-restart-offline.mjs
+      - name: Protect Phase39/41/44-48, 47 GAS_ONLY, ledger, withdrawal, JST25
+        run: |
+          node tests/check-d1-phase39-setup-api.mjs
+          node tests/check-d1-phase41-result-lookup.mjs
+          node tests/check-d1-phase44-oidc-nonce-session.mjs
+          node tests/check-d1-phase45-same-origin.mjs
+          node tests/check-d1-phase46-unknown-result.mjs
+          node tests/check-d1-phase47-session-rebind.mjs
+          node tests/check-d1-phase48-manual-audit-offline.mjs
+          node tests/check-d1-phase38-route-contract.cjs
+          node tests/check-stage-ledger-confirm-order-v1651.cjs
+          node tests/check-stage-withdraw-rejoin-v1653.cjs
+          python3 tests/check-d1-phase91-auto-publish-ledger-offline.py
