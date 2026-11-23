@@ -146,23 +146,23 @@ assert.equal(screen.view().phase,'result_unknown'); // HTTP503 does NOT prove fa
 assert.equal(screen.view().canRefresh,false);
 assert.equal(screen.view().canRetryWrite,false);
 
-// Post-commit admin session revoked. A failed lookup stays lookup-only.
+// Post-commit admin session is revoked. Do NOT attempt an unauthorized
+// lookup: Phase46 intentionally escalates HTTP401 to manual audit, not retry.
 assert.equal((await status()).httpStatus,401);
-await screen.lookup();
-assert.equal(screen.view().phase,'result_unknown');
-assert.equal(audits,1);
-assert.equal(opCount,2);
 await screen.refresh();
 await screen.confirm();
+assert.equal(screen.view().phase,'result_unknown');
+assert.equal(audits,0);
+assert.equal(opCount,2);
 assert.equal(writes,2);
 
-// A new admin same-subject session makes ONLY the ORIGINAL operationId audit
-// available. Observe committed, then explicitly refresh the setup state.
+// Reauthenticate first. The new same-subject session may then inquire about
+// ONLY the ORIGINAL operationId. Never generate another write on uncertainty.
 const S3='W'.repeat(43),C3='F'.repeat(43);
 await addSession(S3,C3);
 current={session:S3,csrf:C3,browser:B};
 await screen.lookup();
-assert.equal(audits,2);
+assert.equal(audits,1);
 assert.equal(screen.view().phase,'lookup_committed');
 assert.equal(screen.view().canConfirm,false);
 assert.equal(writes,2);assert.equal(opCount,2);
