@@ -1,3 +1,11 @@
+## 【第102工程作業中・保存後READ ONLY世代巻戻りの架空修正／PR CI前】2026/11/23
+
+- **起点**：確認済みmain `29061cfc1305300e232fc68b12121d5b9e4e8fc0`（第101最終引き継ぎPR #442）、SESSION_HANDOFF §275。保護PR #42/#96/#100/#102、既存Issues #219/#227/#419 open。今回[Issue #443](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/443)を追加。
+- **ブランチ/変更**：`fix/d1-phase102-postwrite-readonly-monotonic-20261123`。[Phase101画面モデル](../d1-staging/phase101/first-run-setup-screen-offline.mjs)で保存201/監査200確定後の古い世代・異常応答/通信障害を`post_write_recheck`でREAD ONLYだけ再確認し、追加POST/操作ID再生成/編集を禁止する。世代が追いついた場合に限り正常遷移。新[Phase102回帰](../tests/check-d1-phase102-postcommit-readonly-reconciliation.mjs)・[専用オフラインCI](../.github/workflows/d1-phase102-postcommit-readonly-guard.yml)・[仕様/No-Go](D1_PHASE102_POSTCOMMIT_READONLY_MONOTONIC_GUARD.md)を作成。
+- **発見した不整合**：第101旧UIは成功POSTや同一操作監査確定直後に古い`uninitialized/0`等を読み取ると再編集できた。第39サーバーCASだけに依存せずUIでも世代巻戻りを遮断。現在のUI fixtureの`readOnlyStatus`は認証付き実BFF APIではなく、実利用可能と表現しない。
+- **検証状況（この記録時点）**：ソース/新テスト/CI定義はGitHubブランチへ保存済み。第102PR・CI・検証main統合・Pages/Workers Builds・実Cloudflare/LINE/実機/本番はいずれも**未確認**。次はPR作成→第101/102・39/41/46/47/48・47 GAS_ONLY/会計/退会/25日オフラインCI→成功した場合のみ検証main統合→main CIと配信を個別確認→§276へ最終証跡。
+- **厳守**：旧Sheets/FormからD1移送0/禁止、既存47 API全GAS_ONLY、元2実D1・現業務Worker/GAS/LINE/LIFF/実管理者・実残高/既存Secrets/本番変更0。第95～99の終了済みCloudflare実ジョブを再開しない。実同一origin BFF/実LINE本人/OIDC・初期登録・真正25日JST運用・本番は別途承認。
+
 ## 【第101工程最終・初回セットアップ架空UI＋通信障害復帰／2PR統合・CI成功】2026/11/23
 
 - **最新の確認済main**：`5062663158653fd18e3fa885cad548145e88ff85`。[第101実装PR #440](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/440) を最終head `1067651dd849277b1d18ea74376a6348882c42d3` のPhase101 / schema / spec / continuity / archived gate **5/5 success** 後、main `526577ffe401a46e4eec2d682daad63f71a71ae7` へ統合。[第101品質修正PR #441](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/441) も最終head `6fe6d7eae51e4ed91b8b878dc337da29317b1d4b` の同5/5 success 後、最新mainに統合。

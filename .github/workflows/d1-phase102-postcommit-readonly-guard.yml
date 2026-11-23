@@ -1,0 +1,47 @@
+name: D1 Phase102 postcommit read-only monotonicity offline CI
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'd1-staging/phase101/**'
+      - 'tests/check-d1-phase101-first-run-screen-offline.mjs'
+      - 'tests/check-d1-phase102-postcommit-readonly-reconciliation.mjs'
+      - '.github/workflows/d1-phase102-postcommit-readonly-guard.yml'
+      - 'docs/D1_PHASE102_POSTCOMMIT_READONLY_MONOTONIC_GUARD.md'
+  push:
+    branches: [main]
+    paths:
+      - 'd1-staging/phase101/**'
+      - 'tests/check-d1-phase102-postcommit-readonly-reconciliation.mjs'
+      - '.github/workflows/d1-phase102-postcommit-readonly-guard.yml'
+permissions:
+  contents: read
+jobs:
+  offline-postcommit-reconciliation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Phase102 monotonicity and Phase101 full UI regression
+        run: |
+          node --check d1-staging/phase101/first-run-setup-screen-offline.mjs
+          node --check tests/check-d1-phase102-postcommit-readonly-reconciliation.mjs
+          node tests/check-d1-phase102-postcommit-readonly-reconciliation.mjs
+          node tests/check-d1-phase101-first-run-screen-offline.mjs
+      - name: Preserve setup API, read-only audit and authenticated recovery
+        run: |
+          node tests/check-d1-phase39-setup-api.mjs
+          node tests/check-d1-phase41-result-lookup.mjs
+          node tests/check-d1-phase46-unknown-result.mjs
+          node tests/check-d1-phase47-session-rebind.mjs
+          node tests/check-d1-phase48-manual-audit-offline.mjs
+          python3 tests/check-d1-phase39-setup-sqlite.py
+      - name: Preserve GAS_ONLY and ledger withdrawal schedule constraints
+        run: |
+          node tests/check-d1-phase38-route-contract.cjs
+          node tests/check-stage-ledger-confirm-order-v1651.cjs
+          node tests/check-stage-withdraw-rejoin-v1653.cjs
+          python3 tests/check-d1-phase91-auto-publish-ledger-offline.py

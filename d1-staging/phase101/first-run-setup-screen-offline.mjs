@@ -73,7 +73,7 @@ export function createPhase101OfflineFirstRunScreen({offlineOnly,fixtureOrigin,a
   let s=initial();
   const view=()=>Object.freeze({
     ...s,fields:Object.freeze({...s.fields}),
-    canRefresh:!s.busy&&['needs_refresh','saved_requires_refresh','lookup_committed','blocked'].includes(s.phase),
+    canRefresh:!s.busy&&['needs_refresh','saved_requires_refresh','lookup_committed','post_write_recheck','blocked'].includes(s.phase),
     canEdit:!s.busy&&['edit_admin','edit_opening'].includes(s.phase),
     canPrepare:!s.busy&&['edit_admin','edit_opening'].includes(s.phase),
     canConfirm:!s.busy&&['confirm_admin','confirm_opening'].includes(s.phase),
@@ -98,11 +98,27 @@ export function createPhase101OfflineFirstRunScreen({offlineOnly,fixtureOrigin,a
     },
     async refresh(){
       if(!view().canRefresh)return view();
+      // A previously acknowledged write (POST or audit lookup) must never be
+      // rolled back by an older/stale read into a newly writable form.
+      const afterWrite=['saved_requires_refresh','lookup_committed',
+        'post_write_recheck'].includes(s.phase);
+      const requiredGeneration=afterWrite?s.pending?.expectedGeneration+1:null;
+      const keepRechecking=(message,tone='warning')=>finish({
+        phase:'post_write_recheck',setupState:null
+      },line(tone,message));
       begin('初期設定の状態を確認しています…');
       try{
         const state=parseState(await adapter.readOnlyStatus());
-        if(!state)return finish({phase:'blocked',setupState:null},
-          line('error','初期設定の状態を検証できません。管理者確認が必要です。'));
+        if(!state){
+          if(afterWrite)return keepRechecking(
+            '保存後の状態を検証できません。新規保存せず、状態確認だけを再試行してください。','error');
+          return finish({phase:'blocked',setupState:null},
+            line('error','初期設定の状態を検証できません。管理者確認が必要です。'));
+        }
+        if(afterWrite&&(!Number.isSafeInteger(requiredGeneration)||
+            state.generation<requiredGeneration))
+          return keepRechecking(
+            '保存済み操作より古い状態です。新規保存せず、状態確認だけを再試行してください。');
         const phase=state.state==='ready'?'done':
           state.state==='admin_ready'?'edit_opening':'edit_admin';
         return finish({phase,setupState:state,operationId:null,pending:null,ticket:null,
@@ -110,6 +126,8 @@ export function createPhase101OfflineFirstRunScreen({offlineOnly,fixtureOrigin,a
           line(state.state==='ready'?'success':'warning',
             state.state==='ready'?'初期設定は完了しています。':'必要項目を入力して確認してください。'));
       }catch{
+        if(afterWrite)return keepRechecking(
+          '保存後の状態を取得できません。新規保存せず、状態確認だけを再試行してください。','error');
         return finish({phase:'blocked',setupState:null},
           line('error','状態を取得できません。保存操作はできません。'));
       }
@@ -189,7 +207,7 @@ export function renderPhase101OfflineSetupHtml(view){
   const msg=v.message||line('warning','未確認');
   const tone=['info','success','warning','error'].includes(msg.tone)?msg.tone:'error';
   const stateLabel=v.phase==='done'?'完了':v.phase==='manual_review'?'手動監査が必要':
-    v.phase==='result_unknown'?'保存結果不明':v.phase==='writing'?'保存中':
+    v.phase==='result_unknown'?'保存結果不明':v.phase==='post_write_recheck'?'保存後の状態再確認':v.phase==='writing'?'保存中':
     v.phase==='blocked'?'利用不可':'検証中';
   return '<main lang="ja" aria-label="初期設定（架空検証）" class="phase101-setup">'+
     '<h1>初期設定（架空検証）</h1>'+
