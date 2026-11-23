@@ -33,8 +33,10 @@ jobs:
           node tests/check-d1-app-native-schedule-add.cjs
           node tests/check-d1-app-native-schedule-confirm.cjs
           node tests/check-d1-app-native-schedule-line-b.cjs
+          node tests/check-d1-app-native-schedule-auto.cjs
           python3 tests/check-d1-app-native-schedule-sqlite.py
           python3 tests/check-d1-app-native-schedule-confirm-sqlite.py
+          python3 tests/check-d1-app-native-schedule-auto-sqlite.py
       - name: Guard existing 47-route GAS_ONLY contract
         run: node tests/check-d1-phase5-route-parity.cjs
       - name: Guard ledger strict confirmation order and balance
