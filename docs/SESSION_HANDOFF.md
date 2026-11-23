@@ -2570,3 +2570,13 @@
 - **最終の実チェック**：main [Phase101 CI #45108854965](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45108854965) completed/success、[Pages #45108855021](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45108855021) build/deploy/report completed/success、同main Workers Builds check completed/success。ただし今工程のコードは業務Workerにimportしておらず、Pagesの配信成功は初回登録画面が公開されたことを意味しない。GASデプロイ/実D1書込/実LINE認証/LIFF実機/本番の新機能検証は未実施。
 - **仕様の継続**：旧Sheets/Form→D1移送禁止0件、47 API全GAS_ONLY、元2実D1・業務Worker/GAS/LINE/LIFF/既存Secrets・実本人/管理者/実開始残高/本番無変更、過去の第95〜99実Cloudflare workflowの停止とIssue #426 closedを維持。未統合PR #42/#96/#100/#102は無断統合せず、Issue #219/#227/#419 openを維持。
 - **次の安全な作業**：第39/41/46〜48候補と今回の架空UIのサーバー契約照合・真正同一origin BFF/LINE nonce/PKCE・D1業務スキーマ/監査/backupのNo-Goを整理し、承認不要なオフライン回帰まで。**実LINE本人・初期管理者・開始残高/日付・25日JST真正業務Cron・47業務API切替・本番反映はすべて事前の別承認が必要**。このチャットで開発を継続。
+
+
+## 276. 第102工程チェックポイント：初回登録の書込成功後、古いREAD ONLY状態で再書込を許さない（2026/11/23・PR CI前）
+
+- **入口**：main `29061cfc1305300e232fc68b12121d5b9e4e8fc0`（第101引き継ぎPR #442）、§275の第101UI/監査/READ ONLY初回障害復帰を確認。未統合保護PR #42/#96/#100/#102、Issues #219/#227/#419。第102 [Issue #443](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/443) を新規作成。
+- **発見した不変違反候補**：第101 UIは成功した管理者/開始残高の書込201/200または第46の同一operationId監査200確定後に、古い`uninitialized/generation0`や`admin_ready/generation1`をREAD ONLYで取得すると、新しい操作IDの再発番・書込候補表示を許す。第39 D1 CASは最終防御だが、UIでも成功済み状態を世代後退させない。
+- **今回の保存差分**：ブランチ `fix/d1-phase102-postwrite-readonly-monotonic-20261123`。Phase101画面候補に `post_write_recheck`（READ ONLY再取得のみ）を追加。成功/監査確定済みintentのexpectedGeneration+1未満、不正read/通信断では操作IDとintentを保持し、write/準備/編集を禁止。必要な世代がread-onlyで証明できる場合だけ進む。[Phase102異常系テスト](../tests/check-d1-phase102-postcommit-readonly-reconciliation.mjs)・[オフライン専用CI](../.github/workflows/d1-phase102-postcommit-readonly-guard.yml)・[レビュー資料](D1_PHASE102_POSTCOMMIT_READONLY_MONOTONIC_GUARD.md)を新規追加。
+- **チェックポイント時点の証拠区分**：GitHub branchへのコード/テスト/文書コミット保存済み。第102PR/CI成功、main統合、Pages/Workers Builds、新Cloudflare native D1/LINE実機は**未実施・未確認**。第101の成功証拠を第102の成功と呼ばない。
+- **継続制約**：第39/41/46/47/48・GAS会計確定順/最終管理者保護/25日仕様を回帰で維持。47 API GAS_ONLY、旧Sheets/Form→D1移送0・禁止、元2実D1/元業務Worker/GAS/LINE/LIFF/実本人/管理者/残高/Secrets/本番を一切変更しない。旧第95～99実Cloudflareフローを再有効化しない。実同一origin BFF/readOnlyStatusと実LINE OIDC nonce/PKCE/CSRF・本物の管理者/初期残高・月次25日真正発火・本番は別承認。
+- **次の実作業**：第102PRを開いてオフラインCIと仕様/継続性チェックが成功したか確認し、検証main統合→main CI/Pages/Workers Builds個別確認→最新ACTIVE_TASKと本節へ追記。新チャット切替は工程完了のみを理由に提案しない。
