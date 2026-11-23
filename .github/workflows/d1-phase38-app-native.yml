@@ -4,7 +4,9 @@ on:
     branches: [main]
     paths:
       - 'd1-staging/phase38/**'
+      - 'd1-staging/app-native/**'
       - 'tests/check-d1-phase38-*'
+      - 'tests/check-d1-app-native-schedule-*'
       - '.github/workflows/d1-phase38-app-native.yml'
   workflow_dispatch:
 permissions:
@@ -24,6 +26,10 @@ jobs:
         run: python3 tests/check-d1-phase38-app-native-sqlite.py
       - name: Check all 47 real routes, 20-table mapping and no live cutover
         run: node tests/check-d1-phase38-route-contract.cjs
+      - name: Test app-native schedule D1 adapter (isolated; no public route)
+        run: |
+          node tests/check-d1-app-native-schedule-read.cjs
+          python3 tests/check-d1-app-native-schedule-sqlite.py
       - name: Guard existing 47-route GAS_ONLY contract
         run: node tests/check-d1-phase5-route-parity.cjs
       - name: Guard ledger strict confirmation order and balance
