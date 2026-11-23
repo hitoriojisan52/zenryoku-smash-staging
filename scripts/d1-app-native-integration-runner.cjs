@@ -3,7 +3,7 @@
 /**
  * MANUAL-MAIN-ONLY integration for two explicitly approved, NEW resources.
  * No default/push deployment; no write to existing Workers or D1 databases.
- * Modes: preflight (GET + one SELECT), deploy (fresh-only), probe (synthetic).
+ * Modes: preflight, deploy, probe, diagnose (read-only after partial deploy).
  */
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
@@ -27,7 +27,7 @@ const canRemote=()=>process.env.GITHUB_REPOSITORY==='hitoriojisan52/zenryoku-sma
  process.env.GITHUB_EVENT_NAME==='workflow_dispatch';
 function ensureMain(){
  if(!canRemote())stop('NOT_MAIN_MANUAL');
- if(!['preflight','deploy','probe'].includes(mode))stop('INVALID_MODE');
+ if(!['preflight','deploy','probe','diagnose'].includes(mode))stop('INVALID_MODE');
 }
 const quietEnv=(token,account)=>({
  ...process.env,CLOUDFLARE_API_TOKEN:token,CLOUDFLARE_ACCOUNT_ID:account,
@@ -156,6 +156,65 @@ function d1Count(account,token,config){
   '--config',config,'--command',sql,'--json']);
  return parseSqlCount(text);
 }
+
+/** Post-failure forensic inspection: SELECT and GET only, and local dry-run.
+ * No D1 schema changes, no Worker upload, no secret writes, no retry.
+ * Once the database has schema, the legacy preflight/deploy are unsafe.
+ */
+const DIAG_TABLE_SQL = "SELECT COUNT(*) AS n FROM sqlite_master WHERE type='table' AND name IN "+
+ "('members','practices','ledger_rows','operation_audit','app_setup_state','zs_app_native_integration_guard')";
+const DIAG_GUARD_SQL = "SELECT COUNT(*) AS n FROM zs_app_native_integration_guard "+
+ "WHERE marker='ZS-APPNATIVE-SYNTHETIC-ONLY-20261124' AND fixture_only=1";
+const DIAG_BUSINESS_SQL = "SELECT ((SELECT COUNT(*) FROM members) + "+
+ "(SELECT COUNT(*) FROM practices) + (SELECT COUNT(*) FROM ledger_rows) + "+
+ "(SELECT COUNT(*) FROM operation_audit)) AS n";
+const DIAG_AUDIT_TRIGGER_SQL = "SELECT COUNT(*) AS n FROM sqlite_master WHERE type='trigger' "+
+ "AND name IN ('tr_app_native_schedule_confirm_guard','tr_app_native_auto_audit_guard',"+
+ "'tr_p39_first_admin_guard')";
+function readNewD1Count(account,token,config,sql){
+ if(!sql.startsWith('SELECT ')||/;/.test(sql))stop('DIAG_NON_READONLY');
+ const result=wrangler(account,token,['d1','execute','APP_NATIVE_DB','--remote',
+  '--config',config,'--command',sql,'--json']);
+ return parseSqlCount(result);
+}
+function dryRunNativeBundle(config,dir){
+ const out=path.join(dir,'bundle');
+ const result=cp.spawnSync('npx',['--yes','wrangler@4','deploy','--dry-run',
+   '--config',config,'--outdir',out],{
+    cwd:ROOT,env:{...process.env,WRANGLER_SEND_METRICS:'false'},
+    encoding:'utf8',timeout:180000,maxBuffer:6*1024*1024
+   });
+ if(result.error||result.status!==0)stop('BUNDLE_DRY_RUN_FAILED');
+ return true;
+}
+async function diagnose(account,id,workerToken,d1Token){
+ // Exact protected names are checked BEFORE any scoped remote D1 SELECT.
+ const db=await cf(account,d1Token,'/d1/database/'+id);
+ if(db?.name!==DBNAME||db?.uuid!==id)stop('DATABASE_NAME_UUID_MISMATCH');
+ const settings=await cf(account,workerToken,'/workers/scripts/'+NAME+'/settings');
+ if(!settings||!Array.isArray(settings.bindings))stop('WORKER_BINDINGS_UNVERIFIABLE');
+ const bindingState=settings.bindings.length===0?'ZERO':'NONZERO_REVIEW_REQUIRED';
+ const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'zs-native-inspect-'));
+ try{
+  const config=writeConfig(tmp,id);
+  // The named guard must be present; otherwise STOP for human review.
+  const tables=readNewD1Count(account,d1Token,config,DIAG_TABLE_SQL);
+  const guard=readNewD1Count(account,d1Token,config,DIAG_GUARD_SQL);
+  const records=readNewD1Count(account,d1Token,config,DIAG_BUSINESS_SQL);
+  const triggers=readNewD1Count(account,d1Token,config,DIAG_AUDIT_TRIGGER_SQL);
+  const complete=tables===6&&guard===1&&triggers===3;
+  if(records!==0||!complete)
+   stop('DIAG_D1_PARTIAL_OR_NONEMPTY_REVIEW_REQUIRED');
+  dryRunNativeBundle(config,tmp);
+  console.log('ZS_NATIVE_POSTFAIL_DIAG_PASS: new DB schema guard='+guard+
+   ', expected_tables='+tables+', required_triggers='+triggers+
+   ', business_rows='+records+', worker_bindings='+bindingState+
+   ', local_bundle=PASS; NO_REMOTE_WRITES');
+  if(bindingState!=='ZERO')stop('DIAG_WORKER_BINDINGS_REVIEW_REQUIRED');
+  // No deploy action follows. This mode always terminates after diagnostics.
+ }finally{fs.rmSync(tmp,{recursive:true,force:true});}
+}
+
 const jsonPost=async(origin,token,route,body)=>{
  let res;
  try{res=await fetch(origin+'/__zs-native/'+route,{
@@ -218,6 +277,7 @@ async function main(){
  const workerToken=required('ZS_APP_NATIVE_WORKER_TOKEN',/^[^\s]{20,500}$/);
  const d1Token=required('ZS_APP_NATIVE_D1_TOKEN',/^[^\s]{20,500}$/);
  if(mode==='probe'){await probe();return;}
+ if(mode==='diagnose'){await diagnose(account,id,workerToken,d1Token);return;}
  // Prove the database UUID belongs to the EXACT freshly created name.
  const db=await cf(account,d1Token,'/d1/database/'+id);
  if(db?.name!==DBNAME||db?.uuid!==id)stop('DATABASE_NAME_UUID_MISMATCH');
@@ -279,4 +339,4 @@ if(require.main===module)main().catch(e=>{
  process.exitCode=1;
 });
 
-module.exports={assertFreshWorkerSurface};
+module.exports={assertFreshWorkerSurface,DIAG_TABLE_SQL,DIAG_GUARD_SQL,DIAG_BUSINESS_SQL,DIAG_AUDIT_TRIGGER_SQL};

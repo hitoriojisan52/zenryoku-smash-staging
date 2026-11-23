@@ -152,6 +152,27 @@ const path=require('node:path');
  await assert.rejects(checkSurface('fake','fake',{
   fetcher:hasSecret,manualVerified:true}),
   /ZS_INTEGRATION_NO_GO_SECRETS_NOT_PROVEN_EMPTY/);
+ const diag=require('../scripts/d1-app-native-integration-runner.cjs');
+ for(const [key,sql] of Object.entries({
+  DIAG_TABLE_SQL:diag.DIAG_TABLE_SQL,
+  DIAG_GUARD_SQL:diag.DIAG_GUARD_SQL,
+  DIAG_BUSINESS_SQL:diag.DIAG_BUSINESS_SQL,
+  DIAG_AUDIT_TRIGGER_SQL:diag.DIAG_AUDIT_TRIGGER_SQL
+ })){
+  assert.match(sql,/^SELECT /,'forensic SQL must be SELECT only: '+key);
+  assert.ok(!sql.includes(';'),'no stacked statements: '+key);
+ }
+ assert.match(runner,/if\(mode==='diagnose'\)\{await diagnose\(account,id,workerToken,d1Token\);return;\}/);
+ assert.ok(runner.indexOf("if(mode==='diagnose')") <
+  runner.indexOf("await assertFreshWorkerSurface(account,workerToken,"),
+  'postfailure diagnose MUST avoid initial-only empty schema gates');
+ const diagStart=runner.indexOf('async function diagnose(');
+ const diagEnd=runner.indexOf('\nconst jsonPost=',diagStart);
+ const diagPart=runner.slice(diagStart,diagEnd);
+ assert.match(diagPart,/dryRunNativeBundle/);
+ assert.match(diagPart,/NO_REMOTE_WRITES/);
+ assert.doesNotMatch(diagPart,/secret','put'|wrangler\(account,workerToken,\['deploy'/);
+ assert.match(diagPart,/if\(records!==0\|\|!complete\)/);
  assert.doesNotMatch(runner,/wrangler.*d1 delete|time-travel restore|wrangler.*routes/i);
  const wf=fs.readFileSync(path.join(
   __dirname,'../.github/workflows/d1-app-native-integration.yml'),'utf8');
