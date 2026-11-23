@@ -14,6 +14,7 @@
 - 次は本人nonce/PKCE・同一origin Session/CSRF/権限失効と、初期管理者／明示opening画面から日程追加・確定を安全に結合する。単独アダプターの架空CIを業務完成と判定しない。
 
 ## 未完了
+- 新規専用Worker/D1の初回作成・専用GitHub Environment/最小権限Token登録とread-only preflight → 手動の新規D1 schema適用／架空業務Worker native probe。これは**ユーザー初回設定が必要**、まだ実施していない。GitHub側の候補コードは専用PRでオフラインCI検証後に統合する。
 - 初期管理者・実本人/LIFF、初期残高実登録、新規D1/Workerでの実業務検証、25日Cron Trigger登録、LINE B Webhook結合、既存画面と会計/参加/試合の実機E2E、GAS比較性能、本番承認。
 - [Issue #514](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/514)は第124の**別用途の独立Cloudflare native検証**として限定承認済みだが、初回Worker/Token/Secret/GET-only preflight設定待ち。その承認を業務用D1/Workerの新規配備へ流用しない。
 
@@ -22,5 +23,5 @@
 - 第95〜99退役危険workflow再実行なし。保護PR #42/#96/#100/#102は閉鎖/強制統合せず保持。親Issue [#219](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/219)・[#227](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/227)・[#419](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/419)・[#517](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517)の未完了を保護。
 
 ## 作業再開
-- **次のユーザー確認ゲート**：Issue #517の業務機能用に、元2 D1・既存Workerと切離した**新規・空・架空データ専用Cloudflare Worker 1件とD1 1件**を作成・接続する範囲の明示承認（第124用のIssue #514の既承認を流用しない）。新設名/権限/保存先を提案して承認を求める。承認まで実クラウド資源の作成・新Cron Trigger/LINE/Secrets設定は行わない。
+- **ユーザー承認済み（2026/11/24）**：Issue #517の実業務用とは区別した、専用名の新Worker `zenryoku-smash-app-native-integration-stage` と新D1 `zenryoku-smash-app-native-integration-stage-d1` の作成・架空データによるネイティブ接続検証。既存2 D1/業務Worker等に触れない。専用の初回設定とGET-only preflightは[手順](D1_APP_NATIVE_INTEGRATION_SETUP.md)参照。Cloudflare資源の作成・接続は現時点で未確認。
 - 新実装PRの既存共通CIと該当Node/SQLite回帰を確認。全必須成功時にのみ検証用main統合。実D1/LINE/実機・新業務用Worker/triggerの作成・設定は別途対象・範囲の明示承認後。

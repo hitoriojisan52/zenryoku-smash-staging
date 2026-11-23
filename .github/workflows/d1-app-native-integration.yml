@@ -1,0 +1,77 @@
+name: App-native isolated Worker D1 integration (manual cloud only)
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'd1-staging/app-native-integration/**'
+      - 'scripts/d1-app-native-integration-runner.cjs'
+      - 'tests/check-d1-app-native-integration.cjs'
+      - '.github/workflows/d1-app-native-integration.yml'
+      - 'docs/D1_APP_NATIVE_INTEGRATION_SETUP.md'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'preflight (read only), deploy (new-only), probe (synthetic)'
+        required: true
+        type: choice
+        default: preflight
+        options: [preflight, deploy, probe]
+permissions:
+  contents: read
+concurrency:
+  group: app-native-integration-isolated-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  offline-safety:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Syntax and isolated Worker regression
+        run: |
+          node --check d1-staging/app-native-integration/worker.mjs
+          node --check scripts/d1-app-native-integration-runner.cjs
+          node --check tests/check-d1-app-native-integration.cjs
+          node tests/check-d1-app-native-integration.cjs
+      - name: Preserve existing 47 GAS_ONLY and finance/schedule regression
+        run: |
+          node tests/check-d1-phase38-route-contract.cjs
+          node tests/check-d1-app-native-schedule-confirm.cjs
+          node tests/check-d1-app-native-schedule-auto.cjs
+          python3 tests/check-d1-app-native-schedule-confirm-sqlite.py
+          python3 tests/check-d1-app-native-schedule-auto-sqlite.py
+  manual-new-cloudflare-only:
+    needs: offline-safety
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    environment: app-native-integration
+    env:
+      ZS_APP_NATIVE_ACCOUNT_ID: ${{ vars.ZS_APP_NATIVE_ACCOUNT_ID }}
+      ZS_APP_NATIVE_DB_ID: ${{ vars.ZS_APP_NATIVE_DB_ID }}
+      ZS_APP_NATIVE_ROUTES_EMPTY: ${{ vars.ZS_APP_NATIVE_ROUTES_EMPTY }}
+      ZS_APP_NATIVE_DEPLOY_ENABLED: ${{ vars.ZS_APP_NATIVE_DEPLOY_ENABLED }}
+      ZS_APP_NATIVE_WORKER_ORIGIN: ${{ vars.ZS_APP_NATIVE_WORKER_ORIGIN }}
+      ZS_APP_NATIVE_WORKER_TOKEN: ${{ secrets.ZS_APP_NATIVE_WORKER_TOKEN }}
+      ZS_APP_NATIVE_D1_TOKEN: ${{ secrets.ZS_APP_NATIVE_D1_TOKEN }}
+      ZS_APP_NATIVE_PROBE_TOKEN: ${{ secrets.ZS_APP_NATIVE_PROBE_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Require deliberate main workflow dispatch
+        run: |
+          if [[ "$GITHUB_REPOSITORY" != 'hitoriojisan52/zenryoku-smash-staging' ||
+                "$GITHUB_REF" != 'refs/heads/main' ||
+                "$GITHUB_EVENT_NAME" != 'workflow_dispatch' ]]; then
+            echo 'ZS_NATIVE_NOT_MANUAL_MAIN_NO_GO'
+            exit 1
+          fi
+      - name: Isolated Cloudflare action (never old Worker/D1)
+        run: |
+          node scripts/d1-app-native-integration-runner.cjs '${{ inputs.mode }}'
+          echo "ZS isolated integration action: ${{ inputs.mode }}." >> "$GITHUB_STEP_SUMMARY"

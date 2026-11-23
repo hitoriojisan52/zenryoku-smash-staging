@@ -1,0 +1,83 @@
+# 新アプリD1・完全独立実結合（2026/11/24承認） — 初回設定と実検証
+
+2026/11/24のユーザー明示承認範囲：
+**新規・独立・空の検証Worker 1件＋D1 1件を用意し、架空の本人・日程・残高のみでCloudflare Worker native D1の更新・読取を検証する**。
+既存の2 D1、業務Worker、GAS、LINE、LIFF、URL/ID/Secrets、本番・実本人/管理者/実残高、運用切替、Cron本登録は**対象外**。47業務APIはGAS_ONLY。旧Google Sheets/フォームからの投入はゼロ。
+
+本ページの設定を完了するまでは、GitHubへのコード統合のみ。Cloudflareの新資源・設定が作成された事実は未確認。
+[開発中の日程機能](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517)／[現在作業](ACTIVE_TASK.md)
+
+## 1. 作る資源（対象名は固定し、既存と混同しない）
+
+| 対象 | 名前/制限 |
+| --- | --- |
+| 新規Worker | **zenryoku-smash-app-native-integration-stage** — Hello World 1件、他のWorkerと別。既存Workerの改名/複製/設定変更をしない |
+| 新規D1 | **zenryoku-smash-app-native-integration-stage-d1** — 新規・空1件のみ。既存D1を複製・export/importしない |
+| 新GitHub Environment | **app-native-integration** — 既存\`d1-staging\` EnvironmentのTokenやVariableを流用/書き換えない |
+| Worker binding | **APP_NATIVE_DB** に上記**新規D1のUUIDだけ**を結合。GitHub手動\`deploy\`実行時に追加 |
+| Workerコード | \`d1-staging/app-native-integration/worker.mjs\` — ハードコードされた架空subject・架空1000円・架空会場のみ。署名済み実LINE利用不可 |
+| 動作入口 | \`/__zs-native/health\` と**専用Secret認証必須**の \`setup/list/add/confirm/lookup-add/lookup-confirm\`。Cron・通常業務APIなし |
+| 現行システム | 変更しない。既存47 API全\`GAS_ONLY\` |
+
+既存Worker/D1の権限やルートを侵さないため、**まずユーザーが2件の新規資源を作成し、それぞれ専用Tokenを発行**する。チャット/Issue/PRへのToken・初期金額・実LINE ID貼付は禁止。
+
+## 2. 初回ユーザー操作（必要理由・手順・確認）
+
+### A. Cloudflareで2件を新規作成する
+
+1. [Cloudflare Dashboard](https://dash.cloudflare.com/) の今まで使っている対象アカウントを開き、**Workers & Pages → Create → Worker**で、上記の**固定Worker名**を入力。標準の **Hello World** をそのまま **Deploy**。**既存\`zenryoku-smash-staging-api\`は触らない**。もし同名が既にあれば編集・上書きせず報告。
+2. 作成した**新Workerのみ**を開き、**Settings → Domains & Routes / Bindings / Triggers / Variables and Secrets** を確認。**Custom Domains=0、Routes=0、Bindings=0、Cron=0、Secrets=0** が必要。自動作成される\`workers.dev\`のURLは許容。ここではBindingsとCronを追加しない。
+3. **Storage & databases → D1 SQL Database → Create database**から**新規・空**のD1を上記固定名で1件作成。既存の\`zenryoku-smash-staging-d1\`などを選択しない。
+4. D1詳細画面の **Database ID (UUID)**、Cloudflareアカウント概要の **Account ID** を確認（どちらもGitHub Variableとして入力する値）。これらをチャットに送信する必要はない。既存2 D1のUUIDとは絶対に異なることを確認。
+
+### B. 新しいAPI Tokenを用意する
+
+[Cloudflare API Tokens](https://dash.cloudflare.com/profile/api-tokens)で既存Tokenを更新/再利用せず、**新しく別々に2件**作成する。
+
+- **Worker用Token：** 新Worker \`zenryoku-smash-app-native-integration-stage\` **1件だけ**の **Individual Workers / Specified Workers / Editor（デプロイ・Secret設定可能な権限）**。別Worker・全WorkersへのEditor/Adminを付けない。特定Workerへの権限選択が使えない場合は、広い権限で代替せず報告。
+- **D1用Token：** 対象のCloudflareアカウントだけに制限した**D1 Edit**（新規D1のSQL適用に必要）。CloudflareのD1権限はアカウント範囲になる場合があるため、GitHub実行側は名前・UUIDの完全一致と**新規空DB**をチェックしてからSQLを適用する。必要最小限の有効期限にする。Cloudflare UIに権限が見当たらなければ報告。
+
+専用の**probe token**も1件、43文字以上の**ランダムな英数字・\`-\`・\`_\`のみ**で生成する（パスワード管理アプリ等の乱数生成機能を利用）。この値はGitHub Secretにだけ設定し、LINE/既存Cloudflare Secretを流用しない。Worker内部の監査用HMACキーはデプロイ時にこの値から用途分離して自動生成する。
+
+### C. GitHubに専用設定を登録
+
+[GitHub Environment一覧](https://github.com/hitoriojisan52/zenryoku-smash-staging/settings/environments)
+→ **New environment** → 名前を **\`app-native-integration\`** → **Configure environment**。
+
+**Environment variables**（\`Add variable\`）：
+
+| 変数名 | 値 |
+| --- | --- |
+| \`ZS_APP_NATIVE_ACCOUNT_ID\` | 上記Cloudflare **Account ID**（32桁英数字） |
+| \`ZS_APP_NATIVE_DB_ID\` | **今回新規に作成したD1のDatabase ID**（UUID） |
+| \`ZS_APP_NATIVE_ROUTES_EMPTY\` | **false**（初期値。新WorkerのRoutes等の0件確認後、\`deploy\`前だけ\`true\`） |
+| \`ZS_APP_NATIVE_DEPLOY_ENABLED\` | **false**（初期値。GET専用preflight成功を確認後、\`deploy\`前だけ\`true\`） |
+| \`ZS_APP_NATIVE_WORKER_ORIGIN\` | 新Workerの**https://...workers.dev** のベースURL（末尾スラッシュなし）。\`probe\`でのみ利用 |
+
+**Environment secrets**（\`Add secret\`）：
+
+| Secret名 | 内容（チャットには貼らない） |
+| --- | --- |
+| \`ZS_APP_NATIVE_WORKER_TOKEN\` | 上記の専用Worker Editor API Token |
+| \`ZS_APP_NATIVE_D1_TOKEN\` | 上記の専用D1 Edit API Token |
+| \`ZS_APP_NATIVE_PROBE_TOKEN\` | 新たに生成した専用43文字以上のランダム値 |
+
+保存後も既存の\`d1-staging\`、\`GAS_STAGE_*\`、\`D1_STAGE_*\`、Worker Secretsを変更しない。
+
+## 3. 手動GitHub Actions実行順
+
+[専用Actions](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/workflows/d1-app-native-integration.yml) → **Run workflow** → Branch **main** → modeを順番に選択する。
+
+1. **preflight（初回）**：**読取専用**で、指定された新D1の名前とUUID、既存新Workerのメタデータ、D1の空テーブル数を検査する。既存環境には問い合わせない。新資源/SQL/Secretの変更なし。\`ZS_NATIVE_PREFLIGHT_PASS\` を確認。
+2. **deploy**：新Workerの Routes=0 / Custom Domains=0 / Cron=0 / Bindings=0 / Secrets=0 を再確認。GH Variables **\`ZS_APP_NATIVE_ROUTES_EMPTY=true\`** と **\`ZS_APP_NATIVE_DEPLOY_ENABLED=true\`** に変更。もう一度専用Actionsで mode **deploy** を手動実行。正確に一致した**新規・空D1**のみに候補SQLを順次適用し、**新Workerだけ**にnative D1 bindingと専用Secretsを反映する。既存Worker/D1へは一切実行しない。
+3. **probe**：WorkerのD1接続確認後、専用Actionsで mode **probe** を手動実行。専用Token認証で架空初期管理者・**1000円の架空初期残高**→架空日程add→P行を伴うconfirm→結果のread-only照合→日程再読取を行う。\`ZS_NATIVE_SYNTHETIC_WORKER_D1_PROBE_PASS\` の表示を確認する。**この1000円は架空専用D1以外には投入しない**。
+
+**重要：** \`deploy\`でSQLが途中失敗した場合、D1は一部のテーブルだけ出来ている可能性がある。**再実行しない**。対象D1の名前/UUIDと失敗ステップだけ報告し、読取で状況を確認して安全な復旧方針を決める。\`probe\`で書込後応答不明なら、同じ操作のPOSTを**自動/手動再送しない**。専用read-only lookupを使って確認する。Cronは一切登録せず、25日自動処理は引き続き未稼働。
+
+## 4. この設定後の報告と後続
+
+ユーザーの初回報告は、**「新Worker/D1作成済み／Worker Routes・Custom Domains・Bindings・Cron・Secrets=0件確認／GH新Environmentに3 Secretsと5 Variables保存／preflightの結果（成功か失敗ステージ名）」**で十分。Token、UUID、Account ID、実個人情報を貼らない。
+
+ChatGPTが続けること：失敗時の原因分析とGitHubコード修正、GitHub Actions/Cloudflare実native記録確認、真正LINEのnonce/PKCE/HttpOnly session・権限/初期管理者UIの新実装、既存47 APIとの**承認前GAS_ONLY維持**、実業務結合の検証。現状の承認は**この架空実接続だけ**。本番/実LINE/実管理者/実残高/正式Cron切替は改めて個別承認。
+
+[Cloudflare Wrangler D1 execute](https://developers.cloudflare.com/workers/wrangler/commands/d1/)／[Workers権限](https://developers.cloudflare.com/workers/authorization/workers/)／[GitHub ActionsのWorkerデプロイ](https://developers.cloudflare.com/workers/ci-cd/external-cicd/github-actions/)
