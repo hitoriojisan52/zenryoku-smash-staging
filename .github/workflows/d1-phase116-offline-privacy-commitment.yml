@@ -1,0 +1,57 @@
+name: D1 Phase116 OFFLINE privacy commitment audit
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'd1-staging/phase116/**'
+      - 'tests/check-d1-phase116-privacy-commitment-offline.py'
+      - '.github/workflows/d1-phase116-offline-privacy-commitment.yml'
+      - 'docs/D1_PHASE116_PRIVACY_COMMITMENT_PREFLIGHT.md'
+  push:
+    branches: [main]
+    paths:
+      - 'd1-staging/phase116/**'
+      - 'tests/check-d1-phase116-privacy-commitment-offline.py'
+      - '.github/workflows/d1-phase116-offline-privacy-commitment.yml'
+permissions:
+  contents: read
+jobs:
+  phase116-local-only:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: New Phase116 keyed commitment, history tamper, rollback and 8-way concurrency
+        run: |
+          python3 -m py_compile d1-staging/phase116/privacy-intent-commitment-offline.py
+          python3 -m py_compile tests/check-d1-phase116-privacy-commitment-offline.py
+          python3 tests/check-d1-phase116-privacy-commitment-offline.py
+      - name: Phase115 fake server HMAC and Phase114 local batch/CAS/restore
+        run: |
+          node tests/check-d1-phase115-bff-signing-offline.mjs
+          python3 tests/check-d1-phase114-batch-restore-offline.py
+      - name: Prior Phase108-113 original writer, auth and sealed audit
+        run: |
+          python3 tests/check-d1-phase108-snapshot-sqlite.py
+          python3 tests/check-d1-phase109-atomic-writer-sqlite.py
+          python3 tests/check-d1-phase110-restart-audit-reconcile.py
+          python3 tests/check-d1-phase111-writer-audit-integrity.py
+          python3 tests/check-d1-phase112-key-epoch-readonly.py
+          python3 tests/check-d1-phase113-atomic-sealed-writer.py
+      - name: GAS_ONLY and accounting / withdrawal / 25th / retired fixture protection
+        run: |
+          node tests/check-d1-phase38-route-contract.cjs
+          node tests/check-d1-phase39-setup-api.mjs
+          node tests/check-d1-phase41-result-lookup.mjs
+          node tests/check-d1-phase44-oidc-nonce-session.mjs
+          node tests/check-d1-phase45-same-origin.mjs
+          node tests/check-d1-phase46-unknown-result.mjs
+          node tests/check-d1-phase47-session-rebind.mjs
+          node tests/check-d1-phase48-manual-audit-offline.mjs
+          node tests/check-stage-ledger-confirm-order-v1651.cjs
+          node tests/check-stage-withdraw-rejoin-v1653.cjs
+          python3 tests/check-d1-phase91-auto-publish-ledger-offline.py
+          node tests/check-d1-phase100-retired-fixture-workflows.cjs
