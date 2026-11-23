@@ -1,0 +1,54 @@
+name: D1 Phase104 offline same-origin setup BFF contract
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'd1-staging/phase104/**'
+      - 'tests/check-d1-phase104-same-origin-setup-bff-offline.mjs'
+      - '.github/workflows/d1-phase104-offline-same-origin-bff.yml'
+      - 'docs/D1_PHASE104_OFFLINE_SAME_ORIGIN_BFF_SETUP_BRIDGE.md'
+  push:
+    branches: [main]
+    paths:
+      - 'd1-staging/phase104/**'
+      - 'tests/check-d1-phase104-same-origin-setup-bff-offline.mjs'
+      - '.github/workflows/d1-phase104-offline-same-origin-bff.yml'
+permissions:
+  contents: read
+jobs:
+  offline-bff-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Phase104 same-origin Cookie/CSRF/role/read-only checks
+        run: |
+          node --check d1-staging/phase104/same-origin-setup-status-bff-offline.mjs
+          node --check tests/check-d1-phase104-same-origin-setup-bff-offline.mjs
+          node tests/check-d1-phase104-same-origin-setup-bff-offline.mjs
+      - name: Prior Phase45 session/cookie and Phase44 OIDC security regressions
+        run: |
+          node tests/check-d1-phase45-same-origin.mjs
+          node tests/check-d1-phase44-oidc-nonce-session.mjs
+      - name: Preserve Phase101-103 UI and authenticated status contracts
+        run: |
+          node tests/check-d1-phase101-first-run-screen-offline.mjs
+          node tests/check-d1-phase102-postcommit-readonly-reconciliation.mjs
+          node tests/check-d1-phase103-setup-status-readonly-offline.mjs
+      - name: Setup operationId audit, restart/manual recovery and SQLite
+        run: |
+          node tests/check-d1-phase39-setup-api.mjs
+          node tests/check-d1-phase41-result-lookup.mjs
+          node tests/check-d1-phase46-unknown-result.mjs
+          node tests/check-d1-phase47-session-rebind.mjs
+          node tests/check-d1-phase48-manual-audit-offline.mjs
+          python3 tests/check-d1-phase39-setup-sqlite.py
+      - name: Strict 47 GAS_ONLY and ledger/withdrawal/schedule invariants
+        run: |
+          node tests/check-d1-phase38-route-contract.cjs
+          node tests/check-stage-ledger-confirm-order-v1651.cjs
+          node tests/check-stage-withdraw-rejoin-v1653.cjs
+          python3 tests/check-d1-phase91-auto-publish-ledger-offline.py
