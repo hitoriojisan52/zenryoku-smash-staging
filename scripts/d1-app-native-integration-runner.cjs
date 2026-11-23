@@ -34,25 +34,42 @@ const quietEnv=(token,account)=>({
  ...process.env,CLOUDFLARE_API_TOKEN:token,CLOUDFLARE_ACCOUNT_ID:account,
  WRANGLER_SEND_METRICS:'false'
 });
+
+/** Never return raw CLI output, credentials, arbitrary values, or API URLs. */
+function classifyWranglerOutput(stdout,stderr){
+ const msg=String(stdout||'')+'\n'+String(stderr||'');
+ const match=/(?:\bcode\b|error_code)\s*["'\]]?\s*[:=\[]\s*["']?\s*(10000|10013|10021|10057|9106|7403)\b/i.exec(msg);
+ const cloudCode=match?match[1]:'NONE';
+ let category='UNCLASSIFIED';
+ if(/Unable to fetch bindings, routes, or services metadata/i.test(msg))
+  category='DASHBOARD_METADATA_SCOPE';
+ else if(/(?:\b403\b|authentication error|access denied|not.authorized|\bforbidden\b|permission denied)/i.test(msg))
+  category='TOKEN_SCOPE';
+ else if(/(?:\b10013\b|unknown error has occurred)/i.test(msg))
+  category='CLOUDFLARE_API_UNKNOWN';
+ else if(/(?:\b10021\b|startup|script validation)/i.test(msg))
+  category='WORKER_STARTUP_VALIDATION';
+ else if(/(?:\b10000\b|\b9106\b)/i.test(msg))
+  category='TOKEN_SCOPE';
+ else if(/(?:resolve|module|bundle|import|syntax)/i.test(msg))
+  category='WORKER_BUNDLE';
+ else if(/(?:timeout|timed out|ETIMEDOUT|ECONNRESET|EAI_AGAIN)/i.test(msg))
+  category='RESULT_UNKNOWN';
+ return {category,cloudCode};
+}
+
 function wrangler(account,token,args,{input}={}){
  const result=cp.spawnSync('npx',['--yes',WRANGLER_VERSION,...args],{
   cwd:ROOT,env:quietEnv(token,account),input,encoding:'utf8',
   timeout:180000,maxBuffer:6*1024*1024
  });
  if(result.error||result.status!==0){
-  const stderr=String(result.stderr||'');
-  // Emit classified reason ONLY; do not print provider stderr or token values.
   const stage=args[0].replace(/\W/g,'_');
-  const category=/Unable to fetch bindings, routes, or services metadata/i.test(stderr)
-    ?'DASHBOARD_METADATA_SCOPE':
-    /(?:403|10000|not.authorized|forbidden|permission)/i.test(stderr)
-    ?'TOKEN_SCOPE':
-    /(?:resolve|module|bundle|import|syntax)/i.test(stderr)
-    ?'WORKER_BUNDLE':
-    /(?:timeout|timed out|ETIMEDOUT|ECONNRESET)/i.test(stderr)
-    ?'RESULT_UNKNOWN':
-    'UNCLASSIFIED';
-  stop('WRANGLER_'+stage+'_'+category);
+  const failure=classifyWranglerOutput(result.stdout,result.stderr);
+  // Print ONLY whitelisted error classes, no provider error body.
+  console.error('ZS_NATIVE_WRANGLER_DIAG: stage='+stage+
+    ', category='+failure.category+', cloudCode='+failure.cloudCode);
+  stop('WRANGLER_'+stage+'_'+failure.category);
  }
  return result.stdout;
 }
@@ -202,13 +219,47 @@ function dryRunNativeBundle(config,dir){
  if(result.error||result.status!==0)stop('BUNDLE_DRY_RUN_FAILED');
  return true;
 }
+
+function classifyWorkerBindings(settings,id){
+ if(!Array.isArray(settings?.bindings))return 'UNKNOWN';
+ if(settings.bindings.length===0)return 'ZERO';
+ if(settings.bindings.length===1){
+  const binding=settings.bindings[0];
+  if(binding?.name==='APP_NATIVE_DB'&&binding?.type==='d1'&&
+     (binding.database_id===id||binding.id===id))
+   return 'EXPECTED_D1_ONLY';
+ }
+ return 'UNEXPECTED';
+}
+async function checkNativePublicHealth(){
+ const origin=process.env.ZS_APP_NATIVE_WORKER_ORIGIN||'';
+ try{
+  const u=new URL(origin);
+  if(u.protocol!=='https:'||u.pathname!=='/'||u.port||u.search||u.hash||
+     !u.hostname.endsWith('.workers.dev')||
+     !u.hostname.startsWith(NAME+'.'))return 'INVALID_ORIGIN';
+  const result=await fetch(origin+'/__zs-native/health',{
+   method:'GET',redirect:'manual',signal:AbortSignal.timeout(12000)
+  });
+  if(result.status!==200||result.redirected)return 'NOT_NATIVE_HEALTH';
+  if(!/^application\/json\b/i.test(result.headers.get('content-type')||''))
+   return 'NOT_NATIVE_HEALTH';
+  const body=await result.json();
+  if(body?.ok===true&&body.service==='synthetic-only'&&
+     body.realLine===false&&body.dataSource==='isolated-app-native-d1')
+   return 'NATIVE_HEALTH_ONLY';
+  return 'NOT_NATIVE_HEALTH';
+ }catch{return 'HEALTH_READ_UNAVAILABLE';}
+}
+
 async function diagnose(account,id,workerToken,d1Token){
  // Exact protected names are checked BEFORE any scoped remote D1 SELECT.
  const db=await cf(account,d1Token,'/d1/database/'+id);
  if(db?.name!==DBNAME||db?.uuid!==id)stop('DATABASE_NAME_UUID_MISMATCH');
  const settings=await cf(account,workerToken,'/workers/scripts/'+NAME+'/settings');
  if(!settings||!Array.isArray(settings.bindings))stop('WORKER_BINDINGS_UNVERIFIABLE');
- const bindingState=settings.bindings.length===0?'ZERO':'NONZERO_REVIEW_REQUIRED';
+ const bindingState=classifyWorkerBindings(settings,id);
+ const healthState=await checkNativePublicHealth();
  const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'zs-native-inspect-'));
  try{
   const config=writeConfig(tmp,id);
@@ -224,7 +275,7 @@ async function diagnose(account,id,workerToken,d1Token){
   console.log('ZS_NATIVE_POSTFAIL_DIAG_PASS: new DB schema guard='+guard+
    ', expected_tables='+tables+', required_triggers='+triggers+
    ', business_rows='+records+', worker_bindings='+bindingState+
-   ', local_bundle=PASS; NO_REMOTE_WRITES');
+   ', public_health='+healthState+', local_bundle=PASS; NO_REMOTE_WRITES');
   if(bindingState!=='ZERO')stop('DIAG_WORKER_BINDINGS_REVIEW_REQUIRED');
   // No deploy action follows. This mode always terminates after diagnostics.
  }finally{fs.rmSync(tmp,{recursive:true,force:true});}
@@ -414,4 +465,4 @@ if(require.main===module)main().catch(e=>{
  process.exitCode=1;
 });
 
-module.exports={assertFreshWorkerSurface,DIAG_TABLE_SQL,DIAG_GUARD_SQL,DIAG_BUSINESS_SQL,DIAG_AUDIT_TRIGGER_SQL};
+module.exports={assertFreshWorkerSurface,DIAG_TABLE_SQL,DIAG_GUARD_SQL,DIAG_BUSINESS_SQL,DIAG_AUDIT_TRIGGER_SQL,classifyWorkerBindings,classifyWranglerOutput};
