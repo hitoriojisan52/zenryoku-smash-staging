@@ -134,7 +134,9 @@ def attempt(path, stage, **changes):
 def rejected(fn):
     try:
         fn()
-    except writer.NoGo:
+    except (writer.NoGo, base.NoGo):
+        # Imported fixture modules may each own a distinct NoGo type. The
+        # direct legacy writer guard must also reject partial hook pairs.
         return
     raise AssertionError("unsafe synthetic write was permitted")
 
