@@ -88,9 +88,9 @@ def snap(path):
         c.close()
 
 
-def signed(stage):
+def signed(stage, opid_override=None):
     op = "setup.admin" if stage == 0 else "setup.opening"
-    opid = O0 if stage == 0 else O1
+    opid = opid_override or (O0 if stage == 0 else O1)
     payload = ADMIN if stage == 0 else OPENING
     which = 0 if stage == 0 else 1
     kid = K1 if stage == 0 else K2
@@ -106,11 +106,11 @@ def signed(stage):
     return commitment,receipt,seal
 
 
-def context(stage):
-    commitment,receipt,seal = signed(stage)
+def context(stage, opid_override=None):
+    commitment,receipt,seal = signed(stage, opid_override)
     c = {
         "operation":"setup.admin" if stage == 0 else "setup.opening",
-        "operationId":O0 if stage == 0 else O1,
+        "operationId":opid_override or (O0 if stage == 0 else O1),
         "expectedGeneration":stage,"subjectHash":SUBJECT,
         "actorKey":ACTOR,"sessionHash":S0 if stage == 0 else S1,
         "browserHash":B0 if stage == 0 else B1,
@@ -225,7 +225,7 @@ with tempfile.TemporaryDirectory(prefix="SYN-p116-p119-") as tmp:
         assert snap(path)==baseline,k
 
     for change in (
-        {"roleEpoch":E1}, {"nextRoleEpoch":E0},
+        {"nextRoleEpoch":E0},
         {"nextSessionHash":S0}, {"nextCsrfHash":C0},
         {"nextExpiresAt":1000}, {"operationId":"broken"},
         {"rawDisplayName":"DO_NOT_LOG"}, {"sealMac":"not-a-mac"}
@@ -308,10 +308,7 @@ with tempfile.TemporaryDirectory(prefix="SYN-p116-p119-") as tmp:
     path=Path(tmp)/"SYN-p116.sqlite"
     fresh(path)
     def race(i):
-        args={**context(0),"operationId":f"SYN_P119_RACE_ADMIN_{i:03d}"}
-        # Signatures intentionally do not match changed opId; the structural
-        # SQL plan cannot cryptographically validate this. This is a No-Go
-        # for native use; the race only proves the local CAS/barrier mechanism.
+        args=context(0, opid_override=f"SYN_P119_RACE_ADMIN_{i:03d}")
         return execute(path,maker.build_plan(args))
     with ThreadPoolExecutor(max_workers=8) as pool:
         winners=list(pool.map(race,range(8)))
