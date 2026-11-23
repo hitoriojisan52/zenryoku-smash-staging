@@ -245,8 +245,11 @@ async function deployedWorker(token,o) {
   assert.ok(worker.body.includes(MARKER),'P124_DEPLOYED_SOURCE_MARKER_MISSING');
   const bindings=await workerDetails(token);
   const d1=bindings.filter(b=>['d1','d1_database','d1_databases'].includes(b.type));
-  assert.equal(bindings.length,1,'P124_UNEXPECTED_WORKER_BINDINGS');
+  assert.equal(bindings.length,3,'P124_UNEXPECTED_WORKER_BINDINGS');
   assert.equal(d1.length,1,'P124_NOT_EXACTLY_ONE_NEW_D1_BINDING');
+  assert.deepEqual(bindings.filter(b=>b!==d1[0]).map(b=>[b.name,b.type]).sort(),
+    [['P124_RUN_PROBE_KEY','plain_text'],['P124_SYN_PROBE_MODE','plain_text']],
+    'P124_ONLY_EPHEMERAL_SYNTHETIC_VARIABLES');
   assert.equal(d1[0].name,'P124_RUN_DB','P124_D1_BINDING_NAME');
   assert.equal((d1[0].id||d1[0].database_id||'').toLowerCase(),
     o.nativeId,'P124_D1_BOUND_WRONG_UUID');
@@ -309,10 +312,14 @@ async function workerDeletion(token,o,expectedSource=null,blankHash=null){
   }
   const bindings=await workerDetails(token);
   if(expectedSource) {
-    assert.equal(bindings.length,1);
-    assert.equal(bindings[0].name,'P124_RUN_DB');
-    assert.equal((bindings[0].id||bindings[0].database_id||'').toLowerCase(),
-      o.nativeId);
+    assert.equal(bindings.length,3);
+    assert.deepEqual(bindings.filter(b=>b.name!=='P124_RUN_DB')
+      .map(b=>[b.name,b.type]).sort(),
+      [['P124_RUN_PROBE_KEY','plain_text'],['P124_SYN_PROBE_MODE','plain_text']],
+      'P124_UNEXPECTED_POSTDEPLOY_VARIABLES');
+    const bound=bindings.find(b=>b.name==='P124_RUN_DB');
+    assert.ok(bound&&['d1','d1_database','d1_databases'].includes(bound.type));
+    assert.equal((bound.id||bound.database_id||'').toLowerCase(),o.nativeId);
   }else assert.deepEqual(bindings,[],'P124_UNKNOWN_PREDEPLOY_BINDING');
   await api('DELETE',WORKER_ROUTE,token,null,'worker',o,[200,202,204]);
   // Scoped token can lose access after deletion: API GET may 403 or 404.
