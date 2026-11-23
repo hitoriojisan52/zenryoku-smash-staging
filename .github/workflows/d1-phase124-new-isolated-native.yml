@@ -1,0 +1,103 @@
+name: D1 Phase124 NEW isolated Worker D1 native - manual only
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'd1-staging/phase124/**'
+      - 'scripts/d1-phase124-*'
+      - 'tests/check-d1-phase124-native-gate-offline.mjs'
+      - '.github/workflows/d1-phase124-new-isolated-native.yml'
+      - 'docs/D1_PHASE124_NEW_ISOLATED_NATIVE_SETUP.md'
+  push:
+    branches: [main]
+    paths:
+      - 'd1-staging/phase124/**'
+      - 'scripts/d1-phase124-*'
+      - 'tests/check-d1-phase124-native-gate-offline.mjs'
+      - '.github/workflows/d1-phase124-new-isolated-native.yml'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'preflight = GET ONLY, native = new run-ID D1 + new Worker (approved A only)'
+        required: true
+        type: choice
+        default: preflight
+        options: [preflight, native]
+permissions:
+  contents: read
+concurrency:
+  group: d1-phase124-new-isolated-manual-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  phase124-offline-only:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check new isolated native runner and Worker syntax
+        run: |
+          node --check scripts/d1-phase124-isolated-readonly-preflight.cjs
+          node --check scripts/d1-phase124-isolated-native-runner.cjs
+          node --check d1-staging/phase124/isolated-native-worker.mjs
+          node --check tests/check-d1-phase124-native-gate-offline.mjs
+      - name: Phase124 fake D1 native CAS, guards and retired workflows
+        run: |
+          node tests/check-d1-phase124-native-gate-offline.mjs
+          node tests/check-d1-phase100-retired-fixture-workflows.cjs
+      - name: Regression Phase123/122/121, GAS ONLY, finance and 25th
+        run: |
+          python3 tests/check-d1-phase123-ticket-retention-offline.py
+          python3 tests/check-d1-phase122-issuer-revocation-race-offline.py
+          python3 tests/check-d1-phase121-issuer-once-offline.py
+          node tests/check-d1-phase38-route-contract.cjs
+          node tests/check-stage-ledger-confirm-order-v1651.cjs
+          node tests/check-stage-withdraw-rejoin-v1653.cjs
+          python3 tests/check-d1-phase91-auto-publish-ledger-offline.py
+  phase124-new-cloudflare-only:
+    needs: phase124-offline-only
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: d1-staging
+    env:
+      P124_MODE: ${{ inputs.mode }}
+      P124_PREFLIGHT_ENABLED: ${{ vars.D1_PHASE124_PREFLIGHT_ENABLED }}
+      P124_NATIVE_ENABLED: ${{ vars.D1_PHASE124_NATIVE_ENABLED }}
+      P124_ROUTES_CONFIRMED_EMPTY: ${{ vars.D1_PHASE124_ROUTES_CONFIRMED_EMPTY }}
+      D1_STAGE_ACCOUNT_ID: ${{ vars.D1_STAGE_ACCOUNT_ID }}
+      D1_STAGE_DATABASE_ID: ${{ vars.D1_STAGE_DATABASE_ID }}
+      D1_STAGE_API_TOKEN: ${{ secrets.D1_STAGE_API_TOKEN }}
+      D1_PHASE124_SCOPED_WORKER_ADMIN_TOKEN: ${{ secrets.D1_PHASE124_SCOPED_WORKER_ADMIN_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Manual main and explicit enable check
+        run: |
+          if [[ "$GITHUB_REPOSITORY" != "hitoriojisan52/zenryoku-smash-staging" || "$GITHUB_REF" != "refs/heads/main" || "$GITHUB_EVENT_NAME" != "workflow_dispatch" ]]; then
+            echo "P124_NOT_MAIN_MANUAL_NO_GO"; exit 1
+          fi
+          if [[ "$P124_PREFLIGHT_ENABLED" != "true" || -z "$D1_PHASE124_SCOPED_WORKER_ADMIN_TOKEN" ]]; then
+            echo "P124_NEW_WORKER_PREFLIGHT_NOT_CONFIGURED_NO_GO"; exit 1
+          fi
+          if [[ "$P124_MODE" == "native" ]]; then
+            if [[ "$P124_NATIVE_ENABLED" != "true" || "$P124_ROUTES_CONFIRMED_EMPTY" != "true" || -z "$D1_STAGE_API_TOKEN" || -z "$D1_STAGE_DATABASE_ID" ]]; then
+              echo "P124_REAL_NATIVE_NOT_ENABLED_NO_GO"; exit 1
+            fi
+          elif [[ "$P124_MODE" != "preflight" ]]; then
+            echo "P124_UNKNOWN_MODE_NO_GO"; exit 1
+          fi
+      - name: GET only new Worker source bindings schedules secrets
+        if: inputs.mode == 'preflight'
+        run: |
+          node scripts/d1-phase124-isolated-readonly-preflight.cjs preflight
+          echo "P124_PREFLIGHT_GET_ONLY. No native D1 proof or routes/domain verification." >> "$GITHUB_STEP_SUMMARY"
+      - name: Native new Worker run-ID D1 8 CAS backup restore cleanup
+        if: inputs.mode == 'native'
+        run: |
+          node scripts/d1-phase124-isolated-native-runner.cjs run
+          echo "P124_NATIVE succeeded only if new Worker deleted, both run D1s removed and originals unchanged." >> "$GITHUB_STEP_SUMMARY"
