@@ -2518,3 +2518,13 @@
 - **main配信状態**：[Pages #44975801076](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44975801076) build/deploy/report successful。同main Cloudflare Workers Builds `zenryoku-smash-staging-api` はcompleted/success。**OIDC候補は業務Workerへimportしていないため実nonce配備成功ではない**。GAS未変更、実LINE/D1操作も本工程0。
 - **前提の事実と未検証**：第42工程の本人実LINE token照合/専用Worker後片付けと、第43工程の完全独立D1 CAS・TLSテスト・backup/restore・cleanup実証は§177/§179に維持。Phase44は完全架空provider/Mapであり、LINE Web authorization code+nonce本物、サーバー公式署名検証、D1分散CAS、cookie same-site BFF、LIFF実機、携帯物理回線断、長期暗号化バックアップ・鍵/RPO/RTOは**未検証**。詳細は [Phase44技術記録](D1_PHASE44_OIDC_NONCE_SESSION_PREFLIGHT.md)。
 - **不変更と継続**：旧Sheets/Form→D1移行0、47 API GAS_ONLY、元2D1/業務Worker/GAS/既存LIFF/LINE・本番の変更なし。実管理者/実初期残高（日付・金額）の登録と本番反映は別ユーザー承認。Issue #219/#227 open、未統合PR #42/#96/#100/#102を保護。次は同一origin認可BFF設計・独立D1認可状態CAS、その後に限って実LINE nonceの限定承認/実機/後片付け。新チャットから最新main+ACTIVE_TASK+§181を再読する。
+
+
+## 270. 第100工程：第95〜99工程の架空専用Cloudflare実行経路を安全に退役（2026/11/23・PR/CI前チェックポイント）
+
+- **現行起点と旧実証**：最新main `d0f736376858c7e4f57f7c0ca06dacb11c6082ca`（第99引継ぎPR #436）、§269が真正Cron/native8並列CAS1勝、監査rollback、専用Worker独立削除不在、短期SYN D1 export/restore完全一致、2新D1削除、元2D1不変の確定証跡。[第99 main Actions #45090769009](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45090769009) completed/success。元業務Worker/GAS/LINEは無変更。
+- **見つかった再実行懸念と対処**：完了後も第95〜99の5歴史的workflowに `main push` + `d1-staging` の資格情報が揃えばCloudflare APIへアクセスするlive jobがあった。ユーザーの専用Token失効前に誤再実行すると、既に削除済みのWorker/D1への操作を試みるおそれがある。そのため**ユーザーの追加判断なしで安全側の実行停止**：5 workflowのmain pushトリガーを削除し、各Cloudflare jobに無条件 `if: ${{ false }}` を追加した。pull_request offline試験は維持。
+- **今回のコード/テスト**：ブランチ `safety/d1-phase100-retire-completed-cron-fixture-20261123`。5 workflow変更、`tests/check-d1-phase100-retired-fixture-workflows.cjs` （無条件false/トリガーなし/余分なjob拒否の異常系）、`d1-phase100-retired-fixture-guard.yml`（完全オフライン＋47 GAS_ONLY/旧会計確定順・退会・25日仕様回帰）、[安全記録](D1_PHASE100_RETIRED_WORKFLOW_GUARD.md)、ACTIVE_TASKを保存。**本節保存時点でPR/CI/main確認はまだしていない**。
+- **既存仕様維持**：元2D1/既存業務Worker/GAS/LINE/LIFF/Pages業務コード、本番/実ユーザー、実admin/実opening、GAS_ONLY 47 API、旧Sheets移行0、監査原子性/会計確定順/今までのGitHub証拠を変更しない。過去の実ジョブログを「今回のCloudflare作業」と偽らない。
+- **残留資格情報と次の手順**：ユーザー本人が新規個別Workers Admin TokenだけCloudflareで失効し、GitHub `d1-staging` の新Secret `D1_PHASE95_SCOPED_WORKER_ADMIN_TOKEN` と新Variable `D1_PHASE95_PREFLIGHT_ENABLED` だけを削除/無効化する。既存Token/Secrets/Variablesを削除しない。本人から3つの結果報告を受けるまでIssue #426を完了扱いしない。
+- **この後の自律工程**：第100PR採番・CI（5旧PR offline/job skipped、新100 offline、仕様・継続性）→安全な検証main統合→main CIとPages確認→Checkpointを追記。LINE OIDC実本人/真正JST25日月次Cron/本番への接続は別承認、未統合PR #42/#96/#100/#102とIssue #219/#227/#419/#426を維持。
