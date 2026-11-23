@@ -1,3 +1,9 @@
+## 【第96工程・実Cloudflare predeployソース比較No-Go／新SYN D1安全回収とnative再実行を準備】2026/11/23
+
+- **main実結果**：[PR #429](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/429) は4/4 offline CI成功後に検証main 23a8d81d1877417399eb671a9f84ccc956c81e0e へ統合。[main Action #45087959176](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45087959176) は**実Cloudflare preflight通過・新 run-ID D1作成/架空5日程seed成功の後、Worker配備直前のソース生バイトhash不一致でNo-Go**。Worker deploy/Cron登録/真正native実行は0件。元2実D1への書込なし。安全側のcleanup gateもソースhash不一致で停止し、新Workerは初期状態、独立新D1 zenryoku-smash-p96-45087959176-native が1件残存。Workerと新D1の存在を未解消のまま「削除済み」と報告しない。
+- **現在の修復**：fix/d1-phase96-canonical-source-and-orphan-20261123 に Cloudflare Worker GETのmultipart動的boundaryだけを正規化する版fingerprint（本体内容変更は検出）を実装。過去run-ID D1の正確な名前/UUID・5行SYNデータ・元2D1不変・WorkerのHello World/Binding0/Cron0/Secret0と2回のソース正規化一致を照合した場合に**残存新D1だけDELETE、初期Workerは次試験のため保持**。どれか不一致ならNo-Go、資源を残して報告。修正後main検証が本当に成功した場合にだけWorker自体＋新D1×2を全削除。実環境での回復はまだ未実行、オフラインPR CIから確認する。
+- **保護**：現47業務API GAS_ONLY、旧Sheets/Form移行0、元2D1/GAS/LINE/LIFF/業務Worker/既存Secrets/実会員・残高/本番不変更、保護PR #42/#96/#100/#102とIssue #219/#227/#419/#426を維持。Cronの真の発火・native CAS・監査rollbackは第96初回runでは未実証。
+
 ## 【第96工程・方式Aの初回設定完了／Phase95実Cloudflare GET成功／native/Cron本検証PR作業中】2026/11/23
 
 - **ユーザー設定・実証**：専用の新規Worker zenryoku-smash-p94-native-cron-fixture-stage（画面上は独立Hello World）、この1 Workerだけの Individual Workers Admin API Token、GitHubの新規Environment Secret D1_PHASE95_SCOPED_WORKER_ADMIN_TOKEN、Variable D1_PHASE95_PREFLIGHT_ENABLED=true を設定完了と報告。[Phase95 main Action #45086014085 rerun attempt2](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45086014085) により、実Cloudflare WorkerのGET read-only 4 APIは成功。source blank-starter、bindings0、Cron0、Worker Secrets0。DELETE権限やWorker native/Cronはまだ未実証。

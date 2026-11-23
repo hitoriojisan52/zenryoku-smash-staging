@@ -21,6 +21,23 @@ const SCHEMA=path.join(ROOT,'d1-staging/phase96/synthetic_native_only.sql');
 const WORKER_SRC=path.join(ROOT,'d1-staging/phase96/precreated-native-cron-worker.mjs');
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const hash=s=>createHash('sha256').update(s).digest('hex');
+// Cloudflare module-script GET can use a new multipart transport boundary
+// on every request. Hash the canonical MIME *parts* rather than that boundary.
+function workerFingerprint(source){
+ assert.ok(typeof source==='string'&&source.length>0&&source.length<200000,
+  'P96_WORKER_SOURCE_INVALID');
+ const m=/^--([^\r\n]{12,160})\r?\n/.exec(source);
+ if(m){
+  const boundary='--'+m[1],sections=source.split(boundary);
+  if(sections.length>=3&&sections[0]===''&&/^--\s*$/.test(sections.at(-1).trim())){
+   const parts=sections.slice(1,-1)
+    .map(x=>x.replace(/^\r?\n/,'').replace(/\r?\n$/,'')).sort();
+   return hash(parts.join('\n--P96_MULTIPART_PART--\n'));
+  }
+ }
+ return hash(source);
+}
+
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
 let budget=0;
 function config(e){
@@ -310,7 +327,7 @@ async function workerPreflight(workerToken,e){
  const current=await cfWorker('GET','/workers/scripts/'+WORKER,workerToken);
  assert.equal(current.status,200);
  assert.equal(P95.sourceKind(current.body),'blank-starter');
- return hash(current.body);
+ return workerFingerprint(current.body);
 }
 async function readSchedule(token){
  const result=await cfWorker('GET','/workers/scripts/'+WORKER+'/schedules',token);
@@ -331,13 +348,13 @@ async function workerUpdateProven(token,owned){
  assert.deepEqual(secrets.data?.result,[],'P96_WORKER_SECRET_APPEARED');
  const crons=await readSchedule(token);
  assert.deepEqual(crons,['* * * * *'],'P96_REAL_CRON_NOT_REGISTERED');
- return hash(current.body);
+ return workerFingerprint(current.body);
 }
 async function deleteWorker(token,sourceHash,attempted,owned,verifiedHash=null){
  // This function MUST NOT be called if Phase95 preflight failed.
  const current=await cfWorker('GET','/workers/scripts/'+WORKER,token,undefined,[200,404]);
  if(current.status===404)return true;
- const actual=hash(current.body);
+ const actual=workerFingerprint(current.body);
  if(verifiedHash)assert.equal(actual,verifiedHash,'P96_WORKER_VERSION_CHANGED_DO_NOT_DELETE');
  if(attempted){
   assert.ok(current.body.includes(MARKER)||actual===sourceHash,
@@ -412,6 +429,61 @@ async function cleanupD1(token,owned){
   else owned.nativeId=null;
  }
 }
+
+// One-time recovery for the failed first Phase96 action #45087959176.
+// The action stopped BEFORE wrangler deploy; only a new run-ID SYN D1 was
+// seeded. Do NOT delete the precreated Worker: it is still the user's blank
+// unbound fixture for an authorized rerun. Never wildcard-match D1 names.
+async function recoverPreDeployOrphan(c,e){
+ const former='zenryoku-smash-p96-45087959176-native';
+ const recovery={base:c.base,native:former,restore:'zenryoku-smash-p96-45087959176-restore',
+  nativeId:null,restoreId:null,originalFixtureId:null,
+  allowedNames:[former]};
+ const before=await listD1(c.dbToken,recovery);
+ const found=before.filter(x=>x.name===former);
+ if(!found.length){
+  assert.equal(before.length,2,'P96_ORPHAN_ABSENT_BUT_D1_INVENTORY_CHANGED');
+  console.log('PHASE96_NO_PRIOR_ORPHAN_REMAINING');
+  return false;
+ }
+ assert.equal(before.length,3,'P96_RECOVERY_EXACT_THREE_DATABASES_REQUIRED');
+ assert.equal(found.length,1,'P96_RECOVERY_ONE_PREVIOUS_RUN_ID_ONLY');
+ recovery.nativeId=found[0].uuid?.toLowerCase();
+ assert.match(recovery.nativeId||'',UUID,'P96_RECOVERY_UUID');
+ const originalsBefore=await originals(c.dbToken,recovery);
+ // A previous deploy attempt must not have occurred; this is proven by the
+ // GitHub stage evidence plus a new, independent live Worker GET preflight.
+ const p95=await P95.preflight(e);
+ assert.equal(p95.source,'blank-starter','P96_RECOVERY_WORKER_MUST_BE_BLANK');
+ const one=await cfWorker('GET','/workers/scripts/'+WORKER,c.workerToken);
+ const two=await cfWorker('GET','/workers/scripts/'+WORKER,c.workerToken);
+ assert.equal(P95.sourceKind(one.body),'blank-starter');
+ assert.equal(P95.sourceKind(two.body),'blank-starter');
+ assert.equal(workerFingerprint(one.body),workerFingerprint(two.body),
+  'P96_RECOVERY_WORKER_SOURCE_UNSTABLE');
+ const state=await snapshotOf(c.dbToken,recovery,recovery.nativeId);
+ const expected=['BLOCK','FAULT','OUTSIDE','RACE','WIN'].map(x=>'SYN-P93-P96-'+x);
+ assert.deepEqual(state.p93_practices.map(x=>x.practice_id).sort(),expected.sort(),
+  'P96_RECOVERY_NOT_EXACT_FIVE_SYN_DATES');
+ assert.ok(state.p93_practices.every(x=>x.enabled===0&&x.version===1),
+  'P96_RECOVERY_CRON_WAS_ALREADY_ACTIVE');
+ assert.equal(state.p93_ledger.length,1,'P96_RECOVERY_UNEXPECTED_LEDGER');
+ assert.equal(state.p93_ledger[0].row_id,'SYN-P96-LATER-CONFIRMED');
+ assert.equal(state.p93_ledger[0].practice_id,null);
+ for(const key of ['p93_audit','p93_guard','p96_race_probe'])
+  assert.deepEqual(state[key],[],'P96_RECOVERY_NONEMPTY_'+key);
+ // Exact name/UUID and absence of bindings/Cron/secrets were all verified.
+ // The user-created blank Worker stays alive for the actual native rerun.
+ await detail(c.dbToken,recovery.nativeId,former,recovery);
+ const deleted=await cfD1('DELETE','/d1/database/'+recovery.nativeId,c.dbToken,undefined,recovery);
+ assert.equal(deleted.success,true);
+ recovery.nativeId=null;
+ assert.deepEqual(await originals(c.dbToken,recovery),originalsBefore);
+ assert.equal((await listD1(c.dbToken,recovery)).length,2,'P96_RECOVERY_ORPHAN_RESIDUE');
+ console.log('PHASE96_PRIOR_PREDEPLOY_NEW_D1_RECOVERED_AND_DELETED_PASS');
+ console.log('PHASE96_PRECREATED_ONE_WORKER_STILL_BLANK_UNBOUND_FOR_RETRY');
+ return true;
+}
 async function run(e=process.env){
  const c=config(e);
  const owned={native:c.native,restore:c.restore,base:c.base,
@@ -419,8 +491,11 @@ async function run(e=process.env){
   allowedNames:[c.native,c.restore]};
  const dir=fs.mkdtempSync(path.join(e.RUNNER_TEMP||os.tmpdir(),'p96-native-'));
  let baseline=null,sourceHash=null,clean=true,done=false,workerOwned=false;
- let workerAttempted=false,workerGone=false,verifiedDeployedHash=null,phase='PRECHECK';
+ let workerAttempted=false,workerGone=false,workerVerifiedUnbound=false,verifiedDeployedHash=null,phase='PRECHECK';
  try{
+  phase='RECOVER_PRIOR_PREDEPLOY_SYN_D1';
+  await recoverPreDeployOrphan(c,e);
+  phase='PRECHECK';
   baseline=await originals(c.dbToken,owned);
   const entries=await listD1(c.dbToken,owned);
   assert(entries.every(x=>!owned.allowedNames.includes(x.name)),'P96_RUN_ID_D1_ALREADY_EXISTS');
@@ -443,7 +518,7 @@ async function run(e=process.env){
   console.log('PHASE96_SYN_ONLY_SEED_WINDOW_JST: today='+seeded.today+' cutoff='+seeded.cutoff);
   phase='WORKER_LAST_BEFORE_WRITE_PREFLIGHT';
   const before=await cfWorker('GET','/workers/scripts/'+WORKER,c.workerToken);
-  assert.equal(before.status,200);assert.equal(hash(before.body),sourceHash,
+  assert.equal(before.status,200);assert.equal(workerFingerprint(before.body),sourceHash,
    'P96_WORKER_CONCURRENT_CHANGE');
   phase='DEPLOY_NEW_WORKER_ONLY';
   const wcfg=workerConfig(dir,owned);
@@ -469,14 +544,32 @@ async function run(e=process.env){
   console.error('PHASE96_REMOTE_NO_GO_STAGE: '+phase);
   console.error('PHASE96_FAILURE_CLASS: '+String(err.message).slice(0,140));
  }finally{
-  if(workerOwned&&!workerGone){
+  // Before any deploy attempt the blank Worker is a safe fixture to retain
+  // for retry. To delete newly seeded run-ID D1 the Worker must be proven
+  // unbound and unchanged with a second read-only preflight.
+  if(workerOwned&&!workerGone&&!workerAttempted){
+   try{
+    const p95=await P95.preflight(e);
+    assert.equal(p95.source,'blank-starter');
+    const current=await cfWorker('GET','/workers/scripts/'+WORKER,c.workerToken);
+    assert.equal(P95.sourceKind(current.body),'blank-starter');
+    assert.equal(workerFingerprint(current.body),sourceHash,
+     'P96_PREDEPLOY_WORKER_SOURCE_UNSTABLE');
+    workerVerifiedUnbound=true;
+    console.log('PHASE96_PREDEPLOY_WORKER_RETAINED_UNBOUND_FOR_RETRY');
+   }catch(err){
+    clean=false;
+    console.error('PHASE96_PREDEPLOY_BINDING_UNVERIFIED: '+String(err.message).slice(0,140));
+   }
+  }
+  if(workerOwned&&!workerGone&&workerAttempted){
    try{workerGone=await deleteWorker(c.workerToken,sourceHash,workerAttempted,owned,verifiedDeployedHash)}
    catch(err){
     clean=false;
     console.error('PHASE96_MANUAL_WORKER_CLEANUP_REQUIRED: '+String(err.message).slice(0,140));
    }
   }
-  if(workerGone||!workerOwned){
+  if(workerGone||workerVerifiedUnbound||!workerOwned){
    try{await cleanupD1(c.dbToken,owned);}
    catch(err){
     clean=false;console.error('PHASE96_MANUAL_D1_CLEANUP_REQUIRED: '+String(err.message).slice(0,140));
@@ -543,4 +636,4 @@ if(require.main===module){
  });
  else{console.error('P96_ONLY_SELF_TEST_OR_RUN');process.exitCode=1;}
 }
-module.exports={config,fixedWorker,fixedD1,seedDates,verifyNative,run,selfTest};
+module.exports={config,fixedWorker,fixedD1,seedDates,verifyNative,workerFingerprint,recoverPreDeployOrphan,run,selfTest};
