@@ -1,0 +1,67 @@
+name: D1 Phase117 OFFLINE v2 restart read-only audit
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'd1-staging/phase117/**'
+      - 'tests/check-d1-phase117-v2-restart-readonly.py'
+      - '.github/workflows/d1-phase117-offline-v2-restart.yml'
+      - 'docs/D1_PHASE117_V2_RESTART_READONLY_PREFLIGHT.md'
+  push:
+    branches: [main]
+    paths:
+      - 'd1-staging/phase117/**'
+      - 'tests/check-d1-phase117-v2-restart-readonly.py'
+      - '.github/workflows/d1-phase117-offline-v2-restart.yml'
+permissions:
+  contents: read
+jobs:
+  phase117-readonly-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Phase117 lost-result original-payload v2 current-session read-only verifier
+        run: |
+          python3 -m py_compile d1-staging/phase117/v2-restart-receipt-readonly-offline.py
+          python3 -m py_compile tests/check-d1-phase117-v2-restart-readonly.py
+          python3 tests/check-d1-phase117-v2-restart-readonly.py
+      - name: Prior Phase116 privacy commitment, Phase115 signing and Phase114 batch/restore
+        run: |
+          python3 tests/check-d1-phase116-privacy-commitment-offline.py
+          node tests/check-d1-phase115-bff-signing-offline.mjs
+          python3 tests/check-d1-phase114-batch-restore-offline.py
+      - name: Original Phase108-113 owner, role, key, receipt/seal and CAS invariants
+        run: |
+          python3 tests/check-d1-phase108-snapshot-sqlite.py
+          python3 tests/check-d1-phase109-atomic-writer-sqlite.py
+          python3 tests/check-d1-phase110-restart-audit-reconcile.py
+          python3 tests/check-d1-phase111-writer-audit-integrity.py
+          python3 tests/check-d1-phase112-key-epoch-readonly.py
+          python3 tests/check-d1-phase113-atomic-sealed-writer.py
+      - name: Phase101-107 lost-response, BFF and restart authorization
+        run: |
+          node tests/check-d1-phase101-first-run-screen-offline.mjs
+          node tests/check-d1-phase102-postcommit-readonly-reconciliation.mjs
+          node tests/check-d1-phase103-setup-status-readonly-offline.mjs
+          node tests/check-d1-phase104-same-origin-setup-bff-offline.mjs
+          node tests/check-d1-phase105-reauth-setup-handoff-offline.mjs
+          node tests/check-d1-phase106-restart-audit-interlock-offline.mjs
+          node tests/check-d1-phase107-session-bound-restart-offline.mjs
+      - name: Protect 47 GAS_ONLY, legacy finance sequence, withdrawal, 25th, retired fixtures
+        run: |
+          node tests/check-d1-phase38-route-contract.cjs
+          node tests/check-d1-phase39-setup-api.mjs
+          node tests/check-d1-phase41-result-lookup.mjs
+          node tests/check-d1-phase44-oidc-nonce-session.mjs
+          node tests/check-d1-phase45-same-origin.mjs
+          node tests/check-d1-phase46-unknown-result.mjs
+          node tests/check-d1-phase47-session-rebind.mjs
+          node tests/check-d1-phase48-manual-audit-offline.mjs
+          node tests/check-stage-ledger-confirm-order-v1651.cjs
+          node tests/check-stage-withdraw-rejoin-v1653.cjs
+          python3 tests/check-d1-phase91-auto-publish-ledger-offline.py
+          node tests/check-d1-phase100-retired-fixture-workflows.cjs
