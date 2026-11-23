@@ -21,6 +21,11 @@ for(const x of [
  'P98_NO_DIRECT_D1_WRITES'
 ])assert(src.includes(x),'missing guard '+x);
 assert(src.includes('45088542595-native'));
+assert(src.includes("await worker('PUT',WD+'/schedules',c,[],[200])"),
+ 'Cloudflare Cron ScheduleUpdate uses top-level array [] only');
+assert(!src.includes("c,{schedules:[]},[200]"),
+ 'Never use object wrapper for schedule update (HTTP400)');
+
 assert(!src.includes("D1_PHASE93_NEW_WORKER_ADMIN_TOKEN"));
 const p=x=>'SYN-P93-P96-'+x;
 const valid={
