@@ -52,7 +52,7 @@ def guarded(result):
 
 def scenario(fn):
     with tempfile.TemporaryDirectory(prefix="SYN-p116-p123-") as directory:
-        path = Path(directory) / "SYN-p123.sqlite"
+        path = Path(directory) / "SYN-p116.sqlite"
         fresh(path)
         fn(path)
 
