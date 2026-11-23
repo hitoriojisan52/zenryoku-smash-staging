@@ -1,3 +1,10 @@
+## 【第122工程・issuer発行後の実commit失効競合/WAL snapshot架空回帰／PR CI前checkpoint】2026/11/23
+
+- **基準**：検証main `484423453b909b5c884f90bb5548806e3f602752`、第121 [PR #506](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/506)・最終引継ぎ[PR #508](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/508)・§310、[Issue #507](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/507)。branch `feat/d1-phase122-offline-issuer-race-20261123`。
+- **コード保存（CI未確認）**：[Phase122 strict7表pending READ ONLY架空監査](../d1-staging/phase122/read-only-issuer-race-audit-offline.py)、[完全架空のcommit済みgrant/session/CSRF失効・WAL読取・競合試験](../tests/check-d1-phase122-issuer-revocation-race-offline.py)、[専用offline CI](../.github/workflows/d1-phase122-offline-revocation-race.yml)、[native差分/No-Go文書](D1_PHASE122_ISSUER_RACE_PREFLIGHT.md)。新auditはpendingでも`writeAllowed:false/retryAllowed:false`。issue後・consume前の独立接続COMMITによる変更、issuer key/TTL境界、WAL snapshot stale/新しいREAD_ONLY、revoke-vs-CAS競合、postcommit結果不明を確認する設計。従来issuerロジックや業務APIは変更しない。
+- **次**：PR→Phase122〜108/47 GAS_ONLY/会計確定順/退会/25日/退役fixtureをCI→修正・成功で検証mainへ統合→main CI/Pages/既存Worker Buildsを個別確認し引継ぎ§311へ保存。**現段階のCIや実native検証を完了と報告しない**。
+- **安全停止条件**：発行時のREAD ONLYは強整合の権限証明にならず、消費時に同じ原子書込内で再確認が必須。旧Sheets/Form→D1移送0件禁止、現47 API GAS_ONLY、元2実D1/既存Worker/GAS/LINE/LIFF/Secrets/実管理者/残高/本番不変更。Phase95〜99 retired Cloudflare live fixtureを再起動禁止、保護PR #42/#96/#100/#102・親Issues #219/#227/#419維持。実D1 native/実LINE本人/実opening円/本番は別事前承認までNo-Go。
+
 ## 【最終確定：第121工程・架空issuer単回消費＋v2監査同一SQLite tx／検証main全CI・配信成功】2026/11/23
 
 - **GitHub正本/統合**：第121架空[Issue #504](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/504)を[実装PR #506](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/506)で検証main `b2e6eae6a4c2c8d9f456aacfc1422f032b2876a0`へsquash統合。最終PR head `ae61e1ffddc0700b665b9928b7965b9434f73000` のPhase121/schema/continuity/retired fixture安全CI **4/4 completed/success**。新しい[Issue #507](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/507)が第122の発行・消費間の実失効競合等の継続課題。
