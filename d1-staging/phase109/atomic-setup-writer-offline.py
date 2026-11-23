@@ -155,8 +155,13 @@ def _verify_existing_artifacts(connection, state, subject, actor, key):
 
 def attempt(db_path, *, operation, operation_id, expected_generation, payload,
             session_hash, browser_hash, csrf_hash, now, fixture_hmac_key,
-            next_role_epoch="EPOCH_P109_ADMIN_12345678", fault_at=None):
+            next_role_epoch="EPOCH_P109_ADMIN_12345678", fault_at=None,
+            synthetic_history_guard=None, synthetic_before_commit=None):
     """One synthetic transaction. Hash inputs represent trusted SERVER binds.
+
+    Phase113 synthetic hooks run INSIDE this SQLite BEGIN IMMEDIATE. They are
+    internal test-only callables, NEVER HTTP-selected plugins or production
+    extension points. Both are None for legacy Phase109/111 execution.
 
     Never use a caller-provided role/actor/subject. Both original operation
     and replay must first pass the current Phase108 session/role/witness query.
@@ -168,6 +173,10 @@ def attempt(db_path, *, operation, operation_id, expected_generation, payload,
         type(now) is not int or now <= 0
     ) or not ID.fullmatch(next_role_epoch):
         raise OfflineNoGo("invalid_request")
+    if any(x is not None and not callable(x) for x in (
+        synthetic_history_guard, synthetic_before_commit
+    )) or ((synthetic_history_guard is None) != (synthetic_before_commit is None)):
+        raise OfflineNoGo("offline_fixture_misconfigured")
     intent = _intent_mac(fixture_hmac_key, operation, operation_id,
                          expected_generation, payload)
     connection = sqlite3.connect(str(db_path), timeout=8, isolation_level=None)
@@ -193,8 +202,11 @@ def attempt(db_path, *, operation, operation_id, expected_generation, payload,
         ):
             raise OfflineNoGo()
         subject, actor = owner["subject_hash"], owner["actor_key"]
-        _verify_existing_artifacts(connection, state, subject, actor,
-                                   fixture_hmac_key)
+        if synthetic_history_guard is None:
+            _verify_existing_artifacts(connection, state, subject, actor,
+                                       fixture_hmac_key)
+        else:
+            synthetic_history_guard(connection, state, subject, actor)
         existing = connection.execute(
             "SELECT * FROM p109_write_receipts WHERE operation_id=?",
             (operation_id,)
@@ -298,6 +310,12 @@ def attempt(db_path, *, operation, operation_id, expected_generation, payload,
             raise OfflineNoGo()
         if fault_at == "after_witness":
             raise sqlite3.IntegrityError("SYN_FAULT_AFTER_WITNESS")
+        if synthetic_before_commit is not None:
+            synthetic_before_commit(connection, operation, operation_id,
+                                    subject, actor, intent,
+                                    expected_generation, successor)
+            if fault_at == "after_seal":
+                raise sqlite3.IntegrityError("SYN_FAULT_AFTER_SEAL")
         connection.commit()
         return dict(state="committed", generation=successor, replayed=False,
                     writeAllowed=False)
