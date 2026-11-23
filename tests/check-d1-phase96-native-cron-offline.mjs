@@ -117,7 +117,7 @@ for(const marker of [
 ])assert(src.includes(marker),'missing fail-closed condition: '+marker);
 assert(src.includes('45087959176-native'),'P96_EXACT_ORPHAN_RUN_ID_REQUIRED');
 assert(src.includes('P96_RECOVERY_NOT_EXACT_FIVE_SYN_DATES'));
-assert(src.includes('P96_PREDEPLOY_WORKER_RETAINED_UNBOUND_FOR_RETRY'));
+assert(src.includes('PHASE96_PREDEPLOY_WORKER_RETAINED_UNBOUND_FOR_RETRY'));
 assert(src.includes('P96_RECOVERY_ORPHAN_RESIDUE'));
 
 console.log('PHASE96_OFFLINE_SYN_8_RACE_1_WIN_FAULT_ROLLBACK_SIMULATION_PASS');
