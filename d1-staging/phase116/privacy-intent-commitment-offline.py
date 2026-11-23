@@ -87,7 +87,10 @@ def _validate(operation, opid, payload):
 
 def _db(path):
     p = Path(path)
-    if p.name != "SYN-p116.sqlite" or not p.parent.name.startswith("SYN-p116-"):
+    if (p.name != "SYN-p116.sqlite" or
+        not p.parent.name.startswith("SYN-p116-") or
+        not p.parent.is_dir() or p.parent.is_symlink() or p.is_symlink() or
+        p.parent.resolve() != p.parent.absolute()):
         raise NoGo("non-disposable database path")
     c = sqlite3.connect(str(p), timeout=15, isolation_level=None)
     c.row_factory = sqlite3.Row
