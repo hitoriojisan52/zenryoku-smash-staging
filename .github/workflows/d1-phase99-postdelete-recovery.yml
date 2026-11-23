@@ -1,0 +1,73 @@
+name: D1 Phase99 independent Worker DELETE proof and exact disposable SYN D1 cleanup
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'scripts/d1-phase99-postdelete-proof-and-d1-cleanup.cjs'
+      - 'tests/check-d1-phase99-postdelete-offline.mjs'
+      - '.github/workflows/d1-phase99-postdelete-recovery.yml'
+      - 'docs/D1_PHASE99_WORKER_DELETE_PROOF_AND_D1_CLEANUP.md'
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/d1-phase99-postdelete-proof-and-d1-cleanup.cjs'
+      - '.github/workflows/d1-phase99-postdelete-recovery.yml'
+permissions:
+  contents: read
+concurrency:
+  group: d1-phase41-single-disposable-native
+  cancel-in-progress: false
+jobs:
+  phase99-offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: GET-only Worker, exact two new D1 and finance/47 API regressions
+        run: |
+          node --check scripts/d1-phase99-postdelete-proof-and-d1-cleanup.cjs
+          node scripts/d1-phase99-postdelete-proof-and-d1-cleanup.cjs self-test
+          node tests/check-d1-phase99-postdelete-offline.mjs
+          node tests/check-d1-phase98-cleanup-offline.mjs
+          node tests/check-d1-phase38-route-contract.cjs
+          node tests/check-stage-ledger-confirm-order-v1651.cjs
+          node tests/check-stage-withdraw-rejoin-v1653.cjs
+          python3 tests/check-d1-phase91-auto-publish-ledger-offline.py
+  phase99-real-postdelete-backup-restore:
+    needs: phase99-offline
+    if: github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 23
+    environment: d1-staging
+    env:
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.D1_STAGE_ACCOUNT_ID }}
+      D1_STAGE_ACCOUNT_ID: ${{ vars.D1_STAGE_ACCOUNT_ID }}
+      D1_STAGE_DATABASE_ID: ${{ vars.D1_STAGE_DATABASE_ID }}
+      D1_STAGE_API_TOKEN: ${{ secrets.D1_STAGE_API_TOKEN }}
+      D1_PHASE95_SCOPED_WORKER_ADMIN_TOKEN: ${{ secrets.D1_PHASE95_SCOPED_WORKER_ADMIN_TOKEN }}
+      P95_PREFLIGHT_ENABLED: ${{ vars.D1_PHASE95_PREFLIGHT_ENABLED }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Reject unconfigured account, one Worker scoped token and D1 stage token
+        id: gate
+        shell: bash
+        run: |
+          if [[ "$P95_PREFLIGHT_ENABLED" != "true" || -z "$D1_STAGE_ACCOUNT_ID" || -z "$D1_STAGE_DATABASE_ID" || -z "$D1_STAGE_API_TOKEN" || -z "$D1_PHASE95_SCOPED_WORKER_ADMIN_TOKEN" ]]; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "PHASE99_REAL_NOT_RUN: no Cloudflare changes" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Independently prove deleted Worker via scoped API and public Cloudflare 1022; then only synthetic D1 backup restore delete
+        if: steps.gate.outputs.ready == 'true'
+        run: node scripts/d1-phase99-postdelete-proof-and-d1-cleanup.cjs run
+      - name: Evidence classification
+        if: always()
+        run: |
+          echo "No Worker API write occurs in this Phase99 job. D1 cleanup only after independent Worker absent proof and SYN native backup/restore." >> "$GITHUB_STEP_SUMMARY"
