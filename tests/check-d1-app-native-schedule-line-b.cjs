@@ -22,7 +22,7 @@ const assert=require('node:assert/strict');
    [{...s('2026-11-24',true),enabled:'true'}],
    [{...s('2026-11-24',true),startTime:'18:00',endTime:'12:00'}]
  ])assert.throws(()=>f(rows,{now}),/schedule_reply_unavailable/);
- assert.throws(()=>f([s('2026-11-24',false)],{now,maxLength:100}),/schedule_reply_unavailable/);
+ assert.throws(()=>f([s('2026-11-24',false,'架'.repeat(100))],{now,maxLength:100}),/schedule_reply_unavailable/);
  const live=require('node:fs').readFileSync(require('node:path').join(
   __dirname,'../cloudflare-worker/worker.js'),'utf8');
  assert.doesNotMatch(live,/schedule-line-b|formatLineScheduleReply/);
