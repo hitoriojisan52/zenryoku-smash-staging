@@ -1,0 +1,74 @@
+name: D1 Phase122 OFFLINE post-issuer revocation WAL race
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'd1-staging/phase122/**'
+      - 'tests/check-d1-phase122-issuer-revocation-race-offline.py'
+      - '.github/workflows/d1-phase122-offline-revocation-race.yml'
+      - 'docs/D1_PHASE122_ISSUER_RACE_PREFLIGHT.md'
+  push:
+    branches: [main]
+    paths:
+      - 'd1-staging/phase122/**'
+      - 'tests/check-d1-phase122-issuer-revocation-race-offline.py'
+      - '.github/workflows/d1-phase122-offline-revocation-race.yml'
+permissions:
+  contents: read
+jobs:
+  phase122-local-only:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Phase122 committed post-issue revocation, WAL snapshot and concurrent consume
+        run: |
+          python3 -m py_compile d1-staging/phase122/read-only-issuer-race-audit-offline.py
+          python3 -m py_compile tests/check-d1-phase122-issuer-revocation-race-offline.py
+          python3 tests/check-d1-phase122-issuer-revocation-race-offline.py
+      - name: Phase121 fake issuer issuance, consumption, rollback, read-only recovery, two 8-way races
+        run: |
+          python3 -m py_compile d1-staging/phase121/issuer-once-only-offline.py
+          python3 -m py_compile tests/check-d1-phase121-issuer-once-offline.py
+          python3 tests/check-d1-phase121-issuer-once-offline.py
+      - name: Phase120, 119, 118, 117, 116 legacy MAC and session/restart checks
+        run: |
+          python3 tests/check-d1-phase120-trusted-snapshot-offline.py
+          python3 tests/check-d1-phase119-v2-batch-auth-offline.py
+          python3 tests/check-d1-phase118-atomic-auth-sqlite.py
+          python3 tests/check-d1-phase117-v2-restart-readonly.py
+          python3 tests/check-d1-phase116-privacy-commitment-offline.py
+      - name: Phase115 and 114, earlier Phase108-113 signing/restart/audit invariants
+        run: |
+          node tests/check-d1-phase115-bff-signing-offline.mjs
+          python3 tests/check-d1-phase114-batch-restore-offline.py
+          python3 tests/check-d1-phase108-snapshot-sqlite.py
+          python3 tests/check-d1-phase109-atomic-writer-sqlite.py
+          python3 tests/check-d1-phase110-restart-audit-reconcile.py
+          python3 tests/check-d1-phase111-writer-audit-integrity.py
+          python3 tests/check-d1-phase112-key-epoch-readonly.py
+          python3 tests/check-d1-phase113-atomic-sealed-writer.py
+      - name: Existing BFF, 47 GAS_ONLY, accounting, withdrawal, 25th and retired guards
+        run: |
+          node tests/check-d1-phase101-first-run-screen-offline.mjs
+          node tests/check-d1-phase102-postcommit-readonly-reconciliation.mjs
+          node tests/check-d1-phase103-setup-status-readonly-offline.mjs
+          node tests/check-d1-phase104-same-origin-setup-bff-offline.mjs
+          node tests/check-d1-phase105-reauth-setup-handoff-offline.mjs
+          node tests/check-d1-phase106-restart-audit-interlock-offline.mjs
+          node tests/check-d1-phase107-session-bound-restart-offline.mjs
+          node tests/check-d1-phase38-route-contract.cjs
+          node tests/check-d1-phase39-setup-api.mjs
+          node tests/check-d1-phase41-result-lookup.mjs
+          node tests/check-d1-phase44-oidc-nonce-session.mjs
+          node tests/check-d1-phase45-same-origin.mjs
+          node tests/check-d1-phase46-unknown-result.mjs
+          node tests/check-d1-phase47-session-rebind.mjs
+          node tests/check-d1-phase48-manual-audit-offline.mjs
+          node tests/check-stage-ledger-confirm-order-v1651.cjs
+          node tests/check-stage-withdraw-rejoin-v1653.cjs
+          python3 tests/check-d1-phase91-auto-publish-ledger-offline.py
+          node tests/check-d1-phase100-retired-fixture-workflows.cjs
