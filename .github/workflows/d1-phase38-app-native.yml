@@ -32,6 +32,7 @@ jobs:
           node tests/check-d1-app-native-schedule-http.cjs
           node tests/check-d1-app-native-schedule-add.cjs
           node tests/check-d1-app-native-schedule-confirm.cjs
+          node tests/check-d1-app-native-schedule-line-b.cjs
           python3 tests/check-d1-app-native-schedule-sqlite.py
           python3 tests/check-d1-app-native-schedule-confirm-sqlite.py
       - name: Guard existing 47-route GAS_ONLY contract
