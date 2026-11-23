@@ -87,6 +87,72 @@ def _consistent(rows):
     raise OfflineNoGo()
 
 
+def _verify_existing_artifacts(connection, state, subject, actor, key):
+    """Fail-closed *inside the existing write transaction*, before replay/CAS.
+
+    Phase110's standalone read-only check cannot replace this pre-write gate:
+    calling it separately would permit a TOCTOU change between connections.
+    This is intentionally fixture-only and assumes the Phase108/109 DDL.
+    """
+    generation = state["generation"]
+    if state["revision"] != generation + 1:
+        raise OfflineNoGo()
+    operations = connection.execute(
+        "SELECT * FROM p108_setup_operations ORDER BY expected_generation"
+    ).fetchall()
+    receipts = connection.execute(
+        "SELECT * FROM p109_write_receipts ORDER BY expected_generation"
+    ).fetchall()
+    if len(operations) != generation or len(receipts) != generation:
+        raise OfflineNoGo()
+    for index, (op, receipt) in enumerate(zip(operations, receipts)):
+        kind = "setup.admin" if index == 0 else "setup.opening"
+        if not (
+            op["operation_id"] == receipt["operation_id"] and
+            op["owner_subject_hash"] == receipt["owner_subject_hash"] == subject and
+            op["owner_actor_key"] == receipt["owner_actor_key"] == actor and
+            op["operation"] == receipt["operation"] == kind and
+            op["expected_generation"] == receipt["expected_generation"] == index and
+            receipt["resulting_generation"] == index + 1 and
+            op["result"] == "committed"
+        ):
+            raise OfflineNoGo()
+    admins = connection.execute("SELECT * FROM p109_admin_witness").fetchall()
+    openings = connection.execute("SELECT * FROM p109_opening_witness").fetchall()
+    if len(admins) != int(generation >= 1) or (
+        len(openings) != int(generation == 2)
+    ):
+        raise OfflineNoGo()
+    if generation >= 1:
+        a = admins[0]
+        if not (
+            a["singleton"] == 1 and
+            a["operation_id"] == receipts[0]["operation_id"] and
+            a["owner_subject_hash"] == subject and
+            a["owner_actor_key"] == actor
+        ):
+            raise OfflineNoGo()
+    if generation == 2:
+        opening = openings[0]
+        date, yen = opening["opening_date"], opening["amount_yen"]
+        if not (
+            opening["singleton"] == 1 and
+            opening["operation_id"] == receipts[1]["operation_id"] and
+            isinstance(date, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", date) and
+            type(yen) is int and 0 <= yen <= MAX_SAFE_YEN
+        ):
+            raise OfflineNoGo()
+        try:
+            if datetime.date.fromisoformat(date).isoformat() != date:
+                raise ValueError("noncanonical")
+        except ValueError:
+            raise OfflineNoGo() from None
+        known_mac = _intent_mac(key, "setup.opening", opening["operation_id"], 1,
+                                {"openingDate": date, "amountYen": yen})
+        if not hmac.compare_digest(known_mac, receipts[1]["intent_hmac"]):
+            raise OfflineNoGo()
+
+
 def attempt(db_path, *, operation, operation_id, expected_generation, payload,
             session_hash, browser_hash, csrf_hash, now, fixture_hmac_key,
             next_role_epoch="EPOCH_P109_ADMIN_12345678", fault_at=None):
@@ -127,6 +193,8 @@ def attempt(db_path, *, operation, operation_id, expected_generation, payload,
         ):
             raise OfflineNoGo()
         subject, actor = owner["subject_hash"], owner["actor_key"]
+        _verify_existing_artifacts(connection, state, subject, actor,
+                                   fixture_hmac_key)
         existing = connection.execute(
             "SELECT * FROM p109_write_receipts WHERE operation_id=?",
             (operation_id,)
