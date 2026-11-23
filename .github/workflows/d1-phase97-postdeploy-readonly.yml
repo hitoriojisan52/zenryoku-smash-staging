@@ -1,0 +1,66 @@
+name: D1 Phase97 postdeploy scoped Worker/D1 READ ONLY diagnostic
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'scripts/d1-phase97-postdeploy-readonly.cjs'
+      - '.github/workflows/d1-phase97-postdeploy-readonly.yml'
+      - 'docs/D1_PHASE97_POSTDEPLOY_DIAGNOSTIC.md'
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/d1-phase97-postdeploy-readonly.cjs'
+      - '.github/workflows/d1-phase97-postdeploy-readonly.yml'
+permissions:
+  contents: read
+concurrency:
+  group: d1-phase41-single-disposable-native
+  cancel-in-progress: false
+jobs:
+  offline-diag-guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: GET and SELECT only, scoped and synthetic-only regression
+        run: |
+          node --check scripts/d1-phase97-postdeploy-readonly.cjs
+          node scripts/d1-phase97-postdeploy-readonly.cjs self-test
+          node tests/check-d1-phase96-native-cron-offline.mjs
+          node tests/check-d1-phase38-route-contract.cjs
+          node tests/check-stage-ledger-confirm-order-v1651.cjs
+          node tests/check-stage-withdraw-rejoin-v1653.cjs
+  live-readonly:
+    needs: offline-diag-guard
+    if: github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: d1-staging
+    env:
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.D1_STAGE_ACCOUNT_ID }}
+      D1_STAGE_ACCOUNT_ID: ${{ vars.D1_STAGE_ACCOUNT_ID }}
+      D1_STAGE_DATABASE_ID: ${{ vars.D1_STAGE_DATABASE_ID }}
+      D1_STAGE_API_TOKEN: ${{ secrets.D1_STAGE_API_TOKEN }}
+      D1_PHASE95_SCOPED_WORKER_ADMIN_TOKEN: ${{ secrets.D1_PHASE95_SCOPED_WORKER_ADMIN_TOKEN }}
+      P95_PREFLIGHT_ENABLED: ${{ vars.D1_PHASE95_PREFLIGHT_ENABLED }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Require exact dedicated user-provided tokens
+        id: gate
+        shell: bash
+        run: |
+          if [[ "$P95_PREFLIGHT_ENABLED" != "true" || -z "$D1_STAGE_ACCOUNT_ID" || -z "$D1_STAGE_DATABASE_ID" || -z "$D1_STAGE_API_TOKEN" || -z "$D1_PHASE95_SCOPED_WORKER_ADMIN_TOKEN" ]]; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "PHASE97_REAL_DIAGNOSTIC_NOT_RUN: credentials or opt-in missing" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Actual scoped Worker binding, Cron, secret and new SYN D1 counts (no mutation)
+        if: steps.gate.outputs.ready == 'true'
+        run: node scripts/d1-phase97-postdeploy-readonly.cjs run
