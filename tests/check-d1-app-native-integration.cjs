@@ -163,8 +163,9 @@ const path=require('node:path');
   assert.ok(!sql.includes(';'),'no stacked statements: '+key);
  }
  assert.match(runner,/if\(mode==='diagnose'\)\{await diagnose\(account,id,workerToken,d1Token\);return;\}/);
- assert.ok(runner.indexOf("if(mode==='diagnose')") <
-  runner.indexOf("await assertFreshWorkerSurface(account,workerToken,"),
+ const mainRoutine=runner.slice(runner.indexOf('async function main(){'));
+ assert.ok(mainRoutine.indexOf("if(mode==='diagnose')") <
+  mainRoutine.indexOf("await assertFreshWorkerSurface(account,workerToken,"),
   'postfailure diagnose MUST avoid initial-only empty schema gates');
  const diagStart=runner.indexOf('async function diagnose(');
  const diagEnd=runner.indexOf('\nconst jsonPost=',diagStart);
