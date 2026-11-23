@@ -29,6 +29,8 @@ jobs:
       - name: Test app-native schedule D1 adapter (isolated; no public route)
         run: |
           node tests/check-d1-app-native-schedule-read.cjs
+          node tests/check-d1-app-native-schedule-http.cjs
+          node tests/check-d1-app-native-schedule-add.cjs
           python3 tests/check-d1-app-native-schedule-sqlite.py
       - name: Guard existing 47-route GAS_ONLY contract
         run: node tests/check-d1-phase5-route-parity.cjs
