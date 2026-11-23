@@ -6,11 +6,6 @@ on:
       - 'scripts/d1-phase97-postdeploy-readonly.cjs'
       - '.github/workflows/d1-phase97-postdeploy-readonly.yml'
       - 'docs/D1_PHASE97_POSTDEPLOY_DIAGNOSTIC.md'
-  push:
-    branches: [main]
-    paths:
-      - 'scripts/d1-phase97-postdeploy-readonly.cjs'
-      - '.github/workflows/d1-phase97-postdeploy-readonly.yml'
 permissions:
   contents: read
 concurrency:
@@ -35,7 +30,8 @@ jobs:
           node tests/check-stage-withdraw-rejoin-v1653.cjs
   live-readonly:
     needs: offline-diag-guard
-    if: github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    # Phase100: completed synthetic fixture retired; Cloudflare live jobs require a new scoped approval/workflow.
+    if: ${{ false }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: d1-staging
