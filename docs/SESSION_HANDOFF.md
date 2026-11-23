@@ -2537,3 +2537,10 @@
 - **実環境の区分**：第99の[Cloudflare実native/cleanup #45090769009](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45090769009) は過去の確定成功証跡。第100自体でCloudflare実Worker/D1 API write・真正Cron再起動・実LINE/OIDC・端末実機・GAS deploy/本番操作は**未実施**。旧Sheets/Form→D1移行0、47 API GAS_ONLY、元2D1/既存業務Worker・GAS・LINE・LIFF・既存Secrets変更なし。
 - **ユーザーの最後の操作待ち**：ユーザーが新規Worker個別Admin TokenのみをCloudflareで失効し、GitHub Environment `d1-staging` の追加した新Secret `D1_PHASE95_SCOPED_WORKER_ADMIN_TOKEN` と新Variable `D1_PHASE95_PREFLIGHT_ENABLED` だけ削除・無効化。既存Token/Secret/Variableや元2D1/業務Workerは保護。**報告を受けていないので、資格情報の失効/削除済みやIssue #426完了は主張しない**。
 - **今後**：Issue #426は資格情報の3点を報告後に最終完了扱い。Issue #419は真正25日JST月次Cronの実動運用、#219/#227は実本人初期管理者・実opening/APIについて別承認が必要。未統合PR #42/#96/#100/#102を無断統合せず、本番事前承認を維持。チャット切替は提案せず同チャット継続。
+
+
+## 272. 第100工程限定資格情報の後片付け・ユーザー完了報告（2026/11/23）
+
+- **事実の区別**：ユーザー本人より「Token失効・Secret削除・Variable削除済み」と3操作の完了報告を受領。対象は Cloudflare Account API Token `zenryoku-smash-p94-native-cron-fixture-stage`（個別Worker Admin）、GitHub Environment `d1-staging` 新Secret `D1_PHASE95_SCOPED_WORKER_ADMIN_TOKEN`、新Variable `D1_PHASE95_PREFLIGHT_ENABLED` の3件だけ。ChatGPTはこれらを直接削除しておらず、Cloudflare/GitHub管理APIで削除状態を独立照合したわけでもない。対象Tokenの値・既存Secretsは閲覧/記録せず、本人申告として記録。
+- **終了根拠**：既存 §269 に、Phase99実Cloudflareの真正Cron/native8way CAS・監査rollback・Worker削除独立404・SYN D1 backup/別DB restore一致・UUID限定削除/元2D1不変の成功。§271に Phase100 PR #437/#438 の5旧Cloudflare実ジョブ恒久skip・main配信/CI成功。ユーザーの後片付け報告をもって [Issue #426](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/426) の**限定fixture実験と一時資格情報片付け**を完了判定する。実Worker/D1/業務アプリの新たな変更ではない。
+- **次工程への引継ぎ**：未統合PR #42/#96/#100/#102 は無断統合しない。未解決Issue #219/#227（初期管理者・初期opening/実LINE本人認証）、#419（25日JST真正月次運用の残課題）を別承認境界で維持。旧Sheets/Form→D1移送0・禁止、47 API GAS_ONLY、元2D1/既存業務Worker/GAS/LINE/LIFF/実本人・実管理者・実残高・本番は不変更。今回のToken失効後に歴史的実Cronワークフローを再有効化しない。追加のユーザー設定は現時点で不要。
