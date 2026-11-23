@@ -1,0 +1,83 @@
+name: D1 Phase96 approved A ONE Worker native batch and real Cron proof
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'd1-staging/phase96/**'
+      - 'scripts/d1-phase96-one-worker-native-cron.cjs'
+      - 'tests/check-d1-phase96-native-cron-offline.mjs'
+      - '.github/workflows/d1-phase96-one-worker-native-cron.yml'
+      - 'docs/D1_PHASE96_REAL_CRON_NATIVE_AND_CLEANUP.md'
+  push:
+    branches: [main]
+    paths:
+      - 'd1-staging/phase96/**'
+      - 'scripts/d1-phase96-one-worker-native-cron.cjs'
+      - '.github/workflows/d1-phase96-one-worker-native-cron.yml'
+permissions:
+  contents: read
+concurrency:
+  group: d1-phase41-single-disposable-native
+  cancel-in-progress: false
+jobs:
+  phase96-offline-guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 17
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Syntax, one Worker/owned D1 boundaries, native Cron fault mocks
+        run: |
+          node --check scripts/d1-phase96-one-worker-native-cron.cjs
+          node --check d1-staging/phase96/precreated-native-cron-worker.mjs
+          node --check tests/check-d1-phase96-native-cron-offline.mjs
+          node scripts/d1-phase96-one-worker-native-cron.cjs self-test
+          node tests/check-d1-phase96-native-cron-offline.mjs
+          node tests/check-d1-phase95-individual-admin-gate.cjs
+          node tests/check-d1-phase94-worker-ownership-offline.mjs
+          node tests/check-d1-phase93-cron-native-offline.mjs
+          node tests/check-d1-phase93-source-and-scope-offline.cjs
+      - name: Regression 47 GAS_ONLY and accounting, permission and membership guards
+        run: |
+          node tests/check-d1-phase38-route-contract.cjs
+          node tests/check-stage-ledger-confirm-order-v1651.cjs
+          node tests/check-stage-withdraw-rejoin-v1653.cjs
+          python3 tests/check-d1-phase91-auto-publish-ledger-offline.py
+          python3 tests/check-d1-phase59-ledger-confirm-atomic-offline.py
+  phase96-real-isolated-native-cron:
+    needs: phase96-offline-guard
+    if: github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    environment: d1-staging
+    env:
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.D1_STAGE_ACCOUNT_ID }}
+      D1_STAGE_ACCOUNT_ID: ${{ vars.D1_STAGE_ACCOUNT_ID }}
+      D1_STAGE_DATABASE_ID: ${{ vars.D1_STAGE_DATABASE_ID }}
+      D1_STAGE_API_TOKEN: ${{ secrets.D1_STAGE_API_TOKEN }}
+      D1_PHASE95_SCOPED_WORKER_ADMIN_TOKEN: ${{ secrets.D1_PHASE95_SCOPED_WORKER_ADMIN_TOKEN }}
+      P95_PREFLIGHT_ENABLED: ${{ vars.D1_PHASE95_PREFLIGHT_ENABLED }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: New scoped Worker A readiness, independent D1 credential and original guard
+        id: gate
+        shell: bash
+        run: |
+          if [[ "$P95_PREFLIGHT_ENABLED" != "true" || -z "$D1_STAGE_ACCOUNT_ID" || -z "$D1_STAGE_DATABASE_ID" || -z "$D1_STAGE_API_TOKEN" || -z "$D1_PHASE95_SCOPED_WORKER_ADMIN_TOKEN" ]]; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "PHASE96_NATIVE_NOT_RUN: missing authorized dedicated fixture or credentials. Cloudflare unchanged." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Dedicated Worker only - native 8 CAS, audit fault, real Cron, D1 export restore, delete
+        if: steps.gate.outputs.ready == 'true'
+        run: node scripts/d1-phase96-one-worker-native-cron.cjs run
+      - name: Result-classification marker
+        if: always()
+        run: |
+          echo "No business Worker/GAS/LINE/47 API route changes authorized. Check step execution (skipped != tested) and per-phase D1 cleanup evidence." >> "$GITHUB_STEP_SUMMARY"
