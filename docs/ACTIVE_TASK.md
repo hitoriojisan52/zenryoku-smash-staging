@@ -1,3 +1,10 @@
+## 【第104工程作業中・同一origin BFF Cookie/CSRFと初回状態READ ONLY架空結合／PR CI前】2026/11/23
+
+- **基準**：最新確認main `ded543a0026721677540352dc16745a33c0de4e6`（第103最終証跡PR #448）、引き継ぎ§279、未統合保護PR #42/#96/#100/#102、Issues #219/#227/#419。今回[Issue #449](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/449)を追加。
+- **保存した開発差分**：`feat/d1-phase104-offline-same-origin-setup-bff-20261123`。第45Cookie/BFF契約と第103の2回本人・権限・状態READ ONLYを[完全架空の同一origin入口](../d1-staging/phase104/same-origin-setup-status-bff-offline.mjs)で結合。厳格なGET・Sec-Fetch-Site/Mode・Host/Origin、__Host Cookie一意、サーバーのブラウザー/CSRF SHA-256照合、セッション失効/権限変化/状態世代競合の拒否、機密非返却。第101/102画面と結合し成功後の古い状態で再保存不可を[Phase104異常系テスト](../tests/check-d1-phase104-same-origin-setup-bff-offline.mjs)で固定。[GitHub-only CI](../.github/workflows/d1-phase104-offline-same-origin-bff.yml)と[設計・No-Go](D1_PHASE104_OFFLINE_SAME_ORIGIN_BFF_SETUP_BRIDGE.md)も保存。
+- **現段階の判定**：GitHubブランチへソース/テスト/CI定義/文書を保存済み。**まだ新PR/CI/main統合/Pages/Workers Builds/実環境/実機を確認していない**。次はPhase104/Phase45+44/101〜103/39/41/46〜48/47 GAS_ONLY/会計・退会・25日回帰、spec/continuity/schema/退役fixture checkをCI確認→安全なら検証main統合→main CIと配信を個別照合→SESSION_HANDOFFへ最終保存。
+- **保護・承認**：旧Sheets/Form→D1移行0・禁止、現47 APIすべてGAS_ONLY、元2実D1/業務Worker/GAS/LINE/LIFF/既存Secrets/実管理者・実開始残高/本番無変更。第95〜99の完了済み実Cloudflare workflow再有効化禁止。実LINE OIDC/nonce/PKCE・本物のCookie/CSRF発行・native D1権限/監査・実初期登録/25日月次Cron・本番は別事前承認。ユーザーの追加設定操作なし。
+
 ## 【第103工程最終・初期設定READ ONLY本人/現行権限の架空契約／PR統合・CI成功】2026/11/23
 
 - **main統合**：[PR #447](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/447) 最終head `0820f0b53a4091a45cf7d62b7abfe280fe7f5b7e`、Phase103/schema/spec/continuity/archived-fixture PR CI **5/5 completed/success**後に、main `829ee5397b71a8e0bdca0b4344aafc2dfe04f2ba`へsquash統合。第103 [Issue #446](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/446)の架空オフライン契約を実装。
