@@ -1,6 +1,6 @@
 # 現在の開発作業（業務機能完成優先）
 
-更新：2026-11-23。直近統合の検証main `83ead58c738b9e16ea313ee1dac8135e783d2a5c`（[PR #518](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/518)、PR CI 5/5成功、main Pages・既存Worker Builds成功。**D1業務API/LIFF実機の成功ではない**）。
+更新：2026-11-23。GitHubの直近統合main `83ead58c738b9e16ea313ee1dac8135e783d2a5c`（[PR #518](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/518)、PR CI 5/5成功、main Pages・既存Worker Builds成功。**D1業務API/LIFF実機の成功ではない**）。
 
 ## 完了済み
 

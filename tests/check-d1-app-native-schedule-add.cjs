@@ -31,7 +31,7 @@ const assert=require('node:assert/strict');
     }
     async first(sql,args){
       if(sql.startsWith('SELECT member_id FROM members'))
-        return this.admin?{member_id:'M-admin'}:null;
+        return this.admin && args[0]===SUB?{member_id:'M-admin'}:null;
       if(sql.startsWith('SELECT operation,actor_member_id'))
         return this.audits.get(args[0])??null;
       if(sql.startsWith('SELECT generation FROM app_setup_state'))
