@@ -6,11 +6,11 @@ const fs=require('node:fs'),path=require('node:path');
 const root=path.resolve(__dirname,'..');
 const read=p=>fs.readFileSync(path.join(root,p),'utf8');
 const hierarchy=[
- '既存アプリの確定済み業務仕様・動作',
- '既存機能との整合性と安全性',
- 'これまでに協議した実装ルール',
- '新しい画面・機能の実装方法',
- '明示的な変更指示の仕様'
+ 'ユーザーが明示的に確定・承認した最新の仕様変更',
+ 'その変更によって撤回・変更されていない既存アプリの確定業務仕様・動作',
+ 'データ整合性、本人認証、権限、監査、業務安全性に関する保護要件',
+ '確定済みの共通UI・実装・運用ルール',
+ '新機能の具体的な実装方法'
 ];
 const files=[
  'docs/SPEC_PRIORITY_POLICY.md',
@@ -40,7 +40,7 @@ ok(intro.includes('docs/SPEC_PRIORITY_POLICY.md')&&
  'README links handoff, priority, and prompt');
 ok(!read('docs/SESSION_HANDOFF.md').includes(
  'ユーザーが明示した後日の仕様変更 > 旧アプリで実際に採用された仕様'),
- 'old latest-first priority removed');
+ 'obsolete unqualified priority shortcut absent');
 ok(intro.includes('懸念・影響をユーザーへ報告するまで既存仕様を上書きしない'),
  'README explicitly disallows silent overrides');
 const historical=read('docs/ui-standard-v1632.md');
@@ -90,4 +90,12 @@ ok(read('cloudflare-worker/README.md').includes('2026/11/19 実反映確認済�
  'Worker-specific README records verified deployment');
 ok(read('gas-staging/README.md').includes('2026/11/19 現在の補足'),
  'GAS-specific README flags old initialization directions as history');
-console.log('PASS '+checks+'/'+checks+' five-level specification policy and durable handoff');
+const delivery=read('docs/FEATURE_DELIVERY_PLAN.md');
+for(const term of ['第1〜124工程','GAS_ONLY','旧Sheets','第95〜99','#42/#96/#100/#102','実機','日程']) {
+ ok(delivery.includes(term),'feature-first plan preserves '+term);
+}
+ok(read('docs/ACTIVE_TASK.md').length < 10000,
+  'active task remains a short, usable checkpoint');
+ok(read('docs/archive/ACTIVE_TASK_through_phase124_20261123.md').length > 300000,
+  'full legacy activity history is retained unchanged');
+console.log('PASS '+checks+'/'+checks+' revised user priority, safeguards and feature-first handoff');

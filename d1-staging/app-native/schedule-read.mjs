@@ -1,0 +1,96 @@
+/**
+ * App-native D1 schedule.list read adapter. REAL D1 prepared-query interface,
+ * but intentionally NOT mounted on the existing Worker or any public route.
+ * Call ONLY after a server-side LINE/OIDC verifier has checked a token/session.
+ * Never pass identity, today, role, or authorization flags from HTTP payload.
+ *
+ * The caller must provide a verified LINE subject from its own trusted BFF.
+ * This adapter rechecks current active membership in D1 on each call.
+ * Production integration still needs same-origin auth / revocation review.
+ */
+export class AppNativeScheduleReadError extends Error {
+  constructor(code) {
+    super(code);
+    this.name = 'AppNativeScheduleReadError';
+    this.code = code;
+  }
+}
+const MEMBER_SQL = 'SELECT member_id FROM members WHERE line_user_id = ? AND active = 1';
+const SCHEDULE_SQL = `SELECT practice_id, practice_date, place, start_time, end_time, hours,
+       enabled, remark, version
+FROM practices
+WHERE practice_date >= ?
+ORDER BY practice_date ASC, start_time ASC, practice_id ASC`;
+const lineSub = value => typeof value === 'string' && /^U[0-9a-f]{32}$/i.test(value);
+const dateOk = value => {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const d = new Date(value + 'T00:00:00.000Z');
+  return Number.isFinite(d.getTime()) && d.toISOString().slice(0, 10) === value;
+};
+const hhmm = value => typeof value === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
+const deny = code => { throw new AppNativeScheduleReadError(code); };
+function mapRow(row) {
+  if (!row || typeof row !== 'object' || Array.isArray(row)
+      || typeof row.practice_id !== 'string' || !row.practice_id
+      || !dateOk(row.practice_date)
+      || typeof row.place !== 'string' || !row.place.trim()
+      || !hhmm(row.start_time) || !hhmm(row.end_time)
+      || row.start_time >= row.end_time
+      || !Number.isSafeInteger(row.hours) || ![2, 3, 4].includes(row.hours)
+      || ![0, 1].includes(row.enabled)
+      || typeof row.remark !== 'string'
+      || !Number.isSafeInteger(row.version) || row.version < 0)
+    deny('schedule_read_data_invalid');
+  return {
+    practiceId: row.practice_id,
+    date: row.practice_date,
+    place: row.place,
+    startTime: row.start_time,
+    endTime: row.end_time,
+    hours: row.hours,
+    enabled: row.enabled === 1,
+    remark: row.remark,
+    version: row.version
+  };
+}
+/**
+ * @param {object} params
+ * @param {object} params.db Cloudflare native D1 binding (no REST credential).
+ * @param {string} params.verifiedLineSubject Trusted server-verified subject.
+ * @param {Date} [params.now] SERVER clock only; injectable for deterministic tests.
+ * @returns {Promise<{ok:true,data:{schedules:object[]}}>}
+ */
+export async function readAppNativeScheduleList({db, verifiedLineSubject, now = new Date()} = {}) {
+  if (!db || typeof db.prepare !== 'function') deny('schedule_read_unavailable');
+  if (!lineSub(verifiedLineSubject)) deny('schedule_read_unauthenticated');
+  if (!(now instanceof Date) || !Number.isFinite(now.getTime()))
+    deny('schedule_read_clock_invalid');
+  const today = new Intl.DateTimeFormat('sv-SE', {
+    timeZone: 'Asia/Tokyo', year: 'numeric', month: '2-digit', day: '2-digit'
+  }).format(now);
+  if (!dateOk(today)) deny('schedule_read_clock_invalid');
+  try {
+    const member = await db.prepare(MEMBER_SQL).bind(verifiedLineSubject).first();
+    if (!member || typeof member.member_id !== 'string' || !member.member_id)
+      deny('schedule_read_forbidden');
+    const result = await db.prepare(SCHEDULE_SQL).bind(today).all();
+    if (!result || result.success !== true || !Array.isArray(result.results))
+      deny('schedule_read_unavailable');
+    const ids = new Set(), dates = new Set();
+    const schedules = result.results.map(mapRow);
+    for (const item of schedules) {
+      if (ids.has(item.practiceId) || dates.has(item.date) || item.date < today)
+        deny('schedule_read_data_invalid');
+      ids.add(item.practiceId);
+      dates.add(item.date);
+    }
+    schedules.sort((a, b) => a.date.localeCompare(b.date)
+      || a.startTime.localeCompare(b.startTime)
+      || a.practiceId.localeCompare(b.practiceId));
+    return {ok: true, data: {schedules}};
+  } catch (error) {
+    if (error instanceof AppNativeScheduleReadError) throw error;
+    // Never propagate raw D1 errors or actor identity to a future caller.
+    deny('schedule_read_unavailable');
+  }
+}
