@@ -1,3 +1,10 @@
+## 【第101工程・架空初回セットアップUI PR #440統合済み／読み取りエラー復帰の品質修正と最終checkpoint】2026/11/23
+
+- **実装済み**：[PR #440](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/440) をPR CI 5/5 successful後にmain `526577ffe401a46e4eec2d682daad63f71a71ae7` へsquash統合。氏名/カナ、本人が後日明示入力する初期日付・0以上整数円の架空初回セットアップ画面モデル・HTMLレンダラー、Phase46の同一operationId read-only照合、結果不明時の再送禁止・二重タップ拒否を新規実装。第101 [main CI #45108591965](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45108591965) completed/success、[main Pages #45108591038](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45108591038) build/deploy/report completed/success、同main Workers Builds completed/success。**実Worker/LIFFへの新画面importはしていない**。
+- **品質修正作業ブランチ**：`fix/d1-phase101-readonly-refresh-recovery-20261123`。最初の状態確認だけに失敗した際、操作IDや書込みを発行せず「状態確認」を再試行できるようにする。既に保存POST結果不明の `result_unknown` / `manual_review` では再送も通常refreshも禁止を維持。追加のオフライン回帰を実装し[仕様](D1_PHASE101_FIRST_RUN_SETUP_UI_OFFLINE.md)に記録。**この行のcheckpoint時点で品質修正PR/CI/main結果は未確認**。
+- **不変/承認境界**：旧Sheets/Form→新D1移送0・禁止、現47業務API全GAS_ONLY、元2実D1/既存業務Worker/GAS/LINE/LIFF、実本人/初期管理者/開始残高・日付、本番変更なし。ユーザーの限定Token/Secret/Variable3件完了報告を§272に記録済み、Issue #426 closed。Issues #219/#227/#419 open・保護PR #42/#96/#100/#102 は未統合維持。追加のユーザー操作なし。
+- **次**：品質修正PRを専用CI＋仕様＋継続性で検証→main統合→各環境結果を別確認し§274で最終保存。次の実本人/BFF/新D1公開/API切替・本番は必ず別承認。チャット切替は不要。
+
 ## 【第101工程・新アプリ初期管理者/開始残高の架空入力画面を実装・PR/CI前チェックポイント】2026/11/23
 
 - **起点**：検証main `3ef6f3a143f6aa75e7c0b0f8ad62e951e627e807`（Phase100完了報告PR #439）。Issue #426はclosed、残るIssue #219/#227/#419 open、未統合PR #42/#96/#100/#102保護。ユーザーの短期Token失効・新Secret/Variable削除は本人の完了報告として§272に記録済み。旧Cloudflare第95～99workflowは無条件skip固定。

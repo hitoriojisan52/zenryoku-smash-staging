@@ -73,7 +73,7 @@ export function createPhase101OfflineFirstRunScreen({offlineOnly,fixtureOrigin,a
   let s=initial();
   const view=()=>Object.freeze({
     ...s,fields:Object.freeze({...s.fields}),
-    canRefresh:!s.busy&&['needs_refresh','saved_requires_refresh','lookup_committed'].includes(s.phase),
+    canRefresh:!s.busy&&['needs_refresh','saved_requires_refresh','lookup_committed','blocked'].includes(s.phase),
     canEdit:!s.busy&&['edit_admin','edit_opening'].includes(s.phase),
     canPrepare:!s.busy&&['edit_admin','edit_opening'].includes(s.phase),
     canConfirm:!s.busy&&['confirm_admin','confirm_opening'].includes(s.phase),

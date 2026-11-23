@@ -9,7 +9,7 @@ const make=(options={})=>{
   let phase=options.state||{state:'uninitialized',generation:0};
   let writes=[],lookups=[],reads=0,ops=0,reply=options.reply;
   const broker={
-    readOnlyStatus:async()=>{reads++;return phase;},
+    readOnlyStatus:async()=>{reads++;if(options.failFirstRead&&reads===1)throw Error('synthetic_read_failure');return phase;},
     simulateWrite:async intent=>{
       writes.push(intent);
       if(options.waitForWrite)return options.waitForWrite(intent);
@@ -201,6 +201,20 @@ assert.equal(race.screen.view().phase,'saved_requires_refresh');
 const x=make({state:{state:'unknown',generation:9}});
 await x.screen.refresh();
 assert.equal(x.screen.view().phase,'blocked');
+assert.equal(x.screen.view().canRefresh,true); // read-only recheck is safe, not a write retry
+x.setState({state:'uninitialized',generation:0});
+await x.screen.refresh();
+assert.equal(x.screen.view().phase,'edit_admin');
+assert.equal(x.writes.length,0);
+const transient=make({failFirstRead:true});
+await transient.screen.refresh();
+assert.equal(transient.screen.view().phase,'blocked');
+assert.equal(transient.screen.view().canRefresh,true);
+assert.equal(transient.screen.view().canConfirm,false);
+assert.equal(transient.ops(),0);
+await transient.screen.refresh();
+assert.equal(transient.screen.view().phase,'edit_admin');
+assert.equal(transient.writes.length,0);
 const z=make();
 await z.screen.refresh();
 z.screen.setField('displayName','<img src=x onerror=alert(1)>');

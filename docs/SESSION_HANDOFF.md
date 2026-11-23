@@ -2553,3 +2553,11 @@
 - **変えない業務仕様**：初期管理者の本人LINEサーバー認証/単回bootstrap/最終管理者保護、初期残高の日付/非負整数円の本人明示入力（初期値なし、明示0円を許す）、監査/operationId/分散排他と結果不明復旧。自動0円/旧Google残高複写を禁止。ユーザーの保存確認後も次の書込みを自動実施せず、最新状態をREAD ONLY再確認。結果不明時は第46の架空ticketで同じoperationIdだけを照合し、無監査の再送・再生成を許さない。
 - **本節保存時点ではテスト未確認**：第101PR/CI/main/Pages/Worker Builds/実機/実Cloudflare/LINE本人は未実施。旧47 API全GAS_ONLY、旧Sheets/Form移送0、元2実D1/業務Worker/GAS/LINE/LIFF/実本人・実管理者・残高/本番変更0。正規BFF・本物のLINE nonce/PKCE・Cookie/CSRF・実Native D1・本人/初期金額の実登録は事前承認が必要。
 - **次**：第101PR CIで安全回帰を確認→検証main統合→main CI/Pages/Workers Buildsを実際に確認→ACTIVE_TASKとSESSION_HANDOFFに最終証跡。CI成功は業務初回セットアップが本当に利用可能になった証拠ではない。
+
+
+## 274. 第101工程・初回入力UI架空実装のPR統合・READ ONLY再取得修正（2026/11/23・品質修正PR/CI前）
+
+- **第101本体**：[PR #440](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/440) の最終head `1067651dd849277b1d18ea74376a6348882c42d3` に対する5 checks（Phase101専用offline、D1 schema、仕様、継続性、Phase100 archived gate）は全success→main `526577ffe401a46e4eec2d682daad63f71a71ae7` にsquash統合。main [Phase101 CI #45108591965](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45108591965) success、[Pages #45108591038](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45108591038) build/deploy/report success、同SHA Workers Builds check completed/success。
+- **本体の成果と限界**：[第101オフライン画面](../d1-staging/phase101/first-run-setup-screen-offline.mjs) は本人氏名/全角カナ・初期openingの明示日付/非負整数円の確認、初期金額/日付自動設定禁止、保存二重送信防止、Phase46 read-only operationId照合、結果不明では再送/新ID禁止を架空実装。実LINE本人/初期管理者/実残高/既存業務Worker/LIFFには接続・反映せず、架空フローを実本人承認の代替としない。
+- **発見したUX課題と安全修正**：独立初回状態READ ONLY取得が通信失敗/返値不整合で `blocked` になったとき、もともと「状態確認」も非活性となり回復不能。そこで`blocked`だけ明示READ ONLY再取得を可能にする。書込結果不明 `result_unknown`、手動監査 `manual_review` は引き続き全業務再送/操作ID再生成禁止、状態の再読込で解除しない。追加テストに初回状態不正・通信断からの読取のみ復旧、書込0/ID0を加える。ブランチ `fix/d1-phase101-readonly-refresh-recovery-20261123`、[仕様文書](D1_PHASE101_FIRST_RUN_SETUP_UI_OFFLINE.md)を更新、**まだ修正PR/CI/main統合は確認していない**。
+- **次の実作業**：修正PR/CIを成功させ検証mainへ統合し、main CI/Pages/Workers Buildsを個別検証したうえで最新ACTIVE_TASKを保存。旧Sheets/Form移送禁止・47 GAS_ONLY、元2実D1/現業務Worker/GAS/LINE/LIFF/実管理者/金額/本番無変更、Issue #219/#227/#419と保護PR #42/#96/#100/#102を維持。実LINE Web OIDC/同一origin BFFとD1実業務切替は別承認。
