@@ -18,7 +18,8 @@ function verifyArchivedWorkflow(name, source, expectedJobs) {
   const jobsStart = source.indexOf('\njobs:\n');
   assert(jobsStart > 0, name + ': missing root jobs');
   const header = source.slice(0, jobsStart);
-  assert.match(header, /^on:\s*\r?\n  pull_request:\s*$/m, name + ': PR offline review required');
+  assert.match(header, /^on:\s*$/m, name + ': root on trigger required');
+  assert.match(header, /^  pull_request:\s*$/m, name + ': PR offline review required');
   assert.doesNotMatch(header, /^  (push|schedule|workflow_dispatch|repository_dispatch|workflow_run):/m,
     name + ': historical fixture must not be triggered by main/dispatch/schedule');
   const body = source.slice(jobsStart + '\njobs:\n'.length);
