@@ -89,3 +89,22 @@ ChatGPTが続けること：失敗時の原因分析とGitHubコード修正、G
 Workerの既存**Individual Workers Editor**で取得できなければ安全停止し、広い権限を要求しない。`ZS_INTEGRATION_NO_GO_*_READ_UNAVAILABLE`、`*_NOT_PROVEN_EMPTY`等のステージだけを報告する。この場合のみ新Workerのダッシュボード画面で該当0件の証拠を確認して別途対処を判断する。GitHubの`ZS_APP_NATIVE_ROUTES_EMPTY=true`は自己申告フラグであり**GETで0件と確認できた証拠の代わりにはしない**。
 
 **GitHub Actionsの`workflow_dispatch`（mode=deploy）の起動そのものは、現在のChatGPT GitHub連携に操作機能がないためユーザーが一度押す必要がある。** Code/PRの統合によるpushから自動デプロイを発動させる変更は禁止。
+
+### 2026/11/24 — 実deploy #5：専用Worker限定権限ではCustom Domains GET不可
+
+[実Actions #5](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45223189481) は ZS_INTEGRATION_NO_GO_CUSTOM_DOMAINS_READ_UNAVAILABLE で停止した。**D1 SQL実行・Worker更新より前の、読取専用4点確認でのNo-Go**。D1のスキーマ/架空業務データはこの実行では変更されていない。
+
+原因候補はCloudflareの**アカウント単位のCustom Domains/Worker scripts一覧API**と、既存**指定Worker 1件のIndividual Workers Editor API Token**の権限範囲不一致。利用中Tokenを全Worker編集可能に拡大しない。
+
+修正した専用runnerは以下の順で安全確認する。
+1. **Cron schedules・Secrets**：新Workerに紐付くCloudflare API GETで厳密に0件が必須。APIが失敗／不明なら絶対停止。手動代替不可。
+2. **Custom Domains**：既存一覧GETに加え、単一Workerスコープに対応する新しい /workers/workers metadata GETの references.domains で0件を検証。GET不能時のみ手動確認へ。
+3. **Routes**：Worker scripts一覧GETで0件を検証。GET不能/レスポンスにroutes情報なしの場合のみ手動確認へ。
+4. APIが**非空・ID不一致・不正レスポンスを返した場合は手動チェックで上書き禁止**。
+
+### 手動確認の限定代替（画面証跡＋明示フラグ）
+
+- ユーザーは [Cloudflare Dashboard](https://dash.cloudflare.com/) → **新Worker zenryoku-smash-app-native-integration-stage** → **Settings → Domains & Routes** 画面を開き、**Custom Domains=0、Routes=0** で、workers.dev 標準URL以外のドメイン設定がないことを確認。新Worker名と0件の表示が分かる画面をチャットで提示する。既存Worker/ID/Tokenの画像は不要。
+- ChatGPTが画面と今回対象を照合した後に限り、[GitHub Environment](https://github.com/hitoriojisan52/zenryoku-smash-staging/settings/environments) → app-native-integration の Environment variable ZS_APP_NATIVE_MANUAL_DOMAIN_ROUTE_VERIFIED に **true** を新規登録する。
+- 未設定/falseでは、APIが0件を証明できない場合、**引き続きSQL適用前に停止する**。trueでもCron・SecretsのAPI照合とD1新規名/UUID/空DB/Worker空binding検査は省略しない。判明している非空結果も絶対停止。
+- 初回画面証跡を得てフラグを登録するまでdeployを再実行しない。実行後のActionsログ ZS_NATIVE_WORKER_SURFACE_PASS に GETまたはMANUALLY_VERIFIED を区別して表示。**No-Goの原因解決前に新API Tokenを作成・拡権しない**。
