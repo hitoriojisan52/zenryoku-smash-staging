@@ -171,10 +171,14 @@ def attempt(path, *, operation, operation_id, payload, subject, actor,
         "commitment","receipt","audit"
     }:
         raise NoGo("missing synthetic keys")
-    if (_preflight is not None and not callable(_preflight)) or (
+    if ((_preflight is None) != (_before_commit is None)) or (
+        _preflight is not None and not callable(_preflight)
+    ) or (
         _before_commit is not None and not callable(_before_commit)
     ):
-        raise NoGo("invalid private synthetic hook")
+        # Synthetic auth verification and auth mutation are indivisible.
+        # A partially supplied hook pair must never silently bypass either.
+        raise NoGo("invalid private synthetic hook pair")
     c = _db(path)
     try:
         c.execute("BEGIN IMMEDIATE")
