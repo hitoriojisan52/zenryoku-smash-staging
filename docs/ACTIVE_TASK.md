@@ -1,3 +1,10 @@
+## 【第124工程・ユーザーA承認／新規完全独立Worker/D1 native実接続準備・PR CI前】2026/11/23
+
+- **最新起点**：検証main `844047d34c4d8c5399fa49d3aa8cde641a26d484`、第123最終[PR #513](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/513)／§312、保護未統合PR #42/#96/#100/#102。ユーザーA明示承認を[Issue #514](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/514)に保存。branch `feat/d1-phase124-new-isolated-native-gate-20261123`。
+- **新規ソース（CI未検証）**：[第124新Worker GET-only preflight](../scripts/d1-phase124-isolated-readonly-preflight.cjs)、[新Worker native CAS/rollback/primary+bookmark](../d1-staging/phase124/isolated-native-worker.mjs)、[新規3表・非適用SQL](../d1-staging/phase124/synthetic-native-schema.sql)、[個別run-ID D1とWorker制限・backup/復元/clean runner](../scripts/d1-phase124-isolated-native-runner.cjs)、[mock security回帰](../tests/check-d1-phase124-native-gate-offline.mjs)、[main-only manual dispatch Workflow](../.github/workflows/d1-phase124-new-isolated-native.yml)、[ユーザー設定とNo-Go](D1_PHASE124_NEW_ISOLATED_NATIVE_SETUP.md)。PRとpushのCIは**オフラインのみ**、Cloudflare実接続は`workflow_dispatch`でのみ可。
+- **実際のCloudflare進捗**：新Workerの作成・新Token・新GitHub Secret/Variables登録は**ユーザー初期設定待ち**。実API GET preflight、実native D1 `batch()`/Sessions、backup→別DB restore、削除残存0は現時点**すべて未実施**。オフライン試験すらPR CI未確認。最初の実作業はPR CI成功→検証main統合→ユーザーが新固定名Worker作成・Worker単位短期Admin新Tokenを`d1-staging`に登録し、GET-only preflightを手動起動→結果報告。
+- **不変No-Go**：旧Sheets/Form→新D1移送禁止0件、47業務API全部`GAS_ONLY`、元2実D1/既存業務Worker/GAS/LINE/LIFF/Secrets/実本人・管理者・実opening日付/円/本番不変更。退役Phase95〜99 real workflowを再起動せず、過去Token/Secret/VariableはIssue #426でユーザー削除報告済み。p121 issuer/権限・監査/未使用ticket履歴完全性No-Goを緩めず。実native successとGitHub CI build successを混同しない。
+
 ## 【最終確定：第123工程・架空issuer保留/cleanup禁止、検証main全CI・配信成功】2026/11/23
 
 - **GitHub正本**：[Issue #510](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/510)の架空範囲を[PR #512](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/512)で実装。最終head `5e69467288ced0da37a7d785f8e3e2cb49beda14` の専用`phase123-local-only`/schema/continuity/retired fixture安全CI **4/4 success**後、検証main `db2c9a840109a1f64a4f926dbfb73b294bc310b2`へsquash統合。
