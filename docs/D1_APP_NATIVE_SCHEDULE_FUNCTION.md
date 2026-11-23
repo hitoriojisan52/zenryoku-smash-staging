@@ -24,3 +24,14 @@
 3. 独立データ・新Worker・既存アプリ画面の結合時、環境/実データ/本番を厳密分離。権限・回帰/実機/性能の証拠を揃え、必要な個別ユーザー承認後に切替。
 
 **完成判定**：今回の完了は、読取HTTP境界と日程作成のD1ネイティブ実装候補・架空回帰まで。ユーザーが使える日程D1業務機能は**未完成**。
+
+## 2026/11/23：日程の「確定」と会計行を同一native D1トランザクションで扱う後続実装
+
+- [schedule-confirm.mjs](../d1-staging/app-native/schedule-confirm.mjs)：**既存業務Workerに未接続の、実行可能なD1 prepared SQL/Workerモジュール**。現在有効なサーバー認証済み管理者が`practiceId + expectedVersion + operationId`で手動確定する候補。日付はJST当日以降・日程は受付前・版数一致のみ。
+- [confirm候補DDL](../d1-staging/app-native/schedule-confirm-guards-candidate.sql)：**一回限りの完全独立・空D1への適用候補のみ**。日程`confirm_operation_id`とP収支行`publish_operation_id`を同じ操作IDに結合。新規日程はenabled=0以外を禁止し、0→1の更新には一致するP収支行が必須。操作監査最終INSERTのtriggerで本人が現管理者・日程の版CAS/公開済み・収支行・operationId・resultJSON一致を要求。1条件でも欠落すればSQLite`RAISE(ABORT)`で**バッチ全体をrollback**。今回このDDLを既存D1/実migrationへは適用しない。
+- 原子バッチの順序：(1) 既存台帳の開始残高・全残金連鎖・日付/kind/rowId・確定済み後続行の保護をD1 SQLで検査した後、`P-<practiceId>`の0円／未確定行を生成、(2) `enabled=1`/版数+1/同operationIdのCAS、(3) 最終operation_audit挿入。**0円の新規日程行は既存の正しい残高に差分を与えない**ことを前提とし、既存残高を更新しない。不整合な既存台帳を勝手に修復しない。
+- 再送：同じ操作ID・本人・対象・版/入力HMAC・日程/収支/監査の現存証拠がすべて一致するときのみ既存結果を表示。異なる内容は409相当の競合、結果不明なら`lookupAppNativeScheduleConfirm`によるREAD ONLY照合のみ。**自動再POSTなし**。
+- この実装は**管理者手動確定に限定**。25日Cron/内部スケジューラーは本人性と実ジョブ権限が別なので、このHTTPをそのまま呼ばせない。削除/復元/集金/領収書も今回新設せず、実際の本人・同一origin nonce/PKCE/Cookie/CSRF・業務D1接続/実機が成立するまで公開しない。
+- [既存のPhase38 CI](../.github/workflows/d1-phase38-app-native.yml)に、JSの真正管理者モデル・操作ID/結果不明と、Python SQLiteの**実装SQLそのもの**によるrollback・0円P行・後続確定ロック・破損残金拒否・版数CAS・本人権限・確定監査不変を追加する。新専用CIや新工程番号は追加しない。**offline CI成功 ≠ Cloudflare native/画面/実機完了**。
+
+第124の独立native検証手動承認[#514](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/514)はこの業務機能の配備承認と異なる。業務API切替、本番反映、旧Sheets/Form→D1移送はしない。

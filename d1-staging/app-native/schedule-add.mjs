@@ -169,3 +169,9 @@ export async function lookupAppNativeScheduleAdd({db,verifiedLineSubject,body}={
     ? {status:'committed',result:prior.response}
     : {status:'unknown'}};
 }
+
+// Shared server-side primitives for the schedule.confirm D1 transaction.
+export {hashRequest as appNativeHashRequest,
+  currentAdmin as appNativeCurrentAdmin,
+  nowJst as appNativeNowJst,
+  lookupOperation as appNativeLookupOperation};
