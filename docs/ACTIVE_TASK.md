@@ -1,3 +1,10 @@
+## 【第100工程の限定資格情報後片付け・ユーザー3操作完了報告を受領／Issue #426完了処理】2026/11/23
+
+- **ユーザー申告（完了）**：第95～99工程に限って発行した Cloudflare Account API Token `zenryoku-smash-p94-native-cron-fixture-stage`（専用Worker限定 Individual Workers Admin）を失効、GitHub `d1-staging` Environment Secret `D1_PHASE95_SCOPED_WORKER_ADMIN_TOKEN` を削除、同Variable `D1_PHASE95_PREFLIGHT_ENABLED` を削除したと本人から明示報告あり。秘密値は受領/転載していない。**Cloudflare/GitHub管理画面の失効・削除状態をAPIで独立照合したわけではない**ので、「ユーザー完了報告」と明記する。
+- **システム側完了根拠**：第99 [実Cloudflare cleanup #45090769009](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45090769009) は真正毎分Cron/native CASと監査原子性、新SYN D1 export→restore一致、専用Worker消去証拠、新規D1×2削除、元2D1不変・一時資源残存0を記録。第100 [PR #437](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/437) は第95～99旧workflowのmain pushトリガーを削除し実Cloudflare jobを無条件skip固定。第100 [PR #438](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/438) はCIと配信の最終証跡。基準main `11b8fdd0ab74706b9d2fe9222a0c4b57a22fff7e`。
+- **このcheckpointの範囲**：ユーザー申告を記録し、完了済みfixtureの [Issue #426](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/426) を「作業範囲完了（資格情報削除はユーザー申告に基づく）」としてクローズする。Cloudflare実APIや新D1作成、旧47 GAS_ONLY切替、実LINE/管理者/残高/本番の操作はゼロ。既存の別トークン/Secrets/Variablesへは触らず、ユーザー追加操作不要。
+- **次の開発**：未統合PR #42/#96/#100/#102は保護。Issues #219/#227は実初期管理者/initial opening・LINE認証実接続を別承認で進める問題、#419は真正の毎月25日JST運用などを別に区分。旧Sheets/Form→D1移行禁止・47 API GAS_ONLY、既存業務Worker/GAS/LINE/元2D1/実金額/本番変更禁止。追加の承認不要な調査・架空回帰だけを継続可能。同チャット継続。
+
 ## 【第100工程・旧Cloudflare架空fixture再実行禁止ガード統合・CI成功／限定資格情報のユーザー失効待ち】2026/11/23
 
 - **main実確定**：検証用main `74ee84bd9373ab746fdd8678dbdaf97733dc0e4c`（[第100工程 PR #437](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/437) squash 統合）。完成した第95〜99の歴史的Cloudflare fixture5 workflowから`push main`を撤去、各実`d1-staging` jobを`if: ${{ false }}`で無条件停止。既存PR offline試験は維持。安全回帰を[新Phase100 CI](../.github/workflows/d1-phase100-retired-fixture-guard.yml)へ固定。今回GitHub上で新たなCloudflare資源の作成・変更・削除は行っていない。
