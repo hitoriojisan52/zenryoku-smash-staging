@@ -7,6 +7,18 @@ import native,{jstDay,monthEnd,runTrustedScheduled,P96_MARKER}
 import driver from '../scripts/d1-phase96-one-worker-native-cron.cjs';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 driver.selfTest();
+const boundaryA='------P96FakeDynamicBoundaryRandom000000001';
+const boundaryB='------P96FakeDynamicBoundaryRandom000000002';
+const mime=(boundary,js)=>'--'+boundary+'\r\nContent-Disposition: form-data; name="index.js"\r\nContent-Type: application/javascript\r\n\r\n'+js+'\r\n--'+boundary+'--\r\n';
+const starter='export default {async fetch(){return new Response("Hello World!")}}';
+assert.equal(driver.workerFingerprint(mime(boundaryA,starter)),
+  driver.workerFingerprint(mime(boundaryB,starter)),
+  'Cloudflare HTTP multipart boundaries are transport artifacts');
+assert.notEqual(driver.workerFingerprint(mime(boundaryA,starter)),
+  driver.workerFingerprint(mime(boundaryB,starter+'// altered')),
+  'Actual source changes must still fail ownership');
+assert.notEqual(driver.workerFingerprint(starter),driver.workerFingerprint(starter+'//changed'));
+
 assert.equal(jstDay(Date.parse('2026-11-24T14:59:59Z')),'2026-11-24');
 assert.equal(jstDay(Date.parse('2026-11-24T15:00:00Z')),'2026-11-25');
 assert.equal(monthEnd('2026-11-24'),'2026-11-30');
@@ -103,6 +115,11 @@ for(const marker of [
  'PHASE96_D1_NOT_DELETED_WHILE_WORKER_EXISTENCE_UNVERIFIED',
  'P96_REAL_CLOUD_CRON_NOT_OBSERVED'
 ])assert(src.includes(marker),'missing fail-closed condition: '+marker);
+assert(src.includes('45087959176-native'),'P96_EXACT_ORPHAN_RUN_ID_REQUIRED');
+assert(src.includes('P96_RECOVERY_NOT_EXACT_FIVE_SYN_DATES'));
+assert(src.includes('P96_PREDEPLOY_WORKER_RETAINED_UNBOUND_FOR_RETRY'));
+assert(src.includes('P96_RECOVERY_ORPHAN_RESIDUE'));
+
 console.log('PHASE96_OFFLINE_SYN_8_RACE_1_WIN_FAULT_ROLLBACK_SIMULATION_PASS');
 console.log('PHASE96_WORKER_503_NO_HTTP_CONTROL_ROUTE_AND_CLOUD_CRON_EVENT_SHAPE_PASS');
 console.log('PHASE96_CLEANUP_FAIL_CLOSED_AND_47_GAS_ONLY_UPSTREAM_GUARD_PASS');
