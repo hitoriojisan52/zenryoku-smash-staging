@@ -297,9 +297,17 @@ with tempfile.TemporaryDirectory(prefix="SYN-p114-") as work:
     fresh(race)
     gate = threading.Barrier(8)
     def contender(i):
+        unique_opid = "SYN_P114_CONCURRENT_ADMIN_" + str(i).zfill(3)
+        unique_receipt = legacy._intent_mac(
+            K1, "setup.admin", unique_opid, 0, ADMIN
+        )
         variant = read_plan({
             **ADMIN_INPUT,
-            "operationId": "SYN_P114_CONCURRENT_ADMIN_" + str(i).zfill(3),
+            "operationId": unique_opid,
+            "receiptMac": unique_receipt,
+            "sealMac": seal_mac(
+                "setup.admin", unique_opid, 0, unique_receipt, I1, J1, A1
+            ),
         })
         gate.wait(timeout=12)
         return synthetic_result(race, variant)
