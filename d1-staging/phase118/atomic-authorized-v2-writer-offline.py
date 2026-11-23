@@ -56,6 +56,7 @@ def atomic_attempt(path, *, operation, operation_id, payload, subject, actor,
             type(reauth_at) is int and 0 < reauth_at <= now and
             now - reauth_at <= reader.REAUTH_MAX_AGE):
         raise NoGo("SYN_P118_BAD_SERVER_CONTEXT")
+    base_faults = ("after_state", "after_commitment", "after_audit", "before_commit")
     if generation == 0:
         if not _id(next_role_epoch) or next_role_epoch == current_role_epoch:
             raise NoGo("SYN_P118_BAD_NEXT_EPOCH")
@@ -70,10 +71,10 @@ def atomic_attempt(path, *, operation, operation_id, payload, subject, actor,
         ):
             raise NoGo("SYN_P118_BAD_NEW_SESSION")
         if fault_at not in (None, "after_grant", "after_revoke",
-                           "after_new_session", "after_auth"):
+                           "after_new_session", "after_auth", *base_faults):
             raise NoGo("SYN_P118_BAD_FAULT")
     elif next_role_epoch is not None or next_admin_session is not None or (
-        fault_at not in (None, "after_auth")
+        fault_at not in (None, "after_auth", *base_faults)
     ):
         raise NoGo("SYN_P118_WRONG_STAGE_CONTEXT")
 
@@ -179,5 +180,6 @@ def atomic_attempt(path, *, operation, operation_id, payload, subject, actor,
     return base.attempt(
         path, operation=operation, operation_id=operation_id,
         payload=payload, subject=subject, actor=actor, rings=rings,
+        fault=fault_at if fault_at in base_faults else None,
         _preflight=preflight, _before_commit=before_commit
     )
