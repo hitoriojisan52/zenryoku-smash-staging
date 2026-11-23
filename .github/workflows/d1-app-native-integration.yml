@@ -15,7 +15,7 @@ on:
         required: true
         type: choice
         default: preflight
-        options: [preflight, deploy, probe]
+        options: [preflight, deploy, probe, diagnose]
 permissions:
   contents: read
 concurrency:

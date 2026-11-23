@@ -108,3 +108,21 @@ Workerの既存**Individual Workers Editor**で取得できなければ安全停
 - ChatGPTが画面と今回対象を照合した後に限り、[GitHub Environment](https://github.com/hitoriojisan52/zenryoku-smash-staging/settings/environments) → app-native-integration の Environment variable ZS_APP_NATIVE_MANUAL_DOMAIN_ROUTE_VERIFIED に **true** を新規登録する。
 - 未設定/falseでは、APIが0件を証明できない場合、**引き続きSQL適用前に停止する**。trueでもCron・SecretsのAPI照合とD1新規名/UUID/空DB/Worker空binding検査は省略しない。判明している非空結果も絶対停止。
 - 初回画面証跡を得てフラグを登録するまでdeployを再実行しない。実行後のActionsログ ZS_NATIVE_WORKER_SURFACE_PASS に GETまたはMANUALLY_VERIFIED を区別して表示。**No-Goの原因解決前に新API Tokenを作成・拡権しない**。
+
+
+### 2026/11/24 実deploy #7：新D1の6段階SQL適用後、Worker uploadで停止
+
+[Actions #7](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45227173052) の実ログ：
+- ZS_NATIVE_WORKER_SURFACE_PASS: cron/secrets GET; domains=MANUALLY_VERIFIED,routes=MANUALLY_VERIFIED。
+- その後 ZS_INTEGRATION_NO_GO_WRANGLER_deploy。既存runnerはSQL 6ファイルを wrangler d1 execute --remote で逐次実行し、エラーがあれば即時停止するため、**6ファイルのコマンドがエラー終了しなかったこと**は確認できる。ただし実D1内の各テーブル／トリガー／レコードおよびWorkerの実配信状態は未照合。架空の初期管理者・1000円・日程のPOSTは**未実施**。
+- Wrangler deploy のstderrは元runnerが機密保護のため抑止しており、失敗の真因は未確定。Cloudflare Worker単体Editor Tokenとダッシュボード初回配備に関連する既知の [Wrangler issue #16390](https://github.com/cloudflare/workers-sdk/issues/16390) は類似事例だが、今回の原因と断定しない。Token権限を広げたり、既存D1/Workerへ操作するのは禁止。
+
+**重要**：新D1はすでに空ではない可能性が非常に高い。この状態で旧 deploy、preflight、probe、Actionsの Re-run jobs は**実行しない**。途中失敗後にSchemaファイルを再適用するとCREATE TABLEやALTER TABLEが衝突する。新D1を削除・リセットする必要もない。
+
+専用の mode=diagnose を追加する。mainの **手動workflow_dispatch** のみ、次を行う：
+1. Cloudflare APIのGETだけで今回の固定新D1のname/UUIDと固定新Workerのsettings/Bindingsを読む。
+2. 固定新D1にだけSQL **SELECT** を行い、必要な6テーブル、専用ガード行1、監査・版保護の主な3トリガー、業務データ行0を検証する。実データ内容・Secretsは取得しない。
+3. wrangler deploy --dry-run による**ローカルビルドのみ**（実Workerへのアップロードなし）。
+4. 診断状態を ZS_NATIVE_POSTFAIL_DIAG_PASS 等の機密を含まないカテゴリだけでGitHubログへ出力する。部分適用/不明/データ行ありは停止し、自動再実行・自動修正しない。
+
+この診断が成功しても本物のdeploy成功は意味しない。コードや既存権限を修正するかは診断結果を見て判断し、現有トークンの拡権をデフォルトの解決策にはしない。
