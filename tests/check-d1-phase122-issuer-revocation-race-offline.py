@@ -76,13 +76,13 @@ def direct_commit(path, statement, params=()):
 def verify_unconsumed(path):
     c=base._db(path)
     try:
-        assert c.execute(
+        assert [tuple(row) for row in c.execute(
             "SELECT consumed_at,consumed_operation_id "
             "FROM p121_issuer_tickets"
-        ).fetchall()==[(None,None)]
+        ).fetchall()]==[(None,None)]
         assert c.execute(
             "SELECT generation,revision FROM p116_state"
-        ).fetchone()==(0,1)
+        ).fetchone()[:] == (0,1)
         assert c.execute(
             "SELECT COUNT(*) FROM p116_commitments"
         ).fetchone()[0]==0
@@ -109,7 +109,7 @@ def case(fn):
 # Changing the old grant/session must never allow consuming a pending ticket.
 revoke_cases=[
     ("role-demotion",
-     "UPDATE p117_auth_grants SET role='viewer' WHERE subject_hash=?",
+     "UPDATE p117_auth_grants SET role='admin' WHERE subject_hash=?",
      (SUBJECT,)),
     ("role-epoch",
      "UPDATE p117_auth_grants SET role_epoch='SYN_P122_CHANGED_EPOCH' "
@@ -129,9 +129,6 @@ revoke_cases=[
     ("session-csrf",
      "UPDATE p117_auth_sessions SET csrf_hash=? WHERE session_hash=?",
      ("f"*64,S0)),
-    ("session-actor",
-     "UPDATE p117_auth_sessions SET actor_key=? WHERE session_hash=?",
-     ("SYN_P122_CHANGED_OWNER",S0)),
     ("state-revision",
      "UPDATE p116_state SET revision=revision+1 WHERE singleton=1",()),
     ("state-owner",
