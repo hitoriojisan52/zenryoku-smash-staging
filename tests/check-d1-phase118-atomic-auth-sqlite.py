@@ -134,7 +134,7 @@ def attempt(path, stage, **changes):
 def rejected(fn):
     try:
         fn()
-    except base.NoGo:
+    except writer.NoGo:
         return
     raise AssertionError("unsafe synthetic write was permitted")
 
@@ -256,7 +256,7 @@ with tempfile.TemporaryDirectory(prefix="SYN-p116-p118-") as work:
         try:
             attempt(path,0,operation_id=f"SYN_P118_PARALLEL_ADMIN_{i:03d}")
             return True
-        except base.NoGo:
+        except writer.NoGo:
             return False
     with ThreadPoolExecutor(max_workers=8) as pool:
         successes=list(pool.map(worker,range(8)))
