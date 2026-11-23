@@ -176,4 +176,32 @@ assert.equal(writes,2);assert.equal(opCount,2);
 clock=5000;
 assert.equal((await status()).httpStatus,401);
 assert.equal(screen.view().canConfirm,false);
+
+// Negative branch: user who actually presses audit lookup while unauthorized
+// must enter manual_review. A later reauthentication MUST NOT auto-unlock this
+// irreversible local safety state; Phase48 manual review is a separate path.
+let deniedWrites=0,deniedIds=0;
+const unauthorizedScreen=createPhase101OfflineFirstRunScreen({
+  offlineOnly:true,fixtureOrigin:'https://setup.fixture.invalid',
+  newOperationId:()=>{deniedIds++;return 'SYN_P105_DENIED_OP_12345678';},
+  adapter:{
+    readOnlyStatus:async()=>states[1],
+    simulateWrite:async()=>{deniedWrites++;
+      return {httpStatus:503,body:{error:'synthetic_lost_reply'}};
+    },
+    readOnlyLookup:async()=>({httpStatus:401,body:{error:'unauthorized'}})
+  }
+});
+await unauthorizedScreen.refresh();
+unauthorizedScreen.setField('openingDate','2028-02-29');
+unauthorizedScreen.setField('amountYen','0');
+unauthorizedScreen.prepare();await unauthorizedScreen.confirm();
+assert.equal(unauthorizedScreen.view().phase,'result_unknown');
+await unauthorizedScreen.lookup();
+assert.equal(unauthorizedScreen.view().phase,'manual_review');
+assert.equal(unauthorizedScreen.view().canRefresh,false);
+assert.equal(unauthorizedScreen.view().canLookup,false);
+await unauthorizedScreen.refresh();await unauthorizedScreen.confirm();
+assert.equal(deniedWrites,1);assert.equal(deniedIds,1);
+
 console.log('PHASE105_SESSION_REAUTH_SETUP_UNKNOWN_RESULT_NO_REPOST_OFFLINE_PASS');
