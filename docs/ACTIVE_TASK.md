@@ -1,3 +1,9 @@
+## 【第99工程・Worker公開404を実確認／1022文字列不要の判定修正でD1回収再試行】2026/11/23
+
+- **実Run結果**：[第99 main #45090442068](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45090442068) で先行native CAS/Cron/監査rollback成功証拠と元2D1 READ ONLY不変を再確認。専用Workerへの限定Token GET403・別stage D1 Token GET403に加え、固定公開`workers.dev` URLが **HTTP404で専用Workerマーカーなし** と実測。GET403単独による削除断定をしない方針は維持する。
+- **過度な診断条件と未完了**：元runnerがHTTP404にもCloudflareエラー番号1022の文字列を求めていたためNo-Go、**D1は未削除のまま保持**。修正ブランチ `fix/d1-phase99-independent-public-404-probe-20261123` で、先行DELETE成功応答と配備時のHTTP503マーカー、2回の公開HTTP404+マーカー不在+限定Worker APIで未参照の複数根拠による独立不在判定を許可する。公開503/意味不明な403、2回の結果不一致の場合は引き続きNo-Go。
+- **次**：修正PR offline CIと仕様・継続性成功→main統合→実Worker削除不在2回の確認→対象SYN D1 `zenryoku-smash-p96-45088542595-native` のexport/別新restoreD1への5表全行一致→新D1×2削除、元2実D1だけ残存・READ ONLY不変を確認・結果GitHub保存。後片付けが終わるまでユーザーにToken失効やSecret削除を依頼しない。47業務API GAS_ONLY、旧Sheets移行0、本番別承認、保護PR #42/#96/#100/#102、Issues #219/#227/#419/#426を維持。
+
 ## 【第99工程・実Cron/native CAS成功／専用Worker DELETE API成功後GET403・公開側の独立不在確認とD1回収】2026/11/23
 
 - **第98の最新実測**：[PR #433](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/433)のoffline/仕様/継続性CI 3/3成功→main `f67c2e6398d116b98d5c5f98a60361012c447cb3` に統合。[main Action #45089876819](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45089876819) は専用Worker1件のsource/bindings2/新SYN D1 UUID/変数値/Secret0確認、元2D1 READ ONLY不変、**Cloudflare真正Cron heartbeat/native batch8並列CAS1勝/audit rollback/P-ledger一意/会計確定順保護成功**。Cron停止API PUTのJSONトップレベル`[]`修正により、**Cloudflare上のCron schedules 0件をGETで実確認**。

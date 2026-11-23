@@ -19,3 +19,11 @@ Worker管理APIの個別Admin権限：[Cloudflare Workers roles](https://develop
 この工程には**Worker作成/更新/削除API呼出しゼロ**。既存47業務APIは `GAS_ONLY`、旧Sheets/Form→D1移行0、元2実D1/業務Worker/GAS/LINE/LIFF/実会員・管理者・実残高/既存Secrets/本番不変更。保護PR #42/#96/#100/#102・Issues #219/#227/#419/#426を維持する。結果が未観測の段階で「削除成功」とは報告しない。
 
 関連：[GET-only Worker不在検証+新D1完全一致復元Runner](../scripts/d1-phase99-postdelete-proof-and-d1-cleanup.cjs)／[異常系](../tests/check-d1-phase99-postdelete-offline.mjs)／[main-only実Workflow](../.github/workflows/d1-phase99-postdelete-recovery.yml)。
+
+## 実Cloudflare第99初回の結果と404対応（2026/11/23）
+
+[main run #45090442068](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45090442068) の独立GETで、新SYN D1の本当のCron/native CAS/監査rollbackは引き続きPASS。固定公開URLは**HTTP404、元Workerのマーカーなし**、限定Tokenの同Worker GET403、別stage D1 tokenのGET403と確認した。既存の判定が公開HTTP404にも`1022`コード文字列を要求していたため、**Worker不在判定をNo-Goとし、D1を削除していない**。この過度の制約を修正する。
+
+Workerが配備されていたときは当該固定URLに検証用HTTP503 + 専用マーカーを返す設計。Worker削除API成功応答の後に**公開側がHTTP404＋検証用マーカーなし**となったことは、限定Tokenの403とは独立の証拠となる。新runnerは、連続2回の公開HTTP404とマーカー不在、両APIが固定Workerを表示しない（403/404）ことを満たした場合に限って不在と判断する。HTTP503/リダイレクト/その他403/謎のレスポンス、または2回の値不一致では安全停止。Cloudflare公開HTTP530/1022のケースも引き続き許容する。
+
+未証明・未実施：新D1のbackup/export、別D1へのrestore、2新D1削除と最終元2D1だけの残存検査。PR CI全成功とmain実処理の実測後に別途確定する。
