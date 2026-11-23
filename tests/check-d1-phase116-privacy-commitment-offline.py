@@ -151,4 +151,12 @@ with tempfile.TemporaryDirectory(prefix="SYN-p116-") as dirname:
     assert len(final[1])==len(final[2])==1 and final[0][0][1]==1
 
 fail(lambda:m._db("/tmp/zenryoku-smash-real.sqlite"))
+with tempfile.TemporaryDirectory(prefix="SYN-p116-") as dirname:
+    root=Path(dirname)
+    target=root/"untouchable.sqlite"
+    target.write_bytes(b"not a database")
+    link=root/"SYN-p116.sqlite"
+    link.symlink_to(target)
+    fail(lambda:m._db(link))
+    assert target.read_bytes()==b"not a database"
 print("SYN Phase116 PASS: keyed admin intent commitment, rotated history verification, atomic rollback and 8-race single writer; native D1 untested")
