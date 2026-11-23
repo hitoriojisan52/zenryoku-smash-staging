@@ -1,0 +1,55 @@
+name: D1 Phase108 OFFLINE SQLite single-read snapshot safety
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'd1-staging/phase108/**'
+      - 'tests/check-d1-phase108-snapshot-sqlite.py'
+      - '.github/workflows/d1-phase108-offline-sqlite-atomic-read.yml'
+      - 'docs/D1_PHASE108_READONLY_SINGLE_SNAPSHOT_SQLITE.md'
+  push:
+    branches: [main]
+    paths:
+      - 'd1-staging/phase108/**'
+      - 'tests/check-d1-phase108-snapshot-sqlite.py'
+      - '.github/workflows/d1-phase108-offline-sqlite-atomic-read.yml'
+permissions:
+  contents: read
+jobs:
+  phase108-offline-sqlite:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Phase108 disposable SQLite WAL reader and rollback boundary
+        run: |
+          python3 -m py_compile tests/check-d1-phase108-snapshot-sqlite.py
+          python3 tests/check-d1-phase108-snapshot-sqlite.py
+      - name: Phase101-107 no-repost and actor session revocation guards
+        run: |
+          node tests/check-d1-phase101-first-run-screen-offline.mjs
+          node tests/check-d1-phase102-postcommit-readonly-reconciliation.mjs
+          node tests/check-d1-phase103-setup-status-readonly-offline.mjs
+          node tests/check-d1-phase104-same-origin-setup-bff-offline.mjs
+          node tests/check-d1-phase105-reauth-setup-handoff-offline.mjs
+          node tests/check-d1-phase106-restart-audit-interlock-offline.mjs
+          node tests/check-d1-phase107-session-bound-restart-offline.mjs
+      - name: Setup operation, auth, original audit and SQL boundary
+        run: |
+          node tests/check-d1-phase44-oidc-nonce-session.mjs
+          node tests/check-d1-phase45-same-origin.mjs
+          node tests/check-d1-phase39-setup-api.mjs
+          node tests/check-d1-phase41-result-lookup.mjs
+          node tests/check-d1-phase46-unknown-result.mjs
+          node tests/check-d1-phase47-session-rebind.mjs
+          node tests/check-d1-phase48-manual-audit-offline.mjs
+          python3 tests/check-d1-phase39-setup-sqlite.py
+      - name: Existing 47 GAS_ONLY and accounting withdrawals and 25th regressions
+        run: |
+          node tests/check-d1-phase38-route-contract.cjs
+          node tests/check-stage-ledger-confirm-order-v1651.cjs
+          node tests/check-stage-withdraw-rejoin-v1653.cjs
+          python3 tests/check-d1-phase91-auto-publish-ledger-offline.py
