@@ -22,6 +22,10 @@ for(const phrase of [
  'PHASE99_PREVIOUS_REAL_CRON_AND_NATIVE_PROOF_STILL_INTACT_PASS'
 ])assert(src.includes(phrase),'missing verifier '+phrase);
 assert(src.includes('530&&pub1022'), 'Cloudflare no-worker 1022 proof must be required');
+assert(src.includes('pubStatus===404&&!publicMarker'),
+ 'Two independent Cloudflare HTTP404 probes without Worker marker must count as absence');
+assert(!src.includes('pubStatus===404&&pub1022'),
+ 'Do not demand 1022 error body from actual HTTP404');
 assert(src.includes('publicAbsent&&'), 'Forbidden: scoped 403 alone must never authorize deleting D1');
 assert(!src.includes("await worker('DELETE',"));
 assert(!src.includes("await worker('PUT',"));
