@@ -222,7 +222,7 @@ async function deleteWorker(c,owned,initialFingerprint){
  const state=await workerState(c,owned);
  assert.equal(state.fp,initialFingerprint,'P98_WORKER_VERSION_CHANGED_BEFORE_DELETE');
  console.log('PHASE98_EXACT_WORKER_OWNERSHIP_RECHECKED_BEFORE_DELETE_PASS');
- const cleared=await worker('PUT',WD+'/schedules',c,{schedules:[]},[200]);
+ const cleared=await worker('PUT',WD+'/schedules',c,[],[200]);
  assert.equal(cleared.success,true,'P98_CRON_CANCEL_FAILED');
  const clearedRead=await worker('GET',WD+'/schedules',c);
  assert.deepEqual(clearedRead.result?.schedules,[],'P98_CRON_CANCEL_NOT_VERIFIED');
