@@ -8,12 +8,6 @@ on:
       - 'tests/check-d1-phase96-native-cron-offline.mjs'
       - '.github/workflows/d1-phase96-one-worker-native-cron.yml'
       - 'docs/D1_PHASE96_REAL_CRON_NATIVE_AND_CLEANUP.md'
-  push:
-    branches: [main]
-    paths:
-      - 'd1-staging/phase96/**'
-      - 'scripts/d1-phase96-one-worker-native-cron.cjs'
-      - '.github/workflows/d1-phase96-one-worker-native-cron.yml'
 permissions:
   contents: read
 concurrency:
@@ -48,7 +42,8 @@ jobs:
           python3 tests/check-d1-phase59-ledger-confirm-atomic-offline.py
   phase96-real-isolated-native-cron:
     needs: phase96-offline-guard
-    if: github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    # Phase100: completed synthetic fixture retired; Cloudflare live jobs require a new scoped approval/workflow.
+    if: ${{ false }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     environment: d1-staging
