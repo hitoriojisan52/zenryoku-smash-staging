@@ -27,3 +27,18 @@ Worker管理APIの個別Admin権限：[Cloudflare Workers roles](https://develop
 Workerが配備されていたときは当該固定URLに検証用HTTP503 + 専用マーカーを返す設計。Worker削除API成功応答の後に**公開側がHTTP404＋検証用マーカーなし**となったことは、限定Tokenの403とは独立の証拠となる。新runnerは、連続2回の公開HTTP404とマーカー不在、両APIが固定Workerを表示しない（403/404）ことを満たした場合に限って不在と判断する。HTTP503/リダイレクト/その他403/謎のレスポンス、または2回の値不一致では安全停止。Cloudflare公開HTTP530/1022のケースも引き続き許容する。
 
 未証明・未実施：新D1のbackup/export、別D1へのrestore、2新D1削除と最終元2D1だけの残存検査。PR CI全成功とmain実処理の実測後に別途確定する。
+
+## 最終実Cloudflare検証・後片付け合格（2026/11/23）
+
+[第99最終 main Action #45090769009](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45090769009) のlive jobは**completed/success**。ログで以下をすべて確認した。
+
+- `PHASE99_PREVIOUS_REAL_CRON_AND_NATIVE_PROOF_STILL_INTACT_PASS`：本物のCron heartbeat、native D1Database.batch() 8並列CAS勝者1、唯一のP行/監査、強制監査失敗rollback、後続確定済み架空収支順を保護（元2D1はREAD ONLY）。
+- `PHASE99_INDEPENDENT_WORKER_ABSENCE_READONLY_EVIDENCE` は**2回とも同じ内容**：scopedGetStatus=403 / otherAccountGetStatus=403 / publicHttpStatus=404 / publicWorkerMarker=false。これは事前の**Cron解除GET0とWorker DELETE成功応答**と組み合わせた独立削除証拠。限定Tokenの403だけを不在証拠にしていない。
+- `PHASE99_PRIOR_SCOPED_WORKER_DELETE_INDEPENDENTLY_CORROBORATED_PASS`。
+- `PHASE99_NEW_D1_BACKUP_RESTORE_EXACT_SYN_ROWS_PASS`：SQL export SHA256 `4a1e1642ba3328a0176b7f75effe55d544e74836e0c761663074fb447cf6f2fd`。新規の別restore D1へ独立SYN5表全行を復元して完全一致。
+- `PHASE99_EXACT_RUN_ID_D1_DELETED: restore` と `PHASE99_EXACT_RUN_ID_D1_DELETED: native` を両方確認。
+- `PHASE99_EXACT_TWO_SYN_D1_DELETED_ORIGINAL_TWO_ONLY_UNCHANGED_PASS`、`PHASE99_DISPOSABLE_WORKER_AND_D1_ZERO_RESIDUAL_VERIFIED`。元2実D1だけが残り、内容のREAD ONLY事前事後比較が一致。第96初回run-IDの残存新D1は既に前段で削除済み。
+
+[PR #435](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/435) はPR CI3/3 success後main `f7c7d32d7cd9ee1a4197a349a1e940e1a3f51c07` に統合済み。[Pages #45090768450](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45090768450) もcompleted/success（実業務Worker・GAS/LINE・実機や本番の成功ではない）。
+
+Cloudflare/GitHubには**新規短期TokenとGitHub新Secret/Variableが設定されたまま**なので、これだけはユーザー操作で削除・失効する。既存Secretsを変更しない。
