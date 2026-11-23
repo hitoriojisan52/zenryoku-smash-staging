@@ -98,7 +98,7 @@ assert(!worker.includes('Authorization:')&&!worker.includes('fetch(request'));
 assert(worker.includes("ctx.waitUntil(runTrustedScheduled(event,env))"));
 assert(schema.includes('SYN-P93-P96-FAULT')&&schema.includes('p96_race_probe'));
 for(const marker of [
- 'P96_ONE_WORKER_NAME','P96_D1_DELETE_ONLY_OWN_UUID',
+ 'P96_ONLY_ONE_WORKER_NAME','P96_D1_DELETE_ONLY_OWN_UUID',
  'P96_ORIGINAL_D1_READ_ONLY','P96_WORKER_SOURCE_CHANGED_DO_NOT_DELETE',
  'P96_D1_NOT_DELETED_WHILE_WORKER_EXISTENCE_UNVERIFIED',
  'P96_REAL_CLOUD_CRON_NOT_OBSERVED'
