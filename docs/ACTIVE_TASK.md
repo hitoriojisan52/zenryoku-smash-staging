@@ -13,6 +13,8 @@
 
 ## 実装中
 
+- [日程機能 #517](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517)：PR #520で管理者確定→P収支行→監査の原子化候補をmainへ統合。続けてLINE B「日程確認」の当日以降・月見出し・未公開も表示するテキスト生成候補を新設。**Webhookへの実接続はまだ行わない**。
+
 - 機能Issue [#517](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517)：`feat/d1-app-native-schedule-confirm-20261123`。管理者の**日程確定→P収支行→version CAS→操作監査**を同一D1 batchにする実業務コードと候補DDL/SQLite回帰を作成中。既存Worker/実D1への導入なし。成果・残リスクは[機能記録](D1_APP_NATIVE_SCHEDULE_FUNCTION.md)参照。PR CIは確認後記録。
 - 次に初期管理者/初期openingのBFF・単一D1原子化と実日程API、25日受付・LINE B・画面を繋ぐ。架空の新連番工程・工程別CIは増やさない。
 

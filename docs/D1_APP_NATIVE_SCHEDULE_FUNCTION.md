@@ -35,3 +35,8 @@
 - [既存のPhase38 CI](../.github/workflows/d1-phase38-app-native.yml)に、JSの真正管理者モデル・操作ID/結果不明と、Python SQLiteの**実装SQLそのもの**によるrollback・0円P行・後続確定ロック・破損残金拒否・版数CAS・本人権限・確定監査不変を追加する。新専用CIや新工程番号は追加しない。**offline CI成功 ≠ Cloudflare native/画面/実機完了**。
 
 第124の独立native検証手動承認[#514](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/514)はこの業務機能の配備承認と異なる。業務API切替、本番反映、旧Sheets/Form→D1移送はしない。
+
+## LINEリッチメニューB表示候補（2026/11/24）
+
+- [schedule-line-b.mjs](../d1-staging/app-native/schedule-line-b.mjs)：認証済みの`schedule.list`応答から未開催の公開・受付前日程を月別の日本語テキストへ変換。受付前は【受付前】、公開済はラベルなし。日付・曜日・時間・会場以外の内部ID/監査/氏名/トークンは出さず、重複/過去日/不正値/LINE最大文字数超過は安全に拒否する。
+- 既存の[Phase38 CI](../.github/workflows/d1-phase38-app-native.yml)にNodeの表示同値・漏洩防止回帰を追加。**実LINE Webhookへの結合、LINE replyToken使用、文字数超過時の複数メッセージ分割、リアルLINE実機は未実施**。47 API GAS_ONLY・既存LINE/Worker/LIFFを変更しない。
