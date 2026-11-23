@@ -1,3 +1,10 @@
+## 【第121工程・架空issuer証拠の単回消費と監査同一SQLite transaction／PR CI前】2026/11/23
+
+- **最新正本/起点**：main `884a48731386a0a2ea3dadc5e949fc528016613c`、第120 [PR #503](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/503)／引継ぎ[PR #505](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/505)・§309、[Issue #504](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/504)。作業ブランチ `feat/d1-phase121-offline-issuer-single-use-20261123`。
+- **保存済み実装（まだCI未確認）**：[完全架空p121 issuer](../d1-staging/phase121/issuer-once-only-offline.py)・[隔離/未適用7表overlay](../d1-staging/phase121/isolated-once-issuer-overlay.sql)・[異常系/8競合専用回帰](../tests/check-d1-phase121-issuer-once-offline.py)・[GitHub-only専用CI](../.github/workflows/d1-phase121-offline-issuer-once.yml)・[安全/No-Go仕様](D1_PHASE121_ISSUER_SINGLE_USE_PREFLIGHT.md)をbranch保存。架空issuer発行→期限最大120秒、audience/origin/subject/role epoch/session/CSRF/payload HMACに束縛したハッシュ済ticket→消費CASとp116 v2/p119/role/session/監査を**一つの架空SQLite BEGIN IMMEDIATE**でcommit。消費失敗/途中障害全rollback、元操作ID/元入力の厳密7表READ ONLY照合のみで結果不明を扱う。p117(5表)/p120(6表)厳密readerは変更なし。
+- **次の作業**：作業PRを作成→p121〜108、47 GAS_ONLY・会計確定順/退会/25日/retired fixturesのPR CI確認・修正→合格時のみ検証main統合→main CI/Pages/既存Workers Builds/実D1/実LINE/実機を区別してチェックポイント・引継ぎ§310へ記録。**未実施のCI/実機を成功扱いにしない**。
+- **絶対No-Go**：架空issuer/fake key/固定tokenは真のLINE OIDC・Cookie/CSRF・本人/管理者の発行認可ではない。Cloudflare D1 native `batch()`/strong-read/backupと実opening金額、本番は別の事前承認まで不可。旧Sheets/Form→D1移送0禁止、現47業務API全GAS_ONLY、元2実D1/既存Worker/GAS/LINE/LIFF/Secrets/実管理者・残高/本番不変更、Phase95〜99実Cloudflare workflow退役維持。保護未統合PR #42/#96/#100/#102・親Issues #219/#227/#419 open維持。ユーザー操作不要。
+
 ## 【最終確定：第120工程・架空server-only署名と単一SQLite snapshot/監査・検証main全CI/配信成功】2026/11/23
 
 - **GitHub正本**：第120 [Issue #502](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/502)を[PR #503](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/503)で実装し、検証main `3a6f1cc454eb828b7609e732958194778fc6fda4`にsquash統合。PR final head `25be44e9a019c89c4b2f4ce91756246e30501a04` のPhase120/schema/continuity/退役fixture **PR CI 4/4 completed/success**。第120架空範囲のみ完了。次[Issue #504](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/504)を開設（第121未着手）。
