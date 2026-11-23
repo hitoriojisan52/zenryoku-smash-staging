@@ -366,7 +366,7 @@ async function run(e=process.env) {
   const c=config(e),o={native:c.native,restore:c.restore,base:c.base,
     nativeId:null,restoreId:null,otherOriginal:null};
   let phase='INIT',preSource=null,postSource=null,workerTouched=false;
-  let workerGone=false,dbBefore=null,success=false,cleanupOK=true;
+  let workerGone=false,workerBlankUnbound=false,dbBefore=null,success=false,cleanupOK=true;
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'SYN-p124-new-'));
   try{
     phase='EXACT_NEW_WORKER_READ_ONLY_PREFLIGHT';
@@ -418,20 +418,27 @@ async function run(e=process.env) {
     // Safe cleanup only after exact source+binding checks and Worker 404 proof.
     if(!workerGone && preSource){
       try{
-        if(workerTouched){
-          // If deployment status is unknown, only delete source confirmed
-          // to be *our* new fixture and bound only to *our* new D1.
-          const source=await api('GET',WORKER_ROUTE,c.token,null,'worker',o,[200]);
-          assert.ok(source.body.includes(MARKER),'P124_UNKNOWN_WORKER_DO_NOT_DELETE');
+        const current=await api('GET',WORKER_ROUTE,c.token,null,'worker',o,[200]);
+        if(current.body.includes(MARKER)){
+          // After an unknown deployment outcome, only *our* exact fixture
+          // with an exclusively *new* D1 binding may be deleted.
           const proof=await deployedWorker(c.token,o);
           workerGone=await workerDeletion(c.token,o,proof);
-        }else workerGone=await workerDeletion(c.token,o,null,preSource);
+        }else{
+          gate.sourceKind(current.body);
+          assert.equal(sourceHash(current.body),preSource,
+            'P124_PRECREATED_WORKER_SOURCE_CHANGED');
+          assert.deepEqual(await workerDetails(c.token),[],
+            'P124_BLANK_WORKER_HAS_UNEXPECTED_BINDING');
+          workerBlankUnbound=true;
+          console.log('P124_UNUSED_PRECREATED_WORKER_LEFT_BLANK_FOR_SAFE_RETRY');
+        }
       }catch(err){
         cleanupOK=false;
         console.error('P124_MANUAL_WORKER_REVIEW_REQUIRED:'+String(err.message).slice(0,110));
       }
     }
-    if(workerGone){
+    if(workerGone||workerBlankUnbound){
       for(const [id,name] of [[o.restoreId,o.restore],[o.nativeId,o.native]]){
         if(id)try{await deleteD1(c.d1Token,id,name,o);}
         catch(err){cleanupOK=false;
@@ -440,7 +447,7 @@ async function run(e=process.env) {
       }
     }else{
       cleanupOK=false;
-      console.error('P124_DB_RETAINED_UNTIL_WORKER_DELETION_PROVEN');
+      console.error('P124_DB_RETAINED_UNTIL_WORKER_UNBOUND_OR_DELETION_PROVEN');
     }
     if(dbBefore)try{
       assert.deepEqual(await originals(c.d1Token,o),dbBefore);
