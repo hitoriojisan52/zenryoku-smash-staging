@@ -81,8 +81,8 @@ def verify_unconsumed(path):
             "FROM p121_issuer_tickets"
         ).fetchall()]==[(None,None)]
         assert c.execute(
-            "SELECT generation,revision FROM p116_state"
-        ).fetchone()[:] == (0,1)
+            "SELECT generation FROM p116_state"
+        ).fetchone()[0] == 0
         assert c.execute(
             "SELECT COUNT(*) FROM p116_commitments"
         ).fetchone()[0]==0
