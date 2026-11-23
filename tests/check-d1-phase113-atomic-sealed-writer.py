@@ -140,7 +140,7 @@ def snapshot(db):
 def denied(fn):
     try:
         fn()
-    except legacy.OfflineNoGo:
+    except writer.OfflineNoGo:
         return
     raise AssertionError("expected synthetic fail closed")
 
@@ -233,7 +233,7 @@ with tempfile.TemporaryDirectory(prefix="SYN-phase113-only-") as tmp:
         gate.wait(timeout=10)
         try:
             return invoke(race, opid=f"SYN_P113_RACE_{i:04d}_ADMIN")
-        except legacy.OfflineNoGo:
+        except writer.OfflineNoGo:
             return None
     with ThreadPoolExecutor(max_workers=8) as pool:
         outcomes = list(pool.map(contender, range(8)))
