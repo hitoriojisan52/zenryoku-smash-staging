@@ -331,18 +331,35 @@ async function workerUpdateProven(token,owned){
  assert.deepEqual(secrets.data?.result,[],'P96_WORKER_SECRET_APPEARED');
  const crons=await readSchedule(token);
  assert.deepEqual(crons,['* * * * *'],'P96_REAL_CRON_NOT_REGISTERED');
+ return hash(current.body);
 }
-async function deleteWorker(token,sourceHash,attempted,owned){
+async function deleteWorker(token,sourceHash,attempted,owned,verifiedHash=null){
  // This function MUST NOT be called if Phase95 preflight failed.
  const current=await cfWorker('GET','/workers/scripts/'+WORKER,token,undefined,[200,404]);
  if(current.status===404)return true;
  const actual=hash(current.body);
+ if(verifiedHash)assert.equal(actual,verifiedHash,'P96_WORKER_VERSION_CHANGED_DO_NOT_DELETE');
  if(attempted){
   assert.ok(current.body.includes(MARKER)||actual===sourceHash,
    'P96_WORKER_SOURCE_CHANGED_DO_NOT_DELETE');
  }else{
   assert.equal(actual,sourceHash,'P96_WORKER_CHANGED_NO_DELETE');
  }
+ // Even during cleanup never delete a Worker whose mutable surface contains
+ // unknown bindings or secrets. This is a newly-created SYN-only fixture.
+ const settings=await cfWorker('GET','/workers/scripts/'+WORKER+'/settings',token);
+ const bindings=settings.data?.result?.bindings;
+ assert.ok(Array.isArray(bindings),'P96_DELETE_SETTINGS_UNOBSERVABLE');
+ if(actual===sourceHash){
+  assert.equal(bindings.length,0,'P96_DELETE_NEW_FOREIGN_BINDING');
+ }else{
+  assert.equal(bindings.length,1,'P96_DELETE_NEW_FOREIGN_BINDING');
+  assert.equal(bindings[0].name,'P96_RUN_DB','P96_DELETE_BINDING_NAME_CHANGED');
+  assert.equal(bindings[0].id||bindings[0].database_id,owned.nativeId,
+   'P96_DELETE_BINDING_UUID_CHANGED');
+ }
+ const secrets=await cfWorker('GET','/workers/scripts/'+WORKER+'/secrets',token);
+ assert.deepEqual(secrets.data?.result,[],'P96_DELETE_FOREIGN_SECRET');
  const crons=await readSchedule(token);
  if(crons.length){
   assert.deepEqual(crons,['* * * * *'],'P96_FOREIGN_CRON_DO_NOT_DELETE');
@@ -402,7 +419,7 @@ async function run(e=process.env){
   allowedNames:[c.native,c.restore]};
  const dir=fs.mkdtempSync(path.join(e.RUNNER_TEMP||os.tmpdir(),'p96-native-'));
  let baseline=null,sourceHash=null,clean=true,done=false,workerOwned=false;
- let workerAttempted=false,workerGone=false,phase='PRECHECK';
+ let workerAttempted=false,workerGone=false,verifiedDeployedHash=null,phase='PRECHECK';
  try{
   baseline=await originals(c.dbToken,owned);
   const entries=await listD1(c.dbToken,owned);
@@ -433,7 +450,7 @@ async function run(e=process.env){
   workerAttempted=true;
   wrangler(['deploy','--config',wcfg],c.workerToken,230000);
   phase='CHECK_ONE_WORKER_BINDING_AND_CRON';
-  await workerUpdateProven(c.workerToken,owned);
+  verifiedDeployedHash=await workerUpdateProven(c.workerToken,owned);
   phase='WAIT_GENUINE_CLOUD_CRON';
   await waitForCron(c.dbToken,owned);
   console.log('PHASE96_WORKER_NATIVE_REAL_CRON_VALIDATED');
@@ -441,7 +458,7 @@ async function run(e=process.env){
   // racing with the database export. If deletion is not independently proven,
   // we preserve run-ID D1s for investigation rather than orphan a live Worker.
   phase='DELETE_ONE_PRECREATED_WORKER';
-  workerGone=await deleteWorker(c.workerToken,sourceHash,workerAttempted,owned);
+  workerGone=await deleteWorker(c.workerToken,sourceHash,workerAttempted,owned,verifiedDeployedHash);
   phase='BACKUP_RESTORE_AFTER_WORKER_DELETE';
   await delay(4000);
   await backupRestore(dir,c.dbToken,owned);
@@ -453,7 +470,7 @@ async function run(e=process.env){
   console.error('PHASE96_FAILURE_CLASS: '+String(err.message).slice(0,140));
  }finally{
   if(workerOwned&&!workerGone){
-   try{workerGone=await deleteWorker(c.workerToken,sourceHash,workerAttempted,owned)}
+   try{workerGone=await deleteWorker(c.workerToken,sourceHash,workerAttempted,owned,verifiedDeployedHash)}
    catch(err){
     clean=false;
     console.error('PHASE96_MANUAL_WORKER_CLEANUP_REQUIRED: '+String(err.message).slice(0,140));
