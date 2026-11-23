@@ -377,6 +377,16 @@ with tempfile.TemporaryDirectory(prefix="SYN-p116-p119-") as tmp:
     assert read_result(path,"setup.admin",O0,ADMIN)==reader.DENIED
     assert p119_overlay_readonly(path,"setup.admin",O0,ADMIN,old=True)==reader.DENIED
     assert p119_overlay_readonly(path,"setup.admin",O0,ADMIN)==reader.COMMITTED
+    # The exact overlay witness is mandatory: no permissive reader fallback.
+    c=db(path)
+    c.execute("DELETE FROM p119_barriers WHERE operation_id=? AND step='grant'",
+              (O0,))
+    c.close()
+    assert p119_overlay_readonly(path,"setup.admin",O0,ADMIN)==reader.DENIED
+    c=db(path)
+    c.execute("INSERT INTO p119_barriers VALUES(?, 'grant', 1)",(O0,))
+    c.close()
+    assert p119_overlay_readonly(path,"setup.admin",O0,ADMIN)==reader.COMMITTED
     assert ADMIN["displayName"] not in json.dumps(committed_admin,ensure_ascii=False)
     assert ADMIN["nameKana"] not in json.dumps(committed_admin,ensure_ascii=False)
 
@@ -407,6 +417,9 @@ with tempfile.TemporaryDirectory(prefix="SYN-p116-p119-") as tmp:
     assert not execute(path,opening)
     assert read_result(path,"setup.opening",O1,OPENING)==reader.DENIED
     assert p119_overlay_readonly(path,"setup.opening",O1,OPENING)==reader.COMMITTED
+    assert p119_overlay_readonly(
+        path,"setup.opening",O1,{"openingDate":"2028-03-01","amountYen":0}
+    )==reader.DENIED
     assert p119_overlay_readonly(path,"setup.admin",O0,ADMIN)==reader.COMMITTED
     assert snap(path)==committed_opening
 
