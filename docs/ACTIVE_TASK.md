@@ -7,10 +7,14 @@
 - 第1〜124工程を[機能完成優先計画](FEATURE_DELIVERY_PLAN.md)へ再編。旧ACTIVE_TASK全文は[同一blob保存版](archive/ACTIVE_TASK_through_phase124_20261123.md)、過去履歴は[SESSION_HANDOFF](SESSION_HANDOFF.md)に保持。旧Sheets移行工程を再開しない。
 - D1`schedule.list`のisolated native prepared SELECTと架空SQL/Nodeテストをmainへ統合済み。47 API GAS_ONLY不変。
 
+## 追加で統合済み
+
+- [PR #519](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/519)：認証付き日程参照、受付前の管理者日程作成 native D1 batch＋監査・READ ONLY照合。PR CI 4/4成功→main `4e549f15a89b55deb6956a5feed1545598ee0344`、main Pages/既存Worker Builds成功。**既存Workerへは未接続、実D1・LIFF実機未確認**。
+
 ## 実装中
 
-- 機能Issue [#517](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517)：`feat/d1-app-native-schedule-auth-add-20261123`。最新ユーザー確定仕様に基づく日程参照の真正LINE verify HTTP境界、受付前の日程新規追加native D1 batch＋操作監査、本人/権限・操作ID照合と結果不明READ ONLYを**既存Workerへ未接続**で作成中。成果・結合の残りは[機能実装記録](D1_APP_NATIVE_SCHEDULE_FUNCTION.md)を参照。PR/CIは確認後記録。
-- 次に初期管理者/初期openingのBFF・単一D1原子化と実日程API、管理者確定/P収支行・25日受付・LINE Bを繋ぐ。架空の新連番工程・工程別CIは増やさない。
+- 機能Issue [#517](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517)：`feat/d1-app-native-schedule-confirm-20261123`。管理者の**日程確定→P収支行→version CAS→操作監査**を同一D1 batchにする実業務コードと候補DDL/SQLite回帰を作成中。既存Worker/実D1への導入なし。成果・残リスクは[機能記録](D1_APP_NATIVE_SCHEDULE_FUNCTION.md)参照。PR CIは確認後記録。
+- 次に初期管理者/初期openingのBFF・単一D1原子化と実日程API、25日受付・LINE B・画面を繋ぐ。架空の新連番工程・工程別CIは増やさない。
 
 ## 未完了
 
@@ -24,4 +28,4 @@
 
 ## 作業再開
 
-- 当該ブランチのPRで既存共通CI＋日程Node/SQLiteテストを確認。失敗なら実装・テストを修正し、全必須ゲート成功後に限り検証main統合。実D1/LINE/実機は作業範囲を明示承認した後にのみ操作する。
+- 当該ブランチのPRで既存共通CI＋管理者確定SQLの実データを使わないNode/SQLite回帰を確認。失敗なら実装・テストを修正し、全必須ゲート成功後に限り検証main統合。実D1/LINE/実機は作業範囲を明示承認した後にのみ操作する。
