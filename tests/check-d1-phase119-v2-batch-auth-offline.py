@@ -268,7 +268,9 @@ def p119_overlay_readonly(path, operation, opid, payload, *, old=False):
         for tag in (("state","commitment","audit","grant",
                      "revoke_session","new_session") if stage==0 else
                     ("state","commitment","audit")):
-            required.update((tag,"barrier_"+tag))
+            # p119_barriers stores the DML tag as the CHECK witness,
+            # NOT an additional row named barrier_<tag>.
+            required.add(tag)
         if actual != required or c.execute(
             "SELECT COUNT(*) FROM p119_barriers WHERE operation_id=?",
             (opid,)
