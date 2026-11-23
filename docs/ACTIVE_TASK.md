@@ -1,3 +1,10 @@
+## 【第120工程：架空server-only MAC/strong snapshot統合／作業ブランチcheckpoint・CI前】2026/11/23
+
+- **基準・Issue**：検証main `692f0d784f4940b389f6f520e2a9e51d94449fa9`、第119 [PR #500](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/500)・最終記録[#501](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/501)・引継ぎ§308。次[Issue #502](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/502)。branch `feat/d1-phase120-offline-trusted-snapshot-mac-20261123`。
+- **保存済み（CI未検証）**：[p120架空サーバー側HMAC/認証・同一SQLiteトランザクションラッパー](../d1-staging/phase120/trusted-v2-snapshot-offline.py)、[全異常系回帰](../tests/check-d1-phase120-trusted-snapshot-offline.py)、[専用GitHub-only CI](../.github/workflows/d1-phase120-offline-trusted-snapshot.yml)、[安全/未達設計](D1_PHASE120_TRUSTED_SNAPSHOT_PREFLIGHT.md)。クライアントの`operation/operationId/payload`以外の入力を拒否し、外部非公開の架空server ticket+HMAC ringをSQLite BEGIN IMMEDIATE内のp116全歴史監査・p119全CASバリア・p117現在session/role確認と結合、途中故障は全rollback。厳密6表の新READ ONLY照合、元入力MAC一致でのみcommitted、再POST禁止。
+- **次の作業**：PRでPhase120〜108、47 GAS_ONLY/収支確定順/退会/25日/退役fixture安全CIを走らせ、失敗時は修正・再検証。合格時だけ検証main統合し、main CI/Pages/Workers Buildsと実GAS/実D1/LINE/本番を区別して証跡保存、引継ぎ§309更新。**本見出しはCI前の中間checkpointで成功報告ではない**。
+- **絶対No-Go**：server-trusted Python fixtureは真正OIDC/本人/新Cookie/CSRF issuerではない。Cloudflare native D1 `batch()`/strong consistency/backup/実opening円・本番は未検証・未承認。旧Sheets/フォーム→D1移送0禁止、47業務API全GAS_ONLY。元2実D1/業務Worker/GAS/LINE/LIFF/Secrets/実本人・管理者/残高・本番変更なし。第95〜99 live fixture workflow退役維持、保護未統合PR #42/#96/#100/#102・親Issue #219/#227/#419 open継続。ユーザー設定・操作不要。
+
 ## 【最終確定：第119工程・v2 batch/CAS架空検証とmain/配信成功】2026/11/23
 
 - **GitHub正本**：[Issue #499](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/499) は[PR #500](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/500)のsquash統合でclosed。Phase119 final head `5c2719e0228fe8e2da3cb5d82d17ab626f16dbe4` に対する**PR CI 4/4 success**（Phase119 offline/スキーマ安全/継続性/退役fixture guard）。検証main `ba27ddbaeeb5be519dfedbc7ad2c2dacb38f91df` に統合済み。
