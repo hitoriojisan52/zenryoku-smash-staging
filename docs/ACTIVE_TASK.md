@@ -1,3 +1,10 @@
+## 【第105工程実装中・初回登録後の再認証/結果不明監査を架空連結／PR CI前】2026/11/23
+
+- **基準**：第104 [PR #450](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/450) 完了、最終証跡[PR #451](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/451)統合main `b05833576d9f32621729f7741e046d9bf65f2498`、SESSION_HANDOFF §281。保護PR #42/#96/#100/#102、Issues #219/#227/#419。新[Issue #452](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/452)。
+- **作業ブランチと差分**：`test/d1-phase105-offline-reauth-setup-handoff-20261123`。[架空連結回帰](../tests/check-d1-phase105-reauth-setup-handoff-offline.mjs)：bootstrapで管理者1回登録後に旧Cookie無効化→401 read-only再取得だけ/二重POSTなし→同一人物新admin Cookie/CSRFで再認証→明示opening0円登録結果HTTP503→新admin sessionで**同じoperationId**監査200確認→READ ONLY完了。別subject/古いCSRF/期限切れを拒否。**401監査照合は既存Phase46/101に従ってmanual_reviewに遷移し無断解除不可**の異常経路も追加。[専用GitHub-only CI](../.github/workflows/d1-phase105-offline-setup-session-handoff.yml)と[設計/No-Go](D1_PHASE105_SETUP_REAUTH_UNKNOWN_RESULT_PREFLIGHT.md)を作成。
+- **現在の検証区分**：テスト/CI定義/文書のGitHubブランチ保存済み、まだPR作成/CI成功/main統合/Pages/Workers Builds/実LINE/実D1/端末確認は**未実施・未確認**。次はPR CIでPhase105/101〜104/44/45/39/41/46〜48・47 GAS_ONLY/会計・退会・25日・spec/continuity/archivedを確認→main統合→main配信を個別照合→最終checkpoint。
+- **不変更・承認**：実LINE/OIDC、実Cookie/再認証UI/Worker route/LIFF、実D1/実管理者/実残高/本番、旧Sheets/Form移送は実施しない。47業務API全GAS_ONLY、元2実D1/既存業務Worker/GAS/LINE/LIFF/Secrets、本番保護。旧95〜99 Cloudflare live fixture workflow再有効化禁止。追加ユーザー操作は現時点なし。同一チャットで開発継続。
+
 ## 【第104工程最終・同一origin初期設定READ ONLY架空BFF結合／PR統合・CI成功】2026/11/23
 
 - **統合**：[PR #450](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/450) 最終head `8930bf7748eef10769a251ed6f6f91ff4e25ec54`、Phase104/schema/spec/continuity/archived fixture **PR CI 5/5 success** 後、main `54a95d37aa11e624be2a5dc86a98a8eb0fbbbd4d`へsquash統合。新[Issue #449](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/449) closed。
