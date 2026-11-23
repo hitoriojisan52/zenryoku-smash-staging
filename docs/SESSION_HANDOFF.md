@@ -2660,3 +2660,12 @@
 - **未達境界の明示**：このテストの`readServerRegistry`はinjectされた架空server callbackであって、真正のD1監査を生本人/役割/セッションに原子的結合する仕組みではない。実LINE Web OIDC idToken/code+nonce/PKCE、HttpOnly Secure Cookie・CSRF、真のBFF・セッション管理/監査・結果不明時の再起動復旧、実初回管理者/実opening、D1業務native、端末・本番は未実装/未検証でユーザー個別承認が必要。現47 API GAS_ONLY、旧Sheets/Form移行禁止、元2実D1/業務Worker/GAS/LIFF/LINE/元Secrets/実残高/本番不変更。過去Phase95～99 Cloudflare live workflowの再稼働は禁止、保護PR #42/#96/#100/#102、親Issues #219/#227/#419維持。
 - **次**：本工程の[Issue #455](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/455)を架空オフラインスコープのみ完了扱いとし、実LINE/実業務環境の承認待ちを勝手に解消しない。安全に継続できる後工程は設計・完全架空テスト・証跡整合だけ。同じチャットで進行してよい。
 
+
+
+## 286. 第107工程チェックポイント：READ ONLY再起動監査の本人・session/role/actor境界を架空結合（2026/11/23・PR CI前）
+
+- **入口**：最新確認main `19166efb889585079da60f29adad64464615d546`。第106 PR #456/最終 #457・§285がすでに完了しているため、同じ架空再起動監査を重複実装せず[Issue #458](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/458)で後続の分離した欠落境界を検証。
+- **残課題**：第106 `readVerifiedStatus`と`readServerRegistry`はそれぞれ独立のサーバー注入コールバックであり、状態/監査の2回値比較と監査revision/authorityEpoch一致だけでは、**その状態と監査が同じsessionId/本人/actorKeyのものか**を判断できない。架空の異なる本人に同値の監査を注入すれば第106単体候補は区別できない（実システムの脆弱性実証ではない）。
+- **第107架空候補**：branch `feat/d1-phase107-session-bound-restart-registry-20261123`。[同一session・現行grant再照合ラッパー](../d1-staging/phase107/session-bound-restart-review-offline.mjs)を第106READ ONLYインターロックの外側へ追加。每回の状態/監査読み取り前後にサーバー注入authentication/CSRF/authorizeを呼び、最初のsubject/sessionId/actorKey/epochを固定。戻りレジストリの`boundSessionId`/`ownerActorKey`/`authorityEpoch`を一致チェック。認証差替え/監査他owner/権限降格/旧CSRF/結果unknown/競合をfail-closed。200でも`writeAllowed:false`を維持。[架空回帰](../tests/check-d1-phase107-session-bound-restart-offline.mjs)、[専用GitHub-only CI](../.github/workflows/d1-phase107-offline-bound-restart.yml)、[設計とNo-Go](D1_PHASE107_SESSION_BOUND_RESTART_PREFLIGHT.md)を作成。
+- **この時点の証跡**：GitHubブランチにソース・テスト・専用CI・仕様/ACTIVE_TASKを保存した。**PR CI/main統合/Pages/Workers Builds/実Cloudflare D1・LINE/LIFF実機/本番は未確認・未実施**。Phase106 CI成功は第107の成功を証明しない。
+- **不変/次**：旧Sheets/Form→D1移送0・禁止、既存47 API全GAS_ONLY、元2実D1/業務Worker/GAS/LINE/LIFF/Secrets/実本人・管理者/開始残高/本番変更なし。旧Phase95〜99実Cloudflareジョブ復活禁止、保護PR #42/#96/#100/#102、Issues #219/#227/#419維持。第107PR CIで新旧Phase39/41/44〜48/101〜106・47 API/収支確定順・退会/25日を確認→安全なら検証main統合→main CI/配信を区分して証跡へ。真正session/actorとD1監査の原子結合、実LINE/実業務接続/本番は別承認。
