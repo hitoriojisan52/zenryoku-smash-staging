@@ -1,3 +1,10 @@
+## 【第104工程最終・同一origin初期設定READ ONLY架空BFF結合／PR統合・CI成功】2026/11/23
+
+- **統合**：[PR #450](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/450) 最終head `8930bf7748eef10769a251ed6f6f91ff4e25ec54`、Phase104/schema/spec/continuity/archived fixture **PR CI 5/5 success** 後、main `54a95d37aa11e624be2a5dc86a98a8eb0fbbbd4d`へsquash統合。新[Issue #449](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/449) closed。
+- **架空オフライン成果**：[Phase104 same-origin BFF入口](../d1-staging/phase104/same-origin-setup-status-bff-offline.mjs)は第45 Cookie + 第103 session/current role/2回state検査を合成し、GET固定/Host/Origin/Fetch Metadata/重複Cookie/サーバー保持ブラウザー・CSRF SHA256/失効・競合を拒否。戻りはstate/generationのみ、操作ID/PII/金額/生トークン非返却。第101/102画面の成功書込後の古い状態でも再POST不可を[異常系テスト](../tests/check-d1-phase104-same-origin-setup-bff-offline.mjs)で確認。[専用CI](../.github/workflows/d1-phase104-offline-same-origin-bff.yml)と[設計・No-Go](D1_PHASE104_OFFLINE_SAME_ORIGIN_BFF_SETUP_BRIDGE.md)を統合。
+- **本当に確認したmain CIと配信**：[Phase104 main #45112137340](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45112137340) completed/success、[Pages #45112136881](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45112136881) build/deploy/report completed/success、同main SHAの Cloudflare `Workers Builds: zenryoku-smash-staging-api` check completed/success。新候補は現業務Worker/LIFF/Pages業務UIへimportしていないため、ビルド/配信の成功を初回設定の実接続・実D1・実LINE成功とは扱わない。GAS deploy/実Cloudflare D1業務write/実機/本番は今回未実施。
+- **次/未解決**：実LINE Web OIDC/nonce/PKCE/公式署名、HttpOnly/Secure/SameSite Cookieの発行・CSRF配布、真正同一origin BFFのセッション・D1 native binding・現行権限/監査CAS/backupと復元、実管理者/初期残高（日付・金額）/真正JST25日月次Cron・業務API切替/本番は別承認。旧Sheets/Form移送禁止・0件、47 API全GAS_ONLY、元2実D1/既存業務Worker/GAS/LINE/LIFF/Secrets/実本人・管理者・残高/本番無変更。保護PR #42/#96/#100/#102、Issues #219/#227/#419 open。過去第95〜99のCloudflare実ジョブを復活させない。追加ユーザー操作なし。同チャットで継続。
+
 ## 【第104工程作業中・同一origin BFF Cookie/CSRFと初回状態READ ONLY架空結合／PR CI前】2026/11/23
 
 - **基準**：最新確認main `ded543a0026721677540352dc16745a33c0de4e6`（第103最終証跡PR #448）、引き継ぎ§279、未統合保護PR #42/#96/#100/#102、Issues #219/#227/#419。今回[Issue #449](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/449)を追加。
