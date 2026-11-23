@@ -336,27 +336,30 @@ with tempfile.TemporaryDirectory(prefix="SYN-p116-p121-") as work:
     change(path,"DROP TABLE SYN_P121_UNAUTHORIZED_TABLE")
     assert snap(path)==admin
 
-    # Changing current server authority invalidates issuer request.
-    for sql,args in (
-        ("UPDATE p117_auth_grants SET role_epoch=?",("SYN_WRONG_EPOCH",)),
-        ("UPDATE p117_auth_sessions SET revoked_at=1000 WHERE session_hash=?",
-         (S1,)),
-        ("UPDATE p117_auth_sessions SET csrf_hash=? WHERE session_hash=?",
-         ("f"*64,S1)),
+    # Mutate one fake grant/session column; no stale authority may issue.
+    # Restore baseline only after each rejection (no lock-wait workarounds).
+    for table, column, where, args, replacement in (
+        ("p117_auth_grants","role_epoch","subject_hash=?", (SUBJECT,),
+         "SYN_P121_WRONG_ROLE_EPOCH"),
+        ("p117_auth_sessions","revoked_at","session_hash=?", (S1,),1000),
+        ("p117_auth_sessions","csrf_hash","session_hash=?", (S1,),"f"*64),
     ):
         c=base._db(path)
         try:
-            c.execute("BEGIN IMMEDIATE")
-            c.execute(sql,args)
-            try:
-                issue(path,1)
-            except x.NoGo:
-                pass  # separate writer lock proves nothing; tested below too
-            finally:
-                c.rollback()
+            original=c.execute(
+                f"SELECT {column} FROM {table} WHERE {where}",args
+            ).fetchone()[0]
+            c.execute(f"UPDATE {table} SET {column}=? WHERE {where}",
+                      (replacement,*args))
         finally:
             c.close()
-    assert snap(path)==admin
+        mutated=snap(path)
+        rejected(lambda:issue(path,1))
+        assert snap(path)==mutated
+        change(path,f"UPDATE {table} SET {column}=? WHERE {where}",
+               (original,*args))
+        assert snap(path)==admin
+
 
     assert issue(path,1)["status"]=="issued"
     opening_issued=snap(path)
