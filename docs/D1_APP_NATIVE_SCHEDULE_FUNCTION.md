@@ -40,3 +40,10 @@
 
 - [schedule-line-b.mjs](../d1-staging/app-native/schedule-line-b.mjs)：認証済みの`schedule.list`応答から未開催の公開・受付前日程を月別の日本語テキストへ変換。受付前は【受付前】、公開済はラベルなし。日付・曜日・時間・会場以外の内部ID/監査/氏名/トークンは出さず、重複/過去日/不正値/LINE最大文字数超過は安全に拒否する。
 - 既存の[Phase38 CI](../.github/workflows/d1-phase38-app-native.yml)にNodeの表示同値・漏洩防止回帰を追加。**実LINE Webhookへの結合、LINE replyToken使用、文字数超過時の複数メッセージ分割、リアルLINE実機は未実施**。47 API GAS_ONLY・既存LINE/Worker/LIFFを変更しない。
+
+## 2026/11/24：自動受付開始のD1日程単位原子化（未接続）
+
+- [schedule-auto.mjs](../d1-staging/app-native/schedule-auto.mjs)：JST日付基準で25日以降は翌月末、24日以前は当月末までの`enabled=0`日程を取得。**CronをLINE管理者として偽装せず**、`schedule.auto`／`actor_member_id=NULL`を使う。既存`schedule.confirm`と同じ残高連鎖・後続確定行・P収支重複拒否のSQLを再利用し、日程ごとに`D1Database.batch()`でP収支行・日程版・操作監査の全成否を一致させる。一件の失敗で別日程を止めず、応答喪失は操作ID＋日程＋収支行を**read-only照合**（不一致はunknown、即時POST再送禁止）。
+- [schedule-auto-guards-candidate.sql](../d1-staging/app-native/schedule-auto-guards-candidate.sql)：新規・空・独立D1にだけ適用可能な監査一致／不変性の候補DDL。既存DBへのmigration・自動適用はしない。
+- [schedule-cron-entry.mjs](../d1-staging/app-native/schedule-cron-entry.mjs)：デフォルト無効・Cloudflare `scheduled()`だけの入口、HTTPは404。新規isolated WorkerフラグとCron有効フラグの両方がなければ何も書かない。**本入口のデプロイ・Cron Trigger登録・Secret投入はまだ実施しない**。
+- Nodeのwindow/隔離/結果不明・Pythonの実SQL rollback/会計/監査を[既存のPhase38 CI](../.github/workflows/d1-phase38-app-native.yml)に追加。CI成功は**完全架空のオフライン検証**。本物のCron、独立実D1、LINE B配信、実機性能は未確認。
