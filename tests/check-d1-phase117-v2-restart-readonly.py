@@ -88,9 +88,12 @@ def snap(db):
     names=("p116_state","p116_commitments","p116_audit",
            "p117_auth_grants","p117_auth_sessions")
     try:
-        return tuple(tuple(tuple(x) for x in c.execute(
-            "SELECT * FROM "+table+" ORDER BY rowid"
-        ).fetchall()) for table in names)
+        # Compare logical rows, not SQLite rowid: a deliberately deleted
+        # and reinserted audit witness gets a new rowid without changing
+        # its actual primary-key contents or commitment provenance.
+        return tuple(tuple(sorted(tuple(x) for x in c.execute(
+            "SELECT * FROM "+table
+        ).fetchall())) for table in names)
     finally:
         c.close()
 
