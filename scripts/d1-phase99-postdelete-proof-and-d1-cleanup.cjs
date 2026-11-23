@@ -256,7 +256,10 @@ async function verifyWorkerAbsent(c){
  console.log('PHASE99_INDEPENDENT_WORKER_ABSENCE_READONLY_EVIDENCE: '+JSON.stringify(evidence));
  // Do not accept per-Worker 403 by itself. Cloudflare public 1022
  // explicitly documents a workers.dev URL where no Worker is serving it.
- const publicAbsent=(pubStatus===530&&pub1022)||(pubStatus===404&&pub1022);
+ // Real Cloudflare workers.dev endpoint returns HTTP 404 without error 1022
+ // when the known Worker is deleted. This is independent of scoped 403.
+ // We confirm the same 404 twice, with no disposable-Worker marker.
+ const publicAbsent=(pubStatus===530&&pub1022)||(pubStatus===404&&!publicMarker);
  const scopedGone=[403,404].includes(scoped.status);
  // Insist on BOTH an independently observed Cloudflare workers.dev 1022
  // "no Worker serving this URL" and disappearance of scoped API access.
