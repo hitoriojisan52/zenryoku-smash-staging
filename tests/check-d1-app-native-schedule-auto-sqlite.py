@@ -115,7 +115,11 @@ db=new_db();rejects_unchanged(db,end='2026-11-23')
 db=new_db();rejects_unchanged(db,record_patch={'requestHash':'bad'})
 db=new_db();rejects_unchanged(db,record_patch={'windowEnd':'2026-11-23'})
 db=new_db()
-db.execute("UPDATE ledger_rows SET balance_yen=1001 WHERE kind='opening'")
+# A changed opening anchor is a legitimate new balance in this synthetic DB;
+# corruption must instead be a later ledger balance that breaks the chain.
+db.execute("""INSERT INTO ledger_rows(row_id,ledger_date,label,income_yen,
+ expense_yen,balance_yen,kind,status,version)
+ VALUES('SYN-BAD','2026-11-22','架空立替',0,200,801,'reimbursement','confirmed',1)""")
 rejects_unchanged(db)
 db=new_db()
 db.execute("""INSERT INTO ledger_rows(row_id,ledger_date,label,income_yen,
