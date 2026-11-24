@@ -43,7 +43,6 @@ const receiptUiEdits=[
   ]
 ];
 const navigationUiEdits=[
- ["bind();\nwindow.SMStageUX.run('読み込み中です…',boot)\n .then(()=>{if(!D1_STANDARD_PATH)return window.SMLiveAccess?.openFromCheckLink?.();})","async function openDirectD1Entry_(){\n if(location.pathname!=='/d1-app/liff/live.html'||location.hash!=='#attendance')return;\n history.replaceState(null,'',location.pathname);\n if(S.actor?.participationAvailable!==true||!['admin','duty','member'].includes(S.actor.role))return;\n await openMemberAttendance_();\n}\nbind();\nwindow.SMStageUX.run('読み込み中です…',boot)\n .then(()=>{if(D1_STANDARD_PATH)return openDirectD1Entry_();return window.SMLiveAccess?.openFromCheckLink?.();})"],
  [" S.actor=await call('/api/session');\n if(S.actor.collectionAvailable)notice.textContent=", " S.actor=await call('/api/session');\n setupRegistration_();\n if(S.actor.collectionAvailable)notice.textContent="],
   [
     " $('stageRegistrationOpen').addEventListener('click',()=>{location.href='registration.html';});",
@@ -68,6 +67,13 @@ function legacyAssets(root){
  registration=registration.replace('<script src="runtime-config.js?v=1686-registration-liff"></script>','<script src="d1-registration-transport.js"></script>').replace('<script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>','');
  if(registration.includes('runtime-config.js')||registration.includes('static.line-scdn.net')||!registration.includes('d1-registration-transport.js'))throw Error('registration asset contract changed');
  assets['registration.html']=registration;assets['d1-registration-transport.js']=fs.readFileSync(path.join(root,'d1-staging/app-native/d1-registration-transport.js'),'utf8');
+ for(const name of ['attendance.html','d1-attendance.js','d1-attendance.css'])
+  assets[name]=fs.readFileSync(path.join(root,'d1-staging/app-native',name),'utf8');
+ for(const m of assets['attendance.html'].matchAll(/(?:src|href)="([^"]+)"/g)){
+  const v=m[1].split('?')[0];
+  if(v==='https://static.line-scdn.net/liff/edge/2/sdk.js'||v==='d1-live-transport.js')continue;
+  if(!Object.hasOwn(assets,v))throw Error('unexpected attendance asset: '+v);
+ }
  let match=fs.readFileSync(path.join(root,'match.html'),'utf8');
  match=match.replace('<script src="runtime-config.js?v=163c"></script>','<script src="d1-live-transport.js"></script>').replace('<script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>','').replace('</h1><div id="accessQrHeader"','</h1><a href="/d1-app/liff/live.html" class="btn-outline">戻る</a><div id="accessQrHeader"');
  if(match.includes('runtime-config.js')||match.includes('static.line-scdn.net')||!match.includes('d1-live-transport.js'))throw Error('match asset contract changed');

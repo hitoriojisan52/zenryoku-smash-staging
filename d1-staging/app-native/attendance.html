@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>全力☆スマッシュ 参加連絡・予定修正</title>
+<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="stage-ui.css"><link rel="stylesheet" href="registration.css"><link rel="stylesheet" href="d1-attendance.css">
+</head><body class="stage-ui registration-page attendance-page" data-liff-id="">
+<main class="registration-shell attendance-shell">
+ <header class="attendance-header"><h1>参加連絡・予定修正</h1><button id="attendanceClose" type="button">✕ 閉じる</button></header>
+ <p class="registration-description">利用登録した本人の出欠を変更できます。</p>
+ <p id="attendanceStatus" class="stage-system-message stage-system-message--processing" role="status" aria-live="polite">本人の参加連絡を読み込んでいます…</p>
+ <form id="attendanceForm" hidden>
+  <p id="attendanceName" class="attendance-name"></p>
+  <label for="attendancePractice">練習日（開催場所）</label><select id="attendancePractice" required></select>
+  <label for="attendanceAttending">出欠</label><select id="attendanceAttending"><option value="attend">参加</option><option value="absent">欠席</option></select>
+  <label for="attendanceMemo">備考（任意）</label><input id="attendanceMemo" maxlength="200" type="text">
+  <p id="attendanceLastDate" class="registration-description" aria-live="polite"></p>
+  <button id="attendanceSave" class="attendance-submit" type="submit" disabled>参加連絡を送信</button>
+ </form>
+ <button id="attendanceReload" type="button">🔄 更新</button>
+ <button id="attendanceAuth" type="button" hidden>LINE本人認証をやり直す</button>
+ <p id="attendanceClosed" class="registration-description" hidden>画面を閉じました。ブラウザのタブを閉じるか、LINEのリッチメニューから開き直してください。</p>
+</main>
+<script src="date-format.js"></script><script src="d1-live-transport.js"></script>
+<script src="https://static.line-scdn.net/liff/edge/2/sdk.js" async></script>
+<script src="d1-attendance.js" defer></script>
+</body></html>
