@@ -189,6 +189,7 @@
  }
  async function call(path,body={}){
   if(path==='/api/match/share')return shareCall(body);
+  if(path==='/api/match/archive-list'){const a=await actor();if(!a.matchAvailable||a.role!=='admin')throw error('管理者権限が必要です。','forbidden',403);return request('match/archive-list',body);}
   if(path==='/api/receipt/upload'||path==='/api/receipt/get')return receiptCall(path.slice(5),body);
   if(path==='/api/receipt/review-list'||path==='/api/receipt/review-inspect'){const a=await actor();if(!a.receiptAvailable||a.role!=='admin')throw error('管理者権限が必要です。','forbidden',403);return request(path.slice(5),body);}
   if(path==='/api/session')return actor(false);

@@ -43,9 +43,10 @@ const receiptUiEdits=[
   ]
 ];
 const navigationUiEdits=[
+ [" S.actor=await call('/api/session');\n if(S.actor.collectionAvailable)notice.textContent=", " S.actor=await call('/api/session');\n setupRegistration_();\n if(S.actor.collectionAvailable)notice.textContent="],
   [
     " $('stageRegistrationOpen').addEventListener('click',()=>{location.href='registration.html';});",
-    " $('stageRegistrationOpen').addEventListener('click',()=>{if(S.actor?.participationAvailable===true&&['admin','duty'].includes(S.actor.role))location.href='/d1-app/liff/registration.html';});"
+    " $('stageRegistrationOpen').addEventListener('click',()=>{if(S.actor?.participationAvailable===true&&['admin','duty'].includes(S.actor.role)&&!window.SMStageUX.isBusy()){close('manageDialog');location.href='/d1-app/liff/registration.html';}});"
   ],
   [
     " if(participation){for(const id of ['managePeople','visitorRegisterMenu','manageAttendance'])",
@@ -88,12 +89,16 @@ function legacyAssets(root){
  const live=assets['live.js'];
  const marker=" const admin=S.actor.role==='admin',participation=S.actor.participationAvailable===true,manager=['admin','duty'].includes(S.actor.role);";
  if(!live.includes(marker)||!live.includes('領収書・閲覧QR等は未接続です。'))throw Error('native archive UI contract changed');
- assets['live.js']=live.replace(marker,marker+"\n window.SMD1ArchiveReview?.setup(S.actor);\n window.SMD1ReceiptReview?.setup(S.actor);").replace("notice.textContent='D1移行中：集金・会計・対戦表が利用できます。領収書・閲覧QR等は未接続です。';","notice.textContent=S.actor.guestShareAvailable?'D1移行中：集金・会計・対戦表・閲覧QRが利用できます。領収書は未接続です。':'D1移行中：集金・会計・対戦表が利用できます。領収書・閲覧QRは未接続です。';");
+ assets['live.js']=live.replace(marker,marker+"\n window.SMD1ArchiveReview?.setup(S.actor);\n window.SMD1ReceiptReview?.setup(S.actor);\n window.SMD1MatchArchive?.setup(S.actor);").replace("notice.textContent='D1移行中：集金・会計・対戦表が利用できます。領収書・閲覧QR等は未接続です。';","notice.textContent=S.actor.guestShareAvailable?'D1移行中：集金・会計・対戦表・閲覧QRが利用できます。領収書は未接続です。':'D1移行中：集金・会計・対戦表が利用できます。領収書・閲覧QRは未接続です。';");
  for(const [from,to] of [...receiptUiEdits,...navigationUiEdits]){if(assets['live.js'].split(from).length!==2)throw Error('native receipt UI contract changed');assets['live.js']=assets['live.js'].replace(from,to);}
  replace('<iframe id="receiptPreviewPdf" class="receipt-preview-pdf" title="領収書PDF" hidden></iframe>','<div id="receiptPdfStatus" class="stage-system-message" role="status" hidden></div><div id="receiptPreviewPdf" class="receipt-pdf-canvas" hidden><div class="modal-actions"><button id="receiptPdfPrev" type="button" class="btn-outline" disabled>前のページ</button><span id="receiptPdfPage"></span><button id="receiptPdfNext" type="button" class="btn-outline" disabled>次のページ</button></div><div id="receiptPdfCanvas"></div></div>');
  replace('<button id="d1ArchiveOpen"','<button id="d1ReceiptReviewOpen" type="button" class="btn-outline" hidden disabled>領収書の保存状況確認</button><button id="d1ArchiveOpen"');
  replace('<script src="date-format.js?v=1664"></script>','<dialog id="d1ReceiptReviewDialog" class="stage-has-toolbar" aria-labelledby="d1ReceiptReviewTitle"><div class="stage-dialog-toolbar"><h2 id="d1ReceiptReviewTitle">領収書の保存状況確認</h2><div class="stage-dialog-toolbar-actions"><button id="d1ReceiptReviewClose" type="button" class="btn-outline stage-dialog-top-close">✕ 閉じる</button></div></div><p class="stage-system-message stage-system-message--neutral">保存結果が不明な領収書を照合します。再登録・削除・復元は行いません。</p><div id="d1ReceiptReviewRecords"></div><div class="modal-actions"><button id="d1ReceiptReviewRefresh" type="button" class="btn-outline">更新</button><button id="d1ReceiptReviewNext" type="button" class="btn-outline" disabled>次の5件</button></div></dialog><script src="date-format.js?v=1664"></script>');
  replace('<script src="d1-archive-review.js"></script>','<script src="d1-archive-review.js"></script><script src="native-receipt-preview.js"></script><script src="d1-receipt-review.js"></script>');
+ replace('<button id="d1ArchiveOpen"','<button id="d1MatchArchiveOpen" type="button" class="btn-outline" hidden disabled>試合の削除履歴</button><button id="d1ArchiveOpen"');
+ replace('<script src="date-format.js?v=1664"></script>','<dialog id="d1MatchArchiveDialog" class="stage-has-toolbar" aria-labelledby="d1MatchArchiveTitle"><div class="stage-dialog-toolbar"><h2 id="d1MatchArchiveTitle">試合の削除履歴</h2><div class="stage-dialog-toolbar-actions"><button id="d1MatchArchiveClose" type="button" class="btn-outline stage-dialog-top-close">✕ 閉じる</button></div></div><p class="stage-system-message stage-system-message--neutral">試合削除の保全記録を確認します。ここでは復旧・再削除・閲覧リンクの再有効化は行いません。</p><div id="d1MatchArchiveRecords"></div><div class="modal-actions"><button id="d1MatchArchiveRefresh" type="button" class="btn-outline">更新</button><button id="d1MatchArchiveNext" type="button" class="btn-outline" disabled>次の5件</button></div></dialog><script src="date-format.js?v=1664"></script>');
+ replace('<script src="d1-receipt-review.js"></script>','<script src="d1-receipt-review.js"></script><script src="d1-match-archive.js"></script>');
+ assets['d1-match-archive.js']=fs.readFileSync(path.join(root,'d1-staging/app-native/d1-match-archive.js'),'utf8');
  assets['d1-receipt-review.js']=fs.readFileSync(path.join(root,'d1-staging/app-native/d1-receipt-review.js'),'utf8');
  assets['native-receipt-preview.js']=fs.readFileSync(path.join(root,'d1-staging/app-native/native-receipt-preview.js'),'utf8');
  assets['stage-ui.css']+='\n.stage-ui #receiptPreviewDialog .receipt-pdf-canvas{width:100%;overflow:auto;max-height:70vh}.stage-ui #receiptPdfCanvas canvas{display:block;max-width:100%;height:auto;margin:8px auto;background:#fff}.stage-ui #receiptPdfPage{align-self:center;white-space:nowrap;font-size:12px}';
