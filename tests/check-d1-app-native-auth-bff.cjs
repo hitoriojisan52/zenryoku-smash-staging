@@ -11,7 +11,7 @@ const {DatabaseSync}=require('node:sqlite');
   'd1-staging/phase39/initialization-guards-candidate.sql','d1-staging/app-native/schedule-confirm-guards-candidate.sql',
   'd1-staging/app-native/auth-schema-candidate.sql'])sql.exec(fs.readFileSync(path.join(root,p),'utf8'));
  const sub='U'+'a'.repeat(32),ordinary='U'+'b'.repeat(32);
- let revokeBeforeBusinessBatch=false;
+ let revokeBeforeBusinessBatch=false,revokeAfterBusinessBatch=false;
  const db={
   prepare(q){const bound=(...v)=>({
    isRead:/^SELECT /i.test(q),
@@ -21,7 +21,7 @@ const {DatabaseSync}=require('node:sqlite');
   });return {...bound(),bind:bound};},
   async batch(s){
    if(revokeBeforeBusinessBatch){revokeBeforeBusinessBatch=false;sql.exec('UPDATE app_auth_sessions SET revoked_at=1 WHERE revoked_at IS NULL');}
-   sql.exec('BEGIN IMMEDIATE');try{const out=[];for(const x of s)out.push(x.isRead?await x.all():await x.run());sql.exec('COMMIT');return out;}catch(e){sql.exec('ROLLBACK');throw e;}}
+   sql.exec('BEGIN IMMEDIATE');try{const out=[];for(const x of s)out.push(x.isRead?await x.all():await x.run());sql.exec('COMMIT');if(revokeAfterBusinessBatch){revokeAfterBusinessBatch=false;sql.exec('UPDATE app_auth_sessions SET revoked_at=1 WHERE revoked_at IS NULL');}return out;}catch(e){sql.exec('ROLLBACK');throw e;}}
  };
  // Seed an independently prepared fictional admin/opening using existing guards.
  sql.prepare("INSERT INTO members(member_id,display_name,line_user_id,active,is_admin) VALUES('M-SYN','架空',?,1,1)").run(sub);
@@ -108,6 +108,14 @@ const {DatabaseSync}=require('node:sqlite');
  assert.equal((await confirmed.json()).data.ledgerCreated,true);
  assert.equal(sql.prepare("SELECT balance_yen FROM ledger_rows WHERE practice_id=?").get(add.practiceId).balance_yen,1000);
  assert.equal((await (await call(req('schedule/lookup-confirm','POST',h,confirm))).json()).data.status,'committed');
+ // Revocation immediately after a committed write is an unknown result, not a safe retry.
+ const second={...add,operationId:'OP-SYN-ADD-0002',practiceId:'PR-SYN-00000003',date:'2026-11-26'};
+ revokeAfterBusinessBatch=true;
+ const lost=await call(req('schedule/add','POST',h,second));assert.equal(lost.status,503);
+ assert.equal((await lost.json()).error,'result_unknown');
+ assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM practices WHERE practice_id=?').get(second.practiceId).n,1);
+ admin=await login();info=await session(admin);h=headers(admin,info.csrfToken);
+ assert.equal((await (await call(req('schedule/lookup-add','POST',h,{practiceId:second.practiceId,operationId:second.operationId}))).json()).data.status,'committed');
  // Existing member is read-authorized but cannot add; live revocation stops reads.
  subject=ordinary;const member=await login(),mi=await session(member);
  assert.equal(mi.active,true);assert.equal(mi.admin,false);

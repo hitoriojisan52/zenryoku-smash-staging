@@ -233,7 +233,11 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,clock=()=>new 
   // current admin + setup state in their transaction SQL. No client role/subject.
   const value=await action({db:sessionBoundDb(c,s,clock),verifiedLineSubject:s.sub,body,auditHmacKey:c.auditKey,now:clock()});
   // Recheck session before returning reads and receipts, including replay results.
-  await session(req,c,clock,true);
+  try{await session(req,c,clock,true);}catch(e){
+   // A business write might already be committed; never signal a safe resend.
+   if(path===P+'schedule/add'||path===P+'schedule/confirm')deny(503,'result_unknown');
+   throw e;
+  }
   return json(200,value);
  }catch(e){
   const mapping={invalid_input:400,forbidden:403,schedule_read_forbidden:403,
