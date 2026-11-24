@@ -55,6 +55,17 @@ const navigationUiEdits=[
 ];
 function legacyAssets(root){
  const assets=Object.fromEntries(files.map(name=>[name,fs.readFileSync(path.join(root,name),'utf8')]));
+ const errorCatalog=fs.readFileSync(path.join(root,'d1-staging/app-native/d1-errors.js'),'utf8');
+ const replaceAsset=(name,from,to)=>{if(assets[name].split(from).length!==2)throw Error('native error UI contract changed: '+name);assets[name]=assets[name].replace(from,to);};
+ // Native-only shared taxonomy. Keep legacy GAS/Pages files unchanged.
+ for(const name of ['stage-ui.js','match-confirm.js','registration.js'])assets[name]=errorCatalog+'\n'+assets[name];
+ replaceAsset('stage-ui.js',' function errorDetails(e){',' function errorDetails(e){return w.SMD1Errors.details(e); }\n function legacyErrorDetails(e){');
+ replaceAsset('stage-ui.js','  inlineError(item.message);','  inlineError(item.title+"\\n"+item.message);');
+ replaceAsset('match-confirm.js',"    if (code === 'OPERATION_UNKNOWN'","    return global.SMD1Errors.details(error,'MATCH');\n  }\n  function legacyErrorDetails(error) {\n    const original=String(error?.message||''),code=error?.code;\n    if (code === 'OPERATION_UNKNOWN'");
+ replaceAsset('match-confirm.js',"title: '【試合を開始できません】',","title: '対戦表：試合開始条件エラー [ZS-MATCH-LINEUP]',");
+ replaceAsset('match-confirm.js','if (inline) {inline.textContent = details.message;inline.hidden = false;}','if (inline) {inline.textContent = details.title+"\\n"+details.message;inline.hidden = false;}');
+ replaceAsset('registration.js'," const message=safeError(e);setStatus('error',message);"," const detail=window.SMD1Errors.details(e,'REGISTRATION'),message=detail.message;setStatus('error',detail.title+'\\n'+message);\n $('registrationErrorTitle').textContent=detail.title;");
+ assets['stage-ui.css']+='\n.stage-ui #stageErrorDialog,.stage-ui #registrationError,.stage-ui .match-modal-is-error .match-modal-box{border:2px solid #c62828!important;box-shadow:0 5px 25px #0003;box-sizing:border-box}.stage-ui #stageErrorTitle,.stage-ui #registrationErrorTitle,.stage-ui .match-modal-is-error #matchConfirmTitle{color:#a32020;overflow-wrap:anywhere;white-space:normal}.stage-ui .match-modal-is-error #matchConfirmMessage{color:#a32020;white-space:pre-line}';
  let html=fs.readFileSync(path.join(root,'live.html'),'utf8');
  const replace=(from,to)=>{if(!html.includes(from))throw Error('legacy UI asset contract changed');html=html.replace(from,to);};
  replace('<script src="runtime-config.js?v=164a"></script>','<script src="d1-live-transport.js"></script>');
@@ -69,6 +80,7 @@ function legacyAssets(root){
  assets['registration.html']=registration;assets['d1-registration-transport.js']=fs.readFileSync(path.join(root,'d1-staging/app-native/d1-registration-transport.js'),'utf8');
  for(const name of ['attendance.html','d1-attendance.js','d1-attendance.css'])
   assets[name]=fs.readFileSync(path.join(root,'d1-staging/app-native',name),'utf8');
+ assets['d1-attendance.js']=errorCatalog+'\n'+assets['d1-attendance.js'];
  for(const m of assets['attendance.html'].matchAll(/(?:src|href)="([^"]+)"/g)){
   const v=m[1].split('?')[0];
   if(v==='https://static.line-scdn.net/liff/edge/2/sdk.js'||v==='d1-live-transport.js')continue;

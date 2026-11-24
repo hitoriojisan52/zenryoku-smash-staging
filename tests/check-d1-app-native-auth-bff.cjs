@@ -737,6 +737,39 @@ const {DatabaseSync}=require('node:sqlite');
  assert.ok(witness()>0);
  sql.prepare('UPDATE visitor_requests SET last_operation_id=? WHERE request_id=?').run(rejectV.operationId,vr.requestId);
  assert.equal(witness(),0);
+ // Same-day other-income flow via the actual generated submitEditor,
+ // native transport, authenticated HTTP, and real SQLite-backed D1 adapter.
+ {
+  const vm=require('node:vm'),assets=require('../scripts/app-native-legacy-assets.cjs').legacyAssets(root),browser={},storage=new Map(),requests=[];
+  const date=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Tokyo',year:'numeric',month:'2-digit',day:'2-digit'}).format(now);
+  const authCookie=ah.cookie;
+  vm.runInNewContext(assets['d1-live-transport.js'],{window:browser,location:new URL('https://zenryoku-smash-app-native-business-stage.example.workers.dev/d1-app/liff/live.html'),AbortSignal,localStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},fetch:async(p,o)=>{
+   const endpoint=p.replace('/d1-app/v1/',''),body=o.body?JSON.parse(o.body):undefined;
+   requests.push([endpoint,body]);
+   return handle(req(endpoint,o.method,{...ah,...o.headers,cookie:authCookie},body),menuEnv,{clock:()=>now,fetchImpl:menuFetch});
+  }});
+  const values={ledgerKind:{value:'other'},ledgerEditDate:{value:date},ledgerEditLabel:{value:'【架空検証】収支テスト'},ledgerEditIncome:{value:'100',setCustomValidity(){}},ledgerEditExpense:{value:'',setCustomValidity(){}},ledgerEditForm:{reportValidity:()=>true}};
+  const S={mode:'add',actor:{ledgerAvailable:true,receiptAvailable:true},ledgerRow:null};
+  let seq=0;
+  const ctx=vm.createContext({$:id=>values[id],S,uuid:()=> 'SYN-UI-LEDGER-'+String(++seq).padStart(8,'0'),guard:async f=>f(),gateEdit:()=>{},call:(p,b)=>browser.SMD1Transport.call(p,b),close:()=>{},attachAfterLedgerSave_:async()=>true,toast:()=>{},loadLedger:async()=>{},reload:async()=>{}});
+  const src=assets['live.js'],start=src.indexOf('function updateLedgerAmountValidity_(){'),end=src.indexOf('function updateEditorKind()',start),submit=src.indexOf('async function submitEditor(event){'),stop=src.indexOf('async function submitReimbursement',submit);
+  assert.ok(start>=0&&end>start&&submit>=0&&stop>submit);
+  vm.runInContext(src.slice(start,end)+'\n'+src.slice(submit,stop),ctx);
+  const before=(await browser.SMD1Transport.call('/api/ledger',{month:date.slice(0,7)})).closingBalance;
+  await vm.runInContext('submitEditor({preventDefault(){}})',ctx);
+  const added=requests.findLast(x=>x[0]==='ledger/change')[1];assert.equal(added.expense,0);assert.equal(added.income,100);assert.equal(added.date,date);
+  let rows=(await browser.SMD1Transport.call('/api/ledger',{month:date.slice(0,7)}));assert.equal(rows.closingBalance,before+100);
+  S.mode='edit';S.ledgerRow=rows.rows.find(x=>x.rowId===added.rowId);values.ledgerEditIncome.value='200';
+  await vm.runInContext('submitEditor({preventDefault(){}})',ctx);
+  rows=await browser.SMD1Transport.call('/api/ledger',{month:date.slice(0,7)});assert.equal(rows.closingBalance,before+200);
+  await browser.SMD1Transport.call('/api/ledger/change',{operationId:'SYN-UI-LEDGER-DELETE',action:'delete',rowId:added.rowId,expectedVersion:rows.rows.find(x=>x.rowId===added.rowId).version});
+  assert.equal((await browser.SMD1Transport.call('/api/ledger',{month:date.slice(0,7)})).closingBalance,before);
+  assert.equal(storage.size,0);
+  const future={...added,operationId:'SYN-UI-LEDGER-FUTURE',rowId:'O-SYN-UI-LEDGER-FUTURE',date:'2099-12-31'};
+  await assert.rejects(()=>browser.SMD1Transport.call('/api/ledger/change',future),e=>e.code==='invalid_input'&&e.detail==='LEDGER_DATE_FUTURE'&&e.apiPath==='/api/ledger/change'&&e.apiAction==='add');
+  assert.equal(storage.size,0);
+  console.log('Generated other-income form -> native transport -> HTTP -> SQLite same-day add/edit/delete, blank expense zero, detailed rejection PASS');
+ }
  // Collection and cash candidate on the existing native D1 schema.
  const {readCollection,setPayment,setCategory,setAdjustment,setExpense,readCash,saveCash,lookupCollection}=await import('../d1-staging/app-native/collection.mjs');
  const day={...adminCtx,now:new Date('2026-12-01T03:00:00Z')};

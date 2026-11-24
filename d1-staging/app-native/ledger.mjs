@@ -3,7 +3,8 @@
 import {ScheduleWriteError,appNativeNowJst,appNativeHashRequest,appNativeLookupOperation} from './schedule-add.mjs';
 import {ledgerColumns,ledgerSnapshotSql} from './participation-ledger.mjs';
 import {verifyReceiptCustody,receiptCustodySql} from './receipt.mjs';
-const fail=c=>{throw new ScheduleWriteError(c);};
+export const ledgerErrorDetails=Object.freeze(['LEDGER_FIELDS','LEDGER_DATE_FORMAT','LEDGER_DATE_FUTURE','LEDGER_LABEL','LEDGER_AMOUNT','LEDGER_KIND','LEDGER_ID','LEDGER_VERSION','LEDGER_OPENING_DATE','LEDGER_CONFIRMED_BALANCE','LEDGER_CONFIRM_ORDER','LEDGER_UNLOCK_ORDER','LEDGER_LOCKED','LEDGER_STATE']);
+const fail=(c,detail)=>{const e=new ScheduleWriteError(c);if(ledgerErrorDetails.includes(detail))e.detail=detail;throw e;};
 const q=(db,s,...v)=>db.prepare(s).bind(...v);
 const guard=(db,s,...v)=>q(db,"SELECT CASE WHEN ("+s+") THEN 1 ELSE json_extract('LEDGER_GUARD_FAILED','$.ok') END AS authorized",...v);
 const roles="(m.is_admin=1 OR EXISTS(SELECT 1 FROM team_memberships tm JOIN duty_teams t ON t.team_id=tm.team_id WHERE tm.member_id=m.member_id AND tm.active=1 AND t.active=1))";
@@ -13,7 +14,7 @@ const rowOk=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{3,110}$/.test(x);
 const dateOk=x=>{if(typeof x!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(x))return false;const n=new Date(x+'T00:00:00Z');return Number.isFinite(n.getTime())&&n.toISOString().slice(0,10)===x;};
 const weights={opening:0,practice:1,reimbursement:2,other:3};
 const cmp=(a,b)=>a.ledger_date<b.ledger_date?-1:a.ledger_date>b.ledger_date?1:weights[a.kind]-weights[b.kind]||(a.row_id<b.row_id?-1:a.row_id>b.row_id?1:0);
-const exact=(b,keys)=>{if(!b||Array.isArray(b)||Object.keys(b).length!==keys.length||keys.some(k=>!Object.hasOwn(b,k)))fail('invalid_input');};
+const exact=(b,keys)=>{if(!b||Array.isArray(b)||Object.keys(b).length!==keys.length||keys.some(k=>!Object.hasOwn(b,k)))fail('invalid_input','LEDGER_FIELDS');};
 async function actor(db,sub,admin=false){
  if(typeof sub!=='string'||!/^U[0-9a-f]{32}$/i.test(sub))fail('forbidden');
  const m=await q(db,"SELECT m.member_id,m.display_name,m.is_admin FROM members m WHERE m.line_user_id=? AND m.active=1 AND "+roles,sub).first();
@@ -46,11 +47,11 @@ export async function readLedger({db,verifiedLineSubject:sub,body:b,now}={}){
  const carried=rows.filter(x=>x.date<b.month+'-01').at(-1)?.balance??0,within=rows.filter(x=>x.date.slice(0,7)===b.month);
  return done({month:b.month,carried,rows:within,maxMonth,closingBalance:within.at(-1)?.balance??carried,deletedPracticeIds:[],role:m.is_admin===1?'admin':'duty'});
 }
-function cleanText(x,max,normalize=false){if(typeof x!=='string')fail('invalid_input');x=normalize?x.normalize('NFKC').replace(/[\s\u00a0\u3000]+/g,''):x.trim();if(!x||x.length>max||/[\u0000-\u001f]/.test(x))fail('invalid_input');return x;}
+function cleanText(x,max,normalize=false){if(typeof x!=='string')fail('invalid_input','LEDGER_LABEL');x=normalize?x.normalize('NFKC').replace(/[\s\u00a0\u3000]+/g,''):x.trim();if(!x||x.length>max||/[\u0000-\u001f]/.test(x))fail('invalid_input','LEDGER_LABEL');return x;}
 function fields(b,today){
- if(!dateOk(b.date)||b.date>today)fail('invalid_input');
- if(b.kind==='reimbursement'){const item=cleanText(b.item,80),payee=cleanText(b.payee,60,true);if(!Number.isSafeInteger(b.amount)||b.amount<=0)fail('invalid_input');return {ledger_date:b.date,label:'立替精算：'+item+'（'+payee+'）',income_yen:0,expense_yen:b.amount,item,payee};}
- if(b.kind!=='other'||![b.income,b.expense].every(Number.isSafeInteger)||b.income<0||b.expense<0||!b.income&&!b.expense)fail('invalid_input');
+ if(!dateOk(b.date))fail('invalid_input','LEDGER_DATE_FORMAT');if(b.date>today)fail('invalid_input','LEDGER_DATE_FUTURE');
+ if(b.kind==='reimbursement'){const item=cleanText(b.item,80),payee=cleanText(b.payee,60,true);if(!Number.isSafeInteger(b.amount)||b.amount<=0)fail('invalid_input','LEDGER_AMOUNT');return {ledger_date:b.date,label:'立替精算：'+item+'（'+payee+'）',income_yen:0,expense_yen:b.amount,item,payee};}
+ if(b.kind!=='other')fail('invalid_input','LEDGER_KIND');if(![b.income,b.expense].every(Number.isSafeInteger)||b.income<0||b.expense<0||!b.income&&!b.expense)fail('invalid_input','LEDGER_AMOUNT');
  return {ledger_date:b.date,label:cleanText(b.label,100),income_yen:b.income,expense_yen:b.expense,item:'',payee:''};
 }
 function receipt(a,m,b){if(!a||a.operation!=='ledger.change'||a.actor_member_id!==m.member_id||a.target_id!==b.rowId)return null;let v;try{v=JSON.parse(a.result_json);}catch{return null;}return /^[a-f0-9]{64}$/.test(v?.requestHash||'')&&v.response?.operationId===b.operationId&&v.response?.rowId===b.rowId?v:null;}
@@ -62,7 +63,7 @@ export async function changeLedger({db,verifiedLineSubject:sub,body:b,now,auditH
  if(!b||!['add','edit','delete','confirm','unlock'].includes(b.action))fail('invalid_input');
  const adding=b.action==='add',editing=b.action==='edit',fieldsNeeded=adding||editing;
  exact(b,['operationId','action','rowId',...(!adding?['expectedVersion']:[]),...(fieldsNeeded?['kind','date',...(b.kind==='reimbursement'?['item','payee','amount']:['label','income','expense'])]:[])]);
- if(!opOk(b.operationId)||!rowOk(b.rowId)||!adding&&!ver(b.expectedVersion))fail('invalid_input');
+ if(!opOk(b.operationId)||!rowOk(b.rowId))fail('invalid_input','LEDGER_ID');if(!adding&&!ver(b.expectedVersion))fail('invalid_input','LEDGER_VERSION');
  const m=await actor(db,sub,b.action==='unlock'),today=appNativeNowJst(now),at=now.toISOString(),f=fieldsNeeded?fields(b,today):null;
  const hash=await appNativeHashRequest(auditHmacKey,['ledger.change',m.member_id,b.action,b.rowId,b.expectedVersion??null,b.kind??null,f]);
  const prior=await appNativeLookupOperation(db,b.operationId);
@@ -72,17 +73,17 @@ export async function changeLedger({db,verifiedLineSubject:sub,body:b,now,auditH
  if(adding){
   if(original||!new RegExp('^'+(b.kind==='reimbursement'?'R':'O')+'-[A-Za-z0-9_-]{8,96}$').test(b.rowId))fail('conflict');
   if(await q(db,"SELECT operation_id FROM operation_audit WHERE operation='ledger.change' AND target_id=? LIMIT 1",b.rowId).first())fail('conflict');
-  if(b.kind==='reimbursement'&&old.some(x=>x.kind!=='opening'&&x.status==='confirmed'&&x.ledger_date>b.date))fail('conflict');
+  if(b.kind==='reimbursement'&&old.some(x=>x.kind!=='opening'&&x.status==='confirmed'&&x.ledger_date>b.date))fail('conflict','LEDGER_CONFIRMED_BALANCE');
   rows.push({row_id:b.rowId,...f,balance_yen:0,confirmed_by:'',kind:b.kind,practice_id:null,status:'open',version:1,adjustment_yen:0,receipt_file_id:'',created_by_member_id:m.member_id,publish_operation_id:null});
  }else{
   if(!original)fail('not_found');
-  if(original.kind==='opening'||original.version!==b.expectedVersion||original.ledger_date>today)fail('conflict');
+  if(original.kind==='opening')fail('conflict','LEDGER_LOCKED');if(original.version!==b.expectedVersion)fail('conflict','LEDGER_VERSION');if(original.ledger_date>today)fail('conflict','LEDGER_DATE_FUTURE');
   if(b.action==='delete'||original.receipt_file_id)custody=await verifyReceiptCustody(db,original,{store,auditHmacKey,external:b.action==='delete'});
   const x=rows.find(x=>x.row_id===b.rowId);
-  if(b.action==='unlock'){if(x.status!=='confirmed'||old.some(y=>y.status==='confirmed'&&cmp(y,x)>0))fail('conflict');x.status='open';x.confirmed_by='';x.version++;}
+  if(b.action==='unlock'){if(x.status!=='confirmed'||old.some(y=>y.status==='confirmed'&&cmp(y,x)>0))fail('conflict','LEDGER_UNLOCK_ORDER');x.status='open';x.confirmed_by='';x.version++;}
   else{
-   if(x.status!=='open')fail('conflict');
-   if(b.action==='confirm'){if(old.some(y=>y.kind!=='opening'&&y.status==='open'&&cmp(y,x)<0))fail('conflict');x.status='confirmed';x.confirmed_by=m.display_name;x.version++;}
+   if(x.status!=='open')fail('conflict','LEDGER_LOCKED');
+   if(b.action==='confirm'){if(old.some(y=>y.kind!=='opening'&&y.status==='open'&&cmp(y,x)<0))fail('conflict','LEDGER_CONFIRM_ORDER');x.status='confirmed';x.confirmed_by=m.display_name;x.version++;}
    else{
     if(!['reimbursement','other'].includes(x.kind))fail('forbidden');
     if(editing){if(b.kind!==x.kind)fail('invalid_input');Object.assign(x,f);x.version++;}
@@ -93,10 +94,10 @@ export async function changeLedger({db,verifiedLineSubject:sub,body:b,now,auditH
  rows.sort(cmp);let balance=null;
  for(const x of rows){
   if(x.kind==='opening'){if(balance!==null)fail('conflict');balance=BigInt(x.balance_yen);continue;}
-  if(balance===null)fail('conflict');
+  if(balance===null)fail('conflict','LEDGER_OPENING_DATE');
   balance+=BigInt(x.income_yen)-BigInt(x.expense_yen);const n=Number(balance);if(!Number.isSafeInteger(n)||BigInt(n)!==balance)fail('conflict');
   const was=old.find(y=>y.row_id===x.row_id);
-  if(was?.status==='confirmed'&&x.status==='confirmed'&&was.balance_yen!==n)fail('conflict');
+  if(was?.status==='confirmed'&&x.status==='confirmed'&&was.balance_yen!==n)fail('conflict','LEDGER_CONFIRMED_BALANCE');
   if(x.balance_yen!==n){x.balance_yen=n;if(was&&x.version===was.version)x.version++;}
  }
  validate(rows);

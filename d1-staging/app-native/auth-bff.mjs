@@ -1,5 +1,5 @@
 import {readMatchPractices,readMatch,createMatch,updateMatch,deleteMatch,lookupMatch,issueMatchGuest,revokeMatchGuest,readMatchGuest,listDeletedMatchArchives,previewMatchRestore,restoreMatch} from './match-native.mjs';
-import {readLedger,changeLedger,lookupLedger} from './ledger.mjs';
+import {readLedger,changeLedger,lookupLedger,ledgerErrorDetails} from './ledger.mjs';
 import {uploadReceipt,readReceipt,lookupReceipt,listReceiptReview,inspectReceiptReview} from './receipt.mjs';
 import {createReceiptGasStore} from './receipt-gas-store.mjs';
 import {readCollection,setPayment,setCategory,setAdjustment,setExpense,readCash,saveCash,lookupCollection} from './collection.mjs';
@@ -481,7 +481,9 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchIm
   const status=Number.isInteger(e?.status)&&[400,401,403,404,405,409,415,503].includes(e.status)?e.status:(mapping[e?.code]||503);
   const code=e?.code==='schedule_read_forbidden'?'forbidden':e?.code==='schedule_read_unauthenticated'?'unauthorized':
    known.has(e?.code)?e.code:'unavailable';
-  return json(status,{ok:false,error:code});
+  // Only fixed diagnostic enums; never serialize exception text or input values.
+  const detail=new URL(req.url).pathname.startsWith(P+'ledger')&&ledgerErrorDetails.includes(e?.detail)&&['invalid_input','conflict'].includes(code)?e.detail:null;
+  return json(status,{ok:false,error:code,...(detail?{detail}:{})});
  }
 }
 

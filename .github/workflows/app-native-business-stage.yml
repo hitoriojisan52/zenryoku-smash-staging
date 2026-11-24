@@ -10,6 +10,7 @@ on:
       - 'scripts/app-native-rich-menu-deploy.cjs'
       - 'tests/check-app-native-rich-menu.cjs'
       - 'tests/check-native-attendance-ui.cjs'
+      - 'tests/check-native-error-ui.cjs'
       - 'tests/check-app-native-match-fixture.cjs'
       - 'tests/check-app-native-line-messaging.cjs'
       - 'scripts/app-native-receipt-witness.cjs'
@@ -34,6 +35,7 @@ on:
       - 'scripts/app-native-rich-menu-deploy.cjs'
       - 'tests/check-app-native-rich-menu.cjs'
       - 'tests/check-native-attendance-ui.cjs'
+      - 'tests/check-native-error-ui.cjs'
       - 'tests/check-app-native-match-fixture.cjs'
       - 'tests/check-app-native-line-messaging.cjs'
       - 'scripts/app-native-receipt-witness.cjs'
@@ -53,6 +55,7 @@ on:
       - 'd1-staging/app-native/attendance.html'
       - 'd1-staging/app-native/d1-attendance.js'
       - 'd1-staging/app-native/d1-attendance.css'
+      - 'd1-staging/app-native/d1-errors.js'
       - 'scripts/app-native-legacy-assets.cjs'
       - 'live.js'
       - 'live.html'
@@ -89,6 +92,7 @@ jobs:
           node tests/check-app-native-receipt-witness.cjs
           node tests/check-app-native-business-stage.cjs
           node tests/check-native-attendance-ui.cjs
+          node tests/check-native-error-ui.cjs
           node tests/check-app-native-match-fixture.cjs
           node tests/check-app-native-line-messaging.cjs
           node tests/check-app-native-rich-menu.cjs
