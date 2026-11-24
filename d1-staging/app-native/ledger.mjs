@@ -2,6 +2,7 @@
  * Reuses the existing schema; no Drive or schema changes. */
 import {ScheduleWriteError,appNativeNowJst,appNativeHashRequest,appNativeLookupOperation} from './schedule-add.mjs';
 import {ledgerColumns,ledgerSnapshotSql} from './participation-ledger.mjs';
+import {verifyReceiptCustody,receiptCustodySql} from './receipt.mjs';
 const fail=c=>{throw new ScheduleWriteError(c);};
 const q=(db,s,...v)=>db.prepare(s).bind(...v);
 const guard=(db,s,...v)=>q(db,"SELECT CASE WHEN ("+s+") THEN 1 ELSE json_extract('LEDGER_GUARD_FAILED','$.ok') END AS authorized",...v);
@@ -35,7 +36,7 @@ function parseSnapshot(s){if(typeof s!=='string'||new TextEncoder().encode(s).le
 function annotated(rows,today,admin){
  let pending=false;const last=rows.findLast(x=>x.kind!=='opening'&&x.status==='confirmed')?.row_id;
  return rows.map(x=>{const canConfirm=x.kind!=='opening'&&x.status==='open'&&x.ledger_date<=today&&!pending;if(x.kind!=='opening'&&x.status==='open')pending=true;
- return {rowId:x.row_id,date:x.ledger_date,label:x.label,income:x.income_yen,expense:x.expense_yen,balance:x.balance_yen,confirmedBy:x.confirmed_by,kind:x.kind,practiceId:x.practice_id||'',status:x.status,version:x.version,adjustment:x.adjustment_yen,item:x.item,payee:x.payee,receiptFileId:x.receipt_file_id,createdBy:x.created_by_member_id||'',canConfirm,canUnlock:admin&&x.row_id===last&&x.ledger_date<=today};});
+ return {rowId:x.row_id,date:x.ledger_date,label:x.label,income:x.income_yen,expense:x.expense_yen,balance:x.balance_yen,confirmedBy:x.confirmed_by,kind:x.kind,practiceId:x.practice_id||'',status:x.status,version:x.version,adjustment:x.adjustment_yen,item:x.item,payee:x.payee,receiptFileId:x.receipt_file_id?'attached':'',createdBy:x.created_by_member_id||'',canConfirm,canUnlock:admin&&x.row_id===last&&x.ledger_date<=today};});
 }
 export async function readLedger({db,verifiedLineSubject:sub,body:b,now}={}){
  exact(b,['month']);if(typeof b.month!=='string'||!/^\d{4}-(0[1-9]|1[0-2])$/.test(b.month))fail('invalid_input');
@@ -57,7 +58,7 @@ export async function lookupLedger({db,verifiedLineSubject:sub,body:b}={}){
  exact(b,['operationId','rowId']);if(!opOk(b.operationId)||!rowOk(b.rowId))fail('invalid_input');const m=await actor(db,sub),a=receipt(await appNativeLookupOperation(db,b.operationId),m,b);
  return done(a?{status:'committed',result:a.response}:{status:'unknown'});
 }
-export async function changeLedger({db,verifiedLineSubject:sub,body:b,now,auditHmacKey}={}){
+export async function changeLedger({db,verifiedLineSubject:sub,body:b,now,auditHmacKey,store}={}){
  if(!b||!['add','edit','delete','confirm','unlock'].includes(b.action))fail('invalid_input');
  const adding=b.action==='add',editing=b.action==='edit',fieldsNeeded=adding||editing;
  exact(b,['operationId','action','rowId',...(!adding?['expectedVersion']:[]),...(fieldsNeeded?['kind','date',...(b.kind==='reimbursement'?['item','payee','amount']:['label','income','expense'])]:[])]);
@@ -67,6 +68,7 @@ export async function changeLedger({db,verifiedLineSubject:sub,body:b,now,auditH
  const prior=await appNativeLookupOperation(db,b.operationId);
  if(prior){const a=receipt(prior,m,b);if(!a||a.requestHash!==hash)fail('conflict');return done(a.response);}
  const raw=(await q(db,ledgerSnapshotSql).first())?.payload,old=parseSnapshot(raw),original=old.find(x=>x.row_id===b.rowId),rows=old.map(x=>({...x}));
+ let custody=null;
  if(adding){
   if(original||!new RegExp('^'+(b.kind==='reimbursement'?'R':'O')+'-[A-Za-z0-9_-]{8,96}$').test(b.rowId))fail('conflict');
   if(await q(db,"SELECT operation_id FROM operation_audit WHERE operation='ledger.change' AND target_id=? LIMIT 1",b.rowId).first())fail('conflict');
@@ -74,14 +76,15 @@ export async function changeLedger({db,verifiedLineSubject:sub,body:b,now,auditH
   rows.push({row_id:b.rowId,...f,balance_yen:0,confirmed_by:'',kind:b.kind,practice_id:null,status:'open',version:1,adjustment_yen:0,receipt_file_id:'',created_by_member_id:m.member_id,publish_operation_id:null});
  }else{
   if(!original)fail('not_found');
-  if(original.kind==='opening'||original.version!==b.expectedVersion||original.ledger_date>today||original.receipt_file_id)fail('conflict');
+  if(original.kind==='opening'||original.version!==b.expectedVersion||original.ledger_date>today)fail('conflict');
+  if(b.action==='delete'||original.receipt_file_id)custody=await verifyReceiptCustody(db,original,{store,auditHmacKey,external:b.action==='delete'});
   const x=rows.find(x=>x.row_id===b.rowId);
   if(b.action==='unlock'){if(x.status!=='confirmed'||old.some(y=>y.status==='confirmed'&&cmp(y,x)>0))fail('conflict');x.status='open';x.confirmed_by='';x.version++;}
   else{
    if(x.status!=='open')fail('conflict');
    if(b.action==='confirm'){if(old.some(y=>y.kind!=='opening'&&y.status==='open'&&cmp(y,x)<0))fail('conflict');x.status='confirmed';x.confirmed_by=m.display_name;x.version++;}
    else{
-    if(!['reimbursement','other'].includes(x.kind)||x.receipt_file_id)fail('forbidden');
+    if(!['reimbursement','other'].includes(x.kind))fail('forbidden');
     if(editing){if(b.kind!==x.kind)fail('invalid_input');Object.assign(x,f);x.version++;}
     else rows.splice(rows.indexOf(x),1);
    }
@@ -99,15 +102,16 @@ export async function changeLedger({db,verifiedLineSubject:sub,body:b,now,auditH
  validate(rows);
  const target=rows.find(x=>x.row_id===b.rowId),changed=rows.filter(x=>{const y=old.find(z=>z.row_id===x.row_id);return y&&JSON.stringify(y)!==JSON.stringify(x);});
  const stmts=[auth(db,sub,m,b.action==='unlock'),guard(db,"("+ledgerSnapshotSql.replace(" AS payload","")+")=? AND NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=?)",raw,b.operationId)];
+ if(custody)stmts.push(guard(db,'('+receiptCustodySql.replace(' AS payload','')+')=?',b.rowId,custody.raw));
  const one=()=>stmts.push(guard(db,'changes()=1'));
  if(adding){stmts.push(guard(db,"NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation='ledger.change' AND target_id=?)",b.rowId),q(db,"INSERT INTO ledger_rows("+ledgerColumns.join(',')+") VALUES("+ledgerColumns.map(()=>'?').join(',')+")",...ledgerColumns.map(k=>target[k])));one();}
- if(b.action==='delete'){stmts.push(q(db,"DELETE FROM ledger_rows WHERE row_id=? AND version=? AND status='open' AND receipt_file_id='' AND kind IN ('reimbursement','other')",b.rowId,original.version));one();}
+ if(b.action==='delete'){stmts.push(q(db,"DELETE FROM ledger_rows WHERE row_id=? AND version=? AND status='open' AND receipt_file_id=? AND kind IN ('reimbursement','other')",b.rowId,original.version,original.receipt_file_id));one();}
  if(changed.length){
   const columns=['ledger_date','label','income_yen','expense_yen','balance_yen','confirmed_by','status','version','item','payee'],plan=JSON.stringify(changed.map(x=>({...Object.fromEntries(columns.map(k=>[k,x[k]])),row_id:x.row_id,before:old.find(y=>y.row_id===x.row_id).version})));
   if(new TextEncoder().encode(plan).length>512000)fail('conflict');
   stmts.push(q(db,"WITH changeset AS (SELECT value FROM json_each(?)) UPDATE ledger_rows SET "+columns.map(k=>k+"=(SELECT json_extract(value,'$."+k+"') FROM changeset WHERE json_extract(value,'$.row_id')=ledger_rows.row_id)").join(',')+" WHERE EXISTS(SELECT 1 FROM changeset WHERE json_extract(value,'$.row_id')=ledger_rows.row_id AND json_extract(value,'$.before')=ledger_rows.version)",plan),guard(db,'changes()=?',changed.length));
  }
  const response={operationId:b.operationId,rowId:b.rowId,action:b.action,version:target?.version??original.version+1};
- stmts.push(q(db,"INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,'ledger.change',?,?,?,?)",b.operationId,m.member_id,at,b.rowId,JSON.stringify({requestHash:hash,before:original||null,after:target||null,response})));one();
+ stmts.push(q(db,"INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,'ledger.change',?,?,?,?)",b.operationId,m.member_id,at,b.rowId,JSON.stringify({requestHash:hash,before:original||null,after:target||null,response,...(b.action==='delete'&&custody?.files.length?{receiptManifest:custody.files}:{})})));one();
  await batch(db,stmts,true);return done(response);
 }

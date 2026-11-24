@@ -1,0 +1,41 @@
+/** Worker-side client for the isolated receipt-only GAS service.
+ * Explicitly bound deployment, domain-separated HMAC and bounded redirects.
+ * Never forwards LINE cookies, user identity, D1 credentials, or arbitrary URLs.
+ */
+const TE=new TextEncoder();
+const HEX=/^[a-f0-9]{64}$/;
+const fail=()=>{throw Error('receipt_store_unavailable');};
+const enc=v=>Array.from(new Uint8Array(v),x=>x.toString(16).padStart(2,'0')).join('');
+const same=(a,b)=>typeof a==='string'&&typeof b==='string'&&a.length===b.length&&a.split('').reduce((n,x,i)=>n|(x.charCodeAt(0)^b.charCodeAt(i)),0)===0;
+async function boundedText(res,max){
+ if(!res.body)fail();
+ const rd=res.body.getReader();let n=0,parts=[];
+ try{while(true){const a=await rd.read();if(a.done)break;n+=a.value.length;if(n>max){await rd.cancel();fail();}parts.push(a.value);}}finally{rd.releaseLock();}
+ const bytes=new Uint8Array(n);let at=0;for(const p of parts){bytes.set(p,at);at+=p.length;}
+ return new TextDecoder('utf-8',{fatal:true}).decode(bytes);
+}
+export function createReceiptGasStore({url,key,fetcher=fetch,clock=()=>Date.now()}={}){
+ let u;try{u=new URL(url);}catch{fail();}
+ if(u.origin!=='https://script.google.com'||!/^\/macros\/s\/[A-Za-z0-9_-]{30,180}\/exec$/.test(u.pathname)||u.search||u.hash||u.username||u.password||!HEX.test(key||''))fail();
+ let signing;
+ const sign=async (domain,body)=>{signing??=crypto.subtle.importKey('raw',TE.encode(key),{name:'HMAC',hash:'SHA-256'},false,['sign']);return enc(await crypto.subtle.sign('HMAC',await signing,TE.encode(domain+'\n'+body)));};
+ async function call(action,payload){
+  const nonce=enc(crypto.getRandomValues(new Uint8Array(32))),at=Math.floor(clock()/1000);
+  const body=JSON.stringify({v:1,action,at,nonce,payload}),mac=await sign('zs-receipt-request-v1',body);
+  const envelopeBody=action==='bootstrap'?JSON.stringify({bootstrapKey:key,nonce}):JSON.stringify({body,mac});
+  // Apps Script ContentService returns a one-time googleusercontent URL.
+  // Only GET that exact service host and never forward signed request or headers.
+  const signal=AbortSignal.timeout(20000);
+  let res=await fetcher(u.href,{method:'POST',redirect:'manual',cache:'no-store',headers:{'content-type':'application/json'},body:envelopeBody,signal});
+  if(res.status===302||res.status===303){
+   let red;try{red=new URL(res.headers.get('location'));}catch{fail();}
+   if(red.origin!=='https://script.googleusercontent.com'||red.pathname!=='/macros/echo'||!red.search||red.hash||red.username||red.password)fail();
+   res=await fetcher(red.href,{method:'GET',redirect:'manual',cache:'no-store',signal});
+  }
+  if(res.status!==200||res.redirected)fail();
+  let envelope,v;try{envelope=JSON.parse(await boundedText(res,4200000));if(!HEX.test(envelope.mac||'')||typeof envelope.body!=='string'||!same(envelope.mac,await sign('zs-receipt-response-v1',envelope.body)))fail();v=JSON.parse(envelope.body);}catch{fail();}
+  if(v?.v!==1||v.nonce!==nonce||v.action!==action||v.ok!==true||!v.data||typeof v.data!=='object')fail();
+  return v.data;
+ }
+ return Object.freeze({bootstrap:()=>call('bootstrap',{}),probe:()=>call('probe',{}),create:p=>call('create',p),read:p=>call('read',p),find:p=>call('find',p)});
+}

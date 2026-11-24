@@ -11,12 +11,15 @@
 - QR #556 PR CI6/6（db2535ad）、main 03014344にユーザー承認で統合。Pages 45393712825 成功。専用実配備 45393713363 のoffline-safety成功、実行mode enable-guest は配備後の空集合witness誤判定で失敗。既存日程・台帳の事前照合成功。
 
 ## 作業再開（#517）
-- ユーザー初回認可22:59 `receipt_store_unavailable` Code.gs:41。Drive読取で親子とも同じ2ユーザーとリンク閲覧（検索不可）、親子でowner/writer逆転を確認。誤った完全ACL一致条件を修正。共有対象一致・各ACLの厳密なrole構成、親子個別role含むfingerprint固定、ファイルACLは同一対象と閲覧範囲・読取前後のACL不変を確認。共有設定/ファイル変更なし。初回認可は修正版配備後再確認。
-- #561 main b8d4dfe0、PR CI3/3、実Actions 45406054211 3/3成功。専用GAS新規1件の作成・ソース照合・閉鎖Webアプリ配備完了。本人OAuth認可前。Google Drive APIを新GASの高度なDrive v3サービスとして明示有効化する。既存claspによる自動更新は専用タイトル1件・前版ソース/デプロイ一致を確認して同じデプロイのみ更新し、通常main変更で新規作成しない。旧GAS/Drive ACL等不変。
-- [2026/11/24 22:37 clasp追加承認](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7133109037)。#560 Draft a34cd9a CI5/5（模擬Drive/SQLite）。専用補助GASだけを先行構築する。新規 standalone 一度限り、既存GAS/Drive/ACL変更なし。既存seedの用途分離HMAC鍵のSHA-256 commitmentのみGASソースに設定、実鍵はソース/ログに置かず本人OAuth認可後に初期化。作成結果不明は再作成禁止、Drive/ログで照合。
+- 23:04本人OAuth認可成功（#517 comment 7133805901）。#560候補で既存clasp読取により専用GASの正確な配備版確認、暗号化したURL引継ぎ、署名鍵初期化、専用D1六trigger追加・保全witness、Worker限定有効化を実装。実配備/実ファイル確認は未実施。旧環境・47 GAS_ONLY・旧ACL・本番不変。
+- #563 ユーザー初回認可22:59 Code.gs:41。実Drive親子の同一2アカウントがowner/writer逆であり、完全ACL一致の誤判定を修正。親子の共有対象一致＋各role構成・別々のACL指紋固定、ファイルACL読取前後照合。PR CI3/3成功、main d87fcc37 統合、専用GAS更新結果はActions参照。旧共有・ファイル変更なし。初回認可再確認待ち。
+- #561 main b8d4dfe0、実Actions 45406054211 3/3成功。専用GAS新規作成/ソース照合/閉鎖状態の配備完了。#562 Drive v3 manifest有効化/同一専用GAS自動更新（main b4d90df9、実行結果はActions参照）。所有者OAuth認可、鍵初期化未確認。
+- #560 native UI接続候補：既存領収書ボタン/画像・PDFアプリ内previewをreceiptAvailableで制御、native ledger versionから添付、結果不明はIDだけブラウザjournalに保持し再POST禁止・更新でread-only照合、Drive IDはAPI非公開。旧UI原文不変。CI未確認。
 - #557 main bc5e999d、CI4/4、Worker #45394324633・Pages #45394321393 成功。初回guest有効化済みbindingを照合・保持し、通常update-scheduleで配備成功。既存台帳・日程・匿名拒否正常。実リンク発行/実機は未実施。
 - #558 main 8f99078c、CI4/4・専用Worker 45396712876、Pages 45396711452 成功。日程削除後のQR発行監査と不可変アーカイブを双方向照合。実機未確認。
-- 新候補：管理者専用の削除履歴READ ONLY確認を標準管理メニューに追加。日程・削除日時・各保全件数・SHA照合のみ、raw snapshot/PII/参照ID/トークンは返さない。復元・再実行・削除なし。QRのブラウザactor flag欠落を修正しブラウザtransport回帰を追加。初回CIは元live.jsとの完全一致テストがnative限定加工により失敗。差分2箇所のみを逆変換して原文一致する回帰に修正。再CI/配備未確認。
+- #559 main 670e3952、PR CI5/5。削除履歴READ ONLY管理者画面、QRブラウザーactor flag修正。専用Worker 45397691923・Pages 45397687435 成功。ユーザー本人の削除履歴3項目・QR3項目 6/6実機成功（Issue #517 comment 7132186510）。
+- Draft領収書：D1実装候補 receipt.mjs にclaim→外部保存1回→再読込検証→CAS/監査原子attach、権限・サイズ/形式・旧参照保全・不明時再POST禁止を実装。実API未接続、旧47 API不変。Drive既存承認済み親/子フォルダと共有範囲をメタデータで確認済み。独立した専用Drive認証経路、削除/確定との結合、実機検証は未完了。
+- #560追加候補：専用GAS補助サービス/Worker署名クライアント（旧GAS/Sheetsなし、固定Drive親子・ACL固定・marker照合、結果不明再送禁止）、D1不可変監査/保留行の更新・削除禁止トリガー。D1/BFF/架空GAS/Drive CI5/5成功（a34cd9a）。未配備。既存clasp資格情報の新規補助GASへの利用は22:37承認済み（#517 comment 7133109037）。#561 main b8d4dfe0 の一度限り構築workflowを実行中。所有者OAuth認可と秘密鍵初期化は未確認。旧Driveファイル・ACL変更なし。
 - 次は領収書アップロード・アプリ内表示（既承認Drive維持 #333=A、旧ファイル/ACL不変、1.5MB/4形式、収支と添付の部分失敗対策、削除時参照保全）。補助GAS等の実装を検討、仕様変更を勝手に確定しない。
 
 ## 未完了

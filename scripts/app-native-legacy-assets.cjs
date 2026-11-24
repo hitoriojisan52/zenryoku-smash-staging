@@ -1,6 +1,44 @@
 'use strict';
 const fs=require('node:fs'),path=require('node:path');
 const files=['style.css','live-access.css','live-access-v2.css','stage-ui.css','date-format.js','model.js','access-v2-mode.js','live-access.js','stage-ui.js','dialog-close.js','live-access-v2.js','cash-reconcile.js','visitor-approval.js','stage-role-preview.js','live.js','registration.css','registration.js','match.css','access.css','match-confirm.js','match.js','qrcode.min.js','access-ui.js'];
+const receiptUiEdits=[
+  [
+    "(S.actor?.collectionAvailable===true&&(id==='receiptBtn'||id==='reimbursementBtn'&&!S.actor.ledgerAvailable))",
+    "(S.actor?.collectionAvailable===true&&(id==='receiptBtn'&&(!S.actor.receiptAvailable||!ledger||ledger.status==='confirmed')||id==='reimbursementBtn'&&!S.actor.ledgerAvailable))"
+  ],
+  [
+    "ledger.status==='confirmed'||S.actor?.collectionAvailable===true",
+    "ledger.status==='confirmed'||S.actor?.receiptAvailable!==true"
+  ],
+  [
+    "$('ledgerReimbursementReceipt').disabled=!reimb||S.actor?.ledgerAvailable===true;",
+    "$('ledgerReimbursementReceipt').disabled=!reimb||S.actor?.receiptAvailable!==true;"
+  ],
+  [
+    "kind==='reimbursement'&&!S.actor?.ledgerAvailable?await prepareReceiptFile_",
+    "kind==='reimbursement'&&S.actor?.receiptAvailable===true?await prepareReceiptFile_"
+  ],
+  [
+    "const file=S.actor?.ledgerAvailable?null:await prepareReceiptFile_",
+    "const file=S.actor?.receiptAvailable!==true?null:await prepareReceiptFile_"
+  ],
+  [
+    "$('reimbursementReceipt').disabled=S.actor?.ledgerAvailable===true;",
+    "$('reimbursementReceipt').disabled=S.actor?.receiptAvailable!==true;"
+  ],
+  [
+    "const row=(ledgerResult?.ledger||[]).find(r=>r.rowId===rowId);",
+    "const row=ledgerResult?.rowId===rowId&&Number.isSafeInteger(ledgerResult.version)?{rowId,version:ledgerResult.version}:null;"
+  ],
+  [
+    "S.receiptPartialWarning='収支は保存済みですが領収書の添付だけ失敗しました。収支を再登録せず、収支表の「修正」から再添付してください。'+e.message;",
+    "S.receiptPartialWarning=e?.code==='D1_OPERATION_UNKNOWN'?'収支は保存済みですが領収書の保存結果が不明です。収支・領収書を再登録せず更新で確認してください。確認できない場合は管理者へ連絡してください。':'収支は保存済みですが領収書の添付だけ失敗しました。収支を再登録せず、収支表の「修正」から再添付してください。'+e.message;"
+  ],
+  [
+    "notice.textContent=S.actor.guestShareAvailable?'D1移行中：集金・会計・対戦表・閲覧QRが利用できます。領収書は未接続です。':'D1移行中：集金・会計・対戦表が利用できます。領収書・閲覧QRは未接続です。';",
+    "notice.textContent=S.actor.receiptAvailable?'D1移行中：集金・会計・対戦表・領収書'+(S.actor.guestShareAvailable?'・閲覧QR':'')+'が利用できます。':S.actor.guestShareAvailable?'D1移行中：集金・会計・対戦表・閲覧QRが利用できます。領収書は未接続です。':'D1移行中：集金・会計・対戦表が利用できます。領収書・閲覧QRは未接続です。';"
+  ]
+];
 function legacyAssets(root){
  const assets=Object.fromEntries(files.map(name=>[name,fs.readFileSync(path.join(root,name),'utf8')]));
  let html=fs.readFileSync(path.join(root,'live.html'),'utf8');
@@ -38,8 +76,9 @@ function legacyAssets(root){
  const marker=" const admin=S.actor.role==='admin',participation=S.actor.participationAvailable===true,manager=['admin','duty'].includes(S.actor.role);";
  if(!live.includes(marker)||!live.includes('領収書・閲覧QR等は未接続です。'))throw Error('native archive UI contract changed');
  assets['live.js']=live.replace(marker,marker+"\n window.SMD1ArchiveReview?.setup(S.actor);").replace("notice.textContent='D1移行中：集金・会計・対戦表が利用できます。領収書・閲覧QR等は未接続です。';","notice.textContent=S.actor.guestShareAvailable?'D1移行中：集金・会計・対戦表・閲覧QRが利用できます。領収書は未接続です。':'D1移行中：集金・会計・対戦表が利用できます。領収書・閲覧QRは未接続です。';");
+ for(const [from,to] of receiptUiEdits){if(assets['live.js'].split(from).length!==2)throw Error('native receipt UI contract changed');assets['live.js']=assets['live.js'].replace(from,to);}
  assets['live.html']=html;assets['d1-live-transport.js']=fs.readFileSync(path.join(root,'d1-staging/app-native/d1-live-transport.js'),'utf8');
  for(const m of html.matchAll(/(?:src|href)="([^"]+)"/g)){const v=m[1].split('?')[0];if(v.startsWith('/d1-app/'))continue;if(!Object.hasOwn(assets,v))throw Error('unexpected UI asset: '+v);}
  return assets;
 }
-module.exports={legacyAssets};
+module.exports={legacyAssets,receiptUiEdits};

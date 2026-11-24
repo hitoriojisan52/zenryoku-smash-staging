@@ -6,6 +6,7 @@
  */
 import {ScheduleWriteError,appNativeCurrentAdmin as requireAdmin,
  appNativeHashRequest as hmac,appNativeLookupOperation as lookupAudit} from './schedule-add.mjs';
+import {verifyReceiptCustody,receiptCustodySql} from './receipt.mjs';
 const deny=c=>{throw new ScheduleWriteError(c);};
 const validId=v=>typeof v==='string'&&/^PR-[A-Za-z0-9_-]{8,96}$/.test(v);
 const validOp=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{12,80}$/.test(v);
@@ -97,7 +98,7 @@ async function validateMatch(rows){
   if(await digest(a.map(x=>x.state_json_chunk).join(''))!==a[0].sha256)deny('conflict');
  }
 }
-async function snapshot(db,actor,sub,b,key){
+async function snapshot(db,actor,sub,b,key,store){
  let results;
  try{results=await db.batch([
   db.prepare(guardSql(AUTH_GUARD+' AND '+NO_ARCHIVE)).bind(actor,sub,b.practiceId,b.practiceId,b.practiceId),
@@ -116,7 +117,10 @@ async function snapshot(db,actor,sub,b,key){
  if(rows.practices.length!==1||p?.practice_id!==id||p.version!==b.expectedVersion)deny('conflict');
  if(!dateOk(p.practice_date)||![0,1].includes(p.enabled))deny('conflict');
  const removed=rows.ledger_rows.filter(l=>l.practice_id===id||l.row_id==='P-'+id);
- if(removed.some(l=>l.kind==='opening'||l.status==='confirmed'||l.receipt_file_id))deny('conflict');
+ if(removed.some(l=>l.kind==='opening'||l.status==='confirmed'))deny('conflict');
+ const receiptChecks=[];
+ for(const l of removed){const c=await verifyReceiptCustody(db,l,{store,auditHmacKey:key,external:true});receiptChecks.push({rowId:l.row_id,...c});}
+ const receiptManifest=receiptChecks.filter(x=>x.files.length).map(({rowId,files})=>({rowId,files}));
  const practiceLedger=removed.filter(l=>l.kind==='practice'||l.row_id==='P-'+id);
  if(p.enabled===1&&(practiceLedger.length!==1||practiceLedger[0].row_id!=='P-'+id||
     practiceLedger[0].practice_id!==id||practiceLedger[0].ledger_date!==p.practice_date||
@@ -129,14 +133,14 @@ async function snapshot(db,actor,sub,b,key){
  const counts=Object.fromEntries(specs.filter(t=>t.label).map(t=>[t.label,t.all?removed.length:rows[t.name].length]));
  const preimage=JSON.stringify({schema:1,practiceId:id,version:p.version,practice:p,
   ledgerRemoved:removed,ledgerChanged:updates.map(x=>({rowId:x.rowId,beforeBalance:x.beforeBalance,beforeVersion:x.version,afterBalance:x.balance,afterVersion:x.version+1})),
-  related:Object.fromEntries(specs.slice(2).map(t=>[t.name,rows[t.name]]))});
+  related:Object.fromEntries(specs.slice(2).map(t=>[t.name,rows[t.name]])),...(receiptManifest.length?{receiptManifest}:{})});
  if(bytes(preimage)>MAX_BYTES)deny('conflict');
- const previewToken=await hmac(key,['schedule.delete.preview',sub,id,b.expectedVersion,await digest(JSON.stringify(raw))]);
- return {raw,rows,counts,updates,preimage,previewToken};
+ const previewToken=await hmac(key,['schedule.delete.preview',sub,id,b.expectedVersion,await digest(JSON.stringify({raw,receiptChecks}))]);
+ return {raw,rows,counts,updates,preimage,previewToken,receiptChecks};
 }
-export async function previewAppNativeScheduleDelete({db,verifiedLineSubject,body,auditHmacKey}={}){
+export async function previewAppNativeScheduleDelete({db,verifiedLineSubject,body,auditHmacKey,store}={}){
  const b=input(body,'preview'),actor=await requireAdmin(db,verifiedLineSubject);
- const plan=await snapshot(db,actor,verifiedLineSubject,b,auditHmacKey);
+ const plan=await snapshot(db,actor,verifiedLineSubject,b,auditHmacKey,store);
  return {ok:true,data:{practiceId:b.practiceId,version:b.expectedVersion,counts:plan.counts,canDelete:true,previewToken:plan.previewToken}};
 }
 function auditResult(a,b,actor){
@@ -172,19 +176,20 @@ export async function lookupAppNativeScheduleDelete({db,verifiedLineSubject,body
  const v=await witness(db,b,actor,await lookupAudit(db,b.operationId));
  return {ok:true,data:v?{status:'committed',result:v.response}:{status:'unknown'}};
 }
-export async function deleteAppNativeSchedule({db,verifiedLineSubject,body,auditHmacKey,now=new Date()}={}){
+export async function deleteAppNativeSchedule({db,verifiedLineSubject,body,auditHmacKey,store,now=new Date()}={}){
  const b=input(body,'execute'),actor=await requireAdmin(db,verifiedLineSubject);
  const requestHash=await hmac(auditHmacKey,['schedule.delete',verifiedLineSubject,b.practiceId,b.expectedVersion,b.previewToken]);
  const a=await lookupAudit(db,b.operationId);
  if(a){const v=await witness(db,b,actor,a);if(!v||v.requestHash!==requestHash)deny('conflict');return {ok:true,data:v.response,replayed:true};}
- const p=await snapshot(db,actor,verifiedLineSubject,b,auditHmacKey);
+ const p=await snapshot(db,actor,verifiedLineSubject,b,auditHmacKey,store);
  if(p.previewToken!==b.previewToken)deny('conflict');
  const response={practiceId:b.practiceId,action:'delete',version:b.expectedVersion+1,removed:p.counts,archived:true};
  const archiveSha256=await digest(p.preimage),chars=Array.from(p.preimage),chunks=[];
  for(let i=0;i<chars.length;i+=CHUNK)chunks.push(chars.slice(i,i+CHUNK).join(''));
  const record=JSON.stringify({requestHash,expectedVersion:b.expectedVersion,archiveSha256,response});
  const work=[db.prepare(guardSql(AUTH_GUARD+' AND '+NO_ARCHIVE)).bind(actor,verifiedLineSubject,b.practiceId,b.practiceId,b.practiceId),
-  ...specs.map(t=>db.prepare(guardSql('('+sqlFor(t)+')=?')).bind(...paramsFor(t,b.practiceId),p.raw[t.name]))];
+  ...specs.map(t=>db.prepare(guardSql('('+sqlFor(t)+')=?')).bind(...paramsFor(t,b.practiceId),p.raw[t.name])),
+  ...p.receiptChecks.map(c=>db.prepare(guardSql('('+receiptCustodySql.replace(' AS payload','')+')=?')).bind(c.rowId,c.raw))];
  const write=(sql,args,n)=>{
   work.push(db.prepare(sql).bind(...args));
   // An unexpected zero/partial mutation must abort *inside* the transaction.

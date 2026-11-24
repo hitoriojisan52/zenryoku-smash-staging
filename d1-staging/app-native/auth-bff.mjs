@@ -1,5 +1,7 @@
 import {readMatchPractices,readMatch,createMatch,updateMatch,deleteMatch,lookupMatch,issueMatchGuest,revokeMatchGuest,readMatchGuest} from './match-native.mjs';
 import {readLedger,changeLedger,lookupLedger} from './ledger.mjs';
+import {uploadReceipt,readReceipt,lookupReceipt} from './receipt.mjs';
+import {createReceiptGasStore} from './receipt-gas-store.mjs';
 import {readCollection,setPayment,setCategory,setAdjustment,setExpense,readCash,saveCash,lookupCollection} from './collection.mjs';
 /**
  * App-native same-origin LINE login and schedule BFF. Candidate, NOT deployed.
@@ -76,6 +78,7 @@ function config(env,request){
  return {db:env.APP_NATIVE_BFF_DB,origin:o.origin,redirectUri:o.origin+CB,clientId:env.LINE_LOGIN_CHANNEL_ID,
   clientSecret:env.APP_NATIVE_LINE_CHANNEL_SECRET,keyHex:env.APP_NATIVE_AUTH_KEY_HEX,
   auditKey:env.APP_NATIVE_AUDIT_HMAC_KEY,url:u,membersEnabled:env.APP_NATIVE_MEMBER_ENABLED==='true',participationEnabled:env.APP_NATIVE_MEMBER_ENABLED==='true'&&env.APP_NATIVE_PARTICIPATION_ENABLED==='true',collectionEnabled:env.APP_NATIVE_MEMBER_ENABLED==='true'&&env.APP_NATIVE_PARTICIPATION_ENABLED==='true'&&env.APP_NATIVE_COLLECTION_ENABLED==='true',ledgerEnabled:env.APP_NATIVE_MEMBER_ENABLED==='true'&&env.APP_NATIVE_PARTICIPATION_ENABLED==='true'&&env.APP_NATIVE_COLLECTION_ENABLED==='true'&&env.APP_NATIVE_LEDGER_ENABLED==='true',matchEnabled:env.APP_NATIVE_MEMBER_ENABLED==='true'&&env.APP_NATIVE_PARTICIPATION_ENABLED==='true'&&env.APP_NATIVE_MATCH_ENABLED==='true',
+  receiptEnabled:env.APP_NATIVE_MEMBER_ENABLED==='true'&&env.APP_NATIVE_PARTICIPATION_ENABLED==='true'&&env.APP_NATIVE_COLLECTION_ENABLED==='true'&&env.APP_NATIVE_LEDGER_ENABLED==='true'&&env.APP_NATIVE_RECEIPT_ENABLED==='true',
   guestShareEnabled:env.APP_NATIVE_MEMBER_ENABLED==='true'&&env.APP_NATIVE_PARTICIPATION_ENABLED==='true'&&env.APP_NATIVE_MATCH_ENABLED==='true'&&env.APP_NATIVE_GUEST_ENABLED==='true',
   liffId:env.APP_NATIVE_LIFF_ENABLED==='true'&&typeof env.APP_NATIVE_LIFF_ID==='string'&&/^\d{5,20}-[A-Za-z0-9]{6,40}$/.test(env.APP_NATIVE_LIFF_ID)&&env.APP_NATIVE_LIFF_ID.startsWith(env.LINE_LOGIN_CHANNEL_ID+'-')?env.APP_NATIVE_LIFF_ID:null};
 }
@@ -108,7 +111,11 @@ function requireApi(req,c,write=false){
 }
 async function readBody(req,limit=4096){
  if(!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(req.headers.get('content-type')||''))deny(415,'json_required');
- const raw=await req.text();if(raw.length>limit)deny(400,'invalid_input');
+ const declared=req.headers.get('content-length');if(declared!==null&&(!/^\d+$/.test(declared)||Number(declared)>limit))deny(400,'invalid_input');
+ const reader=req.body?.getReader();if(!reader)deny(400,'invalid_input');
+ let size=0,raw='';const decoder=new TextDecoder('utf-8',{fatal:true});
+ try{while(true){const v=await reader.read();if(v.done)break;size+=v.value.byteLength;if(size>limit){await reader.cancel();deny(400,'invalid_input');}raw+=decoder.decode(v.value,{stream:true});}raw+=decoder.decode();}
+ catch{deny(400,'invalid_input');}finally{reader.releaseLock();}
  let b;try{b=JSON.parse(raw);}catch{deny(400,'invalid_input');}
  if(!b||typeof b!=='object'||Array.isArray(b))deny(400,'invalid_input');return b;
 }
@@ -282,6 +289,7 @@ const memberWrites=new Set([P+'member/apply',...['decide','edit','role','withdra
 const matchRoutes=new Map([[P+'match/practices',readMatchPractices],[P+'match/get',readMatch],[P+'match/create',createMatch],[P+'match/change',updateMatch],[P+'match/delete',deleteMatch],[P+'match/operation',lookupMatch],[P+'match/share',issueMatchGuest],[P+'match/share/revoke',revokeMatchGuest]]);
 const guestPaths=new Set([P+'match/share',P+'match/share/revoke',P+'match/guest']);
 const matchWrites=new Set(['match/create','match/change','match/delete','match/share','match/share/revoke'].map(x=>P+x));
+const receiptRoutes=new Map([[P+'receipt/upload',uploadReceipt],[P+'receipt/get',readReceipt],[P+'receipt/lookup',lookupReceipt]]);
 const ledgerRoutes=new Map([[P+'ledger',readLedger],[P+'ledger/change',changeLedger],[P+'ledger/lookup',lookupLedger]]);
 const collectionRoutes=new Map([[P+'overview',readCollection],[P+'payment',setPayment],[P+'category',setCategory],[P+'adjustment',setAdjustment],[P+'expense',setExpense],[P+'cash/get',readCash],[P+'cash/save',saveCash],[P+'collection/lookup',lookupCollection]]);
 const collectionWrites=new Set(['payment','category','adjustment','expense','cash/save'].map(x=>P+x));
@@ -341,7 +349,7 @@ export async function provisionApprovedStage(req,env,{clock=()=>new Date()}={}){
  }catch(e){return json([403,404,409].includes(e?.status)?e.status:503,{ok:false,error:[403,404,409].includes(e?.status)?e.code:'result_unknown'});}
 }
 
-export async function handleAppNativeBff(req,env,{fetchImpl=fetch,clock=()=>new Date()}={}){
+export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchImpl=fetch,clock=()=>new Date()}={}){
  try{
   const c=config(env,req),path=c.url.pathname;
   // Do not open the completed synthetic database even if accidentally rebound.
@@ -360,7 +368,7 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,clock=()=>new 
    const m=await one(c,"SELECT m.member_id,m.active,m.is_admin,CASE WHEN EXISTS(SELECT 1 FROM team_memberships tm JOIN duty_teams t ON t.team_id=tm.team_id WHERE tm.member_id=m.member_id AND tm.active=1 AND t.active=1) THEN 1 ELSE 0 END AS duty FROM members m WHERE m.line_user_id=?",s.sub);
    const bound=!c.membersEnabled||s.memberBinding===m?.member_id;
    return json(200,{ok:true,data:{authenticated:true,active:bound&&m?.active===1,admin:bound&&m?.active===1&&m?.is_admin===1,csrfToken:s.csrf,expiresAt:s.expiresAt,...(c.membersEnabled?{memberManagementAvailable:bound&&m?.active===1&&m?.is_admin===1}:{}),
-    ...(c.collectionEnabled&&bound&&m?.active===1&&(m.is_admin===1||m.duty===1)?{collectionAvailable:true,ledgerAvailable:c.ledgerEnabled}:{}),
+    ...(c.collectionEnabled&&bound&&m?.active===1&&(m.is_admin===1||m.duty===1)?{collectionAvailable:true,ledgerAvailable:c.ledgerEnabled,receiptAvailable:c.receiptEnabled}:{}),
     ...(c.participationEnabled&&bound&&m?.active===1?{participationAvailable:true,matchAvailable:c.matchEnabled,guestShareAvailable:c.guestShareEnabled,memberId:m.member_id,role:m.is_admin===1?'admin':m.duty===1?'duty':'member'}:{}),
     ...(env.ZS_APP_STAGE_SCHEDULE_UI==='true'&&env.APP_NATIVE_BUSINESS_ENABLED==='true'?{scheduleAvailable:bound&&m?.active===1&&m?.is_admin===1,scheduleDeleteAvailable:bound&&env.APP_NATIVE_SCHEDULE_DELETE_ENABLED==='true'&&m?.active===1&&m?.is_admin===1}:{}),
     ...(env.ZS_APP_STAGE_AUTH_ONLY==='true'&&m==null?{bootstrapFingerprint:await digest(s.sub)}:{}),
@@ -406,6 +414,7 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,clock=()=>new 
   if(participationRoutes.has(path)&&!c.participationEnabled)deny(404,'not_found');
   if(collectionRoutes.has(path)&&!c.collectionEnabled)deny(404,'not_found');
   if(ledgerRoutes.has(path)&&!c.ledgerEnabled)deny(404,'not_found');
+  if(receiptRoutes.has(path)&&!c.receiptEnabled)deny(404,'not_found');
   if(guestPaths.has(path)&&!c.guestShareEnabled)deny(404,'not_found');
   // Anonymous access exists only on the separately enabled, read-only token route.
   // A valid bearer link is required; no cookie, session, write or CORS grant.
@@ -417,22 +426,31 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,clock=()=>new 
    return json(200,await readMatchGuest({db:c.db,body,now:clock()}));
   }
   if(matchRoutes.has(path)&&!c.matchEnabled)deny(404,'not_found');
-  const action=routes.get(path)||memberRoutes.get(path)||participationRoutes.get(path)||collectionRoutes.get(path)||ledgerRoutes.get(path)||matchRoutes.get(path);
+  const action=routes.get(path)||memberRoutes.get(path)||participationRoutes.get(path)||collectionRoutes.get(path)||ledgerRoutes.get(path)||matchRoutes.get(path)||receiptRoutes.get(path);
   if(!action)deny(404,'not_found');
   if(env.APP_NATIVE_BUSINESS_ENABLED!=='true')deny(503,'unavailable');
   if(req.method!=='POST')deny(405,'method_not_allowed');
   requireApi(req,c,true);
-  const body=await readBody(req);
-  if(path===P+'schedule/list'&&Object.keys(body).length!==0)deny(400,'invalid_input');
   const allowStatus=c.membersEnabled&&path===P+'member/status';
   const s=await session(req,c,clock,true,allowStatus);
+  // Authenticate and check the current role before accepting a large receipt.
+  if(receiptRoutes.has(path)){
+   const m=await one(c,"SELECT m.member_id FROM members m WHERE m.line_user_id=? AND m.active=1 AND (m.is_admin=1 OR EXISTS(SELECT 1 FROM team_memberships tm JOIN duty_teams t ON t.team_id=tm.team_id WHERE tm.member_id=m.member_id AND tm.active=1 AND t.active=1))",s.sub);
+   if(!m||m.member_id!==s.memberBinding)deny(403,'forbidden');
+  }
+  const body=await readBody(req,path===P+'receipt/upload'?2050000:4096);
+  if(path===P+'schedule/list'&&Object.keys(body).length!==0)deny(400,'invalid_input');
+  let store;
+  if(c.receiptEnabled&&(receiptRoutes.has(path)||[P+'ledger/change',P+'schedule/delete-preview',P+'schedule/delete'].includes(path))){
+   store=createReceiptGasStore({url:env.APP_NATIVE_RECEIPT_GAS_URL,key:env.APP_NATIVE_RECEIPT_GAS_KEY,fetcher:receiptFetchImpl,clock:()=>clock().getTime()});
+  }
   // The existing native adapters recheck live D1 membership, and writes include
   // current admin + setup state in their transaction SQL. No client role/subject.
-  const value=await action({db:sessionBoundDb(c,s,clock,allowStatus),verifiedLineSubject:s.sub,body,auditHmacKey:c.auditKey,now:clock(),origin:c.origin,membersEnabled:c.membersEnabled,participationEnabled:c.participationEnabled,ledgerEnabled:c.ledgerEnabled});
+  const value=await action({db:sessionBoundDb(c,s,clock,allowStatus),verifiedLineSubject:s.sub,body,auditHmacKey:c.auditKey,now:clock(),origin:c.origin,membersEnabled:c.membersEnabled,participationEnabled:c.participationEnabled,ledgerEnabled:c.ledgerEnabled,store});
   // Recheck session before returning reads and receipts, including replay results.
   try{await session(req,c,clock,true,allowStatus);}catch(e){
    // A business write might already be committed; never signal a safe resend.
-   if(memberWrites.has(path)||participationWrites.has(path)||collectionWrites.has(path)||path===P+'ledger/change'||matchWrites.has(path)||[P+'schedule/add',P+'schedule/confirm',P+'schedule/edit',P+'schedule/delete'].includes(path))deny(503,'result_unknown');
+   if(memberWrites.has(path)||participationWrites.has(path)||collectionWrites.has(path)||path===P+'ledger/change'||path===P+'receipt/upload'||matchWrites.has(path)||[P+'schedule/add',P+'schedule/confirm',P+'schedule/edit',P+'schedule/delete'].includes(path))deny(503,'result_unknown');
    throw e;
   }
   return json(200,value);
@@ -494,7 +512,7 @@ export async function handleAppNativeWorker(req,env,options={}){
    if(liffPage&&s.source!=='liff')deny(401,'unauthorized');
    const m=await one(c,'SELECT active,is_admin FROM members WHERE line_user_id=?',s.sub);
    if(m?.active!==1||(!c.participationEnabled&&m?.is_admin!==1)){if(c.membersEnabled&&liffPage)return redirect('/d1-app/liff/registration.html');deny(403,'forbidden');}
-   return new Response(liffPage?options.legacyAssets['live.html'].replaceAll('href="/d1-app/"','href="/d1-app/liff/"'):options.legacyAssets['live.html'],{headers:{...safe,'content-type':'text/html; charset=utf-8','content-security-policy':"default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data: blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"}});
+   return new Response(liffPage?options.legacyAssets['live.html'].replaceAll('href="/d1-app/"','href="/d1-app/liff/"'):options.legacyAssets['live.html'],{headers:{...safe,'content-type':'text/html; charset=utf-8','content-security-policy':"default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data: blob:; frame-src blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"}});
   }catch(e){if(e?.status===401)return redirect(liffPage?'/d1-app/liff/':'/d1-app/');return json(e?.status===403?403:404,{ok:false,error:e?.status===403?'forbidden':'not_found'});}
  }
  if(url.pathname==='/d1-app/guest.html'){

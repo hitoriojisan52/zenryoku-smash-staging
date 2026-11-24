@@ -5,6 +5,9 @@ on:
     paths:
       - 'd1-staging/app-native/**'
       - 'scripts/app-native-business-stage.cjs'
+      - 'scripts/app-native-receipt-witness.cjs'
+      - 'scripts/native-receipt-deployment-capsule.cjs'
+      - 'scripts/native-receipt-helper-discover.sh'
       - 'scripts/app-native-liff-provision.cjs'
       - 'scripts/app-native-legacy-assets.cjs'
       - 'live.js'
@@ -15,6 +18,9 @@ on:
     branches: [main]
     paths:
       - 'scripts/app-native-business-stage.cjs'
+      - 'scripts/app-native-receipt-witness.cjs'
+      - 'scripts/native-receipt-deployment-capsule.cjs'
+      - 'scripts/native-receipt-helper-discover.sh'
       - '.github/workflows/app-native-business-stage.yml'
       - 'd1-staging/app-native/auth-bff.mjs'
       - 'd1-staging/app-native/business-stage-worker.mjs'
@@ -49,12 +55,51 @@ jobs:
       - name: New environment and existing business regression
         run: |
           node --check scripts/app-native-business-stage.cjs
+          bash -n scripts/native-receipt-helper-discover.sh
+          node tests/check-app-native-receipt-witness.cjs
           node tests/check-app-native-business-stage.cjs
           node tests/check-d1-app-native-auth-bff.cjs
+          node tests/check-app-native-receipt.cjs
+          node tests/check-app-native-receipt-gas.cjs
           node tests/check-d1-phase38-route-contract.cjs
-  manual-new-business-stage-only:
-    if: github.ref == 'refs/heads/main' && github.run_attempt == 1 && (github.event_name == 'workflow_dispatch' || github.event_name == 'push')
+  receipt-discovery-key:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push' && github.run_attempt == 1 && startsWith(github.event.head_commit.message, 'approved-receipt-activation-20261124:')
     needs: offline-safety
+    environment: app-native-business-stage
+    runs-on: ubuntu-latest
+    outputs:
+      public_key: ${{ steps.key.outputs.public_key }}
+      public_commitment: ${{ steps.key.outputs.public_commitment }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: key
+        env:
+          ZS_APP_STAGE_KEY_SEED: ${{ secrets.ZS_APP_STAGE_KEY_SEED }}
+        run: node scripts/native-receipt-deployment-capsule.cjs public
+  receipt-discovery:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push' && github.run_attempt == 1 && startsWith(github.event.head_commit.message, 'approved-receipt-activation-20261124:')
+    needs: [offline-safety, receipt-discovery-key]
+    environment: staging-gas
+    runs-on: ubuntu-latest
+    outputs:
+      capsule: ${{ steps.discover.outputs.capsule }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --global --no-fund --no-audit --ignore-scripts @google/clasp@3.4.1
+      - id: discover
+        env:
+          GAS_STAGE_CLASPRC_JSON: ${{ secrets.GAS_STAGE_CLASPRC_JSON }}
+          GAS_STAGE_SCRIPT_ID: ${{ secrets.GAS_STAGE_SCRIPT_ID }}
+          GAS_STAGE_DEPLOYMENT_ID: ${{ secrets.GAS_STAGE_DEPLOYMENT_ID }}
+          RECEIPT_BOOTSTRAP_COMMITMENT: ${{ needs.receipt-discovery-key.outputs.public_commitment }}
+          RECEIPT_PUBLIC_KEY: ${{ needs.receipt-discovery-key.outputs.public_key }}
+        run: bash scripts/native-receipt-helper-discover.sh
+  manual-new-business-stage-only:
+    if: always() && github.ref == 'refs/heads/main' && github.run_attempt == 1 && (github.event_name == 'workflow_dispatch' || github.event_name == 'push') && needs.offline-safety.result == 'success' && ((startsWith(github.event.head_commit.message, 'approved-receipt-activation-20261124:') && needs.receipt-discovery.result == 'success') || (!startsWith(github.event.head_commit.message, 'approved-receipt-activation-20261124:') && needs.receipt-discovery.result == 'skipped'))
+    needs: [offline-safety, receipt-discovery]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: app-native-business-stage
@@ -75,7 +120,9 @@ jobs:
       ZS_APP_STAGE_SCHEDULE_ACTIVATION: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-schedule-complete-20261124:') && '20261124-delete-cron-test-approved' || '' }}
       ZS_APP_STAGE_MEMBER_ACTIVATION: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-member-activation-20261124:') && '20261124-members-test-approved' || '' }}
       ZS_APP_STAGE_GUEST_ACTIVATION: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-guest-activation-20261124:') && '20261124-guest-test-approved' || '' }}
-      ZS_APP_STAGE_MODE: ${{ github.event_name == 'push' && (startsWith(github.event.head_commit.message, 'approved-guest-activation-20261124:') && 'enable-guest' || startsWith(github.event.head_commit.message, 'approved-member-activation-20261124:') && 'enable-members' || startsWith(github.event.head_commit.message, 'inspect-schedule-acceptance-20261124:') && 'inspect-schedule-acceptance' || startsWith(github.event.head_commit.message, 'approved-schedule-complete-20261124:') && 'enable-schedule-complete' || startsWith(github.event.head_commit.message, 'approved-liff-activation-20261124:') && 'enable-liff' || 'update-schedule') || inputs.mode }}
+      ZS_APP_STAGE_RECEIPT_ACTIVATION: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-receipt-activation-20261124:') && '20261124-receipt-test-approved' || '' }}
+      ZS_APP_STAGE_RECEIPT_CAPSULE: ${{ needs.receipt-discovery.outputs.capsule }}
+      ZS_APP_STAGE_MODE: ${{ github.event_name == 'push' && (startsWith(github.event.head_commit.message, 'approved-receipt-activation-20261124:') && 'enable-receipt' || startsWith(github.event.head_commit.message, 'approved-guest-activation-20261124:') && 'enable-guest' || startsWith(github.event.head_commit.message, 'approved-member-activation-20261124:') && 'enable-members' || startsWith(github.event.head_commit.message, 'inspect-schedule-acceptance-20261124:') && 'inspect-schedule-acceptance' || startsWith(github.event.head_commit.message, 'approved-schedule-complete-20261124:') && 'enable-schedule-complete' || startsWith(github.event.head_commit.message, 'approved-liff-activation-20261124:') && 'enable-liff' || 'update-schedule') || inputs.mode }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
