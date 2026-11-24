@@ -18,7 +18,7 @@
  function receipt(v,p){return v&&v.practiceId===p.practiceId&&v.action===p.action&&v.version===(p.action==='add'?1:p.expectedVersion+1)&&(p.action!=='confirm'||v.ledgerCreated===true)&&(p.action!=='delete'||v.archived===true);}
  async function request(path,body){
   const headers={'x-zs-request':'1'};if(body!==undefined){headers['content-type']='application/json';headers['x-csrf-token']=csrf;}
-  const res=await fetch('/d1-app/v1/'+path,{method:body===undefined?'GET':'POST',credentials:'same-origin',cache:'no-store',redirect:'error',headers,signal:AbortSignal.timeout(path==='receipt/upload'?50000:path==='receipt/get'?30000:15000),...(body===undefined?{}:{body:JSON.stringify(body)})});
+  const res=await fetch('/d1-app/v1/'+path,{method:body===undefined?'GET':'POST',credentials:'same-origin',cache:'no-store',redirect:'error',headers,signal:AbortSignal.timeout(path==='receipt/upload'?50000:path==='receipt/get'?30000:path==='receipt/review-inspect'?50000:15000),...(body===undefined?{}:{body:JSON.stringify(body)})});
   let v;try{v=await res.json();}catch{throw unknown();}
   if(!res.ok||v?.ok!==true)throw error(res.status===401?'LINE本人認証の有効期限を確認してください。認証画面に戻ってください。':'操作を完了できませんでした。最新の状態を確認してください。',v?.error,res.status);
   return v.data;
@@ -190,6 +190,7 @@
  async function call(path,body={}){
   if(path==='/api/match/share')return shareCall(body);
   if(path==='/api/receipt/upload'||path==='/api/receipt/get')return receiptCall(path.slice(5),body);
+  if(path==='/api/receipt/review-list'||path==='/api/receipt/review-inspect'){const a=await actor();if(!a.receiptAvailable||a.role!=='admin')throw error('管理者権限が必要です。','forbidden',403);return request(path.slice(5),body);}
   if(path==='/api/session')return actor(false);
   const nativePath=path.slice(5);if(path.startsWith('/api/match/')&&[...matchWrites,'match/practices','match/get','match/operation'].includes(nativePath))return matchCall(nativePath,body);if(path==='/api/overview'||path==='/api/cash/get'||path==='/api/ledger')return financeRead(nativePath,body);if(path.startsWith('/api/')&&financeWrites.has(nativePath))return financeWrite(nativePath,body);if(path.startsWith('/api/')&&readPaths.has(nativePath))return participationRead(nativePath,body);if(path.startsWith('/api/')&&writePaths.has(nativePath))return participationWrite(nativePath,body);
   if(path==='/api/schedule/list')return list();

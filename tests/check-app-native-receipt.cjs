@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),{DatabaseSync}=require('node:sqlite');
 (async()=>{
- const {uploadReceipt,readReceipt,normalizeReceipt,verifyReceiptCustody,lookupReceipt}=await import('../d1-staging/app-native/receipt.mjs');
+ const {uploadReceipt,readReceipt,normalizeReceipt,verifyReceiptCustody,lookupReceipt,listReceiptReview,inspectReceiptReview}=await import('../d1-staging/app-native/receipt.mjs');
  const s=new DatabaseSync(':memory:');
  s.exec('PRAGMA foreign_keys=ON');
  for(const p of ['d1-staging/migrations/0002_business_skeleton.sql','d1-staging/phase38/app-native-candidate.sql','d1-staging/phase39/initialization-guards-candidate.sql','d1-staging/app-native/schedule-confirm-guards-candidate.sql','d1-staging/app-native/schedule-delete-guards-candidate.sql'])s.exec(fs.readFileSync(path.join(__dirname,'..',p),'utf8'));
@@ -12,7 +12,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
  const db={prepare(q){const bind=(...v)=>({first:async()=>s.prepare(q).get(...v)||null,all:async()=>({success:true,results:s.prepare(q).all(...v)}),exec:()=>/^SELECT /i.test(q)?{success:true,results:s.prepare(q).all(...v)}:{success:true,meta:{changes:Number(s.prepare(q).run(...v).changes)}}});return {...bind(),bind};},async batch(stmts){s.exec('BEGIN IMMEDIATE');try{const out=stmts.map(x=>x.exec());s.exec('COMMIT');return out;}catch(e){s.exec('ROLLBACK');throw e;}}};
  s.exec(fs.readFileSync(path.join(__dirname,'../d1-staging/app-native/receipt-guards-candidate.sql'),'utf8'));
  const files=new Map();let count=0,reads=0,wrong=false,lose=false,advance=false;
- const store={async create(f){const fileId='FAKE-FILE-'+String(++count).padStart(10,'0');files.set(fileId,{...f,fileId,folderVerified:true});if(advance)s.exec("UPDATE ledger_rows SET version=version+1 WHERE row_id='R-SYN-00000002'");if(lose)throw Error('unknown');return {fileId,verifiedFile:{...files.get(fileId),folderVerified:!wrong}};},async read({marker,fileId}){reads++;const f=files.get(fileId);assert.equal(f.marker,marker);return {...f,folderVerified:!wrong};}};
+ const store={async find({marker}){const matches=[...files.values()].filter(f=>f.marker===marker);return matches.length===1?{status:'found',fileId:matches[0].fileId}:{status:'unknown'};},async create(f){const fileId='FAKE-FILE-'+String(++count).padStart(10,'0');files.set(fileId,{...f,fileId,folderVerified:true});if(advance)s.exec("UPDATE ledger_rows SET version=version+1 WHERE row_id='R-SYN-00000002'");if(lose)throw Error('unknown');return {fileId,verifiedFile:{...files.get(fileId),folderVerified:!wrong}};},async read({marker,fileId}){reads++;const f=files.get(fileId);assert.equal(f.marker,marker);return {...f,folderVerified:!wrong};}};
  const args={db,verifiedLineSubject:sub,now:new Date('2026-11-24T00:00:00Z'),auditHmacKey:'b'.repeat(64),store};
  const b={operationId:'OP-RECEIPT-SYN-01',rowId:'R-SYN-00000001',expectedVersion:1,fileName:'receipt.pdf',mimeType:'application/pdf',base64:Buffer.from('%PDF-1.4\nsynthetic').toString('base64')};
  const upl=(body,extra={})=>uploadReceipt({...args,body,...extra});
@@ -45,6 +45,17 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
  assert.equal(s.prepare("SELECT COUNT(*) n FROM operation_audit WHERE operation='receipt.claim'").get().n,3);
  await assert.rejects(()=>verifyReceiptCustody(db,row(other.rowId),{...args,external:true}));
  assert.equal((await lookupReceipt({...args,body:{operationId:other.operationId,rowId:other.rowId,expectedVersion:1}})).data.status,'unknown');
+ // Admin review uses the existing actual pending claim; no writes or replay.
+ const snapshot=()=>JSON.stringify({ledger:s.prepare('SELECT * FROM ledger_rows ORDER BY row_id').all(),audits:s.prepare('SELECT * FROM operation_audit ORDER BY operation_id').all(),files:[...files.keys()]});
+ const pre=snapshot(),review=await listReceiptReview({...args,body:{after:null}});
+ assert.deepEqual(review.data,{readOnly:true,records:[{operationId:other.operationId,date:'2026-11-24',kind:'reimbursement',startedAt:args.now.toISOString(),replacement:false,status:'pending'}],next:null});
+ assert.equal((await inspectReceiptReview({...args,body:{operationId:other.operationId}})).data.status,'verified_unattached');
+ assert.equal((await inspectReceiptReview({...args,store:{...store,find:async()=>({status:'unknown'})},body:{operationId:other.operationId}})).data.status,'unknown');
+ wrong=true;assert.equal((await inspectReceiptReview({...args,body:{operationId:other.operationId}})).data.status,'unverifiable');wrong=false;
+ await assert.rejects(()=>listReceiptReview({...args,verifiedLineSubject:ordinary,body:{after:null}}));
+ await assert.rejects(()=>inspectReceiptReview({...args,verifiedLineSubject:ordinary,body:{operationId:other.operationId}}));
+ await assert.rejects(()=>inspectReceiptReview({...args,body:{operationId:second.operationId}}));
+ assert.equal(snapshot(),pre);assert.equal(count,3);
  const {changeLedger}=await import('../d1-staging/app-native/ledger.mjs');
  const del={operationId:'OP-RECEIPT-DEL001',action:'delete',rowId:b.rowId,expectedVersion:3};
  wrong=true;await assert.rejects(()=>changeLedger({...args,body:del}));wrong=false;
