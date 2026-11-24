@@ -145,7 +145,7 @@ function syncPaymentControls(){
  const locked=!ledger||ledger.status==='confirmed'||access?.canCollect===false;
  const savingAmount=S.pending.has('amount');
  for(const id of ['date','refresh','reimbursementBtn','manageBtn','receiptBtn']){
-   const el=$(id);if(el)el.disabled=pending||(S.homeReadFailed&&id!=='refresh')||(id==='date'&&!Array.from(el.options||[]).some(o=>!!o.value));
+   const el=$(id);if(el)el.disabled=pending||(S.homeReadFailed&&id!=='refresh')||(id==='date'&&!Array.from(el.options||[]).some(o=>!!o.value))||(S.actor?.collectionAvailable===true&&['reimbursementBtn','receiptBtn'].includes(id));
  }
  if($('confirm'))$('confirm').disabled=pending||locked||
     S.overview?.practice?.date>today()||ledger?.canConfirm!==true;
@@ -170,7 +170,7 @@ function drainPaymentQueue_(){
    }
    return;
  }
- while(S.paymentActive<MAX_PAYMENT_IN_FLIGHT&&S.paymentQueue.length){
+ while(S.paymentActive<(S.actor?.collectionAvailable===true?1:MAX_PAYMENT_IN_FLIGHT)&&S.paymentQueue.length){
    const job=S.paymentQueue.shift();
    S.paymentActive++;
    Promise.resolve().then(()=>{job.onStart();return job.action();})
@@ -466,14 +466,16 @@ async function bootD1Standard_(){
  }
  const notice=document.createElement('p');notice.className='stage-system-message stage-system-message--neutral';notice.textContent='D1移行中：利用可能な機能のみ操作できます。集金・会計などは未接続です。';$('stageHomeMessageRegion').append(notice);
  S.actor=await call('/api/session');
+ if(S.actor.collectionAvailable)notice.textContent='D1移行中：集金・現金確認が利用できます。収支確定・全体収支・立替精算・領収書等は未接続です。';
  const admin=S.actor.role==='admin',participation=S.actor.participationAvailable===true,manager=['admin','duty'].includes(S.actor.role);
  if(!participation&&!admin)throw Error('利用権限を確認できません');
- if(participation)window.SMVisitor?.setup({api:call,actor:S.actor});
+ if(participation)window.SMVisitor?.setup({api:call,actor:S.actor,onDecision:async()=>{if(S.actor.collectionAvailable&&S.overview)await reload(true);}});
  if(!manager){document.body.classList.add('visitor-member');$('visitorMemberHome').hidden=false;$('memberAttendanceStart').disabled=false;$('visitorMemberStart').disabled=false;return;}
  $('manageBtn').disabled=false;$('closeManage').disabled=false;
  for(const id of ['manageAdminSection','manageSchedules','visitorAdminMenu','manageAccess'])$(id).hidden=!admin;
  if(admin){$('manageSchedules').disabled=false;window.SMLiveAccess?.setup({api:call,actor:S.actor});$('manageAccess').disabled=false;}
  if(participation){for(const id of ['managePeople','visitorRegisterMenu','manageAttendance'])$(id).disabled=false;if(admin)$('visitorAdminMenu').disabled=false;}
+ if(S.actor.collectionAvailable){await reload(true);$('refresh').disabled=false;S.timer=setInterval(()=>{if(!document.hidden&&!document.querySelector('dialog[open]')&&screenReadsInFlight_===0&&performance.now()>=homePollPauseUntil_&&!S.paymentNeedsRefresh&&!S.homeReadFailed&&S.pending.size===0&&!S.loading&&!window.SMStageUX.isBusy())reload(false).catch(()=>{});},8000);}
 }
 function showHomeReadError_(e){
  const list=$('list');if(!list)return;
@@ -568,7 +570,7 @@ async function reload(refreshDates){
 }
 function renderHome(){const v=S.overview;if(!v)return;const {practice,ledger,participants}=v;
  const receiptView=$('homeReceiptView');if(receiptView)receiptView.hidden=!ledger?.receiptFileId;
- const receiptUpload=$('receiptBtn');if(receiptUpload)receiptUpload.disabled=S.homeReadFailed||!ledger||ledger.status==='confirmed';
+ const receiptUpload=$('receiptBtn');if(receiptUpload)receiptUpload.disabled=S.homeReadFailed||!ledger||ledger.status==='confirmed'||S.actor?.collectionAvailable===true;
  if(!practice){
   $('place').textContent='開催日なし';$('hours').textContent='時間区分：—';
   $('count').textContent='参加者：0名';$('completedCount').textContent='集金完了：0名';
@@ -600,9 +602,9 @@ function renderHome(){const v=S.overview;if(!v)return;const {practice,ledger,par
  if(confirmReason){
   const priorPending=!homeLocked&&practice.date<=today()&&
    ledger?.status==='open'&&ledger.canConfirm===false;
-  confirmReason.textContent=priorPending?
+  confirmReason.textContent=ledger?.confirmationAvailable===false?'収支確定機能はD1移行中です。':priorPending?
    '先行する未確定の収支があります。全体収支管理表で古い日付から順に確定してください。':'';
-  confirmReason.hidden=!priorPending;
+  confirmReason.hidden=!confirmReason.textContent;
  }
  $('adjustment').disabled=homeLocked;$('expense').disabled=homeLocked;
  const list=$('list'),pos=list.scrollTop;list.replaceChildren();
@@ -1404,7 +1406,7 @@ async function executeScheduleAction_(){
     throw new Error('操作結果を確認できません。最新の日程を読み直してください');
   SC.action=null;await loadScheduleMaster_();
   if(action==='delete'&&S.practiceId===row.practiceId)S.practiceId='';
-  if(!D1_STANDARD_PATH&&(action==='confirm'||action==='delete'))await reload(true);
+  if((!D1_STANDARD_PATH||S.actor?.collectionAvailable)&&(action==='confirm'||action==='delete'))await reload(true);
   toast(action==='delete'?'日程と関連データを削除しました':'日程を確定しました');
  },'日程を更新しています…');
 }
@@ -1786,7 +1788,7 @@ async function saveParticipantEdit_(event){
   }
   close('participantEditDialog');PM.editing=null;
   await loadParticipants_();
-  if(!D1_STANDARD_PATH&&S.practiceId===data.practiceId)await reload(true);
+  if((!D1_STANDARD_PATH||S.actor?.collectionAvailable)&&S.practiceId===data.practiceId)await reload(true);
   toast('参加者を修正しました');
  },'参加者情報を保存しています…');
 }
@@ -1814,7 +1816,7 @@ async function deleteParticipant_(){
    throw new Error('削除結果が不明です。更新してから確認してください');
   }
   PM.deleting=null;await loadParticipants_();
-  if(!D1_STANDARD_PATH&&S.practiceId===p.practiceId)await reload(true);
+  if((!D1_STANDARD_PATH||S.actor?.collectionAvailable)&&S.practiceId===p.practiceId)await reload(true);
   toast('参加者の回答を削除しました');
  },'参加者の回答を削除しています…');
 }

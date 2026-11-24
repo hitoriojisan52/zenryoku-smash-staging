@@ -466,7 +466,7 @@ const {DatabaseSync}=require('node:sqlite');
  // Dedicated member lifecycle with BOTH genuine session issuance paths and
  // the actual HTTP handlers. All data and provider responses are synthetic.
  sql.exec(fs.readFileSync(path.join(root,'d1-staging/app-native/member-guards-candidate.sql'),'utf8'));
- const me={...le,APP_NATIVE_MEMBER_ENABLED:'true',APP_NATIVE_PARTICIPATION_ENABLED:'true'};
+ const me={...le,APP_NATIVE_MEMBER_ENABLED:'true',APP_NATIVE_PARTICIPATION_ENABLED:'true',APP_NATIVE_COLLECTION_ENABLED:'true'};
  assert.equal((await handle(req('auth/session','GET',headers(ls2)),me,{clock:()=>now})).status,401);
  subject=sub;const adminM=await login(me),adminI=await session(adminM,me),ah=headers(adminM,adminI.csrfToken);
  assert.equal(adminI.memberManagementAvailable,true);
@@ -684,8 +684,10 @@ const {DatabaseSync}=require('node:sqlite');
  sql.prepare('UPDATE visitor_requests SET last_operation_id=? WHERE request_id=?').run(rejectV.operationId,vr.requestId);
  assert.equal(witness(),0);
  // Collection and cash candidate on the existing native D1 schema.
- const {readCollection,setPayment,setAdjustment,setExpense,readCash,saveCash,lookupCollection}=await import('../d1-staging/app-native/collection.mjs');
+ const {readCollection,setPayment,setCategory,setAdjustment,setExpense,readCash,saveCash,lookupCollection}=await import('../d1-staging/app-native/collection.mjs');
  const day={...adminCtx,now:new Date('2026-12-01T03:00:00Z')};
+ assert.equal((await mData('overview',ah,{practiceId,selectEligible:true})).collectionAccess.canCollect,false);
+ await mData('overview',jh,{practiceId},403);
  const bctx={...ctx,now:day.now};
  await submitAttendance({...ctx,body:{...attempt,operationId:'OP-SYN-COLL-ATTEND1',expectedVersion:null}});
  const pay={operationId:'OP-SYN-COLL-PAY001',practiceId,participantId:person,completed:true,expectedVersion:0};
@@ -716,7 +718,11 @@ const {DatabaseSync}=require('node:sqlite');
  assert.deepEqual((await saveCash({...day,body:cash})).data,savedCash);
  assert.equal((await readCash({...day,body:{practiceId}})).data.savedBookBalance,exp.balance);
  assert.equal(sql.prepare('SELECT balance_yen FROM ledger_rows WHERE row_id=?').get(rowId).balance_yen,exp.balance);
- console.log('Native collection, payment CAS/rollback, adjustment, expense, cash snapshot PASS (SQLite only)');
+ const cat=(await setCategory({...day,body:{operationId:'OP-SYN-COLL-CAT001',practiceId,participantId:person,category:'student',expectedVersion:0}})).data;
+ assert.equal(cat.fee,400);assert.equal(cat.balance,exp.balance-400);
+ const {collectionWitnessClauses}=require('../scripts/app-native-business-stage.cjs');
+ assert.equal(sql.prepare('SELECT ('+collectionWitnessClauses().join('+')+') AS n').get().n,0);
+ console.log('Native collection, payment CAS/rollback, adjustment, expense, cash snapshot and category PASS (SQLite only)');
  console.log('Native visitor lifecycle, owner/admin separation, paid absence and terminal rejection PASS (SQLite only)');
  console.log('Native participant paid category delta, paid-to-absent, deletion, audit rollback and confirmed balance guard PASS (SQLite only)');
  console.log('Native participation candidate: published-only, owner identity, role reads, atomic attendance audit and replay PASS (SQLite only)');
