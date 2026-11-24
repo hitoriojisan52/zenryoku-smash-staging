@@ -208,6 +208,7 @@ async function guard(action,label='処理中です…'){
   return;
  }
  if(error){
+  if(D1_STANDARD_PATH&&D1_TRANSPORT?.pending()){ $('scheduleAdd').disabled=true;renderScheduleMaster_(); }
   await window.SMStageUX.showError(error);
   if(!D1_STANDARD_PATH&&error.status===409)await reload(false).catch(()=>{});
  }
@@ -1292,7 +1293,8 @@ function renderScheduleMaster_(){
   const actions=document.createElement('div');actions.className='schedule-card-actions';
   for(const [action,label,css] of [['edit','修正','btn-outline'],['delete','削除','btn-danger'],['confirm',row.enabled?'確定済':'確定','btn-green']]){
    const btn=document.createElement('button');btn.type='button';btn.textContent=label;btn.className=css;
-   btn.disabled=(row.enabled&&action!=='delete')||!!(D1_STANDARD_PATH&&(action!=='confirm'||D1_TRANSPORT?.pending()));
+   btn.disabled=row.enabled&&action!=='delete';
+   if(D1_STANDARD_PATH&&(action!=='confirm'||D1_TRANSPORT?.pending()))btn.disabled=true;
    if(!btn.disabled)btn.addEventListener('click',()=>action==='edit'?openScheduleEditor_(row):confirmScheduleAction_(action,row));
    actions.append(btn);
   }
