@@ -16,7 +16,7 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('nod
   if(failWrite)throw Error('lost response');return {operationId:b.operationId,practiceId:pr,participantId:sub,version,reportedAt:'2026-11-25T00:00:00Z'};
  };
  let done;gate=new Promise(r=>{done=r;});let sdkClose=0;
- const window={SMD1Transport:{call},SMDate:{date:x=>x,dateTimeJst:x=>x},liff:{isInClient:()=>true,init:async x=>assert.equal(x.liffId,'12345-abcdef'),closeWindow:()=>sdkClose++},close:()=>nav.push('window.close')};
+ const window={SMD1Transport:{call},SMDate:{date:x=>x,dateTimeJst:x=>x},liff:{isInClient:()=>true,init:async()=>{throw Error('must not reinitialize')},closeWindow:()=>sdkClose++},close:()=>nav.push('window.close')};
  vm.runInNewContext(source,{window,document:{getElementById:id=>nodes[id],body:{dataset:{liffId:'12345-abcdef'}}},Option:function(text,value){this.text=text;this.value=value;},location:{replace:p=>nav.push(p)},crypto:{randomUUID:()=> 'OP-fictional-000001'},setTimeout,clearTimeout});
  const flush=()=>new Promise(r=>setImmediate(r));const $=id=>nodes[id];const event={preventDefault(){}};
  assert.equal($('attendanceSave').disabled,true);assert.equal($('attendanceClose').disabled,true);done();gate=null;await flush();

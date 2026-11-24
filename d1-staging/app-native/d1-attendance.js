@@ -63,10 +63,9 @@
   // Never return to the management home, even if external browser cannot close.
   try{
    const sdk=window.liff;
-   if(sdk?.isInClient?.()){
-    let timer;try{await Promise.race([sdk.init({liffId:document.body.dataset.liffId,withLoginOnExternalBrowser:false}),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error()),5000);})]);}finally{clearTimeout(timer);}
-    if(sdk.isInClient()){sdk.closeWindow();return;}
-   }
+   // LINE SDK v2.4+ officially supports closeWindow before init.
+   // Avoid reinitialization or redirects on this authenticated surface.
+   if(sdk?.isInClient?.()){sdk.closeWindow();return;}
   }catch{}
   try{window.close();}catch{}
  }
