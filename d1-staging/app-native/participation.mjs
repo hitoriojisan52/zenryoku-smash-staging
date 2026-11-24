@@ -1,0 +1,111 @@
+/** Native participation candidate, deliberately NOT mounted until full
+ * accounting coupling and standard UI are ready. No schema or live writes.
+ * db must be the BFF session-fenced binding, not a public caller's identity. */
+import {ScheduleWriteError,appNativeNowJst,appNativeHashRequest,appNativeLookupOperation} from './schedule-add.mjs';
+const fail=code=>{throw new ScheduleWriteError(code);};
+const exact=(b,k)=>{if(!b||Array.isArray(b)||Object.keys(b).length!==k.length||k.some(x=>!Object.hasOwn(b,x)))fail('invalid_input');};
+const idOk=x=>typeof x==='string'&&/^PR-[A-Za-z0-9_-]{8,96}$/.test(x);
+const subjectOk=x=>typeof x==='string'&&/^U[0-9a-f]{32}$/i.test(x);
+const opOk=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{12,80}$/.test(x);
+const categories=['member','student','visitor','duty','shuttle'];
+const q=(db,s,...v)=>db.prepare(s).bind(...v);
+const duty="(m.is_admin=1 OR EXISTS(SELECT 1 FROM team_memberships tm JOIN duty_teams t ON t.team_id=tm.team_id WHERE tm.member_id=m.member_id AND tm.active=1 AND t.active=1))";
+const guard=(db,s,...v)=>q(db,"SELECT CASE WHEN ("+s+") THEN 1 ELSE json_extract('PARTICIPATION_GUARD_FAILED','$.ok') END AS authorized",...v);
+const identity=(db,sub,id,privileged=false)=>guard(db,"EXISTS(SELECT 1 FROM members m WHERE m.line_user_id=? AND m.member_id=? AND m.active=1"+(privileged?" AND "+duty:"")+")",sub,id);
+async function actor(db,sub,privileged=false){
+ if(!subjectOk(sub))fail('forbidden');
+ const m=await q(db,"SELECT m.member_id,m.display_name,m.name_kana,"+duty+" AS can_manage FROM members m WHERE m.line_user_id=? AND m.active=1",sub).first();
+ if(!m?.member_id||privileged&&m.can_manage!==1)fail('forbidden');
+ return m;
+}
+async function batch(db,stmts,write=false){
+ let out;try{out=await db.batch(stmts);}catch{fail(write?'result_unknown':'unavailable');}
+ if(!Array.isArray(out)||out.length!==stmts.length||out.some(x=>x?.success!==true||x.results?.some(y=>Object.hasOwn(y,'authorized')&&y.authorized!==1)))fail(write?'result_unknown':'unavailable');
+ return out;
+}
+const rows=x=>{if(!Array.isArray(x?.results))fail('unavailable');return x.results;};
+const match="(EXISTS(SELECT 1 FROM match_sessions s WHERE s.practice_id=p.practice_id) OR EXISTS(SELECT 1 FROM match_delete_archive_chunks x WHERE x.practice_id=p.practice_id AND x.status<>'completed'))";
+const openLedger="EXISTS(SELECT 1 FROM ledger_rows l WHERE l.practice_id=p.practice_id AND l.row_id='P-'||p.practice_id AND l.kind='practice' AND l.status='open' AND l.publish_operation_id=p.confirm_operation_id)";
+const ledgerValid="(SELECT COUNT(*) FROM ledger_rows l WHERE l.practice_id=p.practice_id AND l.kind='practice')=1 AND EXISTS(SELECT 1 FROM ledger_rows l WHERE l.practice_id=p.practice_id AND l.row_id='P-'||p.practice_id AND l.kind='practice' AND l.ledger_date=p.practice_date AND l.publish_operation_id=p.confirm_operation_id)";
+const dates="SELECT p.*,CASE WHEN "+match+" THEN 1 ELSE 0 END AS match_locked,CASE WHEN "+openLedger+" AND "+ledgerValid+" THEN 0 ELSE 1 END AS finance_locked,(SELECT l.status FROM ledger_rows l WHERE l.row_id='P-'||p.practice_id) AS finance_status FROM practices p WHERE p.enabled=1";
+function dateRow(p){
+ if(!idOk(p.practice_id)||!/^\d{4}-\d\d-\d\d$/.test(p.practice_date)||!Number.isSafeInteger(p.version)||![2,3,4].includes(p.hours)||![0,1].includes(p.match_locked)||![0,1].includes(p.finance_locked))fail('unavailable');
+ return {practiceId:p.practice_id,date:p.practice_date,place:p.place,startTime:p.start_time,endTime:p.end_time,hours:p.hours,enabled:true,remark:p.remark,version:p.version};
+}
+function checkAttendance(a){
+ if(!a||!categories.includes(a.category)||![0,1].includes(a.attending)||!Number.isSafeInteger(a.version)||a.version<0||typeof a.remark!=='string')fail('unavailable');
+}
+const stamps="(SELECT MIN(timestamp_raw) FROM operation_audit o WHERE o.operation='attendance.submit' AND o.target_id=a.practice_id||'|'||a.participant_id AND o.actor_member_id=a.participant_id) AS first_report,(SELECT MAX(timestamp_raw) FROM operation_audit o WHERE o.operation='attendance.submit' AND o.target_id=a.practice_id||'|'||a.participant_id AND o.actor_member_id=a.participant_id) AS last_report";
+const paid="EXISTS(SELECT 1 FROM payments y WHERE y.practice_id=a.practice_id AND y.participant_id=a.participant_id AND y.completed=1)";
+const pending="EXISTS(SELECT 1 FROM participant_action_archive x WHERE x.participant_id=a.participant_id AND x.status<>'completed')";
+const done=data=>({ok:true,data});
+export async function readAttendanceMine({db,verifiedLineSubject:sub,body,now}={}){
+ exact(body,[]);const m=await actor(db,sub),today=appNativeNowJst(now);
+ const b=await batch(db,[identity(db,sub,m.member_id),q(db,dates+' AND p.practice_date>=? ORDER BY p.practice_date,p.practice_id',today),
+ q(db,"SELECT a.*,"+stamps+",CASE WHEN "+paid+" OR "+pending+" THEN 1 ELSE 0 END AS blocked FROM attendances a JOIN practices p ON p.practice_id=a.practice_id WHERE a.participant_id=? AND p.enabled=1 AND p.practice_date>=?",m.member_id,today),
+ q(db,"SELECT COUNT(*) AS n FROM participant_action_archive WHERE participant_id=? AND status<>'completed'",m.member_id)]);
+ const practices=rows(b[1]), answers=rows(b[2]),blocked=rows(b[3])[0]?.n;
+ if(!Number.isSafeInteger(blocked))fail('unavailable');
+ for(const a of answers){checkAttendance(a);if(a.category==='visitor')fail('unavailable');}
+ return done({memberName:m.display_name,practices:practices.map(dateRow),answers:practices.map(p=>{
+ const a=answers.find(x=>x.practice_id===p.practice_id);
+ return {practiceId:p.practice_id,registered:!!a,attending:a?a.attending===1:true,memo:a?.remark||'',version:a?.version??null,reportedAt:a?.first_report??null,lastReportedAt:a?.last_report??null,locked:!!(p.match_locked||p.finance_locked||blocked||a?.blocked)};
+ })});
+}
+export async function readParticipantList({db,verifiedLineSubject:sub,body}={}){
+ exact(body,['practiceId']);if(body.practiceId!==''&&!idOk(body.practiceId))fail('invalid_input');
+ const m=await actor(db,sub,true);
+ const selected="COALESCE(NULLIF(?,''),(SELECT practice_id FROM practices WHERE enabled=1 ORDER BY practice_date DESC,practice_id DESC LIMIT 1))";
+ const b=await batch(db,[identity(db,sub,m.member_id,true),q(db,dates+' ORDER BY p.practice_date,p.practice_id'),
+ q(db,"SELECT a.*,"+stamps+",CASE WHEN "+paid+" THEN 1 ELSE 0 END AS paid,CASE WHEN a.category<>'visitor' THEN m.display_name ELSE NULL END AS current_name,CASE WHEN a.category<>'visitor' THEN m.name_kana ELSE NULL END AS current_kana,CASE WHEN a.category<>'visitor' THEN m.line_user_id ELSE NULL END AS line_id,(SELECT CASE WHEN COUNT(*)=1 THEN MAX(reviewed_at_raw) ELSE NULL END FROM visitor_requests v WHERE v.practice_id=a.practice_id AND v.participant_id=a.participant_id AND v.status='approved') AS visitor_registered,(SELECT MAX(created_at_raw) FROM participant_action_archive x WHERE x.practice_id=a.practice_id AND x.participant_id=a.participant_id AND x.action='edit' AND x.status='completed') AS last_edit FROM attendances a JOIN practices p ON p.practice_id=a.practice_id LEFT JOIN members m ON m.member_id=a.participant_id WHERE p.enabled=1 AND a.practice_id="+selected,body.practiceId)]);
+ const practices=rows(b[1]),id=body.practiceId||practices.at(-1)?.practice_id||'',p=practices.find(x=>x.practice_id===id);
+ if(id&&!p)fail('not_found');
+ const participants=rows(b[2]).map(a=>{checkAttendance(a);const visitor=a.category==='visitor',latest=[a.last_report,a.last_edit].filter(Boolean).sort().at(-1)||null;
+ return {practiceId:a.practice_id,participantId:a.participant_id,name:a.current_name||a.display_name,nameKana:a.current_kana||a.name_kana,category:a.category,attending:a.attending===1,memo:a.remark,version:a.version,registeredBy:a.registered_by_member_id,registeredAt:visitor?a.visitor_registered:a.first_report,lastReportedAt:visitor?null:a.last_report,updatedAt:visitor?a.last_edit:latest,collectionCompleted:a.paid===1,lineUserId:visitor?null:subjectOk(a.line_id)?a.line_id:null};});
+ participants.sort((a,b)=>categories.indexOf(a.category)-categories.indexOf(b.category)||(a.nameKana||a.name).localeCompare(b.nameKana||b.name,'ja')||a.name.localeCompare(b.name,'ja')||a.participantId.localeCompare(b.participantId));
+ return done({practices:practices.map(dateRow),practiceId:id,...(p?{practice:dateRow(p)}:{}),participants,confirmedPracticeIds:practices.filter(p=>p.finance_status==='confirmed').map(p=>p.practice_id),matchLocked:!!p?.match_locked,financeLocked:!!p?.finance_locked,financeStatus:p?.finance_status||'',readOnly:true});
+}
+function receipt(a,m,target,op){
+ if(!a||a.operation!=='attendance.submit'||a.actor_member_id!==m.member_id||a.target_id!==target)return null;
+ let v;try{v=JSON.parse(a.result_json);}catch{return null;}
+ if(!/^[a-f0-9]{64}$/.test(v?.requestHash||'')||v.response?.operationId!==op||v.response?.participantId!==m.member_id||v.response?.practiceId+'|'+m.member_id!==target)return null;
+ return v;
+}
+export async function lookupAttendance({db,verifiedLineSubject:sub,body}={}){
+ exact(body,['practiceId','operationId']);if(!idOk(body.practiceId)||!opOk(body.operationId))fail('invalid_input');
+ const m=await actor(db,sub),a=receipt(await appNativeLookupOperation(db,body.operationId),m,body.practiceId+'|'+m.member_id,body.operationId);
+ return done(a?{status:'committed',result:a.response}:{status:'unknown'});
+}
+export async function submitAttendance({db,verifiedLineSubject:sub,body:b,auditHmacKey,now}={}){
+ exact(b,['operationId','practiceId','attending','memo','expectedVersion']);
+ if(!opOk(b.operationId)||!idOk(b.practiceId)||typeof b.attending!=='boolean'||typeof b.memo!=='string'||b.memo.length>200||/[\u0000-\u001f]/.test(b.memo)||!(b.expectedVersion===null||Number.isSafeInteger(b.expectedVersion)&&b.expectedVersion>=0))fail('invalid_input');
+ const m=await actor(db,sub),today=appNativeNowJst(now),target=b.practiceId+'|'+m.member_id,at=now.toISOString();
+ const hash=await appNativeHashRequest(auditHmacKey,['attendance.submit',m.member_id,b.practiceId,b.attending,b.memo,b.expectedVersion]);
+ const prior=await appNativeLookupOperation(db,b.operationId);
+ if(prior){const a=receipt(prior,m,target,b.operationId);if(!a||a.requestHash!==hash)fail('conflict');return done(a.response);}
+ const p=await q(db,dates+' AND p.practice_id=? AND p.practice_date>=?',b.practiceId,today).first();
+ if(!p)fail('not_found');if(p.match_locked||p.finance_locked)fail('conflict');
+ const old=await q(db,'SELECT * FROM attendances WHERE practice_id=? AND participant_id=?',b.practiceId,m.member_id).first();
+ if(old){checkAttendance(old);if(old.category==='visitor'||old.version!==b.expectedVersion)fail('conflict');}
+ else if(b.expectedVersion!==null)fail('conflict');
+ // No paid edit is exposed until the accounting reversal/fee delta is native.
+ const payment=await q(db,'SELECT * FROM payments WHERE practice_id=? AND participant_id=?',b.practiceId,m.member_id).first();
+ if(payment?.completed===1||(!old&&payment))fail('conflict');
+ const version=old?old.version+1:0,action=old?'edit':'create',response={operationId:b.operationId,practiceId:b.practiceId,participantId:m.member_id,version,attending:b.attending,memo:b.memo,action,reportedAt:at};
+ const statements=[identity(db,sub,m.member_id),guard(db,"EXISTS(SELECT 1 FROM app_setup_state WHERE singleton_key='app' AND state='ready' AND generation>=2) AND EXISTS(SELECT 1 FROM practices p WHERE p.practice_id=? AND p.enabled=1 AND p.practice_date>=? AND NOT "+match+" AND "+openLedger+" AND "+ledgerValid+") AND EXISTS(SELECT 1 FROM members WHERE member_id=? AND active=1 AND display_name=? AND name_kana=?) AND NOT EXISTS(SELECT 1 FROM participant_action_archive WHERE participant_id=? AND status<>'completed') AND NOT EXISTS(SELECT 1 FROM payments WHERE practice_id=? AND participant_id=? AND completed=1) AND NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=?)",b.practiceId,today,m.member_id,m.display_name,m.name_kana,m.member_id,b.practiceId,m.member_id,b.operationId)];
+ const add=(s,...v)=>statements.push(q(db,s,...v));const one=()=>statements.push(guard(db,'changes()=1'));
+ if(old){
+  statements.push(guard(db,"EXISTS(SELECT 1 FROM attendances WHERE practice_id=? AND participant_id=? AND version=? AND category=? AND display_name=? AND name_kana=? AND attending=? AND remark=? AND registered_by_member_id IS ?) AND (SELECT COUNT(*) FROM payments WHERE practice_id=? AND participant_id=?)=?",
+   b.practiceId,m.member_id,old.version,old.category,old.display_name,old.name_kana,old.attending,old.remark,old.registered_by_member_id,b.practiceId,m.member_id,payment?1:0));
+  if(payment)statements.push(guard(db,"EXISTS(SELECT 1 FROM payments WHERE practice_id=? AND participant_id=? AND completed=0 AND version=?)",b.practiceId,m.member_id,payment.version));
+  add("INSERT INTO participant_action_archive(operation_id,practice_id,participant_id,action,before_json,created_at_raw,actor_member_id,status) VALUES(?,?,?,'edit',?,?,?,'completed')",b.operationId,b.practiceId,m.member_id,JSON.stringify({attendance:old,payment:payment||null,ledgerUnchanged:true}),at,m.member_id);one();
+  add("UPDATE attendances SET display_name=?,name_kana=?,attending=?,remark=?,version=? WHERE practice_id=? AND participant_id=? AND version=?",m.display_name,m.name_kana||old.name_kana,b.attending?1:0,b.memo,version,b.practiceId,m.member_id,old.version);one();
+  if(payment&&!b.attending){add("DELETE FROM payments WHERE practice_id=? AND participant_id=? AND completed=0 AND version=?",b.practiceId,m.member_id,payment.version);one();}
+ }else{
+  statements.push(guard(db,"NOT EXISTS(SELECT 1 FROM attendances WHERE practice_id=? AND participant_id=?) AND NOT EXISTS(SELECT 1 FROM payments WHERE practice_id=? AND participant_id=?)",b.practiceId,m.member_id,b.practiceId,m.member_id));
+  add("INSERT INTO attendances(practice_id,participant_id,display_name,name_kana,category,attending,remark,version,registered_by_member_id) VALUES(?,?,?,?,'member',?,?,0,?)",b.practiceId,m.member_id,m.display_name,m.name_kana,b.attending?1:0,b.memo,m.member_id);one();
+ }
+ add("INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,'attendance.submit',?,?,?,?)",b.operationId,m.member_id,at,target,JSON.stringify({requestHash:hash,response}));one();
+ await batch(db,statements,true);
+ return done(response);
+}

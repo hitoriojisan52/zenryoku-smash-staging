@@ -570,6 +570,39 @@ const {DatabaseSync}=require('node:sqlite');
  assert.ok(!JSON.stringify(endM.withdrawn).includes(newSub));
  await mData('schedule/list',bh,{},401);await mData('schedule/list',oh,{},401);
  assert.throws(()=>sql.prepare("INSERT INTO members(member_id,display_name,line_user_id,active,is_admin) VALUES(?,'架空',?,1,0)").run(newMember.memberId,'U'+'d'.repeat(32)),/MEMBER_HISTORICAL_ID/);
+ // Candidate uses actual D1 batch SQL against the same native schema.
+ const {readAttendanceMine,readParticipantList,submitAttendance,lookupAttendance}=await import('../d1-staging/app-native/participation.mjs');
+ const ctx={db,verifiedLineSubject:newSub,now,auditHmacKey:env.APP_NATIVE_AUDIT_HMAC_KEY};
+ const adminCtx={...ctx,verifiedLineSubject:sub};
+ // The currently retained LIFF practice is not yet published.
+ const beforeList=(await readAttendanceMine({...ctx,body:{}})).data;
+ assert.ok(!beforeList.practices.some(p=>p.practiceId===lAdd.practiceId));
+ const attempt={operationId:'OP-SYN-ATTEND-0001',practiceId:lAdd.practiceId,attending:true,memo:'架空',expectedVersion:null};
+ await assert.rejects(()=>submitAttendance({...ctx,body:attempt}),e=>e.code==='not_found');
+ // Confirm using real app-native HTTP path, preserving ledger and audit.
+ const confirmP=await mData('schedule/confirm',ah,{operationId:'OP-SYN-ATTEND-CONF1',practiceId:lAdd.practiceId,expectedVersion:1});
+ assert.equal(confirmP.ledgerCreated,true);
+ const finance=JSON.stringify(sql.prepare('SELECT * FROM ledger_rows ORDER BY row_id').all());
+ assert.equal((await readAttendanceMine({...ctx,body:{}})).data.answers.find(a=>a.practiceId===lAdd.practiceId).version,null);
+ const created=(await submitAttendance({...ctx,body:attempt})).data;
+ assert.equal(created.participantId,rejoined.memberId);assert.equal(created.version,0);
+ assert.deepEqual((await submitAttendance({...ctx,body:attempt})).data,created);
+ await assert.rejects(()=>submitAttendance({...ctx,body:{...attempt,memberId:adminId}}),e=>e.code==='invalid_input');
+ await assert.rejects(()=>readParticipantList({...ctx,body:{practiceId:lAdd.practiceId}}),e=>e.code==='forbidden');
+ const list=await readParticipantList({...adminCtx,body:{practiceId:lAdd.practiceId}});
+ assert.equal(list.data.readOnly,true);assert.equal(list.data.participants.find(p=>p.participantId===rejoined.memberId).name,'架空次郎');
+ const edit={...attempt,operationId:'OP-SYN-ATTEND-0002',attending:false,expectedVersion:0};
+ sql.exec("CREATE TRIGGER test_attendance_fail BEFORE INSERT ON operation_audit WHEN NEW.operation='attendance.submit' BEGIN SELECT RAISE(ABORT,'TEST'); END");
+ await assert.rejects(()=>submitAttendance({...ctx,body:edit}),e=>e.code==='result_unknown');
+ assert.equal(sql.prepare('SELECT attending FROM attendances WHERE practice_id=? AND participant_id=?').get(lAdd.practiceId,rejoined.memberId).attending,1);
+ assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM participant_action_archive WHERE operation_id=?').get(edit.operationId).n,0);
+ sql.exec('DROP TRIGGER test_attendance_fail');
+ const updated=(await submitAttendance({...ctx,body:edit})).data;assert.equal(updated.version,1);
+ assert.equal((await lookupAttendance({...ctx,body:{practiceId:lAdd.practiceId,operationId:edit.operationId}})).data.status,'committed');
+ await assert.rejects(()=>submitAttendance({...ctx,body:{...edit,operationId:'OP-SYN-ATTEND-0003'}}),e=>e.code==='conflict');
+ assert.equal(JSON.stringify(sql.prepare('SELECT * FROM ledger_rows ORDER BY row_id').all()),finance);
+ assert.equal((await readAttendanceMine({...ctx,body:{}})).data.answers.find(a=>a.practiceId===lAdd.practiceId).attending,false);
+ console.log('Native participation candidate: published-only, owner identity, role reads, atomic attendance audit and replay PASS (SQLite only)');
  console.log('Native membership HTTP lifecycle, both session bindings, applicant status, atomic rollback, role, withdrawal, rejoin and historical preservation PASS (SQLite only)');
  }
 
