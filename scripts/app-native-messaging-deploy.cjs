@@ -30,7 +30,7 @@ function fromSurface(c,surface){
  return bot;
 }
 async function api(token,endpoint,method='GET',body,fetcher=fetch){
- let res;try{res=await fetcher('https://api.line.me'+endpoint,{method,redirect:'manual',headers:{authorization:'Bearer '+token,accept:'application/json',...(body===undefined?{}:{'content-type':'application/json'})},...(body===undefined?{}:{body:JSON.stringify(body)}),signal:AbortSignal.timeout(15000)});}catch{stop('API_UNKNOWN');}
+ let res;try{res=await fetcher('https://api.line.me'+endpoint,{method,redirect:'manual',headers:{authorization:'Bearer '+token,accept:'application/json','content-type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)}),signal:AbortSignal.timeout(15000)});}catch{stop('API_UNKNOWN');}
  if(res.redirected)stop('REDIRECT');
  if(method==='GET'&&endpoint==='/v2/bot/channel/webhook/endpoint'&&res.status===404)return null;
  if(!res.ok)stop('API_REJECTED');
@@ -45,7 +45,8 @@ async function preflight(c,existingBot=null,fetcher=fetch){
  const endpoint=c.origin+PATH;
  const prior=await api(token,'/v2/bot/channel/webhook/endpoint','GET',undefined,fetcher);
  if(prior!==null&&(prior?.endpoint!==endpoint||typeof prior.active!=='boolean'))stop('OTHER_ENDPOINT');
- return {token,bot:bot.userId,endpoint,prior};
+ const basicId=typeof bot.basicId==='string'&&/^@[A-Za-z0-9_-]{1,30}$/.test(bot.basicId)?bot.basicId:null;
+ return {token,bot:bot.userId,endpoint,prior,basicId,chatMode:['chat','bot'].includes(bot.chatMode)?bot.chatMode:'unknown'};
 }
 async function inspectGate(c,enabled,fetcher=fetch){
  try{const r=await fetcher(c.origin+PATH,{method:'POST',redirect:'manual',headers:{'content-type':'application/json'},body:'{}',signal:AbortSignal.timeout(10000)});return !r.redirected&&r.status===(enabled?401:404);}catch{return false;}
