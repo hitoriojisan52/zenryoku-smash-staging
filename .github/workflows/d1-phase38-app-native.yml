@@ -7,6 +7,7 @@ on:
       - 'd1-staging/app-native/**'
       - 'tests/check-d1-phase38-*'
       - 'tests/check-d1-app-native-schedule-*'
+      - 'tests/check-d1-app-native-auth-bff.cjs'
       - '.github/workflows/d1-phase38-app-native.yml'
   workflow_dispatch:
 permissions:
@@ -28,6 +29,7 @@ jobs:
         run: node tests/check-d1-phase38-route-contract.cjs
       - name: Test app-native schedule D1 adapter (isolated; no public route)
         run: |
+          node tests/check-d1-app-native-auth-bff.cjs
           node tests/check-d1-app-native-schedule-read.cjs
           node tests/check-d1-app-native-schedule-http.cjs
           node tests/check-d1-app-native-schedule-add.cjs

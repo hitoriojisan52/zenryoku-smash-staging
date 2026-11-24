@@ -11,11 +11,11 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'diagnose (read only), probe (verify existing upload and public route before synthetic business test)'
+        description: 'diagnose (read only; completed #19 fixture is not empty)'
         required: true
         type: choice
         default: diagnose
-        options: [diagnose, probe]
+        options: [diagnose]
 permissions:
   contents: read
 concurrency:

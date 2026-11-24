@@ -280,7 +280,7 @@ const path=require('node:path');
  assert.match(runner,/GITHUB_RUN_ATTEMPT!=='1'/);
  assert.match(runner,/RETIRED_INITIAL_OR_WRANGLER_PATH/);
  assert.match(runner,/PROBE_D1_NOT_PRISTINE_NO_REPLAY/);
- assert.match(wf,/options: \[diagnose, probe\]/);
+ assert.match(wf,/options: \[diagnose\]/);
 
 
  const publicOrigin='https://'+workerName+'.example.workers.dev';
@@ -303,7 +303,7 @@ const path=require('node:path');
  assert.equal(direct.classifyUploadedBindings({bindings:[]},id),'ZERO');
  assert.match(runner,/PROBE_WORKERS_DEV_DISABLED/);
  assert.match(runner,/PROBE_WORKERS_DEV_NOT_VERIFIABLE/);
- assert.match(runner,/\['deploy','resume','preflight','recover'\]/);
+ assert.match(runner,/\['deploy','resume','preflight','recover','probe'\]/);
 
  console.log('App-native integration synthetic-only HTTP, auth, marker and manual gate PASS (offline)');
 })().catch(e=>{console.error(e);process.exitCode=1;});
