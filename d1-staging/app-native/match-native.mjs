@@ -272,7 +272,7 @@ const canonicalRows=rows=>JSON.stringify(rows);
 const archiveRowsFenceSql="SELECT json_group_array(json_object('operation_id',operation_id,'practice_id',practice_id,'archived_at_raw',archived_at_raw,'archived_by_member_id',archived_by_member_id,'chunk_index',chunk_index,'chunk_count',chunk_count,'snapshot_chunk',snapshot_chunk,'status',status)) FROM (SELECT * FROM match_delete_archive_chunks WHERE operation_id=? ORDER BY chunk_index)";
 async function restorePlan(db,sub,member,b,key){
  const id=b.practiceId;
- const [_,rows,archiveRows,archiveRaw]=await batch(db,[archiveAuth(db,sub,member),q(db,singleArchiveSql,b.deleteOperationId,id),q(db,archiveChunksSql,b.deleteOperationId),q(db,archiveRowsFenceSql+' AS payload',b.deleteOperationId)]);
+ const [_,rows,archiveRows,archiveRaw]=await batch(db,[archiveAuth(db,sub,member),q(db,singleArchiveSql,b.deleteOperationId,id),q(db,archiveChunksSql,b.deleteOperationId),q(db,'SELECT ('+archiveRowsFenceSql+') AS payload',b.deleteOperationId)]);
  if(rows.length!==1||typeof archiveRaw[0]?.payload!=='string')fail('conflict');
  const r=rows[0],checked=await checkDeletedMatch(db,r,archiveRows),p=checked.snapshot;
  if(checked.record.availability!=='review_only')fail('conflict');
