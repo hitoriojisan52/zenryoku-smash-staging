@@ -11,8 +11,8 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
  s.prepare("INSERT INTO members(member_id,display_name,line_user_id,active,is_admin) VALUES('M-ORD','一般',?,1,0)").run(ordinary);
  const db={prepare(q){const bind=(...v)=>({first:async()=>s.prepare(q).get(...v)||null,all:async()=>({success:true,results:s.prepare(q).all(...v)}),exec:()=>/^SELECT /i.test(q)?{success:true,results:s.prepare(q).all(...v)}:{success:true,meta:{changes:Number(s.prepare(q).run(...v).changes)}}});return {...bind(),bind};},async batch(stmts){s.exec('BEGIN IMMEDIATE');try{const out=stmts.map(x=>x.exec());s.exec('COMMIT');return out;}catch(e){s.exec('ROLLBACK');throw e;}}};
  s.exec(fs.readFileSync(path.join(__dirname,'../d1-staging/app-native/receipt-guards-candidate.sql'),'utf8'));
- const files=new Map();let count=0,wrong=false,lose=false,advance=false;
- const store={async create(f){const fileId='FAKE-FILE-'+String(++count).padStart(10,'0');files.set(fileId,{...f,fileId,folderVerified:true});if(advance)s.exec("UPDATE ledger_rows SET version=version+1 WHERE row_id='R-SYN-00000002'");if(lose)throw Error('unknown');return {fileId};},async read({marker,fileId}){const f=files.get(fileId);assert.equal(f.marker,marker);return {...f,folderVerified:!wrong};}};
+ const files=new Map();let count=0,reads=0,wrong=false,lose=false,advance=false;
+ const store={async create(f){const fileId='FAKE-FILE-'+String(++count).padStart(10,'0');files.set(fileId,{...f,fileId,folderVerified:true});if(advance)s.exec("UPDATE ledger_rows SET version=version+1 WHERE row_id='R-SYN-00000002'");if(lose)throw Error('unknown');return {fileId,verifiedFile:{...files.get(fileId),folderVerified:!wrong}};},async read({marker,fileId}){reads++;const f=files.get(fileId);assert.equal(f.marker,marker);return {...f,folderVerified:!wrong};}};
  const args={db,verifiedLineSubject:sub,now:new Date('2026-11-24T00:00:00Z'),auditHmacKey:'b'.repeat(64),store};
  const b={operationId:'OP-RECEIPT-SYN-01',rowId:'R-SYN-00000001',expectedVersion:1,fileName:'receipt.pdf',mimeType:'application/pdf',base64:Buffer.from('%PDF-1.4\nsynthetic').toString('base64')};
  const upl=(body,extra={})=>uploadReceipt({...args,body,...extra});
@@ -24,7 +24,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
  const before=row(b.rowId);
  const first=await upl(b);assert.deepEqual(first.data,{rowId:b.rowId,version:2,receiptAttached:true,replaced:false});
  const after=row(b.rowId);assert.equal(after.version,2);assert.equal(after.balance_yen,before.balance_yen);assert.equal(after.expense_yen,before.expense_yen);
- assert.deepEqual(await upl(b),first);assert.equal(count,1);
+ assert.deepEqual(await upl(b),first);assert.equal(count,1);assert.equal(reads,0);
  assert.equal((await get({rowId:b.rowId})).data.base64,b.base64);
  await assert.rejects(()=>get({rowId:b.rowId},{verifiedLineSubject:ordinary}));
  wrong=true;await assert.rejects(()=>get({rowId:b.rowId}));wrong=false;

@@ -16,7 +16,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
   PropertiesService:{getScriptProperties:()=>props},ScriptApp:{getOAuthToken:()=> 'fictional-google-token'},ContentService:contentService,
   LockService:{getScriptLock:()=>({tryLock:()=>{if(locked)return false;locked=true;return true;},releaseLock:()=>{locked=false;}})},
   Utilities:{Charset:{UTF_8:'UTF-8'},DigestAlgorithm:{SHA_256:'SHA_256'},newBlob:s=>({getBytes:()=>Array.from(Buffer.from(s))}),computeDigest:(_,b)=>Array.from(crypto.createHash('sha256').update(Buffer.from(b)).digest()),computeHmacSha256Signature:(s,k)=>Array.from(crypto.createHmac('sha256',k).update(s).digest()),base64Decode:s=>Array.from(Buffer.from(s,'base64')),base64Encode:b=>Buffer.from(b).toString('base64'),getUuid:()=>crypto.randomUUID()},
-  UrlFetchApp:{fetch:(url,options)=>{
+  UrlFetchApp:{fetchAll:requests=>requests.map(({url,...options})=>sandbox.UrlFetchApp.fetch(url,options)),fetch:(url,options)=>{
    driveCalls++;const u=new URL(url);assert.equal(u.origin,'https://www.googleapis.com');assert.equal(options.headers.Authorization,'Bearer fictional-google-token');assert.equal(options.followRedirects,false);
    if(u.pathname==='/upload/drive/v3/files'){
     assert.equal(options.method,'post');assert.equal(u.searchParams.get('uploadType'),'multipart');creates++;
@@ -52,7 +52,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
  assert.equal(values.get('ZS_RECEIPT_KEY'),key);assert.equal((await store.probe()).ready,true);
  const initial={fileName:'test.pdf',mimeType:'application/pdf',base64:Buffer.from('%PDF-1.4\nfictional').toString('base64')};
  const payload={marker:'b'.repeat(64),...await normalizeReceipt(initial),base64:initial.base64};
- const a=await store.create(payload);assert.equal(creates,1);
+ const a=await store.create(payload);assert.equal(creates,1);assert.equal(a.verifiedFile.base64,initial.base64);assert.equal(a.verifiedFile.folderVerified,true);assert.equal(a.verifiedFile.fileId,a.fileId);
  const f=await store.read({marker:payload.marker,fileId:a.fileId});assert.equal(f.base64,initial.base64);assert.equal(f.folderVerified,true);
  assert.equal((await store.find({marker:payload.marker})).fileId,a.fileId);
  await assert.rejects(()=>store.create(payload));assert.equal(creates,1);
