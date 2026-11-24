@@ -33,7 +33,7 @@ function readConfig(env){
 function manual(env,mode){
  if(env.GITHUB_REPOSITORY!=='hitoriojisan52/zenryoku-smash-staging'||
     env.GITHUB_REF!=='refs/heads/main'||env.GITHUB_EVENT_NAME!=='workflow_dispatch'||
-    env.GITHUB_RUN_ATTEMPT!=='1'||!['deploy','inspect'].includes(mode))stop('MANUAL_MAIN_ONLY');
+    env.GITHUB_RUN_ATTEMPT!=='1'||!['update-auth','inspect'].includes(mode))stop('MANUAL_MAIN_ONLY');
 }
 const prefix='/workers/scripts/'+NAME;
 const root=c=>'https://api.cloudflare.com/client/v4/accounts/'+c.account;
@@ -142,10 +142,11 @@ function assertBindings(c,{settings,secrets}){
  const names=expected.filter(x=>x.type==='secret_text').map(x=>x.name).sort();
  if(!Array.isArray(secrets)||JSON.stringify(secrets.map(x=>x.name).sort())!==JSON.stringify(names))stop('SECRETS_MISMATCH');
 }
-async function upload(c,bundle,fetcher=fetch){
+function updateMetadata(){return {main_module:'worker.mjs',compatibility_date:'2026-11-24',observability:{enabled:false},keep_bindings:['d1','plain_text','secret_text']};}
+async function upload(c,bundle,fetcher=fetch,{preserve=false}={}){
  if(typeof bundle!=='string'||!bundle.trim())stop('BUNDLE_EMPTY');
  const form=new FormData();
- form.append('metadata',new Blob([JSON.stringify(metadata(c))],{type:'application/json'}),'metadata.json');
+ form.append('metadata',new Blob([JSON.stringify(preserve?updateMetadata():metadata(c))],{type:'application/json'}),'metadata.json');
  form.append('worker.mjs',new Blob([bundle],{type:'application/javascript+module'}),'worker.mjs');
  let response,body;
  try{response=await fetcher(root(c)+prefix,{method:'PUT',headers:{authorization:'Bearer '+c.workerToken,accept:'application/json'},
@@ -185,10 +186,11 @@ async function inspectPublicAuth(c,fetcher=fetch){
   }
   return 'OTHER';
  };
+ const fallbackPresent=page.body.includes('/d1-app/v1/auth/start?mode=browser');
  const pageOk=page.http===200&&!page.redirected&&page.type.includes('text/html')&&page.body.includes('LINEでログイン')&&page.body.includes('/d1-app/v1/auth/session');
  const sessionOk=session.http===401&&!session.redirected&&classify(session)==='unauthorized';
  const blockedOk=blocked.http===404&&!blocked.redirected&&classify(blocked)==='not_found';
- const result={pageHttp:page.http,pageState:pageOk?'HTML_OK':classify(page),sessionHttp:session.http,sessionState:classify(session),blockedHttp:blocked.http,blockedState:classify(blocked),ok:pageOk&&sessionOk&&blockedOk};
+ const result={fallbackPresent,pageHttp:page.http,pageState:pageOk?'HTML_OK':classify(page),sessionHttp:session.http,sessionState:classify(session),blockedHttp:blocked.http,blockedState:classify(blocked),ok:pageOk&&sessionOk&&blockedOk};
  return result;
 }
 
@@ -218,6 +220,17 @@ async function main(){
    await upload(c,bundle);
    console.log('ZS_APP_STAGE_UPLOAD_ACK: dedicated Worker only');
   }
+  if(mode==='update-auth'){
+   // Existing dedicated auth-only stage: preserve all bindings/secrets and data.
+   assertBindings(c,surface);verifySchema(c,conf);
+   const out=path.join(dir,'bundle');
+   cli(c,c.workerToken,['deploy','--dry-run','--config',conf,'--outdir',out]);
+   const modules=fs.readdirSync(out,{withFileTypes:true}).filter(x=>/\.(m?js)$/.test(x.name));
+   if(modules.length!==1||!modules[0].isFile())stop('BUNDLE_NOT_SINGLE_MODULE');
+   await proveDb(c);assertBindings(c,await proveWorker(c,{fresh:false}));verifySchema(c,conf);
+   await upload(c,fs.readFileSync(path.join(out,modules[0].name),'utf8'),fetch,{preserve:true});
+   console.log('ZS_APP_STAGE_AUTH_CODE_UPLOAD_ACK: existing bindings retained, no SQL writes');
+  }
   const current=mode==='inspect'?surface:await proveWorker(c,{fresh:false});
   assertBindings(c,current);verifySchema(c,conf);
   // Read-only retry for public propagation, never retry upload or SQL.
@@ -228,6 +241,7 @@ async function main(){
     const witness=await inspectPublicAuth(c);
     console.log('ZS_APP_STAGE_PUBLIC_AUTH_WITNESS: '+JSON.stringify(witness));
     if(!witness.ok)stop('PUBLIC_AUTH_PAGE_OR_SESSION_NOT_VERIFIED');
+    if(mode==='update-auth'&&!witness.fallbackPresent){if(i<5)continue;stop('UPDATED_AUTH_PAGE_NOT_VERIFIED');}
     console.log('ZS_APP_STAGE_PUBLIC_AUTH_READY: HTML, unauthenticated session refusal and closed business route verified; no LINE login attempted');
     return;
    }
@@ -239,4 +253,4 @@ if(require.main===module)main().catch(e=>{
  console.error(typeof e?.message==='string'&&e.message.startsWith('ZS_APP_STAGE_NO_GO_')?e.message:'ZS_APP_STAGE_NO_GO_UNCLASSIFIED');
  process.exitCode=1;
 });
-module.exports={readConfig,manual,expectedSchema,schemaText,metadata,assertBindings,proveDb,proveWorker,upload,health,inspectPublicAuth,NAME,DBNAME};
+module.exports={readConfig,manual,expectedSchema,schemaText,metadata,assertBindings,proveDb,proveWorker,upload,health,inspectPublicAuth,updateMetadata,NAME,DBNAME};

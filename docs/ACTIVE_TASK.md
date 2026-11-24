@@ -16,5 +16,6 @@
 - 保護PR #42/#96/#100/#102保持。Issue #219/#227/#419/#514/#517未完了。最新CI/PR/Pagesと実機は区別する。
 
 ## 作業再開
+- 最新実機：通常ChromeでHTML・未認証メッセージ表示成功。LINEでログイン押下後、LINEのダイアログ「正常に処理できませんでした」。原因未確定。公式に従い通常自動ログインを維持し `disable_auto_login=true` のブラウザ認証リンクを追加。stateを英数字43桁へ制限。新専用Workerの既存binding/SecretをCloudflare keep_bindingsで保持する `update-auth`（SQL書込なし）を追加、旧初回deployを退役。実LINEチャネルのWeb/Callback/Tester条件もユーザー確認が必要。CI/main後のみ一回update-auth。既存環境・実管理者/残高変更なし。
 - 2026/11/24 ユーザー実機で認証画面が `{"ok":false,"error":"unavailable"}`。LINEログイン前。#2はhealth/DB成功のみで画面未検証。既存inspectに公開HTML、未認証session拒否、業務経路停止のGET確認を追加。実画面原因は未確定。新規SQL/再配備/Token変更なし。実公開GET [Actions](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45332335143) で health=true、page HTTP200 HTML_OK、未認証session HTTP401 unauthorized、業務経路 HTTP404 not_found を確認。公開URLにqueryがあると認証画面handlerがunavailableを返すことをソースで確認（今回の原因は未確定）。次はユーザーが正確なURLをコピーしてChromeの通常タブから開く。inspectの手動実行は現時点不要。PR #533 はCI3件成功・main統合済み。
 - [新アプリ専用環境](APP_NATIVE_BUSINESS_STAGE_SETUP.md) 初回設定・配備完了。次はユーザーが[認証確認画面](https://zenryoku-smash-app-native-business-stage.hitori-ojisan-52.workers.dev/d1-app/)でLINE実本人認証、再読込、ログアウト・再ログインを確認。Token再作成・deploy再実行なし。実管理者/残高は別承認。

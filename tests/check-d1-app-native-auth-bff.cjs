@@ -51,9 +51,11 @@ const {DatabaseSync}=require('node:sqlite');
  const req=(p,method='GET',headers={},body)=>new Request(origin+P+p,{method,headers,...(body===undefined?{}:{body:JSON.stringify(body)})});
  const call=(request,e=env)=>handle(request,e,{fetchImpl,clock:()=>now});
  const cookie=(r,name)=>r.headers.getSetCookie().find(x=>x.startsWith(name+'=')).split(';')[0];
- const begin=async()=>{
-  const res=await call(req('auth/start'));assert.equal(res.status,303);
+ const begin=async(browserMode=false)=>{
+  const res=await call(req('auth/start'+(browserMode?'?mode=browser':'')));assert.equal(res.status,303);
   const u=new URL(res.headers.get('location'));assert.equal(u.origin,'https://access.line.me');
+  assert.equal(u.searchParams.get('disable_auto_login'),browserMode?'true':null);
+  assert.match(u.searchParams.get('state'),/^[A-Za-z0-9]{43}$/);
   assert.equal(u.searchParams.get('scope'),'openid');assert.equal(u.searchParams.get('code_challenge_method'),'S256');
   nonce=u.searchParams.get('nonce');challenge=u.searchParams.get('code_challenge');
   const state=u.searchParams.get('state'),browser=cookie(res,'__Host-zs_app_browser');
@@ -78,7 +80,9 @@ const {DatabaseSync}=require('node:sqlite');
  assert.equal((await call(req('auth/start'),{...env,APP_NATIVE_BFF_ENABLED:'false'})).status,503);
  assert.equal((await call(req('auth/start'),{...env,ZS_APP_NATIVE_SYNTHETIC_ONLY:'true'})).status,503);
  const shell=await worker(new Request(origin+'/d1-app/'),env);
- assert.equal(shell.status,200);assert.match(await shell.text(),/LINEでログイン/);
+ assert.equal(shell.status,200);const html=await shell.text();assert.match(html,/LINEでログイン/);assert.match(html,/auth\/start\?mode=browser/);
+ assert.equal((await call(req('auth/start?mode=unknown'))).status,404);
+ const fallback=await begin(true);assert.ok(fallback.browser);
  assert.match(shell.headers.get('content-security-policy'),/script-src 'nonce-/);
  let admin=await login();let info=await session(admin);assert.equal(info.admin,true);
  const stored=sql.prepare('SELECT subject_ciphertext FROM app_auth_sessions').get();

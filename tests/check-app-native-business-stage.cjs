@@ -12,7 +12,7 @@ const d=require('../scripts/app-native-business-stage.cjs');
  assert.throws(()=>d.manual({},'deploy'),/MANUAL_MAIN_ONLY/);
  const dispatch={GITHUB_REPOSITORY:'hitoriojisan52/zenryoku-smash-staging',GITHUB_REF:'refs/heads/main',
   GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_RUN_ATTEMPT:'1'};
- d.manual(dispatch,'deploy');assert.throws(()=>d.manual({...dispatch,GITHUB_RUN_ATTEMPT:'2'},'deploy'));
+ d.manual(dispatch,'update-auth');assert.throws(()=>d.manual(dispatch,'deploy'));assert.throws(()=>d.manual({...dispatch,GITHUB_RUN_ATTEMPT:'2'},'update-auth'));
  const db=new DatabaseSync(':memory:');db.exec('PRAGMA foreign_keys=ON');db.exec(d.schemaText());
  const expected=d.expectedSchema();
  for(const type of ['table','trigger']){
@@ -47,6 +47,11 @@ const d=require('../scripts/app-native-business-stage.cjs');
   assert.deepEqual(JSON.parse(await o.body.get('metadata').text()),meta);
   return Response.json({success:true,result:{}});
  });assert.equal(uploads,1);
+ await d.upload(c,'export default {}',async(u,o)=>{
+  assert.equal(o.method,'PUT');const m=JSON.parse(await o.body.get('metadata').text());
+  assert.deepEqual(m.keep_bindings,['d1','plain_text','secret_text']);assert.equal(m.bindings,undefined);
+  assert.ok(!JSON.stringify(m).includes(c.lineSecret));return Response.json({success:true,result:{}});
+ },{preserve:true});
  let fail=0;await assert.rejects(d.upload(c,'export default {}',async()=>{fail++;throw Error('timeout');}),/UPLOAD_RESULT_UNKNOWN/);
  assert.equal(fail,1);
 
