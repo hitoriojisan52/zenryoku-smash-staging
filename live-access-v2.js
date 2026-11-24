@@ -271,7 +271,7 @@
      if(!current())return false;
      if(!Array.isArray(data?.pending)||!Array.isArray(data?.members))
        throw Error('メンバー一覧を読み込めませんでした。');
-     if(data.readOnly===true)actorMemberId=data.actorMemberId||'';
+     if(typeof data.actorMemberId==='string')actorMemberId=data.actorMemberId;
      render(data);status(data.readOnly===true?'現在は閲覧のみ利用できます。変更機能はD1移行中です。':'');
      if(!first)toast('更新しました。');
      return true;
@@ -371,7 +371,7 @@
    const confirmed=await ask({title:'【権限の変更】',message:m.name+' さんを「'+label+'」に変更しますか？',label:'変更する'});
    if(!confirmed)return; // Keep the pending local selection and enabled Change button.
    await mutate('/api/member/manage/role',
-     {memberId:m.memberId,role,operationId:crypto.randomUUID()},
+     {memberId:m.memberId,role,...(window.SMD1Transport?{expectedRole:m.role}:{}),operationId:crypto.randomUUID()},
      '役割変更',
      data=>data.members.some(x=>x.memberId===m.memberId&&x.role===role));
  }
