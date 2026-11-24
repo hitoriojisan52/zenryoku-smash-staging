@@ -42,6 +42,16 @@ const receiptUiEdits=[
     "notice.textContent=S.actor.receiptAvailable?'D1移行中：集金・会計・対戦表・領収書'+(S.actor.guestShareAvailable?'・閲覧QR':'')+'が利用できます。':S.actor.guestShareAvailable?'D1移行中：集金・会計・対戦表・閲覧QRが利用できます。領収書は未接続です。':'D1移行中：集金・会計・対戦表が利用できます。領収書・閲覧QRは未接続です。';"
   ]
 ];
+const navigationUiEdits=[
+  [
+    " $('stageRegistrationOpen').addEventListener('click',()=>{location.href='registration.html';});",
+    " $('stageRegistrationOpen').addEventListener('click',()=>{if(S.actor?.participationAvailable===true&&['admin','duty'].includes(S.actor.role))location.href='/d1-app/liff/registration.html';});"
+  ],
+  [
+    " if(participation){for(const id of ['managePeople','visitorRegisterMenu','manageAttendance'])",
+    " if(participation){for(const id of ['managePeople','visitorRegisterMenu','manageAttendance','stageRegistrationOpen'])"
+  ]
+];
 function legacyAssets(root){
  const assets=Object.fromEntries(files.map(name=>[name,fs.readFileSync(path.join(root,name),'utf8')]));
  let html=fs.readFileSync(path.join(root,'live.html'),'utf8');
@@ -79,7 +89,7 @@ function legacyAssets(root){
  const marker=" const admin=S.actor.role==='admin',participation=S.actor.participationAvailable===true,manager=['admin','duty'].includes(S.actor.role);";
  if(!live.includes(marker)||!live.includes('領収書・閲覧QR等は未接続です。'))throw Error('native archive UI contract changed');
  assets['live.js']=live.replace(marker,marker+"\n window.SMD1ArchiveReview?.setup(S.actor);\n window.SMD1ReceiptReview?.setup(S.actor);").replace("notice.textContent='D1移行中：集金・会計・対戦表が利用できます。領収書・閲覧QR等は未接続です。';","notice.textContent=S.actor.guestShareAvailable?'D1移行中：集金・会計・対戦表・閲覧QRが利用できます。領収書は未接続です。':'D1移行中：集金・会計・対戦表が利用できます。領収書・閲覧QRは未接続です。';");
- for(const [from,to] of receiptUiEdits){if(assets['live.js'].split(from).length!==2)throw Error('native receipt UI contract changed');assets['live.js']=assets['live.js'].replace(from,to);}
+ for(const [from,to] of [...receiptUiEdits,...navigationUiEdits]){if(assets['live.js'].split(from).length!==2)throw Error('native receipt UI contract changed');assets['live.js']=assets['live.js'].replace(from,to);}
  replace('<iframe id="receiptPreviewPdf" class="receipt-preview-pdf" title="領収書PDF" hidden></iframe>','<div id="receiptPdfStatus" class="stage-system-message" role="status" hidden></div><div id="receiptPreviewPdf" class="receipt-pdf-canvas" hidden><div class="modal-actions"><button id="receiptPdfPrev" type="button" class="btn-outline" disabled>前のページ</button><span id="receiptPdfPage"></span><button id="receiptPdfNext" type="button" class="btn-outline" disabled>次のページ</button></div><div id="receiptPdfCanvas"></div></div>');
  replace('<button id="d1ArchiveOpen"','<button id="d1ReceiptReviewOpen" type="button" class="btn-outline" hidden disabled>領収書の保存状況確認</button><button id="d1ArchiveOpen"');
  replace('<script src="date-format.js?v=1664"></script>','<dialog id="d1ReceiptReviewDialog" class="stage-has-toolbar" aria-labelledby="d1ReceiptReviewTitle"><div class="stage-dialog-toolbar"><h2 id="d1ReceiptReviewTitle">領収書の保存状況確認</h2><div class="stage-dialog-toolbar-actions"><button id="d1ReceiptReviewClose" type="button" class="btn-outline stage-dialog-top-close">✕ 閉じる</button></div></div><p class="stage-system-message stage-system-message--neutral">保存結果が不明な領収書を照合します。再登録・削除・復元は行いません。</p><div id="d1ReceiptReviewRecords"></div><div class="modal-actions"><button id="d1ReceiptReviewRefresh" type="button" class="btn-outline">更新</button><button id="d1ReceiptReviewNext" type="button" class="btn-outline" disabled>次の5件</button></div></dialog><script src="date-format.js?v=1664"></script>');
@@ -91,4 +101,4 @@ function legacyAssets(root){
  for(const m of html.matchAll(/(?:src|href)="([^"]+)"/g)){const v=m[1].split('?')[0];if(v.startsWith('/d1-app/'))continue;if(!Object.hasOwn(assets,v))throw Error('unexpected UI asset: '+v);}
  return assets;
 }
-module.exports={legacyAssets,receiptUiEdits};
+module.exports={legacyAssets,receiptUiEdits,navigationUiEdits};

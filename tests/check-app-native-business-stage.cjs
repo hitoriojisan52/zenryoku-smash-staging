@@ -109,7 +109,8 @@ const d=require('../scripts/app-native-business-stage.cjs');
  const assets=require('../scripts/app-native-legacy-assets.cjs').legacyAssets(require('node:path').resolve(__dirname,'..'));
  assert.match(assets['live.html'],/id="manageDialog"/);assert.match(assets['live.html'],/id="scheduleEditDialog"/);assert.doesNotMatch(assets['live.html'],/static.line-scdn|src="runtime-config/);const originalLive=require('node:fs').readFileSync(require('node:path').resolve(__dirname,'../live.js'),'utf8');
  assert.match(assets['live.html'],/id="d1ArchiveOpen"/);assert.match(assets['live.html'],/d1-archive-review.js/);assert.match(assets['d1-archive-review.js'],/SMD1ArchiveReview/);
- const nativeReceiptEdits=require('../scripts/app-native-legacy-assets.cjs').receiptUiEdits;
+ const {receiptUiEdits,navigationUiEdits}=require('../scripts/app-native-legacy-assets.cjs');
+ const nativeReceiptEdits=[...receiptUiEdits,...navigationUiEdits];
  assert.match(assets['live.js'],/S.actor\?\.receiptAvailable/);assert.match(assets['live.js'],/収支・領収書を再登録せず更新で確認/);
  let priorLive=assets['live.js'];for(const [from,to] of [...nativeReceiptEdits].reverse()){assert.ok(priorLive.includes(to));priorLive=priorLive.replace(to,from);}
  assert.equal(priorLive.replace("\n window.SMD1ArchiveReview?.setup(S.actor);\n window.SMD1ReceiptReview?.setup(S.actor);","").replace("notice.textContent=S.actor.guestShareAvailable?'D1移行中：集金・会計・対戦表・閲覧QRが利用できます。領収書は未接続です。':'D1移行中：集金・会計・対戦表が利用できます。領収書・閲覧QRは未接続です。';","notice.textContent='D1移行中：集金・会計・対戦表が利用できます。領収書・閲覧QR等は未接続です。';"),originalLive);
@@ -141,6 +142,21 @@ const d=require('../scripts/app-native-business-stage.cjs');
  assert.match(assets['live.html'],/id="d1ReceiptReviewOpen"/);assert.match(assets['d1-receipt-review.js'],/SMD1ReceiptReview/);
  assert.match(assets['guest.html'],/guestRounds/);assert.doesNotMatch(assets['guest.html'],/workers\.dev/);assert.match(assets['guest.js'],/\/d1-app\/v1\/match\/guest/);assert.match(assets['guest.js'],/credentials:'omit'/);
  assert.equal((await handleBusinessStage(req('/d1-app/guest.html'),setupEnv,{legacyAssets:assets})).status,404);
+ // Native manager boot restores the optional link to the standalone
+ // registration page (not a privileged registration/approval shortcut).
+ {
+  const vm=require('node:vm'),nodes=new Map(),location={href:''},S={actor:{role:'admin',participationAvailable:true,memberManagementAvailable:true,collectionAvailable:false}};
+  const $=id=>{if(!nodes.has(id))nodes.set(id,{disabled:true,hidden:false,style:{},addEventListener(k,fn){this[k]=fn;}});return nodes.get(id);};
+  const src=assets['live.js'],anchor=" $('stageRegistrationOpen').addEventListener('click'";
+  const link=src.slice(src.indexOf(anchor),src.indexOf('\n',src.indexOf(anchor)));
+  const bootLine=src.split('\n').find(x=>x.includes("if(participation){for(const id of ['managePeople'"));
+  const ctx=vm.createContext({$,S,location,participation:true,admin:true});
+  vm.runInContext(link+'\n'+bootLine,ctx);
+  assert.equal($('stageRegistrationOpen').disabled,false);
+  $('stageRegistrationOpen').click();assert.equal(location.href,'/d1-app/liff/registration.html');
+  location.href='';S.actor.participationAvailable=false;$('stageRegistrationOpen').click();assert.equal(location.href,'');
+  S.actor.participationAvailable=true;S.actor.role='member';$('stageRegistrationOpen').click();assert.equal(location.href,'');
+ }
  assert.match(assets['registration.html'],/id="registrationForm"/);assert.match(assets['registration.html'],/d1-registration-transport.js/);assert.doesNotMatch(assets['registration.html'],/static.line-scdn|src="runtime-config/);
  assert.equal((await handleBusinessStage(req('/d1-app/liff/registration.html'),setupEnv,{legacyAssets:assets})).status,404);
  assert.equal((await handleBusinessStage(req('/d1-app/d1-live-transport.js'),setupEnv,{legacyAssets:assets})).status,200);
