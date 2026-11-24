@@ -24,3 +24,5 @@
 - 旧Sheets/Formの業務データ移行禁止、既存47業務API全GAS_ONLY。専用検証環境の架空データ利用と本人初期管理者登録は承認済み。既存2 D1/Worker/GAS/LINE/LIFF/URL/ID/Secrets、実残高・他の実会員・本番・API切替・Cron本登録は個別承認。
 - 未統合保護PR #42/#96/#100/#102保持、Issues #219/#227/#419/#514/#517保持。旧独立#514環境と専用継続環境を混同しない。本人コード/鍵はチャット・ログに出さない。
 - [専用環境構築・配備履歴](APP_NATIVE_BUSINESS_STAGE_SETUP.md)／[機能計画](FEATURE_DELIVERY_PLAN.md)／[継続ルール](DEVELOPMENT_CONTINUITY_POLICY.md)／[次チャット指示](NEW_CHAT_START_PROMPT.md)。
+
+- 2026/11/24 ユーザー明示承認：専用LINE LoginチャネルのLIFF新規1件、専用D1認証用2表の追加、専用Worker LIFF認証有効化・結合検証。既存環境/本番/リッチメニュー不変。#546で自動配備を実装。結果はActions・#517で確認、LINE実機未確認。
