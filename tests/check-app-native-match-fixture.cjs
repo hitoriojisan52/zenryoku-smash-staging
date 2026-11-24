@@ -14,7 +14,19 @@ const d=require('../scripts/app-native-business-stage.cjs'),f=require('../script
  await setupOpening(db,keys,{operationId:'TEST-OPENING-12345',expectedGeneration:1,openingDate:'2026-11-24',amountYen:1000},subject);
  const read=q=>sql.prepare(q).all();
  const tables=d.expectedSchema(true,true,true,true).tables.filter(n=>n!=='zs_app_business_stage_guard'&&!n.startsWith('app_auth_')&&!n.startsWith('app_liff_'));
- const witness=()=>d.classifySetupWitness(read(d.setupWitnessSql(tables,true,true,true,true,true)),true);
+ const witnessQuery=d.setupWitnessSql(tables,true,true,true,true,true);
+ assert.ok(Buffer.byteLength(witnessQuery)<=32000,'D1 witness exceeds safe remote SQL budget: '+Buffer.byteLength(witnessQuery));
+ console.log('Dedicated D1 business witness SQL bytes='+Buffer.byteLength(witnessQuery));
+ const witness=()=>d.classifySetupWitness(read(witnessQuery),true);
+ const scopeEquivalence=()=>{
+  for(const [table,alias,checks] of [['visitor_requests','v',['visitorScope','initialVisitor']],['attendances','a',['attendanceScope']]]){
+   for(const check of checks){
+    const legacy=read("SELECT "+f[check](alias)+" AS ok FROM "+table+" "+alias+" ORDER BY "+alias+".participant_id");
+    const compact=read("SELECT * FROM (WITH "+f.witnessCte()+" SELECT "+f.compactWitness[check](alias)+" AS ok FROM "+table+" "+alias+" ORDER BY "+alias+".participant_id)");
+    assert.deepEqual(compact,legacy);
+   }
+  }
+ };
  const beforeMembers=JSON.stringify(read('SELECT * FROM members')),beforeLedger=JSON.stringify(read('SELECT * FROM ledger_rows'));
  assert.equal(witness(),'ready');assert.equal(f.inspect(read,seed),'absent');
  const runBatch=async batch=>db.batch(batch.map(x=>db.prepare(x.sql).bind(...x.params)));
@@ -34,14 +46,14 @@ const d=require('../scripts/app-native-business-stage.cjs'),f=require('../script
  let calls=0;
  const mock=async(url,o)=>{calls++;assert.equal(url,'https://api.cloudflare.com/client/v4/accounts/'+c.account+'/d1/database/'+c.id+'/query');assert.equal(o.method,'POST');assert.equal(o.redirect,'manual');const result=await runBatch(JSON.parse(o.body).batch);return Response.json({success:true,result});};
  assert.deepEqual(await f.provision(c,read,{fetcher:mock,now}),{date,visitors:4});
- assert.equal(calls,1);assert.equal(f.inspect(read,seed),'present');assert.equal(witness(),'ready');
+ assert.equal(calls,1);assert.equal(f.inspect(read,seed),'present');assert.equal(witness(),'ready');scopeEquivalence();
  assert.equal(JSON.stringify(read('SELECT * FROM members')),beforeMembers);assert.equal(JSON.stringify(read('SELECT * FROM ledger_rows')),beforeLedger);
  await assert.rejects(()=>f.provision(c,read,{fetcher:mock,now}),/ALREADY_PROVISIONED_NO_RETRY/);assert.equal(calls,1);
  assert.throws(()=>f.inspect(read,'t'.repeat(43)),/MARKER_HMAC/);
  // Real fixture IDs cannot be accepted on another practice, and arbitrary
  // ownerless requests cannot pass the normal stage witness.
  sql.prepare("UPDATE visitor_requests SET name='tampered' WHERE request_id=?").run(f.PEOPLE[0].requestId);
- assert.throws(witness,/MEMBER_STATE_INCONSISTENT/);
+ assert.throws(witness,/MEMBER_STATE_INCONSISTENT/);scopeEquivalence();
  sql.prepare('UPDATE visitor_requests SET name=? WHERE request_id=?').run(f.PEOPLE[0].name,f.PEOPLE[0].requestId);
  assert.equal(witness(),'ready');
  // Normal Cron publishes; native admin approval records the genuine (here
@@ -52,7 +64,7 @@ const d=require('../scripts/app-native-business-stage.cjs'),f=require('../script
  const {readVisitorAdmin,decideVisitor}=await import('../d1-staging/app-native/participation.mjs');
  let v=await readVisitorAdmin({db,verifiedLineSubject:subject,body:{},now});assert.equal(v.data.requests.length,4);assert.ok(v.data.requests.every(x=>x.status==='pending'&&x.requestedByMemberId===null));
  for(let i=0;i<4;i++){const p=f.PEOPLE[i];const z=await decideVisitor({db,verifiedLineSubject:subject,body:{operationId:'TEST-FIXTURE-DECIDE-'+i,requestId:p.requestId,practiceId:f.ID,action:'approve',expectedVersion:0},auditHmacKey:key,now});assert.equal(z.data.status,'approved');}
- assert.equal(witness(),'ready');assert.equal(f.inspect(read,seed),'present');
+ assert.equal(witness(),'ready');assert.equal(f.inspect(read,seed),'present');scopeEquivalence();
  assert.equal(read("SELECT COUNT(*) AS n FROM attendances WHERE attending=1")[0].n,4);
  assert.equal(JSON.stringify(read('SELECT * FROM members')),beforeMembers);
  const m=await import('../d1-staging/app-native/match-native.mjs');
