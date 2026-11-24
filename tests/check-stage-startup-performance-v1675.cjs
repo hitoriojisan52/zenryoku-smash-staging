@@ -106,7 +106,7 @@ const reload=new Function('S','$','call','window','Option','renderHome',
  };
  const bounded=new Function('S','CONFIG','PERF_MODE','performance','fetch',
   'AbortController','setTimeout','clearTimeout','console',
-  ui.slice(ui.indexOf('const REQUEST_TIMEOUT_MS='),stop)+'return call;')(
+  'const D1_STANDARD_PATH=false;'+ui.slice(ui.indexOf('const REQUEST_TIMEOUT_MS='),stop)+'return call;')(
   fakeState,{apiBaseUrl:'https://worker.example'},false,{now:()=>0},mockedFetch,
   AbortController,(callback,ms)=>{if(!abortTime){abortTime=ms;Promise.resolve().then(callback);}return 1;},
   ()=>{},console);
