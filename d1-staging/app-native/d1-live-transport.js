@@ -1,7 +1,7 @@
 /* Dedicated same-origin D1 adapter for the original live.js. Never loaded by GAS/Pages. */
 (function(w){
  'use strict';
- if(location.protocol!=='https:'||!location.hostname.startsWith('zenryoku-smash-app-native-business-stage.')||!location.hostname.endsWith('.workers.dev')||!['/d1-app/live.html','/d1-app/liff/live.html'].includes(location.pathname))return;
+ if(location.protocol!=='https:'||!location.hostname.startsWith('zenryoku-smash-app-native-business-stage.')||!location.hostname.endsWith('.workers.dev')||!['/d1-app/live.html','/d1-app/liff/live.html','/d1-app/liff/match.html'].includes(location.pathname))return;
  const key='zs-schedule-pending-v1';let csrf='';
  const error=(message,code,status)=>Object.assign(new Error(message),{code,status});
  const unknown=()=>error('保存結果が不明です。再登録せず「更新」で同じ操作を照合してください。','D1_OPERATION_UNKNOWN');
@@ -23,7 +23,7 @@
   if(!res.ok||v?.ok!==true)throw error(res.status===401?'LINE本人認証の有効期限を確認してください。認証画面に戻ってください。':'操作を完了できませんでした。最新の状態を確認してください。',v?.error,res.status);
   return v.data;
  }
- async function actor(adminOnly=true){const v=await request('auth/session');if(v?.authenticated!==true||v.active!==true||(adminOnly&&v.admin!==true)||typeof v.csrfToken!=='string'||!v.csrfToken)throw error('現在有効なLINE本人認証・権限が必要です。','forbidden',403);csrf=v.csrfToken;const enabled=v.participationAvailable===true;if(!enabled&&v.admin!==true)throw error('利用権限を確認できません。','forbidden',403);if(enabled&&(!['admin','duty','member'].includes(v.role)||typeof v.memberId!=='string'||!v.memberId))throw error('会員権限を確認できません。','D1_READ_INVALID',503);return {role:enabled?v.role:'admin',...(enabled?{memberId:v.memberId}:{}),participationAvailable:enabled,collectionAvailable:v.collectionAvailable===true,ledgerAvailable:v.ledgerAvailable===true,scheduleDeleteAvailable:v.scheduleDeleteAvailable===true,memberManagementAvailable:v.memberManagementAvailable===true};}
+ async function actor(adminOnly=true){const v=await request('auth/session');if(v?.authenticated!==true||v.active!==true||(adminOnly&&v.admin!==true)||typeof v.csrfToken!=='string'||!v.csrfToken)throw error('現在有効なLINE本人認証・権限が必要です。','forbidden',403);csrf=v.csrfToken;const enabled=v.participationAvailable===true;if(!enabled&&v.admin!==true)throw error('利用権限を確認できません。','forbidden',403);if(enabled&&(!['admin','duty','member'].includes(v.role)||typeof v.memberId!=='string'||!v.memberId))throw error('会員権限を確認できません。','D1_READ_INVALID',503);return {role:enabled?v.role:'admin',...(enabled?{memberId:v.memberId}:{}),participationAvailable:enabled,collectionAvailable:v.collectionAvailable===true,ledgerAvailable:v.ledgerAvailable===true,matchAvailable:v.matchAvailable===true,scheduleDeleteAvailable:v.scheduleDeleteAvailable===true,memberManagementAvailable:v.memberManagementAvailable===true};}
  async function list(){
   await actor();const p=journal();
   if(p){const {action,...body}=p;const q=await request('schedule/lookup-'+action,body);if(q?.status!=='committed'||!receipt(q.result,p))throw unknown();}
@@ -108,9 +108,32 @@
   });
   financeTail=run.catch(()=>{});return run;
  }
+ const matchKey='zs-match-pending-v1',matchWrites=new Set(['match/create','match/change','match/delete']);
+ function matchJournal(){
+  const raw=localStorage.getItem(matchKey);if(raw===null)return null;
+  try{const p=JSON.parse(raw);if(Object.keys(p).length!==3||!matchWrites.has(p.path)||!validId(p.practiceId)||!validOp(p.operationId))throw Error();return p;}catch{throw unknown();}
+ }
+ function clearMatch(p){if(JSON.stringify(matchJournal())!==JSON.stringify(p))throw unknown();localStorage.removeItem(matchKey);}
+ async function matchCall(path,body){
+  const a=await actor(false);if(!a.matchAvailable)throw error('対戦表はD1移行中です。','D1_UNSUPPORTED',403);
+  if(matchWrites.has(path)){
+   if(!['admin','duty'].includes(a.role))throw error('対戦表の操作権限がありません。','forbidden',403);
+   if(matchJournal())throw unknown();
+   const p={path,practiceId:body.practiceId,operationId:body.operationId};
+   if(!validId(p.practiceId)||!validOp(p.operationId))throw error('入力を確認してください。','invalid_input',400);
+   localStorage.setItem(matchKey,JSON.stringify(p));
+   try{const v=await request(path,body);if(v?.practiceId!==p.practiceId||!Array.isArray(v.visibleRounds)||path==='match/delete'&&v.session!==null)throw unknown();clearMatch(p);return v;}
+   catch(e){if([400,401,403,404,409].includes(e?.status)&&['invalid_input','unauthorized','forbidden','forbidden_csrf','forbidden_origin','not_found','conflict'].includes(e?.code)){clearMatch(p);throw e;}throw unknown();}
+  }
+  const p=matchJournal();
+  if(path==='match/get'&&p){const x=await request('match/operation',{practiceId:p.practiceId,operationId:p.operationId});if(x?.applied!==true||x.practiceId!==p.practiceId||x.operationId!==p.operationId)throw unknown();}
+  const v=await request(path,body);
+  if(path==='match/get'){if(v?.practiceId!==body.practiceId||!Array.isArray(v.visibleRounds))throw unknown();if(p)clearMatch(p);}
+  return v;
+ }
  async function call(path,body={}){
   if(path==='/api/session')return actor(false);
-  const nativePath=path.slice(5);if(path==='/api/overview'||path==='/api/cash/get'||path==='/api/ledger')return financeRead(nativePath,body);if(path.startsWith('/api/')&&financeWrites.has(nativePath))return financeWrite(nativePath,body);if(path.startsWith('/api/')&&readPaths.has(nativePath))return participationRead(nativePath,body);if(path.startsWith('/api/')&&writePaths.has(nativePath))return participationWrite(nativePath,body);
+  const nativePath=path.slice(5);if(path.startsWith('/api/match/')&&[...matchWrites,'match/practices','match/get','match/operation'].includes(nativePath))return matchCall(nativePath,body);if(path==='/api/overview'||path==='/api/cash/get'||path==='/api/ledger')return financeRead(nativePath,body);if(path.startsWith('/api/')&&financeWrites.has(nativePath))return financeWrite(nativePath,body);if(path.startsWith('/api/')&&readPaths.has(nativePath))return participationRead(nativePath,body);if(path.startsWith('/api/')&&writePaths.has(nativePath))return participationWrite(nativePath,body);
   if(path==='/api/schedule/list')return list();
   if(path==='/api/member/manage/list')return memberList();
   if(/^\/api\/member\/manage\/(decide|edit|role|withdraw)$/.test(path))return memberChange(path.split('/').pop(),body);

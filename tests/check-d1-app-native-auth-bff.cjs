@@ -466,7 +466,7 @@ const {DatabaseSync}=require('node:sqlite');
  // Dedicated member lifecycle with BOTH genuine session issuance paths and
  // the actual HTTP handlers. All data and provider responses are synthetic.
  sql.exec(fs.readFileSync(path.join(root,'d1-staging/app-native/member-guards-candidate.sql'),'utf8'));
- const me={...le,APP_NATIVE_MEMBER_ENABLED:'true',APP_NATIVE_PARTICIPATION_ENABLED:'true',APP_NATIVE_COLLECTION_ENABLED:'true',APP_NATIVE_LEDGER_ENABLED:'true'};
+ const me={...le,APP_NATIVE_MEMBER_ENABLED:'true',APP_NATIVE_PARTICIPATION_ENABLED:'true',APP_NATIVE_COLLECTION_ENABLED:'true',APP_NATIVE_LEDGER_ENABLED:'true',APP_NATIVE_MATCH_ENABLED:'true'};
  assert.equal((await handle(req('auth/session','GET',headers(ls2)),me,{clock:()=>now})).status,401);
  subject=sub;const adminM=await login(me),adminI=await session(adminM,me),ah=headers(adminM,adminI.csrfToken);
  assert.equal(adminI.memberManagementAvailable,true);
@@ -763,6 +763,45 @@ const {DatabaseSync}=require('node:sqlite');
  assert.equal(sql.prepare('SELECT ('+ledgerWitnessClauses().join('+')+') AS n').get().n,0);
  assert.equal((await mData('ledger/lookup',ah,{rowId:r1.rowId,operationId:conf.operationId})).status,'committed');
  console.log('Native ledger month, add/edit/delete, confirmation order, reverse unlock and audit rollback PASS (SQLite only)');
+ }
+ {
+ // Use the actual native schema and unchanged legacy engine, not the old
+ // fixture-only match tables. Extra attendees are local SQLite test data only.
+ const {createMatch,updateMatch,deleteMatch,readMatch,lookupMatch}=await import('../d1-staging/app-native/match-native.mjs');
+ const fixture=(await import('../d1-staging/app-native/match-engine.mjs')).default;
+ const gas=require('node:fs').readFileSync(require('node:path').resolve(__dirname,'../gas-staging/コード.gs'),'utf8'),sandbox={};
+ require('node:vm').runInNewContext(gas.slice(0,gas.indexOf('// ==================== Code.gs')),sandbox);
+ assert.equal(fixture.create.toString(),sandbox.SMMatchCore.create.toString());
+ const mc={...day};
+ assert.equal((await mData('match/practices',ah,{})).practices.some(p=>p.practiceId===practiceId),true);
+ assert.equal((await worker(new Request(origin+'/d1-app/liff/match.html',{headers:jh}),me,{clock:()=>now,legacyAssets:{'match.html':'match'}})).status,200);
+ const create={operationId:'OP-SYN-MATCH-CREATE',practiceId,enabledCourts:[1,2],lookaheadCount:5,excludedIds:[],fixedGroups:[]};
+ await assert.rejects(()=>createMatch({...mc,body:create}),e=>e.code==='conflict');
+ for(let i=0;i<7;i++)sql.prepare("INSERT INTO attendances(practice_id,participant_id,display_name,name_kana,category,attending,remark,version,registered_by_member_id) VALUES(?,?,?,?,'member',1,'',0,?)").run(practiceId,'M-FIX-MATCH-'+i,'架空'+i,'カクウ'+i,adminCtx.verifiedLineSubject);
+ await assert.rejects(()=>createMatch({...bctx,body:create}),e=>e.code==='forbidden');
+ const v=await mData('match/create',ah,create);assert.equal(v.session.rounds.length,5);assert.equal(v.session.rounds[0].courts.length,2);
+ const start={operationId:'OP-SYN-MATCH-START1',practiceId,expectedSessionVersion:1,expectedSettingsVersion:1,action:'start'};
+ sql.exec("CREATE TRIGGER test_match_audit_fail BEFORE INSERT ON match_operation_audit WHEN NEW.action='start' BEGIN SELECT RAISE(ABORT,'TEST'); END");
+ await assert.rejects(()=>updateMatch({...mc,body:start}),e=>e.code==='result_unknown');
+ assert.equal((await readMatch({...mc,body:{practiceId}})).data.session.sessionState,'ready');
+ sql.exec('DROP TRIGGER test_match_audit_fail');
+ const running=await mData('match/change',ah,start);assert.equal(running.session.sessionState,'running');
+ assert.equal((await lookupMatch({...mc,body:{practiceId,operationId:start.operationId}})).data.applied,true);
+ const next={...start,operationId:'OP-SYN-MATCH-ADVANCE',expectedSessionVersion:2,action:'advance'};
+ const advanced=(await updateMatch({...mc,body:next})).data;assert.equal(advanced.session.currentRound,2);
+ const undo={...next,operationId:'OP-SYN-MATCH-UNDO01',action:'undo',expectedSessionVersion:3,targetOperationId:next.operationId};
+ const undone=(await updateMatch({...mc,body:undo})).data;assert.equal(undone.session.currentRound,1);
+ assert.equal((await readMatch({...bctx,body:{practiceId}})).data.session.appliedOperations,undefined);
+ const del={operationId:'OP-SYN-MATCH-DELETE',practiceId,expectedSessionVersion:undone.session.sessionVersion,expectedSettingsVersion:undone.session.settingsVersion};
+ const ledgerBefore=JSON.stringify(sql.prepare('SELECT * FROM ledger_rows ORDER BY row_id').all());
+ const deleted=await mData('match/delete',ah,del);assert.equal(deleted.session,null);
+ assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM match_sessions').get().n,0);
+ assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM match_revision_chunks').get().n,0);
+ assert.ok(sql.prepare('SELECT COUNT(*) AS n FROM match_delete_archive_chunks').get().n>0);
+ assert.equal(JSON.stringify(sql.prepare('SELECT * FROM ledger_rows ORDER BY row_id').all()),ledgerBefore);
+ assert.equal((await lookupMatch({...mc,body:{practiceId,operationId:del.operationId}})).data.applied,true);
+ const {matchWitnessClauses}=require('../scripts/app-native-business-stage.cjs');assert.equal(sql.prepare('SELECT ('+matchWitnessClauses().join('+')+') AS n').get().n,0);
+ console.log('Native match legacy engine, full-court progression, atomic revision/audit, undo and physical archive deletion PASS (SQLite only)');
  }
  console.log('Native collection, payment CAS/rollback, adjustment, expense, cash snapshot and category PASS (SQLite only)');
  console.log('Native visitor lifecycle, owner/admin separation, paid absence and terminal rejection PASS (SQLite only)');

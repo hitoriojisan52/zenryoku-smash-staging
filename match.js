@@ -48,6 +48,7 @@ function deadlineMatch_(task,isWrite){
  return Promise.race([task,timeout]).finally(()=>clearTimeout(timer));
 }
 async function request(path,payload={}){
+ if(window.SMD1Transport)return window.SMD1Transport.call(path,payload);
  if(!S.token||!CFG.apiBaseUrl)throw Error('LINE認証またはAPI設定がありません');
  const isWrite=path!=='/api/match/bootstrap'&&path!=='/api/match/get'&&path!=='/api/match/practices'&&path!=='/api/match/operation';
  return deadlineMatch_((async()=>{
@@ -182,6 +183,14 @@ async function init(){
  $('refreshMatch').disabled=true;
  matchProcessingUi_(true,'読み込み中です…');
  try{
+  if(window.SMD1Transport){
+   S.actor=await request('/api/session');if(!S.actor.matchAvailable)throw Error('対戦表はD1移行中です');
+   $('accessMessage').textContent='D1検証版：閲覧QRは未接続です。';
+   const choices=upcomingMatchPractices_((await request('/api/match/practices')).practices),selector=$('matchPractice');
+   selector.replaceChildren(...choices.map(p=>new Option(window.SMDate.practiceLabel(p),p.practiceId)));
+   if(choices.length){S.practiceId=choices[0].practiceId;selector.value=S.practiceId;await load();}else matchNoUpcoming_();
+   setInterval(()=>{if(!S.busy&&!SMMatchConfirm.isOpen()&&!document.hidden&&!$('courtSettings').open&&!$('participantSettings').open)load().catch(()=>{});},9000);return;
+  }
   if(!CFG.liffId||CFG.liffId.includes('REPLACE_')||!CFG.apiBaseUrl||CFG.apiBaseUrl.includes('REPLACE_'))throw Error('runtime-config.js を設定してください');
   if(!window.liff)throw Error('LINE SDKを読み込めません');
   $('matchHeader').textContent='LINE認証を確認しています…';
@@ -245,7 +254,7 @@ async function init(){
   // Close the blocking layer BEFORE the error modal, so the error is operable.
   S.busy=false;
   matchProcessingUi_(false);
-  await SMMatchConfirm.showError(e,label);
+  await SMMatchConfirm.showError(e,'対戦表を読み込めませんでした');
  }
  finally{
   S.busy=false;

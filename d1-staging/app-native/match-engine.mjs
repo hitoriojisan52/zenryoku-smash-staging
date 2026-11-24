@@ -1,0 +1,362 @@
+/** Generated from unchanged gas-staging/コード.gs MatchEngine; parity checked in regression. */
+const engineScope={};
+// ==================== MatchEngine.gs ====================
+/* 全力☆スマッシュ 対戦表ドメインロジック v1.0
+ * Pure JavaScript: browser, Node, Apps Script V8. No IO, no secret, no deployment.
+ * participationId is the only match participant key. Display numbers are derived.
+ */
+(function (root) {
+  'use strict';
+  var RANK = {member:1, student:2, visitor:3, duty:4, shuttle:5,
+    'メンバー':1,'学生':2,'ビジター':3,'当番担当':4,'シャトル担当':5};
+  function fail(code, message) { var e = new Error(message); e.code = code; throw e; }
+  function clone(x) { return JSON.parse(JSON.stringify(x)); }
+  function name(s) { return String(s == null ? '' : s).replace(/[\s\u00a0\u3000\u2000-\u200b]+/g, ''); }
+  function id(p) { return String(p.participationId || p.participantId || ''); }
+  function attending(p) { return p.attending === true || p.attendance === 'attending' || p.attendance === '参加'; }
+  function numbered(participants) {
+    var seen = Object.create(null);
+    return (participants || []).filter(attending).map(function (p) {
+      var k = id(p); if (!k || seen[k]) fail('INVALID_ROSTER', '参加者IDが不正または重複しています');
+      seen[k] = 1;
+      var q = Object.assign({}, p, {participationId:k, displayName:name(p.displayName || p.name),
+        sortName:name(p.nameKana || p.displayName || p.name)});
+      return q;
+    }).sort(function (a,b) {
+      var ar = RANK[a.feeCategory || a.category] || 99, br = RANK[b.feeCategory || b.category] || 99;
+      return ar-br || a.sortName.localeCompare(b.sortName,'ja') || a.displayName.localeCompare(b.displayName,'ja') || a.participationId.localeCompare(b.participationId);
+    }).map(function (p,i) { p.number=i+1; return p; });
+  }
+  function validCourts(v) {
+    if (!Array.isArray(v) || !v.length || v.length>4 || new Set(v).size !== v.length ||
+        v.some(function (n) { return !Number.isInteger(n) || n<1 || n>4; })) fail('INVALID_COURTS','コートは1～4の番号を指定してください');
+    return v.slice().sort(function(a,b){return a-b;});
+  }
+  function validGroups(groups, peopleIds) {
+    var used = new Set();
+    return (groups || []).filter(function (g) { return g.enabled !== false; }).map(function(g,i) {
+      var members = (g.participationIds || g.members || []).slice();
+      var kind = members.length === 2 ? 'pair' : members.length === 3 ? 'trio' : null;
+      if (!kind) fail('INVALID_GROUP','固定グループは2人または3人です');
+      if (new Set(members).size !== members.length) fail('INVALID_GROUP','固定グループ内に同一参加者がいます');
+      members.forEach(function (m) {
+        if (!peopleIds.has(m) || used.has(m)) fail('INVALID_GROUP','固定グループに不明または重複した参加者がいます');
+        used.add(m);
+      });
+      return {groupId:String(g.groupId || 'G'+(i+1)), kind:kind, participationIds:members};
+    });
+  }
+  function rng(seed) { var s = (Number(seed)||1)>>>0; return function() { s=(Math.imul(1664525,s)+1013904223)>>>0; return s/4294967296; }; }
+  function shuffle(xs, random) { var a=xs.slice(); for(var i=a.length-1;i>0;i--){var j=Math.floor(random()*(i+1));var t=a[i];a[i]=a[j];a[j]=t;}return a;}
+  function pairKey(a,b) {return [a,b].sort().join('|');}
+  function rosterContext(people, settings) {
+    var roster=numbered(people), known=new Set(roster.map(id));
+    var groups=validGroups(settings.fixedGroups || [], new Set((people||[]).map(id)));
+    var excluded=new Set(settings.excludedIds || []);
+    // If any member of a fixed group is excluded/absent, the entire group sits out.
+    var groupMembers=new Set(), eligibleGroups=[];
+    groups.forEach(function(g){g.participationIds.forEach(function(p){groupMembers.add(p);});
+      if(g.participationIds.every(function(p){return known.has(p)&&!excluded.has(p);}))eligibleGroups.push(g);
+    });
+    var singles=roster.map(id).filter(function(p){return !excluded.has(p)&&!groupMembers.has(p);});
+    var eligible=singles.slice();eligibleGroups.forEach(function(g){eligible.push.apply(eligible,g.participationIds);});
+    return {singles:singles, groups:eligibleGroups, eligible:eligible, eligibleSet:new Set(eligible)};
+  }
+  function roundPeople(r) {var ids=[]; (r.courts || []).forEach(function(c){ids.push.apply(ids,c.teamA);ids.push.apply(ids,c.teamB);});return ids;}
+  function opponentPairCounts(history) {
+    var plays={}, pairs={}, opponents={}, pastRounds=[];
+    (history||[]).forEach(function(r){
+      if (r.state==='not_played') return;
+      var current=new Set();
+      (r.courts||[]).forEach(function(c){
+        var aa=c.teamA, bb=c.teamB;
+        aa.concat(bb).forEach(function(p){current.add(p);});
+        [aa,bb].forEach(function(team){if(team.length===2&&!c.fixedPairIds?.includes(pairKey(team[0],team[1]))) {
+          var k=pairKey(team[0],team[1]);pairs[k]=(pairs[k]||0)+1;
+        }});
+        aa.forEach(function(x){bb.forEach(function(y){var k=pairKey(x,y);opponents[k]=(opponents[k]||0)+1;});});
+      });
+      current.forEach(function(p){plays[p]=(plays[p]||0)+1;});
+      pastRounds.push(current);
+    });
+    return {plays:plays,pairs:pairs,opponents:opponents,pastRounds:pastRounds};
+  }
+  function scoreCandidate(round, history, eligible) {
+    var h=opponentPairCounts(history), after=Object.assign({},h.plays), current=new Set(roundPeople(round));
+    eligible.forEach(function(x){after[x]=(after[x]||0)+(current.has(x)?1:0);});
+    var nums=eligible.map(function(p){return after[p]||0;});
+    var min=nums.length?Math.min.apply(null,nums):0,max=nums.length?Math.max.apply(null,nums):0;
+    var mean=nums.reduce(function(a,b){return a+b;},0)/(nums.length||1);
+    var fairness=nums.reduce(function(a,b){return a+Math.pow(b-mean,2);},0);
+    var penalty=(max-min)*1600+fairness*170;
+    (round.courts||[]).forEach(function(c){
+      [c.teamA,c.teamB].forEach(function(team){
+        if(team.length!==2) return;
+        var k=pairKey(team[0],team[1]);if(c.fixedPairIds && c.fixedPairIds.includes(k))return;
+        penalty+=Math.pow(h.pairs[k]||0,2)*35+(h.pairs[k]||0)*90;
+      });
+      c.teamA.forEach(function(a){c.teamB.forEach(function(b){var n=h.opponents[pairKey(a,b)]||0;penalty+=n*12+n*n*9;});});
+    });
+    if(h.pastRounds.length){
+      var prev=h.pastRounds[h.pastRounds.length-1];
+      eligible.forEach(function(p){if(prev.has(p)===current.has(p)) penalty += 5;});
+    }
+    penalty-=round.courts.length*100;
+    return penalty;
+  }
+  function generateOne(people, settings, history, roundNumber, seed, tries) {
+    var context=rosterContext(people,settings), random=rng(seed);
+    var fixedTeams=context.groups.map(function(g){return {members:g.participationIds.slice(),fixed:g.kind==='pair'};});
+    var numTeams=fixedTeams.length+Math.floor(context.singles.length/2);
+    var courtCount=Math.min(validCourts(settings.enabledCourts).length,Math.floor(numTeams/2));
+    if(courtCount<1) return null;
+    var best=null,bestScore=Infinity;
+    var previousPlayCount=opponentPairCounts(history).plays;
+    tries=Math.min(400,Math.max(1,Number(tries)||90));
+    for(var iter=0;iter<tries;iter++){
+      var loose=shuffle(context.singles,random),teams=fixedTeams.map(function(t){return {members:t.members.slice(),fixed:t.fixed};});
+      for(var i=0;i+1<loose.length;i+=2){teams.push({members:[loose[i],loose[i+1]],fixed:false});}
+      // Fairness-first team selection with randomized tie-breaking, while the
+      // complete scoring function still chooses among many candidate rounds.
+      teams=teams.map(function(t){return Object.assign({},t,{
+        selectionScore:t.members.reduce(function(acc,p){return acc+(previousPlayCount[p]||0);},0)/t.members.length + random()*1.1
+      });}).sort(function(a,b){return a.selectionScore-b.selectionScore;});
+      // Vary court/team placement without changing the chosen participant set.
+      var chosen=shuffle(teams.slice(0,2*courtCount),random);
+      var enabled=validCourts(settings.enabledCourts);
+      var courts=[];
+      for(var c=0;c<courtCount;c++){
+        var a=chosen[2*c], b=chosen[2*c+1];
+        courts.push({courtNumber:enabled[c],teamA:a.members,teamB:b.members,
+          fixedPairIds:[a,b].filter(function(t){return t.fixed;}).map(function(t){return pairKey(t.members[0],t.members[1]);})});
+      }
+      var round={roundNumber:roundNumber,state:'planned',courts:courts};
+      var sc=scoreCandidate(round,history,context.eligible);
+      if(sc<bestScore){best=round;bestScore=sc;}
+    }
+    return best;
+  }
+  function makeSettings(input) {
+    var courts=validCourts(input.enabledCourts || [1,2,3]);
+    var count=Number(input.lookaheadCount == null ? 5 : input.lookaheadCount);
+    if(!Number.isInteger(count)||count<1||count>10)fail('INVALID_LOOKAHEAD','先行生成数は1～10で指定してください');
+    return {enabledCourts:courts,lookaheadCount:count,excludedIds:(input.excludedIds||[]).slice(),fixedGroups:clone(input.fixedGroups||[])};
+  }
+  function appendPlanned(state, input) {
+    var c=state.rounds.filter(function(r){return r.state==='running'||r.state==='planned';}).length;
+    // existing hidden planned rounds count too, so decreasing lookahead never discards them.
+    var tries=Number(input?.candidateCount)||120;
+    while(c < state.settings.lookaheadCount){
+      var nextNumber=state.rounds.length?Math.max.apply(null,state.rounds.map(function(x){return x.roundNumber;}))+1:1;
+      var next=generateOne(state.people,state.settings,state.rounds,nextNumber,
+        state.seed+nextNumber*7919+state.generation*137,tries);
+      if(!next)break;
+      state.rounds.push(next);state.generation++;c++;
+    }
+  }
+  function create(input) {
+    if(!input||!input.practiceId)fail('BAD_REQUEST','練習IDが必要です');
+    var people=clone(input.people||[]), settings=makeSettings(input);
+    numbered(people);validGroups(settings.fixedGroups,new Set(people.map(id)));
+    var state={practiceId:String(input.practiceId),people:people,settings:settings,sessionState:'ready',
+      currentRound:null,rounds:[],sessionVersion:1,settingsVersion:1,seed:Number(input.seed)||17,
+      generation:0,lastProgress:null,lastAction:null,undoHistory:[],appliedOperations:{}};
+    appendPlanned(state,input);
+    if(!state.rounds.length)fail('NO_FEASIBLE_MATCH','対戦可能な2チームを構成できません');
+    return state;
+  }
+  function checkLineup(state, round) {
+    if(!round)fail('NO_NEXT_ROUND','次の試合がありません');
+    var context=rosterContext(state.people,state.settings),allowedCourts=new Set(state.settings.enabledCourts),seen=new Set(),invalid=[];
+    round.courts.forEach(function(c){
+      if(!allowedCourts.has(c.courtNumber))invalid.push('使用停止中のコート '+c.courtNumber);
+      c.teamA.concat(c.teamB).forEach(function(p){
+        if(!context.eligibleSet.has(p))invalid.push('除外・欠席中の参加者 '+p);
+        if(seen.has(p))invalid.push('参加者の重複 '+p);
+        seen.add(p);
+      });
+    });
+    // A fixed group that appears in a planned round must remain one whole team.
+    (state.settings.fixedGroups||[]).filter(function(g){return g.enabled!==false;}).forEach(function(g){
+      var members=g.participationIds||g.members||[];
+      var appearances=members.filter(function(p){return seen.has(p);});
+      if(!appearances.length)return;
+      var intact=round.courts.some(function(c){return [c.teamA,c.teamB].some(function(team){return members.every(function(p){return team.includes(p);});});});
+      if(!intact)invalid.push('固定グループの組み合わせが変わりました '+(g.groupId||''));
+    });
+    if(invalid.length)fail('INVALID_LINEUP',invalid.join('、'));
+  }
+  function requireVersion(s,n){if(Number(n)!==s.sessionVersion)fail('VERSION_CONFLICT','他の担当者が試合を更新しました');}
+  function requireSettingsVersion(s,n){if(Number(n)!==s.settingsVersion)fail('VERSION_CONFLICT','他の担当者が設定を更新しました');}
+  // Undo entries keep only the fields that actually changed, not an entire
+  // historical session. This makes repeated undo practical in GAS sheet storage.
+  function packPlanned(rounds) {
+    return rounds.filter(function(r){return r.state==='planned';}).map(function(r){
+      return [r.roundNumber, r.courts.map(function(c){
+        return [c.courtNumber,c.teamA,c.teamB,c.fixedPairIds||[]];
+      })];
+    });
+  }
+  function unpackPlanned(packed){
+    return (packed||[]).map(function(v){
+      return {roundNumber:v[0],state:'planned',courts:v[1].map(function(c){
+        return {courtNumber:c[0],teamA:c[1],teamB:c[2],fixedPairIds:c[3]||[]};
+      })};
+    });
+  }
+  function snapshotForUndo(s,kind,input){
+    var before;
+    if(kind==='start'){
+      var first=s.rounds.find(function(r){return r.state==='planned';});
+      before={sessionState:s.sessionState,currentRound:s.currentRound,
+        roundStates:first?[[first.roundNumber,first.state]]:[]};
+    }else if(kind==='advance'){
+      var next=s.rounds.find(function(r){return r.state==='planned';});
+      var current=s.rounds.find(function(r){return r.roundNumber===s.currentRound;});
+      before={sessionState:s.sessionState,currentRound:s.currentRound,
+        roundCount:s.rounds.length,generation:s.generation,
+        roundStates:[current,next].filter(Boolean).map(function(r){return [r.roundNumber,r.state];})};
+    }else if(kind==='finish'){
+      before={sessionState:s.sessionState,currentRound:s.currentRound,
+        roundStates:s.rounds.filter(function(r){return r.state==='planned'||r.state==='running';})
+          .map(function(r){return [r.roundNumber,r.state];})};
+    }else if(kind==='regenerate'){
+      before={planned:packPlanned(s.rounds),generation:s.generation};
+    }else if(kind==='lookahead'){
+      before={lookaheadCount:s.settings.lookaheadCount,roundCount:s.rounds.length,generation:s.generation};
+    }else if(kind==='status'){
+      before={excludedIds:clone(s.settings.excludedIds)};
+    }else if(kind==='courts'){
+      before={enabledCourts:clone(s.settings.enabledCourts)};
+    }else if(kind==='groups'){
+      before={fixedGroups:clone(s.settings.fixedGroups)};
+    }else return null;
+    return {kind:kind,operationId:input.operationId,before:before};
+  }
+  function restoreUndo(s,frame){
+    var b=frame.before,k=frame.kind;
+    if(k==='legacy'){
+      s.rounds=clone(b.rounds);s.sessionState=b.sessionState;
+      s.currentRound=b.currentRound;s.generation=b.generation;s.settings=clone(b.settings);
+      return;
+    }
+    if(k==='start'||k==='advance'||k==='finish'){
+      if(b.roundCount!==undefined)s.rounds=s.rounds.slice(0,b.roundCount);
+      (b.roundStates||[]).forEach(function(pair){
+        var r=s.rounds.find(function(x){return x.roundNumber===pair[0];});
+        if(!r)fail('UNDO_NOT_ALLOWED','復元する試合が見つかりません');r.state=pair[1];
+      });
+      s.sessionState=b.sessionState;s.currentRound=b.currentRound;
+      if(b.generation!==undefined)s.generation=b.generation;
+    }else if(k==='regenerate'){
+      s.rounds=s.rounds.filter(function(r){return r.state!=='planned';}).concat(unpackPlanned(b.planned));
+      s.generation=b.generation;
+    }else if(k==='lookahead'){
+      s.settings.lookaheadCount=b.lookaheadCount;
+      s.rounds=s.rounds.slice(0,b.roundCount);s.generation=b.generation;
+    }else if(k==='status'){
+      s.settings.excludedIds=clone(b.excludedIds);
+    }else if(k==='courts'){
+      s.settings.enabledCourts=clone(b.enabledCourts);
+    }else if(k==='groups'){
+      s.settings.fixedGroups=clone(b.fixedGroups);
+    }else fail('UNDO_NOT_ALLOWED','操作履歴を復元できません');
+  }
+  function ensureUndoHistory(s){
+    if(Array.isArray(s.undoHistory))return;
+    // A v0.10 session can preserve its last one-step undo during migration.
+    var old=s.lastAction;
+    if(old&&old.before&&old.afterSessionVersion===s.sessionVersion&&
+      old.afterSettingsVersion===s.settingsVersion){
+      s.undoHistory=[{kind:'legacy',operationId:old.operationId,before:old.before}];
+    }else s.undoHistory=[];
+  }
+  function undoAvailable(state){
+    return !!(state&&(Array.isArray(state.undoHistory)?state.undoHistory.length:
+      state.lastAction&&state.lastAction.before));
+  }
+  function action(state, kind, input) {
+    input=input||{};
+    if(!state)fail('BAD_REQUEST','試合セッションがありません');
+    if(!/^[A-Za-z0-9_-]{8,100}$/.test(String(input.operationId||'')))fail('BAD_REQUEST','操作IDが必要です');
+    var fingerprint=JSON.stringify([kind,Object.keys(input).filter(function(k){return k!=='operationId';}).sort().map(function(k){return [k,input[k]];})]);
+    var previous=state.appliedOperations[input.operationId];
+    if(previous){if(previous!==fingerprint)fail('OP_ID_REUSE','操作IDの再利用を検知しました');return clone(state);}
+    var s=clone(state),progress=['start','advance','finish','undo','regenerate','lookahead'].includes(kind);
+    if(progress)requireVersion(s,input.expectedSessionVersion);
+    else requireSettingsVersion(s,input.expectedSettingsVersion);
+    // The current roster is refreshed independently; undo never changes attendance.
+    ensureUndoHistory(s);
+    if(kind==='undo')requireSettingsVersion(s,input.expectedSettingsVersion);
+    var frame=kind==='undo'?null:snapshotForUndo(s,kind,input);
+    if(kind==='start'){
+      if(s.sessionState!=='ready')fail('INVALID_STATE','開始できない状態です');
+      var first=s.rounds.find(function(r){return r.state==='planned';});checkLineup(s,first);
+      first.state='running';s.currentRound=first.roundNumber;s.sessionState='running';s.sessionVersion++;
+    }else if(kind==='advance'){
+      if(s.sessionState!=='running')fail('INVALID_STATE','進行中ではありません');
+      var next=s.rounds.find(function(r){return r.state==='planned';});checkLineup(s,next);
+      var current=s.rounds.find(function(r){return r.roundNumber===s.currentRound;});
+      current.state='completed';next.state='running';s.currentRound=next.roundNumber;
+      appendPlanned(s,input);s.sessionVersion++;
+    }else if(kind==='finish'){
+      if(!['ready','running'].includes(s.sessionState))fail('INVALID_STATE','進行終了できません');
+      s.rounds.forEach(function(r){if(r.state==='running')r.state='completed';else if(r.state==='planned')r.state='not_played';});
+      s.sessionState='finished';s.sessionVersion++;
+    }else if(kind==='undo'){
+      var prior=s.undoHistory[s.undoHistory.length-1];
+      if(!prior || (input.targetOperationId&&prior.operationId!==input.targetOperationId))
+        fail('UNDO_NOT_ALLOWED','これ以上戻せる操作がありません');
+      restoreUndo(s,prior);
+      s.undoHistory.pop();
+      // Both revisions remain monotonic: a stale browser cannot override the undo.
+      s.sessionVersion++;s.settingsVersion++;s.lastProgress=null;
+      var latest=s.undoHistory[s.undoHistory.length-1];
+      s.lastAction=latest?{kind:latest.kind,operationId:latest.operationId}:null;
+    }else if(kind==='regenerate'){
+      if(s.sessionState==='finished')fail('INVALID_STATE','終了済みです');
+      s.rounds=s.rounds.filter(function(r){return r.state!=='planned';});
+      appendPlanned(s,input);s.sessionVersion++;s.lastProgress=null;
+    }else if(kind==='lookahead'){
+      var n=Number(input.count);if(!Number.isInteger(n)||n<1||n>10)fail('INVALID_LOOKAHEAD','先行生成数は1～10です');
+      s.settings.lookaheadCount=n;
+      if(s.sessionState!=='finished')appendPlanned(s,input);
+      s.settingsVersion++;s.sessionVersion++;s.lastProgress=null;
+    }else if(kind==='status'){
+      var who=String(input.participationId||'');
+      if(!s.people.some(function(p){return id(p)===who}))fail('NOT_FOUND','参加者IDが見つかりません');
+      if(!['include','exclude'].includes(input.status))fail('BAD_REQUEST','状態は参加か除外です');
+      var excluded=new Set(s.settings.excludedIds);
+      if(input.status==='include')excluded.delete(who);else excluded.add(who);
+      s.settings.excludedIds=Array.from(excluded);s.settingsVersion++;
+    }else if(kind==='courts'){
+      s.settings.enabledCourts=validCourts(input.enabledCourts);s.settingsVersion++;
+    }else if(kind==='groups'){
+      var groups=validGroups(input.fixedGroups,new Set(s.people.map(id)));
+      s.settings.fixedGroups=groups.map(function(g){return {groupId:g.groupId,participationIds:g.participationIds};});s.settingsVersion++;
+    }else if(kind==='roster'){
+      var p=clone(input.people||[]);numbered(p);validGroups(s.settings.fixedGroups,new Set(p.map(id)));
+      s.people=p;s.settingsVersion++;
+    }else fail('BAD_REQUEST','不明な操作です');
+    if(frame){
+      s.undoHistory.push(frame);
+      s.lastAction={kind:kind,operationId:input.operationId};
+      s.lastProgress=null;
+    }
+    s.appliedOperations[input.operationId]=fingerprint;
+    return s;
+  }
+  function visible(state){
+    if(!state)return [];
+    var active=state.rounds.filter(function(r){return r.state==='planned'||r.state==='running';});
+    return active.slice(0,state.settings.lookaheadCount).map(function(r){return clone(r);});
+  }
+  var api={normalizeName:name,numbered:numbered,create:create,action:action,visible:visible,
+    checkLineup:checkLineup,generateOne:generateOne,scoreCandidate:scoreCandidate,
+    undoAvailable:undoAvailable};
+  root.SMMatchCore=api;
+})(engineScope);
+
+
+
+export default engineScope.SMMatchCore;

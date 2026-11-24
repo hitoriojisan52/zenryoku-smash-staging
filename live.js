@@ -470,11 +470,12 @@ async function bootD1Standard_(){
  const admin=S.actor.role==='admin',participation=S.actor.participationAvailable===true,manager=['admin','duty'].includes(S.actor.role);
  if(!participation&&!admin)throw Error('利用権限を確認できません');
  if(participation)window.SMVisitor?.setup({api:call,actor:S.actor,onDecision:async()=>{if(S.actor.collectionAvailable&&S.overview)await reload(true);}});
- if(!manager){document.body.classList.add('visitor-member');$('visitorMemberHome').hidden=false;$('memberAttendanceStart').disabled=false;$('visitorMemberStart').disabled=false;return;}
+ if(!manager){document.body.classList.add('visitor-member');$('visitorMemberHome').hidden=false;$('memberAttendanceStart').disabled=false;$('visitorMemberStart').disabled=false;if(S.actor.matchAvailable&&$('memberMatchStart')){$('memberMatchStart').disabled=false;$('memberMatchStart').onclick=()=>{location.href='/d1-app/liff/match.html';};}return;}
  $('manageBtn').disabled=false;$('closeManage').disabled=false;
  for(const id of ['manageAdminSection','manageSchedules','visitorAdminMenu','manageAccess'])$(id).hidden=!admin;
  if(admin){$('manageSchedules').disabled=false;window.SMLiveAccess?.setup({api:call,actor:S.actor});$('manageAccess').disabled=false;}
  if(participation){for(const id of ['managePeople','visitorRegisterMenu','manageAttendance'])$(id).disabled=false;if(admin)$('visitorAdminMenu').disabled=false;}
+ if(S.actor.matchAvailable){$('matchManage').disabled=false;notice.textContent='D1移行中：集金・会計・対戦表が利用できます。領収書・閲覧QR等は未接続です。';}
  if(S.actor.ledgerAvailable){$('openLedger').disabled=false;$('reimbursementBtn').disabled=false;}
  if(S.actor.collectionAvailable){await reload(true);$('refresh').disabled=false;S.timer=setInterval(()=>{if(!document.hidden&&!document.querySelector('dialog[open]')&&screenReadsInFlight_===0&&performance.now()>=homePollPauseUntil_&&!S.paymentNeedsRefresh&&!S.homeReadFailed&&S.pending.size===0&&!S.loading&&!window.SMStageUX.isBusy())reload(false).catch(()=>{});},8000);}
 }
@@ -1928,5 +1929,5 @@ window.SMStageUX.run('読み込み中です…',boot)
  .catch(e=>window.SMStageUX.showError(e));
 
 // Match screen launch: current selected practice, same LINE login context.
-if(document.getElementById("matchManage")){document.getElementById("matchManage").addEventListener("click",()=>{if(!CONFIG.liffId||CONFIG.liffId.includes("REPLACE_")){toast("対戦表LIFFが設定されていません");return;}const next=window.SMDate.nearestPractice(S.overview?.practices)?.practiceId||"";
+if(document.getElementById("matchManage")){document.getElementById("matchManage").addEventListener("click",()=>{if(D1_STANDARD_PATH){if(S.actor?.matchAvailable)location.href='/d1-app/liff/match.html';return;}if(!CONFIG.liffId||CONFIG.liffId.includes("REPLACE_")){toast("対戦表LIFFが設定されていません");return;}const next=window.SMDate.nearestPractice(S.overview?.practices)?.practiceId||"";
  window.location.href="https://liff.line.me/"+encodeURIComponent(CONFIG.liffId)+"?practiceId="+encodeURIComponent(next);});}

@@ -1,6 +1,6 @@
 'use strict';
 const fs=require('node:fs'),path=require('node:path');
-const files=['style.css','live-access.css','live-access-v2.css','stage-ui.css','date-format.js','model.js','access-v2-mode.js','live-access.js','stage-ui.js','dialog-close.js','live-access-v2.js','cash-reconcile.js','visitor-approval.js','stage-role-preview.js','live.js','registration.css','registration.js'];
+const files=['style.css','live-access.css','live-access-v2.css','stage-ui.css','date-format.js','model.js','access-v2-mode.js','live-access.js','stage-ui.js','dialog-close.js','live-access-v2.js','cash-reconcile.js','visitor-approval.js','stage-role-preview.js','live.js','registration.css','registration.js','match.css','access.css','match-confirm.js','match.js'];
 function legacyAssets(root){
  const assets=Object.fromEntries(files.map(name=>[name,fs.readFileSync(path.join(root,name),'utf8')]));
  let html=fs.readFileSync(path.join(root,'live.html'),'utf8');
@@ -15,6 +15,12 @@ function legacyAssets(root){
  registration=registration.replace('<script src="runtime-config.js?v=1686-registration-liff"></script>','<script src="d1-registration-transport.js"></script>').replace('<script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>','');
  if(registration.includes('runtime-config.js')||registration.includes('static.line-scdn.net')||!registration.includes('d1-registration-transport.js'))throw Error('registration asset contract changed');
  assets['registration.html']=registration;assets['d1-registration-transport.js']=fs.readFileSync(path.join(root,'d1-staging/app-native/d1-registration-transport.js'),'utf8');
+ let match=fs.readFileSync(path.join(root,'match.html'),'utf8');
+ match=match.replace('<script src="runtime-config.js?v=163c"></script>','<script src="d1-live-transport.js"></script>').replace('<script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>','').replace('<script src="qrcode.min.js?v=160c"></script>','').replace('<script src="access-ui.js?v=1657-v1687-semantic"></script>','').replace('</h1><div id="accessQrHeader"','</h1><a href="/d1-app/liff/live.html" class="btn-outline">戻る</a><div id="accessQrHeader"');
+ if(match.includes('runtime-config.js')||match.includes('static.line-scdn.net')||!match.includes('d1-live-transport.js'))throw Error('match asset contract changed');
+ for(const m of match.matchAll(/(?:src|href)="([^"]+)"/g)){const v=m[1].split('?')[0];if(v.startsWith('/d1-app/'))continue;if(v!=='d1-live-transport.js'&&!Object.hasOwn(assets,v))throw Error('unexpected match asset: '+v);}
+ assets['match.html']=match;
+ html=html.replace('<button id="visitorMemberStart"','<button id="memberMatchStart" type="button" class="btn-outline" disabled>🏸 対戦表</button><button id="visitorMemberStart"');
  assets['live.html']=html;assets['d1-live-transport.js']=fs.readFileSync(path.join(root,'d1-staging/app-native/d1-live-transport.js'),'utf8');
  for(const m of html.matchAll(/(?:src|href)="([^"]+)"/g)){const v=m[1].split('?')[0];if(v.startsWith('/d1-app/'))continue;if(!Object.hasOwn(assets,v))throw Error('unexpected UI asset: '+v);}
  return assets;
