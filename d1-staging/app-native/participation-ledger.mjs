@@ -2,9 +2,9 @@
  * balances and exact preimage checked within the caller's D1 batch. */
 import {ScheduleWriteError} from './schedule-add.mjs';
 const fail=()=>{throw new ScheduleWriteError('conflict');};
-const cols='row_id ledger_date label income_yen expense_yen balance_yen confirmed_by kind practice_id status version adjustment_yen item payee receipt_file_id created_by_member_id publish_operation_id'.split(' ');
-const order="ledger_date, CASE kind WHEN 'opening' THEN 0 WHEN 'practice' THEN 1 WHEN 'reimbursement' THEN 2 WHEN 'other' THEN 3 ELSE 5 END, row_id";
-const snapshotSql="SELECT json_group_array(json_object("+cols.map(c=>"'"+c+"',"+c).join(',')+")) AS payload FROM (SELECT "+cols.join(',')+" FROM ledger_rows ORDER BY "+order+")";
+export const ledgerColumns='row_id ledger_date label income_yen expense_yen balance_yen confirmed_by kind practice_id status version adjustment_yen item payee receipt_file_id created_by_member_id publish_operation_id'.split(' ');
+export const ledgerOrder="ledger_date, CASE kind WHEN 'opening' THEN 0 WHEN 'practice' THEN 1 WHEN 'reimbursement' THEN 2 WHEN 'other' THEN 3 ELSE 5 END, row_id";
+export const ledgerSnapshotSql="SELECT json_group_array(json_object("+ledgerColumns.map(c=>"'"+c+"',"+c).join(',')+")) AS payload FROM (SELECT "+ledgerColumns.join(',')+" FROM ledger_rows ORDER BY "+ledgerOrder+")";
 const q=(db,s,...v)=>db.prepare(s).bind(...v);
 const guard=(db,s,...v)=>q(db,"SELECT CASE WHEN ("+s+") THEN 1 ELSE json_extract('LEDGER_CHANGED','$.ok') END AS authorized",...v);
 const fees={member:800,student:400,visitor:1000,duty:400,shuttle:400};
@@ -15,7 +15,7 @@ export function nativeFee(category,hours){
 export async function planLedgerDelta(db,p,delta,options={}){
  if(!Number.isSafeInteger(delta))fail();
  if(delta===0&&!options.force)return {before:null,changes:[],statements:[]};
- const snapshot=(await q(db,snapshotSql).first())?.payload;
+ const snapshot=(await q(db,ledgerSnapshotSql).first())?.payload;
  if(typeof snapshot!=='string'||new TextEncoder().encode(snapshot).length>512000)fail();
  let list;try{list=JSON.parse(snapshot);}catch{fail();}
  if(!Array.isArray(list)||list.length>5000||list.filter(x=>x.kind==='opening').length!==1)fail();
@@ -40,7 +40,7 @@ export async function planLedgerDelta(db,p,delta,options={}){
  }
  if(!changes.length)fail();
  const plan=JSON.stringify(changes),lookup=(key)=>"(SELECT json_extract(value,'$."+key+"') FROM json_each(?) WHERE json_extract(value,'$.rowId')=ledger_rows.row_id)";
- const statements=[guard(db,"("+snapshotSql.replace(" AS payload","")+")=?",snapshot),
+ const statements=[guard(db,"("+ledgerSnapshotSql.replace(" AS payload","")+")=?",snapshot),
   q(db,"UPDATE ledger_rows SET income_yen="+lookup('income')+",expense_yen="+lookup('expense')+",adjustment_yen="+lookup('adjustment')+",balance_yen="+lookup('balance')+",version=version+1 WHERE status='open' AND EXISTS(SELECT 1 FROM json_each(?) WHERE json_extract(value,'$.rowId')=ledger_rows.row_id AND json_extract(value,'$.version')=ledger_rows.version)",plan,plan,plan,plan,plan),
   guard(db,'changes()=?',changes.length)];
  return {before,changes,statements};
