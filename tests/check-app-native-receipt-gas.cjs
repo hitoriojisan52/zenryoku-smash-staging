@@ -8,6 +8,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
  const values=new Map([['ZS_RECEIPT_STAGE','native-stage-receipt-v1'],['ZS_RECEIPT_KEY',key]]),files=new Map();
  const props={getProperty:k=>values.get(k)??null,setProperty:(k,v)=>values.set(k,v),deleteProperty:k=>values.delete(k),getProperties:()=>Object.fromEntries(values)};
  const acl=[{id:'link',type:'anyone',role:'reader',allowFileDiscovery:false},{id:'owner',type:'user',role:'owner'},{id:'writer',type:'user',role:'writer'}];
+ const childAcl=acl.map(x=>x.type==='user'?{...x,role:x.role==='owner'?'writer':'owner'}:x);
  const out=(obj,bytes)=>({getResponseCode:()=>200,getContentText:()=>JSON.stringify(obj),getContent:()=>Array.from(bytes||[])});
  let driveCalls=0,creates=0,failAfterCreate=false,badAcl=false,redirectBad=false,responseTamper=false,locked=false;
  const contentService={MimeType:{JSON:'json'},createTextOutput:s=>({s,setMimeType(){return this;}})};
@@ -25,7 +26,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
     if(failAfterCreate)throw Error('response lost');return out({id});
    }
    assert.equal(options.method,'get');const m=/^\/drive\/v3\/files\/([^/]+)(\/permissions)?$/.exec(u.pathname);
-   if(m){const id=m[1];if(m[2])return out({permissions:badAcl&&id===folder?[...acl,{id:'unexpected',type:'anyone',role:'writer'}]:acl});
+   if(m){const id=m[1];if(m[2])return out({permissions:badAcl&&id===folder?[...childAcl,{id:'unexpected',type:'anyone',role:'writer'}]:id===folder?childAcl:acl});
     if(id===folder||id===parent)return out({id,mimeType:'application/vnd.google-apps.folder',trashed:false,parents:id===folder?[parent]:[],capabilities:{canAddChildren:true}});
     const f=files.get(id);assert.ok(f);if(u.searchParams.get('alt')==='media')return out({},f.bytes);const {bytes,...meta}=f;return out(meta);
    }

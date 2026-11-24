@@ -7,7 +7,7 @@ var ZS_STAGE_RECEIPT_FOLDER_='1iYG1uPyYp5MbZ5Ju4kuszFH-gDDBJy-s';
 var ZS_RECEIPT_PREFIX_='receipt-claim-v1:';
 // The provisioning job substitutes a public SHA-256 commitment, never the key.
 var ZS_RECEIPT_BOOTSTRAP_COMMITMENT_='__RECEIPT_BOOTSTRAP_COMMITMENT__';
-function receiptFail_(){throw Error('receipt_store_unavailable');}
+function receiptFail_(reason){throw Error('receipt_store_unavailable'+(reason?': '+reason:''));}
 function receiptHex_(bytes){return bytes.map(function(x){return ('0'+(x&255).toString(16)).slice(-2);}).join('');}
 function receiptSha_(bytes){return receiptHex_(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,bytes));}
 function receiptMac_(key,domain,body){return receiptHex_(Utilities.computeHmacSha256Signature(domain+'\n'+body,key,Utilities.Charset.UTF_8));}
@@ -25,24 +25,30 @@ function receiptDrive_(path,method,payload,contentType){
 function receiptJson_(path){return JSON.parse(receiptDrive_(path).getContentText());}
 function receiptAcl_(id){
  var a=receiptJson_('drive/v3/files/'+id+'/permissions?fields=nextPageToken,permissions(id,type,role,allowFileDiscovery,deleted)&pageSize=100');
- if(a.nextPageToken||!Array.isArray(a.permissions)||a.permissions.length!==3)receiptFail_();
- var p=a.permissions;if(p.some(function(x){return !x.id||x.deleted===true;}))receiptFail_();
+ if(a.nextPageToken||!Array.isArray(a.permissions)||a.permissions.length!==3)receiptFail_('ACL_COUNT');
+ var p=a.permissions;if(p.some(function(x){return typeof x.id!=='string'||!x.id||x.deleted===true;})||new Set(p.map(function(x){return x.id;})).size!==3)receiptFail_('ACL_ID');
  if(p.filter(function(x){return x.type==='anyone'&&x.role==='reader'&&x.allowFileDiscovery===false;}).length!==1||
  p.filter(function(x){return x.type==='user'&&x.role==='owner';}).length!==1||
- p.filter(function(x){return x.type==='user'&&x.role==='writer';}).length!==1)receiptFail_();
+ p.filter(function(x){return x.type==='user'&&x.role==='writer';}).length!==1)receiptFail_('ACL_ROLE');
  return JSON.stringify(p.map(function(x){return [x.id,x.type,x.role,x.allowFileDiscovery===true];}).sort(function(a,b){return a[0].localeCompare(b[0]);}));
 }
+// Compare principals separately from ownership. My Drive allows a child
+// folder or new file to be owned by the other already-authorized account.
+// Every resource still requires exactly one owner, one writer and one
+// non-discoverable anyone-reader, with no extra principal.
+function receiptAclPrincipals_(acl){return JSON.stringify(JSON.parse(acl).map(function(x){return [x[0],x[1]];}));}
 function receiptFolder_(p,initialize){
  var f=receiptJson_('drive/v3/files/'+ZS_STAGE_RECEIPT_FOLDER_+'?fields=id,mimeType,parents,trashed,capabilities(canAddChildren)');
  if(f.id!==ZS_STAGE_RECEIPT_FOLDER_||f.mimeType!=='application/vnd.google-apps.folder'||f.trashed!==false||JSON.stringify(f.parents)!==JSON.stringify([ZS_STAGE_RECEIPT_PARENT_])||f.capabilities?.canAddChildren!==true)receiptFail_();
  var parent=receiptJson_('drive/v3/files/'+ZS_STAGE_RECEIPT_PARENT_+'?fields=id,mimeType,trashed');
  if(parent.id!==ZS_STAGE_RECEIPT_PARENT_||parent.mimeType!=='application/vnd.google-apps.folder'||parent.trashed!==false)receiptFail_();
  var a=receiptAcl_(ZS_STAGE_RECEIPT_FOLDER_),b=receiptAcl_(ZS_STAGE_RECEIPT_PARENT_);
- if(a!==b)receiptFail_();
- var fingerprint=receiptSha_(Utilities.newBlob(a).getBytes()),old=p.getProperty('ZS_RECEIPT_ACL_SHA256');
+ if(receiptAclPrincipals_(a)!==receiptAclPrincipals_(b))receiptFail_('ACL_PRINCIPALS');
+ // Pin both full role assignments independently; no silent re-baselining.
+ var fingerprint=receiptSha_(Utilities.newBlob(JSON.stringify([b,a])).getBytes()),old=p.getProperty('ZS_RECEIPT_ACL_SHA256');
  if(initialize&&old===null)p.setProperty('ZS_RECEIPT_ACL_SHA256',fingerprint);
- else if(!receiptSame_(old,fingerprint))receiptFail_();
- return {acl:a,fingerprint:fingerprint};
+ else if(!receiptSame_(old,fingerprint))receiptFail_('ACL_CHANGED');
+ return {acl:a,principals:receiptAclPrincipals_(a),fingerprint:fingerprint};
 }
 // Run once as owner after the isolated project is created. This is not an HTTP
 // route and cannot change any Drive file or sharing setting.
@@ -53,6 +59,7 @@ function authorizeNativeReceiptStage(){
   var old=p.getProperty('ZS_RECEIPT_STAGE');
   if(old!==null&&old!=='native-stage-receipt-v1')receiptFail_();
   receiptFolder_(p,true);p.setProperty('ZS_RECEIPT_STAGE','native-stage-receipt-v1');
+  console.log('Receipt storage permission and folder verified');
   return 'Receipt storage permission and folder verified';
  }finally{lock.releaseLock();}
 }
@@ -88,10 +95,12 @@ function receiptFind_(marker){
 function receiptRead_(p,marker,id){
  if(!receiptHexOk_(marker)||!receiptId_(id))receiptFail_();
  var a=receiptFolder_(p,false),m=receiptJson_('drive/v3/files/'+id+'?fields=id,name,mimeType,size,parents,trashed,appProperties');
- if(m.id!==id||m.trashed!==false||JSON.stringify(m.parents)!==JSON.stringify([ZS_STAGE_RECEIPT_FOLDER_])||m.appProperties?.zs_receipt_marker!==marker||!/^\d{1,7}$/.test(m.size||'')||Number(m.size)>1500000||receiptAcl_(id)!==a.acl)receiptFail_();
+ if(m.id!==id||m.trashed!==false||JSON.stringify(m.parents)!==JSON.stringify([ZS_STAGE_RECEIPT_FOLDER_])||m.appProperties?.zs_receipt_marker!==marker||!/^\d{1,7}$/.test(m.size||'')||Number(m.size)>1500000 )receiptFail_('FILE_METADATA');
+ var fileAcl=receiptAcl_(id);
+ if(receiptAclPrincipals_(fileAcl)!==a.principals)receiptFail_('FILE_ACL_PRINCIPALS');
  var bytes=receiptDrive_('drive/v3/files/'+id+'?alt=media').getContent(),base64=Utilities.base64Encode(bytes);
  var result={fileId:id,marker:marker,folderVerified:true,fileName:m.name,mimeType:m.mimeType,base64:base64};
- var v=receiptMeta_(result);if(v.size!==Number(m.size)||receiptAcl_(id)!==a.acl||receiptFolder_(p,false).fingerprint!==a.fingerprint)receiptFail_();
+ var v=receiptMeta_(result);if(v.size!==Number(m.size)||receiptAcl_(id)!==fileAcl||receiptFolder_(p,false).fingerprint!==a.fingerprint)receiptFail_('FILE_OR_FOLDER_CHANGED');
  return result;
 }
 function receiptCreate_(p,v,at){
