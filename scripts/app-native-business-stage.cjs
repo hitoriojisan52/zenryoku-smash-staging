@@ -34,7 +34,7 @@ function manual(env,mode){
  if(env.GITHUB_REPOSITORY!=='hitoriojisan52/zenryoku-smash-staging'||
     env.GITHUB_REF!=='refs/heads/main'||env.GITHUB_RUN_ATTEMPT!=='1'||
     !((env.GITHUB_EVENT_NAME==='workflow_dispatch'&&['update-auth','inspect','enable-setup'].includes(mode))||
-      (env.GITHUB_EVENT_NAME==='push'&&(mode==='update-auth'||(mode==='advance-setup'&&env.ZS_APP_STAGE_SETUP_ACTIVATION==='20261124-approved')))))stop('MANUAL_MAIN_ONLY');
+      (env.GITHUB_EVENT_NAME==='push'&&(mode==='update-auth'||(mode==='advance-setup'&&env.ZS_APP_STAGE_SETUP_ACTIVATION==='20261124-approved')||(mode==='provision-test'&&env.ZS_APP_STAGE_SETUP_ACTIVATION==='20261124-test-auto-approved')))))stop('MANUAL_MAIN_ONLY');
 }
 const prefix='/workers/scripts/'+NAME;
 const root=c=>'https://api.cloudflare.com/client/v4/accounts/'+c.account;
@@ -234,14 +234,24 @@ async function inspectPublicAuth(c,fetcher=fetch,setupMode=false){
  const callbackRevision=page.body.includes('name="zs-auth-revision" content="callback-v2"');
  const identityPreparation=page.body.includes('name="zs-setup-preparation" content="identity-v1"');
  const setupReady=setup.http===200&&!setup.redirected&&setup.type.includes('text/html')&&setup.body.includes('初期管理者登録')&&setupStatus.http===401&&classify(setupStatus)==='unauthorized'&&[setupAdmin,opening].every(x=>x.http===405&&classify(x)==='method_not_allowed');
+ const provisioningRevision=page.body.includes('name="zs-stage-provision" content="deployment-v1"');
  const approvalPreparation=page.body.includes('name="zs-setup-approval" content="approval-v1"');
- const result={fallbackPresent,callbackRevision,identityPreparation,approvalPreparation,trackingRedirect,setupClosed,setupReady,pageHttp:page.http,pageState:pageOk?'HTML_OK':classify(page),sessionHttp:session.http,sessionState:classify(session),blockedHttp:blocked.http,blockedState:classify(blocked),ok:pageOk&&sessionOk&&blockedOk&&(setupMode?setupReady:setupClosed)};
+ const result={fallbackPresent,callbackRevision,identityPreparation,approvalPreparation,provisioningRevision,trackingRedirect,setupClosed,setupReady,pageHttp:page.http,pageState:pageOk?'HTML_OK':classify(page),sessionHttp:session.http,sessionState:classify(session),blockedHttp:blocked.http,blockedState:classify(blocked),ok:pageOk&&sessionOk&&blockedOk&&(setupMode?setupReady:setupClosed)};
  return result;
+}
+
+
+async function provisionTest(c,fetcher=fetch){
+ const ts=String(Math.floor(Date.now()/1000)),key=crypto.createHmac('sha256',c.seed).update('zs-app-stage-audit-v1').digest('hex');
+ const proof=crypto.createHmac('sha256',key).update('zs-stage-provision-test-v1:'+c.origin+':'+ts).digest('hex');
+ let res,body;
+ try{res=await fetcher(c.origin+'/d1-app/v1/internal/provision-test',{method:'POST',redirect:'manual',cache:'no-store',headers:{'x-zs-provision-time':ts,'x-zs-provision-proof':proof},signal:AbortSignal.timeout(30000)});body=await res.json();}catch{stop('PROVISION_RESULT_UNKNOWN');}
+ if(res.status!==201||res.redirected||body?.ok!==true||body.state!=='ready')stop('PROVISION_REJECTED_OR_UNKNOWN');
 }
 
 async function main(){
  const mode=process.argv[2];manual(process.env,mode);const c=readConfig(process.env);
- const approval=['enable-setup','advance-setup'].includes(mode)?parseSetupApproval(process.env.ZS_APP_STAGE_SETUP_APPROVAL):null;
+ const approval=['enable-setup','advance-setup','provision-test'].includes(mode)?parseSetupApproval(process.env.ZS_APP_STAGE_SETUP_APPROVAL):null;
  await proveDb(c);
  const surface=await proveWorker(c,{fresh:mode==='deploy'});
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'zs-app-business-'));
@@ -265,6 +275,33 @@ async function main(){
    await proveWorker(c,{fresh:true});
    await upload(c,bundle);
    console.log('ZS_APP_STAGE_UPLOAD_ACK: dedicated Worker only');
+  }
+  if(mode==='provision-test'){
+   assertBindings(c,surface,approval);
+   const before=verifySchema(c,conf,{setupState:true});
+   console.log('ZS_APP_STAGE_PROVISION_BEFORE: '+before);
+   if(before==='admin_ready')stop('PARTIAL_SETUP_READ_ONLY_REVIEW');
+   if(before==='uninitialized'){
+    const out=path.join(dir,'bundle');cli(c,c.workerToken,['deploy','--dry-run','--config',conf,'--outdir',out]);
+    const modules=fs.readdirSync(out,{withFileTypes:true}).filter(x=>/\.(m?js)$/.test(x.name));
+    if(modules.length!==1||!modules[0].isFile())stop('BUNDLE_NOT_SINGLE_MODULE');
+    await proveDb(c);assertBindings(c,await proveWorker(c,{fresh:false}),approval);
+    if(verifySchema(c,conf,{setupState:true})!=='uninitialized')stop('PROVISION_STATE_CHANGED');
+    await upload(c,fs.readFileSync(path.join(out,modules[0].name),'utf8'),fetch,{preserve:true});
+    let visible=false;
+    for(let i=0;i<6;i++){if(i)await new Promise(resolve=>setTimeout(resolve,5000));const v=await inspectPublicAuth(c);if(v.ok&&v.provisioningRevision){visible=true;break;}}
+    if(!visible)stop('PROVISION_CODE_NOT_VISIBLE');
+    // One request, never retry after an ambiguous result.
+    await provisionTest(c);
+   }
+   assertBindings(c,await proveWorker(c,{fresh:false}),approval);
+   const after=verifySchema(c,conf,{setupState:true});
+   if(after!=='ready')stop('PROVISION_NOT_READY');
+   const witness=await inspectPublicAuth(c);if(!witness.ok||!witness.provisioningRevision)stop('PROVISION_PUBLIC_WITNESS_FAILED');
+   const closed=await fetch(c.origin+'/d1-app/v1/internal/provision-test',{method:'GET',redirect:'manual',signal:AbortSignal.timeout(10000)});
+   if(closed.status!==404||closed.redirected)stop('PROVISION_ROUTE_NOT_CLOSED');
+   console.log('ZS_APP_STAGE_PROVISION_READY: one approved admin, one fictional opening, two matching audits, other business tables empty, manual setup closed');
+   return;
   }
   // The automatic transition can upload only from the original empty auth-only stage.
   // If the setup binding already exists, only inspect; never retry a setup upload.
@@ -304,4 +341,4 @@ if(require.main===module)main().catch(e=>{
  console.error(typeof e?.message==='string'&&e.message.startsWith('ZS_APP_STAGE_NO_GO_')?e.message:'ZS_APP_STAGE_NO_GO_UNCLASSIFIED');
  process.exitCode=1;
 });
-module.exports={readConfig,manual,expectedSchema,schemaText,metadata,setupWitnessSql,classifySetupWitness,parseSetupApproval,setupBindings,assertBindings,proveDb,proveWorker,upload,health,inspectPublicAuth,updateMetadata,NAME,DBNAME};
+module.exports={readConfig,manual,expectedSchema,schemaText,metadata,provisionTest,setupWitnessSql,classifySetupWitness,parseSetupApproval,setupBindings,assertBindings,proveDb,proveWorker,upload,health,inspectPublicAuth,updateMetadata,NAME,DBNAME};

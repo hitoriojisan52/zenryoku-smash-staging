@@ -4,7 +4,7 @@ const fs=require('node:fs');
 const path=require('node:path');
 const {DatabaseSync}=require('node:sqlite');
 (async()=>{
- const {handleAppNativeBff:handle,handleAppNativeWorker:worker}=await import('../d1-staging/app-native/auth-bff.mjs');
+ const {handleAppNativeBff:handle,handleAppNativeWorker:worker,provisionApprovedStage}=await import('../d1-staging/app-native/auth-bff.mjs');
  let sql=new DatabaseSync(':memory:');sql.exec('PRAGMA foreign_keys=ON');
  const root=path.resolve(__dirname,'..');
  const loadSchema=()=>{for(const p of ['d1-staging/migrations/0002_business_skeleton.sql','d1-staging/phase38/app-native-candidate.sql',
@@ -247,6 +247,21 @@ const {DatabaseSync}=require('node:sqlite');
  assert.equal((await worker(new Request(origin+'/d1-app/setup/'),{...setupEnv,ZS_APP_STAGE_AUTH_ONLY:'true'})).status,404);
  assert.equal((await worker(new Request(origin+'/d1-app/setup/'),env)).status,404);
  sql.close();
+ sql=new DatabaseSync(':memory:');sql.exec('PRAGMA foreign_keys=ON');loadSchema();subject=sub;now=new Date('2026-11-24T03:00:00Z');await login();
+ now=new Date(now.getTime()+901000); // no live browser session is used for deployment provisioning
+ const pe={...setupEnv,ZS_APP_STAGE_SETUP_ONLY:'true',APP_NATIVE_BUSINESS_ENABLED:'false'};
+ const ts=String(Math.floor(now.getTime()/1000)),sig=require('node:crypto').createHmac('sha256',env.APP_NATIVE_AUDIT_HMAC_KEY).update('zs-stage-provision-test-v1:'+origin+':'+ts).digest('hex');
+ const preq=(proof=sig,body)=>new Request(origin+P+'internal/provision-test',{method:'POST',headers:{'x-zs-provision-time':ts,'x-zs-provision-proof':proof},...(body===undefined?{}:{body})});
+ const provision=(request,e=pe)=>provisionApprovedStage(request,e,{clock:()=>now});
+ assert.equal((await provision(preq('0'.repeat(64)))).status,403);
+ assert.equal((await provision(preq(sig,'{}'))).status,403);
+ assert.equal((await provision(preq(),{...pe,PHASE39_BOOTSTRAP_SUB_SHA256:'0'.repeat(64)})).status,403);
+ assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM members').get().n,0);
+ const seeded=await provision(preq());assert.equal(seeded.status,201);assert.deepEqual(await seeded.json(),{ok:true,state:'ready'});
+ assert.equal(sql.prepare('SELECT line_user_id FROM members').get().line_user_id,sub);
+ assert.equal(sql.prepare('SELECT balance_yen FROM ledger_rows').get().balance_yen,1000);
+ assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM operation_audit').get().n,2);
+ assert.equal((await provision(preq())).status,409);sql.close();
  console.log('Native initial setup authenticated HTTP -> SQLite admin/opening + audit recovery, explicit zero, default-off and identity preparation PASS');
  console.log('App-native real HTTP boundary: official LINE request contract (mock provider), native SQL session CAS and schedule add/confirm/read/revoke PASS (SQLite only)');
 })().catch(e=>{console.error(e);process.exitCode=1;});
