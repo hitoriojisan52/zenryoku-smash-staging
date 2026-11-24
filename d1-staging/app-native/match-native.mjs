@@ -209,3 +209,52 @@ export async function readMatchGuest({db,body:b,now}={}){
   state:state?state.sessionState:'not_created',currentRound:state?state.currentRound:0,
   rounds:state?Core.visible(state).map(r=>({roundNumber:r.roundNumber,state:r.state,courts:r.courts.map(c=>({courtNumber:c.courtNumber,teamA:team(c.teamA),teamB:team(c.teamB)}))})):[]});
 }
+
+/** Read-only administrator preview for native match deletion archives.
+ * Historical archives stay immutable by application contract. No restore or
+ * guest-token reactivation is performed by this endpoint. */
+const archiveAuth=(db,sub,m)=>guard(db,"EXISTS(SELECT 1 FROM members WHERE member_id=? AND line_user_id=? AND active=1 AND is_admin=1) AND EXISTS(SELECT 1 FROM app_setup_state WHERE singleton_key='app' AND state='ready' AND generation>=2)",m.member_id,sub);
+const archiveListSql="SELECT o.operation_id,o.actor_member_id,o.target_id,o.timestamp_raw,o.result_json,p.practice_date,p.place,p.enabled,CASE WHEN EXISTS(SELECT 1 FROM match_sessions s WHERE s.practice_id=o.target_id) THEN 1 ELSE 0 END AS has_session FROM operation_audit o LEFT JOIN practices p ON p.practice_id=o.target_id WHERE o.operation='match.change' AND json_extract(o.result_json,'$.response.action')='delete' AND o.operation_id>? ORDER BY o.operation_id LIMIT 6";
+const archiveChunksSql="SELECT * FROM match_delete_archive_chunks WHERE operation_id=? ORDER BY chunk_index";
+async function checkDeletedMatch(db,r,archiveRows){
+ if(!opOk(r.operation_id)||!idOk(r.target_id)||!personOk(r.actor_member_id)||!Number.isFinite(Date.parse(r.timestamp_raw)))fail('conflict');
+ let v;try{v=JSON.parse(r.result_json);}catch{fail('conflict');}
+ const x=v?.response,id=r.target_id;
+ if(!/^[a-f0-9]{64}$/.test(v?.requestHash||'')||x?.operationId!==r.operation_id||x.practiceId!==id||x.action!=='delete'||x.sessionVersion!==0||x.settingsVersion!==0||x.revisionId!==null||!/^[a-f0-9]{64}$/.test(x.archiveSha||''))fail('conflict');
+ if(!Array.isArray(archiveRows)||!archiveRows.length||archiveRows.length>48||archiveRows.some((c,i)=>c.operation_id!==r.operation_id||c.practice_id!==id||c.archived_by_member_id!==r.actor_member_id||c.archived_at_raw!==r.timestamp_raw||c.status!=='completed'||c.chunk_index!==i+1||c.chunk_count!==archiveRows.length||typeof c.snapshot_chunk!=='string'))fail('conflict');
+ const raw=archiveRows.map(c=>c.snapshot_chunk).join('');if(bytes(raw)>MAX||await sha(raw)!==x.archiveSha)fail('conflict');
+ let p;try{p=JSON.parse(raw);}catch{fail('conflict');}
+ if(p?.schema!==1||p.practiceId!==id||!ver(p.sessionVersion)||!ver(p.settingsVersion)||!p.targets||!Array.isArray(p.links))fail('conflict');
+ const {match_sessions:s,match_revision_chunks:chunks,match_operation_audit:history}=p.targets;
+ if(!Array.isArray(s)||s.length!==1||!Array.isArray(chunks)||!Array.isArray(history)||s[0].practice_id!==id||s[0].session_version!==p.sessionVersion||s[0].settings_version!==p.settingsVersion||!chunks.length||!history.length||history.length>500||p.links.length>500)fail('conflict');
+ const groups=new Map(),auditIds=new Set(),linkIds=new Set();
+ for(const a of history){if(a.practice_id!==id||!opOk(a.operation_id)||auditIds.has(a.operation_id)||!personOk(a.actor_member_id)||!Number.isFinite(Date.parse(a.created_at_raw)))fail('conflict');auditIds.add(a.operation_id);}
+ for(const c of chunks){if(c.practice_id!==id||!personOk(c.revision_id)||!auditIds.has(c.operation_id))fail('conflict');const g=groups.get(c.revision_id)||[];g.push(c);groups.set(c.revision_id,g);}
+ if(!groups.has(s[0].active_revision_id)||groups.size!==history.length)fail('conflict');
+ for(const [rid,g] of groups){
+  let state;try{state=JSON.parse(g.map(c=>c.state_json_chunk).join(''));}catch{fail('conflict');}
+  await revision(g,{active_revision_id:rid,session_version:state.sessionVersion,settings_version:state.settingsVersion},id);
+  const a=history.find(a=>a.operation_id===g[0].operation_id);let details;try{details=JSON.parse(a.details);}catch{fail('conflict');}
+  if(a.session_version!==state.sessionVersion||details?.revisionId!==rid||details.sha256!==g[0].sha256||details.settingsVersion!==state.settingsVersion)fail('conflict');
+  const witness=await appNativeLookupOperation(db,a.operation_id);let wr;try{wr=JSON.parse(witness.result_json);}catch{fail('conflict');}
+  if(witness.operation!=='match.change'||witness.actor_member_id!==a.actor_member_id||witness.target_id!==id||witness.timestamp_raw!==a.created_at_raw||!/^[a-f0-9]{64}$/.test(wr?.requestHash||'')||wr.response?.operationId!==a.operation_id||wr.response.practiceId!==id||wr.response.action!==a.action||wr.response.revisionId!==rid||wr.response.sessionVersion!==state.sessionVersion||wr.response.settingsVersion!==state.settingsVersion)fail('conflict');
+ }
+ await revision(groups.get(s[0].active_revision_id),s[0],id);
+ for(const l of p.links){if(l.practice_id!==id||!/^[a-f0-9]{64}$/.test(l.token_hash)||linkIds.has(l.token_hash)||!Number.isFinite(Date.parse(l.expires_at_raw)))fail('conflict');linkIds.add(l.token_hash);}
+ return {snapshot:p,raw,record:{deletedAt:r.timestamp_raw,date:r.practice_date??null,place:r.place??null,sessionVersion:p.sessionVersion,settingsVersion:p.settingsVersion,revisionCount:groups.size,operationCount:history.length,linkCount:p.links.length,verified:true,availability:r.enabled!==1?'practice_unavailable':r.has_session?'active_match_exists':'review_only'}};
+}
+export async function listDeletedMatchArchives({db,verifiedLineSubject:sub,body:b}={}){
+ exact(b,['after']);if(b.after!==null&&!opOk(b.after))fail('invalid_input');
+ const member=await actor(db,sub);if(member.is_admin!==1)fail('forbidden');
+ const [_,rows]=await batch(db,[archiveAuth(db,sub,member),q(db,archiveListSql,b.after??'')]);
+ const records=[],witnesses=[];
+ for(const r of rows.slice(0,5)){
+  const v=await batch(db,[archiveAuth(db,sub,member),q(db,archiveChunksSql,r.operation_id)]);
+  const checked=await checkDeletedMatch(db,r,v[1]);
+  records.push(checked.record);witnesses.push({r,raw:JSON.stringify(v[1])});
+ }
+ // Ensure the projection is still current after validating every revision.
+ const result=await batch(db,[archiveAuth(db,sub,member),q(db,archiveListSql,b.after??''),...witnesses.map(x=>q(db,archiveChunksSql,x.r.operation_id))]);
+ if(JSON.stringify(result[1])!==JSON.stringify(rows)||witnesses.some((x,i)=>JSON.stringify(result[i+2])!==x.raw))fail('conflict');
+ return done({readOnly:true,records,next:rows.length>5?rows[4].operation_id:null});
+}

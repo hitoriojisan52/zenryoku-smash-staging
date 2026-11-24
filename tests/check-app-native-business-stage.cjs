@@ -113,7 +113,7 @@ const d=require('../scripts/app-native-business-stage.cjs');
  const nativeReceiptEdits=[...receiptUiEdits,...navigationUiEdits];
  assert.match(assets['live.js'],/S.actor\?\.receiptAvailable/);assert.match(assets['live.js'],/収支・領収書を再登録せず更新で確認/);
  let priorLive=assets['live.js'];for(const [from,to] of [...nativeReceiptEdits].reverse()){assert.ok(priorLive.includes(to));priorLive=priorLive.replace(to,from);}
- assert.equal(priorLive.replace("\n window.SMD1ArchiveReview?.setup(S.actor);\n window.SMD1ReceiptReview?.setup(S.actor);","").replace("notice.textContent=S.actor.guestShareAvailable?'D1移行中：集金・会計・対戦表・閲覧QRが利用できます。領収書は未接続です。':'D1移行中：集金・会計・対戦表が利用できます。領収書・閲覧QRは未接続です。';","notice.textContent='D1移行中：集金・会計・対戦表が利用できます。領収書・閲覧QR等は未接続です。';"),originalLive);
+ assert.equal(priorLive.replace("\n window.SMD1ArchiveReview?.setup(S.actor);\n window.SMD1ReceiptReview?.setup(S.actor);\n window.SMD1MatchArchive?.setup(S.actor);","").replace("notice.textContent=S.actor.guestShareAvailable?'D1移行中：集金・会計・対戦表・閲覧QRが利用できます。領収書は未接続です。':'D1移行中：集金・会計・対戦表が利用できます。領収書・閲覧QRは未接続です。';","notice.textContent='D1移行中：集金・会計・対戦表が利用できます。領収書・閲覧QR等は未接続です。';"),originalLive);
  assert.doesNotMatch(originalLive,/SMD1ArchiveReview/);
  // Exercise the actual generated home-control sync and event bindings.
  {
@@ -139,20 +139,22 @@ const d=require('../scripts/app-native-business-stage.cjs');
   console.log('Native home receipt picker, target version and view controls: PASS');
  }
 
+ assert.match(assets['live.html'],/id="d1MatchArchiveOpen"/);assert.match(assets['d1-match-archive.js'],/SMD1MatchArchive/);
  assert.match(assets['live.html'],/id="d1ReceiptReviewOpen"/);assert.match(assets['d1-receipt-review.js'],/SMD1ReceiptReview/);
  assert.match(assets['guest.html'],/guestRounds/);assert.doesNotMatch(assets['guest.html'],/workers\.dev/);assert.match(assets['guest.js'],/\/d1-app\/v1\/match\/guest/);assert.match(assets['guest.js'],/credentials:'omit'/);
  assert.equal((await handleBusinessStage(req('/d1-app/guest.html'),setupEnv,{legacyAssets:assets})).status,404);
- // Native manager boot restores the optional link to the standalone
- // registration page (not a privileged registration/approval shortcut).
+ // Run the generated setupRegistration_ and complete bootD1Standard_,
+ // not a hand-extracted event handler. The event must actually be installed.
  {
-  const vm=require('node:vm'),nodes=new Map(),location={href:''},S={actor:{role:'admin',participationAvailable:true,memberManagementAvailable:true,collectionAvailable:false}};
-  const $=id=>{if(!nodes.has(id))nodes.set(id,{disabled:true,hidden:false,style:{},addEventListener(k,fn){this[k]=fn;}});return nodes.get(id);};
-  const src=assets['live.js'],anchor=" $('stageRegistrationOpen').addEventListener('click'";
-  const link=src.slice(src.indexOf(anchor),src.indexOf('\n',src.indexOf(anchor)));
-  const bootLine=src.split('\n').find(x=>x.includes("if(participation){for(const id of ['managePeople'"));
-  const ctx=vm.createContext({$,S,location,participation:true,admin:true});
-  vm.runInContext(link+'\n'+bootLine,ctx);
+  const vm=require('node:vm'),nodes=new Map(),location={href:''},S={};
+  const $=id=>{if(!nodes.has(id))nodes.set(id,{disabled:true,hidden:false,style:{},textContent:'',addEventListener(k,fn){this[k]=fn;},append(){}});return nodes.get(id);};
+  const src=assets['live.js'],slice=(start,end)=>src.slice(src.indexOf(start),src.indexOf(end));
+  const actor={role:'admin',participationAvailable:true,memberManagementAvailable:true,collectionAvailable:false};
+  const ctx=vm.createContext({$,S,location,document:{querySelectorAll:()=>[...nodes.values()],createElement:()=>({})},window:{SMStageUX:{isBusy:()=>false}},call:async()=>actor,refreshRegistration_:()=>{},close:()=>{},registrationPending:false});
+  vm.runInContext(slice('function setupRegistration_(){','async function boot(){')+'\n'+slice('async function bootD1Standard_(){','function showHomeReadError_('),ctx);
+  await vm.runInContext('bootD1Standard_()',ctx);
   assert.equal($('stageRegistrationOpen').disabled,false);
+  assert.equal(typeof $('stageRegistrationOpen').click,'function');
   $('stageRegistrationOpen').click();assert.equal(location.href,'/d1-app/liff/registration.html');
   location.href='';S.actor.participationAvailable=false;$('stageRegistrationOpen').click();assert.equal(location.href,'');
   S.actor.participationAvailable=true;S.actor.role='member';$('stageRegistrationOpen').click();assert.equal(location.href,'');
