@@ -153,3 +153,10 @@ Cloudflareの [workers-sdk #16531](https://github.com/cloudflare/workers-sdk/pul
 - [Cloudflare Workers SDK #16390](https://github.com/cloudflare/workers-sdk/issues/16390) のような指定Worker Tokenの問題やCloudflare API 10013は類似事例であり、#13の実原因は**未確定**。D1を初期化しない。強いアカウント全Worker権限をデフォルトで要求しない。
 
 **次のユーザー操作**：本変更PRのmain統合とオフラインCI成功を確認した後、[専用GitHub Actions](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/workflows/d1-app-native-integration.yml)でBranch `main`、mode `diagnose`を一度だけ手動実行。結果の状態に合わせてGitHub側に復旧案を作成する。再び`resume`を押すことは禁止。
+
+
+## 2026/11/24 最新：実診断 #15 → Worker限定直接アップロード
+
+**2026/11/24 最新（PR #528統合後の実診断 #15）**：[Actions #15](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45293356511) は `ZS_NATIVE_POSTFAIL_DIAG_PASS`、新D1必要6表・Guard1・Trigger3・業務行0、Worker Binding ZERO、public_health NOT_NATIVE_HEALTH、local bundle PASS、書込なし。Wrangler経由の旧deploy/resumeは退役。D1 SQLを再適用せず、専用Worker限定の公式Script Upload APIへ切替える（1回のPUTにD1/架空フラグ/2 Secretsを含める）。現在はコードとCIの確認段階。main統合・CI成功確認後のみ新mode `recover` を手動1回実施し、`ZS_NATIVE_DIRECT_RECOVERY_PASS` を確認。`probe` は復旧確認後に限定。失敗・結果不明時は再実行せず読取診断。既存環境・47 GAS_ONLY・本番不変更。
+
+公式仕様：[Script Upload API](https://developers.cloudflare.com/api/resources/workers/subresources/scripts/methods/update/)、[multipart metadata](https://developers.cloudflare.com/workers/configuration/multipart-upload-metadata/)。専用Workerの固定URLへの1回のPUTのみ。事前にD1 UUID・6表・guard・trigger・業務行とsetup stateが空、Worker binding/secret/cron/routes/domainsの空を再照合。ローカルbundleのみWranglerを使用。配備後に設定の4 bindings、2 secret名とpublic healthをGETで照合する。Tokenや変数を変更しない。過去の `preflight/deploy/resume` は現行workflowから除外しrunnerも拒否、Re-runは禁止。手動 `recover` 成功を確認するまで `probe` 不可。probeもDB非空なら事前停止し再送を防止。

@@ -230,5 +230,57 @@ const path=require('node:path');
  assert.match(wf,/if: github.event_name == 'workflow_dispatch'/);
  assert.doesNotMatch(wf,/^\s*push:/m);
  assert.ok(!wf.includes('D1_STAGE_API_TOKEN'));
+
+ // Direct upload contract: one scoped PUT with all four bindings; no retry.
+ const direct=require('../scripts/d1-app-native-integration-runner.cjs');
+ const account='a'.repeat(32),probeKey='z'.repeat(43),workerKey='fake-worker-token';
+ const metadata=direct.directUploadMetadata(id,probeKey);
+ assert.equal(metadata.main_module,'worker.mjs');
+ assert.deepEqual(metadata.bindings.map(x=>[x.name,x.type]),[
+  ['APP_NATIVE_DB','d1'],['ZS_APP_NATIVE_SYNTHETIC_ONLY','plain_text'],
+  ['ZS_APP_NATIVE_PROBE_TOKEN','secret_text'],['ZS_APP_NATIVE_AUDIT_HMAC_KEY','secret_text']]);
+ assert.equal(metadata.bindings[0].id,id);
+ assert.equal(metadata.bindings[1].text,'true');
+ assert.equal(metadata.bindings[2].text,probeKey);
+ assert.match(metadata.bindings[3].text,/^[a-f0-9]{64}$/);
+ assert.throws(()=>direct.directUploadMetadata('bad',probeKey),/DIRECT_UPLOAD_CONFIG/);
+ let uploads=0;
+ await direct.uploadDedicatedBundle(account,id,workerKey,probeKey,'export default {}',{
+  fetcher:async(url,opts)=>{
+   uploads++;
+   assert.equal(url,'https://api.cloudflare.com/client/v4/accounts/'+account+
+    '/workers/scripts/'+workerName);
+   assert.equal(opts.method,'PUT');
+   assert.equal(opts.redirect,'manual');
+   assert.equal(opts.headers.authorization,'Bearer '+workerKey);
+   assert.deepEqual(JSON.parse(await opts.body.get('metadata').text()),metadata);
+   assert.equal(opts.body.get('worker.mjs').type,'application/javascript+module');
+   assert.equal(await opts.body.get('worker.mjs').text(),'export default {}');
+   return new Response(JSON.stringify({success:true,result:{id:workerName}}),{status:200});
+  }});
+ assert.equal(uploads,1);
+ let unknown=0;
+ await assert.rejects(direct.uploadDedicatedBundle(account,id,workerKey,probeKey,'export default {}',{
+  fetcher:async()=>{unknown++;throw Error('synthetic timeout');}}),/DIRECT_UPLOAD_RESULT_UNKNOWN/);
+ assert.equal(unknown,1,'unknown remote upload is never retried');
+ const recovered=metadata.bindings.map(x=>x.type==='secret_text'?{name:x.name,type:x.type}:x);
+ direct.assertRecoveredBindings({bindings:recovered},id);
+ assert.throws(()=>direct.assertRecoveredBindings({bindings:recovered.slice(0,3)},id),/RECOVERY_BINDINGS_NOT_VERIFIABLE/);
+ assert.throws(()=>direct.assertRecoveredBindings({bindings:[{...recovered[0],id:'wrong'},...recovered.slice(1)]},id),/RECOVERY_BINDINGS_NOT_VERIFIABLE/);
+ direct.assertRecoveredSecrets(recovered.filter(x=>x.type==='secret_text'));
+ assert.throws(()=>direct.assertRecoveredSecrets([{name:'other'}]),/RECOVERY_SECRETS_NOT_VERIFIABLE/);
+ const recovery=runner.slice(runner.indexOf('async function recoverWorkerDirect('),runner.indexOf('async function main(){'));
+ assert.match(recovery,/await uploadDedicatedBundle/);
+ assert.match(recovery,/RECOVERY_WORKER_NOT_EMPTY/);
+ assert.match(recovery,/setupRows!==0/);
+ assert.match(recovery,/assertFreshWorkerSurface/);
+ assert.match(recovery,/assertRecoveredBindings/);
+ assert.match(recovery,/NO DB WRITES/);
+ assert.doesNotMatch(recovery,/d1','execute|--file|CREATE TABLE|DROP TABLE|INSERT INTO|DELETE FROM|UPDATE\s/);
+ assert.match(runner,/GITHUB_RUN_ATTEMPT!=='1'/);
+ assert.match(runner,/RETIRED_INITIAL_OR_WRANGLER_PATH/);
+ assert.match(runner,/PROBE_D1_NOT_PRISTINE_NO_REPLAY/);
+ assert.match(wf,/options: \[diagnose, recover, probe\]/);
+
  console.log('App-native integration synthetic-only HTTP, auth, marker and manual gate PASS (offline)');
 })().catch(e=>{console.error(e);process.exitCode=1;});
