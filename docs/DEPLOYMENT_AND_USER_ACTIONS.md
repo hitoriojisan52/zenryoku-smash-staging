@@ -14,6 +14,10 @@
 - ユーザーに`worker.js`や`コード.gs`を手作業でコピー／貼り付け／デプロイさせない。**GitHubから実行できない具体的な原因**（権限エラー、連携解除、Cloudflare Builds失敗、GitHub Secrets失効など）がある場合だけ、リンクと正確な手順を提示してユーザー操作を依頼する。
 - ChatGPTがCloudflareダッシュボードやGASのスクリプトプロパティを直接操作できるとは想定しない。GitHub更新成功と手動設定の完了は別物。
 
+## 0.1 Cloudflare API Token案内ルール（2026-11-24）
+
+**Token作成の正本導線（2026/11/24公式確認）**：[Account API Tokensを直接開く](https://dash.cloudflare.com/?to=%2F%3Aaccount%2Fapi-tokens) → 対象アカウント → Manage Account → Account API Tokens → Create Token。Worker用は Scope = Specified Workers → 対象Worker1件 → Editor。D1用は同じAccount API Tokens入口から Account / D1 / Edit。D1権限は対象アカウント範囲であり個別DB限定と誤説明しない。Worker用にプロフィール `/profile/api-tokens` のAccount policy画面へ誘導しない。新規作成時だけ案内し、既存の成功済みTokenは再発行・拡権しない。現行画面のラベルを公式資料と照合し、不明なUI項目は推測しない。[Worker個別権限公式](https://developers.cloudflare.com/workers/authorization/workers/)・[Account token公式](https://developers.cloudflare.com/fundamentals/api/get-started/account-owned-tokens/)・[D1 token公式](https://developers.cloudflare.com/d1/tutorials/import-to-d1-with-rest-api/)。
+
 ## 1. 設定・動作の現時点の基準（2026-11-19）
 
 | 対象 | 確認方法 | 状況 |
