@@ -22,7 +22,7 @@ export function messagingReady(env){
 }
 // A single read snapshot rechecks active membership; only attenders in enabled
 // current/future practices. Empty dates are retained, absent/pending excluded.
-const C_SQL="SELECT p.practice_date, a.participant_id, CASE WHEN a.category='visitor' THEN a.display_name ELSE COALESCE(m.display_name,a.display_name) END AS name, CASE WHEN a.category='visitor' THEN a.name_kana ELSE COALESCE(m.name_kana,a.name_kana) END AS kana, a.category,a.remark FROM members actor LEFT JOIN practices p ON p.enabled=1 AND p.practice_date>=? LEFT JOIN attendances a ON a.practice_id=p.practice_id AND a.attending=1 LEFT JOIN members m ON m.member_id=a.participant_id AND a.category<>'visitor' WHERE actor.line_user_id=? AND actor.active=1 ORDER BY p.practice_date,p.practice_id,a.participant_id LIMIT 2001";
+const C_SQL="SELECT p.practice_date, p.place, a.participant_id, CASE WHEN a.category='visitor' THEN a.display_name ELSE COALESCE(m.display_name,a.display_name) END AS name, CASE WHEN a.category='visitor' THEN a.name_kana ELSE COALESCE(m.name_kana,a.name_kana) END AS kana, a.category,a.remark FROM members actor LEFT JOIN practices p ON p.enabled=1 AND p.practice_date>=? LEFT JOIN attendances a ON a.practice_id=p.practice_id AND a.attending=1 LEFT JOIN members m ON m.member_id=a.participant_id AND a.category<>'visitor' WHERE actor.line_user_id=? AND actor.active=1 ORDER BY p.practice_date,p.practice_id,a.participant_id LIMIT 2001";
 export async function readLineParticipants(db,sub,now=new Date()){
  if(!SUBJECT.test(sub))throw Error('forbidden');
  const today=appNativeNowJst(now);
@@ -33,21 +33,22 @@ export async function readLineParticipants(db,sub,now=new Date()){
  for(const x of r.results){
   if(x.practice_date===null&&x.participant_id===null&&r.results.length===1)continue;
   if(!dateOk(x.practice_date)||x.practice_date<today)throw Error('unavailable');
-  const people=groups.get(x.practice_date)||[];groups.set(x.practice_date,people);
+  const place=clean(x.place,100);if(place===null)throw Error('unavailable');
+  const group=groups.get(x.practice_date)||{place,people:[]};if(group.place!==place)throw Error('unavailable');groups.set(x.practice_date,group);const people=group.people;
   if(x.participant_id===null)continue;
   const name=clean(x.name,100),kana=clean(x.kana,100),memo=clean(x.remark,1000);
   if(!name||kana===null||memo===null||!Object.hasOwn(categories,x.category)||typeof x.participant_id!=='string'||people.some(y=>y.id===x.participant_id))throw Error('unavailable');
   people.push({id:x.participant_id,name,kana,memo,category:x.category});
  }
- if(!groups.size)return '現在、参加受付中の練習日程はありません。';
- const lines=[];
- for(const [date,people] of groups){
-  if(lines.length)lines.push('');
-  lines.push(date.replace(/-/g,'/')+'（'+weekdays[new Date(date+'T00:00:00Z').getUTCDay()]+'）');
+ if(!groups.size)return '現在表示できる練習日程はありません。';
+ const lines=['【現在の参加予定一覧】'];
+ for(const [date,{place,people}] of groups){
+  lines.push('');
+  lines.push('■ '+date.replace(/-/g,'/')+'('+weekdays[new Date(date+'T00:00:00Z').getUTCDay()]+')'+(place?' @'+place:'')+'（計'+people.length+'名）');
   // Existing standard participant display order: category, kana, name.
   people.sort((a,b)=>Object.keys(categories).indexOf(a.category)-Object.keys(categories).indexOf(b.category)||(a.kana||a.name).localeCompare(b.kana||b.name,'ja')||a.name.localeCompare(b.name,'ja')||a.id.localeCompare(b.id));
-  if(!people.length)lines.push('参加者なし');
-  else for(const p of people)lines.push(p.name+(categories[p.category]?' ['+categories[p.category]+']':'')+(p.memo?' ※'+p.memo:''));
+  if(!people.length)lines.push('  まだ参加登録はありません');
+  else for(const p of people)lines.push('  ・'+p.name+(categories[p.category]?' ['+categories[p.category]+']':'')+(p.memo?' ※'+p.memo:''));
  }
  const text=lines.join('\n');if(!validText(text))throw Error('unavailable');return text;
 }
@@ -86,7 +87,7 @@ export async function handleLineWebhook(req,env,{fetchImpl=fetch,clock=()=>new D
  const now=clock();if(!(now instanceof Date)||!Number.isFinite(now.getTime()))return response(503);
  const used=new Set();let token;
  for(const e of data.events){
-  if(e?.type!=='message'||e.mode!=='active'||e.source?.type!=='user'||!SUBJECT.test(e.source.userId||'')||e.message?.type!=='text'||!['日程確認','参加者一覧'].includes(e.message.text)||e.deliveryContext?.isRedelivery===true||!Number.isSafeInteger(e.timestamp)||Math.abs(now.getTime()-e.timestamp)>120000||!(/^[A-Za-z0-9_-]{20,128}$/.test(e.replyToken||''))||used.has(e.replyToken))continue;
+  if(e?.type!=='message'||e.mode!=='active'||e.source?.type!=='user'||!SUBJECT.test(e.source.userId||'')||e.message?.type!=='text'||!['日程確認','参加者一覧','参加予定'].includes(e.message.text)||e.deliveryContext?.isRedelivery===true||!Number.isSafeInteger(e.timestamp)||Math.abs(now.getTime()-e.timestamp)>120000||!(/^[A-Za-z0-9_-]{20,128}$/.test(e.replyToken||''))||used.has(e.replyToken))continue;
   used.add(e.replyToken);
   if(!token){try{token=await issueMessagingToken(env.APP_NATIVE_MESSAGING_CHANNEL_ID,env.APP_NATIVE_MESSAGING_SECRET,fetchImpl);}catch{return response(503);}}
   let text;
