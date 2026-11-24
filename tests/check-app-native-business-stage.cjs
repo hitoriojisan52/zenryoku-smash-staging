@@ -14,7 +14,7 @@ const d=require('../scripts/app-native-business-stage.cjs');
   GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_RUN_ATTEMPT:'1'};
  d.manual(dispatch,'update-auth');d.manual(dispatch,'enable-setup');assert.throws(()=>d.manual(dispatch,'deploy'));assert.throws(()=>d.manual({...dispatch,GITHUB_RUN_ATTEMPT:'2'},'update-auth'));
  const push={...dispatch,GITHUB_EVENT_NAME:'push'};
- d.manual(push,'update-auth');d.manual({...push,ZS_APP_STAGE_SETUP_ACTIVATION:'20261124-test-auto-approved'},'provision-test');assert.throws(()=>d.manual(push,'provision-test'));d.manual({...push,ZS_APP_STAGE_SETUP_ACTIVATION:'20261124-approved'},'advance-setup');assert.throws(()=>d.manual(push,'advance-setup'));assert.throws(()=>d.manual({...push,GITHUB_RUN_ATTEMPT:'2',ZS_APP_STAGE_SETUP_ACTIVATION:'20261124-approved'},'advance-setup'));for(const mode of ['inspect','deploy','recover','enable-setup'])assert.throws(()=>d.manual(push,mode));
+ d.manual(push,'update-auth');d.manual({...push,ZS_APP_STAGE_SETUP_ACTIVATION:'20261124-schedule-test-approved'},'update-schedule');assert.throws(()=>d.manual(push,'update-schedule'));d.manual({...push,ZS_APP_STAGE_SETUP_ACTIVATION:'20261124-test-auto-approved'},'provision-test');assert.throws(()=>d.manual(push,'provision-test'));d.manual({...push,ZS_APP_STAGE_SETUP_ACTIVATION:'20261124-approved'},'advance-setup');assert.throws(()=>d.manual(push,'advance-setup'));assert.throws(()=>d.manual({...push,GITHUB_RUN_ATTEMPT:'2',ZS_APP_STAGE_SETUP_ACTIVATION:'20261124-approved'},'advance-setup'));for(const mode of ['inspect','deploy','recover','enable-setup'])assert.throws(()=>d.manual(push,mode));
  for(const rejected of [{GITHUB_EVENT_NAME:'pull_request'},{GITHUB_REF:'refs/heads/test'},{GITHUB_RUN_ATTEMPT:'2'},{GITHUB_REPOSITORY:'other/repo'}])assert.throws(()=>d.manual({...push,...rejected},'update-auth'));
  const db=new DatabaseSync(':memory:');db.exec('PRAGMA foreign_keys=ON');db.exec(d.schemaText());
  const expected=d.expectedSchema();
@@ -96,7 +96,7 @@ const d=require('../scripts/app-native-business-stage.cjs');
  assert.equal(configFailed.ok,false);assert.equal(configFailed.sessionState,'unavailable');
 
  const {handleBusinessStage}=await import('../d1-staging/app-native/business-stage-worker.mjs');
- const binding={prepare(q){return {bind(...v){return {async first(){return db.prepare(q).get(...v);}};}};}};
+ const binding={prepare(q){return {async first(){return db.prepare(q).get();},bind(...v){return {async first(){return db.prepare(q).get(...v);}};}};}};
  const e={APP_NATIVE_BFF_DB:binding,APP_NATIVE_BFF_ORIGIN:c.origin,APP_NATIVE_BFF_ENABLED:'true',APP_NATIVE_BUSINESS_ENABLED:'false',ZS_APP_STAGE_AUTH_ONLY:'true'};
  const req=p=>new Request(c.origin+p);
  const h=await handleBusinessStage(req('/d1-app/v1/health'),e);
@@ -104,8 +104,13 @@ const d=require('../scripts/app-native-business-stage.cjs');
  const setupEnv={...e,ZS_APP_STAGE_SETUP_ONLY:'true',APP_NATIVE_SETUP_ENABLED:'true',PHASE39_BOOTSTRAP_SUB_SHA256:approval.subjectHash,PHASE39_BOOTSTRAP_KEY:approval.authorization,APP_NATIVE_AUDIT_HMAC_KEY:'a'.repeat(64)};
  for(const p of ['/d1-app/setup/','/d1-app/v1/setup/status','/d1-app/v1/setup/admin','/d1-app/v1/setup/opening','/d1-app/v1/setup/lookup'])assert.equal((await handleBusinessStage(req(p),setupEnv)).status,404);
  assert.equal((await handleBusinessStage(req('/d1-app/v1/internal/provision-test'),setupEnv)).status,404);
+ const scheduleWitness=async(u,o)=>u.endsWith('/d1-app/')?new Response('<meta name="zs-stage-schedule" content="master-v1"><a href="/d1-app/schedule/">日程</a>'):u.endsWith('/d1-app/schedule/')?new Response(null,{status:303,headers:{location:'/d1-app/'}}):u.endsWith('/schedule/list')?Response.json({ok:false,error:'unauthorized'},{status:401}):Response.json({ok:false,error:'not_found'},{status:404});
+ assert.equal(await d.inspectSchedule(c,scheduleWitness),true);assert.equal(await d.inspectSchedule(c,async(u,o)=>u.endsWith('/schedule/list')?Response.json({ok:true}):scheduleWitness(u,o)),false);
  const setupHealth=await handleBusinessStage(req('/d1-app/v1/health'),setupEnv);assert.equal((await setupHealth.json()).service,'business-stage-setup-only');
- assert.equal((await handleBusinessStage(req('/d1-app/v1/schedule/add'),setupEnv)).status,404);
+ // The fixture has completed initial setup, but lacks auth config; only
+ // the explicit schedule allowlist reaches the BFF, not arbitrary routes.
+ assert.equal((await handleBusinessStage(req('/d1-app/v1/schedule/delete'),setupEnv)).status,404);
+ assert.equal((await handleBusinessStage(req('/d1-app/v1/schedule/add'),setupEnv)).status,503);
  assert.equal((await handleBusinessStage(req('/d1-app/v1/health'),{...setupEnv,PHASE39_BOOTSTRAP_KEY:''})).status,503);
  assert.equal(h.status,200);assert.equal((await h.json()).businessEnabled,false);
  assert.equal((await handleBusinessStage(req('/d1-app/v1/schedule/add'),e)).status,404);

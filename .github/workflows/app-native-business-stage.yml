@@ -1,4 +1,4 @@
-name: New app business-stage (approved test provisioning)
+name: New app business-stage (schedule integration)
 on:
   pull_request:
     branches: [main]
@@ -13,6 +13,7 @@ on:
       - 'd1-staging/app-native/auth-bff.mjs'
       - 'd1-staging/app-native/business-stage-worker.mjs'
       - 'd1-staging/app-native/setup-screen.mjs'
+      - 'd1-staging/app-native/schedule-screen.mjs'
   workflow_dispatch:
     inputs:
       mode:
@@ -58,8 +59,8 @@ jobs:
       ZS_APP_STAGE_LINE_SECRET: ${{ secrets.ZS_APP_STAGE_LINE_SECRET }}
       ZS_APP_STAGE_KEY_SEED: ${{ secrets.ZS_APP_STAGE_KEY_SEED }}
       ZS_APP_STAGE_SETUP_APPROVAL: ${{ secrets.ZS_APP_STAGE_SETUP_APPROVAL }}
-      ZS_APP_STAGE_SETUP_ACTIVATION: '20261124-test-auto-approved'
-      ZS_APP_STAGE_MODE: ${{ github.event_name == 'push' && 'provision-test' || inputs.mode }}
+      ZS_APP_STAGE_SETUP_ACTIVATION: '20261124-schedule-test-approved'
+      ZS_APP_STAGE_MODE: ${{ github.event_name == 'push' && 'update-schedule' || inputs.mode }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

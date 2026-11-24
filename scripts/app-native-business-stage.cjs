@@ -34,7 +34,7 @@ function manual(env,mode){
  if(env.GITHUB_REPOSITORY!=='hitoriojisan52/zenryoku-smash-staging'||
     env.GITHUB_REF!=='refs/heads/main'||env.GITHUB_RUN_ATTEMPT!=='1'||
     !((env.GITHUB_EVENT_NAME==='workflow_dispatch'&&['update-auth','inspect','enable-setup'].includes(mode))||
-      (env.GITHUB_EVENT_NAME==='push'&&(mode==='update-auth'||(mode==='advance-setup'&&env.ZS_APP_STAGE_SETUP_ACTIVATION==='20261124-approved')||(mode==='provision-test'&&env.ZS_APP_STAGE_SETUP_ACTIVATION==='20261124-test-auto-approved')))))stop('MANUAL_MAIN_ONLY');
+      (env.GITHUB_EVENT_NAME==='push'&&(mode==='update-auth'||(mode==='advance-setup'&&env.ZS_APP_STAGE_SETUP_ACTIVATION==='20261124-approved')||(mode==='provision-test'&&env.ZS_APP_STAGE_SETUP_ACTIVATION==='20261124-test-auto-approved')||(mode==='update-schedule'&&env.ZS_APP_STAGE_SETUP_ACTIVATION==='20261124-schedule-test-approved')))))stop('MANUAL_MAIN_ONLY');
 }
 const prefix='/workers/scripts/'+NAME;
 const root=c=>'https://api.cloudflare.com/client/v4/accounts/'+c.account;
@@ -249,9 +249,21 @@ async function provisionTest(c,fetcher=fetch){
  if(res.status!==201||res.redirected||body?.ok!==true||body.state!=='ready')stop('PROVISION_REJECTED_OR_UNKNOWN');
 }
 
+
+async function inspectSchedule(c,fetcher=fetch){
+ try{
+ const get=async(path,opts={})=>fetcher(c.origin+path,{redirect:'manual',cache:'no-store',signal:AbortSignal.timeout(10000),...opts});
+ const page=await get('/d1-app/'),html=await page.text();
+ const screen=await get('/d1-app/schedule/');
+ const api=await get('/d1-app/v1/schedule/list',{method:'POST',headers:{origin:c.origin,'sec-fetch-site':'same-origin','x-zs-request':'1','content-type':'application/json'},body:'{}'});
+ const setup=await get('/d1-app/setup/'),extra=await get('/d1-app/v1/schedule/delete');
+ return page.status===200&&html.includes('name="zs-stage-schedule" content="master-v1"')&&html.includes('/d1-app/schedule/')&&screen.status===303&&screen.headers.get('location')==='/d1-app/'&&api.status===401&&setup.status===404&&extra.status===404&&[page,screen,api,setup,extra].every(x=>!x.redirected);
+ }catch{return false;}
+}
+
 async function main(){
  const mode=process.argv[2];manual(process.env,mode);const c=readConfig(process.env);
- const approval=['enable-setup','advance-setup','provision-test'].includes(mode)?parseSetupApproval(process.env.ZS_APP_STAGE_SETUP_APPROVAL):null;
+ const approval=['enable-setup','advance-setup','provision-test','update-schedule'].includes(mode)?parseSetupApproval(process.env.ZS_APP_STAGE_SETUP_APPROVAL):null;
  await proveDb(c);
  const surface=await proveWorker(c,{fresh:mode==='deploy'});
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'zs-app-business-'));
@@ -275,6 +287,17 @@ async function main(){
    await proveWorker(c,{fresh:true});
    await upload(c,bundle);
    console.log('ZS_APP_STAGE_UPLOAD_ACK: dedicated Worker only');
+  }
+  if(mode==='update-schedule'){
+   assertBindings(c,surface,approval);
+   if(verifySchema(c,conf,{setupState:true})!=='ready')stop('SCHEDULE_SETUP_NOT_READY');
+   const out=path.join(dir,'bundle');cli(c,c.workerToken,['deploy','--dry-run','--config',conf,'--outdir',out]);
+   const modules=fs.readdirSync(out,{withFileTypes:true}).filter(x=>/\.(m?js)$/.test(x.name));if(modules.length!==1||!modules[0].isFile())stop('BUNDLE_NOT_SINGLE_MODULE');
+   await proveDb(c);assertBindings(c,await proveWorker(c,{fresh:false}),approval);if(verifySchema(c,conf,{setupState:true})!=='ready')stop('SCHEDULE_SETUP_CHANGED');
+   await upload(c,fs.readFileSync(path.join(out,modules[0].name),'utf8'),fetch,{preserve:true});
+   assertBindings(c,await proveWorker(c,{fresh:false}),approval);if(verifySchema(c,conf,{setupState:true})!=='ready')stop('SCHEDULE_SETUP_CHANGED');
+   for(let i=0;i<6;i++){if(i)await new Promise(resolve=>setTimeout(resolve,5000));if(await inspectSchedule(c)){console.log('ZS_APP_STAGE_SCHEDULE_READY: master menu, unauthenticated page/API refusal, setup closed, initial ledger and members unchanged; no schedule write performed');return;}}
+   stop('SCHEDULE_PUBLIC_WITNESS_FAILED');
   }
   if(mode==='provision-test'){
    assertBindings(c,surface,approval);
@@ -341,4 +364,4 @@ if(require.main===module)main().catch(e=>{
  console.error(typeof e?.message==='string'&&e.message.startsWith('ZS_APP_STAGE_NO_GO_')?e.message:'ZS_APP_STAGE_NO_GO_UNCLASSIFIED');
  process.exitCode=1;
 });
-module.exports={readConfig,manual,expectedSchema,schemaText,metadata,provisionTest,setupWitnessSql,classifySetupWitness,parseSetupApproval,setupBindings,assertBindings,proveDb,proveWorker,upload,health,inspectPublicAuth,updateMetadata,NAME,DBNAME};
+module.exports={readConfig,manual,expectedSchema,schemaText,metadata,provisionTest,inspectSchedule,setupWitnessSql,classifySetupWitness,parseSetupApproval,setupBindings,assertBindings,proveDb,proveWorker,upload,health,inspectPublicAuth,updateMetadata,NAME,DBNAME};

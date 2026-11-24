@@ -25,6 +25,7 @@ export async function handleBusinessStage(req,env,options={}){
   if(u.pathname===P+'health'&&req.method==='GET'&&!u.search){
    return reply(200,{ok:true,service:setupOnly?'business-stage-setup-only':'business-stage-auth-only',d1:true,businessEnabled:false,setupEnabled:setupOnly});
   }
+  const scheduleOnly=setupOnly&&!!(await env.APP_NATIVE_BFF_DB.prepare("SELECT generation FROM app_setup_state WHERE singleton_key='app' AND state='ready' AND generation=2").first());
   // Manual provisioning screen is retired in this dedicated stage. The
   // deployment-only endpoint closes after the first committed admin record.
   if(setupOnly&&u.pathname===P+'internal/provision-test'){
@@ -35,11 +36,12 @@ export async function handleBusinessStage(req,env,options={}){
   }
   // Strip exactly the known ChatGPT attribution, only on the public GET entry.
   // Never normalize callbacks, credentials, unknown queries or business routes.
-  if(req.method==='GET'&&u.pathname==='/d1-app/'&&u.search==='?utm_source=chatgpt.com')
+  if(req.method==='GET'&&(u.pathname==='/d1-app/'||(scheduleOnly&&u.pathname==='/d1-app/schedule/'))&&u.search==='?utm_source=chatgpt.com')
    return new Response(null,{status:303,headers:{location:u.pathname,'cache-control':'no-store','referrer-policy':'no-referrer'}});
   const auth=['/d1-app/',P+'auth/start',P+'auth/callback',P+'auth/session',P+'auth/logout'];
-  if(!auth.includes(u.pathname))return reply(404,{ok:false,error:'not_found'});
-  return await handleAppNativeWorker(req,setupOnly?{...env,ZS_APP_STAGE_AUTH_ONLY:'false',ZS_APP_STAGE_AUTOMATED_PROVISION:'true'}:env,options);
+  const schedule=['/d1-app/schedule/',P+'schedule/list',P+'schedule/add',P+'schedule/confirm',P+'schedule/lookup-add',P+'schedule/lookup-confirm'];
+  if(!auth.includes(u.pathname)&&!(scheduleOnly&&schedule.includes(u.pathname)))return reply(404,{ok:false,error:'not_found'});
+  return await handleAppNativeWorker(req,setupOnly?{...env,ZS_APP_STAGE_AUTH_ONLY:'false',ZS_APP_STAGE_AUTOMATED_PROVISION:'true',...(scheduleOnly?{APP_NATIVE_BUSINESS_ENABLED:'true',ZS_APP_STAGE_SCHEDULE_UI:'true'}:{})}:env,options);
  }catch{return reply(503,{ok:false,error:'unavailable'});}
 }
 export default {fetch:(req,env)=>handleBusinessStage(req,env)};
