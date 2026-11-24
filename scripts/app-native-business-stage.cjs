@@ -82,7 +82,10 @@ function expectedSchema(){
 }
 function config(c,dir){
  const p=path.join(dir,'wrangler.json');
- fs.writeFileSync(p,JSON.stringify({name:NAME,main:path.join(ROOT,'d1-staging/app-native/business-stage-worker.mjs'),
+ const worker=path.join(ROOT,'d1-staging/app-native/business-stage-worker.mjs'),entry=path.join(dir,'entry.mjs');
+ const assets=require('./app-native-legacy-assets.cjs').legacyAssets(ROOT);
+ fs.writeFileSync(entry,'import {handleBusinessStage} from '+JSON.stringify(worker)+';\nconst legacyAssets='+JSON.stringify(assets)+';\nexport default {fetch:(req,env)=>handleBusinessStage(req,env,{legacyAssets})};\n');
+ fs.writeFileSync(p,JSON.stringify({name:NAME,main:entry,
   compatibility_date:'2026-11-24',workers_dev:true,d1_databases:[{binding:'APP_NATIVE_BFF_DB',database_name:DBNAME,database_id:c.id}]}));
  return p;
 }
@@ -258,9 +261,11 @@ async function inspectSchedule(c,fetcher=fetch){
  const get=async(path,opts={})=>fetcher(c.origin+path,{redirect:'manual',cache:'no-store',signal:AbortSignal.timeout(10000),...opts});
  const page=await get('/d1-app/'),html=await page.text();
  const screen=await get('/d1-app/schedule/');
+ const standard=await get('/d1-app/live.html');
+ const adapter=await get('/d1-app/d1-live-transport.js');
  const api=await get('/d1-app/v1/schedule/list',{method:'POST',headers:{origin:c.origin,'sec-fetch-site':'same-origin','x-zs-request':'1','content-type':'application/json'},body:'{}'});
  const setup=await get('/d1-app/setup/'),extra=await get('/d1-app/v1/schedule/delete');
- return page.status===200&&html.includes('name="zs-stage-schedule" content="master-v1"')&&html.includes('/d1-app/schedule/')&&screen.status===303&&screen.headers.get('location')==='/d1-app/'&&api.status===401&&setup.status===404&&extra.status===404&&[page,screen,api,setup,extra].every(x=>!x.redirected);
+ return page.status===200&&html.includes('name="zs-stage-schedule" content="master-v1"')&&html.includes('/d1-app/schedule/')&&screen.status===303&&screen.headers.get('location')==='/d1-app/live.html'&&standard.status===303&&standard.headers.get('location')==='/d1-app/'&&adapter.status===200&&(await adapter.text()).includes('SMD1Transport')&&api.status===401&&setup.status===404&&extra.status===404&&[page,screen,api,setup,extra].every(x=>!x.redirected);
  }catch{return false;}
 }
 

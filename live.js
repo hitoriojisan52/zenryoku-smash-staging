@@ -6,6 +6,8 @@
 'use strict';
 const M=window.SmashModel,$=id=>document.getElementById(id),yen=n=>Number(n).toLocaleString('ja-JP')+'円';
 const CONFIG=window.SMASH_CONFIG||{};
+const D1_TRANSPORT=window.SMD1Transport||null;
+const D1_STANDARD_PATH=location.pathname==='/d1-app/live.html';
 const S={token:'',actor:null,overview:null,practiceId:'',homeReadFailed:false,loading:false,reloadPromise:null,pending:new Set(),ledger:null,ledgerRow:null,mode:'add',modalTarget:null,timer:null,updateEpoch:0,paymentActive:0,paymentQueue:[],paymentNeedsRefresh:false,confirmedPracticeKey:'',selectableDayKey:'',receiptPartialWarning:''};
 const VISITOR_MODE=(()=>{
  const q=new URLSearchParams(location.search||'');
@@ -92,6 +94,7 @@ function requestTimeoutError_(isWrite){
  e.code=isWrite?'OPERATION_UNCONFIRMED':'REQUEST_TIMEOUT';return e;
 }
 async function call(path,payload={}){
+ if(D1_STANDARD_PATH){if(!D1_TRANSPORT)throw new Error('D1接続機能を読み込めません。');return D1_TRANSPORT.call(path,payload);}
  if(!S.token||!CONFIG.apiBaseUrl)throw new Error('LINE認証またはAPI設定がありません');
  const url=CONFIG.apiBaseUrl.replace(/\/$/,'')+path,isWrite=MUTATING_ENDPOINTS.has(path);
  if(isWrite)S.updateEpoch++;
@@ -206,7 +209,7 @@ async function guard(action,label='処理中です…'){
  }
  if(error){
   await window.SMStageUX.showError(error);
-  if(error.status===409)await reload(false).catch(()=>{});
+  if(!D1_STANDARD_PATH&&error.status===409)await reload(false).catch(()=>{});
  }
  return result;
 }
@@ -357,6 +360,7 @@ function setupRegistration_(){
  });
 }
 async function boot(){
+ if(D1_STANDARD_PATH)return bootD1Standard_();
  for(const id of ['confirm','reimbursementBtn','manageBtn','refresh','adjustment','expense','newLedgerRow'])$(id).disabled=true;
  try{
   if(!CONFIG.liveLiffId||CONFIG.liveLiffId.includes('REPLACE_')||!CONFIG.apiBaseUrl||CONFIG.apiBaseUrl.includes('REPLACE_'))throw new Error('runtime-config.js の設定が必要です');
@@ -452,6 +456,18 @@ async function boot(){
   if(S.homeReadFailed&&typeof showHomeReadError_==='function')showHomeReadError_(e);
   throw e;
  }
+}
+// Reuse the standard UI without pretending unconnected finance is zero.
+async function bootD1Standard_(){
+ for(const e of document.querySelectorAll('main button,main input,main select,#manageDialog button'))e.disabled=true;
+ for(const [id,value] of Object.entries({place:'場所：--',hours:'時間区分：--',count:'参加者：--',completedCount:'集金完了：--',income:'集金額：--',adjustmentDisplay:'当日補正：--',expenseDisplay:'支出：--',balance:'残金：--',adjustment:'',expense:''})){
+  const e=$(id);if(!e)continue;if(e.tagName==='INPUT')e.value=value;else e.textContent=value;
+ }
+ const notice=document.createElement('p');notice.className='stage-system-message stage-system-message--neutral';notice.textContent='D1移行中：練習日程マスタ（一覧・追加・確定）が利用できます。集金・会計などは未接続です。';$('stageHomeMessageRegion').append(notice);
+ S.actor=await call('/api/session');
+ $('manageBtn').disabled=false;$('closeManage').disabled=false;
+ for(const id of ['manageAdminSection','manageSchedules','visitorAdminMenu','manageAccess'])$(id).hidden=false;
+ $('manageSchedules').disabled=false;
 }
 function showHomeReadError_(e){
  const list=$('list');if(!list)return;
@@ -1276,7 +1292,7 @@ function renderScheduleMaster_(){
   const actions=document.createElement('div');actions.className='schedule-card-actions';
   for(const [action,label,css] of [['edit','修正','btn-outline'],['delete','削除','btn-danger'],['confirm',row.enabled?'確定済':'確定','btn-green']]){
    const btn=document.createElement('button');btn.type='button';btn.textContent=label;btn.className=css;
-   btn.disabled=row.enabled&&action!=='delete';
+   btn.disabled=(row.enabled&&action!=='delete')||!!(D1_STANDARD_PATH&&(action!=='confirm'||D1_TRANSPORT?.pending()));
    if(!btn.disabled)btn.addEventListener('click',()=>action==='edit'?openScheduleEditor_(row):confirmScheduleAction_(action,row));
    actions.append(btn);
   }
@@ -1284,6 +1300,7 @@ function renderScheduleMaster_(){
  }
 }
 async function loadScheduleMaster_(isCurrent=()=>true){
+ if(D1_STANDARD_PATH){$('scheduleAdd').disabled=true;SC.rows=[];renderScheduleMaster_();}
  const d=await call('/api/schedule/list');
  if(!isCurrent())return;
  if(!Array.isArray(d?.schedules)||d.schedules.some(r=>!r?.practiceId||
@@ -1292,6 +1309,7 @@ async function loadScheduleMaster_(isCurrent=()=>true){
  }
  SC.rows=d.schedules.slice().sort((a,b)=>a.date.localeCompare(b.date)||a.startTime.localeCompare(b.startTime));
  renderScheduleMaster_();
+ if(D1_STANDARD_PATH)$('scheduleAdd').disabled=D1_TRANSPORT.pending();
 }
 function openScheduleMaster_(){
  gateEdit();close('manageDialog');
@@ -1299,7 +1317,7 @@ function openScheduleMaster_(){
  $('scheduleAdd').disabled=true;
  return readScreen_('scheduleDialog','練習日程マスタを読み込んでいます…',
   isCurrent=>loadScheduleMaster_(isCurrent),
-  ()=>$('scheduleAdd').disabled=false);
+  ()=>$('scheduleAdd').disabled=D1_STANDARD_PATH&&D1_TRANSPORT.pending());
 }
 function updateScheduleWeekday_(){
  const date=$('scheduleDate').value;
@@ -1307,6 +1325,7 @@ function updateScheduleWeekday_(){
  syncPayoutWeekday_('scheduleDate','scheduleWeekday');
 }
 function openScheduleEditor_(row=null){
+ if(D1_STANDARD_PATH&&(!D1_TRANSPORT||D1_TRANSPORT.pending()||row))return;
  SC.editing=row;
  $('scheduleEditTitle').textContent=row?'日程の修正':'日程の追加';
  $('scheduleDate').min=today();
@@ -1376,7 +1395,7 @@ async function executeScheduleAction_(){
     throw new Error('操作結果を確認できません。最新の日程を読み直してください');
   SC.action=null;await loadScheduleMaster_();
   if(action==='delete'&&S.practiceId===row.practiceId)S.practiceId='';
-  if(action==='confirm'||action==='delete')await reload(true);
+  if(!D1_STANDARD_PATH&&(action==='confirm'||action==='delete'))await reload(true);
   toast(action==='delete'?'日程と関連データを削除しました':'日程を確定しました');
  },'日程を更新しています…');
 }
@@ -1893,7 +1912,7 @@ function shiftMonth(amount){
 }
 bind();
 window.SMStageUX.run('読み込み中です…',boot)
- .then(()=>window.SMLiveAccess?.openFromCheckLink?.())
+ .then(()=>{if(!D1_STANDARD_PATH)return window.SMLiveAccess?.openFromCheckLink?.();})
  .catch(e=>window.SMStageUX.showError(e));
 
 // Match screen launch: current selected practice, same LINE login context.

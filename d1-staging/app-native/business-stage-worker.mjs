@@ -4,6 +4,7 @@ import {setupEnabled} from './setup-session.mjs';
 const NAME='zenryoku-smash-app-native-business-stage';
 const MARK='ZS_APP_NATIVE_BUSINESS_STAGE_20261124';
 const P='/d1-app/v1/';
+const UI='/d1-app/live.html';
 const reply=(status,data)=>new Response(JSON.stringify(data),{status,headers:{
  'content-type':'application/json; charset=utf-8','cache-control':'no-store',
  'x-content-type-options':'nosniff','referrer-policy':'no-referrer'}});
@@ -31,8 +32,15 @@ export async function handleBusinessStage(req,env,options={}){
   // Never normalize callbacks, credentials, unknown queries or business routes.
   if(req.method==='GET'&&(u.pathname==='/d1-app/'||(scheduleOnly&&u.pathname==='/d1-app/schedule/'))&&u.search==='?utm_source=chatgpt.com')
    return new Response(null,{status:303,headers:{location:u.pathname,'cache-control':'no-store','referrer-policy':'no-referrer'}});
+  if(scheduleOnly&&options.legacyAssets&&req.method==='GET'&&u.pathname.startsWith('/d1-app/')){
+   const name=u.pathname.slice('/d1-app/'.length),assets=options.legacyAssets;
+   if(Object.hasOwn(assets,name)&&name!== 'live.html'&&(!u.search||/^\?v=[A-Za-z0-9_-]{1,200}$/.test(u.search))){
+    const type=name.endsWith('.css')?'text/css':'text/javascript';
+    return new Response(assets[name],{headers:{'content-type':type+'; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff','cross-origin-resource-policy':'same-origin'}});
+   }
+  }
   const auth=['/d1-app/',P+'auth/start',P+'auth/callback',P+'auth/session',P+'auth/logout'];
-  const schedule=['/d1-app/schedule/',P+'schedule/list',P+'schedule/add',P+'schedule/confirm',P+'schedule/lookup-add',P+'schedule/lookup-confirm'];
+  const schedule=['/d1-app/schedule/',UI,P+'schedule/list',P+'schedule/add',P+'schedule/confirm',P+'schedule/lookup-add',P+'schedule/lookup-confirm'];
   if(!auth.includes(u.pathname)&&!(scheduleOnly&&schedule.includes(u.pathname)))return reply(404,{ok:false,error:'not_found'});
   return await handleAppNativeWorker(req,setupOnly?{...env,ZS_APP_STAGE_AUTH_ONLY:'false',ZS_APP_STAGE_AUTOMATED_PROVISION:'true',...(scheduleOnly?{APP_NATIVE_BUSINESS_ENABLED:'true',ZS_APP_STAGE_SCHEDULE_UI:'true'}:{})}:env,options);
  }catch{return reply(503,{ok:false,error:'unavailable'});}
