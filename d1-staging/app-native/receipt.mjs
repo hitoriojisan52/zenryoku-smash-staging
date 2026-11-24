@@ -1,0 +1,100 @@
+/** Candidate only: native D1 + separately authenticated approved Drive adapter.
+ * No routes mounted; no external write until D1 claim commits.
+ */
+import {ScheduleWriteError,appNativeHashRequest} from './schedule-add.mjs';
+const fail=c=>{throw new ScheduleWriteError(c);};
+const q=(db,s,...v)=>db.prepare(s).bind(...v);
+const guard=(db,s,...v)=>q(db,"SELECT CASE WHEN ("+s+") THEN 1 ELSE json_extract('RECEIPT_GUARD_FAILED','$.ok') END AS authorized",...v);
+const roles="(m.is_admin=1 OR EXISTS(SELECT 1 FROM team_memberships tm JOIN duty_teams t ON t.team_id=tm.team_id WHERE tm.member_id=m.member_id AND tm.active=1 AND t.active=1))";
+const exact=(b,keys)=>{if(!b||Array.isArray(b)||Object.keys(b).length!==keys.length||keys.some(k=>!Object.hasOwn(b,k)))fail('invalid_input');};
+const id=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{3,110}$/.test(x);
+const op=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{12,80}$/.test(x);
+const fileId=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{15,150}$/.test(x);
+const version=x=>Number.isSafeInteger(x)&&x>=0&&x<Number.MAX_SAFE_INTEGER;
+const hex=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
+const done=data=>({ok:true,data});
+const extensions={'application/pdf':/\.pdf$/i,'image/png':/\.png$/i,'image/jpeg':/\.jpe?g$/i,'image/webp':/\.webp$/i};
+const sha=async bytes=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),n=>n.toString(16).padStart(2,'0')).join('');
+export async function normalizeReceipt(b){
+ const mime=b.mimeType,name=typeof b.fileName==='string'?b.fileName.replace(/[^\w.\-\u3040-\u30ff\u3400-\u9fff]/g,'_').slice(0,90):'';
+ if(!Object.hasOwn(extensions,mime)||!extensions[mime].test(name)||typeof b.base64!=='string'||b.base64.length<8||b.base64.length>2000000||b.base64.length%4||!/^[A-Za-z0-9+/]+={0,2}$/.test(b.base64))fail('invalid_input');
+ let bytes;try{const raw=atob(b.base64);if(btoa(raw)!==b.base64)fail('invalid_input');bytes=Uint8Array.from(raw,c=>c.charCodeAt(0));}catch{fail('invalid_input');}
+ if(bytes.length<5||bytes.length>1500000)fail('invalid_input');
+ const head=Array.from(bytes.slice(0,12)),sig=head.join(',');
+ if(!(mime==='application/pdf'&&sig.startsWith('37,80,68,70,45')||mime==='image/png'&&head.slice(0,4).join(',')==='137,80,78,71'||mime==='image/jpeg'&&head.slice(0,3).join(',')==='255,216,255'||mime==='image/webp'&&head.slice(0,4).join(',')==='82,73,70,70'&&head.slice(8,12).join(',')==='87,69,66,80'))fail('invalid_input');
+ return {fileName:name,mimeType:mime,size:bytes.length,sha256:await sha(bytes)};
+}
+async function actor(db,sub){
+ if(typeof sub!=='string'||!/^U[0-9a-f]{32}$/i.test(sub))fail('forbidden');
+ const m=await q(db,"SELECT m.member_id FROM members m WHERE m.line_user_id=? AND m.active=1 AND "+roles,sub).first();
+ if(!m?.member_id)fail('forbidden');return m.member_id;
+}
+const auth=(db,sub,member)=>guard(db,"EXISTS(SELECT 1 FROM members m WHERE m.member_id=? AND m.line_user_id=? AND m.active=1 AND "+roles+") AND EXISTS(SELECT 1 FROM app_setup_state WHERE singleton_key='app' AND state='ready' AND generation>=2)",member,sub);
+async function batch(db,stmts,write=false){
+ let a;try{a=await db.batch(stmts);}catch{fail(write?'result_unknown':'unavailable');}
+ if(!Array.isArray(a)||a.length!==stmts.length||a.some(x=>x?.success!==true||x.results?.some(y=>Object.hasOwn(y,'authorized')&&y.authorized!==1)))fail(write?'result_unknown':'unavailable');return a.map(x=>x.results);
+}
+const audit=(db,k)=>q(db,"SELECT operation_id,operation,actor_member_id,target_id,result_json FROM operation_audit WHERE operation_id=?",k);
+const row=(db,k)=>q(db,"SELECT row_id,kind,status,version,receipt_file_id FROM ledger_rows WHERE row_id=?",k);
+const allowedRow=r=>r&&['practice','reimbursement'].includes(r.kind);
+const json=x=>{try{return JSON.parse(x.result_json);}catch{fail('conflict');}};
+const pending="NOT EXISTS(SELECT 1 FROM operation_audit c WHERE c.operation='receipt.claim' AND c.target_id=? AND NOT EXISTS(SELECT 1 FROM operation_audit a WHERE a.operation_id=json_extract(c.result_json,'$.terminalId') AND a.operation='receipt.attach' AND a.target_id=c.target_id))";
+const writeAudit=(db,k,kind,member,now,target,value)=>q(db,"INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,?,?,?,?,?)",k,kind,member,now.toISOString(),target,JSON.stringify(value));
+const sameMeta=(a,b)=>a&&a.fileName===b.fileName&&a.mimeType===b.mimeType&&a.size===b.size&&a.sha256===b.sha256;
+function checkClaim(c,member,b,hash,terminal){
+ if(!c||c.operation!=='receipt.claim'||c.actor_member_id!==member||c.target_id!==b.rowId)fail('conflict');
+ const v=json(c);if(v.requestHash!==hash||v.terminalId!==terminal||v.version!==b.expectedVersion)fail('conflict');return v;
+}
+function checkTerminal(a,c,member,b){
+ if(!a||a.operation!=='receipt.attach'||a.actor_member_id!==member||a.target_id!==b.rowId)fail('result_unknown');
+ const v=json(a);if(v.claimId!==b.operationId||v.requestHash!==c.requestHash||!fileId(v.fileId)||!sameMeta(v.meta,c.meta)||v.response?.rowId!==b.rowId||v.response.version!==b.expectedVersion+1||v.response.receiptAttached!==true)fail('result_unknown');
+ return v.response;
+}
+async function verifyFile(store,claim,fid){
+ if(!fileId(fid))fail('result_unknown');
+ let f,meta;try{f=await store.read({marker:claim.marker,fileId:fid});meta=await normalizeReceipt(f);}catch{fail('result_unknown');}
+ if(f.fileId!==fid||f.marker!==claim.marker||f.folderVerified!==true||!sameMeta(meta,claim.meta))fail('result_unknown');
+ return f;
+}
+export async function uploadReceipt({db,verifiedLineSubject:sub,body:b,now,auditHmacKey,store}={}){
+ exact(b,['operationId','rowId','expectedVersion','fileName','mimeType','base64']);
+ if(!op(b.operationId)||!id(b.rowId)||!version(b.expectedVersion)||!store?.create||!store?.read)fail('invalid_input');
+ const member=await actor(db,sub),meta=await normalizeReceipt(b);
+ const hash=await appNativeHashRequest(auditHmacKey,['receipt.claim',member,b.rowId,b.expectedVersion,meta]);
+ const marker=await appNativeHashRequest(auditHmacKey,['receipt.drive',b.operationId,hash]),terminalId='RA-'+marker;
+ const prior=await audit(db,b.operationId).first();
+ if(prior){
+  const c=checkClaim(prior,member,b,hash,terminalId);
+  return done(checkTerminal(await audit(db,terminalId).first(),c,member,b));
+ }
+ const r=await row(db,b.rowId).first();
+ if(!allowedRow(r)||r.status!=='open'||r.version!==b.expectedVersion)fail('conflict');
+ const claim={requestHash:hash,marker,terminalId,meta,version:r.version,oldFileId:r.receipt_file_id};
+ // Commit exactly one claim before any external upload. Unknown claim result
+ // never authorizes a remote request. A pending row blocks a fresh operation.
+ await batch(db,[auth(db,sub,member),guard(db,"EXISTS(SELECT 1 FROM ledger_rows WHERE row_id=? AND kind IN ('practice','reimbursement') AND status='open' AND version=? AND receipt_file_id=?) AND "+pending+" AND NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id IN (?,?))",b.rowId,r.version,r.receipt_file_id,b.rowId,b.operationId,terminalId),
+  writeAudit(db,b.operationId,'receipt.claim',member,now,b.rowId,claim),guard(db,'changes()=1')],true);
+ let result;try{result=await store.create({marker,...meta,base64:b.base64});}catch{fail('result_unknown');}
+ const f=await verifyFile(store,claim,result?.fileId);
+ if(f.fileId===r.receipt_file_id)fail('result_unknown');
+ const response={rowId:b.rowId,version:r.version+1,receiptAttached:true,replaced:!!r.receipt_file_id};
+ // Recheck live session, role, exact row version and previous reference. Preserve
+ // old file ID in immutable evidence. Never delete an external file on failure.
+ await batch(db,[auth(db,sub,member),guard(db,"EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=? AND operation='receipt.claim' AND actor_member_id=? AND target_id=? AND result_json=?) AND NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=?)",b.operationId,member,b.rowId,JSON.stringify(claim),terminalId),
+  q(db,"UPDATE ledger_rows SET receipt_file_id=?,version=version+1 WHERE row_id=? AND kind IN ('practice','reimbursement') AND status='open' AND version=? AND receipt_file_id=?",f.fileId,b.rowId,r.version,r.receipt_file_id),guard(db,'changes()=1'),
+  writeAudit(db,terminalId,'receipt.attach',member,now,b.rowId,{claimId:b.operationId,requestHash:hash,meta,fileId:f.fileId,oldFileId:r.receipt_file_id,response}),guard(db,'changes()=1')],true);
+ return done(response);
+}
+export async function readReceipt({db,verifiedLineSubject:sub,body:b,store}={}){
+ exact(b,['rowId']);if(!id(b.rowId)||!store?.read)fail('invalid_input');
+ const member=await actor(db,sub);
+ const [_,rows]=await batch(db,[auth(db,sub,member),row(db,b.rowId)]);
+ const r=rows?.[0];if(!allowedRow(r)||!fileId(r.receipt_file_id))fail('not_found');
+ const a=await q(db,"SELECT operation_id,actor_member_id,target_id,result_json FROM operation_audit WHERE operation='receipt.attach' AND target_id=? AND json_extract(result_json,'$.fileId')=?",b.rowId,r.receipt_file_id).all();
+ if(a?.success!==true||a.results?.length!==1)fail('conflict');
+ const t=a.results[0],v=json(t),claim=await audit(db,v.claimId).first(),c=json(claim||{});
+ if(claim.operation!=='receipt.claim'||claim.actor_member_id!==t.actor_member_id||claim.target_id!==b.rowId||c.terminalId!==t.operation_id||c.requestHash!==v.requestHash||!hex(c.marker)||!sameMeta(c.meta,v.meta)||v.response?.receiptAttached!==true)fail('conflict');
+ const f=await verifyFile(store,c,r.receipt_file_id);
+ await batch(db,[auth(db,sub,member),guard(db,"EXISTS(SELECT 1 FROM ledger_rows WHERE row_id=? AND receipt_file_id=?)",b.rowId,r.receipt_file_id)]);
+ return done({rowId:b.rowId,fileName:c.meta.fileName,mimeType:c.meta.mimeType,base64:f.base64});
+}
