@@ -1,19 +1,20 @@
 # 現在の開発作業（既存標準アプリのD1移行）
-更新：2026/11/24 23:48以降。基準 main a726e808（PR #560）。過去詳細は[以前のACTIVE_TASK](https://github.com/hitoriojisan52/zenryoku-smash-staging/blob/a726e808e1fbc1779265602b37f5ff188982ac5c/docs/ACTIVE_TASK.md)、Issue #517、SESSION_HANDOFF参照。
+更新：2026/11/24 23:48以降。基準 main a726e808（PR #560）。過去詳細は[以前のACTIVE_TASK](https://github.com/hitoriojisan52/zenryoku-smash-staging/blob/a726e808e1fbc1779265602b37f5ff188982ac5c/docs/ACTIVE_TASK.md)、Issue #517、SESSION_HANDOFF.md参照。
 
 ## 確定方針
 - [21:26独立検証環境構築包括承認](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7131464170)、[23:04専用GAS本人認可成功](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7133805901)。既存業務/UI・安全基準・旧47 GAS_ONLY維持、旧Sheets/Form移行なし、実データ/既存運用環境/本番/仕様変更は個別承認。
 - 専用LIFF https://liff.line.me/2012771887-50YzlwL5 。別LINEテスター保留。既存11/28日程・初期架空残高1000円保持。
 
-## 完了状況
+## 完了済み
 - 初期管理者/日程登録・確定・自動受付・削除（#542/#544/#546/#547/#549/#550）本人実機成功。QR/削除履歴 #558/#559 6/6実機成功。会員/出欠/ビジター/集金・現金/収支・立替/対戦表 #551〜555 配備済み、未確認項目あり。
 - 領収書 #560 main a726e808、実Actions 45410926937 全4job成功。署名GAS、D1六trigger、Worker/画面接続。23:48 [実機7/8](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7134995989)：架空100円立替、PNG表示、PDF差替・金額保持成功、PDF表示のみ空白。全領収書処理が体感遅い。試験行/ファイル保全、再登録不要。
 
-## 現在の作業
+## 作業再開
 - #564 PDF表示：端末PDF iframe依存を同一origin PDF.js 6.5.438固定SHA公式legacy releaseのcanvasへ変更。ページ移動・閉じる・処理中/エラー表示、個人ファイルの外部送信/永続cacheなし。初回CI同梱サイズ超過のため公開ライブラリだけを専用Worker静的assetに分離（無料枠、旧環境不変、業務URL/データの静的公開なし）。Chromiumで実PDF2頁描画と終了を確認する。GAS fetchAllで読取並列、署名済み実再読込結果のWorker SHA再検証により2度目のGAS取得を削減。ACL前後・D1 CAS/監査保護維持。
-- CI/実配備・既存試験行の2ファイルSHA/実取得時間照合後、既存PDFを再表示する実機確認。初回認可再実施不要。既存データ・旧ACL・本番不変。
+- Chromium実PDF2頁描画/ページ移動/閉じる成功（45419637683）。残るCI/実配備・既存試験行の2ファイルSHA/実取得時間照合後、既存PDFを再表示する実機確認。初回認可再実施不要。既存データ・旧ACL・本番不変。
+## 未完了
 - 次は領収書不明結果の管理者read-only復旧確認、未確認の会員/参加者/会計/試合の実機総合・性能比較、正式切替/本番。
 
-## 保護事項
+## 懸念（No-Go／承認境界）
 - 未統合PR #42/#96/#100/#102、Issues #219/#227/#419/#514/#517保持。旧退役workflow再実行禁止。結果不明の書込は再実行しない。
 - [環境配備](APP_NATIVE_BUSINESS_STAGE_SETUP.md)／[機能計画](FEATURE_DELIVERY_PLAN.md)／[継続方針](DEVELOPMENT_CONTINUITY_POLICY.md)／[デプロイ方針](DEPLOYMENT_AND_USER_ACTIONS.md)。

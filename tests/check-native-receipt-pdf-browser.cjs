@@ -1,7 +1,7 @@
 'use strict';
 // Actual headless Chromium + real pinned PDF.js library + same-origin CSP.
 const assert=require('node:assert/strict'),http=require('node:http'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cp=require('node:child_process');
-const {loadPdfAssets,PREFIX}=require('../scripts/native-receipt-pdf-assets.cjs');
+const {loadPdfAssets,PREFIX,stagePdfAssets,inspectPdfAssets}=require('../scripts/native-receipt-pdf-assets.cjs');
 const assets=loadPdfAssets(),viewer=fs.readFileSync(path.join(__dirname,'../d1-staging/app-native/native-receipt-preview.js'),'utf8');
 function fixture(){
  const parts=['<< /Type /Catalog /Pages 2 0 R >>','<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>','<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources << >> /Contents 5 0 R >>','<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources << >> /Contents 6 0 R >>'];
@@ -13,6 +13,23 @@ function fixture(){
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
 async function until(f,ms=20000){const start=Date.now();while(Date.now()-start<ms){const v=await f();if(v)return v;await delay(100);}throw Error('PDF_BROWSER_TIMEOUT');}
 (async()=>{
+ const crypto=require('node:crypto'),name='zenryoku-smash-app-native-business-stage',c={account:'a'.repeat(32),workerToken:'fictional-worker-token'};
+ let manifest,requests=0;
+ const staged=await stagePdfAssets(c,name,async(url,o)=>{
+  requests++;assert.equal(o.method,'POST');assert.equal(o.redirect,'manual');
+  if(requests===1){
+   assert.ok(url.endsWith('/workers/scripts/'+name+'/assets-upload-session'));assert.equal(o.headers.authorization,'Bearer '+c.workerToken);
+   manifest=JSON.parse(o.body).manifest;
+   assert.ok(Object.keys(manifest).every(p=>p.startsWith('/d1-app/'+PREFIX)));assert.ok(!Object.keys(manifest).some(p=>p.includes('/v1/')));
+   const hashes=[...new Set(Object.values(manifest).map(v=>v.hash))];return Response.json({success:true,result:{jwt:'aaa.bbb.ccc',buckets:[hashes]}});
+  }
+  assert.ok(url.endsWith('/workers/assets/upload?base64=true'));assert.equal(o.headers.authorization,'Bearer aaa.bbb.ccc');
+  for(const [hash,blob] of o.body.entries()){const p=Object.keys(manifest).find(p=>manifest[p].hash===hash),name=p.slice('/d1-app/'.length),v=assets[name],bytes=typeof v==='string'?Buffer.from(v):Buffer.from(v.base64,'base64');assert.equal(await blob.text(),bytes.toString('base64'));assert.equal(manifest[p].size,bytes.length);}
+  return Response.json({success:true,result:{jwt:'ddd.eee.fff'}},{status:201});
+ },assets);assert.equal(staged.jwt,'ddd.eee.fff');assert.equal(staged.config.run_worker_first,false);assert.equal(requests,2);
+ await assert.rejects(()=>stagePdfAssets(c,name,async()=>{throw Error('must not send');},{'v1/auth/session':'private'}));
+ const ready=await inspectPdfAssets('https://example.invalid',async(url,o)=>{const v=assets[new URL(url).pathname.slice('/d1-app/'.length)];return new Response(typeof v==='string'?v:Buffer.from(v.base64,'base64'),{headers:{'cache-control':'public, immutable','x-content-type-options':'nosniff','content-security-policy':"connect-src 'self'"}});},assets);assert.equal(ready,true);
+ console.log('PDF asset manifest scope, upload token isolation and public byte witness: PASS');
  const html='<!doctype html><meta charset="utf-8"><div id="receiptPdfStatus"></div><div id="receiptPreviewPdf"><button id="receiptPdfPrev"></button><span id="receiptPdfPage"></span><button id="receiptPdfNext"></button><div id="receiptPdfCanvas"></div></div><script src="/viewer.js"></script><script src="/run.js"></script>';
  const runner='window.testState="loading";fetch("/fixture.pdf").then(r=>r.arrayBuffer()).then(b=>SMReceiptPdf.open(new Uint8Array(b))).then(()=>{window.testState="done";}).catch(()=>{window.testState="failed";});';
  const server=http.createServer((req,res)=>{
