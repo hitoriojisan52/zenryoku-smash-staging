@@ -885,6 +885,23 @@ const {DatabaseSync}=require('node:sqlite');
  assert.equal((await mData('match/operation',ah,{practiceId,operationId:restore.operationId})).applied,true);
  await mData('match/restore-preview',ah,restoreInput,409);
  const afterRestore=await mData('match/archive-list',ah,{after:null});assert.equal(afterRestore.records[0].availability,'active_match_exists');
+ // A second deletion and recreation must never reuse a past generation.
+ const secondDelete={...del,operationId:'OP-SYN-MATCH-DELETE2',expectedSessionVersion:revived.sessionVersion,expectedSettingsVersion:revived.settingsVersion};
+ await mData('match/delete',ah,secondDelete);
+ const reviewAgain=await mData('match/archive-list',ah,{after:null});
+ assert.equal(reviewAgain.records.find(x=>x.deleteOperationId===del.operationId).availability,'superseded');
+ await mData('match/restore-preview',ah,restoreInput,409);
+ const secondPlan=await mData('match/restore-preview',ah,{practiceId,deleteOperationId:secondDelete.operationId});
+ const secondRestore={practiceId,deleteOperationId:secondDelete.operationId,operationId:'OP-SYN-MATCH-RESTORE2',previewToken:secondPlan.previewToken};
+ await mData('match/restore',ah,secondRestore);
+ const restoredAgain=(await mData('match/get',ah,{practiceId})).session;
+ assert.ok(restoredAgain.sessionVersion>revived.sessionVersion);assert.ok(restoredAgain.settingsVersion>revived.settingsVersion);
+ assert.deepEqual(restoredAgain.rounds,revived.rounds);
+ await mData('match/delete',ah,{...del,operationId:'OP-SYN-MATCH-DELETE3',expectedSessionVersion:restoredAgain.sessionVersion,expectedSettingsVersion:restoredAgain.settingsVersion});
+ const newMatch=await mData('match/create',ah,{...create,operationId:'OP-SYN-MATCH-CREATE2'});
+ assert.ok(newMatch.session.sessionVersion>restoredAgain.sessionVersion);
+ assert.ok(newMatch.session.settingsVersion>restoredAgain.settingsVersion);
+ await mData('match/change',ah,{...start,operationId:'OP-SYN-STALE-ACTION',expectedSessionVersion:revived.sessionVersion,expectedSettingsVersion:revived.settingsVersion},409);
  const {matchWitnessClauses,guestWitnessClauses}=require('../scripts/app-native-business-stage.cjs');assert.equal(sql.prepare('SELECT ('+matchWitnessClauses().join('+')+') AS n').get().n,0);
  assert.equal(sql.prepare('SELECT ('+guestWitnessClauses().join('+')+') AS n').get().n,0);
  // A later schedule deletion moves the guest token hash and receipt custody

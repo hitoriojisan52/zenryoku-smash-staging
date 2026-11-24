@@ -288,6 +288,7 @@ async function restorePlan(db,sub,member,b,key){
  if(canonicalRows(old.people)!==canonicalRows(checked.state.people))fail('conflict');
  // All links present at deletion must still exist and be revoked.
  for(const l of p.links){const v=old.rows.guest_links.find(x=>x.token_hash===l.token_hash);if(!v||!v.revoked_at_raw||v.practice_id!==id||v.expires_at_raw!==l.expires_at_raw||v.issued_by_member_id!==l.issued_by_member_id||v.created_at_raw!==l.created_at_raw||v.revoked_at_raw!==(l.revoked_at_raw||r.timestamp_raw))fail('conflict');}
+ if(old.rows.guest_links.some(x=>!x.revoked_at_raw&&p.links.some(l=>l.token_hash===x.token_hash)))fail('conflict');
  const token=await appNativeHashRequest(key,['match.restore.preview.v1',member.member_id,id,b.deleteOperationId,await sha(checked.raw),r.result_json,g,old.raw,old.rosterRaw]);
  return {r,checked,old,g,token,archiveRaw:archiveRaw[0].payload};
 }
