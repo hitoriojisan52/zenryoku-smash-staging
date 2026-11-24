@@ -80,6 +80,23 @@ function balances(rows,removed){
  }
  return updates;
 }
+async function validateMatch(rows){
+ const sessions=rows.match_sessions,chunks=rows.match_revision_chunks,history=rows.match_operation_audit;
+ if(!sessions.length){if(chunks.length||history.length)deny('conflict');return;}
+ if(sessions.length!==1||!sessions[0].active_revision_id)deny('conflict');
+ const revisions=new Map();
+ for(const c of chunks){
+  if(c.stage!=='ready'||!hex(c.sha256)||!Number.isSafeInteger(c.chunk_total)||c.chunk_total<1||
+     !Number.isSafeInteger(c.chunk_index)||typeof c.state_json_chunk!=='string')deny('conflict');
+  const a=revisions.get(c.revision_id)||[];a.push(c);revisions.set(c.revision_id,a);
+ }
+ if(!revisions.has(sessions[0].active_revision_id))deny('conflict');
+ for(const a of revisions.values()){
+  if(a.length!==a[0].chunk_total||a.some((x,i)=>x.chunk_index!==i+1||x.chunk_total!==a.length||
+     x.sha256!==a[0].sha256||x.operation_id!==a[0].operation_id))deny('conflict');
+  if(await digest(a.map(x=>x.state_json_chunk).join(''))!==a[0].sha256)deny('conflict');
+ }
+}
 async function snapshot(db,actor,sub,b,key){
  let results;
  try{results=await db.batch([
@@ -107,7 +124,7 @@ async function snapshot(db,actor,sub,b,key){
  if(p.enabled===0&&(practiceLedger.length||p.confirm_operation_id!==null))deny('conflict');
  // External receipt custody and incomplete match upload are not yet connected.
  // Never lose a file reference or partial revision by guessing their state.
- if(rows.match_revision_chunks.some(x=>x.stage!=='ready'))deny('conflict');
+ await validateMatch(rows);
  const updates=balances(rows.ledger_rows,new Set(removed.map(l=>l.row_id)));
  const counts=Object.fromEntries(specs.filter(t=>t.label).map(t=>[t.label,t.all?removed.length:rows[t.name].length]));
  const preimage=JSON.stringify({schema:1,practiceId:id,version:p.version,practice:p,
