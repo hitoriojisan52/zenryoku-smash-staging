@@ -52,6 +52,7 @@ jobs:
           node tests/check-app-native-business-stage.cjs
           node tests/check-d1-app-native-auth-bff.cjs
           node tests/check-app-native-receipt.cjs
+          node tests/check-app-native-receipt-gas.cjs
           node tests/check-d1-phase38-route-contract.cjs
   manual-new-business-stage-only:
     if: github.ref == 'refs/heads/main' && github.run_attempt == 1 && (github.event_name == 'workflow_dispatch' || github.event_name == 'push')

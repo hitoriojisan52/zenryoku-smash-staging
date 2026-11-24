@@ -1,0 +1,65 @@
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),crypto=require('node:crypto');
+(async()=>{
+ const {createReceiptGasStore}=await import('../d1-staging/app-native/receipt-gas-store.mjs');
+ const {normalizeReceipt}=await import('../d1-staging/app-native/receipt.mjs');
+ const code=fs.readFileSync(path.join(__dirname,'../gas-native-receipt-stage/Code.gs'),'utf8');
+ const key='a'.repeat(64),parent='1Tmbwpyh94jTdq2xnVe2Qd8hDZk94fkI0',folder='1iYG1uPyYp5MbZ5Ju4kuszFH-gDDBJy-s';
+ const values=new Map([['ZS_RECEIPT_STAGE','native-stage-receipt-v1'],['ZS_RECEIPT_KEY',key]]),files=new Map();
+ const props={getProperty:k=>values.get(k)??null,setProperty:(k,v)=>values.set(k,v),deleteProperty:k=>values.delete(k),getProperties:()=>Object.fromEntries(values)};
+ const acl=[{id:'link',type:'anyone',role:'reader',allowFileDiscovery:false},{id:'owner',type:'user',role:'owner'},{id:'writer',type:'user',role:'writer'}];
+ const out=(obj,bytes)=>({getResponseCode:()=>200,getContentText:()=>JSON.stringify(obj),getContent:()=>Array.from(bytes||[])});
+ let driveCalls=0,creates=0,failAfterCreate=false,badAcl=false,redirectBad=false,responseTamper=false,locked=false;
+ const contentService={MimeType:{JSON:'json'},createTextOutput:s=>({s,setMimeType(){return this;}})};
+ const sandbox={
+  PropertiesService:{getScriptProperties:()=>props},ScriptApp:{getOAuthToken:()=> 'fictional-google-token'},ContentService:contentService,
+  LockService:{getScriptLock:()=>({tryLock:()=>{if(locked)return false;locked=true;return true;},releaseLock:()=>{locked=false;}})},
+  Utilities:{Charset:{UTF_8:'UTF-8'},DigestAlgorithm:{SHA_256:'SHA_256'},newBlob:s=>({getBytes:()=>Array.from(Buffer.from(s))}),computeDigest:(_,b)=>Array.from(crypto.createHash('sha256').update(Buffer.from(b)).digest()),computeHmacSha256Signature:(s,k)=>Array.from(crypto.createHmac('sha256',k).update(s).digest()),base64Decode:s=>Array.from(Buffer.from(s,'base64')),base64Encode:b=>Buffer.from(b).toString('base64'),getUuid:()=>crypto.randomUUID()},
+  UrlFetchApp:{fetch:(url,options)=>{
+   driveCalls++;const u=new URL(url);assert.equal(u.origin,'https://www.googleapis.com');assert.equal(options.headers.Authorization,'Bearer fictional-google-token');assert.equal(options.followRedirects,false);
+   if(u.pathname==='/upload/drive/v3/files'){
+    assert.equal(options.method,'post');assert.equal(u.searchParams.get('uploadType'),'multipart');creates++;
+    const body=Buffer.from(options.payload),boundary=options.contentType.split('boundary=')[1],start=body.indexOf(Buffer.from('\r\n\r\n'))+4,end=body.indexOf(Buffer.from('\r\n--'+boundary),start);
+    const m=JSON.parse(body.subarray(start,end).toString());assert.deepEqual(m.parents,[folder]);assert.ok(!m.permissions);const dataStart=body.indexOf(Buffer.from('\r\n\r\n'),end)+4,dataEnd=body.indexOf(Buffer.from('\r\n--'+boundary+'--'),dataStart);
+    const bytes=body.subarray(dataStart,dataEnd),id='FICTIONAL_FILE_'+String(creates).padStart(5,'0');files.set(id,{...m,id,size:String(bytes.length),trashed:false,bytes});
+    if(failAfterCreate)throw Error('response lost');return out({id});
+   }
+   assert.equal(options.method,'get');const m=/^\/drive\/v3\/files\/([^/]+)(\/permissions)?$/.exec(u.pathname);
+   if(m){const id=m[1];if(m[2])return out({permissions:badAcl&&id===folder?[...acl,{id:'unexpected',type:'anyone',role:'writer'}]:acl});
+    if(id===folder||id===parent)return out({id,mimeType:'application/vnd.google-apps.folder',trashed:false,parents:id===folder?[parent]:[],capabilities:{canAddChildren:true}});
+    const f=files.get(id);assert.ok(f);if(u.searchParams.get('alt')==='media')return out({},f.bytes);const {bytes,...meta}=f;return out(meta);
+   }
+   if(u.pathname==='/drive/v3/files'){const marker=/value='([a-f0-9]{64})'/.exec(u.searchParams.get('q'))[1];return out({files:[...files.values()].filter(x=>x.appProperties.zs_receipt_marker===marker).map(x=>({id:x.id}))});}
+   throw Error('unexpected path');
+  }}
+ };
+ vm.createContext(sandbox);vm.runInContext(code,sandbox);
+ const url='https://script.google.com/macros/s/'+('a'.repeat(40))+'/exec';
+ let last=null,http=[];
+ const fetcher=async (href,opts)=>{
+  http.push({href,method:opts.method});
+  if(opts.method==='POST'){assert.equal(href,url);last=sandbox.doPost({postData:{contents:opts.body}}).s;return new Response(null,{status:302,headers:{location:redirectBad?'https://attacker.invalid/macros/echo?key=x':'https://script.googleusercontent.com/macros/echo?fictional=1'}});}
+  assert.equal(href,'https://script.googleusercontent.com/macros/echo?fictional=1');assert.equal(opts.method,'GET');assert.equal(opts.body,undefined);assert.equal(opts.headers,undefined);
+  return new Response(responseTamper?last.replace(/"mac":"./,'"mac":"f'):last);
+ };
+ const store=createReceiptGasStore({url,key,fetcher});
+ assert.throws(()=>createReceiptGasStore({url:'https://attacker.invalid/macros/s/'+('a'.repeat(40))+'/exec',key}));
+ assert.throws(()=>createReceiptGasStore({url:url+'?x=1',key}));
+ assert.equal(sandbox.doGet().s,'{"ok":false}');assert.equal(sandbox.doPost({postData:{contents:'{}'}}).s,'{"ok":false}');assert.equal(driveCalls,0);
+ assert.equal(sandbox.authorizeNativeReceiptStage(),'Receipt storage permission and folder verified');
+ assert.equal((await store.probe()).ready,true);
+ const initial={fileName:'test.pdf',mimeType:'application/pdf',base64:Buffer.from('%PDF-1.4\nfictional').toString('base64')};
+ const payload={marker:'b'.repeat(64),...await normalizeReceipt(initial),base64:initial.base64};
+ const a=await store.create(payload);assert.equal(creates,1);
+ const f=await store.read({marker:payload.marker,fileId:a.fileId});assert.equal(f.base64,initial.base64);assert.equal(f.folderVerified,true);
+ assert.equal((await store.find({marker:payload.marker})).fileId,a.fileId);
+ await assert.rejects(()=>store.create(payload));assert.equal(creates,1);
+ await assert.rejects(()=>store.read({marker:'c'.repeat(64),fileId:a.fileId}));
+ badAcl=true;await assert.rejects(()=>store.probe());await assert.rejects(()=>store.create({...payload,marker:'c'.repeat(64)}));assert.equal(creates,1);badAcl=false;
+ failAfterCreate=true;const unknown={...payload,marker:'d'.repeat(64)};await assert.rejects(()=>store.create(unknown));assert.equal(creates,2);failAfterCreate=false;
+ assert.equal((await store.find({marker:unknown.marker})).status,'found');await assert.rejects(()=>store.create(unknown));assert.equal(creates,2);
+ redirectBad=true;const before=http.length;await assert.rejects(()=>store.probe());assert.equal(http.length,before+1);redirectBad=false;
+ responseTamper=true;await assert.rejects(()=>store.probe());responseTamper=false;
+ assert.equal(locked,false);
+ console.log('Receipt Worker -> signed isolated GAS -> Drive API request/response mock: PASS; no real external I/O');
+})().catch(e=>{console.error(e);process.exitCode=1;});
