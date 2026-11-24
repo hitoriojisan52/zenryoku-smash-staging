@@ -18,6 +18,7 @@ on:
       - 'live.js'
       - 'live.html'
       - 'tests/check-app-native-business-stage.cjs'
+      - 'tests/check-app-native-receipt-gas.cjs'
       - '.github/workflows/app-native-business-stage.yml'
   push:
     branches: [main]

@@ -41,7 +41,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
   http.push({href,method:opts.method});
   if(opts.method==='POST'){assert.equal(href,url);last=sandbox.doPost({postData:{contents:opts.body}}).s;return new Response(null,{status:302,headers:{location:redirectBad?'https://attacker.invalid/macros/echo?key=x':'https://script.googleusercontent.com/macros/echo?fictional=1'}});}
   assert.equal(href,'https://script.googleusercontent.com/macros/echo?fictional=1');assert.equal(opts.method,'GET');assert.equal(opts.body,undefined);assert.equal(opts.headers,undefined);
-  return new Response(responseTamper?last.replace(/"mac":"./,'"mac":"f'):last);
+  return new Response(responseTamper?last.replace(/"mac":"([0-9a-f])/,(whole,ch)=>'"mac":"'+(ch==='f'?'0':'f')):last);
  };
  const store=createReceiptGasStore({url,key,fetcher});
  assert.throws(()=>createReceiptGasStore({url:'https://attacker.invalid/macros/s/'+('a'.repeat(40))+'/exec',key}));
