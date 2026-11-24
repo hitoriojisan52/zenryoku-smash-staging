@@ -844,6 +844,31 @@ const {DatabaseSync}=require('node:sqlite');
  assert.equal((await lookupMatch({...mc,body:{practiceId,operationId:del.operationId}})).data.applied,true);
  const {matchWitnessClauses,guestWitnessClauses}=require('../scripts/app-native-business-stage.cjs');assert.equal(sql.prepare('SELECT ('+matchWitnessClauses().join('+')+') AS n').get().n,0);
  assert.equal(sql.prepare('SELECT ('+guestWitnessClauses().join('+')+') AS n').get().n,0);
+ // A later schedule deletion moves the guest token hash and receipt custody
+ // into the original schedule archive, not a new storage path.
+ sql.exec(fs.readFileSync(path.join(root,'d1-staging/app-native/schedule-delete-guards-candidate.sql'),'utf8'));
+ const gp={...lAdd,practiceId:'PR-SYN-GUEST-DEL01',operationId:'OP-SYN-GUEST-ADD01',date:'2026-12-03'};
+ await mData('schedule/add',ah,gp);
+ await mData('schedule/confirm',ah,{practiceId:gp.practiceId,operationId:'OP-SYN-GUEST-CON01',expectedVersion:1});
+ const gi={practiceId:gp.practiceId,operationId:'OP-SYN-GUEST-ARCH1'};
+ const ga=(await issueMatchGuest({...guestCtx,body:gi})).data,gt=new URL(ga.url).hash.slice(3);
+ assert.equal((await readMatchGuest({...gc,body:{token:gt}})).data.state,'not_created');
+ const {previewAppNativeScheduleDelete,deleteAppNativeSchedule}=await import('../d1-staging/app-native/schedule-delete.mjs');
+ const dbody={practiceId:gp.practiceId,expectedVersion:2};
+ const gpreview=(await previewAppNativeScheduleDelete({...gc,body:dbody})).data;
+ assert.equal(gpreview.counts['閲覧リンク'],1);
+ await deleteAppNativeSchedule({...gc,body:{...dbody,operationId:'OP-SYN-GUEST-DEL01',previewToken:gpreview.previewToken}});
+ assert.equal(sql.prepare('SELECT COUNT(*) n FROM guest_links WHERE practice_id=?').get(gp.practiceId).n,0);
+ await assert.rejects(()=>readMatchGuest({...gc,body:{token:gt}}),e=>e.code==='forbidden');
+ assert.equal(sql.prepare('SELECT ('+guestWitnessClauses().join('+')+') AS n').get().n,0);
+ // An audit without either live or archived custody must still block deployment.
+ sql.exec('SAVEPOINT fake_guest_audit');
+ sql.prepare("INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) SELECT 'OP-SYN-GUEST-ORPHAN','match.share.issue',actor_member_id,timestamp_raw,target_id,json_set(result_json,'$.response.operationId','OP-SYN-GUEST-ORPHAN','$.response.tokenHash',?) FROM operation_audit WHERE operation_id=?").run('0'.repeat(64),gi.operationId);
+ assert.ok(sql.prepare('SELECT ('+guestWitnessClauses().join('+')+') AS n').get().n>0);
+ sql.exec('ROLLBACK TO fake_guest_audit; RELEASE fake_guest_audit');
+ assert.equal(sql.prepare('SELECT ('+guestWitnessClauses().join('+')+') AS n').get().n,0);
+ console.log('Guest issue -> native schedule archive/delete -> public refusal and bidirectional receipt witness PASS (SQLite only)');
+
  console.log('Native match legacy engine, full-court progression, atomic revision/audit, undo and physical archive deletion PASS (SQLite only)');
  }
  console.log('Native collection, payment CAS/rollback, adjustment, expense, cash snapshot and category PASS (SQLite only)');
