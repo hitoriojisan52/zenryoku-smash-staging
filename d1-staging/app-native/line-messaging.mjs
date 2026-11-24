@@ -18,7 +18,7 @@ const response=status=>new Response(null,{status,headers:{'cache-control':'no-st
 export function messagingReady(env){
  return env?.ZS_APP_STAGE_MESSAGING_ENABLED==='true'&&SUBJECT.test(env.APP_NATIVE_MESSAGING_BOT_ID||'')&&
  /^[a-f0-9]{32}$/i.test(env.APP_NATIVE_MESSAGING_SECRET||'')&&env.APP_NATIVE_MESSAGING_SECRET!==env.APP_NATIVE_LINE_CHANNEL_SECRET&&
- /^[^\s]{40,1000}$/.test(env.APP_NATIVE_MESSAGING_TOKEN||'');
+ /^\d{5,20}$/.test(env.APP_NATIVE_MESSAGING_CHANNEL_ID||'')&&env.APP_NATIVE_MESSAGING_CHANNEL_ID!==env.LINE_LOGIN_CHANNEL_ID&&env.APP_NATIVE_MESSAGING_CHANNEL_ID!=='2012602642';
 }
 // A single read snapshot rechecks active membership; only attenders in enabled
 // current/future practices. Empty dates are retained, absent/pending excluded.
@@ -51,6 +51,14 @@ export async function readLineParticipants(db,sub,now=new Date()){
  }
  const text=lines.join('\n');if(!validText(text))throw Error('unavailable');return text;
 }
+export async function issueMessagingToken(channel,secret,fetchImpl=fetch){
+ if(!/^\d{5,20}$/.test(channel||'')||!/^[a-f0-9]{32}$/i.test(secret||''))throw Error('token_unavailable');
+ const r=await fetchImpl('https://api.line.me/oauth2/v3/token',{method:'POST',redirect:'manual',headers:{'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({grant_type:'client_credentials',client_id:channel,client_secret:secret}).toString(),signal:AbortSignal.timeout(8000)});
+ if(!r.ok||r.redirected)throw Error('token_unavailable');
+ const d=await r.json();
+ if(!/^[^\s]{40,2048}$/.test(d?.access_token||'')||d.token_type!=='Bearer'||!Number.isFinite(d.expires_in)||d.expires_in<=0||d.expires_in>900)throw Error('token_unavailable');
+ return d.access_token;
+}
 async function verify(bytes,signature,secret){
  if(!/^[A-Za-z0-9+/]{43}=$/.test(signature))return false;
  let sig;try{sig=Uint8Array.from(atob(signature),x=>x.charCodeAt(0));}catch{return false;}
@@ -76,10 +84,11 @@ export async function handleLineWebhook(req,env,{fetchImpl=fetch,clock=()=>new D
  }catch{return response(400);}
  if(data?.destination!==env.APP_NATIVE_MESSAGING_BOT_ID||!Array.isArray(data.events)||data.events.length>100)return response(403);
  const now=clock();if(!(now instanceof Date)||!Number.isFinite(now.getTime()))return response(503);
- const used=new Set();
+ const used=new Set();let token;
  for(const e of data.events){
   if(e?.type!=='message'||e.mode!=='active'||e.source?.type!=='user'||!SUBJECT.test(e.source.userId||'')||e.message?.type!=='text'||!['日程確認','参加者一覧'].includes(e.message.text)||e.deliveryContext?.isRedelivery===true||!Number.isSafeInteger(e.timestamp)||Math.abs(now.getTime()-e.timestamp)>120000||!(/^[A-Za-z0-9_-]{20,128}$/.test(e.replyToken||''))||used.has(e.replyToken))continue;
   used.add(e.replyToken);
+  if(!token){try{token=await issueMessagingToken(env.APP_NATIVE_MESSAGING_CHANNEL_ID,env.APP_NATIVE_MESSAGING_SECRET,fetchImpl);}catch{return response(503);}}
   let text;
   try{
    const sub=e.source.userId;
@@ -90,7 +99,7 @@ export async function handleLineWebhook(req,env,{fetchImpl=fetch,clock=()=>new D
   }catch(err){text=['forbidden','schedule_read_forbidden','schedule_read_unauthenticated'].includes(err?.code||err?.message)?DENIED:ERROR;}
   // A provider reply token is single-use. Never retry an ambiguous send or
   // fall back to push. Unknown/expired deliveries can be requested again by user.
-  try{await fetchImpl('https://api.line.me/v2/bot/message/reply',{method:'POST',redirect:'manual',headers:{authorization:'Bearer '+env.APP_NATIVE_MESSAGING_TOKEN,'content-type':'application/json'},body:JSON.stringify({replyToken:e.replyToken,messages:[{type:'text',text}]}),signal:AbortSignal.timeout(8000)});}catch{}
+  try{await fetchImpl('https://api.line.me/v2/bot/message/reply',{method:'POST',redirect:'manual',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify({replyToken:e.replyToken,messages:[{type:'text',text}]}),signal:AbortSignal.timeout(8000)});}catch{}
  }
  return response(200);
 }
