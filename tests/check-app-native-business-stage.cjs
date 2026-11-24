@@ -210,5 +210,23 @@ const d=require('../scripts/app-native-business-stage.cjs');
  d.assertBindings(c,{settings:liffSettings,secrets:setupSecrets},approval,wanted.liffId);
  assert.throws(()=>d.assertBindings(c,{settings:liffSettings,secrets:setupSecrets},approval));
  await d.upload(c,'export default {}',async(u,o)=>{const m=JSON.parse(await o.body.get('metadata').text());assert.deepEqual(m.keep_bindings,['d1','plain_text','secret_text']);assert.deepEqual(m.bindings,d.liffBindings(c,wanted.liffId));return Response.json({success:true,result:{}});},{preserve:true,liffId:wanted.liffId});
+ // Dedicated approved activation gate and exact Cron inventory; no remote network.
+ d.manual({...push,ZS_APP_STAGE_SCHEDULE_ACTIVATION:'20261124-delete-cron-test-approved'},'enable-schedule-complete');
+ assert.throws(()=>d.manual(push,'enable-schedule-complete'));assert.throws(()=>d.manual({...dispatch,ZS_APP_STAGE_SCHEDULE_ACTIVATION:'20261124-delete-cron-test-approved'},'enable-schedule-complete'));
+ assert.equal(d.expectedSchema(true,true).triggers.length,d.expectedSchema(true).triggers.length+6);
+ assert.equal(d.completeFromSurface({settings:liffSettings,cron:[]}),false);
+ const completedSettings={bindings:liffSettings.bindings.concat(d.scheduleBindings())};
+ assert.throws(()=>d.completeFromSurface({settings:completedSettings,cron:[]}),/PARTIAL_OR_UNKNOWN/);
+ assert.equal(d.completeFromSurface({settings:completedSettings,cron:[d.CRON]}),true);
+ d.assertBindings(c,{settings:completedSettings,secrets:setupSecrets},approval,wanted.liffId,true);
+ await d.upload(c,'export default {}',async(u,o)=>{const m=JSON.parse(await o.body.get('metadata').text());assert.deepEqual(m.keep_bindings,['d1','plain_text','secret_text']);assert.deepEqual(m.bindings,d.scheduleBindings());return Response.json({success:true,result:{}});},{preserve:true,complete:true});
+ let crons=[],puts=0;
+ const cronApi=async(u,o)=>{assert.ok(u.endsWith('/workers/scripts/'+d.NAME+'/schedules'));assert.equal(o.redirect,'manual');if(o.method==='PUT'){puts++;assert.deepEqual(JSON.parse(o.body),[{cron:d.CRON}]);crons=[{cron:d.CRON}];}else assert.equal(o.method,'GET');return Response.json({success:true,result:{schedules:crons}});};
+ await d.registerCron(c,cronApi);assert.equal(puts,1);await assert.rejects(()=>d.registerCron(c,cronApi),/CRON_NOT_EMPTY/);assert.equal(puts,1);
+ crons=[];await assert.rejects(()=>d.registerCron(c,async(u,o)=>{if(o.method==='PUT'){puts++;throw Error('lost');}return cronApi(u,o);}),/CRON_WRITE_RESULT_UNKNOWN/);assert.equal(puts,2);
+ // Auto audits must remain accepted by the deployment witness; unknown operations must not.
+ const postTables=d.expectedSchema(true,true).tables.filter(n=>n!=='zs_app_business_stage_guard'&&!n.startsWith('app_auth_')&&!n.startsWith('app_liff_'));
+ db.exec(require('node:fs').readFileSync(require('node:path').resolve(__dirname,'../d1-staging/app-native/schedule-delete-guards-candidate.sql'),'utf8'));
+ assert.equal(d.classifySetupWitness(db.prepare(d.setupWitnessSql(postTables,true,true)).all()),'ready');
  db.close();console.log('New app business-stage auth-only deployment: schema, scoped upload, health and closed business routes PASS (offline)');
 })().catch(e=>{console.error(e);process.exitCode=1;});

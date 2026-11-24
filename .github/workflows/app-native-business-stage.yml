@@ -70,7 +70,8 @@ jobs:
       ZS_APP_STAGE_SETUP_ACTIVATION: '20261124-schedule-test-approved'
       # Explicit one-time approved activation commit; all later pushes retain update-schedule.
       ZS_APP_STAGE_LIFF_ACTIVATION: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-liff-activation-20261124:') && '20261124-liff-test-approved' || '' }}
-      ZS_APP_STAGE_MODE: ${{ github.event_name == 'push' && (startsWith(github.event.head_commit.message, 'approved-liff-activation-20261124:') && 'enable-liff' || 'update-schedule') || inputs.mode }}
+      ZS_APP_STAGE_SCHEDULE_ACTIVATION: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-schedule-complete-20261124:') && '20261124-delete-cron-test-approved' || '' }}
+      ZS_APP_STAGE_MODE: ${{ github.event_name == 'push' && (startsWith(github.event.head_commit.message, 'approved-schedule-complete-20261124:') && 'enable-schedule-complete' || startsWith(github.event.head_commit.message, 'approved-liff-activation-20261124:') && 'enable-liff' || 'update-schedule') || inputs.mode }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
