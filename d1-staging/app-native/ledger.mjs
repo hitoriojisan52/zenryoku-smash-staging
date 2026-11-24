@@ -36,7 +36,7 @@ function parseSnapshot(s){if(typeof s!=='string'||new TextEncoder().encode(s).le
 function annotated(rows,today,admin){
  let pending=false;const last=rows.findLast(x=>x.kind!=='opening'&&x.status==='confirmed')?.row_id;
  return rows.map(x=>{const canConfirm=x.kind!=='opening'&&x.status==='open'&&x.ledger_date<=today&&!pending;if(x.kind!=='opening'&&x.status==='open')pending=true;
- return {rowId:x.row_id,date:x.ledger_date,label:x.label,income:x.income_yen,expense:x.expense_yen,balance:x.balance_yen,confirmedBy:x.confirmed_by,kind:x.kind,practiceId:x.practice_id||'',status:x.status,version:x.version,adjustment:x.adjustment_yen,item:x.item,payee:x.payee,receiptFileId:x.receipt_file_id,createdBy:x.created_by_member_id||'',canConfirm,canUnlock:admin&&x.row_id===last&&x.ledger_date<=today};});
+ return {rowId:x.row_id,date:x.ledger_date,label:x.label,income:x.income_yen,expense:x.expense_yen,balance:x.balance_yen,confirmedBy:x.confirmed_by,kind:x.kind,practiceId:x.practice_id||'',status:x.status,version:x.version,adjustment:x.adjustment_yen,item:x.item,payee:x.payee,receiptFileId:x.receipt_file_id?'attached':'',createdBy:x.created_by_member_id||'',canConfirm,canUnlock:admin&&x.row_id===last&&x.ledger_date<=today};});
 }
 export async function readLedger({db,verifiedLineSubject:sub,body:b,now}={}){
  exact(b,['month']);if(typeof b.month!=='string'||!/^\d{4}-(0[1-9]|1[0-2])$/.test(b.month))fail('invalid_input');

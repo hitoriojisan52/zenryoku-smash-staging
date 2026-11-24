@@ -18,12 +18,12 @@
  function receipt(v,p){return v&&v.practiceId===p.practiceId&&v.action===p.action&&v.version===(p.action==='add'?1:p.expectedVersion+1)&&(p.action!=='confirm'||v.ledgerCreated===true)&&(p.action!=='delete'||v.archived===true);}
  async function request(path,body){
   const headers={'x-zs-request':'1'};if(body!==undefined){headers['content-type']='application/json';headers['x-csrf-token']=csrf;}
-  const res=await fetch('/d1-app/v1/'+path,{method:body===undefined?'GET':'POST',credentials:'same-origin',cache:'no-store',redirect:'error',headers,signal:AbortSignal.timeout(15000),...(body===undefined?{}:{body:JSON.stringify(body)})});
+  const res=await fetch('/d1-app/v1/'+path,{method:body===undefined?'GET':'POST',credentials:'same-origin',cache:'no-store',redirect:'error',headers,signal:AbortSignal.timeout(path==='receipt/upload'?50000:path==='receipt/get'?30000:15000),...(body===undefined?{}:{body:JSON.stringify(body)})});
   let v;try{v=await res.json();}catch{throw unknown();}
   if(!res.ok||v?.ok!==true)throw error(res.status===401?'LINE本人認証の有効期限を確認してください。認証画面に戻ってください。':'操作を完了できませんでした。最新の状態を確認してください。',v?.error,res.status);
   return v.data;
  }
- async function actor(adminOnly=true){const v=await request('auth/session');if(v?.authenticated!==true||v.active!==true||(adminOnly&&v.admin!==true)||typeof v.csrfToken!=='string'||!v.csrfToken)throw error('現在有効なLINE本人認証・権限が必要です。','forbidden',403);csrf=v.csrfToken;const enabled=v.participationAvailable===true;if(!enabled&&v.admin!==true)throw error('利用権限を確認できません。','forbidden',403);if(enabled&&(!['admin','duty','member'].includes(v.role)||typeof v.memberId!=='string'||!v.memberId))throw error('会員権限を確認できません。','D1_READ_INVALID',503);return {role:enabled?v.role:'admin',...(enabled?{memberId:v.memberId}:{}),participationAvailable:enabled,collectionAvailable:v.collectionAvailable===true,ledgerAvailable:v.ledgerAvailable===true,matchAvailable:v.matchAvailable===true,guestShareAvailable:v.guestShareAvailable===true,scheduleDeleteAvailable:v.scheduleDeleteAvailable===true,memberManagementAvailable:v.memberManagementAvailable===true};}
+ async function actor(adminOnly=true){const v=await request('auth/session');if(v?.authenticated!==true||v.active!==true||(adminOnly&&v.admin!==true)||typeof v.csrfToken!=='string'||!v.csrfToken)throw error('現在有効なLINE本人認証・権限が必要です。','forbidden',403);csrf=v.csrfToken;const enabled=v.participationAvailable===true;if(!enabled&&v.admin!==true)throw error('利用権限を確認できません。','forbidden',403);if(enabled&&(!['admin','duty','member'].includes(v.role)||typeof v.memberId!=='string'||!v.memberId))throw error('会員権限を確認できません。','D1_READ_INVALID',503);return {role:enabled?v.role:'admin',...(enabled?{memberId:v.memberId}:{}),participationAvailable:enabled,collectionAvailable:v.collectionAvailable===true,ledgerAvailable:v.ledgerAvailable===true,receiptAvailable:v.receiptAvailable===true,matchAvailable:v.matchAvailable===true,guestShareAvailable:v.guestShareAvailable===true,scheduleDeleteAvailable:v.scheduleDeleteAvailable===true,memberManagementAvailable:v.memberManagementAvailable===true};}
  async function list(){
   await actor();const p=journal();
   if(p){const {action,...body}=p;const q=await request('schedule/lookup-'+action,body);if(q?.status!=='committed'||!receipt(q.result,p))throw unknown();}
@@ -79,6 +79,36 @@
   try{const v=await request(path,body);if(!participationReceipt(v,p))throw unknown();return v;}
   catch(e){if([400,401,403,404,409].includes(e?.status)&&['invalid_input','unauthorized','forbidden','forbidden_csrf','forbidden_origin','not_found','conflict'].includes(e?.code)){clearParticipation(p);throw e;}throw unknown();}
  }
+ const receiptKey='zs-receipt-pending-v1';
+ const validRow=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{3,110}$/.test(x);
+ const receiptUnknown=()=>error('領収書の保存結果が不明です。再送せず更新で確認してください。確認できない場合は管理者へ連絡してください。','D1_OPERATION_UNKNOWN');
+ function receiptJournal(){
+  const raw=localStorage.getItem(receiptKey);if(raw===null)return null;
+  try{const p=JSON.parse(raw);if(Object.keys(p).length!==4||!validRow(p.rowId)||!validRow(p.memberId)||!validOp(p.operationId)||!Number.isSafeInteger(p.expectedVersion)||p.expectedVersion<0)throw Error();return p;}catch{throw receiptUnknown();}
+ }
+ function validReceipt(v,p){return v?.rowId===p.rowId&&v.version===p.expectedVersion+1&&v.receiptAttached===true&&typeof v.replaced==='boolean';}
+ function clearReceipt(p){if(JSON.stringify(receiptJournal())!==JSON.stringify(p))throw receiptUnknown();localStorage.removeItem(receiptKey);}
+ async function reconcileReceipt(a){
+  const p=receiptJournal();if(!p||p.memberId!==a.memberId||!a.receiptAvailable)return null;
+  const x=await request('receipt/lookup',{rowId:p.rowId,operationId:p.operationId,expectedVersion:p.expectedVersion});
+  if(x?.status==='committed'&&validReceipt(x.result,p)){clearReceipt(p);return x.result;}return null;
+ }
+ async function receiptCall(path,body){
+  await financeTail;const a=await actor(false);
+  if(!a.receiptAvailable||!['admin','duty'].includes(a.role)||!a.memberId)throw error('領収書の利用権限を確認できません。','forbidden',403);
+  if(path==='receipt/get')return request(path,body);
+  if(financeJournal())throw unknown();
+  if(receiptJournal()){
+   const v=await reconcileReceipt(a).catch(()=>null);
+   if(v)throw error('前回の領収書登録は完了しています。収支表を更新してください。','conflict',409);
+   throw receiptUnknown();
+  }
+  const p={memberId:a.memberId,rowId:body.rowId,operationId:body.operationId,expectedVersion:body.expectedVersion};
+  if(!validRow(p.rowId)||!validOp(p.operationId)||!Number.isSafeInteger(p.expectedVersion)||p.expectedVersion<0)throw error('収支行を確認してください。','invalid_input',400);
+  localStorage.setItem(receiptKey,JSON.stringify(p));
+  try{const v=await request(path,body);if(!validReceipt(v,p))throw receiptUnknown();clearReceipt(p);return v;}
+  catch(e){if([400,401,403,404,409].includes(e?.status)&&['invalid_input','unauthorized','forbidden','forbidden_csrf','forbidden_origin','not_found','conflict'].includes(e?.code)){clearReceipt(p);throw e;}throw receiptUnknown();}
+ }
  const financeKey='zs-collection-pending-v1',financeWrites=new Set(['payment','category','adjustment','expense','cash/save','ledger/change']);
  let financeTail=Promise.resolve();
  function financeJournal(){
@@ -92,6 +122,7 @@
   const p=financeJournal();
   if(p){const x=p.path==='ledger/change'?await request('ledger/lookup',{operationId:p.operationId,rowId:p.rowId}):await request('collection/lookup',{operationId:p.operationId,mode:p.path==='cash/save'?'cash.save':p.path,targetId:p.practiceId+(p.participantId?'|'+p.participantId:'')});if(x?.status!=='committed'||!financeReceipt(x.result,p))throw unknown();}
   if(path==='ledger'&&!a.ledgerAvailable)throw error('全体収支はD1移行中です。','D1_UNSUPPORTED',403);
+  if(a.receiptAvailable)await reconcileReceipt(a).catch(()=>null);
   const v=await request(path,body);if(!v||path==='ledger'&&(v.month!==body.month||!Array.isArray(v.rows)||!Number.isSafeInteger(v.carried)||!Number.isSafeInteger(v.closingBalance))||path==='overview'&&!Array.isArray(v.practices)||path==='cash/get'&&v.practiceId!==body.practiceId)throw unknown();if(p)clearFinance(p);return v;
  }
  function financeWrite(path,body){
@@ -158,6 +189,7 @@
  }
  async function call(path,body={}){
   if(path==='/api/match/share')return shareCall(body);
+  if(path==='/api/receipt/upload'||path==='/api/receipt/get')return receiptCall(path.slice(5),body);
   if(path==='/api/session')return actor(false);
   const nativePath=path.slice(5);if(path.startsWith('/api/match/')&&[...matchWrites,'match/practices','match/get','match/operation'].includes(nativePath))return matchCall(nativePath,body);if(path==='/api/overview'||path==='/api/cash/get'||path==='/api/ledger')return financeRead(nativePath,body);if(path.startsWith('/api/')&&financeWrites.has(nativePath))return financeWrite(nativePath,body);if(path.startsWith('/api/')&&readPaths.has(nativePath))return participationRead(nativePath,body);if(path.startsWith('/api/')&&writePaths.has(nativePath))return participationWrite(nativePath,body);
   if(path==='/api/schedule/list')return list();
