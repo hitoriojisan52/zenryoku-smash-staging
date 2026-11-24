@@ -245,5 +245,18 @@ const d=require('../scripts/app-native-business-stage.cjs');
  assert.throws(()=>d.classifyArchivedPublication(archiveFixture,[]),/ARCHIVE_PUBLICATION_INVALID/);
  assert.throws(()=>d.verifyScheduleArchiveRows([{...archiveRows[0],snapshot_chunk:rawArchive+' '}]),/ARCHIVE_HASH_OR_RECEIPT/);
  assert.throws(()=>d.verifyScheduleArchiveRows([{...archiveRows[0],remains:1}]),/ARCHIVE_INCONSISTENT/);
+ // Membership activation is a separate one-time gate, default off.
+ d.manual({...push,ZS_APP_STAGE_MEMBER_ACTIVATION:'20261124-members-test-approved'},'enable-members');
+ assert.throws(()=>d.manual(push,'enable-members'));assert.throws(()=>d.manual({...dispatch,ZS_APP_STAGE_MEMBER_ACTIVATION:'20261124-members-test-approved'},'enable-members'));
+ assert.equal(d.expectedSchema(true,true,true).triggers.length,d.expectedSchema(true,true).triggers.length+7);
+ assert.equal(d.memberFromSurface({settings:completedSettings,cron:[d.CRON]}),false);
+ const memberSettings={bindings:completedSettings.bindings.concat(d.memberBindings())};
+ assert.equal(d.memberFromSurface({settings:memberSettings,cron:[d.CRON]}),true);
+ assert.throws(()=>d.memberFromSurface({settings:memberSettings,cron:[]}));
+ d.assertBindings(c,{settings:memberSettings,secrets:setupSecrets},approval,wanted.liffId,true,true);
+ await d.upload(c,'export default {}',async(u,o)=>{const m=JSON.parse(await o.body.get('metadata').text());assert.deepEqual(m.keep_bindings,['d1','plain_text','secret_text']);assert.deepEqual(m.bindings,d.memberBindings());return Response.json({success:true,result:{}});},{preserve:true,enableMembers:true});
+ db.exec(require('node:fs').readFileSync(require('node:path').resolve(__dirname,'../d1-staging/app-native/liff-auth-schema-candidate.sql'),'utf8'));
+ db.exec(require('node:fs').readFileSync(require('node:path').resolve(__dirname,'../d1-staging/app-native/member-guards-candidate.sql'),'utf8'));
+ assert.equal(d.classifySetupWitness(db.prepare(d.setupWitnessSql(postTables,true,true,true)).all(),true),'ready');
  db.close();console.log('New app business-stage auth-only deployment: schema, scoped upload, health and closed business routes PASS (offline)');
 })().catch(e=>{console.error(e);process.exitCode=1;});
