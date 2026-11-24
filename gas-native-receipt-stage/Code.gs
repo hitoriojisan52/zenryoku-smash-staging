@@ -23,8 +23,18 @@ function receiptDrive_(path,method,payload,contentType){
  if(r.getResponseCode()!==200&&r.getResponseCode()!==201)receiptFail_();return r;
 }
 function receiptJson_(path){return JSON.parse(receiptDrive_(path).getContentText());}
+// Only fixed Drive GET paths produced by the existing folder/file guards.
+function receiptParallel_(paths){
+ var token=ScriptApp.getOAuthToken();
+ var responses=UrlFetchApp.fetchAll(paths.map(function(path){return {url:'https://www.googleapis.com/'+path,method:'get',headers:{Authorization:'Bearer '+token},muteHttpExceptions:true,followRedirects:false};}));
+ if(!Array.isArray(responses)||responses.length!==paths.length||responses.some(function(r){return r.getResponseCode()!==200;}))receiptFail_('PARALLEL_READ');
+ return responses.map(function(r){return JSON.parse(r.getContentText());});
+}
+function receiptAclPath_(id){return 'drive/v3/files/'+id+'/permissions?fields=nextPageToken,permissions(id,type,role,allowFileDiscovery,deleted)&pageSize=100';}
 function receiptAcl_(id){
- var a=receiptJson_('drive/v3/files/'+id+'/permissions?fields=nextPageToken,permissions(id,type,role,allowFileDiscovery,deleted)&pageSize=100');
+ return receiptAclValue_(receiptJson_(receiptAclPath_(id)));
+}
+function receiptAclValue_(a){
  if(a.nextPageToken||!Array.isArray(a.permissions)||a.permissions.length!==3)receiptFail_('ACL_COUNT');
  var p=a.permissions;if(p.some(function(x){return typeof x.id!=='string'||!x.id||x.deleted===true;})||new Set(p.map(function(x){return x.id;})).size!==3)receiptFail_('ACL_ID');
  if(p.filter(function(x){return x.type==='anyone'&&x.role==='reader'&&x.allowFileDiscovery===false;}).length!==1||
@@ -38,11 +48,11 @@ function receiptAcl_(id){
 // non-discoverable anyone-reader, with no extra principal.
 function receiptAclPrincipals_(acl){return JSON.stringify(JSON.parse(acl).map(function(x){return [x[0],x[1]];}));}
 function receiptFolder_(p,initialize){
- var f=receiptJson_('drive/v3/files/'+ZS_STAGE_RECEIPT_FOLDER_+'?fields=id,mimeType,parents,trashed,capabilities(canAddChildren)');
+ var v=receiptParallel_(['drive/v3/files/'+ZS_STAGE_RECEIPT_FOLDER_+'?fields=id,mimeType,parents,trashed,capabilities(canAddChildren)','drive/v3/files/'+ZS_STAGE_RECEIPT_PARENT_+'?fields=id,mimeType,trashed',receiptAclPath_(ZS_STAGE_RECEIPT_FOLDER_),receiptAclPath_(ZS_STAGE_RECEIPT_PARENT_)]),f=v[0];
  if(f.id!==ZS_STAGE_RECEIPT_FOLDER_||f.mimeType!=='application/vnd.google-apps.folder'||f.trashed!==false||JSON.stringify(f.parents)!==JSON.stringify([ZS_STAGE_RECEIPT_PARENT_])||f.capabilities?.canAddChildren!==true)receiptFail_();
- var parent=receiptJson_('drive/v3/files/'+ZS_STAGE_RECEIPT_PARENT_+'?fields=id,mimeType,trashed');
+ var parent=v[1];
  if(parent.id!==ZS_STAGE_RECEIPT_PARENT_||parent.mimeType!=='application/vnd.google-apps.folder'||parent.trashed!==false)receiptFail_();
- var a=receiptAcl_(ZS_STAGE_RECEIPT_FOLDER_),b=receiptAcl_(ZS_STAGE_RECEIPT_PARENT_);
+ var a=receiptAclValue_(v[2]),b=receiptAclValue_(v[3]);
  if(receiptAclPrincipals_(a)!==receiptAclPrincipals_(b))receiptFail_('ACL_PRINCIPALS');
  // Pin both full role assignments independently; no silent re-baselining.
  var fingerprint=receiptSha_(Utilities.newBlob(JSON.stringify([b,a])).getBytes()),old=p.getProperty('ZS_RECEIPT_ACL_SHA256');
@@ -94,9 +104,9 @@ function receiptFind_(marker){
 }
 function receiptRead_(p,marker,id){
  if(!receiptHexOk_(marker)||!receiptId_(id))receiptFail_();
- var a=receiptFolder_(p,false),m=receiptJson_('drive/v3/files/'+id+'?fields=id,name,mimeType,size,parents,trashed,appProperties');
+ var a=receiptFolder_(p,false),v1=receiptParallel_(['drive/v3/files/'+id+'?fields=id,name,mimeType,size,parents,trashed,appProperties',receiptAclPath_(id)]),m=v1[0];
  if(m.id!==id||m.trashed!==false||JSON.stringify(m.parents)!==JSON.stringify([ZS_STAGE_RECEIPT_FOLDER_])||m.appProperties?.zs_receipt_marker!==marker||!/^\d{1,7}$/.test(m.size||'')||Number(m.size)>1500000 )receiptFail_('FILE_METADATA');
- var fileAcl=receiptAcl_(id);
+ var fileAcl=receiptAclValue_(v1[1]);
  if(receiptAclPrincipals_(fileAcl)!==a.principals)receiptFail_('FILE_ACL_PRINCIPALS');
  var bytes=receiptDrive_('drive/v3/files/'+id+'?alt=media').getContent(),base64=Utilities.base64Encode(bytes);
  var result={fileId:id,marker:marker,folderVerified:true,fileName:m.name,mimeType:m.mimeType,base64:base64};
@@ -127,7 +137,10 @@ function receiptCreate_(p,v,at){
   var check=receiptRead_(p,v.marker,out.id),actual=receiptMeta_(check);
   if(actual.sha256!==v.sha256||actual.size!==v.size||check.fileName!==v.fileName||check.mimeType!==v.mimeType)receiptFail_();
   p.setProperty(claim,'done:'+Math.floor(Date.now()/1000));
-  return {fileId:out.id};
+  // Return the actual re-read bytes in the signed response. The Worker
+  // independently hashes them before its D1 CAS. Older Workers ignore
+  // this extra field; no security check is removed.
+  return {fileId:out.id,verifiedFile:check};
  }finally{lock.releaseLock();}
 }
 function receiptResponse_(key,nonce,action,ok,data){

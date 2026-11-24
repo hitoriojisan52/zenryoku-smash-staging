@@ -50,9 +50,9 @@ function checkTerminal(a,c,member,b){
  const v=json(a);if(v.claimId!==b.operationId||v.requestHash!==c.requestHash||!fileId(v.fileId)||!sameMeta(v.meta,c.meta)||v.response?.rowId!==b.rowId||v.response.version!==b.expectedVersion+1||v.response.receiptAttached!==true||v.oldFileId!==c.oldFileId||v.response.replaced!==!!c.oldFileId)fail('result_unknown');
  return v.response;
 }
-async function verifyFile(store,claim,fid){
+async function verifyFile(store,claim,fid,verifiedFile){
  if(!fileId(fid))fail('result_unknown');
- let f,meta;try{f=await store.read({marker:claim.marker,fileId:fid});meta=await normalizeReceipt(f);}catch{fail('result_unknown');}
+ let f,meta;try{f=verifiedFile===undefined?await store.read({marker:claim.marker,fileId:fid}):verifiedFile;meta=await normalizeReceipt(f);}catch{fail('result_unknown');}
  if(f.fileId!==fid||f.marker!==claim.marker||f.folderVerified!==true||!sameMeta(meta,claim.meta))fail('result_unknown');
  return f;
 }
@@ -83,7 +83,7 @@ export async function uploadReceipt({db,verifiedLineSubject:sub,body:b,now,audit
  await batch(db,[auth(db,sub,member),guard(db,"EXISTS(SELECT 1 FROM ledger_rows WHERE row_id=? AND kind IN ('practice','reimbursement') AND status='open' AND version=? AND receipt_file_id=?) AND "+receiptPendingFree+" AND NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id IN (?,?))",b.rowId,r.version,r.receipt_file_id,b.rowId,b.operationId,terminalId),
   writeAudit(db,b.operationId,'receipt.claim',member,now,b.rowId,claim),guard(db,'changes()=1')],true);
  let result;try{result=await store.create({marker,...meta,base64:b.base64});}catch{fail('result_unknown');}
- const f=await verifyFile(store,claim,result?.fileId);
+ const f=await verifyFile(store,claim,result?.fileId,result?.verifiedFile);
  if(f.fileId===r.receipt_file_id)fail('result_unknown');
  const response={rowId:b.rowId,version:r.version+1,receiptAttached:true,replaced:!!r.receipt_file_id};
  // Recheck live session, role, exact row version and previous reference. Preserve

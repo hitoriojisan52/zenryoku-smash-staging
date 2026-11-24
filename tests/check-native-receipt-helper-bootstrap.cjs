@@ -40,6 +40,7 @@ actual.receiptJson_=path=>{
  if(path.includes('/permissions?'))return {permissions:id===parent?parentAcl:childAcl};
  return {id,mimeType:'application/vnd.google-apps.folder',trashed:false,parents:[parent],capabilities:{canAddChildren:true}};
 };
+actual.receiptParallel_=paths=>paths.map(actual.receiptJson_);
 const pin=new Map(),pp={getProperty:k=>pin.get(k)??null,setProperty:(k,v)=>pin.set(k,v)};
 const baseline=actual.receiptFolder_(pp,true);
 assert.equal(actual.receiptFolder_(pp,false).fingerprint,baseline.fingerprint);
