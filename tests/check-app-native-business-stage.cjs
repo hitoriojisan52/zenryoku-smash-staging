@@ -49,6 +49,19 @@ const d=require('../scripts/app-native-business-stage.cjs');
  });assert.equal(uploads,1);
  let fail=0;await assert.rejects(d.upload(c,'export default {}',async()=>{fail++;throw Error('timeout');}),/UPLOAD_RESULT_UNKNOWN/);
  assert.equal(fail,1);
+
+ const witnessFetch=async(u,o)=>{
+  assert.equal(o.method,'GET');assert.equal(o.redirect,'manual');assert.ok(!o.headers.authorization&&!o.headers.cookie);
+  if(u.endsWith('/d1-app/'))return new Response('<html>LINEでログイン /d1-app/v1/auth/session</html>',{headers:{'content-type':'text/html'}});
+  if(u.endsWith('/auth/session')){assert.equal(o.headers['x-zs-request'],'1');return Response.json({ok:false,error:'unauthorized'},{status:401});}
+  assert.ok(u.endsWith('/schedule/list'));return Response.json({ok:false,error:'not_found'},{status:404});
+ };
+ const witness=await d.inspectPublicAuth(c,witnessFetch);assert.equal(witness.ok,true);
+ const failed=await d.inspectPublicAuth(c,async(u,o)=>u.endsWith('/d1-app/')?Response.json({ok:false,error:'unavailable'},{status:503}):witnessFetch(u,o));
+ assert.equal(failed.ok,false);assert.equal(failed.pageHttp,503);assert.equal(failed.pageState,'unavailable');
+ const configFailed=await d.inspectPublicAuth(c,async(u,o)=>u.endsWith('/auth/session')?Response.json({ok:false,error:'unavailable'},{status:503}):witnessFetch(u,o));
+ assert.equal(configFailed.ok,false);assert.equal(configFailed.sessionState,'unavailable');
+
  const {handleBusinessStage}=await import('../d1-staging/app-native/business-stage-worker.mjs');
  const binding={prepare(q){return {bind(...v){return {async first(){return db.prepare(q).get(...v);}};}};}};
  const e={APP_NATIVE_BFF_DB:binding,APP_NATIVE_BFF_ORIGIN:c.origin,APP_NATIVE_BFF_ENABLED:'true',APP_NATIVE_BUSINESS_ENABLED:'false',ZS_APP_STAGE_AUTH_ONLY:'true'};
