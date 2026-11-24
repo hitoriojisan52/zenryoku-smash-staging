@@ -4,6 +4,10 @@
 確認済みの基準：GitHub PR #47、Cloudflare Workers Builds 成功、ユーザー提供の `/health` 応答とGASスクリプトプロパティ設定完了報告。
 この文書は`docs/SPEC_PRIORITY_POLICY.md`の5段階優先順位に従う。本番には適用しない。
 
+## 最新承認境界（2026/11/24 21:26 JST）
+
+独立検証環境の構築・設定・DB構造変更・機能有効化・反映等は包括承認済み。業務/UI仕様の変更判断、実データ・既存運用環境・本番/切替は従来の個別承認制。ユーザーに同じ技術承認を繰り返し求めない。必要なCI・対象照合・必須Environment承認・実機確認は維持。[正本](DEVELOPMENT_CONTINUITY_POLICY.md#最新承認境界20261124-2126-jst)／[ユーザー承認記録](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7131464170)。
+
 ## 0. 役割分担：ユーザーにコードのコピーを依頼しない
 
 **検証用のソース更新はChatGPTがGitHub連携ツールで自ら実行する。**
