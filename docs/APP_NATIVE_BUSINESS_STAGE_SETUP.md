@@ -75,3 +75,4 @@ Basic settingsのChannel IDとChannel secretを確認。メール/プロフィ�
 最新の端末実機報告（同日）：Vivaldi（端末既定ブラウザ）で認証・識別コード・コピー全成功、ChromeでLINE認証エラー。Chromeを成功経路として案内しない。Vivaldiを初期登録に使用し、原因は未確定のためLINE/LIFF/認証保護の変更なし。既存設定に触れず新Secret 1件のみ設定する。手動workflow起動は依頼せず、Secret設定報告後に後続の実装差分による一度限りの自動有効化を優先する。
 
 2026/11/24 ユーザーより `ZS_APP_STAGE_SETUP_APPROVAL` 登録完了報告。初期設定画面の操作案内改善と共に、承認済みmain pushの `advance-setup` を実装。既存auth-only binding・業務空でのみ初期設定を有効化。既にsetup bindingがある場合は再uploadせず、単一SELECTで初期状態・初期管理者1件・初期残高1件・監査の一致を確認する（氏名・LINE ID・金額・日付・鍵は出力しない）。他業務表は空、予定APIは閉鎖。実配備結果はActionsを参照。次はVivaldiの本人操作で登録。
+2026/11/24 最新ユーザー指示：初期設定画面の状態確認が動作せず、専用初期設定のユーザー操作は不要。検証用データは開発側で設定。本番開始値0円、日程等マスタ空、本人のみ管理者（本番操作は別承認）。専用stageでは手動setup経路を閉鎖、既存Secretで指定済み本人の24時間以内の成功OIDC証跡を対象識別にのみ利用し、別のデプロイ権限HMACで既存native setup SQLを一度だけ呼ぶ。期限切れCookieを認証に利用しない。本人ID/鍵をログ出力しない。架空表示名と1000円、ready後の登録経路閉鎖、部分失敗は読み取り確認。実行結果はActionsで確認する。
