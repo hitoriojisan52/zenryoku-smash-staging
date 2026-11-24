@@ -53,3 +53,7 @@
 ユーザーは固定名の新規空Worker `zenryoku-smash-app-native-integration-stage` と新規空D1 `zenryoku-smash-app-native-integration-stage-d1` の作成・架空データのみの接続/更新/読取/結果照合を明示承認。既存の第124技術用Worker/D1や元2実D1とは区別。[専用初期設定](D1_APP_NATIVE_INTEGRATION_SETUP.md)の環境・Tokenを整えるまで、**Cloudflare新資源・実D1検証・Cron起動は未実施**。
 
 [専用synthetic Worker](../d1-staging/app-native-integration/worker.mjs)は、実LINEの認証・実データを一切使わず、固定の架空LINE subject・架空1000円・架空会場だけを扱う。既存47 API GAS_ONLYを切り替えない。新D1が専用markerを持たない限り動作を拒否し、手動main専用[GitHub Actions](../.github/workflows/d1-app-native-integration.yml)以外にCloudflareへの書込経路を設けない。
+
+
+## 2026/11/24 初期設定完了後の日程画面結合
+PR #542の実native初期登録成功を起点に、既存標準UIのカード・会場6候補・料金用時間区分・曜日・上部4色通知・確認ダイアログを専用Workerの同一origin画面へ再利用する。現在有効な管理者だけが画面・操作を利用可能。既存`schedule.list/add/confirm/lookup`を使い、操作IDのみ端末に保存し、結果不明は再POSTせず照合する。旧UI/47 APIは変更しない。今回の範囲は一覧・追加・手動確定。修正/削除/25日自動受付/LINE Bは未結合で、ボタンは非活性・明記。実配備・実機の結果は別途記録する。
