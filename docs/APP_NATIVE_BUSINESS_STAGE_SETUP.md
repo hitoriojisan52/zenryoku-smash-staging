@@ -71,3 +71,5 @@ Basic settingsのChannel IDとChannel secretを確認。メール/プロフィ�
 
 ## 2026/11/24 初期設定の個別承認
 ユーザー実機3/3成功（認証緑・本人識別コード・コピー）。専用検証D1の本人初期管理者と明示入力した架空残高を承認。実残高、本番、既存環境・LIFF・47切替は対象外。初期設定専用モードは元の固定marker・認証・CSRF・本人指定SHA256＋一時鍵を維持し、日程等は404。端末内生成の許可コード（本人識別SHA256＋独立256-bit乱数）を専用Environmentの新規Secret `ZS_APP_STAGE_SETUP_APPROVAL` に登録する。チャット、ログ、公開リポジトリへ値を記載しない。既存Secretを変更しない。初期設定の有効化は1回限り `enable-setup`、空業務表・既存bindings/Secretsを照合しCloudflare multipartで4つの新bindingのみ追加、SQL更新なし。現時点は未実行。登録後の再配備は既存空DB前提のupdate-authで行わず、後続業務用の状態照合を実装する。公開入口のGETのみ既知 `?utm_source=chatgpt.com` を除去し、callback/APIのquery制約は維持。
+
+最新の端末実機報告（同日）：Vivaldi（端末既定ブラウザ）で認証・識別コード・コピー全成功、ChromeでLINE認証エラー。Chromeを成功経路として案内しない。Vivaldiを初期登録に使用し、原因は未確定のためLINE/LIFF/認証保護の変更なし。既存設定に触れず新Secret 1件のみ設定する。手動workflow起動は依頼せず、Secret設定報告後に後続の実装差分による一度限りの自動有効化を優先する。

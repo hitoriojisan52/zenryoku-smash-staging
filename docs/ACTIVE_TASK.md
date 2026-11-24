@@ -3,7 +3,7 @@
 更新：2026-11-24。PR #538 main 43e4101c、PR CI 7/7成功、専用認証自動配備 [#45341277783](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45341277783) 成功、Pages #45341276571成功。
 
 ## 完了済み
-- 2026/11/24 ユーザー実機：認証完了緑メッセージ・本人識別コード・コピー機能3/3成功。専用検証D1に本人LINEを初期管理者として登録、画面明示入力の架空初期残高登録を個別承認。実際のサークル残高・既存環境・既存LIFF・本番・47切替は対象外。PR #539 main 1edb4bef、CI 5/5、Pages #45341654063成功。
+- 2026/11/24 ユーザー実機：認証完了緑メッセージ・本人識別コード・コピー機能3/3成功。最新報告では端末の既定Vivaldiブラウザで成功、ChromeではLINE認証エラー。Chrome成功とした過去記録は当時の報告であり現状判定に使わない。原因未確定、Vivaldiで初期登録を進め、LIFF/自動認証・Chromeの回帰は後続で解消。専用検証D1に本人LINEを初期管理者として登録、画面明示入力の架空初期残高登録を個別承認。実際のサークル残高・既存環境・既存LIFF・本番・47切替は対象外。PR #539 main 1edb4bef、CI 5/5、Pages #45341654063成功。
 - 2026/11/24 PR #538：専用認証コード自動update-authを既存Actionsに追加、PR CI 7/7成功（実ジョブはPRでskip）、main 43e4101cへ統合。push実Actions #45341277783 両job成功、`AUTH_CODE_UPLOAD_ACK`（Bindings/Secrets保持・SQL更新なし）、`AUTH_ONLY_READY`（業務空、native health）、`PUBLIC_AUTH_WITNESS`（HTML200、未認証401、日程404、setupClosed=true、identityPreparation=true）確認。更新後の実LINE確認は上記成功。ユーザーによる手動起動不要。既存環境・本番・実管理者/残高不変。
 - 2026/11/24 ユーザー実機4/4成功：再読込、Chromeタブ閉じ再訪問、ログアウト、ブラウザ再ログイン。実LINEブラウザ認証・短期セッション基本動作確認済み。自動ログインは別課題。GitHub PR #537統合済み。
 - 2026/11/24 ユーザー実機：専用Workerの[Actions #9](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45337809506)（main 35ff9e0d、callback-v2）実更新成功、既存Binding/Secrets保持、SQL更新なし。通常LINE自動ログインは `unauthorized`、Chromeブラウザ認証（disable_auto_login=true）は緑色「LINE本人認証が完了しました。会員登録は行っていません。」・ログアウトボタン表示成功。LINE実本人認証、暗号化D1セッション発行・取得、未登録判定の結合を実機確認。自動経路の失敗原因は未確定（Cookie欠落等は仮説）。state/browser/PKCE/nonce/単回消費を弱めず、実機の再読込・再訪問・ログアウト・ブラウザ再ログインも成功。現セッションは最大15分。再配備・設定変更不要。初期管理者/残高登録・既存LIFF/本番・47 API切替は別承認。
@@ -21,5 +21,5 @@
 
 ## 作業再開
 - 初期管理者/残高の既存Phase39 SQL・APIを、実LINEセッションBFFに接続する候補と初期設定画面を追加。指定subjectハッシュ＋一時鍵、現役管理者、同一origin/CSRF、単回操作監査・session fence・結果不明照合を保持。新専用stageのsetup経路は引き続き閉鎖、業務書込なし。実配備は認証画面の本人識別SHA256準備だけ（実LINE IDそのものは出さない）。認証画面準備は既存Actionsを利用したmain push自動update-authへ移行（専用Environment・初回attempt・現main・既存binding/Secrets・業務空・guard・setup閉鎖を維持）。PR #538で自動update-auth実配備成功。初期設定候補の画面再読込後の結果不明照合をPR #539で改善（操作ID/種別だけ保持、同一セッション本人照合、サーバー結果確認後のみロック解除。実画面は未公開・実登録なし）。本人識別コード・一時鍵はチャット/Issueに送信しない。自動ログイン原因は保留、追加環境不要。
-- 次のユーザー操作：承認済み初期設定専用の許可コードを既存認証画面で端末内生成・コピーし、GitHub Environment `app-native-business-stage` の新規Secret `ZS_APP_STAGE_SETUP_APPROVAL` に設定（コード値をチャット/Issueに送らない）。その後有効化実行（既存業務表空・専用固定Worker/DB・既存Secrets維持・初期設定ルートのみ、日程/他業務閉鎖）。許可コードを入力して本人管理者→架空残高登録はユーザー画面操作。現段階は初期設定未公開、実登録0件。
+- 次のユーザー操作：承認済み初期設定専用の許可コードを既存認証画面をVivaldiで開き端末内生成・コピーし、GitHub Environment `app-native-business-stage` の新規Secret `ZS_APP_STAGE_SETUP_APPROVAL` に設定（コード値をチャット/Issueに送らない）。Secret設定完了の報告後、次の実装差分と合わせて有効化を自動実行する方法を優先（既存業務表空・専用固定Worker/DB・既存Secrets維持・初期設定ルートのみ、日程/他業務閉鎖）。許可コードを入力して本人管理者→架空残高登録はユーザー画面操作。現段階は初期設定未公開、実登録0件。
 - [新アプリ専用環境](APP_NATIVE_BUSINESS_STAGE_SETUP.md) に配備・障害解消履歴を保持。旧作業再開記述はGit履歴に保存。既存環境・実管理者/残高・本番不変。

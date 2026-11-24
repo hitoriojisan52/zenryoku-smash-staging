@@ -184,10 +184,12 @@ async function inspectPublicAuth(c,fetcher=fetch,setupMode=false){
   try{
    const r=await fetcher(c.origin+path,{method:'GET',headers,redirect:'manual',cache:'no-store',signal:AbortSignal.timeout(10000)});
    const type=r.headers.get('content-type')||'';
-   return {http:r.status,redirected:r.redirected,type,body:r.status===200||type.includes('application/json')?await r.text():''};
+   return {http:r.status,redirected:r.redirected,type,location:r.headers.get('location'),body:r.status===200||type.includes('application/json')?await r.text():''};
   }catch{return {http:0,redirected:false,type:'',body:''};}
  };
  const page=await get('/d1-app/');
+ const tracked=await get('/d1-app/?utm_source=chatgpt.com');
+ const trackingRedirect=tracked.http===303&&!tracked.redirected&&tracked.location==='/d1-app/';
  const session=await get('/d1-app/v1/auth/session',{'x-zs-request':'1','sec-fetch-site':'same-origin'});
  const blocked=await get('/d1-app/v1/schedule/list');
  const setup=await get('/d1-app/setup/');
@@ -210,7 +212,7 @@ async function inspectPublicAuth(c,fetcher=fetch,setupMode=false){
  const identityPreparation=page.body.includes('name="zs-setup-preparation" content="identity-v1"');
  const setupReady=setup.http===200&&!setup.redirected&&setup.type.includes('text/html')&&setup.body.includes('初期管理者登録')&&setupStatus.http===401&&classify(setupStatus)==='unauthorized'&&[setupAdmin,opening].every(x=>x.http===405&&classify(x)==='method_not_allowed');
  const approvalPreparation=page.body.includes('name="zs-setup-approval" content="approval-v1"');
- const result={fallbackPresent,callbackRevision,identityPreparation,approvalPreparation,setupClosed,setupReady,pageHttp:page.http,pageState:pageOk?'HTML_OK':classify(page),sessionHttp:session.http,sessionState:classify(session),blockedHttp:blocked.http,blockedState:classify(blocked),ok:pageOk&&sessionOk&&blockedOk&&(setupMode?setupReady:setupClosed)};
+ const result={fallbackPresent,callbackRevision,identityPreparation,approvalPreparation,trackingRedirect,setupClosed,setupReady,pageHttp:page.http,pageState:pageOk?'HTML_OK':classify(page),sessionHttp:session.http,sessionState:classify(session),blockedHttp:blocked.http,blockedState:classify(blocked),ok:pageOk&&sessionOk&&blockedOk&&(setupMode?setupReady:setupClosed)};
  return result;
 }
 
@@ -262,7 +264,7 @@ async function main(){
     const witness=await inspectPublicAuth(c,fetch,!!approval);
     console.log('ZS_APP_STAGE_PUBLIC_AUTH_WITNESS: '+JSON.stringify(witness));
     if(!witness.ok)stop('PUBLIC_AUTH_PAGE_OR_SESSION_NOT_VERIFIED');
-    if((mode==='update-auth'||mode==='enable-setup')&&(!witness.fallbackPresent||!witness.callbackRevision||!witness.identityPreparation||!witness.approvalPreparation)){if(i<5)continue;stop('UPDATED_AUTH_PAGE_NOT_VERIFIED');}
+    if((mode==='update-auth'||mode==='enable-setup')&&(!witness.fallbackPresent||!witness.callbackRevision||!witness.identityPreparation||!witness.approvalPreparation||!witness.trackingRedirect)){if(i<5)continue;stop('UPDATED_AUTH_PAGE_NOT_VERIFIED');}
     console.log('ZS_APP_STAGE_PUBLIC_AUTH_READY: HTML, unauthenticated session refusal and closed schedule route verified; no LINE login attempted');
     return;
    }

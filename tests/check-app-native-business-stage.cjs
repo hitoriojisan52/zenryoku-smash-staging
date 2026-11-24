@@ -67,11 +67,12 @@ const d=require('../scripts/app-native-business-stage.cjs');
 
  const witnessFetch=async(u,o)=>{
   assert.equal(o.method,'GET');assert.equal(o.redirect,'manual');assert.ok(!o.headers.authorization&&!o.headers.cookie);
+  if(u.endsWith('/d1-app/?utm_source=chatgpt.com'))return new Response(null,{status:303,headers:{location:'/d1-app/'}});
   if(u.endsWith('/d1-app/'))return new Response('<html>LINEでログイン /d1-app/v1/auth/session</html>',{headers:{'content-type':'text/html'}});
   if(u.endsWith('/auth/session')){assert.equal(o.headers['x-zs-request'],'1');return Response.json({ok:false,error:'unauthorized'},{status:401});}
   assert.ok(['/schedule/list','/d1-app/setup/','/setup/status','/setup/admin','/setup/opening'].some(p=>u.endsWith(p)));return Response.json({ok:false,error:'not_found'},{status:404});
  };
- const witness=await d.inspectPublicAuth(c,witnessFetch);assert.equal(witness.ok,true);assert.equal(witness.callbackRevision,false);assert.equal(witness.setupClosed,true);
+ const witness=await d.inspectPublicAuth(c,witnessFetch);assert.equal(witness.ok,true);assert.equal(witness.callbackRevision,false);assert.equal(witness.setupClosed,true);assert.equal(witness.trackingRedirect,true);
  const openSetup=await d.inspectPublicAuth(c,async(u,o)=>u.endsWith('/setup/status')?Response.json({ok:true}):witnessFetch(u,o));assert.equal(openSetup.ok,false);assert.equal(openSetup.setupClosed,false);
  const setupWitness=await d.inspectPublicAuth(c,async(u,o)=>u.endsWith('/d1-app/setup/')?new Response('初期管理者登録',{headers:{'content-type':'text/html'}}):u.endsWith('/setup/status')?Response.json({ok:false,error:'unauthorized'},{status:401}):['/setup/admin','/setup/opening'].some(p=>u.endsWith(p))?Response.json({ok:false,error:'method_not_allowed'},{status:405}):witnessFetch(u,o),true);assert.equal(setupWitness.ok,true);assert.equal(setupWitness.setupReady,true);
  const revised=await d.inspectPublicAuth(c,async(u,o)=>u.endsWith('/d1-app/')?new Response('<meta name="zs-auth-revision" content="callback-v2">LINEでログイン /d1-app/v1/auth/session',{headers:{'content-type':'text/html'}}):witnessFetch(u,o));assert.equal(revised.callbackRevision,true);assert.equal(revised.identityPreparation,false);
