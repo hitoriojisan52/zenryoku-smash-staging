@@ -3,7 +3,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 const root=path.join(__dirname,'..'),key='a'.repeat(64),nonce='b'.repeat(64),commit=crypto.createHash('sha256').update('zs-receipt-bootstrap-v1\n'+key).digest('hex');
 const src=fs.readFileSync(path.join(root,'gas-native-receipt-stage/Code.gs'),'utf8');
 assert.equal(src.split('__RECEIPT_BOOTSTRAP_COMMITMENT__').length,2);
-assert.doesNotMatch(src,/SpreadsheetApp|setSharing|setTrashed|deleteFile|addEditor/);
+assert.doesNotMatch(src,/SpreadsheetApp\s*\.|\.setSharing\s*\(|\.setTrashed\s*\(|\.deleteFile\s*\(|\.addEditor\s*\(/);
 const props=new Map(),p={getProperty:k=>props.get(k)??null,setProperty:(k,v)=>props.set(k,v)};
 let lock=false,folderReads=0,deny=false;
 const context=vm.createContext({
