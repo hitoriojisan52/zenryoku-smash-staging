@@ -28,3 +28,26 @@ assert.equal(r.mac,crypto.createHmac('sha256',key).update('zs-receipt-response-v
 assert.deepEqual(post({bootstrapKey:'f'.repeat(64),nonce}),{ok:false});assert.equal(props.get('ZS_RECEIPT_KEY'),key);
 assert.deepEqual(post({bootstrapKey:key,nonce}),r);assert.equal(lock,false);
 console.log('Receipt helper locked bootstrap: PASS (mocked GAS properties only)');
+
+// Exercise the real folder guard, not the stub used for the bootstrap contract.
+const actual=vm.createContext({Utilities:{DigestAlgorithm:{SHA_256:'SHA_256'},newBlob:s=>({getBytes:()=>Array.from(Buffer.from(s))}),computeDigest:(_,b)=>Array.from(crypto.createHash('sha256').update(Buffer.from(b)).digest())}});
+vm.runInContext(src,actual);
+const parent=actual.ZS_STAGE_RECEIPT_PARENT_,child=actual.ZS_STAGE_RECEIPT_FOLDER_;
+const acl=(reverse=false)=>[{id:'anyone',type:'anyone',role:'reader',allowFileDiscovery:false},{id:'fictional-a',type:'user',role:reverse?'writer':'owner'},{id:'fictional-b',type:'user',role:reverse?'owner':'writer'}];
+let parentAcl=acl(),childAcl=acl(true);
+actual.receiptJson_=path=>{
+ const id=path.split('/')[3].split('?')[0];
+ if(path.includes('/permissions?'))return {permissions:id===parent?parentAcl:childAcl};
+ return {id,mimeType:'application/vnd.google-apps.folder',trashed:false,parents:[parent],capabilities:{canAddChildren:true}};
+};
+const pin=new Map(),pp={getProperty:k=>pin.get(k)??null,setProperty:(k,v)=>pin.set(k,v)};
+const baseline=actual.receiptFolder_(pp,true);
+assert.equal(actual.receiptFolder_(pp,false).fingerprint,baseline.fingerprint);
+assert.equal(actual.receiptAclPrincipals_(actual.receiptAcl_(parent)),actual.receiptAclPrincipals_(actual.receiptAcl_(child)));
+childAcl=acl();assert.throws(()=>actual.receiptFolder_(pp,true),/ACL_CHANGED/);childAcl=acl(true);
+parentAcl=acl(true);assert.throws(()=>actual.receiptFolder_(pp,false),/ACL_CHANGED/);parentAcl=acl();
+childAcl=acl(true).map(x=>x.id==='fictional-b'?{...x,id:'unapproved'}:x);assert.throws(()=>actual.receiptFolder_(pp,true),/ACL_PRINCIPALS/);
+childAcl=acl(true);childAcl[0].allowFileDiscovery=true;assert.throws(()=>actual.receiptFolder_(pp,false),/ACL_ROLE/);
+childAcl=acl(true);childAcl.push({id:'extra',type:'user',role:'reader'});assert.throws(()=>actual.receiptFolder_(pp,false),/ACL_COUNT/);
+childAcl=acl(true);assert.equal(actual.receiptFolder_(pp,false).fingerprint,baseline.fingerprint);
+console.log('Receipt folder ACL owner permutation, independent immutable role pins and additional principal denial: PASS');
