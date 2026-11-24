@@ -11,11 +11,11 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'preflight (read only), deploy (new-only), probe (synthetic)'
+        description: 'diagnose (read only), recover (one scoped direct upload), probe (synthetic; only after recovery)'
         required: true
         type: choice
-        default: preflight
-        options: [preflight, deploy, probe, diagnose, resume]
+        default: diagnose
+        options: [diagnose, recover, probe]
 permissions:
   contents: read
 concurrency:

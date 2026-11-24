@@ -28,7 +28,9 @@ const canRemote=()=>process.env.GITHUB_REPOSITORY==='hitoriojisan52/zenryoku-sma
  process.env.GITHUB_EVENT_NAME==='workflow_dispatch';
 function ensureMain(){
  if(!canRemote())stop('NOT_MAIN_MANUAL');
- if(!['preflight','deploy','probe','diagnose','resume'].includes(mode))stop('INVALID_MODE');
+ if(process.env.GITHUB_RUN_ATTEMPT!=='1')stop('RERUN_FORBIDDEN');
+ if(['deploy','resume','preflight'].includes(mode))stop('RETIRED_INITIAL_OR_WRANGLER_PATH');
+ if(!['probe','diagnose','recover'].includes(mode))stop('INVALID_MODE');
 }
 const quietEnv=(token,account)=>({
  ...process.env,CLOUDFLARE_API_TOKEN:token,CLOUDFLARE_ACCOUNT_ID:account,
@@ -394,6 +396,111 @@ async function probe(){
   stop('LIST_NOT_COMMITTED');
  console.log('ZS_NATIVE_SYNTHETIC_WORKER_D1_PROBE_PASS: setup/add/confirm/lookup/list');
 }
+
+/** #15 confirmed empty Worker bindings, non-native public health and intact
+ * new D1. Use a single Worker-scoped API PUT instead of Wrangler's remote
+ * deploy metadata discovery. Bundle creation is local only.
+ * Do not modify routes, Cron, D1 SQL, existing resources or token scope.
+ */
+function directUploadMetadata(id,token){
+ if(!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(id)||
+    !/^[A-Za-z0-9_-]{43,128}$/.test(token))stop('DIRECT_UPLOAD_CONFIG');
+ return {main_module:'worker.mjs',compatibility_date:'2026-11-24',
+  bindings:[
+   {name:'APP_NATIVE_DB',type:'d1',id},
+   {name:'ZS_APP_NATIVE_SYNTHETIC_ONLY',type:'plain_text',text:'true'},
+   {name:'ZS_APP_NATIVE_PROBE_TOKEN',type:'secret_text',text:token},
+   {name:'ZS_APP_NATIVE_AUDIT_HMAC_KEY',type:'secret_text',
+    text:crypto.createHmac('sha256',token).update('zs-app-native-audit-hmac-v1').digest('hex')}
+  ]};
+}
+async function uploadDedicatedBundle(account,id,workerToken,probeToken,bundle,{fetcher=fetch}={}){
+ if(!/^[a-f0-9]{32}$/i.test(account)||typeof bundle!=='string'||!bundle.trim())
+  stop('DIRECT_UPLOAD_CONFIG');
+ const form=new FormData();
+ form.append('metadata',new Blob([JSON.stringify(directUploadMetadata(id,probeToken))],
+  {type:'application/json'}),'metadata.json');
+ form.append('worker.mjs',new Blob([bundle],{type:'application/javascript+module'}),'worker.mjs');
+ let res;
+ try{
+  res=await fetcher('https://api.cloudflare.com/client/v4/accounts/'+account+
+   '/workers/scripts/'+NAME,{
+    method:'PUT',headers:{authorization:'Bearer '+workerToken,accept:'application/json'},
+    body:form,redirect:'manual',signal:AbortSignal.timeout(60000)
+   });
+ }catch{stop('DIRECT_UPLOAD_RESULT_UNKNOWN');}
+ let body;
+ try{body=await res.json();}catch{stop('DIRECT_UPLOAD_RESULT_UNKNOWN');}
+ if(res.redirected||!res.ok||body?.success!==true){
+  const allowed=new Set([10000,10013,10021,10057,9106,7403]);
+  const codes=Array.isArray(body?.errors)?body.errors.map(e=>e?.code).filter(c=>allowed.has(c)):[];
+  const status=Number.isInteger(res.status)&&res.status>=100&&res.status<=599?res.status:'UNKNOWN';
+  console.error('ZS_NATIVE_DIRECT_UPLOAD_DIAG: http='+status+', codes='+
+   (codes.length?[...new Set(codes)].join(','):'NONE'));
+  stop('DIRECT_UPLOAD_REJECTED_OR_UNKNOWN');
+ }
+}
+function assertRecoveredBindings(settings,id){
+ const b=settings?.bindings;
+ if(!Array.isArray(b)||b.length!==4)stop('RECOVERY_BINDINGS_NOT_VERIFIABLE');
+ const match=(name,type)=>b.filter(x=>x?.name===name&&x?.type===type);
+ const d=match('APP_NATIVE_DB','d1');
+ if(d.length!==1||(d[0].id!==id&&d[0].database_id!==id)||
+    match('ZS_APP_NATIVE_SYNTHETIC_ONLY','plain_text').length!==1||
+    match('ZS_APP_NATIVE_SYNTHETIC_ONLY','plain_text')[0].text!=='true'||
+    match('ZS_APP_NATIVE_PROBE_TOKEN','secret_text').length!==1||
+    match('ZS_APP_NATIVE_AUDIT_HMAC_KEY','secret_text').length!==1)
+  stop('RECOVERY_BINDINGS_NOT_VERIFIABLE');
+}
+function assertRecoveredSecrets(secrets){
+ if(!Array.isArray(secrets)||secrets.length!==2||
+    !['ZS_APP_NATIVE_PROBE_TOKEN','ZS_APP_NATIVE_AUDIT_HMAC_KEY']
+     .every(n=>secrets.filter(x=>x?.name===n).length===1))
+  stop('RECOVERY_SECRETS_NOT_VERIFIABLE');
+}
+async function recoverWorkerDirect(account,id,workerToken,d1Token){
+ if(process.env.ZS_APP_NATIVE_DEPLOY_ENABLED!=='true'||
+    process.env.ZS_APP_NATIVE_ROUTES_EMPTY!=='true'||
+    process.env.ZS_APP_NATIVE_MANUAL_DOMAIN_ROUTE_VERIFIED!=='true')
+  stop('RECOVERY_MANUAL_GATE_NOT_READY');
+ const db=await cf(account,d1Token,'/d1/database/'+id);
+ if(db?.name!==DBNAME||db?.uuid!==id)stop('DATABASE_NAME_UUID_MISMATCH');
+ const prefix='/workers/scripts/'+NAME;
+ const before=await cf(account,workerToken,prefix+'/settings');
+ if(classifyWorkerBindings(before,id)!=='ZERO')stop('RECOVERY_WORKER_NOT_EMPTY');
+ if(await checkNativePublicHealth()!=='NOT_NATIVE_HEALTH')
+  stop('RECOVERY_PUBLIC_HEALTH_UNEXPECTED');
+ await assertFreshWorkerSurface(account,workerToken,{manualVerified:true});
+ const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'zs-native-direct-'));
+ try{
+  const config=writeConfig(tmp,id);
+  const tables=readNewD1Count(account,d1Token,config,DIAG_TABLE_SQL);
+  const guard=readNewD1Count(account,d1Token,config,DIAG_GUARD_SQL);
+  const rows=readNewD1Count(account,d1Token,config,DIAG_BUSINESS_SQL);
+  const triggers=readNewD1Count(account,d1Token,config,DIAG_AUDIT_TRIGGER_SQL);
+  const setupRows=readNewD1Count(account,d1Token,config,'SELECT COUNT(*) AS n FROM app_setup_state');
+  if(tables!==6||guard!==1||rows!==0||triggers!==3||setupRows!==0)
+   stop('RECOVERY_D1_SCHEMA_OR_DATA_NOT_EXPECTED');
+  dryRunNativeBundle(config,tmp);
+  const dir=path.join(tmp,'bundle');
+  const modules=fs.readdirSync(dir,{withFileTypes:true}).filter(x=>/\.(m?js)$/.test(x.name));
+  if(modules.length!==1||!modules[0].isFile())stop('RECOVERY_BUNDLE_NOT_SINGLE_MODULE');
+  const bundle=fs.readFileSync(path.join(dir,modules[0].name),'utf8');
+  const probeToken=required('ZS_APP_NATIVE_PROBE_TOKEN',/^[A-Za-z0-9_-]{43,128}$/);
+  // Repeat scoped read-only gates immediately before the ONE remote PUT.
+  if(classifyWorkerBindings(await cf(account,workerToken,prefix+'/settings'),id)!=='ZERO')
+   stop('RECOVERY_WORKER_NOT_EMPTY');
+  await assertFreshWorkerSurface(account,workerToken,{manualVerified:true});
+  await uploadDedicatedBundle(account,id,workerToken,probeToken,bundle);
+  // No retry after the upload, even if acknowledgement or verification fails.
+  assertRecoveredBindings(await cf(account,workerToken,prefix+'/settings'),id);
+  assertRecoveredSecrets(await cf(account,workerToken,prefix+'/secrets'));
+  if(await checkNativePublicHealth()!=='NATIVE_HEALTH_ONLY')
+   stop('RECOVERY_HEALTH_NOT_VERIFIED');
+  console.log('ZS_NATIVE_DIRECT_RECOVERY_PASS: exact new D1 binding, synthetic flag, two secret names and native health; NO DB WRITES; probe not run');
+ }finally{fs.rmSync(tmp,{recursive:true,force:true});}
+}
+
 async function main(){
  ensureMain();
  const account=required('ZS_APP_NATIVE_ACCOUNT_ID',/^[a-f0-9]{32}$/i);
@@ -401,7 +508,27 @@ async function main(){
   /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i);
  const workerToken=required('ZS_APP_NATIVE_WORKER_TOKEN',/^[^\s]{20,500}$/);
  const d1Token=required('ZS_APP_NATIVE_D1_TOKEN',/^[^\s]{20,500}$/);
- if(mode==='probe'){await probe();return;}
+ if(mode==='recover'){await recoverWorkerDirect(account,id,workerToken,d1Token);return;}
+ if(mode==='probe'){
+  const db=await cf(account,d1Token,'/d1/database/'+id);
+  if(db?.name!==DBNAME||db?.uuid!==id)stop('DATABASE_NAME_UUID_MISMATCH');
+  const prefix='/workers/scripts/'+NAME;
+  assertRecoveredBindings(await cf(account,workerToken,prefix+'/settings'),id);
+  assertRecoveredSecrets(await cf(account,workerToken,prefix+'/secrets'));
+  if(await checkNativePublicHealth()!=='NATIVE_HEALTH_ONLY')stop('PROBE_HEALTH_NOT_VERIFIED');
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'zs-native-probe-check-'));
+  try{
+   const config=writeConfig(dir,id);
+   if(readNewD1Count(account,d1Token,config,DIAG_TABLE_SQL)!==6||
+      readNewD1Count(account,d1Token,config,DIAG_GUARD_SQL)!==1||
+      readNewD1Count(account,d1Token,config,DIAG_AUDIT_TRIGGER_SQL)!==3||
+      readNewD1Count(account,d1Token,config,DIAG_BUSINESS_SQL)!==0||
+      readNewD1Count(account,d1Token,config,'SELECT COUNT(*) AS n FROM app_setup_state')!==0)
+    stop('PROBE_D1_NOT_PRISTINE_NO_REPLAY');
+   await probe();
+  }finally{fs.rmSync(dir,{recursive:true,force:true});}
+  return;
+ }
  if(mode==='diagnose'){await diagnose(account,id,workerToken,d1Token);return;}
  if(mode==='resume'){await resumeWorkerOnly(account,id,workerToken,d1Token);return;}
  // Prove the database UUID belongs to the EXACT freshly created name.
@@ -465,4 +592,4 @@ if(require.main===module)main().catch(e=>{
  process.exitCode=1;
 });
 
-module.exports={assertFreshWorkerSurface,DIAG_TABLE_SQL,DIAG_GUARD_SQL,DIAG_BUSINESS_SQL,DIAG_AUDIT_TRIGGER_SQL,classifyWorkerBindings,classifyWranglerOutput};
+module.exports={directUploadMetadata,uploadDedicatedBundle,assertRecoveredBindings,assertRecoveredSecrets,assertFreshWorkerSurface,DIAG_TABLE_SQL,DIAG_GUARD_SQL,DIAG_BUSINESS_SQL,DIAG_AUDIT_TRIGGER_SQL,classifyWorkerBindings,classifyWranglerOutput};
