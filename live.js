@@ -464,11 +464,12 @@ async function bootD1Standard_(){
  for(const [id,value] of Object.entries({place:'場所：--',hours:'時間区分：--',count:'参加者：--',completedCount:'集金完了：--',income:'集金額：--',adjustmentDisplay:'当日補正：--',expenseDisplay:'支出：--',balance:'残金：--',adjustment:'',expense:''})){
   const e=$(id);if(!e)continue;if(e.tagName==='INPUT')e.value=value;else e.textContent=value;
  }
- const notice=document.createElement('p');notice.className='stage-system-message stage-system-message--neutral';notice.textContent='D1移行中：練習日程マスタ（一覧・追加・修正・確定）が利用できます。集金・会計などは未接続です。';$('stageHomeMessageRegion').append(notice);
+ const notice=document.createElement('p');notice.className='stage-system-message stage-system-message--neutral';notice.textContent='D1移行中：練習日程マスタ・メンバー権限管理（閲覧）が利用できます。集金・会計などは未接続です。';$('stageHomeMessageRegion').append(notice);
  S.actor=await call('/api/session');
  $('manageBtn').disabled=false;$('closeManage').disabled=false;
  for(const id of ['manageAdminSection','manageSchedules','visitorAdminMenu','manageAccess'])$(id).hidden=false;
  $('manageSchedules').disabled=false;
+ window.SMLiveAccess?.setup({api:call,actor:S.actor});$('manageAccess').disabled=false;
 }
 function showHomeReadError_(e){
  const list=$('list');if(!list)return;

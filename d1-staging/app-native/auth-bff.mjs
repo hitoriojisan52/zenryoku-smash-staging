@@ -4,6 +4,8 @@
  * or the completed synthetic integration Worker. No bootstrap self-promotion.
  */
 import {readAppNativeScheduleList} from './schedule-read.mjs';
+import {readAppNativeScheduleInquiry} from './schedule-inquiry.mjs';
+import {readAppNativeMemberManagement} from './member-read.mjs';
 import {addAppNativeSchedule,lookupAppNativeScheduleAdd} from './schedule-add.mjs';
 import {confirmAppNativeSchedule,lookupAppNativeScheduleConfirm} from './schedule-confirm.mjs';
 import {editAppNativeSchedule,lookupAppNativeScheduleEdit} from './schedule-edit.mjs';
@@ -267,6 +269,8 @@ function sessionBoundDb(c,s,clock){
 }
 const routes=new Map([
  [P+'schedule/list',readAppNativeScheduleList],
+ [P+'schedule/inquiry',readAppNativeScheduleInquiry],
+ [P+'member/manage/list',readAppNativeMemberManagement],
  [P+'schedule/add',addAppNativeSchedule],
  [P+'schedule/confirm',confirmAppNativeSchedule],
  [P+'schedule/lookup-add',lookupAppNativeScheduleAdd],
