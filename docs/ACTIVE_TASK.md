@@ -1,5 +1,5 @@
 # 現在の開発作業（既存標準アプリのD1移行）
-更新：2026/11/24 21:26以降。基準 main 8f99078c（PR #558）。過去の詳細は[保存済みACTIVE_TASK](https://github.com/hitoriojisan52/zenryoku-smash-staging/blob/03014344b822e6f06b435dbe0107c82899be34df/docs/ACTIVE_TASK.md)、GitHubのPR/Issue #517、FEATURE_DELIVERY_PLAN、SESSION_HANDOFF.md を参照。
+更新：2026/11/24 21:26以降。基準 main 670e3952（PR #559）。過去の詳細は[保存済みACTIVE_TASK](https://github.com/hitoriojisan52/zenryoku-smash-staging/blob/03014344b822e6f06b435dbe0107c82899be34df/docs/ACTIVE_TASK.md)、GitHubのPR/Issue #517、FEATURE_DELIVERY_PLAN、SESSION_HANDOFF.md を参照。
 
 ## 最新確定方針
 - [ユーザー明示承認 2026/11/24 21:26](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7131464170)：独立検証環境の構築・設定・DB構造・機能有効化・デプロイ・自動化・安全な架空試験は包括承認済み。業務/UI仕様の判断、安全基準変更、実データ・既存運用環境・本番は個別承認。必須Environment承認と技術安全ゲートは維持。[継続方針](DEVELOPMENT_CONTINUITY_POLICY.md)。
@@ -11,13 +11,14 @@
 - QR #556 PR CI6/6（db2535ad）、main 03014344にユーザー承認で統合。Pages 45393712825 成功。専用実配備 45393713363 のoffline-safety成功、実行mode enable-guest は配備後の空集合witness誤判定で失敗。既存日程・台帳の事前照合成功。
 
 ## 作業再開（#517）
+- [2026/11/24 22:37 clasp追加承認](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7133109037)。#560 Draft a34cd9a CI5/5（模擬Drive/SQLite）。専用補助GASだけを先行構築する。新規 standalone 一度限り、既存GAS/Drive/ACL変更なし。既存seedの用途分離HMAC鍵のSHA-256 commitmentのみGASソースに設定、実鍵はソース/ログに置かず本人OAuth認可後に初期化。作成結果不明は再作成禁止、Drive/ログで照合。
 - #557 main bc5e999d、CI4/4、Worker #45394324633・Pages #45394321393 成功。初回guest有効化済みbindingを照合・保持し、通常update-scheduleで配備成功。既存台帳・日程・匿名拒否正常。実リンク発行/実機は未実施。
 - #558 main 8f99078c、CI4/4・専用Worker 45396712876、Pages 45396711452 成功。日程削除後のQR発行監査と不可変アーカイブを双方向照合。実機未確認。
 - 新候補：管理者専用の削除履歴READ ONLY確認を標準管理メニューに追加。日程・削除日時・各保全件数・SHA照合のみ、raw snapshot/PII/参照ID/トークンは返さない。復元・再実行・削除なし。QRのブラウザactor flag欠落を修正しブラウザtransport回帰を追加。初回CIは元live.jsとの完全一致テストがnative限定加工により失敗。差分2箇所のみを逆変換して原文一致する回帰に修正。再CI/配備未確認。
 - 次は領収書アップロード・アプリ内表示（既承認Drive維持 #333=A、旧ファイル/ACL不変、1.5MB/4形式、収支と添付の部分失敗対策、削除時参照保全）。補助GAS等の実装を検討、仕様変更を勝手に確定しない。
 
 ## 未完了
-- QR実配備の最終確認/実機、領収書、管理者の手動復旧、会員・参加者・会計・試合の実機総合/性能比較、正式切替・本番。
+- 領収書、管理者の手動復旧、会員・参加者・会計・試合の実機総合/性能比較、正式切替・本番。
 - 既存LINEリッチメニュー/Webhook・旧47 APIの切替は未承認。
 
 ## 懸念（No-Go／承認境界）
