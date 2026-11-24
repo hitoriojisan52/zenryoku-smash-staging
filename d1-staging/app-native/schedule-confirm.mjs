@@ -6,6 +6,7 @@
 import {ScheduleWriteError,appNativeHashRequest as hmac,
  appNativeCurrentAdmin as requireAdmin,appNativeNowJst as todayJst,
  appNativeLookupOperation as lookupAudit} from './schedule-add.mjs';
+import {archivedScheduleConfirmWitness} from './schedule-delete.mjs';
 const deny=code=>{throw new ScheduleWriteError(code);};
 const validId=v=>typeof v==='string'&&/^PR-[A-Za-z0-9_-]{8,96}$/.test(v);
 const validOp=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{12,80}$/.test(v);
@@ -96,7 +97,8 @@ async function witness(db,a,actor,b){
  const v=receipt(a,actor,b);if(!v)return null;
  let p;try{p=await db.prepare(WITNESS_SQL).bind(b.practiceId).first();}
  catch{deny('unavailable');}
- if(!p||p.enabled!==1||p.version!==v.response.version||
+ if(!p){try{return await archivedScheduleConfirmWitness(db,b,actor)?v:null;}catch{return null;}}
+ if(p.enabled!==1||p.version!==v.response.version||
  p.confirm_operation_id!==b.operationId||
  p.publish_operation_id!==b.operationId||
  p.practice_date!==p.ledger_date||p.kind!=='practice'||

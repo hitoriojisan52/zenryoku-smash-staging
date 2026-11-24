@@ -1294,7 +1294,7 @@ function renderScheduleMaster_(){
   for(const [action,label,css] of [['edit','修正','btn-outline'],['delete','削除','btn-danger'],['confirm',row.enabled?'確定済':'確定','btn-green']]){
    const btn=document.createElement('button');btn.type='button';btn.textContent=label;btn.className=css;
    btn.disabled=row.enabled&&action!=='delete';
-   if(D1_STANDARD_PATH&&(action==='delete'||D1_TRANSPORT?.pending()))btn.disabled=true;
+   if(D1_STANDARD_PATH&&((action==='delete'&&S.actor?.scheduleDeleteAvailable!==true)||D1_TRANSPORT?.pending()))btn.disabled=true;
    if(!btn.disabled)btn.addEventListener('click',()=>action==='edit'?openScheduleEditor_(row):confirmScheduleAction_(action,row));
    actions.append(btn);
   }
@@ -1360,6 +1360,7 @@ async function saveScheduleMaster_(event){
  },'日程を保存しています…');
 }
 async function confirmScheduleAction_(action,row){
+ let deletePreviewToken=null;
  let description=scheduleDateLabel_(row.date)+'　'+row.place+'\n日程を確定しますか？';
  if(action==='delete'){
   let preview=null;
@@ -1371,6 +1372,7 @@ async function confirmScheduleAction_(action,row){
     throw new Error('削除内容が変わりました。日程を更新してください');
   },'関連データを確認しています…');
   if(!preview)return;
+  if(D1_STANDARD_PATH){if(!/^[a-f0-9]{64}$/.test(preview.previewToken||'')){await window.SMStageUX.showError(new Error('削除内容を確認できません。'));return;}deletePreviewToken=preview.previewToken;}
   const counts=preview.counts,group=n=>Number(counts[n]||0);
   const match=group('試合セッション')+group('試合版管理')+group('試合操作履歴');
   description=scheduleDateLabel_(row.date)+'　'+row.place+
@@ -1379,7 +1381,7 @@ async function confirmScheduleAction_(action,row){
     '件／試合'+match+'件／QR'+group('閲覧リンク')+
     '件も削除します。\n復旧用の記録は残します。削除しますか？';
  }
- SC.action={action,row};
+ SC.action={action,row,...(D1_STANDARD_PATH&&action==='delete'?{previewToken:deletePreviewToken}:{})};
  $('scheduleActionTitle').textContent=action==='delete'?'【日程の削除】':'【日程の確定】';
  $('scheduleActionText').textContent=description;
  $('scheduleActionSubmit').textContent=action==='delete'?'削除する':'確定する';
@@ -1391,7 +1393,7 @@ async function executeScheduleAction_(){
  await guard(async()=>{
   gateEdit();const {action,row}=target;
   const result=await call('/api/schedule/change',{operationId:uuid(),action,
-    practiceId:row.practiceId,expectedVersion:row.version});
+    practiceId:row.practiceId,expectedVersion:row.version,...(D1_STANDARD_PATH&&action==='delete'?{previewToken:target.previewToken}:{})});
   if(result?.practiceId!==row.practiceId||result.action!==action||
      result.version!==row.version+1)
     throw new Error('操作結果を確認できません。最新の日程を読み直してください');

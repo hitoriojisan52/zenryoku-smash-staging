@@ -7,6 +7,7 @@ import {readAppNativeScheduleList} from './schedule-read.mjs';
 import {addAppNativeSchedule,lookupAppNativeScheduleAdd} from './schedule-add.mjs';
 import {confirmAppNativeSchedule,lookupAppNativeScheduleConfirm} from './schedule-confirm.mjs';
 import {editAppNativeSchedule,lookupAppNativeScheduleEdit} from './schedule-edit.mjs';
+import {previewAppNativeScheduleDelete,deleteAppNativeSchedule,lookupAppNativeScheduleDelete} from './schedule-delete.mjs';
 
 import {setupEnabled,readSetupStatus,writeSetup,lookupSetup} from './setup-session.mjs';
 import {renderSetupPage} from './setup-screen.mjs';
@@ -218,7 +219,10 @@ const routes=new Map([
  [P+'schedule/lookup-add',lookupAppNativeScheduleAdd],
  [P+'schedule/lookup-confirm',lookupAppNativeScheduleConfirm],
  [P+'schedule/edit',editAppNativeSchedule],
- [P+'schedule/lookup-edit',lookupAppNativeScheduleEdit]
+ [P+'schedule/lookup-edit',lookupAppNativeScheduleEdit],
+ [P+'schedule/delete-preview',previewAppNativeScheduleDelete],
+ [P+'schedule/delete',deleteAppNativeSchedule],
+ [P+'schedule/lookup-delete',lookupAppNativeScheduleDelete]
 ]);
 /** Default-off candidate. Only actual provider responses and D1 session rows can authorize business operations. */
 
@@ -272,7 +276,7 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,clock=()=>new 
    const s=await session(req,c,clock,false);
    const m=await one(c,'SELECT active,is_admin FROM members WHERE line_user_id=?',s.sub);
    return json(200,{ok:true,data:{authenticated:true,active:m?.active===1,admin:m?.active===1&&m?.is_admin===1,csrfToken:s.csrf,expiresAt:s.expiresAt,
-    ...(env.ZS_APP_STAGE_SCHEDULE_UI==='true'&&env.APP_NATIVE_BUSINESS_ENABLED==='true'?{scheduleAvailable:m?.active===1&&m?.is_admin===1}:{}),
+    ...(env.ZS_APP_STAGE_SCHEDULE_UI==='true'&&env.APP_NATIVE_BUSINESS_ENABLED==='true'?{scheduleAvailable:m?.active===1&&m?.is_admin===1,scheduleDeleteAvailable:env.APP_NATIVE_SCHEDULE_DELETE_ENABLED==='true'&&m?.active===1&&m?.is_admin===1}:{}),
     ...(env.ZS_APP_STAGE_AUTH_ONLY==='true'&&m==null?{bootstrapFingerprint:await digest(s.sub)}:{}),
     ...(env.ZS_APP_STAGE_SETUP_ONLY==='true'&&env.ZS_APP_STAGE_AUTOMATED_PROVISION!=='true'&&setupEnabled(env)?{setupAvailable:(m?.active===1&&m?.is_admin===1)||(m==null&&eq(await digest(s.sub),env.PHASE39_BOOTSTRAP_SUB_SHA256))}:{})}});
   }
@@ -310,6 +314,7 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,clock=()=>new 
    try{await session(req,c,clock,true);}catch{deny(503,'result_unknown');}
    return json(result.status,{ok:true,data:result.body});
   }
+  if([P+'schedule/delete-preview',P+'schedule/delete',P+'schedule/lookup-delete'].includes(path)&&env.APP_NATIVE_SCHEDULE_DELETE_ENABLED!=='true')deny(404,'not_found');
   const action=routes.get(path);
   if(!action)deny(404,'not_found');
   if(env.APP_NATIVE_BUSINESS_ENABLED!=='true')deny(503,'unavailable');
@@ -324,7 +329,7 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,clock=()=>new 
   // Recheck session before returning reads and receipts, including replay results.
   try{await session(req,c,clock,true);}catch(e){
    // A business write might already be committed; never signal a safe resend.
-   if([P+'schedule/add',P+'schedule/confirm',P+'schedule/edit'].includes(path))deny(503,'result_unknown');
+   if([P+'schedule/add',P+'schedule/confirm',P+'schedule/edit',P+'schedule/delete'].includes(path))deny(503,'result_unknown');
    throw e;
   }
   return json(200,value);

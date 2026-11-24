@@ -9,13 +9,13 @@
  const validOp=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{12,80}$/.test(x);
  function journal(){
   const raw=localStorage.getItem(key);if(raw===null)return null;const p=JSON.parse(raw);
-  if(!p||!validId(p.practiceId)||!validOp(p.operationId)||!['add','confirm','edit'].includes(p.action)||(p.action==='add'?Object.keys(p).length!==3:Object.keys(p).length!==4||!Number.isSafeInteger(p.expectedVersion)||p.expectedVersion<1))throw unknown();
+  if(!p||!validId(p.practiceId)||!validOp(p.operationId)||!['add','confirm','edit','delete'].includes(p.action)||(p.action==='add'?Object.keys(p).length!==3:Object.keys(p).length!==4||!Number.isSafeInteger(p.expectedVersion)||p.expectedVersion<1))throw unknown();
   return p;
  }
  const pending=()=>{try{return !!journal();}catch{return true;}};
  const same=(a,b)=>a&&b&&a.action===b.action&&a.practiceId===b.practiceId&&a.operationId===b.operationId&&a.expectedVersion===b.expectedVersion;
  function clear(p){if(!same(journal(),p))throw unknown();localStorage.removeItem(key);}
- function receipt(v,p){return v&&v.practiceId===p.practiceId&&v.action===p.action&&v.version===(p.action==='add'?1:p.expectedVersion+1)&&(p.action!=='confirm'||v.ledgerCreated===true);}
+ function receipt(v,p){return v&&v.practiceId===p.practiceId&&v.action===p.action&&v.version===(p.action==='add'?1:p.expectedVersion+1)&&(p.action!=='confirm'||v.ledgerCreated===true)&&(p.action!=='delete'||v.archived===true);}
  async function request(path,body){
   const headers={'x-zs-request':'1'};if(body!==undefined){headers['content-type']='application/json';headers['x-csrf-token']=csrf;}
   const res=await fetch('/d1-app/v1/'+path,{method:body===undefined?'GET':'POST',credentials:'same-origin',cache:'no-store',redirect:'error',headers,signal:AbortSignal.timeout(15000),...(body===undefined?{}:{body:JSON.stringify(body)})});
@@ -23,7 +23,7 @@
   if(!res.ok||v?.ok!==true)throw error(res.status===401?'LINE本人認証の有効期限を確認してください。認証画面に戻ってください。':'操作を完了できませんでした。最新の状態を確認してください。',v?.error,res.status);
   return v.data;
  }
- async function actor(){const v=await request('auth/session');if(v?.authenticated!==true||v.active!==true||v.admin!==true||typeof v.csrfToken!=='string'||!v.csrfToken)throw error('現在有効な管理者のLINE認証が必要です。','forbidden',403);csrf=v.csrfToken;return {role:'admin'};}
+ async function actor(){const v=await request('auth/session');if(v?.authenticated!==true||v.active!==true||v.admin!==true||typeof v.csrfToken!=='string'||!v.csrfToken)throw error('現在有効な管理者のLINE認証が必要です。','forbidden',403);csrf=v.csrfToken;return {role:'admin',scheduleDeleteAvailable:v.scheduleDeleteAvailable===true};}
  async function list(){
   await actor();const p=journal();
   if(p){const {action,...body}=p;const q=await request('schedule/lookup-'+action,body);if(q?.status!=='committed'||!receipt(q.result,p))throw unknown();}
@@ -33,8 +33,8 @@
  async function change(body){
   if(pending())throw unknown();
   const {action,operationId,practiceId,expectedVersion,...fields}=body;
-  if(!['add','confirm','edit'].includes(action)||!validId(practiceId)||!validOp(operationId)||(action!=='add'&&(!Number.isSafeInteger(expectedVersion)||expectedVersion<1))||(action==='confirm'&&Object.keys(fields).length))throw error('未接続の操作です。','D1_UNSUPPORTED');
-  await actor();const p={action,operationId,practiceId,...(action!=='add'?{expectedVersion}:{})};
+  if(!['add','confirm','edit','delete'].includes(action)||!validId(practiceId)||!validOp(operationId)||(action!=='add'&&(!Number.isSafeInteger(expectedVersion)||expectedVersion<1))||(action==='confirm'&&Object.keys(fields).length)||(action==='delete'&&(Object.keys(fields).length!==1||typeof fields.previewToken!=='string'||!/^[a-f0-9]{64}$/.test(fields.previewToken))))throw error('未接続の操作です。','D1_UNSUPPORTED');
+  const a=await actor();if(action==='delete'&&!a.scheduleDeleteAvailable)throw error('この機能はD1移行中です。','D1_UNSUPPORTED');const p={action,operationId,practiceId,...(action!=='add'?{expectedVersion}:{})};
   if(journal())throw unknown();localStorage.setItem(key,JSON.stringify(p));
   try{
    const v=await request('schedule/'+action,{operationId,practiceId,...(action!=='add'?{expectedVersion}:{}),...(action!=='confirm'?fields:{})});
@@ -48,6 +48,7 @@
   if(path==='/api/session')return actor();
   if(path==='/api/schedule/list')return list();
   if(path==='/api/schedule/change')return change(body);
+  if(path==='/api/schedule/delete-preview'){if(pending())throw unknown();const a=await actor();if(!a.scheduleDeleteAvailable)throw error('この機能はD1移行中です。','D1_UNSUPPORTED');return request('schedule/delete-preview',body);}
   throw error('この機能はD1移行中です。','D1_UNSUPPORTED');
  }
  w.SMD1Transport=Object.freeze({call,pending});

@@ -40,9 +40,9 @@ export async function handleBusinessStage(req,env,options={}){
    }
   }
   const auth=['/d1-app/',P+'auth/start',P+'auth/callback',P+'auth/session',P+'auth/logout'];
-  const schedule=['/d1-app/schedule/',UI,P+'schedule/list',P+'schedule/add',P+'schedule/confirm',P+'schedule/lookup-add',P+'schedule/lookup-confirm',P+'schedule/edit',P+'schedule/lookup-edit'];
+  const schedule=['/d1-app/schedule/',UI,P+'schedule/list',P+'schedule/add',P+'schedule/confirm',P+'schedule/lookup-add',P+'schedule/lookup-confirm',P+'schedule/edit',P+'schedule/lookup-edit',...(env.ZS_APP_STAGE_DELETE_ENABLED==='true'?[P+'schedule/delete-preview',P+'schedule/delete',P+'schedule/lookup-delete']:[])];
   if(!auth.includes(u.pathname)&&!(scheduleOnly&&schedule.includes(u.pathname)))return reply(404,{ok:false,error:'not_found'});
-  return await handleAppNativeWorker(req,setupOnly?{...env,ZS_APP_STAGE_AUTH_ONLY:'false',ZS_APP_STAGE_AUTOMATED_PROVISION:'true',...(scheduleOnly?{APP_NATIVE_BUSINESS_ENABLED:'true',ZS_APP_STAGE_SCHEDULE_UI:'true'}:{})}:env,options);
+  return await handleAppNativeWorker(req,setupOnly?{...env,ZS_APP_STAGE_AUTH_ONLY:'false',ZS_APP_STAGE_AUTOMATED_PROVISION:'true',...(scheduleOnly?{APP_NATIVE_BUSINESS_ENABLED:'true',ZS_APP_STAGE_SCHEDULE_UI:'true',APP_NATIVE_SCHEDULE_DELETE_ENABLED:env.ZS_APP_STAGE_DELETE_ENABLED==='true'?'true':'false'}:{})}:env,options);
  }catch{return reply(503,{ok:false,error:'unavailable'});}
 }
 export default {fetch:(req,env)=>handleBusinessStage(req,env)};

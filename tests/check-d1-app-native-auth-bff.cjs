@@ -151,6 +151,50 @@ const {DatabaseSync}=require('node:sqlite');
  assert.equal((await call(req('schedule/edit','POST',h,{...edit,operationId:'OP-SYN-EDIT-0002'}))).status,409);
  assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM operation_audit WHERE operation='schedule.edit'").get().n,1);
  assert.equal(JSON.stringify(sql.prepare('SELECT * FROM ledger_rows ORDER BY row_id').all()),beforeLedger);
+ // Actual native deletion route remains closed without a separate flag.
+ const deletionEnv={...env,APP_NATIVE_SCHEDULE_DELETE_ENABLED:'true'};
+ const dp={practiceId:add.practiceId,expectedVersion:2};
+ assert.equal((await call(req('schedule/delete-preview','POST',h,dp))).status,404);
+ // Even a mistaken flag cannot execute without the separately approved guards.
+ assert.equal((await call(req('schedule/delete-preview','POST',h,dp),deletionEnv)).status,503);
+ sql.exec(fs.readFileSync(path.join(root,'d1-staging/app-native/schedule-delete-guards-candidate.sql'),'utf8'));
+ const preview=async()=>{const v=await call(req('schedule/delete-preview','POST',h,dp),deletionEnv);assert.equal(v.status,200);return (await v.json()).data;};
+ const initial=await preview();assert.equal(initial.counts['全体収支管理表'],1);
+ assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM practices').get().n,2);
+ // Known duplicate add is rejected before a write (not an ambiguous operation).
+ assert.equal((await call(req('schedule/add','POST',h,{...add,operationId:'OP-SYN-ADD-0009',practiceId:'PR-SYN-00000009'}))).status,409);
+ const del={...dp,operationId:'OP-SYN-DELETE-0001',previewToken:initial.previewToken};
+ // Changes after preview must invalidate the confirmation.
+ sql.prepare("INSERT INTO attendances(practice_id,participant_id,display_name,category,attending) VALUES(?,'P-SYN','架空','member',1)").run(add.practiceId);
+ assert.equal((await call(req('schedule/delete','POST',h,del),deletionEnv)).status,409);
+ assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM practices').get().n,2);
+ // Include attendance/payment, and exercise the protected confirmed balance.
+ sql.prepare("INSERT INTO payments(practice_id,participant_id,completed) VALUES(?,'P-SYN',1)").run(add.practiceId);
+ sql.prepare("UPDATE ledger_rows SET income_yen=100,balance_yen=1100 WHERE practice_id=?").run(add.practiceId);
+ sql.exec("INSERT INTO ledger_rows(row_id,ledger_date,label,income_yen,expense_yen,balance_yen,kind,status,version) VALUES('OTHER-SYN','2026-11-28','架空',0,0,1100,'other','confirmed',1)");
+ assert.equal((await call(req('schedule/delete-preview','POST',h,dp),deletionEnv)).status,409);
+ sql.exec("UPDATE ledger_rows SET status='open' WHERE row_id='OTHER-SYN'");
+ const p2=await preview();assert.equal(p2.counts['出欠回答'],1);assert.equal(p2.counts['集金記録'],1);
+ del.previewToken=p2.previewToken;
+ sql.exec("CREATE TRIGGER test_delete_audit_fail BEFORE INSERT ON operation_audit WHEN NEW.operation='schedule.delete' BEGIN SELECT RAISE(ABORT,'TEST'); END");
+ assert.equal((await call(req('schedule/delete','POST',h,del),deletionEnv)).status,503);
+ assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM practice_delete_archive_chunks').get().n,0);
+ assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM payments').get().n,1);
+ assert.equal(sql.prepare("SELECT balance_yen FROM ledger_rows WHERE row_id='OTHER-SYN'").get().balance_yen,1100);
+ sql.exec('DROP TRIGGER test_delete_audit_fail');
+ const committedDelete=await call(req('schedule/delete','POST',h,del),deletionEnv);assert.equal(committedDelete.status,200);
+ assert.equal((await committedDelete.json()).data.archived,true);
+ assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM practices WHERE practice_id=?').get(add.practiceId).n,0);
+ assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM attendances WHERE practice_id=?').get(add.practiceId).n,0);
+ assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM payments WHERE practice_id=?').get(add.practiceId).n,0);
+ assert.equal(sql.prepare("SELECT balance_yen,version FROM ledger_rows WHERE row_id='OTHER-SYN'").get().balance_yen,1000);
+ assert.equal(sql.prepare("SELECT version FROM ledger_rows WHERE row_id='OTHER-SYN'").get().version,2);
+ const lookupDel={practiceId:del.practiceId,expectedVersion:del.expectedVersion,operationId:del.operationId};
+ assert.equal((await (await call(req('schedule/lookup-delete','POST',h,lookupDel),deletionEnv)).json()).data.status,'committed');
+ assert.equal((await call(req('schedule/delete','POST',h,del),deletionEnv)).status,200);
+ assert.equal((await (await call(req('schedule/lookup-confirm','POST',h,confirm))).json()).data.status,'committed');
+ assert.throws(()=>sql.exec("DELETE FROM practice_delete_archive_chunks"),/PRACTICE_ARCHIVE_IMMUTABLE/);
+ assert.equal((await call(req('schedule/add','POST',h,{...add,operationId:'OP-SYN-ADD-0010',date:'2026-11-29'}))).status,409);
  // Existing member is read-authorized but cannot add; live revocation stops reads.
  subject=ordinary;const member=await login(),mi=await session(member);
  assert.equal(mi.active,true);assert.equal(mi.admin,false);
@@ -159,6 +203,8 @@ const {DatabaseSync}=require('node:sqlite');
  assert.equal((await call(req('schedule/add','POST',mh,{...add,practiceId:'PR-SYN-00000002'}))).status,403);
  assert.equal((await call(req('schedule/edit','POST',mh,edit))).status,403);
  assert.equal((await call(req('schedule/lookup-edit','POST',mh,editLookup))).status,403);
+ assert.equal((await call(req('schedule/delete-preview','POST',mh,dp),deletionEnv)).status,403);
+ assert.equal((await call(req('schedule/lookup-delete','POST',mh,lookupDel),deletionEnv)).status,403);
  sql.exec("UPDATE members SET active=0 WHERE member_id='M-MEMBER'");
  assert.equal((await call(req('schedule/list','POST',mh,{}))).status,403);
  // Wrong browser, nonce, expiry and logout all fail closed.
