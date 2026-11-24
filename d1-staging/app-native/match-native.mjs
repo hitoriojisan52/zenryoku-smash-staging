@@ -236,7 +236,7 @@ async function checkDeletedMatch(db,r,archiveRows){
   await revision(g,{active_revision_id:rid,session_version:state.sessionVersion,settings_version:state.settingsVersion},id);
   const a=history.find(a=>a.operation_id===g[0].operation_id);let details;try{details=JSON.parse(a.details);}catch{fail('conflict');}
   if(a.session_version!==state.sessionVersion||details?.revisionId!==rid||details.sha256!==g[0].sha256||details.settingsVersion!==state.settingsVersion)fail('conflict');
-  const witness=await appNativeLookupOperation(db,a.operation_id);let wr;try{wr=JSON.parse(witness.result_json);}catch{fail('conflict');}
+  const witness=await q(db,'SELECT operation,actor_member_id,target_id,timestamp_raw,result_json FROM operation_audit WHERE operation_id=?',a.operation_id).first();let wr;try{wr=JSON.parse(witness.result_json);}catch{fail('conflict');}
   if(witness.operation!=='match.change'||witness.actor_member_id!==a.actor_member_id||witness.target_id!==id||witness.timestamp_raw!==a.created_at_raw||!/^[a-f0-9]{64}$/.test(wr?.requestHash||'')||wr.response?.operationId!==a.operation_id||wr.response.practiceId!==id||wr.response.action!==a.action||wr.response.revisionId!==rid||wr.response.sessionVersion!==state.sessionVersion||wr.response.settingsVersion!==state.settingsVersion)fail('conflict');
  }
  await revision(groups.get(s[0].active_revision_id),s[0],id);

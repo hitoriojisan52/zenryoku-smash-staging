@@ -451,7 +451,7 @@ async function inspectMembers(c,fetcher=fetch){
 }
 async function inspectParticipation(c,fetcher=fetch){
  try{
-  const paths=['attendance/mine','attendance/submit','attendance/lookup','participant/list','participant/change','participant/lookup','visitor/practices','visitor/mine','visitor/admin-list','visitor/request','visitor/decide','visitor/modify','visitor/lookup','overview','payment','category','adjustment','expense','cash/get','cash/save','collection/lookup','ledger','ledger/change','ledger/lookup','match/practices','match/get','match/create','match/change','match/delete','match/operation'];
+  const paths=['attendance/mine','attendance/submit','attendance/lookup','participant/list','participant/change','participant/lookup','visitor/practices','visitor/mine','visitor/admin-list','visitor/request','visitor/decide','visitor/modify','visitor/lookup','overview','payment','category','adjustment','expense','cash/get','cash/save','collection/lookup','ledger','ledger/change','ledger/lookup','match/practices','match/get','match/create','match/change','match/delete','match/operation','match/archive-list'];
   const responses=await Promise.all(paths.map(p=>fetcher(c.origin+'/d1-app/v1/'+p,{method:'POST',redirect:'manual',cache:'no-store',headers:{origin:c.origin,'sec-fetch-site':'same-origin','x-zs-request':'1','content-type':'application/json'},body:'{}',signal:AbortSignal.timeout(10000)})));
   return responses.every(x=>x.status===401&&!x.redirected);
  }catch{return false;}
