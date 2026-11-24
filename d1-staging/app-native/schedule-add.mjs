@@ -130,6 +130,10 @@ export async function addAppNativeSchedule({db,verifiedLineSubject,body,
     if (e instanceof ScheduleWriteError) throw e;
     deny('unavailable');
   }
+  try {
+    const duplicate=await db.prepare('SELECT 1 AS found FROM practices WHERE practice_id=? OR practice_date=? UNION ALL SELECT 1 FROM practice_delete_archive_chunks WHERE practice_id=? LIMIT 1').bind(normalized.practiceId,normalized.date,normalized.practiceId).first();
+    if(duplicate?.found===1)deny('conflict');
+  }catch(e){if(e instanceof ScheduleWriteError)throw e;deny('unavailable');}
   if (typeof db.batch !== 'function') deny('unavailable');
   const response = {practiceId:normalized.practiceId,action:'add',version:1};
   const at=now.toISOString();

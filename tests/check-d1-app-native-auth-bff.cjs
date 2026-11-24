@@ -11,7 +11,7 @@ const {DatabaseSync}=require('node:sqlite');
   'd1-staging/phase39/initialization-guards-candidate.sql','d1-staging/app-native/schedule-confirm-guards-candidate.sql',
   'd1-staging/app-native/auth-schema-candidate.sql'])sql.exec(fs.readFileSync(path.join(root,p),'utf8'));};loadSchema();
  const sub='U'+'a'.repeat(32),ordinary='U'+'b'.repeat(32);
- let revokeBeforeBusinessBatch=false,revokeAfterBusinessBatch=false,revokeLiffBeforeBatch=false;
+ let revokeBeforeBusinessBatch=false,revokeAfterBusinessBatch=false,revokeLiffBeforeBatch=false,revokeAfterDeleteWrite=false;
  const db={
   prepare(q){const bound=(...v)=>({
    isRead:/^SELECT /i.test(q),
@@ -22,7 +22,7 @@ const {DatabaseSync}=require('node:sqlite');
   async batch(s){
    if(revokeLiffBeforeBatch){revokeLiffBeforeBatch=false;sql.exec('UPDATE app_liff_sessions SET revoked_at=1 WHERE revoked_at IS NULL');}
    if(revokeBeforeBusinessBatch){revokeBeforeBusinessBatch=false;sql.exec('UPDATE app_auth_sessions SET revoked_at=1 WHERE revoked_at IS NULL');}
-   sql.exec('BEGIN IMMEDIATE');try{const out=[];for(const x of s)out.push(x.isRead?await x.all():await x.run());sql.exec('COMMIT');if(revokeAfterBusinessBatch){revokeAfterBusinessBatch=false;sql.exec('UPDATE app_auth_sessions SET revoked_at=1 WHERE revoked_at IS NULL');}return out;}catch(e){sql.exec('ROLLBACK');throw e;}}
+   sql.exec('BEGIN IMMEDIATE');try{const out=[];for(const x of s)out.push(x.isRead?await x.all():await x.run());sql.exec('COMMIT');if(revokeAfterBusinessBatch||(revokeAfterDeleteWrite&&s.some(x=>!x.isRead))){revokeAfterBusinessBatch=false;revokeAfterDeleteWrite=false;sql.exec('UPDATE app_auth_sessions SET revoked_at=1 WHERE revoked_at IS NULL');}return out;}catch(e){sql.exec('ROLLBACK');throw e;}}
  };
  // Seed an independently prepared fictional admin/opening using existing guards.
  sql.prepare("INSERT INTO members(member_id,display_name,line_user_id,active,is_admin) VALUES('M-SYN','架空',?,1,1)").run(sub);
@@ -152,6 +152,81 @@ const {DatabaseSync}=require('node:sqlite');
  assert.equal((await call(req('schedule/edit','POST',h,{...edit,operationId:'OP-SYN-EDIT-0002'}))).status,409);
  assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM operation_audit WHERE operation='schedule.edit'").get().n,1);
  assert.equal(JSON.stringify(sql.prepare('SELECT * FROM ledger_rows ORDER BY row_id').all()),beforeLedger);
+ // Actual native deletion route remains closed without a separate flag.
+ const deletionEnv={...env,APP_NATIVE_SCHEDULE_DELETE_ENABLED:'true'};
+ const dp={practiceId:add.practiceId,expectedVersion:2};
+ assert.equal((await call(req('schedule/delete-preview','POST',h,dp))).status,404);
+ // Even a mistaken flag cannot execute without the separately approved guards.
+ assert.equal((await call(req('schedule/delete-preview','POST',h,dp),deletionEnv)).status,503);
+ sql.exec(fs.readFileSync(path.join(root,'d1-staging/app-native/schedule-delete-guards-candidate.sql'),'utf8'));
+ const preview=async()=>{const v=await call(req('schedule/delete-preview','POST',h,dp),deletionEnv);assert.equal(v.status,200);return (await v.json()).data;};
+ // Confirmed ledger, receipt custody, and invalid/incomplete match revisions
+ // are explicit refusal conditions, not a partial destructive operation.
+ sql.prepare("UPDATE ledger_rows SET status='confirmed' WHERE practice_id=?").run(add.practiceId);
+ assert.equal((await call(req('schedule/delete-preview','POST',h,dp),deletionEnv)).status,409);
+ sql.prepare("UPDATE ledger_rows SET status='open',receipt_file_id='SYN-RECEIPT' WHERE practice_id=?").run(add.practiceId);
+ assert.equal((await call(req('schedule/delete-preview','POST',h,dp),deletionEnv)).status,409);
+ sql.prepare("UPDATE ledger_rows SET receipt_file_id='' WHERE practice_id=?").run(add.practiceId);
+ sql.prepare("INSERT INTO match_sessions(practice_id,active_revision_id,session_version,settings_version) VALUES(?,'REV-SYN',1,1)").run(add.practiceId);
+ const matchText='{"synthetic":"対戦表"}',matchSha=require('node:crypto').createHash('sha256').update(matchText).digest('hex');
+ sql.prepare("INSERT INTO match_revision_chunks(revision_id,practice_id,stage,state_json_chunk,sha256,operation_id,chunk_index,chunk_total) VALUES('REV-SYN',?,'staging',?,?,'OP-SYN-MATCH',1,1)").run(add.practiceId,matchText,matchSha);
+ assert.equal((await call(req('schedule/delete-preview','POST',h,dp),deletionEnv)).status,409);
+ sql.exec("UPDATE match_revision_chunks SET stage='ready',sha256='"+'0'.repeat(64)+"'");
+ assert.equal((await call(req('schedule/delete-preview','POST',h,dp),deletionEnv)).status,409);
+ sql.prepare("UPDATE match_revision_chunks SET sha256=?").run(matchSha);
+ sql.prepare("INSERT INTO match_operation_audit(operation_id,practice_id,actor_member_id,action,session_version,created_at_raw) VALUES('OP-SYN-MATCH',?,'M-SYN','create',1,'SYN')").run(add.practiceId);
+ sql.prepare("INSERT INTO guest_links(token_hash,practice_id,expires_at_raw) VALUES('SYN-HASH',?,'SYN')").run(add.practiceId);
+ sql.prepare("INSERT INTO cash_audits(practice_id,audit_date,counts_json,cash_total_yen,book_balance_yen,difference_yen,version) VALUES(?,'2026-11-25','{}',1000,1000,0,1)").run(add.practiceId);
+ sql.prepare("INSERT INTO visitor_requests(request_id,practice_id,participant_id,name,status) VALUES('VR-SYN',?,'P-VIS','架空','pending')").run(add.practiceId);
+ const initial=await preview();assert.equal(initial.counts['全体収支管理表'],1);assert.equal(initial.counts['試合版管理'],1);assert.equal(initial.counts['閲覧リンク'],1);
+ assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM practices').get().n,2);
+ // Known duplicate add is rejected before a write (not an ambiguous operation).
+ assert.equal((await call(req('schedule/add','POST',h,{...add,operationId:'OP-SYN-ADD-0009',practiceId:'PR-SYN-00000009'}))).status,409);
+ const del={...dp,operationId:'OP-SYN-DELETE-0001',previewToken:initial.previewToken};
+ // Changes after preview must invalidate the confirmation.
+ sql.prepare("INSERT INTO attendances(practice_id,participant_id,display_name,category,attending) VALUES(?,'P-SYN','架空','member',1)").run(add.practiceId);
+ assert.equal((await call(req('schedule/delete','POST',h,del),deletionEnv)).status,409);
+ assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM practices').get().n,2);
+ // Include attendance/payment, and exercise the protected confirmed balance.
+ sql.prepare("INSERT INTO payments(practice_id,participant_id,completed) VALUES(?,'P-SYN',1)").run(add.practiceId);
+ sql.prepare("UPDATE ledger_rows SET income_yen=100,balance_yen=1100 WHERE practice_id=?").run(add.practiceId);
+ sql.exec("INSERT INTO ledger_rows(row_id,ledger_date,label,income_yen,expense_yen,balance_yen,kind,status,version) VALUES('OTHER-SYN','2026-11-28','架空',0,0,1100,'other','confirmed',1)");
+ assert.equal((await call(req('schedule/delete-preview','POST',h,dp),deletionEnv)).status,409);
+ sql.exec("UPDATE ledger_rows SET status='open' WHERE row_id='OTHER-SYN'");
+ const p2=await preview();assert.equal(p2.counts['出欠回答'],1);assert.equal(p2.counts['集金記録'],1);
+ del.previewToken=p2.previewToken;
+ sql.exec("CREATE TRIGGER test_delete_audit_fail BEFORE INSERT ON operation_audit WHEN NEW.operation='schedule.delete' BEGIN SELECT RAISE(ABORT,'TEST'); END");
+ assert.equal((await call(req('schedule/delete','POST',h,del),deletionEnv)).status,503);
+ assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM practice_delete_archive_chunks').get().n,0);
+ assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM payments').get().n,1);
+ assert.equal(sql.prepare("SELECT balance_yen FROM ledger_rows WHERE row_id='OTHER-SYN'").get().balance_yen,1100);
+ sql.exec('DROP TRIGGER test_delete_audit_fail');
+ // The native write batch commits but its session is then revoked; client
+ // must reconcile the old ID read-only rather than execute another delete.
+ revokeAfterDeleteWrite=true;
+ const committedDelete=await call(req('schedule/delete','POST',h,del),deletionEnv);assert.equal(committedDelete.status,503);
+ assert.equal((await committedDelete.json()).error,'result_unknown');
+ admin=await login();info=await session(admin);h=headers(admin,info.csrfToken);
+ assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM practices WHERE practice_id=?').get(add.practiceId).n,0);
+ assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM attendances WHERE practice_id=?').get(add.practiceId).n,0);
+ assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM payments WHERE practice_id=?').get(add.practiceId).n,0);
+ for(const t of ['cash_audits','match_sessions','match_revision_chunks','match_operation_audit','guest_links','visitor_requests'])
+  assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM '+t+' WHERE practice_id=?').get(add.practiceId).n,0);
+ const archive=sql.prepare('SELECT snapshot_chunk FROM practice_delete_archive_chunks WHERE operation_id=? ORDER BY chunk_index').all(del.operationId).map(x=>x.snapshot_chunk).join('');
+ const preimage=JSON.parse(archive);
+ assert.equal(preimage.related.match_revision_chunks[0].state_json_chunk,matchText);
+ assert.equal(preimage.related.guest_links[0].token_hash,'SYN-HASH');
+ assert.equal(preimage.related.cash_audits.length,1);assert.equal(preimage.related.visitor_requests.length,1);
+ assert.equal(preimage.ledgerRemoved[0].income_yen,100);
+ assert.equal(preimage.ledgerChanged[0].beforeBalance,1100);assert.equal(preimage.ledgerChanged[0].afterBalance,1000);
+ assert.equal(sql.prepare("SELECT balance_yen,version FROM ledger_rows WHERE row_id='OTHER-SYN'").get().balance_yen,1000);
+ assert.equal(sql.prepare("SELECT version FROM ledger_rows WHERE row_id='OTHER-SYN'").get().version,2);
+ const lookupDel={practiceId:del.practiceId,expectedVersion:del.expectedVersion,operationId:del.operationId};
+ assert.equal((await (await call(req('schedule/lookup-delete','POST',h,lookupDel),deletionEnv)).json()).data.status,'committed');
+ assert.equal((await call(req('schedule/delete','POST',h,del),deletionEnv)).status,200);
+ assert.equal((await (await call(req('schedule/lookup-confirm','POST',h,confirm))).json()).data.status,'committed');
+ assert.throws(()=>sql.exec("DELETE FROM practice_delete_archive_chunks"),/PRACTICE_ARCHIVE_IMMUTABLE/);
+ assert.equal((await call(req('schedule/add','POST',h,{...add,operationId:'OP-SYN-ADD-0010',date:'2026-11-29'}))).status,409);
  // Existing member is read-authorized but cannot add; live revocation stops reads.
  subject=ordinary;const member=await login(),mi=await session(member);
  assert.equal(mi.active,true);assert.equal(mi.admin,false);
@@ -160,6 +235,8 @@ const {DatabaseSync}=require('node:sqlite');
  assert.equal((await call(req('schedule/add','POST',mh,{...add,practiceId:'PR-SYN-00000002'}))).status,403);
  assert.equal((await call(req('schedule/edit','POST',mh,edit))).status,403);
  assert.equal((await call(req('schedule/lookup-edit','POST',mh,editLookup))).status,403);
+ assert.equal((await call(req('schedule/delete-preview','POST',mh,dp),deletionEnv)).status,403);
+ assert.equal((await call(req('schedule/lookup-delete','POST',mh,lookupDel),deletionEnv)).status,403);
  sql.exec("UPDATE members SET active=0 WHERE member_id='M-MEMBER'");
  assert.equal((await call(req('schedule/list','POST',mh,{}))).status,403);
  // Wrong browser, nonce, expiry and logout all fail closed.

@@ -1,0 +1,222 @@
+/**
+ * Native D1 deletion candidate. No external Drive calls. Requires explicitly
+ * installed archive guards and a separately enabled authenticated BFF route.
+ * Snapshot + exact recheck + archive + related deletes + ledger changes + audit
+ * are one batch. Read-only preview never mutates. No automatic write retry.
+ */
+import {ScheduleWriteError,appNativeCurrentAdmin as requireAdmin,
+ appNativeHashRequest as hmac,appNativeLookupOperation as lookupAudit} from './schedule-add.mjs';
+const deny=c=>{throw new ScheduleWriteError(c);};
+const validId=v=>typeof v==='string'&&/^PR-[A-Za-z0-9_-]{8,96}$/.test(v);
+const validOp=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{12,80}$/.test(v);
+const validVersion=v=>Number.isSafeInteger(v)&&v>=1&&v<Number.MAX_SAFE_INTEGER;
+const hex=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
+const bytes=s=>new TextEncoder().encode(s).length;
+const digest=async s=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s))),x=>x.toString(16).padStart(2,'0')).join('');
+const MAX_BYTES=512000,CHUNK=12000;
+const GUARDS=['tr_app_native_delete_archive_no_update','tr_app_native_delete_archive_no_delete',
+ 'tr_app_native_delete_audit_no_update','tr_app_native_delete_audit_no_delete',
+ 'tr_app_native_delete_no_reinsert','tr_app_native_delete_archive_insert'];
+const GUARD_SCHEMA="(SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND name IN ("+
+ GUARDS.map(x=>"'"+x+"'").join(',')+"))="+GUARDS.length;
+const AUTH_GUARD="EXISTS(SELECT 1 FROM members WHERE member_id=? AND line_user_id=? AND active=1 AND is_admin=1) AND EXISTS(SELECT 1 FROM app_setup_state WHERE singleton_key='app' AND state='ready' AND generation>=2) AND "+GUARD_SCHEMA;
+const NO_ARCHIVE="NOT EXISTS(SELECT 1 FROM practice_delete_archive_chunks WHERE practice_id=?)";
+const guardSql=condition=>"SELECT CASE WHEN "+condition+" THEN 1 ELSE json_extract('SCHEDULE_DELETE_GUARD_FAILED','$.ok') END AS checked";
+// Fixed schema columns, sorted PKs; exact JSON in the transaction also fences
+// inserts/deletes, not merely a count or the practice's own version.
+const table=(name,cols,order,label,all=false)=>({name,cols:cols.split(' '),order,label,all});
+const specs=[
+ table('practices','practice_id practice_date place start_time end_time hours enabled remark version confirm_operation_id','practice_id',null),
+ table('ledger_rows','row_id ledger_date label income_yen expense_yen balance_yen confirmed_by kind practice_id status version adjustment_yen item payee receipt_file_id created_by_member_id publish_operation_id',"ledger_date, CASE kind WHEN 'opening' THEN 0 WHEN 'practice' THEN 1 WHEN 'reimbursement' THEN 2 WHEN 'other' THEN 3 ELSE 5 END, row_id",'全体収支管理表',true),
+ table('attendances','practice_id participant_id display_name name_kana category attending remark version registered_by_member_id','participant_id','出欠回答'),
+ table('payments','practice_id participant_id completed version updated_by_member_id updated_at_raw','participant_id','集金記録'),
+ table('cash_audits','practice_id audit_date counts_json cash_total_yen book_balance_yen difference_yen version updated_by_member_id updated_at_raw','audit_date','現金確認記録'),
+ table('match_sessions','practice_id active_revision_id session_version settings_version updated_at_raw','practice_id','試合セッション'),
+ table('match_revision_chunks','revision_id practice_id stage state_json_chunk sha256 operation_id created_at_raw chunk_index chunk_total','revision_id,chunk_index','試合版管理'),
+ table('match_operation_audit','operation_id practice_id actor_member_id action session_version created_at_raw details','operation_id','試合操作履歴'),
+ table('guest_links','token_hash practice_id expires_at_raw revoked_at_raw issued_by_member_id created_at_raw','token_hash','閲覧リンク'),
+ table('visitor_requests','request_id practice_id participant_id name name_kana memo requested_by_member_id status version requested_at_raw reviewed_at_raw reviewed_by_member_id last_operation_id','request_id','ビジター申請')
+];
+const sqlFor=t=>"SELECT json_group_array(json_object("+t.cols.map(c=>"'"+c+"',"+c).join(',')+
+ ")) AS payload FROM (SELECT "+t.cols.join(',')+" FROM "+t.name+(t.all?'':' WHERE practice_id=?')+" ORDER BY "+t.order+")";
+const paramsFor=(t,id)=>t.all?[]:[id];
+function input(b,mode){
+ const expected=mode==='preview'?['practiceId','expectedVersion']:mode==='lookup'?['practiceId','expectedVersion','operationId']:['practiceId','expectedVersion','operationId','previewToken'];
+ if(!b||typeof b!=='object'||Array.isArray(b)||Object.keys(b).length!==expected.length||
+    expected.some(k=>!Object.hasOwn(b,k))||!validId(b.practiceId)||!validVersion(b.expectedVersion)||
+    (mode!=='preview'&&!validOp(b.operationId))||(mode==='execute'&&!hex(b.previewToken)))deny('invalid_input');
+ return b;
+}
+function validData(v){
+ if(v===null||typeof v==='string')return true;
+ if(typeof v==='number')return Number.isSafeInteger(v);
+ if(Array.isArray(v))return v.every(validData);
+ return !!v&&typeof v==='object'&&Object.values(v).every(validData);
+}
+const dateOk=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v+'T00:00:00Z'))&&new Date(v+'T00:00:00Z').toISOString().slice(0,10)===v;
+function balances(rows,removed){
+ if(!rows.length||rows.length>5000||rows.filter(x=>x.kind==='opening').length!==1)deny('conflict');
+ let old=null,next=null;const updates=[];
+ for(const l of rows){
+  if(!dateOk(l.ledger_date)||!Number.isSafeInteger(l.version)||l.version<0||
+     !Number.isSafeInteger(l.balance_yen)||!Number.isSafeInteger(l.income_yen)||!Number.isSafeInteger(l.expense_yen)||
+     l.income_yen<0||l.expense_yen<0||!['opening','practice','reimbursement','other'].includes(l.kind)||
+     !['open','confirmed'].includes(l.status))deny('conflict');
+  if(l.kind==='opening'){
+   if(old!==null||l.status!=='confirmed'||l.balance_yen<0||l.income_yen!==0||l.expense_yen!==0||removed.has(l.row_id))deny('conflict');
+   old=next=BigInt(l.balance_yen);continue;
+  }
+  if(old===null)deny('conflict');
+  const delta=BigInt(l.income_yen)-BigInt(l.expense_yen);old+=delta;
+  if(old!==BigInt(l.balance_yen))deny('conflict');
+  if(removed.has(l.row_id))continue;
+  next+=delta;
+  const balance=Number(next);
+  if(!Number.isSafeInteger(balance)||BigInt(balance)!==next)deny('conflict');
+  if(balance!==l.balance_yen){
+   if(l.status==='confirmed'||l.version===Number.MAX_SAFE_INTEGER)deny('conflict');
+   updates.push({rowId:l.row_id,balance,version:l.version,beforeBalance:l.balance_yen});
+  }
+ }
+ return updates;
+}
+async function validateMatch(rows){
+ const sessions=rows.match_sessions,chunks=rows.match_revision_chunks,history=rows.match_operation_audit;
+ if(!sessions.length){if(chunks.length||history.length)deny('conflict');return;}
+ if(sessions.length!==1||!sessions[0].active_revision_id)deny('conflict');
+ const revisions=new Map();
+ for(const c of chunks){
+  if(c.stage!=='ready'||!hex(c.sha256)||!Number.isSafeInteger(c.chunk_total)||c.chunk_total<1||
+     !Number.isSafeInteger(c.chunk_index)||typeof c.state_json_chunk!=='string')deny('conflict');
+  const a=revisions.get(c.revision_id)||[];a.push(c);revisions.set(c.revision_id,a);
+ }
+ if(!revisions.has(sessions[0].active_revision_id))deny('conflict');
+ for(const a of revisions.values()){
+  if(a.length!==a[0].chunk_total||a.some((x,i)=>x.chunk_index!==i+1||x.chunk_total!==a.length||
+     x.sha256!==a[0].sha256||x.operation_id!==a[0].operation_id))deny('conflict');
+  if(await digest(a.map(x=>x.state_json_chunk).join(''))!==a[0].sha256)deny('conflict');
+ }
+}
+async function snapshot(db,actor,sub,b,key){
+ let results;
+ try{results=await db.batch([
+  db.prepare(guardSql(AUTH_GUARD+' AND '+NO_ARCHIVE)).bind(actor,sub,b.practiceId),
+  ...specs.map(t=>db.prepare(sqlFor(t)).bind(...paramsFor(t,b.practiceId)))
+ ]);}catch{deny('unavailable');}
+ if(!Array.isArray(results)||results.length!==specs.length+1||results.some(x=>x?.success!==true)||results[0]?.results?.[0]?.checked!==1)deny('unavailable');
+ const raw={},rows={};let size=0;
+ for(let i=0;i<specs.length;i++){
+  const t=specs[i],s=results[i+1]?.results?.[0]?.payload;
+  if(typeof s!=='string'||(size+=bytes(s))>MAX_BYTES)deny('conflict');
+  raw[t.name]=s;
+  try{rows[t.name]=JSON.parse(s);}catch{deny('unavailable');}
+  if(!Array.isArray(rows[t.name])||!validData(rows[t.name]))deny('conflict');
+ }
+ const p=rows.practices[0],id=b.practiceId;
+ if(rows.practices.length!==1||p?.practice_id!==id||p.version!==b.expectedVersion)deny('conflict');
+ if(!dateOk(p.practice_date)||![0,1].includes(p.enabled))deny('conflict');
+ const removed=rows.ledger_rows.filter(l=>l.practice_id===id||l.row_id==='P-'+id);
+ if(removed.some(l=>l.kind==='opening'||l.status==='confirmed'||l.receipt_file_id))deny('conflict');
+ const practiceLedger=removed.filter(l=>l.kind==='practice'||l.row_id==='P-'+id);
+ if(p.enabled===1&&(practiceLedger.length!==1||practiceLedger[0].row_id!=='P-'+id||
+    practiceLedger[0].practice_id!==id||practiceLedger[0].ledger_date!==p.practice_date||
+    practiceLedger[0].publish_operation_id!==p.confirm_operation_id||!p.confirm_operation_id))deny('conflict');
+ if(p.enabled===0&&(practiceLedger.length||p.confirm_operation_id!==null))deny('conflict');
+ // External receipt custody and incomplete match upload are not yet connected.
+ // Never lose a file reference or partial revision by guessing their state.
+ await validateMatch(rows);
+ const updates=balances(rows.ledger_rows,new Set(removed.map(l=>l.row_id)));
+ const counts=Object.fromEntries(specs.filter(t=>t.label).map(t=>[t.label,t.all?removed.length:rows[t.name].length]));
+ const preimage=JSON.stringify({schema:1,practiceId:id,version:p.version,practice:p,
+  ledgerRemoved:removed,ledgerChanged:updates.map(x=>({rowId:x.rowId,beforeBalance:x.beforeBalance,beforeVersion:x.version,afterBalance:x.balance,afterVersion:x.version+1})),
+  related:Object.fromEntries(specs.slice(2).map(t=>[t.name,rows[t.name]]))});
+ if(bytes(preimage)>MAX_BYTES)deny('conflict');
+ const previewToken=await hmac(key,['schedule.delete.preview',sub,id,b.expectedVersion,await digest(JSON.stringify(raw))]);
+ return {raw,rows,counts,updates,preimage,previewToken};
+}
+export async function previewAppNativeScheduleDelete({db,verifiedLineSubject,body,auditHmacKey}={}){
+ const b=input(body,'preview'),actor=await requireAdmin(db,verifiedLineSubject);
+ const plan=await snapshot(db,actor,verifiedLineSubject,b,auditHmacKey);
+ return {ok:true,data:{practiceId:b.practiceId,version:b.expectedVersion,counts:plan.counts,canDelete:true,previewToken:plan.previewToken}};
+}
+function auditResult(a,b,actor){
+ if(!a||a.operation!=='schedule.delete'||a.actor_member_id!==actor||a.target_id!==b.practiceId)return null;
+ try{
+  const v=JSON.parse(a.result_json),res=v.response;
+  if(!hex(v.requestHash)||!hex(v.archiveSha256)||v.expectedVersion!==b.expectedVersion||
+   res?.practiceId!==b.practiceId||res.action!=='delete'||res.version!==b.expectedVersion+1||
+   res.archived!==true||!res.removed||!specs.filter(t=>t.label).every(t=>Number.isSafeInteger(res.removed[t.label])&&res.removed[t.label]>=0))return null;
+  return v;
+ }catch{return null;}
+}
+async function readArchive(db,op,id,actor,v){
+ const result=await db.prepare("SELECT practice_id,archived_by_member_id,chunk_index,chunk_count,snapshot_chunk,status FROM practice_delete_archive_chunks WHERE operation_id=? ORDER BY chunk_index").bind(op).all();
+ const rows=result?.results;
+ if(result?.success!==true||!Array.isArray(rows)||!rows.length||rows.length>100||
+    rows.some((x,i)=>x.practice_id!==id||x.archived_by_member_id!==actor||x.chunk_index!==i+1||
+     x.chunk_count!==rows.length||x.status!=='completed'||typeof x.snapshot_chunk!=='string'))return null;
+ const raw=rows.map(x=>x.snapshot_chunk).join('');
+ if(bytes(raw)>MAX_BYTES||await digest(raw)!==v.archiveSha256)return null;
+ try{const p=JSON.parse(raw);return p.schema===1&&p.practiceId===id&&p.version===v.expectedVersion&&p.practice?.practice_id===id&&p.practice.version===v.expectedVersion?p:null;}catch{return null;}
+}
+async function witness(db,b,actor,a){
+ const v=auditResult(a,b,actor);if(!v)return null;
+ try{
+  const p=await readArchive(db,b.operationId,b.practiceId,actor,v);
+  const remains=await db.prepare("SELECT (SELECT COUNT(*) FROM practices WHERE practice_id=?)+(SELECT COUNT(*) FROM ledger_rows WHERE practice_id=? OR row_id=?) AS n").bind(b.practiceId,b.practiceId,'P-'+b.practiceId).first();
+  return p&&remains?.n===0?v:null;
+ }catch{deny('unavailable');}
+}
+export async function lookupAppNativeScheduleDelete({db,verifiedLineSubject,body}={}){
+ const b=input(body,'lookup'),actor=await requireAdmin(db,verifiedLineSubject);
+ const v=await witness(db,b,actor,await lookupAudit(db,b.operationId));
+ return {ok:true,data:v?{status:'committed',result:v.response}:{status:'unknown'}};
+}
+export async function deleteAppNativeSchedule({db,verifiedLineSubject,body,auditHmacKey,now=new Date()}={}){
+ const b=input(body,'execute'),actor=await requireAdmin(db,verifiedLineSubject);
+ const requestHash=await hmac(auditHmacKey,['schedule.delete',verifiedLineSubject,b.practiceId,b.expectedVersion,b.previewToken]);
+ const a=await lookupAudit(db,b.operationId);
+ if(a){const v=await witness(db,b,actor,a);if(!v||v.requestHash!==requestHash)deny('conflict');return {ok:true,data:v.response,replayed:true};}
+ const p=await snapshot(db,actor,verifiedLineSubject,b,auditHmacKey);
+ if(p.previewToken!==b.previewToken)deny('conflict');
+ const response={practiceId:b.practiceId,action:'delete',version:b.expectedVersion+1,removed:p.counts,archived:true};
+ const archiveSha256=await digest(p.preimage),chars=Array.from(p.preimage),chunks=[];
+ for(let i=0;i<chars.length;i+=CHUNK)chunks.push(chars.slice(i,i+CHUNK).join(''));
+ const record=JSON.stringify({requestHash,expectedVersion:b.expectedVersion,archiveSha256,response});
+ const work=[db.prepare(guardSql(AUTH_GUARD+' AND '+NO_ARCHIVE)).bind(actor,verifiedLineSubject,b.practiceId),
+  ...specs.map(t=>db.prepare(guardSql('('+sqlFor(t)+')=?')).bind(...paramsFor(t,b.practiceId),p.raw[t.name]))];
+ const write=(sql,args,n)=>{
+  work.push(db.prepare(sql).bind(...args));
+  // An unexpected zero/partial mutation must abort *inside* the transaction.
+  work.push(db.prepare(guardSql('changes()=?')).bind(n));
+ };
+ write("INSERT INTO practice_delete_archive_chunks(operation_id,practice_id,archived_at_raw,archived_by_member_id,chunk_index,chunk_count,snapshot_chunk,status) SELECT ?,?,?,?,CAST(key AS INTEGER)+1,?,value,'completed' FROM json_each(?)",
+  [b.operationId,b.practiceId,now.toISOString(),actor,chunks.length,JSON.stringify(chunks)],chunks.length);
+ for(const name of ['payments','attendances','cash_audits','match_revision_chunks','match_operation_audit','guest_links','match_sessions','visitor_requests'])
+  write('DELETE FROM '+name+' WHERE practice_id=?',[b.practiceId],p.rows[name].length);
+ write("DELETE FROM ledger_rows WHERE practice_id=? OR row_id=?",[b.practiceId,'P-'+b.practiceId],p.counts['全体収支管理表']);
+ if(p.updates.length){
+  const data=JSON.stringify(p.updates.map(x=>({rowId:x.rowId,balance:x.balance,version:x.version})));
+  write("UPDATE ledger_rows SET balance_yen=(SELECT json_extract(value,'$.balance') FROM json_each(?) WHERE json_extract(value,'$.rowId')=ledger_rows.row_id),version=version+1 WHERE status='open' AND EXISTS(SELECT 1 FROM json_each(?) WHERE json_extract(value,'$.rowId')=ledger_rows.row_id AND json_extract(value,'$.version')=ledger_rows.version)",[data,data],p.updates.length);
+ }
+ write("DELETE FROM practices WHERE practice_id=? AND version=?",[b.practiceId,b.expectedVersion],1);
+ write("INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,'schedule.delete',?,?,?,?)",[b.operationId,actor,now.toISOString(),b.practiceId,record],1);
+ let result;try{result=await db.batch(work);}catch{deny('result_unknown');}
+ if(!Array.isArray(result)||result.length!==work.length||result.some(x=>x?.success!==true))deny('result_unknown');
+ return {ok:true,data:response};
+}
+// A deleted schedule's original confirmation may still have a pending client
+// receipt. Only a complete, immutable archive + matching audit can prove it.
+export async function archivedScheduleConfirmWitness(db,b,actor){
+ const a=await db.prepare("SELECT operation_id,operation,actor_member_id,target_id,result_json FROM operation_audit WHERE operation='schedule.delete' AND target_id=? LIMIT 2").bind(b.practiceId).all();
+ if(a?.success!==true||a.results?.length!==1)return false;
+ const row=a.results[0];let rec;try{rec=JSON.parse(row.result_json);}catch{return false;}
+ if(!Number.isSafeInteger(rec.expectedVersion)||rec.expectedVersion<b.expectedVersion+1)return false;
+ const v=auditResult(row,{practiceId:b.practiceId,expectedVersion:rec.expectedVersion},row.actor_member_id);
+ if(!v)return false;
+ const archived=await readArchive(db,row.operation_id,b.practiceId,row.actor_member_id,v);
+ const p=archived?.practice,ledger=archived?.ledgerRemoved?.filter(x=>x.row_id==='P-'+b.practiceId);
+ return !!p&&p.enabled===1&&p.version===b.expectedVersion+1&&p.confirm_operation_id===b.operationId&&
+  ledger?.length===1&&ledger[0].practice_id===b.practiceId&&ledger[0].ledger_date===p.practice_date&&
+  ledger[0].kind==='practice'&&ledger[0].status==='open'&&ledger[0].publish_operation_id===b.operationId&&ledger[0].created_by_member_id===actor;
+}

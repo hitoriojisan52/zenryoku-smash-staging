@@ -36,6 +36,7 @@ const assert=require('node:assert/strict');
         return this.audits.get(args[0])??null;
       if(sql.startsWith('SELECT generation FROM app_setup_state'))
         return this.state==='ready'?{generation:2}:null;
+      if(sql.startsWith('SELECT 1 AS found FROM practices'))return this.rows.some(x=>x.id===args[0]||x.when===args[1])?{found:1}:null;
       throw Error('unexpected SELECT '+sql);
     }
     async batch(statements){
@@ -118,7 +119,7 @@ const assert=require('node:assert/strict');
   assert.equal(recovered.data.status,'committed');
   const otherDate=new FakeDB();await add(props(otherDate));
   await err(props(otherDate,{...body,operationId:'OP-new-creation-002',
-    practiceId:'PR-different-2',date:body.date}),'result_unknown');
+    practiceId:'PR-different-2',date:body.date}),'conflict');
   assert.equal(otherDate.rows.length,1,'date UNIQUE rolls back');
   assert.equal(otherDate.audits.size,1,'failed operation has no audit');
   const noAccess=new FakeDB();noAccess.admin=false;

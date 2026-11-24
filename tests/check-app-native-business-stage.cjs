@@ -95,7 +95,7 @@ const d=require('../scripts/app-native-business-stage.cjs');
  const configFailed=await d.inspectPublicAuth(c,async(u,o)=>u.endsWith('/auth/session')?Response.json({ok:false,error:'unavailable'},{status:503}):witnessFetch(u,o));
  assert.equal(configFailed.ok,false);assert.equal(configFailed.sessionState,'unavailable');
 
- const {handleBusinessStage}=await import('../d1-staging/app-native/business-stage-worker.mjs');
+ const {handleBusinessStage,handleBusinessStageScheduled,BUSINESS_STAGE_CRON}=await import('../d1-staging/app-native/business-stage-worker.mjs');
  const binding={prepare(q){return {async first(){return db.prepare(q).get();},bind(...v){return {async first(){return db.prepare(q).get(...v);}};}};}};
  const e={APP_NATIVE_BFF_DB:binding,APP_NATIVE_BFF_ORIGIN:c.origin,APP_NATIVE_BFF_ENABLED:'true',APP_NATIVE_BUSINESS_ENABLED:'false',ZS_APP_STAGE_AUTH_ONLY:'true'};
  const req=p=>new Request(c.origin+p);
@@ -111,18 +111,21 @@ const d=require('../scripts/app-native-business-stage.cjs');
  assert.equal((await handleBusinessStage(req('/d1-app/d1-live-transport.js'),setupEnv,{legacyAssets:assets})).status,200);
  assert.equal((await handleBusinessStage(req('/d1-app/runtime-config.js'),setupEnv,{legacyAssets:assets})).status,404);
  // Exercise the real shared-UI transport, not an imitation of its behavior.
- const vm=require('node:vm'),store=new Map(),requests=[],browser={};let committed=false,edited=false;
+ const vm=require('node:vm'),store=new Map(),requests=[],browser={};let committed=false,edited=false,deleted=false;
  const pId='PR-test-standard-0001',op='standard-op-00000001';
  const body={operationId:op,practiceId:pId,action:'add',expectedVersion:0,date:'2026-12-01',place:'架空会場',startTime:'09:00',endTime:'13:00',hours:4,remark:''};
  vm.runInNewContext(assets['d1-live-transport.js'],{window:browser,location:{protocol:'https:',hostname:new URL(c.origin).hostname,pathname:'/d1-app/live.html'},localStorage:{getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)},AbortSignal,fetch:async(u,o)=>{
   requests.push([u,o.method]);assert.ok(u.startsWith('/d1-app/v1/'));
-  if(u.endsWith('/auth/session'))return Response.json({ok:true,data:{authenticated:true,active:true,admin:true,csrfToken:'csrf'}});
+  if(u.endsWith('/auth/session'))return Response.json({ok:true,data:{authenticated:true,active:true,admin:true,csrfToken:'csrf',scheduleDeleteAvailable:true}});
   assert.equal(o.headers['x-csrf-token'],'csrf');
   if(u.endsWith('/schedule/add')){assert.deepEqual(JSON.parse(o.body),{operationId:op,practiceId:pId,date:body.date,place:body.place,startTime:body.startTime,endTime:body.endTime,hours:4,remark:''});committed=true;throw Error('lost response');}
   if(u.endsWith('/lookup-add'))return Response.json({ok:true,data:committed?{status:'committed',result:{practiceId:pId,action:'add',version:1}}:{status:'unknown'}});
   if(u.endsWith('/schedule/edit')){assert.deepEqual(JSON.parse(o.body),{operationId:'standard-edit-000001',practiceId:pId,expectedVersion:1,date:body.date,place:body.place,startTime:body.startTime,endTime:body.endTime,hours:4,remark:'修正'});edited=true;throw Error('lost response');}
   if(u.endsWith('/lookup-edit')){assert.deepEqual(JSON.parse(o.body),{operationId:'standard-edit-000001',practiceId:pId,expectedVersion:1});return Response.json({ok:true,data:edited?{status:'committed',result:{practiceId:pId,action:'edit',version:2}}:{status:'unknown'}});}
-  if(u.endsWith('/schedule/list'))return Response.json({ok:true,data:{schedules:[{practiceId:pId,date:body.date,enabled:false,version:edited?2:1}]}});
+  if(u.endsWith('/schedule/delete-preview'))return Response.json({ok:true,data:{practiceId:pId,version:2,counts:{},canDelete:true,previewToken:'a'.repeat(64)}});
+  if(u.endsWith('/schedule/delete')){assert.deepEqual(JSON.parse(o.body),{operationId:'standard-delete-0001',practiceId:pId,expectedVersion:2,previewToken:'a'.repeat(64)});deleted=true;throw Error('lost response');}
+  if(u.endsWith('/lookup-delete')){assert.deepEqual(JSON.parse(o.body),{operationId:'standard-delete-0001',practiceId:pId,expectedVersion:2});return Response.json({ok:true,data:deleted?{status:'committed',result:{practiceId:pId,action:'delete',version:3,archived:true}}:{status:'unknown'}});}
+  if(u.endsWith('/schedule/list'))return Response.json({ok:true,data:{schedules:deleted?[]:[{practiceId:pId,date:body.date,enabled:false,version:edited?2:1}]}});
   throw Error('unexpected path');
  }});
  const api=browser.SMD1Transport;
@@ -138,6 +141,13 @@ const d=require('../scripts/app-native-business-stage.cjs');
  await api.call('/api/schedule/list');assert.equal(api.pending(),false);
  assert.equal(requests.filter(x=>x[0].endsWith('/schedule/edit')).length,1);
  assert.equal(requests.filter(x=>x[0].endsWith('/lookup-edit')).length,1);
+ const preview=await api.call('/api/schedule/delete-preview',{practiceId:pId,expectedVersion:2});
+ const deletion={action:'delete',practiceId:pId,expectedVersion:2,operationId:'standard-delete-0001',previewToken:preview.previewToken};
+ await assert.rejects(()=>api.call('/api/schedule/change',deletion),/保存結果が不明/);
+ assert.equal(api.pending(),true);await assert.rejects(()=>api.call('/api/schedule/change',deletion),/保存結果が不明/);
+ const afterDeletion=await api.call('/api/schedule/list');assert.equal(afterDeletion.schedules.length,0);assert.equal(api.pending(),false);
+ assert.equal(requests.filter(x=>x[0].endsWith('/schedule/delete')).length,1);
+ assert.equal(requests.filter(x=>x[0].endsWith('/lookup-delete')).length,1);
  const wrong={};vm.runInNewContext(assets['d1-live-transport.js'],{window:wrong,location:{protocol:'https:',hostname:'hitoriojisan52.github.io',pathname:'/d1-app/live.html'}});assert.equal(wrong.SMD1Transport,undefined);
  const setupHealth=await handleBusinessStage(req('/d1-app/v1/health'),setupEnv);assert.equal((await setupHealth.json()).service,'business-stage-schedule');
  // The fixture has completed initial setup, but lacks auth config; only
@@ -152,7 +162,30 @@ const d=require('../scripts/app-native-business-stage.cjs');
  for(const p of ['/d1-app/setup/','/d1-app/v1/setup/status','/d1-app/v1/setup/admin','/d1-app/v1/setup/opening','/d1-app/v1/setup/lookup'])assert.equal((await handleBusinessStage(req(p),{...e,APP_NATIVE_SETUP_ENABLED:'true'})).status,404);
  assert.equal((await handleBusinessStage(req('/d1-app/v1/health'),{...e,APP_NATIVE_BUSINESS_ENABLED:'true'})).status,503);
  assert.equal((await handleBusinessStage(req('/d1-app/v1/health'),{...e,APP_NATIVE_DB:{}})).status,503);
+ // Exercise the actual dedicated scheduled entry and the existing SQL
+ // against the very same stage schema. No Cron registration in this test.
+ assert.deepEqual(await handleBusinessStageScheduled({},setupEnv),{ok:true,skipped:true});
+ const nativeDb={
+  prepare(q){const bind=(...v)=>({isRead:/^SELECT /i.test(q),async first(){return db.prepare(q).get(...v)||null;},
+   async all(){return {success:true,results:db.prepare(q).all(...v)};},
+   async run(){return {success:true,meta:{changes:Number(db.prepare(q).run(...v).changes)}};}});return {...bind(),bind};},
+  async batch(items){db.exec('BEGIN IMMEDIATE');try{const out=[];for(const x of items)out.push(x.isRead?await x.all():await x.run());db.exec('COMMIT');return out;}catch(e){db.exec('ROLLBACK');throw e;}}
+ };
+ const autoEnv={...setupEnv,APP_NATIVE_BFF_DB:nativeDb,ZS_APP_STAGE_CRON_ENABLED:'true'};
+ const event={cron:BUSINESS_STAGE_CRON},before25=()=>new Date('2026-11-24T14:59:00Z'),at25=()=>new Date('2026-11-24T15:00:00Z');
+ for(const [id,day] of [['PR-SYN-AUTO-0001','2026-12-01'],['PR-SYN-AUTO-0002','2027-01-02']])
+  db.prepare("INSERT INTO practices(practice_id,practice_date,place,start_time,end_time,hours,enabled,version) VALUES(?,?,'架空','09:00','13:00',4,0,1)").run(id,day);
+ await assert.rejects(()=>handleBusinessStageScheduled({cron:'0 0 * * *'},autoEnv,{clock:at25}),/CRON_NO_GO/);
+ await assert.rejects(()=>handleBusinessStageScheduled(event,{...autoEnv,APP_NATIVE_DB:{}},{clock:at25}),/CRON_NO_GO/);
+ assert.equal((await handleBusinessStageScheduled(event,autoEnv,{clock:before25})).committed,0);
+ assert.equal((await handleBusinessStageScheduled(event,autoEnv,{clock:at25})).committed,1);
+ assert.equal((await handleBusinessStageScheduled(event,autoEnv,{clock:at25})).committed,0);
+ assert.equal(db.prepare("SELECT enabled FROM practices WHERE practice_id='PR-SYN-AUTO-0001'").get().enabled,1);
+ assert.equal(db.prepare("SELECT enabled FROM practices WHERE practice_id='PR-SYN-AUTO-0002'").get().enabled,0);
+ assert.equal(db.prepare("SELECT balance_yen FROM ledger_rows WHERE practice_id='PR-SYN-AUTO-0001'").get().balance_yen,1000);
+ assert.equal(db.prepare("SELECT COUNT(*) AS n FROM operation_audit WHERE operation='schedule.auto' AND actor_member_id IS NULL").get().n,1);
  db.exec('DELETE FROM zs_app_business_stage_guard');
+ await assert.rejects(()=>handleBusinessStageScheduled(event,autoEnv,{clock:at25}),/CRON_NO_GO/);
  assert.equal((await handleBusinessStage(req('/d1-app/v1/health'),e)).status,503);
  // LIFF provisioning, scoped upload and future ordinary deployments.
  const lp=require('../scripts/app-native-liff-provision.cjs');
@@ -177,5 +210,23 @@ const d=require('../scripts/app-native-business-stage.cjs');
  d.assertBindings(c,{settings:liffSettings,secrets:setupSecrets},approval,wanted.liffId);
  assert.throws(()=>d.assertBindings(c,{settings:liffSettings,secrets:setupSecrets},approval));
  await d.upload(c,'export default {}',async(u,o)=>{const m=JSON.parse(await o.body.get('metadata').text());assert.deepEqual(m.keep_bindings,['d1','plain_text','secret_text']);assert.deepEqual(m.bindings,d.liffBindings(c,wanted.liffId));return Response.json({success:true,result:{}});},{preserve:true,liffId:wanted.liffId});
+ // Dedicated approved activation gate and exact Cron inventory; no remote network.
+ d.manual({...push,ZS_APP_STAGE_SCHEDULE_ACTIVATION:'20261124-delete-cron-test-approved'},'enable-schedule-complete');
+ assert.throws(()=>d.manual(push,'enable-schedule-complete'));assert.throws(()=>d.manual({...dispatch,ZS_APP_STAGE_SCHEDULE_ACTIVATION:'20261124-delete-cron-test-approved'},'enable-schedule-complete'));
+ assert.equal(d.expectedSchema(true,true).triggers.length,d.expectedSchema(true).triggers.length+6);
+ assert.equal(d.completeFromSurface({settings:liffSettings,cron:[]}),false);
+ const completedSettings={bindings:liffSettings.bindings.concat(d.scheduleBindings())};
+ assert.throws(()=>d.completeFromSurface({settings:completedSettings,cron:[]}),/PARTIAL_OR_UNKNOWN/);
+ assert.equal(d.completeFromSurface({settings:completedSettings,cron:[d.CRON]}),true);
+ d.assertBindings(c,{settings:completedSettings,secrets:setupSecrets},approval,wanted.liffId,true);
+ await d.upload(c,'export default {}',async(u,o)=>{const m=JSON.parse(await o.body.get('metadata').text());assert.deepEqual(m.keep_bindings,['d1','plain_text','secret_text']);assert.deepEqual(m.bindings,d.scheduleBindings());return Response.json({success:true,result:{}});},{preserve:true,complete:true});
+ let crons=[],puts=0;
+ const cronApi=async(u,o)=>{assert.ok(u.endsWith('/workers/scripts/'+d.NAME+'/schedules'));assert.equal(o.redirect,'manual');if(o.method==='PUT'){puts++;assert.deepEqual(JSON.parse(o.body),[{cron:d.CRON}]);crons=[{cron:d.CRON}];}else assert.equal(o.method,'GET');return Response.json({success:true,result:{schedules:crons}});};
+ await d.registerCron(c,cronApi);assert.equal(puts,1);await assert.rejects(()=>d.registerCron(c,cronApi),/CRON_NOT_EMPTY/);assert.equal(puts,1);
+ crons=[];await assert.rejects(()=>d.registerCron(c,async(u,o)=>{if(o.method==='PUT'){puts++;throw Error('lost');}return cronApi(u,o);}),/CRON_WRITE_RESULT_UNKNOWN/);assert.equal(puts,2);
+ // Auto audits must remain accepted by the deployment witness; unknown operations must not.
+ const postTables=d.expectedSchema(true,true).tables.filter(n=>n!=='zs_app_business_stage_guard'&&!n.startsWith('app_auth_')&&!n.startsWith('app_liff_'));
+ db.exec(require('node:fs').readFileSync(require('node:path').resolve(__dirname,'../d1-staging/app-native/schedule-delete-guards-candidate.sql'),'utf8'));
+ assert.equal(d.classifySetupWitness(db.prepare(d.setupWitnessSql(postTables,true,true)).all()),'ready');
  db.close();console.log('New app business-stage auth-only deployment: schema, scoped upload, health and closed business routes PASS (offline)');
 })().catch(e=>{console.error(e);process.exitCode=1;});
