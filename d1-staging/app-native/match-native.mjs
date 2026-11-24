@@ -237,17 +237,22 @@ async function checkDeletedMatch(db,r,archiveRows){
  for(const a of history){if(a.practice_id!==id||!opOk(a.operation_id)||auditIds.has(a.operation_id)||!personOk(a.actor_member_id)||!Number.isFinite(Date.parse(a.created_at_raw)))fail('conflict');auditIds.add(a.operation_id);}
  for(const c of chunks){if(c.practice_id!==id||!personOk(c.revision_id)||!auditIds.has(c.operation_id))fail('conflict');const g=groups.get(c.revision_id)||[];g.push(c);groups.set(c.revision_id,g);}
  if(!groups.has(s[0].active_revision_id)||groups.size!==history.length)fail('conflict');
+ // A match may contain many revisions. Read their witnesses in one query
+ // to remain within the Worker free-tier D1 query allowance.
+ const [witnessRows]=await batch(db,[q(db,"SELECT o.operation_id,o.operation,o.actor_member_id,o.target_id,o.timestamp_raw,o.result_json FROM operation_audit o JOIN json_each(?) h ON o.operation_id=h.value ORDER BY o.operation_id",JSON.stringify([...auditIds]))]);
+ if(witnessRows.length!==history.length)fail('conflict');
+ const witnesses=new Map(witnessRows.map(x=>[x.operation_id,x]));
  for(const [rid,g] of groups){
   let state;try{state=JSON.parse(g.map(c=>c.state_json_chunk).join(''));}catch{fail('conflict');}
   await revision(g,{active_revision_id:rid,session_version:state.sessionVersion,settings_version:state.settingsVersion},id);
   const a=history.find(a=>a.operation_id===g[0].operation_id);let details;try{details=JSON.parse(a.details);}catch{fail('conflict');}
   if(a.session_version!==state.sessionVersion||details?.revisionId!==rid||details.sha256!==g[0].sha256||details.settingsVersion!==state.settingsVersion)fail('conflict');
-  const witness=await q(db,'SELECT operation,actor_member_id,target_id,timestamp_raw,result_json FROM operation_audit WHERE operation_id=?',a.operation_id).first();let wr;try{wr=JSON.parse(witness.result_json);}catch{fail('conflict');}
+  const witness=witnesses.get(a.operation_id);let wr;try{wr=JSON.parse(witness.result_json);}catch{fail('conflict');}
   if(witness.operation!=='match.change'||witness.actor_member_id!==a.actor_member_id||witness.target_id!==id||witness.timestamp_raw!==a.created_at_raw||!/^[a-f0-9]{64}$/.test(wr?.requestHash||'')||wr.response?.operationId!==a.operation_id||wr.response.practiceId!==id||wr.response.action!==a.action||wr.response.revisionId!==rid||wr.response.sessionVersion!==state.sessionVersion||wr.response.settingsVersion!==state.settingsVersion)fail('conflict');
  }
  await revision(groups.get(s[0].active_revision_id),s[0],id);
  for(const l of p.links){if(l.practice_id!==id||!/^[a-f0-9]{64}$/.test(l.token_hash)||linkIds.has(l.token_hash)||!Number.isFinite(Date.parse(l.expires_at_raw)))fail('conflict');linkIds.add(l.token_hash);}
- return {snapshot:p,raw,state:await revision(groups.get(s[0].active_revision_id),s[0],id),record:{deleteOperationId:r.operation_id,practiceId:id,deletedAt:r.timestamp_raw,date:r.practice_date??null,place:r.place??null,sessionVersion:p.sessionVersion,settingsVersion:p.settingsVersion,revisionCount:groups.size,operationCount:history.length,linkCount:p.links.length,verified:true,availability:r.enabled!==1?'practice_unavailable':r.has_session?'active_match_exists':'review_only'}};
+ return {snapshot:p,raw,witnessRows,state:await revision(groups.get(s[0].active_revision_id),s[0],id),record:{deleteOperationId:r.operation_id,practiceId:id,deletedAt:r.timestamp_raw,date:r.practice_date??null,place:r.place??null,sessionVersion:p.sessionVersion,settingsVersion:p.settingsVersion,revisionCount:groups.size,operationCount:history.length,linkCount:p.links.length,verified:true,availability:r.enabled!==1?'practice_unavailable':r.has_session?'active_match_exists':'review_only'}};
 }
 export async function listDeletedMatchArchives({db,verifiedLineSubject:sub,body:b}={}){
  exact(b,['after']);if(b.after!==null&&!opOk(b.after))fail('invalid_input');
@@ -289,7 +294,7 @@ async function restorePlan(db,sub,member,b,key){
  // All links present at deletion must still exist and be revoked.
  for(const l of p.links){const v=old.rows.guest_links.find(x=>x.token_hash===l.token_hash);if(!v||!v.revoked_at_raw||v.practice_id!==id||v.expires_at_raw!==l.expires_at_raw||v.issued_by_member_id!==l.issued_by_member_id||v.created_at_raw!==l.created_at_raw||v.revoked_at_raw!==(l.revoked_at_raw||r.timestamp_raw))fail('conflict');}
  if(old.rows.guest_links.some(x=>!x.revoked_at_raw&&p.links.some(l=>l.token_hash===x.token_hash)))fail('conflict');
- const token=await appNativeHashRequest(key,['match.restore.preview.v1',member.member_id,id,b.deleteOperationId,await sha(checked.raw),r.result_json,g,old.raw,old.rosterRaw]);
+ const token=await appNativeHashRequest(key,['match.restore.preview.v1',member.member_id,id,b.deleteOperationId,await sha(checked.raw),r.result_json,checked.witnessRows,g,old.raw,old.rosterRaw]);
  return {r,checked,old,g,token,archiveRaw:archiveRaw[0].payload};
 }
 function restoreInput(b,execute=false){exact(b,execute?['practiceId','deleteOperationId','operationId','previewToken']:['practiceId','deleteOperationId']);if(!idOk(b.practiceId)||!opOk(b.deleteOperationId)||execute&&(!opOk(b.operationId)||b.operationId===b.deleteOperationId||!/^[a-f0-9]{64}$/.test(b.previewToken)))fail('invalid_input');}
@@ -321,8 +326,7 @@ export async function restoreMatch({db,verifiedLineSubject:sub,body:b,auditHmacK
  const add=(sql,...args)=>stmts.push(q(db,sql,...args)),count=n=>stmts.push(guard(db,'changes()=?',n));
  // Revalidate every historical audit receipt inside the write transaction.
  // A read-only preview is not authority to bypass current database evidence.
- const history=src.targets.match_operation_audit;
- stmts.push(guard(db,"NOT EXISTS(SELECT 1 FROM json_each(?) h LEFT JOIN operation_audit o ON o.operation_id=json_extract(h.value,'$.operation_id') WHERE o.operation_id IS NULL OR o.operation<>'match.change' OR o.target_id<>? OR o.actor_member_id IS NOT json_extract(h.value,'$.actor_member_id') OR o.timestamp_raw IS NOT json_extract(h.value,'$.created_at_raw') OR json_extract(o.result_json,'$.response.operationId') IS NOT o.operation_id OR json_extract(o.result_json,'$.response.practiceId') IS NOT o.target_id OR json_extract(o.result_json,'$.response.action') IS NOT json_extract(h.value,'$.action') OR json_extract(o.result_json,'$.response.revisionId') IS NOT json_extract(json_extract(h.value,'$.details'),'$.revisionId') OR json_extract(o.result_json,'$.response.sessionVersion') IS NOT json_extract(h.value,'$.session_version') OR json_extract(o.result_json,'$.response.settingsVersion') IS NOT json_extract(json_extract(h.value,'$.details'),'$.settingsVersion'))",JSON.stringify(history),id));
+ stmts.push(guard(db,"NOT EXISTS(SELECT 1 FROM json_each(?) h LEFT JOIN operation_audit o ON o.operation_id=json_extract(h.value,'$.operation_id') WHERE o.operation_id IS NULL OR o.operation IS NOT json_extract(h.value,'$.operation') OR o.target_id IS NOT json_extract(h.value,'$.target_id') OR o.actor_member_id IS NOT json_extract(h.value,'$.actor_member_id') OR o.timestamp_raw IS NOT json_extract(h.value,'$.timestamp_raw') OR o.result_json IS NOT json_extract(h.value,'$.result_json'))",JSON.stringify(checked.witnessRows)));
  // Restore all historical rows exactly; primary key collisions abort the
  // complete transaction. Keep the original archive and old audit receipts.
  for(const name of ['match_revision_chunks','match_operation_audit']){
