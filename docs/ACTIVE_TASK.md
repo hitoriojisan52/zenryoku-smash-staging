@@ -11,6 +11,7 @@
 - QR #556 PR CI6/6（db2535ad）、main 03014344にユーザー承認で統合。Pages 45393712825 成功。専用実配備 45393713363 のoffline-safety成功、実行mode enable-guest は配備後の空集合witness誤判定で失敗。既存日程・台帳の事前照合成功。
 
 ## 作業再開（#517）
+- ユーザー初回認可22:59 `receipt_store_unavailable` Code.gs:41。Drive読取で親子とも同じ2ユーザーとリンク閲覧（検索不可）、親子でowner/writer逆転を確認。誤った完全ACL一致条件を修正。共有対象一致・各ACLの厳密なrole構成、親子個別role含むfingerprint固定、ファイルACLは同一対象と閲覧範囲・読取前後のACL不変を確認。共有設定/ファイル変更なし。初回認可は修正版配備後再確認。
 - #561 main b8d4dfe0、PR CI3/3、実Actions 45406054211 3/3成功。専用GAS新規1件の作成・ソース照合・閉鎖Webアプリ配備完了。本人OAuth認可前。Google Drive APIを新GASの高度なDrive v3サービスとして明示有効化する。既存claspによる自動更新は専用タイトル1件・前版ソース/デプロイ一致を確認して同じデプロイのみ更新し、通常main変更で新規作成しない。旧GAS/Drive ACL等不変。
 - [2026/11/24 22:37 clasp追加承認](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7133109037)。#560 Draft a34cd9a CI5/5（模擬Drive/SQLite）。専用補助GASだけを先行構築する。新規 standalone 一度限り、既存GAS/Drive/ACL変更なし。既存seedの用途分離HMAC鍵のSHA-256 commitmentのみGASソースに設定、実鍵はソース/ログに置かず本人OAuth認可後に初期化。作成結果不明は再作成禁止、Drive/ログで照合。
 - #557 main bc5e999d、CI4/4、Worker #45394324633・Pages #45394321393 成功。初回guest有効化済みbindingを照合・保持し、通常update-scheduleで配備成功。既存台帳・日程・匿名拒否正常。実リンク発行/実機は未実施。
