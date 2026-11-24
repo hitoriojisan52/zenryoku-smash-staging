@@ -140,6 +140,38 @@ const d=require('../scripts/app-native-business-stage.cjs');
  }
 
  assert.match(assets['live.html'],/id="d1MatchArchiveOpen"/);assert.match(assets['d1-match-archive.js'],/SMD1MatchArchive/);
+ // Exercise the actual delivered archive UI, including explicit consent and
+ // cancel; opening a history or a preview must never call the write route.
+ {
+  const nodes=new Map(),requests=[],errors=[];
+  const make=()=>({hidden:false,disabled:false,open:false,children:[],handlers:{},textContent:'',
+   addEventListener(k,fn){this.handlers[k]=fn;},append(...x){this.children.push(...x);},replaceChildren(){this.children=[];},
+   showModal(){this.open=true;},close(){this.open=false;this.handlers.close?.();}});
+  const $=id=>{if(!nodes.has(id))nodes.set(id,make());return nodes.get(id);};
+  const practiceId='PR-SYN-MATCH-UI01',deleteOperationId='OP-SYN-UI-DELETE01',previewToken='a'.repeat(64);
+  const item={practiceId,deleteOperationId,verified:true,date:'2026-12-01',place:'架空会場',deletedAt:'2026-11-25T00:00:00Z',revisionCount:2,operationCount:2,linkCount:1,availability:'review_only'};
+  let restored=false;
+  const browser={SMStageUX:{isBusy:()=>false,run:async(_,fn)=>fn(),showError:async e=>errors.push(e.message)},
+   SMDate:{date:x=>x,dateTimeJst:x=>x},
+   SMD1Transport:{call:async(path,body)=>{requests.push({path,body});if(path.endsWith('archive-list'))return {readOnly:true,records:[{...item,availability:restored?'active_match_exists':'review_only'}],next:null};if(path.endsWith('restore-preview'))return {practiceId,deleteOperationId,previewToken,record:item};if(path.endsWith('/restore')){restored=true;return {restored:true,operationId:body.operationId};}throw Error('unexpected route');}}};
+  const ctx=require('node:vm').createContext({window:browser,document:{getElementById:$,createElement:make},crypto:{randomUUID:()=> 'OP-SYN-UI-RESTORE01'}});
+  require('node:vm').runInContext(assets['d1-match-archive.js'],ctx);
+  browser.SMD1MatchArchive.setup({role:'member',matchAvailable:true});assert.equal($('d1MatchArchiveOpen').disabled,true);
+  browser.SMD1MatchArchive.setup({role:'admin',matchAvailable:true});assert.equal($('d1MatchArchiveOpen').disabled,false);
+  const flush=()=>new Promise(resolve=>setImmediate(resolve));
+  $('d1MatchArchiveOpen').handlers.click();await flush();
+  const button=$('d1MatchArchiveRecords').children[0].children.at(-1);
+  assert.equal(button.disabled,false);button.handlers.click();await flush();
+  assert.equal($('d1MatchRestoreConfirm').open,true);
+  $('d1MatchRestoreCancel').handlers.click();assert.equal($('d1MatchRestoreConfirm').open,false);
+  assert.equal(requests.filter(x=>x.path.endsWith('/restore')).length,0);
+  button.handlers.click();await flush();await $('d1MatchRestoreExecute').handlers.click();await flush();
+  assert.equal(requests.filter(x=>x.path.endsWith('/restore')).length,1);
+  assert.equal(requests.find(x=>x.path.endsWith('/restore')).body.previewToken,previewToken);
+  assert.equal($('d1MatchArchiveRecords').children[0].children.at(-1).disabled,true);
+  assert.deepEqual(errors,[]);
+  console.log('Native match archive explicit preview/cancel/restore button wiring: PASS');
+ }
  assert.match(assets['live.html'],/id="d1ReceiptReviewOpen"/);assert.match(assets['d1-receipt-review.js'],/SMD1ReceiptReview/);
  assert.match(assets['guest.html'],/guestRounds/);assert.doesNotMatch(assets['guest.html'],/workers\.dev/);assert.match(assets['guest.js'],/\/d1-app\/v1\/match\/guest/);assert.match(assets['guest.js'],/credentials:'omit'/);
  assert.equal((await handleBusinessStage(req('/d1-app/guest.html'),setupEnv,{legacyAssets:assets})).status,404);
