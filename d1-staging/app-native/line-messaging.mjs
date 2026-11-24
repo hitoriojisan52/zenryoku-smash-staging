@@ -1,0 +1,106 @@
+/** LINE Messaging API read-only B/C replies. Disabled until the dedicated bot
+ * is attested to be in the same provider as the existing validation LIFF.
+ * Separate Messaging API credentials; no browser token or caller role accepted.
+ * No push/broadcast, no business writes, no logs of events, identities or text.
+ */
+import {readAppNativeScheduleInquiry} from './schedule-inquiry.mjs';
+import {appNativeNowJst} from './schedule-add.mjs';
+const SUBJECT=/^U[0-9a-f]{32}$/i;
+const ERROR='現在、情報を取得できません。時間をおいて再度お試しください。';
+const DENIED='利用登録済みの会員のみご利用いただけます。';
+const categories={member:'',student:'学',visitor:'ビ',duty:'当',shuttle:'シ'};
+const weekdays=['日','月','火','水','木','金','土'];
+const clean=(s,max)=>typeof s==='string'&&s.length<=max?s.replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g,' ').trim():null;
+const dateOk=s=>typeof s==='string'&&/^\d{4}-\d\d-\d\d$/.test(s)&&Number.isFinite(Date.parse(s+'T00:00:00Z'))&&new Date(s+'T00:00:00Z').toISOString().slice(0,10)===s;
+const validText=x=>typeof x==='string'&&x.length>0&&x.length<=4900;
+export const LINE_WEBHOOK_PATH='/d1-app/v1/line/webhook';
+const response=status=>new Response(null,{status,headers:{'cache-control':'no-store','x-content-type-options':'nosniff'}});
+export function messagingReady(env){
+ return env?.ZS_APP_STAGE_MESSAGING_ENABLED==='true'&&SUBJECT.test(env.APP_NATIVE_MESSAGING_BOT_ID||'')&&
+ /^[a-f0-9]{32}$/i.test(env.APP_NATIVE_MESSAGING_SECRET||'')&&env.APP_NATIVE_MESSAGING_SECRET!==env.APP_NATIVE_LINE_CHANNEL_SECRET&&
+ /^\d{5,20}$/.test(env.APP_NATIVE_MESSAGING_CHANNEL_ID||'')&&env.APP_NATIVE_MESSAGING_CHANNEL_ID!==env.LINE_LOGIN_CHANNEL_ID&&env.APP_NATIVE_MESSAGING_CHANNEL_ID!=='2012602642';
+}
+// A single read snapshot rechecks active membership; only attenders in enabled
+// current/future practices. Empty dates are retained, absent/pending excluded.
+const C_SQL="SELECT p.practice_date, p.place, a.participant_id, CASE WHEN a.category='visitor' THEN a.display_name ELSE COALESCE(m.display_name,a.display_name) END AS name, CASE WHEN a.category='visitor' THEN a.name_kana ELSE COALESCE(m.name_kana,a.name_kana) END AS kana, a.category,a.remark FROM members actor LEFT JOIN practices p ON p.enabled=1 AND p.practice_date>=? LEFT JOIN attendances a ON a.practice_id=p.practice_id AND a.attending=1 LEFT JOIN members m ON m.member_id=a.participant_id AND a.category<>'visitor' WHERE actor.line_user_id=? AND actor.active=1 ORDER BY p.practice_date,p.practice_id,a.participant_id LIMIT 2001";
+export async function readLineParticipants(db,sub,now=new Date()){
+ if(!SUBJECT.test(sub))throw Error('forbidden');
+ const today=appNativeNowJst(now);
+ const r=await db.prepare(C_SQL).bind(today,sub).all();
+ if(r?.success!==true||!Array.isArray(r.results)||r.results.length>2000)throw Error('unavailable');
+ if(!r.results.length)throw Error('forbidden');
+ const groups=new Map();
+ for(const x of r.results){
+  if(x.practice_date===null&&x.participant_id===null&&r.results.length===1)continue;
+  if(!dateOk(x.practice_date)||x.practice_date<today)throw Error('unavailable');
+  const place=clean(x.place,100);if(place===null)throw Error('unavailable');
+  const group=groups.get(x.practice_date)||{place,people:[]};if(group.place!==place)throw Error('unavailable');groups.set(x.practice_date,group);const people=group.people;
+  if(x.participant_id===null)continue;
+  const name=clean(x.name,100),kana=clean(x.kana,100),memo=clean(x.remark,1000);
+  if(!name||kana===null||memo===null||!Object.hasOwn(categories,x.category)||typeof x.participant_id!=='string'||people.some(y=>y.id===x.participant_id))throw Error('unavailable');
+  people.push({id:x.participant_id,name,kana,memo,category:x.category});
+ }
+ if(!groups.size)return '現在表示できる練習日程はありません。';
+ const lines=['【現在の参加予定一覧】'];
+ for(const [date,{place,people}] of groups){
+  lines.push('');
+  lines.push('■ '+date.replace(/-/g,'/')+'('+weekdays[new Date(date+'T00:00:00Z').getUTCDay()]+')'+(place?' @'+place:'')+'（計'+people.length+'名）');
+  // Existing standard participant display order: category, kana, name.
+  people.sort((a,b)=>Object.keys(categories).indexOf(a.category)-Object.keys(categories).indexOf(b.category)||(a.kana||a.name).localeCompare(b.kana||b.name,'ja')||a.name.localeCompare(b.name,'ja')||a.id.localeCompare(b.id));
+  if(!people.length)lines.push('  まだ参加登録はありません');
+  else for(const p of people)lines.push('  ・'+p.name+(categories[p.category]?' ['+categories[p.category]+']':'')+(p.memo?' ※'+p.memo:''));
+ }
+ const text=lines.join('\n');if(!validText(text))throw Error('unavailable');return text;
+}
+export async function issueMessagingToken(channel,secret,fetchImpl=fetch){
+ if(!/^\d{5,20}$/.test(channel||'')||!/^[a-f0-9]{32}$/i.test(secret||''))throw Error('token_unavailable');
+ const r=await fetchImpl('https://api.line.me/oauth2/v3/token',{method:'POST',redirect:'manual',headers:{'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({grant_type:'client_credentials',client_id:channel,client_secret:secret}).toString(),signal:AbortSignal.timeout(8000)});
+ if(!r.ok||r.redirected)throw Error('token_unavailable');
+ const d=await r.json();
+ if(!/^[^\s]{40,2048}$/.test(d?.access_token||'')||d.token_type!=='Bearer'||!Number.isFinite(d.expires_in)||d.expires_in<=0||d.expires_in>900)throw Error('token_unavailable');
+ return d.access_token;
+}
+async function verify(bytes,signature,secret){
+ if(!/^[A-Za-z0-9+/]{43}=$/.test(signature))return false;
+ let sig;try{sig=Uint8Array.from(atob(signature),x=>x.charCodeAt(0));}catch{return false;}
+ const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(secret),{name:'HMAC',hash:'SHA-256'},false,['verify']);
+ return crypto.subtle.verify('HMAC',key,sig,bytes);
+}
+async function readBody(req){
+ const reader=req.body?.getReader();if(!reader)throw Error('bad_body');
+ const chunks=[];let size=0;
+ try{for(;;){const v=await reader.read();if(v.done)break;size+=v.value.byteLength;if(size>262144){await reader.cancel();throw Error('body_limit');}chunks.push(v.value);}}
+ finally{reader.releaseLock();}
+ const out=new Uint8Array(size);let offset=0;for(const c of chunks){out.set(c,offset);offset+=c.byteLength;}return out;
+}
+export async function handleLineWebhook(req,env,{fetchImpl=fetch,clock=()=>new Date()}={}){
+ if(!messagingReady(env))return response(404);
+ const u=new URL(req.url);
+ if(u.pathname!==LINE_WEBHOOK_PATH||u.search||req.method!=='POST'||req.headers.has('cookie')||req.headers.has('origin'))return response(404);
+ let data;
+ try{
+  const bytes=await readBody(req);
+  if(!await verify(bytes,req.headers.get('x-line-signature')||'',env.APP_NATIVE_MESSAGING_SECRET))return response(401);
+  data=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
+ }catch{return response(400);}
+ if(data?.destination!==env.APP_NATIVE_MESSAGING_BOT_ID||!Array.isArray(data.events)||data.events.length>100)return response(403);
+ const now=clock();if(!(now instanceof Date)||!Number.isFinite(now.getTime()))return response(503);
+ const used=new Set();let token;
+ for(const e of data.events){
+  if(e?.type!=='message'||e.mode!=='active'||e.source?.type!=='user'||!SUBJECT.test(e.source.userId||'')||e.message?.type!=='text'||!['日程確認','参加者一覧','参加予定'].includes(e.message.text)||e.deliveryContext?.isRedelivery===true||!Number.isSafeInteger(e.timestamp)||Math.abs(now.getTime()-e.timestamp)>120000||!(/^[A-Za-z0-9_-]{20,128}$/.test(e.replyToken||''))||used.has(e.replyToken))continue;
+  used.add(e.replyToken);
+  if(!token){try{token=await issueMessagingToken(env.APP_NATIVE_MESSAGING_CHANNEL_ID,env.APP_NATIVE_MESSAGING_SECRET,fetchImpl);}catch{return response(503);}}
+  let text;
+  try{
+   const sub=e.source.userId;
+   if(e.message.text==='日程確認'){
+    const r=await readAppNativeScheduleInquiry({db:env.APP_NATIVE_BFF_DB,verifiedLineSubject:sub,body:{},now});text=r.data.text;
+   }else text=await readLineParticipants(env.APP_NATIVE_BFF_DB,sub,now);
+   if(!validText(text))text=ERROR;
+  }catch(err){text=['forbidden','schedule_read_forbidden','schedule_read_unauthenticated'].includes(err?.code||err?.message)?DENIED:ERROR;}
+  // A provider reply token is single-use. Never retry an ambiguous send or
+  // fall back to push. Unknown/expired deliveries can be requested again by user.
+  try{await fetchImpl('https://api.line.me/v2/bot/message/reply',{method:'POST',redirect:'manual',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify({replyToken:e.replyToken,messages:[{type:'text',text}]}),signal:AbortSignal.timeout(8000)});}catch{}
+ }
+ return response(200);
+}

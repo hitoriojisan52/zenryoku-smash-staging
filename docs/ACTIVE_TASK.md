@@ -1,5 +1,5 @@
 # 現在の開発作業（既存標準アプリのD1移行）
-更新：2026/11/25。基準 main c7a7e1ec（PR #573・実機確認）。過去詳細は[以前のACTIVE_TASK](https://github.com/hitoriojisan52/zenryoku-smash-staging/blob/a726e808e1fbc1779265602b37f5ff188982ac5c/docs/ACTIVE_TASK.md)、Issue #517、SESSION_HANDOFF.md参照。
+更新：2026/11/25。基準 main d44a54ba（対戦表実機確認済み）。過去詳細は[以前のACTIVE_TASK](https://github.com/hitoriojisan52/zenryoku-smash-staging/blob/a726e808e1fbc1779265602b37f5ff188982ac5c/docs/ACTIVE_TASK.md)、Issue #517、SESSION_HANDOFF.md参照。
 
 ## 確定方針
 - GitHubを開発の正本とし、ユーザー判断・実機確認以外は原則自動化。
@@ -20,6 +20,7 @@
 - 試合削除の管理者専用READ ONLY履歴を追加：D1 archive chunks/SHA・全revision/操作監査/閲覧リンク参照照合、現役対戦表存在時の上書き不可・日程削除時の不可を表示。復元書込・リンク再有効化なし。#568 CI5/5、Worker/Pages成功、[ユーザー実機6/6成功](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7136526812)。
 - 管理者明示復旧：最新削除のみ、現役不在・日程/参加者一致、SHA/HMAC/監査・操作世代照合、全履歴再挿入と新規版・復旧監査を単一D1 batch。削除アーカイブ/旧リンク/会計/出欠不変。復旧確認画面、結果不明の操作ID照合、再作成時の版番号再利用防止。PR #569 CI5/5、Worker 45430005045、Pages 45430001986 成功。12/31架空日程で本人実機の対戦表削除・復旧成功（下記）。
 - #570–573：初回実投入はD1安全確認SQLのSIZE_LIMIT（34,415 bytes）。read-onlyで未投入確認→同値のCTE集約（30,705 bytes、CI3/3）→#573 main bc82af47、[実Actions 45439224443](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45439224443)・Pages 45439222898成功。専用D1に12/31【架空検証】対戦表・集金テスト日程1件と架空ビジター申請4件を投入済み（単一batch ACK、事後HMAC・全保護照合）。既存日程/開始残高1000円/領収書live=2 files=5 pending=0保持、LINE偽装なし。通常Cronによる受付確定は未確認。[ユーザー実機7/7成功](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7138514568)：日程、ビジター4件承認、参加者一覧、対戦表作成・進行・削除・復旧。項目4は開催日前の非活性正常、集金ON/OFFと金額復帰のみ適格日程で別途確認。残高確定・日程削除・追加投入不要。[実行証跡・チェックポイント](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7138009905)。
+- LINE B/C: 専用Workerの署名済みWebhook（既存LINE B formatter再利用、Cは登録済み会員・1対1のみ、確定済み未開催日程・参加者のみ、氏名/区分略称/1行備考）。Messaging APIとLINE Loginは別資格情報、同一provider確認必須。固定bot destination、raw HMAC、結果不明の再送なし、業務書込なし。検証専用チャネル未設定のため閉鎖状態で反映する候補。旧公式アカウント・リッチメニュー・Webhookは変更しない。Cの旧詳細はv7と最新共通区分/カナ順を踏襲、未登録者/グループへ個人情報を出さない。短時間有効トークンを署名済みコマンドで自動発行する。専用botの名前を「全力☆スマッシュ D1検証」に固定、同一providerで新規公式アカウントを作成しMessaging APIを有効化。GitHub Environment app-native-business-stage に variable ZS_APP_STAGE_MESSAGING_CHANNEL_ID、secret ZS_APP_STAGE_MESSAGING_SECRET のみ追加（秘密値チャット禁止）。既存Webhook URLは未設定のまま。ユーザー完了報告後、承認済み専用チャネルに限り初回main push activationでbot名/ID/未設定または同一URLを照合し、専用Worker binding追加・署名空イベント疎通→URL設定→読取照合を行う。Webhook利用ONと実機B/Cは後続確認。既存botは変更禁止。
 ## 未完了
 - 次は会員・本人出欠/権限の未確認項目（別LINEテスター保留）、集金ON/OFF・金額復帰と会計の残り実機項目、LINE公式アカウント側のB/C応答・リッチメニュー接続（D1移行後、既存LINE変更なし）、総合性能/レイアウト、正式切替/本番。対戦表削除・復旧の再実機確認は不要。
 

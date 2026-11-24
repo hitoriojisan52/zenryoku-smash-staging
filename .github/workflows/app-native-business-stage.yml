@@ -6,7 +6,9 @@ on:
       - 'd1-staging/app-native/**'
       - 'scripts/app-native-business-stage.cjs'
       - 'scripts/app-native-match-fixture.cjs'
+      - 'scripts/app-native-messaging-deploy.cjs'
       - 'tests/check-app-native-match-fixture.cjs'
+      - 'tests/check-app-native-line-messaging.cjs'
       - 'scripts/app-native-receipt-witness.cjs'
       - 'scripts/native-receipt-deployment-capsule.cjs'
       - 'scripts/native-receipt-helper-discover.sh'
@@ -25,7 +27,9 @@ on:
     paths:
       - 'scripts/app-native-business-stage.cjs'
       - 'scripts/app-native-match-fixture.cjs'
+      - 'scripts/app-native-messaging-deploy.cjs'
       - 'tests/check-app-native-match-fixture.cjs'
+      - 'tests/check-app-native-line-messaging.cjs'
       - 'scripts/app-native-receipt-witness.cjs'
       - 'scripts/native-receipt-deployment-capsule.cjs'
       - 'scripts/native-receipt-helper-discover.sh'
@@ -35,6 +39,7 @@ on:
       - '.github/workflows/app-native-business-stage.yml'
       - 'd1-staging/app-native/auth-bff.mjs'
       - 'd1-staging/app-native/business-stage-worker.mjs'
+      - 'd1-staging/app-native/line-messaging.mjs'
       - 'd1-staging/app-native/setup-screen.mjs'
       - 'd1-staging/app-native/schedule-screen.mjs'
       - 'd1-staging/app-native/d1-live-transport.js'
@@ -74,6 +79,8 @@ jobs:
           node tests/check-app-native-receipt-witness.cjs
           node tests/check-app-native-business-stage.cjs
           node tests/check-app-native-match-fixture.cjs
+          node tests/check-app-native-line-messaging.cjs
+          node tests/check-d1-app-native-schedule-line-b.cjs
           node tests/check-d1-app-native-auth-bff.cjs
           node tests/check-app-native-receipt.cjs
           node tests/check-app-native-receipt-gas.cjs
@@ -141,8 +148,11 @@ jobs:
       # Fixed synthetic data only, first main push of the named activation; no dispatch/retry.
       ZS_APP_STAGE_MATCH_FIXTURE_ACTIVATION: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-match-fixture-20261125:') && '20261125-match-fixture-approved' || '' }}
       ZS_APP_STAGE_MATCH_FIXTURE_INSPECTION: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'inspect-match-fixture-20261125:') && '20261125-match-fixture-inspect' || '' }}
+      ZS_APP_STAGE_MESSAGING_CHANNEL_ID: ${{ vars.ZS_APP_STAGE_MESSAGING_CHANNEL_ID }}
+      ZS_APP_STAGE_MESSAGING_SECRET: ${{ secrets.ZS_APP_STAGE_MESSAGING_SECRET }}
+      ZS_APP_STAGE_MESSAGING_ACTIVATION: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-messaging-activation-20261125:') && '20261125-messaging-test-approved' || '' }}
       ZS_APP_STAGE_RECEIPT_CAPSULE: ${{ needs.receipt-discovery.outputs.capsule }}
-      ZS_APP_STAGE_MODE: ${{ github.event_name == 'push' && (startsWith(github.event.head_commit.message, 'approved-receipt-activation-20261124:') && 'enable-receipt' || startsWith(github.event.head_commit.message, 'inspect-match-fixture-20261125:') && 'inspect-match-fixture' || startsWith(github.event.head_commit.message, 'approved-match-fixture-20261125:') && 'provision-match-fixture' || startsWith(github.event.head_commit.message, 'approved-guest-activation-20261124:') && 'enable-guest' || startsWith(github.event.head_commit.message, 'approved-member-activation-20261124:') && 'enable-members' || startsWith(github.event.head_commit.message, 'inspect-schedule-acceptance-20261124:') && 'inspect-schedule-acceptance' || startsWith(github.event.head_commit.message, 'approved-schedule-complete-20261124:') && 'enable-schedule-complete' || startsWith(github.event.head_commit.message, 'approved-liff-activation-20261124:') && 'enable-liff' || 'update-schedule') || inputs.mode }}
+      ZS_APP_STAGE_MODE: ${{ github.event_name == 'push' && (startsWith(github.event.head_commit.message, 'approved-receipt-activation-20261124:') && 'enable-receipt' || startsWith(github.event.head_commit.message, 'approved-messaging-activation-20261125:') && 'enable-messaging' || startsWith(github.event.head_commit.message, 'inspect-match-fixture-20261125:') && 'inspect-match-fixture' || startsWith(github.event.head_commit.message, 'approved-match-fixture-20261125:') && 'provision-match-fixture' || startsWith(github.event.head_commit.message, 'approved-guest-activation-20261124:') && 'enable-guest' || startsWith(github.event.head_commit.message, 'approved-member-activation-20261124:') && 'enable-members' || startsWith(github.event.head_commit.message, 'inspect-schedule-acceptance-20261124:') && 'inspect-schedule-acceptance' || startsWith(github.event.head_commit.message, 'approved-schedule-complete-20261124:') && 'enable-schedule-complete' || startsWith(github.event.head_commit.message, 'approved-liff-activation-20261124:') && 'enable-liff' || 'update-schedule') || inputs.mode }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

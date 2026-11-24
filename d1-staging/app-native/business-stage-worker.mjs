@@ -2,6 +2,7 @@
 import {handleAppNativeWorker} from './auth-bff.mjs';
 import {setupEnabled} from './setup-session.mjs';
 import {runAppNativeScheduleAuto} from './schedule-auto.mjs';
+import {handleLineWebhook,messagingReady,LINE_WEBHOOK_PATH} from './line-messaging.mjs';
 const NAME='zenryoku-smash-app-native-business-stage';
 const MARK='ZS_APP_NATIVE_BUSINESS_STAGE_20261124';
 const P='/d1-app/v1/';
@@ -34,6 +35,10 @@ export async function handleBusinessStage(req,env,options={}){
   if(req.method==='GET'&&(u.pathname==='/d1-app/'||(scheduleOnly&&u.pathname==='/d1-app/schedule/'))&&u.search==='?utm_source=chatgpt.com')
    return new Response(null,{status:303,headers:{location:u.pathname,'cache-control':'no-store','referrer-policy':'no-referrer'}});
   const liffOnly=scheduleOnly&&env.APP_NATIVE_LIFF_ENABLED==='true'&&typeof env.APP_NATIVE_LIFF_ID==='string'&&/^\d{5,20}-[A-Za-z0-9]{6,40}$/.test(env.APP_NATIVE_LIFF_ID)&&env.APP_NATIVE_LIFF_ID.startsWith(env.LINE_LOGIN_CHANNEL_ID+'-');
+  if(u.pathname===LINE_WEBHOOK_PATH){
+   if(!liffOnly||env.ZS_APP_STAGE_MEMBER_ENABLED!=='true'||!messagingReady(env))return reply(404,{ok:false,error:'not_found'});
+   return await handleLineWebhook(req,env,options);
+  }
   const guestEnabled=liffOnly&&env.ZS_APP_STAGE_MEMBER_ENABLED==='true'&&env.ZS_APP_STAGE_GUEST_ENABLED==='true';
   if(scheduleOnly&&options.legacyAssets&&req.method==='GET'&&u.pathname.startsWith('/d1-app/')){
    const prefix=liffOnly&&u.pathname.startsWith('/d1-app/liff/')?'/d1-app/liff/':'/d1-app/';
