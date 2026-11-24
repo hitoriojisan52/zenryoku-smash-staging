@@ -131,7 +131,33 @@
   if(path==='match/get'){if(v?.practiceId!==body.practiceId||!Array.isArray(v.visibleRounds))throw unknown();if(p)clearMatch(p);}
   return v;
  }
+ // A lost issue response is resolved by the same operation ID, never a fresh
+ // link. The bearer is not persisted; only the actor-bound pending request is.
+ const guestKey='zs-guest-share-pending-v1';
+ async function shareCall(body){
+  const a=await actor(false);
+  if(!a.guestShareAvailable||!a.memberId)throw error('閲覧QRはD1移行中です。','D1_UNSUPPORTED',403);
+  if(!validId(body.practiceId)||!validOp(body.operationId))throw error('開催日を確認してください。','invalid_input',400);
+  const raw=localStorage.getItem(guestKey);let p;
+  if(raw!==null){
+   try{p=JSON.parse(raw);if(Object.keys(p).length!==3||!validOp(p.operationId)||p.practiceId!==body.practiceId||p.memberId!==a.memberId)throw Error();}
+   catch{throw error('未確認のQR発行があります。同じ利用者・開催日で確認してください。','D1_OPERATION_UNKNOWN');}
+  }else{
+   p={practiceId:body.practiceId,operationId:body.operationId,memberId:a.memberId};localStorage.setItem(guestKey,JSON.stringify(p));
+  }
+  const clear=()=>{if(localStorage.getItem(guestKey)!==JSON.stringify(p))throw unknown();localStorage.removeItem(guestKey);};
+  try{
+   const v=await request('match/share',{practiceId:p.practiceId,operationId:p.operationId});
+   const u=new URL(v?.url);
+   if(v.practiceId!==p.practiceId||u.origin!==location.origin||u.pathname!=='/d1-app/guest.html'||u.search||!/^#t=[0-9a-f]{64}$/.test(u.hash)||!Number.isFinite(Date.parse(v.expiresAt)))throw unknown();
+   clear();return v;
+  }catch(e){
+   if([400,401,403,404,409].includes(e?.status)&&['invalid_input','unauthorized','forbidden','forbidden_csrf','forbidden_origin','not_found','conflict'].includes(e?.code)){clear();throw e;}
+   throw error('QR発行結果が不明です。同じ開催日で閲覧QRを押して確認してください。','D1_OPERATION_UNKNOWN');
+  }
+ }
  async function call(path,body={}){
+  if(path==='/api/match/share')return shareCall(body);
   if(path==='/api/session')return actor(false);
   const nativePath=path.slice(5);if(path.startsWith('/api/match/')&&[...matchWrites,'match/practices','match/get','match/operation'].includes(nativePath))return matchCall(nativePath,body);if(path==='/api/overview'||path==='/api/cash/get'||path==='/api/ledger')return financeRead(nativePath,body);if(path.startsWith('/api/')&&financeWrites.has(nativePath))return financeWrite(nativePath,body);if(path.startsWith('/api/')&&readPaths.has(nativePath))return participationRead(nativePath,body);if(path.startsWith('/api/')&&writePaths.has(nativePath))return participationWrite(nativePath,body);
   if(path==='/api/schedule/list')return list();

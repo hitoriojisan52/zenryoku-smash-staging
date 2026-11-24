@@ -767,7 +767,7 @@ const {DatabaseSync}=require('node:sqlite');
  {
  // Use the actual native schema and unchanged legacy engine, not the old
  // fixture-only match tables. Extra attendees are local SQLite test data only.
- const {createMatch,updateMatch,deleteMatch,readMatch,lookupMatch}=await import('../d1-staging/app-native/match-native.mjs');
+ const {createMatch,updateMatch,deleteMatch,readMatch,lookupMatch,issueMatchGuest,revokeMatchGuest,readMatchGuest}=await import('../d1-staging/app-native/match-native.mjs');
  const fixture=(await import('../d1-staging/app-native/match-engine.mjs')).default;
  const gas=require('node:fs').readFileSync(require('node:path').resolve(__dirname,'../gas-staging/コード.gs'),'utf8'),sandbox={};
  require('node:vm').runInNewContext(gas.slice(0,gas.indexOf('// ==================== Code.gs')),sandbox);
@@ -792,15 +792,58 @@ const {DatabaseSync}=require('node:sqlite');
  const undo={...next,operationId:'OP-SYN-MATCH-UNDO01',action:'undo',expectedSessionVersion:3,targetOperationId:next.operationId};
  const undone=(await updateMatch({...mc,body:undo})).data;assert.equal(undone.session.currentRound,1);
  assert.equal((await readMatch({...bctx,body:{practiceId}})).data.session.appliedOperations,undefined);
+ // Candidate public HTTP remains unavailable without its dedicated flag.
+ const guestPost=(env,token,headers={})=>worker(new Request(origin+P+'match/guest',{method:'POST',headers:{'content-type':'application/json','x-zs-request':'1',origin,...headers},body:JSON.stringify({token})}),env,{clock:()=>now});
+ assert.equal((await guestPost(me,'0'.repeat(64))).status,404);
+ assert.equal((await worker(new Request(origin+'/d1-app/guest.html'),me,{clock:()=>now,legacyAssets:{'guest.html':'guest'}})).status,404);
+ const ge={...me,APP_NATIVE_GUEST_ENABLED:'true'};
+ assert.equal((await worker(new Request(origin+'/d1-app/guest.html'),ge,{clock:()=>now,legacyAssets:{'guest.html':'guest'}})).status,200);
+ assert.equal((await guestPost(ge,'0'.repeat(64))).status,403);
+ assert.equal((await guestPost(ge,'0'.repeat(64),{origin:'https://other.invalid'})).status,403);
+ const guestOrigin='https://zenryoku-smash-app-native-business-stage.example.workers.dev';
+ // Share issuance, public HTTP and deletion must observe the same clock.
+ const gc={...mc,now};
+ const guestCtx={...gc,origin:guestOrigin};
+ const issue={practiceId,operationId:'OP-SYN-GUEST-ISSUE1'};
+ const g1=(await issueMatchGuest({...guestCtx,body:issue})).data;
+ const token1=new URL(g1.url).hash.slice(3);
+ assert.match(token1,/^[a-f0-9]{64}$/);
+ assert.equal((await issueMatchGuest({...guestCtx,body:issue})).data.url,g1.url);
+ assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM guest_links WHERE practice_id=?").get(practiceId).n,1);
+ const gv=(await readMatchGuest({...gc,body:{token:token1}})).data;
+ assert.deepEqual(Object.keys(gv).sort(),['currentRound','expiresAt','practice','rounds','state']);
+ assert.equal(gv.currentRound,1);
+ const publicView=await guestPost(ge,token1);assert.equal(publicView.status,200);assert.deepEqual((await publicView.json()).data,gv);
+ assert.match(publicView.headers.get('cache-control'),/no-store/);
+ assert.ok(gv.rounds.length>0);
+ assert.ok(!JSON.stringify(gv).includes('M-FIX-MATCH-'));
+ assert.ok(!JSON.stringify(sql.prepare("SELECT * FROM operation_audit WHERE operation_id=?").get(issue.operationId)).includes(token1));
+ await assert.rejects(()=>readMatchGuest({...gc,now:new Date(g1.expiresAt),body:{token:token1}}),e=>e.code==='forbidden');
+ await assert.rejects(()=>readMatchGuest({...gc,body:{token:'0'.repeat(64)}}),e=>e.code==='forbidden');
+ const revoke={practiceId,operationId:'OP-SYN-GUEST-REVOKE'};
+ await assert.rejects(()=>revokeMatchGuest({...bctx,body:revoke}),e=>e.code==='forbidden');
+ assert.equal((await revokeMatchGuest({...gc,body:revoke})).data.revoked,1);
+ assert.equal((await revokeMatchGuest({...gc,body:revoke})).data.revoked,1);
+ await assert.rejects(()=>readMatchGuest({...gc,body:{token:token1}}),e=>e.code==='forbidden');
+ const g2=(await issueMatchGuest({...guestCtx,body:{...issue,operationId:'OP-SYN-GUEST-ISSUE2'}})).data;
+ const token2=new URL(g2.url).hash.slice(3);
+ sql.exec("CREATE TRIGGER test_guest_audit_fail BEFORE INSERT ON operation_audit WHEN NEW.operation='match.share.issue' BEGIN SELECT RAISE(ABORT,'TEST'); END");
+ await assert.rejects(()=>issueMatchGuest({...guestCtx,body:{...issue,operationId:'OP-SYN-GUEST-FAIL01'}}),e=>e.code==='result_unknown');
+ assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM guest_links WHERE practice_id=?").get(practiceId).n,2);
+ sql.exec('DROP TRIGGER test_guest_audit_fail');
+ for(let i=0;i<8;i++)await issueMatchGuest({...guestCtx,body:{...issue,operationId:'OP-SYN-GUEST-LIMIT-'+i}});
+ await assert.rejects(()=>issueMatchGuest({...guestCtx,body:{...issue,operationId:'OP-SYN-GUEST-LIMIT-OVER'}}),e=>e.code==='conflict');
  const del={operationId:'OP-SYN-MATCH-DELETE',practiceId,expectedSessionVersion:undone.session.sessionVersion,expectedSettingsVersion:undone.session.settingsVersion};
  const ledgerBefore=JSON.stringify(sql.prepare('SELECT * FROM ledger_rows ORDER BY row_id').all());
  const deleted=await mData('match/delete',ah,del);assert.equal(deleted.session,null);
+ await assert.rejects(()=>readMatchGuest({...gc,body:{token:token2}}),e=>e.code==='forbidden');
  assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM match_sessions').get().n,0);
  assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM match_revision_chunks').get().n,0);
  assert.ok(sql.prepare('SELECT COUNT(*) AS n FROM match_delete_archive_chunks').get().n>0);
  assert.equal(JSON.stringify(sql.prepare('SELECT * FROM ledger_rows ORDER BY row_id').all()),ledgerBefore);
  assert.equal((await lookupMatch({...mc,body:{practiceId,operationId:del.operationId}})).data.applied,true);
- const {matchWitnessClauses}=require('../scripts/app-native-business-stage.cjs');assert.equal(sql.prepare('SELECT ('+matchWitnessClauses().join('+')+') AS n').get().n,0);
+ const {matchWitnessClauses,guestWitnessClauses}=require('../scripts/app-native-business-stage.cjs');assert.equal(sql.prepare('SELECT ('+matchWitnessClauses().join('+')+') AS n').get().n,0);
+ assert.equal(sql.prepare('SELECT ('+guestWitnessClauses().join('+')+') AS n').get().n,0);
  console.log('Native match legacy engine, full-court progression, atomic revision/audit, undo and physical archive deletion PASS (SQLite only)');
  }
  console.log('Native collection, payment CAS/rollback, adjustment, expense, cash snapshot and category PASS (SQLite only)');

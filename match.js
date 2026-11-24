@@ -185,10 +185,11 @@ async function init(){
  try{
   if(window.SMD1Transport){
    S.actor=await request('/api/session');if(!S.actor.matchAvailable)throw Error('対戦表はD1移行中です');
-   $('accessMessage').textContent='D1検証版：閲覧QRは未接続です。';
+   if(!S.actor.guestShareAvailable)$('accessMessage').textContent='D1検証版：閲覧QRは未接続です。';
    const choices=upcomingMatchPractices_((await request('/api/match/practices')).practices),selector=$('matchPractice');
    selector.replaceChildren(...choices.map(p=>new Option(window.SMDate.practiceLabel(p),p.practiceId)));
    if(choices.length){S.practiceId=choices[0].practiceId;selector.value=S.practiceId;await load();}else matchNoUpcoming_();
+   if(S.actor.guestShareAvailable)window.SMAccess?.setup({api:request,role:S.actor.role,getPracticeId:()=>S.practiceId});
    setInterval(()=>{if(!S.busy&&!SMMatchConfirm.isOpen()&&!document.hidden&&!$('courtSettings').open&&!$('participantSettings').open)load().catch(()=>{});},9000);return;
   }
   if(!CFG.liffId||CFG.liffId.includes('REPLACE_')||!CFG.apiBaseUrl||CFG.apiBaseUrl.includes('REPLACE_'))throw Error('runtime-config.js を設定してください');

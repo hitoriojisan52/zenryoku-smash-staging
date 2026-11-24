@@ -125,3 +125,87 @@ export async function changeMatch({db,verifiedLineSubject:sub,body:b,auditHmacKe
 export const createMatch=x=>changeMatch(x,'create');
 export const updateMatch=x=>changeMatch(x,'change');
 export const deleteMatch=x=>changeMatch(x,'delete');
+
+/** Guest share candidate. Not mounted on a public route until separately approved.
+ * Preserve old all-member issuance, eight-hour lifetime, per-member/day 10/hour,
+ * admin revocation, and guest-only projection. Never persist a bearer token.
+ */
+const guestReceipt=(a,m,b,operation,hash)=>{
+ if(!a||a.operation!==operation||a.actor_member_id!==m.member_id||a.target_id!==b.practiceId)fail('conflict');
+ let v;try{v=JSON.parse(a.result_json);}catch{fail('conflict');}
+ if(v?.requestHash!==hash||v.response?.operationId!==b.operationId||v.response?.practiceId!==b.practiceId)fail('conflict');
+ return v.response;
+};
+const validGuestTime=(s,now)=>typeof s==='string'&&Number.isFinite(Date.parse(s))&&new Date(s).toISOString()===s&&Date.parse(s)>now.getTime();
+const guestPracticeGuard=(db,id)=>guard(db,"EXISTS(SELECT 1 FROM practices WHERE practice_id=? AND enabled=1) AND NOT EXISTS(SELECT 1 FROM match_delete_archive_chunks WHERE practice_id=? AND status<>'completed')",id,id);
+export async function issueMatchGuest({db,verifiedLineSubject:sub,body:b,auditHmacKey,now,origin}={}){
+ exact(b,['practiceId','operationId']);if(!idOk(b.practiceId)||!opOk(b.operationId))fail('invalid_input');
+ let dest;try{dest=new URL(origin);}catch{fail('unavailable');}
+ if(dest.protocol!=='https:'||dest.origin!==origin||!dest.hostname.startsWith('zenryoku-smash-app-native-business-stage.')||!dest.hostname.endsWith('.workers.dev'))fail('unavailable');
+ const m=await actor(db,sub),id=b.practiceId,operation='match.share.issue',at=now.toISOString();
+ // Domain-separated HMAC derives a repeatable, unguessable token without storing it.
+ const token=await appNativeHashRequest(auditHmacKey,['match.guest.bearer.v1',origin,m.member_id,id,b.operationId]);
+ const tokenHash=await sha(token),hash=await appNativeHashRequest(auditHmacKey,[operation,m.member_id,id,b.operationId]);
+ const prior=await appNativeLookupOperation(db,b.operationId);
+ const linkSql="SELECT expires_at_raw,revoked_at_raw FROM guest_links WHERE token_hash=? AND practice_id=? AND issued_by_member_id=?";
+ const result=expiresAt=>done({practiceId:id,url:origin+'/d1-app/guest.html#t='+token,expiresAt});
+ if(prior){
+  const v=guestReceipt(prior,m,b,operation,hash);
+  const [,,rows]=await batch(db,[auth(db,sub,m),guestPracticeGuard(db,id),q(db,linkSql,tokenHash,id,m.member_id)]);
+  const l=rows?.[0];if(rows.length!==1||v.tokenHash!==tokenHash||l.revoked_at_raw||l.expires_at_raw!==v.expiresAt||!validGuestTime(l.expires_at_raw,now))fail('conflict');
+  return result(v.expiresAt);
+ }
+ const expiresAt=new Date(now.getTime()+8*3600000).toISOString(),since=new Date(now.getTime()-3600000).toISOString();
+ const quota="SELECT COUNT(*) AS n FROM guest_links WHERE practice_id=? AND issued_by_member_id=? AND created_at_raw>?";
+ if((await q(db,quota,id,m.member_id,since).first())?.n>=10)fail('conflict');
+ const response={operationId:b.operationId,practiceId:id,tokenHash,expiresAt};
+ await batch(db,[auth(db,sub,m),guestPracticeGuard(db,id),
+  guard(db,'NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=?)',b.operationId),
+  guard(db,'('+quota.replace(' AS n','')+')<10',id,m.member_id,since),
+  q(db,'INSERT INTO guest_links(token_hash,practice_id,expires_at_raw,revoked_at_raw,issued_by_member_id,created_at_raw) VALUES(?,?,?,NULL,?,?)',tokenHash,id,expiresAt,m.member_id,at),
+  guard(db,'changes()=1'),
+  q(db,'INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,?,?,?,?,?)',b.operationId,operation,m.member_id,at,id,JSON.stringify({requestHash:hash,response})),
+  guard(db,'changes()=1')],true);
+ return result(expiresAt);
+}
+export async function revokeMatchGuest({db,verifiedLineSubject:sub,body:b,auditHmacKey,now}={}){
+ exact(b,['practiceId','operationId']);if(!idOk(b.practiceId)||!opOk(b.operationId))fail('invalid_input');
+ const m=await actor(db,sub),id=b.practiceId,operation='match.share.revoke',at=now.toISOString();if(m.is_admin!==1)fail('forbidden');
+ const admin=()=>guard(db,'EXISTS(SELECT 1 FROM members WHERE member_id=? AND line_user_id=? AND active=1 AND is_admin=1)',m.member_id,sub);
+ const hash=await appNativeHashRequest(auditHmacKey,[operation,m.member_id,id,b.operationId]);
+ const prior=await appNativeLookupOperation(db,b.operationId);
+ if(prior){await batch(db,[auth(db,sub,m),admin()]);return done({revoked:guestReceipt(prior,m,b,operation,hash).revoked});}
+ const countSql="SELECT COUNT(*) AS n FROM guest_links WHERE practice_id=? AND (revoked_at_raw IS NULL OR revoked_at_raw='')";
+ const count=(await q(db,countSql,id).first())?.n;if(!Number.isSafeInteger(count)||count<0)fail('unavailable');
+ const response={operationId:b.operationId,practiceId:id,revoked:count};
+ await batch(db,[auth(db,sub,m),admin(),guard(db,'NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=?)',b.operationId),
+  guard(db,'('+countSql.replace(' AS n','')+')=?',id,count),
+  q(db,"UPDATE guest_links SET revoked_at_raw=? WHERE practice_id=? AND (revoked_at_raw IS NULL OR revoked_at_raw='')",at,id),
+  guard(db,'changes()=?',count),
+  q(db,'INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,?,?,?,?,?)',b.operationId,operation,m.member_id,at,id,JSON.stringify({requestHash:hash,response})),
+  guard(db,'changes()=1')],true);
+ return done({revoked:count});
+}
+export async function readMatchGuest({db,body:b,now}={}){
+ exact(b,['token']);if(typeof b.token!=='string'||!/^[0-9a-f]{64}$/.test(b.token))fail('forbidden');
+ const tokenHash=await sha(b.token),at=now.toISOString();
+ const link=await q(db,"SELECT practice_id,expires_at_raw FROM guest_links WHERE token_hash=? AND (revoked_at_raw IS NULL OR revoked_at_raw='')",tokenHash).first();
+ if(!link||!idOk(link.practice_id)||!validGuestTime(link.expires_at_raw,now))fail('forbidden');
+ const id=link.practice_id;
+ // Recheck link, expiry, current practice and revision together with the roster.
+ // The initial lookup is not authority for the subsequent snapshot.
+ const [,,pr,refs,roster,chunks]=await batch(db,[
+  guard(db,"EXISTS(SELECT 1 FROM app_setup_state WHERE singleton_key='app' AND state='ready' AND generation>=2) AND EXISTS(SELECT 1 FROM guest_links WHERE token_hash=? AND practice_id=? AND expires_at_raw=? AND expires_at_raw>? AND (revoked_at_raw IS NULL OR revoked_at_raw=''))",tokenHash,id,link.expires_at_raw,at),
+  guestPracticeGuard(db,id),
+  q(db,'SELECT practice_date,place FROM practices WHERE practice_id=? AND enabled=1',id),
+  q(db,'SELECT active_revision_id,session_version,settings_version FROM match_sessions WHERE practice_id=?',id),
+  q(db,rosterSnap,id),
+  q(db,'SELECT c.* FROM match_revision_chunks c JOIN match_sessions s ON s.practice_id=c.practice_id AND s.active_revision_id=c.revision_id WHERE s.practice_id=? ORDER BY c.chunk_index',id)]);
+ if(pr.length!==1||refs.length>1||!roster[0]||(!refs.length&&chunks.length))fail('conflict');
+ const state=await revision(chunks,refs[0]||null,id);
+ const names=new Map(Core.numbered(decodeRoster(roster[0].payload)).map(p=>[p.participationId,p.number+' '+p.displayName]));
+ const team=ids=>ids.map(x=>names.get(x)||'参加者');
+ return done({practice:{date:pr[0].practice_date,place:pr[0].place},expiresAt:link.expires_at_raw,
+  state:state?state.sessionState:'not_created',currentRound:state?state.currentRound:0,
+  rounds:state?Core.visible(state).map(r=>({roundNumber:r.roundNumber,state:r.state,courts:r.courts.map(c=>({courtNumber:c.courtNumber,teamA:team(c.teamA),teamB:team(c.teamB)}))})):[]});
+}
