@@ -671,6 +671,18 @@ const {DatabaseSync}=require('node:sqlite');
  assert.equal((await modifyVisitor({...ctx,body:{operationId:'OP-SYN-VIS-CANCEL1',requestId:v2.requestId,action:'delete',expectedVersion:0}})).data.status,'withdrawn');
  await assert.rejects(()=>decideVisitor({...adminCtx,body:{...approveV,requestId:v2.requestId,operationId:'OP-SYN-VIS-APPROVE2',expectedVersion:1}}),e=>e.code==='conflict');
  assert.equal((await readVisitorMine({...ctx,body:{}})).data.requests.length,1);
+ // The earlier retirement regression seeded one historical attendance/payment
+ // directly in its in-memory fixture. Remove ONLY those synthetic rows here
+ // so the deployment witness is tested against genuine API-generated records.
+ sql.prepare('DELETE FROM payments WHERE participant_id=?').run(newMember.memberId);
+ sql.prepare('DELETE FROM attendances WHERE participant_id=?').run(newMember.memberId);
+ const {participationWitnessClauses}=require('../scripts/app-native-business-stage.cjs');
+ const witness=()=>sql.prepare('SELECT ('+participationWitnessClauses().join('+')+') AS n').get().n;
+ assert.equal(witness(),0);
+ sql.prepare("UPDATE visitor_requests SET last_operation_id='INVALID' WHERE request_id=?").run(vr.requestId);
+ assert.ok(witness()>0);
+ sql.prepare('UPDATE visitor_requests SET last_operation_id=? WHERE request_id=?').run(rejectV.operationId,vr.requestId);
+ assert.equal(witness(),0);
  console.log('Native visitor lifecycle, owner/admin separation, paid absence and terminal rejection PASS (SQLite only)');
  console.log('Native participant paid category delta, paid-to-absent, deletion, audit rollback and confirmed balance guard PASS (SQLite only)');
  console.log('Native participation candidate: published-only, owner identity, role reads, atomic attendance audit and replay PASS (SQLite only)');

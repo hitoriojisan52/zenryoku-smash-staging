@@ -1705,7 +1705,7 @@ async function loadParticipants_(isCurrent=()=>true){
   unique.add(p.participantId);
  }
  PM.practices=selectable;PM.practiceId=target;PM.people=target?answer.participants:[];
- PM.financeLocked=!target||answer.financeLocked||(D1_STANDARD_PATH&&answer.readOnly!==false);
+ PM.financeLocked=!target||answer.financeLocked||answer.readOnly===true;
  PM.matchLocked=!target||answer.matchLocked;PM.uncertain=false;
  participantDates_();$('participantPractice').value=PM.practiceId;
  renderParticipantManager_();
