@@ -34,5 +34,40 @@ const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite')
  const origin='https://zenryoku-smash-app-native-business-stage.example.workers.dev';
  const stage={...env,APP_NATIVE_BFF_ORIGIN:origin,APP_NATIVE_BFF_ENABLED:'true',APP_NATIVE_BUSINESS_ENABLED:'false',ZS_APP_STAGE_AUTH_ONLY:'true',APP_NATIVE_BFF_DB:{prepare(){return {bind(){return {first:async()=>({marker:'ZS_APP_NATIVE_BUSINESS_STAGE_20261124'})}}}}}};
  assert.equal((await handleBusinessStage(new Request(origin+LINE_WEBHOOK_PATH,{method:'POST',body:'{}'}),stage,options)).status,404);
+ const deployment=require('../scripts/app-native-messaging-deploy.cjs'),stageDeploy=require('../scripts/app-native-business-stage.cjs');
+ const dEnv={ZS_APP_STAGE_MESSAGING_CHANNEL_ID:env.APP_NATIVE_MESSAGING_CHANNEL_ID,ZS_APP_STAGE_MESSAGING_SECRET:env.APP_NATIVE_MESSAGING_SECRET};
+ const c={origin,channel:env.LINE_LOGIN_CHANNEL_ID,messaging:deployment.config(dEnv,env.LINE_LOGIN_CHANNEL_ID,env.APP_NATIVE_LINE_CHANNEL_SECRET)};
+ assert.equal(deployment.config({},c.channel,env.APP_NATIVE_LINE_CHANNEL_SECRET),null);
+ assert.throws(()=>deployment.config({...dEnv,ZS_APP_STAGE_MESSAGING_CHANNEL_ID:c.channel},c.channel,env.APP_NATIVE_LINE_CHANNEL_SECRET),/CONFIG/);
+ assert.throws(()=>deployment.config({...dEnv,ZS_APP_STAGE_MESSAGING_SECRET:env.APP_NATIVE_LINE_CHANNEL_SECRET},c.channel,env.APP_NATIVE_LINE_CHANNEL_SECRET),/CONFIG/);
+ assert.equal(deployment.fromSurface(c,{settings:{bindings:[]}}),null);
+ const bindings=deployment.bindings(c,bot);assert.equal(deployment.fromSurface(c,{settings:{bindings}}),bot);
+ assert.throws(()=>deployment.fromSurface(c,{settings:{bindings:bindings.slice(0,3)}}),/SURFACE/);
+ const push={GITHUB_REPOSITORY:'hitoriojisan52/zenryoku-smash-staging',GITHUB_REF:'refs/heads/main',GITHUB_RUN_ATTEMPT:'1',GITHUB_EVENT_NAME:'push'};
+ stageDeploy.manual({...push,ZS_APP_STAGE_MESSAGING_ACTIVATION:'20261125-messaging-test-approved'},'enable-messaging');
+ assert.throws(()=>stageDeploy.manual(push,'enable-messaging'),/MANUAL_MAIN_ONLY/);
+ assert.throws(()=>stageDeploy.manual({...push,GITHUB_RUN_ATTEMPT:'2',ZS_APP_STAGE_MESSAGING_ACTIVATION:'20261125-messaging-test-approved'},'enable-messaging'),/MANUAL_MAIN_ONLY/);
+ let endpoint=null,puts=0,tests=0,botName=deployment.BOT_NAME,validTest=true,unknownWrite=false;
+ const endpointUrl=origin+LINE_WEBHOOK_PATH;
+ const fake=async(u,o)=>{
+  if(u.endsWith('/oauth2/v3/token'))return fetchImpl(u,o);
+  assert.equal(o.redirect,'manual');assert.equal(o.headers.authorization,'Bearer '+token);
+  if(u.endsWith('/v2/bot/info'))return Response.json({displayName:botName,userId:bot});
+  if(u.endsWith('/webhook/test')){tests++;assert.deepEqual(JSON.parse(o.body),{endpoint:endpointUrl});return Response.json({success:validTest,statusCode:validTest?200:401});}
+  if(u.endsWith('/webhook/endpoint')&&o.method==='GET')return endpoint===null?Response.json({}, {status:404}):Response.json({endpoint,active:false});
+  if(u.endsWith('/webhook/endpoint')&&o.method==='PUT'){puts++;assert.deepEqual(JSON.parse(o.body),{endpoint:endpointUrl});endpoint=endpointUrl;if(unknownWrite)throw Error('unknown');return Response.json({});}
+  throw Error('Unexpected provider call');
+ };
+ botName='other';await assert.rejects(()=>deployment.preflight(c,null,fake),/BOT_IDENTITY/);botName=deployment.BOT_NAME;
+ endpoint='https://old.invalid/webhook';await assert.rejects(()=>deployment.preflight(c,null,fake),/OTHER_ENDPOINT/);assert.equal(puts,0);
+ endpoint=null;const proof=await deployment.preflight(c,null,fake);assert.equal(proof.bot,bot);validTest=false;
+ await assert.rejects(()=>deployment.configure(c,proof,fake,{wait:async()=>{}}),/SIGNED_TEST_FAILED/);assert.equal(puts,0);
+ validTest=true;assert.deepEqual(await deployment.configure(c,proof,fake,{wait:async()=>{}}),{active:false});assert.equal(puts,1);
+ assert.deepEqual(await deployment.configure(c,await deployment.preflight(c,bot,fake),fake,{wait:async()=>{}}),{active:false});assert.equal(puts,1);
+ endpoint=null;unknownWrite=true;await assert.rejects(()=>deployment.configure(c,proof,fake,{wait:async()=>{}}),/API_UNKNOWN/);assert.equal(puts,2);assert.equal(endpoint,endpointUrl);
+ assert.ok(await deployment.inspectGate(c,false,async()=>new Response(null,{status:404})));
+ assert.ok(await deployment.inspectGate(c,true,async()=>new Response(null,{status:401})));
+ assert.equal(await deployment.inspectGate(c,true,async()=>new Response(null,{status:200})),false);
+ await stageDeploy.upload(c,'export default {}',async(u,o)=>{const meta=JSON.parse(await o.body.get('metadata').text());assert.deepEqual(meta.bindings,bindings);assert.deepEqual(meta.keep_bindings,['d1','plain_text','secret_text']);return Response.json({success:true});},{preserve:true,pdfAssets:{jwt:'fictional',config:{}},messagingBot:bot});
  console.log('Native LINE B/C: signed destination, direct active member only, read-only projection, JST and reply no retry PASS');
 })().catch(e=>{console.error(e);process.exitCode=1});
