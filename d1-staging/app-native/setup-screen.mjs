@@ -5,12 +5,15 @@ const style='body{font-family:system-ui,sans-serif;margin:0;background:#f5f7fb;c
 function client(){
  const by=id=>document.getElementById(id),msg=by('msg'),key=by('key'),fields=by('fields'),preview=by('preview'),refresh=by('refresh'),prepare=by('prepare'),commit=by('commit'),cancel=by('cancel'),lookup=by('lookup'),admin=by('admin'),opening=by('opening');
  const journal='zs-app-initial-setup-pending-v1';
- let state=null,csrf='',intent=null,ticket=null,busy=false,review=false,acknowledged=false;
+ let state=null,csrf='',intent=null,ticket=null,busy=false,review=false,acknowledged=null;
+ const validJournal=v=>v&&Object.keys(v).length===2&&['setup.admin','setup.opening'].includes(v.operation)&&typeof v.operationId==='string'&&/^[A-Za-z0-9_-]{12,80}$/.test(v.operationId);
+ function readJournal(){const raw=localStorage.getItem(journal);if(raw===null)return null;const v=JSON.parse(raw);if(!validJournal(v))throw Error('journal');return v;}
+ const sameJournal=(v,t)=>v&&v.operation===t.operation&&v.operationId===t.operationId;
  function message(t,text){msg.className=t;msg.textContent=text;if(t==='info'){const sp=document.createElement('span');sp.className='spinner';sp.setAttribute('aria-hidden','true');msg.prepend(sp);}}
  function paint(){
   const editing=!!state&&!intent&&!ticket&&!review&&!busy&&!acknowledged&&state.state!=='ready';
   admin.hidden=state?.state!=='uninitialized';opening.hidden=state?.state!=='admin_ready';
-  fields.disabled=!editing;key.disabled=busy||!!intent||!!ticket||review||acknowledged;
+  fields.disabled=!editing;key.disabled=busy||!!intent||review||!!acknowledged||ticket?.operation==='setup.opening';
   prepare.disabled=!editing;commit.disabled=busy||!intent||!!ticket||review||acknowledged;
   cancel.disabled=commit.disabled;lookup.disabled=busy||!ticket||review;
   refresh.disabled=busy||!!intent||!!ticket||review;
@@ -34,8 +37,13 @@ function client(){
    if(x.status===403){message('warning','初期設定の許可を確認できません。一時セットアップ鍵を入力して状態確認してください。');return;}
    if(x.status!==200)throw Error();
    const v=x.json.data;if(!((v?.state==='uninitialized'&&v.generation===0)||(v?.state==='admin_ready'&&v.generation===1)||(v?.state==='ready'&&v.generation===2)))throw Error();
-   if(acknowledged&&v.generation<acknowledged)throw Error();
-   state=v;acknowledged=false;key.hidden=v.state!=='uninitialized';by('keyLabel').hidden=key.hidden;
+   if(acknowledged){
+    if(v.generation<acknowledged.generation)throw Error();
+    // Never remove another tab's pending operation or unlock on local evidence alone.
+    if(!sameJournal(readJournal(),acknowledged)){review=true;throw Error('journal changed');}
+    localStorage.removeItem(journal);acknowledged=null;
+   }
+   state=v;key.hidden=v.state!=='uninitialized';by('keyLabel').hidden=key.hidden;
    if(key.hidden)key.value='';
    message(v.state==='ready'?'success':'warning',v.state==='ready'?'初期設定は完了しています。':'必要項目を入力し、内容を確認してください。');
   }catch(e){message('error','状態を確認できません。保存せず、認証画面または状態確認へ戻ってください。');}
@@ -57,43 +65,50 @@ function client(){
  function validReceipt(v,t){
   return v?.operationId===t.operationId&&(t.operation==='setup.admin'?
    v.state==='admin_ready'&&v.generation===1&&/^M-[a-f0-9-]{36}$/i.test(v.memberId||''):
-   v.state==='ready'&&v.generation===2&&/^OPENING-[a-f0-9-]{36}$/i.test(v.openingRowId||'')&&v.openingDate===t.openingDate&&v.amountYen===t.amountYen);
+   v.state==='ready'&&v.generation===2&&/^OPENING-[a-f0-9-]{36}$/i.test(v.openingRowId||'')&&/^\d{4}-\d{2}-\d{2}$/.test(v.openingDate||'')&&Number.isSafeInteger(v.amountYen)&&v.amountYen>=0&&
+   (t.recovered===true||(v.openingDate===t.openingDate&&v.amountYen===t.amountYen)));
  }
- function finish(v){
-  // Keep the lock until the next read-only state confirmation succeeds.
-  acknowledged=v.generation;ticket=null;intent=null;key.value='';
-  try{localStorage.setItem(journal,JSON.stringify({operationId:v.operationId,committedGeneration:v.generation}));}catch{review=true;}
-  message('success','保存結果を確認しました。状態確認で次の画面へ進んでください。');
+ function finish(v,t){
+  // Journal contains only operation identity, even after commit; a reload
+  // must still obtain the authenticated server receipt before unlocking.
+  acknowledged={operation:t.operation,operationId:t.operationId,generation:v.generation};ticket=null;intent=null;key.value='';
+  try{if(!sameJournal(readJournal(),t))throw Error('journal changed');}catch{review=true;message('error','保存結果は取得しましたが操作記録が一致しません。再登録せず管理者確認が必要です。');return;}
+  const detail=t.operation==='setup.opening'?' 開始日：'+v.openingDate+' ／ 初期残高：'+v.amountYen+'円。':' 初期管理者の登録済み結果を確認しました。';
+  message('success','保存結果を確認しました。'+detail+' 内容を確認し、状態確認で次の画面へ進んでください。');
  }
  async function save(){
   if(commit.disabled)return;
   const t={...intent,operationId:crypto.randomUUID()};
   // Cross-reload safeguard; no name, money, LINE ID or key in storage.
-  try{if(localStorage.getItem(journal)){review=true;message('error','前回操作の確認が必要です。新しい保存はできません。');paint();return;}
+  try{if(localStorage.getItem(journal)){review=true;message('error','前回操作の確認が必要です。画面を再読込して照合してください。新しい保存はできません。');paint();return;}
    localStorage.setItem(journal,JSON.stringify({operation:t.operation,operationId:t.operationId}));
   }catch{review=true;message('error','安全な操作記録を保持できません。保存は行っていません。');paint();return;}
   const {operation,...body}=t;ticket=t;intent=null;busy=true;paint();message('info','初期設定の保存結果を確認しています…');
   try{
    const x=await api(operation==='setup.admin'?'setup/admin':'setup/opening',body,key.value);
-   if([200,201].includes(x.status)&&validReceipt(x.json.data,t))finish(x.json.data);
+   if([200,201].includes(x.status)&&validReceipt(x.json.data,t))finish(x.json.data,t);
    else message('warning','保存結果を確認できません。再送せず同じ操作を照合してください。');
   }catch{message('warning','保存結果は不明です。再送せず同じ操作を照合してください。');}
   finally{busy=false;paint();}
  }
  async function reconcile(){
   if(lookup.disabled)return;busy=true;paint();message('info','同じ操作の結果を照合しています…');
-  try{const x=await api('setup/lookup',{operation:ticket.operation,operationId:ticket.operationId},key.value);
-   if(x.status===200&&x.json.data?.status==='committed'&&validReceipt(x.json.data.response,ticket))finish(x.json.data.response);
+  try{
+   // Re-read CSRF from the current session after a reload or re-login.
+   const login=await api('auth/session');if(login.status!==200||!login.json.data?.authenticated){message('error','認証画面で再ログインしてから、同じ操作を照合してください。');return;}
+   csrf=login.json.data.csrfToken;
+   const x=await api('setup/lookup',{operation:ticket.operation,operationId:ticket.operationId},key.value);
+   if(x.status===200&&x.json.data?.status==='committed'&&validReceipt(x.json.data.response,ticket))finish(x.json.data.response,ticket);
    else message('warning','結果を確定できません。新しい保存は行わず、同じ操作を照合してください。');
-  }catch{message('error','照合できません。再登録せず、管理者の確認が必要です。');}
+  }catch{message('error','照合できません。再登録せず、同じ操作を照合するか管理者に確認してください。');}
   finally{busy=false;paint();}
  }
- refresh.addEventListener('click',async()=>{const prior=acknowledged;await load();if(prior&&!acknowledged&&state&&!review){try{localStorage.removeItem(journal);}catch{review=true;paint();}}});
+ refresh.addEventListener('click',load);
  prepare.addEventListener('click',createIntent);
  cancel.addEventListener('click',()=>{intent=null;message('warning','内容を修正できます。');paint();});
  commit.addEventListener('click',save);lookup.addEventListener('click',reconcile);
- try{if(localStorage.getItem(journal)){review=true;message('error','前回の操作が残っています。再登録せず、管理者による監査確認が必要です。');}}catch{review=true;message('error','操作記録を確認できません。保存はできません。');}
- paint();if(!review)load();
+ try{const pending=readJournal();if(pending){ticket={...pending,recovered:true};message('warning','前回の操作が残っています。再登録せず、同じ操作を照合してください。');}}catch{review=true;message('error','操作記録を確認できません。保存はできません。');}
+ paint();if(!review&&!ticket)load();
 }
 export function renderSetupPage(nonce){
  return '<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>全力☆スマッシュ 初期設定</title><style nonce="'+nonce+'">'+style+'</style></head><body><main><h1>全力☆スマッシュ 初期設定</h1><div id="msg" role="status" aria-live="polite" class="warning">状態を確認してください。</div><label id="keyLabel">一時セットアップ鍵<input id="key" type="password" autocomplete="off" maxlength="256"></label><fieldset id="fields" disabled><section id="admin" hidden><h2>初期管理者登録</h2><label>氏名<input id="displayName" maxlength="80" autocomplete="off"></label><label>氏名カナ（全角カタカナ）<input id="nameKana" maxlength="80" autocomplete="off"></label></section><section id="opening" hidden><h2>初期残高登録</h2><p>開始日・金額は自動設定しません。0円も明示入力してください。</p><label>開始日<input id="openingDate" type="date"></label><label>初期残高（円）<input id="amountYen" inputmode="numeric" autocomplete="off"></label></section></fieldset><p id="preview" hidden></p><button id="refresh">状態確認</button><button id="prepare" disabled>内容を確認</button><button id="commit" disabled>確定</button><button id="cancel" class="secondary" disabled>戻る</button><button id="lookup" disabled>同じ操作を照合</button><p>結果不明時の再登録は禁止です。</p><a href="/d1-app/">認証画面へ戻る</a></main><script nonce="'+nonce+'">('+client.toString()+')();</script></body></html>';
