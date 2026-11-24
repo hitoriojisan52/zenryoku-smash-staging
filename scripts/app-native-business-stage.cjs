@@ -824,6 +824,7 @@ async function main(){
    const oldBot=messaging.fromSurface(c,surface),activating=mode==='enable-messaging';
    if(activating&&(!receiptUrl||oldBot||!c.messaging))stop('MESSAGING_ACTIVATION_SCOPE');
    const messagingProof=activating?await messaging.preflight(c):null;
+   if(messagingProof)console.log('ZS_APP_STAGE_MESSAGING_PREFLIGHT: dedicated bot name/identity and endpoint verified; channel='+c.messaging.channel+'; basicId='+(messagingProof.basicId||'unavailable')+'; chatMode='+messagingProof.chatMode);
    assertBindings(c,surface,approval,liffId,complete,memberState,guestState,receiptUrl);
    if(verifySchema(c,conf,schemaMode)!=='ready')stop('SCHEDULE_SETUP_NOT_READY');
    const out=path.join(dir,'bundle');cli(c,c.workerToken,['deploy','--dry-run','--config',conf,'--outdir',out]);
