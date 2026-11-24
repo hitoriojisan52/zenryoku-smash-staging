@@ -1,3 +1,4 @@
+import {readCollection,setPayment,setCategory,setAdjustment,setExpense,readCash,saveCash,lookupCollection} from './collection.mjs';
 /**
  * App-native same-origin LINE login and schedule BFF. Candidate, NOT deployed.
  * Separate APP_NATIVE_BFF_DB and origin; never mount in the 47 GAS_ONLY Worker
@@ -72,7 +73,7 @@ function config(env,request){
   deny(403,'forbidden_origin');
  return {db:env.APP_NATIVE_BFF_DB,origin:o.origin,redirectUri:o.origin+CB,clientId:env.LINE_LOGIN_CHANNEL_ID,
   clientSecret:env.APP_NATIVE_LINE_CHANNEL_SECRET,keyHex:env.APP_NATIVE_AUTH_KEY_HEX,
-  auditKey:env.APP_NATIVE_AUDIT_HMAC_KEY,url:u,membersEnabled:env.APP_NATIVE_MEMBER_ENABLED==='true',participationEnabled:env.APP_NATIVE_MEMBER_ENABLED==='true'&&env.APP_NATIVE_PARTICIPATION_ENABLED==='true',
+  auditKey:env.APP_NATIVE_AUDIT_HMAC_KEY,url:u,membersEnabled:env.APP_NATIVE_MEMBER_ENABLED==='true',participationEnabled:env.APP_NATIVE_MEMBER_ENABLED==='true'&&env.APP_NATIVE_PARTICIPATION_ENABLED==='true',collectionEnabled:env.APP_NATIVE_MEMBER_ENABLED==='true'&&env.APP_NATIVE_PARTICIPATION_ENABLED==='true'&&env.APP_NATIVE_COLLECTION_ENABLED==='true',
   liffId:env.APP_NATIVE_LIFF_ENABLED==='true'&&typeof env.APP_NATIVE_LIFF_ID==='string'&&/^\d{5,20}-[A-Za-z0-9]{6,40}$/.test(env.APP_NATIVE_LIFF_ID)&&env.APP_NATIVE_LIFF_ID.startsWith(env.LINE_LOGIN_CHANNEL_ID+'-')?env.APP_NATIVE_LIFF_ID:null};
 }
 async function key(c){
@@ -275,6 +276,8 @@ function sessionBoundDb(c,s,clock,allowApprovedStatus=false){
 }
 const memberRoutes=new Map([[P+'member/status',readMemberStatus],[P+'member/apply',applyMember],[P+'member/manage/lookup',lookupMemberChange],...['decide','edit','role','withdraw'].map(a=>[P+'member/manage/'+a,memberChange(a)])]);
 const memberWrites=new Set([P+'member/apply',...['decide','edit','role','withdraw'].map(a=>P+'member/manage/'+a)]);
+const collectionRoutes=new Map([[P+'overview',readCollection],[P+'payment',setPayment],[P+'category',setCategory],[P+'adjustment',setAdjustment],[P+'expense',setExpense],[P+'cash/get',readCash],[P+'cash/save',saveCash],[P+'collection/lookup',lookupCollection]]);
+const collectionWrites=new Set(['payment','category','adjustment','expense','cash/save'].map(x=>P+x));
 const participationRoutes=new Map([[P+'attendance/mine',readAttendanceMine],[P+'attendance/submit',submitAttendance],[P+'attendance/lookup',lookupAttendance],[P+'participant/list',readParticipantList],[P+'participant/change',changeParticipant],[P+'participant/lookup',lookupParticipantChange],[P+'visitor/practices',readVisitorPractices],[P+'visitor/mine',readVisitorMine],[P+'visitor/admin-list',readVisitorAdmin],[P+'visitor/request',requestVisitor],[P+'visitor/decide',decideVisitor],[P+'visitor/modify',modifyVisitor],[P+'visitor/lookup',lookupVisitorChange]]);
 const participationWrites=new Set(['attendance/submit','participant/change','visitor/request','visitor/decide','visitor/modify'].map(x=>P+x));
 const routes=new Map([
@@ -349,6 +352,7 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,clock=()=>new 
    const m=await one(c,"SELECT m.member_id,m.active,m.is_admin,CASE WHEN EXISTS(SELECT 1 FROM team_memberships tm JOIN duty_teams t ON t.team_id=tm.team_id WHERE tm.member_id=m.member_id AND tm.active=1 AND t.active=1) THEN 1 ELSE 0 END AS duty FROM members m WHERE m.line_user_id=?",s.sub);
    const bound=!c.membersEnabled||s.memberBinding===m?.member_id;
    return json(200,{ok:true,data:{authenticated:true,active:bound&&m?.active===1,admin:bound&&m?.active===1&&m?.is_admin===1,csrfToken:s.csrf,expiresAt:s.expiresAt,...(c.membersEnabled?{memberManagementAvailable:bound&&m?.active===1&&m?.is_admin===1}:{}),
+    ...(c.collectionEnabled&&bound&&m?.active===1&&(m.is_admin===1||m.duty===1)?{collectionAvailable:true}:{}),
     ...(c.participationEnabled&&bound&&m?.active===1?{participationAvailable:true,memberId:m.member_id,role:m.is_admin===1?'admin':m.duty===1?'duty':'member'}:{}),
     ...(env.ZS_APP_STAGE_SCHEDULE_UI==='true'&&env.APP_NATIVE_BUSINESS_ENABLED==='true'?{scheduleAvailable:bound&&m?.active===1&&m?.is_admin===1,scheduleDeleteAvailable:bound&&env.APP_NATIVE_SCHEDULE_DELETE_ENABLED==='true'&&m?.active===1&&m?.is_admin===1}:{}),
     ...(env.ZS_APP_STAGE_AUTH_ONLY==='true'&&m==null?{bootstrapFingerprint:await digest(s.sub)}:{}),
@@ -392,7 +396,8 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,clock=()=>new 
   if([P+'schedule/delete-preview',P+'schedule/delete',P+'schedule/lookup-delete'].includes(path)&&env.APP_NATIVE_SCHEDULE_DELETE_ENABLED!=='true')deny(404,'not_found');
   if(memberRoutes.has(path)&&!c.membersEnabled)deny(404,'not_found');
   if(participationRoutes.has(path)&&!c.participationEnabled)deny(404,'not_found');
-  const action=routes.get(path)||memberRoutes.get(path)||participationRoutes.get(path);
+  if(collectionRoutes.has(path)&&!c.collectionEnabled)deny(404,'not_found');
+  const action=routes.get(path)||memberRoutes.get(path)||participationRoutes.get(path)||collectionRoutes.get(path);
   if(!action)deny(404,'not_found');
   if(env.APP_NATIVE_BUSINESS_ENABLED!=='true')deny(503,'unavailable');
   if(req.method!=='POST')deny(405,'method_not_allowed');
@@ -407,7 +412,7 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,clock=()=>new 
   // Recheck session before returning reads and receipts, including replay results.
   try{await session(req,c,clock,true,allowStatus);}catch(e){
    // A business write might already be committed; never signal a safe resend.
-   if(memberWrites.has(path)||participationWrites.has(path)||[P+'schedule/add',P+'schedule/confirm',P+'schedule/edit',P+'schedule/delete'].includes(path))deny(503,'result_unknown');
+   if(memberWrites.has(path)||participationWrites.has(path)||collectionWrites.has(path)||[P+'schedule/add',P+'schedule/confirm',P+'schedule/edit',P+'schedule/delete'].includes(path))deny(503,'result_unknown');
    throw e;
   }
   return json(200,value);
