@@ -58,3 +58,9 @@ Basic settingsのChannel IDとChannel secretを確認。メール/プロフィ�
 
 ## LINE認可戻り先の修正（2026/11/24）
 #7配備成功。LINE権限400後にユーザーがビジネスID連携を変更し、ログイン後 `invalid_input`。LINE公式query応答、RFC6749 opaque code・追加パラメータ・エラー応答に対応。重複state/code/error拒否、ブラウザcookie・state単回消費・PKCE・nonce検証維持。エラーは固定日本語＋確認コードのみ、raw URLやtokenは表示/記録しない。update-authの新revision確認後に認証画面から新規ログイン。既存環境・Token・SQL変更なし。
+
+
+## 最新：2026/11/24 ブラウザ実LINE本人認証成功
+
+2026/11/24 ユーザー実機：専用Workerの[Actions #9](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45337809506)（main 35ff9e0d、callback-v2）実更新成功、既存Binding/Secrets保持、SQL更新なし。通常LINE自動ログインは `unauthorized`、Chromeブラウザ認証（disable_auto_login=true）は緑色「LINE本人認証が完了しました。会員登録は行っていません。」・ログアウトボタン表示成功。LINE実本人認証、暗号化D1セッション発行・取得、未登録判定の結合を実機確認。自動経路の失敗原因は未確定（Cookie欠落等は仮説）。state/browser/PKCE/nonce/単回消費を弱めず、実機の再読込・再訪問・ログアウト・ブラウザ再ログインを確認する。現セッションは最大15分。再配備・設定変更不要。初期管理者/残高登録・既存LIFF/本番・47 API切替は別承認。
+旧初回配備・障害対策の手動実行指示は再実行しない。実機再訪問・ログアウトは未確認。
