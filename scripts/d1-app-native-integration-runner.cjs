@@ -29,8 +29,8 @@ const canRemote=()=>process.env.GITHUB_REPOSITORY==='hitoriojisan52/zenryoku-sma
 function ensureMain(){
  if(!canRemote())stop('NOT_MAIN_MANUAL');
  if(process.env.GITHUB_RUN_ATTEMPT!=='1')stop('RERUN_FORBIDDEN');
- if(['deploy','resume','preflight'].includes(mode))stop('RETIRED_INITIAL_OR_WRANGLER_PATH');
- if(!['probe','diagnose','recover'].includes(mode))stop('INVALID_MODE');
+ if(['deploy','resume','preflight','recover'].includes(mode))stop('RETIRED_INITIAL_OR_WRANGLER_PATH');
+ if(!['probe','diagnose'].includes(mode))stop('INVALID_MODE');
 }
 const quietEnv=(token,account)=>({
  ...process.env,CLOUDFLARE_API_TOKEN:token,CLOUDFLARE_ACCOUNT_ID:account,
@@ -233,25 +233,54 @@ function classifyWorkerBindings(settings,id){
  }
  return 'UNEXPECTED';
 }
-async function checkNativePublicHealth(){
- const origin=process.env.ZS_APP_NATIVE_WORKER_ORIGIN||'';
+async function inspectNativePublicHealth(origin,fetcher=fetch){
  try{
   const u=new URL(origin);
   if(u.protocol!=='https:'||u.pathname!=='/'||u.port||u.search||u.hash||
+     u.username||u.password||
      !u.hostname.endsWith('.workers.dev')||
-     !u.hostname.startsWith(NAME+'.'))return 'INVALID_ORIGIN';
-  const result=await fetch(origin+'/__zs-native/health',{
-   method:'GET',redirect:'manual',signal:AbortSignal.timeout(12000)
+     !u.hostname.startsWith(NAME+'.'))return {state:'INVALID_ORIGIN',http:'NONE'};
+  const result=await fetcher(u.origin+'/__zs-native/health',{
+   method:'GET',redirect:'manual',cache:'no-store',signal:AbortSignal.timeout(12000)
   });
-  if(result.status!==200||result.redirected)return 'NOT_NATIVE_HEALTH';
+  const http=Number.isInteger(result.status)?result.status:'NONE';
+  if(result.status!==200||result.redirected)return {state:'NOT_NATIVE_HEALTH',http};
   if(!/^application\/json\b/i.test(result.headers.get('content-type')||''))
-   return 'NOT_NATIVE_HEALTH';
-  const body=await result.json();
+   return {state:'NOT_NATIVE_HEALTH',http};
+  let body;try{body=await result.json();}catch{return {state:'NOT_NATIVE_HEALTH',http};}
   if(body?.ok===true&&body.service==='synthetic-only'&&
-     body.realLine===false&&body.dataSource==='isolated-app-native-d1')
-   return 'NATIVE_HEALTH_ONLY';
-  return 'NOT_NATIVE_HEALTH';
- }catch{return 'HEALTH_READ_UNAVAILABLE';}
+     body.realLine===false&&body.dataSource==='isolated-app-native-d1'&&body.deployed===true)
+   return {state:'NATIVE_HEALTH_ONLY',http};
+  return {state:'NOT_NATIVE_HEALTH',http};
+ }catch{return {state:'HEALTH_READ_UNAVAILABLE',http:'NONE'};}
+}
+async function checkNativePublicHealth(){
+ return (await inspectNativePublicHealth(process.env.ZS_APP_NATIVE_WORKER_ORIGIN||'')).state;
+}
+async function readWorkerPublicRoute(account,workerToken,fetcher=cf){
+ try{
+  const info=await fetcher(account,workerToken,'/workers/scripts/'+NAME+'/subdomain');
+  return info?.enabled===true?'ENABLED':info?.enabled===false?'DISABLED':'UNKNOWN';
+ }catch{return 'UNAVAILABLE';}
+}
+/** Post-upload read-only witness. No route mutation, code upload or secret write.
+ * Two additional GETs at most if propagation has not caught up.
+ */
+async function publicRouteWitness(account,workerToken){
+ const route=await readWorkerPublicRoute(account,workerToken);
+ let health;
+ for(let i=0;i<3;i++){
+  if(i)await new Promise(resolve=>setTimeout(resolve,3000));
+  health=await inspectNativePublicHealth(process.env.ZS_APP_NATIVE_WORKER_ORIGIN||'');
+  if(health.state==='NATIVE_HEALTH_ONLY'||route==='DISABLED'||health.state==='INVALID_ORIGIN')break;
+ }
+ console.log('ZS_NATIVE_PUBLIC_WITNESS: workers_dev='+route+
+  ', health='+health.state+', http='+health.http);
+ return {route,health};
+}
+function classifyUploadedBindings(settings,id){
+ try{assertRecoveredBindings(settings,id);return 'EXPECTED_FOUR';}
+ catch{return classifyWorkerBindings(settings,id);}
 }
 
 async function diagnose(account,id,workerToken,d1Token){
@@ -260,8 +289,10 @@ async function diagnose(account,id,workerToken,d1Token){
  if(db?.name!==DBNAME||db?.uuid!==id)stop('DATABASE_NAME_UUID_MISMATCH');
  const settings=await cf(account,workerToken,'/workers/scripts/'+NAME+'/settings');
  if(!settings||!Array.isArray(settings.bindings))stop('WORKER_BINDINGS_UNVERIFIABLE');
- const bindingState=classifyWorkerBindings(settings,id);
- const healthState=await checkNativePublicHealth();
+ const bindingState=classifyUploadedBindings(settings,id);
+ if(bindingState==='EXPECTED_FOUR')assertRecoveredSecrets(await cf(account,workerToken,'/workers/scripts/'+NAME+'/secrets'));
+ const witness=await publicRouteWitness(account,workerToken);
+ const healthState=witness.health.state;
  const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'zs-native-inspect-'));
  try{
   const config=writeConfig(tmp,id);
@@ -278,7 +309,7 @@ async function diagnose(account,id,workerToken,d1Token){
    ', expected_tables='+tables+', required_triggers='+triggers+
    ', business_rows='+records+', worker_bindings='+bindingState+
    ', public_health='+healthState+', local_bundle=PASS; NO_REMOTE_WRITES');
-  if(bindingState!=='ZERO')stop('DIAG_WORKER_BINDINGS_REVIEW_REQUIRED');
+  if(bindingState!=='ZERO'&&bindingState!=='EXPECTED_FOUR')stop('DIAG_WORKER_BINDINGS_REVIEW_REQUIRED');
   // No deploy action follows. This mode always terminates after diagnostics.
  }finally{fs.rmSync(tmp,{recursive:true,force:true});}
 }
@@ -515,7 +546,10 @@ async function main(){
   const prefix='/workers/scripts/'+NAME;
   assertRecoveredBindings(await cf(account,workerToken,prefix+'/settings'),id);
   assertRecoveredSecrets(await cf(account,workerToken,prefix+'/secrets'));
-  if(await checkNativePublicHealth()!=='NATIVE_HEALTH_ONLY')stop('PROBE_HEALTH_NOT_VERIFIED');
+  const witness=await publicRouteWitness(account,workerToken);
+  if(witness.route==='DISABLED')stop('PROBE_WORKERS_DEV_DISABLED');
+  if(witness.route!=='ENABLED')stop('PROBE_WORKERS_DEV_NOT_VERIFIABLE');
+  if(witness.health.state!=='NATIVE_HEALTH_ONLY')stop('PROBE_HEALTH_NOT_VERIFIED');
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'zs-native-probe-check-'));
   try{
    const config=writeConfig(dir,id);
@@ -592,4 +626,4 @@ if(require.main===module)main().catch(e=>{
  process.exitCode=1;
 });
 
-module.exports={directUploadMetadata,uploadDedicatedBundle,assertRecoveredBindings,assertRecoveredSecrets,assertFreshWorkerSurface,DIAG_TABLE_SQL,DIAG_GUARD_SQL,DIAG_BUSINESS_SQL,DIAG_AUDIT_TRIGGER_SQL,classifyWorkerBindings,classifyWranglerOutput};
+module.exports={inspectNativePublicHealth,readWorkerPublicRoute,classifyUploadedBindings,directUploadMetadata,uploadDedicatedBundle,assertRecoveredBindings,assertRecoveredSecrets,assertFreshWorkerSurface,DIAG_TABLE_SQL,DIAG_GUARD_SQL,DIAG_BUSINESS_SQL,DIAG_AUDIT_TRIGGER_SQL,classifyWorkerBindings,classifyWranglerOutput};

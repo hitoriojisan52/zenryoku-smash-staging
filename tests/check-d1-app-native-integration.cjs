@@ -199,7 +199,7 @@ const path=require('node:path');
   {category:'UNCLASSIFIED',cloudCode:'NONE'});
  assert.ok(runner.includes("public_health='+healthState"),
    'postfail diagnose must distinguish native Worker code from Hello World');
- assert.match(runner,/checkNativePublicHealth\(\)/);
+ assert.match(runner,/publicRouteWitness\(account,workerToken\)/);
  assert.match(runner,/ZS_NATIVE_WRANGLER_DIAG/);
  assert.match(runner,/WRANGLER_VERSION='wrangler@4\.166\.0'/);
  assert.ok(runner.includes("if(mode==='resume'){await resumeWorkerOnly(account,id,workerToken,d1Token);return;}"));
@@ -280,7 +280,30 @@ const path=require('node:path');
  assert.match(runner,/GITHUB_RUN_ATTEMPT!=='1'/);
  assert.match(runner,/RETIRED_INITIAL_OR_WRANGLER_PATH/);
  assert.match(runner,/PROBE_D1_NOT_PRISTINE_NO_REPLAY/);
- assert.match(wf,/options: \[diagnose, recover, probe\]/);
+ assert.match(wf,/options: \[diagnose, probe\]/);
+
+
+ const publicOrigin='https://'+workerName+'.example.workers.dev';
+ const expectedHealth={ok:true,service:'synthetic-only',realLine:false,dataSource:'isolated-app-native-d1',deployed:true};
+ const okHealth=async(url,opts)=>{
+  assert.equal(url,publicOrigin+'/__zs-native/health');
+  assert.equal(opts.method,'GET');assert.equal(opts.redirect,'manual');
+  return new Response(JSON.stringify(expectedHealth),{status:200,headers:{'content-type':'application/json'}});
+ };
+ assert.deepEqual(await direct.inspectNativePublicHealth(publicOrigin,okHealth),{state:'NATIVE_HEALTH_ONLY',http:200});
+ assert.deepEqual(await direct.inspectNativePublicHealth(publicOrigin,async()=>new Response('not found',{status:404})),{state:'NOT_NATIVE_HEALTH',http:404});
+ assert.deepEqual(await direct.inspectNativePublicHealth(publicOrigin,async()=>new Response('Hello World',{status:200})),{state:'NOT_NATIVE_HEALTH',http:200});
+ assert.deepEqual(await direct.inspectNativePublicHealth('https://evil.example',()=>{throw Error('must not fetch');}),{state:'INVALID_ORIGIN',http:'NONE'});
+ assert.equal(await direct.readWorkerPublicRoute(account,workerKey,async(a,t,p)=>{
+  assert.equal(p,'/workers/scripts/'+workerName+'/subdomain');return {enabled:true};
+ }),'ENABLED');
+ assert.equal(await direct.readWorkerPublicRoute(account,workerKey,async()=>({enabled:false})),'DISABLED');
+ assert.equal(await direct.readWorkerPublicRoute(account,workerKey,async()=>{throw Error('denied');}),'UNAVAILABLE');
+ assert.equal(direct.classifyUploadedBindings({bindings:recovered},id),'EXPECTED_FOUR');
+ assert.equal(direct.classifyUploadedBindings({bindings:[]},id),'ZERO');
+ assert.match(runner,/PROBE_WORKERS_DEV_DISABLED/);
+ assert.match(runner,/PROBE_WORKERS_DEV_NOT_VERIFIABLE/);
+ assert.match(runner,/\['deploy','resume','preflight','recover'\]/);
 
  console.log('App-native integration synthetic-only HTTP, auth, marker and manual gate PASS (offline)');
 })().catch(e=>{console.error(e);process.exitCode=1;});

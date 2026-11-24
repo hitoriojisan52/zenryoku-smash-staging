@@ -11,11 +11,11 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'diagnose (read only), recover (one scoped direct upload), probe (synthetic; only after recovery)'
+        description: 'diagnose (read only), probe (verify existing upload and public route before synthetic business test)'
         required: true
         type: choice
         default: diagnose
-        options: [diagnose, recover, probe]
+        options: [diagnose, probe]
 permissions:
   contents: read
 concurrency:
