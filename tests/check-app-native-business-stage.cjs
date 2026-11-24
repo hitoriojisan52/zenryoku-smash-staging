@@ -108,6 +108,8 @@ const d=require('../scripts/app-native-business-stage.cjs');
  assert.equal(await d.inspectSchedule(c,scheduleWitness),true);assert.equal(await d.inspectSchedule(c,async(u,o)=>u.endsWith('/schedule/list')?Response.json({ok:true}):scheduleWitness(u,o)),false);
  const assets=require('../scripts/app-native-legacy-assets.cjs').legacyAssets(require('node:path').resolve(__dirname,'..'));
  assert.match(assets['live.html'],/id="manageDialog"/);assert.match(assets['live.html'],/id="scheduleEditDialog"/);assert.doesNotMatch(assets['live.html'],/static.line-scdn|src="runtime-config/);assert.equal(assets['live.js'],require('node:fs').readFileSync(require('node:path').resolve(__dirname,'../live.js'),'utf8'));
+ assert.match(assets['registration.html'],/id="registrationForm"/);assert.match(assets['registration.html'],/d1-registration-transport.js/);assert.doesNotMatch(assets['registration.html'],/static.line-scdn|src="runtime-config/);
+ assert.equal((await handleBusinessStage(req('/d1-app/liff/registration.html'),setupEnv,{legacyAssets:assets})).status,404);
  assert.equal((await handleBusinessStage(req('/d1-app/d1-live-transport.js'),setupEnv,{legacyAssets:assets})).status,200);
  assert.equal((await handleBusinessStage(req('/d1-app/runtime-config.js'),setupEnv,{legacyAssets:assets})).status,404);
  // Exercise the real shared-UI transport, not an imitation of its behavior.
@@ -243,5 +245,18 @@ const d=require('../scripts/app-native-business-stage.cjs');
  assert.throws(()=>d.classifyArchivedPublication(archiveFixture,[]),/ARCHIVE_PUBLICATION_INVALID/);
  assert.throws(()=>d.verifyScheduleArchiveRows([{...archiveRows[0],snapshot_chunk:rawArchive+' '}]),/ARCHIVE_HASH_OR_RECEIPT/);
  assert.throws(()=>d.verifyScheduleArchiveRows([{...archiveRows[0],remains:1}]),/ARCHIVE_INCONSISTENT/);
+ // Membership activation is a separate one-time gate, default off.
+ d.manual({...push,ZS_APP_STAGE_MEMBER_ACTIVATION:'20261124-members-test-approved'},'enable-members');
+ assert.throws(()=>d.manual(push,'enable-members'));assert.throws(()=>d.manual({...dispatch,ZS_APP_STAGE_MEMBER_ACTIVATION:'20261124-members-test-approved'},'enable-members'));
+ assert.equal(d.expectedSchema(true,true,true).triggers.length,d.expectedSchema(true,true).triggers.length+7);
+ assert.equal(d.memberFromSurface({settings:completedSettings,cron:[d.CRON]}),false);
+ const memberSettings={bindings:completedSettings.bindings.concat(d.memberBindings())};
+ assert.equal(d.memberFromSurface({settings:memberSettings,cron:[d.CRON]}),true);
+ assert.throws(()=>d.memberFromSurface({settings:memberSettings,cron:[]}));
+ d.assertBindings(c,{settings:memberSettings,secrets:setupSecrets},approval,wanted.liffId,true,true);
+ await d.upload(c,'export default {}',async(u,o)=>{const m=JSON.parse(await o.body.get('metadata').text());assert.deepEqual(m.keep_bindings,['d1','plain_text','secret_text']);assert.deepEqual(m.bindings,d.memberBindings());return Response.json({success:true,result:{}});},{preserve:true,enableMembers:true});
+ db.exec(require('node:fs').readFileSync(require('node:path').resolve(__dirname,'../d1-staging/app-native/liff-auth-schema-candidate.sql'),'utf8'));
+ db.exec(require('node:fs').readFileSync(require('node:path').resolve(__dirname,'../d1-staging/app-native/member-guards-candidate.sql'),'utf8'));
+ assert.equal(d.classifySetupWitness(db.prepare(d.setupWitnessSql(postTables,true,true,true)).all(),true),'ready');
  db.close();console.log('New app business-stage auth-only deployment: schema, scoped upload, health and closed business routes PASS (offline)');
 })().catch(e=>{console.error(e);process.exitCode=1;});

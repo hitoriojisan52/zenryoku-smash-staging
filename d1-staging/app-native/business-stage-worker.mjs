@@ -37,16 +37,16 @@ export async function handleBusinessStage(req,env,options={}){
   if(scheduleOnly&&options.legacyAssets&&req.method==='GET'&&u.pathname.startsWith('/d1-app/')){
    const prefix=liffOnly&&u.pathname.startsWith('/d1-app/liff/')?'/d1-app/liff/':'/d1-app/';
    const name=u.pathname.slice(prefix.length),assets=options.legacyAssets;
-   if(Object.hasOwn(assets,name)&&name!== 'live.html'&&(!u.search||/^\?v=[A-Za-z0-9_-]{1,200}$/.test(u.search))){
+   if(Object.hasOwn(assets,name)&&!name.endsWith('.html')&&(!u.search||/^\?v=[A-Za-z0-9_-]{1,200}$/.test(u.search))){
     const type=name.endsWith('.css')?'text/css':'text/javascript';
     return new Response(assets[name],{headers:{'content-type':type+'; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff','cross-origin-resource-policy':'same-origin'}});
    }
   }
   const auth=['/d1-app/',P+'auth/start',P+'auth/callback',P+'auth/session',P+'auth/logout'];
   const schedule=['/d1-app/schedule/',UI,P+'schedule/list',P+'schedule/inquiry',P+'member/manage/list',P+'schedule/add',P+'schedule/confirm',P+'schedule/lookup-add',P+'schedule/lookup-confirm',P+'schedule/edit',P+'schedule/lookup-edit',...(env.ZS_APP_STAGE_DELETE_ENABLED==='true'?[P+'schedule/delete-preview',P+'schedule/delete',P+'schedule/lookup-delete']:[])];
-  const liffRoutes=['/d1-app/liff/','/d1-app/liff/live.html',P+'auth/liff/challenge',P+'auth/liff/exchange'];
+  const liffRoutes=['/d1-app/liff/','/d1-app/liff/live.html',P+'auth/liff/challenge',P+'auth/liff/exchange',...(env.ZS_APP_STAGE_MEMBER_ENABLED==='true'?['/d1-app/liff/registration.html',P+'member/status',P+'member/apply',...['lookup','decide','edit','role','withdraw'].map(a=>P+'member/manage/'+a)]:[])];
   if(!auth.includes(u.pathname)&&!(scheduleOnly&&schedule.includes(u.pathname))&&!(liffOnly&&liffRoutes.includes(u.pathname)))return reply(404,{ok:false,error:'not_found'});
-  return await handleAppNativeWorker(req,setupOnly?{...env,ZS_APP_STAGE_AUTH_ONLY:'false',ZS_APP_STAGE_AUTOMATED_PROVISION:'true',...(scheduleOnly?{APP_NATIVE_BUSINESS_ENABLED:'true',ZS_APP_STAGE_SCHEDULE_UI:'true',APP_NATIVE_SCHEDULE_DELETE_ENABLED:env.ZS_APP_STAGE_DELETE_ENABLED==='true'?'true':'false'}:{})}:env,options);
+  return await handleAppNativeWorker(req,setupOnly?{...env,ZS_APP_STAGE_AUTH_ONLY:'false',ZS_APP_STAGE_AUTOMATED_PROVISION:'true',...(scheduleOnly?{APP_NATIVE_BUSINESS_ENABLED:'true',ZS_APP_STAGE_SCHEDULE_UI:'true',APP_NATIVE_SCHEDULE_DELETE_ENABLED:env.ZS_APP_STAGE_DELETE_ENABLED==='true'?'true':'false',APP_NATIVE_MEMBER_ENABLED:liffOnly&&env.ZS_APP_STAGE_MEMBER_ENABLED==='true'?'true':'false'}:{})}:env,options);
  }catch{return reply(503,{ok:false,error:'unavailable'});}
 }
 // Candidate only: existing deployment has no Cron trigger or enabling binding.

@@ -6,6 +6,7 @@
 import {readAppNativeScheduleList} from './schedule-read.mjs';
 import {readAppNativeScheduleInquiry} from './schedule-inquiry.mjs';
 import {readAppNativeMemberManagement} from './member-read.mjs';
+import {readMemberStatus,applyMember,memberChange,lookupMemberChange} from './member-write.mjs';
 import {addAppNativeSchedule,lookupAppNativeScheduleAdd} from './schedule-add.mjs';
 import {confirmAppNativeSchedule,lookupAppNativeScheduleConfirm} from './schedule-confirm.mjs';
 import {editAppNativeSchedule,lookupAppNativeScheduleEdit} from './schedule-edit.mjs';
@@ -70,7 +71,7 @@ function config(env,request){
   deny(403,'forbidden_origin');
  return {db:env.APP_NATIVE_BFF_DB,origin:o.origin,redirectUri:o.origin+CB,clientId:env.LINE_LOGIN_CHANNEL_ID,
   clientSecret:env.APP_NATIVE_LINE_CHANNEL_SECRET,keyHex:env.APP_NATIVE_AUTH_KEY_HEX,
-  auditKey:env.APP_NATIVE_AUDIT_HMAC_KEY,url:u,
+  auditKey:env.APP_NATIVE_AUDIT_HMAC_KEY,url:u,membersEnabled:env.APP_NATIVE_MEMBER_ENABLED==='true',
   liffId:env.APP_NATIVE_LIFF_ENABLED==='true'&&typeof env.APP_NATIVE_LIFF_ID==='string'&&/^\d{5,20}-[A-Za-z0-9]{6,40}$/.test(env.APP_NATIVE_LIFF_ID)&&env.APP_NATIVE_LIFF_ID.startsWith(env.LINE_LOGIN_CHANNEL_ID+'-')?env.APP_NATIVE_LIFF_ID:null};
 }
 async function key(c){
@@ -182,7 +183,7 @@ async function callback(req,c,clock,fetchImpl){
  if(expiry<=at)deny(401,'unauthorized');
  await batch(c,[
   stmt(c,"UPDATE app_auth_attempts SET phase='completed',completion_id=?,completed_at=? WHERE state_hash=? AND claim_id=? AND phase='claimed' AND expires_at>? AND EXISTS(SELECT 1 FROM app_auth_browsers WHERE browser_hash=? AND expires_at>? AND revoked_at IS NULL)",complete,at,sh,claim,at,bh,at),
-  stmt(c,"INSERT INTO app_auth_sessions(session_hash,state_hash,browser_hash,subject_ciphertext,csrf_hash,expires_at) SELECT ?,state_hash,browser_hash,?,?,? FROM app_auth_attempts WHERE state_hash=? AND completion_id=? AND phase='completed'",sessionHash,subject.iv+'.'+subject.ciphertext,await digest(csrf),expiry,sh,complete),
+  c.membersEnabled?stmt(c,"INSERT INTO app_auth_sessions(session_hash,state_hash,browser_hash,subject_ciphertext,csrf_hash,expires_at,member_binding) SELECT ?,state_hash,browser_hash,?,?,?,COALESCE((SELECT member_id FROM members WHERE line_user_id=?),'') FROM app_auth_attempts WHERE state_hash=? AND completion_id=? AND phase='completed'",sessionHash,subject.iv+'.'+subject.ciphertext,await digest(csrf),expiry,claims.sub,sh,complete):stmt(c,"INSERT INTO app_auth_sessions(session_hash,state_hash,browser_hash,subject_ciphertext,csrf_hash,expires_at) SELECT ?,state_hash,browser_hash,?,?,? FROM app_auth_attempts WHERE state_hash=? AND completion_id=? AND phase='completed'",sessionHash,subject.iv+'.'+subject.ciphertext,await digest(csrf),expiry,sh,complete),
   stmt(c,"INSERT INTO app_auth_audit(event_id,state_hash,event,created_at) SELECT ?,state_hash,'completed',? FROM app_auth_attempts WHERE state_hash=? AND completion_id=? AND phase='completed'",'complete-'+complete,at,sh,complete)]);
  return redirect(c.origin+'/d1-app/',[cookie(S,session,expiry-at)]);
 }
@@ -227,7 +228,7 @@ async function exchangeLiff(req,c,clock,fetchImpl){
  let out;
  try{out=await c.db.batch([
   stmt(c,guard,ch,bh,at,at,accessHash,bh),
-  stmt(c,'INSERT INTO app_liff_sessions(session_hash,challenge_hash,browser_hash,access_hash,subject_ciphertext,csrf_hash,expires_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(access_hash) DO UPDATE SET session_hash=excluded.session_hash,challenge_hash=excluded.challenge_hash,subject_ciphertext=excluded.subject_ciphertext,csrf_hash=excluded.csrf_hash,expires_at=excluded.expires_at WHERE browser_hash=excluded.browser_hash AND revoked_at IS NULL',sh,ch,bh,accessHash,enc.iv+'.'+enc.ciphertext,await digest(csrf),expiry),
+  c.membersEnabled?stmt(c,"INSERT INTO app_liff_sessions(session_hash,challenge_hash,browser_hash,access_hash,subject_ciphertext,csrf_hash,expires_at,member_binding) VALUES(?,?,?,?,?,?,?,COALESCE((SELECT member_id FROM members WHERE line_user_id=?),'')) ON CONFLICT(access_hash) DO UPDATE SET session_hash=excluded.session_hash,challenge_hash=excluded.challenge_hash,subject_ciphertext=excluded.subject_ciphertext,csrf_hash=excluded.csrf_hash,expires_at=excluded.expires_at,member_binding=excluded.member_binding WHERE browser_hash=excluded.browser_hash AND revoked_at IS NULL",sh,ch,bh,accessHash,enc.iv+'.'+enc.ciphertext,await digest(csrf),expiry,proof.subject):stmt(c,'INSERT INTO app_liff_sessions(session_hash,challenge_hash,browser_hash,access_hash,subject_ciphertext,csrf_hash,expires_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(access_hash) DO UPDATE SET session_hash=excluded.session_hash,challenge_hash=excluded.challenge_hash,subject_ciphertext=excluded.subject_ciphertext,csrf_hash=excluded.csrf_hash,expires_at=excluded.expires_at WHERE browser_hash=excluded.browser_hash AND revoked_at IS NULL',sh,ch,bh,accessHash,enc.iv+'.'+enc.ciphertext,await digest(csrf),expiry),
   stmt(c,'UPDATE app_liff_challenges SET completed_at=? WHERE challenge_hash=? AND browser_hash=? AND completed_at IS NULL',at,ch,bh)]);
  }catch{deny(401,'unauthorized');}
  if(!Array.isArray(out)||out.length!==3||out[0]?.success!==true||out[0]?.results?.[0]?.authorized!==1||!out.slice(1).every(changes))deny(401,'unauthorized');
@@ -235,9 +236,9 @@ async function exchangeLiff(req,c,clock,fetchImpl){
  h.append('set-cookie',cookie(S,sessionRaw,expiry-at));
  return new Response(JSON.stringify({ok:true}),{status:200,headers:h});
 }
-async function session(req,c,clock,requireCsrf){
+async function session(req,c,clock,requireCsrf,allowApprovedStatus=false){
  const raw=getCookie(req,S),bh=await digest(getCookie(req,B)),sh=await digest(raw),now=time(clock);
- const query=table=>'SELECT s.subject_ciphertext,s.csrf_hash,s.expires_at FROM '+table+' s JOIN app_auth_browsers b ON b.browser_hash=s.browser_hash WHERE s.session_hash=? AND s.browser_hash=? AND s.expires_at>? AND s.revoked_at IS NULL AND b.expires_at>? AND b.revoked_at IS NULL';
+ const query=table=>'SELECT s.subject_ciphertext,s.csrf_hash,s.expires_at'+(c.membersEnabled?',s.member_binding':'')+' FROM '+table+' s JOIN app_auth_browsers b ON b.browser_hash=s.browser_hash WHERE s.session_hash=? AND s.browser_hash=? AND s.expires_at>? AND s.revoked_at IS NULL AND b.expires_at>? AND b.revoked_at IS NULL';
  let source='oidc',row=await one(c,query('app_auth_sessions'),sh,bh,now,now);
  if(!row&&c.liffId){source='liff';row=await one(c,query('app_liff_sessions'),sh,bh,now,now);}
  if(!row)deny(401,'unauthorized');
@@ -248,25 +249,31 @@ async function session(req,c,clock,requireCsrf){
  if(parts.length!==2)deny(401,'unauthorized');
  const sub=await decrypt(c,parts[0],parts[1],'session:'+sh+':'+bh);
  if(!SUB.test(sub))deny(401,'unauthorized');
- return {sub,sh,bh,csrf,expiresAt:row.expires_at,source};
+ if(c.membersEnabled){const current=await one(c,'SELECT member_id FROM members WHERE line_user_id=?',sub);if(typeof row.member_binding!=='string'||row.member_binding==='!legacy'||(row.member_binding!==(current?.member_id||'')&&!(allowApprovedStatus&&row.member_binding==='')))deny(401,'unauthorized');}
+ return {sub,sh,bh,csrf,expiresAt:row.expires_at,source,memberBinding:row.member_binding};
 }
 // The approved single-D1 authority boundary requires the session to still be
 // live in the same transaction as a business write. A malformed JSON call is
 // deliberately evaluated only on a failed guard; SQLite aborts that batch.
 // No extra persisted gate row or audit event is created.
 const LIVE_SESSION_FENCE="SELECT CASE WHEN EXISTS(SELECT 1 FROM app_auth_sessions s JOIN app_auth_browsers b ON b.browser_hash=s.browser_hash WHERE s.session_hash=? AND s.browser_hash=? AND s.expires_at>? AND s.revoked_at IS NULL AND b.expires_at>? AND b.revoked_at IS NULL) THEN 1 ELSE json_extract('SESSION_REVOKED','$.ok') END AS authorized";
-function sessionBoundDb(c,s,clock){
+function sessionBoundDb(c,s,clock,allowApprovedStatus=false){
  return {
   prepare:sql=>c.db.prepare(sql),
   async batch(statements){
    const now=time(clock);
-   const res=await c.db.batch([stmt(c,s.source==='liff'?LIVE_SESSION_FENCE.replace('app_auth_sessions','app_liff_sessions'):LIVE_SESSION_FENCE,s.sh,s.bh,now,now),...statements]);
-   if(!Array.isArray(res)||res.length!==statements.length+1||
-      res[0]?.success!==true||res[0]?.results?.[0]?.authorized!==1)deny(503,'result_unknown');
-   return res.slice(1);
+   const table=s.source==='liff'?'app_liff_sessions':'app_auth_sessions';
+   const fence=[stmt(c,LIVE_SESSION_FENCE.replace('app_auth_sessions',table),s.sh,s.bh,now,now)];
+   if(c.membersEnabled)fence.push(stmt(c,"SELECT CASE WHEN EXISTS(SELECT 1 FROM "+table+" WHERE session_hash=? AND member_binding=? AND member_binding<>'!legacy') AND (COALESCE((SELECT member_id FROM members WHERE line_user_id=?),'')=? OR (?=1 AND ?='')) THEN 1 ELSE json_extract('MEMBER_BINDING_CHANGED','$.ok') END AS authorized",s.sh,s.memberBinding,s.sub,s.memberBinding,allowApprovedStatus?1:0,s.memberBinding));
+   const res=await c.db.batch([...fence,...statements]);
+   if(!Array.isArray(res)||res.length!==statements.length+fence.length||
+      res.slice(0,fence.length).some(x=>x?.success!==true||x?.results?.[0]?.authorized!==1))deny(503,'result_unknown');
+   return res.slice(fence.length);
   }
  };
 }
+const memberRoutes=new Map([[P+'member/status',readMemberStatus],[P+'member/apply',applyMember],[P+'member/manage/lookup',lookupMemberChange],...['decide','edit','role','withdraw'].map(a=>[P+'member/manage/'+a,memberChange(a)])]);
+const memberWrites=new Set([P+'member/apply',...['decide','edit','role','withdraw'].map(a=>P+'member/manage/'+a)]);
 const routes=new Map([
  [P+'schedule/list',readAppNativeScheduleList],
  [P+'schedule/inquiry',readAppNativeScheduleInquiry],
@@ -335,10 +342,11 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,clock=()=>new 
   }
   if(path===P+'auth/session'&&req.method==='GET'){
    requireApi(req,c);
-   const s=await session(req,c,clock,false);
-   const m=await one(c,'SELECT active,is_admin FROM members WHERE line_user_id=?',s.sub);
-   return json(200,{ok:true,data:{authenticated:true,active:m?.active===1,admin:m?.active===1&&m?.is_admin===1,csrfToken:s.csrf,expiresAt:s.expiresAt,
-    ...(env.ZS_APP_STAGE_SCHEDULE_UI==='true'&&env.APP_NATIVE_BUSINESS_ENABLED==='true'?{scheduleAvailable:m?.active===1&&m?.is_admin===1,scheduleDeleteAvailable:env.APP_NATIVE_SCHEDULE_DELETE_ENABLED==='true'&&m?.active===1&&m?.is_admin===1}:{}),
+   const s=await session(req,c,clock,false,c.membersEnabled);
+   const m=await one(c,'SELECT member_id,active,is_admin FROM members WHERE line_user_id=?',s.sub);
+   const bound=!c.membersEnabled||s.memberBinding===m?.member_id;
+   return json(200,{ok:true,data:{authenticated:true,active:bound&&m?.active===1,admin:bound&&m?.active===1&&m?.is_admin===1,csrfToken:s.csrf,expiresAt:s.expiresAt,...(c.membersEnabled?{memberManagementAvailable:bound&&m?.active===1&&m?.is_admin===1}:{}),
+    ...(env.ZS_APP_STAGE_SCHEDULE_UI==='true'&&env.APP_NATIVE_BUSINESS_ENABLED==='true'?{scheduleAvailable:bound&&m?.active===1&&m?.is_admin===1,scheduleDeleteAvailable:bound&&env.APP_NATIVE_SCHEDULE_DELETE_ENABLED==='true'&&m?.active===1&&m?.is_admin===1}:{}),
     ...(env.ZS_APP_STAGE_AUTH_ONLY==='true'&&m==null?{bootstrapFingerprint:await digest(s.sub)}:{}),
     ...(env.ZS_APP_STAGE_SETUP_ONLY==='true'&&env.ZS_APP_STAGE_AUTOMATED_PROVISION!=='true'&&setupEnabled(env)?{setupAvailable:(m?.active===1&&m?.is_admin===1)||(m==null&&eq(await digest(s.sub),env.PHASE39_BOOTSTRAP_SUB_SHA256))}:{})}});
   }
@@ -378,21 +386,23 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,clock=()=>new 
    return json(result.status,{ok:true,data:result.body});
   }
   if([P+'schedule/delete-preview',P+'schedule/delete',P+'schedule/lookup-delete'].includes(path)&&env.APP_NATIVE_SCHEDULE_DELETE_ENABLED!=='true')deny(404,'not_found');
-  const action=routes.get(path);
+  if(memberRoutes.has(path)&&!c.membersEnabled)deny(404,'not_found');
+  const action=routes.get(path)||memberRoutes.get(path);
   if(!action)deny(404,'not_found');
   if(env.APP_NATIVE_BUSINESS_ENABLED!=='true')deny(503,'unavailable');
   if(req.method!=='POST')deny(405,'method_not_allowed');
   requireApi(req,c,true);
   const body=await readBody(req);
   if(path===P+'schedule/list'&&Object.keys(body).length!==0)deny(400,'invalid_input');
-  const s=await session(req,c,clock,true);
+  const allowStatus=c.membersEnabled&&path===P+'member/status';
+  const s=await session(req,c,clock,true,allowStatus);
   // The existing native adapters recheck live D1 membership, and writes include
   // current admin + setup state in their transaction SQL. No client role/subject.
-  const value=await action({db:sessionBoundDb(c,s,clock),verifiedLineSubject:s.sub,body,auditHmacKey:c.auditKey,now:clock()});
+  const value=await action({db:sessionBoundDb(c,s,clock,allowStatus),verifiedLineSubject:s.sub,body,auditHmacKey:c.auditKey,now:clock(),membersEnabled:c.membersEnabled});
   // Recheck session before returning reads and receipts, including replay results.
-  try{await session(req,c,clock,true);}catch(e){
+  try{await session(req,c,clock,true,allowStatus);}catch(e){
    // A business write might already be committed; never signal a safe resend.
-   if([P+'schedule/add',P+'schedule/confirm',P+'schedule/edit',P+'schedule/delete'].includes(path))deny(503,'result_unknown');
+   if(memberWrites.has(path)||[P+'schedule/add',P+'schedule/confirm',P+'schedule/edit',P+'schedule/delete'].includes(path))deny(503,'result_unknown');
    throw e;
   }
   return json(200,value);
@@ -453,9 +463,18 @@ export async function handleAppNativeWorker(req,env,options={}){
    const s=await session(req,c,options.clock||(()=>new Date()),false);
    if(liffPage&&s.source!=='liff')deny(401,'unauthorized');
    const m=await one(c,'SELECT active,is_admin FROM members WHERE line_user_id=?',s.sub);
-   if(m?.active!==1||m?.is_admin!==1)deny(403,'forbidden');
+   if(m?.active!==1||m?.is_admin!==1){if(c.membersEnabled&&liffPage)return redirect('/d1-app/liff/registration.html');deny(403,'forbidden');}
    return new Response(liffPage?options.legacyAssets['live.html'].replaceAll('href="/d1-app/"','href="/d1-app/liff/"'):options.legacyAssets['live.html'],{headers:{...safe,'content-type':'text/html; charset=utf-8','content-security-policy':"default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data: blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"}});
   }catch(e){if(e?.status===401)return redirect(liffPage?'/d1-app/liff/':'/d1-app/');return json(e?.status===403?403:404,{ok:false,error:e?.status===403?'forbidden':'not_found'});}
+ }
+ if(url.pathname==='/d1-app/liff/registration.html'){
+  try{
+   const c=config(env,req);
+   if(!c.membersEnabled||!c.liffId||env.APP_NATIVE_BUSINESS_ENABLED!=='true'||req.method!=='GET'||url.search||!options.legacyAssets?.['registration.html'])deny(404,'not_found');
+   const s=await session(req,c,options.clock||(()=>new Date()),false,true);
+   if(s.source!=='liff')deny(401,'unauthorized');
+   return new Response(options.legacyAssets['registration.html'],{headers:{...safe,'content-type':'text/html; charset=utf-8','content-security-policy':"default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"}});
+  }catch(e){if(e?.status===401)return redirect('/d1-app/liff/');return json(404,{ok:false,error:'not_found'});}
  }
  if(url.pathname==='/d1-app/schedule/'){
   if(options.legacyAssets&&req.method==='GET'&&!url.search)return redirect('/d1-app/live.html');

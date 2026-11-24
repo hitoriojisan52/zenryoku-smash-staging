@@ -54,8 +54,8 @@ const {DatabaseSync}=require('node:sqlite');
  const req=(p,method='GET',headers={},body)=>new Request(origin+P+p,{method,headers,...(body===undefined?{}:{body:JSON.stringify(body)})});
  const call=(request,e=env)=>handle(request,e,{fetchImpl,clock:()=>now});
  const cookie=(r,name)=>r.headers.getSetCookie().find(x=>x.startsWith(name+'=')).split(';')[0];
- const begin=async(browserMode=false)=>{
-  const res=await call(req('auth/start'+(browserMode?'?mode=browser':'')));assert.equal(res.status,303);
+ const begin=async(browserMode=false,e=env)=>{
+  const res=await call(req('auth/start'+(browserMode?'?mode=browser':'')),e);assert.equal(res.status,303);
   const u=new URL(res.headers.get('location'));assert.equal(u.origin,'https://access.line.me');
   assert.equal(u.searchParams.get('disable_auto_login'),browserMode?'true':null);
   assert.match(u.searchParams.get('state'),/^[A-Za-z0-9]{43}$/);
@@ -67,16 +67,16 @@ const {DatabaseSync}=require('node:sqlite');
   assert.ok(!stored.verifier_ciphertext.includes(nonce));assert.notEqual(stored.nonce_hash,nonce);
   return {browser,cb:'auth/callback?code=fictional-code-123456&state='+state};
  };
- const login=async()=>{
-  const x=await begin();
-  const response=await call(req(x.cb,'GET',{cookie:x.browser}));
+ const login=async(e=env)=>{
+  const x=await begin(false,e);
+  const response=await call(req(x.cb,'GET',{cookie:x.browser}),e);
   assert.equal(response.status,303);assert.equal(response.headers.get('location'),origin+'/d1-app/');
   return {...x,session:cookie(response,'__Host-zs_app_session')};
  };
  const headers=(x,csrf)=>({cookie:x.browser+'; '+x.session,'x-zs-request':'1',
   'sec-fetch-site':'same-origin',origin,'content-type':'application/json',...(csrf?{'x-csrf-token':csrf}:{})});
- const session=async x=>{
-  const res=await call(req('auth/session','GET',headers(x)));
+ const session=async (x,e=env)=>{
+  const res=await call(req('auth/session','GET',headers(x)),e);
   assert.equal(res.status,200);const j=await res.json();
   assert.ok(!JSON.stringify(j).includes(subject));return j.data;
  };
@@ -401,7 +401,7 @@ const {DatabaseSync}=require('node:sqlite');
  // LIFF SDK authentication is independently proved; no OIDC evidence created.
  sql.exec(fs.readFileSync(path.join(root,'d1-staging/app-native/liff-auth-schema-candidate.sql'),'utf8'));
  const le={...env,APP_NATIVE_LIFF_ENABLED:'true',APP_NATIVE_LIFF_ID:env.LINE_LOGIN_CHANNEL_ID+'-TestApp123',ZS_APP_STAGE_SCHEDULE_UI:'true'};
- const liffToken='fictional.payload.signature',accessToken='fictional-access-token-12345';
+ const liffToken='fictional.payload.signature';let accessToken='fictional-access-token-12345',liffSubject=sub;
  const beforeAttempts=sql.prepare('SELECT COUNT(*) AS n FROM app_auth_attempts').get().n;
  let otherProfile=false,wrongChannel=false,providerCalls=0;
  const liffFetch=async(url,o)=>{
@@ -409,10 +409,10 @@ const {DatabaseSync}=require('node:sqlite');
   const u=new URL(url);
   if(u.pathname==='/oauth2/v2.1/verify'&&o.method==='POST'){
    assert.equal(o.body.get('id_token'),liffToken);assert.equal(o.body.has('nonce'),false);assert.equal(o.body.get('client_id'),env.LINE_LOGIN_CHANNEL_ID);
-   return Response.json({iss:'https://access.line.me',aud:env.LINE_LOGIN_CHANNEL_ID,sub,iat:Math.floor(now.getTime()/1000)-1,exp:Math.floor(now.getTime()/1000)+600});
+   return Response.json({iss:'https://access.line.me',aud:env.LINE_LOGIN_CHANNEL_ID,sub:liffSubject,iat:Math.floor(now.getTime()/1000)-1,exp:Math.floor(now.getTime()/1000)+600});
   }
   if(u.pathname==='/oauth2/v2.1/verify'){assert.equal(u.searchParams.get('access_token'),accessToken);return Response.json({client_id:wrongChannel?'9999999999':env.LINE_LOGIN_CHANNEL_ID,expires_in:500,scope:'openid profile'});}
-  assert.equal(u.pathname,'/v2/profile');assert.equal(o.headers.authorization,'Bearer '+accessToken);return Response.json({userId:otherProfile?ordinary:sub});
+  assert.equal(u.pathname,'/v2/profile');assert.equal(o.headers.authorization,'Bearer '+accessToken);return Response.json({userId:otherProfile?ordinary:liffSubject});
  };
  const lh={'x-zs-request':'1','sec-fetch-site':'same-origin',origin,'content-type':'application/json'};
  const lc=(p,h,body,e=le)=>handle(req(p,'POST',h,body),e,{fetchImpl:liffFetch,clock:()=>now});
@@ -421,11 +421,11 @@ const {DatabaseSync}=require('node:sqlite');
  const pageL=await worker(new Request(origin+'/d1-app/liff/?liff.state=%2F'),le);assert.equal(pageL.status,200);
  const lhtml=await pageL.text();assert.match(lhtml,/liff.init/);assert.match(lhtml,/getAccessToken/);assert.doesNotMatch(lhtml,/liff.state=%2F/);
  new (require('node:vm').Script)(lhtml.match(/<script nonce="[^"]+">([\s\S]*?)<\/script>/)[1]);
- const newChallenge=async(browser)=>{
-  const response=await lc('auth/liff/challenge',{...lh,...(browser?{cookie:browser}:{})},{});
+ const newChallenge=async(browser,e=le)=>{
+  const response=await lc('auth/liff/challenge',{...lh,...(browser?{cookie:browser}:{})},{},e);
   assert.equal(response.status,200);return {browser:cookie(response,'__Host-zs_app_browser'),challenge:(await response.json()).data.challenge};
  };
- const exchange=(x,h={})=>lc('auth/liff/exchange',{...lh,cookie:x.browser,...h},{challenge:x.challenge,idToken:liffToken,accessToken});
+ const exchange=(x,h={},e=le)=>lc('auth/liff/exchange',{...lh,cookie:x.browser,...h},{challenge:x.challenge,idToken:liffToken,accessToken},e);
  const la=await newChallenge(),lb=await newChallenge();
  assert.equal((await exchange(la,{cookie:lb.browser})).status,401);assert.equal(providerCalls,0);
  otherProfile=true;assert.equal((await exchange(la)).status,401);otherProfile=false;
@@ -461,6 +461,118 @@ const {DatabaseSync}=require('node:sqlite');
  assert.equal((await exchange(await newChallenge(good.browser))).status,401);
  assert.equal((await handle(req('auth/session','GET',headers(ls)),le,{clock:()=>now})).status,401);
  assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM app_auth_attempts').get().n,beforeAttempts);
+
+ {
+ // Dedicated member lifecycle with BOTH genuine session issuance paths and
+ // the actual HTTP handlers. All data and provider responses are synthetic.
+ sql.exec(fs.readFileSync(path.join(root,'d1-staging/app-native/member-guards-candidate.sql'),'utf8'));
+ const me={...le,APP_NATIVE_MEMBER_ENABLED:'true'};
+ assert.equal((await handle(req('auth/session','GET',headers(ls2)),me,{clock:()=>now})).status,401);
+ subject=sub;const adminM=await login(me),adminI=await session(adminM,me),ah=headers(adminM,adminI.csrfToken);
+ assert.equal(adminI.memberManagementAvailable,true);
+ const doM=(p,head,body)=>lc(p,head,body,me);
+ const mData=async(p,head,body,code=200)=>{const res=await doM(p,head,body);assert.equal(res.status,code,p);return (await res.json()).data;};
+ const rosterM=await mData('member/manage/list',ah,{});assert.equal(rosterM.readOnly,false);assert.equal(rosterM.withdrawEnabled,true);
+ const adminId=rosterM.actorMemberId;assert.ok(adminId);
+ const newSub='U'+'c'.repeat(32);liffSubject=newSub;accessToken='fictional-new-applicant-access-12345';
+ const applicantBrowser=await newChallenge(undefined,me);
+ const applicantLogin=await exchange(applicantBrowser,{},me);assert.equal(applicantLogin.status,200);
+ const applicant={browser:applicantBrowser.browser,session:cookie(applicantLogin,'__Host-zs_app_session')};
+ const applicantInfo=await session(applicant,me);assert.equal(applicantInfo.active,false);
+ const ph=headers(applicant,applicantInfo.csrfToken);
+ assert.equal((await worker(new Request(origin+'/d1-app/liff/live.html',{headers:ph}),me,{clock:()=>now,legacyAssets:{'live.html':'standard'}})).headers.get('location'),'/d1-app/liff/registration.html');
+ assert.equal((await worker(new Request(origin+'/d1-app/liff/registration.html',{headers:ph}),me,{clock:()=>now,legacyAssets:{'registration.html':'existing registration'}})).status,200);
+ assert.equal((await mData('member/status',ph,{})).status,'not_requested');
+ await mData('member/manage/list',ph,{},403);
+ await mData('member/apply',ph,{displayName:'架空 花子',nameKana:'ひらがな'},400);
+ await mData('member/apply',ph,{displayName:'架空 花子',nameKana:'ｶｸｳﾊﾅｺ',role:'admin'},400);
+ revokeLiffBeforeBatch=true;
+ await mData('member/apply',ph,{displayName:'架空 花子',nameKana:'ｶｸｳﾊﾅｺ'},503);
+ assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM registration_requests').get().n,0);
+ // Revocation means fresh provider token required.
+ accessToken='fictional-new-applicant-access-67890';
+ const fresh=await exchange(await newChallenge(applicant.browser,me),{},me);assert.equal(fresh.status,200);
+ const ap2={browser:applicant.browser,session:cookie(fresh,'__Host-zs_app_session')};
+ const ap2i=await session(ap2,me),ph2=headers(ap2,ap2i.csrfToken);
+ assert.equal((await mData('member/apply',ph2,{displayName:'架空 花子',nameKana:'ｶｸｳﾊﾅｺ'})).status,'pending');
+ assert.equal((await mData('member/apply',ph2,{displayName:'別名',nameKana:'ベツメイ'})).status,'pending');
+ let pendingM=(await mData('member/manage/list',ah,{})).pending;
+ assert.equal(pendingM.length,1);assert.equal(pendingM[0].name,'架空花子');assert.equal(pendingM[0].nameKana,'カクウハナコ');
+ const reqId=pendingM[0].requestId;
+ const reject={requestId:reqId,approve:false,operationId:'OP-SYN-REJECT-0001'};
+ await mData('member/manage/decide',ah,reject);
+ assert.equal((await mData('member/status',ph2,{})).status,'rejected');
+ assert.equal((await mData('member/apply',ph2,{displayName:'架空 花子',nameKana:'カクウハナコ'})).status,'pending');
+ pendingM=(await mData('member/manage/list',ah,{})).pending;assert.equal(pendingM.length,1);
+ const approve={requestId:pendingM[0].requestId,approve:true,operationId:'OP-SYN-APPROVE-0001'};
+ sql.exec("CREATE TRIGGER test_member_audit_failure BEFORE INSERT ON operation_audit WHEN NEW.operation='member.manage.decide' BEGIN SELECT RAISE(ABORT,'TEST'); END");
+ await mData('member/manage/decide',ah,approve,503);
+ assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM members').get().n,1);
+ assert.equal((await mData('member/manage/list',ah,{})).pending.length,1);
+ sql.exec('DROP TRIGGER test_member_audit_failure');
+ assert.equal((await mData('member/manage/decide',ah,approve)).status,'approved');
+ assert.equal((await mData('member/manage/decide',ah,approve)).status,'approved');
+ assert.equal((await mData('member/manage/lookup',ah,{action:'decide',targetId:approve.requestId,operationId:approve.operationId})).status,'committed');
+ assert.equal((await mData('member/status',ph2,{})).status,'approved');
+ await mData('schedule/list',ph2,{},401);
+ assert.equal((await session(ap2,me)).active,false);
+ const newMember=(await mData('member/manage/list',ah,{})).members.find(x=>x.memberId!==adminId);
+ assert.equal(newMember.role,'member');assert.ok(newMember.registeredAt);
+ const editM={memberId:newMember.memberId,displayName:'架空 次郎',expectedName:newMember.name,nameKana:'カクウジロウ',expectedKana:newMember.nameKana,operationId:'OP-SYN-MEMBER-EDIT-1'};
+ await mData('member/manage/edit',ah,editM);
+ assert.equal(sql.prepare('SELECT display_name FROM registration_requests WHERE member_id=?').get(newMember.memberId).display_name,'架空次郎');
+ await mData('member/manage/edit',ah,{...editM,operationId:'OP-SYN-MEMBER-EDIT-2'},409);
+ const role=(mid,from,to,op)=>({memberId:mid,expectedRole:from,role:to,operationId:op});
+ await mData('member/manage/role',ah,role(adminId,'admin','member','OP-SYN-SELF-DEMOTE1'),403);
+ await mData('member/manage/role',ah,role(newMember.memberId,'member','duty','OP-SYN-DUTY-ROLE1'));
+ await mData('member/manage/role',ah,role(newMember.memberId,'member','admin','OP-SYN-STALE-ROLE1'),409);
+ await mData('member/manage/role',ah,role(newMember.memberId,'duty','admin','OP-SYN-ADMIN-ROLE1'));
+ const withdrawal={memberId:newMember.memberId,confirmMemberId:newMember.memberId,operationId:'OP-SYN-MEMBER-EXIT1'};
+ await mData('member/manage/withdraw',ah,withdrawal,403);
+ await mData('member/manage/role',ah,role(newMember.memberId,'admin','member','OP-SYN-MEMBER-ROLE1'));
+ const promotedLogin=await exchange(await newChallenge(ap2.browser,me),{},me);assert.equal(promotedLogin.status,200);
+ const boundUser={browser:ap2.browser,session:cookie(promotedLogin,'__Host-zs_app_session')};
+ const boundI=await session(boundUser,me),bh=headers(boundUser,boundI.csrfToken);assert.equal(boundI.active,true);assert.equal(boundI.admin,false);
+ const boundOidcSubject=subject;subject=newSub;
+ const oldOidc=await login(me),oldOi=await session(oldOidc,me),oh=headers(oldOidc,oldOi.csrfToken);subject=boundOidcSubject;
+ await mData('schedule/list',bh,{});
+ // Previous attendance/payment and ledger rows must survive retirement.
+ sql.prepare("INSERT INTO attendances(practice_id,participant_id,display_name,category,attending) VALUES(?,?,'歴史氏名','member',1)").run(lAdd.practiceId,newMember.memberId);
+ sql.prepare("INSERT INTO payments(practice_id,participant_id,completed) VALUES(?,?,0)").run(lAdd.practiceId,newMember.memberId);
+ const oldFinance=JSON.stringify(sql.prepare('SELECT * FROM ledger_rows ORDER BY row_id').all());
+ sql.exec("CREATE TRIGGER test_member_exit_fail BEFORE INSERT ON operation_audit WHEN NEW.operation='member.manage.withdraw' BEGIN SELECT RAISE(ABORT,'TEST'); END");
+ await mData('member/manage/withdraw',ah,withdrawal,503);
+ assert.equal(sql.prepare('SELECT active FROM members WHERE member_id=?').get(newMember.memberId).active,1);
+ assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM withdrawal_history').get().n,0);
+ await mData('schedule/list',bh,{});
+ sql.exec('DROP TRIGGER test_member_exit_fail');
+ assert.equal((await mData('member/manage/withdraw',ah,withdrawal)).state,'completed');
+ assert.equal((await mData('member/manage/lookup',ah,{action:'withdraw',targetId:newMember.memberId,operationId:withdrawal.operationId})).status,'committed');
+ assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM members WHERE member_id=?').get(newMember.memberId).n,0);
+ assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM team_memberships WHERE member_id=?').get(newMember.memberId).n,0);
+ assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM registration_requests WHERE line_user_id=?').get(newSub).n,0);
+ assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM attendances WHERE participant_id=?').get(newMember.memberId).n,1);
+ assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM payments WHERE participant_id=?').get(newMember.memberId).n,1);
+ assert.equal(JSON.stringify(sql.prepare('SELECT * FROM ledger_rows ORDER BY row_id').all()),oldFinance);
+ await mData('schedule/list',bh,{},401);await mData('schedule/list',oh,{},401);
+ assert.equal((await exchange(await newChallenge(boundUser.browser,me),{},me)).status,401);
+ accessToken='fictional-new-applicant-rejoin-12345';
+ const rejoinLogin=await exchange(await newChallenge(boundUser.browser,me),{},me);assert.equal(rejoinLogin.status,200);
+ const rejoinUser={browser:boundUser.browser,session:cookie(rejoinLogin,'__Host-zs_app_session')};
+ const rejoinI=await session(rejoinUser,me),rh=headers(rejoinUser,rejoinI.csrfToken);
+ assert.equal((await mData('member/status',rh,{})).status,'not_requested');
+ await mData('member/apply',rh,{displayName:'架空次郎',nameKana:'カクウジロウ'});
+ const again=(await mData('member/manage/list',ah,{})).pending[0];
+ await mData('member/manage/decide',ah,{requestId:again.requestId,approve:true,operationId:'OP-SYN-REJOIN-APP1'});
+ const endM=await mData('member/manage/list',ah,{}),rejoined=endM.members.find(x=>x.memberId!==adminId);
+ assert.notEqual(rejoined.memberId,newMember.memberId);assert.equal(rejoined.role,'member');
+ assert.equal(endM.withdrawn.length,1);assert.equal(endM.withdrawn[0].memberId,newMember.memberId);
+ assert.ok(!JSON.stringify(endM.withdrawn).includes(newSub));
+ await mData('schedule/list',bh,{},401);await mData('schedule/list',oh,{},401);
+ assert.throws(()=>sql.prepare("INSERT INTO members(member_id,display_name,line_user_id,active,is_admin) VALUES(?,'架空',?,1,0)").run(newMember.memberId,'U'+'d'.repeat(32)),/MEMBER_HISTORICAL_ID/);
+ console.log('Native membership HTTP lifecycle, both session bindings, applicant status, atomic rollback, role, withdrawal, rejoin and historical preservation PASS (SQLite only)');
+ }
+
  sql.close();
  console.log('Native initial setup authenticated HTTP -> SQLite admin/opening + audit recovery, explicit zero, default-off and identity preparation PASS');
  console.log('App-native real HTTP boundary: official LINE request contract (mock provider), native SQL session CAS and schedule add/confirm/read/revoke PASS (SQLite only)');

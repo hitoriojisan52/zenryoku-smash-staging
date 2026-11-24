@@ -44,6 +44,7 @@ function error(e){
  if(!$('registrationError').open)$('registrationError').showModal();
 }
 async function request(path,payload,write=false){
+ if(window.SMD1Registration)return window.SMD1Registration.call(path,payload,write);
  if(!token)throw new Error('LINE認証を確認できません。');
  const base=String(config.apiBaseUrl||'').replace(/\/$/,'');
  if(!/^https:\/\//.test(base))throw new Error('API接続設定がありません。');
@@ -105,6 +106,7 @@ async function apply(){
 async function init(){
  controls(true);setStatus('processing','LINE認証を確認しています…');
  try{
+  if(window.SMD1Registration){await window.SMD1Registration.init();controls(false);await check();return;}
   if(!window.liff)throw new Error('LINE SDKを読み込めませんでした。');
   const liffId=String(config.registrationLiffId||'').trim();
   if(!liffId||liffId.includes('REPLACE_'))throw new Error('利用申請用LIFFが未設定です。');

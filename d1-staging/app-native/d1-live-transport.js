@@ -23,7 +23,7 @@
   if(!res.ok||v?.ok!==true)throw error(res.status===401?'LINE本人認証の有効期限を確認してください。認証画面に戻ってください。':'操作を完了できませんでした。最新の状態を確認してください。',v?.error,res.status);
   return v.data;
  }
- async function actor(){const v=await request('auth/session');if(v?.authenticated!==true||v.active!==true||v.admin!==true||typeof v.csrfToken!=='string'||!v.csrfToken)throw error('現在有効な管理者のLINE認証が必要です。','forbidden',403);csrf=v.csrfToken;return {role:'admin',scheduleDeleteAvailable:v.scheduleDeleteAvailable===true};}
+ async function actor(){const v=await request('auth/session');if(v?.authenticated!==true||v.active!==true||v.admin!==true||typeof v.csrfToken!=='string'||!v.csrfToken)throw error('現在有効な管理者のLINE認証が必要です。','forbidden',403);csrf=v.csrfToken;return {role:'admin',scheduleDeleteAvailable:v.scheduleDeleteAvailable===true,memberManagementAvailable:v.memberManagementAvailable===true};}
  async function list(){
   await actor();const p=journal();
   if(p){const {action,...body}=p;const q=await request('schedule/lookup-'+action,body);if(q?.status!=='committed'||!receipt(q.result,p))throw unknown();}
@@ -44,10 +44,21 @@
    throw unknown();
   }
  }
+ const memberKey='zs-member-pending-v1';
+ function memberJournal(){const raw=localStorage.getItem(memberKey);if(raw===null)return null;try{const p=JSON.parse(raw);if(!['decide','edit','role','withdraw'].includes(p.action)||!validOp(p.operationId)||typeof p.targetId!=='string'||!/^[A-Za-z0-9_-]{3,100}$/.test(p.targetId)||Object.keys(p).length!==3)throw Error();return p;}catch{throw error('保存結果が不明です。更新で確認してください。','D1_OPERATION_UNKNOWN',503);}}
+ function memberReceipt(v,p){return v?.operationId===p.operationId&&v?.action==='member.manage.'+p.action&&v?.targetId===p.targetId;}
+ async function memberList(){await actor();const p=memberJournal();if(p){const q=await request('member/manage/lookup',p);if(q?.status!=='committed'||!memberReceipt(q.result,p))throw error('変更結果が不明です。再操作せず管理者に確認してください。','D1_OPERATION_UNKNOWN',503);}
+ const v=await request('member/manage/list',{});if(!Array.isArray(v?.members)||!Array.isArray(v?.pending))throw error('利用者情報の取得結果を確認できません。','D1_READ_INVALID',503);if(p){const current=memberJournal();if(!current||!memberReceipt({operationId:current.operationId,action:'member.manage.'+current.action,targetId:current.targetId},p))throw error('変更結果を確認できません。','D1_OPERATION_UNKNOWN',503);localStorage.removeItem(memberKey);}return v;}
+ async function memberChange(action,body){const a=await actor();if(!a.memberManagementAvailable)throw error('この機能はD1移行中です。','D1_UNSUPPORTED',403);if(memberJournal())throw error('変更結果が不明です。更新で確認してください。','D1_OPERATION_UNKNOWN',503);
+ const p={action,targetId:action==='decide'?body.requestId:body.memberId,operationId:body.operationId};if(!validOp(p.operationId)||typeof p.targetId!=='string'||!/^[A-Za-z0-9_-]{3,100}$/.test(p.targetId))throw error('入力を確認してください。','invalid_input',400);
+ localStorage.setItem(memberKey,JSON.stringify(p));
+ try{const v=await request('member/manage/'+action,body);if(!memberReceipt(v,p))throw error('結果不明','D1_OPERATION_UNKNOWN',503);return v;}
+ catch(e){if([400,401,403,404,409].includes(e?.status)&&['invalid_input','unauthorized','forbidden','forbidden_csrf','forbidden_origin','not_found','conflict'].includes(e?.code)){localStorage.removeItem(memberKey);throw e;}throw error('変更結果が不明です。再操作せず更新で確認してください。','D1_OPERATION_UNKNOWN',503);}}
  async function call(path,body={}){
   if(path==='/api/session')return actor();
   if(path==='/api/schedule/list')return list();
-  if(path==='/api/member/manage/list'){await actor();return request('member/manage/list',{});}
+  if(path==='/api/member/manage/list')return memberList();
+  if(/^\/api\/member\/manage\/(decide|edit|role|withdraw)$/.test(path))return memberChange(path.split('/').pop(),body);
   if(path==='/api/schedule/change')return change(body);
   if(path==='/api/schedule/delete-preview'){if(pending())throw unknown();const a=await actor();if(!a.scheduleDeleteAvailable)throw error('この機能はD1移行中です。','D1_UNSUPPORTED');return request('schedule/delete-preview',body);}
   throw error('この機能はD1移行中です。','D1_UNSUPPORTED');
