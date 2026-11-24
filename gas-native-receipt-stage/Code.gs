@@ -5,6 +5,8 @@
 var ZS_STAGE_RECEIPT_PARENT_='1Tmbwpyh94jTdq2xnVe2Qd8hDZk94fkI0';
 var ZS_STAGE_RECEIPT_FOLDER_='1iYG1uPyYp5MbZ5Ju4kuszFH-gDDBJy-s';
 var ZS_RECEIPT_PREFIX_='receipt-claim-v1:';
+// The provisioning job substitutes a public SHA-256 commitment, never the key.
+var ZS_RECEIPT_BOOTSTRAP_COMMITMENT_='__RECEIPT_BOOTSTRAP_COMMITMENT__';
 function receiptFail_(){throw Error('receipt_store_unavailable');}
 function receiptHex_(bytes){return bytes.map(function(x){return ('0'+(x&255).toString(16)).slice(-2);}).join('');}
 function receiptSha_(bytes){return receiptHex_(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,bytes));}
@@ -44,7 +46,31 @@ function receiptFolder_(p,initialize){
 }
 // Run once as owner after the isolated project is created. This is not an HTTP
 // route and cannot change any Drive file or sharing setting.
-function authorizeNativeReceiptStage(){var c=receiptProps_();receiptFolder_(c.p,true);return 'Receipt storage permission and folder verified';}
+function authorizeNativeReceiptStage(){
+ if(!receiptHexOk_(ZS_RECEIPT_BOOTSTRAP_COMMITMENT_))receiptFail_();
+ var p=PropertiesService.getScriptProperties(),lock=LockService.getScriptLock();if(!lock.tryLock(5000))receiptFail_();
+ try{
+  var old=p.getProperty('ZS_RECEIPT_STAGE');
+  if(old!==null&&old!=='native-stage-receipt-v1')receiptFail_();
+  receiptFolder_(p,true);p.setProperty('ZS_RECEIPT_STAGE','native-stage-receipt-v1');
+  return 'Receipt storage permission and folder verified';
+ }finally{lock.releaseLock();}
+}
+function receiptBootstrap_(env){
+ receiptExact_(env,['bootstrapKey','nonce']);
+ if(!receiptHexOk_(env.bootstrapKey)||!receiptHexOk_(env.nonce)||!receiptHexOk_(ZS_RECEIPT_BOOTSTRAP_COMMITMENT_)||
+ !receiptSame_(receiptSha_(Utilities.newBlob('zs-receipt-bootstrap-v1\n'+env.bootstrapKey).getBytes()),ZS_RECEIPT_BOOTSTRAP_COMMITMENT_))return receiptDenied_();
+ var p=PropertiesService.getScriptProperties(),lock=LockService.getScriptLock();
+ if(!lock.tryLock(5000))return receiptDenied_();
+ try{
+  if(p.getProperty('ZS_RECEIPT_STAGE')!=='native-stage-receipt-v1')return receiptDenied_();
+  receiptFolder_(p,false);
+  var old=p.getProperty('ZS_RECEIPT_KEY');
+  if(old!==null&&!receiptSame_(old,env.bootstrapKey))return receiptDenied_();
+  if(old===null)p.setProperty('ZS_RECEIPT_KEY',env.bootstrapKey);
+  return receiptResponse_(env.bootstrapKey,env.nonce,'bootstrap',true,{ready:true});
+ }finally{lock.releaseLock();}
+}
 function receiptMeta_(v){
  var ext={'application/pdf':/\.pdf$/i,'image/png':/\.png$/i,'image/jpeg':/\.jpe?g$/i,'image/webp':/\.webp$/i};
  if(typeof v.fileName!=='string'||v.fileName.length>90||!/^[\w.\-\u3040-\u30ff\u3400-\u9fff]+$/.test(v.fileName)||!Object.prototype.hasOwnProperty.call(ext,v.mimeType)||!ext[v.mimeType].test(v.fileName)||typeof v.base64!=='string'||v.base64.length<8||v.base64.length>2000000||!/^[A-Za-z0-9+/]+={0,2}$/.test(v.base64))receiptFail_();
@@ -105,7 +131,9 @@ function doPost(e){
  var c,b;
  try{
   if(!e?.postData||typeof e.postData.contents!=='string'||e.postData.contents.length>4200000)receiptFail_();
-  c=receiptProps_();var env=JSON.parse(e.postData.contents);receiptExact_(env,['body','mac']);
+  var env=JSON.parse(e.postData.contents);
+  if(env&&Object.prototype.hasOwnProperty.call(env,'bootstrapKey'))return receiptBootstrap_(env);
+  c=receiptProps_();receiptExact_(env,['body','mac']);
   if(typeof env.body!=='string'||!receiptHexOk_(env.mac)||!receiptSame_(env.mac,receiptMac_(c.key,'zs-receipt-request-v1',env.body)))receiptFail_();
   b=JSON.parse(env.body);receiptExact_(b,['v','action','at','nonce','payload']);
   if(b.v!==1||!Number.isSafeInteger(b.at)||Math.abs(Math.floor(Date.now()/1000)-b.at)>60||!receiptHexOk_(b.nonce)||['probe','create','read','find'].indexOf(b.action)<0)receiptFail_();

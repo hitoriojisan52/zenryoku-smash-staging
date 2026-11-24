@@ -3,7 +3,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 (async()=>{
  const {createReceiptGasStore}=await import('../d1-staging/app-native/receipt-gas-store.mjs');
  const {normalizeReceipt}=await import('../d1-staging/app-native/receipt.mjs');
- const code=fs.readFileSync(path.join(__dirname,'../gas-native-receipt-stage/Code.gs'),'utf8');
+ const code=fs.readFileSync(path.join(__dirname,'../gas-native-receipt-stage/Code.gs'),'utf8').replace('__RECEIPT_BOOTSTRAP_COMMITMENT__',crypto.createHash('sha256').update('zs-receipt-bootstrap-v1\n'+'a'.repeat(64)).digest('hex'));
  const key='a'.repeat(64),parent='1Tmbwpyh94jTdq2xnVe2Qd8hDZk94fkI0',folder='1iYG1uPyYp5MbZ5Ju4kuszFH-gDDBJy-s';
  const values=new Map([['ZS_RECEIPT_STAGE','native-stage-receipt-v1'],['ZS_RECEIPT_KEY',key]]),files=new Map();
  const props={getProperty:k=>values.get(k)??null,setProperty:(k,v)=>values.set(k,v),deleteProperty:k=>values.delete(k),getProperties:()=>Object.fromEntries(values)};
