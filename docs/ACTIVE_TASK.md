@@ -1,8 +1,9 @@
 # 現在の開発作業（業務機能完成優先）
 
-更新：2026-11-24。PR #538 main 43e4101c、PR CI 7/7成功、専用認証自動配備 [#45341277783](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45341277783) 成功、Pages #45341276571成功。
+更新：2026-11-24。PR #540 main 31819aa1、CI 5/5、専用認証自動配備 [#45344449683](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45344449683) とPages #45344449208成功。
 
 ## 完了済み
+- ユーザーが初期設定許可コードの生成・専用Environment Secret `ZS_APP_STAGE_SETUP_APPROVAL` 登録完了を報告。コード値は取得・記録しない。承認済み初期設定への自動移行を準備（実有効化の成否はActions結果で確認する）。
 - 2026/11/24 ユーザー実機：認証完了緑メッセージ・本人識別コード・コピー機能3/3成功。最新報告では端末の既定Vivaldiブラウザで成功、ChromeではLINE認証エラー。Chrome成功とした過去記録は当時の報告であり現状判定に使わない。原因未確定、Vivaldiで初期登録を進め、LIFF/自動認証・Chromeの回帰は後続で解消。専用検証D1に本人LINEを初期管理者として登録、画面明示入力の架空初期残高登録を個別承認。実際のサークル残高・既存環境・既存LIFF・本番・47切替は対象外。PR #539 main 1edb4bef、CI 5/5、Pages #45341654063成功。
 - 2026/11/24 PR #538：専用認証コード自動update-authを既存Actionsに追加、PR CI 7/7成功（実ジョブはPRでskip）、main 43e4101cへ統合。push実Actions #45341277783 両job成功、`AUTH_CODE_UPLOAD_ACK`（Bindings/Secrets保持・SQL更新なし）、`AUTH_ONLY_READY`（業務空、native health）、`PUBLIC_AUTH_WITNESS`（HTML200、未認証401、日程404、setupClosed=true、identityPreparation=true）確認。更新後の実LINE確認は上記成功。ユーザーによる手動起動不要。既存環境・本番・実管理者/残高不変。
 - 2026/11/24 ユーザー実機4/4成功：再読込、Chromeタブ閉じ再訪問、ログアウト、ブラウザ再ログイン。実LINEブラウザ認証・短期セッション基本動作確認済み。自動ログインは別課題。GitHub PR #537統合済み。
@@ -21,5 +22,5 @@
 
 ## 作業再開
 - 初期管理者/残高の既存Phase39 SQL・APIを、実LINEセッションBFFに接続する候補と初期設定画面を追加。指定subjectハッシュ＋一時鍵、現役管理者、同一origin/CSRF、単回操作監査・session fence・結果不明照合を保持。新専用stageのsetup経路は引き続き閉鎖、業務書込なし。実配備は認証画面の本人識別SHA256準備だけ（実LINE IDそのものは出さない）。認証画面準備は既存Actionsを利用したmain push自動update-authへ移行（専用Environment・初回attempt・現main・既存binding/Secrets・業務空・guard・setup閉鎖を維持）。PR #538で自動update-auth実配備成功。初期設定候補の画面再読込後の結果不明照合をPR #539で改善（操作ID/種別だけ保持、同一セッション本人照合、サーバー結果確認後のみロック解除。実画面は未公開・実登録なし）。本人識別コード・一時鍵はチャット/Issueに送信しない。自動ログイン原因は保留、追加環境不要。
-- 次のユーザー操作：承認済み初期設定専用の許可コードを既存認証画面をVivaldiで開き端末内生成・コピーし、GitHub Environment `app-native-business-stage` の新規Secret `ZS_APP_STAGE_SETUP_APPROVAL` に設定（コード値をチャット/Issueに送らない）。Secret設定完了の報告後、次の実装差分と合わせて有効化を自動実行する方法を優先（既存業務表空・専用固定Worker/DB・既存Secrets維持・初期設定ルートのみ、日程/他業務閉鎖）。許可コードを入力して本人管理者→架空残高登録はユーザー画面操作。現段階は初期設定未公開、実登録0件。
+- 次の作業：今回の初期設定画面改善を含むmain統合により `advance-setup` を自動実行。専用環境・業務空・既存binding完全一致のときだけ初期設定4 binding追加、再実行は既にsetup bindingがあれば読み取りのみ。初期設定の実配備成功確認後、ユーザーがVivaldiの同一本人で許可コード入力→管理者→架空初期残高を登録。状態確認でreadyを確認し、次の作業ではD1読み取り証跡と日程機能を結合する。実登録0件のまま。
 - [新アプリ専用環境](APP_NATIVE_BUSINESS_STAGE_SETUP.md) に配備・障害解消履歴を保持。旧作業再開記述はGit履歴に保存。既存環境・実管理者/残高・本番不変。

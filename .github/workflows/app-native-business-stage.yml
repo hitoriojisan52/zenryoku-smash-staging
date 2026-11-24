@@ -1,4 +1,4 @@
-name: New app business-stage LINE auth (dedicated auth-only)
+name: New app business-stage (approved setup transition)
 on:
   pull_request:
     branches: [main]
@@ -12,6 +12,7 @@ on:
     paths:
       - 'd1-staging/app-native/auth-bff.mjs'
       - 'd1-staging/app-native/business-stage-worker.mjs'
+      - 'd1-staging/app-native/setup-screen.mjs'
   workflow_dispatch:
     inputs:
       mode:
@@ -57,7 +58,8 @@ jobs:
       ZS_APP_STAGE_LINE_SECRET: ${{ secrets.ZS_APP_STAGE_LINE_SECRET }}
       ZS_APP_STAGE_KEY_SEED: ${{ secrets.ZS_APP_STAGE_KEY_SEED }}
       ZS_APP_STAGE_SETUP_APPROVAL: ${{ secrets.ZS_APP_STAGE_SETUP_APPROVAL }}
-      ZS_APP_STAGE_MODE: ${{ github.event_name == 'push' && 'update-auth' || inputs.mode }}
+      ZS_APP_STAGE_SETUP_ACTIVATION: '20261124-approved'
+      ZS_APP_STAGE_MODE: ${{ github.event_name == 'push' && 'advance-setup' || inputs.mode }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -67,5 +69,5 @@ jobs:
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
-      - name: Dedicated auth-only action
+      - name: Dedicated approved stage action
         run: node scripts/app-native-business-stage.cjs "$ZS_APP_STAGE_MODE"
