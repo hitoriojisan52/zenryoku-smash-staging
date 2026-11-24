@@ -1,5 +1,5 @@
 # 現在の開発作業（既存標準アプリのD1移行）
-更新：2026/11/24 21:26以降。基準 main 03014344（PR #556）。過去の詳細は[保存済みACTIVE_TASK](https://github.com/hitoriojisan52/zenryoku-smash-staging/blob/03014344b822e6f06b435dbe0107c82899be34df/docs/ACTIVE_TASK.md)、GitHubのPR/Issue #517、FEATURE_DELIVERY_PLAN、SESSION_HANDOFF.md を参照。
+更新：2026/11/24 21:26以降。基準 main bc5e999d（PR #557）。過去の詳細は[保存済みACTIVE_TASK](https://github.com/hitoriojisan52/zenryoku-smash-staging/blob/03014344b822e6f06b435dbe0107c82899be34df/docs/ACTIVE_TASK.md)、GitHubのPR/Issue #517、FEATURE_DELIVERY_PLAN、SESSION_HANDOFF.md を参照。
 
 ## 最新確定方針
 - [ユーザー明示承認 2026/11/24 21:26](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7131464170)：独立検証環境の構築・設定・DB構造・機能有効化・デプロイ・自動化・安全な架空試験は包括承認済み。業務/UI仕様の判断、安全基準変更、実データ・既存運用環境・本番は個別承認。必須Environment承認と技術安全ゲートは維持。[継続方針](DEVELOPMENT_CONTINUITY_POLICY.md)。
@@ -11,8 +11,8 @@
 - QR #556 PR CI6/6（db2535ad）、main 03014344にユーザー承認で統合。Pages 45393712825 成功。専用実配備 45393713363 のoffline-safety成功、実行mode enable-guest は配備後の空集合witness誤判定で失敗。既存日程・台帳の事前照合成功。
 
 ## 作業再開（#517）
-- QRの一回限りのbinding有効化を無条件に再実行しない。ログの到達箇所は有効化後のschema witnessと判断、実際のbinding状態は未再照合。修正PRでguest有効時の全既知テーブル専用witnessを許容し、完全なschema inventoryを別確認、既存ゲートは弱めない。通常update-scheduleで既存bindingのread-only照合から入り、既存設定を維持して配備・匿名経路の安全確認。実リンク発行/実機は未実施。
-- QR発行後の日程削除ではguest_linksがアーカイブに移るため、発行監査と削除アーカイブを配備witnessが両方向に厳密照合できるよう修正を要する。正規削除後の配備停止を防ぐ。実機QR試験前に対応する。
+- #557 main bc5e999d、CI4/4、Worker #45394324633・Pages #45394321393 成功。初回guest有効化済みbindingを照合・保持し、通常update-scheduleで配備成功。既存台帳・日程・匿名拒否正常。実リンク発行/実機は未実施。
+- 作業ブランチ fix/guest-deleted-practice-witness：既存日程削除アーカイブのguest_linksとliveリンクを統一custodyとして、発行監査の双方向照合・重複・削除監査/件数・期限を検査。既存SHA照合維持。native APIから日程追加・確定・発行・削除・公開拒否と孤立監査拒否の回帰を追加。CI/配備未確認。
 - 次は領収書アップロード・アプリ内表示（既承認Drive維持 #333=A、旧ファイル/ACL不変、1.5MB/4形式、収支と添付の部分失敗対策、削除時参照保全）。補助GAS等の実装を検討、仕様変更を勝手に確定しない。
 
 ## 未完了
