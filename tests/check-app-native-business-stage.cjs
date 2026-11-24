@@ -187,5 +187,28 @@ const d=require('../scripts/app-native-business-stage.cjs');
  db.exec('DELETE FROM zs_app_business_stage_guard');
  await assert.rejects(()=>handleBusinessStageScheduled(event,autoEnv,{clock:at25}),/CRON_NO_GO/);
  assert.equal((await handleBusinessStage(req('/d1-app/v1/health'),e)).status,503);
+ // LIFF provisioning, scoped upload and future ordinary deployments.
+ const lp=require('../scripts/app-native-liff-provision.cjs');
+ const wanted={liffId:c.channel+'-TestApp123',...lp.spec(c)};
+ let apps=[],posts=0,lostResponse=false;
+ const liffApi=async(url,o)=>{
+  if(url.endsWith('/oauth2/v3/token')){assert.equal(o.body.get('client_id'),c.channel);assert.equal(o.body.get('client_secret'),c.lineSecret);return Response.json({token_type:'Bearer',access_token:'synthetic-stateless-token-123',expires_in:900});}
+  assert.equal(url,'https://api.line.me/liff/v1/apps');assert.equal(o.headers.authorization,'Bearer synthetic-stateless-token-123');
+  if(o.method==='GET')return Response.json({apps});
+  assert.equal(o.method,'POST');posts++;assert.deepEqual(JSON.parse(o.body),lp.spec(c));apps=[wanted];if(lostResponse)throw Error('response lost');return Response.json({liffId:wanted.liffId});
+ };
+ assert.equal(await lp.ensureLiff(c,liffApi),wanted.liffId);assert.equal(posts,1);
+ assert.equal(await lp.ensureLiff(c,liffApi),wanted.liffId);assert.equal(posts,1);
+ apps=[{...wanted,description:'foreign'}];await assert.rejects(()=>lp.ensureLiff(c,liffApi),/LIFF_CHANNEL_NOT_EMPTY/);assert.equal(posts,1);
+ apps=[];lostResponse=true;assert.equal(await lp.ensureLiff(c,liffApi),wanted.liffId);assert.equal(posts,2);
+ await assert.rejects(()=>lp.ensureLiff({...c,channel:'2012602642'},liffApi),/LIFF_TARGET_INVALID/);
+ assert.equal(d.expectedSchema(true).tables.length,d.expectedSchema().tables.length+2);
+ d.manual({...push,ZS_APP_STAGE_LIFF_ACTIVATION:'20261124-liff-test-approved'},'enable-liff');
+ assert.throws(()=>d.manual(push,'enable-liff'));assert.throws(()=>d.manual({...dispatch,ZS_APP_STAGE_LIFF_ACTIVATION:'20261124-liff-test-approved'},'enable-liff'));
+ const liffSettings={bindings:setupSettings.bindings.concat(d.liffBindings(c,wanted.liffId))};
+ assert.equal(d.liffIdFromSurface(c,{settings:liffSettings}),wanted.liffId);
+ d.assertBindings(c,{settings:liffSettings,secrets:setupSecrets},approval,wanted.liffId);
+ assert.throws(()=>d.assertBindings(c,{settings:liffSettings,secrets:setupSecrets},approval));
+ await d.upload(c,'export default {}',async(u,o)=>{const m=JSON.parse(await o.body.get('metadata').text());assert.deepEqual(m.keep_bindings,['d1','plain_text','secret_text']);assert.deepEqual(m.bindings,d.liffBindings(c,wanted.liffId));return Response.json({success:true,result:{}});},{preserve:true,liffId:wanted.liffId});
  db.close();console.log('New app business-stage auth-only deployment: schema, scoped upload, health and closed business routes PASS (offline)');
 })().catch(e=>{console.error(e);process.exitCode=1;});

@@ -3,6 +3,8 @@
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),cp=require('node:child_process'),crypto=require('node:crypto');
 const NAME='zenryoku-smash-app-native-business-stage',DBNAME=NAME+'-d1',MARK='ZS_APP_NATIVE_BUSINESS_STAGE_20261124';
 const ROOT=path.resolve(__dirname,'..'),WRANGLER='wrangler@4.166.0';
+const LIFF_SCHEMA='d1-staging/app-native/liff-auth-schema-candidate.sql';
+const {ensureLiff,idOk}=require('./app-native-liff-provision.cjs');
 const SCHEMA=[
  'd1-staging/migrations/0002_business_skeleton.sql',
  'd1-staging/phase38/app-native-candidate.sql',
@@ -34,7 +36,7 @@ function manual(env,mode){
  if(env.GITHUB_REPOSITORY!=='hitoriojisan52/zenryoku-smash-staging'||
     env.GITHUB_REF!=='refs/heads/main'||env.GITHUB_RUN_ATTEMPT!=='1'||
     !((env.GITHUB_EVENT_NAME==='workflow_dispatch'&&['update-auth','inspect','enable-setup'].includes(mode))||
-      (env.GITHUB_EVENT_NAME==='push'&&(mode==='update-auth'||(mode==='advance-setup'&&env.ZS_APP_STAGE_SETUP_ACTIVATION==='20261124-approved')||(mode==='provision-test'&&env.ZS_APP_STAGE_SETUP_ACTIVATION==='20261124-test-auto-approved')||(mode==='update-schedule'&&env.ZS_APP_STAGE_SETUP_ACTIVATION==='20261124-schedule-test-approved')))))stop('MANUAL_MAIN_ONLY');
+      (env.GITHUB_EVENT_NAME==='push'&&(mode==='update-auth'||(mode==='advance-setup'&&env.ZS_APP_STAGE_SETUP_ACTIVATION==='20261124-approved')||(mode==='provision-test'&&env.ZS_APP_STAGE_SETUP_ACTIVATION==='20261124-test-auto-approved')||(mode==='update-schedule'&&env.ZS_APP_STAGE_SETUP_ACTIVATION==='20261124-schedule-test-approved')||(mode==='enable-liff'&&env.ZS_APP_STAGE_LIFF_ACTIVATION==='20261124-liff-test-approved')))))stop('MANUAL_MAIN_ONLY');
 }
 const prefix='/workers/scripts/'+NAME;
 const root=c=>'https://api.cloudflare.com/client/v4/accounts/'+c.account;
@@ -75,8 +77,8 @@ async function proveWorker(c,{fresh,fetcher=fetch}={}){
  return {settings:s,secrets:sec};
 }
 function schemaText(){return SCHEMA.map(p=>fs.readFileSync(path.join(ROOT,p),'utf8')).join('\n');}
-function expectedSchema(){
- const sql=schemaText();
+function expectedSchema(liff=false){
+ const sql=schemaText()+(liff?'\n'+fs.readFileSync(path.join(ROOT,LIFF_SCHEMA),'utf8'):'');
  const names=(type)=>[...sql.matchAll(new RegExp('\\bCREATE\\s+'+type+'\\s+(?:IF\\s+NOT\\s+EXISTS\\s+)?([a-zA-Z_][a-zA-Z0-9_]*)','gi'))].map(m=>m[1]);
  return {tables:[...new Set(names('TABLE'))].sort(),triggers:[...new Set(names('TRIGGER'))].sort()};
 }
@@ -109,15 +111,15 @@ function query(c,conf,sql){
  }catch{stop('SQL_READ_FAILED');}
 }
 const objects=(c,conf,type)=>query(c,conf,"SELECT name FROM sqlite_master WHERE type='"+type+"' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' ORDER BY name").map(x=>x.name);
-function verifySchema(c,conf,{initial=false,setupState=false,scheduleState=false}={}){
- const schema=expectedSchema();
+function verifySchema(c,conf,{initial=false,setupState=false,scheduleState=false,liff=false}={}){
+ const schema=expectedSchema(liff);
  for(const type of ['table','trigger']){
   const actual=objects(c,conf,type),expected=type==='table'?schema.tables:schema.triggers;
   if(JSON.stringify(actual)!==JSON.stringify(expected))stop('SCHEMA_'+type.toUpperCase()+'_MISMATCH');
  }
  const marker=query(c,conf,"SELECT COUNT(*) AS n FROM zs_app_business_stage_guard WHERE marker='"+MARK+"' AND auth_only=1");
  if(marker.length!==1||marker[0].n!==1)stop('GUARD_MISMATCH');
- const tables=schema.tables.filter(n=>n!=='zs_app_business_stage_guard'&&(initial||!n.startsWith('app_auth_')));
+ const tables=schema.tables.filter(n=>n!=='zs_app_business_stage_guard'&&(initial||(!n.startsWith('app_auth_')&&!n.startsWith('app_liff_'))));
  if(setupState||scheduleState){const rows=query(c,conf,setupWitnessSql(tables,scheduleState));return classifySetupWitness(rows);}
  const rows=query(c,conf,'SELECT ('+tables.map(n=>'(SELECT COUNT(*) FROM '+n+')').join('+')+') AS n');
  if(rows.length!==1||rows[0].n!==0)stop('BUSINESS_OR_INITIAL_ROWS_NOT_EMPTY');
@@ -171,8 +173,16 @@ function setupBindings(approval){return [
  {name:'APP_NATIVE_SETUP_ENABLED',type:'plain_text',text:'true'},
  {name:'PHASE39_BOOTSTRAP_SUB_SHA256',type:'secret_text',text:approval.subjectHash},
  {name:'PHASE39_BOOTSTRAP_KEY',type:'secret_text',text:approval.authorization}];}
-function assertBindings(c,{settings,secrets},approval=null){
- const expected=metadata(c).bindings.concat(approval?setupBindings(approval):[]),b=settings?.bindings;
+function liffBindings(c,id){if(!idOk(c,id))stop('LIFF_ID_INVALID');return [{name:'APP_NATIVE_LIFF_ENABLED',type:'plain_text',text:'true'},{name:'APP_NATIVE_LIFF_ID',type:'plain_text',text:id}];}
+function liffIdFromSurface(c,surface){
+ const b=surface?.settings?.bindings;if(!Array.isArray(b))stop('BINDINGS_MISMATCH');
+ const relevant=b.filter(x=>['APP_NATIVE_LIFF_ENABLED','APP_NATIVE_LIFF_ID'].includes(x.name));
+ if(relevant.length===0)return null;
+ if(relevant.length!==2||!relevant.some(x=>x.name==='APP_NATIVE_LIFF_ENABLED'&&x.type==='plain_text'&&x.text==='true'))stop('LIFF_BINDINGS_MISMATCH');
+ const x=relevant.find(x=>x.name==='APP_NATIVE_LIFF_ID'&&x.type==='plain_text');if(!idOk(c,x?.text))stop('LIFF_BINDINGS_MISMATCH');return x.text;
+}
+function assertBindings(c,{settings,secrets},approval=null,liffId=null){
+ const expected=metadata(c).bindings.concat(approval?setupBindings(approval):[],liffId?liffBindings(c,liffId):[]),b=settings?.bindings;
  if(!Array.isArray(b)||b.length!==expected.length)stop('BINDINGS_MISMATCH');
  for(const e of expected){
   const match=b.filter(x=>x.name===e.name&&x.type===e.type);
@@ -183,10 +193,11 @@ function assertBindings(c,{settings,secrets},approval=null){
  if(!Array.isArray(secrets)||JSON.stringify(secrets.map(x=>x.name).sort())!==JSON.stringify(names))stop('SECRETS_MISMATCH');
 }
 function updateMetadata(){return {main_module:'worker.mjs',compatibility_date:'2026-11-24',observability:{enabled:false},keep_bindings:['d1','plain_text','secret_text']};}
-async function upload(c,bundle,fetcher=fetch,{preserve=false,approval=null}={}){
+async function upload(c,bundle,fetcher=fetch,{preserve=false,approval=null,liffId=null}={}){
  if(typeof bundle!=='string'||!bundle.trim())stop('BUNDLE_EMPTY');
  const form=new FormData();
- form.append('metadata',new Blob([JSON.stringify(approval?{...updateMetadata(),bindings:setupBindings(approval)}:preserve?updateMetadata():metadata(c))],{type:'application/json'}),'metadata.json');
+ if(liffId&&(!preserve||approval))stop('LIFF_UPLOAD_SCOPE');
+ form.append('metadata',new Blob([JSON.stringify(liffId?{...updateMetadata(),bindings:liffBindings(c,liffId)}:approval?{...updateMetadata(),bindings:setupBindings(approval)}:preserve?updateMetadata():metadata(c))],{type:'application/json'}),'metadata.json');
  form.append('worker.mjs',new Blob([bundle],{type:'application/javascript+module'}),'worker.mjs');
  let response,body;
  try{response=await fetcher(root(c)+prefix,{method:'PUT',headers:{authorization:'Bearer '+c.workerToken,accept:'application/json'},
@@ -269,9 +280,16 @@ async function inspectSchedule(c,fetcher=fetch){
  }catch{return false;}
 }
 
+async function inspectLiff(c,id,fetcher=fetch){
+ try{
+  const get=path=>fetcher(c.origin+path,{method:'GET',redirect:'manual',cache:'no-store',signal:AbortSignal.timeout(10000)});
+  const [page,home,asset,exchange]=await Promise.all([get('/d1-app/liff/'),get('/d1-app/liff/live.html'),get('/d1-app/liff/d1-live-transport.js'),get('/d1-app/v1/auth/liff/exchange')]);
+  return [page,home,asset,exchange].every(x=>!x.redirected)&&page.status===200&&(await page.text()).includes('liffId:'+JSON.stringify(id))&&home.status===303&&home.headers.get('location')==='/d1-app/liff/'&&asset.status===200&&(await asset.text()).includes('SMD1Transport')&&exchange.status===405;
+ }catch{return false;}
+}
 async function main(){
  const mode=process.argv[2];manual(process.env,mode);const c=readConfig(process.env);
- const approval=['enable-setup','advance-setup','provision-test','update-schedule'].includes(mode)?parseSetupApproval(process.env.ZS_APP_STAGE_SETUP_APPROVAL):null;
+ const approval=['enable-setup','advance-setup','provision-test','update-schedule','enable-liff'].includes(mode)?parseSetupApproval(process.env.ZS_APP_STAGE_SETUP_APPROVAL):null;
  await proveDb(c);
  const surface=await proveWorker(c,{fresh:mode==='deploy'});
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'zs-app-business-'));
@@ -296,15 +314,41 @@ async function main(){
    await upload(c,bundle);
    console.log('ZS_APP_STAGE_UPLOAD_ACK: dedicated Worker only');
   }
-  if(mode==='update-schedule'){
+  if(mode==='enable-liff'){
+   if(liffIdFromSurface(c,surface)!==null)stop('LIFF_ALREADY_ENABLED_READ_ONLY_REVIEW');
    assertBindings(c,surface,approval);
-   if(verifySchema(c,conf,{scheduleState:true})!=='ready')stop('SCHEDULE_SETUP_NOT_READY');
+   if(verifySchema(c,conf,{scheduleState:true})!=='ready')stop('LIFF_SETUP_NOT_READY');
    const out=path.join(dir,'bundle');cli(c,c.workerToken,['deploy','--dry-run','--config',conf,'--outdir',out]);
    const modules=fs.readdirSync(out,{withFileTypes:true}).filter(x=>/\.(m?js)$/.test(x.name));if(modules.length!==1||!modules[0].isFile())stop('BUNDLE_NOT_SINGLE_MODULE');
-   await proveDb(c);assertBindings(c,await proveWorker(c,{fresh:false}),approval);if(verifySchema(c,conf,{scheduleState:true})!=='ready')stop('SCHEDULE_SETUP_CHANGED');
+   const bundle=fs.readFileSync(path.join(out,modules[0].name),'utf8');
+   await proveDb(c);assertBindings(c,await proveWorker(c,{fresh:false}),approval);
+   if(verifySchema(c,conf,{scheduleState:true})!=='ready')stop('LIFF_SETUP_CHANGED');
+   const id=await ensureLiff(c);
+   console.log('ZS_APP_STAGE_LIFF_INVENTORY_OK');
+   await proveDb(c);assertBindings(c,await proveWorker(c,{fresh:false}),approval);
+   if(verifySchema(c,conf,{scheduleState:true})!=='ready')stop('LIFF_SETUP_CHANGED');
+   cli(c,c.d1Token,['d1','execute','APP_NATIVE_BFF_DB','--remote','--config',conf,'--file',path.join(ROOT,LIFF_SCHEMA),'--yes']);
+   if(verifySchema(c,conf,{scheduleState:true,liff:true})!=='ready')stop('LIFF_SCHEMA_CHANGED');
+   const empty=query(c,conf,'SELECT (SELECT COUNT(*) FROM app_liff_challenges)+(SELECT COUNT(*) FROM app_liff_sessions) AS n');
+   if(empty.length!==1||empty[0].n!==0)stop('LIFF_AUTH_NOT_EMPTY');
+   console.log('ZS_APP_STAGE_LIFF_SCHEMA_OK: two empty auth tables');
+   assertBindings(c,await proveWorker(c,{fresh:false}),approval);
+   await upload(c,bundle,fetch,{preserve:true,liffId:id});
+   assertBindings(c,await proveWorker(c,{fresh:false}),approval,id);
+   if(verifySchema(c,conf,{scheduleState:true,liff:true})!=='ready')stop('LIFF_SETUP_CHANGED');
+   for(let i=0;i<6;i++){if(i)await new Promise(resolve=>setTimeout(resolve,5000));if(await inspectSchedule(c)&&await inspectLiff(c,id)){console.log('ZS_APP_STAGE_LIFF_READY: dedicated LIFF, two auth tables, existing business preserved, unauthenticated home refused; LINE device login not tested');console.log('ZS_APP_STAGE_LIFF_URL=https://liff.line.me/'+id);return;}}
+   stop('LIFF_PUBLIC_WITNESS_FAILED');
+  }
+  if(mode==='update-schedule'){
+   const liffId=liffIdFromSurface(c,surface),schemaMode={scheduleState:true,liff:!!liffId};
+   assertBindings(c,surface,approval,liffId);
+   if(verifySchema(c,conf,schemaMode)!=='ready')stop('SCHEDULE_SETUP_NOT_READY');
+   const out=path.join(dir,'bundle');cli(c,c.workerToken,['deploy','--dry-run','--config',conf,'--outdir',out]);
+   const modules=fs.readdirSync(out,{withFileTypes:true}).filter(x=>/\.(m?js)$/.test(x.name));if(modules.length!==1||!modules[0].isFile())stop('BUNDLE_NOT_SINGLE_MODULE');
+   await proveDb(c);assertBindings(c,await proveWorker(c,{fresh:false}),approval,liffId);if(verifySchema(c,conf,schemaMode)!=='ready')stop('SCHEDULE_SETUP_CHANGED');
    await upload(c,fs.readFileSync(path.join(out,modules[0].name),'utf8'),fetch,{preserve:true});
-   assertBindings(c,await proveWorker(c,{fresh:false}),approval);if(verifySchema(c,conf,{scheduleState:true})!=='ready')stop('SCHEDULE_SETUP_CHANGED');
-   for(let i=0;i<6;i++){if(i)await new Promise(resolve=>setTimeout(resolve,5000));if(await inspectSchedule(c)){console.log('ZS_APP_STAGE_SCHEDULE_READY: master menu, unauthenticated page/API refusal, setup closed, initial ledger and members unchanged; no schedule write performed');return;}}
+   assertBindings(c,await proveWorker(c,{fresh:false}),approval,liffId);if(verifySchema(c,conf,schemaMode)!=='ready')stop('SCHEDULE_SETUP_CHANGED');
+   for(let i=0;i<6;i++){if(i)await new Promise(resolve=>setTimeout(resolve,5000));if(await inspectSchedule(c)&&(!liffId||await inspectLiff(c,liffId))){console.log('ZS_APP_STAGE_SCHEDULE_READY: master menu, unauthenticated page/API refusal, setup closed, initial ledger and members unchanged; no schedule write performed');return;}}
    stop('SCHEDULE_PUBLIC_WITNESS_FAILED');
   }
   if(mode==='provision-test'){
@@ -372,4 +416,4 @@ if(require.main===module)main().catch(e=>{
  console.error(typeof e?.message==='string'&&e.message.startsWith('ZS_APP_STAGE_NO_GO_')?e.message:'ZS_APP_STAGE_NO_GO_UNCLASSIFIED');
  process.exitCode=1;
 });
-module.exports={readConfig,manual,expectedSchema,schemaText,metadata,provisionTest,inspectSchedule,setupWitnessSql,classifySetupWitness,parseSetupApproval,setupBindings,assertBindings,proveDb,proveWorker,upload,health,inspectPublicAuth,updateMetadata,NAME,DBNAME};
+module.exports={liffBindings,liffIdFromSurface,inspectLiff,readConfig,manual,expectedSchema,schemaText,metadata,provisionTest,inspectSchedule,setupWitnessSql,classifySetupWitness,parseSetupApproval,setupBindings,assertBindings,proveDb,proveWorker,upload,health,inspectPublicAuth,updateMetadata,NAME,DBNAME};
