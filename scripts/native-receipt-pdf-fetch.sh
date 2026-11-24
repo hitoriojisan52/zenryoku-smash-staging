@@ -12,4 +12,4 @@ unzip -q "$ZIP" -d "$DEST"
 rm "$ZIP"
 test -f "$DEST/build/pdf.mjs" && test -f "$DEST/build/pdf.worker.mjs"
 printf 'ZS_RECEIPT_PDF_DIST=%s\n' "$DEST" >> "$GITHUB_ENV"
-ZS_RECEIPT_PDF_DIST="$DEST" node -e 'const a=require("./scripts/native-receipt-pdf-assets.cjs").loadPdfAssets();console.log("PDF.js verified release assets="+Object.keys(a).length+" gzip_bytes="+require("zlib").gzipSync(JSON.stringify(a)).length)'
+ZS_RECEIPT_PDF_DIST="$DEST" node -e 'const a=require("./scripts/native-receipt-pdf-assets.cjs").loadPdfAssets();console.log("PDF.js verified public static assets="+Object.keys(a).length)'

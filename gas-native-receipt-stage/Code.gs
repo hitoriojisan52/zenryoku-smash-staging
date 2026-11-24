@@ -162,7 +162,7 @@ function doPost(e){
  }catch(_){return receiptDenied_();}
  try{
   var out;
-  if(b.action==='probe'){receiptExact_(b.payload,[]);receiptFolder_(c.p,false);out={ready:true,storage:'approved-receipt-folder'};}
+  if(b.action==='probe'){receiptExact_(b.payload,[]);receiptFolder_(c.p,false);out={ready:true,storage:'approved-receipt-folder',revision:'receipt-parallel-v2'};}
   else if(b.action==='create')out=receiptCreate_(c.p,b.payload,b.at);
   else if(b.action==='read'){receiptExact_(b.payload,['marker','fileId']);out=receiptRead_(c.p,b.payload.marker,b.payload.fileId);}
   else{receiptExact_(b.payload,['marker']);receiptFolder_(c.p,false);var id=receiptFind_(b.payload.marker);out=id?{status:'found',fileId:id}:{status:'unknown'};}

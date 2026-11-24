@@ -92,7 +92,7 @@ function expectedSchema(liff=false,deletion=false,memberState=false,receiptState
 function config(c,dir){
  const p=path.join(dir,'wrangler.json');
  const worker=path.join(ROOT,'d1-staging/app-native/business-stage-worker.mjs'),entry=path.join(dir,'entry.mjs');
- const assets={...require('./app-native-legacy-assets.cjs').legacyAssets(ROOT),...require('./native-receipt-pdf-assets.cjs').loadPdfAssets()};
+ const assets=require('./app-native-legacy-assets.cjs').legacyAssets(ROOT);
  fs.writeFileSync(entry,'import {handleBusinessStage,handleBusinessStageScheduled} from '+JSON.stringify(worker)+';\nconst legacyAssets='+JSON.stringify(assets)+';\nexport default {fetch:(req,env)=>handleBusinessStage(req,env,{legacyAssets}),scheduled:async(controller,env)=>{await handleBusinessStageScheduled(controller,env);}};\n');
  fs.writeFileSync(p,JSON.stringify({name:NAME,main:entry,
   compatibility_date:'2026-11-24',workers_dev:true,d1_databases:[{binding:'APP_NATIVE_BFF_DB',database_name:DBNAME,database_id:c.id}]}));
@@ -338,7 +338,8 @@ function assertBindings(c,{settings,secrets},approval=null,liffId=null,complete=
  if(!Array.isArray(secrets)||JSON.stringify(secrets.map(x=>x.name).sort())!==JSON.stringify(names))stop('SECRETS_MISMATCH');
 }
 function updateMetadata(){return {main_module:'worker.mjs',compatibility_date:'2026-11-24',observability:{enabled:false},keep_bindings:['d1','plain_text','secret_text']};}
-async function upload(c,bundle,fetcher=fetch,{preserve=false,approval=null,liffId=null,complete=false,enableMembers=false,enableGuest=false,receiptUrl=null}={}){
+async function upload(c,bundle,fetcher=fetch,{preserve=false,approval=null,liffId=null,complete=false,enableMembers=false,enableGuest=false,receiptUrl=null,pdfAssets=null}={}){
+ if(pdfAssets&&(!preserve||approval||liffId||complete||enableMembers||enableGuest||!pdfAssets.jwt||!pdfAssets.config))stop('PDF_UPLOAD_SCOPE');
  if(receiptUrl&&(!preserve||approval||liffId||complete||enableMembers||enableGuest))stop('RECEIPT_UPLOAD_SCOPE');
  if(typeof bundle!=='string'||!bundle.trim())stop('BUNDLE_EMPTY');
  if(require('node:zlib').gzipSync(bundle).length>3*1024*1024)stop('WORKER_COMPRESSED_SIZE_LIMIT');
@@ -347,7 +348,9 @@ async function upload(c,bundle,fetcher=fetch,{preserve=false,approval=null,liffI
  if(complete&&(!preserve||approval||liffId||enableMembers||enableGuest))stop('SCHEDULE_UPLOAD_SCOPE');
  if(enableMembers&&(!preserve||approval||liffId||complete||enableGuest))stop('MEMBER_UPLOAD_SCOPE');
  if(enableGuest&&(!preserve||approval||liffId||complete||enableMembers))stop('GUEST_UPLOAD_SCOPE');
- form.append('metadata',new Blob([JSON.stringify(receiptUrl?{...updateMetadata(),bindings:receiptBindings(c,receiptUrl)}:enableGuest?{...updateMetadata(),bindings:guestBindings()}:enableMembers?{...updateMetadata(),bindings:memberBindings()}:complete?{...updateMetadata(),bindings:scheduleBindings()}:liffId?{...updateMetadata(),bindings:liffBindings(c,liffId)}:approval?{...updateMetadata(),bindings:setupBindings(approval)}:preserve?updateMetadata():metadata(c))],{type:'application/json'}),'metadata.json');
+ const meta=receiptUrl?{...updateMetadata(),bindings:receiptBindings(c,receiptUrl)}:enableGuest?{...updateMetadata(),bindings:guestBindings()}:enableMembers?{...updateMetadata(),bindings:memberBindings()}:complete?{...updateMetadata(),bindings:scheduleBindings()}:liffId?{...updateMetadata(),bindings:liffBindings(c,liffId)}:approval?{...updateMetadata(),bindings:setupBindings(approval)}:preserve?updateMetadata():metadata(c);
+ if(pdfAssets)meta.assets=pdfAssets;
+ form.append('metadata',new Blob([JSON.stringify(meta)],{type:'application/json'}),'metadata.json');
  form.append('worker.mjs',new Blob([bundle],{type:'application/javascript+module'}),'worker.mjs');
  let response,body;
  try{response=await fetcher(root(c)+prefix,{method:'PUT',headers:{authorization:'Bearer '+c.workerToken,accept:'application/json'},
@@ -483,6 +486,28 @@ async function verifyReceiptState(c,conf){
  const v=await verifyReceiptWitness({ledgers,audits,archives,known,auditKey:crypto.createHmac('sha256',c.seed).update('zs-app-stage-audit-v1').digest('hex')});
  console.log('ZS_APP_STAGE_RECEIPT_CUSTODY: live='+v.live+' archived='+v.archived+' files='+v.files+' pending='+v.pending);
  return v;
+}
+async function inspectReceiptSample(c,conf,url){
+ // Only the user's explicitly identified fictional test reimbursement.
+ const rows=query(c,conf,"SELECT row_id,version,receipt_file_id FROM ledger_rows WHERE kind='reimbursement' AND item='領収書検証' AND payee='架空テスト' AND expense_yen=100 AND income_yen=0");
+ if(rows.length!==1||!/^[A-Za-z0-9_-]{3,110}$/.test(rows[0].row_id))stop('RECEIPT_TEST_ROW_NOT_UNIQUE');
+ const r=rows[0],a=query(c,conf,"SELECT t.result_json,c.result_json AS claim FROM operation_audit t JOIN operation_audit c ON c.operation_id=json_extract(t.result_json,'$.claimId') AND c.operation='receipt.claim' AND c.target_id=t.target_id WHERE t.operation='receipt.attach' AND t.target_id='"+r.row_id+"' ORDER BY t.timestamp_raw,t.operation_id");
+ if(a.length!==2)stop('RECEIPT_TEST_CHAIN_NOT_TWO');
+ const pairs=a.map(x=>({t:JSON.parse(x.result_json),c:JSON.parse(x.claim)}));
+ const current=pairs.find(x=>x.t.fileId===r.receipt_file_id),prior=pairs.find(x=>x.t.fileId===current?.t.oldFileId);
+ if(!current||!prior||prior.t.oldFileId!==''||current.c.meta.mimeType!=='application/pdf'||prior.c.meta.mimeType!=='image/png')stop('RECEIPT_TEST_CHAIN_MISMATCH');
+ const store=await receiptStore(c,url);let rev=false;
+ // GAS and Worker update workflows may overlap. Read-only probes only.
+ for(let i=0;i<6;i++){if(i)await new Promise(resolve=>setTimeout(resolve,5000));try{if((await store.probe()).revision==='receipt-parallel-v2'){rev=true;break;}}catch{}}
+ if(!rev)stop('RECEIPT_HELPER_REVISION_NOT_VISIBLE');
+ const {normalizeReceipt}=await import('../d1-staging/app-native/receipt.mjs');
+ const durations=[];
+ for(const x of [prior,current]){
+  const start=performance.now(),f=await store.read({marker:x.c.marker,fileId:x.t.fileId}),m=await normalizeReceipt(f);
+  if(f.fileId!==x.t.fileId||f.marker!==x.c.marker||f.folderVerified!==true||JSON.stringify(m)!==JSON.stringify(x.c.meta))stop('RECEIPT_TEST_FILE_MISMATCH');
+  durations.push(Math.round(performance.now()-start));
+ }
+ console.log('ZS_APP_STAGE_RECEIPT_TEST_FILES: old PNG and current PDF verified SHA256, no writes; backend_read_png_ms='+durations[0]+' backend_read_pdf_ms='+durations[1]);
 }
 async function registerCron(c,fetcher=fetch){
  const path=prefix+'/schedules',before=await cf(c,c.workerToken,path,fetcher);
@@ -762,10 +787,15 @@ async function main(){
    const modules=fs.readdirSync(out,{withFileTypes:true}).filter(x=>/\.(m?js)$/.test(x.name));if(modules.length!==1||!modules[0].isFile())stop('BUNDLE_NOT_SINGLE_MODULE');
    await proveDb(c);const prior=await proveWorker(c,{fresh:false,allowCron:complete});if(completeFromSurface(prior)!==complete||memberFromSurface(prior)!==memberState||guestFromSurface(prior)!==guestState||receiptFromSurface(prior)!==receiptUrl)stop('SCHEDULE_SURFACE_CHANGED');assertBindings(c,prior,approval,liffId,complete,memberState,guestState,receiptUrl);if(verifySchema(c,conf,schemaMode)!=='ready')stop('SCHEDULE_SETUP_CHANGED');
    if(complete)verifyScheduleArchive(c,conf);
-   if(receiptUrl){await verifyReceiptState(c,conf);try{if((await (await receiptStore(c,receiptUrl)).probe()).ready!==true)stop('RECEIPT_PROBE_FAILED');}catch{stop('RECEIPT_PROBE_FAILED');}}
-   await upload(c,fs.readFileSync(path.join(out,modules[0].name),'utf8'),fetch,{preserve:true});
+   let pdfAssets=null;
+   if(receiptUrl){
+    await verifyReceiptState(c,conf);try{if((await (await receiptStore(c,receiptUrl)).probe()).ready!==true)stop('RECEIPT_PROBE_FAILED');}catch{stop('RECEIPT_PROBE_FAILED');}
+    pdfAssets=await require('./native-receipt-pdf-assets.cjs').stagePdfAssets(c,NAME);
+    console.log('ZS_APP_STAGE_PDF_STATIC_READY: only verified public PDF.js library files; no receipt data');
+   }
+   await upload(c,fs.readFileSync(path.join(out,modules[0].name),'utf8'),fetch,{preserve:true,pdfAssets});
    const after=await proveWorker(c,{fresh:false,allowCron:complete});if(completeFromSurface(after)!==complete||memberFromSurface(after)!==memberState||guestFromSurface(after)!==guestState||receiptFromSurface(after)!==receiptUrl)stop('SCHEDULE_SURFACE_CHANGED');assertBindings(c,after,approval,liffId,complete,memberState,guestState,receiptUrl);if(verifySchema(c,conf,schemaMode)!=='ready')stop('SCHEDULE_SETUP_CHANGED');
-   if(receiptUrl)await verifyReceiptState(c,conf);
+   if(receiptUrl){await verifyReceiptState(c,conf);let visible=false;for(let i=0;i<6;i++){if(i)await new Promise(resolve=>setTimeout(resolve,5000));if(await require('./native-receipt-pdf-assets.cjs').inspectPdfAssets(c.origin)){visible=true;break;}}if(!visible)stop('PDF_STATIC_PUBLIC_WITNESS_FAILED');console.log('ZS_APP_STAGE_PDF_STATIC_PUBLIC_READY: exact same-origin bytes and security headers');if(process.env.ZS_APP_STAGE_RECEIPT_PERF_CHECK==='20261124-receipt-perf')await inspectReceiptSample(c,conf,receiptUrl);}
    for(let i=0;i<6;i++){if(i)await new Promise(resolve=>setTimeout(resolve,5000));if(await inspectSchedule(c,fetch,complete)&&(!liffId||await inspectLiff(c,liffId))&&(!memberState||(await inspectMembers(c)&&await inspectParticipation(c)&&await inspectGuest(c,fetch,guestState)&&(!receiptUrl||await inspectReceipt(c,fetch,true))))){console.log('ZS_APP_STAGE_SCHEDULE_READY: master menu, unauthenticated page/API refusal, setup closed, initial ledger and members unchanged; no schedule write performed');return;}}
    stop('SCHEDULE_PUBLIC_WITNESS_FAILED');
   }
