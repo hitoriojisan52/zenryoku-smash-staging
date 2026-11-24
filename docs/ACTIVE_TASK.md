@@ -1,8 +1,9 @@
 # 現在の開発作業（業務機能完成優先）
 
-更新：2026-11-24。GitHub PR #536 main 35ff9e0d、5 CI成功、Pages成功、新アプリ専用実配備 #9・ブラウザ実LINE認証成功。
+更新：2026-11-24。PR #538 main 43e4101c、PR CI 7/7成功、専用認証自動配備 [#45341277783](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45341277783) 成功、Pages #45341276571成功。
 
 ## 完了済み
+- 2026/11/24 PR #538：専用認証コード自動update-authを既存Actionsに追加、PR CI 7/7成功（実ジョブはPRでskip）、main 43e4101cへ統合。push実Actions #45341277783 両job成功、`AUTH_CODE_UPLOAD_ACK`（Bindings/Secrets保持・SQL更新なし）、`AUTH_ONLY_READY`（業務空、native health）、`PUBLIC_AUTH_WITNESS`（HTML200、未認証401、日程404、setupClosed=true、identityPreparation=true）確認。新実LINEログインは未実施。ユーザーによる手動起動不要。既存環境・本番・実管理者/残高不変。
 - 2026/11/24 ユーザー実機4/4成功：再読込、Chromeタブ閉じ再訪問、ログアウト、ブラウザ再ログイン。実LINEブラウザ認証・短期セッション基本動作確認済み。自動ログインは別課題。GitHub PR #537統合済み。
 - 2026/11/24 ユーザー実機：専用Workerの[Actions #9](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45337809506)（main 35ff9e0d、callback-v2）実更新成功、既存Binding/Secrets保持、SQL更新なし。通常LINE自動ログインは `unauthorized`、Chromeブラウザ認証（disable_auto_login=true）は緑色「LINE本人認証が完了しました。会員登録は行っていません。」・ログアウトボタン表示成功。LINE実本人認証、暗号化D1セッション発行・取得、未登録判定の結合を実機確認。自動経路の失敗原因は未確定（Cookie欠落等は仮説）。state/browser/PKCE/nonce/単回消費を弱めず、実機の再読込・再訪問・ログアウト・ブラウザ再ログインも成功。現セッションは最大15分。再配備・設定変更不要。初期管理者/残高登録・既存LIFF/本番・47 API切替は別承認。
 - [Actions #2](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45329958167) (2026/11/24, main 377de0dc) は deploy・両job success。`ZS_APP_STAGE_PREFLIGHT_PASS`、`ZS_APP_STAGE_SCHEMA_PASS`、`ZS_APP_STAGE_UPLOAD_ACK`、`ZS_APP_STAGE_AUTH_ONLY_READY` を確認。専用新D1の26表・業務/認証初期0行・Worker native D1 health・正確なBindings/Secrets名確認済み。初回配備時は実LINE未実施（最新実機結果は上記）。Pages配信も成功。
@@ -18,5 +19,6 @@
 - 保護PR #42/#96/#100/#102保持。Issue #219/#227/#419/#514/#517未完了。最新CI/PR/Pagesと実機は区別する。
 
 ## 作業再開
-- 初期管理者/残高の既存Phase39 SQL・APIを、実LINEセッションBFFに接続する候補と初期設定画面を追加。指定subjectハッシュ＋一時鍵、現役管理者、同一origin/CSRF、単回操作監査・session fence・結果不明照合を保持。新専用stageのsetup経路は引き続き閉鎖、業務書込なし。実配備は認証画面の本人識別SHA256準備だけ（実LINE IDそのものは出さない）。認証画面準備は既存Actionsを利用したmain push自動update-authへ移行（専用Environment・初回attempt・現main・既存binding/Secrets・業務空・guard・setup閉鎖を維持）。CIと実配備結果は別途確認。実管理者登録を行う前にユーザー承認。本人識別コード・一時鍵はチャット/Issueに送信しない。自動ログイン原因は保留、追加環境不要。
+- 初期管理者/残高の既存Phase39 SQL・APIを、実LINEセッションBFFに接続する候補と初期設定画面を追加。指定subjectハッシュ＋一時鍵、現役管理者、同一origin/CSRF、単回操作監査・session fence・結果不明照合を保持。新専用stageのsetup経路は引き続き閉鎖、業務書込なし。実配備は認証画面の本人識別SHA256準備だけ（実LINE IDそのものは出さない）。認証画面準備は既存Actionsを利用したmain push自動update-authへ移行（専用Environment・初回attempt・現main・既存binding/Secrets・業務空・guard・setup閉鎖を維持）。PR #538で自動update-auth実配備成功。初期設定候補の画面再読込後の結果不明照合をPR #539で改善（操作ID/種別だけ保持、同一セッション本人照合、サーバー結果確認後のみロック解除。実画面は未公開・実登録なし）。本人識別コード・一時鍵はチャット/Issueに送信しない。自動ログイン原因は保留、追加環境不要。
+- 次のユーザー確認：既存[認証画面](https://zenryoku-smash-app-native-business-stage.hitori-ojisan-52.workers.dev/d1-app/)をChromeブラウザで開き、ブラウザ認証後の本人識別コードとコピーボタン表示を確認（コード自体は送信不要）。初期管理者実本人登録および検証用初期残高登録の可否は個別に承認を得る。実残高、本番、LIFF変更は承認対象外。新setup有効化・一時鍵/本人ハッシュ設定は未実施。
 - [新アプリ専用環境](APP_NATIVE_BUSINESS_STAGE_SETUP.md) に配備・障害解消履歴を保持。旧作業再開記述はGit履歴に保存。既存環境・実管理者/残高・本番不変。

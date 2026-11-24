@@ -218,6 +218,30 @@ const {DatabaseSync}=require('node:sqlite');
  assert.equal(page.status,200);const pageHtml=await page.text();
  assert.match(pageHtml,/初期残高登録/);assert.match(pageHtml,/同じ操作を照合/);assert.match(pageHtml,/type="date"/);
  assert.doesNotMatch(pageHtml,/id="amountYen"[^>]*value=/);
+ // Exercise the actual inline client after browser reload; only operation
+ // identity persists. The server receipt, not the local journal, unlocks it.
+ const vm=require('node:vm'),journal='zs-app-initial-setup-pending-v1';
+ const inline=pageHtml.match(/<script[^>]*>([\s\S]*?)<\/script>/)[1];
+ function reloadClient(raw,reply){
+  const nodes=new Map(),storage=new Map([[journal,raw]]),requests=[];
+  const node=id=>{if(!nodes.has(id))nodes.set(id,{value:'',disabled:false,hidden:false,textContent:'',events:{},addEventListener(n,f){this.events[n]=f;},prepend(){},setAttribute(){}});return nodes.get(id);};
+  vm.runInNewContext(inline,{document:{getElementById:node,createElement:()=>node('spinner')},localStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},AbortSignal,crypto:require('node:crypto').webcrypto,fetch:async(url,opts)=>{requests.push([url,opts]);return reply(url,opts);}});
+  return {node,storage,requests,click:id=>node(id).events.click()};
+ }
+ const pendingJournal=JSON.stringify({operation:'setup.opening',operationId:opening.operationId});
+ const restored=reloadClient(pendingJournal,(url,opts)=>{
+  if(url.endsWith('/auth/session'))return Response.json({ok:true,data:{authenticated:true,csrfToken:'fresh-csrf'}});
+  if(url.endsWith('/setup/lookup')){assert.equal(opts.headers['x-csrf-token'],'fresh-csrf');assert.deepEqual(JSON.parse(opts.body),JSON.parse(pendingJournal));return Response.json({ok:true,data:receipt});}
+  if(url.endsWith('/setup/status'))return Response.json({ok:true,data:{state:'ready',generation:2}});
+  throw Error('unexpected write');
+ });
+ assert.equal(restored.node('lookup').disabled,false);assert.equal(restored.node('commit').disabled,true);
+ await restored.click('lookup');assert.match(restored.node('msg').textContent,/初期残高：0円/);assert.equal(restored.storage.get(journal),pendingJournal);assert.equal(restored.node('commit').disabled,true);
+ await restored.click('refresh');assert.equal(restored.storage.has(journal),false);assert.equal(restored.node('commit').disabled,true);
+ assert.ok(restored.requests.every(([url])=>!url.endsWith('/setup/admin')&&!url.endsWith('/setup/opening')));
+ const unresolved=reloadClient(pendingJournal,(url)=>url.endsWith('/auth/session')?Response.json({ok:true,data:{authenticated:true,csrfToken:'fresh'}}):Response.json({ok:true,data:{status:'unknown'}}));
+ await unresolved.click('lookup');assert.equal(unresolved.storage.get(journal),pendingJournal);assert.equal(unresolved.node('commit').disabled,true);assert.equal(unresolved.node('lookup').disabled,false);
+ const corrupt=reloadClient('{bad',()=>{throw Error('no network');});assert.equal(corrupt.node('commit').disabled,true);assert.equal(corrupt.node('lookup').disabled,true);assert.equal(corrupt.requests.length,0);
  assert.equal((await worker(new Request(origin+'/d1-app/setup/'),{...setupEnv,ZS_APP_STAGE_AUTH_ONLY:'true'})).status,404);
  assert.equal((await worker(new Request(origin+'/d1-app/setup/'),env)).status,404);
  sql.close();
