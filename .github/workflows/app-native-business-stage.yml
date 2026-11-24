@@ -7,6 +7,7 @@ on:
       - 'scripts/app-native-business-stage.cjs'
       - 'scripts/app-native-match-fixture.cjs'
       - 'tests/check-app-native-match-fixture.cjs'
+      - 'tests/check-app-native-line-messaging.cjs'
       - 'scripts/app-native-receipt-witness.cjs'
       - 'scripts/native-receipt-deployment-capsule.cjs'
       - 'scripts/native-receipt-helper-discover.sh'
@@ -26,6 +27,7 @@ on:
       - 'scripts/app-native-business-stage.cjs'
       - 'scripts/app-native-match-fixture.cjs'
       - 'tests/check-app-native-match-fixture.cjs'
+      - 'tests/check-app-native-line-messaging.cjs'
       - 'scripts/app-native-receipt-witness.cjs'
       - 'scripts/native-receipt-deployment-capsule.cjs'
       - 'scripts/native-receipt-helper-discover.sh'
@@ -35,6 +37,7 @@ on:
       - '.github/workflows/app-native-business-stage.yml'
       - 'd1-staging/app-native/auth-bff.mjs'
       - 'd1-staging/app-native/business-stage-worker.mjs'
+      - 'd1-staging/app-native/line-messaging.mjs'
       - 'd1-staging/app-native/setup-screen.mjs'
       - 'd1-staging/app-native/schedule-screen.mjs'
       - 'd1-staging/app-native/d1-live-transport.js'
@@ -74,6 +77,8 @@ jobs:
           node tests/check-app-native-receipt-witness.cjs
           node tests/check-app-native-business-stage.cjs
           node tests/check-app-native-match-fixture.cjs
+          node tests/check-app-native-line-messaging.cjs
+          node tests/check-d1-app-native-schedule-line-b.cjs
           node tests/check-d1-app-native-auth-bff.cjs
           node tests/check-app-native-receipt.cjs
           node tests/check-app-native-receipt-gas.cjs
