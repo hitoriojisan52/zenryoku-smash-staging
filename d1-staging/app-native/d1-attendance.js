@@ -40,7 +40,8 @@
  }
  function failed(e,saving){
   uncertain=true;auth.hidden=e?.status!==401;
-  setStatus('error',saving?'送信結果を確認できません。「更新」で最新の連絡を確認してください。再送は行わないでください。':e?.code==='D1_OPERATION_UNKNOWN'?'前回の送信結果を確認できません。再送せず「更新」で確認してください。':'参加連絡を取得できませんでした。「更新」またはLINEから開き直してください。');
+  const item=window.SMD1Errors?.details(e,'ATTENDANCE');
+  setStatus('error',(item?item.title+'\n':'')+(saving?'送信結果を確認できません。「更新」で最新の連絡を確認してください。再送は行わないでください。':item?.message||'参加連絡を取得できませんでした。「更新」またはLINEから開き直してください。'));
  }
  async function load(){
   if(busy||closed)return;busy=true;uncertain=true;controls();setStatus('processing','本人の参加連絡を読み込んでいます…');

@@ -1,0 +1,18 @@
+'use strict';
+const assert=require('node:assert/strict'),vm=require('node:vm'),path=require('node:path');
+const assets=require('../scripts/app-native-legacy-assets.cjs').legacyAssets(path.resolve(__dirname,'..'));
+const src=assets['stage-ui.js'],start=src.indexOf('/* Dedicated D1 UI error taxonomy.'),end=src.indexOf('})(window);',start)+'})(window);'.length,window={};
+assert.ok(start>=0&&end>start);vm.runInNewContext(src.slice(start,end),{window});
+const d=window.SMD1Errors.details;
+assert.equal(d({code:'invalid_input',detail:'LEDGER_DATE_FUTURE',apiPath:'/api/ledger/change',apiAction:'add'}).code,'ZS-FIN-ADD-FUTURE');
+assert.match(d({code:'invalid_input',detail:'LEDGER_AMOUNT',apiPath:'/api/ledger/change',apiAction:'edit'}).title,/収支金額エラー/);
+assert.equal(d({code:'D1_OPERATION_UNKNOWN',status:503,apiPath:'/api/ledger/change',apiAction:'add'}).code,'ZS-FIN-ADD-UNKNOWN');
+assert.match(d({code:'D1_OPERATION_UNKNOWN'}).message,/再送せず/);
+assert.equal(d({status:403,code:'forbidden_csrf',apiPath:'/api/member/apply'}).code,'ZS-MEM-SESSION');
+assert.doesNotMatch(JSON.stringify(d({code:'secret-token',detail:'private SQL',message:'private raw value',apiPath:'/api/secret-token'})),/secret-token|private SQL|private raw/);
+assert.match(assets['stage-ui.css'],/#stageErrorDialog.*#registrationError.*match-modal-is-error.*border:2px solid #c62828/);
+for(const name of ['stage-ui.js','match-confirm.js','registration.js','d1-attendance.js'])assert.match(assets[name],/SMD1Errors/);
+assert.match(assets['match-confirm.js'],/ZS-MATCH-LINEUP/);
+assert.match(assets['registration.js'],/registrationErrorTitle.*textContent=detail.title/);
+for(const name of ['stage-ui.js','match-confirm.js','registration.js','d1-attendance.js'])new vm.Script(assets[name],{filename:name});
+console.log('Native shared error taxonomy, red modal borders, fixed safe reason codes and unknown-write protection PASS');

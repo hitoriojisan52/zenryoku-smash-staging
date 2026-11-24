@@ -6,11 +6,11 @@
  async function request(path,body,write=false){
   try{
    const res=await fetch('/d1-app/v1/'+path,{method:body===undefined?'GET':'POST',credentials:'same-origin',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(15000),headers:{'x-zs-request':'1',...(body===undefined?{}:{'content-type':'application/json','x-csrf-token':csrf})},...(body===undefined?{}:{body:JSON.stringify(body)})});
-   const j=await res.json();if(!res.ok||j?.ok!==true)throw err(res.status===401?'LINEから開き直してください。':'申請状況を確認してください。',res.status>=500&&write?'OPERATION_UNCONFIRMED':j?.error,res.status);
+   const j=await res.json();if(!res.ok||j?.ok!==true)throw Object.assign(err(res.status===401?'LINEから開き直してください。':'申請状況を確認してください。',res.status>=500&&write?'OPERATION_UNCONFIRMED':j?.error,res.status),{apiPath:'/api/'+path});
    return j.data;
   }catch(e){if(write&&(!e.status||e.status>=500))throw err('申請結果が不明です。更新で確認してください。','OPERATION_UNCONFIRMED',503);throw e;}
  }
  async function init(){const v=await request('auth/session');if(v?.authenticated!==true||!v.csrfToken)throw err('LINE本人認証を確認できません。','unauthorized',401);csrf=v.csrfToken;}
- async function call(path,body,write){if(!csrf)await init();if(path==='/api/member/status')return request('member/status',{});if(path==='/api/member/apply')return request('member/apply',body,true);throw err('未接続の操作です。','forbidden',403);}
+ async function call(path,body,write){try{if(!csrf)await init();if(path==='/api/member/status')return await request('member/status',{});if(path==='/api/member/apply')return await request('member/apply',body,true);throw err('未接続の操作です。','forbidden',403);}catch(e){if(e&&!e.apiPath)e.apiPath=path;throw e;}}
  w.SMD1Registration=Object.freeze({init,call});
 })(window);
