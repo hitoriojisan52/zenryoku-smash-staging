@@ -2,6 +2,11 @@
 
 更新：2026-11-23。起点main `2ee5630e63dcc0e85cf6d07dc333f58024e4f343`。本書は工程番号を新設するものではない。[最新作業](ACTIVE_TASK.md)／[確定新D1方針](D1_APPROVED_FRESH_START_APP_NATIVE_POLICY.md)／[仕様優先順位](SPEC_PRIORITY_POLICY.md)／[歴史](SESSION_HANDOFF.md)を併読する。
 
+## 2026/11/24 実結合の進展
+
+2026/11/24 [Actions #19](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45295310935) 実Cloudflare両job success。`ZS_NATIVE_PUBLIC_WITNESS: workers_dev=ENABLED, health=NATIVE_HEALTH_ONLY, http=200`、`ZS_NATIVE_SYNTHETIC_WORKER_D1_PROBE_PASS: setup/add/confirm/lookup/list`。PR #530 main f213e6b0075c3984e63afb7c2beef6d302b09d98・Pages #45295161678 success。架空管理者・1000円・日程とP行／監査を新独立D1で登録済み。既存環境・47 GAS_ONLY・実LINE/本番不変。
+日程/初期登録の架空native成功を再利用し、次は真正LINE OIDCと同一origin sessionを新業務D1候補へ結合する。実LINE/初期管理者UI/実機/本番は未完了。
+
 ## 現行の安全・完成判定
 
 - GitHubには第1〜124工程の履歴・設計・架空テストと一部**独立Cloudflareでの実native試験**がある。しかし**47業務APIはすべてGAS_ONLY**で、新アプリのD1業務API・LINE/LIFFとの実結合が完成したことを意味しない。

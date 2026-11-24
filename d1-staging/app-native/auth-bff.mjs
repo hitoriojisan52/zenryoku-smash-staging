@@ -1,0 +1,227 @@
+/**
+ * App-native same-origin LINE login and schedule BFF. Candidate, NOT deployed.
+ * Separate APP_NATIVE_BFF_DB and origin; never mount in the 47 GAS_ONLY Worker
+ * or the completed synthetic integration Worker. No bootstrap self-promotion.
+ */
+import {readAppNativeScheduleList} from './schedule-read.mjs';
+import {addAppNativeSchedule,lookupAppNativeScheduleAdd} from './schedule-add.mjs';
+import {confirmAppNativeSchedule,lookupAppNativeScheduleConfirm} from './schedule-confirm.mjs';
+
+const P='/d1-app/v1/', CB=P+'auth/callback';
+const B='__Host-zs_app_browser', S='__Host-zs_app_session';
+const TOKEN=/^[A-Za-z0-9_-]{43}$/, SUB=/^U[a-f0-9]{32}$/i;
+const TE=new TextEncoder(), TD=new TextDecoder();
+const safe={'cache-control':'no-store','referrer-policy':'no-referrer',
+ 'x-content-type-options':'nosniff','cross-origin-resource-policy':'same-origin',
+ 'content-security-policy':"default-src 'none'; frame-ancestors 'none'"};
+const deny=(status,code)=>{throw Object.assign(Error(code),{status,code});};
+const json=(status,body)=>new Response(JSON.stringify(body),{status,headers:{...safe,'content-type':'application/json; charset=utf-8'}});
+const redirect=(url,cookies=[])=>{
+ const h=new Headers({...safe,location:url});
+ for(const c of cookies)h.append('set-cookie',c);
+ return new Response(null,{status:303,headers:h});
+};
+const cookie=(name,value,age)=>name+'='+value+'; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age='+age;
+const clear=name=>cookie(name,'',0);
+const b64=b=>btoa(String.fromCharCode(...b)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+const unb64=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')+'='.repeat((4-s.length%4)%4)),c=>c.charCodeAt(0));
+const random=()=>b64(crypto.getRandomValues(new Uint8Array(32)));
+const bytes=async s=>new Uint8Array(await crypto.subtle.digest('SHA-256',TE.encode(s)));
+const digest=async s=>Array.from(await bytes(s),x=>x.toString(16).padStart(2,'0')).join('');
+const csrfFor=async session=>b64(await bytes('zs-app-csrf-v1:'+session));
+const eq=(a,b)=>{
+ if(typeof a!=='string'||typeof b!=='string'||a.length!==b.length)return false;
+ let n=0;for(let i=0;i<a.length;i++)n|=a.charCodeAt(i)^b.charCodeAt(i);return n===0;
+};
+const time=clock=>{const d=clock();if(!(d instanceof Date)||!Number.isFinite(d.getTime()))deny(503,'unavailable');return Math.floor(d.getTime()/1000);};
+function getCookie(req,name){
+ const raw=req.headers.get('cookie')||'';
+ if(raw.length>4096)deny(400,'invalid_input');
+ const found=raw.split(';').map(s=>s.trim()).filter(s=>s.startsWith(name+'='));
+ const value=found.length===1?found[0].slice(name.length+1):'';
+ if(!TOKEN.test(value))deny(401,'unauthorized');
+ return value;
+}
+function config(env,request){
+ if(env?.APP_NATIVE_BFF_ENABLED!=='true'||
+    env.ZS_APP_NATIVE_SYNTHETIC_ONLY==='true'||
+    !env.APP_NATIVE_BFF_DB||env.APP_NATIVE_BFF_DB===env.APP_NATIVE_DB||
+    typeof env.APP_NATIVE_BFF_DB.prepare!=='function'||
+    typeof env.APP_NATIVE_BFF_DB.batch!=='function'||
+    !/^\d{5,20}$/.test(env.LINE_LOGIN_CHANNEL_ID||'')||
+    typeof env.APP_NATIVE_LINE_CHANNEL_SECRET!=='string'||
+    env.APP_NATIVE_LINE_CHANNEL_SECRET.length<16||
+    !/^[a-f0-9]{64}$/i.test(env.APP_NATIVE_AUTH_KEY_HEX||'')||
+    typeof env.APP_NATIVE_AUDIT_HMAC_KEY!=='string'||
+    env.APP_NATIVE_AUDIT_HMAC_KEY.length<32)
+  deny(503,'unavailable');
+ let o,u;try{o=new URL(env.APP_NATIVE_BFF_ORIGIN);u=new URL(request.url);}catch{deny(503,'unavailable');}
+ if(o.protocol!=='https:'||o.origin!==env.APP_NATIVE_BFF_ORIGIN||
+    o.username||o.password||o.port||u.origin!==o.origin||u.hash)
+  deny(403,'forbidden_origin');
+ return {db:env.APP_NATIVE_BFF_DB,origin:o.origin,redirectUri:o.origin+CB,clientId:env.LINE_LOGIN_CHANNEL_ID,
+  clientSecret:env.APP_NATIVE_LINE_CHANNEL_SECRET,keyHex:env.APP_NATIVE_AUTH_KEY_HEX,
+  auditKey:env.APP_NATIVE_AUDIT_HMAC_KEY,url:u};
+}
+async function key(c){
+ return crypto.subtle.importKey('raw',Uint8Array.from(c.keyHex.match(/../g),s=>parseInt(s,16)),
+  'AES-GCM',false,['encrypt','decrypt']);
+}
+async function encrypt(c,plaintext,aad){
+ const iv=crypto.getRandomValues(new Uint8Array(12));
+ const enc=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:TE.encode(aad)},await key(c),TE.encode(plaintext));
+ return {iv:b64(iv),ciphertext:b64(new Uint8Array(enc))};
+}
+async function decrypt(c,iv,ciphertext,aad){
+ try{return TD.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(iv),additionalData:TE.encode(aad)},await key(c),unb64(ciphertext)));}
+ catch{deny(401,'unauthorized');}
+}
+const stmt=(c,q,...v)=>c.db.prepare(q).bind(...v);
+const one=async(c,q,...v)=>stmt(c,q,...v).first();
+const run=async(c,q,...v)=>stmt(c,q,...v).run();
+const changes=r=>r?.success===true&&r.meta?.changes===1;
+async function batch(c,statements){
+ const result=await c.db.batch(statements);
+ if(!Array.isArray(result)||result.length!==statements.length||!result.every(changes))deny(409,'authentication_state_changed');
+}
+function requireApi(req,c,write=false){
+ if(c.url.search||req.headers.get('x-zs-request')!=='1')deny(403,'forbidden_origin');
+ const site=req.headers.get('sec-fetch-site'),origin=req.headers.get('origin');
+ if((site&&site!=='same-origin')||(origin&&origin!==c.origin)||
+    (write&&origin!==c.origin))deny(403,'forbidden_origin');
+}
+async function readBody(req){
+ if(!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(req.headers.get('content-type')||''))deny(415,'json_required');
+ const raw=await req.text();if(raw.length>4096)deny(400,'invalid_input');
+ let b;try{b=JSON.parse(raw);}catch{deny(400,'invalid_input');}
+ if(!b||typeof b!=='object'||Array.isArray(b))deny(400,'invalid_input');return b;
+}
+async function provider(fetchImpl,path,params){
+ let res;
+ try{res=await fetchImpl('https://api.line.me/oauth2/v2.1/'+path,{
+  method:'POST',redirect:'manual',cache:'no-store',
+  headers:{'content-type':'application/x-www-form-urlencoded'},
+  body:new URLSearchParams(params),signal:AbortSignal.timeout(8000)});
+  if(res.status!==200||res.redirected)deny(401,'unauthorized');
+  return await res.json();
+ }catch{deny(401,'unauthorized');}
+}
+async function start(req,c,clock){
+ if(req.method!=='GET'||c.url.search)deny(404,'not_found');
+ const site=req.headers.get('sec-fetch-site');
+ if(site&&!['none','same-origin'].includes(site))deny(403,'forbidden_origin');
+ const now=time(clock),browser=random(),state=random(),nonce=random(),verifier=random();
+ const bh=await digest(browser),sh=await digest(state),nh=await digest(nonce);
+ const enc=await encrypt(c,JSON.stringify({verifier,nonce}),'attempt:'+sh+':'+bh);
+ await batch(c,[
+  stmt(c,'INSERT INTO app_auth_browsers(browser_hash,expires_at) VALUES(?,?)',bh,now+1800),
+  stmt(c,'INSERT INTO app_auth_attempts(state_hash,browser_hash,nonce_hash,verifier_ciphertext,verifier_iv,expires_at) VALUES(?,?,?,?,?,?)',
+   sh,bh,nh,enc.ciphertext,enc.iv,now+300)]);
+ const url=new URL('https://access.line.me/oauth2/v2.1/authorize');
+ for(const [k,v] of Object.entries({response_type:'code',client_id:c.clientId,redirect_uri:c.redirectUri,
+  state,nonce,scope:'openid',code_challenge:b64(await bytes(verifier)),code_challenge_method:'S256'}))
+  url.searchParams.set(k,v);
+ return redirect(url.toString(),[cookie(B,browser,1800),clear(S)]);
+}
+async function callback(req,c,clock,fetchImpl){
+ if(req.method!=='GET'||[...c.url.searchParams.keys()].sort().join(',')!=='code,state')
+  deny(400,'invalid_input');
+ const state=c.url.searchParams.get('state'),code=c.url.searchParams.get('code');
+ if(!TOKEN.test(state)||!code||!/^[A-Za-z0-9._~-]{1,1024}$/.test(code))deny(400,'invalid_input');
+ const bh=await digest(getCookie(req,B)),sh=await digest(state),now=time(clock),claim=random();
+ // Claim before the provider call. A failed or unknown exchange never releases the state.
+ await batch(c,[
+  stmt(c,"UPDATE app_auth_attempts SET phase='claimed',claim_id=?,claim_at=? WHERE state_hash=? AND browser_hash=? AND expires_at>? AND phase='pending' AND EXISTS(SELECT 1 FROM app_auth_browsers WHERE browser_hash=? AND expires_at>? AND revoked_at IS NULL)",claim,now,sh,bh,now,bh,now),
+  stmt(c,"INSERT INTO app_auth_audit(event_id,state_hash,event,created_at) SELECT ?,state_hash,'claimed',? FROM app_auth_attempts WHERE state_hash=? AND claim_id=? AND phase='claimed'",'claim-'+claim,now,sh,claim)]);
+ const attempt=await one(c,"SELECT verifier_ciphertext,verifier_iv,nonce_hash,expires_at FROM app_auth_attempts WHERE state_hash=? AND browser_hash=? AND claim_id=? AND phase='claimed'",sh,bh,claim);
+ if(!attempt)deny(401,'unauthorized');
+ const saved=JSON.parse(await decrypt(c,attempt.verifier_iv,attempt.verifier_ciphertext,'attempt:'+sh+':'+bh));
+ if(!TOKEN.test(saved.verifier)||!TOKEN.test(saved.nonce)||!eq(await digest(saved.nonce),attempt.nonce_hash))deny(401,'unauthorized');
+ const tokens=await provider(fetchImpl,'token',{grant_type:'authorization_code',code,redirect_uri:c.redirectUri,
+  client_id:c.clientId,client_secret:c.clientSecret,code_verifier:saved.verifier});
+ if(typeof tokens.id_token!=='string'||tokens.id_token.length<20||tokens.id_token.length>12000)deny(401,'unauthorized');
+ const claims=await provider(fetchImpl,'verify',{id_token:tokens.id_token,client_id:c.clientId,nonce:saved.nonce});
+ const at=time(clock);
+ if(claims.iss!=='https://access.line.me'||claims.aud!==c.clientId||!SUB.test(claims.sub||'')||
+    !Number.isSafeInteger(claims.iat)||!Number.isSafeInteger(claims.exp)||
+    claims.iat>at+60||claims.exp<=at||claims.exp<=claims.iat||
+    !TOKEN.test(claims.nonce||'')||!eq(await digest(claims.nonce),attempt.nonce_hash))
+  deny(401,'unauthorized');
+ const browser=await one(c,'SELECT expires_at FROM app_auth_browsers WHERE browser_hash=? AND expires_at>? AND revoked_at IS NULL',bh,at);
+ if(!browser)deny(401,'unauthorized');
+ const session=random(),sessionHash=await digest(session),csrf=await csrfFor(session);
+ const subject=await encrypt(c,claims.sub,'session:'+sessionHash+':'+bh);
+ const expiry=Math.min(at+900,claims.exp,browser.expires_at),complete=random();
+ if(expiry<=at)deny(401,'unauthorized');
+ await batch(c,[
+  stmt(c,"UPDATE app_auth_attempts SET phase='completed',completion_id=?,completed_at=? WHERE state_hash=? AND claim_id=? AND phase='claimed' AND expires_at>? AND EXISTS(SELECT 1 FROM app_auth_browsers WHERE browser_hash=? AND expires_at>? AND revoked_at IS NULL)",complete,at,sh,claim,at,bh,at),
+  stmt(c,"INSERT INTO app_auth_sessions(session_hash,state_hash,browser_hash,subject_ciphertext,csrf_hash,expires_at) SELECT ?,state_hash,browser_hash,?,?,? FROM app_auth_attempts WHERE state_hash=? AND completion_id=? AND phase='completed'",sessionHash,subject.iv+'.'+subject.ciphertext,await digest(csrf),expiry,sh,complete),
+  stmt(c,"INSERT INTO app_auth_audit(event_id,state_hash,event,created_at) SELECT ?,state_hash,'completed',? FROM app_auth_attempts WHERE state_hash=? AND completion_id=? AND phase='completed'",'complete-'+complete,at,sh,complete)]);
+ return redirect(c.origin+'/d1-app/',[cookie(S,session,expiry-at)]);
+}
+async function session(req,c,clock,requireCsrf){
+ const raw=getCookie(req,S),bh=await digest(getCookie(req,B)),sh=await digest(raw),now=time(clock);
+ const row=await one(c,'SELECT s.subject_ciphertext,s.csrf_hash,s.expires_at FROM app_auth_sessions s JOIN app_auth_browsers b ON b.browser_hash=s.browser_hash WHERE s.session_hash=? AND s.browser_hash=? AND s.expires_at>? AND s.revoked_at IS NULL AND b.expires_at>? AND b.revoked_at IS NULL',sh,bh,now,now);
+ if(!row)deny(401,'unauthorized');
+ const csrf=await csrfFor(raw);
+ if(!eq(await digest(csrf),row.csrf_hash))deny(401,'unauthorized');
+ if(requireCsrf&&!eq(req.headers.get('x-csrf-token'),csrf))deny(403,'forbidden_csrf');
+ const parts=row.subject_ciphertext.split('.');
+ if(parts.length!==2)deny(401,'unauthorized');
+ const sub=await decrypt(c,parts[0],parts[1],'session:'+sh+':'+bh);
+ if(!SUB.test(sub))deny(401,'unauthorized');
+ return {sub,sh,bh,csrf,expiresAt:row.expires_at};
+}
+const routes=new Map([
+ [P+'schedule/list',readAppNativeScheduleList],
+ [P+'schedule/add',addAppNativeSchedule],
+ [P+'schedule/confirm',confirmAppNativeSchedule],
+ [P+'schedule/lookup-add',lookupAppNativeScheduleAdd],
+ [P+'schedule/lookup-confirm',lookupAppNativeScheduleConfirm]
+]);
+/** Default-off candidate. Only actual provider responses and D1 session rows can authorize business operations. */
+export async function handleAppNativeBff(req,env,{fetchImpl=fetch,clock=()=>new Date()}={}){
+ try{
+  const c=config(env,req),path=c.url.pathname;
+  // Do not open the completed synthetic database even if accidentally rebound.
+  if(await one(c,"SELECT name FROM sqlite_master WHERE type='table' AND name='zs_app_native_integration_guard'"))
+   deny(503,'unavailable');
+  if(path===P+'auth/start')return await start(req,c,clock);
+  if(path===CB)return await callback(req,c,clock,fetchImpl);
+  if(path===P+'auth/session'&&req.method==='GET'){
+   requireApi(req,c);
+   const s=await session(req,c,clock,false);
+   const m=await one(c,'SELECT active,is_admin FROM members WHERE line_user_id=?',s.sub);
+   return json(200,{ok:true,data:{authenticated:true,active:m?.active===1,admin:m?.active===1&&m?.is_admin===1,csrfToken:s.csrf,expiresAt:s.expiresAt}});
+  }
+  if(path===P+'auth/logout'&&req.method==='POST'){
+   requireApi(req,c,true);
+   const s=await session(req,c,clock,true),now=time(clock);
+   await batch(c,[
+    stmt(c,'UPDATE app_auth_sessions SET revoked_at=? WHERE session_hash=? AND browser_hash=? AND revoked_at IS NULL',now,s.sh,s.bh),
+    stmt(c,'UPDATE app_auth_browsers SET revoked_at=? WHERE browser_hash=? AND revoked_at IS NULL',now,s.bh)]);
+   const h=new Headers({...safe,'content-type':'application/json; charset=utf-8'});
+   h.append('set-cookie',clear(S));h.append('set-cookie',clear(B));
+   return new Response(JSON.stringify({ok:true}),{status:200,headers:h});
+  }
+  const action=routes.get(path);
+  if(!action)deny(404,'not_found');
+  if(req.method!=='POST')deny(405,'method_not_allowed');
+  requireApi(req,c,true);
+  const body=await readBody(req);
+  if(path===P+'schedule/list'&&Object.keys(body).length!==0)deny(400,'invalid_input');
+  const s=await session(req,c,clock,true);
+  // The existing native adapters recheck live D1 membership, and writes include
+  // current admin + setup state in their transaction SQL. No client role/subject.
+  return json(200,await action({db:c.db,verifiedLineSubject:s.sub,body,auditHmacKey:c.auditKey,now:clock()}));
+ }catch(e){
+  const mapping={invalid_input:400,forbidden:403,schedule_read_forbidden:403,
+   schedule_read_unauthenticated:401,setup_incomplete:409,conflict:409,not_found:404,result_unknown:503};
+  const known=new Set(['invalid_input','unauthorized','forbidden_origin','forbidden_csrf','forbidden','not_found',
+   'json_required','method_not_allowed','authentication_state_changed','setup_incomplete','conflict','result_unknown']);
+  const status=Number.isInteger(e?.status)&&[400,401,403,404,405,409,415,503].includes(e.status)?e.status:(mapping[e?.code]||503);
+  const code=e?.code==='schedule_read_forbidden'?'forbidden':e?.code==='schedule_read_unauthenticated'?'unauthorized':
+   known.has(e?.code)?e.code:'unavailable';
+  return json(status,{ok:false,error:code});
+ }
+}

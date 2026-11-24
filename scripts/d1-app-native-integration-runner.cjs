@@ -29,8 +29,8 @@ const canRemote=()=>process.env.GITHUB_REPOSITORY==='hitoriojisan52/zenryoku-sma
 function ensureMain(){
  if(!canRemote())stop('NOT_MAIN_MANUAL');
  if(process.env.GITHUB_RUN_ATTEMPT!=='1')stop('RERUN_FORBIDDEN');
- if(['deploy','resume','preflight','recover'].includes(mode))stop('RETIRED_INITIAL_OR_WRANGLER_PATH');
- if(!['probe','diagnose'].includes(mode))stop('INVALID_MODE');
+ if(['deploy','resume','preflight','recover','probe'].includes(mode))stop('RETIRED_INITIAL_OR_WRANGLER_PATH');
+ if(mode!=='diagnose')stop('INVALID_MODE');
 }
 const quietEnv=(token,account)=>({
  ...process.env,CLOUDFLARE_API_TOKEN:token,CLOUDFLARE_ACCOUNT_ID:account,
