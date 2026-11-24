@@ -92,7 +92,7 @@ function expectedSchema(liff=false,deletion=false,memberState=false,receiptState
 function config(c,dir){
  const p=path.join(dir,'wrangler.json');
  const worker=path.join(ROOT,'d1-staging/app-native/business-stage-worker.mjs'),entry=path.join(dir,'entry.mjs');
- const assets=require('./app-native-legacy-assets.cjs').legacyAssets(ROOT);
+ const assets={...require('./app-native-legacy-assets.cjs').legacyAssets(ROOT),...require('./native-receipt-pdf-assets.cjs').loadPdfAssets()};
  fs.writeFileSync(entry,'import {handleBusinessStage,handleBusinessStageScheduled} from '+JSON.stringify(worker)+';\nconst legacyAssets='+JSON.stringify(assets)+';\nexport default {fetch:(req,env)=>handleBusinessStage(req,env,{legacyAssets}),scheduled:async(controller,env)=>{await handleBusinessStageScheduled(controller,env);}};\n');
  fs.writeFileSync(p,JSON.stringify({name:NAME,main:entry,
   compatibility_date:'2026-11-24',workers_dev:true,d1_databases:[{binding:'APP_NATIVE_BFF_DB',database_name:DBNAME,database_id:c.id}]}));
@@ -341,6 +341,7 @@ function updateMetadata(){return {main_module:'worker.mjs',compatibility_date:'2
 async function upload(c,bundle,fetcher=fetch,{preserve=false,approval=null,liffId=null,complete=false,enableMembers=false,enableGuest=false,receiptUrl=null}={}){
  if(receiptUrl&&(!preserve||approval||liffId||complete||enableMembers||enableGuest))stop('RECEIPT_UPLOAD_SCOPE');
  if(typeof bundle!=='string'||!bundle.trim())stop('BUNDLE_EMPTY');
+ if(require('node:zlib').gzipSync(bundle).length>3*1024*1024)stop('WORKER_COMPRESSED_SIZE_LIMIT');
  const form=new FormData();
  if(liffId&&(!preserve||approval||complete||enableMembers||enableGuest))stop('LIFF_UPLOAD_SCOPE');
  if(complete&&(!preserve||approval||liffId||enableMembers||enableGuest))stop('SCHEDULE_UPLOAD_SCOPE');

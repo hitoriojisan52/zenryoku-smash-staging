@@ -8,6 +8,9 @@ on:
       - 'scripts/app-native-receipt-witness.cjs'
       - 'scripts/native-receipt-deployment-capsule.cjs'
       - 'scripts/native-receipt-helper-discover.sh'
+      - 'scripts/native-receipt-pdf-assets.cjs'
+      - 'scripts/native-receipt-pdf-fetch.sh'
+      - 'tests/check-native-receipt-pdf-browser.cjs'
       - 'scripts/app-native-liff-provision.cjs'
       - 'scripts/app-native-legacy-assets.cjs'
       - 'live.js'
@@ -21,6 +24,9 @@ on:
       - 'scripts/app-native-receipt-witness.cjs'
       - 'scripts/native-receipt-deployment-capsule.cjs'
       - 'scripts/native-receipt-helper-discover.sh'
+      - 'scripts/native-receipt-pdf-assets.cjs'
+      - 'scripts/native-receipt-pdf-fetch.sh'
+      - 'tests/check-native-receipt-pdf-browser.cjs'
       - '.github/workflows/app-native-business-stage.yml'
       - 'd1-staging/app-native/auth-bff.mjs'
       - 'd1-staging/app-native/business-stage-worker.mjs'
@@ -52,6 +58,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Fetch exact PDF.js release and verify SHA-256
+        run: bash scripts/native-receipt-pdf-fetch.sh
+      - name: Native PDF canvas browser regression
+        run: node tests/check-native-receipt-pdf-browser.cjs
       - name: New environment and existing business regression
         run: |
           node --check scripts/app-native-business-stage.cjs
@@ -132,5 +142,7 @@ jobs:
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
+      - name: Fetch exact PDF.js release and verify SHA-256
+        run: bash scripts/native-receipt-pdf-fetch.sh
       - name: Dedicated approved stage action
         run: node scripts/app-native-business-stage.cjs "$ZS_APP_STAGE_MODE"

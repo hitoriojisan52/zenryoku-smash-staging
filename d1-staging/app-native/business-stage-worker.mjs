@@ -39,8 +39,10 @@ export async function handleBusinessStage(req,env,options={}){
    const prefix=liffOnly&&u.pathname.startsWith('/d1-app/liff/')?'/d1-app/liff/':'/d1-app/';
    const name=u.pathname.slice(prefix.length),assets=options.legacyAssets;
    if(Object.hasOwn(assets,name)&&!name.endsWith('.html')&&(!u.search||/^\?v=[A-Za-z0-9_-]{1,200}$/.test(u.search))){
-    const type=name.endsWith('.css')?'text/css':'text/javascript';
-    return new Response(assets[name],{headers:{'content-type':type+'; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff','cross-origin-resource-policy':'same-origin'}});
+    const vendor=name.startsWith('receipt-pdf-6.5.438/');
+    const v=assets[name],type=name.endsWith('.css')?'text/css':typeof v==='object'?v.type:'text/javascript';
+    const content=typeof v==='string'?v:Uint8Array.from(atob(v.base64),x=>x.charCodeAt(0));
+    return new Response(content,{headers:{'content-type':type+(type.startsWith('text/')?'; charset=utf-8':''),'cache-control':vendor?'public, max-age=31536000, immutable':'no-store','x-content-type-options':'nosniff','cross-origin-resource-policy':'same-origin',...(vendor?{'content-security-policy':"default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; worker-src 'self'"}:{})}});
    }
   }
   const auth=['/d1-app/',P+'auth/start',P+'auth/callback',P+'auth/session',P+'auth/logout'];
