@@ -1,0 +1,64 @@
+'use strict';
+const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite');
+const d=require('../scripts/app-native-business-stage.cjs');
+(async()=>{
+ const env={ZS_APP_STAGE_ACCOUNT_ID:'a'.repeat(32),ZS_APP_STAGE_DB_ID:'11111111-2222-3333-4444-555555555555',
+  ZS_APP_STAGE_ORIGIN:'https://'+d.NAME+'.example.workers.dev',ZS_APP_STAGE_LINE_CHANNEL_ID:'1234567890',
+  ZS_APP_STAGE_WORKER_TOKEN:'w'.repeat(43),ZS_APP_STAGE_D1_TOKEN:'d'.repeat(43),
+  ZS_APP_STAGE_LINE_SECRET:'b'.repeat(32),ZS_APP_STAGE_KEY_SEED:'c'.repeat(43),ZS_APP_STAGE_READY:'true'};
+ const c=d.readConfig(env);
+ assert.throws(()=>d.readConfig({...env,ZS_APP_STAGE_ORIGIN:'https://old.example.workers.dev'}),/ORIGIN_MISMATCH/);
+ assert.throws(()=>d.readConfig({...env,ZS_APP_STAGE_LINE_CHANNEL_ID:'2012602642'}),/EXISTING_LINE_CHANNEL_FORBIDDEN/);
+ assert.throws(()=>d.manual({},'deploy'),/MANUAL_MAIN_ONLY/);
+ const dispatch={GITHUB_REPOSITORY:'hitoriojisan52/zenryoku-smash-staging',GITHUB_REF:'refs/heads/main',
+  GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_RUN_ATTEMPT:'1'};
+ d.manual(dispatch,'deploy');assert.throws(()=>d.manual({...dispatch,GITHUB_RUN_ATTEMPT:'2'},'deploy'));
+ const db=new DatabaseSync(':memory:');db.exec('PRAGMA foreign_keys=ON');db.exec(d.schemaText());
+ const expected=d.expectedSchema();
+ for(const type of ['table','trigger']){
+  const names=db.prepare("SELECT name FROM sqlite_master WHERE type=? AND name NOT LIKE 'sqlite_%' ORDER BY name").all(type).map(x=>x.name);
+  assert.deepEqual(names,type==='table'?expected.tables:expected.triggers);
+ }
+ assert.equal(expected.tables.length,26);
+ for(const t of expected.tables.filter(n=>n!=='zs_app_business_stage_guard'))
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM '+t).get().n,0);
+ const meta=d.metadata(c);
+ assert.equal(meta.bindings.find(x=>x.name==='APP_NATIVE_BUSINESS_ENABLED').text,'false');
+ assert.notEqual(meta.bindings.find(x=>x.name==='APP_NATIVE_AUTH_KEY_HEX').text,meta.bindings.find(x=>x.name==='APP_NATIVE_AUDIT_HMAC_KEY').text);
+ const settings={bindings:meta.bindings.map(x=>x.type==='secret_text'?{name:x.name,type:x.type}:x)};
+ const secrets=settings.bindings.filter(x=>x.type==='secret_text');
+ d.assertBindings(c,{settings,secrets});
+ assert.throws(()=>d.assertBindings(c,{settings:{bindings:[]},secrets}));
+ const good=async(url,opts)=>{
+  assert.equal(opts.method,'GET');
+  const v=url.endsWith('/d1/database/'+c.id)?{name:d.DBNAME,uuid:c.id}:
+   url.endsWith('/settings')?{bindings:[]}:url.endsWith('/secrets')?[]:
+   url.endsWith('/schedules')?{schedules:[]}:url.endsWith('/subdomain')?{enabled:true}:
+   url.includes('/workers/domains?')?[]:url.endsWith('/workers/scripts')?[{id:d.NAME,routes:[]}]:null;
+  assert.notEqual(v,null);return Response.json({success:true,result:v});
+ };
+ await d.proveDb(c,good);await d.proveWorker(c,{fresh:true,fetcher:good});
+ await assert.rejects(d.proveDb(c,async()=>Response.json({success:true,result:{name:'wrong',uuid:c.id}})),/DB_NAME_UUID_MISMATCH/);
+ await assert.rejects(d.proveWorker(c,{fresh:true,fetcher:async(u,o)=>u.endsWith('/settings')?Response.json({success:true,result:settings}):good(u,o)}),/WORKER_NOT_FRESH/);
+ let uploads=0;
+ await d.upload(c,'export default {}',async(u,o)=>{
+  uploads++;assert.equal(u,'https://api.cloudflare.com/client/v4/accounts/'+c.account+'/workers/scripts/'+d.NAME);
+  assert.equal(o.method,'PUT');assert.equal(o.redirect,'manual');
+  assert.deepEqual(JSON.parse(await o.body.get('metadata').text()),meta);
+  return Response.json({success:true,result:{}});
+ });assert.equal(uploads,1);
+ let fail=0;await assert.rejects(d.upload(c,'export default {}',async()=>{fail++;throw Error('timeout');}),/UPLOAD_RESULT_UNKNOWN/);
+ assert.equal(fail,1);
+ const {handleBusinessStage}=await import('../d1-staging/app-native/business-stage-worker.mjs');
+ const binding={prepare(q){return {bind(...v){return {async first(){return db.prepare(q).get(...v);}};}};}};
+ const e={APP_NATIVE_BFF_DB:binding,APP_NATIVE_BFF_ORIGIN:c.origin,APP_NATIVE_BFF_ENABLED:'true',APP_NATIVE_BUSINESS_ENABLED:'false',ZS_APP_STAGE_AUTH_ONLY:'true'};
+ const req=p=>new Request(c.origin+p);
+ const h=await handleBusinessStage(req('/d1-app/v1/health'),e);
+ assert.equal(h.status,200);assert.equal((await h.json()).businessEnabled,false);
+ assert.equal((await handleBusinessStage(req('/d1-app/v1/schedule/add'),e)).status,404);
+ assert.equal((await handleBusinessStage(req('/d1-app/v1/health'),{...e,APP_NATIVE_BUSINESS_ENABLED:'true'})).status,503);
+ assert.equal((await handleBusinessStage(req('/d1-app/v1/health'),{...e,APP_NATIVE_DB:{}})).status,503);
+ db.exec('DELETE FROM zs_app_business_stage_guard');
+ assert.equal((await handleBusinessStage(req('/d1-app/v1/health'),e)).status,503);
+ db.close();console.log('New app business-stage auth-only deployment: schema, scoped upload, health and closed business routes PASS (offline)');
+})().catch(e=>{console.error(e);process.exitCode=1;});

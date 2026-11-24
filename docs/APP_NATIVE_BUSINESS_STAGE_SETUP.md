@@ -1,0 +1,45 @@
+# 新アプリ継続開発環境 — LINE本人認証のみ（2026/11/24承認）
+
+ユーザー承認：専用新Worker/D1を各1件構築し、専用検証LINEで実本人認証を確認する。旧環境・#19架空検証環境・既存LIFF/LINE・実管理者・実残高・本番・47 GAS_ONLYは変更禁止。旧Sheets移行0件。実会員登録なし。認証セッションのみ新D1に暗号化して保存。LINEチャネルは開発中のまま、テスター限定。業務API・Cronは停止。
+
+## 初回設定（まとめて一回）
+
+### Cloudflare
+
+[ダッシュボード](https://dash.cloudflare.com/) の対象アカウントで新規作成する。同名が存在すれば上書きせず報告。
+
+- Worker: `zenryoku-smash-app-native-business-stage`（Hello WorldをDeploy）。Settings → Domains & Routesで標準workers.devが有効、Custom Domains/Routesなし。Bindings/Triggers/Variables and Secretsなし。既存Workerは変更しない。
+- D1: `zenryoku-smash-app-native-business-stage-d1`（空、新規作成のみ）。Database IDとAccount IDを控える。既存DBからコピーしない。
+- [API Tokens](https://dash.cloudflare.com/profile/api-tokens)で新規2件。Worker Tokenは新Worker1件に限定したIndividual Workers / Editor、D1 Tokenは対象アカウントのD1 Edit。既存Token更新・流用や全Worker拡権は禁止。
+
+### LINE Developers
+
+[LINE Developers Console](https://developers.line.biz/console/)で既存と同じProviderの下に**新規LINE Loginチャネル**を作成（アプリタイプWeb、任意名例「全力☆スマッシュ 新アプリ検証」）。開発中のまま（公開しない）。チャネルAdmin/TesterのLINEアカウントだけで検証する。既存チャネルやLIFFは変更しない。
+LINEログイン設定 → コールバックURLには、新Workerの実際のworkers.dev URL + `/d1-app/v1/auth/callback` を1件登録。例：`https://zenryoku-smash-app-native-business-stage.hitori-ojisan-52.workers.dev/d1-app/v1/auth/callback`。
+Basic settingsのChannel IDとChannel secretを確認。メール/プロフィールの追加スコープ、Messaging API、LIFF作成不要。新チャネルのID/secretだけ使用する。
+
+### GitHub
+
+[Environment一覧](https://github.com/hitoriojisan52/zenryoku-smash-staging/settings/environments) → New environment → `app-native-business-stage`。既存Environmentは変更しない。
+
+| Variables | 設定値 |
+|---|---|
+| ZS_APP_STAGE_ACCOUNT_ID | 対象Cloudflare Account ID |
+| ZS_APP_STAGE_DB_ID | 新D1 UUID |
+| ZS_APP_STAGE_ORIGIN | 新Workerのhttps://...workers.dev（末尾 / なし） |
+| ZS_APP_STAGE_LINE_CHANNEL_ID | 新LINE Login Channel ID |
+| ZS_APP_STAGE_READY | true（上記新資源、ルートなし、開発中LINEチャネル確認後） |
+
+| Secrets | 設定値（チャット/Issueに貼らない） |
+|---|---|
+| ZS_APP_STAGE_WORKER_TOKEN | 新Worker限定Editor Token |
+| ZS_APP_STAGE_D1_TOKEN | 新D1用の対象アカウントD1 Edit Token |
+| ZS_APP_STAGE_LINE_SECRET | 新LINE Login Channel secret |
+| ZS_APP_STAGE_KEY_SEED | 新規ランダム43文字以上の英数字・-・_（パスワード管理アプリ等で生成） |
+
+## 一回の手動実行
+
+[専用Actions](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/workflows/app-native-business-stage.yml) → Run workflow → Branch main → mode deploy を**一回だけ**実行。固定名/UUID、空D1、Worker限定GET、標準workers.dev、ルート/ドメイン無し（スコープ上読取不可なら手動証跡）、ローカルbundleを検査してから専用D1に候補DDLを適用、既に成功実績のある公式multipart PUTで新Workerのみ配備。4つの認証用表＋既存候補業務表、専用ガード。業務・認証レコードは初期0件。すべての業務HTTP経路を閉じる。ログはカテゴリのみ、Providerの生ログやSecretsは出さない。成功コード ZS_APP_STAGE_AUTH_ONLY_READY。
+失敗時は **deployやRe-runを再実行せず** 結果画面を報告。inspectはGET/SELECTのみ、必要時に案内する。成功時も、実機確認は結果確認後に案内。LINE認証の画面URLは新Worker origin + /d1-app/。旧LIFF変更なし。
+
+[LINE公式ログイン](https://developers.line.biz/ja/docs/line-login/integrate-line-login/) / [Cloudflare Upload API](https://developers.cloudflare.com/api/resources/workers/subresources/scripts/methods/update/)。

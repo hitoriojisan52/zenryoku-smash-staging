@@ -1,0 +1,61 @@
+name: New app business-stage LINE auth (manual cloud only)
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'd1-staging/app-native/**'
+      - 'scripts/app-native-business-stage.cjs'
+      - 'tests/check-app-native-business-stage.cjs'
+      - '.github/workflows/app-native-business-stage.yml'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'deploy once to new empty resources; inspect is read-only'
+        required: true
+        type: choice
+        default: inspect
+        options: [inspect, deploy]
+permissions:
+  contents: read
+concurrency:
+  group: app-native-business-stage
+  cancel-in-progress: false
+jobs:
+  offline-safety:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: New environment and existing business regression
+        run: |
+          node --check scripts/app-native-business-stage.cjs
+          node tests/check-app-native-business-stage.cjs
+          node tests/check-d1-app-native-auth-bff.cjs
+          node tests/check-d1-phase38-route-contract.cjs
+  manual-new-business-stage-only:
+    if: github.event_name == 'workflow_dispatch'
+    needs: offline-safety
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: app-native-business-stage
+    env:
+      ZS_APP_STAGE_ACCOUNT_ID: ${{ vars.ZS_APP_STAGE_ACCOUNT_ID }}
+      ZS_APP_STAGE_DB_ID: ${{ vars.ZS_APP_STAGE_DB_ID }}
+      ZS_APP_STAGE_ORIGIN: ${{ vars.ZS_APP_STAGE_ORIGIN }}
+      ZS_APP_STAGE_LINE_CHANNEL_ID: ${{ vars.ZS_APP_STAGE_LINE_CHANNEL_ID }}
+      ZS_APP_STAGE_READY: ${{ vars.ZS_APP_STAGE_READY }}
+      ZS_APP_STAGE_WORKER_TOKEN: ${{ secrets.ZS_APP_STAGE_WORKER_TOKEN }}
+      ZS_APP_STAGE_D1_TOKEN: ${{ secrets.ZS_APP_STAGE_D1_TOKEN }}
+      ZS_APP_STAGE_LINE_SECRET: ${{ secrets.ZS_APP_STAGE_LINE_SECRET }}
+      ZS_APP_STAGE_KEY_SEED: ${{ secrets.ZS_APP_STAGE_KEY_SEED }}
+      ZS_APP_STAGE_MODE: ${{ inputs.mode }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Dedicated auth-only action
+        run: node scripts/app-native-business-stage.cjs "$ZS_APP_STAGE_MODE"

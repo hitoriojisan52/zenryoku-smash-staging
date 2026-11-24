@@ -1,0 +1,210 @@
+#!/usr/bin/env node
+'use strict';
+const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),cp=require('node:child_process'),crypto=require('node:crypto');
+const NAME='zenryoku-smash-app-native-business-stage',DBNAME=NAME+'-d1',MARK='ZS_APP_NATIVE_BUSINESS_STAGE_20261124';
+const ROOT=path.resolve(__dirname,'..'),WRANGLER='wrangler@4.166.0';
+const SCHEMA=[
+ 'd1-staging/migrations/0002_business_skeleton.sql',
+ 'd1-staging/phase38/app-native-candidate.sql',
+ 'd1-staging/phase39/initialization-guards-candidate.sql',
+ 'd1-staging/app-native/schedule-confirm-guards-candidate.sql',
+ 'd1-staging/app-native/schedule-auto-guards-candidate.sql',
+ 'd1-staging/app-native/auth-schema-candidate.sql',
+ 'd1-staging/app-native/business-stage-marker.sql'
+];
+const stop=code=>{throw Error('ZS_APP_STAGE_NO_GO_'+code);};
+function need(env,n,re){const v=env[n]||'';if(!re.test(v))stop('CONFIG_'+n);return v;}
+function readConfig(env){
+ const account=need(env,'ZS_APP_STAGE_ACCOUNT_ID',/^[a-f0-9]{32}$/i);
+ const id=need(env,'ZS_APP_STAGE_DB_ID',/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i);
+ const origin=need(env,'ZS_APP_STAGE_ORIGIN',/^https:\/\/[a-z0-9.-]+\.workers\.dev$/);
+ const u=new URL(origin);
+ if(!u.hostname.startsWith(NAME+'.')||u.origin!==origin)stop('ORIGIN_MISMATCH');
+ const channel=need(env,'ZS_APP_STAGE_LINE_CHANNEL_ID',/^\d{5,20}$/);
+ if(channel==='2012602642')stop('EXISTING_LINE_CHANNEL_FORBIDDEN');
+ const workerToken=need(env,'ZS_APP_STAGE_WORKER_TOKEN',/^[^\s]{20,500}$/);
+ const d1Token=need(env,'ZS_APP_STAGE_D1_TOKEN',/^[^\s]{20,500}$/);
+ const lineSecret=need(env,'ZS_APP_STAGE_LINE_SECRET',/^[a-f0-9]{32}$/i);
+ const seed=need(env,'ZS_APP_STAGE_KEY_SEED',/^[A-Za-z0-9_-]{43,128}$/);
+ if(workerToken===d1Token||seed===workerToken||seed===d1Token)stop('SECRETS_NOT_SEPARATE');
+ if(env.ZS_APP_STAGE_READY!=='true')stop('USER_NEW_RESOURCES_NOT_ATTESTED');
+ return {account,id,origin,channel,workerToken,d1Token,lineSecret,seed};
+}
+function manual(env,mode){
+ if(env.GITHUB_REPOSITORY!=='hitoriojisan52/zenryoku-smash-staging'||
+    env.GITHUB_REF!=='refs/heads/main'||env.GITHUB_EVENT_NAME!=='workflow_dispatch'||
+    env.GITHUB_RUN_ATTEMPT!=='1'||!['deploy','inspect'].includes(mode))stop('MANUAL_MAIN_ONLY');
+}
+const prefix='/workers/scripts/'+NAME;
+const root=c=>'https://api.cloudflare.com/client/v4/accounts/'+c.account;
+async function cf(c,token,endpoint,fetcher=fetch){
+ let res,body;
+ try{
+  res=await fetcher(root(c)+endpoint,{method:'GET',headers:{authorization:'Bearer '+token,accept:'application/json'},redirect:'manual',signal:AbortSignal.timeout(15000)});
+  body=await res.json();
+ }catch{stop('METADATA_READ_FAILED');}
+ if(!res.ok||res.redirected||body?.success!==true)stop('METADATA_READ_FAILED');
+ return body.result;
+}
+async function proveDb(c,fetcher=fetch){
+ const db=await cf(c,c.d1Token,'/d1/database/'+c.id,fetcher);
+ if(db?.name!==DBNAME||db.uuid!==c.id)stop('DB_NAME_UUID_MISMATCH');
+}
+async function proveWorker(c,{fresh,fetcher=fetch}={}){
+ const s=await cf(c,c.workerToken,prefix+'/settings',fetcher);
+ const sec=await cf(c,c.workerToken,prefix+'/secrets',fetcher);
+ const cron=await cf(c,c.workerToken,prefix+'/schedules',fetcher);
+ const sub=await cf(c,c.workerToken,prefix+'/subdomain',fetcher);
+ if(!Array.isArray(s?.bindings)||!Array.isArray(sec)||!Array.isArray(cron?.schedules)||cron.schedules.length!==0)
+  stop('WORKER_SURFACE_NOT_VERIFIED');
+ if(sub?.enabled!==true)stop('WORKERS_DEV_DISABLED');
+ if(fresh&&(s.bindings.length!==0||sec.length!==0))stop('WORKER_NOT_FRESH');
+ // Scoped tokens may not list account-wide routes/domains. Manual attestation
+ // required, but a known nonempty API response is never overridden.
+ let domains,scripts;
+ try{domains=await cf(c,c.workerToken,'/workers/domains?service='+encodeURIComponent(NAME),fetcher);}catch{}
+ if(domains!==undefined&&(!Array.isArray(domains)||domains.length!==0))stop('CUSTOM_DOMAINS_NOT_EMPTY');
+ try{scripts=await cf(c,c.workerToken,'/workers/scripts',fetcher);}catch{}
+ if(scripts!==undefined){
+  if(!Array.isArray(scripts))stop('ROUTES_UNKNOWN');
+  const own=scripts.filter(x=>x?.id===NAME);
+  if(own.length!==1)stop('WORKER_IDENTITY_UNKNOWN');
+  if(Array.isArray(own[0].routes)&&own[0].routes.length!==0)stop('ROUTES_NOT_EMPTY');
+ }
+ return {settings:s,secrets:sec};
+}
+function schemaText(){return SCHEMA.map(p=>fs.readFileSync(path.join(ROOT,p),'utf8')).join('\n');}
+function expectedSchema(){
+ const sql=schemaText();
+ const names=(type)=>[...sql.matchAll(new RegExp('\\bCREATE\\s+'+type+'\\s+(?:IF\\s+NOT\\s+EXISTS\\s+)?([a-zA-Z_][a-zA-Z0-9_]*)','gi'))].map(m=>m[1]);
+ return {tables:[...new Set(names('TABLE'))].sort(),triggers:[...new Set(names('TRIGGER'))].sort()};
+}
+function config(c,dir){
+ const p=path.join(dir,'wrangler.json');
+ fs.writeFileSync(p,JSON.stringify({name:NAME,main:path.join(ROOT,'d1-staging/app-native/business-stage-worker.mjs'),
+  compatibility_date:'2026-11-24',workers_dev:true,d1_databases:[{binding:'APP_NATIVE_BFF_DB',database_name:DBNAME,database_id:c.id}]}));
+ return p;
+}
+function cli(c,token,args){
+ // Only the relevant Cloudflare credential is supplied to the child process.
+ const env={PATH:process.env.PATH,HOME:process.env.HOME,
+  CLOUDFLARE_API_TOKEN:token,CLOUDFLARE_ACCOUNT_ID:c.account,WRANGLER_SEND_METRICS:'false',CI:'true'};
+ const p=cp.spawnSync('npx',['--yes',WRANGLER,...args],{cwd:ROOT,env,encoding:'utf8',timeout:180000,maxBuffer:8*1024*1024});
+ if(p.error||p.status!==0)stop('CLI_'+args[0].toUpperCase()+'_FAILED_OR_UNKNOWN');
+ return p.stdout;
+}
+function query(c,conf,sql){
+ if(!sql.startsWith('SELECT ')||sql.includes(';'))stop('NOT_READ_ONLY');
+ const raw=cli(c,c.d1Token,['d1','execute','APP_NATIVE_BFF_DB','--remote','--config',conf,'--command',sql,'--json']);
+ try{
+  const data=JSON.parse(raw),items=Array.isArray(data)?data:[data];
+  if(items.some(x=>x?.success===false))stop('SQL_READ_FAILED');
+  const rows=items.flatMap(x=>x?.results||x?.result?.results||[]);
+  if(!Array.isArray(rows))stop('SQL_READ_SHAPE');
+  return rows;
+ }catch{stop('SQL_READ_FAILED');}
+}
+const objects=(c,conf,type)=>query(c,conf,"SELECT name FROM sqlite_master WHERE type='"+type+"' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' ORDER BY name").map(x=>x.name);
+function verifySchema(c,conf,{initial=false}={}){
+ const schema=expectedSchema();
+ for(const type of ['table','trigger']){
+  const actual=objects(c,conf,type),expected=type==='table'?schema.tables:schema.triggers;
+  if(JSON.stringify(actual)!==JSON.stringify(expected))stop('SCHEMA_'+type.toUpperCase()+'_MISMATCH');
+ }
+ const marker=query(c,conf,"SELECT COUNT(*) AS n FROM zs_app_business_stage_guard WHERE marker='"+MARK+"' AND auth_only=1");
+ if(marker.length!==1||marker[0].n!==1)stop('GUARD_MISMATCH');
+ const tables=schema.tables.filter(n=>n!=='zs_app_business_stage_guard'&&(initial||!n.startsWith('app_auth_')));
+ const rows=query(c,conf,'SELECT ('+tables.map(n=>'(SELECT COUNT(*) FROM '+n+')').join('+')+') AS n');
+ if(rows.length!==1||rows[0].n!==0)stop('BUSINESS_OR_INITIAL_ROWS_NOT_EMPTY');
+}
+function metadata(c){
+ const derive=label=>crypto.createHmac('sha256',c.seed).update(label).digest('hex');
+ return {main_module:'worker.mjs',compatibility_date:'2026-11-24',observability:{enabled:false},
+  bindings:[
+   {name:'APP_NATIVE_BFF_DB',type:'d1',id:c.id},
+   ...Object.entries({APP_NATIVE_BFF_ENABLED:'true',APP_NATIVE_BUSINESS_ENABLED:'false',
+    ZS_APP_STAGE_AUTH_ONLY:'true',APP_NATIVE_BFF_ORIGIN:c.origin,LINE_LOGIN_CHANNEL_ID:c.channel})
+    .map(([name,text])=>({name,type:'plain_text',text})),
+   ...Object.entries({APP_NATIVE_LINE_CHANNEL_SECRET:c.lineSecret,
+    APP_NATIVE_AUTH_KEY_HEX:derive('zs-app-stage-auth-encryption-v1'),
+    APP_NATIVE_AUDIT_HMAC_KEY:derive('zs-app-stage-audit-v1')})
+    .map(([name,text])=>({name,type:'secret_text',text}))
+  ]};
+}
+function assertBindings(c,{settings,secrets}){
+ const expected=metadata(c).bindings,b=settings?.bindings;
+ if(!Array.isArray(b)||b.length!==expected.length)stop('BINDINGS_MISMATCH');
+ for(const e of expected){
+  const match=b.filter(x=>x.name===e.name&&x.type===e.type);
+  if(match.length!==1||(e.type==='d1'&&match[0].id!==e.id&&match[0].database_id!==e.id)||
+     (e.type==='plain_text'&&match[0].text!==e.text))stop('BINDINGS_MISMATCH');
+ }
+ const names=expected.filter(x=>x.type==='secret_text').map(x=>x.name).sort();
+ if(!Array.isArray(secrets)||JSON.stringify(secrets.map(x=>x.name).sort())!==JSON.stringify(names))stop('SECRETS_MISMATCH');
+}
+async function upload(c,bundle,fetcher=fetch){
+ if(typeof bundle!=='string'||!bundle.trim())stop('BUNDLE_EMPTY');
+ const form=new FormData();
+ form.append('metadata',new Blob([JSON.stringify(metadata(c))],{type:'application/json'}),'metadata.json');
+ form.append('worker.mjs',new Blob([bundle],{type:'application/javascript+module'}),'worker.mjs');
+ let response,body;
+ try{response=await fetcher(root(c)+prefix,{method:'PUT',headers:{authorization:'Bearer '+c.workerToken,accept:'application/json'},
+  body:form,redirect:'manual',signal:AbortSignal.timeout(60000)});body=await response.json();}
+ catch{stop('UPLOAD_RESULT_UNKNOWN');}
+ if(!response.ok||response.redirected||body?.success!==true){
+  console.error('ZS_APP_STAGE_UPLOAD_HTTP='+response.status);
+  stop('UPLOAD_REJECTED_OR_UNKNOWN');
+ }
+}
+async function health(c,fetcher=fetch){
+ let res,body;
+ try{
+  res=await fetcher(c.origin+'/d1-app/v1/health',{method:'GET',redirect:'manual',cache:'no-store',signal:AbortSignal.timeout(10000)});
+  if(res.status===200&&!res.redirected)body=await res.json();
+ }catch{return false;}
+ return body?.ok===true&&body.service==='business-stage-auth-only'&&body.d1===true&&body.businessEnabled===false;
+}
+async function main(){
+ const mode=process.argv[2];manual(process.env,mode);const c=readConfig(process.env);
+ await proveDb(c);
+ const surface=await proveWorker(c,{fresh:mode==='deploy'});
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'zs-app-business-'));
+ try{
+  const conf=config(c,dir);
+  if(mode==='deploy'){
+   if(objects(c,conf,'table').length!==0||objects(c,conf,'trigger').length!==0)stop('D1_NOT_FRESH');
+   // Local bundle before the first remote mutation.
+   const out=path.join(dir,'bundle');
+   cli(c,c.workerToken,['deploy','--dry-run','--config',conf,'--outdir',out]);
+   const modules=fs.readdirSync(out,{withFileTypes:true}).filter(x=>/\.(m?js)$/.test(x.name));
+   if(modules.length!==1||!modules[0].isFile())stop('BUNDLE_NOT_SINGLE_MODULE');
+   const bundle=fs.readFileSync(path.join(out,modules[0].name),'utf8');
+   await proveDb(c);await proveWorker(c,{fresh:true});
+   if(objects(c,conf,'table').length!==0||objects(c,conf,'trigger').length!==0)stop('D1_NOT_FRESH');
+   console.log('ZS_APP_STAGE_PREFLIGHT_PASS: exact new resources, empty D1, local bundle');
+   const file=path.join(dir,'schema.sql');fs.writeFileSync(file,schemaText());
+   cli(c,c.d1Token,['d1','execute','APP_NATIVE_BFF_DB','--remote','--config',conf,'--file',file,'--yes']);
+   verifySchema(c,conf,{initial:true});
+   console.log('ZS_APP_STAGE_SCHEMA_PASS: all expected schema, no business or auth rows');
+   await proveWorker(c,{fresh:true});
+   await upload(c,bundle);
+   console.log('ZS_APP_STAGE_UPLOAD_ACK: dedicated Worker only');
+  }
+  const current=mode==='inspect'?surface:await proveWorker(c,{fresh:false});
+  assertBindings(c,current);verifySchema(c,conf);
+  // Read-only retry for public propagation, never retry upload or SQL.
+  for(let i=0;i<6;i++){
+   if(i)await new Promise(resolve=>setTimeout(resolve,5000));
+   if(await health(c)){
+    console.log('ZS_APP_STAGE_AUTH_ONLY_READY: exact bindings, empty business tables, native D1 health; actual LINE login not tested');
+    return;
+   }
+  }
+  stop('PUBLIC_HEALTH_NOT_VERIFIED');
+ }finally{fs.rmSync(dir,{recursive:true,force:true});}
+}
+if(require.main===module)main().catch(e=>{
+ console.error(typeof e?.message==='string'&&e.message.startsWith('ZS_APP_STAGE_NO_GO_')?e.message:'ZS_APP_STAGE_NO_GO_UNCLASSIFIED');
+ process.exitCode=1;
+});
+module.exports={readConfig,manual,expectedSchema,schemaText,metadata,assertBindings,proveDb,proveWorker,upload,health,NAME,DBNAME};
