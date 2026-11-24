@@ -12,11 +12,11 @@ const {DatabaseSync}=require('node:sqlite');
   'd1-staging/app-native/auth-schema-candidate.sql'])sql.exec(fs.readFileSync(path.join(root,p),'utf8'));
  const sub='U'+'a'.repeat(32),ordinary='U'+'b'.repeat(32);
  const db={
-  prepare(q){return {bind(...v){return {
+  prepare(q){const bound=(...v)=>({
    async first(){return sql.prepare(q).get(...v)||null;},
    async all(){return {success:true,results:sql.prepare(q).all(...v)};},
    async run(){return {success:true,meta:{changes:Number(sql.prepare(q).run(...v).changes)}};}
-  };}};},
+  });return {...bound(),bind:bound};},
   async batch(s){sql.exec('BEGIN IMMEDIATE');try{const out=[];for(const x of s)out.push(await x.run());sql.exec('COMMIT');return out;}catch(e){sql.exec('ROLLBACK');throw e;}}
  };
  // Seed an independently prepared fictional admin/opening using existing guards.
