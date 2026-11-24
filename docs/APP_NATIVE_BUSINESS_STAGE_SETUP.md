@@ -55,3 +55,6 @@ Basic settingsのChannel IDとChannel secretを確認。メール/プロフィ�
 
 ## 実機LINE自動ログインエラー（2026/11/24）
 通常Chromeで画面表示成功。LINE押下後のLINEダイアログエラーは原因未確定。[公式自動ログイン失敗時の対応](https://developers.line.biz/ja/docs/line-login/how-to-handle-auto-login-failure/)に従いブラウザ認証を選べるリンクを追加。旧deployは退役。mainのupdate-authは新専用Workerの既存D1/plain_text/secret_text bindingを保持したコード更新のみ、SQL書込・鍵変更なし。公開画面に代替リンクがあることまで確認。新規LINEチャネルの開発中、Web、Callback完全一致、Admin/TesterのLINE連携を確認。既存LINE/LIFFは変更しない。
+
+## LINE認可戻り先の修正（2026/11/24）
+#7配備成功。LINE権限400後にユーザーがビジネスID連携を変更し、ログイン後 `invalid_input`。LINE公式query応答、RFC6749 opaque code・追加パラメータ・エラー応答に対応。重複state/code/error拒否、ブラウザcookie・state単回消費・PKCE・nonce検証維持。エラーは固定日本語＋確認コードのみ、raw URLやtokenは表示/記録しない。update-authの新revision確認後に認証画面から新規ログイン。既存環境・Token・SQL変更なし。
