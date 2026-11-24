@@ -106,7 +106,7 @@ const d=require('../scripts/app-native-business-stage.cjs');
  assert.equal((await handleBusinessStage(req('/d1-app/v1/internal/provision-test'),setupEnv)).status,404);
  const scheduleWitness=async(u,o)=>u.endsWith('/d1-app/')?new Response('<meta name="zs-stage-schedule" content="master-v1"><a href="/d1-app/schedule/">日程</a>'):u.endsWith('/d1-app/schedule/')?new Response(null,{status:303,headers:{location:'/d1-app/'}}):u.endsWith('/schedule/list')?Response.json({ok:false,error:'unauthorized'},{status:401}):Response.json({ok:false,error:'not_found'},{status:404});
  assert.equal(await d.inspectSchedule(c,scheduleWitness),true);assert.equal(await d.inspectSchedule(c,async(u,o)=>u.endsWith('/schedule/list')?Response.json({ok:true}):scheduleWitness(u,o)),false);
- const setupHealth=await handleBusinessStage(req('/d1-app/v1/health'),setupEnv);assert.equal((await setupHealth.json()).service,'business-stage-setup-only');
+ const setupHealth=await handleBusinessStage(req('/d1-app/v1/health'),setupEnv);assert.equal((await setupHealth.json()).service,'business-stage-schedule');
  // The fixture has completed initial setup, but lacks auth config; only
  // the explicit schedule allowlist reaches the BFF, not arbitrary routes.
  assert.equal((await handleBusinessStage(req('/d1-app/v1/schedule/delete'),setupEnv)).status,404);

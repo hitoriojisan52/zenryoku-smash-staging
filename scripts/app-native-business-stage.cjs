@@ -106,7 +106,7 @@ function query(c,conf,sql){
  }catch{stop('SQL_READ_FAILED');}
 }
 const objects=(c,conf,type)=>query(c,conf,"SELECT name FROM sqlite_master WHERE type='"+type+"' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' ORDER BY name").map(x=>x.name);
-function verifySchema(c,conf,{initial=false,setupState=false}={}){
+function verifySchema(c,conf,{initial=false,setupState=false,scheduleState=false}={}){
  const schema=expectedSchema();
  for(const type of ['table','trigger']){
   const actual=objects(c,conf,type),expected=type==='table'?schema.tables:schema.triggers;
@@ -115,18 +115,21 @@ function verifySchema(c,conf,{initial=false,setupState=false}={}){
  const marker=query(c,conf,"SELECT COUNT(*) AS n FROM zs_app_business_stage_guard WHERE marker='"+MARK+"' AND auth_only=1");
  if(marker.length!==1||marker[0].n!==1)stop('GUARD_MISMATCH');
  const tables=schema.tables.filter(n=>n!=='zs_app_business_stage_guard'&&(initial||!n.startsWith('app_auth_')));
- if(setupState){const rows=query(c,conf,setupWitnessSql(tables));return classifySetupWitness(rows);}
+ if(setupState||scheduleState){const rows=query(c,conf,setupWitnessSql(tables,scheduleState));return classifySetupWitness(rows);}
  const rows=query(c,conf,'SELECT ('+tables.map(n=>'(SELECT COUNT(*) FROM '+n+')').join('+')+') AS n');
  if(rows.length!==1||rows[0].n!==0)stop('BUSINESS_OR_INITIAL_ROWS_NOT_EMPTY');
 }
 
  // One read-only snapshot; never return names, LINE IDs, amounts, dates or IDs.
-function setupWitnessSql(tables){
- const rest=tables.filter(n=>!['members','app_setup_state','ledger_rows','operation_audit'].includes(n));
+function setupWitnessSql(tables,allowSchedule=false){
+ const rest=tables.filter(n=>!['members','app_setup_state','ledger_rows','operation_audit',...(allowSchedule?['practices']:[])].includes(n));
  if(!rest.length||rest.some(n=>!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(n)))stop('SCHEMA_WITNESS_INVALID');
+ const ledger=allowSchedule?" WHERE kind='opening'":"",audits=allowSchedule?" WHERE operation IN ('setup.admin','setup.opening')":"";
+ const other=rest.map(n=>"(SELECT COUNT(*) FROM "+n+")");
+ if(allowSchedule)other.push("(SELECT COUNT(*) FROM ledger_rows WHERE kind NOT IN ('opening','practice'))","(SELECT COUNT(*) FROM operation_audit WHERE operation NOT IN ('setup.admin','setup.opening','schedule.add','schedule.confirm'))","(SELECT COUNT(*) FROM practices p WHERE (p.enabled=0 AND EXISTS(SELECT 1 FROM ledger_rows l WHERE l.practice_id=p.practice_id)) OR (p.enabled=1 AND NOT EXISTS(SELECT 1 FROM ledger_rows l WHERE l.practice_id=p.practice_id AND l.row_id='P-'||p.practice_id AND l.kind='practice' AND l.ledger_date=p.practice_date AND l.publish_operation_id=p.confirm_operation_id)))","(SELECT COUNT(*) FROM ledger_rows l WHERE l.kind='practice' AND NOT EXISTS(SELECT 1 FROM practices p WHERE p.practice_id=l.practice_id AND p.enabled=1 AND l.row_id='P-'||p.practice_id AND l.ledger_date=p.practice_date AND l.publish_operation_id=p.confirm_operation_id))");
  return "SELECT (SELECT COUNT(*) FROM members) AS members,(SELECT COUNT(*) FROM app_setup_state) AS states,"+
-  "(SELECT COUNT(*) FROM ledger_rows) AS ledger,(SELECT COUNT(*) FROM operation_audit) AS audits,"+
-  "("+rest.map(n=>"(SELECT COUNT(*) FROM "+n+")").join("+")+") AS other,"+
+  "(SELECT COUNT(*) FROM ledger_rows"+ledger+") AS ledger,(SELECT COUNT(*) FROM operation_audit"+audits+") AS audits,"+
+  "("+other.join("+")+") AS other,"+
   "(SELECT COUNT(*) FROM app_setup_state s JOIN members m ON m.member_id=s.bootstrap_admin_member_id WHERE s.singleton_key='app' AND m.active=1 AND m.is_admin=1 AND ((s.state='admin_ready' AND s.generation=1 AND s.opening_row_id IS NULL) OR (s.state='ready' AND s.generation=2 AND s.opening_row_id IS NOT NULL))) AS admin_state,"+
   "(SELECT COUNT(*) FROM operation_audit a JOIN app_setup_state s ON a.actor_member_id=s.bootstrap_admin_member_id WHERE a.operation='setup.admin' AND a.target_id='app' AND json_valid(a.result_json) AND json_extract(a.result_json,'$.response.operationId')=a.operation_id AND json_extract(a.result_json,'$.response.memberId')=s.bootstrap_admin_member_id AND json_extract(a.result_json,'$.response.state')='admin_ready' AND json_extract(a.result_json,'$.response.generation')=1 AND (s.generation=2 OR s.operation_id=a.operation_id)) AS admin_audit,"+
   "(SELECT COUNT(*) FROM app_setup_state s JOIN ledger_rows l ON l.row_id=s.opening_row_id JOIN operation_audit a ON a.operation_id=s.operation_id AND a.target_id=l.row_id AND a.actor_member_id=s.bootstrap_admin_member_id WHERE s.state='ready' AND s.generation=2 AND l.kind='opening' AND l.status='confirmed' AND l.version=1 AND l.income_yen=0 AND l.expense_yen=0 AND l.balance_yen>=0 AND l.created_by_member_id=s.bootstrap_admin_member_id AND a.operation='setup.opening' AND json_valid(a.result_json) AND json_extract(a.result_json,'$.response.operationId')=a.operation_id AND json_extract(a.result_json,'$.response.openingRowId')=l.row_id AND json_extract(a.result_json,'$.response.openingDate')=l.ledger_date AND json_extract(a.result_json,'$.response.amountYen')=l.balance_yen AND json_extract(a.result_json,'$.response.state')='ready' AND json_extract(a.result_json,'$.response.generation')=2) AS opening_audit";
@@ -290,12 +293,12 @@ async function main(){
   }
   if(mode==='update-schedule'){
    assertBindings(c,surface,approval);
-   if(verifySchema(c,conf,{setupState:true})!=='ready')stop('SCHEDULE_SETUP_NOT_READY');
+   if(verifySchema(c,conf,{scheduleState:true})!=='ready')stop('SCHEDULE_SETUP_NOT_READY');
    const out=path.join(dir,'bundle');cli(c,c.workerToken,['deploy','--dry-run','--config',conf,'--outdir',out]);
    const modules=fs.readdirSync(out,{withFileTypes:true}).filter(x=>/\.(m?js)$/.test(x.name));if(modules.length!==1||!modules[0].isFile())stop('BUNDLE_NOT_SINGLE_MODULE');
-   await proveDb(c);assertBindings(c,await proveWorker(c,{fresh:false}),approval);if(verifySchema(c,conf,{setupState:true})!=='ready')stop('SCHEDULE_SETUP_CHANGED');
+   await proveDb(c);assertBindings(c,await proveWorker(c,{fresh:false}),approval);if(verifySchema(c,conf,{scheduleState:true})!=='ready')stop('SCHEDULE_SETUP_CHANGED');
    await upload(c,fs.readFileSync(path.join(out,modules[0].name),'utf8'),fetch,{preserve:true});
-   assertBindings(c,await proveWorker(c,{fresh:false}),approval);if(verifySchema(c,conf,{setupState:true})!=='ready')stop('SCHEDULE_SETUP_CHANGED');
+   assertBindings(c,await proveWorker(c,{fresh:false}),approval);if(verifySchema(c,conf,{scheduleState:true})!=='ready')stop('SCHEDULE_SETUP_CHANGED');
    for(let i=0;i<6;i++){if(i)await new Promise(resolve=>setTimeout(resolve,5000));if(await inspectSchedule(c)){console.log('ZS_APP_STAGE_SCHEDULE_READY: master menu, unauthenticated page/API refusal, setup closed, initial ledger and members unchanged; no schedule write performed');return;}}
    stop('SCHEDULE_PUBLIC_WITNESS_FAILED');
   }
