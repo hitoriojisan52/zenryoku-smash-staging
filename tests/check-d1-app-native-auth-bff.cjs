@@ -466,7 +466,7 @@ const {DatabaseSync}=require('node:sqlite');
  // Dedicated member lifecycle with BOTH genuine session issuance paths and
  // the actual HTTP handlers. All data and provider responses are synthetic.
  sql.exec(fs.readFileSync(path.join(root,'d1-staging/app-native/member-guards-candidate.sql'),'utf8'));
- const me={...le,APP_NATIVE_MEMBER_ENABLED:'true'};
+ const me={...le,APP_NATIVE_MEMBER_ENABLED:'true',APP_NATIVE_PARTICIPATION_ENABLED:'true'};
  assert.equal((await handle(req('auth/session','GET',headers(ls2)),me,{clock:()=>now})).status,401);
  subject=sub;const adminM=await login(me),adminI=await session(adminM,me),ah=headers(adminM,adminI.csrfToken);
  assert.equal(adminI.memberManagementAvailable,true);
@@ -570,6 +570,122 @@ const {DatabaseSync}=require('node:sqlite');
  assert.ok(!JSON.stringify(endM.withdrawn).includes(newSub));
  await mData('schedule/list',bh,{},401);await mData('schedule/list',oh,{},401);
  assert.throws(()=>sql.prepare("INSERT INTO members(member_id,display_name,line_user_id,active,is_admin) VALUES(?,'架空',?,1,0)").run(newMember.memberId,'U'+'d'.repeat(32)),/MEMBER_HISTORICAL_ID/);
+ // Exercise actual authenticated BFF route and member-only page with a new session bound to the newly approved member.
+ const rejoinedSession=await exchange(await newChallenge(rejoinUser.browser,me),{},me);assert.equal(rejoinedSession.status,200);
+ const rejoinedAuth={browser:rejoinUser.browser,session:cookie(rejoinedSession,'__Host-zs_app_session')};
+ const rejoinedInfo=await session(rejoinedAuth,me),jh=headers(rejoinedAuth,rejoinedInfo.csrfToken);
+ assert.equal(rejoinedInfo.role,'member');assert.equal(rejoinedInfo.memberId,rejoined.memberId);
+ assert.equal((await worker(new Request(origin+'/d1-app/liff/live.html',{headers:jh}),me,{clock:()=>now,legacyAssets:{'live.html':'standard'}})).status,200);
+ assert.equal((await doM('attendance/mine',lh,{})).status,401);
+ assert.equal((await mData('attendance/mine',jh,{})).memberName,'架空次郎');
+ await mData('participant/list',jh,{practiceId:''},403);
+ await mData('visitor/admin-list',jh,{},403);
+ // Candidate uses actual D1 batch SQL against the same native schema.
+ const {readAttendanceMine,readParticipantList,submitAttendance,lookupAttendance,changeParticipant,lookupParticipantChange,requestVisitor,decideVisitor,modifyVisitor,readVisitorMine,readVisitorAdmin,readVisitorPractices,lookupVisitorChange}=await import('../d1-staging/app-native/participation.mjs');
+ const ctx={db,verifiedLineSubject:newSub,now,auditHmacKey:env.APP_NATIVE_AUDIT_HMAC_KEY};
+ const adminCtx={...ctx,verifiedLineSubject:sub};
+ // The currently retained LIFF practice is not yet published.
+ const beforeList=(await readAttendanceMine({...ctx,body:{}})).data;
+ assert.ok(!beforeList.practices.some(p=>p.practiceId===lAdd.practiceId));
+ const attempt={operationId:'OP-SYN-ATTEND-0001',practiceId:lAdd.practiceId,attending:true,memo:'架空',expectedVersion:null};
+ await assert.rejects(()=>submitAttendance({...ctx,body:attempt}),e=>e.code==='not_found');
+ // Confirm using real app-native HTTP path, preserving ledger and audit.
+ const confirmP=await mData('schedule/confirm',ah,{operationId:'OP-SYN-ATTEND-CONF1',practiceId:lAdd.practiceId,expectedVersion:1});
+ assert.equal(confirmP.ledgerCreated,true);
+ const finance=JSON.stringify(sql.prepare('SELECT * FROM ledger_rows ORDER BY row_id').all());
+ assert.equal((await readAttendanceMine({...ctx,body:{}})).data.answers.find(a=>a.practiceId===lAdd.practiceId).version,null);
+ const created=await mData('attendance/submit',jh,attempt);
+ assert.equal(created.participantId,rejoined.memberId);assert.equal(created.version,0);
+ assert.deepEqual((await submitAttendance({...ctx,body:attempt})).data,created);
+ await assert.rejects(()=>submitAttendance({...ctx,body:{...attempt,memberId:adminId}}),e=>e.code==='invalid_input');
+ await assert.rejects(()=>readParticipantList({...ctx,body:{practiceId:lAdd.practiceId}}),e=>e.code==='forbidden');
+ const list=await readParticipantList({...adminCtx,body:{practiceId:lAdd.practiceId}});
+ assert.equal(list.data.readOnly,true);assert.equal(list.data.participants.find(p=>p.participantId===rejoined.memberId).name,'架空次郎');
+ const edit={...attempt,operationId:'OP-SYN-ATTEND-0002',attending:false,expectedVersion:0};
+ sql.exec("CREATE TRIGGER test_attendance_fail BEFORE INSERT ON operation_audit WHEN NEW.operation='attendance.submit' BEGIN SELECT RAISE(ABORT,'TEST'); END");
+ await assert.rejects(()=>submitAttendance({...ctx,body:edit}),e=>e.code==='result_unknown');
+ assert.equal(sql.prepare('SELECT attending FROM attendances WHERE practice_id=? AND participant_id=?').get(lAdd.practiceId,rejoined.memberId).attending,1);
+ assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM participant_action_archive WHERE operation_id=?').get(edit.operationId).n,0);
+ sql.exec('DROP TRIGGER test_attendance_fail');
+ const updated=(await submitAttendance({...ctx,body:edit})).data;assert.equal(updated.version,1);
+ assert.equal((await lookupAttendance({...ctx,body:{practiceId:lAdd.practiceId,operationId:edit.operationId}})).data.status,'committed');
+ await assert.rejects(()=>submitAttendance({...ctx,body:{...edit,operationId:'OP-SYN-ATTEND-0003'}}),e=>e.code==='conflict');
+ assert.equal(JSON.stringify(sql.prepare('SELECT * FROM ledger_rows ORDER BY row_id').all()),finance);
+ assert.equal((await readAttendanceMine({...ctx,body:{}})).data.answers.find(a=>a.practiceId===lAdd.practiceId).attending,false);
+ // Paid edits on native ledger rows, with exact fee and balance adjustment.
+ const practiceId=lAdd.practiceId,person=rejoined.memberId;
+ const rowId='P-'+practiceId;
+ await submitAttendance({...ctx,body:{...attempt,operationId:'OP-SYN-ATTEND-0004',expectedVersion:1}});
+ sql.prepare("INSERT INTO payments(practice_id,participant_id,completed,version) VALUES(?,?,1,1)").run(practiceId,person);
+ sql.prepare("UPDATE ledger_rows SET income_yen=800,balance_yen=balance_yen+800,version=version+1 WHERE row_id=?").run(rowId);
+ const paidBefore=sql.prepare('SELECT * FROM ledger_rows WHERE row_id=?').get(rowId);
+ const change={operationId:'OP-SYN-PART-EDIT-001',practiceId,participantId:person,action:'edit',expectedVersion:2,name:'架空次郎',nameKana:'カクウジロウ',category:'student',attending:true,memo:'区分変更'};
+ await assert.rejects(()=>changeParticipant({...ctx,body:change}),e=>e.code==='forbidden');
+ sql.exec("CREATE TRIGGER test_participant_fail BEFORE INSERT ON operation_audit WHEN NEW.operation='participant.change' BEGIN SELECT RAISE(ABORT,'TEST'); END");
+ await assert.rejects(()=>changeParticipant({...adminCtx,body:change}),e=>e.code==='result_unknown');
+ assert.deepEqual(sql.prepare('SELECT * FROM ledger_rows WHERE row_id=?').get(rowId),paidBefore);
+ sql.exec('DROP TRIGGER test_participant_fail');
+ const ch=await mData('participant/change',ah,change);
+ assert.equal(ch.ledgerChanged,true);assert.equal(ch.version,3);
+ assert.equal(sql.prepare('SELECT income_yen FROM ledger_rows WHERE row_id=?').get(rowId).income_yen,400);
+ assert.equal((await lookupParticipantChange({...adminCtx,body:{practiceId,participantId:person,operationId:change.operationId}})).data.status,'committed');
+ const absent=(await submitAttendance({...ctx,body:{...attempt,operationId:'OP-SYN-ATTEND-0005',attending:false,expectedVersion:3}})).data;
+ assert.equal(absent.version,4);assert.equal(sql.prepare('SELECT income_yen FROM ledger_rows WHERE row_id=?').get(rowId).income_yen,0);
+ assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM payments WHERE practice_id=? AND participant_id=?').get(practiceId,person).n,0);
+ const del={operationId:'OP-SYN-PART-DEL-0001',practiceId,participantId:person,action:'delete',expectedVersion:4};
+ assert.equal((await changeParticipant({...adminCtx,body:del})).data.archived,true);
+ assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM attendances WHERE practice_id=? AND participant_id=?').get(practiceId,person).n,0);
+ assert.equal(sql.prepare('SELECT balance_yen FROM ledger_rows WHERE row_id=?').get(rowId).balance_yen,paidBefore.balance_yen-800);
+ const {nativeFee,planLedgerDelta}=await import('../d1-staging/app-native/participation-ledger.mjs');
+ assert.deepEqual([2,3,4].map(h=>nativeFee('visitor',h)),[800,900,1000]);
+ const pp=sql.prepare('SELECT * FROM practices WHERE practice_id=?').get(practiceId);
+ sql.prepare("INSERT INTO ledger_rows(row_id,ledger_date,label,income_yen,expense_yen,balance_yen,kind,status,version) VALUES('R-SYN-PROTECT','2026-12-31','架空',0,0,?,'other','confirmed',1)").run(paidBefore.balance_yen-800);
+ await assert.rejects(()=>planLedgerDelta(db,pp,400),e=>e.code==='conflict');
+ sql.exec("DELETE FROM ledger_rows WHERE row_id='R-SYN-PROTECT'");
+ // Native visitor request -> approval -> paid owner absence -> rejection.
+ const vr={operationId:'OP-SYN-VIS-REQUEST1',requestId:'VR-SYN-00000001',participantId:'PV-SYN-00000001',practiceId,name:'架空 ビジター',nameKana:'カクウ',memo:'申請'};
+ const v1=await mData('visitor/request',jh,vr);assert.equal(v1.status,'pending');
+ assert.deepEqual((await requestVisitor({...ctx,body:vr})).data,v1);
+ assert.equal((await readVisitorPractices({...ctx,body:{}})).data.practices.some(p=>p.practiceId===practiceId),true);
+ assert.equal((await readVisitorMine({...ctx,body:{}})).data.requests.length,1);
+ assert.equal((await readVisitorMine({...adminCtx,body:{}})).data.requests.length,0);
+ await assert.rejects(()=>readVisitorAdmin({...ctx,body:{}}),e=>e.code==='forbidden');
+ const approveV={operationId:'OP-SYN-VIS-APPROVE1',requestId:vr.requestId,practiceId,action:'approve',expectedVersion:0};
+ await assert.rejects(()=>decideVisitor({...ctx,body:approveV}),e=>e.code==='forbidden');
+ assert.equal((await mData('visitor/decide',ah,approveV)).status,'approved');
+ assert.equal((await readVisitorAdmin({...adminCtx,body:{}})).data.requests[0].attending,true);
+ await assert.rejects(()=>changeParticipant({...adminCtx,body:{operationId:'OP-SYN-VIS-DIRECTDEL',practiceId,participantId:vr.participantId,action:'delete',expectedVersion:0}}),e=>e.code==='forbidden');
+ sql.prepare("INSERT INTO payments(practice_id,participant_id,completed,version) VALUES(?,?,1,1)").run(practiceId,vr.participantId);
+ sql.prepare("UPDATE ledger_rows SET income_yen=1000,balance_yen=balance_yen+1000,version=version+1 WHERE row_id=?").run(rowId);
+ const vm={operationId:'OP-SYN-VIS-EDIT001',requestId:vr.requestId,action:'edit',expectedVersion:1,name:'架空変更',nameKana:'カクウ',memo:'欠席',category:'visitor',attending:false};
+ await assert.rejects(()=>modifyVisitor({...adminCtx,body:vm}),e=>e.code==='forbidden');
+ assert.equal((await mData('visitor/modify',jh,vm)).version,2);
+ assert.equal(sql.prepare('SELECT income_yen FROM ledger_rows WHERE row_id=?').get(rowId).income_yen,0);
+ assert.equal((await readVisitorMine({...ctx,body:{}})).data.requests[0].attending,false);
+ const rejectV={...approveV,operationId:'OP-SYN-VIS-REJECT1',action:'reject',expectedVersion:2};
+ assert.equal((await mData('visitor/decide',ah,rejectV)).status,'rejected');
+ assert.equal((await lookupVisitorChange({...adminCtx,body:{requestId:vr.requestId,operationId:rejectV.operationId,mode:'decide'}})).data.status,'committed');
+ assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM attendances WHERE participant_id=?').get(vr.participantId).n,0);
+ const v2={...vr,operationId:'OP-SYN-VIS-REQUEST2',requestId:'VR-SYN-00000002',participantId:'PV-SYN-00000002'};
+ await requestVisitor({...ctx,body:v2});
+ assert.equal((await modifyVisitor({...ctx,body:{operationId:'OP-SYN-VIS-CANCEL1',requestId:v2.requestId,action:'delete',expectedVersion:0}})).data.status,'withdrawn');
+ await assert.rejects(()=>decideVisitor({...adminCtx,body:{...approveV,requestId:v2.requestId,operationId:'OP-SYN-VIS-APPROVE2',expectedVersion:1}}),e=>e.code==='conflict');
+ assert.equal((await readVisitorMine({...ctx,body:{}})).data.requests.length,1);
+ // The earlier retirement regression seeded one historical attendance/payment
+ // directly in its in-memory fixture. Remove ONLY those synthetic rows here
+ // so the deployment witness is tested against genuine API-generated records.
+ sql.prepare('DELETE FROM payments WHERE participant_id=?').run(newMember.memberId);
+ sql.prepare('DELETE FROM attendances WHERE participant_id=?').run(newMember.memberId);
+ const {participationWitnessClauses}=require('../scripts/app-native-business-stage.cjs');
+ const witness=()=>sql.prepare('SELECT ('+participationWitnessClauses().join('+')+') AS n').get().n;
+ assert.equal(witness(),0);
+ sql.prepare("UPDATE visitor_requests SET last_operation_id='INVALID' WHERE request_id=?").run(vr.requestId);
+ assert.ok(witness()>0);
+ sql.prepare('UPDATE visitor_requests SET last_operation_id=? WHERE request_id=?').run(rejectV.operationId,vr.requestId);
+ assert.equal(witness(),0);
+ console.log('Native visitor lifecycle, owner/admin separation, paid absence and terminal rejection PASS (SQLite only)');
+ console.log('Native participant paid category delta, paid-to-absent, deletion, audit rollback and confirmed balance guard PASS (SQLite only)');
+ console.log('Native participation candidate: published-only, owner identity, role reads, atomic attendance audit and replay PASS (SQLite only)');
  console.log('Native membership HTTP lifecycle, both session bindings, applicant status, atomic rollback, role, withdrawal, rejoin and historical preservation PASS (SQLite only)');
  }
 

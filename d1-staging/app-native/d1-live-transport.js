@@ -23,7 +23,7 @@
   if(!res.ok||v?.ok!==true)throw error(res.status===401?'LINE本人認証の有効期限を確認してください。認証画面に戻ってください。':'操作を完了できませんでした。最新の状態を確認してください。',v?.error,res.status);
   return v.data;
  }
- async function actor(){const v=await request('auth/session');if(v?.authenticated!==true||v.active!==true||v.admin!==true||typeof v.csrfToken!=='string'||!v.csrfToken)throw error('現在有効な管理者のLINE認証が必要です。','forbidden',403);csrf=v.csrfToken;return {role:'admin',scheduleDeleteAvailable:v.scheduleDeleteAvailable===true,memberManagementAvailable:v.memberManagementAvailable===true};}
+ async function actor(adminOnly=true){const v=await request('auth/session');if(v?.authenticated!==true||v.active!==true||(adminOnly&&v.admin!==true)||typeof v.csrfToken!=='string'||!v.csrfToken)throw error('現在有効なLINE本人認証・権限が必要です。','forbidden',403);csrf=v.csrfToken;const enabled=v.participationAvailable===true;if(!enabled&&v.admin!==true)throw error('利用権限を確認できません。','forbidden',403);if(enabled&&(!['admin','duty','member'].includes(v.role)||typeof v.memberId!=='string'||!v.memberId))throw error('会員権限を確認できません。','D1_READ_INVALID',503);return {role:enabled?v.role:'admin',...(enabled?{memberId:v.memberId}:{}),participationAvailable:enabled,scheduleDeleteAvailable:v.scheduleDeleteAvailable===true,memberManagementAvailable:v.memberManagementAvailable===true};}
  async function list(){
   await actor();const p=journal();
   if(p){const {action,...body}=p;const q=await request('schedule/lookup-'+action,body);if(q?.status!=='committed'||!receipt(q.result,p))throw unknown();}
@@ -54,8 +54,34 @@
  localStorage.setItem(memberKey,JSON.stringify(p));
  try{const v=await request('member/manage/'+action,body);if(!memberReceipt(v,p))throw error('結果不明','D1_OPERATION_UNKNOWN',503);return v;}
  catch(e){if([400,401,403,404,409].includes(e?.status)&&['invalid_input','unauthorized','forbidden','forbidden_csrf','forbidden_origin','not_found','conflict'].includes(e?.code)){localStorage.removeItem(memberKey);throw e;}throw error('変更結果が不明です。再操作せず更新で確認してください。','D1_OPERATION_UNKNOWN',503);}}
+ const participationKey='zs-participation-pending-v1';
+ const readPaths=new Set(['attendance/mine','participant/list','visitor/practices','visitor/mine','visitor/admin-list']);
+ const writePaths=new Set(['attendance/submit','participant/change','visitor/request','visitor/decide','visitor/modify']);
+ function participationJournal(){
+  const raw=localStorage.getItem(participationKey);if(raw===null)return null;
+  try{const p=JSON.parse(raw);if(!writePaths.has(p.path)||!validOp(p.operationId)||typeof p.target!=='string'||!/^[A-Za-z0-9_-]{3,100}$/.test(p.target)||p.path==='participant/change'&&!validId(p.practiceId)||Object.keys(p).length!==(p.path==='participant/change'?4:3))throw Error();return p;}catch{throw unknown();}
+ }
+ function participationReceipt(v,p){return v?.operationId===p.operationId&&(p.path==='attendance/submit'?v.practiceId===p.target:p.path==='participant/change'?v.practiceId===p.practiceId&&v.participantId===p.target:v.requestId===p.target);}
+ function clearParticipation(p){const current=participationJournal();if(current===null)return;if(JSON.stringify(current)!==JSON.stringify(p))throw unknown();localStorage.removeItem(participationKey);}
+ async function participationRead(path,body){
+  const a=await actor(false);if(!a.participationAvailable)throw error('この機能はD1移行中です。','D1_UNSUPPORTED',403);
+  const p=participationJournal();
+  if(p){let x;if(p.path==='attendance/submit')x=await request('attendance/lookup',{practiceId:p.target,operationId:p.operationId});else if(p.path==='participant/change')x=await request('participant/lookup',{practiceId:p.practiceId,participantId:p.target,operationId:p.operationId});else x=await request('visitor/lookup',{requestId:p.target,operationId:p.operationId,mode:p.path.split('/')[1]});
+   if(x?.status!=='committed'||!participationReceipt(x.result,p))throw unknown();}
+  const v=await request(path,body);if(!v||!Array.isArray(v.practices)||(path==='participant/list'&&v.readOnly!==false))throw error('取得結果を確認できません。','D1_READ_INVALID',503);if(p)clearParticipation(p);return v;
+ }
+ async function participationWrite(path,body){
+  const a=await actor(false);if(!a.participationAvailable)throw error('この機能はD1移行中です。','D1_UNSUPPORTED',403);
+  if(participationJournal())throw unknown();
+  const p={path,operationId:body.operationId,target:path==='attendance/submit'?body.practiceId:path==='participant/change'?body.participantId:body.requestId,...(path==='participant/change'?{practiceId:body.practiceId}:{})};
+  if(!validOp(p.operationId)||typeof p.target!=='string'||!/^[A-Za-z0-9_-]{3,100}$/.test(p.target))throw error('入力を確認してください。','invalid_input',400);
+  localStorage.setItem(participationKey,JSON.stringify(p));
+  try{const v=await request(path,body);if(!participationReceipt(v,p))throw unknown();return v;}
+  catch(e){if([400,401,403,404,409].includes(e?.status)&&['invalid_input','unauthorized','forbidden','forbidden_csrf','forbidden_origin','not_found','conflict'].includes(e?.code)){clearParticipation(p);throw e;}throw unknown();}
+ }
  async function call(path,body={}){
-  if(path==='/api/session')return actor();
+  if(path==='/api/session')return actor(false);
+  const nativePath=path.slice(5);if(path.startsWith('/api/')&&readPaths.has(nativePath))return participationRead(nativePath,body);if(path.startsWith('/api/')&&writePaths.has(nativePath))return participationWrite(nativePath,body);
   if(path==='/api/schedule/list')return list();
   if(path==='/api/member/manage/list')return memberList();
   if(/^\/api\/member\/manage\/(decide|edit|role|withdraw)$/.test(path))return memberChange(path.split('/').pop(),body);

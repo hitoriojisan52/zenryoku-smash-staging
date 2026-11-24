@@ -20,7 +20,7 @@ const GUARDS=['tr_app_native_delete_archive_no_update','tr_app_native_delete_arc
 const GUARD_SCHEMA="(SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND name IN ("+
  GUARDS.map(x=>"'"+x+"'").join(',')+"))="+GUARDS.length;
 const AUTH_GUARD="EXISTS(SELECT 1 FROM members WHERE member_id=? AND line_user_id=? AND active=1 AND is_admin=1) AND EXISTS(SELECT 1 FROM app_setup_state WHERE singleton_key='app' AND state='ready' AND generation>=2) AND "+GUARD_SCHEMA;
-const NO_ARCHIVE="NOT EXISTS(SELECT 1 FROM practice_delete_archive_chunks WHERE practice_id=?)";
+const NO_ARCHIVE="NOT EXISTS(SELECT 1 FROM practice_delete_archive_chunks WHERE practice_id=?) AND NOT EXISTS(SELECT 1 FROM participant_action_archive WHERE practice_id=? AND status<>'completed') AND NOT EXISTS(SELECT 1 FROM visitor_decision_archive WHERE practice_id=? AND status<>'completed')";
 const guardSql=condition=>"SELECT CASE WHEN "+condition+" THEN 1 ELSE json_extract('SCHEDULE_DELETE_GUARD_FAILED','$.ok') END AS checked";
 // Fixed schema columns, sorted PKs; exact JSON in the transaction also fences
 // inserts/deletes, not merely a count or the practice's own version.
@@ -100,7 +100,7 @@ async function validateMatch(rows){
 async function snapshot(db,actor,sub,b,key){
  let results;
  try{results=await db.batch([
-  db.prepare(guardSql(AUTH_GUARD+' AND '+NO_ARCHIVE)).bind(actor,sub,b.practiceId),
+  db.prepare(guardSql(AUTH_GUARD+' AND '+NO_ARCHIVE)).bind(actor,sub,b.practiceId,b.practiceId,b.practiceId),
   ...specs.map(t=>db.prepare(sqlFor(t)).bind(...paramsFor(t,b.practiceId)))
  ]);}catch{deny('unavailable');}
  if(!Array.isArray(results)||results.length!==specs.length+1||results.some(x=>x?.success!==true)||results[0]?.results?.[0]?.checked!==1)deny('unavailable');
@@ -183,7 +183,7 @@ export async function deleteAppNativeSchedule({db,verifiedLineSubject,body,audit
  const archiveSha256=await digest(p.preimage),chars=Array.from(p.preimage),chunks=[];
  for(let i=0;i<chars.length;i+=CHUNK)chunks.push(chars.slice(i,i+CHUNK).join(''));
  const record=JSON.stringify({requestHash,expectedVersion:b.expectedVersion,archiveSha256,response});
- const work=[db.prepare(guardSql(AUTH_GUARD+' AND '+NO_ARCHIVE)).bind(actor,verifiedLineSubject,b.practiceId),
+ const work=[db.prepare(guardSql(AUTH_GUARD+' AND '+NO_ARCHIVE)).bind(actor,verifiedLineSubject,b.practiceId,b.practiceId,b.practiceId),
   ...specs.map(t=>db.prepare(guardSql('('+sqlFor(t)+')=?')).bind(...paramsFor(t,b.practiceId),p.raw[t.name]))];
  const write=(sql,args,n)=>{
   work.push(db.prepare(sql).bind(...args));

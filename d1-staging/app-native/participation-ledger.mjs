@@ -1,0 +1,47 @@
+/** Shared native participation/collection ledger delta. Immutable confirmed
+ * balances and exact preimage checked within the caller's D1 batch. */
+import {ScheduleWriteError} from './schedule-add.mjs';
+const fail=()=>{throw new ScheduleWriteError('conflict');};
+const cols='row_id ledger_date label income_yen expense_yen balance_yen confirmed_by kind practice_id status version adjustment_yen item payee receipt_file_id created_by_member_id publish_operation_id'.split(' ');
+const order="ledger_date, CASE kind WHEN 'opening' THEN 0 WHEN 'practice' THEN 1 WHEN 'reimbursement' THEN 2 WHEN 'other' THEN 3 ELSE 5 END, row_id";
+const snapshotSql="SELECT json_group_array(json_object("+cols.map(c=>"'"+c+"',"+c).join(',')+")) AS payload FROM (SELECT "+cols.join(',')+" FROM ledger_rows ORDER BY "+order+")";
+const q=(db,s,...v)=>db.prepare(s).bind(...v);
+const guard=(db,s,...v)=>q(db,"SELECT CASE WHEN ("+s+") THEN 1 ELSE json_extract('LEDGER_CHANGED','$.ok') END AS authorized",...v);
+const fees={member:800,student:400,visitor:1000,duty:400,shuttle:400};
+export function nativeFee(category,hours){
+ if(!Object.hasOwn(fees,category)||![2,3,4].includes(hours))fail();
+ return Math.ceil(fees[category]*({2:6,3:7,4:8}[hours])/800)*100;
+}
+export async function planLedgerDelta(db,p,delta){
+ if(!Number.isSafeInteger(delta))fail();
+ if(delta===0)return {before:null,changes:[],statements:[]};
+ const snapshot=(await q(db,snapshotSql).first())?.payload;
+ if(typeof snapshot!=='string'||new TextEncoder().encode(snapshot).length>512000)fail();
+ let list;try{list=JSON.parse(snapshot);}catch{fail();}
+ if(!Array.isArray(list)||list.length>5000||list.filter(x=>x.kind==='opening').length!==1)fail();
+ const target=list.filter(x=>x.row_id==='P-'+p.practice_id&&x.practice_id===p.practice_id&&x.kind==='practice'&&x.status==='open'&&x.ledger_date===p.practice_date&&x.publish_operation_id===p.confirm_operation_id);
+ if(target.length!==1)fail();
+ const before=target[0],changes=[];let balance=null,old=null;
+ for(const l of list){
+  if(typeof l.row_id!=='string'||!/^\d{4}-\d\d-\d\d$/.test(l.ledger_date)||!['opening','practice','reimbursement','other'].includes(l.kind)||!['open','confirmed'].includes(l.status)||![l.income_yen,l.expense_yen,l.balance_yen,l.version].every(Number.isSafeInteger)||l.income_yen<0||l.expense_yen<0||l.version<0)fail();
+  if(l.kind==='opening'){if(old!==null||l.status!=='confirmed'||l.income_yen!==0||l.expense_yen!==0)fail();balance=old=BigInt(l.balance_yen);continue;}
+  if(old===null)fail();
+  old+=BigInt(l.income_yen)-BigInt(l.expense_yen);
+  if(old!==BigInt(l.balance_yen))fail();
+  const income=l.income_yen+(l.row_id===before.row_id?delta:0);
+  if(!Number.isSafeInteger(income)||income<0)fail();
+  balance+=BigInt(income)-BigInt(l.expense_yen);
+  const next=Number(balance);
+  if(!Number.isSafeInteger(next)||BigInt(next)!==balance)fail();
+  if(next!==l.balance_yen||income!==l.income_yen){
+   if(l.status!=='open'||l.version===Number.MAX_SAFE_INTEGER)fail();
+   changes.push({rowId:l.row_id,version:l.version,income,balance:next,beforeIncome:l.income_yen,beforeBalance:l.balance_yen});
+  }
+ }
+ if(!changes.length)fail();
+ const plan=JSON.stringify(changes),lookup=(key)=>"(SELECT json_extract(value,'$."+key+"') FROM json_each(?) WHERE json_extract(value,'$.rowId')=ledger_rows.row_id)";
+ const statements=[guard(db,"("+snapshotSql.replace(" AS payload","")+")=?",snapshot),
+  q(db,"UPDATE ledger_rows SET income_yen="+lookup('income')+",balance_yen="+lookup('balance')+",version=version+1 WHERE status='open' AND EXISTS(SELECT 1 FROM json_each(?) WHERE json_extract(value,'$.rowId')=ledger_rows.row_id AND json_extract(value,'$.version')=ledger_rows.version)",plan,plan,plan),
+  guard(db,'changes()=?',changes.length)];
+ return {before,changes,statements};
+}
