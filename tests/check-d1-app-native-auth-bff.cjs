@@ -421,6 +421,25 @@ const {DatabaseSync}=require('node:sqlite');
  const pageL=await worker(new Request(origin+'/d1-app/liff/?liff.state=%2F'),le);assert.equal(pageL.status,200);
  const lhtml=await pageL.text();assert.match(lhtml,/liff.init/);assert.match(lhtml,/getAccessToken/);assert.doesNotMatch(lhtml,/liff.state=%2F/);
  new (require('node:vm').Script)(lhtml.match(/<script nonce="[^"]+">([\s\S]*?)<\/script>/)[1]);
+ // Execute the actual nonce-bearing LIFF page with fake SDK/fetch. Verify
+ // fixed destinations only, after token exchange, without changing auth.
+ const runEntry=async(env,query,secondary=query,failExchange=false)=>{
+  const page=await worker(new Request(origin+'/d1-app/liff/'+query),env);
+  assert.equal(page.status,200);const html=await page.text(),script=html.match(/<script nonce="[^"]+">([\s\S]*?)<\/script>/)[1];
+  const order=[],status={};let target=null;
+  const location={search:query,replace:p=>{order.push('navigate');target=p;}};
+  const liff={init:async()=>{order.push('init');location.search=secondary;},isLoggedIn:()=>true,getIDToken:()=> 'fake-id-token',getAccessToken:()=> 'fake-access-token'};
+  await require('node:vm').runInNewContext(script,{window:{liff},liff,location,document:{getElementById:()=>status},URLSearchParams,AbortSignal,setTimeout,clearTimeout,fetch:async(p,o)=>{
+   const name=p.split('/').at(-1);order.push(name);assert.equal(o.credentials,'same-origin');
+   if(name==='exchange'&&failExchange)return {ok:false};
+   return {ok:true,json:async()=>({ok:true,data:{challenge:'fake-challenge'}})};
+  }});
+  assert.deepEqual(order,failExchange?['init','challenge','exchange']:['init','challenge','exchange','navigate']);
+  return target;
+ };
+ assert.equal(await runEntry(le,'?entry=match'),'/d1-app/liff/live.html');
+ assert.equal(await runEntry(le,'?entry=registration'),'/d1-app/liff/live.html');
+ assert.equal(await runEntry(le,'?entry=management'),'/d1-app/liff/live.html');
  const newChallenge=async(browser,e=le)=>{
   const response=await lc('auth/liff/challenge',{...lh,...(browser?{cookie:browser}:{})},{},e);
   assert.equal(response.status,200);return {browser:cookie(response,'__Host-zs_app_browser'),challenge:(await response.json()).data.challenge};
@@ -467,6 +486,12 @@ const {DatabaseSync}=require('node:sqlite');
  // the actual HTTP handlers. All data and provider responses are synthetic.
  sql.exec(fs.readFileSync(path.join(root,'d1-staging/app-native/member-guards-candidate.sql'),'utf8'));
  const me={...le,APP_NATIVE_MEMBER_ENABLED:'true',APP_NATIVE_PARTICIPATION_ENABLED:'true',APP_NATIVE_COLLECTION_ENABLED:'true',APP_NATIVE_LEDGER_ENABLED:'true',APP_NATIVE_MATCH_ENABLED:'true'};
+ assert.equal(await runEntry(me,'?entry=registration'),'/d1-app/liff/registration.html');
+ assert.equal(await runEntry(me,'?entry=match'),'/d1-app/liff/match.html');
+ assert.equal(await runEntry(me,'?liff.state=%2F%3Fentry%3Dattendance','?entry=attendance'),'/d1-app/liff/live.html#attendance');
+ assert.equal(await runEntry(me,'?liff.state=%2F%3Fentry%3Dattendance'),'/d1-app/liff/live.html#attendance');
+ for(const q of ['?entry=https%3A%2F%2Fevil.invalid','?entry=match&entry=registration','?entry=match&liff.state=%3Fentry%3Dregistration','?liff.state=%2Fother%3Fentry%3Dmatch','?entry=__proto__','?entry=constructor'])assert.equal(await runEntry(me,q),'/d1-app/liff/live.html');
+ assert.equal(await runEntry(me,'?entry=match','?entry=match',true),null);
  assert.equal((await handle(req('auth/session','GET',headers(ls2)),me,{clock:()=>now})).status,401);
  subject=sub;const adminM=await login(me),adminI=await session(adminM,me),ah=headers(adminM,adminI.csrfToken);
  assert.equal(adminI.memberManagementAvailable,true);
