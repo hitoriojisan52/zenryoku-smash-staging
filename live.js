@@ -145,7 +145,7 @@ function syncPaymentControls(){
  const locked=!ledger||ledger.status==='confirmed'||access?.canCollect===false;
  const savingAmount=S.pending.has('amount');
  for(const id of ['date','refresh','reimbursementBtn','manageBtn','receiptBtn']){
-   const el=$(id);if(el)el.disabled=pending||(S.homeReadFailed&&id!=='refresh')||(id==='date'&&!Array.from(el.options||[]).some(o=>!!o.value))||(S.actor?.collectionAvailable===true&&['reimbursementBtn','receiptBtn'].includes(id));
+   const el=$(id);if(el)el.disabled=pending||(S.homeReadFailed&&id!=='refresh')||(id==='date'&&!Array.from(el.options||[]).some(o=>!!o.value))||(S.actor?.collectionAvailable===true&&(id==='receiptBtn'||id==='reimbursementBtn'&&!S.actor.ledgerAvailable));
  }
  if($('confirm'))$('confirm').disabled=pending||locked||
     S.overview?.practice?.date>today()||ledger?.canConfirm!==true;
@@ -466,7 +466,7 @@ async function bootD1Standard_(){
  }
  const notice=document.createElement('p');notice.className='stage-system-message stage-system-message--neutral';notice.textContent='D1移行中：利用可能な機能のみ操作できます。集金・会計などは未接続です。';$('stageHomeMessageRegion').append(notice);
  S.actor=await call('/api/session');
- if(S.actor.collectionAvailable)notice.textContent='D1移行中：集金・現金確認が利用できます。収支確定・全体収支・立替精算・領収書等は未接続です。';
+ if(S.actor.collectionAvailable)notice.textContent=S.actor.ledgerAvailable?'D1移行中：集金・現金確認・全体収支・立替精算が利用できます。領収書・試合進行等は未接続です。':'D1移行中：集金・現金確認が利用できます。収支確定・全体収支・立替精算・領収書等は未接続です。';
  const admin=S.actor.role==='admin',participation=S.actor.participationAvailable===true,manager=['admin','duty'].includes(S.actor.role);
  if(!participation&&!admin)throw Error('利用権限を確認できません');
  if(participation)window.SMVisitor?.setup({api:call,actor:S.actor,onDecision:async()=>{if(S.actor.collectionAvailable&&S.overview)await reload(true);}});
@@ -475,6 +475,7 @@ async function bootD1Standard_(){
  for(const id of ['manageAdminSection','manageSchedules','visitorAdminMenu','manageAccess'])$(id).hidden=!admin;
  if(admin){$('manageSchedules').disabled=false;window.SMLiveAccess?.setup({api:call,actor:S.actor});$('manageAccess').disabled=false;}
  if(participation){for(const id of ['managePeople','visitorRegisterMenu','manageAttendance'])$(id).disabled=false;if(admin)$('visitorAdminMenu').disabled=false;}
+ if(S.actor.ledgerAvailable){$('openLedger').disabled=false;$('reimbursementBtn').disabled=false;}
  if(S.actor.collectionAvailable){await reload(true);$('refresh').disabled=false;S.timer=setInterval(()=>{if(!document.hidden&&!document.querySelector('dialog[open]')&&screenReadsInFlight_===0&&performance.now()>=homePollPauseUntil_&&!S.paymentNeedsRefresh&&!S.homeReadFailed&&S.pending.size===0&&!S.loading&&!window.SMStageUX.isBusy())reload(false).catch(()=>{});},8000);}
 }
 function showHomeReadError_(e){
@@ -1081,7 +1082,7 @@ function updateEditorKind(){
  const kind=$('ledgerKind').value,reimb=kind==='reimbursement';
  $('ledgerReimbursementFields').hidden=!reimb;
  $('ledgerGeneralFields').hidden=reimb;
- $('ledgerReimbursementReceipt').disabled=!reimb;
+ $('ledgerReimbursementReceipt').disabled=!reimb||S.actor?.ledgerAvailable===true;
  for(const id of ['ledgerPayoutDate','ledgerReimbursementItem','ledgerReimbursementPayee','ledgerReimbursementAmount'])
   $(id).required=reimb;
  for(const id of ['ledgerEditDate','ledgerEditLabel','ledgerEditIncome','ledgerEditExpense'])
@@ -1112,7 +1113,7 @@ async function submitEditor(event){
   if(kind==='reimbursement')Object.assign(payload,getReimbursementPayload('ledger'));
   else Object.assign(payload,{date:$('ledgerEditDate').value,label:$('ledgerEditLabel').value.trim(),
    income:Number($('ledgerEditIncome').value)||0,expense:Number($('ledgerEditExpense').value)||0});
-  const file=kind==='reimbursement'?await prepareReceiptFile_($('ledgerReimbursementReceipt').files?.[0]):null;
+  const file=kind==='reimbursement'&&!S.actor?.ledgerAvailable?await prepareReceiptFile_($('ledgerReimbursementReceipt').files?.[0]):null;
   const saved=await call('/api/ledger/change',payload);close('ledgerEditDialog');
   const attached=await attachAfterLedgerSave_(file,saved,payload.rowId);
   if(attached)toast(S.mode==='edit'?'修正しました':'登録しました');
@@ -1120,7 +1121,7 @@ async function submitEditor(event){
  });
 }
 async function submitReimbursement(event){event.preventDefault();await guard(async()=>{
- gateEdit();const file=await prepareReceiptFile_($('reimbursementReceipt').files?.[0]);
+ gateEdit();const file=S.actor?.ledgerAvailable?null:await prepareReceiptFile_($('reimbursementReceipt').files?.[0]);
  const rowId='R-'+uuid();const saved=await call('/api/ledger/change',{operationId:uuid(),action:'add',kind:'reimbursement',rowId,...getReimbursementPayload('header')});
  close('reimbursementDialog');$('reimbursementForm').reset();
  const attached=await attachAfterLedgerSave_(file,saved,rowId);
@@ -1853,7 +1854,7 @@ function bind(){
  $('receiptPreviewClose').addEventListener('click',()=>close('receiptPreviewDialog'));
  $('receiptPreviewDialog').addEventListener('close',clearReceiptPreview_);
  $('confirm').addEventListener('click',()=>{if(!S.overview?.ledger)return;ledgerAction('confirm',S.overview.ledger);});
- $('reimbursementBtn').addEventListener('click',()=>{$('payoutDate').value=today();syncPayoutWeekday_('payoutDate','payoutWeekday');$('reimbursementReceipt').disabled=false;dialog('reimbursementDialog');});
+ $('reimbursementBtn').addEventListener('click',()=>{$('payoutDate').value=today();syncPayoutWeekday_('payoutDate','payoutWeekday');$('reimbursementReceipt').value='';$('reimbursementReceipt').disabled=S.actor?.ledgerAvailable===true;dialog('reimbursementDialog');});
  $('payoutDate').addEventListener('change',()=>syncPayoutWeekday_('payoutDate','payoutWeekday'));
  $('ledgerPayoutDate').addEventListener('change',()=>syncPayoutWeekday_('ledgerPayoutDate','ledgerPayoutWeekday'));
  $('cancelReimbursement').addEventListener('click',()=>close('reimbursementDialog'));$('reimbursementForm').addEventListener('submit',submitReimbursement);

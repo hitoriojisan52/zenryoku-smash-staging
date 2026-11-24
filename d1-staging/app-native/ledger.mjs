@@ -23,12 +23,12 @@ async function batch(db,stmts,write=false){let a;try{a=await db.batch(stmts);}ca
 const done=data=>({ok:true,data});
 function validate(rows){
  if(!Array.isArray(rows)||rows.length===0||rows.length>5000||rows[0].kind!=='opening'||rows.filter(x=>x.kind==='opening').length!==1)fail('conflict');
- const ids=new Set();let balance=0n,open=false;
+ const ids=new Set();let balance=0n;
  for(const x of rows){
   if(!rowOk(x.row_id)||ids.has(x.row_id)||!dateOk(x.ledger_date)||!Object.hasOwn(weights,x.kind)||!['open','confirmed'].includes(x.status)||![x.income_yen,x.expense_yen,x.balance_yen,x.adjustment_yen,x.version].every(Number.isSafeInteger)||x.income_yen<0||x.expense_yen<0||!ver(x.version))fail('conflict');
   ids.add(x.row_id);
   if(x.kind==='opening'){if(x.status!=='confirmed'||x.income_yen!==0||x.expense_yen!==0||x.balance_yen<0||x.adjustment_yen!==0)fail('conflict');balance=BigInt(x.balance_yen);}
-  else{balance+=BigInt(x.income_yen)-BigInt(x.expense_yen);if(balance!==BigInt(x.balance_yen))fail('conflict');if(x.status==='open')open=true;else if(open)fail('conflict');}
+  else{balance+=BigInt(x.income_yen)-BigInt(x.expense_yen);if(balance!==BigInt(x.balance_yen))fail('conflict');}
  }
 }
 function parseSnapshot(s){if(typeof s!=='string'||new TextEncoder().encode(s).length>512000)fail('conflict');let rows;try{rows=JSON.parse(s);}catch{fail('conflict');}validate(rows);return rows;}
@@ -74,7 +74,7 @@ export async function changeLedger({db,verifiedLineSubject:sub,body:b,now,auditH
   rows.push({row_id:b.rowId,...f,balance_yen:0,confirmed_by:'',kind:b.kind,practice_id:null,status:'open',version:1,adjustment_yen:0,receipt_file_id:'',created_by_member_id:m.member_id,publish_operation_id:null});
  }else{
   if(!original)fail('not_found');
-  if(original.kind==='opening'||original.version!==b.expectedVersion||original.ledger_date>today)fail('conflict');
+  if(original.kind==='opening'||original.version!==b.expectedVersion||original.ledger_date>today||original.receipt_file_id)fail('conflict');
   const x=rows.find(x=>x.row_id===b.rowId);
   if(b.action==='unlock'){if(x.status!=='confirmed'||old.some(y=>y.status==='confirmed'&&cmp(y,x)>0))fail('conflict');x.status='open';x.confirmed_by='';x.version++;}
   else{

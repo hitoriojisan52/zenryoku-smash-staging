@@ -23,7 +23,7 @@
   if(!res.ok||v?.ok!==true)throw error(res.status===401?'LINE本人認証の有効期限を確認してください。認証画面に戻ってください。':'操作を完了できませんでした。最新の状態を確認してください。',v?.error,res.status);
   return v.data;
  }
- async function actor(adminOnly=true){const v=await request('auth/session');if(v?.authenticated!==true||v.active!==true||(adminOnly&&v.admin!==true)||typeof v.csrfToken!=='string'||!v.csrfToken)throw error('現在有効なLINE本人認証・権限が必要です。','forbidden',403);csrf=v.csrfToken;const enabled=v.participationAvailable===true;if(!enabled&&v.admin!==true)throw error('利用権限を確認できません。','forbidden',403);if(enabled&&(!['admin','duty','member'].includes(v.role)||typeof v.memberId!=='string'||!v.memberId))throw error('会員権限を確認できません。','D1_READ_INVALID',503);return {role:enabled?v.role:'admin',...(enabled?{memberId:v.memberId}:{}),participationAvailable:enabled,collectionAvailable:v.collectionAvailable===true,scheduleDeleteAvailable:v.scheduleDeleteAvailable===true,memberManagementAvailable:v.memberManagementAvailable===true};}
+ async function actor(adminOnly=true){const v=await request('auth/session');if(v?.authenticated!==true||v.active!==true||(adminOnly&&v.admin!==true)||typeof v.csrfToken!=='string'||!v.csrfToken)throw error('現在有効なLINE本人認証・権限が必要です。','forbidden',403);csrf=v.csrfToken;const enabled=v.participationAvailable===true;if(!enabled&&v.admin!==true)throw error('利用権限を確認できません。','forbidden',403);if(enabled&&(!['admin','duty','member'].includes(v.role)||typeof v.memberId!=='string'||!v.memberId))throw error('会員権限を確認できません。','D1_READ_INVALID',503);return {role:enabled?v.role:'admin',...(enabled?{memberId:v.memberId}:{}),participationAvailable:enabled,collectionAvailable:v.collectionAvailable===true,ledgerAvailable:v.ledgerAvailable===true,scheduleDeleteAvailable:v.scheduleDeleteAvailable===true,memberManagementAvailable:v.memberManagementAvailable===true};}
  async function list(){
   await actor();const p=journal();
   if(p){const {action,...body}=p;const q=await request('schedule/lookup-'+action,body);if(q?.status!=='committed'||!receipt(q.result,p))throw unknown();}
@@ -79,26 +79,28 @@
   try{const v=await request(path,body);if(!participationReceipt(v,p))throw unknown();return v;}
   catch(e){if([400,401,403,404,409].includes(e?.status)&&['invalid_input','unauthorized','forbidden','forbidden_csrf','forbidden_origin','not_found','conflict'].includes(e?.code)){clearParticipation(p);throw e;}throw unknown();}
  }
- const financeKey='zs-collection-pending-v1',financeWrites=new Set(['payment','category','adjustment','expense','cash/save']);
+ const financeKey='zs-collection-pending-v1',financeWrites=new Set(['payment','category','adjustment','expense','cash/save','ledger/change']);
  let financeTail=Promise.resolve();
  function financeJournal(){
   const raw=localStorage.getItem(financeKey);if(raw===null)return null;
-  try{const p=JSON.parse(raw);if(!financeWrites.has(p.path)||!validOp(p.operationId)||!validId(p.practiceId)||(['payment','category'].includes(p.path)?typeof p.participantId!=='string'||!/^[A-Za-z0-9_-]{3,100}$/.test(p.participantId)||Object.keys(p).length!==4:Object.keys(p).length!==3))throw Error();return p;}catch{throw unknown();}
+  try{const p=JSON.parse(raw);if(!financeWrites.has(p.path)||!validOp(p.operationId)||(p.path==='ledger/change'?typeof p.rowId!=='string'||!/^[A-Za-z0-9_-]{3,110}$/.test(p.rowId)||!['add','edit','delete','confirm','unlock'].includes(p.action)||Object.keys(p).length!==4:!validId(p.practiceId)||(['payment','category'].includes(p.path)?typeof p.participantId!=='string'||!/^[A-Za-z0-9_-]{3,100}$/.test(p.participantId)||Object.keys(p).length!==4:Object.keys(p).length!==3)))throw Error();return p;}catch{throw unknown();}
  }
- function financeReceipt(v,p){return v?.operationId===p.operationId&&v.practiceId===p.practiceId&&(!p.participantId||v.participantId===p.participantId);}
+ function financeReceipt(v,p){return v?.operationId===p.operationId&&(p.path==='ledger/change'?v.rowId===p.rowId&&v.action===p.action&&Number.isSafeInteger(v.version)&&v.version>=1:v.practiceId===p.practiceId&&(!p.participantId||v.participantId===p.participantId));}
  function clearFinance(p){const current=financeJournal();if(current===null)return;if(JSON.stringify(current)!==JSON.stringify(p))throw unknown();localStorage.removeItem(financeKey);}
  async function financeRead(path,body){
   await financeTail;const a=await actor(false);if(!a.collectionAvailable)throw error('集金管理はD1移行中、または利用権限がありません。','D1_UNSUPPORTED',403);
   const p=financeJournal();
-  if(p){const x=await request('collection/lookup',{operationId:p.operationId,mode:p.path==='cash/save'?'cash.save':p.path,targetId:p.practiceId+(p.participantId?'|'+p.participantId:'')});if(x?.status!=='committed'||!financeReceipt(x.result,p))throw unknown();}
-  const v=await request(path,body);if(!v||path==='overview'&&!Array.isArray(v.practices)||path==='cash/get'&&v.practiceId!==body.practiceId)throw unknown();if(p)clearFinance(p);return v;
+  if(p){const x=p.path==='ledger/change'?await request('ledger/lookup',{operationId:p.operationId,rowId:p.rowId}):await request('collection/lookup',{operationId:p.operationId,mode:p.path==='cash/save'?'cash.save':p.path,targetId:p.practiceId+(p.participantId?'|'+p.participantId:'')});if(x?.status!=='committed'||!financeReceipt(x.result,p))throw unknown();}
+  if(path==='ledger'&&!a.ledgerAvailable)throw error('全体収支はD1移行中です。','D1_UNSUPPORTED',403);
+  const v=await request(path,body);if(!v||path==='ledger'&&(v.month!==body.month||!Array.isArray(v.rows)||!Number.isSafeInteger(v.carried)||!Number.isSafeInteger(v.closingBalance))||path==='overview'&&!Array.isArray(v.practices)||path==='cash/get'&&v.practiceId!==body.practiceId)throw unknown();if(p)clearFinance(p);return v;
  }
  function financeWrite(path,body){
   const run=financeTail.then(async()=>{
    const a=await actor(false);if(!a.collectionAvailable)throw error('集金管理はD1移行中、または利用権限がありません。','D1_UNSUPPORTED',403);
    if(financeJournal())throw unknown();
-   const p={path,operationId:body.operationId,practiceId:body.practiceId,...(['payment','category'].includes(path)?{participantId:body.participantId}:{})};
-   if(!validOp(p.operationId)||!validId(p.practiceId)||p.participantId!==undefined&&(typeof p.participantId!=='string'||!/^[A-Za-z0-9_-]{3,100}$/.test(p.participantId)))throw error('入力を確認してください。','invalid_input',400);
+   if(path==='ledger/change'&&!a.ledgerAvailable)throw error('全体収支はD1移行中です。','D1_UNSUPPORTED',403);
+   const p=path==='ledger/change'?{path,operationId:body.operationId,rowId:body.rowId,action:body.action}:{path,operationId:body.operationId,practiceId:body.practiceId,...(['payment','category'].includes(path)?{participantId:body.participantId}:{})};
+   if(!validOp(p.operationId)||(p.path==='ledger/change'?typeof p.rowId!=='string'||!/^[A-Za-z0-9_-]{3,110}$/.test(p.rowId)||!['add','edit','delete','confirm','unlock'].includes(p.action):!validId(p.practiceId)||p.participantId!==undefined&&(typeof p.participantId!=='string'||!/^[A-Za-z0-9_-]{3,100}$/.test(p.participantId))))throw error('入力を確認してください。','invalid_input',400);
    const payload={...body};if(path==='payment')delete payload.profileTimings;
    localStorage.setItem(financeKey,JSON.stringify(p));
    try{const v=await request(path,payload);if(!financeReceipt(v,p))throw unknown();clearFinance(p);return v;}
@@ -108,7 +110,7 @@
  }
  async function call(path,body={}){
   if(path==='/api/session')return actor(false);
-  const nativePath=path.slice(5);if(path==='/api/overview'||path==='/api/cash/get')return financeRead(nativePath,body);if(path.startsWith('/api/')&&financeWrites.has(nativePath))return financeWrite(nativePath,body);if(path.startsWith('/api/')&&readPaths.has(nativePath))return participationRead(nativePath,body);if(path.startsWith('/api/')&&writePaths.has(nativePath))return participationWrite(nativePath,body);
+  const nativePath=path.slice(5);if(path==='/api/overview'||path==='/api/cash/get'||path==='/api/ledger')return financeRead(nativePath,body);if(path.startsWith('/api/')&&financeWrites.has(nativePath))return financeWrite(nativePath,body);if(path.startsWith('/api/')&&readPaths.has(nativePath))return participationRead(nativePath,body);if(path.startsWith('/api/')&&writePaths.has(nativePath))return participationWrite(nativePath,body);
   if(path==='/api/schedule/list')return list();
   if(path==='/api/member/manage/list')return memberList();
   if(/^\/api\/member\/manage\/(decide|edit|role|withdraw)$/.test(path))return memberChange(path.split('/').pop(),body);

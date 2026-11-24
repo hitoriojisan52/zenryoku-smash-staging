@@ -466,7 +466,7 @@ const {DatabaseSync}=require('node:sqlite');
  // Dedicated member lifecycle with BOTH genuine session issuance paths and
  // the actual HTTP handlers. All data and provider responses are synthetic.
  sql.exec(fs.readFileSync(path.join(root,'d1-staging/app-native/member-guards-candidate.sql'),'utf8'));
- const me={...le,APP_NATIVE_MEMBER_ENABLED:'true',APP_NATIVE_PARTICIPATION_ENABLED:'true',APP_NATIVE_COLLECTION_ENABLED:'true'};
+ const me={...le,APP_NATIVE_MEMBER_ENABLED:'true',APP_NATIVE_PARTICIPATION_ENABLED:'true',APP_NATIVE_COLLECTION_ENABLED:'true',APP_NATIVE_LEDGER_ENABLED:'true'};
  assert.equal((await handle(req('auth/session','GET',headers(ls2)),me,{clock:()=>now})).status,401);
  subject=sub;const adminM=await login(me),adminI=await session(adminM,me),ah=headers(adminM,adminI.csrfToken);
  assert.equal(adminI.memberManagementAvailable,true);
@@ -728,6 +728,8 @@ const {DatabaseSync}=require('node:sqlite');
  const {readLedger,changeLedger,lookupLedger}=await import('../d1-staging/app-native/ledger.mjs');
  const ledgerCtx={...day,now:new Date('2026-12-02T03:00:00Z')};
  const firstLedger=(await readLedger({...ledgerCtx,body:{month:'2026-12'}})).data;
+ assert.equal((await mData('ledger',ah,{month:'2026-12'})).closingBalance,firstLedger.closingBalance);
+ await mData('ledger',jh,{month:'2026-12'},403);
  const r1={operationId:'OP-SYN-LEDGER-ADD1',action:'add',kind:'reimbursement',rowId:'R-SYN-LEDGER-0001',date:'2026-12-01',item:'シャトル',payee:'架空 太郎',amount:100};
  const r2={operationId:'OP-SYN-LEDGER-ADD2',action:'add',kind:'other',rowId:'O-SYN-LEDGER-0002',date:'2026-12-01',label:'架空収入',income:250,expense:0};
  await changeLedger({...ledgerCtx,body:r1});await changeLedger({...ledgerCtx,body:r2});
@@ -757,6 +759,9 @@ const {DatabaseSync}=require('node:sqlite');
  await changeLedger({...ledgerCtx,body:{operationId:'OP-SYN-LEDGER-DEL1',action:'delete',rowId:r2.rowId,expectedVersion:o.version}});
  assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM ledger_rows WHERE row_id=?').get(r2.rowId).n,0);
  await assert.rejects(()=>changeLedger({...ledgerCtx,body:{...r2,operationId:'OP-SYN-LEDGER-REUSE'}}),e=>e.code==='conflict');
+ const {ledgerWitnessClauses}=require('../scripts/app-native-business-stage.cjs');
+ assert.equal(sql.prepare('SELECT ('+ledgerWitnessClauses().join('+')+') AS n').get().n,0);
+ assert.equal((await mData('ledger/lookup',ah,{rowId:r1.rowId,operationId:conf.operationId})).status,'committed');
  console.log('Native ledger month, add/edit/delete, confirmation order, reverse unlock and audit rollback PASS (SQLite only)');
  }
  console.log('Native collection, payment CAS/rollback, adjustment, expense, cash snapshot and category PASS (SQLite only)');
