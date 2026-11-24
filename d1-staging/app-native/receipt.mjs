@@ -38,7 +38,7 @@ const audit=(db,k)=>q(db,"SELECT operation_id,operation,actor_member_id,target_i
 const row=(db,k)=>q(db,"SELECT row_id,kind,status,version,receipt_file_id FROM ledger_rows WHERE row_id=?",k);
 const allowedRow=r=>r&&['practice','reimbursement'].includes(r.kind);
 const json=x=>{try{return JSON.parse(x.result_json);}catch{fail('conflict');}};
-const pending="NOT EXISTS(SELECT 1 FROM operation_audit c WHERE c.operation='receipt.claim' AND c.target_id=? AND NOT EXISTS(SELECT 1 FROM operation_audit a WHERE a.operation_id=json_extract(c.result_json,'$.terminalId') AND a.operation='receipt.attach' AND a.target_id=c.target_id))";
+export const receiptPendingFree="NOT EXISTS(SELECT 1 FROM operation_audit c WHERE c.operation='receipt.claim' AND c.target_id=? AND NOT EXISTS(SELECT 1 FROM operation_audit a WHERE a.operation_id=json_extract(c.result_json,'$.terminalId') AND a.operation='receipt.attach' AND a.target_id=c.target_id))";
 const writeAudit=(db,k,kind,member,now,target,value)=>q(db,"INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,?,?,?,?,?)",k,kind,member,now.toISOString(),target,JSON.stringify(value));
 const sameMeta=(a,b)=>a&&a.fileName===b.fileName&&a.mimeType===b.mimeType&&a.size===b.size&&a.sha256===b.sha256;
 function checkClaim(c,member,b,hash,terminal){
@@ -56,10 +56,17 @@ async function verifyFile(store,claim,fid){
  if(f.fileId!==fid||f.marker!==claim.marker||f.folderVerified!==true||!sameMeta(meta,claim.meta))fail('result_unknown');
  return f;
 }
+// Durable audit protection must be installed before any external request.
+const receiptGuardNames=['tr_native_receipt_audit_update','tr_native_receipt_audit_delete','tr_native_receipt_pending_update','tr_native_receipt_pending_delete'];
+const schemaGuard="(SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND name IN ("+receiptGuardNames.map(x=>"'"+x+"'").join(',')+"))="+receiptGuardNames.length;
+async function requireReceiptGuards(db){
+ const x=await q(db,'SELECT ('+schemaGuard+') AS ok').first();
+ if(x?.ok!==1)fail('unavailable');
+}
 export async function uploadReceipt({db,verifiedLineSubject:sub,body:b,now,auditHmacKey,store}={}){
  exact(b,['operationId','rowId','expectedVersion','fileName','mimeType','base64']);
  if(!op(b.operationId)||!id(b.rowId)||!version(b.expectedVersion)||!store?.create||!store?.read)fail('invalid_input');
- const member=await actor(db,sub),meta=await normalizeReceipt(b);
+ const member=await actor(db,sub),meta=await normalizeReceipt(b);await requireReceiptGuards(db);
  const hash=await appNativeHashRequest(auditHmacKey,['receipt.claim',member,b.rowId,b.expectedVersion,meta]);
  const marker=await appNativeHashRequest(auditHmacKey,['receipt.drive',b.operationId,hash]),terminalId='RA-'+marker;
  const prior=await audit(db,b.operationId).first();
@@ -72,7 +79,7 @@ export async function uploadReceipt({db,verifiedLineSubject:sub,body:b,now,audit
  const claim={requestHash:hash,marker,terminalId,meta,version:r.version,oldFileId:r.receipt_file_id};
  // Commit exactly one claim before any external upload. Unknown claim result
  // never authorizes a remote request. A pending row blocks a fresh operation.
- await batch(db,[auth(db,sub,member),guard(db,"EXISTS(SELECT 1 FROM ledger_rows WHERE row_id=? AND kind IN ('practice','reimbursement') AND status='open' AND version=? AND receipt_file_id=?) AND "+pending+" AND NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id IN (?,?))",b.rowId,r.version,r.receipt_file_id,b.rowId,b.operationId,terminalId),
+ await batch(db,[auth(db,sub,member),guard(db,"EXISTS(SELECT 1 FROM ledger_rows WHERE row_id=? AND kind IN ('practice','reimbursement') AND status='open' AND version=? AND receipt_file_id=?) AND "+receiptPendingFree+" AND NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id IN (?,?))",b.rowId,r.version,r.receipt_file_id,b.rowId,b.operationId,terminalId),
   writeAudit(db,b.operationId,'receipt.claim',member,now,b.rowId,claim),guard(db,'changes()=1')],true);
  let result;try{result=await store.create({marker,...meta,base64:b.base64});}catch{fail('result_unknown');}
  const f=await verifyFile(store,claim,result?.fileId);
@@ -81,19 +88,19 @@ export async function uploadReceipt({db,verifiedLineSubject:sub,body:b,now,audit
  // Recheck live session, role, exact row version and previous reference. Preserve
  // old file ID in immutable evidence. Never delete an external file on failure.
  await batch(db,[auth(db,sub,member),guard(db,"EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=? AND operation='receipt.claim' AND actor_member_id=? AND target_id=? AND result_json=?) AND NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=?)",b.operationId,member,b.rowId,JSON.stringify(claim),terminalId),
-  q(db,"UPDATE ledger_rows SET receipt_file_id=?,version=version+1 WHERE row_id=? AND kind IN ('practice','reimbursement') AND status='open' AND version=? AND receipt_file_id=?",f.fileId,b.rowId,r.version,r.receipt_file_id),guard(db,'changes()=1'),
-  writeAudit(db,terminalId,'receipt.attach',member,now,b.rowId,{claimId:b.operationId,requestHash:hash,meta,fileId:f.fileId,oldFileId:r.receipt_file_id,response}),guard(db,'changes()=1')],true);
+  writeAudit(db,terminalId,'receipt.attach',member,now,b.rowId,{claimId:b.operationId,requestHash:hash,meta,fileId:f.fileId,oldFileId:r.receipt_file_id,response}),guard(db,'changes()=1'),
+  q(db,"UPDATE ledger_rows SET receipt_file_id=?,version=version+1 WHERE row_id=? AND kind IN ('practice','reimbursement') AND status='open' AND version=? AND receipt_file_id=?",f.fileId,b.rowId,r.version,r.receipt_file_id),guard(db,'changes()=1')],true);
  return done(response);
 }
 export async function readReceipt({db,verifiedLineSubject:sub,body:b,store}={}){
  exact(b,['rowId']);if(!id(b.rowId)||!store?.read)fail('invalid_input');
- const member=await actor(db,sub);
+ const member=await actor(db,sub);await requireReceiptGuards(db);
  const [_,rows]=await batch(db,[auth(db,sub,member),row(db,b.rowId)]);
  const r=rows?.[0];if(!allowedRow(r)||!fileId(r.receipt_file_id))fail('not_found');
  const a=await q(db,"SELECT operation_id,actor_member_id,target_id,result_json FROM operation_audit WHERE operation='receipt.attach' AND target_id=? AND json_extract(result_json,'$.fileId')=?",b.rowId,r.receipt_file_id).all();
  if(a?.success!==true||a.results?.length!==1)fail('conflict');
  const t=a.results[0],v=json(t),claim=await audit(db,v.claimId).first(),c=json(claim||{});
- if(claim.operation!=='receipt.claim'||claim.actor_member_id!==t.actor_member_id||claim.target_id!==b.rowId||c.terminalId!==t.operation_id||c.requestHash!==v.requestHash||!hex(c.marker)||!sameMeta(c.meta,v.meta)||v.response?.receiptAttached!==true)fail('conflict');
+ if(!claim||claim.operation!=='receipt.claim'||claim.actor_member_id!==t.actor_member_id||claim.target_id!==b.rowId||c.terminalId!==t.operation_id||c.requestHash!==v.requestHash||!hex(c.marker)||!sameMeta(c.meta,v.meta)||v.response?.receiptAttached!==true)fail('conflict');
  const f=await verifyFile(store,c,r.receipt_file_id);
  await batch(db,[auth(db,sub,member),guard(db,"EXISTS(SELECT 1 FROM ledger_rows WHERE row_id=? AND receipt_file_id=?)",b.rowId,r.receipt_file_id)]);
  return done({rowId:b.rowId,fileName:c.meta.fileName,mimeType:c.meta.mimeType,base64:f.base64});

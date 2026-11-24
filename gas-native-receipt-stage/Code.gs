@@ -1,0 +1,121 @@
+/**
+ * Standalone native-stage receipt helper. Not part of the existing GAS project.
+ * Configure only this new project; no SpreadsheetApp, no LINE, no ACL writes.
+ */
+var ZS_STAGE_RECEIPT_PARENT_='1Tmbwpyh94jTdq2xnVe2Qd8hDZk94fkI0';
+var ZS_STAGE_RECEIPT_FOLDER_='1iYG1uPyYp5MbZ5Ju4kuszFH-gDDBJy-s';
+var ZS_RECEIPT_PREFIX_='receipt-claim-v1:';
+function receiptFail_(){throw Error('receipt_store_unavailable');}
+function receiptHex_(bytes){return bytes.map(function(x){return ('0'+(x&255).toString(16)).slice(-2);}).join('');}
+function receiptSha_(bytes){return receiptHex_(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,bytes));}
+function receiptMac_(key,domain,body){return receiptHex_(Utilities.computeHmacSha256Signature(domain+'\n'+body,key,Utilities.Charset.UTF_8));}
+function receiptHexOk_(x){return typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);}
+function receiptSame_(a,b){if(typeof a!=='string'||typeof b!=='string'||a.length!==b.length)return false;var n=0;for(var i=0;i<a.length;i++)n|=a.charCodeAt(i)^b.charCodeAt(i);return n===0;}
+function receiptId_(x){return typeof x==='string'&&/^[A-Za-z0-9_-]{15,150}$/.test(x);}
+function receiptExact_(x,keys){if(!x||Array.isArray(x)||typeof x!=='object'||Object.keys(x).length!==keys.length||keys.some(function(k){return !Object.prototype.hasOwnProperty.call(x,k);}))receiptFail_();}
+function receiptProps_(){var p=PropertiesService.getScriptProperties(),k=p.getProperty('ZS_RECEIPT_KEY');if(p.getProperty('ZS_RECEIPT_STAGE')!=='native-stage-receipt-v1'||!receiptHexOk_(k))receiptFail_();return {p:p,key:k};}
+function receiptDrive_(path,method,payload,contentType){
+ var opt={method:method||'get',headers:{Authorization:'Bearer '+ScriptApp.getOAuthToken()},muteHttpExceptions:true,followRedirects:false};
+ if(payload!==undefined){opt.payload=payload;opt.contentType=contentType;}
+ var r=UrlFetchApp.fetch('https://www.googleapis.com/'+path,opt);
+ if(r.getResponseCode()!==200&&r.getResponseCode()!==201)receiptFail_();return r;
+}
+function receiptJson_(path){return JSON.parse(receiptDrive_(path).getContentText());}
+function receiptAcl_(id){
+ var a=receiptJson_('drive/v3/files/'+id+'/permissions?fields=nextPageToken,permissions(id,type,role,allowFileDiscovery,deleted)&pageSize=100');
+ if(a.nextPageToken||!Array.isArray(a.permissions)||a.permissions.length!==3)receiptFail_();
+ var p=a.permissions;if(p.some(function(x){return !x.id||x.deleted===true;}))receiptFail_();
+ if(p.filter(function(x){return x.type==='anyone'&&x.role==='reader'&&x.allowFileDiscovery===false;}).length!==1||
+ p.filter(function(x){return x.type==='user'&&x.role==='owner';}).length!==1||
+ p.filter(function(x){return x.type==='user'&&x.role==='writer';}).length!==1)receiptFail_();
+ return JSON.stringify(p.map(function(x){return [x.id,x.type,x.role,x.allowFileDiscovery===true];}).sort(function(a,b){return a[0].localeCompare(b[0]);}));
+}
+function receiptFolder_(p,initialize){
+ var f=receiptJson_('drive/v3/files/'+ZS_STAGE_RECEIPT_FOLDER_+'?fields=id,mimeType,parents,trashed,capabilities(canAddChildren)');
+ if(f.id!==ZS_STAGE_RECEIPT_FOLDER_||f.mimeType!=='application/vnd.google-apps.folder'||f.trashed!==false||JSON.stringify(f.parents)!==JSON.stringify([ZS_STAGE_RECEIPT_PARENT_])||f.capabilities?.canAddChildren!==true)receiptFail_();
+ var parent=receiptJson_('drive/v3/files/'+ZS_STAGE_RECEIPT_PARENT_+'?fields=id,mimeType,trashed');
+ if(parent.id!==ZS_STAGE_RECEIPT_PARENT_||parent.mimeType!=='application/vnd.google-apps.folder'||parent.trashed!==false)receiptFail_();
+ var a=receiptAcl_(ZS_STAGE_RECEIPT_FOLDER_),b=receiptAcl_(ZS_STAGE_RECEIPT_PARENT_);
+ if(a!==b)receiptFail_();
+ var fingerprint=receiptSha_(Utilities.newBlob(a).getBytes()),old=p.getProperty('ZS_RECEIPT_ACL_SHA256');
+ if(initialize&&old===null)p.setProperty('ZS_RECEIPT_ACL_SHA256',fingerprint);
+ else if(!receiptSame_(old,fingerprint))receiptFail_();
+ return {acl:a,fingerprint:fingerprint};
+}
+// Run once as owner after the isolated project is created. This is not an HTTP
+// route and cannot change any Drive file or sharing setting.
+function authorizeNativeReceiptStage(){var c=receiptProps_();receiptFolder_(c.p,true);return 'Receipt storage permission and folder verified';}
+function receiptMeta_(v){
+ var ext={'application/pdf':/\.pdf$/i,'image/png':/\.png$/i,'image/jpeg':/\.jpe?g$/i,'image/webp':/\.webp$/i};
+ if(typeof v.fileName!=='string'||v.fileName.length>90||!/^[\w.\-\u3040-\u30ff\u3400-\u9fff]+$/.test(v.fileName)||!Object.prototype.hasOwnProperty.call(ext,v.mimeType)||!ext[v.mimeType].test(v.fileName)||typeof v.base64!=='string'||v.base64.length<8||v.base64.length>2000000||!/^[A-Za-z0-9+/]+={0,2}$/.test(v.base64))receiptFail_();
+ var bytes=Utilities.base64Decode(v.base64),h=bytes.slice(0,12).map(function(x){return x&255;});
+ if(bytes.length<5||bytes.length>1500000||Utilities.base64Encode(bytes)!==v.base64||!((v.mimeType==='application/pdf'&&h.slice(0,5).join(',')==='37,80,68,70,45')||(v.mimeType==='image/png'&&h.slice(0,4).join(',')==='137,80,78,71')||(v.mimeType==='image/jpeg'&&h.slice(0,3).join(',')==='255,216,255')||(v.mimeType==='image/webp'&&h.slice(0,4).join(',')==='82,73,70,70'&&h.slice(8,12).join(',')==='87,69,66,80')))receiptFail_();
+ return {bytes:bytes,size:bytes.length,sha256:receiptSha_(bytes)};
+}
+function receiptFind_(marker){
+ if(!receiptHexOk_(marker))receiptFail_();
+ var filter="'"+ZS_STAGE_RECEIPT_FOLDER_+"' in parents and trashed=false and appProperties has { key='zs_receipt_marker' and value='"+marker+"' }";
+ var a=receiptJson_('drive/v3/files?fields=nextPageToken,files(id)&pageSize=2&q='+encodeURIComponent(filter));
+ if(!Array.isArray(a.files)||a.nextPageToken||a.files.length>1||a.files.some(function(x){return !receiptId_(x.id);}))receiptFail_();
+ return a.files.length?a.files[0].id:null;
+}
+function receiptRead_(p,marker,id){
+ if(!receiptHexOk_(marker)||!receiptId_(id))receiptFail_();
+ var a=receiptFolder_(p,false),m=receiptJson_('drive/v3/files/'+id+'?fields=id,name,mimeType,size,parents,trashed,appProperties');
+ if(m.id!==id||m.trashed!==false||JSON.stringify(m.parents)!==JSON.stringify([ZS_STAGE_RECEIPT_FOLDER_])||m.appProperties?.zs_receipt_marker!==marker||!/^\d{1,7}$/.test(m.size||'')||Number(m.size)>1500000||receiptAcl_(id)!==a.acl)receiptFail_();
+ var bytes=receiptDrive_('drive/v3/files/'+id+'?alt=media').getContent(),base64=Utilities.base64Encode(bytes);
+ var result={fileId:id,marker:marker,folderVerified:true,fileName:m.name,mimeType:m.mimeType,base64:base64};
+ var v=receiptMeta_(result);if(v.size!==Number(m.size)||receiptAcl_(id)!==a.acl||receiptFolder_(p,false).fingerprint!==a.fingerprint)receiptFail_();
+ return result;
+}
+function receiptCreate_(p,v,at){
+ receiptExact_(v,['marker','fileName','mimeType','size','sha256','base64']);
+ if(!receiptHexOk_(v.marker)||!receiptHexOk_(v.sha256))receiptFail_();
+ var m=receiptMeta_(v);if(m.size!==v.size||m.sha256!==v.sha256)receiptFail_();
+ var lock=LockService.getScriptLock();if(!lock.tryLock(5000))receiptFail_();
+ try{
+  receiptFolder_(p,false);
+  // Keep uncertain claims forever; completed short-window replay fences can
+  // expire only after any signed request is outside its acceptance window.
+  var props=p.getProperties(),now=Math.floor(Date.now()/1000);
+  Object.keys(props).forEach(function(k){if(k.indexOf(ZS_RECEIPT_PREFIX_)===0&&/^done:\d+$/.test(props[k])&&Number(props[k].slice(5))+300<now)p.deleteProperty(k);});
+  var claim=ZS_RECEIPT_PREFIX_+v.marker;
+  if(p.getProperty(claim)!==null||receiptFind_(v.marker)!==null)receiptFail_();
+  p.setProperty(claim,'unknown');
+  var boundary='zs_receipt_'+Utilities.getUuid().replace(/-/g,'');
+  var metadata={name:v.fileName,mimeType:v.mimeType,parents:[ZS_STAGE_RECEIPT_FOLDER_],appProperties:{zs_receipt_marker:v.marker}};
+  var start='--'+boundary+'\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n'+JSON.stringify(metadata)+'\r\n--'+boundary+'\r\nContent-Type: '+v.mimeType+'\r\n\r\n';
+  var bytes=Utilities.newBlob(start).getBytes().concat(m.bytes,Utilities.newBlob('\r\n--'+boundary+'--\r\n').getBytes());
+  // One create only. No retry, ACL update, delete, trash, or replacement.
+  var out=JSON.parse(receiptDrive_('upload/drive/v3/files?uploadType=multipart&fields=id','post',bytes,'multipart/related; boundary='+boundary).getContentText());
+  if(!receiptId_(out.id))receiptFail_();
+  var check=receiptRead_(p,v.marker,out.id),actual=receiptMeta_(check);
+  if(actual.sha256!==v.sha256||actual.size!==v.size||check.fileName!==v.fileName||check.mimeType!==v.mimeType)receiptFail_();
+  p.setProperty(claim,'done:'+Math.floor(Date.now()/1000));
+  return {fileId:out.id};
+ }finally{lock.releaseLock();}
+}
+function receiptResponse_(key,nonce,action,ok,data){
+ var body=JSON.stringify({v:1,nonce:nonce,action:action,ok:ok,data:data});
+ return ContentService.createTextOutput(JSON.stringify({body:body,mac:receiptMac_(key,'zs-receipt-response-v1',body)})).setMimeType(ContentService.MimeType.JSON);
+}
+function receiptDenied_(){return ContentService.createTextOutput('{"ok":false}').setMimeType(ContentService.MimeType.JSON);}
+function doGet(){return receiptDenied_();}
+function doPost(e){
+ var c,b;
+ try{
+  if(!e?.postData||typeof e.postData.contents!=='string'||e.postData.contents.length>4200000)receiptFail_();
+  c=receiptProps_();var env=JSON.parse(e.postData.contents);receiptExact_(env,['body','mac']);
+  if(typeof env.body!=='string'||!receiptHexOk_(env.mac)||!receiptSame_(env.mac,receiptMac_(c.key,'zs-receipt-request-v1',env.body)))receiptFail_();
+  b=JSON.parse(env.body);receiptExact_(b,['v','action','at','nonce','payload']);
+  if(b.v!==1||!Number.isSafeInteger(b.at)||Math.abs(Math.floor(Date.now()/1000)-b.at)>60||!receiptHexOk_(b.nonce)||['probe','create','read','find'].indexOf(b.action)<0)receiptFail_();
+ }catch(_){return receiptDenied_();}
+ try{
+  var out;
+  if(b.action==='probe'){receiptExact_(b.payload,[]);receiptFolder_(c.p,false);out={ready:true,storage:'approved-receipt-folder'};}
+  else if(b.action==='create')out=receiptCreate_(c.p,b.payload,b.at);
+  else if(b.action==='read'){receiptExact_(b.payload,['marker','fileId']);out=receiptRead_(c.p,b.payload.marker,b.payload.fileId);}
+  else{receiptExact_(b.payload,['marker']);receiptFolder_(c.p,false);var id=receiptFind_(b.payload.marker);out=id?{status:'found',fileId:id}:{status:'unknown'};}
+  return receiptResponse_(c.key,b.nonce,b.action,true,out);
+ }catch(_){return receiptResponse_(c.key,b.nonce,b.action,false,{});}
+}
