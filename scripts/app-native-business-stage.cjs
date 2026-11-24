@@ -340,13 +340,37 @@ function verifyScheduleArchiveRows(rows){
  }
  return {count,auto};
 }
+function classifyArchivedPublication(p,audit){
+ const ledger=p.ledgerRemoved?.filter(l=>l.row_id==='P-'+p.practiceId);
+ if(!Array.isArray(ledger)||!p.practice||p.practice.practice_id!==p.practiceId)stop('SCHEDULE_ARCHIVE_PUBLICATION_INVALID');
+ if(p.practice.enabled===0){
+  if(ledger.length||p.practice.confirm_operation_id!==null)stop('SCHEDULE_ARCHIVE_PUBLICATION_INVALID');
+  return 'pending';
+ }
+ if(p.practice.enabled!==1||!p.practice.confirm_operation_id||ledger.length!==1)stop('SCHEDULE_ARCHIVE_PUBLICATION_INVALID');
+ const match=audit.filter(x=>x.operation_id===p.practice.confirm_operation_id);
+ if(match.length!==1)stop('SCHEDULE_ARCHIVE_PUBLICATION_INVALID');
+ const a=match[0],l=ledger[0];let result;
+ try{result=JSON.parse(a.result_json);}catch{stop('SCHEDULE_ARCHIVE_PUBLICATION_INVALID');}
+ const auto=a.operation==='schedule.auto',manual=a.operation==='schedule.confirm';
+ if((!auto&&!manual)||a.target_id!==p.practiceId||l.practice_id!==p.practiceId||l.ledger_date!==p.practice.practice_date||
+   l.publish_operation_id!==a.operation_id||l.kind!=='practice'||l.status!=='open'||
+   (auto?(a.actor_member_id!==null||l.created_by_member_id!==null):(!a.actor_member_id||a.actor_member_id!==l.created_by_member_id))||
+   result.expectedVersion!==p.version-1||result.response?.version!==p.version||result.response?.practiceId!==p.practiceId||
+   result.response?.action!==(auto?'auto_confirm':'confirm')||result.response?.ledgerCreated!==true)stop('SCHEDULE_ARCHIVE_PUBLICATION_INVALID');
+ return auto?'auto':'manual';
+}
 function verifyScheduleArchive(c,conf){
- const rows=query(c,conf,"SELECT a.*,o.actor_member_id,o.target_id,o.result_json,u.operation_id AS auto_operation_id,u.actor_member_id AS auto_actor,u.result_json AS auto_result_json,(SELECT COUNT(*) FROM practices p WHERE p.practice_id=a.practice_id)+(SELECT COUNT(*) FROM ledger_rows l WHERE l.practice_id=a.practice_id OR l.row_id='P-'||a.practice_id) AS remains FROM practice_delete_archive_chunks a JOIN operation_audit o ON o.operation_id=a.operation_id AND o.operation='schedule.delete' LEFT JOIN operation_audit u ON u.target_id=a.practice_id AND u.operation='schedule.auto' ORDER BY a.operation_id,a.chunk_index");
- const v=verifyScheduleArchiveRows(rows);
- if(v.auto<1)stop('SCHEDULE_AUTO_DELETE_WITNESS_NOT_FOUND');
- const ledger=query(c,conf,"SELECT (SELECT COUNT(*) FROM practices WHERE practice_date='2026-11-28' AND enabled=1) AS retained,(SELECT COUNT(*) FROM ledger_rows WHERE kind='opening' AND balance_yen=1000 AND status='confirmed') AS opening,(SELECT COUNT(*) FROM (SELECT balance_yen, SUM(income_yen-expense_yen+CASE WHEN kind='opening' THEN balance_yen ELSE 0 END) OVER (ORDER BY ledger_date,CASE kind WHEN 'opening' THEN 0 WHEN 'practice' THEN 1 WHEN 'reimbursement' THEN 2 ELSE 3 END,row_id) AS calculated FROM ledger_rows) WHERE balance_yen<>calculated) AS mismatch");
- if(ledger.length!==1||ledger[0].retained!==1||ledger[0].opening!==1||ledger[0].mismatch!==0)stop('SCHEDULE_LEDGER_WITNESS_FAILED');
- console.log('ZS_APP_STAGE_SCHEDULE_ACCEPTANCE: archive SHA/audit/auto-publication verified; opening and existing confirmed practice retained, ledger chain consistent; archives='+v.count+', auto-deleted='+v.auto);
+ // The two real operations were proven on different practices. Require both
+ // independent witnesses and validate ALL archived publication references.
+ // A same-practice auto/delete is covered by the native transaction test,
+ // never claimed as a real-device result when the audit does not show it.
+ const v=inspectScheduleAcceptance(c,conf);
+ if(v.archives<1||v.archiveEnabled<1||v.archiveOtherOrMissingRef!==0||
+    v.archiveManualRef+v.archiveAutoRef!==v.archiveEnabled||v.archiveAutoRef!==v.archiveAutoMatched||
+    v.currentAutoInvalid!==0||v.archiveAutoMatched+v.currentAutoMatched<1)
+  stop('SCHEDULE_ACCEPTANCE_INDEPENDENT_WITNESS_FAILED');
+ console.log('ZS_APP_STAGE_SCHEDULE_ACCEPTANCE: verified independent real auto-publication and deletion/archive witnesses, exact publication receipts, retained opening/practice and ledger chain; archived auto='+v.archiveAutoMatched+', current auto='+v.currentAutoMatched+', archived manual='+v.archiveManualRef);
 }
 // Read-only investigation of the already reported user test, with aggregate
 // classifications only. No direct data correction or retry of mutations.
@@ -362,11 +386,9 @@ function inspectScheduleAcceptance(c,conf){
   const p=a.practice;
   if(p.remark==='自動受付・削除検証用')diag.archiveTestRemark++;
   if(['2026-11-29','2026-11-30'].includes(p.practice_date))diag.archiveTestDate++;
-  if(p.enabled===1){diag.archiveEnabled++;const pub=audit.find(x=>x.operation_id===p.confirm_operation_id);
-   if(pub?.operation==='schedule.confirm'&&pub.target_id===p.practice_id)diag.archiveManualRef++;
-   else if(pub?.operation==='schedule.auto'&&pub.target_id===p.practice_id)diag.archiveAutoRef++;
-   else diag.archiveOtherOrMissingRef++;
-  }else if(p.enabled===0)diag.archiveDisabled++;
+  const publication=classifyArchivedPublication(a,audit);
+  if(publication==='pending')diag.archiveDisabled++;
+  else{diag.archiveEnabled++;if(publication==='manual')diag.archiveManualRef++;else if(publication==='auto')diag.archiveAutoRef++;else diag.archiveOtherOrMissingRef++;}
   if(audit.some(x=>x.operation==='schedule.auto'&&x.target_id===p.practice_id))diag.archiveAutoTarget++;
  }
  const current=query(c,conf,"SELECT p.practice_id,p.practice_date,p.version,p.confirm_operation_id,p.enabled,l.row_id,l.publish_operation_id,l.created_by_member_id,l.ledger_date,l.income_yen,l.expense_yen,l.kind,l.status,a.operation_id,a.actor_member_id,a.result_json FROM practices p JOIN ledger_rows l ON l.practice_id=p.practice_id AND l.row_id='P-'||p.practice_id JOIN operation_audit a ON a.operation_id=p.confirm_operation_id AND a.operation='schedule.auto' AND a.target_id=p.practice_id ORDER BY p.practice_id");
@@ -377,7 +399,8 @@ function inspectScheduleAcceptance(c,conf){
  const ledger=query(c,conf,"SELECT (SELECT COUNT(*) FROM practices WHERE practice_date='2026-11-28' AND enabled=1) AS retained,(SELECT COUNT(*) FROM ledger_rows WHERE kind='opening' AND balance_yen=1000 AND status='confirmed') AS opening,(SELECT COUNT(*) FROM (SELECT balance_yen, SUM(income_yen-expense_yen+CASE WHEN kind='opening' THEN balance_yen ELSE 0 END) OVER (ORDER BY ledger_date,CASE kind WHEN 'opening' THEN 0 WHEN 'practice' THEN 1 WHEN 'reimbursement' THEN 2 ELSE 3 END,row_id) AS calculated FROM ledger_rows) WHERE balance_yen<>calculated) AS mismatch");
  if(ledger.length!==1||ledger[0].retained!==1||ledger[0].opening!==1||ledger[0].mismatch!==0)stop('SCHEDULE_LEDGER_WITNESS_FAILED');
  console.log('ZS_APP_STAGE_SCHEDULE_ACCEPTANCE_DIAG: '+JSON.stringify(diag));
- console.log('ZS_APP_STAGE_READ_ONLY_INSPECTION: archive SHA/delete receipt and live ledger verified; no deployment or writes performed');
+ console.log('ZS_APP_STAGE_READ_ONLY_INSPECTION: archive SHA/delete receipt and live ledger verified; inspection performed no writes');
+ return diag;
 }
 async function main(){
  const mode=process.argv[2];manual(process.env,mode);const c=readConfig(process.env);
@@ -547,4 +570,4 @@ if(require.main===module)main().catch(e=>{
  console.error(typeof e?.message==='string'&&e.message.startsWith('ZS_APP_STAGE_NO_GO_')?e.message:'ZS_APP_STAGE_NO_GO_UNCLASSIFIED');
  process.exitCode=1;
 });
-module.exports={verifyScheduleArchiveRows,registerCron,scheduleBindings,completeFromSurface,CRON,liffBindings,liffIdFromSurface,inspectLiff,readConfig,manual,expectedSchema,schemaText,metadata,provisionTest,inspectSchedule,setupWitnessSql,classifySetupWitness,parseSetupApproval,setupBindings,assertBindings,proveDb,proveWorker,upload,health,inspectPublicAuth,updateMetadata,NAME,DBNAME};
+module.exports={classifyArchivedPublication,verifyScheduleArchiveRows,registerCron,scheduleBindings,completeFromSurface,CRON,liffBindings,liffIdFromSurface,inspectLiff,readConfig,manual,expectedSchema,schemaText,metadata,provisionTest,inspectSchedule,setupWitnessSql,classifySetupWitness,parseSetupApproval,setupBindings,assertBindings,proveDb,proveWorker,upload,health,inspectPublicAuth,updateMetadata,NAME,DBNAME};
