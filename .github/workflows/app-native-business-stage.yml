@@ -10,11 +10,11 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'deploy once to new empty resources; inspect is read-only'
+        description: 'update-auth: code only on dedicated stage; inspect: read only'
         required: true
         type: choice
         default: inspect
-        options: [inspect, deploy]
+        options: [inspect, update-auth]
 permissions:
   contents: read
 concurrency:
