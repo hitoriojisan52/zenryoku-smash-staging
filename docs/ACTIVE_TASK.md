@@ -16,4 +16,5 @@
 - 保護PR #42/#96/#100/#102保持。Issue #219/#227/#419/#514/#517未完了。最新CI/PR/Pagesと実機は区別する。
 
 ## 作業再開
+- 2026/11/24 ユーザー実機で認証画面が `{"ok":false,"error":"unavailable"}`。LINEログイン前。#2はhealth/DB成功のみで画面未検証。既存inspectに公開HTML、未認証session拒否、業務経路停止のGET確認を追加。実画面原因は未確定。新規SQL/再配備/Token変更なし。次はmainの `inspect` を一回実施、`ZS_APP_STAGE_PUBLIC_AUTH_WITNESS` の分類で原因を絞る。PR #533 はCI3件成功・main統合済み。
 - [新アプリ専用環境](APP_NATIVE_BUSINESS_STAGE_SETUP.md) 初回設定・配備完了。次はユーザーが[認証確認画面](https://zenryoku-smash-app-native-business-stage.hitori-ojisan-52.workers.dev/d1-app/)でLINE実本人認証、再読込、ログアウト・再ログインを確認。Token再作成・deploy再実行なし。実管理者/残高は別承認。

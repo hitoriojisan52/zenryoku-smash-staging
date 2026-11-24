@@ -164,6 +164,34 @@ async function health(c,fetcher=fetch){
  }catch{return false;}
  return body?.ok===true&&body.service==='business-stage-auth-only'&&body.d1===true&&body.businessEnabled===false;
 }
+
+// Read-only public witness: never follow redirects or call auth/start, which
+// creates a browser/attempt. No cookie, credential, raw HTML or body logging.
+async function inspectPublicAuth(c,fetcher=fetch){
+ const get=async(path,headers={})=>{
+  try{
+   const r=await fetcher(c.origin+path,{method:'GET',headers,redirect:'manual',cache:'no-store',signal:AbortSignal.timeout(10000)});
+   const type=r.headers.get('content-type')||'';
+   return {http:r.status,redirected:r.redirected,type,body:r.status===200||type.includes('application/json')?await r.text():''};
+  }catch{return {http:0,redirected:false,type:'',body:''};}
+ };
+ const page=await get('/d1-app/');
+ const session=await get('/d1-app/v1/auth/session',{'x-zs-request':'1','sec-fetch-site':'same-origin'});
+ const blocked=await get('/d1-app/v1/schedule/list');
+ const classify=(x)=>{
+  if(x.redirected)return 'REDIRECT';
+  if(x.type.includes('application/json')){
+   try{const j=JSON.parse(x.body);if(j.ok===false&&['unavailable','unauthorized','forbidden_origin','not_found','method_not_allowed'].includes(j.error))return j.error;}catch{}
+  }
+  return 'OTHER';
+ };
+ const pageOk=page.http===200&&!page.redirected&&page.type.includes('text/html')&&page.body.includes('LINEでログイン')&&page.body.includes('/d1-app/v1/auth/session');
+ const sessionOk=session.http===401&&!session.redirected&&classify(session)==='unauthorized';
+ const blockedOk=blocked.http===404&&!blocked.redirected&&classify(blocked)==='not_found';
+ const result={pageHttp:page.http,pageState:pageOk?'HTML_OK':classify(page),sessionHttp:session.http,sessionState:classify(session),blockedHttp:blocked.http,blockedState:classify(blocked),ok:pageOk&&sessionOk&&blockedOk};
+ return result;
+}
+
 async function main(){
  const mode=process.argv[2];manual(process.env,mode);const c=readConfig(process.env);
  await proveDb(c);
@@ -197,6 +225,10 @@ async function main(){
    if(i)await new Promise(resolve=>setTimeout(resolve,5000));
    if(await health(c)){
     console.log('ZS_APP_STAGE_AUTH_ONLY_READY: exact bindings, empty business tables, native D1 health; actual LINE login not tested');
+    const witness=await inspectPublicAuth(c);
+    console.log('ZS_APP_STAGE_PUBLIC_AUTH_WITNESS: '+JSON.stringify(witness));
+    if(!witness.ok)stop('PUBLIC_AUTH_PAGE_OR_SESSION_NOT_VERIFIED');
+    console.log('ZS_APP_STAGE_PUBLIC_AUTH_READY: HTML, unauthenticated session refusal and closed business route verified; no LINE login attempted');
     return;
    }
   }
@@ -207,4 +239,4 @@ if(require.main===module)main().catch(e=>{
  console.error(typeof e?.message==='string'&&e.message.startsWith('ZS_APP_STAGE_NO_GO_')?e.message:'ZS_APP_STAGE_NO_GO_UNCLASSIFIED');
  process.exitCode=1;
 });
-module.exports={readConfig,manual,expectedSchema,schemaText,metadata,assertBindings,proveDb,proveWorker,upload,health,NAME,DBNAME};
+module.exports={readConfig,manual,expectedSchema,schemaText,metadata,assertBindings,proveDb,proveWorker,upload,health,inspectPublicAuth,NAME,DBNAME};
