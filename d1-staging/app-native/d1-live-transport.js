@@ -23,7 +23,7 @@
   if(!res.ok||v?.ok!==true)throw error(res.status===401?'LINE本人認証の有効期限を確認してください。認証画面に戻ってください。':'操作を完了できませんでした。最新の状態を確認してください。',v?.error,res.status);
   return v.data;
  }
- async function actor(adminOnly=true){const v=await request('auth/session');if(v?.authenticated!==true||v.active!==true||(adminOnly&&v.admin!==true)||typeof v.csrfToken!=='string'||!v.csrfToken)throw error('現在有効なLINE本人認証・権限が必要です。','forbidden',403);csrf=v.csrfToken;const enabled=v.participationAvailable===true;if(!enabled&&v.admin!==true)throw error('利用権限を確認できません。','forbidden',403);if(enabled&&(!['admin','duty','member'].includes(v.role)||typeof v.memberId!=='string'||!v.memberId))throw error('会員権限を確認できません。','D1_READ_INVALID',503);return {role:enabled?v.role:'admin',...(enabled?{memberId:v.memberId}:{}),participationAvailable:enabled,collectionAvailable:v.collectionAvailable===true,ledgerAvailable:v.ledgerAvailable===true,matchAvailable:v.matchAvailable===true,scheduleDeleteAvailable:v.scheduleDeleteAvailable===true,memberManagementAvailable:v.memberManagementAvailable===true};}
+ async function actor(adminOnly=true){const v=await request('auth/session');if(v?.authenticated!==true||v.active!==true||(adminOnly&&v.admin!==true)||typeof v.csrfToken!=='string'||!v.csrfToken)throw error('現在有効なLINE本人認証・権限が必要です。','forbidden',403);csrf=v.csrfToken;const enabled=v.participationAvailable===true;if(!enabled&&v.admin!==true)throw error('利用権限を確認できません。','forbidden',403);if(enabled&&(!['admin','duty','member'].includes(v.role)||typeof v.memberId!=='string'||!v.memberId))throw error('会員権限を確認できません。','D1_READ_INVALID',503);return {role:enabled?v.role:'admin',...(enabled?{memberId:v.memberId}:{}),participationAvailable:enabled,collectionAvailable:v.collectionAvailable===true,ledgerAvailable:v.ledgerAvailable===true,matchAvailable:v.matchAvailable===true,guestShareAvailable:v.guestShareAvailable===true,scheduleDeleteAvailable:v.scheduleDeleteAvailable===true,memberManagementAvailable:v.memberManagementAvailable===true};}
  async function list(){
   await actor();const p=journal();
   if(p){const {action,...body}=p;const q=await request('schedule/lookup-'+action,body);if(q?.status!=='committed'||!receipt(q.result,p))throw unknown();}
@@ -161,6 +161,7 @@
   if(path==='/api/session')return actor(false);
   const nativePath=path.slice(5);if(path.startsWith('/api/match/')&&[...matchWrites,'match/practices','match/get','match/operation'].includes(nativePath))return matchCall(nativePath,body);if(path==='/api/overview'||path==='/api/cash/get'||path==='/api/ledger')return financeRead(nativePath,body);if(path.startsWith('/api/')&&financeWrites.has(nativePath))return financeWrite(nativePath,body);if(path.startsWith('/api/')&&readPaths.has(nativePath))return participationRead(nativePath,body);if(path.startsWith('/api/')&&writePaths.has(nativePath))return participationWrite(nativePath,body);
   if(path==='/api/schedule/list')return list();
+  if(path==='/api/schedule/archive-list'){const a=await actor();if(!a.scheduleDeleteAvailable)throw error('利用権限を確認できません。','forbidden',403);return request('schedule/archive-list',body);}
   if(path==='/api/member/manage/list')return memberList();
   if(/^\/api\/member\/manage\/(decide|edit|role|withdraw)$/.test(path))return memberChange(path.split('/').pop(),body);
   if(path==='/api/schedule/change')return change(body);

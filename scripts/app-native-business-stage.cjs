@@ -399,7 +399,7 @@ async function inspectSchedule(c,fetcher=fetch,complete=false){
  const adapter=await get('/d1-app/d1-live-transport.js');
  const api=await get('/d1-app/v1/schedule/list',{method:'POST',headers:{origin:c.origin,'sec-fetch-site':'same-origin','x-zs-request':'1','content-type':'application/json'},body:'{}'});
  const setup=await get('/d1-app/setup/'),extra=await get('/d1-app/v1/schedule/delete');
- const denied=complete?await Promise.all(['delete-preview','delete','lookup-delete'].map(x=>get('/d1-app/v1/schedule/'+x,{method:'POST',headers:{origin:c.origin,'sec-fetch-site':'same-origin','x-zs-request':'1','content-type':'application/json'},body:'{}'}))):[];
+ const denied=complete?await Promise.all(['delete-preview','delete','lookup-delete','archive-list'].map(x=>get('/d1-app/v1/schedule/'+x,{method:'POST',headers:{origin:c.origin,'sec-fetch-site':'same-origin','x-zs-request':'1','content-type':'application/json'},body:'{}'}))):[];
  return page.status===200&&html.includes('name="zs-stage-schedule" content="master-v1"')&&html.includes('/d1-app/schedule/')&&screen.status===303&&screen.headers.get('location')==='/d1-app/live.html'&&standard.status===303&&standard.headers.get('location')==='/d1-app/'&&adapter.status===200&&(await adapter.text()).includes('SMD1Transport')&&api.status===401&&setup.status===404&&extra.status===(complete?405:404)&&denied.every(x=>x.status===401&&!x.redirected)&&[page,screen,api,setup,extra].every(x=>!x.redirected);
  }catch{return false;}
 }

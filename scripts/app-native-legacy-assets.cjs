@@ -29,6 +29,15 @@ function legacyAssets(root){
  if(guest.includes('workers.dev')||guestJs.includes('workers.dev')||!guestJs.includes("'x-zs-request':'1'"))throw Error('guest asset contract changed');
  assets['guest.html']=guest;assets['guest.js']=guestJs;
  html=html.replace('<button id="visitorMemberStart"','<button id="memberMatchStart" type="button" class="btn-outline" disabled>🏸 対戦表</button><button id="visitorMemberStart"');
+ // Native-only admin archive review, reusing the standard toolbar and busy/error handling.
+ replace('<span class="manage-section-heading" role="heading" aria-level="3">検証用メニュー</span>','<button id="d1ArchiveOpen" type="button" class="btn-outline" hidden disabled>削除履歴の確認</button><span class="manage-section-heading" role="heading" aria-level="3">検証用メニュー</span>');
+ replace('<script src="date-format.js?v=1664"></script>','<dialog id="d1ArchiveDialog" class="stage-has-toolbar" aria-labelledby="d1ArchiveTitle"><div class="stage-dialog-toolbar"><h2 id="d1ArchiveTitle">削除履歴の確認</h2><div class="stage-dialog-toolbar-actions"><button id="d1ArchiveClose" type="button" class="btn-outline stage-dialog-top-close">✕ 閉じる</button></div></div><p id="d1ArchiveNotice" class="stage-system-message stage-system-message--neutral">削除済み日程の保全状況を確認できます。復元・再実行・削除は行いません。</p><div id="d1ArchiveRecords"></div><div class="modal-actions"><button id="d1ArchiveRefresh" type="button" class="btn-outline">更新</button><button id="d1ArchiveOlder" type="button" class="btn-outline" disabled>次の5件</button></div></dialog><script src="date-format.js?v=1664"></script>');
+ replace('<script src="d1-live-transport.js"></script>','<script src="d1-live-transport.js"></script><script src="d1-archive-review.js"></script>');
+ assets['d1-archive-review.js']=fs.readFileSync(path.join(root,'d1-staging/app-native/d1-archive-review.js'),'utf8');
+ const live=assets['live.js'];
+ const marker=" const admin=S.actor.role==='admin',participation=S.actor.participationAvailable===true,manager=['admin','duty'].includes(S.actor.role);";
+ if(!live.includes(marker)||!live.includes('領収書・閲覧QR等は未接続です。'))throw Error('native archive UI contract changed');
+ assets['live.js']=live.replace(marker,marker+"\n window.SMD1ArchiveReview?.setup(S.actor);").replace("notice.textContent='D1移行中：集金・会計・対戦表が利用できます。領収書・閲覧QR等は未接続です。';","notice.textContent=S.actor.guestShareAvailable?'D1移行中：集金・会計・対戦表・閲覧QRが利用できます。領収書は未接続です。':'D1移行中：集金・会計・対戦表が利用できます。領収書・閲覧QRは未接続です。';");
  assets['live.html']=html;assets['d1-live-transport.js']=fs.readFileSync(path.join(root,'d1-staging/app-native/d1-live-transport.js'),'utf8');
  for(const m of html.matchAll(/(?:src|href)="([^"]+)"/g)){const v=m[1].split('?')[0];if(v.startsWith('/d1-app/'))continue;if(!Object.hasOwn(assets,v))throw Error('unexpected UI asset: '+v);}
  return assets;

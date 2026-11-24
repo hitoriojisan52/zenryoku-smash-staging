@@ -14,7 +14,7 @@ import {readAttendanceMine,submitAttendance,lookupAttendance,readParticipantList
 import {addAppNativeSchedule,lookupAppNativeScheduleAdd} from './schedule-add.mjs';
 import {confirmAppNativeSchedule,lookupAppNativeScheduleConfirm} from './schedule-confirm.mjs';
 import {editAppNativeSchedule,lookupAppNativeScheduleEdit} from './schedule-edit.mjs';
-import {previewAppNativeScheduleDelete,deleteAppNativeSchedule,lookupAppNativeScheduleDelete} from './schedule-delete.mjs';
+import {previewAppNativeScheduleDelete,deleteAppNativeSchedule,lookupAppNativeScheduleDelete,readAppNativeDeletedPracticeList} from './schedule-delete.mjs';
 
 import {setupEnabled,readSetupStatus,writeSetup,lookupSetup} from './setup-session.mjs';
 import {renderSetupPage} from './setup-screen.mjs';
@@ -299,7 +299,8 @@ const routes=new Map([
  [P+'schedule/lookup-edit',lookupAppNativeScheduleEdit],
  [P+'schedule/delete-preview',previewAppNativeScheduleDelete],
  [P+'schedule/delete',deleteAppNativeSchedule],
- [P+'schedule/lookup-delete',lookupAppNativeScheduleDelete]
+ [P+'schedule/lookup-delete',lookupAppNativeScheduleDelete],
+ [P+'schedule/archive-list',readAppNativeDeletedPracticeList]
 ]);
 /** Default-off candidate. Only actual provider responses and D1 session rows can authorize business operations. */
 
@@ -400,7 +401,7 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,clock=()=>new 
    try{await session(req,c,clock,true);}catch{deny(503,'result_unknown');}
    return json(result.status,{ok:true,data:result.body});
   }
-  if([P+'schedule/delete-preview',P+'schedule/delete',P+'schedule/lookup-delete'].includes(path)&&env.APP_NATIVE_SCHEDULE_DELETE_ENABLED!=='true')deny(404,'not_found');
+  if([P+'schedule/delete-preview',P+'schedule/delete',P+'schedule/lookup-delete',P+'schedule/archive-list'].includes(path)&&env.APP_NATIVE_SCHEDULE_DELETE_ENABLED!=='true')deny(404,'not_found');
   if(memberRoutes.has(path)&&!c.membersEnabled)deny(404,'not_found');
   if(participationRoutes.has(path)&&!c.participationEnabled)deny(404,'not_found');
   if(collectionRoutes.has(path)&&!c.collectionEnabled)deny(404,'not_found');

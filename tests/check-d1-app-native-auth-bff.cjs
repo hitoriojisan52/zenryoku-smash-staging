@@ -868,6 +868,28 @@ const {DatabaseSync}=require('node:sqlite');
  sql.exec('ROLLBACK TO fake_guest_audit; RELEASE fake_guest_audit');
  assert.equal(sql.prepare('SELECT ('+guestWitnessClauses().join('+')+') AS n').get().n,0);
  console.log('Guest issue -> native schedule archive/delete -> public refusal and bidirectional receipt witness PASS (SQLite only)');
+ const archiveEnv={...ge,APP_NATIVE_SCHEDULE_DELETE_ENABLED:'true'};
+ const archiveCall=(head,body,e=archiveEnv)=>handle(req('schedule/archive-list','POST',head,body),e,{clock:()=>now});
+ const archiveBefore=JSON.stringify(sql.prepare('SELECT * FROM operation_audit ORDER BY operation_id').all());
+ assert.equal((await archiveCall(ah,{before:null},ge)).status,404);
+ assert.equal((await archiveCall(jh,{before:null})).status,403);
+ assert.equal((await archiveCall(ah,{before:{at:'bad',operationId:'OP-SYN-GUEST-DEL01'}})).status,400);
+ const review=await archiveCall(ah,{before:null});assert.equal(review.status,200);
+ const ar=(await review.json()).data;
+ assert.equal(ar.readOnly,true);assert.equal(ar.records.length,1);assert.equal(ar.records[0].verified,true);assert.equal(ar.records[0].date,gp.date);assert.equal(ar.records[0].counts['閲覧リンク'],1);
+ assert.ok(!JSON.stringify(ar).includes(gt));assert.ok(!JSON.stringify(ar).includes(gi.operationId));
+ assert.equal(JSON.stringify(sql.prepare('SELECT * FROM operation_audit ORDER BY operation_id').all()),archiveBefore);
+ // Browser transport must retain the flag and issue the same-origin QR.
+ const vmTransport=require('node:vm'),source=fs.readFileSync(path.join(root,'d1-staging/app-native/d1-live-transport.js'),'utf8');
+ const browser={},store=new Map(),http=[],browserOrigin='https://zenryoku-smash-app-native-business-stage.example.workers.dev';
+ vmTransport.runInNewContext(source,{window:browser,location:new URL(browserOrigin+'/d1-app/liff/match.html'),URL,AbortSignal,localStorage:{getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)},fetch:async(p,o)=>{http.push([p,o]);if(p.endsWith('auth/session'))return Response.json({ok:true,data:{authenticated:true,active:true,admin:false,role:'member',memberId:'M-TEST',csrfToken:'mock-csrf',participationAvailable:true,matchAvailable:true,guestShareAvailable:true}});if(p.endsWith('match/share'))return Response.json({ok:true,data:{practiceId,url:browserOrigin+'/d1-app/guest.html#t='+'a'.repeat(64),expiresAt:new Date(now.getTime()+3600000).toISOString()}});throw Error('unexpected path');}});
+ assert.equal((await browser.SMD1Transport.call('/api/session')).guestShareAvailable,true);
+ const qr=await browser.SMD1Transport.call('/api/match/share',{practiceId,operationId:'OP-SYN-BROWSER-QR1'});
+ assert.ok(qr.url.includes('#t='));
+ assert.equal(store.size,0);assert.equal(http.at(-1)[0],'/d1-app/v1/match/share');
+ assert.equal(http.at(-1)[1].headers['x-csrf-token'],'mock-csrf');
+ console.log('Admin read-only archive review and browser guest share transport PASS (SQLite + mocked browser)');
+
 
  console.log('Native match legacy engine, full-court progression, atomic revision/audit, undo and physical archive deletion PASS (SQLite only)');
  }
