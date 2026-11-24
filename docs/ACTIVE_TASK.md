@@ -1,5 +1,5 @@
 # 現在の開発作業（既存標準アプリのD1移行）
-更新：2026/11/25。基準 main 0e52f426（PR #569）。過去詳細は[以前のACTIVE_TASK](https://github.com/hitoriojisan52/zenryoku-smash-staging/blob/a726e808e1fbc1779265602b37f5ff188982ac5c/docs/ACTIVE_TASK.md)、Issue #517、SESSION_HANDOFF.md参照。
+更新：2026/11/25。基準 main b648c51e（PR #570）。過去詳細は[以前のACTIVE_TASK](https://github.com/hitoriojisan52/zenryoku-smash-staging/blob/a726e808e1fbc1779265602b37f5ff188982ac5c/docs/ACTIVE_TASK.md)、Issue #517、SESSION_HANDOFF.md参照。
 
 ## 確定方針
 - GitHubを開発の正本とし、ユーザー判断・実機確認以外は原則自動化。
@@ -19,7 +19,7 @@
 - 検証用メニューの利用申請ボタンがD1起動後無効のままになっていたため、既存確定仕様（単独画面、検証メニューからの導線可）に従いnative限定で復帰、絶対パスへの遷移・認証/権限を維持。#567 実配備成功、実機遷移失敗。[報告](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7136199842)。真因は旧boot内でだけsetupRegistration_を呼びnative bootが未接続。native bootから実関数を実行する回帰を追加。会員本人・他の会員の申請/役割変更は行わない。
 - 試合削除の管理者専用READ ONLY履歴を追加：D1 archive chunks/SHA・全revision/操作監査/閲覧リンク参照照合、現役対戦表存在時の上書き不可・日程削除時の不可を表示。復元書込・リンク再有効化なし。#568 CI5/5、Worker/Pages成功、[ユーザー実機6/6成功](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7136526812)。
 - 管理者明示復旧：最新削除のみ、現役不在・日程/参加者一致、SHA/HMAC/監査・操作世代照合、全履歴再挿入と新規版・復旧監査を単一D1 batch。削除アーカイブ/旧リンク/会計/出欠不変。復旧確認画面、結果不明の操作ID照合、再作成時の版番号再利用防止。PR #569 CI5/5、Worker 45430005045、Pages 45430001986 成功。実機復旧未確認。4人以上参加可能な確定日程0件。
-- 作業ブランチ `feat/native-match-test-fixture-20261125`：専用検証環境に限り、識別済み架空日程1件・架空ビジター申請4件を一度のD1 batchで準備する候補。会員/LINE本人の偽装なし、既存日程/会計残高に書込なし、開発側作成のHMAC監査、既存Cron受付確定・本人管理者による通常承認で実機検証。CIおよび実環境投入結果は未確認。結果不明時は再投入禁止。#517の最新証跡参照。
+- PR #570 main b648c51e：専用検証環境に限り、識別済み架空日程1件・架空ビジター申請4件を一度のD1 batchで準備する候補。会員/LINE本人の偽装なし、既存日程/会計残高に書込なし、開発側作成のHMAC監査、既存Cron受付確定・本人管理者による通常承認で実機検証。修正後CI 3/3成功、Pages 45436377738成功。初回専用実投入 45436384087 job 138595404471 がCLI_D1_FAILED_OR_UNKNOWNで停止（投入成否未確定）。結果不明時は再投入禁止。読み取り専用の専用fixture照合・既存安全条件の検証・安全なエラー分類を修正候補として追加、次はCI→読み取り専用のmain push照合→状態に応じた判断。#517の最新証跡参照。
 ## 未完了
 - 次は未確認の会員/参加者/会計/試合の実機総合（別LINEテスターは保留）、試合削除履歴/復旧の実機確認、LINE公式アカウント側のB/C応答・リッチメニュー接続（D1移行後、既存LINE変更なし）、総合性能/レイアウト、正式切替/本番。
 
