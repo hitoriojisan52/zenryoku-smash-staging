@@ -1,0 +1,69 @@
+'use strict';
+// Read-only deployment witness; never logs IDs, names, metadata or file bytes.
+const crypto=require('node:crypto');
+const fail=()=>{throw Error('ZS_APP_STAGE_NO_GO_RECEIPT_CUSTODY_MISMATCH');};
+const hex=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
+const id=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{3,110}$/.test(x);
+const fid=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{15,150}$/.test(x);
+const op=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{12,80}$/.test(x);
+const version=x=>Number.isSafeInteger(x)&&x>=0&&x<Number.MAX_SAFE_INTEGER;
+const mime={'application/pdf':/\.pdf$/i,'image/png':/\.png$/i,'image/jpeg':/\.jpe?g$/i,'image/webp':/\.webp$/i};
+function parse(s){try{return JSON.parse(s);}catch{fail();}}
+async function verifyReceiptWitness({ledgers,audits,archives,known,auditKey}){
+ if(![ledgers,audits,archives,known].every(Array.isArray)||!hex(auditKey))fail();
+ const {verifyReceiptCustody,receiptCustodySql}=await import('../d1-staging/app-native/receipt.mjs');
+ const {appNativeHashRequest:hmac}=await import('../d1-staging/app-native/schedule-add.mjs');
+ const rows=new Map(),groups=new Map(),files=new Set(),ops=new Set(),actors=new Set(known);
+ const add=(row,archived,manifest)=>{
+  if(!row||!id(row.row_id)||rows.has(row.row_id)||!version(row.version)||!['open','confirmed'].includes(row.status)||!(row.receipt_file_id===''||fid(row.receipt_file_id)))fail();
+  rows.set(row.row_id,{row,archived,manifest});
+ };
+ for(const row of ledgers)add(row,false,null);
+ for(const a of archives){if(!groups.has(a.operation_id))groups.set(a.operation_id,[]);groups.get(a.operation_id).push(a);}
+ for(const g of groups.values()){
+  const x=g[0],raw=g.map(a=>a.snapshot_chunk).join(''),a=parse(x.result_json),p=parse(raw);
+  if(g.some((v,i)=>v.chunk_index!==i+1||v.chunk_count!==g.length||v.practice_id!==x.practice_id||v.status!=='completed'||v.result_json!==x.result_json)||crypto.createHash('sha256').update(raw).digest('hex')!==a.archiveSha256||!Array.isArray(p.ledgerRemoved)||p.practiceId!==x.practice_id)fail();
+  const manifests=p.receiptManifest??[];if(!Array.isArray(manifests)||manifests.some(m=>!Array.isArray(m.files)||!m.files.length||p.ledgerRemoved.filter(l=>l.row_id===m.rowId).length!==1)||new Set(manifests.map(m=>m.rowId)).size!==manifests.length)fail();
+  for(const row of p.ledgerRemoved)add(row,true,manifests.find(m=>m.rowId===row.row_id)?.files??[]);
+ }
+ for(const a of audits.filter(x=>x.operation==='ledger.change')){
+  const v=parse(a.result_json);
+  if(v.response?.action==='delete'){
+   if(!v.before||v.before.row_id!==a.target_id||v.after!==null)fail();
+   add(v.before,true,v.receiptManifest??[]);
+  }
+ }
+ const receiptAudits=audits.filter(x=>x.operation==='receipt.claim'||x.operation==='receipt.attach');
+ const byRow=new Map();
+ for(const a of receiptAudits){
+  if(!rows.has(a.target_id)||!actors.has(a.actor_member_id)||!op(a.operation_id)||ops.has(a.operation_id)||!Number.isFinite(Date.parse(a.timestamp_raw)))fail();
+  ops.add(a.operation_id);
+  if(!byRow.has(a.target_id))byRow.set(a.target_id,[]);byRow.get(a.target_id).push(a);
+ }
+ const counts={live:0,archived:0,files:0,pending:0};
+ for(const {row,archived,manifest} of rows.values()){
+  const all=byRow.get(row.row_id)??[];
+  const pending=all.filter(a=>a.operation==='receipt.claim'&&!all.some(b=>b.operation==='receipt.attach'&&b.operation_id===parse(a.result_json).terminalId));
+  if(pending.length>1||pending.length&&(archived||row.status!=='open'))fail();
+  if(pending.length){
+   const a=pending[0],c=parse(a.result_json),m=c.meta;
+   if(!['practice','reimbursement'].includes(row.kind)||!hex(c.requestHash)||!hex(c.marker)||c.terminalId!=='RA-'+c.marker||c.version!==row.version||c.oldFileId!==row.receipt_file_id||
+      !m||Object.keys(m).length!==4||typeof m.fileName!=='string'||m.fileName.length>90||!Object.hasOwn(mime,m.mimeType)||!mime[m.mimeType].test(m.fileName)||!Number.isSafeInteger(m.size)||m.size<5||m.size>1500000||!hex(m.sha256))fail();
+   if(await hmac(auditKey,['receipt.claim',a.actor_member_id,row.row_id,c.version,m])!==c.requestHash||await hmac(auditKey,['receipt.drive',a.operation_id,c.requestHash])!==c.marker)fail();
+   counts.pending++;
+  }
+  const complete=all.filter(a=>!pending.includes(a)).sort((a,b)=>a.operation_id<b.operation_id?-1:a.operation_id>b.operation_id?1:0);
+  // Reuse runtime custody verifier with a read-only in-memory view of the
+  // observed D1 evidence. Trigger definitions are verified by verifySchema.
+  const db={prepare(q){if(q===receiptCustodySql)return {bind(k){if(k!==row.row_id)fail();return {first:async()=>({payload:JSON.stringify(complete)})};}};
+   if(q.startsWith('SELECT ((SELECT COUNT(*) FROM sqlite_master'))return {bind(){return {first:async()=>({ok:1})};}};
+   if(q.includes('sqlite_master'))return {bind(){return {first:async()=>({ok:1})};}};
+   fail();
+  }};
+  let c;try{c=await verifyReceiptCustody(db,row,{auditHmacKey:auditKey});}catch{fail();}
+  if(archived&&JSON.stringify(manifest)!==JSON.stringify(c.files))fail();
+  if(c.files.length){counts[archived?'archived':'live']++;for(const f of c.files){if(files.has(f.fileId))fail();files.add(f.fileId);}}
+ }
+ counts.files=files.size;return counts;
+}
+module.exports={verifyReceiptWitness};
