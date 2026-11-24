@@ -6,6 +6,7 @@
 import {readAppNativeScheduleList} from './schedule-read.mjs';
 import {addAppNativeSchedule,lookupAppNativeScheduleAdd} from './schedule-add.mjs';
 import {confirmAppNativeSchedule,lookupAppNativeScheduleConfirm} from './schedule-confirm.mjs';
+import {editAppNativeSchedule,lookupAppNativeScheduleEdit} from './schedule-edit.mjs';
 
 import {setupEnabled,readSetupStatus,writeSetup,lookupSetup} from './setup-session.mjs';
 import {renderSetupPage} from './setup-screen.mjs';
@@ -215,7 +216,9 @@ const routes=new Map([
  [P+'schedule/add',addAppNativeSchedule],
  [P+'schedule/confirm',confirmAppNativeSchedule],
  [P+'schedule/lookup-add',lookupAppNativeScheduleAdd],
- [P+'schedule/lookup-confirm',lookupAppNativeScheduleConfirm]
+ [P+'schedule/lookup-confirm',lookupAppNativeScheduleConfirm],
+ [P+'schedule/edit',editAppNativeSchedule],
+ [P+'schedule/lookup-edit',lookupAppNativeScheduleEdit]
 ]);
 /** Default-off candidate. Only actual provider responses and D1 session rows can authorize business operations. */
 
@@ -321,7 +324,7 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,clock=()=>new 
   // Recheck session before returning reads and receipts, including replay results.
   try{await session(req,c,clock,true);}catch(e){
    // A business write might already be committed; never signal a safe resend.
-   if(path===P+'schedule/add'||path===P+'schedule/confirm')deny(503,'result_unknown');
+   if([P+'schedule/add',P+'schedule/confirm',P+'schedule/edit'].includes(path))deny(503,'result_unknown');
    throw e;
   }
   return json(200,value);

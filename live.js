@@ -464,7 +464,7 @@ async function bootD1Standard_(){
  for(const [id,value] of Object.entries({place:'場所：--',hours:'時間区分：--',count:'参加者：--',completedCount:'集金完了：--',income:'集金額：--',adjustmentDisplay:'当日補正：--',expenseDisplay:'支出：--',balance:'残金：--',adjustment:'',expense:''})){
   const e=$(id);if(!e)continue;if(e.tagName==='INPUT')e.value=value;else e.textContent=value;
  }
- const notice=document.createElement('p');notice.className='stage-system-message stage-system-message--neutral';notice.textContent='D1移行中：練習日程マスタ（一覧・追加・確定）が利用できます。集金・会計などは未接続です。';$('stageHomeMessageRegion').append(notice);
+ const notice=document.createElement('p');notice.className='stage-system-message stage-system-message--neutral';notice.textContent='D1移行中：練習日程マスタ（一覧・追加・修正・確定）が利用できます。集金・会計などは未接続です。';$('stageHomeMessageRegion').append(notice);
  S.actor=await call('/api/session');
  $('manageBtn').disabled=false;$('closeManage').disabled=false;
  for(const id of ['manageAdminSection','manageSchedules','visitorAdminMenu','manageAccess'])$(id).hidden=false;
@@ -1294,7 +1294,7 @@ function renderScheduleMaster_(){
   for(const [action,label,css] of [['edit','修正','btn-outline'],['delete','削除','btn-danger'],['confirm',row.enabled?'確定済':'確定','btn-green']]){
    const btn=document.createElement('button');btn.type='button';btn.textContent=label;btn.className=css;
    btn.disabled=row.enabled&&action!=='delete';
-   if(D1_STANDARD_PATH&&(action!=='confirm'||D1_TRANSPORT?.pending()))btn.disabled=true;
+   if(D1_STANDARD_PATH&&(action==='delete'||D1_TRANSPORT?.pending()))btn.disabled=true;
    if(!btn.disabled)btn.addEventListener('click',()=>action==='edit'?openScheduleEditor_(row):confirmScheduleAction_(action,row));
    actions.append(btn);
   }
@@ -1327,7 +1327,7 @@ function updateScheduleWeekday_(){
  syncPayoutWeekday_('scheduleDate','scheduleWeekday');
 }
 function openScheduleEditor_(row=null){
- if(D1_STANDARD_PATH&&(!D1_TRANSPORT||D1_TRANSPORT.pending()||row))return;
+ if(D1_STANDARD_PATH&&(!D1_TRANSPORT||D1_TRANSPORT.pending()||row?.enabled))return;
  SC.editing=row;
  $('scheduleEditTitle').textContent=row?'日程の修正':'日程の追加';
  $('scheduleDate').min=today();
