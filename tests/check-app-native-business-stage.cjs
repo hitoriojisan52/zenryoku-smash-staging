@@ -61,7 +61,8 @@ const d=require('../scripts/app-native-business-stage.cjs');
   if(u.endsWith('/auth/session')){assert.equal(o.headers['x-zs-request'],'1');return Response.json({ok:false,error:'unauthorized'},{status:401});}
   assert.ok(u.endsWith('/schedule/list'));return Response.json({ok:false,error:'not_found'},{status:404});
  };
- const witness=await d.inspectPublicAuth(c,witnessFetch);assert.equal(witness.ok,true);
+ const witness=await d.inspectPublicAuth(c,witnessFetch);assert.equal(witness.ok,true);assert.equal(witness.callbackRevision,false);
+ const revised=await d.inspectPublicAuth(c,async(u,o)=>u.endsWith('/d1-app/')?new Response('<meta name="zs-auth-revision" content="callback-v2">LINEでログイン /d1-app/v1/auth/session',{headers:{'content-type':'text/html'}}):witnessFetch(u,o));assert.equal(revised.callbackRevision,true);
  const failed=await d.inspectPublicAuth(c,async(u,o)=>u.endsWith('/d1-app/')?Response.json({ok:false,error:'unavailable'},{status:503}):witnessFetch(u,o));
  assert.equal(failed.ok,false);assert.equal(failed.pageHttp,503);assert.equal(failed.pageState,'unavailable');
  const configFailed=await d.inspectPublicAuth(c,async(u,o)=>u.endsWith('/auth/session')?Response.json({ok:false,error:'unavailable'},{status:503}):witnessFetch(u,o));

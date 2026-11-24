@@ -190,7 +190,8 @@ async function inspectPublicAuth(c,fetcher=fetch){
  const pageOk=page.http===200&&!page.redirected&&page.type.includes('text/html')&&page.body.includes('LINEでログイン')&&page.body.includes('/d1-app/v1/auth/session');
  const sessionOk=session.http===401&&!session.redirected&&classify(session)==='unauthorized';
  const blockedOk=blocked.http===404&&!blocked.redirected&&classify(blocked)==='not_found';
- const result={fallbackPresent,pageHttp:page.http,pageState:pageOk?'HTML_OK':classify(page),sessionHttp:session.http,sessionState:classify(session),blockedHttp:blocked.http,blockedState:classify(blocked),ok:pageOk&&sessionOk&&blockedOk};
+ const callbackRevision=page.body.includes('name="zs-auth-revision" content="callback-v2"');
+ const result={fallbackPresent,callbackRevision,pageHttp:page.http,pageState:pageOk?'HTML_OK':classify(page),sessionHttp:session.http,sessionState:classify(session),blockedHttp:blocked.http,blockedState:classify(blocked),ok:pageOk&&sessionOk&&blockedOk};
  return result;
 }
 
@@ -241,7 +242,7 @@ async function main(){
     const witness=await inspectPublicAuth(c);
     console.log('ZS_APP_STAGE_PUBLIC_AUTH_WITNESS: '+JSON.stringify(witness));
     if(!witness.ok)stop('PUBLIC_AUTH_PAGE_OR_SESSION_NOT_VERIFIED');
-    if(mode==='update-auth'&&!witness.fallbackPresent){if(i<5)continue;stop('UPDATED_AUTH_PAGE_NOT_VERIFIED');}
+    if(mode==='update-auth'&&(!witness.fallbackPresent||!witness.callbackRevision)){if(i<5)continue;stop('UPDATED_AUTH_PAGE_NOT_VERIFIED');}
     console.log('ZS_APP_STAGE_PUBLIC_AUTH_READY: HTML, unauthenticated session refusal and closed business route verified; no LINE login attempted');
     return;
    }

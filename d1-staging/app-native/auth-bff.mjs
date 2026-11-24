@@ -121,16 +121,24 @@ async function start(req,c,clock){
    sh,bh,nh,enc.ciphertext,enc.iv,now+300)]);
  const url=new URL('https://access.line.me/oauth2/v2.1/authorize');
  for(const [k,v] of Object.entries({response_type:'code',client_id:c.clientId,redirect_uri:c.redirectUri,
-  state,nonce,scope:'openid',code_challenge:b64(await bytes(verifier)),code_challenge_method:'S256'}))
+  state,nonce,scope:'openid',response_mode:'query',code_challenge:b64(await bytes(verifier)),code_challenge_method:'S256'}))
   url.searchParams.set(k,v);
  if(c.url.search==='?mode=browser')url.searchParams.set('disable_auto_login','true');
  return redirect(url.toString(),[cookie(B,browser,1800),clear(S)]);
 }
 async function callback(req,c,clock,fetchImpl){
- if(req.method!=='GET'||[...c.url.searchParams.keys()].sort().join(',')!=='code,state')
-  deny(400,'invalid_input');
- const state=c.url.searchParams.get('state'),code=c.url.searchParams.get('code');
- if(!TOKEN.test(state)||!code||!/^[A-Za-z0-9._~-]{1,1024}$/.test(code))deny(400,'invalid_input');
+ if(req.method!=='GET'||c.url.search.length>16384)deny(400,'callback_format');
+ const p=c.url.searchParams;
+ // OAuth response extensions are ignored, never used as authority. Reject
+ // duplicate security fields and ambiguous success/error combinations.
+ for(const k of ['state','code','error','error_description','friendship_status_changed'])
+  if(p.getAll(k).length>1)deny(400,'callback_format');
+ const state=p.get('state'),code=p.get('code'),error=p.get('error');
+ if(!state||!TOKEN.test(state))deny(400,'callback_state');
+ if(p.has('error')?(p.has('code')||!error||error.length>128):
+    (!code||!/^[\x20-\x7e]{1,4096}$/.test(code)))deny(400,'callback_format');
+ // An authorization code is opaque (RFC6749 A.11), passed unchanged only
+ // to the fixed provider token endpoint after the original state is claimed.
  const bh=await digest(getCookie(req,B)),sh=await digest(state),now=time(clock),claim=random();
  // Claim before the provider call. A failed or unknown exchange never releases the state.
  await batch(c,[
@@ -138,12 +146,18 @@ async function callback(req,c,clock,fetchImpl){
   stmt(c,"INSERT INTO app_auth_audit(event_id,state_hash,event,created_at) SELECT ?,state_hash,'claimed',? FROM app_auth_attempts WHERE state_hash=? AND claim_id=? AND phase='claimed'",'claim-'+claim,now,sh,claim)]);
  const attempt=await one(c,"SELECT verifier_ciphertext,verifier_iv,nonce_hash,expires_at FROM app_auth_attempts WHERE state_hash=? AND browser_hash=? AND claim_id=? AND phase='claimed'",sh,bh,claim);
  if(!attempt)deny(401,'unauthorized');
+ if(error){
+  // State/browser/expiry verified and claimed exactly once, no token call.
+  const e=error.toUpperCase();
+  deny(401,e==='ACCESS_DENIED'?'line_access_denied':
+   e==='LOGIN_REQUIRED'||e==='INTERACTION_REQUIRED'?'line_login_required':'line_authorization_failed');
+ }
  const saved=JSON.parse(await decrypt(c,attempt.verifier_iv,attempt.verifier_ciphertext,'attempt:'+sh+':'+bh));
  if(!TOKEN.test(saved.verifier)||!TOKEN.test(saved.nonce)||!eq(await digest(saved.nonce),attempt.nonce_hash))deny(401,'unauthorized');
- const tokens=await provider(fetchImpl,'token',{grant_type:'authorization_code',code,redirect_uri:c.redirectUri,
-  client_id:c.clientId,client_secret:c.clientSecret,code_verifier:saved.verifier});
+ let tokens;try{tokens=await provider(fetchImpl,'token',{grant_type:'authorization_code',code,redirect_uri:c.redirectUri,
+  client_id:c.clientId,client_secret:c.clientSecret,code_verifier:saved.verifier});}catch{deny(401,'line_token_failed');}
  if(typeof tokens.id_token!=='string'||tokens.id_token.length<20||tokens.id_token.length>12000)deny(401,'unauthorized');
- const claims=await provider(fetchImpl,'verify',{id_token:tokens.id_token,client_id:c.clientId,nonce:saved.nonce});
+ let claims;try{claims=await provider(fetchImpl,'verify',{id_token:tokens.id_token,client_id:c.clientId,nonce:saved.nonce});}catch{deny(401,'line_identity_failed');}
  const at=time(clock);
  if(claims.iss!=='https://access.line.me'||claims.aud!==c.clientId||!SUB.test(claims.sub||'')||
     !Number.isSafeInteger(claims.iat)||!Number.isSafeInteger(claims.exp)||
@@ -246,7 +260,8 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,clock=()=>new 
   const mapping={invalid_input:400,forbidden:403,schedule_read_forbidden:403,
    schedule_read_unauthenticated:401,setup_incomplete:409,conflict:409,not_found:404,result_unknown:503};
   const known=new Set(['invalid_input','unauthorized','forbidden_origin','forbidden_csrf','forbidden','not_found',
-   'json_required','method_not_allowed','authentication_state_changed','setup_incomplete','conflict','result_unknown']);
+   'json_required','method_not_allowed','authentication_state_changed','setup_incomplete','conflict','result_unknown',
+   'callback_format','callback_state','line_access_denied','line_login_required','line_authorization_failed','line_token_failed','line_identity_failed']);
   const status=Number.isInteger(e?.status)&&[400,401,403,404,405,409,415,503].includes(e.status)?e.status:(mapping[e?.code]||503);
   const code=e?.code==='schedule_read_forbidden'?'forbidden':e?.code==='schedule_read_unauthenticated'?'unauthorized':
    known.has(e?.code)?e.code:'unavailable';
@@ -259,12 +274,33 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,clock=()=>new 
  */
 export async function handleAppNativeWorker(req,env,options={}){
  const url=new URL(req.url);
+ if(url.pathname===CB){
+  const result=await handleAppNativeBff(req,env,options);
+  if(result.status===303)return result;
+  // Never reflect callback query, provider descriptions, tokens or subjects.
+  let code;try{code=(await result.json()).error;}catch{}
+  const messages={
+   callback_format:'認証結果の形式を確認できませんでした。',
+   callback_state:'認証の開始情報を確認できませんでした。',
+   authentication_state_changed:'認証の有効期限が切れたか、既に処理されています。',
+   unauthorized:'認証情報を確認できませんでした。',
+   line_access_denied:'LINEの認証・同意が取り消されました。',
+   line_login_required:'LINEの自動ログインが完了しませんでした。',
+   line_authorization_failed:'LINEが認証要求を受け付けませんでした。',
+   line_token_failed:'LINEの認可コードを確認できませんでした。',
+   line_identity_failed:'LINEの本人情報を確認できませんでした。'
+  };
+  const safeCode=Object.hasOwn(messages,code)?code:'unavailable';
+  const message=messages[safeCode]||'認証処理を完了できませんでした。';
+  const html='<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>LINE本人認証エラー</title><body><main><h1>全力☆スマッシュ</h1><p role="alert">'+message+'</p><p>確認コード：'+safeCode+'</p><p>前のURLは再利用せず、認証画面から新しくログインしてください。</p><p><a href="/d1-app/">認証画面へ戻る</a></p></main></body></html>';
+  return new Response(html,{status:result.status,headers:{...safe,'content-type':'text/html; charset=utf-8'}});
+ }
  if(url.pathname!=='/d1-app/')return handleAppNativeBff(req,env,options);
  try{
   config(env,req);
   if(req.method!=='GET'||url.search)deny(404,'not_found');
   const nonce=random();
-  const html='<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>全力☆スマッシュ LINE認証確認</title><style nonce="'+nonce+'">body{font-family:system-ui,sans-serif;margin:0;background:#f5f7fb;color:#182334}main{max-width:480px;margin:24px auto;padding:18px;background:white;border-radius:12px}h1{font-size:20px}p{line-height:1.6}a,button{margin-top:8px;display:block;width:100%;box-sizing:border-box;padding:12px;border:0;border-radius:6px;background:#1767c4;color:white;text-align:center;text-decoration:none;font-size:16px}button[hidden],a[hidden]{display:none}#status{padding:12px;border-radius:6px;background:#eef4ff;border:1px solid #9dbdf0}#status.ok{background:#e8f7eb;border-color:#8ac698}#status.error{background:#feecec;border-color:#dc8686}#status.warning{background:#fff4d7;border-color:#e4bf67}.spinner{display:inline-block;width:12px;height:12px;border:2px solid #a8c4ec;border-top-color:#1767c4;border-radius:50%;animation:spin 1s linear infinite;margin-right:6px}@keyframes spin{to{transform:rotate(360deg)}}</style></head><body><main><h1>全力☆スマッシュ</h1><p>LINE本人認証の確認</p><p id="status" role="status"><span class="spinner"></span>認証状態を確認しています…</p><a id="login" href="/d1-app/v1/auth/start" hidden>LINEでログイン</a><a id="browserLogin" href="/d1-app/v1/auth/start?mode=browser" hidden>自動ログインできない場合（ブラウザ認証）</a><button id="logout" hidden>ログアウト</button><p>この画面では管理者登録・残高登録・既存システムの変更は行いません。</p></main><script nonce="'+nonce+'">const statusBox=document.getElementById("status"),login=document.getElementById("login"),browserLogin=document.getElementById("browserLogin"),logout=document.getElementById("logout");let csrf="";function show(t,m){statusBox.className=t;statusBox.textContent=m;}async function check(){try{const r=await fetch("/d1-app/v1/auth/session",{headers:{"x-zs-request":"1"},credentials:"same-origin",cache:"no-store",signal:AbortSignal.timeout(15000)});if(r.status===401){show("warning","LINEでログインしてください。");login.hidden=false;browserLogin.hidden=false;return;}if(!r.ok)throw Error();const j=await r.json();if(!j.ok||!j.data.authenticated)throw Error();csrf=j.data.csrfToken;show("ok",j.data.active?"LINE本人認証・会員確認が完了しました。":"LINE本人認証が完了しました。会員登録は行っていません。");logout.hidden=false;}catch{show("error","認証状態を確認できませんでした。画面を再読込してください。");}}logout.addEventListener("click",async()=>{logout.disabled=true;try{const r=await fetch("/d1-app/v1/auth/logout",{method:"POST",credentials:"same-origin",headers:{"x-zs-request":"1","x-csrf-token":csrf},signal:AbortSignal.timeout(15000)});if(!r.ok)throw Error();csrf="";location.reload();}catch{show("error","ログアウト結果を確認できません。画面を再読込してください。");logout.disabled=false;}});check();</script></body></html>';
+  const html='<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="zs-auth-revision" content="callback-v2"><title>全力☆スマッシュ LINE認証確認</title><style nonce="'+nonce+'">body{font-family:system-ui,sans-serif;margin:0;background:#f5f7fb;color:#182334}main{max-width:480px;margin:24px auto;padding:18px;background:white;border-radius:12px}h1{font-size:20px}p{line-height:1.6}a,button{margin-top:8px;display:block;width:100%;box-sizing:border-box;padding:12px;border:0;border-radius:6px;background:#1767c4;color:white;text-align:center;text-decoration:none;font-size:16px}button[hidden],a[hidden]{display:none}#status{padding:12px;border-radius:6px;background:#eef4ff;border:1px solid #9dbdf0}#status.ok{background:#e8f7eb;border-color:#8ac698}#status.error{background:#feecec;border-color:#dc8686}#status.warning{background:#fff4d7;border-color:#e4bf67}.spinner{display:inline-block;width:12px;height:12px;border:2px solid #a8c4ec;border-top-color:#1767c4;border-radius:50%;animation:spin 1s linear infinite;margin-right:6px}@keyframes spin{to{transform:rotate(360deg)}}</style></head><body><main><h1>全力☆スマッシュ</h1><p>LINE本人認証の確認</p><p id="status" role="status"><span class="spinner"></span>認証状態を確認しています…</p><a id="login" href="/d1-app/v1/auth/start" hidden>LINEでログイン</a><a id="browserLogin" href="/d1-app/v1/auth/start?mode=browser" hidden>自動ログインできない場合（ブラウザ認証）</a><button id="logout" hidden>ログアウト</button><p>この画面では管理者登録・残高登録・既存システムの変更は行いません。</p></main><script nonce="'+nonce+'">const statusBox=document.getElementById("status"),login=document.getElementById("login"),browserLogin=document.getElementById("browserLogin"),logout=document.getElementById("logout");let csrf="";function show(t,m){statusBox.className=t;statusBox.textContent=m;}async function check(){try{const r=await fetch("/d1-app/v1/auth/session",{headers:{"x-zs-request":"1"},credentials:"same-origin",cache:"no-store",signal:AbortSignal.timeout(15000)});if(r.status===401){show("warning","LINEでログインしてください。");login.hidden=false;browserLogin.hidden=false;return;}if(!r.ok)throw Error();const j=await r.json();if(!j.ok||!j.data.authenticated)throw Error();csrf=j.data.csrfToken;show("ok",j.data.active?"LINE本人認証・会員確認が完了しました。":"LINE本人認証が完了しました。会員登録は行っていません。");logout.hidden=false;}catch{show("error","認証状態を確認できませんでした。画面を再読込してください。");}}logout.addEventListener("click",async()=>{logout.disabled=true;try{const r=await fetch("/d1-app/v1/auth/logout",{method:"POST",credentials:"same-origin",headers:{"x-zs-request":"1","x-csrf-token":csrf},signal:AbortSignal.timeout(15000)});if(!r.ok)throw Error();csrf="";location.reload();}catch{show("error","ログアウト結果を確認できません。画面を再読込してください。");logout.disabled=false;}});check();</script></body></html>';
   return new Response(html,{headers:{...safe,'content-type':'text/html; charset=utf-8',
    'content-security-policy':"default-src 'none'; script-src 'nonce-"+nonce+"'; style-src 'nonce-"+nonce+"'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"}});
  }catch{return json(503,{ok:false,error:'unavailable'});}
