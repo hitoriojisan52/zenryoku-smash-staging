@@ -24,9 +24,23 @@ function markerSql(){
 function visitorScope(v){
  return "("+v+".practice_id="+lit(ID)+" AND "+v+".requested_by_member_id IS NULL AND ("+PEOPLE.map(p=>"("+v+".request_id="+lit(p.requestId)+" AND "+v+".participant_id="+lit(p.participantId)+")").join(' OR ')+") AND "+markerSql()+")";
 }
-function initialVisitor(v){
- return "("+visitorScope(v)+" AND "+v+".status='pending' AND "+v+".version=0 AND "+v+".last_operation_id="+lit(OP)+" AND "+v+".reviewed_at_raw IS NULL AND "+v+".reviewed_by_member_id IS NULL AND ("+PEOPLE.map(p=>"("+v+".request_id="+lit(p.requestId)+" AND "+v+".name="+lit(p.name)+" AND "+v+".name_kana="+lit(p.nameKana)+" AND "+v+".memo="+lit(p.memo)+")").join(' OR ')+"))";
+function initialFields(v){
+ return "("+v+".status='pending' AND "+v+".version=0 AND "+v+".last_operation_id="+lit(OP)+" AND "+v+".reviewed_at_raw IS NULL AND "+v+".reviewed_by_member_id IS NULL AND ("+PEOPLE.map(p=>"("+v+".request_id="+lit(p.requestId)+" AND "+v+".name="+lit(p.name)+" AND "+v+".name_kana="+lit(p.nameKana)+" AND "+v+".memo="+lit(p.memo)+")").join(' OR ')+"))";
 }
+function initialVisitor(v){return "("+visitorScope(v)+" AND "+initialFields(v)+")";}
+// Factor the same fixed scope and marker into a single materialized CTE.
+// D1 rejected the expanded 34,415-byte safety witness. All checks remain
+// in the same SELECT snapshot; this is not a relaxation of eligibility.
+function witnessCte(){
+ return "zs_fixture_visitors AS MATERIALIZED (SELECT v.practice_id,v.request_id,v.participant_id,v.status,CASE WHEN "+initialFields('v')+" THEN 1 ELSE 0 END AS is_initial FROM visitor_requests v WHERE "+visitorScope('v')+")";
+}
+function compactVisitor(v,initial=false){
+ return "EXISTS(SELECT 1 FROM zs_fixture_visitors zf WHERE zf.request_id="+v+".request_id AND zf.practice_id="+v+".practice_id AND zf.participant_id="+v+".participant_id"+(initial?" AND zf.is_initial=1":"")+")";
+}
+const compactWitness={
+ visitorScope:v=>compactVisitor(v),initialVisitor:v=>compactVisitor(v,true),
+ attendanceScope:a=>"("+a+".practice_id="+lit(ID)+" AND "+a+".category='visitor' AND "+a+".registered_by_member_id IS NULL AND EXISTS(SELECT 1 FROM zs_fixture_visitors zf WHERE zf.practice_id="+a+".practice_id AND zf.participant_id="+a+".participant_id AND zf.status='approved'))"
+};
 function attendanceScope(a){
  return "("+a+".practice_id="+lit(ID)+" AND "+a+".category='visitor' AND "+a+".registered_by_member_id IS NULL AND EXISTS(SELECT 1 FROM visitor_requests fv WHERE fv.practice_id="+a+".practice_id AND fv.participant_id="+a+".participant_id AND fv.status='approved' AND "+visitorScope('fv')+"))";
 }
@@ -86,4 +100,4 @@ async function provision(c,read,{fetcher=fetch,now=new Date()}={}){
  if(!ack||state!=='present')noGo('RESULT_UNKNOWN');
  return {date,visitors:4};
 }
-module.exports={ID,OP,TYPE,PLACE,MEMO,PEOPLE,record,visitorScope,initialVisitor,attendanceScope,inspect,plan,provision,inventorySql};
+module.exports={ID,OP,TYPE,PLACE,MEMO,PEOPLE,record,visitorScope,initialVisitor,attendanceScope,witnessCte,compactWitness,inspect,plan,provision,inventorySql};
