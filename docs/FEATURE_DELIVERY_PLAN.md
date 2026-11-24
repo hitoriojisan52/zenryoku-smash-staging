@@ -4,6 +4,10 @@
 
 ## 2026/11/24 実結合の進展
 
+2026/11/24 ユーザー明示合意：D1マイグレーションの成果は旧GAS版の標準アプリ画面・操作・確定業務機能を維持し、業務処理/正本をWorker/D1へ置換したアプリ。既存HTML/CSS/JSを直接再利用し、認証/通信アダプターとサーバーAPIを中心に変更する。検証専用画面の新設・同種架空検証・初期設定再依頼を原則停止。完了済みD1基盤と認証を再利用し、変更箇所と具体的リスクのみ回帰。テストデータは開発側で準備。ユーザー実機確認は基本（認証・標準ホーム・運用管理・日程）、会員/参加者、会計、試合、総合の関連機能単位にまとめる（固定工程数ではない）。既存47 GAS_ONLY・旧データ非移行・個別承認・業務安全性は不変。
+
+最新証跡：PR #542専用D1初期登録成功（本人管理者1・架空1000円・監査2）、PR #543 main 208692af、CI 5/5・[Worker #45347759286](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45347759286) 成功・Pages成功。日程専用画面/5 API配備済み、実機未確認。今後は日程専用画面を完成形とせず既存標準画面への接続へ移行する。下記の旧段階記録は履歴であり最新状態はACTIVE_TASKを優先。
+
 2026/11/24 [Actions #19](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45295310935) 実Cloudflare両job success。`ZS_NATIVE_PUBLIC_WITNESS: workers_dev=ENABLED, health=NATIVE_HEALTH_ONLY, http=200`、`ZS_NATIVE_SYNTHETIC_WORKER_D1_PROBE_PASS: setup/add/confirm/lookup/list`。PR #530 main f213e6b0075c3984e63afb7c2beef6d302b09d98・Pages #45295161678 success。架空管理者・1000円・日程とP行／監査を新独立D1で登録済み。既存環境・47 GAS_ONLY・実LINE/本番不変。
 日程/初期登録の架空native成功を再利用し、次は真正LINE OIDCと同一origin sessionを新業務D1候補へ結合する。実LINE/初期管理者UI/実機/本番は未完了。
 

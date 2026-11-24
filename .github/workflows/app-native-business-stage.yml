@@ -5,6 +5,9 @@ on:
     paths:
       - 'd1-staging/app-native/**'
       - 'scripts/app-native-business-stage.cjs'
+      - 'scripts/app-native-legacy-assets.cjs'
+      - 'live.js'
+      - 'live.html'
       - 'tests/check-app-native-business-stage.cjs'
       - '.github/workflows/app-native-business-stage.yml'
   push:
@@ -14,6 +17,10 @@ on:
       - 'd1-staging/app-native/business-stage-worker.mjs'
       - 'd1-staging/app-native/setup-screen.mjs'
       - 'd1-staging/app-native/schedule-screen.mjs'
+      - 'd1-staging/app-native/d1-live-transport.js'
+      - 'scripts/app-native-legacy-assets.cjs'
+      - 'live.js'
+      - 'live.html'
   workflow_dispatch:
     inputs:
       mode:

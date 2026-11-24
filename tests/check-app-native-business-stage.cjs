@@ -104,8 +104,33 @@ const d=require('../scripts/app-native-business-stage.cjs');
  const setupEnv={...e,ZS_APP_STAGE_SETUP_ONLY:'true',APP_NATIVE_SETUP_ENABLED:'true',PHASE39_BOOTSTRAP_SUB_SHA256:approval.subjectHash,PHASE39_BOOTSTRAP_KEY:approval.authorization,APP_NATIVE_AUDIT_HMAC_KEY:'a'.repeat(64)};
  for(const p of ['/d1-app/setup/','/d1-app/v1/setup/status','/d1-app/v1/setup/admin','/d1-app/v1/setup/opening','/d1-app/v1/setup/lookup'])assert.equal((await handleBusinessStage(req(p),setupEnv)).status,404);
  assert.equal((await handleBusinessStage(req('/d1-app/v1/internal/provision-test'),setupEnv)).status,404);
- const scheduleWitness=async(u,o)=>u.endsWith('/d1-app/')?new Response('<meta name="zs-stage-schedule" content="master-v1"><a href="/d1-app/schedule/">日程</a>'):u.endsWith('/d1-app/schedule/')?new Response(null,{status:303,headers:{location:'/d1-app/'}}):u.endsWith('/schedule/list')?Response.json({ok:false,error:'unauthorized'},{status:401}):Response.json({ok:false,error:'not_found'},{status:404});
+ const scheduleWitness=async(u,o)=>u.endsWith('/d1-app/')?new Response('<meta name="zs-stage-schedule" content="master-v1"><a href="/d1-app/schedule/">日程</a>'):u.endsWith('/d1-app/schedule/')?new Response(null,{status:303,headers:{location:'/d1-app/live.html'}}):u.endsWith('/d1-app/live.html')?new Response(null,{status:303,headers:{location:'/d1-app/'}}):u.endsWith('/d1-live-transport.js')?new Response('SMD1Transport'):u.endsWith('/schedule/list')?Response.json({ok:false,error:'unauthorized'},{status:401}):Response.json({ok:false,error:'not_found'},{status:404});
  assert.equal(await d.inspectSchedule(c,scheduleWitness),true);assert.equal(await d.inspectSchedule(c,async(u,o)=>u.endsWith('/schedule/list')?Response.json({ok:true}):scheduleWitness(u,o)),false);
+ const assets=require('../scripts/app-native-legacy-assets.cjs').legacyAssets(require('node:path').resolve(__dirname,'..'));
+ assert.match(assets['live.html'],/id="manageDialog"/);assert.match(assets['live.html'],/id="scheduleEditDialog"/);assert.doesNotMatch(assets['live.html'],/static.line-scdn|src="runtime-config/);assert.equal(assets['live.js'],require('node:fs').readFileSync(require('node:path').resolve(__dirname,'../live.js'),'utf8'));
+ assert.equal((await handleBusinessStage(req('/d1-app/d1-live-transport.js'),setupEnv,{legacyAssets:assets})).status,200);
+ assert.equal((await handleBusinessStage(req('/d1-app/runtime-config.js'),setupEnv,{legacyAssets:assets})).status,404);
+ // Exercise the real shared-UI transport, not an imitation of its behavior.
+ const vm=require('node:vm'),store=new Map(),requests=[],browser={};let committed=false;
+ const pId='PR-test-standard-0001',op='standard-op-00000001';
+ const body={operationId:op,practiceId:pId,action:'add',expectedVersion:0,date:'2026-12-01',place:'架空会場',startTime:'09:00',endTime:'13:00',hours:4,remark:''};
+ vm.runInNewContext(assets['d1-live-transport.js'],{window:browser,location:{protocol:'https:',hostname:new URL(c.origin).hostname,pathname:'/d1-app/live.html'},localStorage:{getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)},AbortSignal,fetch:async(u,o)=>{
+  requests.push([u,o.method]);assert.ok(u.startsWith('/d1-app/v1/'));
+  if(u.endsWith('/auth/session'))return Response.json({ok:true,data:{authenticated:true,active:true,admin:true,csrfToken:'csrf'}});
+  assert.equal(o.headers['x-csrf-token'],'csrf');
+  if(u.endsWith('/schedule/add')){assert.deepEqual(JSON.parse(o.body),{operationId:op,practiceId:pId,date:body.date,place:body.place,startTime:body.startTime,endTime:body.endTime,hours:4,remark:''});committed=true;throw Error('lost response');}
+  if(u.endsWith('/lookup-add'))return Response.json({ok:true,data:committed?{status:'committed',result:{practiceId:pId,action:'add',version:1}}:{status:'unknown'}});
+  if(u.endsWith('/schedule/list'))return Response.json({ok:true,data:{schedules:[{practiceId:pId,date:body.date,enabled:false,version:1}]}});
+  throw Error('unexpected path');
+ }});
+ const api=browser.SMD1Transport;
+ await assert.rejects(()=>api.call('/api/overview'),/D1移行中/);
+ await assert.rejects(()=>api.call('/api/schedule/change',body),/保存結果が不明/);
+ assert.equal(api.pending(),true);await assert.rejects(()=>api.call('/api/schedule/change',body),/保存結果が不明/);
+ await api.call('/api/schedule/list');assert.equal(api.pending(),false);
+ assert.equal(requests.filter(x=>x[0].endsWith('/schedule/add')).length,1);
+ assert.equal(requests.filter(x=>x[0].endsWith('/lookup-add')).length,1);
+ const wrong={};vm.runInNewContext(assets['d1-live-transport.js'],{window:wrong,location:{protocol:'https:',hostname:'hitoriojisan52.github.io',pathname:'/d1-app/live.html'}});assert.equal(wrong.SMD1Transport,undefined);
  const setupHealth=await handleBusinessStage(req('/d1-app/v1/health'),setupEnv);assert.equal((await setupHealth.json()).service,'business-stage-schedule');
  // The fixture has completed initial setup, but lacks auth config; only
  // the explicit schedule allowlist reaches the BFF, not arbitrary routes.
