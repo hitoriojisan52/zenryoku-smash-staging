@@ -2,6 +2,7 @@
 更新：2026/11/24 23:48以降。基準 main a726e808（PR #560）。過去詳細は[以前のACTIVE_TASK](https://github.com/hitoriojisan52/zenryoku-smash-staging/blob/a726e808e1fbc1779265602b37f5ff188982ac5c/docs/ACTIVE_TASK.md)、Issue #517、SESSION_HANDOFF.md参照。
 
 ## 確定方針
+- GitHubを開発の正本とし、ユーザー判断・実機確認以外は原則自動化。
 - [21:26独立検証環境構築包括承認](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7131464170)、[23:04専用GAS本人認可成功](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7133805901)。既存業務/UI・安全基準・旧47 GAS_ONLY維持、旧Sheets/Form移行なし、実データ/既存運用環境/本番/仕様変更は個別承認。
 - 専用LIFF https://liff.line.me/2012771887-50YzlwL5 。別LINEテスター保留。既存11/28日程・初期架空残高1000円保持。
 
