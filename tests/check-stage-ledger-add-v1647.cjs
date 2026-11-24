@@ -15,7 +15,7 @@ const body=js.slice(start,end);
 const makeBoot=new Function('$','CONFIG','window','liff','S','call','gateEdit','reload',
  'setInterval','toast','VISITOR_MODE','document','VIS','validateVisitorPractices_',
  'PERF_MODE','performance',
- body+'\nreturn boot;');
+ 'const D1_STANDARD_PATH=false;\n'+body+'\nreturn boot;');
 const initiallyDisabled=['confirm','reimbursementBtn','manageBtn','refresh',
  'adjustment','expense','newLedgerRow'];
 const enabledForDuty=['reimbursementBtn','manageBtn','refresh','adjustment','expense',
