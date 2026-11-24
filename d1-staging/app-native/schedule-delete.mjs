@@ -149,12 +149,12 @@ function auditResult(a,b,actor){
   return v;
  }catch{return null;}
 }
-async function readArchive(db,op,id,actor,v){
- const result=await db.prepare("SELECT practice_id,archived_by_member_id,chunk_index,chunk_count,snapshot_chunk,status FROM practice_delete_archive_chunks WHERE operation_id=? ORDER BY chunk_index").bind(op).all();
+async function readArchive(db,op,id,actor,v,expectedAt=null){
+ const result=await db.prepare("SELECT practice_id,archived_by_member_id,archived_at_raw,chunk_index,chunk_count,snapshot_chunk,status FROM practice_delete_archive_chunks WHERE operation_id=? ORDER BY chunk_index").bind(op).all();
  const rows=result?.results;
  if(result?.success!==true||!Array.isArray(rows)||!rows.length||rows.length>100||
     rows.some((x,i)=>x.practice_id!==id||x.archived_by_member_id!==actor||x.chunk_index!==i+1||
-     x.chunk_count!==rows.length||x.status!=='completed'||typeof x.snapshot_chunk!=='string'))return null;
+     x.chunk_count!==rows.length||x.status!=='completed'||typeof x.snapshot_chunk!=='string'||(expectedAt!==null&&x.archived_at_raw!==expectedAt)))return null;
  const raw=rows.map(x=>x.snapshot_chunk).join('');
  if(bytes(raw)>MAX_BYTES||await digest(raw)!==v.archiveSha256)return null;
  try{const p=JSON.parse(raw);return p.schema===1&&p.practiceId===id&&p.version===v.expectedVersion&&p.practice?.practice_id===id&&p.practice.version===v.expectedVersion?p:null;}catch{return null;}
@@ -220,3 +220,37 @@ export async function archivedScheduleConfirmWitness(db,b,actor){
   ledger?.length===1&&ledger[0].practice_id===b.practiceId&&ledger[0].ledger_date===p.practice_date&&
   ledger[0].kind==='practice'&&ledger[0].status==='open'&&ledger[0].publish_operation_id===b.operationId&&ledger[0].created_by_member_id===actor;
 }
+
+ // Admin review is strictly read-only. Return only verified date/place and
+ // aggregate counts; no LINE IDs, names, file IDs, tokens or raw snapshots.
+ const archiveTimeOk=x=>typeof x==='string'&&Number.isFinite(Date.parse(x))&&new Date(x).toISOString()===x;
+ export async function readAppNativeDeletedPracticeList({db,verifiedLineSubject:sub,body:b}={}){
+  if(!b||Array.isArray(b)||Object.keys(b).length!==1||!Object.hasOwn(b,'before'))deny('invalid_input');
+  const cur=b.before;
+  if(cur!==null&&(!cur||Array.isArray(cur)||Object.keys(cur).length!==2||!archiveTimeOk(cur.at)||!validOp(cur.operationId)))deny('invalid_input');
+  const actor=await requireAdmin(db,sub);
+  const a=await db.batch([db.prepare(guardSql(AUTH_GUARD)).bind(actor,sub),
+   db.prepare("SELECT a.operation_id,a.practice_id,a.archived_at_raw,a.archived_by_member_id,o.operation,o.actor_member_id,o.target_id,o.timestamp_raw,o.result_json FROM practice_delete_archive_chunks a LEFT JOIN operation_audit o ON o.operation_id=a.operation_id WHERE a.chunk_index=1 AND (?='' OR a.archived_at_raw<? OR (a.archived_at_raw=? AND a.operation_id<?)) ORDER BY a.archived_at_raw DESC,a.operation_id DESC LIMIT 6").bind(cur?.at||'',cur?.at||'',cur?.at||'',cur?.operationId||'')]);
+  if(!Array.isArray(a)||a.length!==2||a.some(x=>x?.success!==true)||a[0]?.results?.[0]?.checked!==1||!Array.isArray(a[1]?.results))deny('unavailable');
+  const page=a[1].results.slice(0,5),records=[];
+  for(const row of page){
+   if(!validOp(row.operation_id)||!validId(row.practice_id)||!archiveTimeOk(row.archived_at_raw)||row.timestamp_raw!==row.archived_at_raw||row.actor_member_id!==row.archived_by_member_id)deny('conflict');
+   let rec;try{rec=JSON.parse(row.result_json);}catch{deny('conflict');}
+   const v=auditResult(row,{practiceId:row.practice_id,expectedVersion:rec?.expectedVersion},row.actor_member_id);
+   if(!v||!validVersion(v.expectedVersion))deny('conflict');
+   const p=await readArchive(db,row.operation_id,row.practice_id,row.actor_member_id,v,row.archived_at_raw);
+   if(!p||!dateOk(p.practice?.practice_date)||typeof p.practice.place!=='string'||!Array.isArray(p.ledgerRemoved)||!p.related||typeof p.related!=='object')deny('conflict');
+   const counts=Object.fromEntries(specs.filter(x=>x.label).map(x=>{
+    const rows=x.all?p.ledgerRemoved:p.related[x.name];
+    if(!Array.isArray(rows)||rows.length!==v.response.removed[x.label])deny('conflict');
+    return [x.label,rows.length];
+   }));
+   const remains=await db.prepare("SELECT (SELECT COUNT(*) FROM practices WHERE practice_id=?)+(SELECT COUNT(*) FROM ledger_rows WHERE practice_id=? OR row_id=?) AS n").bind(row.practice_id,row.practice_id,'P-'+row.practice_id).first();
+   if(remains?.n!==0)deny('conflict');
+   records.push({date:p.practice.practice_date,place:p.practice.place,deletedAt:row.archived_at_raw,counts,receiptCount:p.ledgerRemoved.filter(x=>!!x.receipt_file_id).length,verified:true});
+  }
+  const guard=await db.batch([db.prepare(guardSql(AUTH_GUARD)).bind(actor,sub)]);
+  if(guard?.length!==1||guard[0]?.success!==true||guard[0]?.results?.[0]?.checked!==1)deny('forbidden');
+  const last=page.at(-1);
+  return {ok:true,data:{records,next:a[1].results.length>5?{at:last.archived_at_raw,operationId:last.operation_id}:null,readOnly:true}};
+ }

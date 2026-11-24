@@ -1,5 +1,5 @@
 # 現在の開発作業（既存標準アプリのD1移行）
-更新：2026/11/24 21:26以降。基準 main bc5e999d（PR #557）。過去の詳細は[保存済みACTIVE_TASK](https://github.com/hitoriojisan52/zenryoku-smash-staging/blob/03014344b822e6f06b435dbe0107c82899be34df/docs/ACTIVE_TASK.md)、GitHubのPR/Issue #517、FEATURE_DELIVERY_PLAN、SESSION_HANDOFF.md を参照。
+更新：2026/11/24 21:26以降。基準 main 8f99078c（PR #558）。過去の詳細は[保存済みACTIVE_TASK](https://github.com/hitoriojisan52/zenryoku-smash-staging/blob/03014344b822e6f06b435dbe0107c82899be34df/docs/ACTIVE_TASK.md)、GitHubのPR/Issue #517、FEATURE_DELIVERY_PLAN、SESSION_HANDOFF.md を参照。
 
 ## 最新確定方針
 - [ユーザー明示承認 2026/11/24 21:26](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7131464170)：独立検証環境の構築・設定・DB構造・機能有効化・デプロイ・自動化・安全な架空試験は包括承認済み。業務/UI仕様の判断、安全基準変更、実データ・既存運用環境・本番は個別承認。必須Environment承認と技術安全ゲートは維持。[継続方針](DEVELOPMENT_CONTINUITY_POLICY.md)。
@@ -12,7 +12,8 @@
 
 ## 作業再開（#517）
 - #557 main bc5e999d、CI4/4、Worker #45394324633・Pages #45394321393 成功。初回guest有効化済みbindingを照合・保持し、通常update-scheduleで配備成功。既存台帳・日程・匿名拒否正常。実リンク発行/実機は未実施。
-- 作業ブランチ fix/guest-deleted-practice-witness：既存日程削除アーカイブのguest_linksとliveリンクを統一custodyとして、発行監査の双方向照合・重複・削除監査/件数・期限を検査。既存SHA照合維持。native APIから日程追加・確定・発行・削除・公開拒否と孤立監査拒否の回帰を追加。CI/配備未確認。
+- #558 main 8f99078c、CI4/4・専用Worker 45396712876、Pages 45396711452 成功。日程削除後のQR発行監査と不可変アーカイブを双方向照合。実機未確認。
+- 新候補：管理者専用の削除履歴READ ONLY確認を標準管理メニューに追加。日程・削除日時・各保全件数・SHA照合のみ、raw snapshot/PII/参照ID/トークンは返さない。復元・再実行・削除なし。QRのブラウザactor flag欠落を修正しブラウザtransport回帰を追加。初回CIは元live.jsとの完全一致テストがnative限定加工により失敗。差分2箇所のみを逆変換して原文一致する回帰に修正。再CI/配備未確認。
 - 次は領収書アップロード・アプリ内表示（既承認Drive維持 #333=A、旧ファイル/ACL不変、1.5MB/4形式、収支と添付の部分失敗対策、削除時参照保全）。補助GAS等の実装を検討、仕様変更を勝手に確定しない。
 
 ## 未完了
