@@ -571,7 +571,7 @@ const {DatabaseSync}=require('node:sqlite');
  await mData('schedule/list',bh,{},401);await mData('schedule/list',oh,{},401);
  assert.throws(()=>sql.prepare("INSERT INTO members(member_id,display_name,line_user_id,active,is_admin) VALUES(?,'架空',?,1,0)").run(newMember.memberId,'U'+'d'.repeat(32)),/MEMBER_HISTORICAL_ID/);
  // Candidate uses actual D1 batch SQL against the same native schema.
- const {readAttendanceMine,readParticipantList,submitAttendance,lookupAttendance}=await import('../d1-staging/app-native/participation.mjs');
+ const {readAttendanceMine,readParticipantList,submitAttendance,lookupAttendance,changeParticipant,lookupParticipantChange}=await import('../d1-staging/app-native/participation.mjs');
  const ctx={db,verifiedLineSubject:newSub,now,auditHmacKey:env.APP_NATIVE_AUDIT_HMAC_KEY};
  const adminCtx={...ctx,verifiedLineSubject:sub};
  // The currently retained LIFF practice is not yet published.
@@ -602,6 +602,37 @@ const {DatabaseSync}=require('node:sqlite');
  await assert.rejects(()=>submitAttendance({...ctx,body:{...edit,operationId:'OP-SYN-ATTEND-0003'}}),e=>e.code==='conflict');
  assert.equal(JSON.stringify(sql.prepare('SELECT * FROM ledger_rows ORDER BY row_id').all()),finance);
  assert.equal((await readAttendanceMine({...ctx,body:{}})).data.answers.find(a=>a.practiceId===lAdd.practiceId).attending,false);
+ // Paid edits on native ledger rows, with exact fee and balance adjustment.
+ const practiceId=lAdd.practiceId,person=rejoined.memberId;
+ const rowId='P-'+practiceId;
+ await submitAttendance({...ctx,body:{...attempt,operationId:'OP-SYN-ATTEND-0004',expectedVersion:1}});
+ sql.prepare("INSERT INTO payments(practice_id,participant_id,completed,version) VALUES(?,?,1,1)").run(practiceId,person);
+ sql.prepare("UPDATE ledger_rows SET income_yen=800,balance_yen=balance_yen+800,version=version+1 WHERE row_id=?").run(rowId);
+ const paidBefore=sql.prepare('SELECT * FROM ledger_rows WHERE row_id=?').get(rowId);
+ const change={operationId:'OP-SYN-PART-EDIT-001',practiceId,participantId:person,action:'edit',expectedVersion:2,name:'架空次郎',nameKana:'カクウジロウ',category:'student',attending:true,memo:'区分変更'};
+ await assert.rejects(()=>changeParticipant({...ctx,body:change}),e=>e.code==='forbidden');
+ sql.exec("CREATE TRIGGER test_participant_fail BEFORE INSERT ON operation_audit WHEN NEW.operation='participant.change' BEGIN SELECT RAISE(ABORT,'TEST'); END");
+ await assert.rejects(()=>changeParticipant({...adminCtx,body:change}),e=>e.code==='result_unknown');
+ assert.deepEqual(sql.prepare('SELECT * FROM ledger_rows WHERE row_id=?').get(rowId),paidBefore);
+ sql.exec('DROP TRIGGER test_participant_fail');
+ const ch=(await changeParticipant({...adminCtx,body:change})).data;
+ assert.equal(ch.ledgerChanged,true);assert.equal(ch.version,3);
+ assert.equal(sql.prepare('SELECT income_yen FROM ledger_rows WHERE row_id=?').get(rowId).income_yen,400);
+ assert.equal((await lookupParticipantChange({...adminCtx,body:{practiceId,participantId:person,operationId:change.operationId}})).data.status,'committed');
+ const absent=(await submitAttendance({...ctx,body:{...attempt,operationId:'OP-SYN-ATTEND-0005',attending:false,expectedVersion:3}})).data;
+ assert.equal(absent.version,4);assert.equal(sql.prepare('SELECT income_yen FROM ledger_rows WHERE row_id=?').get(rowId).income_yen,0);
+ assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM payments WHERE practice_id=? AND participant_id=?').get(practiceId,person).n,0);
+ const del={operationId:'OP-SYN-PART-DEL-0001',practiceId,participantId:person,action:'delete',expectedVersion:4};
+ assert.equal((await changeParticipant({...adminCtx,body:del})).data.archived,true);
+ assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM attendances WHERE practice_id=? AND participant_id=?').get(practiceId,person).n,0);
+ assert.equal(sql.prepare('SELECT balance_yen FROM ledger_rows WHERE row_id=?').get(rowId).balance_yen,paidBefore.balance_yen-800);
+ const {nativeFee,planLedgerDelta}=await import('../d1-staging/app-native/participation-ledger.mjs');
+ assert.deepEqual([2,3,4].map(h=>nativeFee('visitor',h)),[800,900,1000]);
+ const pp=sql.prepare('SELECT * FROM practices WHERE practice_id=?').get(practiceId);
+ sql.prepare("INSERT INTO ledger_rows(row_id,ledger_date,label,income_yen,expense_yen,balance_yen,kind,status,version) VALUES('R-SYN-PROTECT','2026-12-31','架空',0,0,?,'other','confirmed',1)").run(paidBefore.balance_yen-800);
+ await assert.rejects(()=>planLedgerDelta(db,pp,400),e=>e.code==='conflict');
+ sql.exec("DELETE FROM ledger_rows WHERE row_id='R-SYN-PROTECT'");
+ console.log('Native participant paid category delta, paid-to-absent, deletion, audit rollback and confirmed balance guard PASS (SQLite only)');
  console.log('Native participation candidate: published-only, owner identity, role reads, atomic attendance audit and replay PASS (SQLite only)');
  console.log('Native membership HTTP lifecycle, both session bindings, applicant status, atomic rollback, role, withdrawal, rejoin and historical preservation PASS (SQLite only)');
  }
