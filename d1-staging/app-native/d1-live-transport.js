@@ -47,6 +47,7 @@
  async function call(path,body={}){
   if(path==='/api/session')return actor();
   if(path==='/api/schedule/list')return list();
+  if(path==='/api/member/manage/list'){await actor();return request('member/manage/list',{});}
   if(path==='/api/schedule/change')return change(body);
   if(path==='/api/schedule/delete-preview'){if(pending())throw unknown();const a=await actor();if(!a.scheduleDeleteAvailable)throw error('この機能はD1移行中です。','D1_UNSUPPORTED');return request('schedule/delete-preview',body);}
   throw error('この機能はD1移行中です。','D1_UNSUPPORTED');

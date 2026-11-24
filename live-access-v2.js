@@ -139,9 +139,9 @@
    if(p.requestedAt)frame.details.append(cardLine('📅 申請日：'+
     (window.SMDate?.dateTimeJst?.(p.requestedAt,false)||String(p.requestedAt))));
    const accept=item('button','btn-green','承認');
-   accept.type='button';accept.addEventListener('click',()=>decide(p,true));
+   accept.type='button';accept.disabled=snapshot.readOnly===true;accept.addEventListener('click',()=>decide(p,true));
    const reject=item('button','btn-danger','却下');
-   reject.type='button';reject.addEventListener('click',()=>decide(p,false));
+   reject.type='button';reject.disabled=snapshot.readOnly===true;reject.addEventListener('click',()=>decide(p,false));
    frame.actions.append(accept,reject);
    pending.append(frame.card);
   }
@@ -157,7 +157,7 @@
    const soleAdmin=m.role==='admin'&&adminCount<=1;
    // Keep every control visible. Do not allow role changes to the signed-in
    // admin or the sole admin, and never withdraw any administrator.
-   const roleLocked=isSelf||!m.active||soleAdmin;
+   const roleLocked=snapshot.readOnly===true||isSelf||!m.active||soleAdmin;
    const select=item('select','live-access-select');
    select.setAttribute('aria-label',m.name+' さんの権限');
    for(const [value,label] of Object.entries(ROLE_LABEL))
@@ -167,7 +167,7 @@
    frame.head.append(select); // upper-right of the participant-style card
 
    const edit=item('button','btn-blue','修正');
-   edit.type='button';edit.disabled=!m.active;
+   edit.type='button';edit.disabled=snapshot.readOnly===true||!m.active;
    edit.addEventListener('click',()=>{
     if(edit.disabled||busy||prompt)return;
     openMemberEditor(m);
@@ -183,7 +183,7 @@
    });
    const withdraw=item('button','btn-danger','退会');
    withdraw.type='button';
-   withdraw.disabled=isSelf||!m.active||m.role==='admin'||snapshot.withdrawEnabled!==true;
+   withdraw.disabled=snapshot.readOnly===true||isSelf||!m.active||m.role==='admin'||snapshot.withdrawEnabled!==true;
    if(withdraw.disabled)withdraw.title='退会できません';
    withdraw.setAttribute('aria-label',m.name+' さんの退会');
    withdraw.addEventListener('click',()=>{
@@ -271,7 +271,8 @@
      if(!current())return false;
      if(!Array.isArray(data?.pending)||!Array.isArray(data?.members))
        throw Error('メンバー一覧を読み込めませんでした。');
-     render(data);status('');
+     if(data.readOnly===true)actorMemberId=data.actorMemberId||'';
+     render(data);status(data.readOnly===true?'現在は閲覧のみ利用できます。変更機能はD1移行中です。':'');
      if(!first)toast('更新しました。');
      return true;
    }catch(e){
