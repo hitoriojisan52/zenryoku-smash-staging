@@ -19,7 +19,7 @@ const d=require('../scripts/app-native-business-stage.cjs'),f=require('../script
  assert.equal(witness(),'ready');assert.equal(f.inspect(read,seed),'absent');
  const runBatch=async batch=>db.batch(batch.map(x=>db.prepare(x.sql).bind(...x.params)));
  const plan=f.plan(seed,date,now);
- assert.ok(plan.every(x=>/^(SELECT|INSERT INTO (practices|visitor_requests|operation_audit)) /i.test(x.sql)));
+ assert.ok(plan.every(x=>/^(SELECT |INSERT INTO (practices|visitor_requests|operation_audit)\()/i.test(x.sql)));
  // Forced interruption rolls back every insert including the marker.
  await assert.rejects(()=>runBatch([...plan.slice(0,5),{sql:"SELECT json_extract('rollback','$.x')",params:[]}]));
  assert.equal(f.inspect(read,seed),'absent');
