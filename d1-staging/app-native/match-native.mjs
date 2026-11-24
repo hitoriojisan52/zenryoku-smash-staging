@@ -46,7 +46,7 @@ async function revision(rows,ref,id){
  return s;
 }
 async function readState(db,sub,m,id,write=false,all=false){
- const use=all?specs:specs.slice(0,2),res=await batch(db,[auth(db,sub,m,write),...use.map(x=>q(db,snapshotSql(x),id)),q(db,rosterSnap,id),q(db,"SELECT COUNT(*) AS n FROM match_delete_archive_chunks WHERE practice_id=? AND status<>'completed'",id),...(all?[]:[q(db,"SELECT c.* FROM match_revision_chunks c JOIN match_sessions s ON s.practice_id=c.practice_id AND s.active_revision_id=c.revision_id WHERE s.practice_id=? ORDER BY c.chunk_index",id)])]);
+ const use=all?specs:specs.slice(0,2),res=await batch(db,[auth(db,sub,m,write||m.can_manage===1),...use.map(x=>q(db,snapshotSql(x),id)),q(db,rosterSnap,id),q(db,"SELECT COUNT(*) AS n FROM match_delete_archive_chunks WHERE practice_id=? AND status<>'completed'",id),...(all?[]:[q(db,"SELECT c.* FROM match_revision_chunks c JOIN match_sessions s ON s.practice_id=c.practice_id AND s.active_revision_id=c.revision_id WHERE s.practice_id=? ORDER BY c.chunk_index",id)])]);
  const raw={},rows={};let size=0;
  for(let i=0;i<use.length;i++){const v=res[i+1]?.[0]?.payload;if(typeof v!=='string'||(size+=bytes(v))>MAX)fail('conflict');raw[use[i][0]]=v;try{rows[use[i][0]]=JSON.parse(v);}catch{fail('conflict');}}
  const r=res[use.length+1]?.[0]?.payload;if(typeof r!=='string'||res[use.length+2]?.[0]?.n!==0)fail('conflict');
@@ -54,7 +54,7 @@ async function readState(db,sub,m,id,write=false,all=false){
  if(rows.match_sessions.length>1)fail('conflict');const ref=rows.match_sessions[0]||null;
  const chunks=all?rows.match_revision_chunks.filter(x=>x.revision_id===ref?.active_revision_id):res[use.length+3];
  if(!ref&&all&&(rows.match_revision_chunks.length||rows.match_operation_audit.length))fail('conflict');
- const state=await revision(chunks,ref,id);return {p,ref,state,rows,raw,rosterRaw:r,people:decodeRoster(r)};
+ const state=await revision(chunks,ref,id);return {p,ref,state,rows,raw,chunks,rosterRaw:r,people:decodeRoster(r)};
 }
 function view(id,m,old){
  const numbered=Core.numbered(old.people),map=Object.fromEntries(numbered.map(p=>[p.participationId,{number:p.number,name:p.displayName}]));
@@ -95,6 +95,7 @@ export async function changeMatch({db,verifiedLineSubject:sub,body:b,auditHmacKe
  if(mode!=='create'&&(old.ref.session_version!==b.expectedSessionVersion||old.ref.settings_version!==b.expectedSettingsVersion))fail('conflict');
  const stmts=[auth(db,sub,m,true),guard(db,"NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=?) AND NOT EXISTS(SELECT 1 FROM match_operation_audit WHERE operation_id=?) AND NOT EXISTS(SELECT 1 FROM match_delete_archive_chunks WHERE operation_id=? OR (practice_id=? AND status<>'completed'))",b.operationId,b.operationId,b.operationId,id),guard(db,"("+rosterSnap.replace(" AS payload","")+")=?",id,old.rosterRaw)];
  for(const [name,raw] of Object.entries(old.raw))stmts.push(guard(db,"("+snapshotSql(specs.find(x=>x[0]===name)).replace(" AS payload","")+")=?",id,raw));
+ if(mode==='change'){const spec=specs[2],raw=JSON.stringify(old.chunks.map(x=>Object.fromEntries(spec[1].split(' ').map(k=>[k,x[k]]))));stmts.push(guard(db,'('+snapshotSql(spec).replace(' AS payload','').replace('WHERE practice_id=?','WHERE practice_id=? AND revision_id=?')+')=?',id,old.ref.active_revision_id,raw));}
  const add=(s,...v)=>stmts.push(q(db,s,...v)),one=()=>stmts.push(guard(db,'changes()=1'));
  let state,archiveSha=null,revisionId=null;
  if(mode==='delete'){
