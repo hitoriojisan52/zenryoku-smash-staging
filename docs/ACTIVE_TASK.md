@@ -1,6 +1,6 @@
 # 現在の開発作業（業務機能完成優先）
 
-更新：2026-11-24。PR #532 main 377de0dc、5 CI成功、Pages成功、新アプリ専用の実配備 #2成功。
+更新：2026-11-24。GitHub PR #532 main 377de0dc、5 CI成功、Pages成功、新アプリ専用の実配備 #2成功。
 
 ## 完了済み
 - [Actions #2](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45329958167) (2026/11/24, main 377de0dc) は deploy・両job success。`ZS_APP_STAGE_PREFLIGHT_PASS`、`ZS_APP_STAGE_SCHEMA_PASS`、`ZS_APP_STAGE_UPLOAD_ACK`、`ZS_APP_STAGE_AUTH_ONLY_READY` を確認。専用新D1の26表・業務/認証初期0行・Worker native D1 health・正確なBindings/Secrets名確認済み。実LINEログイン未実施。Pages配信も成功。
