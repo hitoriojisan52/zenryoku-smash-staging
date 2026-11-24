@@ -144,7 +144,7 @@ export async function issueMatchGuest({db,verifiedLineSubject:sub,body:b,auditHm
  if(dest.protocol!=='https:'||dest.origin!==origin||!dest.hostname.startsWith('zenryoku-smash-app-native-business-stage.')||!dest.hostname.endsWith('.workers.dev'))fail('unavailable');
  const m=await actor(db,sub),id=b.practiceId,operation='match.share.issue',at=now.toISOString();
  // Domain-separated HMAC derives a repeatable, unguessable token without storing it.
- const token=await appNativeHashRequest(auditHmacKey,['match.guest.bearer.v1',m.member_id,id,b.operationId]);
+ const token=await appNativeHashRequest(auditHmacKey,['match.guest.bearer.v1',origin,m.member_id,id,b.operationId]);
  const tokenHash=await sha(token),hash=await appNativeHashRequest(auditHmacKey,[operation,m.member_id,id,b.operationId]);
  const prior=await appNativeLookupOperation(db,b.operationId);
  const linkSql="SELECT expires_at_raw,revoked_at_raw FROM guest_links WHERE token_hash=? AND practice_id=? AND issued_by_member_id=?";
