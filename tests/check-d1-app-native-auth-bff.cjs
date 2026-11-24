@@ -462,6 +462,7 @@ const {DatabaseSync}=require('node:sqlite');
  assert.equal((await handle(req('auth/session','GET',headers(ls)),le,{clock:()=>now})).status,401);
  assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM app_auth_attempts').get().n,beforeAttempts);
 
+ {
  // Dedicated member lifecycle with BOTH genuine session issuance paths and
  // the actual HTTP handlers. All data and provider responses are synthetic.
  sql.exec(fs.readFileSync(path.join(root,'d1-staging/app-native/member-guards-candidate.sql'),'utf8'));
@@ -570,6 +571,7 @@ const {DatabaseSync}=require('node:sqlite');
  await mData('schedule/list',bh,{},401);await mData('schedule/list',oh,{},401);
  assert.throws(()=>sql.prepare("INSERT INTO members(member_id,display_name,line_user_id,active,is_admin) VALUES(?,'架空',?,1,0)").run(newMember.memberId,'U'+'d'.repeat(32)),/MEMBER_HISTORICAL_ID/);
  console.log('Native membership HTTP lifecycle, both session bindings, applicant status, atomic rollback, role, withdrawal, rejoin and historical preservation PASS (SQLite only)');
+ }
 
  sql.close();
  console.log('Native initial setup authenticated HTTP -> SQLite admin/opening + audit recovery, explicit zero, default-off and identity preparation PASS');
