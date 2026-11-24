@@ -5,11 +5,11 @@ const path=require('node:path');
 const {DatabaseSync}=require('node:sqlite');
 (async()=>{
  const {handleAppNativeBff:handle,handleAppNativeWorker:worker}=await import('../d1-staging/app-native/auth-bff.mjs');
- const sql=new DatabaseSync(':memory:');sql.exec('PRAGMA foreign_keys=ON');
+ let sql=new DatabaseSync(':memory:');sql.exec('PRAGMA foreign_keys=ON');
  const root=path.resolve(__dirname,'..');
- for(const p of ['d1-staging/migrations/0002_business_skeleton.sql','d1-staging/phase38/app-native-candidate.sql',
+ const loadSchema=()=>{for(const p of ['d1-staging/migrations/0002_business_skeleton.sql','d1-staging/phase38/app-native-candidate.sql',
   'd1-staging/phase39/initialization-guards-candidate.sql','d1-staging/app-native/schedule-confirm-guards-candidate.sql',
-  'd1-staging/app-native/auth-schema-candidate.sql'])sql.exec(fs.readFileSync(path.join(root,p),'utf8'));
+  'd1-staging/app-native/auth-schema-candidate.sql'])sql.exec(fs.readFileSync(path.join(root,p),'utf8'));};loadSchema();
  const sub='U'+'a'.repeat(32),ordinary='U'+'b'.repeat(32);
  let revokeBeforeBusinessBatch=false,revokeAfterBusinessBatch=false;
  const db={
@@ -169,5 +169,58 @@ const {DatabaseSync}=require('node:sqlite');
  const missing=await worker(req('auth/callback?error=INVALID_REQUEST'),env,{fetchImpl,clock:()=>now});
  assert.equal(missing.status,400);assert.match(await missing.text(),/callback_state/);
  sql.close();
+ // Empty new D1: real HTTP auth session -> first admin -> opening -> ready.
+ sql=new DatabaseSync(':memory:');sql.exec('PRAGMA foreign_keys=ON');loadSchema();
+ now=new Date('2026-11-24T02:00:00Z');subject=sub;
+ const key='k'.repeat(48),hash=require('node:crypto').createHash('sha256').update(sub).digest('hex');
+ const setupEnv={...env,APP_NATIVE_SETUP_ENABLED:'true',PHASE39_BOOTSTRAP_KEY:key,PHASE39_BOOTSTRAP_SUB_SHA256:hash};
+ const staged=await login(),si=await session(staged),sh=headers(staged,si.csrfToken),kh={...sh,'x-setup-authorization':key};
+ assert.equal(si.bootstrapFingerprint,undefined);
+ const own=await (await call(req('auth/session','GET',sh),{...env,ZS_APP_STAGE_AUTH_ONLY:'true'})).json();
+ assert.equal(own.data.bootstrapFingerprint,hash);assert.ok(!JSON.stringify(own).includes(sub));
+ assert.equal((await call(req('setup/status','GET',kh),env)).status,404);
+ assert.equal((await call(req('setup/status','GET',kh),{...setupEnv,ZS_APP_STAGE_AUTH_ONLY:'true'})).status,404);
+ assert.equal((await call(req('setup/status','GET',sh),setupEnv)).status,403);
+ assert.equal((await call(req('setup/status','GET',headers(staged)),setupEnv)).status,403);
+ assert.deepEqual((await (await call(req('setup/status','GET',kh),setupEnv)).json()).data,{state:'uninitialized',generation:0});
+ const newAdmin={operationId:'OP-SETUP-ADMIN-0001',expectedGeneration:0,displayName:'架空管理者',nameKana:'カクウ'};
+ subject=ordinary;const stranger=await login(),strInfo=await session(stranger);
+ const strH={...headers(stranger,strInfo.csrfToken),'x-setup-authorization':key};
+ assert.equal((await call(req('setup/admin','POST',strH,newAdmin),setupEnv)).status,403);
+ assert.equal((await call(req('setup/admin','POST',kh,{...newAdmin,isAdmin:true}),setupEnv)).status,400);
+ assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM members').get().n,0);
+ // An expiring/revoked session must not initialize the DB.
+ revokeBeforeBusinessBatch=true;
+ assert.equal((await call(req('setup/admin','POST',kh,newAdmin),setupEnv)).status,503);
+ assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM members').get().n,0);
+ subject=sub;const realAdmin=await login(),ai=await session(realAdmin),ah=headers(realAdmin,ai.csrfToken),ak={...ah,'x-setup-authorization':key};
+ const init=await call(req('setup/admin','POST',ak,newAdmin),setupEnv);
+ assert.equal(init.status,201);const aReceipt=(await init.json()).data;assert.equal(aReceipt.state,'admin_ready');
+ assert.equal((await call(req('setup/admin','POST',ak,newAdmin),setupEnv)).status,200);
+ const lookupA=await call(req('setup/lookup','POST',ah,{operation:'setup.admin',operationId:newAdmin.operationId}),setupEnv);
+ assert.equal((await lookupA.json()).data.response.memberId,aReceipt.memberId);
+ assert.deepEqual((await (await call(req('setup/status','GET',ah),setupEnv)).json()).data,{state:'admin_ready',generation:1});
+ const opening={operationId:'OP-SETUP-OPENING-0001',expectedGeneration:1,openingDate:'2026-11-24',amountYen:0};
+ assert.equal((await call(req('setup/opening','POST',ah,{...opening,amountYen:null}),setupEnv)).status,400);
+ // Post-commit lost session: read-only result recovery, never resend the write.
+ revokeAfterBusinessBatch=true;
+ const unknown=await call(req('setup/opening','POST',ah,opening),setupEnv);
+ assert.equal(unknown.status,503);assert.equal((await unknown.json()).error,'result_unknown');
+ assert.equal(sql.prepare('SELECT balance_yen FROM ledger_rows').get().balance_yen,0);
+ const relogin=await login(),ri=await session(relogin),rh=headers(relogin,ri.csrfToken);
+ const recovered=await call(req('setup/lookup','POST',rh,{operation:'setup.opening',operationId:opening.operationId}),setupEnv);
+ const receipt=(await recovered.json()).data;assert.equal(receipt.status,'committed');assert.equal(receipt.response.amountYen,0);
+ assert.deepEqual((await (await call(req('setup/status','GET',rh),setupEnv)).json()).data,{state:'ready',generation:2});
+ assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM members').get().n,1);
+ assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM ledger_rows').get().n,1);
+ assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM operation_audit WHERE operation IN ('setup.admin','setup.opening')").get().n,2);
+ const page=await worker(new Request(origin+'/d1-app/setup/'),setupEnv);
+ assert.equal(page.status,200);const pageHtml=await page.text();
+ assert.match(pageHtml,/初期残高登録/);assert.match(pageHtml,/同じ操作を照合/);assert.match(pageHtml,/type="date"/);
+ assert.doesNotMatch(pageHtml,/id="amountYen"[^>]*value=/);
+ assert.equal((await worker(new Request(origin+'/d1-app/setup/'),{...setupEnv,ZS_APP_STAGE_AUTH_ONLY:'true'})).status,404);
+ assert.equal((await worker(new Request(origin+'/d1-app/setup/'),env)).status,404);
+ sql.close();
+ console.log('Native initial setup authenticated HTTP -> SQLite admin/opening + audit recovery, explicit zero, default-off and identity preparation PASS');
  console.log('App-native real HTTP boundary: official LINE request contract (mock provider), native SQL session CAS and schedule add/confirm/read/revoke PASS (SQLite only)');
 })().catch(e=>{console.error(e);process.exitCode=1;});
