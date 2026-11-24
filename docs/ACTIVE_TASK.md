@@ -1,5 +1,5 @@
 # 現在の開発作業（既存標準アプリのD1移行）
-更新：2026/11/25。基準 main 47fb2456（#575・専用LINE接続前の設定不足）。過去詳細は[以前のACTIVE_TASK](https://github.com/hitoriojisan52/zenryoku-smash-staging/blob/a726e808e1fbc1779265602b37f5ff188982ac5c/docs/ACTIVE_TASK.md)、Issue #517、SESSION_HANDOFF.md参照。
+更新：2026/11/25。基準 main 02e40843（#576・専用LINE接続/実機B/C成功）。過去詳細は[以前のACTIVE_TASK](https://github.com/hitoriojisan52/zenryoku-smash-staging/blob/a726e808e1fbc1779265602b37f5ff188982ac5c/docs/ACTIVE_TASK.md)、Issue #517、SESSION_HANDOFF.md参照。
 
 ## 確定方針
 - GitHubを開発の正本とし、ユーザー判断・実機確認以外は原則自動化。
@@ -24,8 +24,10 @@
 - 団体専用メール/LINEビジネスID作成・既存providerと検証LINE Login Admin追加済み。今後本番は団体主体で環境を構築し、個人依存を解消する方針をユーザー相談として記録（実構築/切替は別承認）。ユーザー報告：専用公式アカウント作成・同一provider Messaging API・GitHubのvariable/secret追加完了。次は承認済み専用チャネルactivation、署名疎通・正確なURL登録。Webhook利用ONは公式コンソールの設定、実機B/Cは未実施。
 - #575 CI3/3成功、main 47fb2456。実run [45459689486](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45459689486) offline成功、remote job138678670132 failure: MESSAGING_CONFIG。環境変数 ZS_APP_STAGE_MESSAGING_CHANNEL_ID が空、Secretは存在確認のみ（正当性未確認）。readConfigで停止し、Cloudflare/LINE操作・D1書込なし。ユーザーに同一Environment内のVariable名称・値・保存状態だけ確認依頼、Secret再登録不要。Pages 45459688193 は成功。修正後は初回限定activationを再準備（前回書込なし確定）。[実行結果](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7140683685)。
 - ユーザーが前回不足のMessaging Channel ID variableを修正済みと報告。#576で設定エラー診断を欠落・形式・禁止チャネル別に分離（秘密値非表示）。前回はreadConfig停止で外部書込なしのためCI成功後に専用初回activationを実施可能。署名疎通・Webhook URL・有効化状態は実run結果で確認する。
+- [#576実環境結果](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7140912212)：専用LINE署名疎通・Webhook URL登録成功、[Actions 45461036669](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45461036669) 2実行job成功・2意図的skip、旧環境/D1業務データ不変。 [ユーザー実機4/4](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7141055101)：Webhook ON・友だち追加・日程確認・参加者一覧成功、別途標準応答あり。専用OAの応答メッセージOFFのみユーザー確認、Webhook ON保持。
+- 役割別リッチメニューは確定仕様 roles-and-rich-menu-v161.md（未承認1/一般4/当番・管理5）。先行する専用LIFF導線改修：認証完了後の固定entryを選択、本人出欠は既存画面の認証済みboot後に起動。任意URL・role指定不可、旧アプリ変更なし。実メニュー作成/割当/更新は個別承認後、既存公式アカウント変更禁止。PR/CI/反映結果は確認後に判定する。
 ## 未完了
-- 次は会員・本人出欠/権限の未確認項目（別LINEテスター保留）、集金ON/OFF・金額復帰と会計の残り実機項目、LINE公式アカウント側のB/C応答・リッチメニュー接続（D1移行後、既存LINE変更なし）、総合性能/レイアウト、正式切替/本番。対戦表削除・復旧の再実機確認は不要。
+- 次は会員・本人出欠/権限の未確認項目（別LINEテスター保留）、集金ON/OFF・金額復帰と会計の残り実機項目、専用LINEの標準応答停止確認・役割別リッチメニュー接続（既存LINE変更なし）、総合性能/レイアウト、正式切替/本番。対戦表削除・復旧の再実機確認は不要。
 
 ## 懸念（No-Go／承認境界）
 - 未統合PR #42/#96/#100/#102、Issues #219/#227/#419/#514/#517保持。旧退役workflow再実行禁止。結果不明の書込は再実行しない。

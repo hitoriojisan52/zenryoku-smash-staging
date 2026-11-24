@@ -43,6 +43,7 @@ const receiptUiEdits=[
   ]
 ];
 const navigationUiEdits=[
+ ["bind();\nwindow.SMStageUX.run('読み込み中です…',boot)\n .then(()=>{if(!D1_STANDARD_PATH)return window.SMLiveAccess?.openFromCheckLink?.();})","async function openDirectD1Entry_(){\n if(location.pathname!=='/d1-app/liff/live.html'||location.hash!=='#attendance')return;\n history.replaceState(null,'',location.pathname);\n if(S.actor?.participationAvailable!==true||!['admin','duty','member'].includes(S.actor.role))return;\n await openMemberAttendance_();\n}\nbind();\nwindow.SMStageUX.run('読み込み中です…',boot)\n .then(()=>{if(D1_STANDARD_PATH)return openDirectD1Entry_();return window.SMLiveAccess?.openFromCheckLink?.();})"],
  [" S.actor=await call('/api/session');\n if(S.actor.collectionAvailable)notice.textContent=", " S.actor=await call('/api/session');\n setupRegistration_();\n if(S.actor.collectionAvailable)notice.textContent="],
   [
     " $('stageRegistrationOpen').addEventListener('click',()=>{location.href='registration.html';});",
