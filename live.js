@@ -464,12 +464,16 @@ async function bootD1Standard_(){
  for(const [id,value] of Object.entries({place:'場所：--',hours:'時間区分：--',count:'参加者：--',completedCount:'集金完了：--',income:'集金額：--',adjustmentDisplay:'当日補正：--',expenseDisplay:'支出：--',balance:'残金：--',adjustment:'',expense:''})){
   const e=$(id);if(!e)continue;if(e.tagName==='INPUT')e.value=value;else e.textContent=value;
  }
- const notice=document.createElement('p');notice.className='stage-system-message stage-system-message--neutral';notice.textContent='D1移行中：練習日程マスタ・メンバー権限管理（閲覧）が利用できます。集金・会計などは未接続です。';$('stageHomeMessageRegion').append(notice);
+ const notice=document.createElement('p');notice.className='stage-system-message stage-system-message--neutral';notice.textContent='D1移行中：利用可能な機能のみ操作できます。集金・会計などは未接続です。';$('stageHomeMessageRegion').append(notice);
  S.actor=await call('/api/session');
+ const admin=S.actor.role==='admin',participation=S.actor.participationAvailable===true,manager=['admin','duty'].includes(S.actor.role);
+ if(!participation&&!admin)throw Error('利用権限を確認できません');
+ if(participation)window.SMVisitor?.setup({api:call,actor:S.actor});
+ if(!manager){document.body.classList.add('visitor-member');$('visitorMemberHome').hidden=false;$('memberAttendanceStart').disabled=false;$('visitorMemberStart').disabled=false;return;}
  $('manageBtn').disabled=false;$('closeManage').disabled=false;
- for(const id of ['manageAdminSection','manageSchedules','visitorAdminMenu','manageAccess'])$(id).hidden=false;
- $('manageSchedules').disabled=false;
- window.SMLiveAccess?.setup({api:call,actor:S.actor});$('manageAccess').disabled=false;
+ for(const id of ['manageAdminSection','manageSchedules','visitorAdminMenu','manageAccess'])$(id).hidden=!admin;
+ if(admin){$('manageSchedules').disabled=false;window.SMLiveAccess?.setup({api:call,actor:S.actor});$('manageAccess').disabled=false;}
+ if(participation){for(const id of ['managePeople','visitorRegisterMenu','manageAttendance'])$(id).disabled=false;if(admin)$('visitorAdminMenu').disabled=false;}
 }
 function showHomeReadError_(e){
  const list=$('list');if(!list)return;
@@ -1426,7 +1430,7 @@ function renderVisitorPracticeOptions_(){
  $('visitorStatus').textContent=preferred?'':'受付中の練習日程がありません';
 }
 function openVisitorForm_(){
- gateEdit();close('manageDialog');
+ if(!D1_STANDARD_PATH)gateEdit();else if(!S.actor?.participationAvailable)throw Error('利用権限を確認できません');close('manageDialog');
  VIS.practices=[];VIS.draft=null;VIS.unknownResult=false;
  $('visitorMinePractice').replaceChildren(new Option('',''));
  $('visitorMinePractice').value='';$('visitorMinePractice').disabled=true;
@@ -1701,7 +1705,7 @@ async function loadParticipants_(isCurrent=()=>true){
   unique.add(p.participantId);
  }
  PM.practices=selectable;PM.practiceId=target;PM.people=target?answer.participants:[];
- PM.financeLocked=!target||answer.financeLocked;
+ PM.financeLocked=!target||answer.financeLocked||(D1_STANDARD_PATH&&answer.readOnly!==false);
  PM.matchLocked=!target||answer.matchLocked;PM.uncertain=false;
  participantDates_();$('participantPractice').value=PM.practiceId;
  renderParticipantManager_();
@@ -1782,7 +1786,7 @@ async function saveParticipantEdit_(event){
   }
   close('participantEditDialog');PM.editing=null;
   await loadParticipants_();
-  if(S.practiceId===data.practiceId)await reload(true);
+  if(!D1_STANDARD_PATH&&S.practiceId===data.practiceId)await reload(true);
   toast('参加者を修正しました');
  },'参加者情報を保存しています…');
 }
@@ -1810,7 +1814,7 @@ async function deleteParticipant_(){
    throw new Error('削除結果が不明です。更新してから確認してください');
   }
   PM.deleting=null;await loadParticipants_();
-  if(S.practiceId===p.practiceId)await reload(true);
+  if(!D1_STANDARD_PATH&&S.practiceId===p.practiceId)await reload(true);
   toast('参加者の回答を削除しました');
  },'参加者の回答を削除しています…');
 }

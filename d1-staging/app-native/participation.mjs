@@ -55,7 +55,7 @@ export async function readAttendanceMine({db,verifiedLineSubject:sub,body,now}={
  return {practiceId:p.practice_id,registered:!!a,attending:a?a.attending===1:true,memo:a?.remark||'',version:a?.version??null,reportedAt:a?.first_report??null,lastReportedAt:a?.last_report??null,locked:!!(p.match_locked||p.finance_locked||blocked||a?.blocked)};
  })});
 }
-export async function readParticipantList({db,verifiedLineSubject:sub,body}={}){
+export async function readParticipantList({db,verifiedLineSubject:sub,body,participationEnabled=false}={}){
  exact(body,['practiceId']);if(body.practiceId!==''&&!idOk(body.practiceId))fail('invalid_input');
  const m=await actor(db,sub,true);
  const selected="COALESCE(NULLIF(?,''),(SELECT practice_id FROM practices WHERE enabled=1 ORDER BY practice_date DESC,practice_id DESC LIMIT 1))";
@@ -66,7 +66,7 @@ export async function readParticipantList({db,verifiedLineSubject:sub,body}={}){
  const participants=rows(b[2]).map(a=>{checkAttendance(a);const visitor=a.category==='visitor',latest=[a.last_report,a.last_edit].filter(Boolean).sort().at(-1)||null;
  return {practiceId:a.practice_id,participantId:a.participant_id,name:a.current_name||a.display_name,nameKana:a.current_kana||a.name_kana,category:a.category,attending:a.attending===1,memo:a.remark,version:a.version,registeredBy:a.registered_by_member_id,registeredAt:visitor?a.visitor_registered:a.first_report,lastReportedAt:visitor?null:a.last_report,updatedAt:visitor?a.last_edit:latest,collectionCompleted:a.paid===1,lineUserId:visitor?null:subjectOk(a.line_id)?a.line_id:null};});
  participants.sort((a,b)=>categories.indexOf(a.category)-categories.indexOf(b.category)||(a.nameKana||a.name).localeCompare(b.nameKana||b.name,'ja')||a.name.localeCompare(b.name,'ja')||a.participantId.localeCompare(b.participantId));
- return done({practices:practices.map(dateRow),practiceId:id,...(p?{practice:dateRow(p)}:{}),participants,confirmedPracticeIds:practices.filter(p=>p.finance_status==='confirmed').map(p=>p.practice_id),matchLocked:!!p?.match_locked,financeLocked:!!p?.finance_locked,financeStatus:p?.finance_status||'',readOnly:true});
+ return done({practices:practices.map(dateRow),practiceId:id,...(p?{practice:dateRow(p)}:{}),participants,confirmedPracticeIds:practices.filter(p=>p.finance_status==='confirmed').map(p=>p.practice_id),matchLocked:!!p?.match_locked,financeLocked:!!p?.finance_locked,financeStatus:p?.finance_status||'',readOnly:!participationEnabled});
 }
 function receipt(a,m,target,op){
  if(!a||a.operation!=='attendance.submit'||a.actor_member_id!==m.member_id||a.target_id!==target)return null;
@@ -232,7 +232,7 @@ export async function changeVisitor({db,verifiedLineSubject:sub,body:b,auditHmac
  let status,version;
  if(request){
   const n=visitorFields(b);
-  check("NOT EXISTS(SELECT 1 FROM visitor_requests WHERE request_id=? OR participant_id=?) AND NOT EXISTS(SELECT 1 FROM attendances WHERE participant_id=?) AND NOT EXISTS(SELECT 1 FROM payments WHERE participant_id=?)",target,person,person,person);
+  check("NOT EXISTS(SELECT 1 FROM visitor_requests WHERE request_id=? OR participant_id=?) AND NOT EXISTS(SELECT 1 FROM attendances WHERE participant_id=?) AND NOT EXISTS(SELECT 1 FROM payments WHERE participant_id=?) AND NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation='visitor.request' AND (target_id=? OR json_extract(result_json,'$.response.participantId')=?))",target,person,person,person,target,person);
   add("INSERT INTO visitor_requests(request_id,practice_id,participant_id,name,name_kana,memo,requested_by_member_id,status,version,requested_at_raw,last_operation_id) VALUES(?,?,?,?,?,?,?,'pending',0,?,?)",target,id,person,n.name,n.kana,n.memo,m.member_id,at,b.operationId);one();
   status='pending';version=0;
  }else{
