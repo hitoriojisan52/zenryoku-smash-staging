@@ -88,14 +88,14 @@
  function financeReceipt(v,p){return v?.operationId===p.operationId&&v.practiceId===p.practiceId&&(!p.participantId||v.participantId===p.participantId);}
  function clearFinance(p){const current=financeJournal();if(current===null)return;if(JSON.stringify(current)!==JSON.stringify(p))throw unknown();localStorage.removeItem(financeKey);}
  async function financeRead(path,body){
-  await financeTail;const a=await actor(false);if(!a.collectionAvailable)throw error('集金管理の利用権限がありません。','forbidden',403);
+  await financeTail;const a=await actor(false);if(!a.collectionAvailable)throw error('集金管理はD1移行中、または利用権限がありません。','D1_UNSUPPORTED',403);
   const p=financeJournal();
   if(p){const x=await request('collection/lookup',{operationId:p.operationId,mode:p.path==='cash/save'?'cash.save':p.path,targetId:p.practiceId+(p.participantId?'|'+p.participantId:'')});if(x?.status!=='committed'||!financeReceipt(x.result,p))throw unknown();}
   const v=await request(path,body);if(!v||path==='overview'&&!Array.isArray(v.practices)||path==='cash/get'&&v.practiceId!==body.practiceId)throw unknown();if(p)clearFinance(p);return v;
  }
  function financeWrite(path,body){
   const run=financeTail.then(async()=>{
-   const a=await actor(false);if(!a.collectionAvailable)throw error('集金管理の利用権限がありません。','forbidden',403);
+   const a=await actor(false);if(!a.collectionAvailable)throw error('集金管理はD1移行中、または利用権限がありません。','D1_UNSUPPORTED',403);
    if(financeJournal())throw unknown();
    const p={path,operationId:body.operationId,practiceId:body.practiceId,...(['payment','category'].includes(path)?{participantId:body.participantId}:{})};
    if(!validOp(p.operationId)||!validId(p.practiceId)||p.participantId!==undefined&&(typeof p.participantId!=='string'||!/^[A-Za-z0-9_-]{3,100}$/.test(p.participantId)))throw error('入力を確認してください。','invalid_input',400);
