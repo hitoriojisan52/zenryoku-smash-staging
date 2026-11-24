@@ -48,7 +48,8 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
  assert.throws(()=>createReceiptGasStore({url:url+'?x=1',key}));
  assert.equal(sandbox.doGet().s,'{"ok":false}');assert.equal(sandbox.doPost({postData:{contents:'{}'}}).s,'{"ok":false}');assert.equal(driveCalls,0);
  assert.equal(sandbox.authorizeNativeReceiptStage(),'Receipt storage permission and folder verified');
- assert.equal((await store.probe()).ready,true);
+ values.delete('ZS_RECEIPT_KEY');assert.equal((await store.bootstrap()).ready,true);
+ assert.equal(values.get('ZS_RECEIPT_KEY'),key);assert.equal((await store.probe()).ready,true);
  const initial={fileName:'test.pdf',mimeType:'application/pdf',base64:Buffer.from('%PDF-1.4\nfictional').toString('base64')};
  const payload={marker:'b'.repeat(64),...await normalizeReceipt(initial),base64:initial.base64};
  const a=await store.create(payload);assert.equal(creates,1);

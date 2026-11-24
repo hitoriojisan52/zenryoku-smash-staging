@@ -72,7 +72,8 @@ export async function uploadReceipt({db,verifiedLineSubject:sub,body:b,now,audit
  const prior=await audit(db,b.operationId).first();
  if(prior){
   const c=checkClaim(prior,member,b,hash,terminalId);
-  return done(checkTerminal(await audit(db,terminalId).first(),c,member,b));
+  const replay=checkTerminal(await audit(db,terminalId).first(),c,member,b);
+  await batch(db,[auth(db,sub,member)]);return done(replay);
  }
  const r=await row(db,b.rowId).first();
  if(!allowedRow(r)||r.status!=='open'||r.version!==b.expectedVersion)fail('conflict');
@@ -87,7 +88,7 @@ export async function uploadReceipt({db,verifiedLineSubject:sub,body:b,now,audit
  const response={rowId:b.rowId,version:r.version+1,receiptAttached:true,replaced:!!r.receipt_file_id};
  // Recheck live session, role, exact row version and previous reference. Preserve
  // old file ID in immutable evidence. Never delete an external file on failure.
- await batch(db,[auth(db,sub,member),guard(db,"EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=? AND operation='receipt.claim' AND actor_member_id=? AND target_id=? AND result_json=?) AND NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=?)",b.operationId,member,b.rowId,JSON.stringify(claim),terminalId),
+ await batch(db,[auth(db,sub,member),guard(db,"EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=? AND operation='receipt.claim' AND actor_member_id=? AND target_id=? AND result_json=?) AND NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=? OR (operation='receipt.attach' AND json_extract(result_json,'$.fileId')=?))",b.operationId,member,b.rowId,JSON.stringify(claim),terminalId,f.fileId),
   writeAudit(db,terminalId,'receipt.attach',member,now,b.rowId,{claimId:b.operationId,requestHash:hash,meta,fileId:f.fileId,oldFileId:r.receipt_file_id,response}),guard(db,'changes()=1'),
   q(db,"UPDATE ledger_rows SET receipt_file_id=?,version=version+1 WHERE row_id=? AND kind IN ('practice','reimbursement') AND status='open' AND version=? AND receipt_file_id=?",f.fileId,b.rowId,r.version,r.receipt_file_id),guard(db,'changes()=1')],true);
  return done(response);

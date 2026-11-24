@@ -11,6 +11,7 @@
 - QR #556 PR CI6/6（db2535ad）、main 03014344にユーザー承認で統合。Pages 45393712825 成功。専用実配備 45393713363 のoffline-safety成功、実行mode enable-guest は配備後の空集合witness誤判定で失敗。既存日程・台帳の事前照合成功。
 
 ## 作業再開（#517）
+- 23:04本人OAuth認可成功（#517 comment 7133805901）。#560候補で既存clasp読取により専用GASの正確な配備版確認、暗号化したURL引継ぎ、署名鍵初期化、専用D1六trigger追加・保全witness、Worker限定有効化を実装。実配備/実ファイル確認は未実施。旧環境・47 GAS_ONLY・旧ACL・本番不変。
 - #563 ユーザー初回認可22:59 Code.gs:41。実Drive親子の同一2アカウントがowner/writer逆であり、完全ACL一致の誤判定を修正。親子の共有対象一致＋各role構成・別々のACL指紋固定、ファイルACL読取前後照合。PR CI3/3成功、main d87fcc37 統合、専用GAS更新結果はActions参照。旧共有・ファイル変更なし。初回認可再確認待ち。
 - #561 main b8d4dfe0、実Actions 45406054211 3/3成功。専用GAS新規作成/ソース照合/閉鎖状態の配備完了。#562 Drive v3 manifest有効化/同一専用GAS自動更新（main b4d90df9、実行結果はActions参照）。所有者OAuth認可、鍵初期化未確認。
 - #560 native UI接続候補：既存領収書ボタン/画像・PDFアプリ内previewをreceiptAvailableで制御、native ledger versionから添付、結果不明はIDだけブラウザjournalに保持し再POST禁止・更新でread-only照合、Drive IDはAPI非公開。旧UI原文不変。CI未確認。
