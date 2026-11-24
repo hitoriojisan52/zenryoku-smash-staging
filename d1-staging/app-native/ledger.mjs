@@ -1,7 +1,7 @@
 /** Native ledger. Current identity and D1 preimage guard are mandatory.
  * Reuses the existing schema; no Drive or schema changes. */
 import {ScheduleWriteError,appNativeNowJst,appNativeHashRequest,appNativeLookupOperation} from './schedule-add.mjs';
-import {ledgerColumns,ledgerSnapshotSql,ledgerOrder} from './participation-ledger.mjs';
+import {ledgerColumns,ledgerSnapshotSql} from './participation-ledger.mjs';
 const fail=c=>{throw new ScheduleWriteError(c);};
 const q=(db,s,...v)=>db.prepare(s).bind(...v);
 const guard=(db,s,...v)=>q(db,"SELECT CASE WHEN ("+s+") THEN 1 ELSE json_extract('LEDGER_GUARD_FAILED','$.ok') END AS authorized",...v);
@@ -105,7 +105,7 @@ export async function changeLedger({db,verifiedLineSubject:sub,body:b,now,auditH
  if(changed.length){
   const columns=['ledger_date','label','income_yen','expense_yen','balance_yen','confirmed_by','status','version','item','payee'],plan=JSON.stringify(changed.map(x=>({...Object.fromEntries(columns.map(k=>[k,x[k]])),row_id:x.row_id,before:old.find(y=>y.row_id===x.row_id).version})));
   if(new TextEncoder().encode(plan).length>512000)fail('conflict');
-  stmts.push(q(db,"UPDATE ledger_rows SET "+columns.map(k=>k+"=(SELECT json_extract(value,'$."+k+"') FROM json_each(?) WHERE json_extract(value,'$.row_id')=ledger_rows.row_id)").join(',')+" WHERE EXISTS(SELECT 1 FROM json_each(?) WHERE json_extract(value,'$.row_id')=ledger_rows.row_id AND json_extract(value,'$.before')=ledger_rows.version)",...columns.map(()=>plan),plan),guard(db,'changes()=?',changed.length));
+  stmts.push(q(db,"WITH changeset AS (SELECT value FROM json_each(?)) UPDATE ledger_rows SET "+columns.map(k=>k+"=(SELECT json_extract(value,'$."+k+"') FROM changeset WHERE json_extract(value,'$.row_id')=ledger_rows.row_id)").join(',')+" WHERE EXISTS(SELECT 1 FROM changeset WHERE json_extract(value,'$.row_id')=ledger_rows.row_id AND json_extract(value,'$.before')=ledger_rows.version)",plan),guard(db,'changes()=?',changed.length));
  }
  const response={operationId:b.operationId,rowId:b.rowId,action:b.action,version:target?.version??original.version+1};
  stmts.push(q(db,"INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,'ledger.change',?,?,?,?)",b.operationId,m.member_id,at,b.rowId,JSON.stringify({requestHash:hash,before:original||null,after:target||null,response})));one();

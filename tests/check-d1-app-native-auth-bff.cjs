@@ -722,6 +722,7 @@ const {DatabaseSync}=require('node:sqlite');
  assert.equal(cat.fee,400);assert.equal(cat.balance,exp.balance-400);
  const {collectionWitnessClauses}=require('../scripts/app-native-business-stage.cjs');
  assert.equal(sql.prepare('SELECT ('+collectionWitnessClauses().join('+')+') AS n').get().n,0);
+ {
  // Native ledger chronology and balance preservation, using the real
  // collection result and no additional synthetic deployment.
  const {readLedger,changeLedger,lookupLedger}=await import('../d1-staging/app-native/ledger.mjs');
@@ -757,6 +758,7 @@ const {DatabaseSync}=require('node:sqlite');
  assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM ledger_rows WHERE row_id=?').get(r2.rowId).n,0);
  await assert.rejects(()=>changeLedger({...ledgerCtx,body:{...r2,operationId:'OP-SYN-LEDGER-REUSE'}}),e=>e.code==='conflict');
  console.log('Native ledger month, add/edit/delete, confirmation order, reverse unlock and audit rollback PASS (SQLite only)');
+ }
  console.log('Native collection, payment CAS/rollback, adjustment, expense, cash snapshot and category PASS (SQLite only)');
  console.log('Native visitor lifecycle, owner/admin separation, paid absence and terminal rejection PASS (SQLite only)');
  console.log('Native participant paid category delta, paid-to-absent, deletion, audit rollback and confirmed balance guard PASS (SQLite only)');
