@@ -29,7 +29,7 @@ async function share(){const practiceId=getPracticeId();
  const r=await api('/api/match/share',{practiceId,operationId:crypto.randomUUID()});
  // Issued URL must match the configured public visitor page exactly.
  // Keep this allowlist in sync with SMA16.site on the GAS side.
- const destination=window.SMASH_CONFIG?.guestViewUrl;
+ const destination=window.SMD1Transport?location.origin+'/d1-app/guest.html':window.SMASH_CONFIG?.guestViewUrl;
  if(typeof r.url!=='string'||typeof destination!=='string')throw Error('閲覧ページの設定がありません');
  let publicUrl,expected;
  try{publicUrl=new URL(r.url);expected=new URL(destination);}catch(_){throw Error('共有リンクの形式が不正です');}
