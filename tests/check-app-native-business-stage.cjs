@@ -13,6 +13,9 @@ const d=require('../scripts/app-native-business-stage.cjs');
  const dispatch={GITHUB_REPOSITORY:'hitoriojisan52/zenryoku-smash-staging',GITHUB_REF:'refs/heads/main',
   GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_RUN_ATTEMPT:'1'};
  d.manual(dispatch,'update-auth');assert.throws(()=>d.manual(dispatch,'deploy'));assert.throws(()=>d.manual({...dispatch,GITHUB_RUN_ATTEMPT:'2'},'update-auth'));
+ const push={...dispatch,GITHUB_EVENT_NAME:'push'};
+ d.manual(push,'update-auth');for(const mode of ['inspect','deploy','recover'])assert.throws(()=>d.manual(push,mode));
+ for(const rejected of [{GITHUB_EVENT_NAME:'pull_request'},{GITHUB_REF:'refs/heads/test'},{GITHUB_RUN_ATTEMPT:'2'},{GITHUB_REPOSITORY:'other/repo'}])assert.throws(()=>d.manual({...push,...rejected},'update-auth'));
  const db=new DatabaseSync(':memory:');db.exec('PRAGMA foreign_keys=ON');db.exec(d.schemaText());
  const expected=d.expectedSchema();
  for(const type of ['table','trigger']){
@@ -59,10 +62,12 @@ const d=require('../scripts/app-native-business-stage.cjs');
   assert.equal(o.method,'GET');assert.equal(o.redirect,'manual');assert.ok(!o.headers.authorization&&!o.headers.cookie);
   if(u.endsWith('/d1-app/'))return new Response('<html>LINEでログイン /d1-app/v1/auth/session</html>',{headers:{'content-type':'text/html'}});
   if(u.endsWith('/auth/session')){assert.equal(o.headers['x-zs-request'],'1');return Response.json({ok:false,error:'unauthorized'},{status:401});}
-  assert.ok(u.endsWith('/schedule/list'));return Response.json({ok:false,error:'not_found'},{status:404});
+  assert.ok(['/schedule/list','/d1-app/setup/','/setup/status'].some(p=>u.endsWith(p)));return Response.json({ok:false,error:'not_found'},{status:404});
  };
- const witness=await d.inspectPublicAuth(c,witnessFetch);assert.equal(witness.ok,true);assert.equal(witness.callbackRevision,false);
- const revised=await d.inspectPublicAuth(c,async(u,o)=>u.endsWith('/d1-app/')?new Response('<meta name="zs-auth-revision" content="callback-v2">LINEでログイン /d1-app/v1/auth/session',{headers:{'content-type':'text/html'}}):witnessFetch(u,o));assert.equal(revised.callbackRevision,true);
+ const witness=await d.inspectPublicAuth(c,witnessFetch);assert.equal(witness.ok,true);assert.equal(witness.callbackRevision,false);assert.equal(witness.setupClosed,true);
+ const openSetup=await d.inspectPublicAuth(c,async(u,o)=>u.endsWith('/setup/status')?Response.json({ok:true}):witnessFetch(u,o));assert.equal(openSetup.ok,false);assert.equal(openSetup.setupClosed,false);
+ const revised=await d.inspectPublicAuth(c,async(u,o)=>u.endsWith('/d1-app/')?new Response('<meta name="zs-auth-revision" content="callback-v2">LINEでログイン /d1-app/v1/auth/session',{headers:{'content-type':'text/html'}}):witnessFetch(u,o));assert.equal(revised.callbackRevision,true);assert.equal(revised.identityPreparation,false);
+ const prepared=await d.inspectPublicAuth(c,async(u,o)=>u.endsWith('/d1-app/')?new Response('<meta name="zs-setup-preparation" content="identity-v1">LINEでログイン /d1-app/v1/auth/session',{headers:{'content-type':'text/html'}}):witnessFetch(u,o));assert.equal(prepared.identityPreparation,true);
  const failed=await d.inspectPublicAuth(c,async(u,o)=>u.endsWith('/d1-app/')?Response.json({ok:false,error:'unavailable'},{status:503}):witnessFetch(u,o));
  assert.equal(failed.ok,false);assert.equal(failed.pageHttp,503);assert.equal(failed.pageState,'unavailable');
  const configFailed=await d.inspectPublicAuth(c,async(u,o)=>u.endsWith('/auth/session')?Response.json({ok:false,error:'unavailable'},{status:503}):witnessFetch(u,o));
@@ -75,6 +80,7 @@ const d=require('../scripts/app-native-business-stage.cjs');
  const h=await handleBusinessStage(req('/d1-app/v1/health'),e);
  assert.equal(h.status,200);assert.equal((await h.json()).businessEnabled,false);
  assert.equal((await handleBusinessStage(req('/d1-app/v1/schedule/add'),e)).status,404);
+ for(const p of ['/d1-app/setup/','/d1-app/v1/setup/status','/d1-app/v1/setup/admin','/d1-app/v1/setup/opening','/d1-app/v1/setup/lookup'])assert.equal((await handleBusinessStage(req(p),{...e,APP_NATIVE_SETUP_ENABLED:'true'})).status,404);
  assert.equal((await handleBusinessStage(req('/d1-app/v1/health'),{...e,APP_NATIVE_BUSINESS_ENABLED:'true'})).status,503);
  assert.equal((await handleBusinessStage(req('/d1-app/v1/health'),{...e,APP_NATIVE_DB:{}})).status,503);
  db.exec('DELETE FROM zs_app_business_stage_guard');

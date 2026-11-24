@@ -7,6 +7,9 @@ import {readAppNativeScheduleList} from './schedule-read.mjs';
 import {addAppNativeSchedule,lookupAppNativeScheduleAdd} from './schedule-add.mjs';
 import {confirmAppNativeSchedule,lookupAppNativeScheduleConfirm} from './schedule-confirm.mjs';
 
+import {setupEnabled,readSetupStatus,writeSetup,lookupSetup} from './setup-session.mjs';
+import {renderSetupPage} from './setup-screen.mjs';
+
 const P='/d1-app/v1/', CB=P+'auth/callback';
 const B='__Host-zs_app_browser', S='__Host-zs_app_session';
 const TOKEN=/^[A-Za-z0-9_-]{43}$/, SUB=/^U[a-f0-9]{32}$/i;
@@ -226,7 +229,8 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,clock=()=>new 
    requireApi(req,c);
    const s=await session(req,c,clock,false);
    const m=await one(c,'SELECT active,is_admin FROM members WHERE line_user_id=?',s.sub);
-   return json(200,{ok:true,data:{authenticated:true,active:m?.active===1,admin:m?.active===1&&m?.is_admin===1,csrfToken:s.csrf,expiresAt:s.expiresAt}});
+   return json(200,{ok:true,data:{authenticated:true,active:m?.active===1,admin:m?.active===1&&m?.is_admin===1,csrfToken:s.csrf,expiresAt:s.expiresAt,
+    ...(env.ZS_APP_STAGE_AUTH_ONLY==='true'&&m==null?{bootstrapFingerprint:await digest(s.sub)}:{})}});
   }
   if(path===P+'auth/logout'&&req.method==='POST'){
    requireApi(req,c,true);
@@ -237,6 +241,30 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,clock=()=>new 
    const h=new Headers({...safe,'content-type':'application/json; charset=utf-8'});
    h.append('set-cookie',clear(S));h.append('set-cookie',clear(B));
    return new Response(JSON.stringify({ok:true}),{status:200,headers:h});
+  }
+  if([P+'setup/status',P+'setup/admin',P+'setup/opening',P+'setup/lookup'].includes(path)){
+   if(!setupEnabled(env)||env.ZS_APP_STAGE_AUTH_ONLY==='true')deny(404,'not_found');
+   const reading=path===P+'setup/status';
+   if(req.method!==(reading?'GET':'POST'))deny(405,'method_not_allowed');
+   requireApi(req,c,!reading);
+   const s=await session(req,c,clock,true);
+   const args={db:sessionBoundDb(c,s,clock),env,request:req,subject:s.sub};
+   if(reading){
+    const first=await readSetupStatus(args);await session(req,c,clock,true);
+    const second=await readSetupStatus(args);
+    if(first.state!==second.state||first.generation!==second.generation)deny(409,'conflict');
+    return json(200,{ok:true,data:second});
+   }
+   const body=await readBody(req);
+   if(path===P+'setup/lookup'){
+    const first=await lookupSetup({...args,body});await session(req,c,clock,true);
+    const second=await lookupSetup({...args,body});
+    if(JSON.stringify(first)!==JSON.stringify(second))deny(409,'conflict');
+    return json(200,{ok:true,data:second});
+   }
+   const result=await writeSetup({...args,body,action:path.endsWith('/admin')?'admin':'opening'});
+   try{await session(req,c,clock,true);}catch{deny(503,'result_unknown');}
+   return json(result.status,{ok:true,data:result.body});
   }
   const action=routes.get(path);
   if(!action)deny(404,'not_found');
@@ -295,12 +323,21 @@ export async function handleAppNativeWorker(req,env,options={}){
   const html='<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>LINE本人認証エラー</title><body><main><h1>全力☆スマッシュ</h1><p role="alert">'+message+'</p><p>確認コード：'+safeCode+'</p><p>前のURLは再利用せず、認証画面から新しくログインしてください。</p><p><a href="/d1-app/">認証画面へ戻る</a></p></main></body></html>';
   return new Response(html,{status:result.status,headers:{...safe,'content-type':'text/html; charset=utf-8'}});
  }
+ if(url.pathname==='/d1-app/setup/'){
+  try{
+   config(env,req);
+   if(!setupEnabled(env)||env.ZS_APP_STAGE_AUTH_ONLY==='true'||req.method!=='GET'||url.search)deny(404,'not_found');
+   const nonce=random();
+   return new Response(renderSetupPage(nonce),{headers:{...safe,'content-type':'text/html; charset=utf-8',
+    'content-security-policy':"default-src 'none'; script-src 'nonce-"+nonce+"'; style-src 'nonce-"+nonce+"'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"}});
+  }catch{return json(404,{ok:false,error:'not_found'});}
+ }
  if(url.pathname!=='/d1-app/')return handleAppNativeBff(req,env,options);
  try{
   config(env,req);
   if(req.method!=='GET'||url.search)deny(404,'not_found');
   const nonce=random();
-  const html='<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="zs-auth-revision" content="callback-v2"><title>全力☆スマッシュ LINE認証確認</title><style nonce="'+nonce+'">body{font-family:system-ui,sans-serif;margin:0;background:#f5f7fb;color:#182334}main{max-width:480px;margin:24px auto;padding:18px;background:white;border-radius:12px}h1{font-size:20px}p{line-height:1.6}a,button{margin-top:8px;display:block;width:100%;box-sizing:border-box;padding:12px;border:0;border-radius:6px;background:#1767c4;color:white;text-align:center;text-decoration:none;font-size:16px}button[hidden],a[hidden]{display:none}#status{padding:12px;border-radius:6px;background:#eef4ff;border:1px solid #9dbdf0}#status.ok{background:#e8f7eb;border-color:#8ac698}#status.error{background:#feecec;border-color:#dc8686}#status.warning{background:#fff4d7;border-color:#e4bf67}.spinner{display:inline-block;width:12px;height:12px;border:2px solid #a8c4ec;border-top-color:#1767c4;border-radius:50%;animation:spin 1s linear infinite;margin-right:6px}@keyframes spin{to{transform:rotate(360deg)}}</style></head><body><main><h1>全力☆スマッシュ</h1><p>LINE本人認証の確認</p><p id="status" role="status"><span class="spinner"></span>認証状態を確認しています…</p><a id="login" href="/d1-app/v1/auth/start" hidden>LINEでログイン</a><a id="browserLogin" href="/d1-app/v1/auth/start?mode=browser" hidden>自動ログインできない場合（ブラウザ認証）</a><button id="logout" hidden>ログアウト</button><p>この画面では管理者登録・残高登録・既存システムの変更は行いません。</p></main><script nonce="'+nonce+'">const statusBox=document.getElementById("status"),login=document.getElementById("login"),browserLogin=document.getElementById("browserLogin"),logout=document.getElementById("logout");let csrf="";function show(t,m){statusBox.className=t;statusBox.textContent=m;}async function check(){try{const r=await fetch("/d1-app/v1/auth/session",{headers:{"x-zs-request":"1"},credentials:"same-origin",cache:"no-store",signal:AbortSignal.timeout(15000)});if(r.status===401){show("warning","LINEでログインしてください。");login.hidden=false;browserLogin.hidden=false;return;}if(!r.ok)throw Error();const j=await r.json();if(!j.ok||!j.data.authenticated)throw Error();csrf=j.data.csrfToken;show("ok",j.data.active?"LINE本人認証・会員確認が完了しました。":"LINE本人認証が完了しました。会員登録は行っていません。");logout.hidden=false;}catch{show("error","認証状態を確認できませんでした。画面を再読込してください。");}}logout.addEventListener("click",async()=>{logout.disabled=true;try{const r=await fetch("/d1-app/v1/auth/logout",{method:"POST",credentials:"same-origin",headers:{"x-zs-request":"1","x-csrf-token":csrf},signal:AbortSignal.timeout(15000)});if(!r.ok)throw Error();csrf="";location.reload();}catch{show("error","ログアウト結果を確認できません。画面を再読込してください。");logout.disabled=false;}});check();</script></body></html>';
+  const html='<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="zs-auth-revision" content="callback-v2"><meta name="zs-setup-preparation" content="identity-v1"><title>全力☆スマッシュ LINE認証確認</title><style nonce="'+nonce+'">body{font-family:system-ui,sans-serif;margin:0;background:#f5f7fb;color:#182334}main{max-width:480px;margin:24px auto;padding:18px;background:white;border-radius:12px}h1{font-size:20px}p{line-height:1.6}a,button{margin-top:8px;display:block;width:100%;box-sizing:border-box;padding:12px;border:0;border-radius:6px;background:#1767c4;color:white;text-align:center;text-decoration:none;font-size:16px}[hidden]{display:none!important}#fingerprint{width:100%;box-sizing:border-box;padding:8px;font-size:14px}#status{padding:12px;border-radius:6px;background:#eef4ff;border:1px solid #9dbdf0}#status.ok{background:#e8f7eb;border-color:#8ac698}#status.error{background:#feecec;border-color:#dc8686}#status.warning{background:#fff4d7;border-color:#e4bf67}.spinner{display:inline-block;width:12px;height:12px;border:2px solid #a8c4ec;border-top-color:#1767c4;border-radius:50%;animation:spin 1s linear infinite;margin-right:6px}@keyframes spin{to{transform:rotate(360deg)}}</style></head><body><main><h1>全力☆スマッシュ</h1><p>LINE本人認証の確認</p><p id="status" role="status"><span class="spinner"></span>認証状態を確認しています…</p><a id="login" href="/d1-app/v1/auth/start" hidden>LINEでログイン</a><a id="browserLogin" href="/d1-app/v1/auth/start?mode=browser" hidden>自動ログインできない場合（ブラウザ認証）</a><section id="bootstrapIdentity" hidden><p>初期管理者登録準備用の本人識別コード（LINE IDそのものではありません）。登録を行う場合のみ、指定のGitHub Secretに設定してください。</p><input id="fingerprint" readonly aria-label="初期設定用本人識別コード"><button id="copyFingerprint">識別コードをコピー</button></section><button id="logout" hidden>ログアウト</button><p>この画面では管理者登録・残高登録・既存システムの変更は行いません。</p></main><script nonce="'+nonce+'">const statusBox=document.getElementById("status"),login=document.getElementById("login"),browserLogin=document.getElementById("browserLogin"),logout=document.getElementById("logout");let csrf="";function show(t,m){statusBox.className=t;statusBox.textContent=m;}async function check(){try{const r=await fetch("/d1-app/v1/auth/session",{headers:{"x-zs-request":"1"},credentials:"same-origin",cache:"no-store",signal:AbortSignal.timeout(15000)});if(r.status===401){show("warning","LINEでログインしてください。");login.hidden=false;browserLogin.hidden=false;return;}if(!r.ok)throw Error();const j=await r.json();if(!j.ok||!j.data.authenticated)throw Error();csrf=j.data.csrfToken;show("ok",j.data.active?"LINE本人認証・会員確認が完了しました。":"LINE本人認証が完了しました。会員登録は行っていません。");logout.hidden=false;if(/^[a-f0-9]{64}$/.test(j.data.bootstrapFingerprint||"")){document.getElementById("fingerprint").value=j.data.bootstrapFingerprint;document.getElementById("bootstrapIdentity").hidden=false;}}catch{show("error","認証状態を確認できませんでした。画面を再読込してください。");}}document.getElementById("copyFingerprint").addEventListener("click",async()=>{const f=document.getElementById("fingerprint");try{await navigator.clipboard.writeText(f.value);}catch{f.focus();f.select();}});logout.addEventListener("click",async()=>{logout.disabled=true;try{const r=await fetch("/d1-app/v1/auth/logout",{method:"POST",credentials:"same-origin",headers:{"x-zs-request":"1","x-csrf-token":csrf},signal:AbortSignal.timeout(15000)});if(!r.ok)throw Error();csrf="";location.reload();}catch{show("error","ログアウト結果を確認できません。画面を再読込してください。");logout.disabled=false;}});check();</script></body></html>';
   return new Response(html,{headers:{...safe,'content-type':'text/html; charset=utf-8',
    'content-security-policy':"default-src 'none'; script-src 'nonce-"+nonce+"'; style-src 'nonce-"+nonce+"'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"}});
  }catch{return json(503,{ok:false,error:'unavailable'});}

@@ -197,3 +197,7 @@ export async function handlePhase39Setup(request, env, options={}) {
     return json(409,{error:'write_conflict_or_unavailable',resultUnknown:true});
   }
 }
+
+// Server-only reuse: caller must derive subject from an authenticated session,
+// enforce same-origin/CSRF and bind live-session guard to the native transaction.
+export {allowBootstrap,setupAdmin,setupOpening};
