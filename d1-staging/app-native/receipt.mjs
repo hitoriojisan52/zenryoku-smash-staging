@@ -47,7 +47,7 @@ function checkClaim(c,member,b,hash,terminal){
 }
 function checkTerminal(a,c,member,b){
  if(!a||a.operation!=='receipt.attach'||a.actor_member_id!==member||a.target_id!==b.rowId)fail('result_unknown');
- const v=json(a);if(v.claimId!==b.operationId||v.requestHash!==c.requestHash||!fileId(v.fileId)||!sameMeta(v.meta,c.meta)||v.response?.rowId!==b.rowId||v.response.version!==b.expectedVersion+1||v.response.receiptAttached!==true)fail('result_unknown');
+ const v=json(a);if(v.claimId!==b.operationId||v.requestHash!==c.requestHash||!fileId(v.fileId)||!sameMeta(v.meta,c.meta)||v.response?.rowId!==b.rowId||v.response.version!==b.expectedVersion+1||v.response.receiptAttached!==true||v.oldFileId!==c.oldFileId||v.response.replaced!==!!c.oldFileId)fail('result_unknown');
  return v.response;
 }
 async function verifyFile(store,claim,fid){
@@ -57,7 +57,7 @@ async function verifyFile(store,claim,fid){
  return f;
 }
 // Durable audit protection must be installed before any external request.
-const receiptGuardNames=['tr_native_receipt_audit_update','tr_native_receipt_audit_delete','tr_native_receipt_pending_update','tr_native_receipt_pending_delete'];
+const receiptGuardNames=['tr_native_receipt_audit_update','tr_native_receipt_audit_delete','tr_native_receipt_pending_update','tr_native_receipt_pending_delete','tr_native_receipt_ledger_delete_update','tr_native_receipt_ledger_delete_delete'];
 const schemaGuard="(SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND name IN ("+receiptGuardNames.map(x=>"'"+x+"'").join(',')+"))="+receiptGuardNames.length;
 async function requireReceiptGuards(db){
  const x=await q(db,'SELECT ('+schemaGuard+') AS ok').first();
@@ -105,3 +105,48 @@ export async function readReceipt({db,verifiedLineSubject:sub,body:b,store}={}){
  await batch(db,[auth(db,sub,member),guard(db,"EXISTS(SELECT 1 FROM ledger_rows WHERE row_id=? AND receipt_file_id=?)",b.rowId,r.receipt_file_id)]);
  return done({rowId:b.rowId,fileName:c.meta.fileName,mimeType:c.meta.mimeType,base64:f.base64});
 }
+
+ // Stable row IDs survive in immutable operation audit even after a physical
+ // ledger deletion. All historical file references must form one linear chain.
+ export const receiptCustodySql="SELECT json_group_array(json_object('operation_id',operation_id,'operation',operation,'actor_member_id',actor_member_id,'target_id',target_id,'result_json',result_json,'timestamp_raw',timestamp_raw)) AS payload FROM (SELECT operation_id,operation,actor_member_id,target_id,result_json,timestamp_raw FROM operation_audit WHERE target_id=? AND operation IN ('receipt.claim','receipt.attach') ORDER BY operation_id)";
+ export async function verifyReceiptCustody(db,ledger,{store,auditHmacKey,external=false}={}){
+  const raw=(await q(db,receiptCustodySql,ledger.row_id).first())?.payload;
+  if(typeof raw!=='string'||raw.length>256000)fail('conflict');
+  let all;try{all=JSON.parse(raw);}catch{fail('conflict');}
+  if(!Array.isArray(all)||all.length>200)fail('conflict');
+  if(!all.length){if(ledger.receipt_file_id)fail('conflict');return {raw,files:[]};}
+  await requireReceiptGuards(db);
+  const claims=all.filter(x=>x.operation==='receipt.claim'),terminals=all.filter(x=>x.operation==='receipt.attach');
+  if(!claims.length||claims.length!==terminals.length||!allowedRow(ledger))fail('conflict');
+  const matched=[];
+  for(const claim of claims){
+   const c=json(claim);
+   if(!op(claim.operation_id)||!id(claim.actor_member_id)||claim.target_id!==ledger.row_id||!version(c.version)||!hex(c.requestHash)||!hex(c.marker)||c.terminalId!=='RA-'+c.marker||!c.meta||typeof c.meta.fileName!=='string'||!Object.hasOwn(extensions,c.meta.mimeType)||!Number.isSafeInteger(c.meta.size)||c.meta.size<5||c.meta.size>1500000||!hex(c.meta.sha256)||!(c.oldFileId===''||fileId(c.oldFileId)))fail('conflict');
+   if(await appNativeHashRequest(auditHmacKey,['receipt.claim',claim.actor_member_id,ledger.row_id,c.version,c.meta])!==c.requestHash||await appNativeHashRequest(auditHmacKey,['receipt.drive',claim.operation_id,c.requestHash])!==c.marker)fail('conflict');
+   const terminalsFor=terminals.filter(x=>x.operation_id===c.terminalId);if(terminalsFor.length!==1)fail('conflict');
+   const a=terminalsFor[0],v=json(a);
+   checkTerminal(a,c,claim.actor_member_id,{operationId:claim.operation_id,rowId:ledger.row_id,expectedVersion:c.version});
+   if(v.fileId===c.oldFileId||a.timestamp_raw<claim.timestamp_raw)fail('conflict');
+   matched.push({claim,c,a,v});
+  }
+  matched.sort((a,b)=>a.c.version-b.c.version);
+  const seen=new Set();let previous='',versionBefore=-1;
+  for(const {c,v} of matched){
+   if(c.version<=versionBefore||c.oldFileId!==previous||seen.has(v.fileId)||c.version+1>ledger.version)fail('conflict');
+   seen.add(v.fileId);previous=v.fileId;versionBefore=c.version;
+   if(external){if(!store?.read)fail('conflict');await verifyFile(store,c,v.fileId);}
+  }
+  if(previous!==ledger.receipt_file_id||seen.size!==terminals.length)fail('conflict');
+  return {raw,files:matched.map(({claim,c,a,v})=>({claimId:claim.operation_id,terminalId:a.operation_id,fileId:v.fileId,oldFileId:c.oldFileId,sha256:c.meta.sha256,mimeType:c.meta.mimeType,size:c.meta.size,version:c.version+1}))};
+ }
+ export async function lookupReceipt({db,verifiedLineSubject:sub,body:b}={}){
+  exact(b,['operationId','rowId','expectedVersion']);if(!op(b.operationId)||!id(b.rowId)||!version(b.expectedVersion))fail('invalid_input');
+  const member=await actor(db,sub);await requireReceiptGuards(db);
+  const c=await audit(db,b.operationId).first();
+  if(!c||c.operation!=='receipt.claim'||c.actor_member_id!==member||c.target_id!==b.rowId)return done({status:'unknown'});
+  const v=json(c);if(v.version!==b.expectedVersion||!hex(v.marker)||v.terminalId!=='RA-'+v.marker)return done({status:'unknown'});
+  const a=await audit(db,v.terminalId).first();if(!a)return done({status:'unknown'});
+  const result=checkTerminal(a,v,member,b);
+  await batch(db,[auth(db,sub,member)]);
+  return done({status:'committed',result});
+ }

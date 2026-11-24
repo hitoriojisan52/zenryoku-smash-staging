@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),{DatabaseSync}=require('node:sqlite');
 (async()=>{
- const {uploadReceipt,readReceipt,normalizeReceipt}=await import('../d1-staging/app-native/receipt.mjs');
+ const {uploadReceipt,readReceipt,normalizeReceipt,verifyReceiptCustody,lookupReceipt}=await import('../d1-staging/app-native/receipt.mjs');
  const s=new DatabaseSync(':memory:');
  s.exec('PRAGMA foreign_keys=ON');
  for(const p of ['d1-staging/migrations/0002_business_skeleton.sql','d1-staging/phase38/app-native-candidate.sql','d1-staging/phase39/initialization-guards-candidate.sql'])s.exec(fs.readFileSync(path.join(__dirname,'..',p),'utf8'));
@@ -32,6 +32,9 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
  assert.equal((await upl(second)).data.replaced,true);assert.equal(files.size,2);
  assert.equal(s.prepare("SELECT COUNT(*) n FROM operation_audit WHERE operation='receipt.attach'").get().n,2);
  assert.ok([...files.keys()].includes(after.receipt_file_id));
+ const custody=await verifyReceiptCustody(db,row(b.rowId),{...args,external:true});assert.equal(custody.files.length,2);assert.equal(custody.files[1].oldFileId,after.receipt_file_id);
+ assert.equal((await lookupReceipt({...args,body:{operationId:second.operationId,rowId:b.rowId,expectedVersion:2}})).data.status,'committed');
+ wrong=true;await assert.rejects(()=>verifyReceiptCustody(db,row(b.rowId),{...args,external:true}));wrong=false;
  // Successful external write + lost response must neither re-upload nor attach.
  const other={...b,rowId:'R-SYN-00000002',operationId:'OP-RECEIPT-SYN-03'};
  lose=true;await assert.rejects(()=>upl(other));lose=false;
@@ -40,6 +43,17 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
  // Unknown external results block every direct and indirect ledger mutation.
  for(const statement of ["UPDATE ledger_rows SET status='confirmed' WHERE row_id='R-SYN-00000002'","UPDATE ledger_rows SET version=version+1 WHERE row_id='R-SYN-00000002'","DELETE FROM ledger_rows WHERE row_id='R-SYN-00000002'","DELETE FROM operation_audit WHERE operation_id='OP-RECEIPT-SYN-03'","UPDATE operation_audit SET result_json='{}' WHERE operation='receipt.attach'"])assert.throws(()=>s.exec(statement),/RECEIPT_/);
  assert.equal(s.prepare("SELECT COUNT(*) n FROM operation_audit WHERE operation='receipt.claim'").get().n,3);
+ await assert.rejects(()=>verifyReceiptCustody(db,row(other.rowId),{...args,external:true}));
+ assert.equal((await lookupReceipt({...args,body:{operationId:other.operationId,rowId:other.rowId,expectedVersion:1}})).data.status,'unknown');
+ const {changeLedger}=await import('../d1-staging/app-native/ledger.mjs');
+ const del={operationId:'OP-RECEIPT-DEL001',action:'delete',rowId:b.rowId,expectedVersion:3};
+ wrong=true;await assert.rejects(()=>changeLedger({...args,body:del}));wrong=false;
+ // Pending later balance blocks a preceding deletion: resolve neither by force nor retry.
+ await assert.rejects(()=>changeLedger({...args,body:del}));assert.equal(row(b.rowId).receipt_file_id,custody.files[1].fileId);
+ const edit={operationId:'OP-RECEIPT-EDIT01',action:'edit',rowId:b.rowId,expectedVersion:3,kind:'reimbursement',date:'2026-11-24',item:'架空修正',payee:'架空',amount:100};
+ await changeLedger({...args,body:edit});assert.equal(row(b.rowId).receipt_file_id,custody.files[1].fileId);assert.equal(row(b.rowId).version,4);
+ const confirm={operationId:'OP-RECEIPT-CFM001',action:'confirm',rowId:b.rowId,expectedVersion:4};await changeLedger({...args,body:confirm});assert.equal(row(b.rowId).status,'confirmed');
+ await changeLedger({...args,body:{operationId:'OP-RECEIPT-UNL001',action:'unlock',rowId:b.rowId,expectedVersion:5}});assert.equal(row(b.rowId).status,'open');
  const stored=s.prepare("SELECT result_json FROM operation_audit WHERE operation LIKE 'receipt.%'").all();
  assert.ok(stored.every(x=>!x.result_json.includes(b.base64)));
  assert.equal((await normalizeReceipt(b)).size,18);
