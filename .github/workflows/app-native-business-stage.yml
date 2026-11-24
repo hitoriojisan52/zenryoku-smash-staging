@@ -15,11 +15,11 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'update-auth: code only on dedicated stage; inspect: read only'
+        description: 'update-auth: auth code only; inspect: read only; enable-setup: approved one-time transition'
         required: true
         type: choice
         default: inspect
-        options: [inspect, update-auth]
+        options: [inspect, update-auth, enable-setup]
 permissions:
   contents: read
 concurrency:
@@ -56,6 +56,7 @@ jobs:
       ZS_APP_STAGE_D1_TOKEN: ${{ secrets.ZS_APP_STAGE_D1_TOKEN }}
       ZS_APP_STAGE_LINE_SECRET: ${{ secrets.ZS_APP_STAGE_LINE_SECRET }}
       ZS_APP_STAGE_KEY_SEED: ${{ secrets.ZS_APP_STAGE_KEY_SEED }}
+      ZS_APP_STAGE_SETUP_APPROVAL: ${{ secrets.ZS_APP_STAGE_SETUP_APPROVAL }}
       ZS_APP_STAGE_MODE: ${{ github.event_name == 'push' && 'update-auth' || inputs.mode }}
     steps:
       - uses: actions/checkout@v4

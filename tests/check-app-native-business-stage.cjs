@@ -12,9 +12,9 @@ const d=require('../scripts/app-native-business-stage.cjs');
  assert.throws(()=>d.manual({},'deploy'),/MANUAL_MAIN_ONLY/);
  const dispatch={GITHUB_REPOSITORY:'hitoriojisan52/zenryoku-smash-staging',GITHUB_REF:'refs/heads/main',
   GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_RUN_ATTEMPT:'1'};
- d.manual(dispatch,'update-auth');assert.throws(()=>d.manual(dispatch,'deploy'));assert.throws(()=>d.manual({...dispatch,GITHUB_RUN_ATTEMPT:'2'},'update-auth'));
+ d.manual(dispatch,'update-auth');d.manual(dispatch,'enable-setup');assert.throws(()=>d.manual(dispatch,'deploy'));assert.throws(()=>d.manual({...dispatch,GITHUB_RUN_ATTEMPT:'2'},'update-auth'));
  const push={...dispatch,GITHUB_EVENT_NAME:'push'};
- d.manual(push,'update-auth');for(const mode of ['inspect','deploy','recover'])assert.throws(()=>d.manual(push,mode));
+ d.manual(push,'update-auth');for(const mode of ['inspect','deploy','recover','enable-setup'])assert.throws(()=>d.manual(push,mode));
  for(const rejected of [{GITHUB_EVENT_NAME:'pull_request'},{GITHUB_REF:'refs/heads/test'},{GITHUB_RUN_ATTEMPT:'2'},{GITHUB_REPOSITORY:'other/repo'}])assert.throws(()=>d.manual({...push,...rejected},'update-auth'));
  const db=new DatabaseSync(':memory:');db.exec('PRAGMA foreign_keys=ON');db.exec(d.schemaText());
  const expected=d.expectedSchema();
@@ -25,12 +25,18 @@ const d=require('../scripts/app-native-business-stage.cjs');
  assert.equal(expected.tables.length,26);
  for(const t of expected.tables.filter(n=>n!=='zs_app_business_stage_guard'))
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM '+t).get().n,0);
+ const approval=d.parseSetupApproval('a'.repeat(64)+':'+('0123456789abcdef'.repeat(4)));
+ assert.throws(()=>d.parseSetupApproval(''));assert.throws(()=>d.parseSetupApproval('a'.repeat(64)+':'+('b'.repeat(64))));
  const meta=d.metadata(c);
  assert.equal(meta.bindings.find(x=>x.name==='APP_NATIVE_BUSINESS_ENABLED').text,'false');
  assert.notEqual(meta.bindings.find(x=>x.name==='APP_NATIVE_AUTH_KEY_HEX').text,meta.bindings.find(x=>x.name==='APP_NATIVE_AUDIT_HMAC_KEY').text);
  const settings={bindings:meta.bindings.map(x=>x.type==='secret_text'?{name:x.name,type:x.type}:x)};
  const secrets=settings.bindings.filter(x=>x.type==='secret_text');
  d.assertBindings(c,{settings,secrets});
+ const setupSettings={bindings:settings.bindings.concat(d.setupBindings(approval).map(x=>x.type==='secret_text'?{name:x.name,type:x.type}:x))};
+ const setupSecrets=setupSettings.bindings.filter(x=>x.type==='secret_text');
+ d.assertBindings(c,{settings:setupSettings,secrets:setupSecrets},approval);
+ assert.throws(()=>d.assertBindings(c,{settings:setupSettings,secrets:setupSecrets}));
  assert.throws(()=>d.assertBindings(c,{settings:{bindings:[]},secrets}));
  const good=async(url,opts)=>{
   assert.equal(opts.method,'GET');
@@ -55,17 +61,20 @@ const d=require('../scripts/app-native-business-stage.cjs');
   assert.deepEqual(m.keep_bindings,['d1','plain_text','secret_text']);assert.equal(m.bindings,undefined);
   assert.ok(!JSON.stringify(m).includes(c.lineSecret));return Response.json({success:true,result:{}});
  },{preserve:true});
+ await d.upload(c,'export default {}',async(u,o)=>{const m=JSON.parse(await o.body.get('metadata').text());assert.deepEqual(m.keep_bindings,['d1','plain_text','secret_text']);assert.deepEqual(m.bindings,d.setupBindings(approval));assert.ok(!JSON.stringify(m).includes(c.lineSecret));return Response.json({success:true,result:{}});},{preserve:true,approval});
  let fail=0;await assert.rejects(d.upload(c,'export default {}',async()=>{fail++;throw Error('timeout');}),/UPLOAD_RESULT_UNKNOWN/);
  assert.equal(fail,1);
 
  const witnessFetch=async(u,o)=>{
   assert.equal(o.method,'GET');assert.equal(o.redirect,'manual');assert.ok(!o.headers.authorization&&!o.headers.cookie);
+  if(u.endsWith('/d1-app/?utm_source=chatgpt.com'))return new Response(null,{status:303,headers:{location:'/d1-app/'}});
   if(u.endsWith('/d1-app/'))return new Response('<html>LINEでログイン /d1-app/v1/auth/session</html>',{headers:{'content-type':'text/html'}});
   if(u.endsWith('/auth/session')){assert.equal(o.headers['x-zs-request'],'1');return Response.json({ok:false,error:'unauthorized'},{status:401});}
-  assert.ok(['/schedule/list','/d1-app/setup/','/setup/status'].some(p=>u.endsWith(p)));return Response.json({ok:false,error:'not_found'},{status:404});
+  assert.ok(['/schedule/list','/d1-app/setup/','/setup/status','/setup/admin','/setup/opening'].some(p=>u.endsWith(p)));return Response.json({ok:false,error:'not_found'},{status:404});
  };
- const witness=await d.inspectPublicAuth(c,witnessFetch);assert.equal(witness.ok,true);assert.equal(witness.callbackRevision,false);assert.equal(witness.setupClosed,true);
+ const witness=await d.inspectPublicAuth(c,witnessFetch);assert.equal(witness.ok,true);assert.equal(witness.callbackRevision,false);assert.equal(witness.setupClosed,true);assert.equal(witness.trackingRedirect,true);
  const openSetup=await d.inspectPublicAuth(c,async(u,o)=>u.endsWith('/setup/status')?Response.json({ok:true}):witnessFetch(u,o));assert.equal(openSetup.ok,false);assert.equal(openSetup.setupClosed,false);
+ const setupWitness=await d.inspectPublicAuth(c,async(u,o)=>u.endsWith('/d1-app/setup/')?new Response('初期管理者登録',{headers:{'content-type':'text/html'}}):u.endsWith('/setup/status')?Response.json({ok:false,error:'unauthorized'},{status:401}):['/setup/admin','/setup/opening'].some(p=>u.endsWith(p))?Response.json({ok:false,error:'method_not_allowed'},{status:405}):witnessFetch(u,o),true);assert.equal(setupWitness.ok,true);assert.equal(setupWitness.setupReady,true);
  const revised=await d.inspectPublicAuth(c,async(u,o)=>u.endsWith('/d1-app/')?new Response('<meta name="zs-auth-revision" content="callback-v2">LINEでログイン /d1-app/v1/auth/session',{headers:{'content-type':'text/html'}}):witnessFetch(u,o));assert.equal(revised.callbackRevision,true);assert.equal(revised.identityPreparation,false);
  const prepared=await d.inspectPublicAuth(c,async(u,o)=>u.endsWith('/d1-app/')?new Response('<meta name="zs-setup-preparation" content="identity-v1">LINEでログイン /d1-app/v1/auth/session',{headers:{'content-type':'text/html'}}):witnessFetch(u,o));assert.equal(prepared.identityPreparation,true);
  const failed=await d.inspectPublicAuth(c,async(u,o)=>u.endsWith('/d1-app/')?Response.json({ok:false,error:'unavailable'},{status:503}):witnessFetch(u,o));
@@ -78,6 +87,11 @@ const d=require('../scripts/app-native-business-stage.cjs');
  const e={APP_NATIVE_BFF_DB:binding,APP_NATIVE_BFF_ORIGIN:c.origin,APP_NATIVE_BFF_ENABLED:'true',APP_NATIVE_BUSINESS_ENABLED:'false',ZS_APP_STAGE_AUTH_ONLY:'true'};
  const req=p=>new Request(c.origin+p);
  const h=await handleBusinessStage(req('/d1-app/v1/health'),e);
+ const tracked=await handleBusinessStage(req('/d1-app/?utm_source=chatgpt.com'),e);assert.equal(tracked.status,303);assert.equal(tracked.headers.get('location'),'/d1-app/');
+ const setupEnv={...e,ZS_APP_STAGE_SETUP_ONLY:'true',APP_NATIVE_SETUP_ENABLED:'true',PHASE39_BOOTSTRAP_SUB_SHA256:approval.subjectHash,PHASE39_BOOTSTRAP_KEY:approval.authorization,APP_NATIVE_AUDIT_HMAC_KEY:'a'.repeat(64)};
+ const setupHealth=await handleBusinessStage(req('/d1-app/v1/health'),setupEnv);assert.equal((await setupHealth.json()).service,'business-stage-setup-only');
+ assert.equal((await handleBusinessStage(req('/d1-app/v1/schedule/add'),setupEnv)).status,404);
+ assert.equal((await handleBusinessStage(req('/d1-app/v1/health'),{...setupEnv,PHASE39_BOOTSTRAP_KEY:''})).status,503);
  assert.equal(h.status,200);assert.equal((await h.json()).businessEnabled,false);
  assert.equal((await handleBusinessStage(req('/d1-app/v1/schedule/add'),e)).status,404);
  for(const p of ['/d1-app/setup/','/d1-app/v1/setup/status','/d1-app/v1/setup/admin','/d1-app/v1/setup/opening','/d1-app/v1/setup/lookup'])assert.equal((await handleBusinessStage(req(p),{...e,APP_NATIVE_SETUP_ENABLED:'true'})).status,404);
