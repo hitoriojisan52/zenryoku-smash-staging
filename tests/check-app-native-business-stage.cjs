@@ -212,6 +212,7 @@ const d=require('../scripts/app-native-business-stage.cjs');
  await d.upload(c,'export default {}',async(u,o)=>{const m=JSON.parse(await o.body.get('metadata').text());assert.deepEqual(m.keep_bindings,['d1','plain_text','secret_text']);assert.deepEqual(m.bindings,d.liffBindings(c,wanted.liffId));return Response.json({success:true,result:{}});},{preserve:true,liffId:wanted.liffId});
  // Dedicated approved activation gate and exact Cron inventory; no remote network.
  d.manual({...push,ZS_APP_STAGE_SCHEDULE_ACTIVATION:'20261124-delete-cron-test-approved'},'enable-schedule-complete');
+ d.manual(push,'inspect-schedule-acceptance');assert.throws(()=>d.manual({...push,GITHUB_RUN_ATTEMPT:'2'},'inspect-schedule-acceptance'));assert.throws(()=>d.manual({...push,GITHUB_REF:'refs/heads/test'},'inspect-schedule-acceptance'));
  assert.throws(()=>d.manual(push,'enable-schedule-complete'));assert.throws(()=>d.manual({...dispatch,ZS_APP_STAGE_SCHEDULE_ACTIVATION:'20261124-delete-cron-test-approved'},'enable-schedule-complete'));
  assert.equal(d.expectedSchema(true,true).triggers.length,d.expectedSchema(true).triggers.length+6);
  assert.equal(d.completeFromSurface({settings:liffSettings,cron:[]}),false);
