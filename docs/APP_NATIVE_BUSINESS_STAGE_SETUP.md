@@ -64,3 +64,6 @@ Basic settingsのChannel IDとChannel secretを確認。メール/プロフィ�
 
 2026/11/24 ユーザー実機：専用Workerの[Actions #9](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45337809506)（main 35ff9e0d、callback-v2）実更新成功、既存Binding/Secrets保持、SQL更新なし。通常LINE自動ログインは `unauthorized`、Chromeブラウザ認証（disable_auto_login=true）は緑色「LINE本人認証が完了しました。会員登録は行っていません。」・ログアウトボタン表示成功。LINE実本人認証、暗号化D1セッション発行・取得、未登録判定の結合を実機確認。自動経路の失敗原因は未確定（Cookie欠落等は仮説）。state/browser/PKCE/nonce/単回消費を弱めず、実機の再読込・再訪問・ログアウト・ブラウザ再ログインを確認する。現セッションは最大15分。再配備・設定変更不要。初期管理者/残高登録・既存LIFF/本番・47 API切替は別承認。
 旧初回配備・障害対策の手動実行指示は再実行しない。実機再訪問・ログアウトは未確認。
+
+## 専用認証コード更新の自動化（2026/11/24）
+既存 `app-native-business-stage.yml` を再利用。main の auth-bff.mjs / business-stage-worker.mjs 更新に限り、既存offline CI成功後に `update-auth` のみ自動実行。PR・他branch・再実行・初回deploy/SQL更新は不可。専用Environmentの必須承認がある場合は維持。現main照合・固定Worker/D1/空の業務表/marker・既存bindingとSecret名の前後一致・公開認証画面/未認証401/日程と初期設定404を確認。認証画面に本人識別SHA256を表示する候補を追加するが実登録は不可。手動inspectは調査時のみ。結果不明時は再実行せず読取確認。今回の実配備結果は未確認。

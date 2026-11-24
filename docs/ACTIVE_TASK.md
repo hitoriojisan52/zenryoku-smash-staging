@@ -18,5 +18,5 @@
 - 保護PR #42/#96/#100/#102保持。Issue #219/#227/#419/#514/#517未完了。最新CI/PR/Pagesと実機は区別する。
 
 ## 作業再開
-- 初期管理者/残高の既存Phase39 SQL・APIを、実LINEセッションBFFに接続する候補と初期設定画面を追加。指定subjectハッシュ＋一時鍵、現役管理者、同一origin/CSRF、単回操作監査・session fence・結果不明照合を保持。新専用stageのsetup経路は引き続き閉鎖、業務書込なし。実配備は認証画面の本人識別SHA256準備だけ（実LINE IDそのものは出さない）。次は既存update-authで認証画面準備、実管理者登録を行う前にユーザー承認。本人識別コード・一時鍵はチャット/Issueに送信しない。自動ログイン原因は保留、追加環境不要。
+- 初期管理者/残高の既存Phase39 SQL・APIを、実LINEセッションBFFに接続する候補と初期設定画面を追加。指定subjectハッシュ＋一時鍵、現役管理者、同一origin/CSRF、単回操作監査・session fence・結果不明照合を保持。新専用stageのsetup経路は引き続き閉鎖、業務書込なし。実配備は認証画面の本人識別SHA256準備だけ（実LINE IDそのものは出さない）。認証画面準備は既存Actionsを利用したmain push自動update-authへ移行（専用Environment・初回attempt・現main・既存binding/Secrets・業務空・guard・setup閉鎖を維持）。CIと実配備結果は別途確認。実管理者登録を行う前にユーザー承認。本人識別コード・一時鍵はチャット/Issueに送信しない。自動ログイン原因は保留、追加環境不要。
 - [新アプリ専用環境](APP_NATIVE_BUSINESS_STAGE_SETUP.md) に配備・障害解消履歴を保持。旧作業再開記述はGit履歴に保存。既存環境・実管理者/残高・本番不変。

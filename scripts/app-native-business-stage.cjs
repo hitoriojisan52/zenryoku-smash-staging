@@ -32,8 +32,9 @@ function readConfig(env){
 }
 function manual(env,mode){
  if(env.GITHUB_REPOSITORY!=='hitoriojisan52/zenryoku-smash-staging'||
-    env.GITHUB_REF!=='refs/heads/main'||env.GITHUB_EVENT_NAME!=='workflow_dispatch'||
-    env.GITHUB_RUN_ATTEMPT!=='1'||!['update-auth','inspect'].includes(mode))stop('MANUAL_MAIN_ONLY');
+    env.GITHUB_REF!=='refs/heads/main'||env.GITHUB_RUN_ATTEMPT!=='1'||
+    !((env.GITHUB_EVENT_NAME==='workflow_dispatch'&&['update-auth','inspect'].includes(mode))||
+      (env.GITHUB_EVENT_NAME==='push'&&mode==='update-auth')))stop('MANUAL_MAIN_ONLY');
 }
 const prefix='/workers/scripts/'+NAME;
 const root=c=>'https://api.cloudflare.com/client/v4/accounts/'+c.account;
@@ -179,6 +180,8 @@ async function inspectPublicAuth(c,fetcher=fetch){
  const page=await get('/d1-app/');
  const session=await get('/d1-app/v1/auth/session',{'x-zs-request':'1','sec-fetch-site':'same-origin'});
  const blocked=await get('/d1-app/v1/schedule/list');
+ const setup=await get('/d1-app/setup/');
+ const setupStatus=await get('/d1-app/v1/setup/status');
  const classify=(x)=>{
   if(x.redirected)return 'REDIRECT';
   if(x.type.includes('application/json')){
@@ -190,9 +193,10 @@ async function inspectPublicAuth(c,fetcher=fetch){
  const pageOk=page.http===200&&!page.redirected&&page.type.includes('text/html')&&page.body.includes('LINEでログイン')&&page.body.includes('/d1-app/v1/auth/session');
  const sessionOk=session.http===401&&!session.redirected&&classify(session)==='unauthorized';
  const blockedOk=blocked.http===404&&!blocked.redirected&&classify(blocked)==='not_found';
+ const setupClosed=[setup,setupStatus].every(x=>x.http===404&&!x.redirected&&classify(x)==='not_found');
  const callbackRevision=page.body.includes('name="zs-auth-revision" content="callback-v2"');
  const identityPreparation=page.body.includes('name="zs-setup-preparation" content="identity-v1"');
- const result={fallbackPresent,callbackRevision,identityPreparation,pageHttp:page.http,pageState:pageOk?'HTML_OK':classify(page),sessionHttp:session.http,sessionState:classify(session),blockedHttp:blocked.http,blockedState:classify(blocked),ok:pageOk&&sessionOk&&blockedOk};
+ const result={fallbackPresent,callbackRevision,identityPreparation,setupClosed,pageHttp:page.http,pageState:pageOk?'HTML_OK':classify(page),sessionHttp:session.http,sessionState:classify(session),blockedHttp:blocked.http,blockedState:classify(blocked),ok:pageOk&&sessionOk&&blockedOk&&setupClosed};
  return result;
 }
 

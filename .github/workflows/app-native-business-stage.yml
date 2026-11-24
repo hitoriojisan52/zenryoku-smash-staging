@@ -1,4 +1,4 @@
-name: New app business-stage LINE auth (manual cloud only)
+name: New app business-stage LINE auth (dedicated auth-only)
 on:
   pull_request:
     branches: [main]
@@ -7,6 +7,11 @@ on:
       - 'scripts/app-native-business-stage.cjs'
       - 'tests/check-app-native-business-stage.cjs'
       - '.github/workflows/app-native-business-stage.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'd1-staging/app-native/auth-bff.mjs'
+      - 'd1-staging/app-native/business-stage-worker.mjs'
   workflow_dispatch:
     inputs:
       mode:
@@ -36,7 +41,7 @@ jobs:
           node tests/check-d1-app-native-auth-bff.cjs
           node tests/check-d1-phase38-route-contract.cjs
   manual-new-business-stage-only:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.ref == 'refs/heads/main' && github.run_attempt == 1 && (github.event_name == 'workflow_dispatch' || github.event_name == 'push')
     needs: offline-safety
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -51,11 +56,15 @@ jobs:
       ZS_APP_STAGE_D1_TOKEN: ${{ secrets.ZS_APP_STAGE_D1_TOKEN }}
       ZS_APP_STAGE_LINE_SECRET: ${{ secrets.ZS_APP_STAGE_LINE_SECRET }}
       ZS_APP_STAGE_KEY_SEED: ${{ secrets.ZS_APP_STAGE_KEY_SEED }}
-      ZS_APP_STAGE_MODE: ${{ inputs.mode }}
+      ZS_APP_STAGE_MODE: ${{ github.event_name == 'push' && 'update-auth' || inputs.mode }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Verify current main before any remote action
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
       - name: Dedicated auth-only action
         run: node scripts/app-native-business-stage.cjs "$ZS_APP_STAGE_MODE"
