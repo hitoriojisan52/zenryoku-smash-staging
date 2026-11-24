@@ -6,7 +6,12 @@ const stop=code=>{throw Error('ZS_APP_STAGE_NO_GO_MESSAGING_'+code);};
 function config(env,loginChannel,loginSecret){
  const channel=env.ZS_APP_STAGE_MESSAGING_CHANNEL_ID||'',secret=env.ZS_APP_STAGE_MESSAGING_SECRET||'';
  if(!channel&&!secret)return null;
- if(!/^\d{5,20}$/.test(channel)||channel===loginChannel||channel==='2012602642'||!/^[a-f0-9]{32}$/i.test(secret)||secret===loginSecret)stop('CONFIG');
+ if(!channel)stop('CONFIG_CHANNEL_MISSING');
+ if(!secret)stop('CONFIG_SECRET_MISSING');
+ if(!/^\d{5,20}$/.test(channel))stop('CONFIG_CHANNEL_INVALID');
+ if(channel===loginChannel||channel==='2012602642')stop('CONFIG_CHANNEL_FORBIDDEN');
+ if(!/^[a-f0-9]{32}$/i.test(secret))stop('CONFIG_SECRET_INVALID');
+ if(secret===loginSecret)stop('CONFIG_SECRET_FORBIDDEN');
  return {channel,secret};
 }
 const NAMES=['ZS_APP_STAGE_MESSAGING_ENABLED','APP_NATIVE_MESSAGING_CHANNEL_ID','APP_NATIVE_MESSAGING_BOT_ID','APP_NATIVE_MESSAGING_SECRET'];

@@ -38,8 +38,12 @@ const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite')
  const dEnv={ZS_APP_STAGE_MESSAGING_CHANNEL_ID:env.APP_NATIVE_MESSAGING_CHANNEL_ID,ZS_APP_STAGE_MESSAGING_SECRET:env.APP_NATIVE_MESSAGING_SECRET};
  const c={origin,channel:env.LINE_LOGIN_CHANNEL_ID,messaging:deployment.config(dEnv,env.LINE_LOGIN_CHANNEL_ID,env.APP_NATIVE_LINE_CHANNEL_SECRET)};
  assert.equal(deployment.config({},c.channel,env.APP_NATIVE_LINE_CHANNEL_SECRET),null);
- assert.throws(()=>deployment.config({...dEnv,ZS_APP_STAGE_MESSAGING_CHANNEL_ID:c.channel},c.channel,env.APP_NATIVE_LINE_CHANNEL_SECRET),/CONFIG/);
- assert.throws(()=>deployment.config({...dEnv,ZS_APP_STAGE_MESSAGING_SECRET:env.APP_NATIVE_LINE_CHANNEL_SECRET},c.channel,env.APP_NATIVE_LINE_CHANNEL_SECRET),/CONFIG/);
+ assert.throws(()=>deployment.config({...dEnv,ZS_APP_STAGE_MESSAGING_CHANNEL_ID:''},c.channel,env.APP_NATIVE_LINE_CHANNEL_SECRET),/CONFIG_CHANNEL_MISSING/);
+ assert.throws(()=>deployment.config({...dEnv,ZS_APP_STAGE_MESSAGING_SECRET:''},c.channel,env.APP_NATIVE_LINE_CHANNEL_SECRET),/CONFIG_SECRET_MISSING/);
+ assert.throws(()=>deployment.config({...dEnv,ZS_APP_STAGE_MESSAGING_CHANNEL_ID:'not-a-channel'},c.channel,env.APP_NATIVE_LINE_CHANNEL_SECRET),/CONFIG_CHANNEL_INVALID/);
+ assert.throws(()=>deployment.config({...dEnv,ZS_APP_STAGE_MESSAGING_SECRET:'invalid'},c.channel,env.APP_NATIVE_LINE_CHANNEL_SECRET),/CONFIG_SECRET_INVALID/);
+ assert.throws(()=>deployment.config({...dEnv,ZS_APP_STAGE_MESSAGING_CHANNEL_ID:c.channel},c.channel,env.APP_NATIVE_LINE_CHANNEL_SECRET),/CONFIG_CHANNEL_FORBIDDEN/);
+ assert.throws(()=>deployment.config({...dEnv,ZS_APP_STAGE_MESSAGING_SECRET:env.APP_NATIVE_LINE_CHANNEL_SECRET},c.channel,env.APP_NATIVE_LINE_CHANNEL_SECRET),/CONFIG_SECRET_FORBIDDEN/);
  assert.equal(deployment.fromSurface(c,{settings:{bindings:[]}}),null);
  const bindings=deployment.bindings(c,bot);assert.equal(deployment.fromSurface(c,{settings:{bindings}}),bot);
  assert.throws(()=>deployment.fromSurface(c,{settings:{bindings:bindings.slice(0,3)}}),/SURFACE/);
