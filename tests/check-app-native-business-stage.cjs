@@ -111,7 +111,7 @@ const d=require('../scripts/app-native-business-stage.cjs');
  assert.equal((await handleBusinessStage(req('/d1-app/d1-live-transport.js'),setupEnv,{legacyAssets:assets})).status,200);
  assert.equal((await handleBusinessStage(req('/d1-app/runtime-config.js'),setupEnv,{legacyAssets:assets})).status,404);
  // Exercise the real shared-UI transport, not an imitation of its behavior.
- const vm=require('node:vm'),store=new Map(),requests=[],browser={};let committed=false;
+ const vm=require('node:vm'),store=new Map(),requests=[],browser={};let committed=false,edited=false;
  const pId='PR-test-standard-0001',op='standard-op-00000001';
  const body={operationId:op,practiceId:pId,action:'add',expectedVersion:0,date:'2026-12-01',place:'架空会場',startTime:'09:00',endTime:'13:00',hours:4,remark:''};
  vm.runInNewContext(assets['d1-live-transport.js'],{window:browser,location:{protocol:'https:',hostname:new URL(c.origin).hostname,pathname:'/d1-app/live.html'},localStorage:{getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)},AbortSignal,fetch:async(u,o)=>{
@@ -120,7 +120,9 @@ const d=require('../scripts/app-native-business-stage.cjs');
   assert.equal(o.headers['x-csrf-token'],'csrf');
   if(u.endsWith('/schedule/add')){assert.deepEqual(JSON.parse(o.body),{operationId:op,practiceId:pId,date:body.date,place:body.place,startTime:body.startTime,endTime:body.endTime,hours:4,remark:''});committed=true;throw Error('lost response');}
   if(u.endsWith('/lookup-add'))return Response.json({ok:true,data:committed?{status:'committed',result:{practiceId:pId,action:'add',version:1}}:{status:'unknown'}});
-  if(u.endsWith('/schedule/list'))return Response.json({ok:true,data:{schedules:[{practiceId:pId,date:body.date,enabled:false,version:1}]}});
+  if(u.endsWith('/schedule/edit')){assert.deepEqual(JSON.parse(o.body),{operationId:'standard-edit-000001',practiceId:pId,expectedVersion:1,date:body.date,place:body.place,startTime:body.startTime,endTime:body.endTime,hours:4,remark:'修正'});edited=true;throw Error('lost response');}
+  if(u.endsWith('/lookup-edit')){assert.deepEqual(JSON.parse(o.body),{operationId:'standard-edit-000001',practiceId:pId,expectedVersion:1});return Response.json({ok:true,data:edited?{status:'committed',result:{practiceId:pId,action:'edit',version:2}}:{status:'unknown'}});}
+  if(u.endsWith('/schedule/list'))return Response.json({ok:true,data:{schedules:[{practiceId:pId,date:body.date,enabled:false,version:edited?2:1}]}});
   throw Error('unexpected path');
  }});
  const api=browser.SMD1Transport;
@@ -130,12 +132,20 @@ const d=require('../scripts/app-native-business-stage.cjs');
  await api.call('/api/schedule/list');assert.equal(api.pending(),false);
  assert.equal(requests.filter(x=>x[0].endsWith('/schedule/add')).length,1);
  assert.equal(requests.filter(x=>x[0].endsWith('/lookup-add')).length,1);
+ const edit={...body,action:'edit',operationId:'standard-edit-000001',expectedVersion:1,remark:'修正'};
+ await assert.rejects(()=>api.call('/api/schedule/change',edit),/保存結果が不明/);
+ assert.equal(api.pending(),true);await assert.rejects(()=>api.call('/api/schedule/change',edit),/保存結果が不明/);
+ await api.call('/api/schedule/list');assert.equal(api.pending(),false);
+ assert.equal(requests.filter(x=>x[0].endsWith('/schedule/edit')).length,1);
+ assert.equal(requests.filter(x=>x[0].endsWith('/lookup-edit')).length,1);
  const wrong={};vm.runInNewContext(assets['d1-live-transport.js'],{window:wrong,location:{protocol:'https:',hostname:'hitoriojisan52.github.io',pathname:'/d1-app/live.html'}});assert.equal(wrong.SMD1Transport,undefined);
  const setupHealth=await handleBusinessStage(req('/d1-app/v1/health'),setupEnv);assert.equal((await setupHealth.json()).service,'business-stage-schedule');
  // The fixture has completed initial setup, but lacks auth config; only
  // the explicit schedule allowlist reaches the BFF, not arbitrary routes.
  assert.equal((await handleBusinessStage(req('/d1-app/v1/schedule/delete'),setupEnv)).status,404);
  assert.equal((await handleBusinessStage(req('/d1-app/v1/schedule/add'),setupEnv)).status,503);
+ assert.equal((await handleBusinessStage(req('/d1-app/v1/schedule/edit'),setupEnv)).status,503);
+ assert.equal((await handleBusinessStage(req('/d1-app/v1/schedule/edit'),e)).status,404);
  assert.equal((await handleBusinessStage(req('/d1-app/v1/health'),{...setupEnv,PHASE39_BOOTSTRAP_KEY:''})).status,503);
  assert.equal(h.status,200);assert.equal((await h.json()).businessEnabled,false);
  assert.equal((await handleBusinessStage(req('/d1-app/v1/schedule/add'),e)).status,404);

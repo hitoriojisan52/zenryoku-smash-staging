@@ -1,5 +1,5 @@
 # 現在の開発作業（既存標準アプリのD1移行）
-更新：2026-11-24。基準 main 208692af（PR #543）。詳細履歴はGitHubのGit履歴と #219/#517、FEATURE_DELIVERY_PLAN、SESSION_HANDOFF.md を参照。
+更新：2026-11-24。基準 main a336d694（PR #544）。詳細履歴はGitHubのGit履歴と #219/#517、FEATURE_DELIVERY_PLAN、SESSION_HANDOFF.md を参照。
 
 ## 最新確定方針
 2026/11/24 ユーザー明示合意：D1マイグレーションの成果は旧GAS版の標準アプリ画面・操作・確定業務機能を維持し、業務処理/正本をWorker/D1へ置換したアプリ。既存HTML/CSS/JSを直接再利用し、認証/通信アダプターとサーバーAPIを中心に変更する。検証専用画面の新設・同種架空検証・初期設定再依頼を原則停止。完了済みD1基盤と認証を再利用し、変更箇所と具体的リスクのみ回帰。テストデータは開発側で準備。ユーザー実機確認は基本（認証・標準ホーム・運用管理・日程）、会員/参加者、会計、試合、総合の関連機能単位にまとめる（固定工程数ではない）。既存47 GAS_ONLY・旧データ非移行・個別承認・業務安全性は不変。
@@ -7,13 +7,14 @@
 
 ## 完了済み
 - 専用継続開発Worker/D1構築・接続、LINEブラウザ認証実機成功（Vivaldi。Chromeは認証エラー、原因未確定）。再読込・再訪問・ログアウト等の実機確認済み。LIFF自動認証は標準画面との結合時に確認する。初期設定再依頼不要。
-- PR #542 main b2d2e8fd、[自動初期登録 #45347142573](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45347142573) 成功：本人指定管理者1件・架空opening1000円・監査2件整合、他業務表空、初期設定画面閉鎖。登録後の本人権限画面は実機未確認。
-- PR #543 main 208692af、CI 5/5・[Worker #45347759286](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45347759286) とPages #45347758041 成功：日程一覧・追加・確定・照合の5 APIと候補画面を専用stage配備。未認証拒否、初期設定閉鎖、初期台帳/会員不変。実機・業務書込未確認。
+- PR #542 main b2d2e8fd、[自動初期登録 #45347142573](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45347142573) 成功：本人指定管理者1件・架空opening1000円・監査2件整合、他業務表空、初期設定画面閉鎖。登録後の本人権限画面も実機確認済み。
+- PR #543 main 208692af、CI 5/5・[Worker #45347759286](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45347759286) とPages #45347758041 成功：日程一覧・追加・確定・照合の5 APIと候補画面を専用stage配備。未認証拒否、初期設定閉鎖、初期台帳/会員不変。後続PR #544で標準画面の実機・業務書込確認済み。
+- PR #544 main a336d694、CI 8/8、[Worker #45353931974](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45353931974)・Pages #45353930678成功。ユーザー実機7/7成功（LINE認証・会員権限・標準ホーム・管理者メニュー・日程一覧・追加/確定・再訪問維持）。架空日程2026/11/28、備考空欄。[受入証跡](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7125983812)。同じ確認の再依頼不要。
 - 独立native技術検証（#514、PR #530）実行済み。完了済み試験、旧deploy/recover/resume、退役第95〜99 workflowの再実行禁止。
 
 ## 作業再開（#517）
-- 既存 live.html / live.js / CSSを直接再利用し、専用Workerの同一originで標準運用管理ホーム・管理者メニュー・日程ダイアログへ接続する。未実装業務は非活性、旧GAS/LIFFへのフォールバック禁止。日程の追加・確定は既存native API・結果不明照合を利用。
-- 次：日程修正・削除（関連データ・会計保護・アーカイブ）、25日自動受付（Cron実設定は別承認）・LINE B、標準ホームの業務データ、会員/参加者等を既存ソースと確定仕様に沿って結合。標準アプリで関連機能が揃ってからユーザー実機確認をまとめる。
+- 日程修正：未確定・当日以降、関連業務/アーカイブなし、日付重複拒否、現管理者・setup・session fence・版CAS・操作IDと監査の同一D1 batch、結果不明READ ONLY照合を既存標準UIへ結合。既存の日程と残高は維持。CI/配備/実機の証跡はPR/Issueを確認。
+- 次：日程削除（関連データ・会計保護・アーカイブ、実レコード削除は別承認）、25日自動受付（Cron実設定は別承認）・LINE B、標準ホームの業務データ、会員/参加者等を既存ソースと確定仕様に沿って結合。標準アプリで関連機能が揃ってからユーザー実機確認をまとめる。
 ## 未完了
 - 既存アプリ全画面D1結合、会員/出欠/ビジター/会計/試合、LIFF自動認証、性能比較・総合・本番。
 

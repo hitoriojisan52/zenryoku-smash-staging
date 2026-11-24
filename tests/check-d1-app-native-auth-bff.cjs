@@ -122,12 +122,43 @@ const {DatabaseSync}=require('node:sqlite');
  assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM practices WHERE practice_id=?').get(second.practiceId).n,1);
  admin=await login();info=await session(admin);h=headers(admin,info.csrfToken);
  assert.equal((await (await call(req('schedule/lookup-add','POST',h,{practiceId:second.practiceId,operationId:second.operationId}))).json()).data.status,'committed');
+ // Edit the existing pending practice with exact version; preserve published ledger.
+ const edit={...second,operationId:'OP-SYN-EDIT-0001',expectedVersion:1,date:'2026-11-27',remark:'架空修正'};
+ const beforeLedger=JSON.stringify(sql.prepare('SELECT * FROM ledger_rows ORDER BY row_id').all());
+ const editRow=()=>sql.prepare('SELECT practice_date,remark,version,enabled FROM practices WHERE practice_id=?').get(second.practiceId);
+ assert.equal((await call(req('schedule/edit','POST',h,{...edit,date:add.date}))).status,409);
+ assert.equal((await call(req('schedule/edit','POST',h,{...edit,practiceId:add.practiceId,expectedVersion:2}))).status,409);
+ sql.prepare("INSERT INTO attendances(practice_id,participant_id,display_name,category,attending) VALUES(?,'P-SYN','架空','member',1)").run(second.practiceId);
+ assert.equal((await call(req('schedule/edit','POST',h,edit))).status,409);
+ sql.prepare('DELETE FROM attendances WHERE practice_id=?').run(second.practiceId);
+ // An audit failure must undo the actual schedule UPDATE.
+ sql.exec("CREATE TRIGGER test_edit_audit_fail BEFORE INSERT ON operation_audit WHEN NEW.operation='schedule.edit' BEGIN SELECT RAISE(ABORT,'TEST'); END");
+ assert.equal((await call(req('schedule/edit','POST',h,edit))).status,503);
+ assert.equal(editRow().version,1);assert.equal(editRow().practice_date,second.date);
+ sql.exec('DROP TRIGGER test_edit_audit_fail');
+ revokeBeforeBusinessBatch=true;
+ assert.equal((await call(req('schedule/edit','POST',h,edit))).status,503);
+ assert.equal(editRow().version,1);
+ admin=await login();info=await session(admin);h=headers(admin,info.csrfToken);
+ revokeAfterBusinessBatch=true;
+ const editLost=await call(req('schedule/edit','POST',h,edit));assert.equal(editLost.status,503);assert.equal((await editLost.json()).error,'result_unknown');
+ assert.equal(editRow().version,2);assert.equal(editRow().remark,edit.remark);assert.equal(editRow().practice_date,edit.date);assert.equal(editRow().enabled,0);
+ admin=await login();info=await session(admin);h=headers(admin,info.csrfToken);
+ const editLookup={practiceId:edit.practiceId,operationId:edit.operationId,expectedVersion:1};
+ assert.deepEqual((await (await call(req('schedule/lookup-edit','POST',h,editLookup))).json()).data,{status:'committed',result:{practiceId:edit.practiceId,action:'edit',version:2}});
+ assert.equal((await call(req('schedule/edit','POST',h,edit))).status,200);
+ assert.equal((await call(req('schedule/edit','POST',h,{...edit,remark:'別内容'}))).status,409);
+ assert.equal((await call(req('schedule/edit','POST',h,{...edit,operationId:'OP-SYN-EDIT-0002'}))).status,409);
+ assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM operation_audit WHERE operation='schedule.edit'").get().n,1);
+ assert.equal(JSON.stringify(sql.prepare('SELECT * FROM ledger_rows ORDER BY row_id').all()),beforeLedger);
  // Existing member is read-authorized but cannot add; live revocation stops reads.
  subject=ordinary;const member=await login(),mi=await session(member);
  assert.equal(mi.active,true);assert.equal(mi.admin,false);
  const mh=headers(member,mi.csrfToken);
  assert.equal((await call(req('schedule/list','POST',mh,{}))).status,200);
  assert.equal((await call(req('schedule/add','POST',mh,{...add,practiceId:'PR-SYN-00000002'}))).status,403);
+ assert.equal((await call(req('schedule/edit','POST',mh,edit))).status,403);
+ assert.equal((await call(req('schedule/lookup-edit','POST',mh,editLookup))).status,403);
  sql.exec("UPDATE members SET active=0 WHERE member_id='M-MEMBER'");
  assert.equal((await call(req('schedule/list','POST',mh,{}))).status,403);
  // Wrong browser, nonce, expiry and logout all fail closed.

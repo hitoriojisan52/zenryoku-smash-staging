@@ -9,13 +9,13 @@
  const validOp=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{12,80}$/.test(x);
  function journal(){
   const raw=localStorage.getItem(key);if(raw===null)return null;const p=JSON.parse(raw);
-  if(!p||!validId(p.practiceId)||!validOp(p.operationId)||!['add','confirm'].includes(p.action)||(p.action==='add'?Object.keys(p).length!==3:Object.keys(p).length!==4||!Number.isSafeInteger(p.expectedVersion)||p.expectedVersion<1))throw unknown();
+  if(!p||!validId(p.practiceId)||!validOp(p.operationId)||!['add','confirm','edit'].includes(p.action)||(p.action==='add'?Object.keys(p).length!==3:Object.keys(p).length!==4||!Number.isSafeInteger(p.expectedVersion)||p.expectedVersion<1))throw unknown();
   return p;
  }
  const pending=()=>{try{return !!journal();}catch{return true;}};
  const same=(a,b)=>a&&b&&a.action===b.action&&a.practiceId===b.practiceId&&a.operationId===b.operationId&&a.expectedVersion===b.expectedVersion;
  function clear(p){if(!same(journal(),p))throw unknown();localStorage.removeItem(key);}
- function receipt(v,p){return v&&v.practiceId===p.practiceId&&v.action===p.action&&v.version===(p.action==='add'?1:p.expectedVersion+1)&&(p.action==='add'||v.ledgerCreated===true);}
+ function receipt(v,p){return v&&v.practiceId===p.practiceId&&v.action===p.action&&v.version===(p.action==='add'?1:p.expectedVersion+1)&&(p.action!=='confirm'||v.ledgerCreated===true);}
  async function request(path,body){
   const headers={'x-zs-request':'1'};if(body!==undefined){headers['content-type']='application/json';headers['x-csrf-token']=csrf;}
   const res=await fetch('/d1-app/v1/'+path,{method:body===undefined?'GET':'POST',credentials:'same-origin',cache:'no-store',redirect:'error',headers,signal:AbortSignal.timeout(15000),...(body===undefined?{}:{body:JSON.stringify(body)})});
@@ -33,11 +33,11 @@
  async function change(body){
   if(pending())throw unknown();
   const {action,operationId,practiceId,expectedVersion,...fields}=body;
-  if(!['add','confirm'].includes(action)||!validId(practiceId)||!validOp(operationId)||(action==='confirm'&&(!Number.isSafeInteger(expectedVersion)||expectedVersion<1||Object.keys(fields).length)))throw error('未接続の操作です。','D1_UNSUPPORTED');
-  await actor();const p={action,operationId,practiceId,...(action==='confirm'?{expectedVersion}:{})};
+  if(!['add','confirm','edit'].includes(action)||!validId(practiceId)||!validOp(operationId)||(action!=='add'&&(!Number.isSafeInteger(expectedVersion)||expectedVersion<1))||(action==='confirm'&&Object.keys(fields).length))throw error('未接続の操作です。','D1_UNSUPPORTED');
+  await actor();const p={action,operationId,practiceId,...(action!=='add'?{expectedVersion}:{})};
   if(journal())throw unknown();localStorage.setItem(key,JSON.stringify(p));
   try{
-   const v=await request('schedule/'+action,{operationId,practiceId,...(action==='add'?fields:{expectedVersion})});
+   const v=await request('schedule/'+action,{operationId,practiceId,...(action!=='add'?{expectedVersion}:{}),...(action!=='confirm'?fields:{})});
    if(!receipt(v,p))throw unknown();return v;
   }catch(e){
    if([400,401,403,404,409].includes(e?.status)&&['invalid_input','unauthorized','forbidden','forbidden_csrf','forbidden_origin','not_found','conflict','setup_incomplete'].includes(e?.code)){clear(p);throw e;}

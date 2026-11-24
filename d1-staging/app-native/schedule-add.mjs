@@ -171,7 +171,7 @@ export async function lookupAppNativeScheduleAdd({db,verifiedLineSubject,body}={
 }
 
 // Shared server-side primitives for the schedule.confirm D1 transaction.
-export {hashRequest as appNativeHashRequest,
+export {normalizeAdd as appNativeNormalizeSchedule, hashRequest as appNativeHashRequest,
   currentAdmin as appNativeCurrentAdmin,
   nowJst as appNativeNowJst,
   lookupOperation as appNativeLookupOperation};
