@@ -95,9 +95,16 @@ async function provision(c,read,{fetcher=fetch,now=new Date()}={}){
   const res=await fetcher('https://api.cloudflare.com/client/v4/accounts/'+c.account+'/d1/database/'+c.id+'/query',{method:'POST',redirect:'manual',headers:{authorization:'Bearer '+c.d1Token,'content-type':'application/json'},body:JSON.stringify({batch}),signal:AbortSignal.timeout(30000)});
   const data=await res.json();
   ack=res.ok&&!res.redirected&&data?.success===true&&Array.isArray(data.result)&&data.result.length===batch.length&&data.result.every(v=>v.success===true);
- }catch{}
+  if(!ack){
+   const codes=(Array.isArray(data?.errors)?data.errors:[]).map(e=>e?.code).filter(Number.isSafeInteger).slice(0,5);
+   console.error('ZS_MATCH_FIXTURE_BATCH_DIAGNOSTIC: http='+res.status+' codes='+codes.join(','));
+  }
+ }catch{console.error('ZS_MATCH_FIXTURE_BATCH_DIAGNOSTIC: transport-or-response-unknown');}
  let state;try{state=inspect(read,c.seed);}catch{noGo('RESULT_UNKNOWN');}
- if(!ack||state!=='present')noGo('RESULT_UNKNOWN');
+ if(!ack||state!=='present'){
+  console.error('ZS_MATCH_FIXTURE_RECONCILIATION: '+state+'; no retry');
+  noGo('RESULT_UNKNOWN');
+ }
  return {date,visitors:4};
 }
 module.exports={ID,OP,TYPE,PLACE,MEMO,PEOPLE,record,visitorScope,initialVisitor,attendanceScope,witnessCte,compactWitness,inspect,plan,provision,inventorySql};
