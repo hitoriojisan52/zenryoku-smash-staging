@@ -42,7 +42,7 @@ const eq=(a,b)=>{
 const time=clock=>{const d=clock();if(!(d instanceof Date)||!Number.isFinite(d.getTime()))deny(503,'unavailable');return Math.floor(d.getTime()/1000);};
 function getCookie(req,name){
  const raw=req.headers.get('cookie')||'';
- if(raw.length>limit)deny(400,'invalid_input');
+ if(raw.length>4096)deny(400,'invalid_input');
  const found=raw.split(';').map(s=>s.trim()).filter(s=>s.startsWith(name+'='));
  const value=found.length===1?found[0].slice(name.length+1):'';
  if(!TOKEN.test(value))deny(401,'unauthorized');
@@ -99,7 +99,7 @@ function requireApi(req,c,write=false){
 }
 async function readBody(req,limit=4096){
  if(!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(req.headers.get('content-type')||''))deny(415,'json_required');
- const raw=await req.text();if(raw.length>4096)deny(400,'invalid_input');
+ const raw=await req.text();if(raw.length>limit)deny(400,'invalid_input');
  let b;try{b=JSON.parse(raw);}catch{deny(400,'invalid_input');}
  if(!b||typeof b!=='object'||Array.isArray(b))deny(400,'invalid_input');return b;
 }
