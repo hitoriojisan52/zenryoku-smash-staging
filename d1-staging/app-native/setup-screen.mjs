@@ -31,10 +31,11 @@ function client(){
  async function load(){
   if(busy||intent||ticket||review)return;busy=true;state=null;paint();message('info','初期設定の状態を確認しています…');
   try{
-   const login=await api('auth/session');if(login.status!==200||!login.json.data?.authenticated)throw Error('login');
+   const login=await api('auth/session');if(login.status===401){message('warning','認証画面に戻り、VivaldiでLINE本人認証を行ってください。');return;}
+   if(login.status!==200||!login.json.data?.authenticated)throw Error('login');
    csrf=login.json.data.csrfToken;
    const x=await api('setup/status',undefined,key.value);
-   if(x.status===403){message('warning','初期設定の許可を確認できません。一時セットアップ鍵を入力して状態確認してください。');return;}
+   if(x.status===403){message('warning','初期設定の許可を確認できません。登録済みの初期設定許可コードを貼り付けて「状態確認」を押してください。');return;}
    if(x.status!==200)throw Error();
    const v=x.json.data;if(!((v?.state==='uninitialized'&&v.generation===0)||(v?.state==='admin_ready'&&v.generation===1)||(v?.state==='ready'&&v.generation===2)))throw Error();
    if(acknowledged){
@@ -111,5 +112,5 @@ function client(){
  paint();if(!review&&!ticket)load();
 }
 export function renderSetupPage(nonce){
- return '<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>全力☆スマッシュ 初期設定</title><style nonce="'+nonce+'">'+style+'</style></head><body><main><h1>全力☆スマッシュ 初期設定</h1><p>検証専用です。実際のサークル残高は入力しないでください。</p><div id="msg" role="status" aria-live="polite" class="warning">状態を確認してください。</div><label id="keyLabel">初期設定許可コード（一時セットアップ鍵）<input id="key" type="password" autocomplete="off" maxlength="256"></label><fieldset id="fields" disabled><section id="admin" hidden><h2>初期管理者登録</h2><label>氏名<input id="displayName" maxlength="80" autocomplete="off"></label><label>氏名カナ（全角カタカナ）<input id="nameKana" maxlength="80" autocomplete="off"></label></section><section id="opening" hidden><h2>初期残高登録</h2><p>開始日・金額は自動設定しません。0円も明示入力してください。</p><label>開始日<input id="openingDate" type="date"></label><label>初期残高（円）<input id="amountYen" inputmode="numeric" autocomplete="off"></label></section></fieldset><p id="preview" hidden></p><button id="refresh">状態確認</button><button id="prepare" disabled>内容を確認</button><button id="commit" disabled>確定</button><button id="cancel" class="secondary" disabled>戻る</button><button id="lookup" disabled>同じ操作を照合</button><p>結果不明時の再登録は禁止です。</p><a href="/d1-app/">認証画面へ戻る</a></main><script nonce="'+nonce+'">('+client.toString()+')();</script></body></html>';
+ return '<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>全力☆スマッシュ 初期設定</title><style nonce="'+nonce+'">'+style+'</style></head><body><main><h1>全力☆スマッシュ 初期設定</h1><p>検証専用です。実際のサークル残高は入力しないでください。</p><p>初期管理者 → 初期残高の順に登録します。保存結果を確認した後は「状態確認」を押してください。</p><div id="msg" role="status" aria-live="polite" class="warning">状態を確認してください。</div><label id="keyLabel">初期設定許可コード（一時セットアップ鍵）<input id="key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="256"></label><fieldset id="fields" disabled><section id="admin" hidden><h2>初期管理者登録</h2><label>氏名<input id="displayName" maxlength="80" autocomplete="off"></label><label>氏名カナ（全角カタカナ）<input id="nameKana" maxlength="80" autocomplete="off"></label></section><section id="opening" hidden><h2>初期残高登録</h2><p>開始日・金額は自動設定しません。0円も明示入力してください。</p><label>開始日<input id="openingDate" type="date"></label><label>初期残高（円）<input id="amountYen" inputmode="numeric" autocomplete="off"></label></section></fieldset><p id="preview" hidden></p><button id="refresh">状態確認</button><button id="prepare" disabled>内容を確認</button><button id="commit" disabled>確定</button><button id="cancel" class="secondary" disabled>戻る</button><button id="lookup" disabled>同じ操作を照合</button><p>結果不明時の再登録は禁止です。</p><a href="/d1-app/">認証画面へ戻る</a></main><script nonce="'+nonce+'">('+client.toString()+')();</script></body></html>';
 }

@@ -34,7 +34,7 @@ function manual(env,mode){
  if(env.GITHUB_REPOSITORY!=='hitoriojisan52/zenryoku-smash-staging'||
     env.GITHUB_REF!=='refs/heads/main'||env.GITHUB_RUN_ATTEMPT!=='1'||
     !((env.GITHUB_EVENT_NAME==='workflow_dispatch'&&['update-auth','inspect','enable-setup'].includes(mode))||
-      (env.GITHUB_EVENT_NAME==='push'&&mode==='update-auth')))stop('MANUAL_MAIN_ONLY');
+      (env.GITHUB_EVENT_NAME==='push'&&(mode==='update-auth'||(mode==='advance-setup'&&env.ZS_APP_STAGE_SETUP_ACTIVATION==='20261124-approved')))))stop('MANUAL_MAIN_ONLY');
 }
 const prefix='/workers/scripts/'+NAME;
 const root=c=>'https://api.cloudflare.com/client/v4/accounts/'+c.account;
@@ -106,7 +106,7 @@ function query(c,conf,sql){
  }catch{stop('SQL_READ_FAILED');}
 }
 const objects=(c,conf,type)=>query(c,conf,"SELECT name FROM sqlite_master WHERE type='"+type+"' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' ORDER BY name").map(x=>x.name);
-function verifySchema(c,conf,{initial=false}={}){
+function verifySchema(c,conf,{initial=false,setupState=false}={}){
  const schema=expectedSchema();
  for(const type of ['table','trigger']){
   const actual=objects(c,conf,type),expected=type==='table'?schema.tables:schema.triggers;
@@ -115,8 +115,31 @@ function verifySchema(c,conf,{initial=false}={}){
  const marker=query(c,conf,"SELECT COUNT(*) AS n FROM zs_app_business_stage_guard WHERE marker='"+MARK+"' AND auth_only=1");
  if(marker.length!==1||marker[0].n!==1)stop('GUARD_MISMATCH');
  const tables=schema.tables.filter(n=>n!=='zs_app_business_stage_guard'&&(initial||!n.startsWith('app_auth_')));
+ if(setupState){const rows=query(c,conf,setupWitnessSql(tables));return classifySetupWitness(rows);}
  const rows=query(c,conf,'SELECT ('+tables.map(n=>'(SELECT COUNT(*) FROM '+n+')').join('+')+') AS n');
  if(rows.length!==1||rows[0].n!==0)stop('BUSINESS_OR_INITIAL_ROWS_NOT_EMPTY');
+}
+
+ // One read-only snapshot; never return names, LINE IDs, amounts, dates or IDs.
+function setupWitnessSql(tables){
+ const rest=tables.filter(n=>!['members','app_setup_state','ledger_rows','operation_audit'].includes(n));
+ if(!rest.length||rest.some(n=>!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(n)))stop('SCHEMA_WITNESS_INVALID');
+ return "SELECT (SELECT COUNT(*) FROM members) AS members,(SELECT COUNT(*) FROM app_setup_state) AS states,"+
+  "(SELECT COUNT(*) FROM ledger_rows) AS ledger,(SELECT COUNT(*) FROM operation_audit) AS audits,"+
+  "("+rest.map(n=>"(SELECT COUNT(*) FROM "+n+")").join("+")+") AS other,"+
+  "(SELECT COUNT(*) FROM app_setup_state s JOIN members m ON m.member_id=s.bootstrap_admin_member_id WHERE s.singleton_key='app' AND m.active=1 AND m.is_admin=1 AND ((s.state='admin_ready' AND s.generation=1 AND s.opening_row_id IS NULL) OR (s.state='ready' AND s.generation=2 AND s.opening_row_id IS NOT NULL))) AS admin_state,"+
+  "(SELECT COUNT(*) FROM operation_audit a JOIN app_setup_state s ON a.actor_member_id=s.bootstrap_admin_member_id WHERE a.operation='setup.admin' AND a.target_id='app' AND json_valid(a.result_json) AND json_extract(a.result_json,'$.response.operationId')=a.operation_id AND json_extract(a.result_json,'$.response.memberId')=s.bootstrap_admin_member_id AND json_extract(a.result_json,'$.response.state')='admin_ready' AND json_extract(a.result_json,'$.response.generation')=1 AND (s.generation=2 OR s.operation_id=a.operation_id)) AS admin_audit,"+
+  "(SELECT COUNT(*) FROM app_setup_state s JOIN ledger_rows l ON l.row_id=s.opening_row_id JOIN operation_audit a ON a.operation_id=s.operation_id AND a.target_id=l.row_id AND a.actor_member_id=s.bootstrap_admin_member_id WHERE s.state='ready' AND s.generation=2 AND l.kind='opening' AND l.status='confirmed' AND l.version=1 AND l.income_yen=0 AND l.expense_yen=0 AND l.balance_yen>=0 AND l.created_by_member_id=s.bootstrap_admin_member_id AND a.operation='setup.opening' AND json_valid(a.result_json) AND json_extract(a.result_json,'$.response.operationId')=a.operation_id AND json_extract(a.result_json,'$.response.openingRowId')=l.row_id AND json_extract(a.result_json,'$.response.openingDate')=l.ledger_date AND json_extract(a.result_json,'$.response.amountYen')=l.balance_yen AND json_extract(a.result_json,'$.response.state')='ready' AND json_extract(a.result_json,'$.response.generation')=2) AS opening_audit";
+}
+function classifySetupWitness(rows){
+ if(!Array.isArray(rows)||rows.length!==1)stop('SETUP_WITNESS_INVALID');
+ const x=rows[0];
+ const keys=['members','states','ledger','audits','other','admin_state','admin_audit','opening_audit'];
+ if(keys.some(k=>!Number.isSafeInteger(x[k])||x[k]<0))stop('SETUP_WITNESS_INVALID');
+ const v=keys.map(k=>x[k]).join(',');
+ const state={'0,0,0,0,0,0,0,0':'uninitialized','1,1,0,1,0,1,1,0':'admin_ready','1,1,1,2,0,1,1,1':'ready'}[v];
+ if(!state)stop('SETUP_STATE_INCONSISTENT');
+ return state;
 }
 function metadata(c){
  const derive=label=>crypto.createHmac('sha256',c.seed).update(label).digest('hex');
@@ -218,7 +241,7 @@ async function inspectPublicAuth(c,fetcher=fetch,setupMode=false){
 
 async function main(){
  const mode=process.argv[2];manual(process.env,mode);const c=readConfig(process.env);
- const approval=mode==='enable-setup'?parseSetupApproval(process.env.ZS_APP_STAGE_SETUP_APPROVAL):null;
+ const approval=['enable-setup','advance-setup'].includes(mode)?parseSetupApproval(process.env.ZS_APP_STAGE_SETUP_APPROVAL):null;
  await proveDb(c);
  const surface=await proveWorker(c,{fresh:mode==='deploy'});
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'zs-app-business-'));
@@ -243,8 +266,11 @@ async function main(){
    await upload(c,bundle);
    console.log('ZS_APP_STAGE_UPLOAD_ACK: dedicated Worker only');
   }
-  if(mode==='update-auth'||mode==='enable-setup'){
-   // Existing dedicated auth-only stage: preserve all bindings/secrets and data.
+  // The automatic transition can upload only from the original empty auth-only stage.
+  // If the setup binding already exists, only inspect; never retry a setup upload.
+  const alreadySetup=mode==='advance-setup'&&surface.settings.bindings.some(x=>x.name==='ZS_APP_STAGE_SETUP_ONLY');
+  if(alreadySetup){assertBindings(c,surface,approval);verifySchema(c,conf,{setupState:true});}
+  if(mode==='update-auth'||mode==='enable-setup'||(mode==='advance-setup'&&!alreadySetup)){
    assertBindings(c,surface);verifySchema(c,conf);
    const out=path.join(dir,'bundle');
    cli(c,c.workerToken,['deploy','--dry-run','--config',conf,'--outdir',out]);
@@ -255,16 +281,18 @@ async function main(){
    console.log(approval?'ZS_APP_STAGE_SETUP_CODE_UPLOAD_ACK: existing bindings retained, only approved setup bindings added, no SQL writes':'ZS_APP_STAGE_AUTH_CODE_UPLOAD_ACK: existing bindings retained, no SQL writes');
   }
   const current=mode==='inspect'?surface:await proveWorker(c,{fresh:false});
-  assertBindings(c,current,approval);verifySchema(c,conf);
+  assertBindings(c,current,approval);
+  if(approval){const state=verifySchema(c,conf,{setupState:true});console.log('ZS_APP_STAGE_SETUP_STATE: '+state);}
+  else verifySchema(c,conf);
   // Read-only retry for public propagation, never retry upload or SQL.
   for(let i=0;i<6;i++){
    if(i)await new Promise(resolve=>setTimeout(resolve,5000));
    if(await health(c,fetch,!!approval)){
-    console.log(approval?'ZS_APP_STAGE_SETUP_ONLY_READY: exact bindings, empty business tables, native D1 health; real registration not performed':'ZS_APP_STAGE_AUTH_ONLY_READY: exact bindings, empty business tables, native D1 health; actual LINE login not tested');
+    console.log(approval?'ZS_APP_STAGE_SETUP_ONLY_READY: exact bindings, verified setup state, native D1 health; workflow performed no registration':'ZS_APP_STAGE_AUTH_ONLY_READY: exact bindings, empty business tables, native D1 health; actual LINE login not tested');
     const witness=await inspectPublicAuth(c,fetch,!!approval);
     console.log('ZS_APP_STAGE_PUBLIC_AUTH_WITNESS: '+JSON.stringify(witness));
     if(!witness.ok)stop('PUBLIC_AUTH_PAGE_OR_SESSION_NOT_VERIFIED');
-    if((mode==='update-auth'||mode==='enable-setup')&&(!witness.fallbackPresent||!witness.callbackRevision||!witness.identityPreparation||!witness.approvalPreparation||!witness.trackingRedirect)){if(i<5)continue;stop('UPDATED_AUTH_PAGE_NOT_VERIFIED');}
+    if((mode==='update-auth'||mode==='enable-setup'||mode==='advance-setup')&&(!witness.fallbackPresent||!witness.callbackRevision||!witness.identityPreparation||!witness.approvalPreparation||!witness.trackingRedirect)){if(i<5)continue;stop('UPDATED_AUTH_PAGE_NOT_VERIFIED');}
     console.log('ZS_APP_STAGE_PUBLIC_AUTH_READY: HTML, unauthenticated session refusal and closed schedule route verified; no LINE login attempted');
     return;
    }
@@ -276,4 +304,4 @@ if(require.main===module)main().catch(e=>{
  console.error(typeof e?.message==='string'&&e.message.startsWith('ZS_APP_STAGE_NO_GO_')?e.message:'ZS_APP_STAGE_NO_GO_UNCLASSIFIED');
  process.exitCode=1;
 });
-module.exports={readConfig,manual,expectedSchema,schemaText,metadata,parseSetupApproval,setupBindings,assertBindings,proveDb,proveWorker,upload,health,inspectPublicAuth,updateMetadata,NAME,DBNAME};
+module.exports={readConfig,manual,expectedSchema,schemaText,metadata,setupWitnessSql,classifySetupWitness,parseSetupApproval,setupBindings,assertBindings,proveDb,proveWorker,upload,health,inspectPublicAuth,updateMetadata,NAME,DBNAME};
