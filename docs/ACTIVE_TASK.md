@@ -1,5 +1,5 @@
 # 現在の開発作業（既存標準アプリのD1移行）
-更新：2026/11/25。基準 main 15450078（PR #568）。過去詳細は[以前のACTIVE_TASK](https://github.com/hitoriojisan52/zenryoku-smash-staging/blob/a726e808e1fbc1779265602b37f5ff188982ac5c/docs/ACTIVE_TASK.md)、Issue #517、SESSION_HANDOFF.md参照。
+更新：2026/11/25。基準 main 0e52f426（PR #569）。過去詳細は[以前のACTIVE_TASK](https://github.com/hitoriojisan52/zenryoku-smash-staging/blob/a726e808e1fbc1779265602b37f5ff188982ac5c/docs/ACTIVE_TASK.md)、Issue #517、SESSION_HANDOFF.md参照。
 
 ## 確定方針
 - GitHubを開発の正本とし、ユーザー判断・実機確認以外は原則自動化。
@@ -18,9 +18,10 @@
 - 管理者専用の領収書保存結果不明のREAD ONLY一覧/個別照合を既存管理者メニューに接続。D1 pending claimのHMAC・版、外部marker/bytes SHA/ACL、最新権限と行状態再照合。ファイルが見つからない場合も未保存と断定しない。自動再送/添付/削除/復元なし、Drive ID/URL/bytes非公開。実環境で意図的に不明結果を発生させない。PR #566 CI5/5、Worker 45424684327/Pages 45424682204 成功。実環境の既存領収書 custody live=2/files=5/pending=0、未認証拒否・日程保全。ユーザー実機3/3成功（空一覧・更新・閉じる）。
 - 検証用メニューの利用申請ボタンがD1起動後無効のままになっていたため、既存確定仕様（単独画面、検証メニューからの導線可）に従いnative限定で復帰、絶対パスへの遷移・認証/権限を維持。#567 実配備成功、実機遷移失敗。[報告](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7136199842)。真因は旧boot内でだけsetupRegistration_を呼びnative bootが未接続。native bootから実関数を実行する回帰を追加。会員本人・他の会員の申請/役割変更は行わない。
 - 試合削除の管理者専用READ ONLY履歴を追加：D1 archive chunks/SHA・全revision/操作監査/閲覧リンク参照照合、現役対戦表存在時の上書き不可・日程削除時の不可を表示。復元書込・リンク再有効化なし。#568 CI5/5、Worker/Pages成功、[ユーザー実機6/6成功](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7136526812)。
-- 管理者明示復旧：最新削除のみ、現役不在・日程/参加者一致、SHA/HMAC/監査・操作世代照合、全履歴再挿入と新規版・復旧監査を単一D1 batch。削除アーカイブ/旧リンク/会計/出欠不変。復旧確認画面、結果不明の操作ID照合、再作成時の版番号再利用防止。CI・実環境検証未完了。
+- 管理者明示復旧：最新削除のみ、現役不在・日程/参加者一致、SHA/HMAC/監査・操作世代照合、全履歴再挿入と新規版・復旧監査を単一D1 batch。削除アーカイブ/旧リンク/会計/出欠不変。復旧確認画面、結果不明の操作ID照合、再作成時の版番号再利用防止。PR #569 CI5/5、Worker 45430005045、Pages 45430001986 成功。実機復旧未確認。4人以上参加可能な確定日程0件。
+- 作業ブランチ `feat/native-match-test-fixture-20261125`：専用検証環境に限り、識別済み架空日程1件・架空ビジター申請4件を一度のD1 batchで準備する候補。会員/LINE本人の偽装なし、既存日程/会計残高に書込なし、開発側作成のHMAC監査、既存Cron受付確定・本人管理者による通常承認で実機検証。CIおよび実環境投入結果は未確認。結果不明時は再投入禁止。#517の最新証跡参照。
 ## 未完了
-- 次は未確認の会員/参加者/会計/試合の実機総合（別LINEテスターは保留）、試合削除履歴/復旧の残存実装と確認、LINE公式アカウント側のB/C応答・リッチメニュー接続（D1移行後、既存LINE変更なし）、総合性能/レイアウト、正式切替/本番。
+- 次は未確認の会員/参加者/会計/試合の実機総合（別LINEテスターは保留）、試合削除履歴/復旧の実機確認、LINE公式アカウント側のB/C応答・リッチメニュー接続（D1移行後、既存LINE変更なし）、総合性能/レイアウト、正式切替/本番。
 
 ## 懸念（No-Go／承認境界）
 - 未統合PR #42/#96/#100/#102、Issues #219/#227/#419/#514/#517保持。旧退役workflow再実行禁止。結果不明の書込は再実行しない。
