@@ -10,13 +10,14 @@ const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite')
  sql.exec("INSERT INTO practices VALUES('PR-past','2026-11-24','過去体育館','09:00','12:00',3,1,'秘密',1),('PR-open','2026-11-25','公開体育館','09:00','12:00',3,1,'秘密',1),('PR-pending','2026-12-01','未確定体育館','09:00','12:00',3,0,'秘密',1),('PR-empty','2026-12-31','空体育館','09:00','12:00',3,1,'秘密',1); INSERT INTO attendances VALUES('PR-open','M1','旧氏名','カクウ','member',1,''),('PR-open','V1','架空花子','ハナコ','visitor',1,'備考'||char(10)||'続き'),('PR-open','V2','架空欠席','ケッセキ','student',0,''),('PR-pending','V3','架空受付前','ウケツケ','visitor',1,''),('PR-past','V4','架空過去','カコ','visitor',1,'');");
  let reads=0;
  const db={prepare(q){assert.match(q,/^SELECT /);return {bind(...v){return {async first(){reads++;return sql.prepare(q).get(...v)||null},async all(){reads++;return {success:true,results:sql.prepare(q).all(...v)}}}}}}};
- const env={ZS_APP_STAGE_MESSAGING_ENABLED:'true',APP_NATIVE_MESSAGING_BOT_ID:bot,APP_NATIVE_MESSAGING_SECRET:'1'.repeat(32),APP_NATIVE_MESSAGING_TOKEN:'T'.repeat(60),APP_NATIVE_LINE_CHANNEL_SECRET:'2'.repeat(32),APP_NATIVE_BFF_DB:db};
- const sent=[],fetchImpl=async(u,o)=>{assert.equal(u,'https://api.line.me/v2/bot/message/reply');assert.equal(o.redirect,'manual');assert.equal(o.headers.authorization,'Bearer '+env.APP_NATIVE_MESSAGING_TOKEN);sent.push(JSON.parse(o.body));return Response.json({});};
+ const env={ZS_APP_STAGE_MESSAGING_ENABLED:'true',APP_NATIVE_MESSAGING_BOT_ID:bot,APP_NATIVE_MESSAGING_SECRET:'1'.repeat(32),APP_NATIVE_MESSAGING_CHANNEL_ID:'9999999999',LINE_LOGIN_CHANNEL_ID:'8888888888',APP_NATIVE_LINE_CHANNEL_SECRET:'2'.repeat(32),APP_NATIVE_BFF_DB:db};
+ const sent=[],token='T'.repeat(60);let tokenCalls=0;
+ const fetchImpl=async(u,o)=>{assert.equal(o.redirect,'manual');if(u==='https://api.line.me/oauth2/v3/token'){tokenCalls++;assert.deepEqual(Object.fromEntries(new URLSearchParams(o.body)),{grant_type:'client_credentials',client_id:env.APP_NATIVE_MESSAGING_CHANNEL_ID,client_secret:env.APP_NATIVE_MESSAGING_SECRET});return Response.json({access_token:token,token_type:'Bearer',expires_in:900});}assert.equal(u,'https://api.line.me/v2/bot/message/reply');assert.equal(o.headers.authorization,'Bearer '+token);sent.push(JSON.parse(o.body));return Response.json({});};
  const options={clock:()=>now,fetchImpl};
  const event=(text='日程確認',over={})=>({type:'message',mode:'active',source:{type:'user',userId:sub},message:{type:'text',text},timestamp:now.getTime(),replyToken:'r'.repeat(32),deliveryContext:{isRedelivery:false},...over});
  const signed=(events,{dest=bot,signature,body,extra={}}={})=>{body=body??JSON.stringify({destination:dest,events});return new Request('https://example.invalid'+LINE_WEBHOOK_PATH,{method:'POST',headers:{'x-line-signature':signature??createHmac('sha256',env.APP_NATIVE_MESSAGING_SECRET).update(body).digest('base64'),...extra},body});};
  const run=(events,opts)=>handleLineWebhook(signed(events,opts),env,options);
- assert.equal((await run([])).status,200);assert.equal(reads,0);assert.equal(sent.length,0);
+ assert.equal((await run([])).status,200);assert.equal(reads,0);assert.equal(sent.length,0);assert.equal(tokenCalls,0);
  assert.equal((await run([event()],{signature:'wrong'})).status,401);assert.equal((await run([event()],{dest:unknown})).status,403);
  assert.equal((await run([event()],{extra:{cookie:'browser'}})).status,404);
  assert.equal((await handleLineWebhook(signed([event()]),{...env,ZS_APP_STAGE_MESSAGING_ENABLED:'false'},options)).status,404);
@@ -29,7 +30,7 @@ const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite')
  for(const command of ['日程確認','参加者一覧']){assert.equal((await run([event(command,{source:{type:'user',userId:unknown}})])).status,200);assert.match(sent.at(-1).messages[0].text,/利用登録済み/);}
  sql.exec('UPDATE members SET active=0');await assert.rejects(()=>readLineParticipants(db,sub,now),/forbidden/);
  assert.equal((await run([event('参加者一覧')])).status,200);assert.match(sent.at(-1).messages[0].text,/利用登録済み/);
- let attempt=0;assert.equal((await handleLineWebhook(signed([event()]),env,{clock:()=>now,fetchImpl:async()=>{attempt++;throw Error('unknown');}})).status,200);assert.equal(attempt,1);
+ let attempt=0;assert.equal((await handleLineWebhook(signed([event()]),env,{clock:()=>now,fetchImpl:async(u,o)=>{if(u.endsWith('/oauth2/v3/token'))return fetchImpl(u,o);attempt++;throw Error('unknown');}})).status,200);assert.equal(attempt,1);
  const origin='https://zenryoku-smash-app-native-business-stage.example.workers.dev';
  const stage={...env,APP_NATIVE_BFF_ORIGIN:origin,APP_NATIVE_BFF_ENABLED:'true',APP_NATIVE_BUSINESS_ENABLED:'false',ZS_APP_STAGE_AUTH_ONLY:'true',APP_NATIVE_BFF_DB:{prepare(){return {bind(){return {first:async()=>({marker:'ZS_APP_NATIVE_BUSINESS_STAGE_20261124'})}}}}}};
  assert.equal((await handleBusinessStage(new Request(origin+LINE_WEBHOOK_PATH,{method:'POST',body:'{}'}),stage,options)).status,404);
