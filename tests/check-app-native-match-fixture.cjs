@@ -28,6 +28,8 @@ const d=require('../scripts/app-native-business-stage.cjs'),f=require('../script
  await assert.rejects(()=>runBatch(plan));assert.equal(f.inspect(read,seed),'absent');sql.prepare('DELETE FROM practices WHERE practice_id=?').run('PR-SYN-existing');
  const env={GITHUB_REPOSITORY:'hitoriojisan52/zenryoku-smash-staging',GITHUB_REF:'refs/heads/main',GITHUB_RUN_ATTEMPT:'1',GITHUB_EVENT_NAME:'push',ZS_APP_STAGE_MATCH_FIXTURE_ACTIVATION:'20261125-match-fixture-approved'};
  d.manual(env,'provision-match-fixture');for(const bad of [{GITHUB_RUN_ATTEMPT:'2'},{GITHUB_EVENT_NAME:'workflow_dispatch'},{GITHUB_REF:'refs/heads/feat'},{ZS_APP_STAGE_MATCH_FIXTURE_ACTIVATION:''}])assert.throws(()=>d.manual({...env,...bad},'provision-match-fixture'));
+ const inspectEnv={...env,ZS_APP_STAGE_MATCH_FIXTURE_ACTIVATION:'',ZS_APP_STAGE_MATCH_FIXTURE_INSPECTION:'20261125-match-fixture-inspect'};
+ d.manual(inspectEnv,'inspect-match-fixture');assert.throws(()=>d.manual(inspectEnv,'provision-match-fixture'));assert.throws(()=>d.manual(env,'inspect-match-fixture'));assert.throws(()=>d.manual({...inspectEnv,GITHUB_RUN_ATTEMPT:'2'},'inspect-match-fixture'));
  const c={seed,origin:'https://zenryoku-smash-app-native-business-stage.example.workers.dev',account:'a'.repeat(32),id:'11111111-2222-3333-4444-555555555555',d1Token:'fictional-only'};
  let calls=0;
  const mock=async(url,o)=>{calls++;assert.equal(url,'https://api.cloudflare.com/client/v4/accounts/'+c.account+'/d1/database/'+c.id+'/query');assert.equal(o.method,'POST');assert.equal(o.redirect,'manual');const result=await runBatch(JSON.parse(o.body).batch);return Response.json({success:true,result});};

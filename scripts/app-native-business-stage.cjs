@@ -42,7 +42,7 @@ function manual(env,mode){
  if(env.GITHUB_REPOSITORY!=='hitoriojisan52/zenryoku-smash-staging'||
     env.GITHUB_REF!=='refs/heads/main'||env.GITHUB_RUN_ATTEMPT!=='1'||
     !((env.GITHUB_EVENT_NAME==='workflow_dispatch'&&['update-auth','inspect','enable-setup'].includes(mode))||
-      (env.GITHUB_EVENT_NAME==='push'&&(mode==='update-auth'||(mode==='advance-setup'&&env.ZS_APP_STAGE_SETUP_ACTIVATION==='20261124-approved')||(mode==='provision-test'&&env.ZS_APP_STAGE_SETUP_ACTIVATION==='20261124-test-auto-approved')||(mode==='update-schedule'&&env.ZS_APP_STAGE_SETUP_ACTIVATION==='20261124-schedule-test-approved')||(mode==='enable-liff'&&env.ZS_APP_STAGE_LIFF_ACTIVATION==='20261124-liff-test-approved')||(mode==='enable-schedule-complete'&&env.ZS_APP_STAGE_SCHEDULE_ACTIVATION==='20261124-delete-cron-test-approved')||mode==='inspect-schedule-acceptance'||(mode==='provision-match-fixture'&&env.ZS_APP_STAGE_MATCH_FIXTURE_ACTIVATION==='20261125-match-fixture-approved')||(mode==='enable-members'&&env.ZS_APP_STAGE_MEMBER_ACTIVATION==='20261124-members-test-approved')||(mode==='enable-guest'&&env.ZS_APP_STAGE_GUEST_ACTIVATION==='20261124-guest-test-approved')||(mode==='enable-receipt'&&env.ZS_APP_STAGE_RECEIPT_ACTIVATION==='20261124-receipt-test-approved')))))stop('MANUAL_MAIN_ONLY');
+      (env.GITHUB_EVENT_NAME==='push'&&(mode==='update-auth'||(mode==='advance-setup'&&env.ZS_APP_STAGE_SETUP_ACTIVATION==='20261124-approved')||(mode==='provision-test'&&env.ZS_APP_STAGE_SETUP_ACTIVATION==='20261124-test-auto-approved')||(mode==='update-schedule'&&env.ZS_APP_STAGE_SETUP_ACTIVATION==='20261124-schedule-test-approved')||(mode==='enable-liff'&&env.ZS_APP_STAGE_LIFF_ACTIVATION==='20261124-liff-test-approved')||(mode==='enable-schedule-complete'&&env.ZS_APP_STAGE_SCHEDULE_ACTIVATION==='20261124-delete-cron-test-approved')||mode==='inspect-schedule-acceptance'||(mode==='inspect-match-fixture'&&env.ZS_APP_STAGE_MATCH_FIXTURE_INSPECTION==='20261125-match-fixture-inspect')||(mode==='provision-match-fixture'&&env.ZS_APP_STAGE_MATCH_FIXTURE_ACTIVATION==='20261125-match-fixture-approved')||(mode==='enable-members'&&env.ZS_APP_STAGE_MEMBER_ACTIVATION==='20261124-members-test-approved')||(mode==='enable-guest'&&env.ZS_APP_STAGE_GUEST_ACTIVATION==='20261124-guest-test-approved')||(mode==='enable-receipt'&&env.ZS_APP_STAGE_RECEIPT_ACTIVATION==='20261124-receipt-test-approved')))))stop('MANUAL_MAIN_ONLY');
 }
 const prefix='/workers/scripts/'+NAME;
 const root=c=>'https://api.cloudflare.com/client/v4/accounts/'+c.account;
@@ -104,7 +104,15 @@ function cli(c,token,args){
  const env={PATH:process.env.PATH,HOME:process.env.HOME,
   CLOUDFLARE_API_TOKEN:token,CLOUDFLARE_ACCOUNT_ID:c.account,WRANGLER_SEND_METRICS:'false',CI:'true'};
  const p=cp.spawnSync('npx',['--yes',WRANGLER,...args],{cwd:ROOT,env,encoding:'utf8',timeout:180000,maxBuffer:8*1024*1024});
- if(p.error||p.status!==0)stop('CLI_'+args[0].toUpperCase()+'_FAILED_OR_UNKNOWN');
+ if(p.error||p.status!==0){
+  if(args[0]==='d1'){
+   const msg=String(p.stderr||'')+' '+String(p.stdout||'');
+   const reason=/too large|too long|too big|size limit|SQLITE_TOOBIG|statement length/i.test(msg)?'SIZE_LIMIT':/too many SQL variables|too many parameters/i.test(msg)?'PARAMETER_LIMIT':/expression tree|too many terms|parser stack/i.test(msg)?'EXPRESSION_LIMIT':/SQLITE_ERROR|syntax error|no such (column|table)/i.test(msg)?'SQL_ERROR':/unauthorized|authentication|permission|forbidden/i.test(msg)?'AUTH':/timeout|timed out|ETIMEDOUT/i.test(msg)||p.error?.code==='ETIMEDOUT'?'TIMEOUT':'UNCLASSIFIED';
+   const i=args.indexOf('--command');
+   console.error('ZS_APP_STAGE_D1_DIAGNOSTIC: '+reason+' commandBytes='+(i>=0?Buffer.byteLength(args[i+1]||''):0));
+  }
+  stop('CLI_'+args[0].toUpperCase()+'_FAILED_OR_UNKNOWN');
+ }
  return p.stdout;
 }
 function query(c,conf,sql){
@@ -612,20 +620,32 @@ function inspectScheduleAcceptance(c,conf){
 }
 async function main(){
  const mode=process.argv[2];manual(process.env,mode);const c=readConfig(process.env);
- const approval=['enable-setup','advance-setup','provision-test','update-schedule','enable-liff','enable-schedule-complete','inspect-schedule-acceptance','enable-members','enable-guest','enable-receipt','provision-match-fixture'].includes(mode)?parseSetupApproval(process.env.ZS_APP_STAGE_SETUP_APPROVAL):null;
+ const approval=['enable-setup','advance-setup','provision-test','update-schedule','enable-liff','enable-schedule-complete','inspect-schedule-acceptance','enable-members','enable-guest','enable-receipt','provision-match-fixture','inspect-match-fixture'].includes(mode)?parseSetupApproval(process.env.ZS_APP_STAGE_SETUP_APPROVAL):null;
  await proveDb(c);
- const surface=await proveWorker(c,{fresh:mode==='deploy',allowCron:['update-schedule','inspect-schedule-acceptance','enable-members','enable-guest','enable-receipt','provision-match-fixture'].includes(mode)});
+ const surface=await proveWorker(c,{fresh:mode==='deploy',allowCron:['update-schedule','inspect-schedule-acceptance','enable-members','enable-guest','enable-receipt','provision-match-fixture','inspect-match-fixture'].includes(mode)});
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'zs-app-business-'));
  try{
   const conf=config(c,dir);
-  if(mode==='provision-match-fixture'){
+  if(mode==='inspect-match-fixture'||mode==='provision-match-fixture'){
    const liffId=liffIdFromSurface(c,surface),receiptUrl=receiptFromSurface(surface);
    if(!liffId||!completeFromSurface(surface)||!memberFromSurface(surface)||!guestFromSurface(surface)||!receiptUrl)stop('MATCH_FIXTURE_SCOPE');
    const schemaMode={scheduleState:true,liff:true,deletion:true,memberState:true,guestState:true,receiptState:true};
    assertBindings(c,surface,approval,liffId,true,true,true,receiptUrl);
+   if(mode==='inspect-match-fixture'){
+    const state=matchFixture.inspect(sql=>query(c,conf,sql),c.seed);
+    console.log('ZS_APP_STAGE_MATCH_FIXTURE_READ_ONLY: '+state+'; no mutation');
+    console.log('ZS_APP_STAGE_MATCH_FIXTURE_SCHEMA_CHECK');
+    if(verifySchema(c,conf,schemaMode)!=='ready')stop('MATCH_FIXTURE_SETUP');
+    console.log('ZS_APP_STAGE_MATCH_FIXTURE_ARCHIVE_CHECK');
+    verifyScheduleArchive(c,conf);await verifyReceiptState(c,conf);
+    console.log('ZS_APP_STAGE_MATCH_FIXTURE_INSPECT_PASS');return;
+   }
+   console.log('ZS_APP_STAGE_MATCH_FIXTURE_PREFLIGHT');
    if(verifySchema(c,conf,schemaMode)!=='ready')stop('MATCH_FIXTURE_SETUP');
    verifyScheduleArchive(c,conf);await verifyReceiptState(c,conf);
+   console.log('ZS_APP_STAGE_MATCH_FIXTURE_BATCH_BEGIN');
    const result=await matchFixture.provision(c,sql=>query(c,conf,sql));
+   console.log('ZS_APP_STAGE_MATCH_FIXTURE_BATCH_ACK');
    if(verifySchema(c,conf,schemaMode)!=='ready')stop('MATCH_FIXTURE_POSTCHECK');
    verifyScheduleArchive(c,conf);await verifyReceiptState(c,conf);
    console.log('ZS_APP_STAGE_MATCH_FIXTURE_PENDING: '+JSON.stringify(result)+'; no LINE impersonation, no member or balance changes; standard Cron publication and admin approvals required');
