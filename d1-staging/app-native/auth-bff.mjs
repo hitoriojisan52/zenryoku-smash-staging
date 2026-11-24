@@ -172,6 +172,23 @@ async function session(req,c,clock,requireCsrf){
  if(!SUB.test(sub))deny(401,'unauthorized');
  return {sub,sh,bh,csrf,expiresAt:row.expires_at};
 }
+// The approved single-D1 authority boundary requires the session to still be
+// live in the same transaction as a business write. A malformed JSON call is
+// deliberately evaluated only on a failed guard; SQLite aborts that batch.
+// No extra persisted gate row or audit event is created.
+const LIVE_SESSION_FENCE="SELECT CASE WHEN EXISTS(SELECT 1 FROM app_auth_sessions s JOIN app_auth_browsers b ON b.browser_hash=s.browser_hash WHERE s.session_hash=? AND s.browser_hash=? AND s.expires_at>? AND s.revoked_at IS NULL AND b.expires_at>? AND b.revoked_at IS NULL) THEN 1 ELSE json_extract('SESSION_REVOKED','$.ok') END AS authorized";
+function sessionBoundDb(c,s,clock){
+ return {
+  prepare:sql=>c.db.prepare(sql),
+  async batch(statements){
+   const now=time(clock);
+   const res=await c.db.batch([stmt(c,LIVE_SESSION_FENCE,s.sh,s.bh,now,now),...statements]);
+   if(!Array.isArray(res)||res.length!==statements.length+1||
+      res[0]?.success!==true||res[0]?.results?.[0]?.authorized!==1)deny(503,'result_unknown');
+   return res.slice(1);
+  }
+ };
+}
 const routes=new Map([
  [P+'schedule/list',readAppNativeScheduleList],
  [P+'schedule/add',addAppNativeSchedule],
@@ -206,6 +223,7 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,clock=()=>new 
   }
   const action=routes.get(path);
   if(!action)deny(404,'not_found');
+  if(env.APP_NATIVE_BUSINESS_ENABLED!=='true')deny(503,'unavailable');
   if(req.method!=='POST')deny(405,'method_not_allowed');
   requireApi(req,c,true);
   const body=await readBody(req);
@@ -213,7 +231,10 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,clock=()=>new 
   const s=await session(req,c,clock,true);
   // The existing native adapters recheck live D1 membership, and writes include
   // current admin + setup state in their transaction SQL. No client role/subject.
-  return json(200,await action({db:c.db,verifiedLineSubject:s.sub,body,auditHmacKey:c.auditKey,now:clock()}));
+  const value=await action({db:sessionBoundDb(c,s,clock),verifiedLineSubject:s.sub,body,auditHmacKey:c.auditKey,now:clock()});
+  // Recheck session before returning reads and receipts, including replay results.
+  await session(req,c,clock,true);
+  return json(200,value);
  }catch(e){
   const mapping={invalid_input:400,forbidden:403,schedule_read_forbidden:403,
    schedule_read_unauthenticated:401,setup_incomplete:409,conflict:409,not_found:404,result_unknown:503};
@@ -225,3 +246,20 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,clock=()=>new 
   return json(status,{ok:false,error:code});
  }
 }
+
+/** Minimal login/status shell, not the operational UI. No membership or amount
+ * registration is possible here. The API can run with business routes OFF.
+ */
+export async function handleAppNativeWorker(req,env,options={}){
+ const url=new URL(req.url);
+ if(url.pathname!=='/d1-app/')return handleAppNativeBff(req,env,options);
+ try{
+  config(env,req);
+  if(req.method!=='GET'||url.search)deny(404,'not_found');
+  const nonce=random();
+  const html='<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>全力☆スマッシュ LINE認証確認</title><style nonce="'+nonce+'">body{font-family:system-ui,sans-serif;margin:0;background:#f5f7fb;color:#182334}main{max-width:480px;margin:24px auto;padding:18px;background:white;border-radius:12px}h1{font-size:20px}p{line-height:1.6}a,button{display:block;width:100%;box-sizing:border-box;padding:12px;border:0;border-radius:6px;background:#1767c4;color:white;text-align:center;text-decoration:none;font-size:16px}button[hidden],a[hidden]{display:none}#status{padding:12px;border-radius:6px;background:#eef4ff;border:1px solid #9dbdf0}#status.ok{background:#e8f7eb;border-color:#8ac698}#status.error{background:#feecec;border-color:#dc8686}#status.warning{background:#fff4d7;border-color:#e4bf67}.spinner{display:inline-block;width:12px;height:12px;border:2px solid #a8c4ec;border-top-color:#1767c4;border-radius:50%;animation:spin 1s linear infinite;margin-right:6px}@keyframes spin{to{transform:rotate(360deg)}}</style></head><body><main><h1>全力☆スマッシュ</h1><p>LINE本人認証の確認</p><p id="status" role="status"><span class="spinner"></span>認証状態を確認しています…</p><a id="login" href="/d1-app/v1/auth/start" hidden>LINEでログイン</a><button id="logout" hidden>ログアウト</button><p>この画面では管理者登録・残高登録・既存システムの変更は行いません。</p></main><script nonce="'+nonce+'">const statusBox=document.getElementById("status"),login=document.getElementById("login"),logout=document.getElementById("logout");let csrf="";function show(t,m){statusBox.className=t;statusBox.textContent=m;}async function check(){try{const r=await fetch("/d1-app/v1/auth/session",{headers:{"x-zs-request":"1"},credentials:"same-origin",cache:"no-store",signal:AbortSignal.timeout(15000)});if(r.status===401){show("warning","LINEでログインしてください。");login.hidden=false;return;}if(!r.ok)throw Error();const j=await r.json();if(!j.ok||!j.data.authenticated)throw Error();csrf=j.data.csrfToken;show("ok",j.data.active?"LINE本人認証・会員確認が完了しました。":"LINE本人認証が完了しました。会員登録は行っていません。");logout.hidden=false;}catch{show("error","認証状態を確認できませんでした。画面を再読込してください。");}}logout.addEventListener("click",async()=>{logout.disabled=true;try{const r=await fetch("/d1-app/v1/auth/logout",{method:"POST",credentials:"same-origin",headers:{"x-zs-request":"1","x-csrf-token":csrf},signal:AbortSignal.timeout(15000)});if(!r.ok)throw Error();csrf="";location.reload();}catch{show("error","ログアウト結果を確認できません。画面を再読込してください。");logout.disabled=false;}});check();</script></body></html>';
+  return new Response(html,{headers:{...safe,'content-type':'text/html; charset=utf-8',
+   'content-security-policy':"default-src 'none'; script-src 'nonce-"+nonce+"'; style-src 'nonce-"+nonce+"'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"}});
+ }catch{return json(503,{ok:false,error:'unavailable'});}
+}
+export default {fetch:(request,env)=>handleAppNativeWorker(request,env)};

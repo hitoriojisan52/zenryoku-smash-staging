@@ -7,7 +7,7 @@
 - [業務機能完成計画](FEATURE_DELIVERY_PLAN.md)・[独立環境の復旧履歴](D1_APP_NATIVE_INTEGRATION_SETUP.md)・[SESSION_HANDOFF](SESSION_HANDOFF.md)を参照。過去のACTIVE_TASKの記述はGit履歴に保持。新D1の架空接続のための `probe`、旧deploy/recover/resume、Re-runは完了済みとして禁止。専用D1は非空。初期設定の再依頼なし。
 
 ## 未完了（#219/#227/#517）
-- `d1-staging/app-native/auth-bff.mjs` と候補auth schemaを追加。LINE公式authorization code/PKCE/nonce、D1単回CAS、暗号化した短期セッション、同一origin・CSRF、現役会員/管理者の再照合、日程list/add/confirm/lookupを同じHTTP境界に接続。未配備で既存Workerにimportなし。実LINEではなくmock provider＋実SQLiteの回帰を既存CIで行う。
+- `d1-staging/app-native/auth-bff.mjs` と候補auth schemaを追加。LINE公式authorization code/PKCE/nonce、D1単回CAS、暗号化した短期セッション、同一origin・CSRF、現役会員/管理者の再照合、同一D1 batch内のsession失効ガード、日程list/add/confirm/lookupを同じHTTP境界に接続。業務APIは別フラグ初期disabled。認証確認用の同一originブラウザ画面とWorker entryを用意（既存運用UIは未結合）。未配備で既存Workerにimportなし。実LINEではなくmock provider＋実SQLiteの回帰を既存CIで行う。
 - 本人認証の実環境試験は実LINE・専用業務用Worker/D1の個別承認が必要。**#19の架空データ入り環境を流用しない**。別用途#514の承認を流用しない。まず実本人認証のみ、実管理者・実残高登録、LIFF設定変更、既存47切替、Cron本登録、本番は別承認。初期管理者/初期残高の実画面、結果不明read-only、LINE B・25日Cron・各業務機能は未完了。
 
 ## 懸念（No-Go／保護）

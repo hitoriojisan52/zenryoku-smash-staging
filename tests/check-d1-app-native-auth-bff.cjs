@@ -4,27 +4,31 @@ const fs=require('node:fs');
 const path=require('node:path');
 const {DatabaseSync}=require('node:sqlite');
 (async()=>{
- const {handleAppNativeBff:handle}=await import('../d1-staging/app-native/auth-bff.mjs');
+ const {handleAppNativeBff:handle,handleAppNativeWorker:worker}=await import('../d1-staging/app-native/auth-bff.mjs');
  const sql=new DatabaseSync(':memory:');sql.exec('PRAGMA foreign_keys=ON');
  const root=path.resolve(__dirname,'..');
  for(const p of ['d1-staging/migrations/0002_business_skeleton.sql','d1-staging/phase38/app-native-candidate.sql',
   'd1-staging/phase39/initialization-guards-candidate.sql','d1-staging/app-native/schedule-confirm-guards-candidate.sql',
   'd1-staging/app-native/auth-schema-candidate.sql'])sql.exec(fs.readFileSync(path.join(root,p),'utf8'));
  const sub='U'+'a'.repeat(32),ordinary='U'+'b'.repeat(32);
+ let revokeBeforeBusinessBatch=false;
  const db={
   prepare(q){const bound=(...v)=>({
+   isRead:/^SELECT /i.test(q),
    async first(){return sql.prepare(q).get(...v)||null;},
    async all(){return {success:true,results:sql.prepare(q).all(...v)};},
    async run(){return {success:true,meta:{changes:Number(sql.prepare(q).run(...v).changes)}};}
   });return {...bound(),bind:bound};},
-  async batch(s){sql.exec('BEGIN IMMEDIATE');try{const out=[];for(const x of s)out.push(await x.run());sql.exec('COMMIT');return out;}catch(e){sql.exec('ROLLBACK');throw e;}}
+  async batch(s){
+   if(revokeBeforeBusinessBatch){revokeBeforeBusinessBatch=false;sql.exec('UPDATE app_auth_sessions SET revoked_at=1 WHERE revoked_at IS NULL');}
+   sql.exec('BEGIN IMMEDIATE');try{const out=[];for(const x of s)out.push(x.isRead?await x.all():await x.run());sql.exec('COMMIT');return out;}catch(e){sql.exec('ROLLBACK');throw e;}}
  };
  // Seed an independently prepared fictional admin/opening using existing guards.
  sql.prepare("INSERT INTO members(member_id,display_name,line_user_id,active,is_admin) VALUES('M-SYN','架空',?,1,1)").run(sub);
  sql.exec("INSERT INTO app_setup_state(singleton_key,state,bootstrap_admin_member_id,generation,operation_id,updated_at) VALUES('app','admin_ready','M-SYN',1,'OP-SYN-admin','2026-11-24T00:00:00Z'); INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES('OP-SYN-admin','setup.admin','M-SYN','2026-11-24T00:00:00Z','app','{}'); INSERT INTO ledger_rows(row_id,ledger_date,label,income_yen,expense_yen,balance_yen,kind,status,version,created_by_member_id) VALUES('OPENING-SYN','2026-11-24','架空初期残高',0,0,1000,'opening','confirmed',1,'M-SYN'); UPDATE app_setup_state SET state='ready',opening_row_id='OPENING-SYN',generation=2,operation_id='OP-SYN-opening' WHERE singleton_key='app'; INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES('OP-SYN-opening','setup.opening','M-SYN','2026-11-24T00:00:00Z','OPENING-SYN','{}');");
  sql.prepare("INSERT INTO members(member_id,display_name,line_user_id,active,is_admin) VALUES('M-MEMBER','架空一般',?,1,0)").run(ordinary);
  const origin='https://app.example.invalid',P='/d1-app/v1/';
- const env={APP_NATIVE_BFF_ENABLED:'true',APP_NATIVE_BFF_DB:db,APP_NATIVE_BFF_ORIGIN:origin,
+ const env={APP_NATIVE_BFF_ENABLED:'true',APP_NATIVE_BUSINESS_ENABLED:'true',APP_NATIVE_BFF_DB:db,APP_NATIVE_BFF_ORIGIN:origin,
   LINE_LOGIN_CHANNEL_ID:'1234567890',APP_NATIVE_LINE_CHANNEL_SECRET:'fictional-secret-123456',
   APP_NATIVE_AUTH_KEY_HEX:'a'.repeat(64),APP_NATIVE_AUDIT_HMAC_KEY:'b'.repeat(64)};
  let now=new Date('2026-11-24T00:00:00Z'),calls=0,nonce,challenge,subject=sub,badNonce=false;
@@ -73,18 +77,28 @@ const {DatabaseSync}=require('node:sqlite');
  };
  assert.equal((await call(req('auth/start'),{...env,APP_NATIVE_BFF_ENABLED:'false'})).status,503);
  assert.equal((await call(req('auth/start'),{...env,ZS_APP_NATIVE_SYNTHETIC_ONLY:'true'})).status,503);
- const admin=await login();const info=await session(admin);assert.equal(info.admin,true);
+ const shell=await worker(new Request(origin+'/d1-app/'),env);
+ assert.equal(shell.status,200);assert.match(await shell.text(),/LINEでログイン/);
+ assert.match(shell.headers.get('content-security-policy'),/script-src 'nonce-/);
+ let admin=await login();let info=await session(admin);assert.equal(info.admin,true);
  const stored=sql.prepare('SELECT subject_ciphertext FROM app_auth_sessions').get();
  assert.ok(!stored.subject_ciphertext.includes(sub));assert.equal(calls,2);
  // Same callback cannot perform a second provider exchange or issue another session.
  assert.equal((await call(req(admin.cb,'GET',{cookie:admin.browser}))).status,409);assert.equal(calls,2);
- const h=headers(admin,info.csrfToken);
+ let h=headers(admin,info.csrfToken);
+ assert.equal((await call(req('schedule/list','POST',h,{}),{...env,APP_NATIVE_BUSINESS_ENABLED:'false'})).status,503);
  assert.equal((await call(req('schedule/list','POST',{...h,origin:'https://foreign.invalid'},{}))).status,403);
  assert.equal((await call(req('schedule/list','POST',headers(admin),{}))).status,403);
  assert.equal((await call(req('schedule/list','POST',h,{subject:sub}))).status,400);
  assert.equal((await call(req('schedule/list','POST',{...h,cookie:admin.session},{}))).status,401);
  const add={operationId:'OP-SYN-ADD-0001',practiceId:'PR-SYN-00000001',date:'2026-11-25',
   place:'架空体育館',startTime:'09:00',endTime:'12:00',hours:3,remark:''};
+ // Session revoked after HTTP auth but before native transaction must not write.
+ revokeBeforeBusinessBatch=true;
+ const denied=await call(req('schedule/add','POST',h,add));assert.equal(denied.status,503);
+ assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM practices').get().n,0);
+ assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM operation_audit WHERE operation='schedule.add'").get().n,0);
+ admin=await login();info=await session(admin);h=headers(admin,info.csrfToken);
  const write=await call(req('schedule/add','POST',h,add));assert.equal(write.status,200);
  assert.equal((await write.json()).data.practiceId,add.practiceId);
  const pending=await (await call(req('schedule/list','POST',h,{}))).json();
