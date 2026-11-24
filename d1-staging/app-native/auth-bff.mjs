@@ -1,6 +1,6 @@
 import {readMatchPractices,readMatch,createMatch,updateMatch,deleteMatch,lookupMatch,issueMatchGuest,revokeMatchGuest,readMatchGuest} from './match-native.mjs';
 import {readLedger,changeLedger,lookupLedger} from './ledger.mjs';
-import {uploadReceipt,readReceipt,lookupReceipt} from './receipt.mjs';
+import {uploadReceipt,readReceipt,lookupReceipt,listReceiptReview,inspectReceiptReview} from './receipt.mjs';
 import {createReceiptGasStore} from './receipt-gas-store.mjs';
 import {readCollection,setPayment,setCategory,setAdjustment,setExpense,readCash,saveCash,lookupCollection} from './collection.mjs';
 /**
@@ -289,7 +289,7 @@ const memberWrites=new Set([P+'member/apply',...['decide','edit','role','withdra
 const matchRoutes=new Map([[P+'match/practices',readMatchPractices],[P+'match/get',readMatch],[P+'match/create',createMatch],[P+'match/change',updateMatch],[P+'match/delete',deleteMatch],[P+'match/operation',lookupMatch],[P+'match/share',issueMatchGuest],[P+'match/share/revoke',revokeMatchGuest]]);
 const guestPaths=new Set([P+'match/share',P+'match/share/revoke',P+'match/guest']);
 const matchWrites=new Set(['match/create','match/change','match/delete','match/share','match/share/revoke'].map(x=>P+x));
-const receiptRoutes=new Map([[P+'receipt/upload',uploadReceipt],[P+'receipt/get',readReceipt],[P+'receipt/lookup',lookupReceipt]]);
+const receiptRoutes=new Map([[P+'receipt/upload',uploadReceipt],[P+'receipt/get',readReceipt],[P+'receipt/lookup',lookupReceipt],[P+'receipt/review-list',listReceiptReview],[P+'receipt/review-inspect',inspectReceiptReview]]);
 const ledgerRoutes=new Map([[P+'ledger',readLedger],[P+'ledger/change',changeLedger],[P+'ledger/lookup',lookupLedger]]);
 const collectionRoutes=new Map([[P+'overview',readCollection],[P+'payment',setPayment],[P+'category',setCategory],[P+'adjustment',setAdjustment],[P+'expense',setExpense],[P+'cash/get',readCash],[P+'cash/save',saveCash],[P+'collection/lookup',lookupCollection]]);
 const collectionWrites=new Set(['payment','category','adjustment','expense','cash/save'].map(x=>P+x));

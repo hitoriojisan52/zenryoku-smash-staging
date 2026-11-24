@@ -1,5 +1,5 @@
 # 現在の開発作業（既存標準アプリのD1移行）
-更新：2026/11/25。基準 main 528c4b7b（PR #564）。過去詳細は[以前のACTIVE_TASK](https://github.com/hitoriojisan52/zenryoku-smash-staging/blob/a726e808e1fbc1779265602b37f5ff188982ac5c/docs/ACTIVE_TASK.md)、Issue #517、SESSION_HANDOFF.md参照。
+更新：2026/11/25。基準 main 08159c24（PR #565）。過去詳細は[以前のACTIVE_TASK](https://github.com/hitoriojisan52/zenryoku-smash-staging/blob/a726e808e1fbc1779265602b37f5ff188982ac5c/docs/ACTIVE_TASK.md)、Issue #517、SESSION_HANDOFF.md参照。
 
 ## 確定方針
 - GitHubを開発の正本とし、ユーザー判断・実機確認以外は原則自動化。
@@ -12,8 +12,10 @@
 
 - #564 main 528c4b7b、Worker/GAS/Pages成功、実PNG/PDFのSHA照合・2ファイル保全、pending=0。PDF表示修正版ユーザー実機3/3成功、速度多少改善。[実機報告](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7135584494)。サーバー取得各1回 PNG 2604ms/PDF 4197ms。
  
+- #565 main 08159c24、Worker 45422926607 成功、ユーザー集金管理ホーム領収書実機問題なし。通常領収書業務実機済み。[ユーザー指示](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7135837637)：性能/レイアウト追加改善は全機能実装後にまとめる。業務不足/重大安全不具合は優先。
+ 
 ## 作業再開
-- 集金管理ホームの領収書登録・表示不具合。D1起動時の全入力無効化後、隠しfile input/homeReceiptViewを復帰させていなかった。native生成画面のみ修正し、未確定対象の選択時rowId/version固定・変更時拒否、確定済みは登録不可/表示可、権限/失敗/処理中制御維持。既存47 API・旧UI・GAS/Drive共有・本番不変。生成コードの操作回帰を追加。CI/配備後にホーム実機確認。
+- 管理者専用の領収書保存結果不明のREAD ONLY一覧/個別照合を既存管理者メニューに接続。D1 pending claimのHMAC・版、外部marker/bytes SHA/ACL、最新権限と行状態再照合。ファイルが見つからない場合も未保存と断定しない。自動再送/添付/削除/復元なし、Drive ID/URL/bytes非公開。実環境で意図的に不明結果を発生させない。CI/配備後に空一覧確認。
 ## 未完了
 - 次は領収書不明結果の管理者read-only復旧確認、未確認の会員/参加者/会計/試合の実機総合・性能比較、正式切替/本番。
 

@@ -151,3 +151,56 @@ export async function readReceipt({db,verifiedLineSubject:sub,body:b,store}={}){
   await batch(db,[auth(db,sub,member)]);
   return done({status:'committed',result});
  }
+
+/** Admin-only read-only reconciliation. An observed absence is not proof of
+ * no external write; a verified file is not permission to attach or delete.
+ * Never return Drive IDs, markers, names, subjects, bytes or URLs. */
+async function reviewAdmin(db,sub){
+ if(typeof sub!=='string'||!/^U[0-9a-f]{32}$/i.test(sub))fail('forbidden');
+ const m=await q(db,"SELECT member_id FROM members WHERE line_user_id=? AND active=1 AND is_admin=1",sub).first();
+ if(!m?.member_id)fail('forbidden');return m.member_id;
+}
+const reviewAuth=(db,sub,member)=>guard(db,"EXISTS(SELECT 1 FROM members WHERE member_id=? AND line_user_id=? AND active=1 AND is_admin=1) AND EXISTS(SELECT 1 FROM app_setup_state WHERE singleton_key='app' AND state='ready' AND generation>=2)",member,sub);
+const pendingReviewSql="SELECT c.operation_id,c.actor_member_id,c.target_id,c.result_json,c.timestamp_raw,l.row_id,l.ledger_date,l.kind,l.status,l.version,l.receipt_file_id FROM operation_audit c LEFT JOIN ledger_rows l ON l.row_id=c.target_id WHERE c.operation='receipt.claim' AND NOT EXISTS(SELECT 1 FROM operation_audit a WHERE a.operation='receipt.attach' AND a.target_id=c.target_id AND a.operation_id=json_extract(c.result_json,'$.terminalId') AND a.actor_member_id=c.actor_member_id AND json_extract(a.result_json,'$.claimId')=c.operation_id AND json_extract(a.result_json,'$.requestHash')=json_extract(c.result_json,'$.requestHash'))";
+async function reviewClaim(r,key){
+ const c=json(r),m=c.meta;
+ if(!op(r.operation_id)||!id(r.actor_member_id)||!id(r.target_id)||r.row_id!==r.target_id||!allowedRow(r)||r.status!=='open'||!version(r.version)||r.version!==c.version||c.oldFileId!==r.receipt_file_id||!(c.oldFileId===''||fileId(c.oldFileId))||!hex(c.requestHash)||!hex(c.marker)||c.terminalId!=='RA-'+c.marker||!m||Object.keys(m).length!==4||typeof m.fileName!=='string'||m.fileName.length>90||!Object.hasOwn(extensions,m.mimeType)||!extensions[m.mimeType].test(m.fileName)||!Number.isSafeInteger(m.size)||m.size<5||m.size>1500000||!hex(m.sha256)||!/^\d{4}-\d{2}-\d{2}$/.test(r.ledger_date)||!Number.isFinite(Date.parse(r.timestamp_raw)))fail('conflict');
+ if(await appNativeHashRequest(key,['receipt.claim',r.actor_member_id,r.target_id,c.version,m])!==c.requestHash||await appNativeHashRequest(key,['receipt.drive',r.operation_id,c.requestHash])!==c.marker)fail('conflict');
+ return c;
+}
+export async function listReceiptReview({db,verifiedLineSubject:sub,body:b,auditHmacKey}={}){
+ exact(b,['after']);if(b.after!==null&&!op(b.after))fail('invalid_input');
+ const member=await reviewAdmin(db,sub);await requireReceiptGuards(db);
+ const [_,rows]=await batch(db,[reviewAuth(db,sub,member),q(db,pendingReviewSql+" AND c.operation_id>? ORDER BY c.operation_id LIMIT 6",b.after??'')]);
+ const records=[];
+ for(const r of rows.slice(0,5)){
+  const c=await reviewClaim(r,auditHmacKey);
+  records.push({operationId:r.operation_id,date:r.ledger_date,kind:r.kind,startedAt:r.timestamp_raw,replacement:!!c.oldFileId,status:'pending'});
+ }
+ await batch(db,[reviewAuth(db,sub,member)]);
+ return done({readOnly:true,records,next:rows.length>5?records.at(-1).operationId:null});
+}
+export async function inspectReceiptReview({db,verifiedLineSubject:sub,body:b,auditHmacKey,store}={}){
+ exact(b,['operationId']);if(!op(b.operationId)||!store?.find||!store?.read)fail('invalid_input');
+ const member=await reviewAdmin(db,sub);await requireReceiptGuards(db);
+ const [_,rows]=await batch(db,[reviewAuth(db,sub,member),q(db,pendingReviewSql+" AND c.operation_id=?",b.operationId)]);
+ if(rows.length!==1)fail('not_found');
+ const r=rows[0],c=await reviewClaim(r,auditHmacKey);
+ let status='unknown',observed=null;
+ try{
+  const found=await store.find({marker:c.marker});
+  if(found?.status==='found'&&fileId(found.fileId)&&found.fileId!==c.oldFileId){
+   observed=found.fileId;
+   await verifyFile(store,c,observed);
+   status='verified_unattached';
+  }
+ }catch{status='unverifiable';}
+ // Refuse to return a stale or cross-referenced observation. In particular
+ // an in-flight upload may finish while the external GET is running.
+ const checks=[reviewAuth(db,sub,member),q(db,pendingReviewSql+" AND c.operation_id=?",b.operationId)];
+ if(observed)checks.push(q(db,"SELECT (SELECT COUNT(*) FROM ledger_rows WHERE receipt_file_id=?)+(SELECT COUNT(*) FROM operation_audit WHERE operation='receipt.attach' AND json_extract(result_json,'$.fileId')=?) AS refs",observed,observed));
+ const v=await batch(db,checks);
+ if(v[1].length!==1||JSON.stringify(v[1][0])!==JSON.stringify(r))fail('conflict');
+ if(observed&&v[2]?.[0]?.refs!==0)status='unverifiable';
+ return done({readOnly:true,operationId:r.operation_id,status});
+}

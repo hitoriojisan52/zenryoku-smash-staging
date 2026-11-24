@@ -469,8 +469,8 @@ async function inspectGuest(c,fetcher=fetch,enabled=false){
 async function inspectReceipt(c,fetcher=fetch,enabled=false){
  try{
   const post=(p,origin=c.origin)=>fetcher(c.origin+'/d1-app/v1/receipt/'+p,{method:'POST',redirect:'manual',cache:'no-store',headers:{origin,'sec-fetch-site':'same-origin','x-zs-request':'1','content-type':'application/json'},body:'{}',signal:AbortSignal.timeout(10000)});
-  const [a,b,d,e]=await Promise.all([post('upload'),post('get'),post('lookup'),post('upload','https://invalid.example')]);
-  return [a,b,d,e].every(x=>!x.redirected)&&(!enabled?[a,b,d,e].every(x=>x.status===404):[a,b,d].every(x=>x.status===401)&&e.status===403);
+  const reads=await Promise.all(['upload','get','lookup','review-list','review-inspect'].map(p=>post(p))),e=await post('upload','https://invalid.example');
+  return [...reads,e].every(x=>!x.redirected)&&(!enabled?[...reads,e].every(x=>x.status===404):reads.every(x=>x.status===401)&&e.status===403);
  }catch{return false;}
 }
 async function receiptStore(c,url){
