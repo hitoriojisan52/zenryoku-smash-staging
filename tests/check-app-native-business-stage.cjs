@@ -114,6 +114,30 @@ const d=require('../scripts/app-native-business-stage.cjs');
  let priorLive=assets['live.js'];for(const [from,to] of [...nativeReceiptEdits].reverse()){assert.ok(priorLive.includes(to));priorLive=priorLive.replace(to,from);}
  assert.equal(priorLive.replace("\n window.SMD1ArchiveReview?.setup(S.actor);","").replace("notice.textContent=S.actor.guestShareAvailable?'D1移行中：集金・会計・対戦表・閲覧QRが利用できます。領収書は未接続です。':'D1移行中：集金・会計・対戦表が利用できます。領収書・閲覧QRは未接続です。';","notice.textContent='D1移行中：集金・会計・対戦表が利用できます。領収書・閲覧QR等は未接続です。';"),originalLive);
  assert.doesNotMatch(originalLive,/SMD1ArchiveReview/);
+ // Exercise the actual generated home-control sync and event bindings.
+ {
+  const vm=require('node:vm'),nodes=new Map(),calls=[],messages=[],file={name:'fictional.png'};
+  const $=id=>{if(!nodes.has(id))nodes.set(id,{disabled:true,value:'',options:[{value:'PR-test'}],files:[],listeners:{},addEventListener(k,fn){this.listeners[k]=fn;},click(){if(!this.disabled)calls.push(['picker']);}});return nodes.get(id);};
+  const S={actor:{role:'admin',collectionAvailable:true,ledgerAvailable:true,receiptAvailable:true},pending:new Set(),overview:{ledger:{rowId:'P-PR-test',version:1,status:'open',receiptFileId:''},practice:{date:'2026-11-28'},collectionAccess:{canCollect:false}}};
+  const ctx=vm.createContext({$,S,today:()=> '2026-11-25',window:{SMStageUX:{isBusy:()=>false}},toast:x=>messages.push(x),guard:async fn=>fn(),gateEdit:()=>{},uploadReceipt_:async(f,r)=>calls.push(['upload',f.name,r.rowId,r.version]),reload:async()=>calls.push(['reload']),viewReceipt_:id=>calls.push(['view',id])});
+  const src=assets['live.js'];
+  vm.runInContext(src.slice(src.indexOf('function syncPaymentControls(){'),src.indexOf('function drainPaymentQueue_(){')),ctx);
+  vm.runInContext(src.slice(src.indexOf(' let homeReceiptTarget=null;'),src.indexOf(" $('ledgerViewReceipt').addEventListener('click'")),ctx);
+  const sync=()=>vm.runInContext('syncPaymentControls()',ctx);
+  sync();assert.equal($('receiptBtn').disabled,false);assert.equal($('homeReceipt').disabled,false);assert.equal($('homeReceiptView').disabled,true);
+  $('receiptBtn').listeners.click();assert.deepEqual(calls,[['picker']]);
+  $('homeReceipt').files=[file];await $('homeReceipt').listeners.change();assert.deepEqual(calls.slice(1),[['upload','fictional.png','P-PR-test',1],['reload']]);
+  $('receiptBtn').listeners.click();S.overview.ledger.version=2;await $('homeReceipt').listeners.change();assert.equal(calls.filter(x=>x[0]==='upload').length,1);assert.match(messages.at(-1),/対象の収支行が変わりました/);
+  S.overview.ledger.receiptFileId='attached';sync();assert.equal($('homeReceiptView').disabled,false);$('homeReceiptView').listeners.click();assert.deepEqual(calls.at(-1),['view','P-PR-test']);
+  S.overview.ledger.status='confirmed';sync();assert.equal($('receiptBtn').disabled,true);assert.equal($('homeReceipt').disabled,true);assert.equal($('homeReceiptView').disabled,false);
+  S.overview.ledger.status='open';S.pending.add('amount');sync();assert.equal($('receiptBtn').disabled,true);assert.equal($('homeReceipt').disabled,true);assert.equal($('homeReceiptView').disabled,true);
+  S.pending.clear();S.homeReadFailed=true;sync();assert.equal($('homeReceipt').disabled,true);assert.equal($('homeReceiptView').disabled,true);
+  S.homeReadFailed=false;S.actor.receiptAvailable=false;sync();assert.equal($('homeReceipt').disabled,true);assert.equal($('homeReceiptView').disabled,true);
+  S.actor.receiptAvailable=true;S.actor.role='member';sync();assert.equal($('receiptBtn').disabled,true);assert.equal($('homeReceiptView').disabled,true);
+  S.actor.role='duty';S.overview.ledger=null;sync();assert.equal($('receiptBtn').disabled,true);assert.equal($('homeReceipt').disabled,true);
+  console.log('Native home receipt picker, target version and view controls: PASS');
+ }
+
  assert.match(assets['guest.html'],/guestRounds/);assert.doesNotMatch(assets['guest.html'],/workers\.dev/);assert.match(assets['guest.js'],/\/d1-app\/v1\/match\/guest/);assert.match(assets['guest.js'],/credentials:'omit'/);
  assert.equal((await handleBusinessStage(req('/d1-app/guest.html'),setupEnv,{legacyAssets:assets})).status,404);
  assert.match(assets['registration.html'],/id="registrationForm"/);assert.match(assets['registration.html'],/d1-registration-transport.js/);assert.doesNotMatch(assets['registration.html'],/static.line-scdn|src="runtime-config/);

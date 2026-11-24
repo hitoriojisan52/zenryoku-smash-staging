@@ -1,5 +1,5 @@
 # 現在の開発作業（既存標準アプリのD1移行）
-更新：2026/11/24 23:48以降。基準 main a726e808（PR #560）。過去詳細は[以前のACTIVE_TASK](https://github.com/hitoriojisan52/zenryoku-smash-staging/blob/a726e808e1fbc1779265602b37f5ff188982ac5c/docs/ACTIVE_TASK.md)、Issue #517、SESSION_HANDOFF.md参照。
+更新：2026/11/25。基準 main 528c4b7b（PR #564）。過去詳細は[以前のACTIVE_TASK](https://github.com/hitoriojisan52/zenryoku-smash-staging/blob/a726e808e1fbc1779265602b37f5ff188982ac5c/docs/ACTIVE_TASK.md)、Issue #517、SESSION_HANDOFF.md参照。
 
 ## 確定方針
 - GitHubを開発の正本とし、ユーザー判断・実機確認以外は原則自動化。
@@ -10,9 +10,10 @@
 - 初期管理者/日程登録・確定・自動受付・削除（#542/#544/#546/#547/#549/#550）本人実機成功。QR/削除履歴 #558/#559 6/6実機成功。会員/出欠/ビジター/集金・現金/収支・立替/対戦表 #551〜555 配備済み、未確認項目あり。
 - 領収書 #560 main a726e808、実Actions 45410926937 全4job成功。署名GAS、D1六trigger、Worker/画面接続。23:48 [実機7/8](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7134995989)：架空100円立替、PNG表示、PDF差替・金額保持成功、PDF表示のみ空白。全領収書処理が体感遅い。試験行/ファイル保全、再登録不要。
 
+- #564 main 528c4b7b、Worker/GAS/Pages成功、実PNG/PDFのSHA照合・2ファイル保全、pending=0。PDF表示修正版ユーザー実機3/3成功、速度多少改善。[実機報告](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7135584494)。サーバー取得各1回 PNG 2604ms/PDF 4197ms。
+ 
 ## 作業再開
-- #564 PDF表示：端末PDF iframe依存を同一origin PDF.js 6.5.438固定SHA公式legacy releaseのcanvasへ変更。ページ移動・閉じる・処理中/エラー表示、個人ファイルの外部送信/永続cacheなし。初回CI同梱サイズ超過のため公開ライブラリだけを専用Worker静的assetに分離（無料枠、旧環境不変、業務URL/データの静的公開なし）。Chromiumで実PDF2頁描画と終了を確認する。GAS fetchAllで読取並列、署名済み実再読込結果のWorker SHA再検証により2度目のGAS取得を削減。ACL前後・D1 CAS/監査保護維持。
-- Chromium実PDF2頁描画/ページ移動/閉じる成功（45419637683）。残るCI/実配備・既存試験行の2ファイルSHA/実取得時間照合後、既存PDFを再表示する実機確認。初回認可再実施不要。既存データ・旧ACL・本番不変。
+- 集金管理ホームの領収書登録・表示不具合。D1起動時の全入力無効化後、隠しfile input/homeReceiptViewを復帰させていなかった。native生成画面のみ修正し、未確定対象の選択時rowId/version固定・変更時拒否、確定済みは登録不可/表示可、権限/失敗/処理中制御維持。既存47 API・旧UI・GAS/Drive共有・本番不変。生成コードの操作回帰を追加。CI/配備後にホーム実機確認。
 ## 未完了
 - 次は領収書不明結果の管理者read-only復旧確認、未確認の会員/参加者/会計/試合の実機総合・性能比較、正式切替/本番。
 
