@@ -26,7 +26,7 @@ const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite')
  assert.equal((await run([event(),event('参加者一覧',{source:{type:'group',userId:sub}}),event('参加者一覧',{replyToken:'z'.repeat(32),deliveryContext:{isRedelivery:true}}),event('参加者一覧',{replyToken:'k'.repeat(32),timestamp:now.getTime()-300000}),event('参加者一覧',{replyToken:'q'.repeat(32),mode:'standby'}),event()])).status,200);
  assert.equal(sent.length,1);let msg=sent[0].messages[0].text;assert.match(msg,/公開体育館/);assert.match(msg,/未確定体育館 【受付前】/);assert.doesNotMatch(msg,/過去体育館|秘密|PR-open/);
  assert.equal((await run([event('参加者一覧')])).status,200);msg=sent.at(-1).messages[0].text;
- assert.match(msg,/2026\/11\/25（水）/);assert.match(msg,/架空本人\n/);assert.match(msg,/架空花子 \[ビ\] ※備考 続き/);assert.match(msg,/2026\/12\/31（木）\n参加者なし/);assert.doesNotMatch(msg,/旧氏名|架空欠席|架空受付前|架空過去|M1|V1/);
+ assert.match(msg,/【現在の参加予定一覧】/);assert.match(msg,/■ 2026\/11\/25\(水\) @公開体育館（計2名）/);assert.match(msg,/  ・架空本人\n/);assert.match(msg,/  ・架空花子 \[ビ\] ※備考 続き/);assert.match(msg,/■ 2026\/12\/31\(木\) @空体育館（計0名）\n  まだ参加登録はありません/);assert.doesNotMatch(msg,/旧氏名|架空欠席|架空受付前|架空過去|M1|V1/);
  for(const command of ['日程確認','参加者一覧']){assert.equal((await run([event(command,{source:{type:'user',userId:unknown}})])).status,200);assert.match(sent.at(-1).messages[0].text,/利用登録済み/);}
  sql.exec('UPDATE members SET active=0');await assert.rejects(()=>readLineParticipants(db,sub,now),/forbidden/);
  assert.equal((await run([event('参加者一覧')])).status,200);assert.match(sent.at(-1).messages[0].text,/利用登録済み/);
