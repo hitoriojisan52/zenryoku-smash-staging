@@ -51,8 +51,8 @@ const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite')
  const endpointUrl=origin+LINE_WEBHOOK_PATH;
  const fake=async(u,o)=>{
   if(u.endsWith('/oauth2/v3/token'))return fetchImpl(u,o);
-  assert.equal(o.redirect,'manual');assert.equal(o.headers.authorization,'Bearer '+token);
-  if(u.endsWith('/v2/bot/info'))return Response.json({displayName:botName,userId:bot});
+  assert.equal(o.redirect,'manual');assert.equal(o.headers.authorization,'Bearer '+token);assert.equal(o.headers['content-type'],'application/json');
+  if(u.endsWith('/v2/bot/info'))return Response.json({displayName:botName,userId:bot,basicId:'@test123',chatMode:'bot'});
   if(u.endsWith('/webhook/test')){tests++;assert.deepEqual(JSON.parse(o.body),{endpoint:endpointUrl});return Response.json({success:validTest,statusCode:validTest?200:401});}
   if(u.endsWith('/webhook/endpoint')&&o.method==='GET')return endpoint===null?Response.json({}, {status:404}):Response.json({endpoint,active:false});
   if(u.endsWith('/webhook/endpoint')&&o.method==='PUT'){puts++;assert.deepEqual(JSON.parse(o.body),{endpoint:endpointUrl});endpoint=endpointUrl;if(unknownWrite)throw Error('unknown');return Response.json({});}
@@ -60,7 +60,7 @@ const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite')
  };
  botName='other';await assert.rejects(()=>deployment.preflight(c,null,fake),/BOT_IDENTITY/);botName=deployment.BOT_NAME;
  endpoint='https://old.invalid/webhook';await assert.rejects(()=>deployment.preflight(c,null,fake),/OTHER_ENDPOINT/);assert.equal(puts,0);
- endpoint=null;const proof=await deployment.preflight(c,null,fake);assert.equal(proof.bot,bot);validTest=false;
+ endpoint=null;const proof=await deployment.preflight(c,null,fake);assert.equal(proof.bot,bot);assert.equal(proof.basicId,'@test123');assert.equal(proof.chatMode,'bot');validTest=false;
  await assert.rejects(()=>deployment.configure(c,proof,fake,{wait:async()=>{}}),/SIGNED_TEST_FAILED/);assert.equal(puts,0);
  validTest=true;assert.deepEqual(await deployment.configure(c,proof,fake,{wait:async()=>{}}),{active:false});assert.equal(puts,1);
  assert.deepEqual(await deployment.configure(c,await deployment.preflight(c,bot,fake),fake,{wait:async()=>{}}),{active:false});assert.equal(puts,1);
