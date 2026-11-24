@@ -22,10 +22,11 @@ export function createReceiptGasStore({url,key,fetcher=fetch,clock=()=>Date.now(
  async function call(action,payload){
   const nonce=enc(crypto.getRandomValues(new Uint8Array(32))),at=Math.floor(clock()/1000);
   const body=JSON.stringify({v:1,action,at,nonce,payload}),mac=await sign('zs-receipt-request-v1',body);
+  const envelopeBody=action==='bootstrap'?JSON.stringify({bootstrapKey:key,nonce}):JSON.stringify({body,mac});
   // Apps Script ContentService returns a one-time googleusercontent URL.
   // Only GET that exact service host and never forward signed request or headers.
   const signal=AbortSignal.timeout(20000);
-  let res=await fetcher(u.href,{method:'POST',redirect:'manual',cache:'no-store',headers:{'content-type':'application/json'},body:JSON.stringify({body,mac}),signal});
+  let res=await fetcher(u.href,{method:'POST',redirect:'manual',cache:'no-store',headers:{'content-type':'application/json'},body:envelopeBody,signal});
   if(res.status===302||res.status===303){
    let red;try{red=new URL(res.headers.get('location'));}catch{fail();}
    if(red.origin!=='https://script.googleusercontent.com'||red.pathname!=='/macros/echo'||!red.search||red.hash||red.username||red.password)fail();
@@ -36,5 +37,5 @@ export function createReceiptGasStore({url,key,fetcher=fetch,clock=()=>Date.now(
   if(v?.v!==1||v.nonce!==nonce||v.action!==action||v.ok!==true||!v.data||typeof v.data!=='object')fail();
   return v.data;
  }
- return Object.freeze({probe:()=>call('probe',{}),create:p=>call('create',p),read:p=>call('read',p),find:p=>call('find',p)});
+ return Object.freeze({bootstrap:()=>call('bootstrap',{}),probe:()=>call('probe',{}),create:p=>call('create',p),read:p=>call('read',p),find:p=>call('find',p)});
 }
