@@ -2,7 +2,12 @@
 
 ユーザー承認：専用新Worker/D1を各1件構築し、専用検証LINEで実本人認証を確認する。旧環境・#19架空検証環境・既存LIFF/LINE・実管理者・実残高・本番・47 GAS_ONLYは変更禁止。旧Sheets移行0件。実会員登録なし。認証セッションのみ新D1に暗号化して保存。LINEチャネルは開発中のまま、テスター限定。業務API・Cronは停止。
 
-## 初回設定（まとめて一回）
+## 最新状態：初回配備成功・実LINE認証待ち
+
+[Actions #2](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45329958167) (2026/11/24, main 377de0dc) は deploy・両job success。`ZS_APP_STAGE_PREFLIGHT_PASS`、`ZS_APP_STAGE_SCHEMA_PASS`、`ZS_APP_STAGE_UPLOAD_ACK`、`ZS_APP_STAGE_AUTH_ONLY_READY` を確認。専用新D1の26表・業務/認証初期0行・Worker native D1 health・正確なBindings/Secrets名確認済み。実LINEログイン未実施。Pages配信も成功。
+**下記初回設定は完了済み。deploy/Re-run・Token再作成は不要。** 次は[認証確認画面](https://zenryoku-smash-app-native-business-stage.hitori-ojisan-52.workers.dev/d1-app/)を通常ブラウザで開き、LINEログイン、緑色の本人認証完了・会員未登録表示、再読込で認証維持、ログアウト→未認証表示、再ログインを確認する。既存LIFFを変更しない。実管理者・残高登録は未承認。
+
+## 初回設定（履歴・新規作成時のみ）
 
 ### Cloudflare
 
@@ -10,7 +15,7 @@
 
 - Worker: `zenryoku-smash-app-native-business-stage`（Hello WorldをDeploy）。Settings → Domains & Routesで標準workers.devが有効、Custom Domains/Routesなし。Bindings/Triggers/Variables and Secretsなし。既存Workerは変更しない。
 - D1: `zenryoku-smash-app-native-business-stage-d1`（空、新規作成のみ）。Database IDとAccount IDを控える。既存DBからコピーしない。
-- [API Tokens](https://dash.cloudflare.com/profile/api-tokens)で新規2件。Worker Tokenは新Worker1件に限定したIndividual Workers / Editor、D1 Tokenは対象アカウントのD1 Edit。既存Token更新・流用や全Worker拡権は禁止。
+- **Token作成の正本導線（2026/11/24公式確認）**：[Account API Tokensを直接開く](https://dash.cloudflare.com/?to=%2F%3Aaccount%2Fapi-tokens) → 対象アカウント → Manage Account → Account API Tokens → Create Token。Worker用は Scope = Specified Workers → 対象Worker1件 → Editor。D1用は同じAccount API Tokens入口から Account / D1 / Edit。D1権限は対象アカウント範囲であり個別DB限定と誤説明しない。Worker用にプロフィール `/profile/api-tokens` のAccount policy画面へ誘導しない。新規作成時だけ案内し、既存の成功済みTokenは再発行・拡権しない。現行画面のラベルを公式資料と照合し、不明なUI項目は推測しない。[Worker個別権限公式](https://developers.cloudflare.com/workers/authorization/workers/)・[Account token公式](https://developers.cloudflare.com/fundamentals/api/get-started/account-owned-tokens/)・[D1 token公式](https://developers.cloudflare.com/d1/tutorials/import-to-d1-with-rest-api/)。
 
 ### LINE Developers
 
