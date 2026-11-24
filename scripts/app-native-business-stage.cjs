@@ -33,7 +33,7 @@ function readConfig(env){
 function manual(env,mode){
  if(env.GITHUB_REPOSITORY!=='hitoriojisan52/zenryoku-smash-staging'||
     env.GITHUB_REF!=='refs/heads/main'||env.GITHUB_RUN_ATTEMPT!=='1'||
-    !((env.GITHUB_EVENT_NAME==='workflow_dispatch'&&['update-auth','inspect'].includes(mode))||
+    !((env.GITHUB_EVENT_NAME==='workflow_dispatch'&&['update-auth','inspect','enable-setup'].includes(mode))||
       (env.GITHUB_EVENT_NAME==='push'&&mode==='update-auth')))stop('MANUAL_MAIN_ONLY');
 }
 const prefix='/workers/scripts/'+NAME;
@@ -132,8 +132,18 @@ function metadata(c){
     .map(([name,text])=>({name,type:'secret_text',text}))
   ]};
 }
-function assertBindings(c,{settings,secrets}){
- const expected=metadata(c).bindings,b=settings?.bindings;
+function parseSetupApproval(value){
+ if(typeof value!=='string'||!/^([a-f0-9]{64}):([a-f0-9]{64})$/.test(value))stop('SETUP_APPROVAL_MISSING_OR_INVALID');
+ const [subjectHash,key]=value.split(':');if(subjectHash===key||/^([a-f0-9])\1{63}$/.test(key))stop('SETUP_APPROVAL_MISSING_OR_INVALID');
+ return {subjectHash,authorization:value};
+}
+function setupBindings(approval){return [
+ {name:'ZS_APP_STAGE_SETUP_ONLY',type:'plain_text',text:'true'},
+ {name:'APP_NATIVE_SETUP_ENABLED',type:'plain_text',text:'true'},
+ {name:'PHASE39_BOOTSTRAP_SUB_SHA256',type:'secret_text',text:approval.subjectHash},
+ {name:'PHASE39_BOOTSTRAP_KEY',type:'secret_text',text:approval.authorization}];}
+function assertBindings(c,{settings,secrets},approval=null){
+ const expected=metadata(c).bindings.concat(approval?setupBindings(approval):[]),b=settings?.bindings;
  if(!Array.isArray(b)||b.length!==expected.length)stop('BINDINGS_MISMATCH');
  for(const e of expected){
   const match=b.filter(x=>x.name===e.name&&x.type===e.type);
@@ -144,10 +154,10 @@ function assertBindings(c,{settings,secrets}){
  if(!Array.isArray(secrets)||JSON.stringify(secrets.map(x=>x.name).sort())!==JSON.stringify(names))stop('SECRETS_MISMATCH');
 }
 function updateMetadata(){return {main_module:'worker.mjs',compatibility_date:'2026-11-24',observability:{enabled:false},keep_bindings:['d1','plain_text','secret_text']};}
-async function upload(c,bundle,fetcher=fetch,{preserve=false}={}){
+async function upload(c,bundle,fetcher=fetch,{preserve=false,approval=null}={}){
  if(typeof bundle!=='string'||!bundle.trim())stop('BUNDLE_EMPTY');
  const form=new FormData();
- form.append('metadata',new Blob([JSON.stringify(preserve?updateMetadata():metadata(c))],{type:'application/json'}),'metadata.json');
+ form.append('metadata',new Blob([JSON.stringify(approval?{...updateMetadata(),bindings:setupBindings(approval)}:preserve?updateMetadata():metadata(c))],{type:'application/json'}),'metadata.json');
  form.append('worker.mjs',new Blob([bundle],{type:'application/javascript+module'}),'worker.mjs');
  let response,body;
  try{response=await fetcher(root(c)+prefix,{method:'PUT',headers:{authorization:'Bearer '+c.workerToken,accept:'application/json'},
@@ -158,18 +168,18 @@ async function upload(c,bundle,fetcher=fetch,{preserve=false}={}){
   stop('UPLOAD_REJECTED_OR_UNKNOWN');
  }
 }
-async function health(c,fetcher=fetch){
+async function health(c,fetcher=fetch,setup=false){
  let res,body;
  try{
   res=await fetcher(c.origin+'/d1-app/v1/health',{method:'GET',redirect:'manual',cache:'no-store',signal:AbortSignal.timeout(10000)});
   if(res.status===200&&!res.redirected)body=await res.json();
  }catch{return false;}
- return body?.ok===true&&body.service==='business-stage-auth-only'&&body.d1===true&&body.businessEnabled===false;
+ return body?.ok===true&&body.service===(setup?'business-stage-setup-only':'business-stage-auth-only')&&body.d1===true&&body.businessEnabled===false&&(!setup||body.setupEnabled===true);
 }
 
 // Read-only public witness: never follow redirects or call auth/start, which
 // creates a browser/attempt. No cookie, credential, raw HTML or body logging.
-async function inspectPublicAuth(c,fetcher=fetch){
+async function inspectPublicAuth(c,fetcher=fetch,setupMode=false){
  const get=async(path,headers={})=>{
   try{
    const r=await fetcher(c.origin+path,{method:'GET',headers,redirect:'manual',cache:'no-store',signal:AbortSignal.timeout(10000)});
@@ -181,7 +191,9 @@ async function inspectPublicAuth(c,fetcher=fetch){
  const session=await get('/d1-app/v1/auth/session',{'x-zs-request':'1','sec-fetch-site':'same-origin'});
  const blocked=await get('/d1-app/v1/schedule/list');
  const setup=await get('/d1-app/setup/');
- const setupStatus=await get('/d1-app/v1/setup/status');
+ const setupStatus=await get('/d1-app/v1/setup/status',{'x-zs-request':'1','sec-fetch-site':'same-origin'});
+ const setupAdmin=await get('/d1-app/v1/setup/admin');
+ const opening=await get('/d1-app/v1/setup/opening');
  const classify=(x)=>{
   if(x.redirected)return 'REDIRECT';
   if(x.type.includes('application/json')){
@@ -193,15 +205,18 @@ async function inspectPublicAuth(c,fetcher=fetch){
  const pageOk=page.http===200&&!page.redirected&&page.type.includes('text/html')&&page.body.includes('LINEでログイン')&&page.body.includes('/d1-app/v1/auth/session');
  const sessionOk=session.http===401&&!session.redirected&&classify(session)==='unauthorized';
  const blockedOk=blocked.http===404&&!blocked.redirected&&classify(blocked)==='not_found';
- const setupClosed=[setup,setupStatus].every(x=>x.http===404&&!x.redirected&&classify(x)==='not_found');
+ const setupClosed=[setup,setupStatus,setupAdmin,opening].every(x=>x.http===404&&!x.redirected&&classify(x)==='not_found');
  const callbackRevision=page.body.includes('name="zs-auth-revision" content="callback-v2"');
  const identityPreparation=page.body.includes('name="zs-setup-preparation" content="identity-v1"');
- const result={fallbackPresent,callbackRevision,identityPreparation,setupClosed,pageHttp:page.http,pageState:pageOk?'HTML_OK':classify(page),sessionHttp:session.http,sessionState:classify(session),blockedHttp:blocked.http,blockedState:classify(blocked),ok:pageOk&&sessionOk&&blockedOk&&setupClosed};
+ const setupReady=setup.http===200&&!setup.redirected&&setup.type.includes('text/html')&&setup.body.includes('初期管理者登録')&&setupStatus.http===401&&classify(setupStatus)==='unauthorized'&&[setupAdmin,opening].every(x=>x.http===405&&classify(x)==='method_not_allowed');
+ const approvalPreparation=page.body.includes('name="zs-setup-approval" content="approval-v1"');
+ const result={fallbackPresent,callbackRevision,identityPreparation,approvalPreparation,setupClosed,setupReady,pageHttp:page.http,pageState:pageOk?'HTML_OK':classify(page),sessionHttp:session.http,sessionState:classify(session),blockedHttp:blocked.http,blockedState:classify(blocked),ok:pageOk&&sessionOk&&blockedOk&&(setupMode?setupReady:setupClosed)};
  return result;
 }
 
 async function main(){
  const mode=process.argv[2];manual(process.env,mode);const c=readConfig(process.env);
+ const approval=mode==='enable-setup'?parseSetupApproval(process.env.ZS_APP_STAGE_SETUP_APPROVAL):null;
  await proveDb(c);
  const surface=await proveWorker(c,{fresh:mode==='deploy'});
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'zs-app-business-'));
@@ -226,7 +241,7 @@ async function main(){
    await upload(c,bundle);
    console.log('ZS_APP_STAGE_UPLOAD_ACK: dedicated Worker only');
   }
-  if(mode==='update-auth'){
+  if(mode==='update-auth'||mode==='enable-setup'){
    // Existing dedicated auth-only stage: preserve all bindings/secrets and data.
    assertBindings(c,surface);verifySchema(c,conf);
    const out=path.join(dir,'bundle');
@@ -234,21 +249,21 @@ async function main(){
    const modules=fs.readdirSync(out,{withFileTypes:true}).filter(x=>/\.(m?js)$/.test(x.name));
    if(modules.length!==1||!modules[0].isFile())stop('BUNDLE_NOT_SINGLE_MODULE');
    await proveDb(c);assertBindings(c,await proveWorker(c,{fresh:false}));verifySchema(c,conf);
-   await upload(c,fs.readFileSync(path.join(out,modules[0].name),'utf8'),fetch,{preserve:true});
-   console.log('ZS_APP_STAGE_AUTH_CODE_UPLOAD_ACK: existing bindings retained, no SQL writes');
+   await upload(c,fs.readFileSync(path.join(out,modules[0].name),'utf8'),fetch,{preserve:true,approval});
+   console.log(approval?'ZS_APP_STAGE_SETUP_CODE_UPLOAD_ACK: existing bindings retained, only approved setup bindings added, no SQL writes':'ZS_APP_STAGE_AUTH_CODE_UPLOAD_ACK: existing bindings retained, no SQL writes');
   }
   const current=mode==='inspect'?surface:await proveWorker(c,{fresh:false});
-  assertBindings(c,current);verifySchema(c,conf);
+  assertBindings(c,current,approval);verifySchema(c,conf);
   // Read-only retry for public propagation, never retry upload or SQL.
   for(let i=0;i<6;i++){
    if(i)await new Promise(resolve=>setTimeout(resolve,5000));
-   if(await health(c)){
-    console.log('ZS_APP_STAGE_AUTH_ONLY_READY: exact bindings, empty business tables, native D1 health; actual LINE login not tested');
-    const witness=await inspectPublicAuth(c);
+   if(await health(c,fetch,!!approval)){
+    console.log(approval?'ZS_APP_STAGE_SETUP_ONLY_READY: exact bindings, empty business tables, native D1 health; real registration not performed':'ZS_APP_STAGE_AUTH_ONLY_READY: exact bindings, empty business tables, native D1 health; actual LINE login not tested');
+    const witness=await inspectPublicAuth(c,fetch,!!approval);
     console.log('ZS_APP_STAGE_PUBLIC_AUTH_WITNESS: '+JSON.stringify(witness));
     if(!witness.ok)stop('PUBLIC_AUTH_PAGE_OR_SESSION_NOT_VERIFIED');
-    if(mode==='update-auth'&&(!witness.fallbackPresent||!witness.callbackRevision||!witness.identityPreparation)){if(i<5)continue;stop('UPDATED_AUTH_PAGE_NOT_VERIFIED');}
-    console.log('ZS_APP_STAGE_PUBLIC_AUTH_READY: HTML, unauthenticated session refusal and closed business route verified; no LINE login attempted');
+    if((mode==='update-auth'||mode==='enable-setup')&&(!witness.fallbackPresent||!witness.callbackRevision||!witness.identityPreparation||!witness.approvalPreparation)){if(i<5)continue;stop('UPDATED_AUTH_PAGE_NOT_VERIFIED');}
+    console.log('ZS_APP_STAGE_PUBLIC_AUTH_READY: HTML, unauthenticated session refusal and closed schedule route verified; no LINE login attempted');
     return;
    }
   }
@@ -259,4 +274,4 @@ if(require.main===module)main().catch(e=>{
  console.error(typeof e?.message==='string'&&e.message.startsWith('ZS_APP_STAGE_NO_GO_')?e.message:'ZS_APP_STAGE_NO_GO_UNCLASSIFIED');
  process.exitCode=1;
 });
-module.exports={readConfig,manual,expectedSchema,schemaText,metadata,assertBindings,proveDb,proveWorker,upload,health,inspectPublicAuth,updateMetadata,NAME,DBNAME};
+module.exports={readConfig,manual,expectedSchema,schemaText,metadata,parseSetupApproval,setupBindings,assertBindings,proveDb,proveWorker,upload,health,inspectPublicAuth,updateMetadata,NAME,DBNAME};

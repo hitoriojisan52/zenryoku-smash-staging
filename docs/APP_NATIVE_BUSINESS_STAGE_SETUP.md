@@ -67,3 +67,7 @@ Basic settingsのChannel IDとChannel secretを確認。メール/プロフィ�
 
 ## 専用認証コード更新の自動化（2026/11/24）
 既存 `app-native-business-stage.yml` を再利用。main の auth-bff.mjs / business-stage-worker.mjs 更新に限り、既存offline CI成功後に `update-auth` のみ自動実行。PR・他branch・再実行・初回deploy/SQL更新は不可。専用Environmentの必須承認がある場合は維持。現main照合・固定Worker/D1/空の業務表/marker・既存bindingとSecret名の前後一致・公開認証画面/未認証401/日程と初期設定404を確認。認証画面に本人識別SHA256を表示する候補を追加するが実登録は不可。手動inspectは調査時のみ。結果不明時は再実行せず読取確認。2026/11/24 PR #538のmain 43e4101c push [Actions #45341277783](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45341277783) は両job success。AUTH_CODE_UPLOAD_ACK（既存binding保持、SQL更新なし）、AUTH_ONLY_READY（業務表0行、native D1 health）、PUBLIC_AUTH_WITNESS（identityPreparation=true, setupClosed=true, page HTTP200, session HTTP401, schedule HTTP404, ok=true）をログで確認。Pages #45341276571成功。認証後の本人識別コード表示の実機確認は未実施。次の確認は既存認証画面でブラウザ認証後にコードとコピーボタンが表示されることのみ（コードのチャット転記禁止）。登録実行・setup有効化・追加Secret/Bindingは別承認。
+
+
+## 2026/11/24 初期設定の個別承認
+ユーザー実機3/3成功（認証緑・本人識別コード・コピー）。専用検証D1の本人初期管理者と明示入力した架空残高を承認。実残高、本番、既存環境・LIFF・47切替は対象外。初期設定専用モードは元の固定marker・認証・CSRF・本人指定SHA256＋一時鍵を維持し、日程等は404。端末内生成の許可コード（本人識別SHA256＋独立256-bit乱数）を専用Environmentの新規Secret `ZS_APP_STAGE_SETUP_APPROVAL` に登録する。チャット、ログ、公開リポジトリへ値を記載しない。既存Secretを変更しない。初期設定の有効化は1回限り `enable-setup`、空業務表・既存bindings/Secretsを照合しCloudflare multipartで4つの新bindingのみ追加、SQL更新なし。現時点は未実行。登録後の再配備は既存空DB前提のupdate-authで行わず、後続業務用の状態照合を実装する。公開入口のGETのみ既知 `?utm_source=chatgpt.com` を除去し、callback/APIのquery制約は維持。

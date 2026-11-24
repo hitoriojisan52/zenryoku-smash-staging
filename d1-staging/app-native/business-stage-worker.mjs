@@ -1,5 +1,6 @@
 /** Dedicated new business validation Worker. Auth-only until separate approval. */
 import {handleAppNativeWorker} from './auth-bff.mjs';
+import {setupEnabled} from './setup-session.mjs';
 const NAME='zenryoku-smash-app-native-business-stage';
 const MARK='ZS_APP_NATIVE_BUSINESS_STAGE_20261124';
 const P='/d1-app/v1/';
@@ -18,13 +19,20 @@ export async function handleBusinessStage(req,env,options={}){
   const marker=await env.APP_NATIVE_BFF_DB.prepare(
    'SELECT marker FROM zs_app_business_stage_guard WHERE marker=? AND auth_only=1').bind(MARK).first();
   if(marker?.marker!==MARK)return reply(503,{ok:false,error:'unavailable'});
+  const setupOnly=env.ZS_APP_STAGE_SETUP_ONLY==='true';
+  if(setupOnly&&!setupEnabled(env))return reply(503,{ok:false,error:'unavailable'});
+  if(!setupOnly&&env.ZS_APP_STAGE_SETUP_ONLY!==undefined)return reply(503,{ok:false,error:'unavailable'});
   if(u.pathname===P+'health'&&req.method==='GET'&&!u.search){
-   return reply(200,{ok:true,service:'business-stage-auth-only',d1:true,businessEnabled:false});
+   return reply(200,{ok:true,service:setupOnly?'business-stage-setup-only':'business-stage-auth-only',d1:true,businessEnabled:false,setupEnabled:setupOnly});
   }
-  // Explicit allowlist: business routes are not mounted, even if the flag drifts.
-  if(!['/d1-app/',P+'auth/start',P+'auth/callback',P+'auth/session',P+'auth/logout'].includes(u.pathname))
-   return reply(404,{ok:false,error:'not_found'});
-  return await handleAppNativeWorker(req,env,options);
+  // Strip exactly the known ChatGPT attribution, only on the public GET entry.
+  // Never normalize callbacks, credentials, unknown queries or business routes.
+  if(req.method==='GET'&&['/d1-app/','/d1-app/setup/'].includes(u.pathname)&&u.search==='?utm_source=chatgpt.com'&&(u.pathname==='/d1-app/'||setupOnly))
+   return new Response(null,{status:303,headers:{location:u.pathname,'cache-control':'no-store','referrer-policy':'no-referrer'}});
+  const auth=['/d1-app/',P+'auth/start',P+'auth/callback',P+'auth/session',P+'auth/logout'];
+  const setup=['/d1-app/setup/',P+'setup/status',P+'setup/admin',P+'setup/opening',P+'setup/lookup'];
+  if(!auth.includes(u.pathname)&&!(setupOnly&&setup.includes(u.pathname)))return reply(404,{ok:false,error:'not_found'});
+  return await handleAppNativeWorker(req,setupOnly?{...env,ZS_APP_STAGE_AUTH_ONLY:'false'}:env,options);
  }catch{return reply(503,{ok:false,error:'unavailable'});}
 }
 export default {fetch:(req,env)=>handleBusinessStage(req,env)};
