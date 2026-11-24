@@ -28,6 +28,7 @@ jobs:
       - run: |
           bash -n scripts/native-receipt-helper-provision.sh
           node --check < gas-native-receipt-stage/Code.gs
+          node tests/check-native-receipt-helper-bootstrap.cjs
           node -e 'const a=JSON.parse(require("fs").readFileSync("gas-native-receipt-stage/appsscript.json"));if(a.webapp.executeAs!=="USER_DEPLOYING"||a.webapp.access!=="ANYONE_ANONYMOUS")process.exit(1)'
   commitment:
     if: github.ref == 'refs/heads/main' && github.event_name == 'push' && github.run_attempt == 1 && startsWith(github.event.head_commit.message, 'approved-create-receipt-helper-20261124:')

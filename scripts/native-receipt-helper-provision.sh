@@ -19,14 +19,14 @@ mkdir -m 700 "$HOME" "$WORK"
 trap 'rm -rf "$HOME" "$WORK"' EXIT
 printf '%s' "$GAS_STAGE_CLASPRC_JSON" > "$HOME/.clasprc.json"
 unset GAS_STAGE_CLASPRC_JSON
-node -e 'JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"))' "$HOME/.clasprc.json"
+node -e 'try{JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"))}catch{process.exit(1)}' "$HOME/.clasprc.json" 2>/dev/null
 export TITLE
 cd "$WORK"
 # No existing project or parent ID is used as the target.
 if ! clasp --json list-scripts > "$HOME/list.json" 2>"$HOME/err"; then
  echo 'RECEIPT_HELPER_READONLY_LIST_FAILED (no creation attempted)'; exit 1
 fi
-node -e 'const v=JSON.parse(require("fs").readFileSync(process.argv[1]));if(!Array.isArray(v)||v.some(x=>!x.id||!x.name)||v.some(x=>x.name===process.env.TITLE)){console.error("RECEIPT_HELPER_EXISTING_OR_INVALID_INVENTORY_NO_GO");process.exit(1)}' "$HOME/list.json"
+node -e 'const v=JSON.parse(require("fs").readFileSync(process.argv[1]));if(!Array.isArray(v)||v.some(x=>!x.id||!x.name)||v.some(x=>x.name===process.env.TITLE)){console.error("RECEIPT_HELPER_EXISTING_OR_INVALID_INVENTORY_NO_GO");process.exit(1)}' "$HOME/list.json" 2>/dev/null
 echo 'RECEIPT_HELPER_CREATE_START (do not retry if result unknown)'
 if ! clasp --json create-script --type standalone --title "$TITLE" > "$HOME/create.json" 2>"$HOME/err"; then
  echo 'RECEIPT_HELPER_CREATE_UNKNOWN (read-only reconciliation required)'; exit 1
