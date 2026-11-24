@@ -78,6 +78,10 @@ function receipt(a,m,b){
  let v;try{v=JSON.parse(a.result_json);}catch{return null;}
  return /^[a-f0-9]{64}$/.test(v?.requestHash||'')&&v.response?.operationId===b.operationId&&v.response?.practiceId===b.practiceId?v:null;
 }
+// Version numbers must not be reused after physical deletion and recreation.
+const generationSql="SELECT COALESCE(MAX(json_extract(result_json,'$.response.sessionVersion')),0) AS sv,COALESCE(MAX(json_extract(result_json,'$.response.settingsVersion')),0) AS tv,COALESCE(MAX(rowid),0) AS last FROM operation_audit WHERE operation='match.change' AND target_id=?";
+async function generation(db,id){const g=await q(db,generationSql,id).first();if(!g||![g.sv,g.tv,g.last].every(x=>Number.isSafeInteger(x)&&x>=0&&x<Number.MAX_SAFE_INTEGER-1))fail('conflict');return g;}
+function generationFence(db,id,g){return guard(db,"(SELECT COALESCE(MAX(rowid),0) FROM operation_audit WHERE operation='match.change' AND target_id=?)=? AND (SELECT COALESCE(MAX(json_extract(result_json,'$.response.sessionVersion')),0) FROM operation_audit WHERE operation='match.change' AND target_id=?)=? AND (SELECT COALESCE(MAX(json_extract(result_json,'$.response.settingsVersion')),0) FROM operation_audit WHERE operation='match.change' AND target_id=?)=?",id,g.last,id,g.sv,id,g.tv);}
 const extras={start:[],advance:[],finish:[],undo:['targetOperationId'],regenerate:[],lookahead:['count'],status:['participationId','status'],courts:['enabledCourts'],groups:['fixedGroups']};
 function checkGroups(v){if(!Array.isArray(v)||v.length>50||v.some(g=>!g||Object.keys(g).some(k=>!['groupId','participationIds','kind','enabled'].includes(k))||!Array.isArray(g.participationIds)||g.participationIds.some(x=>!personOk(x))||g.groupId!==undefined&&!personOk(g.groupId)))fail('invalid_input');}
 function checkSettings(b){if(b.excludedIds!==undefined&&(!Array.isArray(b.excludedIds)||b.excludedIds.length>100||b.excludedIds.some(x=>!personOk(x))))fail('invalid_input');if(b.fixedGroups!==undefined)checkGroups(b.fixedGroups);if(b.enabledCourts!==undefined&&!Array.isArray(b.enabledCourts))fail('invalid_input');}
@@ -110,7 +114,9 @@ export async function changeMatch({db,verifiedLineSubject:sub,body:b,auditHmacKe
  }else{
   try{state=mode==='create'?Core.create({practiceId:id,people:old.people,enabledCourts:b.enabledCourts,lookaheadCount:b.lookaheadCount,excludedIds:b.excludedIds,fixedGroups:b.fixedGroups,seed:17,candidateCount:120}):Core.action({...old.state,people:old.people},action,Object.fromEntries(Object.entries(b).filter(([k])=>!['practiceId','action'].includes(k))));}
   catch(e){if(e?.code)fail('conflict');throw e;}
-  if(mode==='create')state.appliedOperations[b.operationId]=hash;
+  if(mode==='create'){
+   const g=await generation(db,id);stmts.push(generationFence(db,id,g));state.sessionVersion=g.sv+1;state.settingsVersion=g.tv+1;state.appliedOperations[b.operationId]=hash;
+  }
   if(!ver(state.sessionVersion)||!ver(state.settingsVersion)||mode==='change'&&state.sessionVersion===old.ref.session_version&&state.settingsVersion===old.ref.settings_version)fail('conflict');
   const raw=JSON.stringify(state),digest=await sha(raw),chunks=split(raw);revisionId='RV-'+crypto.randomUUID();
   chunks.forEach((v,i)=>{add("INSERT INTO match_revision_chunks(revision_id,practice_id,stage,state_json_chunk,sha256,operation_id,created_at_raw,chunk_index,chunk_total) VALUES(?,?,'ready',?,?,?,?,?,?)",revisionId,id,v,digest,b.operationId,at,i+1,chunks.length);one();});
@@ -214,7 +220,7 @@ export async function readMatchGuest({db,body:b,now}={}){
  * Historical archives stay immutable by application contract. No restore or
  * guest-token reactivation is performed by this endpoint. */
 const archiveAuth=(db,sub,m)=>guard(db,"EXISTS(SELECT 1 FROM members WHERE member_id=? AND line_user_id=? AND active=1 AND is_admin=1) AND EXISTS(SELECT 1 FROM app_setup_state WHERE singleton_key='app' AND state='ready' AND generation>=2)",m.member_id,sub);
-const archiveListSql="SELECT o.operation_id,o.actor_member_id,o.target_id,o.timestamp_raw,o.result_json,p.practice_date,p.place,p.enabled,CASE WHEN EXISTS(SELECT 1 FROM match_sessions s WHERE s.practice_id=o.target_id) THEN 1 ELSE 0 END AS has_session FROM operation_audit o LEFT JOIN practices p ON p.practice_id=o.target_id WHERE o.operation='match.change' AND json_extract(o.result_json,'$.response.action')='delete' AND o.operation_id>? ORDER BY o.operation_id LIMIT 6";
+const archiveListSql="SELECT o.operation_id,o.actor_member_id,o.target_id,o.timestamp_raw,o.result_json,o.rowid AS audit_order,p.practice_date,p.place,p.enabled,CASE WHEN EXISTS(SELECT 1 FROM match_sessions s WHERE s.practice_id=o.target_id) THEN 1 ELSE 0 END AS has_session FROM operation_audit o LEFT JOIN practices p ON p.practice_id=o.target_id WHERE o.operation='match.change' AND json_extract(o.result_json,'$.response.action')='delete' AND o.operation_id>? ORDER BY o.operation_id LIMIT 6";
 const archiveChunksSql="SELECT * FROM match_delete_archive_chunks WHERE operation_id=? ORDER BY chunk_index";
 async function checkDeletedMatch(db,r,archiveRows){
  if(!opOk(r.operation_id)||!idOk(r.target_id)||!personOk(r.actor_member_id)||!Number.isFinite(Date.parse(r.timestamp_raw)))fail('conflict');
@@ -241,7 +247,7 @@ async function checkDeletedMatch(db,r,archiveRows){
  }
  await revision(groups.get(s[0].active_revision_id),s[0],id);
  for(const l of p.links){if(l.practice_id!==id||!/^[a-f0-9]{64}$/.test(l.token_hash)||linkIds.has(l.token_hash)||!Number.isFinite(Date.parse(l.expires_at_raw)))fail('conflict');linkIds.add(l.token_hash);}
- return {snapshot:p,raw,record:{deletedAt:r.timestamp_raw,date:r.practice_date??null,place:r.place??null,sessionVersion:p.sessionVersion,settingsVersion:p.settingsVersion,revisionCount:groups.size,operationCount:history.length,linkCount:p.links.length,verified:true,availability:r.enabled!==1?'practice_unavailable':r.has_session?'active_match_exists':'review_only'}};
+ return {snapshot:p,raw,state:await revision(groups.get(s[0].active_revision_id),s[0],id),record:{deleteOperationId:r.operation_id,practiceId:id,deletedAt:r.timestamp_raw,date:r.practice_date??null,place:r.place??null,sessionVersion:p.sessionVersion,settingsVersion:p.settingsVersion,revisionCount:groups.size,operationCount:history.length,linkCount:p.links.length,verified:true,availability:r.enabled!==1?'practice_unavailable':r.has_session?'active_match_exists':'review_only'}};
 }
 export async function listDeletedMatchArchives({db,verifiedLineSubject:sub,body:b}={}){
  exact(b,['after']);if(b.after!==null&&!opOk(b.after))fail('invalid_input');
@@ -251,10 +257,83 @@ export async function listDeletedMatchArchives({db,verifiedLineSubject:sub,body:
  for(const r of rows.slice(0,5)){
   const v=await batch(db,[archiveAuth(db,sub,member),q(db,archiveChunksSql,r.operation_id)]);
   const checked=await checkDeletedMatch(db,r,v[1]);
+  const g=await generation(db,r.target_id);
+  if(checked.record.availability==='review_only'&&g.last!==r.audit_order)checked.record.availability='superseded';
   records.push(checked.record);witnesses.push({r,raw:JSON.stringify(v[1])});
  }
  // Ensure the projection is still current after validating every revision.
  const result=await batch(db,[archiveAuth(db,sub,member),q(db,archiveListSql,b.after??''),...witnesses.map(x=>q(db,archiveChunksSql,x.r.operation_id))]);
  if(JSON.stringify(result[1])!==JSON.stringify(rows)||witnesses.some((x,i)=>JSON.stringify(result[i+2])!==x.raw))fail('conflict');
  return done({readOnly:true,records,next:rows.length>5?rows[4].operation_id:null});
+}
+
+const singleArchiveSql=archiveListSql.replace(" AND o.operation_id>? ORDER BY o.operation_id LIMIT 6"," AND o.operation_id=? AND o.target_id=?");
+const canonicalRows=rows=>JSON.stringify(rows);
+const archiveRowsFenceSql="SELECT json_group_array(json_object('operation_id',operation_id,'practice_id',practice_id,'archived_at_raw',archived_at_raw,'archived_by_member_id',archived_by_member_id,'chunk_index',chunk_index,'chunk_count',chunk_count,'snapshot_chunk',snapshot_chunk,'status',status)) FROM (SELECT * FROM match_delete_archive_chunks WHERE operation_id=? ORDER BY chunk_index)";
+async function restorePlan(db,sub,member,b,key){
+ const id=b.practiceId;
+ const [_,rows,archiveRows,archiveRaw]=await batch(db,[archiveAuth(db,sub,member),q(db,singleArchiveSql,b.deleteOperationId,id),q(db,archiveChunksSql,b.deleteOperationId),q(db,archiveRowsFenceSql+' AS payload',b.deleteOperationId)]);
+ if(rows.length!==1||typeof archiveRaw[0]?.payload!=='string')fail('conflict');
+ const r=rows[0],checked=await checkDeletedMatch(db,r,archiveRows),p=checked.snapshot;
+ if(checked.record.availability!=='review_only')fail('conflict');
+ const deleteBody={practiceId:id,expectedSessionVersion:p.sessionVersion,expectedSettingsVersion:p.settingsVersion};
+ const deleteHash=await appNativeHashRequest(key,['match.change',r.actor_member_id,'delete',...Object.keys(deleteBody).sort().map(k=>[k,deleteBody[k]])]);
+ if(JSON.parse(r.result_json).requestHash!==deleteHash)fail('conflict');
+ const g=await generation(db,id);
+ if(g.last!==r.audit_order||g.sv<p.sessionVersion||g.tv<p.settingsVersion)fail('conflict');
+ const old=await readState(db,sub,member,id,true,true);
+ if(old.state||old.rows.match_sessions.length||old.rows.match_revision_chunks.length||old.rows.match_operation_audit.length)fail('conflict');
+ // Fail closed when attendance, category, names or remarks changed since
+ // the archived active revision. No attendance or accounting rewrite.
+ if(canonicalRows(old.people)!==canonicalRows(checked.state.people))fail('conflict');
+ // All links present at deletion must still exist and be revoked.
+ for(const l of p.links){const v=old.rows.guest_links.find(x=>x.token_hash===l.token_hash);if(!v||!v.revoked_at_raw||v.practice_id!==id||v.expires_at_raw!==l.expires_at_raw||v.issued_by_member_id!==l.issued_by_member_id||v.created_at_raw!==l.created_at_raw||v.revoked_at_raw!==(l.revoked_at_raw||r.timestamp_raw))fail('conflict');}
+ const token=await appNativeHashRequest(key,['match.restore.preview.v1',member.member_id,id,b.deleteOperationId,await sha(checked.raw),r.result_json,g,old.raw,old.rosterRaw]);
+ return {r,checked,old,g,token,archiveRaw:archiveRaw[0].payload};
+}
+function restoreInput(b,execute=false){exact(b,execute?['practiceId','deleteOperationId','operationId','previewToken']:['practiceId','deleteOperationId']);if(!idOk(b.practiceId)||!opOk(b.deleteOperationId)||execute&&(!opOk(b.operationId)||b.operationId===b.deleteOperationId||!/^[a-f0-9]{64}$/.test(b.previewToken)))fail('invalid_input');}
+export async function previewMatchRestore({db,verifiedLineSubject:sub,body:b,auditHmacKey}={}){
+ restoreInput(b);const member=await actor(db,sub);if(member.is_admin!==1)fail('forbidden');
+ const p=await restorePlan(db,sub,member,b,auditHmacKey);
+ await batch(db,[archiveAuth(db,sub,member)]);
+ return done({practiceId:b.practiceId,deleteOperationId:b.deleteOperationId,previewToken:p.token,record:p.checked.record});
+}
+export async function restoreMatch({db,verifiedLineSubject:sub,body:b,auditHmacKey,now}={}){
+ restoreInput(b,true);const member=await actor(db,sub);if(member.is_admin!==1)fail('forbidden');
+ const id=b.practiceId,at=now.toISOString(),hash=await appNativeHashRequest(auditHmacKey,['match.restore.v1',member.member_id,b.practiceId,b.deleteOperationId,b.previewToken]);
+ const prior=await appNativeLookupOperation(db,b.operationId);
+ const result=()=>done({practiceId:id,operationId:b.operationId,restored:true});
+ if(prior){const v=receipt(prior,member,b);if(!v||v.requestHash!==hash||v.response.action!=='restore'||v.response.sourceDeleteOperationId!==b.deleteOperationId)fail('conflict');await batch(db,[archiveAuth(db,sub,member)]);return result();}
+ const plan=await restorePlan(db,sub,member,b,auditHmacKey);
+ if(plan.token!==b.previewToken)fail('conflict');
+ const {r,checked,old,g}=plan,src=checked.snapshot;
+ const state={...checked.state,sessionVersion:g.sv+1,settingsVersion:g.tv+1,appliedOperations:{...checked.state.appliedOperations,[b.operationId]:hash}};
+ const raw=JSON.stringify(state),digest=await sha(raw),parts=split(raw),rid='RV-'+crypto.randomUUID();
+ // Bind the exact previously verified archive, receipt, current practice,
+ // roster, all live match/link tables and the operation generation.
+ const stmts=[archiveAuth(db,sub,member),generationFence(db,id,g),
+  guard(db,"NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=?) AND NOT EXISTS(SELECT 1 FROM match_operation_audit WHERE operation_id=?) AND NOT EXISTS(SELECT 1 FROM match_delete_archive_chunks WHERE operation_id=? OR (practice_id=? AND status<>'completed'))",b.operationId,b.operationId,b.operationId,id),
+  guard(db,"EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=? AND operation='match.change' AND target_id=? AND actor_member_id=? AND timestamp_raw=? AND result_json=?)",r.operation_id,id,r.actor_member_id,r.timestamp_raw,r.result_json),
+  guard(db,"("+archiveRowsFenceSql+")=?",r.operation_id,plan.archiveRaw),
+  guard(db,"("+rosterSnap.replace(" AS payload","")+")=?",id,old.rosterRaw)];
+ for(const [name,value] of Object.entries(old.raw))stmts.push(guard(db,"("+snapshotSql(specs.find(x=>x[0]===name)).replace(" AS payload","")+")=?",id,value));
+ const add=(sql,...args)=>stmts.push(q(db,sql,...args)),count=n=>stmts.push(guard(db,'changes()=?',n));
+ // Revalidate every historical audit receipt inside the write transaction.
+ // A read-only preview is not authority to bypass current database evidence.
+ const history=src.targets.match_operation_audit;
+ stmts.push(guard(db,"NOT EXISTS(SELECT 1 FROM json_each(?) h LEFT JOIN operation_audit o ON o.operation_id=json_extract(h.value,'$.operation_id') WHERE o.operation_id IS NULL OR o.operation<>'match.change' OR o.target_id<>? OR o.actor_member_id IS NOT json_extract(h.value,'$.actor_member_id') OR o.timestamp_raw IS NOT json_extract(h.value,'$.created_at_raw') OR json_extract(o.result_json,'$.response.operationId') IS NOT o.operation_id OR json_extract(o.result_json,'$.response.practiceId') IS NOT o.target_id OR json_extract(o.result_json,'$.response.action') IS NOT json_extract(h.value,'$.action') OR json_extract(o.result_json,'$.response.revisionId') IS NOT json_extract(json_extract(h.value,'$.details'),'$.revisionId') OR json_extract(o.result_json,'$.response.sessionVersion') IS NOT json_extract(h.value,'$.session_version') OR json_extract(o.result_json,'$.response.settingsVersion') IS NOT json_extract(json_extract(h.value,'$.details'),'$.settingsVersion'))",JSON.stringify(history),id));
+ // Restore all historical rows exactly; primary key collisions abort the
+ // complete transaction. Keep the original archive and old audit receipts.
+ for(const name of ['match_revision_chunks','match_operation_audit']){
+  const fields=specs.find(x=>x[0]===name)[1].split(' '),rows=src.targets[name];
+  add("INSERT INTO "+name+"("+fields.join(',')+") SELECT "+fields.map(f=>"json_extract(value,'$."+f+"')").join(',')+" FROM json_each(?)",JSON.stringify(rows));count(rows.length);
+ }
+ // The active pointer is a newly issued version. Never reuse an old version
+ // or mutate historical JSON. Guest links are not reinserted or reactivated.
+ add("INSERT INTO match_revision_chunks(revision_id,practice_id,stage,state_json_chunk,sha256,operation_id,created_at_raw,chunk_index,chunk_total) SELECT ?,?,'ready',value,?,?,?,CAST(key AS INTEGER)+1,? FROM json_each(?)",rid,id,digest,b.operationId,at,parts.length,JSON.stringify(parts));count(parts.length);
+ add("INSERT INTO match_sessions(practice_id,active_revision_id,session_version,settings_version,updated_at_raw) VALUES(?,?,?,?,?)",id,rid,state.sessionVersion,state.settingsVersion,at);count(1);
+ add("INSERT INTO match_operation_audit(operation_id,practice_id,actor_member_id,action,session_version,created_at_raw,details) VALUES(?,?,?,'restore',?,?,?)",b.operationId,id,member.member_id,state.sessionVersion,at,JSON.stringify({revisionId:rid,sha256:digest,settingsVersion:state.settingsVersion,sourceDeleteOperationId:b.deleteOperationId}));count(1);
+ const response={operationId:b.operationId,practiceId:id,action:'restore',sessionVersion:state.sessionVersion,settingsVersion:state.settingsVersion,revisionId:rid,archiveSha:null,sourceDeleteOperationId:b.deleteOperationId,sourceArchiveSha:await sha(checked.raw)};
+ add("INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,'match.change',?,?,?,?)",b.operationId,member.member_id,at,id,JSON.stringify({requestHash:hash,response}));count(1);
+ await batch(db,stmts,true);return result();
 }

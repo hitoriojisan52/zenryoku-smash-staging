@@ -139,7 +139,7 @@
   });
   financeTail=run.catch(()=>{});return run;
  }
- const matchKey='zs-match-pending-v1',matchWrites=new Set(['match/create','match/change','match/delete']);
+ const matchKey='zs-match-pending-v1',matchWrites=new Set(['match/create','match/change','match/delete','match/restore']);
  function matchJournal(){
   const raw=localStorage.getItem(matchKey);if(raw===null)return null;
   try{const p=JSON.parse(raw);if(Object.keys(p).length!==3||!matchWrites.has(p.path)||!validId(p.practiceId)||!validOp(p.operationId))throw Error();return p;}catch{throw unknown();}
@@ -148,12 +148,12 @@
  async function matchCall(path,body){
   const a=await actor(false);if(!a.matchAvailable)throw error('対戦表はD1移行中です。','D1_UNSUPPORTED',403);
   if(matchWrites.has(path)){
-   if(!['admin','duty'].includes(a.role))throw error('対戦表の操作権限がありません。','forbidden',403);
+   if(!['admin','duty'].includes(a.role)||path==='match/restore'&&a.role!=='admin')throw error('対戦表の操作権限がありません。','forbidden',403);
    if(matchJournal())throw unknown();
    const p={path,practiceId:body.practiceId,operationId:body.operationId};
    if(!validId(p.practiceId)||!validOp(p.operationId))throw error('入力を確認してください。','invalid_input',400);
    localStorage.setItem(matchKey,JSON.stringify(p));
-   try{const v=await request(path,body);if(v?.practiceId!==p.practiceId||!Array.isArray(v.visibleRounds)||path==='match/delete'&&v.session!==null)throw unknown();clearMatch(p);return v;}
+   try{const v=await request(path,body);if(v?.practiceId!==p.practiceId||(path==='match/restore'?(v.restored!==true||v.operationId!==p.operationId):(!Array.isArray(v.visibleRounds)||path==='match/delete'&&v.session!==null)))throw unknown();clearMatch(p);return v;}
    catch(e){if([400,401,403,404,409].includes(e?.status)&&['invalid_input','unauthorized','forbidden','forbidden_csrf','forbidden_origin','not_found','conflict'].includes(e?.code)){clearMatch(p);throw e;}throw unknown();}
   }
   const p=matchJournal();
@@ -189,7 +189,7 @@
  }
  async function call(path,body={}){
   if(path==='/api/match/share')return shareCall(body);
-  if(path==='/api/match/archive-list'){const a=await actor();if(!a.matchAvailable||a.role!=='admin')throw error('管理者権限が必要です。','forbidden',403);return request('match/archive-list',body);}
+  if(path==='/api/match/archive-list'||path==='/api/match/restore-preview'){const a=await actor();if(!a.matchAvailable||a.role!=='admin')throw error('管理者権限が必要です。','forbidden',403);const p=matchJournal();if(p&&p.path==='match/restore'){const v=await request('match/operation',{practiceId:p.practiceId,operationId:p.operationId});if(v?.applied!==true||v.practiceId!==p.practiceId||v.operationId!==p.operationId)throw unknown();clearMatch(p);}else if(p&&path==='/api/match/restore-preview')throw unknown();return request(path.slice(5),body);}
   if(path==='/api/receipt/upload'||path==='/api/receipt/get')return receiptCall(path.slice(5),body);
   if(path==='/api/receipt/review-list'||path==='/api/receipt/review-inspect'){const a=await actor();if(!a.receiptAvailable||a.role!=='admin')throw error('管理者権限が必要です。','forbidden',403);return request(path.slice(5),body);}
   if(path==='/api/session')return actor(false);
