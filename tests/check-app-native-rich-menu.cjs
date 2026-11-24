@@ -1,0 +1,56 @@
+'use strict';
+const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite'),{createHmac}=require('node:crypto');
+(async()=>{
+ const m=await import('../d1-staging/app-native/rich-menu.mjs'),{provision}=require('../scripts/app-native-rich-menu-deploy.cjs');
+ const {handleLineWebhook}=await import('../d1-staging/app-native/line-messaging.mjs');
+ const sub='U'+'a'.repeat(32),other='U'+'b'.repeat(32),bot='U'+'c'.repeat(32),token='T'.repeat(60);
+ const dbsql=new DatabaseSync(':memory:');
+ dbsql.exec('CREATE TABLE members(member_id TEXT,line_user_id TEXT,active INT,is_admin INT); CREATE TABLE duty_teams(team_id TEXT,active INT); CREATE TABLE team_memberships(team_id TEXT,member_id TEXT,active INT);');
+ dbsql.prepare('INSERT INTO members VALUES(?,?,1,1)').run('M1',sub);
+ const db={prepare(q){return {bind(...args){return {first:async()=>dbsql.prepare(q).get(...args)||null}}}}};
+ const env={ZS_APP_STAGE_MESSAGING_ENABLED:'true',APP_NATIVE_MESSAGING_CHANNEL_ID:m.STAGE_CHANNEL,APP_NATIVE_LIFF_ID:m.STAGE_LIFF,ZS_APP_STAGE_MEMBER_ENABLED:'true',APP_NATIVE_MESSAGING_BOT_ID:bot,APP_NATIVE_MESSAGING_SECRET:'1'.repeat(32),APP_NATIVE_LINE_CHANNEL_SECRET:'2'.repeat(32),LINE_LOGIN_CHANNEL_ID:m.STAGE_LIFF.split('-')[0],APP_NATIVE_BFF_DB:db};
+ assert.equal(m.menuReady(env),true);assert.equal(m.menuReady({...env,APP_NATIVE_MESSAGING_CHANNEL_ID:'2012602642'}),false);
+ const defs=m.menuDefinitions();for(const [role,def] of Object.entries(defs)){
+  const tiles=m.menuTiles[role];assert.equal(def.areas.length,role==='registration'?1:role==='member'?4:5);
+  assert.equal(def.areas.reduce((sum,a)=>sum+a.bounds.width*a.bounds.height,0),1200*810);
+  for(const a of def.areas){assert.ok(a.bounds.x>=0&&a.bounds.y>=0&&a.bounds.x+a.bounds.width<=1200&&a.bounds.y+a.bounds.height<=810);if(a.action.type==='uri')assert.ok(a.action.uri.startsWith('https://liff.line.me/'+m.STAGE_LIFF+'?entry='));else assert.ok(['日程確認','参加者一覧'].includes(a.action.text));}
+  for(let i=0;i<tiles.length;i++)for(let j=0;j<i;j++){const a=tiles[i].bounds,b=tiles[j].bounds;assert.ok(a.x>=b.x+b.width||b.x>=a.x+a.width||a.y>=b.y+b.height||b.y>=a.y+a.height);}
+ }
+ const records=[],images=new Map(),links=new Map(),mutations=[];let unknown=false,defaultMenu=null;
+ const png=Buffer.alloc(200);Buffer.from('89504e470d0a1a0a','hex').copy(png);png.writeUInt32BE(1200,16);png.writeUInt32BE(810,20);
+ const fake=async(url,o)=>{
+  if(url.endsWith('/oauth2/v3/token'))return Response.json({access_token:token,token_type:'Bearer',expires_in:900});
+  assert.equal(o.headers.authorization,'Bearer '+token);assert.equal(o.redirect,'manual');
+  const p=new URL(url).pathname.replace('/v2/bot','');
+  if(p==='/richmenu/list')return Response.json({richmenus:records});
+  if(p==='/user/all/richmenu')return defaultMenu?Response.json({richMenuId:defaultMenu}):new Response(null,{status:404});
+  if(p==='/richmenu'&&o.method==='POST'){const id='richmenu-'+String(records.length+1).padStart(32,'0');records.push({richMenuId:id,...JSON.parse(o.body)});mutations.push('create');return Response.json({richMenuId:id});}
+  if(/^\/richmenu\/richmenu-[0-9a-f]+\/content$/.test(p)){const id=p.split('/')[2];if(o.method==='POST'){images.set(id,Buffer.from(o.body));mutations.push('image');return Response.json({});}return new Response(images.get(id));}
+  const a=/^\/user\/(U[0-9a-f]{32})\/richmenu(?:\/(richmenu-[0-9a-f]{32}))?$/.exec(p);
+  if(a&&o.method==='GET')return links.has(a[1])?Response.json({richMenuId:links.get(a[1])}):new Response(null,{status:404});
+  if(a&&o.method==='POST'){mutations.push('link');links.set(a[1],a[2]);if(unknown)throw Error('unknown');return Response.json({});}
+  throw Error('unexpected provider call');
+ };
+ const c={origin:'https://stage.example.invalid',messaging:{channel:m.STAGE_CHANNEL}},proof={token,prior:{active:true,endpoint:c.origin+'/d1-app/v1/line/webhook'}};
+ const render=()=>png;
+ await assert.rejects(()=>provision({...c,messaging:{channel:'2012602642'}},proof,m.STAGE_LIFF,sub,fake,render));assert.equal(mutations.length,0);
+ defaultMenu='richmenu-'+'9'.repeat(32);await assert.rejects(()=>provision(c,proof,m.STAGE_LIFF,sub,fake,render));assert.equal(mutations.length,0);defaultMenu=null;
+ assert.deepEqual(await provision(c,proof,m.STAGE_LIFF,sub,fake,render),{created:3,images:3,initialLinked:1,defaultSet:false});
+ const ids=await m.discoverMenus(token,fake);assert.equal(links.get(sub),ids.manager);assert.equal(mutations.length,7);
+ await assert.rejects(()=>provision(c,proof,m.STAGE_LIFF,sub,fake,render));assert.equal(mutations.length,7);
+ assert.equal(await m.syncMenu(token,db,sub,fake),'unchanged');
+ dbsql.exec('UPDATE members SET is_admin=0');assert.equal(await m.syncMenu(token,db,sub,fake),'linked');assert.equal(links.get(sub),ids.member);
+ dbsql.exec("INSERT INTO duty_teams VALUES('T',1); INSERT INTO team_memberships VALUES('T','M1',1);");assert.equal(await m.syncMenu(token,db,sub,fake),'linked');assert.equal(links.get(sub),ids.manager);
+ dbsql.exec('DELETE FROM members');assert.equal(await m.syncMenu(token,db,sub,fake),'linked');assert.equal(links.get(sub),ids.registration);
+ links.set(other,'richmenu-'+'f'.repeat(32));let n=mutations.length;await assert.rejects(()=>m.syncMenu(token,db,other,fake));assert.equal(mutations.length,n);links.delete(other);
+ unknown=true;await assert.rejects(()=>m.syncMenu(token,db,other,fake));assert.equal(mutations.length,n+1);unknown=false;assert.equal(await m.syncMenu(token,db,other,fake),'unchanged');
+ // Real signed follow event, no reply or business write; group/bad signature rejected.
+ const now=new Date(),tasks=[];links.delete(other);
+ const signed=(type='user',bad=false)=>{const body=JSON.stringify({destination:bot,events:[{type:'follow',mode:'active',source:{type,userId:other},timestamp:now.getTime()}]});return new Request('https://example.invalid/d1-app/v1/line/webhook',{method:'POST',headers:{'x-line-signature':bad?'wrong':createHmac('sha256',env.APP_NATIVE_MESSAGING_SECRET).update(body).digest('base64')},body});};
+ const options={fetchImpl:fake,clock:()=>now,waitUntil:p=>tasks.push(p)};
+ assert.equal((await handleLineWebhook(signed('group'),env,options)).status,200);assert.equal(tasks.length,0);
+ assert.equal((await handleLineWebhook(signed('user',true),env,options)).status,401);assert.equal(tasks.length,0);
+ assert.equal((await handleLineWebhook(signed(),env,options)).status,200);assert.equal(tasks.length,1);await Promise.all(tasks);assert.equal(links.get(other),ids.registration);
+ assert.equal(dbsql.prepare('SELECT COUNT(*) AS n FROM members').get().n,0);
+ console.log('Native rich menu: three exact menus, no default, live role selection, signed follow, unknown assignment no retry PASS');
+})().catch(e=>{console.error(e);process.exitCode=1});

@@ -1,0 +1,48 @@
+'use strict';
+// This script is called only from the existing approved stage deployment.
+// Render fixed, local HTML to PNG, without user data or external images.
+const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),cp=require('node:child_process'),crypto=require('node:crypto');
+const noGo=()=>{throw Error('ZS_APP_STAGE_NO_GO_RICH_MENU');};
+function render(tiles){
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'zs-menu-'));
+ try{
+  const fonts=cp.spawnSync('fc-list',[':lang=ja','family'],{encoding:'utf8',timeout:5000});
+  if(fonts.status!==0||!fonts.stdout.includes('Noto Sans CJK'))noGo();
+  const html='<!doctype html><meta charset="utf-8"><style>*{box-sizing:border-box}html,body{width:1200px;height:810px;margin:0;overflow:hidden;background:#fff;font-family:"Noto Sans CJK JP",sans-serif}.tile{position:absolute;display:flex;align-items:center;justify-content:center;flex-direction:column;border:4px solid #fff;background:#e7f3ec;color:#173c29;font-size:46px;font-weight:700;letter-spacing:1px}.tile.manager{background:#e6eef9;color:#23446e}.small{font-size:27px;font-weight:500;margin-top:15px;color:#426052}</style>'+tiles.map(t=>'<div class="tile'+(t.label==='運用管理ツール'?' manager':'')+'" style="left:'+t.bounds.x+'px;top:'+t.bounds.y+'px;width:'+t.bounds.width+'px;height:'+t.bounds.height+'px">'+t.label+'<span class="small">全力☆スマッシュ</span></div>').join('');
+  const input=path.join(dir,'menu.html'),output=path.join(dir,'menu.png');
+  fs.writeFileSync(input,html);
+  const proc=cp.spawnSync(process.env.CHROME_PATH||'google-chrome',['--headless=new','--no-sandbox','--disable-dev-shm-usage','--disable-background-networking','--disable-gpu','--hide-scrollbars','--force-device-scale-factor=1','--window-size=1200,810','--user-data-dir='+path.join(dir,'profile'),'--screenshot='+output,'file://'+input],{timeout:30000,encoding:'utf8',env:{PATH:process.env.PATH,HOME:process.env.HOME}});
+  if(proc.status!==0||!fs.existsSync(output))noGo();
+  const bytes=fs.readFileSync(output);checkPng(bytes);return bytes;
+ }finally{fs.rmSync(dir,{recursive:true,force:true});}
+}
+function checkPng(b){
+ if(!Buffer.isBuffer(b)||b.length<100||b.length>1000000||b.subarray(0,8).toString('hex')!=='89504e470d0a1a0a'||b.readUInt32BE(16)!==1200||b.readUInt32BE(20)!==810)noGo();
+}
+const sha=b=>crypto.createHash('sha256').update(b).digest('hex');
+async function provision(c,proof,liffId,admin,fetcher=fetch,renderMenu=render){
+ const m=await import('../d1-staging/app-native/rich-menu.mjs');
+ if(c.messaging?.channel!==m.STAGE_CHANNEL||liffId!==m.STAGE_LIFF||proof?.prior?.active!==true||proof.prior.endpoint!==c.origin+'/d1-app/v1/line/webhook'||!/^U[0-9a-f]{32}$/i.test(admin||''))noGo();
+ const token=proof.token,defs=m.menuDefinitions(),opts={fetcher};
+ // A default menu would also be visible to non-friends; do not set one.
+ // Any existing API menu or user assignment blocks first provisioning.
+ if(Object.keys(await m.discoverMenus(token,fetcher,{exclusive:true,allowPartial:true})).length!==0)noGo();
+ if(await m.menuApi(token,'/user/all/richmenu',{fetcher,missing:true})!==null||await m.linkedMenu(token,admin,fetcher)!==null)noGo();
+ const images=Object.fromEntries(Object.entries(m.menuTiles).map(([k,tiles])=>{const b=renderMenu(tiles);checkPng(b);return [k,b];}));
+ const created={};
+ for(const [role,def] of Object.entries(defs)){
+  const v=await m.menuApi(token,'/richmenu',{...opts,method:'POST',body:def});
+  if(!/^richmenu-[0-9a-f]{32}$/i.test(v?.richMenuId||'')||Object.values(created).includes(v.richMenuId))noGo();
+  created[role]=v.richMenuId;
+  await m.menuApi(token,'/richmenu/'+v.richMenuId+'/content',{...opts,method:'POST',bytes:images[role]});
+  const actual=await m.menuApi(token,'/richmenu/'+v.richMenuId+'/content',opts);
+  if(sha(actual)!==sha(images[role]))noGo();
+ }
+ const found=await m.discoverMenus(token,fetcher,{exclusive:true});
+ if(!m.same(created,found)||await m.linkedMenu(token,admin,fetcher)!==null||await m.menuApi(token,'/user/all/richmenu',{fetcher,missing:true})!==null)noGo();
+ await m.menuApi(token,'/user/'+admin+'/richmenu/'+found.manager,{...opts,method:'POST'});
+ if(await m.linkedMenu(token,admin,fetcher)!==found.manager)noGo();
+ // No subject, channel token, or menu identifier written to logs.
+ return {created:3,images:3,initialLinked:1,defaultSet:false};
+}
+module.exports={render,provision,checkPng};

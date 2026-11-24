@@ -1,5 +1,5 @@
 # 現在の開発作業（既存標準アプリのD1移行）
-更新：2026/11/25。基準 main 02e40843（#576・専用LINE接続/実機B/C成功）。過去詳細は[以前のACTIVE_TASK](https://github.com/hitoriojisan52/zenryoku-smash-staging/blob/a726e808e1fbc1779265602b37f5ff188982ac5c/docs/ACTIVE_TASK.md)、Issue #517、SESSION_HANDOFF.md参照。
+更新：2026/11/25。基準 main af8c1b91（#577・LIFF固定導線実配備成功）。過去詳細は[以前のACTIVE_TASK](https://github.com/hitoriojisan52/zenryoku-smash-staging/blob/a726e808e1fbc1779265602b37f5ff188982ac5c/docs/ACTIVE_TASK.md)、Issue #517、SESSION_HANDOFF.md参照。
 
 ## 確定方針
 - GitHubを開発の正本とし、ユーザー判断・実機確認以外は原則自動化。
@@ -26,8 +26,10 @@
 - ユーザーが前回不足のMessaging Channel ID variableを修正済みと報告。#576で設定エラー診断を欠落・形式・禁止チャネル別に分離（秘密値非表示）。前回はreadConfig停止で外部書込なしのためCI成功後に専用初回activationを実施可能。署名疎通・Webhook URL・有効化状態は実run結果で確認する。
 - [#576実環境結果](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7140912212)：専用LINE署名疎通・Webhook URL登録成功、[Actions 45461036669](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45461036669) 2実行job成功・2意図的skip、旧環境/D1業務データ不変。 [ユーザー実機4/4](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7141055101)：Webhook ON・友だち追加・日程確認・参加者一覧成功、別途標準応答あり。専用OAの応答メッセージOFFのみユーザー確認、Webhook ON保持。
 - 役割別リッチメニューは確定仕様 roles-and-rich-menu-v161.md（未承認1/一般4/当番・管理5）。先行する専用LIFF導線改修：認証完了後の固定entryを選択、本人出欠は既存画面の認証済みboot後に起動。任意URL・role指定不可、旧アプリ変更なし。実メニュー作成/割当/更新は個別承認後、既存公式アカウント変更禁止。PR/CI/反映結果は確認後に判定する。
+- [ユーザー承認・確認](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7141279348)：応答メッセージOFF、不要応答解消成功。専用検証botのリッチメニュー作成・割当・自動切替実環境検証を承認。正式稼働前にあいさつメッセージの文面修正を行う（本番承認別）。#577 Worker 45463004078・Pages 45463002675 成功。
+- 専用LINEリッチメニュー：3種固定メニューとPNG（日本語フォント使用）、新規友だち/直接メッセージ・会員申請状態/承認・役割変更・退会の成功後に最新D1権限を読みユーザー単位割当。既存不明メニューは上書きせず、デフォルトメニューは非友だちにも表示されるため設定しない。初回は専用bot/LIFF/active webhook/本人管理者1件・既存メニューなしを照合、画像SHAと割当を読取確認。書込結果不明の自動再送なし。D1変更なし、メニュー同期は業務結果と独立・失敗時の次回本人操作で再照合。退会後ID保持/永続outboxは追加せず、外部失敗後の無操作時の自動再収束は未保証（APIは即時拒否）。実run・実機は確認後に判定。
 ## 未完了
-- 次は会員・本人出欠/権限の未確認項目（別LINEテスター保留）、集金ON/OFF・金額復帰と会計の残り実機項目、専用LINEの標準応答停止確認・役割別リッチメニュー接続（既存LINE変更なし）、総合性能/レイアウト、正式切替/本番。対戦表削除・復旧の再実機確認は不要。
+- 次は会員・本人出欠/権限の未確認項目（別LINEテスター保留）、集金ON/OFF・金額復帰と会計の残り実機項目、役割別リッチメニュー実反映・実機確認（既存LINE変更なし）、総合性能/レイアウト、正式切替/本番。対戦表削除・復旧の再実機確認は不要。
 
 ## 懸念（No-Go／承認境界）
 - 未統合PR #42/#96/#100/#102、Issues #219/#227/#419/#514/#517保持。旧退役workflow再実行禁止。結果不明の書込は再実行しない。

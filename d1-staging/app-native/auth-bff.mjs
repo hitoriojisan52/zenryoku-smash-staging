@@ -17,6 +17,8 @@ import {addAppNativeSchedule,lookupAppNativeScheduleAdd} from './schedule-add.mj
 import {confirmAppNativeSchedule,lookupAppNativeScheduleConfirm} from './schedule-confirm.mjs';
 import {editAppNativeSchedule,lookupAppNativeScheduleEdit} from './schedule-edit.mjs';
 import {previewAppNativeScheduleDelete,deleteAppNativeSchedule,lookupAppNativeScheduleDelete,readAppNativeDeletedPracticeList} from './schedule-delete.mjs';
+import {queueRichMenu} from './line-messaging.mjs';
+import {menuReady} from './rich-menu.mjs';
 
 import {setupEnabled,readSetupStatus,writeSetup,lookupSetup} from './setup-session.mjs';
 import {renderSetupPage} from './setup-screen.mjs';
@@ -349,7 +351,7 @@ export async function provisionApprovedStage(req,env,{clock=()=>new Date()}={}){
  }catch(e){return json([403,404,409].includes(e?.status)?e.status:503,{ok:false,error:[403,404,409].includes(e?.status)?e.code:'result_unknown'});}
 }
 
-export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchImpl=fetch,clock=()=>new Date()}={}){
+export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchImpl=fetch,clock=()=>new Date(),waitUntil}={}){
  try{
   const c=config(env,req),path=c.url.pathname;
   // Do not open the completed synthetic database even if accidentally rebound.
@@ -444,9 +446,25 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchIm
   if(c.receiptEnabled&&(receiptRoutes.has(path)||[P+'ledger/change',P+'schedule/delete-preview',P+'schedule/delete'].includes(path))){
    store=createReceiptGasStore({url:env.APP_NATIVE_RECEIPT_GAS_URL,key:env.APP_NATIVE_RECEIPT_GAS_KEY,fetcher:receiptFetchImpl,clock:()=>clock().getTime()});
   }
+  // Retain the target subject only in memory before a withdrawal deletes it.
+  // No external update until the authenticated, fenced business action succeeds.
+  let menuSubject=null;
+  if(menuReady(env)&&typeof waitUntil==='function'){
+   try{
+    if(path===P+'member/status'||path===P+'member/apply')menuSubject=s.sub;
+    else if([P+'member/manage/decide',P+'member/manage/role',P+'member/manage/withdraw'].includes(path)){
+     const admin=await one(c,'SELECT member_id FROM members WHERE line_user_id=? AND active=1 AND is_admin=1',s.sub);
+     if(admin&&admin.member_id===s.memberBinding){
+      const deciding=path.endsWith('/decide'),id=deciding?body.requestId:body.memberId;
+      if(typeof id==='string'&&/^[A-Za-z0-9_-]{3,100}$/.test(id))menuSubject=(await one(c,deciding?'SELECT line_user_id FROM registration_requests WHERE request_id=?':'SELECT line_user_id FROM members WHERE member_id=?',id))?.line_user_id||null;
+     }
+    }
+   }catch{}
+  }
   // The existing native adapters recheck live D1 membership, and writes include
   // current admin + setup state in their transaction SQL. No client role/subject.
   const value=await action({db:sessionBoundDb(c,s,clock,allowStatus),verifiedLineSubject:s.sub,body,auditHmacKey:c.auditKey,now:clock(),origin:c.origin,membersEnabled:c.membersEnabled,participationEnabled:c.participationEnabled,ledgerEnabled:c.ledgerEnabled,store});
+  if(menuSubject&&value?.ok===true)queueRichMenu(env,menuSubject,{fetchImpl,waitUntil});
   // Recheck session before returning reads and receipts, including replay results.
   try{await session(req,c,clock,true,allowStatus);}catch(e){
    // A business write might already be committed; never signal a safe resend.
