@@ -49,6 +49,9 @@ const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite')
  assert.throws(()=>deployment.fromSurface(c,{settings:{bindings:bindings.slice(0,3)}}),/SURFACE/);
  const push={GITHUB_REPOSITORY:'hitoriojisan52/zenryoku-smash-staging',GITHUB_REF:'refs/heads/main',GITHUB_RUN_ATTEMPT:'1',GITHUB_EVENT_NAME:'push'};
  stageDeploy.manual({...push,ZS_APP_STAGE_MESSAGING_ACTIVATION:'20261125-messaging-test-approved'},'enable-messaging');
+ stageDeploy.manual({...push,ZS_APP_STAGE_RICH_MENU_ACTIVATION:'20261125-rich-menu-approved'},'enable-rich-menu');
+ assert.throws(()=>stageDeploy.manual(push,'enable-rich-menu'),/MANUAL_MAIN_ONLY/);
+ assert.throws(()=>stageDeploy.manual({...push,GITHUB_RUN_ATTEMPT:'2',ZS_APP_STAGE_RICH_MENU_ACTIVATION:'20261125-rich-menu-approved'},'enable-rich-menu'),/MANUAL_MAIN_ONLY/);
  assert.throws(()=>stageDeploy.manual(push,'enable-messaging'),/MANUAL_MAIN_ONLY/);
  assert.throws(()=>stageDeploy.manual({...push,GITHUB_RUN_ATTEMPT:'2',ZS_APP_STAGE_MESSAGING_ACTIVATION:'20261125-messaging-test-approved'},'enable-messaging'),/MANUAL_MAIN_ONLY/);
  let endpoint=null,puts=0,tests=0,botName=deployment.BOT_NAME,validTest=true,unknownWrite=false;

@@ -5,6 +5,7 @@
  */
 import {readAppNativeScheduleInquiry} from './schedule-inquiry.mjs';
 import {appNativeNowJst} from './schedule-add.mjs';
+import {menuReady,syncMenu} from './rich-menu.mjs';
 const SUBJECT=/^U[0-9a-f]{32}$/i;
 const ERROR='現在、情報を取得できません。時間をおいて再度お試しください。';
 const DENIED='利用登録済みの会員のみご利用いただけます。';
@@ -60,6 +61,15 @@ export async function issueMessagingToken(channel,secret,fetchImpl=fetch){
  if(!/^[^\s]{40,2048}$/.test(d?.access_token||'')||d.token_type!=='Bearer'||!Number.isFinite(d.expires_in)||d.expires_in<=0||d.expires_in>900)throw Error('token_unavailable');
  return d.access_token;
 }
+// Menu failure never changes B/C or a committed membership operation.
+export function queueRichMenu(env,sub,{fetchImpl=fetch,waitUntil}={}){
+ if(!menuReady(env)||!SUBJECT.test(sub||'')||typeof waitUntil!=='function')return;
+ const task=(async()=>{try{
+  const token=await issueMessagingToken(env.APP_NATIVE_MESSAGING_CHANNEL_ID,env.APP_NATIVE_MESSAGING_SECRET,fetchImpl);
+  await syncMenu(token,env.APP_NATIVE_BFF_DB,sub,fetchImpl);
+ }catch{console.warn('ZS_APP_STAGE_RICH_MENU_SYNC_NOT_CONFIRMED');}})();
+ try{waitUntil(task);}catch{}
+}
 async function verify(bytes,signature,secret){
  if(!/^[A-Za-z0-9+/]{43}=$/.test(signature))return false;
  let sig;try{sig=Uint8Array.from(atob(signature),x=>x.charCodeAt(0));}catch{return false;}
@@ -73,7 +83,7 @@ async function readBody(req){
  finally{reader.releaseLock();}
  const out=new Uint8Array(size);let offset=0;for(const c of chunks){out.set(c,offset);offset+=c.byteLength;}return out;
 }
-export async function handleLineWebhook(req,env,{fetchImpl=fetch,clock=()=>new Date()}={}){
+export async function handleLineWebhook(req,env,{fetchImpl=fetch,clock=()=>new Date(),waitUntil}={}){
  if(!messagingReady(env))return response(404);
  const u=new URL(req.url);
  if(u.pathname!==LINE_WEBHOOK_PATH||u.search||req.method!=='POST'||req.headers.has('cookie')||req.headers.has('origin'))return response(404);
@@ -85,8 +95,9 @@ export async function handleLineWebhook(req,env,{fetchImpl=fetch,clock=()=>new D
  }catch{return response(400);}
  if(data?.destination!==env.APP_NATIVE_MESSAGING_BOT_ID||!Array.isArray(data.events)||data.events.length>100)return response(403);
  const now=clock();if(!(now instanceof Date)||!Number.isFinite(now.getTime()))return response(503);
- const used=new Set();let token;
+ const used=new Set(),menuUsers=new Set();let token;
  for(const e of data.events){
+  if(menuReady(env)&&menuUsers.size<5&&e?.mode==='active'&&e.source?.type==='user'&&SUBJECT.test(e.source.userId||'')&&Number.isSafeInteger(e.timestamp)&&Math.abs(now.getTime()-e.timestamp)<=120000&&(e.type==='follow'||e.type==='message'&&e.message?.type==='text'))menuUsers.add(e.source.userId);
   if(e?.type!=='message'||e.mode!=='active'||e.source?.type!=='user'||!SUBJECT.test(e.source.userId||'')||e.message?.type!=='text'||!['日程確認','参加者一覧','参加予定'].includes(e.message.text)||e.deliveryContext?.isRedelivery===true||!Number.isSafeInteger(e.timestamp)||Math.abs(now.getTime()-e.timestamp)>120000||!(/^[A-Za-z0-9_-]{20,128}$/.test(e.replyToken||''))||used.has(e.replyToken))continue;
   used.add(e.replyToken);
   if(!token){try{token=await issueMessagingToken(env.APP_NATIVE_MESSAGING_CHANNEL_ID,env.APP_NATIVE_MESSAGING_SECRET,fetchImpl);}catch{return response(503);}}
@@ -102,5 +113,6 @@ export async function handleLineWebhook(req,env,{fetchImpl=fetch,clock=()=>new D
   // fall back to push. Unknown/expired deliveries can be requested again by user.
   try{await fetchImpl('https://api.line.me/v2/bot/message/reply',{method:'POST',redirect:'manual',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify({replyToken:e.replyToken,messages:[{type:'text',text}]}),signal:AbortSignal.timeout(8000)});}catch{}
  }
+ for(const sub of menuUsers)queueRichMenu(env,sub,{fetchImpl,waitUntil});
  return response(200);
 }

@@ -155,3 +155,8 @@ ChatGPTに実施可能な範囲は自分で完了し、**ユーザー操作が�
 - 登録されたEnvironment `d1-staging`に対して[GitHub Actions #44781121812](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/44781121812)の`migrate-stage`をChatGPTが再実行。ジョブ`136469472361`でCloudflare Account/DB IDとDB名の照合、`0001_bootstrap_probe.sql`適用、read-only SELECT `probe_count=0`のすべてが成功。
 - 追加のAPI token発行やSecret再登録は不要。通常のD1 SQL/ソース改修はGitHubからPR/CI/migration applyを自動で行う。Cloudflare接続が失効した場合に限って設定を確認する。
 - この確認はD1基盤のみ。既存`zenryoku-smash-staging-api` Worker/GAS@51/LIFF/Sheetsと本番のコード・設定を変更していない。今後のデータ移行、アクセス権、長期バックアップは別工程・レビュー必須。
+
+
+## 正式稼働前のLINE公式アカウント設定（2026/11/25 ユーザー要望）
+- あいさつメッセージを正式稼働前に新規登録・利用案内に適した文面へ修正する。文面と対象本番アカウントは事前確認・承認。現時点では専用検証/旧公式アカウントのあいさつ文を変更しない。
+- 専用検証アカウントはWebhook ON・応答メッセージOFFでB/Cのみ返信する実機成功済み。正式稼働時も対象チャネルの応答設定を確認し、二重応答を防止する。
