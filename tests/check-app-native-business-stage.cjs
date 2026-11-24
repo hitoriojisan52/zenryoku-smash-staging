@@ -191,25 +191,12 @@ const d=require('../scripts/app-native-business-stage.cjs');
   location.href='';S.actor.participationAvailable=false;$('stageRegistrationOpen').click();assert.equal(location.href,'');
   S.actor.participationAvailable=true;S.actor.role='member';$('stageRegistrationOpen').click();assert.equal(location.href,'');
  }
- // Execute the generated post-boot direct attendance entry. It runs only
- // after the existing authenticated UI bootstrap and consumes the fixed hash.
- {
-  const src=assets['live.js'],vm=require('node:vm'),opens=[];
-  const location={pathname:'/d1-app/liff/live.html',hash:'#attendance'};
-  const history={replaceState:(_a,_b,p)=>{assert.equal(p,location.pathname);location.hash='';}};
-  const S={actor:{role:'member',participationAvailable:true}};
-  const ctx=vm.createContext({location,history,S,openMemberAttendance_:async()=>opens.push(S.actor.role)});
-  const start=src.indexOf('async function openDirectD1Entry_(){'),end=src.indexOf('\nbind();',start);
-  assert.ok(start>=0&&end>start);vm.runInContext(src.slice(start,end),ctx);
-  assert.match(src,/\.then\(\(\)=>\{if\(D1_STANDARD_PATH\)return openDirectD1Entry_\(\)/);
-  const open=()=>vm.runInContext('openDirectD1Entry_()',ctx);
-  for(const role of ['member','duty','admin']){S.actor={role,participationAvailable:true};location.hash='#attendance';await open();await open();}
-  assert.deepEqual(opens,['member','duty','admin']);
-  S.actor={role:'admin',participationAvailable:false};location.hash='#attendance';await open();
-  S.actor={role:'visitor',participationAvailable:true};location.hash='#attendance';await open();
-  S.actor={role:'admin',participationAvailable:true};location.pathname='/d1-app/live.html';location.hash='#attendance';await open();
-  assert.equal(opens.length,3);
- }
+ assert.match(assets['attendance.html'],/id="attendanceForm"/);
+ assert.match(assets['attendance.html'],/d1-live-transport.js/);
+ assert.match(assets['attendance.html'],/d1-attendance.js/);
+ assert.doesNotMatch(assets['attendance.html'],/src="live.js|manageDialog|overview|live.html/);
+ assert.doesNotMatch(assets['live.js'],/openDirectD1Entry_/);
+ assert.equal((await handleBusinessStage(req('/d1-app/liff/attendance.html'),setupEnv,{legacyAssets:assets})).status,404);
  assert.match(assets['registration.html'],/id="registrationForm"/);assert.match(assets['registration.html'],/d1-registration-transport.js/);assert.doesNotMatch(assets['registration.html'],/static.line-scdn|src="runtime-config/);
  assert.equal((await handleBusinessStage(req('/d1-app/liff/registration.html'),setupEnv,{legacyAssets:assets})).status,404);
  assert.equal((await handleBusinessStage(req('/d1-app/d1-live-transport.js'),setupEnv,{legacyAssets:assets})).status,200);

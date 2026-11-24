@@ -468,8 +468,9 @@ async function inspectMembers(c,fetcher=fetch){
 async function inspectParticipation(c,fetcher=fetch){
  try{
   const paths=['attendance/mine','attendance/submit','attendance/lookup','participant/list','participant/change','participant/lookup','visitor/practices','visitor/mine','visitor/admin-list','visitor/request','visitor/decide','visitor/modify','visitor/lookup','overview','payment','category','adjustment','expense','cash/get','cash/save','collection/lookup','ledger','ledger/change','ledger/lookup','match/practices','match/get','match/create','match/change','match/delete','match/operation','match/archive-list','match/restore-preview','match/restore'];
-  const responses=await Promise.all(paths.map(p=>fetcher(c.origin+'/d1-app/v1/'+p,{method:'POST',redirect:'manual',cache:'no-store',headers:{origin:c.origin,'sec-fetch-site':'same-origin','x-zs-request':'1','content-type':'application/json'},body:'{}',signal:AbortSignal.timeout(10000)})));
-  return responses.every(x=>x.status===401&&!x.redirected);
+  const get=p=>fetcher(c.origin+p,{method:'GET',redirect:'manual',cache:'no-store',signal:AbortSignal.timeout(10000)});
+  const [page,script,entry,...responses]=await Promise.all([get('/d1-app/liff/attendance.html'),get('/d1-app/liff/d1-attendance.js'),get('/d1-app/liff/?entry=attendance'),...paths.map(p=>fetcher(c.origin+'/d1-app/v1/'+p,{method:'POST',redirect:'manual',cache:'no-store',headers:{origin:c.origin,'sec-fetch-site':'same-origin','x-zs-request':'1','content-type':'application/json'},body:'{}',signal:AbortSignal.timeout(10000)}))]);
+  return page.status===303&&page.headers.get('location')==='/d1-app/liff/?entry=attendance'&&script.status===200&&(await script.text()).includes('SMD1Transport')&&entry.status===200&&(await entry.text()).includes('"attendance":"/d1-app/liff/attendance.html"')&&responses.every(x=>x.status===401&&!x.redirected);
  }catch{return false;}
 }
 async function inspectGuest(c,fetcher=fetch,enabled=false){
