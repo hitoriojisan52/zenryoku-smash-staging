@@ -95,7 +95,7 @@ const d=require('../scripts/app-native-business-stage.cjs');
  const configFailed=await d.inspectPublicAuth(c,async(u,o)=>u.endsWith('/auth/session')?Response.json({ok:false,error:'unavailable'},{status:503}):witnessFetch(u,o));
  assert.equal(configFailed.ok,false);assert.equal(configFailed.sessionState,'unavailable');
 
- const {handleBusinessStage}=await import('../d1-staging/app-native/business-stage-worker.mjs');
+ const {handleBusinessStage,handleBusinessStageScheduled,BUSINESS_STAGE_CRON}=await import('../d1-staging/app-native/business-stage-worker.mjs');
  const binding={prepare(q){return {async first(){return db.prepare(q).get();},bind(...v){return {async first(){return db.prepare(q).get(...v);}};}};}};
  const e={APP_NATIVE_BFF_DB:binding,APP_NATIVE_BFF_ORIGIN:c.origin,APP_NATIVE_BFF_ENABLED:'true',APP_NATIVE_BUSINESS_ENABLED:'false',ZS_APP_STAGE_AUTH_ONLY:'true'};
  const req=p=>new Request(c.origin+p);
@@ -162,7 +162,30 @@ const d=require('../scripts/app-native-business-stage.cjs');
  for(const p of ['/d1-app/setup/','/d1-app/v1/setup/status','/d1-app/v1/setup/admin','/d1-app/v1/setup/opening','/d1-app/v1/setup/lookup'])assert.equal((await handleBusinessStage(req(p),{...e,APP_NATIVE_SETUP_ENABLED:'true'})).status,404);
  assert.equal((await handleBusinessStage(req('/d1-app/v1/health'),{...e,APP_NATIVE_BUSINESS_ENABLED:'true'})).status,503);
  assert.equal((await handleBusinessStage(req('/d1-app/v1/health'),{...e,APP_NATIVE_DB:{}})).status,503);
+ // Exercise the actual dedicated scheduled entry and the existing SQL
+ // against the very same stage schema. No Cron registration in this test.
+ assert.deepEqual(await handleBusinessStageScheduled({},setupEnv),{ok:true,skipped:true});
+ const nativeDb={
+  prepare(q){const bind=(...v)=>({isRead:/^SELECT /i.test(q),async first(){return db.prepare(q).get(...v)||null;},
+   async all(){return {success:true,results:db.prepare(q).all(...v)};},
+   async run(){return {success:true,meta:{changes:Number(db.prepare(q).run(...v).changes)}};}});return {...bind(),bind};},
+  async batch(items){db.exec('BEGIN IMMEDIATE');try{const out=[];for(const x of items)out.push(x.isRead?await x.all():await x.run());db.exec('COMMIT');return out;}catch(e){db.exec('ROLLBACK');throw e;}}
+ };
+ const autoEnv={...setupEnv,APP_NATIVE_BFF_DB:nativeDb,ZS_APP_STAGE_CRON_ENABLED:'true'};
+ const event={cron:BUSINESS_STAGE_CRON},before25=()=>new Date('2026-11-24T14:59:00Z'),at25=()=>new Date('2026-11-24T15:00:00Z');
+ for(const [id,day] of [['PR-SYN-AUTO-0001','2026-12-01'],['PR-SYN-AUTO-0002','2027-01-02']])
+  db.prepare("INSERT INTO practices(practice_id,practice_date,place,start_time,end_time,hours,enabled,version) VALUES(?,?,'架空','09:00','13:00',4,0,1)").run(id,day);
+ await assert.rejects(()=>handleBusinessStageScheduled({cron:'0 0 * * *'},autoEnv,{clock:at25}),/CRON_NO_GO/);
+ await assert.rejects(()=>handleBusinessStageScheduled(event,{...autoEnv,APP_NATIVE_DB:{}},{clock:at25}),/CRON_NO_GO/);
+ assert.equal((await handleBusinessStageScheduled(event,autoEnv,{clock:before25})).committed,0);
+ assert.equal((await handleBusinessStageScheduled(event,autoEnv,{clock:at25})).committed,1);
+ assert.equal((await handleBusinessStageScheduled(event,autoEnv,{clock:at25})).committed,0);
+ assert.equal(db.prepare("SELECT enabled FROM practices WHERE practice_id='PR-SYN-AUTO-0001'").get().enabled,1);
+ assert.equal(db.prepare("SELECT enabled FROM practices WHERE practice_id='PR-SYN-AUTO-0002'").get().enabled,0);
+ assert.equal(db.prepare("SELECT balance_yen FROM ledger_rows WHERE practice_id='PR-SYN-AUTO-0001'").get().balance_yen,1000);
+ assert.equal(db.prepare("SELECT COUNT(*) AS n FROM operation_audit WHERE operation='schedule.auto' AND actor_member_id IS NULL").get().n,1);
  db.exec('DELETE FROM zs_app_business_stage_guard');
+ await assert.rejects(()=>handleBusinessStageScheduled(event,autoEnv,{clock:at25}),/CRON_NO_GO/);
  assert.equal((await handleBusinessStage(req('/d1-app/v1/health'),e)).status,503);
  db.close();console.log('New app business-stage auth-only deployment: schema, scoped upload, health and closed business routes PASS (offline)');
 })().catch(e=>{console.error(e);process.exitCode=1;});

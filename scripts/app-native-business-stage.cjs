@@ -84,7 +84,7 @@ function config(c,dir){
  const p=path.join(dir,'wrangler.json');
  const worker=path.join(ROOT,'d1-staging/app-native/business-stage-worker.mjs'),entry=path.join(dir,'entry.mjs');
  const assets=require('./app-native-legacy-assets.cjs').legacyAssets(ROOT);
- fs.writeFileSync(entry,'import {handleBusinessStage} from '+JSON.stringify(worker)+';\nconst legacyAssets='+JSON.stringify(assets)+';\nexport default {fetch:(req,env)=>handleBusinessStage(req,env,{legacyAssets})};\n');
+ fs.writeFileSync(entry,'import {handleBusinessStage,handleBusinessStageScheduled} from '+JSON.stringify(worker)+';\nconst legacyAssets='+JSON.stringify(assets)+';\nexport default {fetch:(req,env)=>handleBusinessStage(req,env,{legacyAssets}),scheduled:async(controller,env)=>{await handleBusinessStageScheduled(controller,env);}};\n');
  fs.writeFileSync(p,JSON.stringify({name:NAME,main:entry,
   compatibility_date:'2026-11-24',workers_dev:true,d1_databases:[{binding:'APP_NATIVE_BFF_DB',database_name:DBNAME,database_id:c.id}]}));
  return p;

@@ -1,6 +1,7 @@
 /** Dedicated new business validation Worker. Auth-only until separate approval. */
 import {handleAppNativeWorker} from './auth-bff.mjs';
 import {setupEnabled} from './setup-session.mjs';
+import {runAppNativeScheduleAuto} from './schedule-auto.mjs';
 const NAME='zenryoku-smash-app-native-business-stage';
 const MARK='ZS_APP_NATIVE_BUSINESS_STAGE_20261124';
 const P='/d1-app/v1/';
@@ -45,4 +46,27 @@ export async function handleBusinessStage(req,env,options={}){
   return await handleAppNativeWorker(req,setupOnly?{...env,ZS_APP_STAGE_AUTH_ONLY:'false',ZS_APP_STAGE_AUTOMATED_PROVISION:'true',...(scheduleOnly?{APP_NATIVE_BUSINESS_ENABLED:'true',ZS_APP_STAGE_SCHEDULE_UI:'true',APP_NATIVE_SCHEDULE_DELETE_ENABLED:env.ZS_APP_STAGE_DELETE_ENABLED==='true'?'true':'false'}:{})}:env,options);
  }catch{return reply(503,{ok:false,error:'unavailable'});}
 }
-export default {fetch:(req,env)=>handleBusinessStage(req,env)};
+// Candidate only: existing deployment has no Cron trigger or enabling binding.
+// An exact separately approved scheduled event is the only automatic writer.
+export const BUSINESS_STAGE_CRON='*/15 * * * *';
+export async function handleBusinessStageScheduled(controller,env,{clock=()=>new Date()}={}){
+ if(env?.ZS_APP_STAGE_CRON_ENABLED!=='true')return {ok:true,skipped:true};
+ const noGo=()=>{throw Error('ZS_APP_STAGE_CRON_NO_GO');};
+ let u;try{u=new URL(env.APP_NATIVE_BFF_ORIGIN);}catch{noGo();}
+ if(controller?.cron!==BUSINESS_STAGE_CRON||u.protocol!=='https:'||u.origin!==env.APP_NATIVE_BFF_ORIGIN||
+    !u.hostname.startsWith(NAME+'.')||!u.hostname.endsWith('.workers.dev')||
+    env.APP_NATIVE_BFF_ENABLED!=='true'||env.APP_NATIVE_BUSINESS_ENABLED!=='false'||
+    env.ZS_APP_STAGE_AUTH_ONLY!=='true'||env.ZS_APP_STAGE_SETUP_ONLY!=='true'||
+    env.ZS_APP_NATIVE_SYNTHETIC_ONLY==='true'||env.APP_NATIVE_DB||!env.APP_NATIVE_BFF_DB||!setupEnabled(env))noGo();
+ const db=env.APP_NATIVE_BFF_DB;
+ const marker=await db.prepare('SELECT marker FROM zs_app_business_stage_guard WHERE marker=? AND auth_only=1').bind(MARK).first();
+ if(marker?.marker!==MARK)noGo();
+ const ready=await db.prepare("SELECT generation FROM app_setup_state WHERE singleton_key='app' AND state='ready' AND generation=2").first();
+ if(ready?.generation!==2)noGo();
+ // Use actual JST execution day; a delayed event must not publish past dates.
+ const result=await runAppNativeScheduleAuto({db,auditHmacKey:env.APP_NATIVE_AUDIT_HMAC_KEY,now:clock()});
+ if(result.unknown)throw Error('ZS_APP_STAGE_CRON_RESULT_UNKNOWN');
+ return result;
+}
+export default {fetch:(req,env)=>handleBusinessStage(req,env),
+ scheduled:async(controller,env)=>{await handleBusinessStageScheduled(controller,env);}};
