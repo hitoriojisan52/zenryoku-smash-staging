@@ -35,10 +35,6 @@ jobs:
           node tests/check-app-native-business-stage.cjs
           node tests/check-d1-app-native-auth-bff.cjs
           node tests/check-d1-phase38-route-contract.cjs
-      - name: One-time public GET witness for reported auth page incident (no secrets)
-        if: github.event_name == 'pull_request' && github.head_ref == 'fix/business-stage-public-auth-check-20261124'
-        run: |
-          node -e '(async()=>{const d=require("./scripts/app-native-business-stage.cjs");const c={origin:"https://zenryoku-smash-app-native-business-stage.hitori-ojisan-52.workers.dev"};console.log("ZS_PUBLIC_HEALTH="+await d.health(c));console.log("ZS_PUBLIC_AUTH="+JSON.stringify(await d.inspectPublicAuth(c)));})().catch(()=>{console.log("ZS_PUBLIC_AUTH_UNAVAILABLE");})'
   manual-new-business-stage-only:
     if: github.event_name == 'workflow_dispatch'
     needs: offline-safety

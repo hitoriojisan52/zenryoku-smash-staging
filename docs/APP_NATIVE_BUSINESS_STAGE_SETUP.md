@@ -51,4 +51,4 @@ Basic settingsのChannel IDとChannel secretを確認。メール/プロフィ�
 
 ## 2026/11/24 実機の認証画面エラー
 
-初回画面が `unavailable`。初回deployはD1 healthまで確認したがHTML/認証API未検証。既存Actionsの `inspect` を新mainから一回実施。専用Worker/DBのGET/SELECTと公開HTML、未認証session API（401期待）、停止中業務API（404期待）をGETで確認。`ZS_APP_STAGE_PUBLIC_AUTH_WITNESS` はHTTP・定型分類のみ（本文/認証値非出力）。auth/start・LINE接続・SQL更新・再配備は行わない。エラー時も再実行せず結果報告。
+初回画面が `unavailable`。初回deployはD1 healthまで確認したがHTML/認証API未検証。実公開GET [Actions](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45332335143) で health=true、page HTTP200 HTML_OK、未認証session HTTP401 unauthorized、業務経路 HTTP404 not_found を確認。公開URLにqueryがあると認証画面handlerがunavailableを返すことをソースで確認（今回の原因は未確定）。次はユーザーが正確なURLをコピーしてChromeの通常タブから開く。inspectの手動実行は現時点不要。 必要時のみ既存Actionsの `inspect` を使用。専用Worker/DBのGET/SELECTと公開HTML、未認証session API（401期待）、停止中業務API（404期待）をGETで確認。`ZS_APP_STAGE_PUBLIC_AUTH_WITNESS` はHTTP・定型分類のみ（本文/認証値非出力）。auth/start・LINE接続・SQL更新・再配備は行わない。エラー時も再実行せず結果報告。
