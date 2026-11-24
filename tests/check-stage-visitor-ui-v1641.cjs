@@ -10,8 +10,11 @@ const dateJs=read('date-format.js'),ui=read('visitor-approval.js'),
  matchCss=read('match.css'),matchConfirm=read('match-confirm.js');
 let n=0,ok=(v,msg)=>{assert.ok(v,msg);n++;};
 new Function(ui);new Function(liveJs);new Function(access);new Function(dateJs);n+=4;
+// These fixtures describe the 2026-11-21 upcoming practice. Freeze the VM
+// clock so the same business rule is checked even after that date passes.
+class FixtureDate extends Date {constructor(...args){super(...(args.length?args:['2026-11-18T03:00:00Z']));}static now(){return Date.parse('2026-11-18T03:00:00Z');}}
 const w={SMStageUX:{run:async(_label,fn)=>fn(),showError:async()=>{} }};
-vm.runInNewContext(dateJs,{window:w,Date,Intl},{filename:'date-format.js'});
+vm.runInNewContext(dateJs,{window:w,Date:FixtureDate,Intl},{filename:'date-format.js'});
 const old='Wed Nov 18 2026 20:10:47 GMT+0900 (GMT+09:00)';
 const expected='2026/11/18 20:10';
 for(const input of [old,'2026-11-18T11:10:47Z','2026-11-18 20:10:47','2026/11/18 20:10:47',new Date('2026-11-18T11:10:47Z')]){
@@ -33,7 +36,7 @@ class Node {
 const elements={};
 const document={getElementById:id=>elements[id]||(elements[id]=new Node(id)),
  createElement:tag=>new Node(tag)};
-vm.runInNewContext(ui,{window:w,document,Date,Intl,console},{filename:'visitor-approval.js'});
+vm.runInNewContext(ui,{window:w,document,Date:FixtureDate,Intl,console},{filename:'visitor-approval.js'});
 const practiceId='PR-SYNTHETIC-1121',rows=[
  {requestId:'VR-ONE',practiceId,name:'仮一郎',date:'2026-11-21',place:'検証体育館',
   requestedAt:old,status:'pending',version:0,requestedByName:'一般メンバー',nameKana:'カナサンプル',memo:'遅刻します'},
