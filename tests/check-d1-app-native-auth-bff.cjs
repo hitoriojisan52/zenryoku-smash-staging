@@ -844,12 +844,12 @@ const {DatabaseSync}=require('node:sqlite');
  assert.equal((await lookupMatch({...mc,body:{practiceId,operationId:del.operationId}})).data.applied,true);
  // Admin read-only archive projection via the actual BFF, including SHA
  // and all historical revision/operation receipts, no guest tokens or names.
- const review=await mData('match/archive-list',ah,{after:null});
- assert.equal(review.readOnly,true);assert.equal(review.records.length,1);
- assert.equal(review.records[0].verified,true);assert.equal(review.records[0].availability,'review_only');
- assert.equal(review.records[0].sessionVersion,undone.session.sessionVersion);
- assert.equal(review.records[0].revisionCount,4);assert.equal(review.records[0].linkCount,10);
- assert.ok(!JSON.stringify(review).includes('M-FIX-MATCH-'));assert.ok(!JSON.stringify(review).includes(token2));
+ const matchReview=await mData('match/archive-list',ah,{after:null});
+ assert.equal(matchReview.readOnly,true);assert.equal(matchReview.records.length,1);
+ assert.equal(matchReview.records[0].verified,true);assert.equal(matchReview.records[0].availability,'review_only');
+ assert.equal(matchReview.records[0].sessionVersion,undone.session.sessionVersion);
+ assert.equal(matchReview.records[0].revisionCount,4);assert.equal(matchReview.records[0].linkCount,10);
+ assert.ok(!JSON.stringify(matchReview).includes('M-FIX-MATCH-'));assert.ok(!JSON.stringify(matchReview).includes(token2));
  assert.equal((await handle(req('match/archive-list','POST',jh,{after:null}),me,{clock:()=>now})).status,403);
  sql.exec('SAVEPOINT match_archive_corrupt');
  sql.prepare("UPDATE match_delete_archive_chunks SET snapshot_chunk=snapshot_chunk||' ' WHERE operation_id=? AND chunk_index=1").run(del.operationId);
