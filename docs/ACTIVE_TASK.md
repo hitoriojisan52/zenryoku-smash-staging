@@ -1,5 +1,5 @@
 # 現在の開発作業（既存標準アプリのD1移行）
-更新：2026/11/25。基準 main edddf4bb（#578・リッチメニュー実機6/6成功）。過去詳細は[以前のACTIVE_TASK](https://github.com/hitoriojisan52/zenryoku-smash-staging/blob/a726e808e1fbc1779265602b37f5ff188982ac5c/docs/ACTIVE_TASK.md)、Issue #517、SESSION_HANDOFF.md参照。
+更新：2026/11/25。基準 main da70d45d（#579・独立本人出欠実機5/5成功）。過去詳細は[以前のACTIVE_TASK](https://github.com/hitoriojisan52/zenryoku-smash-staging/blob/a726e808e1fbc1779265602b37f5ff188982ac5c/docs/ACTIVE_TASK.md)、Issue #517、SESSION_HANDOFF.md参照。
 
 ## 確定方針
 - GitHubを開発の正本とし、ユーザー判断・実機確認以外は原則自動化。
@@ -29,9 +29,9 @@
 - [ユーザー承認・確認](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7141279348)：応答メッセージOFF、不要応答解消成功。専用検証botのリッチメニュー作成・割当・自動切替実環境検証を承認。正式稼働前にあいさつメッセージの文面修正を行う（本番承認別）。#577 Worker 45463004078・Pages 45463002675 成功。
 - 専用LINEリッチメニュー：3種固定メニューとPNG（日本語フォント使用）、新規友だち/直接メッセージ・会員申請状態/承認・役割変更・退会の成功後に最新D1権限を読みユーザー単位割当。既存不明メニューは上書きせず、デフォルトメニューは非友だちにも表示されるため設定しない。初回は専用bot/LIFF/active webhook/本人管理者1件・既存メニューなしを照合、画像SHAと割当を読取確認。書込結果不明の自動再送なし。D1変更なし、メニュー同期は業務結果と独立・失敗時の次回本人操作で再照合。退会後ID保持/永続outboxは追加せず、外部失敗後の無操作時の自動再収束は未保証（APIは即時拒否）。実run・実機は確認後に判定。
 - [#578実環境成功](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7141913893)：LINE3種・画像3・管理者割当1、Worker 45464968010/Pages 45464965157成功。[ユーザー実機6/6](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7142116805)：全5ボタンと表示成功。最新明示変更はLINE本人参加連絡を管理画面経由でなく独立画面にし、閉じるでトークへ戻ること。
-- 独立本人出欠画面：固定LIFF entry=attendanceをattendance.htmlに変更、LIFF本人セッション/有効会員・既存attendance mine/submit/lookup・操作ID/版/ロックを再利用。管理画面boot/収支取得なし。管理画面内の既存本人出欠ダイアログは維持。閉じるはLIFF closeWindow、外部ブラウザの閉鎖不能時は安全な閉画面（管理画面へ遷移しない）。メニュー再登録/LIFF追加/D1変更なし。実機結果は別途。
+- 独立本人出欠画面：固定LIFF entry=attendanceをattendance.htmlに変更、LIFF本人セッション/有効会員・既存attendance mine/submit/lookup・操作ID/版/ロックを再利用。管理画面boot/収支取得なし。管理画面内の既存本人出欠ダイアログは維持。閉じるはLIFF closeWindow、外部ブラウザの閉鎖不能時は安全な閉画面（管理画面へ遷移しない）。メニュー再登録/LIFF追加/D1変更なし。[#579 実環境成功](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7147489224)・[本人実機5/5成功](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7147723061)。リリース前の細かな修正要望はユーザーから後続提示予定、正式移行前に反映・確認する。
 ## 未完了
-- 次は会員・本人出欠/権限の未確認項目（別LINEテスター保留）、集金ON/OFF・金額復帰と会計の残り実機項目、独立参加連絡画面の実配備・本人実機確認、別テスターの権限別メニュー実機（既存LINE変更なし）、総合性能/レイアウト、正式切替/本番。対戦表削除・復旧の再実機確認は不要。
+- 次はその他収支の架空行追加・修正・再取得・削除と残金復帰、確定/解除は当該行の順序条件を満たす場合だけ。集金ON/OFF・現金確認は適格開催日以降（11/28・12/31は現在未来日、既存日程の改変や安全条件解除をしない）。会員ライフサイクル・権限別メニューは別LINEテスター保留。通常Cronは実自動受付監査2件確認済み、tick直接証跡のみ未確認。総合性能/レイアウト・ユーザー細部修正、正式切替/本番。本人出欠・管理者5メニュー・対戦表削除復旧・領収書の成功項目は再実機不要。
 
 ## 懸念（No-Go／承認境界）
 - 未統合PR #42/#96/#100/#102、Issues #219/#227/#419/#514/#517保持。旧退役workflow再実行禁止。結果不明の書込は再実行しない。
