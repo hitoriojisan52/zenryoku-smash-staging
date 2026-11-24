@@ -13,6 +13,8 @@
 - 独立native技術検証（#514、PR #530）実行済み。完了済み試験、旧deploy/recover/resume、退役第95〜99 workflowの再実行禁止。
 
 ## 作業再開（#517）
+- PR #545 main c9511807、CI 6/6、Worker #45355398940・Pages #45355398136・既存読取smoke #45355399000 成功。日程修正の実機は未確認。確定済2026/11/28は変更しない。
+- LIFF正式入口は既存標準UIを再利用する。公式SDKで発行された生ID/access tokenを同一チャネル・同一subjectとしてWorkerで検証、独立の単回challengeと短期D1 session、tokenの別ブラウザ再利用拒否、CSRF・既存業務のsession fenceを保持する候補。独自OIDCのnonce/PKCE証跡は改変・偽装しない。LIFF SDKはアプリ指定のnonce/PKCEを公開していないため、盗まれた両bearer tokenの初回利用まで同等に阻止できるとはみなさない。専用LIFF新設・認証方式承認・2表の非破壊追加・binding有効化は別承認。現状は候補PRのみ、実環境未適用。
 - 日程修正：未確定・当日以降、関連業務/アーカイブなし、日付重複拒否、現管理者・setup・session fence・版CAS・操作IDと監査の同一D1 batch、結果不明READ ONLY照合を既存標準UIへ結合。既存の日程と残高は維持。CI/配備/実機の証跡はPR/Issueを確認。
 - 次：日程削除（関連データ・会計保護・アーカイブ、実レコード削除は別承認）、25日自動受付（Cron実設定は別承認）・LINE B、標準ホームの業務データ、会員/参加者等を既存ソースと確定仕様に沿って結合。標準アプリで関連機能が揃ってからユーザー実機確認をまとめる。
 ## 未完了
@@ -22,3 +24,5 @@
 - 旧Sheets/Formの業務データ移行禁止、既存47業務API全GAS_ONLY。専用検証環境の架空データ利用と本人初期管理者登録は承認済み。既存2 D1/Worker/GAS/LINE/LIFF/URL/ID/Secrets、実残高・他の実会員・本番・API切替・Cron本登録は個別承認。
 - 未統合保護PR #42/#96/#100/#102保持、Issues #219/#227/#419/#514/#517保持。旧独立#514環境と専用継続環境を混同しない。本人コード/鍵はチャット・ログに出さない。
 - [専用環境構築・配備履歴](APP_NATIVE_BUSINESS_STAGE_SETUP.md)／[機能計画](FEATURE_DELIVERY_PLAN.md)／[継続ルール](DEVELOPMENT_CONTINUITY_POLICY.md)／[次チャット指示](NEW_CHAT_START_PROMPT.md)。
+
+- 2026/11/24 ユーザー明示承認：専用LINE LoginチャネルのLIFF新規1件、専用D1認証用2表の追加、専用Worker LIFF認証有効化・結合検証。既存環境/本番/リッチメニュー不変。#546で自動配備を実装。結果はActions・#517で確認、LINE実機未確認。

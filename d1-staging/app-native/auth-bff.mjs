@@ -11,6 +11,7 @@ import {editAppNativeSchedule,lookupAppNativeScheduleEdit} from './schedule-edit
 import {setupEnabled,readSetupStatus,writeSetup,lookupSetup} from './setup-session.mjs';
 import {renderSetupPage} from './setup-screen.mjs';
 import {renderSchedulePage} from './schedule-screen.mjs';
+import {verifyLiffIdentity} from './liff-identity.mjs';
 
 const P='/d1-app/v1/', CB=P+'auth/callback';
 const B='__Host-zs_app_browser', S='__Host-zs_app_session';
@@ -66,7 +67,8 @@ function config(env,request){
   deny(403,'forbidden_origin');
  return {db:env.APP_NATIVE_BFF_DB,origin:o.origin,redirectUri:o.origin+CB,clientId:env.LINE_LOGIN_CHANNEL_ID,
   clientSecret:env.APP_NATIVE_LINE_CHANNEL_SECRET,keyHex:env.APP_NATIVE_AUTH_KEY_HEX,
-  auditKey:env.APP_NATIVE_AUDIT_HMAC_KEY,url:u};
+  auditKey:env.APP_NATIVE_AUDIT_HMAC_KEY,url:u,
+  liffId:env.APP_NATIVE_LIFF_ENABLED==='true'&&typeof env.APP_NATIVE_LIFF_ID==='string'&&/^\d{5,20}-[A-Za-z0-9]{6,40}$/.test(env.APP_NATIVE_LIFF_ID)&&env.APP_NATIVE_LIFF_ID.startsWith(env.LINE_LOGIN_CHANNEL_ID+'-')?env.APP_NATIVE_LIFF_ID:null};
 }
 async function key(c){
  return crypto.subtle.importKey('raw',Uint8Array.from(c.keyHex.match(/../g),s=>parseInt(s,16)),
@@ -95,9 +97,9 @@ function requireApi(req,c,write=false){
  if((site&&site!=='same-origin')||(origin&&origin!==c.origin)||
     (write&&origin!==c.origin))deny(403,'forbidden_origin');
 }
-async function readBody(req){
+async function readBody(req,limit=4096){
  if(!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(req.headers.get('content-type')||''))deny(415,'json_required');
- const raw=await req.text();if(raw.length>4096)deny(400,'invalid_input');
+ const raw=await req.text();if(raw.length>limit)deny(400,'invalid_input');
  let b;try{b=JSON.parse(raw);}catch{deny(400,'invalid_input');}
  if(!b||typeof b!=='object'||Array.isArray(b))deny(400,'invalid_input');return b;
 }
@@ -181,9 +183,60 @@ async function callback(req,c,clock,fetchImpl){
   stmt(c,"INSERT INTO app_auth_audit(event_id,state_hash,event,created_at) SELECT ?,state_hash,'completed',? FROM app_auth_attempts WHERE state_hash=? AND completion_id=? AND phase='completed'",'complete-'+complete,at,sh,complete)]);
  return redirect(c.origin+'/d1-app/',[cookie(S,session,expiry-at)]);
 }
+// LIFF uses a separate proof/session family. No OIDC attempt/audit is fabricated.
+async function startLiff(req,c,clock){
+ requireApi(req,c,true);
+ const body=await readBody(req);if(Object.keys(body).length)deny(400,'invalid_input');
+ const now=time(clock),challenge=random(),ch=await digest(challenge);
+ let browser,bh,row;
+ try{browser=getCookie(req,B);bh=await digest(browser);}
+ catch(e){if(e?.status!==401)throw e;}
+ if(bh)row=await one(c,'SELECT expires_at FROM app_auth_browsers WHERE browser_hash=? AND expires_at>? AND revoked_at IS NULL',bh,now);
+ if(!row){browser=random();bh=await digest(browser);row={expires_at:now+3600};
+  await batch(c,[stmt(c,'INSERT INTO app_auth_browsers(browser_hash,expires_at) VALUES(?,?)',bh,row.expires_at),
+   stmt(c,'INSERT INTO app_liff_challenges(challenge_hash,browser_hash,expires_at) VALUES(?,?,?)',ch,bh,now+300)]);
+ }else{
+  if(!changes(await run(c,'INSERT INTO app_liff_challenges(challenge_hash,browser_hash,expires_at) SELECT ?,browser_hash,? FROM app_auth_browsers WHERE browser_hash=? AND expires_at>? AND revoked_at IS NULL',ch,Math.min(now+300,row.expires_at),bh,now)))deny(401,'unauthorized');
+ }
+ const h=new Headers({...safe,'content-type':'application/json; charset=utf-8'});
+ h.append('set-cookie',cookie(B,browser,row.expires_at-now));h.append('set-cookie',clear(S));
+ return new Response(JSON.stringify({ok:true,data:{challenge}}),{status:200,headers:h});
+}
+async function exchangeLiff(req,c,clock,fetchImpl){
+ requireApi(req,c,true);
+ const b=await readBody(req,20000);
+ if(Object.keys(b).length!==3||!TOKEN.test(b.challenge||'')||typeof b.idToken!=='string'||typeof b.accessToken!=='string')deny(400,'invalid_input');
+ const bh=await digest(getCookie(req,B)),ch=await digest(b.challenge),now=time(clock);
+ const claim=await run(c,"UPDATE app_liff_challenges SET claimed_at=? WHERE challenge_hash=? AND browser_hash=? AND claimed_at IS NULL AND expires_at>? AND EXISTS(SELECT 1 FROM app_auth_browsers WHERE browser_hash=? AND expires_at>? AND revoked_at IS NULL)",now,ch,bh,now,bh,now);
+ if(!changes(claim))deny(401,'unauthorized');
+ const proof=await verifyLiffIdentity({idToken:b.idToken,accessToken:b.accessToken,channelId:c.clientId,fetchImpl,clock});
+ const at=time(clock),browser=await one(c,'SELECT expires_at FROM app_auth_browsers WHERE browser_hash=? AND expires_at>? AND revoked_at IS NULL',bh,at);
+ if(!browser)deny(401,'unauthorized');
+ const accessKey=await crypto.subtle.importKey('raw',TE.encode(c.auditKey),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+ const accessHash=Array.from(new Uint8Array(await crypto.subtle.sign('HMAC',accessKey,TE.encode('zs-liff-access-v1:'+b.accessToken))),x=>x.toString(16).padStart(2,'0')).join('');
+ const sessionRaw=random(),sh=await digest(sessionRaw),csrf=await csrfFor(sessionRaw);
+ const enc=await encrypt(c,proof.subject,'session:'+sh+':'+bh);
+ const expiry=Math.min(at+900,proof.expiry,browser.expires_at);
+ if(expiry<=at)deny(401,'unauthorized');
+ // Claim/browser/expiry and token-to-browser ownership are checked inside the
+ // atomic transaction. A token already used by another browser is never rebound.
+ const guard="SELECT CASE WHEN EXISTS(SELECT 1 FROM app_liff_challenges c JOIN app_auth_browsers b ON b.browser_hash=c.browser_hash WHERE c.challenge_hash=? AND c.browser_hash=? AND c.claimed_at IS NOT NULL AND c.completed_at IS NULL AND c.expires_at>? AND b.expires_at>? AND b.revoked_at IS NULL) AND NOT EXISTS(SELECT 1 FROM app_liff_sessions WHERE access_hash=? AND (browser_hash<>? OR revoked_at IS NOT NULL)) THEN 1 ELSE json_extract('LIFF_EXCHANGE_DENIED','$.ok') END AS authorized";
+ let out;
+ try{out=await c.db.batch([
+  stmt(c,guard,ch,bh,at,at,accessHash,bh),
+  stmt(c,'INSERT INTO app_liff_sessions(session_hash,challenge_hash,browser_hash,access_hash,subject_ciphertext,csrf_hash,expires_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(access_hash) DO UPDATE SET session_hash=excluded.session_hash,challenge_hash=excluded.challenge_hash,subject_ciphertext=excluded.subject_ciphertext,csrf_hash=excluded.csrf_hash,expires_at=excluded.expires_at WHERE browser_hash=excluded.browser_hash AND revoked_at IS NULL',sh,ch,bh,accessHash,enc.iv+'.'+enc.ciphertext,await digest(csrf),expiry),
+  stmt(c,'UPDATE app_liff_challenges SET completed_at=? WHERE challenge_hash=? AND browser_hash=? AND completed_at IS NULL',at,ch,bh)]);
+ }catch{deny(401,'unauthorized');}
+ if(!Array.isArray(out)||out.length!==3||out[0]?.success!==true||out[0]?.results?.[0]?.authorized!==1||!out.slice(1).every(changes))deny(401,'unauthorized');
+ const h=new Headers({...safe,'content-type':'application/json; charset=utf-8'});
+ h.append('set-cookie',cookie(S,sessionRaw,expiry-at));
+ return new Response(JSON.stringify({ok:true}),{status:200,headers:h});
+}
 async function session(req,c,clock,requireCsrf){
  const raw=getCookie(req,S),bh=await digest(getCookie(req,B)),sh=await digest(raw),now=time(clock);
- const row=await one(c,'SELECT s.subject_ciphertext,s.csrf_hash,s.expires_at FROM app_auth_sessions s JOIN app_auth_browsers b ON b.browser_hash=s.browser_hash WHERE s.session_hash=? AND s.browser_hash=? AND s.expires_at>? AND s.revoked_at IS NULL AND b.expires_at>? AND b.revoked_at IS NULL',sh,bh,now,now);
+ const query=table=>'SELECT s.subject_ciphertext,s.csrf_hash,s.expires_at FROM '+table+' s JOIN app_auth_browsers b ON b.browser_hash=s.browser_hash WHERE s.session_hash=? AND s.browser_hash=? AND s.expires_at>? AND s.revoked_at IS NULL AND b.expires_at>? AND b.revoked_at IS NULL';
+ let source='oidc',row=await one(c,query('app_auth_sessions'),sh,bh,now,now);
+ if(!row&&c.liffId){source='liff';row=await one(c,query('app_liff_sessions'),sh,bh,now,now);}
  if(!row)deny(401,'unauthorized');
  const csrf=await csrfFor(raw);
  if(!eq(await digest(csrf),row.csrf_hash))deny(401,'unauthorized');
@@ -192,7 +245,7 @@ async function session(req,c,clock,requireCsrf){
  if(parts.length!==2)deny(401,'unauthorized');
  const sub=await decrypt(c,parts[0],parts[1],'session:'+sh+':'+bh);
  if(!SUB.test(sub))deny(401,'unauthorized');
- return {sub,sh,bh,csrf,expiresAt:row.expires_at};
+ return {sub,sh,bh,csrf,expiresAt:row.expires_at,source};
 }
 // The approved single-D1 authority boundary requires the session to still be
 // live in the same transaction as a business write. A malformed JSON call is
@@ -204,7 +257,7 @@ function sessionBoundDb(c,s,clock){
   prepare:sql=>c.db.prepare(sql),
   async batch(statements){
    const now=time(clock);
-   const res=await c.db.batch([stmt(c,LIVE_SESSION_FENCE,s.sh,s.bh,now,now),...statements]);
+   const res=await c.db.batch([stmt(c,s.source==='liff'?LIVE_SESSION_FENCE.replace('app_auth_sessions','app_liff_sessions'):LIVE_SESSION_FENCE,s.sh,s.bh,now,now),...statements]);
    if(!Array.isArray(res)||res.length!==statements.length+1||
       res[0]?.success!==true||res[0]?.results?.[0]?.authorized!==1)deny(503,'result_unknown');
    return res.slice(1);
@@ -267,6 +320,11 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,clock=()=>new 
    deny(503,'unavailable');
   if(path===P+'auth/start')return await start(req,c,clock);
   if(path===CB)return await callback(req,c,clock,fetchImpl);
+  if([P+'auth/liff/challenge',P+'auth/liff/exchange'].includes(path)){
+   if(!c.liffId||env.APP_NATIVE_BUSINESS_ENABLED!=='true'||env.ZS_APP_STAGE_SCHEDULE_UI!=='true')deny(404,'not_found');
+   if(req.method!=='POST')deny(405,'method_not_allowed');
+   return await (path.endsWith('/challenge')?startLiff(req,c,clock):exchangeLiff(req,c,clock,fetchImpl));
+  }
   if(path===P+'auth/session'&&req.method==='GET'){
    requireApi(req,c);
    const s=await session(req,c,clock,false);
@@ -280,7 +338,7 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,clock=()=>new 
    requireApi(req,c,true);
    const s=await session(req,c,clock,true),now=time(clock);
    await batch(c,[
-    stmt(c,'UPDATE app_auth_sessions SET revoked_at=? WHERE session_hash=? AND browser_hash=? AND revoked_at IS NULL',now,s.sh,s.bh),
+    stmt(c,'UPDATE '+(s.source==='liff'?'app_liff_sessions':'app_auth_sessions')+' SET revoked_at=? WHERE session_hash=? AND browser_hash=? AND revoked_at IS NULL',now,s.sh,s.bh),
     stmt(c,'UPDATE app_auth_browsers SET revoked_at=? WHERE browser_hash=? AND revoked_at IS NULL',now,s.bh)]);
    const h=new Headers({...safe,'content-type':'application/json; charset=utf-8'});
    h.append('set-cookie',clear(S));h.append('set-cookie',clear(B));
@@ -292,6 +350,7 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,clock=()=>new 
    if(req.method!==(reading?'GET':'POST'))deny(405,'method_not_allowed');
    requireApi(req,c,!reading);
    const s=await session(req,c,clock,true);
+   if(s.source==='liff')deny(403,'forbidden'); // no LIFF bootstrap or OIDC impersonation
    const args={db:sessionBoundDb(c,s,clock),env,request:req,subject:s.sub};
    if(reading){
     const first=await readSetupStatus(args);await session(req,c,clock,true);
@@ -367,15 +426,27 @@ export async function handleAppNativeWorker(req,env,options={}){
   const html='<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>LINE本人認証エラー</title><body><main><h1>全力☆スマッシュ</h1><p role="alert">'+message+'</p><p>確認コード：'+safeCode+'</p><p>前のURLは再利用せず、認証画面から新しくログインしてください。</p><p><a href="/d1-app/">認証画面へ戻る</a></p></main></body></html>';
   return new Response(html,{status:result.status,headers:{...safe,'content-type':'text/html; charset=utf-8'}});
  }
- if(url.pathname==='/d1-app/live.html'){
+ if(url.pathname==='/d1-app/liff/'){
   try{
    const c=config(env,req);
-   if(env.ZS_APP_STAGE_SCHEDULE_UI!=='true'||env.APP_NATIVE_BUSINESS_ENABLED!=='true'||req.method!=='GET'||url.search||!options.legacyAssets?.['live.html'])deny(404,'not_found');
+   if(!c.liffId||env.ZS_APP_STAGE_SCHEDULE_UI!=='true'||env.APP_NATIVE_BUSINESS_ENABLED!=='true'||req.method!=='GET'||url.search.length>16384)deny(404,'not_found');
+   const n=random();
+   // No URL rewriting before liff.init; no raw tokens in HTML, storage or logs.
+   const html='<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>全力☆スマッシュ</title><style nonce="'+n+'">body{font-family:system-ui,sans-serif;margin:16px;color:#182334}#status{padding:12px;background:#eef4ff;border:1px solid #9dbdf0;border-radius:6px}#status.error{background:#feecec;border-color:#dc8686}.spin{display:inline-block;width:12px;height:12px;border:2px solid #a8c4ec;border-top-color:#1767c4;border-radius:50%;animation:spin 1s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}</style><main><h1>全力☆スマッシュ</h1><p id="status" role="status"><span class="spin"></span> LINE本人認証を確認しています…</p></main><script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script><script nonce="'+n+'">(async()=>{const status=document.getElementById("status");const post=async(p,body)=>{const r=await fetch("/d1-app/v1/auth/liff/"+p,{method:"POST",credentials:"same-origin",cache:"no-store",redirect:"error",headers:{"x-zs-request":"1","content-type":"application/json"},signal:AbortSignal.timeout(15000),body:JSON.stringify(body)});if(!r.ok)throw Error();const j=await r.json();if(j.ok!==true)throw Error();return j.data;};try{if(!window.liff)throw Error();let timer;try{await Promise.race([liff.init({liffId:'+JSON.stringify(c.liffId)+',withLoginOnExternalBrowser:true}),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error()),15000);})]);}finally{clearTimeout(timer);}if(!liff.isLoggedIn())throw Error();const idToken=liff.getIDToken(),accessToken=liff.getAccessToken();if(!idToken||!accessToken)throw Error();const c=await post("challenge",{});await post("exchange",{challenge:c.challenge,idToken,accessToken});location.replace("/d1-app/liff/live.html");}catch{status.className="error";status.textContent="❌ LINE本人認証を確認できませんでした。LINEから開き直してください。";}})();</script></html>';
+   return new Response(html,{headers:{...safe,'content-type':'text/html; charset=utf-8','content-security-policy':"default-src 'none'; script-src 'nonce-"+n+"' https://static.line-scdn.net; style-src 'nonce-"+n+"'; connect-src 'self' https://api.line.me https://access.line.me https://liff.line.me https://static.line-scdn.net; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"}});
+  }catch{return json(404,{ok:false,error:'not_found'});}
+ }
+ if(['/d1-app/live.html','/d1-app/liff/live.html'].includes(url.pathname)){
+  const liffPage=url.pathname==='/d1-app/liff/live.html';
+  try{
+   const c=config(env,req);
+   if((liffPage&&!c.liffId)||env.ZS_APP_STAGE_SCHEDULE_UI!=='true'||env.APP_NATIVE_BUSINESS_ENABLED!=='true'||req.method!=='GET'||url.search||!options.legacyAssets?.['live.html'])deny(404,'not_found');
    const s=await session(req,c,options.clock||(()=>new Date()),false);
+   if(liffPage&&s.source!=='liff')deny(401,'unauthorized');
    const m=await one(c,'SELECT active,is_admin FROM members WHERE line_user_id=?',s.sub);
    if(m?.active!==1||m?.is_admin!==1)deny(403,'forbidden');
-   return new Response(options.legacyAssets['live.html'],{headers:{...safe,'content-type':'text/html; charset=utf-8','content-security-policy':"default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data: blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"}});
-  }catch(e){if(e?.status===401)return redirect('/d1-app/');return json(e?.status===403?403:404,{ok:false,error:e?.status===403?'forbidden':'not_found'});}
+   return new Response(liffPage?options.legacyAssets['live.html'].replaceAll('href="/d1-app/"','href="/d1-app/liff/"'):options.legacyAssets['live.html'],{headers:{...safe,'content-type':'text/html; charset=utf-8','content-security-policy':"default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data: blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"}});
+  }catch(e){if(e?.status===401)return redirect(liffPage?'/d1-app/liff/':'/d1-app/');return json(e?.status===403?403:404,{ok:false,error:e?.status===403?'forbidden':'not_found'});}
  }
  if(url.pathname==='/d1-app/schedule/'){
   if(options.legacyAssets&&req.method==='GET'&&!url.search)return redirect('/d1-app/live.html');

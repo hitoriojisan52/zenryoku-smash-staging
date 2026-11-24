@@ -11,7 +11,7 @@ const {DatabaseSync}=require('node:sqlite');
   'd1-staging/phase39/initialization-guards-candidate.sql','d1-staging/app-native/schedule-confirm-guards-candidate.sql',
   'd1-staging/app-native/auth-schema-candidate.sql'])sql.exec(fs.readFileSync(path.join(root,p),'utf8'));};loadSchema();
  const sub='U'+'a'.repeat(32),ordinary='U'+'b'.repeat(32);
- let revokeBeforeBusinessBatch=false,revokeAfterBusinessBatch=false;
+ let revokeBeforeBusinessBatch=false,revokeAfterBusinessBatch=false,revokeLiffBeforeBatch=false;
  const db={
   prepare(q){const bound=(...v)=>({
    isRead:/^SELECT /i.test(q),
@@ -20,6 +20,7 @@ const {DatabaseSync}=require('node:sqlite');
    async run(){return {success:true,meta:{changes:Number(sql.prepare(q).run(...v).changes)}};}
   });return {...bound(),bind:bound};},
   async batch(s){
+   if(revokeLiffBeforeBatch){revokeLiffBeforeBatch=false;sql.exec('UPDATE app_liff_sessions SET revoked_at=1 WHERE revoked_at IS NULL');}
    if(revokeBeforeBusinessBatch){revokeBeforeBusinessBatch=false;sql.exec('UPDATE app_auth_sessions SET revoked_at=1 WHERE revoked_at IS NULL');}
    sql.exec('BEGIN IMMEDIATE');try{const out=[];for(const x of s)out.push(x.isRead?await x.all():await x.run());sql.exec('COMMIT');if(revokeAfterBusinessBatch){revokeAfterBusinessBatch=false;sql.exec('UPDATE app_auth_sessions SET revoked_at=1 WHERE revoked_at IS NULL');}return out;}catch(e){sql.exec('ROLLBACK');throw e;}}
  };
@@ -297,7 +298,67 @@ const {DatabaseSync}=require('node:sqlite');
  assert.equal(sql.prepare('SELECT line_user_id FROM members').get().line_user_id,sub);
  assert.equal(sql.prepare('SELECT balance_yen FROM ledger_rows').get().balance_yen,1000);
  assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM operation_audit').get().n,2);
- assert.equal((await provision(preq())).status,409);sql.close();
+ assert.equal((await provision(preq())).status,409);
+ // LIFF SDK authentication is independently proved; no OIDC evidence created.
+ sql.exec(fs.readFileSync(path.join(root,'d1-staging/app-native/liff-auth-schema-candidate.sql'),'utf8'));
+ const le={...env,APP_NATIVE_LIFF_ENABLED:'true',APP_NATIVE_LIFF_ID:env.LINE_LOGIN_CHANNEL_ID+'-TestApp123',ZS_APP_STAGE_SCHEDULE_UI:'true'};
+ const liffToken='fictional.payload.signature',accessToken='fictional-access-token-12345';
+ const beforeAttempts=sql.prepare('SELECT COUNT(*) AS n FROM app_auth_attempts').get().n;
+ let otherProfile=false,wrongChannel=false,providerCalls=0;
+ const liffFetch=async(url,o)=>{
+  providerCalls++;assert.equal(o.redirect,'manual');
+  const u=new URL(url);
+  if(u.pathname==='/oauth2/v2.1/verify'&&o.method==='POST'){
+   assert.equal(o.body.get('id_token'),liffToken);assert.equal(o.body.has('nonce'),false);assert.equal(o.body.get('client_id'),env.LINE_LOGIN_CHANNEL_ID);
+   return Response.json({iss:'https://access.line.me',aud:env.LINE_LOGIN_CHANNEL_ID,sub,iat:Math.floor(now.getTime()/1000)-1,exp:Math.floor(now.getTime()/1000)+600});
+  }
+  if(u.pathname==='/oauth2/v2.1/verify'){assert.equal(u.searchParams.get('access_token'),accessToken);return Response.json({client_id:wrongChannel?'9999999999':env.LINE_LOGIN_CHANNEL_ID,expires_in:500,scope:'openid profile'});}
+  assert.equal(u.pathname,'/v2/profile');assert.equal(o.headers.authorization,'Bearer '+accessToken);return Response.json({userId:otherProfile?ordinary:sub});
+ };
+ const lh={'x-zs-request':'1','sec-fetch-site':'same-origin',origin,'content-type':'application/json'};
+ const lc=(p,h,body,e=le)=>handle(req(p,'POST',h,body),e,{fetchImpl:liffFetch,clock:()=>now});
+ assert.equal((await lc('auth/liff/challenge',lh,{},env)).status,404);
+ assert.equal((await lc('auth/liff/challenge',{...lh,origin:'https://foreign.invalid'},{})).status,403);
+ const pageL=await worker(new Request(origin+'/d1-app/liff/?liff.state=%2F'),le);assert.equal(pageL.status,200);
+ const lhtml=await pageL.text();assert.match(lhtml,/liff.init/);assert.match(lhtml,/getAccessToken/);assert.doesNotMatch(lhtml,/liff.state=%2F/);
+ new (require('node:vm').Script)(lhtml.match(/<script nonce="[^"]+">([\s\S]*?)<\/script>/)[1]);
+ const newChallenge=async(browser)=>{
+  const response=await lc('auth/liff/challenge',{...lh,...(browser?{cookie:browser}:{})},{});
+  assert.equal(response.status,200);return {browser:cookie(response,'__Host-zs_app_browser'),challenge:(await response.json()).data.challenge};
+ };
+ const exchange=(x,h={})=>lc('auth/liff/exchange',{...lh,cookie:x.browser,...h},{challenge:x.challenge,idToken:liffToken,accessToken});
+ const la=await newChallenge(),lb=await newChallenge();
+ assert.equal((await exchange(la,{cookie:lb.browser})).status,401);assert.equal(providerCalls,0);
+ otherProfile=true;assert.equal((await exchange(la)).status,401);otherProfile=false;
+ const count=providerCalls;assert.equal((await exchange(la)).status,401);assert.equal(providerCalls,count);
+ wrongChannel=true;assert.equal((await exchange(lb)).status,401);wrongChannel=false;
+ const good=await newChallenge(la.browser);
+ const got=await exchange(good);assert.equal(got.status,200);
+ const ls={browser:good.browser,session:cookie(got,'__Host-zs_app_session')};
+ assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM app_auth_attempts').get().n,beforeAttempts);
+ const r2=await exchange(await newChallenge(lb.browser));assert.equal(r2.status,401);
+ const li=await (await handle(req('auth/session','GET',headers(ls)),le,{clock:()=>now})).json();assert.equal(li.data.admin,true);
+ const lHead=headers(ls,li.data.csrfToken);
+ const liffHome=await worker(new Request(origin+'/d1-app/liff/live.html',{headers:lHead}),le,{clock:()=>now,legacyAssets:{'live.html':'<a href="/d1-app/">標準ホーム</a>'}});
+ assert.equal(liffHome.status,200);assert.match(await liffHome.text(),/href="\/d1-app\/liff\/"/);
+ const rotated=await exchange(await newChallenge(good.browser));assert.equal(rotated.status,200);
+ const ls2={browser:good.browser,session:cookie(rotated,'__Host-zs_app_session')};
+ assert.equal((await handle(req('auth/session','GET',headers(ls)),le,{clock:()=>now})).status,401);
+ const li2=await (await handle(req('auth/session','GET',headers(ls2)),le,{clock:()=>now})).json();assert.equal(li2.data.admin,true);
+ const liveHead=headers(ls2,li2.data.csrfToken);
+ const lAdd={operationId:'OP-LIFF-ADD-00001',practiceId:'PR-LIFF-0000001',date:'2026-12-01',place:'架空会場',startTime:'09:00',endTime:'13:00',hours:4,remark:''};
+ assert.equal((await lc('schedule/add',liveHead,lAdd)).status,200);
+ assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM practices').get().n,1);
+ assert.equal((await lc('schedule/list',liveHead,{})).status,200);
+ const blockedAdd={...lAdd,operationId:'OP-LIFF-ADD-00002',practiceId:'PR-LIFF-0000002',date:'2026-12-02'};
+ revokeLiffBeforeBatch=true;
+ assert.equal((await lc('schedule/add',liveHead,blockedAdd)).status,503);
+ assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM practices').get().n,1);
+ // Same token after server-side revoke is refused; never restore revoked authority.
+ assert.equal((await exchange(await newChallenge(good.browser))).status,401);
+ assert.equal((await handle(req('auth/session','GET',headers(ls)),le,{clock:()=>now})).status,401);
+ assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM app_auth_attempts').get().n,beforeAttempts);
+ sql.close();
  console.log('Native initial setup authenticated HTTP -> SQLite admin/opening + audit recovery, explicit zero, default-off and identity preparation PASS');
  console.log('App-native real HTTP boundary: official LINE request contract (mock provider), native SQL session CAS and schedule add/confirm/read/revoke PASS (SQLite only)');
 })().catch(e=>{console.error(e);process.exitCode=1;});
