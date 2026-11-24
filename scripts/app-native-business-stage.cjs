@@ -37,7 +37,7 @@ function manual(env,mode){
  if(env.GITHUB_REPOSITORY!=='hitoriojisan52/zenryoku-smash-staging'||
     env.GITHUB_REF!=='refs/heads/main'||env.GITHUB_RUN_ATTEMPT!=='1'||
     !((env.GITHUB_EVENT_NAME==='workflow_dispatch'&&['update-auth','inspect','enable-setup'].includes(mode))||
-      (env.GITHUB_EVENT_NAME==='push'&&(mode==='update-auth'||(mode==='advance-setup'&&env.ZS_APP_STAGE_SETUP_ACTIVATION==='20261124-approved')||(mode==='provision-test'&&env.ZS_APP_STAGE_SETUP_ACTIVATION==='20261124-test-auto-approved')||(mode==='update-schedule'&&env.ZS_APP_STAGE_SETUP_ACTIVATION==='20261124-schedule-test-approved')||(mode==='enable-liff'&&env.ZS_APP_STAGE_LIFF_ACTIVATION==='20261124-liff-test-approved')||(mode==='enable-schedule-complete'&&env.ZS_APP_STAGE_SCHEDULE_ACTIVATION==='20261124-delete-cron-test-approved')))))stop('MANUAL_MAIN_ONLY');
+      (env.GITHUB_EVENT_NAME==='push'&&(mode==='update-auth'||(mode==='advance-setup'&&env.ZS_APP_STAGE_SETUP_ACTIVATION==='20261124-approved')||(mode==='provision-test'&&env.ZS_APP_STAGE_SETUP_ACTIVATION==='20261124-test-auto-approved')||(mode==='update-schedule'&&env.ZS_APP_STAGE_SETUP_ACTIVATION==='20261124-schedule-test-approved')||(mode==='enable-liff'&&env.ZS_APP_STAGE_LIFF_ACTIVATION==='20261124-liff-test-approved')||(mode==='enable-schedule-complete'&&env.ZS_APP_STAGE_SCHEDULE_ACTIVATION==='20261124-delete-cron-test-approved')||mode==='inspect-schedule-acceptance'))))stop('MANUAL_MAIN_ONLY');
 }
 const prefix='/workers/scripts/'+NAME;
 const root=c=>'https://api.cloudflare.com/client/v4/accounts/'+c.account;
@@ -348,14 +348,53 @@ function verifyScheduleArchive(c,conf){
  if(ledger.length!==1||ledger[0].retained!==1||ledger[0].opening!==1||ledger[0].mismatch!==0)stop('SCHEDULE_LEDGER_WITNESS_FAILED');
  console.log('ZS_APP_STAGE_SCHEDULE_ACCEPTANCE: archive SHA/audit/auto-publication verified; opening and existing confirmed practice retained, ledger chain consistent; archives='+v.count+', auto-deleted='+v.auto);
 }
+// Read-only investigation of the already reported user test, with aggregate
+// classifications only. No direct data correction or retry of mutations.
+function inspectScheduleAcceptance(c,conf){
+ const rows=query(c,conf,"SELECT a.*,o.actor_member_id,o.target_id,o.result_json,u.operation_id AS auto_operation_id,u.actor_member_id AS auto_actor,u.result_json AS auto_result_json,(SELECT COUNT(*) FROM practices p WHERE p.practice_id=a.practice_id)+(SELECT COUNT(*) FROM ledger_rows l WHERE l.practice_id=a.practice_id OR l.row_id='P-'||a.practice_id) AS remains FROM practice_delete_archive_chunks a JOIN operation_audit o ON o.operation_id=a.operation_id AND o.operation='schedule.delete' LEFT JOIN operation_audit u ON u.target_id=a.practice_id AND u.operation='schedule.auto' ORDER BY a.operation_id,a.chunk_index");
+ const v=verifyScheduleArchiveRows(rows);
+ const archiveGroups=new Map();
+ for(const x of rows){if(!archiveGroups.has(x.operation_id))archiveGroups.set(x.operation_id,[]);archiveGroups.get(x.operation_id).push(x);}
+ const archives=[...archiveGroups.values()].map(g=>JSON.parse(g.map(x=>x.snapshot_chunk).join('')));
+ const audit=query(c,conf,"SELECT operation_id,operation,target_id,actor_member_id,result_json FROM operation_audit WHERE operation IN ('schedule.auto','schedule.confirm','schedule.add','schedule.edit') ORDER BY operation_id");
+ const diag={archives:v.count,archiveAutoMatched:v.auto,archiveEnabled:0,archiveDisabled:0,archiveManualRef:0,archiveAutoRef:0,archiveOtherOrMissingRef:0,archiveAutoTarget:0,archiveTestRemark:0,archiveTestDate:0,autoAudits:audit.filter(x=>x.operation==='schedule.auto').length,manualAudits:audit.filter(x=>x.operation==='schedule.confirm').length};
+ for(const a of archives){
+  const p=a.practice;
+  if(p.remark==='自動受付・削除検証用')diag.archiveTestRemark++;
+  if(['2026-11-29','2026-11-30'].includes(p.practice_date))diag.archiveTestDate++;
+  if(p.enabled===1){diag.archiveEnabled++;const pub=audit.find(x=>x.operation_id===p.confirm_operation_id);
+   if(pub?.operation==='schedule.confirm'&&pub.target_id===p.practice_id)diag.archiveManualRef++;
+   else if(pub?.operation==='schedule.auto'&&pub.target_id===p.practice_id)diag.archiveAutoRef++;
+   else diag.archiveOtherOrMissingRef++;
+  }else if(p.enabled===0)diag.archiveDisabled++;
+  if(audit.some(x=>x.operation==='schedule.auto'&&x.target_id===p.practice_id))diag.archiveAutoTarget++;
+ }
+ const current=query(c,conf,"SELECT p.practice_id,p.practice_date,p.version,p.confirm_operation_id,p.enabled,l.row_id,l.publish_operation_id,l.created_by_member_id,l.ledger_date,l.income_yen,l.expense_yen,l.kind,l.status,a.operation_id,a.actor_member_id,a.result_json FROM practices p JOIN ledger_rows l ON l.practice_id=p.practice_id AND l.row_id='P-'||p.practice_id JOIN operation_audit a ON a.operation_id=p.confirm_operation_id AND a.operation='schedule.auto' AND a.target_id=p.practice_id ORDER BY p.practice_id");
+ diag.currentAutoMatched=0;diag.currentAutoInvalid=0;
+ for(const x of current){let a;try{a=JSON.parse(x.result_json);}catch{}
+  if(x.enabled===1&&x.actor_member_id===null&&x.created_by_member_id===null&&x.publish_operation_id===x.operation_id&&x.ledger_date===x.practice_date&&x.kind==='practice'&&a?.response?.action==='auto_confirm'&&a.response.practiceId===x.practice_id&&a.response.version===x.version&&a.expectedVersion===x.version-1&&a.response.ledgerCreated===true)diag.currentAutoMatched++;else diag.currentAutoInvalid++;
+ }
+ const ledger=query(c,conf,"SELECT (SELECT COUNT(*) FROM practices WHERE practice_date='2026-11-28' AND enabled=1) AS retained,(SELECT COUNT(*) FROM ledger_rows WHERE kind='opening' AND balance_yen=1000 AND status='confirmed') AS opening,(SELECT COUNT(*) FROM (SELECT balance_yen, SUM(income_yen-expense_yen+CASE WHEN kind='opening' THEN balance_yen ELSE 0 END) OVER (ORDER BY ledger_date,CASE kind WHEN 'opening' THEN 0 WHEN 'practice' THEN 1 WHEN 'reimbursement' THEN 2 ELSE 3 END,row_id) AS calculated FROM ledger_rows) WHERE balance_yen<>calculated) AS mismatch");
+ if(ledger.length!==1||ledger[0].retained!==1||ledger[0].opening!==1||ledger[0].mismatch!==0)stop('SCHEDULE_LEDGER_WITNESS_FAILED');
+ console.log('ZS_APP_STAGE_SCHEDULE_ACCEPTANCE_DIAG: '+JSON.stringify(diag));
+ console.log('ZS_APP_STAGE_READ_ONLY_INSPECTION: archive SHA/delete receipt and live ledger verified; no deployment or writes performed');
+}
 async function main(){
  const mode=process.argv[2];manual(process.env,mode);const c=readConfig(process.env);
- const approval=['enable-setup','advance-setup','provision-test','update-schedule','enable-liff','enable-schedule-complete'].includes(mode)?parseSetupApproval(process.env.ZS_APP_STAGE_SETUP_APPROVAL):null;
+ const approval=['enable-setup','advance-setup','provision-test','update-schedule','enable-liff','enable-schedule-complete','inspect-schedule-acceptance'].includes(mode)?parseSetupApproval(process.env.ZS_APP_STAGE_SETUP_APPROVAL):null;
  await proveDb(c);
- const surface=await proveWorker(c,{fresh:mode==='deploy',allowCron:mode==='update-schedule'});
+ const surface=await proveWorker(c,{fresh:mode==='deploy',allowCron:['update-schedule','inspect-schedule-acceptance'].includes(mode)});
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'zs-app-business-'));
  try{
   const conf=config(c,dir);
+  if(mode==='inspect-schedule-acceptance'){
+   const liffId=liffIdFromSurface(c,surface);
+   if(!liffId||!completeFromSurface(surface))stop('SCHEDULE_ACTIVATION_SCOPE');
+   assertBindings(c,surface,approval,liffId,true);
+   if(verifySchema(c,conf,{scheduleState:true,liff:true,deletion:true})!=='ready')stop('SCHEDULE_SETUP_NOT_READY');
+   inspectScheduleAcceptance(c,conf);
+   return;
+  }
   if(mode==='deploy'){
    if(objects(c,conf,'table').length!==0||objects(c,conf,'trigger').length!==0)stop('D1_NOT_FRESH');
    // Local bundle before the first remote mutation.
