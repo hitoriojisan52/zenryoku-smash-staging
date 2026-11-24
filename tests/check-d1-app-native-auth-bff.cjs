@@ -227,6 +227,26 @@ const {DatabaseSync}=require('node:sqlite');
  assert.equal((await (await call(req('schedule/lookup-confirm','POST',h,confirm))).json()).data.status,'committed');
  assert.throws(()=>sql.exec("DELETE FROM practice_delete_archive_chunks"),/PRACTICE_ARCHIVE_IMMUTABLE/);
  assert.equal((await call(req('schedule/add','POST',h,{...add,operationId:'OP-SYN-ADD-0010',date:'2026-11-29'}))).status,409);
+ // Actual native auto-confirm -> authenticated delete on the SAME practice.
+ // Real stage evidence proved the operations separately; this regression
+ // covers the combined path without modifying the user's retained schedules.
+ sql.exec(fs.readFileSync(path.join(root,'d1-staging/app-native/schedule-auto-guards-candidate.sql'),'utf8'));
+ const {runAppNativeScheduleAuto}=await import('../d1-staging/app-native/schedule-auto.mjs');
+ const autoResult=await runAppNativeScheduleAuto({db,auditHmacKey:env.APP_NATIVE_AUDIT_HMAC_KEY,now});
+ assert.equal(autoResult.committed,1);assert.equal(autoResult.unknown,0);
+ const autoRow=sql.prepare('SELECT enabled,version,confirm_operation_id FROM practices WHERE practice_id=?').get(second.practiceId);
+ assert.equal(autoRow.enabled,1);assert.equal(autoRow.version,3);
+ const autoAudit=sql.prepare('SELECT operation,actor_member_id,target_id FROM operation_audit WHERE operation_id=?').get(autoRow.confirm_operation_id);
+ assert.equal(autoAudit.operation,'schedule.auto');assert.equal(autoAudit.actor_member_id,null);assert.equal(autoAudit.target_id,second.practiceId);
+ const autoPreview=await (await call(req('schedule/delete-preview','POST',h,{practiceId:second.practiceId,expectedVersion:3}),deletionEnv)).json();
+ assert.equal(autoPreview.data.counts['全体収支管理表'],1);
+ const autoDelete={practiceId:second.practiceId,expectedVersion:3,operationId:'OP-SYN-DELETE-AUTO1',previewToken:autoPreview.data.previewToken};
+ assert.equal((await call(req('schedule/delete','POST',h,autoDelete),deletionEnv)).status,200);
+ const autoArchive=JSON.parse(sql.prepare('SELECT snapshot_chunk FROM practice_delete_archive_chunks WHERE operation_id=? ORDER BY chunk_index').all(autoDelete.operationId).map(x=>x.snapshot_chunk).join(''));
+ assert.equal(autoArchive.practice.confirm_operation_id,autoRow.confirm_operation_id);
+ assert.equal(autoArchive.ledgerRemoved[0].publish_operation_id,autoRow.confirm_operation_id);
+ assert.equal(autoArchive.ledgerRemoved[0].created_by_member_id,null);
+ assert.equal((await (await call(req('schedule/lookup-delete','POST',h,{practiceId:second.practiceId,expectedVersion:3,operationId:autoDelete.operationId}),deletionEnv)).json()).data.status,'committed');
  // Existing member is read-authorized but cannot add; live revocation stops reads.
  subject=ordinary;const member=await login(),mi=await session(member);
  assert.equal(mi.active,true);assert.equal(mi.admin,false);
