@@ -47,7 +47,7 @@ const stamps="(SELECT MIN(timestamp_raw) FROM operation_audit o WHERE o.operatio
  // effective state absent from midnight even if a scheduled event is delayed.
  // Latest self-submission + exact row version prevents an older decision from
  // resurfacing after an edit or a deletion and re-registration.
-const undecided="COALESCE((SELECT CASE WHEN json_extract(o.result_json,'$.response.attendanceStatus')='undecided' AND json_extract(o.result_json,'$.response.version')=a.version AND json_extract(o.result_json,'$.response.autoAbsentOn')=p.practice_date THEN 1 ELSE 0 END FROM operation_audit o WHERE o.operation='attendance.submit' AND o.target_id=a.practice_id||'|'||a.participant_id AND o.actor_member_id=a.participant_id ORDER BY o.rowid DESC LIMIT 1),0)=1 AND a.attending=0 AND a.category<>'visitor'";
+const undecided="COALESCE((SELECT CASE WHEN json_extract(o.result_json,'$.response.attendanceStatus')='undecided' AND json_extract(o.result_json,'$.response.version')=a.version AND json_extract(o.result_json,'$.response.autoAbsentOn')=p.practice_date THEN 1 ELSE 0 END FROM operation_audit o WHERE o.target_id=a.practice_id||'|'||a.participant_id AND (o.operation='attendance.submit' AND o.actor_member_id=a.participant_id OR o.operation='participant.change') ORDER BY o.rowid DESC LIMIT 1),0)=1 AND a.attending=0 AND a.category<>'visitor'";
 const paid="EXISTS(SELECT 1 FROM payments y WHERE y.practice_id=a.practice_id AND y.participant_id=a.participant_id AND y.completed=1)";
 const pending="EXISTS(SELECT 1 FROM participant_action_archive x WHERE x.participant_id=a.participant_id AND x.status<>'completed')";
 const done=data=>({ok:true,data});
@@ -64,21 +64,23 @@ export async function readAttendanceMine({db,verifiedLineSubject:sub,body,now}={
  return {practiceId:p.practice_id,registered:!!a,attending:a?a.attending===1:true,attendanceStatus:a?(a.undecided===1?'undecided':a.attending===1?'attend':'absent'):'unanswered',canChooseUndecided:p.practice_date>today,memo:a?.remark||'',version:a?.version??null,reportedAt:a?.first_report??null,lastReportedAt:a?.last_report??null,locked:!!(p.match_locked||p.finance_locked||blocked||a?.blocked)};
  })});
 }
-export async function readParticipantList({db,verifiedLineSubject:sub,body,participationEnabled=false,now=new Date()}={}){
+export async function readParticipantList({db,verifiedLineSubject:sub,body,participationEnabled=false,now=new Date()}={},viewOnly=false){
  exact(body,['practiceId']);if(body.practiceId!==''&&!idOk(body.practiceId))fail('invalid_input');
- const m=await actor(db,sub,true);
- const selected="COALESCE(NULLIF(?,''),(SELECT practice_id FROM practices WHERE enabled=1 ORDER BY practice_date DESC,practice_id DESC LIMIT 1))";
- const b=await batch(db,[identity(db,sub,m.member_id,true),q(db,dates+' ORDER BY p.practice_date,p.practice_id'),
- q(db,"SELECT a.*,"+stamps+",CASE WHEN "+paid+" THEN 1 ELSE 0 END AS paid,CASE WHEN a.category<>'visitor' THEN m.display_name ELSE NULL END AS current_name,CASE WHEN a.category<>'visitor' THEN m.name_kana ELSE NULL END AS current_kana,CASE WHEN a.category<>'visitor' THEN m.line_user_id ELSE NULL END AS line_id,(SELECT CASE WHEN COUNT(*)=1 THEN MAX(reviewed_at_raw) ELSE NULL END FROM visitor_requests v WHERE v.practice_id=a.practice_id AND v.participant_id=a.participant_id AND v.status='approved') AS visitor_registered,(SELECT MAX(created_at_raw) FROM participant_action_archive x WHERE x.practice_id=a.practice_id AND x.participant_id=a.participant_id AND x.action='edit' AND x.status='completed') AS last_edit FROM attendances a JOIN practices p ON p.practice_id=a.practice_id LEFT JOIN members m ON m.member_id=a.participant_id AND m.active=1 WHERE p.enabled=1 AND a.practice_id="+selected+" AND (p.practice_date<=? OR NOT ("+undecided+"))",body.practiceId,appNativeNowJst(now))]);
- const practices=rows(b[1]),id=body.practiceId||practices.at(-1)?.practice_id||'',p=practices.find(x=>x.practice_id===id);
+ const m=await actor(db,sub,!viewOnly),today=appNativeNowJst(now);
+ const selected=viewOnly?"COALESCE(NULLIF(?,''),(SELECT practice_id FROM practices WHERE enabled=1 AND practice_date>=? ORDER BY practice_date,start_time,practice_id LIMIT 1),'')":"COALESCE(NULLIF(?,''),(SELECT practice_id FROM practices WHERE enabled=1 ORDER BY practice_date DESC,practice_id DESC LIMIT 1))";
+ const b=await batch(db,[identity(db,sub,m.member_id,!viewOnly),q(db,dates+' ORDER BY p.practice_date,p.start_time,p.practice_id'),
+ q(db,"SELECT a.*,"+stamps+",CASE WHEN ("+undecided+") AND p.practice_date>? THEN 1 ELSE 0 END AS undecided,CASE WHEN "+paid+" THEN 1 ELSE 0 END AS paid,CASE WHEN a.category<>'visitor' THEN m.display_name ELSE NULL END AS current_name,CASE WHEN a.category<>'visitor' THEN m.name_kana ELSE NULL END AS current_kana,CASE WHEN a.category<>'visitor' THEN m.line_user_id ELSE NULL END AS line_id,(SELECT CASE WHEN COUNT(*)=1 THEN MAX(reviewed_at_raw) ELSE NULL END FROM visitor_requests v WHERE v.practice_id=a.practice_id AND v.participant_id=a.participant_id AND v.status='approved') AS visitor_registered,(SELECT MAX(created_at_raw) FROM participant_action_archive x WHERE x.practice_id=a.practice_id AND x.participant_id=a.participant_id AND x.action='edit' AND x.status='completed') AS last_edit FROM attendances a JOIN practices p ON p.practice_id=a.practice_id LEFT JOIN members m ON m.member_id=a.participant_id AND m.active=1 WHERE p.enabled=1 AND a.practice_id="+selected,today,body.practiceId,...(viewOnly?[today]:[]))]);
+ const practices=rows(b[1]).filter(p=>!viewOnly||p.practice_date>=today||p.finance_status!=='confirmed'),id=body.practiceId||(viewOnly?practices.find(p=>p.practice_date>=today):practices.at(-1))?.practice_id||'',p=practices.find(x=>x.practice_id===id);
  if(id&&!p)fail('not_found');
  const participants=rows(b[2]).map(a=>{checkAttendance(a);const visitor=a.category==='visitor',latest=[a.last_report,a.last_edit].filter(Boolean).sort().at(-1)||null;
- return {practiceId:a.practice_id,participantId:a.participant_id,name:a.current_name||a.display_name,nameKana:a.current_kana||a.name_kana,category:a.category,attending:a.attending===1,memo:a.remark,version:a.version,registeredBy:a.registered_by_member_id,registeredAt:visitor?a.visitor_registered:a.first_report,lastReportedAt:visitor?null:a.last_report,updatedAt:visitor?a.last_edit:latest,collectionCompleted:a.paid===1,lineUserId:visitor?null:subjectOk(a.line_id)?a.line_id:null};});
+ return {practiceId:a.practice_id,participantId:a.participant_id,name:a.current_name||a.display_name,nameKana:a.current_kana||a.name_kana,category:a.category,attending:a.attending===1,attendanceStatus:a.undecided===1?'undecided':a.attending===1?'attend':'absent',memo:a.remark,version:a.version,registeredBy:a.registered_by_member_id,registeredAt:visitor?a.visitor_registered:a.first_report,lastReportedAt:visitor?null:a.last_report,updatedAt:visitor?a.last_edit:latest,collectionCompleted:a.paid===1,lineUserId:visitor?null:subjectOk(a.line_id)?a.line_id:null};});
  participants.sort(compareNativeParticipant);
  const numbers=new Map(numberNativeParticipants(participants).map(a=>[a.participantId,a.number]));
  for(const p of participants)if(numbers.has(p.participantId))p.number=numbers.get(p.participantId);
+ if(viewOnly)return done({practices:practices.map(p=>({practiceId:p.practice_id,date:p.practice_date,place:p.place,startTime:p.start_time,endTime:p.end_time,hours:p.hours})),practiceId:id,participants:participants.map(({name,category,attendanceStatus,memo,number})=>({name,category,attendanceStatus,memo,...(number?{number}:{})})),readOnly:true});
  return done({practices:practices.map(dateRow),practiceId:id,...(p?{practice:dateRow(p)}:{}),participants,confirmedPracticeIds:practices.filter(p=>p.finance_status==='confirmed').map(p=>p.practice_id),matchLocked:!!p?.match_locked,financeLocked:!!p?.finance_locked,financeStatus:p?.finance_status||'',readOnly:!participationEnabled});
 }
+export const readParticipantView=args=>readParticipantList(args,true);
 function receipt(a,m,target,op){
  if(!a||a.operation!=='attendance.submit'||a.actor_member_id!==m.member_id||a.target_id!==target)return null;
  let v;try{v=JSON.parse(a.result_json);}catch{return null;}
@@ -153,17 +155,19 @@ async function participantPlan(db,p,old,payment,next,action,opId,actorId,now){
 const parseChangeReceipt=(a,operation,actor,target,op)=>{if(!a||a.operation!==operation||a.actor_member_id!==actor||a.target_id!==target)return null;let v;try{v=JSON.parse(a.result_json);}catch{return null;}return /^[a-f0-9]{64}$/.test(v?.requestHash||'')&&v.response?.operationId===op?v:null;};
 export async function changeParticipant({db,verifiedLineSubject:sub,body:b,auditHmacKey,now}={}){
  if(!b||!['edit','delete'].includes(b.action))fail('invalid_input');
- exact(b,b.action==='edit'?['operationId','practiceId','participantId','action','expectedVersion','name','nameKana','category','attending','memo']:['operationId','practiceId','participantId','action','expectedVersion']);
+ const explicit=b.action==='edit'&&Object.hasOwn(b,'attendanceStatus');
+ exact(b,b.action==='edit'?['operationId','practiceId','participantId','action','expectedVersion','name','nameKana','category','attending','memo',...(explicit?['attendanceStatus']:[])]:['operationId','practiceId','participantId','action','expectedVersion']);
  if(!opOk(b.operationId)||!idOk(b.practiceId)||!personOk(b.participantId)||!Number.isSafeInteger(b.expectedVersion)||b.expectedVersion<0)fail('invalid_input');
  const m=await actor(db,sub,true),target=b.practiceId+'|'+b.participantId,op='participant.change',at=now.toISOString();
- const hash=await appNativeHashRequest(auditHmacKey,[op,m.member_id,target,b.action,b.expectedVersion,b.name,b.nameKana,b.category,b.attending,b.memo]);
+ const hash=await appNativeHashRequest(auditHmacKey,[op,m.member_id,target,b.action,b.expectedVersion,b.name,b.nameKana,b.category,b.attending,b.memo,...(explicit?[b.attendanceStatus]:[])]);
  const prior=await appNativeLookupOperation(db,b.operationId);
  if(prior){const a=parseChangeReceipt(prior,op,m.member_id,target,b.operationId);if(!a||a.requestHash!==hash)fail('conflict');return done(a.response);}
  const p=await q(db,dates+' AND p.practice_id=?',b.practiceId).first(),old=await q(db,'SELECT a.*,CASE WHEN ('+undecided+') THEN 1 ELSE 0 END AS undecided FROM attendances a JOIN practices p ON p.practice_id=a.practice_id WHERE a.practice_id=? AND a.participant_id=?',b.practiceId,b.participantId).first();
- if(!p||!old)fail('not_found');if(old.undecided===1&&p.practice_date>appNativeNowJst(now))fail('not_found');if(p.match_locked||p.finance_locked||old.version!==b.expectedVersion)fail('conflict');
+ if(!p||!old)fail('not_found');if(p.match_locked||p.finance_locked||old.version!==b.expectedVersion)fail('conflict');
  delete old.undecided;
  checkAttendance(old);
- const visitor=old.category==='visitor';
+ const visitor=old.category==='visitor',status=explicit?b.attendanceStatus:b.attending?'attend':'absent';
+ if(b.action==='edit'&&(!['attend','undecided','absent'].includes(status)||b.attending!==(status==='attend')||status==='undecided'&&(visitor||p.practice_date<=appNativeNowJst(now))))fail('invalid_input');
  if(b.action==='delete'&&(visitor||b.participantId.startsWith('PV-')))fail('forbidden');
  if(visitor!==b.participantId.startsWith('PV-'))fail('conflict');
  let next={name:old.display_name,kana:old.name_kana,category:old.category,attending:false,memo:old.remark},master=null;
@@ -178,6 +182,7 @@ export async function changeParticipant({db,verifiedLineSubject:sub,body:b,audit
  const payment=await q(db,'SELECT * FROM payments WHERE practice_id=? AND participant_id=?',b.practiceId,b.participantId).first();
  const plan=await participantPlan(db,p,old,payment,next,b.action,b.operationId,m.member_id,now);
  const stmts=[identity(db,sub,m.member_id,true),guard(db,"EXISTS(SELECT 1 FROM app_setup_state WHERE singleton_key='app' AND state='ready' AND generation>=2) AND NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=?)",b.operationId)];
+ if(b.action==='edit'&&status==='undecided')stmts.push(guard(db,'EXISTS(SELECT 1 FROM practices WHERE practice_id=? AND version=? AND practice_date>?)',b.practiceId,p.version,appNativeNowJst(now)));
  if(master)stmts.push(guard(db,'EXISTS(SELECT 1 FROM members WHERE member_id=? AND display_name=? AND name_kana=?)',b.participantId,master.display_name,master.name_kana));
  if(visitor){
   const v=await q(db,"SELECT * FROM visitor_requests WHERE practice_id=? AND participant_id=? AND status='approved'",b.practiceId,b.participantId).first();
@@ -187,7 +192,7 @@ export async function changeParticipant({db,verifiedLineSubject:sub,body:b,audit
    q(db,"UPDATE visitor_requests SET name=?,name_kana=?,memo=?,version=version+1,last_operation_id=? WHERE request_id=? AND version=?",next.name,next.kana,next.memo,b.operationId,v.request_id,v.version),guard(db,'changes()=1'));
  }
  stmts.push(...plan.stmts);
- const response={operationId:b.operationId,practiceId:b.practiceId,participantId:b.participantId,action:b.action,version:old.version+1,attending:b.action==='edit'&&next.attending,category:next.category,ledgerChanged:plan.delta!==0,archived:true};
+ const response={operationId:b.operationId,practiceId:b.practiceId,participantId:b.participantId,action:b.action,version:old.version+1,attending:b.action==='edit'&&next.attending,category:next.category,ledgerChanged:plan.delta!==0,archived:true,...(explicit?{attendanceStatus:status,reportedAt:at,...(status==='undecided'?{autoAbsentOn:p.practice_date}:{})}:{})};
  stmts.push(q(db,"INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,?,?,?,?,?)",b.operationId,op,m.member_id,at,target,JSON.stringify({requestHash:hash,response})),guard(db,'changes()=1'));
  await batch(db,stmts,true);return done(response);
 }

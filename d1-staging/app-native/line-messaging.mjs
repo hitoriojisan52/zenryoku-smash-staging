@@ -158,6 +158,9 @@ export async function handleLineWebhook(req,env,{fetchImpl=fetch,clock=()=>new D
    if(dev)text=dev.text;
    else if(e.message.text==='日程確認'){
     const r=await readAppNativeScheduleInquiry({db:env.APP_NATIVE_BFF_DB,verifiedLineSubject:sub,body:{},now,legacyLineReply:true});text=r.data.text;
+   }else if(e.message.text==='参加者一覧'&&env.APP_NATIVE_LIFF_ID==='2012771887-50YzlwL5'){
+    const active=await env.APP_NATIVE_BFF_DB.prepare('SELECT member_id FROM members WHERE line_user_id=? AND active=1').bind(sub).first();if(!active)throw Error('forbidden');
+    text='参加者一覧はこちらから確認できます。\nhttps://liff.line.me/'+env.APP_NATIVE_LIFF_ID+'?entry=participantView';
    }else text=await readLineParticipants(env.APP_NATIVE_BFF_DB,sub,now);
    if(!validText(text))text=ERROR;
   }catch(err){text=['forbidden','schedule_read_forbidden','schedule_read_unauthenticated'].includes(err?.code||err?.message)?DENIED:ERROR;}

@@ -1201,11 +1201,11 @@ const {DatabaseSync}=require('node:sqlite');
  const u=await mData('attendance/submit',jh,undecidedInput);assert.equal(u.attendanceStatus,'undecided');assert.equal(u.autoAbsentOn,undecidedPractice.date);
  assert.deepEqual(await mData('attendance/submit',jh,undecidedInput),u);
  const uMine=await mData('attendance/mine',jh,{});assert.equal(uMine.answers.find(a=>a.practiceId===undecidedPractice.practiceId).attendanceStatus,'undecided');
- assert.equal((await mData('participant/list',ah,{practiceId:undecidedPractice.practiceId})).participants.some(a=>a.participantId===rejoined.memberId),false);
+ assert.equal((await mData('participant/list',ah,{practiceId:undecidedPractice.practiceId})).participants.find(a=>a.participantId===rejoined.memberId).attendanceStatus,'undecided');
  assert.equal(sql.prepare('SELECT attending FROM attendances WHERE practice_id=? AND participant_id=?').get(undecidedPractice.practiceId,rejoined.memberId).attending,0);
  const beforeMidnight=new Date(undecidedPractice.date+'T00:00:00+09:00');const midnightCtx={...ctx,now:beforeMidnight};
  const atMidnight=(await readAttendanceMine({...midnightCtx,body:{}})).data.answers.find(a=>a.practiceId===undecidedPractice.practiceId);assert.equal(atMidnight.attendanceStatus,'absent');assert.equal(atMidnight.canChooseUndecided,false);assert.equal(atMidnight.memo,'予定確認中');
- const atList=(await readParticipantList({...adminCtx,now:beforeMidnight,body:{practiceId:undecidedPractice.practiceId}})).data;assert.equal(atList.participants.find(a=>a.participantId===rejoined.memberId).attending,false);
+ const atList=(await readParticipantList({...adminCtx,now:beforeMidnight,body:{practiceId:undecidedPractice.practiceId}})).data;assert.equal(atList.participants.find(a=>a.participantId===rejoined.memberId).attending,false);assert.equal(atList.participants.find(a=>a.participantId===rejoined.memberId).attendanceStatus,'absent');
  await assert.rejects(()=>submitAttendance({...midnightCtx,body:{...undecidedInput,operationId:'OP-SYN-ATTEND-MAYBE2',expectedVersion:0}}),e=>e.code==='invalid_input');
  const u2=await mData('attendance/submit',jh,{...attempt,practiceId:undecidedPractice.practiceId,operationId:'OP-SYN-ATTEND-MAYBE3',attendanceStatus:'attend',expectedVersion:0});assert.equal(u2.attendanceStatus,'attend');
  assert.equal((await mData('attendance/mine',jh,{})).answers.find(a=>a.practiceId===undecidedPractice.practiceId).attendanceStatus,'attend');
@@ -1227,6 +1227,14 @@ const {DatabaseSync}=require('node:sqlite');
  sql.exec('SAVEPOINT fake_absence');sql.prepare("INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,'attendance.auto_absent',NULL,?,?,?)").run('ABS-'+'f'.repeat(64),arAuto[0].timestamp_raw,arAuto[0].target_id,arAuto[0].result_json);assert.ok(sql.prepare(attendanceAutoWitnessSql()).get().n>0);sql.exec('ROLLBACK TO fake_absence; RELEASE fake_absence');
  assert.deepEqual(await runAttendanceAutoAbsent({...autoArgs,now:new Date(beforeMidnight.getTime()+3000)}),{checked:0,committed:0,unknown:0});
  assert.equal(JSON.stringify(sql.prepare('SELECT * FROM attendances ORDER BY practice_id,participant_id').all()),beforeAuto);
+ assert.equal(JSON.stringify(sql.prepare('SELECT * FROM ledger_rows ORDER BY row_id').all()),undecidedFinance);
+ // Admin's edit to undecided is visible to the member and roster, projected to absent at JST midnight, and audited once even when Cron is delayed.
+ const managerTarget=(await readParticipantList({...adminCtx,body:{practiceId:undecidedPractice.practiceId}})).data.participants.find(a=>a.participantId===rejoined.memberId);
+ const managedBody={operationId:'OP-SYN-MANAGED-MAYBE1',practiceId:undecidedPractice.practiceId,participantId:managerTarget.participantId,action:'edit',expectedVersion:managerTarget.version,name:managerTarget.name,nameKana:managerTarget.nameKana,category:managerTarget.category,attending:false,attendanceStatus:'undecided',memo:'管理者変更'};
+ const managed=await mData('participant/change',ah,managedBody);assert.equal(managed.attendanceStatus,'undecided');assert.deepEqual(await mData('participant/change',ah,managedBody),managed);
+ assert.equal((await readAttendanceMine({...ctx,body:{}})).data.answers.find(a=>a.practiceId===undecidedPractice.practiceId).attendanceStatus,'undecided');
+ assert.equal((await readParticipantList({...adminCtx,now:beforeMidnight,body:{practiceId:undecidedPractice.practiceId}})).data.participants.find(a=>a.participantId===rejoined.memberId).attendanceStatus,'absent');
+ assert.equal((await runAttendanceAutoAbsent({...autoArgs,now:new Date(beforeMidnight.getTime()+4000)})).committed,1);assert.equal(sql.prepare(attendanceAutoWitnessSql()).get().n,0);
  assert.equal(JSON.stringify(sql.prepare('SELECT * FROM ledger_rows ORDER BY row_id').all()),undecidedFinance);
  // Exercise automatic publication using the real authenticated HTTP boundary.
  now=new Date('2026-12-25T00:00:00Z');subject=sub;

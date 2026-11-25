@@ -193,6 +193,9 @@
   }
  }
  async function dispatch(path,body={}){
+  if(location.pathname==='/d1-app/liff/participant-view.html'&&!['/api/session','/api/participant/view'].includes(path))throw error('閲覧専用画面では利用できない操作です。','D1_UNSUPPORTED',403);
+  if(path==='/api/participant/view'){const a=await actor(false);if(!a.participationAvailable)throw error('利用権限がありません。','forbidden',403);const v=await request('participant/view',body);if(v?.readOnly!==true||!Array.isArray(v.participants)||!Array.isArray(v.practices))throw error('取得結果を確認できません。','D1_READ_INVALID',503);return v;}
+  if(['/api/developer/visitor-list','/api/developer/log-users','/api/developer/log-history'].includes(path)){const a=await actor();if(a.developerAvailable!==true)throw error('利用権限がありません。','forbidden',403);if(path.endsWith('/visitor-list'))return participationRead('developer/visitor-list',body);return request(path.slice(5),body);}
   if(location.pathname==='/d1-app/liff/visitor.html'&&(!['/api/session','/api/visitor/practices','/api/visitor/mine','/api/visitor/request','/api/visitor/modify'].includes(path)||(path==='/api/visitor/modify'&&body?.action==='adminEdit')))throw error('この画面では利用できない操作です。','D1_UNSUPPORTED',403);
   if(location.pathname==='/d1-app/liff/visitor-admin.html'&&(!['/api/session','/api/visitor/admin-list','/api/visitor/decide','/api/visitor/modify'].includes(path)||(path==='/api/visitor/modify'&&body?.action!=='adminEdit')))throw error('この画面では利用できない操作です。','D1_UNSUPPORTED',403);
   if(location.pathname==='/d1-app/liff/schedule-master.html'&&!['/api/session','/api/schedule/list','/api/schedule/change','/api/schedule/delete-preview'].includes(path))throw error('この画面では利用できない操作です。','D1_UNSUPPORTED',403);
