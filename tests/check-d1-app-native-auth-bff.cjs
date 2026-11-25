@@ -1434,6 +1434,33 @@ const {DatabaseSync}=require('node:sqlite');
  assert.throws(()=>sql.exec("DELETE FROM operation_audit WHERE operation='developer.pin_change'"),/DEVELOPER_PIN_AUDIT_IMMUTABLE/);
  assert.equal(sql.prepare('SELECT failures FROM app_developer_pin_state').get().failures,0);assert.deepEqual({...sql.prepare(gate.developerPinWitnessSql()).get()},{configured:1,bad:0});
  console.log('Native simple role switching candidate: PIN change, lock, replay, zero-admin recovery, one-use recovery code, independent duty and immutable audit PASS (SQLite only)');
+ // Fictional credentials only; never use the actual master in Git.
+ sql.exec(fs.readFileSync(path.join(root,'d1-staging/app-native/developer-master-candidate.sql'),'utf8'));
+ devEnv.APP_NATIVE_DEVELOPER_MASTER_ENABLED='true';const master='fictional-master-128',ordinaryPin='02468135',replacementPin='24681357';
+ const th=headers(third,thirdInfo.csrfToken),status=()=>lc('developer/passphrase-status',th,{},devEnv),change=b=>lc('developer/passphrase-change',th,b,devEnv);
+ assert.equal((await lc('developer/passphrase-status',otherHead,{},devEnv)).status,403);
+ assert.deepEqual((await (await status()).json()).data,{configured:false,current:null});
+ assert.equal((await lc('developer/pin-change',th,{current:recoveredPin,next:ordinaryPin,confirm:ordinaryPin,recovery:recovery3},devEnv)).status,404);
+ await send(event('権限切替 メンバー'));assert.match(reply,/初回設定/);await send(event('パスフレーズ復旧 '+recovery3+' '+ordinaryPin));assert.equal(reply,'');
+ assert.equal((await change({legacyProof:'00000000',master,next:ordinaryPin,confirm:ordinaryPin})).status,403);
+ assert.equal((await change({legacyProof:recoveredPin,master,next:ordinaryPin,confirm:ordinaryPin})).status,200);
+ assert.deepEqual((await (await status()).json()).data,{configured:true,current:ordinaryPin});
+ const masterHash=sql.prepare('SELECT master_hash FROM app_developer_master_credentials').get().master_hash;
+ assert.equal(masterHash.length,64);assert.notEqual(masterHash,master);assert.equal(sql.prepare('SELECT recovery_hash FROM app_developer_pin_state').get().recovery_hash,null);
+ assert.throws(()=>sql.exec("UPDATE app_developer_master_credentials SET master_hash='"+'a'.repeat(64)+"',pin_version=pin_version+1"),/DEVELOPER_MASTER_IMMUTABLE/);
+ assert.throws(()=>sql.exec('DELETE FROM app_developer_master_credentials'),/DEVELOPER_MASTER_IMMUTABLE/);
+ assert.equal((await change({master:'another-fictional-master',next:replacementPin,confirm:replacementPin})).status,400);
+ assert.equal((await change({next:replacementPin,confirm:replacementPin})).status,200);assert.deepEqual((await (await status()).json()).data,{configured:true,current:replacementPin});
+ assert.equal(sql.prepare('SELECT master_hash FROM app_developer_master_credentials').get().master_hash,masterHash);assert.notEqual(sql.prepare('SELECT pin_ciphertext FROM app_developer_master_credentials').get().pin_ciphertext,replacementPin);
+ await send(event('権限切替 メンバー'));await send(event(master));assert.equal((await session(third,devEnv)).role,'member');assert.equal(sql.prepare('SELECT COUNT(*) n FROM members WHERE active=1 AND is_admin=1').get().n,0);
+ assert.equal((await status()).status,403);assert.equal((await change({next:ordinaryPin,confirm:ordinaryPin})).status,403);
+ await send(event('権限切替 開発者'));await send(event(master,ordinary));assert.equal((await session(third,devEnv)).role,'member');
+ await send(event(ordinaryPin));assert.match(reply,/一致しません/);await send(event(master));assert.equal((await session(third,devEnv)).developerAvailable,true);
+ await send(event('権限切替 当番担当'));await send(event(replacementPin));assert.equal((await session(third,devEnv)).role,'duty');assert.equal(JSON.stringify(sql.prepare('SELECT * FROM team_memberships WHERE member_id=? ORDER BY team_id').all(dev)),teamBefore);
+ await send(event('権限切替 開発者'));for(let i=0;i<5;i++)await send(event('wrong-fictional-master'));assert.match(reply,/15分間/);await send(event(master));assert.match(reply,/ロック中/);
+ now=new Date(now.getTime()+900000);await send(event('権限切替 開発者'));await send(event(master));assert.equal((await session(third,devEnv)).developerAvailable,true);
+ assert.equal((await status()).status,403); // fresh proof expires; no secret on stale session
+ console.log('Native master passphrase candidate: fixed master, encrypted PIN reveal, fresh proof, no recovery reuse, shared lock and zero-admin recovery PASS (SQLite only)');
  now=originalNow;subject=originalSubject;liffSubject=originalLiffSubject;accessToken=originalAccess;
  console.log('Native long application session candidate: verified OIDC/LIFF, 7d idle, 30d absolute, re-exchange, account change/replay and transaction fence PASS (SQLite only)');
  }
