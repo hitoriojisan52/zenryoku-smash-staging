@@ -29,7 +29,14 @@ const d=require('../scripts/app-native-business-stage.cjs');
  const cols=[{table_name:'a',name:'id'},{table_name:'a',name:'value'},{table_name:'b',name:'n'}];
  const snapshot=d.longBusinessSnapshotSql(cols,['a','b']);const before=JSON.stringify(sample.prepare(snapshot).all());
  sample.exec("CREATE TABLE app_session_windows(x TEXT);");assert.equal(JSON.stringify(sample.prepare(snapshot).all()),before);
- sample.exec("UPDATE a SET value='変更' WHERE id='x'");assert.notEqual(JSON.stringify(sample.prepare(snapshot).all()),before);sample.close();
+ sample.exec("UPDATE a SET value='変更' WHERE id='x'");assert.notEqual(JSON.stringify(sample.prepare(snapshot).all()),before);
+ const tables=['a','b','c','d','e','f','g','h','i'];
+ for(const n of tables.slice(2)){sample.exec('CREATE TABLE '+n+'(v TEXT)');cols.push({table_name:n,name:'v'});}
+ let reads=0;const read=q=>{reads++;assert.ok(q.split(' UNION ALL ').length<=4);return sample.prepare(q).all();};
+ const digest=d.longBusinessSnapshotDigest(cols,tables,read);assert.equal(reads,3);
+ sample.exec("INSERT INTO i VALUES('new')");assert.notEqual(d.longBusinessSnapshotDigest(cols,tables,read),digest);
+ assert.throws(()=>d.longBusinessSnapshotDigest(cols,tables,()=>[]),/LONG_SNAPSHOT_RESULT/);
+ assert.throws(()=>d.longBusinessSnapshotSql(cols,tables),/LONG_SNAPSHOT_INVENTORY/);sample.close();
  assert.throws(()=>d.longBusinessSnapshotSql(cols,['a; DROP TABLE a']));
  assert.equal(await d.inspectLong(c,true,async()=>Response.json({service:'business-stage-schedule',longSessionEnabled:true})),true);
  assert.equal(await d.inspectLong(c,true,async()=>Response.json({service:'business-stage-schedule'})),false);
