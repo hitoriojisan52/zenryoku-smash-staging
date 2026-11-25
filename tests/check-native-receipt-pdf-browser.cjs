@@ -71,7 +71,7 @@ window.ledgerTest={
  (async()=>{await SMD1Transport.call('/api/visitor/request',{requestId:'VR-pending',name:'架空管理対象',nameKana:'カクウ',memo:'備考あり',practiceId:'PR-fictional',requestedByName:'架空申請者'});SMVisitor.setup({api:SMD1Transport.call,actor:{role:'admin'}});await SMVisitor.loadMine();await SMVisitor.loadAdmin();document.getElementById('visitorAdminDialog').showModal();window.visitorAdminReady=true;})();`;
  const server=http.createServer((req,res)=>{
   const n=req.url.slice('/d1-app/'.length);
-  res.setHeader('content-security-policy',"default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; worker-src 'self'; font-src 'self' blob: data:; img-src 'self' data: blob:");
+  res.setHeader('content-security-policy',"default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; worker-src 'self'; font-src 'self' blob: data:; img-src 'self' data: blob:");
   if(req.url==='/'){res.setHeader('content-type','text/html');return res.end(html);}
   if(req.url==='/visitor-test'){res.setHeader('content-type','text/html');return res.end(visitorHtml);}
   if(req.url==='/visitor-mock.js'){res.setHeader('content-type','text/javascript');return res.end(visitorMock);}
