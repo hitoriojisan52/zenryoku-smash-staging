@@ -107,7 +107,9 @@ window.ledgerTest={
   const reimburse=await evalInPage('ledgerTest.inspect()');assert.equal(reimburse.inactive,false);assert.equal(reimburse.valid,true);
   await evalInPage('document.getElementById("ledgerReimbursementAmount").value="0";ledgerTest.click()');
   const invalid=await evalInPage('ledgerTest.inspect()');assert.equal(invalid.valid,false);assert.equal(invalid.writes.length,1);assert.equal(invalid.error,true);assert.equal(invalid.errorTitle,'収支金額エラー');
-  await evalInPage('document.getElementById("stageErrorOkay").click()');await until(()=>evalInPage('!document.getElementById("stageErrorDialog").open'));
+  // HTMLDialogElement.close() queues the close event; wait for the real
+  // shared UI's close handler before attempting another operation.
+  await evalInPage('new Promise(resolve=>{document.getElementById("stageErrorDialog").addEventListener("close",resolve,{once:true});document.getElementById("stageErrorOkay").click();})');
   await evalInPage('document.getElementById("ledgerReimbursementAmount").value="250";ledgerTest.click()');
   await until(async()=>((await evalInPage('ledgerTest.inspect()')).writes.length===2));
   const r=await evalInPage('ledgerTest.inspect()');assert.equal(r.writes[1].b.amount,250);assert.equal(r.writes[1].b.action,'edit');
@@ -115,7 +117,9 @@ window.ledgerTest={
   const fresh=await evalInPage('ledgerTest.inspect()');assert.equal(fresh.income,'');assert.equal(fresh.expense,'');assert.equal(fresh.zero,'');
   await evalInPage('ledgerTest.click()');
   const blank=await evalInPage('ledgerTest.inspect()');assert.equal(blank.writes.length,2);assert.equal(blank.error,true);assert.equal(blank.errorTitle,'収支金額エラー');
-  await evalInPage('document.getElementById("stageErrorOkay").click()');await until(()=>evalInPage('!document.getElementById("stageErrorDialog").open'));
+  // HTMLDialogElement.close() queues the close event; wait for the real
+  // shared UI's close handler before attempting another operation.
+  await evalInPage('new Promise(resolve=>{document.getElementById("stageErrorDialog").addEventListener("close",resolve,{once:true});document.getElementById("stageErrorOkay").click();})');
   await evalInPage('ledgerTest.editIncome(100);ledgerTest.click()');
   await until(async()=>((await evalInPage('ledgerTest.inspect()')).writes.length===3));
   assert.equal((await evalInPage('ledgerTest.inspect()')).writes[2].b.action,'add');
