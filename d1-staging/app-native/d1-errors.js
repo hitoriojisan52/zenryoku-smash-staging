@@ -8,6 +8,7 @@
   forbidden:['PERMISSION','操作権限エラー','利用権限を確認してください。'],
   forbidden_csrf:['SESSION','セッション確認エラー','LINEから開き直してください。'],
   forbidden_origin:['ORIGIN','接続元エラー','LINEの正規のメニューから開き直してください。'],
+  GUEST_LINK_INVALID:['LINK','閲覧リンクエラー','閲覧リンクが無効です。担当者から新しいQRをご案内ください。'],
   not_found:['NOT-FOUND','対象データなしエラー','更新して対象データを確認してください。'],
   conflict:['CONFLICT','更新条件エラー','最新の内容と操作条件を確認してください。'],
   VERSION_CONFLICT:['CONFLICT','更新条件エラー','他の操作で内容が変わった可能性があります。更新してください。'],
@@ -56,7 +57,7 @@
   const fallback=status===400?categories.invalid_input:status===401?categories.unauthorized:status===403?categories.forbidden:status===404?categories.not_found:status===409?categories.conflict:status>=500?categories.unavailable:/Failed to fetch|NetworkError|Load failed|fetch failed|通信に失敗|ネットワーク/i.test(raw)?categories.NETWORK_ERROR:e?.name==='TimeoutError'||e?.name==='AbortError'?categories.REQUEST_TIMEOUT:['GENERAL','処理エラー','操作を完了できませんでした。管理者に連絡してください。'];
   const row=special||(own(categories,e?.code)?categories[e.code]:fallback);
   const code='ZS-'+g[0]+action+'-'+row[0];
-  const title=(special?row[1]:g[1]+'：'+row[1])+' ['+code+']';
+  const title=special?row[1]:g[1]+'：'+row[1]; // code remains internal only
   return {title,message:row[2],code};
  }
  w.SMD1Errors=Object.freeze({details});
