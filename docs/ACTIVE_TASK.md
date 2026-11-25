@@ -109,3 +109,9 @@
 - #607～#610 16/16実機OK、追加要望なし。[Issue #517](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7165364817)。#610 main 181c2325、Worker45633167238/Pages45633166231成功。独立日程画面の確認ダイアログ起動と書込成功は区別。#603～#606の原因別エラー1件は保留のまま。
 - 今回、最新ビジターUIを基準に会計入力フォームの枠/余白/説明/絵文字タイトルを共通化。既存入力制約・操作・権限・金額・領収書保存は不変。本人出欠は実機確認済みカード仕様優先。CI/配備/実機は別判定。
 - 次：長期アプリセッション7日idle/30日絶対期限、LINE本人再照合/アカウント切替、開発者権限/本人LINE単回切替・保護対象と監査。現行auth-bffは15分session/30分OIDC・60分LIFF browser、provider期限とのmin。単純なcookie延長では不可。専用D1の追加永続化と安全ゲートの候補を実装し、実DDL・認証設定・許可本人登録は個別承認前に実行しない。
+
+## 長期アプリセッション候補（未適用）
+- #611フォーム統一 main 52839ad8。候補はAPP_NATIVE_LONG_SESSION_ENABLED=trueの場合のみ既存OIDC/LIFFの検証済み本人から、browserに単一のcurrent session windowを原子的に発行する。7日idle/30日絶対、再交換で起点維持、アカウント変更で旧cookie/旧access hash失効、member binding/CSRF/既存provider検証/書込時fence維持。browser cookieのみ絶対期限後7日非認証猶予（再検証のため。同cookieだけで業務不可）。session cookieは絶対期限、サーバーidle拒否。旧auth/liff session行のexpires_atは従来providerと900秒等のminを維持し、長期windowだけが追加権限の期限を管理する。旧Worker/flag無効時には長いcookieを短期期限後に受け付けない。実DDL/設定/本番未変更。既存セッションはflag有効化時に本人再認証が必要。長期flagは未設定、候補Draft PRに保存し、CI/レビュー後に検証D1の1表追加と有効化を個別承認する。性能への影響（認証アクセス毎にD1更新）、LIFF端末とLINEアカウント変更は実機で要確認。
+
+## 長期認証の検証環境適用承認
+- ユーザー明示承認（Issue #517 comment7165616165）。専用D1のapp_session_windows 1表だけ、既存業務全表のprivate snapshot前後一致、既存receipt保全・日程/会計/会員・Cron/LINE/設定照合後に専用Worker flagを1回有効化。通常update-scheduleも新schema/flagを保持。部分状態/結果不明/変更検出は停止、無条件再実行・DROP禁止。PR CI成功後のmain初回限定activation。LINE実機・性能は未確認。旧環境/本番/開発者権限は変更しない。

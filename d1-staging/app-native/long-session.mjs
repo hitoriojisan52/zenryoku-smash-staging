@@ -1,0 +1,62 @@
+/** Candidate long application-session window. No LINE token storage, no
+ * provider expiry override, no deployment activation. All issuance requires
+ * the existing verified provider proof and a still valid claimed challenge. */
+export const IDLE=7*86400,MAX=30*86400;
+const TE=new TextEncoder();
+const reject=(status=401,code='unauthorized')=>{throw Object.assign(Error(code),{status,code});};
+const bind=(c,q,...v)=>c.db.prepare(q).bind(...v);
+const changeOne=r=>r?.success===true&&r.meta?.changes===1;
+const guardOk=r=>r?.success===true&&r.results?.[0]?.authorized===1;
+const guardSql=condition=>"SELECT CASE WHEN "+condition+" THEN 1 ELSE json_extract('APP_SESSION_WINDOW_CHANGED','$.ok') END AS authorized";
+const tableOf=source=>source==='liff'?'app_liff_sessions':source==='oidc'?'app_auth_sessions':reject(503,'unavailable');
+async function fingerprint(c,sub){
+ const key=await crypto.subtle.importKey('raw',TE.encode(c.auditKey),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+ return Array.from(new Uint8Array(await crypto.subtle.sign('HMAC',key,TE.encode('zs-app-session-window-v1:'+sub))),v=>v.toString(16).padStart(2,'0')).join('');
+}
+export async function planLongIssue(c,{bh,sh,sub,source,at}){
+ const f=await fingerprint(c,sub);
+ const old=await bind(c,'SELECT session_hash,source,subject_fingerprint,started_at,last_used_at FROM app_session_windows WHERE browser_hash=?',bh).first();
+ if(old&&(!/^[a-f0-9]{64}$/.test(old.session_hash)||!['oidc','liff'].includes(old.source)||!/^[a-f0-9]{64}$/.test(old.subject_fingerprint)||!Number.isSafeInteger(old.started_at)||!Number.isSafeInteger(old.last_used_at)||old.started_at<=0||old.last_used_at<old.started_at||old.last_used_at>=old.started_at+MAX||old.last_used_at>at))reject(503,'unavailable');
+ // A new verified identity or a verified login after expiry starts a new
+ // window. Re-exchanging the same identity before expiry never resets MAX.
+ const same=old&&old.subject_fingerprint===f&&at<old.started_at+MAX&&at<old.last_used_at+IDLE;
+ const started=same?old.started_at:at,expiry=started+MAX;
+ // The browser-binding cookie has a seven-day non-authorizing grace after
+ // the absolute deadline, so a still-valid LINE token may be re-verified
+ // on the same browser. Session cookie and server window never gain grace.
+ const browserExpiry=expiry+IDLE;
+ const check=old?bind(c,guardSql("EXISTS(SELECT 1 FROM app_session_windows WHERE browser_hash=? AND session_hash=? AND source=? AND subject_fingerprint=? AND started_at=? AND last_used_at=?)"),bh,old.session_hash,old.source,old.subject_fingerprint,old.started_at,old.last_used_at):
+  bind(c,guardSql("NOT EXISTS(SELECT 1 FROM app_session_windows WHERE browser_hash=?)"),bh);
+ return {expiry,browserExpiry,check,
+  finish:[
+   bind(c,'UPDATE app_auth_browsers SET expires_at=? WHERE browser_hash=? AND expires_at>? AND revoked_at IS NULL',browserExpiry,bh,at),
+   bind(c,'INSERT INTO app_session_windows(browser_hash,session_hash,source,subject_fingerprint,started_at,last_used_at) VALUES(?,?,?,?,?,?) ON CONFLICT(browser_hash) DO UPDATE SET session_hash=excluded.session_hash,source=excluded.source,subject_fingerprint=excluded.subject_fingerprint,started_at=excluded.started_at,last_used_at=excluded.last_used_at',bh,sh,source,f,started,at),
+   // Retire all former cookies/proofs on this browser. Same access hash is
+   // updated in place by the current LIFF exchange before these statements.
+   bind(c,'UPDATE app_auth_sessions SET revoked_at=? WHERE browser_hash=? AND session_hash<>? AND revoked_at IS NULL',at,bh,sh),
+   bind(c,'UPDATE app_liff_sessions SET revoked_at=? WHERE browser_hash=? AND session_hash<>? AND revoked_at IS NULL',at,bh,sh)
+  ]};
+}
+// The existing LIFF proof gate and the OIDC claim gate both execute inside
+// the same batch as window issuance and cookie rotation.
+export async function commitLongIssue(c,plan,core){
+ let out;try{out=await c.db.batch([plan.check,...core,...plan.finish]);}catch{reject();}
+ if(!Array.isArray(out)||out.length!==1+core.length+plan.finish.length||!guardOk(out[0])||!guardOk(out[1])||!out.slice(2,1+core.length).every(changeOne)||!out.slice(1+core.length,3+core.length).every(changeOne)||!out.slice(3+core.length).every(x=>x?.success===true))reject();
+}
+const liveWindow="w.browser_hash=? AND w.session_hash=? AND w.source=? AND w.started_at<=? AND w.last_used_at<=? AND w.started_at+2592000>? AND w.last_used_at+604800>?";
+export function longSessionFence(c,s,now){
+ return bind(c,guardSql("EXISTS(SELECT 1 FROM app_session_windows w WHERE "+liveWindow+")"),s.bh,s.sh,s.source,now,now,now,now);
+}
+// Exact idle refresh, authenticated only, in one conditional SQL update.
+// A concurrent rotation, revocation or member binding change cannot extend
+// an obsolete session. No provider token or cookie value is persisted.
+export async function touchLongSession(c,s,now,allowApprovedStatus){
+ const table=tableOf(s.source);
+ const f=await fingerprint(c,s.sub);
+ const condition=liveWindow.replaceAll('w.','');
+ const sql='UPDATE app_session_windows SET last_used_at=? WHERE '+condition+
+  ' AND subject_fingerprint=? AND started_at+2592000=? AND EXISTS(SELECT 1 FROM '+table+' s JOIN app_auth_browsers b ON b.browser_hash=s.browser_hash WHERE s.session_hash=? AND s.browser_hash=? AND s.revoked_at IS NULL AND b.expires_at>? AND b.revoked_at IS NULL AND s.member_binding=? AND s.member_binding<>\'!legacy\') AND (COALESCE((SELECT member_id FROM members WHERE line_user_id=?),\'\')=? OR (?=1 AND ?=\'\'))';
+ const r=await bind(c,sql,now,s.bh,s.sh,s.source,now,now,now,now,f,s.expiresAt,s.sh,s.bh,now,s.memberBinding,s.sub,s.memberBinding,allowApprovedStatus?1:0,s.memberBinding).run();
+ if(!changeOne(r))reject();
+ return Math.min(s.expiresAt,now+IDLE);
+}
