@@ -8,6 +8,10 @@ assert.equal(d({code:'invalid_input',detail:'LEDGER_DATE_FUTURE',apiPath:'/api/l
 assert.match(d({code:'invalid_input',detail:'LEDGER_AMOUNT',apiPath:'/api/ledger/change',apiAction:'edit'}).title,/収支金額エラー/);
 assert.equal(d({code:'D1_OPERATION_UNKNOWN',status:503,apiPath:'/api/ledger/change',apiAction:'add'}).code,'ZS-FIN-ADD-UNKNOWN');
 assert.match(d({code:'D1_OPERATION_UNKNOWN'}).message,/再送せず/);
+for(const [detail,word] of [['MATCH_GROUP_INFEASIBLE','2チーム'],['MATCH_LINEUP_GROUP','組み合わせ'],['MATCH_LINEUP_PARTICIPANT','除外・欠席中'],['MATCH_LINEUP_COURT','使用停止中'],['MATCH_NO_NEXT_ROUND','次の試合がありません'],['MATCH_INVALID_LOOKAHEAD','1～10'],['MATCH_VERSION_CONFLICT','別の操作']]){
+ const error=d({code:'conflict',detail,apiPath:'/api/match/change',message:'secret participant ID'});assert.ok(error.message.includes(word));assert.doesNotMatch(JSON.stringify(error),/secret participant ID/);
+}
+assert.match(d({code:'MATCH_INVALID_GROUP'},'MATCH').message,/異なる2～3名/);
 assert.equal(d({status:403,code:'forbidden_csrf',apiPath:'/api/member/apply'}).code,'ZS-MEM-SESSION');
 assert.doesNotMatch(JSON.stringify(d({code:'secret-token',detail:'private SQL',message:'private raw value',apiPath:'/api/secret-token'})),/secret-token|private SQL|private raw/);
 assert.match(assets['stage-ui.css'],/data-popup-kind="error".*border:2px solid #c62828/);
@@ -50,7 +54,7 @@ assert.equal(m.finishMatch,'🛑 進行終了');assert.equal(m.regenerateMatch,'
 assert.equal(m.matchClose,'✕ 閉じる');assert.equal(labels('match-view.html').matchClose,'✕ 閉じる');assert.match(assets['match-view.html'],/data-match-mode="view"/);assert.doesNotMatch(assets['match.html'],/<a[^>]*>戻る<\/a>/);assert.match(assets['match.html'],/id="accessQrButton"[\s\S]*?id="matchClose"/);assert.equal(m.refreshMatch,'🔄 更新');assert.equal(m.accessShareClose,'✕ 閉じる');assert.equal(reg.registrationClose,'✕ 閉じる');assert.equal(att.attendanceClose,'✕ 閉じる');
 assert.equal(reg.registrationErrorClose,'閉じる');assert.equal(guest.guestErrorClose,'閉じる');
 assert.equal(guest.guestRefresh,'🔄 更新');assert.equal(att.attendanceReload,'🔄 更新');
-assert.match(assets['match.js'],/main\.textContent='📋 対戦表作成'/u);assert.doesNotMatch(assets['match.js'],/main\.textContent='(?:🏸|⏭)/u);
+assert.match(assets['match.js'],/main\.textContent='📋 対戦表作成'/u);assert.match(assets['match.js'],/main\.textContent='🏸 試合開始'/u);assert.match(assets['match.js'],/main\.textContent='⏭️ 次の試合へ'/u);assert.match(button('match.html','regenerateMatch'),/btn-blue/);
 assert.match(assets['live.html'],/id="cashStatus"[\s\S]*?id="cashDisabledReason"[\s\S]*?<div class="cash-summary">/);
 assert.match(assets['match.html'],/<div class="stage-message-region"[^>]*>[\s\S]*?id="matchCourtWarning"[\s\S]*?id="matchAvailabilityMessage"[\s\S]*?id="matchInlineError"[\s\S]*?<\/div>\s*<section/);assert.ok(assets['match.html'].indexOf('id="matchCourtWarning"')<assets['match.html'].indexOf('id="matchPractice"'));
 for(const name of ['live.html','registration.html','guest.html','match.html','attendance.html'])assert.match(assets[name],/<script src="d1-ui-interaction.js"><\/script>/);

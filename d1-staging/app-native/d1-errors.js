@@ -45,6 +45,28 @@
   LEDGER_LOCKED:['LOCK','収支確定済みエラー','確定済みまたは保護対象の収支は変更できません。'],
   LEDGER_STATE:['STATE','収支整合性エラー','最新の収支を確認して管理者に連絡してください。']
  });
+ const match=Object.freeze({
+  MATCH_INVALID_ROSTER:['ROSTER','参加者情報エラー','参加者情報に不整合があります。更新しても解消しない場合は管理者に連絡してください。'],
+  MATCH_INVALID_COURTS:['COURTS','コート設定エラー','使用コートは1～4面の範囲で、重複なく1つ以上選択してください。'],
+  MATCH_INVALID_GROUP:['GROUP','固定ペア・トリオ設定エラー','異なる2～3名を選択してください。既に他の固定グループに所属している参加者は重複して登録できません。'],
+  MATCH_INVALID_LOOKAHEAD:['LOOKAHEAD','先行生成数エラー','先行生成数は1～10の整数で指定してください。'],
+  MATCH_GROUP_INFEASIBLE:['GROUP-FEASIBILITY','固定ペア・トリオ成立条件エラー','この固定ペア・トリオを追加すると対戦可能な2チームを構成できません。参加者の組み合わせを見直してください。設定は変更していません。'],
+  MATCH_NO_FEASIBLE_MATCH:['FEASIBILITY','対戦表生成条件エラー','対戦可能な2チームを構成できません。参加可能人数・除外状態・固定ペア・トリオ・使用コートを確認してください。対戦表は変更していません。'],
+  MATCH_NO_NEXT_ROUND:['NEXT','次の試合なしエラー','次の試合がありません。参加状態と設定を確認して対戦表を再生成してください。'],
+  MATCH_LINEUP_PARTICIPANT:['LINEUP-PARTICIPANT','試合開始条件エラー','除外・欠席中の参加者が予定試合に含まれています。参加状態を戻すか、対戦表を再生成してください。'],
+  MATCH_LINEUP_COURT:['LINEUP-COURT','試合開始条件エラー','使用停止中のコートが予定試合に含まれています。コート設定を戻すか、対戦表を再生成してください。'],
+  MATCH_LINEUP_GROUP:['LINEUP-GROUP','試合開始条件エラー','固定ペア・トリオの現在の設定と予定試合の組み合わせが一致しません。設定を戻すか、対戦表を再生成してください。'],
+  MATCH_LINEUP_DUPLICATE:['LINEUP-DUPLICATE','試合開始条件エラー','同じ参加者が複数のチームに割り当てられています。対戦表を再生成してください。'],
+  MATCH_INVALID_LINEUP:['LINEUP','試合開始条件エラー','予定試合と現在の参加状態・コート・固定ペア・トリオ設定が一致しません。設定を戻すか、対戦表を再生成してください。'],
+  MATCH_INVALID_STATE:['STATE','試合進行状態エラー','現在の試合進行状態ではこの操作を実行できません。更新して状態を確認してください。'],
+  MATCH_VERSION_CONFLICT:['VERSION','対戦表更新競合エラー','別の操作で対戦表または設定が更新されました。更新して最新の状態を確認してください。'],
+  MATCH_UNDO_NOT_ALLOWED:['UNDO','前に戻る操作エラー','戻せる操作がないか、対象が変わっています。更新して確認してください。'],
+  MATCH_OP_ID_REUSE:['OPERATION','操作照合エラー','同じ操作の内容が一致しません。再操作せず更新して確認してください。'],
+  MATCH_BAD_REQUEST:['INPUT','対戦表入力エラー','選択内容を確認してください。'],
+  MATCH_NOT_FOUND:['NOT-FOUND','参加者情報なしエラー','対象の参加者が見つかりません。更新してください。'],
+  MATCH_NOT_CREATED:['NOT-CREATED','対戦表未作成エラー','対戦表を作成してから設定してください。'],
+  MATCH_ALREADY_CREATED:['CREATED','対戦表作成済みエラー','対戦表は既に作成されています。更新して確認してください。']
+ });
  const groups=Object.freeze({ledger:['FIN','全体収支'],payment:['PAY','集金'],category:['PAY','参加区分'],adjustment:['PAY','当日補正'],expense:['PAY','支出'],cash:['CASH','現金確認'],receipt:['REC','領収書'],schedule:['SCH','練習日程'],attendance:['ATT','参加連絡'],participant:['PT','参加者管理'],visitor:['VIS','ビジター'],member:['MEM','会員管理'],match:['MATCH','対戦表'],overview:['HOME','集金管理'],auth:['AUTH','LINE本人認証'],session:['AUTH','LINE本人認証']});
  const actions=Object.freeze({add:'ADD',edit:'EDIT',delete:'DELETE',confirm:'CONFIRM',unlock:'UNLOCK'});
  const scopes=Object.freeze({MANAGEMENT:['UI','運用管理'],MATCH:['MATCH','対戦表'],REGISTRATION:['REG','利用申請'],ATTENDANCE:['ATT','参加連絡']});
@@ -53,7 +75,7 @@
   const path=typeof e?.apiPath==='string'?/^\/api\/([a-z]+)(?:\/[a-z/-]+)?$/.exec(e.apiPath):null;
   const g=path&&own(groups,path[1])?groups[path[1]]:own(scopes,scope)?scopes[scope]:scopes.MANAGEMENT;
   const action=path?.[1]==='ledger'&&own(actions,e?.apiAction)?'-'+actions[e.apiAction]:'';
-  const special=g[0]==='FIN'&&own(ledger,e?.detail)&&['invalid_input','conflict'].includes(e.code)?ledger[e.detail]:null;
+  const special=g[0]==='FIN'&&own(ledger,e?.detail)&&['invalid_input','conflict'].includes(e.code)?ledger[e.detail]:g[0]==='MATCH'&&own(match,e?.detail)&&['invalid_input','conflict'].includes(e.code)?match[e.detail]:g[0]==='MATCH'&&own(match,e?.code)?match[e.code]:null;
   const status=Number(e?.status),raw=String(e?.message||'');
   const fallback=status===400?categories.invalid_input:status===401?categories.unauthorized:status===403?categories.forbidden:status===404?categories.not_found:status===409?categories.conflict:status>=500?categories.unavailable:/Failed to fetch|NetworkError|Load failed|fetch failed|通信に失敗|ネットワーク/i.test(raw)?categories.NETWORK_ERROR:e?.name==='TimeoutError'||e?.name==='AbortError'?categories.REQUEST_TIMEOUT:['GENERAL','処理エラー','操作を完了できませんでした。管理者に連絡してください。'];
   const row=special||(own(categories,e?.code)?categories[e.code]:fallback);

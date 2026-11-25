@@ -88,11 +88,14 @@ window.SMD1Transport={call:async(path,body)=>{
  const matchMock=`window.matchTest={calls:[],closed:false};
 window.liff={isInClient:()=>true,closeWindow:()=>{matchTest.closed=true}};
 let people=Array.from({length:4},(_,i)=>({participationId:'P'+(i+1),number:i+1,displayName:'架空'+(i+1)}));matchTest.setCount=n=>{people=Array.from({length:n},(_,i)=>({participationId:'P'+(i+1),number:i+1,displayName:'架空'+(i+1)}));};
-const practice={practiceId:'PR-fictional-match',date:'2099-12-31',place:'架空会場',startTime:'09:00',endTime:'13:00'};
+const practice={practiceId:'PR-fictional-match',date:'2099-12-31',place:'架空会場',startTime:'09:00',endTime:'13:00'};let session=null;
+const rounds=[{roundNumber:1,state:'planned',courts:[]},{roundNumber:2,state:'planned',courts:[]}];
+const view=()=>({practiceId:practice.practiceId,participants:people,session,visibleRounds:session?session.rounds:[]});
 window.SMD1Transport={call:async(path,body)=>{matchTest.calls.push([path,body]);if(path==='/api/session')return {role:'admin',matchAvailable:true,guestShareAvailable:true};
 if(path==='/api/match/practices')return {practices:[practice]};
-if(path==='/api/match/get')return {practiceId:practice.practiceId,participants:people,session:null,visibleRounds:[]};
-if(path==='/api/match/create'){matchTest.created=body;return {practiceId:practice.practiceId,participants:people,session:{sessionState:'ready',settings:{enabledCourts:body.enabledCourts,lookaheadCount:body.lookaheadCount,excludedIds:body.excludedIds,fixedGroups:body.fixedGroups},rounds:[],undoHistory:[]},visibleRounds:[]};}
+if(path==='/api/match/get')return view();
+if(path==='/api/match/create'){matchTest.created=body;session={sessionState:'ready',sessionVersion:1,settingsVersion:1,settings:{enabledCourts:body.enabledCourts,lookaheadCount:body.lookaheadCount,excludedIds:body.excludedIds,fixedGroups:body.fixedGroups},rounds:JSON.parse(JSON.stringify(rounds)),undoHistory:[]};return view();}
+if(path==='/api/match/change'){if(body.action==='groups'){if(body.fixedGroups.some(g=>g.participationIds.length===3)&&people.length===4)throw Object.assign(Error('private diagnostic'),{status:400,code:'invalid_input',detail:'MATCH_GROUP_INFEASIBLE',apiPath:path});session.settings.fixedGroups=body.fixedGroups;session.settingsVersion++;}else if(body.action==='courts'){session.settings.enabledCourts=body.enabledCourts;session.settingsVersion++;}else if(body.action==='start'){session.sessionState='running';session.currentRound=1;session.rounds[0].state='running';session.sessionVersion++;}else throw Error('unexpected action');return view();}
 throw Error('unexpected path '+path);}};`;
  const matchFixture=page=>generated[page].replace(/<script src="https:\/\/static\.line-scdn\.net\/liff\/edge\/2\/sdk\.js" async><\/script>/,'').replace(/src="d1-live-transport\.js(?:\?v=[^"]+)?"/,'src="/match-mock.js"');
  const monthHelper=source.slice(source.indexOf('function setNativeMonth_('),source.indexOf('function ledgerLoadingRow_('));
@@ -294,7 +297,8 @@ throw Error('unexpected path '+path);}};`;
   assert.equal(await evalInPage('document.getElementById("matchControls").hidden'),false);
   assert.equal(await evalInPage('document.getElementById("mainMatchAction").disabled'),false);
   assert.equal(await evalInPage('document.querySelectorAll("#courtChips input:checked").length'),3);
-  assert.equal(await evalInPage('document.querySelectorAll("#courtChips input:checked:disabled").length'),2);
+  assert.equal(await evalInPage('document.querySelectorAll("#courtChips input:disabled").length'),4);
+  assert.equal(await evalInPage('["lookahead","saveLookahead","saveCourts","groupMember1","groupMember2","groupMember3","addFixedGroup"].every(id=>document.getElementById(id).disabled)&&document.getElementById("matchPeople").children.length===0&&document.getElementById("currentGroups").children.length===0&&!document.getElementById("matchSettingsHint").hidden'),true);
   assert.equal(await evalInPage('document.getElementById("matchCourtWarning").parentElement===document.getElementById("matchInlineError").parentElement'),true);
   assert.equal(await evalInPage('document.getElementById("matchCourtWarning").hidden'),true);
   assert.equal(await evalInPage('document.getElementById("mainMatchAction").textContent'),'📋 対戦表作成');
@@ -303,31 +307,35 @@ throw Error('unexpected path '+path);}};`;
   assert.deepEqual(await evalInPage('matchTest.created.enabledCourts'),[1]);
   assert.equal(await evalInPage('document.getElementById("matchCourtWarning").hidden'),false);
   assert.equal(await evalInPage('document.getElementById("matchHeader").textContent'),'試合開始前');
+  assert.equal(await evalInPage('document.getElementById("mainMatchAction").textContent'),'🏸 試合開始');
+  assert.equal(await evalInPage('document.getElementById("matchPeople").children.length===4&&document.getElementById("matchSettingsHint").hidden&&!document.getElementById("groupMember1").disabled'),true);
+  assert.equal(await evalInPage('getComputedStyle(document.getElementById("regenerateMatch")).backgroundColor'),'rgb(25, 118, 210)');
+  await evalInPage('document.getElementById("groupMember1").value="P1";document.getElementById("groupMember2").value="P2";document.getElementById("groupMember3").value="P3";document.getElementById("addFixedGroup").click()');
+  await until(()=>evalInPage('!document.getElementById("matchConfirmOverlay").hidden'));
+  assert.match(await evalInPage('document.getElementById("matchConfirmMessage").textContent'),/2チームを構成できません/);
+  assert.doesNotMatch(await evalInPage('document.getElementById("matchInlineError").textContent'),/private diagnostic/);
+  assert.equal(await evalInPage('document.getElementById("currentGroups").children.length'),0);
+  await evalInPage('document.getElementById("matchConfirmOk").click()');await until(()=>evalInPage('!document.querySelector("main").inert'));
+  await evalInPage('document.getElementById("groupMember1").value="P1";document.getElementById("groupMember2").value="P2";document.getElementById("addFixedGroup").click()');
+  await until(()=>evalInPage('!document.querySelector("main").inert&&document.getElementById("currentGroups").children.length===1'));
+  await evalInPage('document.getElementById("mainMatchAction").click()');await until(()=>evalInPage('!document.querySelector("main").inert&&document.getElementById("mainMatchAction").textContent==="⏭️ 次の試合へ"'));
   await evalInPage('document.getElementById("matchClose").click()');await until(()=>evalInPage('location.pathname==="/d1-app/liff/live.html"&&location.hash==="#manage"'));
   console.log('Actual Chromium match view hides all management controls for admin, QR retained, LINE close and management return PASS');
-  // Real generated UI, including actual save buttons and current checkbox values.
+  // Newly approved UI locks all settings until creation. Default 3 courts
+  // are adjusted only if necessary; after creation the operator may choose 2.
   const openMatchFixture=async()=>{await evalInPage('location.href="/match-manage-test";true');await until(async()=>{try{return await evalInPage('!!window.matchTest&&document.getElementById("matchHeader").textContent==="対戦表未作成"&&!document.querySelector("main").inert');}catch{return false;}});};
   const refreshMatchFixture=async count=>{await evalInPage('matchTest.setCount('+count+');document.getElementById("refreshMatch").click()');await until(()=>evalInPage('!document.querySelector("main").inert&&!document.getElementById("refreshMatch").disabled'));};
   const createMatchFixture=async()=>{await evalInPage('document.getElementById("mainMatchAction").click()');await until(()=>evalInPage('!!matchTest.created&&!document.querySelector("main").inert'));};
   await openMatchFixture();await refreshMatchFixture(12);
+  assert.equal(await evalInPage('document.querySelectorAll("#courtChips input:disabled").length'),4);
+  await createMatchFixture();assert.deepEqual(await evalInPage('matchTest.created.enabledCourts'),[1,2,3]);assert.equal(await evalInPage('document.getElementById("matchCourtWarning").hidden'),true);
   assert.equal(await evalInPage('document.querySelector("#courtChips input[value=\\"4\\"]").disabled'),true);
-  assert.equal(await evalInPage('document.querySelector("#courtChips input[value=\\"4\\"]").checked'),false);
   await evalInPage('document.querySelector("#courtChips input[value=\\"3\\"]").click();document.getElementById("saveCourts").click()');
   await until(()=>evalInPage('!document.querySelector("main").inert&&document.querySelectorAll("#courtChips input:checked").length===2'));
-  await createMatchFixture();
-  assert.deepEqual(await evalInPage('matchTest.created.enabledCourts'),[1,2]);assert.equal(await evalInPage('document.getElementById("matchCourtWarning").hidden'),true);
-  await openMatchFixture();await refreshMatchFixture(16);
-  await evalInPage('document.querySelector("#courtChips input[value=\\"4\\"]").click();document.getElementById("saveCourts").click()');
-  await until(()=>evalInPage('!document.querySelector("main").inert&&document.querySelectorAll("#courtChips input:checked").length===4'));
-  await refreshMatchFixture(12);
-  assert.equal(await evalInPage('document.querySelector("#courtChips input[value=\\"4\\"]").checked&&document.querySelector("#courtChips input[value=\\"4\\"]").disabled&&document.getElementById("matchCourtWarning").hidden'),true);
-  await createMatchFixture();assert.deepEqual(await evalInPage('matchTest.created.enabledCourts'),[1,2,3]);assert.equal(await evalInPage('document.getElementById("matchCourtWarning").hidden'),false);
-  await openMatchFixture();await refreshMatchFixture(8);
-  await evalInPage('document.querySelector("#courtChips input[value=\\"2\\"]").click()');
-  await createMatchFixture();assert.deepEqual(await evalInPage('matchTest.created.enabledCourts'),[1]);assert.equal(await evalInPage('document.getElementById("matchCourtWarning").hidden'),true);
+  assert.equal(await evalInPage('document.getElementById("matchCourtWarning").hidden'),true);
   await openMatchFixture();await refreshMatchFixture(2);
   assert.equal(await evalInPage('document.getElementById("mainMatchAction").disabled&&document.getElementById("matchAvailabilityMessage").textContent.includes("参加者は現在2名")&&document.getElementById("matchAvailabilityMessage").parentElement===document.getElementById("matchInlineError").parentElement'),true);
-  console.log('Actual Chromium native court selection: valid 12/2 no warning, 16/4 to 12/3 correction only on creation, unsaved explicit selection and common message region PASS');
+  console.log('Actual Chromium native match: precreation settings locked, created roster controls, group infeasibility safe Japanese error, valid pair, icons, blue regeneration, court adjustment only on creation PASS');
   await evalInPage('location.href="/month-test";true');
   await until(async()=>{try{return await evalInPage('!!window.monthTest');}catch{return false;}});
   await evalInPage('monthTest.show(["2026-08","2026-12"],"2026-11")');

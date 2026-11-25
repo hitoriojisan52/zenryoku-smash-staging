@@ -2,7 +2,30 @@
  * All state versions, pointer, roster fence and audits commit in one D1 batch. */
 import Core from './match-engine.mjs';
 import {ScheduleWriteError,appNativeNowJst,appNativeHashRequest,appNativeLookupOperation} from './schedule-add.mjs';
-const fail=c=>{throw new ScheduleWriteError(c);};
+export const matchErrorDetails=Object.freeze(['MATCH_INVALID_ROSTER','MATCH_INVALID_COURTS','MATCH_INVALID_GROUP','MATCH_INVALID_LOOKAHEAD','MATCH_GROUP_INFEASIBLE','MATCH_NO_FEASIBLE_MATCH','MATCH_NO_NEXT_ROUND','MATCH_LINEUP_PARTICIPANT','MATCH_LINEUP_COURT','MATCH_LINEUP_GROUP','MATCH_LINEUP_DUPLICATE','MATCH_INVALID_LINEUP','MATCH_INVALID_STATE','MATCH_VERSION_CONFLICT','MATCH_UNDO_NOT_ALLOWED','MATCH_OP_ID_REUSE','MATCH_BAD_REQUEST','MATCH_NOT_FOUND','MATCH_NOT_CREATED','MATCH_ALREADY_CREATED']);
+const fail=(c,detail)=>{const e=new ScheduleWriteError(c);if(matchErrorDetails.includes(detail))e.detail=detail;throw e;};
+const coreDetails=Object.freeze({INVALID_ROSTER:'MATCH_INVALID_ROSTER',INVALID_COURTS:'MATCH_INVALID_COURTS',INVALID_GROUP:'MATCH_INVALID_GROUP',INVALID_LOOKAHEAD:'MATCH_INVALID_LOOKAHEAD',NO_FEASIBLE_MATCH:'MATCH_NO_FEASIBLE_MATCH',NO_NEXT_ROUND:'MATCH_NO_NEXT_ROUND',INVALID_STATE:'MATCH_INVALID_STATE',VERSION_CONFLICT:'MATCH_VERSION_CONFLICT',UNDO_NOT_ALLOWED:'MATCH_UNDO_NOT_ALLOWED',OP_ID_REUSE:'MATCH_OP_ID_REUSE',BAD_REQUEST:'MATCH_BAD_REQUEST',NOT_FOUND:'MATCH_NOT_FOUND'});
+function coreFailure(e){
+ if(e?.code==='INVALID_LINEUP'){
+  const reason=String(e.message||''),kinds=[['除外・欠席中の参加者','MATCH_LINEUP_PARTICIPANT'],['使用停止中のコート','MATCH_LINEUP_COURT'],['固定グループの組み合わせが変わりました','MATCH_LINEUP_GROUP'],['参加者の重複','MATCH_LINEUP_DUPLICATE']].filter(([text])=>reason.includes(text));
+  fail('conflict',kinds.length===1?kinds[0][1]:'MATCH_INVALID_LINEUP');
+ }
+ if(Object.hasOwn(coreDetails,e?.code)){
+  fail(['INVALID_COURTS','INVALID_GROUP','INVALID_LOOKAHEAD','BAD_REQUEST'].includes(e.code)?'invalid_input':'conflict',coreDetails[e.code]);
+ }
+ throw e;
+}
+// The existing generator constructs teams deterministically before scoring.
+// A single candidate is sufficient to prove whether at least one match exists.
+function requireFeasible(state,detail,code='conflict'){
+ let possible;try{possible=Core.generateOne(state.people,state.settings,[],1,17,1);}catch(e){coreFailure(e);}
+ if(!possible)fail(code,detail);
+}
+function newlyGrouped(before,after){
+ const key=g=>JSON.stringify(g.participationIds.slice().sort());
+ const old=new Set(before.filter(g=>g.enabled!==false).map(key));
+ return after.some(g=>g.enabled!==false&&!old.has(key(g)));
+}
 const q=(db,s,...v)=>db.prepare(s).bind(...v);
 const guard=(db,s,...v)=>q(db,"SELECT CASE WHEN ("+s+") THEN 1 ELSE json_extract('MATCH_GUARD_FAILED','$.ok') END AS authorized",...v);
 const idOk=x=>typeof x==='string'&&/^PR-[A-Za-z0-9_-]{8,96}$/.test(x);
@@ -102,8 +125,8 @@ export async function changeMatch({db,verifiedLineSubject:sub,body:b,auditHmacKe
  const prior=await appNativeLookupOperation(db,b.operationId);
  if(prior){const v=receipt(prior,m,b);if(!v||v.requestHash!==hash)fail('conflict');return done(view(id,m,await readState(db,sub,m,id)));}
  const old=await readState(db,sub,m,id,true,mode==='delete'||mode==='create');
- if(mode==='create'?!!old.state:!old.state)fail('conflict');
- if(mode!=='create'&&(old.ref.session_version!==b.expectedSessionVersion||old.ref.settings_version!==b.expectedSettingsVersion))fail('conflict');
+ if(mode==='create'?!!old.state:!old.state)fail('conflict',mode==='create'?'MATCH_ALREADY_CREATED':'MATCH_NOT_CREATED');
+ if(mode!=='create'&&(old.ref.session_version!==b.expectedSessionVersion||old.ref.settings_version!==b.expectedSettingsVersion))fail('conflict','MATCH_VERSION_CONFLICT');
  const stmts=[auth(db,sub,m,true),guard(db,"NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=?) AND NOT EXISTS(SELECT 1 FROM match_operation_audit WHERE operation_id=?) AND NOT EXISTS(SELECT 1 FROM match_delete_archive_chunks WHERE operation_id=? OR (practice_id=? AND status<>'completed'))",b.operationId,b.operationId,b.operationId,id),...(mode==='create'?[guard(db,"("+rosterSnap.replace(" AS payload","")+")=?",id,old.rosterRaw)]:[])];
  for(const [name,raw] of Object.entries(old.raw))stmts.push(guard(db,"("+snapshotSql(specs.find(x=>x[0]===name)).replace(" AS payload","")+")=?",id,raw));
  if(mode==='change'){const spec=specs[2],raw=JSON.stringify(old.chunks.map(x=>Object.fromEntries(spec[1].split(' ').map(k=>[k,x[k]]))));stmts.push(guard(db,'('+snapshotSql(spec).replace(' AS payload','').replace('WHERE practice_id=?','WHERE practice_id=? AND revision_id=?')+')=?',id,old.ref.active_revision_id,raw));}
@@ -120,7 +143,13 @@ export async function changeMatch({db,verifiedLineSubject:sub,body:b,auditHmacKe
   state=null;
  }else{
   try{state=mode==='create'?Core.create({practiceId:id,people:old.people,enabledCourts:b.enabledCourts,lookaheadCount:b.lookaheadCount,excludedIds:b.excludedIds,fixedGroups:b.fixedGroups,seed:17,candidateCount:120}):Core.action(old.state,action,Object.fromEntries(Object.entries(b).filter(([k])=>!['practiceId','action'].includes(k))));}
-  catch(e){if(e?.code)fail('conflict');throw e;}
+  catch(e){coreFailure(e);}
+  // Reject only newly added/changed fixed groups that make all matches impossible.
+  // Removal, undo, exclusion and finishing remain available for recovery.
+  if(action==='groups'&&newlyGrouped(old.state.settings.fixedGroups,state.settings.fixedGroups))requireFeasible(state,'MATCH_GROUP_INFEASIBLE','invalid_input');
+  // Regeneration must not discard the current planned rounds when no replacement
+  // can be generated. A running round may fill lookahead=1 legitimately.
+  if(action==='regenerate'&&state.rounds.filter(r=>r.state==='planned'||r.state==='running').length<state.settings.lookaheadCount)requireFeasible(state,'MATCH_NO_FEASIBLE_MATCH');
   if(mode==='create'){
    const g=await generation(db,id);stmts.push(generationFence(db,id,g));state.sessionVersion=g.sv+1;state.settingsVersion=g.tv+1;state.appliedOperations[b.operationId]=hash;
   }
