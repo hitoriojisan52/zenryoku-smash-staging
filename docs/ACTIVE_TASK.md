@@ -1,5 +1,5 @@
 # 現在の開発作業（既存標準アプリのD1移行）
-更新：2026/11/25。基準 main eb019ba2（#589・独立ビジター修正版実配備成功）。過去詳細は[以前のACTIVE_TASK](https://github.com/hitoriojisan52/zenryoku-smash-staging/blob/a726e808e1fbc1779265602b37f5ff188982ac5c/docs/ACTIVE_TASK.md)、Issue #517、SESSION_HANDOFF.md参照。
+更新：2026/11/26。基準 main ff6d9c23（#619・開発者権限実配備、ユーザー5/5 OK）。過去詳細は[以前のACTIVE_TASK](https://github.com/hitoriojisan52/zenryoku-smash-staging/blob/a726e808e1fbc1779265602b37f5ff188982ac5c/docs/ACTIVE_TASK.md)、Issue #517、SESSION_HANDOFF.md参照。
 
 ## 確定方針
 - GitHubを開発の正本とし、ユーザー判断・実機確認以外は原則自動化。
@@ -141,3 +141,7 @@
 
 ## 2026/11/26 開発者配備結果不明の復旧
 - #618 CI5/5、main 7a6676b1 は CI済 head dafc8350 とtree完全一致、承認済みprefix確認。PR表示 open/merged=false、main Actions未観測（Issue #517 comment7167414058）。専用の復旧分岐を追加：元schema＋flagなしを厳密確認した場合のみ元承認済み初回適用を実行、全schema＋flagありは登録待ち・公開経路・配信バイト・保全をREAD ONLYで照合、部分状態/不明/登録済みは停止。旧環境・本番・既存業務データ不変、再DDL禁止。復旧CI/実配備/実機は別判定。
+
+## 2026/11/26 開発者実機完了・総合性能確認
+- #619 main ff6d9c23 Worker45654298650 job139347021218 / Pages45654297277 success。RECOVERY_ABSENT→PREFLIGHT/SCHEMA/DEVELOPER_READY、既存業務不変。本人初回登録・開発者3機能・管理者切替・復帰・最後の管理者保護5/5 OK（[実機結果](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7168953615)）。再登録不要。#616/#618は同一コードの履歴、再統合不要。旧環境/本番不変。
+- 総合性能：旧GAS計測枠はD1呼出で早期returnするため不使用。専用検証の開発者のみ、既存枠で任意の端末内通信時間測定（auth/sessionと固定APIパス、fetch+JSON、最大40件、追加通信・永続化・ID/本文/秘密なし、初回登録除外）。計測値は実機取得前であり性能改善の実証ではない。別テスター後回し、11/28以降の集金/現金、費目・原因別エラー、長期実日数は未確認。正式稼働準備は別承認、旧47 GAS_ONLY維持。

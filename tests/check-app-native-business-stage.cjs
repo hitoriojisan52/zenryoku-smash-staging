@@ -198,6 +198,18 @@ const d=require('../scripts/app-native-business-stage.cjs');
 
  assert.match(assets['live.html'],/id="d1MatchArchiveOpen"/);assert.match(assets['d1-match-archive.js'],/SMD1MatchArchive/);
  assert.match(assets['live.html'],/id="d1DeveloperHeading"[^>]*hidden>開発者メニュー/);
+ assert.match(assets['live.html'],/id="d1PerfOpen"[^>]*hidden disabled/);
+ assert.match(assets['live.js'],/S.actor.developerAvailable===true&&window.SMD1Transport\?\.observePerformance/);
+ {
+  const vm=require('node:vm'),window={},samples=[];let tick=0,calls=0,reject=false;
+  vm.runInNewContext(assets['d1-live-transport.js'],{window,location:new URL('https://zenryoku-smash-app-native-business-stage.example.workers.dev/d1-app/liff/live.html'),performance:{now:()=>tick},AbortSignal,fetch:async()=>{calls++;tick+=12;return Response.json(reject?{ok:false,error:'unauthorized'}:{ok:true,data:{authenticated:true,active:true,admin:true,role:'admin',csrfToken:'fictional-secret',memberId:'M-private',participationAvailable:true}},{status:reject?401:200});}});
+  const transport=window.SMD1Transport;await transport.call('/api/session');assert.equal(samples.length,0);
+  transport.observePerformance(v=>samples.push(JSON.parse(JSON.stringify(v))));await transport.call('/api/session');reject=true;await assert.rejects(()=>transport.call('/api/session'));reject=false;
+  assert.deepEqual(samples,[{path:'auth/session',ms:12,ok:true},{path:'auth/session',ms:12,ok:false}]);
+  transport.observePerformance(null);await transport.call('/api/session');assert.equal(samples.length,2);assert.equal(calls,4);
+  transport.observePerformance(()=>{throw Error('diagnostic only');});await transport.call('/api/session');assert.equal(calls,5);
+  console.log('Native opt-in timing: no extra fetch, no identity or response values, stopped observer and isolated callback: PASS');
+ }
  assert.match(assets['live-access-v2.js'],/roleLocked=[^;]*m.roleProtected===true/);
  assert.match(assets['live-access-v2.js'],/withdraw.disabled=[^;]*m.roleProtected===true/);
  assert.match(assets['d1-archive-review.js'],/developerFeaturesEnabled!==true\|\|actor\?\.developerAvailable===true/);
