@@ -157,4 +157,4 @@
 
 ## 2026/11/26 追加業務UI改善
 - #623 main 1163edd4、Worker45673604015・Pages45673601791成功。ユーザー実機7/7 OK [確認](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7171013387)。
-- [追加確定](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7172910683) #625候補：メニュー、月コピー、収支表示、参加者3状態/閲覧専用、ビジター状態/開発者取消、操作ログ閲覧。共通デザイン延期。CI・実配備・LINE実機未確認。LINE参加者ボタンは現在のメッセージ導線からLIFFリンク返信（直接起動は別対応）。
+- [追加確定](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7172910683) #625候補：メニュー、月コピー、収支表示、参加者3状態/閲覧専用、ビジター状態/開発者取消、操作ログ閲覧。共通デザイン延期。CI・実配備・LINE実機未確認。LINE参加者ボタンはV4専用メニューで直接LIFF起動に変更する候補。既存V1〜3定義と画像を保持し、専用botのみに新3定義を作成、公開経路確認後に役割別個別割当。旧メッセージ経路はLIFFリンク返信互換。実配備未実施。

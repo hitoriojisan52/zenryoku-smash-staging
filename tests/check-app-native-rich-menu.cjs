@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite'),{createHmac}=require('node:crypto');
 (async()=>{
- const m=await import('../d1-staging/app-native/rich-menu.mjs'),{provision,prepareV2,linkV2,prepareV3,linkV3}=require('../scripts/app-native-rich-menu-deploy.cjs');
+ const m=await import('../d1-staging/app-native/rich-menu.mjs'),{provision,prepareV2,linkV2,prepareV3,linkV3,prepareV4,linkV4}=require('../scripts/app-native-rich-menu-deploy.cjs');
  const {handleLineWebhook}=await import('../d1-staging/app-native/line-messaging.mjs');
  const sub='U'+'a'.repeat(32),other='U'+'b'.repeat(32),bot='U'+'c'.repeat(32),token='T'.repeat(60);
  const dbsql=new DatabaseSync(':memory:');
@@ -92,5 +92,19 @@ const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite')
  images.delete(v3.catalog.admin);links.set(sub,prepared.current.manager);const noImage=mutations.length;
  await assert.rejects(()=>m.syncMenu(token,db,sub,fake));assert.equal(mutations.length,noImage);
  assert.equal(records.length,6);assert.equal(defaultMenu,null);
+ images.set(v3.catalog.admin,images.get(prepared.current.manager));
+ const v4Before=mutations.length,v4=await prepareV4(c,proof,m.STAGE_LIFF,v3Rows,fake);
+ assert.equal(records.length,9);assert.equal(mutations.length,v4Before+6);
+ for(const [role,def] of Object.entries(m.directDefinitions())){
+  const prior=role==='admin'?m.adminDefinition():m.menuDefinitions()[role];
+  assert.deepEqual(def.areas.map(a=>a.bounds),prior.areas.map(a=>a.bounds));
+  assert.equal(def.areas.filter(a=>a.action.uri==='https://liff.line.me/'+m.STAGE_LIFF+'?entry=participants').length,1);
+  assert.equal(def.areas.filter(a=>a.action.text==='参加者一覧').length,0);
+ }
+ assert.deepEqual(await linkV4(proof,v4,()=>v3Rows,fake),{created:3,images:3,linked:2,unchanged:0,legacyRetained:true,defaultSet:false});
+ assert.equal(links.get(sub),v4.catalog.direct.admin);assert.equal(links.get(other),v4.catalog.direct.member);
+ assert.equal(await m.syncMenu(token,db,sub,fake),'unchanged');
+ assert.equal(records.length,9);assert.equal(defaultMenu,null);
+ await assert.rejects(()=>prepareV4(c,proof,m.STAGE_LIFF,v3Rows,fake)); 
  console.log('Native rich menu: three exact menus, no default, live role selection, signed follow, unknown assignment no retry PASS');
 })().catch(e=>{console.error(e);process.exitCode=1});
