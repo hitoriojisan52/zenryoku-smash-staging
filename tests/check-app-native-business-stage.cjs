@@ -203,6 +203,8 @@ const d=require('../scripts/app-native-business-stage.cjs');
  const scriptSha=require('node:crypto').createHash('sha256').update(assets['live.js']).digest('hex');
  assert.ok(assets['live.html'].includes('src="live.js?v='+scriptSha+'"'));
  assert.match(assets['live.html'],/<form id="ledgerEditForm" novalidate>/);
+ assert.match(assets['live.html'],/💴 立替精算<\/h2><p class="native-entry-description">/);assert.match(assets['live.html'],/id="ledgerEditTitle">📊 収支を追加<\/h2>/);assert.match(assets['stage-ui.css'],/#reimbursementForm,\.stage-ui #ledgerEditForm\{padding:6px 9px 8px\}/);
+ assert.match(assets['live.js'],/収支の内容を修正してください。/);
  for(const id of ['ledgerEditIncome','ledgerEditExpense','ledgerReimbursementAmount','reimbursementAmount']){
   const tag=[...assets['live.html'].matchAll(/<input\b[^>]*>/g)].find(m=>m[0].includes('id="'+id+'"'))?.[0];
   assert.ok(tag&&tag.includes('placeholder="0"')&&!/\bvalue=/.test(tag),id);
