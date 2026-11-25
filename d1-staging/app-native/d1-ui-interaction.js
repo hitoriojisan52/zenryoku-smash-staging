@@ -6,9 +6,19 @@
  const blocked='[inert],:disabled,[aria-disabled="true"]';
  const errorOrBusy='[data-popup-kind="error"],[data-popup-kind="busy"],[role="alertdialog"],#matchBusyOverlay';
  const inline='.stage-system-message.stage-system-message--error';
+ // Kana fields use the same browser-native validation bubble as required
+ // names. Keep normalization and rules in the existing form validators.
+ const kanaIds=new Set(['registrationKana','stageRegistrationKana','visitorKana','visitorMineEditKana','participantKana','memberAccessEditKanaV1657']);
+ const kanaErrors=new WeakSet();
+ function clearKana(field){
+  if(field&&kanaErrors.has(field)){field.setCustomValidity('');kanaErrors.delete(field);}
+ }
  window.SMD1FormValidation=Object.freeze({show(id,message){
   const field=typeof id==='string'&&document.getElementById(id);
   if(!field||!field.closest('form,dialog[open]')||field.disabled||field.closest('[hidden],[inert]')||typeof message!=='string')return false;
+  if(kanaIds.has(id)&&typeof field.setCustomValidity==='function'&&typeof field.reportValidity==='function'){
+   field.setCustomValidity(message);kanaErrors.add(field);field.reportValidity();return true;
+  }
   const noteId=field.id+'-input-error';
   let note=document.getElementById(noteId);
   if(!note){
@@ -21,6 +31,7 @@
   note.textContent=message;field.focus({preventScroll:true});note.scrollIntoView({block:'nearest'});return true;
  }});
  function clearOnAction(event){
+  if(event.type==='input'||event.type==='change')clearKana(event.target);
   if(!event.isTrusted)return;
   const target=event.target;
   if(!target?.closest||target.closest(errorOrBusy))return;
@@ -38,6 +49,12 @@
    if(!node.closest(errorOrBusy)&&node.textContent&&node.children.length===0)node.textContent='';
   }
  }
+ // Cancel/close and form reset must not retain a custom error when a
+ // different visitor/member record is opened using programmatic values.
+ for(const type of ['close','reset'])document.addEventListener(type,event=>{
+  const target=event.target;
+  for(const id of kanaIds){const field=document.getElementById(id);if(field&&target?.contains(field))clearKana(field);}
+ },true);
  for(const type of ['pointerdown','click','input','change','keydown','cancel'])
   document.addEventListener(type,clearOnAction,true);
 })();
