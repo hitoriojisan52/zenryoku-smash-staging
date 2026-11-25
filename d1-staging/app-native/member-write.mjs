@@ -74,7 +74,7 @@ export async function lookupMemberChange({db,verifiedLineSubject:sub,body}={}){
  const a=parseAudit(await appNativeLookupOperation(db,body.operationId),op,actor,body.targetId);
  return done(a&&a.response.operationId===body.operationId?{status:'committed',result:a.response}:{status:'unknown'});
 }
-export const memberChange=action=>async({db,verifiedLineSubject:sub,body:b,auditHmacKey,now}={})=>{
+export const memberChange=action=>async({db,verifiedLineSubject:sub,body:b,auditHmacKey,now,developerEnabled=false}={})=>{
  exact(b,actions[action]);
  const target=targetFor(action,b),opId=b.operationId,op='member.manage.'+action;
  if(!idOk(target)||!opOk(opId))fail('invalid_input');
@@ -106,6 +106,10 @@ export const memberChange=action=>async({db,verifiedLineSubject:sub,body:b,audit
   const t=await q(db,'SELECT m.*,'+roleSql+' AS role FROM members m WHERE member_id=?',target).first();
   if(!t||t.active!==1||!subOk(t.line_user_id))fail('not_found');
   check("EXISTS(SELECT 1 FROM members m WHERE m.member_id=? AND m.line_user_id=? AND m.active=1 AND "+roleSql+"=?) AND NOT EXISTS(SELECT 1 FROM withdrawal_history WHERE member_id=?)",target,t.line_user_id,t.role,target);
+  if(developerEnabled&&['role','withdraw'].includes(action)){
+   if(await q(db,'SELECT member_id FROM app_developer_accounts WHERE member_id=?',target).first())fail('forbidden');
+   check('NOT EXISTS(SELECT 1 FROM app_developer_accounts WHERE member_id=?)',target);
+  }
   if(action==='edit'){
    if(t.display_name!==b.expectedName||t.name_kana!==b.expectedKana)fail('conflict');
    check('EXISTS(SELECT 1 FROM members WHERE member_id=? AND display_name=? AND name_kana=?)',target,b.expectedName,b.expectedKana);

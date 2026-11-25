@@ -8,6 +8,7 @@ import {readAppNativeScheduleInquiry} from './schedule-inquiry.mjs';
 import {appNativeNowJst} from './schedule-add.mjs';
 import {menuReady,syncMenu} from './rich-menu.mjs';
 import {numberNativeParticipants} from './participation-ledger.mjs';
+import {developerEnabled,handleDeveloperCommand} from './developer-authority.mjs';
 const SUBJECT=/^U[0-9a-f]{32}$/i;
 const ERROR='現在、情報を取得できません。時間をおいて再度お試しください。';
 const DENIED='利用登録済みの会員のみご利用いただけます。';
@@ -142,13 +143,19 @@ export async function handleLineWebhook(req,env,{fetchImpl=fetch,clock=()=>new D
  const used=new Set(),menuUsers=new Set();let token;
  for(const e of data.events){
   if(menuReady(env)&&menuUsers.size<5&&e?.mode==='active'&&e.source?.type==='user'&&SUBJECT.test(e.source.userId||'')&&Number.isSafeInteger(e.timestamp)&&Math.abs(now.getTime()-e.timestamp)<=120000&&(e.type==='follow'||e.type==='message'&&e.message?.type==='text'))menuUsers.add(e.source.userId);
-  if(e?.type!=='message'||e.mode!=='active'||e.source?.type!=='user'||!SUBJECT.test(e.source.userId||'')||e.message?.type!=='text'||!['日程確認','参加者一覧','参加予定'].includes(e.message.text)||e.deliveryContext?.isRedelivery===true||!Number.isSafeInteger(e.timestamp)||Math.abs(now.getTime()-e.timestamp)>120000||!(/^[A-Za-z0-9_-]{20,128}$/.test(e.replyToken||''))||used.has(e.replyToken))continue;
+  if(e?.type!=='message'||e.mode!=='active'||e.source?.type!=='user'||!SUBJECT.test(e.source.userId||'')||e.message?.type!=='text'||e.deliveryContext?.isRedelivery===true||!Number.isSafeInteger(e.timestamp)||Math.abs(now.getTime()-e.timestamp)>120000||!(/^[A-Za-z0-9_-]{20,128}$/.test(e.replyToken||''))||used.has(e.replyToken))continue;
+  const normal=['日程確認','参加者一覧','参加予定'].includes(e.message.text);
+  let dev=null;
+  if(!normal&&developerEnabled(env)){try{dev=await handleDeveloperCommand(env,e,now);}catch{}}
+  if(!normal&&!dev)continue;
+  if(dev?.changed)menuUsers.add(e.source.userId);
   used.add(e.replyToken);
   if(!token){try{token=await issueMessagingToken(env.APP_NATIVE_MESSAGING_CHANNEL_ID,env.APP_NATIVE_MESSAGING_SECRET,fetchImpl);}catch{return response(503);}}
   let text;
   try{
    const sub=e.source.userId;
-   if(e.message.text==='日程確認'){
+   if(dev)text=dev.text;
+   else if(e.message.text==='日程確認'){
     const r=await readAppNativeScheduleInquiry({db:env.APP_NATIVE_BFF_DB,verifiedLineSubject:sub,body:{},now,legacyLineReply:true});text=r.data.text;
    }else text=await readLineParticipants(env.APP_NATIVE_BFF_DB,sub,now);
    if(!validText(text))text=ERROR;

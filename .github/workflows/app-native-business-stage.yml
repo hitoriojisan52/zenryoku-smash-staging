@@ -48,6 +48,8 @@ on:
       - 'd1-staging/app-native/auth-bff.mjs'
       - 'd1-staging/app-native/long-session.mjs'
       - 'd1-staging/app-native/long-session-candidate.sql'
+      - 'd1-staging/app-native/developer-authority.mjs'
+      - 'd1-staging/app-native/developer-candidate.sql'
       - 'd1-staging/app-native/business-stage-worker.mjs'
       - 'd1-staging/app-native/match-engine.mjs'
       - 'd1-staging/app-native/match-native.mjs'
