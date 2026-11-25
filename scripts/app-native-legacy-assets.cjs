@@ -149,8 +149,8 @@ const releaseUiEdits=[
     "function openScheduleMaster_(){\n gateEdit();$('scheduleMonth').value=today().slice(0,7);"
   ],
   [
-    "throw Error('利用権限を確認できません');close('manageDialog');",
-    "throw Error('利用権限を確認できません');"
+    "function openVisitorForm_(){\n if(!D1_STANDARD_PATH)gateEdit();else if(!S.actor?.participationAvailable)throw Error('利用権限を確認できません');close('manageDialog');",
+    "function openVisitorForm_(){\n if(!D1_STANDARD_PATH)gateEdit();else if(!S.actor?.participationAvailable)throw Error('利用権限を確認できません');"
   ],
   [
     "function openMemberAttendance_(){\n close('manageDialog');",
