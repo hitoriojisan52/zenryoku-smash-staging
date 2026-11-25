@@ -61,13 +61,14 @@ window.ledgerTest={
  click(){ $('submitLedgerEdit').click(); }
 };
 `;
- const html='<!doctype html><meta charset="utf-8"><div id="receiptPdfStatus"></div><div id="receiptPreviewPdf"><button id="receiptPdfPrev"></button><span id="receiptPdfPage"></span><button id="receiptPdfNext"></button><div id="receiptPdfCanvas"></div></div><script src="/viewer.js"></script><script src="/run.js"></script>'+form+dialogs+'<script src="/stage-ui.js"></script><script src="/ledger.js"></script>';
+ const html='<!doctype html><meta charset="utf-8"><div id="receiptPdfStatus"></div><div id="receiptPreviewPdf"><button id="receiptPdfPrev"></button><span id="receiptPdfPage"></span><button id="receiptPdfNext"></button><div id="receiptPdfCanvas"></div></div><script src="/viewer.js"></script><script src="/run.js"></script>'+form+dialogs+'<script src="/stage-ui.js"></script><script src="/d1-ui-interaction.js"></script><script src="/ledger.js"></script>';
  const runner='window.testState="loading";fetch("/fixture.pdf").then(r=>r.arrayBuffer()).then(b=>SMReceiptPdf.open(new Uint8Array(b))).then(()=>{window.testState="done";}).catch(()=>{window.testState="failed";});';
  const server=http.createServer((req,res)=>{
   const n=req.url.slice('/d1-app/'.length);
   res.setHeader('content-security-policy',"default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; worker-src 'self'; font-src 'self' blob: data:; img-src 'self' data: blob:");
   if(req.url==='/'){res.setHeader('content-type','text/html');return res.end(html);}
   if(req.url==='/viewer.js'||req.url==='/run.js'){res.setHeader('content-type','text/javascript');return res.end(req.url==='/viewer.js'?viewer:runner);}
+  if(req.url==='/d1-ui-interaction.js'){res.setHeader('content-type','text/javascript');return res.end(generated['d1-ui-interaction.js']);}
   if(req.url==='/stage-ui.js'){res.setHeader('content-type','text/javascript');return res.end(generated['stage-ui.js']);}
   if(req.url==='/ledger.js'){res.setHeader('content-type','text/javascript');return res.end(ledgerRunner);}
   if(req.url==='/fixture.pdf'){res.setHeader('content-type','application/pdf');return res.end(fixture());}
@@ -117,6 +118,9 @@ window.ledgerTest={
   const fresh=await evalInPage('ledgerTest.inspect()');assert.equal(fresh.income,'');assert.equal(fresh.expense,'');assert.equal(fresh.zero,'');
   await evalInPage('document.getElementById("ledgerEditLabel").value="";ledgerTest.click()');
   const missing=await evalInPage('ledgerTest.inspect()');assert.equal(missing.error,false);assert.equal(missing.writes.length,2);
+  await evalInPage('SMStageUX.showError(Object.assign(Error("架空入力不備"),{formField:"ledgerEditLabel"}))');
+  assert.equal(await evalInPage('document.getElementById("ledgerEditLabel-input-error").textContent'),'架空入力不備');
+  assert.equal(await evalInPage('document.getElementById("stageErrorDialog").open'),false);
   assert.equal(await evalInPage('document.activeElement.id'),'ledgerEditLabel');
   assert.ok(await evalInPage('document.getElementById("ledgerEditLabel").validity.valueMissing'));
   await evalInPage('document.getElementById("ledgerEditLabel").value="架空追加";ledgerTest.click()');
