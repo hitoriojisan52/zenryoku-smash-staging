@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite'),{createHmac}=require('node:crypto');
 (async()=>{
- const {handleLineWebhook,readLineParticipants,LINE_WEBHOOK_PATH}=await import('../d1-staging/app-native/line-messaging.mjs');
+ const {handleLineWebhook,readLineParticipants,LINE_WEBHOOK_PATH,sendVisitorNotification}=await import('../d1-staging/app-native/line-messaging.mjs');
  const {handleBusinessStage}=await import('../d1-staging/app-native/business-stage-worker.mjs');
  const sql=new DatabaseSync(':memory:');
  sql.exec("CREATE TABLE members(member_id TEXT,line_user_id TEXT,active INT,display_name TEXT,name_kana TEXT); CREATE TABLE practices(practice_id TEXT,practice_date TEXT,place TEXT,start_time TEXT,end_time TEXT,hours INT,enabled INT,remark TEXT,version INT); CREATE TABLE attendances(practice_id TEXT,participant_id TEXT,display_name TEXT,name_kana TEXT,category TEXT,attending INT,remark TEXT);");
@@ -31,6 +31,21 @@ const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite')
  sql.exec('UPDATE members SET active=0');await assert.rejects(()=>readLineParticipants(db,sub,now),/forbidden/);
  assert.equal((await run([event('参加者一覧')])).status,200);assert.match(sent.at(-1).messages[0].text,/利用登録済み/);
  let attempt=0;assert.equal((await handleLineWebhook(signed([event()]),env,{clock:()=>now,fetchImpl:async(u,o)=>{if(u.endsWith('/oauth2/v3/token'))return fetchImpl(u,o);attempt++;throw Error('unknown');}})).status,200);assert.equal(attempt,1);
+ // Actual recipient selection is read-only and based on current roles.
+ sql.exec('ALTER TABLE members ADD COLUMN is_admin INT DEFAULT 0; UPDATE members SET active=1;');
+ const admin1='U'+'d'.repeat(32),admin2='U'+'e'.repeat(32),inactive='U'+'f'.repeat(32);
+ sql.prepare('INSERT INTO members VALUES(?,?,1,?,?,1)').run('M2',admin1,'架空管理一','カクウ');
+ sql.prepare('INSERT INTO members VALUES(?,?,1,?,?,1)').run('M3',admin2,'架空管理二','カクウ');
+ sql.prepare('INSERT INTO members VALUES(?,?,0,?,?,1)').run('M4',inactive,'架空退会','カクウ');
+ const pushes=[];const noticeFetch=async(u,o)=>{if(u.endsWith('/oauth2/v3/token'))return fetchImpl(u,o);assert.equal(o.method,'POST');assert.equal(o.redirect,'manual');assert.match(o.headers['X-Line-Retry-Key'],/^[a-f0-9-]{36}$/i);pushes.push({url:u,body:JSON.parse(o.body)});return Response.json({});};
+ const notice={kind:'request',ownerMemberId:'M1',date:'2026-11-25',place:'架空体育館',name:'架空ビジター',kana:'',memo:'経験あり',status:'pending',contactNote:''};
+ assert.equal(await sendVisitorNotification(env,notice,{fetchImpl:noticeFetch}),'accepted');
+ assert.match(pushes[0].url,/multicast$/);assert.deepEqual(pushes[0].body.to,[admin1,admin2]);assert.doesNotMatch(pushes[0].body.messages[0].text,/M1|氏名カナ/);
+ assert.equal(await sendVisitorNotification(env,{...notice,kind:'decision',status:'approved',contactNote:'当日は受付へ'},{fetchImpl:noticeFetch}),'accepted');
+ assert.match(pushes[1].url,/push$/);assert.equal(pushes[1].body.to,sub);assert.match(pushes[1].body.messages[0].text,/連絡事項：当日は受付へ/);
+ assert.equal(await sendVisitorNotification({...env,ZS_APP_STAGE_MESSAGING_ENABLED:'false'},notice,{fetchImpl:noticeFetch}),'unconfirmed');assert.equal(pushes.length,2);
+ sql.exec("UPDATE members SET active=0 WHERE member_id='M1'");assert.equal(await sendVisitorNotification(env,notice,{fetchImpl:noticeFetch}),'unconfirmed');assert.equal(pushes.length,2);
+ console.log('Visitor notification current admin/owner only, inactive exclusion and bounded LINE acceptance PASS');
  const origin='https://zenryoku-smash-app-native-business-stage.example.workers.dev';
  const stage={...env,APP_NATIVE_BFF_ORIGIN:origin,APP_NATIVE_BFF_ENABLED:'true',APP_NATIVE_BUSINESS_ENABLED:'false',ZS_APP_STAGE_AUTH_ONLY:'true',APP_NATIVE_BFF_DB:{prepare(){return {bind(){return {first:async()=>({marker:'ZS_APP_NATIVE_BUSINESS_STAGE_20261124'})}}}}}};
  assert.equal((await handleBusinessStage(new Request(origin+LINE_WEBHOOK_PATH,{method:'POST',body:'{}'}),stage,options)).status,404);
