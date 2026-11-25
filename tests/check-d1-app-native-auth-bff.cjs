@@ -1220,14 +1220,15 @@ const {DatabaseSync}=require('node:sqlite');
  // decision is effective at midnight even if the admin re-answers before
  // the delayed Cron. Neither row nor ledger is changed by the audit.
  const adminMaybe={...undecidedInput,operationId:'OP-SYN-ADMIN-MAYBE1'};
+ const secondManaged=await mData('participant/change',ah,{...editMaybe,operationId:'OP-SYN-MAYBE-MANAGED2',expectedVersion:2});assert.equal(secondManaged.attendanceStatus,'undecided');
  await submitAttendance({...adminCtx,body:adminMaybe});
  const autoArgs={db,auditHmacKey:ctx.auditHmacKey};
  assert.equal((await runAttendanceAutoAbsent({...autoArgs,now:new Date(beforeMidnight.getTime()-1)})).checked,0);
  const adminLate={...adminMaybe,operationId:'OP-SYN-ADMIN-MAYBE2',attendanceStatus:'attend',attending:true,expectedVersion:0};
  await submitAttendance({...adminCtx,now:new Date(beforeMidnight.getTime()+1000),body:adminLate});
  const beforeAuto=JSON.stringify(sql.prepare('SELECT * FROM attendances ORDER BY practice_id,participant_id').all());
- const auto=await runAttendanceAutoAbsent({...autoArgs,now:new Date(beforeMidnight.getTime()+2000)});assert.deepEqual(auto,{checked:1,committed:1,unknown:0});
- const arAuto=sql.prepare("SELECT * FROM operation_audit WHERE operation='attendance.auto_absent'").all();assert.equal(arAuto.length,1);assert.equal(arAuto[0].actor_member_id,null);assert.equal(JSON.parse(arAuto[0].result_json).sourceOperationId,adminMaybe.operationId);assert.equal(JSON.parse(arAuto[0].result_json).response.effectiveAt,beforeMidnight.toISOString());
+ const auto=await runAttendanceAutoAbsent({...autoArgs,now:new Date(beforeMidnight.getTime()+2000)});assert.deepEqual(auto,{checked:2,committed:2,unknown:0});
+ const arAuto=sql.prepare("SELECT * FROM operation_audit WHERE operation='attendance.auto_absent'").all();assert.equal(arAuto.length,2);assert.ok(arAuto.every(x=>x.actor_member_id===null&&JSON.parse(x.result_json).response.effectiveAt===beforeMidnight.toISOString()));assert.ok(arAuto.some(x=>JSON.parse(x.result_json).sourceOperationId===adminMaybe.operationId));assert.ok(arAuto.some(x=>JSON.parse(x.result_json).sourceOperationId==='OP-SYN-MAYBE-MANAGED2'&&JSON.parse(x.result_json).response.participantId===rejoined.memberId));
  const {attendanceAutoWitnessSql}=require('../scripts/app-native-business-stage.cjs');assert.equal(sql.prepare(attendanceAutoWitnessSql()).get().n,0);
  sql.exec('SAVEPOINT fake_absence');sql.prepare("INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,'attendance.auto_absent',NULL,?,?,?)").run('ABS-'+'f'.repeat(64),arAuto[0].timestamp_raw,arAuto[0].target_id,arAuto[0].result_json);assert.ok(sql.prepare(attendanceAutoWitnessSql()).get().n>0);sql.exec('ROLLBACK TO fake_absence; RELEASE fake_absence');
  assert.deepEqual(await runAttendanceAutoAbsent({...autoArgs,now:new Date(beforeMidnight.getTime()+3000)}),{checked:0,committed:0,unknown:0});
