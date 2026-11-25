@@ -46,11 +46,13 @@ for(const id of ['refresh','stageRegistrationRefresh','memberAccessRefresh','vis
 for(const id of ['closeManage','stageRegistrationClose','memberAccessClose','cashClose','participantClose','scheduleClose','closeLedger','receiptPreviewClose','d1ArchiveClose','d1ReceiptReviewClose','d1MatchArchiveClose'])assert.equal(l[id],'✕ 閉じる',id);
 for(const id of ['stageErrorOkay','closeModal'])assert.equal(l[id],'閉じる',id);
 assert.equal(l.saveCategory,'変更する');assert.equal(l.cashReset,'枚数をリセット');assert.equal(l.scheduleAdd,'＋ 日程追加');assert.equal(l.newLedgerRow,'＋');
-assert.equal(m.finishMatch,'進行終了');assert.equal(m.regenerateMatch,'再生成');assert.equal(m.deleteMatch,'対戦表削除');assert.equal(m.undoMatch,'前に戻る');
+assert.equal(m.finishMatch,'🛑 進行終了');assert.equal(m.regenerateMatch,'🔄 再生成');assert.equal(m.deleteMatch,'対戦表削除');assert.equal(m.undoMatch,'↩️ 前に戻る');assert.equal(l.matchManage,'🏸 対戦表操作');
 assert.equal(m.matchClose,'✕ 閉じる');assert.equal(labels('match-view.html').matchClose,'✕ 閉じる');assert.match(assets['match-view.html'],/data-match-mode="view"/);assert.doesNotMatch(assets['match.html'],/<a[^>]*>戻る<\/a>/);assert.match(assets['match.html'],/id="accessQrButton"[\s\S]*?id="matchClose"/);assert.equal(m.refreshMatch,'🔄 更新');assert.equal(m.accessShareClose,'✕ 閉じる');assert.equal(reg.registrationClose,'✕ 閉じる');assert.equal(att.attendanceClose,'✕ 閉じる');
 assert.equal(reg.registrationErrorClose,'閉じる');assert.equal(guest.guestErrorClose,'閉じる');
 assert.equal(guest.guestRefresh,'🔄 更新');assert.equal(att.attendanceReload,'🔄 更新');
-assert.doesNotMatch(assets['match.js'],/main\.textContent='(?:📋|🏸|⏭)/u);
+assert.match(assets['match.js'],/main\.textContent='📋 対戦表作成'/u);assert.doesNotMatch(assets['match.js'],/main\.textContent='(?:🏸|⏭)/u);
+assert.match(assets['live.html'],/id="cashStatus"[\s\S]*?id="cashDisabledReason"[\s\S]*?<div class="cash-summary">/);
+assert.match(assets['match.html'],/id="matchHeader"[\s\S]*?id="matchCourtWarning"[\s\S]*?id="matchBody"/);
 for(const name of ['live.html','registration.html','guest.html','match.html','attendance.html'])assert.match(assets[name],/<script src="d1-ui-interaction.js"><\/script>/);
 {
  const events={},make=(text,excluded=false)=>({textContent:text,hidden:false,children:[],closest:s=>excluded&&s.includes('alertdialog')?{}:null});

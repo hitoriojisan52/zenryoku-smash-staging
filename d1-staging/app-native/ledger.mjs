@@ -45,7 +45,8 @@ export async function readLedger({db,verifiedLineSubject:sub,body:b,now}={}){
  const rows=annotated(parseSnapshot(a[0]?.payload),today,m.is_admin===1),maxMonth=rows.reduce((v,x)=>x.date.slice(0,7)>v?x.date.slice(0,7):v,today.slice(0,7));
  if(b.month>maxMonth)fail('invalid_input');
  const carried=rows.filter(x=>x.date<b.month+'-01').at(-1)?.balance??0,within=rows.filter(x=>x.date.slice(0,7)===b.month);
- return done({month:b.month,carried,rows:within,maxMonth,closingBalance:within.at(-1)?.balance??carried,deletedPracticeIds:[],role:m.is_admin===1?'admin':'duty'});
+ const availableMonths=[...new Set(rows.filter(x=>x.kind!=='opening').map(x=>x.date.slice(0,7)))].sort();
+ return done({month:b.month,carried,rows:within,maxMonth,availableMonths,closingBalance:within.at(-1)?.balance??carried,deletedPracticeIds:[],role:m.is_admin===1?'admin':'duty'});
 }
 function cleanText(x,max,normalize=false){if(typeof x!=='string')fail('invalid_input','LEDGER_LABEL');x=normalize?x.normalize('NFKC').replace(/[\s\u00a0\u3000]+/g,''):x.trim();if(!x||x.length>max||/[\u0000-\u001f]/.test(x))fail('invalid_input','LEDGER_LABEL');return x;}
 function fields(b,today){

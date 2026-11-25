@@ -146,7 +146,7 @@ const releaseUiEdits=[
   ],
   [
     "function openScheduleMaster_(){\n gateEdit();close('manageDialog');",
-    "function openScheduleMaster_(){\n gateEdit();$('scheduleMonth').value=today().slice(0,7);"
+    "function openScheduleMaster_(){\n gateEdit();setNativeMonth_('scheduleMonth',today().slice(0,7));"
   ],
   [
     "function openVisitorForm_(){\n if(!D1_STANDARD_PATH)gateEdit();else if(!S.actor?.participationAvailable)throw Error('利用権限を確認できません');close('manageDialog');",
@@ -162,7 +162,7 @@ const releaseUiEdits=[
   ],
   [
     "const d=await call('/api/schedule/list');",
-    "const month=$('scheduleMonth').value;const d=await call('/api/schedule/list',{month});"
+    "const month=$('scheduleMonth').value;lockNativeMonths_('scheduleMonth','schedulePrevMonth','scheduleNextMonth');const d=await call('/api/schedule/list',{month});"
   ],
   [
     "!scheduleDateValid_(r.date)||!Number.isSafeInteger(r.version)||typeof r.enabled!=='boolean'",
@@ -178,11 +178,11 @@ const releaseUiEdits=[
   ],
   [
     "close('scheduleEditDialog');SC.editing=null;\n  await loadScheduleMaster_();",
-    "close('scheduleEditDialog');SC.editing=null;$('scheduleMonth').value=data.date.slice(0,7);\n  await loadScheduleMaster_();"
+    "close('scheduleEditDialog');SC.editing=null;setNativeMonth_('scheduleMonth',data.date.slice(0,7));\n  await loadScheduleMaster_();"
   ],
   [
     "$('manageSchedules').addEventListener('click',openScheduleMaster_);",
-    "$('manageSchedules').addEventListener('click',openScheduleMaster_);\n function refreshScheduleMonth_(){const m=$('scheduleMonth');if(!/^\\d{4}-(0[1-9]|1[0-2])$/.test(m.value)){m.value=today().slice(0,7);}return readScreen_('scheduleDialog','練習日程を読み込んでいます…',isCurrent=>loadScheduleMaster_(isCurrent),undefined,true);}\n function stepScheduleMonth_(step){const m=$('scheduleMonth'),d=new Date(m.value+'-01T00:00:00Z');if(!Number.isFinite(d.getTime()))return;d.setUTCMonth(d.getUTCMonth()+step);m.value=d.toISOString().slice(0,7);refreshScheduleMonth_();}\n $('scheduleMonth').addEventListener('change',refreshScheduleMonth_);\n $('schedulePrevMonth').addEventListener('click',()=>stepScheduleMonth_(-1));\n $('scheduleNextMonth').addEventListener('click',()=>stepScheduleMonth_(1));"
+    "$('manageSchedules').addEventListener('click',openScheduleMaster_);\n function refreshScheduleMonth_(){return readScreen_('scheduleDialog','練習日程を読み込んでいます…',isCurrent=>loadScheduleMaster_(isCurrent),undefined,true);}\n function stepScheduleMonth_(step){if(moveNativeMonth_('scheduleMonth',step))refreshScheduleMonth_();}\n $('scheduleMonth').addEventListener('change',refreshScheduleMonth_);\n $('schedulePrevMonth').addEventListener('click',()=>stepScheduleMonth_(-1));\n $('scheduleNextMonth').addEventListener('click',()=>stepScheduleMonth_(1));"
   ],
   [
     "$('attendanceAttending').value=response?.attending===false?'absent':'attend';",
@@ -203,6 +203,34 @@ const releaseUiEdits=[
   [
     "$('manageBtn').disabled=false;$('closeManage').disabled=false;",
     "$('manageBtn').disabled=false;$('closeManage').disabled=false;\n if(location.hash==='#manage'){history.replaceState(null,'',location.pathname);dialog('manageDialog');}"
+  ],
+  [
+    "function ledgerLoadingRow_(month){",
+    "// Month controls use the authenticated snapshot's actual populated months.\nfunction setNativeMonth_(id,month){const s=$(id);if(!Array.from(s.options).some(o=>o.value===month))s.add(new Option(month,month));s.value=month;}\nfunction lockNativeMonths_(id,prev,next){$(id).disabled=$(prev).disabled=$(next).disabled=true;}\nfunction renderNativeMonths_(id,prev,next,months,selected){\n if(!Array.isArray(months)||months.some(m=>typeof m!=='string'||!/^\\d{4}-(0[1-9]|1[0-2])$/.test(m))||new Set(months).size!==months.length)throw Error('対象月の取得結果を確認できません');\n const ordered=months.slice().sort(),s=$(id);\n s.replaceChildren(...[...new Set([...ordered,selected])].sort().map(m=>{const o=new Option(m.replace('-','年')+'月'+(ordered.includes(m)?'':'（明細なし）'),m);o.dataset.populated=ordered.includes(m)?'1':'0';return o;}));\n s.value=selected;s.disabled=false;$(prev).disabled=!ordered.some(m=>m<selected);$(next).disabled=!ordered.some(m=>m>selected);\n}\nfunction moveNativeMonth_(id,step){\n const s=$(id);if(s.disabled)return false;const populated=Array.from(s.options).filter(o=>o.dataset.populated==='1').map(o=>o.value);\n const target=step<0?populated.filter(m=>m<s.value).at(-1):populated.find(m=>m>s.value);\n if(!target)return false;s.value=target;return true;\n}\nfunction ledgerLoadingRow_(month){"
+  ],
+  [
+    "$('prevMonth').disabled=true;$('nextMonth').disabled=true;",
+    "lockNativeMonths_('ledgerMonth','prevMonth','nextMonth');"
+  ],
+  [
+    "   $('prevMonth').disabled=false;\n   $('newLedgerRow').disabled=false;",
+    "   $('newLedgerRow').disabled=false;"
+  ],
+  [
+    "$('ledgerMonth').value=today().slice(0,7);",
+    "setNativeMonth_('ledgerMonth',today().slice(0,7));"
+  ],
+  [
+    "$('nextMonth').disabled=month>=(ledger.maxMonth||today().slice(0,7));",
+    "renderNativeMonths_('ledgerMonth','prevMonth','nextMonth',ledger.availableMonths,month);"
+  ],
+  [
+    " const [year,month]=$('ledgerMonth').value.split('-').map(Number);\n const dt=new Date(Date.UTC(year,month-1+amount,1)),next=dt.toISOString().slice(0,7);\n if(next>(S.ledger?.maxMonth||today().slice(0,7)))return;\n $('ledgerMonth').value=next;readLedgerScreen_(true);",
+    " if(moveNativeMonth_('ledgerMonth',amount))readLedgerScreen_(true);"
+  ],
+  [
+    " SC.rows=d.schedules.slice().sort((a,b)=>a.date.localeCompare(b.date)||a.startTime.localeCompare(b.startTime));",
+    " SC.rows=d.schedules.slice().sort((a,b)=>a.date.localeCompare(b.date)||a.startTime.localeCompare(b.startTime));\n renderNativeMonths_('scheduleMonth','schedulePrevMonth','scheduleNextMonth',d.availableMonths,month);"
   ]
 ];
 function legacyAssets(root){
@@ -342,7 +370,7 @@ function legacyAssets(root){
   managePeople:'👥',visitorRegisterMenu:'📝',matchManage:'🏸',manageSchedules:'📅',visitorAdminMenu:'👤',
   manageAccess:'🔐',manageAttendance:'📨',stageRegistrationOpen:'📝',memberMatchStart:'🏸',
   memberAttendanceStart:'📨',visitorMemberStart:'📝',receiptBtn:'🧾',homeReceiptView:'📄',
-  ledgerViewReceipt:'📄',accessQrButton:'📱',d1ArchiveOpen:'📋',d1ReceiptReviewOpen:'📋',d1MatchArchiveOpen:'📋'
+  ledgerViewReceipt:'📄',accessQrButton:'📱',undoMatch:'↩️',finishMatch:'🛑',regenerateMatch:'🔄',d1ArchiveOpen:'📋',d1ReceiptReviewOpen:'📋',d1MatchArchiveOpen:'📋'
  };
  const closeIds=new Set(['closeManage','stageRegistrationClose','stageRolePreviewClose','memberAccessClose','cashClose','visitorAdminClose','participantClose','scheduleClose','closeLedger','receiptPreviewClose','d1ArchiveClose','d1ReceiptReviewClose','d1MatchArchiveClose','accessShareClose','registrationClose','attendanceClose','matchClose']);
  const cleanLabel=s=>s.trim().replace(/^(?:[\p{Extended_Pictographic}\uFE0F\u200D]+|[✕×])\s*/u,'').replace(/^＋\s+(?=\S)/u,'');
@@ -365,19 +393,23 @@ function legacyAssets(root){
  replaceAsset('match.js',"const safeState=()=>Boolean(S.view?.session);\ninit();","const safeState=()=>Boolean(S.view?.session);\n$('matchClose').addEventListener('click',()=>{if(S.busy||SMMatchConfirm.isOpen())return;if(!nativeReadOnly()){location.href='/d1-app/liff/live.html#manage';return;}try{if(window.liff?.isInClient?.()){window.liff.closeWindow();return;}}catch{}try{window.close();}catch{} $('matchBody').replaceChildren();$('matchControls').hidden=true;$('matchPractice').disabled=true;$('refreshMatch').disabled=true;$('accessQrHeader').hidden=true;$('accessShare').hidden=true;S.practiceId='';$('matchHeader').textContent='画面を閉じました。LINEのリッチメニューから開き直してください。';});\ninit();");
  assets['match.css']+='\n.native-match-header-actions{display:flex;align-items:center;gap:5px;flex:none}.native-match-header-actions button{white-space:nowrap}.match-app-titlebar{flex-wrap:wrap}.match-app-titlebar h1{flex:1 1 auto}.stage-ui[data-match-mode="view"] #matchControls{display:none!important}';
  // Match main-action labels are dynamically assigned, unlike most buttons.
- for(const [from,to] of [['📋 対戦表作成','対戦表作成'],['🏸 試合開始','試合開始'],['⏭️ 次の試合へ','次の試合へ']])
+ for(const [from,to] of [['🏸 試合開始','試合開始'],['⏭️ 次の試合へ','次の試合へ']])
   replaceAsset('match.js',"main.textContent='"+from+"'","main.textContent='"+to+"'");
  replaceAsset('match.js',"rounds.forEach((r,i)=>body.append(renderRound(r,i===0)))","rounds.forEach(r=>body.append(renderRound(r,r.state==='running')))");
  replaceAsset('match.js',"if(!d.enabledCourts.length||d.enabledCourts.length>4", "if(!d.enabledCourts.length)throw Object.assign(Error('使用するコートを1つ以上選択してください。'),{code:'MATCH_COURTS_REQUIRED'});\n if(d.enabledCourts.length>4");
  replaceAsset('match.js',"if(safeState()){await change('courts',{enabledCourts});","if(!enabledCourts.length)throw Object.assign(Error('使用するコートを1つ以上選択してください。'),{code:'MATCH_COURTS_REQUIRED'});if(safeState()){await change('courts',{enabledCourts});");
- replaceAsset('match.js',"const finished=s?.sessionState==='finished',cfg=settings(),main=$('mainMatchAction');","const finished=s?.sessionState==='finished',cfg=settings(),main=$('mainMatchAction');\n const available=(v.participants||[]).filter(p=>!cfg.excludedIds.includes(p.participationId)).length,maxCourts=Math.min(4,Math.floor(available/4));\n if(!s&&(cfg.enabledCourts.some(n=>n>maxCourts)||(!cfg.enabledCourts.length&&maxCourts>0))){cfg.enabledCourts=cfg.enabledCourts.filter(n=>n<=maxCourts);if(!cfg.enabledCourts.length&&maxCourts>0)cfg.enabledCourts=Array.from({length:Math.min(maxCourts,3)},(_,i)=>i+1);const warning=$('matchCourtWarning');warning.textContent='参加可能人数に合わせて使用コート数を変更しました。';warning.hidden=false;clearTimeout(S.courtWarningTimer);S.courtWarningTimer=setTimeout(()=>warning.hidden=true,4000);}");
- replaceAsset('match.js',"main.disabled=(v.participants||[]).length<4;","main.disabled=maxCourts<1||!cfg.enabledCourts.length;");
- replaceAsset('match.js',"box.checked=cfg.enabledCourts.includes(n);box.disabled=finished;","box.checked=n<=maxCourts&&cfg.enabledCourts.includes(n);box.disabled=finished||n>maxCourts;");
- replaceAsset('match.html','<p id="matchInlineError"','<p id="matchCourtWarning" class="stage-system-message stage-system-message--warning" role="status" aria-live="polite" hidden></p><p id="matchInlineError"');
+ replaceAsset('match.js',"const finished=s?.sessionState==='finished',cfg=settings(),main=$('mainMatchAction');","const finished=s?.sessionState==='finished',cfg=settings(),main=$('mainMatchAction');\n const maxCourts=maxNativeCourts_(cfg),displayCourts=s?cfg.enabledCourts:adjustedNativeCourts_(cfg,maxCourts);");
+ replaceAsset('match.js',"function validateDraft(d){","function maxNativeCourts_(cfg){return Math.min(4,Math.floor((S.view?.participants||[]).filter(p=>!cfg.excludedIds.includes(p.participationId)).length/4));}\nfunction adjustedNativeCourts_(cfg,max){const selected=cfg.enabledCourts.filter(n=>n<=max);return selected.length||!cfg.enabledCourts.length||!max?selected:[1];}\nfunction showNativeCourtAdjustment_(){const warning=$('matchCourtWarning');warning.textContent='参加可能人数に合わせて使用コート数を変更しました。';warning.hidden=false;clearTimeout(S.courtWarningTimer);S.courtWarningTimer=setTimeout(()=>warning.hidden=true,5000);}\nfunction validateDraft(d){");
+ replaceAsset('match.js',"const cfg=clone(draft());validateDraft(cfg);","const cfg=clone(draft()),max=maxNativeCourts_(cfg),adjusted=adjustedNativeCourts_(cfg,max),changed=JSON.stringify(adjusted)!==JSON.stringify(cfg.enabledCourts);cfg.enabledCourts=adjusted;validateDraft(cfg);\n  if(changed)showNativeCourtAdjustment_();");
+ replaceAsset('match.js',"render();notice('対戦表を作成しました');","render();if(changed)showNativeCourtAdjustment_();notice('対戦表を作成しました');");
+ replaceAsset('match.js',"const count=(v.participants||[]).length;","const count=editable?(v.participants||[]).filter(p=>!draft().excludedIds.includes(p.participationId)).length:(v.participants||[]).length;");
+ replaceAsset('match.js',"main.disabled=(v.participants||[]).length<4;","main.disabled=maxCourts<1||!displayCourts.length;");
+ replaceAsset('match.js',"box.checked=cfg.enabledCourts.includes(n);box.disabled=finished;","box.checked=displayCourts.includes(n);box.disabled=finished||n>maxCourts;");
+ replaceAsset('match.html','<div id="matchBody"','<p id="matchCourtWarning" class="stage-system-message stage-system-message--warning" role="status" aria-live="polite" hidden></p><div id="matchBody"');
  // Keep the calling management modal below child screens so native close and Escape return there.
  replaceAsset('visitor-approval.js',"   $('manageDialog').close();","   // Keep management menu open behind visitor administration.");
  replaceAsset('live-access-v2.js',"   const parent=$('manageDialog');if(parent?.open)parent.close();","   // Keep management menu open behind member administration.");
- replaceAsset('live.html','<div class="schedule-list-toolbar">','<div class="ledger-controls"><label for="scheduleMonth">対象月</label><input id="scheduleMonth" type="month"><button id="schedulePrevMonth" class="btn-outline" type="button">前月</button><button id="scheduleNextMonth" class="btn-outline" type="button">翌月</button></div><div class="schedule-list-toolbar">');
+ replaceAsset('live.html','<div class="schedule-list-toolbar">','<div class="ledger-controls"><label for="scheduleMonth">対象月</label><select id="scheduleMonth" disabled></select><button id="schedulePrevMonth" class="btn-outline" type="button">前月</button><button id="scheduleNextMonth" class="btn-outline" type="button">翌月</button></div><div class="schedule-list-toolbar">');
  replaceAsset('live.html','<select id="attendanceAttending" class="dialog-select"><option value="attend">参加</option><option value="absent">欠席</option></select>','<select id="attendanceAttending" class="dialog-select"><option value="attend">参加</option><option value="undecided">未定</option><option value="absent">欠席</option></select>');
  // Dynamic screen-level close buttons in dialog-close.js already use ✕.
  // Dynamic refresh labels (member/guest) already use 🔄 outside loading.
@@ -480,9 +512,11 @@ function legacyAssets(root){
  assets['visitor.html']='<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>全力☆スマッシュ ビジター申請</title><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="stage-ui.css"><link rel="stylesheet" href="registration.css"><link rel="stylesheet" href="d1-visitor.css"></head><body class="stage-ui visitor-page" data-liff-id=""><main id="visitorDialog" class="visitor-shell"><header class="visitor-page-header"><h1>👤 ビジター申請</h1><button id="visitorClose" type="button" class="btn-outline">✕ 閉じる</button></header><p id="visitorPageStatus" class="stage-system-message stage-system-message--processing" role="status" aria-live="polite">申請状況を読み込んでいます…</p><p id="stageInlineError" class="stage-system-message stage-system-message--error" role="alert" hidden></p><section id="visitorContent" hidden>'+visitorContent+'</section><p id="visitorClosed" hidden>画面を閉じました。LINEから開き直してください。</p></main>'+visitorDialogs+'<script src="https://static.line-scdn.net/liff/edge/2/sdk.js" async></script>'+scriptTags+'</body></html>';
  assets['d1-visitor.css']=fs.readFileSync(path.join(root,'d1-staging/app-native/d1-visitor.css'),'utf8');
  // Approved native-only management presentation refinements.
+ assets['live.html']=assets['live.html'].replace(/(<button\b[^>]*\bid="matchManage"[^>]*>)🏸 対戦表<\/button>/,'$1🏸 対戦表操作</button>');
+ replaceAsset('live.html','<input id="ledgerMonth" type="month">','<select id="ledgerMonth" disabled></select>');
  replaceAsset('live.html','📊 収支表</button>','📊 全体収支管理表</button>');
  replaceAsset('live.html','<h2>📊 全体収支管理表</h2>','<h2>📊 全体収支管理表</h2><p class="registration-description">収支の確定は、古い日付から順に行ってください。</p>');
- replaceAsset('live.html','<div class="cash-actions">','<p id="cashDisabledReason" class="stage-system-message stage-system-message--warning" role="status" aria-live="polite" hidden></p><div class="cash-actions">');
+ replaceAsset('live.html','<div class="cash-summary">','<p id="cashDisabledReason" class="stage-system-message stage-system-message--warning" role="status" aria-live="polite" hidden></p><div class="cash-summary">');
  const cashButton=/<button\b[^>]*\bid="cashCounter"[^>]*>[^<]*<\/button>/;
  const cashTile=assets['live.html'].match(cashButton)?.[0];if(!cashTile)throw Error('cash menu tile missing');
  assets['live.html']=assets['live.html'].replace(cashTile,'').replace(/(<button\b[^>]*\bid="matchManage"[^>]*>)/,cashTile+'$1');

@@ -23,6 +23,7 @@ WHERE practice_date >= ?
   AND EXISTS (SELECT 1 FROM members WHERE line_user_id = ? AND active = 1)
 ORDER BY practice_date ASC, start_time ASC, practice_id ASC`;
 const ADMIN_MEMBER_SQL = MEMBER_SQL + ' AND is_admin = 1';
+const MONTHS_SQL="SELECT DISTINCT substr(practice_date,1,7) AS month FROM practices WHERE EXISTS(SELECT 1 FROM members WHERE line_user_id=? AND active=1 AND is_admin=1) ORDER BY month";
 const MONTH_SQL = SCHEDULE_SQL.replace('practice_date >= ?', 'practice_date >= ? AND practice_date < ?').replace('active = 1)', 'active = 1 AND is_admin = 1)');
 const lineSub = value => typeof value === 'string' && /^U[0-9a-f]{32}$/i.test(value);
 const dateOk = value => {
@@ -88,7 +89,14 @@ export async function readAppNativeScheduleList({db, verifiedLineSubject, now = 
       deny('schedule_read_forbidden');
     // Recheck current membership in the SELECT itself: a revocation between
     // the initial member read and schedule query must not disclose rows.
-    const result = await db.prepare(monthly?MONTH_SQL:SCHEDULE_SQL).bind(...(monthly?[lower,upper,verifiedLineSubject]:[today,verifiedLineSubject])).all();
+    let result,availableMonths;
+    if(monthly){
+      // Same D1 snapshot and authenticated BFF session fence for rows and months.
+      const both=await db.batch([db.prepare(MONTH_SQL).bind(lower,upper,verifiedLineSubject),db.prepare(MONTHS_SQL).bind(verifiedLineSubject)]);
+      if(!Array.isArray(both)||both.length!==2||both[1]?.success!==true||!Array.isArray(both[1].results))deny('schedule_read_unavailable');
+      result=both[0];availableMonths=both[1].results.map(x=>x.month);
+      if(availableMonths.some(m=>typeof m!=='string'||!dateOk(m+'-01'))||new Set(availableMonths).size!==availableMonths.length)deny('schedule_read_data_invalid');
+    }else result=await db.prepare(SCHEDULE_SQL).bind(today,verifiedLineSubject).all();
     if (!result || result.success !== true || !Array.isArray(result.results))
       deny('schedule_read_unavailable');
     const ids = new Set(), dates = new Set();
@@ -102,7 +110,7 @@ export async function readAppNativeScheduleList({db, verifiedLineSubject, now = 
     schedules.sort((a, b) => a.date.localeCompare(b.date)
       || a.startTime.localeCompare(b.startTime)
       || a.practiceId.localeCompare(b.practiceId));
-    return {ok: true, data: {schedules}};
+    return {ok: true, data: {schedules,...(monthly?{availableMonths}:{})}};
   } catch (error) {
     if (error instanceof AppNativeScheduleReadError) throw error;
     // Never propagate raw D1 errors or actor identity to a future caller.
