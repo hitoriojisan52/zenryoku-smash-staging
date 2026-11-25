@@ -6,7 +6,7 @@
  const labels={attend:'参加',undecided:'未定',absent:'欠席',unanswered:'未回答'};
  const call=(path,body)=>window.SMD1Transport.call('/api/'+path,body);
  let actor=null,practices=[],answers=[],selected='',choice='',busy=false,uncertain=true,closed=false;
- const drafts=new Map(),headers=[];
+ const drafts=new Map(),headers=[];let openCard=null;
  const setStatus=(kind,text)=>{notice.className='stage-system-message stage-system-message--'+kind;notice.textContent=text;notice.hidden=!text;};
  const answer=()=>answers.find(x=>x.practiceId===selected);
  const node=(tag,cls,text)=>{const n=document.createElement(tag);n.className=cls;if(text!==undefined)n.textContent=text;return n;};
@@ -15,6 +15,7 @@
   form.hidden=closed||!actor;
   for(const h of headers)h.disabled=busy||closed||uncertain;
   for(const [v,b] of Object.entries(choices)){b.disabled=blocked||(v==='undecided'&&!a?.canChooseUndecided);b.setAttribute('aria-pressed',String(v===choice));}
+  if(openCard)openCard.className='attendance-card is-open'+(Object.hasOwn(choices,choice)?' choice-'+choice:'');
   memo.disabled=blocked;save.disabled=blocked||!Object.hasOwn(choices,choice)||(choice==='undecided'&&!a?.canChooseUndecided);cancel.disabled=busy||closed;
   reload.disabled=busy||closed;close.disabled=busy||closed;auth.disabled=busy||closed;
  }
@@ -27,7 +28,7 @@
  }
  function render(){
   // Move the single editor out before rebuilding card headers; do not clone IDs or handlers.
-  form.append(editor);editor.hidden=true;cards.replaceChildren();headers.length=0;
+  form.append(editor);editor.hidden=true;cards.replaceChildren();headers.length=0;openCard=null;
   if(!practices.some(p=>p.practiceId===selected))selected='';
   const count=answers.filter(a=>a.registered).length,maybe=answers.filter(a=>a.attendanceStatus==='undecided').length;
   $('attendanceSummary').textContent='回答状況　'+count+'/'+practices.length+'件回答済み';
@@ -47,7 +48,7 @@
    if(a.locked)head.append(node('span','attendance-hint','変更できない日程です'));
    head.addEventListener('click',()=>select(p.practiceId));headers.push(head);card.append(head);
    if(open){
-    editor.hidden=false;
+    openCard=card;editor.hidden=false;
     $('attendanceTodayHint').hidden=a.canChooseUndecided;$('attendanceLocked').hidden=!a.locked;
     save.textContent=a.registered?'回答を変更する':'回答する';
     const first=a.reportedAt?window.SMDate.dateTimeJst(a.reportedAt,false):'未記録',latest=a.lastReportedAt?window.SMDate.dateTimeJst(a.lastReportedAt,false):first;
