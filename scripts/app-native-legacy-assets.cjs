@@ -61,6 +61,7 @@ const ledgerInputUiEdits=[
   ]
 ];
 const formValidationUiEdits=[
+  ["  const nameKana=$('stageRegistrationKana').value.normalize('NFKC').replace(/[\\\\s\\\\u00a0\\\\u3000]+/g,'');","  const nameKana=$('stageRegistrationKana').value.normalize('NFKC').replace(/[\\s\\u00a0\\u3000]+/g,'');"],
   [
     "   await window.SMStageUX.showError(new Error('氏名と全角カタカナの氏名カナを確認してください。'));return;",
     "   await window.SMStageUX.showError(Object.assign(new Error(!displayName||displayName.length>30?'氏名を1～30文字で入力してください。':'氏名カナは全角カタカナで入力してください。'),{formField:!displayName||displayName.length>30?'stageRegistrationName':'stageRegistrationKana'}));return;"
