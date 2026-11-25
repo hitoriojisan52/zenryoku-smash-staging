@@ -10,6 +10,7 @@ const subjectOk=x=>typeof x==='string'&&/^U[0-9a-f]{32}$/i.test(x);
 const opOk=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{12,80}$/.test(x);
 const categories=['member','student','visitor','duty','shuttle'];
 const norm=x=>typeof x==='string'?x.normalize('NFKC').replace(/[\s\u00a0\u3000]+/g,''):'';
+const kanaOk=x=>x.length<=100&&(!x||/^[ァ-ヶー・]+$/.test(x));
 const personOk=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{3,100}$/.test(x);
 const q=(db,s,...v)=>db.prepare(s).bind(...v);
 const duty="(m.is_admin=1 OR EXISTS(SELECT 1 FROM team_memberships tm JOIN duty_teams t ON t.team_id=tm.team_id WHERE tm.member_id=m.member_id AND tm.active=1 AND t.active=1))";
@@ -155,7 +156,7 @@ export async function changeParticipant({db,verifiedLineSubject:sub,body:b,audit
   if(typeof b.name!=='string'||typeof b.nameKana!=='string'||typeof b.attending!=='boolean'||typeof b.memo!=='string'||!categories.includes(b.category)||(b.category==='visitor')!==visitor||b.memo.length>200||/[\u0000-\u001f]/.test(b.memo))fail('invalid_input');
   master=visitor?null:await q(db,'SELECT display_name,name_kana FROM members WHERE member_id=?',b.participantId).first();
   const name=norm(b.name),kana=norm(b.nameKana);
-  if(!name||name.length>60||kana.length>100||/^[=+@]/.test(name)||/^[=+@]/.test(kana))fail('invalid_input');
+  if(!name||name.length>60||kana.length>100||/^[=+@]/.test(name)||/^[=+@]/.test(kana)||visitor&&!kanaOk(kana))fail('invalid_input');
   if(!visitor&&(name!==(master?.display_name||old.display_name)||kana!==(master?.name_kana||old.name_kana)))fail('forbidden');
   next={name,kana:visitor?kana:old.name_kana,category:b.category,attending:b.attending,memo:b.memo};
  }
@@ -186,7 +187,7 @@ const pvOk=x=>typeof x==='string'&&/^PV-[A-Za-z0-9_-]{8,96}$/.test(x);
 function visitorFields(b){
  if(typeof b.name!=='string'||typeof b.nameKana!=='string'||typeof b.memo!=='string'||b.memo.length>200||/[\u0000-\u001f]/.test(b.memo))fail('invalid_input');
  const name=norm(b.name),kana=norm(b.nameKana);
- if(!name||name.length>60||kana.length>100||/^[=+@]/.test(name)||/^[=+@]/.test(kana))fail('invalid_input');
+ if(!name||name.length>60||!kanaOk(kana)||/^[=+@]/.test(name))fail('invalid_input');
  return {name,kana,memo:b.memo};
 }
 const adminIdentity=(db,sub,id)=>guard(db,"EXISTS(SELECT 1 FROM members WHERE member_id=? AND line_user_id=? AND active=1 AND is_admin=1)",id,sub);
@@ -236,7 +237,7 @@ export async function changeVisitor({db,verifiedLineSubject:sub,body:b,auditHmac
   add("INSERT INTO visitor_requests(request_id,practice_id,participant_id,name,name_kana,memo,requested_by_member_id,status,version,requested_at_raw,last_operation_id) VALUES(?,?,?,?,?,?,?,'pending',0,?,?)",target,id,person,n.name,n.kana,n.memo,m.member_id,at,b.operationId);one();
   status='pending';version=0;
  }else{
-  if(!['pending','approved'].includes(v.status)||decide&&b.action==='approve'&&v.status!=='pending'||modify&&(b.action==='edit'?v.status!=='approved':v.status!=='pending'))fail('conflict');
+  if(!['pending','approved'].includes(v.status)||decide&&b.action==='approve'&&v.status!=='pending'||modify&&b.action==='delete'&&v.status!=='pending')fail('conflict');
   if(v.status==='pending'&&old||v.status==='approved'&&(!old||old.category!=='visitor'||old.registered_by_member_id!==v.requested_by_member_id))fail('conflict');
   const touchesParticipant=decide&&b.action==='approve'||v.status==='approved';
   if(touchesParticipant&&p.match_locked)fail('conflict');
@@ -256,10 +257,16 @@ export async function changeVisitor({db,verifiedLineSubject:sub,body:b,auditHmac
    add("UPDATE visitor_requests SET status=?,version=version+1,reviewed_at_raw=?,reviewed_by_member_id=?,last_operation_id=? WHERE request_id=? AND version=?",status,at,m.member_id,b.operationId,target,v.version);one();
   }else if(b.action==='edit'){
    if(b.category!=='visitor'||typeof b.attending!=='boolean')fail('invalid_input');
-   const n=visitorFields(b),plan=await participantPlan(db,p,old,payment,{...n,category:'visitor',attending:b.attending},'edit',b.operationId,m.member_id,now);
-   stmts.push(...plan.stmts);
+   const n=visitorFields(b);
+   if(v.status==='pending'){
+    // Pending has no attendance/payment; date, status and identities stay fixed.
+    if(b.attending!==true)fail('invalid_input');
+   }else{
+    const plan=await participantPlan(db,p,old,payment,{...n,category:'visitor',attending:b.attending},'edit',b.operationId,m.member_id,now);
+    stmts.push(...plan.stmts);
+   }
    add("UPDATE visitor_requests SET name=?,name_kana=?,memo=?,version=version+1,last_operation_id=? WHERE request_id=? AND version=?",n.name,n.kana,n.memo,b.operationId,target,v.version);one();
-   status='approved';
+   status=v.status;
   }else{
    add("UPDATE visitor_requests SET status='withdrawn',version=version+1,last_operation_id=? WHERE request_id=? AND version=?",b.operationId,target,v.version);one();status='withdrawn';
   }
