@@ -69,3 +69,20 @@ for(const name of ['live.html','registration.html','guest.html','match.html','at
  assert.equal(Object.hasOwn(events,'focusin'),false);assert.doesNotMatch(assets['d1-ui-interaction.js'],/localStorage|fetch\(|setTimeout|setInterval|MutationObserver|\.disabled\s*=/);
 }
 console.log('Native semantic button prefixes and trusted next-operation inline error dismissal PASS');
+// All six shared kana fields request the native bubble, not an inline
+// system error. A correction or close/reset releases only our custom error.
+{
+ const ids=['registrationKana','stageRegistrationKana','visitorKana','visitorMineEditKana','participantKana','memberAccessEditKanaV1657'];
+ const fields=Object.fromEntries(ids.map(id=>[id,{id,disabled:false,message:'',reports:0,closest:s=>s==='form,dialog[open]'?{}:null,setCustomValidity(v){this.message=v;},reportValidity(){this.reports++;return !this.message;}}]));
+ const events={},w={},doc={getElementById:id=>fields[id],addEventListener(t,fn){events[t]=fn;},querySelectorAll(){return [];}};
+ vm.runInNewContext(assets['d1-ui-interaction.js'],{document:doc,window:w});
+ for(const field of Object.values(fields)){
+  assert.equal(w.SMD1FormValidation.show(field.id,'氏名カナはカタカナで入力してください。'),true);
+  assert.match(field.message,/カタカナ/);assert.equal(field.reports,1);
+  events.input({type:'input',target:field,isTrusted:false});assert.equal(field.message,'');
+  w.SMD1FormValidation.show(field.id,'形式エラー');events.close({target:{contains:x=>x===field}});assert.equal(field.message,'');
+ }
+}
+assert.match(assets['visitor-approval.js'],/氏名カナ：/);
+for(const name of ['live.html','visitor.html'])assert.doesNotMatch(assets[name],/出欠は参加者一覧と同様に変更できます/);
+console.log('Native kana validation bubbles across all shared forms and visitor card label PASS');
