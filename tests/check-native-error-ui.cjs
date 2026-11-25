@@ -52,7 +52,7 @@ assert.equal(reg.registrationErrorClose,'閉じる');assert.equal(guest.guestErr
 assert.equal(guest.guestRefresh,'🔄 更新');assert.equal(att.attendanceReload,'🔄 更新');
 assert.match(assets['match.js'],/main\.textContent='📋 対戦表作成'/u);assert.doesNotMatch(assets['match.js'],/main\.textContent='(?:🏸|⏭)/u);
 assert.match(assets['live.html'],/id="cashStatus"[\s\S]*?id="cashDisabledReason"[\s\S]*?<div class="cash-summary">/);
-assert.match(assets['match.html'],/id="matchHeader"[\s\S]*?id="matchCourtWarning"[\s\S]*?id="matchBody"/);
+assert.match(assets['match.html'],/<div class="stage-message-region"[^>]*>[\s\S]*?id="matchCourtWarning"[\s\S]*?id="matchAvailabilityMessage"[\s\S]*?id="matchInlineError"[\s\S]*?<\/div>\s*<section/);assert.ok(assets['match.html'].indexOf('id="matchCourtWarning"')<assets['match.html'].indexOf('id="matchPractice"'));
 for(const name of ['live.html','registration.html','guest.html','match.html','attendance.html'])assert.match(assets[name],/<script src="d1-ui-interaction.js"><\/script>/);
 {
  const events={},make=(text,excluded=false)=>({textContent:text,hidden:false,children:[],closest:s=>excluded&&s.includes('alertdialog')?{}:null});
