@@ -37,3 +37,35 @@ assert.match(assets['match-confirm.js'],/対戦表：試合開始条件エラー
 assert.match(assets['registration.js'],/registrationErrorTitle.*textContent=detail.title/);
 for(const name of ['stage-ui.js','match-confirm.js','registration.js','d1-attendance.js','guest.js'])new vm.Script(assets[name],{filename:name});
 console.log('Native shared error taxonomy, red modal borders, fixed safe reason codes and unknown-write protection PASS');
+
+// Explicit label semantics across every generated business page and
+// actual shared capture handler; no state reset / synthetic dismissal.
+const labels=(page)=>Object.fromEntries([...assets[page].matchAll(/<button\b([^>]*)>([^<]*)<\/button>/gu)].map(m=>[(/\bid="([^"]+)"/.exec(m[1])||[])[1]||'',m[2]]));
+const l=labels('live.html'),m=labels('match.html'),reg=labels('registration.html'),att=labels('attendance.html'),guest=labels('guest.html');
+for(const id of ['refresh','stageRegistrationRefresh','memberAccessRefresh','visitorMineRefresh','visitorAdminRefresh','attendanceReload','participantReload','scheduleReload','d1ArchiveRefresh','d1ReceiptReviewRefresh','d1MatchArchiveRefresh'])assert.equal(l[id],'🔄 更新',id);
+for(const id of ['closeManage','stageRegistrationClose','memberAccessClose','cashClose','participantClose','scheduleClose','closeLedger','receiptPreviewClose','d1ArchiveClose','d1ReceiptReviewClose','d1MatchArchiveClose'])assert.equal(l[id],'✕ 閉じる',id);
+for(const id of ['stageErrorOkay','closeModal'])assert.equal(l[id],'閉じる',id);
+assert.equal(l.saveCategory,'変更する');assert.equal(l.cashReset,'枚数をリセット');assert.equal(l.scheduleAdd,'＋ 日程追加');assert.equal(l.newLedgerRow,'＋');
+assert.equal(m.finishMatch,'進行終了');assert.equal(m.regenerateMatch,'再生成');assert.equal(m.deleteMatch,'対戦表削除');assert.equal(m.undoMatch,'前に戻る');
+assert.equal(m.refreshMatch,'🔄 更新');assert.equal(m.accessShareClose,'✕ 閉じる');assert.equal(reg.registrationClose,'✕ 閉じる');assert.equal(att.attendanceClose,'✕ 閉じる');
+assert.equal(reg.registrationErrorClose,'閉じる');assert.equal(guest.guestErrorClose,'閉じる');
+assert.equal(guest.guestRefresh,'🔄 更新');assert.equal(att.attendanceReload,'🔄 更新');
+assert.doesNotMatch(assets['match.js'],/main\.textContent='(?:📋|🏸|⏭)/u);
+for(const name of ['live.html','registration.html','guest.html','match.html','attendance.html'])assert.match(assets[name],/<script src="d1-ui-interaction.js"><\/script>/);
+{
+ const events={},make=(text,excluded=false)=>({textContent:text,hidden:false,children:[],closest:s=>excluded&&s.includes('alertdialog')?{}:null});
+ const old=make('旧エラー'),newer=make('別画面エラー'),popup=make('ポップアップ本文',true),warning=make('警告'),nested=make('操作付き通知');nested.children=[{}];
+ const doc={addEventListener(t,fn,capture){assert.equal(capture,true);events[t]=fn;},querySelectorAll(s){assert.equal(s,'.stage-system-message.stage-system-message--error');return [old,newer,popup,nested];}};
+ vm.runInNewContext(assets['d1-ui-interaction.js'],{document:doc});
+ const control={closest(s){return s.startsWith('button,')?this:null;}},disabled={closest(s){return s.includes(':disabled')?this:s.startsWith('button,')?this:null;}},errorClose={closest(s){return s.includes('alertdialog')?this:s.startsWith('button,')?this:null;}},background={closest(){return null;}};
+ const fire=(type,target,extra={})=>events[type]({type,target,isTrusted:true,...extra});
+ fire('click',control,{isTrusted:false});fire('click',disabled);fire('click',errorClose);fire('click',background);fire('keydown',control,{key:'Tab'});
+ assert.equal(old.textContent,'旧エラー');
+ fire('pointerdown',control);assert.equal(old.textContent,'');assert.equal(newer.textContent,'');assert.equal(old.hidden,false);assert.equal(popup.textContent,'ポップアップ本文');assert.equal(warning.textContent,'警告');assert.equal(nested.textContent,'操作付き通知');
+ old.textContent='今回の操作で新たに発生したエラー';assert.ok(old.textContent);
+ for(const type of ['input','change','click','keydown']){old.textContent='再発';fire(type,control,{key:'Enter'});assert.equal(old.textContent,'');}
+ const dialog={closest(s){return s==='dialog[open]'?this:null;}};old.textContent='再表示前';fire('cancel',dialog);assert.equal(old.textContent,'');
+ // No focus, timer, observer, API or pending journal is involved.
+ assert.equal(Object.hasOwn(events,'focusin'),false);assert.doesNotMatch(assets['d1-ui-interaction.js'],/localStorage|fetch\(|setTimeout|setInterval|MutationObserver|\.disabled\s*=/);
+}
+console.log('Native semantic button prefixes and trusted next-operation inline error dismissal PASS');

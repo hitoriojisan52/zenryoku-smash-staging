@@ -183,6 +183,36 @@ function legacyAssets(root){
  paint('match.html','regenerateMatch','btn-green');
  // Initial state is normal confirmation; dynamic match opens set the type.
  assets['match.html']=assets['match.html'].replace('id="matchConfirmOverlay"','id="matchConfirmOverlay" data-popup-kind="confirm"');
+ // Fixed, semantic label policy for native surfaces. Preserve IDs, classes,
+ // handlers, accessibility attributes, disabled conditions and text meaning.
+ const menuIcons={
+  stageRolePreviewOpen:'🧪',reimbursementBtn:'💴',manageBtn:'⚙',cashCounter:'💰',openLedger:'📊',
+  managePeople:'👥',visitorRegisterMenu:'📝',matchManage:'🏸',manageSchedules:'📅',visitorAdminMenu:'👤',
+  manageAccess:'🔐',manageAttendance:'📨',stageRegistrationOpen:'📝',memberMatchStart:'🏸',
+  memberAttendanceStart:'📨',visitorMemberStart:'📝',receiptBtn:'🧾',homeReceiptView:'📄',
+  ledgerViewReceipt:'📄',accessQrButton:'📱',d1ArchiveOpen:'📋',d1ReceiptReviewOpen:'📋',d1MatchArchiveOpen:'📋'
+ };
+ const closeIds=new Set(['closeManage','stageRegistrationClose','stageRolePreviewClose','memberAccessClose','cashClose','visitorAdminClose','participantClose','scheduleClose','closeLedger','receiptPreviewClose','d1ArchiveClose','d1ReceiptReviewClose','d1MatchArchiveClose','accessShareClose','registrationClose','attendanceClose']);
+ const cleanLabel=s=>s.trim().replace(/^(?:[\p{Extended_Pictographic}\uFE0F\u200D]+|[✕×])\s*/u,'').replace(/^＋\s+(?=\S)/u,'');
+ // A fixed plus is reserved for new-item entry (or compact icon-only +),
+ // not form submission. All other action labels are text only.
+ const addIds=new Set(['scheduleAdd']);
+ for(const name of ['live.html','registration.html','match.html','guest.html','attendance.html']){
+  assets[name]=assets[name].replace(/(<button\b[^>]*>)([^<]*)(<\/button>)/gu,(whole,tag,label,end)=>{
+   const id=/\bid="([^"]+)"/.exec(tag)?.[1],plain=cleanLabel(label);
+   if(!plain)return whole;
+   const prefix=Object.hasOwn(menuIcons,id)?menuIcons[id]+' ':plain==='更新'?'🔄 ':closeIds.has(id)&&plain==='閉じる'?'✕ ':addIds.has(id)?'＋ ':'';
+   return tag+prefix+plain+end;
+  });
+  if(!assets[name].includes('</body>'))throw Error('native interaction script insertion: '+name);
+  assets[name]=assets[name].replace('</body>','<script src="d1-ui-interaction.js"></script></body>');
+ }
+ // Match main-action labels are dynamically assigned, unlike most buttons.
+ for(const [from,to] of [['📋 対戦表作成','対戦表作成'],['🏸 試合開始','試合開始'],['⏭️ 次の試合へ','次の試合へ']])
+  replaceAsset('match.js',"main.textContent='"+from+"'","main.textContent='"+to+"'");
+ // Dynamic screen-level close buttons in dialog-close.js already use ✕.
+ // Dynamic refresh labels (member/guest) already use 🔄 outside loading.
+ assets['d1-ui-interaction.js']=fs.readFileSync(path.join(root,'d1-staging/app-native/d1-ui-interaction.js'),'utf8');
  html=assets['live.html'];
  for(const m of html.matchAll(/(?:src|href)="([^"]+)"/g)){const v=m[1].split('?')[0];if(v.startsWith('/d1-app/'))continue;if(!Object.hasOwn(assets,v))throw Error('unexpected UI asset: '+v);}
  return assets;
