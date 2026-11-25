@@ -150,3 +150,5 @@
 - [最新確定](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7169507320)：8桁・3分、5回誤入力→15分、本人切替のみ管理者0名可、通常保護維持、開発者メニュー『パスフレーズ設定』入力マスクなし。別LINEの許可・実パス変更は本人操作/別承認。2表とDB最終管理者例外、HMAC・原子的状態/監査・旧方式失効・UI/API候補。APP_NATIVE_DEVELOPER_PIN_ENABLED 未設定で旧方式維持。配備schema/witness・0名時業務と通知・復旧・実当番所属の整合性、CI/実環境/実機は未完了。旧環境・本番変更なし。
 
 - [追加確定](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7169746089)：B復旧コード・操作権限分離。復旧コードの端末生成/保存確認・単回消費・新PIN・本人限定、旧コード/要求失効、再発行前の降格保護、実所属行維持、共通有効権限判定・リッチメニューの候補を追加。配備前の実schema/flag安全ゲート・回帰CIは確認後に判定。
+
+- #621 main ddfe223a、CI5/5、Pages45667710387成功。実Worker run45667710871 job139394406716：PIN_PREFLIGHT_READY・PIN_SCHEMA_READY（旧業務/開発者不変、2表空・新guard先設置）成功後、設定照合SCHEDULE_SURFACE_INVALIDで停止。assertBindingsでCronのない部分surfaceをpinFromSurfaceに渡した不具合を修正。完全新schema確認後、flagありならread-only、flagなしで未設定ならuploadのみの限定復旧。DDL再実行禁止。[証跡](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7169997245)。
