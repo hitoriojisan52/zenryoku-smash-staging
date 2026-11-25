@@ -23,7 +23,7 @@
  /* SHARED_VISITOR_FUNCTIONS */
  async function load(){
   if(closed||loading||window.SMStageUX.isBusy())return;
-  loading=true;ready=false;$('visitorMineRefresh').disabled=true;$('visitorContent').inert=true;
+  loading=true;ready=false;$('visitorPageRefresh').disabled=true;$('visitorMineRefresh').disabled=true;$('visitorContent').inert=true;
   status('processing','開催日とビジター申請状況を読み込んでいます…');
   try{
    const a=await call('/api/session');
@@ -39,7 +39,7 @@
    status('neutral','');
   }catch(e){
    if(!closed){$('visitorContent').hidden=true;const item=window.SMD1Errors.details(e);status('error',item.message);}
-  }finally{loading=false;if(!closed){$('visitorMineRefresh').disabled=false;$('visitorContent').inert=!ready;}}
+  }finally{loading=false;if(!closed){$('visitorPageRefresh').disabled=false;$('visitorMineRefresh').disabled=false;$('visitorContent').inert=!ready;}}
  }
  window.SMStageRead={open:()=>load()};
  $('visitorPageRefresh').addEventListener('click',load);

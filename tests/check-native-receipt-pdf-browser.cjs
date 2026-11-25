@@ -63,10 +63,18 @@ window.ledgerTest={
 `;
  const html='<!doctype html><meta charset="utf-8"><div id="receiptPdfStatus"></div><div id="receiptPreviewPdf"><button id="receiptPdfPrev"></button><span id="receiptPdfPage"></span><button id="receiptPdfNext"></button><div id="receiptPdfCanvas"></div></div><script src="/viewer.js"></script><script src="/run.js"></script>'+form+dialogs+'<script src="/stage-ui.js"></script><script src="/d1-ui-interaction.js"></script><script src="/ledger.js"></script>';
  const runner='window.testState="loading";fetch("/fixture.pdf").then(r=>r.arrayBuffer()).then(b=>SMReceiptPdf.open(new Uint8Array(b))).then(()=>{window.testState="done";}).catch(()=>{window.testState="failed";});';
+ const visitorMock="window.visitorTest={calls:[],closed:false,unknown:false};window.liff={isInClient:()=>true,closeWindow:()=>{visitorTest.closed=true}};\nconst p={practiceId:'PR-fictional',date:'2099-12-31',place:'架空体育館',startTime:'09:00',endTime:'12:00',enabled:true};\nlet rows=[{...p,requestId:'VR-approved',name:'架空承認済',nameKana:'',memo:'',requestedAt:'2026-11-25T00:00:00Z',status:'approved',attending:true,version:1}];\nwindow.SMD1Transport={call:async(path,body)=>{\n visitorTest.calls.push([path,body]);\n if(path==='/api/session')return {role:'member',memberId:'M-fictional',participationAvailable:true};\n if(path==='/api/visitor/practices')return {practices:[p]};\n if(path==='/api/visitor/mine')return {practices:[p],requests:rows,confirmedPracticeIds:[]};\n if(path==='/api/visitor/request'){\n  if(visitorTest.unknown)throw Object.assign(Error('unknown'),{code:'D1_OPERATION_UNKNOWN',status:503});\n  rows.push({...p,...body,requestedAt:'2026-11-25T00:00:00Z',status:'pending',version:0});\n  return {...body,status:'pending',version:0};\n }\n if(path==='/api/visitor/modify'){\n  const row=rows.find(r=>r.requestId===body.requestId);\n  if(!row||row.version!==body.expectedVersion)throw Error('fictional mismatch');\n  Object.assign(row,body,{status:body.action==='delete'?'withdrawn':'approved',version:row.version+1});\n  if(body.action==='delete')rows=rows.filter(r=>r!==row);\n  return row;\n }\n throw Error('unexpected api');\n}};";
+ const visitorHtml=generated['visitor.html'].replace(/<script src="https:\/\/static\.line-scdn\.net\/liff\/edge\/2\/sdk\.js" async><\/script>/,'').replace(/src="d1-live-transport\.js\?v=[^"]+"/,'src="/visitor-mock.js"');
  const server=http.createServer((req,res)=>{
   const n=req.url.slice('/d1-app/'.length);
   res.setHeader('content-security-policy',"default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; worker-src 'self'; font-src 'self' blob: data:; img-src 'self' data: blob:");
   if(req.url==='/'){res.setHeader('content-type','text/html');return res.end(html);}
+  if(req.url==='/visitor-test'){res.setHeader('content-type','text/html');return res.end(visitorHtml);}
+  if(req.url==='/visitor-mock.js'){res.setHeader('content-type','text/javascript');return res.end(visitorMock);}
+  const nativeName=req.url.split('?')[0].slice(1);
+  if(req.url!=='/stage-ui.js'&&req.url!=='/d1-ui-interaction.js'&&Object.hasOwn(generated,nativeName)&&!nativeName.endsWith('.html')){
+   res.setHeader('content-type',nativeName.endsWith('.css')?'text/css':'text/javascript');return res.end(generated[nativeName]);
+  }
   if(req.url==='/viewer.js'||req.url==='/run.js'){res.setHeader('content-type','text/javascript');return res.end(req.url==='/viewer.js'?viewer:runner);}
   if(req.url==='/d1-ui-interaction.js'){res.setHeader('content-type','text/javascript');return res.end(generated['d1-ui-interaction.js']);}
   if(req.url==='/stage-ui.js'){res.setHeader('content-type','text/javascript');return res.end(generated['stage-ui.js']);}
@@ -132,5 +140,26 @@ window.ledgerTest={
   assert.equal((await evalInPage('ledgerTest.inspect()')).writes[2].b.action,'add');
   const placeholders=await evalInPage('(["ledgerEditIncome","ledgerEditExpense","ledgerReimbursementAmount","reimbursementAmount"].map(id=>document.getElementById(id).placeholder))');assert.deepEqual(placeholders,['0','0','0','0']);
   console.log('Actual Chromium ledger form: pointer submit, field-local native validation/no popup/no write, correction, blank defaults and saved edit values PASS');
+  await evalInPage('location.href="/visitor-test";true');
+  await until(async()=>{try{return await evalInPage('!!window.visitorTest&&!document.getElementById("visitorContent").hidden');}catch{return false;}});
+  assert.equal(await evalInPage('document.querySelectorAll("#visitorMineCards article").length'),1);
+  await evalInPage('document.getElementById("visitorNewFormSection").open=true;document.getElementById("visitorName").value="架空申請";document.getElementById("visitorSubmit").click()');
+  assert.equal(await evalInPage('document.getElementById("visitorConfirmDialog").open'),true);
+  await evalInPage('document.getElementById("visitorConfirmSave").click()');
+  await until(()=>evalInPage('document.querySelectorAll("#visitorMineCards article").length===2&&!SMStageUX.isBusy()'));
+  await evalInPage('document.querySelector("#visitorMineCards article .participant-btn-edit").click()');
+  assert.equal(await evalInPage('document.getElementById("visitorMineEditDialog").open'),true);
+  await evalInPage('document.getElementById("visitorMineEditMemo").value="架空修正";document.getElementById("visitorMineEditSave").click()');
+  await until(()=>evalInPage('document.getElementById("visitorMineCards").textContent.includes("架空修正")&&!SMStageUX.isBusy()'));
+  await evalInPage('[...document.querySelectorAll("#visitorMineCards .participant-btn-delete")].find(b=>!b.disabled).click()');
+  assert.equal(await evalInPage('document.getElementById("visitorMineDeleteDialog").open'),true);
+  await evalInPage('document.getElementById("visitorMineDeleteSave").click()');
+  await until(()=>evalInPage('document.querySelectorAll("#visitorMineCards article").length===1&&!SMStageUX.isBusy()'));
+  const calls=await evalInPage('visitorTest.calls');
+  assert.deepEqual(calls.filter(x=>x[0]==='/api/visitor/modify').map(x=>x[1].action),['edit','delete']);
+  assert.ok(calls.every(x=>['/api/session','/api/visitor/practices','/api/visitor/mine','/api/visitor/request','/api/visitor/modify'].includes(x[0])));
+  await evalInPage('document.getElementById("visitorClose").click()');
+  assert.equal(await evalInPage('visitorTest.closed&&document.getElementById("visitorContent").hidden'),true);
+  console.log('Actual Chromium standalone visitor: shared owner list, application, approved edit, pending delete, restricted calls and LINE close PASS');
  }finally{if(ws)ws.close();chrome.kill('SIGKILL');server.close();await delay(300);fs.rmSync(profile,{recursive:true,force:true});}
 })().catch(e=>{console.error(e);process.exitCode=1;});
