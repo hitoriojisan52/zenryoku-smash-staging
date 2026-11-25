@@ -18,6 +18,10 @@ const receiptUiEdits=[
     "$('ledgerReimbursementReceipt').disabled=!reimb||S.actor?.receiptAvailable!==true;"
   ],
   [
+    " for(const id of ['ledgerPayoutDate','ledgerReimbursementItem','ledgerReimbursementPayee','ledgerReimbursementAmount'])\n  $(id).required=reimb;",
+    " // Hidden inputs still participate in native constraint validation unless disabled.\n for(const id of ['ledgerPayoutDate','ledgerReimbursementItem','ledgerReimbursementPayee','ledgerReimbursementAmount']){\n  $(id).required=reimb;$(id).disabled=!reimb;\n }"
+  ],
+  [
     "kind==='reimbursement'&&!S.actor?.ledgerAvailable?await prepareReceiptFile_",
     "kind==='reimbursement'&&S.actor?.receiptAvailable===true?await prepareReceiptFile_"
   ],

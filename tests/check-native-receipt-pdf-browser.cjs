@@ -30,13 +30,44 @@ async function until(f,ms=20000){const start=Date.now();while(Date.now()-start<m
  await assert.rejects(()=>stagePdfAssets(c,name,async()=>{throw Error('must not send');},{'v1/auth/session':'private'}));
  const ready=await inspectPdfAssets('https://example.invalid',async(url,o)=>{const v=assets[new URL(url).pathname.slice('/d1-app/'.length)];return new Response(typeof v==='string'?v:Buffer.from(v.base64,'base64'),{headers:{'cache-control':'public, immutable','x-content-type-options':'nosniff','content-security-policy':"connect-src 'self'"}});},assets);assert.equal(ready,true);
  console.log('PDF asset manifest scope, upload token isolation and public byte witness: PASS');
- const html='<!doctype html><meta charset="utf-8"><div id="receiptPdfStatus"></div><div id="receiptPreviewPdf"><button id="receiptPdfPrev"></button><span id="receiptPdfPage"></span><button id="receiptPdfNext"></button><div id="receiptPdfCanvas"></div></div><script src="/viewer.js"></script><script src="/run.js"></script>';
+ // Reuse the browser already started for PDF verification to exercise the
+ // actual delivered ledger form and edit handlers (native form validation).
+ const generated=require('../scripts/app-native-legacy-assets.cjs').legacyAssets(path.resolve(__dirname,'..'));
+ const form=generated['live.html'].match(/<dialog id="ledgerEditDialog"[^>]*>[\s\S]*?<\/dialog>/)?.[0];
+ assert.ok(form);
+ const source=generated['live.js'],first=source.indexOf('function syncPayoutWeekday_('),last=source.indexOf('async function submitReimbursement(',first);
+ assert.ok(first>=0&&last>first);
+ const ledgerRunner=`
+const $=id=>document.getElementById(id);
+const S={actor:{role:'admin',ledgerAvailable:true,receiptAvailable:true}};
+const writes=[];
+let seq=0;
+const today=()=> '2026-11-25',uuid=()=> 'fictional-op-'+(++seq),dialog=id=>{if(!$(id).open)$(id).showModal();},close=id=>$(id).close();
+const guard=async fn=>fn(),gateEdit=()=>{},call=async(p,b)=>{writes.push({p,b});return {rowId:b.rowId,version:2};};
+const attachAfterLedgerSave_=async()=>true,toast=()=>{},loadLedger=async()=>{},reload=async()=>{},prepareReceiptFile_=async()=>null;
+const M={normalizeName:s=>s.trim()};
+window.SMDate={date:s=>s};
+`+source.slice(first,last)+`
+$('ledgerEditForm').addEventListener('submit',submitEditor);
+$('ledgerKind').addEventListener('change',updateEditorKind);
+for(const id of ['ledgerEditIncome','ledgerEditExpense'])$(id).addEventListener('input',updateLedgerAmountValidity_);
+window.ledgerTest={
+ openOther(){openEditor({rowId:'O-fictional',kind:'other',version:1,date:today(),label:'架空収支',income:100,expense:0});},
+ openReimbursement(){openEditor({rowId:'R-fictional',kind:'reimbursement',version:1,date:today(),item:'架空費目',payee:'架空氏名',expense:100});},
+ addOther(){openEditor(null,'other');},
+ inspect(){return {valid:$('ledgerEditForm').checkValidity(),inactive:$('ledgerReimbursementAmount').disabled,zero:$('ledgerReimbursementAmount').value,writes:[...writes],open:$('ledgerEditDialog').open,invalid:[...$('ledgerEditForm').querySelectorAll(':invalid')].map(x=>x.id)};},
+ editIncome(value){$('ledgerEditIncome').value=String(value);$('ledgerEditIncome').dispatchEvent(new Event('input'));},
+ click(){ $('submitLedgerEdit').click(); }
+};
+`;
+ const html='<!doctype html><meta charset="utf-8"><div id="receiptPdfStatus"></div><div id="receiptPreviewPdf"><button id="receiptPdfPrev"></button><span id="receiptPdfPage"></span><button id="receiptPdfNext"></button><div id="receiptPdfCanvas"></div></div><script src="/viewer.js"></script><script src="/run.js"></script>'+form+'<script src="/ledger.js"></script>';
  const runner='window.testState="loading";fetch("/fixture.pdf").then(r=>r.arrayBuffer()).then(b=>SMReceiptPdf.open(new Uint8Array(b))).then(()=>{window.testState="done";}).catch(()=>{window.testState="failed";});';
  const server=http.createServer((req,res)=>{
   const n=req.url.slice('/d1-app/'.length);
   res.setHeader('content-security-policy',"default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; worker-src 'self'; font-src 'self' blob: data:; img-src 'self' data: blob:");
   if(req.url==='/'){res.setHeader('content-type','text/html');return res.end(html);}
   if(req.url==='/viewer.js'||req.url==='/run.js'){res.setHeader('content-type','text/javascript');return res.end(req.url==='/viewer.js'?viewer:runner);}
+  if(req.url==='/ledger.js'){res.setHeader('content-type','text/javascript');return res.end(ledgerRunner);}
   if(req.url==='/fixture.pdf'){res.setHeader('content-type','application/pdf');return res.end(fixture());}
   if(Object.hasOwn(assets,n)){const a=assets[n];res.setHeader('content-type',typeof a==='string'?'text/javascript':a.type);res.setHeader('content-security-policy',"default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; worker-src 'self'");return res.end(typeof a==='string'?a:Buffer.from(a.base64,'base64'));}
   res.statusCode=404;res.end();
@@ -56,5 +87,27 @@ async function until(f,ms=20000){const start=Date.now();while(Date.now()-start<m
   const b=await state();assert.ok(b.pixel[2]>240&&b.pixel[0]<20);
   await evalInPage('SMReceiptPdf.clear()');assert.equal((await state()).pixel,null);
   console.log('Actual Chromium PDF.js two-page canvas, colors, navigation and close: PASS');
+  await evalInPage('ledgerTest.openOther()');
+  const old=await evalInPage('(()=>{const a=document.getElementById("ledgerReimbursementAmount");a.disabled=false;const invalid=ledgerTest.inspect();ledgerTest.click();a.disabled=true;return invalid;})()');
+  assert.equal(old.zero,'0');assert.equal(old.valid,false);assert.ok(old.invalid.includes('ledgerReimbursementAmount'));
+  assert.equal((await evalInPage('ledgerTest.inspect()')).writes.length,0,'old behavior prevents submit');
+  const fixed=await evalInPage('ledgerTest.inspect()');assert.equal(fixed.inactive,true);assert.equal(fixed.valid,true);
+  await evalInPage('ledgerTest.editIncome(200);ledgerTest.click()');
+  await until(async()=>((await evalInPage('ledgerTest.inspect()')).writes.length===1));
+  const edit=await evalInPage('ledgerTest.inspect()');assert.equal(edit.writes[0].p,'/api/ledger/change');
+  assert.equal(edit.writes[0].b.action,'edit');assert.equal(edit.writes[0].b.expectedVersion,1);assert.equal(edit.writes[0].b.income,200);assert.equal(edit.writes[0].b.expense,0);assert.equal(edit.open,false);
+  await evalInPage('ledgerTest.openReimbursement()');
+  const reimburse=await evalInPage('ledgerTest.inspect()');assert.equal(reimburse.inactive,false);assert.equal(reimburse.valid,true);
+  await evalInPage('document.getElementById("ledgerReimbursementAmount").value="0";ledgerTest.click()');
+  const invalid=await evalInPage('ledgerTest.inspect()');assert.equal(invalid.valid,false);assert.equal(invalid.writes.length,1);
+  await evalInPage('document.getElementById("ledgerReimbursementAmount").value="250";ledgerTest.click()');
+  await until(async()=>((await evalInPage('ledgerTest.inspect()')).writes.length===2));
+  const r=await evalInPage('ledgerTest.inspect()');assert.equal(r.writes[1].b.amount,250);assert.equal(r.writes[1].b.action,'edit');
+  await evalInPage('ledgerTest.addOther();document.getElementById("ledgerEditLabel").value="架空追加";ledgerTest.editIncome(0);ledgerTest.click()');
+  assert.equal((await evalInPage('ledgerTest.inspect()')).writes.length,2);
+  await evalInPage('ledgerTest.editIncome(100);ledgerTest.click()');
+  await until(async()=>((await evalInPage('ledgerTest.inspect()')).writes.length===3));
+  assert.equal((await evalInPage('ledgerTest.inspect()')).writes[2].b.action,'add');
+  console.log('Actual Chromium ledger form: reproduced hidden zero min=1 blocking edit; fixed edit/add, reimbursement required/min validation and submit payload PASS');
  }finally{if(ws)ws.close();chrome.kill('SIGKILL');server.close();await delay(300);fs.rmSync(profile,{recursive:true,force:true});}
 })().catch(e=>{console.error(e);process.exitCode=1;});
