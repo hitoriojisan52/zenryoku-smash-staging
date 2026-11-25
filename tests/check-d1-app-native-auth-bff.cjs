@@ -656,6 +656,9 @@ const {DatabaseSync}=require('node:sqlite');
  const attempt={operationId:'OP-SYN-ATTEND-0001',practiceId:lAdd.practiceId,attending:true,memo:'架空',expectedVersion:null};
  await assert.rejects(()=>submitAttendance({...ctx,body:attempt}),e=>e.code==='not_found');
  // Confirm using real app-native HTTP path, preserving ledger and audit.
+ const monthRows=await mData('schedule/list',ah,{month:'2026-12'});assert.ok(monthRows.schedules.some(p=>p.practiceId===lAdd.practiceId));assert.ok(monthRows.schedules.every(p=>p.date.startsWith('2026-12-')));
+ await mData('schedule/list',jh,{month:'2026-12'},403);await mData('schedule/list',ah,{month:'2026-13'},400);
+ const {readAppNativeScheduleList}=await import('../d1-staging/app-native/schedule-read.mjs');const historic=(await readAppNativeScheduleList({...adminCtx,now:new Date('2027-01-01T00:00:00Z'),body:{month:'2026-12'}})).data;assert.ok(historic.schedules.some(p=>p.practiceId===lAdd.practiceId));const future=(await readAppNativeScheduleList({...adminCtx,now:new Date('2027-01-01T00:00:00Z')})).data;assert.ok(!future.schedules.some(p=>p.practiceId===lAdd.practiceId));
  const confirmP=await mData('schedule/confirm',ah,{operationId:'OP-SYN-ATTEND-CONF1',practiceId:lAdd.practiceId,expectedVersion:1});
  assert.equal(confirmP.ledgerCreated,true);
  const finance=JSON.stringify(sql.prepare('SELECT * FROM ledger_rows ORDER BY row_id').all());

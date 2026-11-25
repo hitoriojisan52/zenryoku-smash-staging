@@ -441,7 +441,7 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchIm
    if(!m||m.member_id!==s.memberBinding)deny(403,'forbidden');
   }
   const body=await readBody(req,path===P+'receipt/upload'?2050000:4096);
-  if(path===P+'schedule/list'&&Object.keys(body).length!==0)deny(400,'invalid_input');
+  if(path===P+'schedule/list'&&Object.keys(body).some(k=>k!=='month'))deny(400,'invalid_input');
   let store;
   if(c.receiptEnabled&&(receiptRoutes.has(path)||[P+'ledger/change',P+'schedule/delete-preview',P+'schedule/delete'].includes(path))){
    store=createReceiptGasStore({url:env.APP_NATIVE_RECEIPT_GAS_URL,key:env.APP_NATIVE_RECEIPT_GAS_KEY,fetcher:receiptFetchImpl,clock:()=>clock().getTime()});
