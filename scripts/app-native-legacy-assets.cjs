@@ -61,6 +61,7 @@ const ledgerInputUiEdits=[
   ]
 ];
 const formValidationUiEdits=[
+  ["  toast(d.name+'さんのビジター申請を受け付けました');","  toast(d.name+'さんのビジター申請を受け付けました');\n  if(result.notificationStatus!=='accepted'){const n=$('visitorStatus');n.className='stage-system-message stage-system-message--warning';n.textContent='申請は受け付けられましたが、管理者へのLINE通知を確認できません。必要に応じて管理者へご連絡ください。';}"],
   ["  const nameKana=$('stageRegistrationKana').value.normalize('NFKC').replace(/[\\\\s\\\\u00a0\\\\u3000]+/g,'');","  const nameKana=$('stageRegistrationKana').value.normalize('NFKC').replace(/[\\s\\u00a0\\u3000]+/g,'');"],
   [
     "   await window.SMStageUX.showError(new Error('氏名と全角カタカナの氏名カナを確認してください。'));return;",
@@ -310,6 +311,44 @@ function legacyAssets(root){
  replaceAsset('visitor-approval.js',"attending:$('visitorMineEditAttendance').value==='attend'","attending:current.status==='pending'||$('visitorMineEditAttendance').value==='attend'");
  replaceAsset('visitor-approval.js',"result.status!=='approved'||","result.status!==current.status||");
  replaceAsset('live-access-v2.js',"$('memberAccessEditStatusV1656').textContent='氏名カナは全角カタカナで入力してください。';","if(!window.SMD1FormValidation?.show('memberAccessEditKanaV1657','氏名カナは全角カタカナで入力してください。'))$('memberAccessEditStatusV1656').textContent='氏名カナは全角カタカナで入力してください。';");
+ // One card presentation for all three visitor surfaces. Only actions differ.
+ replaceAsset('visitor-approval.js',"if(!admin)who.append(node('span','visitor-status visitor-status--'+data.status,","who.append(node('span','visitor-status visitor-status--'+data.status,");
+ replaceAsset('visitor-approval.js',"head.append(who,node('span','participant-card-attendance '+(","head.append(who);if(data.status==='approved')head.append(node('span','participant-card-attendance '+(");
+ replaceAsset('visitor-approval.js',"admin?'👤 申請者：'+(data.requestedByName||'不明'):''","'👤 申請者：'+(data.requestedByName||'不明'),\n   typeof data.nameKana==='string'&&data.nameKana.trim()?'🔤 '+data.nameKana:''");
+ replaceAsset('visitor-approval.js',"if(typeof data.memo==='string'&&data.memo.trim())info.append(node('div','participant-card-memo','📝 '+data.memo));","if(typeof data.memo==='string'&&data.memo.trim())info.append(node('div','participant-card-memo','📝 '+data.memo));\n  if(typeof data.contactNote==='string'&&data.contactNote.trim())info.append(node('div','participant-card-memo visitor-contact-note','連絡事項：'+data.contactNote));");
+ replaceAsset('visitor-approval.js',"  if(admin){\n   for(const [action,label]","  const edit=node('button','participant-btn-edit btn-blue','修正');edit.type='button';\n  edit.disabled=isHistory||!['pending','approved'].includes(data.status)||(admin?adminConfirmed:mineConfirmed).has(data.practiceId);\n  if(!edit.disabled)edit.addEventListener('click',()=>openEdit(data,admin));\n  actions.append(edit);\n  if(admin){\n   for(const [action,label]");
+ replaceAsset('visitor-approval.js',"   const edit=node('button','participant-btn-edit','修正');\n   const remove=node('button','participant-btn-delete','削除');\n   edit.type='button';remove.type='button';\n   edit.disabled=isHistory||!['pending','approved'].includes(data.status)||mineConfirmed.has(data.practiceId);\n   remove.disabled=isHistory||data.status!=='pending';\n   if(!edit.disabled)edit.addEventListener('click',()=>openEdit(data));\n   if(!remove.disabled)remove.addEventListener('click',()=>openDelete(data));\n   actions.append(edit,remove);","   const remove=node('button','participant-btn-delete btn-danger','削除');remove.type='button';\n   remove.disabled=isHistory||data.status!=='pending';\n   if(!remove.disabled)remove.addEventListener('click',()=>openDelete(data));\n   actions.append(remove);");
+ replaceAsset('visitor-approval.js',"function openEdit(data){\n  if(!['pending','approved'].includes(data.status)||(data.date&&data.date<w.SMDate.todayJst())||mineConfirmed.has(data.practiceId))return;","function openEdit(data,admin=false){\n  if(admin&&actor?.role!=='admin'||!['pending','approved'].includes(data.status)||(data.date&&data.date<w.SMDate.todayJst())||(admin?adminConfirmed:mineConfirmed).has(data.practiceId))return;");
+ replaceAsset('visitor-approval.js',"editTarget={requestId:data.requestId,expectedVersion:data.version,status:data.status};","editTarget={requestId:data.requestId,expectedVersion:data.version,status:data.status,admin};");
+ replaceAsset('visitor-approval.js',"requestId:current.requestId,expectedVersion:current.expectedVersion,action:'edit',operationId:crypto.randomUUID(),","requestId:current.requestId,expectedVersion:current.expectedVersion,action:current.admin?'adminEdit':'edit',operationId:crypto.randomUUID(),");
+ replaceAsset('visitor-approval.js',"   await loadMine();\n   if(refreshAfterDecision)await refreshAfterDecision();","   if(current.admin)await loadAdmin();else await loadMine();\n   if(refreshAfterDecision)await refreshAfterDecision();");
+ replaceAsset('live.html','<h2 id="visitorAdminTitle">👤 ビジター管理</h2>','<h2 id="visitorAdminTitle">👤 ビジター管理</h2><p id="visitorAdminStatus" class="stage-system-message stage-system-message--neutral" role="status" aria-live="polite"></p>');
+ replaceAsset('live.html','<p id="visitorDecisionText"></p>','<p id="visitorDecisionText"></p><label for="visitorDecisionNote" class="dialog-label">連絡事項（任意）</label><textarea id="visitorDecisionNote" class="dialog-input" maxlength="500" rows="4" placeholder="申請者への連絡事項"></textarea><p class="stage-system-message stage-system-message--neutral">審査結果と連絡事項を申請者のLINEに通知します。</p>');
+ replaceAsset('visitor-approval.js',"  $('visitorDecisionDialog').showModal();","  $('visitorDecisionNote').value='';$('visitorDecisionDialog').showModal();");
+ replaceAsset('visitor-approval.js',"  const choice=selected;selected=null;$('visitorDecisionDialog').close();\n  if(!choice)return;","  const choice=selected;if(!choice)return;\n  const contactNote=$('visitorDecisionNote').value.trim();\n  if(contactNote.length>500||/[\\u0000-\\u0008\\u000b-\\u001f\\u007f]/.test(contactNote)){await w.SMStageUX.showError(Object.assign(Error('連絡事項は500文字以内で入力してください。'),{formField:'visitorDecisionNote'}));return;}\n  selected=null;$('visitorDecisionDialog').close();");
+ replaceAsset('visitor-approval.js',"{...choice,operationId:crypto.randomUUID()}","{...choice,contactNote,operationId:crypto.randomUUID()}");
+ replaceAsset('visitor-approval.js',"   await loadAdmin();\n   if(refreshAfterDecision)await refreshAfterDecision();","   await loadAdmin();\n   if(refreshAfterDecision)await refreshAfterDecision();\n   const msg=$('visitorAdminStatus');msg.className='stage-system-message stage-system-message--'+(result.notificationStatus==='accepted'?'success':'warning');\n   msg.textContent=result.notificationStatus==='accepted'?'審査結果を保存し、LINE通知を受け付けました。':'審査結果は保存されましたが、LINE通知を確認できません。申請者へ必要に応じてご連絡ください。';");
+ replaceAsset('visitor-approval.js',"  if(actor?.role!=='admin')throw Error('管理者のみ閲覧できます');","  if(actor?.role!=='admin')throw Error('管理者のみ閲覧できます');\n  $('visitorAdminStatus').textContent='';");
+ // The standalone page does not include the inline live.html card styles.
+ // Scope the shared styles to visitor cards, including the actual disabled color.
+ assets['stage-ui.css']+=`
+.stage-ui .visitor-review-card .participant-card-title{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;font-size:13px;font-weight:700;color:#333}
+.stage-ui .visitor-review-card .participant-card-person{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px;min-width:0}
+.stage-ui .visitor-review-card .participant-card-name{overflow-wrap:anywhere}
+.stage-ui .visitor-review-card .participant-card-category{font-size:10.5px;font-weight:400;color:#333;background:#e0e0e0;padding:1px 3px;border-radius:3px;white-space:nowrap}
+.stage-ui .visitor-review-card .participant-card-attendance{flex:none;white-space:nowrap;font-weight:700}
+.stage-ui .visitor-review-card .participant-card-attendance.is-attending{color:#2e7d32}
+.stage-ui .visitor-review-card .participant-card-attendance.is-absent{color:#c62828}
+.stage-ui .visitor-review-card .visitor-status{font-size:12px;white-space:nowrap;padding:3px 6px;border-radius:5px}
+.stage-ui .visitor-review-card .visitor-status--pending{background:#fff8df;color:#745217}
+.stage-ui .visitor-review-card .visitor-status--approved{background:#e2f2e5;color:#256f38}
+.stage-ui .visitor-review-card .visitor-status--rejected{background:#f9e9e7;color:#a23429}
+.stage-ui .visitor-review-card .participant-card-buttons .participant-btn-edit:not(:disabled){background:#1976d2;color:#fff}
+.stage-ui .visitor-review-card .participant-card-buttons .participant-btn-delete:not(:disabled){background:#c62828;color:#fff}
+.stage-ui .visitor-review-card .visitor-review-actions{flex-wrap:wrap;max-width:55%}
+.stage-ui .visitor-review-card .visitor-contact-note{white-space:pre-wrap}
+.stage-ui #visitorDecisionNote{width:100%;box-sizing:border-box;resize:vertical}
+`;
  const reviewRevision=require('node:crypto').createHash('sha256').update(assets['visitor-approval.js']).digest('hex');
  assets['live.html']=assets['live.html'].replace(/src="visitor-approval\.js(?:\?v=[^"]+)?"/g,'src="visitor-approval.js?v='+reviewRevision+'"');
  // Build the standalone visitor surface from the already normalized,

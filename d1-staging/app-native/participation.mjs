@@ -199,27 +199,30 @@ export async function readVisitorPractices({db,verifiedLineSubject:sub,body,now}
 export async function readVisitors({db,verifiedLineSubject:sub,body}={},admin=false){
  exact(body,[]);const m=await visitorActor(db,sub,admin);
  const r=await batch(db,[admin?adminIdentity(db,sub,m.member_id):identity(db,sub,m.member_id),q(db,dates+' ORDER BY p.practice_date,p.practice_id'),
- q(db,"SELECT v.*,a.attending,a.category AS actual_category,a.registered_by_member_id AS actual_owner,p.practice_date,p.place,p.start_time,owner.display_name AS owner_name FROM visitor_requests v JOIN practices p ON p.practice_id=v.practice_id LEFT JOIN attendances a ON a.practice_id=v.practice_id AND a.participant_id=v.participant_id LEFT JOIN members owner ON owner.member_id=v.requested_by_member_id WHERE p.enabled=1 AND v.status<>'withdrawn'"+(admin?'':' AND v.requested_by_member_id=?')+" ORDER BY v.requested_at_raw DESC,v.request_id DESC",...(admin?[]:[m.member_id]))]);
+ q(db,"SELECT v.*,a.attending,a.category AS actual_category,a.registered_by_member_id AS actual_owner,p.practice_date,p.place,p.start_time,owner.display_name AS owner_name,(SELECT json_extract(o.result_json,'$.response.contactNote') FROM operation_audit o WHERE o.operation='visitor.decide' AND o.target_id=v.request_id AND o.timestamp_raw=v.reviewed_at_raw AND o.actor_member_id=v.reviewed_by_member_id AND json_extract(o.result_json,'$.response.status')=v.status ORDER BY json_extract(o.result_json,'$.response.version') DESC LIMIT 1) AS contact_note FROM visitor_requests v JOIN practices p ON p.practice_id=v.practice_id LEFT JOIN attendances a ON a.practice_id=v.practice_id AND a.participant_id=v.participant_id LEFT JOIN members owner ON owner.member_id=v.requested_by_member_id WHERE p.enabled=1 AND v.status<>'withdrawn'"+(admin?'':' AND v.requested_by_member_id=?')+" ORDER BY v.requested_at_raw DESC,v.request_id DESC",...(admin?[]:[m.member_id]))]);
  const ps=rows(r[1]),requests=rows(r[2]).map(v=>{
   if(!vrOk(v.request_id)||!pvOk(v.participant_id)||!['pending','approved','rejected'].includes(v.status)||!Number.isSafeInteger(v.version)||v.version<0||v.status==='approved'&&(v.actual_category!=='visitor'||v.actual_owner!==v.requested_by_member_id||![0,1].includes(v.attending))||v.status!=='approved'&&v.actual_category!==null)fail('unavailable');
-  return {requestId:v.request_id,practiceId:v.practice_id,participantId:v.participant_id,date:v.practice_date,place:v.place,startTime:v.start_time,name:v.name,nameKana:v.name_kana,memo:v.memo,status:v.status,attending:v.status==='approved'?v.attending===1:null,version:v.version,requestedAt:v.requested_at_raw,reviewedAt:v.reviewed_at_raw,...(admin?{requestedByMemberId:v.requested_by_member_id,requestedByName:v.owner_name||'',reviewedBy:v.reviewed_by_member_id}:{})};
+  return {requestId:v.request_id,practiceId:v.practice_id,participantId:v.participant_id,date:v.practice_date,place:v.place,startTime:v.start_time,name:v.name,nameKana:v.name_kana,memo:v.memo,status:v.status,attending:v.status==='approved'?v.attending===1:null,version:v.version,requestedAt:v.requested_at_raw,reviewedAt:v.reviewed_at_raw,requestedByName:v.owner_name||'',contactNote:typeof v.contact_note==='string'?v.contact_note:'',...(admin?{requestedByMemberId:v.requested_by_member_id,reviewedBy:v.reviewed_by_member_id}:{})};
  });
  return done({requests,practices:ps.map(dateRow),confirmedPracticeIds:ps.filter(p=>p.finance_status==='confirmed').map(p=>p.practice_id)});
 }
 export const readVisitorMine=x=>readVisitors(x,false);
 export const readVisitorAdmin=x=>readVisitors(x,true);
-export async function changeVisitor({db,verifiedLineSubject:sub,body:b,auditHmacKey,now}={},mode){
- const request=mode==='request',decide=mode==='decide',modify=mode==='modify';
+export async function changeVisitor({db,verifiedLineSubject:sub,body:b,auditHmacKey,now,onVisitorCommitted}={},mode){
+ const request=mode==='request',decide=mode==='decide',modify=mode==='modify',adminEdit=modify&&b?.action==='adminEdit';
  if(!b||(!request&&!decide&&!modify))fail('invalid_input');
- exact(b,request?['operationId','requestId','participantId','practiceId','name','nameKana','memo']:decide?['operationId','requestId','practiceId','action','expectedVersion']:b.action==='edit'?['operationId','requestId','action','expectedVersion','name','nameKana','memo','category','attending']:['operationId','requestId','action','expectedVersion']);
- if(!opOk(b.operationId)||!vrOk(b.requestId)||request&&(!pvOk(b.participantId)||!idOk(b.practiceId))||decide&&(!idOk(b.practiceId)||!['approve','reject'].includes(b.action))||modify&&!['edit','delete'].includes(b.action)||!request&&(!Number.isSafeInteger(b.expectedVersion)||b.expectedVersion<0))fail('invalid_input');
- const m=await visitorActor(db,sub,decide),op='visitor.'+mode,target=b.requestId,at=now.toISOString(),today=appNativeNowJst(now);
- const hash=await appNativeHashRequest(auditHmacKey,[op,m.member_id,target,b.participantId,b.practiceId,b.action,b.expectedVersion,b.name,b.nameKana,b.memo,b.attending,b.category]);
+ exact(b,request?['operationId','requestId','participantId','practiceId','name','nameKana','memo']:decide?['operationId','requestId','practiceId','action','expectedVersion',...(Object.hasOwn(b,'contactNote')?['contactNote']:[])]:['edit','adminEdit'].includes(b.action)?['operationId','requestId','action','expectedVersion','name','nameKana','memo','category','attending']:['operationId','requestId','action','expectedVersion']);
+ if(!opOk(b.operationId)||!vrOk(b.requestId)||request&&(!pvOk(b.participantId)||!idOk(b.practiceId))||decide&&(!idOk(b.practiceId)||!['approve','reject'].includes(b.action))||modify&&!['edit','adminEdit','delete'].includes(b.action)||!request&&(!Number.isSafeInteger(b.expectedVersion)||b.expectedVersion<0))fail('invalid_input');
+ const hasNote=decide&&Object.hasOwn(b,'contactNote');
+ if(hasNote&&(typeof b.contactNote!=='string'||b.contactNote.length>500||/[\u0000-\u0008\u000b-\u001f\u007f]/.test(b.contactNote)))fail('invalid_input');
+ const contactNote=hasNote?b.contactNote.trim():'';
+ const m=await visitorActor(db,sub,decide||adminEdit),op='visitor.'+mode,target=b.requestId,at=now.toISOString(),today=appNativeNowJst(now);
+ const hash=await appNativeHashRequest(auditHmacKey,[op,m.member_id,target,b.participantId,b.practiceId,b.action,b.expectedVersion,b.name,b.nameKana,b.memo,b.attending,b.category,...(hasNote?[b.contactNote]:[])]);
  const prior=await appNativeLookupOperation(db,b.operationId);
  if(prior){const a=parseChangeReceipt(prior,op,m.member_id,target,b.operationId);if(!a||a.requestHash!==hash)fail('conflict');return done(a.response);}
  const v=await q(db,'SELECT * FROM visitor_requests WHERE request_id=?',target).first();
  if(request&&v)fail('conflict');if(!request&&!v)fail('not_found');
- if(v&&(modify&&v.requested_by_member_id!==m.member_id||decide&&v.practice_id!==b.practiceId))fail('forbidden');
+ if(v&&(modify&&!adminEdit&&v.requested_by_member_id!==m.member_id||decide&&v.practice_id!==b.practiceId))fail('forbidden');
  if(v&&(v.version!==b.expectedVersion||v.version===Number.MAX_SAFE_INTEGER))fail('conflict');
  const id=request?b.practiceId:v.practice_id,person=request?b.participantId:v.participant_id;
  if(!pvOk(person)||!idOk(id))fail('conflict');
@@ -228,7 +231,7 @@ export async function changeVisitor({db,verifiedLineSubject:sub,body:b,auditHmac
  if(p.finance_locked||((request||modify)&&p.practice_date<today))fail('conflict');
  const old=await q(db,'SELECT * FROM attendances WHERE practice_id=? AND participant_id=?',id,person).first(),payment=await q(db,'SELECT * FROM payments WHERE practice_id=? AND participant_id=?',id,person).first();
  if(!old&&payment)fail('conflict');
- const stmts=[decide?adminIdentity(db,sub,m.member_id):identity(db,sub,m.member_id),guard(db,"EXISTS(SELECT 1 FROM app_setup_state WHERE singleton_key='app' AND state='ready' AND generation>=2) AND NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=?) AND EXISTS(SELECT 1 FROM practices p WHERE p.practice_id=? AND p.enabled=1 AND p.version=? AND "+openLedger+" AND "+ledgerValid+((request||modify)?" AND p.practice_date>=?":"")+")",b.operationId,id,p.version,...((request||modify)?[today]:[]))];
+ const stmts=[(decide||adminEdit)?adminIdentity(db,sub,m.member_id):identity(db,sub,m.member_id),guard(db,"EXISTS(SELECT 1 FROM app_setup_state WHERE singleton_key='app' AND state='ready' AND generation>=2) AND NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=?) AND EXISTS(SELECT 1 FROM practices p WHERE p.practice_id=? AND p.enabled=1 AND p.version=? AND "+openLedger+" AND "+ledgerValid+((request||modify)?" AND p.practice_date>=?":"")+")",b.operationId,id,p.version,...((request||modify)?[today]:[]))];
  const add=(sql,...v)=>stmts.push(q(db,sql,...v)),check=(sql,...v)=>stmts.push(guard(db,sql,...v)),one=()=>check('changes()=1');
  let status,version;
  if(request){
@@ -245,7 +248,7 @@ export async function changeVisitor({db,verifiedLineSubject:sub,body:b,auditHmac
   if(touchesParticipant)check("EXISTS(SELECT 1 FROM practices p WHERE p.practice_id=? AND NOT "+match+")",id);
   if(v.status==='pending')check("NOT EXISTS(SELECT 1 FROM attendances WHERE participant_id=?) AND NOT EXISTS(SELECT 1 FROM payments WHERE participant_id=?)",person,person);
   const snap=JSON.stringify({schema:1,request:v,attendance:old||null,payment:payment||null});
-  add("INSERT INTO visitor_decision_archive(operation_id,request_id,practice_id,actor_member_id,action,before_json,created_at_raw,status) VALUES(?,?,?,?,?,?,?,'completed')",b.operationId,target,id,m.member_id,modify?'member.'+b.action:b.action,snap,at);one();
+  add("INSERT INTO visitor_decision_archive(operation_id,request_id,practice_id,actor_member_id,action,before_json,created_at_raw,status) VALUES(?,?,?,?,?,?,?,'completed')",b.operationId,target,id,m.member_id,modify?(adminEdit?'admin.edit':'member.'+b.action):b.action,snap,at);one();
   if(decide){
    status=b.action==='approve'?'approved':'rejected';
    if(status==='approved'){
@@ -255,7 +258,7 @@ export async function changeVisitor({db,verifiedLineSubject:sub,body:b,auditHmac
     stmts.push(...plan.stmts);
    }
    add("UPDATE visitor_requests SET status=?,version=version+1,reviewed_at_raw=?,reviewed_by_member_id=?,last_operation_id=? WHERE request_id=? AND version=?",status,at,m.member_id,b.operationId,target,v.version);one();
-  }else if(b.action==='edit'){
+  }else if(['edit','adminEdit'].includes(b.action)){
    if(b.category!=='visitor'||typeof b.attending!=='boolean')fail('invalid_input');
    const n=visitorFields(b);
    if(v.status==='pending'){
@@ -272,9 +275,16 @@ export async function changeVisitor({db,verifiedLineSubject:sub,body:b,auditHmac
   }
   version=v.version+1;
  }
- const response={requestId:target,practiceId:id,participantId:person,status,version,operationId:b.operationId};
+ const response={requestId:target,practiceId:id,participantId:person,status,version,operationId:b.operationId,...(hasNote?{contactNote}:{})};
  add("INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,?,?,?,?,?)",b.operationId,op,m.member_id,at,target,JSON.stringify({requestHash:hash,response}));one();
- await batch(db,stmts,true);return done(response);
+ await batch(db,stmts,true);
+ // External notification is separate from a committed business operation. Replays above never send.
+ if((request||decide)&&typeof onVisitorCommitted==='function'){
+  let notificationStatus='unconfirmed';
+  try{const n=request?visitorFields(b):{name:v.name,kana:v.name_kana,memo:v.memo};notificationStatus=await onVisitorCommitted({kind:request?'request':'decision',ownerMemberId:request?m.member_id:v.requested_by_member_id,date:p.practice_date,place:p.place,name:n.name,kana:n.kana,memo:n.memo,status,contactNote});}catch{}
+  return done({...response,notificationStatus});
+ }
+ return done(response);
 }
 export const requestVisitor=x=>changeVisitor(x,'request');
 export const decideVisitor=x=>changeVisitor(x,'decide');
