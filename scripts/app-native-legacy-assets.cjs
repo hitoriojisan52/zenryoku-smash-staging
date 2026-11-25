@@ -46,6 +46,20 @@ const receiptUiEdits=[
     "notice.textContent=S.actor.receiptAvailable?'D1移行中：集金・会計・対戦表・領収書'+(S.actor.guestShareAvailable?'・閲覧QR':'')+'が利用できます。':S.actor.guestShareAvailable?'D1移行中：集金・会計・対戦表・閲覧QRが利用できます。領収書は未接続です。':'D1移行中：集金・会計・対戦表が利用できます。領収書・閲覧QRは未接続です。';"
   ]
 ];
+const ledgerInputUiEdits=[
+  [
+    " $('ledgerReimbursementAmount').value=row?.expense??'';$('ledgerEditDate').value=row?.date||today();$('ledgerEditLabel').value=row?.label||'';\n $('ledgerEditIncome').value=row?.income??0;$('ledgerEditExpense').value=row?.expense??0;",
+    " $('ledgerReimbursementAmount').value=targetKind==='reimbursement'?(row?.expense??''):'';$('ledgerEditDate').value=row?.date||today();$('ledgerEditLabel').value=row?.label||'';\n $('ledgerEditIncome').value=targetKind==='other'?(row?.income??''):'';$('ledgerEditExpense').value=targetKind==='other'?(row?.expense??''):'';"
+  ],
+  [
+    " // Validate synchronously, BEFORE the full-screen spinner can appear.\n if(kind==='other'){\n  updateLedgerAmountValidity_();\n  if(!$('ledgerEditForm').reportValidity())return;\n }",
+    " // Run native validation explicitly, so a rejected submit cannot appear inert.\n // The form has novalidate only to route the attempt here; reportValidity\n // and the original server rules still reject invalid inputs before any write.\n updateLedgerAmountValidity_();\n const form=$('ledgerEditForm');\n if(!form.reportValidity()){\n  const invalid=form.querySelector(':invalid'),id=invalid?.id;\n  const detail=['ledgerEditIncome','ledgerEditExpense','ledgerReimbursementAmount'].includes(id)?'LEDGER_AMOUNT':['ledgerEditDate','ledgerPayoutDate'].includes(id)?'LEDGER_DATE_FORMAT':['ledgerEditLabel','ledgerReimbursementItem','ledgerReimbursementPayee'].includes(id)?'LEDGER_LABEL':'LEDGER_FIELDS';\n  await window.SMStageUX.showError(Object.assign(new Error('入力内容を確認してください。'),{code:'invalid_input',status:400,apiPath:'/api/ledger/change',apiAction:S.mode==='edit'?'edit':'add',detail}));return;\n }"
+  ],
+  [
+    " $('reimbursementBtn').addEventListener('click',()=>{$('payoutDate').value=today();syncPayoutWeekday_('payoutDate','payoutWeekday');",
+    " $('reimbursementBtn').addEventListener('click',()=>{$('payoutDate').value=today();$('reimbursementAmount').value='';syncPayoutWeekday_('payoutDate','payoutWeekday');"
+  ]
+];
 const navigationUiEdits=[
  [" S.actor=await call('/api/session');\n if(S.actor.collectionAvailable)notice.textContent=", " S.actor=await call('/api/session');\n setupRegistration_();\n if(S.actor.collectionAvailable)notice.textContent="],
   [
@@ -143,7 +157,7 @@ function legacyAssets(root){
  const marker=" const admin=S.actor.role==='admin',participation=S.actor.participationAvailable===true,manager=['admin','duty'].includes(S.actor.role);";
  if(!live.includes(marker)||!live.includes('領収書・閲覧QR等は未接続です。'))throw Error('native archive UI contract changed');
  assets['live.js']=live.replace(marker,marker+"\n window.SMD1ArchiveReview?.setup(S.actor);\n window.SMD1ReceiptReview?.setup(S.actor);\n window.SMD1MatchArchive?.setup(S.actor);").replace("notice.textContent='D1移行中：集金・会計・対戦表が利用できます。領収書・閲覧QR等は未接続です。';","notice.textContent=S.actor.guestShareAvailable?'D1移行中：集金・会計・対戦表・閲覧QRが利用できます。領収書は未接続です。':'D1移行中：集金・会計・対戦表が利用できます。領収書・閲覧QRは未接続です。';");
- for(const [from,to] of [...receiptUiEdits,...navigationUiEdits]){if(assets['live.js'].split(from).length!==2)throw Error('native receipt UI contract changed');assets['live.js']=assets['live.js'].replace(from,to);}
+ for(const [from,to] of [...receiptUiEdits,...navigationUiEdits,...ledgerInputUiEdits]){if(assets['live.js'].split(from).length!==2)throw Error('native receipt UI contract changed');assets['live.js']=assets['live.js'].replace(from,to);}
  replace('<iframe id="receiptPreviewPdf" class="receipt-preview-pdf" title="領収書PDF" hidden></iframe>','<div id="receiptPdfStatus" class="stage-system-message" role="status" hidden></div><div id="receiptPreviewPdf" class="receipt-pdf-canvas" hidden><div class="modal-actions"><button id="receiptPdfPrev" type="button" class="btn-outline" disabled>前のページ</button><span id="receiptPdfPage"></span><button id="receiptPdfNext" type="button" class="btn-outline" disabled>次のページ</button></div><div id="receiptPdfCanvas"></div></div>');
  replace('<button id="d1ArchiveOpen"','<button id="d1ReceiptReviewOpen" type="button" class="btn-outline" hidden disabled>領収書の保存状況確認</button><button id="d1ArchiveOpen"');
  replace('<script src="date-format.js?v=1664"></script>','<dialog id="d1ReceiptReviewDialog" class="stage-has-toolbar" aria-labelledby="d1ReceiptReviewTitle"><div class="stage-dialog-toolbar"><h2 id="d1ReceiptReviewTitle">領収書の保存状況確認</h2><div class="stage-dialog-toolbar-actions"><button id="d1ReceiptReviewClose" type="button" class="btn-outline stage-dialog-top-close">✕ 閉じる</button></div></div><p class="stage-system-message stage-system-message--neutral">保存結果が不明な領収書を照合します。再登録・削除・復元は行いません。</p><div id="d1ReceiptReviewRecords"></div><div class="modal-actions"><button id="d1ReceiptReviewRefresh" type="button" class="btn-outline">更新</button><button id="d1ReceiptReviewNext" type="button" class="btn-outline" disabled>次の5件</button></div></dialog><script src="date-format.js?v=1664"></script>');
@@ -217,8 +231,21 @@ function legacyAssets(root){
  // Dynamic screen-level close buttons in dialog-close.js already use ✕.
  // Dynamic refresh labels (member/guest) already use 🔄 outside loading.
  assets['d1-ui-interaction.js']=fs.readFileSync(path.join(root,'d1-staging/app-native/d1-ui-interaction.js'),'utf8');
+ // Amount examples are placeholders, never submitted values. New forms
+ // start blank; editing retains the actual saved amount.
+ replaceAsset('live.html','<form id="ledgerEditForm">','<form id="ledgerEditForm" novalidate>');
+ for(const id of ['ledgerEditIncome','ledgerEditExpense','ledgerReimbursementAmount','reimbursementAmount']){
+  const rx=new RegExp('<input\\b[^>]*\\bid="'+id+'"[^>]*>','g'),hits=[...assets['live.html'].matchAll(rx)];
+  if(hits.length!==1||/\bplaceholder=/.test(hits[0][0]))throw Error('native money placeholder contract: '+id);
+  assets['live.html']=assets['live.html'].replace(hits[0][0],hits[0][0].slice(0,-1)+' placeholder="0">');
+ }
+ // Content-address the actual generated script, not the legacy version tag.
+ const liveRevision=require('node:crypto').createHash('sha256').update(assets['live.js']).digest('hex');
+ const liveSrc=/src="live\.js(?:\?v=[^"]+)?"/g;
+ if([...assets['live.html'].matchAll(liveSrc)].length!==1)throw Error('native live script version contract');
+ assets['live.html']=assets['live.html'].replace(liveSrc,'src="live.js?v='+liveRevision+'"');
  html=assets['live.html'];
  for(const m of html.matchAll(/(?:src|href)="([^"]+)"/g)){const v=m[1].split('?')[0];if(v.startsWith('/d1-app/'))continue;if(!Object.hasOwn(assets,v))throw Error('unexpected UI asset: '+v);}
  return assets;
 }
-module.exports={legacyAssets,receiptUiEdits,navigationUiEdits};
+module.exports={legacyAssets,receiptUiEdits,navigationUiEdits,ledgerInputUiEdits};

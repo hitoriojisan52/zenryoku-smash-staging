@@ -860,6 +860,12 @@ async function main(){
    for(let i=0;i<6;i++){if(i)await new Promise(resolve=>setTimeout(resolve,5000));if(await inspectSchedule(c,fetch,complete)&&(!liffId||await inspectLiff(c,liffId))&&(!memberState||(await inspectMembers(c)&&await inspectParticipation(c)&&await inspectGuest(c,fetch,guestState)&&(!receiptUrl||await inspectReceipt(c,fetch,true))))){if(memberState){const m=query(c,conf,"SELECT COUNT(*) AS eligible FROM practices p WHERE p.enabled=1 AND (SELECT COUNT(*) FROM attendances a WHERE a.practice_id=p.practice_id AND a.attending=1)>=4");if(m.length!==1||!Number.isSafeInteger(m[0].eligible))stop('MATCH_TEST_READINESS_UNKNOWN');console.log('ZS_APP_STAGE_MATCH_TEST_READINESS: enabled_practices_with_4_attendees='+m[0].eligible);}
     let messagingVisible=false;for(let k=0;k<6;k++){if(k)await new Promise(resolve=>setTimeout(resolve,5000));if(await messaging.inspectGate(c,!!(messagingProof||oldBot))){messagingVisible=true;break;}}if(!messagingVisible)stop('MESSAGING_PUBLIC_GATE');
     if(messagingProof){const state=await messaging.configure(c,messagingProof);console.log('ZS_APP_STAGE_MESSAGING_READY: signed LINE empty-event test and exact endpoint verified; active='+state.active+'; no member reply sent');}else console.log('ZS_APP_STAGE_MESSAGING_GATE: '+(oldBot?'unsigned request rejected':'closed'));
+    // Confirm exact delivered JS bytes under the content-addressed URL; this is
+    // a read-only public asset probe, not an authenticated business operation.
+    const expected=require('./app-native-legacy-assets.cjs').legacyAssets(ROOT)['live.js'];
+    const revision=require('node:crypto').createHash('sha256').update(expected).digest('hex');
+    let current=false;for(let n=0;n<6;n++){if(n)await new Promise(resolve=>setTimeout(resolve,5000));try{const res=await fetch(c.origin+'/d1-app/liff/live.js?v='+revision,{method:'GET',cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(10000)});if(res.status===200&&!res.redirected&&(await res.text())===expected){current=true;break;}}catch{}}
+    if(!current)stop('NATIVE_LIVE_SCRIPT_WITNESS_FAILED');console.log('ZS_APP_STAGE_LIVE_SCRIPT_READY: '+revision);
     console.log('ZS_APP_STAGE_SCHEDULE_READY: master menu, unauthenticated page/API refusal, setup closed, initial ledger and members unchanged; no schedule write performed');return;}}
    stop('SCHEDULE_PUBLIC_WITNESS_FAILED');
   }
