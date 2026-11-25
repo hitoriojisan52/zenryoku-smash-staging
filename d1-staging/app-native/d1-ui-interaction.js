@@ -6,9 +6,24 @@
  const blocked='[inert],:disabled,[aria-disabled="true"]';
  const errorOrBusy='[data-popup-kind="error"],[data-popup-kind="busy"],[role="alertdialog"],#matchBusyOverlay';
  const inline='.stage-system-message.stage-system-message--error';
+ // Kana errors use the same browser-native constraint bubble as required names.
+ const kanaFields=new Set(['visitorKana','visitorMineEditKana','participantKana','stageRegistrationKana','registrationKana','memberAccessEditKanaV1657']);
+ function clearKanaValidity(event){
+  const field=event.currentTarget;
+  field.setCustomValidity('');
+  field.removeEventListener('input',clearKanaValidity);
+  field.removeEventListener('blur',clearKanaValidity);
+ }
  window.SMD1FormValidation=Object.freeze({show(id,message){
   const field=typeof id==='string'&&document.getElementById(id);
   if(!field||!field.closest('form,dialog[open]')||field.disabled||field.closest('[hidden],[inert]')||typeof message!=='string')return false;
+  if(kanaFields.has(id)){
+   field.setCustomValidity(message);
+   field.addEventListener('input',clearKanaValidity);
+   field.addEventListener('blur',clearKanaValidity);
+   field.reportValidity();
+   return true;
+  }
   const noteId=field.id+'-input-error';
   let note=document.getElementById(noteId);
   if(!note){
