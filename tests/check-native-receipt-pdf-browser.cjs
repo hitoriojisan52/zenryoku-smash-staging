@@ -106,24 +106,27 @@ window.ledgerTest={
   await evalInPage('ledgerTest.openReimbursement()');
   const reimburse=await evalInPage('ledgerTest.inspect()');assert.equal(reimburse.inactive,false);assert.equal(reimburse.valid,true);
   await evalInPage('document.getElementById("ledgerReimbursementAmount").value="0";ledgerTest.click()');
-  const invalid=await evalInPage('ledgerTest.inspect()');assert.equal(invalid.valid,false);assert.equal(invalid.writes.length,1);assert.equal(invalid.error,true);assert.equal(invalid.errorTitle,'収支金額エラー');
-  // HTMLDialogElement.close() queues the close event; wait for the real
-  // shared UI's close handler before attempting another operation.
-  await evalInPage('new Promise(resolve=>{document.getElementById("stageErrorDialog").addEventListener("close",resolve,{once:true});document.getElementById("stageErrorOkay").click();})');
+  const invalid=await evalInPage('ledgerTest.inspect()');assert.equal(invalid.valid,false);assert.equal(invalid.writes.length,1);assert.equal(invalid.error,false);assert.equal(invalid.open,true);
+  assert.equal(await evalInPage('document.activeElement.id'),'ledgerReimbursementAmount');
+  assert.ok(await evalInPage('document.getElementById("ledgerReimbursementAmount").validity.rangeUnderflow'));
+  assert.ok(await evalInPage('document.getElementById("ledgerReimbursementAmount").validationMessage.length>0'));
   await evalInPage('document.getElementById("ledgerReimbursementAmount").value="250";ledgerTest.click()');
   await until(async()=>((await evalInPage('ledgerTest.inspect()')).writes.length===2));
   const r=await evalInPage('ledgerTest.inspect()');assert.equal(r.writes[1].b.amount,250);assert.equal(r.writes[1].b.action,'edit');
   await evalInPage('ledgerTest.addOther();document.getElementById("ledgerEditLabel").value="架空追加"');
   const fresh=await evalInPage('ledgerTest.inspect()');assert.equal(fresh.income,'');assert.equal(fresh.expense,'');assert.equal(fresh.zero,'');
-  await evalInPage('ledgerTest.click()');
-  const blank=await evalInPage('ledgerTest.inspect()');assert.equal(blank.writes.length,2);assert.equal(blank.error,true);assert.equal(blank.errorTitle,'収支金額エラー');
-  // HTMLDialogElement.close() queues the close event; wait for the real
-  // shared UI's close handler before attempting another operation.
-  await evalInPage('new Promise(resolve=>{document.getElementById("stageErrorDialog").addEventListener("close",resolve,{once:true});document.getElementById("stageErrorOkay").click();})');
+  await evalInPage('document.getElementById("ledgerEditLabel").value="";ledgerTest.click()');
+  const missing=await evalInPage('ledgerTest.inspect()');assert.equal(missing.error,false);assert.equal(missing.writes.length,2);
+  assert.equal(await evalInPage('document.activeElement.id'),'ledgerEditLabel');
+  assert.ok(await evalInPage('document.getElementById("ledgerEditLabel").validity.valueMissing'));
+  await evalInPage('document.getElementById("ledgerEditLabel").value="架空追加";ledgerTest.click()');
+  const blank=await evalInPage('ledgerTest.inspect()');assert.equal(blank.writes.length,2);assert.equal(blank.error,false);assert.equal(blank.open,true);
+  assert.equal(await evalInPage('document.activeElement.id'),'ledgerEditExpense');
+  assert.equal(await evalInPage('document.getElementById("ledgerEditExpense").validationMessage'),'集金額または支出額を1円以上入力してください');
   await evalInPage('ledgerTest.editIncome(100);ledgerTest.click()');
   await until(async()=>((await evalInPage('ledgerTest.inspect()')).writes.length===3));
   assert.equal((await evalInPage('ledgerTest.inspect()')).writes[2].b.action,'add');
   const placeholders=await evalInPage('(["ledgerEditIncome","ledgerEditExpense","ledgerReimbursementAmount","reimbursementAmount"].map(id=>document.getElementById(id).placeholder))');assert.deepEqual(placeholders,['0','0','0','0']);
-  console.log('Actual Chromium ledger form: pointer submit, visible validation error, blank defaults/placeholder and saved edit values PASS');
+  console.log('Actual Chromium ledger form: pointer submit, field-local native validation/no popup/no write, correction, blank defaults and saved edit values PASS');
  }finally{if(ws)ws.close();chrome.kill('SIGKILL');server.close();await delay(300);fs.rmSync(profile,{recursive:true,force:true});}
 })().catch(e=>{console.error(e);process.exitCode=1;});

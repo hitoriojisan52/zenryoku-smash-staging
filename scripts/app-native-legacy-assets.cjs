@@ -53,7 +53,7 @@ const ledgerInputUiEdits=[
   ],
   [
     " // Validate synchronously, BEFORE the full-screen spinner can appear.\n if(kind==='other'){\n  updateLedgerAmountValidity_();\n  if(!$('ledgerEditForm').reportValidity())return;\n }",
-    " // Run native validation explicitly, so a rejected submit cannot appear inert.\n // The form has novalidate only to route the attempt here; reportValidity\n // and the original server rules still reject invalid inputs before any write.\n updateLedgerAmountValidity_();\n const form=$('ledgerEditForm');\n if(!form.reportValidity()){\n  const invalid=form.querySelector(':invalid'),id=invalid?.id;\n  const detail=['ledgerEditIncome','ledgerEditExpense','ledgerReimbursementAmount'].includes(id)?'LEDGER_AMOUNT':['ledgerEditDate','ledgerPayoutDate'].includes(id)?'LEDGER_DATE_FORMAT':['ledgerEditLabel','ledgerReimbursementItem','ledgerReimbursementPayee'].includes(id)?'LEDGER_LABEL':'LEDGER_FIELDS';\n  await window.SMStageUX.showError(Object.assign(new Error('入力内容を確認してください。'),{code:'invalid_input',status:400,apiPath:'/api/ledger/change',apiAction:S.mode==='edit'?'edit':'add',detail}));return;\n }"
+    " // Validate before entering the busy overlay. Native reportValidity presents\n // the reason at the first invalid field, not in a system-error dialog.\n updateLedgerAmountValidity_();\n if(!$('ledgerEditForm').reportValidity())return;"
   ],
   [
     " $('reimbursementBtn').addEventListener('click',()=>{$('payoutDate').value=today();syncPayoutWeekday_('payoutDate','payoutWeekday');",
