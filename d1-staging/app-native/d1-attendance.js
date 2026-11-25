@@ -95,7 +95,7 @@
   }catch(e){failed(e,true);}finally{busy=false;controls();}
  }
  async function closeScreen(){
-  if(busy||closed)return;closed=true;drafts.clear();controls();notice.hidden=true;reload.hidden=true;auth.hidden=true;$('attendanceClosed').hidden=false;
+  if(busy||closed)return;closed=true;drafts.clear();controls();notice.hidden=true;reload.hidden=true;$('attendanceNameRow').hidden=true;auth.hidden=true;$('attendanceClosed').hidden=false;
   try{const sdk=window.liff;if(sdk?.isInClient?.()){sdk.closeWindow();return;}}catch{}
   try{window.close();}catch{}
  }
