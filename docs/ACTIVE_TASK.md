@@ -115,3 +115,6 @@
 
 ## 長期認証の検証環境適用承認
 - ユーザー明示承認（Issue #517 comment7165616165）。専用D1のapp_session_windows 1表だけ、既存業務全表のprivate snapshot前後一致、既存receipt保全・日程/会計/会員・Cron/LINE/設定照合後に専用Worker flagを1回有効化。通常update-scheduleも新schema/flagを保持。部分状態/結果不明/変更検出は停止、無条件再実行・DROP禁止。PR CI成功後のmain初回限定activation。LINE実機・性能は未確認。旧環境/本番/開発者権限は変更しない。
+
+## 長期認証実配備の読取制限対処
+- #612 main 6b7442c3 CI5/5、Pages45636883992成功、Worker45636884920 remote139284870800停止（D1 EXPRESSION_LIMIT commandBytes6303、LONG_SCHEMA_READYなし）。コード順序上、DDL前の全表snapshot読み取りで停止。再適用はユーザー承認済みの同一操作に限定、正本schema/flagの未適用状態を再照合し、4表以下ごとの決定的snapshotと変更前2回の一致、変更後の全表比較を行う。未知状態や部分適用は停止、DDLの無条件再実行なし。

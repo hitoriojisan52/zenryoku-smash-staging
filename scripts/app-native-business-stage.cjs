@@ -561,9 +561,11 @@ async function registerCron(c,fetcher=fetch,{upgrade=false}={}){
 }
 // Exact private comparison for the authorized additive migration only.
 // One SELECT snapshot across all known non-auth tables, no row data in logs.
+// Keep each read well below the D1 expression-tree/compound-select limit.
+const LONG_SNAPSHOT_BATCH=4;
 function longBusinessSnapshotSql(columns,tables){
  const quote=n=>{if(!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(n))stop('LONG_SNAPSHOT_IDENTIFIER');return '"'+n+'"';};
- if(!Array.isArray(columns)||!Array.isArray(tables)||!tables.length||new Set(tables).size!==tables.length)stop('LONG_SNAPSHOT_INVENTORY');
+ if(!Array.isArray(columns)||!Array.isArray(tables)||!tables.length||tables.length>LONG_SNAPSHOT_BATCH||new Set(tables).size!==tables.length)stop('LONG_SNAPSHOT_INVENTORY');
  return tables.map(n=>{
   const cols=columns.filter(x=>x.table_name===n).map(x=>quote(x.name));
   if(!cols.length||new Set(cols).size!==cols.length)stop('LONG_SNAPSHOT_COLUMNS');
@@ -574,8 +576,16 @@ function longBusinessSnapshotSql(columns,tables){
 function longBusinessSnapshot(c,conf){
  const tables=expectedSchema(true,true,true,true).tables.filter(n=>!n.startsWith('app_auth_')&&!n.startsWith('app_liff_'));
  const columns=query(c,conf,"SELECT m.name AS table_name,p.name FROM sqlite_master m JOIN pragma_table_info(m.name) p WHERE m.type='table' AND m.name NOT LIKE 'sqlite_%' AND m.name NOT LIKE '_cf_%' ORDER BY m.name,p.cid");
- const rows=query(c,conf,longBusinessSnapshotSql(columns,tables));
- if(rows.length!==tables.length||rows.some((x,i)=>x.name!==tables[i]||typeof x.rows!=='string'))stop('LONG_SNAPSHOT_RESULT');
+ return longBusinessSnapshotDigest(columns,tables,sql=>query(c,conf,sql));
+}
+function longBusinessSnapshotDigest(columns,tables,read){
+ if(!Array.isArray(tables)||!tables.length||new Set(tables).size!==tables.length||tables.some((n,i)=>i>0&&tables[i-1]>=n))stop('LONG_SNAPSHOT_INVENTORY');
+ const rows=[];
+ for(let i=0;i<tables.length;i+=LONG_SNAPSHOT_BATCH){
+  const group=tables.slice(i,i+LONG_SNAPSHOT_BATCH),part=read(longBusinessSnapshotSql(columns,group));
+  if(!Array.isArray(part)||part.length!==group.length||part.some((x,j)=>x.name!==group[j]||typeof x.rows!=='string'))stop('LONG_SNAPSHOT_RESULT');
+  rows.push(...part);
+ }
  return crypto.createHash('sha256').update(JSON.stringify(rows)).digest('hex');
 }
 async function inspectLong(c,enabled,fetcher=fetch){
@@ -923,6 +933,11 @@ async function main(){
     assertBindings(c,current,approval,liffId,complete,memberState,guestState,receiptUrl,false);
     if(current.cron[0]!==CRON||messaging.fromSurface(c,current)!==oldBot||verifySchema(c,conf,schemaMode)!=='ready')stop('LONG_PREFLIGHT_CHANGED');
     longBefore=longBusinessSnapshot(c,conf);
+    // A stable second read excludes a concurrent change during the bounded
+    // multi-query snapshot; the full post-DDL and post-upload comparison stays.
+    if(longBusinessSnapshot(c,conf)!==longBefore)stop('LONG_BUSINESS_SNAPSHOT_UNSTABLE');
+    if(verifySchema(c,conf,schemaMode)!=='ready')stop('LONG_PREFLIGHT_CHANGED');
+    console.log('ZS_APP_STAGE_LONG_PREFLIGHT_READY: exact original schema, stable private business snapshot; table absent');
     cli(c,c.d1Token,['d1','execute','APP_NATIVE_BFF_DB','--remote','--config',conf,'--file',path.join(ROOT,LONG_SCHEMA),'--yes']);
     schemaMode.longState=true;
     if(verifySchema(c,conf,schemaMode)!=='ready'||longBusinessSnapshot(c,conf)!==longBefore)stop('LONG_SCHEMA_OR_BUSINESS_UNKNOWN');
@@ -1051,4 +1066,4 @@ if(require.main===module)main().catch(e=>{
  console.error(typeof e?.message==='string'&&/^ZS_(?:APP_STAGE|MATCH_FIXTURE)_NO_GO_[A-Z0-9_]+$/.test(e.message)?e.message:'ZS_APP_STAGE_NO_GO_UNCLASSIFIED');
  process.exitCode=1;
 });
-module.exports={longBindings,longFromSurface,longBusinessSnapshotSql,inspectLong,attendanceAutoWitnessSql,receiptBindings,receiptFromSurface,inspectReceipt,guestWitnessClauses,guestBindings,guestFromSurface,inspectGuest,matchWitnessClauses,ledgerWitnessClauses,collectionWitnessClauses,participationWitnessClauses,memberBindings,memberFromSurface,inspectMembers,classifyArchivedPublication,verifyScheduleArchiveRows,registerCron,scheduleBindings,completeFromSurface,CRON,LEGACY_CRON,liffBindings,liffIdFromSurface,inspectLiff,readConfig,manual,expectedSchema,schemaText,metadata,provisionTest,inspectSchedule,setupWitnessSql,classifySetupWitness,parseSetupApproval,setupBindings,assertBindings,proveDb,proveWorker,upload,health,inspectPublicAuth,updateMetadata,NAME,DBNAME};
+module.exports={longBindings,longFromSurface,longBusinessSnapshotSql,longBusinessSnapshotDigest,inspectLong,attendanceAutoWitnessSql,receiptBindings,receiptFromSurface,inspectReceipt,guestWitnessClauses,guestBindings,guestFromSurface,inspectGuest,matchWitnessClauses,ledgerWitnessClauses,collectionWitnessClauses,participationWitnessClauses,memberBindings,memberFromSurface,inspectMembers,classifyArchivedPublication,verifyScheduleArchiveRows,registerCron,scheduleBindings,completeFromSurface,CRON,LEGACY_CRON,liffBindings,liffIdFromSurface,inspectLiff,readConfig,manual,expectedSchema,schemaText,metadata,provisionTest,inspectSchedule,setupWitnessSql,classifySetupWitness,parseSetupApproval,setupBindings,assertBindings,proveDb,proveWorker,upload,health,inspectPublicAuth,updateMetadata,NAME,DBNAME};
