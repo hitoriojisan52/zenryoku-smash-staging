@@ -5,7 +5,7 @@
  const choices={attend:$('attendanceAttend'),undecided:$('attendanceMaybe'),absent:$('attendanceAbsent')};
  const labels={attend:'参加',undecided:'未定',absent:'欠席',unanswered:'未回答'};
  const call=(path,body)=>window.SMD1Transport.call('/api/'+path,body);
- let actor=null,practices=[],answers=[],selected='',choice='attend',busy=false,uncertain=true,closed=false;
+ let actor=null,practices=[],answers=[],selected='',choice='',busy=false,uncertain=true,closed=false;
  const drafts=new Map(),headers=[];
  const setStatus=(kind,text)=>{notice.className='stage-system-message stage-system-message--'+kind;notice.textContent=text;notice.hidden=!text;};
  const answer=()=>answers.find(x=>x.practiceId===selected);
@@ -15,14 +15,14 @@
   form.hidden=closed||!actor;
   for(const h of headers)h.disabled=busy||closed||uncertain;
   for(const [v,b] of Object.entries(choices)){b.disabled=blocked||(v==='undecided'&&!a?.canChooseUndecided);b.setAttribute('aria-pressed',String(v===choice));}
-  memo.disabled=blocked;save.disabled=blocked||(choice==='undecided'&&!a?.canChooseUndecided);cancel.disabled=busy||closed;
+  memo.disabled=blocked;save.disabled=blocked||!Object.hasOwn(choices,choice)||(choice==='undecided'&&!a?.canChooseUndecided);cancel.disabled=busy||closed;
   reload.disabled=busy||closed;close.disabled=busy||closed;auth.disabled=busy||closed;
  }
  function remember(){if(selected&&!uncertain&&!busy)drafts.set(selected,{choice,memo:memo.value});}
  function select(id){
   if(busy||closed||uncertain)return;
   remember();selected=selected===id?'':id;const a=answer(),d=drafts.get(selected);
-  choice=d?.choice||(a?.registered?a.attendanceStatus:'attend');if(!Object.hasOwn(choices,choice))choice='attend';
+  choice=d?.choice??(a?.registered?a.attendanceStatus:'');if(!Object.hasOwn(choices,choice))choice='';
   memo.value=d?.memo??a?.memo??'';memo.setCustomValidity('');render();readyStatus();
  }
  function render(){
@@ -84,7 +84,7 @@
   try{await read();readyStatus();}catch(e){failed(e,false);}finally{busy=false;controls();}
  }
  async function submit(e){
-  e.preventDefault();const a=answer();if(busy||closed||uncertain||!a||a.locked||choice==='undecided'&&!a.canChooseUndecided)return;
+  e.preventDefault();const a=answer();if(busy||closed||uncertain||!a||a.locked||!Object.hasOwn(choices,choice)||choice==='undecided'&&!a.canChooseUndecided)return;
   const value=memo.value.trim();if(value.length>200||/[\u0000-\u001f]/.test(value)){memo.setCustomValidity('備考を確認してください');memo.reportValidity();return;}
   const request={operationId:crypto.randomUUID(),practiceId:selected,attending:choice==='attend',attendanceStatus:choice,memo:value,expectedVersion:a.version};
   busy=true;controls();setStatus('processing','参加連絡を保存しています…');
