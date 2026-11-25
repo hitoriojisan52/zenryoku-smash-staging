@@ -1,4 +1,4 @@
-/** Generated from unchanged gas-staging/コード.gs MatchEngine; parity checked in regression. */
+/** Based on gas-staging/コード.gs MatchEngine. Native lineup check follows the approved saved-round policy; generation remains unchanged. */
 const engineScope={};
 // ==================== MatchEngine.gs ====================
 /* 全力☆スマッシュ 対戦表ドメインロジック v1.0
@@ -167,22 +167,17 @@ const engineScope={};
   }
   function checkLineup(state, round) {
     if(!round)fail('NO_NEXT_ROUND','次の試合がありません');
-    var context=rosterContext(state.people,state.settings),allowedCourts=new Set(state.settings.enabledCourts),seen=new Set(),invalid=[];
+    // Existing rounds retain their generated teams. Only actual attendance/exclusion,
+    // stopped courts and duplicate assignment can block their start. New fixed
+    // groups (including group-wide exclusion for generation) are not retroactive.
+    var excluded=new Set(state.settings.excludedIds||[]),eligible=new Set(numbered(state.people).map(id).filter(function(p){return !excluded.has(p);})),allowedCourts=new Set(state.settings.enabledCourts),seen=new Set(),invalid=[];
     round.courts.forEach(function(c){
       if(!allowedCourts.has(c.courtNumber))invalid.push('使用停止中のコート '+c.courtNumber);
       c.teamA.concat(c.teamB).forEach(function(p){
-        if(!context.eligibleSet.has(p))invalid.push('除外・欠席中の参加者 '+p);
+        if(!eligible.has(p))invalid.push('除外・欠席中の参加者 '+p);
         if(seen.has(p))invalid.push('参加者の重複 '+p);
         seen.add(p);
       });
-    });
-    // A fixed group that appears in a planned round must remain one whole team.
-    (state.settings.fixedGroups||[]).filter(function(g){return g.enabled!==false;}).forEach(function(g){
-      var members=g.participationIds||g.members||[];
-      var appearances=members.filter(function(p){return seen.has(p);});
-      if(!appearances.length)return;
-      var intact=round.courts.some(function(c){return [c.teamA,c.teamB].some(function(team){return members.every(function(p){return team.includes(p);});});});
-      if(!intact)invalid.push('固定グループの組み合わせが変わりました '+(g.groupId||''));
     });
     if(invalid.length)fail('INVALID_LINEUP',invalid.join('、'));
   }

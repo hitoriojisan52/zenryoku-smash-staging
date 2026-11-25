@@ -931,13 +931,21 @@ const {DatabaseSync}=require('node:sqlite');
  console.log('Native ledger month, add/edit/delete, confirmation order, reverse unlock and audit rollback PASS (SQLite only)');
  }
  {
- // Use the actual native schema and unchanged legacy engine, not the old
+ // Use the actual native schema and legacy generation engine (native lineup policy corrected), not the old
  // fixture-only match tables. Extra attendees are local SQLite test data only.
  const {createMatch,updateMatch,deleteMatch,readMatch,lookupMatch,issueMatchGuest,revokeMatchGuest,readMatchGuest}=await import('../d1-staging/app-native/match-native.mjs');
  const fixture=(await import('../d1-staging/app-native/match-engine.mjs')).default;
  const gas=require('node:fs').readFileSync(require('node:path').resolve(__dirname,'../gas-staging/コード.gs'),'utf8'),sandbox={};
  require('node:vm').runInNewContext(gas.slice(0,gas.indexOf('// ==================== Code.gs')),sandbox);
- assert.equal(fixture.create.toString(),sandbox.SMMatchCore.create.toString());
+ assert.equal(fixture.create.toString(),sandbox.SMMatchCore.create.toString());assert.equal(fixture.generateOne.toString(),sandbox.SMMatchCore.generateOne.toString());
+ // A newly configured group containing an excluded person cannot implicitly
+ // invalidate another member of a previously generated team.
+ const storedRound={courts:[{courtNumber:1,teamA:['P1','P2'],teamB:['P3','P4']}]};
+ const storedPeople=['P1','P2','P3','P4','P5'].map(x=>({participationId:x,name:x,attending:true}));
+ const storedState={people:storedPeople,settings:{enabledCourts:[1],excludedIds:['P5'],fixedGroups:[{groupId:'G-NEW',participationIds:['P1','P5']}]}};
+ assert.doesNotThrow(()=>fixture.checkLineup(storedState,storedRound));
+ assert.throws(()=>fixture.checkLineup({...storedState,settings:{...storedState.settings,excludedIds:['P1']}},storedRound),e=>e.code==='INVALID_LINEUP'&&e.message.includes('除外・欠席中'));
+ assert.throws(()=>fixture.checkLineup({...storedState,settings:{...storedState.settings,enabledCourts:[2]}},storedRound),e=>e.code==='INVALID_LINEUP'&&e.message.includes('使用停止中'));
  const mc={...day};
  assert.equal((await mData('match/practices',ah,{})).practices.some(p=>p.practiceId===practiceId),true);
  const matchAssets={'match.html':'management','match-view.html':'view'};
@@ -1219,14 +1227,24 @@ const {DatabaseSync}=require('node:sqlite');
  const court=groupView.session.rounds[0].courts[0],pair=[court.teamA[0],court.teamB[0]];
  const goodGroup=await matchPost('match/change',{...baseGroup,operationId:'OP-SYN-GROUP-PAIR1',fixedGroups:[{groupId:'G-TEST-PAIR',participationIds:pair}]});
  assert.equal(goodGroup.status,200);const paired=(await goodGroup.json()).data;assert.equal(paired.session.settings.fixedGroups.length,1);
- const step={practiceId:groupPractice,expectedSessionVersion:paired.session.sessionVersion,expectedSettingsVersion:paired.session.settingsVersion};
- const pairSnapshot=groupSnapshot();
- const broken=await matchPost('match/change',{...step,operationId:'OP-SYN-GROUP-START1',action:'start'});
- assert.equal(broken.status,409);assert.equal((await broken.json()).detail,'MATCH_LINEUP_GROUP');assert.equal(groupSnapshot(),pairSnapshot);
- const regenerated=await matchPost('match/change',{...step,operationId:'OP-SYN-GROUP-REGEN1',action:'regenerate'});assert.equal(regenerated.status,200);
- const regenView=(await regenerated.json()).data;assert.equal(regenView.session.rounds.length,5);
- const groupStarted=await matchPost('match/change',{...step,expectedSessionVersion:regenView.session.sessionVersion,expectedSettingsVersion:regenView.session.settingsVersion,operationId:'OP-SYN-GROUP-START2',action:'start'});assert.equal(groupStarted.status,200);
- console.log('Native match HTTP feasibility: 4-person trio rejected atomically, duplicate detail, valid pair, stale lineup reason, regeneration then start PASS (SQLite only)');
+ const changeGroupState=async(v,action,op,payload={})=>matchPost('match/change',{practiceId:groupPractice,expectedSessionVersion:v.session.sessionVersion,expectedSettingsVersion:v.session.settingsVersion,operationId:op,action,...payload});
+ const lineup=v=>JSON.stringify(v.session.rounds.map(r=>[r.roundNumber,r.courts]));
+ assert.equal(lineup(paired),lineup(groupView));
+ const excludedRes=await changeGroupState(paired,'status','OP-SYN-GROUP-EXCLUDE1',{participationId:pair[0],status:'exclude'});assert.equal(excludedRes.status,200);const excluded=(await excludedRes.json()).data;
+ const excludedSnap=groupSnapshot();const blocked=await changeGroupState(excluded,'start','OP-SYN-GROUP-BLOCK1');assert.equal(blocked.status,409);assert.equal((await blocked.json()).detail,'MATCH_LINEUP_PARTICIPANT');assert.equal(groupSnapshot(),excludedSnap);
+ const includeRes=await changeGroupState(excluded,'status','OP-SYN-GROUP-INCLUDE1',{participationId:pair[0],status:'include'});assert.equal(includeRes.status,200);const included=(await includeRes.json()).data;
+ const closedRes=await changeGroupState(included,'courts','OP-SYN-GROUP-COURT2',{enabledCourts:[2]});assert.equal(closedRes.status,200);const closed=(await closedRes.json()).data;
+ const closedSnap=groupSnapshot();const blockedCourt=await changeGroupState(closed,'start','OP-SYN-GROUP-BLOCK2');assert.equal(blockedCourt.status,409);assert.equal((await blockedCourt.json()).detail,'MATCH_LINEUP_COURT');assert.equal(groupSnapshot(),closedSnap);
+ const reopenedRes=await changeGroupState(closed,'courts','OP-SYN-GROUP-COURT1',{enabledCourts:[1]});assert.equal(reopenedRes.status,200);const reopened=(await reopenedRes.json()).data;
+ assert.equal(lineup(reopened),lineup(groupView));
+ const groupStarted=await changeGroupState(reopened,'start','OP-SYN-GROUP-START2');assert.equal(groupStarted.status,200);const started=(await groupStarted.json()).data;assert.equal(lineup(started),lineup(groupView));assert.equal(started.session.currentRound,1);
+ const advancedRes=await changeGroupState(started,'advance','OP-SYN-GROUP-ADVANCE1');assert.equal(advancedRes.status,200);const advancedGroup=(await advancedRes.json()).data;assert.equal(advancedGroup.session.currentRound,2);
+ assert.deepEqual(advancedGroup.session.rounds.slice(0,5).map(r=>r.courts),groupView.session.rounds.map(r=>r.courts));
+ const containsPair=r=>r.courts.some(c=>[c.teamA,c.teamB].some(t=>pair.every(id=>t.includes(id))));
+ assert.ok(containsPair(advancedGroup.session.rounds.at(-1)));
+ const regenRes=await changeGroupState(advancedGroup,'regenerate','OP-SYN-GROUP-REGEN1');assert.equal(regenRes.status,200);const regenView=(await regenRes.json()).data;
+ assert.deepEqual(regenView.session.rounds.slice(0,2),advancedGroup.session.rounds.slice(0,2));assert.ok(regenView.session.rounds.filter(r=>r.state==='planned').every(containsPair));
+ console.log('Native match saved-round policy: infeasible trio rejected, actual exclusion/stopped court blocked atomically, fixed-group-only change advances unchanged rounds, new rounds and explicit regeneration use latest groups PASS (SQLite only)');
  console.log('Native daily attendance auto-absence audit, delayed re-answer, idempotency and immediate authenticated schedule publication PASS (SQLite only)');
  console.log('Native undecided attendance: atomic receipt/replay, hidden roster, JST midnight, memo and explicit re-answer PASS (SQLite only)');
  console.log('Native collection, payment CAS/rollback, adjustment, expense, cash snapshot and category PASS (SQLite only)');
