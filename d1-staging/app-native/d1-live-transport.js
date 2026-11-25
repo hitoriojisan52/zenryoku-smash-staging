@@ -1,7 +1,7 @@
 /* Dedicated same-origin D1 adapter for the original live.js. Never loaded by GAS/Pages. */
 (function(w){
  'use strict';
- if(location.protocol!=='https:'||!location.hostname.startsWith('zenryoku-smash-app-native-business-stage.')||!location.hostname.endsWith('.workers.dev')||!['/d1-app/live.html','/d1-app/liff/live.html','/d1-app/liff/match.html','/d1-app/liff/attendance.html','/d1-app/liff/visitor.html'].includes(location.pathname))return;
+ if(location.protocol!=='https:'||!location.hostname.startsWith('zenryoku-smash-app-native-business-stage.')||!location.hostname.endsWith('.workers.dev')||!['/d1-app/live.html','/d1-app/liff/live.html','/d1-app/liff/match.html','/d1-app/liff/match-view.html','/d1-app/liff/attendance.html','/d1-app/liff/visitor.html'].includes(location.pathname))return;
  const key='zs-schedule-pending-v1';let csrf='';
  const error=(message,code,status)=>Object.assign(new Error(message),{code,status});
  const unknown=()=>error('保存結果が不明です。再登録せず「更新」で同じ操作を照合してください。','D1_OPERATION_UNKNOWN');
@@ -156,7 +156,7 @@
    try{const v=await request(path,body);if(v?.practiceId!==p.practiceId||(path==='match/restore'?(v.restored!==true||v.operationId!==p.operationId):(!Array.isArray(v.visibleRounds)||path==='match/delete'&&v.session!==null)))throw unknown();clearMatch(p);return v;}
    catch(e){if([400,401,403,404,409].includes(e?.status)&&['invalid_input','unauthorized','forbidden','forbidden_csrf','forbidden_origin','not_found','conflict'].includes(e?.code)){clearMatch(p);throw e;}throw unknown();}
   }
-  const p=matchJournal();
+  const p=location.pathname==='/d1-app/liff/match-view.html'?null:matchJournal();
   if(path==='match/get'&&p){const x=await request('match/operation',{practiceId:p.practiceId,operationId:p.operationId});if(x?.applied!==true||x.practiceId!==p.practiceId||x.operationId!==p.operationId)throw unknown();}
   const v=await request(path,body);
   if(path==='match/get'){if(v?.practiceId!==body.practiceId||!Array.isArray(v.visibleRounds))throw unknown();if(p)clearMatch(p);}
@@ -190,6 +190,7 @@
  async function dispatch(path,body={}){
   if(location.pathname==='/d1-app/liff/visitor.html'&&(!['/api/session','/api/visitor/practices','/api/visitor/mine','/api/visitor/request','/api/visitor/modify'].includes(path)||(path==='/api/visitor/modify'&&body?.action==='adminEdit')))throw error('この画面では利用できない操作です。','D1_UNSUPPORTED',403);
   if(location.pathname==='/d1-app/liff/attendance.html'&&!['/api/session','/api/attendance/mine','/api/attendance/submit'].includes(path))throw error('この画面では利用できない操作です。','D1_UNSUPPORTED',403);
+  if(location.pathname==='/d1-app/liff/match-view.html'&&!['/api/session','/api/match/practices','/api/match/get','/api/match/share'].includes(path))throw error('閲覧専用画面では利用できない操作です。','D1_UNSUPPORTED',403);
   if(path==='/api/match/share')return shareCall(body);
   if(path==='/api/match/archive-list'||path==='/api/match/restore-preview'){const a=await actor();if(!a.matchAvailable||a.role!=='admin')throw error('管理者権限が必要です。','forbidden',403);const p=matchJournal();if(p&&p.path==='match/restore'){const v=await request('match/operation',{practiceId:p.practiceId,operationId:p.operationId});if(v?.applied!==true||v.practiceId!==p.practiceId||v.operationId!==p.operationId)throw unknown();clearMatch(p);}else if(p&&path==='/api/match/restore-preview')throw unknown();return request(path.slice(5),body);}
   if(path==='/api/receipt/upload'||path==='/api/receipt/get')return receiptCall(path.slice(5),body);

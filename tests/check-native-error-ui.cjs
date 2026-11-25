@@ -47,7 +47,7 @@ for(const id of ['closeManage','stageRegistrationClose','memberAccessClose','cas
 for(const id of ['stageErrorOkay','closeModal'])assert.equal(l[id],'閉じる',id);
 assert.equal(l.saveCategory,'変更する');assert.equal(l.cashReset,'枚数をリセット');assert.equal(l.scheduleAdd,'＋ 日程追加');assert.equal(l.newLedgerRow,'＋');
 assert.equal(m.finishMatch,'進行終了');assert.equal(m.regenerateMatch,'再生成');assert.equal(m.deleteMatch,'対戦表削除');assert.equal(m.undoMatch,'前に戻る');
-assert.equal(m.refreshMatch,'🔄 更新');assert.equal(m.accessShareClose,'✕ 閉じる');assert.equal(reg.registrationClose,'✕ 閉じる');assert.equal(att.attendanceClose,'✕ 閉じる');
+assert.equal(m.matchClose,'✕ 閉じる');assert.equal(labels('match-view.html').matchClose,'✕ 閉じる');assert.match(assets['match-view.html'],/data-match-mode="view"/);assert.doesNotMatch(assets['match.html'],/<a[^>]*>戻る<\/a>/);assert.match(assets['match.html'],/id="accessQrButton"[\s\S]*?id="matchClose"/);assert.equal(m.refreshMatch,'🔄 更新');assert.equal(m.accessShareClose,'✕ 閉じる');assert.equal(reg.registrationClose,'✕ 閉じる');assert.equal(att.attendanceClose,'✕ 閉じる');
 assert.equal(reg.registrationErrorClose,'閉じる');assert.equal(guest.guestErrorClose,'閉じる');
 assert.equal(guest.guestRefresh,'🔄 更新');assert.equal(att.attendanceReload,'🔄 更新');
 assert.doesNotMatch(assets['match.js'],/main\.textContent='(?:📋|🏸|⏭)/u);
