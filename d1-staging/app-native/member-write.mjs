@@ -1,3 +1,4 @@
+import {effectiveDutySql} from './effective-role.mjs';
 /** Dedicated app-native membership lifecycle. Default-off until schema/activation approval.
  * All writes use the server-verified subject and the session-fenced D1 batch.
  * No LINE subject in receipts/history; no historical attendance/finance/match mutations. */
@@ -13,7 +14,7 @@ function nameFields(b,allowBlank=false){
  if(!name||name.length>30||/[<>\u0000-\u001f\u007f]/.test(name)||typeof b.nameKana!=='string'||(!kana&&!allowBlank)||kana.length>60||(kana&&!/^[ァ-ヶー・]+$/.test(kana)))fail('invalid_input');
  return {name,kana};
 }
-const roleSql="CASE WHEN m.is_admin=1 THEN 'admin' WHEN EXISTS(SELECT 1 FROM team_memberships tm JOIN duty_teams t ON t.team_id=tm.team_id WHERE tm.member_id=m.member_id AND tm.active=1 AND t.active=1) THEN 'duty' ELSE 'member' END";
+const roleSql=db=>"CASE WHEN m.is_admin=1 THEN 'admin' WHEN "+effectiveDutySql(db.pinAuthorityEnabled===true)+" THEN 'duty' ELSE 'member' END";
 const ready="EXISTS(SELECT 1 FROM app_setup_state WHERE singleton_key='app' AND state='ready' AND generation>=2)";
 const q=(db,s,...v)=>db.prepare(s).bind(...v);
 const guard=(db,s,...v)=>q(db,"SELECT CASE WHEN ("+s+") THEN 1 ELSE json_extract('MEMBER_GUARD_FAILED','$.ok') END AS authorized",...v);
@@ -103,9 +104,9 @@ export const memberChange=action=>async({db,verifiedLineSubject:sub,body:b,audit
   add("UPDATE registration_requests SET status=?,decided_by_member_id=?,decided_at_raw=?,member_id=? WHERE request_id=? AND status='pending'",b.approve?'approved':'rejected',actor,at,mid,target);one();
   response.requestId=target;response.status=b.approve?'approved':'rejected';
  }else{
-  const t=await q(db,'SELECT m.*,'+roleSql+' AS role FROM members m WHERE member_id=?',target).first();
+  const t=await q(db,'SELECT m.*,'+roleSql(db)+' AS role FROM members m WHERE member_id=?',target).first();
   if(!t||t.active!==1||!subOk(t.line_user_id))fail('not_found');
-  check("EXISTS(SELECT 1 FROM members m WHERE m.member_id=? AND m.line_user_id=? AND m.active=1 AND "+roleSql+"=?) AND NOT EXISTS(SELECT 1 FROM withdrawal_history WHERE member_id=?)",target,t.line_user_id,t.role,target);
+  check("EXISTS(SELECT 1 FROM members m WHERE m.member_id=? AND m.line_user_id=? AND m.active=1 AND "+roleSql(db)+"=?) AND NOT EXISTS(SELECT 1 FROM withdrawal_history WHERE member_id=?)",target,t.line_user_id,t.role,target);
   if(developerEnabled&&['role','withdraw'].includes(action)){
    if(await q(db,'SELECT member_id FROM app_developer_accounts WHERE member_id=?',target).first())fail('forbidden');
    check('NOT EXISTS(SELECT 1 FROM app_developer_accounts WHERE member_id=?)',target);
@@ -134,7 +135,7 @@ export const memberChange=action=>async({db,verifiedLineSubject:sub,body:b,audit
     add("INSERT INTO team_memberships(team_id,member_id,active) SELECT 'T-ROLE-DUTY',?,1 WHERE EXISTS(SELECT 1 FROM duty_teams WHERE team_id='T-ROLE-DUTY' AND active=1) AND NOT EXISTS(SELECT 1 FROM team_memberships tm JOIN duty_teams t ON t.team_id=tm.team_id WHERE tm.member_id=? AND tm.active=1 AND t.active=1) ON CONFLICT(team_id,member_id) DO UPDATE SET active=1",target,target);
    }
    add('UPDATE members SET is_admin=? WHERE member_id=? AND active=1',b.role==='admin'?1:0,target);one();
-   check('EXISTS(SELECT 1 FROM members m WHERE m.member_id=? AND m.active=1 AND '+roleSql+'=?)',target,b.role);
+   check('EXISTS(SELECT 1 FROM members m WHERE m.member_id=? AND m.active=1 AND '+roleSql(db)+'=?)',target,b.role);
    response.memberId=target;response.role=b.role;
   }else{
    if(target===actor||t.is_admin!==0)fail('forbidden');

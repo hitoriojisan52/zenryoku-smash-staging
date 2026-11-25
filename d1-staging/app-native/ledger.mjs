@@ -1,3 +1,4 @@
+import {effectiveDutySql} from './effective-role.mjs';
 /** Native ledger. Current identity and D1 preimage guard are mandatory.
  * Reuses the existing schema; no Drive or schema changes. */
 import {ScheduleWriteError,appNativeNowJst,appNativeHashRequest,appNativeLookupOperation} from './schedule-add.mjs';
@@ -7,7 +8,7 @@ export const ledgerErrorDetails=Object.freeze(['LEDGER_FIELDS','LEDGER_DATE_FORM
 const fail=(c,detail)=>{const e=new ScheduleWriteError(c);if(ledgerErrorDetails.includes(detail))e.detail=detail;throw e;};
 const q=(db,s,...v)=>db.prepare(s).bind(...v);
 const guard=(db,s,...v)=>q(db,"SELECT CASE WHEN ("+s+") THEN 1 ELSE json_extract('LEDGER_GUARD_FAILED','$.ok') END AS authorized",...v);
-const roles="(m.is_admin=1 OR EXISTS(SELECT 1 FROM team_memberships tm JOIN duty_teams t ON t.team_id=tm.team_id WHERE tm.member_id=m.member_id AND tm.active=1 AND t.active=1))";
+const roles=db=>"(m.is_admin=1 OR "+effectiveDutySql(db.pinAuthorityEnabled===true)+")";
 const ver=x=>Number.isSafeInteger(x)&&x>=0&&x<Number.MAX_SAFE_INTEGER;
 const opOk=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{12,80}$/.test(x);
 const rowOk=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{3,110}$/.test(x);
@@ -17,10 +18,10 @@ const cmp=(a,b)=>a.ledger_date<b.ledger_date?-1:a.ledger_date>b.ledger_date?1:we
 const exact=(b,keys)=>{if(!b||Array.isArray(b)||Object.keys(b).length!==keys.length||keys.some(k=>!Object.hasOwn(b,k)))fail('invalid_input','LEDGER_FIELDS');};
 async function actor(db,sub,admin=false){
  if(typeof sub!=='string'||!/^U[0-9a-f]{32}$/i.test(sub))fail('forbidden');
- const m=await q(db,"SELECT m.member_id,m.display_name,m.is_admin FROM members m WHERE m.line_user_id=? AND m.active=1 AND "+roles,sub).first();
+ const m=await q(db,"SELECT m.member_id,m.display_name,m.is_admin FROM members m WHERE m.line_user_id=? AND m.active=1 AND "+roles(db),sub).first();
  if(!m?.member_id||admin&&m.is_admin!==1)fail('forbidden');return m;
 }
-const auth=(db,sub,m,admin=false)=>guard(db,"EXISTS(SELECT 1 FROM members m WHERE m.member_id=? AND m.line_user_id=? AND m.active=1 AND m.display_name=? AND "+(admin?"m.is_admin=1":roles)+") AND EXISTS(SELECT 1 FROM app_setup_state WHERE singleton_key='app' AND state='ready' AND generation>=2)",m.member_id,sub,m.display_name);
+const auth=(db,sub,m,admin=false)=>guard(db,"EXISTS(SELECT 1 FROM members m WHERE m.member_id=? AND m.line_user_id=? AND m.active=1 AND m.display_name=? AND "+(admin?"m.is_admin=1":roles(db))+") AND EXISTS(SELECT 1 FROM app_setup_state WHERE singleton_key='app' AND state='ready' AND generation>=2)",m.member_id,sub,m.display_name);
 async function batch(db,stmts,write=false){let a;try{a=await db.batch(stmts);}catch{fail(write?'result_unknown':'unavailable');}if(!Array.isArray(a)||a.length!==stmts.length||a.some(x=>x?.success!==true||x.results?.some(y=>Object.hasOwn(y,'authorized')&&y.authorized!==1)))fail(write?'result_unknown':'unavailable');return a.map(x=>x.results);}
 const done=data=>({ok:true,data});
 function validate(rows){

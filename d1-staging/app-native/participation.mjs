@@ -1,3 +1,4 @@
+import {effectiveDutySql} from './effective-role.mjs';
 /** Native participation candidate, deliberately NOT mounted until full
  * accounting coupling and standard UI are ready. No schema or live writes.
  * db must be the BFF session-fenced binding, not a public caller's identity. */
@@ -13,12 +14,12 @@ const norm=x=>typeof x==='string'?x.normalize('NFKC').replace(/[\s\u00a0\u3000]+
 const kanaOk=x=>x.length<=100&&(!x||/^[ァ-ヶー・]+$/.test(x));
 const personOk=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{3,100}$/.test(x);
 const q=(db,s,...v)=>db.prepare(s).bind(...v);
-const duty="(m.is_admin=1 OR EXISTS(SELECT 1 FROM team_memberships tm JOIN duty_teams t ON t.team_id=tm.team_id WHERE tm.member_id=m.member_id AND tm.active=1 AND t.active=1))";
+const duty=db=>"(m.is_admin=1 OR "+effectiveDutySql(db.pinAuthorityEnabled===true)+")";
 const guard=(db,s,...v)=>q(db,"SELECT CASE WHEN ("+s+") THEN 1 ELSE json_extract('PARTICIPATION_GUARD_FAILED','$.ok') END AS authorized",...v);
-const identity=(db,sub,id,privileged=false)=>guard(db,"EXISTS(SELECT 1 FROM members m WHERE m.line_user_id=? AND m.member_id=? AND m.active=1"+(privileged?" AND "+duty:"")+")",sub,id);
+const identity=(db,sub,id,privileged=false)=>guard(db,"EXISTS(SELECT 1 FROM members m WHERE m.line_user_id=? AND m.member_id=? AND m.active=1"+(privileged?" AND "+duty(db):"")+")",sub,id);
 async function actor(db,sub,privileged=false){
  if(!subjectOk(sub))fail('forbidden');
- const m=await q(db,"SELECT m.member_id,m.display_name,m.name_kana,m.is_admin,"+duty+" AS can_manage FROM members m WHERE m.line_user_id=? AND m.active=1",sub).first();
+ const m=await q(db,"SELECT m.member_id,m.display_name,m.name_kana,m.is_admin,"+duty(db)+" AS can_manage FROM members m WHERE m.line_user_id=? AND m.active=1",sub).first();
  if(!m?.member_id||privileged&&m.can_manage!==1)fail('forbidden');
  return m;
 }

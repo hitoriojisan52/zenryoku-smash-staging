@@ -44,6 +44,7 @@ const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite')
  assert.equal(await sendVisitorNotification(env,{...notice,kind:'decision',status:'approved',contactNote:'当日は受付へ'},{fetchImpl:noticeFetch}),'accepted');
  assert.match(pushes[1].url,/push$/);assert.equal(pushes[1].body.to,sub);assert.match(pushes[1].body.messages[0].text,/連絡事項：当日は受付へ/);
  assert.equal(await sendVisitorNotification({...env,ZS_APP_STAGE_MESSAGING_ENABLED:'false'},notice,{fetchImpl:noticeFetch}),'unconfirmed');assert.equal(pushes.length,2);
+ sql.exec("UPDATE members SET is_admin=0 WHERE active=1");assert.equal(await sendVisitorNotification(env,notice,{fetchImpl:noticeFetch}),'no_admin');assert.equal(pushes.length,2);
  sql.exec("UPDATE members SET active=0 WHERE member_id='M1'");assert.equal(await sendVisitorNotification(env,notice,{fetchImpl:noticeFetch}),'unconfirmed');assert.equal(pushes.length,2);
  console.log('Visitor notification current admin/owner only, inactive exclusion and bounded LINE acceptance PASS');
  const origin='https://zenryoku-smash-app-native-business-stage.example.workers.dev';

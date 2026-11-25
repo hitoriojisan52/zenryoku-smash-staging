@@ -8,7 +8,7 @@ import {readAppNativeScheduleInquiry} from './schedule-inquiry.mjs';
 import {appNativeNowJst} from './schedule-add.mjs';
 import {menuReady,syncMenu} from './rich-menu.mjs';
 import {numberNativeParticipants} from './participation-ledger.mjs';
-import {developerEnabled,handleDeveloperCommand} from './developer-authority.mjs';
+import {developerEnabled,developerPinEnabled,handleDeveloperCommand} from './developer-authority.mjs';
 const SUBJECT=/^U[0-9a-f]{32}$/i;
 const ERROR='現在、情報を取得できません。時間をおいて再度お試しください。';
 const DENIED='利用登録済みの会員のみご利用いただけます。';
@@ -70,7 +70,7 @@ export function queueRichMenu(env,sub,{fetchImpl=fetch,waitUntil}={}){
  if(!menuReady(env)||!SUBJECT.test(sub||'')||typeof waitUntil!=='function')return;
  const task=(async()=>{try{
   const token=await issueMessagingToken(env.APP_NATIVE_MESSAGING_CHANNEL_ID,env.APP_NATIVE_MESSAGING_SECRET,fetchImpl);
-  await syncMenu(token,env.APP_NATIVE_BFF_DB,sub,fetchImpl);
+  await syncMenu(token,env.APP_NATIVE_BFF_DB,sub,fetchImpl,null,developerPinEnabled(env));
  }catch{console.warn('ZS_APP_STAGE_RICH_MENU_SYNC_NOT_CONFIRMED');}})();
  try{waitUntil(task);}catch{}
 }
@@ -98,7 +98,8 @@ export async function sendVisitorNotification(env,notice,{fetchImpl=fetch}={}){
    if(notice.contactNote.trim())lines.push('連絡事項：'+notice.contactNote.trim());
    lines.push('運用管理ツールのビジター管理でご確認ください。');
    const r=await db.prepare('SELECT line_user_id FROM members WHERE active=1 AND is_admin=1 ORDER BY member_id LIMIT 101').bind().all();
-   if(r?.success!==true||!Array.isArray(r.results)||!r.results.length||r.results.length>100||r.results.some(x=>!SUBJECT.test(x.line_user_id||'')))return 'unconfirmed';
+   if(r?.success!==true||!Array.isArray(r.results)||r.results.length>100||r.results.some(x=>!SUBJECT.test(x.line_user_id||'')))return 'unconfirmed';
+   if(!r.results.length)return 'no_admin';
    const ids=[...new Set(r.results.map(x=>x.line_user_id))];
    endpoint=ids.length===1?'push':'multicast';recipient=ids.length===1?ids[0]:ids;
   }else{

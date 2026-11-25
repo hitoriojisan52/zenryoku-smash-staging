@@ -1,3 +1,4 @@
+import {effectiveDutySql} from './effective-role.mjs';
 /** Dedicated D1 validation bot, per-user navigation only. No business writes.
  * The fixed menu definitions are shared by provisioning and runtime. */
 export const STAGE_CHANNEL='2012782629',STAGE_LIFF='2012771887-50YzlwL5';
@@ -86,9 +87,9 @@ export async function discoverMenus(token,fetcher=fetch,{exclusive=false,allowPa
  if(allowPartial&&c.ids.length===0)return {};
  fail();
 }
-export async function desiredMenu(db,sub){
+export async function desiredMenu(db,sub,pinAuthorityEnabled=false){
  if(!subject(sub))fail();
- const row=await db.prepare("SELECT CASE WHEN m.active<>1 THEN 'registration' WHEN m.is_admin=1 THEN 'admin' WHEN EXISTS(SELECT 1 FROM team_memberships tm JOIN duty_teams t ON t.team_id=tm.team_id WHERE tm.member_id=m.member_id AND tm.active=1 AND t.active=1) THEN 'manager' ELSE 'member' END AS role FROM members m WHERE m.line_user_id=?").bind(sub).first();
+ const row=await db.prepare("SELECT CASE WHEN m.active<>1 THEN 'registration' WHEN m.is_admin=1 THEN 'admin' WHEN "+effectiveDutySql(pinAuthorityEnabled)+" THEN 'manager' ELSE 'member' END AS role FROM members m WHERE m.line_user_id=?").bind(sub).first();
  const role=row?.role||'registration';
  if(role!=='admin'&&!Object.hasOwn(menuTiles,role))fail();
  return role;
@@ -103,14 +104,14 @@ export async function linkedMenu(token,sub,fetcher=fetch){
 // No delete, default, bulk, broadcast, or unrelated menu replacement.
 // Read current role immediately before writing, then verify observed result.
 // An ambiguous write is never retried in the same invocation.
-export async function syncMenu(token,db,sub,fetcher=fetch,known=null){
+export async function syncMenu(token,db,sub,fetcher=fetch,known=null,pinAuthorityEnabled=false){
  const catalog=await discoverCatalog(token,fetcher);
  const ids=Object.keys(catalog.current).length===3?catalog.current:catalog.legacy;
  if(Object.keys(ids).length!==3||Object.values(ids).some(x=>!menuId(x))||(known&&!same(known,ids)))fail();
  const current=await linkedMenu(token,sub,fetcher);
  if(current!==null&&!catalog.ids.includes(current))fail();
  const resolve=role=>role==='admin'?(Object.keys(catalog.current).length===3&&catalog.admin?catalog.admin:ids.manager):ids[role];
- const wanted=resolve(await desiredMenu(db,sub));
+ const wanted=resolve(await desiredMenu(db,sub,pinAuthorityEnabled));
  // A prior partial external activation must not link a definition with no image.
  if(wanted===catalog.admin){
   const bytes=await menuApi(token,'/richmenu/'+wanted+'/content',{fetcher,missing:true});
@@ -122,6 +123,6 @@ export async function syncMenu(token,db,sub,fetcher=fetch,known=null){
  if(current===wanted)return 'unchanged';
  await menuApi(token,'/user/'+sub+'/richmenu/'+wanted,{method:'POST',fetcher});
  if(await linkedMenu(token,sub,fetcher)!==wanted)fail();
- if(resolve(await desiredMenu(db,sub))!==wanted)return 'changed_during_sync';
+ if(resolve(await desiredMenu(db,sub,pinAuthorityEnabled))!==wanted)return 'changed_during_sync';
  return 'linked';
 }
