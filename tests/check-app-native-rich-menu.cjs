@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite'),{createHmac}=require('node:crypto');
 (async()=>{
- const m=await import('../d1-staging/app-native/rich-menu.mjs'),{provision}=require('../scripts/app-native-rich-menu-deploy.cjs');
+ const m=await import('../d1-staging/app-native/rich-menu.mjs'),{provision,prepareV2,linkV2}=require('../scripts/app-native-rich-menu-deploy.cjs');
  const {handleLineWebhook}=await import('../d1-staging/app-native/line-messaging.mjs');
  const sub='U'+'a'.repeat(32),other='U'+'b'.repeat(32),bot='U'+'c'.repeat(32),token='T'.repeat(60);
  const dbsql=new DatabaseSync(':memory:');
@@ -11,10 +11,17 @@ const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite')
  const env={ZS_APP_STAGE_MESSAGING_ENABLED:'true',APP_NATIVE_MESSAGING_CHANNEL_ID:m.STAGE_CHANNEL,APP_NATIVE_LIFF_ID:m.STAGE_LIFF,ZS_APP_STAGE_MEMBER_ENABLED:'true',APP_NATIVE_MESSAGING_BOT_ID:bot,APP_NATIVE_MESSAGING_SECRET:'1'.repeat(32),APP_NATIVE_LINE_CHANNEL_SECRET:'2'.repeat(32),LINE_LOGIN_CHANNEL_ID:m.STAGE_LIFF.split('-')[0],APP_NATIVE_BFF_DB:db};
  assert.equal(m.menuReady(env),true);assert.equal(m.menuReady({...env,APP_NATIVE_MESSAGING_CHANNEL_ID:'2012602642'}),false);
  const defs=m.menuDefinitions();for(const [role,def] of Object.entries(defs)){
-  const tiles=m.menuTiles[role];assert.equal(def.areas.length,role==='registration'?1:role==='member'?4:5);
+  const tiles=m.menuTiles[role];assert.equal(def.areas.length,role==='registration'?1:role==='member'?5:6);
   assert.equal(def.areas.reduce((sum,a)=>sum+a.bounds.width*a.bounds.height,0),1200*810);
   for(const a of def.areas){assert.ok(a.bounds.x>=0&&a.bounds.y>=0&&a.bounds.x+a.bounds.width<=1200&&a.bounds.y+a.bounds.height<=810);if(a.action.type==='uri')assert.ok(a.action.uri.startsWith('https://liff.line.me/'+m.STAGE_LIFF+'?entry='));else assert.ok(['日程確認','参加者一覧'].includes(a.action.text));}
   for(let i=0;i<tiles.length;i++)for(let j=0;j<i;j++){const a=tiles[i].bounds,b=tiles[j].bounds;assert.ok(a.x>=b.x+b.width||b.x>=a.x+a.width||a.y>=b.y+b.height||b.y>=a.y+a.height);}
+ }
+ const expected=(h)=>[[0,0,800,h],[800,0,400,h],[0,h,400,h],[400,h,400,h],[800,h,400,h]];
+ for(const role of ['member','manager']){
+  const h=role==='member'?405:270;
+  assert.deepEqual(m.menuTiles[role].map(t=>Object.values(t.bounds)),[...expected(h),...(role==='manager'?[[0,540,1200,270]]:[])]);
+  assert.deepEqual(m.menuTiles[role].map(t=>t.label),['参加連絡・予定修正','ビジター申請','参加者一覧','日程確認','対戦表',...(role==='manager'?['運用管理ツール']:[])]);
+  assert.equal(m.menuTiles[role][1].action.uri,'https://liff.line.me/'+m.STAGE_LIFF+'?entry=visitor');
  }
  const records=[],images=new Map(),links=new Map(),mutations=[];let unknown=false,defaultMenu=null;
  const png=Buffer.alloc(200);Buffer.from('89504e470d0a1a0a','hex').copy(png);png.writeUInt32BE(1200,16);png.writeUInt32BE(810,20);
@@ -52,5 +59,18 @@ const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite')
  assert.equal((await handleLineWebhook(signed('user',true),env,options)).status,401);assert.equal(tasks.length,0);
  assert.equal((await handleLineWebhook(signed(),env,options)).status,200);assert.equal(tasks.length,1);await Promise.all(tasks);assert.equal(links.get(other),ids.registration);
  assert.equal(dbsql.prepare('SELECT COUNT(*) AS n FROM members').get().n,0);
+ dbsql.prepare('INSERT INTO members VALUES(?,?,1,1)').run('M1',sub);
+ dbsql.prepare('INSERT INTO members VALUES(?,?,1,0)').run('M2',other);
+ const rows=[{sub,role:'manager'},{sub:other,role:'member'}];
+ links.set(sub,ids.manager);links.set(other,ids.member);
+ const before=mutations.length;
+ await assert.rejects(()=>prepareV2({...c,messaging:{channel:'wrong'}},proof,m.STAGE_LIFF,rows,fake,render));assert.equal(mutations.length,before);
+ const prepared=await prepareV2(c,proof,m.STAGE_LIFF,rows,fake,render);
+ assert.equal(mutations.length,before+4);assert.equal(records.length,5);assert.deepEqual(prepared.legacy,ids);assert.equal(links.get(sub),ids.manager);
+ await assert.rejects(()=>prepareV2(c,proof,m.STAGE_LIFF,rows,fake,render));assert.equal(mutations.length,before+4);
+ assert.deepEqual(await linkV2(proof,prepared,()=>rows,fake),{created:2,images:2,linked:2,unchanged:0,legacyRetained:true,defaultSet:false});
+ assert.equal(links.get(sub),prepared.current.manager);assert.equal(links.get(other),prepared.current.member);
+ links.set(other,ids.member);assert.equal(await m.syncMenu(token,db,other,fake),'linked');assert.equal(links.get(other),prepared.current.member);
+ assert.equal(records.length,5);assert.equal(defaultMenu,null);
  console.log('Native rich menu: three exact menus, no default, live role selection, signed follow, unknown assignment no retry PASS');
 })().catch(e=>{console.error(e);process.exitCode=1});

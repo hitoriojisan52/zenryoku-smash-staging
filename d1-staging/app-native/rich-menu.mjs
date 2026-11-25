@@ -13,13 +13,24 @@ const common=(h)=>[
  entry(600,0,600,h,'日程確認',message('日程確認')),
  entry(0,h,600,h,'参加者一覧',message('参加者一覧')),
  entry(600,h,600,h,'対戦表',uri('match'))];
-export const menuTiles={
+export const legacyTiles={
  registration:[entry(0,0,1200,810,'新規登録',uri('registration'))],
  member:common(405),
  manager:[...common(270),entry(0,540,1200,270,'運用管理ツール',uri('management'))]
 };
-export const menuDefinitions=()=>Object.fromEntries(Object.entries(menuTiles).map(([role,tiles])=>[role,{
- size:{...size},selected:true,name:'ZS-D1-STAGE-v1-'+role,chatBarText:'メニュー',
+const revised=h=>[
+ entry(0,0,800,h,'参加連絡・予定修正',uri('attendance')),
+ entry(800,0,400,h,'ビジター申請',uri('visitor')),
+ entry(0,h,400,h,'参加者一覧',message('参加者一覧')),
+ entry(400,h,400,h,'日程確認',message('日程確認')),
+ entry(800,h,400,h,'対戦表',uri('match'))];
+export const menuTiles={
+ registration:legacyTiles.registration,
+ member:revised(405),
+ manager:[...revised(270),entry(0,540,1200,270,'運用管理ツール',uri('management'))]
+};
+export const menuDefinitions=(legacy=false)=>Object.fromEntries(Object.entries(legacy?legacyTiles:menuTiles).map(([role,tiles])=>[role,{
+ size:{...size},selected:true,name:'ZS-D1-STAGE-'+(legacy||role==='registration'?'v1':'v2')+'-'+role,chatBarText:'メニュー',
  areas:tiles.map(({bounds,action})=>({bounds:{...bounds},action:{...action}}))
 }]));
 const canonical=x=>Array.isArray(x)?x.map(canonical):x&&typeof x==='object'?Object.fromEntries(Object.keys(x).sort().map(k=>[k,canonical(x[k])])):x;
@@ -38,20 +49,30 @@ export async function menuApi(token,path,{method='GET',body,bytes,fetcher=fetch,
  if(method!=='GET'&&!(method==='POST'&&path==='/richmenu'))return true;
  try{return await res.json();}catch{fail();}
 }
-export async function discoverMenus(token,fetcher=fetch,{exclusive=false,allowPartial=false}={}){
+// Both versions are recognized during migration. Only complete new
+// definitions are eligible for assignment; unknown names are never linked.
+export async function discoverCatalog(token,fetcher=fetch,{exclusive=false}={}){
  const v=await menuApi(token,'/richmenu/list',{fetcher});
  if(!Array.isArray(v?.richmenus)||v.richmenus.length>1000)fail();
- const defs=menuDefinitions(),out={};
+ const defs=menuDefinitions(),oldDefs=menuDefinitions(true);
+ const expected=new Map([...Object.entries(oldDefs),...Object.entries(defs)].map(([role,d])=>[d.name,{role,d}]));
+ const byName={};
  for(const m of v.richmenus){
-  const role=Object.keys(defs).find(k=>defs[k].name===m?.name);
-  if(!role){if(exclusive)fail();continue;}
-  if(Object.hasOwn(out,role)||!menuId(m.richMenuId))fail();
-  const {richMenuId,...rest}=m;
-  if(!same(rest,defs[role]))fail();
-  out[role]=richMenuId;
+  const e=expected.get(m?.name);
+  if(!e){if(exclusive)fail();continue;}
+  if(Object.hasOwn(byName,m.name)||!menuId(m.richMenuId))fail();
+  const {richMenuId,...rest}=m;if(!same(rest,e.d)||Object.values(byName).includes(richMenuId))fail();
+  byName[m.name]=richMenuId;
  }
- if(!allowPartial&&Object.keys(out).length!==3)fail();
- return out;
+ const collect=d=>Object.fromEntries(Object.entries(d).filter(([,v])=>Object.hasOwn(byName,v.name)).map(([k,v])=>[k,byName[v.name]]));
+ return {legacy:collect(oldDefs),current:collect(defs),ids:Object.values(byName)};
+}
+export async function discoverMenus(token,fetcher=fetch,{exclusive=false,allowPartial=false}={}){
+ const c=await discoverCatalog(token,fetcher,{exclusive});
+ if(Object.keys(c.current).length===3)return c.current;
+ if(Object.keys(c.legacy).length===3)return c.legacy;
+ if(allowPartial&&c.ids.length===0)return {};
+ fail();
 }
 export async function desiredMenu(db,sub){
  if(!subject(sub))fail();
@@ -71,10 +92,11 @@ export async function linkedMenu(token,sub,fetcher=fetch){
 // Read current role immediately before writing, then verify observed result.
 // An ambiguous write is never retried in the same invocation.
 export async function syncMenu(token,db,sub,fetcher=fetch,known=null){
- const ids=known||await discoverMenus(token,fetcher);
- if(Object.keys(ids).length!==3||Object.values(ids).some(x=>!menuId(x)))fail();
+ const catalog=await discoverCatalog(token,fetcher);
+ const ids=Object.keys(catalog.current).length===3?catalog.current:catalog.legacy;
+ if(Object.keys(ids).length!==3||Object.values(ids).some(x=>!menuId(x))||(known&&!same(known,ids)))fail();
  const current=await linkedMenu(token,sub,fetcher);
- if(current!==null&&!Object.values(ids).includes(current))fail();
+ if(current!==null&&!catalog.ids.includes(current))fail();
  const wanted=ids[await desiredMenu(db,sub)];
  if(current===wanted)return 'unchanged';
  await menuApi(token,'/user/'+sub+'/richmenu/'+wanted,{method:'POST',fetcher});

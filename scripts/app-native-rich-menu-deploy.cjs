@@ -23,12 +23,12 @@ const sha=b=>crypto.createHash('sha256').update(b).digest('hex');
 async function provision(c,proof,liffId,admin,fetcher=fetch,renderMenu=render){
  const m=await import('../d1-staging/app-native/rich-menu.mjs');
  if(c.messaging?.channel!==m.STAGE_CHANNEL||liffId!==m.STAGE_LIFF||proof?.prior?.active!==true||proof.prior.endpoint!==c.origin+'/d1-app/v1/line/webhook'||!/^U[0-9a-f]{32}$/i.test(admin||''))noGo();
- const token=proof.token,defs=m.menuDefinitions(),opts={fetcher};
+ const token=proof.token,defs=m.menuDefinitions(true),opts={fetcher};
  // A default menu would also be visible to non-friends; do not set one.
  // Any existing API menu or user assignment blocks first provisioning.
  if(Object.keys(await m.discoverMenus(token,fetcher,{exclusive:true,allowPartial:true})).length!==0)noGo();
  if(await m.menuApi(token,'/user/all/richmenu',{fetcher,missing:true})!==null||await m.linkedMenu(token,admin,fetcher)!==null)noGo();
- const images=Object.fromEntries(Object.entries(m.menuTiles).map(([k,tiles])=>{const b=renderMenu(tiles);checkPng(b);return [k,b];}));
+ const images=Object.fromEntries(Object.entries(m.legacyTiles).map(([k,tiles])=>{const b=renderMenu(tiles);checkPng(b);return [k,b];}));
  const created={};
  for(const [role,def] of Object.entries(defs)){
   const v=await m.menuApi(token,'/richmenu',{...opts,method:'POST',body:def});
@@ -45,4 +45,49 @@ async function provision(c,proof,liffId,admin,fetcher=fetch,renderMenu=render){
  // No subject, channel token, or menu identifier written to logs.
  return {created:3,images:3,initialLinked:1,defaultSet:false};
 }
-module.exports={render,provision,checkPng};
+// One-time v2 preparation. No relinking until both images are verified
+// and the new Worker is live. Refuse any partial previous attempt.
+async function prepareV2(c,proof,liffId,rows,fetcher=fetch,renderMenu=render){
+ const m=await import('../d1-staging/app-native/rich-menu.mjs');
+ if(c.messaging?.channel!==m.STAGE_CHANNEL||liffId!==m.STAGE_LIFF||proof?.prior?.active!==true||proof.prior.endpoint!==c.origin+'/d1-app/v1/line/webhook')noGo();
+ const token=proof.token,opts={fetcher},catalog=await m.discoverCatalog(token,fetcher,{exclusive:true});
+ if(Object.keys(catalog.legacy).length!==3||catalog.ids.length!==3||Object.keys(catalog.current).length!==1)noGo();
+ if(await m.menuApi(token,'/user/all/richmenu',{fetcher,missing:true})!==null)noGo();
+ validateRows(rows);
+ for(const row of rows){const id=await m.linkedMenu(token,row.sub,fetcher);if(id!==null&&!catalog.ids.includes(id))noGo();}
+ const defs=m.menuDefinitions(),roles=['member','manager'];
+ const imgs=Object.fromEntries(roles.map(role=>{const b=renderMenu(m.menuTiles[role]);checkPng(b);return [role,b];}));
+ const created={};
+ for(const role of roles){
+  const v=await m.menuApi(token,'/richmenu',{...opts,method:'POST',body:defs[role]});
+  if(!/^richmenu-[0-9a-f]{32}$/i.test(v?.richMenuId||'')||catalog.ids.includes(v.richMenuId)||Object.values(created).includes(v.richMenuId))noGo();
+  created[role]=v.richMenuId;
+  await m.menuApi(token,'/richmenu/'+v.richMenuId+'/content',{...opts,method:'POST',bytes:imgs[role]});
+  if(sha(await m.menuApi(token,'/richmenu/'+v.richMenuId+'/content',opts))!==sha(imgs[role]))noGo();
+ }
+ const ready=await m.discoverCatalog(token,fetcher,{exclusive:true});
+ if(ready.ids.length!==5||!m.same(ready.legacy,catalog.legacy)||!m.same(ready.current,{registration:catalog.legacy.registration,...created}))noGo();
+ return ready;
+}
+function validateRows(rows){
+ if(!Array.isArray(rows)||rows.length<1||rows.length>100||new Set(rows.map(x=>x.sub)).size!==rows.length||rows.some(x=>!/^U[0-9a-f]{32}$/i.test(x.sub||'')||!['member','manager'].includes(x.role)))noGo();
+}
+async function linkV2(proof,prepared,readRows,fetcher=fetch){
+ const m=await import('../d1-staging/app-native/rich-menu.mjs'),token=proof.token,opts={fetcher};
+ const found=await m.discoverCatalog(token,fetcher,{exclusive:true});
+ if(!m.same(found.current,prepared.current)||!m.same(found.legacy,prepared.legacy)||found.ids.length!==5||await m.menuApi(token,'/user/all/richmenu',{fetcher,missing:true})!==null)noGo();
+ const rows=readRows();validateRows(rows);
+ let linked=0,unchanged=0;
+ for(const row of rows){
+  const fresh=readRows();validateRows(fresh);if(!m.same(rows,fresh))noGo();
+  const current=await m.linkedMenu(token,row.sub,fetcher);
+  if(current!==null&&!found.ids.includes(current))noGo();
+  const wanted=found.current[row.role];
+  if(current===wanted)unchanged++;
+  else{await m.menuApi(token,'/user/'+row.sub+'/richmenu/'+wanted,{...opts,method:'POST'});linked++;}
+  if(await m.linkedMenu(token,row.sub,fetcher)!==wanted)noGo();
+ }
+ if(!m.same(rows,readRows())||await m.menuApi(token,'/user/all/richmenu',{fetcher,missing:true})!==null)noGo();
+ return {created:2,images:2,linked,unchanged,legacyRetained:true,defaultSet:false};
+}
+module.exports={render,provision,prepareV2,linkV2,checkPng};
