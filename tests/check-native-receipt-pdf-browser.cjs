@@ -232,9 +232,10 @@ window.SMD1Transport={call:async(path,body)=>{
   await until(async()=>{try{return await evalInPage('!!window.attendanceTest&&document.querySelectorAll(".attendance-card").length===2&&!document.getElementById("attendanceForm").hidden');}catch{return false;}});
   assert.equal(await evalInPage('document.getElementById("attendanceSummary").textContent'),'回答状況　1/2件回答済み');
   assert.equal(await evalInPage('document.getElementById("attendanceEditor").hidden'),true);
+  await until(()=>evalInPage('!document.querySelector(".attendance-card-header").disabled'));
   await evalInPage('document.querySelector(".attendance-card-header").click()');
   assert.deepEqual(await evalInPage('[...document.querySelectorAll(".attendance-choice")].map(b=>b.id)'),['attendanceAttend','attendanceMaybe','attendanceAbsent']);
-  assert.ok(await evalInPage('document.getElementById("attendanceAttend").getBoundingClientRect().height>=60'));
+  const attendanceLayout=await evalInPage('(()=>{const b=document.getElementById("attendanceAttend"),e=document.getElementById("attendanceEditor"),h=document.querySelector(".attendance-card-header");return {height:b.getBoundingClientRect().height,minHeight:getComputedStyle(b).minHeight,display:getComputedStyle(b).display,editorHidden:e.hidden,editorDisplay:getComputedStyle(e).display,headerDisabled:h.disabled,headerExpanded:h.getAttribute("aria-expanded"),css:[...document.styleSheets].map(x=>x.href)}})()');assert.ok(attendanceLayout.height>=60,JSON.stringify(attendanceLayout));
   assert.equal(await evalInPage('document.getElementById("attendanceEditor").closest(".attendance-card").classList.contains("is-open")'),true);
   const before=await evalInPage('attendanceTest.calls.length');
   await evalInPage('document.getElementById("attendanceMaybe").click();document.getElementById("attendanceMemo").value="予定確認中"');
