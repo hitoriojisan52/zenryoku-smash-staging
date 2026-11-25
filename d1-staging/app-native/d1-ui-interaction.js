@@ -1,0 +1,29 @@
+/* Native-only display behavior. Never modify a business state, form,
+ * lock, operation journal or API request. No observers or polling. */
+(function(){
+ 'use strict';
+ const controls='button,a[href],input,select,textarea,summary,label,[role="button"],[role="checkbox"],[contenteditable="true"]';
+ const blocked='[inert],:disabled,[aria-disabled="true"]';
+ const errorOrBusy='[data-popup-kind="error"],[data-popup-kind="busy"],[role="alertdialog"],#matchBusyOverlay';
+ const inline='.stage-system-message.stage-system-message--error';
+ function clearOnAction(event){
+  if(!event.isTrusted)return;
+  const target=event.target;
+  if(!target?.closest||target.closest(errorOrBusy))return;
+  // Acknowledge an error dialog first. Its original screen banner remains
+  // until the next real operation, including keyboard/cancel navigation.
+  const control=target.closest(controls);
+  const cancel=(event.type==='cancel'||event.type==='keydown'&&event.key==='Escape')&&target.closest('dialog[open]');
+  if(!control&&!cancel)return;
+  if(target.closest(blocked)||control?.closest(blocked))return;
+  if(event.type==='keydown'&&(event.ctrlKey||event.metaKey||event.altKey||['Tab','Shift','Control','Alt','Meta','CapsLock'].includes(event.key)))return;
+  // Only text of the red inline banners is cleared. :empty hides it and
+  // leaves its original hidden flag/classes intact for later errors.
+  // Capture phase ensures a new error emitted by this operation survives.
+  for(const node of document.querySelectorAll(inline)){
+   if(!node.closest(errorOrBusy)&&node.textContent&&node.children.length===0)node.textContent='';
+  }
+ }
+ for(const type of ['pointerdown','click','input','change','keydown','cancel'])
+  document.addEventListener(type,clearOnAction,true);
+})();

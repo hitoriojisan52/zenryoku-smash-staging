@@ -32,6 +32,7 @@
 - 独立本人出欠画面：固定LIFF entry=attendanceをattendance.htmlに変更、LIFF本人セッション/有効会員・既存attendance mine/submit/lookup・操作ID/版/ロックを再利用。管理画面boot/収支取得なし。管理画面内の既存本人出欠ダイアログは維持。閉じるはLIFF closeWindow、外部ブラウザの閉鎖不能時は安全な閉画面（管理画面へ遷移しない）。メニュー再登録/LIFF追加/D1変更なし。[#579 実環境成功](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7147489224)・[本人実機5/5成功](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7147723061)。リリース前の細かな修正要望はユーザーから後続提示予定、正式移行前に反映・確認する。
 - [収支追加実機エラー・共通エラー仕様](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7147900440)：その他収支100円追加時の汎用エラー。過去エラーコード未取得のため原因未確定。D1専用共通エラー赤枠・原因別タイトルと固定問い合わせコード、収支入力/日付/金額/版/確定順/残高保護の固定診断詳細、結果不明の再送禁止を維持。生成UI→実transport→HTTP→SQLite同日その他収支追加・修正・削除・空欄支出0円回帰を追加。既存GAS/Pages用ソース・データ・本番は変更しない。次に実配備・実機で再確認。
 - [最新共通UI確定](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7148268441)：#581実配備成功、ユーザー実機エラーは未来日拒否と判明（選択日・時計差は未確認）。8型ポップアップ・外枠/ボタン色・コード非表示・本文のみ通常/赤インラインを確定。共通仕様 ui-system-message-policy-v1693.md を更新、D1生成画面に明示型と色を適用。業務制限/データ不変。反映後の実機再確認待ち。
+- [ボタン先頭記号・エラー消去仕様](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7148456243)：#582実配備成功。入口固定アイコン・更新🔄・画面閉じる✕・新規追加＋、実行/行操作/確認ポップアップ文字のみ。上部赤本文はエラー閉じた次のユーザー実操作で消去し、業務保護は維持。共通UI仕様とD1生成画面・実操作イベント回帰を更新。実機確認は反映後。
 ## 未完了
 - 次はその他収支の架空行追加・修正・再取得・削除と残金復帰、確定/解除は当該行の順序条件を満たす場合だけ。集金ON/OFF・現金確認は適格開催日以降（11/28・12/31は現在未来日、既存日程の改変や安全条件解除をしない）。会員ライフサイクル・権限別メニューは別LINEテスター保留。通常Cronは実自動受付監査2件確認済み、tick直接証跡のみ未確認。総合性能/レイアウト・ユーザー細部修正、正式切替/本番。本人出欠・管理者5メニュー・対戦表削除復旧・領収書の成功項目は再実機不要。
 

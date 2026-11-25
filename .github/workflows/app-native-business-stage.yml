@@ -56,6 +56,7 @@ on:
       - 'd1-staging/app-native/d1-attendance.js'
       - 'd1-staging/app-native/d1-attendance.css'
       - 'd1-staging/app-native/d1-errors.js'
+      - 'd1-staging/app-native/d1-ui-interaction.js'
       - 'scripts/app-native-legacy-assets.cjs'
       - 'live.js'
       - 'live.html'
