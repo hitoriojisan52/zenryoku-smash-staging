@@ -24,7 +24,7 @@
  /* SHARED_VISITOR_FUNCTIONS */
  async function load(){
   if(closed||loading||window.SMStageUX.isBusy())return;
-  loading=true;ready=false;$('visitorPageRefresh').disabled=true;$('visitorMineRefresh').disabled=true;$('visitorContent').inert=true;
+  loading=true;ready=false;$('visitorMineRefresh').disabled=true;$('visitorContent').inert=true;
   status('processing','開催日とビジター申請状況を読み込んでいます…');
   try{
    const a=await call('/api/session');
@@ -37,13 +37,12 @@
    await window.SMVisitor.loadMine(()=>!closed);
    if(closed)return;VIS.unknownResult=false;ready=true;
    renderVisitorPracticeOptions_();$('visitorContent').hidden=false;
-   status('neutral','');
+   $('visitorMineCards').hidden=false;$('visitorNewFormSection').hidden=false;status('neutral','');
   }catch(e){
-   if(!closed){$('visitorContent').hidden=true;const item=window.SMD1Errors.details(e);status('error',item.message);}
-  }finally{loading=false;if(!closed){$('visitorPageRefresh').disabled=false;$('visitorMineRefresh').disabled=false;$('visitorContent').inert=!ready;}}
+   if(!closed){$('visitorContent').hidden=false;$('visitorMinePractice').disabled=true;$('visitorMineCards').hidden=true;$('visitorNewFormSection').hidden=true;const item=window.SMD1Errors.details(e);status('error',item.message);}
+  }finally{loading=false;if(!closed){$('visitorMineRefresh').disabled=false;$('visitorContent').inert=false;}}
  }
  window.SMStageRead={open:()=>load()};
- $('visitorPageRefresh').addEventListener('click',load);
  $('visitorForm').addEventListener('submit',e=>{if(!ready||loading||closed||window.SMStageUX.isBusy()){e.preventDefault();return;}return confirmVisitorForm_(e);});
  $('visitorCancel').addEventListener('click',()=>{$('visitorNewFormSection').open=false;});
  $('visitorConfirmCancel').addEventListener('click',()=>{VIS.draft=null;close('visitorConfirmDialog');});
@@ -51,7 +50,7 @@
  $('visitorConfirmSave').addEventListener('click',registerVisitor_);
  $('visitorClose').addEventListener('click',()=>{
   if(closed||window.SMStageUX.isBusy())return;
-  closed=true;ready=false;$('visitorContent').hidden=true;$('visitorPageStatus').hidden=true;$('visitorPageRefresh').hidden=true;$('visitorClose').disabled=true;$('visitorClosed').hidden=false;
+  closed=true;ready=false;$('visitorContent').hidden=true;$('visitorPageStatus').hidden=true;$('visitorClose').disabled=true;$('visitorClosed').hidden=false;
   try{if(window.liff?.isInClient?.()){window.liff.closeWindow();return;}}catch{}
   try{window.close();}catch{}
  });
