@@ -177,15 +177,15 @@ const d=require('../scripts/app-native-business-stage.cjs');
  const assets=require('../scripts/app-native-legacy-assets.cjs').legacyAssets(require('node:path').resolve(__dirname,'..'));
  assert.match(assets['live.html'],/id="manageDialog"/);assert.match(assets['live.html'],/id="scheduleEditDialog"/);assert.doesNotMatch(assets['live.html'],/static.line-scdn|src="runtime-config/);const originalLive=require('node:fs').readFileSync(require('node:path').resolve(__dirname,'../live.js'),'utf8');
  assert.doesNotMatch(assets['live.html'],/<a[^>]*>認証画面<\/a>/);assert.match(assets['live.html'],/収支の確定は、古い日付から順に行ってください。/);assert.match(assets['live.html'],/id="cashDisabledReason"/);assert.match(assets['live.html'],/id="d1ArchiveOpen"/);assert.match(assets['live.html'],/d1-archive-review.js/);assert.match(assets['d1-archive-review.js'],/SMD1ArchiveReview/);
- const {receiptUiEdits,navigationUiEdits,ledgerInputUiEdits,formValidationUiEdits,releaseUiEdits}=require('../scripts/app-native-legacy-assets.cjs');
+ const {receiptUiEdits,navigationUiEdits,ledgerInputUiEdits,formValidationUiEdits,releaseUiEdits,usabilityUiEdits}=require('../scripts/app-native-legacy-assets.cjs');
  const popupEdits=[
   ["     button.className='btn-green';button.textContent='確定解除';","     button.className='btn-outline';button.textContent='確定解除';"],
   [" $('doConfirmAction').className=act==='delete'?'btn-danger':'btn-green';"," $('doConfirmAction').className=act==='delete'?'btn-danger':act==='unlock'?'btn-outline':'btn-green';\n $('confirmActionDialog').setAttribute('data-popup-kind',act==='delete'?'danger':'confirm');"],
   [" $('scheduleActionSubmit').className=action==='delete'?'btn-danger':'btn-green';"," $('scheduleActionSubmit').className=action==='delete'?'btn-danger':'btn-green';\n $('scheduleActionDialog').setAttribute('data-popup-kind',action==='delete'?'danger':'confirm');"]
  ];
- const nativeReceiptEdits=[...receiptUiEdits,...navigationUiEdits,...popupEdits,...ledgerInputUiEdits,...formValidationUiEdits,...releaseUiEdits];
+ const nativeReceiptEdits=[...receiptUiEdits,...navigationUiEdits,...popupEdits,...ledgerInputUiEdits,...formValidationUiEdits,...releaseUiEdits,...usabilityUiEdits];
  assert.match(assets['live.js'],/S.actor\?\.receiptAvailable/);assert.match(assets['live.js'],/収支・領収書を再登録せず更新で確認/);
- let priorLive=assets['live.js'];for(const [from,to] of [...nativeReceiptEdits].reverse()){assert.ok(priorLive.includes(to));priorLive=priorLive.replace(to,from);}
+ let priorLive=assets['live.js'];for(const [from,to] of [...nativeReceiptEdits].reverse()){assert.ok(priorLive.includes(to),'reverse native edit: '+to.slice(0,120));priorLive=priorLive.replace(to,from);}
  assert.equal(priorLive.replace("\n window.SMD1ArchiveReview?.setup(S.actor);\n window.SMD1ReceiptReview?.setup(S.actor);\n window.SMD1MatchArchive?.setup(S.actor);","").replace("notice.textContent=S.actor.guestShareAvailable?'D1移行中：集金・会計・対戦表・閲覧QRが利用できます。領収書は未接続です。':'D1移行中：集金・会計・対戦表が利用できます。領収書・閲覧QRは未接続です。';","notice.textContent='D1移行中：集金・会計・対戦表が利用できます。領収書・閲覧QR等は未接続です。';"),originalLive);
  assert.doesNotMatch(originalLive,/SMD1ArchiveReview/);
  // Exercise the actual generated home-control sync and event bindings.

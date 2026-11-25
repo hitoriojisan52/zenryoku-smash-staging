@@ -271,6 +271,19 @@ const releaseUiEdits=[
     "  VIS.draft=null;$('visitorRequestNote').value='';\n  $('visitorName').value='';"
   ]
 ];
+const usabilityUiEdits=[
+ ['function renderScheduleMaster_(){','function renderScheduleMaster_(){\n window.SMD1LocalUI?.schedule(SC.rows,$("scheduleMonth").value);'],
+ [' if(!PM.people.length){',' const visible=window.SMD1LocalUI.filter($("participantTabs"),PM.people,"attendanceStatus",[["all","全件"],["attend","参加"],["undecided","未定"],["absent","欠席"]],renderParticipantManager_);\n if(!visible.length){'],
+ [' for(const p of PM.people){',' for(const p of visible){'],
+ ["attending.className='participant-card-attendance '+(p.attending?'is-attending':'is-absent');\n  attending.textContent=p.attending?'参加':'欠席';","attending.className='participant-card-attendance '+(p.attendanceStatus==='undecided'?'is-undecided':p.attending?'is-attending':'is-absent');\n  attending.textContent=p.attendanceStatus==='undecided'?'未定':p.attending?'参加':'欠席';"],
+ ['PM.people=target?answer.participants:[];','PM.people=target?answer.participants.map(p=>({...p,attendanceStatus:p.attendanceStatus||(p.attending?"attend":"absent")})):[];'],
+ ['function openParticipantManager_(){','function openParticipantManager_(){\n if($("participantTabs"))$("participantTabs").dataset.filter="all";'],
+ ['window.SMD1DeveloperMaster?.setup(S.actor);','window.SMD1DeveloperMaster?.setup(S.actor);window.SMD1LocalUI?.setup(S.actor);'],
+ ["visitorAdminDialog:'visitorAdminRefresh',attendanceDialog:","visitorAdminDialog:'visitorAdminRefresh',d1AllVisitorDialog:'d1AllVisitorRefresh',attendanceDialog:"],
+ ["$('participantAttendance').value=p.attending?'attend':'absent';","const undecidedOption=$('participantAttendance').querySelector('[value=undecided]');const allowUndecided=!isVisitor&&PM.practices.find(r=>r.practiceId===p.practiceId)?.date>today();undecidedOption.disabled=!allowUndecided;undecidedOption.hidden=isVisitor;$('participantAttendance').value=p.attendanceStatus||(p.attending?'attend':'absent');"],
+ ["category,attending:$('participantAttendance').value==='attend',memo};","category,attending:$('participantAttendance').value==='attend',attendanceStatus:$('participantAttendance').value,memo};"],
+ ['window.SMD1LocalUI?.setup(S.actor);','window.SMD1LocalUI?.setup(S.actor);window.SMD1AuditUI?.setup(S.actor);']
+];
 function legacyAssets(root){
  const assets=Object.fromEntries(files.map(name=>[name,fs.readFileSync(path.join(root,name),'utf8')]));
  const errorCatalog=fs.readFileSync(path.join(root,'d1-staging/app-native/d1-errors.js'),'utf8');
@@ -670,7 +683,7 @@ function legacyAssets(root){
  for(const name of ['live.html','schedule-master.html'])replaceAsset(name,'<button id="scheduleReload"','<button id="scheduleCopy" class="btn-blue" type="button" disabled>📋 テキストコピー</button><button id="scheduleReload"');
  // The actual selected-month rows are in the common SC snapshot. Never
  // copy an old month while the new month is loading.
- for(const name of ['live.js','d1-schedule-master.js']){
+ for(const name of ['d1-schedule-master.js']){
   const x=assets[name];
   if(!x.includes('function renderScheduleMaster_(){'))throw Error('schedule rendering contract');
   assets[name]=x.replace('function renderScheduleMaster_(){','function renderScheduleMaster_(){\n window.SMD1LocalUI?.schedule(SC.rows,$("scheduleMonth").value);');
@@ -678,19 +691,10 @@ function legacyAssets(root){
  // Local read-only filter requires no API or storage; later status changes
  // reuse the same helper.
  replaceAsset('live.html','<div id="participantCards"','<div id="participantTabs" class="native-filter-tabs" aria-label="出欠状態"></div><div id="participantCards"');
- replaceAsset('live.js',' if(!PM.people.length){',' const visible=window.SMD1LocalUI.filter($("participantTabs"),PM.people,"attendanceStatus",[["all","全件"],["attend","参加"],["undecided","未定"],["absent","欠席"]],renderParticipantManager_);\n if(!visible.length){');
- replaceAsset('live.js',' for(const p of PM.people){',' for(const p of visible){');
- replaceAsset('live.js',"attending.className='participant-card-attendance '+(p.attending?'is-attending':'is-absent');\n  attending.textContent=p.attending?'参加':'欠席';","attending.className='participant-card-attendance '+(p.attendanceStatus==='undecided'?'is-undecided':p.attending?'is-attending':'is-absent');\n  attending.textContent=p.attendanceStatus==='undecided'?'未定':p.attending?'参加':'欠席';");
- replaceAsset('live.js','PM.people=target?answer.participants:[];','PM.people=target?answer.participants.map(p=>({...p,attendanceStatus:p.attendanceStatus||(p.attending?"attend":"absent")})):[];');
- replaceAsset('live.js','function openParticipantManager_(){','function openParticipantManager_(){\n if($("participantTabs"))$("participantTabs").dataset.filter="all";');
  // Initialize only the dedicated controls, keeping former handlers and
  // state for the existing archive screens.
- replaceAsset('live.js','window.SMD1DeveloperMaster?.setup(S.actor);','window.SMD1DeveloperMaster?.setup(S.actor);window.SMD1LocalUI?.setup(S.actor);');
- replaceAsset('live.js',"visitorAdminDialog:'visitorAdminRefresh',attendanceDialog:","visitorAdminDialog:'visitorAdminRefresh',d1AllVisitorDialog:'d1AllVisitorRefresh',attendanceDialog:");
  // Manage undecided with the same three-state contract used by self attendance.
  replaceAsset('live.html','<select id="participantAttendance" class="dialog-select"><option value="attend">参加</option><option value="absent">欠席</option></select>','<select id="participantAttendance" class="dialog-select"><option value="attend">参加</option><option value="undecided">未定</option><option value="absent">欠席</option></select>');
- replaceAsset('live.js',"$('participantAttendance').value=p.attending?'attend':'absent';","const undecidedOption=$('participantAttendance').querySelector('[value=undecided]');const allowUndecided=!isVisitor&&PM.practices.find(r=>r.practiceId===p.practiceId)?.date>today();undecidedOption.disabled=!allowUndecided;undecidedOption.hidden=isVisitor;$('participantAttendance').value=p.attendanceStatus||(p.attending?'attend':'absent');");
- replaceAsset('live.js',"category,attending:$('participantAttendance').value==='attend',memo};","category,attending:$('participantAttendance').value==='attend',attendanceStatus:$('participantAttendance').value,memo};");
  // The all-visitor screen uses the proven visitor cards, forms, and operation
  // journal. The server authorizes developer withdrawal separately.
  const allVisitor='<dialog id="d1AllVisitorDialog" class="stage-has-toolbar">'+toolbar('👥 全ビジター申請','d1AllVisitorClose')+'<p id="d1AllVisitorStatus" class="stage-system-message stage-system-message--neutral" role="status"></p><div class="stage-date-refresh-row"><select id="d1AllVisitorPractice" class="dialog-select" aria-label="開催日を選択"></select><button id="d1AllVisitorRefresh" class="btn-blue" type="button">🔄 更新</button></div><div id="d1AllVisitorTabs" class="native-filter-tabs" aria-label="審査状態"></div><div id="d1AllVisitorCards" class="visitor-review-list" aria-live="polite"></div></dialog>';
@@ -725,8 +729,8 @@ function legacyAssets(root){
  replaceAsset('live.html','<dialog id="d1ArchiveHub"',auditDialog+'<dialog id="d1ArchiveHub"');
  assets['d1-audit-ui.js']=fs.readFileSync(path.join(root,'d1-staging/app-native/d1-audit-ui.js'),'utf8');
  replaceAsset('live.html','<script src="d1-local-ui.js"></script>','<script src="d1-local-ui.js"></script><script src="d1-audit-ui.js"></script>');
- replaceAsset('live.js','window.SMD1LocalUI?.setup(S.actor);','window.SMD1LocalUI?.setup(S.actor);window.SMD1AuditUI?.setup(S.actor);');
  assets['stage-ui.css']+='\n.stage-ui #d1AuditMembers,.stage-ui #d1AuditRecords{display:grid;gap:5px}.stage-ui .native-audit-card{display:block;width:100%;text-align:left;border:1px solid #d7dfe4;border-radius:7px;padding:8px;background:white;color:#182334}.stage-ui .native-audit-card p{margin:3px 0;font-size:12px;overflow-wrap:anywhere}.stage-ui #d1AuditName{margin:3px 0}.stage-ui #participantViewCards .participant-card-item{border:1px solid #d7dfe4;border-radius:7px;padding:7px;margin:5px 0}.stage-ui #participantViewCards .participant-card-title{display:flex;justify-content:space-between;gap:6px}.stage-ui #participantViewCards .participant-card-attendance.is-attending{color:#2e7d32}.stage-ui #participantViewCards .participant-card-attendance.is-absent{color:#c62828}';
+ for(const [from,to] of usabilityUiEdits)replaceAsset('live.js',from,to);
  // View uses the same generated rendering, with server-selected read-only mode.
  assets['match-view.html']=assets['match.html'].replace('data-match-mode="management"','data-match-mode="view"');
  for(const file of ['match.html','match-view.html']){const revision=require('node:crypto').createHash('sha256').update(assets['match.js']).digest('hex');assets[file]=assets[file].replace(/src="match\.js(?:\?v=[^"]+)?"/,'src="match.js?v='+revision+'"');}
@@ -742,4 +746,4 @@ function legacyAssets(root){
  for(const m of html.matchAll(/(?:src|href)="([^"]+)"/g)){const v=m[1].split('?')[0];if(v.startsWith('/d1-app/'))continue;if(!Object.hasOwn(assets,v))throw Error('unexpected UI asset: '+v);}
  return assets;
 }
-module.exports={legacyAssets,receiptUiEdits,navigationUiEdits,ledgerInputUiEdits,formValidationUiEdits,releaseUiEdits};
+module.exports={legacyAssets,receiptUiEdits,navigationUiEdits,ledgerInputUiEdits,formValidationUiEdits,releaseUiEdits,usabilityUiEdits};
