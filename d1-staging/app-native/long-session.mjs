@@ -55,8 +55,8 @@ export async function touchLongSession(c,s,now,allowApprovedStatus){
  const f=await fingerprint(c,s.sub);
  const condition=liveWindow.replaceAll('w.','');
  const sql='UPDATE app_session_windows SET last_used_at=? WHERE '+condition+
-  ' AND subject_fingerprint=? AND started_at+2592000=? AND EXISTS(SELECT 1 FROM '+table+' s JOIN app_auth_browsers b ON b.browser_hash=s.browser_hash WHERE s.session_hash=? AND s.browser_hash=? AND s.expires_at>? AND s.revoked_at IS NULL AND b.expires_at>? AND b.revoked_at IS NULL AND s.member_binding=? AND s.member_binding<>\'!legacy\') AND (COALESCE((SELECT member_id FROM members WHERE line_user_id=?),\'\')=? OR (?=1 AND ?=\'\'))';
- const r=await bind(c,sql,now,s.bh,s.sh,s.source,now,now,now,now,f,s.expiresAt,s.sh,s.bh,now,now,s.memberBinding,s.sub,s.memberBinding,allowApprovedStatus?1:0,s.memberBinding).run();
+  ' AND subject_fingerprint=? AND started_at+2592000=? AND EXISTS(SELECT 1 FROM '+table+' s JOIN app_auth_browsers b ON b.browser_hash=s.browser_hash WHERE s.session_hash=? AND s.browser_hash=? AND s.revoked_at IS NULL AND b.expires_at>? AND b.revoked_at IS NULL AND s.member_binding=? AND s.member_binding<>\'!legacy\') AND (COALESCE((SELECT member_id FROM members WHERE line_user_id=?),\'\')=? OR (?=1 AND ?=\'\'))';
+ const r=await bind(c,sql,now,s.bh,s.sh,s.source,now,now,now,now,f,s.expiresAt,s.sh,s.bh,now,s.memberBinding,s.sub,s.memberBinding,allowApprovedStatus?1:0,s.memberBinding).run();
  if(!changeOne(r))reject();
  return Math.min(s.expiresAt,now+IDLE);
 }

@@ -1290,12 +1290,14 @@ const {DatabaseSync}=require('node:sqlite');
  const loginLong=await login(longEnv),start=await session(loginLong,longEnv);
  assert.equal(start.expiresAt,base/1000+7*86400);
  now=new Date(base+6*day);assert.equal((await session(loginLong,longEnv)).expiresAt,base/1000+13*86400);
+ assert.equal((await call(req('auth/session','GET',headers(loginLong)),me)).status,401,'short-policy rollback must not accept a long cookie');
  now=new Date(base+13*day);assert.equal((await call(req('auth/session','GET',headers(loginLong)),longEnv)).status,401);
  // LIFF re-exchange preserves first login, even with new provider tokens.
  now=new Date(base);accessToken='fictional-long-liff-access-001';
  const newLong=async(browser)=>{const ch=await newChallenge(browser,longEnv),res=await exchange(ch,{},longEnv);assert.equal(res.status,200);return {browser:cookie(res,'__Host-zs_app_browser'),session:cookie(res,'__Host-zs_app_session')};};
  let lx=await newLong();assert.equal((await session(lx,longEnv)).expiresAt,base/1000+7*86400);
  now=new Date(base+6*day);assert.equal((await session(lx,longEnv)).expiresAt,base/1000+13*86400);
+ assert.equal((await call(req('auth/session','GET',headers(lx)),me)).status,401,'old LIFF policy must not accept a long cookie');
  now=new Date(base+12*day);const oldLx=lx;accessToken='fictional-long-liff-access-002';lx=await newLong(lx.browser);
  assert.equal((await call(req('auth/session','GET',headers(oldLx)),longEnv)).status,401);
  assert.equal((await session(lx,longEnv)).expiresAt,base/1000+19*86400);
