@@ -2,7 +2,9 @@
 (function(w){
  'use strict';
  if(location.protocol!=='https:'||!location.hostname.startsWith('zenryoku-smash-app-native-business-stage.')||!location.hostname.endsWith('.workers.dev')||!['/d1-app/live.html','/d1-app/liff/live.html','/d1-app/liff/match.html','/d1-app/liff/match-view.html','/d1-app/liff/attendance.html','/d1-app/liff/visitor.html','/d1-app/liff/visitor-admin.html','/d1-app/liff/schedule-master.html'].includes(location.pathname))return;
- const key='zs-schedule-pending-v1';let csrf='';
+ const key='zs-schedule-pending-v1';let csrf='',performanceObserver=null;
+ // Optional local diagnostic; never inspect bodies, identity, headers or journal.
+ function observePerformance(fn){performanceObserver=typeof fn==='function'?fn:null;}
  const error=(message,code,status)=>Object.assign(new Error(message),{code,status});
  const unknown=()=>error('保存結果が不明です。再登録せず「更新」で同じ操作を照合してください。','D1_OPERATION_UNKNOWN');
  const validId=x=>typeof x==='string'&&/^PR-[A-Za-z0-9_-]{8,96}$/.test(x);
@@ -17,11 +19,14 @@
  function clear(p){if(!same(journal(),p))throw unknown();localStorage.removeItem(key);}
  function receipt(v,p){return v&&v.practiceId===p.practiceId&&v.action===p.action&&v.version===(p.action==='add'?1:p.expectedVersion+1)&&(p.action!=='confirm'||v.ledgerCreated===true)&&(p.action!=='delete'||v.archived===true);}
  async function request(path,body){
+  const observer=path==='developer/enroll'?null:performanceObserver,started=observer?performance.now():0;let success=false;
+  try{
   const headers={'x-zs-request':'1'};if(body!==undefined){headers['content-type']='application/json';headers['x-csrf-token']=csrf;}
   const res=await fetch('/d1-app/v1/'+path,{method:body===undefined?'GET':'POST',credentials:'same-origin',cache:'no-store',redirect:'error',headers,signal:AbortSignal.timeout(path==='receipt/upload'?50000:path==='receipt/get'?30000:path==='receipt/review-inspect'?50000:['visitor/request','visitor/decide'].includes(path)?22000:15000),...(body===undefined?{}:{body:JSON.stringify(body)})});
   let v;try{v=await res.json();}catch{throw unknown();}
   if(!res.ok||v?.ok!==true)throw Object.assign(error(res.status===401?'LINE本人認証の有効期限を確認してください。認証画面に戻ってください。':'操作を完了できませんでした。最新の状態を確認してください。',v?.error,res.status),{detail:v?.detail,apiPath:'/api/'+path});
-  return v.data;
+  success=true;return v.data;
+  }finally{if(observer&&observer===performanceObserver){try{observer({path,ms:Math.max(0,Math.round(performance.now()-started)),ok:success});}catch{}}}
  }
  async function actor(adminOnly=true){const v=await request('auth/session');if(v?.authenticated!==true||v.active!==true||(adminOnly&&v.admin!==true)||typeof v.csrfToken!=='string'||!v.csrfToken)throw error('現在有効なLINE本人認証・権限が必要です。','forbidden',403);csrf=v.csrfToken;const enabled=v.participationAvailable===true;if(!enabled&&v.admin!==true)throw error('利用権限を確認できません。','forbidden',403);if(enabled&&(!['admin','duty','member'].includes(v.role)||typeof v.memberId!=='string'||!v.memberId))throw error('会員権限を確認できません。','D1_READ_INVALID',503);return {role:enabled?v.role:'admin',...(v.developerFeaturesEnabled===true?{developerFeaturesEnabled:true,developerAvailable:v.developerAvailable===true,developerEnrollmentAvailable:v.developerEnrollmentAvailable===true}:{}),...(enabled?{memberId:v.memberId}:{}),participationAvailable:enabled,collectionAvailable:v.collectionAvailable===true,ledgerAvailable:v.ledgerAvailable===true,receiptAvailable:v.receiptAvailable===true,matchAvailable:v.matchAvailable===true,guestShareAvailable:v.guestShareAvailable===true,scheduleDeleteAvailable:v.scheduleDeleteAvailable===true,memberManagementAvailable:v.memberManagementAvailable===true};}
  async function list(body={}){
@@ -219,5 +224,5 @@
    throw x;
   }
  }
- w.SMD1Transport=Object.freeze({call,pending});
+ w.SMD1Transport=Object.freeze({call,pending,observePerformance});
 })(window);
