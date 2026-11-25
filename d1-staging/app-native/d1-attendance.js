@@ -25,7 +25,7 @@
  }
  function readyStatus(success=false){
   if(!practices.length)setStatus('neutral','受付中の練習日程がありません');
-  else if(answer()?.locked)setStatus('warning','この日程は対戦表作成済み、または収支確定済み等のため変更できません');
+  else if(answer()?.locked)setStatus('warning','この日程は収支確定済み、または保存状況の確認が必要なため変更できません');
   else if(success)setStatus('success','参加連絡を送信しました');
   else setStatus('neutral','');
  }
