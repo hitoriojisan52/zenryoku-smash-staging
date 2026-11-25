@@ -54,8 +54,8 @@ const clientSource=String.raw`(function client(){
  function createIntent(){
   if(prepare.disabled)return;
   if(state.state==='uninitialized'){
-   const n=by('displayName').value,k=by('nameKana').value;
-   if(!n.trim()||n.length>80||!k.trim()||!/^[ァ-ヶー　 ]{1,80}$/.test(k)){message('error','氏名と全角カタカナの氏名カナを入力してください。');return;}
+   const n=by('displayName').value,k=by('nameKana').value.normalize('NFKC').replace(/[\s\u3000]+/g,'');
+   if(!n.trim()||n.length>80||!k.trim()||!/^[ァ-ヶー・]{1,80}$/.test(k)){message('error','氏名と全角カタカナの氏名カナを入力してください。');return;}
    intent={operation:'setup.admin',expectedGeneration:0,displayName:n,nameKana:k};
   }else{
    const d=by('openingDate').value,a=by('amountYen').value,n=Number(a);

@@ -120,6 +120,8 @@ async function setupAdmin(db, env, request, body, sub) {
   const hash=await auditHash(env,['setup.admin',sub,0,displayName,nameKana]);
   const prior=await auditReplay(db,operationId,'setup.admin',hash);
   if (prior) return json(200,{...prior,replayed:true});
+  const normalizedKana=nameKana.normalize('NFKC').replace(/[\s\u3000]+/g,'');
+  if(!/^[ァ-ヶー・]{1,80}$/.test(normalizedKana))throw invalid('invalid name kana');
   const [setup,count]=await Promise.all([
     db.prepare("SELECT state FROM app_setup_state WHERE singleton_key='app'").first(),
     db.prepare('SELECT COUNT(*) AS c FROM members').first()
@@ -130,7 +132,7 @@ async function setupAdmin(db, env, request, body, sub) {
   const response={state:'admin_ready',generation:1,memberId,operationId};
   const audit={requestHash:hash,response};
   await db.batch([
-    createPrepared(db,initialAdminSql,[memberId,displayName,sub,nameKana]),
+    createPrepared(db,initialAdminSql,[memberId,displayName,sub,normalizedKana]),
     createPrepared(db,setupAdminSql,[memberId,operationId,at]),
     createPrepared(db,insertAuditSql,
       auditRow('setup.admin',memberId,operationId,'app',audit,at))

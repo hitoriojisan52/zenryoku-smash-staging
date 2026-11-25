@@ -1,5 +1,5 @@
 # 現在の開発作業（既存標準アプリのD1移行）
-更新：2026/11/25。基準 main da70d45d（#579・独立本人出欠実機5/5成功）。過去詳細は[以前のACTIVE_TASK](https://github.com/hitoriojisan52/zenryoku-smash-staging/blob/a726e808e1fbc1779265602b37f5ff188982ac5c/docs/ACTIVE_TASK.md)、Issue #517、SESSION_HANDOFF.md参照。
+更新：2026/11/25。基準 main eb019ba2（#589・独立ビジター修正版実配備成功）。過去詳細は[以前のACTIVE_TASK](https://github.com/hitoriojisan52/zenryoku-smash-staging/blob/a726e808e1fbc1779265602b37f5ff188982ac5c/docs/ACTIVE_TASK.md)、Issue #517、SESSION_HANDOFF.md参照。
 
 ## 確定方針
 - GitHubを開発の正本とし、ユーザー判断・実機確認以外は原則自動化。
@@ -45,3 +45,6 @@
 ## 懸念（No-Go／承認境界）
 - 未統合PR #42/#96/#100/#102、Issues #219/#227/#419/#514/#517保持。旧退役workflow再実行禁止。結果不明の書込は再実行しない。
 - [環境配備](APP_NATIVE_BUSINESS_STAGE_SETUP.md)／[機能計画](FEATURE_DELIVERY_PLAN.md)／[継続方針](DEVELOPMENT_CONTINUITY_POLICY.md)／[デプロイ方針](DEPLOYMENT_AND_USER_ACTIONS.md)。
+
+## 2026/11/25 ビジター実機報告と最新改修
+- ユーザーの実機画面で起動・開催日・本人申請の表示と新規申請を確認。更新ボタン重複、承認待ち修正不可、空備考行、入力例、全カナ入力の検証を指摘。独立/運用管理内を共通修正。承認待ちは本人の氏名・カナ・備考のみ、日程/申請状態/参加者/集金不変。承認後は従来の出欠修正と保護維持。カナ任意欄は空可、入力時はNFKC・空白除去後カタカナ/長音/中点に限定。初期管理者・利用申請・会員修正・ビジター申請/修正・参加者のビジター修正を対象、旧GAS/データ不変。CI/実配備/実機は結果確認後に判定。
