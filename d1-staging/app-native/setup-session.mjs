@@ -56,7 +56,7 @@ export async function writeSetup({db,env,request,subject,body,action}){
  if(!setupEnabled(env)||!subjectOk(subject))deny(403,'forbidden');
  if(action==='admin'){
   if(!exact(body,['operationId','expectedGeneration','displayName','nameKana'])||
-     typeof body.nameKana!=='string'||!body.nameKana.trim()||!/^[ァ-ヶー　 ]{1,80}$/.test(body.nameKana))
+     typeof body.nameKana!=='string'||body.nameKana.length>80||!/^[ァ-ヶー・]{1,80}$/.test(body.nameKana.normalize('NFKC').replace(/[\s\u3000]+/g,'')))
    deny(400,'invalid_input');
  }else if(action==='opening'){
   if(!exact(body,['operationId','expectedGeneration','openingDate','amountYen'])||body.expectedGeneration!==1)
