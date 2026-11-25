@@ -23,7 +23,7 @@
   if(!res.ok||v?.ok!==true)throw Object.assign(error(res.status===401?'LINE本人認証の有効期限を確認してください。認証画面に戻ってください。':'操作を完了できませんでした。最新の状態を確認してください。',v?.error,res.status),{detail:v?.detail,apiPath:'/api/'+path});
   return v.data;
  }
- async function actor(adminOnly=true){const v=await request('auth/session');if(v?.authenticated!==true||v.active!==true||(adminOnly&&v.admin!==true)||typeof v.csrfToken!=='string'||!v.csrfToken)throw error('現在有効なLINE本人認証・権限が必要です。','forbidden',403);csrf=v.csrfToken;const enabled=v.participationAvailable===true;if(!enabled&&v.admin!==true)throw error('利用権限を確認できません。','forbidden',403);if(enabled&&(!['admin','duty','member'].includes(v.role)||typeof v.memberId!=='string'||!v.memberId))throw error('会員権限を確認できません。','D1_READ_INVALID',503);return {role:enabled?v.role:'admin',...(enabled?{memberId:v.memberId}:{}),participationAvailable:enabled,collectionAvailable:v.collectionAvailable===true,ledgerAvailable:v.ledgerAvailable===true,receiptAvailable:v.receiptAvailable===true,matchAvailable:v.matchAvailable===true,guestShareAvailable:v.guestShareAvailable===true,scheduleDeleteAvailable:v.scheduleDeleteAvailable===true,memberManagementAvailable:v.memberManagementAvailable===true};}
+ async function actor(adminOnly=true){const v=await request('auth/session');if(v?.authenticated!==true||v.active!==true||(adminOnly&&v.admin!==true)||typeof v.csrfToken!=='string'||!v.csrfToken)throw error('現在有効なLINE本人認証・権限が必要です。','forbidden',403);csrf=v.csrfToken;const enabled=v.participationAvailable===true;if(!enabled&&v.admin!==true)throw error('利用権限を確認できません。','forbidden',403);if(enabled&&(!['admin','duty','member'].includes(v.role)||typeof v.memberId!=='string'||!v.memberId))throw error('会員権限を確認できません。','D1_READ_INVALID',503);return {role:enabled?v.role:'admin',...(v.developerFeaturesEnabled===true?{developerFeaturesEnabled:true,developerAvailable:v.developerAvailable===true,developerEnrollmentAvailable:v.developerEnrollmentAvailable===true}:{}),...(enabled?{memberId:v.memberId}:{}),participationAvailable:enabled,collectionAvailable:v.collectionAvailable===true,ledgerAvailable:v.ledgerAvailable===true,receiptAvailable:v.receiptAvailable===true,matchAvailable:v.matchAvailable===true,guestShareAvailable:v.guestShareAvailable===true,scheduleDeleteAvailable:v.scheduleDeleteAvailable===true,memberManagementAvailable:v.memberManagementAvailable===true};}
  async function list(body={}){
   await actor();const p=journal();
   if(p){const {action,...body}=p;const q=await request('schedule/lookup-'+action,body);if(q?.status!=='committed'||!receipt(q.result,p))throw unknown();}
@@ -148,7 +148,7 @@
  async function matchCall(path,body){
   const a=await actor(false);if(!a.matchAvailable)throw error('対戦表はD1移行中です。','D1_UNSUPPORTED',403);
   if(matchWrites.has(path)){
-   if(!['admin','duty'].includes(a.role)||path==='match/restore'&&a.role!=='admin')throw error('対戦表の操作権限がありません。','forbidden',403);
+   if(!['admin','duty'].includes(a.role)||path==='match/restore'&&(a.role!=='admin'||a.developerFeaturesEnabled===true&&!a.developerAvailable))throw error('対戦表の操作権限がありません。','forbidden',403);
    if(matchJournal())throw unknown();
    const p={path,practiceId:body.practiceId,operationId:body.operationId};
    if(!validId(p.practiceId)||!validOp(p.operationId))throw error('入力を確認してください。','invalid_input',400);
@@ -194,13 +194,14 @@
   if(location.pathname==='/d1-app/liff/attendance.html'&&!['/api/session','/api/attendance/mine','/api/attendance/submit'].includes(path))throw error('この画面では利用できない操作です。','D1_UNSUPPORTED',403);
   if(location.pathname==='/d1-app/liff/match-view.html'&&!['/api/session','/api/match/practices','/api/match/get','/api/match/share'].includes(path))throw error('閲覧専用画面では利用できない操作です。','D1_UNSUPPORTED',403);
   if(path==='/api/match/share')return shareCall(body);
-  if(path==='/api/match/archive-list'||path==='/api/match/restore-preview'){const a=await actor();if(!a.matchAvailable||a.role!=='admin')throw error('管理者権限が必要です。','forbidden',403);const p=matchJournal();if(p&&p.path==='match/restore'){const v=await request('match/operation',{practiceId:p.practiceId,operationId:p.operationId});if(v?.applied!==true||v.practiceId!==p.practiceId||v.operationId!==p.operationId)throw unknown();clearMatch(p);}else if(p&&path==='/api/match/restore-preview')throw unknown();return request(path.slice(5),body);}
+  if(path==='/api/match/archive-list'||path==='/api/match/restore-preview'){const a=await actor();if(!a.matchAvailable||a.role!=='admin'||a.developerFeaturesEnabled===true&&!a.developerAvailable)throw error('利用権限がありません。','forbidden',403);const p=matchJournal();if(p&&p.path==='match/restore'){const v=await request('match/operation',{practiceId:p.practiceId,operationId:p.operationId});if(v?.applied!==true||v.practiceId!==p.practiceId||v.operationId!==p.operationId)throw unknown();clearMatch(p);}else if(p&&path==='/api/match/restore-preview')throw unknown();return request(path.slice(5),body);}
   if(path==='/api/receipt/upload'||path==='/api/receipt/get')return receiptCall(path.slice(5),body);
-  if(path==='/api/receipt/review-list'||path==='/api/receipt/review-inspect'){const a=await actor();if(!a.receiptAvailable||a.role!=='admin')throw error('管理者権限が必要です。','forbidden',403);return request(path.slice(5),body);}
+  if(path==='/api/receipt/review-list'||path==='/api/receipt/review-inspect'){const a=await actor();if(!a.receiptAvailable||a.role!=='admin'||a.developerFeaturesEnabled===true&&!a.developerAvailable)throw error('利用権限がありません。','forbidden',403);return request(path.slice(5),body);}
+  if(path==='/api/developer/enroll'){const a=await actor();if(a.developerEnrollmentAvailable!==true)throw error('登録できません。','forbidden',403);return request('developer/enroll',body);}
   if(path==='/api/session')return actor(false);
   const nativePath=path.slice(5);if(path.startsWith('/api/match/')&&[...matchWrites,'match/practices','match/get','match/operation'].includes(nativePath))return matchCall(nativePath,body);if(path==='/api/overview'||path==='/api/cash/get'||path==='/api/ledger')return financeRead(nativePath,body);if(path.startsWith('/api/')&&financeWrites.has(nativePath))return financeWrite(nativePath,body);if(path.startsWith('/api/')&&readPaths.has(nativePath))return participationRead(nativePath,body);if(path.startsWith('/api/')&&writePaths.has(nativePath))return participationWrite(nativePath,body);
   if(path==='/api/schedule/list')return list(body);
-  if(path==='/api/schedule/archive-list'){const a=await actor();if(!a.scheduleDeleteAvailable)throw error('利用権限を確認できません。','forbidden',403);return request('schedule/archive-list',body);}
+  if(path==='/api/schedule/archive-list'){const a=await actor();if(!a.scheduleDeleteAvailable||a.developerFeaturesEnabled===true&&!a.developerAvailable)throw error('利用権限を確認できません。','forbidden',403);return request('schedule/archive-list',body);}
   if(path==='/api/member/manage/list')return memberList();
   if(/^\/api\/member\/manage\/(decide|edit|role|withdraw)$/.test(path))return memberChange(path.split('/').pop(),body);
   if(path==='/api/schedule/change')return change(body);

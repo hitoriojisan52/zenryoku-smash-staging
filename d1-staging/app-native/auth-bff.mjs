@@ -11,6 +11,7 @@ import {readCollection,setPayment,setCategory,setAdjustment,setExpense,readCash,
 import {readAppNativeScheduleList} from './schedule-read.mjs';
 import {readAppNativeScheduleInquiry} from './schedule-inquiry.mjs';
 import {readAppNativeMemberManagement} from './member-read.mjs';
+import {developerEnabled,developerAuthorized,developerFence,developerEnrollmentPending,enrollDeveloper} from './developer-authority.mjs';
 import {readMemberStatus,applyMember,memberChange,lookupMemberChange} from './member-write.mjs';
 import {readAttendanceMine,submitAttendance,lookupAttendance,readParticipantList,changeParticipant,lookupParticipantChange,readVisitorPractices,readVisitorMine,readVisitorAdmin,requestVisitor,decideVisitor,modifyVisitor,lookupVisitorChange} from './participation.mjs';
 import {addAppNativeSchedule,lookupAppNativeScheduleAdd} from './schedule-add.mjs';
@@ -80,7 +81,8 @@ function config(env,request){
     o.username||o.password||o.port||u.origin!==o.origin||u.hash)
   deny(403,'forbidden_origin');
  if(env.APP_NATIVE_LONG_SESSION_ENABLED==='true'&&(env.APP_NATIVE_MEMBER_ENABLED!=='true'||env.APP_NATIVE_LIFF_ENABLED!=='true'))deny(503,'unavailable');
- return {longSessionEnabled:env.APP_NATIVE_LONG_SESSION_ENABLED==='true',db:env.APP_NATIVE_BFF_DB,origin:o.origin,redirectUri:o.origin+CB,clientId:env.LINE_LOGIN_CHANNEL_ID,
+ if(developerEnabled(env)&&(env.APP_NATIVE_MEMBER_ENABLED!=='true'||env.APP_NATIVE_LIFF_ENABLED!=='true'||env.ZS_APP_STAGE_MESSAGING_ENABLED!=='true'))deny(503,'unavailable');
+ return {developerEnabled:developerEnabled(env),longSessionEnabled:env.APP_NATIVE_LONG_SESSION_ENABLED==='true',db:env.APP_NATIVE_BFF_DB,origin:o.origin,redirectUri:o.origin+CB,clientId:env.LINE_LOGIN_CHANNEL_ID,
   clientSecret:env.APP_NATIVE_LINE_CHANNEL_SECRET,keyHex:env.APP_NATIVE_AUTH_KEY_HEX,
   auditKey:env.APP_NATIVE_AUDIT_HMAC_KEY,url:u,membersEnabled:env.APP_NATIVE_MEMBER_ENABLED==='true',participationEnabled:env.APP_NATIVE_MEMBER_ENABLED==='true'&&env.APP_NATIVE_PARTICIPATION_ENABLED==='true',collectionEnabled:env.APP_NATIVE_MEMBER_ENABLED==='true'&&env.APP_NATIVE_PARTICIPATION_ENABLED==='true'&&env.APP_NATIVE_COLLECTION_ENABLED==='true',ledgerEnabled:env.APP_NATIVE_MEMBER_ENABLED==='true'&&env.APP_NATIVE_PARTICIPATION_ENABLED==='true'&&env.APP_NATIVE_COLLECTION_ENABLED==='true'&&env.APP_NATIVE_LEDGER_ENABLED==='true',matchEnabled:env.APP_NATIVE_MEMBER_ENABLED==='true'&&env.APP_NATIVE_PARTICIPATION_ENABLED==='true'&&env.APP_NATIVE_MATCH_ENABLED==='true',
   receiptEnabled:env.APP_NATIVE_MEMBER_ENABLED==='true'&&env.APP_NATIVE_PARTICIPATION_ENABLED==='true'&&env.APP_NATIVE_COLLECTION_ENABLED==='true'&&env.APP_NATIVE_LEDGER_ENABLED==='true'&&env.APP_NATIVE_RECEIPT_ENABLED==='true',
@@ -288,7 +290,7 @@ async function session(req,c,clock,requireCsrf,allowApprovedStatus=false){
 // deliberately evaluated only on a failed guard; SQLite aborts that batch.
 // No extra persisted gate row or audit event is created.
 const LIVE_SESSION_FENCE="SELECT CASE WHEN EXISTS(SELECT 1 FROM app_auth_sessions s JOIN app_auth_browsers b ON b.browser_hash=s.browser_hash WHERE s.session_hash=? AND s.browser_hash=? AND s.expires_at>? AND s.revoked_at IS NULL AND b.expires_at>? AND b.revoked_at IS NULL) THEN 1 ELSE json_extract('SESSION_REVOKED','$.ok') END AS authorized";
-function sessionBoundDb(c,s,clock,allowApprovedStatus=false){
+function sessionBoundDb(c,s,clock,allowApprovedStatus=false,developerOnly=false){
  return {
   prepare:sql=>c.db.prepare(sql),
   async batch(statements){
@@ -298,6 +300,7 @@ function sessionBoundDb(c,s,clock,allowApprovedStatus=false){
    const fence=[c.longSessionEnabled?stmt(c,sql.replace('s.expires_at>? AND ',''),s.sh,s.bh,now):stmt(c,sql,s.sh,s.bh,now,now)];
    if(c.longSessionEnabled)fence.push(longSessionFence(c,s,now));
    if(c.membersEnabled)fence.push(stmt(c,"SELECT CASE WHEN EXISTS(SELECT 1 FROM "+table+" WHERE session_hash=? AND member_binding=? AND member_binding<>'!legacy') AND (COALESCE((SELECT member_id FROM members WHERE line_user_id=?),'')=? OR (?=1 AND ?='')) THEN 1 ELSE json_extract('MEMBER_BINDING_CHANGED','$.ok') END AS authorized",s.sh,s.memberBinding,s.sub,s.memberBinding,allowApprovedStatus?1:0,s.memberBinding));
+   if(developerOnly)fence.push(developerFence(c.db,s.sub,s.memberBinding));
    const res=await c.db.batch([...fence,...statements]);
    if(!Array.isArray(res)||res.length!==statements.length+fence.length||
       res.slice(0,fence.length).some(x=>x?.success!==true||x?.results?.[0]?.authorized!==1))deny(503,'result_unknown');
@@ -310,6 +313,7 @@ const memberWrites=new Set([P+'member/apply',...['decide','edit','role','withdra
 const matchRoutes=new Map([[P+'match/practices',readMatchPractices],[P+'match/get',readMatch],[P+'match/create',createMatch],[P+'match/change',updateMatch],[P+'match/delete',deleteMatch],[P+'match/operation',lookupMatch],[P+'match/archive-list',listDeletedMatchArchives],[P+'match/restore-preview',previewMatchRestore],[P+'match/restore',restoreMatch],[P+'match/share',issueMatchGuest],[P+'match/share/revoke',revokeMatchGuest]]);
 const guestPaths=new Set([P+'match/share',P+'match/share/revoke',P+'match/guest']);
 const matchWrites=new Set(['match/create','match/change','match/delete','match/restore','match/share','match/share/revoke'].map(x=>P+x));
+const developerPaths=new Set(['schedule/archive-list','match/archive-list','match/restore-preview','match/restore','receipt/review-list','receipt/review-inspect'].map(x=>P+x));
 const receiptRoutes=new Map([[P+'receipt/upload',uploadReceipt],[P+'receipt/get',readReceipt],[P+'receipt/lookup',lookupReceipt],[P+'receipt/review-list',listReceiptReview],[P+'receipt/review-inspect',inspectReceiptReview]]);
 const ledgerRoutes=new Map([[P+'ledger',readLedger],[P+'ledger/change',changeLedger],[P+'ledger/lookup',lookupLedger]]);
 const collectionRoutes=new Map([[P+'overview',readCollection],[P+'payment',setPayment],[P+'category',setCategory],[P+'adjustment',setAdjustment],[P+'expense',setExpense],[P+'cash/get',readCash],[P+'cash/save',saveCash],[P+'collection/lookup',lookupCollection]]);
@@ -388,12 +392,23 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchIm
    const s=await session(req,c,clock,false,c.membersEnabled);
    const m=await one(c,"SELECT m.member_id,m.active,m.is_admin,CASE WHEN EXISTS(SELECT 1 FROM team_memberships tm JOIN duty_teams t ON t.team_id=tm.team_id WHERE tm.member_id=m.member_id AND tm.active=1 AND t.active=1) THEN 1 ELSE 0 END AS duty FROM members m WHERE m.line_user_id=?",s.sub);
    const bound=!c.membersEnabled||s.memberBinding===m?.member_id;
-   return json(200,{ok:true,data:{authenticated:true,active:bound&&m?.active===1,admin:bound&&m?.active===1&&m?.is_admin===1,csrfToken:s.csrf,expiresAt:s.expiresAt,...(c.membersEnabled?{memberManagementAvailable:bound&&m?.active===1&&m?.is_admin===1}:{}),
+   const developerAvailable=c.developerEnabled&&bound&&m?.active===1&&m?.is_admin===1&&await developerAuthorized(c.db,s.sub,s.memberBinding);
+   const developerEnrollmentAvailable=c.developerEnabled&&bound&&s.source==='liff'&&m?.active===1&&m?.is_admin===1&&await developerEnrollmentPending(c.db,s.sub,s.memberBinding);
+   return json(200,{ok:true,data:{...(c.developerEnabled?{developerFeaturesEnabled:true,developerAvailable:!!developerAvailable,developerEnrollmentAvailable:!!developerEnrollmentAvailable}:{}),authenticated:true,active:bound&&m?.active===1,admin:bound&&m?.active===1&&m?.is_admin===1,csrfToken:s.csrf,expiresAt:s.expiresAt,...(c.membersEnabled?{memberManagementAvailable:bound&&m?.active===1&&m?.is_admin===1}:{}),
     ...(c.collectionEnabled&&bound&&m?.active===1&&(m.is_admin===1||m.duty===1)?{collectionAvailable:true,ledgerAvailable:c.ledgerEnabled,receiptAvailable:c.receiptEnabled}:{}),
     ...(c.participationEnabled&&bound&&m?.active===1?{participationAvailable:true,matchAvailable:c.matchEnabled,guestShareAvailable:c.guestShareEnabled,memberId:m.member_id,role:m.is_admin===1?'admin':m.duty===1?'duty':'member'}:{}),
     ...(env.ZS_APP_STAGE_SCHEDULE_UI==='true'&&env.APP_NATIVE_BUSINESS_ENABLED==='true'?{scheduleAvailable:bound&&m?.active===1&&m?.is_admin===1,scheduleDeleteAvailable:bound&&env.APP_NATIVE_SCHEDULE_DELETE_ENABLED==='true'&&m?.active===1&&m?.is_admin===1}:{}),
     ...(env.ZS_APP_STAGE_AUTH_ONLY==='true'&&m==null?{bootstrapFingerprint:await digest(s.sub)}:{}),
     ...(env.ZS_APP_STAGE_SETUP_ONLY==='true'&&env.ZS_APP_STAGE_AUTOMATED_PROVISION!=='true'&&setupEnabled(env)?{setupAvailable:(m?.active===1&&m?.is_admin===1)||(m==null&&eq(await digest(s.sub),env.PHASE39_BOOTSTRAP_SUB_SHA256))}:{})}});
+  }
+  if(path===P+'developer/enroll'){
+   if(!c.developerEnabled||env.APP_NATIVE_BUSINESS_ENABLED!=='true')deny(404,'not_found');
+   if(req.method!=='POST')deny(405,'method_not_allowed');
+   requireApi(req,c,true);
+   const s=await session(req,c,clock,true),body=await readBody(req,256);
+   const v=await enrollDeveloper({db:sessionBoundDb(c,s,clock),session:s,body,now:clock(),key:c.auditKey});
+   try{await session(req,c,clock,true);if(!await developerAuthorized(c.db,s.sub,s.memberBinding))deny(503,'result_unknown');}catch{deny(503,'result_unknown');}
+   return json(200,{ok:true,data:v});
   }
   if(path===P+'auth/logout'&&req.method==='POST'){
    requireApi(req,c,true);
@@ -454,6 +469,8 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchIm
   requireApi(req,c,true);
   const allowStatus=c.membersEnabled&&path===P+'member/status';
   const s=await session(req,c,clock,true,allowStatus);
+  const developerOnly=c.developerEnabled&&developerPaths.has(path);
+  if(developerOnly&&!await developerAuthorized(c.db,s.sub,s.memberBinding))deny(403,'forbidden');
   // Authenticate and check the current role before accepting a large receipt.
   if(receiptRoutes.has(path)){
    const m=await one(c,"SELECT m.member_id FROM members m WHERE m.line_user_id=? AND m.active=1 AND (m.is_admin=1 OR EXISTS(SELECT 1 FROM team_memberships tm JOIN duty_teams t ON t.team_id=tm.team_id WHERE tm.member_id=m.member_id AND tm.active=1 AND t.active=1))",s.sub);
@@ -482,7 +499,7 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchIm
   }
   // The existing native adapters recheck live D1 membership, and writes include
   // current admin + setup state in their transaction SQL. No client role/subject.
-  const value=await action({db:sessionBoundDb(c,s,clock,allowStatus),verifiedLineSubject:s.sub,body,auditHmacKey:c.auditKey,now:clock(),origin:c.origin,membersEnabled:c.membersEnabled,participationEnabled:c.participationEnabled,ledgerEnabled:c.ledgerEnabled,store,onVisitorCommitted:[P+'visitor/request',P+'visitor/decide'].includes(path)?notice=>sendVisitorNotification(env,notice,{fetchImpl}):undefined});
+  const value=await action({db:sessionBoundDb(c,s,clock,allowStatus,developerOnly),developerEnabled:c.developerEnabled,verifiedLineSubject:s.sub,body,auditHmacKey:c.auditKey,now:clock(),origin:c.origin,membersEnabled:c.membersEnabled,participationEnabled:c.participationEnabled,ledgerEnabled:c.ledgerEnabled,store,onVisitorCommitted:[P+'visitor/request',P+'visitor/decide'].includes(path)?notice=>sendVisitorNotification(env,notice,{fetchImpl}):undefined});
   // A daily Cron must not delay a newly added/edited in-window practice.
   // The add/edit receipt is already committed; auto publication is a separate
   // protected transaction. Never retry it on replay or claim it succeeded
@@ -494,7 +511,7 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchIm
   }
   if(menuSubject&&value?.ok===true)queueRichMenu(env,menuSubject,{fetchImpl,waitUntil});
   // Recheck session before returning reads and receipts, including replay results.
-  try{await session(req,c,clock,true,allowStatus);}catch(e){
+  try{await session(req,c,clock,true,allowStatus);if(developerOnly&&!await developerAuthorized(c.db,s.sub,s.memberBinding))deny(403,'forbidden');}catch(e){
    // A business write might already be committed; never signal a safe resend.
    if(memberWrites.has(path)||participationWrites.has(path)||collectionWrites.has(path)||path===P+'ledger/change'||path===P+'receipt/upload'||matchWrites.has(path)||[P+'schedule/add',P+'schedule/confirm',P+'schedule/edit',P+'schedule/delete'].includes(path))deny(503,'result_unknown');
    throw e;

@@ -18,6 +18,27 @@ const d=require('../scripts/app-native-business-stage.cjs');
  d.manual({...push,ZS_APP_STAGE_RICH_MENU_V3:'20261125-v3-approved'},'upgrade-rich-menu-v3');assert.throws(()=>d.manual(push,'upgrade-rich-menu-v3'));assert.throws(()=>d.manual({...dispatch,ZS_APP_STAGE_RICH_MENU_V3:'20261125-v3-approved'},'upgrade-rich-menu-v3'));
  d.manual({...push,ZS_APP_STAGE_LONG_SESSION_ACTIVATION:'20261125-long-session-approved'},'enable-long-session');
  for(const bad of [push,{...dispatch,ZS_APP_STAGE_LONG_SESSION_ACTIVATION:'20261125-long-session-approved'},{...push,GITHUB_RUN_ATTEMPT:'2',ZS_APP_STAGE_LONG_SESSION_ACTIVATION:'20261125-long-session-approved'}])assert.throws(()=>d.manual(bad,'enable-long-session'));
+ d.manual({...push,ZS_APP_STAGE_DEVELOPER_ACTIVATION:'20261126-developer-approved'},'enable-developer');
+ for(const bad of [push,{...dispatch,ZS_APP_STAGE_DEVELOPER_ACTIVATION:'20261126-developer-approved'},{...push,GITHUB_RUN_ATTEMPT:'2',ZS_APP_STAGE_DEVELOPER_ACTIVATION:'20261126-developer-approved'}])assert.throws(()=>d.manual(bad,'enable-developer'));
+ const ds=d.expectedSchema(true,true,true,true,true,true),ls=d.expectedSchema(true,true,true,true,true);
+ assert.deepEqual(ds.tables,ls.tables.concat('app_developer_accounts','app_developer_switches').sort());assert.equal(ds.triggers.length,ls.triggers.length+5);
+ assert.throws(()=>d.expectedSchema(true,true,true,true,false,true));
+ assert.equal(d.developerFromSurface({settings:{bindings:[]}}),false);assert.throws(()=>d.developerFromSurface({settings:{bindings:d.developerBindings()}}));
+ await assert.rejects(()=>d.upload(c,'export default {}',async()=>{throw Error('external call');},{preserve:true,enableDeveloper:true}),/DEVELOPER_UPLOAD_SCOPE/);
+ await d.upload(c,'export default {}',async(u,o)=>{const m=JSON.parse(await o.body.get('metadata').text());assert.deepEqual(m.keep_bindings,['d1','plain_text','secret_text']);assert.deepEqual(m.bindings,d.developerBindings());return Response.json({success:true,result:{}});},{preserve:true,enableDeveloper:true,pdfAssets:{jwt:'fictional',config:{}}});
+ const dd=new DatabaseSync(':memory:');
+ dd.exec("CREATE TABLE members(member_id TEXT PRIMARY KEY,active INTEGER,is_admin INTEGER,line_user_id TEXT);CREATE TABLE withdrawal_history(member_id TEXT);CREATE TABLE app_liff_sessions(member_binding TEXT,challenge_hash TEXT,browser_hash TEXT);CREATE TABLE app_liff_challenges(challenge_hash TEXT,browser_hash TEXT,completed_at INTEGER);CREATE TABLE operation_audit(operation_id TEXT,operation TEXT,actor_member_id TEXT,target_id TEXT,result_json TEXT);");
+ dd.exec(require('node:fs').readFileSync(require('node:path').resolve(__dirname,'../d1-staging/app-native/developer-candidate.sql'),'utf8'));
+ dd.exec("INSERT INTO members VALUES('M-FICTIONAL',1,1,'fictional');");assert.equal(dd.prepare(d.developerCandidateSql()).all().length,0);
+ dd.exec("INSERT INTO app_liff_sessions VALUES('M-FICTIONAL','challenge','browser');INSERT INTO app_liff_challenges VALUES('challenge','browser',100);");
+ assert.equal(dd.prepare(d.developerCandidateSql()).get().member_id,'M-FICTIONAL');
+ dd.exec("INSERT INTO members VALUES('M-SECOND',1,1,'fictional2');");assert.equal(dd.prepare(d.developerCandidateSql()).all().length,0);
+ dd.exec("DELETE FROM members WHERE member_id='M-SECOND'");
+ dd.exec(d.developerEnrollmentSql('M-FICTIONAL'));dd.exec(d.developerEnrollmentSql('M-FICTIONAL'));assert.equal(dd.prepare('SELECT COUNT(*) AS n FROM app_developer_accounts').get().n,1);
+ assert.deepEqual({...dd.prepare(d.developerWitnessSql()).get()},{accounts:1,bad:0,auditBad:0});assert.throws(()=>d.developerEnrollmentSql("M-';DELETE"));
+ dd.close();
+ assert.equal(await d.inspectDeveloper(c,async(u)=>u.endsWith('/health')?Response.json({developerEnabled:true,longSessionEnabled:true}):new Response(null,{status:401})),true);
+ assert.equal(await d.inspectDeveloper(c,async(u)=>Response.json({developerEnabled:true,longSessionEnabled:true})),false);
  const longSchema=d.expectedSchema(true,true,true,true,true),shortSchema=d.expectedSchema(true,true,true,true);
  assert.deepEqual(longSchema.tables,shortSchema.tables.concat('app_session_windows').sort());assert.deepEqual(longSchema.triggers,shortSchema.triggers);
  assert.throws(()=>d.expectedSchema(true,true,true,false,true));
@@ -171,6 +192,11 @@ const d=require('../scripts/app-native-business-stage.cjs');
  }
 
  assert.match(assets['live.html'],/id="d1MatchArchiveOpen"/);assert.match(assets['d1-match-archive.js'],/SMD1MatchArchive/);
+ assert.match(assets['live.html'],/id="d1DeveloperHeading"[^>]*hidden>開発者メニュー/);
+ assert.match(assets['live-access-v2.js'],/roleLocked=[^;]*m.roleProtected===true/);
+ assert.match(assets['live-access-v2.js'],/withdraw.disabled=[^;]*m.roleProtected===true/);
+ assert.match(assets['d1-archive-review.js'],/developerFeaturesEnabled!==true\|\|actor\?\.developerAvailable===true/);
+ assert.match(assets['d1-receipt-review.js'],/developerFeaturesEnabled!==true\|\|actor\?\.developerAvailable===true/);
  // Exercise the actual delivered archive UI, including explicit consent and
  // cancel; opening a history or a preview must never call the write route.
  {
@@ -188,7 +214,8 @@ const d=require('../scripts/app-native-business-stage.cjs');
   const ctx=require('node:vm').createContext({window:browser,document:{getElementById:$,createElement:make},crypto:{randomUUID:()=> 'OP-SYN-UI-RESTORE01'}});
   require('node:vm').runInContext(assets['d1-match-archive.js'],ctx);
   browser.SMD1MatchArchive.setup({role:'member',matchAvailable:true});assert.equal($('d1MatchArchiveOpen').disabled,true);
-  browser.SMD1MatchArchive.setup({role:'admin',matchAvailable:true});assert.equal($('d1MatchArchiveOpen').disabled,false);
+  browser.SMD1MatchArchive.setup({role:'admin',matchAvailable:true,developerFeaturesEnabled:true,developerAvailable:false});assert.equal($('d1MatchArchiveOpen').disabled,true);assert.equal($('d1MatchArchiveOpen').hidden,true);
+  browser.SMD1MatchArchive.setup({role:'admin',matchAvailable:true,developerFeaturesEnabled:true,developerAvailable:true});assert.equal($('d1MatchArchiveOpen').disabled,false);
   const flush=()=>new Promise(resolve=>setImmediate(resolve));
   $('d1MatchArchiveOpen').handlers.click();await flush();
   const button=$('d1MatchArchiveRecords').children[0].children.at(-1);
