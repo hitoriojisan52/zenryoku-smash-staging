@@ -528,11 +528,11 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchIm
   return json(200,value);
  }catch(e){
   const mapping={invalid_input:400,forbidden:403,schedule_read_forbidden:403,
-   schedule_read_unauthenticated:401,setup_incomplete:409,conflict:409,not_found:404,result_unknown:503};
+   schedule_read_unauthenticated:401,setup_incomplete:409,conflict:409,not_found:404,pin_locked:429,result_unknown:503};
   const known=new Set(['invalid_input','unauthorized','forbidden_origin','forbidden_csrf','forbidden','not_found',
-   'json_required','method_not_allowed','authentication_state_changed','setup_incomplete','conflict','result_unknown',
+   'json_required','method_not_allowed','authentication_state_changed','setup_incomplete','conflict','pin_locked','result_unknown',
    'callback_format','callback_state','line_access_denied','line_login_required','line_authorization_failed','line_token_failed','line_identity_failed']);
-  const status=Number.isInteger(e?.status)&&[400,401,403,404,405,409,415,503].includes(e.status)?e.status:(mapping[e?.code]||503);
+  const status=Number.isInteger(e?.status)&&[400,401,403,404,405,409,415,429,503].includes(e.status)?e.status:(mapping[e?.code]||503);
   const code=e?.code==='schedule_read_forbidden'?'forbidden':e?.code==='schedule_read_unauthenticated'?'unauthorized':
    known.has(e?.code)?e.code:'unavailable';
   // Only fixed diagnostic enums; never serialize exception text or input values.

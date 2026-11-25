@@ -1403,7 +1403,7 @@ const {DatabaseSync}=require('node:sqlite');
  await send(event('権限切替 当番担当'));await send(event(pin));assert.equal((await session(devLogin,devEnv)).role,'duty');
  await send(event('権限切替 管理者'));await send(event(pin));assert.equal((await session(devLogin,devEnv)).role,'admin');
  await send(event('権限切替 開発者'));await send(event(pin));assert.equal((await session(devLogin,devEnv)).developerAvailable,true);
- subject=sub;liffSubject=sub;const fresh=await newLong(),freshInfo=await session(fresh,devEnv);
+ subject=sub;liffSubject=sub;accessToken='fictional-developer-pin-rotation-access';const fresh=await newLong(),freshInfo=await session(fresh,devEnv);
  await send(event('権限切替 管理者'));
  assert.equal((await lc('developer/pin-change',headers(fresh,freshInfo.csrfToken),{current:pin,next:nextPin,confirm:nextPin},devEnv)).status,200);
  await send(event(pin));assert.equal((await session(fresh,devEnv)).developerAvailable,true);
