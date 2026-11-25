@@ -345,7 +345,6 @@ function legacyAssets(root){
 .stage-ui .visitor-review-card .visitor-status--rejected{background:#f9e9e7;color:#a23429}
 .stage-ui .visitor-review-card .participant-card-buttons .participant-btn-edit:not(:disabled){background:#1976d2;color:#fff}
 .stage-ui .visitor-review-card .participant-card-buttons .participant-btn-delete:not(:disabled){background:#c62828;color:#fff}
-.stage-ui .visitor-review-card .participant-card-buttons button:disabled{background:#d1d5db!important;color:#7b8490!important;opacity:1}
 .stage-ui .visitor-review-card .visitor-review-actions{flex-wrap:wrap;max-width:55%}
 .stage-ui .visitor-review-card .visitor-contact-note{white-space:pre-wrap}
 .stage-ui #visitorDecisionNote{width:100%;box-sizing:border-box;resize:vertical}
