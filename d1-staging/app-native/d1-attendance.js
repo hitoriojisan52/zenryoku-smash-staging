@@ -1,32 +1,66 @@
-/* Independent attendance; reuse the native participation transport/journal. */
+/* Standalone attendance card UI: one authenticated load, local selection, explicit per-date save. */
 (function(){
  'use strict';
- const $=id=>document.getElementById(id),form=$('attendanceForm'),practice=$('attendancePractice'),attending=$('attendanceAttending'),memo=$('attendanceMemo'),save=$('attendanceSave'),reload=$('attendanceReload'),close=$('attendanceClose'),auth=$('attendanceAuth'),notice=$('attendanceStatus');
+ const $=id=>document.getElementById(id),form=$('attendanceForm'),cards=$('attendanceCards'),editor=$('attendanceEditor'),memo=$('attendanceMemo'),save=$('attendanceSave'),reload=$('attendanceReload'),close=$('attendanceClose'),auth=$('attendanceAuth'),notice=$('attendanceStatus'),cancel=$('attendanceCancel');
+ const choices={attend:$('attendanceAttend'),undecided:$('attendanceMaybe'),absent:$('attendanceAbsent')};
+ const labels={attend:'参加',undecided:'未定',absent:'欠席',unanswered:'未回答'};
  const call=(path,body)=>window.SMD1Transport.call('/api/'+path,body);
- let actor=null,practices=[],answers=[],selected='',busy=false,uncertain=true,closed=false;
+ let actor=null,practices=[],answers=[],selected='',choice='attend',busy=false,uncertain=true,closed=false;
+ const drafts=new Map(),headers=[];
  const setStatus=(kind,text)=>{notice.className='stage-system-message stage-system-message--'+kind;notice.textContent=text;notice.hidden=!text;};
  const answer=()=>answers.find(x=>x.practiceId===selected);
+ const node=(tag,cls,text)=>{const n=document.createElement(tag);n.className=cls;if(text!==undefined)n.textContent=text;return n;};
  function controls(){
   const a=answer(),blocked=busy||closed||uncertain||!a||a.locked;
-  form.hidden=closed||!actor||!practices.length;
-  practice.disabled=busy||closed||uncertain;attending.disabled=blocked;memo.disabled=blocked;save.disabled=blocked;
+  form.hidden=closed||!actor;
+  for(const h of headers)h.disabled=busy||closed||uncertain;
+  for(const [v,b] of Object.entries(choices)){b.disabled=blocked||(v==='undecided'&&!a?.canChooseUndecided);b.setAttribute('aria-pressed',String(v===choice));}
+  memo.disabled=blocked;save.disabled=blocked||(choice==='undecided'&&!a?.canChooseUndecided);cancel.disabled=busy||closed;
   reload.disabled=busy||closed;close.disabled=busy||closed;auth.disabled=busy||closed;
  }
+ function remember(){if(selected&&!uncertain&&!busy)drafts.set(selected,{choice,memo:memo.value});}
+ function select(id){
+  if(busy||closed||uncertain)return;
+  remember();selected=selected===id?'':id;const a=answer(),d=drafts.get(selected);
+  choice=d?.choice||(a?.registered?a.attendanceStatus:'attend');if(!Object.hasOwn(choices,choice))choice='attend';
+  memo.value=d?.memo??a?.memo??'';memo.setCustomValidity('');render();readyStatus();
+ }
  function render(){
-  practice.replaceChildren(new Option('選択してください',''),...practices.map(p=>new Option(window.SMDate.practiceLabel(p),p.practiceId)));
-  selected=practices.some(p=>p.practiceId===selected)?selected:'';
-  $('attendanceSummary').textContent='回答状況　'+answers.filter(a=>a.registered===true&&a.attendanceStatus!=='undecided').length+'/'+practices.length+'件回答済み';
-  practice.value=selected;const a=answer();
-  attending.value=a?.attending===false?'absent':'attend';memo.value=a?.memo||'';
-  const first=a?.reportedAt?window.SMDate.dateTimeJst(a.reportedAt,false):'未記録',latest=a?.lastReportedAt?window.SMDate.dateTimeJst(a.lastReportedAt,false):'未記録';
-  $('attendanceAnswerStatus').textContent=a?(a.registered===true?'回答済み：'+(a.attendanceStatus==='undecided'?'未定':a.attending?'参加':'欠席'):'未回答'):'';
-  $('attendanceLastDate').textContent=a&&a.registered===true?'初回参加連絡：'+first+(first!==latest?'　最終連絡：'+latest:''):'';
-  $('attendanceName').textContent=actor?.name?'氏名：'+actor.name:'';controls();
+  // Move the single editor out before rebuilding card headers; do not clone IDs or handlers.
+  form.append(editor);editor.hidden=true;cards.replaceChildren();headers.length=0;
+  if(!practices.some(p=>p.practiceId===selected))selected='';
+  const count=answers.filter(a=>a.registered).length,maybe=answers.filter(a=>a.attendanceStatus==='undecided').length;
+  $('attendanceSummary').textContent='回答状況　'+count+'/'+practices.length+'件回答済み';
+  $('attendanceProgress').max=Math.max(1,practices.length);$('attendanceProgress').value=count;
+  $('attendanceUndecided').textContent=maybe?'未定 '+maybe+'件（開催日当日の0時に欠席へ変更されます）':'';
+  $('attendanceUndecided').hidden=!maybe;
+  $('attendanceName').textContent=actor?.name?actor.name+' さん':'';
+  for(const p of practices){
+   const a=answers.find(x=>x.practiceId===p.practiceId),open=p.practiceId===selected;
+   const card=node('section','attendance-card'+(open?' is-open':''));
+   const head=node('button','attendance-card-header');head.type='button';head.setAttribute('aria-expanded',String(open));if(open)head.setAttribute('aria-controls','attendanceEditor');
+   const top=node('div','attendance-card-top'),badge=node('span','attendance-badge '+a.attendanceStatus,labels[a.attendanceStatus]);
+   top.append(node('strong','attendance-date','📅 '+window.SMDate.date(p.date)),badge,node('span','attendance-chevron',open?'⌃':'⌄'));
+   head.append(top,node('span','attendance-detail','🕒 '+p.startTime.replace(/^0/,'')+'-'+p.endTime.replace(/^0/,'')),node('span','attendance-detail','📍 '+p.place));
+   if(p.remark)head.append(node('span','attendance-detail','📝 '+p.remark));
+   if(a.memo&&!open)head.append(node('span','attendance-saved-memo','備考：'+a.memo));
+   if(a.locked)head.append(node('span','attendance-hint','変更できない日程です'));
+   head.addEventListener('click',()=>select(p.practiceId));headers.push(head);card.append(head);
+   if(open){
+    editor.hidden=false;
+    $('attendanceTodayHint').hidden=a.canChooseUndecided;$('attendanceLocked').hidden=!a.locked;
+    save.textContent=a.registered?'回答を変更する':'回答する';
+    const first=a.reportedAt?window.SMDate.dateTimeJst(a.reportedAt,false):'未記録',latest=a.lastReportedAt?window.SMDate.dateTimeJst(a.lastReportedAt,false):first;
+    $('attendanceLastDate').textContent=a.registered?'初回参加連絡：'+first+(first!==latest?'　最終連絡：'+latest:''):'';
+    card.append(editor);
+   }
+   cards.append(card);
+  }
+  controls();
  }
  function readyStatus(success=false){
   if(!practices.length)setStatus('neutral','受付中の練習日程がありません');
-  else if(answer()?.locked)setStatus('warning','この日程は収支確定済み、または保存状況の確認が必要なため変更できません');
-  else if(success)setStatus('success','参加連絡を送信しました');
+  else if(success)setStatus('success','参加連絡を保存しました');
   else setStatus('neutral','');
  }
  async function read(){
@@ -35,10 +69,10 @@
   const result=await call('attendance/mine');
   if(!Array.isArray(result?.practices)||!Array.isArray(result.answers)||typeof result.memberName!=='string')throw Error('参加連絡の取得結果を確認できません');
   const ids=new Set(),seen=new Set();
-  for(const p of result.practices){if(typeof p.practiceId!=='string'||!p.practiceId||ids.has(p.practiceId)||typeof p.date!=='string'||typeof p.startTime!=='string'||typeof p.endTime!=='string')throw Error('日程を確認できません');ids.add(p.practiceId);}
-  for(const a of result.answers){if(!ids.has(a.practiceId)||seen.has(a.practiceId)||typeof a.attending!=='boolean'||typeof a.registered!=='boolean'||typeof a.locked!=='boolean'||typeof a.memo!=='string'||!(a.version===null||Number.isSafeInteger(a.version)&&a.version>=0))throw Error('参加連絡の版番号または日程を確認できません');seen.add(a.practiceId);}
+  for(const p of result.practices){if(typeof p.practiceId!=='string'||!p.practiceId||ids.has(p.practiceId)||typeof p.date!=='string'||typeof p.startTime!=='string'||typeof p.endTime!=='string'||typeof p.place!=='string')throw Error('日程を確認できません');ids.add(p.practiceId);}
+  for(const a of result.answers){if(!ids.has(a.practiceId)||seen.has(a.practiceId)||typeof a.attending!=='boolean'||typeof a.registered!=='boolean'||typeof a.locked!=='boolean'||typeof a.memo!=='string'||typeof a.canChooseUndecided!=='boolean'||!Object.hasOwn(labels,a.attendanceStatus)||a.registered!==(a.attendanceStatus!=='unanswered')||a.registered!==(a.version!==null)||!(a.version===null||Number.isSafeInteger(a.version)&&a.version>=0)||a.registered&&a.attending!==(a.attendanceStatus==='attend'))throw Error('参加連絡の版番号または日程を確認できません');seen.add(a.practiceId);}
   if(ids.size!==seen.size)throw Error('参加連絡の取得結果を確認できません');
-  actor={...user,name:result.memberName};practices=result.practices;answers=result.answers;uncertain=false;auth.hidden=true;render();
+  actor={...user,name:result.memberName};practices=result.practices.slice().sort((a,b)=>a.date.localeCompare(b.date)||a.startTime.localeCompare(b.startTime)||a.practiceId.localeCompare(b.practiceId));answers=result.answers;uncertain=false;auth.hidden=true;selected='';drafts.clear();render();
  }
  function failed(e,saving){
   uncertain=true;auth.hidden=e?.status!==401;
@@ -50,29 +84,24 @@
   try{await read();readyStatus();}catch(e){failed(e,false);}finally{busy=false;controls();}
  }
  async function submit(e){
-  e.preventDefault();const a=answer();if(busy||closed||uncertain||!a||a.locked)return;
-  const value=memo.value.trim();if(value.length>200||/[\u0000-\u001f]/.test(value)){setStatus('error','備考を確認してください');return;}
-  const request={operationId:crypto.randomUUID(),practiceId:selected,attending:attending.value==='attend',memo:value,expectedVersion:a.version};
+  e.preventDefault();const a=answer();if(busy||closed||uncertain||!a||a.locked||choice==='undecided'&&!a.canChooseUndecided)return;
+  const value=memo.value.trim();if(value.length>200||/[\u0000-\u001f]/.test(value)){memo.setCustomValidity('備考を確認してください');memo.reportValidity();return;}
+  const request={operationId:crypto.randomUUID(),practiceId:selected,attending:choice==='attend',attendanceStatus:choice,memo:value,expectedVersion:a.version};
   busy=true;controls();setStatus('processing','参加連絡を保存しています…');
   try{
    const r=await call('attendance/submit',request);
-   if(r?.operationId!==request.operationId||r.practiceId!==request.practiceId||r.participantId!==actor.memberId||r.version!==(a.version===null?0:a.version+1)||typeof r.reportedAt!=='string')throw Error('結果不明');
+   if(r?.operationId!==request.operationId||r.practiceId!==request.practiceId||r.participantId!==actor.memberId||r.version!==(a.version===null?0:a.version+1)||r.attendanceStatus!==request.attendanceStatus||typeof r.reportedAt!=='string')throw Error('結果不明');
    await read();readyStatus(true);
   }catch(e){failed(e,true);}finally{busy=false;controls();}
  }
  async function closeScreen(){
-  if(busy||closed)return;
-  closed=true;controls();form.hidden=true;notice.hidden=true;reload.hidden=true;auth.hidden=true;$('attendanceClosed').hidden=false;
-  // Never return to the management home, even if external browser cannot close.
-  try{
-   const sdk=window.liff;
-   // LINE SDK v2.4+ officially supports closeWindow before init.
-   // Avoid reinitialization or redirects on this authenticated surface.
-   if(sdk?.isInClient?.()){sdk.closeWindow();return;}
-  }catch{}
+  if(busy||closed)return;closed=true;drafts.clear();controls();notice.hidden=true;reload.hidden=true;auth.hidden=true;$('attendanceClosed').hidden=false;
+  try{const sdk=window.liff;if(sdk?.isInClient?.()){sdk.closeWindow();return;}}catch{}
   try{window.close();}catch{}
  }
- practice.addEventListener('change',()=>{if(busy||closed||uncertain)return;selected=practice.value;render();readyStatus();});
+ for(const [v,b] of Object.entries(choices))b.addEventListener('click',()=>{if(!b.disabled){choice=v;controls();}});
+ memo.addEventListener('input',()=>memo.setCustomValidity(''));
+ cancel.addEventListener('click',()=>{if(!busy&&!closed){drafts.delete(selected);selected='';render();readyStatus();}});
  form.addEventListener('submit',submit);reload.addEventListener('click',load);close.addEventListener('click',closeScreen);
  auth.addEventListener('click',()=>{if(!busy&&!closed)location.replace('/d1-app/liff/?entry=attendance');});
  load();

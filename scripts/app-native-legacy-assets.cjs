@@ -183,6 +183,18 @@ const releaseUiEdits=[
   [
     "$('manageSchedules').addEventListener('click',openScheduleMaster_);",
     "$('manageSchedules').addEventListener('click',openScheduleMaster_);\n function refreshScheduleMonth_(){const m=$('scheduleMonth');if(!/^\\d{4}-(0[1-9]|1[0-2])$/.test(m.value)){m.value=today().slice(0,7);}return readScreen_('scheduleDialog','練習日程を読み込んでいます…',isCurrent=>loadScheduleMaster_(isCurrent),undefined,true);}\n function stepScheduleMonth_(step){const m=$('scheduleMonth'),d=new Date(m.value+'-01T00:00:00Z');if(!Number.isFinite(d.getTime()))return;d.setUTCMonth(d.getUTCMonth()+step);m.value=d.toISOString().slice(0,7);refreshScheduleMonth_();}\n $('scheduleMonth').addEventListener('change',refreshScheduleMonth_);\n $('schedulePrevMonth').addEventListener('click',()=>stepScheduleMonth_(-1));\n $('scheduleNextMonth').addEventListener('click',()=>stepScheduleMonth_(1));"
+  ],
+  [
+    "$('attendanceAttending').value=response?.attending===false?'absent':'attend';",
+    "$('attendanceAttending').value=response?.attendanceStatus==='undecided'?'undecided':response?.attending===false?'absent':'attend';$('attendanceAttending').querySelector('option[value=\"undecided\"]').disabled=response?.canChooseUndecided!==true;"
+  ],
+  [
+    "attending:$('attendanceAttending').value==='attend',",
+    "attending:$('attendanceAttending').value==='attend',attendanceStatus:$('attendanceAttending').value,"
+  ],
+  [
+    "この日程は対戦表作成済み、または収支確定済みです",
+    "この日程は収支確定済み、または保存状況の確認が必要です"
   ]
 ];
 function legacyAssets(root){
@@ -353,6 +365,7 @@ function legacyAssets(root){
  replaceAsset('visitor-approval.js',"   $('manageDialog').close();","   // Keep management menu open behind visitor administration.");
  replaceAsset('live-access-v2.js',"   const parent=$('manageDialog');if(parent?.open)parent.close();","   // Keep management menu open behind member administration.");
  replaceAsset('live.html','<div class="schedule-list-toolbar">','<div class="ledger-controls"><label for="scheduleMonth">対象月</label><input id="scheduleMonth" type="month"><button id="schedulePrevMonth" class="btn-outline" type="button">前月</button><button id="scheduleNextMonth" class="btn-outline" type="button">翌月</button></div><div class="schedule-list-toolbar">');
+ replaceAsset('live.html','<select id="attendanceAttending" class="dialog-select"><option value="attend">参加</option><option value="absent">欠席</option></select>','<select id="attendanceAttending" class="dialog-select"><option value="attend">参加</option><option value="undecided">未定</option><option value="absent">欠席</option></select>');
  // Dynamic screen-level close buttons in dialog-close.js already use ✕.
  // Dynamic refresh labels (member/guest) already use 🔄 outside loading.
  assets['d1-ui-interaction.js']=fs.readFileSync(path.join(root,'d1-staging/app-native/d1-ui-interaction.js'),'utf8');

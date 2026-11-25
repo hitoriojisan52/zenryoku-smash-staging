@@ -1,10 +1,41 @@
-.attendance-header{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:14px}
-.attendance-header h1{font-size:20px;margin:0;line-height:1.3}
-.attendance-header button{flex:none;white-space:nowrap}
-.attendance-shell select{width:100%;box-sizing:border-box;border:1px solid #bdcbd6;border-radius:7px;padding:9px 11px;font-size:16px;min-height:46px;background:#fff;color:#263746}
-.attendance-name{font-size:16px;font-weight:700;margin:0 0 8px}
+.attendance-page{background:#edf2f7}
+.attendance-shell{background:#f5f8fc;max-width:520px;padding:18px 14px 28px}
+.attendance-header{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+.attendance-header h1{font-size:20px;margin:0;line-height:1.35;color:#20374b}
+.attendance-header button{flex:none;white-space:nowrap;padding:8px 11px}
+.attendance-name{font-size:16px;font-weight:700;margin:0 0 2px}
+.attendance-shell form{margin:12px 0;gap:12px}
+.attendance-summary{background:white;border:1px solid #dce5ee;border-radius:14px;padding:14px 15px;box-shadow:0 2px 6px #172c4610}
+#attendanceSummary{font-size:17px;font-weight:700;color:#263746;margin:0 0 9px}
+#attendanceProgress{display:block;appearance:none;width:100%;height:9px;border:0;border-radius:9px;overflow:hidden;background:#e3eaf0;accent-color:#2e7d32}
+#attendanceProgress::-webkit-progress-bar{background:#e3eaf0;border-radius:9px}
+#attendanceProgress::-webkit-progress-value{background:#2e7d32;border-radius:9px}
+#attendanceProgress::-moz-progress-bar{background:#2e7d32;border-radius:9px}
+.attendance-undecided{margin:10px 0 0;font-size:13px;font-weight:600;color:#76520a;background:#fff5d7;border-radius:8px;padding:8px 10px;line-height:1.55}
+.attendance-cards{display:grid;gap:11px}
+.attendance-card{background:white;border:1px solid #dce5ee;border-radius:14px;box-shadow:0 2px 6px #172c460d;overflow:hidden;min-width:0}
+.attendance-card.is-open{border-color:#1976d2;box-shadow:0 0 0 1px #1976d2}
+.attendance-shell button.attendance-card-header{display:grid;width:100%;gap:6px;padding:13px 14px;background:#fff;border:0;border-radius:0;text-align:left;color:#263746;box-sizing:border-box;font-weight:400}
+.attendance-card-top{display:flex;align-items:center;gap:7px;min-width:0}
+.attendance-date{font-size:16px;font-weight:750;margin-right:auto;overflow-wrap:anywhere}
+.attendance-badge{font-size:13px;font-weight:700;white-space:nowrap;padding:4px 9px;border-radius:20px}
+.attendance-badge.attend{color:#226632;background:#e6f4e9}
+.attendance-badge.undecided{color:#805700;background:#fff1cb}
+.attendance-badge.absent{color:#52616f;background:#e7ebf0}
+.attendance-badge.unanswered{color:#596b7b;background:#f3f5f7;border:1px solid #ccd6df}
+.attendance-chevron{color:#61778b;font-size:19px;line-height:1}
+.attendance-detail,.attendance-saved-memo{font-size:14px;line-height:1.5;overflow-wrap:anywhere}
+.attendance-saved-memo,.attendance-hint{font-size:13px;color:#526475;line-height:1.55;margin:0}
+.attendance-editor{display:grid;gap:10px;padding:13px 14px 15px;border-top:1px solid #e3eaf0}
+.attendance-choice-label{font-size:14px;font-weight:700}
+.attendance-choices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.attendance-shell button.attendance-choice{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:76px;font-size:16px;padding:9px 4px;border:2px solid #dce3eb;background:white;color:#596b7b}
+.attendance-choice span{font-size:24px;line-height:1.1}
+.attendance-shell button.attendance-choice.attend[aria-pressed="true"]{background:#e5f4e8;border-color:#2e7d32;color:#226632}
+.attendance-shell button.attendance-choice.undecided[aria-pressed="true"]{background:#fff4d5;border-color:#c18a16;color:#805700}
+.attendance-shell button.attendance-choice.absent[aria-pressed="true"]{background:#e8ebef;border-color:#7b8792;color:#465562}
+.attendance-actions{display:grid;grid-template-columns:auto 1fr;gap:8px}
 .attendance-shell button.attendance-submit{background:#2e7d32;color:#fff;border-color:#2e7d32;width:100%}
 .attendance-shell #attendanceReload,.attendance-shell #attendanceAuth{width:100%;margin-top:8px}
-.attendance-shell #attendanceLastDate{margin:4px 0}
-
-.attendance-shell #attendanceSummary{font-size:15px;font-weight:700;color:#263746;margin:8px 0 12px}.attendance-shell #attendanceAnswerStatus{margin:4px 0 8px;font-weight:600}.attendance-shell #attendanceAnswerStatus:empty{display:none}
+.attendance-shell button:focus-visible{outline:3px solid #1976d2;outline-offset:2px}
+@media(max-width:340px){.attendance-shell{padding:12px 9px}.attendance-header h1{font-size:17px}.attendance-card-header{padding:10px}.attendance-date{font-size:14px}.attendance-badge{padding:3px 6px}}
