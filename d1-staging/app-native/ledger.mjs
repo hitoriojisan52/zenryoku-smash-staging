@@ -41,10 +41,19 @@ function annotated(rows,today,admin){
 }
 export async function readLedger({db,verifiedLineSubject:sub,body:b,now}={}){
  exact(b,['month']);if(typeof b.month!=='string'||!/^\d{4}-(0[1-9]|1[0-2])$/.test(b.month))fail('invalid_input');
- const m=await actor(db,sub),today=appNativeNowJst(now),[_,a]=await batch(db,[auth(db,sub,m),q(db,ledgerSnapshotSql)]);
+ const m=await actor(db,sub),today=appNativeNowJst(now),[_,a,practices]=await batch(db,[auth(db,sub,m),q(db,ledgerSnapshotSql),q(db,"SELECT p.practice_id,p.practice_date,p.place,p.start_time,p.end_time,p.hours FROM practices p JOIN ledger_rows l ON l.practice_id=p.practice_id AND l.kind='practice' WHERE substr(l.ledger_date,1,7)=?",b.month)]);
  const rows=annotated(parseSnapshot(a[0]?.payload),today,m.is_admin===1),maxMonth=rows.reduce((v,x)=>x.date.slice(0,7)>v?x.date.slice(0,7):v,today.slice(0,7));
  if(b.month>maxMonth)fail('invalid_input');
  const carried=rows.filter(x=>x.date<b.month+'-01').at(-1)?.balance??0,within=rows.filter(x=>x.date.slice(0,7)===b.month);
+ // Display metadata only. Read it in the same batch as the ledger snapshot;
+ // never modify the stored label, receipt, balances or confirmation rules.
+ const byPractice=new Map(practices.map(p=>[p.practice_id,p]));
+ if(byPractice.size!==practices.length)fail('conflict');
+ for(const row of within.filter(r=>r.kind==='practice')){
+  const p=byPractice.get(row.practiceId);
+  if(!p||p.practice_date!==row.date||typeof p.place!=='string'||!p.place.trim()||!/^\d{2}:\d{2}$/.test(p.start_time)||!/^\d{2}:\d{2}$/.test(p.end_time)||![2,3,4].includes(p.hours))fail('conflict');
+  row.practice={date:p.practice_date,place:p.place,startTime:p.start_time,endTime:p.end_time,hours:p.hours};
+ }
  const availableMonths=[...new Set(rows.filter(x=>x.kind!=='opening').map(x=>x.date.slice(0,7)))].sort();
  return done({month:b.month,carried,rows:within,maxMonth,availableMonths,closingBalance:within.at(-1)?.balance??carried,deletedPracticeIds:[],role:m.is_admin===1?'admin':'duty'});
 }

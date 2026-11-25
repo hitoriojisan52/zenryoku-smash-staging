@@ -38,6 +38,18 @@ async function until(f,ms=20000){const start=Date.now();while(Date.now()-start<m
  const dialogs=['stageBusyDialog','stageErrorDialog','reimbursementDialog'].map(id=>{const start=generated['live.html'].indexOf('<dialog id="'+id+'"');assert.ok(start>=0,id);return generated['live.html'].slice(start,generated['live.html'].indexOf('</dialog>',start)+9);}).join('');
  const source=generated['live.js'],first=source.indexOf('function syncPayoutWeekday_('),last=source.indexOf('async function submitReimbursement(',first);
  assert.ok(first>=0&&last>first);
+ const listStart=source.indexOf('function nativeLedgerItemLabel_('),listEnd=source.indexOf('function ledgerAction(',listStart);
+ assert.ok(listStart>=0&&listEnd>listStart);
+ const ledgerListRunner=`
+const $=id=>document.getElementById(id),S={actor:{role:'admin'}},today=()=> '2026-12-06',yen=x=>String(x);
+const fixture={date:'2026-12-05',income:0,expense:0,balance:1000,status:'open',version:1};
+const practice={date:'2026-12-05',place:'曽谷公民館',startTime:'09:00',endTime:'13:00',hours:4};
+const ledger={rows:[{...fixture,rowId:'P-fictional',kind:'practice',label:'旧練習ラベル',practice},{...fixture,rowId:'R-fictional',kind:'reimbursement',label:'立替精算：領収書検証（架空テスト）',item:'領収書検証',payee:'架空テスト',receiptFileId:'attached'},{...fixture,rowId:'O-fictional',kind:'other',label:'その他収入'}],carried:1000,closingBalance:1000,availableMonths:['2026-12']};
+const call=async()=>ledger,renderNativeMonths_=()=>{},ledgerAction=()=>{},viewReceipt_=id=>{window.clickedReceipt=id;};
+`+source.slice(listStart,listEnd)+`
+loadLedger().then(()=>{window.ledgerListReady=true;});
+`;
+ const ledgerListHtml='<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/stage-ui.css"><body class="stage-ui"><div id="ledgerDialog"><select id="ledgerMonth"><option value="2026-12">2026-12</option></select><button id="prevMonth"></button><button id="nextMonth"></button><table class="ledger-table"><tbody id="ledgerBody"></tbody></table><p id="ledgerTotal"></p></div><script src="/date-format.js"></script><script src="/ledger-list-test.js"></script></body>';
  const ledgerRunner=`
 const $=id=>document.getElementById(id);
 const S={actor:{role:'admin',ledgerAvailable:true,receiptAvailable:true}};
@@ -109,6 +121,8 @@ throw Error('unexpected path '+path);}};`;
  const server=http.createServer((req,res)=>{
   const n=req.url.slice('/d1-app/'.length);
   res.setHeader('content-security-policy',"default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; worker-src 'self'; font-src 'self' blob: data:; img-src 'self' data: blob:");
+  if(req.url==='/ledger-list-test'){res.setHeader('content-type','text/html');return res.end(ledgerListHtml);}
+  if(req.url==='/ledger-list-test.js'){res.setHeader('content-type','text/javascript');return res.end(ledgerListRunner);}
   if(req.url==='/'){res.setHeader('content-type','text/html');return res.end(html);}
   if(req.url==='/month-test'){res.setHeader('content-type','text/html');return res.end('<!doctype html><select id="months"></select><button id="prev">前月</button><button id="next">翌月</button><script src="/month-test.js"></script>');}
   if(req.url==='/month-test.js'){res.setHeader('content-type','text/javascript');return res.end(monthRunner);}
@@ -373,6 +387,12 @@ throw Error('unexpected path '+path);}};`;
   await openMatchFixture();await refreshMatchFixture(2);
   assert.equal(await evalInPage('document.getElementById("mainMatchAction").disabled&&document.getElementById("matchAvailabilityMessage").textContent.includes("参加者は現在2名")&&document.getElementById("matchAvailabilityMessage").parentElement===document.getElementById("matchInlineError").parentElement'),true);
   console.log('Actual Chromium native match: precreation settings locked, created roster controls, group infeasibility safe Japanese error, valid pair, icons, blue regeneration, court adjustment only on creation PASS');
+  await evalInPage('location.href="/ledger-list-test";true');
+  await until(async()=>{try{return await evalInPage('window.ledgerListReady===true');}catch{return false;}});
+  assert.deepEqual(await evalInPage('[...document.querySelectorAll(".native-ledger-item")].map(n=>n.textContent)'),['前月繰越','練習開催：2026/12/05(土)09:00～13:00@曽谷公民館(4h)','立替精算：領収書検証','項目：その他収入']);
+  assert.equal(await evalInPage('document.querySelector(".native-ledger-receipt .receipt-ledger-link").textContent.trim()'),'🧾 領収書');
+  await evalInPage('document.querySelector(".native-ledger-receipt .receipt-ledger-link").click()');assert.equal(await evalInPage('window.clickedReceipt'),'R-fictional');
+  console.log('Actual Chromium ledger item labels: practice master, reimbursement item, other, separate receipt link PASS');
   await evalInPage('location.href="/month-test";true');
   await until(async()=>{try{return await evalInPage('!!window.monthTest');}catch{return false;}});
   await evalInPage('monthTest.show(["2026-08","2026-12"],"2026-11")');
