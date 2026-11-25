@@ -706,7 +706,37 @@ const {DatabaseSync}=require('node:sqlite');
  sql.exec("DELETE FROM ledger_rows WHERE row_id='R-SYN-PROTECT'");
  // Native visitor request -> approval -> paid owner absence -> rejection.
  const vr={operationId:'OP-SYN-VIS-REQUEST1',requestId:'VR-SYN-00000001',participantId:'PV-SYN-00000001',practiceId,name:'架空 ビジター',nameKana:'カクウ',memo:'申請'};
- const v1=await mData('visitor/request',jh,vr);assert.equal(v1.status,'pending');
+ // Exercise the actual delivered transport under the exact standalone
+ // browser pathname, using authenticated HTTP and the SQLite adapter.
+ const visitorTransportSource=fs.readFileSync(path.join(root,'d1-staging/app-native/d1-live-transport.js'),'utf8');
+ const visitorOrigin='https://zenryoku-smash-app-native-business-stage.example.workers.dev';
+ const visitorClients=[];
+ function visitorBrowser(headers,pathname='/d1-app/liff/visitor.html'){
+  const w={},store=new Map(),calls=[];
+  require('node:vm').runInNewContext(visitorTransportSource,{window:w,location:new URL(visitorOrigin+pathname),AbortSignal,localStorage:{getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)},fetch:async(p,o)=>{
+   const endpoint=p.replace('/d1-app/v1/',''),body=o.body?JSON.parse(o.body):undefined;
+   calls.push(endpoint);return handle(req(endpoint,o.method,{...headers,...o.headers,cookie:headers.cookie},body),menuEnv,{clock:()=>now,fetchImpl:menuFetch});
+  }});
+  const c={api:w.SMD1Transport,store,calls};visitorClients.push(c);return c;
+ }
+ const ownerVisitor=visitorBrowser(jh),adminVisitor=visitorBrowser(ah);
+ assert.equal(typeof ownerVisitor.api?.call,'function','standalone visitor transport must initialize');
+ assert.equal(typeof adminVisitor.api?.call,'function');
+ assert.equal(visitorBrowser(jh,'/d1-app/liff/unlisted.html').api,undefined);
+ assert.equal((await ownerVisitor.api.call('/api/session')).role,'member');
+ assert.equal((await adminVisitor.api.call('/api/session')).role,'admin');
+ for(const client of [ownerVisitor,adminVisitor]){
+  assert.ok((await client.api.call('/api/visitor/practices')).practices.some(p=>p.practiceId===practiceId));
+  assert.ok(Array.isArray((await client.api.call('/api/visitor/mine')).requests));
+  const n=client.calls.length;
+  for(const route of ['/api/overview','/api/visitor/admin-list','/api/visitor/decide','/api/attendance/submit'])
+   await assert.rejects(()=>client.api.call(route),e=>e.code==='D1_UNSUPPORTED');
+  assert.equal(client.calls.length,n);
+ }
+ const v1=await ownerVisitor.api.call('/api/visitor/request',vr);assert.equal(v1.status,'pending');
+ assert.equal((await ownerVisitor.api.call('/api/visitor/mine')).requests.length,1);
+ assert.equal((await adminVisitor.api.call('/api/visitor/mine')).requests.length,0);
+ assert.equal(ownerVisitor.store.size,0);
  assert.deepEqual((await requestVisitor({...ctx,body:vr})).data,v1);
  assert.equal((await readVisitorPractices({...ctx,body:{}})).data.practices.some(p=>p.practiceId===practiceId),true);
  assert.equal((await readVisitorMine({...ctx,body:{}})).data.requests.length,1);
@@ -721,7 +751,7 @@ const {DatabaseSync}=require('node:sqlite');
  sql.prepare("UPDATE ledger_rows SET income_yen=1000,balance_yen=balance_yen+1000,version=version+1 WHERE row_id=?").run(rowId);
  const vm={operationId:'OP-SYN-VIS-EDIT001',requestId:vr.requestId,action:'edit',expectedVersion:1,name:'架空変更',nameKana:'カクウ',memo:'欠席',category:'visitor',attending:false};
  await assert.rejects(()=>modifyVisitor({...adminCtx,body:vm}),e=>e.code==='forbidden');
- assert.equal((await mData('visitor/modify',jh,vm)).version,2);
+ assert.equal((await ownerVisitor.api.call('/api/visitor/modify',vm)).version,2);assert.equal(ownerVisitor.store.size,1);await ownerVisitor.api.call('/api/visitor/mine');assert.equal(ownerVisitor.store.size,0);
  assert.equal(sql.prepare('SELECT income_yen FROM ledger_rows WHERE row_id=?').get(rowId).income_yen,0);
  assert.equal((await readVisitorMine({...ctx,body:{}})).data.requests[0].attending,false);
  const rejectV={...approveV,operationId:'OP-SYN-VIS-REJECT1',action:'reject',expectedVersion:2};
@@ -729,8 +759,9 @@ const {DatabaseSync}=require('node:sqlite');
  assert.equal((await lookupVisitorChange({...adminCtx,body:{requestId:vr.requestId,operationId:rejectV.operationId,mode:'decide'}})).data.status,'committed');
  assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM attendances WHERE participant_id=?').get(vr.participantId).n,0);
  const v2={...vr,operationId:'OP-SYN-VIS-REQUEST2',requestId:'VR-SYN-00000002',participantId:'PV-SYN-00000002'};
- await requestVisitor({...ctx,body:v2});
- assert.equal((await modifyVisitor({...ctx,body:{operationId:'OP-SYN-VIS-CANCEL1',requestId:v2.requestId,action:'delete',expectedVersion:0}})).data.status,'withdrawn');
+ await ownerVisitor.api.call('/api/visitor/request',v2);await ownerVisitor.api.call('/api/visitor/mine');
+ assert.equal((await ownerVisitor.api.call('/api/visitor/modify',{operationId:'OP-SYN-VIS-CANCEL1',requestId:v2.requestId,action:'delete',expectedVersion:0})).status,'withdrawn');assert.equal(ownerVisitor.store.size,1);await ownerVisitor.api.call('/api/visitor/mine');assert.equal(ownerVisitor.store.size,0);
+ console.log('Standalone visitor actual transport pathname -> authenticated HTTP -> SQLite owner/admin reads, request/edit/withdraw, denied routes PASS');
  await assert.rejects(()=>decideVisitor({...adminCtx,body:{...approveV,requestId:v2.requestId,operationId:'OP-SYN-VIS-APPROVE2',expectedVersion:1}}),e=>e.code==='conflict');
  assert.equal((await readVisitorMine({...ctx,body:{}})).data.requests.length,1);
  // The earlier retirement regression seeded one historical attendance/payment
