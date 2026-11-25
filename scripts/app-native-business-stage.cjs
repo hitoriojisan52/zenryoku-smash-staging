@@ -9,6 +9,7 @@ const MEMBER_SCHEMA='d1-staging/app-native/member-guards-candidate.sql';
 const RECEIPT_SCHEMA='d1-staging/app-native/receipt-guards-candidate.sql';
 const LONG_SCHEMA='d1-staging/app-native/long-session-candidate.sql';
 const DEVELOPER_SCHEMA='d1-staging/app-native/developer-candidate.sql';
+const PIN_SCHEMA='d1-staging/app-native/developer-pin-candidate.sql';
 const {open:openReceiptCapsule,receiptKey,validUrl}=require('./native-receipt-deployment-capsule.cjs');
 const {verifyReceiptWitness}=require('./app-native-receipt-witness.cjs');
 const {ensureLiff,idOk}=require('./app-native-liff-provision.cjs');
@@ -46,7 +47,7 @@ function manual(env,mode){
  if(env.GITHUB_REPOSITORY!=='hitoriojisan52/zenryoku-smash-staging'||
     env.GITHUB_REF!=='refs/heads/main'||env.GITHUB_RUN_ATTEMPT!=='1'||
     !((env.GITHUB_EVENT_NAME==='workflow_dispatch'&&['update-auth','inspect','enable-setup'].includes(mode))||
-      (env.GITHUB_EVENT_NAME==='push'&&(mode==='update-auth'||(mode==='advance-setup'&&env.ZS_APP_STAGE_SETUP_ACTIVATION==='20261124-approved')||(mode==='provision-test'&&env.ZS_APP_STAGE_SETUP_ACTIVATION==='20261124-test-auto-approved')||(mode==='update-schedule'&&env.ZS_APP_STAGE_SETUP_ACTIVATION==='20261124-schedule-test-approved')||(mode==='enable-liff'&&env.ZS_APP_STAGE_LIFF_ACTIVATION==='20261124-liff-test-approved')||(mode==='enable-schedule-complete'&&env.ZS_APP_STAGE_SCHEDULE_ACTIVATION==='20261124-delete-cron-test-approved')||mode==='inspect-schedule-acceptance'||(mode==='inspect-match-fixture'&&env.ZS_APP_STAGE_MATCH_FIXTURE_INSPECTION==='20261125-match-fixture-inspect')||(mode==='provision-match-fixture'&&env.ZS_APP_STAGE_MATCH_FIXTURE_ACTIVATION==='20261125-match-fixture-approved')||(mode==='enable-members'&&env.ZS_APP_STAGE_MEMBER_ACTIVATION==='20261124-members-test-approved')||(mode==='enable-guest'&&env.ZS_APP_STAGE_GUEST_ACTIVATION==='20261124-guest-test-approved')||(mode==='enable-receipt'&&env.ZS_APP_STAGE_RECEIPT_ACTIVATION==='20261124-receipt-test-approved')||(mode==='enable-messaging'&&env.ZS_APP_STAGE_MESSAGING_ACTIVATION==='20261125-messaging-test-approved')||(mode==='enable-rich-menu'&&env.ZS_APP_STAGE_RICH_MENU_ACTIVATION==='20261125-rich-menu-approved')||(mode==='upgrade-rich-menu'&&env.ZS_APP_STAGE_RICH_MENU_UPGRADE==='20261125-v2-approved')||(mode==='upgrade-rich-menu-v3'&&env.ZS_APP_STAGE_RICH_MENU_V3==='20261125-v3-approved')||(mode==='enable-long-session'&&env.ZS_APP_STAGE_LONG_SESSION_ACTIVATION==='20261125-long-session-approved')||(mode==='enable-developer'&&env.ZS_APP_STAGE_DEVELOPER_ACTIVATION==='20261126-developer-approved')||(mode==='recover-developer'&&env.ZS_APP_STAGE_DEVELOPER_RECOVERY==='20261126-developer-recovery-approved')))))stop('MANUAL_MAIN_ONLY');
+      (env.GITHUB_EVENT_NAME==='push'&&(mode==='update-auth'||(mode==='advance-setup'&&env.ZS_APP_STAGE_SETUP_ACTIVATION==='20261124-approved')||(mode==='provision-test'&&env.ZS_APP_STAGE_SETUP_ACTIVATION==='20261124-test-auto-approved')||(mode==='update-schedule'&&env.ZS_APP_STAGE_SETUP_ACTIVATION==='20261124-schedule-test-approved')||(mode==='enable-liff'&&env.ZS_APP_STAGE_LIFF_ACTIVATION==='20261124-liff-test-approved')||(mode==='enable-schedule-complete'&&env.ZS_APP_STAGE_SCHEDULE_ACTIVATION==='20261124-delete-cron-test-approved')||mode==='inspect-schedule-acceptance'||(mode==='inspect-match-fixture'&&env.ZS_APP_STAGE_MATCH_FIXTURE_INSPECTION==='20261125-match-fixture-inspect')||(mode==='provision-match-fixture'&&env.ZS_APP_STAGE_MATCH_FIXTURE_ACTIVATION==='20261125-match-fixture-approved')||(mode==='enable-members'&&env.ZS_APP_STAGE_MEMBER_ACTIVATION==='20261124-members-test-approved')||(mode==='enable-guest'&&env.ZS_APP_STAGE_GUEST_ACTIVATION==='20261124-guest-test-approved')||(mode==='enable-receipt'&&env.ZS_APP_STAGE_RECEIPT_ACTIVATION==='20261124-receipt-test-approved')||(mode==='enable-messaging'&&env.ZS_APP_STAGE_MESSAGING_ACTIVATION==='20261125-messaging-test-approved')||(mode==='enable-rich-menu'&&env.ZS_APP_STAGE_RICH_MENU_ACTIVATION==='20261125-rich-menu-approved')||(mode==='upgrade-rich-menu'&&env.ZS_APP_STAGE_RICH_MENU_UPGRADE==='20261125-v2-approved')||(mode==='upgrade-rich-menu-v3'&&env.ZS_APP_STAGE_RICH_MENU_V3==='20261125-v3-approved')||(mode==='enable-long-session'&&env.ZS_APP_STAGE_LONG_SESSION_ACTIVATION==='20261125-long-session-approved')||(mode==='enable-developer'&&env.ZS_APP_STAGE_DEVELOPER_ACTIVATION==='20261126-developer-approved')||(mode==='recover-developer'&&env.ZS_APP_STAGE_DEVELOPER_RECOVERY==='20261126-developer-recovery-approved')||(mode==='enable-developer-pin'&&env.ZS_APP_STAGE_DEVELOPER_PIN_ACTIVATION==='20261126-pin-approved')))))stop('MANUAL_MAIN_ONLY');
 }
 const prefix='/workers/scripts/'+NAME;
 const root=c=>'https://api.cloudflare.com/client/v4/accounts/'+c.account;
@@ -87,14 +88,15 @@ async function proveWorker(c,{fresh,fetcher=fetch,allowCron=false}={}){
  return {settings:s,secrets:sec,cron:cron.schedules.map(x=>x.cron)};
 }
 function schemaText(){return SCHEMA.map(p=>fs.readFileSync(path.join(ROOT,p),'utf8')).join('\n');}
-function expectedSchema(liff=false,deletion=false,memberState=false,receiptState=false,longState=false,developerState=false){
+function expectedSchema(liff=false,deletion=false,memberState=false,receiptState=false,longState=false,developerState=false,pinState=false){
+ if(pinState&&!developerState)stop('DEVELOPER_PIN_SCHEMA_SCOPE');
  if(developerState&&!longState)stop('DEVELOPER_SCHEMA_SCOPE');
  if(longState&&!receiptState)stop('LONG_SCHEMA_SCOPE');
  if(receiptState&&!memberState)stop('RECEIPT_SCHEMA_SCOPE');
  if(memberState&&(!liff||!deletion))stop('MEMBER_SCHEMA_SCOPE');
- const sql=schemaText()+(liff?'\n'+fs.readFileSync(path.join(ROOT,LIFF_SCHEMA),'utf8'):'')+(deletion?'\n'+fs.readFileSync(path.join(ROOT,DELETE_SCHEMA),'utf8'):'')+(memberState?'\n'+fs.readFileSync(path.join(ROOT,MEMBER_SCHEMA),'utf8'):'')+(receiptState?'\n'+fs.readFileSync(path.join(ROOT,RECEIPT_SCHEMA),'utf8'):'')+(longState?'\n'+fs.readFileSync(path.join(ROOT,LONG_SCHEMA),'utf8'):'')+(developerState?'\n'+fs.readFileSync(path.join(ROOT,DEVELOPER_SCHEMA),'utf8'):'');
+ const sql=schemaText()+(liff?'\n'+fs.readFileSync(path.join(ROOT,LIFF_SCHEMA),'utf8'):'')+(deletion?'\n'+fs.readFileSync(path.join(ROOT,DELETE_SCHEMA),'utf8'):'')+(memberState?'\n'+fs.readFileSync(path.join(ROOT,MEMBER_SCHEMA),'utf8'):'')+(receiptState?'\n'+fs.readFileSync(path.join(ROOT,RECEIPT_SCHEMA),'utf8'):'')+(longState?'\n'+fs.readFileSync(path.join(ROOT,LONG_SCHEMA),'utf8'):'')+(developerState?'\n'+fs.readFileSync(path.join(ROOT,DEVELOPER_SCHEMA),'utf8'):'')+(pinState?'\n'+fs.readFileSync(path.join(ROOT,PIN_SCHEMA),'utf8'):'');
  const names=(type)=>[...sql.matchAll(new RegExp('\\bCREATE\\s+'+type+'\\s+(?:IF\\s+NOT\\s+EXISTS\\s+)?([a-zA-Z_][a-zA-Z0-9_]*)','gi'))].map(m=>m[1]);
- return {tables:[...new Set(names('TABLE'))].sort(),triggers:[...new Set(names('TRIGGER'))].sort()};
+ return {tables:[...new Set(names('TABLE'))].sort(),triggers:[...new Set(names('TRIGGER'))].filter(n=>!pinState||n!=='tr_p39_last_admin_update').sort()};
 }
 function config(c,dir){
  const p=path.join(dir,'wrangler.json');
@@ -133,10 +135,10 @@ function query(c,conf,sql){
  }catch{stop('SQL_READ_FAILED');}
 }
 const objects=(c,conf,type)=>query(c,conf,"SELECT name FROM sqlite_master WHERE type='"+type+"' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' ORDER BY name").map(x=>x.name);
-function verifySchema(c,conf,{initial=false,setupState=false,scheduleState=false,liff=false,deletion=false,memberState=false,guestState=false,receiptState=false,longState=false,developerState=false}={}){
+function verifySchema(c,conf,{initial=false,setupState=false,scheduleState=false,liff=false,deletion=false,memberState=false,guestState=false,receiptState=false,longState=false,developerState=false,pinState=false}={}){
  if(receiptState&&!guestState)stop('RECEIPT_SCHEMA_SCOPE');
  if(guestState&&!memberState)stop('GUEST_SCHEMA_SCOPE');
- const schema=expectedSchema(liff,deletion,memberState,receiptState,longState,developerState);
+ const schema=expectedSchema(liff,deletion,memberState,receiptState,longState,developerState,pinState);
  for(const type of ['table','trigger']){
   const actual=objects(c,conf,type),expected=type==='table'?schema.tables:schema.triggers;
   if(JSON.stringify(actual)!==JSON.stringify(expected))stop('SCHEMA_'+type.toUpperCase()+'_MISMATCH');
@@ -150,13 +152,14 @@ function verifySchema(c,conf,{initial=false,setupState=false,scheduleState=false
   if(bad.length!==1||bad[0].n!==0)stop('LONG_SCHEMA_WINDOW_WITNESS');
  }
  if(developerState){
-  const source=fs.readFileSync(path.join(ROOT,DEVELOPER_SCHEMA),'utf8');
+  const source=fs.readFileSync(path.join(ROOT,DEVELOPER_SCHEMA),'utf8')+(pinState?'\n'+fs.readFileSync(path.join(ROOT,PIN_SCHEMA),'utf8'):'');
   const tables=source.match(/CREATE TABLE app_developer_[\s\S]*?;/g)||[],triggers=source.match(/CREATE TRIGGER tr_developer_[\s\S]*?END;/g)||[];
   const actual=query(c,conf,"SELECT sql FROM sqlite_master WHERE (type='table' AND name LIKE 'app_developer_%') OR (type='trigger' AND name LIKE 'tr_developer_%')");
   const norm=x=>x.replace(/\s+/g,'').replace(/;$/,'');
-  if(tables.length!==2||triggers.length!==5||actual.length!==7||JSON.stringify(actual.map(x=>norm(x.sql)).sort())!==JSON.stringify(tables.concat(triggers).map(norm).sort()))stop('DEVELOPER_SCHEMA_DEFINITION_MISMATCH');
+  if(tables.length!==(pinState?4:2)||triggers.length!==(pinState?9:5)||actual.length!==tables.length+triggers.length||JSON.stringify(actual.map(x=>norm(x.sql)).sort())!==JSON.stringify(tables.concat(triggers).map(norm).sort()))stop('DEVELOPER_SCHEMA_DEFINITION_MISMATCH');
   const rows=query(c,conf,developerWitnessSql());
   if(rows.length!==1||rows[0].accounts!==1||rows[0].bad!==0||rows[0].auditBad!==0)stop('DEVELOPER_WITNESS_MISMATCH');
+  if(pinState){const p=query(c,conf,developerPinWitnessSql());if(p.length!==1||![0,1].includes(p[0].configured)||p[0].bad!==0)stop('DEVELOPER_PIN_WITNESS_MISMATCH');}
  }
  if(receiptState){
   const expected=fs.readFileSync(path.join(ROOT,RECEIPT_SCHEMA),'utf8').match(/CREATE TRIGGER[\s\S]*?END;/g)||[];
@@ -171,7 +174,7 @@ function verifySchema(c,conf,{initial=false,setupState=false,scheduleState=false
  const marker=query(c,conf,"SELECT COUNT(*) AS n FROM zs_app_business_stage_guard WHERE marker='"+MARK+"' AND auth_only=1");
  if(marker.length!==1||marker[0].n!==1)stop('GUARD_MISMATCH');
  const tables=schema.tables.filter(n=>n!=='zs_app_business_stage_guard'&&(initial||(!n.startsWith('app_auth_')&&!n.startsWith('app_liff_')&&n!=='app_session_windows'&&!n.startsWith('app_developer_'))));
- if(setupState||scheduleState){const rows=query(c,conf,setupWitnessSql(tables,scheduleState,deletion,memberState,guestState,receiptState,developerState));const state=classifySetupWitness(rows,memberState);if(memberState){const auto=query(c,conf,attendanceAutoWitnessSql());if(auto.length!==1||auto[0].n!==0)stop('ATTENDANCE_AUTO_AUDIT_WITNESS');matchFixture.inspect(sql=>query(c,conf,sql),c.seed);}return state;}
+ if(setupState||scheduleState){const rows=query(c,conf,setupWitnessSql(tables,scheduleState,deletion,memberState,guestState,receiptState,developerState,pinState));const state=classifySetupWitness(rows,memberState);if(memberState){const auto=query(c,conf,attendanceAutoWitnessSql());if(auto.length!==1||auto[0].n!==0)stop('ATTENDANCE_AUTO_AUDIT_WITNESS');matchFixture.inspect(sql=>query(c,conf,sql),c.seed);}return state;}
  const rows=query(c,conf,'SELECT ('+tables.map(n=>'(SELECT COUNT(*) FROM '+n+')').join('+')+') AS n');
  if(rows.length!==1||rows[0].n!==0)stop('BUSINESS_OR_INITIAL_ROWS_NOT_EMPTY');
 }
@@ -375,6 +378,12 @@ function developerEnrollmentSql(id){
 function developerWitnessSql(){
  return "SELECT (SELECT COUNT(*) FROM app_developer_accounts) AS accounts,(SELECT COUNT(*) FROM app_developer_accounts d LEFT JOIN members m ON m.member_id=d.member_id WHERE m.member_id IS NULL OR m.active<>1 OR d.elevated=1 AND m.is_admin<>1 OR d.phrase_hash IS NULL AND (d.elevated<>0 OR d.role_version<>0 OR m.is_admin<>1) OR d.phrase_hash IS NOT NULL AND (length(d.phrase_hash)<>64 OR d.role_version<1 OR (SELECT COUNT(*) FROM operation_audit a WHERE a.operation='developer.enroll' AND a.target_id=d.member_id AND a.actor_member_id=d.member_id)<>1 OR d.role_version<>1+(SELECT COUNT(*) FROM operation_audit a WHERE a.operation='developer.self_role' AND a.target_id=d.member_id AND a.actor_member_id=d.member_id)))+(SELECT COUNT(*) FROM app_developer_switches x WHERE x.state='processing' OR x.state='completed' AND NOT EXISTS(SELECT 1 FROM operation_audit a WHERE a.operation_id='DEV-'||x.request_event AND a.operation='developer.self_role' AND a.actor_member_id=x.member_id AND a.target_id=x.member_id AND json_extract(a.result_json,'$.response.from')=x.from_role AND json_extract(a.result_json,'$.response.to')=x.to_role AND json_extract(a.result_json,'$.response.version')=x.expected_version+1)) AS bad,(SELECT COUNT(*) FROM operation_audit a WHERE a.operation IN ('developer.enroll','developer.self_role') AND (a.target_id IS NOT a.actor_member_id OR NOT EXISTS(SELECT 1 FROM app_developer_accounts d WHERE d.member_id=a.actor_member_id AND d.phrase_hash IS NOT NULL) OR length(COALESCE(json_extract(a.result_json,'$.requestHash'),''))<>64)) AS auditBad";
 }
+function developerPinWitnessSql(){
+ return "SELECT (SELECT COUNT(*) FROM app_developer_pin_state) AS configured,(SELECT COUNT(*) FROM app_developer_pin_state p LEFT JOIN app_developer_accounts d ON d.member_id=p.member_id LEFT JOIN members m ON m.member_id=p.member_id WHERE d.member_id IS NULL OR d.phrase_hash IS NULL OR m.active<>1 OR p.pin_version<>(SELECT COUNT(*) FROM operation_audit a WHERE a.operation='developer.pin_change' AND a.actor_member_id=p.member_id AND a.target_id=p.member_id) OR NOT EXISTS(SELECT 1 FROM operation_audit a WHERE a.operation='developer.pin_change' AND a.target_id=p.member_id AND json_extract(a.result_json,'$.response.pinVersion')=p.pin_version AND ((p.recovery_hash IS NULL AND json_extract(a.result_json,'$.response.recovered')=1) OR (p.recovery_hash IS NOT NULL AND COALESCE(json_extract(a.result_json,'$.response.recovered'),0)=0))) OR (p.pending_event IS NOT NULL AND NOT EXISTS(SELECT 1 FROM app_developer_switches x WHERE x.request_event=p.pending_event AND x.member_id=p.member_id AND x.state='pending' AND x.expected_version=d.role_version)))+(SELECT COUNT(*) FROM operation_audit a WHERE a.operation='developer.pin_change' AND (a.actor_member_id IS NOT a.target_id OR length(COALESCE(json_extract(a.result_json,'$.requestHash'),''))<>64 OR NOT EXISTS(SELECT 1 FROM app_developer_pin_state p WHERE p.member_id=a.target_id AND json_extract(a.result_json,'$.response.pinVersion') BETWEEN 1 AND p.pin_version) OR (SELECT COUNT(*) FROM operation_audit b WHERE b.operation=a.operation AND b.target_id=a.target_id AND json_extract(b.result_json,'$.response.pinVersion')=json_extract(a.result_json,'$.response.pinVersion'))<>1))+(SELECT COUNT(*) FROM app_developer_pin_events e WHERE e.kind='verified' AND NOT EXISTS(SELECT 1 FROM app_developer_switches x WHERE x.confirmation_event=e.event_hash AND x.member_id=e.member_id AND x.state='completed') OR e.kind='recovery' AND NOT EXISTS(SELECT 1 FROM operation_audit a WHERE a.operation_id='DEV-RECOVERY-'||e.event_hash AND a.operation='developer.pin_change' AND a.actor_member_id=e.member_id AND a.target_id=e.member_id AND json_extract(a.result_json,'$.response.recovered')=1)) AS bad";
+}
+function pinBindings(){return [{name:'APP_NATIVE_DEVELOPER_PIN_ENABLED',type:'plain_text',text:'true'}];}
+function pinFromSurface(surface){const b=surface?.settings?.bindings;if(!Array.isArray(b))stop('PIN_SURFACE_INVALID');const f=b.filter(x=>x.name==='APP_NATIVE_DEVELOPER_PIN_ENABLED');if(!f.length)return false;if(f.length!==1||f[0].type!=='plain_text'||f[0].text!=='true'||!developerFromSurface(surface))stop('PIN_SURFACE_INVALID');return true;}
+async function inspectDeveloperPin(c,fetcher=fetch){try{const res=await fetcher(c.origin+'/d1-app/v1/health',{method:'GET',redirect:'manual',cache:'no-store',signal:AbortSignal.timeout(10000)});const b=await res.json();if(res.status!==200||res.redirected||b.developerPinEnabled!==true)return false;const refused=await fetcher(c.origin+'/d1-app/v1/developer/pin-change',{method:'POST',redirect:'manual',headers:{'content-type':'application/json','x-zs-request':'1',origin:c.origin,'sec-fetch-site':'same-origin'},body:'{}',signal:AbortSignal.timeout(10000)});return refused.status===401&&!refused.redirected;}catch{return false;}}
 function developerBindings(){return [{name:'APP_NATIVE_DEVELOPER_ENABLED',type:'plain_text',text:'true'}];}
 function developerFromSurface(surface){
  const b=surface?.settings?.bindings;if(!Array.isArray(b))stop('DEVELOPER_SURFACE_INVALID');
@@ -399,12 +408,13 @@ function longFromSurface(surface){
  if(f.length!==1||f[0].type!=='plain_text'||f[0].text!=='true'||!receiptFromSurface(surface))stop('LONG_SURFACE_INVALID');
  return true;
 }
-function assertBindings(c,{settings,secrets},approval=null,liffId=null,complete=false,memberState=false,guestState=false,receiptUrl=null,longState=false,developerState=false){
+function assertBindings(c,{settings,secrets},approval=null,liffId=null,complete=false,memberState=false,guestState=false,receiptUrl=null,longState=false,developerState=false,pinState=false){
  if(receiptUrl&&!guestState)stop('RECEIPT_BINDINGS_SCOPE');
  if(guestState&&!memberState)stop('GUEST_BINDINGS_SCOPE');
  const expected=metadata(c).bindings.concat(approval?setupBindings(approval):[],liffId?liffBindings(c,liffId):[],complete?scheduleBindings():[],memberState?memberBindings():[],guestState?guestBindings():[],receiptUrl?receiptBindings(c,receiptUrl):[]),b=settings?.bindings;
  if(longState){if(!receiptUrl||!liffId)stop('LONG_BINDINGS_SCOPE');expected.push(...longBindings());}
  if(developerState){if(!longState||!messaging.fromSurface(c,{settings}))stop('DEVELOPER_BINDINGS_SCOPE');expected.push(...developerBindings());}
+ if(pinState){if(!developerState||!pinFromSurface({settings}))stop('PIN_BINDINGS_SCOPE');expected.push(...pinBindings());}
  const bot=messaging.fromSurface(c,{settings});if(bot){if(!receiptUrl)stop('MESSAGING_BINDINGS_SCOPE');expected.push(...messaging.bindings(c,bot));}
  if(!Array.isArray(b)||b.length!==expected.length)stop('BINDINGS_MISMATCH');
  for(const e of expected){
@@ -416,7 +426,8 @@ function assertBindings(c,{settings,secrets},approval=null,liffId=null,complete=
  if(!Array.isArray(secrets)||JSON.stringify(secrets.map(x=>x.name).sort())!==JSON.stringify(names))stop('SECRETS_MISMATCH');
 }
 function updateMetadata(){return {main_module:'worker.mjs',compatibility_date:'2026-11-24',observability:{enabled:false},keep_bindings:['d1','plain_text','secret_text']};}
-async function upload(c,bundle,fetcher=fetch,{preserve=false,approval=null,liffId=null,complete=false,enableMembers=false,enableGuest=false,receiptUrl=null,pdfAssets=null,messagingBot=null,enableLong=false,enableDeveloper=false}={}){
+async function upload(c,bundle,fetcher=fetch,{preserve=false,approval=null,liffId=null,complete=false,enableMembers=false,enableGuest=false,receiptUrl=null,pdfAssets=null,messagingBot=null,enableLong=false,enableDeveloper=false,enablePin=false}={}){
+ if(enablePin&&(!preserve||!pdfAssets||approval||liffId||complete||enableMembers||enableGuest||receiptUrl||messagingBot||enableLong||enableDeveloper))stop('PIN_UPLOAD_SCOPE');
  if(enableDeveloper&&(!preserve||!pdfAssets||approval||liffId||complete||enableMembers||enableGuest||receiptUrl||messagingBot||enableLong))stop('DEVELOPER_UPLOAD_SCOPE');
  if(enableLong&&(!preserve||!pdfAssets||approval||liffId||complete||enableMembers||enableGuest||receiptUrl||messagingBot))stop('LONG_UPLOAD_SCOPE');
  if(messagingBot&&(!preserve||!pdfAssets||approval||liffId||complete||enableMembers||enableGuest||receiptUrl))stop('MESSAGING_UPLOAD_SCOPE');
@@ -434,6 +445,7 @@ async function upload(c,bundle,fetcher=fetch,{preserve=false,approval=null,liffI
  if(messagingBot)meta.bindings=messaging.bindings(c,messagingBot);
  if(enableLong)meta.bindings=longBindings();
  if(enableDeveloper)meta.bindings=developerBindings();
+ if(enablePin)meta.bindings=pinBindings();
  form.append('metadata',new Blob([JSON.stringify(meta)],{type:'application/json'}),'metadata.json');
  form.append('worker.mjs',new Blob([bundle],{type:'application/javascript+module'}),'worker.mjs');
  let response,body;
@@ -619,8 +631,8 @@ function longBusinessSnapshotSql(columns,tables){
   return "SELECT '"+n+"' AS name,COALESCE(json_group_array(json(payload)),'[]') AS rows FROM (SELECT "+row+" AS payload FROM "+quote(n)+" ORDER BY payload)";
  }).join(' UNION ALL ')+' ORDER BY name';
 }
-function longBusinessSnapshot(c,conf){
- const tables=expectedSchema(true,true,true,true).tables.filter(n=>!n.startsWith('app_auth_')&&!n.startsWith('app_liff_'));
+function longBusinessSnapshot(c,conf,includeDeveloper=false){
+ const tables=(includeDeveloper?expectedSchema(true,true,true,true,true,true):expectedSchema(true,true,true,true)).tables.filter(n=>!n.startsWith('app_auth_')&&!n.startsWith('app_liff_')&&n!=='app_session_windows');
  const columns=query(c,conf,"SELECT m.name AS table_name,p.name FROM sqlite_master m JOIN pragma_table_info(m.name) p WHERE m.type='table' AND m.name NOT LIKE 'sqlite_%' AND m.name NOT LIKE '_cf_%' ORDER BY m.name,p.cid");
  return longBusinessSnapshotDigest(columns,tables,sql=>query(c,conf,sql));
 }
@@ -736,9 +748,9 @@ function developerRecoveryMode(flag,actual,old,full){
 }
 async function main(){
  let mode=process.argv[2];manual(process.env,mode);const c=readConfig(process.env);
- const approval=['enable-setup','advance-setup','provision-test','update-schedule','enable-liff','enable-schedule-complete','inspect-schedule-acceptance','enable-members','enable-guest','enable-receipt','enable-messaging','enable-rich-menu','upgrade-rich-menu','upgrade-rich-menu-v3','enable-long-session','enable-developer','recover-developer','provision-match-fixture','inspect-match-fixture'].includes(mode)?parseSetupApproval(process.env.ZS_APP_STAGE_SETUP_APPROVAL):null;
+ const approval=['enable-setup','advance-setup','provision-test','update-schedule','enable-liff','enable-schedule-complete','inspect-schedule-acceptance','enable-members','enable-guest','enable-receipt','enable-messaging','enable-rich-menu','upgrade-rich-menu','upgrade-rich-menu-v3','enable-long-session','enable-developer','recover-developer','enable-developer-pin','provision-match-fixture','inspect-match-fixture'].includes(mode)?parseSetupApproval(process.env.ZS_APP_STAGE_SETUP_APPROVAL):null;
  await proveDb(c);
- const surface=await proveWorker(c,{fresh:mode==='deploy',allowCron:['update-schedule','inspect-schedule-acceptance','enable-members','enable-guest','enable-receipt','enable-messaging','enable-rich-menu','upgrade-rich-menu','upgrade-rich-menu-v3','enable-long-session','enable-developer','recover-developer','provision-match-fixture','inspect-match-fixture'].includes(mode)});
+ const surface=await proveWorker(c,{fresh:mode==='deploy',allowCron:['update-schedule','inspect-schedule-acceptance','enable-members','enable-guest','enable-receipt','enable-messaging','enable-rich-menu','upgrade-rich-menu','upgrade-rich-menu-v3','enable-long-session','enable-developer','recover-developer','enable-developer-pin','provision-match-fixture','inspect-match-fixture'].includes(mode)});
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'zs-app-business-'));
  try{
   const conf=config(c,dir);
@@ -955,8 +967,9 @@ async function main(){
    for(let i=0;i<6;i++){if(i)await new Promise(resolve=>setTimeout(resolve,5000));if(await inspectSchedule(c,fetch,true)&&await inspectLiff(c,liffId)&&await inspectMembers(c)&&await inspectParticipation(c)&&await inspectGuest(c,fetch,true)&&await inspectReceipt(c,fetch,true)){console.log('ZS_APP_STAGE_RECEIPT_READY: authenticated routes only; actual user upload/read not yet tested');return;}}
    stop('RECEIPT_PUBLIC_WITNESS_FAILED');
   }
-  if(mode==='update-schedule'||mode==='enable-messaging'||mode==='enable-rich-menu'||mode==='upgrade-rich-menu'||mode==='upgrade-rich-menu-v3'||mode==='enable-long-session'||mode==='enable-developer'){
-   const liffId=liffIdFromSurface(c,surface),complete=completeFromSurface(surface),memberState=memberFromSurface(surface),guestState=guestFromSurface(surface),receiptUrl=receiptFromSurface(surface),longState=longFromSurface(surface),longActivating=mode==='enable-long-session',developerState=developerFromSurface(surface),developerActivating=mode==='enable-developer',schemaMode={scheduleState:true,liff:!!liffId,deletion:complete,memberState,guestState,receiptState:!!receiptUrl,longState,developerState};
+  if(mode==='update-schedule'||mode==='enable-messaging'||mode==='enable-rich-menu'||mode==='upgrade-rich-menu'||mode==='upgrade-rich-menu-v3'||mode==='enable-long-session'||mode==='enable-developer'||mode==='enable-developer-pin'){
+   const liffId=liffIdFromSurface(c,surface),complete=completeFromSurface(surface),memberState=memberFromSurface(surface),guestState=guestFromSurface(surface),receiptUrl=receiptFromSurface(surface),longState=longFromSurface(surface),longActivating=mode==='enable-long-session',developerState=developerFromSurface(surface),developerActivating=mode==='enable-developer',pinState=pinFromSurface(surface),pinActivating=mode==='enable-developer-pin',schemaMode={scheduleState:true,liff:!!liffId,deletion:complete,memberState,guestState,receiptState:!!receiptUrl,longState,developerState,pinState};
+   if(pinActivating&&(pinState||!developerState||!longState||!complete||!memberState||!guestState||!receiptUrl||surface.cron.length!==1||surface.cron[0]!==CRON||liffId!=='2012771887-50YzlwL5'||c.messaging?.channel!=='2012782629'||!messaging.fromSurface(c,surface)))stop('PIN_ACTIVATION_SCOPE');
    if(complete&&!liffId||memberState&&!complete)stop('SCHEDULE_ACTIVATION_SCOPE');
    if(longActivating&&(longState||!liffId||!complete||!memberState||!guestState||!receiptUrl||surface.cron[0]!==CRON||liffId!=='2012771887-50YzlwL5'||c.messaging?.channel!=='2012782629'||!messaging.fromSurface(c,surface)))stop('LONG_ACTIVATION_SCOPE');
    if(developerActivating&&(developerState||!longState||!liffId||!complete||!memberState||!guestState||!receiptUrl||surface.cron[0]!==CRON||liffId!=='2012771887-50YzlwL5'||c.messaging?.channel!=='2012782629'||!messaging.fromSurface(c,surface)))stop('DEVELOPER_ACTIVATION_SCOPE');
@@ -970,11 +983,11 @@ async function main(){
    const richProof=richActivating?await messaging.preflight(c,oldBot):null;
    if(richProof&&richProof.prior?.active!==true)stop('RICH_MENU_WEBHOOK_NOT_ACTIVE');
    if(messagingProof)console.log('ZS_APP_STAGE_MESSAGING_PREFLIGHT: dedicated bot name/identity and endpoint verified; channel='+c.messaging.channel+'; basicId='+(messagingProof.basicId||'unavailable')+'; chatMode='+messagingProof.chatMode);
-   assertBindings(c,surface,approval,liffId,complete,memberState,guestState,receiptUrl,longState,developerState);
+   assertBindings(c,surface,approval,liffId,complete,memberState,guestState,receiptUrl,longState,developerState,pinState);
    if(verifySchema(c,conf,schemaMode)!=='ready')stop('SCHEDULE_SETUP_NOT_READY');
    const out=path.join(dir,'bundle');cli(c,c.workerToken,['deploy','--dry-run','--config',conf,'--outdir',out]);
    const modules=fs.readdirSync(out,{withFileTypes:true}).filter(x=>/\.(m?js)$/.test(x.name));if(modules.length!==1||!modules[0].isFile())stop('BUNDLE_NOT_SINGLE_MODULE');
-   await proveDb(c);const prior=await proveWorker(c,{fresh:false,allowCron:complete});if(JSON.stringify(prior.cron)!==JSON.stringify(surface.cron)||completeFromSurface(prior)!==complete||memberFromSurface(prior)!==memberState||guestFromSurface(prior)!==guestState||receiptFromSurface(prior)!==receiptUrl||longFromSurface(prior)!==longState||developerFromSurface(prior)!==developerState)stop('SCHEDULE_SURFACE_CHANGED');assertBindings(c,prior,approval,liffId,complete,memberState,guestState,receiptUrl,longState,developerState);if(verifySchema(c,conf,schemaMode)!=='ready')stop('SCHEDULE_SETUP_CHANGED');
+   await proveDb(c);const prior=await proveWorker(c,{fresh:false,allowCron:complete});if(JSON.stringify(prior.cron)!==JSON.stringify(surface.cron)||completeFromSurface(prior)!==complete||memberFromSurface(prior)!==memberState||guestFromSurface(prior)!==guestState||receiptFromSurface(prior)!==receiptUrl||longFromSurface(prior)!==longState||developerFromSurface(prior)!==developerState||pinFromSurface(prior)!==pinState)stop('SCHEDULE_SURFACE_CHANGED');assertBindings(c,prior,approval,liffId,complete,memberState,guestState,receiptUrl,longState,developerState,pinState);if(verifySchema(c,conf,schemaMode)!=='ready')stop('SCHEDULE_SETUP_CHANGED');
    if(complete)verifyScheduleArchive(c,conf);
    let pdfAssets=null;
    if(receiptUrl){
@@ -1045,10 +1058,35 @@ async function main(){
     console.log('ZS_APP_STAGE_DEVELOPER_SCHEMA_READY: two exact tables, five guards, one authorized enrollment pending, existing business unchanged');
     assertBindings(c,await proveWorker(c,{fresh:false,allowCron:true}),approval,liffId,complete,memberState,guestState,receiptUrl,true,false);
    }
-   await upload(c,fs.readFileSync(path.join(out,modules[0].name),'utf8'),fetch,{preserve:true,pdfAssets,messagingBot:messagingProof?.bot||null,enableLong:longActivating,enableDeveloper:developerActivating});
-   const after=await proveWorker(c,{fresh:false,allowCron:complete});if(JSON.stringify(after.cron)!==JSON.stringify(prior.cron)||completeFromSurface(after)!==complete||memberFromSurface(after)!==memberState||guestFromSurface(after)!==guestState||receiptFromSurface(after)!==receiptUrl||longFromSurface(after)!==schemaMode.longState||developerFromSurface(after)!==schemaMode.developerState)stop('SCHEDULE_SURFACE_CHANGED');assertBindings(c,after,approval,liffId,complete,memberState,guestState,receiptUrl,schemaMode.longState,schemaMode.developerState);if(messaging.fromSurface(c,after)!==(messagingProof?.bot||oldBot))stop('MESSAGING_SURFACE_CHANGED');if(verifySchema(c,conf,schemaMode)!=='ready')stop('SCHEDULE_SETUP_CHANGED');
+
+   let pinBefore=null;
+   if(pinActivating){
+    // One approved upgrade, exact old guard checked, replacement installed
+    // before old guard removal. No enrollment, PIN, or membership changes.
+    await proveDb(c);const current=await proveWorker(c,{fresh:false,allowCron:true});
+    assertBindings(c,current,approval,liffId,complete,memberState,guestState,receiptUrl,true,true,false);
+    if(pinFromSurface(current)||current.cron.length!==1||current.cron[0]!==CRON||messaging.fromSurface(c,current)!==oldBot||verifySchema(c,conf,schemaMode)!=='ready')stop('PIN_PREFLIGHT_CHANGED');
+    const oldGuard=fs.readFileSync(path.join(ROOT,'d1-staging/phase39/initialization-guards-candidate.sql'),'utf8').match(/CREATE TRIGGER tr_p39_last_admin_update[\s\S]*?END;/)?.[0];
+    const actual=query(c,conf,"SELECT sql FROM sqlite_master WHERE type='trigger' AND name='tr_p39_last_admin_update'");
+    const norm=x=>x.replace(/\s+/g,'').replace(/;$/,'');
+    if(!oldGuard||actual.length!==1||norm(oldGuard)!==norm(actual[0].sql))stop('PIN_OLD_GUARD_MISMATCH');
+    const enrolled=query(c,conf,"SELECT COUNT(*) AS n FROM app_developer_accounts d JOIN members m ON m.member_id=d.member_id WHERE m.active=1 AND m.is_admin=1 AND d.elevated=1 AND d.phrase_hash IS NOT NULL");
+    if(enrolled.length!==1||enrolled[0].n!==1)stop('PIN_ENROLLED_DEVELOPER_REQUIRED');
+    pinBefore=longBusinessSnapshot(c,conf,true);
+    if(longBusinessSnapshot(c,conf,true)!==pinBefore||verifySchema(c,conf,schemaMode)!=='ready')stop('PIN_PREFLIGHT_CHANGED');
+    console.log('ZS_APP_STAGE_PIN_PREFLIGHT_READY: exact enrolled developer, original guard, stable private business snapshot');
+    cli(c,c.d1Token,['d1','execute','APP_NATIVE_BFF_DB','--remote','--config',conf,'--file',path.join(ROOT,PIN_SCHEMA),'--yes']);
+    schemaMode.pinState=true;
+    const state=query(c,conf,developerPinWitnessSql());
+    if(state.length!==1||state[0].configured!==0||state[0].bad!==0||verifySchema(c,conf,schemaMode)!=='ready'||longBusinessSnapshot(c,conf,true)!==pinBefore)stop('PIN_SCHEMA_OR_BUSINESS_UNKNOWN');
+    assertBindings(c,await proveWorker(c,{fresh:false,allowCron:true}),approval,liffId,complete,memberState,guestState,receiptUrl,true,true,false);
+    console.log('ZS_APP_STAGE_PIN_SCHEMA_READY: two empty tables, replacement installed before old update guard removed; existing business and developer state unchanged');
+   }
+   await upload(c,fs.readFileSync(path.join(out,modules[0].name),'utf8'),fetch,{preserve:true,pdfAssets,messagingBot:messagingProof?.bot||null,enableLong:longActivating,enableDeveloper:developerActivating,enablePin:pinActivating});
+   const after=await proveWorker(c,{fresh:false,allowCron:complete});if(JSON.stringify(after.cron)!==JSON.stringify(prior.cron)||completeFromSurface(after)!==complete||memberFromSurface(after)!==memberState||guestFromSurface(after)!==guestState||receiptFromSurface(after)!==receiptUrl||longFromSurface(after)!==schemaMode.longState||developerFromSurface(after)!==schemaMode.developerState||pinFromSurface(after)!==schemaMode.pinState)stop('SCHEDULE_SURFACE_CHANGED');assertBindings(c,after,approval,liffId,complete,memberState,guestState,receiptUrl,schemaMode.longState,schemaMode.developerState,schemaMode.pinState);if(messaging.fromSurface(c,after)!==(messagingProof?.bot||oldBot))stop('MESSAGING_SURFACE_CHANGED');if(verifySchema(c,conf,schemaMode)!=='ready')stop('SCHEDULE_SETUP_CHANGED');
    if(longActivating&&longBusinessSnapshot(c,conf)!==longBefore)stop('LONG_BUSINESS_CHANGED');
    if(developerActivating&&longBusinessSnapshot(c,conf)!==developerBefore)stop('DEVELOPER_BUSINESS_CHANGED');
+   if(pinActivating&&longBusinessSnapshot(c,conf,true)!==pinBefore)stop('PIN_BUSINESS_CHANGED');
    if(receiptUrl){await verifyReceiptState(c,conf);let visible=false;for(let i=0;i<6;i++){if(i)await new Promise(resolve=>setTimeout(resolve,5000));if(await require('./native-receipt-pdf-assets.cjs').inspectPdfAssets(c.origin)){visible=true;break;}}if(!visible)stop('PDF_STATIC_PUBLIC_WITNESS_FAILED');console.log('ZS_APP_STAGE_PDF_STATIC_PUBLIC_READY: exact same-origin bytes and security headers');if(process.env.ZS_APP_STAGE_RECEIPT_PERF_CHECK==='20261124-receipt-perf')await inspectReceiptSample(c,conf,receiptUrl);}
    for(let i=0;i<6;i++){if(i)await new Promise(resolve=>setTimeout(resolve,5000));if(await inspectSchedule(c,fetch,complete)&&(!liffId||await inspectLiff(c,liffId))&&(!memberState||(await inspectMembers(c)&&await inspectParticipation(c)&&await inspectGuest(c,fetch,guestState)&&(!receiptUrl||await inspectReceipt(c,fetch,true))))){if(memberState){const m=query(c,conf,"SELECT COUNT(*) AS eligible FROM practices p WHERE p.enabled=1 AND (SELECT COUNT(*) FROM attendances a WHERE a.practice_id=p.practice_id AND a.attending=1)>=4");if(m.length!==1||!Number.isSafeInteger(m[0].eligible))stop('MATCH_TEST_READINESS_UNKNOWN');console.log('ZS_APP_STAGE_MATCH_TEST_READINESS: enabled_practices_with_4_attendees='+m[0].eligible);}
     let messagingVisible=false;for(let k=0;k<6;k++){if(k)await new Promise(resolve=>setTimeout(resolve,5000));if(await messaging.inspectGate(c,!!(messagingProof||oldBot))){messagingVisible=true;break;}}if(!messagingVisible)stop('MESSAGING_PUBLIC_GATE');
@@ -1099,6 +1137,7 @@ async function main(){
     }
     if(schemaMode.longState){if(!await inspectLong(c,true))stop('LONG_PUBLIC_WITNESS_FAILED');if(longActivating&&longBusinessSnapshot(c,conf)!==longBefore)stop('LONG_BUSINESS_CHANGED');console.log('ZS_APP_STAGE_LONG_SESSION_READY: active binding, exact table, unauthenticated refusal, no business mutation; LINE device and performance unverified');}
     if(schemaMode.developerState){if(!await inspectDeveloper(c))stop('DEVELOPER_PUBLIC_WITNESS_FAILED');if(developerActivating&&longBusinessSnapshot(c,conf)!==developerBefore)stop('DEVELOPER_BUSINESS_CHANGED');console.log('ZS_APP_STAGE_DEVELOPER_READY: exact tables and guards, active binding, unauthenticated enrollment refusal; initial enrollment and LINE device unverified');}
+    if(schemaMode.pinState){if(!await inspectDeveloperPin(c))stop('PIN_PUBLIC_WITNESS_FAILED');if(pinActivating&&longBusinessSnapshot(c,conf,true)!==pinBefore)stop('PIN_BUSINESS_CHANGED');console.log('ZS_APP_STAGE_PIN_READY: exact schema and enabled binding, unauthenticated PIN change refused; real PIN setup and LINE recovery unverified');}
     console.log('ZS_APP_STAGE_SCHEDULE_READY: master menu, unauthenticated page/API refusal, setup closed, initial ledger and members unchanged; no schedule write performed');return;}}
    stop('SCHEDULE_PUBLIC_WITNESS_FAILED');
   }
@@ -1167,4 +1206,4 @@ if(require.main===module)main().catch(e=>{
  console.error(typeof e?.message==='string'&&/^ZS_(?:APP_STAGE|MATCH_FIXTURE)_NO_GO_[A-Z0-9_]+$/.test(e.message)?e.message:'ZS_APP_STAGE_NO_GO_UNCLASSIFIED');
  process.exitCode=1;
 });
-module.exports={developerZeroAdminProofSql,developerRecoveryMode,developerCandidateSql,developerEnrollmentSql,developerWitnessSql,developerBindings,developerFromSurface,inspectDeveloper,longBindings,longFromSurface,longBusinessSnapshotSql,longBusinessSnapshotDigest,inspectLong,attendanceAutoWitnessSql,receiptBindings,receiptFromSurface,inspectReceipt,guestWitnessClauses,guestBindings,guestFromSurface,inspectGuest,matchWitnessClauses,ledgerWitnessClauses,collectionWitnessClauses,participationWitnessClauses,memberBindings,memberFromSurface,inspectMembers,classifyArchivedPublication,verifyScheduleArchiveRows,registerCron,scheduleBindings,completeFromSurface,CRON,LEGACY_CRON,liffBindings,liffIdFromSurface,inspectLiff,readConfig,manual,expectedSchema,schemaText,metadata,provisionTest,inspectSchedule,setupWitnessSql,classifySetupWitness,parseSetupApproval,setupBindings,assertBindings,proveDb,proveWorker,upload,health,inspectPublicAuth,updateMetadata,NAME,DBNAME};
+module.exports={developerPinWitnessSql,pinBindings,pinFromSurface,inspectDeveloperPin,developerZeroAdminProofSql,developerRecoveryMode,developerCandidateSql,developerEnrollmentSql,developerWitnessSql,developerBindings,developerFromSurface,inspectDeveloper,longBindings,longFromSurface,longBusinessSnapshotSql,longBusinessSnapshotDigest,inspectLong,attendanceAutoWitnessSql,receiptBindings,receiptFromSurface,inspectReceipt,guestWitnessClauses,guestBindings,guestFromSurface,inspectGuest,matchWitnessClauses,ledgerWitnessClauses,collectionWitnessClauses,participationWitnessClauses,memberBindings,memberFromSurface,inspectMembers,classifyArchivedPublication,verifyScheduleArchiveRows,registerCron,scheduleBindings,completeFromSurface,CRON,LEGACY_CRON,liffBindings,liffIdFromSurface,inspectLiff,readConfig,manual,expectedSchema,schemaText,metadata,provisionTest,inspectSchedule,setupWitnessSql,classifySetupWitness,parseSetupApproval,setupBindings,assertBindings,proveDb,proveWorker,upload,health,inspectPublicAuth,updateMetadata,NAME,DBNAME};

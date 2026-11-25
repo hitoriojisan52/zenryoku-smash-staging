@@ -28,13 +28,15 @@ export async function handleBusinessStage(req,env,options={}){
   if(!setupOnly&&env.ZS_APP_STAGE_SETUP_ONLY!==undefined)return reply(503,{ok:false,error:'unavailable'});
   const scheduleOnly=setupOnly&&!!(await env.APP_NATIVE_BFF_DB.prepare("SELECT generation FROM app_setup_state WHERE singleton_key='app' AND state='ready' AND generation=2").first());
   const devEnabled=env.APP_NATIVE_DEVELOPER_ENABLED==='true';
-  const longEnabled=env.APP_NATIVE_LONG_SESSION_ENABLED==='true';
+  const longEnabled=env.APP_NATIVE_LONG_SESSION_ENABLED==='true',pinEnabled=env.APP_NATIVE_DEVELOPER_PIN_ENABLED==='true';
+  if(env.APP_NATIVE_DEVELOPER_PIN_ENABLED!==undefined&&(!pinEnabled||!devEnabled))return reply(503,{ok:false,error:'unavailable'});
   if(env.APP_NATIVE_DEVELOPER_ENABLED!==undefined&&(!devEnabled||!longEnabled||!scheduleOnly||!messagingReady(env)))return reply(503,{ok:false,error:'unavailable'});
   if(env.APP_NATIVE_LONG_SESSION_ENABLED!==undefined&&(!longEnabled||!scheduleOnly||env.APP_NATIVE_LIFF_ENABLED!=='true'||env.ZS_APP_STAGE_MEMBER_ENABLED!=='true'||env.ZS_APP_STAGE_RECEIPT_ENABLED!=='true'))return reply(503,{ok:false,error:'unavailable'});
   if(u.pathname===P+'health'&&req.method==='GET'&&!u.search){
    if(longEnabled){const table=await env.APP_NATIVE_BFF_DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='app_session_windows'").first();if(table?.name!=='app_session_windows')return reply(503,{ok:false,error:'unavailable'});}
    if(devEnabled){const tables=await env.APP_NATIVE_BFF_DB.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type='table' AND name IN ('app_developer_accounts','app_developer_switches')").first();if(tables?.n!==2)return reply(503,{ok:false,error:'unavailable'});}
-   return reply(200,{ok:true,service:scheduleOnly?'business-stage-schedule':setupOnly?'business-stage-setup-only':'business-stage-auth-only',d1:true,businessEnabled:false,setupEnabled:false,scheduleEnabled:scheduleOnly,...(longEnabled?{longSessionEnabled:true}:{}),...(devEnabled?{developerEnabled:true}:{})});
+   if(pinEnabled){const t=await env.APP_NATIVE_BFF_DB.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type='table' AND name IN ('app_developer_pin_state','app_developer_pin_events')").first();if(t?.n!==2)return reply(503,{ok:false,error:'unavailable'});}
+   return reply(200,{ok:true,service:scheduleOnly?'business-stage-schedule':setupOnly?'business-stage-setup-only':'business-stage-auth-only',d1:true,businessEnabled:false,setupEnabled:false,scheduleEnabled:scheduleOnly,...(longEnabled?{longSessionEnabled:true}:{}),...(devEnabled?{developerEnabled:true}:{}),...(pinEnabled?{developerPinEnabled:true}:{})});
   }
   // Initial provisioning is retired. No HTTP path to it is mounted.
   // Strip exactly the known ChatGPT attribution, only on the public GET entry.

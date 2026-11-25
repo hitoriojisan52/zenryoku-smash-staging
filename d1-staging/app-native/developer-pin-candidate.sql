@@ -34,8 +34,9 @@ BEGIN SELECT RAISE(ABORT,'DEVELOPER_PIN_SWITCH_PROTECTED'); END;
 -- Replace only the update guard; the physical-delete and protected-identity
 -- guards stay intact. Only a verified, in-flight, self-switch to lower role
 -- may leave no active admin. The pending pointer is consumed in that batch.
-DROP TRIGGER tr_p39_last_admin_update;
-CREATE TRIGGER tr_p39_last_admin_update
+-- Install the replacement first. If execution stops before DROP, both
+-- protections remain, so there is no unprotected intermediate state.
+CREATE TRIGGER tr_developer_pin_last_admin_update
 BEFORE UPDATE OF active,is_admin ON members
 WHEN OLD.active=1 AND OLD.is_admin=1
  AND (NEW.active<>1 OR NEW.is_admin<>1)
@@ -49,3 +50,5 @@ WHEN OLD.active=1 AND OLD.is_admin=1
     AND x.state='processing' AND x.expected_version=d.role_version
     AND x.from_role IN ('admin','developer') AND x.to_role IN ('member','duty') AND e.kind='verified'))
 BEGIN SELECT RAISE(ABORT,'P39_LAST_ADMIN_PROTECTED'); END;
+
+DROP TRIGGER tr_p39_last_admin_update;
