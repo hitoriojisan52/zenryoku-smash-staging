@@ -39,5 +39,28 @@
   catch(e){current.value='';next.value='';confirm.value='';if(e?.status===429){status.textContent='⚠️ 15分間のロック中です。';}else if([400,403].includes(e?.status)){attempted=false;status.textContent='❌ 現在のパスフレーズまたは本人認証を確認してください。認証から5分を超えた場合はLINEから開き直してください。';}else{unknown=true;status.textContent='変更結果を確認できません。再送せず、新旧の復旧コードを保管してLINEから開き直してください。';}}
   finally{busy=false;controls();}
  });
- w.SMD1DeveloperPin=Object.freeze({setup(actor){allowed=actor?.developerPinAvailable===true&&actor?.developerAvailable===true;controls();}});
+ w.SMD1DeveloperPin=Object.freeze({setup(actor){allowed=actor?.developerPinAvailable===true&&actor?.developerAvailable===true&&actor?.developerMasterAvailable!==true;controls();}});
+})(window);
+
+/* Master upgrade: only the ordinary PIN is displayed, after fresh LIFF. */
+(function(w){
+ 'use strict';
+ const $=id=>document.getElementById(id),open=$('d1DeveloperMasterOpen'),dlg=$('d1DeveloperMasterDialog');if(!open||!dlg)return;
+ const el=n=>$('d1DeveloperMaster'+n),current=el('Current'),currentRow=el('CurrentRow'),initial=el('Initial'),proof=el('Proof'),master=el('Secret'),masterConfirm=el('SecretConfirm'),next=el('Next'),confirm=el('Confirm'),save=el('Save'),close=el('Cancel'),status=el('Status');
+ let allowed=false,busy=false,loaded=false,configured=false,unknown=false;
+ function clear(){for(const x of [current,proof,master,masterConfirm,next,confirm])x.value='';loaded=false;configured=false;currentRow.hidden=true;initial.hidden=true;status.textContent='';}
+ function controls(){open.hidden=!allowed;open.disabled=!allowed||busy;save.disabled=!allowed||busy||!loaded||unknown;close.disabled=busy;for(const x of [proof,master,masterConfirm,next,confirm])x.disabled=busy||!loaded||unknown;current.disabled=busy||!loaded;}
+ function show(v){if(v?.configured===true&&/^[0-9]{8}$/.test(v.current)){configured=true;current.value=v.current;currentRow.hidden=false;initial.hidden=true;}else if(v?.configured===false&&v.current===null){configured=false;currentRow.hidden=true;initial.hidden=false;}else throw Error('unknown');loaded=true;}
+ open.addEventListener('click',async()=>{if(!allowed||busy)return;clear();unknown=false;busy=true;controls();dlg.showModal();status.textContent='パスフレーズを確認しています…';try{show(await w.SMD1Transport.call('/api/developer/passphrase-status',{}));status.textContent='';}catch{status.textContent='❌ 現在のパスフレーズを確認できません。LINEから開き直してください。';}finally{busy=false;controls();}});
+ close.addEventListener('click',()=>{if(!busy)dlg.close();});dlg.addEventListener('cancel',e=>{if(busy)e.preventDefault();});dlg.addEventListener('close',clear);
+ save.addEventListener('click',async()=>{
+  if(save.disabled)return;
+  if(!/^[0-9]{8}$/.test(next.value)||next.value!==confirm.value){status.textContent='❌ 新しい8桁の数字と確認用入力を確認してください。';return;}
+  if(!configured&&(!proof.value||!/^[A-Za-z0-9_-]{12,128}$/.test(master.value)||master.value!==masterConfirm.value)){status.textContent='❌ 初回確認用パスフレーズとマスターの入力を確認してください。';return;}
+  busy=true;controls();status.textContent='設定しています…';
+  try{const body={next:next.value,confirm:confirm.value,...(configured?{}:{legacyProof:proof.value,master:master.value})},v=await w.SMD1Transport.call('/api/developer/passphrase-change',body);if(typeof v?.changed!=='boolean'||!/^[0-9]{8}$/.test(v.current))throw Error('unknown');for(const x of [proof,master,masterConfirm,next,confirm])x.value='';show({configured:true,current:v.current});status.textContent='✅ パスフレーズを設定しました。';}
+  catch(e){for(const x of [proof,master,masterConfirm,next,confirm])x.value='';if(e?.status===429){status.textContent='⚠️ 15分間のロック中です。';}else if([400,403].includes(e?.status)){status.textContent='❌ 入力または本人認証を確認してください。LINEから開き直してください。';}else{unknown=true;current.value='';status.textContent='変更結果を確認できません。再送せず、画面を閉じて現在値を確認してください。';}}
+  finally{busy=false;controls();}
+ });
+ w.SMD1DeveloperMaster=Object.freeze({setup(actor){allowed=actor?.developerMasterAvailable===true&&actor?.developerAvailable===true;controls();}});
 })(window);

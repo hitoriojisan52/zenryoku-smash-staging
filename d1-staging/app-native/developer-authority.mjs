@@ -65,6 +65,7 @@ const hasRealDuty="EXISTS(SELECT 1 FROM team_memberships tm JOIN duty_teams t ON
 const noChange='権限切替の結果を確認できませんでした。再送せず、LINEから画面を開き直して現在の権限を確認してください。';
 
 export function developerPinEnabled(env){return developerEnabled(env)&&env?.APP_NATIVE_DEVELOPER_PIN_ENABLED==='true';}
+export function developerMasterEnabled(env){return developerPinEnabled(env)&&env?.APP_NATIVE_DEVELOPER_MASTER_ENABLED==='true';}
 const pinNames={...names,member:'メンバー'};
 const pinFormat=v=>typeof v==='string'&&/^[0-9]{8}$/.test(v);
 const pinDigest=(key,id,pin)=>hash(key,'pin:'+id,pin);
@@ -103,7 +104,61 @@ export async function rotateDeveloperPin({db,session:s,body,now,key}){
  try{await batch(db,st);}catch{deny(503,'result_unknown');}
  return {changed:true};
 }
-async function pinCommand(db,key,a,sub,p,e,now,start,digits){
+
+const masterFormat=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{12,128}$/.test(v)&&!pinFormat(v);
+const masterDigest=(key,id,value)=>hash(key,'master:'+id,value);
+const masterState=(db,id)=>q(db,'SELECT * FROM app_developer_master_credentials WHERE member_id=?',id).first();
+const passDeny=(status,code)=>{throw Object.assign(Error(code),{status,code});};
+async function passphraseContext(db,s,now){
+ if(s.source!=='liff'||!s.memberBinding||!await developerAuthorized(db,s.sub,s.memberBinding))passDeny(403,'forbidden');
+ const a=await account(db,s.sub,true),at=Math.floor(now.getTime()/1000);
+ if(!a||a.member_id!==s.memberBinding||a.role!=='developer'||a.phrase_hash===null)passDeny(403,'forbidden');
+ if(!(await q(db,'SELECT '+recentProof+' AS ok',s.sh,s.bh,s.memberBinding,at,at-300,at).first())?.ok)passDeny(403,'forbidden');
+ const p=await pinState(db,a.member_id),k=await masterState(db,a.member_id);
+ if(k&&(!p||k.pin_version!==p.pin_version||p.recovery_hash!==null))passDeny(503,'result_unknown');
+ return {a,p,k,at};
+}
+export async function readDeveloperPassphrase({db,session:s,now,key,unseal}){
+ const {a,p,k}=await passphraseContext(db,s,now);
+ if(!k)return {configured:false,current:null};
+ const current=await unseal(k.pin_iv,k.pin_ciphertext,'developer-pin:'+a.member_id+':'+p.pin_version);
+ if(!pinFormat(current)||!equal(await pinDigest(key,a.member_id,current),a.phrase_hash))passDeny(503,'result_unknown');
+ // Recheck secret/version and live developer before returning sensitive data.
+ const after=await passphraseContext(db,s,now);
+ if(!after.k||after.k.pin_version!==k.pin_version||after.a.phrase_hash!==a.phrase_hash||after.k.pin_ciphertext!==k.pin_ciphertext)passDeny(409,'conflict');
+ return {configured:true,current};
+}
+export async function changeDeveloperPassphrase({db,session:s,body,now,key,seal}){
+ const {a,p,k,at}=await passphraseContext(db,s,now);
+ const setup=!k;
+ if(!body||Object.keys(body).length!==(setup?4:2)||!pinFormat(body.next)||body.next!==body.confirm||
+    (setup&&(!masterFormat(body.master)||typeof body.legacyProof!=='string'))||
+    (!setup&&(Object.hasOwn(body,'master')||Object.hasOwn(body,'legacyProof'))))passDeny(400,'invalid_input');
+ if(p?.locked_until>at)passDeny(429,'pin_locked');
+ if(setup){
+  if(p?!pinFormat(body.legacyProof):!/^[A-Za-z0-9_-]{24,128}$/.test(body.legacyProof))passDeny(400,'invalid_input');
+  const proof=p?await pinDigest(key,a.member_id,body.legacyProof):await developerPhraseHash(key,body.legacyProof);
+  if(!equal(proof,a.phrase_hash)){
+   if(p){const f=pinFailure(db,a,s.sub,p,at);try{await batch(db,f.statements);}catch{passDeny(503,'result_unknown');}if(f.locked)passDeny(429,'pin_locked');}
+   passDeny(403,'forbidden');
+  }
+ }
+ const version=(p?.pin_version||0)+1,next=await pinDigest(key,a.member_id,body.next);
+ if(!setup&&equal(next,a.phrase_hash))return {changed:false,current:body.next};
+ const master=setup?await masterDigest(key,a.member_id,body.master):k.master_hash;
+ const sealed=await seal(body.next,'developer-pin:'+a.member_id+':'+version);
+ const op='DEV-PIN-'+crypto.randomUUID(),requestHash=await appNativeHashRequest(key,['developer.pin_change',a.member_id,version,op]);
+ const st=[guard(db,ready+' AND '+pinActivePreimage+" AND EXISTS(SELECT 1 FROM app_developer_accounts WHERE member_id=? AND phrase_hash=?) AND "+recentProof,a.member_id,s.sub,a.role_version,a.role,a.member_id,a.phrase_hash,s.sh,s.bh,s.memberBinding,at,at-300,at),
+  ...(setup?[guard(db,'NOT EXISTS(SELECT 1 FROM app_developer_master_credentials WHERE member_id=?)',a.member_id)]:[guard(db,'EXISTS(SELECT 1 FROM app_developer_master_credentials WHERE member_id=? AND pin_version=? AND master_hash=?)',a.member_id,k.pin_version,k.master_hash)]),
+  ...(p?[pinPreimage(db,a,s.sub,p),q(db,'UPDATE app_developer_pin_state SET pin_version=?,revision=revision+1,failures=0,locked_until=0,pending_event=NULL,recovery_hash=NULL WHERE member_id=? AND revision=?',version,a.member_id,p.revision),changed(db)]:[guard(db,'NOT EXISTS(SELECT 1 FROM app_developer_pin_state WHERE member_id=?)',a.member_id),q(db,'INSERT INTO app_developer_pin_state(member_id,pin_version,revision,recovery_hash,duty_override) SELECT ?,1,0,NULL,CASE WHEN '+effectiveDutySql(false)+' THEN 1 ELSE 0 END FROM members m WHERE m.member_id=?',a.member_id,a.member_id),changed(db)]),
+  ...(setup?[q(db,'INSERT INTO app_developer_master_credentials(member_id,master_hash,pin_version,pin_iv,pin_ciphertext) VALUES(?,?,?,?,?)',a.member_id,master,version,sealed.iv,sealed.ciphertext),changed(db)]:[q(db,'UPDATE app_developer_master_credentials SET pin_version=?,pin_iv=?,pin_ciphertext=? WHERE member_id=? AND pin_version=?',version,sealed.iv,sealed.ciphertext,a.member_id,k.pin_version),changed(db)]),
+  q(db,'UPDATE app_developer_accounts SET phrase_hash=? WHERE member_id=? AND phrase_hash=?',next,a.member_id,a.phrase_hash),changed(db),
+  q(db,"INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,'developer.pin_change',?,?,?,?)",op,a.member_id,now.toISOString(),a.member_id,JSON.stringify({requestHash,response:{changed:true,pinVersion:version,masterConfigured:true}})),changed(db)];
+ try{await batch(db,st);}catch{passDeny(503,'result_unknown');}
+ return {changed:true,current:body.next};
+}
+
+async function pinCommand(db,key,a,sub,p,e,now,start,digits,masterMode=false,k=null){
  const at=Math.floor(now.getTime()/1000),event=await hash(key,'event',e.webhookEventId);
  if(await q(db,'SELECT event_hash FROM app_developer_pin_events WHERE event_hash=?',event).first())return null;
  if(p.locked_until>at)return pinReply(lockedText);
@@ -111,25 +166,27 @@ async function pinCommand(db,key,a,sub,p,e,now,start,digits){
  if(start){
   const to=Object.keys(pinNames).find(k=>pinNames[k]===start[1]);
   const st=[pinPreimage(db,a,sub,p),...pinEvent(db,a,event,'start',at)];
-  if(to!==a.role&&['member','duty'].includes(to)&&!p.recovery_hash)return pinReply('開発者に戻り、パスフレーズ設定で新しい復旧コードを保存してください。');
+  if(to!==a.role&&['member','duty'].includes(to)&&!(masterMode?k:p.recovery_hash))return pinReply(masterMode?'開発者メニューでマスターパスフレーズの初回設定が必要です。':'開発者に戻り、パスフレーズ設定で新しい復旧コードを保存してください。');
   if(to!==a.role){
    const token=await hash(key,'pin-request',event);
    st.push(q(db,'INSERT INTO app_developer_switches(request_event,member_id,token_hash,from_role,to_role,expected_version,created_at,expires_at) VALUES(?,?,?,?,?,?,?,?)',event,a.member_id,token,a.role,to,a.role_version,at,at+180),changed(db));
   }
   st.push(q(db,'UPDATE app_developer_pin_state SET revision=revision+1,failures=?,locked_until=0,pending_event=? WHERE member_id=? AND revision=?',failures,to===a.role?null:event,a.member_id,p.revision),changed(db));
   try{await batch(db,st);}catch{return pinReply(noChange);}
-  return pinReply(to===a.role?'現在の権限は'+pinNames[a.role]+'です。':'現在：'+pinNames[a.role]+' → '+pinNames[to]+'\n3分以内に8桁のパスフレーズを送信してください。');
+  return pinReply(to===a.role?'現在の権限は'+pinNames[a.role]+'です。':'現在：'+pinNames[a.role]+' → '+pinNames[to]+(masterMode?'\n3分以内にパスフレーズを送信してください。':'\n3分以内に8桁のパスフレーズを送信してください。'));
  }
  if(!digits||!p.pending_event)return null;
  const x=await q(db,"SELECT * FROM app_developer_switches WHERE request_event=? AND member_id=? AND state='pending' AND expires_at>? AND created_at<=?",p.pending_event,a.member_id,at,at).first();
  if(!x||x.expected_version!==a.role_version||x.from_role!==a.role||!Object.hasOwn(pinNames,x.to_role))return pinReply('権限切替の有効期限が切れました。最初からやり直してください。');
- if(!equal(await pinDigest(key,a.member_id,digits),a.phrase_hash)){
+ const regularOk=pinFormat(digits)&&equal(await pinDigest(key,a.member_id,digits),a.phrase_hash);
+ const masterOk=masterMode&&k&&masterFormat(digits)&&equal(await masterDigest(key,a.member_id,digits),k.master_hash);
+ if(!regularOk&&!masterOk){
   const f=pinFailure(db,a,sub,p,at,event);try{await batch(db,f.statements);}catch{return pinReply(noChange);}
   return pinReply(f.locked?lockText:'❌ パスフレーズが一致しません。\n残り試行回数：'+(5-f.failures)+'回');
  }
  const to=x.to_role,admin=['admin','developer'].includes(to)?1:0,op='DEV-'+x.request_event;
- if(['member','duty'].includes(to)&&!p.recovery_hash)return pinReply('復旧コードの再発行が必要です。開発者に戻ってください。');
- const st=[pinPreimage(db,a,sub,p),...pinEvent(db,a,event,'verified',at),
+ if(['member','duty'].includes(to)&&!(masterMode?k:p.recovery_hash))return pinReply(masterMode?'マスターパスフレーズの初回設定が必要です。':'復旧コードの再発行が必要です。開発者に戻ってください。');
+ const st=[pinPreimage(db,a,sub,p),...(masterMode&&k?[guard(db,'EXISTS(SELECT 1 FROM app_developer_master_credentials WHERE member_id=? AND pin_version=? AND master_hash=?)',a.member_id,k.pin_version,k.master_hash)]:[]),...pinEvent(db,a,event,'verified',at),
   guard(db,"EXISTS(SELECT 1 FROM app_developer_pin_state p JOIN app_developer_switches x ON x.request_event=p.pending_event WHERE p.member_id=? AND x.request_event=? AND x.state='pending' AND x.expires_at>? AND x.expected_version=?) AND NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=?)",a.member_id,x.request_event,at,a.role_version,op)];
  st.push(q(db,"UPDATE app_developer_switches SET state='processing',confirmation_event=? WHERE request_event=? AND state='pending'",event,x.request_event),changed(db));
  // Membership is never mutated. Keep the separate permission override in the same atomic batch.
@@ -164,11 +221,11 @@ export async function handleDeveloperCommand(env,e,now){
  if(!developerEnabled(env))return null;
  if(e?.type!=='message'||e.mode!=='active'||e.source?.type!=='user'||!subOk(e.source.userId)||e.message?.type!=='text'||e.deliveryContext?.isRedelivery!==false||!Number.isSafeInteger(e.timestamp)||Math.abs(now.getTime()-e.timestamp)>120000||!(/^[0-9A-HJKMNP-TV-Z]{26}$/.test(e.webhookEventId||'')))return null;
  const text=e.message.text,confirm=/^権限切替確認 ([a-f0-9-]{36})$/.exec(text||''),start=/^([A-Za-z0-9_-]{24,128}) (一般|当番担当|管理者|開発者)$/.exec(text||'');
- const pinStart=/^権限切替 (メンバー|当番担当|管理者|開発者)$/.exec(text||''),digits=pinFormat(text)?text:null,pinEnabled=developerPinEnabled(env),recovery=/^パスフレーズ復旧 ([a-f0-9]{32}) ([0-9]{8})$/.exec(text||'');
+ const pinStart=/^権限切替 (メンバー|当番担当|管理者|開発者)$/.exec(text||''),masterMode=developerMasterEnabled(env),digits=(pinFormat(text)||(masterMode&&masterFormat(text)))?text:null,pinEnabled=developerPinEnabled(env),recovery=/^パスフレーズ復旧 ([a-f0-9]{32}) ([0-9]{8})$/.exec(text||'');
  if(!confirm&&!start&&!(pinEnabled&&(pinStart||digits||recovery)))return null;
  const db=env.APP_NATIVE_BFF_DB,key=env.APP_NATIVE_AUDIT_HMAC_KEY,sub=e.source.userId,at=Math.floor(now.getTime()/1000);
  const a=await account(db,sub,pinEnabled);if(!a||a.phrase_hash===null)return pinEnabled&&pinStart?pinReply('権限切替を利用できません。'):null;
- if(pinEnabled){const p=await pinState(db,a.member_id);if(p){if(recovery)return recoverPin(db,key,a,sub,p,e,now,recovery[1],recovery[2]);if(pinStart||digits)return pinCommand(db,key,a,sub,p,e,now,pinStart,digits);return null;}if(pinStart)return pinReply('開発者メニューでパスフレーズを設定してください。');if(digits||recovery)return null;}
+ if(pinEnabled){const p=await pinState(db,a.member_id);if(masterMode&&recovery)return null;if(p){const k=masterMode?await masterState(db,a.member_id):null;if(k&&(k.pin_version!==p.pin_version||p.recovery_hash!==null))return pinReply(noChange);if(recovery)return recoverPin(db,key,a,sub,p,e,now,recovery[1],recovery[2]);if(pinStart||digits)return pinCommand(db,key,a,sub,p,e,now,pinStart,digits,masterMode,k);return null;}if(pinStart)return pinReply('開発者メニューでパスフレーズを設定してください。');if(digits||recovery||masterMode)return null;}
  const event=await hash(key,'event',e.webhookEventId);
  if(start){
   if(!equal(await developerPhraseHash(key,start[1]),a.phrase_hash))return null;
