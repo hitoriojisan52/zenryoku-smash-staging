@@ -37,13 +37,20 @@ const snapshotSql=([table,fields,order])=>{const cols=fields.split(' ');return "
 const rosterSql="SELECT a.participant_id AS participationId,COALESCE(NULLIF(m.display_name,''),a.display_name) AS name,COALESCE(NULLIF(m.name_kana,''),a.name_kana) AS nameKana,a.category,a.attending,a.remark AS memo,a.version FROM attendances a LEFT JOIN members m ON m.member_id=a.participant_id AND a.category<>'visitor' AND m.active=1 WHERE a.practice_id=? ORDER BY a.participant_id";
 const rosterSnap="SELECT json_group_array(json_array(participationId,name,nameKana,category,attending,memo,version)) AS payload FROM ("+rosterSql+")";
 function decodeRoster(raw){let a;try{a=JSON.parse(raw);}catch{fail('unavailable');}if(!Array.isArray(a)||a.length>100||a.some(x=>!personOk(x[0])||typeof x[1]!=='string'||typeof x[2]!=='string'||!['member','student','visitor','duty','shuttle'].includes(x[3])||![0,1].includes(x[4])||typeof x[5]!=='string'||!Number.isSafeInteger(x[6])))fail('conflict');return a.map(x=>({participationId:x[0],name:x[1],nameKana:x[2],category:x[3],attending:x[4]===1,memo:x[5]}));}
+// The persisted revision already contains the creation roster. Keep it separate
+// from live attendance, and reject malformed/duplicate snapshots before use.
+function fixedPeople(state){
+ const a=state?.people;
+ if(!Array.isArray(a)||a.length>100||new Set(a.map(x=>x?.participationId)).size!==a.length||a.some(x=>!x||!personOk(x.participationId)||typeof x.name!=='string'||typeof x.nameKana!=='string'||!['member','student','visitor','duty','shuttle'].includes(x.category)||typeof x.attending!=='boolean'||typeof x.memo!=='string'))fail('conflict');
+ return a;
+}
 async function revision(rows,ref,id){
  if(!ref)return null;
  if(!rows.length||rows.length>48||rows.some((x,i)=>x.practice_id!==id||x.revision_id!==ref.active_revision_id||x.stage!=='ready'||x.chunk_index!==i+1||x.chunk_total!==rows.length||x.sha256!==rows[0].sha256||x.operation_id!==rows[0].operation_id))fail('conflict');
  const raw=rows.map(x=>x.state_json_chunk).join('');if(bytes(raw)>MAX||await sha(raw)!==rows[0].sha256)fail('conflict');
  let s;try{s=JSON.parse(raw);}catch{fail('conflict');}
  if(s?.practiceId!==id||s.sessionVersion!==ref.session_version||s.settingsVersion!==ref.settings_version||!ver(s.sessionVersion)||!ver(s.settingsVersion)||!Array.isArray(s.rounds)||!s.settings||!s.appliedOperations)fail('conflict');
- return s;
+ fixedPeople(s);return s;
 }
 async function readState(db,sub,m,id,write=false,all=false){
  const use=all?specs:specs.slice(0,2),res=await batch(db,[auth(db,sub,m,write||m.can_manage===1),...use.map(x=>q(db,snapshotSql(x),id)),q(db,rosterSnap,id),q(db,"SELECT COUNT(*) AS n FROM match_delete_archive_chunks WHERE practice_id=? AND status<>'completed'",id),...(all?[]:[q(db,"SELECT c.* FROM match_revision_chunks c JOIN match_sessions s ON s.practice_id=c.practice_id AND s.active_revision_id=c.revision_id WHERE s.practice_id=? ORDER BY c.chunk_index",id)])]);
@@ -54,7 +61,7 @@ async function readState(db,sub,m,id,write=false,all=false){
  if(rows.match_sessions.length>1)fail('conflict');const ref=rows.match_sessions[0]||null;
  const chunks=all?rows.match_revision_chunks.filter(x=>x.revision_id===ref?.active_revision_id):res[use.length+3];
  if(!ref&&all&&(rows.match_revision_chunks.length||rows.match_operation_audit.length))fail('conflict');
- const state=await revision(chunks,ref,id);return {p,ref,state,rows,raw,chunks,rosterRaw:r,people:decodeRoster(r)};
+ const state=await revision(chunks,ref,id);return {p,ref,state,rows,raw,chunks,rosterRaw:r,people:state?fixedPeople(state):decodeRoster(r)};
 }
 function view(id,m,old){
  const numbered=Core.numbered(old.people),map=Object.fromEntries(numbered.map(p=>[p.participationId,{number:p.number,name:p.displayName}]));
@@ -97,7 +104,7 @@ export async function changeMatch({db,verifiedLineSubject:sub,body:b,auditHmacKe
  const old=await readState(db,sub,m,id,true,mode==='delete'||mode==='create');
  if(mode==='create'?!!old.state:!old.state)fail('conflict');
  if(mode!=='create'&&(old.ref.session_version!==b.expectedSessionVersion||old.ref.settings_version!==b.expectedSettingsVersion))fail('conflict');
- const stmts=[auth(db,sub,m,true),guard(db,"NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=?) AND NOT EXISTS(SELECT 1 FROM match_operation_audit WHERE operation_id=?) AND NOT EXISTS(SELECT 1 FROM match_delete_archive_chunks WHERE operation_id=? OR (practice_id=? AND status<>'completed'))",b.operationId,b.operationId,b.operationId,id),guard(db,"("+rosterSnap.replace(" AS payload","")+")=?",id,old.rosterRaw)];
+ const stmts=[auth(db,sub,m,true),guard(db,"NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=?) AND NOT EXISTS(SELECT 1 FROM match_operation_audit WHERE operation_id=?) AND NOT EXISTS(SELECT 1 FROM match_delete_archive_chunks WHERE operation_id=? OR (practice_id=? AND status<>'completed'))",b.operationId,b.operationId,b.operationId,id),...(mode==='create'?[guard(db,"("+rosterSnap.replace(" AS payload","")+")=?",id,old.rosterRaw)]:[])];
  for(const [name,raw] of Object.entries(old.raw))stmts.push(guard(db,"("+snapshotSql(specs.find(x=>x[0]===name)).replace(" AS payload","")+")=?",id,raw));
  if(mode==='change'){const spec=specs[2],raw=JSON.stringify(old.chunks.map(x=>Object.fromEntries(spec[1].split(' ').map(k=>[k,x[k]]))));stmts.push(guard(db,'('+snapshotSql(spec).replace(' AS payload','').replace('WHERE practice_id=?','WHERE practice_id=? AND revision_id=?')+')=?',id,old.ref.active_revision_id,raw));}
  const add=(s,...v)=>stmts.push(q(db,s,...v)),one=()=>stmts.push(guard(db,'changes()=1'));
@@ -112,7 +119,7 @@ export async function changeMatch({db,verifiedLineSubject:sub,body:b,auditHmacKe
   add("UPDATE guest_links SET revoked_at_raw=? WHERE practice_id=? AND (revoked_at_raw IS NULL OR revoked_at_raw='')",at,id);stmts.push(guard(db,'changes()=?',old.rows.guest_links.filter(x=>!x.revoked_at_raw).length));
   state=null;
  }else{
-  try{state=mode==='create'?Core.create({practiceId:id,people:old.people,enabledCourts:b.enabledCourts,lookaheadCount:b.lookaheadCount,excludedIds:b.excludedIds,fixedGroups:b.fixedGroups,seed:17,candidateCount:120}):Core.action({...old.state,people:old.people},action,Object.fromEntries(Object.entries(b).filter(([k])=>!['practiceId','action'].includes(k))));}
+  try{state=mode==='create'?Core.create({practiceId:id,people:old.people,enabledCourts:b.enabledCourts,lookaheadCount:b.lookaheadCount,excludedIds:b.excludedIds,fixedGroups:b.fixedGroups,seed:17,candidateCount:120}):Core.action(old.state,action,Object.fromEntries(Object.entries(b).filter(([k])=>!['practiceId','action'].includes(k))));}
   catch(e){if(e?.code)fail('conflict');throw e;}
   if(mode==='create'){
    const g=await generation(db,id);stmts.push(generationFence(db,id,g));state.sessionVersion=g.sv+1;state.settingsVersion=g.tv+1;state.appliedOperations[b.operationId]=hash;
@@ -209,7 +216,7 @@ export async function readMatchGuest({db,body:b,now}={}){
   q(db,'SELECT c.* FROM match_revision_chunks c JOIN match_sessions s ON s.practice_id=c.practice_id AND s.active_revision_id=c.revision_id WHERE s.practice_id=? ORDER BY c.chunk_index',id)]);
  if(pr.length!==1||refs.length>1||!roster[0]||(!refs.length&&chunks.length))fail('conflict');
  const state=await revision(chunks,refs[0]||null,id);
- const names=new Map(Core.numbered(decodeRoster(roster[0].payload)).map(p=>[p.participationId,p.number+' '+p.displayName]));
+ const names=new Map(Core.numbered(state?fixedPeople(state):[]).map(p=>[p.participationId,p.number+' '+p.displayName]));
  const team=ids=>ids.map(x=>names.get(x)||'参加者');
  return done({practice:{date:pr[0].practice_date,place:pr[0].place},expiresAt:link.expires_at_raw,
   state:state?state.sessionState:'not_created',currentRound:state?state.currentRound:0,

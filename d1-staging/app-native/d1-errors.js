@@ -2,6 +2,7 @@
 (function(w){
  'use strict';
  const categories=Object.freeze({
+  MATCH_COURTS_REQUIRED:['COURTS','コート選択エラー','使用するコートを1つ以上選択してください。'],
   invalid_input:['INPUT','入力内容エラー','入力内容を確認してください。'],
   unauthorized:['AUTH','LINE本人認証エラー','LINEから開き直してください。'],
   LINE_TOKEN_INVALID:['AUTH','LINE本人認証エラー','LINEから開き直してください。'],

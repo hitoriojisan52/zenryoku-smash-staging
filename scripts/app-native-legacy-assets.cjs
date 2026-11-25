@@ -131,6 +131,10 @@ const releaseUiEdits=[
   [
     "notice.textContent=S.actor.receiptAvailable?'D1移行中：集金・会計・対戦表・領収書'+(S.actor.guestShareAvailable?'・閲覧QR':'')+'が利用できます。':S.actor.guestShareAvailable?'D1移行中：集金・会計・対戦表・閲覧QRが利用できます。領収書は未接続です。':'D1移行中：集金・会計・対戦表が利用できます。領収書・閲覧QRは未接続です。';",
     "notice.textContent=S.actor.receiptAvailable&&S.actor.guestShareAvailable?'':S.actor.receiptAvailable?'閲覧QRは利用できません。':S.actor.guestShareAvailable?'領収書は利用できません。':'領収書・閲覧QRは利用できません。';notice.hidden=!notice.textContent;"
+  ],
+  [
+    "PM.matchLocked?'対戦表がある日程は修正・削除できません':",
+    "PM.matchLocked?'対戦表の保存状況を確認できないため修正・削除できません':"
   ]
 ];
 function legacyAssets(root){
@@ -290,6 +294,13 @@ function legacyAssets(root){
  // Match main-action labels are dynamically assigned, unlike most buttons.
  for(const [from,to] of [['📋 対戦表作成','対戦表作成'],['🏸 試合開始','試合開始'],['⏭️ 次の試合へ','次の試合へ']])
   replaceAsset('match.js',"main.textContent='"+from+"'","main.textContent='"+to+"'");
+ replaceAsset('match.js',"rounds.forEach((r,i)=>body.append(renderRound(r,i===0)))","rounds.forEach(r=>body.append(renderRound(r,r.state==='running')))");
+ replaceAsset('match.js',"if(!d.enabledCourts.length||d.enabledCourts.length>4", "if(!d.enabledCourts.length)throw Object.assign(Error('使用するコートを1つ以上選択してください。'),{code:'MATCH_COURTS_REQUIRED'});\n if(d.enabledCourts.length>4");
+ replaceAsset('match.js',"if(safeState()){await change('courts',{enabledCourts});","if(!enabledCourts.length)throw Object.assign(Error('使用するコートを1つ以上選択してください。'),{code:'MATCH_COURTS_REQUIRED'});if(safeState()){await change('courts',{enabledCourts});");
+ replaceAsset('match.js',"const finished=s?.sessionState==='finished',cfg=settings(),main=$('mainMatchAction');","const finished=s?.sessionState==='finished',cfg=settings(),main=$('mainMatchAction');\n const available=(v.participants||[]).filter(p=>!cfg.excludedIds.includes(p.participationId)).length,maxCourts=Math.min(4,Math.floor(available/4));\n if(!s&&cfg.enabledCourts.some(n=>n>maxCourts)){cfg.enabledCourts=cfg.enabledCourts.filter(n=>n<=maxCourts);if(!cfg.enabledCourts.length&&maxCourts>0)cfg.enabledCourts=Array.from({length:maxCourts},(_,i)=>i+1);const warning=$('matchCourtWarning');warning.textContent='参加可能人数に合わせて使用コート数を変更しました。';warning.hidden=false;clearTimeout(S.courtWarningTimer);S.courtWarningTimer=setTimeout(()=>warning.hidden=true,4000);}");
+ replaceAsset('match.js',"main.disabled=(v.participants||[]).length<4;","main.disabled=maxCourts<1||!cfg.enabledCourts.length;");
+ replaceAsset('match.js',"box.checked=cfg.enabledCourts.includes(n);box.disabled=finished;","box.checked=n<=maxCourts&&cfg.enabledCourts.includes(n);box.disabled=finished||n>maxCourts;");
+ replaceAsset('match.html','<p id="matchInlineError"','<p id="matchCourtWarning" class="stage-system-message stage-system-message--warning" role="status" aria-live="polite" hidden></p><p id="matchInlineError"');
  // Dynamic screen-level close buttons in dialog-close.js already use ✕.
  // Dynamic refresh labels (member/guest) already use 🔄 outside loading.
  assets['d1-ui-interaction.js']=fs.readFileSync(path.join(root,'d1-staging/app-native/d1-ui-interaction.js'),'utf8');
