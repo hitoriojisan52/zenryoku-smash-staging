@@ -158,18 +158,18 @@ function legacyAssets(root){
   modal:'info',categoryDialog:'edit',reimbursementDialog:'edit',manageDialog:'screen',stageRegistrationDialog:'screen',stageRolePreviewDialog:'screen',stageRolePreviewConfirmDialog:'confirm',memberAccessDialog:'screen',cashDialog:'screen',cashResetDialog:'danger',cashSaveDialog:'confirm',visitorDialog:'screen',visitorConfirmDialog:'confirm',visitorAdminDialog:'screen',visitorDecisionDialog:'confirm',visitorMineEditDialog:'edit',visitorMineDeleteDialog:'danger',attendanceDialog:'edit',participantDialog:'screen',participantEditDialog:'edit',participantDeleteDialog:'danger',scheduleDialog:'screen',scheduleEditDialog:'edit',scheduleActionDialog:'confirm',ledgerDialog:'screen',ledgerEditDialog:'edit',confirmActionDialog:'confirm',accessConfirmV2:'confirm',memberAccessEditV1656:'edit',receiptPreviewDialog:'screen',stageBusyDialog:'busy',stageErrorDialog:'error',d1ArchiveDialog:'screen',d1ReceiptReviewDialog:'screen',d1MatchArchiveDialog:'screen',d1MatchRestoreConfirm:'confirm',registrationConfirm:'confirm',registrationError:'error',guestErrorDialog:'error'
  };
  for(const name of ['live.html','registration.html','match.html','guest.html','attendance.html']){
-  assets[name]=assets[name].replace(/<dialog\\b[^>]*>/g,tag=>{
-   const id=/\\bid="([^"]+)"/.exec(tag)?.[1];if(!Object.hasOwn(types,id))throw Error('unclassified native dialog: '+id);
+  assets[name]=assets[name].replace(/<dialog\b[^>]*>/g,tag=>{
+   const id=/\bid="([^"]+)"/.exec(tag)?.[1];if(!Object.hasOwn(types,id))throw Error('unclassified native dialog: '+id);
    return tag.slice(0,-1)+' data-popup-kind="'+types[id]+'">';
   });
   // Popup body is ordinary prose, while original screen banners keep their error styling.
   assets[name]=assets[name].replace(/(<p id="(?:stageErrorMessage|registrationErrorMessage|guestErrorText)") class="stage-system-message stage-system-message--error"/g,'$1');
  }
  const paint=(name,id,kind)=>{
-  const rx=new RegExp('<button\\\\b[^>]*\\\\bid="'+id+'"[^>]*>','g');
+  const rx=new RegExp('<button\\b[^>]*\\bid="'+id+'"[^>]*>','g');
   const hits=[...assets[name].matchAll(rx)];if(hits.length!==1)throw Error('native button contract changed: '+id);
-  const tag=hits[0][0],cls=/\\bclass="([^"]*)"/.exec(tag);
-  const keep=(cls?.[1]||'').split(/\\s+/).filter(x=>x&&!['btn-blue','btn-green','btn-outline','btn-gray','btn-danger'].includes(x));
+  const tag=hits[0][0],cls=/\bclass="([^"]*)"/.exec(tag);
+  const keep=(cls?.[1]||'').split(/\s+/).filter(x=>x&&!['btn-blue','btn-green','btn-outline','btn-gray','btn-danger'].includes(x));
   const v='class="'+[...keep,kind].join(' ')+'"';
   assets[name]=assets[name].replace(tag,cls?tag.replace(cls[0],v):tag.slice(0,-1)+' '+v+'>');
  };
