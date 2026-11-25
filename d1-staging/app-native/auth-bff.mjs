@@ -11,7 +11,7 @@ import {readCollection,setPayment,setCategory,setAdjustment,setExpense,readCash,
 import {readAppNativeScheduleList} from './schedule-read.mjs';
 import {readAppNativeScheduleInquiry} from './schedule-inquiry.mjs';
 import {readAppNativeMemberManagement} from './member-read.mjs';
-import {developerEnabled,developerAuthorized,developerFence,developerEnrollmentPending,enrollDeveloper} from './developer-authority.mjs';
+import {developerEnabled,developerAuthorized,developerFence,developerEnrollmentPending,enrollDeveloper,developerPinEnabled,rotateDeveloperPin} from './developer-authority.mjs';
 import {readMemberStatus,applyMember,memberChange,lookupMemberChange} from './member-write.mjs';
 import {readAttendanceMine,submitAttendance,lookupAttendance,readParticipantList,changeParticipant,lookupParticipantChange,readVisitorPractices,readVisitorMine,readVisitorAdmin,requestVisitor,decideVisitor,modifyVisitor,lookupVisitorChange} from './participation.mjs';
 import {addAppNativeSchedule,lookupAppNativeScheduleAdd} from './schedule-add.mjs';
@@ -394,12 +394,21 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchIm
    const bound=!c.membersEnabled||s.memberBinding===m?.member_id;
    const developerAvailable=c.developerEnabled&&bound&&m?.active===1&&m?.is_admin===1&&await developerAuthorized(c.db,s.sub,s.memberBinding);
    const developerEnrollmentAvailable=c.developerEnabled&&bound&&s.source==='liff'&&m?.active===1&&m?.is_admin===1&&await developerEnrollmentPending(c.db,s.sub,s.memberBinding);
-   return json(200,{ok:true,data:{...(c.developerEnabled?{developerFeaturesEnabled:true,developerAvailable:!!developerAvailable,developerEnrollmentAvailable:!!developerEnrollmentAvailable}:{}),authenticated:true,active:bound&&m?.active===1,admin:bound&&m?.active===1&&m?.is_admin===1,csrfToken:s.csrf,expiresAt:s.expiresAt,...(c.membersEnabled?{memberManagementAvailable:bound&&m?.active===1&&m?.is_admin===1}:{}),
+   return json(200,{ok:true,data:{...(c.developerEnabled?{developerFeaturesEnabled:true,developerAvailable:!!developerAvailable,developerEnrollmentAvailable:!!developerEnrollmentAvailable,developerPinAvailable:developerPinEnabled(env)&&!!developerAvailable}:{}),authenticated:true,active:bound&&m?.active===1,admin:bound&&m?.active===1&&m?.is_admin===1,csrfToken:s.csrf,expiresAt:s.expiresAt,...(c.membersEnabled?{memberManagementAvailable:bound&&m?.active===1&&m?.is_admin===1}:{}),
     ...(c.collectionEnabled&&bound&&m?.active===1&&(m.is_admin===1||m.duty===1)?{collectionAvailable:true,ledgerAvailable:c.ledgerEnabled,receiptAvailable:c.receiptEnabled}:{}),
     ...(c.participationEnabled&&bound&&m?.active===1?{participationAvailable:true,matchAvailable:c.matchEnabled,guestShareAvailable:c.guestShareEnabled,memberId:m.member_id,role:m.is_admin===1?'admin':m.duty===1?'duty':'member'}:{}),
     ...(env.ZS_APP_STAGE_SCHEDULE_UI==='true'&&env.APP_NATIVE_BUSINESS_ENABLED==='true'?{scheduleAvailable:bound&&m?.active===1&&m?.is_admin===1,scheduleDeleteAvailable:bound&&env.APP_NATIVE_SCHEDULE_DELETE_ENABLED==='true'&&m?.active===1&&m?.is_admin===1}:{}),
     ...(env.ZS_APP_STAGE_AUTH_ONLY==='true'&&m==null?{bootstrapFingerprint:await digest(s.sub)}:{}),
     ...(env.ZS_APP_STAGE_SETUP_ONLY==='true'&&env.ZS_APP_STAGE_AUTOMATED_PROVISION!=='true'&&setupEnabled(env)?{setupAvailable:(m?.active===1&&m?.is_admin===1)||(m==null&&eq(await digest(s.sub),env.PHASE39_BOOTSTRAP_SUB_SHA256))}:{})}});
+  }
+  if(path===P+'developer/pin-change'){
+   if(!developerPinEnabled(env)||env.APP_NATIVE_BUSINESS_ENABLED!=='true')deny(404,'not_found');
+   if(req.method!=='POST')deny(405,'method_not_allowed');requireApi(req,c,true);
+   const s=await session(req,c,clock,true),body=await readBody(req,256);
+   if(!await developerAuthorized(c.db,s.sub,s.memberBinding))deny(403,'forbidden');
+   const v=await rotateDeveloperPin({db:sessionBoundDb(c,s,clock,false,true),session:s,body,now:clock(),key:c.auditKey});
+   try{await session(req,c,clock,true);if(!await developerAuthorized(c.db,s.sub,s.memberBinding))deny(503,'result_unknown');}catch{deny(503,'result_unknown');}
+   return json(200,{ok:true,data:v});
   }
   if(path===P+'developer/enroll'){
    if(!c.developerEnabled||env.APP_NATIVE_BUSINESS_ENABLED!=='true')deny(404,'not_found');
