@@ -1,7 +1,8 @@
 /** LINE Messaging API read-only B/C replies. Disabled until the dedicated bot
  * is attested to be in the same provider as the existing validation LIFF.
  * Separate Messaging API credentials; no browser token or caller role accepted.
- * No push/broadcast, no business writes, no logs of events, identities or text.
+ * B/C replies and committed visitor notices only; no broadcast or business writes.
+ * No logs of events, identities or text.
  */
 import {readAppNativeScheduleInquiry} from './schedule-inquiry.mjs';
 import {appNativeNowJst} from './schedule-add.mjs';
