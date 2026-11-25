@@ -94,8 +94,12 @@ const formValidationUiEdits=[
     "if(request.memo.length>200||/[\\u0000-\\u001f]/.test(request.memo))\n   throw Object.assign(new Error('備考を確認してください'),{formField:'attendanceMemo'});"
   ],
   [
-    "throw new Error('ビジターへの変更はできません。ビジター申請を使用してください');",
-    "throw Object.assign(new Error('ビジターへの変更はできません。ビジター申請を使用してください'),{formField:'participantCategory'});"
+    "if((category==='visitor')!==isVisitor)\n  throw new Error('ビジターへの変更はできません。ビジター申請を使用してください');",
+    "if((category==='visitor')!==isVisitor)\n  throw Object.assign(new Error('ビジターへの変更はできません。ビジター申請を使用してください'),{formField:'participantCategory'});"
+  ],
+  [
+    "if((category==='visitor')!==(p.category==='visitor'))\n    throw new Error('ビジターへの変更はできません。ビジター申請を使用してください');",
+    "if((category==='visitor')!==(p.category==='visitor'))\n    throw Object.assign(new Error('ビジターへの変更はできません。ビジター申請を使用してください'),{formField:'categorySelect'});"
   ],
   [
     "if(!name||name.length>60||nameKana.length>100||!PM_CATEGORIES[category]||\n    memo.length>200||/^[=+@]/.test(name)||/^[=+@]/.test(nameKana))\n  throw new Error('お名前・区分・備考を確認してください');",
