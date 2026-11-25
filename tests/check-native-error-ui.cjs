@@ -10,9 +10,30 @@ assert.equal(d({code:'D1_OPERATION_UNKNOWN',status:503,apiPath:'/api/ledger/chan
 assert.match(d({code:'D1_OPERATION_UNKNOWN'}).message,/再送せず/);
 assert.equal(d({status:403,code:'forbidden_csrf',apiPath:'/api/member/apply'}).code,'ZS-MEM-SESSION');
 assert.doesNotMatch(JSON.stringify(d({code:'secret-token',detail:'private SQL',message:'private raw value',apiPath:'/api/secret-token'})),/secret-token|private SQL|private raw/);
-assert.match(assets['stage-ui.css'],/#stageErrorDialog.*#registrationError.*match-modal-is-error.*border:2px solid #c62828/);
-for(const name of ['stage-ui.js','match-confirm.js','registration.js','d1-attendance.js'])assert.match(assets[name],/SMD1Errors/);
-assert.match(assets['match-confirm.js'],/ZS-MATCH-LINEUP/);
+assert.match(assets['stage-ui.css'],/data-popup-kind="error".*border:2px solid #c62828/);
+assert.match(assets['stage-ui.css'],/data-popup-kind="confirm".*border:2px solid #1976d2/);
+assert.match(assets['stage-ui.css'],/data-popup-kind="danger".*data-popup-kind="warning".*border:2px solid #d69e00/);
+assert.equal(d({code:'invalid_input',detail:'LEDGER_DATE_FUTURE',apiPath:'/api/ledger/change',apiAction:'add'}).title,'収支日付エラー（未来日）');
+assert.doesNotMatch(d({code:'D1_OPERATION_UNKNOWN'}).title,/ZS-/);
+assert.match(assets['stage-ui.js'],/inlineError\(item.message\)/);
+assert.match(assets['match-confirm.js'],/inline.textContent = details.message/);
+assert.match(assets['registration.js'],/setStatus\('error',message\)/);
+for(const name of ['live.html','registration.html','guest.html','match.html','attendance.html']){
+ for(const x of assets[name].matchAll(/<dialog\b[^>]*>/g))assert.match(x[0],/data-popup-kind="(?:screen|edit|confirm|danger|warning|error|busy|info)"/,name);
+ for(const x of assets[name].matchAll(/<p id="(?:stageErrorMessage|registrationErrorMessage|guestErrorText)"[^>]*>/g))assert.doesNotMatch(x[0],/stage-system-message/,name);
+}
+const button=(page,id)=>[...assets[page].matchAll(/<button\b[^>]*>/g)].find(m=>m[0].includes('id="'+id+'"'))?.[0]||'';
+for(const id of ['receiptBtn','visitorDecisionConfirm','d1MatchRestoreExecute'])assert.match(button('live.html',id),/btn-green/);
+assert.match(button('live.html','cashReset'),/btn-danger/);
+assert.match(button('registration.html','registrationSubmit'),/btn-green/);
+assert.match(button('registration.html','registrationRefresh'),/btn-blue/);
+assert.match(button('attendance.html','attendanceReload'),/btn-blue/);
+assert.match(assets['live.js'],/btn-outline';button.textContent='確定解除'/);
+assert.match(assets['live.js'],/setAttribute\('data-popup-kind',act==='delete'\?'danger':'confirm'\)/);
+assert.match(assets['visitor-approval.js'],/setAttribute\('data-popup-kind',action==='reject'\?'danger':'confirm'\)/);
+assert.match(assets['match-confirm.js'],/isError\?'error':danger\?'danger':'confirm'/);
+for(const name of ['stage-ui.js','match-confirm.js','registration.js','d1-attendance.js','guest.js'])assert.match(assets[name],/SMD1Errors/);
+assert.match(assets['match-confirm.js'],/対戦表：試合開始条件エラー/);assert.doesNotMatch(assets['match-confirm.js'],/ZS-MATCH-LINEUP/);
 assert.match(assets['registration.js'],/registrationErrorTitle.*textContent=detail.title/);
-for(const name of ['stage-ui.js','match-confirm.js','registration.js','d1-attendance.js'])new vm.Script(assets[name],{filename:name});
+for(const name of ['stage-ui.js','match-confirm.js','registration.js','d1-attendance.js','guest.js'])new vm.Script(assets[name],{filename:name});
 console.log('Native shared error taxonomy, red modal borders, fixed safe reason codes and unknown-write protection PASS');

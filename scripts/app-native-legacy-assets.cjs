@@ -60,12 +60,37 @@ function legacyAssets(root){
  // Native-only shared taxonomy. Keep legacy GAS/Pages files unchanged.
  for(const name of ['stage-ui.js','match-confirm.js','registration.js'])assets[name]=errorCatalog+'\n'+assets[name];
  replaceAsset('stage-ui.js',' function errorDetails(e){',' function errorDetails(e){return w.SMD1Errors.details(e); }\n function legacyErrorDetails(e){');
- replaceAsset('stage-ui.js','  inlineError(item.message);','  inlineError(item.title+"\\n"+item.message);');
+ // Inline error intentionally uses the message alone.
  replaceAsset('match-confirm.js',"    if (code === 'OPERATION_UNKNOWN'","    return global.SMD1Errors.details(error,'MATCH');\n  }\n  function legacyErrorDetails(error) {\n    const original=String(error?.message||''),code=error?.code;\n    if (code === 'OPERATION_UNKNOWN'");
- replaceAsset('match-confirm.js',"title: '【試合を開始できません】',","title: '対戦表：試合開始条件エラー [ZS-MATCH-LINEUP]',");
- replaceAsset('match-confirm.js','if (inline) {inline.textContent = details.message;inline.hidden = false;}','if (inline) {inline.textContent = details.title+"\\n"+details.message;inline.hidden = false;}');
- replaceAsset('registration.js'," const message=safeError(e);setStatus('error',message);"," const detail=window.SMD1Errors.details(e,'REGISTRATION'),message=detail.message;setStatus('error',detail.title+'\\n'+message);\n $('registrationErrorTitle').textContent=detail.title;");
- assets['stage-ui.css']+='\n.stage-ui #stageErrorDialog,.stage-ui #registrationError,.stage-ui .match-modal-is-error .match-modal-box{border:2px solid #c62828!important;box-shadow:0 5px 25px #0003;box-sizing:border-box}.stage-ui #stageErrorTitle,.stage-ui #registrationErrorTitle,.stage-ui .match-modal-is-error #matchConfirmTitle{color:#a32020;overflow-wrap:anywhere;white-space:normal}.stage-ui .match-modal-is-error #matchConfirmMessage{color:#a32020;white-space:pre-line}';
+ replaceAsset('match-confirm.js',"title: '【試合を開始できません】',","title: '対戦表：試合開始条件エラー',");
+ // Match inline error intentionally retains message alone.
+ replaceAsset('registration.js'," const message=safeError(e);setStatus('error',message);"," const detail=window.SMD1Errors.details(e,'REGISTRATION'),message=detail.message;setStatus('error',message);\n $('registrationErrorTitle').textContent=detail.title;");
+ // All native popups share explicit semantic types. No color inferred from text.
+ assets['stage-ui.css']+=`
+.stage-ui [data-popup-kind]{box-sizing:border-box}
+.stage-ui dialog[data-popup-kind="screen"],.stage-ui dialog[data-popup-kind="edit"],.stage-ui dialog[data-popup-kind="info"]{border:1px solid #bfc5cc}
+.stage-ui dialog[data-popup-kind="confirm"],.stage-ui #matchConfirmOverlay[data-popup-kind="confirm"] .match-modal-box{border:2px solid #1976d2!important}
+.stage-ui dialog[data-popup-kind="danger"],.stage-ui dialog[data-popup-kind="warning"],.stage-ui #matchConfirmOverlay[data-popup-kind="danger"] .match-modal-box{border:2px solid #d69e00!important}
+.stage-ui dialog[data-popup-kind="error"],.stage-ui #matchConfirmOverlay[data-popup-kind="error"] .match-modal-box{border:2px solid #c62828!important}
+.stage-ui #stageErrorTitle,.stage-ui #registrationErrorTitle,.stage-ui #guestErrorTitle,.stage-ui .match-modal-is-error #matchConfirmTitle{color:#a32020;overflow-wrap:anywhere;white-space:normal}
+.stage-ui #stageErrorMessage,.stage-ui #registrationErrorMessage,.stage-ui #guestErrorText,.stage-ui #accessConfirmV2[data-popup-kind="error"] #accessConfirmMessageV2,.stage-ui .match-modal-is-error #matchConfirmMessage{background:transparent;border:0;padding:0;color:var(--ui-text,#263746);font-weight:400;white-space:pre-line;overflow-wrap:anywhere}
+.stage-ui #matchConfirmOverlay[data-popup-kind="confirm"] #matchConfirmOk{background:#2e7d32;color:#fff}
+.stage-ui #matchConfirmOverlay[data-popup-kind="danger"] #matchConfirmOk{background:#c62828;color:#fff}
+.stage-ui #matchConfirmOverlay[data-popup-kind="error"] #matchConfirmOk{background:#eef2f7;color:#334e65;border:1px solid #cfd8df}
+.stage-ui.registration-page #registrationSubmit,.stage-ui.registration-page #registrationConfirmSubmit{background:#2e7d32;color:#fff;border-color:#2e7d32}
+.stage-ui.registration-page #registrationRefresh,.stage-ui.registration-page #attendanceReload,.stage-ui.registration-page #attendanceAuth{background:#1976d2;color:#fff;border-color:#1976d2}
+.stage-ui #accessConfirmV2[data-popup-kind="error"] #accessConfirmTitleV2{color:#a32020}
+`;
+ replaceAsset('match-confirm.js',"    root().classList.toggle('match-modal-is-error', isError);","    root().classList.toggle('match-modal-is-error', isError);\n    root().setAttribute('data-popup-kind',isError?'error':danger?'danger':'confirm');");
+ replaceAsset('match-confirm.js',"confirmLabel: '確認した', isError: true","confirmLabel: '閉じる', isError: true");
+ replaceAsset('live-access-v2.js',"   okay.className=error?'btn-blue':d.danger?'access-danger-v2':'btn-green';","   okay.className=error?'btn-outline':d.danger?'access-danger-v2':'btn-green';\n   confirmDialog.setAttribute('data-popup-kind',error?'error':d.danger?'danger':'confirm');");
+ replaceAsset('visitor-approval.js',"  $('visitorDecisionConfirm').className=action==='reject'?'btn-danger':'btn-green';","  $('visitorDecisionConfirm').className=action==='reject'?'btn-danger':'btn-green';\n  $('visitorDecisionDialog').setAttribute('data-popup-kind',action==='reject'?'danger':'confirm');");
+ // Restore an existing confirmed action is a secondary operation (gray button);
+ // danger confirmations are yellow while execution of deletion stays red.
+ replaceAsset('live.js',"     button.className='btn-green';button.textContent='確定解除';","     button.className='btn-outline';button.textContent='確定解除';");
+ replaceAsset('live.js'," $('doConfirmAction').className=act==='delete'?'btn-danger':'btn-green';"," $('doConfirmAction').className=act==='delete'?'btn-danger':act==='unlock'?'btn-outline':'btn-green';\n $('confirmActionDialog').setAttribute('data-popup-kind',act==='delete'?'danger':'confirm');");
+ replaceAsset('live.js'," $('scheduleActionSubmit').className=action==='delete'?'btn-danger':'btn-green';"," $('scheduleActionSubmit').className=action==='delete'?'btn-danger':'btn-green';\n $('scheduleActionDialog').setAttribute('data-popup-kind',action==='delete'?'danger':'confirm');");
+
  let html=fs.readFileSync(path.join(root,'live.html'),'utf8');
  const replace=(from,to)=>{if(!html.includes(from))throw Error('legacy UI asset contract changed');html=html.replace(from,to);};
  replace('<script src="runtime-config.js?v=164a"></script>','<script src="d1-live-transport.js"></script>');
@@ -98,7 +123,12 @@ function legacyAssets(root){
  guestJs=guestJs.replace("const API='https://zenryoku-smash-staging-api.hitori-ojisan-52.workers.dev/api/match/guest';","const API='/d1-app/v1/match/guest';")
   .replace("headers:{'Content-Type':'application/json'},body:JSON.stringify({token}),cache:'no-store'","headers:{'Content-Type':'application/json','x-zs-request':'1'},credentials:'omit',body:JSON.stringify({token}),cache:'no-store'");
  if(guest.includes('workers.dev')||guestJs.includes('workers.dev')||!guestJs.includes("'x-zs-request':'1'"))throw Error('guest asset contract changed');
- assets['guest.html']=guest;assets['guest.js']=guestJs;
+ assets['guest.html']=guest;assets['guest.js']=errorCatalog+'\n'+guestJs;
+ replaceAsset('guest.js'," const message=guestErrorText_(e);"," const detail=window.SMD1Errors.details(e,'MATCH'),message=detail.message;\n $('guestErrorTitle').textContent=detail.title;");
+ replaceAsset('guest.js',"if(!resp.ok||!result.ok)throw Error(result.error||'対戦表を取得できません');","if(!resp.ok||!result.ok)throw Object.assign(Error('対戦表を取得できません'),{code:result.error,status:resp.status,apiPath:'/api/match/guest'});");
+ replaceAsset('guest.js',"throw Error('閲覧リンクが無効です。担当者から新しいQRをご案内ください。');","throw Object.assign(Error('閲覧リンクが無効です'),{code:'GUEST_LINK_INVALID',apiPath:'/api/match/guest'});");
+ replaceAsset('guest.js',"$('guestErrorClose').addEventListener('click',()=>$('guestErrorDialog').close());","$('guestErrorClose').addEventListener('click',()=>$('guestErrorDialog').close());\n$('guestErrorDialog').addEventListener('cancel',e=>e.preventDefault());");
+ replaceAsset('registration.js',"$('registrationErrorClose').addEventListener('click',()=>$('registrationError').close());","$('registrationErrorClose').addEventListener('click',()=>$('registrationError').close());\n$('registrationError').addEventListener('cancel',e=>e.preventDefault());");
  html=html.replace('<button id="visitorMemberStart"','<button id="memberMatchStart" type="button" class="btn-outline" disabled>🏸 対戦表</button><button id="visitorMemberStart"');
  // Native-only admin archive review, reusing the standard toolbar and busy/error handling.
  replace('<span class="manage-section-heading" role="heading" aria-level="3">検証用メニュー</span>','<button id="d1ArchiveOpen" type="button" class="btn-outline" hidden disabled>削除履歴の確認</button><span class="manage-section-heading" role="heading" aria-level="3">検証用メニュー</span>');
@@ -122,6 +152,38 @@ function legacyAssets(root){
  assets['native-receipt-preview.js']=fs.readFileSync(path.join(root,'d1-staging/app-native/native-receipt-preview.js'),'utf8');
  assets['stage-ui.css']+='\n.stage-ui #receiptPreviewDialog .receipt-pdf-canvas{width:100%;overflow:auto;max-height:70vh}.stage-ui #receiptPdfCanvas canvas{display:block;max-width:100%;height:auto;margin:8px auto;background:#fff}.stage-ui #receiptPdfPage{align-self:center;white-space:nowrap;font-size:12px}';
  assets['live.html']=html;assets['d1-live-transport.js']=fs.readFileSync(path.join(root,'d1-staging/app-native/d1-live-transport.js'),'utf8');
+ // Every generated dialog is explicitly categorized. Unclassified additions
+ // fail the existing build, rather than silently picking a presentation.
+ const types={
+  modal:'info',categoryDialog:'edit',reimbursementDialog:'edit',manageDialog:'screen',stageRegistrationDialog:'screen',stageRolePreviewDialog:'screen',stageRolePreviewConfirmDialog:'confirm',memberAccessDialog:'screen',cashDialog:'screen',cashResetDialog:'danger',cashSaveDialog:'confirm',visitorDialog:'screen',visitorConfirmDialog:'confirm',visitorAdminDialog:'screen',visitorDecisionDialog:'confirm',visitorMineEditDialog:'edit',visitorMineDeleteDialog:'danger',attendanceDialog:'edit',participantDialog:'screen',participantEditDialog:'edit',participantDeleteDialog:'danger',scheduleDialog:'screen',scheduleEditDialog:'edit',scheduleActionDialog:'confirm',ledgerDialog:'screen',ledgerEditDialog:'edit',confirmActionDialog:'confirm',accessConfirmV2:'confirm',memberAccessEditV1656:'edit',receiptPreviewDialog:'screen',stageBusyDialog:'busy',stageErrorDialog:'error',d1ArchiveDialog:'screen',d1ReceiptReviewDialog:'screen',d1MatchArchiveDialog:'screen',d1MatchRestoreConfirm:'confirm',registrationConfirm:'confirm',registrationError:'error',guestErrorDialog:'error'
+ };
+ for(const name of ['live.html','registration.html','match.html','guest.html','attendance.html']){
+  assets[name]=assets[name].replace(/<dialog\b[^>]*>/g,tag=>{
+   const id=/\bid="([^"]+)"/.exec(tag)?.[1];if(!Object.hasOwn(types,id))throw Error('unclassified native dialog: '+id);
+   return tag.slice(0,-1)+' data-popup-kind="'+types[id]+'">';
+  });
+  // Popup body is ordinary prose, while original screen banners keep their error styling.
+  assets[name]=assets[name].replace(/(<p id="(?:stageErrorMessage|registrationErrorMessage|guestErrorText)") class="stage-system-message stage-system-message--error"/g,'$1');
+ }
+ const paint=(name,id,kind)=>{
+  const rx=new RegExp('<button\\b[^>]*\\bid="'+id+'"[^>]*>','g');
+  const hits=[...assets[name].matchAll(rx)];if(hits.length!==1)throw Error('native button contract changed: '+id);
+  const tag=hits[0][0],cls=/\bclass="([^"]*)"/.exec(tag);
+  const keep=(cls?.[1]||'').split(/\s+/).filter(x=>x&&!['btn-blue','btn-green','btn-outline','btn-gray','btn-danger'].includes(x));
+  const v='class="'+[...keep,kind].join(' ')+'"';
+  assets[name]=assets[name].replace(tag,cls?tag.replace(cls[0],v):tag.slice(0,-1)+' '+v+'>');
+ };
+ for(const id of ['receiptBtn','visitorDecisionConfirm','d1MatchRestoreExecute'])paint('live.html',id,'btn-green');
+ for(const id of ['cashReset'])paint('live.html',id,'btn-danger');
+ for(const id of ['reimbursementBtn','manageBtn','cashCounter','openLedger','managePeople','visitorRegisterMenu','matchManage','manageSchedules','visitorAdminMenu','manageAccess','manageAttendance','stageRegistrationOpen','memberMatchStart','homeReceiptView','ledgerViewReceipt','d1ArchiveOpen','d1ReceiptReviewOpen','d1MatchArchiveOpen','d1ArchiveRefresh','d1ReceiptReviewRefresh','d1MatchArchiveRefresh','refresh'])paint('live.html',id,'btn-blue');
+ for(const id of ['registrationSubmit','registrationConfirmSubmit'])paint('registration.html',id,'btn-green');
+ paint('registration.html','registrationRefresh','btn-blue');
+ for(const id of ['attendanceReload','attendanceAuth'])paint('attendance.html',id,'btn-blue');
+ paint('attendance.html','attendanceSave','btn-green');
+ paint('match.html','regenerateMatch','btn-green');
+ // Initial state is normal confirmation; dynamic match opens set the type.
+ assets['match.html']=assets['match.html'].replace('id="matchConfirmOverlay"','id="matchConfirmOverlay" data-popup-kind="confirm"');
+ html=assets['live.html'];
  for(const m of html.matchAll(/(?:src|href)="([^"]+)"/g)){const v=m[1].split('?')[0];if(v.startsWith('/d1-app/'))continue;if(!Object.hasOwn(assets,v))throw Error('unexpected UI asset: '+v);}
  return assets;
 }

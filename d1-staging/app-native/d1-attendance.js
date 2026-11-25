@@ -41,7 +41,7 @@
  function failed(e,saving){
   uncertain=true;auth.hidden=e?.status!==401;
   const item=window.SMD1Errors?.details(e,'ATTENDANCE');
-  setStatus('error',(item?item.title+'\n':'')+(saving?'送信結果を確認できません。「更新」で最新の連絡を確認してください。再送は行わないでください。':item?.message||'参加連絡を取得できませんでした。「更新」またはLINEから開き直してください。'));
+  setStatus('error',saving?'送信結果を確認できません。「更新」で最新の連絡を確認してください。再送は行わないでください。':item?.message||'参加連絡を取得できませんでした。「更新」またはLINEから開き直してください。');
  }
  async function load(){
   if(busy||closed)return;busy=true;uncertain=true;controls();setStatus('processing','本人の参加連絡を読み込んでいます…');
