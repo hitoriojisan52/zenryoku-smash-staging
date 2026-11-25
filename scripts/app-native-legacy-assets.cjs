@@ -120,6 +120,7 @@ const navigationUiEdits=[
   ]
 ];
 const releaseUiEdits=[
+  ["$('ledgerEditTitle').textContent=row?'収支を修正':'収支を追加';","$('ledgerEditTitle').textContent=row?'📊 収支を修正':'📊 収支を追加';$('ledgerEditDescription').textContent=row?'収支の内容を修正してください。':'登録区分を選択して、収支の内容を入力してください。';"],
   [
     "name.textContent='👤 '+p.name;",
     "name.textContent=(p.number?p.number+'. ':'👤 ')+p.name;"
@@ -615,7 +616,6 @@ function legacyAssets(root){
  // button policy. Keep all input IDs, native constraints and save handlers.
  replaceAsset('live.html','<h2>💴 立替精算</h2><form id="reimbursementForm">','<h2>💴 立替精算</h2><p class="native-entry-description">立替精算の内容を入力してください。</p><form id="reimbursementForm">');
  replaceAsset('live.html','<h2 id="ledgerEditTitle">収支を追加</h2>','<h2 id="ledgerEditTitle">📊 収支を追加</h2><p id="ledgerEditDescription" class="native-entry-description">登録区分を選択して、収支の内容を入力してください。</p>');
- replaceAsset('live.js',"$('ledgerEditTitle').textContent=row?'収支を修正':'収支を追加';","$('ledgerEditTitle').textContent=row?'📊 収支を修正':'📊 収支を追加';$('ledgerEditDescription').textContent=row?'収支の内容を修正してください。':'登録区分を選択して、収支の内容を入力してください。';");
  replaceAsset('stage-ui.css','.stage-ui .visitor-new-form-section form{padding:6px 9px 8px}', '.stage-ui .visitor-new-form-section form,.stage-ui #reimbursementForm,.stage-ui #ledgerEditForm{padding:6px 9px 8px}');
  assets['stage-ui.css']+='\n.stage-ui :is(#reimbursementForm,#ledgerEditForm){box-sizing:border-box;background:#fff;border:1px solid #cfd8df;border-radius:7px;min-width:0}.stage-ui .native-entry-description{font-size:13px;line-height:1.4;color:#405466;margin:0 0 6px;overflow-wrap:anywhere}.stage-ui :is(#reimbursementForm,#ledgerEditForm) :is(.dialog-input,.dialog-select){box-sizing:border-box;max-width:100%;min-width:0}.stage-ui :is(#reimbursementForm,#ledgerEditForm) .dialog-input[type="file"]{height:auto!important;overflow:hidden}.stage-ui :is(#reimbursementForm,#ledgerEditForm) .modal-actions{flex-wrap:wrap}';
  // Approved native-only management presentation refinements.
