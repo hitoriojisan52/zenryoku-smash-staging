@@ -118,3 +118,6 @@
 
 ## 長期認証実配備の読取制限対処
 - #612 main 6b7442c3 CI5/5、Pages45636883992成功、Worker45636884920 remote139284870800停止（D1 EXPRESSION_LIMIT commandBytes6303、LONG_SCHEMA_READYなし）。コード順序上、DDL前の全表snapshot読み取りで停止。再適用はユーザー承認済みの同一操作に限定、正本schema/flagの未適用状態を再照合し、4表以下ごとの決定的snapshotと変更前2回の一致、変更後の全表比較を行う。未知状態や部分適用は停止、DDLの無条件再実行なし。
+
+## 長期認証実配備成功・会計項目表示
+- #613 main 92438cba、Worker45639289958 remote139293499818 / Pages45639288247 成功（2026/11/25 23:59 JST）。LONG_PREFLIGHT_READY、LONG_SCHEMA_READY、LONG_SESSION_READY、8経路、領収書保全、全業務表不変を確認。独立検証D1長期flag有効。実LINE再認証/性能未確認。#611実機7/7 OK（Issue #517 comment7166239893）。追加指示の収支項目をkind別に整形、日程マスタ読取情報を追加、領収書別行、既存データ・書込API不変。旧環境/本番変更なし。次は実機差分と長期認証、開発者権限候補（実権限/DDL別承認）。

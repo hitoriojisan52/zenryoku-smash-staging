@@ -120,6 +120,10 @@ const navigationUiEdits=[
   ]
 ];
 const releaseUiEdits=[
+ ["async function loadLedger(isCurrent=()=>true){","function nativeLedgerItemLabel_(r){\n if(r.kind==='practice'){const p=r.practice;if(!p||p.date!==r.date||![2,3,4].includes(p.hours)||!p.place||!p.startTime||!p.endTime)throw Error('練習日程の取得結果を確認できません');return '練習開催：'+window.SMDate.practiceLabel(p)+'('+p.hours+'h)';}\n if(r.kind==='reimbursement')return '立替精算：'+r.item;\n if(r.kind==='other')return '項目：'+r.label;\n return r.label;\n}\nasync function loadLedger(isCurrent=()=>true){"],
+ ["window.SMDate.date(r.date),r.label,yen(r.income)","window.SMDate.date(r.date),nativeLedgerItemLabel_(r),yen(r.income)"],
+ ["   td.textContent=values[i];\n   if(i===1&&r.receiptFileId){","   if(i===1){const item=document.createElement('span');item.className='native-ledger-item';item.textContent=values[i];td.append(item);}else td.textContent=values[i];\n   if(i===1&&r.receiptFileId){"],
+ ["    td.append(link);\n   }\n   tr.append(td);","    const receipt=document.createElement('div');receipt.className='native-ledger-receipt';receipt.append(link);td.append(receipt);\n   }\n   tr.append(td);"],
   ["$('ledgerEditTitle').textContent=row?'収支を修正':'収支を追加';","$('ledgerEditTitle').textContent=row?'📊 収支を修正':'📊 収支を追加';$('ledgerEditDescription').textContent=row?'収支の内容を修正してください。':'登録区分を選択して、収支の内容を入力してください。';"],
   [
     "name.textContent='👤 '+p.name;",
@@ -612,6 +616,9 @@ function legacyAssets(root){
  if(!scheduleCss.includes('.schedule-card-actions'))throw Error('schedule style contract');
  assets['d1-schedule-master.css']=scheduleCss+'\n.stage-ui .visitor-shell .schedule-list{max-height:none;overflow:visible}.stage-ui .schedule-list-toolbar{display:flex;gap:6px;justify-content:space-between;margin:8px 0}.stage-ui .ledger-controls{display:flex;gap:5px;align-items:center;flex-wrap:wrap}.stage-ui .ledger-controls select{flex:1;min-width:100px}.stage-ui .payout-date-field{display:flex;align-items:center;gap:5px}';
  assets['schedule-master.html']='<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>全力☆スマッシュ 練習日程マスタ</title><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="stage-ui.css"><link rel="stylesheet" href="registration.css"><link rel="stylesheet" href="d1-visitor.css"><link rel="stylesheet" href="d1-schedule-master.css"></head><body class="stage-ui visitor-page" data-liff-id=""><main id="scheduleDialog" class="visitor-shell"><header class="visitor-page-header"><h1>📅 練習日程マスタ</h1><button id="schedulePageClose" type="button" class="btn-outline">✕ 閉じる</button></header><p id="schedulePageStatus" class="stage-system-message stage-system-message--processing" role="status" aria-live="polite">練習日程を読み込んでいます…</p><p id="stageInlineError" class="stage-system-message stage-system-message--error" role="alert" hidden></p><section id="scheduleContent">'+scheduleContent+'</section><p id="scheduleClosed" hidden>画面を閉じました。LINEから開き直してください。</p></main>'+scheduleDialogs+'<script src="https://static.line-scdn.net/liff/edge/2/sdk.js" async></script>'+scheduleTags+'</body></html>';
+ // Native ledger item prefixes are rendered explicitly on all screen sizes.
+ replaceAsset('stage-ui.css','.stage-ui #ledgerDialog .ledger-col-label::before{content:"項目："}','.stage-ui #ledgerDialog .ledger-col-label::before{content:none}');
+ assets['stage-ui.css']+='\n.stage-ui #ledgerDialog .native-ledger-item{overflow-wrap:anywhere}.stage-ui #ledgerDialog .native-ledger-receipt{margin:2px 0 0;text-align:right}.stage-ui #ledgerDialog .native-ledger-receipt .receipt-ledger-link{margin-left:0}';
  // Finance forms follow the confirmed visitor form spacing, labels and
  // button policy. Keep all input IDs, native constraints and save handlers.
  replaceAsset('live.html','<h2>💴 立替精算</h2><form id="reimbursementForm">','<h2>💴 立替精算</h2><p class="native-entry-description">立替精算の内容を入力してください。</p><form id="reimbursementForm">');
