@@ -195,6 +195,14 @@ const releaseUiEdits=[
   [
     "この日程は対戦表作成済み、または収支確定済みです",
     "この日程は収支確定済み、または保存状況の確認が必要です"
+  ],
+  [
+    "$('memberMatchStart').onclick=()=>{location.href='/d1-app/liff/match.html';};",
+    "$('memberMatchStart').onclick=()=>{location.href='/d1-app/liff/match-view.html';};"
+  ],
+  [
+    "$('manageBtn').disabled=false;$('closeManage').disabled=false;",
+    "$('manageBtn').disabled=false;$('closeManage').disabled=false;\n if(location.hash==='#manage'){history.replaceState(null,'',location.pathname);dialog('manageDialog');}"
   ]
 ];
 function legacyAssets(root){
@@ -256,9 +264,9 @@ function legacyAssets(root){
   if(!Object.hasOwn(assets,v))throw Error('unexpected attendance asset: '+v);
  }
  let match=fs.readFileSync(path.join(root,'match.html'),'utf8');
- match=match.replace('<script src="runtime-config.js?v=163c"></script>','<script src="d1-live-transport.js"></script>').replace('<script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>','').replace('</h1><div id="accessQrHeader"','</h1><a href="/d1-app/liff/live.html" class="btn-outline">戻る</a><div id="accessQrHeader"');
- if(match.includes('runtime-config.js')||match.includes('static.line-scdn.net')||!match.includes('d1-live-transport.js'))throw Error('match asset contract changed');
- for(const m of match.matchAll(/(?:src|href)="([^"]+)"/g)){const v=m[1].split('?')[0];if(v.startsWith('/d1-app/'))continue;if(v!=='d1-live-transport.js'&&!Object.hasOwn(assets,v))throw Error('unexpected match asset: '+v);}
+ match=match.replace('<script src="runtime-config.js?v=163c"></script>','<script src="d1-live-transport.js"></script>').replace('<script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>','<script src="https://static.line-scdn.net/liff/edge/2/sdk.js" async></script>').replace('<body class="stage-ui">','<body class="stage-ui" data-match-mode="management">').replace('</h1><div id="accessQrHeader"','</h1><div class="native-match-header-actions"><div id="accessQrHeader"').replace('</button></div></header>','</button></div><button type="button" id="matchClose" class="btn-outline">✕ 閉じる</button></div></header>');
+ if(match.includes('runtime-config.js')||!match.includes('id="matchClose"')||!match.includes('d1-live-transport.js'))throw Error('match asset contract changed');
+ for(const m of match.matchAll(/(?:src|href)="([^"]+)"/g)){const v=m[1].split('?')[0];if(v.startsWith('/d1-app/')||v==='https://static.line-scdn.net/liff/edge/2/sdk.js')continue;if(v!=='d1-live-transport.js'&&!Object.hasOwn(assets,v))throw Error('unexpected match asset: '+v);}
  assets['match.html']=match;
  // Reuse the original guest page and rendering; only swap the API transport.
  let guest=fs.readFileSync(path.join(root,'guest.html'),'utf8');
@@ -336,7 +344,7 @@ function legacyAssets(root){
   memberAttendanceStart:'📨',visitorMemberStart:'📝',receiptBtn:'🧾',homeReceiptView:'📄',
   ledgerViewReceipt:'📄',accessQrButton:'📱',d1ArchiveOpen:'📋',d1ReceiptReviewOpen:'📋',d1MatchArchiveOpen:'📋'
  };
- const closeIds=new Set(['closeManage','stageRegistrationClose','stageRolePreviewClose','memberAccessClose','cashClose','visitorAdminClose','participantClose','scheduleClose','closeLedger','receiptPreviewClose','d1ArchiveClose','d1ReceiptReviewClose','d1MatchArchiveClose','accessShareClose','registrationClose','attendanceClose']);
+ const closeIds=new Set(['closeManage','stageRegistrationClose','stageRolePreviewClose','memberAccessClose','cashClose','visitorAdminClose','participantClose','scheduleClose','closeLedger','receiptPreviewClose','d1ArchiveClose','d1ReceiptReviewClose','d1MatchArchiveClose','accessShareClose','registrationClose','attendanceClose','matchClose']);
  const cleanLabel=s=>s.trim().replace(/^(?:[\p{Extended_Pictographic}\uFE0F\u200D]+|[✕×])\s*/u,'').replace(/^＋\s+(?=\S)/u,'');
  // A fixed plus is reserved for new-item entry (or compact icon-only +),
  // not form submission. All other action labels are text only.
@@ -351,6 +359,11 @@ function legacyAssets(root){
   if(!assets[name].includes('</body>'))throw Error('native interaction script insertion: '+name);
   assets[name]=assets[name].replace('</body>','<script src="d1-ui-interaction.js"></script></body>');
  }
+ // Native-only split: LINE entry is view, the management entry retains operations.
+ replaceAsset('match.js',"const isDuty=()=>['duty','admin'].includes(S.actor?.role);","const nativeReadOnly=()=>document.body.dataset.matchMode==='view';\nconst isDuty=()=>!nativeReadOnly()&&['duty','admin'].includes(S.actor?.role);");
+ replaceAsset('match.js',"await SMMatchConfirm.showError(e,label);","await SMMatchConfirm.showError(e,'対戦表の操作を完了できませんでした');");
+ replaceAsset('match.js',"const safeState=()=>Boolean(S.view?.session);\ninit();","const safeState=()=>Boolean(S.view?.session);\n$('matchClose').addEventListener('click',()=>{if(S.busy||SMMatchConfirm.isOpen())return;if(!nativeReadOnly()){location.href='/d1-app/liff/live.html#manage';return;}try{if(window.liff?.isInClient?.()){window.liff.closeWindow();return;}}catch{}try{window.close();}catch{} $('matchBody').replaceChildren();$('matchControls').hidden=true;$('matchPractice').disabled=true;$('refreshMatch').disabled=true;$('accessQrHeader').hidden=true;$('accessShare').hidden=true;S.practiceId='';$('matchHeader').textContent='画面を閉じました。LINEのリッチメニューから開き直してください。';});\ninit();");
+ assets['match.css']+='\n.native-match-header-actions{display:flex;align-items:center;gap:5px;flex:none}.native-match-header-actions button{white-space:nowrap}.match-app-titlebar{flex-wrap:wrap}.match-app-titlebar h1{flex:1 1 auto}.stage-ui[data-match-mode="view"] #matchControls{display:none!important}';
  // Match main-action labels are dynamically assigned, unlike most buttons.
  for(const [from,to] of [['📋 対戦表作成','対戦表作成'],['🏸 試合開始','試合開始'],['⏭️ 次の試合へ','次の試合へ']])
   replaceAsset('match.js',"main.textContent='"+from+"'","main.textContent='"+to+"'");
@@ -474,6 +487,9 @@ function legacyAssets(root){
  const cashTile=assets['live.html'].match(cashButton)?.[0];if(!cashTile)throw Error('cash menu tile missing');
  assets['live.html']=assets['live.html'].replace(cashTile,'').replace(/(<button\b[^>]*\bid="matchManage"[^>]*>)/,cashTile+'$1');
  assets['stage-ui.css']+='\n.stage-ui #manageDialog #openLedger{grid-column:1 / -1}';
+ // View uses the same generated rendering, with server-selected read-only mode.
+ assets['match-view.html']=assets['match.html'].replace('data-match-mode="management"','data-match-mode="view"');
+ for(const file of ['match.html','match-view.html']){const revision=require('node:crypto').createHash('sha256').update(assets['match.js']).digest('hex');assets[file]=assets[file].replace(/src="match\.js(?:\?v=[^"]+)?"/,'src="match.js?v='+revision+'"');}
  // Content-address the actual generated script, not the legacy version tag.
  const liveRevision=require('node:crypto').createHash('sha256').update(assets['live.js']).digest('hex');
  const liveSrc=/src="live\.js(?:\?v=[^"]+)?"/g;

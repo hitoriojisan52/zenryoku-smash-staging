@@ -85,10 +85,22 @@ window.SMD1Transport={call:async(path,body)=>{
  throw Error('unexpected API');
 }};`;
  const attendanceHtml=generated['attendance.html'].replace(/<script src="https:\/\/static\.line-scdn\.net\/liff\/edge\/2\/sdk\.js" async><\/script>/,'').replace(/src="d1-live-transport\.js(?:\?v=[^"]+)?"/,'src="/attendance-mock.js"');
+ const matchMock=`window.matchTest={calls:[],closed:false};
+window.liff={isInClient:()=>true,closeWindow:()=>{matchTest.closed=true}};
+const people=[1,2,3,4].map(i=>({participationId:'P'+i,number:i,displayName:'架空'+i}));
+const practice={practiceId:'PR-fictional-match',date:'2099-12-31',place:'架空会場',startTime:'09:00',endTime:'13:00'};
+window.SMD1Transport={call:async(path,body)=>{matchTest.calls.push(path);if(path==='/api/session')return {role:'admin',matchAvailable:true,guestShareAvailable:true};
+if(path==='/api/match/practices')return {practices:[practice]};
+if(path==='/api/match/get')return {practiceId:practice.practiceId,participants:people,session:null,visibleRounds:[]};
+throw Error('unexpected path '+path);}};`;
+ const matchFixture=page=>generated[page].replace(/<script src="https:\/\/static\.line-scdn\.net\/liff\/edge\/2\/sdk\.js" async><\/script>/,'').replace(/src="d1-live-transport\.js(?:\?v=[^"]+)?"/,'src="/match-mock.js"');
  const server=http.createServer((req,res)=>{
   const n=req.url.slice('/d1-app/'.length);
   res.setHeader('content-security-policy',"default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; worker-src 'self'; font-src 'self' blob: data:; img-src 'self' data: blob:");
   if(req.url==='/'){res.setHeader('content-type','text/html');return res.end(html);}
+  if(req.url==='/match-view-test'||req.url==='/match-manage-test'){res.setHeader('content-type','text/html');return res.end(matchFixture(req.url==='/match-view-test'?'match-view.html':'match.html'));}
+  if(req.url==='/match-mock.js'){res.setHeader('content-type','text/javascript');return res.end(matchMock);}
+  if(req.url==='/d1-app/liff/live.html'){res.setHeader('content-type','text/html');return res.end('<!doctype html><title>management return destination</title>');}
   if(req.url==='/attendance-test'){res.setHeader('content-type','text/html');return res.end(attendanceHtml);}
   if(req.url==='/attendance-mock.js'){res.setHeader('content-type','text/javascript');return res.end(attendanceMock);}
   if(req.url==='/visitor-test'){res.setHeader('content-type','text/html');return res.end(visitorHtml);}
@@ -262,5 +274,19 @@ window.SMD1Transport={call:async(path,body)=>{
   await evalInPage('document.getElementById("attendanceCancel").click();document.getElementById("attendanceClose").click()');
   assert.equal(await evalInPage('attendanceTest.closed&&document.getElementById("attendanceForm").hidden'),true);
   console.log('Actual Chromium attendance cards: local selection, touch-sized choices, explicit save, undecided progress, reopen and LINE close PASS');
+  await evalInPage('location.href="/match-view-test";true');
+  await until(async()=>{try{return await evalInPage('!!window.matchTest&&document.getElementById("matchHeader").textContent==="対戦表未作成"&&!document.querySelector("main").inert');}catch{return false;}});
+  assert.equal(await evalInPage('document.body.dataset.matchMode'),'view');
+  assert.equal(await evalInPage('getComputedStyle(document.getElementById("matchControls")).display'),'none');
+  assert.equal(await evalInPage('document.getElementById("accessQrHeader").hidden'),false);
+  await evalInPage('document.getElementById("matchClose").click()');assert.equal(await evalInPage('matchTest.closed'),true);
+  await evalInPage('location.href="/match-manage-test";true');
+  await until(async()=>{try{return await evalInPage('!!window.matchTest&&document.getElementById("matchHeader").textContent==="対戦表未作成"&&!document.querySelector("main").inert');}catch{return false;}});
+  assert.equal(await evalInPage('document.body.dataset.matchMode'),'management');
+  assert.equal(await evalInPage('document.getElementById("matchControls").hidden'),false);
+  assert.equal(await evalInPage('document.getElementById("mainMatchAction").disabled'),false);
+  assert.equal(await evalInPage('document.querySelectorAll("#courtChips input:checked").length'),1);
+  await evalInPage('document.getElementById("matchClose").click()');await until(()=>evalInPage('location.pathname==="/d1-app/liff/live.html"&&location.hash==="#manage"'));
+  console.log('Actual Chromium match view hides all management controls for admin, QR retained, LINE close and management return PASS');
  }finally{if(ws)ws.close();chrome.kill('SIGKILL');server.close();await delay(300);fs.rmSync(profile,{recursive:true,force:true});}
 })().catch(e=>{console.error(e);process.exitCode=1;});

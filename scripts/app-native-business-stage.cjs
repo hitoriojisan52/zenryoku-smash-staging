@@ -877,6 +877,12 @@ async function main(){
     let current=false;for(let n=0;n<6;n++){if(n)await new Promise(resolve=>setTimeout(resolve,5000));try{const res=await fetch(c.origin+'/d1-app/liff/live.js?v='+revision,{method:'GET',cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(10000)});if(res.status===200&&!res.redirected&&(await res.text())===expected){current=true;break;}}catch{}}
     if(!current)stop('NATIVE_LIVE_SCRIPT_WITNESS_FAILED');console.log('ZS_APP_STAGE_LIVE_SCRIPT_READY: '+revision);
     if(preparedMenus){const current=await messaging.preflight(c,oldBot);if(current.prior?.active!==true||current.prior.endpoint!==c.origin+'/d1-app/v1/line/webhook')stop('RICH_MENU_WEBHOOK_NOT_ACTIVE');const result=await richMenu.linkV2(current,preparedMenus,readMenuRows);console.log('ZS_APP_STAGE_RICH_MENU_V2_READY: '+JSON.stringify(result));}
+    if(memberState){
+     const generated=require('./app-native-legacy-assets.cjs').legacyAssets(ROOT),source=generated['match.js'],hash=require('node:crypto').createHash('sha256').update(source).digest('hex');
+     const [view,entry,script]=await Promise.all(['/d1-app/liff/match-view.html','/d1-app/liff/?entry=match','/d1-app/liff/match.js?v='+hash].map(path=>fetch(c.origin+path,{method:'GET',cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(10000)})));
+     if(view.status!==303||view.headers.get('location')!=='/d1-app/liff/?entry=match'||entry.status!==200||!(await entry.text()).includes('"match":"/d1-app/liff/match-view.html"')||script.status!==200||await script.text()!==source)stop('MATCH_VIEW_PUBLIC_WITNESS_FAILED');
+     console.log('ZS_APP_STAGE_MATCH_VIEW_READY: read-only entry redirect and exact generated match script verified');
+    }
     // The standalone route may be served while its transport silently
     // refuses to initialize. Verify actual published transport bytes AND
     // startup under every native client pathname, without invoking any API.
@@ -885,11 +891,11 @@ async function main(){
      const res=await fetch(c.origin+'/d1-app/liff/d1-live-transport.js?v='+hash,{method:'GET',cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(10000)});
      if(res.status!==200||res.redirected)stop('NATIVE_TRANSPORT_WITNESS_FAILED');
      const delivered=await res.text();if(delivered!==source)stop('NATIVE_TRANSPORT_WITNESS_FAILED');
-     for(const p of ['/d1-app/live.html','/d1-app/liff/live.html','/d1-app/liff/match.html','/d1-app/liff/attendance.html','/d1-app/liff/visitor.html']){
+     for(const p of ['/d1-app/live.html','/d1-app/liff/live.html','/d1-app/liff/match.html','/d1-app/liff/match-view.html','/d1-app/liff/attendance.html','/d1-app/liff/visitor.html']){
       const window={};require('node:vm').runInNewContext(delivered,{window,location:new URL(c.origin+p)});
       if(typeof window.SMD1Transport?.call!=='function')stop('NATIVE_TRANSPORT_INIT_FAILED');
      }
-     console.log('ZS_APP_STAGE_NATIVE_TRANSPORT_READY: exact deployed bytes initialize all five native routes; no API calls');
+     console.log('ZS_APP_STAGE_NATIVE_TRANSPORT_READY: exact deployed bytes initialize all six native routes; no API calls');
     }
     if(dailyUpgrade){
      // Only after the compatible Worker passed all existing safety witnesses.
