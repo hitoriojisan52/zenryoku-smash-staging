@@ -31,7 +31,7 @@
    cursor=v.next;
   });}catch(e){cursor=null;await w.SMStageUX.showError(e);}finally{refresh.disabled=false;next.disabled=!cursor;}
  }
- open.addEventListener('click',()=>{if(!authorized||w.SMStageUX.isBusy())return;$('manageDialog').close();list.replaceChildren();cursor=null;dlg.showModal();void load();});
+ open.addEventListener('click',()=>{if(!authorized||w.SMStageUX.isBusy())return;list.replaceChildren();cursor=null;dlg.showModal();void load();});
  refresh.addEventListener('click',()=>void load());next.addEventListener('click',()=>{if(cursor)void load(cursor,true);});
  $('d1ReceiptReviewClose').addEventListener('click',()=>{if(!dlg.inert)dlg.close();});
  dlg.addEventListener('close',()=>{cursor=null;list.replaceChildren();next.disabled=true;});

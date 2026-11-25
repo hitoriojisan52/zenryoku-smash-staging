@@ -22,6 +22,8 @@ FROM practices
 WHERE practice_date >= ?
   AND EXISTS (SELECT 1 FROM members WHERE line_user_id = ? AND active = 1)
 ORDER BY practice_date ASC, start_time ASC, practice_id ASC`;
+const ADMIN_MEMBER_SQL = MEMBER_SQL + ' AND is_admin = 1';
+const MONTH_SQL = SCHEDULE_SQL.replace('practice_date >= ?', 'practice_date >= ? AND practice_date < ?').replace('active = 1)', 'active = 1 AND is_admin = 1)');
 const lineSub = value => typeof value === 'string' && /^U[0-9a-f]{32}$/i.test(value);
 const dateOk = value => {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
@@ -61,7 +63,7 @@ function mapRow(row) {
  * @param {Date} [params.now] SERVER clock only; injectable for deterministic tests.
  * @returns {Promise<{ok:true,data:{schedules:object[]}}>}
  */
-export async function readAppNativeScheduleList({db, verifiedLineSubject, now = new Date()} = {}) {
+export async function readAppNativeScheduleList({db, verifiedLineSubject, now = new Date(), body = {}} = {}) {
   if (!db || typeof db.prepare !== 'function') deny('schedule_read_unavailable');
   if (!lineSub(verifiedLineSubject)) deny('schedule_read_unauthenticated');
   if (!(now instanceof Date) || !Number.isFinite(now.getTime()))
@@ -70,19 +72,29 @@ export async function readAppNativeScheduleList({db, verifiedLineSubject, now = 
     timeZone: 'Asia/Tokyo', year: 'numeric', month: '2-digit', day: '2-digit'
   }).format(now);
   if (!dateOk(today)) deny('schedule_read_clock_invalid');
+  if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some(k=>k!=='month')) deny('invalid_input');
+  const monthly=Object.hasOwn(body,'month');
+  let lower=today,upper=null;
+  if(monthly){
+    if(typeof body.month!=='string'||!/^\d{4}-(0[1-9]|1[0-2])$/.test(body.month))deny('invalid_input');
+    lower=body.month+'-01';
+    if(!dateOk(lower))deny('invalid_input');
+    const end=new Date(lower+'T00:00:00.000Z');end.setUTCMonth(end.getUTCMonth()+1);
+    upper=end.toISOString().slice(0,10);if(!dateOk(upper))deny('invalid_input');
+  }
   try {
-    const member = await db.prepare(MEMBER_SQL).bind(verifiedLineSubject).first();
+    const member = await db.prepare(monthly?ADMIN_MEMBER_SQL:MEMBER_SQL).bind(verifiedLineSubject).first();
     if (!member || typeof member.member_id !== 'string' || !member.member_id)
       deny('schedule_read_forbidden');
     // Recheck current membership in the SELECT itself: a revocation between
     // the initial member read and schedule query must not disclose rows.
-    const result = await db.prepare(SCHEDULE_SQL).bind(today, verifiedLineSubject).all();
+    const result = await db.prepare(monthly?MONTH_SQL:SCHEDULE_SQL).bind(...(monthly?[lower,upper,verifiedLineSubject]:[today,verifiedLineSubject])).all();
     if (!result || result.success !== true || !Array.isArray(result.results))
       deny('schedule_read_unavailable');
     const ids = new Set(), dates = new Set();
     const schedules = result.results.map(mapRow);
     for (const item of schedules) {
-      if (ids.has(item.practiceId) || dates.has(item.date) || item.date < today)
+      if (ids.has(item.practiceId) || dates.has(item.date) || item.date < lower || (monthly && item.date>=upper))
         deny('schedule_read_data_invalid');
       ids.add(item.practiceId);
       dates.add(item.date);

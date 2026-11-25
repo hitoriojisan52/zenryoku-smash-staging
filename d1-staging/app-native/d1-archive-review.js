@@ -24,7 +24,7 @@
   }catch(e){cursor=null;await w.SMStageUX.showError(e);}
   finally{refresh.disabled=false;older.disabled=!cursor;}
  }
- open.addEventListener('click',()=>{if(!authorized||w.SMStageUX.isBusy())return;$('manageDialog').close();list.replaceChildren();cursor=null;dlg.showModal();void load();});
+ open.addEventListener('click',()=>{if(!authorized||w.SMStageUX.isBusy())return;list.replaceChildren();cursor=null;dlg.showModal();void load();});
  older.addEventListener('click',()=>{if(cursor)void load(cursor,true);});
  refresh.addEventListener('click',()=>void load());
  close.addEventListener('click',()=>{if(!dlg.inert)dlg.close();});

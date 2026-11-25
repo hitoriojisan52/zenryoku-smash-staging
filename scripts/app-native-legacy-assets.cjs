@@ -135,6 +135,54 @@ const releaseUiEdits=[
   [
     "PM.matchLocked?'対戦表がある日程は修正・削除できません':",
     "PM.matchLocked?'対戦表の保存状況を確認できないため修正・削除できません':"
+  ],
+  [
+    "function openLedger(){\n gateEdit();close('manageDialog');",
+    "function openLedger(){\n gateEdit();"
+  ],
+  [
+    "cashSnapshot=null;cashCountsState=blankCashCounts();renderCash();\n close('manageDialog');",
+    "cashSnapshot=null;cashCountsState=blankCashCounts();renderCash();"
+  ],
+  [
+    "function openScheduleMaster_(){\n gateEdit();close('manageDialog');",
+    "function openScheduleMaster_(){\n gateEdit();$('scheduleMonth').value=today().slice(0,7);"
+  ],
+  [
+    "function openVisitorForm_(){\n if(!D1_STANDARD_PATH)gateEdit();else if(!S.actor?.participationAvailable)throw Error('利用権限を確認できません');close('manageDialog');",
+    "function openVisitorForm_(){\n if(!D1_STANDARD_PATH)gateEdit();else if(!S.actor?.participationAvailable)throw Error('利用権限を確認できません');"
+  ],
+  [
+    "function openMemberAttendance_(){\n close('manageDialog');",
+    "function openMemberAttendance_(){"
+  ],
+  [
+    "PM.practiceId=candidates[0]?.practiceId||'';\n gateEdit();close('manageDialog');",
+    "PM.practiceId=candidates[0]?.practiceId||'';\n gateEdit();"
+  ],
+  [
+    "const d=await call('/api/schedule/list');",
+    "const month=$('scheduleMonth').value;const d=await call('/api/schedule/list',{month});"
+  ],
+  [
+    "!scheduleDateValid_(r.date)||!Number.isSafeInteger(r.version)||typeof r.enabled!=='boolean'",
+    "!scheduleDateValid_(r.date)||r.date.slice(0,7)!==month||!Number.isSafeInteger(r.version)||typeof r.enabled!=='boolean'"
+  ],
+  [
+    "e.textContent='本日以降の開催予定はありません。';",
+    "e.textContent='この月の開催予定はありません。';"
+  ],
+  [
+    "btn.disabled=row.enabled&&action!=='delete';",
+    "btn.disabled=row.date<today()||(row.enabled&&action!=='delete');"
+  ],
+  [
+    "close('scheduleEditDialog');SC.editing=null;\n  await loadScheduleMaster_();",
+    "close('scheduleEditDialog');SC.editing=null;$('scheduleMonth').value=data.date.slice(0,7);\n  await loadScheduleMaster_();"
+  ],
+  [
+    "$('manageSchedules').addEventListener('click',openScheduleMaster_);",
+    "$('manageSchedules').addEventListener('click',openScheduleMaster_);\n function refreshScheduleMonth_(){const m=$('scheduleMonth');if(!/^\\d{4}-(0[1-9]|1[0-2])$/.test(m.value)){m.value=today().slice(0,7);}return readScreen_('scheduleDialog','練習日程を読み込んでいます…',isCurrent=>loadScheduleMaster_(isCurrent),undefined,true);}\n function stepScheduleMonth_(step){const m=$('scheduleMonth'),d=new Date(m.value+'-01T00:00:00Z');if(!Number.isFinite(d.getTime()))return;d.setUTCMonth(d.getUTCMonth()+step);m.value=d.toISOString().slice(0,7);refreshScheduleMonth_();}\n $('scheduleMonth').addEventListener('change',refreshScheduleMonth_);\n $('schedulePrevMonth').addEventListener('click',()=>stepScheduleMonth_(-1));\n $('scheduleNextMonth').addEventListener('click',()=>stepScheduleMonth_(1));"
   ]
 ];
 function legacyAssets(root){
@@ -301,6 +349,10 @@ function legacyAssets(root){
  replaceAsset('match.js',"main.disabled=(v.participants||[]).length<4;","main.disabled=maxCourts<1||!cfg.enabledCourts.length;");
  replaceAsset('match.js',"box.checked=cfg.enabledCourts.includes(n);box.disabled=finished;","box.checked=n<=maxCourts&&cfg.enabledCourts.includes(n);box.disabled=finished||n>maxCourts;");
  replaceAsset('match.html','<p id="matchInlineError"','<p id="matchCourtWarning" class="stage-system-message stage-system-message--warning" role="status" aria-live="polite" hidden></p><p id="matchInlineError"');
+ // Keep the calling management modal below child screens so native close and Escape return there.
+ replaceAsset('visitor-approval.js',"   $('manageDialog').close();","   // Keep management menu open behind visitor administration.");
+ replaceAsset('live-access-v2.js',"   const parent=$('manageDialog');if(parent?.open)parent.close();","   // Keep management menu open behind member administration.");
+ replaceAsset('live.html','<div class="schedule-list-toolbar">','<div class="ledger-controls"><label for="scheduleMonth">対象月</label><input id="scheduleMonth" type="month"><button id="schedulePrevMonth" class="btn-outline" type="button">前月</button><button id="scheduleNextMonth" class="btn-outline" type="button">翌月</button></div><div class="schedule-list-toolbar">');
  // Dynamic screen-level close buttons in dialog-close.js already use ✕.
  // Dynamic refresh labels (member/guest) already use 🔄 outside loading.
  assets['d1-ui-interaction.js']=fs.readFileSync(path.join(root,'d1-staging/app-native/d1-ui-interaction.js'),'utf8');
