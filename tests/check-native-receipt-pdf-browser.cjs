@@ -241,8 +241,12 @@ window.SMD1Transport={call:async(path,body)=>{
   await evalInPage('document.getElementById("attendanceMaybe").click();document.getElementById("attendanceMemo").value="予定確認中"');
   assert.equal(await evalInPage('attendanceTest.calls.length'),before);
   assert.equal(await evalInPage('document.getElementById("attendanceMaybe").getAttribute("aria-pressed")'),'true');
+  const preSave=await evalInPage('(()=>{const b=document.getElementById("attendanceSave"),f=document.getElementById("attendanceForm");window.attendanceSubmitEvents=0;window.attendanceScriptErrors=[];window.addEventListener("error",e=>attendanceScriptErrors.push(e.message));window.addEventListener("unhandledrejection",e=>attendanceScriptErrors.push(String(e.reason)));f.addEventListener("submit",()=>attendanceSubmitEvents++);return {disabled:b.disabled,type:b.type,form:b.form?.id,valid:f.checkValidity(),secure:isSecureContext,uuid:typeof crypto.randomUUID,invalid:[...f.querySelectorAll(":invalid")].map(x=>x.id)}})()');
   await evalInPage('document.getElementById("attendanceSave").click()');
-  await until(()=>evalInPage('document.getElementById("attendanceSummary").textContent.includes("2/2件回答済み")&&document.getElementById("attendanceEditor").hidden'));
+  try{await until(()=>evalInPage('document.getElementById("attendanceSummary").textContent.includes("2/2件回答済み")&&document.getElementById("attendanceEditor").hidden'),3000);}catch(e){
+   const result=await evalInPage('({calls:attendanceTest.calls,summary:document.getElementById("attendanceSummary").textContent,status:document.getElementById("attendanceStatus").textContent,editorHidden:document.getElementById("attendanceEditor").hidden,submitEvents:attendanceSubmitEvents,errors:attendanceScriptErrors})');
+   assert.fail(JSON.stringify({preSave,result}));
+  }
   assert.match(await evalInPage('document.getElementById("attendanceUndecided").textContent'),/未定 1件/);
   assert.equal(await evalInPage('attendanceTest.calls.filter(x=>x[0]==="/api/attendance/submit")[0][1].attendanceStatus'),'undecided');
   await evalInPage('document.querySelector(".attendance-card-header").click()');
