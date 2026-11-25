@@ -65,6 +65,9 @@ window.ledgerTest={
  const runner='window.testState="loading";fetch("/fixture.pdf").then(r=>r.arrayBuffer()).then(b=>SMReceiptPdf.open(new Uint8Array(b))).then(()=>{window.testState="done";}).catch(()=>{window.testState="failed";});';
  const visitorMock="window.visitorTest={calls:[],closed:false,unknown:false};window.liff={isInClient:()=>true,closeWindow:()=>{visitorTest.closed=true}};\nconst p={practiceId:'PR-fictional',date:'2099-12-31',place:'架空体育館',startTime:'09:00',endTime:'12:00',enabled:true};\nlet rows=[{...p,requestId:'VR-approved',name:'架空承認済',nameKana:'',memo:'',requestedAt:'2026-11-25T00:00:00Z',status:'approved',attending:true,version:1}];\nwindow.SMD1Transport={call:async(path,body)=>{\n visitorTest.calls.push([path,body]);\n if(path==='/api/session')return {role:'member',memberId:'M-fictional',participationAvailable:true};\n if(path==='/api/visitor/practices')return {practices:[p]};\n if(path==='/api/visitor/mine'||path==='/api/visitor/admin-list')return {practices:[p],requests:rows,confirmedPracticeIds:[]};\n if(path==='/api/visitor/request'){\n  if(visitorTest.unknown)throw Object.assign(Error('unknown'),{code:'D1_OPERATION_UNKNOWN',status:503});\n  rows.push({...p,...body,requestContactNote:body.contactNote||'',contactNote:'',requestedAt:'2026-11-25T00:00:00Z',status:'pending',version:0});\n  return {...body,status:'pending',version:0,notificationStatus:'accepted'};\n }\n if(path==='/api/visitor/decide'){\n  const row=rows.find(r=>r.requestId===body.requestId);if(!row||row.version!==body.expectedVersion)throw Error('fictional mismatch');\n  Object.assign(row,{status:body.action==='approve'?'approved':'rejected',attending:body.action==='approve',contactNote:body.contactNote,version:row.version+1});return {...row,notificationStatus:'accepted'};\n }\n if(path==='/api/visitor/modify'){\n  const row=rows.find(r=>r.requestId===body.requestId);\n  if(!row||row.version!==body.expectedVersion)throw Error('fictional mismatch');\n  Object.assign(row,body,{status:body.action==='delete'?'withdrawn':row.status,version:row.version+1});\n  if(body.action==='delete')rows=rows.filter(r=>r!==row);\n  return row;\n }\n throw Error('unexpected api');\n}};";
  const visitorHtml=generated['visitor.html'].replace(/<script src="https:\/\/static\.line-scdn\.net\/liff\/edge\/2\/sdk\.js" async><\/script>/,'').replace(/src="d1-live-transport\.js\?v=[^"]+"/,'src="/visitor-mock.js"');
+ const standaloneAdminHtml=generated['visitor-admin.html'].replace(/<script src="https:\/\/static\.line-scdn\.net\/liff\/edge\/2\/sdk\.js" async><\/script>/,'').replace(/src="d1-live-transport\.js\?v=[^"]+"/,'src="/visitor-admin-mock.js"');
+ const standaloneAdminMock=visitorMock.replace("role:'member'","role:'admin'")+
+  "\nrows=Array.from({length:14},(_,i)=>({...p,requestId:'VR-ADMIN-'+i,name:'架空管理'+i,nameKana:'カクウ',memo:'備考',requestedAt:'2026-11-25T00:00:00Z',status:'pending',version:0}));";
  const visitorAdminDialogs=['visitorDialog','visitorAdminDialog','visitorDecisionDialog','visitorMineEditDialog','visitorMineDeleteDialog','stageBusyDialog','stageErrorDialog'].map(id=>{const start=generated['live.html'].indexOf('<dialog id="'+id+'"');assert.ok(start>=0,id);return generated['live.html'].slice(start,generated['live.html'].indexOf('</dialog>',start)+9);}).join('');
  const visitorAdminHtml='<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/stage-ui.css"><body class="stage-ui"><button id="visitorAdminMenu">管理</button><dialog id="manageDialog"></dialog>'+visitorAdminDialogs+'<script src="/visitor-mock.js"></script><script src="/date-format.js"></script><script src="/stage-ui.js"></script><script src="/d1-ui-interaction.js"></script><script src="/visitor-approval.js"></script><script src="/visitor-admin-boot.js"></script></body>';
  const visitorAdminBoot=`window.SMStageRead={open:async(id,label,fn)=>{const d=document.getElementById(id);if(!d.open)d.showModal();await fn(()=>true)}};
@@ -116,6 +119,8 @@ throw Error('unexpected path '+path);}};`;
   if(req.url==='/attendance-mock.js'){res.setHeader('content-type','text/javascript');return res.end(attendanceMock);}
   if(req.url==='/visitor-test'){res.setHeader('content-type','text/html');return res.end(visitorHtml);}
   if(req.url==='/visitor-mock.js'){res.setHeader('content-type','text/javascript');return res.end(visitorMock);}
+  if(req.url==='/standalone-admin-test'){res.setHeader('content-type','text/html');return res.end(standaloneAdminHtml);}
+  if(req.url==='/visitor-admin-mock.js'){res.setHeader('content-type','text/javascript');return res.end(standaloneAdminMock);}
   if(req.url==='/visitor-admin-test'){res.setHeader('content-type','text/html');return res.end(visitorAdminHtml);}
   if(req.url==='/visitor-admin-boot.js'){res.setHeader('content-type','text/javascript');return res.end(visitorAdminBoot);}
   const nativeName=req.url.split('?')[0].slice(1);
@@ -264,9 +269,25 @@ throw Error('unexpected path '+path);}};`;
   assert.equal(await evalInPage('visitorTest.calls.find(x=>x[0]==="/api/visitor/decide")[1].contactNote'),'受付でお待ちください');
   assert.equal(await evalInPage('document.getElementById("visitorAdminCards").textContent.includes("受付でお待ちください")'),true);
   console.log('Actual Chromium shared visitor cards, blue edit, optional kana, admin edit and review contact note PASS');
+  await evalInPage('location.href="/standalone-admin-test";true');
+  await until(async()=>{try{return await evalInPage('document.querySelectorAll("#visitorAdminCards article").length===14&&!document.getElementById("visitorAdminRefresh").disabled');}catch{return false;}});
+  const adminLayout=await evalInPage('(()=>{const m=document.getElementById("visitorAdminDialog"),l=document.getElementById("visitorAdminCards");return {mainMax:getComputedStyle(m).maxHeight,listMax:getComputedStyle(l).maxHeight,listOverflow:getComputedStyle(l).overflowY,listHeight:l.clientHeight,scrollHeight:l.scrollHeight,viewport:innerHeight,documentHeight:document.scrollingElement.scrollHeight}})()');
+  assert.equal(adminLayout.mainMax,'none');assert.equal(adminLayout.listMax,'none');assert.equal(adminLayout.listOverflow,'visible');assert.ok(adminLayout.listHeight>=adminLayout.scrollHeight-1);assert.ok(adminLayout.documentHeight>adminLayout.viewport);
+  await evalInPage('document.querySelector("#visitorAdminCards article:last-child").scrollIntoView({block:"end"});true');
+  assert.equal(await evalInPage('(()=>{const a=document.querySelector("#visitorAdminCards article:last-child").getBoundingClientRect();return a.bottom<=innerHeight+1&&a.top>=0})()'),true);
+  await evalInPage('document.getElementById("visitorAdminRefresh").click()');
+  await until(()=>evalInPage('!document.getElementById("visitorAdminRefresh").disabled&&document.querySelectorAll("#visitorAdminCards article").length===14'));
+  assert.equal(await evalInPage('visitorTest.calls.filter(x=>x[0]==="/api/visitor/admin-list").length'),2);
+  await evalInPage('document.getElementById("visitorAdminPageClose").click()');assert.equal(await evalInPage('visitorTest.closed'),true);
+  console.log('Actual Chromium independent visitor admin: no dialog height cap, document scrolling to last card, refresh and close PASS');
   await evalInPage('location.href="/attendance-test";true');
   await until(async()=>{try{return await evalInPage('!!window.attendanceTest&&document.querySelectorAll(".attendance-card").length===2&&!document.getElementById("attendanceForm").hidden');}catch{return false;}});
   assert.equal(await evalInPage('document.getElementById("attendanceSummary").textContent'),'回答状況　1/2件回答済み');
+  const refreshLayout=await evalInPage('(()=>{const n=document.getElementById("attendanceName"),b=document.getElementById("attendanceReload"),row=n.parentElement,r=row.getBoundingClientRect(),a=n.getBoundingClientRect(),c=b.getBoundingClientRect();return {sameRow:row===b.parentElement,display:getComputedStyle(row).display,dy:Math.abs((a.top+a.bottom-c.top-c.bottom)/2),right:Math.abs(r.right-c.right),type:b.type,enabled:!b.disabled}})()');
+  assert.equal(refreshLayout.sameRow,true);assert.equal(refreshLayout.display,'flex');assert.ok(refreshLayout.dy<=2);assert.ok(refreshLayout.right<=2);assert.equal(refreshLayout.type,'button');assert.equal(refreshLayout.enabled,true);
+  await evalInPage('document.getElementById("attendanceReload").click()');
+  await until(()=>evalInPage('!document.getElementById("attendanceReload").disabled&&document.querySelectorAll(".attendance-card").length===2'));
+  assert.equal(await evalInPage('attendanceTest.calls.filter(x=>x[0]==="/api/attendance/mine").length'),2);
   assert.equal(await evalInPage('document.getElementById("attendanceEditor").hidden'),true);
   await until(()=>evalInPage('!document.querySelector(".attendance-card-header").disabled'));
   await evalInPage('document.querySelector(".attendance-card-header").click()');

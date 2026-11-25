@@ -3,7 +3,7 @@
 .attendance-header{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
 .attendance-header h1{font-size:20px;margin:0;line-height:1.35;color:#20374b}
 .attendance-header button{flex:none;white-space:nowrap;padding:8px 11px}
-.attendance-name{font-size:16px;font-weight:700;margin:0 0 2px}
+.attendance-name-row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:8px 0 0}.attendance-name{font-size:16px;font-weight:700;margin:0;min-width:0;overflow-wrap:anywhere}.attendance-shell #attendanceReload{flex:none;width:auto;margin:0 0 0 auto;white-space:nowrap;padding:8px 12px}
 .attendance-shell form{margin:12px 0;gap:12px}
 .attendance-summary{background:white;border:1px solid #dce5ee;border-radius:14px;padding:14px 15px;box-shadow:0 2px 6px #172c4610}
 #attendanceSummary{font-size:17px;font-weight:700;color:#263746;margin:0 0 9px}
@@ -36,7 +36,7 @@
 .attendance-shell button.attendance-choice.absent[aria-pressed="true"]{background:#e8ebef;border-color:#7b8792;color:#465562}
 .attendance-actions{display:grid;grid-template-columns:auto 1fr;gap:8px}
 .attendance-shell button.attendance-submit{background:#2e7d32;color:#fff;border-color:#2e7d32;width:100%}
-.attendance-shell #attendanceReload,.attendance-shell #attendanceAuth{width:100%;margin-top:8px}
+.attendance-shell #attendanceAuth{width:100%;margin-top:8px}
 .attendance-shell button:focus-visible{outline:3px solid #1976d2;outline-offset:2px}
 @media(max-width:340px){.attendance-shell{padding:12px 9px}.attendance-header h1{font-size:17px}.attendance-card-header{padding:10px}.attendance-date{font-size:14px}.attendance-badge{padding:3px 6px}}
 
@@ -46,3 +46,5 @@
 .stage-ui .attendance-shell button{min-height:44px!important}
 .stage-ui .attendance-shell button.attendance-choice{min-height:76px!important}
 .stage-ui .attendance-shell #attendanceMemo{height:46px!important;min-height:46px!important}
+
+.attendance-name-row[hidden]{display:none!important}
