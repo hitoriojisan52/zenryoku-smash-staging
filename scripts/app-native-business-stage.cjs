@@ -249,7 +249,7 @@ function guestWitnessClauses(){
 }
 // Candidate for the future pin-enabled deploy gate; strict zero-admin witness.
 function developerZeroAdminProofSql(){
- return "EXISTS(SELECT 1 FROM app_developer_accounts d JOIN members m ON m.member_id=d.member_id JOIN app_developer_pin_state p ON p.member_id=d.member_id JOIN operation_audit a ON a.actor_member_id=d.member_id AND a.target_id=d.member_id AND a.operation='developer.self_role' JOIN app_developer_switches x ON a.operation_id='DEV-'||x.request_event AND x.member_id=d.member_id JOIN app_developer_pin_events e ON e.event_hash=x.confirmation_event AND e.member_id=d.member_id WHERE m.active=1 AND m.is_admin=0 AND d.elevated=0 AND d.phrase_hash IS NOT NULL AND length(d.phrase_hash)=64 AND d.role_version=x.expected_version+1 AND x.state='completed' AND x.to_role IN ('member','duty') AND json_extract(a.result_json,'$.response.version')=d.role_version AND json_extract(a.result_json,'$.response.to')=x.to_role AND e.kind='verified' AND (SELECT COUNT(*) FROM operation_audit pa WHERE pa.operation='developer.pin_change' AND pa.actor_member_id=d.member_id AND pa.target_id=d.member_id)=p.pin_version AND (SELECT COUNT(*) FROM app_developer_accounts)=1)";
+ return "EXISTS(SELECT 1 FROM app_developer_accounts d JOIN members m ON m.member_id=d.member_id JOIN app_developer_pin_state p ON p.member_id=d.member_id JOIN operation_audit a ON a.actor_member_id=d.member_id AND a.target_id=d.member_id AND a.operation='developer.self_role' JOIN app_developer_switches x ON a.operation_id='DEV-'||x.request_event AND x.member_id=d.member_id JOIN app_developer_pin_events e ON e.event_hash=x.confirmation_event AND e.member_id=d.member_id WHERE m.active=1 AND m.is_admin=0 AND d.elevated=0 AND d.phrase_hash IS NOT NULL AND length(d.phrase_hash)=64 AND d.role_version=x.expected_version+1 AND x.state='completed' AND x.to_role IN ('member','duty') AND p.duty_override=CASE WHEN x.to_role='duty' THEN 1 ELSE 0 END AND json_extract(a.result_json,'$.response.version')=d.role_version AND json_extract(a.result_json,'$.response.to')=x.to_role AND e.kind='verified' AND (SELECT COUNT(*) FROM operation_audit pa WHERE pa.operation='developer.pin_change' AND pa.actor_member_id=d.member_id AND pa.target_id=d.member_id)=p.pin_version AND (SELECT COUNT(*) FROM app_developer_accounts)=1)";
 }
 function setupWitnessSql(tables,allowSchedule=false,deletion=false,memberState=false,guestState=false,receiptState=false,developerState=false,pinState=false){
  if(pinState&&!developerState)stop('DEVELOPER_PIN_WITNESS_SCOPE');
@@ -998,7 +998,8 @@ async function main(){
    if(messaging.fromSurface(c,prior)!==oldBot)stop('MESSAGING_SURFACE_CHANGED');
    // Provision all complete menus before installing the new auto-sync worker.
    // This prevents a concurrent signed event from linking a partly uploaded menu.
-    const readMenuRows=()=>query(c,conf,"SELECT m.line_user_id AS sub, CASE WHEN m.is_admin=1 "+(richV3?"THEN 'admin' WHEN":"OR")+" EXISTS(SELECT 1 FROM team_memberships tm JOIN duty_teams t ON t.team_id=tm.team_id WHERE tm.member_id=m.member_id AND tm.active=1 AND t.active=1) THEN 'manager' ELSE 'member' END AS role FROM members m WHERE m.active=1 ORDER BY m.member_id");
+    const {effectiveDutySql}=await import('../d1-staging/app-native/effective-role.mjs');
+    const readMenuRows=()=>query(c,conf,"SELECT m.line_user_id AS sub, CASE WHEN m.is_admin=1 "+(richV3?"THEN 'admin' WHEN":"OR") +" "+effectiveDutySql(pinState)+" THEN 'manager' ELSE 'member' END AS role FROM members m WHERE m.active=1 ORDER BY m.member_id");
     let preparedMenus=null;
     if(richProof&&richV3){
      const current=await messaging.preflight(c,oldBot);
@@ -1127,11 +1128,11 @@ async function main(){
      // Only after the compatible Worker passed all existing safety witnesses.
      // No schedule change on a rerun, unrecognized inventory or old deployment.
      await proveDb(c);const cronBefore=await proveWorker(c,{fresh:false,allowCron:true});
-     assertBindings(c,cronBefore,approval,liffId,complete,memberState,guestState,receiptUrl,schemaMode.longState,schemaMode.developerState);
+     assertBindings(c,cronBefore,approval,liffId,complete,memberState,guestState,receiptUrl,schemaMode.longState,schemaMode.developerState,schemaMode.pinState);
      if(cronBefore.cron.length!==1||cronBefore.cron[0]!==LEGACY_CRON)stop('CRON_UPGRADE_SCOPE');
      await registerCron(c,fetch,{upgrade:true});
      const cronAfter=await proveWorker(c,{fresh:false,allowCron:true});
-     assertBindings(c,cronAfter,approval,liffId,complete,memberState,guestState,receiptUrl,schemaMode.longState,schemaMode.developerState);
+     assertBindings(c,cronAfter,approval,liffId,complete,memberState,guestState,receiptUrl,schemaMode.longState,schemaMode.developerState,schemaMode.pinState);
      if(cronAfter.cron.length!==1||cronAfter.cron[0]!==CRON)stop('CRON_WITNESS_FAILED');
      console.log('ZS_APP_STAGE_DAILY_CRON_READY: exactly 0 15 * * *; JST midnight, no manual tick');
     }

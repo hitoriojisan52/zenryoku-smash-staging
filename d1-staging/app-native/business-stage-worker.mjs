@@ -30,6 +30,9 @@ export async function handleBusinessStage(req,env,options={}){
   const devEnabled=env.APP_NATIVE_DEVELOPER_ENABLED==='true';
   const longEnabled=env.APP_NATIVE_LONG_SESSION_ENABLED==='true',pinEnabled=env.APP_NATIVE_DEVELOPER_PIN_ENABLED==='true';
   if(env.APP_NATIVE_DEVELOPER_PIN_ENABLED!==undefined&&(!pinEnabled||!devEnabled))return reply(503,{ok:false,error:'unavailable'});
+  // A missing binding after the upgrade must not silently reinterpret a
+  // protected member's real team as application duty permission.
+  if(devEnabled&&!pinEnabled){const p=await env.APP_NATIVE_BFF_DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='app_developer_pin_state'").first();if(p?.name==='app_developer_pin_state')return reply(503,{ok:false,error:'unavailable'});}
   if(env.APP_NATIVE_DEVELOPER_ENABLED!==undefined&&(!devEnabled||!longEnabled||!scheduleOnly||!messagingReady(env)))return reply(503,{ok:false,error:'unavailable'});
   if(env.APP_NATIVE_LONG_SESSION_ENABLED!==undefined&&(!longEnabled||!scheduleOnly||env.APP_NATIVE_LIFF_ENABLED!=='true'||env.ZS_APP_STAGE_MEMBER_ENABLED!=='true'||env.ZS_APP_STAGE_RECEIPT_ENABLED!=='true'))return reply(503,{ok:false,error:'unavailable'});
   if(u.pathname===P+'health'&&req.method==='GET'&&!u.search){
