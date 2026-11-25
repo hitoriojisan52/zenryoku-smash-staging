@@ -1,4 +1,4 @@
-import {readMatchPractices,readMatch,createMatch,updateMatch,deleteMatch,lookupMatch,issueMatchGuest,revokeMatchGuest,readMatchGuest,listDeletedMatchArchives,previewMatchRestore,restoreMatch} from './match-native.mjs';
+import {readMatchPractices,readMatch,createMatch,updateMatch,deleteMatch,lookupMatch,issueMatchGuest,revokeMatchGuest,readMatchGuest,listDeletedMatchArchives,previewMatchRestore,restoreMatch,matchErrorDetails} from './match-native.mjs';
 import {readLedger,changeLedger,lookupLedger,ledgerErrorDetails} from './ledger.mjs';
 import {uploadReceipt,readReceipt,lookupReceipt,listReceiptReview,inspectReceiptReview} from './receipt.mjs';
 import {createReceiptGasStore} from './receipt-gas-store.mjs';
@@ -492,7 +492,8 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchIm
   const code=e?.code==='schedule_read_forbidden'?'forbidden':e?.code==='schedule_read_unauthenticated'?'unauthorized':
    known.has(e?.code)?e.code:'unavailable';
   // Only fixed diagnostic enums; never serialize exception text or input values.
-  const detail=new URL(req.url).pathname.startsWith(P+'ledger')&&ledgerErrorDetails.includes(e?.detail)&&['invalid_input','conflict'].includes(code)?e.detail:null;
+  const errorPath=new URL(req.url).pathname;
+  const detail=['invalid_input','conflict'].includes(code)&&((errorPath.startsWith(P+'ledger')&&ledgerErrorDetails.includes(e?.detail))||(matchRoutes.has(errorPath)&&matchErrorDetails.includes(e?.detail)))?e.detail:null;
   return json(status,{ok:false,error:code,...(detail?{detail}:{})});
  }
 }
