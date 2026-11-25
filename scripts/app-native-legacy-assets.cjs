@@ -120,6 +120,7 @@ const navigationUiEdits=[
   ]
 ];
 const releaseUiEdits=[
+  ["$('ledgerEditTitle').textContent=row?'収支を修正':'収支を追加';","$('ledgerEditTitle').textContent=row?'📊 収支を修正':'📊 収支を追加';$('ledgerEditDescription').textContent=row?'収支の内容を修正してください。':'登録区分を選択して、収支の内容を入力してください。';"],
   [
     "name.textContent='👤 '+p.name;",
     "name.textContent=(p.number?p.number+'. ':'👤 ')+p.name;"
@@ -611,6 +612,12 @@ function legacyAssets(root){
  if(!scheduleCss.includes('.schedule-card-actions'))throw Error('schedule style contract');
  assets['d1-schedule-master.css']=scheduleCss+'\n.stage-ui .visitor-shell .schedule-list{max-height:none;overflow:visible}.stage-ui .schedule-list-toolbar{display:flex;gap:6px;justify-content:space-between;margin:8px 0}.stage-ui .ledger-controls{display:flex;gap:5px;align-items:center;flex-wrap:wrap}.stage-ui .ledger-controls select{flex:1;min-width:100px}.stage-ui .payout-date-field{display:flex;align-items:center;gap:5px}';
  assets['schedule-master.html']='<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>全力☆スマッシュ 練習日程マスタ</title><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="stage-ui.css"><link rel="stylesheet" href="registration.css"><link rel="stylesheet" href="d1-visitor.css"><link rel="stylesheet" href="d1-schedule-master.css"></head><body class="stage-ui visitor-page" data-liff-id=""><main id="scheduleDialog" class="visitor-shell"><header class="visitor-page-header"><h1>📅 練習日程マスタ</h1><button id="schedulePageClose" type="button" class="btn-outline">✕ 閉じる</button></header><p id="schedulePageStatus" class="stage-system-message stage-system-message--processing" role="status" aria-live="polite">練習日程を読み込んでいます…</p><p id="stageInlineError" class="stage-system-message stage-system-message--error" role="alert" hidden></p><section id="scheduleContent">'+scheduleContent+'</section><p id="scheduleClosed" hidden>画面を閉じました。LINEから開き直してください。</p></main>'+scheduleDialogs+'<script src="https://static.line-scdn.net/liff/edge/2/sdk.js" async></script>'+scheduleTags+'</body></html>';
+ // Finance forms follow the confirmed visitor form spacing, labels and
+ // button policy. Keep all input IDs, native constraints and save handlers.
+ replaceAsset('live.html','<h2>💴 立替精算</h2><form id="reimbursementForm">','<h2>💴 立替精算</h2><p class="native-entry-description">立替精算の内容を入力してください。</p><form id="reimbursementForm">');
+ replaceAsset('live.html','<h2 id="ledgerEditTitle">収支を追加</h2>','<h2 id="ledgerEditTitle">📊 収支を追加</h2><p id="ledgerEditDescription" class="native-entry-description">登録区分を選択して、収支の内容を入力してください。</p>');
+ replaceAsset('stage-ui.css','.stage-ui .visitor-new-form-section form{padding:6px 9px 8px}', '.stage-ui .visitor-new-form-section form,.stage-ui #reimbursementForm,.stage-ui #ledgerEditForm{padding:6px 9px 8px}');
+ assets['stage-ui.css']+='\n.stage-ui :is(#reimbursementForm,#ledgerEditForm){box-sizing:border-box;background:#fff;border:1px solid #cfd8df;border-radius:7px;min-width:0}.stage-ui .native-entry-description{font-size:13px;line-height:1.4;color:#405466;margin:0 0 6px;overflow-wrap:anywhere}.stage-ui :is(#reimbursementForm,#ledgerEditForm) :is(.dialog-input,.dialog-select){box-sizing:border-box;max-width:100%;min-width:0}.stage-ui :is(#reimbursementForm,#ledgerEditForm) .dialog-input[type="file"]{height:auto!important;overflow:hidden}.stage-ui :is(#reimbursementForm,#ledgerEditForm) .modal-actions{flex-wrap:wrap}';
  // Approved native-only management presentation refinements.
  assets['live.html']=assets['live.html'].replace(/(<button\b[^>]*\bid="matchManage"[^>]*>)🏸 対戦表<\/button>/,'$1🏸 対戦表操作</button>');
  replaceAsset('live.html','<input id="ledgerMonth" type="month">','<select id="ledgerMonth" disabled></select>');
