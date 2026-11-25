@@ -50,9 +50,9 @@ export async function readLineParticipants(db,sub,now=new Date()){
  const lines=['【現在の参加予定一覧】'];
  for(const [date,{place,time,people}] of groups){
   lines.push('');
-  lines.push('■ '+date.replace(/-/g,'/')+'('+weekdays[new Date(date+'T00:00:00Z').getUTCDay()]+')'+time+(place?'@'+place:'')+'（計'+people.length+'名）');
+  lines.push('■ '+date.replace(/-/g,'/')+'('+weekdays[new Date(date+'T00:00:00Z').getUTCDay()]+')'+time+(place?'@'+place:'')+'(計'+people.length+'名)');
   if(!people.length)lines.push('  まだ参加登録はありません');
-  else for(const p of numberNativeParticipants(people))lines.push('  '+p.number+'. '+p.displayName+(categories[p.category]?' ['+categories[p.category]+']':'')+(p.memo?' ※'+p.memo:''));
+  else for(const p of numberNativeParticipants(people))lines.push(p.number+'. '+p.displayName+(categories[p.category]?' ['+categories[p.category]+']':'')+(p.memo?' ※'+p.memo:''));
  }
  const text=lines.join('\n');if(!validText(text))throw Error('unavailable');return text;
 }
