@@ -946,6 +946,12 @@ const {DatabaseSync}=require('node:sqlite');
  // Live participant editing is allowed after creation, while the match keeps the original snapshot.
  const originalRoster=JSON.stringify(v.session.people),originalNumbers=JSON.stringify(v.numberMap);
  const changedParticipant={operationId:'OP-SYN-MATCH-ROSTER-EDIT1',practiceId,participantId:'M-FIX-MATCH-0',action:'edit',expectedVersion:0,name:'架空0',nameKana:'カクウ0',category:'member',attending:false,memo:'変更済'};
+ // Finance protection must still reject edits on a confirmed practice.
+ await mData('participant/change',ah,{...changedParticipant,operationId:'OP-SYN-MATCH-ROSTER-BLOCK'},409);
+ const {changeLedger}=await import('../d1-staging/app-native/ledger.mjs');
+ const rosterLedgerCtx={...day,now:new Date('2026-12-02T03:00:00Z')};
+ const rosterLedgerVersion=()=>sql.prepare('SELECT version FROM ledger_rows WHERE row_id=?').get(rowId).version;
+ await changeLedger({...rosterLedgerCtx,body:{operationId:'OP-SYN-MATCH-ROSTER-UNLOCK',action:'unlock',rowId,expectedVersion:rosterLedgerVersion()}});
  const changed=await mData('participant/change',ah,changedParticipant);assert.equal(changed.version,1);
  const liveList=await mData('participant/list',ah,{practiceId});assert.equal(liveList.matchLocked,false);assert.equal(liveList.participants.find(p=>p.participantId===changedParticipant.participantId).attending,false);
  const same=await mData('match/get',ah,{practiceId});assert.equal(JSON.stringify(same.session.people),originalRoster);assert.equal(JSON.stringify(same.numberMap),originalNumbers);
@@ -991,6 +997,7 @@ const {DatabaseSync}=require('node:sqlite');
  // Restore live fixture membership for the existing restore preimage gate, without modifying match history.
  await mData('participant/change',ah,{...changedParticipant,operationId:'OP-SYN-MATCH-ROSTER-EDIT2',expectedVersion:1,attending:true,memo:''});
  sql.prepare('DELETE FROM attendances WHERE practice_id=? AND participant_id=?').run(practiceId,'M-FIX-MATCH-LATE');
+ await changeLedger({...rosterLedgerCtx,body:{operationId:'OP-SYN-MATCH-ROSTER-CONFIRM',action:'confirm',rowId,expectedVersion:rosterLedgerVersion()}});
  assert.ok(!JSON.stringify(sql.prepare("SELECT * FROM operation_audit WHERE operation_id=?").get(issue.operationId)).includes(token1));
  await assert.rejects(()=>readMatchGuest({...gc,now:new Date(g1.expiresAt),body:{token:token1}}),e=>e.code==='forbidden');
  await assert.rejects(()=>readMatchGuest({...gc,body:{token:'0'.repeat(64)}}),e=>e.code==='forbidden');
