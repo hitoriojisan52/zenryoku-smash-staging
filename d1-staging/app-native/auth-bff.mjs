@@ -14,7 +14,7 @@ import {readAppNativeScheduleInquiry} from './schedule-inquiry.mjs';
 import {readAppNativeMemberManagement} from './member-read.mjs';
 import {developerEnabled,developerAuthorized,developerFence,developerEnrollmentPending,enrollDeveloper,developerPinEnabled,rotateDeveloperPin,developerMasterEnabled,readDeveloperPassphrase,changeDeveloperPassphrase} from './developer-authority.mjs';
 import {readMemberStatus,applyMember,memberChange,lookupMemberChange} from './member-write.mjs';
-import {readAttendanceMine,submitAttendance,lookupAttendance,readParticipantList,changeParticipant,lookupParticipantChange,readVisitorPractices,readVisitorMine,readVisitorAdmin,requestVisitor,decideVisitor,modifyVisitor,lookupVisitorChange} from './participation.mjs';
+import {readAttendanceMine,submitAttendance,lookupAttendance,readParticipantList,readParticipantView,changeParticipant,lookupParticipantChange,readVisitorPractices,readVisitorMine,readVisitorAdmin,requestVisitor,decideVisitor,modifyVisitor,lookupVisitorChange} from './participation.mjs';
 import {addAppNativeSchedule,lookupAppNativeScheduleAdd} from './schedule-add.mjs';
 import {autoPublishAddedPractice} from './schedule-auto.mjs';
 import {confirmAppNativeSchedule,lookupAppNativeScheduleConfirm} from './schedule-confirm.mjs';
@@ -320,7 +320,7 @@ const receiptRoutes=new Map([[P+'receipt/upload',uploadReceipt],[P+'receipt/get'
 const ledgerRoutes=new Map([[P+'ledger',readLedger],[P+'ledger/change',changeLedger],[P+'ledger/lookup',lookupLedger]]);
 const collectionRoutes=new Map([[P+'overview',readCollection],[P+'payment',setPayment],[P+'category',setCategory],[P+'adjustment',setAdjustment],[P+'expense',setExpense],[P+'cash/get',readCash],[P+'cash/save',saveCash],[P+'collection/lookup',lookupCollection]]);
 const collectionWrites=new Set(['payment','category','adjustment','expense','cash/save'].map(x=>P+x));
-const participationRoutes=new Map([[P+'attendance/mine',readAttendanceMine],[P+'attendance/submit',submitAttendance],[P+'attendance/lookup',lookupAttendance],[P+'participant/list',readParticipantList],[P+'participant/change',changeParticipant],[P+'participant/lookup',lookupParticipantChange],[P+'visitor/practices',readVisitorPractices],[P+'visitor/mine',readVisitorMine],[P+'visitor/admin-list',readVisitorAdmin],[P+'visitor/request',requestVisitor],[P+'visitor/decide',decideVisitor],[P+'visitor/modify',modifyVisitor],[P+'visitor/lookup',lookupVisitorChange]]);
+const participationRoutes=new Map([[P+'attendance/mine',readAttendanceMine],[P+'attendance/submit',submitAttendance],[P+'attendance/lookup',lookupAttendance],[P+'participant/list',readParticipantList],[P+'participant/view',readParticipantView],[P+'participant/change',changeParticipant],[P+'participant/lookup',lookupParticipantChange],[P+'visitor/practices',readVisitorPractices],[P+'visitor/mine',readVisitorMine],[P+'visitor/admin-list',readVisitorAdmin],[P+'visitor/request',requestVisitor],[P+'visitor/decide',decideVisitor],[P+'visitor/modify',modifyVisitor],[P+'visitor/lookup',lookupVisitorChange]]);
 const participationWrites=new Set(['attendance/submit','participant/change','visitor/request','visitor/decide','visitor/modify'].map(x=>P+x));
 const routes=new Map([
  [P+'schedule/list',readAppNativeScheduleList],
@@ -491,7 +491,8 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchIm
   requireApi(req,c,true);
   const allowStatus=c.membersEnabled&&path===P+'member/status';
   const s=await session(req,c,clock,true,allowStatus);
-  const developerOnly=c.developerEnabled&&developerPaths.has(path);
+  let developerOnly=c.developerEnabled&&developerPaths.has(path);
+  if(path===P+'participant/view'&&s.source!=='liff')deny(403,'forbidden');
   if(developerOnly&&!await developerAuthorized(c.db,s.sub,s.memberBinding))deny(403,'forbidden');
   // Authenticate and check the current role before accepting a large receipt.
   if(receiptRoutes.has(path)){
@@ -499,6 +500,7 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchIm
    if(!m||m.member_id!==s.memberBinding)deny(403,'forbidden');
   }
   const body=await readBody(req,path===P+'receipt/upload'?2050000:4096);
+  if(path===P+'visitor/modify'&&body.action==='adminDelete'){if(!c.developerEnabled||!await developerAuthorized(c.db,s.sub,s.memberBinding))deny(403,'forbidden');developerOnly=true;}
   if(path===P+'schedule/list'&&Object.keys(body).some(k=>k!=='month'))deny(400,'invalid_input');
   let store;
   if(c.receiptEnabled&&(receiptRoutes.has(path)||[P+'ledger/change',P+'schedule/delete-preview',P+'schedule/delete'].includes(path))){
@@ -588,7 +590,7 @@ export async function handleAppNativeWorker(req,env,options={}){
    const n=random();
    // Only a fixed destination may be selected, after the existing LIFF exchange.
    // No caller-supplied URL, identity, role or permission is ever accepted.
-   const entries={management:'/d1-app/liff/live.html',...(c.membersEnabled?{registration:'/d1-app/liff/registration.html',scheduleMaster:'/d1-app/liff/schedule-master.html'}:{}),...(c.participationEnabled?{attendance:'/d1-app/liff/attendance.html',visitor:'/d1-app/liff/visitor.html',visitorAdmin:'/d1-app/liff/visitor-admin.html'}:{}),...(c.matchEnabled?{match:'/d1-app/liff/match-view.html'}:{})};
+   const entries={management:'/d1-app/liff/live.html',...(c.membersEnabled?{registration:'/d1-app/liff/registration.html',scheduleMaster:'/d1-app/liff/schedule-master.html'}:{}),...(c.participationEnabled?{attendance:'/d1-app/liff/attendance.html',visitor:'/d1-app/liff/visitor.html',visitorAdmin:'/d1-app/liff/visitor-admin.html',participants:'/d1-app/liff/participants.html'}:{}),...(c.matchEnabled?{match:'/d1-app/liff/match-view.html'}:{})};
    // No URL rewriting before liff.init; no raw tokens in HTML, storage or logs.
    const html='<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>全力☆スマッシュ</title><style nonce="'+n+'">body{font-family:system-ui,sans-serif;margin:16px;color:#182334}#status{padding:12px;background:#eef4ff;border:1px solid #9dbdf0;border-radius:6px}#status.error{background:#feecec;border-color:#dc8686}.spin{display:inline-block;width:12px;height:12px;border:2px solid #a8c4ec;border-top-color:#1767c4;border-radius:50%;animation:spin 1s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}</style><main><h1>全力☆スマッシュ</h1><p id="status" role="status"><span class="spin"></span> LINE本人認証を確認しています…</p></main><script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script><script nonce="'+n+'">(async()=>{const status=document.getElementById("status");const post=async(p,body)=>{const r=await fetch("/d1-app/v1/auth/liff/"+p,{method:"POST",credentials:"same-origin",cache:"no-store",redirect:"error",headers:{"x-zs-request":"1","content-type":"application/json"},signal:AbortSignal.timeout(15000),body:JSON.stringify(body)});if(!r.ok)throw Error();const j=await r.json();if(j.ok!==true)throw Error();return j.data;};try{if(!window.liff)throw Error();let timer;try{await Promise.race([liff.init({liffId:'+JSON.stringify(c.liffId)+',withLoginOnExternalBrowser:true}),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error()),15000);})]);}finally{clearTimeout(timer);}if(!liff.isLoggedIn())throw Error();const idToken=liff.getIDToken(),accessToken=liff.getAccessToken();if(!idToken||!accessToken)throw Error();const c=await post("challenge",{});await post("exchange",{challenge:c.challenge,idToken,accessToken});const q=new URLSearchParams(location.search),values=q.getAll("entry"),states=q.getAll("liff.state"),routes='+JSON.stringify(entries)+';let entry="";if(values.length===1&&states.length===0)entry=values[0];else if(values.length===0&&states.length===1)entry=Object.keys(routes).find(k=>states[0]==="?entry="+k||states[0]==="/?entry="+k)||"";location.replace(Object.hasOwn(routes,entry)?routes[entry]:routes.management);}catch{status.className="error";status.textContent="❌ LINE本人認証を確認できませんでした。LINEから開き直してください。";}})();</script></html>';
    return new Response(html,{headers:{...safe,'content-type':'text/html; charset=utf-8','content-security-policy':"default-src 'none'; script-src 'nonce-"+n+"' https://static.line-scdn.net; style-src 'nonce-"+n+"'; connect-src 'self' https://api.line.me https://access.line.me https://liff.line.me https://static.line-scdn.net; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"}});
@@ -612,6 +614,17 @@ export async function handleAppNativeWorker(req,env,options={}){
    if(!c.guestShareEnabled||env.APP_NATIVE_BUSINESS_ENABLED!=='true'||req.method!=='GET'||url.search||!options.legacyAssets?.['guest.html'])deny(404,'not_found');
    return new Response(options.legacyAssets['guest.html'],{headers:{...safe,'content-type':'text/html; charset=utf-8','x-robots-tag':'noindex, nofollow','content-security-policy':"default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"}});
   }catch{return json(404,{ok:false,error:'not_found'});}
+ }
+ if(url.pathname==='/d1-app/liff/participants.html'){
+  try{
+   const c=config(env,req);
+   if(!c.participationEnabled||!c.liffId||env.APP_NATIVE_BUSINESS_ENABLED!=='true'||req.method!=='GET'||url.search||!options.legacyAssets?.['participants.html'])deny(404,'not_found');
+   const s=await session(req,c,options.clock||(()=>new Date()),false);
+   if(s.source!=='liff')deny(401,'unauthorized');
+   const m=await one(c,'SELECT active FROM members WHERE line_user_id=?',s.sub);
+   if(m?.active!==1)deny(403,'forbidden');
+   return new Response(options.legacyAssets['participants.html'].replace('data-liff-id=""','data-liff-id="'+c.liffId+'"'),{headers:{...safe,'content-type':'text/html; charset=utf-8','content-security-policy':"default-src 'none'; script-src 'self' https://static.line-scdn.net; style-src 'self'; connect-src 'self' https://api.line.me https://access.line.me https://liff.line.me https://static.line-scdn.net; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"}});
+  }catch(e){if(e?.status===401)return redirect('/d1-app/liff/?entry=participants');return json(e?.status===403?403:404,{ok:false,error:e?.status===403?'forbidden':'not_found'});}
  }
  if(url.pathname==='/d1-app/liff/attendance.html'){
   try{

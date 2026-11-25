@@ -76,7 +76,7 @@
   const v=await request(path,body);if(!v||!Array.isArray(v.practices)||(path==='participant/list'&&v.readOnly!==false))throw error('取得結果を確認できません。','D1_READ_INVALID',503);if(p)clearParticipation(p);return v;
  }
  async function participationWrite(path,body){
-  const a=await actor(false);if(!a.participationAvailable)throw error('この機能はD1移行中です。','D1_UNSUPPORTED',403);
+  const a=await actor(false);if(!a.participationAvailable||path==='visitor/modify'&&body.action==='adminDelete'&&!a.developerAvailable)throw error('利用権限がありません。','forbidden',403);
   if(participationJournal())throw unknown();
   const p={path,operationId:body.operationId,target:path==='attendance/submit'?body.practiceId:path==='participant/change'?body.participantId:body.requestId,...(path==='participant/change'?{practiceId:body.practiceId}:{})};
   if(!validOp(p.operationId)||typeof p.target!=='string'||!/^[A-Za-z0-9_-]{3,100}$/.test(p.target))throw error('入力を確認してください。','invalid_input',400);
@@ -193,7 +193,9 @@
   }
  }
  async function dispatch(path,body={}){
-  if(location.pathname==='/d1-app/liff/visitor.html'&&(!['/api/session','/api/visitor/practices','/api/visitor/mine','/api/visitor/request','/api/visitor/modify'].includes(path)||(path==='/api/visitor/modify'&&body?.action==='adminEdit')))throw error('この画面では利用できない操作です。','D1_UNSUPPORTED',403);
+  if(location.pathname==='/d1-app/liff/participants.html'&&!['/api/session','/api/participant/view'].includes(path))throw error('閲覧専用画面では利用できない操作です。','D1_UNSUPPORTED',403);
+  if(path==='/api/participant/view'){const a=await actor(false);if(!a.participationAvailable)throw error('利用権限がありません。','forbidden',403);const v=await request('participant/view',body);if(v?.readOnly!==true||!Array.isArray(v.practices)||!Array.isArray(v.participants))throw error('取得結果を確認できません。','D1_READ_INVALID',503);return v;}
+  if(location.pathname==='/d1-app/liff/visitor.html'&&(!['/api/session','/api/visitor/practices','/api/visitor/mine','/api/visitor/request','/api/visitor/modify'].includes(path)||(path==='/api/visitor/modify'&&['adminEdit','adminDelete'].includes(body?.action))))throw error('この画面では利用できない操作です。','D1_UNSUPPORTED',403);
   if(location.pathname==='/d1-app/liff/visitor-admin.html'&&(!['/api/session','/api/visitor/admin-list','/api/visitor/decide','/api/visitor/modify'].includes(path)||(path==='/api/visitor/modify'&&body?.action!=='adminEdit')))throw error('この画面では利用できない操作です。','D1_UNSUPPORTED',403);
   if(location.pathname==='/d1-app/liff/schedule-master.html'&&!['/api/session','/api/schedule/list','/api/schedule/change','/api/schedule/delete-preview'].includes(path))throw error('この画面では利用できない操作です。','D1_UNSUPPORTED',403);
   if(location.pathname==='/d1-app/liff/attendance.html'&&!['/api/session','/api/attendance/mine','/api/attendance/submit'].includes(path))throw error('この画面では利用できない操作です。','D1_UNSUPPORTED',403);
