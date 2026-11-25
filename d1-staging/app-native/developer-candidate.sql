@@ -1,9 +1,10 @@
 -- Candidate only; real schema, identity enrollment and activation require approval.
 CREATE TABLE app_developer_accounts (
  member_id TEXT PRIMARY KEY NOT NULL REFERENCES members(member_id),
- phrase_hash TEXT NOT NULL CHECK(length(phrase_hash)=64),
+ phrase_hash TEXT CHECK(phrase_hash IS NULL OR length(phrase_hash)=64),
  elevated INTEGER NOT NULL CHECK(elevated IN (0,1)),
- role_version INTEGER NOT NULL DEFAULT 0 CHECK(role_version>=0)
+ role_version INTEGER NOT NULL DEFAULT 0 CHECK(role_version>=0),
+ CHECK(phrase_hash IS NOT NULL OR (elevated=0 AND role_version=0))
 );
 CREATE TABLE app_developer_switches (
  request_event TEXT PRIMARY KEY NOT NULL CHECK(length(request_event)=64),
@@ -32,8 +33,8 @@ WHEN EXISTS(SELECT 1 FROM app_developer_accounts WHERE member_id=OLD.member_id)
  AND NEW.is_admin=CASE WHEN x.to_role IN ('admin','developer') THEN 1 ELSE 0 END)
 BEGIN SELECT RAISE(ABORT,'DEVELOPER_ROLE_PROTECTED'); END;
 CREATE TRIGGER tr_developer_audit_update BEFORE UPDATE ON operation_audit
-WHEN OLD.operation='developer.self_role'
+WHEN OLD.operation IN ('developer.self_role','developer.enroll')
 BEGIN SELECT RAISE(ABORT,'DEVELOPER_AUDIT_IMMUTABLE'); END;
 CREATE TRIGGER tr_developer_audit_delete BEFORE DELETE ON operation_audit
-WHEN OLD.operation='developer.self_role'
+WHEN OLD.operation IN ('developer.self_role','developer.enroll')
 BEGIN SELECT RAISE(ABORT,'DEVELOPER_AUDIT_IMMUTABLE'); END;

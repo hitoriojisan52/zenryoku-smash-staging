@@ -23,11 +23,31 @@ async function account(db,sub){
  if(!subOk(sub))return null;
  const a=await q(db,"SELECT d.member_id,d.elevated,d.role_version,d.phrase_hash,m.is_admin,"+roleSql+" AS role FROM app_developer_accounts d JOIN members m ON m.member_id=d.member_id WHERE m.line_user_id=? AND m.active=1",sub).first();
  if(!a)return null;
- if(!Object.hasOwn(names,a.role)||!Number.isSafeInteger(a.role_version)||a.role_version<0||![0,1].includes(a.elevated)||a.elevated===1&&a.is_admin!==1||!/^[a-f0-9]{64}$/.test(a.phrase_hash))fail();
+ if(!Object.hasOwn(names,a.role)||!Number.isSafeInteger(a.role_version)||a.role_version<0||![0,1].includes(a.elevated)||a.elevated===1&&a.is_admin!==1||(a.phrase_hash===null?(a.elevated!==0||a.role_version!==0):!/^[a-f0-9]{64}$/.test(a.phrase_hash)))fail();
  return a;
 }
 export async function developerAuthorized(db,sub,memberId){
  const a=await account(db,sub);return !!a&&a.member_id===memberId&&a.role==='developer';
+}
+// Enrollment is allowed only for the preselected identity, after a fresh
+// verified LIFF exchange and the existing CSRF/session/member fence.
+const pendingCondition="EXISTS(SELECT 1 FROM app_developer_accounts d JOIN members m ON m.member_id=d.member_id WHERE d.member_id=? AND m.line_user_id=? AND d.phrase_hash IS NULL AND d.elevated=0 AND d.role_version=0 AND m.active=1 AND m.is_admin=1) AND (SELECT COUNT(*) FROM app_developer_accounts)=1";
+const recentProof="EXISTS(SELECT 1 FROM app_liff_sessions s JOIN app_liff_challenges h ON h.challenge_hash=s.challenge_hash AND h.browser_hash=s.browser_hash WHERE s.session_hash=? AND s.browser_hash=? AND s.member_binding=? AND s.revoked_at IS NULL AND s.expires_at>? AND h.completed_at BETWEEN ? AND ?)";
+export async function developerEnrollmentPending(db,sub,memberId){
+ const a=await account(db,sub);return !!a&&a.member_id===memberId&&a.is_admin===1&&a.phrase_hash===null;
+}
+export async function enrollDeveloper({db,session:s,body,now,key}){
+ const deny=(status,code)=>{throw Object.assign(Error(code),{status,code});};
+ if(s.source!=='liff'||!s.memberBinding||!await developerEnrollmentPending(db,s.sub,s.memberBinding))deny(403,'forbidden');
+ if(!body||Object.keys(body).length!==1||typeof body.phrase!=='string'||!/^[a-f0-9]{32}$/.test(body.phrase))deny(400,'invalid_input');
+ const at=Math.floor(now.getTime()/1000);
+ if(!(await q(db,'SELECT '+recentProof+' AS ok',s.sh,s.bh,s.memberBinding,at,at-300,at).first())?.ok)deny(403,'forbidden');
+ const ph=await developerPhraseHash(key,body.phrase),op='DEV-ENROLL-'+crypto.randomUUID(),requestHash=await appNativeHashRequest(key,['developer.enroll',s.memberBinding]);
+ try{await batch(db,[guard(db,ready+' AND '+pendingCondition+' AND '+recentProof,s.memberBinding,s.sub,s.sh,s.bh,s.memberBinding,at,at-300,at),
+  q(db,"UPDATE app_developer_accounts SET phrase_hash=?,elevated=1,role_version=1 WHERE member_id=? AND phrase_hash IS NULL AND role_version=0",ph,s.memberBinding),changed(db),
+  q(db,"INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,'developer.enroll',?,?,?,?)",op,s.memberBinding,now.toISOString(),s.memberBinding,JSON.stringify({requestHash,response:{enrolled:true,version:1}})),changed(db)]);
+ }catch{deny(503,'result_unknown');}
+ return {enrolled:true};
 }
 export function developerFence(db,sub,memberId){
  return guard(db,"EXISTS(SELECT 1 FROM app_developer_accounts d JOIN members m ON m.member_id=d.member_id WHERE d.member_id=? AND m.line_user_id=? AND m.active=1 AND m.is_admin=1 AND d.elevated=1)",memberId,sub);
@@ -46,7 +66,7 @@ export async function handleDeveloperCommand(env,e,now){
  const text=e.message.text,confirm=/^権限切替確認 ([a-f0-9-]{36})$/.exec(text||''),start=/^([A-Za-z0-9_-]{24,128}) (一般|当番担当|管理者|開発者)$/.exec(text||'');
  if(!confirm&&!start)return null;
  const db=env.APP_NATIVE_BFF_DB,key=env.APP_NATIVE_AUDIT_HMAC_KEY,sub=e.source.userId,at=Math.floor(now.getTime()/1000);
- const a=await account(db,sub);if(!a)return null;
+ const a=await account(db,sub);if(!a||a.phrase_hash===null)return null;
  const event=await hash(key,'event',e.webhookEventId);
  if(start){
   if(!equal(await developerPhraseHash(key,start[1]),a.phrase_hash))return null;
