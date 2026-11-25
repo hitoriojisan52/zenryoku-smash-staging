@@ -274,7 +274,7 @@ const releaseUiEdits=[
 function legacyAssets(root){
  const assets=Object.fromEntries(files.map(name=>[name,fs.readFileSync(path.join(root,name),'utf8')]));
  const errorCatalog=fs.readFileSync(path.join(root,'d1-staging/app-native/d1-errors.js'),'utf8');
- const replaceAsset=(name,from,to)=>{if(assets[name].split(from).length!==2)throw Error('native error UI contract changed: '+name);assets[name]=assets[name].replace(from,to);};
+ const replaceAsset=(name,from,to)=>{if(assets[name].split(from).length!==2)throw Error('native error UI contract changed: '+name+' '+from.slice(0,160));assets[name]=assets[name].replace(from,to);};
  // Native-only shared taxonomy. Keep legacy GAS/Pages files unchanged.
  for(const name of ['stage-ui.js','match-confirm.js','registration.js'])assets[name]=errorCatalog+'\n'+assets[name];
  replaceAsset('stage-ui.js',' function errorDetails(e){',' function errorDetails(e){return w.SMD1Errors.details(e); }\n function legacyErrorDetails(e){');
@@ -696,7 +696,6 @@ function legacyAssets(root){
  replaceAsset('live.html','<dialog id="d1ArchiveHub"',allVisitor+'<dialog id="d1ArchiveHub"');
  const vr='visitor-approval.js';
  replaceAsset(vr,'function card(data,admin){','function card(data,admin,all=false){');
- replaceAsset(vr,"if(!admin)who.append(node('span','visitor-status visitor-status--'+data.status,","if(!admin||all)who.append(node('span','visitor-status visitor-status--'+data.status,");
  replaceAsset(vr,"if(!edit.disabled)edit.addEventListener('click',()=>openEdit(data,admin));","if(!edit.disabled)edit.addEventListener('click',()=>openEdit(data,admin,all));");
  replaceAsset(vr,"  if(admin){\n   for(const [action,label]","  if(admin&&!all){\n   for(const [action,label]");
  replaceAsset(vr,"remove.disabled=isHistory||data.status!=='pending';","remove.disabled=isHistory||data.status!=='pending'||all&&adminConfirmed.has(data.practiceId);");
