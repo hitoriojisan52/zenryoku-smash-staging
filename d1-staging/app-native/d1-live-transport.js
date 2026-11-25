@@ -1,7 +1,7 @@
 /* Dedicated same-origin D1 adapter for the original live.js. Never loaded by GAS/Pages. */
 (function(w){
  'use strict';
- if(location.protocol!=='https:'||!location.hostname.startsWith('zenryoku-smash-app-native-business-stage.')||!location.hostname.endsWith('.workers.dev')||!['/d1-app/live.html','/d1-app/liff/live.html','/d1-app/liff/match.html','/d1-app/liff/match-view.html','/d1-app/liff/attendance.html','/d1-app/liff/visitor.html'].includes(location.pathname))return;
+ if(location.protocol!=='https:'||!location.hostname.startsWith('zenryoku-smash-app-native-business-stage.')||!location.hostname.endsWith('.workers.dev')||!['/d1-app/live.html','/d1-app/liff/live.html','/d1-app/liff/match.html','/d1-app/liff/match-view.html','/d1-app/liff/attendance.html','/d1-app/liff/visitor.html','/d1-app/liff/visitor-admin.html'].includes(location.pathname))return;
  const key='zs-schedule-pending-v1';let csrf='';
  const error=(message,code,status)=>Object.assign(new Error(message),{code,status});
  const unknown=()=>error('保存結果が不明です。再登録せず「更新」で同じ操作を照合してください。','D1_OPERATION_UNKNOWN');
@@ -189,6 +189,7 @@
  }
  async function dispatch(path,body={}){
   if(location.pathname==='/d1-app/liff/visitor.html'&&(!['/api/session','/api/visitor/practices','/api/visitor/mine','/api/visitor/request','/api/visitor/modify'].includes(path)||(path==='/api/visitor/modify'&&body?.action==='adminEdit')))throw error('この画面では利用できない操作です。','D1_UNSUPPORTED',403);
+  if(location.pathname==='/d1-app/liff/visitor-admin.html'&&(!['/api/session','/api/visitor/admin-list','/api/visitor/decide','/api/visitor/modify'].includes(path)||(path==='/api/visitor/modify'&&body?.action!=='adminEdit')))throw error('この画面では利用できない操作です。','D1_UNSUPPORTED',403);
   if(location.pathname==='/d1-app/liff/attendance.html'&&!['/api/session','/api/attendance/mine','/api/attendance/submit'].includes(path))throw error('この画面では利用できない操作です。','D1_UNSUPPORTED',403);
   if(location.pathname==='/d1-app/liff/match-view.html'&&!['/api/session','/api/match/practices','/api/match/get','/api/match/share'].includes(path))throw error('閲覧専用画面では利用できない操作です。','D1_UNSUPPORTED',403);
   if(path==='/api/match/share')return shareCall(body);

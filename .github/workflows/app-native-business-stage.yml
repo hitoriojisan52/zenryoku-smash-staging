@@ -63,6 +63,7 @@ on:
       - 'd1-staging/app-native/d1-attendance.js'
       - 'd1-staging/app-native/d1-attendance.css'
       - 'd1-staging/app-native/d1-visitor.js'
+      - 'd1-staging/app-native/d1-visitor-admin.js'
       - 'd1-staging/app-native/d1-visitor.css'
       - 'd1-staging/app-native/d1-errors.js'
       - 'd1-staging/app-native/d1-ui-interaction.js'
