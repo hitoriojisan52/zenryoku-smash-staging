@@ -152,3 +152,5 @@
 - [追加確定](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7169746089)：B復旧コード・操作権限分離。復旧コードの端末生成/保存確認・単回消費・新PIN・本人限定、旧コード/要求失効、再発行前の降格保護、実所属行維持、共通有効権限判定・リッチメニューの候補を追加。配備前の実schema/flag安全ゲート・回帰CIは確認後に判定。
 
 - #621 main ddfe223a、CI5/5、Pages45667710387成功。実Worker run45667710871 job139394406716：PIN_PREFLIGHT_READY・PIN_SCHEMA_READY（旧業務/開発者不変、2表空・新guard先設置）成功後、設定照合SCHEDULE_SURFACE_INVALIDで停止。assertBindingsでCronのない部分surfaceをpinFromSurfaceに渡した不具合を修正。完全新schema確認後、flagありならread-only、flagなしで未設定ならuploadのみの限定復旧。DDL再実行禁止。[証跡](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7169997245)。
+
+- [最新変更](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7170491508)：復旧コード撤回→固定マスター、通常PINの現値マスクなし表示/変更時再入力不要。旧HMAC復元不可のため初回のみ旧鍵証明と秘密マスター登録。秘密値をGitに含めない。旧復旧仕様は本変更の実配備まで旧検証環境に残る。開発ブランチ候補・CI/配備ゲート未確認。
