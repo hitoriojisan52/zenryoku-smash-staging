@@ -111,7 +111,14 @@ window.SMD1Transport={call:async(path,body)=>{
  const chrome=cp.spawn(process.env.CHROME_PATH||'google-chrome',['--headless=new','--no-sandbox','--disable-dev-shm-usage','--disable-background-networking','--remote-debugging-port=0','--user-data-dir='+profile,'http://127.0.0.1:'+server.address().port+'/'],{stdio:['ignore','ignore','pipe']});
  let port,stderr='';chrome.stderr.on('data',s=>{stderr+=s.toString();const m=/DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)\//.exec(stderr);if(m)port=Number(m[1]);});let ws;
  try{
-  await until(()=>port);const targets=await (await fetch('http://127.0.0.1:'+port+'/json/list')).json();
+  // Chrome writes DevToolsActivePort in the fresh isolated profile even if
+  // its stderr banner is delayed or omitted. Do not weaken any browser assertion.
+  await until(()=>{
+   if(chrome.exitCode!==null||chrome.signalCode!==null)throw Error('CHROMIUM_EXITED_BEFORE_DEVTOOLS');
+   if(!port){try{const value=fs.readFileSync(path.join(profile,'DevToolsActivePort'),'utf8').split('\n')[0];if(/^\d{1,5}$/.test(value)&&Number(value)>0&&Number(value)<=65535)port=Number(value);}catch{}}
+   return port;
+  },40000);
+  const targets=await until(async()=>{try{const response=await fetch('http://127.0.0.1:'+port+'/json/list',{signal:AbortSignal.timeout(2000)});if(!response.ok)return false;const rows=await response.json();return Array.isArray(rows)&&rows.some(x=>x.type==='page'&&x.webSocketDebuggerUrl)?rows:false;}catch{return false;}},10000);
   ws=new WebSocket(targets.find(x=>x.type==='page').webSocketDebuggerUrl);await new Promise((r,j)=>{ws.onopen=r;ws.onerror=j;});
   let seq=0;const pending=new Map();ws.onmessage=e=>{const v=JSON.parse(e.data);if(v.id&&pending.has(v.id)){pending.get(v.id)(v);pending.delete(v.id);}};
   async function evalInPage(expression){const id=++seq;const result=await new Promise(r=>{pending.set(id,r);ws.send(JSON.stringify({id,method:'Runtime.evaluate',params:{expression,returnByValue:true,awaitPromise:true}}));});if(result.error||result.result?.exceptionDetails)throw Error('BROWSER_EVALUATION');return result.result.result.value;}
