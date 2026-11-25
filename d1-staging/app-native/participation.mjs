@@ -2,7 +2,7 @@
  * accounting coupling and standard UI are ready. No schema or live writes.
  * db must be the BFF session-fenced binding, not a public caller's identity. */
 import {ScheduleWriteError,appNativeNowJst,appNativeHashRequest,appNativeLookupOperation} from './schedule-add.mjs';
-import {nativeFee,planLedgerDelta} from './participation-ledger.mjs';
+import {nativeFee,planLedgerDelta,compareNativeParticipant,numberNativeParticipants} from './participation-ledger.mjs';
 const fail=code=>{throw new ScheduleWriteError(code);};
 const exact=(b,k)=>{if(!b||Array.isArray(b)||Object.keys(b).length!==k.length||k.some(x=>!Object.hasOwn(b,x)))fail('invalid_input');};
 const idOk=x=>typeof x==='string'&&/^PR-[A-Za-z0-9_-]{8,96}$/.test(x);
@@ -66,7 +66,9 @@ export async function readParticipantList({db,verifiedLineSubject:sub,body,parti
  if(id&&!p)fail('not_found');
  const participants=rows(b[2]).map(a=>{checkAttendance(a);const visitor=a.category==='visitor',latest=[a.last_report,a.last_edit].filter(Boolean).sort().at(-1)||null;
  return {practiceId:a.practice_id,participantId:a.participant_id,name:a.current_name||a.display_name,nameKana:a.current_kana||a.name_kana,category:a.category,attending:a.attending===1,memo:a.remark,version:a.version,registeredBy:a.registered_by_member_id,registeredAt:visitor?a.visitor_registered:a.first_report,lastReportedAt:visitor?null:a.last_report,updatedAt:visitor?a.last_edit:latest,collectionCompleted:a.paid===1,lineUserId:visitor?null:subjectOk(a.line_id)?a.line_id:null};});
- participants.sort((a,b)=>categories.indexOf(a.category)-categories.indexOf(b.category)||(a.nameKana||a.name).localeCompare(b.nameKana||b.name,'ja')||a.name.localeCompare(b.name,'ja')||a.participantId.localeCompare(b.participantId));
+ participants.sort(compareNativeParticipant);
+ const numbers=new Map(numberNativeParticipants(participants).map(a=>[a.participantId,a.number]));
+ for(const p of participants)if(numbers.has(p.participantId))p.number=numbers.get(p.participantId);
  return done({practices:practices.map(dateRow),practiceId:id,...(p?{practice:dateRow(p)}:{}),participants,confirmedPracticeIds:practices.filter(p=>p.finance_status==='confirmed').map(p=>p.practice_id),matchLocked:!!p?.match_locked,financeLocked:!!p?.finance_locked,financeStatus:p?.finance_status||'',readOnly:!participationEnabled});
 }
 function receipt(a,m,target,op){
