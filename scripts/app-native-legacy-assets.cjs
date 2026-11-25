@@ -563,6 +563,32 @@ function legacyAssets(root){
  const scriptTags=visitorScripts.map(name=>'<script src="'+name+'?v='+require('node:crypto').createHash('sha256').update(assets[name]).digest('hex')+'"></script>').join('');
  assets['visitor.html']='<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>全力☆スマッシュ ビジター申請</title><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="stage-ui.css"><link rel="stylesheet" href="registration.css"><link rel="stylesheet" href="d1-visitor.css"></head><body class="stage-ui visitor-page" data-liff-id=""><main id="visitorDialog" class="visitor-shell"><header class="visitor-page-header"><h1>👤 ビジター申請</h1><button id="visitorClose" type="button" class="btn-outline">✕ 閉じる</button></header><p id="visitorPageStatus" class="stage-system-message stage-system-message--processing" role="status" aria-live="polite">申請状況を読み込んでいます…</p><p id="stageInlineError" class="stage-system-message stage-system-message--error" role="alert" hidden></p><section id="visitorContent" hidden>'+visitorContent+'</section><p id="visitorClosed" hidden>画面を閉じました。LINEから開き直してください。</p></main>'+visitorDialogs+'<script src="https://static.line-scdn.net/liff/edge/2/sdk.js" async></script>'+scriptTags+'</body></html>';
  assets['d1-visitor.css']=fs.readFileSync(path.join(root,'d1-staging/app-native/d1-visitor.css'),'utf8');
+ // Administrator-only independent surface. Keep the existing admin card,
+ // version/receipt and decision implementation; omit owner/menu handlers.
+ let adminReview=assets['visitor-approval.js'];
+ const cut=(from,to)=>{const a=adminReview.indexOf(from),b=adminReview.indexOf(to,a);
+  if(a<0||b<a)throw Error('visitor admin shared bind contract');
+  adminReview=adminReview.slice(0,a)+adminReview.slice(b);};
+ cut("  $('visitorAdminMenu').addEventListener('click',()=>{","  $('visitorAdminRefresh').addEventListener");
+ cut("  $('visitorMineRefresh').addEventListener('click',","  $('visitorAdminRefresh').addEventListener");
+ for(const line of [
+  "  $('visitorMinePractice').addEventListener('change',renderMine);",
+  "  $('visitorAdminClose').addEventListener('click',()=>$('visitorAdminDialog').close());",
+  "  $('visitorMineDeleteCancel').addEventListener('click',()=>{deleteTarget=null;$('visitorMineDeleteDialog').close()});",
+  "  $('visitorMineDeleteSave').addEventListener('click',deleteMine);",
+  "  $('visitorMineDeleteDialog').addEventListener('cancel',()=>{deleteTarget=null});",
+  "   $('visitorAdminMenu').hidden=actor?.role!=='admin';"
+ ]){if(adminReview.split(line).length!==2)throw Error('visitor admin shared listener contract');adminReview=adminReview.replace(line,'');}
+ assets['d1-visitor-admin-review.js']=adminReview;
+ assets['d1-visitor-admin.js']=fs.readFileSync(path.join(root,'d1-staging/app-native/d1-visitor-admin.js'),'utf8');
+ let adminContent=dialogAsset('visitorAdminDialog').replace(/^<dialog\b[^>]*>/,'').replace(/<\/dialog>$/,'').replace(/<h2 id="visitorAdminTitle">[\s\S]*?<\/h2>/,'');
+ const adminClose=/<div class="modal-actions">\s*<button\b[^>]*\bid="visitorAdminClose"[^>]*>[^<]*<\/button>\s*<\/div>/;
+ if(!adminClose.test(adminContent))throw Error('visitor admin close contract');
+ adminContent=adminContent.replace(adminClose,'');
+ const adminDialogs=['visitorDecisionDialog','visitorMineEditDialog','stageBusyDialog','stageErrorDialog'].map(dialogAsset).join('');
+ const adminScripts=['date-format.js','d1-live-transport.js','stage-ui.js','d1-ui-interaction.js','d1-visitor-admin-review.js','d1-visitor-admin.js'];
+ const adminTags=adminScripts.map(name=>'<script src="'+name+'?v='+require('node:crypto').createHash('sha256').update(assets[name]).digest('hex')+'"></script>').join('');
+ assets['visitor-admin.html']='<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>全力☆スマッシュ ビジター管理</title><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="stage-ui.css"><link rel="stylesheet" href="registration.css"><link rel="stylesheet" href="d1-visitor.css"></head><body class="stage-ui visitor-page" data-liff-id=""><main id="visitorAdminDialog" class="visitor-shell"><header class="visitor-page-header"><h1>👤 ビジター管理</h1><button id="visitorAdminPageClose" type="button" class="btn-outline">✕ 閉じる</button></header><p id="visitorAdminPageStatus" class="stage-system-message stage-system-message--processing" role="status" aria-live="polite">審査情報を読み込んでいます…</p><p id="stageInlineError" class="stage-system-message stage-system-message--error" role="alert" hidden></p><section id="visitorAdminContent">'+adminContent+'</section><p id="visitorAdminClosed" hidden>画面を閉じました。LINEから開き直してください。</p></main>'+adminDialogs+'<script src="https://static.line-scdn.net/liff/edge/2/sdk.js" async></script>'+adminTags+'</body></html>';
  // Approved native-only management presentation refinements.
  assets['live.html']=assets['live.html'].replace(/(<button\b[^>]*\bid="matchManage"[^>]*>)🏸 対戦表<\/button>/,'$1🏸 対戦表操作</button>');
  replaceAsset('live.html','<input id="ledgerMonth" type="month">','<select id="ledgerMonth" disabled></select>');
