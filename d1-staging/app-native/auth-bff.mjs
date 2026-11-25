@@ -14,6 +14,7 @@ import {readAppNativeMemberManagement} from './member-read.mjs';
 import {readMemberStatus,applyMember,memberChange,lookupMemberChange} from './member-write.mjs';
 import {readAttendanceMine,submitAttendance,lookupAttendance,readParticipantList,changeParticipant,lookupParticipantChange,readVisitorPractices,readVisitorMine,readVisitorAdmin,requestVisitor,decideVisitor,modifyVisitor,lookupVisitorChange} from './participation.mjs';
 import {addAppNativeSchedule,lookupAppNativeScheduleAdd} from './schedule-add.mjs';
+import {autoPublishAddedPractice} from './schedule-auto.mjs';
 import {confirmAppNativeSchedule,lookupAppNativeScheduleConfirm} from './schedule-confirm.mjs';
 import {editAppNativeSchedule,lookupAppNativeScheduleEdit} from './schedule-edit.mjs';
 import {previewAppNativeScheduleDelete,deleteAppNativeSchedule,lookupAppNativeScheduleDelete,readAppNativeDeletedPracticeList} from './schedule-delete.mjs';
@@ -464,6 +465,15 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchIm
   // The existing native adapters recheck live D1 membership, and writes include
   // current admin + setup state in their transaction SQL. No client role/subject.
   const value=await action({db:sessionBoundDb(c,s,clock,allowStatus),verifiedLineSubject:s.sub,body,auditHmacKey:c.auditKey,now:clock(),origin:c.origin,membersEnabled:c.membersEnabled,participationEnabled:c.participationEnabled,ledgerEnabled:c.ledgerEnabled,store,onVisitorCommitted:[P+'visitor/request',P+'visitor/decide'].includes(path)?notice=>sendVisitorNotification(env,notice,{fetchImpl}):undefined});
+  // A daily Cron must not delay a newly added/edited in-window practice.
+  // The add/edit receipt is already committed; auto publication is a separate
+  // protected transaction. Never retry it on replay or claim it succeeded
+  // without the native publication witness. A failed attempt is caught up daily.
+  if(env.APP_NATIVE_AUTO_PUBLISH_ON_WRITE==='true'&&value?.ok===true&&!value.replayed&&[P+'schedule/add',P+'schedule/edit'].includes(path)){
+   let autoPublication='unknown';
+   try{autoPublication=await autoPublishAddedPractice({db:sessionBoundDb(c,s,clock,allowStatus),verifiedLineSubject:s.sub,practiceId:value.data.practiceId,expectedVersion:value.data.version,auditHmacKey:c.auditKey,now:clock()});}catch{}
+   value.data={...value.data,autoPublication};
+  }
   if(menuSubject&&value?.ok===true)queueRichMenu(env,menuSubject,{fetchImpl,waitUntil});
   // Recheck session before returning reads and receipts, including replay results.
   try{await session(req,c,clock,true,allowStatus);}catch(e){

@@ -2,6 +2,7 @@
 import {handleAppNativeWorker} from './auth-bff.mjs';
 import {setupEnabled} from './setup-session.mjs';
 import {runAppNativeScheduleAuto} from './schedule-auto.mjs';
+import {runAttendanceAutoAbsent} from './attendance-auto-absent.mjs';
 import {handleLineWebhook,messagingReady,LINE_WEBHOOK_PATH} from './line-messaging.mjs';
 const NAME='zenryoku-smash-app-native-business-stage';
 const MARK='ZS_APP_NATIVE_BUSINESS_STAGE_20261124';
@@ -56,17 +57,18 @@ export async function handleBusinessStage(req,env,options={}){
   const receiptRoutes=[P+'receipt/upload',P+'receipt/get',P+'receipt/lookup',P+'receipt/review-list',P+'receipt/review-inspect'];
   const guestRoutes=['/d1-app/guest.html',P+'match/share',P+'match/share/revoke',P+'match/guest'];
   if(!auth.includes(u.pathname)&&!(scheduleOnly&&schedule.includes(u.pathname))&&!(liffOnly&&liffRoutes.includes(u.pathname))&&!(guestEnabled&&guestRoutes.includes(u.pathname))&&!(receiptEnabled&&receiptRoutes.includes(u.pathname)))return reply(404,{ok:false,error:'not_found'});
-  return await handleAppNativeWorker(req,setupOnly?{...env,ZS_APP_STAGE_AUTH_ONLY:'false',ZS_APP_STAGE_AUTOMATED_PROVISION:'true',...(scheduleOnly?{APP_NATIVE_BUSINESS_ENABLED:'true',ZS_APP_STAGE_SCHEDULE_UI:'true',APP_NATIVE_SCHEDULE_DELETE_ENABLED:env.ZS_APP_STAGE_DELETE_ENABLED==='true'?'true':'false',APP_NATIVE_MEMBER_ENABLED:liffOnly&&env.ZS_APP_STAGE_MEMBER_ENABLED==='true'?'true':'false',APP_NATIVE_PARTICIPATION_ENABLED:liffOnly&&env.ZS_APP_STAGE_MEMBER_ENABLED==='true'?'true':'false',APP_NATIVE_COLLECTION_ENABLED:liffOnly&&env.ZS_APP_STAGE_MEMBER_ENABLED==='true'?'true':'false',APP_NATIVE_LEDGER_ENABLED:liffOnly&&env.ZS_APP_STAGE_MEMBER_ENABLED==='true'?'true':'false',APP_NATIVE_MATCH_ENABLED:liffOnly&&env.ZS_APP_STAGE_MEMBER_ENABLED==='true'?'true':'false',APP_NATIVE_GUEST_ENABLED:guestEnabled?'true':'false',APP_NATIVE_RECEIPT_ENABLED:receiptEnabled?'true':'false'}:{})}:env,options);
+  return await handleAppNativeWorker(req,setupOnly?{...env,ZS_APP_STAGE_AUTH_ONLY:'false',ZS_APP_STAGE_AUTOMATED_PROVISION:'true',...(scheduleOnly?{APP_NATIVE_BUSINESS_ENABLED:'true',ZS_APP_STAGE_SCHEDULE_UI:'true',APP_NATIVE_SCHEDULE_DELETE_ENABLED:env.ZS_APP_STAGE_DELETE_ENABLED==='true'?'true':'false',APP_NATIVE_AUTO_PUBLISH_ON_WRITE:env.ZS_APP_STAGE_CRON_ENABLED==='true'?'true':'false',APP_NATIVE_MEMBER_ENABLED:liffOnly&&env.ZS_APP_STAGE_MEMBER_ENABLED==='true'?'true':'false',APP_NATIVE_PARTICIPATION_ENABLED:liffOnly&&env.ZS_APP_STAGE_MEMBER_ENABLED==='true'?'true':'false',APP_NATIVE_COLLECTION_ENABLED:liffOnly&&env.ZS_APP_STAGE_MEMBER_ENABLED==='true'?'true':'false',APP_NATIVE_LEDGER_ENABLED:liffOnly&&env.ZS_APP_STAGE_MEMBER_ENABLED==='true'?'true':'false',APP_NATIVE_MATCH_ENABLED:liffOnly&&env.ZS_APP_STAGE_MEMBER_ENABLED==='true'?'true':'false',APP_NATIVE_GUEST_ENABLED:guestEnabled?'true':'false',APP_NATIVE_RECEIPT_ENABLED:receiptEnabled?'true':'false'}:{})}:env,options);
  }catch{return reply(503,{ok:false,error:'unavailable'});}
 }
 // Candidate only: existing deployment has no Cron trigger or enabling binding.
 // An exact separately approved scheduled event is the only automatic writer.
-export const BUSINESS_STAGE_CRON='*/15 * * * *';
+export const BUSINESS_STAGE_CRON='0 15 * * *';
+export const BUSINESS_STAGE_LEGACY_CRON='*/15 * * * *';
 export async function handleBusinessStageScheduled(controller,env,{clock=()=>new Date()}={}){
  if(env?.ZS_APP_STAGE_CRON_ENABLED!=='true')return {ok:true,skipped:true};
  const noGo=()=>{throw Error('ZS_APP_STAGE_CRON_NO_GO');};
  let u;try{u=new URL(env.APP_NATIVE_BFF_ORIGIN);}catch{noGo();}
- if(controller?.cron!==BUSINESS_STAGE_CRON||u.protocol!=='https:'||u.origin!==env.APP_NATIVE_BFF_ORIGIN||
+ if(![BUSINESS_STAGE_CRON,BUSINESS_STAGE_LEGACY_CRON].includes(controller?.cron)||u.protocol!=='https:'||u.origin!==env.APP_NATIVE_BFF_ORIGIN||
     !u.hostname.startsWith(NAME+'.')||!u.hostname.endsWith('.workers.dev')||
     env.APP_NATIVE_BFF_ENABLED!=='true'||env.APP_NATIVE_BUSINESS_ENABLED!=='false'||
     env.ZS_APP_STAGE_AUTH_ONLY!=='true'||env.ZS_APP_STAGE_SETUP_ONLY!=='true'||
@@ -77,9 +79,13 @@ export async function handleBusinessStageScheduled(controller,env,{clock=()=>new
  const ready=await db.prepare("SELECT generation FROM app_setup_state WHERE singleton_key='app' AND state='ready' AND generation=2").first();
  if(ready?.generation!==2)noGo();
  // Use actual JST execution day; a delayed event must not publish past dates.
- const result=await runAppNativeScheduleAuto({db,auditHmacKey:env.APP_NATIVE_AUDIT_HMAC_KEY,now:clock()});
- if(result.unknown)throw Error('ZS_APP_STAGE_CRON_RESULT_UNKNOWN');
- return result;
+ const now=clock(),auditHmacKey=env.APP_NATIVE_AUDIT_HMAC_KEY;
+ // Old-format events may already be queued during the configuration update.
+ // Both handlers use the same idempotent receipts; no alternate HTTP writer.
+ const outcomes=await Promise.allSettled([runAppNativeScheduleAuto({db,auditHmacKey,now}),
+  env.ZS_APP_STAGE_MEMBER_ENABLED==='true'?runAttendanceAutoAbsent({db,auditHmacKey,now}):Promise.resolve(null)]);
+ if(outcomes.some(x=>x.status!=='fulfilled'||x.value?.unknown))throw Error('ZS_APP_STAGE_CRON_RESULT_UNKNOWN');
+ return {...outcomes[0].value,...(outcomes[1].value?{attendanceAutoAbsent:outcomes[1].value}:{})};
 }
 export default {fetch:(req,env)=>handleBusinessStage(req,env),
  scheduled:async(controller,env)=>{await handleBusinessStageScheduled(controller,env);}};
