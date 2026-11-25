@@ -7,6 +7,7 @@
 import {readAppNativeScheduleInquiry} from './schedule-inquiry.mjs';
 import {appNativeNowJst} from './schedule-add.mjs';
 import {menuReady,syncMenu} from './rich-menu.mjs';
+import {numberNativeParticipants} from './participation-ledger.mjs';
 const SUBJECT=/^U[0-9a-f]{32}$/i;
 const ERROR='現在、情報を取得できません。時間をおいて再度お試しください。';
 const DENIED='利用登録済みの会員のみご利用いただけます。';
@@ -24,7 +25,7 @@ export function messagingReady(env){
 }
 // A single read snapshot rechecks active membership; only attenders in enabled
 // current/future practices. Empty dates are retained, absent/pending excluded.
-const C_SQL="SELECT p.practice_date, p.place, a.participant_id, CASE WHEN a.category='visitor' THEN a.display_name ELSE COALESCE(m.display_name,a.display_name) END AS name, CASE WHEN a.category='visitor' THEN a.name_kana ELSE COALESCE(m.name_kana,a.name_kana) END AS kana, a.category,a.remark FROM members actor LEFT JOIN practices p ON p.enabled=1 AND p.practice_date>=? LEFT JOIN attendances a ON a.practice_id=p.practice_id AND a.attending=1 LEFT JOIN members m ON m.member_id=a.participant_id AND a.category<>'visitor' WHERE actor.line_user_id=? AND actor.active=1 ORDER BY p.practice_date,p.practice_id,a.participant_id LIMIT 2001";
+const C_SQL="SELECT p.practice_date, p.place,p.start_time,p.end_time, a.participant_id, COALESCE(NULLIF(m.display_name,''),a.display_name) AS name, COALESCE(NULLIF(m.name_kana,''),a.name_kana) AS kana, a.category,a.remark FROM members actor LEFT JOIN practices p ON p.enabled=1 AND p.practice_date>=? LEFT JOIN attendances a ON a.practice_id=p.practice_id AND a.attending=1 LEFT JOIN members m ON m.member_id=a.participant_id AND a.category<>'visitor' AND m.active=1 WHERE actor.line_user_id=? AND actor.active=1 ORDER BY p.practice_date,p.practice_id,a.participant_id LIMIT 2001";
 export async function readLineParticipants(db,sub,now=new Date()){
  if(!SUBJECT.test(sub))throw Error('forbidden');
  const today=appNativeNowJst(now);
@@ -36,21 +37,22 @@ export async function readLineParticipants(db,sub,now=new Date()){
   if(x.practice_date===null&&x.participant_id===null&&r.results.length===1)continue;
   if(!dateOk(x.practice_date)||x.practice_date<today)throw Error('unavailable');
   const place=clean(x.place,100);if(place===null)throw Error('unavailable');
-  const group=groups.get(x.practice_date)||{place,people:[]};if(group.place!==place)throw Error('unavailable');groups.set(x.practice_date,group);const people=group.people;
+  const timeOk=t=>typeof t==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(t);
+  if(!timeOk(x.start_time)||!timeOk(x.end_time)||x.start_time>=x.end_time)throw Error('unavailable');
+  const time=x.start_time.replace(/^0/,'')+'-'+x.end_time.replace(/^0/,'');
+  const group=groups.get(x.practice_date)||{place,time,people:[]};if(group.place!==place||group.time!==time)throw Error('unavailable');groups.set(x.practice_date,group);const people=group.people;
   if(x.participant_id===null)continue;
   const name=clean(x.name,100),kana=clean(x.kana,100),memo=clean(x.remark,1000);
-  if(!name||kana===null||memo===null||!Object.hasOwn(categories,x.category)||typeof x.participant_id!=='string'||people.some(y=>y.id===x.participant_id))throw Error('unavailable');
-  people.push({id:x.participant_id,name,kana,memo,category:x.category});
+  if(!name||kana===null||memo===null||!Object.hasOwn(categories,x.category)||typeof x.participant_id!=='string'||people.some(y=>y.participantId===x.participant_id))throw Error('unavailable');
+  people.push({participantId:x.participant_id,name:x.name,nameKana:x.kana,displayName:name,memo,category:x.category,attending:true});
  }
  if(!groups.size)return '現在表示できる練習日程はありません。';
  const lines=['【現在の参加予定一覧】'];
- for(const [date,{place,people}] of groups){
+ for(const [date,{place,time,people}] of groups){
   lines.push('');
-  lines.push('■ '+date.replace(/-/g,'/')+'('+weekdays[new Date(date+'T00:00:00Z').getUTCDay()]+')'+(place?' @'+place:'')+'（計'+people.length+'名）');
-  // Existing standard participant display order: category, kana, name.
-  people.sort((a,b)=>Object.keys(categories).indexOf(a.category)-Object.keys(categories).indexOf(b.category)||(a.kana||a.name).localeCompare(b.kana||b.name,'ja')||a.name.localeCompare(b.name,'ja')||a.id.localeCompare(b.id));
+  lines.push('■ '+date.replace(/-/g,'/')+'('+weekdays[new Date(date+'T00:00:00Z').getUTCDay()]+')'+' '+time+(place?' @'+place:''));
   if(!people.length)lines.push('  まだ参加登録はありません');
-  else for(const p of people)lines.push('  ・'+p.name+(categories[p.category]?' ['+categories[p.category]+']':'')+(p.memo?' ※'+p.memo:''));
+  else for(const p of numberNativeParticipants(people))lines.push('  '+p.number+'. '+p.displayName+(categories[p.category]?' ['+categories[p.category]+']':'')+(p.memo?' ※'+p.memo:''));
  }
  const text=lines.join('\n');if(!validText(text))throw Error('unavailable');return text;
 }
@@ -145,7 +147,7 @@ export async function handleLineWebhook(req,env,{fetchImpl=fetch,clock=()=>new D
   try{
    const sub=e.source.userId;
    if(e.message.text==='日程確認'){
-    const r=await readAppNativeScheduleInquiry({db:env.APP_NATIVE_BFF_DB,verifiedLineSubject:sub,body:{},now});text=r.data.text;
+    const r=await readAppNativeScheduleInquiry({db:env.APP_NATIVE_BFF_DB,verifiedLineSubject:sub,body:{},now,legacyLineReply:true});text=r.data.text;
    }else text=await readLineParticipants(env.APP_NATIVE_BFF_DB,sub,now);
    if(!validText(text))text=ERROR;
   }catch(err){text=['forbidden','schedule_read_forbidden','schedule_read_unauthenticated'].includes(err?.code||err?.message)?DENIED:ERROR;}

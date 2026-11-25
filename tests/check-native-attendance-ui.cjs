@@ -10,19 +10,20 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('nod
   if(p==='/api/session')return {role:'member',memberId:sub,participationAvailable:true};
   if(p==='/api/attendance/mine'){
    if(gate)await gate;if(failRead)throw Error('read failure');
-   return {memberName:'架空本人',practices:[{practiceId:pr,date:'2026-12-31',place:'体育館',startTime:'09:00',endTime:'12:00'}],answers:[{practiceId:pr,attending:answer,memo,version,locked,reportedAt:version===null?null:'2026-11-25T00:00:00Z',lastReportedAt:null}]};
+   return {memberName:'架空本人',practices:[{practiceId:pr,date:'2026-12-31',place:'体育館',startTime:'09:00',endTime:'12:00'}],answers:[{practiceId:pr,attending:answer,registered:version!==null,memo,version,locked,reportedAt:version===null?null:'2026-11-25T00:00:00Z',lastReportedAt:null}]};
   }
   assert.equal(b.practiceId,pr);assert.equal(b.expectedVersion,version);version=version===null?0:version+1;answer=b.attending;memo=b.memo;
   if(failWrite)throw Error('lost response');return {operationId:b.operationId,practiceId:pr,participantId:sub,version,reportedAt:'2026-11-25T00:00:00Z'};
  };
  let done;gate=new Promise(r=>{done=r;});let sdkClose=0;
- const window={SMD1Transport:{call},SMDate:{date:x=>x,dateTimeJst:x=>x},liff:{isInClient:()=>true,init:async()=>{throw Error('must not reinitialize')},closeWindow:()=>sdkClose++},close:()=>nav.push('window.close')};
+ const window={SMD1Transport:{call},SMDate:{date:x=>x,dateTimeJst:x=>x,practiceLabel:p=>p.date+' '+p.startTime+'～'+p.endTime+' '+p.place},liff:{isInClient:()=>true,init:async()=>{throw Error('must not reinitialize')},closeWindow:()=>sdkClose++},close:()=>nav.push('window.close')};
  vm.runInNewContext(source,{window,document:{getElementById:id=>nodes[id],body:{dataset:{liffId:'12345-abcdef'}}},Option:function(text,value){this.text=text;this.value=value;},location:{replace:p=>nav.push(p)},crypto:{randomUUID:()=> 'OP-fictional-000001'},setTimeout,clearTimeout});
  const flush=()=>new Promise(r=>setImmediate(r));const $=id=>nodes[id];const event={preventDefault(){}};
  assert.equal($('attendanceSave').disabled,true);assert.equal($('attendanceClose').disabled,true);done();gate=null;await flush();
- assert.equal($('attendanceForm').hidden,false);assert.equal($('attendanceName').textContent,'氏名：架空本人');assert.equal($('attendanceSave').disabled,false);
+ assert.equal($('attendanceForm').hidden,false);assert.equal($('attendanceName').textContent,'氏名：架空本人');assert.equal($('attendanceSave').disabled,true);assert.equal($('attendancePractice').value,'');assert.equal($('attendanceSummary').textContent,'回答状況　0/1件回答済み');assert.equal($('attendancePractice').children[0].text,'選択してください');assert.equal($('attendancePractice').children[1].text,'2026-12-31 09:00～12:00 体育館');
+ $('attendancePractice').value=pr;$('attendancePractice').handlers.change();assert.equal($('attendanceSave').disabled,false);assert.equal($('attendanceAnswerStatus').textContent,'未回答');
  $('attendanceAttending').value='absent';$('attendanceMemo').value='架空備考';await $('attendanceForm').handlers.submit(event);
- assert.equal(version,0);assert.equal(answer,false);assert.match($('attendanceStatus').className,/success/);
+ assert.equal(version,0);assert.equal(answer,false);assert.equal($('attendanceSummary').textContent,'回答状況　1/1件回答済み');assert.equal($('attendanceAnswerStatus').textContent,'回答済み：欠席');assert.match($('attendanceStatus').className,/success/);
  locked=true;await $('attendanceReload').handlers.click();assert.equal($('attendanceSave').disabled,true);const n=calls.length;await $('attendanceForm').handlers.submit(event);assert.equal(calls.length,n);
  locked=false;await $('attendanceReload').handlers.click();failWrite=true;$('attendanceAttending').value='attend';await $('attendanceForm').handlers.submit(event);
  assert.equal(version,1);assert.equal($('attendanceSave').disabled,true);assert.match($('attendanceStatus').className,/error/);const n2=calls.length;await $('attendanceForm').handlers.submit(event);assert.equal(calls.length,n2);

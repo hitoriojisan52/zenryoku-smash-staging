@@ -5,5 +5,5 @@ import {ScheduleWriteError} from './schedule-add.mjs';
 export async function readAppNativeScheduleInquiry(args={}){
  if(!args.body||Object.keys(args.body).length)throw new ScheduleWriteError('invalid_input');
  const {data}=await readAppNativeScheduleList(args);
- return {ok:true,data:{text:formatLineScheduleReply(data.schedules,{now:args.now})}};
+ return {ok:true,data:{text:formatLineScheduleReply(data.schedules,{now:args.now,legacyLineReply:args.legacyLineReply===true})}};
 }

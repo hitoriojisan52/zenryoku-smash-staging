@@ -4,12 +4,14 @@
 <link rel="stylesheet" href="style.css"><link rel="stylesheet" href="stage-ui.css"><link rel="stylesheet" href="registration.css"><link rel="stylesheet" href="d1-attendance.css">
 </head><body class="stage-ui registration-page attendance-page" data-liff-id="">
 <main class="registration-shell attendance-shell">
- <header class="attendance-header"><h1>参加連絡・予定修正</h1><button id="attendanceClose" type="button">✕ 閉じる</button></header>
+ <header class="attendance-header"><h1>📅 参加連絡・予定修正</h1><button id="attendanceClose" type="button">✕ 閉じる</button></header>
  <p class="registration-description">利用登録した本人の出欠を変更できます。</p>
  <p id="attendanceStatus" class="stage-system-message stage-system-message--processing" role="status" aria-live="polite">本人の参加連絡を読み込んでいます…</p>
  <form id="attendanceForm" hidden>
   <p id="attendanceName" class="attendance-name"></p>
-  <label for="attendancePractice">練習日（開催場所）</label><select id="attendancePractice" required></select>
+  <p id="attendanceSummary" class="registration-description" aria-live="polite"></p>
+  <label for="attendancePractice">練習日（開催場所）</label><select id="attendancePractice" required><option value="">選択してください</option></select>
+  <p id="attendanceAnswerStatus" class="registration-description" role="status" aria-live="polite"></p>
   <label for="attendanceAttending">出欠</label><select id="attendanceAttending"><option value="attend">参加</option><option value="absent">欠席</option></select>
   <label for="attendanceMemo">備考（任意）</label><input id="attendanceMemo" maxlength="200" type="text">
   <p id="attendanceLastDate" class="registration-description" aria-live="polite"></p>

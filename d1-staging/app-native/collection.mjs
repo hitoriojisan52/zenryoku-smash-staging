@@ -1,7 +1,7 @@
 /** Native collection and cash reconciliation. Candidate: routes not yet mounted.
  * Existing D1 schema, server-verified identity and session-fenced batch. */
 import {ScheduleWriteError,appNativeNowJst,appNativeHashRequest,appNativeLookupOperation} from './schedule-add.mjs';
-import {nativeFee,planLedgerDelta} from './participation-ledger.mjs';
+import {nativeFee,planLedgerDelta,compareNativeParticipant} from './participation-ledger.mjs';
 const fail=c=>{throw new ScheduleWriteError(c);};
 const q=(db,s,...v)=>db.prepare(s).bind(...v);
 const guard=(db,s,...v)=>q(db,"SELECT CASE WHEN ("+s+") THEN 1 ELSE json_extract('COLLECTION_GUARD_FAILED','$.ok') END AS authorized",...v);
@@ -54,7 +54,7 @@ export async function readCollection({db,verifiedLineSubject:sub,body:b,now,ledg
  const l=ls.find(l=>l.row_id===p.row_id),future=p.practice_date>today,previousUnconfirmed=p.prior_ok!==1,confirmed=p.ledger_status==='confirmed',reasons=[];
  if(future)reasons.push('開催日前');if(previousUnconfirmed)reasons.push('前日程の収支未確定');if(confirmed)reasons.push('この日程の収支確定済み');
  const participants=roster.filter(a=>a.attending===1).map(a=>({participantId:a.participant_id,name:a.current_name,nameKana:a.current_kana,category:a.category,fee:a.fee,attending:true,memo:a.remark,collectionCompleted:a.completed===1,paymentVersion:a.payment_version??0,categoryVersion:a.version}));
- const rank={member:0,student:1,visitor:2,duty:3,shuttle:4},collator=new Intl.Collator('ja',{sensitivity:'base',numeric:true});participants.sort((a,b)=>rank[a.category]-rank[b.category]||collator.compare(a.nameKana||a.name,b.nameKana||b.name)||a.participantId.localeCompare(b.participantId));
+ participants.sort(compareNativeParticipant);
  participants.forEach((a,i)=>a.number=i+1);
  return done({...result,practice:publicPractice(p),participants,ledger:{rowId:l.row_id,date:l.ledger_date,label:l.label,kind:l.kind,practiceId:l.practice_id,status:l.status,version:l.version,income:l.income_yen,expense:l.expense_yen,adjustment:l.adjustment_yen,balance:l.balance_yen,confirmedBy:l.confirmed_by,receiptFileId:l.receipt_file_id?'attached':'',canConfirm:ledgerEnabled&&!future&&!confirmed&&ls.slice(0,ls.indexOf(l)).every(x=>x.kind==='opening'||x.status==='confirmed'),confirmationAvailable:ledgerEnabled},collectionAccess:{canCollect:!future&&!previousUnconfirmed&&!confirmed,canStart:!future&&!previousUnconfirmed&&!confirmed,future,previousUnconfirmed,confirmed,previousPracticeId:p.previous_id||'',reason:reasons.join('／')+(reasons.length?'のため集金できません':'')},expected:participants.reduce((n,a)=>n+a.fee,0),completedFee:collected(roster),completedCount:participants.filter(a=>a.collectionCompleted).length,attendingCount:participants.length});
 }

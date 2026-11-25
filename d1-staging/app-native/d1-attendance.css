@@ -6,3 +6,5 @@
 .attendance-shell button.attendance-submit{background:#2e7d32;color:#fff;border-color:#2e7d32;width:100%}
 .attendance-shell #attendanceReload,.attendance-shell #attendanceAuth{width:100%;margin-top:8px}
 .attendance-shell #attendanceLastDate{margin:4px 0}
+
+.attendance-shell #attendanceSummary{font-size:15px;font-weight:700;color:#263746;margin:8px 0 12px}.attendance-shell #attendanceAnswerStatus{margin:4px 0 8px;font-weight:600}.attendance-shell #attendanceAnswerStatus:empty{display:none}

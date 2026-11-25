@@ -119,6 +119,20 @@ const navigationUiEdits=[
     " if(participation){for(const id of ['managePeople','visitorRegisterMenu','manageAttendance','stageRegistrationOpen'])"
   ]
 ];
+const releaseUiEdits=[
+  [
+    "name.textContent='👤 '+p.name;",
+    "name.textContent=(p.number?p.number+'. ':'👤 ')+p.name;"
+  ],
+  [
+    "$('cashSave').disabled=!valid||snap.auditDate>today()||S.pending.size>0;",
+    "$('cashSave').disabled=!valid||snap.auditDate>today()||S.pending.size>0;\n const why=$('cashDisabledReason');why.textContent=!valid?'帳簿残高の確認が完了していないため、現金確認できません。':snap.auditDate>today()?'開催日前のため、現金確認できません。':S.pending.size>0?'集金の保存処理中のため、現金確認できません。':'';why.hidden=!why.textContent;"
+  ],
+  [
+    "notice.textContent=S.actor.receiptAvailable?'D1移行中：集金・会計・対戦表・領収書'+(S.actor.guestShareAvailable?'・閲覧QR':'')+'が利用できます。':S.actor.guestShareAvailable?'D1移行中：集金・会計・対戦表・閲覧QRが利用できます。領収書は未接続です。':'D1移行中：集金・会計・対戦表が利用できます。領収書・閲覧QRは未接続です。';",
+    "notice.textContent=S.actor.receiptAvailable&&S.actor.guestShareAvailable?'':S.actor.receiptAvailable?'閲覧QRは利用できません。':S.actor.guestShareAvailable?'領収書は利用できません。':'領収書・閲覧QRは利用できません。';notice.hidden=!notice.textContent;"
+  ]
+];
 function legacyAssets(root){
  const assets=Object.fromEntries(files.map(name=>[name,fs.readFileSync(path.join(root,name),'utf8')]));
  const errorCatalog=fs.readFileSync(path.join(root,'d1-staging/app-native/d1-errors.js'),'utf8');
@@ -163,7 +177,7 @@ function legacyAssets(root){
  replace('<script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>','');
  replace('href="https://liff.line.me/2012602642-XBSkXduO"','href="/d1-app/"');
  replace('検証用LIFFを開く','認証画面へ戻る');
- replace('</h1><div class="header-btns">','</h1><a href="/d1-app/" class="btn-outline">認証画面</a><div class="header-btns">');
+ // Native production-facing home does not link back to the diagnostic auth page.
  replace('>接続試験</small>','>D1移行中</small>');
  let registration=fs.readFileSync(path.join(root,'registration.html'),'utf8');
  registration=registration.replace('<script src="runtime-config.js?v=1686-registration-liff"></script>','<script src="d1-registration-transport.js"></script>').replace('<script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>','');
@@ -205,7 +219,7 @@ function legacyAssets(root){
  const marker=" const admin=S.actor.role==='admin',participation=S.actor.participationAvailable===true,manager=['admin','duty'].includes(S.actor.role);";
  if(!live.includes(marker)||!live.includes('領収書・閲覧QR等は未接続です。'))throw Error('native archive UI contract changed');
  assets['live.js']=live.replace(marker,marker+"\n window.SMD1ArchiveReview?.setup(S.actor);\n window.SMD1ReceiptReview?.setup(S.actor);\n window.SMD1MatchArchive?.setup(S.actor);").replace("notice.textContent='D1移行中：集金・会計・対戦表が利用できます。領収書・閲覧QR等は未接続です。';","notice.textContent=S.actor.guestShareAvailable?'D1移行中：集金・会計・対戦表・閲覧QRが利用できます。領収書は未接続です。':'D1移行中：集金・会計・対戦表が利用できます。領収書・閲覧QRは未接続です。';");
- for(const [from,to] of [...receiptUiEdits,...navigationUiEdits,...ledgerInputUiEdits,...formValidationUiEdits]){if(assets['live.js'].split(from).length!==2)throw Error('native receipt UI contract changed');assets['live.js']=assets['live.js'].replace(from,to);}
+ for(const [from,to] of [...receiptUiEdits,...navigationUiEdits,...ledgerInputUiEdits,...formValidationUiEdits,...releaseUiEdits]){if(assets['live.js'].split(from).length!==2)throw Error('native receipt UI contract changed');assets['live.js']=assets['live.js'].replace(from,to);}
  replace('<iframe id="receiptPreviewPdf" class="receipt-preview-pdf" title="領収書PDF" hidden></iframe>','<div id="receiptPdfStatus" class="stage-system-message" role="status" hidden></div><div id="receiptPreviewPdf" class="receipt-pdf-canvas" hidden><div class="modal-actions"><button id="receiptPdfPrev" type="button" class="btn-outline" disabled>前のページ</button><span id="receiptPdfPage"></span><button id="receiptPdfNext" type="button" class="btn-outline" disabled>次のページ</button></div><div id="receiptPdfCanvas"></div></div>');
  replace('<button id="d1ArchiveOpen"','<button id="d1ReceiptReviewOpen" type="button" class="btn-outline" hidden disabled>領収書の保存状況確認</button><button id="d1ArchiveOpen"');
  replace('<script src="date-format.js?v=1664"></script>','<dialog id="d1ReceiptReviewDialog" class="stage-has-toolbar" aria-labelledby="d1ReceiptReviewTitle"><div class="stage-dialog-toolbar"><h2 id="d1ReceiptReviewTitle">領収書の保存状況確認</h2><div class="stage-dialog-toolbar-actions"><button id="d1ReceiptReviewClose" type="button" class="btn-outline stage-dialog-top-close">✕ 閉じる</button></div></div><p class="stage-system-message stage-system-message--neutral">保存結果が不明な領収書を照合します。再登録・削除・復元は行いません。</p><div id="d1ReceiptReviewRecords"></div><div class="modal-actions"><button id="d1ReceiptReviewRefresh" type="button" class="btn-outline">更新</button><button id="d1ReceiptReviewNext" type="button" class="btn-outline" disabled>次の5件</button></div></dialog><script src="date-format.js?v=1664"></script>');
@@ -376,6 +390,14 @@ function legacyAssets(root){
  const scriptTags=visitorScripts.map(name=>'<script src="'+name+'?v='+require('node:crypto').createHash('sha256').update(assets[name]).digest('hex')+'"></script>').join('');
  assets['visitor.html']='<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>全力☆スマッシュ ビジター申請</title><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="stage-ui.css"><link rel="stylesheet" href="registration.css"><link rel="stylesheet" href="d1-visitor.css"></head><body class="stage-ui visitor-page" data-liff-id=""><main id="visitorDialog" class="visitor-shell"><header class="visitor-page-header"><h1>👤 ビジター申請</h1><button id="visitorClose" type="button" class="btn-outline">✕ 閉じる</button></header><p id="visitorPageStatus" class="stage-system-message stage-system-message--processing" role="status" aria-live="polite">申請状況を読み込んでいます…</p><p id="stageInlineError" class="stage-system-message stage-system-message--error" role="alert" hidden></p><section id="visitorContent" hidden>'+visitorContent+'</section><p id="visitorClosed" hidden>画面を閉じました。LINEから開き直してください。</p></main>'+visitorDialogs+'<script src="https://static.line-scdn.net/liff/edge/2/sdk.js" async></script>'+scriptTags+'</body></html>';
  assets['d1-visitor.css']=fs.readFileSync(path.join(root,'d1-staging/app-native/d1-visitor.css'),'utf8');
+ // Approved native-only management presentation refinements.
+ replaceAsset('live.html','📊 収支表</button>','📊 全体収支管理表</button>');
+ replaceAsset('live.html','<h2>📊 全体収支管理表</h2>','<h2>📊 全体収支管理表</h2><p class="registration-description">収支の確定は、古い日付から順に行ってください。</p>');
+ replaceAsset('live.html','<div class="cash-actions">','<p id="cashDisabledReason" class="stage-system-message stage-system-message--warning" role="status" aria-live="polite" hidden></p><div class="cash-actions">');
+ const cashButton=/<button\b[^>]*\bid="cashCounter"[^>]*>[^<]*<\/button>/;
+ const cashTile=assets['live.html'].match(cashButton)?.[0];if(!cashTile)throw Error('cash menu tile missing');
+ assets['live.html']=assets['live.html'].replace(cashTile,'').replace(/(<button\b[^>]*\bid="matchManage"[^>]*>)/,cashTile+'$1');
+ assets['stage-ui.css']+='\n.stage-ui #manageDialog #openLedger{grid-column:1 / -1}';
  // Content-address the actual generated script, not the legacy version tag.
  const liveRevision=require('node:crypto').createHash('sha256').update(assets['live.js']).digest('hex');
  const liveSrc=/src="live\.js(?:\?v=[^"]+)?"/g;
@@ -385,4 +407,4 @@ function legacyAssets(root){
  for(const m of html.matchAll(/(?:src|href)="([^"]+)"/g)){const v=m[1].split('?')[0];if(v.startsWith('/d1-app/'))continue;if(!Object.hasOwn(assets,v))throw Error('unexpected UI asset: '+v);}
  return assets;
 }
-module.exports={legacyAssets,receiptUiEdits,navigationUiEdits,ledgerInputUiEdits,formValidationUiEdits};
+module.exports={legacyAssets,receiptUiEdits,navigationUiEdits,ledgerInputUiEdits,formValidationUiEdits,releaseUiEdits};

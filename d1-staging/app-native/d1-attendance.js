@@ -13,12 +13,14 @@
   reload.disabled=busy||closed;close.disabled=busy||closed;auth.disabled=busy||closed;
  }
  function render(){
-  practice.replaceChildren(...practices.map(p=>new Option(window.SMDate.date(p.date)+'　'+(p.place||'開催場所未登録')+'　'+p.startTime+'～'+p.endTime,p.practiceId)));
-  selected=practices.some(p=>p.practiceId===selected)?selected:practices[0]?.practiceId||'';
+  practice.replaceChildren(new Option('選択してください',''),...practices.map(p=>new Option(window.SMDate.practiceLabel(p),p.practiceId)));
+  selected=practices.some(p=>p.practiceId===selected)?selected:'';
+  $('attendanceSummary').textContent='回答状況　'+answers.filter(a=>a.registered===true&&a.attendanceStatus!=='undecided').length+'/'+practices.length+'件回答済み';
   practice.value=selected;const a=answer();
   attending.value=a?.attending===false?'absent':'attend';memo.value=a?.memo||'';
   const first=a?.reportedAt?window.SMDate.dateTimeJst(a.reportedAt,false):'未記録',latest=a?.lastReportedAt?window.SMDate.dateTimeJst(a.lastReportedAt,false):'未記録';
-  $('attendanceLastDate').textContent='初回参加連絡：'+first+(first!==latest?'　最終連絡：'+latest:'');
+  $('attendanceAnswerStatus').textContent=a?(a.registered===true?'回答済み：'+(a.attendanceStatus==='undecided'?'未定':a.attending?'参加':'欠席'):'未回答'):'';
+  $('attendanceLastDate').textContent=a&&a.registered===true?'初回参加連絡：'+first+(first!==latest?'　最終連絡：'+latest:''):'';
   $('attendanceName').textContent=actor?.name?'氏名：'+actor.name:'';controls();
  }
  function readyStatus(success=false){
@@ -34,7 +36,7 @@
   if(!Array.isArray(result?.practices)||!Array.isArray(result.answers)||typeof result.memberName!=='string')throw Error('参加連絡の取得結果を確認できません');
   const ids=new Set(),seen=new Set();
   for(const p of result.practices){if(typeof p.practiceId!=='string'||!p.practiceId||ids.has(p.practiceId)||typeof p.date!=='string'||typeof p.startTime!=='string'||typeof p.endTime!=='string')throw Error('日程を確認できません');ids.add(p.practiceId);}
-  for(const a of result.answers){if(!ids.has(a.practiceId)||seen.has(a.practiceId)||typeof a.attending!=='boolean'||typeof a.locked!=='boolean'||typeof a.memo!=='string'||!(a.version===null||Number.isSafeInteger(a.version)&&a.version>=0))throw Error('参加連絡の版番号または日程を確認できません');seen.add(a.practiceId);}
+  for(const a of result.answers){if(!ids.has(a.practiceId)||seen.has(a.practiceId)||typeof a.attending!=='boolean'||typeof a.registered!=='boolean'||typeof a.locked!=='boolean'||typeof a.memo!=='string'||!(a.version===null||Number.isSafeInteger(a.version)&&a.version>=0))throw Error('参加連絡の版番号または日程を確認できません');seen.add(a.practiceId);}
   if(ids.size!==seen.size)throw Error('参加連絡の取得結果を確認できません');
   actor={...user,name:result.memberName};practices=result.practices;answers=result.answers;uncertain=false;auth.hidden=true;render();
  }

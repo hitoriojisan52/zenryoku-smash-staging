@@ -45,3 +45,17 @@ export async function planLedgerDelta(db,p,delta,options={}){
   guard(db,'changes()=?',changes.length)];
  return {before,changes,statements};
 }
+
+// One canonical order for all live collection/participant views. Do not use for
+// a created match: its roster/number snapshot has a different lifetime.
+const participantRank={member:0,student:1,visitor:2,duty:3,shuttle:4};
+const participantCollator=new Intl.Collator('ja',{sensitivity:'base',numeric:true});
+export function compareNativeParticipant(a,b){
+ return participantRank[a.category]-participantRank[b.category]||
+   participantCollator.compare(a.nameKana||a.name,b.nameKana||b.name)||
+   a.participantId.localeCompare(b.participantId);
+}
+export function numberNativeParticipants(rows){
+ return rows.filter(a=>a.attending===true).sort(compareNativeParticipant)
+   .map((a,i)=>({...a,number:i+1}));
+}

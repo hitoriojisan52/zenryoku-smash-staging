@@ -12,7 +12,7 @@ const clean = (s,max) => typeof s==='string' && s.length<=max &&
   !/[\u0000-\u001f\u007f]/.test(s);
 const deny=()=>{throw new Error('schedule_reply_unavailable');};
 /** Result is a LINE text message or null for an empty future schedule. */
-export function formatLineScheduleReply(schedules,{now=new Date(),maxLength=4900}={}) {
+export function formatLineScheduleReply(schedules,{now=new Date(),maxLength=4900,legacyLineReply=false}={}) {
   if(!Array.isArray(schedules)||schedules.length>120 ||
      !(now instanceof Date)||!Number.isFinite(now.getTime())||
      !Number.isSafeInteger(maxLength)||maxLength<100||maxLength>4900)deny();
@@ -27,22 +27,28 @@ export function formatLineScheduleReply(schedules,{now=new Date(),maxLength=4900
        typeof x.enabled!=='boolean')deny();
     seen.add(x.date);
     return {date:x.date,startTime:x.startTime,endTime:x.endTime,
-      place:x.place,enabled:x.enabled};
+      place:x.place,enabled:x.enabled,remark:legacyLineReply?(typeof x.remark==='string'&&x.remark.length<=200?x.remark.replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g,' ').trim():deny()):''};
   }).sort((a,b)=>a.date.localeCompare(b.date)||a.startTime.localeCompare(b.startTime));
   if(records.length===0)return '現在、未開催の練習日程はありません。';
-  const lines=[];
+  const lines=legacyLineReply?['【練習日程一覧】']:[];
   let month='';
   for(const x of records){
     const m=x.date.slice(0,7);
     if(m!==month){
-      if(lines.length)lines.push('');
+      if(month||!legacyLineReply&&lines.length)lines.push('');
       lines.push('■'+m.slice(0,4)+'年'+m.slice(5)+'月');
       month=m;
     }
     const d=new Date(x.date+'T00:00:00Z');
-    const label=Number(x.date.slice(8))+'日（'+dayNames[d.getUTCDay()]+'）';
-    lines.push(label+' '+x.startTime+'～'+x.endTime);
-    lines.push(x.place+(x.enabled?'':' 【受付前】'));
+    if(legacyLineReply){
+      lines.push('', '📅 '+x.date.replace(/-/g,'/')+'('+dayNames[d.getUTCDay()]+')'+(x.enabled?' 【受付中】':''),
+        '🕒 '+x.startTime.replace(/^0/,'')+'-'+x.endTime.replace(/^0/,''),'📍 '+x.place);
+      if(x.remark)lines.push('📝 '+x.remark);
+    }else{
+      const label=Number(x.date.slice(8))+'日（'+dayNames[d.getUTCDay()]+'）';
+      lines.push(label+' '+x.startTime+'～'+x.endTime);
+      lines.push(x.place+(x.enabled?'':' 【受付前】'));
+    }
   }
   const result=lines.join('\n');
   // Do not truncate mid-date or return misleading partial schedules.
