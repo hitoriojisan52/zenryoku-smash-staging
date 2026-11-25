@@ -24,10 +24,10 @@
  const $=id=>document.getElementById(id),open=$('d1DeveloperPinOpen'),dlg=$('d1DeveloperPinDialog');
  if(!open||!dlg)return;
  const current=$('d1DeveloperPinCurrent'),next=$('d1DeveloperPinNext'),confirm=$('d1DeveloperPinConfirm'),save=$('d1DeveloperPinSave'),cancel=$('d1DeveloperPinCancel'),status=$('d1DeveloperPinStatus');
- let allowed=false,busy=false,attempted=false;
+ let allowed=false,busy=false,attempted=false,unknown=false;
  function clear(){current.value='';next.value='';confirm.value='';status.textContent='';}
- function controls(){open.hidden=!allowed;open.disabled=!allowed||busy;save.disabled=!allowed||busy||attempted;cancel.disabled=busy;for(const x of [current,next,confirm])x.disabled=busy||attempted;}
- open.addEventListener('click',()=>{if(!allowed||busy)return;clear();attempted=false;controls();dlg.showModal();});
+ function controls(){open.hidden=!allowed;open.disabled=!allowed||busy||unknown;save.disabled=!allowed||busy||attempted;cancel.disabled=busy;for(const x of [current,next,confirm])x.disabled=busy||attempted;}
+ open.addEventListener('click',()=>{if(!allowed||busy||unknown)return;clear();attempted=false;controls();dlg.showModal();});
  cancel.addEventListener('click',()=>{if(!busy)dlg.close();});dlg.addEventListener('cancel',e=>{if(busy)e.preventDefault();});dlg.addEventListener('close',clear);
  save.addEventListener('click',async()=>{
   if(save.disabled)return;
@@ -35,7 +35,7 @@
   if(!/^[0-9]{8}$/.test(next.value)||next.value!==confirm.value||current.value===next.value){status.textContent='新しい8桁の数字と確認用入力を確認してください。';return;}
   busy=true;attempted=true;controls();
   try{const v=await w.SMD1Transport.call('/api/developer/pin-change',{current:current.value,next:next.value,confirm:confirm.value});if(v?.changed!==true)throw Error('unknown');clear();status.textContent='✅ パスフレーズを変更しました。';}
-  catch(e){clear();if(e?.status===429){status.textContent='⚠️ 15分間のロック中です。';}else if([400,403].includes(e?.status)){attempted=false;status.textContent='❌ 現在のパスフレーズまたは本人認証を確認してください。認証から5分を超えた場合はLINEから開き直してください。';}else{status.textContent='変更結果を確認できません。再送せずLINEから開き直してください。';}}
+  catch(e){clear();if(e?.status===429){status.textContent='⚠️ 15分間のロック中です。';}else if([400,403].includes(e?.status)){attempted=false;status.textContent='❌ 現在のパスフレーズまたは本人認証を確認してください。認証から5分を超えた場合はLINEから開き直してください。';}else{unknown=true;status.textContent='変更結果を確認できません。再送せずLINEから開き直してください。';}}
   finally{busy=false;controls();}
  });
  w.SMD1DeveloperPin=Object.freeze({setup(actor){allowed=actor?.developerPinAvailable===true&&actor?.developerAvailable===true;controls();}});

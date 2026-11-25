@@ -198,6 +198,9 @@ const d=require('../scripts/app-native-business-stage.cjs');
 
  assert.match(assets['live.html'],/id="d1MatchArchiveOpen"/);assert.match(assets['d1-match-archive.js'],/SMD1MatchArchive/);
  assert.match(assets['live.html'],/id="d1DeveloperHeading"[^>]*hidden>開発者メニュー/);
+ assert.match(assets['live.html'],/id="d1DeveloperPinOpen"[^>]*hidden disabled>パスフレーズ設定/);
+ for(const id of ['Current','Next','Confirm'])assert.match(assets['live.html'],new RegExp('id="d1DeveloperPin'+id+'" type="text"'));
+ assert.match(assets['d1-developer-enroll.js'],/open.disabled=!allowed\|\|busy\|\|unknown/);
  assert.match(assets['live.html'],/id="d1PerfOpen"[^>]*hidden disabled/);
  assert.match(assets['live.js'],/S.actor.developerAvailable===true&&window.SMD1Transport\?\.observePerformance/);
  {

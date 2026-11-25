@@ -98,7 +98,8 @@ export async function sendVisitorNotification(env,notice,{fetchImpl=fetch}={}){
    if(notice.contactNote.trim())lines.push('連絡事項：'+notice.contactNote.trim());
    lines.push('運用管理ツールのビジター管理でご確認ください。');
    const r=await db.prepare('SELECT line_user_id FROM members WHERE active=1 AND is_admin=1 ORDER BY member_id LIMIT 101').bind().all();
-   if(r?.success!==true||!Array.isArray(r.results)||!r.results.length||r.results.length>100||r.results.some(x=>!SUBJECT.test(x.line_user_id||'')))return 'unconfirmed';
+   if(r?.success!==true||!Array.isArray(r.results)||r.results.length>100||r.results.some(x=>!SUBJECT.test(x.line_user_id||'')))return 'unconfirmed';
+   if(!r.results.length)return 'no_admin';
    const ids=[...new Set(r.results.map(x=>x.line_user_id))];
    endpoint=ids.length===1?'push':'multicast';recipient=ids.length===1?ids[0]:ids;
   }else{

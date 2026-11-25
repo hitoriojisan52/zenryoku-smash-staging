@@ -21,6 +21,14 @@ BEGIN SELECT RAISE(ABORT,'DEVELOPER_PIN_AUDIT_IMMUTABLE'); END;
 CREATE TRIGGER tr_developer_pin_audit_delete BEFORE DELETE ON operation_audit
 WHEN OLD.operation='developer.pin_change'
 BEGIN SELECT RAISE(ABORT,'DEVELOPER_PIN_AUDIT_IMMUTABLE'); END;
+-- Once configured, a legacy or stale confirmation must not enter processing
+-- even if an old Worker is accidentally invoked. The verified event and
+-- current pending pointer must belong to the same member and switch.
+CREATE TRIGGER tr_developer_pin_switch_processing BEFORE UPDATE OF state ON app_developer_switches
+WHEN NEW.state='processing' AND EXISTS(SELECT 1 FROM app_developer_pin_state WHERE member_id=OLD.member_id)
+ AND NOT EXISTS(SELECT 1 FROM app_developer_pin_state p JOIN app_developer_pin_events e ON e.event_hash=NEW.confirmation_event AND e.member_id=p.member_id
+ WHERE p.member_id=OLD.member_id AND p.pending_event=OLD.request_event AND p.locked_until=0 AND e.kind='verified')
+BEGIN SELECT RAISE(ABORT,'DEVELOPER_PIN_SWITCH_PROTECTED'); END;
 -- Replace only the update guard; the physical-delete and protected-identity
 -- guards stay intact. Only a verified, in-flight, self-switch to lower role
 -- may leave no active admin. The pending pointer is consumed in that batch.
