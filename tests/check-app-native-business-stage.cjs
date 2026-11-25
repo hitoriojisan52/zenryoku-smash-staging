@@ -171,6 +171,11 @@ const d=require('../scripts/app-native-business-stage.cjs');
  }
 
  assert.match(assets['live.html'],/id="d1MatchArchiveOpen"/);assert.match(assets['d1-match-archive.js'],/SMD1MatchArchive/);
+ assert.match(assets['live.html'],/id="d1DeveloperHeading"[^>]*hidden>開発者メニュー/);
+ assert.match(assets['live-access-v2.js'],/roleLocked=[^;]*m.roleProtected===true/);
+ assert.match(assets['live-access-v2.js'],/withdraw.disabled=[^;]*m.roleProtected===true/);
+ assert.match(assets['d1-archive-review.js'],/developerFeaturesEnabled!==true\|\|actor\?\.developerAvailable===true/);
+ assert.match(assets['d1-receipt-review.js'],/developerFeaturesEnabled!==true\|\|actor\?\.developerAvailable===true/);
  // Exercise the actual delivered archive UI, including explicit consent and
  // cancel; opening a history or a preview must never call the write route.
  {
@@ -188,7 +193,8 @@ const d=require('../scripts/app-native-business-stage.cjs');
   const ctx=require('node:vm').createContext({window:browser,document:{getElementById:$,createElement:make},crypto:{randomUUID:()=> 'OP-SYN-UI-RESTORE01'}});
   require('node:vm').runInContext(assets['d1-match-archive.js'],ctx);
   browser.SMD1MatchArchive.setup({role:'member',matchAvailable:true});assert.equal($('d1MatchArchiveOpen').disabled,true);
-  browser.SMD1MatchArchive.setup({role:'admin',matchAvailable:true});assert.equal($('d1MatchArchiveOpen').disabled,false);
+  browser.SMD1MatchArchive.setup({role:'admin',matchAvailable:true,developerFeaturesEnabled:true,developerAvailable:false});assert.equal($('d1MatchArchiveOpen').disabled,true);assert.equal($('d1MatchArchiveOpen').hidden,true);
+  browser.SMD1MatchArchive.setup({role:'admin',matchAvailable:true,developerFeaturesEnabled:true,developerAvailable:true});assert.equal($('d1MatchArchiveOpen').disabled,false);
   const flush=()=>new Promise(resolve=>setImmediate(resolve));
   $('d1MatchArchiveOpen').handlers.click();await flush();
   const button=$('d1MatchArchiveRecords').children[0].children.at(-1);

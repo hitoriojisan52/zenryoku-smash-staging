@@ -39,7 +39,7 @@ async function batch(db,statements){
 const activePreimage="EXISTS(SELECT 1 FROM app_developer_accounts d JOIN members m ON m.member_id=d.member_id WHERE d.member_id=? AND m.line_user_id=? AND m.active=1 AND d.role_version=? AND "+roleSql+"=?)";
 const lastAdmin="EXISTS(SELECT 1 FROM members WHERE active=1 AND is_admin=1 AND member_id<>?)";
 const hasRealDuty="EXISTS(SELECT 1 FROM team_memberships tm JOIN duty_teams t ON t.team_id=tm.team_id WHERE tm.member_id=? AND tm.active=1 AND t.active=1 AND tm.team_id<>'T-ROLE-DUTY')";
-const noChange='権限を変更できませんでした。現在の権限を確認してからやり直してください。';
+const noChange='権限切替の結果を確認できませんでした。再送せず、LINEから画面を開き直して現在の権限を確認してください。';
 export async function handleDeveloperCommand(env,e,now){
  if(!developerEnabled(env))return null;
  if(e?.type!=='message'||e.mode!=='active'||e.source?.type!=='user'||!subOk(e.source.userId)||e.message?.type!=='text'||e.deliveryContext?.isRedelivery!==false||!Number.isSafeInteger(e.timestamp)||Math.abs(now.getTime()-e.timestamp)>120000||!(/^[0-9A-HJKMNP-TV-Z]{26}$/.test(e.webhookEventId||'')))return null;

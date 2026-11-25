@@ -35,5 +35,5 @@
  refresh.addEventListener('click',()=>void load());next.addEventListener('click',()=>{if(cursor)void load(cursor,true);});
  $('d1ReceiptReviewClose').addEventListener('click',()=>{if(!dlg.inert)dlg.close();});
  dlg.addEventListener('close',()=>{cursor=null;list.replaceChildren();next.disabled=true;});
- w.SMD1ReceiptReview=Object.freeze({setup(actor){authorized=actor?.role==='admin'&&actor?.receiptAvailable===true;open.hidden=!authorized;open.disabled=!authorized;}});
+ w.SMD1ReceiptReview=Object.freeze({setup(actor){authorized=actor?.role==='admin'&&(actor?.developerFeaturesEnabled!==true||actor?.developerAvailable===true)&&actor?.receiptAvailable===true;open.hidden=!authorized;open.disabled=!authorized;}});
 })(window);

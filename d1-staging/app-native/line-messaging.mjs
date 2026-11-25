@@ -150,7 +150,7 @@ export async function handleLineWebhook(req,env,{fetchImpl=fetch,clock=()=>new D
   if(!normal&&!dev)continue;
   if(dev?.changed)menuUsers.add(e.source.userId);
   used.add(e.replyToken);
-  if(!token){try{token=await issueMessagingToken(env.APP_NATIVE_MESSAGING_CHANNEL_ID,env.APP_NATIVE_MESSAGING_SECRET,fetchImpl);}catch{return response(503);}}
+  if(!token){try{token=await issueMessagingToken(env.APP_NATIVE_MESSAGING_CHANNEL_ID,env.APP_NATIVE_MESSAGING_SECRET,fetchImpl);}catch{for(const sub of menuUsers)queueRichMenu(env,sub,{fetchImpl,waitUntil});return response(503);}}
   let text;
   try{
    const sub=e.source.userId;

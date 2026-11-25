@@ -29,5 +29,5 @@
  refresh.addEventListener('click',()=>void load());
  close.addEventListener('click',()=>{if(!dlg.inert)dlg.close();});
  dlg.addEventListener('close',()=>{list.replaceChildren();cursor=null;older.disabled=true;});
- w.SMD1ArchiveReview=Object.freeze({setup(actor){authorized=actor?.role==='admin'&&actor?.scheduleDeleteAvailable===true;open.hidden=!authorized;open.disabled=!authorized;}});
+ w.SMD1ArchiveReview=Object.freeze({setup(actor){authorized=actor?.role==='admin'&&(actor?.developerFeaturesEnabled!==true||actor?.developerAvailable===true)&&actor?.scheduleDeleteAvailable===true;open.hidden=!authorized;open.disabled=!authorized;}});
 })(window);
