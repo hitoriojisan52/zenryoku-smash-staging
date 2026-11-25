@@ -39,3 +39,10 @@
 .attendance-shell #attendanceReload,.attendance-shell #attendanceAuth{width:100%;margin-top:8px}
 .attendance-shell button:focus-visible{outline:3px solid #1976d2;outline-offset:2px}
 @media(max-width:340px){.attendance-shell{padding:12px 9px}.attendance-header h1{font-size:17px}.attendance-card-header{padding:10px}.attendance-date{font-size:14px}.attendance-badge{padding:3px 6px}}
+
+/* This member-facing screen deliberately uses larger touch targets than the
+ * compact operations-management controls. Override their important sizing
+ * locally, without changing the shared management stylesheet. */
+.stage-ui .attendance-shell button{min-height:44px!important}
+.stage-ui .attendance-shell button.attendance-choice{min-height:76px!important}
+.stage-ui .attendance-shell #attendanceMemo{height:46px!important;min-height:46px!important}
