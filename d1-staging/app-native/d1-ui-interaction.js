@@ -6,6 +6,20 @@
  const blocked='[inert],:disabled,[aria-disabled="true"]';
  const errorOrBusy='[data-popup-kind="error"],[data-popup-kind="busy"],[role="alertdialog"],#matchBusyOverlay';
  const inline='.stage-system-message.stage-system-message--error';
+ window.SMD1FormValidation=Object.freeze({show(id,message){
+  const field=typeof id==='string'&&document.getElementById(id);
+  if(!field||!field.closest('form,dialog[open]')||field.disabled||field.closest('[hidden],[inert]')||typeof message!=='string')return false;
+  const noteId=field.id+'-input-error';
+  let note=document.getElementById(noteId);
+  if(!note){
+   note=document.createElement('p');note.id=noteId;note.className='stage-system-message stage-system-message--error stage-form-input-error';
+   note.setAttribute('role','alert');
+   const anchor=field.closest('.payout-date-field')||field;anchor.insertAdjacentElement('afterend',note);
+   const described=(field.getAttribute('aria-describedby')||'').split(/\s+/).filter(Boolean);
+   if(!described.includes(noteId))field.setAttribute('aria-describedby',[...described,noteId].join(' '));
+  }
+  note.textContent=message;field.focus({preventScroll:true});note.scrollIntoView({block:'nearest'});return true;
+ }});
  function clearOnAction(event){
   if(!event.isTrusted)return;
   const target=event.target;

@@ -53,11 +53,57 @@ const ledgerInputUiEdits=[
   ],
   [
     " // Validate synchronously, BEFORE the full-screen spinner can appear.\n if(kind==='other'){\n  updateLedgerAmountValidity_();\n  if(!$('ledgerEditForm').reportValidity())return;\n }",
-    " // Run native validation explicitly, so a rejected submit cannot appear inert.\n // The form has novalidate only to route the attempt here; reportValidity\n // and the original server rules still reject invalid inputs before any write.\n updateLedgerAmountValidity_();\n const form=$('ledgerEditForm');\n if(!form.reportValidity()){\n  const invalid=form.querySelector(':invalid'),id=invalid?.id;\n  const detail=['ledgerEditIncome','ledgerEditExpense','ledgerReimbursementAmount'].includes(id)?'LEDGER_AMOUNT':['ledgerEditDate','ledgerPayoutDate'].includes(id)?'LEDGER_DATE_FORMAT':['ledgerEditLabel','ledgerReimbursementItem','ledgerReimbursementPayee'].includes(id)?'LEDGER_LABEL':'LEDGER_FIELDS';\n  await window.SMStageUX.showError(Object.assign(new Error('入力内容を確認してください。'),{code:'invalid_input',status:400,apiPath:'/api/ledger/change',apiAction:S.mode==='edit'?'edit':'add',detail}));return;\n }"
+    " // Validate before entering the busy overlay. Native reportValidity presents\n // the reason at the first invalid field, not in a system-error dialog.\n updateLedgerAmountValidity_();\n if(!$('ledgerEditForm').reportValidity())return;"
   ],
   [
     " $('reimbursementBtn').addEventListener('click',()=>{$('payoutDate').value=today();syncPayoutWeekday_('payoutDate','payoutWeekday');",
     " $('reimbursementBtn').addEventListener('click',()=>{$('payoutDate').value=today();$('reimbursementAmount').value='';syncPayoutWeekday_('payoutDate','payoutWeekday');"
+  ]
+];
+const formValidationUiEdits=[
+  [
+    "   await window.SMStageUX.showError(new Error('氏名と全角カタカナの氏名カナを確認してください。'));return;",
+    "   await window.SMStageUX.showError(Object.assign(new Error(!displayName||displayName.length>30?'氏名を1～30文字で入力してください。':'氏名カナは全角カタカナで入力してください。'),{formField:!displayName||displayName.length>30?'stageRegistrationName':'stageRegistrationKana'}));return;"
+  ],
+  [
+    "if(!scheduleDateValid_(date)||date<today())throw new Error('本日以降の開催日を入力してください');",
+    "if(!scheduleDateValid_(date)||date<today())throw Object.assign(new Error('本日以降の開催日を入力してください'),{formField:'scheduleDate'});"
+  ],
+  [
+    "if(!match||Number(match[1])>23||Number(match[3])>23)throw new Error('時間帯を確認してください');",
+    "if(!match||Number(match[1])>23||Number(match[3])>23)throw Object.assign(new Error('時間帯を確認してください'),{formField:'scheduleTimeSlot'});"
+  ],
+  [
+    "if(end<=start)throw new Error('終了時刻は開始時刻より後にしてください');",
+    "if(end<=start)throw Object.assign(new Error('終了時刻は開始時刻より後にしてください'),{formField:'scheduleTimeSlot'});"
+  ],
+  [
+    "if(!place||place.length>100||remark.length>200)throw new Error('開催場所・備考を確認してください');",
+    "if(!place||place.length>100)throw Object.assign(new Error('開催場所を確認してください'),{formField:'schedulePlace'});\n if(remark.length>200)throw Object.assign(new Error('備考は200文字以内で入力してください'),{formField:'scheduleRemark'});"
+  ],
+  [
+    "if(!practice||practice.date<today())throw new Error('参加希望日を選択してください');",
+    "if(!practice||practice.date<today())throw Object.assign(new Error('参加希望日を選択してください'),{formField:'visitorPractice'});"
+  ],
+  [
+    "if(!name||name.length>60||/^[=+@]/.test(name)||nameKana.length>100||memo.length>200)\n  throw new Error('お名前・カナ・備考を確認してください');",
+    "if(!name||name.length>60||/^[=+@]/.test(name))throw Object.assign(new Error('お名前を確認してください'),{formField:'visitorName'});\n if(nameKana.length>100)throw Object.assign(new Error('氏名カナは100文字以内で入力してください'),{formField:'visitorKana'});\n if(memo.length>200)throw Object.assign(new Error('備考は200文字以内で入力してください'),{formField:'visitorMemo'});"
+  ],
+  [
+    "if(request.memo.length>200||/[\\u0000-\\u001f]/.test(request.memo))\n   throw new Error('備考を確認してください');",
+    "if(request.memo.length>200||/[\\u0000-\\u001f]/.test(request.memo))\n   throw Object.assign(new Error('備考を確認してください'),{formField:'attendanceMemo'});"
+  ],
+  [
+    "if((category==='visitor')!==isVisitor)\n  throw new Error('ビジターへの変更はできません。ビジター申請を使用してください');",
+    "if((category==='visitor')!==isVisitor)\n  throw Object.assign(new Error('ビジターへの変更はできません。ビジター申請を使用してください'),{formField:'participantCategory'});"
+  ],
+  [
+    "if((category==='visitor')!==(p.category==='visitor'))\n    throw new Error('ビジターへの変更はできません。ビジター申請を使用してください');",
+    "if((category==='visitor')!==(p.category==='visitor'))\n    throw Object.assign(new Error('ビジターへの変更はできません。ビジター申請を使用してください'),{formField:'categorySelect'});"
+  ],
+  [
+    "if(!name||name.length>60||nameKana.length>100||!PM_CATEGORIES[category]||\n    memo.length>200||/^[=+@]/.test(name)||/^[=+@]/.test(nameKana))\n  throw new Error('お名前・区分・備考を確認してください');",
+    "if(!name||name.length>60||/^[=+@]/.test(name)||nameKana.length>100||/^[=+@]/.test(nameKana)){\n  if(!isVisitor)throw new Error('登録済み会員情報を確認してください');\n  throw Object.assign(new Error('お名前・氏名カナを確認してください'),{formField:!name||name.length>60||/^[=+@]/.test(name)?'participantName':'participantKana'});\n }\n if(!PM_CATEGORIES[category])throw Object.assign(new Error('区分を確認してください'),{formField:'participantCategory'});\n if(memo.length>200)throw Object.assign(new Error('備考は200文字以内で入力してください'),{formField:'participantMemo'});"
   ]
 ];
 const navigationUiEdits=[
@@ -157,7 +203,7 @@ function legacyAssets(root){
  const marker=" const admin=S.actor.role==='admin',participation=S.actor.participationAvailable===true,manager=['admin','duty'].includes(S.actor.role);";
  if(!live.includes(marker)||!live.includes('領収書・閲覧QR等は未接続です。'))throw Error('native archive UI contract changed');
  assets['live.js']=live.replace(marker,marker+"\n window.SMD1ArchiveReview?.setup(S.actor);\n window.SMD1ReceiptReview?.setup(S.actor);\n window.SMD1MatchArchive?.setup(S.actor);").replace("notice.textContent='D1移行中：集金・会計・対戦表が利用できます。領収書・閲覧QR等は未接続です。';","notice.textContent=S.actor.guestShareAvailable?'D1移行中：集金・会計・対戦表・閲覧QRが利用できます。領収書は未接続です。':'D1移行中：集金・会計・対戦表が利用できます。領収書・閲覧QRは未接続です。';");
- for(const [from,to] of [...receiptUiEdits,...navigationUiEdits,...ledgerInputUiEdits]){if(assets['live.js'].split(from).length!==2)throw Error('native receipt UI contract changed');assets['live.js']=assets['live.js'].replace(from,to);}
+ for(const [from,to] of [...receiptUiEdits,...navigationUiEdits,...ledgerInputUiEdits,...formValidationUiEdits]){if(assets['live.js'].split(from).length!==2)throw Error('native receipt UI contract changed');assets['live.js']=assets['live.js'].replace(from,to);}
  replace('<iframe id="receiptPreviewPdf" class="receipt-preview-pdf" title="領収書PDF" hidden></iframe>','<div id="receiptPdfStatus" class="stage-system-message" role="status" hidden></div><div id="receiptPreviewPdf" class="receipt-pdf-canvas" hidden><div class="modal-actions"><button id="receiptPdfPrev" type="button" class="btn-outline" disabled>前のページ</button><span id="receiptPdfPage"></span><button id="receiptPdfNext" type="button" class="btn-outline" disabled>次のページ</button></div><div id="receiptPdfCanvas"></div></div>');
  replace('<button id="d1ArchiveOpen"','<button id="d1ReceiptReviewOpen" type="button" class="btn-outline" hidden disabled>領収書の保存状況確認</button><button id="d1ArchiveOpen"');
  replace('<script src="date-format.js?v=1664"></script>','<dialog id="d1ReceiptReviewDialog" class="stage-has-toolbar" aria-labelledby="d1ReceiptReviewTitle"><div class="stage-dialog-toolbar"><h2 id="d1ReceiptReviewTitle">領収書の保存状況確認</h2><div class="stage-dialog-toolbar-actions"><button id="d1ReceiptReviewClose" type="button" class="btn-outline stage-dialog-top-close">✕ 閉じる</button></div></div><p class="stage-system-message stage-system-message--neutral">保存結果が不明な領収書を照合します。再登録・削除・復元は行いません。</p><div id="d1ReceiptReviewRecords"></div><div class="modal-actions"><button id="d1ReceiptReviewRefresh" type="button" class="btn-outline">更新</button><button id="d1ReceiptReviewNext" type="button" class="btn-outline" disabled>次の5件</button></div></dialog><script src="date-format.js?v=1664"></script>');
@@ -231,6 +277,11 @@ function legacyAssets(root){
  // Dynamic screen-level close buttons in dialog-close.js already use ✕.
  // Dynamic refresh labels (member/guest) already use 🔄 outside loading.
  assets['d1-ui-interaction.js']=fs.readFileSync(path.join(root,'d1-staging/app-native/d1-ui-interaction.js'),'utf8');
+ replaceAsset("stage-ui.js","  if(showingError||processing)return;\n  const item=errorDetails(e);","  if(showingError||processing)return;\n  // Only explicitly tagged, locally generated input errors may use this path.\n  if(e?.formField&&w.SMD1FormValidation?.show(e.formField,e.message))return;\n  const item=errorDetails(e);");
+ replaceAsset("registration.js","if(!displayName||displayName.length>30||!/^[ァ-ヶー・]{1,60}$/.test(nameKana))throw new Error('氏名と全角カタカナの氏名カナを確認してください。');","if(!displayName||displayName.length>30)throw Object.assign(new Error('氏名を1～30文字で入力してください。'),{formField:'registrationName'});\n if(!/^[ァ-ヶー・]{1,60}$/.test(nameKana))throw Object.assign(new Error('氏名カナは全角カタカナで入力してください。'),{formField:'registrationKana'});");
+ replaceAsset("registration.js","catch(errorValue){error(errorValue);}","catch(errorValue){if(!errorValue?.formField||!window.SMD1FormValidation?.show(errorValue.formField,errorValue.message))error(errorValue);}");
+ replaceAsset("visitor-approval.js","   await w.SMStageUX.showError(Error('お名前・カナ・備考を確認してください。'));return;","   await w.SMStageUX.showError(Object.assign(Error('お名前・カナ・備考を確認してください。'),{formField:!name||name.length>60?'visitorMineEditName':nameKana.length>100?'visitorMineEditKana':'visitorMineEditMemo'}));return;");
+ assets['stage-ui.css']+='\n.stage-ui .stage-form-input-error:not(:empty){display:block;background:transparent;border:0;padding:3px 0;margin:2px 0 8px;font-size:13px;color:#a32020}.stage-ui .stage-form-input-error:empty{display:none}.stage-ui .stage-form-input-error::before{content:none}';
  // Amount examples are placeholders, never submitted values. New forms
  // start blank; editing retains the actual saved amount.
  replaceAsset('live.html','<form id="ledgerEditForm">','<form id="ledgerEditForm" novalidate>');
@@ -248,4 +299,4 @@ function legacyAssets(root){
  for(const m of html.matchAll(/(?:src|href)="([^"]+)"/g)){const v=m[1].split('?')[0];if(v.startsWith('/d1-app/'))continue;if(!Object.hasOwn(assets,v))throw Error('unexpected UI asset: '+v);}
  return assets;
 }
-module.exports={legacyAssets,receiptUiEdits,navigationUiEdits,ledgerInputUiEdits};
+module.exports={legacyAssets,receiptUiEdits,navigationUiEdits,ledgerInputUiEdits,formValidationUiEdits};

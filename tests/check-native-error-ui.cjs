@@ -56,7 +56,7 @@ for(const name of ['live.html','registration.html','guest.html','match.html','at
  const events={},make=(text,excluded=false)=>({textContent:text,hidden:false,children:[],closest:s=>excluded&&s.includes('alertdialog')?{}:null});
  const old=make('旧エラー'),newer=make('別画面エラー'),popup=make('ポップアップ本文',true),warning=make('警告'),nested=make('操作付き通知');nested.children=[{}];
  const doc={addEventListener(t,fn,capture){assert.equal(capture,true);events[t]=fn;},querySelectorAll(s){assert.equal(s,'.stage-system-message.stage-system-message--error');return [old,newer,popup,nested];}};
- vm.runInNewContext(assets['d1-ui-interaction.js'],{document:doc});
+ vm.runInNewContext(assets['d1-ui-interaction.js'],{document:doc,window:{}});
  const control={closest(s){return s.startsWith('button,')?this:null;}},disabled={closest(s){return s.includes(':disabled')?this:s.startsWith('button,')?this:null;}},errorClose={closest(s){return s.includes('alertdialog')?this:s.startsWith('button,')?this:null;}},background={closest(){return null;}};
  const fire=(type,target,extra={})=>events[type]({type,target,isTrusted:true,...extra});
  fire('click',control,{isTrusted:false});fire('click',disabled);fire('click',errorClose);fire('click',background);fire('keydown',control,{key:'Tab'});

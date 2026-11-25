@@ -61,13 +61,14 @@ window.ledgerTest={
  click(){ $('submitLedgerEdit').click(); }
 };
 `;
- const html='<!doctype html><meta charset="utf-8"><div id="receiptPdfStatus"></div><div id="receiptPreviewPdf"><button id="receiptPdfPrev"></button><span id="receiptPdfPage"></span><button id="receiptPdfNext"></button><div id="receiptPdfCanvas"></div></div><script src="/viewer.js"></script><script src="/run.js"></script>'+form+dialogs+'<script src="/stage-ui.js"></script><script src="/ledger.js"></script>';
+ const html='<!doctype html><meta charset="utf-8"><div id="receiptPdfStatus"></div><div id="receiptPreviewPdf"><button id="receiptPdfPrev"></button><span id="receiptPdfPage"></span><button id="receiptPdfNext"></button><div id="receiptPdfCanvas"></div></div><script src="/viewer.js"></script><script src="/run.js"></script>'+form+dialogs+'<script src="/stage-ui.js"></script><script src="/d1-ui-interaction.js"></script><script src="/ledger.js"></script>';
  const runner='window.testState="loading";fetch("/fixture.pdf").then(r=>r.arrayBuffer()).then(b=>SMReceiptPdf.open(new Uint8Array(b))).then(()=>{window.testState="done";}).catch(()=>{window.testState="failed";});';
  const server=http.createServer((req,res)=>{
   const n=req.url.slice('/d1-app/'.length);
   res.setHeader('content-security-policy',"default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; worker-src 'self'; font-src 'self' blob: data:; img-src 'self' data: blob:");
   if(req.url==='/'){res.setHeader('content-type','text/html');return res.end(html);}
   if(req.url==='/viewer.js'||req.url==='/run.js'){res.setHeader('content-type','text/javascript');return res.end(req.url==='/viewer.js'?viewer:runner);}
+  if(req.url==='/d1-ui-interaction.js'){res.setHeader('content-type','text/javascript');return res.end(generated['d1-ui-interaction.js']);}
   if(req.url==='/stage-ui.js'){res.setHeader('content-type','text/javascript');return res.end(generated['stage-ui.js']);}
   if(req.url==='/ledger.js'){res.setHeader('content-type','text/javascript');return res.end(ledgerRunner);}
   if(req.url==='/fixture.pdf'){res.setHeader('content-type','application/pdf');return res.end(fixture());}
@@ -106,24 +107,30 @@ window.ledgerTest={
   await evalInPage('ledgerTest.openReimbursement()');
   const reimburse=await evalInPage('ledgerTest.inspect()');assert.equal(reimburse.inactive,false);assert.equal(reimburse.valid,true);
   await evalInPage('document.getElementById("ledgerReimbursementAmount").value="0";ledgerTest.click()');
-  const invalid=await evalInPage('ledgerTest.inspect()');assert.equal(invalid.valid,false);assert.equal(invalid.writes.length,1);assert.equal(invalid.error,true);assert.equal(invalid.errorTitle,'収支金額エラー');
-  // HTMLDialogElement.close() queues the close event; wait for the real
-  // shared UI's close handler before attempting another operation.
-  await evalInPage('new Promise(resolve=>{document.getElementById("stageErrorDialog").addEventListener("close",resolve,{once:true});document.getElementById("stageErrorOkay").click();})');
+  const invalid=await evalInPage('ledgerTest.inspect()');assert.equal(invalid.valid,false);assert.equal(invalid.writes.length,1);assert.equal(invalid.error,false);assert.equal(invalid.open,true);
+  assert.equal(await evalInPage('document.activeElement.id'),'ledgerReimbursementAmount');
+  assert.ok(await evalInPage('document.getElementById("ledgerReimbursementAmount").validity.rangeUnderflow'));
+  assert.ok(await evalInPage('document.getElementById("ledgerReimbursementAmount").validationMessage.length>0'));
   await evalInPage('document.getElementById("ledgerReimbursementAmount").value="250";ledgerTest.click()');
   await until(async()=>((await evalInPage('ledgerTest.inspect()')).writes.length===2));
   const r=await evalInPage('ledgerTest.inspect()');assert.equal(r.writes[1].b.amount,250);assert.equal(r.writes[1].b.action,'edit');
   await evalInPage('ledgerTest.addOther();document.getElementById("ledgerEditLabel").value="架空追加"');
   const fresh=await evalInPage('ledgerTest.inspect()');assert.equal(fresh.income,'');assert.equal(fresh.expense,'');assert.equal(fresh.zero,'');
-  await evalInPage('ledgerTest.click()');
-  const blank=await evalInPage('ledgerTest.inspect()');assert.equal(blank.writes.length,2);assert.equal(blank.error,true);assert.equal(blank.errorTitle,'収支金額エラー');
-  // HTMLDialogElement.close() queues the close event; wait for the real
-  // shared UI's close handler before attempting another operation.
-  await evalInPage('new Promise(resolve=>{document.getElementById("stageErrorDialog").addEventListener("close",resolve,{once:true});document.getElementById("stageErrorOkay").click();})');
+  await evalInPage('document.getElementById("ledgerEditLabel").value="";ledgerTest.click()');
+  const missing=await evalInPage('ledgerTest.inspect()');assert.equal(missing.error,false);assert.equal(missing.writes.length,2);
+  await evalInPage('SMStageUX.showError(Object.assign(Error("架空入力不備"),{formField:"ledgerEditLabel"}))');
+  assert.equal(await evalInPage('document.getElementById("ledgerEditLabel-input-error").textContent'),'架空入力不備');
+  assert.equal(await evalInPage('document.getElementById("stageErrorDialog").open'),false);
+  assert.equal(await evalInPage('document.activeElement.id'),'ledgerEditLabel');
+  assert.ok(await evalInPage('document.getElementById("ledgerEditLabel").validity.valueMissing'));
+  await evalInPage('document.getElementById("ledgerEditLabel").value="架空追加";ledgerTest.click()');
+  const blank=await evalInPage('ledgerTest.inspect()');assert.equal(blank.writes.length,2);assert.equal(blank.error,false);assert.equal(blank.open,true);
+  assert.equal(await evalInPage('document.activeElement.id'),'ledgerEditExpense');
+  assert.equal(await evalInPage('document.getElementById("ledgerEditExpense").validationMessage'),'集金額または支出額を1円以上入力してください');
   await evalInPage('ledgerTest.editIncome(100);ledgerTest.click()');
   await until(async()=>((await evalInPage('ledgerTest.inspect()')).writes.length===3));
   assert.equal((await evalInPage('ledgerTest.inspect()')).writes[2].b.action,'add');
   const placeholders=await evalInPage('(["ledgerEditIncome","ledgerEditExpense","ledgerReimbursementAmount","reimbursementAmount"].map(id=>document.getElementById(id).placeholder))');assert.deepEqual(placeholders,['0','0','0','0']);
-  console.log('Actual Chromium ledger form: pointer submit, visible validation error, blank defaults/placeholder and saved edit values PASS');
+  console.log('Actual Chromium ledger form: pointer submit, field-local native validation/no popup/no write, correction, blank defaults and saved edit values PASS');
  }finally{if(ws)ws.close();chrome.kill('SIGKILL');server.close();await delay(300);fs.rmSync(profile,{recursive:true,force:true});}
 })().catch(e=>{console.error(e);process.exitCode=1;});
