@@ -20,8 +20,8 @@
 .attendance-date{font-size:16px;font-weight:750;margin-right:auto;overflow-wrap:anywhere}
 .attendance-badge{font-size:13px;font-weight:700;white-space:nowrap;padding:4px 9px;border-radius:20px}
 .attendance-badge.attend{color:#226632;background:#e6f4e9}
-.attendance-badge.undecided{color:#805700;background:#fff1cb}
-.attendance-badge.absent{color:#52616f;background:#e7ebf0}
+.attendance-badge.undecided{color:#12589e;background:#e6f1fc}
+.attendance-badge.absent{color:#a32424;background:#fce8e8}
 .attendance-badge.unanswered{color:#596b7b;background:#f3f5f7;border:1px solid #ccd6df}
 .attendance-chevron{color:#61778b;font-size:19px;line-height:1}
 .attendance-detail,.attendance-saved-memo{font-size:14px;line-height:1.5;overflow-wrap:anywhere}
@@ -32,8 +32,8 @@
 .attendance-shell button.attendance-choice{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:76px;font-size:16px;padding:9px 4px;border:2px solid #dce3eb;background:white;color:#596b7b}
 .attendance-choice span{font-size:24px;line-height:1.1}
 .attendance-shell button.attendance-choice.attend[aria-pressed="true"]{background:#e5f4e8;border-color:#2e7d32;color:#226632}
-.attendance-shell button.attendance-choice.undecided[aria-pressed="true"]{background:#fff4d5;border-color:#c18a16;color:#805700}
-.attendance-shell button.attendance-choice.absent[aria-pressed="true"]{background:#e8ebef;border-color:#7b8792;color:#465562}
+.attendance-shell button.attendance-choice.undecided[aria-pressed="true"]{background:#e6f1fc;border-color:#1976d2;color:#12589e}
+.attendance-shell button.attendance-choice.absent[aria-pressed="true"]{background:#fce8e8;border-color:#c62828;color:#a32424}
 .attendance-actions{display:grid;grid-template-columns:auto 1fr;gap:8px}
 .attendance-shell button.attendance-submit{background:#2e7d32;color:#fff;border-color:#2e7d32;width:100%}
 .attendance-shell #attendanceAuth{width:100%;margin-top:8px}
