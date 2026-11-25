@@ -11,7 +11,7 @@ const {DatabaseSync}=require('node:sqlite');
   'd1-staging/phase39/initialization-guards-candidate.sql','d1-staging/app-native/schedule-confirm-guards-candidate.sql',
   'd1-staging/app-native/auth-schema-candidate.sql'])sql.exec(fs.readFileSync(path.join(root,p),'utf8'));};loadSchema();
  const sub='U'+'a'.repeat(32),ordinary='U'+'b'.repeat(32);
- let revokeBeforeBusinessBatch=false,revokeAfterBusinessBatch=false,revokeLiffBeforeBatch=false,revokeAfterDeleteWrite=false;
+ let revokeBeforeBusinessBatch=false,revokeAfterBusinessBatch=false,revokeLiffBeforeBatch=false,revokeAfterDeleteWrite=false,rotateLongWindowBeforeBatch=false;
  const db={
   prepare(q){const bound=(...v)=>({
    isRead:/^SELECT /i.test(q),
@@ -20,6 +20,7 @@ const {DatabaseSync}=require('node:sqlite');
    async run(){return {success:true,meta:{changes:Number(sql.prepare(q).run(...v).changes)}};}
   });return {...bound(),bind:bound};},
   async batch(s){
+   if(rotateLongWindowBeforeBatch){rotateLongWindowBeforeBatch=false;sql.exec("UPDATE app_session_windows SET session_hash='"+'f'.repeat(64)+"' WHERE source='liff'");}
    if(revokeLiffBeforeBatch){revokeLiffBeforeBatch=false;sql.exec('UPDATE app_liff_sessions SET revoked_at=1 WHERE revoked_at IS NULL');}
    if(revokeBeforeBusinessBatch){revokeBeforeBusinessBatch=false;sql.exec('UPDATE app_auth_sessions SET revoked_at=1 WHERE revoked_at IS NULL');}
    sql.exec('BEGIN IMMEDIATE');try{const out=[];for(const x of s)out.push(x.isRead?await x.all():await x.run());sql.exec('COMMIT');if(revokeAfterBusinessBatch||(revokeAfterDeleteWrite&&s.some(x=>!x.isRead))){revokeAfterBusinessBatch=false;revokeAfterDeleteWrite=false;sql.exec('UPDATE app_auth_sessions SET revoked_at=1 WHERE revoked_at IS NULL');}return out;}catch(e){sql.exec('ROLLBACK');throw e;}}
@@ -1279,6 +1280,50 @@ const {DatabaseSync}=require('node:sqlite');
  console.log('Native participant paid category delta, paid-to-absent, deletion, audit rollback and confirmed balance guard PASS (SQLite only)');
  console.log('Native participation candidate: published-only, owner identity, role reads, atomic attendance audit and replay PASS (SQLite only)');
  console.log('Native membership HTTP lifecycle, both session bindings, applicant status, atomic rollback, role, withdrawal, rejoin and historical preservation PASS (SQLite only)');
+ // Candidate feature is deliberately off in real deployments. Exercise both
+ // actual issuance paths, the existing provider proof and HTTP/SQLite boundary.
+ {
+ const originalNow=now,originalSubject=subject,originalLiffSubject=liffSubject,originalAccess=accessToken;
+ const longEnv={...me,APP_NATIVE_LONG_SESSION_ENABLED:'true'},day=86400000;
+ sql.exec(fs.readFileSync(path.join(root,'d1-staging/app-native/long-session-candidate.sql'),'utf8'));
+ now=new Date('2026-11-26T00:00:00Z');const base=now.getTime();subject=sub;liffSubject=sub;
+ const loginLong=await login(longEnv),start=await session(loginLong,longEnv);
+ assert.equal(start.expiresAt,base/1000+7*86400);
+ now=new Date(base+6*day);assert.equal((await session(loginLong,longEnv)).expiresAt,base/1000+13*86400);
+ now=new Date(base+13*day);assert.equal((await call(req('auth/session','GET',headers(loginLong)),longEnv)).status,401);
+ // LIFF re-exchange preserves first login, even with new provider tokens.
+ now=new Date(base);accessToken='fictional-long-liff-access-001';
+ const newLong=async(browser)=>{const ch=await newChallenge(browser,longEnv),res=await exchange(ch,{},longEnv);assert.equal(res.status,200);return {browser:cookie(res,'__Host-zs_app_browser'),session:cookie(res,'__Host-zs_app_session')};};
+ let lx=await newLong();assert.equal((await session(lx,longEnv)).expiresAt,base/1000+7*86400);
+ now=new Date(base+6*day);assert.equal((await session(lx,longEnv)).expiresAt,base/1000+13*86400);
+ now=new Date(base+12*day);const oldLx=lx;accessToken='fictional-long-liff-access-002';lx=await newLong(lx.browser);
+ assert.equal((await call(req('auth/session','GET',headers(oldLx)),longEnv)).status,401);
+ assert.equal((await session(lx,longEnv)).expiresAt,base/1000+19*86400);
+ for(const n of [18,24,29]){now=new Date(base+n*day);assert.equal((await session(lx,longEnv)).expiresAt,Math.min(base/1000+(n+7)*86400,base/1000+30*86400));}
+ now=new Date(base+30*day);assert.equal((await call(req('auth/session','GET',headers(lx)),longEnv)).status,401);
+ // The browser binding grace permits a new verified epoch, never a stale
+ // session. A different LINE account rotates the active session immediately.
+ const expired=lx;lx=await newLong(lx.browser);assert.equal((await session(lx,longEnv)).expiresAt,base/1000+37*86400);
+ assert.equal((await call(req('auth/session','GET',headers(expired)),longEnv)).status,401);
+ const prior=lx;liffSubject='U'+'9'.repeat(32);accessToken='fictional-long-other-account';lx=await newLong(lx.browser);
+ assert.equal((await session(lx,longEnv)).active,false);
+ assert.equal((await call(req('auth/session','GET',headers(prior)),longEnv)).status,401);
+ liffSubject=sub;accessToken='fictional-long-liff-access-002';
+ assert.equal((await exchange(await newChallenge(lx.browser,longEnv),{},longEnv)).status,401);
+ // New proof after the switch may authenticate admin, but changing the
+ // window after HTTP authentication must abort the actual business batch.
+ accessToken='fictional-long-liff-access-003';lx=await newLong(lx.browser);
+ const li=await session(lx,longEnv);assert.equal(li.admin,true);
+ const nBefore=sql.prepare('SELECT COUNT(*) AS n FROM practices').get().n;
+ rotateLongWindowBeforeBatch=true;
+ const addLong={operationId:'OP-LONG-WINDOW-RACE1',practiceId:'PR-LONG-WINDOW-RACE1',date:'2027-01-31',place:'架空会場',startTime:'09:00',endTime:'13:00',hours:4,remark:''};
+ assert.equal((await lc('schedule/add',headers(lx,li.csrfToken),addLong,longEnv)).status,503);
+ assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM practices').get().n,nBefore);
+ assert.equal((await call(req('auth/session','GET',headers(lx)),longEnv)).status,401);
+ now=originalNow;subject=originalSubject;liffSubject=originalLiffSubject;accessToken=originalAccess;
+ console.log('Native long application session candidate: verified OIDC/LIFF, 7d idle, 30d absolute, re-exchange, account change/replay and transaction fence PASS (SQLite only)');
+ }
+
  }
 
  sql.close();

@@ -25,6 +25,7 @@ import {setupEnabled,readSetupStatus,writeSetup,lookupSetup} from './setup-sessi
 import {renderSetupPage} from './setup-screen.mjs';
 import {renderSchedulePage} from './schedule-screen.mjs';
 import {verifyLiffIdentity} from './liff-identity.mjs';
+import {planLongIssue,commitLongIssue,longSessionFence,touchLongSession} from './long-session.mjs';
 
 const P='/d1-app/v1/', CB=P+'auth/callback';
 const B='__Host-zs_app_browser', S='__Host-zs_app_session';
@@ -78,7 +79,8 @@ function config(env,request){
  if(o.protocol!=='https:'||o.origin!==env.APP_NATIVE_BFF_ORIGIN||
     o.username||o.password||o.port||u.origin!==o.origin||u.hash)
   deny(403,'forbidden_origin');
- return {db:env.APP_NATIVE_BFF_DB,origin:o.origin,redirectUri:o.origin+CB,clientId:env.LINE_LOGIN_CHANNEL_ID,
+ if(env.APP_NATIVE_LONG_SESSION_ENABLED==='true'&&(env.APP_NATIVE_MEMBER_ENABLED!=='true'||env.APP_NATIVE_LIFF_ENABLED!=='true'))deny(503,'unavailable');
+ return {longSessionEnabled:env.APP_NATIVE_LONG_SESSION_ENABLED==='true',db:env.APP_NATIVE_BFF_DB,origin:o.origin,redirectUri:o.origin+CB,clientId:env.LINE_LOGIN_CHANNEL_ID,
   clientSecret:env.APP_NATIVE_LINE_CHANNEL_SECRET,keyHex:env.APP_NATIVE_AUTH_KEY_HEX,
   auditKey:env.APP_NATIVE_AUDIT_HMAC_KEY,url:u,membersEnabled:env.APP_NATIVE_MEMBER_ENABLED==='true',participationEnabled:env.APP_NATIVE_MEMBER_ENABLED==='true'&&env.APP_NATIVE_PARTICIPATION_ENABLED==='true',collectionEnabled:env.APP_NATIVE_MEMBER_ENABLED==='true'&&env.APP_NATIVE_PARTICIPATION_ENABLED==='true'&&env.APP_NATIVE_COLLECTION_ENABLED==='true',ledgerEnabled:env.APP_NATIVE_MEMBER_ENABLED==='true'&&env.APP_NATIVE_PARTICIPATION_ENABLED==='true'&&env.APP_NATIVE_COLLECTION_ENABLED==='true'&&env.APP_NATIVE_LEDGER_ENABLED==='true',matchEnabled:env.APP_NATIVE_MEMBER_ENABLED==='true'&&env.APP_NATIVE_PARTICIPATION_ENABLED==='true'&&env.APP_NATIVE_MATCH_ENABLED==='true',
   receiptEnabled:env.APP_NATIVE_MEMBER_ENABLED==='true'&&env.APP_NATIVE_PARTICIPATION_ENABLED==='true'&&env.APP_NATIVE_COLLECTION_ENABLED==='true'&&env.APP_NATIVE_LEDGER_ENABLED==='true'&&env.APP_NATIVE_RECEIPT_ENABLED==='true',
@@ -194,13 +196,16 @@ async function callback(req,c,clock,fetchImpl){
  if(!browser)deny(401,'unauthorized');
  const session=random(),sessionHash=await digest(session),csrf=await csrfFor(session);
  const subject=await encrypt(c,claims.sub,'session:'+sessionHash+':'+bh);
- const expiry=Math.min(at+900,claims.exp,browser.expires_at),complete=random();
+ const plan=c.longSessionEnabled?await planLongIssue(c,{bh,sh:sessionHash,sub:claims.sub,source:'oidc',at}):null;
+ const expiry=plan?plan.expiry:Math.min(at+900,claims.exp,browser.expires_at),complete=random();
  if(expiry<=at)deny(401,'unauthorized');
- await batch(c,[
+ const core=[
   stmt(c,"UPDATE app_auth_attempts SET phase='completed',completion_id=?,completed_at=? WHERE state_hash=? AND claim_id=? AND phase='claimed' AND expires_at>? AND EXISTS(SELECT 1 FROM app_auth_browsers WHERE browser_hash=? AND expires_at>? AND revoked_at IS NULL)",complete,at,sh,claim,at,bh,at),
   c.membersEnabled?stmt(c,"INSERT INTO app_auth_sessions(session_hash,state_hash,browser_hash,subject_ciphertext,csrf_hash,expires_at,member_binding) SELECT ?,state_hash,browser_hash,?,?,?,COALESCE((SELECT member_id FROM members WHERE line_user_id=?),'') FROM app_auth_attempts WHERE state_hash=? AND completion_id=? AND phase='completed'",sessionHash,subject.iv+'.'+subject.ciphertext,await digest(csrf),expiry,claims.sub,sh,complete):stmt(c,"INSERT INTO app_auth_sessions(session_hash,state_hash,browser_hash,subject_ciphertext,csrf_hash,expires_at) SELECT ?,state_hash,browser_hash,?,?,? FROM app_auth_attempts WHERE state_hash=? AND completion_id=? AND phase='completed'",sessionHash,subject.iv+'.'+subject.ciphertext,await digest(csrf),expiry,sh,complete),
-  stmt(c,"INSERT INTO app_auth_audit(event_id,state_hash,event,created_at) SELECT ?,state_hash,'completed',? FROM app_auth_attempts WHERE state_hash=? AND completion_id=? AND phase='completed'",'complete-'+complete,at,sh,complete)]);
- return redirect(c.origin+'/d1-app/',[cookie(S,session,expiry-at)]);
+  stmt(c,"INSERT INTO app_auth_audit(event_id,state_hash,event,created_at) SELECT ?,state_hash,'completed',? FROM app_auth_attempts WHERE state_hash=? AND completion_id=? AND phase='completed'",'complete-'+complete,at,sh,complete)];
+ if(plan){const claimed=stmt(c,"SELECT CASE WHEN EXISTS(SELECT 1 FROM app_auth_attempts a JOIN app_auth_browsers b ON b.browser_hash=a.browser_hash WHERE a.state_hash=? AND a.claim_id=? AND a.phase='claimed' AND a.expires_at>? AND b.browser_hash=? AND b.expires_at>? AND b.revoked_at IS NULL) THEN 1 ELSE json_extract('OIDC_CLAIM_CHANGED','$.ok') END AS authorized",sh,claim,at,bh,at);await commitLongIssue(c,plan,[claimed,...core]);}
+ else await batch(c,core);
+ return redirect(c.origin+'/d1-app/',[...(plan?[cookie(B,getCookie(req,B),plan.browserExpiry-at)]:[]),cookie(S,session,expiry-at)]);
 }
 // LIFF uses a separate proof/session family. No OIDC attempt/audit is fabricated.
 async function startLiff(req,c,clock){
@@ -235,19 +240,21 @@ async function exchangeLiff(req,c,clock,fetchImpl){
  const accessHash=Array.from(new Uint8Array(await crypto.subtle.sign('HMAC',accessKey,TE.encode('zs-liff-access-v1:'+b.accessToken))),x=>x.toString(16).padStart(2,'0')).join('');
  const sessionRaw=random(),sh=await digest(sessionRaw),csrf=await csrfFor(sessionRaw);
  const enc=await encrypt(c,proof.subject,'session:'+sh+':'+bh);
- const expiry=Math.min(at+900,proof.expiry,browser.expires_at);
+ const plan=c.longSessionEnabled?await planLongIssue(c,{bh,sh,sub:proof.subject,source:'liff',at}):null;
+ const expiry=plan?plan.expiry:Math.min(at+900,proof.expiry,browser.expires_at);
  if(expiry<=at)deny(401,'unauthorized');
  // Claim/browser/expiry and token-to-browser ownership are checked inside the
  // atomic transaction. A token already used by another browser is never rebound.
  const guard="SELECT CASE WHEN EXISTS(SELECT 1 FROM app_liff_challenges c JOIN app_auth_browsers b ON b.browser_hash=c.browser_hash WHERE c.challenge_hash=? AND c.browser_hash=? AND c.claimed_at IS NOT NULL AND c.completed_at IS NULL AND c.expires_at>? AND b.expires_at>? AND b.revoked_at IS NULL) AND NOT EXISTS(SELECT 1 FROM app_liff_sessions WHERE access_hash=? AND (browser_hash<>? OR revoked_at IS NOT NULL)) THEN 1 ELSE json_extract('LIFF_EXCHANGE_DENIED','$.ok') END AS authorized";
- let out;
- try{out=await c.db.batch([
+ const core=[
   stmt(c,guard,ch,bh,at,at,accessHash,bh),
   c.membersEnabled?stmt(c,"INSERT INTO app_liff_sessions(session_hash,challenge_hash,browser_hash,access_hash,subject_ciphertext,csrf_hash,expires_at,member_binding) VALUES(?,?,?,?,?,?,?,COALESCE((SELECT member_id FROM members WHERE line_user_id=?),'')) ON CONFLICT(access_hash) DO UPDATE SET session_hash=excluded.session_hash,challenge_hash=excluded.challenge_hash,subject_ciphertext=excluded.subject_ciphertext,csrf_hash=excluded.csrf_hash,expires_at=excluded.expires_at,member_binding=excluded.member_binding WHERE browser_hash=excluded.browser_hash AND revoked_at IS NULL",sh,ch,bh,accessHash,enc.iv+'.'+enc.ciphertext,await digest(csrf),expiry,proof.subject):stmt(c,'INSERT INTO app_liff_sessions(session_hash,challenge_hash,browser_hash,access_hash,subject_ciphertext,csrf_hash,expires_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(access_hash) DO UPDATE SET session_hash=excluded.session_hash,challenge_hash=excluded.challenge_hash,subject_ciphertext=excluded.subject_ciphertext,csrf_hash=excluded.csrf_hash,expires_at=excluded.expires_at WHERE browser_hash=excluded.browser_hash AND revoked_at IS NULL',sh,ch,bh,accessHash,enc.iv+'.'+enc.ciphertext,await digest(csrf),expiry),
-  stmt(c,'UPDATE app_liff_challenges SET completed_at=? WHERE challenge_hash=? AND browser_hash=? AND completed_at IS NULL',at,ch,bh)]);
- }catch{deny(401,'unauthorized');}
- if(!Array.isArray(out)||out.length!==3||out[0]?.success!==true||out[0]?.results?.[0]?.authorized!==1||!out.slice(1).every(changes))deny(401,'unauthorized');
+  stmt(c,'UPDATE app_liff_challenges SET completed_at=? WHERE challenge_hash=? AND browser_hash=? AND completed_at IS NULL',at,ch,bh)];
+ if(plan)await commitLongIssue(c,plan,core);
+ else{let out;try{out=await c.db.batch(core);}catch{deny(401,'unauthorized');}
+ if(!Array.isArray(out)||out.length!==3||out[0]?.success!==true||out[0]?.results?.[0]?.authorized!==1||!out.slice(1).every(changes))deny(401,'unauthorized');}
  const h=new Headers({...safe,'content-type':'application/json; charset=utf-8'});
+ if(plan)h.append('set-cookie',cookie(B,getCookie(req,B),plan.browserExpiry-at));
  h.append('set-cookie',cookie(S,sessionRaw,expiry-at));
  return new Response(JSON.stringify({ok:true}),{status:200,headers:h});
 }
@@ -265,7 +272,9 @@ async function session(req,c,clock,requireCsrf,allowApprovedStatus=false){
  const sub=await decrypt(c,parts[0],parts[1],'session:'+sh+':'+bh);
  if(!SUB.test(sub))deny(401,'unauthorized');
  if(c.membersEnabled){const current=await one(c,'SELECT member_id FROM members WHERE line_user_id=?',sub);if(typeof row.member_binding!=='string'||row.member_binding==='!legacy'||(row.member_binding!==(current?.member_id||'')&&!(allowApprovedStatus&&row.member_binding==='')))deny(401,'unauthorized');}
- return {sub,sh,bh,csrf,expiresAt:row.expires_at,source,memberBinding:row.member_binding};
+ const result={sub,sh,bh,csrf,expiresAt:row.expires_at,source,memberBinding:row.member_binding};
+ if(c.longSessionEnabled)result.expiresAt=await touchLongSession(c,result,now,allowApprovedStatus);
+ return result;
 }
 // The approved single-D1 authority boundary requires the session to still be
 // live in the same transaction as a business write. A malformed JSON call is
@@ -279,6 +288,7 @@ function sessionBoundDb(c,s,clock,allowApprovedStatus=false){
    const now=time(clock);
    const table=s.source==='liff'?'app_liff_sessions':'app_auth_sessions';
    const fence=[stmt(c,LIVE_SESSION_FENCE.replace('app_auth_sessions',table),s.sh,s.bh,now,now)];
+   if(c.longSessionEnabled)fence.push(longSessionFence(c,s,now));
    if(c.membersEnabled)fence.push(stmt(c,"SELECT CASE WHEN EXISTS(SELECT 1 FROM "+table+" WHERE session_hash=? AND member_binding=? AND member_binding<>'!legacy') AND (COALESCE((SELECT member_id FROM members WHERE line_user_id=?),'')=? OR (?=1 AND ?='')) THEN 1 ELSE json_extract('MEMBER_BINDING_CHANGED','$.ok') END AS authorized",s.sh,s.memberBinding,s.sub,s.memberBinding,allowApprovedStatus?1:0,s.memberBinding));
    const res=await c.db.batch([...fence,...statements]);
    if(!Array.isArray(res)||res.length!==statements.length+fence.length||
