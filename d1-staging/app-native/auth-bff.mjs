@@ -1,3 +1,4 @@
+import {readAuditMembers,readAuditHistory} from './developer-audit.mjs';
 import {effectiveDutySql} from './effective-role.mjs';
 import {readMatchPractices,readMatch,createMatch,updateMatch,deleteMatch,lookupMatch,issueMatchGuest,revokeMatchGuest,readMatchGuest,listDeletedMatchArchives,previewMatchRestore,restoreMatch,matchErrorDetails} from './match-native.mjs';
 import {readLedger,changeLedger,lookupLedger,ledgerErrorDetails} from './ledger.mjs';
@@ -315,12 +316,12 @@ const memberWrites=new Set([P+'member/apply',...['decide','edit','role','withdra
 const matchRoutes=new Map([[P+'match/practices',readMatchPractices],[P+'match/get',readMatch],[P+'match/create',createMatch],[P+'match/change',updateMatch],[P+'match/delete',deleteMatch],[P+'match/operation',lookupMatch],[P+'match/archive-list',listDeletedMatchArchives],[P+'match/restore-preview',previewMatchRestore],[P+'match/restore',restoreMatch],[P+'match/share',issueMatchGuest],[P+'match/share/revoke',revokeMatchGuest]]);
 const guestPaths=new Set([P+'match/share',P+'match/share/revoke',P+'match/guest']);
 const matchWrites=new Set(['match/create','match/change','match/delete','match/restore','match/share','match/share/revoke'].map(x=>P+x));
-const developerPaths=new Set(['schedule/archive-list','match/archive-list','match/restore-preview','match/restore','receipt/review-list','receipt/review-inspect'].map(x=>P+x));
+const developerPaths=new Set(['developer/audit-members','developer/audit-history','schedule/archive-list','match/archive-list','match/restore-preview','match/restore','receipt/review-list','receipt/review-inspect'].map(x=>P+x));
 const receiptRoutes=new Map([[P+'receipt/upload',uploadReceipt],[P+'receipt/get',readReceipt],[P+'receipt/lookup',lookupReceipt],[P+'receipt/review-list',listReceiptReview],[P+'receipt/review-inspect',inspectReceiptReview]]);
 const ledgerRoutes=new Map([[P+'ledger',readLedger],[P+'ledger/change',changeLedger],[P+'ledger/lookup',lookupLedger]]);
 const collectionRoutes=new Map([[P+'overview',readCollection],[P+'payment',setPayment],[P+'category',setCategory],[P+'adjustment',setAdjustment],[P+'expense',setExpense],[P+'cash/get',readCash],[P+'cash/save',saveCash],[P+'collection/lookup',lookupCollection]]);
 const collectionWrites=new Set(['payment','category','adjustment','expense','cash/save'].map(x=>P+x));
-const participationRoutes=new Map([[P+'attendance/mine',readAttendanceMine],[P+'attendance/submit',submitAttendance],[P+'attendance/lookup',lookupAttendance],[P+'participant/list',readParticipantList],[P+'participant/view',readParticipantView],[P+'participant/change',changeParticipant],[P+'participant/lookup',lookupParticipantChange],[P+'visitor/practices',readVisitorPractices],[P+'visitor/mine',readVisitorMine],[P+'visitor/admin-list',readVisitorAdmin],[P+'visitor/request',requestVisitor],[P+'visitor/decide',decideVisitor],[P+'visitor/modify',modifyVisitor],[P+'visitor/lookup',lookupVisitorChange]]);
+const participationRoutes=new Map([[P+'developer/audit-members',readAuditMembers],[P+'developer/audit-history',readAuditHistory],[P+'attendance/mine',readAttendanceMine],[P+'attendance/submit',submitAttendance],[P+'attendance/lookup',lookupAttendance],[P+'participant/list',readParticipantList],[P+'participant/view',readParticipantView],[P+'participant/change',changeParticipant],[P+'participant/lookup',lookupParticipantChange],[P+'visitor/practices',readVisitorPractices],[P+'visitor/mine',readVisitorMine],[P+'visitor/admin-list',readVisitorAdmin],[P+'visitor/request',requestVisitor],[P+'visitor/decide',decideVisitor],[P+'visitor/modify',modifyVisitor],[P+'visitor/lookup',lookupVisitorChange]]);
 const participationWrites=new Set(['attendance/submit','participant/change','visitor/request','visitor/decide','visitor/modify'].map(x=>P+x));
 const routes=new Map([
  [P+'schedule/list',readAppNativeScheduleList],
@@ -470,6 +471,7 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchIm
   if([P+'schedule/delete-preview',P+'schedule/delete',P+'schedule/lookup-delete',P+'schedule/archive-list'].includes(path)&&env.APP_NATIVE_SCHEDULE_DELETE_ENABLED!=='true')deny(404,'not_found');
   if(memberRoutes.has(path)&&!c.membersEnabled)deny(404,'not_found');
   if(participationRoutes.has(path)&&!c.participationEnabled)deny(404,'not_found');
+  if([P+'developer/audit-members',P+'developer/audit-history'].includes(path)&&!c.developerEnabled)deny(404,'not_found');
   if(collectionRoutes.has(path)&&!c.collectionEnabled)deny(404,'not_found');
   if(ledgerRoutes.has(path)&&!c.ledgerEnabled)deny(404,'not_found');
   if(receiptRoutes.has(path)&&!c.receiptEnabled)deny(404,'not_found');
