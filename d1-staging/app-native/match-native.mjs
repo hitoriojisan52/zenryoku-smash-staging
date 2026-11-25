@@ -1,3 +1,4 @@
+import {effectiveDutySql} from './effective-role.mjs';
 /** App-native match domain using the existing MatchEngine. No legacy data import.
  * All state versions, pointer, roster fence and audits commit in one D1 batch. */
 import Core from './match-engine.mjs';
@@ -33,14 +34,14 @@ const opOk=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{12,80}$/.test(x);
 const personOk=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{3,100}$/.test(x);
 const ver=x=>Number.isSafeInteger(x)&&x>=1&&x<Number.MAX_SAFE_INTEGER;
 const exact=(b,keys)=>{if(!b||Array.isArray(b)||Object.keys(b).length!==keys.length||keys.some(k=>!Object.hasOwn(b,k)))fail('invalid_input');};
-const duty="(m.is_admin=1 OR EXISTS(SELECT 1 FROM team_memberships tm JOIN duty_teams t ON t.team_id=tm.team_id WHERE tm.member_id=m.member_id AND tm.active=1 AND t.active=1))";
+const duty=db=>"(m.is_admin=1 OR "+effectiveDutySql(db.pinAuthorityEnabled===true)+")";
 async function actor(db,sub,write=false){
  if(typeof sub!=='string'||!/^U[0-9a-f]{32}$/i.test(sub))fail('forbidden');
- const m=await q(db,"SELECT m.member_id,m.display_name,m.is_admin,CASE WHEN "+duty+" THEN 1 ELSE 0 END AS can_manage FROM members m WHERE m.line_user_id=? AND m.active=1",sub).first();
+ const m=await q(db,"SELECT m.member_id,m.display_name,m.is_admin,CASE WHEN "+duty(db)+" THEN 1 ELSE 0 END AS can_manage FROM members m WHERE m.line_user_id=? AND m.active=1",sub).first();
  if(!m?.member_id||write&&m.can_manage!==1)fail('forbidden');return m;
 }
 const role=m=>m.is_admin===1?'admin':m.can_manage===1?'duty':'member';
-const auth=(db,sub,m,write=false)=>guard(db,"EXISTS(SELECT 1 FROM members m WHERE m.member_id=? AND m.line_user_id=? AND m.active=1"+(write?" AND "+duty:"")+") AND EXISTS(SELECT 1 FROM app_setup_state WHERE singleton_key='app' AND state='ready' AND generation>=2)",m.member_id,sub);
+const auth=(db,sub,m,write=false)=>guard(db,"EXISTS(SELECT 1 FROM members m WHERE m.member_id=? AND m.line_user_id=? AND m.active=1"+(write?" AND "+duty(db):"")+") AND EXISTS(SELECT 1 FROM app_setup_state WHERE singleton_key='app' AND state='ready' AND generation>=2)",m.member_id,sub);
 async function batch(db,stmts,write=false){
  let a;try{a=await db.batch(stmts);}catch{fail(write?'result_unknown':'unavailable');}
  if(!Array.isArray(a)||a.length!==stmts.length||a.some(x=>x?.success!==true||x.results?.some(y=>Object.hasOwn(y,'authorized')&&y.authorized!==1)))fail(write?'result_unknown':'unavailable');return a.map(x=>x.results);
