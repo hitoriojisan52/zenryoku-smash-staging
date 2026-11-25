@@ -1,3 +1,4 @@
+import {effectiveDutySql} from './effective-role.mjs';
 import {readMatchPractices,readMatch,createMatch,updateMatch,deleteMatch,lookupMatch,issueMatchGuest,revokeMatchGuest,readMatchGuest,listDeletedMatchArchives,previewMatchRestore,restoreMatch,matchErrorDetails} from './match-native.mjs';
 import {readLedger,changeLedger,lookupLedger,ledgerErrorDetails} from './ledger.mjs';
 import {uploadReceipt,readReceipt,lookupReceipt,listReceiptReview,inspectReceiptReview} from './receipt.mjs';
@@ -82,7 +83,7 @@ function config(env,request){
   deny(403,'forbidden_origin');
  if(env.APP_NATIVE_LONG_SESSION_ENABLED==='true'&&(env.APP_NATIVE_MEMBER_ENABLED!=='true'||env.APP_NATIVE_LIFF_ENABLED!=='true'))deny(503,'unavailable');
  if(developerEnabled(env)&&(env.APP_NATIVE_MEMBER_ENABLED!=='true'||env.APP_NATIVE_LIFF_ENABLED!=='true'||env.ZS_APP_STAGE_MESSAGING_ENABLED!=='true'))deny(503,'unavailable');
- return {developerEnabled:developerEnabled(env),longSessionEnabled:env.APP_NATIVE_LONG_SESSION_ENABLED==='true',db:env.APP_NATIVE_BFF_DB,origin:o.origin,redirectUri:o.origin+CB,clientId:env.LINE_LOGIN_CHANNEL_ID,
+ return {developerEnabled:developerEnabled(env),pinAuthorityEnabled:developerPinEnabled(env),longSessionEnabled:env.APP_NATIVE_LONG_SESSION_ENABLED==='true',db:env.APP_NATIVE_BFF_DB,origin:o.origin,redirectUri:o.origin+CB,clientId:env.LINE_LOGIN_CHANNEL_ID,
   clientSecret:env.APP_NATIVE_LINE_CHANNEL_SECRET,keyHex:env.APP_NATIVE_AUTH_KEY_HEX,
   auditKey:env.APP_NATIVE_AUDIT_HMAC_KEY,url:u,membersEnabled:env.APP_NATIVE_MEMBER_ENABLED==='true',participationEnabled:env.APP_NATIVE_MEMBER_ENABLED==='true'&&env.APP_NATIVE_PARTICIPATION_ENABLED==='true',collectionEnabled:env.APP_NATIVE_MEMBER_ENABLED==='true'&&env.APP_NATIVE_PARTICIPATION_ENABLED==='true'&&env.APP_NATIVE_COLLECTION_ENABLED==='true',ledgerEnabled:env.APP_NATIVE_MEMBER_ENABLED==='true'&&env.APP_NATIVE_PARTICIPATION_ENABLED==='true'&&env.APP_NATIVE_COLLECTION_ENABLED==='true'&&env.APP_NATIVE_LEDGER_ENABLED==='true',matchEnabled:env.APP_NATIVE_MEMBER_ENABLED==='true'&&env.APP_NATIVE_PARTICIPATION_ENABLED==='true'&&env.APP_NATIVE_MATCH_ENABLED==='true',
   receiptEnabled:env.APP_NATIVE_MEMBER_ENABLED==='true'&&env.APP_NATIVE_PARTICIPATION_ENABLED==='true'&&env.APP_NATIVE_COLLECTION_ENABLED==='true'&&env.APP_NATIVE_LEDGER_ENABLED==='true'&&env.APP_NATIVE_RECEIPT_ENABLED==='true',
@@ -292,6 +293,7 @@ async function session(req,c,clock,requireCsrf,allowApprovedStatus=false){
 const LIVE_SESSION_FENCE="SELECT CASE WHEN EXISTS(SELECT 1 FROM app_auth_sessions s JOIN app_auth_browsers b ON b.browser_hash=s.browser_hash WHERE s.session_hash=? AND s.browser_hash=? AND s.expires_at>? AND s.revoked_at IS NULL AND b.expires_at>? AND b.revoked_at IS NULL) THEN 1 ELSE json_extract('SESSION_REVOKED','$.ok') END AS authorized";
 function sessionBoundDb(c,s,clock,allowApprovedStatus=false,developerOnly=false){
  return {
+  pinAuthorityEnabled:c.pinAuthorityEnabled===true,
   prepare:sql=>c.db.prepare(sql),
   async batch(statements){
    const now=time(clock);
@@ -390,7 +392,7 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchIm
   if(path===P+'auth/session'&&req.method==='GET'){
    requireApi(req,c);
    const s=await session(req,c,clock,false,c.membersEnabled);
-   const m=await one(c,"SELECT m.member_id,m.active,m.is_admin,CASE WHEN EXISTS(SELECT 1 FROM team_memberships tm JOIN duty_teams t ON t.team_id=tm.team_id WHERE tm.member_id=m.member_id AND tm.active=1 AND t.active=1) THEN 1 ELSE 0 END AS duty FROM members m WHERE m.line_user_id=?",s.sub);
+   const m=await one(c,"SELECT m.member_id,m.active,m.is_admin,CASE WHEN "+effectiveDutySql(c.pinAuthorityEnabled===true)+" THEN 1 ELSE 0 END AS duty FROM members m WHERE m.line_user_id=?",s.sub);
    const bound=!c.membersEnabled||s.memberBinding===m?.member_id;
    const developerAvailable=c.developerEnabled&&bound&&m?.active===1&&m?.is_admin===1&&await developerAuthorized(c.db,s.sub,s.memberBinding);
    const developerEnrollmentAvailable=c.developerEnabled&&bound&&s.source==='liff'&&m?.active===1&&m?.is_admin===1&&await developerEnrollmentPending(c.db,s.sub,s.memberBinding);
@@ -482,7 +484,7 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchIm
   if(developerOnly&&!await developerAuthorized(c.db,s.sub,s.memberBinding))deny(403,'forbidden');
   // Authenticate and check the current role before accepting a large receipt.
   if(receiptRoutes.has(path)){
-   const m=await one(c,"SELECT m.member_id FROM members m WHERE m.line_user_id=? AND m.active=1 AND (m.is_admin=1 OR EXISTS(SELECT 1 FROM team_memberships tm JOIN duty_teams t ON t.team_id=tm.team_id WHERE tm.member_id=m.member_id AND tm.active=1 AND t.active=1))",s.sub);
+   const m=await one(c,"SELECT m.member_id FROM members m WHERE m.line_user_id=? AND m.active=1 AND (m.is_admin=1 OR "+effectiveDutySql(c.pinAuthorityEnabled===true)+")",s.sub);
    if(!m||m.member_id!==s.memberBinding)deny(403,'forbidden');
   }
   const body=await readBody(req,path===P+'receipt/upload'?2050000:4096);
@@ -652,7 +654,7 @@ export async function handleAppNativeWorker(req,env,options={}){
    const s=await session(req,c,options.clock||(()=>new Date()),false);
    if(s.source!=='liff')deny(401,'unauthorized');
    const m=await one(c,'SELECT active FROM members WHERE line_user_id=?',s.sub);if(m?.active!==1)deny(403,'forbidden');
-   if(!viewOnly){const manager=await one(c,"SELECT m.member_id FROM members m WHERE m.line_user_id=? AND m.active=1 AND (m.is_admin=1 OR EXISTS(SELECT 1 FROM team_memberships tm JOIN duty_teams t ON t.team_id=tm.team_id WHERE tm.member_id=m.member_id AND tm.active=1 AND t.active=1))",s.sub);if(!manager||manager.member_id!==s.memberBinding)return redirect('/d1-app/liff/match-view.html');}
+   if(!viewOnly){const manager=await one(c,"SELECT m.member_id FROM members m WHERE m.line_user_id=? AND m.active=1 AND (m.is_admin=1 OR "+effectiveDutySql(c.pinAuthorityEnabled===true)+")",s.sub);if(!manager||manager.member_id!==s.memberBinding)return redirect('/d1-app/liff/match-view.html');}
    return new Response(options.legacyAssets[asset],{headers:{...safe,'content-type':'text/html; charset=utf-8','content-security-policy':"default-src 'none'; script-src 'self' https://static.line-scdn.net; style-src 'self' 'unsafe-inline'; connect-src 'self' https://api.line.me https://access.line.me https://liff.line.me https://static.line-scdn.net; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"}});
   }catch(e){if(e?.status===401)return redirect(viewOnly?'/d1-app/liff/?entry=match':'/d1-app/liff/');return json(e?.status===403?403:404,{ok:false,error:e?.status===403?'forbidden':'not_found'});}
  }

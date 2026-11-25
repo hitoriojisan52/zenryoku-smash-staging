@@ -1,3 +1,4 @@
+import {effectiveDutySql} from './effective-role.mjs';
 /** Candidate. Only signed one-to-one LINE webhook calls may switch roles. */
 import {appNativeHashRequest} from './schedule-add.mjs';
 const enc=new TextEncoder(),subOk=s=>typeof s==='string'&&/^U[0-9a-f]{32}$/i.test(s);
@@ -19,9 +20,10 @@ export async function developerPhraseHash(key,phrase){
  return hash(key,'phrase',phrase);
 }
 function equal(a,b){if(typeof a!=='string'||typeof b!=='string'||a.length!==b.length)return false;let n=0;for(let i=0;i<a.length;i++)n|=a.charCodeAt(i)^b.charCodeAt(i);return n===0;}
-async function account(db,sub){
+const pinRoleSql=roleSql.replace("EXISTS(SELECT 1 FROM team_memberships tm JOIN duty_teams t ON t.team_id=tm.team_id WHERE tm.member_id=m.member_id AND tm.active=1 AND t.active=1)",effectiveDutySql(true));
+async function account(db,sub,pin=false){
  if(!subOk(sub))return null;
- const a=await q(db,"SELECT d.member_id,d.elevated,d.role_version,d.phrase_hash,m.is_admin,"+roleSql+" AS role FROM app_developer_accounts d JOIN members m ON m.member_id=d.member_id WHERE m.line_user_id=? AND m.active=1",sub).first();
+ const a=await q(db,"SELECT d.member_id,d.elevated,d.role_version,d.phrase_hash,m.is_admin,"+(pin?pinRoleSql:roleSql)+" AS role FROM app_developer_accounts d JOIN members m ON m.member_id=d.member_id WHERE m.line_user_id=? AND m.active=1",sub).first();
  if(!a)return null;
  if(!Object.hasOwn(names,a.role)||!Number.isSafeInteger(a.role_version)||a.role_version<0||![0,1].includes(a.elevated)||a.elevated===1&&a.is_admin!==1||(a.phrase_hash===null?(a.elevated!==0||a.role_version!==0):!/^[a-f0-9]{64}$/.test(a.phrase_hash)))fail();
  return a;
@@ -57,6 +59,7 @@ async function batch(db,statements){
  if(!Array.isArray(out)||out.length!==statements.length||out.some(x=>x?.success!==true||x.results?.some(y=>Object.hasOwn(y,'authorized')&&y.authorized!==1)))fail();
 }
 const activePreimage="EXISTS(SELECT 1 FROM app_developer_accounts d JOIN members m ON m.member_id=d.member_id WHERE d.member_id=? AND m.line_user_id=? AND m.active=1 AND d.role_version=? AND "+roleSql+"=?)";
+const pinActivePreimage=activePreimage.replace(roleSql,pinRoleSql);
 const lastAdmin="EXISTS(SELECT 1 FROM members WHERE active=1 AND is_admin=1 AND member_id<>?)";
 const hasRealDuty="EXISTS(SELECT 1 FROM team_memberships tm JOIN duty_teams t ON t.team_id=tm.team_id WHERE tm.member_id=? AND tm.active=1 AND t.active=1 AND tm.team_id<>'T-ROLE-DUTY')";
 const noChange='権限切替の結果を確認できませんでした。再送せず、LINEから画面を開き直して現在の権限を確認してください。';
@@ -65,11 +68,13 @@ export function developerPinEnabled(env){return developerEnabled(env)&&env?.APP_
 const pinNames={...names,member:'メンバー'};
 const pinFormat=v=>typeof v==='string'&&/^[0-9]{8}$/.test(v);
 const pinDigest=(key,id,pin)=>hash(key,'pin:'+id,pin);
+const recoveryFormat=v=>typeof v==='string'&&/^[a-f0-9]{32}$/.test(v);
+const recoveryDigest=(key,id,code)=>hash(key,'recovery:'+id,code);
 const pinState=(db,id)=>q(db,'SELECT * FROM app_developer_pin_state WHERE member_id=?',id).first();
 const lockText='⚠️ 試行回数の上限に達しました。15分間、権限切替を制限します。';
 const lockedText='⚠️ 権限切替はロック中です。解除時刻までお待ちください。';
 const pinReply=(text,changed=false)=>({text,changed});
-const pinPreimage= (db,a,sub,p)=>guard(db,ready+' AND '+activePreimage+" AND EXISTS(SELECT 1 FROM app_developer_accounts WHERE member_id=? AND phrase_hash=?) AND EXISTS(SELECT 1 FROM app_developer_pin_state WHERE member_id=? AND revision=? AND pin_version=?)",a.member_id,sub,a.role_version,a.role,a.member_id,a.phrase_hash,a.member_id,p.revision,p.pin_version);
+const pinPreimage= (db,a,sub,p)=>guard(db,ready+' AND '+pinActivePreimage+" AND EXISTS(SELECT 1 FROM app_developer_accounts WHERE member_id=? AND phrase_hash=?) AND EXISTS(SELECT 1 FROM app_developer_pin_state WHERE member_id=? AND revision=? AND pin_version=?)",a.member_id,sub,a.role_version,a.role,a.member_id,a.phrase_hash,a.member_id,p.revision,p.pin_version);
 const pinEvent=(db,a,event,kind,at)=>[guard(db,'NOT EXISTS(SELECT 1 FROM app_developer_pin_events WHERE event_hash=?) AND NOT EXISTS(SELECT 1 FROM app_developer_switches WHERE request_event=? OR confirmation_event=?)',event,event,event),q(db,'INSERT INTO app_developer_pin_events(event_hash,member_id,kind,created_at) VALUES(?,?,?,?)',event,a.member_id,kind,at),changed(db)];
 function pinFailure(db,a,sub,p,at,event=null){
  const failures=(p.locked_until&&p.locked_until<=at?0:p.failures)+1,locked=failures>=5;
@@ -78,20 +83,21 @@ function pinFailure(db,a,sub,p,at,event=null){
 export async function rotateDeveloperPin({db,session:s,body,now,key}){
  const deny=(status,code)=>{throw Object.assign(Error(code),{status,code});};
  if(s.source!=='liff'||!s.memberBinding||!await developerAuthorized(db,s.sub,s.memberBinding))deny(403,'forbidden');
- if(!body||Object.keys(body).length!==3||typeof body.current!=='string'||!pinFormat(body.next)||body.next!==body.confirm||body.current===body.next)deny(400,'invalid_input');
- const a=await account(db,s.sub),p=await pinState(db,s.memberBinding),at=Math.floor(now.getTime()/1000);
+ if(!body||Object.keys(body).length!==4||typeof body.current!=='string'||!pinFormat(body.next)||body.next!==body.confirm||!recoveryFormat(body.recovery))deny(400,'invalid_input');
+ const a=await account(db,s.sub,true),p=await pinState(db,s.memberBinding),at=Math.floor(now.getTime()/1000);
  if(!a||a.member_id!==s.memberBinding||a.role!=='developer'||a.phrase_hash===null)deny(403,'forbidden');
  if(!(await q(db,'SELECT '+recentProof+' AS ok',s.sh,s.bh,s.memberBinding,at,at-300,at).first())?.ok)deny(403,'forbidden');
  if(p?.locked_until>at)deny(429,'pin_locked');
+ if(p?.recovery_hash&&equal(await recoveryDigest(key,a.member_id,body.recovery),p.recovery_hash))deny(400,'invalid_input');
  if(p?!pinFormat(body.current):!/^[A-Za-z0-9_-]{24,128}$/.test(body.current))deny(400,'invalid_input');
  const current=p?await pinDigest(key,a.member_id,body.current):await developerPhraseHash(key,body.current);
  if(!equal(current,a.phrase_hash)){
   if(p){const f=pinFailure(db,a,s.sub,p,at);try{await batch(db,f.statements);}catch{deny(503,'result_unknown');}if(f.locked)deny(429,'pin_locked');}
   deny(403,'forbidden');
  }
- const next=await pinDigest(key,a.member_id,body.next),version=(p?.pin_version||0)+1,op='DEV-PIN-'+crypto.randomUUID(),requestHash=await appNativeHashRequest(key,['developer.pin_change',a.member_id,version,op]);
- const st=[guard(db,ready+' AND '+activePreimage+" AND EXISTS(SELECT 1 FROM app_developer_accounts WHERE member_id=? AND phrase_hash=?) AND "+recentProof,a.member_id,s.sub,a.role_version,a.role,a.member_id,a.phrase_hash,s.sh,s.bh,s.memberBinding,at,at-300,at),
-  ...(p?[pinPreimage(db,a,s.sub,p),q(db,'UPDATE app_developer_pin_state SET pin_version=?,revision=revision+1,failures=0,locked_until=0,pending_event=NULL WHERE member_id=? AND revision=?',version,a.member_id,p.revision),changed(db)]:[guard(db,'NOT EXISTS(SELECT 1 FROM app_developer_pin_state WHERE member_id=?)',a.member_id),q(db,'INSERT INTO app_developer_pin_state(member_id,pin_version,revision) VALUES(?,1,0)',a.member_id),changed(db)]),
+ const next=await pinDigest(key,a.member_id,body.next),recovery=await recoveryDigest(key,a.member_id,body.recovery),version=(p?.pin_version||0)+1,op='DEV-PIN-'+crypto.randomUUID(),requestHash=await appNativeHashRequest(key,['developer.pin_change',a.member_id,version,op]);
+ const st=[guard(db,ready+' AND '+pinActivePreimage+" AND EXISTS(SELECT 1 FROM app_developer_accounts WHERE member_id=? AND phrase_hash=?) AND "+recentProof,a.member_id,s.sub,a.role_version,a.role,a.member_id,a.phrase_hash,s.sh,s.bh,s.memberBinding,at,at-300,at),
+  ...(p?[pinPreimage(db,a,s.sub,p),q(db,'UPDATE app_developer_pin_state SET pin_version=?,revision=revision+1,failures=0,locked_until=0,pending_event=NULL,recovery_hash=? WHERE member_id=? AND revision=?',version,recovery,a.member_id,p.revision),changed(db)]:[guard(db,'NOT EXISTS(SELECT 1 FROM app_developer_pin_state WHERE member_id=?)',a.member_id),q(db,'INSERT INTO app_developer_pin_state(member_id,pin_version,revision,recovery_hash,duty_override) SELECT ?,1,0,?,CASE WHEN '+effectiveDutySql(false)+' THEN 1 ELSE 0 END FROM members m WHERE m.member_id=?',a.member_id,recovery,a.member_id),changed(db)]),
   q(db,'UPDATE app_developer_accounts SET phrase_hash=? WHERE member_id=? AND phrase_hash=?',next,a.member_id,a.phrase_hash),changed(db),
   q(db,"INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,'developer.pin_change',?,?,?,?)",op,a.member_id,now.toISOString(),a.member_id,JSON.stringify({requestHash,response:{changed:true,pinVersion:version}})),changed(db)];
  try{await batch(db,st);}catch{deny(503,'result_unknown');}
@@ -105,6 +111,7 @@ async function pinCommand(db,key,a,sub,p,e,now,start,digits){
  if(start){
   const to=Object.keys(pinNames).find(k=>pinNames[k]===start[1]);
   const st=[pinPreimage(db,a,sub,p),...pinEvent(db,a,event,'start',at)];
+  if(to!==a.role&&['member','duty'].includes(to)&&!p.recovery_hash)return pinReply('開発者に戻り、パスフレーズ設定で新しい復旧コードを保存してください。');
   if(to!==a.role){
    const token=await hash(key,'pin-request',event);
    st.push(q(db,'INSERT INTO app_developer_switches(request_event,member_id,token_hash,from_role,to_role,expected_version,created_at,expires_at) VALUES(?,?,?,?,?,?,?,?)',event,a.member_id,token,a.role,to,a.role_version,at,at+180),changed(db));
@@ -121,20 +128,16 @@ async function pinCommand(db,key,a,sub,p,e,now,start,digits){
   return pinReply(f.locked?lockText:'❌ パスフレーズが一致しません。\n残り試行回数：'+(5-f.failures)+'回');
  }
  const to=x.to_role,admin=['admin','developer'].includes(to)?1:0,op='DEV-'+x.request_event;
- if(to==='member'&&(await q(db,'SELECT '+hasRealDuty+' AS ok',a.member_id).first())?.ok)return pinReply('実際の当番チーム所属を保持するため、メンバーへの切替はできません。');
+ if(['member','duty'].includes(to)&&!p.recovery_hash)return pinReply('復旧コードの再発行が必要です。開発者に戻ってください。');
  const st=[pinPreimage(db,a,sub,p),...pinEvent(db,a,event,'verified',at),
   guard(db,"EXISTS(SELECT 1 FROM app_developer_pin_state p JOIN app_developer_switches x ON x.request_event=p.pending_event WHERE p.member_id=? AND x.request_event=? AND x.state='pending' AND x.expires_at>? AND x.expected_version=?) AND NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=?)",a.member_id,x.request_event,at,a.role_version,op)];
- if(to==='member')st.push(guard(db,'NOT '+hasRealDuty,a.member_id));
  st.push(q(db,"UPDATE app_developer_switches SET state='processing',confirmation_event=? WHERE request_event=? AND state='pending'",event,x.request_event),changed(db));
- if(to==='member')st.push(q(db,"UPDATE team_memberships SET active=0 WHERE member_id=? AND team_id='T-ROLE-DUTY' AND active=1",a.member_id));
- if(to==='duty'){
-  st.push(q(db,"INSERT INTO duty_teams(team_id,team_name,active) SELECT 'T-ROLE-DUTY','権限管理用・当番担当',1 WHERE NOT EXISTS(SELECT 1 FROM duty_teams WHERE team_id='T-ROLE-DUTY') AND NOT EXISTS(SELECT 1 FROM team_memberships tm JOIN duty_teams t ON t.team_id=tm.team_id WHERE tm.member_id=? AND tm.active=1 AND t.active=1)",a.member_id));
-  st.push(q(db,"INSERT INTO team_memberships(team_id,member_id,active) SELECT 'T-ROLE-DUTY',?,1 WHERE EXISTS(SELECT 1 FROM duty_teams WHERE team_id='T-ROLE-DUTY' AND active=1) AND NOT EXISTS(SELECT 1 FROM team_memberships tm JOIN duty_teams t ON t.team_id=tm.team_id WHERE tm.member_id=? AND tm.active=1 AND t.active=1) ON CONFLICT(team_id,member_id) DO UPDATE SET active=1",a.member_id,a.member_id));
- }
+ // Membership is never mutated. Keep the separate permission override in the same atomic batch.
+ if(['member','duty'].includes(to))st.push(q(db,'UPDATE app_developer_pin_state SET duty_override=? WHERE member_id=? AND revision=?',to==='duty'?1:0,a.member_id,p.revision),changed(db));
  const requestHash=await appNativeHashRequest(key,['developer.self_role',a.member_id,x.from_role,to,a.role_version,x.request_event]);
  st.push(q(db,"UPDATE members SET is_admin=? WHERE member_id=? AND active=1",admin,a.member_id),changed(db),
   q(db,"UPDATE app_developer_accounts SET elevated=?,role_version=role_version+1 WHERE member_id=? AND role_version=?",to==='developer'?1:0,a.member_id,a.role_version),changed(db),
-  guard(db,activePreimage,a.member_id,sub,a.role_version+1,to),
+  guard(db,pinActivePreimage,a.member_id,sub,a.role_version+1,to),
   q(db,"UPDATE app_developer_switches SET state='completed' WHERE request_event=? AND state='processing' AND confirmation_event=?",x.request_event,event),changed(db),
   q(db,"UPDATE app_developer_pin_state SET revision=revision+1,failures=0,locked_until=0,pending_event=NULL WHERE member_id=? AND revision=?",a.member_id,p.revision),changed(db),
   q(db,"INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,'developer.self_role',?,?,?,?)",op,a.member_id,now.toISOString(),a.member_id,JSON.stringify({requestHash,response:{from:x.from_role,to,version:a.role_version+1}})),changed(db));
@@ -142,15 +145,30 @@ async function pinCommand(db,key,a,sub,p,e,now,start,digits){
  return pinReply('✅ '+pinNames[to]+'に権限を変更しました。LINEから画面を開き直してください。',true);
 }
 
+
+async function recoverPin(db,key,a,sub,p,e,now,code,nextPin){
+ const at=Math.floor(now.getTime()/1000),event=await hash(key,'event',e.webhookEventId);
+ if(await q(db,'SELECT event_hash FROM app_developer_pin_events WHERE event_hash=?',event).first())return null;
+ if(!p.recovery_hash||!equal(await recoveryDigest(key,a.member_id,code),p.recovery_hash))return pinReply('復旧コードを確認できません。');
+ const next=await pinDigest(key,a.member_id,nextPin),version=p.pin_version+1,op='DEV-RECOVERY-'+event,requestHash=await appNativeHashRequest(key,['developer.pin_change',a.member_id,version,op]);
+ if(equal(next,a.phrase_hash))return pinReply('現在とは異なる8桁のパスフレーズを指定してください。');
+ const st=[pinPreimage(db,a,sub,p),...pinEvent(db,a,event,'recovery',at),
+  q(db,'UPDATE app_developer_pin_state SET pin_version=?,revision=revision+1,recovery_hash=NULL,failures=0,locked_until=0,pending_event=NULL WHERE member_id=? AND revision=? AND recovery_hash=?',version,a.member_id,p.revision,p.recovery_hash),changed(db),
+  q(db,'UPDATE app_developer_accounts SET phrase_hash=? WHERE member_id=? AND phrase_hash=?',next,a.member_id,a.phrase_hash),changed(db),
+  q(db,"INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,'developer.pin_change',?,?,?,?)",op,a.member_id,now.toISOString(),a.member_id,JSON.stringify({requestHash,response:{changed:true,recovered:true,pinVersion:version}})),changed(db)];
+ try{await batch(db,st);}catch{return pinReply('復旧結果を確認できません。再送せず、新しいパスフレーズで現在の権限を確認してください。');}
+ return pinReply('✅ パスフレーズを再設定しました。復旧コードは使用済みです。開発者に戻り、パスフレーズ設定で新しい復旧コードを発行してください。');
+}
+
 export async function handleDeveloperCommand(env,e,now){
  if(!developerEnabled(env))return null;
  if(e?.type!=='message'||e.mode!=='active'||e.source?.type!=='user'||!subOk(e.source.userId)||e.message?.type!=='text'||e.deliveryContext?.isRedelivery!==false||!Number.isSafeInteger(e.timestamp)||Math.abs(now.getTime()-e.timestamp)>120000||!(/^[0-9A-HJKMNP-TV-Z]{26}$/.test(e.webhookEventId||'')))return null;
  const text=e.message.text,confirm=/^権限切替確認 ([a-f0-9-]{36})$/.exec(text||''),start=/^([A-Za-z0-9_-]{24,128}) (一般|当番担当|管理者|開発者)$/.exec(text||'');
- const pinStart=/^権限切替 (メンバー|当番担当|管理者|開発者)$/.exec(text||''),digits=pinFormat(text)?text:null,pinEnabled=developerPinEnabled(env);
- if(!confirm&&!start&&!(pinEnabled&&(pinStart||digits)))return null;
+ const pinStart=/^権限切替 (メンバー|当番担当|管理者|開発者)$/.exec(text||''),digits=pinFormat(text)?text:null,pinEnabled=developerPinEnabled(env),recovery=/^パスフレーズ復旧 ([a-f0-9]{32}) ([0-9]{8})$/.exec(text||'');
+ if(!confirm&&!start&&!(pinEnabled&&(pinStart||digits||recovery)))return null;
  const db=env.APP_NATIVE_BFF_DB,key=env.APP_NATIVE_AUDIT_HMAC_KEY,sub=e.source.userId,at=Math.floor(now.getTime()/1000);
- const a=await account(db,sub);if(!a||a.phrase_hash===null)return pinEnabled&&pinStart?pinReply('権限切替を利用できません。'):null;
- if(pinEnabled){const p=await pinState(db,a.member_id);if(p){if(pinStart||digits)return pinCommand(db,key,a,sub,p,e,now,pinStart,digits);return null;}if(pinStart)return pinReply('開発者メニューでパスフレーズを設定してください。');if(digits)return null;}
+ const a=await account(db,sub,pinEnabled);if(!a||a.phrase_hash===null)return pinEnabled&&pinStart?pinReply('権限切替を利用できません。'):null;
+ if(pinEnabled){const p=await pinState(db,a.member_id);if(p){if(recovery)return recoverPin(db,key,a,sub,p,e,now,recovery[1],recovery[2]);if(pinStart||digits)return pinCommand(db,key,a,sub,p,e,now,pinStart,digits);return null;}if(pinStart)return pinReply('開発者メニューでパスフレーズを設定してください。');if(digits||recovery)return null;}
  const event=await hash(key,'event',e.webhookEventId);
  if(start){
   if(!equal(await developerPhraseHash(key,start[1]),a.phrase_hash))return null;

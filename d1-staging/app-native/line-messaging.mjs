@@ -8,7 +8,7 @@ import {readAppNativeScheduleInquiry} from './schedule-inquiry.mjs';
 import {appNativeNowJst} from './schedule-add.mjs';
 import {menuReady,syncMenu} from './rich-menu.mjs';
 import {numberNativeParticipants} from './participation-ledger.mjs';
-import {developerEnabled,handleDeveloperCommand} from './developer-authority.mjs';
+import {developerEnabled,developerPinEnabled,handleDeveloperCommand} from './developer-authority.mjs';
 const SUBJECT=/^U[0-9a-f]{32}$/i;
 const ERROR='現在、情報を取得できません。時間をおいて再度お試しください。';
 const DENIED='利用登録済みの会員のみご利用いただけます。';
@@ -70,7 +70,7 @@ export function queueRichMenu(env,sub,{fetchImpl=fetch,waitUntil}={}){
  if(!menuReady(env)||!SUBJECT.test(sub||'')||typeof waitUntil!=='function')return;
  const task=(async()=>{try{
   const token=await issueMessagingToken(env.APP_NATIVE_MESSAGING_CHANNEL_ID,env.APP_NATIVE_MESSAGING_SECRET,fetchImpl);
-  await syncMenu(token,env.APP_NATIVE_BFF_DB,sub,fetchImpl);
+  await syncMenu(token,env.APP_NATIVE_BFF_DB,sub,fetchImpl,null,developerPinEnabled(env));
  }catch{console.warn('ZS_APP_STAGE_RICH_MENU_SYNC_NOT_CONFIRMED');}})();
  try{waitUntil(task);}catch{}
 }

@@ -7,12 +7,14 @@ CREATE TABLE app_developer_pin_state (
  failures INTEGER NOT NULL DEFAULT 0 CHECK(failures BETWEEN 0 AND 5),
  locked_until INTEGER NOT NULL DEFAULT 0 CHECK(locked_until>=0),
  pending_event TEXT REFERENCES app_developer_switches(request_event),
+ recovery_hash TEXT CHECK(recovery_hash IS NULL OR length(recovery_hash)=64),
+ duty_override INTEGER NOT NULL CHECK(duty_override IN (0,1)),
  CHECK((failures=5 AND locked_until>0 AND pending_event IS NULL) OR (failures<5 AND locked_until=0))
 );
 CREATE TABLE app_developer_pin_events (
  event_hash TEXT PRIMARY KEY NOT NULL CHECK(length(event_hash)=64),
  member_id TEXT NOT NULL REFERENCES app_developer_accounts(member_id),
- kind TEXT NOT NULL CHECK(kind IN ('start','incorrect','verified')),
+ kind TEXT NOT NULL CHECK(kind IN ('start','incorrect','verified','recovery')),
  created_at INTEGER NOT NULL CHECK(created_at>=0)
 );
 CREATE TRIGGER tr_developer_pin_audit_update BEFORE UPDATE ON operation_audit
@@ -43,7 +45,7 @@ WHEN OLD.active=1 AND OLD.is_admin=1
    JOIN app_developer_accounts d ON d.member_id=p.member_id
    JOIN app_developer_switches x ON x.request_event=p.pending_event AND x.member_id=p.member_id
    JOIN app_developer_pin_events e ON e.event_hash=x.confirmation_event AND e.member_id=p.member_id
-   WHERE p.member_id=OLD.member_id AND d.phrase_hash IS NOT NULL
+   WHERE p.member_id=OLD.member_id AND d.phrase_hash IS NOT NULL AND p.recovery_hash IS NOT NULL
     AND x.state='processing' AND x.expected_version=d.role_version
     AND x.from_role IN ('admin','developer') AND x.to_role IN ('member','duty') AND e.kind='verified'))
 BEGIN SELECT RAISE(ABORT,'P39_LAST_ADMIN_PROTECTED'); END;
