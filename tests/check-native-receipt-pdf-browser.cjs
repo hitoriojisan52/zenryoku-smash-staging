@@ -69,10 +69,28 @@ window.ledgerTest={
  const visitorAdminHtml='<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/stage-ui.css"><body class="stage-ui"><button id="visitorAdminMenu">管理</button><dialog id="manageDialog"></dialog>'+visitorAdminDialogs+'<script src="/visitor-mock.js"></script><script src="/date-format.js"></script><script src="/stage-ui.js"></script><script src="/d1-ui-interaction.js"></script><script src="/visitor-approval.js"></script><script src="/visitor-admin-boot.js"></script></body>';
  const visitorAdminBoot=`window.SMStageRead={open:async(id,label,fn)=>{const d=document.getElementById(id);if(!d.open)d.showModal();await fn(()=>true)}};
  (async()=>{await SMD1Transport.call('/api/visitor/request',{requestId:'VR-pending',name:'架空管理対象',nameKana:'カクウ',memo:'備考あり',practiceId:'PR-fictional',requestedByName:'架空申請者'});SMVisitor.setup({api:SMD1Transport.call,actor:{role:'admin'}});await SMVisitor.loadMine();await SMVisitor.loadAdmin();document.getElementById('visitorAdminDialog').showModal();window.visitorAdminReady=true;})();`;
+ const attendanceMock=`window.attendanceTest={calls:[],closed:false};
+window.liff={isInClient:()=>true,closeWindow:()=>{attendanceTest.closed=true}};
+const dates=[{practiceId:'PR-fictional-one',date:'2099-12-28',place:'架空体育館',startTime:'09:00',endTime:'13:00',remark:'部内戦開催日'},{practiceId:'PR-fictional-two',date:'2099-12-31',place:'架空公民館',startTime:'13:00',endTime:'17:00'}];
+const answers=dates.map((p,i)=>({practiceId:p.practiceId,attending:i===0,registered:i!==0,attendanceStatus:i===0?'unanswered':'absent',canChooseUndecided:true,memo:'',version:i===0?null:0,locked:false,reportedAt:null,lastReportedAt:null}));
+window.SMD1Transport={call:async(path,body)=>{
+ attendanceTest.calls.push([path,body]);
+ if(path==='/api/session')return {role:'member',memberId:'M-fictional',participationAvailable:true};
+ if(path==='/api/attendance/mine')return {memberName:'架空本人',practices:dates.map(p=>({...p})),answers:answers.map(a=>({...a}))};
+ if(path==='/api/attendance/submit'){
+  const a=answers.find(a=>a.practiceId===body.practiceId);if(!a||a.version!==body.expectedVersion)throw Error('fixture version');
+  Object.assign(a,{registered:true,attending:body.attending,attendanceStatus:body.attendanceStatus,memo:body.memo,version:a.version===null?0:a.version+1,reportedAt:'2026-11-25T00:00:00Z'});
+  return {...body,participantId:'M-fictional',version:a.version,reportedAt:a.reportedAt};
+ }
+ throw Error('unexpected API');
+}};`;
+ const attendanceHtml=generated['attendance.html'].replace(/<script src="https:\/\/static\.line-scdn\.net\/liff\/edge\/2\/sdk\.js" async><\/script>/,'').replace(/src="d1-live-transport\.js(?:\?v=[^"]+)?"/,'src="/attendance-mock.js"');
  const server=http.createServer((req,res)=>{
   const n=req.url.slice('/d1-app/'.length);
   res.setHeader('content-security-policy',"default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; worker-src 'self'; font-src 'self' blob: data:; img-src 'self' data: blob:");
   if(req.url==='/'){res.setHeader('content-type','text/html');return res.end(html);}
+  if(req.url==='/attendance-test'){res.setHeader('content-type','text/html');return res.end(attendanceHtml);}
+  if(req.url==='/attendance-mock.js'){res.setHeader('content-type','text/javascript');return res.end(attendanceMock);}
   if(req.url==='/visitor-test'){res.setHeader('content-type','text/html');return res.end(visitorHtml);}
   if(req.url==='/visitor-mock.js'){res.setHeader('content-type','text/javascript');return res.end(visitorMock);}
   if(req.url==='/visitor-admin-test'){res.setHeader('content-type','text/html');return res.end(visitorAdminHtml);}
@@ -210,5 +228,32 @@ window.ledgerTest={
   assert.equal(await evalInPage('visitorTest.calls.find(x=>x[0]==="/api/visitor/decide")[1].contactNote'),'受付でお待ちください');
   assert.equal(await evalInPage('document.getElementById("visitorAdminCards").textContent.includes("受付でお待ちください")'),true);
   console.log('Actual Chromium shared visitor cards, blue edit, optional kana, admin edit and review contact note PASS');
+  await evalInPage('location.href="/attendance-test";true');
+  await until(async()=>{try{return await evalInPage('!!window.attendanceTest&&document.querySelectorAll(".attendance-card").length===2&&!document.getElementById("attendanceForm").hidden');}catch{return false;}});
+  assert.equal(await evalInPage('document.getElementById("attendanceSummary").textContent'),'回答状況　1/2件回答済み');
+  assert.equal(await evalInPage('document.getElementById("attendanceEditor").hidden'),true);
+  await until(()=>evalInPage('!document.querySelector(".attendance-card-header").disabled'));
+  await evalInPage('document.querySelector(".attendance-card-header").click()');
+  assert.deepEqual(await evalInPage('[...document.querySelectorAll(".attendance-choice")].map(b=>b.id)'),['attendanceAttend','attendanceMaybe','attendanceAbsent']);
+  const attendanceLayout=await evalInPage('(()=>{const b=document.getElementById("attendanceAttend"),e=document.getElementById("attendanceEditor"),h=document.querySelector(".attendance-card-header");return {height:b.getBoundingClientRect().height,minHeight:getComputedStyle(b).minHeight,display:getComputedStyle(b).display,editorHidden:e.hidden,editorDisplay:getComputedStyle(e).display,headerDisabled:h.disabled,headerExpanded:h.getAttribute("aria-expanded"),css:[...document.styleSheets].map(x=>x.href)}})()');assert.ok(attendanceLayout.height>=60,JSON.stringify(attendanceLayout));
+  assert.equal(await evalInPage('document.getElementById("attendanceEditor").closest(".attendance-card").classList.contains("is-open")'),true);
+  const before=await evalInPage('attendanceTest.calls.length');
+  await evalInPage('document.getElementById("attendanceMaybe").click();document.getElementById("attendanceMemo").value="予定確認中"');
+  assert.equal(await evalInPage('attendanceTest.calls.length'),before);
+  assert.equal(await evalInPage('document.getElementById("attendanceMaybe").getAttribute("aria-pressed")'),'true');
+  const preSave=await evalInPage('(()=>{const b=document.getElementById("attendanceSave"),f=document.getElementById("attendanceForm");window.attendanceSubmitEvents=0;window.attendanceScriptErrors=[];window.addEventListener("error",e=>attendanceScriptErrors.push(e.message));window.addEventListener("unhandledrejection",e=>attendanceScriptErrors.push(String(e.reason)));f.addEventListener("submit",()=>attendanceSubmitEvents++);return {disabled:b.disabled,type:b.type,form:b.form?.id,valid:f.checkValidity(),secure:isSecureContext,uuid:typeof crypto.randomUUID,invalid:[...f.querySelectorAll(":invalid")].map(x=>x.id)}})()');
+  await evalInPage('document.getElementById("attendanceSave").click()');
+  try{await until(()=>evalInPage('document.getElementById("attendanceSummary").textContent.includes("2/2件回答済み")&&document.getElementById("attendanceEditor").hidden'),3000);}catch(e){
+   const result=await evalInPage('({calls:attendanceTest.calls,summary:document.getElementById("attendanceSummary").textContent,status:document.getElementById("attendanceStatus").textContent,editorHidden:document.getElementById("attendanceEditor").hidden,submitEvents:attendanceSubmitEvents,errors:attendanceScriptErrors})');
+   assert.fail(JSON.stringify({preSave,result}));
+  }
+  assert.match(await evalInPage('document.getElementById("attendanceUndecided").textContent'),/未定 1件/);
+  assert.equal(await evalInPage('attendanceTest.calls.filter(x=>x[0]==="/api/attendance/submit")[0][1].attendanceStatus'),'undecided');
+  await evalInPage('document.querySelector(".attendance-card-header").click()');
+  assert.equal(await evalInPage('document.getElementById("attendanceMemo").value'),'予定確認中');
+  assert.equal(await evalInPage('document.getElementById("attendanceMaybe").getAttribute("aria-pressed")'),'true');
+  await evalInPage('document.getElementById("attendanceCancel").click();document.getElementById("attendanceClose").click()');
+  assert.equal(await evalInPage('attendanceTest.closed&&document.getElementById("attendanceForm").hidden'),true);
+  console.log('Actual Chromium attendance cards: local selection, touch-sized choices, explicit save, undecided progress, reopen and LINE close PASS');
  }finally{if(ws)ws.close();chrome.kill('SIGKILL');server.close();await delay(300);fs.rmSync(profile,{recursive:true,force:true});}
 })().catch(e=>{console.error(e);process.exitCode=1;});

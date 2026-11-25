@@ -4,18 +4,30 @@
 <link rel="stylesheet" href="style.css"><link rel="stylesheet" href="stage-ui.css"><link rel="stylesheet" href="registration.css"><link rel="stylesheet" href="d1-attendance.css">
 </head><body class="stage-ui registration-page attendance-page" data-liff-id="">
 <main class="registration-shell attendance-shell">
- <header class="attendance-header"><h1>📅 参加連絡・予定修正</h1><button id="attendanceClose" type="button">✕ 閉じる</button></header>
- <p class="registration-description">利用登録した本人の出欠を変更できます。</p>
+ <header class="attendance-header"><h1>🏸 参加連絡・予定修正</h1><button id="attendanceClose" type="button">✕ 閉じる</button></header>
+ <p class="registration-description">日程カードをタップして、参加予定を連絡してください。</p>
  <p id="attendanceStatus" class="stage-system-message stage-system-message--processing" role="status" aria-live="polite">本人の参加連絡を読み込んでいます…</p>
  <form id="attendanceForm" hidden>
   <p id="attendanceName" class="attendance-name"></p>
-  <p id="attendanceSummary" class="registration-description" aria-live="polite"></p>
-  <label for="attendancePractice">練習日（開催場所）</label><select id="attendancePractice" required><option value="">選択してください</option></select>
-  <p id="attendanceAnswerStatus" class="registration-description" role="status" aria-live="polite"></p>
-  <label for="attendanceAttending">出欠</label><select id="attendanceAttending"><option value="attend">参加</option><option value="absent">欠席</option></select>
-  <label for="attendanceMemo">備考（任意）</label><input id="attendanceMemo" maxlength="200" type="text">
-  <p id="attendanceLastDate" class="registration-description" aria-live="polite"></p>
-  <button id="attendanceSave" class="attendance-submit" type="submit" disabled>参加連絡を送信</button>
+  <section class="attendance-summary" aria-label="回答状況">
+   <p id="attendanceSummary" aria-live="polite"></p>
+   <progress id="attendanceProgress" max="1" value="0" aria-label="回答済み件数"></progress>
+   <p id="attendanceUndecided" class="attendance-undecided" aria-live="polite" hidden></p>
+  </section>
+  <div id="attendanceCards" class="attendance-cards"></div>
+  <div id="attendanceEditor" class="attendance-editor" hidden>
+   <div class="attendance-choice-label" id="attendanceChoiceLabel">出欠</div>
+   <div class="attendance-choices" role="group" aria-labelledby="attendanceChoiceLabel">
+    <button type="button" id="attendanceAttend" class="attendance-choice attend" aria-pressed="false"><span aria-hidden="true">✓</span>参加</button>
+    <button type="button" id="attendanceMaybe" class="attendance-choice undecided" aria-pressed="false"><span aria-hidden="true">◷</span>未定</button>
+    <button type="button" id="attendanceAbsent" class="attendance-choice absent" aria-pressed="false"><span aria-hidden="true">―</span>欠席</button>
+   </div>
+   <p id="attendanceTodayHint" class="attendance-hint" hidden>開催日当日は未定を選べません。</p>
+   <label for="attendanceMemo">備考（任意）</label><input id="attendanceMemo" maxlength="200" type="text" placeholder="例：30分ほど遅れて参加します">
+   <p id="attendanceLastDate" class="attendance-hint"></p>
+   <p id="attendanceLocked" class="stage-system-message stage-system-message--warning" hidden>収支確定済み、または保存状況の確認が必要なため変更できません。</p>
+   <div class="attendance-actions"><button id="attendanceCancel" class="btn-outline" type="button">キャンセル</button><button id="attendanceSave" class="attendance-submit" type="submit" disabled>回答する</button></div>
+  </div>
  </form>
  <button id="attendanceReload" type="button">🔄 更新</button>
  <button id="attendanceAuth" type="button" hidden>LINE本人認証をやり直す</button>

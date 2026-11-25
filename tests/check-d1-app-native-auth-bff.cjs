@@ -1137,6 +1137,25 @@ const {DatabaseSync}=require('node:sqlite');
 
  console.log('Native match legacy engine, full-court progression, atomic revision/audit, undo and physical archive deletion PASS (SQLite only)');
  }
+ // Additional independent synthetic date after existing regression counts.
+ const undecidedPractice={...lAdd,practiceId:'PR-SYN-MAYBE-20270109',operationId:'OP-SYN-MAYBE-ADD1',date:'2027-01-09'};
+ await mData('schedule/add',ah,undecidedPractice);
+ await mData('schedule/confirm',ah,{practiceId:undecidedPractice.practiceId,operationId:'OP-SYN-MAYBE-CON1',expectedVersion:1});
+ const undecidedFinance=JSON.stringify(sql.prepare('SELECT * FROM ledger_rows ORDER BY row_id').all());
+ const undecidedInput={...attempt,practiceId:undecidedPractice.practiceId,operationId:'OP-SYN-ATTEND-MAYBE1',attending:false,attendanceStatus:'undecided',memo:'予定確認中'};
+ const u=await mData('attendance/submit',jh,undecidedInput);assert.equal(u.attendanceStatus,'undecided');assert.equal(u.autoAbsentOn,undecidedPractice.date);
+ assert.deepEqual(await mData('attendance/submit',jh,undecidedInput),u);
+ const uMine=await mData('attendance/mine',jh,{});assert.equal(uMine.answers.find(a=>a.practiceId===undecidedPractice.practiceId).attendanceStatus,'undecided');
+ assert.equal((await mData('participant/list',ah,{practiceId:undecidedPractice.practiceId})).participants.some(a=>a.participantId===rejoined.memberId),false);
+ assert.equal(sql.prepare('SELECT attending FROM attendances WHERE practice_id=? AND participant_id=?').get(undecidedPractice.practiceId,rejoined.memberId).attending,0);
+ const beforeMidnight=new Date(undecidedPractice.date+'T00:00:00+09:00');const midnightCtx={...ctx,now:beforeMidnight};
+ const atMidnight=(await readAttendanceMine({...midnightCtx,body:{}})).data.answers.find(a=>a.practiceId===undecidedPractice.practiceId);assert.equal(atMidnight.attendanceStatus,'absent');assert.equal(atMidnight.canChooseUndecided,false);assert.equal(atMidnight.memo,'予定確認中');
+ const atList=(await readParticipantList({...adminCtx,now:beforeMidnight,body:{practiceId:undecidedPractice.practiceId}})).data;assert.equal(atList.participants.find(a=>a.participantId===rejoined.memberId).attending,false);
+ await assert.rejects(()=>submitAttendance({...midnightCtx,body:{...undecidedInput,operationId:'OP-SYN-ATTEND-MAYBE2',expectedVersion:0}}),e=>e.code==='invalid_input');
+ const u2=await mData('attendance/submit',jh,{...attempt,practiceId:undecidedPractice.practiceId,operationId:'OP-SYN-ATTEND-MAYBE3',attendanceStatus:'attend',expectedVersion:0});assert.equal(u2.attendanceStatus,'attend');
+ assert.equal((await mData('attendance/mine',jh,{})).answers.find(a=>a.practiceId===undecidedPractice.practiceId).attendanceStatus,'attend');
+ assert.equal(JSON.stringify(sql.prepare('SELECT * FROM ledger_rows ORDER BY row_id').all()),undecidedFinance);
+ console.log('Native undecided attendance: atomic receipt/replay, hidden roster, JST midnight, memo and explicit re-answer PASS (SQLite only)');
  console.log('Native collection, payment CAS/rollback, adjustment, expense, cash snapshot and category PASS (SQLite only)');
  console.log('Native visitor lifecycle, owner/admin separation, paid absence and terminal rejection PASS (SQLite only)');
  console.log('Native participant paid category delta, paid-to-absent, deletion, audit rollback and confirmed balance guard PASS (SQLite only)');
