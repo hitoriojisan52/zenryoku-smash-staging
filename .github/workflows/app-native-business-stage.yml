@@ -170,9 +170,10 @@ jobs:
       ZS_APP_STAGE_MESSAGING_CHANNEL_ID: ${{ vars.ZS_APP_STAGE_MESSAGING_CHANNEL_ID }}
       ZS_APP_STAGE_MESSAGING_SECRET: ${{ secrets.ZS_APP_STAGE_MESSAGING_SECRET }}
       ZS_APP_STAGE_MESSAGING_ACTIVATION: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-messaging-activation-20261125:') && '20261125-messaging-test-approved' || '' }}
+      ZS_APP_STAGE_RICH_MENU_UPGRADE: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-rich-menu-v2-20261125:') && '20261125-v2-approved' || '' }}
       ZS_APP_STAGE_RICH_MENU_ACTIVATION: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-rich-menu-activation-20261125:') && '20261125-rich-menu-approved' || '' }}
       ZS_APP_STAGE_RECEIPT_CAPSULE: ${{ needs.receipt-discovery.outputs.capsule }}
-      ZS_APP_STAGE_MODE: ${{ github.event_name == 'push' && (startsWith(github.event.head_commit.message, 'approved-receipt-activation-20261124:') && 'enable-receipt' || startsWith(github.event.head_commit.message, 'approved-messaging-activation-20261125:') && 'enable-messaging' || startsWith(github.event.head_commit.message, 'approved-rich-menu-activation-20261125:') && 'enable-rich-menu' || startsWith(github.event.head_commit.message, 'inspect-match-fixture-20261125:') && 'inspect-match-fixture' || startsWith(github.event.head_commit.message, 'approved-match-fixture-20261125:') && 'provision-match-fixture' || startsWith(github.event.head_commit.message, 'approved-guest-activation-20261124:') && 'enable-guest' || startsWith(github.event.head_commit.message, 'approved-member-activation-20261124:') && 'enable-members' || startsWith(github.event.head_commit.message, 'inspect-schedule-acceptance-20261124:') && 'inspect-schedule-acceptance' || startsWith(github.event.head_commit.message, 'approved-schedule-complete-20261124:') && 'enable-schedule-complete' || startsWith(github.event.head_commit.message, 'approved-liff-activation-20261124:') && 'enable-liff' || 'update-schedule') || inputs.mode }}
+      ZS_APP_STAGE_MODE: ${{ github.event_name == 'push' && (startsWith(github.event.head_commit.message, 'approved-receipt-activation-20261124:') && 'enable-receipt' || startsWith(github.event.head_commit.message, 'approved-messaging-activation-20261125:') && 'enable-messaging' || startsWith(github.event.head_commit.message, 'approved-rich-menu-activation-20261125:') && 'enable-rich-menu' || startsWith(github.event.head_commit.message, 'approved-rich-menu-v2-20261125:') && 'upgrade-rich-menu' || startsWith(github.event.head_commit.message, 'inspect-match-fixture-20261125:') && 'inspect-match-fixture' || startsWith(github.event.head_commit.message, 'approved-match-fixture-20261125:') && 'provision-match-fixture' || startsWith(github.event.head_commit.message, 'approved-guest-activation-20261124:') && 'enable-guest' || startsWith(github.event.head_commit.message, 'approved-member-activation-20261124:') && 'enable-members' || startsWith(github.event.head_commit.message, 'inspect-schedule-acceptance-20261124:') && 'inspect-schedule-acceptance' || startsWith(github.event.head_commit.message, 'approved-schedule-complete-20261124:') && 'enable-schedule-complete' || startsWith(github.event.head_commit.message, 'approved-liff-activation-20261124:') && 'enable-liff' || 'update-schedule') || inputs.mode }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -185,7 +186,7 @@ jobs:
       - name: Fetch exact PDF.js release and verify SHA-256
         run: bash scripts/native-receipt-pdf-fetch.sh
       - name: Ensure Japanese font for approved menu image rendering
-        if: env.ZS_APP_STAGE_MODE == 'enable-rich-menu'
+        if: env.ZS_APP_STAGE_MODE == 'enable-rich-menu' || env.ZS_APP_STAGE_MODE == 'upgrade-rich-menu'
         run: |
           if ! fc-list :lang=ja family | grep -F 'Noto Sans CJK'; then sudo apt-get update -qq && sudo apt-get install -y fonts-noto-cjk; fi
       - name: Dedicated approved stage action
