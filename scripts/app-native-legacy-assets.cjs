@@ -61,7 +61,7 @@ const ledgerInputUiEdits=[
   ]
 ];
 const formValidationUiEdits=[
-  ["  toast(d.name+'さんのビジター申請を受け付けました');","  toast(d.name+'さんのビジター申請を受け付けました');\n  if(result.notificationStatus!=='accepted'){const n=$('visitorStatus');n.className='stage-system-message stage-system-message--warning';n.textContent='申請は受け付けられましたが、管理者へのLINE通知を確認できません。必要に応じて管理者へご連絡ください。';}"],
+  ["  toast(d.name+'さんのビジター申請を受け付けました');","  toast(d.name+'さんのビジター申請を受け付けました');\n  if(result.notificationStatus!=='accepted'){const n=$('visitorPageStatus')||$('visitorStatus');n.className='stage-system-message stage-system-message--warning';n.textContent='申請は受け付けられましたが、管理者へのLINE通知を確認できません。必要に応じて管理者へご連絡ください。';}"],
   ["  const nameKana=$('stageRegistrationKana').value.normalize('NFKC').replace(/[\\\\s\\\\u00a0\\\\u3000]+/g,'');","  const nameKana=$('stageRegistrationKana').value.normalize('NFKC').replace(/[\\s\\u00a0\\u3000]+/g,'');"],
   [
     "   await window.SMStageUX.showError(new Error('氏名と全角カタカナの氏名カナを確認してください。'));return;",
@@ -231,6 +231,38 @@ const releaseUiEdits=[
   [
     " SC.rows=d.schedules.slice().sort((a,b)=>a.date.localeCompare(b.date)||a.startTime.localeCompare(b.startTime));",
     " SC.rows=d.schedules.slice().sort((a,b)=>a.date.localeCompare(b.date)||a.startTime.localeCompare(b.startTime));\n renderNativeMonths_('scheduleMonth','schedulePrevMonth','scheduleNextMonth',d.availableMonths,month);"
+  ],
+  [
+    "const match=/^(\\d{1,2}):([0-5]\\d)\\s*-\\s*(\\d{1,2}):([0-5]\\d)$/.exec($('scheduleTimeSlot').value.trim());",
+    "const match=/^(\\d{1,2}):([0-5]\\d)\\s*[～-]\\s*(\\d{1,2}):([0-5]\\d)$/.exec($('scheduleTimeSlot').value.trim());"
+  ],
+  [
+    "row.startTime+'-'+row.endTime+",
+    "row.startTime+'～'+row.endTime+"
+  ],
+  [
+    "row?row.startTime+'-'+row.endTime:'9:00-13:00'",
+    "row?row.startTime+'～'+row.endTime:'9:00～13:00'"
+  ],
+  [
+    "window.SMDate.date(p.date)+'　'+(p.place||'開催場所未登録')+\n  '　'+p.startTime+'～'+p.endTime,p.practiceId",
+    "window.SMDate.practiceLabel(p),p.practiceId"
+  ],
+  [
+    "const d=visitorFormDraft_();VIS.draft=d;",
+    "const d=visitorFormDraft_();VIS.draft=d;$('visitorRequestNote').value='';$('visitorRequestNote').setCustomValidity('');"
+  ],
+  [
+    "const d=VIS.draft;close('visitorConfirmDialog');if(!d)return;",
+    "const d=VIS.draft;if(!d)return;\n const field=$('visitorRequestNote'),contactNote=field.value.trim();\n field.setCustomValidity('');\n if(field.value.length>500||/[\\u0000-\\u0008\\u000b-\\u001f\\u007f]/.test(field.value)){field.setCustomValidity('連絡事項は500文字以内で入力してください。');field.reportValidity();return;}\n close('visitorConfirmDialog');"
+  ],
+  [
+    "practiceId:d.practiceId,name:d.name,nameKana:d.nameKana,memo:d.memo",
+    "practiceId:d.practiceId,name:d.name,nameKana:d.nameKana,memo:d.memo,contactNote"
+  ],
+  [
+    "  VIS.draft=null;\n  $('visitorName').value='';",
+    "  VIS.draft=null;$('visitorRequestNote').value='';\n  $('visitorName').value='';"
   ]
 ];
 function legacyAssets(root){
@@ -442,6 +474,11 @@ function legacyAssets(root){
   if(hits.length!==1||/\bplaceholder=/.test(hits[0][0]))throw Error('native money placeholder contract: '+id);
   assets['live.html']=assets['live.html'].replace(hits[0][0],hits[0][0].slice(0,-1)+' placeholder="0">');
  }
+ // Native-only display policy. Keep legacy GAS/Pages inputs and storage intact.
+ replaceAsset('date-format.js',"return [ymd,time,place].filter(Boolean).join(' ');","return ymd+time+'@'+place;");
+ replaceAsset('live.html','時間帯 (例: 9:00-13:00)','時間帯 (例: 9:00～13:00)');
+ replaceAsset('live.html','placeholder="9:00-13:00"','placeholder="9:00～13:00"');
+ replaceAsset('live.html','<p id="visitorConfirmText"></p>','<p id="visitorConfirmText"></p><label for="visitorRequestNote" class="dialog-label">連絡事項（任意）</label><textarea id="visitorRequestNote" class="dialog-input" maxlength="500" rows="4" placeholder="管理者への連絡事項"></textarea><p class="stage-system-message stage-system-message--neutral">申請内容と連絡事項を管理者のLINEに通知します。</p>');
  // Latest native visitor requirements: both surfaces use the same transformed assets.
  for(const [id,hint] of [['visitorName','全力太郎'],['visitorKana','ゼンリョクタロウ'],['visitorMemo','経験有無、連絡経路など']]){
   const rx=new RegExp('<input\\b[^>]*\\bid="'+id+'"[^>]*>','g'),hits=[...assets['live.html'].matchAll(rx)];
@@ -465,7 +502,7 @@ function legacyAssets(root){
  replaceAsset('visitor-approval.js',"if(!admin)who.append(node('span','visitor-status visitor-status--'+data.status,","who.append(node('span','visitor-status visitor-status--'+data.status,");
  replaceAsset('visitor-approval.js',"head.append(who,node('span','participant-card-attendance '+(","head.append(who);if(data.status==='approved')head.append(node('span','participant-card-attendance '+(");
  replaceAsset('visitor-approval.js',"admin?'👤 申請者：'+(data.requestedByName||'不明'):''","'👤 申請者：'+(data.requestedByName||'不明'),\n   typeof data.nameKana==='string'&&data.nameKana.trim()?'🔤 氏名カナ：'+data.nameKana:''");
- replaceAsset('visitor-approval.js',"if(typeof data.memo==='string'&&data.memo.trim())info.append(node('div','participant-card-memo','📝 '+data.memo));","if(typeof data.memo==='string'&&data.memo.trim())info.append(node('div','participant-card-memo','📝 '+data.memo));\n  if(typeof data.contactNote==='string'&&data.contactNote.trim())info.append(node('div','participant-card-memo visitor-contact-note','連絡事項：'+data.contactNote));");
+ replaceAsset('visitor-approval.js',"if(typeof data.memo==='string'&&data.memo.trim())info.append(node('div','participant-card-memo','📝 '+data.memo));","if(typeof data.memo==='string'&&data.memo.trim())info.append(node('div','participant-card-memo','📝 '+data.memo));\n  if(typeof data.requestContactNote==='string'&&data.requestContactNote.trim())info.append(node('div','participant-card-memo visitor-contact-note','申請時の連絡事項：'+data.requestContactNote));\n  if(typeof data.contactNote==='string'&&data.contactNote.trim())info.append(node('div','participant-card-memo visitor-contact-note','審査時の連絡事項：'+data.contactNote));");
  replaceAsset('visitor-approval.js',"  if(admin){\n   for(const [action,label]","  const edit=node('button','participant-btn-edit btn-blue','修正');edit.type='button';\n  edit.disabled=isHistory||!['pending','approved'].includes(data.status)||(admin?adminConfirmed:mineConfirmed).has(data.practiceId);\n  if(!edit.disabled)edit.addEventListener('click',()=>openEdit(data,admin));\n  actions.append(edit);\n  if(admin){\n   for(const [action,label]");
  replaceAsset('visitor-approval.js',"   const edit=node('button','participant-btn-edit','修正');\n   const remove=node('button','participant-btn-delete','削除');\n   edit.type='button';remove.type='button';\n   edit.disabled=isHistory||!['pending','approved'].includes(data.status)||mineConfirmed.has(data.practiceId);\n   remove.disabled=isHistory||data.status!=='pending';\n   if(!edit.disabled)edit.addEventListener('click',()=>openEdit(data));\n   if(!remove.disabled)remove.addEventListener('click',()=>openDelete(data));\n   actions.append(edit,remove);","   const remove=node('button','participant-btn-delete btn-danger','削除');remove.type='button';\n   remove.disabled=isHistory||data.status!=='pending';\n   if(!remove.disabled)remove.addEventListener('click',()=>openDelete(data));\n   actions.append(remove);");
  replaceAsset('visitor-approval.js',"function openEdit(data){\n  if(!['pending','approved'].includes(data.status)||(data.date&&data.date<w.SMDate.todayJst())||mineConfirmed.has(data.practiceId))return;","function openEdit(data,admin=false){\n  if(admin&&actor?.role!=='admin'||!['pending','approved'].includes(data.status)||(data.date&&data.date<w.SMDate.todayJst())||(admin?adminConfirmed:mineConfirmed).has(data.practiceId))return;");
@@ -497,7 +534,7 @@ function legacyAssets(root){
 .stage-ui .visitor-review-card .participant-card-buttons .participant-btn-delete:not(:disabled){background:#c62828;color:#fff}
 .stage-ui .visitor-review-card .visitor-review-actions{flex-wrap:wrap;max-width:55%}
 .stage-ui .visitor-review-card .visitor-contact-note{white-space:pre-wrap}
-.stage-ui #visitorDecisionNote{width:100%;box-sizing:border-box;resize:vertical}
+.stage-ui #visitorDecisionNote,.stage-ui #visitorRequestNote{width:100%;box-sizing:border-box;resize:vertical}
 `;
  const reviewRevision=require('node:crypto').createHash('sha256').update(assets['visitor-approval.js']).digest('hex');
  assets['live.html']=assets['live.html'].replace(/src="visitor-approval\.js(?:\?v=[^"]+)?"/g,'src="visitor-approval.js?v='+reviewRevision+'"');
@@ -544,6 +581,9 @@ function legacyAssets(root){
  const liveSrc=/src="live\.js(?:\?v=[^"]+)?"/g;
  if([...assets['live.html'].matchAll(liveSrc)].length!==1)throw Error('native live script version contract');
  assets['live.html']=assets['live.html'].replace(liveSrc,'src="live.js?v='+liveRevision+'"');
+ // Ensure existing clients fetch the new common display formatter.
+ const dateRevision=require('node:crypto').createHash('sha256').update(assets['date-format.js']).digest('hex');
+ for(const name of ['live.html','match.html','match-view.html','visitor.html'])assets[name]=assets[name].replace(/src="date-format\.js(?:\?v=[^"]+)?"/g,'src="date-format.js?v='+dateRevision+'"');
  html=assets['live.html'];
  for(const m of html.matchAll(/(?:src|href)="([^"]+)"/g)){const v=m[1].split('?')[0];if(v.startsWith('/d1-app/'))continue;if(!Object.hasOwn(assets,v))throw Error('unexpected UI asset: '+v);}
  return assets;

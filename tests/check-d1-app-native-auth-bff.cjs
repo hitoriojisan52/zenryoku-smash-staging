@@ -712,7 +712,7 @@ const {DatabaseSync}=require('node:sqlite');
  await assert.rejects(()=>planLedgerDelta(db,pp,400),e=>e.code==='conflict');
  sql.exec("DELETE FROM ledger_rows WHERE row_id='R-SYN-PROTECT'");
  // Native visitor request -> approval -> paid owner absence -> rejection.
- const vr={operationId:'OP-SYN-VIS-REQUEST1',requestId:'VR-SYN-00000001',participantId:'PV-SYN-00000001',practiceId,name:'架空 ビジター',nameKana:'カクウ',memo:'申請'};
+ const vr={operationId:'OP-SYN-VIS-REQUEST1',requestId:'VR-SYN-00000001',participantId:'PV-SYN-00000001',practiceId,name:'架空 ビジター',nameKana:'カクウ',memo:'申請',contactNote:'管理者への連絡\n初参加です。'};
  // Exercise the actual delivered transport under the exact standalone
  // browser pathname, using authenticated HTTP and the SQLite adapter.
  const visitorTransportSource=fs.readFileSync(path.join(root,'d1-staging/app-native/d1-live-transport.js'),'utf8');
@@ -741,14 +741,17 @@ const {DatabaseSync}=require('node:sqlite');
   assert.equal(client.calls.length,n);
  }
  await assert.rejects(()=>requestVisitor({...ctx,body:{...vr,nameKana:'漢字'}}),e=>e.code==='invalid_input');
+ await assert.rejects(()=>requestVisitor({...ctx,body:{...vr,contactNote:'あ'.repeat(501)}}),e=>e.code==='invalid_input');
+ await assert.rejects(()=>requestVisitor({...ctx,body:{...vr,contactNote:'不正\u0000文字'}}),e=>e.code==='invalid_input');
+ assert.equal(visitorNotices.length,0);assert.equal(sql.prepare('SELECT COUNT(*) n FROM visitor_requests WHERE request_id=?').get(vr.requestId).n,0);
  const v1=await ownerVisitor.api.call('/api/visitor/request',vr);assert.equal(v1.status,'pending');assert.equal(v1.notificationStatus,'accepted');
- assert.equal(visitorNotices.length,1);assert.equal(visitorNotices[0].body.to,sub);assert.match(visitorNotices[0].body.messages[0].text,/ビジター申請のお知らせ/);assert.match(visitorNotices[0].body.messages[0].text,/架空ビジター/);
- assert.equal((await ownerVisitor.api.call('/api/visitor/mine')).requests.length,1);
+ assert.equal(visitorNotices.length,1);assert.equal(visitorNotices[0].body.to,sub);assert.match(visitorNotices[0].body.messages[0].text,/ビジター申請のお知らせ/);assert.match(visitorNotices[0].body.messages[0].text,/架空ビジター/);assert.match(visitorNotices[0].body.messages[0].text,/連絡事項：管理者への連絡\n初参加です。/);assert.equal(v1.requestContactNote,vr.contactNote);
+ assert.equal((await ownerVisitor.api.call('/api/visitor/mine')).requests[0].requestContactNote,vr.contactNote);assert.equal((await readVisitorAdmin({...adminCtx,body:{}})).data.requests[0].requestContactNote,vr.contactNote);
  assert.equal((await adminVisitor.api.call('/api/visitor/mine')).requests.length,0);
  assert.equal(ownerVisitor.store.size,0);
  const {notificationStatus:acceptedNotice,...v1Receipt}=v1;assert.equal(acceptedNotice,'accepted');
  assert.deepEqual((await requestVisitor({...ctx,body:vr})).data,v1Receipt);
- assert.equal((await mData('visitor/request',jh,vr)).status,'pending');assert.equal(visitorNotices.length,1);
+ assert.equal((await mData('visitor/request',jh,vr)).status,'pending');assert.equal(visitorNotices.length,1);await mData('visitor/request',jh,{...vr,contactNote:'別の内容'},409);assert.equal(visitorNotices.length,1);
  assert.equal((await readVisitorPractices({...ctx,body:{}})).data.practices.some(p=>p.practiceId===practiceId),true);
  assert.equal((await readVisitorMine({...ctx,body:{}})).data.requests.length,1);
  assert.equal((await readVisitorMine({...adminCtx,body:{}})).data.requests.length,0);
@@ -777,7 +780,7 @@ const {DatabaseSync}=require('node:sqlite');
  const approved=await mData('visitor/decide',ah,approveV);assert.equal(approved.status,'approved');assert.equal(approved.notificationStatus,'accepted');
  assert.equal(visitorNotices.length,2);assert.equal(visitorNotices[1].body.to,newSub);assert.match(visitorNotices[1].body.messages[0].text,/結果：承認/);assert.match(visitorNotices[1].body.messages[0].text,/当日は受付にお越しください/);
  assert.equal((await readVisitorMine({...ctx,body:{}})).data.requests[0].contactNote,approveV.contactNote);
- assert.equal((await readVisitorAdmin({...adminCtx,body:{}})).data.requests[0].contactNote,approveV.contactNote);
+ assert.equal((await readVisitorAdmin({...adminCtx,body:{}})).data.requests[0].contactNote,approveV.contactNote);assert.equal((await readVisitorAdmin({...adminCtx,body:{}})).data.requests[0].requestContactNote,vr.contactNote);assert.equal((await readVisitorMine({...ctx,body:{}})).data.requests[0].requestContactNote,vr.contactNote);
  assert.equal((await mData('visitor/decide',ah,approveV)).status,'approved');assert.equal(visitorNotices.length,2);
  await mData('visitor/decide',ah,{...approveV,contactNote:'別の連絡事項'},409);
  assert.equal((await readVisitorAdmin({...adminCtx,body:{}})).data.requests[0].attending,true);
@@ -798,7 +801,8 @@ const {DatabaseSync}=require('node:sqlite');
  assert.equal((await readVisitorMine({...ctx,body:{}})).data.requests[0].contactNote,rejectV.contactNote);
  assert.equal((await lookupVisitorChange({...adminCtx,body:{requestId:vr.requestId,operationId:rejectV.operationId,mode:'decide'}})).data.status,'committed');
  assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM attendances WHERE participant_id=?').get(vr.participantId).n,0);
- const v2={...vr,operationId:'OP-SYN-VIS-REQUEST2',requestId:'VR-SYN-00000002',participantId:'PV-SYN-00000002'};
+ const {contactNote:ignoredRequestNote,...oldRequest}=vr;
+ const v2={...oldRequest,operationId:'OP-SYN-VIS-REQUEST2',requestId:'VR-SYN-00000002',participantId:'PV-SYN-00000002'};
  await ownerVisitor.api.call('/api/visitor/request',v2);await ownerVisitor.api.call('/api/visitor/mine');
  assert.equal((await ownerVisitor.api.call('/api/visitor/modify',{operationId:'OP-SYN-VIS-CANCEL1',requestId:v2.requestId,action:'delete',expectedVersion:0})).status,'withdrawn');assert.equal(ownerVisitor.store.size,1);await ownerVisitor.api.call('/api/visitor/mine');assert.equal(ownerVisitor.store.size,0);
  console.log('Standalone visitor actual transport pathname -> authenticated HTTP -> SQLite owner/admin reads, request/edit/withdraw, denied routes PASS');
