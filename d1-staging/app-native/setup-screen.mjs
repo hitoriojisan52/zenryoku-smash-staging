@@ -55,7 +55,10 @@ const clientSource=String.raw`(function client(){
   if(prepare.disabled)return;
   if(state.state==='uninitialized'){
    const n=by('displayName').value,k=by('nameKana').value.normalize('NFKC').replace(/[\s\u3000]+/g,'');
-   if(!n.trim()||n.length>80||!k.trim()||!/^[ァ-ヶー・]{1,80}$/.test(k)){message('error','氏名と全角カタカナの氏名カナを入力してください。');return;}
+   const nameField=by('displayName'),kanaField=by('nameKana');
+   nameField.setCustomValidity(!n.trim()||n.length>80?'氏名を入力してください。':'');
+   kanaField.setCustomValidity(!/^[ァ-ヶー・]{1,80}$/.test(k)?'氏名カナは全角カタカナで入力してください。':'');
+   if(!nameField.reportValidity()||!kanaField.reportValidity())return;
    intent={operation:'setup.admin',expectedGeneration:0,displayName:n,nameKana:k};
   }else{
    const d=by('openingDate').value,a=by('amountYen').value,n=Number(a);
@@ -106,6 +109,7 @@ const clientSource=String.raw`(function client(){
   finally{busy=false;paint();}
  }
  refresh.addEventListener('click',load);
+ for(const id of ['displayName','nameKana'])by(id).addEventListener('input',event=>event.target.setCustomValidity(''));
  prepare.addEventListener('click',createIntent);
  cancel.addEventListener('click',()=>{intent=null;message('warning','内容を修正できます。');paint();});
  commit.addEventListener('click',save);lookup.addEventListener('click',reconcile);
