@@ -245,8 +245,8 @@ const releaseUiEdits=[
     "row?row.startTime+'～'+row.endTime:'9:00～13:00'"
   ],
   [
-    "window.SMDate.date(p.date)+'　'+(p.place||'開催場所未登録')+\n  '　'+p.startTime+'～'+p.endTime,p.practiceId",
-    "window.SMDate.practiceLabel(p),p.practiceId"
+    "select.replaceChildren(...AT.practices.map(p=>new Option(\n  window.SMDate.date(p.date)+'　'+(p.place||'開催場所未登録')+\n  '　'+p.startTime+'～'+p.endTime,p.practiceId)));",
+    "select.replaceChildren(...AT.practices.map(p=>new Option(\n  window.SMDate.practiceLabel(p),p.practiceId)));"
   ],
   [
     "const d=visitorFormDraft_();VIS.draft=d;",
