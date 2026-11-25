@@ -8,7 +8,7 @@
  const inline='.stage-system-message.stage-system-message--error';
  window.SMD1FormValidation=Object.freeze({show(id,message){
   const field=typeof id==='string'&&document.getElementById(id);
-  if(!field||!field.closest('form')||field.disabled||field.closest('[hidden],[inert]')||typeof message!=='string')return false;
+  if(!field||!field.closest('form,dialog[open]')||field.disabled||field.closest('[hidden],[inert]')||typeof message!=='string')return false;
   const noteId=field.id+'-input-error';
   let note=document.getElementById(noteId);
   if(!note){
