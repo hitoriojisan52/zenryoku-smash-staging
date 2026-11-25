@@ -82,10 +82,11 @@ export async function handleBusinessStageScheduled(controller,env,{clock=()=>new
  const now=clock(),auditHmacKey=env.APP_NATIVE_AUDIT_HMAC_KEY;
  // Old-format events may already be queued during the configuration update.
  // Both handlers use the same idempotent receipts; no alternate HTTP writer.
- const outcomes=await Promise.allSettled([runAppNativeScheduleAuto({db,auditHmacKey,now}),
-  env.ZS_APP_STAGE_MEMBER_ENABLED==='true'?runAttendanceAutoAbsent({db,auditHmacKey,now}):Promise.resolve(null)]);
- if(outcomes.some(x=>x.status!=='fulfilled'||x.value?.unknown))throw Error('ZS_APP_STAGE_CRON_RESULT_UNKNOWN');
- return {...outcomes[0].value,...(outcomes[1].value?{attendanceAutoAbsent:outcomes[1].value}:{})};
+ let schedule=null,absence=null,failed=false;
+ try{schedule=await runAppNativeScheduleAuto({db,auditHmacKey,now});}catch{failed=true;}
+ if(env.ZS_APP_STAGE_MEMBER_ENABLED==='true'){try{absence=await runAttendanceAutoAbsent({db,auditHmacKey,now});}catch{failed=true;}}
+ if(failed||schedule?.unknown||absence?.unknown)throw Error('ZS_APP_STAGE_CRON_RESULT_UNKNOWN');
+ return {...schedule,...(absence?{attendanceAutoAbsent:absence}:{})};
 }
 export default {fetch:(req,env)=>handleBusinessStage(req,env),
  scheduled:async(controller,env)=>{await handleBusinessStageScheduled(controller,env);}};
