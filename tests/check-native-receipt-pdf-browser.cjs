@@ -76,7 +76,7 @@ const answers=dates.map((p,i)=>({practiceId:p.practiceId,attending:i===0,registe
 window.SMD1Transport={call:async(path,body)=>{
  attendanceTest.calls.push([path,body]);
  if(path==='/api/session')return {role:'member',memberId:'M-fictional',participationAvailable:true};
- if(path==='/api/attendance/mine')return {memberName:'架空本人',practices:dates,answers};
+ if(path==='/api/attendance/mine')return {memberName:'架空本人',practices:dates.map(p=>({...p})),answers:answers.map(a=>({...a}))};
  if(path==='/api/attendance/submit'){
   const a=answers.find(a=>a.practiceId===body.practiceId);if(!a||a.version!==body.expectedVersion)throw Error('fixture version');
   Object.assign(a,{registered:true,attending:body.attending,attendanceStatus:body.attendanceStatus,memo:body.memo,version:a.version===null?0:a.version+1,reportedAt:'2026-11-25T00:00:00Z'});

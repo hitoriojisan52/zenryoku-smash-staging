@@ -90,7 +90,7 @@
   busy=true;controls();setStatus('processing','参加連絡を保存しています…');
   try{
    const r=await call('attendance/submit',request);
-   if(r?.operationId!==request.operationId||r.practiceId!==request.practiceId||r.participantId!==actor.memberId||r.version!==(a.version===null?0:a.version+1)||r.attendanceStatus!==request.attendanceStatus||typeof r.reportedAt!=='string')throw Error('結果不明');
+   if(r?.operationId!==request.operationId||r.practiceId!==request.practiceId||r.participantId!==actor.memberId||r.version!==(request.expectedVersion===null?0:request.expectedVersion+1)||r.attendanceStatus!==request.attendanceStatus||typeof r.reportedAt!=='string')throw Error('結果不明');
    await read();readyStatus(true);
   }catch(e){failed(e,true);}finally{busy=false;controls();}
  }
