@@ -656,7 +656,7 @@ const {DatabaseSync}=require('node:sqlite');
  const attempt={operationId:'OP-SYN-ATTEND-0001',practiceId:lAdd.practiceId,attending:true,memo:'架空',expectedVersion:null};
  await assert.rejects(()=>submitAttendance({...ctx,body:attempt}),e=>e.code==='not_found');
  // Confirm using real app-native HTTP path, preserving ledger and audit.
- const monthRows=await mData('schedule/list',ah,{month:'2026-12'});assert.ok(monthRows.schedules.some(p=>p.practiceId===lAdd.practiceId));assert.ok(monthRows.schedules.every(p=>p.date.startsWith('2026-12-')));
+ const monthRows=await mData('schedule/list',ah,{month:'2026-12'});assert.ok(monthRows.schedules.some(p=>p.practiceId===lAdd.practiceId));assert.ok(monthRows.schedules.every(p=>p.date.startsWith('2026-12-')));assert.deepEqual(monthRows.availableMonths,sql.prepare("SELECT DISTINCT substr(practice_date,1,7) month FROM practices ORDER BY month").all().map(x=>x.month));const emptyMonth=await mData('schedule/list',ah,{month:'2026-10'});assert.deepEqual(emptyMonth.schedules,[]);assert.deepEqual(emptyMonth.availableMonths,monthRows.availableMonths);
  await mData('schedule/list',jh,{month:'2026-12'},403);await mData('schedule/list',ah,{month:'2026-13'},400);
  const {readAppNativeScheduleList}=await import('../d1-staging/app-native/schedule-read.mjs');const historic=(await readAppNativeScheduleList({...adminCtx,now:new Date('2027-01-01T00:00:00Z'),body:{month:'2026-12'}})).data;assert.ok(historic.schedules.some(p=>p.practiceId===lAdd.practiceId));const future=(await readAppNativeScheduleList({...adminCtx,now:new Date('2027-01-01T00:00:00Z')})).data;assert.ok(!future.schedules.some(p=>p.practiceId===lAdd.practiceId));
  const confirmP=await mData('schedule/confirm',ah,{operationId:'OP-SYN-ATTEND-CONF1',practiceId:lAdd.practiceId,expectedVersion:1});
@@ -894,7 +894,7 @@ const {DatabaseSync}=require('node:sqlite');
  const {readLedger,changeLedger,lookupLedger}=await import('../d1-staging/app-native/ledger.mjs');
  const ledgerCtx={...day,now:new Date('2026-12-02T03:00:00Z')};
  const firstLedger=(await readLedger({...ledgerCtx,body:{month:'2026-12'}})).data;
- assert.equal((await mData('ledger',ah,{month:'2026-12'})).closingBalance,firstLedger.closingBalance);
+ assert.equal((await mData('ledger',ah,{month:'2026-12'})).closingBalance,firstLedger.closingBalance);assert.deepEqual(firstLedger.availableMonths,sql.prepare("SELECT DISTINCT substr(ledger_date,1,7) month FROM ledger_rows WHERE kind<>'opening' ORDER BY month").all().map(x=>x.month));assert.ok(!firstLedger.availableMonths.includes('2026-11'),'opening-only month is excluded');const emptyLedger=(await readLedger({...ledgerCtx,body:{month:'2026-11'}})).data;assert.ok(emptyLedger.rows.every(x=>x.kind==='opening'));assert.deepEqual(emptyLedger.availableMonths,firstLedger.availableMonths);
  await mData('ledger',jh,{month:'2026-12'},403);
  const r1={operationId:'OP-SYN-LEDGER-ADD1',action:'add',kind:'reimbursement',rowId:'R-SYN-LEDGER-0001',date:'2026-12-01',item:'シャトル',payee:'架空 太郎',amount:100};
  const r2={operationId:'OP-SYN-LEDGER-ADD2',action:'add',kind:'other',rowId:'O-SYN-LEDGER-0002',date:'2026-12-01',label:'架空収入',income:250,expense:0};

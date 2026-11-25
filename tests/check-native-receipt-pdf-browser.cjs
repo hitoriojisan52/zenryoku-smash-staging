@@ -89,15 +89,23 @@ window.SMD1Transport={call:async(path,body)=>{
 window.liff={isInClient:()=>true,closeWindow:()=>{matchTest.closed=true}};
 const people=[1,2,3,4].map(i=>({participationId:'P'+i,number:i,displayName:'架空'+i}));
 const practice={practiceId:'PR-fictional-match',date:'2099-12-31',place:'架空会場',startTime:'09:00',endTime:'13:00'};
-window.SMD1Transport={call:async(path,body)=>{matchTest.calls.push(path);if(path==='/api/session')return {role:'admin',matchAvailable:true,guestShareAvailable:true};
+window.SMD1Transport={call:async(path,body)=>{matchTest.calls.push([path,body]);if(path==='/api/session')return {role:'admin',matchAvailable:true,guestShareAvailable:true};
 if(path==='/api/match/practices')return {practices:[practice]};
 if(path==='/api/match/get')return {practiceId:practice.practiceId,participants:people,session:null,visibleRounds:[]};
+if(path==='/api/match/create'){matchTest.created=body;return {practiceId:practice.practiceId,participants:people,session:{sessionState:'ready',settings:{enabledCourts:body.enabledCourts,lookaheadCount:body.lookaheadCount,excludedIds:body.excludedIds,fixedGroups:body.fixedGroups},rounds:[],undoHistory:[]},visibleRounds:[]};}
 throw Error('unexpected path '+path);}};`;
  const matchFixture=page=>generated[page].replace(/<script src="https:\/\/static\.line-scdn\.net\/liff\/edge\/2\/sdk\.js" async><\/script>/,'').replace(/src="d1-live-transport\.js(?:\?v=[^"]+)?"/,'src="/match-mock.js"');
+ const monthHelper=source.slice(source.indexOf('function setNativeMonth_('),source.indexOf('function ledgerLoadingRow_('));
+ assert.ok(monthHelper.includes('function renderNativeMonths_'));
+ const monthRunner="const $=id=>document.getElementById(id);"+monthHelper+`
+ window.monthTest={show(months,selected){renderNativeMonths_('months','prev','next',months,selected);},move(step){return moveNativeMonth_('months',step)},snapshot(){return {month:$('months').value,options:[...$('months').options].map(o=>o.value),prev:$('prev').disabled,next:$('next').disabled}}};
+ `;
  const server=http.createServer((req,res)=>{
   const n=req.url.slice('/d1-app/'.length);
   res.setHeader('content-security-policy',"default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; worker-src 'self'; font-src 'self' blob: data:; img-src 'self' data: blob:");
   if(req.url==='/'){res.setHeader('content-type','text/html');return res.end(html);}
+  if(req.url==='/month-test'){res.setHeader('content-type','text/html');return res.end('<!doctype html><select id="months"></select><button id="prev">前月</button><button id="next">翌月</button><script src="/month-test.js"></script>');}
+  if(req.url==='/month-test.js'){res.setHeader('content-type','text/javascript');return res.end(monthRunner);}
   if(req.url==='/match-view-test'||req.url==='/match-manage-test'){res.setHeader('content-type','text/html');return res.end(matchFixture(req.url==='/match-view-test'?'match-view.html':'match.html'));}
   if(req.url==='/match-mock.js'){res.setHeader('content-type','text/javascript');return res.end(matchMock);}
   if(req.url==='/d1-app/liff/live.html'){res.setHeader('content-type','text/html');return res.end('<!doctype html><title>management return destination</title>');}
@@ -286,7 +294,26 @@ throw Error('unexpected path '+path);}};`;
   assert.equal(await evalInPage('document.getElementById("matchControls").hidden'),false);
   assert.equal(await evalInPage('document.getElementById("mainMatchAction").disabled'),false);
   assert.equal(await evalInPage('document.querySelectorAll("#courtChips input:checked").length'),1);
+  assert.equal(await evalInPage('document.getElementById("matchCourtWarning").hidden'),true);
+  assert.equal(await evalInPage('document.getElementById("mainMatchAction").textContent'),'📋 対戦表作成');
+  await evalInPage('document.getElementById("mainMatchAction").click()');
+  await until(()=>evalInPage('!!matchTest.created&&!document.querySelector("main").inert'));
+  assert.deepEqual(await evalInPage('matchTest.created.enabledCourts'),[1]);
+  assert.equal(await evalInPage('document.getElementById("matchCourtWarning").hidden'),false);
+  assert.equal(await evalInPage('document.getElementById("matchHeader").textContent'),'試合開始前');
   await evalInPage('document.getElementById("matchClose").click()');await until(()=>evalInPage('location.pathname==="/d1-app/liff/live.html"&&location.hash==="#manage"'));
   console.log('Actual Chromium match view hides all management controls for admin, QR retained, LINE close and management return PASS');
+  await evalInPage('location.href="/month-test";true');
+  await until(async()=>{try{return await evalInPage('!!window.monthTest');}catch{return false;}});
+  await evalInPage('monthTest.show(["2026-08","2026-12"],"2026-11")');
+  assert.deepEqual(await evalInPage('monthTest.snapshot()'),{month:'2026-11',options:['2026-08','2026-11','2026-12'],prev:false,next:false});
+  assert.equal(await evalInPage('monthTest.move(-1)'),true);
+  await evalInPage('monthTest.show(["2026-08","2026-12"],"2026-08")');
+  assert.deepEqual(await evalInPage('monthTest.snapshot()'),{month:'2026-08',options:['2026-08','2026-12'],prev:true,next:false});
+  assert.equal(await evalInPage('monthTest.move(-1)'),false);assert.equal(await evalInPage('monthTest.move(1)'),true);
+  await evalInPage('monthTest.show(["2026-08","2026-12"],"2026-12")');
+  assert.equal(await evalInPage('monthTest.snapshot().next'),true);
+  await evalInPage('monthTest.show([],"2026-11")');assert.deepEqual(await evalInPage('monthTest.snapshot()'),{month:'2026-11',options:['2026-11'],prev:true,next:true});
+  console.log('Actual Chromium populated month navigation skips gaps, bounds, empty initial and select options PASS');
  }finally{if(ws)ws.close();chrome.kill('SIGKILL');server.close();await delay(300);fs.rmSync(profile,{recursive:true,force:true});}
 })().catch(e=>{console.error(e);process.exitCode=1;});
