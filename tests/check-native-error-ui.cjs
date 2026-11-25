@@ -40,6 +40,10 @@ for(const name of ['stage-ui.js','match-confirm.js','registration.js','d1-attend
 assert.match(assets['match-confirm.js'],/対戦表：試合開始条件エラー/);assert.doesNotMatch(assets['match-confirm.js'],/ZS-MATCH-LINEUP/);
 assert.match(assets['registration.js'],/registrationErrorTitle.*textContent=detail.title/);
 for(const name of ['stage-ui.js','match-confirm.js','registration.js','d1-attendance.js','guest.js'])new vm.Script(assets[name],{filename:name});
+const fmt={window:{}};vm.runInNewContext(assets['date-format.js'],fmt);assert.equal(fmt.window.SMDate.practiceLabel({date:'2026-12-05',startTime:'9:00',endTime:'13:00',place:'曽谷公民館'}),'2026/12/05(土)09:00～13:00@曽谷公民館');
+for(const name of ['live.html','visitor.html'])assert.match(assets[name],/<textarea id="visitorRequestNote"[^>]*maxlength="500"/);
+assert.match(assets['live.js'],/window\.SMDate\.practiceLabel\(p\),p\.practiceId/);
+assert.doesNotMatch(assets['live.html'],/9:00-13:00/);
 console.log('Native shared error taxonomy, red modal borders, fixed safe reason codes and unknown-write protection PASS');
 
 // Explicit label semantics across every generated business page and

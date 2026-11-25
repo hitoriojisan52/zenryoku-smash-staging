@@ -41,7 +41,7 @@
    const head=node('button','attendance-card-header');head.type='button';head.setAttribute('aria-expanded',String(open));if(open)head.setAttribute('aria-controls','attendanceEditor');
    const top=node('div','attendance-card-top'),badge=node('span','attendance-badge '+a.attendanceStatus,labels[a.attendanceStatus]);
    top.append(node('strong','attendance-date','📅 '+window.SMDate.date(p.date)),badge,node('span','attendance-chevron',open?'⌃':'⌄'));
-   head.append(top,node('span','attendance-detail','🕒 '+p.startTime.replace(/^0/,'')+'-'+p.endTime.replace(/^0/,'')),node('span','attendance-detail','📍 '+p.place));
+   head.append(top,node('span','attendance-detail','🕒 '+p.startTime.replace(/^0/,'')+'～'+p.endTime.replace(/^0/,'')),node('span','attendance-detail','📍 '+p.place));
    if(p.remark)head.append(node('span','attendance-detail','📝 '+p.remark));
    if(a.memo&&!open)head.append(node('span','attendance-saved-memo','備考：'+a.memo));
    if(a.locked)head.append(node('span','attendance-hint','変更できない日程です'));

@@ -42,7 +42,7 @@ export function formatLineScheduleReply(schedules,{now=new Date(),maxLength=4900
     const d=new Date(x.date+'T00:00:00Z');
     if(legacyLineReply){
       lines.push('', '📅 '+x.date.replace(/-/g,'/')+'('+dayNames[d.getUTCDay()]+')'+(x.enabled?' 【受付中】':''),
-        '🕒 '+x.startTime.replace(/^0/,'')+'-'+x.endTime.replace(/^0/,''),'📍 '+x.place);
+        '🕒 '+x.startTime.replace(/^0/,'')+'～'+x.endTime.replace(/^0/,''),'📍 '+x.place);
       if(x.remark)lines.push('📝 '+x.remark);
     }else{
       const label=Number(x.date.slice(8))+'日（'+dayNames[d.getUTCDay()]+'）';

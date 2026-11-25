@@ -39,7 +39,7 @@ export async function readLineParticipants(db,sub,now=new Date()){
   const place=clean(x.place,100);if(place===null)throw Error('unavailable');
   const timeOk=t=>typeof t==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(t);
   if(!timeOk(x.start_time)||!timeOk(x.end_time)||x.start_time>=x.end_time)throw Error('unavailable');
-  const time=x.start_time.replace(/^0/,'')+'-'+x.end_time.replace(/^0/,'');
+  const time=x.start_time.replace(/^0/,'')+'～'+x.end_time.replace(/^0/,'');
   const group=groups.get(x.practice_date)||{place,time,people:[]};if(group.place!==place||group.time!==time)throw Error('unavailable');groups.set(x.practice_date,group);const people=group.people;
   if(x.participant_id===null)continue;
   const name=clean(x.name,100),kana=clean(x.kana,100),memo=clean(x.remark,1000);
@@ -92,8 +92,10 @@ export async function sendVisitorNotification(env,notice,{fetchImpl=fetch}={}){
   if(memo)lines.push('備考：'+memo);
   let endpoint,recipient;
   if(notice.kind==='request'){
-   if(notice.status!=='pending')return 'unconfirmed';
-   lines.push('申請者：'+applicant,'運用管理ツールのビジター管理でご確認ください。');
+   if(notice.status!=='pending'||typeof notice.contactNote!=='string'||notice.contactNote.length>500||/[\u0000-\u0008\u000b-\u001f\u007f]/.test(notice.contactNote))return 'unconfirmed';
+   lines.push('申請者：'+applicant);
+   if(notice.contactNote.trim())lines.push('連絡事項：'+notice.contactNote.trim());
+   lines.push('運用管理ツールのビジター管理でご確認ください。');
    const r=await db.prepare('SELECT line_user_id FROM members WHERE active=1 AND is_admin=1 ORDER BY member_id LIMIT 101').bind().all();
    if(r?.success!==true||!Array.isArray(r.results)||!r.results.length||r.results.length>100||r.results.some(x=>!SUBJECT.test(x.line_user_id||'')))return 'unconfirmed';
    const ids=[...new Set(r.results.map(x=>x.line_user_id))];

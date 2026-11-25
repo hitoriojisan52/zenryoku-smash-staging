@@ -24,9 +24,9 @@ const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite')
  assert.equal((await handleLineWebhook(signed([event()]),{...env,APP_NATIVE_MESSAGING_SECRET:env.APP_NATIVE_LINE_CHANNEL_SECRET},options)).status,404);
  assert.equal(reads,0);assert.equal(sent.length,0);
  assert.equal((await run([event(),event('参加者一覧',{source:{type:'group',userId:sub}}),event('参加者一覧',{replyToken:'z'.repeat(32),deliveryContext:{isRedelivery:true}}),event('参加者一覧',{replyToken:'k'.repeat(32),timestamp:now.getTime()-300000}),event('参加者一覧',{replyToken:'q'.repeat(32),mode:'standby'}),event()])).status,200);
- assert.equal(sent.length,1);let msg=sent[0].messages[0].text;assert.match(msg,/【練習日程一覧】\n■2026年11月\n\n📅 2026\/11\/25\(水\) 【受付中】\n🕒 9:00-12:00\n📍 公開体育館\n📝 部内戦開催日/);assert.match(msg,/📅 2026\/12\/01\(火\)\n🕒 9:00-12:00\n📍 未確定体育館/);assert.doesNotMatch(msg,/過去体育館|過去備考|PR-open|【受付前】/);
+ assert.equal(sent.length,1);let msg=sent[0].messages[0].text;assert.match(msg,/【練習日程一覧】\n■2026年11月\n\n📅 2026\/11\/25\(水\) 【受付中】\n🕒 9:00～12:00\n📍 公開体育館\n📝 部内戦開催日/);assert.match(msg,/📅 2026\/12\/01\(火\)\n🕒 9:00～12:00\n📍 未確定体育館/);assert.doesNotMatch(msg,/過去体育館|過去備考|PR-open|【受付前】/);
  assert.equal((await run([event('参加者一覧')])).status,200);msg=sent.at(-1).messages[0].text;
- assert.match(msg,/【現在の参加予定一覧】/);assert.match(msg,/■ 2026\/11\/25\(水\)9:00-12:00@公開体育館\(計2名\)/);assert.match(msg,/\n1\. 架空本人\n/);assert.match(msg,/\n2\. 架空花子 \[ビ\] ※備考 続き/);assert.match(msg,/■ 2026\/12\/31\(木\)9:00-12:00@空体育館\(計0名\)\n  まだ参加登録はありません/);assert.doesNotMatch(msg,/旧氏名|架空欠席|架空受付前|架空過去|M1|V1/);
+ assert.match(msg,/【現在の参加予定一覧】/);assert.match(msg,/■ 2026\/11\/25\(水\)9:00～12:00@公開体育館\(計2名\)/);assert.match(msg,/\n1\. 架空本人\n/);assert.match(msg,/\n2\. 架空花子 \[ビ\] ※備考 続き/);assert.match(msg,/■ 2026\/12\/31\(木\)9:00～12:00@空体育館\(計0名\)\n  まだ参加登録はありません/);assert.doesNotMatch(msg,/旧氏名|架空欠席|架空受付前|架空過去|M1|V1/);
  for(const command of ['日程確認','参加者一覧']){assert.equal((await run([event(command,{source:{type:'user',userId:unknown}})])).status,200);assert.match(sent.at(-1).messages[0].text,/利用登録済み/);}
  sql.exec('UPDATE members SET active=0');await assert.rejects(()=>readLineParticipants(db,sub,now),/forbidden/);
  assert.equal((await run([event('参加者一覧')])).status,200);assert.match(sent.at(-1).messages[0].text,/利用登録済み/);
@@ -38,9 +38,9 @@ const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite')
  sql.prepare('INSERT INTO members VALUES(?,?,1,?,?,1)').run('M3',admin2,'架空管理二','カクウ');
  sql.prepare('INSERT INTO members VALUES(?,?,0,?,?,1)').run('M4',inactive,'架空退会','カクウ');
  const pushes=[];const noticeFetch=async(u,o)=>{if(u.endsWith('/oauth2/v3/token'))return fetchImpl(u,o);assert.equal(o.method,'POST');assert.equal(o.redirect,'manual');assert.match(o.headers['X-Line-Retry-Key'],/^[a-f0-9-]{36}$/i);pushes.push({url:u,body:JSON.parse(o.body)});return Response.json({});};
- const notice={kind:'request',ownerMemberId:'M1',date:'2026-11-25',place:'架空体育館',name:'架空ビジター',kana:'',memo:'経験あり',status:'pending',contactNote:''};
+ const notice={kind:'request',ownerMemberId:'M1',date:'2026-11-25',place:'架空体育館',name:'架空ビジター',kana:'',memo:'経験あり',status:'pending',contactNote:'初参加です。\nよろしくお願いします。'};
  assert.equal(await sendVisitorNotification(env,notice,{fetchImpl:noticeFetch}),'accepted');
- assert.match(pushes[0].url,/multicast$/);assert.deepEqual(pushes[0].body.to,[admin1,admin2]);assert.doesNotMatch(pushes[0].body.messages[0].text,/M1|氏名カナ/);
+ assert.match(pushes[0].url,/multicast$/);assert.deepEqual(pushes[0].body.to,[admin1,admin2]);assert.doesNotMatch(pushes[0].body.messages[0].text,/M1|氏名カナ/);assert.match(pushes[0].body.messages[0].text,/連絡事項：初参加です。\nよろしくお願いします。/);
  assert.equal(await sendVisitorNotification(env,{...notice,kind:'decision',status:'approved',contactNote:'当日は受付へ'},{fetchImpl:noticeFetch}),'accepted');
  assert.match(pushes[1].url,/push$/);assert.equal(pushes[1].body.to,sub);assert.match(pushes[1].body.messages[0].text,/連絡事項：当日は受付へ/);
  assert.equal(await sendVisitorNotification({...env,ZS_APP_STAGE_MESSAGING_ENABLED:'false'},notice,{fetchImpl:noticeFetch}),'unconfirmed');assert.equal(pushes.length,2);
