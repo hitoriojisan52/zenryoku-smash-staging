@@ -12,6 +12,7 @@
  async function call(path,body){
   if(closed)throw Error('画面を閉じました');
   if(['/api/visitor/request','/api/visitor/modify'].includes(path)&&(!ready||VIS.unknownResult))throw Object.assign(Error('申請状況を更新してください'),{code:'D1_OPERATION_UNKNOWN'});
+  if(typeof window.SMD1Transport?.call!=='function')throw Object.assign(Error('ビジター申請の接続を初期化できません'),{code:'D1_READ_INVALID',apiPath:path});
   try{return await window.SMD1Transport.call(path,body);}
   catch(e){if(e?.code==='D1_OPERATION_UNKNOWN'){ready=false;VIS.unknownResult=true;$('visitorSubmit').disabled=true;}throw e;}
  }
