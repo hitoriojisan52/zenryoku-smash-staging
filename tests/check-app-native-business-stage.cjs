@@ -207,8 +207,16 @@ const d=require('../scripts/app-native-business-stage.cjs');
  }
  assert.match(assets['attendance.html'],/d1-attendance.js/);
  assert.doesNotMatch(assets['attendance.html'],/src="live.js|manageDialog|overview|live.html/);
+ assert.match(assets['visitor.html'],/id="visitorForm"/);assert.match(assets['visitor.html'],/id="visitorMineEditForm"/);assert.match(assets['visitor.html'],/id="visitorMineDeleteDialog"/);
+ assert.doesNotMatch(assets['visitor.html'],/src="live\.js|id="manageDialog"|id="visitorAdminMenu"|id="visitorAdminDialog"|id="visitorDecisionDialog"|live\.html/);
+ assert.match(assets['visitor.html'],/d1-visitor-review\.js\?v=/);assert.match(assets['visitor.html'],/d1-visitor\.js\?v=/);
+ assert.match(assets['d1-visitor.js'],/function registerVisitor_\(/);assert.match(assets['d1-visitor.js'],/function visitorFormDraft_\(/);
+ assert.doesNotMatch(assets['d1-visitor.js'],/openVisitorForm_|\/api\/overview/);
+ assert.match(assets['d1-visitor-review.js'],/function loadMine/);assert.doesNotMatch(assets['d1-visitor-review.js'],/visitorAdminMenu'\)\.addEventListener/);
+ for(const name of ['d1-visitor.js','d1-visitor-review.js'])new (require('node:vm').Script)(assets[name],{filename:name});
  assert.doesNotMatch(assets['live.js'],/openDirectD1Entry_/);
  assert.equal((await handleBusinessStage(req('/d1-app/liff/attendance.html'),setupEnv,{legacyAssets:assets})).status,404);
+ assert.equal((await handleBusinessStage(req('/d1-app/liff/visitor.html'),setupEnv,{legacyAssets:assets})).status,404);
  assert.match(assets['registration.html'],/id="registrationForm"/);assert.match(assets['registration.html'],/d1-registration-transport.js/);assert.doesNotMatch(assets['registration.html'],/static.line-scdn|src="runtime-config/);
  assert.equal((await handleBusinessStage(req('/d1-app/liff/registration.html'),setupEnv,{legacyAssets:assets})).status,404);
  assert.equal((await handleBusinessStage(req('/d1-app/d1-live-transport.js'),setupEnv,{legacyAssets:assets})).status,200);

@@ -290,6 +290,31 @@ function legacyAssets(root){
   if(hits.length!==1||/\bplaceholder=/.test(hits[0][0]))throw Error('native money placeholder contract: '+id);
   assets['live.html']=assets['live.html'].replace(hits[0][0],hits[0][0].slice(0,-1)+' placeholder="0">');
  }
+ // Build the standalone visitor surface from the already normalized,
+ // tested integrated form and same request/approval-card functions.
+ const dialogAsset=id=>{
+  const s=assets['live.html'],start=s.indexOf('<dialog id="'+id+'"');
+  const end=s.indexOf('</dialog>',start);
+  if(start<0||end<start)throw Error('visitor shared dialog: '+id);
+  return s.slice(start,end+9);
+ };
+ let visitorContent=dialogAsset('visitorDialog').replace(/^<dialog\b[^>]*>/,'').replace(/<\/dialog>$/,'').replace(/<h2 id="visitorDialogTitle">[\s\S]*?<\/h2>/,'');
+ const visitorDialogs=['visitorConfirmDialog','visitorMineEditDialog','visitorMineDeleteDialog','stageBusyDialog','stageErrorDialog'].map(dialogAsset).join('');
+ // No admin DOM or bind handlers on the standalone page. Use exactly
+ // the same owner card renderer, modify/delete, API and journal.
+ let review=assets['visitor-approval.js'];
+ const adminStart=review.indexOf("  $('visitorAdminMenu').addEventListener('click',()=>{"),adminEnd=review.indexOf("  $('visitorMineEditCancel').addEventListener",adminStart);
+ if(adminStart<0||adminEnd<adminStart)throw Error('visitor shared bind contract');
+ review=review.slice(0,adminStart)+review.slice(adminEnd);
+ review=review.replace("  $('visitorAdminPractice').addEventListener('change',renderAdmin);\n",'').replace("   $('visitorAdminMenu').hidden=actor?.role!=='admin';",'');
+ assets['d1-visitor-review.js']=review;
+ const sharedSource=assets['live.js'],visStart=sharedSource.indexOf('const VIS={'),visOpen=sharedSource.indexOf('function openVisitorForm_()',visStart),visDraft=sharedSource.indexOf('function visitorFormDraft_()',visOpen),visEnd=sharedSource.indexOf('// v0.16.45:',visDraft);
+ if(visStart<0||visOpen<visStart||visDraft<visOpen||visEnd<visDraft)throw Error('visitor shared source contract');
+ assets['d1-visitor.js']=fs.readFileSync(path.join(root,'d1-staging/app-native/d1-visitor.js'),'utf8').replace('/* SHARED_VISITOR_FUNCTIONS */',sharedSource.slice(visStart,visOpen)+sharedSource.slice(visDraft,visEnd));
+ const visitorScripts=['date-format.js','cash-reconcile.js','d1-live-transport.js','stage-ui.js','d1-ui-interaction.js','d1-visitor-review.js','d1-visitor.js'];
+ const scriptTags=visitorScripts.map(name=>'<script src="'+name+'?v='+require('node:crypto').createHash('sha256').update(assets[name]).digest('hex')+'"></script>').join('');
+ assets['visitor.html']='<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>全力☆スマッシュ ビジター申請</title><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="stage-ui.css"><link rel="stylesheet" href="registration.css"><link rel="stylesheet" href="d1-visitor.css"></head><body class="stage-ui visitor-page" data-liff-id=""><main id="visitorDialog" class="visitor-shell"><header class="visitor-page-header"><h1>👤 ビジター申請</h1><button id="visitorClose" type="button" class="btn-outline">✕ 閉じる</button></header><p id="visitorPageStatus" class="stage-system-message stage-system-message--processing" role="status" aria-live="polite">申請状況を読み込んでいます…</p><p id="stageInlineError" class="stage-system-message stage-system-message--error" role="alert" hidden></p><button id="visitorPageRefresh" class="btn-blue" type="button">🔄 更新</button><section id="visitorContent" hidden>'+visitorContent+'</section><p id="visitorClosed" hidden>画面を閉じました。LINEから開き直してください。</p></main>'+visitorDialogs+'<script src="https://static.line-scdn.net/liff/edge/2/sdk.js" async></script>'+scriptTags+'</body></html>';
+ assets['d1-visitor.css']=fs.readFileSync(path.join(root,'d1-staging/app-native/d1-visitor.css'),'utf8');
  // Content-address the actual generated script, not the legacy version tag.
  const liveRevision=require('node:crypto').createHash('sha256').update(assets['live.js']).digest('hex');
  const liveSrc=/src="live\.js(?:\?v=[^"]+)?"/g;
