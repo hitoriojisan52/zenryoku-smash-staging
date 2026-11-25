@@ -1382,6 +1382,9 @@ const {DatabaseSync}=require('node:sqlite');
  // New protocol is dormant without the explicit schema/flag. Apply candidate only in SQLite.
  sql.exec(fs.readFileSync(path.join(root,'d1-staging/app-native/developer-pin-candidate.sql'),'utf8'));
  devEnv.APP_NATIVE_DEVELOPER_PIN_ENABLED='true';
+ // The live account may still have only the legacy long-key hash. Exercise
+ // that migration separately, preserving the original historical fixture.
+ {const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'zs-master-fixture-')),file=path.join(dir,'clone.sqlite'),original=sql;try{sql.prepare('VACUUM INTO ?').run(file);sql=new DatabaseSync(file);sql.exec('PRAGMA foreign_keys=ON');sql.exec(fs.readFileSync(path.join(root,'d1-staging/app-native/developer-master-candidate.sql'),'utf8'));devEnv.APP_NATIVE_DEVELOPER_MASTER_ENABLED='true';const h=headers(devLogin,devInfo.csrfToken),sample={legacyProof:phrase,master:'fictional-first-master',next:'00001234',confirm:'00001234'};assert.deepEqual((await (await lc('developer/passphrase-status',h,{},devEnv)).json()).data,{configured:false,current:null});assert.equal((await lc('developer/passphrase-change',h,sample,devEnv)).status,200);assert.deepEqual((await (await lc('developer/passphrase-status',h,{},devEnv)).json()).data,{configured:true,current:'00001234'});assert.equal(sql.prepare('SELECT pin_version FROM app_developer_pin_state').get().pin_version,1);assert.deepEqual({...sql.prepare(require('../scripts/app-native-business-stage.cjs').developerMasterWitnessSql()).get()},{configured:1,bad:0});}finally{if(sql!==original)sql.close();sql=original;delete devEnv.APP_NATIVE_DEVELOPER_MASTER_ENABLED;fs.rmSync(dir,{recursive:true,force:true});}}
  const pin='01234567',nextPin='87654321',recovery='1a'.repeat(16),recovery2='2b'.repeat(16),recovery3='3c'.repeat(16),recoveredPin='13572468',pinBody={current:phrase,next:pin,confirm:pin,recovery};
  sql.prepare("INSERT INTO duty_teams(team_id,team_name,active) VALUES('T-REAL-DEV','架空実所属',1)").run();sql.prepare("INSERT INTO team_memberships(team_id,member_id,active) VALUES('T-REAL-DEV',?,1)").run(dev);
  const teamBefore=JSON.stringify(sql.prepare('SELECT * FROM team_memberships WHERE member_id=? ORDER BY team_id').all(dev));
@@ -1446,14 +1449,14 @@ const {DatabaseSync}=require('node:sqlite');
  assert.equal((await change({legacyProof:recoveredPin,master,next:ordinaryPin,confirm:ordinaryPin})).status,200);
  assert.deepEqual((await (await status()).json()).data,{configured:true,current:ordinaryPin});
  const masterHash=sql.prepare('SELECT master_hash FROM app_developer_master_credentials').get().master_hash;
- assert.equal(masterHash.length,64);assert.notEqual(masterHash,master);assert.equal(sql.prepare('SELECT recovery_hash FROM app_developer_pin_state').get().recovery_hash,null);
+ assert.equal(masterHash.length,64);assert.notEqual(masterHash,master);assert.deepEqual({...sql.prepare(gate.developerMasterWitnessSql()).get()},{configured:1,bad:0});assert.deepEqual({...sql.prepare(gate.developerPinWitnessSql(true)).get()},{configured:1,bad:0});assert.equal(sql.prepare('SELECT recovery_hash FROM app_developer_pin_state').get().recovery_hash,null);
  assert.throws(()=>sql.exec("UPDATE app_developer_master_credentials SET master_hash='"+'a'.repeat(64)+"',pin_version=pin_version+1"),/DEVELOPER_MASTER_IMMUTABLE/);
  assert.throws(()=>sql.exec('DELETE FROM app_developer_master_credentials'),/DEVELOPER_MASTER_IMMUTABLE/);
  assert.equal((await change({master:'another-fictional-master',next:replacementPin,confirm:replacementPin})).status,400);
  assert.equal((await change({next:replacementPin,confirm:replacementPin})).status,200);assert.deepEqual((await (await status()).json()).data,{configured:true,current:replacementPin});
  assert.equal(sql.prepare('SELECT master_hash FROM app_developer_master_credentials').get().master_hash,masterHash);assert.notEqual(sql.prepare('SELECT pin_ciphertext FROM app_developer_master_credentials').get().pin_ciphertext,replacementPin);
  await send(event('権限切替 メンバー'));await send(event(master));assert.equal((await session(third,devEnv)).role,'member');assert.equal(sql.prepare('SELECT COUNT(*) n FROM members WHERE active=1 AND is_admin=1').get().n,0);
- assert.equal((await status()).status,403);assert.equal((await change({next:ordinaryPin,confirm:ordinaryPin})).status,403);
+ assert.equal((await status()).status,403);assert.equal((await change({next:ordinaryPin,confirm:ordinaryPin})).status,403);assert.equal(sql.prepare('SELECT '+gate.developerZeroAdminProofSql(true)+' AS ok').get().ok,1);
  await send(event('権限切替 開発者'));await send(event(master,ordinary));assert.equal((await session(third,devEnv)).role,'member');
  await send(event(ordinaryPin));assert.match(reply,/一致しません/);await send(event(master));assert.equal((await session(third,devEnv)).developerAvailable,true);
  await send(event('権限切替 当番担当'));await send(event(replacementPin));assert.equal((await session(third,devEnv)).role,'duty');assert.equal(JSON.stringify(sql.prepare('SELECT * FROM team_memberships WHERE member_id=? ORDER BY team_id').all(dev)),teamBefore);
