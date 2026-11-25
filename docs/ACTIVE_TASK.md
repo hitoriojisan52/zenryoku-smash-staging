@@ -112,3 +112,6 @@
 
 ## 長期アプリセッション候補（未適用）
 - #611フォーム統一 main 52839ad8。候補はAPP_NATIVE_LONG_SESSION_ENABLED=trueの場合のみ既存OIDC/LIFFの検証済み本人から、browserに単一のcurrent session windowを原子的に発行する。7日idle/30日絶対、再交換で起点維持、アカウント変更で旧cookie/旧access hash失効、member binding/CSRF/既存provider検証/書込時fence維持。browser cookieのみ絶対期限後7日非認証猶予（再検証のため。同cookieだけで業務不可）。session cookieは絶対期限、サーバーidle拒否。旧auth/liff session行のexpires_atは従来providerと900秒等のminを維持し、長期windowだけが追加権限の期限を管理する。旧Worker/flag無効時には長いcookieを短期期限後に受け付けない。実DDL/設定/本番未変更。既存セッションはflag有効化時に本人再認証が必要。長期flagは未設定、候補Draft PRに保存し、CI/レビュー後に検証D1の1表追加と有効化を個別承認する。性能への影響（認証アクセス毎にD1更新）、LIFF端末とLINEアカウント変更は実機で要確認。
+
+## 長期認証の検証環境適用承認
+- ユーザー明示承認（Issue #517 comment7165616165）。専用D1のapp_session_windows 1表だけ、既存業務全表のprivate snapshot前後一致、既存receipt保全・日程/会計/会員・Cron/LINE/設定照合後に専用Worker flagを1回有効化。通常update-scheduleも新schema/flagを保持。部分状態/結果不明/変更検出は停止、無条件再実行・DROP禁止。PR CI成功後のmain初回限定activation。LINE実機・性能は未確認。旧環境/本番/開発者権限は変更しない。
