@@ -154,3 +154,7 @@
 - #621 main ddfe223a、CI5/5、Pages45667710387成功。実Worker run45667710871 job139394406716：PIN_PREFLIGHT_READY・PIN_SCHEMA_READY（旧業務/開発者不変、2表空・新guard先設置）成功後、設定照合SCHEDULE_SURFACE_INVALIDで停止。assertBindingsでCronのない部分surfaceをpinFromSurfaceに渡した不具合を修正。完全新schema確認後、flagありならread-only、flagなしで未設定ならuploadのみの限定復旧。DDL再実行禁止。[証跡](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7169997245)。
 
 - [最新変更](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7170491508)：復旧コード撤回→固定マスター、通常PINの現値マスクなし表示/変更時再入力不要。旧HMAC復元不可のため初回のみ旧鍵証明と秘密マスター登録。秘密値をGitに含めない。旧復旧仕様は本変更の実配備まで旧検証環境に残る。開発ブランチ候補・CI/配備ゲート未確認。
+
+## 2026/11/26 追加業務UI改善
+- #623 main 1163edd4、Worker45673604015・Pages45673601791成功。ユーザー実機7/7 OK [確認](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7171013387)。
+- [追加確定](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7172910683) #625候補：メニュー、月コピー、収支表示、参加者3状態/閲覧専用、ビジター状態/開発者取消、操作ログ閲覧。共通デザイン延期。CI・実配備・LINE実機未確認。LINE参加者ボタンはV4専用メニューで直接LIFF起動に変更する候補。既存V1〜3定義と画像を保持し、専用botのみに新3定義を作成、公開経路確認後に役割別個別割当。旧メッセージ経路はLIFFリンク返信互換。実配備未実施。

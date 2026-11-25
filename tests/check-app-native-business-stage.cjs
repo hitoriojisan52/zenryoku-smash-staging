@@ -177,15 +177,15 @@ const d=require('../scripts/app-native-business-stage.cjs');
  const assets=require('../scripts/app-native-legacy-assets.cjs').legacyAssets(require('node:path').resolve(__dirname,'..'));
  assert.match(assets['live.html'],/id="manageDialog"/);assert.match(assets['live.html'],/id="scheduleEditDialog"/);assert.doesNotMatch(assets['live.html'],/static.line-scdn|src="runtime-config/);const originalLive=require('node:fs').readFileSync(require('node:path').resolve(__dirname,'../live.js'),'utf8');
  assert.doesNotMatch(assets['live.html'],/<a[^>]*>認証画面<\/a>/);assert.match(assets['live.html'],/収支の確定は、古い日付から順に行ってください。/);assert.match(assets['live.html'],/id="cashDisabledReason"/);assert.match(assets['live.html'],/id="d1ArchiveOpen"/);assert.match(assets['live.html'],/d1-archive-review.js/);assert.match(assets['d1-archive-review.js'],/SMD1ArchiveReview/);
- const {receiptUiEdits,navigationUiEdits,ledgerInputUiEdits,formValidationUiEdits,releaseUiEdits}=require('../scripts/app-native-legacy-assets.cjs');
+ const {receiptUiEdits,navigationUiEdits,ledgerInputUiEdits,formValidationUiEdits,releaseUiEdits,usabilityUiEdits}=require('../scripts/app-native-legacy-assets.cjs');
  const popupEdits=[
   ["     button.className='btn-green';button.textContent='確定解除';","     button.className='btn-outline';button.textContent='確定解除';"],
   [" $('doConfirmAction').className=act==='delete'?'btn-danger':'btn-green';"," $('doConfirmAction').className=act==='delete'?'btn-danger':act==='unlock'?'btn-outline':'btn-green';\n $('confirmActionDialog').setAttribute('data-popup-kind',act==='delete'?'danger':'confirm');"],
   [" $('scheduleActionSubmit').className=action==='delete'?'btn-danger':'btn-green';"," $('scheduleActionSubmit').className=action==='delete'?'btn-danger':'btn-green';\n $('scheduleActionDialog').setAttribute('data-popup-kind',action==='delete'?'danger':'confirm');"]
  ];
- const nativeReceiptEdits=[...receiptUiEdits,...navigationUiEdits,...popupEdits,...ledgerInputUiEdits,...formValidationUiEdits,...releaseUiEdits];
+ const nativeReceiptEdits=[...receiptUiEdits,...navigationUiEdits,...popupEdits,...ledgerInputUiEdits,...formValidationUiEdits,...releaseUiEdits,...usabilityUiEdits];
  assert.match(assets['live.js'],/S.actor\?\.receiptAvailable/);assert.match(assets['live.js'],/収支・領収書を再登録せず更新で確認/);
- let priorLive=assets['live.js'];for(const [from,to] of [...nativeReceiptEdits].reverse()){assert.ok(priorLive.includes(to));priorLive=priorLive.replace(to,from);}
+ let priorLive=assets['live.js'];for(const [from,to] of [...nativeReceiptEdits].reverse()){assert.ok(priorLive.includes(to),'reverse native edit: '+to.slice(0,120));priorLive=priorLive.replace(to,from);}
  assert.equal(priorLive.replace("\n window.SMD1ArchiveReview?.setup(S.actor);\n window.SMD1ReceiptReview?.setup(S.actor);\n window.SMD1MatchArchive?.setup(S.actor);","").replace("notice.textContent=S.actor.guestShareAvailable?'D1移行中：集金・会計・対戦表・閲覧QRが利用できます。領収書は未接続です。':'D1移行中：集金・会計・対戦表が利用できます。領収書・閲覧QRは未接続です。';","notice.textContent='D1移行中：集金・会計・対戦表が利用できます。領収書・閲覧QR等は未接続です。';"),originalLive);
  assert.doesNotMatch(originalLive,/SMD1ArchiveReview/);
  // Exercise the actual generated home-control sync and event bindings.
@@ -213,11 +213,23 @@ const d=require('../scripts/app-native-business-stage.cjs');
  }
 
  assert.match(assets['live.html'],/id="d1MatchArchiveOpen"/);assert.match(assets['d1-match-archive.js'],/SMD1MatchArchive/);
- assert.match(assets['live.html'],/id="d1DeveloperHeading"[^>]*hidden>開発者メニュー/);
- assert.match(assets['live.html'],/id="d1DeveloperPinOpen"[^>]*hidden disabled>パスフレーズ設定/);
+ assert.match(assets['live.html'],/id="d1DeveloperHeading"[^>]*hidden>🛠️ 開発者メニュー/);
+ assert.match(assets['live.html'],/id="d1DeveloperPinOpen"[^>]*hidden disabled>🔑 パスフレーズ設定/);
  for(const id of ['Current','Next','Confirm'])assert.match(assets['live.html'],new RegExp('id="d1DeveloperPin'+id+'" type="text"'));
- assert.match(assets['live.html'],/id="d1DeveloperMasterCurrent" type="text" readonly/);assert.match(assets['live.html'],/id="d1DeveloperMasterOpen"[^>]*hidden disabled>パスフレーズ設定/);
+ assert.match(assets['live.html'],/id="d1DeveloperMasterCurrent" type="text" readonly/);assert.match(assets['live.html'],/id="d1DeveloperMasterOpen"[^>]*hidden disabled>🔑 パスフレーズ設定/);
  assert.match(assets['d1-developer-enroll.js'],/developerMasterAvailable!==true/);
+ const menuHtml=assets['live.html'].match(/<dialog id="manageDialog"[\s\S]*?<\/dialog>/)[0];
+ const order=['cashCounter','openLedger','managePeople','matchManage','d1AuditOpen','d1AllVisitorOpen','d1DeveloperMasterOpen','d1PerfOpen','d1ReceiptReviewOpen','d1ArchiveHubOpen'];assert.deepEqual(order.map(id=>menuHtml.indexOf('id="'+id+'"')).slice().sort((a,b)=>a-b),order.map(id=>menuHtml.indexOf('id="'+id+'"')));assert.ok(order.every(id=>menuHtml.includes('id="'+id+'"')));
+ assert.match(assets['live.js'],/return '練習開催：'\+p.place\+'\('/);assert.match(assets['live.js'],/i===5&&r.receiptFileId/);
+ assert.match(assets['live.html'],/id="participantTabs"/);assert.match(assets['live.html'],/id="participantAttendance"[^>]*><option value="attend">参加<\/option><option value="undecided">未定<\/option><option value="absent">欠席/);
+ assert.match(assets['visitor-admin.html'],/id="visitorAdminTabs"/);assert.match(assets['live.html'],/id="visitorAdminTabs"/);
+ assert.match(assets['live.html'],/id="d1AllVisitorDialog"/);assert.match(assets['visitor-approval.js'],/current.all\?'adminDelete':'delete'/);
+ assert.match(assets['participants.html'],/id="participantViewTabs"/);assert.doesNotMatch(assets['participants.html'],/登録日|更新日|participantEdit|participantDelete|src="live.js/);
+ for(const name of ['d1-local-ui.js','d1-participant-view.js','d1-audit-ui.js','visitor-approval.js','d1-visitor-admin-review.js','live.js'])new(require('node:vm').Script)(assets[name],{filename:name});
+ {const w={},ctx={window:w,document:{readyState:'loading',addEventListener(){}}};require('node:vm').runInNewContext(assets['d1-local-ui.js'],ctx);
+ const rows=[{date:'2027-02-14',startTime:'09:00',endTime:'13:00',place:'曽谷公民館',enabled:false},{date:'2027-02-07',startTime:'09:00',endTime:'13:00',place:'曽谷公民館',enabled:true}];
+ assert.equal(w.SMD1LocalUI.scheduleText(rows,'2027-02'),'2027年2月\n2/7(日)9:00～13:00@曽谷公民館\n2/14(日)9:00～13:00@曽谷公民館');assert.equal(w.SMD1LocalUI.scheduleText(rows,'2027-03'),'');assert.equal(w.SMD1LocalUI.scheduleText([],'2027-02'),'');}
+ console.log('Native operation menu, ledger receipt placement, roster filters, all visitor and monthly clipboard format PASS (generated assets)');
  assert.match(assets['d1-developer-enroll.js'],/open.disabled=!allowed\|\|busy\|\|unknown/);
  assert.match(assets['live.html'],/id="d1PerfOpen"[^>]*hidden disabled/);
  assert.match(assets['live.js'],/S.actor.developerAvailable===true&&window.SMD1Transport\?\.observePerformance/);
