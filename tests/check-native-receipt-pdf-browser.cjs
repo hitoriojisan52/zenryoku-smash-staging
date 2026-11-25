@@ -63,7 +63,7 @@ window.ledgerTest={
 `;
  const html='<!doctype html><meta charset="utf-8"><div id="receiptPdfStatus"></div><div id="receiptPreviewPdf"><button id="receiptPdfPrev"></button><span id="receiptPdfPage"></span><button id="receiptPdfNext"></button><div id="receiptPdfCanvas"></div></div><script src="/viewer.js"></script><script src="/run.js"></script>'+form+dialogs+'<script src="/stage-ui.js"></script><script src="/d1-ui-interaction.js"></script><script src="/ledger.js"></script>';
  const runner='window.testState="loading";fetch("/fixture.pdf").then(r=>r.arrayBuffer()).then(b=>SMReceiptPdf.open(new Uint8Array(b))).then(()=>{window.testState="done";}).catch(()=>{window.testState="failed";});';
- const visitorMock="window.visitorTest={calls:[],closed:false,unknown:false};window.liff={isInClient:()=>true,closeWindow:()=>{visitorTest.closed=true}};\nconst p={practiceId:'PR-fictional',date:'2099-12-31',place:'架空体育館',startTime:'09:00',endTime:'12:00',enabled:true};\nlet rows=[{...p,requestId:'VR-approved',name:'架空承認済',nameKana:'',memo:'',requestedAt:'2026-11-25T00:00:00Z',status:'approved',attending:true,version:1}];\nwindow.SMD1Transport={call:async(path,body)=>{\n visitorTest.calls.push([path,body]);\n if(path==='/api/session')return {role:'member',memberId:'M-fictional',participationAvailable:true};\n if(path==='/api/visitor/practices')return {practices:[p]};\n if(path==='/api/visitor/mine')return {practices:[p],requests:rows,confirmedPracticeIds:[]};\n if(path==='/api/visitor/request'){\n  if(visitorTest.unknown)throw Object.assign(Error('unknown'),{code:'D1_OPERATION_UNKNOWN',status:503});\n  rows.push({...p,...body,requestedAt:'2026-11-25T00:00:00Z',status:'pending',version:0});\n  return {...body,status:'pending',version:0};\n }\n if(path==='/api/visitor/modify'){\n  const row=rows.find(r=>r.requestId===body.requestId);\n  if(!row||row.version!==body.expectedVersion)throw Error('fictional mismatch');\n  Object.assign(row,body,{status:body.action==='delete'?'withdrawn':'approved',version:row.version+1});\n  if(body.action==='delete')rows=rows.filter(r=>r!==row);\n  return row;\n }\n throw Error('unexpected api');\n}};";
+ const visitorMock="window.visitorTest={calls:[],closed:false,unknown:false};window.liff={isInClient:()=>true,closeWindow:()=>{visitorTest.closed=true}};\nconst p={practiceId:'PR-fictional',date:'2099-12-31',place:'架空体育館',startTime:'09:00',endTime:'12:00',enabled:true};\nlet rows=[{...p,requestId:'VR-approved',name:'架空承認済',nameKana:'',memo:'',requestedAt:'2026-11-25T00:00:00Z',status:'approved',attending:true,version:1}];\nwindow.SMD1Transport={call:async(path,body)=>{\n visitorTest.calls.push([path,body]);\n if(path==='/api/session')return {role:'member',memberId:'M-fictional',participationAvailable:true};\n if(path==='/api/visitor/practices')return {practices:[p]};\n if(path==='/api/visitor/mine')return {practices:[p],requests:rows,confirmedPracticeIds:[]};\n if(path==='/api/visitor/request'){\n  if(visitorTest.unknown)throw Object.assign(Error('unknown'),{code:'D1_OPERATION_UNKNOWN',status:503});\n  rows.push({...p,...body,requestedAt:'2026-11-25T00:00:00Z',status:'pending',version:0});\n  return {...body,status:'pending',version:0};\n }\n if(path==='/api/visitor/modify'){\n  const row=rows.find(r=>r.requestId===body.requestId);\n  if(!row||row.version!==body.expectedVersion)throw Error('fictional mismatch');\n  Object.assign(row,body,{status:body.action==='delete'?'withdrawn':row.status,version:row.version+1});\n  if(body.action==='delete')rows=rows.filter(r=>r!==row);\n  return row;\n }\n throw Error('unexpected api');\n}};";
  const visitorHtml=generated['visitor.html'].replace(/<script src="https:\/\/static\.line-scdn\.net\/liff\/edge\/2\/sdk\.js" async><\/script>/,'').replace(/src="d1-live-transport\.js\?v=[^"]+"/,'src="/visitor-mock.js"');
  const server=http.createServer((req,res)=>{
   const n=req.url.slice('/d1-app/'.length);
@@ -143,6 +143,15 @@ window.ledgerTest={
   await evalInPage('location.href="/visitor-test";true');
   await until(async()=>{try{return await evalInPage('!!window.visitorTest&&!document.getElementById("visitorContent").hidden');}catch{return false;}});
   assert.equal(await evalInPage('document.querySelectorAll("#visitorMineCards article").length'),1);
+  assert.equal(await evalInPage('document.querySelectorAll("#visitorMineCards .participant-card-memo").length'),0);
+  assert.equal(await evalInPage('document.getElementById("visitorPageRefresh")===null&&document.querySelectorAll("#visitorMineRefresh").length===1'),true);
+  assert.equal(await evalInPage('document.getElementById("visitorName").placeholder'), '全力太郎');
+  assert.equal(await evalInPage('document.getElementById("visitorKana").placeholder'), 'ゼンリョクタロウ');
+  assert.equal(await evalInPage('document.getElementById("visitorMemo").placeholder'), '経験有無、連絡経路など');
+  await evalInPage('document.getElementById("visitorNewFormSection").open=true;document.getElementById("visitorName").value="架空申請";document.getElementById("visitorKana").value="ひらがな";document.getElementById("visitorSubmit").click()');
+  await until(()=>evalInPage('!!document.getElementById("visitorKana-input-error")?.textContent'));
+  assert.equal(await evalInPage('!document.getElementById("visitorConfirmDialog").open&&visitorTest.calls.every(x=>x[0]!=="/api/visitor/request")'),true);
+  await evalInPage('document.getElementById("visitorKana").value="ｶｸｳ"');
   await evalInPage('document.getElementById("visitorNewFormSection").open=true;document.getElementById("visitorName").value="架空申請";document.getElementById("visitorSubmit").click()');
   assert.equal(await evalInPage('document.getElementById("visitorConfirmDialog").open'),true);
   await evalInPage('document.getElementById("visitorConfirmSave").click()');
@@ -151,12 +160,16 @@ window.ledgerTest={
   assert.equal(await evalInPage('document.getElementById("visitorMineEditDialog").open'),true);
   await evalInPage('document.getElementById("visitorMineEditMemo").value="架空修正";document.getElementById("visitorMineEditSave").click()');
   await until(()=>evalInPage('document.getElementById("visitorMineCards").textContent.includes("架空修正")&&!SMStageUX.isBusy()'));
+  await evalInPage('[...document.querySelectorAll("#visitorMineCards article")].find(a=>a.textContent.includes("架空申請")).querySelector(".participant-btn-edit").click()');
+  assert.equal(await evalInPage('document.getElementById("visitorMineEditDialog").open&&document.getElementById("visitorMineEditAttendance").disabled'),true);
+  await evalInPage('document.getElementById("visitorMineEditMemo").value="承認前修正";document.getElementById("visitorMineEditSave").click()');
+  await until(()=>evalInPage('document.getElementById("visitorMineCards").textContent.includes("承認前修正")&&!SMStageUX.isBusy()'));
   await evalInPage('[...document.querySelectorAll("#visitorMineCards .participant-btn-delete")].find(b=>!b.disabled).click()');
   assert.equal(await evalInPage('document.getElementById("visitorMineDeleteDialog").open'),true);
   await evalInPage('document.getElementById("visitorMineDeleteSave").click()');
   await until(()=>evalInPage('document.querySelectorAll("#visitorMineCards article").length===1&&!SMStageUX.isBusy()'));
   const calls=await evalInPage('visitorTest.calls');
-  assert.deepEqual(calls.filter(x=>x[0]==='/api/visitor/modify').map(x=>x[1].action),['edit','delete']);
+  assert.deepEqual(calls.filter(x=>x[0]==='/api/visitor/modify').map(x=>x[1].action),['edit','edit','delete']);
   assert.ok(calls.every(x=>['/api/session','/api/visitor/practices','/api/visitor/mine','/api/visitor/request','/api/visitor/modify'].includes(x[0])));
   await evalInPage('document.getElementById("visitorClose").click()');
   assert.equal(await evalInPage('visitorTest.closed&&document.getElementById("visitorContent").hidden'),true);
