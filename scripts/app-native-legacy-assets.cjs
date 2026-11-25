@@ -87,7 +87,7 @@ const formValidationUiEdits=[
   ],
   [
     "if(!name||name.length>60||/^[=+@]/.test(name)||nameKana.length>100||memo.length>200)\n  throw new Error('お名前・カナ・備考を確認してください');",
-    "if(!name||name.length>60||/^[=+@]/.test(name))throw Object.assign(new Error('お名前を確認してください'),{formField:'visitorName'});\n if(nameKana.length>100)throw Object.assign(new Error('氏名カナは100文字以内で入力してください'),{formField:'visitorKana'});\n if(memo.length>200)throw Object.assign(new Error('備考は200文字以内で入力してください'),{formField:'visitorMemo'});"
+    "if(!name||name.length>60||/^[=+@]/.test(name))throw Object.assign(new Error('お名前を確認してください'),{formField:'visitorName'});\n if(nameKana&&!/^[ァ-ヶー・]{1,100}$/.test(nameKana))throw Object.assign(new Error('氏名カナはカタカナで100文字以内で入力してください'),{formField:'visitorKana'});\n if(memo.length>200)throw Object.assign(new Error('備考は200文字以内で入力してください'),{formField:'visitorMemo'});"
   ],
   [
     "if(request.memo.length>200||/[\\u0000-\\u001f]/.test(request.memo))\n   throw new Error('備考を確認してください');",
@@ -103,7 +103,7 @@ const formValidationUiEdits=[
   ],
   [
     "if(!name||name.length>60||nameKana.length>100||!PM_CATEGORIES[category]||\n    memo.length>200||/^[=+@]/.test(name)||/^[=+@]/.test(nameKana))\n  throw new Error('お名前・区分・備考を確認してください');",
-    "if(!name||name.length>60||/^[=+@]/.test(name)||nameKana.length>100||/^[=+@]/.test(nameKana)){\n  if(!isVisitor)throw new Error('登録済み会員情報を確認してください');\n  throw Object.assign(new Error('お名前・氏名カナを確認してください'),{formField:!name||name.length>60||/^[=+@]/.test(name)?'participantName':'participantKana'});\n }\n if(!PM_CATEGORIES[category])throw Object.assign(new Error('区分を確認してください'),{formField:'participantCategory'});\n if(memo.length>200)throw Object.assign(new Error('備考は200文字以内で入力してください'),{formField:'participantMemo'});"
+    "if(!name||name.length>60||/^[=+@]/.test(name)||nameKana.length>100||/^[=+@]/.test(nameKana)){\n  if(!isVisitor)throw new Error('登録済み会員情報を確認してください');\n  throw Object.assign(new Error('お名前・氏名カナを確認してください'),{formField:!name||name.length>60||/^[=+@]/.test(name)?'participantName':'participantKana'});\n }\n if(isVisitor&&nameKana&&!/^[ァ-ヶー・]{1,100}$/.test(nameKana))throw Object.assign(new Error('氏名カナはカタカナで入力してください'),{formField:'participantKana'});\n if(!PM_CATEGORIES[category])throw Object.assign(new Error('区分を確認してください'),{formField:'participantCategory'});\n if(memo.length>200)throw Object.assign(new Error('備考は200文字以内で入力してください'),{formField:'participantMemo'});"
   ]
 ];
 const navigationUiEdits=[
@@ -308,8 +308,6 @@ function legacyAssets(root){
  replaceAsset('visitor-approval.js',"...current,action:'edit',operationId:crypto.randomUUID(),","requestId:current.requestId,expectedVersion:current.expectedVersion,action:'edit',operationId:crypto.randomUUID(),");
  replaceAsset('visitor-approval.js',"attending:$('visitorMineEditAttendance').value==='attend'","attending:current.status==='pending'||$('visitorMineEditAttendance').value==='attend'");
  replaceAsset('visitor-approval.js',"result.status!=='approved'||","result.status!==current.status||");
- replaceAsset('live.js',"if(nameKana.length>100)throw Object.assign(new Error('氏名カナは100文字以内で入力してください'),{formField:'visitorKana'});","if(nameKana&&!/^[ァ-ヶー・]{1,100}$/.test(nameKana))throw Object.assign(new Error('氏名カナはカタカナで100文字以内で入力してください'),{formField:'visitorKana'});");
- replaceAsset('live.js'," if(!PM_CATEGORIES[category])throw Object.assign"," if(isVisitor&&nameKana&&!/^[ァ-ヶー・]{1,100}$/.test(nameKana))throw Object.assign(new Error('氏名カナはカタカナで入力してください'),{formField:'participantKana'});\n if(!PM_CATEGORIES[category])throw Object.assign");
  replaceAsset('live-access-v2.js',"$('memberAccessEditStatusV1656').textContent='氏名カナは全角カタカナで入力してください。';","if(!window.SMD1FormValidation?.show('memberAccessEditKanaV1657','氏名カナは全角カタカナで入力してください。'))$('memberAccessEditStatusV1656').textContent='氏名カナは全角カタカナで入力してください。';");
  const reviewRevision=require('node:crypto').createHash('sha256').update(assets['visitor-approval.js']).digest('hex');
  assets['live.html']=assets['live.html'].replace(/src="visitor-approval\.js(?:\?v=[^"]+)?"/g,'src="visitor-approval.js?v='+reviewRevision+'"');
