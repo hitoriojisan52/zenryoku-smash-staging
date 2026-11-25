@@ -33,6 +33,18 @@ export const menuDefinitions=(legacy=false)=>Object.fromEntries(Object.entries(l
  size:{...size},selected:true,name:'ZS-D1-STAGE-'+(legacy||role==='registration'?'v1':'v2')+'-'+role,chatBarText:'メニュー',
  areas:tiles.map(({bounds,action})=>({bounds:{...bounds},action:{...action}}))
 }]));
+// V3 adds one administrator-only menu; v1/v2 definitions stay byte-for-byte unchanged.
+export const adminTiles=[
+ entry(0,0,800,202,'参加連絡・予定修正',uri('attendance')),
+ entry(800,0,400,202,'ビジター申請',uri('visitor')),
+ entry(0,202,400,203,'参加者一覧',message('参加者一覧')),
+ entry(400,202,400,203,'日程確認',message('日程確認')),
+ entry(800,202,400,203,'対戦表',uri('match')),
+ entry(0,405,1200,202,'運用管理ツール',uri('management')),
+ entry(0,607,800,203,'練習日程マスタ',uri('scheduleMaster')),
+ entry(800,607,400,203,'ビジター管理',uri('visitorAdmin'))
+];
+export const adminDefinition=()=>({size:{...size},selected:true,name:'ZS-D1-STAGE-v3-admin',chatBarText:'メニュー',areas:adminTiles.map(({bounds,action})=>({bounds:{...bounds},action:{...action}}))});
 const canonical=x=>Array.isArray(x)?x.map(canonical):x&&typeof x==='object'?Object.fromEntries(Object.keys(x).sort().map(k=>[k,canonical(x[k])])):x;
 export const same=(a,b)=>JSON.stringify(canonical(a))===JSON.stringify(canonical(b));
 export function menuReady(env){
@@ -55,7 +67,7 @@ export async function discoverCatalog(token,fetcher=fetch,{exclusive=false}={}){
  const v=await menuApi(token,'/richmenu/list',{fetcher});
  if(!Array.isArray(v?.richmenus)||v.richmenus.length>1000)fail();
  const defs=menuDefinitions(),oldDefs=menuDefinitions(true);
- const expected=new Map([...Object.entries(oldDefs),...Object.entries(defs)].map(([role,d])=>[d.name,{role,d}]));
+ const expected=new Map([...Object.entries(oldDefs),...Object.entries(defs),['admin',adminDefinition()]].map(([role,d])=>[d.name,{role,d}]));
  const byName={};
  for(const m of v.richmenus){
   const e=expected.get(m?.name);
@@ -65,7 +77,7 @@ export async function discoverCatalog(token,fetcher=fetch,{exclusive=false}={}){
   byName[m.name]=richMenuId;
  }
  const collect=d=>Object.fromEntries(Object.entries(d).filter(([,v])=>Object.hasOwn(byName,v.name)).map(([k,v])=>[k,byName[v.name]]));
- return {legacy:collect(oldDefs),current:collect(defs),ids:Object.values(byName)};
+ return {legacy:collect(oldDefs),current:collect(defs),admin:byName[adminDefinition().name]||null,ids:Object.values(byName)};
 }
 export async function discoverMenus(token,fetcher=fetch,{exclusive=false,allowPartial=false}={}){
  const c=await discoverCatalog(token,fetcher,{exclusive});
@@ -76,9 +88,9 @@ export async function discoverMenus(token,fetcher=fetch,{exclusive=false,allowPa
 }
 export async function desiredMenu(db,sub){
  if(!subject(sub))fail();
- const row=await db.prepare("SELECT CASE WHEN m.active<>1 THEN 'registration' WHEN m.is_admin=1 OR EXISTS(SELECT 1 FROM team_memberships tm JOIN duty_teams t ON t.team_id=tm.team_id WHERE tm.member_id=m.member_id AND tm.active=1 AND t.active=1) THEN 'manager' ELSE 'member' END AS role FROM members m WHERE m.line_user_id=?").bind(sub).first();
+ const row=await db.prepare("SELECT CASE WHEN m.active<>1 THEN 'registration' WHEN m.is_admin=1 THEN 'admin' WHEN EXISTS(SELECT 1 FROM team_memberships tm JOIN duty_teams t ON t.team_id=tm.team_id WHERE tm.member_id=m.member_id AND tm.active=1 AND t.active=1) THEN 'manager' ELSE 'member' END AS role FROM members m WHERE m.line_user_id=?").bind(sub).first();
  const role=row?.role||'registration';
- if(!Object.hasOwn(menuTiles,role))fail();
+ if(role!=='admin'&&!Object.hasOwn(menuTiles,role))fail();
  return role;
 }
 export async function linkedMenu(token,sub,fetcher=fetch){
@@ -97,10 +109,19 @@ export async function syncMenu(token,db,sub,fetcher=fetch,known=null){
  if(Object.keys(ids).length!==3||Object.values(ids).some(x=>!menuId(x))||(known&&!same(known,ids)))fail();
  const current=await linkedMenu(token,sub,fetcher);
  if(current!==null&&!catalog.ids.includes(current))fail();
- const wanted=ids[await desiredMenu(db,sub)];
+ const resolve=role=>role==='admin'?(Object.keys(catalog.current).length===3&&catalog.admin?catalog.admin:ids.manager):ids[role];
+ const wanted=resolve(await desiredMenu(db,sub));
+ // A prior partial external activation must not link a definition with no image.
+ if(wanted===catalog.admin){
+  const bytes=await menuApi(token,'/richmenu/'+wanted+'/content',{fetcher,missing:true});
+  if(!bytes||bytes.length<100||[137,80,78,71,13,10,26,10].some((v,i)=>bytes[i]!==v))fail();
+  const png=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
+  if(png.getUint32(16)!==size.width||png.getUint32(20)!==size.height)fail();
+ }
+ if(!menuId(wanted))fail();
  if(current===wanted)return 'unchanged';
  await menuApi(token,'/user/'+sub+'/richmenu/'+wanted,{method:'POST',fetcher});
  if(await linkedMenu(token,sub,fetcher)!==wanted)fail();
- if(ids[await desiredMenu(db,sub)]!==wanted)return 'changed_during_sync';
+ if(resolve(await desiredMenu(db,sub))!==wanted)return 'changed_during_sync';
  return 'linked';
 }

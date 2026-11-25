@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite'),{createHmac}=require('node:crypto');
 (async()=>{
- const m=await import('../d1-staging/app-native/rich-menu.mjs'),{provision,prepareV2,linkV2}=require('../scripts/app-native-rich-menu-deploy.cjs');
+ const m=await import('../d1-staging/app-native/rich-menu.mjs'),{provision,prepareV2,linkV2,prepareV3,linkV3}=require('../scripts/app-native-rich-menu-deploy.cjs');
  const {handleLineWebhook}=await import('../d1-staging/app-native/line-messaging.mjs');
  const sub='U'+'a'.repeat(32),other='U'+'b'.repeat(32),bot='U'+'c'.repeat(32),token='T'.repeat(60);
  const dbsql=new DatabaseSync(':memory:');
@@ -72,5 +72,25 @@ const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite')
  assert.equal(links.get(sub),prepared.current.manager);assert.equal(links.get(other),prepared.current.member);
  links.set(other,ids.member);assert.equal(await m.syncMenu(token,db,other,fake),'linked');assert.equal(links.get(other),prepared.current.member);
  assert.equal(records.length,5);assert.equal(defaultMenu,null);
+ // V3 adds exactly eight non-overlapping tiles while retaining every v1/v2 definition.
+ const admin=m.adminDefinition();
+ assert.deepEqual(admin.areas.map(a=>Object.values(a.bounds)),[[0,0,800,202],[800,0,400,202],[0,202,400,203],[400,202,400,203],[800,202,400,203],[0,405,1200,202],[0,607,800,203],[800,607,400,203]]);
+ assert.equal(admin.areas.reduce((n,a)=>n+a.bounds.width*a.bounds.height,0),1200*810);
+ assert.equal(admin.areas[6].action.uri,'https://liff.line.me/'+m.STAGE_LIFF+'?entry=scheduleMaster');
+ assert.equal(admin.areas[7].action.uri,'https://liff.line.me/'+m.STAGE_LIFF+'?entry=visitorAdmin');
+ const v3Rows=[{sub,role:'admin'},{sub:other,role:'member'}],v3Before=mutations.length;
+ await assert.rejects(()=>prepareV3(c,proof,m.STAGE_LIFF,rows,fake,render));assert.equal(mutations.length,v3Before);
+ const v3=await prepareV3(c,proof,m.STAGE_LIFF,v3Rows,fake,render);
+ assert.equal(mutations.length,v3Before+2);assert.equal(records.length,6);
+ assert.equal(links.get(sub),prepared.current.manager);assert.equal(links.get(other),prepared.current.member);
+ await assert.rejects(()=>prepareV3(c,proof,m.STAGE_LIFF,v3Rows,fake,render));assert.equal(mutations.length,v3Before+2);
+ assert.deepEqual(await linkV3(proof,v3,()=>v3Rows,fake),{created:1,images:1,linked:1,unchanged:0,nonAdminUnchanged:1,legacyRetained:true,defaultSet:false});
+ assert.equal(links.get(sub),v3.catalog.admin);assert.equal(links.get(other),prepared.current.member);
+ assert.equal(await m.syncMenu(token,db,sub,fake),'unchanged');
+ dbsql.exec('UPDATE members SET is_admin=0 WHERE member_id=\'M1\'');assert.equal(await m.syncMenu(token,db,sub,fake),'linked');assert.equal(links.get(sub),prepared.current.manager);
+ dbsql.exec('UPDATE members SET is_admin=1 WHERE member_id=\'M1\'');assert.equal(await m.syncMenu(token,db,sub,fake),'linked');assert.equal(links.get(sub),v3.catalog.admin);
+ images.delete(v3.catalog.admin);links.set(sub,prepared.current.manager);const noImage=mutations.length;
+ await assert.rejects(()=>m.syncMenu(token,db,sub,fake));assert.equal(mutations.length,noImage);
+ assert.equal(records.length,6);assert.equal(defaultMenu,null);
  console.log('Native rich menu: three exact menus, no default, live role selection, signed follow, unknown assignment no retry PASS');
 })().catch(e=>{console.error(e);process.exitCode=1});

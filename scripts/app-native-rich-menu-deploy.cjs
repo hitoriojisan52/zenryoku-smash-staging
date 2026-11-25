@@ -69,8 +69,8 @@ async function prepareV2(c,proof,liffId,rows,fetcher=fetch,renderMenu=render){
  if(ready.ids.length!==5||!m.same(ready.legacy,catalog.legacy)||!m.same(ready.current,{registration:catalog.legacy.registration,...created}))noGo();
  return ready;
 }
-function validateRows(rows){
- if(!Array.isArray(rows)||rows.length<1||rows.length>100||new Set(rows.map(x=>x.sub)).size!==rows.length||rows.some(x=>!/^U[0-9a-f]{32}$/i.test(x.sub||'')||!['member','manager'].includes(x.role)))noGo();
+function validateRows(rows,roles=['member','manager']){
+ if(!Array.isArray(rows)||rows.length<1||rows.length>100||new Set(rows.map(x=>x.sub)).size!==rows.length||rows.some(x=>!/^U[0-9a-f]{32}$/i.test(x.sub||'')||!roles.includes(x.role)))noGo();
 }
 async function linkV2(proof,prepared,readRows,fetcher=fetch){
  const m=await import('../d1-staging/app-native/rich-menu.mjs'),token=proof.token,opts={fetcher};
@@ -90,4 +90,42 @@ async function linkV2(proof,prepared,readRows,fetcher=fetch){
  if(!m.same(rows,readRows())||await m.menuApi(token,'/user/all/richmenu',{fetcher,missing:true})!==null)noGo();
  return {created:2,images:2,linked,unchanged,legacyRetained:true,defaultSet:false};
 }
-module.exports={render,provision,prepareV2,linkV2,checkPng};
+// V3 prepares exactly one new administrator menu, without touching v1/v2.
+async function prepareV3(c,proof,liffId,rows,fetcher=fetch,renderMenu=render){
+ const m=await import('../d1-staging/app-native/rich-menu.mjs');
+ if(c.messaging?.channel!==m.STAGE_CHANNEL||liffId!==m.STAGE_LIFF||proof?.prior?.active!==true||proof.prior.endpoint!==c.origin+'/d1-app/v1/line/webhook')noGo();
+ const token=proof.token,opts={fetcher},catalog=await m.discoverCatalog(token,fetcher,{exclusive:true});
+ if(catalog.ids.length!==5||Object.keys(catalog.legacy).length!==3||Object.keys(catalog.current).length!==3||catalog.admin!==null)noGo();
+ if(await m.menuApi(token,'/user/all/richmenu',{fetcher,missing:true})!==null)noGo();
+ validateRows(rows,['member','manager','admin']);if(!rows.some(x=>x.role==='admin'))noGo();
+ for(const row of rows){const id=await m.linkedMenu(token,row.sub,fetcher);if(id!==null&&!catalog.ids.includes(id))noGo();}
+ const bytes=renderMenu(m.adminTiles);checkPng(bytes);
+ const v=await m.menuApi(token,'/richmenu',{...opts,method:'POST',body:m.adminDefinition()});
+ if(!/^richmenu-[0-9a-f]{32}$/i.test(v?.richMenuId||'')||catalog.ids.includes(v.richMenuId))noGo();
+ await m.menuApi(token,'/richmenu/'+v.richMenuId+'/content',{...opts,method:'POST',bytes});
+ if(sha(await m.menuApi(token,'/richmenu/'+v.richMenuId+'/content',opts))!==sha(bytes))noGo();
+ const found=await m.discoverCatalog(token,fetcher,{exclusive:true});
+ if(found.ids.length!==6||found.admin!==v.richMenuId||!m.same(found.legacy,catalog.legacy)||!m.same(found.current,catalog.current))noGo();
+ return {catalog:found,imageSha:sha(bytes)};
+}
+async function linkV3(proof,prepared,readRows,fetcher=fetch){
+ const m=await import('../d1-staging/app-native/rich-menu.mjs'),token=proof.token,opts={fetcher};
+ const found=await m.discoverCatalog(token,fetcher,{exclusive:true});
+ if(!m.same(found,prepared.catalog)||found.ids.length!==6||!found.admin||await m.menuApi(token,'/user/all/richmenu',{fetcher,missing:true})!==null)noGo();
+ if(sha(await m.menuApi(token,'/richmenu/'+found.admin+'/content',opts))!==prepared.imageSha)noGo();
+ const rows=readRows(),roles=['member','manager','admin'];validateRows(rows,roles);
+ if(!rows.some(x=>x.role==='admin'))noGo();
+ let linked=0,unchanged=0,nonAdmin=0;
+ for(const row of rows){
+  const fresh=readRows();validateRows(fresh,roles);if(!m.same(rows,fresh))noGo();
+  const current=await m.linkedMenu(token,row.sub,fetcher);
+  if(current!==null&&!found.ids.includes(current))noGo();
+  if(row.role!=='admin'){if(current===found.admin)noGo();nonAdmin++;continue;}
+  if(current===found.admin)unchanged++;
+  else{await m.menuApi(token,'/user/'+row.sub+'/richmenu/'+found.admin,{...opts,method:'POST'});linked++;}
+  if(await m.linkedMenu(token,row.sub,fetcher)!==found.admin)noGo();
+ }
+ if(!m.same(rows,readRows())||await m.menuApi(token,'/user/all/richmenu',{fetcher,missing:true})!==null)noGo();
+ return {created:1,images:1,linked,unchanged,nonAdminUnchanged:nonAdmin,legacyRetained:true,defaultSet:false};
+}
+module.exports={render,provision,prepareV2,linkV2,prepareV3,linkV3,checkPng};
