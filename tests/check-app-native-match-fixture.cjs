@@ -17,7 +17,7 @@ const d=require('../scripts/app-native-business-stage.cjs'),f=require('../script
  const witnessQuery=d.setupWitnessSql(tables,true,true,true,true,true);
  assert.ok(Buffer.byteLength(witnessQuery)<=32000,'D1 witness exceeds safe remote SQL budget: '+Buffer.byteLength(witnessQuery));
  console.log('Dedicated D1 business witness SQL bytes='+Buffer.byteLength(witnessQuery));
- const witness=()=>d.classifySetupWitness(read(witnessQuery),true);
+ const witness=()=>{assert.equal(read(d.attendanceAutoWitnessSql())[0].n,0);return d.classifySetupWitness(read(witnessQuery),true);};
  const scopeEquivalence=()=>{
   for(const [table,alias,checks] of [['visitor_requests','v',['visitorScope','initialVisitor']],['attendances','a',['attendanceScope']]]){
    for(const check of checks){

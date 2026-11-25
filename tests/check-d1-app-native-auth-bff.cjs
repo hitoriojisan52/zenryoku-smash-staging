@@ -1155,6 +1155,38 @@ const {DatabaseSync}=require('node:sqlite');
  const u2=await mData('attendance/submit',jh,{...attempt,practiceId:undecidedPractice.practiceId,operationId:'OP-SYN-ATTEND-MAYBE3',attendanceStatus:'attend',expectedVersion:0});assert.equal(u2.attendanceStatus,'attend');
  assert.equal((await mData('attendance/mine',jh,{})).answers.find(a=>a.practiceId===undecidedPractice.practiceId).attendanceStatus,'attend');
  assert.equal(JSON.stringify(sql.prepare('SELECT * FROM ledger_rows ORDER BY row_id').all()),undecidedFinance);
+ const {runAttendanceAutoAbsent}=await import('../d1-staging/app-native/attendance-auto-absent.mjs');
+ // One pre-midnight cancellation above; the admin's separate undecided
+ // decision is effective at midnight even if the admin re-answers before
+ // the delayed Cron. Neither row nor ledger is changed by the audit.
+ const adminMaybe={...undecidedInput,operationId:'OP-SYN-ADMIN-MAYBE1'};
+ await submitAttendance({...adminCtx,body:adminMaybe});
+ const autoArgs={db,auditHmacKey:ctx.auditHmacKey};
+ assert.equal((await runAttendanceAutoAbsent({...autoArgs,now:new Date(beforeMidnight.getTime()-1)})).checked,0);
+ const adminLate={...adminMaybe,operationId:'OP-SYN-ADMIN-MAYBE2',attendanceStatus:'attend',attending:true,expectedVersion:0};
+ await submitAttendance({...adminCtx,now:new Date(beforeMidnight.getTime()+1000),body:adminLate});
+ const beforeAuto=JSON.stringify(sql.prepare('SELECT * FROM attendances ORDER BY practice_id,participant_id').all());
+ const auto=await runAttendanceAutoAbsent({...autoArgs,now:new Date(beforeMidnight.getTime()+2000)});assert.deepEqual(auto,{checked:1,committed:1,unknown:0});
+ const arAuto=sql.prepare("SELECT * FROM operation_audit WHERE operation='attendance.auto_absent'").all();assert.equal(arAuto.length,1);assert.equal(arAuto[0].actor_member_id,null);assert.equal(JSON.parse(arAuto[0].result_json).sourceOperationId,adminMaybe.operationId);assert.equal(JSON.parse(arAuto[0].result_json).response.effectiveAt,beforeMidnight.toISOString());
+ const {attendanceAutoWitnessSql}=require('../scripts/app-native-business-stage.cjs');assert.equal(sql.prepare(attendanceAutoWitnessSql()).get().n,0);
+ sql.exec('SAVEPOINT fake_absence');sql.prepare("INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,'attendance.auto_absent',NULL,?,?,?)").run('ABS-'+'f'.repeat(64),arAuto[0].timestamp_raw,arAuto[0].target_id,arAuto[0].result_json);assert.ok(sql.prepare(attendanceAutoWitnessSql()).get().n>0);sql.exec('ROLLBACK TO fake_absence; RELEASE fake_absence');
+ assert.deepEqual(await runAttendanceAutoAbsent({...autoArgs,now:new Date(beforeMidnight.getTime()+3000)}),{checked:0,committed:0,unknown:0});
+ assert.equal(JSON.stringify(sql.prepare('SELECT * FROM attendances ORDER BY practice_id,participant_id').all()),beforeAuto);
+ assert.equal(JSON.stringify(sql.prepare('SELECT * FROM ledger_rows ORDER BY row_id').all()),undecidedFinance);
+ // Exercise automatic publication using the real authenticated HTTP boundary.
+ now=new Date('2026-12-25T00:00:00Z');subject=sub;
+ const dailyEnv={...me,APP_NATIVE_AUTO_PUBLISH_ON_WRITE:'true'};
+ const dailyLogin=await login(dailyEnv),dailySession=await session(dailyLogin,dailyEnv),dailyHead=headers(dailyLogin,dailySession.csrfToken);
+ const autoAdd={...lAdd,practiceId:'PR-SYN-DAILY-20270110',operationId:'OP-SYN-DAILY-ADD1',date:'2027-01-10'};
+ const autoCall=async b=>handle(req('schedule/add','POST',dailyHead,b),dailyEnv,{clock:()=>now});
+ const added=await autoCall(autoAdd);assert.equal(added.status,200);assert.equal((await added.json()).data.autoPublication,'committed');
+ assert.equal(sql.prepare('SELECT enabled FROM practices WHERE practice_id=?').get(autoAdd.practiceId).enabled,1);
+ assert.equal(sql.prepare('SELECT COUNT(*) n FROM ledger_rows WHERE practice_id=?').get(autoAdd.practiceId).n,1);
+ assert.equal((await autoCall(autoAdd)).status,200);
+ assert.equal(sql.prepare("SELECT COUNT(*) n FROM operation_audit WHERE operation='schedule.auto' AND target_id=?").get(autoAdd.practiceId).n,1);
+ const later={...autoAdd,practiceId:'PR-SYN-DAILY-20270201',operationId:'OP-SYN-DAILY-ADD2',date:'2027-02-01'};
+ const deferred=await autoCall(later);assert.equal(deferred.status,200);assert.equal((await deferred.json()).data.autoPublication,'not_due_or_changed');assert.equal(sql.prepare('SELECT enabled FROM practices WHERE practice_id=?').get(later.practiceId).enabled,0);
+ console.log('Native daily attendance auto-absence audit, delayed re-answer, idempotency and immediate authenticated schedule publication PASS (SQLite only)');
  console.log('Native undecided attendance: atomic receipt/replay, hidden roster, JST midnight, memo and explicit re-answer PASS (SQLite only)');
  console.log('Native collection, payment CAS/rollback, adjustment, expense, cash snapshot and category PASS (SQLite only)');
  console.log('Native visitor lifecycle, owner/admin separation, paid absence and terminal rejection PASS (SQLite only)');
