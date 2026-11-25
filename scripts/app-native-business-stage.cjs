@@ -1151,16 +1151,18 @@ async function main(){
      const res=await fetch(c.origin+'/d1-app/liff/d1-live-transport.js?v='+hash,{method:'GET',cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(10000)});
      if(res.status!==200||res.redirected)stop('NATIVE_TRANSPORT_WITNESS_FAILED');
      const delivered=await res.text();if(delivered!==source)stop('NATIVE_TRANSPORT_WITNESS_FAILED');
-     for(const p of ['/d1-app/live.html','/d1-app/liff/live.html','/d1-app/liff/match.html','/d1-app/liff/match-view.html','/d1-app/liff/attendance.html','/d1-app/liff/visitor.html','/d1-app/liff/visitor-admin.html','/d1-app/liff/schedule-master.html']){
+     for(const p of ['/d1-app/live.html','/d1-app/liff/live.html','/d1-app/liff/match.html','/d1-app/liff/match-view.html','/d1-app/liff/attendance.html','/d1-app/liff/visitor.html','/d1-app/liff/visitor-admin.html','/d1-app/liff/participant-view.html','/d1-app/liff/schedule-master.html']){
       const window={};require('node:vm').runInNewContext(delivered,{window,location:new URL(c.origin+p)});
       if(typeof window.SMD1Transport?.call!=='function')stop('NATIVE_TRANSPORT_INIT_FAILED');
      }
+     const [participantPage,participantEntry]=await Promise.all(['/d1-app/liff/participant-view.html','/d1-app/liff/?entry=participantView'].map(p=>fetch(c.origin+p,{method:'GET',cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(10000)})));
+     if(participantPage.status!==303||participantPage.headers.get('location')!=='/d1-app/liff/?entry=participantView'||participantEntry.status!==200||!(await participantEntry.text()).includes('"participantView":"/d1-app/liff/participant-view.html"'))stop('PARTICIPANT_VIEW_PUBLIC_WITNESS_FAILED');
      const [adminPage,adminEntry]=await Promise.all(['/d1-app/liff/visitor-admin.html','/d1-app/liff/?entry=visitorAdmin'].map(p=>fetch(c.origin+p,{method:'GET',cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(10000)})));
      if(adminPage.status!==303||adminPage.headers.get('location')!=='/d1-app/liff/?entry=visitorAdmin'||adminEntry.status!==200||!(await adminEntry.text()).includes('"visitorAdmin":"/d1-app/liff/visitor-admin.html"'))stop('VISITOR_ADMIN_PUBLIC_WITNESS_FAILED');
      const [schedulePage,scheduleEntry]=await Promise.all(['/d1-app/liff/schedule-master.html','/d1-app/liff/?entry=scheduleMaster'].map(p=>fetch(c.origin+p,{method:'GET',cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(10000)})));
      if(schedulePage.status!==303||schedulePage.headers.get('location')!=='/d1-app/liff/?entry=scheduleMaster'||scheduleEntry.status!==200||!(await scheduleEntry.text()).includes('"scheduleMaster":"/d1-app/liff/schedule-master.html"'))stop('SCHEDULE_MASTER_PUBLIC_WITNESS_FAILED');
      if(preparedMenus&&richV3){const current=await messaging.preflight(c,oldBot);if(current.prior?.active!==true||current.prior.endpoint!==c.origin+'/d1-app/v1/line/webhook')stop('RICH_MENU_WEBHOOK_NOT_ACTIVE');const result=await richMenu.linkV3(current,preparedMenus,readMenuRows);console.log('ZS_APP_STAGE_RICH_MENU_V3_READY: '+JSON.stringify(result));}
-     console.log('ZS_APP_STAGE_NATIVE_TRANSPORT_READY: exact deployed bytes initialize all eight native routes; no business API calls');
+     console.log('ZS_APP_STAGE_NATIVE_TRANSPORT_READY: exact deployed bytes initialize all nine native routes; no business API calls');
     }
     if(dailyUpgrade){
      // Only after the compatible Worker passed all existing safety witnesses.
