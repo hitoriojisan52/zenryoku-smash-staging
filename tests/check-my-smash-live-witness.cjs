@@ -19,6 +19,12 @@ module.exports=async function(){
  const won=await drawMySmash(ctx({operationId:randomUUID()}));assert.ok(won.cardId);assert.equal(bad(),0);
  await cancelMySmashOperation(ctx({operationId:randomUUID(),kind:'draw'}));assert.equal(bad(),0);
  // The witness must reject corruption, not merely accept a nonempty schema.
+ // Deliberately remove the immutable trigger only inside a rolled-back SQLite savepoint.
+ // Missing journal side of an otherwise successful grant must fail the reverse witness.
+ sql.exec('SAVEPOINT missing_grant');sql.exec('DROP TRIGGER tr_smash_journal_delete');sql.exec("DELETE FROM app_smash_ticket_journal WHERE kind='manual'");assert.ok(bad()>0);sql.exec('ROLLBACK TO missing_grant; RELEASE missing_grant');assert.equal(bad(),0);
+ // A stopped/cancelled receipt may never carry a debit. Simulate malformed receipt in isolation.
+ sql.exec('SAVEPOINT cancelled_draw');sql.exec('DROP TRIGGER tr_smash_operations_update');sql.exec("UPDATE app_smash_operations SET response_json=json_set(response_json,'$.cancelled',json('true')) WHERE kind='draw' AND json_extract(response_json,'$.cardId') IS NOT NULL");assert.ok(bad()>0);sql.exec('ROLLBACK TO cancelled_draw; RELEASE cancelled_draw');assert.equal(bad(),0);
+
  sql.exec('SAVEPOINT bad_inventory');sql.exec('UPDATE app_smash_inventory SET quantity=quantity+1');assert.ok(bad()>0);sql.exec('ROLLBACK TO bad_inventory; RELEASE bad_inventory');
  sql.exec('SAVEPOINT bad_image');sql.exec("UPDATE app_smash_profile_images SET sha256=printf('%064d',1)||'x' WHERE 0");sql.exec("UPDATE app_smash_profile_images SET sha256=replace(sha256,substr(sha256,1,1),'x')");assert.ok(bad()>0);sql.exec('ROLLBACK TO bad_image; RELEASE bad_image');
  sql.exec('SAVEPOINT bad_journal');sql.exec("INSERT INTO app_smash_ticket_journal VALUES('ORPHAN','M-A','draw','N-01',-1,'2026-11-26T10:00:00Z')");assert.ok(bad()>0);sql.exec('ROLLBACK TO bad_journal; RELEASE bad_journal');

@@ -285,7 +285,7 @@ const usabilityUiEdits=[
  ["$('participantAttendance').value=p.attending?'attend':'absent';","const undecidedOption=$('participantAttendance').querySelector('[value=undecided]');const allowUndecided=!isVisitor&&PM.practices.find(r=>r.practiceId===p.practiceId)?.date>today();undecidedOption.disabled=!allowUndecided;undecidedOption.hidden=isVisitor;$('participantAttendance').value=p.attendanceStatus||(p.attending?'attend':'absent');"],
  ["category,attending:$('participantAttendance').value==='attend',memo};","category,attending:$('participantAttendance').value==='attend',attendanceStatus:$('participantAttendance').value,memo};"],
  ['window.SMD1LocalUI?.setup(S.actor);','window.SMD1LocalUI?.setup(S.actor);window.SMD1AuditUI?.setup(S.actor);window.SMD1LineQuotaUI?.setup(S.actor);window.SMD1NotificationUI?.setup(S.actor);window.SMD1TournamentUI?.setup(S.actor);'],
- ['.then(()=>{if(!D1_STANDARD_PATH)return window.SMLiveAccess?.openFromCheckLink?.();})','.then(()=>{if(D1_STANDARD_PATH&&document.body.dataset.noticeAccess==="true")return window.SMLiveAccess?.openFromNoticeLink?.();if(!D1_STANDARD_PATH)return window.SMLiveAccess?.openFromCheckLink?.();})']
+ ['.then(()=>{if(!D1_STANDARD_PATH)return window.SMLiveAccess?.openFromCheckLink?.();})','.then(()=>{if(D1_STANDARD_PATH&&document.body.dataset.nativeMenuScreen){const targets={cash:"cashCounter",ledger:"openLedger",participantManage:"managePeople",reimbursement:"reimbursementBtn",tournament:"d1TournamentOpen",adminManagement:"manageBtn",dutyManagement:"manageBtn"};const key=document.body.dataset.nativeMenuScreen,button=Object.hasOwn(targets,key)?$(targets[key]):null;if(!["admin","duty"].includes(S.actor?.role)||["tournament","adminManagement"].includes(key)&&S.actor?.role!=="admin"||!button||button.disabled||button.hidden)throw Error("利用権限を確認できません");if(key==="dutyManagement"||key==="adminManagement"){const shortcut=$("d1MenuReimbursement"),source=$("reimbursementBtn");if(shortcut&&source){shortcut.hidden=!S.actor.ledgerAvailable;shortcut.disabled=shortcut.hidden||source.disabled;shortcut.onclick=()=>{if(!source.disabled&&!shortcut.disabled&&!window.SMStageUX.isBusy())source.click();};}}button.click();return;}if(D1_STANDARD_PATH&&document.body.dataset.noticeAccess==="true")return window.SMLiveAccess?.openFromNoticeLink?.();if(!D1_STANDARD_PATH)return window.SMLiveAccess?.openFromCheckLink?.();})']
 ];
 function legacyAssets(root){
  const assets=Object.fromEntries(files.map(name=>[name,fs.readFileSync(path.join(root,name),'utf8')]));
@@ -341,7 +341,7 @@ function legacyAssets(root){
  for(const name of ['attendance.html','d1-attendance.js','d1-attendance.css'])
   assets[name]=fs.readFileSync(path.join(root,'d1-staging/app-native',name),'utf8');
  assets['d1-attendance.js']=errorCatalog+'\n'+assets['d1-attendance.js'];
- for(const name of ['my-smash.html','my-smash-gacha.html','d1-my-smash.js','d1-my-smash.css','d1-my-smash-gacha.js','d1-my-smash-admin.js','d1-my-smash-art.js','d1-my-smash-image.js','d1-my-smash-image-ui.js','d1-my-smash-admin-inventory.js','d1-my-smash-titles.js','d1-my-smash-reveal.js','d1-my-smash-court.js'])assets[name]=fs.readFileSync(path.join(root,'d1-staging/app-native',name),'utf8');
+ for(const name of ['my-smash.html','my-smash-gacha.html','d1-my-smash.js','d1-my-smash.css','d1-my-smash-gacha.js','d1-my-smash-admin.js','d1-my-smash-art.js','d1-my-smash-image.js','d1-my-smash-image-ui.js','d1-my-smash-admin-inventory.js','d1-my-smash-titles.js','d1-my-smash-reveal.js','d1-my-smash-court.js','d1-my-smash-movie.js','d1-my-smash-movie-data.js','d1-my-smash-uniform-logo.js'])assets[name]=fs.readFileSync(path.join(root,'d1-staging/app-native',name),'utf8');
  for(const m of assets['attendance.html'].matchAll(/(?:src|href)="([^"]+)"/g)){
   const v=m[1].split('?')[0];
   if(v==='https://static.line-scdn.net/liff/edge/2/sdk.js'||v==='d1-live-transport.js')continue;
@@ -657,7 +657,7 @@ function legacyAssets(root){
  replaceAsset('live.html','<h2>📊 全体収支管理表</h2>','<h2>📊 全体収支管理表</h2><p class="registration-description">収支の確定は、古い日付から順に行ってください。</p>');
  replaceAsset('live.html','<div class="cash-summary">','<p id="cashDisabledReason" class="stage-system-message stage-system-message--warning" role="status" aria-live="polite" hidden></p><div class="cash-summary">');
  const takeButton=id=>{const rx=new RegExp('<button\\b[^>]*\\bid="'+id+'"[^>]*>[^<]*<\\/button>','g'),hits=assets['live.html'].match(rx);if(hits?.length!==1)throw Error('native menu tile '+id);assets['live.html']=assets['live.html'].replace(hits[0],'');return hits[0];};
- const dutyTiles=['cashCounter','openLedger','managePeople','matchManage'].map(takeButton).join('');
+ const dutyTiles=['cashCounter','openLedger','managePeople','matchManage'].map(takeButton).join('')+'<button id="d1MenuReimbursement" type="button" class="btn-blue" hidden disabled>💴 立替精算</button>';
  const legacyVisitor=takeButton('visitorRegisterMenu');
  replaceAsset('live.html','<span class="manage-section-heading" role="heading" aria-level="3">当番担当メニュー</span>','<span class="manage-section-heading" role="heading" aria-level="3">当番担当メニュー</span>'+dutyTiles+'<div hidden style="display:none">'+legacyVisitor+'</div>');
  const pinTiles=['d1DeveloperPinOpen','d1DeveloperMasterOpen'].map(takeButton).join('').replaceAll('>パスフレーズ設定<','>🔑 パスフレーズ設定<');

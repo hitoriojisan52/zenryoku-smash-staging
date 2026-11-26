@@ -80,11 +80,11 @@ export async function readMessageQuota(env,{fetchImpl=fetch,clock=()=>new Date()
  return {month:period,limit:q.type==='limited'?q.value:null,used:c.totalUsage,checkedAt:checked.toISOString(),approximate:true};
 }
 // Menu failure never changes B/C or a committed membership operation.
-export function queueRichMenu(env,sub,{fetchImpl=fetch,waitUntil}={}){
+export function queueRichMenu(env,sub,{fetchImpl=fetch,waitUntil,preserveTab=false}={}){
  if(!menuReady(env)||!SUBJECT.test(sub||'')||typeof waitUntil!=='function')return;
  const task=(async()=>{try{
   const token=await issueMessagingToken(env.APP_NATIVE_MESSAGING_CHANNEL_ID,env.APP_NATIVE_MESSAGING_SECRET,fetchImpl);
-  await syncMenu(token,env.APP_NATIVE_BFF_DB,sub,fetchImpl,null,developerPinEnabled(env),participantTallId(env));
+  await syncMenu(token,env.APP_NATIVE_BFF_DB,sub,fetchImpl,null,developerPinEnabled(env),participantTallId(env),{smashEnabled:env.APP_NATIVE_MY_SMASH_ENABLED==='true',preserveTab});
  }catch{console.warn('ZS_APP_STAGE_RICH_MENU_SYNC_NOT_CONFIRMED');}})();
  try{waitUntil(task);}catch{}
 }
@@ -158,8 +158,9 @@ export async function handleLineWebhook(req,env,{fetchImpl=fetch,clock=()=>new D
  }catch{return response(400);}
  if(data?.destination!==env.APP_NATIVE_MESSAGING_BOT_ID||!Array.isArray(data.events)||data.events.length>100)return response(403);
  const now=clock();if(!(now instanceof Date)||!Number.isFinite(now.getTime()))return response(503);
- const used=new Set(),menuUsers=new Set();let token;
+ const used=new Set(),menuUsers=new Set(),tabUsers=new Set();let token;
  for(const e of data.events){
+  if(menuReady(env)&&tabUsers.size<5&&e?.type==='postback'&&e.mode==='active'&&e.source?.type==='user'&&SUBJECT.test(e.source.userId||'')&&e.deliveryContext?.isRedelivery!==true&&Number.isSafeInteger(e.timestamp)&&Math.abs(now.getTime()-e.timestamp)<=120000&&/^zs-v[78]:(?:idle|(?:member|manager|admin)-[hn]-(?:member-[0-4]|manager|admin))$/.test(e.postback?.data||''))tabUsers.add(e.source.userId);
   if(menuReady(env)&&menuUsers.size<5&&e?.mode==='active'&&e.source?.type==='user'&&SUBJECT.test(e.source.userId||'')&&Number.isSafeInteger(e.timestamp)&&Math.abs(now.getTime()-e.timestamp)<=120000&&(e.type==='follow'||e.type==='message'&&e.message?.type==='text'))menuUsers.add(e.source.userId);
   if(e?.type!=='message'||e.mode!=='active'||e.source?.type!=='user'||!SUBJECT.test(e.source.userId||'')||e.message?.type!=='text'||e.deliveryContext?.isRedelivery===true||!Number.isSafeInteger(e.timestamp)||Math.abs(now.getTime()-e.timestamp)>120000||!(/^[A-Za-z0-9_-]{20,128}$/.test(e.replyToken||''))||used.has(e.replyToken))continue;
   const normal=['日程確認','参加者一覧','参加予定'].includes(e.message.text);
@@ -188,5 +189,6 @@ export async function handleLineWebhook(req,env,{fetchImpl=fetch,clock=()=>new D
   try{await fetchImpl('https://api.line.me/v2/bot/message/reply',{method:'POST',redirect:'manual',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify({replyToken:e.replyToken,messages:[{type:'text',text}]}),signal:AbortSignal.timeout(8000)});}catch{}
  }
  for(const sub of menuUsers)queueRichMenu(env,sub,{fetchImpl,waitUntil});
+ for(const sub of tabUsers)if(!menuUsers.has(sub))queueRichMenu(env,sub,{fetchImpl,waitUntil,preserveTab:true});
  return response(200);
 }
