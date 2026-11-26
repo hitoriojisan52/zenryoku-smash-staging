@@ -1,0 +1,38 @@
+/** My Smash own activity source. Read-only, never mounts on the legacy API.
+ * The BFF must supply the verified LINE subject and session-fenced D1 adapter.
+ * Access scope/LIFF are separate integration gates; this is not a public route. */
+import {ScheduleWriteError,appNativeNowJst} from './schedule-add.mjs';
+const fail=code=>{throw new ScheduleWriteError(code);};
+const q=(db,s,...v)=>db.prepare(s).bind(...v);
+const dateOk=x=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x)&&Number.isFinite(Date.parse(x+'T00:00:00Z'))&&new Date(x+'T00:00:00Z').toISOString().slice(0,10)===x;
+const practiceLedger="l.row_id='P-'||p.practice_id AND l.practice_id=p.practice_id AND l.kind='practice' AND l.ledger_date=p.practice_date AND l.publish_operation_id=p.confirm_operation_id AND l.status='confirmed'";
+// Reuse the existing collection anchor and verify the actual scheduled end in JST.
+// No fee, visitor identity, LINE identity or administrative memo is projected.
+const activityFrom=" FROM attendances a JOIN practices p ON p.practice_id=a.practice_id JOIN payments y ON y.practice_id=a.practice_id AND y.participant_id=a.participant_id JOIN ledger_rows l ON "+practiceLedger+" WHERE a.participant_id=? AND a.category IN ('member','student','duty','shuttle') AND a.attending=1 AND y.completed=1 AND p.enabled=1 AND p.practice_date BETWEEN ? AND ? AND datetime(p.practice_date||' '||p.end_time,'-9 hours')<=datetime(?)";
+const visitorFrom=" FROM visitor_requests v JOIN practices p ON p.practice_id=v.practice_id JOIN attendances a ON a.practice_id=v.practice_id AND a.participant_id=v.participant_id JOIN payments y ON y.practice_id=a.practice_id AND y.participant_id=a.participant_id JOIN ledger_rows l ON "+practiceLedger+" WHERE v.requested_by_member_id=? AND v.status='approved' AND a.category='visitor' AND a.registered_by_member_id=v.requested_by_member_id AND a.attending=1 AND y.completed=1 AND p.enabled=1 AND p.practice_date BETWEEN ? AND ? AND datetime(p.practice_date||' '||p.end_time,'-9 hours')<=datetime(?)";
+async function own(db,sub){
+ if(typeof sub!=='string'||!/^U[0-9a-f]{32}$/i.test(sub))fail('forbidden');
+ const m=await q(db,'SELECT member_id FROM members WHERE line_user_id=? AND active=1',sub).first();
+ if(!m?.member_id)fail('forbidden');return m.member_id;
+}
+async function readBatch(db,ss){
+ let a;try{a=await db.batch(ss);}catch{fail('unavailable');}
+ if(!Array.isArray(a)||a.length!==ss.length||a.some(x=>x?.success!==true||!Array.isArray(x.results))||a[0].results[0]?.authorized!==1)fail('unavailable');
+ return a.slice(1).map(x=>x.results);
+}
+const authority=(db,sub,id)=>q(db,"SELECT CASE WHEN EXISTS(SELECT 1 FROM members WHERE member_id=? AND line_user_id=? AND active=1) AND EXISTS(SELECT 1 FROM app_setup_state WHERE singleton_key='app' AND state='ready' AND generation>=2) THEN 1 ELSE json_extract('MY_ACTIVITY_GUARD','$.ok') END AS authorized",id,sub);
+const integer=n=>Number.isSafeInteger(n)&&n>=0;
+export async function readMyActivity({db,verifiedLineSubject:sub,body:b,now=new Date()}={}){
+ if(!b||typeof b!=='object'||Array.isArray(b)||Object.keys(b).length!==2||!Object.hasOwn(b,'year')||!Object.hasOwn(b,'before')||b.year!==null&&(!Number.isSafeInteger(b.year)||b.year<2000||b.year>9999)||b.before!==null&&!dateOk(b.before))fail('invalid_input');
+ const today=appNativeNowJst(now),at=now.toISOString(),id=await own(db,sub);
+ const lower=b.year===null?'2000-01-01':String(b.year)+'-01-01',upper=b.year===null?today:String(b.year)+'-12-31',args=[id,lower,upper,at];
+ const [summary,months,visitors,tournaments,history]=await readBatch(db,[authority(db,sub,id),
+ q(db,"SELECT COUNT(*) AS practices,COALESCE(SUM(p.hours),0) AS hours,COUNT(DISTINCT p.place) AS venues,COALESCE(SUM(a.category='duty'),0) AS duty,COALESCE(SUM(a.category='shuttle'),0) AS shuttle"+activityFrom,...args),
+ q(db,"SELECT substr(p.practice_date,1,7) AS month,COUNT(*) AS practices,COALESCE(SUM(p.hours),0) AS hours"+activityFrom+" GROUP BY substr(p.practice_date,1,7) ORDER BY month",...args),
+ q(db,"SELECT COUNT(*) AS visitors FROM (SELECT DISTINCT p.practice_id,a.participant_id"+visitorFrom+")",...args),
+ q(db,"SELECT COUNT(*) AS tournaments FROM app_tournament_assignments a JOIN app_tournament_events e ON e.event_id=a.event_id WHERE a.member_id=? AND e.deleted=0 AND e.event_date BETWEEN ? AND ? AND e.event_date<=?",id,lower,upper,today),
+ q(db,"SELECT p.practice_date AS date,p.place,p.start_time AS startTime,p.end_time AS endTime,p.hours,a.category"+activityFrom+" AND (? IS NULL OR p.practice_date<?) ORDER BY p.practice_date DESC LIMIT 31",...args,b.before,b.before)]);
+ const totals={...summary[0],...visitors[0],...tournaments[0]};
+ if(Object.keys(totals).length!==7||Object.values(totals).some(n=>!integer(n))||months.some(x=>!/^\d{4}-\d{2}$/.test(x.month)||!integer(x.practices)||!integer(x.hours))||history.some(x=>!dateOk(x.date)||!integer(x.hours)))fail('unavailable');
+ return {year:b.year,totals,months,history:history.slice(0,30),nextBefore:history.length>30?history[29].date:null};
+}

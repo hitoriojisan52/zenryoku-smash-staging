@@ -5,6 +5,7 @@ const path=require('node:path');
 const {DatabaseSync}=require('node:sqlite');
 (async()=>{
  await require('./check-my-smash-tournament.cjs')();
+ await require('./check-my-smash-activity.cjs')();
  const {handleAppNativeBff:handle,handleAppNativeWorker:worker,provisionApprovedStage}=await import('../d1-staging/app-native/auth-bff.mjs');
  let sql=new DatabaseSync(':memory:');sql.exec('PRAGMA foreign_keys=ON');
  const root=path.resolve(__dirname,'..');
