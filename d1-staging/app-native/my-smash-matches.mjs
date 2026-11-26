@@ -8,6 +8,8 @@ const fail=c=>{throw new ScheduleWriteError(c);};
 const q=(db,s,...v)=>db.prepare(s).bind(...v);
 const validDate=s=>typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&Number.isFinite(Date.parse(s+'T00:00:00Z'))&&new Date(s+'T00:00:00Z').toISOString().slice(0,10)===s;
 const safeId=s=>typeof s==='string'&&/^[A-Za-z0-9_-]{3,100}$/.test(s);
+const activeQuery='SELECT member_id,display_name FROM members WHERE active=1 ORDER BY member_id LIMIT 1001';
+const digest=async rows=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(rows.map(x=>[x.member_id,x.display_name]))))),x=>x.toString(16).padStart(2,'0')).join('');
 const page="SELECT p.practice_id,p.practice_date,s.active_revision_id,s.session_version,s.settings_version FROM practices p JOIN match_sessions s ON s.practice_id=p.practice_id WHERE p.enabled=1 AND p.practice_date BETWEEN ? AND ? AND (? IS NULL OR p.practice_date<?) AND datetime(p.practice_date||' '||p.end_time,'-9 hours')<=datetime(?) AND EXISTS(SELECT 1 FROM attendances a WHERE a.practice_id=p.practice_id AND a.participant_id=? AND a.category<>'visitor' AND a.attending=1) ORDER BY p.practice_date DESC,p.practice_id LIMIT 5";
 export async function readMyMatches({db,verifiedLineSubject:sub,body:b,now=new Date()}={}){
  if(!b||typeof b!=='object'||Array.isArray(b)||Object.keys(b).length!==2||!Object.hasOwn(b,'year')||!Object.hasOwn(b,'before')||b.year!==null&&(!Number.isSafeInteger(b.year)||b.year<2000||b.year>9999)||b.before!==null&&!validDate(b.before))fail('invalid_input');
@@ -15,7 +17,7 @@ export async function readMyMatches({db,verifiedLineSubject:sub,body:b,now=new D
  const m=await q(db,'SELECT member_id FROM members WHERE line_user_id=? AND active=1',sub).first();if(!m)fail('forbidden');
  const id=m.member_id,lo=b.year===null?'2000-01-01':b.year+'-01-01',hi=b.year===null?appNativeNowJst(now):b.year+'-12-31',args=[lo,hi,b.before,b.before,now.toISOString(),id];
  const gate=q(db,"SELECT CASE WHEN EXISTS(SELECT 1 FROM members WHERE member_id=? AND line_user_id=? AND active=1) AND EXISTS(SELECT 1 FROM app_setup_state WHERE singleton_key='app' AND state='ready' AND generation>=2) THEN 1 ELSE json_extract('MY_MATCH_GUARD','$.ok') END AS authorized",id,sub);
- let res;try{res=await db.batch([gate,q(db,page,...args),q(db,"SELECT c.* FROM (SELECT * FROM ("+page+") LIMIT 4) p JOIN match_revision_chunks c ON c.practice_id=p.practice_id AND c.revision_id=p.active_revision_id ORDER BY c.practice_id,c.chunk_index LIMIT 193",...args),q(db,"SELECT COUNT(*) AS n FROM ("+page+") p JOIN match_delete_archive_chunks a ON a.practice_id=p.practice_id WHERE a.status<>'completed'",...args),q(db,"SELECT member_id,display_name FROM members WHERE active=1 ORDER BY member_id LIMIT 1001")]);}catch{fail('unavailable');}
+ let res;try{res=await db.batch([gate,q(db,page,...args),q(db,"SELECT c.* FROM (SELECT * FROM ("+page+") LIMIT 4) p JOIN match_revision_chunks c ON c.practice_id=p.practice_id AND c.revision_id=p.active_revision_id ORDER BY c.practice_id,c.chunk_index LIMIT 193",...args),q(db,"SELECT COUNT(*) AS n FROM ("+page+") p JOIN match_delete_archive_chunks a ON a.practice_id=p.practice_id WHERE a.status<>'completed'",...args),q(db,activeQuery)]);}catch{fail('unavailable');}
  if(!Array.isArray(res)||res.length!==5||res.some(x=>x?.success!==true||!Array.isArray(x.results))||res[0].results[0]?.authorized!==1)fail('unavailable');
  const [,refs,chunks,pending,active]=res.map(x=>x.results);
  if(refs.length>5||chunks.length>192||active.length>1000||pending[0]?.n!==0||new Set(refs.map(x=>x.practice_date)).size!==refs.length)fail('unavailable');
@@ -42,5 +44,7 @@ export async function readMyMatches({db,verifiedLineSubject:sub,body:b,now=new D
   }
   matches+=ownMatches;if(ownMatches)sessions.push({date:ref.practice_date,matches:ownMatches});
  }
- return {year:b.year,matches,anonymousPairs,anonymousOpponents,peers:[...peers.values()].sort((a,b)=>b.pairs-a.pairs||b.opponents-a.opponents||a.memberId.localeCompare(b.memberId)),sessions,nextBefore:refs.length>4?refs[3].practice_date:null};
+ const activeDigest=await digest(active);let latest;try{latest=await db.batch([gate,q(db,activeQuery)]);}catch{fail('unavailable');}
+ if(!Array.isArray(latest)||latest.length!==2||latest.some(x=>x?.success!==true||!Array.isArray(x.results))||latest[0].results[0]?.authorized!==1||latest[1].results.length>1000||await digest(latest[1].results)!==activeDigest)fail('conflict');
+ return {activeDigest,year:b.year,matches,anonymousPairs,anonymousOpponents,peers:[...peers.values()].sort((a,b)=>b.pairs-a.pairs||b.opponents-a.opponents||a.memberId.localeCompare(b.memberId)),sessions,nextBefore:refs.length>4?refs[3].practice_date:null};
 }

@@ -12,9 +12,12 @@ module.exports=async function(){
  let afterBatch=null;
  const db={prepare(s){const bind=(...v)=>({first:async()=>sql.prepare(s).get(...v)||null,all:async()=>({success:true,results:sql.prepare(s).all(...v)})});return {...bind(),bind};},async batch(ss){const r=await Promise.all(ss.map(s=>s.all()));if(afterBatch)afterBatch(ss.length);return r;}};
  const a={source:'liff',sub,memberBinding:'M-A'},b={source:'liff',sub:other,memberBinding:'M-B'};
- const read=mySmashRead('activity'),ctx=s=>({db,session:s,body:{year:2026,before:null},now:new Date('2026-11-26T10:00:00Z')});
+ const matches=mySmashRead('matches'),read=mySmashRead('activity'),ctx=s=>({db,session:s,body:{year:2026,before:null},now:new Date('2026-11-26T10:00:00Z')});
  await assertMySmashAccess(db,a);await assert.rejects(assertMySmashAccess(db,b),/forbidden/);
  assert.equal((await read(ctx(a))).data.totals.practices,0);
+ const mx={...ctx(a),auditHmacKey:'b'.repeat(64)},first=(await matches(mx)).data;assert.match(first.peerRevision,/^[a-f0-9]{64}$/);assert.equal(Object.hasOwn(first,'activeDigest'),false);
+ const next={...mx,body:{year:2026,before:'2026-11-01',peerRevision:first.peerRevision}};assert.equal((await matches(next)).data.peerRevision,first.peerRevision);await assert.rejects(matches({...next,body:{year:2026,before:'2026-11-01'}}),/invalid_input/);
+ sql.exec("UPDATE members SET display_name='架空改名' WHERE member_id='M-B'");await assert.rejects(matches(next),/conflict/);assert.notEqual((await matches(mx)).data.peerRevision,first.peerRevision);
  await assert.rejects(read(ctx({...a,source:'oidc'})),/forbidden/);
  await assert.rejects(read(ctx({...a,memberBinding:'M-B'})),/forbidden/);
  sql.exec("UPDATE app_smash_publication SET scope='limited'; INSERT INTO app_smash_publication_members VALUES('M-B')");
