@@ -928,7 +928,7 @@ const {DatabaseSync}=require('node:sqlite');
  const beforeLedger=JSON.stringify(sql.prepare('SELECT * FROM ledger_rows ORDER BY row_id').all());
  await assert.rejects(()=>saveCash({...bctx,body:cash}),e=>e.code==='forbidden');
  const early=(await saveCash({...adminCtx,body:cash})).data;assert.equal(early.version,1);assert.equal(early.actual,1500);assert.equal(JSON.stringify(sql.prepare('SELECT * FROM ledger_rows ORDER BY row_id').all()),beforeLedger);
- const reopened=(await readCash({...day,body:{practiceId}})).data;assert.deepEqual(reopened.counts,early.counts);assert.equal(reopened.version,1);
+ const reopenedEarlyCash=(await readCash({...day,body:{practiceId}})).data;assert.deepEqual(reopenedEarlyCash.counts,early.counts);assert.equal(reopenedEarlyCash.version,1);
  const laterCash={...cash,operationId:'OP-SYN-COLL-CASH02',expectedVersion:1};
  const savedCash=(await saveCash({...day,body:laterCash})).data;
  assert.equal(savedCash.actual,1500);assert.equal(savedCash.difference,1500-exp.balance);
