@@ -533,6 +533,7 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchIm
   if([P+'developer/audit-members',P+'developer/audit-history'].includes(path)&&!c.developerEnabled)deny(404,'not_found');
   if(mySmashRoutes.has(path)&&!mySmashEnabled(env,c))deny(404,'not_found');
    if(mySmashStoreRoutes.has(path)&&(!mySmashEnabled(env,c)||env.APP_NATIVE_MY_SMASH_STORE_ENABLED!=='true'))deny(404,'not_found');
+   if(mySmashWrites.has(path)&&env.APP_NATIVE_MY_SMASH_MUTATIONS_ENABLED!=='true')deny(404,'not_found');
    if(tournamentRoutes.has(path)&&!tournamentEnabled(env,c))deny(404,'not_found');
   if(collectionRoutes.has(path)&&!c.collectionEnabled)deny(404,'not_found');
   if(ledgerRoutes.has(path)&&!c.ledgerEnabled)deny(404,'not_found');
@@ -710,7 +711,7 @@ export async function handleAppNativeWorker(req,env,options={}){
    if(s.source!=='liff')deny(401,'unauthorized');
    await assertMySmashAccess(sessionBoundDb(c,s,clock),s);
    const storeEnabled=env.APP_NATIVE_MY_SMASH_STORE_ENABLED==='true',adminEnabled=storeEnabled&&await developerAuthorized(c.db,s.sub,s.memberBinding);
-   return new Response(options.legacyAssets['my-smash.html'].replace('data-smash-store="false"','data-smash-store="'+(storeEnabled?'true':'false')+'"').replace('data-smash-admin="false"','data-smash-admin="'+(adminEnabled?'true':'false')+'"'),{headers:{...safe,'content-type':'text/html; charset=utf-8','content-security-policy':"default-src 'none'; script-src 'self' https://static.line-scdn.net; style-src 'self'; connect-src 'self' https://api.line.me https://access.line.me https://liff.line.me https://static.line-scdn.net; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"}});
+   return new Response(options.legacyAssets['my-smash.html'].replace('data-smash-store="false"','data-smash-store="'+(storeEnabled?'true':'false')+'"').replace('data-smash-admin="false"','data-smash-admin="'+(adminEnabled?'true':'false')+'"').replace('data-smash-write="false"','data-smash-write="'+(storeEnabled&&env.APP_NATIVE_MY_SMASH_MUTATIONS_ENABLED==='true'?'true':'false')+'"'),{headers:{...safe,'content-type':'text/html; charset=utf-8','content-security-policy':"default-src 'none'; script-src 'self' https://static.line-scdn.net; style-src 'self'; connect-src 'self' https://api.line.me https://access.line.me https://liff.line.me https://static.line-scdn.net; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"}});
   }catch(e){if(e?.status===401)return redirect('/d1-app/liff/?entry=mySmash');const denied=e?.status===403||e?.code==='forbidden';return json(denied?403:404,{ok:false,error:denied?'forbidden':'not_found'});}
  }
  if(url.pathname==='/d1-app/liff/attendance.html'){

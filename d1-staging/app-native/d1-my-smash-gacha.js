@@ -2,6 +2,7 @@
 (function(){
  'use strict';
  if(document.body?.dataset?.smashStore!=='true')return;
+ const writes=document.body.dataset.smashWrite==='true';
  const $=id=>document.getElementById(id),section=$('smashGacha'),call=(p,b)=>window.SMD1Transport.call('/api/my-smash/'+p,b),notice=$('smashGachaStatus');
  const rare=['N','R','SR','UR','LR'],labels={first_card:'初回登録',practice:'練習参加',duty:'当番',shuttle:'シャトル担当',practice_bonus:'5回ボーナス',visitor:'ビジター招致',tournament:'大会当番実績',manual:'開発者付与',draw:'ガチャ',exchange:'重複交換'};
  // Provisional sample selectors; final original art assets remain separate.
@@ -14,7 +15,7 @@
  function readPending(){if(!key())throw Error();const v=localStorage.getItem(key());if(v===null)return null;const p=JSON.parse(v);if(!p||Object.keys(p).length!==2||!uuid(p.operationId)||!['profile','draw','exchange'].includes(p.kind))throw Error();return p;}
  function clearPending(p){const v=readPending();if(v?.operationId!==p.operationId||v.kind!==p.kind)throw Error();localStorage.removeItem(key());pending=null;}
  function controls(){
-  const d=busy||closed||!wallet||!storageOK||!!pending,p=wallet?.profile,active=wallet?.program==='active';
+  const d=!writes||busy||closed||!wallet||!storageOK||!!pending,p=wallet?.profile,active=wallet?.program==='active';
   $('smashDraw').disabled=d||!active||!wallet?.eligible||wallet?.drawState!=='running'||wallet.balance<1;
   $('smashProfileSave').disabled=d||!active||!$('smashConsent').checked||!$('smashCardName').value.trim()||!$('smashSample').value;
   $('smashWithdraw').hidden=p?.consent!=='accepted';$('smashWithdraw').disabled=d||p?.consent!=='accepted';
@@ -30,7 +31,7 @@
  $('smashGachaCancel').addEventListener('click',dismiss);$('smashGachaConfirm').addEventListener('cancel',()=>{confirmAction=null;});
  $('smashGachaOk').addEventListener('click',()=>{const f=confirmAction;dismiss();if(f)return f();});
  const valid=w=>!!w&&/^[a-f0-9]{64}$/.test(w.viewerKey)&&Number.isSafeInteger(w.balance)&&Number.isSafeInteger(w.nextBonus)&&w.nextBonus>=1&&w.nextBonus<=5&&Number.isSafeInteger(w.catalogOwned)&&w.catalogOwned>=0&&w.catalogOwned<=36&&['active','inactive','retired'].includes(w.program)&&['running','paused'].includes(w.drawState)&&typeof w.eligible==='boolean'&&w.profile&&Number.isSafeInteger(w.profile.version)&&['unaccepted','accepted','withdrawn'].includes(w.profile.consent)&&typeof w.profile.name==='string'&&typeof w.profile.ownerEnabled==='boolean'&&Array.isArray(w.cards)&&w.cards.every(c=>rare.includes(c.rarity)&&typeof c.cardId==='string'&&typeof c.name==='string'&&Number.isSafeInteger(c.quantity)&&c.quantity>=0)&&Array.isArray(w.history)&&w.history.every(x=>Object.hasOwn(labels,x.kind)&&Number.isSafeInteger(x.delta)&&typeof x.at==='string');
- function card(c){const e=el('div');e.className='smash-collectible '+c.rarity+(c.quantity?'':' unowned');const m=/^S(\d{2})$/.exec(c.artKey||''),pic=el('span',c.quantity?(m?samples[Number(m[1])-1]||'🏸':'🏸'):'？');pic.className='smash-card-art';e.append(el('strong',c.rarity),pic,el('span',c.quantity?c.name:'未獲得'),el('span',c.quantity+'枚'));return e;}
+ function card(c){const e=el('div');e.className='smash-collectible '+c.rarity+(c.quantity?'':' unowned');const pic=c.quantity?window.SMD1MySmashArt?.image?.(c.artKey):null;const art=pic||el('span',c.quantity?'🏸':'？');art.className='smash-card-art';e.append(el('strong',c.rarity),art,el('span',c.quantity?c.name:'未獲得'),el('span',c.quantity+'枚'));return e;}
  function history(w,append=false){const box=$('smashTickets');if(!append)box.replaceChildren();for(const x of w.history){const line=el('div');line.className='smash-line';line.append(el('span',(window.SMDate?.dateTimeJst?.(x.at)||x.at.slice(0,10))+' '+labels[x.kind]),el('span',(x.delta>0?'+':'')+x.delta+'枚'));box.append(line);}$('smashTicketsMore').hidden=w.nextOffset===null;}
  function render(w){
   if(!valid(w))throw Error();wallet=w;section.hidden=false;
@@ -42,7 +43,7 @@
   for(const c of w.cards){$(['N','R'].includes(c.rarity)?'smashCatalog':'smashOwned').append(card(c));if(c.quantity>1){const label=el('label');label.className='smash-exchange-row';const input=el('input');input.type='number';input.min='0';input.max=String(Math.min(5,c.quantity-1));input.step='1';input.value='0';const item={cardId:c.cardId,quantity:0,input};selection.push(item);input.addEventListener('input',()=>{const n=Number(input.value);item.quantity=Number.isInteger(n)&&n>=0&&n<=Number(input.max)?n:0;controls();});label.append(el('span',c.name+'（'+c.quantity+'枚）'),input);$('smashExchangeCards').append(label);}}
   history(w);window.SMD1MySmashAdmin?.setup?.(w.viewerKey);if(!storageOK)status('error','端末の保存領域を利用できないため、変更操作を停止しました。');else if(pending)status('warning','前回の操作結果を確認してください。');controls();
  }
- async function fetchWallet(settle=false){let w=await call('wallet',{offset:0});if(closed)return false;if(!valid(w))throw Error();let warning=false;if(settle&&w.program==='active'){try{await call('settle',{viewerKey:w.viewerKey});w=await call('wallet',{offset:0});}catch{warning=true;}}if(!closed)render(w);return warning;}
+ async function fetchWallet(settle=false){let w=await call('wallet',{offset:0});if(closed)return false;if(!valid(w))throw Error();let warning=false;if(writes&&settle&&w.program==='active'){try{await call('settle',{viewerKey:w.viewerKey});w=await call('wallet',{offset:0});}catch{warning=true;}}if(!closed)render(w);return warning;}
  async function load(){if(busy||closed)return;busy=true;controls();status('processing','チケットとカードを読み込んでいます…');try{const warning=await fetchWallet(true);if(!closed&&storageOK&&!pending)status(warning?'warning':'neutral',warning?'実績付与を確認できませんでした。更新してください。':'');}catch{if(!closed){clean();wallet=null;storageOK=false;window.SMD1MySmashAdmin?.close?.();section.hidden=false;status('error','チケット情報を取得できませんでした。更新してください。');}}finally{busy=false;controls();}}
  async function completed(p,r){
   if(!r||r.operationId!==p.operationId)throw Error();
@@ -52,7 +53,7 @@
   if(p.kind==='draw'){const c=wallet.cards.find(x=>x.cardId===r.cardId);$('smashReveal').className='smash-reveal '+r.rarity;$('smashRevealText').textContent=r.rarity+' '+(c?.name||'カードを獲得しました');$('smashReveal').hidden=false;}
   status('success',p.kind==='profile'&&r.awarded===5?'保存しました。初回チケット5枚獲得！':'処理が完了しました。');
  }
- async function mutate(kind,body){if(busy||closed||!wallet||!storageOK||pending)return;busy=true;controls();status('processing','保存しています…');try{if(readPending())throw Error();const p={operationId:crypto.randomUUID(),kind};localStorage.setItem(key(),JSON.stringify(p));pending=readPending();if(!pending||pending.operationId!==p.operationId)throw Error();const r=await call(kind,{...body,viewerKey:wallet.viewerKey,operationId:p.operationId});await completed(p,r);}catch{if(!closed){try{pending=readPending();}catch{storageOK=false;}status('error',pending?'保存結果を確認してください。再実行は行わないでください。':'処理できませんでした。更新してください。');}}finally{busy=false;controls();}}
+ async function mutate(kind,body){if(!writes||busy||closed||!wallet||!storageOK||pending)return;busy=true;controls();status('processing','保存しています…');try{if(readPending())throw Error();const p={operationId:crypto.randomUUID(),kind};localStorage.setItem(key(),JSON.stringify(p));pending=readPending();if(!pending||pending.operationId!==p.operationId)throw Error();const r=await call(kind,{...body,viewerKey:wallet.viewerKey,operationId:p.operationId});await completed(p,r);}catch{if(!closed){try{pending=readPending();}catch{storageOK=false;}status('error',pending?'保存結果を確認してください。再実行は行わないでください。':'処理できませんでした。更新してください。');}}finally{busy=false;controls();}}
  async function resolve(cancel=false){if(busy||closed||!pending||!wallet)return;busy=true;controls();status('processing','保存結果を確認しています…');const p=pending;try{const v=await call(cancel?'cancel':'lookup',{viewerKey:wallet.viewerKey,operationId:p.operationId,...(cancel?{kind:p.kind}:{})});if(v?.found===true&&v.kind===p.kind)await completed(p,v.result);else if(v?.found===false&&!cancel){busy=false;controls();confirm('確定結果が見つかりません。未完了操作を取り消しますか？ 既に確定した操作は保持されます。',()=>resolve(true));}else throw Error();}catch{if(!closed)status('error','結果を確認できませんでした。再実行せず、再度確認してください。');}finally{busy=false;controls();}}
  for(let i=0;i<samples.length;i++){const option=el('option',samples[i]+' サンプル '+(i+1));option.value='S'+String(i+1).padStart(2,'0');$('smashSample').append(option);}
  $('smashConsent').addEventListener('change',()=>{if($('smashConsent').checked&&wallet?.profile.consent!=='accepted')$('smashOwnerOn').checked=true;controls();});

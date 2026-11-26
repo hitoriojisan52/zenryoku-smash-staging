@@ -4,6 +4,7 @@
 (function(){
  'use strict';
  if(document.body?.dataset?.smashAdmin!=='true'||document.body?.dataset?.smashStore!=='true')return;
+ const writes=document.body.dataset.smashWrite==='true';
  const $=id=>document.getElementById(id),section=$('smashAdmin'),status=(k,m)=>{const e=$('smashAdminStatus');e.className='stage-system-message stage-system-message--'+k;e.textContent=m;e.hidden=!m;};
  const call=(p,b)=>window.SMD1Transport.call('/api/my-smash/admin/'+p,b),el=(tag,s)=>{const e=document.createElement(tag);if(s!==undefined)e.textContent=String(s);return e;};
  const uuid=x=>typeof x==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(x);
@@ -14,7 +15,7 @@
  function clear(p){const j=journal();if(j?.operationId!==p.operationId||j.action!==p.action)throw Error();localStorage.removeItem(key());pending=null;}
  const member=()=>state?.members.find(x=>x.memberId===$('smashAdminMember').value);
  function controls(){
-  const m=member(),s=state?.state,disabled=busy||!state||!storageOK||!!pending||!viewer;
+  const m=member(),s=state?.state,disabled=!writes||busy||!state||!storageOK||!!pending||!viewer;
   $('smashAdminStart').disabled=disabled||s?.program!=='inactive';$('smashAdminRetire').disabled=disabled||s?.program!=='active';
   $('smashAdminPause').disabled=disabled||s?.program!=='active'||s?.drawState!=='running';$('smashAdminResume').disabled=disabled||s?.program!=='active'||s?.drawState!=='paused'||s?.poolReady!==1;
   $('smashAdminScopeSave').disabled=disabled||$('smashAdminScope').value==='limited'&&!choices.some(x=>x.checked);
@@ -31,11 +32,13 @@
  function dismiss(){confirmAction=null;if($('smashAdminConfirm').open)$('smashAdminConfirm').close();}
  function confirm(message,f){if(busy||!viewer||confirmAction)return;$('smashAdminConfirmText').textContent=message;confirmAction=f;$('smashAdminConfirm').showModal();}
  $('smashAdminCancel').addEventListener('click',dismiss);$('smashAdminConfirm').addEventListener('cancel',()=>{confirmAction=null;});$('smashAdminOk').addEventListener('click',()=>{const f=confirmAction;dismiss();if(f)return f();});
- function clean(){state=null;pending=null;storageOK=false;choices=[];for(const id of ['smashAdminMember','smashAdminAllowlist'])$(id).replaceChildren();for(const id of ['smashAdminState','smashAdminPools','smashAdminMemberInfo','smashAdminLR'])$(id).textContent='';for(const id of ['smashAdminAmount','smashAdminReason','smashAdminLRName'])$(id).value='';}
+ function clean(){state=null;pending=null;storageOK=false;choices=[];for(const id of ['smashAdminMember','smashAdminAllowlist','smashAdminCardPreview'])$(id).replaceChildren();for(const id of ['smashAdminState','smashAdminPools','smashAdminMemberInfo','smashAdminLR'])$(id).textContent='';for(const id of ['smashAdminAmount','smashAdminReason','smashAdminLRName'])$(id).value='';}
  function close(){serial++;viewer=null;dismiss();clean();section.hidden=true;busy=false;controls();}
  function render(v){
   if(!v?.state||!Number.isSafeInteger(v.state.version)||!['developer','limited','all'].includes(v.state.scope)||!['active','inactive','retired'].includes(v.state.program)||!['running','paused'].includes(v.state.drawState)||!Array.isArray(v.members)||v.members.some(x=>typeof x.memberId!=='string'||typeof x.name!=='string'||!Number.isSafeInteger(x.balance))||!v.pools)throw Error();
   const prev=$('smashAdminMember').value;state=v;section.hidden=false;try{pending=journal();storageOK=true;}catch{storageOK=false;pending=null;}
+  $('smashPreviewNote').hidden=writes;
+  const cards=$('smashAdminCardPreview');cards.replaceChildren();for(const c of v.cards||[]){const e=el('div');e.className='smash-collectible '+c.rarity;const pic=window.SMD1MySmashArt?.image?.(c.artKey)||el('span','🏸');pic.className='smash-card-art';e.append(el('strong',c.rarity),pic,el('span',c.name));cards.append(e);}
   const s=v.state,program={inactive:'未開始',active:'稼働中',retired:'完全廃止'};
   $('smashAdminState').textContent='プログラム：'+program[s.program]+' ／ ガチャ：'+(s.drawState==='running'?'稼働中':'停止中')+' ／ '+(s.poolReady===1?'抽選条件成立':'抽選条件未成立');
   $('smashAdminPools').textContent=['N','R','SR','UR','LR'].map(r=>r+' '+(v.pools[r]||0)+'種').join(' / ')+' ／ 正式管理者 '+s.formalAdmins+'人';
@@ -49,7 +52,7 @@
  async function fetchState(token){const v=await call('read',{viewerKey:viewer});if(token===serial&&viewer)render(v);}
  async function load(){if(busy||!viewer)return;busy=true;const token=serial;controls();status('processing','管理設定を読み込んでいます…');try{await fetchState(token);if(token===serial&&storageOK&&!pending)status('neutral','');}catch{if(token===serial){clean();section.hidden=false;status('error','管理設定を取得できませんでした。更新してください。');}}finally{if(token===serial){busy=false;controls();}}}
  async function completed(p,r,token){if(!r||r.operationId!==p.operationId||r.cancelled!==true&&(r.action!==p.action||!Number.isSafeInteger(r.version)))throw Error();if(token!==serial)return;clear(p);await fetchState(token);if(token===serial)status('success',r.cancelled?'未完了操作を取り消しました。':'管理設定を保存しました。');}
- async function mutate(action,body={}){if(busy||!viewer||!state||!storageOK||pending)return;busy=true;const token=serial;controls();status('processing','保存しています…');try{if(journal())throw Error();const p={operationId:crypto.randomUUID(),action};localStorage.setItem(key(),JSON.stringify(p));pending=journal();if(pending?.operationId!==p.operationId)throw Error();const r=await call('change',{...body,action,operationId:p.operationId,expectedVersion:state.state.version,viewerKey:viewer});await completed(p,r,token);}catch{if(token===serial){try{pending=journal();}catch{storageOK=false;}status('error','操作結果を確認してください。再実行は行わないでください。');}}finally{if(token===serial){busy=false;controls();}}}
+ async function mutate(action,body={}){if(!writes||busy||!viewer||!state||!storageOK||pending)return;busy=true;const token=serial;controls();status('processing','保存しています…');try{if(journal())throw Error();const p={operationId:crypto.randomUUID(),action};localStorage.setItem(key(),JSON.stringify(p));pending=journal();if(pending?.operationId!==p.operationId)throw Error();const r=await call('change',{...body,action,operationId:p.operationId,expectedVersion:state.state.version,viewerKey:viewer});await completed(p,r,token);}catch{if(token===serial){try{pending=journal();}catch{storageOK=false;}status('error','操作結果を確認してください。再実行は行わないでください。');}}finally{if(token===serial){busy=false;controls();}}}
  async function resolve(cancel=false){if(busy||!viewer||!pending)return;busy=true;const token=serial,p=pending;controls();try{const v=await call('lookup',{viewerKey:viewer,operationId:p.operationId,...(cancel?{cancel:true}:{})});if(token!==serial)return;if(v?.found===true)await completed(p,v.result,token);else if(v?.found===false&&!cancel){busy=false;confirm('確定結果が見つかりません。未完了操作を取り消しますか？',()=>resolve(true));}else throw Error();}catch{if(token===serial)status('error','結果を確認できませんでした。');}finally{if(token===serial){busy=false;controls();}}}
  function bind(id,action,msg,body=()=>({})){const e=$(id);e.addEventListener('click',()=>{if(!e.disabled){const b=body();confirm(typeof msg==='function'?msg(b):msg,()=>mutate(action,b));}});}
  bind('smashAdminStart','start','チケットプログラムを開始しますか？ 初回登録と活動実績の付与対象になります。ガチャは停止状態のままです。');
