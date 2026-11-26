@@ -81,7 +81,8 @@ module.exports=async function(){
  lostReply=true;const saved=await saveMySmashProfile(ic(upload));assert.equal(saved.version,6);assert.equal(saved.awarded,0);assert.deepEqual(await saveMySmashProfile(ic(upload)),saved);assert.equal(count(),5);
  const own=await readMySmashImage(ic({own:true}));assert.equal(own.image.width,3);assert.equal(own.image.height,2);
  assert.deepEqual(await readMySmashImage(ic({cardId:sr},otherSess)),own);
- assert.equal((await readMySmashImage(ic({cardId:sr}))).image,null);
+ const unowned=sql.prepare("SELECT c.card_id FROM app_smash_cards c WHERE c.owner_member_id='M-A' AND c.rarity IN ('SR','UR') AND NOT EXISTS(SELECT 1 FROM app_smash_inventory i WHERE i.member_id='M-A' AND i.card_id=c.card_id)").get().card_id;
+ assert.equal((await readMySmashImage(ic({cardId:unowned}))).image,null);
  assert.equal((await readMySmashImage(ic({own:true},otherSess))).image,null);
  assert.equal((await readMySmashWallet(ic({offset:0},otherSess))).cards.find(x=>x.cardId===sr).hasImage,true);
  assert.equal((await readMySmashWallet(ic({offset:0}))).profile.hasImage,true);
