@@ -938,13 +938,13 @@ const {DatabaseSync}=require('node:sqlite');
   assert.equal(data.ledger.canConfirm,expected);assert.equal(data.ledger.balance,rows[pos].balance_yen);assert.equal(data.ledger.rowId,rowId);return data;
  }
  await compactOverviewParity();
- sql.exec('SAVEPOINT compact_overview');
+ // The SQLite-backed D1 adapter opens its own transaction per batch.
  try{
   const add=sql.prepare("INSERT INTO ledger_rows(row_id,ledger_date,label,kind,status,version,income_yen,expense_yen,balance_yen) VALUES(?,?,'架空','other','open',1,0,0,1000)");
   add.run('O-COMPACT-LATER','2026-12-01');await compactOverviewParity();
   add.run('O-COMPACT-EARLIER','2026-11-30');assert.equal((await compactOverviewParity()).ledger.canConfirm,false);
   sql.exec("UPDATE ledger_rows SET status='confirmed' WHERE row_id='O-COMPACT-EARLIER'");await compactOverviewParity();
- }finally{sql.exec('ROLLBACK TO compact_overview; RELEASE compact_overview');}
+ }finally{sql.exec("DELETE FROM ledger_rows WHERE row_id IN ('O-COMPACT-EARLIER','O-COMPACT-LATER')");}
  console.log('Collection overview: compact selected ledger row and exact prior-row confirmation parity PASS (SQLite only)');
  sql.exec("CREATE TRIGGER test_payment_audit_fail BEFORE INSERT ON operation_audit WHEN NEW.operation='payment' BEGIN SELECT RAISE(ABORT,'TEST'); END");
  await assert.rejects(()=>setPayment({...day,body:pay}),e=>e.code==='result_unknown');
