@@ -680,12 +680,12 @@
        rod(scene.land,base,.0040+.0012*k,.0040+.0012*k,r==='LR'?rainbow[i%6]:k>=3?gold:col,boxes);
      }
    }
-   const strength=Math.max(impact,landing,charge*.40,readyAura*.22,flightBoost*(k>=2?.65:.15));if(strength<=0)return;const center=landing>0?scene.land:scene.hit?scene.target:scene.player.joints.chest,count=Math.round((24+k*k*6.2)*quality);
+   const introFade=scene.hit?1:auraMix(r,phase,t);const strength=Math.max(impact,landing,charge*.40,readyAura*.22*introFade,flightBoost*(k>=2?.65:.15));if(strength<=0)return;const center=landing>0?scene.land:scene.hit?scene.target:scene.player.joints.chest,count=Math.round((24+k*k*6.2)*quality);
    for(let i=0;i<count;i++){
     const theta=i*2.399963+anim/240,dy=Math.sin(i*1.37+anim/290)*.72+.35,axis=norm(V(Math.cos(theta),dy,Math.sin(theta))),rad=.10+(1-strength)*(.74+k*.28)+(i%7)*.060+.06*Math.sin(anim/120+i);
-    const p=add(center,mul(axis,rad)),q=add(p,mul(axis,(.05+k*.030)*(1+i%3*.40))),hue=r==='LR'?rainbow[i%6]:k>=3?gold:col;
-    rod(p,q,.0030+k*.0012,.0030+k*.0012,hue,boxes);
-    if(i%2===0)ell(q,.011+k*.0030,.011+k*.0030,.011+k*.0030,hue);
+    const p=add(center,mul(axis,rad)),q=add(p,mul(axis,(.05+k*.030)*(1+i%3*.40))),hue=hueAt(i);
+    rod(p,q,(.0030+k*.0012)*introFade,(.0030+k*.0012)*introFade,hue,boxes);
+    if(i%2===0){const size=(.011+k*.0030)*introFade;ell(q,size,size,size,hue); }
    }
   }
   function draw(mesh,data){if(!data.length)return;gl.bindVertexArray(mesh.vao);gl.bindBuffer(gl.ARRAY_BUFFER,mesh.instances);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(data),gl.DYNAMIC_DRAW);gl.drawArraysInstanced(gl.TRIANGLES,0,mesh.count,data.length/16);}
