@@ -51,7 +51,12 @@ module.exports=async function(){
  const peer=await readMySmashWallet(ctx({offset:0},otherSess));assert.notEqual(peer.viewerKey,wallet.viewerKey);assert.equal(peer.cards.find(x=>x.cardId===sr).name,'架空本人');assert.doesNotMatch(JSON.stringify(peer),/M-A|line_user_id/);
  await saveMySmashProfile(ctx({...profile,operationId:randomUUID(),expectedVersion:3,consent:'withdrawn',ownerEnabled:false}));
  const memorial=(await readMySmashWallet(ctx({offset:0},otherSess))).cards.find(x=>x.cardId===sr);assert.equal(memorial.name,'記念カード');assert.equal(memorial.artKey,null);
+ assert.equal(sql.prepare("SELECT state FROM app_smash_draw_control").get().state,'paused');
  await saveMySmashProfile(ctx({...profile,operationId:randomUUID(),expectedVersion:4}));assert.equal(count(),4);
+ assert.equal(sql.prepare("SELECT state FROM app_smash_draw_control").get().state,'paused');
+ // Explicit fixture-only restart after eligibility restoration. The real
+ // restart must pass the developer admin operation and pool gate.
+ sql.exec("UPDATE app_smash_draw_control SET state='running',reason='none'");
  sql.prepare("INSERT INTO app_smash_inventory VALUES('M-A','N-0',6) ON CONFLICT(member_id,card_id) DO UPDATE SET quantity=6").run();
  const exchange={operationId:randomUUID(),cards:[{cardId:'N-0',quantity:5}]};
  assert.equal((await exchangeMySmash(ctx(exchange))).balance,5);assert.equal(count(),5);

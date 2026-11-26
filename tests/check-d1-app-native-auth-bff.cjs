@@ -1417,7 +1417,20 @@ const {DatabaseSync}=require('node:sqlite');
   assert.equal((await lc('my-smash/activity',head,{...body,memberId:'M-other'},e)).status,400);
   const p=await worker(new Request(origin+'/d1-app/liff/my-smash.html',{headers:head}),e,{clock:()=>now,legacyAssets:{'my-smash.html':'<main>fictional shell</main>'}});assert.equal(p.status,200);assert.equal(p.headers.get('cache-control'),'no-store');
   assert.equal((await worker(new Request(origin+'/d1-app/liff/my-smash.html'),e,{clock:()=>now,legacyAssets:{'my-smash.html':'<main>fictional shell</main>'}})).status,303);
-  console.log('My Smash actual HTTP and HTML: developer LIFF, CSRF, OIDC/anonymous denial, own input, no-store PASS');
+  // Separate store schema + feature flag in the isolated SQLite fixture only.
+  sql.exec(fs.readFileSync(path.join(root,'d1-staging/app-native/my-smash-store-candidate.sql'),'utf8'));
+  const se={...e,APP_NATIVE_MY_SMASH_STORE_ENABLED:'true'};
+  const walletRes=await lc('my-smash/wallet',head,{offset:0},se);assert.equal(walletRes.status,200);
+  const wallet=(await walletRes.json()).data;assert.equal(wallet.program,'inactive');assert.match(wallet.viewerKey,/^[a-f0-9]{64}$/);
+  const adminRead=await lc('my-smash/admin/read',head,{viewerKey:wallet.viewerKey},se);assert.equal(adminRead.status,200);assert.equal((await adminRead.json()).data.state.program,'inactive');
+  assert.equal((await lc('my-smash/admin/read',head,{viewerKey:'f'.repeat(64)},se)).status,403);
+  assert.equal((await lc('my-smash/admin/read',{...head,'x-csrf-token':'wrong'},{viewerKey:wallet.viewerKey},se)).status,403);
+  assert.equal((await lc('my-smash/admin/read',headers(oidcDev,oidcInfo.csrfToken),{viewerKey:wallet.viewerKey},se)).status,403);
+  const draft={operationId:require('node:crypto').randomUUID(),viewerKey:wallet.viewerKey,expectedVersion:0,consent:'accepted',ownerEnabled:true,displayName:'架空',sampleId:'S01'};
+  assert.equal((await lc('my-smash/profile',head,draft,se)).status,403);
+  assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM app_smash_profiles').get().n,0);
+  const enabledPage=await worker(new Request(origin+'/d1-app/liff/my-smash.html',{headers:head}),se,{clock:()=>now,legacyAssets:{'my-smash.html':'<body data-smash-store="false">fictional</body>'}});assert.equal(enabledPage.status,200);assert.match(await enabledPage.text(),/data-smash-store="true"/);
+  console.log('My Smash actual HTTP and HTML: developer LIFF, CSRF, OIDC/anonymous denial, own input, store flag, viewer fence, inactive program, no-store PASS');
  }
  assert.equal(sql.prepare('SELECT phrase_hash FROM app_developer_accounts').get().phrase_hash,await developerPhraseHash(devEnv.APP_NATIVE_AUDIT_HMAC_KEY,phrase));
  let n=0,reply='';
