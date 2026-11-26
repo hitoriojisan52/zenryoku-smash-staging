@@ -87,12 +87,12 @@ export async function readTournaments({db,verifiedLineSubject:sub,body:b}={}){
  exact(b,['year']);
  if(b.year!==null&&(!Number.isSafeInteger(b.year)||b.year<2000||b.year>9999))fail('invalid_input');
  const actor=await admin(db,sub),year=b.year===null?null:String(b.year);
- const [,events,assignments,available]=await batch(db,[authority(db,sub,actor),
+ const [,events,assignments,available,yearRows]=await batch(db,[authority(db,sub,actor),
   q(db,"SELECT event_id,event_date,name,memo,version FROM app_tournament_events WHERE deleted=0 AND (? IS NULL OR substr(event_date,1,4)=?) ORDER BY event_date DESC,event_id LIMIT 1001",year,year),
   q(db,"SELECT a.event_id,a.member_id,COALESCE(m.display_name,(SELECT h.display_name FROM withdrawal_history h WHERE h.member_id=a.member_id AND h.state='completed' ORDER BY h.withdrawn_at_raw DESC,h.operation_id DESC LIMIT 1),'退会済み') AS name,CASE WHEN m.active=1 THEN 1 ELSE 0 END AS active FROM app_tournament_assignments a JOIN app_tournament_events e ON e.event_id=a.event_id LEFT JOIN members m ON m.member_id=a.member_id WHERE e.deleted=0 AND (? IS NULL OR substr(e.event_date,1,4)=?) ORDER BY a.event_id,a.member_id LIMIT 10001",year,year),
-  q(db,"SELECT member_id,display_name FROM members WHERE active=1 ORDER BY name_kana,member_id LIMIT 1001")]);
- if(events.length>1000||assignments.length>10000||available.length>1000)fail('unavailable');
+  q(db,"SELECT member_id,display_name FROM members WHERE active=1 ORDER BY name_kana,member_id LIMIT 1001"),q(db,"SELECT DISTINCT substr(event_date,1,4) AS year FROM app_tournament_events WHERE deleted=0 ORDER BY year DESC LIMIT 201")]);
+ if(events.length>1000||assignments.length>10000||available.length>1000||yearRows.length>200)fail('unavailable');
  const byEvent=new Map(),counts=new Map();
  for(const a of assignments){if(!byEvent.has(a.event_id))byEvent.set(a.event_id,[]);byEvent.get(a.event_id).push({memberId:a.member_id,name:a.name,active:a.active===1});const c=counts.get(a.member_id)??{memberId:a.member_id,name:a.name,active:a.active===1,count:0};c.count++;counts.set(a.member_id,c);}
- return {events:events.map(e=>({eventId:e.event_id,date:e.event_date,name:e.name,memo:e.memo,version:e.version,members:byEvent.get(e.event_id)??[]})),members:[...counts.values()].sort((a,b)=>b.count-a.count||a.memberId.localeCompare(b.memberId)),available:available.map(m=>({memberId:m.member_id,name:m.display_name}))};
+ return {years:yearRows.map(x=>Number(x.year)),events:events.map(e=>({eventId:e.event_id,date:e.event_date,name:e.name,memo:e.memo,version:e.version,members:byEvent.get(e.event_id)??[]})),members:[...counts.values()].sort((a,b)=>b.count-a.count||a.memberId.localeCompare(b.memberId)),available:available.map(m=>({memberId:m.member_id,name:m.display_name}))};
 }
