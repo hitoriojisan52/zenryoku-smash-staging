@@ -11,7 +11,13 @@
   <button id="smashDraw" type="button" class="btn-blue" disabled>ガチャを引く（1枚）</button>
   <button id="smashGachaRefresh" type="button" class="btn-outline">🔄 更新</button>
   <button id="smashResolve" type="button" class="btn-outline" hidden>保存結果を確認</button>
-  <div id="smashReveal" class="smash-reveal" aria-live="polite" hidden><strong id="smashRevealText"></strong><button id="smashSkip" type="button" class="btn-outline">閉じる</button></div>
+  <label class="smash-note"><input id="smashSound" type="checkbox"> 演出音を鳴らす（初期OFF）</label>
+  <div id="smashReveal" class="smash-reveal" aria-live="polite" hidden>
+   <div id="smashRevealIntro" class="smash-reveal-intro" aria-hidden="true" hidden><span class="smash-reveal-court"></span><span class="smash-reveal-shuttle">🏸</span><strong>全力スマッシュ！</strong></div>
+   <div id="smashRevealResult" class="smash-reveal-result" hidden><strong id="smashRevealLogo" class="smash-reveal-logo" hidden>全力☆スマッシュ</strong><span id="smashRevealRarity"></span><div id="smashRevealArt"></div><strong id="smashRevealText"></strong></div>
+   <p id="smashRevealPreviewNote" class="smash-note" hidden>演出確認用です。チケット・カードは変更されません。</p><button id="smashSkip" type="button" class="btn-outline">スキップ</button>
+  </div>
+  <details id="smashRevealDemo" hidden><summary>ガチャ演出の確認（開発者専用）</summary><label for="smashRevealDemoRarity">レア度</label><select id="smashRevealDemoRarity" class="dialog-select"><option>N</option><option>R</option><option>SR</option><option>UR</option><option>LR</option></select><button id="smashRevealDemoPlay" type="button" class="btn-outline">演出を確認</button></details>
   <details id="smashProfileDetails"><summary>マイカード設定</summary>
    <p class="smash-note">自身のカード掲載を了承し排出ONにすると、ガチャ・新規チケット獲得が可能になります。初回登録で5枚（1回限り）。OFF・了承撤回時も所持品は保持されます。OFF期間の活動は遡及付与されません。掲載名とイラストはカードを獲得した他の会員に表示されます。</p>
    <label><input id="smashConsent" type="checkbox"> カード掲載を了承する</label>
@@ -55,4 +61,4 @@
  <dialog id="smashAdminConfirm" data-popup-kind="confirm" aria-labelledby="smashAdminConfirmTitle"><h2 id="smashAdminConfirmTitle">管理操作の確認</h2><p id="smashAdminConfirmText"></p><div class="modal-actions"><button id="smashAdminCancel" type="button" class="btn-outline">キャンセル</button><button id="smashAdminOk" type="button" class="btn-blue">実行する</button></div></dialog>
  <dialog id="smashGachaConfirm" data-popup-kind="confirm" aria-labelledby="smashGachaConfirmTitle"><h2 id="smashGachaConfirmTitle">確認</h2><p id="smashGachaConfirmText"></p><div class="modal-actions"><button id="smashGachaCancel" type="button" class="btn-outline">キャンセル</button><button id="smashGachaOk" type="button" class="btn-blue">実行する</button></div></dialog>
 </main>
-<script src="date-format.js"></script><script src="d1-live-transport.js"></script><script src="d1-my-smash-art.js" defer></script><script src="d1-my-smash-admin-inventory.js" defer></script><script src="d1-my-smash-admin.js" defer></script><script src="d1-my-smash-image.js" defer></script><script src="d1-my-smash-image-ui.js" defer></script><script src="d1-my-smash-gacha.js" defer></script></body></html>
+<script src="date-format.js"></script><script src="d1-live-transport.js"></script><script src="d1-my-smash-art.js" defer></script><script src="d1-my-smash-admin-inventory.js" defer></script><script src="d1-my-smash-admin.js" defer></script><script src="d1-my-smash-image.js" defer></script><script src="d1-my-smash-image-ui.js" defer></script><script src="d1-my-smash-reveal.js" defer></script><script src="d1-my-smash-gacha.js" defer></script></body></html>

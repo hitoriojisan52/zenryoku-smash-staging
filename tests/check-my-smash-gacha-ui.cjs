@@ -24,5 +24,6 @@ module.exports=async function(assets){
  assert.equal($('smashDraw').disabled,false);await fire('smashClose');assert.equal($('smashGacha').hidden,true);assert.equal($('smashCatalog').children.length,0);assert.equal(destination,'/d1-app/liff/my-smash.html');
  await require('./check-my-smash-image-ui.cjs')(assets);
  await require('./check-my-smash-marks-ui.cjs')(assets);
+ await require('./check-my-smash-reveal-ui.cjs')(assets);
  console.log('My Smash candidate gacha UI: feature flag, explicit consent/save, no repeat on lost reply, durable lookup, close clears personal data PASS');
 };
