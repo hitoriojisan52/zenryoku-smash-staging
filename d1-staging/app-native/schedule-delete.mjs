@@ -7,6 +7,7 @@
 import {ScheduleWriteError,appNativeCurrentAdmin as requireAdmin,
  appNativeHashRequest as hmac,appNativeLookupOperation as lookupAudit} from './schedule-add.mjs';
 import {verifyReceiptCustody,receiptCustodySql} from './receipt.mjs';
+import {practiceRewardEventStatements} from './my-smash-rewards.mjs';
 const deny=c=>{throw new ScheduleWriteError(c);};
 const validId=v=>typeof v==='string'&&/^PR-[A-Za-z0-9_-]{8,96}$/.test(v);
 const validOp=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{12,80}$/.test(v);
@@ -176,7 +177,7 @@ export async function lookupAppNativeScheduleDelete({db,verifiedLineSubject,body
  const v=await witness(db,b,actor,await lookupAudit(db,b.operationId));
  return {ok:true,data:v?{status:'committed',result:v.response}:{status:'unknown'}};
 }
-export async function deleteAppNativeSchedule({db,verifiedLineSubject,body,auditHmacKey,store,now=new Date()}={}){
+export async function deleteAppNativeSchedule({db,verifiedLineSubject,body,auditHmacKey,store,now=new Date(),mySmashMutationsEnabled=false}={}){
  const b=input(body,'execute'),actor=await requireAdmin(db,verifiedLineSubject);
  const requestHash=await hmac(auditHmacKey,['schedule.delete',verifiedLineSubject,b.practiceId,b.expectedVersion,b.previewToken]);
  const a=await lookupAudit(db,b.operationId);
@@ -206,6 +207,7 @@ export async function deleteAppNativeSchedule({db,verifiedLineSubject,body,audit
  }
  write("DELETE FROM practices WHERE practice_id=? AND version=?",[b.practiceId,b.expectedVersion],1);
  write("INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,'schedule.delete',?,?,?,?)",[b.operationId,actor,now.toISOString(),b.practiceId,record],1);
+ if(mySmashMutationsEnabled)work.push(...practiceRewardEventStatements(db,{practiceId:b.practiceId,at:now.toISOString(),operationId:b.operationId,mode:'delete'}));
  let result;try{result=await db.batch(work);}catch{deny('result_unknown');}
  if(!Array.isArray(result)||result.length!==work.length||result.some(x=>x?.success!==true))deny('result_unknown');
  return {ok:true,data:response};
