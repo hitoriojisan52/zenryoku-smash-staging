@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),{DatabaseSync}=require('node:sqlite'),{randomUUID}=require('node:crypto');
 module.exports=async function(){
- const {readMySmashAdmin,changeMySmashAdmin,lookupMySmashAdmin}=await import('../d1-staging/app-native/my-smash-admin.mjs');
+ const {readMySmashAdmin,readMySmashAdminInventory,changeMySmashAdmin,lookupMySmashAdmin}=await import('../d1-staging/app-native/my-smash-admin.mjs');
  const {saveMySmashProfile}=await import('../d1-staging/app-native/my-smash-store.mjs');
  const sql=new DatabaseSync(':memory:');sql.exec('PRAGMA foreign_keys=ON');
  try{
@@ -18,6 +18,8 @@ module.exports=async function(){
  await assert.rejects(readMySmashAdmin(ctx({},other)),/forbidden/);
  await assert.rejects(changeMySmashAdmin(ctx({operationId:randomUUID(),expectedVersion:1,action:'start'},other)),/forbidden/);
  assert.equal((await read()).state.program,'inactive');
+ const audit=(mode,target='',offset=0,session=undefined)=>readMySmashAdminInventory(ctx({mode,target,offset},session));
+ assert.equal((await audit('member')).rows.length,0);await assert.rejects(audit('member','',0,other),/forbidden/);
  const add=sql.prepare('INSERT INTO app_smash_cards VALUES(?,?,NULL,1)'),content=sql.prepare('INSERT INTO app_smash_card_content VALUES(?,?,?)');
  for(const [r,n] of [['N',24],['R',12]])for(let i=0;i<n;i++){const id=r+'-'+i;add.run(id,r);content.run(id,'架空'+id,'art-'+id);}
  await change('lr',{name:'全力代表ハラ',artKey:'LR-ART-INITIAL'});
@@ -29,6 +31,11 @@ module.exports=async function(){
  assert.equal((await read()).state.poolReady,1);await change('resume');assert.equal((await read()).state.drawState,'running');
  lost=true;const grant=await change('grant',{memberId:'M-A',amount:3,reason:'架空テスト'});
  assert.equal((await read()).members.find(x=>x.memberId==='M-A').balance,8);
+ const history=await audit('history','M-A');assert.equal(history.rows.find(x=>x.kind==='manual').reason,'架空テスト');assert.equal(history.rows.find(x=>x.kind==='manual').delta,3);assert.equal(history.rows.find(x=>x.kind==='manual').actor,'架空開発者');
+ sql.exec("INSERT INTO app_smash_inventory VALUES('M-A','N-0',3),('M-B','N-0',1),('M-B','R-0',2)");
+ const inv=await audit('member','M-A');assert.equal(inv.rows.length,1);assert.equal(inv.rows[0].quantity,3);assert.equal(inv.rows[0].memberName,'架空開発者');assert.equal((await audit('card','N-0')).rows.length,2);assert.equal((await audit('member','M-B')).rows.length,2);assert.equal((await audit('card','R-0')).rows[0].quantity,2);
+ assert.equal((await audit('card','',50)).choices,null);assert.doesNotMatch(JSON.stringify(inv),/line_user_id|U[a-f0-9]{32}/);
+ await assert.rejects(audit('bad'),/invalid_input/);await assert.rejects(audit('member','',10001),/invalid_input/);
  assert.equal((await lookupMySmashAdmin(ctx({operationId:grant.operationId}))).found,true);
  const cancel={operationId:randomUUID(),expectedVersion:ver,action:'pause'};
  assert.equal((await lookupMySmashAdmin(ctx({operationId:cancel.operationId,cancel:true}))).result.cancelled,true);

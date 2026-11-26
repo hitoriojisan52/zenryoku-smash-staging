@@ -12,7 +12,7 @@ import {readMySmashImage} from './my-smash-image-read.mjs';
 import {changeMySmashMark} from './my-smash-marks.mjs';
 import {saveMySmashProfile,drawMySmash,exchangeMySmash,lookupMySmashOperation,cancelMySmashOperation} from './my-smash-store.mjs';
 import {settleMySmashRewards} from './my-smash-rewards.mjs';
-import {readMySmashAdmin,changeMySmashAdmin,lookupMySmashAdmin} from './my-smash-admin.mjs';
+import {readMySmashAdmin,readMySmashAdminInventory,changeMySmashAdmin,lookupMySmashAdmin} from './my-smash-admin.mjs';
 import {readCollection,setPayment,setCategory,setAdjustment,setExpense,readCash,saveCash,lookupCollection} from './collection.mjs';
 /**
  * App-native same-origin LINE login and schedule BFF. Candidate, NOT deployed.
@@ -330,9 +330,9 @@ const receiptRoutes=new Map([[P+'receipt/upload',uploadReceipt],[P+'receipt/get'
 const ledgerRoutes=new Map([[P+'ledger',readLedger],[P+'ledger/change',changeLedger],[P+'ledger/lookup',lookupLedger]]);
 const mySmashEnabled=(env,c)=>env.APP_NATIVE_MY_SMASH_ENABLED==='true'&&c.membersEnabled===true&&c.participationEnabled===true&&c.matchEnabled===true&&c.developerEnabled===true;
 const mySmashRoutes=new Map([[P+'my-smash/activity',mySmashRead('activity')],[P+'my-smash/matches',mySmashRead('matches')]]);
-const mySmashStoreRoutes=new Map(Object.entries({wallet:readMySmashWallet,'image/read':readMySmashImage,mark:changeMySmashMark,profile:saveMySmashProfile,draw:drawMySmash,exchange:exchangeMySmash,lookup:lookupMySmashOperation,cancel:cancelMySmashOperation,settle:settleMySmashRewards,'admin/read':readMySmashAdmin,'admin/change':changeMySmashAdmin,'admin/lookup':lookupMySmashAdmin}).map(([p,f])=>[P+'my-smash/'+p,async args=>{if(p!=='wallet'){const {viewerKey,...body}=args.body;if(typeof viewerKey!=='string'||viewerKey!==await mySmashViewerKey(args.auditHmacKey,args.session.memberBinding))deny(403,'forbidden');args={...args,body};}return {ok:true,data:await f(args)};}]));
+const mySmashStoreRoutes=new Map(Object.entries({wallet:readMySmashWallet,'image/read':readMySmashImage,mark:changeMySmashMark,profile:saveMySmashProfile,draw:drawMySmash,exchange:exchangeMySmash,lookup:lookupMySmashOperation,cancel:cancelMySmashOperation,settle:settleMySmashRewards,'admin/read':readMySmashAdmin,'admin/inventory':readMySmashAdminInventory,'admin/change':changeMySmashAdmin,'admin/lookup':lookupMySmashAdmin}).map(([p,f])=>[P+'my-smash/'+p,async args=>{if(p!=='wallet'){const {viewerKey,...body}=args.body;if(typeof viewerKey!=='string'||viewerKey!==await mySmashViewerKey(args.auditHmacKey,args.session.memberBinding))deny(403,'forbidden');args={...args,body};}return {ok:true,data:await f(args)};}]));
 const mySmashWrites=new Set(['profile','draw','exchange','cancel','settle','admin/change','admin/lookup','mark'].map(p=>P+'my-smash/'+p));
-const mySmashAdminPaths=new Set(['admin/read','admin/change','admin/lookup'].map(p=>P+'my-smash/'+p));
+const mySmashAdminPaths=new Set(['admin/read','admin/inventory','admin/change','admin/lookup'].map(p=>P+'my-smash/'+p));
 const tournamentEnabled=(env,c)=>env.APP_NATIVE_TOURNAMENT_ENABLED==='true'&&c.membersEnabled===true&&c.participationEnabled===true;
 const tournamentRoutes=new Map([[P+'tournament/list',readTournaments],[P+'tournament/change',changeTournament],[P+'tournament/lookup',lookupTournament]].map(([p,f])=>[p,async args=>({ok:true,data:await f(args)})]));
 const collectionRoutes=new Map([[P+'overview',readCollection],[P+'payment',setPayment],[P+'category',setCategory],[P+'adjustment',setAdjustment],[P+'expense',setExpense],[P+'cash/get',readCash],[P+'cash/save',saveCash],[P+'collection/lookup',lookupCollection]]);
