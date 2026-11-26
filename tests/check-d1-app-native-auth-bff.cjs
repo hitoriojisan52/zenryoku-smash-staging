@@ -8,6 +8,7 @@ const {DatabaseSync}=require('node:sqlite');
  await require('./check-my-smash-activity.cjs')();
  await require('./check-my-smash-matches.cjs')();
  await require('./check-my-smash-read.cjs')();
+ await require('./check-my-smash-titles.cjs')();
  await require('./check-my-smash-gacha-policy.cjs')();
  await require('./check-my-smash-store.cjs')();
  await require('./check-my-smash-rewards.cjs')();
