@@ -1063,6 +1063,8 @@ async function main(){
    if(activating&&(!receiptUrl||oldBot||!c.messaging))stop('MESSAGING_ACTIVATION_SCOPE');
    const messagingProof=activating?await messaging.preflight(c):null;
    const richTall=mode==='upgrade-participant-tall',priorTall=tallFromSurface(c,surface,liffId);let tallId=priorTall;
+   const richV6=process.env.ZS_APP_STAGE_RICH_MENU_V6==='20261126-v6-approved';
+   if(richV6&&(mode!=='update-schedule'||process.env.GITHUB_EVENT_NAME!=='push'||!priorTall||!oldBot||!notificationState||!tournamentState||!masterState||!pinState||!longState||!complete||!memberState||!guestState||!receiptUrl||surface.cron.length!==1||surface.cron[0]!==CRON||liffId!=='2012771887-50YzlwL5'||c.messaging?.channel!=='2012782629'))stop('RICH_MENU_V6_SCOPE');
    if(richTall&&(priorTall||!masterState||!longState||surface.cron.length!==1||surface.cron[0]!==CRON))stop('TALL_ACTIVATION_SCOPE');
    const richV4=mode==='upgrade-rich-menu-v4',richV3=mode==='upgrade-rich-menu-v3',richUpgrading=mode==='upgrade-rich-menu',richActivating=mode==='enable-rich-menu'||richUpgrading||richV3||richV4||richTall;
    if(richActivating&&(!oldBot||!receiptUrl||!complete||!memberState||!guestState||liffId!=='2012771887-50YzlwL5'||c.messaging?.channel!=='2012782629'))stop('RICH_MENU_ACTIVATION_SCOPE');
@@ -1089,7 +1091,7 @@ async function main(){
    // Provision all complete menus before installing the new auto-sync worker.
    // This prevents a concurrent signed event from linking a partly uploaded menu.
     const {effectiveDutySql}=await import('../d1-staging/app-native/effective-role.mjs');
-    const readMenuRows=()=>query(c,conf,"SELECT m.line_user_id AS sub, CASE WHEN m.is_admin=1 "+((richV3||richV4||richTall)?"THEN 'admin' WHEN":"OR") +" "+effectiveDutySql(pinState)+" THEN 'manager' ELSE 'member' END AS role FROM members m WHERE m.active=1 ORDER BY m.member_id");
+    const readMenuRows=()=>query(c,conf,"SELECT m.line_user_id AS sub, CASE WHEN m.is_admin=1 "+((richV3||richV4||richTall||richV6)?"THEN 'admin' WHEN":"OR") +" "+effectiveDutySql(pinState)+" THEN 'manager' ELSE 'member' END AS role FROM members m WHERE m.active=1 ORDER BY m.member_id");
     let preparedMenus=null;
     if(richProof&&richV3){
      const current=await messaging.preflight(c,oldBot);
@@ -1240,6 +1242,9 @@ async function main(){
      const generated=require('./app-native-legacy-assets.cjs').legacyAssets(ROOT),source=generated['match.js'],hash=require('node:crypto').createHash('sha256').update(source).digest('hex');
      const [view,entry,script]=await Promise.all(['/d1-app/liff/match-view.html','/d1-app/liff/?entry=match','/d1-app/liff/match.js?v='+hash].map(path=>fetch(c.origin+path,{method:'GET',cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(10000)})));
      if(view.status!==303||view.headers.get('location')!=='/d1-app/liff/?entry=match'||entry.status!==200||!(await entry.text()).includes('"match":"/d1-app/liff/match-view.html"')||script.status!==200||await script.text()!==source)stop('MATCH_VIEW_PUBLIC_WITNESS_FAILED');
+     const [managePage,manageEntry]=await Promise.all(['/d1-app/liff/match.html','/d1-app/liff/?entry=matchManage'].map(p=>fetch(c.origin+p,{method:'GET',cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(10000)})));
+     if(managePage.status!==303||managePage.headers.get('location')!=='/d1-app/liff/?entry=matchManage'||manageEntry.status!==200||!(await manageEntry.text()).includes('"matchManage":"/d1-app/liff/match.html"'))stop('MATCH_MANAGE_PUBLIC_WITNESS_FAILED');
+     console.log('ZS_APP_STAGE_MATCH_MANAGE_READY: direct authenticated management entry');
      console.log('ZS_APP_STAGE_MATCH_VIEW_READY: read-only entry redirect and exact generated match script verified');
     }
     // The standalone route may be served while its transport silently
@@ -1267,6 +1272,7 @@ async function main(){
       const generated=require('./app-native-legacy-assets.cjs').legacyAssets(ROOT);
       if(page.status!==200||page.headers.get('cache-control')!=='no-store'||await page.text()!==generated['participants-tall.html'].replace('data-liff-id=""','data-liff-id="'+tallId+'"')||js.status!==200||await js.text()!==generated['d1-participant-tall.js']||denied.status!==401)stop('TALL_PUBLIC_WITNESS_FAILED');
       console.log('ZS_APP_STAGE_TALL_PUBLIC_READY: fixed shell, exact script, no anonymous roster');
+      if(richV6){const current=await messaging.preflight(c,oldBot);const prepared=await richMenu.prepareV6(c,current,liffId,tallId,readMenuRows());const result=await richMenu.linkV6(current,prepared,readMenuRows);console.log('ZS_APP_STAGE_RICH_MENU_V6_READY: '+JSON.stringify(result));}
       if(richTall){const current=await messaging.preflight(c,oldBot);const prepared=await richMenu.prepareV5(c,current,liffId,tallId,readMenuRows());const result=await richMenu.linkV5(current,prepared,readMenuRows);console.log('ZS_APP_STAGE_RICH_MENU_V5_READY: '+JSON.stringify(result));}
      }
      if(richV4){const current=await messaging.preflight(c,oldBot);const prepared=await richMenu.prepareV4(c,current,liffId,readMenuRows());const result=await richMenu.linkV4(current,prepared,readMenuRows);console.log('ZS_APP_STAGE_RICH_MENU_V4_READY: '+JSON.stringify(result));}
