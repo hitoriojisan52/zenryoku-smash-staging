@@ -64,6 +64,7 @@ module.exports=async function(){
  data=await readTournaments(ctx({year:null}));assert.equal(data.events.length,1);
  assert.equal(data.members.find(m=>m.memberId==='M-A').count,1);
  assert.equal(sql.prepare("SELECT balance_yen FROM ledger_rows WHERE row_id='OPENING-SYN'").get().balance_yen,1000);
+ const witness=require('../scripts/app-native-business-stage.cjs').tournamentWitnessSql();assert.equal(sql.prepare(witness).get().bad,0);sql.exec("UPDATE app_tournament_events SET version=version+1 WHERE event_id='TE-SYN-00000000'");assert.equal(sql.prepare(witness).get().bad,1);
  console.log('My Smash tournament: independent management, eligibility history, signed correction, duplicate/replay/role fences and withdrawal PASS (SQLite only)');
  }finally{sql.close();}
 };

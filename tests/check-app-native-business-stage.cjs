@@ -541,6 +541,11 @@ const d=require('../scripts/app-native-business-stage.cjs');
  const pinSurface={settings:pinSettings,secrets:pinSettings.bindings.filter(x=>x.type==='secret_text'),cron:[d.CRON]};assert.equal(d.pinFromSurface(pinSurface),true);const masterSettings={bindings:pinSettings.bindings.concat(d.masterBindings())},masterSurface={...pinSurface,settings:masterSettings};assert.equal(d.masterFromSurface(masterSurface),true);d.assertBindings(pinConfig,masterSurface,approval,wanted.liffId,true,true,true,pinUrl,true,true,true,true);
  const noticeSurface={...masterSurface,settings:{bindings:masterSettings.bindings.concat(d.notificationBindings())}};
  assert.equal(d.notificationFromSurface(noticeSurface),true);
+ const tourSurface={...noticeSurface,settings:{bindings:noticeSurface.settings.bindings.concat(d.tournamentBindings())}};
+ assert.equal(d.tournamentFromSurface(tourSurface),true);assert.equal(d.tournamentFromSurface(noticeSurface),false);
+ assert.throws(()=>d.tournamentFromSurface({...masterSurface,settings:{bindings:masterSurface.settings.bindings.concat(d.tournamentBindings())}}),/TOURNAMENT_SURFACE_INVALID/);
+ assert.equal(d.expectedSchema(true,true,true,true,true,true,true,true,true,true).tables.length,d.expectedSchema(true,true,true,true,true,true,true,true,true).tables.length+6);
+ assert.throws(()=>d.expectedSchema(true,true,true,true,true,true,true,true,false,true),/TOURNAMENT_SCHEMA_SCOPE/);
  // Fictional dedicated-stage identity; all existing bindings, including Cron, must be supplied.
  assert.throws(()=>d.assertBindings(pinConfig,{...noticeSurface,cron:undefined},approval,wanted.liffId,true,true,true,pinUrl,true,true,true,true),/SCHEDULE_SURFACE_INVALID/);
  assert.throws(()=>d.assertBindings(pinConfig,noticeSurface,approval,wanted.liffId,true,true,true,pinUrl,true,true,true,true),/NOTIFICATION_BINDINGS_SCOPE/);

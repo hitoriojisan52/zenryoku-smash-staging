@@ -22,7 +22,7 @@
   $('d1TournamentAdd').hidden=mode!=='event';$('d1TournamentAdd').disabled=busy||mode!=='event';
   if(mode==='member'){for(const m of data.members){const row=el('article','','native-tournament-card');row.append(el('strong',m.name+(m.active?'':'（退会済み）')),el('p',m.count+'回'));list.append(row);}}
   else for(const e of data.events){const row=el('article','','native-tournament-card');row.append(el('p',w.SMDate?.date?.(e.date)||e.date),el('strong',e.name),el('p','大会当番担当：'+e.members.length+'名'),el('p',e.members.map(x=>x.name+(x.active?'':'（退会済み）')).join('・')));if(e.memo)row.append(el('p',e.memo));
-   const actions=el('div','','modal-actions');actions.append(btn('削除','btn-red',()=>ask({action:'delete',eventId:e.eventId,expectedVersion:e.version},'大会「'+e.name+'」を削除し、付与済みチケットも訂正しますか？')),btn('修正','btn-blue',()=>edit(e)));row.append(actions);list.append(row);}
+   const actions=el('div','','modal-actions');actions.append(btn('削除','btn-danger',()=>ask({action:'delete',eventId:e.eventId,expectedVersion:e.version},'大会「'+e.name+'」を削除し、付与済みチケットも訂正しますか？')),btn('修正','btn-blue',()=>edit(e)));row.append(actions);list.append(row);}
   if(!list.childNodes.length)list.append(el('p','対象の実績はありません。'));
  }
  async function reconcile(){
@@ -64,7 +64,7 @@
   if(!allowed||busy)return;
   try{if(pending())return;}catch{return;}
   command=b;confirmBox.hidden=false;list.hidden=true;form.hidden=true;$('d1TournamentConfirmText').textContent=message;
-  $('d1TournamentConfirmOk').className=b.action==='delete'?'btn-red':'btn-blue';$('d1TournamentConfirmOk').textContent=b.action==='delete'?'削除':'保存';
+  $('d1TournamentConfirmOk').className=b.action==='delete'?'btn-danger':'btn-blue';$('d1TournamentConfirmOk').textContent=b.action==='delete'?'削除':'保存';
  }
  async function commit(body,p=null){
   if(!allowed||busy)return;
@@ -85,6 +85,7 @@
  $('d1TournamentEvents').addEventListener('click',()=>{if(!busy){mode='event';resetForm();render();}});$('d1TournamentMembers').addEventListener('click',()=>{if(!busy){mode='member';resetForm();render();}});
  $('d1TournamentAdd').addEventListener('click',()=>edit());open.addEventListener('click',()=>{if(!allowed||dialog.open)return;mode='event';data=null;years(String(currentYear()));dialog.showModal();void load();});
  $('d1TournamentClose').addEventListener('click',()=>{if(!busy||form.hidden&&confirmBox.hidden)dialog.close();});
+ dialog.addEventListener('cancel',e=>{if(busy&&!confirmBox.hidden)e.preventDefault();});
  dialog.addEventListener('close',()=>{epoch++;busy=false;data=null;resetForm();list.replaceChildren();status('neutral','');});
  w.SMD1TournamentUI=Object.freeze({setup(a){actor=a;allowed=a?.role==='admin'&&a?.tournamentAvailable===true;open.hidden=open.disabled=!allowed;if(!allowed&&dialog.open)dialog.close();}});
 })(window);
