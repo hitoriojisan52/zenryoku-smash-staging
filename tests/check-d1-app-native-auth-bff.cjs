@@ -929,6 +929,23 @@ const {DatabaseSync}=require('node:sqlite');
  sql.prepare("UPDATE ledger_rows SET status='confirmed' WHERE kind='practice' AND ledger_date<'2026-12-01'").run();
  const ov=(await readCollection({...day,body:{practiceId,selectEligible:true}})).data;
  assert.equal(ov.collectionAccess.canCollect,true);assert.equal(ov.participants.length,1);
+ // Match the old JS prefix calculation exactly, including other-income,
+ // reimbursement and same-day ordering, while returning one ledger row.
+ async function compactOverviewParity(){
+  const rows=sql.prepare("SELECT * FROM ledger_rows ORDER BY ledger_date,CASE kind WHEN 'opening' THEN 0 WHEN 'practice' THEN 1 WHEN 'reimbursement' THEN 2 ELSE 3 END,row_id").all(),pos=rows.findIndex(x=>x.row_id===rowId);
+  assert.ok(pos>=0);const expected=rows[pos].status==='open'&&rows[pos].ledger_date<='2026-12-01'&&rows.slice(0,pos).every(x=>x.kind==='opening'||x.status==='confirmed');
+  const data=(await readCollection({...day,ledgerEnabled:true,body:{practiceId}})).data;
+  assert.equal(data.ledger.canConfirm,expected);assert.equal(data.ledger.balance,rows[pos].balance_yen);assert.equal(data.ledger.rowId,rowId);return data;
+ }
+ await compactOverviewParity();
+ sql.exec('SAVEPOINT compact_overview');
+ try{
+  const add=sql.prepare("INSERT INTO ledger_rows(row_id,ledger_date,label,kind,status,version,income_yen,expense_yen,balance_yen) VALUES(?,?,'架空','other','open',1,0,0,1000)");
+  add.run('O-COMPACT-LATER','2026-12-01');await compactOverviewParity();
+  add.run('O-COMPACT-EARLIER','2026-11-30');assert.equal((await compactOverviewParity()).ledger.canConfirm,false);
+  sql.exec("UPDATE ledger_rows SET status='confirmed' WHERE row_id='O-COMPACT-EARLIER'");await compactOverviewParity();
+ }finally{sql.exec('ROLLBACK TO compact_overview; RELEASE compact_overview');}
+ console.log('Collection overview: compact selected ledger row and exact prior-row confirmation parity PASS (SQLite only)');
  sql.exec("CREATE TRIGGER test_payment_audit_fail BEFORE INSERT ON operation_audit WHEN NEW.operation='payment' BEGIN SELECT RAISE(ABORT,'TEST'); END");
  await assert.rejects(()=>setPayment({...day,body:pay}),e=>e.code==='result_unknown');
  assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM payments').get().n,0);
