@@ -1,11 +1,12 @@
 # 現在の開発作業（既存標準アプリのD1移行）
-更新：2026/11/26。基準 main 188e5385（#625・追加業務UI/参加者閲覧/V4実配備、実機10/10成功）。
+更新：2026/11/26。基準 main 2e787992（#628・Tall専用参加者一覧/V5実配備、#627/#628実機7/7成功）。
 
 ## 最優先：現在の再開点（過去節の未配備記述より優先）
+- [#628](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/628) head d0d4b4aa CI5/5、main 2e787992、[Worker45728877014](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45728877014) job139605699228・[Pages45728875406](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45728875406) 成功（09:30 JST）。Tall専用LIFF1件、既存Full保持、匿名データ拒否、V5新3定義/画像3/有効会員1割当/旧保持/defaultなし、既存保護確認。[ユーザー実機7/7 OK](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7179152682)：Tall、初回/再起動速度、横幅/更新、日程/4タブ、トークに戻る、他Full、全ビジター配置。再試験不要、速度の定量秒数のみ未測定。
 - [#625](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/625) head e8233355 CI5/5、main 188e5385、[Worker 45692000880](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45692000880) job139479839450・[Pages 45691999354](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45691999354) success。実ログでV4新3定義/画像3・有効会員1割当、旧定義保持・default変更なし、9経路実配信、既存認証/会計/領収書保護確認。DDL・業務データ変更・旧47 GAS_ONLY切替・本番なし。
 - 専用LINE「全力☆スマッシュ D1検証」で#625実機10/10成功（[報告](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7178625225)）。旧確認項目：[確認項目・実配備証跡](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7173319420)。当番/開発者メニュー、ビジター4状態と承認済削除非活性、管理参加者3状態・LINE閲覧4タブ、収支表示/領収書、月コピー、操作ログ、過去未確定集金選択、既存パス機能。再試験不要。実データ追加・確定・削除・秘密値報告不要。#623マスター機能は7/7実機済み、再登録不要。
 - #624は先行Draft（mainとdiverged、別実装差分あり）。#625が最新承認・配備済みのため無条件に統合しない。旧保護PR #42/#96/#100/#102・Issues #219/#227/#419/#514/#517を保持。
-- 残件：今回の画面2種の横幅・更新ボタン配置修正のCI/配備/差分実機確認、Tall/認証高速化の判断、適格開催日（11/28以降）で集金ON/OFF・現金、別LINEテスターは保留、長期認証/ロック実時間境界、性能計測・共通デザインは後続判断、正式稼働は別承認。
+- 残件：適格開催日（11/28以降）で集金ON/OFF・金額復帰・現金（開催日前は正常に非活性。日程改変/保護解除不要）、別LINEテスターは保留、長期認証/ロック実時間境界、性能計測・共通デザインは後続判断、正式稼働は別承認。
 
 過去経緯：過去詳細は[以前のACTIVE_TASK](https://github.com/hitoriojisan52/zenryoku-smash-staging/blob/a726e808e1fbc1779265602b37f5ff188982ac5c/docs/ACTIVE_TASK.md)、Issue #517、SESSION_HANDOFF.md参照。
 
@@ -165,11 +166,11 @@
 
 ## 2026/11/26 追加業務UI改善
 - #623 main 1163edd4、Worker45673604015・Pages45673601791成功。ユーザー実機7/7 OK [確認](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7171013387)。
-- [追加確定](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7172910683) #625（実装・配備済み、実機待ち。上記再開点参照）：メニュー、月コピー、収支表示、参加者3状態/閲覧専用、ビジター状態/開発者取消、操作ログ閲覧。共通デザイン延期。CI・実配備成功、LINE実機10/10成功。LINE参加者ボタンはV4専用メニューで直接LIFF起動に変更済み。既存V1〜3定義と画像を保持し、専用botのみに新3定義を作成、公開経路確認後に役割別個別割当。旧メッセージ経路はLIFFリンク返信互換。実配備成功。
+- [追加確定](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7172910683) #625（実装・配備・実機済み。上記再開点参照）：メニュー、月コピー、収支表示、参加者3状態/閲覧専用、ビジター状態/開発者取消、操作ログ閲覧。共通デザイン延期。CI・実配備成功、LINE実機10/10成功。LINE参加者ボタンはV4専用メニューで直接LIFF起動に変更済み。既存V1〜3定義と画像を保持し、専用botのみに新3定義を作成、公開経路確認後に役割別個別割当。旧メッセージ経路はLIFFリンク返信互換。実配備成功。
 
 ## 2026/11/26 #625実機成功後の画面調整
-- [ユーザー10/10 OK・追加指示](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7178625225)。全ビジター申請とLINE参加者一覧に限定し、日程プルダウン同一行右端に更新、左右余白縮小。本人認証・会員制限・API/DB・他画面は維持。Tallは個別LIFFと導線設定が必要。本人認証省略は個人情報保護と衝突するため未実施。候補実装/CI・配備未確認。
+- [ユーザー10/10 OK・追加指示](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7178625225)。全ビジター申請とLINE参加者一覧に限定し、日程プルダウン同一行右端に更新、左右余白縮小。本人認証・会員制限・API/DB・他画面は維持。Tallは個別LIFFと導線設定が必要。本人認証省略は個人情報保護と衝突するため未実施。#627 CI3/3・配備成功、#628と合わせて実機OK。
 
 ## 2026/11/26 Tall参加者一覧（最新承認）
-- [承認](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7178707386)。#627 main 7132c79e、Worker45727947694/Pages45727946627成功。対象2画面の横幅・更新配置の実機差分のみ未確認。
-- Tall専用LIFFを同一専用LINE Loginチャネルに1件だけ作成、既存Full保持。新しい固定画面は空のshell、LINE SDK init後のみアクセス。既存セッションの短期provider証明と現在のSDK access token HMAC・browser/sessionを一致照合、LINEへ有効性照会、現在会員/期限/失効/原子読取fenceを確認。warmはアプリAPI1回、coldは既存challenge/exchangeへ一度だけfallback（401のみ）。個人情報の匿名公開/キャッシュ/トークン保存なし。V5はV4画像・定義を保持し参加者URIのみ変更、公開witness後に専用botの役割別個別割当。業務表/旧47 GAS_ONLY/本番不変。CI・実配備・LINE実機・実速度は確認後判定。
+- [承認](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7178707386)。#627 main 7132c79e、Worker45727947694/Pages45727946627成功。対象2画面の実機差分も確認済み。
+- Tall専用LIFFを同一専用LINE Loginチャネルに1件だけ作成、既存Full保持。新しい固定画面は空のshell、LINE SDK init後のみアクセス。既存セッションの短期provider証明と現在のSDK access token HMAC・browser/sessionを一致照合、LINEへ有効性照会、現在会員/期限/失効/原子読取fenceを確認。warmはアプリAPI1回、coldは既存challenge/exchangeへ一度だけfallback（401のみ）。個人情報の匿名公開/キャッシュ/トークン保存なし。V5はV4画像・定義を保持し参加者URIのみ変更、公開witness後に専用botの役割別個別割当。業務表/旧47 GAS_ONLY/本番不変。CI5/5・実配備・LINE実機7/7成功（上記再開点）。秒数による定量性能は未測定。
