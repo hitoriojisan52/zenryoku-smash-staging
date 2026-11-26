@@ -12,3 +12,5 @@ module.exports=async function(){
  console.log('my smash card JPEG: bounded dimensions, canonical base64, metadata removal, invalid format rejection OK (structural only)');
 };
 if(require.main===module)module.exports().catch(e=>{console.error(e);process.exitCode=1;});
+
+module.exports.sample=sample;

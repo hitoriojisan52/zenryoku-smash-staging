@@ -3,16 +3,18 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 module.exports=async function(){
  const {saveMySmashProfile,drawMySmash,exchangeMySmash,lookupMySmashOperation,cancelMySmashOperation}=await import('../d1-staging/app-native/my-smash-store.mjs');
  const {readMySmashWallet}=await import('../d1-staging/app-native/my-smash-wallet.mjs');
+ const {readMySmashImage}=await import('../d1-staging/app-native/my-smash-image-read.mjs');
+ const {sample}=require('./check-my-smash-image.cjs');
  const sql=new DatabaseSync(':memory:');
  try{
  sql.exec('PRAGMA foreign_keys=ON');
  for(const p of ['d1-staging/migrations/0002_business_skeleton.sql','d1-staging/phase38/app-native-candidate.sql','d1-staging/app-native/my-smash-candidate.sql','d1-staging/app-native/developer-candidate.sql','d1-staging/app-native/my-smash-publication-candidate.sql','d1-staging/app-native/my-smash-store-candidate.sql'])sql.exec(fs.readFileSync(path.resolve(__dirname,'..',p),'utf8'));
  const sub='U'+'a'.repeat(32),other='U'+'b'.repeat(32);
  for(const [id,s] of [['M-A',sub],['M-B',other]])sql.prepare('INSERT INTO members(member_id,display_name,line_user_id,active,is_admin) VALUES(?,?,?,1,1)').run(id,id,s);
- let failWrite=false,lostReply=false;
+ let failWrite=false,lostReply=false,failImage=false;
  const db={prepare(s){const bind=(...v)=>({s,v,first:async()=>sql.prepare(s).get(...v)||null});return {...bind(),bind};},async batch(ss){
   sql.exec('BEGIN');let out;
-  try{out=ss.map(({s,v})=>{if(failWrite&&s.startsWith('INSERT INTO app_smash_inventory'))throw Error('fixture rollback');const st=sql.prepare(s);return {success:true,results:st.columns().length?st.all(...v):(st.run(...v),[])};});sql.exec('COMMIT');}catch(e){sql.exec('ROLLBACK');throw e;}
+  try{out=ss.map(({s,v})=>{if(failWrite&&s.startsWith('INSERT INTO app_smash_inventory')||failImage&&s.startsWith('INSERT INTO app_smash_profile_images'))throw Error('fixture rollback');const st=sql.prepare(s);return {success:true,results:st.columns().length?st.all(...v):(st.run(...v),[])};});sql.exec('COMMIT');}catch(e){sql.exec('ROLLBACK');throw e;}
   if(lostReply&&ss.some(x=>x.s.startsWith('INSERT INTO app_smash_operations'))){lostReply=false;throw Error('lost response');}
   return out;
  }};
@@ -68,6 +70,29 @@ module.exports=async function(){
  sql.exec("UPDATE app_smash_cards SET enabled=1 WHERE rarity='UR'");
  await assert.rejects(drawMySmash(ctx({operationId:randomUUID()})),/gacha_stopped/);
  assert.throws(()=>sql.exec("DELETE FROM app_smash_ticket_journal"),/IMMUTABLE/);
+ // Image schema is separate; existing feature-off wallet/profile were exercised before application.
+ sql.exec(fs.readFileSync(path.resolve(__dirname,'../d1-staging/app-native/my-smash-image-candidate.sql'),'utf8'));
+ const ic=(body,session=sess)=>({...ctx(body,session),mySmashImageEnabled:true});
+ const upload={...profile,operationId:randomUUID(),expectedVersion:5,imageAction:'upload',jpegBase64:sample};
+ await assert.rejects(saveMySmashProfile(ctx(upload)),/invalid_input/);
+ failImage=true;await assert.rejects(saveMySmashProfile(ic(upload)),/result_unknown/);failImage=false;
+ assert.equal(sql.prepare("SELECT version FROM app_smash_profiles WHERE member_id='M-A'").get().version,5);
+ assert.equal(sql.prepare("SELECT COUNT(*) n FROM app_smash_profile_images").get().n,0);
+ lostReply=true;const saved=await saveMySmashProfile(ic(upload));assert.equal(saved.version,6);assert.equal(saved.awarded,0);assert.deepEqual(await saveMySmashProfile(ic(upload)),saved);assert.equal(count(),5);
+ const own=await readMySmashImage(ic({own:true}));assert.equal(own.image.width,3);assert.equal(own.image.height,2);
+ assert.deepEqual(await readMySmashImage(ic({cardId:sr},otherSess)),own);
+ assert.equal((await readMySmashImage(ic({cardId:sr}))).image,null);
+ assert.equal((await readMySmashImage(ic({own:true},otherSess))).image,null);
+ assert.equal((await readMySmashWallet(ic({offset:0},otherSess))).cards.find(x=>x.cardId===sr).hasImage,true);
+ assert.equal((await readMySmashWallet(ic({offset:0}))).profile.hasImage,true);
+ await saveMySmashProfile(ic({...profile,operationId:randomUUID(),expectedVersion:6,imageAction:'keep',consent:'withdrawn',ownerEnabled:false}));
+ assert.equal((await readMySmashImage(ic({cardId:sr},otherSess))).image,null);assert.equal((await readMySmashImage(ic({own:true}))).image,null);
+ assert.equal((await readMySmashWallet(ic({offset:0},otherSess))).cards.find(x=>x.cardId===sr).hasImage,false);
+ await saveMySmashProfile(ic({...profile,operationId:randomUUID(),expectedVersion:7,imageAction:'sample'}));
+ assert.equal(sql.prepare("SELECT COUNT(*) n FROM app_smash_profile_images").get().n,0);
+ assert.equal((await readMySmashWallet(ic({offset:0},otherSess))).cards.find(x=>x.cardId===sr).hasImage,false);
+ assert.equal(count(),5);
+ console.log('My Smash image candidate: atomic profile+image, rollback/replay, own/owned authorization, consent withdrawal, explicit sample replacement PASS (SQLite only)');
  console.log('My Smash atomic profile/initial credit, draw/replay/lost reply/rollback, exchange and sticky pause PASS (SQLite only)');
  }finally{sql.close();}
 };

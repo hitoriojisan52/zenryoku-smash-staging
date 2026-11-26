@@ -1423,7 +1423,7 @@ const {DatabaseSync}=require('node:sqlite');
   sql.exec(fs.readFileSync(path.join(root,'d1-staging/app-native/my-smash-store-candidate.sql'),'utf8'));
   const se={...e,APP_NATIVE_MY_SMASH_STORE_ENABLED:'true'};
   const walletRes=await lc('my-smash/wallet',head,{offset:0},se);assert.equal(walletRes.status,200);
-  const wallet=(await walletRes.json()).data;assert.equal(wallet.program,'inactive');assert.match(wallet.viewerKey,/^[a-f0-9]{64}$/);
+  const wallet=(await walletRes.json()).data;assert.equal((await lc('my-smash/image/read',head,{viewerKey:wallet.viewerKey,own:true},se)).status,404);assert.equal(wallet.program,'inactive');assert.match(wallet.viewerKey,/^[a-f0-9]{64}$/);
   const adminRead=await lc('my-smash/admin/read',head,{viewerKey:wallet.viewerKey},se);assert.equal(adminRead.status,200);assert.equal((await adminRead.json()).data.state.program,'inactive');
   assert.equal((await lc('my-smash/admin/read',head,{viewerKey:'f'.repeat(64)},se)).status,403);
   assert.equal((await lc('my-smash/admin/read',{...head,'x-csrf-token':'wrong'},{viewerKey:wallet.viewerKey},se)).status,403);

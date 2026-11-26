@@ -2,6 +2,7 @@
  * The caller must provide the existing session- and publication-fenced DB.
  */
 import {appNativeHashRequest} from './schedule-add.mjs';
+import {sanitizeCardJpeg,cardImageHash} from './my-smash-image.mjs';
 import {assertMySmashAccess,scopedMySmashDb} from './my-smash-read.mjs';
 import {cardEligible,firstCardReward,chooseGachaCard,duplicateExchangeReward,validateDrawPools,RARITIES} from './my-smash-gacha-policy.mjs';
 const q=(db,s,...v)=>db.prepare(s).bind(...v);
@@ -77,9 +78,16 @@ export async function cancelMySmashOperation({db:raw,session:s,body:b,auditHmacK
  try{return {found:true,kind:b.kind,result:JSON.parse(rows[0].response_json)};}catch{fail('unavailable');}
 }
 export async function saveMySmashProfile(args){
- const b=args.body;exact(b,['operationId','expectedVersion','consent','ownerEnabled','displayName','sampleId']);
+ const b=args.body,fields=['operationId','expectedVersion','consent','ownerEnabled','displayName','sampleId'];
+ const imageEnabled=args.mySmashImageEnabled===true,imageAction=b?.imageAction??null;
+ if(imageAction!==null){if(!imageEnabled||!['keep','sample','upload'].includes(imageAction))fail('invalid_input');fields.push('imageAction');if(imageAction==='upload')fields.push('jpegBase64');}
+ exact(b,fields);if(imageAction==='upload'&&b.consent!=='accepted'||imageAction==='sample'&&b.consent!=='accepted')fail('invalid_input');
  if(!natural(b.expectedVersion)||b.expectedVersion>=Number.MAX_SAFE_INTEGER||!['accepted','withdrawn'].includes(b.consent)||typeof b.ownerEnabled!=='boolean'||b.consent==='withdrawn'&&b.ownerEnabled||typeof b.displayName!=='string'||!b.displayName.trim()||b.displayName.trim().length>40||/[\u0000-\u001f\u007f]/.test(b.displayName)||!/^S(?:0[1-9]|1[0-9]|2[0-4])$/.test(b.sampleId))fail('invalid_input');
- const name=b.displayName.trim(),c=await context(args,'profile',[b.expectedVersion,b.consent,b.ownerEnabled,name,b.sampleId]);if(c.previous)return c.previous;
+ const name=b.displayName.trim();
+ // Normalize before hashing. Only the resulting JPEG digest goes into the immutable receipt.
+ const picture=imageAction==='upload'?sanitizeCardJpeg(b.jpegBase64):null;
+ const imageHash=picture?await cardImageHash(picture.base64):null;
+ const c=await context(args,'profile',[b.expectedVersion,b.consent,b.ownerEnabled,name,b.sampleId,...(imageAction!==null?[imageAction,imageHash]:[])]);if(c.previous)return c.previous;
  const {db,id}=c;
  const [profiles,states,history,first]=await batch(db,[q(db,profileSql,id),q(db,'SELECT '+program+' AS state,'+epoch+' AS started',c.at),q(db,'SELECT revision,at_raw,eligible FROM app_smash_eligibility_events WHERE member_id=? ORDER BY revision DESC LIMIT 1',id),q(db,"SELECT COUNT(*) AS n FROM app_smash_ticket_journal WHERE member_id=? AND kind='first_card'",id)]);
  const old=profiles[0],latest=history[0],state=states[0]?.state,stopped=old?.developer_stopped??0;
@@ -96,6 +104,10 @@ export async function saveMySmashProfile(args){
  // Create both stable IDs once. The UR pool still requires formal admin status.
  // Do not reactivate a disabled card on a profile edit.
  if(b.consent==='accepted')for(const rarity of ['SR','UR'])ss.push(q(db,"INSERT INTO app_smash_cards(card_id,rarity,owner_member_id,enabled) VALUES(?,?,?,1) ON CONFLICT(owner_member_id,rarity) WHERE owner_member_id IS NOT NULL DO NOTHING",rarity+'-'+stable,rarity,id));
+ if(imageAction==='upload')ss.push(q(db,'INSERT INTO app_smash_profile_images(member_id,jpeg_base64,width,height,bytes,sha256) VALUES(?,?,?,?,?,?) ON CONFLICT(member_id) DO UPDATE SET jpeg_base64=excluded.jpeg_base64,width=excluded.width,height=excluded.height,bytes=excluded.bytes,sha256=excluded.sha256',id,picture.base64,picture.width,picture.height,picture.bytes,imageHash),changed(db));
+ if(imageAction==='sample')ss.push(q(db,'DELETE FROM app_smash_profile_images WHERE member_id=?',id));
+ // Withdrawing consent or turning OFF never discloses the private stored image;
+ // the read path checks live consent and membership. Only explicit sample choice replaces it.
  if(award)ss.push(journal(c,'first_card',id,5),changed(db));
  ss.push(pauseMySmashIfPoolInvalid(db));
  return commit(c,ss,{operationId:c.op,version:b.expectedVersion+1,eligible:ok,awarded:award});

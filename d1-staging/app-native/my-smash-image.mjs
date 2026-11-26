@@ -49,3 +49,5 @@ export function sanitizeCardJpeg(base64){
  const out=new Uint8Array(chunks.reduce((n,b)=>n+b.length,0));let i=0;for(const b of chunks){out.set(b,i);i+=b.length;}
  return {mime:'image/jpeg',width,height,bytes:out.length,base64:encode(out)};
 }
+
+export async function cardImageHash(base64){const bytes=decode(base64);return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');}
