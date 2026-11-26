@@ -15,25 +15,39 @@ const adminGuard=(db,actor,subject)=>guard(db,ready+" AND EXISTS(SELECT 1 FROM m
 export const notificationEnabled=env=>env.APP_NATIVE_NOTIFICATION_ENABLED==='true';
 export const notificationSendEnabled=env=>notificationEnabled(env)&&env.APP_NATIVE_NOTIFICATION_SEND_ENABLED==='true'&&messagingReady(env);
 const groupConfigured=env=>gid(env.APP_NATIVE_NOTIFICATION_GROUP_ID);
+// Two independent shared settings, versioned by the existing append-only
+// operation receipts. No additional schema or member-specific defaults.
+export const ADMIN_NOTICE_TARGETS=Object.freeze({application:'notifications:application',visitor:'notifications:visitor'});
+export const adminNoticeTarget=kind=>Object.hasOwn(ADMIN_NOTICE_TARGETS,kind)?ADMIN_NOTICE_TARGETS[kind]:null;
+export async function readAdminNoticeSetting(db,kind){
+ const target=adminNoticeTarget(kind);if(!target)fail('invalid_input');
+ const row=await q(db,"SELECT COUNT(*) AS version,(SELECT result_json FROM operation_audit WHERE operation='notification.setting' AND target_id=? ORDER BY rowid DESC LIMIT 1) AS latest FROM operation_audit WHERE operation='notification.setting' AND target_id=?",target,target).first();
+ if(!count(row?.version))fail('unavailable');if(!row.version)return {enabled:true,version:0};
+ const v=JSON.parse(row.latest)?.response;if(v?.kind!==kind||v.memberId!==null||v.version!==row.version||typeof v.enabled!=='boolean')fail('unavailable');
+ return {enabled:v.enabled,version:row.version};
+}
 export async function changeNotificationSetting({db,verifiedLineSubject:subject,body:b,auditHmacKey,now=new Date(),env}){
  if(!notificationEnabled(env))fail('not_found');
- if(!b||Object.keys(b).length!==5||!['group','follow'].includes(b.kind)||typeof b.enabled!=='boolean'||!count(b.expectedVersion)||!id(b.operationId)||b.operationId.length<12||!(b.kind==='group'?b.memberId===null:id(b.memberId)))fail('invalid_input');
+ if(!b||Object.keys(b).length!==5||!['group','follow','application','visitor'].includes(b.kind)||typeof b.enabled!=='boolean'||!count(b.expectedVersion)||!id(b.operationId)||b.operationId.length<12||!(b.kind==='follow'?id(b.memberId):b.memberId===null))fail('invalid_input');
  if(b.kind==='group'&&b.enabled&&!groupConfigured(env))fail('conflict');
- const actor=await appNativeCurrentAdmin(db,subject),target=b.kind==='group'?'notifications':b.memberId,op='notification.setting',hash=await appNativeHashRequest(auditHmacKey,[op,actor,b.kind,target,b.enabled,b.expectedVersion]);
+ const actor=await appNativeCurrentAdmin(db,subject),target=b.kind==='group'?'notifications':adminNoticeTarget(b.kind)||b.memberId,op='notification.setting',hash=await appNativeHashRequest(auditHmacKey,[op,actor,b.kind,target,b.enabled,b.expectedVersion]);
  const prior=await appNativeLookupOperation(db,b.operationId);
  if(prior){let v;try{v=JSON.parse(prior.result_json);}catch{fail('conflict');}if(prior.operation!==op||prior.actor_member_id!==actor||prior.target_id!==target||v.requestHash!==hash)fail('conflict');return {ok:true,data:v.response};}
  // Distinguish an already-observed version conflict from an uncertain write.
- const current=b.kind==='group'?await q(db,"SELECT version FROM app_notification_settings WHERE singleton_key='notifications'").first():await q(db,"SELECT COALESCE((SELECT version FROM app_notification_preferences WHERE member_id=m.member_id),0) AS version FROM members m WHERE m.member_id=? AND m.active=1",target).first();
+ const current=adminNoticeTarget(b.kind)?await readAdminNoticeSetting(db,b.kind):b.kind==='group'?await q(db,"SELECT version FROM app_notification_settings WHERE singleton_key='notifications'").first():await q(db,"SELECT COALESCE((SELECT version FROM app_notification_preferences WHERE member_id=m.member_id),0) AS version FROM members m WHERE m.member_id=? AND m.active=1",target).first();
  if(current?.version!==b.expectedVersion)fail('conflict');
  const statements=[adminGuard(db,actor,subject),guard(db,'NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=?)',b.operationId)];
- if(b.kind==='group'){
+ if(adminNoticeTarget(b.kind)){
+  statements.push(guard(db,"(SELECT COUNT(*) FROM operation_audit WHERE operation='notification.setting' AND target_id=?)=?",target,b.expectedVersion));
+ }else if(b.kind==='group'){
   statements.push(guard(db,"EXISTS(SELECT 1 FROM app_notification_settings WHERE singleton_key='notifications' AND version=?)",b.expectedVersion),q(db,"UPDATE app_notification_settings SET group_enabled=?,version=version+1 WHERE singleton_key='notifications' AND version=?",Number(b.enabled),b.expectedVersion));
  }else{
   statements.push(guard(db,"EXISTS(SELECT 1 FROM members WHERE member_id=? AND active=1) AND COALESCE((SELECT version FROM app_notification_preferences WHERE member_id=?),0)=?",target,target,b.expectedVersion),
    q(db,"INSERT INTO app_notification_preferences(member_id,follow_enabled,version) VALUES(?,?,1) ON CONFLICT(member_id) DO UPDATE SET follow_enabled=excluded.follow_enabled,version=app_notification_preferences.version+1",target,Number(b.enabled)));
  }
  const response={operationId:b.operationId,kind:b.kind,memberId:b.memberId,enabled:b.enabled,version:b.expectedVersion+1};
- statements.push(guard(db,'changes()=1'),q(db,'INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,?,?,?,?,?)',b.operationId,op,actor,now.toISOString(),target,JSON.stringify({requestHash:hash,response})));
+ if(!adminNoticeTarget(b.kind))statements.push(guard(db,'changes()=1'));
+ statements.push(q(db,'INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,?,?,?,?,?)',b.operationId,op,actor,now.toISOString(),target,JSON.stringify({requestHash:hash,response})));
  try{const result=await db.batch(statements);if(!Array.isArray(result)||result.length!==statements.length||result.some(x=>x?.success!==true))fail('result_unknown');}
  catch{let saved;try{saved=await appNativeLookupOperation(db,b.operationId);}catch{fail('result_unknown');}if(!saved||saved.operation!==op||saved.actor_member_id!==actor||saved.target_id!==target)fail('result_unknown');let v;try{v=JSON.parse(saved.result_json);}catch{fail('result_unknown');}if(v.requestHash!==hash||JSON.stringify(v.response)!==JSON.stringify(response))fail('result_unknown');}
  return {ok:true,data:response};

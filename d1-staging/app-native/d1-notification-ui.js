@@ -17,8 +17,16 @@
  }
  function group(snapshot,mutate){
   const section=$('d1GroupNoticeSettings'),control=$('d1GroupNoticeControl'),state=$('d1GroupNoticeState');if(!section)return;
-  section.hidden=!allowed||!snapshot.notification;control.replaceChildren();if(section.hidden)return;
+  const admin=$('d1AdminNoticeSettings'),adminControl=$('d1AdminNoticeControl');
+  section.hidden=!allowed||!snapshot.notification;control.replaceChildren();
+  if(admin){admin.hidden=section.hidden;adminControl.replaceChildren();}
+  if(section.hidden)return;
   const n=snapshot.notification;
+  if(admin)for(const [key,label] of [['application','利用申請通知'],['visitor','ビジター申請通知']]){
+   const enabled=key+'Enabled',version=key+'Version';
+   if(typeof n[enabled]!=='boolean'||!Number.isSafeInteger(n[version]))continue;
+   adminControl.append(toggle(label,n[enabled],snapshot.readOnly,next=>mutate('/api/notification/settings',{kind:key,memberId:null,enabled:next,expectedVersion:n[version],operationId:crypto.randomUUID()},label+'設定',s=>s.notification?.[enabled]===next)));
+  }
   control.append(toggle('受付開始通知（全体メンション）',n.groupEnabled,snapshot.readOnly||!n.groupConfigured&&!n.groupEnabled,next=>mutate('/api/notification/settings',{kind:'group',memberId:null,enabled:next,expectedVersion:n.groupVersion,operationId:crypto.randomUUID()},'グループ通知設定',s=>s.notification?.groupEnabled===next)));
   state.textContent='毎月25日 12:00　'+(n.groupConfigured?'配信先登録済み':'配信先未登録')+(n.sendEnabled?'':'　自動配信停止中');
  }
@@ -43,5 +51,5 @@
  $('d1NoticeClose').addEventListener('click',()=>dlg.close());$('d1NoticeRefresh').addEventListener('click',()=>void load());$('d1NoticeMonth').addEventListener('change',()=>void load());
  for(const b of $('d1NoticeFilters').querySelectorAll('button'))b.addEventListener('click',()=>{kind=b.dataset.kind;for(const x of $('d1NoticeFilters').querySelectorAll('button'))x.setAttribute('aria-pressed',String(x===b));render();});
  dlg.addEventListener('close',()=>{epoch++;loading=false;entries=[];$('d1NoticeRefresh').disabled=$('d1NoticeMonth').disabled=false;render();status('neutral','');});
- w.SMD1NotificationUI=Object.freeze({setup(actor){allowed=actor?.role==='admin'&&actor?.notificationAvailable===true;open.hidden=open.disabled=!allowed;if(!allowed){if(dlg.open)dlg.close();$('d1GroupNoticeSettings').hidden=true;}},member,group});
+ w.SMD1NotificationUI=Object.freeze({setup(actor){allowed=actor?.role==='admin'&&actor?.notificationAvailable===true;open.hidden=open.disabled=!allowed;if(!allowed){if(dlg.open)dlg.close();$('d1GroupNoticeSettings').hidden=true;if($('d1AdminNoticeSettings'))$('d1AdminNoticeSettings').hidden=true;}},member,group});
 })(window);

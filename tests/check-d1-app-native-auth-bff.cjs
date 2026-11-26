@@ -1506,7 +1506,7 @@ const {DatabaseSync}=require('node:sqlite');
  assert.equal((await ncall('history',{month:'2026-11'},otherHead)).status,403);
  assert.equal((await ncall('history',{month:'2026-11'},th,devEnv)).status,404);
  const list=async()=> (await (await lc('member/manage/list',th,{},ne)).json()).data;
- let n=await list();assert.equal(n.notification.groupEnabled,false);assert.equal(n.notification.sendEnabled,false);assert.ok(n.members.every(m=>m.followEnabled===true&&m.followVersion===0));
+ let n=await list();assert.equal(n.notification.groupEnabled,false);assert.equal(n.notification.sendEnabled,false);assert.equal(n.notification.applicationEnabled,true);assert.equal(n.notification.visitorEnabled,true);assert.equal(n.notification.applicationVersion,0);assert.equal(n.notification.visitorVersion,0);assert.ok(n.members.every(m=>m.followEnabled===true&&m.followVersion===0));
  const change={kind:'follow',memberId:dev,enabled:false,expectedVersion:0,operationId:'OP-NOTIFY-PREF-0001'};
  assert.equal((await ncall('settings',change,otherHead)).status,403);
  assert.equal((await ncall('settings',change)).status,200);assert.equal((await ncall('settings',change)).status,200);
@@ -1515,6 +1515,16 @@ const {DatabaseSync}=require('node:sqlite');
  assert.equal((await ncall('settings',{kind:'group',memberId:null,enabled:true,expectedVersion:0,operationId:'OP-NOTIFY-GROUP-0001'},th,{...ne,APP_NATIVE_NOTIFICATION_GROUP_ID:''})).status,409);
  assert.equal((await ncall('settings',{kind:'group',memberId:null,enabled:true,expectedVersion:0,operationId:'OP-NOTIFY-GROUP-0001'})).status,200);
  assert.equal((await list()).notification.groupEnabled,true);
+ const shared={kind:'application',memberId:null,enabled:false,expectedVersion:0,operationId:'OP-NOTIFY-APPLY-0001'};
+ assert.equal((await ncall('settings',shared,otherHead)).status,403);
+ assert.equal((await ncall('settings',shared)).status,200);assert.equal((await ncall('settings',shared)).status,200);
+ n=await list();assert.equal(n.notification.applicationEnabled,false);assert.equal(n.notification.visitorEnabled,true);assert.equal(n.notification.applicationVersion,1);
+ assert.equal((await ncall('settings',{...shared,enabled:true,operationId:'OP-NOTIFY-APPLY-0002'})).status,409);
+ const visitor={...shared,kind:'visitor',operationId:'OP-NOTIFY-VISITOR-0001'};
+ assert.equal((await ncall('settings',visitor)).status,200);n=await list();assert.equal(n.notification.visitorEnabled,false);assert.equal(n.notification.applicationEnabled,false);
+ assert.equal((await ncall('settings',{...visitor,memberId:dev,operationId:'OP-NOTIFY-VISITOR-0002'})).status,400);
+ const {readAdminNoticeSetting}=await import('../d1-staging/app-native/notifications.mjs');
+ assert.deepEqual(await readAdminNoticeSetting(ne.APP_NATIVE_BFF_DB,'application'),{enabled:false,version:1});
  assert.deepEqual((await (await ncall('history',{month:'2026-11'})).json()).data.entries,[]);
  // Settings-only deployment witness permits member opt-out, not a live group
  // or scheduled runs. Do not query actual LINE or mutate actual configuration.
