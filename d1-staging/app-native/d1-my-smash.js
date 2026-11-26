@@ -10,7 +10,7 @@
  function metric(parent,label,value){const n=el('div','smash-metric');n.append(el('span','',label),el('strong','',value));parent.append(n);}
  function status(kind,message){notice.className='stage-system-message stage-system-message--'+kind;notice.textContent=message;notice.hidden=!message;}
  function controls(){year.disabled=busy||closed;reload.disabled=busy||closed;moreHistory.disabled=busy||closed;moreMatch.disabled=busy||closed;}
- function clear(){content.hidden=true;for(const id of ['smashTotals','smashContribution','smashMonths','smashHistory','smashPeers'])$(id).replaceChildren();historyCursor=null;matchCursor=null;peerRevision=null;matches=0;anonPairs=0;anonOpponents=0;peers=new Map();}
+ function clear(){window.SMD1MySmashTitles?.clear();content.hidden=true;for(const id of ['smashTotals','smashContribution','smashMonths','smashHistory','smashPeers'])$(id).replaceChildren();historyCursor=null;matchCursor=null;peerRevision=null;matches=0;anonPairs=0;anonOpponents=0;peers=new Map();}
  function showActivity(v,old){
   const t=v?.totals,fields=['practices','hours','venues','duty','shuttle','visitors','tournaments'];
   if(v?.year!==selected||!t||fields.some(k=>!num(t[k]))||!Array.isArray(v.history)||!Array.isArray(v.months)||!validCursor(v.nextBefore,old)||v.history.some(x=>!date(x.date)||typeof x.place!=='string'||!num(x.hours)))throw Error();
@@ -43,7 +43,7 @@
  async function load(){
   if(busy||closed)return;busy=true;controls();clear();status('processing','個人活動記録を読み込んでいます…');
   const current=new Date(Date.now()+9*3600000).getUTCFullYear();selected=year.value==='all'?null:year.value==='previous'?current-1:current;
-  try{const [a,m]=await Promise.all([call('activity',{year:selected,before:null}),call('matches',{year:selected,before:null})]);if(closed)return;showActivity(a,null);showMatches(m,null);content.hidden=false;status('neutral','');}catch(e){if(!closed)failed(e);}finally{busy=false;controls();}
+  try{const [a,m]=await Promise.all([call('activity',{year:selected,before:null}),call('matches',{year:selected,before:null})]);if(closed)return;showActivity(a,null);showMatches(m,null);content.hidden=false;window.SMD1MySmashTitles?.ready();status('neutral','');}catch(e){if(!closed)failed(e);}finally{busy=false;controls();}
  }
  async function more(kind){
   const cursor=kind==='activity'?historyCursor:matchCursor;if(busy||closed||cursor===null)return;
@@ -51,5 +51,6 @@
   try{const v=await call(kind,{year:selected,before:cursor,...(kind==='matches'?{peerRevision}:{})});if(closed)return;if(kind==='activity')showActivity(v,cursor);else showMatches(v,cursor);status('neutral','');}catch(e){if(!closed)failed(e);}finally{busy=false;controls();}
  }
  $('smashClose').addEventListener('click',()=>{closed=true;clear();notice.hidden=true;year.parentElement.hidden=true;$('smashClosed').hidden=false;controls();try{if(window.liff?.isInClient?.()){window.liff.closeWindow();return;}}catch{}try{window.close();}catch{}});
+ window.addEventListener?.('pagehide',()=>window.SMD1MySmashTitles?.clear());window.addEventListener?.('pageshow',e=>{if(e.persisted)window.location.reload();});
  year.addEventListener('change',load);reload.addEventListener('click',load);moreMatch.addEventListener('click',()=>more('matches'));moreHistory.addEventListener('click',()=>more('activity'));load();
 })();

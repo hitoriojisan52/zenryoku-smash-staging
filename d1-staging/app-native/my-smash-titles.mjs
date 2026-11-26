@@ -1,0 +1,37 @@
+/** Lifetime read-only achievement projection; no grant ledger or ticket writes. */
+import {readMyActivity} from './my-smash-activity.mjs';
+import {assertMySmashAccess,scopedMySmashDb} from './my-smash-read.mjs';
+const fail=code=>{throw Object.assign(Error(code),{code});};
+const q=(db,s,...v)=>db.prepare(s).bind(...v);
+const valid=n=>Number.isSafeInteger(n)&&n>=0;
+const groups=[
+ ['参加','practices','回',[['スマッシュデビュー',1],['バドミントン愛好家',10],['スマッシュ職人',50],['全力スマッシャー',100],['全力レジェンド',200]]],
+ ['試合','matches','試合',[['コートデビュー',1],['コートの常連',100],['コートマスター',500],['コートの支配者',1000]]],
+ ['交流','pairs','人とペア',[['ナイスパートナー',10],['交流の達人',30],['みんなのパートナー',50]]],
+ ['会場','venues','会場',[['体育館巡り',3],['体育館マスター',5]]],
+ ['運営','duty','回',[['縁の下の力持ち',5],['運営の立役者',10]]],
+ ['運営','shuttle','回',[['シャトルの守護者',5]]],
+ ['運営','tournaments','回',[['大会サポーター',1],['大会運営マスター',5]]],
+ ['招致','visitors','人（延べ）',[['ウェルカムスマッシャー',1],['サークルの架け橋',5],['仲間づくりの達人',10]]],
+ ['ガチャ','draws','回',[['はじめてのガチャ',1]]],
+ ['ガチャ','lr','回',[['幸運の持ち主',1]]],
+ ['ガチャ','draws','回',[['ガチャマスター',100],['ガチャレジェンド',500]]],
+ ['図鑑','catalog','種',[['コレクター',10],['ハーフコンプリート',18],['ベテランコレクター',30],['コンプリートマスター',36]]]
+];
+const metricLabel={practices:'練習参加',matches:'完了試合',pairs:'有効会員',venues:'利用会場',duty:'当番',shuttle:'シャトル担当',tournaments:'大会当番',visitors:'ビジター招致',draws:'累積抽選',lr:'LR初獲得',catalog:'N/R図鑑'};
+export function mySmashTitles(metrics){
+ return groups.flatMap(([category,metric,unit,items])=>items.map(([name,threshold])=>{const progress=metrics[metric]??null;if(progress!==null&&!valid(progress))fail('unavailable');return {id:metric+'-'+threshold,category,name,metric,threshold,condition:metric==='lr'?'LRカードを初獲得':metricLabel[metric]+' '+threshold+unit,progress,earned:progress===null?null:progress>=threshold};}));
+}
+export async function readMySmashTitles({db:raw,session:s,body:b,now,mySmashStoreEnabled=false}){
+ if(!b||typeof b!=='object'||Array.isArray(b)||Object.keys(b).length)fail('invalid_input');
+ await assertMySmashAccess(raw,s);const db=scopedMySmashDb(raw,s),id=s.memberBinding;
+ const activity=await readMyActivity({db,verifiedLineSubject:s.sub,body:{year:null,before:null},now});
+ let game={draws:null,lr:null,catalog:null};
+ if(mySmashStoreEnabled){
+  const rs=await db.batch([q(db,"SELECT COUNT(*) AS draws,COALESCE(SUM(CASE WHEN c.rarity='LR' THEN 1 ELSE 0 END),0) AS lr FROM app_smash_ticket_journal j LEFT JOIN app_smash_cards c ON c.card_id=j.source_id WHERE j.member_id=? AND j.kind='draw' AND j.delta=-1",id),q(db,"SELECT COUNT(*) AS catalog FROM app_smash_inventory i JOIN app_smash_cards c USING(card_id) WHERE i.member_id=? AND i.quantity>0 AND c.rarity IN ('N','R')",id)]);
+  if(rs.length!==2||rs.some(x=>x?.success!==true||x.results?.length!==1))fail('unavailable');
+  game={...rs[0].results[0],...rs[1].results[0]};if(!valid(game.draws)||!valid(game.lr)||game.lr>game.draws||!valid(game.catalog)||game.catalog>36)fail('unavailable');
+ }
+ await assertMySmashAccess(raw,s);
+ return {ok:true,data:{titles:mySmashTitles({...activity.totals,...game}),gameAvailable:mySmashStoreEnabled}};
+}

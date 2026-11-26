@@ -2,6 +2,7 @@
 更新：2026/11/26。基準 main e69ac9ae（#648実機6/6、#649/#650実配備成功）。
 
 ## 最優先：現在の再開点（過去節の未配備記述より優先）
+- #651 main ddfd0337 CI5/5、空画像/NEW2表＋読取flag通常配備中。過去会話検索により称号30名称/条件（v4/v5前後）復元。実績訂正後の永久保持は未指定のため現在実績から都度表示の候補、交流ペア人数・ガチャ累積抽選/LR、N/R36のみ。タイトルAPI/通算の独立lazy画面・既存対戦page再利用、集計途中は未確定表示。ガチャ確定結果のレア度演出/スキップ/LRロゴ/音初期OFF/動き軽減と、開発者限定・無送信の演出確認を追加。CI待ち。
 - #648実機6/6 [合格](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7190984253)、#649/#650 main e69ac9ae、Pages45811452039・Worker45811453442 success。次：承認済独立検証の空画像/NEW schema2表と読取flagを厳密追加、変更flagなし・program inactive、既存業務snapshot不変確認。実画像・実チケット・本番未操作。称号30完全表未確認、演出/開発者カード修正/実稼働残。
 - #647 main 1cee1d46 CI5/5、Pages45808067829・Worker45808069125 success。[画像実機5/5・お気に入り撤回](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7190589975)。#648 はNEWのみへ縮小（お気に入りDB/API/UIを未配備候補から除去）、所有者限定・版付き・再取得で再点灯なし、チケット/所持数非変更。別flag/schema未有効。開発者限定所持状況（会員別・カード別・チケット履歴、絞込・50件ずつ、理由付き手動付与、退会匿名化）読み取りUI/API候補追加。既存store schemaで通常配備可。次：CI・配備、対象実機、称号、画像/NEWの実保存・実稼働ゲート。
 - #646 main 7d745ab7、CI5/5、Pages45806196290・Worker45806198919 success、[実機5/5 OK](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7190276924)。#647 画像候補：サーバー/SQLite・client mock再CI5/5成功、端末内プレビュー（開発者・変更無効時限定）と将来の別image flagで本人/所持画像表示・原子保存を結合。画像保存/読取実環境flagとDDLは未適用、通常更新は端末内のみ。実画像/チケット変更禁止。次：CI、通常配備、架空画像で実ブラウザ確認。お気に入り/NEW・称号・開発者監査・実稼働残。
