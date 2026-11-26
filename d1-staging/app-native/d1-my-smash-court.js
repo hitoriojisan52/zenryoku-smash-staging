@@ -96,7 +96,7 @@
    function mannequin(model,far){const j=model.joints,palette=far?['#dde5ef','#8fa6be','#3b536b']:['#f7fbff','#b1c6df','#4b6385'],joint=far?['#bcd0de','#708aa5','#32465d']:['#d7e6f5','#7899be','#304968'];
     const shadow=project(model.root);ctx.fillStyle='#04152188';ctx.beginPath();ctx.ellipse(shadow.x,shadow.y,shadow.s*.55,shadow.s*.20,0,0,Math.PI*2);ctx.fill();
     const limbs=[[j.lh,j.lk,.113],[j.lk,j.lf,.085],[j.rh,j.rk,.113],[j.rk,j.rf,.085],[j.hip,j.chest,.205],[j.ls,j.lEl,.085],[j.lEl,j.lHand,.065],[j.rs,j.elbow,.091],[j.elbow,j.hand,.067],[j.neck,j.head,.068]].sort((a,b)=>project(mix(b[0],b[1],.5)).z-project(mix(a[0],a[1],.5)).z);
-    for(const [a,b,r] of limbs)capsule(a,b,r,palette);
+    for(const [a,b,r] of limbs)capsule(a,b,r,a===j.hip&&b===j.chest?['#40536d','#1b2c45','#0b1426']:palette);
     for(const k of ['lh','rh','lk','rk','ls','rs','lEl','elbow','lHand','hand'])sphere(j[k],k==='hand'||k==='lHand'?.075:.09,joint);
     sphere(j.head,.145,palette);capsule(j.lf,add(j.lf,V(0,0,far?.13:-.13)),.08,joint);capsule(j.rf,add(j.rf,V(0,0,far?.13:-.13)),.08,joint);
     const d=model.dir,center=model.racket,shaft=add(j.hand,mul(sub(center,j.hand),.62));line(j.hand,shaft,'#d8e8f7',2.2);
@@ -104,7 +104,7 @@
     for(let i=0;i<24;i++)line(points[i],points[i+1],'#d6edff',2);
     for(let n=-2;n<=2;n++){const u=n/3,k=Math.sqrt(1-u*u);line(add(center,add(mul(minor,u*.105),mul(major,-k*.15))),add(center,add(mul(minor,u*.105),mul(major,k*.15))),'#95d0e4aa',.8);line(add(center,add(mul(major,u*.15),mul(minor,-k*.105))),add(center,add(mul(major,u*.15),mul(minor,k*.105))),'#95d0e4aa',.8);}
    }
-   mannequin(scene.other,true);net();mannequin(scene.player,false);
+   mannequin(scene.other,true);net();mannequin(scene.player,false);backLogo(ctx,scene.player,eye,project);
    for(let i=scene.trail.length-1;i>0;i--)line(scene.trail[i],scene.trail[i-1],scene.color,Math.max(1,5-i*.4));
    if(scene.impact>0){const p=project(scene.target),radius=(1-scene.impact)*95+10;ctx.strokeStyle=scene.color;ctx.globalAlpha=scene.impact;ctx.lineWidth=3;ctx.beginPath();ctx.arc(p.x,p.y,radius,0,Math.PI*2);ctx.stroke();if(rarity==='UR'||rarity==='LR'){for(let i=0;i<12;i++){const a=i*Math.PI/6;ctx.strokeStyle=rarity==='LR'?'hsl('+(i*30)+',90%,75%)':scene.color;ctx.beginPath();ctx.moveTo(p.x+radius*.4*Math.cos(a),p.y+radius*.4*Math.sin(a));ctx.lineTo(p.x+radius*1.3*Math.cos(a),p.y+radius*1.3*Math.sin(a));ctx.stroke();}}ctx.globalAlpha=1;}
    if(scene.landed){const p=project(scene.land);ctx.strokeStyle=scene.color;ctx.lineWidth=2;ctx.beginPath();ctx.ellipse(p.x,p.y,20,8,0,0,Math.PI*2);ctx.stroke();}
