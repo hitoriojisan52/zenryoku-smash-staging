@@ -101,12 +101,13 @@
  }
  function playerAt(s,ms){
   const pre=clamp(ms/s.wind),after=Math.max(0,ms-s.wind),f=clamp(after/s.flight);
-  const stage=ms<s.wind?pre:1+ease(f)*(.84+.16*ease((after-s.flight)/400));
-  const jump=ms<s.wind?s.jump*Math.sin(Math.PI/2*clamp((pre-.32)/.68)):s.jump*Math.cos(Math.PI/2*clamp(after/(s.flight*.91)));
+  const followPhase=f<.45?.56*ease(f/.45):.56+.28*ease((f-.45)/.55);
+  const stage=ms<s.wind?pre:1+followPhase+.16*ease((after-s.flight)/400);
+  const jump=ms<s.wind?s.jump*Math.sin(Math.PI/2*ease((pre-.32)/.68)):s.jump*Math.cos(Math.PI/2*clamp(after/(s.flight*.91)));
   const player=playerPose(stage,1,jump,s.follow,s.cut),target=contact(s),j=player.joints;
   // Contact constraint only affects the last part of the throw; the
   // fixed arm/racket lengths remain continuous before and after impact.
-  const snap=ms<s.wind?ease((pre-.70)/.30):1-ease(after/(s.flight*.38));
+  const snap=ms<s.wind?ease((pre-.70)/.30):1-ease(after/(s.flight*.18));
   const head=mix(player.racket,target,snap),aim=norm(sub(head,j.rs)),wanted=sub(head,mul(aim,.66));
   if(snap>.001&&Math.hypot(...sub(wanted,j.rs))>.659){
    const lean=mul(aim,Math.hypot(...sub(wanted,j.rs))-.658);
@@ -175,30 +176,30 @@
  const cinematicDuration=r=>[2200,2700,3400,4400,6000][rank(r)];
  function camera(r,phase,t,scene){
   const k=rank(r),s=shots[r]||shots.N,baseEye=V(5.5,4.45,8.4),baseFocus=V(0,1.1,-.35);
-  const waitEye=add(origin,V(3.15,2.65,4.55)),waitFocus=add(origin,V(0,1.59,-.35));
+  const waitEye=add(origin,V(2.6,2.60,3.95)),waitFocus=add(origin,V(0,1.78,-.35));
   if(phase==='lob'||phase==='waiting'){
    const p=ease(phase==='waiting'?1:t/LOB);
-   return {eye:mix(baseEye,waitEye,p),focus:mix(baseFocus,waitFocus,p),zoom:1+p*.13};
+   return {eye:mix(baseEye,waitEye,p),focus:mix(baseFocus,waitFocus,p),zoom:1+p*.22};
   }
-  const pre=clamp(t/s.wind),a=Math.max(0,t-s.wind),orbit=ease(pre),angle=.60+orbit*(k===4?.83:k===3?.48:.22),dist=k>=3?5.15:4.65;
-  const j=scene.player.joints,center=V(scene.player.root[0],(Math.min(j.lf[1],j.rf[1])+Math.max(j.head[1],scene.shuttle[1]))/2,scene.player.root[2]-.22);
+  const pre=clamp(t/s.wind),a=Math.max(0,t-s.wind),orbit=ease(pre),angle=.60+orbit*(k===4?.72:k===3?.43:.16),dist=k>=3?4.32:4.05;
+  const j=scene.player.joints,f=clamp(a/s.flight),shuttleWeight=1-ease((f-.12)/.20),top=Math.max(j.head[1]+.12,scene.player.racket[1]+.10),bodyTop=top+(Math.max(top,scene.shuttle[1])-top)*shuttleWeight,center=V(scene.player.root[0],(Math.min(j.lf[1],j.rf[1])+bodyTop)/2,scene.player.root[2]-.15);
   const strikeEye=add(scene.player.root,V(Math.sin(angle)*dist,1.75+(k>=3?s.jump*.52:.68),Math.cos(angle)*dist));
-  const strikeFocus=mix(center,scene.shuttle,.10);
-  let eye=mix(waitEye,strikeEye,orbit),focus=mix(waitFocus,strikeFocus,orbit),zoom=1.13+.13*orbit;
-  const q=scene.hit?ease((a-s.flight*.18)/(s.flight*.42)):0;
+  const strikeFocus=mix(center,scene.shuttle,.10*shuttleWeight);
+  let eye=mix(waitEye,strikeEye,orbit),focus=mix(waitFocus,strikeFocus,orbit),zoom=1.22+.28*orbit;
+  // Hold the athlete through the scissor switch; only then track the shuttle.
+  const q=scene.hit?ease((f-.48)/.28):0;
   // Frame the full body, racket and shuttle during the throw; move to
   // a tracking close-up only after the follow-through begins.
   if(q<1){
    const F=norm(sub(focus,eye)),R=norm(cross(F,V(0,1,0))),U=cross(R,F);
-   for(const point of [j.lf,j.rf,j.head,scene.player.racket,scene.shuttle]){
-    const p=sub(point,eye),z=Math.max(.3,dot(p,F));
-    zoom=Math.min(zoom,.77*z/(1.52*Math.max(.001,Math.abs(dot(p,U)))),.70*z*(540/620)/(1.52*Math.max(.001,Math.abs(dot(p,R)))));
-   }
+   const cap=point=>{const p=sub(point,eye),z=Math.max(.3,dot(p,F));return Math.min(.78*z/(1.52*Math.max(.001,Math.abs(dot(p,U)))),.73*z*(540/620)/(1.52*Math.max(.001,Math.abs(dot(p,R)))));};
+   for(const point of [add(j.lf,V(0,-.08,0)),add(j.rf,V(0,-.08,0)),add(j.head,V(0,.16,0)),add(scene.player.racket,mul(scene.player.dir,.16))])zoom=Math.min(zoom,cap(point));
+   zoom=zoom+(Math.min(zoom,cap(scene.shuttle))-zoom)*shuttleWeight;
   }
   if(scene.hit){
    const chase=add(scene.shuttle,k===4?V(1.42,.70,1.65):k===3?V(1.75,1.05,2.25):V(2.45,1.6,3.15)),target=mix(scene.shuttle,scene.land,.15);
    eye=mix(eye,chase,q);focus=mix(focus,target,q);zoom=zoom+(1.15+.07*k-zoom)*q;
-   const end=ease((a-s.flight*.83)/(s.flight*.17+280)),endEye=add(scene.land,V(2.5,2.1,3.6));
+   const end=ease((a-s.flight*.88)/(s.flight*.12+280)),endEye=add(scene.land,V(2.5,2.1,3.6));
    eye=mix(eye,endEye,end);focus=mix(focus,add(scene.land,V(0,.20,0)),end);zoom=zoom+(1.13-zoom)*end;
    const shake=(1-clamp(a/220))*.012*k;eye[0]+=Math.sin(a*.082)*shake;eye[1]+=Math.cos(a*.071)*shake;
   }
@@ -207,7 +208,7 @@
  // Hold the hit for high rarities without changing the physical trajectory.
  function logicalTime(r,elapsed,total){
   const s=shots[r]||shots.N,k=rank(r),t=clamp(elapsed/total);
-  const windPart=k>=3?.43:.31,holdPart=k>=2?.09+.025*k:0,flightPart=k>=3?.20:.36;
+  const windPart=k>=3?.43:.31,holdPart=k>=2?.09+.025*k:0,flightPart=k>=3?.24:.36;
   if(t<windPart)return s.wind*t/windPart;
   const slowSpan=holdPart?Math.min(88,s.flight*.24):0;
   if(t<windPart+holdPart)return s.wind+slowSpan*(t-windPart)/holdPart;
@@ -219,11 +220,11 @@
   const gl=surface.getContext('webgl2',{alpha:false,antialias:false,depth:true,preserveDrawingBuffer:false,powerPreference:'low-power'});if(!gl)return null;
   let lost=false;surface.addEventListener('webglcontextlost',e=>{e.preventDefault();lost=true;});
   const vs='#version 300 es\nprecision highp float;layout(location=0) in vec3 p;layout(location=1) in vec3 n;layout(location=2) in vec3 c;layout(location=3) in vec3 a;layout(location=4) in vec3 b;layout(location=5) in vec3 d;layout(location=6) in vec4 tint;uniform vec3 eye,right,up,forward;uniform float zoom,aspect;out vec3 normal;out vec4 color;out float depth;out vec3 viewDir;out vec3 worldPos;void main(){vec3 world=c+a*p.x+b*p.y+d*p.z;vec3 q=world-eye;float z=dot(q,forward);gl_Position=vec4(dot(q,right)*zoom/aspect,dot(q,up)*zoom,z*1.004-0.24,z);normal=normalize(a*n.x/max(dot(a,a),.000001)+b*n.y/max(dot(b,b),.000001)+d*n.z/max(dot(d,d),.000001));color=tint;depth=z;viewDir=eye-world;worldPos=world;}';
-  const fs='#version 300 es\nprecision highp float;in vec3 normal;in vec4 color;in float depth;in vec3 viewDir;in vec3 worldPos;out vec4 outColor;void main(){vec3 N=normalize(normal),V=normalize(viewDir),L=normalize(vec3(-.42,.86,.32)),H=normalize(V+L);float key=max(0.,dot(N,L)),fill=max(0.,dot(N,normalize(vec3(.8,.2,-.6)))),rim=pow(1.-max(0.,dot(N,V)),3.),spec=pow(max(0.,dot(N,H)),36.);vec3 base=color.rgb;vec3 lit=base*(.24+.76*key+.26*fill)+vec3(.28,.48,.73)*rim*.32+vec3(1.,.91,.77)*spec*.24;vec3 rgb=mix(lit,base,clamp(color.a,0.,1.));float floorMask=step(abs(worldPos.y),.055)*smoothstep(.68,.98,N.y);float pool=exp(-pow((abs(worldPos.x)-1.9)*.72,2.))*pow(.55+.45*cos(worldPos.z*1.55),2.);rgb+=floorMask*pool*vec3(.028,.054,.070);outColor=vec4(mix(rgb,vec3(.025,.045,.085),smoothstep(17.,32.,depth)*.7),1.);}';
+  const fs='#version 300 es\nprecision highp float;in vec3 normal;in vec4 color;in float depth;in vec3 viewDir;in vec3 worldPos;uniform vec3 fxPos,fxColor;uniform float fxPower;out vec4 outColor;void main(){vec3 N=normalize(normal),V=normalize(viewDir),L=normalize(vec3(-.42,.86,.32)),H=normalize(V+L);float key=max(0.,dot(N,L)),fill=max(0.,dot(N,normalize(vec3(.8,.2,-.6)))),rim=pow(1.-max(0.,dot(N,V)),3.),spec=pow(max(0.,dot(N,H)),36.);vec3 base=color.rgb;vec3 lit=base*(.24+.76*key+.26*fill)+vec3(.28,.48,.73)*rim*.32+vec3(1.,.91,.77)*spec*.24;vec3 rgb=mix(lit,base,clamp(color.a,0.,1.));vec3 D=fxPos-worldPos;float local=fxPower/(1.+dot(D,D)*2.8);rgb+=fxColor*local*(.12+.62*max(0.,dot(N,normalize(D+vec3(.001))))+.16*rim)*(1.-clamp(color.a,0.,1.));float floorMask=step(abs(worldPos.y),.055)*smoothstep(.68,.98,N.y);float pool=exp(-pow((abs(worldPos.x)-1.9)*.72,2.))*pow(.55+.45*cos(worldPos.z*1.55),2.);rgb+=floorMask*pool*vec3(.028,.054,.070);outColor=vec4(mix(rgb,vec3(.025,.045,.085),smoothstep(17.,32.,depth)*.7),1.);}';
   const shader=(type,src)=>{const sh=gl.createShader(type);gl.shaderSource(sh,src);gl.compileShader(sh);if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS)){gl.deleteShader(sh);throw Error('SMASH_SHADER');}return sh;};
   const program=gl.createProgram(),v=shader(gl.VERTEX_SHADER,vs),f=shader(gl.FRAGMENT_SHADER,fs);gl.attachShader(program,v);gl.attachShader(program,f);gl.linkProgram(program);gl.deleteShader(v);gl.deleteShader(f);if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error('SMASH_LINK');
   gl.useProgram(program);gl.enable(gl.DEPTH_TEST);gl.clearColor(.022,.037,.070,1);
-  const uniforms=Object.fromEntries(['eye','right','up','forward','zoom','aspect'].map(n=>[n,gl.getUniformLocation(program,n)]));
+  const uniforms=Object.fromEntries(['eye','right','up','forward','zoom','aspect','fxPos','fxColor','fxPower'].map(n=>[n,gl.getUniformLocation(program,n)]));
   const sphere=[],cube=[];
   function point(y,x){const a=y*Math.PI/10,b=x*Math.PI/8;return V(Math.sin(a)*Math.cos(b),Math.cos(a),Math.sin(a)*Math.sin(b));}
   for(let y=0;y<10;y++)for(let x=0;x<16;x++){const a=point(y,x),b=point(y+1,x),c=point(y+1,x+1),d=point(y,x+1);for(const p of [a,b,c,a,c,d])sphere.push(...p,...p);}
@@ -339,7 +340,7 @@
    const pr=gl.createProgram(),a=shader(gl.VERTEX_SHADER,rv),b=shader(gl.FRAGMENT_SHADER,fs);
    gl.attachShader(pr,a);gl.attachShader(pr,b);gl.linkProgram(pr);gl.deleteShader(a);gl.deleteShader(b);
    if(!gl.getProgramParameter(pr,gl.LINK_STATUS))throw Error('SMASH_RIG_LINK');
-   const uniforms=Object.fromEntries(['eye','right','up','forward','zoom','aspect','bones[0]','materialId','shadowPass','fabric','metal'].map(n=>[n,gl.getUniformLocation(pr,n)]));
+   const uniforms=Object.fromEntries(['eye','right','up','forward','zoom','aspect','fxPos','fxColor','fxPower','bones[0]','materialId','shadowPass','fabric','metal'].map(n=>[n,gl.getUniformLocation(pr,n)]));
    const bytes=s=>Uint8Array.from(w.atob(s),c=>c.charCodeAt(0));
    const parts=RIG_DATA.meshes.map(({vertices,indices,count,material})=>{
     const vao=gl.createVertexArray(),vbo=gl.createBuffer(),ibo=gl.createBuffer();
@@ -397,7 +398,8 @@
    }
    return {paint(m,far,cam,viewRight,viewUp,forward,aspect,shadow=false){
     boneMatrices(m,far);gl.useProgram(pr);
-    for(const [key,value] of Object.entries({eye:cam.eye,right:viewRight,up:viewUp,forward}))gl.uniform3fv(uniforms[key],value);
+    for(const [key,value] of Object.entries({eye:cam.eye,right:viewRight,up:viewUp,forward,fxPos:cam.fxPos,fxColor:cam.fxColor}))gl.uniform3fv(uniforms[key],value);
+    gl.uniform1f(uniforms.fxPower,cam.fxPower);
     gl.uniform1f(uniforms.zoom,cam.zoom*1.52);gl.uniform1f(uniforms.aspect,aspect);gl.uniform1i(uniforms.shadowPass,shadow?1:0);gl.uniformMatrix4fv(uniforms['bones[0]'],false,matrices);
     gl.uniform3fv(uniforms.fabric,far?[.13,.22,.33]:[.085,.17,.31]);gl.uniform3fv(uniforms.metal,far?[.53,.64,.75]:[.73,.81,.88]);
     for(const p of parts){gl.bindVertexArray(p.vao);gl.uniform1i(uniforms.materialId,p.material);gl.drawElements(gl.TRIANGLES,p.count,gl.UNSIGNED_SHORT,0);}
@@ -473,7 +475,11 @@
   function paint(scene,r,phase,t){if(lost||gl.isContextLost())throw Error('SMASH_CONTEXT_LOST');const now=w.performance?.now?.()??0;if(last!==null&&now-last<150&&now-last>26){slow++;fast=0;}else{slow=Math.max(0,slow-1);if(last!==null&&now-last>=10&&now-last<19)fast++;else fast=0;}last=now;if(slow>=7){quality=Math.max(.5,quality-.1);slow=0;}if(fast>=100){quality=Math.min(1,quality+.05);fast=0;}
    const width=Math.round(540*quality),height=Math.round(620*quality);if(surface.width!==width||surface.height!==height){surface.width=width;surface.height=height;}gl.viewport(0,0,width,height);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.useProgram(program);
    const cam=camera(r,phase,t,scene),forward=norm(sub(cam.focus,cam.eye)),right=norm(cross(forward,V(0,1,0))),up=cross(right,forward);
-   for(const [key,value] of Object.entries({eye:cam.eye,right,up,forward}))gl.uniform3fv(uniforms[key],value);gl.uniform1f(uniforms.zoom,cam.zoom*1.52);gl.uniform1f(uniforms.aspect,width/height);
+   const level=rank(r),s=shots[r]||shots.N;
+   cam.fxPos=scene.hit?scene.shuttle:scene.player.joints.chest;
+   cam.fxColor=r==='LR'?V(.50,.63,1):r==='UR'?V(1,.68,.24):V(.55,.42,1);
+   cam.fxPower=phase==='shot'&&level>=2?(scene.hit?scene.impact*(level===4?1.05:.72):level>=3?ease(t/s.wind)*(level===4?.62:.37):0):0;
+   for(const [key,value] of Object.entries({eye:cam.eye,right,up,forward,fxPos:cam.fxPos,fxColor:cam.fxColor}))gl.uniform3fv(uniforms[key],value);gl.uniform1f(uniforms.fxPower,cam.fxPower);gl.uniform1f(uniforms.zoom,cam.zoom*1.52);gl.uniform1f(uniforms.aspect,width/height);
    balls.length=boxes.length=skinGroups.length=shuttles.length=0;stage();athlete(scene.other,true);athlete(scene.player,false);effects(scene,r,phase,t,quality);draw(box,boxes);drawSkin();draw(ball,balls);draw(shuttleMesh,shuttles);
    if(rig){if(quality>.75){rig.paint(scene.other,true,cam,right,up,forward,width/height,true);rig.paint(scene.player,false,cam,right,up,forward,width/height,true);}rig.paint(scene.other,true,cam,right,up,forward,width/height);rig.paint(scene.player,false,cam,right,up,forward,width/height);}
    if((frames++%60===0)&&gl.getError()!==gl.NO_ERROR)throw Error('SMASH_GL_DRAW');
@@ -501,7 +507,7 @@
     }
     if(k>=2)streak(scene.swingTrail||[],r==='LR'?'#ef9aff':s.color,k===4?6:4,(1-ease(a/(s.flight*.62)))*.65);
    }
-   backLogo(ctx,scene.player,cam.eye,p=>{const q=sub(p,cam.eye),z=Math.max(.15,dot(q,forward));return {x:W*(.5+dot(q,right)*cam.zoom*1.52/(2*(W/H)*z)),y:H*(.5-dot(q,up)*cam.zoom*1.52/(2*z))};});
+   backLogo(ctx,scene.player,cam.eye,p=>{const q=sub(p,cam.eye),z=dot(q,forward);if(z<.15)return {x:NaN,y:NaN};return {x:W*(.5+dot(q,right)*cam.zoom*1.52/(2*(W/H)*z)),y:H*(.5-dot(q,up)*cam.zoom*1.52/(2*z))};});
    const shade=ctx.createLinearGradient(0,0,0,H);shade.addColorStop(0,'#04091a99');shade.addColorStop(.22,'#04091a00');shade.addColorStop(.65,'#04091a00');shade.addColorStop(1,'#04091acc');ctx.fillStyle=shade;ctx.fillRect(0,0,W,H);
    // Soft bloom around the current hit/landing, with a continuous fade.
    // No full-screen strobe; reduced-motion bypasses the animated path.

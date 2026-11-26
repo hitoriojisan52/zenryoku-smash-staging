@@ -35,6 +35,14 @@ module.exports=async function(assets){
   assert.ok(bow.lHand[1]>bow.ls[1]+.22,'non-racket arm sights shuttle '+r);
   assert.ok(hit.rs[2]<hit.ls[2],'shoulder turns through hit '+r);
   assert.ok(bow.rf[2]>bow.lf[2]&&land.rf[2]<land.lf[2],'scissor foot switch '+r);
+  // Through the foot switch the body is still in the portrait frame.
+  const viewAt=s.wind+s.flight*.42,scene=api.sample(r,'shot',viewAt),cam=api.camera(r,'shot',viewAt,scene);
+  const sub=(a,b)=>a.map((x,i)=>x-b[i]),norm=a=>a.map(x=>x/Math.hypot(...a)),dot=(a,b)=>a.reduce((s,x,i)=>s+x*b[i],0),cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+  const forward=norm(sub(cam.focus,cam.eye)),right=norm(cross(forward,[0,1,0])),up=cross(right,forward);
+  for(const p of [scene.player.joints.lf,scene.player.joints.rf,scene.player.joints.head]){
+   const d=sub(p,cam.eye),z=dot(d,forward);
+   assert.ok(z>0&&Math.abs(dot(d,up)*cam.zoom*1.52/z)<.95&&Math.abs(dot(d,right)*cam.zoom*1.52/z/(540/620))<.95,'whole body at switch '+r);
+  }
   const finish=api.sample(r,'shot',s.wind+s.flight*.80).player;
   assert.ok(finish.racket[1]<api.sample(r,'shot',s.wind).player.racket[1]-.50,'low follow through '+r);
  }
