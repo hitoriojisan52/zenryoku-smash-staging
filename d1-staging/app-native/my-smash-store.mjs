@@ -146,5 +146,7 @@ export async function exchangeMySmash(args){
  const ss=[activeFence(c),guard(db,balance+'=?',id,s[0].balance)];
  for(const x of cards){const old=owned.find(y=>y.cardId===x.cardId);ss.push(q(db,'UPDATE app_smash_inventory SET quantity=quantity-? WHERE member_id=? AND card_id=? AND quantity=? AND quantity-?>=1',x.quantity,id,x.cardId,old.quantity,x.quantity),changed(db));}
  ss.push(journal(c,'exchange',c.op,1),changed(db));
- return commit(c,ss,{operationId:c.op,balance:s[0].balance+1,exchanged:5});
+ // Persist exact card-level exchange in the existing immutable receipt.
+ // Card IDs are already visible to this owner; no personal metadata is added.
+ return commit(c,ss,{operationId:c.op,balance:s[0].balance+1,exchanged:5,exchangedCards:cards});
 }
