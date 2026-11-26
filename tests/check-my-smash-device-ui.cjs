@@ -1,0 +1,22 @@
+'use strict';
+const assert=require('node:assert/strict'),vm=require('node:vm');
+module.exports=async function(assets){
+ const elem=()=>({hidden:false,disabled:false,value:'',textContent:'',children:[],handlers:{},parentElement:{hidden:false},addEventListener(n,f){this.handlers[n]=f;},append(...x){this.children.push(...x);},replaceChildren(...x){this.children=x;}});
+ const nodes={};for(const m of assets['my-smash.html'].matchAll(/id="([^"]+)"/g))nodes[m[1]]=elem();const $=id=>nodes[id];
+ $('smashYear').value='all';
+ let calls=[],closed=0,denied=false,gate=null;
+ const totals={practices:1,hours:2,venues:1,duty:0,shuttle:0,tournaments:0,visitors:0};
+ const window={SMDate:{date:x=>x},liff:{isInClient:()=>true,closeWindow:()=>closed++},SMD1Transport:{call:async(path,body)=>{
+  calls.push([path,body]);if(gate)await gate;if(denied)throw Object.assign(Error(),{status:403});
+  if(path.endsWith('/activity'))return {year:body.year,totals,months:[{month:'2026-11',practices:1,hours:2}],history:[{date:'2026-11-01',place:'架空',hours:2}],nextBefore:null};
+  if(path.endsWith('/matches'))return {year:body.year,matches:body.before?2:1,anonymousPairs:0,anonymousOpponents:0,peers:[{peerKey:'a'.repeat(64),name:'架空会員',pairs:body.before?2:1,opponents:0}],nextBefore:body.before?null:'2026-11-01'};
+  throw Error('unexpected API');
+ }}};
+ vm.runInNewContext(assets['d1-my-smash.js'],{window,document:{getElementById:id=>nodes[id],createElement:elem}});
+ const flush=()=>new Promise(r=>setImmediate(r));await flush();assert.equal($('smashContent').hidden,false);assert.match($('smashMatchTotal').textContent,/集計途中：1試合/);
+ await $('smashMoreMatches').handlers.click();assert.match($('smashMatchTotal').textContent,/^3試合/);assert.equal($('smashPeers').children.length,1);assert.equal($('smashMoreMatches').hidden,true);
+ denied=true;await $('smashReload').handlers.click();assert.equal($('smashContent').hidden,true);assert.equal($('smashPeers').children.length,0);
+ denied=false;let finish;gate=new Promise(r=>finish=r);const pending=$('smashReload').handlers.click();assert.equal($('smashReload').disabled,true);$('smashClose').handlers.click();finish();await pending;assert.equal(closed,1);assert.equal($('smashContent').hidden,true);
+ assert.equal(calls.length,7);
+ console.log('My Smash standalone generated UI: bounded pages, aggregation, denial clears data, close during load PASS');
+};
