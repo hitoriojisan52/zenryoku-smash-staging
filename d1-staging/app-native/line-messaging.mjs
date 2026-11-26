@@ -124,7 +124,9 @@ export async function sendVisitorNotification(env,notice,{fetchImpl=fetch}={}){
   const text=lines.join('\n');if(!validText(text))return 'unconfirmed';
   const deadline=AbortSignal.timeout(5000),bounded=(u,o)=>fetchImpl(u,{...o,signal:deadline});
   const token=await issueMessagingToken(env.APP_NATIVE_MESSAGING_CHANNEL_ID,env.APP_NATIVE_MESSAGING_SECRET,bounded);
-  const res=await bounded('https://api.line.me/v2/bot/message/'+endpoint,{method:'POST',redirect:'manual',headers:{authorization:'Bearer '+token,'content-type':'application/json','X-Line-Retry-Key':crypto.randomUUID()},body:JSON.stringify({to:recipient,messages:[{type:'text',text}]})});
+  const messages=[{type:'text',text}];
+  if(notice.kind==='request'&&/^\d{10}-[A-Za-z0-9]{8,20}$/.test(env.APP_NATIVE_LIFF_ID||'')&&/^[A-Za-z0-9_-]{3,100}$/.test(notice.practiceId||''))messages.push({type:'template',altText:'ビジター管理',template:{type:'buttons',text:'ビジター申請の確認はこちらから',actions:[{type:'uri',label:'ビジター管理',uri:'https://liff.line.me/'+env.APP_NATIVE_LIFF_ID+'?entry=visitorAdmin&practiceId='+encodeURIComponent(notice.practiceId)}]}});
+  const res=await bounded('https://api.line.me/v2/bot/message/'+endpoint,{method:'POST',redirect:'manual',headers:{authorization:'Bearer '+token,'content-type':'application/json','X-Line-Retry-Key':crypto.randomUUID()},body:JSON.stringify({to:recipient,messages})});
   // API acceptance is NOT evidence of delivery to the recipient. No automatic resend.
   return res.status===200&&!res.redirected?'accepted':'unconfirmed';
  }catch{return 'unconfirmed';}

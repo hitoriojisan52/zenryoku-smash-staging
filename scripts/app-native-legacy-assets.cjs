@@ -748,6 +748,10 @@ function legacyAssets(root){
  assets['match-view.html']=assets['match.html'].replace('data-match-mode="management"','data-match-mode="view"');
  for(const file of ['match.html','match-view.html']){const revision=require('node:crypto').createHash('sha256').update(assets['match.js']).digest('hex');assets[file]=assets[file].replace(/src="match\.js(?:\?v=[^"]+)?"/,'src="match.js?v='+revision+'"');}
  // Content-address the actual generated script, not the legacy version tag.
+ // Native-only notification navigation; legacy Pages/GAS contract stays unchanged.
+ assets['live.html']=assets['live.html'].replaceAll('メンバー権限管理','権限・通知設定');
+ replaceAsset('live-access-v2.js','   async openFromCheckLink(){','   async openFromNoticeLink(){if(document.body.dataset.noticeAccess!=="true"||actorRole!=="admin")return false;await open();if(dialog.open)$("memberAccessPending").scrollIntoView?.({block:"start"});return true;},\n   async openFromCheckLink(){');
+ replaceAsset('live.js','.then(()=>{if(!D1_STANDARD_PATH)return window.SMLiveAccess?.openFromCheckLink?.();})','.then(()=>{if(D1_STANDARD_PATH&&document.body.dataset.noticeAccess==="true")return window.SMLiveAccess?.openFromNoticeLink?.();if(!D1_STANDARD_PATH)return window.SMLiveAccess?.openFromCheckLink?.();})');
  const liveRevision=require('node:crypto').createHash('sha256').update(assets['live.js']).digest('hex');
  const liveSrc=/src="live\.js(?:\?v=[^"]+)?"/g;
  if([...assets['live.html'].matchAll(liveSrc)].length!==1)throw Error('native live script version contract');

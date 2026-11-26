@@ -74,7 +74,7 @@ const attendanceLink=env=>{if(!/^\d{10}-[A-Za-z0-9]{8,20}$/.test(env.APP_NATIVE_
 const button=env=>({type:'template',altText:'参加連絡・予定修正',template:{type:'buttons',text:'出欠登録はこちらから',actions:[{type:'uri',label:'参加連絡・予定修正',uri:attendanceLink(env)}]}});
 const brace=s=>s.replaceAll('{','{{').replaceAll('}','}}');
 export function groupMessages(ps,env){const text='{all}\n'+brace('🏸 練習参加受付開始のお知らせ\n受付中の練習日程をお知らせします。\n\n'+list(ps));if(text.length>4800)fail('unavailable');return [{type:'textV2',text,substitution:{all:{type:'mention',mentionee:{type:'all'}}}},button(env)];}
-export function followMessages(ps,env){const text='🏸 出欠登録のお願い\n開催3日前です。以下の練習日程は未回答です。\n\n'+list(ps)+'\n\n参加・未定・欠席のいずれかを登録してください。';if(text.length>4800)fail('unavailable');return [{type:'text',text},button(env)];}
+export function followMessages(ps,env,name){if(!clean(name,100))fail('unavailable');const text='🏸 出欠登録のお願い\n\n'+name+'さん\n\n開催3日前です。以下の練習日程は未回答です。\n\n'+list(ps)+'\n\n参加・未定・欠席のいずれかを登録してください。';if(text.length>4800)fail('unavailable');return [{type:'text',text},button(env)];}
 const eligibleMembers="SELECT m.member_id,m.display_name,m.line_user_id FROM members m WHERE m.active=1 AND COALESCE((SELECT follow_enabled FROM app_notification_preferences f WHERE f.member_id=m.member_id),1)=1 AND NOT EXISTS(SELECT 1 FROM withdrawal_history w WHERE w.member_id=m.member_id) AND NOT EXISTS(SELECT 1 FROM participant_action_archive x WHERE x.participant_id=m.member_id AND x.status<>'completed') ORDER BY m.member_id LIMIT 501";
 async function targetGroups(db,day){
  const ps=rows(await q(db,practiceSql+' AND p.practice_date=? ORDER BY p.start_time,p.practice_id LIMIT 121',thirdDay(day)).all());
@@ -142,9 +142,21 @@ export async function runNotifications(controller,env,{clock=()=>new Date(),fetc
    // Get quota before taking the final target snapshot so preference and
    // attendance changes during upstream calls are reflected.
    await available();await getToken();
-   for(const g of await targetGroups(db,day)){
-    const n=g.ms.length,names=g.ms.map(m=>m.display_name);
-    await deliver('follow',g.ps,names,n,'/v2/bot/message/multicast',{to:g.ms.map(m=>m.line_user_id),messages:followMessages(g.ps,env)});
+   // Personal text cannot be multicast. Persist the entire planned batch before
+   // calling LINE and record each result. Bound provider requests on this Worker
+   // invocation; excess is explicit, not a silent omission. Send stays disabled
+   // until the larger-batch continuation/real quota path is approved.
+   const pending=[];let remaining=await available(),slots=35;
+   for(const g of await targetGroups(db,day))for(const m of g.ms){
+    const e={kind:'follow',dates:g.ps.map(line),names:[m.display_name],count:1,status:'skipped',reason:remaining<1?'無料枠不足':'配信処理上限',estimated:0};
+    if(remaining>0&&slots>0&&notificationDay(controller,clock())){e.status='processing';e.reason='送信結果未確定';e.estimated=1;remaining--;slots--;pending.push({e,messages:followMessages(g.ps,env,m.display_name),to:m.line_user_id,key:crypto.randomUUID()});}
+    entries.push(e);
+   }
+   await save();
+   const auth=await getToken();
+   for(let i=0;i<pending.length;i+=5){
+    await Promise.all(pending.slice(i,i+5).map(async x=>{try{x.e.status=await provider(auth,fetchImpl,'/v2/bot/message/push',{to:x.to,messages:x.messages},x.key);x.e.reason=x.e.status==='accepted'?'API受付成功':x.e.status==='failed'?'API受付失敗':'送信結果不明・自動再送なし';if(x.e.status==='failed')x.e.estimated=0;}catch{x.e.status='unknown';x.e.reason='送信結果不明・自動再送なし';}}));
+    await save();
    }
   }
  }catch{await record('follow',[],[],0,'skipped','対象者・利用枠を確認できません');}

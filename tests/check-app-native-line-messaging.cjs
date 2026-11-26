@@ -130,7 +130,7 @@ const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite')
  assert.equal(notifications[0].body.to,group);assert.deepEqual(notifications[0].body.messages[0].substitution,{all:{type:'mention',mentionee:{type:'all'}}});
  assert.match(notifications[0].body.messages[0].text,/11\/28\(土\)/);assert.doesNotMatch(notifications[0].body.messages[0].text,/12\/6|11\/24/);
  assert.match(notifications[0].body.messages[1].template.actions[0].uri,/entry=attendance$/);
- assert.deepEqual(notifications[1].body.to,[sub]);assert.equal((await runN()).skipped,true);assert.equal(notifications.length,2);
+ assert.equal(notifications[1].body.to,sub);assert.match(notifications[1].body.messages[0].text,/架空会員0さん/);assert.equal((await runN()).skipped,true);assert.equal(notifications.length,2);
  const record=day=>JSON.parse(nd.prepare('SELECT entries_json FROM app_notification_runs WHERE run_date=?').get(day).entries_json);
  assert.deepEqual(record('2026-11-25').map(x=>[x.kind,x.status,x.estimated]),[['group','accepted',30],['follow','accepted',1]]);
  assert.equal(JSON.stringify(record('2026-11-25')).includes(sub),false);
