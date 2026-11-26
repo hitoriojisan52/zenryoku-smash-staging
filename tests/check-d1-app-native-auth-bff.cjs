@@ -1495,6 +1495,41 @@ const {DatabaseSync}=require('node:sqlite');
  qValue={type:'limited',value:200};qUsed={totalUsage:201};assert.equal((await (await quota()).json()).data.used,201);
  qUsed={totalUsage:-1};assert.equal((await quota()).status,503);qUsed={totalUsage:12};qStatus=429;assert.equal((await quota()).status,503);assert.equal(JSON.stringify(sql.prepare('SELECT * FROM operation_audit ORDER BY rowid').all()),before);
  console.log('Developer LINE quota: authorized, no provider calls on denied/CSRF/input, actual limit/none/zero/over, approximate count, outage and no business write PASS');}
+ {
+ sql.exec(fs.readFileSync(path.join(root,'d1-staging/app-native/notification-candidate.sql'),'utf8'));
+ const ne={...devEnv,APP_NATIVE_NOTIFICATION_ENABLED:'true',APP_NATIVE_NOTIFICATION_GROUP_ID:'C'+'2'.repeat(32)};
+ assert.equal((await session(third,ne)).notificationAvailable,true);
+ const ncall=(p,b,h=th,e=ne)=>lc('notification/'+p,h,b,e);
+ assert.equal((await ncall('history',{month:'2026-11'},otherHead)).status,403);
+ assert.equal((await ncall('history',{month:'2026-11'},th,devEnv)).status,404);
+ const list=async()=> (await (await lc('member/manage/list',th,{},ne)).json()).data;
+ let n=await list();assert.equal(n.notification.groupEnabled,false);assert.equal(n.notification.sendEnabled,false);assert.ok(n.members.every(m=>m.followEnabled===true&&m.followVersion===0));
+ const change={kind:'follow',memberId:dev,enabled:false,expectedVersion:0,operationId:'OP-NOTIFY-PREF-0001'};
+ assert.equal((await ncall('settings',change,otherHead)).status,403);
+ assert.equal((await ncall('settings',change)).status,200);assert.equal((await ncall('settings',change)).status,200);
+ n=await list();assert.equal(n.members.find(m=>m.memberId===dev).followEnabled,false);
+ assert.equal((await ncall('settings',{...change,enabled:true,operationId:'OP-NOTIFY-PREF-0002'})).status,409);
+ assert.equal((await ncall('settings',{kind:'group',memberId:null,enabled:true,expectedVersion:0,operationId:'OP-NOTIFY-GROUP-0001'},th,{...ne,APP_NATIVE_NOTIFICATION_GROUP_ID:''})).status,409);
+ assert.equal((await ncall('settings',{kind:'group',memberId:null,enabled:true,expectedVersion:0,operationId:'OP-NOTIFY-GROUP-0001'})).status,200);
+ assert.equal((await list()).notification.groupEnabled,true);
+ assert.deepEqual((await (await ncall('history',{month:'2026-11'})).json()).data.entries,[]);
+ // Settings-only deployment witness permits member opt-out, not a live group
+ // or scheduled runs. Do not query actual LINE or mutate actual configuration.
+ sql.exec("UPDATE app_notification_settings SET group_enabled=0");
+ const witness=require('../scripts/app-native-business-stage.cjs').notificationWitnessSql();
+ assert.deepEqual({...sql.prepare(witness).get()},{settings:1,bad:0});
+ sql.exec("UPDATE app_notification_settings SET group_enabled=1");
+ assert.equal(sql.prepare(witness).get().bad,1);
+ sql.exec("UPDATE app_notification_settings SET group_enabled=0");
+ const {runNotifications,notificationDay,thirdDay}=await import('../d1-staging/app-native/notifications.mjs');
+ const scheduled=new Date('2026-11-25T03:00:00Z'),controller={cron:'0 3 * * *',scheduledTime:scheduled.getTime()};
+ assert.equal(notificationDay(controller,scheduled),'2026-11-25');assert.equal(notificationDay(controller,new Date(scheduled.getTime()+600001)),null);assert.equal(thirdDay('2026-12-30'),'2027-01-02');assert.equal(thirdDay('2028-02-27'),'2028-03-01');
+ // Existing fully constrained fixture remains unchanged. Add only a separate
+ // candidate run using an intentionally non-sending environment.
+ assert.deepEqual(await runNotifications(controller,ne,{clock:()=>scheduled,fetchImpl:()=>{throw Error('must not call LINE')}}),{ok:true,skipped:true});
+ assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM app_notification_runs').get().n,0);
+ console.log('Notification settings HTTP: admin and flag gates, default ON/OFF, idempotent mutation, version conflict, group approval and empty history PASS');
+ }
  const auditMembers=await lc('developer/audit-members',th,{},devEnv);assert.equal(auditMembers.status,200);const audUsers=(await auditMembers.json()).data.members;assert.ok(audUsers.some(x=>x.memberId===dev));assert.ok(audUsers.every(x=>!Object.hasOwn(x,'lineUserId')));
  const hist=await lc('developer/audit-history',th,{memberId:dev,period:'all',group:'developer',before:null},devEnv);assert.equal(hist.status,200);const history=(await hist.json()).data;assert.ok(history.entries.some(x=>x.label==='パスフレーズ変更'));assert.ok(history.entries.some(x=>x.label==='自身の権限切替'));assert.ok(!JSON.stringify(history).includes(masterHash));assert.ok(!JSON.stringify(history).includes(replacementPin));assert.equal((await lc('developer/audit-members',otherHead,{},devEnv)).status,403);
  const deniedVisitor=await lc('visitor/modify',otherHead,{operationId:'OP-SYN-DEV-DENIED',requestId:'VR-TEST-12345678',expectedVersion:0,action:'adminDelete'},devEnv);assert.equal(deniedVisitor.status,403);

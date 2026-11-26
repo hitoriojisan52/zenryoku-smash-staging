@@ -1,0 +1,152 @@
+/** Dedicated native notification candidate. No legacy API, HTTP send or public group discovery. */
+import {appNativeNowJst,appNativeCurrentAdmin,appNativeHashRequest,appNativeLookupOperation,ScheduleWriteError} from './schedule-add.mjs';
+import {messagingReady,issueMessagingToken,readMessageQuota} from './line-messaging.mjs';
+const fail=code=>{throw new ScheduleWriteError(code);};
+const q=(db,s,...args)=>db.prepare(s).bind(...args);
+const guard=(db,s,...args)=>q(db,"SELECT CASE WHEN "+s+" THEN 1 ELSE json_extract('NOTIFICATION_GUARD','$.ok') END AS authorized",...args);
+const rows=r=>{if(r?.success!==true||!Array.isArray(r.results))fail('unavailable');return r.results;};
+const id=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{3,100}$/.test(x);
+const sub=x=>typeof x==='string'&&/^U[0-9a-f]{32}$/i.test(x);
+const gid=x=>typeof x==='string'&&/^C[0-9a-f]{32}$/i.test(x);
+const count=x=>Number.isSafeInteger(x)&&x>=0;
+const clean=(x,max)=>typeof x==='string'&&x.length>0&&x.length<=max&&!/[\u0000-\u001f\u007f]/.test(x);
+const ready="EXISTS(SELECT 1 FROM app_setup_state WHERE singleton_key='app' AND state='ready' AND generation=2)";
+const adminGuard=(db,actor,subject)=>guard(db,ready+" AND EXISTS(SELECT 1 FROM members WHERE member_id=? AND line_user_id=? AND active=1 AND is_admin=1)",actor,subject);
+export const notificationEnabled=env=>env.APP_NATIVE_NOTIFICATION_ENABLED==='true';
+export const notificationSendEnabled=env=>notificationEnabled(env)&&env.APP_NATIVE_NOTIFICATION_SEND_ENABLED==='true'&&messagingReady(env);
+const groupConfigured=env=>gid(env.APP_NATIVE_NOTIFICATION_GROUP_ID);
+export async function changeNotificationSetting({db,verifiedLineSubject:subject,body:b,auditHmacKey,now=new Date(),env}){
+ if(!notificationEnabled(env))fail('not_found');
+ if(!b||Object.keys(b).length!==5||!['group','follow'].includes(b.kind)||typeof b.enabled!=='boolean'||!count(b.expectedVersion)||!id(b.operationId)||b.operationId.length<12||!(b.kind==='group'?b.memberId===null:id(b.memberId)))fail('invalid_input');
+ if(b.kind==='group'&&b.enabled&&!groupConfigured(env))fail('conflict');
+ const actor=await appNativeCurrentAdmin(db,subject),target=b.kind==='group'?'notifications':b.memberId,op='notification.setting',hash=await appNativeHashRequest(auditHmacKey,[op,actor,b.kind,target,b.enabled,b.expectedVersion]);
+ const prior=await appNativeLookupOperation(db,b.operationId);
+ if(prior){let v;try{v=JSON.parse(prior.result_json);}catch{fail('conflict');}if(prior.operation!==op||prior.actor_member_id!==actor||prior.target_id!==target||v.requestHash!==hash)fail('conflict');return {ok:true,data:v.response};}
+ // Distinguish an already-observed version conflict from an uncertain write.
+ const current=b.kind==='group'?await q(db,"SELECT version FROM app_notification_settings WHERE singleton_key='notifications'").first():await q(db,"SELECT COALESCE((SELECT version FROM app_notification_preferences WHERE member_id=m.member_id),0) AS version FROM members m WHERE m.member_id=? AND m.active=1",target).first();
+ if(current?.version!==b.expectedVersion)fail('conflict');
+ const statements=[adminGuard(db,actor,subject),guard(db,'NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=?)',b.operationId)];
+ if(b.kind==='group'){
+  statements.push(guard(db,"EXISTS(SELECT 1 FROM app_notification_settings WHERE singleton_key='notifications' AND version=?)",b.expectedVersion),q(db,"UPDATE app_notification_settings SET group_enabled=?,version=version+1 WHERE singleton_key='notifications' AND version=?",Number(b.enabled),b.expectedVersion));
+ }else{
+  statements.push(guard(db,"EXISTS(SELECT 1 FROM members WHERE member_id=? AND active=1) AND COALESCE((SELECT version FROM app_notification_preferences WHERE member_id=?),0)=?",target,target,b.expectedVersion),
+   q(db,"INSERT INTO app_notification_preferences(member_id,follow_enabled,version) VALUES(?,?,1) ON CONFLICT(member_id) DO UPDATE SET follow_enabled=excluded.follow_enabled,version=app_notification_preferences.version+1",target,Number(b.enabled)));
+ }
+ const response={operationId:b.operationId,kind:b.kind,memberId:b.memberId,enabled:b.enabled,version:b.expectedVersion+1};
+ statements.push(guard(db,'changes()=1'),q(db,'INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,?,?,?,?,?)',b.operationId,op,actor,now.toISOString(),target,JSON.stringify({requestHash:hash,response})));
+ try{const result=await db.batch(statements);if(!Array.isArray(result)||result.length!==statements.length||result.some(x=>x?.success!==true))fail('result_unknown');}
+ catch{let saved;try{saved=await appNativeLookupOperation(db,b.operationId);}catch{fail('result_unknown');}if(!saved||saved.operation!==op||saved.actor_member_id!==actor||saved.target_id!==target)fail('result_unknown');let v;try{v=JSON.parse(saved.result_json);}catch{fail('result_unknown');}if(v.requestHash!==hash||JSON.stringify(v.response)!==JSON.stringify(response))fail('result_unknown');}
+ return {ok:true,data:response};
+}
+export async function readNotificationHistory({db,verifiedLineSubject:subject,body:b,env}){
+ if(!notificationEnabled(env))fail('not_found');
+ if(!b||Object.keys(b).length!==1||typeof b.month!=='string'||!/^\d{4}-(0[1-9]|1[0-2])$/.test(b.month))fail('invalid_input');
+ const actor=await appNativeCurrentAdmin(db,subject);
+ const result=await db.batch([adminGuard(db,actor,subject),q(db,"SELECT run_date,started_at,state,entries_json FROM app_notification_runs WHERE substr(run_date,1,7)=? ORDER BY run_date DESC",b.month)]);
+ const entries=[];
+ for(const r of rows(result[1])){
+  const x=JSON.parse(r.entries_json);if(!Array.isArray(x))fail('unavailable');
+  for(const e of x){
+   if(!['group','follow'].includes(e?.kind)||!['processing','accepted','failed','unknown','skipped'].includes(e.status)||!Array.isArray(e.dates)||e.dates.length>120||e.dates.some(v=>!clean(v,200))||!Array.isArray(e.names)||e.names.length>500||e.names.some(v=>!clean(v,200))||!count(e.count)||!count(e.estimated)||!clean(e.reason,100))fail('unavailable');
+   entries.push({kind:e.kind,dates:e.dates,names:e.names,count:e.count,estimated:e.estimated,at:r.started_at,status:e.status==='processing'?'unknown':e.status,reason:e.status==='processing'?'送信結果不明・自動再送なし':e.reason});
+  }
+  if(r.state==='running'&&!x.length)entries.push({kind:'run',at:r.started_at,status:'unknown',reason:'実行結果不明',dates:[],names:[],count:0,estimated:0});
+ }
+ return {ok:true,data:{entries}};
+}
+// Same open-ledger / archive lock conditions as participation.mjs. No attendance mutation.
+const eligible="p.enabled=1 AND NOT EXISTS(SELECT 1 FROM match_delete_archive_chunks x WHERE x.practice_id=p.practice_id AND x.status<>'completed') AND (SELECT COUNT(*) FROM ledger_rows l WHERE l.practice_id=p.practice_id AND l.kind='practice')=1 AND EXISTS(SELECT 1 FROM ledger_rows l WHERE l.practice_id=p.practice_id AND l.row_id='P-'||p.practice_id AND l.kind='practice' AND l.status='open' AND l.ledger_date=p.practice_date AND l.publish_operation_id=p.confirm_operation_id)";
+const practiceSql="SELECT p.practice_id,p.practice_date,p.place,p.start_time,p.end_time FROM practices p WHERE "+eligible;
+export function notificationDay(controller,now){
+ if(controller?.cron!=='0 3 * * *'||!Number.isSafeInteger(controller.scheduledTime)||!(now instanceof Date)||!Number.isFinite(now.getTime()))return null;
+ const t=new Date(controller.scheduledTime);
+ if(t.getUTCHours()!==3||t.getUTCMinutes()!==0||t.getUTCSeconds()!==0||t.getUTCMilliseconds()!==0||now<t||now-t>600000||appNativeNowJst(t)!==appNativeNowJst(now))return null;
+ return appNativeNowJst(t);
+}
+export function thirdDay(day){return new Date(Date.parse(day+'T00:00:00Z')+3*86400000).toISOString().slice(0,10);}
+const weekdays=['日','月','火','水','木','金','土'];
+function line(p){
+ if(!clean(p.place,100)||!id(p.practice_id)||!/^\d{4}-\d\d-\d\d$/.test(p.practice_date)||!/^([01]\d|2[0-3]):[0-5]\d$/.test(p.start_time)||!/^([01]\d|2[0-3]):[0-5]\d$/.test(p.end_time)||p.start_time>=p.end_time)fail('unavailable');
+ const d=new Date(p.practice_date+'T00:00:00Z');return (d.getUTCMonth()+1)+'/'+d.getUTCDate()+'('+weekdays[d.getUTCDay()]+')'+p.start_time.replace(/^0/,'')+'～'+p.end_time.replace(/^0/,'')+'@'+p.place;
+}
+function list(ps){let last='',out=[];for(const p of ps){const m=p.practice_date.slice(0,7);if(last!==m){last=m;out.push('■'+m.replace('-','年')+'月');}out.push(line(p));}return out.join('\n');}
+const attendanceLink=env=>{if(!/^\d{10}-[A-Za-z0-9]{8,20}$/.test(env.APP_NATIVE_LIFF_ID||''))fail('unavailable');return 'https://liff.line.me/'+env.APP_NATIVE_LIFF_ID+'?entry=attendance';};
+const button=env=>({type:'template',altText:'参加連絡・予定修正',template:{type:'buttons',text:'出欠登録はこちらから',actions:[{type:'uri',label:'参加連絡・予定修正',uri:attendanceLink(env)}]}});
+const brace=s=>s.replaceAll('{','{{').replaceAll('}','}}');
+export function groupMessages(ps,env){const text='{all}\n'+brace('🏸 練習参加受付開始のお知らせ\n受付中の練習日程をお知らせします。\n\n'+list(ps));if(text.length>4800)fail('unavailable');return [{type:'textV2',text,substitution:{all:{type:'mention',mentionee:{type:'all'}}}},button(env)];}
+export function followMessages(ps,env){const text='🏸 出欠登録のお願い\n開催3日前です。以下の練習日程は未回答です。\n\n'+list(ps)+'\n\n参加・未定・欠席のいずれかを登録してください。';if(text.length>4800)fail('unavailable');return [{type:'text',text},button(env)];}
+const eligibleMembers="SELECT m.member_id,m.display_name,m.line_user_id FROM members m WHERE m.active=1 AND COALESCE((SELECT follow_enabled FROM app_notification_preferences f WHERE f.member_id=m.member_id),1)=1 AND NOT EXISTS(SELECT 1 FROM withdrawal_history w WHERE w.member_id=m.member_id) AND NOT EXISTS(SELECT 1 FROM participant_action_archive x WHERE x.participant_id=m.member_id AND x.status<>'completed') ORDER BY m.member_id LIMIT 501";
+async function targetGroups(db,day){
+ const ps=rows(await q(db,practiceSql+' AND p.practice_date=? ORDER BY p.start_time,p.practice_id LIMIT 121',thirdDay(day)).all());
+ if(ps.length>120)fail('unavailable');if(!ps.length)return [];
+ const ms=rows(await q(db,eligibleMembers).all());if(ms.length>500||ms.some(m=>!id(m.member_id)||!sub(m.line_user_id)||!clean(m.display_name,100)))fail('unavailable');
+ const answers=rows(await q(db,"SELECT a.participant_id,a.practice_id FROM attendances a JOIN practices p ON p.practice_id=a.practice_id WHERE p.practice_date=? AND p.enabled=1",thirdDay(day)).all());
+ const keys=new Set(answers.map(a=>a.participant_id+'|'+a.practice_id)),groups=new Map();
+ for(const m of ms){const missing=ps.filter(p=>!keys.has(m.member_id+'|'+p.practice_id));if(!missing.length)continue;const k=JSON.stringify(missing.map(p=>p.practice_id));if(!groups.has(k))groups.set(k,{ps:missing,ms:[]});groups.get(k).ms.push(m);}
+ if(groups.size>5)fail('unavailable');return [...groups.values()];
+}
+async function provider(token,fetchImpl,path,body,key){
+ const resp=await fetchImpl('https://api.line.me'+path,{method:body?'POST':'GET',redirect:'manual',cache:'no-store',headers:{authorization:'Bearer '+token,...(body?{'content-type':'application/json','X-Line-Retry-Key':key}:{})},...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(8000)});
+ if(resp.redirected)throw Error('unavailable');if(!body){if(resp.status!==200)throw Error('unavailable');return resp.json();}
+ return resp.status===200||resp.status===409&&resp.headers.get('x-line-accepted-request-id')?'accepted':resp.status>=400&&resp.status<500?'failed':'unknown';
+}
+/** A claimed calendar day never runs again, even after a lost response.
+ * A processing entry is persisted before provider invocation. No automatic replay.
+ * This deliberately prefers missed delivery to duplicate / stale delivery.
+ */
+export async function runNotifications(controller,env,{clock=()=>new Date(),fetchImpl=fetch}={}){
+ const now=clock(),day=notificationDay(controller,now);
+ if(!day||!notificationSendEnabled(env))return {ok:true,skipped:true};
+ const db=env.APP_NATIVE_BFF_DB;
+ const claim=await q(db,"INSERT OR IGNORE INTO app_notification_runs(run_date,started_at,state,entries_json) SELECT ?,?,'running','[]' WHERE "+ready,day,now.toISOString()).run();
+ if(claim?.success!==true)fail('unavailable');if(claim.meta?.changes!==1)return {ok:true,skipped:true};
+ const entries=[];
+ async function save(done=false){const x=await q(db,"UPDATE app_notification_runs SET entries_json=?,state=? WHERE run_date=? AND state='running'",JSON.stringify(entries),done?'done':'running',day).run();if(x?.success!==true||x.meta?.changes!==1)fail('unavailable');}
+ async function record(kind,ps,names,n,status,reason,estimated=0){const e={kind,dates:ps.map(line),names,count:n,status,reason,estimated};entries.push(e);await save();return e;}
+ let token,budget=null;
+ async function available(){if(budget!==null)return budget;const quota=await readMessageQuota(env,{fetchImpl,clock});budget=quota.limit===null?0:Math.max(0,quota.limit-quota.used-30);return budget;}
+ async function getToken(){return token||(token=await issueMessagingToken(env.APP_NATIVE_MESSAGING_CHANNEL_ID,env.APP_NATIVE_MESSAGING_SECRET,fetchImpl));}
+ async function deliver(kind,ps,names,n,endpoint,body){
+  if(await available()<n){await record(kind,ps,names,n,'skipped','無料枠不足');return;}
+  if(!notificationDay(controller,clock())){await record(kind,ps,names,n,'skipped','配信時刻超過');return;}
+  const auth=await getToken(),key=crypto.randomUUID(),e=await record(kind,ps,names,n,'processing','送信結果未確定',n);
+  // Reserve even for ambiguous or rejected responses; do not spend it twice.
+  budget-=n;try{e.status=await provider(auth,fetchImpl,endpoint,body,key);e.reason=e.status==='accepted'?'API受付成功':e.status==='failed'?'API受付失敗':'送信結果不明・自動再送なし';if(e.status==='failed')e.estimated=0;}catch{e.status='unknown';e.reason='送信結果不明・自動再送なし';}await save();
+ }
+ if(day.endsWith('-25')){
+  let ps=[];try{
+   const state=await q(db,"SELECT group_enabled FROM app_notification_settings WHERE singleton_key='notifications'").first();
+   ps=rows(await q(db,practiceSql+' AND p.practice_date>=? ORDER BY p.practice_date,p.start_time,p.practice_id LIMIT 121',day).all());
+   if(ps.length>120||![0,1].includes(state?.group_enabled))fail('unavailable');
+   if(!state.group_enabled)await record('group',[],[],0,'skipped','設定OFF');
+   else if(!ps.length)await record('group',[],[],0,'skipped','受付中の日程なし');
+   else if(!groupConfigured(env))await record('group',ps,[],0,'skipped','配信先未登録');
+   else{
+    const to=env.APP_NATIVE_NOTIFICATION_GROUP_ID,auth=await getToken();
+    const summary=await provider(auth,fetchImpl,'/v2/bot/group/'+to+'/summary'),size=await provider(auth,fetchImpl,'/v2/bot/group/'+to+'/members/count');
+    if(summary?.groupId!==to||!clean(summary.groupName,200)||!count(size?.count)||size.count===0)fail('unavailable');
+    await available();const current=await q(db,"SELECT group_enabled FROM app_notification_settings WHERE singleton_key='notifications'").first();
+    ps=rows(await q(db,practiceSql+' AND p.practice_date>=? ORDER BY p.practice_date,p.start_time,p.practice_id LIMIT 121',day).all());
+    if(current?.group_enabled!==1)await record('group',ps,[],0,'skipped','設定OFF');
+    else if(!ps.length||ps.length>120)await record('group',[],[],0,'skipped','受付中の日程なし・件数超過');
+    else await deliver('group',ps,[summary.groupName],size.count,'/v2/bot/message/push',{to,messages:groupMessages(ps,env)});
+   }
+  }catch{await record('group',[],[],0,'skipped','日程・配信先・利用枠を確認できません');}
+ }
+ try{
+  // Fresh target snapshot taken after group notification. Each group shares a
+  // missing-date set; one multicast request, not one message per practice.
+  const groups=await targetGroups(db,day);
+  if(!groups.length){const p=await q(db,practiceSql+' AND p.practice_date=? LIMIT 1',thirdDay(day)).first();if(p)await record('follow',[p],[],0,'skipped','対象者なし');}
+  else{
+   // Get quota before taking the final target snapshot so preference and
+   // attendance changes during upstream calls are reflected.
+   await available();await getToken();
+   for(const g of await targetGroups(db,day)){
+    const n=g.ms.length,names=g.ms.map(m=>m.display_name);
+    await deliver('follow',g.ps,names,n,'/v2/bot/message/multicast',{to:g.ms.map(m=>m.line_user_id),messages:followMessages(g.ps,env)});
+   }
+  }
+ }catch{await record('follow',[],[],0,'skipped','対象者・利用枠を確認できません');}
+ await save(true);return {ok:true,entries:entries.length};
+}

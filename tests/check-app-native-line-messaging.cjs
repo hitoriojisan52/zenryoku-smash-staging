@@ -92,5 +92,51 @@ const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite')
  assert.ok(await deployment.inspectGate(c,true,async()=>new Response(null,{status:401})));
  assert.equal(await deployment.inspectGate(c,true,async()=>new Response(null,{status:200})),false);
  await stageDeploy.upload(c,'export default {}',async(u,o)=>{const meta=JSON.parse(await o.body.get('metadata').text());assert.deepEqual(meta.bindings,bindings);assert.deepEqual(meta.keep_bindings,['d1','plain_text','secret_text']);return Response.json({success:true});},{preserve:true,pdfAssets:{jwt:'fictional',config:{}},messagingBot:bot});
+ // Notification-only fictional SQLite fixture; the injected provider never
+ // reaches a network. Reuse the existing fake credential/token fixture.
+ const {runNotifications,thirdDay}=await import('../d1-staging/app-native/notifications.mjs');
+ const nd=new DatabaseSync(':memory:');
+ nd.exec("CREATE TABLE members(member_id TEXT PRIMARY KEY,line_user_id TEXT,active INT,display_name TEXT); CREATE TABLE practices(practice_id TEXT PRIMARY KEY,practice_date TEXT,place TEXT,start_time TEXT,end_time TEXT,enabled INT,confirm_operation_id TEXT); CREATE TABLE ledger_rows(row_id TEXT,practice_id TEXT,kind TEXT,status TEXT,ledger_date TEXT,publish_operation_id TEXT); CREATE TABLE attendances(practice_id TEXT,participant_id TEXT,attending INT); CREATE TABLE match_delete_archive_chunks(practice_id TEXT,status TEXT); CREATE TABLE withdrawal_history(member_id TEXT); CREATE TABLE participant_action_archive(participant_id TEXT,status TEXT); CREATE TABLE app_setup_state(singleton_key TEXT,state TEXT,generation INT); INSERT INTO app_setup_state VALUES('app','ready',2);");
+ nd.exec(require('node:fs').readFileSync(require('node:path').join(__dirname,'../d1-staging/app-native/notification-candidate.sql'),'utf8'));
+ const ndb={prepare(s){
+  return {bind(...v){
+   return {
+    async first(){return nd.prepare(s).get(...v)||null;},
+    async all(){return {success:true,results:nd.prepare(s).all(...v)};},
+    async run(){return {success:true,meta:{changes:Number(nd.prepare(s).run(...v).changes)}};}
+   };
+  }};
+ }};
+ const people=[sub,admin1,admin2,inactive,unknown,bot];
+ people.forEach((u,i)=>nd.prepare('INSERT INTO members VALUES(?,?,?,?)').run('M-N'+i,u,i===3?0:1,'架空会員'+i));
+ nd.exec("INSERT INTO app_notification_preferences VALUES('M-N4',0,1); INSERT INTO withdrawal_history VALUES('M-N5'); UPDATE app_notification_settings SET group_enabled=1;");
+ function practice(pid,date,enabled=1,ledger='open'){nd.prepare('INSERT INTO practices VALUES(?,?,?,?,?,?,?)').run(pid,date,'架空会場','09:00','13:00',enabled,'PUB-'+pid);nd.prepare('INSERT INTO ledger_rows VALUES(?,?,?,?,?,?)').run('P-'+pid,pid,'practice',ledger,date,'PUB-'+pid);}
+ practice('PR-FOLLOW1','2026-11-28');practice('PR-CLOSED1','2026-11-28',1,'confirmed');practice('PR-FUTURE1','2026-12-05');practice('PR-HIDDEN1','2026-12-06',0);practice('PR-PAST000','2026-11-24');
+ nd.exec("INSERT INTO attendances VALUES('PR-FOLLOW1','M-N1',1),('PR-FOLLOW1','M-N2',0);");
+ const group=bot.replace(/^U/,'C'),ne={...env,APP_NATIVE_BFF_DB:ndb,APP_NATIVE_NOTIFICATION_ENABLED:'true',APP_NATIVE_NOTIFICATION_SEND_ENABLED:'true',APP_NATIVE_NOTIFICATION_GROUP_ID:group,APP_NATIVE_LIFF_ID:'1234567890-fixtureid'};
+ let ntime=new Date('2026-11-25T03:00:00Z'),used=100,failSend=false;const notifications=[];
+ const nfetch=async(u,o)=>{
+  if(u.endsWith('/oauth2/v3/token'))return fetchImpl(u,o);
+  assert.equal(o.redirect,'manual');
+  if(u.endsWith('/quota'))return Response.json({type:'limited',value:200});
+  if(u.endsWith('/quota/consumption'))return Response.json({totalUsage:used});
+  if(u.endsWith('/summary'))return Response.json({groupId:group,groupName:'架空グループ'});
+  if(u.endsWith('/members/count'))return Response.json({count:30});
+  assert.match(u,/\/message\/(push|multicast)$/);assert.equal(o.method,'POST');assert.ok(o.headers['X-Line-Retry-Key']);
+  notifications.push({url:u,body:JSON.parse(o.body)});if(failSend)throw Error('lost response');return Response.json({});
+ };
+ const runN=()=>runNotifications({cron:'0 3 * * *',scheduledTime:ntime.getTime()},ne,{clock:()=>ntime,fetchImpl:nfetch});
+ const result=await runN();assert.equal(result.entries,2);assert.equal(notifications.length,2);
+ assert.equal(notifications[0].body.to,group);assert.deepEqual(notifications[0].body.messages[0].substitution,{all:{type:'mention',mentionee:{type:'all'}}});
+ assert.match(notifications[0].body.messages[0].text,/11\/28\(土\)/);assert.doesNotMatch(notifications[0].body.messages[0].text,/12\/6|11\/24/);
+ assert.match(notifications[0].body.messages[1].template.actions[0].uri,/entry=attendance$/);
+ assert.deepEqual(notifications[1].body.to,[sub]);assert.equal((await runN()).skipped,true);assert.equal(notifications.length,2);
+ const record=day=>JSON.parse(nd.prepare('SELECT entries_json FROM app_notification_runs WHERE run_date=?').get(day).entries_json);
+ assert.deepEqual(record('2026-11-25').map(x=>[x.kind,x.status,x.estimated]),[['group','accepted',30],['follow','accepted',1]]);
+ assert.equal(JSON.stringify(record('2026-11-25')).includes(sub),false);
+ ntime=new Date('2026-12-02T03:00:00Z');used=170;await runN();assert.equal(record('2026-12-02')[0].reason,'無料枠不足');assert.equal(notifications.length,2);
+ practice('PR-UNKNOWN1','2026-12-06');ntime=new Date('2026-12-03T03:00:00Z');used=0;failSend=true;await runN();assert.ok(record('2026-12-03').every(x=>x.status==='unknown'));assert.equal(notifications.length,3);await runN();assert.equal(notifications.length,3);
+ assert.equal(nd.prepare('SELECT COUNT(*) n FROM attendances').get().n,2);nd.close();
+ console.log('Scheduled LINE notices: all mention, 3-day missing-only targets, excluded/locked members, quota reserve, duplicate and unknown no replay PASS');
  console.log('Native LINE B/C: signed destination, direct active member only, read-only projection, JST and reply no retry PASS');
 })().catch(e=>{console.error(e);process.exitCode=1});
