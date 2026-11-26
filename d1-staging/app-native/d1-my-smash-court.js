@@ -128,7 +128,7 @@
  const cinematicDuration=r=>[2200,2700,3400,4400,6000][rank(r)];
  function camera(r,phase,t,scene){
   const k=rank(r),s=shots[r]||shots.N;
-  const baseEye=V(6.2,4.5,11.8),baseFocus=V(0,1.1,-.35);
+  const baseEye=V(5.5,4.45,8.4),baseFocus=V(0,1.1,-.35);
   if(phase==='lob'||phase==='waiting'){
    const u=phase==='waiting'?1:clamp(t/LOB),p=ease(u);
    return {eye:mix(baseEye,add(scene.shuttle,V(3.5,1.1,4.6)),p*.83),focus:mix(baseFocus,mix(scene.player.joints.chest,scene.shuttle,.60),p),zoom:1+p*.22};

@@ -31,11 +31,13 @@ jobs:
           for r in ['N','R','SR','UR','LR']:
               script='<script>court.still("'+r+'","shot",api.shots["'+r+'"].wind);</script>'
               Path('/tmp/a-'+r+'.html').write_text(html.replace('</html>',script+'</html>'))
+          for frame,expr in [('COMMON','court.still("N","lob",0)'),('WAIT','court.still("N","waiting",0)'),('LR-land','court.still("LR","shot",api.shots["LR"].wind+api.shots["LR"].flight)')]:
+              Path('/tmp/a-'+frame+'.html').write_text(html.replace('</html>','<script>'+expr+';</script></html>'))
           for r in ['UR','LR']:
               script='<script>court.still("'+r+'","shot",api.shots["'+r+'"].wind+api.shots["'+r+'"].flight*.55);</script>'
               Path('/tmp/a-'+r+'-flight.html').write_text(html.replace('</html>',script+'</html>'))
           PY
-          for frame in N R SR UR LR UR-flight LR-flight; do
+          for frame in COMMON WAIT N R SR UR LR UR-flight LR-flight LR-land; do
             timeout 30 google-chrome --headless --no-sandbox --disable-dev-shm-usage --use-angle=swiftshader --enable-unsafe-swiftshader --disable-background-networking --hide-scrollbars --window-size=570,900 --user-data-dir="/tmp/a-chrome-$frame" --screenshot="$PWD/output-a/$frame.png" "file:///tmp/a-$frame.html"
           done
       - uses: actions/upload-artifact@v4
