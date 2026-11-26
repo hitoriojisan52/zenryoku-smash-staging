@@ -21,7 +21,7 @@ import {autoPublishAddedPractice} from './schedule-auto.mjs';
 import {confirmAppNativeSchedule,lookupAppNativeScheduleConfirm} from './schedule-confirm.mjs';
 import {editAppNativeSchedule,lookupAppNativeScheduleEdit} from './schedule-edit.mjs';
 import {previewAppNativeScheduleDelete,deleteAppNativeSchedule,lookupAppNativeScheduleDelete,readAppNativeDeletedPracticeList} from './schedule-delete.mjs';
-import {queueRichMenu,sendVisitorNotification} from './line-messaging.mjs';
+import {queueRichMenu,sendVisitorNotification,messagingReady,readMessageQuota} from './line-messaging.mjs';
 import {menuReady,participantTallId} from './rich-menu.mjs';
 
 import {setupEnabled,readSetupStatus,writeSetup,lookupSetup} from './setup-session.mjs';
@@ -428,6 +428,17 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchIm
     ...(env.ZS_APP_STAGE_SCHEDULE_UI==='true'&&env.APP_NATIVE_BUSINESS_ENABLED==='true'?{scheduleAvailable:bound&&m?.active===1&&m?.is_admin===1,scheduleDeleteAvailable:bound&&env.APP_NATIVE_SCHEDULE_DELETE_ENABLED==='true'&&m?.active===1&&m?.is_admin===1}:{}),
     ...(env.ZS_APP_STAGE_AUTH_ONLY==='true'&&m==null?{bootstrapFingerprint:await digest(s.sub)}:{}),
     ...(env.ZS_APP_STAGE_SETUP_ONLY==='true'&&env.ZS_APP_STAGE_AUTOMATED_PROVISION!=='true'&&setupEnabled(env)?{setupAvailable:(m?.active===1&&m?.is_admin===1)||(m==null&&eq(await digest(s.sub),env.PHASE39_BOOTSTRAP_SUB_SHA256))}:{})}});
+  }
+  if(path===P+'developer/line-quota'){
+   if(!c.developerEnabled||!messagingReady(env)||env.APP_NATIVE_BUSINESS_ENABLED!=='true')deny(404,'not_found');
+   if(req.method!=='POST')deny(405,'method_not_allowed');requireApi(req,c,true);
+   const s=await session(req,c,clock,true),body=await readBody(req,512);
+   if(Object.keys(body).length)deny(400,'invalid_input');
+   if(!await developerAuthorized(c.db,s.sub,s.memberBinding))deny(403,'forbidden');
+   const data=await readMessageQuota(env,{fetchImpl,clock});
+   const after=await session(req,c,clock,true);
+   if(after.sub!==s.sub||after.sh!==s.sh||after.memberBinding!==s.memberBinding||!await developerAuthorized(c.db,after.sub,after.memberBinding))deny(403,'forbidden');
+   return json(200,{ok:true,data});
   }
   if(path===P+'developer/passphrase-status'||path===P+'developer/passphrase-change'){
    if(!developerMasterEnabled(env)||env.APP_NATIVE_BUSINESS_ENABLED!=='true')deny(404,'not_found');

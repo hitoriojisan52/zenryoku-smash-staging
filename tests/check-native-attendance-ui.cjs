@@ -34,5 +34,18 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),path=require('n
  await $('attendanceClose').handlers.click();assert.equal(sdkClose,1);assert.deepEqual(nav,[]);assert.equal($('attendanceForm').hidden,true);
  const browser={};vm.runInNewContext(assets['d1-live-transport.js'],{window:browser,location:{protocol:'https:',hostname:'zenryoku-smash-app-native-business-stage.example.workers.dev',pathname:'/d1-app/liff/attendance.html'}});
  assert.ok(browser.SMD1Transport);await assert.rejects(()=>browser.SMD1Transport.call('/api/overview'),/この画面では利用できない/);
+ // Exercise actual generated quota UI, including hidden ordinary entry, refresh
+ // failure and stale response after closing, with no extra API or local storage.
+ assert.ok(assets['stage-ui.css'].includes('\n.stage-ui #d1LineQuotaOpen{grid-column:1 / -1}'));const qnodes={};for(const m of assets['live.html'].matchAll(/id="(d1LineQuota[^"]+)"/g))qnodes[m[1]]=element();const q=id=>qnodes['d1LineQuota'+id];
+ const qdlg=q('Dialog');qdlg.open=false;qdlg.showModal=()=>{qdlg.open=true;};qdlg.close=()=>{qdlg.open=false;qdlg.handlers.close();};
+ let qcalls=0,qfail=false,qgate=null,qvalue={month:'2026-11',limit:200,used:160,checkedAt:'2026-11-26T00:00:00Z',approximate:true};
+ const qw={SMDate:{dateTimeJst:x=>x},SMD1Transport:{call:async(p,b)=>{assert.equal(p,'/api/developer/line-quota');assert.equal(Object.keys(b).length,0);qcalls++;if(qgate)await qgate;if(qfail)throw Error();return qvalue;}}};
+ vm.runInNewContext(assets['d1-audit-ui.js'],{window:qw,document:{getElementById:id=>qnodes[id],createElement:element}});
+ qw.SMD1LineQuotaUI.setup({developerAvailable:false});assert.equal(q('Open').hidden,true);q('Open').handlers.click();assert.equal(qcalls,0);
+ qw.SMD1LineQuotaUI.setup({developerAvailable:true});q('Open').handlers.click();await flush();assert.equal(q('Remaining').textContent,'40通');assert.match(q('Status').className,/warning/);assert.equal(q('Progress').value,80);
+ qvalue={...qvalue,limit:null};q('Refresh').handlers.click();await flush();assert.equal(q('Limit').textContent,'未設定');assert.equal(q('Progress').hidden,true);
+ qfail=true;q('Refresh').handlers.click();await flush();assert.equal(q('Data').hidden,true);assert.equal(q('Refresh').disabled,false);assert.match(q('Status').className,/error/);
+ qfail=false;let finishQuota;qgate=new Promise(r=>finishQuota=r);q('Refresh').handlers.click();assert.equal(q('Refresh').disabled,true);q('Close').handlers.click();finishQuota();await flush();assert.equal(q('Data').hidden,true);assert.equal(q('Refresh').disabled,false);
+ console.log('Developer LINE quota generated UI: authorized tile, actual limits, 80% warning, refresh/error, close while loading PASS');
  console.log('Native attendance cards: chronological cards, local choices/drafts, undecided count, explicit save, lock, unknown/reload and LIFF close PASS');
 })().catch(e=>{console.error(e);process.exitCode=1;});

@@ -14,3 +14,29 @@
  detail.addEventListener('close',()=>{epoch++;loading=false;member=null;cursor=null;$('d1AuditRecords').replaceChildren();});dlg.addEventListener('close',()=>{epoch++;members=[];$('d1AuditMembers').replaceChildren();});
  w.SMD1AuditUI=Object.freeze({setup(actor){allowed=actor?.developerAvailable===true;open.hidden=!allowed;open.disabled=!allowed;}});
 })(window);
+
+(function(w){
+ 'use strict';
+ const $=id=>document.getElementById(id),open=$('d1LineQuotaOpen'),dlg=$('d1LineQuotaDialog');if(!open||!dlg)return;
+ const refresh=$('d1LineQuotaRefresh'),data=$('d1LineQuotaData'),progress=$('d1LineQuotaProgress'),month=$('d1LineQuotaMonth'),status=$('d1LineQuotaStatus');
+ let allowed=false,epoch=0,loading=false;
+ const show=(kind,text)=>{status.className='stage-system-message stage-system-message--'+kind;status.textContent=text;};
+ const count=v=>Number.isSafeInteger(v)&&v>=0;
+ const fmt=v=>v.toLocaleString('ja-JP')+'通';
+ function clear(){data.hidden=true;month.textContent='当月';for(const id of ['d1LineQuotaLimit','d1LineQuotaUsed','d1LineQuotaRemaining','d1LineQuotaPercent','d1LineQuotaChecked'])$(id).textContent='';progress.hidden=true;progress.value=0;progress.className='';}
+ async function load(){if(!allowed||!dlg.open||loading)return;loading=true;const n=++epoch;clear();refresh.disabled=true;show('processing','LINE利用状況を読み込んでいます…');
+  try{const v=await w.SMD1Transport.call('/api/developer/line-quota',{});if(n!==epoch||!dlg.open||!allowed)return;
+   if(!v||!/^\d{4}-(0[1-9]|1[0-2])$/.test(v.month)||!count(v.used)||!(v.limit===null||count(v.limit))||v.approximate!==true||!Number.isFinite(Date.parse(v.checkedAt)))throw Error();
+   month.textContent=v.month.replace('-','年')+'月';$('d1LineQuotaLimit').textContent=v.limit===null?'未設定':fmt(v.limit);$('d1LineQuotaUsed').textContent=fmt(v.used);$('d1LineQuotaRemaining').textContent=v.limit===null?'―':fmt(Math.max(0,v.limit-v.used));
+   const ratio=v.limit===null?null:v.limit===0?100:100*v.used/v.limit;progress.hidden=ratio===null;progress.value=ratio===null?0:Math.min(100,ratio);progress.className=ratio!==null&&ratio>=80?'is-warning':'';
+   $('d1LineQuotaPercent').textContent=ratio===null?'上限目安が設定されていません。':v.limit===0?'送信上限は0通です。':'使用率：'+ratio.toFixed(1)+'%';
+   $('d1LineQuotaChecked').textContent='取得日時：'+w.SMDate.dateTimeJst(v.checkedAt);data.hidden=false;
+   show(ratio!==null&&ratio>=80?'warning':'success',ratio!==null&&ratio>=100?'⚠️ 月間上限に達している可能性があります。':ratio!==null&&ratio>=80?'⚠️ 月間上限の80%以上を使用しています。':'✅ LINE利用状況を取得しました。');
+  }catch{if(n===epoch&&dlg.open){clear();show('error','❌ LINE利用状況を取得できませんでした。');}}
+  finally{if(n===epoch){loading=false;refresh.disabled=false;}}
+ }
+ open.addEventListener('click',()=>{if(!allowed||dlg.open)return;dlg.showModal();void load();});
+ refresh.addEventListener('click',()=>void load());$('d1LineQuotaClose').addEventListener('click',()=>dlg.close());
+ dlg.addEventListener('close',()=>{epoch++;loading=false;refresh.disabled=false;clear();show('neutral','');});
+ w.SMD1LineQuotaUI=Object.freeze({setup(actor){allowed=actor?.developerAvailable===true;open.hidden=!allowed;open.disabled=!allowed;if(!allowed){if(dlg.open)dlg.close();clear();}}});
+})(window);

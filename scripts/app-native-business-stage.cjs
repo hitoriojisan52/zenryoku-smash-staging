@@ -1183,6 +1183,11 @@ async function main(){
       if(richTall){const current=await messaging.preflight(c,oldBot);const prepared=await richMenu.prepareV5(c,current,liffId,tallId,readMenuRows());const result=await richMenu.linkV5(current,prepared,readMenuRows);console.log('ZS_APP_STAGE_RICH_MENU_V5_READY: '+JSON.stringify(result));}
      }
      if(richV4){const current=await messaging.preflight(c,oldBot);const prepared=await richMenu.prepareV4(c,current,liffId,readMenuRows());const result=await richMenu.linkV4(current,prepared,readMenuRows);console.log('ZS_APP_STAGE_RICH_MENU_V4_READY: '+JSON.stringify(result));}
+     if(schemaMode.developerState){
+      const [script,denied]=await Promise.all([fetch(c.origin+'/d1-app/liff/d1-audit-ui.js',{method:'GET',cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(10000)}),fetch(c.origin+'/d1-app/v1/developer/line-quota',{method:'POST',cache:'no-store',redirect:'manual',headers:{origin:c.origin,'x-zs-request':'1','content-type':'application/json'},body:'{}',signal:AbortSignal.timeout(10000)})]);
+      if(script.status!==200||await script.text()!==require('./app-native-legacy-assets.cjs').legacyAssets(ROOT)['d1-audit-ui.js']||denied.status!==401)stop('LINE_QUOTA_PUBLIC_WITNESS_FAILED');
+      console.log('ZS_APP_STAGE_LINE_QUOTA_READY: exact read-only UI script and anonymous refusal; authenticated provider values require device');
+     }
      console.log('ZS_APP_STAGE_NATIVE_TRANSPORT_READY: exact deployed bytes initialize all nine native routes; no business API calls');
     }
     if(dailyUpgrade){
