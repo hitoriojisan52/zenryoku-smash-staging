@@ -1431,7 +1431,16 @@ const {DatabaseSync}=require('node:sqlite');
   assert.equal((await lc('my-smash/admin/change',head,{viewerKey:wallet.viewerKey},se)).status,404);
   assert.equal((await lc('my-smash/profile',head,draft,{...se,APP_NATIVE_MY_SMASH_MUTATIONS_ENABLED:'true'})).status,403);
   assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM app_smash_profiles').get().n,0);
-  const enabledPage=await worker(new Request(origin+'/d1-app/liff/my-smash.html',{headers:head}),se,{clock:()=>now,legacyAssets:{'my-smash.html':'<body data-smash-store="false">fictional</body>'}});assert.equal(enabledPage.status,200);assert.match(await enabledPage.text(),/data-smash-store="true"/);
+  const smashAssets={'my-smash.html':'<body data-smash-store="false"><section id="smashMenu" class="smash-card" hidden></section></body>','my-smash-gacha.html':'<body data-smash-store="false" data-smash-admin="false" data-smash-write="false">gacha</body>'};
+  const getSmash=(p,e,h=head)=>worker(new Request(origin+'/d1-app/liff/'+p,{headers:h}),e,{clock:()=>now,legacyAssets:smashAssets});
+  const enabledPage=await getSmash('my-smash.html',se);assert.equal(enabledPage.status,200);assert.match(await enabledPage.text(),/id="smashMenu" class="smash-card"><\/section>/);
+  assert.match(await (await getSmash('my-smash.html',e)).text(),/id="smashMenu" class="smash-card" hidden/);
+  assert.equal((await getSmash('my-smash-gacha.html',e)).status,404);
+  const gachaPage=await getSmash('my-smash-gacha.html',se);assert.equal(gachaPage.status,200);assert.equal(gachaPage.headers.get('cache-control'),'no-store');const gachaHtml=await gachaPage.text();assert.match(gachaHtml,/data-smash-store="true"/);assert.match(gachaHtml,/data-smash-admin="true"/);assert.match(gachaHtml,/data-smash-write="false"/);
+  const gachaAnon=await getSmash('my-smash-gacha.html',se,{});assert.equal(gachaAnon.status,303);assert.equal(gachaAnon.headers.get('location'),'/d1-app/liff/?entry=mySmashGacha');
+  assert.equal((await getSmash('my-smash-gacha.html?next=https://example.com',se)).status,404);
+  const gachaEntry=await getSmash('?entry=mySmashGacha',se,{});assert.equal(gachaEntry.status,200);assert.match(await gachaEntry.text(),/"mySmashGacha":"\/d1-app\/liff\/my-smash-gacha\.html"/);
+  const noEntry=await getSmash('?entry=mySmashGacha',e,{});assert.equal(noEntry.status,200);assert.doesNotMatch(await noEntry.text(),/"mySmashGacha":/);
   console.log('My Smash actual HTTP and HTML: developer LIFF, CSRF, OIDC/anonymous denial, own input, store flag, viewer fence, inactive program, no-store PASS');
  }
  assert.equal(sql.prepare('SELECT phrase_hash FROM app_developer_accounts').get().phrase_hash,await developerPhraseHash(devEnv.APP_NATIVE_AUDIT_HMAC_KEY,phrase));
