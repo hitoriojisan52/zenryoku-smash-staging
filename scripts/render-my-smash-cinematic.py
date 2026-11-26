@@ -144,6 +144,10 @@ stage()
 
 # Source mesh has a real 45-bone rig; fail closed if asset or names change.
 required=['pelvis','spine_1','spine_2','neck_1','head','clavicler','upperarmr','lowerarmr','handr','claviclel','upperarml','lowerarml','handl','thighr','calfr','footr','ballr','thighl','calfl','footl','balll']
+def bone_key(name):
+    key=name.lower().replace('.','')
+    if key in ('neck_01','spine_01','spine_02'):key=key.replace('_0','_')
+    return key
 def actor(name):
     before=set(bpy.data.objects)
     bpy.ops.import_scene.gltf(filepath=str(args.model))
@@ -152,7 +156,7 @@ def actor(name):
     if len(rigs)!=1:raise RuntimeError(f'{name}: expected one skinned rig, found {len(rigs)}')
     rig=rigs[0];rig.name=name
     bones=rig.pose.bones
-    names={b.name.lower():b.name for b in bones}
+    names={bone_key(b.name):b.name for b in bones}
     print('RIG_BONES',sorted(names),flush=True)
     if any(k not in names for k in required):raise RuntimeError('ASSET_RIG_NAMES '+str(sorted(set(required)-set(names))))
     rig.animation_data_clear()
@@ -189,7 +193,7 @@ def actor(name):
             weights={}
             for i in f.vertices:
                 for g in o.data.vertices[i].groups:
-                    key=o.vertex_groups[g.group].name.lower();weights[key]=weights.get(key,0)+g.weight
+                    key=bone_key(o.vertex_groups[g.group].name);weights[key]=weights.get(key,0)+g.weight
             main=max(weights,key=weights.get) if weights else ''
             point=o.matrix_world@f.center
             n=(o.matrix_world.to_3x3().inverted().transposed()@f.normal).normalized()
