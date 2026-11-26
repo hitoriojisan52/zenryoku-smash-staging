@@ -74,3 +74,10 @@ dialog.smash-reveal .smash-note{color:#c5d5e9;margin:8px 0}dialog.smash-reveal #
  @keyframes smashImpact{0%,35%{transform:scale(.65) translateY(15px);opacity:0}70%{transform:scale(1.1);opacity:1}100%{transform:scale(1);opacity:1}}
  @keyframes smashCardArrival{from{opacity:.15;transform:perspective(500px) rotateY(-38deg) scale(.78)}to{opacity:1;transform:perspective(500px) rotateY(0) scale(1)}}
 }
+
+/* Projected 3D stadium: same canvas remains visible across lob/wait/shot. */
+.smash-reveal-3d{display:block;width:100%;height:auto;max-height:62dvh;object-fit:contain;background:#081322;border-radius:12px}
+.smash-reveal-lob-status{position:absolute;bottom:14px;left:8px;right:8px;padding:8px;border-radius:7px;background:#061224dc;color:#fff;font-weight:700;pointer-events:none}
+.smash-reveal-stage:has(.smash-reveal-3d:not([hidden])){min-height:0}
+.smash-reveal-stage:has(.smash-reveal-3d:not([hidden])) .smash-reveal-tap{position:absolute;inset:0;min-height:0;background:linear-gradient(transparent 55%,#081322e6);justify-content:flex-end;padding-bottom:24px;gap:4px}
+.smash-reveal-stage:has(.smash-reveal-3d:not([hidden])) .smash-reveal-tap strong{color:#fff;text-shadow:0 2px 12px #000;font-size:26px}
