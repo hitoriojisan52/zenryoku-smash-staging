@@ -152,6 +152,8 @@ const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite')
  assert.equal(new Set(notifications.slice(beforeBatch).map(x=>x.body.to)).size,75);
  const batchHistory=record('2026-12-07');assert.equal(batchHistory.filter(x=>x.status==='accepted').length,75);assert.equal(batchHistory.filter(x=>x.reason==='回答済み・通知対象外').length,1);
  assert.ok(batchHistory.every(x=>!Object.hasOwn(x,'memberId')&&!Object.hasOwn(x,'practiceIds')));
+ assert.deepEqual([0,1,2].map(slot=>batchHistory.filter(x=>x.slot===slot).length),[35,35,6]);
+ assert.ok(batchHistory.every(x=>x.at===new Date(Date.UTC(2026,11,7,3,x.slot)).toISOString()));
  assert.equal(nd.prepare("SELECT state FROM app_notification_runs WHERE run_date='2026-12-07'").get().state,'done');
  console.log('Scheduled addressed follow-up: 76 targets, 3 bounded slots, concurrent duplicate, changed answer and no retained IDs PASS');
  // Committed event notifications, entirely fictional and no real LINE calls.
