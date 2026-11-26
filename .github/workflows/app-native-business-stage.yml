@@ -117,7 +117,9 @@ jobs:
       - name: Fetch exact PDF.js release and verify SHA-256
         run: bash scripts/native-receipt-pdf-fetch.sh
       - name: Native PDF canvas browser regression
-        run: node tests/check-native-receipt-pdf-browser.cjs
+        run: |
+          node tests/check-native-receipt-pdf-browser.cjs
+          node tests/check-my-smash-webgl-browser.cjs
       - name: New environment and existing business regression
         run: |
           node --check scripts/app-native-business-stage.cjs

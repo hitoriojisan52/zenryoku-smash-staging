@@ -1,7 +1,8 @@
 # 現在の開発作業（既存標準アプリのD1移行）
-更新：2026/11/26。基準 main 37cd9721（#655統合済、Worker確認待ち）。
+更新：2026/11/26。基準 main 8798de8d（#656配備成功）。
 
 ## 最優先：現在の再開点（過去節の未配備記述より優先）
+- ユーザー承認：全レアの端末内リアルタイム3DCG、動画/CDNなし、抽選後演出通信0、スマホ負荷調整。#656 main8798de8d CI5/5・Pages45820054984/Worker45820051825成功（#517 comment7192234908）。今回候補はWebGL2手続き型メッシュ・立体深度/ライティング、シャトル追従カメラ、レア別スロー/粒子/着弾、事前GPU準備・Canvas2D fallback。CI/実配備/実機・画質・通信量/速度は別判定。#657独立Draftの実稼働整合性を無断統合せず、mutation無効・program inactive、旧47 GAS_ONLY/旧Sheets非移行/本番非変更。
 - #653/#654 [実機8/8合格・3DCG風変更](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7191954450)、#655 main37cd9721統合、Pages45819114405成功、Worker45819115968確認待ち。新候補：外部依存なしCanvas2Dへの3D座標投影・関節マネキン/コート/相手ロブ/打つ直前タップ/5種別軌道と跳躍、専用skip、無音、抽選結果不変。CI/配備後実機。実稼働前に安全ゲート・D1結合、旧47 GAS_ONLY、実データ・本番変更なし。
 - #651 main ddfd0337 CI5/5、空画像/NEW2表＋読取flag通常配備中。過去会話検索により称号30名称/条件（v4/v5前後）復元。実績訂正後の永久保持は未指定のため現在実績から都度表示の候補、交流ペア人数・ガチャ累積抽選/LR、N/R36のみ。タイトルAPI/通算の独立lazy画面・既存対戦page再利用、集計途中は未確定表示。ガチャ確定結果のレア度演出/スキップ/LRロゴ/音初期OFF/動き軽減と、開発者限定・無送信の演出確認を追加。CI待ち。
 - #648実機6/6 [合格](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7190984253)、#649/#650 main e69ac9ae、Pages45811452039・Worker45811453442 success。次：承認済独立検証の空画像/NEW schema2表と読取flagを厳密追加、変更flagなし・program inactive、既存業務snapshot不変確認。実画像・実チケット・本番未操作。称号30完全表未確認、演出/開発者カード修正/実稼働残。

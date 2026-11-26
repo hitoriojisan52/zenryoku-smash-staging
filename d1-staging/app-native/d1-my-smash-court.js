@@ -1,5 +1,5 @@
 /* Original articulated 3D geometry projected onto Canvas2D. No external
- * assets, network, WebGL, sound or persistent state. World units are metres. */
+ * assets, network, sound or persistent state. WebGL2 with Canvas2D fallback. World units are metres. */
 (function(w){
  'use strict';
  const V=(x,y,z)=>[x,y,z],add=(a,b)=>a.map((x,i)=>x+b[i]),sub=(a,b)=>a.map((x,i)=>x-b[i]),mul=(a,n)=>a.map(x=>x*n),dot=(a,b)=>a.reduce((s,x,i)=>s+x*b[i],0),cross=(a,b)=>V(a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]),norm=a=>mul(a,1/(Math.hypot(...a)||1)),mix=(a,b,t)=>add(a,mul(sub(b,a),t)),clamp=t=>Math.max(0,Math.min(1,t)),ease=t=>{t=clamp(t);return t*t*(3-2*t);};
@@ -17,7 +17,15 @@
  function contact(s){return V(.70,2.61+s.jump,3.45);}
  function ballAt(s,ms){const t=clamp(ms/s.flight),p=mix(contact(s),s.land,t);p[1]=contact(s)[1]+(s.land[1]-contact(s)[1])*Math.pow(t,s.descent);if(s.cut)p[0]+=.55*Math.sin(Math.PI*t);return p;}
  function duration(r){const s=shots[r];return s?s.wind+Math.max(s.flight,RECOVERY)+420:0;}
- function pose(root,{swing=0,ready=0,jump=0,cut=0,op=false}={}){
+ // Two-bone arm solve: preserve upper/forearm length while aiming the
+ // racket; elbow bends toward its preferred pose rather than stretching.
+ function arm(j,a,b,c,goal,l1,l2){
+  const root=j[a],delta=sub(goal,root),raw=Math.hypot(...delta),d=norm(delta),len=Math.max(Math.abs(l1-l2)+.001,Math.min(l1+l2-.001,raw));
+  const along=(l1*l1-l2*l2+len*len)/(2*len),h=Math.sqrt(Math.max(0,l1*l1-along*along));
+  const hint=sub(j[b],root),side=sub(hint,mul(d,dot(hint,d))),bend=Math.hypot(...side)>.0001?norm(side):norm(cross(d,Math.abs(d[1])>.9?V(1,0,0):V(0,1,0)));
+  j[b]=add(root,add(mul(d,along),mul(bend,h)));j[c]=add(root,mul(d,len));
+ }
+ function pose(root,{swing=0,ready=0,jump=0,cut=0,op=false,load=0,drive=0}={}){
   const p=(x,y,z)=>add(root,V(x,y+jump,z)),r=ease(ready),f=ease(swing),twist=.17*f,sign=op?-1:1;
   const hip=p(0,.91,0),chest=p(.04*f,1.36,-.12*f*sign),neck=p(.04*f,1.52,-.12*f*sign),head=p(.04*f,1.68,-.12*f*sign);
   const rs=p(.25,1.40,.05*(1-f)*sign),ls=p(-.25,1.40,-.06*(1-f)*sign);
@@ -27,8 +35,13 @@
   const bend=Math.min(.22,jump*.25),lh=p(-.15,.89,0),rh=p(.15,.89,0),lk=p(-.24,.48+bend,.10*sign),rk=p(.25,.50+bend,-.11*sign);
   const lf=p(-.32,.07+bend*.6,(.23+bend)*sign),rf=p(.33,.07+bend*.4,(-.13+bend)*sign);
   const joints={hip,chest,neck,head,rs,ls,elbow,hand,lEl,lHand,lh,rh,lk,rk,lf,rf};
-  const dir=norm(V(.23-.60*f-.23*cut*f,.83-1.35*f,(-.29-.48*f)*sign)),racket=add(hand,mul(dir,.66));
-  return {joints,dir,racket,root,twist};
+  // The hips lead the shoulder rotation; bend knees on loading and landing.
+  const yaw=sign*(-.50*load+.84*drive),hipYaw=yaw*.38,crouch=.15*load;
+  function rotate(k,center,a){const q=sub(joints[k],center),cos=Math.cos(a),sin=Math.sin(a);joints[k]=add(center,V(q[0]*cos+q[2]*sin,q[1],q[2]*cos-q[0]*sin));}
+  for(const k of ['chest','neck','head','rs','ls','elbow','hand','lEl','lHand']){rotate(k,hip,yaw);joints[k][1]-=crouch;}
+  for(const k of ['hip','lh','rh','lk','rk']){rotate(k,hip,hipYaw);joints[k][1]-=crouch*(k==='lk'||k==='rk'?.55:1);}
+  const dir=norm(V(.23-.60*f-.23*cut*f,.83-1.35*f,(-.29-.48*f)*sign));arm(joints,'rs','elbow','hand',joints.hand,.34,.31);arm(joints,'ls','lEl','lHand',joints.lHand,.32,.29);
+  return {joints,dir,racket:add(joints.hand,mul(dir,.66)),root,twist:yaw};
  }
  function sample(r,phase,ms){
   const s=shots[r]||shots.N;
@@ -37,10 +50,16 @@
    return {player:pose(origin,{ready:ease(t*1.6)}),other:pose(opponent,{ready:1,swing:opSwing,op:true}),shuttle:lob(t),impact:0,landed:false,color:'#b8d9f4',shot:'',hit:false,trail:[]};
   }
   const pre=clamp(ms/s.wind),after=Math.max(0,ms-s.wind),swing=ms<s.wind?0:s.follow*ease(after/(s.jump?300:420)),jump=ms<s.wind?s.jump*Math.sin(pre*Math.PI/2):s.jump*Math.max(0,Math.cos(Math.PI/2*clamp(after/RECOVERY)));
-  const player=pose(origin,{ready:1,swing,jump,cut:s.cut}),target=contact(s),hit=ms>=s.wind;
-  // Align racket head at contact; smooth transition into follow-through.
-  const snap=ms<s.wind?ease(pre):1-ease(after/160);
-  player.racket=mix(player.racket,target,snap);player.dir=norm(sub(player.racket,player.joints.hand));
+  const load=ms<s.wind?Math.sin(Math.PI*pre):.75*Math.sin(Math.PI*clamp((after-320)/530)),drive=ms<s.wind?ease(clamp((pre-.55)/.45))*.25:mix([.25],[1],ease(after/260))[0];
+  const player=pose(origin,{ready:1,swing,jump,cut:s.cut,load,drive}),target=contact(s),hit=ms>=s.wind;
+  // The hit is the racket head, not the hand. Resolve elbow and wrist
+  // independently so the racket stays at constant length at contact.
+  const snap=ms<s.wind?ease(clamp((pre-.30)/.70)):1-ease(after/240),j=player.joints;
+  const head=mix(player.racket,target,snap),aim=norm(sub(head,j.rs)),wanted=sub(head,mul(aim,.66));
+  if(ms===s.wind&&Math.hypot(...sub(wanted,j.rs))>.659){const lean=mul(aim,Math.hypot(...sub(wanted,j.rs))-.658);for(const key of ['chest','neck','head','rs','ls','elbow','hand','lEl','lHand'])j[key]=add(j[key],lean);arm(j,'ls','lEl','lHand',j.lHand,.32,.29);}
+  arm(j,'rs','elbow','hand',mix(j.hand,wanted,snap),.34,.32);
+  player.dir=norm(sub(head,j.hand));player.racket=add(j.hand,mul(player.dir,.66));
+  if(ms===s.wind){player.racket=target;player.dir=norm(sub(target,j.hand));}
   const shuttle=hit?ballAt(s,after):mix(waiting,target,ease(pre));
   const trail=hit?Array.from({length:10},(_,i)=>ballAt(s,Math.max(0,after-i*28))):[];
   return {player,other:pose(opponent,{ready:.25,swing:.25,op:true}),shuttle,impact:hit?Math.max(0,1-after/480):0,landed:after>=s.flight,color:s.color,shot:s.name,hit,trail,target,land:s.land};
@@ -84,16 +103,138 @@
   }
   return paint;
  }
+
+ // GPU meshes are generated once, before a draw. No URLs, images or imports.
+ const rank=r=>Math.max(0,['N','R','SR','UR','LR'].indexOf(r));
+ const cinematicDuration=r=>[2200,2700,3400,4400,6000][rank(r)];
+ function camera(r,phase,t,scene){
+  const k=rank(r),s=shots[r]||shots.N;
+  const baseEye=V(6.2,4.5,11.8),baseFocus=V(0,1.1,-.35);
+  if(phase==='lob'||phase==='waiting'){
+   const u=phase==='waiting'?1:clamp(t/LOB),p=ease(u);
+   return {eye:mix(baseEye,add(scene.shuttle,V(3.5,1.1,4.6)),p*.83),focus:mix(baseFocus,mix(scene.player.joints.chest,scene.shuttle,.60),p),zoom:1+p*.22};
+  }
+  const pre=clamp(t/s.wind),a=Math.max(0,t-s.wind),f=clamp(a/s.flight),after=clamp((a-s.flight)/620);
+  const waitEye=mix(baseEye,add(waiting,V(3.5,1.1,4.6)),.83),waitFocus=mix(pose(origin,{ready:1}).joints.chest,waiting,.60);
+  const angle=.65+pre*(k>=3?1.35+.34*(k-3):.36+.13*k),dist=k>=3?4.2:5.3;
+  const strikeEye=add(scene.player.joints.chest,V(Math.cos(angle)*dist,k>=3?-.62:1.25,Math.sin(angle)*dist));
+  const strikeFocus=mix(scene.player.joints.chest,scene.shuttle,.58);
+  let eye=mix(waitEye,strikeEye,ease(pre)),focus=mix(waitFocus,strikeFocus,ease(pre)),zoom=1.22+.13*k*ease(pre);
+  if(scene.hit){
+   const chase=add(scene.shuttle,V(2.8,1.05,3.9)),target=mix(scene.shuttle,scene.land,.24);
+   const q=ease(clamp(a/Math.min(230,s.flight*.7)));
+   eye=mix(strikeEye,chase,q);focus=mix(strikeFocus,target,q);zoom=1.25+.10*k*(1-q);
+   const endEye=add(scene.land,V(4.1,3.0,4.8));eye=mix(eye,endEye,ease(after));focus=mix(focus,add(scene.land,V(0,.65,0)),ease(after));zoom=mix([zoom],[1.12],ease(after))[0];
+   const shake=(1-clamp(a/300))*.025*k;eye[0]+=Math.sin(a*.085)*shake;eye[1]+=Math.cos(a*.063)*shake;
+  }
+  return {eye,focus,zoom};
+ }
+ // Hold the hit for high rarities without changing the physical trajectory.
+ function logicalTime(r,elapsed,total){
+  const s=shots[r]||shots.N,k=rank(r),t=clamp(elapsed/total);
+  const windPart=k>=3?.43:.31,holdPart=k>=2?.09+.025*k:0,flightPart=k>=3?.20:.36;
+  if(t<windPart)return s.wind*t/windPart;
+  const slowSpan=holdPart?Math.min(55,s.flight*.15):0;
+  if(t<windPart+holdPart)return s.wind+slowSpan*(t-windPart)/holdPart;
+  if(t<windPart+holdPart+flightPart)return s.wind+slowSpan+(s.flight-slowSpan)*(t-windPart-holdPart)/flightPart;
+  return s.wind+s.flight+(duration(r)-s.wind-s.flight)*clamp((t-windPart-holdPart-flightPart)/(1-windPart-holdPart-flightPart));
+ }
+ function gpuRenderer(canvas,ctx){
+  const surface=w.document?.createElement?.('canvas');if(!surface)return null;
+  const gl=surface.getContext('webgl2',{alpha:false,antialias:false,depth:true,preserveDrawingBuffer:false,powerPreference:'low-power'});if(!gl)return null;
+  let lost=false;surface.addEventListener('webglcontextlost',e=>{e.preventDefault();lost=true;});
+  const vs='#version 300 es\nprecision highp float;layout(location=0) in vec3 p;layout(location=1) in vec3 n;layout(location=2) in vec3 c;layout(location=3) in vec3 a;layout(location=4) in vec3 b;layout(location=5) in vec3 d;layout(location=6) in vec4 tint;uniform vec3 eye,right,up,forward;uniform float zoom,aspect;out vec3 normal;out vec4 color;out float depth;void main(){vec3 world=c+a*p.x+b*p.y+d*p.z;vec3 q=world-eye;float z=dot(q,forward);gl_Position=vec4(dot(q,right)*zoom/aspect,dot(q,up)*zoom,z*1.004-0.24,z);normal=normalize(a*n.x/max(dot(a,a),.000001)+b*n.y/max(dot(b,b),.000001)+d*n.z/max(dot(d,d),.000001));color=tint;depth=z;}';
+  const fs='#version 300 es\nprecision highp float;in vec3 normal;in vec4 color;in float depth;out vec4 outColor;void main(){vec3 N=normalize(normal);float key=max(0.,dot(N,normalize(vec3(-.4,.9,.6))));float rim=pow(1.-abs(N.z),3.);vec3 lit=color.rgb*(.38+.67*key)+vec3(.22,.35,.55)*rim*.28;vec3 rgb=mix(lit,color.rgb,clamp(color.a,0.,1.));outColor=vec4(mix(rgb,vec3(.025,.045,.085),smoothstep(17.,32.,depth)*.7),1.);}';
+  const shader=(type,src)=>{const sh=gl.createShader(type);gl.shaderSource(sh,src);gl.compileShader(sh);if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS)){gl.deleteShader(sh);throw Error('SMASH_SHADER');}return sh;};
+  const program=gl.createProgram(),v=shader(gl.VERTEX_SHADER,vs),f=shader(gl.FRAGMENT_SHADER,fs);gl.attachShader(program,v);gl.attachShader(program,f);gl.linkProgram(program);gl.deleteShader(v);gl.deleteShader(f);if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error('SMASH_LINK');
+  gl.useProgram(program);gl.enable(gl.DEPTH_TEST);gl.clearColor(.022,.037,.070,1);
+  const uniforms=Object.fromEntries(['eye','right','up','forward','zoom','aspect'].map(n=>[n,gl.getUniformLocation(program,n)]));
+  const sphere=[],cube=[];
+  function point(y,x){const a=y*Math.PI/10,b=x*Math.PI/8;return V(Math.sin(a)*Math.cos(b),Math.cos(a),Math.sin(a)*Math.sin(b));}
+  for(let y=0;y<10;y++)for(let x=0;x<16;x++){const a=point(y,x),b=point(y+1,x),c=point(y+1,x+1),d=point(y,x+1);for(const p of [a,b,c,a,c,d])sphere.push(...p,...p);}
+  for(let axis=0;axis<3;axis++)for(const sign of [-1,1]){const n=V(0,0,0);n[axis]=sign;const a=(axis+1)%3,b=(axis+2)%3;for(const [u,v] of [[-1,-1],[1,-1],[1,1],[-1,-1],[1,1],[-1,1]]){const p=n.slice();p[a]=u;p[b]=v;cube.push(...p,...n);}}
+  const makeMesh=data=>{const vao=gl.createVertexArray(),base=gl.createBuffer(),instances=gl.createBuffer();gl.bindVertexArray(vao);gl.bindBuffer(gl.ARRAY_BUFFER,base);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(data),gl.STATIC_DRAW);for(let i=0;i<2;i++){gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,3,gl.FLOAT,false,24,i*12);}gl.bindBuffer(gl.ARRAY_BUFFER,instances);for(let i=2;i<=6;i++){gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,i===6?4:3,gl.FLOAT,false,64,(i-2)*12);gl.vertexAttribDivisor(i,1);}return {vao,instances,count:data.length/6};};
+  const ball=makeMesh(sphere),box=makeMesh(cube);
+  const balls=[],boxes=[];
+  const tint=(hex,e=0)=>[parseInt(hex.slice(1,3),16)/255,parseInt(hex.slice(3,5),16)/255,parseInt(hex.slice(5,7),16)/255,e];
+  const emit=(arr,c,a,b,d,col)=>arr.push(...c,...a,...b,...d,...col);
+  const ell=(c,x,y,z,col)=>emit(balls,c,V(x,0,0),V(0,y,0),V(0,0,z),col);
+  const block=(c,x,y,z,col)=>emit(boxes,c,V(x,0,0),V(0,y,0),V(0,0,z),col);
+  function rod(a,b,x,z,col,arr=balls){const v=sub(b,a),len=Math.hypot(...v);if(len<.0001)return;const y=mul(v,1/len),u=norm(cross(y,Math.abs(y[1])>.92?V(1,0,0):V(0,1,0))),q=cross(u,y);emit(arr,mix(a,b,.5),mul(u,x),mul(y,len/2),mul(q,z),col);}
+  const white=tint('#dbe9f2',.3),net=tint('#8295ad'),dark=tint('#101c34'),court=tint('#17665f'),light=tint('#d1edff',.9),gold=tint('#ffd878',.9);
+  function stage(){block(V(0,-.16,0),4.4,.14,7.8,dark);block(V(0,-.055,0),3.05,.055,6.7,court);for(const x of [-3.05,-2.59,0,2.59,3.05])block(V(x,.012,0),.018,.012,6.7,white);for(const z of [-6.7,-5.94,-1.98,1.98,5.94,6.7])block(V(0,.016,z),3.05,.012,.018,white);
+   for(const x of [-3.12,3.12])block(V(x,.78,0),.045,.78,.045,white);for(let x=-3;x<=3.01;x+=.25)block(V(x,1.15,0),.008,.39,.009,net);for(let y=.77;y<=1.55;y+=.13)block(V(0,y,0),3.05,.008,.009,net);block(V(0,1.55,0),3.12,.018,.017,white);
+   for(const side of [-1,1]){block(V(side*4.6,1.0,0),.12,1,8,dark);for(let z=-7;z<=7;z+=2.8){block(V(side*4.6,3.8,z),.13,3.8,.13,net);block(V(side*4.3,6.5,z),.35,.075,.60,light);block(V(side*4.45,.65,z),.05,.035,.85,light);}}
+  }
+  function athlete(m,far){const j=m.joints,body=tint(far?'#677d9b':'#c3d8ef'),joint=tint(far?'#344762':'#435d83'),trim=tint(far?'#32b9d8':'#79e4ff',.7);
+   ell(add(m.root,V(0,.015,0)),.49,.014,.27,tint('#0a2332'));
+   rod(j.hip,j.chest,.25,.155,body);rod(j.hip,mix(j.hip,j.chest,.37),.21,.16,joint);rod(j.chest,j.neck,.105,.085,body);ell(j.head,.135,.165,.13,body);
+   for(const [a,b,c,x,z] of [['lh','lk','lf',.116,.095],['rh','rk','rf',.116,.095],['ls','lEl','lHand',.083,.070],['rs','elbow','hand',.087,.071]]){rod(j[a],j[b],x,z,body);rod(j[b],j[c],x*.78,z*.82,body);ell(j[a],x,x,x,joint);ell(j[b],x*.78,x*.78,x*.78,joint);ell(j[c],x*.65,x*.65,x*.65,body);}
+   for(const p of [j.lf,j.rf])ell(add(p,V(0,0,far?.075:-.075)),.092,.065,.17,joint);
+   rod(j.ls,j.rs,.038,.039,trim);rod(j.hand,m.racket,.025,.025,white);
+   const d=m.dir,u=norm(cross(d,Math.abs(d[2])>.92?V(0,1,0):V(0,0,1))),center=m.racket,pts=Array.from({length:17},(_,i)=>add(center,add(mul(u,.108*Math.cos(i*Math.PI/8)),mul(d,.153*Math.sin(i*Math.PI/8)))));
+   for(let i=0;i<16;i++)rod(pts[i],pts[i+1],.012,.012,trim,boxes);for(let i=-2;i<=2;i++){const x=i/3,k=Math.sqrt(1-x*x);rod(add(center,add(mul(u,x*.108),mul(d,-k*.153))),add(center,add(mul(u,x*.108),mul(d,k*.153))),.004,.004,white,boxes);}
+  }
+  const rainbow=['#ff73a9','#ffc96b','#e5ff85','#72f3de','#65bcff','#b39bff'].map(x=>tint(x,1));
+  function effects(scene,r,phase,t,quality){const k=rank(r),col=tint(shots[r].color,.92),s=shots[r],a=Math.max(0,t-s.wind);
+   const shuttle=scene.shuttle,dir=scene.hit?norm(sub(scene.land,shuttle)):V(.12,-.4,.6),tail=add(shuttle,mul(dir,-.17)),u=norm(cross(dir,Math.abs(dir[1])>.92?V(1,0,0):V(0,1,0))),v=cross(dir,u);
+   ell(shuttle,.048,.048,.048,white);for(let i=0;i<8;i++){const ang=i*Math.PI/4,p=add(tail,add(mul(u,.085*Math.cos(ang)),mul(v,.085*Math.sin(ang))));rod(shuttle,p,.013,.013,white,boxes);}
+   if(phase!=='shot')return;
+   for(let i=1;i<scene.trail.length;i++)rod(scene.trail[i-1],scene.trail[i],.026+.012*k,.026+.012*k,r==='LR'?rainbow[i%6]:col,boxes);
+   const charge=!scene.hit&&k>=3?clamp(t/s.wind):0,impact=scene.impact,landing=scene.landed?Math.max(0,1-(a-s.flight)/650):0;
+   const ring=(p,radius,count,hue)=>{for(let i=0;i<count;i++){const x=i*2*Math.PI/count,y=(i+1)*2*Math.PI/count;rod(add(p,V(Math.cos(x)*radius,0,Math.sin(x)*radius)),add(p,V(Math.cos(y)*radius,0,Math.sin(y)*radius)),.015+.006*k,.015+.006*k,hue(i),boxes);}};
+   if(charge>0)ring(add(scene.player.root,V(0,.06,0)),.45+charge*(.7+.22*k),24,i=>r==='LR'?rainbow[i%6]:gold);
+   if(landing>0)for(let j=0;j<(k>=3?3:1);j++)ring(add(scene.land,V(0,.04+j*.04,0)),.25+(1-landing)*(.9+.65*k)+j*.24,24,i=>r==='LR'?rainbow[i%6]:col);
+   const strength=Math.max(impact,landing,charge*.5);if(strength<=0)return;const center=landing>0?scene.land:scene.hit?scene.target:scene.player.joints.chest,count=Math.round((10+k*k*5)*quality);
+   for(let i=0;i<count;i++){const theta=i*2.399963,dy=Math.sin(i*1.37)*.72+.35,rad=.12+(1-strength)*(1.2+k*.34)+(i%7)*.09,p=add(center,V(Math.cos(theta)*rad,dy*rad,Math.sin(theta)*rad));ell(p,.024+.007*k,.024+.007*k,.024+.007*k,r==='LR'?rainbow[i%6]:col);}
+  }
+  function draw(mesh,data){if(!data.length)return;gl.bindVertexArray(mesh.vao);gl.bindBuffer(gl.ARRAY_BUFFER,mesh.instances);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(data),gl.DYNAMIC_DRAW);gl.drawArraysInstanced(gl.TRIANGLES,0,mesh.count,data.length/16);}
+  let quality=.8,slow=0,last=null,frames=0;
+  function paint(scene,r,phase,t){if(lost||gl.isContextLost())throw Error('SMASH_CONTEXT_LOST');const now=w.performance?.now?.()??0;if(last!==null&&now-last<150&&now-last>34)slow++;else slow=Math.max(0,slow-1);last=now;if(slow>=5){quality=Math.max(.45,quality-.1);slow=0;}
+   const width=Math.round(540*quality),height=Math.round(620*quality);if(surface.width!==width||surface.height!==height){surface.width=width;surface.height=height;}gl.viewport(0,0,width,height);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.useProgram(program);
+   const cam=camera(r,phase,t,scene),forward=norm(sub(cam.focus,cam.eye)),right=norm(cross(forward,V(0,1,0))),up=cross(right,forward);
+   for(const [key,value] of Object.entries({eye:cam.eye,right,up,forward}))gl.uniform3fv(uniforms[key],value);gl.uniform1f(uniforms.zoom,cam.zoom*1.52);gl.uniform1f(uniforms.aspect,width/height);
+   balls.length=boxes.length=0;stage();athlete(scene.other,true);athlete(scene.player,false);effects(scene,r,phase,t,quality);draw(box,boxes);draw(ball,balls);
+   if(!frames++&&gl.getError()!==gl.NO_ERROR)throw Error('SMASH_GL_DRAW');
+   ctx.drawImage(surface,0,0,canvas.width,canvas.height);const W=canvas.width,H=canvas.height;
+   const shade=ctx.createLinearGradient(0,0,0,H);shade.addColorStop(0,'#04091a99');shade.addColorStop(.22,'#04091a00');shade.addColorStop(.65,'#04091a00');shade.addColorStop(1,'#04091acc');ctx.fillStyle=shade;ctx.fillRect(0,0,W,H);
+   // Soft bloom around the current hit/landing, with a continuous fade.
+   // No full-screen strobe; reduced-motion bypasses the animated path.
+   if(phase==='shot'){
+    const k=rank(r),s=shots[r],a=Math.max(0,t-s.wind),landing=scene.landed?Math.max(0,1-(a-s.flight)/650):0;
+    const intensity=Math.max(scene.impact,landing*.8,(!scene.hit&&k>=3?clamp(t/s.wind)*.35:0));
+    if(intensity>0){
+     const p=landing>0?scene.land:scene.hit?scene.target:scene.player.racket,q=sub(p,cam.eye),z=Math.max(.15,dot(q,forward)),x=W*(.5+dot(q,right)*cam.zoom*1.52/(2*(W/H)*z)),y=H*(.5-dot(q,up)*cam.zoom*1.52/(2*z)),radius=80+k*27;
+     if(x>-radius&&x<W+radius&&y>-radius&&y<H+radius){
+      const glow=ctx.createRadialGradient(x,y,0,x,y,radius);glow.addColorStop(0,'#ffffffb0');glow.addColorStop(.23,shots[r].color+'88');glow.addColorStop(1,'#00000000');
+      ctx.save();ctx.globalCompositeOperation='screen';ctx.globalAlpha=intensity*.6;ctx.fillStyle=glow;ctx.fillRect(0,0,W,H);ctx.restore();
+      if(k>=2){ctx.save();ctx.globalAlpha=intensity*.45;ctx.lineWidth=1.5;for(let i=0;i<12+k*3;i++){const angle=i*2*Math.PI/(12+k*3)+t*.0008,inner=radius*(.45+i%3*.13),outer=inner+25+k*8;ctx.strokeStyle=r==='LR'?['#ff73a9','#ffc96b','#72f3de','#65bcff','#b39bff'][i%5]:s.color;ctx.beginPath();ctx.moveTo(x+Math.cos(angle)*inner,y+Math.sin(angle)*inner);ctx.lineTo(x+Math.cos(angle)*outer,y+Math.sin(angle)*outer);ctx.stroke();}ctx.restore();}
+     }
+    }
+   }
+   ctx.fillStyle='#d6e5f6';ctx.font='bold 13px sans-serif';ctx.fillText('ZENRYOKU / BADMINTON',18,25);
+   if(scene.hit){ctx.textAlign='center';ctx.fillStyle=shots[r].color;ctx.font='900 26px sans-serif';ctx.fillText(scene.shot,W/2,H-35);ctx.textAlign='start';}
+  }
+  return {paint};
+ }
  function create(canvas){
   let paint;try{paint=renderer(canvas);}catch{return null;}if(!paint||typeof w.requestAnimationFrame!=='function'||typeof w.cancelAnimationFrame!=='function')return null;
-  let handle=null,generation=0;
+  let handle=null,generation=0,accelerated=null,selected=null,attempted=false;
+  function prepare(){if(attempted)return !!accelerated;attempted=true;try{const ctx=canvas.getContext('2d');accelerated=gpuRenderer(canvas,ctx);if(accelerated)accelerated.paint(sample('N','waiting',0),'N','waiting',0);}catch{accelerated=null;}return !!accelerated;}
+  // Do not postpone the draw for GPU setup: if the idle task is not ready, use
+  // the already prepared Canvas2D for this entire reveal.
+  if(w.document){const warm=()=>{if(handle===null&&selected===null)prepare();};if(typeof w.requestIdleCallback==='function')w.requestIdleCallback(warm,{timeout:800});else w.setTimeout?.(warm,0);}
   function stop(){generation++;if(handle!==null){w.cancelAnimationFrame(handle);handle=null;}}
-  function run(r,phase,length,done){stop();const g=generation;let start=null;
-   function tick(ts){if(g!==generation)return;if(start===null)start=ts;const ms=Math.min(length,Math.max(0,ts-start));try{paint(sample(r,phase,ms),r);}catch{stop();done?.(false);return;}if(ms>=length){handle=null;done?.(true);}else handle=w.requestAnimationFrame(tick);}
+  function reset(){stop();selected=null;if(!attempted&&w.document){const warm=()=>{if(handle===null&&selected===null)prepare();};if(typeof w.requestIdleCallback==='function')w.requestIdleCallback(warm,{timeout:800});else w.setTimeout?.(warm,0);}}
+  function select(){if(selected===null)selected=accelerated?'webgl2':'canvas2d';}
+  function render(r,phase,ms){const scene=sample(r,phase,ms);if(selected==='webgl2'&&accelerated){try{accelerated.paint(scene,r,phase,ms);return;}catch{accelerated=null;selected='canvas2d';}}paint(scene,r);}
+  function playDuration(r){return selected==='webgl2'?cinematicDuration(r):duration(r);}
+  function run(r,phase,length,done){stop();select();const g=generation;let start=null;const cinematic=phase==='shot'&&selected==='webgl2';
+   function tick(ts){if(g!==generation)return;if(start===null)start=ts;const ms=Math.min(length,Math.max(0,ts-start));try{render(r,phase,cinematic?logicalTime(r,ms,length):ms);}catch{stop();done?.(false);return;}if(ms>=length){handle=null;done?.(true);}else handle=w.requestAnimationFrame(tick);}
    handle=w.requestAnimationFrame(tick);
   }
-  function still(r,phase,ms){stop();try{paint(sample(r,phase,ms),r);return true;}catch{return false;}}
-  return {run,still,stop};
+  function still(r,phase,ms){stop();select();try{render(r,phase,ms);return true;}catch{return false;}}
+  return {run,still,stop,reset,prepare,duration:playDuration,mode:()=>selected||'unselected'};
  }
- w.SMD1MySmashCourt=Object.freeze({create,sample,duration,LOB,shots});
+ w.SMD1MySmashCourt=Object.freeze({create,sample,duration,LOB,shots,camera,logicalTime,cinematicDuration});
 })(window);
