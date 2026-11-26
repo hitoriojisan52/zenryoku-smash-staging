@@ -4,6 +4,7 @@
 import {appNativeHashRequest} from './schedule-add.mjs';
 import {sanitizeCardJpeg,cardImageHash} from './my-smash-image.mjs';
 import {assertMySmashAccess,scopedMySmashDb} from './my-smash-read.mjs';
+import {mySmashRewardPending,mySmashRewardFence} from './my-smash-rewards.mjs';
 import {cardEligible,firstCardReward,chooseGachaCard,duplicateExchangeReward,validateDrawPools,RARITIES} from './my-smash-gacha-policy.mjs';
 const q=(db,s,...v)=>db.prepare(s).bind(...v);
 const guard=(db,s,...v)=>q(db,"SELECT CASE WHEN ("+s+") THEN 1 ELSE json_extract('SMASH_ATOMIC_GUARD','$.ok') END AS authorized",...v);
@@ -116,7 +117,7 @@ function poolsFrom(rows){const pools=Object.fromEntries(RARITIES.map(r=>[r,[]]))
 export async function drawMySmash(args){
  exact(args.body,['operationId']);const c=await context(args,'draw',[]);if(c.previous)return c.previous;
  const {db,id}=c;
- const [states,rows]=await batch(db,[q(db,'SELECT '+program+' AS program,'+balance+' AS balance,'+eligible+' AS eligible,'+epoch+' AS started,'+adminCount+' AS admins,'+formalCount+' AS formalAdmins,state,version FROM app_smash_draw_control WHERE singleton_key=\'smash\'',id,id,c.at),q(db,poolQuery)]);
+ const [states,rows,rewards]=await batch(db,[q(db,'SELECT '+program+' AS program,'+balance+' AS balance,'+eligible+' AS eligible,'+epoch+' AS started,'+adminCount+' AS admins,'+formalCount+' AS formalAdmins,state,version FROM app_smash_draw_control WHERE singleton_key=\'smash\'',id,id,c.at),q(db,poolQuery),mySmashRewardPending(db,id,c.at)]);
  const s=states[0];if(!s||!Number.isSafeInteger(s.balance)||rows.length>1000)fail('unavailable');
  if(s.program!=='active'||s.eligible!==1||s.started!==1)fail('forbidden');
  if(s.state!=='running')fail('gacha_stopped');
@@ -127,9 +128,10 @@ export async function drawMySmash(args){
  if(reason){
   return commit(c,[...fences,q(db,"UPDATE app_smash_draw_control SET state='paused',version=version+1,reason=? WHERE singleton_key='smash' AND version=?",reason,s.version),changed(db)],{operationId:c.op,stopped:true,reason});
  }
+ if(rewards[0]?.pending!==0)fail('conflict');
  if(s.balance<1)fail('insufficient_tickets');
  const result=chooseGachaCard({programState:s.program,eligible:true,gachaRunning:true,balance:s.balance,formalAdminCount:s.formalAdmins,pools});
- return commit(c,[...fences,guard(db,balance+'=? AND '+balance+'>=1',id,s.balance,id),journal(c,'draw',result.cardId,-1),changed(db),
+ return commit(c,[...fences,mySmashRewardFence(db,id,c.at),guard(db,balance+'=? AND '+balance+'>=1',id,s.balance,id),journal(c,'draw',result.cardId,-1),changed(db),
   q(db,'INSERT INTO app_smash_inventory VALUES(?,?,1) ON CONFLICT(member_id,card_id) DO UPDATE SET quantity=quantity+1',id,result.cardId),changed(db)],{operationId:c.op,...result,balance:s.balance-1});
 }
 export async function exchangeMySmash(args){
