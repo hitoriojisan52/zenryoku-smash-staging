@@ -67,6 +67,7 @@ assert.equal(m.matchClose,'✕ 閉じる');assert.equal(labels('match-view.html'
 assert.equal(reg.registrationErrorClose,'閉じる');assert.equal(guest.guestErrorClose,'閉じる');
 assert.equal(guest.guestRefresh,'🔄 更新');assert.equal(att.attendanceReload,'🔄 更新');
 assert.match(assets['match.js'],/main\.textContent='📋 対戦表作成'/u);assert.match(assets['match.js'],/main\.textContent='🏸 試合開始'/u);assert.match(assets['match.js'],/main\.textContent='⏭️ 次の試合へ'/u);assert.match(button('match.html','regenerateMatch'),/btn-blue/);
+assert.match(assets['live.js'],/cashSave'\)\.disabled=!valid\|\|S\.pending\.size>0/);assert.doesNotMatch(assets['live.js'],/cashSnapshot\.auditDate>today\(\)/);
 assert.match(assets['live.html'],/id="cashStatus"[\s\S]*?id="cashDisabledReason"[\s\S]*?<div class="cash-summary">/);
 assert.match(assets['match.html'],/<div class="stage-message-region"[^>]*>[\s\S]*?id="matchCourtWarning"[\s\S]*?id="matchAvailabilityMessage"[\s\S]*?id="matchInlineError"[\s\S]*?<\/div>\s*<section/);assert.ok(assets['match.html'].indexOf('id="matchCourtWarning"')<assets['match.html'].indexOf('id="matchPractice"'));
 for(const name of ['live.html','registration.html','guest.html','match.html','attendance.html'])assert.match(assets[name],/<script src="d1-ui-interaction.js"><\/script>/);

@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite'),{createHmac}=require('node:crypto');
 (async()=>{
- const m=await import('../d1-staging/app-native/rich-menu.mjs'),{provision,prepareV2,linkV2,prepareV3,linkV3,prepareV4,linkV4,prepareV5,linkV5}=require('../scripts/app-native-rich-menu-deploy.cjs');
+ const m=await import('../d1-staging/app-native/rich-menu.mjs'),{provision,prepareV2,linkV2,prepareV3,linkV3,prepareV4,linkV4,prepareV5,linkV5,prepareV6,linkV6}=require('../scripts/app-native-rich-menu-deploy.cjs');
  const {handleLineWebhook}=await import('../d1-staging/app-native/line-messaging.mjs');
  const sub='U'+'a'.repeat(32),other='U'+'b'.repeat(32),bot='U'+'c'.repeat(32),token='T'.repeat(60);
  const dbsql=new DatabaseSync(':memory:');
@@ -112,5 +112,16 @@ const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite')
  assert.deepEqual(await linkV5(proof,v5,()=>v3Rows,fake),{created:3,images:3,linked:2,unchanged:0,legacyRetained:true,defaultSet:false});
  assert.equal(links.get(sub),v5.catalog.tall.admin);assert.equal(await m.syncMenu(token,db,sub,fake,null,false,tallId),'unchanged');assert.equal(defaultMenu,null);
  await assert.rejects(()=>prepareV5(c,proof,m.STAGE_LIFF,tallId,v3Rows,fake));
+ const v6=await prepareV6(c,proof,m.STAGE_LIFF,tallId,v3Rows,fake,render);assert.equal(records.length,15);
+ for(const [role,tiles] of Object.entries(m.expandedTiles(tallId))){
+  assert.equal(tiles.reduce((sum,t)=>sum+t.bounds.width*t.bounds.height,0),1200*810);
+  assert.ok(!tiles.some(t=>t.label==='日程確認'));assert.equal(tiles.find(t=>t.label==='参加者一覧').bounds.width,800);
+  assert.equal(tiles.find(t=>t.label==='参加者一覧').action.uri,'https://liff.line.me/'+tallId);
+  for(let i=0;i<tiles.length;i++)for(let j=0;j<i;j++){const a=tiles[i].bounds,b=tiles[j].bounds;assert.ok(a.x>=b.x+b.width||b.x>=a.x+a.width||a.y>=b.y+b.height||b.y>=a.y+a.height);}
+  const manage=tiles.find(t=>t.label==='対戦表操作');if(role==='member')assert.equal(manage,undefined);else{assert.equal(manage.bounds.x,800);assert.equal(manage.action.uri,'https://liff.line.me/'+m.STAGE_LIFF+'?entry=matchManage');assert.equal(tiles.find(t=>t.label==='運用管理ツール').bounds.width,800);}
+ }
+ assert.deepEqual(await linkV6(proof,v6,()=>v3Rows,fake),{created:3,images:3,linked:2,unchanged:0,legacyRetained:true,defaultSet:false});
+ assert.equal(await m.syncMenu(token,db,sub,fake,null,false,tallId),'unchanged');assert.equal(links.get(sub),v6.catalog.expanded.admin);assert.equal(defaultMenu,null);
+ await assert.rejects(()=>prepareV6(c,proof,m.STAGE_LIFF,tallId,v3Rows,fake,render));
  console.log('Native rich menu: three exact menus, no default, live role selection, signed follow, unknown assignment no retry PASS');
 })().catch(e=>{console.error(e);process.exitCode=1});

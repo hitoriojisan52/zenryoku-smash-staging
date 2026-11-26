@@ -163,9 +163,10 @@ const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite')
  const applicant={operationId:'OP-APPLY-12345678',requestId:'REQ-12345678',name:'架空申請',kana:'カクウシンセイ',at:ntime.toISOString()};
  nd.prepare("INSERT INTO registration_requests VALUES(?,'pending',?,?)").run(applicant.requestId,applicant.name,applicant.kana);
  eventAudit(applicant.operationId,'member.apply',applicant.requestId,{requestId:applicant.requestId,status:'pending'});
+ nd.prepare("INSERT INTO operation_audit VALUES(?, 'notification.setting','M-N1',?,'notifications:admin:M-N2',?)").run('OP-ADMIN-OFF-123',ntime.toISOString(),JSON.stringify({response:{kind:'admin',memberId:'M-N2',version:1,enabled:false}}));
  failSend=false;used=0;const beforeApply=notifications.length,opts={clock:()=>ntime,fetchImpl:nfetch};
  assert.equal(await sendMemberApplicationNotification(ne,applicant,opts),'accepted');
- assert.deepEqual(notifications.at(-1).body.to,[admin1,admin2]);
+ assert.equal(notifications.at(-1).body.to,admin1);
  assert.match(notifications.at(-1).body.messages[0].text,/氏名：架空申請/);
  assert.match(notifications.at(-1).body.messages[1].template.actions[0].uri,/entry=access$/);
  await sendMemberApplicationNotification(ne,applicant,opts);assert.equal(notifications.length,beforeApply+1);
