@@ -63,7 +63,10 @@ export async function readNotificationHistory({db,verifiedLineSubject:subject,bo
   for(const e of x){
    if(!['group','follow'].includes(e?.kind)||!['queued','processing','accepted','failed','unknown','skipped'].includes(e.status)||!Array.isArray(e.dates)||e.dates.length>120||e.dates.some(v=>!clean(v,200))||!Array.isArray(e.names)||e.names.length>500||e.names.some(v=>!clean(v,200))||!count(e.count)||!count(e.estimated)||!clean(e.reason,100))fail('unavailable');
    const expired=now.getTime()>Date.parse(r.run_date+'T03:10:00Z');
-   entries.push({kind:e.kind,dates:e.dates,names:e.names,count:e.count,estimated:e.estimated,at:r.started_at,status:e.status==='processing'?'unknown':e.status==='queued'&&expired?'skipped':e.status,reason:e.status==='processing'?'送信結果不明・自動再送なし':e.status==='queued'&&expired?'配信時間内に未処理':e.reason});
+   // Per-entry processing time; older rows retain their original run time.
+   const at=e.at??(Number.isSafeInteger(e.claimedAt)&&Number.isFinite(new Date(e.claimedAt).getTime())?new Date(e.claimedAt).toISOString():r.started_at);
+   if(typeof at!=='string'||!Number.isFinite(Date.parse(at))||appNativeNowJst(new Date(at))!==r.run_date)fail('unavailable');
+   entries.push({kind:e.kind,dates:e.dates,names:e.names,count:e.count,estimated:e.estimated,at,status:e.status==='processing'?'unknown':e.status==='queued'&&expired?'skipped':e.status,reason:e.status==='processing'?'送信結果不明・自動再送なし':e.status==='queued'&&expired?'配信時間内に未処理':e.reason});
   }
   if(r.state==='running'&&!x.length)entries.push({kind:'run',at:r.started_at,status:'unknown',reason:'実行結果不明',dates:[],names:[],count:0,estimated:0});
  }
@@ -210,7 +213,7 @@ async function continueFollow(db,day,controller,env,{clock,fetchImpl,token=null,
  for(const x of queued.slice(0,FOLLOW_BATCH)){
   if(!id(x.memberId)||!Array.isArray(x.practiceIds)||!x.practiceIds.length||x.practiceIds.some(v=>!id(v)))fail('unavailable');
   const found=current.get(x.memberId),ps=found?.ps.filter(p=>x.practiceIds.includes(p.practice_id))||[];
-  x.slot=slot;delete x.memberId;delete x.practiceIds;
+  x.slot=slot;x.at=clock().toISOString();delete x.memberId;delete x.practiceIds;
   if(!ps.length){x.status='skipped';x.reason='回答済み・通知対象外';continue;}
   x.dates=ps.map(line);x.names=[found.m.display_name];
   if(quotaBudget<1){x.status='skipped';x.reason='無料枠不足';continue;}
@@ -236,7 +239,7 @@ export async function runNotifications(controller,env,{clock=()=>new Date(),fetc
  if(claim?.success!==true)fail('unavailable');if(claim.meta?.changes!==1)return continueFollow(db,day,controller,env,{clock,fetchImpl});
  const entries=[];
  async function save(done=false){const x=await q(db,"UPDATE app_notification_runs SET entries_json=?,state=? WHERE run_date=? AND state='running'",JSON.stringify(entries),done?'done':'running',day).run();if(x?.success!==true||x.meta?.changes!==1)fail('unavailable');}
- async function record(kind,ps,names,n,status,reason,estimated=0){const e={kind,dates:ps.map(line),names,count:n,status,reason,estimated};entries.push(e);await save();return e;}
+ async function record(kind,ps,names,n,status,reason,estimated=0){const e={kind,dates:ps.map(line),names,count:n,status,reason,estimated,at:clock().toISOString()};entries.push(e);await save();return e;}
  let token,budget=null;
  async function available(){if(budget!==null)return budget;const quota=await readMessageQuota(env,{fetchImpl,clock});budget=quota.limit===null?0:Math.max(0,quota.limit-quota.used-30);return budget;}
  async function getToken(){return token||(token=await issueMessagingToken(env.APP_NATIVE_MESSAGING_CHANNEL_ID,env.APP_NATIVE_MESSAGING_SECRET,fetchImpl));}

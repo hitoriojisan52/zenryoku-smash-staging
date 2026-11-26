@@ -2,6 +2,7 @@
 更新：2026/11/26。基準 main 2e787992（#628・Tall専用参加者一覧/V5実配備、#627/#628実機7/7成功）。
 
 ## 最優先：現在の再開点（過去節の未配備記述より優先）
+- #635 main 5467528c：PR CI5/5、Worker45759497351 job139705999728・Pages45759496739成功。ACCESS_READY/NOTIFICATION_SETTINGS_READY/LINE_QUOTA_READY/10経路transport/既存会員・初期残高保全確認。実機再確認待ち。[証跡](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7183524089)。多数配信の履歴が全件初回時刻になる不具合を修正候補化（個別処理時刻・旧記録互換・回帰）。実送信・新Cron・グループ登録なし。Cloudflare FreeのCron CPU 10ms実測は未確認。
 - #634 main f8e05cac：Worker45747533131 job139667246144・Pages45747531765成功。ユーザー実機報告：LINE通知履歴の横幅・更新ボタン配置要調整、権限・通知設定直接起動は処理エラー。原因はaccess.htmlが生成live.jsのD1判定とtransportの経路許可から漏れていたこと。両方修正、タイトルの旧名称上書きも修正。通知履歴は既存全ビジターと同じ幅・同一行右更新。CI・反映・対象実機再確認を継続。他の確認項目は未報告として扱う。送信/Cron/本番変更なし。
 - #633 main b78b8eabc：CI5/5、Worker [45744659704](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45744659704) job139657773329・Pages45744659080成功。NOTIFICATION_SETTINGS_READY、LINE_QUOTA_READY、既存Cron・業務保持。権限・通知設定、履歴、誘導等は実機未確認。実送信・新Cron未有効化。多数配信候補：既存D1日別行を用いた正午10分内35件ずつのCAS継続・再判定、未送信のみ。架空回帰待ち。
 - #631 main 9db03b23、CI5/5・Pages成功。Worker run45740897758 / job139645493215 は DDL成功・既存業務不変後に SCHEDULE_SURFACE_INVALID。原因は assertBindings が notificationFromSurface に cron を渡さず既存の多段権限フラグ照合が失敗したこと。PR #632 main 97d60443 で修正し、通常更新（DDL再実行なし）[run45743632912](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45743632912) 成功（NOTIFICATION_SETTINGS_READY、配信ソース・未認証拒否・既存Cron不変）。送信停止・正午Cron未追加を維持。ユーザー追加承認：利用申請自動誘導、個別宛名、共通管理者通知2種、権限・通知設定への改名、申請通知の画面導線・履歴。確定仕様参照。
