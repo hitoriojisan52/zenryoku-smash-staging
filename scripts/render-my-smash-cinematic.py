@@ -25,6 +25,7 @@ P=argparse.ArgumentParser()
 P.add_argument('--model',type=Path,required=True)
 P.add_argument('--out',type=Path,required=True)
 P.add_argument('--full',action='store_true')
+P.add_argument('--clip',choices=['COMMON','N','R','SR','UR','LR'])
 P.add_argument('--samples',type=int,default=16)
 P.add_argument('--width',type=int,default=480)
 args=P.parse_args(sys.argv[sys.argv.index('--')+1:])
@@ -52,15 +53,23 @@ bpy.ops.wm.read_factory_settings(use_empty=True)
 sc=bpy.context.scene
 sc.render.engine='CYCLES'
 sc.cycles.device='CPU';sc.cycles.samples=args.samples;sc.cycles.use_denoising=False # distro build has no OpenImageDenoiser
+sc.cycles.use_adaptive_sampling=True;sc.cycles.adaptive_threshold=.08
 sc.cycles.max_bounces=5;sc.cycles.diffuse_bounces=2;sc.cycles.glossy_bounces=3
 sc.render.resolution_x=args.width;sc.render.resolution_y=int(args.width*1.5);sc.render.resolution_percentage=100;sc.render.fps=30
 sc.render.image_settings.file_format='PNG'
 sc.render.film_transparent=False
 sc.world=bpy.data.worlds.new('Arena environment');sc.world.use_nodes=True
 sc.world.node_tree.nodes['Background'].inputs[0].default_value=rgb('172b4c')
-sc.world.node_tree.nodes['Background'].inputs[1].default_value=.32
+sc.world.node_tree.nodes['Background'].inputs[1].default_value=.15
 try: sc.view_settings.view_transform='AgX'
 except TypeError: pass
+# Optical highlight bloom in the offline renderer, never a full-screen strobe.
+sc.use_nodes=True
+comp=sc.node_tree;comp.nodes.clear()
+render_layers=comp.nodes.new('CompositorNodeRLayers')
+glow=comp.nodes.new('CompositorNodeGlare');glow.glare_type='FOG_GLOW';glow.quality='HIGH';glow.threshold=1.35;glow.size=8
+output=comp.nodes.new('CompositorNodeComposite')
+comp.links.new(render_layers.outputs['Image'],glow.inputs['Image']);comp.links.new(glow.outputs['Image'],output.inputs['Image'])
 
 def material(name,color,metal=0,rough=.38,em=0):
     m=bpy.data.materials.new(name);m.use_nodes=True
@@ -70,14 +79,19 @@ def material(name,color,metal=0,rough=.38,em=0):
     bs.inputs['Emission Color'].default_value=rgb(color);bs.inputs['Emission Strength'].default_value=em
     return m
 navy=material('Uniform navy textile','112745',0,.48)
-silver=material('Brushed satin silver','b7c6d8',.78,.27)
+silver=material('Brushed satin silver','aeb8c9',.88,.23)
 black=material('Dark graphite','17212e',.55,.38)
 shoe=material('Court shoes','cddbe8',0,.48)
 white=material('Court line / feather','e8f4fa',0,.36)
-floor=material('Court vinyl','1b5c66',.16,.31)
+floor=material('Court vinyl','184941',.06,.37)
+# Subtle surface texture through roughness, not noisy image maps.
+nt=floor.node_tree;noise=nt.nodes.new('ShaderNodeTexNoise');noise.inputs['Scale'].default_value=140;noise.inputs['Detail'].default_value=2
+remap=nt.nodes.new('ShaderNodeMapRange');remap.inputs['To Min'].default_value=.29;remap.inputs['To Max'].default_value=.43
+nt.links.new(noise.outputs['Fac'],remap.inputs['Value']);nt.links.new(remap.outputs['Result'],nt.nodes.get('Principled BSDF').inputs['Roughness'])
 wall=material('Arena panels','101b31',.35,.32)
 rail=material('Arena rails','3a5270',.65,.29)
-lamp=material('Cool LED','a7d9ff',0,.25,4)
+lamp=material('Cool LED','a7d9ff',0,.25,3.5)
+accent=material('Arena blue accent','2372c8',.1,.25,1.4)
 colors={k:material(k+' energy',v,0,.25,3.4) for k,v in {'N':'d9f3ff','R':'49c9ff','SR':'b276ff','UR':'ffd16c','LR':'f3baff'}.items()}
 rain=[material('Prism '+v,v,0,.23,4) for v in ['ff81ac','ffe083','a0ffdf','5cbaff','ac91ff']]
 logo_path=args.out/'uniform-logo.png'
@@ -131,15 +145,18 @@ def stage():
         for y in [-8,-4,0,4,8]:
             cube('Wall mullion',(s*5.48,y,2.8),(.15,.15,5.6),rail)
             cube('LED rail',(s*5.34,y,5.35),(.12,1.6,.09),lamp)
-        for i in range(4):cube('Tier',(s*(4.1+i*.35),0,.18+i*.18),(.32,17,.32),wall)
+        for i in range(4):
+            cube('Tier',(s*(4.1+i*.35),0,.18+i*.18),(.32,17,.32),wall)
+            cube('Tier accent',(s*(4.1+i*.35),0,.34+i*.18),(.025,16.8,.021),accent)
     for y in [-9,9]:
         cube('End wall',(0,y,3),(11.3,.18,6),wall)
         cube('Arena luminous ribbon',(0,y*.984,3.7),(10,.04,.12),lamp)
         for x in [-4,-2,0,2,4]:cube('Architectural rib',(x,y*.985,2),(.12,.12,4),rail)
     for y in [-5,0,5]:
-        light('Arena key',(-3.5,y,6.3),(0,y,1),1000,3.0,'e9f3ff')
-        light('Blue rim',(4,y,5.7),(0,y,1),1150,2.4,'87beff')
-    light('Hero back rim',(0,-5.7,3.8),(0,-3,1.4),650,2.5,'b2d5ff')
+        light('Arena key',(-3.5,y,6.3),(0,y,1),730,2.2,'fff3e2')
+        light('Blue rim',(4,y,5.7),(0,y,1),1100,1.8,'83b8ff')
+    light('Hero back rim',(0,-5.7,3.8),(0,-3,1.4),1050,1.6,'b2d5ff')
+    light('Hero side key',(-2.8,-1.6,3.9),(0,-3,1.5),380,1.3,'fff4dd')
 stage()
 
 # Source mesh has a real 45-bone rig; fail closed if asset or names change.
@@ -276,8 +293,13 @@ def set_pose(actor,p,rack):
         two_bone('thigh'+side,'calf'+side,'foot'+side,cv(p['feet'][k]),cv(p['knees'][k]))
         # Stable forward-facing shoe, not a floating toe point.
         aim('foot'+side,'ball'+side,cv(-p['back']))
-    rack.location=rig.matrix_world@B('handr').head
-    rack.rotation_mode='QUATERNION';rack.rotation_quaternion=cv(p['dir']).to_track_quat('Z','Y')
+    # Hand follows the racket; align palm rather than leaving the shaft outside
+    # the wrist. Curl finger chains using the asset's local hinge orientation.
+    shaft=cv(p['dir']).normalized()
+    aim('handr','middle_01r',shaft)
+    palm=point('handr').lerp(point('middle_01r'),.68)
+    rack.location=palm-shaft*.07
+    rack.rotation_mode='QUATERNION';rack.rotation_quaternion=shaft.to_track_quat('Z','Y')
     return rack.location+rack.rotation_quaternion@Vector((0,0,.64))
 
 sh=sphere('Shuttle cork',(0,0,0),.035,white)
@@ -288,7 +310,11 @@ for i in range(16):
 for o in feathers:o.parent=sh
 trail=curve('Shuttle trail',[(0,0,0),(0,0,.01)],.018,colors['N'])
 rings=[curve('Landing energy',[(math.cos(i*math.tau/64),math.sin(i*math.tau/64),0) for i in range(65)],.012,colors['N']) for j in range(3)]
-particles=[sphere('Impact particle',(0,0,0),.018,colors['N']) for i in range(48)]
+particles=[sphere('Impact particle',(0,0,0),.012,colors['N']) for i in range(48)]
+# Light emitted by the strike illuminates the actual court and player.
+fxlight_data=bpy.data.lights.new('Impact spill','POINT');fxlight_data.energy=0;fxlight_data.shadow_soft_size=.28
+fxlight=bpy.data.objects.new('Impact spill',fxlight_data);sc.collection.objects.link(fxlight)
+sparks=[curve('Energy streak',[(0,0,0),(0,0,.1)],.004,colors['N']) for i in range(24)]
 for o in [trail,*rings,*particles]:o.hide_render=True
 cam_data=bpy.data.cameras.new('Broadcast lens');cam=bpy.data.objects.new('Broadcast camera',cam_data);sc.collection.objects.link(cam);sc.camera=cam
 cam_data.lens=42;cam_data.clip_start=.03;cam_data.clip_end=100
@@ -330,7 +356,8 @@ def render(key,index):
             cam.location=sh.location-flight_dir*1.35+Vector((.65,0,.32));target=sh.location;zoom=1.52
     cam.rotation_euler=(target-cam.location).to_track_quat('-Z','Y').to_euler()
     cam_data.lens=42*float(zoom);cam_data.dof.focus_distance=(target-cam.location).length
-    for o in [trail,*rings,*particles]:o.hide_render=True
+    for o in [trail,*rings,*particles,*sparks]:o.hide_render=True
+    fxlight_data.energy=0
     if key!='COMMON':
         rank=['N','R','SR','UR','LR'].index(key);t=index/30;impact=frames[key][0]/30
         if len(path)>1:
@@ -340,19 +367,32 @@ def render(key,index):
         if landed:
             center=cv(ns['RARE'][key][4]);age=max(0,t-impact)
             for j,o in enumerate(rings[:1+(rank>=2)+(rank>=3)]):
-                o.hide_render=False;o.location=center+Vector((0,0,.03+j*.018));rad=.15+age*(2.2+rank*.45)+j*.12;o.scale=(rad,rad,rad)
+                o.hide_render=False;o.location=center+Vector((0,0,.03+j*.018));rad=.22+rank*.08+age*(3.3+rank*.75)+j*.17;o.scale=(rad,rad,rad)
                 o.data.materials[0]=rain[j] if key=='LR' else colors[key]
         if hit or landed:
             center=cv(ns['RARE'][key][4]) if landed else sh.location;age=max(0,t-(impact if landed else ns['RARE'][key][1]))
             for i,o in enumerate(particles[:6+rank*10]):
                 a=i*2.399963;rad=.08+age*(1.1+i%7*.25);o.hide_render=False;o.location=center+Vector((rad*math.cos(a),rad*math.sin(a),.05+age*(.8+i%4*.18)))
                 o.data.materials[0]=rain[i%5] if key=='LR' else colors[key]
+        # Emission and continuous decay, with distinct high-rarity intensity.
+        strength=float(max(hit,landed))
+        if strength>0 and rank>=2:
+            center=cv(ns['RARE'][key][4]) if landed else sh.location
+            fxlight.location=center+Vector((0,0,.16));fxlight_data.color=colors[key].node_tree.nodes.get('Principled BSDF').inputs['Base Color'].default_value[:3]
+            fxlight_data.energy=(80+rank*90)*strength
+            age=max(0,t-(impact if landed else ns['RARE'][key][1]))
+            for i,o in enumerate(sparks[:8+rank*4]):
+                a=i*2.399963;direction=Vector((math.cos(a),math.sin(a),.10+.11*(i%5))).normalized()
+                inner=.12+age*(2+rank*.6);outer=inner+(.12+.08*rank)*strength
+                o.hide_render=False;o.data.splines.clear();sp=o.data.splines.new('POLY');sp.points.add(1)
+                for pt,pos in zip(sp.points,[center+direction*inner,center+direction*outer]):pt.co=(*pos,1)
+                o.data.bevel_depth=.003+.002*rank;o.data.materials[0]=rain[i%5] if key=='LR' else colors[key]
     bpy.context.view_layer.update()
     sc.render.filepath=str(args.out/f'{key}-{index:03}.png')
     bpy.ops.render.render(write_still=True)
     print('RENDER_FRAME',key,index,flush=True)
 if args.full:
-    tasks=[(k,i) for k,(impact,n) in frames.items() for i in range(n)]
+    tasks=[(k,i) for k,(impact,n) in frames.items() if args.clip is None or k==args.clip for i in range(n)]
 else:
     # Limited real rendered proof of the six shot types. Quality approval first,
     # rather than generating hundreds of frames that may need to be discarded.

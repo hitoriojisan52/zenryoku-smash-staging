@@ -4,6 +4,7 @@ on:
     paths:
       - 'scripts/render-my-smash-cinematic.py'
       - '.github/workflows/my-smash-cinematic-proof.yml'
+      - 'scripts/encode-my-smash-cinematic.py'
 permissions:
   contents: read
 concurrency:
@@ -13,13 +14,18 @@ jobs:
   render:
     if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        clip: [COMMON, N, R, SR, UR, LR]
     steps:
       - uses: actions/checkout@v4
       - name: Install offline renderer (no deployment or secrets)
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends blender python3-numpy
+          sudo apt-get install -y --no-install-recommends blender python3-numpy ffmpeg
           blender --version
           blender -b --python-use-system-env --python-expr "import sys,numpy; print('BLENDER_PYTHON_NUMPY',sys.version,numpy.__version__)" --python-exit-code 1
       - name: Fetch and verify licensed rigged model
@@ -27,14 +33,15 @@ jobs:
           mkdir -p /tmp/smash-cinematic output-cinematic
           curl --fail --location --retry 2 --max-time 90 'https://raw.githubusercontent.com/gdquest-demos/godot-3d-mannequin/d48a4fdb49a3930f38cdbeb854cf5be3ae4b6b2a/godot/assets/3d/mannequiny/mannequiny-0.3.0.glb' -o /tmp/smash-cinematic/model.glb
           test "$(git hash-object /tmp/smash-cinematic/model.glb)" = 09030cadd8bdc8db42eb78aa9bd95017cef3a986
-      - name: Render real skinned mesh proof
+      - name: Render and encode complete ${{ matrix.clip }} clip
         run: |
-          blender -b -t 4 --python-use-system-env --python-exit-code 1 --python scripts/render-my-smash-cinematic.py -- --model /tmp/smash-cinematic/model.glb --out output-cinematic --width 480 --samples 48
-          test -f output-cinematic/render-manifest.json
-          test "$(find output-cinematic -name 'LR-*.png' | wc -l)" -eq 3
+          blender -b -t 4 --python-use-system-env --python-exit-code 1 --python scripts/render-my-smash-cinematic.py -- --model /tmp/smash-cinematic/model.glb --out output-cinematic --width 480 --samples 12 --full --clip '${{ matrix.clip }}'
+          python3 scripts/encode-my-smash-cinematic.py --dir output-cinematic --clip '${{ matrix.clip }}'
       - uses: actions/upload-artifact@v4
-        if: always()
         with:
-          name: smash-cinematic-proof
-          path: output-cinematic/
+          name: smash-cinematic-${{ matrix.clip }}
+          path: |
+            output-cinematic/*.mp4
+            output-cinematic/*-encoded.json
+            output-cinematic/render-manifest.json
           retention-days: 7
