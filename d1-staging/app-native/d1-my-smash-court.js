@@ -3,6 +3,17 @@
 (function(w){
  'use strict';
  const V=(x,y,z)=>[x,y,z],add=(a,b)=>a.map((x,i)=>x+b[i]),sub=(a,b)=>a.map((x,i)=>x-b[i]),mul=(a,n)=>a.map(x=>x*n),dot=(a,b)=>a.reduce((s,x,i)=>s+x*b[i],0),cross=(a,b)=>V(a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]),norm=a=>mul(a,1/(Math.hypot(...a)||1)),mix=(a,b,t)=>add(a,mul(sub(b,a),t)),clamp=t=>Math.max(0,Math.min(1,t)),ease=t=>{t=clamp(t);return t*t*(3-2*t);};
+ // Actual supplied mark, drawn only on the visible back of the uniform.
+ const uniformLogo=typeof w.Image==='function'&&w.SMD1MySmashUniformLogo?new w.Image():null;
+ if(uniformLogo)uniformLogo.src=w.SMD1MySmashUniformLogo;
+ function backLogo(ctx,model,eye,project){
+  if(!uniformLogo?.complete||!uniformLogo.naturalWidth)return;
+  const j=model.joints,side=norm(sub(j.rs,j.ls)),up=norm(sub(j.chest,j.hip)),back=norm(cross(side,up)),center=add(mix(j.hip,j.chest,.67),mul(back,.162));
+  if(dot(back,norm(sub(eye,center)))<.22)return;
+  const p=project(add(add(center,mul(side,-.19)),mul(up,.064))),q=project(add(add(center,mul(side,.19)),mul(up,.064))),s=project(add(add(center,mul(side,-.19)),mul(up,-.064)));
+  if(![p.x,p.y,q.x,q.y,s.x,s.y].every(Number.isFinite))return;
+  ctx.save();ctx.transform(q.x-p.x,q.y-p.y,s.x-p.x,s.y-p.y,p.x,p.y);ctx.drawImage(uniformLogo,0,0,1,1);ctx.restore();
+ }
  const shots=Object.freeze({
  N:Object.freeze({name:'ドロップ',color:'#e6f3ff',jump:0,wind:290,flight:1050,land:V(.7,.08,-1.05),descent:3.8,follow:.48,cut:0}),
  R:Object.freeze({name:'カットドロップ',color:'#56c4ff',jump:0,wind:330,flight:1050,land:V(-2.5,.08,-1.4),descent:2.9,follow:.68,cut:1}),
@@ -168,7 +179,7 @@
   }
   function athlete(m,far){const j=m.joints,body=tint(far?'#677d9b':'#c3d8ef'),joint=tint(far?'#344762':'#435d83'),trim=tint(far?'#32b9d8':'#79e4ff',.7);
    ell(add(m.root,V(0,.015,0)),.49,.014,.27,tint('#0a2332'));
-   rod(j.hip,j.chest,.25,.155,body);rod(j.hip,mix(j.hip,j.chest,.37),.21,.16,joint);rod(j.chest,j.neck,.105,.085,body);ell(j.head,.135,.165,.13,body);
+   rod(j.hip,j.chest,.25,.155,tint('#14243c'));rod(j.hip,mix(j.hip,j.chest,.37),.21,.16,tint('#101d32'));rod(j.chest,j.neck,.105,.085,body);ell(j.head,.135,.165,.13,body);
    for(const [a,b,c,x,z] of [['lh','lk','lf',.116,.095],['rh','rk','rf',.116,.095],['ls','lEl','lHand',.083,.070],['rs','elbow','hand',.087,.071]]){rod(j[a],j[b],x,z,body);rod(j[b],j[c],x*.78,z*.82,body);ell(j[a],x,x,x,joint);ell(j[b],x*.78,x*.78,x*.78,joint);ell(j[c],x*.65,x*.65,x*.65,body);}
    for(const p of [j.lf,j.rf])ell(add(p,V(0,0,far?.075:-.075)),.092,.065,.17,joint);
    rod(j.ls,j.rs,.038,.039,trim);rod(j.hand,m.racket,.025,.025,white);
@@ -197,6 +208,7 @@
    balls.length=boxes.length=0;stage();athlete(scene.other,true);athlete(scene.player,false);effects(scene,r,phase,t,quality);draw(box,boxes);draw(ball,balls);
    if(!frames++&&gl.getError()!==gl.NO_ERROR)throw Error('SMASH_GL_DRAW');
    ctx.drawImage(surface,0,0,canvas.width,canvas.height);const W=canvas.width,H=canvas.height;
+   backLogo(ctx,scene.player,cam.eye,p=>{const q=sub(p,cam.eye),z=Math.max(.15,dot(q,forward));return {x:W*(.5+dot(q,right)*cam.zoom*1.52/(2*(W/H)*z)),y:H*(.5-dot(q,up)*cam.zoom*1.52/(2*z))};});
    const shade=ctx.createLinearGradient(0,0,0,H);shade.addColorStop(0,'#04091a99');shade.addColorStop(.22,'#04091a00');shade.addColorStop(.65,'#04091a00');shade.addColorStop(1,'#04091acc');ctx.fillStyle=shade;ctx.fillRect(0,0,W,H);
    // Soft bloom around the current hit/landing, with a continuous fade.
    // No full-screen strobe; reduced-motion bypasses the animated path.
@@ -229,8 +241,8 @@
   function select(){if(selected===null)selected=accelerated?'webgl2':'canvas2d';}
   function render(r,phase,ms){const scene=sample(r,phase,ms);if(selected==='webgl2'&&accelerated){try{accelerated.paint(scene,r,phase,ms);return;}catch{accelerated=null;selected='canvas2d';}}paint(scene,r);}
   function playDuration(r){return selected==='webgl2'?cinematicDuration(r):duration(r);}
-  function run(r,phase,length,done){stop();select();const g=generation;let start=null;const cinematic=phase==='shot'&&selected==='webgl2';
-   function tick(ts){if(g!==generation)return;if(start===null)start=ts;const ms=Math.min(length,Math.max(0,ts-start));try{render(r,phase,cinematic?logicalTime(r,ms,length):ms);}catch{stop();done?.(false);return;}if(ms>=length){handle=null;done?.(true);}else handle=w.requestAnimationFrame(tick);}
+  function run(r,phase,length,done,onLanding){stop();select();const g=generation;let start=null;const cinematic=phase==='shot'&&selected==='webgl2';
+   function tick(ts){if(g!==generation)return;if(start===null)start=ts;const ms=Math.min(length,Math.max(0,ts-start));try{const t=cinematic?logicalTime(r,ms,length):ms;render(r,phase,t);if(onLanding&&phase==='shot'&&sample(r,phase,t).landed){handle=null;onLanding();return;}}catch{stop();done?.(false);return;}if(ms>=length){handle=null;done?.(true);}else handle=w.requestAnimationFrame(tick);}
    handle=w.requestAnimationFrame(tick);
   }
   function still(r,phase,ms){stop();select();try{render(r,phase,ms);return true;}catch{return false;}}
