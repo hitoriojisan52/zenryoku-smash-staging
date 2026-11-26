@@ -5,7 +5,7 @@ import {readMatchPractices,readMatch,createMatch,updateMatch,deleteMatch,lookupM
 import {readLedger,changeLedger,lookupLedger,ledgerErrorDetails} from './ledger.mjs';
 import {uploadReceipt,readReceipt,lookupReceipt,listReceiptReview,inspectReceiptReview} from './receipt.mjs';
 import {createReceiptGasStore} from './receipt-gas-store.mjs';
-import {changeTournament,lookupTournament,readTournaments} from './tournament-native.mjs';
+import {changeTournament,lookupTournament,readTournaments,tournamentErrorDetails} from './tournament-native.mjs';
 import {readCollection,setPayment,setCategory,setAdjustment,setExpense,readCash,saveCash,lookupCollection} from './collection.mjs';
 /**
  * App-native same-origin LINE login and schedule BFF. Candidate, NOT deployed.
@@ -590,7 +590,7 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchIm
   // Recheck session before returning reads and receipts, including replay results.
   try{await session(req,c,clock,true,allowStatus);if(developerOnly&&!await developerAuthorized(c.db,s.sub,s.memberBinding))deny(403,'forbidden');if(tournamentRoutes.has(path)&&!await one(c,'SELECT member_id FROM members WHERE member_id=? AND line_user_id=? AND active=1 AND is_admin=1',s.memberBinding,s.sub))deny(403,'forbidden');}catch(e){
    // A business write might already be committed; never signal a safe resend.
-   if(path===P+'tournament/change'||memberWrites.has(path)||participationWrites.has(path)||collectionWrites.has(path)||path===P+'ledger/change'||path===P+'receipt/upload'||matchWrites.has(path)||[P+'schedule/add',P+'schedule/confirm',P+'schedule/edit',P+'schedule/delete'].includes(path))deny(503,'result_unknown');
+   if((path===P+'tournament/change'||path===P+'tournament/lookup'&&body.cancel===true)||memberWrites.has(path)||participationWrites.has(path)||collectionWrites.has(path)||path===P+'ledger/change'||path===P+'receipt/upload'||matchWrites.has(path)||[P+'schedule/add',P+'schedule/confirm',P+'schedule/edit',P+'schedule/delete'].includes(path))deny(503,'result_unknown');
    throw e;
   }
   return json(200,value);
@@ -605,7 +605,7 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchIm
    known.has(e?.code)?e.code:'unavailable';
   // Only fixed diagnostic enums; never serialize exception text or input values.
   const errorPath=new URL(req.url).pathname;
-  const detail=['invalid_input','conflict'].includes(code)&&((errorPath.startsWith(P+'ledger')&&ledgerErrorDetails.includes(e?.detail))||(matchRoutes.has(errorPath)&&matchErrorDetails.includes(e?.detail)))?e.detail:null;
+  const detail=['invalid_input','conflict'].includes(code)&&((errorPath.startsWith(P+'ledger')&&ledgerErrorDetails.includes(e?.detail))||(matchRoutes.has(errorPath)&&matchErrorDetails.includes(e?.detail))||(tournamentRoutes.has(errorPath)&&tournamentErrorDetails.includes(e?.detail)))?e.detail:null;
   return json(status,{ok:false,error:code,...(detail?{detail}:{})});
  }
 }
