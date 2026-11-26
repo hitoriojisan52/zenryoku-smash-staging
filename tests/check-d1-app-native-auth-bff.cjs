@@ -1513,6 +1513,14 @@ const {DatabaseSync}=require('node:sqlite');
  assert.equal((await ncall('settings',{kind:'group',memberId:null,enabled:true,expectedVersion:0,operationId:'OP-NOTIFY-GROUP-0001'})).status,200);
  assert.equal((await list()).notification.groupEnabled,true);
  assert.deepEqual((await (await ncall('history',{month:'2026-11'})).json()).data.entries,[]);
+ // Settings-only deployment witness permits member opt-out, not a live group
+ // or scheduled runs. Do not query actual LINE or mutate actual configuration.
+ sql.exec("UPDATE app_notification_settings SET group_enabled=0");
+ const witness=require('../scripts/app-native-business-stage.cjs').notificationWitnessSql();
+ assert.deepEqual({...sql.prepare(witness).get()},{settings:1,bad:0});
+ sql.exec("UPDATE app_notification_settings SET group_enabled=1");
+ assert.equal(sql.prepare(witness).get().bad,1);
+ sql.exec("UPDATE app_notification_settings SET group_enabled=0");
  const {runNotifications,notificationDay,thirdDay}=await import('../d1-staging/app-native/notifications.mjs');
  const scheduled=new Date('2026-11-25T03:00:00Z'),controller={cron:'0 3 * * *',scheduledTime:scheduled.getTime()};
  assert.equal(notificationDay(controller,scheduled),'2026-11-25');assert.equal(notificationDay(controller,new Date(scheduled.getTime()+600001)),null);assert.equal(thirdDay('2026-12-30'),'2027-01-02');assert.equal(thirdDay('2028-02-27'),'2028-03-01');

@@ -22,6 +22,9 @@ export async function changeNotificationSetting({db,verifiedLineSubject:subject,
  const actor=await appNativeCurrentAdmin(db,subject),target=b.kind==='group'?'notifications':b.memberId,op='notification.setting',hash=await appNativeHashRequest(auditHmacKey,[op,actor,b.kind,target,b.enabled,b.expectedVersion]);
  const prior=await appNativeLookupOperation(db,b.operationId);
  if(prior){let v;try{v=JSON.parse(prior.result_json);}catch{fail('conflict');}if(prior.operation!==op||prior.actor_member_id!==actor||prior.target_id!==target||v.requestHash!==hash)fail('conflict');return {ok:true,data:v.response};}
+ // Distinguish an already-observed version conflict from an uncertain write.
+ const current=b.kind==='group'?await q(db,"SELECT version FROM app_notification_settings WHERE singleton_key='notifications'").first():await q(db,"SELECT COALESCE((SELECT version FROM app_notification_preferences WHERE member_id=m.member_id),0) AS version FROM members m WHERE m.member_id=? AND m.active=1",target).first();
+ if(current?.version!==b.expectedVersion)fail('conflict');
  const statements=[adminGuard(db,actor,subject),guard(db,'NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=?)',b.operationId)];
  if(b.kind==='group'){
   statements.push(guard(db,"EXISTS(SELECT 1 FROM app_notification_settings WHERE singleton_key='notifications' AND version=?)",b.expectedVersion),q(db,"UPDATE app_notification_settings SET group_enabled=?,version=version+1 WHERE singleton_key='notifications' AND version=?",Number(b.enabled),b.expectedVersion));
@@ -31,8 +34,8 @@ export async function changeNotificationSetting({db,verifiedLineSubject:subject,
  }
  const response={operationId:b.operationId,kind:b.kind,memberId:b.memberId,enabled:b.enabled,version:b.expectedVersion+1};
  statements.push(guard(db,'changes()=1'),q(db,'INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,?,?,?,?,?)',b.operationId,op,actor,now.toISOString(),target,JSON.stringify({requestHash:hash,response})));
- let result;try{result=await db.batch(statements);}catch{fail('conflict');}
- if(result.some(x=>x?.success!==true))fail('result_unknown');
+ try{const result=await db.batch(statements);if(!Array.isArray(result)||result.length!==statements.length||result.some(x=>x?.success!==true))fail('result_unknown');}
+ catch{let saved;try{saved=await appNativeLookupOperation(db,b.operationId);}catch{fail('result_unknown');}if(!saved||saved.operation!==op||saved.actor_member_id!==actor||saved.target_id!==target)fail('result_unknown');let v;try{v=JSON.parse(saved.result_json);}catch{fail('result_unknown');}if(v.requestHash!==hash||JSON.stringify(v.response)!==JSON.stringify(response))fail('result_unknown');}
  return {ok:true,data:response};
 }
 export async function readNotificationHistory({db,verifiedLineSubject:subject,body:b,env}){
@@ -43,7 +46,10 @@ export async function readNotificationHistory({db,verifiedLineSubject:subject,bo
  const entries=[];
  for(const r of rows(result[1])){
   const x=JSON.parse(r.entries_json);if(!Array.isArray(x))fail('unavailable');
-  for(const e of x)entries.push({...e,at:r.started_at,status:e.status==='processing'?'unknown':e.status,reason:e.status==='processing'?'送信結果不明・自動再送なし':e.reason});
+  for(const e of x){
+   if(!['group','follow'].includes(e?.kind)||!['processing','accepted','failed','unknown','skipped'].includes(e.status)||!Array.isArray(e.dates)||e.dates.length>120||e.dates.some(v=>!clean(v,200))||!Array.isArray(e.names)||e.names.length>500||e.names.some(v=>!clean(v,200))||!count(e.count)||!count(e.estimated)||!clean(e.reason,100))fail('unavailable');
+   entries.push({kind:e.kind,dates:e.dates,names:e.names,count:e.count,estimated:e.estimated,at:r.started_at,status:e.status==='processing'?'unknown':e.status,reason:e.status==='processing'?'送信結果不明・自動再送なし':e.reason});
+  }
   if(r.state==='running'&&!x.length)entries.push({kind:'run',at:r.started_at,status:'unknown',reason:'実行結果不明',dates:[],names:[],count:0,estimated:0});
  }
  return {ok:true,data:{entries}};
