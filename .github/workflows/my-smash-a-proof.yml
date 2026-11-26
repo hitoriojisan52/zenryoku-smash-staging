@@ -4,7 +4,6 @@ on:
     branches: ['feat/my-smash-realtime-quality-a']
     paths:
       - 'scripts/build-my-smash-a-rig.py'
-      - '.github/workflows/my-smash-a-proof.yml'
   pull_request:
     branches: [main]
     paths:
@@ -20,24 +19,30 @@ jobs:
     timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
-      - name: Prepare exact isolated candidate and licensed development reference
+      - name: Existing real Chromium test
+        run: node tests/check-my-smash-webgl-browser.cjs
+      - name: Capture actual A candidate frames (no deployment)
         run: |
           mkdir -p output-a
           cp previews/my-smash-a-preview.html output-a/
-          cp d1-staging/app-native/d1-my-smash-court.js output-a/
-          cp d1-staging/app-native/d1-my-smash-uniform-logo.js output-a/
-          cp tests/check-my-smash-court-ui.cjs tests/check-my-smash-webgl-browser.cjs output-a/
-          curl --fail --location --retry 2 --max-time 90 'https://raw.githubusercontent.com/gdquest-demos/godot-3d-mannequin/d48a4fdb49a3930f38cdbeb854cf5be3ae4b6b2a/godot/assets/3d/mannequiny/mannequiny-0.3.0.glb' -o output-a/mannequiny-0.3.0.glb
-          test "$(git hash-object output-a/mannequiny-0.3.0.glb)" = 09030cadd8bdc8db42eb78aa9bd95017cef3a986
-          printf '%s\n' 'Mannequiny by GDQuest, Luciano Munoz and contributors, CC BY 4.0' 'https://creativecommons.org/licenses/by/4.0/' 'https://github.com/gdquest-demos/godot-3d-mannequin/tree/d48a4fdb49a3930f38cdbeb854cf5be3ae4b6b2a' > output-a/LICENSE-MODEL.txt
+          python - <<'PY'
+          from pathlib import Path
+          html=Path('previews/my-smash-a-preview.html').read_text()
+          for r in ['N','R','SR','UR','LR']:
+              script='<script>court.still("'+r+'","shot",api.shots["'+r+'"].wind);</script>'
+              Path('/tmp/a-'+r+'.html').write_text(html.replace('</html>',script+'</html>'))
+          for r in ['UR','LR']:
+              script='<script>court.still("'+r+'","shot",api.shots["'+r+'"].wind+api.shots["'+r+'"].flight*.55);</script>'
+              Path('/tmp/a-'+r+'-flight.html').write_text(html.replace('</html>',script+'</html>'))
+          PY
+          for frame in N R SR UR LR UR-flight LR-flight; do
+            timeout 30 google-chrome --headless --no-sandbox --disable-dev-shm-usage --use-angle=swiftshader --enable-unsafe-swiftshader --disable-background-networking --hide-scrollbars --window-size=570,900 --user-data-dir="/tmp/a-chrome-$frame" --screenshot="$PWD/output-a/$frame.png" "file:///tmp/a-$frame.html"
+          done
       - uses: actions/upload-artifact@v4
         with:
-          name: my-smash-a-isolated-inputs
+          name: my-smash-a-visual-proof
           path: output-a/
-          retention-days: 3
-      - name: Existing real Chromium test
-        run: node tests/check-my-smash-webgl-browser.cjs
-
+          retention-days: 7
   pack-rig:
     if: github.event_name == 'push' && github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.ref == 'refs/heads/feat/my-smash-realtime-quality-a'
     permissions:
