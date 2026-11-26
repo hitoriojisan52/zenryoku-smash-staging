@@ -54,6 +54,19 @@ export const tallDefinitions=id=>{
  if(!tallIdOk(id))fail();
  return Object.fromEntries(Object.entries(directDefinitions()).map(([role,d])=>[role,{...d,name:'ZS-D1-STAGE-v5-'+role,areas:d.areas.map(a=>({...a,action:a.action.uri===uri('participants').uri?{type:'uri',uri:'https://liff.line.me/'+id}:a.action}))}]));
 };
+// V6 preserves all other tiles and Tall roster navigation. Only management
+// roles receive the direct management tile; the view-only match tile remains.
+export function expandedTiles(tallId){
+ if(!tallIdOk(tallId))fail();
+ const base={member:menuTiles.member,manager:menuTiles.manager,admin:adminTiles};
+ return Object.fromEntries(Object.entries(base).map(([role,tiles])=>[role,tiles.flatMap(t=>{
+  if(t.label==='日程確認')return [];
+  if(t.label==='参加者一覧')return [{...t,bounds:{...t.bounds,width:800},action:{type:'uri',uri:'https://liff.line.me/'+tallId}}];
+  if(t.label==='運用管理ツール')return [{...t,bounds:{...t.bounds,width:800}},entry(800,t.bounds.y,400,t.bounds.height,'対戦表操作',uri('matchManage'))];
+  return [t];
+ })]));
+}
+export const expandedDefinitions=tallId=>Object.fromEntries(Object.entries(expandedTiles(tallId)).map(([role,tiles])=>[role,{size:{...size},selected:true,name:'ZS-D1-STAGE-v6-'+role,chatBarText:'メニュー',areas:tiles.map(({bounds,action})=>({bounds:{...bounds},action:{...action}}))}]));
 const canonical=x=>Array.isArray(x)?x.map(canonical):x&&typeof x==='object'?Object.fromEntries(Object.keys(x).sort().map(k=>[k,canonical(x[k])])):x;
 export const same=(a,b)=>JSON.stringify(canonical(a))===JSON.stringify(canonical(b));
 export function menuReady(env){
@@ -76,8 +89,8 @@ export async function discoverCatalog(token,fetcher=fetch,{exclusive=false,tallI
  const v=await menuApi(token,'/richmenu/list',{fetcher});
  if(!Array.isArray(v?.richmenus)||v.richmenus.length>1000)fail();
  const defs=menuDefinitions(),oldDefs=menuDefinitions(true);
- const tall=tallId?tallDefinitions(tallId):{};
- const expected=new Map([...Object.entries(oldDefs),...Object.entries(defs),['admin',adminDefinition()],...Object.entries(directDefinitions()),...Object.entries(tall)].map(([role,d])=>[d.name,{role,d}]));
+ const tall=tallId?tallDefinitions(tallId):{},expanded=tallId?expandedDefinitions(tallId):{};
+ const expected=new Map([...Object.entries(oldDefs),...Object.entries(defs),['admin',adminDefinition()],...Object.entries(directDefinitions()),...Object.entries(tall),...Object.entries(expanded)].map(([role,d])=>[d.name,{role,d}]));
  const byName={};
  for(const m of v.richmenus){
   const e=expected.get(m?.name);
@@ -87,7 +100,7 @@ export async function discoverCatalog(token,fetcher=fetch,{exclusive=false,tallI
   byName[m.name]=richMenuId;
  }
  const collect=d=>Object.fromEntries(Object.entries(d).filter(([,v])=>Object.hasOwn(byName,v.name)).map(([k,v])=>[k,byName[v.name]]));
- return {legacy:collect(oldDefs),current:collect(defs),admin:byName[adminDefinition().name]||null,direct:collect(directDefinitions()),tall:collect(tall),ids:Object.values(byName)};
+ return {legacy:collect(oldDefs),current:collect(defs),admin:byName[adminDefinition().name]||null,direct:collect(directDefinitions()),tall:collect(tall),expanded:collect(expanded),ids:Object.values(byName)};
 }
 export async function discoverMenus(token,fetcher=fetch,{exclusive=false,allowPartial=false}={}){
  const c=await discoverCatalog(token,fetcher,{exclusive});
@@ -119,10 +132,10 @@ export async function syncMenu(token,db,sub,fetcher=fetch,known=null,pinAuthorit
  if(Object.keys(ids).length!==3||Object.values(ids).some(x=>!menuId(x))||(known&&!same(known,ids)))fail();
  const current=await linkedMenu(token,sub,fetcher);
  if(current!==null&&!catalog.ids.includes(current))fail();
- const resolve=role=>role!=='registration'&&Object.keys(catalog.tall).length===3?catalog.tall[role]:role!=='registration'&&Object.keys(catalog.direct).length===3?catalog.direct[role]:role==='admin'?(Object.keys(catalog.current).length===3&&catalog.admin?catalog.admin:ids.manager):ids[role];
+ const resolve=role=>role!=='registration'&&Object.keys(catalog.expanded).length===3?catalog.expanded[role]:role!=='registration'&&Object.keys(catalog.tall).length===3?catalog.tall[role]:role!=='registration'&&Object.keys(catalog.direct).length===3?catalog.direct[role]:role==='admin'?(Object.keys(catalog.current).length===3&&catalog.admin?catalog.admin:ids.manager):ids[role];
  const wanted=resolve(await desiredMenu(db,sub,pinAuthorityEnabled));
  // A prior partial external activation must not link a definition with no image.
- if(wanted===catalog.admin||Object.values(catalog.direct).includes(wanted)||Object.values(catalog.tall).includes(wanted)){
+ if(wanted===catalog.admin||Object.values(catalog.direct).includes(wanted)||Object.values(catalog.tall).includes(wanted)||Object.values(catalog.expanded).includes(wanted)){
   const bytes=await menuApi(token,'/richmenu/'+wanted+'/content',{fetcher,missing:true});
   if(!bytes||bytes.length<100||[137,80,78,71,13,10,26,10].some((v,i)=>bytes[i]!==v))fail();
   const png=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);

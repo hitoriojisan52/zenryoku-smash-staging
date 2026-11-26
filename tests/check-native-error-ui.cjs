@@ -43,9 +43,9 @@ for(const name of ['stage-ui.js','match-confirm.js','registration.js','d1-attend
 assert.match(button('live.html','d1TournamentOpen'),/hidden disabled/);assert.match(assets['live.html'],/id="manageAdminSection"[\s\S]*?id="d1TournamentOpen"[\s\S]*?id="manageAccess"/);assert.match(assets['live.html'],/id="d1TournamentDialog"[^>]*data-popup-kind="screen"/);assert.match(assets['live.js'],/SMD1TournamentUI\?\.setup\(S.actor\)/);new vm.Script(assets['d1-tournament-ui.js']);assert.match(assets['d1-tournament-ui.js'],/btn-danger/);
 assert.match(assets['live.html'],/id="d1TournamentOpen"[^>]*>🏆 大会当番実績<\/button>/);assert.doesNotMatch(assets['live.html'],/🏆 大会当番担当実績管理/);
 const tour=assets['live.html'].split('<dialog id="d1TournamentDialog"')[1].split('</dialog>')[0];
-assert.match(tour,/🏆 大会当番実績/);
+assert.match(tour,/🏆 大会当番実績/);assert.match(assets['live.html'],/<dialog id="d1TournamentConfirm" data-popup-kind="confirm" aria-labelledby="d1TournamentConfirmTitle">/);assert.doesNotMatch(tour,/id="d1TournamentConfirm"/);
 assert.match(tour,/id="d1TournamentStatus"[\s\S]*id="d1TournamentYear"[\s\S]*id="d1TournamentRefresh"[\s\S]*id="d1TournamentList"[\s\S]*<details id="d1TournamentFormSection"/);
-assert.match(tour,/placeholder="例：○季バドミントン大会、○季団体戦"/);assert.match(tour,/備考（任意）/);assert.doesNotMatch(tour,/id="d1TournamentMemo"[^>]*required/);
+assert.match(tour,/placeholder="例：○季バドミントン大会、○季団体戦"/);assert.match(tour,/備考（任意）/);assert.match(tour,/<span class="payout-date-field"><input id="d1TournamentDate"[^>]*type="date" lang="ja" required><small id="d1TournamentWeekday" class="weekday-hint" aria-live="polite"><\/small><\/span>/);assert.match(assets['stage-ui.css'],/\.payout-date-field \.weekday-hint\{\s*position:absolute/);assert.doesNotMatch(tour,/id="d1TournamentMemo"[^>]*required/);
 assert.doesNotMatch(assets['d1-tournament-ui.js'],/チケット|✅|⚠️|❌/);
 assert.match(assets['stage-ui.css'],/#d1TournamentDialog \.stage-date-refresh-row\{display:flex;align-items:center;flex-wrap:nowrap!important/);
 const fmt={window:{}};vm.runInNewContext(assets['date-format.js'],fmt);assert.equal(fmt.window.SMDate.practiceLabel({date:'2026-12-05',startTime:'9:00',endTime:'13:00',place:'曽谷公民館'}),'2026/12/05(土)09:00～13:00@曽谷公民館');
@@ -67,6 +67,7 @@ assert.equal(m.matchClose,'✕ 閉じる');assert.equal(labels('match-view.html'
 assert.equal(reg.registrationErrorClose,'閉じる');assert.equal(guest.guestErrorClose,'閉じる');
 assert.equal(guest.guestRefresh,'🔄 更新');assert.equal(att.attendanceReload,'🔄 更新');
 assert.match(assets['match.js'],/main\.textContent='📋 対戦表作成'/u);assert.match(assets['match.js'],/main\.textContent='🏸 試合開始'/u);assert.match(assets['match.js'],/main\.textContent='⏭️ 次の試合へ'/u);assert.match(button('match.html','regenerateMatch'),/btn-blue/);
+assert.match(assets['live.js'],/cashSave'\)\.disabled=!valid\|\|S\.pending\.size>0/);assert.doesNotMatch(assets['live.js'],/cashSnapshot\.auditDate>today\(\)/);
 assert.match(assets['live.html'],/id="cashStatus"[\s\S]*?id="cashDisabledReason"[\s\S]*?<div class="cash-summary">/);
 assert.match(assets['match.html'],/<div class="stage-message-region"[^>]*>[\s\S]*?id="matchCourtWarning"[\s\S]*?id="matchAvailabilityMessage"[\s\S]*?id="matchInlineError"[\s\S]*?<\/div>\s*<section/);assert.ok(assets['match.html'].indexOf('id="matchCourtWarning"')<assets['match.html'].indexOf('id="matchPractice"'));
 for(const name of ['live.html','registration.html','guest.html','match.html','attendance.html'])assert.match(assets[name],/<script src="d1-ui-interaction.js"><\/script>/);

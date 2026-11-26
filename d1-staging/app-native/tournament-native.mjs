@@ -4,7 +4,8 @@
 import {appNativeHashRequest,appNativeNowJst} from './schedule-add.mjs';
 const q=(db,s,...v)=>db.prepare(s).bind(...v);
 const guard=(db,s,...v)=>q(db,"SELECT CASE WHEN ("+s+") THEN 1 ELSE json_extract('TOURNAMENT_GUARD','$.ok') END AS authorized",...v);
-const fail=code=>{throw Object.assign(new Error(code),{code});};
+export const tournamentErrorDetails=Object.freeze(['TOURNAMENT_DUPLICATE','TOURNAMENT_STALE','TOURNAMENT_CANCELLED','TOURNAMENT_MEMBER_CHANGED']);
+const fail=(code,detail)=>{throw Object.assign(new Error(code),{code,...(tournamentErrorDetails.includes(detail)?{detail}:{})});};
 const subjectOk=s=>typeof s==='string'&&/^U[0-9a-f]{32}$/i.test(s);
 const idOk=s=>typeof s==='string'&&/^[A-Za-z0-9_-]{3,100}$/.test(s);
 const opOk=s=>typeof s==='string'&&/^[A-Za-z0-9_-]{12,100}$/.test(s);
@@ -28,8 +29,10 @@ const eventQuery=(db,id)=>q(db,'SELECT * FROM app_tournament_events WHERE event_
 const membersQuery=(db,id)=>q(db,'SELECT member_id,credited FROM app_tournament_assignments WHERE event_id=? ORDER BY member_id',id);
 const program="(SELECT state FROM app_smash_ticket_program WHERE singleton_key='smash')";
 function replay(op,actor,hash,eventId){
- if(op.actor_member_id!==actor||op.request_hash!==hash||op.event_id!==eventId)fail('conflict');
- try{return JSON.parse(op.response_json);}catch{fail('unavailable');}
+ if(op.actor_member_id!==actor||op.event_id!==eventId)fail('conflict');
+ let v;try{v=JSON.parse(op.response_json);}catch{fail('unavailable');}
+ if(v.cancelled===true)fail('conflict','TOURNAMENT_CANCELLED');
+ if(op.request_hash!==hash)fail('conflict');return v;
 }
 export async function changeTournament({db,verifiedLineSubject:sub,body:b,now=new Date(),auditHmacKey}={}){
  const deleting=b?.action==='delete';
@@ -45,10 +48,12 @@ export async function changeTournament({db,verifiedLineSubject:sub,body:b,now=ne
  }
  const actor=await admin(db,sub),id=b.eventId,opId=b.operationId;
  const hash=await appNativeHashRequest(auditHmacKey,['tournament.v1',actor,b.action,id,b.expectedVersion,deleting?null:[b.date,name,memo,ids]]);
- const [,ops,events,assignments]=await batch(db,[authority(db,sub,actor),opQuery(db,opId),eventQuery(db,id),membersQuery(db,id)]);
+ const duplicateQuery=q(db,'SELECT event_id FROM app_tournament_events WHERE deleted=0 AND event_date=? AND name=? AND event_id<>? LIMIT 1',deleting?'':b.date,name,id);
+ const [,ops,events,assignments,duplicates]=await batch(db,[authority(db,sub,actor),opQuery(db,opId),eventQuery(db,id),membersQuery(db,id),duplicateQuery]);
  if(ops.length)return replay(ops[0],actor,hash,id);
  const old=events[0];
- if(old?(old.deleted!==0||old.version!==b.expectedVersion):(deleting||b.expectedVersion!==0))fail('conflict');
+ if(old?(old.deleted!==0||old.version!==b.expectedVersion):(deleting||b.expectedVersion!==0))fail('conflict','TOURNAMENT_STALE');
+ if(!deleting&&duplicates.length)fail('conflict','TOURNAMENT_DUPLICATE');
  const oldIds=assignments.map(x=>x.member_id);
  const added=ids.filter(x=>!oldIds.includes(x)),removed=oldIds.filter(x=>!ids.includes(x));
  const jsAdded=JSON.stringify(added),jsRemoved=JSON.stringify(removed);
@@ -73,15 +78,38 @@ export async function changeTournament({db,verifiedLineSubject:sub,body:b,now=ne
  ss.push(q(db,"INSERT INTO app_smash_ticket_journal(operation_id,member_id,kind,source_id,delta,at_raw) SELECT ?,member_id,'tournament',event_id,credited,? FROM app_tournament_assignments WHERE event_id=? AND credited>0 AND member_id IN (SELECT value FROM json_each(?))",opId,at,id,jsAdded));
  const response={operationId:opId,eventId:id,version:b.expectedVersion+1,deleted:deleting};
  ss.push(q(db,"INSERT INTO app_tournament_operations(operation_id,actor_member_id,event_id,request_hash,at_raw,before_json,after_json,response_json) SELECT ?,?,?,?,?,?,json_object('event',json_object('date',event_date,'name',name,'memo',memo,'version',version,'deleted',deleted),'assignments',json((SELECT json_group_array(json_object('member_id',member_id,'credited',credited)) FROM (SELECT member_id,credited FROM app_tournament_assignments WHERE event_id=? ORDER BY member_id)))),? FROM app_tournament_events WHERE event_id=?",opId,actor,id,hash,at,JSON.stringify({event:old??null,assignments}),id,JSON.stringify(response),id),guard(db,'changes()=1'));
- try{await batch(db,ss);}catch{fail('result_unknown');}
+ try{await batch(db,ss);}catch{
+  // A lost reply may follow a committed transaction. First inspect the exact
+  // operation receipt, then classify only independently verifiable conflicts.
+  let snapshot;try{snapshot=await batch(db,[authority(db,sub,actor),opQuery(db,opId),eventQuery(db,id),duplicateQuery,q(db,"SELECT COUNT(*) AS n FROM json_each(?) j WHERE NOT EXISTS(SELECT 1 FROM members m WHERE m.member_id=j.value AND m.active=1)",jsAdded)]);}catch{fail('result_unknown');}
+  const [,committed,current,duplicate,missing]=snapshot;
+  if(committed.length)return replay(committed[0],actor,hash,id);
+  if(!deleting&&duplicate.length)fail('conflict','TOURNAMENT_DUPLICATE');
+  if(old?(current[0]?.version!==b.expectedVersion||current[0]?.deleted!==0):current.length)fail('conflict','TOURNAMENT_STALE');
+  if(missing[0]?.n>0)fail('conflict','TOURNAMENT_MEMBER_CHANGED');
+  fail('result_unknown');
+ }
  return response;
 }
-export async function lookupTournament({db,verifiedLineSubject:sub,body:b}={}){
- exact(b,['operationId']);if(!opOk(b.operationId))fail('invalid_input');
- const actor=await admin(db,sub),[,rows]=await batch(db,[authority(db,sub,actor),opQuery(db,b.operationId)]);
- if(!rows.length)return {found:false};
+export async function lookupTournament({db,verifiedLineSubject:sub,body:b,now=new Date(),auditHmacKey}={}){
+ const cancel=b?.cancel===true;
+ exact(b,cancel?['operationId','eventId','version','deleted','cancel']:['operationId']);
+ if(!opOk(b.operationId)||cancel&&(!eventOk(b.eventId)||!Number.isSafeInteger(b.version)||b.version<1||typeof b.deleted!=='boolean'))fail('invalid_input');
+ const actor=await admin(db,sub),id=b.operationId;
+ let rows;
+ if(cancel){
+  // A durable terminal receipt prevents a delayed original write from
+  // committing after the user has abandoned it. Existing committed receipts
+  // always win. No event, assignment or reward is deleted/modified.
+  const response={operationId:id,eventId:b.eventId,version:b.version,deleted:b.deleted,cancelled:true};
+  const hash=await appNativeHashRequest(auditHmacKey,['tournament.cancel.v1',actor,id,b.eventId,b.version,b.deleted]);
+  [, ,rows]=await batch(db,[authority(db,sub,actor),q(db,"INSERT INTO app_tournament_operations(operation_id,actor_member_id,event_id,request_hash,at_raw,before_json,after_json,response_json) VALUES(?,?,?,?,?,'null','null',?) ON CONFLICT(operation_id) DO NOTHING",id,actor,b.eventId,hash,now.toISOString(),JSON.stringify(response)),opQuery(db,id)]);
+ }else{[,rows]=await batch(db,[authority(db,sub,actor),opQuery(db,id)]);}
+ if(!rows.length){if(cancel)fail('result_unknown');return {found:false};}
  if(rows[0].actor_member_id!==actor)fail('forbidden');
- return {found:true,result:JSON.parse(rows[0].response_json)};
+ let result;try{result=JSON.parse(rows[0].response_json);}catch{fail('unavailable');}
+ if(cancel&&(result.eventId!==b.eventId||result.version!==b.version||result.deleted!==b.deleted))fail('conflict');
+ return {found:true,result};
 }
 export async function readTournaments({db,verifiedLineSubject:sub,body:b}={}){
  exact(b,['year']);

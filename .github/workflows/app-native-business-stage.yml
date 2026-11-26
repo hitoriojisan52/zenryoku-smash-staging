@@ -199,6 +199,7 @@ jobs:
       ZS_APP_STAGE_MESSAGING_ACTIVATION: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-messaging-activation-20261125:') && '20261125-messaging-test-approved' || '' }}
       ZS_APP_STAGE_RICH_MENU_UPGRADE: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-rich-menu-v2-20261125:') && '20261125-v2-approved' || '' }}
       ZS_APP_STAGE_PARTICIPANT_TALL: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-participant-tall-20261126:') && '20261126-tall-approved' || '' }}
+      ZS_APP_STAGE_RICH_MENU_V6: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-rich-menu-v6-20261126:') && '20261126-v6-approved' || '' }}
       ZS_APP_STAGE_RICH_MENU_V4: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-rich-menu-v4-20261126:') && '20261126-v4-approved' || '' }}
       ZS_APP_STAGE_RICH_MENU_V3: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-rich-menu-v3-20261125:') && '20261125-v3-approved' || '' }}
       ZS_APP_STAGE_LONG_SESSION_ACTIVATION: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-long-session-20261125:') && '20261125-long-session-approved' || '' }}
@@ -225,7 +226,7 @@ jobs:
       - name: Fetch exact PDF.js release and verify SHA-256
         run: bash scripts/native-receipt-pdf-fetch.sh
       - name: Ensure Japanese font for approved menu image rendering
-        if: env.ZS_APP_STAGE_MODE == 'enable-rich-menu' || env.ZS_APP_STAGE_MODE == 'upgrade-rich-menu' || env.ZS_APP_STAGE_MODE == 'upgrade-rich-menu-v3'
+        if: env.ZS_APP_STAGE_MODE == 'enable-rich-menu' || env.ZS_APP_STAGE_MODE == 'upgrade-rich-menu' || env.ZS_APP_STAGE_MODE == 'upgrade-rich-menu-v3' || env.ZS_APP_STAGE_RICH_MENU_V6 == '20261126-v6-approved'
         run: |
           if ! fc-list :lang=ja family | grep -F 'Noto Sans CJK'; then sudo apt-get update -qq && sudo apt-get install -y fonts-noto-cjk; fi
       - name: Dedicated approved stage action
