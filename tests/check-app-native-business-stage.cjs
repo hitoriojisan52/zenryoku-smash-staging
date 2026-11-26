@@ -431,6 +431,7 @@ const d=require('../scripts/app-native-business-stage.cjs');
  apps=[];lostResponse=true;assert.equal(await lp.ensureLiff(c,liffApi),wanted.liffId);assert.equal(posts,2);
  await assert.rejects(()=>lp.ensureLiff({...c,channel:'2012602642'},liffApi),/LIFF_TARGET_INVALID/);
  assert.equal(d.expectedSchema(true).tables.length,d.expectedSchema().tables.length+2);
+ {
  const tc={...c,channel:'2012771887'},full={liffId:'2012771887-50YzlwL5',...lp.spec(tc)},tall={liffId:'2012771887-TallTest123',...lp.tallSpec(tc)};
  let ta=[full],tp=0;
  const tf=async(url,o)=>{if(url.endsWith('/oauth2/v3/token'))return Response.json({token_type:'Bearer',access_token:'synthetic-tall-token-123',expires_in:900});assert.equal(url,'https://api.line.me/liff/v1/apps');if(o.method==='GET')return Response.json({apps:ta});assert.equal(o.method,'POST');assert.deepEqual(JSON.parse(o.body),lp.tallSpec(tc));tp++;ta=[full,tall];throw Error('ack lost');};
@@ -438,6 +439,36 @@ const d=require('../scripts/app-native-business-stage.cjs');
  ta=[full,{...tall,description:'foreign'}];await assert.rejects(()=>lp.ensureTallLiff(tc,full.liffId,tf));assert.equal(tp,1);
  await assert.rejects(()=>lp.ensureTallLiff(c,full.liffId,tf));
  d.manual({...push,ZS_APP_STAGE_PARTICIPANT_TALL:'20261126-tall-approved'},'upgrade-participant-tall');for(const e of [push,{...dispatch,ZS_APP_STAGE_PARTICIPANT_TALL:'20261126-tall-approved'},{...push,GITHUB_RUN_ATTEMPT:'2',ZS_APP_STAGE_PARTICIPANT_TALL:'20261126-tall-approved'}])assert.throws(()=>d.manual(e,'upgrade-participant-tall'));
+ }
+ // Exercise actual Tall transport with an SDK and network fixture, not an altered script.
+ {
+  const vm=require('node:vm'),source=assets['d1-participant-tall.js'];
+  const data={readOnly:true,practices:[],participants:[]};
+  const run=async(mode)=>{
+   const calls=[];let inits=0;
+   const window={liff:{init:async cfg=>{inits++;assert.equal(cfg.liffId,'2012771887-TallTest123');},isLoggedIn:()=>true,getAccessToken:()=> 'fictional-tall-access-token',getIDToken:()=> 'fictional.id.token'}};
+   vm.runInNewContext(source,{window,document:{body:{dataset:{liffId:'2012771887-TallTest123'}}},setTimeout,clearTimeout,AbortSignal,fetch:async(path,opts)=>{
+    calls.push(path.split('/v1/')[1]);assert.equal(opts.credentials,'same-origin');assert.equal(opts.cache,'no-store');
+    if(path.endsWith('participant/view-fast')){
+     assert.equal(JSON.parse(opts.body).accessToken,'fictional-tall-access-token');
+     if(calls.length===1&&mode==='cold')return Response.json({ok:false},{status:401});
+     if(mode==='outage')return Response.json({ok:false},{status:503});
+     if(mode==='forbidden')return Response.json({ok:false},{status:403});
+     return Response.json({ok:true,data});
+    }
+    if(path.endsWith('challenge'))return Response.json({ok:true,data:{challenge:'fictional'}});
+    if(path.endsWith('exchange'))return Response.json({ok:true});
+    throw Error('unexpected call');
+   }});
+   const call=()=>window.SMD1Transport.call('/api/participant/view',{practiceId:''});
+   if(mode==='outage'||mode==='forbidden')await assert.rejects(call);else{assert.equal((await call()).readOnly,true);await call();}
+   await assert.rejects(()=>window.SMD1Transport.call('/api/participant/change',{}));
+   assert.equal(inits,1);return calls;
+  };
+  assert.deepEqual(await run('warm'),['participant/view-fast','participant/view-fast']);
+  assert.deepEqual(await run('cold'),['participant/view-fast','auth/liff/challenge','auth/liff/exchange','participant/view-fast','participant/view-fast']);
+  assert.deepEqual(await run('outage'),['participant/view-fast']);assert.deepEqual(await run('forbidden'),['participant/view-fast']);
+ }
  d.manual({...push,ZS_APP_STAGE_LIFF_ACTIVATION:'20261124-liff-test-approved'},'enable-liff');
  assert.throws(()=>d.manual(push,'enable-liff'));assert.throws(()=>d.manual({...dispatch,ZS_APP_STAGE_LIFF_ACTIVATION:'20261124-liff-test-approved'},'enable-liff'));
  const liffSettings={bindings:setupSettings.bindings.concat(d.liffBindings(c,wanted.liffId))};

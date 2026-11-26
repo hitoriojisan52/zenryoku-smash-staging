@@ -405,7 +405,8 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchIm
    if(!await bound())deny(401,'unauthorized');
    // The original exchange bound this exact token to the verified subject and
    // its short provider expiry. Check live revocation/channel/scope as well.
-   let v;try{const q=await fetchImpl('https://api.line.me/oauth2/v2.1/verify?'+new URLSearchParams({access_token:b.accessToken}),{method:'GET',redirect:'manual',cache:'no-store',signal:AbortSignal.timeout(8000)});if(q.status!==200||q.redirected)deny(401,'unauthorized');v=await q.json();}catch{deny(401,'unauthorized');}
+   let q;try{q=await fetchImpl('https://api.line.me/oauth2/v2.1/verify?'+new URLSearchParams({access_token:b.accessToken}),{method:'GET',redirect:'manual',cache:'no-store',signal:AbortSignal.timeout(8000)});}catch{deny(503,'unavailable');}
+   if(q.redirected)deny(503,'unavailable');if(q.status===400||q.status===401)deny(401,'unauthorized');if(q.status!==200)deny(503,'unavailable');let v;try{v=await q.json();}catch{deny(503,'unavailable');}
    if(v?.client_id!==c.clientId||!Number.isSafeInteger(v.expires_in)||v.expires_in<=0||typeof v.scope!=='string'||!v.scope.split(/\s+/).includes('profile'))deny(401,'unauthorized');
    const a=await session(req,c,clock,false);
    if(a.source!=='liff'||a.sh!==sh||a.bh!==bh||!await bound())deny(401,'unauthorized');
