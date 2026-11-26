@@ -30,7 +30,7 @@ export async function mayDiscoverMySmash(db,sub){
   return !!m?.member_id&&(await gate(db,{memberBinding:m.member_id,sub}).first())?.authorized===1;
  }catch{return false;}
 }
-function scopedDb(db,s){
+export function scopedMySmashDb(db,s){
  return {prepare:sql=>db.prepare(sql),async batch(statements){
   const r=await db.batch([gate(db,s,true),...statements]);
   if(!Array.isArray(r)||r.length!==statements.length+1||!resultOk(r[0]))fail('unavailable');
@@ -51,7 +51,7 @@ export function mySmashRead(kind){
  if(!['activity','matches'].includes(kind))throw Error('invalid My Smash read kind');
  return async ({db,session:s,body,now,auditHmacKey})=>{
   await assertMySmashAccess(db,s);
-  const args={db:scopedDb(db,s),verifiedLineSubject:s.sub,body,now};
+  const args={db:scopedMySmashDb(db,s),verifiedLineSubject:s.sub,body,now};
   let data=await (kind==='activity'?readMyActivity(args):readMyMatches(args));
   if(kind==='matches')data=await projectPeers(data,s,auditHmacKey);
   await assertMySmashAccess(db,s);

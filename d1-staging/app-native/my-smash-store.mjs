@@ -1,0 +1,115 @@
+/** Candidate atomic gacha persistence. No public route or migration activation.
+ * The caller must provide the existing session- and publication-fenced DB.
+ */
+import {appNativeHashRequest} from './schedule-add.mjs';
+import {assertMySmashAccess,scopedMySmashDb} from './my-smash-read.mjs';
+import {cardEligible,firstCardReward,chooseGachaCard,duplicateExchangeReward,validateDrawPools,RARITIES} from './my-smash-gacha-policy.mjs';
+const q=(db,s,...v)=>db.prepare(s).bind(...v);
+const guard=(db,s,...v)=>q(db,"SELECT CASE WHEN ("+s+") THEN 1 ELSE json_extract('SMASH_ATOMIC_GUARD','$.ok') END AS authorized",...v);
+const changed=(db,n=1)=>guard(db,'changes()=?',n);
+const fail=code=>{throw Object.assign(Error(code),{code});};
+const idOk=s=>typeof s==='string'&&/^[A-Za-z0-9_-]{3,100}$/.test(s);
+const opOk=s=>typeof s==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(s);
+const exact=(b,keys)=>{if(!b||typeof b!=='object'||Array.isArray(b)||Object.keys(b).length!==keys.length||keys.some(k=>!Object.hasOwn(b,k)))fail('invalid_input');};
+const natural=n=>Number.isSafeInteger(n)&&n>=0;
+const program="(SELECT state FROM app_smash_ticket_program WHERE singleton_key='smash')";
+const balance="(SELECT COALESCE(SUM(delta),0) FROM app_smash_ticket_journal WHERE member_id=?)";
+const formal="(m.is_admin=1 AND NOT EXISTS(SELECT 1 FROM app_developer_accounts d WHERE d.member_id=m.member_id) OR EXISTS(SELECT 1 FROM app_smash_formal_developer_admin f JOIN app_developer_accounts d ON d.member_id=f.member_id WHERE f.member_id=m.member_id))";
+const eligible="EXISTS(SELECT 1 FROM app_smash_profiles p JOIN members m ON m.member_id=p.member_id WHERE p.member_id=? AND m.active=1 AND p.consent='accepted' AND p.owner_enabled=1 AND p.developer_stopped=0)";
+const poolQuery="SELECT c.card_id,c.rarity FROM app_smash_cards c WHERE c.enabled=1 AND (c.rarity IN ('N','R','LR') OR EXISTS(SELECT 1 FROM app_smash_profiles p JOIN members m ON m.member_id=p.member_id WHERE p.member_id=c.owner_member_id AND m.active=1 AND p.consent='accepted' AND p.owner_enabled=1 AND p.developer_stopped=0 AND (c.rarity='SR' OR "+formal+"))) ORDER BY c.card_id LIMIT 1001";
+const poolJSON="(SELECT json_group_array(json_array(card_id,rarity)) FROM ("+poolQuery+"))";
+const adminCount="(SELECT COUNT(*) FROM members WHERE active=1 AND is_admin=1)";
+const formalCount="(SELECT COUNT(*) FROM members m WHERE active=1 AND "+formal+")";
+const profileSql="SELECT consent,owner_enabled,developer_stopped,display_name,sample_id,version FROM app_smash_profiles WHERE member_id=?";
+const receipt=(db,id,op)=>q(db,'SELECT kind,request_hash,response_json FROM app_smash_operations WHERE member_id=? AND operation_id=?',id,op);
+async function batch(db,ss){
+ const r=await db.batch(ss);
+ if(!Array.isArray(r)||r.length!==ss.length||r.some(x=>x?.success!==true||!Array.isArray(x.results)))fail('unavailable');
+ return r.map(x=>x.results);
+}
+function replay(rows,kind,hash){
+ if(!rows.length)return null;
+ const row=rows[0];if(row.kind!==kind||row.request_hash!==hash)fail('conflict');
+ let result;try{result=JSON.parse(row.response_json);}catch{fail('unavailable');}
+ return result;
+}
+async function context(args,kind,canonical){
+ const {db:raw,session:s,body:b,auditHmacKey,now=new Date()}=args;
+ if(!opOk(b.operationId))fail('invalid_input');
+ await assertMySmashAccess(raw,s);
+ const db=scopedMySmashDb(raw,s),id=s.memberBinding,op=b.operationId.toLowerCase(),at=now.toISOString();
+ const hash=await appNativeHashRequest(auditHmacKey,['my-smash.v1',id,kind,canonical]);
+ const [rows]=await batch(db,[receipt(db,id,op)]);
+ return {db,id,op,at,hash,previous:replay(rows,kind,hash),kind};
+}
+const opFence=c=>guard(c.db,"NOT EXISTS(SELECT 1 FROM app_smash_operations WHERE member_id=? AND operation_id=?)",c.id,c.op);
+const activeFence=c=>guard(c.db,program+"='active' AND "+eligible,c.id);
+const putReceipt=(c,result)=>q(c.db,'INSERT INTO app_smash_operations VALUES(?,?,?,?,?,?)',c.id,c.op,c.kind,c.hash,c.at,JSON.stringify(result));
+const journal=(c,kind,source,delta)=>q(c.db,'INSERT INTO app_smash_ticket_journal(operation_id,member_id,kind,source_id,delta,at_raw) VALUES(?,?,?,?,?,?)','SMASH-'+c.op,c.id,kind,source,delta,c.at);
+async function commit(c,statements,result){
+ try{await batch(c.db,[opFence(c),...statements,putReceipt(c,result),changed(c.db)]);return result;}
+ catch{
+  let rows;try{[rows]=await batch(c.db,[receipt(c.db,c.id,c.op)]);}catch{fail('result_unknown');}
+  const found=replay(rows,c.kind,c.hash);if(found)return found;
+  // No proof a delayed request cannot still commit; no automatic resubmission.
+  fail('result_unknown');
+ }
+}
+export async function lookupMySmashOperation({db:raw,session:s,body:b}){
+ exact(b,['operationId']);if(!opOk(b.operationId))fail('invalid_input');
+ await assertMySmashAccess(raw,s);const db=scopedMySmashDb(raw,s);
+ const [rows]=await batch(db,[receipt(db,s.memberBinding,b.operationId.toLowerCase())]);
+ if(!rows.length)return {found:false};
+ try{return {found:true,kind:rows[0].kind,result:JSON.parse(rows[0].response_json)};}catch{fail('unavailable');}
+}
+export async function saveMySmashProfile(args){
+ const b=args.body;exact(b,['operationId','expectedVersion','consent','ownerEnabled','displayName','sampleId']);
+ if(!natural(b.expectedVersion)||b.expectedVersion>=Number.MAX_SAFE_INTEGER||!['accepted','withdrawn'].includes(b.consent)||typeof b.ownerEnabled!=='boolean'||b.consent==='withdrawn'&&b.ownerEnabled||typeof b.displayName!=='string'||!b.displayName.trim()||b.displayName.trim().length>40||/[\u0000-\u001f\u007f]/.test(b.displayName)||!/^S(?:0[1-9]|1[0-9]|2[0-4])$/.test(b.sampleId))fail('invalid_input');
+ const name=b.displayName.trim(),c=await context(args,'profile',[b.expectedVersion,b.consent,b.ownerEnabled,name,b.sampleId]);if(c.previous)return c.previous;
+ const {db,id}=c;
+ const [profiles,states,history,first]=await batch(db,[q(db,profileSql,id),q(db,'SELECT '+program+' AS state'),q(db,'SELECT revision,at_raw,eligible FROM app_smash_eligibility_events WHERE member_id=? ORDER BY revision DESC LIMIT 1',id),q(db,"SELECT COUNT(*) AS n FROM app_smash_ticket_journal WHERE member_id=? AND kind='first_card'",id)]);
+ const old=profiles[0],latest=history[0],state=states[0]?.state,stopped=old?.developer_stopped??0;
+ if((old?.version??0)!==b.expectedVersion||latest&&latest.at_raw>c.at)fail('conflict');
+ if(!old&&b.consent!=='accepted')fail('invalid_input');
+ const ok=cardEligible({activeMember:true,consent:b.consent,ownerEnabled:b.ownerEnabled,developerStopped:stopped===1});
+ const award=firstCardReward({programState:state,eligible:ok,alreadyGranted:first[0]?.n===1});
+ const ss=[guard(db,program+'=?',state),guard(db,'COALESCE((SELECT version FROM app_smash_profiles WHERE member_id=?),0)=?',id,b.expectedVersion),guard(db,"COALESCE((SELECT MAX(revision) FROM app_smash_eligibility_events WHERE member_id=?),0)=? AND NOT EXISTS(SELECT 1 FROM app_smash_eligibility_events WHERE member_id=? AND at_raw>?)",id,latest?.revision??0,id,c.at)];
+ if(old)ss.push(q(db,'UPDATE app_smash_profiles SET consent=?,owner_enabled=?,display_name=?,sample_id=?,version=version+1 WHERE member_id=? AND version=?',b.consent,+b.ownerEnabled,name,b.sampleId,id,b.expectedVersion));
+ else ss.push(q(db,'INSERT INTO app_smash_profiles VALUES(?,?,?,?,?,?,1)',id,b.consent,+b.ownerEnabled,0,name,b.sampleId));
+ ss.push(changed(db),q(db,'INSERT INTO app_smash_eligibility_events VALUES(?,?,?,?)',id,(latest?.revision??0)+1,c.at,+ok),changed(db));
+ if(award)ss.push(journal(c,'first_card',id,5),changed(db));
+ return commit(c,ss,{operationId:c.op,version:b.expectedVersion+1,eligible:ok,awarded:award});
+}
+function poolsFrom(rows){const pools=Object.fromEntries(RARITIES.map(r=>[r,[]]));for(const row of rows){if(!Object.hasOwn(pools,row.rarity))fail('invalid_state');pools[row.rarity].push({cardId:row.card_id,rarity:row.rarity});}return pools;}
+export async function drawMySmash(args){
+ exact(args.body,['operationId']);const c=await context(args,'draw',[]);if(c.previous)return c.previous;
+ const {db,id}=c;
+ const [states,rows]=await batch(db,[q(db,'SELECT '+program+' AS program,'+balance+' AS balance,'+eligible+' AS eligible,'+adminCount+' AS admins,'+formalCount+' AS formalAdmins,state,version FROM app_smash_draw_control WHERE singleton_key=\'smash\'',id,id),q(db,poolQuery)]);
+ const s=states[0];if(!s||!Number.isSafeInteger(s.balance)||rows.length>1000)fail('unavailable');
+ if(s.program!=='active'||s.eligible!==1)fail('forbidden');
+ if(s.state!=='running')fail('gacha_stopped');
+ const pools=poolsFrom(rows),pool=JSON.stringify(rows.map(x=>[x.card_id,x.rarity]));
+ const fences=[activeFence(c),guard(db,"EXISTS(SELECT 1 FROM app_smash_draw_control WHERE singleton_key='smash' AND state='running' AND version=?)",s.version),guard(db,adminCount+'=? AND '+formalCount+'=? AND '+poolJSON+'=?',s.admins,s.formalAdmins,pool)];
+ let reason=s.admins===0||s.formalAdmins===0?'no_admin':null;
+ if(!reason){try{validateDrawPools(pools);}catch(e){reason=e.code==='gacha_pool_empty'?'pool_empty':'invalid_pool';}}
+ if(reason){
+  return commit(c,[...fences,q(db,"UPDATE app_smash_draw_control SET state='paused',version=version+1,reason=? WHERE singleton_key='smash' AND version=?",reason,s.version),changed(db)],{operationId:c.op,stopped:true,reason});
+ }
+ if(s.balance<1)fail('insufficient_tickets');
+ const result=chooseGachaCard({programState:s.program,eligible:true,gachaRunning:true,balance:s.balance,formalAdminCount:s.formalAdmins,pools});
+ return commit(c,[...fences,guard(db,balance+'=? AND '+balance+'>=1',id,s.balance,id),journal(c,'draw',result.cardId,-1),changed(db),
+  q(db,'INSERT INTO app_smash_inventory VALUES(?,?,1) ON CONFLICT(member_id,card_id) DO UPDATE SET quantity=quantity+1',id,result.cardId),changed(db)],{operationId:c.op,...result,balance:s.balance-1});
+}
+export async function exchangeMySmash(args){
+ const b=args.body;exact(b,['operationId','cards']);if(!Array.isArray(b.cards)||!b.cards.length||b.cards.length>5||b.cards.some(x=>!x||Object.keys(x).length!==2||!idOk(x.cardId)||!Number.isSafeInteger(x.quantity)||x.quantity<1||x.quantity>5))fail('invalid_input');
+ const cards=b.cards.map(x=>({cardId:x.cardId,quantity:x.quantity})).sort((a,b)=>a.cardId.localeCompare(b.cardId));
+ const c=await context(args,'exchange',cards);if(c.previous)return c.previous;
+ const {db,id}=c;
+ const [s,owned]=await batch(db,[q(db,'SELECT '+program+' AS program,'+eligible+' AS eligible,'+balance+' AS balance',id,id),q(db,'SELECT card_id AS cardId,quantity FROM app_smash_inventory WHERE member_id=? AND card_id IN (SELECT value FROM json_each(?))',id,JSON.stringify(cards.map(x=>x.cardId)))]);
+ if(!s[0]||!Number.isSafeInteger(s[0].balance))fail('unavailable');
+ duplicateExchangeReward({programState:s[0].program,eligible:s[0].eligible===1,quantities:owned,requested:cards});
+ const ss=[activeFence(c),guard(db,balance+'=?',id,s[0].balance)];
+ for(const x of cards){const old=owned.find(y=>y.cardId===x.cardId);ss.push(q(db,'UPDATE app_smash_inventory SET quantity=quantity-? WHERE member_id=? AND card_id=? AND quantity=? AND quantity-?>=1',x.quantity,id,x.cardId,old.quantity,x.quantity),changed(db));}
+ ss.push(journal(c,'exchange',c.op,1),changed(db));
+ return commit(c,ss,{operationId:c.op,balance:s[0].balance+1,exchanged:5});
+}
