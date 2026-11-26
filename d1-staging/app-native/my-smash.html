@@ -2,7 +2,7 @@
 <html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>マイ☆スマッシュ</title>
 <link rel="stylesheet" href="style.css"><link rel="stylesheet" href="stage-ui.css"><link rel="stylesheet" href="registration.css"><link rel="stylesheet" href="d1-attendance.css"><link rel="stylesheet" href="d1-my-smash.css">
-</head><body class="stage-ui registration-page attendance-page">
+</head><body class="stage-ui registration-page attendance-page" data-smash-store="false">
 <main class="registration-shell attendance-shell smash-shell">
  <header class="attendance-header"><h1>🏸 マイ☆スマッシュ</h1><button id="smashClose" type="button" class="btn-outline">✕ 閉じる</button></header>
  <p id="smashStatus" class="stage-system-message stage-system-message--processing" role="status" aria-live="polite">個人活動記録を読み込んでいます…</p>
@@ -14,6 +14,29 @@
   <section class="smash-card"><h2>運営貢献</h2><div id="smashContribution" class="smash-metrics"></div></section>
   <section class="smash-card"><h2>参加履歴</h2><div id="smashHistory"></div><button id="smashMoreHistory" type="button" class="btn-outline" hidden>さらに読み込む</button></section>
  </div>
+ <section id="smashGacha" class="smash-card" hidden>
+  <h2>🎁 全力☆スマッシュ ガチャ</h2>
+  <p id="smashGachaStatus" class="stage-system-message stage-system-message--neutral" role="status" aria-live="polite" hidden></p>
+  <p id="smashBalance" class="smash-balance"></p><p id="smashBonus"></p><p id="smashAvailability"></p>
+  <button id="smashDraw" type="button" class="btn-blue" disabled>ガチャを引く（1枚）</button>
+  <button id="smashGachaRefresh" type="button" class="btn-outline">🔄 更新</button>
+  <button id="smashResolve" type="button" class="btn-outline" hidden>保存結果を確認</button>
+  <div id="smashReveal" class="smash-reveal" aria-live="polite" hidden><strong id="smashRevealText"></strong><button id="smashSkip" type="button" class="btn-outline">閉じる</button></div>
+  <details><summary>マイカード設定</summary>
+   <p class="smash-note">自身のカード掲載を了承し排出ONにすると、ガチャ・新規チケット獲得が可能になります。初回登録で5枚（1回限り）。OFF・了承撤回時も所持品は保持されます。OFF期間の活動は遡及付与されません。掲載名とイラストはカードを獲得した他の会員に表示されます。</p>
+   <label><input id="smashConsent" type="checkbox"> カード掲載を了承する</label>
+   <label for="smashCardName">カード名称</label><input id="smashCardName" type="text" maxlength="40" class="dialog-input">
+   <label for="smashSample">サンプルイラスト</label><select id="smashSample" class="dialog-select"></select>
+   <label><input id="smashOwnerOn" type="checkbox"> 自分のカードを排出する</label>
+   <button id="smashProfileSave" class="btn-blue" type="button" disabled>保存</button>
+   <button id="smashWithdraw" class="btn-danger" type="button" hidden>掲載了承を撤回</button>
+  </details>
+  <details><summary id="smashCatalogTitle">N/Rカード図鑑</summary><div id="smashCatalog" class="smash-card-grid"></div></details>
+  <details><summary>獲得したメンバーカード等</summary><div id="smashOwned" class="smash-card-grid"></div></details>
+  <details><summary>重複交換（5枚 → チケット1枚）</summary><div id="smashExchangeCards"></div><button id="smashExchange" class="btn-blue" type="button" disabled>交換</button></details>
+  <details><summary>チケット履歴</summary><div id="smashTickets"></div><button id="smashTicketsMore" class="btn-outline" type="button" hidden>さらに読み込む</button></details>
+ </section>
+ <dialog id="smashGachaConfirm" data-popup-kind="confirm" aria-labelledby="smashGachaConfirmTitle"><h2 id="smashGachaConfirmTitle">確認</h2><p id="smashGachaConfirmText"></p><div class="modal-actions"><button id="smashGachaCancel" type="button" class="btn-outline">キャンセル</button><button id="smashGachaOk" type="button" class="btn-blue">実行する</button></div></dialog>
  <p id="smashClosed" hidden>画面を閉じました。LINEのトークへ戻ってください。</p>
 </main>
-<script src="date-format.js"></script><script src="d1-live-transport.js"></script><script src="https://static.line-scdn.net/liff/edge/2/sdk.js" async></script><script src="d1-my-smash.js" defer></script></body></html>
+<script src="date-format.js"></script><script src="d1-live-transport.js"></script><script src="https://static.line-scdn.net/liff/edge/2/sdk.js" async></script><script src="d1-my-smash.js" defer></script><script src="d1-my-smash-gacha.js" defer></script></body></html>

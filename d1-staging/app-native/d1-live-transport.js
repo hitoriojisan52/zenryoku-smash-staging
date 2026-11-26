@@ -193,8 +193,9 @@
   }
  }
  async function dispatch(path,body={}){
-  if(location.pathname==='/d1-app/liff/my-smash.html'&&!['/api/my-smash/activity','/api/my-smash/matches'].includes(path))throw error('この画面では利用できない操作です。','D1_UNSUPPORTED',403);
-  if(['/api/my-smash/activity','/api/my-smash/matches'].includes(path)){const a=await actor(false);if(!a.participationAvailable)throw error('利用権限がありません。','forbidden',403);return request(path.slice(5),body);}
+  const smashRead=['/api/my-smash/activity','/api/my-smash/matches'],smashStore=['wallet','profile','draw','exchange','lookup','cancel','settle'].map(x=>'/api/my-smash/'+x),smashPage=location.pathname==='/d1-app/liff/my-smash.html';
+  if(smashPage&&!smashRead.includes(path)&&!(document.body.dataset.smashStore==='true'&&smashStore.includes(path)))throw error('この画面では利用できない操作です。','D1_UNSUPPORTED',403);
+  if(smashRead.includes(path)||smashStore.includes(path)){if(!smashPage)throw error('この画面では利用できない操作です。','D1_UNSUPPORTED',403);const a=await actor(false);if(!a.participationAvailable)throw error('利用権限がありません。','forbidden',403);return request(path.slice(5),body);}
   if(location.pathname==='/d1-app/liff/participants.html'&&!['/api/session','/api/participant/view'].includes(path))throw error('閲覧専用画面では利用できない操作です。','D1_UNSUPPORTED',403);
   if(path==='/api/participant/view'){const a=await actor(false);if(!a.participationAvailable)throw error('利用権限がありません。','forbidden',403);const v=await request('participant/view',body);if(v?.readOnly!==true||!Array.isArray(v.practices)||!Array.isArray(v.participants))throw error('取得結果を確認できません。','D1_READ_INVALID',503);return v;}
   if(location.pathname==='/d1-app/liff/visitor.html'&&(!['/api/session','/api/visitor/practices','/api/visitor/mine','/api/visitor/request','/api/visitor/modify'].includes(path)||(path==='/api/visitor/modify'&&['adminEdit','adminDelete'].includes(body?.action))))throw error('この画面では利用できない操作です。','D1_UNSUPPORTED',403);
