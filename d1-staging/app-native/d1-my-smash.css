@@ -1,0 +1,16 @@
+.smash-shell{padding:12px 8px 24px;max-width:520px}
+.smash-toolbar{display:flex;align-items:center;gap:8px;margin:8px 0}
+.smash-toolbar label{white-space:nowrap;font-size:13px}
+.smash-toolbar select{min-width:0;flex:1}
+.smash-toolbar button{flex:none}
+.smash-card{margin:8px 0;background:#fff;border:1px solid #dce5ee;border-radius:10px;padding:10px}
+.smash-card h2{font-size:16px;margin:0 0 8px}
+.smash-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.smash-metric{border:1px solid #dce5ee;border-radius:7px;padding:7px;display:grid;gap:4px;font-size:13px}
+.smash-metric strong{font-size:20px;color:#20374b;overflow-wrap:anywhere}
+.smash-line{display:flex;gap:8px;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid #e5ebf1;font-size:14px;overflow-wrap:anywhere}
+.smash-line span:first-child{min-width:0}
+.smash-line span:last-child{flex:none;font-size:13px}
+.smash-note{color:#526475;font-size:12px;line-height:1.5;margin:6px 0}
+.smash-shell [hidden]{display:none!important}
+.smash-card button{margin-top:7px;width:100%}

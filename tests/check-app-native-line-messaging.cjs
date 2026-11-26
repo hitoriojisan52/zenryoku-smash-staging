@@ -37,6 +37,18 @@ const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite')
  sql.prepare('INSERT INTO members VALUES(?,?,1,?,?,1)').run('M2',admin1,'架空管理一','カクウ');
  sql.prepare('INSERT INTO members VALUES(?,?,1,?,?,1)').run('M3',admin2,'架空管理二','カクウ');
  sql.prepare('INSERT INTO members VALUES(?,?,0,?,?,1)').run('M4',inactive,'架空退会','カクウ');
+ // Hidden keyword: exact 1:1 only, scope and live member check, no reply if disabled.
+ sql.exec("CREATE TABLE app_smash_publication(singleton_key TEXT PRIMARY KEY,scope TEXT,version INT); INSERT INTO app_smash_publication VALUES('smash','developer',1); CREATE TABLE app_smash_publication_members(member_id TEXT PRIMARY KEY); CREATE TABLE app_developer_accounts(member_id TEXT,elevated INT,phrase_hash TEXT); INSERT INTO app_developer_accounts VALUES('M2',1,'fictional')");
+ const myEnv={...env,APP_NATIVE_MY_SMASH_ENABLED:'true',APP_NATIVE_LIFF_ID:'2012771887-50YzlwL5'};
+ const myRun=e=>handleLineWebhook(signed([e]),myEnv,options);
+ let beforeSmash=sent.length;
+ await run([event('ガチャ')]);await myRun(event('マイ☆スマッシュ'));await myRun(event('ガチャ',{source:{type:'group',userId:admin1}}));await myRun(event('ガチャを開く',{source:{type:'user',userId:admin1}}));assert.equal(sent.length,beforeSmash);
+ for(const word of ['マイ☆スマッシュ','マイ★スマッシュ','マイスマッシュ','まいすまっしゅ','ガチャ']){await myRun(event(' '+word+' ',{source:{type:'user',userId:admin1}}));assert.match(sent.at(-1).messages[0].text,/entry=mySmash$/);}
+ assert.equal(sent.length,beforeSmash+5);
+ sql.exec("UPDATE app_smash_publication SET scope='limited'; INSERT INTO app_smash_publication_members VALUES('M1')");
+ await myRun(event('ガチャ'));assert.match(sent.at(-1).messages[0].text,/entry=mySmash$/);
+ beforeSmash=sent.length;await myRun(event('ガチャ',{source:{type:'user',userId:inactive}}));assert.equal(sent.length,beforeSmash);
+ console.log('My Smash keyword: five exact commands, signed 1:1, scope, inactive exclusion, default off PASS');
  const pushes=[];const noticeFetch=async(u,o)=>{if(u.endsWith('/oauth2/v3/token'))return fetchImpl(u,o);assert.equal(o.method,'POST');assert.equal(o.redirect,'manual');assert.match(o.headers['X-Line-Retry-Key'],/^[a-f0-9-]{36}$/i);pushes.push({url:u,body:JSON.parse(o.body)});return Response.json({});};
  const notice={kind:'request',ownerMemberId:'M1',date:'2026-11-25',place:'架空体育館',name:'架空ビジター',kana:'',memo:'経験あり',status:'pending',contactNote:'初参加です。\nよろしくお願いします。'};
  assert.equal(await sendVisitorNotification(env,notice,{fetchImpl:noticeFetch}),'accepted');

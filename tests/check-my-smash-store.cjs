@@ -1,0 +1,54 @@
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),{DatabaseSync}=require('node:sqlite'),{randomUUID}=require('node:crypto');
+module.exports=async function(){
+ const {saveMySmashProfile,drawMySmash,exchangeMySmash,lookupMySmashOperation}=await import('../d1-staging/app-native/my-smash-store.mjs');
+ const sql=new DatabaseSync(':memory:');
+ try{
+ sql.exec('PRAGMA foreign_keys=ON');
+ for(const p of ['d1-staging/migrations/0002_business_skeleton.sql','d1-staging/phase38/app-native-candidate.sql','d1-staging/app-native/my-smash-candidate.sql','d1-staging/app-native/developer-candidate.sql','d1-staging/app-native/my-smash-publication-candidate.sql','d1-staging/app-native/my-smash-store-candidate.sql'])sql.exec(fs.readFileSync(path.resolve(__dirname,'..',p),'utf8'));
+ const sub='U'+'a'.repeat(32),other='U'+'b'.repeat(32);
+ for(const [id,s] of [['M-A',sub],['M-B',other]])sql.prepare('INSERT INTO members(member_id,display_name,line_user_id,active,is_admin) VALUES(?,?,?,1,1)').run(id,id,s);
+ let failWrite=false,lostReply=false;
+ const db={prepare(s){const bind=(...v)=>({s,v,first:async()=>sql.prepare(s).get(...v)||null});return {...bind(),bind};},async batch(ss){
+  sql.exec('BEGIN');let out;
+  try{out=ss.map(({s,v})=>{if(failWrite&&s.startsWith('INSERT INTO app_smash_inventory'))throw Error('fixture rollback');const st=sql.prepare(s);return {success:true,results:st.columns().length?st.all(...v):(st.run(...v),[])};});sql.exec('COMMIT');}catch(e){sql.exec('ROLLBACK');throw e;}
+  if(lostReply&&ss.some(x=>x.s.startsWith('INSERT INTO app_smash_operations'))){lostReply=false;throw Error('lost response');}
+  return out;
+ }};
+ const sess={source:'liff',sub,memberBinding:'M-A'},otherSess={source:'liff',sub:other,memberBinding:'M-B'};
+ const ctx=(body,session=sess)=>({db,session,body,auditHmacKey:'a'.repeat(64),now:new Date('2026-11-26T10:00:00Z')});
+ const count=()=>sql.prepare("SELECT COALESCE(SUM(delta),0) AS n FROM app_smash_ticket_journal WHERE member_id='M-A'").get().n;
+ const profile={operationId:randomUUID(),expectedVersion:0,consent:'accepted',ownerEnabled:true,displayName:'架空本人',sampleId:'S01'};
+ sql.exec("UPDATE app_smash_publication SET scope='all'; UPDATE app_smash_ticket_program SET state='active'");
+ assert.equal((await saveMySmashProfile(ctx(profile))).awarded,5);assert.equal(count(),5);
+ assert.equal((await saveMySmashProfile(ctx(profile))).awarded,5);assert.equal(count(),5);
+ await assert.rejects(saveMySmashProfile(ctx({...profile,displayName:'変更'})),/conflict/);
+ await saveMySmashProfile(ctx({...profile,operationId:randomUUID(),expectedVersion:1,ownerEnabled:false}));
+ await assert.rejects(drawMySmash(ctx({operationId:randomUUID()})),/forbidden/);
+ assert.equal((await saveMySmashProfile(ctx({...profile,operationId:randomUUID(),expectedVersion:2}))).awarded,0);
+ assert.equal(count(),5);
+ const card=sql.prepare('INSERT INTO app_smash_cards VALUES(?,?,?,1)');
+ for(const [r,n] of [['N',24],['R',12]])for(let i=0;i<n;i++)card.run(r+'-'+i,r,null);
+ card.run('SR-A','SR','M-A');card.run('UR-A','UR','M-A');card.run('LR-1','LR',null);
+ sql.exec("UPDATE app_smash_draw_control SET state='running',reason='none'");
+ const draw={operationId:randomUUID()};
+ failWrite=true;await assert.rejects(drawMySmash(ctx(draw)),/result_unknown/);failWrite=false;
+ assert.equal(count(),5);assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM app_smash_inventory').get().n,0);
+ lostReply=true;const won=await drawMySmash(ctx(draw));assert.equal(count(),4);
+ assert.deepEqual(await drawMySmash(ctx(draw)),won);assert.equal(count(),4);
+ assert.equal((await lookupMySmashOperation(ctx(draw))).found,true);
+ assert.equal((await lookupMySmashOperation(ctx(draw,otherSess))).found,false);
+ sql.prepare("INSERT INTO app_smash_inventory VALUES('M-A','N-0',6) ON CONFLICT(member_id,card_id) DO UPDATE SET quantity=6").run();
+ const exchange={operationId:randomUUID(),cards:[{cardId:'N-0',quantity:5}]};
+ assert.equal((await exchangeMySmash(ctx(exchange))).balance,5);assert.equal(count(),5);
+ assert.equal(sql.prepare("SELECT quantity FROM app_smash_inventory WHERE member_id='M-A' AND card_id='N-0'").get().quantity,1);
+ assert.equal((await exchangeMySmash(ctx(exchange))).balance,5);assert.equal(count(),5);
+ await assert.rejects(exchangeMySmash(ctx({...exchange,operationId:randomUUID()})),/invalid_input/);
+ sql.exec("UPDATE app_smash_cards SET enabled=0 WHERE rarity='UR'");
+ const stopped=await drawMySmash(ctx({operationId:randomUUID()}));assert.equal(stopped.reason,'pool_empty');assert.equal(count(),5);
+ sql.exec("UPDATE app_smash_cards SET enabled=1 WHERE rarity='UR'");
+ await assert.rejects(drawMySmash(ctx({operationId:randomUUID()})),/gacha_stopped/);
+ assert.throws(()=>sql.exec("DELETE FROM app_smash_ticket_journal"),/IMMUTABLE/);
+ console.log('My Smash atomic profile/initial credit, draw/replay/lost reply/rollback, exchange and sticky pause PASS (SQLite only)');
+ }finally{sql.close();}
+};

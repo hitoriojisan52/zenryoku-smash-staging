@@ -9,6 +9,7 @@ import {appNativeNowJst} from './schedule-add.mjs';
 import {menuReady,syncMenu,participantTallId} from './rich-menu.mjs';
 import {numberNativeParticipants} from './participation-ledger.mjs';
 import {developerEnabled,developerPinEnabled,handleDeveloperCommand} from './developer-authority.mjs';
+import {mayDiscoverMySmash} from './my-smash-read.mjs';
 const SUBJECT=/^U[0-9a-f]{32}$/i;
 const ERROR='現在、情報を取得できません。時間をおいて再度お試しください。';
 const DENIED='利用登録済みの会員のみご利用いただけます。';
@@ -162,9 +163,11 @@ export async function handleLineWebhook(req,env,{fetchImpl=fetch,clock=()=>new D
   if(menuReady(env)&&menuUsers.size<5&&e?.mode==='active'&&e.source?.type==='user'&&SUBJECT.test(e.source.userId||'')&&Number.isSafeInteger(e.timestamp)&&Math.abs(now.getTime()-e.timestamp)<=120000&&(e.type==='follow'||e.type==='message'&&e.message?.type==='text'))menuUsers.add(e.source.userId);
   if(e?.type!=='message'||e.mode!=='active'||e.source?.type!=='user'||!SUBJECT.test(e.source.userId||'')||e.message?.type!=='text'||e.deliveryContext?.isRedelivery===true||!Number.isSafeInteger(e.timestamp)||Math.abs(now.getTime()-e.timestamp)>120000||!(/^[A-Za-z0-9_-]{20,128}$/.test(e.replyToken||''))||used.has(e.replyToken))continue;
   const normal=['日程確認','参加者一覧','参加予定'].includes(e.message.text);
+  const smash=env.APP_NATIVE_MY_SMASH_ENABLED==='true'&&env.APP_NATIVE_LIFF_ID==='2012771887-50YzlwL5'&&typeof e.message.text==='string'&&['マイ☆スマッシュ','マイ★スマッシュ','マイスマッシュ','まいすまっしゅ','ガチャ'].includes(e.message.text.trim());
+  if(smash&&!await mayDiscoverMySmash(env.APP_NATIVE_BFF_DB,e.source.userId))continue;
   let dev=null;
-  if(!normal&&developerEnabled(env)){try{dev=await handleDeveloperCommand(env,e,now);}catch{}}
-  if(!normal&&!dev)continue;
+  if(!normal&&!smash&&developerEnabled(env)){try{dev=await handleDeveloperCommand(env,e,now);}catch{}}
+  if(!normal&&!dev&&!smash)continue;
   if(dev?.changed)menuUsers.add(e.source.userId);
   used.add(e.replyToken);
   if(!token){try{token=await issueMessagingToken(env.APP_NATIVE_MESSAGING_CHANNEL_ID,env.APP_NATIVE_MESSAGING_SECRET,fetchImpl);}catch{for(const sub of menuUsers)queueRichMenu(env,sub,{fetchImpl,waitUntil});return response(503);}}
@@ -172,6 +175,7 @@ export async function handleLineWebhook(req,env,{fetchImpl=fetch,clock=()=>new D
   try{
    const sub=e.source.userId;
    if(dev)text=dev.text;
+   else if(smash)text='🏸 マイ☆スマッシュはこちら\nhttps://liff.line.me/2012771887-50YzlwL5?entry=mySmash';
    else if(e.message.text==='日程確認'){
     const r=await readAppNativeScheduleInquiry({db:env.APP_NATIVE_BFF_DB,verifiedLineSubject:sub,body:{},now,legacyLineReply:true});text=r.data.text;
    }else if(e.message.text==='参加者一覧'&&env.APP_NATIVE_LIFF_ID==='2012771887-50YzlwL5'){

@@ -68,7 +68,7 @@ function fixedPeople(state){
  if(!Array.isArray(a)||a.length>100||new Set(a.map(x=>x?.participationId)).size!==a.length||a.some(x=>!x||!personOk(x.participationId)||typeof x.name!=='string'||typeof x.nameKana!=='string'||!['member','student','visitor','duty','shuttle'].includes(x.category)||typeof x.attending!=='boolean'||typeof x.memo!=='string'))fail('conflict');
  return a;
 }
-async function revision(rows,ref,id){
+export async function revision(rows,ref,id){
  if(!ref)return null;
  if(!rows.length||rows.length>48||rows.some((x,i)=>x.practice_id!==id||x.revision_id!==ref.active_revision_id||x.stage!=='ready'||x.chunk_index!==i+1||x.chunk_total!==rows.length||x.sha256!==rows[0].sha256||x.operation_id!==rows[0].operation_id))fail('conflict');
  const raw=rows.map(x=>x.state_json_chunk).join('');if(bytes(raw)>MAX||await sha(raw)!==rows[0].sha256)fail('conflict');

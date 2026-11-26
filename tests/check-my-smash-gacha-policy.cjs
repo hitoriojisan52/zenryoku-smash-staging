@@ -1,0 +1,40 @@
+'use strict';
+const assert=require('node:assert/strict');
+module.exports=async function(){
+ const p=await import('../d1-staging/app-native/my-smash-gacha-policy.mjs');
+ const eligible={activeMember:true,consent:'accepted',ownerEnabled:true,developerStopped:false};
+ assert.equal(p.cardEligible(eligible),true);
+ for(const patch of [{activeMember:false},{consent:'withdrawn'},{consent:'unaccepted'},{ownerEnabled:false},{developerStopped:true}])assert.equal(p.cardEligible({...eligible,...patch}),false);
+ assert.equal(p.firstCardReward({programState:'active',eligible:true,alreadyGranted:false}),5);
+ assert.equal(p.firstCardReward({programState:'active',eligible:true,alreadyGranted:true}),0);
+ assert.equal(p.firstCardReward({programState:'retired',eligible:true,alreadyGranted:false}),0);
+ const practice={programState:'active',programActiveAtEnd:true,eligibleAtEnd:true,ended:true,attending:true,paid:true,confirmed:true,category:'duty',priorEligiblePracticeCount:4};
+ assert.deepEqual(p.practiceReward(practice),{practice:3,duty:2,shuttle:0,bonus:3,counted:true});
+ assert.deepEqual(p.practiceReward({...practice,category:'shuttle',priorEligiblePracticeCount:3}),{practice:3,duty:0,shuttle:2,bonus:0,counted:true});
+ for(const k of ['programActiveAtEnd','eligibleAtEnd','ended','attending','paid','confirmed'])assert.deepEqual(p.practiceReward({...practice,[k]:false}),{practice:0,duty:0,shuttle:0,bonus:0,counted:false});
+ assert.equal(p.practiceReward({...practice,programState:'retired'}).counted,false);
+ const visitor={...practice,approved:true,ownerMatches:true,alreadyGrantedForPracticeVisitor:false};
+ assert.equal(p.visitorReward(visitor),3);
+ for(const k of ['approved','ownerMatches','eligibleAtEnd','paid','confirmed'])assert.equal(p.visitorReward({...visitor,[k]:false}),0);
+ assert.equal(p.visitorReward({...visitor,alreadyGrantedForPracticeVisitor:true}),0);
+ const exchange={programState:'active',eligible:true,quantities:[{cardId:'N01',quantity:4},{cardId:'R01',quantity:3}],requested:[{cardId:'N01',quantity:3},{cardId:'R01',quantity:2}]};
+ assert.equal(p.duplicateExchangeReward(exchange),1);
+ assert.throws(()=>p.duplicateExchangeReward({...exchange,requested:[{cardId:'N01',quantity:4},{cardId:'R01',quantity:1}]}),/invalid_input/);
+ assert.throws(()=>p.duplicateExchangeReward({...exchange,eligible:false}),/forbidden/);
+ const counts={};for(let i=0;i<10000;i++){const r=p.rarityForRoll(i);counts[r]=(counts[r]||0)+1;}
+ assert.deepEqual(counts,{N:5000,R:3000,SR:1500,UR:400,LR:100});
+ assert.equal(p.uniformIndexFromWord(4294967295,24),null);
+ assert.equal(p.uniformIndexFromWord(25,24),1);
+ const pools=Object.fromEntries(Object.entries({N:24,R:12,SR:3,UR:1,LR:1}).map(([rarity,n])=>[rarity,Array.from({length:n},(_,i)=>({rarity,cardId:rarity+'-'+i}))]));
+ const draw={programState:'active',eligible:true,gachaRunning:true,balance:1,formalAdminCount:1,pools};
+ for(let i=0;i<10;i++){const v=p.chooseGachaCard(draw);assert.ok(pools[v.rarity].some(x=>x.cardId===v.cardId));}
+ assert.throws(()=>p.chooseGachaCard({...draw,balance:-1}),/insufficient_tickets/);
+ assert.throws(()=>p.chooseGachaCard({...draw,balance:0}),/insufficient_tickets/);
+ assert.throws(()=>p.chooseGachaCard({...draw,formalAdminCount:0}),/gacha_stopped/);
+ assert.throws(()=>p.chooseGachaCard({...draw,gachaRunning:false}),/gacha_stopped/);
+ assert.throws(()=>p.chooseGachaCard({...draw,eligible:false}),/forbidden/);
+ assert.throws(()=>p.chooseGachaCard({...draw,pools:{...pools,UR:[]}}),/gacha_pool_empty/);
+ assert.throws(()=>p.chooseGachaCard({...draw,pools:{...pools,N:pools.N.slice(1)}}),/invalid_state/);
+ assert.throws(()=>p.chooseGachaCard({...draw,pools:{...pools,LR:[{rarity:'LR',cardId:pools.N[0].cardId}]}}),/invalid_state/);
+ console.log('My Smash v5 policy: consent, initial/earned/bonus/visitor/exchange, 50/30/15/4/1 exact, empty pools, negative balance and secure single draw PASS (policy only)');
+};

@@ -13,6 +13,7 @@ const PIN_SCHEMA='d1-staging/app-native/developer-pin-candidate.sql';
 const MASTER_SCHEMA='d1-staging/app-native/developer-master-candidate.sql';
 const NOTIFICATION_SCHEMA='d1-staging/app-native/notification-candidate.sql';
 const TOURNAMENT_SCHEMA='d1-staging/app-native/my-smash-candidate.sql';
+const SMASH_READ_SCHEMA='d1-staging/app-native/my-smash-publication-candidate.sql';
 const {open:openReceiptCapsule,receiptKey,validUrl}=require('./native-receipt-deployment-capsule.cjs');
 const {verifyReceiptWitness}=require('./app-native-receipt-witness.cjs');
 const {ensureLiff,idOk,ensureTallLiff}=require('./app-native-liff-provision.cjs');
@@ -91,7 +92,8 @@ async function proveWorker(c,{fresh,fetcher=fetch,allowCron=false}={}){
  return {settings:s,secrets:sec,cron:cron.schedules.map(x=>x.cron)};
 }
 function schemaText(){return SCHEMA.map(p=>fs.readFileSync(path.join(ROOT,p),'utf8')).join('\n');}
-function expectedSchema(liff=false,deletion=false,memberState=false,receiptState=false,longState=false,developerState=false,pinState=false,masterState=false,notificationState=false,tournamentState=false){
+function expectedSchema(liff=false,deletion=false,memberState=false,receiptState=false,longState=false,developerState=false,pinState=false,masterState=false,notificationState=false,tournamentState=false,smashReadState=false){
+ if(smashReadState&&!tournamentState)stop('SMASH_READ_SCHEMA_SCOPE');
  if(tournamentState&&!notificationState)stop('TOURNAMENT_SCHEMA_SCOPE');
  if(notificationState&&!masterState)stop('NOTIFICATION_SCHEMA_SCOPE');
  if(masterState&&!pinState)stop('DEVELOPER_MASTER_SCHEMA_SCOPE');
@@ -100,7 +102,7 @@ function expectedSchema(liff=false,deletion=false,memberState=false,receiptState
  if(longState&&!receiptState)stop('LONG_SCHEMA_SCOPE');
  if(receiptState&&!memberState)stop('RECEIPT_SCHEMA_SCOPE');
  if(memberState&&(!liff||!deletion))stop('MEMBER_SCHEMA_SCOPE');
- const sql=schemaText()+(liff?'\n'+fs.readFileSync(path.join(ROOT,LIFF_SCHEMA),'utf8'):'')+(deletion?'\n'+fs.readFileSync(path.join(ROOT,DELETE_SCHEMA),'utf8'):'')+(memberState?'\n'+fs.readFileSync(path.join(ROOT,MEMBER_SCHEMA),'utf8'):'')+(receiptState?'\n'+fs.readFileSync(path.join(ROOT,RECEIPT_SCHEMA),'utf8'):'')+(longState?'\n'+fs.readFileSync(path.join(ROOT,LONG_SCHEMA),'utf8'):'')+(developerState?'\n'+fs.readFileSync(path.join(ROOT,DEVELOPER_SCHEMA),'utf8'):'')+(pinState?'\n'+fs.readFileSync(path.join(ROOT,PIN_SCHEMA),'utf8'):'')+(masterState?'\n'+fs.readFileSync(path.join(ROOT,MASTER_SCHEMA),'utf8'):'')+(notificationState?'\n'+fs.readFileSync(path.join(ROOT,NOTIFICATION_SCHEMA),'utf8'):'')+(tournamentState?'\n'+fs.readFileSync(path.join(ROOT,TOURNAMENT_SCHEMA),'utf8'):'');
+ const sql=schemaText()+(liff?'\n'+fs.readFileSync(path.join(ROOT,LIFF_SCHEMA),'utf8'):'')+(deletion?'\n'+fs.readFileSync(path.join(ROOT,DELETE_SCHEMA),'utf8'):'')+(memberState?'\n'+fs.readFileSync(path.join(ROOT,MEMBER_SCHEMA),'utf8'):'')+(receiptState?'\n'+fs.readFileSync(path.join(ROOT,RECEIPT_SCHEMA),'utf8'):'')+(longState?'\n'+fs.readFileSync(path.join(ROOT,LONG_SCHEMA),'utf8'):'')+(developerState?'\n'+fs.readFileSync(path.join(ROOT,DEVELOPER_SCHEMA),'utf8'):'')+(pinState?'\n'+fs.readFileSync(path.join(ROOT,PIN_SCHEMA),'utf8'):'')+(masterState?'\n'+fs.readFileSync(path.join(ROOT,MASTER_SCHEMA),'utf8'):'')+(notificationState?'\n'+fs.readFileSync(path.join(ROOT,NOTIFICATION_SCHEMA),'utf8'):'')+(tournamentState?'\n'+fs.readFileSync(path.join(ROOT,TOURNAMENT_SCHEMA),'utf8'):'')+(smashReadState?'\n'+fs.readFileSync(path.join(ROOT,SMASH_READ_SCHEMA),'utf8'):'');
  const names=(type)=>[...sql.matchAll(new RegExp('\\bCREATE\\s+'+type+'\\s+(?:IF\\s+NOT\\s+EXISTS\\s+)?([a-zA-Z_][a-zA-Z0-9_]*)','gi'))].map(m=>m[1]);
  return {tables:[...new Set(names('TABLE'))].sort(),triggers:[...new Set(names('TRIGGER'))].filter(n=>!pinState||n!=='tr_p39_last_admin_update').filter(n=>!masterState||n!=='tr_developer_pin_last_admin_update').sort()};
 }
@@ -141,20 +143,27 @@ function query(c,conf,sql){
  }catch{stop('SQL_READ_FAILED');}
 }
 const objects=(c,conf,type)=>query(c,conf,"SELECT name FROM sqlite_master WHERE type='"+type+"' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' ORDER BY name").map(x=>x.name);
-function verifySchema(c,conf,{initial=false,setupState=false,scheduleState=false,liff=false,deletion=false,memberState=false,guestState=false,receiptState=false,longState=false,developerState=false,pinState=false,masterState=false,notificationState=false,tournamentState=false}={}){
+function verifySchema(c,conf,{initial=false,setupState=false,scheduleState=false,liff=false,deletion=false,memberState=false,guestState=false,receiptState=false,longState=false,developerState=false,pinState=false,masterState=false,notificationState=false,tournamentState=false,smashReadState=false}={}){
  if(receiptState&&!guestState)stop('RECEIPT_SCHEMA_SCOPE');
  if(guestState&&!memberState)stop('GUEST_SCHEMA_SCOPE');
- const schema=expectedSchema(liff,deletion,memberState,receiptState,longState,developerState,pinState,masterState,notificationState,tournamentState);
+ const schema=expectedSchema(liff,deletion,memberState,receiptState,longState,developerState,pinState,masterState,notificationState,tournamentState,smashReadState);
  for(const type of ['table','trigger']){
   const actual=objects(c,conf,type),expected=type==='table'?schema.tables:schema.triggers;
   if(JSON.stringify(actual)!==JSON.stringify(expected))stop('SCHEMA_'+type.toUpperCase()+'_MISMATCH');
  }
  if(tournamentState){
   const expected=fs.readFileSync(path.join(ROOT,TOURNAMENT_SCHEMA),'utf8').match(/CREATE (?:TABLE|(?:UNIQUE )?INDEX) app_(?:smash|tournament)_[\s\S]*?;/g)||[];
-  const actual=query(c,conf,"SELECT sql FROM sqlite_master WHERE type IN ('table','index') AND (name LIKE 'app_smash_%' OR name LIKE 'app_tournament_%')");
+  const actual=query(c,conf,"SELECT sql FROM sqlite_master WHERE type IN ('table','index') AND (name LIKE 'app_smash_%' OR name LIKE 'app_tournament_%') AND name NOT IN ('app_smash_publication','app_smash_publication_members')");
   const norm=x=>x.replace(/\s+/g,'').replace(/;$/,'');
   if(expected.length!==10||actual.length!==expected.length||JSON.stringify(expected.map(norm).sort())!==JSON.stringify(actual.map(x=>norm(x.sql)).sort()))stop('TOURNAMENT_SCHEMA_DEFINITION_MISMATCH');
   const w=query(c,conf,tournamentWitnessSql());if(w.length!==1||w[0].settings!==1||w[0].bad!==0)stop('TOURNAMENT_WITNESS_MISMATCH');
+ }
+ if(smashReadState){
+  const expected=fs.readFileSync(path.join(ROOT,SMASH_READ_SCHEMA),'utf8').match(/CREATE TABLE app_smash_publication[\s\S]*?;/g)||[];
+  const actual=query(c,conf,"SELECT sql FROM sqlite_master WHERE type='table' AND name IN ('app_smash_publication','app_smash_publication_members')");
+  const norm=x=>x.replace(/\s+/g,'').replace(/;$/,'');
+  if(expected.length!==2||actual.length!==2||JSON.stringify(expected.map(norm).sort())!==JSON.stringify(actual.map(x=>norm(x.sql)).sort()))stop('SMASH_READ_SCHEMA_MISMATCH');
+  const w=query(c,conf,smashReadWitnessSql());if(w.length!==1||w[0].settings!==1||w[0].members!==0||w[0].inactive!==1)stop('SMASH_READ_WITNESS_MISMATCH');
  }
  if(notificationState){
   const expected=fs.readFileSync(path.join(ROOT,NOTIFICATION_SCHEMA),'utf8').match(/CREATE TABLE app_notification_[\s\S]*?;/g)||[];
@@ -408,6 +417,14 @@ function developerPinWitnessSql(masterState=false){
 function developerMasterWitnessSql(){
  return "SELECT (SELECT COUNT(*) FROM app_developer_master_credentials) AS configured,(SELECT COUNT(*) FROM app_developer_master_credentials k LEFT JOIN app_developer_pin_state p ON p.member_id=k.member_id LEFT JOIN app_developer_accounts d ON d.member_id=k.member_id WHERE p.member_id IS NULL OR d.phrase_hash IS NULL OR p.pin_version<>k.pin_version OR p.recovery_hash IS NOT NULL OR length(k.master_hash)<>64 OR length(k.pin_iv)<>16 OR length(k.pin_ciphertext)<>32 OR NOT EXISTS(SELECT 1 FROM operation_audit a WHERE a.operation='developer.pin_change' AND a.target_id=k.member_id AND a.actor_member_id=k.member_id AND json_extract(a.result_json,'$.response.pinVersion')=k.pin_version AND json_extract(a.result_json,'$.response.masterConfigured')=1))+(SELECT COUNT(*) FROM operation_audit a WHERE a.operation='developer.pin_change' AND json_extract(a.result_json,'$.response.masterConfigured')=1 AND NOT EXISTS(SELECT 1 FROM app_developer_master_credentials k WHERE k.member_id=a.target_id AND k.pin_version>=json_extract(a.result_json,'$.response.pinVersion'))) AS bad";
 }
+function smashReadBindings(){return [{name:'APP_NATIVE_MY_SMASH_ENABLED',type:'plain_text',text:'true'}];}
+function smashReadFromSurface(surface){
+ const b=surface?.settings?.bindings;if(!Array.isArray(b))stop('SMASH_READ_SURFACE_INVALID');
+ const f=b.filter(x=>typeof x.name==='string'&&x.name.startsWith('APP_NATIVE_MY_SMASH_'));
+ if(!f.length)return false;
+ if(f.length!==1||f[0].name!=='APP_NATIVE_MY_SMASH_ENABLED'||f[0].type!=='plain_text'||f[0].text!=='true'||!tournamentFromSurface(surface))stop('SMASH_READ_SURFACE_INVALID');return true;
+}
+function smashReadWitnessSql(){return "SELECT (SELECT COUNT(*) FROM app_smash_publication WHERE singleton_key='smash' AND scope='developer' AND version=1) AS settings,(SELECT COUNT(*) FROM app_smash_publication_members) AS members,(SELECT COUNT(*) FROM app_smash_ticket_program WHERE singleton_key='smash' AND state='inactive') AS inactive";}
 function tournamentBindings(){return [{name:'APP_NATIVE_TOURNAMENT_ENABLED',type:'plain_text',text:'true'}];}
 function tournamentFromSurface(surface){
  const b=surface?.settings?.bindings;if(!Array.isArray(b))stop('TOURNAMENT_SURFACE_INVALID');
@@ -485,6 +502,7 @@ function assertBindings(c,{settings,secrets,cron},approval=null,liffId=null,comp
  const bot=messaging.fromSurface(c,{settings});if(bot){if(!receiptUrl)stop('MESSAGING_BINDINGS_SCOPE');expected.push(...messaging.bindings(c,bot));}
  if(notificationFromSurface({settings,cron})){if(!masterState||!bot||!complete||!memberState||!receiptUrl||c.channel!=='2012771887'||c.messaging?.channel!=='2012782629')stop('NOTIFICATION_BINDINGS_SCOPE');expected.push(...notificationBindings());}
  if(tournamentFromSurface({settings,cron})){if(!masterState||!bot||!complete||!memberState||!receiptUrl||c.channel!=='2012771887'||c.messaging?.channel!=='2012782629')stop('TOURNAMENT_BINDINGS_SCOPE');expected.push(...tournamentBindings());}
+ if(smashReadFromSurface({settings,cron})){if(!masterState||!bot||!complete||!memberState||!receiptUrl||c.channel!=='2012771887'||c.messaging?.channel!=='2012782629')stop('SMASH_READ_BINDINGS_SCOPE');expected.push(...smashReadBindings());}
  const tall=tallFromSurface(c,{settings},liffId);if(tall){if(!masterState||!bot||!complete||!memberState||!receiptUrl)stop('TALL_BINDINGS_SCOPE');expected.push({name:'APP_NATIVE_PARTICIPANT_TALL_LIFF_ID',type:'plain_text',text:tall});}
  if(!Array.isArray(b)||b.length!==expected.length)stop('BINDINGS_MISMATCH');
  for(const e of expected){
@@ -496,7 +514,8 @@ function assertBindings(c,{settings,secrets,cron},approval=null,liffId=null,comp
  if(!Array.isArray(secrets)||JSON.stringify(secrets.map(x=>x.name).sort())!==JSON.stringify(names))stop('SECRETS_MISMATCH');
 }
 function updateMetadata(){return {main_module:'worker.mjs',compatibility_date:'2026-11-24',observability:{enabled:false},keep_bindings:['d1','plain_text','secret_text']};}
-async function upload(c,bundle,fetcher=fetch,{preserve=false,approval=null,liffId=null,complete=false,enableMembers=false,enableGuest=false,receiptUrl=null,pdfAssets=null,messagingBot=null,enableLong=false,enableDeveloper=false,enablePin=false,enableMaster=false,tallLiffId=null,enableNotifications=false,enableTournament=false}={}){
+async function upload(c,bundle,fetcher=fetch,{preserve=false,approval=null,liffId=null,complete=false,enableMembers=false,enableGuest=false,receiptUrl=null,pdfAssets=null,messagingBot=null,enableLong=false,enableDeveloper=false,enablePin=false,enableMaster=false,tallLiffId=null,enableNotifications=false,enableTournament=false,enableSmashRead=false}={}){
+ if(enableSmashRead&&(!preserve||!pdfAssets||approval||liffId||complete||enableMembers||enableGuest||receiptUrl||messagingBot||enableLong||enableDeveloper||enablePin||enableMaster||tallLiffId||enableNotifications||enableTournament||c.channel!=='2012771887'||c.messaging?.channel!=='2012782629'))stop('SMASH_READ_UPLOAD_SCOPE');
  if(enableTournament&&(!preserve||!pdfAssets||approval||liffId||complete||enableMembers||enableGuest||receiptUrl||messagingBot||enableLong||enableDeveloper||enablePin||enableMaster||tallLiffId||enableNotifications||c.channel!=='2012771887'||c.messaging?.channel!=='2012782629'))stop('TOURNAMENT_UPLOAD_SCOPE');
  if(enableNotifications&&(!preserve||!pdfAssets||approval||liffId||complete||enableMembers||enableGuest||receiptUrl||messagingBot||enableLong||enableDeveloper||enablePin||enableMaster||tallLiffId||c.channel!=='2012771887'||c.messaging?.channel!=='2012782629'))stop('NOTIFICATION_UPLOAD_SCOPE');
  if(tallLiffId&&(!preserve||!pdfAssets||approval||liffId||complete||enableMembers||enableGuest||receiptUrl||messagingBot||enableLong||enableDeveloper||enablePin||enableMaster||c.channel!=='2012771887'||!idOk(c,tallLiffId)||tallLiffId==='2012771887-50YzlwL5'))stop('TALL_UPLOAD_SCOPE');
@@ -523,6 +542,7 @@ async function upload(c,bundle,fetcher=fetch,{preserve=false,approval=null,liffI
  if(enableMaster)meta.bindings=masterBindings();
  if(enableNotifications)meta.bindings=notificationBindings();
  if(enableTournament)meta.bindings=tournamentBindings();
+ if(enableSmashRead)meta.bindings=smashReadBindings();
  if(tallLiffId)meta.bindings=[{name:'APP_NATIVE_PARTICIPANT_TALL_LIFF_ID',type:'plain_text',text:tallLiffId}];
  form.append('metadata',new Blob([JSON.stringify(meta)],{type:'application/json'}),'metadata.json');
  form.append('worker.mjs',new Blob([bundle],{type:'application/javascript+module'}),'worker.mjs');
@@ -1046,7 +1066,11 @@ async function main(){
    stop('RECEIPT_PUBLIC_WITNESS_FAILED');
   }
   if(mode==='update-schedule'||mode==='enable-messaging'||mode==='enable-rich-menu'||mode==='upgrade-rich-menu'||mode==='upgrade-rich-menu-v3'||mode==='upgrade-rich-menu-v4'||mode==='upgrade-participant-tall'||mode==='enable-long-session'||mode==='enable-developer'||mode==='enable-developer-pin'||mode==='recover-developer-pin'||mode==='enable-developer-master'||mode==='enable-notification-settings'){
-   const liffId=liffIdFromSurface(c,surface),complete=completeFromSurface(surface),memberState=memberFromSurface(surface),guestState=guestFromSurface(surface),receiptUrl=receiptFromSurface(surface),longState=longFromSurface(surface),longActivating=mode==='enable-long-session',developerState=developerFromSurface(surface),developerActivating=mode==='enable-developer',pinState=pinFromSurface(surface),pinActivating=mode==='enable-developer-pin',pinRecovering=mode==='recover-developer-pin',pinInspecting=pinRecovering&&pinState,pinResuming=pinRecovering&&!pinState,masterState=masterFromSurface(surface),masterActivating=mode==='enable-developer-master',notificationState=notificationFromSurface(surface),notificationActivating=mode==='enable-notification-settings',tournamentState=tournamentFromSurface(surface),tournamentRequested=process.env.ZS_APP_STAGE_TOURNAMENT_ACTIVATION==='20261126-tournament-approved',tournamentActivating=tournamentRequested&&!tournamentState,schemaMode={scheduleState:true,liff:!!liffId,deletion:complete,memberState,guestState,receiptState:!!receiptUrl,longState,developerState,pinState:pinState||pinRecovering,masterState,notificationState,tournamentState};
+   const liffId=liffIdFromSurface(c,surface),complete=completeFromSurface(surface),memberState=memberFromSurface(surface),guestState=guestFromSurface(surface),receiptUrl=receiptFromSurface(surface),longState=longFromSurface(surface),longActivating=mode==='enable-long-session',developerState=developerFromSurface(surface),developerActivating=mode==='enable-developer',pinState=pinFromSurface(surface),pinActivating=mode==='enable-developer-pin',pinRecovering=mode==='recover-developer-pin',pinInspecting=pinRecovering&&pinState,pinResuming=pinRecovering&&!pinState,masterState=masterFromSurface(surface),masterActivating=mode==='enable-developer-master',notificationState=notificationFromSurface(surface),notificationActivating=mode==='enable-notification-settings',tournamentState=tournamentFromSurface(surface),tournamentRequested=process.env.ZS_APP_STAGE_TOURNAMENT_ACTIVATION==='20261126-tournament-approved',tournamentActivating=tournamentRequested&&!tournamentState,schemaMode={scheduleState:true,liff:!!liffId,deletion:complete,memberState,guestState,receiptState:!!receiptUrl,longState,developerState,pinState:pinState||pinRecovering,masterState,notificationState,tournamentState,smashReadState:smashReadFromSurface(surface)};
+   const smashReadState=schemaMode.smashReadState,smashReadRequested=process.env.ZS_APP_STAGE_SMASH_READ_ACTIVATION==='20261126-smash-read-approved',smashReadActivating=smashReadRequested&&!smashReadState;
+   if(smashReadRequested&&(mode!=='update-schedule'||process.env.GITHUB_EVENT_NAME!=='push'||tournamentActivating||!tournamentState||!notificationState||!masterState||!pinState||!longState||!complete||!memberState||!guestState||!receiptUrl||surface.cron.length!==1||surface.cron[0]!==CRON||liffId!=='2012771887-50YzlwL5'||c.messaging?.channel!=='2012782629'||!messaging.fromSurface(c,surface)))stop('SMASH_READ_ACTIVATION_SCOPE');
+   let smashReadRecovering=false;
+   if(smashReadActivating){const names=objects(c,conf,'table').filter(n=>n.startsWith('app_smash_publication'));if(names.length){if(JSON.stringify(names)!==JSON.stringify(['app_smash_publication','app_smash_publication_members']))stop('SMASH_READ_PARTIAL_SCHEMA');schemaMode.smashReadState=true;smashReadRecovering=true;}}
    if(tournamentRequested&&(mode!=='update-schedule'||process.env.GITHUB_EVENT_NAME!=='push'||!notificationState||!masterState||!pinState||!longState||!complete||!memberState||!guestState||!receiptUrl||surface.cron.length!==1||surface.cron[0]!==CRON||liffId!=='2012771887-50YzlwL5'||c.messaging?.channel!=='2012782629'||!messaging.fromSurface(c,surface)))stop('TOURNAMENT_ACTIVATION_SCOPE');
    // Exact empty already-applied schema can resume without another DDL write.
    let tournamentRecovering=false;
@@ -1078,7 +1102,7 @@ async function main(){
    if(pinRecovering){const p=query(c,conf,"SELECT (SELECT COUNT(*) FROM app_developer_pin_state)+(SELECT COUNT(*) FROM app_developer_pin_events) AS n");if(p.length!==1||p[0].n!==0)stop('PIN_RECOVERY_ALREADY_CONFIGURED');console.log('ZS_APP_STAGE_PIN_RECOVERY_MODE: '+(pinInspecting?'complete schema and flag, read-only verification':'complete schema and absent flag, upload only'));}
    const out=path.join(dir,'bundle');cli(c,c.workerToken,['deploy','--dry-run','--config',conf,'--outdir',out]);
    const modules=fs.readdirSync(out,{withFileTypes:true}).filter(x=>/\.(m?js)$/.test(x.name));if(modules.length!==1||!modules[0].isFile())stop('BUNDLE_NOT_SINGLE_MODULE');
-   await proveDb(c);const prior=await proveWorker(c,{fresh:false,allowCron:complete});if(JSON.stringify(prior.cron)!==JSON.stringify(surface.cron)||completeFromSurface(prior)!==complete||memberFromSurface(prior)!==memberState||guestFromSurface(prior)!==guestState||receiptFromSurface(prior)!==receiptUrl||longFromSurface(prior)!==longState||developerFromSurface(prior)!==developerState||pinFromSurface(prior)!==pinState||masterFromSurface(prior)!==masterState||notificationFromSurface(prior)!==notificationState||tournamentFromSurface(prior)!==tournamentState)stop('SCHEDULE_SURFACE_CHANGED');assertBindings(c,prior,approval,liffId,complete,memberState,guestState,receiptUrl,longState,developerState,pinState,masterState);if(verifySchema(c,conf,schemaMode)!=='ready')stop('SCHEDULE_SETUP_CHANGED');
+   await proveDb(c);const prior=await proveWorker(c,{fresh:false,allowCron:complete});if(JSON.stringify(prior.cron)!==JSON.stringify(surface.cron)||completeFromSurface(prior)!==complete||memberFromSurface(prior)!==memberState||guestFromSurface(prior)!==guestState||receiptFromSurface(prior)!==receiptUrl||longFromSurface(prior)!==longState||developerFromSurface(prior)!==developerState||pinFromSurface(prior)!==pinState||masterFromSurface(prior)!==masterState||notificationFromSurface(prior)!==notificationState||tournamentFromSurface(prior)!==tournamentState||smashReadFromSurface(prior)!==smashReadState)stop('SCHEDULE_SURFACE_CHANGED');assertBindings(c,prior,approval,liffId,complete,memberState,guestState,receiptUrl,longState,developerState,pinState,masterState);if(verifySchema(c,conf,schemaMode)!=='ready')stop('SCHEDULE_SETUP_CHANGED');
    if(complete)verifyScheduleArchive(c,conf);
    let pdfAssets=null;
    if(receiptUrl){
@@ -1219,14 +1243,27 @@ async function main(){
     if(w.length!==1||w[0].settings!==1||w[0].n!==0||verifySchema(c,conf,schemaMode)!=='ready'||tournamentSnapshot()!==tournamentBefore)stop('TOURNAMENT_SCHEMA_OR_BUSINESS_UNKNOWN');
     console.log('ZS_APP_STAGE_TOURNAMENT_SCHEMA_READY: exact additive schema, ticket program inactive, existing business unchanged');
    }
-   if(!pinInspecting)await upload(c,fs.readFileSync(path.join(out,modules[0].name),'utf8'),fetch,{preserve:true,pdfAssets,messagingBot:messagingProof?.bot||null,enableLong:longActivating,enableDeveloper:developerActivating,enablePin:pinActivating||pinResuming,enableMaster:masterActivating,tallLiffId:richTall?tallId:null,enableNotifications:notificationActivating,enableTournament:tournamentActivating});
-   const after=await proveWorker(c,{fresh:false,allowCron:complete});if(JSON.stringify(after.cron)!==JSON.stringify(prior.cron)||completeFromSurface(after)!==complete||memberFromSurface(after)!==memberState||guestFromSurface(after)!==guestState||receiptFromSurface(after)!==receiptUrl||longFromSurface(after)!==schemaMode.longState||developerFromSurface(after)!==schemaMode.developerState||pinFromSurface(after)!==schemaMode.pinState||masterFromSurface(after)!==schemaMode.masterState||notificationFromSurface(after)!==schemaMode.notificationState||tournamentFromSurface(after)!==schemaMode.tournamentState)stop('SCHEDULE_SURFACE_CHANGED');assertBindings(c,after,approval,liffId,complete,memberState,guestState,receiptUrl,schemaMode.longState,schemaMode.developerState,schemaMode.pinState,schemaMode.masterState);if(messaging.fromSurface(c,after)!==(messagingProof?.bot||oldBot)||tallFromSurface(c,after,liffId)!==tallId)stop('MESSAGING_SURFACE_CHANGED');if(verifySchema(c,conf,schemaMode)!=='ready')stop('SCHEDULE_SETUP_CHANGED');
+   let smashReadBefore=null;
+   const smashReadSnapshot=()=>{const tables=expectedSchema(true,true,true,true,true,true,true,true,true,true).tables.filter(n=>!n.startsWith('app_auth_')&&!n.startsWith('app_liff_')&&n!=='app_session_windows');const columns=query(c,conf,"SELECT m.name AS table_name,p.name FROM sqlite_master m JOIN pragma_table_info(m.name) p WHERE m.type='table' AND m.name NOT LIKE 'sqlite_%' AND m.name NOT LIKE '_cf_%' ORDER BY m.name,p.cid");return longBusinessSnapshotDigest(columns,tables,sql=>query(c,conf,sql));};
+   if(smashReadActivating){
+    await proveDb(c);const current=await proveWorker(c,{fresh:false,allowCron:true});assertBindings(c,current,approval,liffId,complete,memberState,guestState,receiptUrl,true,true,true,true);
+    if(smashReadFromSurface(current)||!tournamentFromSurface(current)||current.cron.length!==1||current.cron[0]!==CRON||messaging.fromSurface(c,current)!==oldBot||verifySchema(c,conf,schemaMode)!=='ready')stop('SMASH_READ_PREFLIGHT_CHANGED');
+    const inactive=query(c,conf,"SELECT COUNT(*) AS n FROM app_smash_ticket_program WHERE singleton_key='smash' AND state='inactive'");if(inactive.length!==1||inactive[0].n!==1)stop('SMASH_READ_PROGRAM_NOT_INACTIVE');
+    smashReadBefore=smashReadSnapshot();if(smashReadSnapshot()!==smashReadBefore)stop('SMASH_READ_PREFLIGHT_CHANGED');
+    if(!smashReadRecovering)cli(c,c.d1Token,['d1','execute','APP_NATIVE_BFF_DB','--remote','--config',conf,'--file',path.join(ROOT,SMASH_READ_SCHEMA),'--yes']);
+    schemaMode.smashReadState=true;
+    if(verifySchema(c,conf,schemaMode)!=='ready'||smashReadSnapshot()!==smashReadBefore)stop('SMASH_READ_SCHEMA_OR_BUSINESS_UNKNOWN');
+    console.log('ZS_APP_STAGE_SMASH_READ_SCHEMA_READY: developer-only publication, existing business unchanged, ticket program inactive');
+   }
+   if(!pinInspecting)await upload(c,fs.readFileSync(path.join(out,modules[0].name),'utf8'),fetch,{preserve:true,pdfAssets,messagingBot:messagingProof?.bot||null,enableLong:longActivating,enableDeveloper:developerActivating,enablePin:pinActivating||pinResuming,enableMaster:masterActivating,tallLiffId:richTall?tallId:null,enableNotifications:notificationActivating,enableTournament:tournamentActivating,enableSmashRead:smashReadActivating});
+   const after=await proveWorker(c,{fresh:false,allowCron:complete});if(JSON.stringify(after.cron)!==JSON.stringify(prior.cron)||completeFromSurface(after)!==complete||memberFromSurface(after)!==memberState||guestFromSurface(after)!==guestState||receiptFromSurface(after)!==receiptUrl||longFromSurface(after)!==schemaMode.longState||developerFromSurface(after)!==schemaMode.developerState||pinFromSurface(after)!==schemaMode.pinState||masterFromSurface(after)!==schemaMode.masterState||notificationFromSurface(after)!==schemaMode.notificationState||tournamentFromSurface(after)!==schemaMode.tournamentState||smashReadFromSurface(after)!==schemaMode.smashReadState)stop('SCHEDULE_SURFACE_CHANGED');assertBindings(c,after,approval,liffId,complete,memberState,guestState,receiptUrl,schemaMode.longState,schemaMode.developerState,schemaMode.pinState,schemaMode.masterState);if(messaging.fromSurface(c,after)!==(messagingProof?.bot||oldBot)||tallFromSurface(c,after,liffId)!==tallId)stop('MESSAGING_SURFACE_CHANGED');if(verifySchema(c,conf,schemaMode)!=='ready')stop('SCHEDULE_SETUP_CHANGED');
    if(longActivating&&longBusinessSnapshot(c,conf)!==longBefore)stop('LONG_BUSINESS_CHANGED');
    if(developerActivating&&longBusinessSnapshot(c,conf)!==developerBefore)stop('DEVELOPER_BUSINESS_CHANGED');
    if((pinActivating||pinRecovering)&&longBusinessSnapshot(c,conf,true)!==pinBefore)stop('PIN_BUSINESS_CHANGED');
    if(masterActivating&&longBusinessSnapshot(c,conf,true,true)!==masterBefore)stop('MASTER_BUSINESS_CHANGED');
    if(notificationActivating&&notificationSnapshot()!==notificationBefore)stop('NOTIFICATION_BUSINESS_CHANGED');
    if(tournamentActivating&&tournamentSnapshot()!==tournamentBefore)stop('TOURNAMENT_BUSINESS_CHANGED');
+   if(smashReadActivating&&smashReadSnapshot()!==smashReadBefore)stop('SMASH_READ_BUSINESS_CHANGED');
    if(receiptUrl){await verifyReceiptState(c,conf);let visible=false;for(let i=0;i<6;i++){if(i)await new Promise(resolve=>setTimeout(resolve,5000));if(await require('./native-receipt-pdf-assets.cjs').inspectPdfAssets(c.origin)){visible=true;break;}}if(!visible)stop('PDF_STATIC_PUBLIC_WITNESS_FAILED');console.log('ZS_APP_STAGE_PDF_STATIC_PUBLIC_READY: exact same-origin bytes and security headers');if(process.env.ZS_APP_STAGE_RECEIPT_PERF_CHECK==='20261124-receipt-perf')await inspectReceiptSample(c,conf,receiptUrl);}
    for(let i=0;i<6;i++){if(i)await new Promise(resolve=>setTimeout(resolve,5000));if(await inspectSchedule(c,fetch,complete)&&(!liffId||await inspectLiff(c,liffId))&&(!memberState||(await inspectMembers(c)&&await inspectParticipation(c)&&await inspectGuest(c,fetch,guestState)&&(!receiptUrl||await inspectReceipt(c,fetch,true))))){if(memberState){const m=query(c,conf,"SELECT COUNT(*) AS eligible FROM practices p WHERE p.enabled=1 AND (SELECT COUNT(*) FROM attendances a WHERE a.practice_id=p.practice_id AND a.attending=1)>=4");if(m.length!==1||!Number.isSafeInteger(m[0].eligible))stop('MATCH_TEST_READINESS_UNKNOWN');console.log('ZS_APP_STAGE_MATCH_TEST_READINESS: enabled_practices_with_4_attendees='+m[0].eligible);}
     let messagingVisible=false;for(let k=0;k<6;k++){if(k)await new Promise(resolve=>setTimeout(resolve,5000));if(await messaging.inspectGate(c,!!(messagingProof||oldBot))){messagingVisible=true;break;}}if(!messagingVisible)stop('MESSAGING_PUBLIC_GATE');
@@ -1292,6 +1329,14 @@ async function main(){
       if(script.status!==200||await script.text()!==require('./app-native-legacy-assets.cjs').legacyAssets(ROOT)['d1-tournament-ui.js'])stop('TOURNAMENT_SCRIPT_WITNESS_FAILED');
       for(const route of ['list','change','lookup']){const denied=await fetch(c.origin+'/d1-app/v1/tournament/'+route,{method:'POST',cache:'no-store',redirect:'manual',headers:{origin:c.origin,'x-zs-request':'1','content-type':'application/json'},body:'{}',signal:AbortSignal.timeout(10000)});if(denied.status!==401)stop('TOURNAMENT_PUBLIC_WITNESS_FAILED');}
       console.log('ZS_APP_STAGE_TOURNAMENT_READY: exact UI and anonymous refusal; actual authenticated operations require device');
+     }
+     if(schemaMode.smashReadState){
+      const assets=require('./app-native-legacy-assets.cjs').legacyAssets(ROOT);
+      for(const name of ['d1-my-smash.js','d1-my-smash.css']){const res=await fetch(c.origin+'/d1-app/liff/'+name,{method:'GET',cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(10000)});if(res.status!==200||await res.text()!==assets[name])stop('SMASH_READ_ASSET_WITNESS_FAILED');}
+      for(const route of ['activity','matches']){const denied=await fetch(c.origin+'/d1-app/v1/my-smash/'+route,{method:'POST',cache:'no-store',redirect:'manual',headers:{origin:c.origin,'x-zs-request':'1','content-type':'application/json'},body:'{}',signal:AbortSignal.timeout(10000)});if(denied.status!==401)stop('SMASH_READ_PUBLIC_WITNESS_FAILED');}
+      const page=await fetch(c.origin+'/d1-app/liff/my-smash.html',{method:'GET',cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(10000)});if(page.status!==303||page.headers.get('location')!=='/d1-app/liff/?entry=mySmash')stop('SMASH_READ_PAGE_WITNESS_FAILED');
+      const entry=await fetch(c.origin+'/d1-app/liff/?entry=mySmash',{method:'GET',cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(10000)});if(entry.status!==200||!(await entry.text()).includes('"mySmash":"/d1-app/liff/my-smash.html"'))stop('SMASH_READ_ENTRY_WITNESS_FAILED');
+      console.log('ZS_APP_STAGE_SMASH_READ_READY: exact assets, anonymous refusal, developer-only activity, no gacha activation');
      }
      const [accessPage,accessEntry]=await Promise.all(['/d1-app/liff/access.html','/d1-app/liff/?entry=access'].map(p=>fetch(c.origin+p,{method:'GET',cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(10000)})));
      if(accessPage.status!==303||accessPage.headers.get('location')!=='/d1-app/liff/?entry=access'||accessEntry.status!==200||!(await accessEntry.text()).includes('"access":"/d1-app/liff/access.html"'))stop('ACCESS_PUBLIC_WITNESS_FAILED');
@@ -1382,4 +1427,4 @@ if(require.main===module)main().catch(e=>{
  console.error(typeof e?.message==='string'&&/^ZS_(?:APP_STAGE|MATCH_FIXTURE)_NO_GO_[A-Z0-9_]+$/.test(e.message)?e.message:'ZS_APP_STAGE_NO_GO_UNCLASSIFIED');
  process.exitCode=1;
 });
-module.exports={tournamentBindings,tournamentFromSurface,tournamentWitnessSql,tournamentEmptySql,notificationBindings,notificationFromSurface,notificationWitnessSql,developerMasterWitnessSql,masterBindings,masterFromSurface,inspectDeveloperMaster,developerPinWitnessSql,pinBindings,pinFromSurface,inspectDeveloperPin,developerZeroAdminProofSql,developerRecoveryMode,developerCandidateSql,developerEnrollmentSql,developerWitnessSql,developerBindings,developerFromSurface,inspectDeveloper,longBindings,longFromSurface,longBusinessSnapshotSql,longBusinessSnapshotDigest,inspectLong,attendanceAutoWitnessSql,receiptBindings,receiptFromSurface,inspectReceipt,guestWitnessClauses,guestBindings,guestFromSurface,inspectGuest,matchWitnessClauses,ledgerWitnessClauses,collectionWitnessClauses,participationWitnessClauses,memberBindings,memberFromSurface,inspectMembers,classifyArchivedPublication,verifyScheduleArchiveRows,registerCron,scheduleBindings,completeFromSurface,CRON,LEGACY_CRON,liffBindings,liffIdFromSurface,inspectLiff,readConfig,manual,expectedSchema,schemaText,metadata,provisionTest,inspectSchedule,setupWitnessSql,classifySetupWitness,parseSetupApproval,setupBindings,assertBindings,proveDb,proveWorker,upload,health,inspectPublicAuth,updateMetadata,NAME,DBNAME};
+module.exports={smashReadBindings,smashReadFromSurface,smashReadWitnessSql,tournamentBindings,tournamentFromSurface,tournamentWitnessSql,tournamentEmptySql,notificationBindings,notificationFromSurface,notificationWitnessSql,developerMasterWitnessSql,masterBindings,masterFromSurface,inspectDeveloperMaster,developerPinWitnessSql,pinBindings,pinFromSurface,inspectDeveloperPin,developerZeroAdminProofSql,developerRecoveryMode,developerCandidateSql,developerEnrollmentSql,developerWitnessSql,developerBindings,developerFromSurface,inspectDeveloper,longBindings,longFromSurface,longBusinessSnapshotSql,longBusinessSnapshotDigest,inspectLong,attendanceAutoWitnessSql,receiptBindings,receiptFromSurface,inspectReceipt,guestWitnessClauses,guestBindings,guestFromSurface,inspectGuest,matchWitnessClauses,ledgerWitnessClauses,collectionWitnessClauses,participationWitnessClauses,memberBindings,memberFromSurface,inspectMembers,classifyArchivedPublication,verifyScheduleArchiveRows,registerCron,scheduleBindings,completeFromSurface,CRON,LEGACY_CRON,liffBindings,liffIdFromSurface,inspectLiff,readConfig,manual,expectedSchema,schemaText,metadata,provisionTest,inspectSchedule,setupWitnessSql,classifySetupWitness,parseSetupApproval,setupBindings,assertBindings,proveDb,proveWorker,upload,health,inspectPublicAuth,updateMetadata,NAME,DBNAME};
