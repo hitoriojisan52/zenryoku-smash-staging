@@ -43,6 +43,7 @@ module.exports=async function(){
  rollback=true;await assert.rejects(changeMySmashAdmin(ctx({operationId:randomUUID(),expectedVersion:ver,action:'grant',memberId:'M-A',amount:9,reason:'rollback'})),/result_unknown/);rollback=false;
  assert.equal((await read()).members.find(x=>x.memberId==='M-A').balance,8);
  // Developer editing must preserve owner choice, eligibility and tickets.
+ await change('publication',{scope:'all',memberIds:[]});
  await assert.rejects(changeMySmashAdmin(ctx({operationId:randomUUID(),expectedVersion:ver,action:'editProfile',memberId:'M-B',profileVersion:1,name:'架空修正',sampleId:'S02',imageAction:'keep'})),/forbidden/);
  await saveMySmashProfile(ctx({operationId:randomUUID(),expectedVersion:0,consent:'accepted',ownerEnabled:false,displayName:'架空本人',sampleId:'S01'},other));
  const edit={memberId:'M-B',profileVersion:1,name:'架空修正',sampleId:'S02',imageAction:'upload',jpegBase64:require('./check-my-smash-image.cjs').sample};await change('editProfile',edit);
