@@ -1,8 +1,8 @@
 # 現在の開発作業（既存標準アプリのD1移行）
-更新：2026/11/26。基準 main 50fba9b4（#637 大会当番担当実績管理）。
+更新：2026/11/26。基準 main 9d7020e3（#640 大会当番実績名称・UI反映）。
 
 ## 最優先：現在の再開点（過去節の未配備記述より優先）
-- マイ☆スマッシュ [確定仕様](MY_SMASH_SPEC.md) v5.0 ユーザー了承済み。#637 PR CI5/5、main 50fba9b4、Worker [45783588163](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45783588163) はオフライン成功・remote job139784973489実行中、Pages45783587445成功。実配備・実機未確認。独立大会当番管理・原資格に基づく訂正・負残高・監査・権限、program inactive。#638 Draftで本人の開催終了/集金済/会計確定の参加・時間・会場・月別・当番/シャトル/招致/大会集計と30件履歴候補を実装、実API/UI未接続。次は完了試合・ペア集計、公開範囲/本人資格/報酬/ガチャ/LIFF。旧47 GAS_ONLY/旧Sheets/本番保護。退会旧IDの自動統合なし。
+- マイ☆スマッシュ [確定仕様](MY_SMASH_SPEC.md) v5.0 承認。大会当番実績 #637/#639/#640 実配備成功、[ユーザー再確認9/9全て問題なし](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7187601716)、登録修正削除も実機済み。ガチャinactive、実チケット結合のみ後続。#638 Draft に本人活動集計（旧head CI5/5）＋完了試合/ペア集計候補を追加、最新main取り込み。試合は有効日程・本人の参加記録・active revisionの検証済み完了roundのみ、削除済み試合は除外、退会者/ビジター匿名集計、ページ分割。未接続・CI未確認。次は公開範囲/本人認証API・独立画面、集計性能/長期集約、本人カード/報酬/抽選等。旧47 GAS_ONLY/旧Sheets/本番保護。
 - #636 main 2c11bb59、Worker45762060933/Pages45762059563成功。#635の5項目＋参加連絡直接起動実機6/6問題なし（[確認](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7184063141)）。残件は11/28以降集金/現金、別LINEテスター、長期実時間境界、実配信/Cron/グループ承認、全体デザイン統一・性能・総合・本番。
 - #635 main 5467528c：PR CI5/5、Worker45759497351 job139705999728・Pages45759496739成功。ACCESS_READY/NOTIFICATION_SETTINGS_READY/LINE_QUOTA_READY/10経路transport/既存会員・初期残高保全確認。実機再確認待ち。[証跡](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7183524089)。多数配信の履歴が全件初回時刻になる不具合を修正候補化（個別処理時刻・旧記録互換・回帰）。実送信・新Cron・グループ登録なし。Cloudflare FreeのCron CPU 10ms実測は未確認。
 - #634 main f8e05cac：Worker45747533131 job139667246144・Pages45747531765成功。ユーザー実機報告：LINE通知履歴の横幅・更新ボタン配置要調整、権限・通知設定直接起動は処理エラー。原因はaccess.htmlが生成live.jsのD1判定とtransportの経路許可から漏れていたこと。両方修正、タイトルの旧名称上書きも修正。通知履歴は既存全ビジターと同じ幅・同一行右更新。CI・反映・対象実機再確認を継続。他の確認項目は未報告として扱う。送信/Cron/本番変更なし。
