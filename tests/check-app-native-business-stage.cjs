@@ -542,8 +542,8 @@ const d=require('../scripts/app-native-business-stage.cjs');
  const noticeSurface={...masterSurface,settings:{bindings:masterSettings.bindings.concat(d.notificationBindings())}};
  assert.equal(d.notificationFromSurface(noticeSurface),true);
  // Fictional dedicated-stage identity; all existing bindings, including Cron, must be supplied.
- const noticeConfig={...pinConfig,channel:'2012771887',messaging:{...pinConfig.messaging,channel:'2012782629'}};
- assert.throws(()=>d.assertBindings(noticeConfig,{...noticeSurface,cron:undefined},approval,wanted.liffId,true,true,true,pinUrl,true,true,true,true),/SCHEDULE_SURFACE_INVALID/);
+ assert.throws(()=>d.assertBindings(pinConfig,{...noticeSurface,cron:undefined},approval,wanted.liffId,true,true,true,pinUrl,true,true,true,true),/SCHEDULE_SURFACE_INVALID/);
+ assert.throws(()=>d.assertBindings(pinConfig,noticeSurface,approval,wanted.liffId,true,true,true,pinUrl,true,true,true,true),/NOTIFICATION_BINDINGS_SCOPE/);
  assert.throws(()=>d.notificationFromSurface({...noticeSurface,cron:[]}),/SCHEDULE_SURFACE_PARTIAL_OR_UNKNOWN/);assert.throws(()=>d.assertBindings(pinConfig,masterSurface,approval,wanted.liffId,true,true,true,pinUrl,true,true,true,false),/BINDINGS_MISMATCH/);d.assertBindings(pinConfig,pinSurface,approval,wanted.liffId,true,true,true,pinUrl,true,true,true);assert.throws(()=>d.assertBindings(pinConfig,pinSurface,approval,wanted.liffId,true,true,true,pinUrl,true,true,false),/BINDINGS_MISMATCH/);
  await d.upload(c,'export default {}',async(u,o)=>{const m=JSON.parse(await o.body.get('metadata').text());assert.deepEqual(m.keep_bindings,['d1','plain_text','secret_text']);assert.deepEqual(m.bindings,d.guestBindings());return Response.json({success:true,result:{}});},{preserve:true,enableGuest:true});
  await d.upload(c,'export default {}',async(u,o)=>{const m=JSON.parse(await o.body.get('metadata').text());assert.deepEqual(m.keep_bindings,['d1','plain_text','secret_text']);assert.deepEqual(m.bindings,d.memberBindings());return Response.json({success:true,result:{}});},{preserve:true,enableMembers:true});
