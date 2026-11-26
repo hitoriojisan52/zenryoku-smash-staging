@@ -1,8 +1,8 @@
 # 現在の開発作業（既存標準アプリのD1移行）
-更新：2026/11/26。基準 main 9d7020e3（#640 大会当番実績名称・UI配備）。
+更新：2026/11/26。基準 main 3e6ed250（#641 大会当番実績復旧・確認ポップアップ）。
 
 ## 最優先：現在の再開点（過去節の未配備記述より優先）
-- 大会当番実績 #639/#640 実配備成功（Worker45787313915/Pages45787313569）。ユーザー再確認9/9表示OK、追加指示：確認ポップアップ統一、登録結果不明・再送不能。fix/tournament-recovery-popup-20261126：同日同名のDB一意制約を結果不明扱いする欠陥を修正、実際の原因は未確定。未完了操作の取消記録で遅延コミット防止、既存確定結果を優先、通常業務データ変更なし。#638 Draft CI5/5、未配備。次は修正CI/反映/実機復旧確認、完了試合・個人活動・ガチャ。旧47 GAS_ONLY/旧Sheets/本番保護。[確定仕様](MY_SMASH_SPEC.md)。
+- 大会当番実績 #639/#640 UI9/9 OK、#641 Worker45790686805/Pages45790685993成功。ユーザー追加実機：結果不明解消、確認ポップアップ、架空登録・削除OK。キャンセル入力消去許容。開催日欄の共通曜日ルール欠落を修正（fix/tournament-date-weekday-20261126、共通payout-date-field/SMDate再利用、ISO値不変）。残る実機は曜日表示のみ。#638 Draft CI5/5、未配備。次は完了試合・個人活動・ガチャ。旧47 GAS_ONLY/旧Sheets/本番保護。[確定仕様](MY_SMASH_SPEC.md)。
 - #636 main 2c11bb59、Worker45762060933/Pages45762059563成功。#635の5項目＋参加連絡直接起動実機6/6問題なし（[確認](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7184063141)）。残件は11/28以降集金/現金、別LINEテスター、長期実時間境界、実配信/Cron/グループ承認、全体デザイン統一・性能・総合・本番。
 - #635 main 5467528c：PR CI5/5、Worker45759497351 job139705999728・Pages45759496739成功。ACCESS_READY/NOTIFICATION_SETTINGS_READY/LINE_QUOTA_READY/10経路transport/既存会員・初期残高保全確認。実機再確認待ち。[証跡](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7183524089)。多数配信の履歴が全件初回時刻になる不具合を修正候補化（個別処理時刻・旧記録互換・回帰）。実送信・新Cron・グループ登録なし。Cloudflare FreeのCron CPU 10ms実測は未確認。
 - #634 main f8e05cac：Worker45747533131 job139667246144・Pages45747531765成功。ユーザー実機報告：LINE通知履歴の横幅・更新ボタン配置要調整、権限・通知設定直接起動は処理エラー。原因はaccess.htmlが生成live.jsのD1判定とtransportの経路許可から漏れていたこと。両方修正、タイトルの旧名称上書きも修正。通知履歴は既存全ビジターと同じ幅・同一行右更新。CI・反映・対象実機再確認を継続。他の確認項目は未報告として扱う。送信/Cron/本番変更なし。

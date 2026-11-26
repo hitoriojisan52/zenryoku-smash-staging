@@ -45,7 +45,7 @@ assert.match(assets['live.html'],/id="d1TournamentOpen"[^>]*>🏆 大会当番�
 const tour=assets['live.html'].split('<dialog id="d1TournamentDialog"')[1].split('</dialog>')[0];
 assert.match(tour,/🏆 大会当番実績/);assert.match(assets['live.html'],/<dialog id="d1TournamentConfirm" data-popup-kind="confirm" aria-labelledby="d1TournamentConfirmTitle">/);assert.doesNotMatch(tour,/id="d1TournamentConfirm"/);
 assert.match(tour,/id="d1TournamentStatus"[\s\S]*id="d1TournamentYear"[\s\S]*id="d1TournamentRefresh"[\s\S]*id="d1TournamentList"[\s\S]*<details id="d1TournamentFormSection"/);
-assert.match(tour,/placeholder="例：○季バドミントン大会、○季団体戦"/);assert.match(tour,/備考（任意）/);assert.doesNotMatch(tour,/id="d1TournamentMemo"[^>]*required/);
+assert.match(tour,/placeholder="例：○季バドミントン大会、○季団体戦"/);assert.match(tour,/備考（任意）/);assert.match(tour,/<span class="payout-date-field"><input id="d1TournamentDate"[^>]*type="date" lang="ja" required><small id="d1TournamentWeekday" class="weekday-hint" aria-live="polite"><\/small><\/span>/);assert.match(assets['stage-ui.css'],/\.payout-date-field \.weekday-hint\{\s*position:absolute/);assert.doesNotMatch(tour,/id="d1TournamentMemo"[^>]*required/);
 assert.doesNotMatch(assets['d1-tournament-ui.js'],/チケット|✅|⚠️|❌/);
 assert.match(assets['stage-ui.css'],/#d1TournamentDialog \.stage-date-refresh-row\{display:flex;align-items:center;flex-wrap:nowrap!important/);
 const fmt={window:{}};vm.runInNewContext(assets['date-format.js'],fmt);assert.equal(fmt.window.SMDate.practiceLabel({date:'2026-12-05',startTime:'9:00',endTime:'13:00',place:'曽谷公民館'}),'2026/12/05(土)09:00～13:00@曽谷公民館');
