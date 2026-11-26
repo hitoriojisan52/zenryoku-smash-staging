@@ -61,7 +61,7 @@ module.exports=async function(){
  sql.exec("UPDATE app_smash_draw_control SET state='running',reason='none'");
  sql.prepare("INSERT INTO app_smash_inventory VALUES('M-A','N-0',6) ON CONFLICT(member_id,card_id) DO UPDATE SET quantity=6").run();
  const exchange={operationId:randomUUID(),cards:[{cardId:'N-0',quantity:5}]};
- assert.equal((await exchangeMySmash(ctx(exchange))).balance,5);assert.equal(count(),5);
+ const exchangeResult=await exchangeMySmash(ctx(exchange));assert.equal(exchangeResult.balance,5);assert.deepEqual(exchangeResult.exchangedCards,exchange.cards);assert.equal(count(),5);
  assert.equal(sql.prepare("SELECT quantity FROM app_smash_inventory WHERE member_id='M-A' AND card_id='N-0'").get().quantity,1);
  assert.equal((await exchangeMySmash(ctx(exchange))).balance,5);assert.equal(count(),5);
  await assert.rejects(exchangeMySmash(ctx({...exchange,operationId:randomUUID()})),/invalid_input/);

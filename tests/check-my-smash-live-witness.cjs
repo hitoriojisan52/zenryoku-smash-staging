@@ -3,7 +3,9 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 module.exports=async function(){
  const {smashLiveWitnessSql,smashCatalogExpected}=require('../scripts/app-native-business-stage.cjs');
  const {changeMySmashAdmin}=await import('../d1-staging/app-native/my-smash-admin.mjs');
- const {saveMySmashProfile,drawMySmash,cancelMySmashOperation}=await import('../d1-staging/app-native/my-smash-store.mjs');
+ const {saveMySmashProfile,drawMySmash,exchangeMySmash,cancelMySmashOperation}=await import('../d1-staging/app-native/my-smash-store.mjs');
+ const {readMySmashImage}=await import('../d1-staging/app-native/my-smash-image-read.mjs');
+ const {changeMySmashMark}=await import('../d1-staging/app-native/my-smash-marks.mjs');
  const sql=new DatabaseSync(':memory:');sql.exec('PRAGMA foreign_keys=ON');
  try{
  for(const p of ['d1-staging/migrations/0002_business_skeleton.sql','d1-staging/phase38/app-native-candidate.sql','d1-staging/app-native/schedule-confirm-guards-candidate.sql','d1-staging/app-native/my-smash-candidate.sql','d1-staging/app-native/developer-candidate.sql','d1-staging/app-native/my-smash-publication-candidate.sql','d1-staging/app-native/my-smash-store-candidate.sql','d1-staging/app-native/my-smash-image-candidate.sql','d1-staging/app-native/my-smash-marks-candidate.sql','d1-staging/app-native/my-smash-catalog-candidate.sql'])sql.exec(fs.readFileSync(path.resolve(__dirname,'..',p),'utf8'));
@@ -17,6 +19,22 @@ module.exports=async function(){
  await saveMySmashProfile(ctx({operationId:randomUUID(),expectedVersion:0,consent:'accepted',ownerEnabled:true,displayName:'架空',sampleId:'S01',imageAction:'upload',jpegBase64:require('./check-my-smash-image.cjs').sample}));assert.equal(bad(),0);
  await change('resume');await change('grant',{memberId:'M-A',amount:3,reason:'架空テスト'});
  const won=await drawMySmash(ctx({operationId:randomUUID()}));assert.ok(won.cardId);assert.equal(bad(),0);
+ // Deterministic fictional draw only; deployed RNG is unchanged.
+ await change('grant',{memberId:'M-A',amount:12,reason:'架空交換検証'});
+ const rng=globalThis.crypto.getRandomValues;let call=0;
+ try{
+  globalThis.crypto.getRandomValues=arr=>{arr[0]=call++%2===0?0:Math.floor((call-1)/12);return arr;};
+  for(let i=0;i<12;i++)await drawMySmash(ctx({operationId:randomUUID()}));
+ }finally{globalThis.crypto.getRandomValues=rng;}
+ const inventory=sql.prepare("SELECT card_id,quantity FROM app_smash_inventory WHERE member_id='M-A' AND quantity>=6 ORDER BY card_id").all();assert.ok(inventory.length>=2);
+ const cards=[{cardId:inventory[0].card_id,quantity:5}],exchange={operationId:randomUUID(),cards};
+ const exchanged=await exchangeMySmash(ctx(exchange));assert.deepEqual(exchanged.exchangedCards,cards);assert.deepEqual(await exchangeMySmash(ctx(exchange)),exchanged);assert.equal(bad(),0);
+ const markCtx={...ctx({cardId:cards[0].cardId,expectedVersion:0,action:'acknowledge'}),mySmashMarksEnabled:true};assert.equal((await changeMySmashMark(markCtx)).isNew,false);assert.equal(bad(),0);
+ sql.exec('SAVEPOINT wrong_card');sql.prepare('UPDATE app_smash_inventory SET quantity=quantity+1 WHERE member_id=? AND card_id=?').run('M-A',inventory[0].card_id);sql.prepare('UPDATE app_smash_inventory SET quantity=quantity-1 WHERE member_id=? AND card_id=?').run('M-A',inventory[1].card_id);assert.ok(bad()>0);sql.exec('ROLLBACK TO wrong_card; RELEASE wrong_card');assert.equal(bad(),0);
+ sql.exec('SAVEPOINT missing_exchange_detail');sql.exec('DROP TRIGGER tr_smash_operations_update');sql.prepare("UPDATE app_smash_operations SET response_json=json_remove(response_json,'$.exchangedCards') WHERE operation_id=?").run(exchange.operationId);assert.ok(bad()>0);sql.exec('ROLLBACK TO missing_exchange_detail; RELEASE missing_exchange_detail');assert.equal(bad(),0);
+ // Existing authenticated read rejects a syntactically valid but incorrect digest.
+ assert.ok((await readMySmashImage(ctx({own:true}))).image);
+ sql.exec('SAVEPOINT wrong_digest');sql.exec("UPDATE app_smash_profile_images SET sha256=printf('%064d',0)");await assert.rejects(readMySmashImage(ctx({own:true})),/unavailable/);sql.exec('ROLLBACK TO wrong_digest; RELEASE wrong_digest');assert.ok((await readMySmashImage(ctx({own:true}))).image);
  await cancelMySmashOperation(ctx({operationId:randomUUID(),kind:'draw'}));assert.equal(bad(),0);
  // The witness must reject corruption, not merely accept a nonempty schema.
  // Deliberately remove the immutable trigger only inside a rolled-back SQLite savepoint.
@@ -29,6 +47,6 @@ module.exports=async function(){
  sql.exec('SAVEPOINT bad_image');sql.exec("UPDATE app_smash_profile_images SET sha256=printf('%064d',1)||'x' WHERE 0");sql.exec("UPDATE app_smash_profile_images SET sha256=replace(sha256,substr(sha256,1,1),'x')");assert.ok(bad()>0);sql.exec('ROLLBACK TO bad_image; RELEASE bad_image');
  sql.exec('SAVEPOINT bad_journal');sql.exec("INSERT INTO app_smash_ticket_journal VALUES('ORPHAN','M-A','draw','N-01',-1,'2026-11-26T10:00:00Z')");assert.ok(bad()>0);sql.exec('ROLLBACK TO bad_journal; RELEASE bad_journal');
  await change('retire',{confirm:'retire'});assert.equal(bad(),0);
- console.log('My Smash live integrity: pristine -> real candidate admin/profile/draw/retire, corrupted inventory/image/orphan journal rejected (SQLite only)');
+ console.log('My Smash live integrity: real candidate admin/profile/draw/exchange/mark/retire, exact card quantity, image read digest, corrupted receipts and journal rejected (SQLite only)');
  }finally{sql.close();}
 };
