@@ -1,9 +1,9 @@
-/* B: preloaded silent CG cuts. Common clip before TAP is rarity-independent. */
+/* B: pre-rendered continuous 30fps 3D motion. Common pose independent of rarity; hints are CSS only. */
 (function(w){
  'use strict';
- const version='0c15eb22cd0caa227a5f90d3b08951ed9eb26eac';
- const frames={COMMON:[42,43],N:[37,59],R:[38,61],SR:[35,58],UR:[48,73],LR:[64,92]};
- const keys=Object.keys(frames),plans=Object.freeze(Object.fromEntries(keys.map(r=>[r,Object.freeze({impact:frames[r][0]/24,duration:frames[r][1]/24})])));
+ const version='ea0ae220901da8829e15b36a14ba76a0bc060cbd';
+ const frames={COMMON:[54,55],N:[49,67],R:[49,67],SR:[40,61],UR:[56,78],LR:[69,96]};
+ const keys=Object.keys(frames),plans=Object.freeze(Object.fromEntries(keys.map(r=>[r,Object.freeze({impact:frames[r][0]/30,duration:frames[r][1]/30})])));
  function create(doc,notify=()=>{},enabled=true){
   const videos=Object.fromEntries(keys.map(r=>[r,doc.getElementById('smashMovie'+r)]));
   if(keys.some(r=>!videos[r]||typeof videos[r].play!=='function')||typeof w.requestAnimationFrame!=='function')return null;
