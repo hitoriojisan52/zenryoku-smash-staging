@@ -60,12 +60,12 @@ export async function lookupMySmashAdmin({db,session:s,body:b,auditHmacKey,now=n
  const result=project(rows,s.memberBinding);if(cancel&&!result)fail('result_unknown');return result?{found:true,result}:{found:false};
 }
 export async function changeMySmashAdmin({db,session:s,body:b,auditHmacKey,now=new Date(),mySmashImageEnabled=false,mySmashValidationOnly=false}){
- if(mySmashValidationOnly&&['publication','retire'].includes(action))fail('forbidden');
  const extra={publication:['scope','memberIds'],start:[],retire:['confirm'],pause:[],resume:[],grant:['memberId','amount','reason'],formal:['memberId','enabled'],stop:['memberId','enabled','profileVersion'],editProfile:['memberId','profileVersion','name','sampleId','imageAction',...(b?.imageAction==='upload'?['jpegBase64']:[])],lr:['name','artKey']};
  if(!b||!Object.hasOwn(extra,b.action))fail('invalid_input');
  exact(b,['operationId','expectedVersion','action',...extra[b.action]]);
  if(!uuid(b.operationId)||!Number.isSafeInteger(b.expectedVersion)||b.expectedVersion<1||b.expectedVersion>=Number.MAX_SAFE_INTEGER)fail('invalid_input');
  const action=b.action,op=b.operationId.toLowerCase(),actor=s?.memberBinding,at=now.toISOString();
+ if(mySmashValidationOnly&&['publication','retire'].includes(action))fail('forbidden');
  let canonical={...b,operationId:op},picture=null,imageHash=null;
  if(action==='publication'){
   if(!['developer','limited','all'].includes(b.scope)||!Array.isArray(b.memberIds)||b.memberIds.length>100||b.memberIds.some(x=>!idOk(x))||new Set(b.memberIds).size!==b.memberIds.length||(b.scope==='limited')!==!!b.memberIds.length)fail('invalid_input');canonical.memberIds=[...b.memberIds].sort();
