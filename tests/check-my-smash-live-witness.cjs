@@ -5,6 +5,7 @@ module.exports=async function(){
  const {changeMySmashAdmin}=await import('../d1-staging/app-native/my-smash-admin.mjs');
  const {saveMySmashProfile,drawMySmash,exchangeMySmash,cancelMySmashOperation}=await import('../d1-staging/app-native/my-smash-store.mjs');
  const {readMySmashImage}=await import('../d1-staging/app-native/my-smash-image-read.mjs');
+ const {readMySmashWallet}=await import('../d1-staging/app-native/my-smash-wallet.mjs');
  const {changeMySmashMark}=await import('../d1-staging/app-native/my-smash-marks.mjs');
  const sql=new DatabaseSync(':memory:');sql.exec('PRAGMA foreign_keys=ON');
  try{
@@ -17,7 +18,16 @@ module.exports=async function(){
  let ver=1;const change=async(action,extra={})=>{await changeMySmashAdmin(ctx({operationId:randomUUID(),expectedVersion:ver++,action,...extra}));assert.equal(bad(),0);};
  await change('formal',{memberId:'M-A',enabled:true});await change('start');
  await saveMySmashProfile(ctx({operationId:randomUUID(),expectedVersion:0,consent:'accepted',ownerEnabled:true,displayName:'架空',sampleId:'S01',imageAction:'upload',jpegBase64:require('./check-my-smash-image.cjs').sample}));assert.equal(bad(),0);
- await change('resume');await change('grant',{memberId:'M-A',amount:3,reason:'架空テスト'});
+ await change('resume');await change('grant',{memberId:'M-A',amount:3,reason:'架空テスト <b>理由</b>'});
+ const ownHistory=(await readMySmashWallet(ctx({offset:0}))).history;
+ assert.deepEqual(ownHistory[0],{kind:'manual',delta:3,at:'2026-11-26T10:00:00.000Z',reason:'架空テスト <b>理由</b>'});
+ assert.equal(ownHistory[1].kind,'first_card');assert.equal(Object.hasOwn(ownHistory[1],'reason'),false);
+ // A different member's valid grant receipt must not become the reason for this journal row.
+ sql.exec('SAVEPOINT wrong_grant_target');sql.exec('DROP TRIGGER tr_smash_admin_operations_update');
+ sql.exec("UPDATE app_smash_admin_operations SET after_json=json_set(after_json,'$.detail.memberId','M-OTHER') WHERE kind='grant'");
+ await assert.rejects(readMySmashWallet(ctx({offset:0})),/unavailable/);
+ sql.exec('ROLLBACK TO wrong_grant_target; RELEASE wrong_grant_target');
+ assert.equal((await readMySmashWallet(ctx({offset:0}))).history[0].reason,'架空テスト <b>理由</b>');
  const won=await drawMySmash(ctx({operationId:randomUUID()}));assert.ok(won.cardId);assert.equal(bad(),0);
  // Deterministic fictional draw only; deployed RNG is unchanged.
  await change('grant',{memberId:'M-A',amount:12,reason:'架空交換検証'});
@@ -26,6 +36,7 @@ module.exports=async function(){
   globalThis.crypto.getRandomValues=arr=>{arr[0]=call++%2===0?0:Math.floor((call-1)/12);return arr;};
   for(let i=0;i<12;i++)await drawMySmash(ctx({operationId:randomUUID()}));
  }finally{globalThis.crypto.getRandomValues=rng;}
+ const pagedHistory=(await readMySmashWallet(ctx({offset:13}))).history;assert.ok(pagedHistory.some(x=>x.kind==='manual'&&x.reason==='架空テスト <b>理由</b>'));assert.ok(pagedHistory.every(x=>!Object.hasOwn(x,'memberId')&&!Object.hasOwn(x,'operationId')&&!Object.hasOwn(x,'actor')));
  const inventory=sql.prepare("SELECT card_id,quantity FROM app_smash_inventory WHERE member_id='M-A' AND quantity>=6 ORDER BY card_id").all();assert.ok(inventory.length>=2);
  const cards=[{cardId:inventory[0].card_id,quantity:5}],exchange={operationId:randomUUID(),cards};
  const exchanged=await exchangeMySmash(ctx(exchange));assert.deepEqual(exchanged.exchangedCards,cards);assert.deepEqual(await exchangeMySmash(ctx(exchange)),exchanged);assert.equal(bad(),0);
