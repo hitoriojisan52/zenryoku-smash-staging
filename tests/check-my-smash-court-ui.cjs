@@ -9,6 +9,24 @@ module.exports=async function(assets){
  for(const r of rarities){const total=api.cinematicDuration(r);let prev=-1;for(let i=0;i<=100;i++){const at=api.logicalTime(r,total*i/100,total);assert.ok(at>=prev-1e-7);prev=at;const scene=api.sample(r,'shot',at),cam=api.camera(r,'shot',at,scene);assert.ok([...cam.eye,...cam.focus,cam.zoom].every(Number.isFinite));}assert.ok(Math.abs(prev-api.duration(r))<1e-6);}
  assert.ok(api.cinematicDuration('LR')>api.cinematicDuration('UR'));
  for(const r of rarities){const s=api.shots[r];for(const ms of [0,s.wind*.5,s.wind,s.wind+120,s.wind+500]){const model=api.sample(r,'shot',ms).player,j=model.joints,dist=(a,b)=>Math.hypot(...a.map((v,i)=>v-b[i]));assert.ok(Math.abs(dist(j.rs,j.elbow)-.34)<.002);assert.ok(Math.abs(dist(j.elbow,j.hand)-.32)<.002);assert.ok(Math.abs(dist(j.hand,model.racket)-.66)<.012);}}
+ // The new skeletal surfaces use these actual joint positions, not independent
+ // decorative primitive transforms. Verify planted feet, fixed leg lengths,
+ // common pre-tap pose and no contact-frame teleport across all five shots.
+ const distance=(a,b)=>Math.hypot(...a.map((v,i)=>v-b[i]));
+ for(const r of rarities){
+  const s=api.shots[r];
+  assert.deepEqual(api.sample(r,'waiting',0).player,before.player);
+  for(let t=0;t<=s.wind+s.flight;t+=8){
+   const m=api.sample(r,'shot',t).player,j=m.joints;
+   for(const [a,b,len] of [['lh','lk',.445],['lk','lf',.425],['rh','rk',.445],['rk','rf',.425]])assert.ok(Math.abs(distance(j[a],j[b])-len)<.002,'leg length '+r+' '+t);
+   if(!s.jump)for(const foot of [j.lf,j.rf])assert.ok(Math.abs(foot[1]-.075)<.045,'planted foot '+r+' '+t);
+  }
+  const impact=api.sample(r,'shot',s.wind),near=api.sample(r,'shot',s.wind-1),after=api.sample(r,'shot',s.wind+1);
+  assert.ok(distance(near.player.racket,impact.player.racket)<.06,'racket approach '+r);
+  assert.ok(distance(after.player.racket,impact.player.racket)<.06,'racket follow through '+r);
+  const land=api.sample(r,'shot',s.wind+s.flight);
+  for(const foot of [land.player.joints.lf,land.player.joints.rf])assert.ok(foot[1]<.14,'settled by shuttle landing '+r);
+ }
  assert.ok(api.shots.LR.jump>api.shots.UR.jump&&api.shots.UR.jump>api.shots.SR.jump);assert.ok(api.shots.N.flight>api.shots.SR.flight&&api.shots.R.land[0]<api.shots.N.land[0]);
  const gradient={addColorStop(){}};const ctx=new Proxy({createLinearGradient:()=>gradient,createRadialGradient:()=>gradient},{get:(o,k)=>o[k]??(()=>{})});const canvas={getContext:()=>ctx};const court=api.create(canvas);assert.ok(court);assert.ok(court.still('N','waiting',0));
  let completed=0;court.run('LR','shot',api.duration('LR'),ok=>{assert.equal(ok,true);completed++;});const frame=t=>{const [id,f]=callbacks.entries().next().value;callbacks.delete(id);f(t);};frame(0);frame(500);frame(4000);assert.equal(completed,1);assert.equal(callbacks.size,0);
