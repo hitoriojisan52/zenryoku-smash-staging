@@ -4,18 +4,18 @@
  'use strict';
  const V=(x,y,z)=>[x,y,z],add=(a,b)=>a.map((x,i)=>x+b[i]),sub=(a,b)=>a.map((x,i)=>x-b[i]),mul=(a,n)=>a.map(x=>x*n),dot=(a,b)=>a.reduce((s,x,i)=>s+x*b[i],0),cross=(a,b)=>V(a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]),norm=a=>mul(a,1/(Math.hypot(...a)||1)),mix=(a,b,t)=>add(a,mul(sub(b,a),t)),clamp=t=>Math.max(0,Math.min(1,t)),ease=t=>{t=clamp(t);return t*t*(3-2*t);};
  const shots=Object.freeze({
- N:Object.freeze({name:'ドロップ',color:'#e6f3ff',jump:0,wind:290,flight:1050,land:V(.7,.08,-1.05),curve:.25,cut:0}),
- R:Object.freeze({name:'カットドロップ',color:'#56c4ff',jump:0,wind:330,flight:1050,land:V(-2.5,.08,-1.4),curve:.45,cut:1}),
- SR:Object.freeze({name:'スマッシュ',color:'#c99aff',jump:0,wind:250,flight:430,land:V(1.65,.08,-4.1),curve:.04,cut:0}),
- UR:Object.freeze({name:'ジャンプスマッシュ',color:'#ffce5b',jump:.63,wind:480,flight:390,land:V(-1.45,.08,-4.65),curve:.02,cut:0}),
- LR:Object.freeze({name:'スーパージャンプスマッシュ',color:'#fff0b5',jump:1.08,wind:670,flight:340,land:V(.25,.08,-5.6),curve:0,cut:0})});
+ N:Object.freeze({name:'ドロップ',color:'#e6f3ff',jump:0,wind:290,flight:1050,land:V(.7,.08,-1.05),descent:3.8,follow:.48,cut:0}),
+ R:Object.freeze({name:'カットドロップ',color:'#56c4ff',jump:0,wind:330,flight:1050,land:V(-2.5,.08,-1.4),descent:2.9,follow:.68,cut:1}),
+ SR:Object.freeze({name:'スマッシュ',color:'#c99aff',jump:0,wind:250,flight:430,land:V(1.65,.08,-4.1),descent:1.25,follow:1,cut:0}),
+ UR:Object.freeze({name:'ジャンプスマッシュ',color:'#ffce5b',jump:.63,wind:480,flight:390,land:V(-1.45,.08,-4.65),descent:1.05,follow:1,cut:0}),
+ LR:Object.freeze({name:'スーパージャンプスマッシュ',color:'#fff0b5',jump:1.08,wind:670,flight:340,land:V(.25,.08,-5.6),descent:1,follow:1,cut:0})});
  const LOB=1800,RECOVERY=850;
  const origin=V(0,0,3.6),opponent=V(-.8,0,-4.5);
  function lob(t){t=clamp(t);return V(-.42+1.12*t,2.12+1.55*t+3.7*Math.sin(Math.PI*t),-4.05+7.5*t);}
  const waiting=lob(1);
  // The contact point is derived from the raised racket, not an arbitrary sprite.
  function contact(s){return V(.70,2.61+s.jump,3.45);}
- function ballAt(s,ms){const t=clamp(ms/s.flight),p=mix(contact(s),s.land,t);p[1]+=s.curve*Math.sin(Math.PI*t);if(s.cut)p[0]+=.55*Math.sin(Math.PI*t);return p;}
+ function ballAt(s,ms){const t=clamp(ms/s.flight),p=mix(contact(s),s.land,t);p[1]=contact(s)[1]+(s.land[1]-contact(s)[1])*Math.pow(t,s.descent);if(s.cut)p[0]+=.55*Math.sin(Math.PI*t);return p;}
  function duration(r){const s=shots[r];return s?s.wind+Math.max(s.flight,RECOVERY)+420:0;}
  function pose(root,{swing=0,ready=0,jump=0,cut=0,op=false}={}){
   const p=(x,y,z)=>add(root,V(x,y+jump,z)),r=ease(ready),f=ease(swing),twist=.17*f,sign=op?-1:1;
@@ -24,8 +24,8 @@
   const elbow=p(.38+.14*r-.16*f,1.20+.50*r+.01*f,(.16+.14*r-.56*f)*sign);
   const hand=p(.44+.13*r-.48*f,1.01+.94*r-.55*f,(.02+.17*r-.50*f)*sign);
   const lEl=p(-.43,1.15+.22*r-.16*f,-.15*sign),lHand=p(-.55,1.02+.48*r-.22*f,-.32*sign);
-  const bend=jump>0?.16:0,lh=p(-.15,.89,0),rh=p(.15,.89,0),lk=p(-.24,.48-bend,.10*sign),rk=p(.25,.50-bend,-.11*sign);
-  const lf=p(-.32,.07,.23*sign),rf=p(.33,.07,-.13*sign);
+  const bend=Math.min(.22,jump*.25),lh=p(-.15,.89,0),rh=p(.15,.89,0),lk=p(-.24,.48+bend,.10*sign),rk=p(.25,.50+bend,-.11*sign);
+  const lf=p(-.32,.07+bend*.6,(.23+bend)*sign),rf=p(.33,.07+bend*.4,(-.13+bend)*sign);
   const joints={hip,chest,neck,head,rs,ls,elbow,hand,lEl,lHand,lh,rh,lk,rk,lf,rf};
   const dir=norm(V(.23-.60*f-.23*cut*f,.83-1.35*f,(-.29-.48*f)*sign)),racket=add(hand,mul(dir,.66));
   return {joints,dir,racket,root,twist};
@@ -36,7 +36,7 @@
    const t=phase==='waiting'?1:clamp(ms/LOB),opSwing=ease(t*6);
    return {player:pose(origin,{ready:ease(t*1.6)}),other:pose(opponent,{ready:1,swing:opSwing,op:true}),shuttle:lob(t),impact:0,landed:false,color:'#b8d9f4',shot:'',hit:false,trail:[]};
   }
-  const pre=clamp(ms/s.wind),after=Math.max(0,ms-s.wind),swing=ms<s.wind?0:ease(after/(s.jump?.30:.42)/1000),jump=ms<s.wind?s.jump*Math.sin(pre*Math.PI/2):s.jump*Math.max(0,Math.cos(Math.PI/2*clamp(after/RECOVERY)));
+  const pre=clamp(ms/s.wind),after=Math.max(0,ms-s.wind),swing=ms<s.wind?0:s.follow*ease(after/(s.jump?300:420)),jump=ms<s.wind?s.jump*Math.sin(pre*Math.PI/2):s.jump*Math.max(0,Math.cos(Math.PI/2*clamp(after/RECOVERY)));
   const player=pose(origin,{ready:1,swing,jump,cut:s.cut}),target=contact(s),hit=ms>=s.wind;
   // Align racket head at contact; smooth transition into follow-through.
   const snap=ms<s.wind?ease(pre):1-ease(after/160);
