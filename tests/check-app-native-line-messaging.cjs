@@ -204,7 +204,26 @@ const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite')
  assert.equal(nd.prepare("SELECT COUNT(*) AS n FROM operation_audit WHERE operation='notification.business.claim'").get().n,4);
  assert.equal(nd.prepare("SELECT COUNT(*) AS n FROM operation_audit WHERE operation='notification.business.result'").get().n,3);
  for(const row of nd.prepare("SELECT result_json FROM operation_audit WHERE operation LIKE 'notification.business.%'").all())assert.doesNotMatch(row.result_json,/U[a-f0-9]{32}/);
+ // The isolated validation mode never enables application or group sends,
+ // refuses a second active member and runs on only the authorized day.
+ nd.exec("UPDATE members SET active=CASE WHEN member_id='M-N0' THEN 1 ELSE 0 END,is_admin=CASE WHEN member_id='M-N0' THEN 1 ELSE 0 END; UPDATE app_notification_settings SET group_enabled=0; CREATE TABLE app_developer_accounts(member_id TEXT PRIMARY KEY,phrase_hash TEXT,elevated INT); INSERT INTO app_developer_accounts VALUES('M-N0',printf('%064d',1),1)");
+ practice('PR-SYN-notify-20261128-v1','2026-12-01');nd.exec("UPDATE practices SET place='【架空検証】LINE個別フォロー',start_time='13:00',end_time='16:00' WHERE practice_id='PR-SYN-notify-20261128-v1'");practice('PR-PRIVATE2','2026-12-01');
+ nd.prepare("INSERT INTO operation_audit VALUES(?,'stage.fixture.notification.v1',NULL,?,?,?)").run('SYN-NOTIFY-20261128-V1','2026-11-27T00:00:00Z','PR-SYN-notify-20261128-v1',JSON.stringify({response:{memberId:'M-N0',practiceId:'PR-SYN-notify-20261128-v1',date:'2026-12-01'}}));
+ const {APP_NATIVE_NOTIFICATION_GROUP_ID:ignoredGroup,...baseValidation}=ne;
+ const privateEnv={...baseValidation,LINE_LOGIN_CHANNEL_ID:'2012771887',APP_NATIVE_MESSAGING_CHANNEL_ID:'2012782629',APP_NATIVE_LIFF_ID:'2012771887-50YzlwL5',APP_NATIVE_NOTIFICATION_VALIDATION_DAY:'2026-11-28'};
+ const privateFetch=async(u,o)=>{if(u.endsWith('/oauth2/v3/token')){assert.deepEqual(Object.fromEntries(new URLSearchParams(o.body)),{grant_type:'client_credentials',client_id:privateEnv.APP_NATIVE_MESSAGING_CHANNEL_ID,client_secret:privateEnv.APP_NATIVE_MESSAGING_SECRET});return Response.json({access_token:token,token_type:'Bearer',expires_in:900});}return nfetch(u,o);};
+ const beforePrivate=notifications.length,privateRun=(e=privateEnv)=>runNotifications({cron:NOTIFICATION_CRON,scheduledTime:ntime.getTime()},e,{clock:()=>ntime,fetchImpl:privateFetch});
+ ntime=new Date('2026-11-27T03:00:00Z');assert.equal((await privateRun()).skipped,true);
+ ntime=new Date('2026-11-28T03:00:00Z');assert.equal((await privateRun({...privateEnv,APP_NATIVE_NOTIFICATION_GROUP_ID:group})).skipped,true);assert.equal((await privateRun({...privateEnv,APP_NATIVE_MESSAGING_CHANNEL_ID:'1234567891'})).skipped,true);
+ nd.exec("UPDATE members SET active=1 WHERE member_id='M-N1'");assert.equal((await privateRun()).skipped,true);nd.exec("UPDATE members SET active=0 WHERE member_id='M-N1'");
+ nd.exec("UPDATE app_developer_accounts SET elevated=0");assert.equal((await privateRun()).skipped,true);nd.exec("UPDATE app_developer_accounts SET elevated=1");
+ assert.equal(notifications.length,beforePrivate);assert.equal(nd.prepare("SELECT COUNT(*) n FROM app_notification_runs WHERE run_date='2026-11-28'").get().n,0);
+ const privateApplicant={...applicant,operationId:'OP-PRIVATE-APPLY1'};eventAudit(privateApplicant.operationId,'member.apply',privateApplicant.requestId,{requestId:privateApplicant.requestId,status:'pending'});assert.equal(await sendMemberApplicationNotification(privateEnv,privateApplicant,{clock:()=>ntime,fetchImpl:nfetch}),'unconfirmed');assert.equal(notifications.length,beforePrivate);
+ const privateResult=await privateRun();assert.equal(privateResult.entries,1);assert.equal(notifications.length,beforePrivate+1);assert.equal(notifications.at(-1).body.to,sub);assert.match(notifications.at(-1).body.messages[0].text,/【架空検証】LINE個別フォロー/);assert.doesNotMatch(notifications.at(-1).body.messages[0].text,/架空会場/);
+ assert.deepEqual(record('2026-11-28').map(x=>[x.kind,x.status,x.estimated]),[['follow','accepted',1]]);
+ assert.equal((await privateRun()).skipped,true);ntime=new Date('2026-11-29T03:00:00Z');assert.equal((await privateRun()).skipped,true);assert.equal(notifications.length,beforePrivate+1);
  nd.close();console.log('Committed application, visitor OFF, decision independent and duplicate prevention PASS (mock LINE)');
+ console.log('Private follow-up validation: exact dedicated channels/day, one elevated active developer, group/application disabled, one push and no replay PASS (mock LINE)');
  console.log('Scheduled LINE notices: all mention, 3-day missing-only targets, excluded/locked members, quota reserve, duplicate and unknown no replay PASS');
  console.log('Native LINE B/C: signed destination, direct active member only, read-only projection, JST and reply no retry PASS');
 })().catch(e=>{console.error(e);process.exitCode=1});
