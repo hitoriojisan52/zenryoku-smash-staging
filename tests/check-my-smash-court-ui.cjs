@@ -12,6 +12,7 @@ module.exports=async function(assets){
  assert.ok(api.shots.LR.jump>api.shots.UR.jump&&api.shots.UR.jump>api.shots.SR.jump);assert.ok(api.shots.N.flight>api.shots.SR.flight&&api.shots.R.land[0]<api.shots.N.land[0]);
  const gradient={addColorStop(){}};const ctx=new Proxy({createLinearGradient:()=>gradient,createRadialGradient:()=>gradient},{get:(o,k)=>o[k]??(()=>{})});const canvas={getContext:()=>ctx};const court=api.create(canvas);assert.ok(court);assert.ok(court.still('N','waiting',0));
  let completed=0;court.run('LR','shot',api.duration('LR'),ok=>{assert.equal(ok,true);completed++;});const frame=t=>{const [id,f]=callbacks.entries().next().value;callbacks.delete(id);f(t);};frame(0);frame(500);frame(4000);assert.equal(completed,1);assert.equal(callbacks.size,0);
+ let landed=0;court.run('N','shot',api.duration('N'),()=>{throw Error('must land first');},()=>landed++);frame(0);frame(api.shots.N.wind+api.shots.N.flight-1);assert.equal(landed,0);frame(api.shots.N.wind+api.shots.N.flight);assert.equal(landed,1);assert.equal(callbacks.size,0);
  court.run('N','lob',api.LOB,()=>completed++);court.stop();assert.equal(callbacks.size,0);assert.equal(completed,1);
  // State integration: no shot before lob end + tap, explicit skip, no redraw.
  const elem=()=>({hidden:false,disabled:false,value:'',textContent:'',children:[],handlers:{},open:false,addEventListener(n,f){this.handlers[n]=f;},append(...x){this.children.push(...x);},replaceChildren(...x){this.children=x;},showModal(){this.open=true;},close(){this.open=false;}});
