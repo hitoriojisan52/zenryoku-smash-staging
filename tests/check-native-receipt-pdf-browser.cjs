@@ -121,6 +121,13 @@ throw Error('unexpected path '+path);}};`;
  const server=http.createServer((req,res)=>{
   const n=req.url.slice('/d1-app/'.length);
   res.setHeader('content-security-policy',"default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; worker-src 'self'; font-src 'self' blob: data:; img-src 'self' data: blob:");
+  if(req.url==='/native-layout-visitor-test'||req.url==='/native-layout-participant-test'){
+   res.setHeader('content-type','text/html');
+   if(req.url==='/native-layout-participant-test')return res.end(generated['participants.html'].replace(/<script\b[^>]*>[\s\S]*?<\/script>/g,''));
+   const dialog=generated['live.html'].match(/<dialog id="d1AllVisitorDialog"[^>]*>[\s\S]*?<\/dialog>/)?.[0];
+   assert.ok(dialog);
+   return res.end('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/stage-ui.css"><body class="stage-ui">'+dialog+'</body>');
+  }
   if(req.url==='/ledger-list-test'){res.setHeader('content-type','text/html');return res.end(ledgerListHtml);}
   if(req.url==='/ledger-list-test.js'){res.setHeader('content-type','text/javascript');return res.end(ledgerListRunner);}
   if(req.url==='/'){res.setHeader('content-type','text/html');return res.end(html);}
@@ -419,5 +426,16 @@ throw Error('unexpected path '+path);}};`;
   assert.equal(await evalInPage('monthTest.snapshot().next'),true);
   await evalInPage('monthTest.show([],"2026-11")');assert.deepEqual(await evalInPage('monthTest.snapshot()'),{month:'2026-11',options:['2026-11'],prev:true,next:true});
   console.log('Actual Chromium populated month navigation skips gaps, bounds, empty initial and select options PASS');
+  // Render the exact generated markup and styles at mobile widths.
+  for(const width of [360,420,800]){
+   const id=++seq;const response=await new Promise(resolve=>{pending.set(id,resolve);ws.send(JSON.stringify({id,method:'Emulation.setDeviceMetricsOverride',params:{width,height:740,deviceScaleFactor:1,mobile:false}}));});assert.ok(!response.error);
+   for(const [route,root,select,refresh] of [['visitor','d1AllVisitorDialog','d1AllVisitorPractice','d1AllVisitorRefresh'],['participant','participantViewShell','participantViewPractice','participantViewRefresh']]){
+    await evalInPage('location.href="/native-layout-'+route+'-test";true');
+    await until(async()=>{try{return await evalInPage('location.pathname==="/native-layout-'+route+'-test"&&document.readyState==="complete"&&!!document.getElementById("'+root+'")');}catch{return false;}});
+    const geometry=await evalInPage(`(()=>{const root=document.getElementById("${root}"),s=document.getElementById("${select}"),b=document.getElementById("${refresh}");if(root.tagName==='DIALOG'&&!root.open)root.showModal();s.replaceChildren(new Option('2026/11/28(土)09:00～13:00@架空体育館長い名称','1'));const row=s.parentElement.getBoundingClientRect(),a=s.getBoundingClientRect(),z=b.getBoundingClientRect(),r=root.getBoundingClientRect();return {width:innerWidth,root:r.width,left:r.left,right:r.right,select:a.width,ordered:a.right<=z.left+1,sameLine:Math.abs((a.top+a.bottom-z.top-z.bottom)/2)<=1,rightAligned:Math.abs(z.right-row.right)<=1,overflow:document.documentElement.scrollWidth>innerWidth};})()`);
+    assert.equal(geometry.width,width);assert.ok(geometry.root>=Math.min(width-12,route==='visitor'?500:680)-1,JSON.stringify(geometry));assert.ok(geometry.left>=0&&geometry.right<=width+1&&geometry.select>150,JSON.stringify(geometry));assert.ok(geometry.ordered&&geometry.sameLine&&geometry.rightAligned&&!geometry.overflow,JSON.stringify(geometry));
+   }
+  }
+  console.log('Actual Chromium two roster layouts: 360/420/800px, widened shell, adjacent right refresh, no overflow PASS');
  }finally{if(ws)ws.close();chrome.kill('SIGKILL');server.close();await delay(300);fs.rmSync(profile,{recursive:true,force:true});}
 })().catch(e=>{console.error(e);process.exitCode=1;});
