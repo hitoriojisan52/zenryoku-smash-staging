@@ -1,8 +1,9 @@
 # 現在の開発作業（既存標準アプリのD1移行）
-更新：2026/11/27。基準アプリ main c7149117（#657、V8実機済）。
+更新：2026/11/27。基準アプリ main d48f8fb7（#669、V8実機済）。
 
 ## 最優先：現在の再開点（過去節の未配備記述より優先）
-- #668 V8：ユーザー実機6/6 OK（[最新結果](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/663#issuecomment-7204179192)）。PR CI5/5、Pages45882816865、Worker/LINE45882817946 remote140126443159 success、V8_READY（24定義/24alias、1名割当、旧保持、defaultなし）。2×6配置・Full参加者一覧・その他管理機能・隠し起動・権限別・予備キーワード確認済み。A案v18も確認済み。再試験不要。公開は開発者のみ、mutation無効、program inactive。
+- #669 main d48f8fb7、PR CI3/3、Worker [45903958551](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45903958551) remote140196339965 success、Pages45903958017 success、SMASH_VALIDATION_READY（初期未開始/停止・開発者限定・全既存データ保全）。[ユーザー実機8/9 OK](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/663#issuecomment-7204920435)：開始、カード、抽選、NEW、付与、重複交換成功、一時停止/再開のみ未確認。実際の開始済・抽選済データ保全。付与理由表示の確定変更を実装、次の通常配備で実D1集計witnessを照合し、既存付与の理由表示と一時停止/再開のみ確認（最後は停止）。本番/一般公開/完全廃止不可、47 GAS_ONLY維持。
+- #668 V8：ユーザー実機6/6 OK（[最新結果](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/663#issuecomment-7204179192)）。PR CI5/5、Pages45882816865、Worker/LINE45882817946 remote140126443159 success、V8_READY（24定義/24alias、1名割当、旧保持、defaultなし）。2×6配置・Full参加者一覧・その他管理機能・隠し起動・権限別・予備キーワード確認済み。A案v18も確認済み。再試験不要。当時は開発者限定・mutation無効・program inactive。現状は上記#669優先。
 - #657 main c7149117 統合・CI5/5成功。Worker [45902940453](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45902940453) remote140193099093 success、Pages45902940070 success、preview READY・初期会計/会員不変。交換receiptのカード別数量保存・集計照合、画像読取SHA、NEW・抽選・取消journal・欠落付与の架空回帰成功。検証限定write flag準備済み。
 - [2026/11/27 ユーザー明示承認](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/663#issuecomment-7204538893)：専用検証環境のガチャ書込有効化、チケット開始、架空実操作検証のみ承認。本番・一般公開なし。既存1名開発者限定、公開変更・完全廃止禁止。承認定数を設定、初回専用main pushに限定してflag2件追加。既存schema/空個人行/初期37種/現役開発者1名・業務snapshot一致・匿名拒否を照合。配備時はprogram inactive/draw paused、本人認証後の正規画面で開始・架空カード/初回5枚・正式管理者指定・再開・抽選/NEW・直接付与・交換（重複条件成立時）・一時停止を確認。開始epoch不可逆、検証記録保持、実会員/会計/旧環境不変更、SQL直書き・セッション偽造禁止。実機前に該当runの全体/remote成功・SMASH_VALIDATION_READY確認。
 - [最新ユーザー実機結果とV8確定](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/663#issuecomment-7201418782)：V7 1〜6/8 OK、7未確認。メンバー・当番担当・管理者で5回非起動（開発者限定公開と整合）、A案v18 OK。V8 2×6配置、参加者一覧Full、当番/管理者その他管理機能、旧機能保持。候補実装・CI・配備・実機を別判定。
@@ -22,10 +23,10 @@
 - #645〜#654：マイ☆スマッシュの独立ガチャ、37種カード、画像/NEW、開発者在庫確認、タイトル/称号、プレビュー等。実機済項目は[#517](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517)参照。#651以降のA採用に至る演出経緯は[#663](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/663)。最新#665でA固定。#660までのD1プレビューは開発者のみ・mutation無効・program inactive。実データ投入/実チケット付与なし。
 
 ## 作業再開
-- #657配備済み。承認済み検証限定書込flag配備・専用LINE実機確認から再開する。
+- #669配備・実機8/9済み。理由表示の改修、実D1照合、残り一時停止/再開の実機から再開する。
 
 ## 未完了・次の作業
-1. 検証限定書込flag配備・実機検証と実D1集計照合。今回承認は専用検証のみ、一般公開・正式稼働は別承認。#662 B比較Draftは承認済A採用のため統合不要、#624先行Draftも無条件統合しない。旧保護PR #42/#96/#100/#102・Issues #219/#227/#419/#514/#517保持。
+1. 付与理由の表示差分と一時停止/再開の実機、実D1集計照合。今回承認は専用検証のみ、一般公開・正式稼働は別承認。#662 B比較Draftは承認済A採用のため統合不要、#624先行Draftも無条件統合しない。旧保護PR #42/#96/#100/#102・Issues #219/#227/#419/#514/#517保持。
 2. 11/28以降の適格開催日で集金ON/OFF・金額復帰・現金確認。開催日前制限・既存日程保護、帳簿確定/削除/追加投入不要。別LINEテスター保留（開発中Tester付与なし、公開は別承認）、長期認証7日idle/30日絶対期限の実時間境界、除外者/停止コートの原因別エラー実機のみ保留。通常Cron受付自動監査は既存成功、実送信/Cron/グループ連携の承認と実機は別判定。
 3. 全体UI統一・速度の定量計測・総合回帰、業務完成・正式稼働準備、本番個別承認。旧アプリからの業務データ移行禁止。
 
