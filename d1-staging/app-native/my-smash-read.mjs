@@ -21,6 +21,15 @@ export async function assertMySmashAccess(db,s){
  if(!Array.isArray(r)||r.length!==1||r[0]?.success!==true||!Array.isArray(r[0].results))fail('unavailable');
  if(!resultOk(r[0]))fail('forbidden');
 }
+// Only called after the LINE webhook signature/destination/user checks. This
+// returns a discovery permission, never a session or personal data.
+export async function mayDiscoverMySmash(db,sub){
+ if(typeof sub!=='string'||!/^U[0-9a-f]{32}$/i.test(sub))return false;
+ try{
+  const m=await db.prepare('SELECT member_id FROM members WHERE line_user_id=? AND active=1').bind(sub).first();
+  return !!m?.member_id&&(await gate(db,{memberBinding:m.member_id,sub}).first())?.authorized===1;
+ }catch{return false;}
+}
 function scopedDb(db,s){
  return {prepare:sql=>db.prepare(sql),async batch(statements){
   const r=await db.batch([gate(db,s,true),...statements]);

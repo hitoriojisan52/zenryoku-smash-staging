@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>マイ☆スマッシュ</title>
+<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="stage-ui.css"><link rel="stylesheet" href="registration.css"><link rel="stylesheet" href="d1-attendance.css"><link rel="stylesheet" href="d1-my-smash.css">
+</head><body class="stage-ui registration-page attendance-page">
+<main class="registration-shell attendance-shell smash-shell">
+ <header class="attendance-header"><h1>🏸 マイ☆スマッシュ</h1><button id="smashClose" type="button" class="btn-outline">✕ 閉じる</button></header>
+ <p id="smashStatus" class="stage-system-message stage-system-message--processing" role="status" aria-live="polite">個人活動記録を読み込んでいます…</p>
+ <div class="smash-toolbar"><label for="smashYear">集計期間</label><select id="smashYear"><option value="current">今年</option><option value="previous">昨年</option><option value="all">通算</option></select><button id="smashReload" class="btn-blue" type="button">🔄 更新</button></div>
+ <div id="smashContent" hidden>
+  <section class="smash-card"><h2>個人活動記録</h2><div id="smashTotals" class="smash-metrics"></div><p class="smash-note">開催済み・参加・集金完了・会計確定の日程が対象。時間は開催時間の目安です。</p></section>
+  <section class="smash-card"><h2>対戦実績</h2><p id="smashMatchTotal"></p><p id="smashAnonymous" class="smash-note"></p><div id="smashPeers"></div><button id="smashMoreMatches" type="button" class="btn-outline" hidden>さらに読み込む</button><p class="smash-note">完了した試合のみ。有効会員以外の名前は表示しません。</p></section>
+  <section class="smash-card"><h2>月別活動</h2><div id="smashMonths"></div></section>
+  <section class="smash-card"><h2>運営貢献</h2><div id="smashContribution" class="smash-metrics"></div></section>
+  <section class="smash-card"><h2>参加履歴</h2><div id="smashHistory"></div><button id="smashMoreHistory" type="button" class="btn-outline" hidden>さらに読み込む</button></section>
+ </div>
+ <p id="smashClosed" hidden>画面を閉じました。LINEのトークへ戻ってください。</p>
+</main>
+<script src="date-format.js"></script><script src="d1-live-transport.js"></script><script src="https://static.line-scdn.net/liff/edge/2/sdk.js" async></script><script src="d1-my-smash.js" defer></script></body></html>
