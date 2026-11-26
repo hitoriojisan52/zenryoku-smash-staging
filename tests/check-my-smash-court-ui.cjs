@@ -31,7 +31,8 @@ module.exports=async function(assets){
    assert.ok(dot3(unit(sub3(j.hand,j.elbow)),p.dir)>1-1e-6,'straight ready racket');
   }
   const bj=before.player.joints,ear=[bj.head[0]+.14,bj.head[1],bj.head[2]];
-  assert.ok(distance(bj.hand,ear)<.17,'right hand near ear');
+  assert.ok(distance(bj.hand,ear)<.20,'right hand near ear');
+  assert.ok(bj.elbow[2]-bj.rs[2]>.12,'elbow pulled backward');
   assert.ok(bj.hand[1]>bj.rs[1]&&before.player.racket[1]>bj.hand[1],'hand and racket raised');
   assert.ok(Math.abs(Math.acos(dot3(unit(sub3(bj.rs,bj.elbow)),unit(sub3(bj.hand,bj.elbow))))*180/Math.PI-45)<2,'ready elbow angle');
   for(let t=0;t<=s.wind+s.flight;t+=8){
@@ -64,12 +65,32 @@ module.exports=async function(assets){
   const viewAt=s.wind+s.flight*.42,scene=api.sample(r,'shot',viewAt),cam=api.camera(r,'shot',viewAt,scene);
   const sub=(a,b)=>a.map((x,i)=>x-b[i]),norm=a=>a.map(x=>x/Math.hypot(...a)),dot=(a,b)=>a.reduce((s,x,i)=>s+x*b[i],0),cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
   const forward=norm(sub(cam.focus,cam.eye)),right=norm(cross(forward,[0,1,0])),up=cross(right,forward);
-  for(const p of [scene.player.joints.lf,scene.player.joints.rf,scene.player.joints.head]){
+  for(const p of r==='SR'?[scene.player.joints.lf,scene.player.joints.rf,scene.player.joints.head]:[scene.shuttle]){
    const d=sub(p,cam.eye),z=dot(d,forward);
    assert.ok(z>0&&Math.abs(dot(d,up)*cam.zoom*1.52/z)<.95&&Math.abs(dot(d,right)*cam.zoom*1.52/z/(540/620))<.95,'whole body at switch '+r);
   }
   const finish=api.sample(r,'shot',s.wind+s.flight*.80).player;
   assert.ok(finish.racket[1]<api.sample(r,'shot',s.wind).player.racket[1]-.50,'low follow through '+r);
+ }
+ // Freeze the same contact pose while the presentation camera changes.
+ for(const r of ['UR','LR']){
+  const s=api.shots[r],total=api.cinematicDuration(r),views=new Set(),hold=r==='LR'?.132:.08,flight=r==='LR'?.076:.12;
+  const base=api.sample(r,'shot',s.wind);
+  for(let i=0;i<30;i++){
+   const frame=api.cinematicFrame(r,total*(.43+hold*(i+.5)/30),total);
+   assert.equal(frame.time,s.wind);views.add(frame.view);
+   const scene=api.sample(r,'shot',frame.time);assert.deepEqual(scene.player,base.player);assert.deepEqual(scene.shuttle,base.shuttle);
+   const cam=api.camera(r,'shot',frame.time,scene,frame.view);
+   assert.ok([...cam.eye,...cam.focus,cam.zoom].every(Number.isFinite));
+  }
+  assert.deepEqual([...views],r==='LR'?[0,1,2]:[0]);
+  for(let i=0;i<=100;i++){
+   const frame=api.cinematicFrame(r,total*(.43+hold+flight*i/100),total),scene=api.sample(r,'shot',frame.time),cam=api.camera(r,'shot',frame.time,scene,frame.view);
+   assert.equal(frame.view,3);assert.ok(cam.eye[2]<0,'receiver side');
+   const sub=(a,b)=>a.map((x,i)=>x-b[i]),unit=a=>a.map(x=>x/Math.hypot(...a)),dot=(a,b)=>a.reduce((s,x,i)=>s+x*b[i],0),cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+   const f=unit(sub(cam.focus,cam.eye)),right=unit(cross(f,[0,1,0])),up=cross(right,f),d=sub(scene.shuttle,cam.eye),z=dot(d,f);
+   assert.ok(z>0&&Math.abs(dot(d,up)*cam.zoom*1.52/z)<.90&&Math.abs(dot(d,right)*cam.zoom*1.52/z/(540/620))<.90,'tracked shuttle in frame');
+  }
  }
  assert.ok(api.shots.LR.jump>api.shots.UR.jump&&api.shots.UR.jump>api.shots.SR.jump);assert.ok(api.shots.N.flight>api.shots.SR.flight&&api.shots.R.land[0]<api.shots.N.land[0]);
  const titles=[];const gradient={addColorStop(){}};const ctx=new Proxy({createLinearGradient:()=>gradient,createRadialGradient:()=>gradient,fillText:(...a)=>titles.push(a)},{get:(o,k)=>o[k]??(()=>{})});const canvas={getContext:()=>ctx};const court=api.create(canvas);assert.ok(court);assert.ok(court.still('N','waiting',0));

@@ -86,10 +86,10 @@
   // Keep the upper arm at shoulder height, fold the forearm toward the
   // right ear as the shoulder turns back, and raise the racket with it.
   [0,[1,0,0],[0,.03,-1],[0,.03,-1]],
-  [.12,[1,0,.03],[-.24,.25,-.94],[-.24,.25,-.94]],
-  [.22,[1,0,.07],[-.48,.46,-.75],[-.48,.46,-.75]],
-  [.34,[.995,0,.10],[-.665,.60,-.445],[-.665,.60,-.445]],
-  [.48,[.98,-.02,.19],[-.56,.75,-.35],[-.56,.75,-.35]],
+  [.12,[.99,0,.14],[-.24,.25,-.94],[-.24,.25,-.94]],
+  [.22,[.97,0,.243],[-.48,.46,-.75],[-.48,.46,-.75]],
+  [.34,[.93,0,.37],[-.46,.51,-.73],[-.46,.51,-.73]],
+  [.48,[.76,-.02,.65],[-.45,.75,-.48],[-.45,.75,-.48]],
   [.60,[.89,-.08,.44],[.02,.92,.39],[.02,.92,.39]],
   [.66,[.92,-.13,.37],[.08,.42,.90],[.08,.42,.90]],
   [.82,[.98,-.08,.10],[.12,.90,.42],[.10,.95,.30]],
@@ -227,8 +227,8 @@
 
  // GPU meshes are generated once, before a draw. No URLs, images or imports.
  const rank=r=>Math.max(0,['N','R','SR','UR','LR'].indexOf(r));
- const cinematicDuration=r=>[2200,2700,3400,4400,6000][rank(r)];
- function camera(r,phase,t,scene){
+ const cinematicDuration=r=>[2200,2700,3400,4000,5000][rank(r)];
+ function camera(r,phase,t,scene,view=null){
   const k=rank(r),s=shots[r]||shots.N,baseEye=V(5.45,4.40,8.3),baseFocus=V(0,1.2,-.35);
   const waitEye=add(origin,V(2.45,2.66,3.75)),waitFocus=add(origin,V(0,1.84,-.55));
   if(phase==='lob'||phase==='waiting'){
@@ -245,6 +245,22 @@
   const F0=norm(sub(focus,eye)),R0=norm(cross(F0,V(0,1,0))),U0=cross(R0,F0);
   const cap=point=>{const p=sub(point,eye),z=Math.max(.3,dot(p,F0));return Math.min(.82*z/(1.52*Math.max(.001,Math.abs(dot(p,U0)))),.78*z*(540/620)/(1.52*Math.max(.001,Math.abs(dot(p,R0)))));};
   for(const point of [add(j.lf,V(0,-.08,0)),add(j.rf,V(0,-.08,0)),add(j.head,V(0,.16,0)),add(scene.player.racket,mul(scene.player.dir,.18)),scene.shuttle])zoom=zoom+(Math.min(zoom,cap(point))-zoom)*ease(pre/.20);
+  if(k>=3&&scene.hit){
+   // The shutter holds the same physical contact pose, while the camera cuts.
+   if(t===s.wind&&view!==3){
+    const anchor=mix(scene.player.joints.head,scene.shuttle,.46),root=scene.player.root;
+    const views=[V(2.75,2.10+s.jump*.55,3.15),V(4.0,1.85+s.jump*.70,-.35),V(-1.65,1.05+s.jump*.55,-4.35)];
+    const v=Math.max(0,Math.min(2,view??0));
+    return {eye:add(root,views[v]),focus:anchor,zoom:v===1?1.23:1.12};
+   }
+   // Receiver-side tracking: camera stays in the opposite half of the court,
+   // looking at the approaching shuttle, then follows through to impact.
+   const p=scene.shuttle,landing=ease((a-s.flight)/400),side=k===4?-2.20:2.35;
+   eye=V(p[0]+side,Math.max(1.32,p[1]+.48),Math.max(-8.35,Math.min(-.45,p[2]-3.75)));
+   focus=mix(p,add(scene.land,V(0,.13,0)),landing);
+   zoom=1.20+.12*ease(f)-.20*landing;
+   return {eye,focus,zoom};
+  }
   if(scene.hit){
    const chaseBase=add(scene.shuttle,k===4?V(.92,1.06,2.34):k===3?V(1.18,1.12,2.56):V(1.72,1.30,3.10));
    const chaseFocus=mix(scene.shuttle,scene.land,.12);
@@ -258,7 +274,19 @@
   return {eye,focus,zoom};
  }
  // Hold the hit for high rarities without changing the physical trajectory.
- function logicalTime(r,elapsed,total){
+ function cinematicFrame(r,elapsed,total){
+  const s=shots[r]||shots.N,k=rank(r),t=clamp(elapsed/total);
+  if(k>=3){
+   const windPart=.43,holdPart=k===4?.132:.08,flightPart=k===4?.076:.12;
+   if(t<windPart)return {time:s.wind*t/windPart,view:null};
+   if(t<windPart+holdPart){const q=(t-windPart)/holdPart;return {time:s.wind,view:k===4?Math.min(2,Math.floor(q*3)):0};}
+   if(t<windPart+holdPart+flightPart)return {time:s.wind+s.flight*(t-windPart-holdPart)/flightPart,view:3};
+   return {time:s.wind+s.flight+(duration(r)-s.wind-s.flight)*clamp((t-windPart-holdPart-flightPart)/(1-windPart-holdPart-flightPart)),view:3};
+  }
+  return {time:legacyLogicalTime(r,elapsed,total),view:null};
+ }
+ function logicalTime(r,elapsed,total){return cinematicFrame(r,elapsed,total).time;}
+ function legacyLogicalTime(r,elapsed,total){
   const s=shots[r]||shots.N,k=rank(r),t=clamp(elapsed/total);
   const windPart=k>=3?.43:.31,holdPart=k>=2?.09+.025*k:0,flightPart=k>=3?.24:.36;
   if(t<windPart)return s.wind*t/windPart;
@@ -578,9 +606,9 @@
   }
   function draw(mesh,data){if(!data.length)return;gl.bindVertexArray(mesh.vao);gl.bindBuffer(gl.ARRAY_BUFFER,mesh.instances);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(data),gl.DYNAMIC_DRAW);gl.drawArraysInstanced(gl.TRIANGLES,0,mesh.count,data.length/16);}
   let quality=1,slow=0,fast=0,last=null,frames=0;
-  function paint(scene,r,phase,t){if(lost||gl.isContextLost())throw Error('SMASH_CONTEXT_LOST');const now=w.performance?.now?.()??0;if(last!==null&&now-last<150&&now-last>26){slow++;fast=0;}else{slow=Math.max(0,slow-1);if(last!==null&&now-last>=10&&now-last<19)fast++;else fast=0;}last=now;if(slow>=7){quality=Math.max(.5,quality-.1);slow=0;}if(fast>=100){quality=Math.min(1,quality+.05);fast=0;}
+  function paint(scene,r,phase,t,view=null){if(lost||gl.isContextLost())throw Error('SMASH_CONTEXT_LOST');const now=w.performance?.now?.()??0;if(last!==null&&now-last<150&&now-last>26){slow++;fast=0;}else{slow=Math.max(0,slow-1);if(last!==null&&now-last>=10&&now-last<19)fast++;else fast=0;}last=now;if(slow>=7){quality=Math.max(.5,quality-.1);slow=0;}if(fast>=100){quality=Math.min(1,quality+.05);fast=0;}
    const width=Math.round(540*quality),height=Math.round(620*quality);if(surface.width!==width||surface.height!==height){surface.width=width;surface.height=height;}gl.viewport(0,0,width,height);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.useProgram(program);
-   const cam=camera(r,phase,t,scene),forward=norm(sub(cam.focus,cam.eye)),right=norm(cross(forward,V(0,1,0))),up=cross(right,forward);
+   const cam=camera(r,phase,t,scene,view),forward=norm(sub(cam.focus,cam.eye)),right=norm(cross(forward,V(0,1,0))),up=cross(right,forward);
    const level=rank(r),s=shots[r]||shots.N;
    cam.fxPos=scene.hit?scene.shuttle:scene.player.joints.chest;
    cam.fxColor=r==='LR'?V(.50,.63,1):r==='UR'?V(1,.68,.24):V(.55,.42,1);
@@ -644,14 +672,14 @@
   function stop(){generation++;if(handle!==null){w.cancelAnimationFrame(handle);handle=null;}}
   function reset(){stop();selected=null;if(!attempted&&w.document){const warm=()=>{if(handle===null&&selected===null)prepare();};if(typeof w.requestIdleCallback==='function')w.requestIdleCallback(warm,{timeout:800});else w.setTimeout?.(warm,0);}}
   function select(){if(selected===null)selected=accelerated?'webgl2':'canvas2d';}
-  function render(r,phase,ms){const scene=sample(r,phase,ms);if(selected==='webgl2'&&accelerated){try{accelerated.paint(scene,r,phase,ms);return;}catch{accelerated=null;selected='canvas2d';}}paint(scene,r);}
+  function render(r,phase,ms,view=null){const scene=sample(r,phase,ms);if(selected==='webgl2'&&accelerated){try{accelerated.paint(scene,r,phase,ms,view);return;}catch{accelerated=null;selected='canvas2d';}}paint(scene,r);}
   function playDuration(r){return selected==='webgl2'?cinematicDuration(r):duration(r);}
   function run(r,phase,length,done,onLanding){stop();select();const g=generation;let start=null;const cinematic=phase==='shot'&&selected==='webgl2';
-   function tick(ts){if(g!==generation)return;if(start===null)start=ts;const ms=Math.min(length,Math.max(0,ts-start));try{const t=cinematic?logicalTime(r,ms,length):ms;render(r,phase,t);if(onLanding&&phase==='shot'&&ms>=length&&sample(r,phase,t).landed){handle=null;onLanding();return;}}catch{stop();done?.(false);return;}if(ms>=length){handle=null;done?.(true);}else handle=w.requestAnimationFrame(tick);}
+   function tick(ts){if(g!==generation)return;if(start===null)start=ts;const ms=Math.min(length,Math.max(0,ts-start));try{const frame=cinematic?cinematicFrame(r,ms,length):{time:ms,view:null};const t=frame.time;render(r,phase,t,frame.view);if(onLanding&&phase==='shot'&&ms>=length&&sample(r,phase,t).landed){handle=null;onLanding();return;}}catch{stop();done?.(false);return;}if(ms>=length){handle=null;done?.(true);}else handle=w.requestAnimationFrame(tick);}
    handle=w.requestAnimationFrame(tick);
   }
   function still(r,phase,ms){stop();select();try{render(r,phase,ms);return true;}catch{return false;}}
   return {run,still,stop,reset,prepare,duration:playDuration,mode:()=>selected||'unselected',model:()=>selected==='webgl2'?accelerated?.model?.()||'procedural':'canvas2d'};
  }
- w.SMD1MySmashCourt=Object.freeze({create,sample,duration,LOB,shots,camera,logicalTime,cinematicDuration});
+ w.SMD1MySmashCourt=Object.freeze({create,sample,duration,LOB,shots,camera,logicalTime,cinematicFrame,cinematicDuration});
 })(window);
