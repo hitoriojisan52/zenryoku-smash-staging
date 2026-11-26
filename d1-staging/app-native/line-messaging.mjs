@@ -65,6 +65,19 @@ export async function issueMessagingToken(channel,secret,fetchImpl=fetch){
  if(!/^[^\s]{40,2048}$/.test(d?.access_token||'')||d.token_type!=='Bearer'||!Number.isFinite(d.expires_in)||d.expires_in<=0||d.expires_in>900)throw Error('token_unavailable');
  return d.access_token;
 }
+// Read-only monthly Messaging API quota. The provider's consumption is approximate.
+export async function readMessageQuota(env,{fetchImpl=fetch,clock=()=>new Date()}={}){
+ if(!messagingReady(env))throw Error('unavailable');
+ const period=appNativeNowJst(clock()).slice(0,7),deadline=AbortSignal.timeout(8000);
+ const bounded=(u,o)=>fetchImpl(u,{...o,signal:deadline,cache:'no-store'});
+ const token=await issueMessagingToken(env.APP_NATIVE_MESSAGING_CHANNEL_ID,env.APP_NATIVE_MESSAGING_SECRET,bounded);
+ const read=async suffix=>{const r=await bounded('https://api.line.me/v2/bot/message/quota'+suffix,{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+token}});if(r.status!==200||r.redirected)throw Error('unavailable');return r.json();};
+ const [q,c]=await Promise.all([read(''),read('/consumption')]);
+ const count=v=>Number.isSafeInteger(v)&&v>=0;
+ if(!['limited','none'].includes(q?.type)||q.type==='limited'&&!count(q.value)||q.type==='none'&&Object.hasOwn(q,'value')||!count(c?.totalUsage))throw Error('unavailable');
+ const checked=clock();if(appNativeNowJst(checked).slice(0,7)!==period)throw Error('unavailable');
+ return {month:period,limit:q.type==='limited'?q.value:null,used:c.totalUsage,checkedAt:checked.toISOString(),approximate:true};
+}
 // Menu failure never changes B/C or a committed membership operation.
 export function queueRichMenu(env,sub,{fetchImpl=fetch,waitUntil}={}){
  if(!menuReady(env)||!SUBJECT.test(sub||'')||typeof waitUntil!=='function')return;
