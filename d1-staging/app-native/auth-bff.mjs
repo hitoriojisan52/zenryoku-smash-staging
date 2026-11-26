@@ -9,6 +9,7 @@ import {changeTournament,lookupTournament,readTournaments,tournamentErrorDetails
 import {mySmashRead,assertMySmashAccess} from './my-smash-read.mjs';
 import {readMySmashWallet,mySmashViewerKey} from './my-smash-wallet.mjs';
 import {readMySmashImage} from './my-smash-image-read.mjs';
+import {changeMySmashMark} from './my-smash-marks.mjs';
 import {saveMySmashProfile,drawMySmash,exchangeMySmash,lookupMySmashOperation,cancelMySmashOperation} from './my-smash-store.mjs';
 import {settleMySmashRewards} from './my-smash-rewards.mjs';
 import {readMySmashAdmin,changeMySmashAdmin,lookupMySmashAdmin} from './my-smash-admin.mjs';
@@ -329,8 +330,8 @@ const receiptRoutes=new Map([[P+'receipt/upload',uploadReceipt],[P+'receipt/get'
 const ledgerRoutes=new Map([[P+'ledger',readLedger],[P+'ledger/change',changeLedger],[P+'ledger/lookup',lookupLedger]]);
 const mySmashEnabled=(env,c)=>env.APP_NATIVE_MY_SMASH_ENABLED==='true'&&c.membersEnabled===true&&c.participationEnabled===true&&c.matchEnabled===true&&c.developerEnabled===true;
 const mySmashRoutes=new Map([[P+'my-smash/activity',mySmashRead('activity')],[P+'my-smash/matches',mySmashRead('matches')]]);
-const mySmashStoreRoutes=new Map(Object.entries({wallet:readMySmashWallet,'image/read':readMySmashImage,profile:saveMySmashProfile,draw:drawMySmash,exchange:exchangeMySmash,lookup:lookupMySmashOperation,cancel:cancelMySmashOperation,settle:settleMySmashRewards,'admin/read':readMySmashAdmin,'admin/change':changeMySmashAdmin,'admin/lookup':lookupMySmashAdmin}).map(([p,f])=>[P+'my-smash/'+p,async args=>{if(p!=='wallet'){const {viewerKey,...body}=args.body;if(typeof viewerKey!=='string'||viewerKey!==await mySmashViewerKey(args.auditHmacKey,args.session.memberBinding))deny(403,'forbidden');args={...args,body};}return {ok:true,data:await f(args)};}]));
-const mySmashWrites=new Set(['profile','draw','exchange','cancel','settle','admin/change','admin/lookup'].map(p=>P+'my-smash/'+p));
+const mySmashStoreRoutes=new Map(Object.entries({wallet:readMySmashWallet,'image/read':readMySmashImage,mark:changeMySmashMark,profile:saveMySmashProfile,draw:drawMySmash,exchange:exchangeMySmash,lookup:lookupMySmashOperation,cancel:cancelMySmashOperation,settle:settleMySmashRewards,'admin/read':readMySmashAdmin,'admin/change':changeMySmashAdmin,'admin/lookup':lookupMySmashAdmin}).map(([p,f])=>[P+'my-smash/'+p,async args=>{if(p!=='wallet'){const {viewerKey,...body}=args.body;if(typeof viewerKey!=='string'||viewerKey!==await mySmashViewerKey(args.auditHmacKey,args.session.memberBinding))deny(403,'forbidden');args={...args,body};}return {ok:true,data:await f(args)};}]));
+const mySmashWrites=new Set(['profile','draw','exchange','cancel','settle','admin/change','admin/lookup','mark'].map(p=>P+'my-smash/'+p));
 const mySmashAdminPaths=new Set(['admin/read','admin/change','admin/lookup'].map(p=>P+'my-smash/'+p));
 const tournamentEnabled=(env,c)=>env.APP_NATIVE_TOURNAMENT_ENABLED==='true'&&c.membersEnabled===true&&c.participationEnabled===true;
 const tournamentRoutes=new Map([[P+'tournament/list',readTournaments],[P+'tournament/change',changeTournament],[P+'tournament/lookup',lookupTournament]].map(([p,f])=>[p,async args=>({ok:true,data:await f(args)})]));
@@ -535,6 +536,7 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchIm
   if(mySmashRoutes.has(path)&&!mySmashEnabled(env,c))deny(404,'not_found');
    if(mySmashStoreRoutes.has(path)&&(!mySmashEnabled(env,c)||env.APP_NATIVE_MY_SMASH_STORE_ENABLED!=='true'))deny(404,'not_found');
    if(path===P+'my-smash/image/read'&&env.APP_NATIVE_MY_SMASH_IMAGE_ENABLED!=='true')deny(404,'not_found');
+   if(path===P+'my-smash/mark'&&env.APP_NATIVE_MY_SMASH_MARKS_ENABLED!=='true')deny(404,'not_found');
    if(mySmashWrites.has(path)&&env.APP_NATIVE_MY_SMASH_MUTATIONS_ENABLED!=='true')deny(404,'not_found');
    if(tournamentRoutes.has(path)&&!tournamentEnabled(env,c))deny(404,'not_found');
   if(collectionRoutes.has(path)&&!c.collectionEnabled)deny(404,'not_found');
@@ -591,7 +593,7 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchIm
   }
   // The existing native adapters recheck live D1 membership, and writes include
   // current admin + setup state in their transaction SQL. No client role/subject.
-  const value=await action({session:s,mySmashImageEnabled:env.APP_NATIVE_MY_SMASH_IMAGE_ENABLED==='true',db:sessionBoundDb(c,s,clock,allowStatus,developerOnly),developerEnabled:c.developerEnabled,notificationEnabled:notificationEnabled(env),notificationGroupConfigured:/^C[0-9a-f]{32}$/i.test(env.APP_NATIVE_NOTIFICATION_GROUP_ID||''),notificationSendEnabled:notificationSendEnabled(env),verifiedLineSubject:s.sub,body,auditHmacKey:c.auditKey,now:clock(),origin:c.origin,membersEnabled:c.membersEnabled,participationEnabled:c.participationEnabled,ledgerEnabled:c.ledgerEnabled,store,onMemberCommitted:path===P+'member/apply'&&notificationEnabled(env)?notice=>{const task=sendMemberApplicationNotification(env,notice,{fetchImpl,clock});if(typeof waitUntil==='function'){waitUntil(task);return;}return task;}:undefined,onVisitorCommitted:[P+'visitor/request',P+'visitor/decide'].includes(path)?notice=>sendVisitorNotification(env,notice,{fetchImpl,deliver:notificationEnabled(env)?delivery=>sendCommittedBusinessNotice(env,{...notice,kind:notice.kind==='request'?'visitor':'decision'},delivery,{fetchImpl,clock}):undefined}):undefined});
+  const value=await action({session:s,mySmashImageEnabled:env.APP_NATIVE_MY_SMASH_IMAGE_ENABLED==='true',mySmashMarksEnabled:env.APP_NATIVE_MY_SMASH_MARKS_ENABLED==='true',db:sessionBoundDb(c,s,clock,allowStatus,developerOnly),developerEnabled:c.developerEnabled,notificationEnabled:notificationEnabled(env),notificationGroupConfigured:/^C[0-9a-f]{32}$/i.test(env.APP_NATIVE_NOTIFICATION_GROUP_ID||''),notificationSendEnabled:notificationSendEnabled(env),verifiedLineSubject:s.sub,body,auditHmacKey:c.auditKey,now:clock(),origin:c.origin,membersEnabled:c.membersEnabled,participationEnabled:c.participationEnabled,ledgerEnabled:c.ledgerEnabled,store,onMemberCommitted:path===P+'member/apply'&&notificationEnabled(env)?notice=>{const task=sendMemberApplicationNotification(env,notice,{fetchImpl,clock});if(typeof waitUntil==='function'){waitUntil(task);return;}return task;}:undefined,onVisitorCommitted:[P+'visitor/request',P+'visitor/decide'].includes(path)?notice=>sendVisitorNotification(env,notice,{fetchImpl,deliver:notificationEnabled(env)?delivery=>sendCommittedBusinessNotice(env,{...notice,kind:notice.kind==='request'?'visitor':'decision'},delivery,{fetchImpl,clock}):undefined}):undefined});
   // A daily Cron must not delay a newly added/edited in-window practice.
   // The add/edit receipt is already committed; auto publication is a separate
   // protected transaction. Never retry it on replay or claim it succeeded
