@@ -30,6 +30,19 @@ module.exports=async function(assets){
   assert.ok(a.length>0&&a.every(x=>x.size>0));assert.notDeepEqual(a,b);
  }
  assert.deepEqual(rarities.map(r=>api.shots[r].color),['#ffffff','#56c4ff','#ff4747','#ffce5b','#fff5d5']);
+ // v16: the entire body aura is continuous at tap and moves at all freeze views.
+ for(const r of rarities){
+  const s=api.shots[r],waiting=api.sample(r,'waiting',0),initial=api.sample(r,'shot',0);
+  assert.deepEqual(api.bodyEnergyFrame(r,'waiting',0,waiting,api.LOB),api.bodyEnergyFrame(r,'shot',0,initial,api.LOB));
+  assert.equal(api.auraMix(r,'shot',0),0);assert.equal(api.auraMix(r,'shot',s.wind),1);
+  const hit=api.sample(r,'shot',s.wind),a=api.bodyEnergyFrame(r,'shot',s.wind,hit,2000),b=api.bodyEnergyFrame(r,'shot',s.wind,hit,2100);
+  assert.equal(a.arcs.length,3);assert.equal(a.sparks.length,64);assert.notDeepEqual(a.arcs,b.arcs);assert.notDeepEqual(a.sparks,b.sparks);
+ }
+ for(const r of ['UR','LR']){
+  const s=api.shots[r],total=api.cinematicDuration(r),start=total*(r==='LR'?.29:.36),end=start+(r==='LR'?2400:800);
+  for(let ms=start+1;ms<end;ms+=17){const f=api.cinematicFrame(r,ms,total),fx=api.bodyEnergyFrame(r,'shot',f.time,api.sample(r,'shot',f.time),ms);assert.equal(f.time,s.wind);assert.equal(fx.arcs.length,3);assert.equal(fx.sparks.length,64);}
+ }
+ assert.equal(api.shots.SR.flight,360);
  const before=api.sample('N','waiting',0);for(const r of rarities){const s=api.shots[r],hit=api.sample(r,'shot',s.wind),end=api.sample(r,'shot',api.duration(r));assert.equal(hit.hit,true);assert.deepEqual(hit.shuttle,hit.target);assert.deepEqual(hit.player.racket,hit.target);assert.equal(end.landed,true);assert.equal(end.shot,s.name);const netTime=s.wind+s.flight*hit.target[2]/(hit.target[2]-s.land[2]);assert.ok(api.sample(r,'shot',netTime).shuttle[1]>1.55,'shot must clear net: '+r);assert.deepEqual(api.sample(r,'waiting',0).shuttle,before.shuttle);for(const ms of [0,s.wind/2,s.wind,s.wind+70,api.duration(r)]){const p=api.sample(r,'shot',ms);assert.ok(p.shuttle.every(Number.isFinite));assert.ok(Object.values(p.player.joints).every(v=>v.every(Number.isFinite)));}}
  for(const r of rarities){const total=api.cinematicDuration(r);let prev=-1;for(let i=0;i<=100;i++){const at=api.logicalTime(r,total*i/100,total);assert.ok(at>=prev-1e-7);prev=at;const scene=api.sample(r,'shot',at),cam=api.camera(r,'shot',at,scene);assert.ok([...cam.eye,...cam.focus,cam.zoom].every(Number.isFinite));}assert.ok(Math.abs(prev-api.duration(r))<1e-6);}
  assert.ok(api.cinematicDuration('LR')>api.cinematicDuration('UR'));

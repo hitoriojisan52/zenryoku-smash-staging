@@ -32,7 +32,7 @@
  const shots=Object.freeze({
  N:Object.freeze({name:'ドロップ',color:'#ffffff',jump:0,wind:290,flight:1050,land:V(.7,.08,-1.05),descent:3.8,follow:.48,cut:0}),
  R:Object.freeze({name:'カットドロップ',color:'#56c4ff',jump:0,wind:330,flight:1050,land:V(-2.5,.08,-1.4),descent:2.9,follow:.68,cut:1}),
- SR:Object.freeze({name:'スマッシュ',color:'#ff4747',jump:0,wind:250,flight:430,land:V(1.65,.08,-4.1),descent:1.25,follow:1,cut:0}),
+ SR:Object.freeze({name:'スマッシュ',color:'#ff4747',jump:0,wind:250,flight:360,land:V(1.65,.08,-4.1),descent:1.25,follow:1,cut:0}),
  UR:Object.freeze({name:'ジャンプスマッシュ',color:'#ffce5b',jump:.63,wind:480,flight:320,land:V(-1.45,.08,-4.65),descent:1.02,follow:1,cut:0}),
  LR:Object.freeze({name:'スーパージャンプスマッシュ',color:'#fff5d5',jump:1.08,wind:670,flight:280,land:V(.25,.08,-5.6),descent:1,follow:1,cut:0})});
  const LOB=1800,RECOVERY=980;
@@ -308,7 +308,7 @@
  function logicalTime(r,elapsed,total){return cinematicFrame(r,elapsed,total).time;}
  function legacyLogicalTime(r,elapsed,total){
   const s=shots[r]||shots.N,k=rank(r),t=clamp(elapsed/total);
-  const windPart=k>=3?.43:.31,holdPart=k>=2?.09+.025*k:0,flightPart=k>=3?.24:.36;
+  const windPart=k>=3?.43:.31,holdPart=k>=2?.09+.025*k:0,flightPart=k===2?.26:k>=3?.24:.36;
   if(t<windPart)return s.wind*t/windPart;
   const slowSpan=holdPart?Math.min(88,s.flight*.24):0;
   if(t<windPart+holdPart)return s.wind+slowSpan*(t-windPart)/holdPart;
@@ -321,10 +321,35 @@
   const s=shots[r]||shots.N,k=rank(r);
   if(phase==='waiting')return 1;
   if(phase==='lob')return clamp((scene.player.stage||0)/READY_STAGE);
-  if(!scene.hit)return clamp((scene.player.stage||0)/SWING_START);
+  if(!scene.hit)return 1;
   return 1-ease(Math.max(0,t-s.wind)/(k>=3?240:140));
  }
 
+ // The common cyan aura transitions into the rarity palette, without a cut.
+ const auraMix=(r,phase,t)=>phase==='shot'?ease(t/(shots[r]||shots.N).wind):0;
+ function auraHue(r,phase,t,i=0){
+  const base='#6deeff',target=r==='LR'?['#ff414b','#ffb43d','#fff45b','#54ff83','#4bd8ff','#aa72ff'][((i%6)+6)%6]:(shots[r]||shots.N).color,b=auraMix(r,phase,t);
+  return '#'+[1,3,5].map(n=>Math.round(parseInt(base.slice(n,n+2),16)*(1-b)+parseInt(target.slice(n,n+2),16)*b).toString(16).padStart(2,'0')).join('');
+ }
+ // Continuous body-centred trails and embers. Their clock is presentation time,
+ // not the frozen shuttle or skeletal clock. Nothing depends on hit/flight trails.
+ function bodyEnergyFrame(r,phase,t,scene,anim,quality=1){
+  const energy=bodyAura(r,phase,t,scene),b=auraMix(r,phase,t),k=rank(r),boost=b*(.16+.18*k),j=scene.player.joints;
+  if(energy<=0)return {arcs:[],sparks:[]};
+  const center=mix(j.hip,j.chest,.58),low=j.hip[1]-.63,high=j.head[1]+.16;
+  const at=(a,y,rad)=>V(center[0]+Math.cos(a)*rad,y,center[2]+Math.sin(a)*rad);
+  const arcs=Array.from({length:3},(_,i)=>{
+   const start=anim/(210+i*65)*(i===1?-1:1)+i*2.094;
+   return {color:auraHue(r,phase,t,i),width:energy*(2.4+boost*2.3),alpha:energy*(.48+boost*.25),points:Array.from({length:17},(_,n)=>{
+    const a=start+n*.19, y=low+(high-low)*(.19+i*.25+.10*Math.sin(a*1.2));
+    return at(a,y,(.48+i*.05+boost*.16)*(.91+.09*Math.sin(a*2+anim/270)));
+   })};
+  });
+  const sparks=Array.from({length:Math.max(20,Math.round(64*quality))},(_,i)=>{
+   const cycle=((anim/(920+(i%4)*170)+i*.6180339)%1+1)%1,a=i*2.399963+anim/(300+i%5*65),rad=.36+cycle*(.48+boost*.26),y=low+(high-low)*cycle;
+   return {p:at(a,y,rad),q:at(a-.14,y-.08-.06*boost,rad-.035),size:(1.1+(i%4)*.5)*(1+.45*boost),alpha:energy*Math.sin(Math.PI*cycle)*(.56+.32*boost),color:auraHue(r,phase,t,i)};
+  });return {arcs,sparks};
+ }
  // Fixed impact geometry + continuously advancing presentation clock.
  function swingSparks(r,scene,t,anim,quality=1){
   if(!scene.hit||!scene.swingTrail?.length)return [];
@@ -585,8 +610,8 @@
    const ring=(p,radius,count,hue,width=.007)=>{for(let i=0;i<count;i++){const x=i*2*Math.PI/count,y=(i+1)*2*Math.PI/count;rod(add(p,V(Math.cos(x)*radius,0,Math.sin(x)*radius)),add(p,V(Math.cos(y)*radius,0,Math.sin(y)*radius)),width,width,hue(i),boxes);}};
    const readyAura=bodyAura(r,phase,t,scene),lift=Math.max(0,scene.player.joints.hip[1]-.90),auraRoot=add(scene.player.root,V(0,lift,0));
    if(readyAura>0){
-    const power=readyAura,auraCore=tint('#f2ffff',.60*power),auraGlow=tint(phase==='shot'?shots[r].color:'#6deeff',.92*power),auraSoft=tint(phase==='shot'?shots[r].color:'#7bb7ff',.44*power),pulse=.82+.18*Math.sin(anim/85);
-    for(let layer=0;layer<3;layer++)ring(add(auraRoot,V(0,.05+layer*.12,0)),.40+power*(.34+layer*.20),24+layer*6,i=>phase==='shot'&&r==='LR'?rainbow[(i+layer)%6]:i%2?auraGlow:auraCore,(.011+layer*.001)*power);
+    const power=readyAura,auraCore=tint('#f2ffff',.60*power),auraGlow=tint(auraHue(r,phase,t),.92*power),auraSoft=tint(auraHue(r,phase,t),.44*power),pulse=.82+.18*Math.sin(anim/85);
+    for(let layer=0;layer<3;layer++)ring(add(auraRoot,V(0,.05+layer*.12,0)),.40+power*(.34+layer*.20),24+layer*6,i=>i%2?tint(auraHue(r,phase,t,i+layer),.92*power):auraCore,(.011+layer*.001)*power);
     for(let i=0;i<18;i++){
      const ang=i*2*Math.PI/18+anim/420,base=add(auraRoot,V(Math.cos(ang)*(.18+.10*power),.10,Math.sin(ang)*(.18+.10*power)));
      const tip=add(auraRoot,V(Math.cos(ang)*(.34+.14*power),.34+.10*power+.34*pulse+.11*Math.sin(i*.8+anim/160),Math.sin(ang)*(.34+.14*power)));
@@ -602,7 +627,7 @@
    }
    if(phase!=='shot')return;
    // Retain the illuminated swing arc and launch sparks during every camera hold.
-   const hueAt=i=>r==='LR'?rainbow[i%6]:col;
+   const hueAt=i=>tint(auraHue(r,phase,t,i),.92);
    for(const spark of swingSparks(r,scene,t,anim,quality)){rod(spark.p,spark.q,spark.size*.35,spark.size*.35,hueAt(spark.i),boxes);ell(spark.p,spark.size,spark.size,spark.size,hueAt(spark.i));}
    if(scene.hit&&scene.impact>0){
     const arc=scene.swingTrail||[];for(let i=1;i<arc.length;i++)rod(arc[i-1],arc[i],.012*(1+.15*k)*scene.impact,.012*(1+.15*k)*scene.impact,hueAt(i),boxes);
@@ -620,18 +645,18 @@
    }
    const charge=(scene.hit?readyAura:clamp(t/s.wind))*(k>=3?1:k===2?.46:k===1?.24:.12),impact=scene.impact,landing=scene.landed?Math.max(0,1-(a-s.flight)/920):0,flightBoost=scene.hit?Math.max(0,1-a/s.flight):0;
    if(charge>0){
-    const fade=scene.hit?readyAura:1;
-    if(k<2)ring(add(auraRoot,V(0,.04,0)),.34+charge*.42,22,i=>i%2?col:white,.0075*fade);
+    const fade=scene.hit?readyAura:auraMix(r,phase,t);
+    if(k<2)ring(add(auraRoot,V(0,.04,0)),.34+charge*.42,22,i=>i%2?hueAt(i):white,.0075*fade);
     ring(add(auraRoot,V(0,.08,0)),.58+charge*(.86+.28*k),28,i=>hueAt(i),.012*fade);
-    ring(add(auraRoot,V(0,.24,0)),.34+charge*(.62+.22*k),24,i=>i%2?white:col,.0070*fade);
+    ring(add(auraRoot,V(0,.24,0)),.34+charge*(.62+.22*k),24,i=>i%2?white:hueAt(i),.0070*fade);
     for(let i=0;i<14+k*2;i++){
       const ang=i*2*Math.PI/(14+k*2)+anim/260,base=add(auraRoot,V(Math.cos(ang)*(.16+.10*charge),.22,Math.sin(ang)*(.16+.10*charge)));
       const tip=add(auraRoot,V(Math.cos(ang)*(.42+.18*charge),.92+.22*Math.sin(i*.8+anim/140),Math.sin(ang)*(.42+.18*charge)));
-      rod(base,tip,(.0035+.001*k)*fade,(.0035+.001*k)*fade,r==='LR'?rainbow[i%6]:k>=3?gold:col,boxes);
+      rod(base,tip,(.0035+.001*k)*fade,(.0035+.001*k)*fade,hueAt(i),boxes);
     }
     if(k===4){for(let layer=0;layer<3;layer++){
       const center=add(auraRoot,V(0,.16+charge*(.50+layer*.42),0));
-      ring(center,.64+layer*.24+charge*.56,28,i=>rainbow[(i+layer)%6],.0088*fade);
+      ring(center,.64+layer*.24+charge*.56,28,i=>hueAt(i+layer),.0088*fade);
     }}
    }
    if(scene.hit && flightBoost>0 && !freezeTrajectory){
@@ -665,7 +690,7 @@
   }
   function draw(mesh,data){if(!data.length)return;gl.bindVertexArray(mesh.vao);gl.bindBuffer(gl.ARRAY_BUFFER,mesh.instances);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(data),gl.DYNAMIC_DRAW);gl.drawArraysInstanced(gl.TRIANGLES,0,mesh.count,data.length/16);}
   let quality=1,slow=0,fast=0,last=null,frames=0;
-  function paint(scene,r,phase,t,view=null,anim=t){if(lost||gl.isContextLost())throw Error('SMASH_CONTEXT_LOST');const now=w.performance?.now?.()??0;if(last!==null&&now-last<150&&now-last>26){slow++;fast=0;}else{slow=Math.max(0,slow-1);if(last!==null&&now-last>=10&&now-last<19)fast++;else fast=0;}last=now;if(slow>=7){quality=Math.max(.5,quality-.1);slow=0;}if(fast>=100){quality=Math.min(1,quality+.05);fast=0;}
+  function paint(scene,r,phase,t,view=null,anim=t){anim=phase==='waiting'?LOB:phase==='shot'?LOB+anim:anim;if(lost||gl.isContextLost())throw Error('SMASH_CONTEXT_LOST');const now=w.performance?.now?.()??0;if(last!==null&&now-last<150&&now-last>26){slow++;fast=0;}else{slow=Math.max(0,slow-1);if(last!==null&&now-last>=10&&now-last<19)fast++;else fast=0;}last=now;if(slow>=7){quality=Math.max(.5,quality-.1);slow=0;}if(fast>=100){quality=Math.min(1,quality+.05);fast=0;}
    const width=Math.round(540*quality),height=Math.round(620*quality);if(surface.width!==width||surface.height!==height){surface.width=width;surface.height=height;}gl.viewport(0,0,width,height);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.useProgram(program);
    const cam=camera(r,phase,t,scene,view),forward=norm(sub(cam.focus,cam.eye)),right=norm(cross(forward,V(0,1,0))),up=cross(right,forward);
    const level=rank(r),s=shots[r]||shots.N;
@@ -712,10 +737,26 @@
     if(z>.55){
      const x=W*(.5+dot(d,right)*cam.zoom*1.52/(2*(W/H)*z)),y=H*(.5-dot(d,up)*cam.zoom*1.52/(2*z)),radius=Math.min(W*.36,H*cam.zoom*.9/z)*(1+.10*Math.sin(anim/150));
      const glow=ctx.createRadialGradient(x,y,0,x,y,radius);
-     const glowColor=phase!=='shot'?'#65eaff':r==='LR'?'#fff5d5':shots[r].color;glow.addColorStop(0,glowColor+'66');glow.addColorStop(.54,glowColor+'38');glow.addColorStop(1,glowColor+'00');
+     const glowColor=auraHue(r,phase,t,2);glow.addColorStop(0,glowColor+'66');glow.addColorStop(.54,glowColor+'38');glow.addColorStop(1,glowColor+'00');
      ctx.save();ctx.globalCompositeOperation='screen';ctx.globalAlpha=energy*(.66+.10*Math.sin(anim/120));ctx.fillStyle=glow;ctx.fillRect(0,0,W,H);ctx.restore();
     }
    }
+   // Draw full-body light trails on the composited frame, so they remain
+   // visible from every impact camera, even where the mesh occludes the 3D aura.
+   const bodyFX=bodyEnergyFrame(r,phase,t,scene,anim,quality);
+   const fxProject=p=>{const d=sub(p,cam.eye),z=dot(d,forward);if(z<.55)return null;return V(W*(.5+dot(d,right)*cam.zoom*1.52/(2*(W/H)*z)),H*(.5-dot(d,up)*cam.zoom*1.52/(2*z)),z);};
+   ctx.save();ctx.globalCompositeOperation='screen';ctx.lineCap='round';ctx.lineJoin='round';
+   for(const arc of bodyFX.arcs){for(let i=1;i<arc.points.length;i++){
+    const p=fxProject(arc.points[i-1]),q=fxProject(arc.points[i]);if(!p||!q||Math.hypot(p[0]-q[0],p[1]-q[1])>W*.6)continue;
+    const fade=Math.sin(Math.PI*i/arc.points.length);ctx.beginPath();ctx.moveTo(p[0],p[1]);ctx.lineTo(q[0],q[1]);
+    ctx.strokeStyle=arc.color;ctx.globalAlpha=arc.alpha*fade*.24;ctx.lineWidth=arc.width*4;ctx.stroke();
+    ctx.globalAlpha=arc.alpha*fade;ctx.lineWidth=arc.width;ctx.stroke();
+    ctx.strokeStyle='#ffffff';ctx.globalAlpha=arc.alpha*fade*.6;ctx.lineWidth=Math.max(.6,arc.width*.28);ctx.stroke();
+   }}
+   for(const spark of bodyFX.sparks){const p=fxProject(spark.p),q=fxProject(spark.q);if(!p||!q||Math.hypot(p[0]-q[0],p[1]-q[1])>W*.4)continue;
+    ctx.globalAlpha=spark.alpha*.55;ctx.strokeStyle=spark.color;ctx.lineWidth=spark.size*3;ctx.beginPath();ctx.moveTo(q[0],q[1]);ctx.lineTo(p[0],p[1]);ctx.stroke();
+    ctx.globalAlpha=spark.alpha;ctx.strokeStyle='#ffffff';ctx.lineWidth=spark.size;ctx.stroke();ctx.fillStyle=spark.color;ctx.beginPath();ctx.arc(p[0],p[1],spark.size*1.3,0,Math.PI*2);ctx.fill();
+   }ctx.restore();
    // Soft bloom around the current hit/landing, with a continuous fade.
    // No full-screen strobe; reduced-motion bypasses the animated path.
    if(phase==='shot'){
@@ -754,7 +795,7 @@
   function still(r,phase,ms){stop();select();try{render(r,phase,ms,null,ms);return true;}catch{return false;}}
   return {run,still,stop,reset,prepare,duration:playDuration,mode:()=>selected||'unselected',model:()=>selected==='webgl2'?accelerated?.model?.()||'procedural':'canvas2d'};
  }
- w.SMD1MySmashCourt=Object.freeze({create,sample,duration,LOB,shots,camera,logicalTime,cinematicFrame,cinematicDuration,bodyAura,swingSparks});
+ w.SMD1MySmashCourt=Object.freeze({create,sample,duration,LOB,shots,camera,logicalTime,cinematicFrame,cinematicDuration,bodyAura,swingSparks,bodyEnergyFrame,auraHue,auraMix});
 })(window);
 </script>
 <script>
