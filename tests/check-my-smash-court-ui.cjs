@@ -5,7 +5,7 @@ module.exports=async function(assets){
  vm.runInNewContext(assets['d1-my-smash-court.js'],{window:w});const api=w.SMD1MySmashCourt;
  const names=['ドロップ','カットドロップ','スマッシュ','ジャンプスマッシュ','スーパージャンプスマッシュ'];const rarities=['N','R','SR','UR','LR'];
  assert.deepEqual(rarities.map(r=>api.shots[r].name),names);
- const before=api.sample('N','waiting',0);for(const r of rarities){const s=api.shots[r],hit=api.sample(r,'shot',s.wind),end=api.sample(r,'shot',api.duration(r));assert.equal(hit.hit,true);assert.deepEqual(hit.shuttle,hit.target);assert.deepEqual(hit.player.racket,hit.target);assert.equal(end.landed,true);assert.equal(end.shot,s.name);const netTime=s.wind+s.flight*3.45/(3.45-s.land[2]);assert.ok(api.sample(r,'shot',netTime).shuttle[1]>1.55,'shot must clear net: '+r);assert.deepEqual(api.sample(r,'waiting',0).shuttle,before.shuttle);for(const ms of [0,s.wind/2,s.wind,s.wind+70,api.duration(r)]){const p=api.sample(r,'shot',ms);assert.ok(p.shuttle.every(Number.isFinite));assert.ok(Object.values(p.player.joints).every(v=>v.every(Number.isFinite)));}}
+ const before=api.sample('N','waiting',0);for(const r of rarities){const s=api.shots[r],hit=api.sample(r,'shot',s.wind),end=api.sample(r,'shot',api.duration(r));assert.equal(hit.hit,true);assert.deepEqual(hit.shuttle,hit.target);assert.deepEqual(hit.player.racket,hit.target);assert.equal(end.landed,true);assert.equal(end.shot,s.name);const netTime=s.wind+s.flight*hit.target[2]/(hit.target[2]-s.land[2]);assert.ok(api.sample(r,'shot',netTime).shuttle[1]>1.55,'shot must clear net: '+r);assert.deepEqual(api.sample(r,'waiting',0).shuttle,before.shuttle);for(const ms of [0,s.wind/2,s.wind,s.wind+70,api.duration(r)]){const p=api.sample(r,'shot',ms);assert.ok(p.shuttle.every(Number.isFinite));assert.ok(Object.values(p.player.joints).every(v=>v.every(Number.isFinite)));}}
  for(const r of rarities){const total=api.cinematicDuration(r);let prev=-1;for(let i=0;i<=100;i++){const at=api.logicalTime(r,total*i/100,total);assert.ok(at>=prev-1e-7);prev=at;const scene=api.sample(r,'shot',at),cam=api.camera(r,'shot',at,scene);assert.ok([...cam.eye,...cam.focus,cam.zoom].every(Number.isFinite));}assert.ok(Math.abs(prev-api.duration(r))<1e-6);}
  assert.ok(api.cinematicDuration('LR')>api.cinematicDuration('UR'));
  for(const r of rarities){const s=api.shots[r];for(const ms of [0,s.wind*.5,s.wind,s.wind+120,s.wind+500]){const model=api.sample(r,'shot',ms).player,j=model.joints,dist=(a,b)=>Math.hypot(...a.map((v,i)=>v-b[i]));assert.ok(Math.abs(dist(j.rs,j.elbow)-.34)<.002);assert.ok(Math.abs(dist(j.elbow,j.hand)-.32)<.002);assert.ok(Math.abs(dist(j.hand,model.racket)-.66)<.012);}}
@@ -16,8 +16,22 @@ module.exports=async function(assets){
  for(const r of rarities){
   const s=api.shots[r];
   assert.deepEqual(api.sample(r,'waiting',0).player,before.player);
+  assert.deepEqual(api.sample(r,'lob',api.LOB).player,before.player);
+  assert.deepEqual(api.sample(r,'shot',0).player,before.player);
+  const initial=api.sample(r,'lob',0).player;
+  assert.ok(Math.abs(initial.joints.rf[2]-initial.joints.lf[2])<.001);
+  assert.ok(Math.abs(before.player.twist)>1.1&&Math.abs(initial.twist)<.001);
+  const sub3=(a,b)=>a.map((x,i)=>x-b[i]),unit=a=>a.map(x=>x/Math.hypot(...a)),dot3=(a,b)=>a.reduce((sum,x,i)=>sum+x*b[i],0);
+  for(let t=0;t<=api.LOB;t+=20){
+   const p=api.sample(r,'lob',t).player,j=p.joints;
+   assert.ok(j.elbow[1]<=j.rs[1]);
+   assert.ok(Math.abs(dot3(unit(sub3(j.rs,j.elbow)),unit(sub3(j.hand,j.elbow))))<1e-6,'right angle ready');
+   assert.ok(dot3(unit(sub3(j.hand,j.elbow)),p.dir)>1-1e-6,'straight ready racket');
+  }
   for(let t=0;t<=s.wind+s.flight;t+=8){
    const m=api.sample(r,'shot',t).player,j=m.joints;
+   assert.ok(j.elbow[1]<=j.rs[1]+1e-8,'elbow below shoulder '+r);
+   if(m.stage<=.66)assert.ok(dot3(unit(sub3(j.hand,j.elbow)),m.dir)>1-1e-6,'straight preparation '+r);
    for(const [a,b,len] of [['lh','lk',.445],['lk','lf',.425],['rh','rk',.445],['rk','rf',.425]])assert.ok(Math.abs(distance(j[a],j[b])-len)<.002,'leg length '+r+' '+t);
    if(!s.jump)for(const foot of [j.lf,j.rf])assert.ok(Math.abs(foot[1]-.075)<.045,'planted foot '+r+' '+t);
   }
@@ -25,12 +39,17 @@ module.exports=async function(assets){
   assert.ok(distance(near.player.racket,impact.player.racket)<.06,'racket approach '+r);
   assert.ok(distance(after.player.racket,impact.player.racket)<.06,'racket follow through '+r);
   const land=api.sample(r,'shot',s.wind+s.flight);
+  const beforeLand=api.sample(r,'shot',s.wind+s.flight-1);
+  assert.deepEqual(land.other.root,beforeLand.other.root,'opponent stationary until landing');
+  const final=api.sample(r,'shot',api.duration(r));
+  if(['SR','UR','LR'].includes(r))assert.ok(Math.abs(final.other.root[0])>3.05||Math.abs(final.other.root[2])>6.7,'opponent outside court');
+  assert.ok(distance(final.player.joints.hand,final.player.joints.lh)<.25,'left waist finish');
   for(const foot of [land.player.joints.lf,land.player.joints.rf])assert.ok(foot[1]<.14,'settled by shuttle landing '+r);
  }
  // Verify actual posed joints: bow stance, leading left hand, shoulder
  // reversal, scissor foot switch, and cross-body follow-through.
  for(const r of ['SR','UR','LR']){
-  const s=api.shots[r],bow=api.sample(r,'shot',s.wind*.30).player.joints,hit=api.sample(r,'shot',s.wind).player.joints,land=api.sample(r,'shot',s.wind+s.flight).player.joints;
+  const s=api.shots[r],bow=api.sample(r,'waiting',0).player.joints,hit=api.sample(r,'shot',s.wind).player.joints,land=api.sample(r,'shot',s.wind+s.flight).player.joints;
   assert.ok(bow.rs[2]>bow.ls[2]+.15,'side-on bow '+r);
   assert.ok(bow.lHand[1]>bow.ls[1]+.22,'non-racket arm sights shuttle '+r);
   assert.ok(hit.rs[2]<hit.ls[2],'shoulder turns through hit '+r);
@@ -49,7 +68,7 @@ module.exports=async function(assets){
  assert.ok(api.shots.LR.jump>api.shots.UR.jump&&api.shots.UR.jump>api.shots.SR.jump);assert.ok(api.shots.N.flight>api.shots.SR.flight&&api.shots.R.land[0]<api.shots.N.land[0]);
  const gradient={addColorStop(){}};const ctx=new Proxy({createLinearGradient:()=>gradient,createRadialGradient:()=>gradient},{get:(o,k)=>o[k]??(()=>{})});const canvas={getContext:()=>ctx};const court=api.create(canvas);assert.ok(court);assert.ok(court.still('N','waiting',0));
  let completed=0;court.run('LR','shot',api.duration('LR'),ok=>{assert.equal(ok,true);completed++;});const frame=t=>{const [id,f]=callbacks.entries().next().value;callbacks.delete(id);f(t);};frame(0);frame(500);frame(4000);assert.equal(completed,1);assert.equal(callbacks.size,0);
- let landed=0;court.run('N','shot',api.duration('N'),()=>{throw Error('must land first');},()=>landed++);frame(0);frame(api.shots.N.wind+api.shots.N.flight-1);assert.equal(landed,0);frame(api.shots.N.wind+api.shots.N.flight);assert.equal(landed,1);assert.equal(callbacks.size,0);
+ let landed=0;court.run('N','shot',api.duration('N'),()=>{throw Error('must land first');},()=>landed++);frame(0);frame(api.shots.N.wind+api.shots.N.flight-1);assert.equal(landed,0);frame(api.shots.N.wind+api.shots.N.flight);assert.equal(landed,0);frame(api.duration('N')-1);assert.equal(landed,0);frame(api.duration('N'));assert.equal(landed,1);assert.equal(callbacks.size,0);
  court.run('N','lob',api.LOB,()=>completed++);court.stop();assert.equal(callbacks.size,0);assert.equal(completed,1);
  // State integration: no shot before lob end + tap, explicit skip, no redraw.
  const elem=()=>({hidden:false,disabled:false,value:'',textContent:'',children:[],handlers:{},open:false,addEventListener(n,f){this.handlers[n]=f;},append(...x){this.children.push(...x);},replaceChildren(...x){this.children=x;},showModal(){this.open=true;},close(){this.open=false;}});
