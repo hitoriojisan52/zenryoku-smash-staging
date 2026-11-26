@@ -27,6 +27,17 @@ module.exports=async function(assets){
   const land=api.sample(r,'shot',s.wind+s.flight);
   for(const foot of [land.player.joints.lf,land.player.joints.rf])assert.ok(foot[1]<.14,'settled by shuttle landing '+r);
  }
+ // Verify actual posed joints: bow stance, leading left hand, shoulder
+ // reversal, scissor foot switch, and cross-body follow-through.
+ for(const r of ['SR','UR','LR']){
+  const s=api.shots[r],bow=api.sample(r,'shot',s.wind*.30).player.joints,hit=api.sample(r,'shot',s.wind).player.joints,land=api.sample(r,'shot',s.wind+s.flight).player.joints;
+  assert.ok(bow.rs[2]>bow.ls[2]+.15,'side-on bow '+r);
+  assert.ok(bow.lHand[1]>bow.ls[1]+.22,'non-racket arm sights shuttle '+r);
+  assert.ok(hit.rs[2]<hit.ls[2],'shoulder turns through hit '+r);
+  assert.ok(bow.rf[2]>bow.lf[2]&&land.rf[2]<land.lf[2],'scissor foot switch '+r);
+  const finish=api.sample(r,'shot',s.wind+s.flight*.80).player;
+  assert.ok(finish.racket[1]<api.sample(r,'shot',s.wind).player.racket[1]-.50,'low follow through '+r);
+ }
  assert.ok(api.shots.LR.jump>api.shots.UR.jump&&api.shots.UR.jump>api.shots.SR.jump);assert.ok(api.shots.N.flight>api.shots.SR.flight&&api.shots.R.land[0]<api.shots.N.land[0]);
  const gradient={addColorStop(){}};const ctx=new Proxy({createLinearGradient:()=>gradient,createRadialGradient:()=>gradient},{get:(o,k)=>o[k]??(()=>{})});const canvas={getContext:()=>ctx};const court=api.create(canvas);assert.ok(court);assert.ok(court.still('N','waiting',0));
  let completed=0;court.run('LR','shot',api.duration('LR'),ok=>{assert.equal(ok,true);completed++;});const frame=t=>{const [id,f]=callbacks.entries().next().value;callbacks.delete(id);f(t);};frame(0);frame(500);frame(4000);assert.equal(completed,1);assert.equal(callbacks.size,0);

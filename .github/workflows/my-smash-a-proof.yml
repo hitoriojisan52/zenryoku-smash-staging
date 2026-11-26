@@ -33,11 +33,19 @@ jobs:
               Path('/tmp/a-'+r+'.html').write_text(html.replace('</html>',script+'</html>'))
           for frame,expr in [('COMMON','court.still("N","lob",0)'),('WAIT','court.still("N","waiting",0)'),('LR-land','court.still("LR","shot",api.shots["LR"].wind+api.shots["LR"].flight)')]:
               Path('/tmp/a-'+frame+'.html').write_text(html.replace('</html>','<script>'+expr+';</script></html>'))
+          for r in ['SR','UR','LR']:
+              for label,fraction in [('bow',.30),('throw',.72),('follow',1.42),('feet',2.0)]:
+                  if fraction<=1:
+                      expr='api.shots["'+r+'"].wind*'+str(fraction)
+                  else:
+                      expr='api.shots["'+r+'"].wind+api.shots["'+r+'"].flight*'+str(fraction-1)
+                  script='<script>court.still("'+r+'","shot",'+expr+');</script>'
+                  Path('/tmp/a-'+r+'-'+label+'.html').write_text(html.replace('</html>',script+'</html>'))
           for r in ['UR','LR']:
               script='<script>court.still("'+r+'","shot",api.shots["'+r+'"].wind+api.shots["'+r+'"].flight*.55);</script>'
               Path('/tmp/a-'+r+'-flight.html').write_text(html.replace('</html>',script+'</html>'))
           PY
-          for frame in COMMON WAIT N R SR UR LR UR-flight LR-flight LR-land; do
+          for frame in COMMON WAIT N R SR UR LR UR-flight LR-flight LR-land SR-bow SR-throw SR-follow SR-feet UR-bow UR-throw UR-follow UR-feet LR-bow LR-throw LR-follow LR-feet; do
             timeout 30 google-chrome --headless --no-sandbox --disable-dev-shm-usage --use-angle=swiftshader --enable-unsafe-swiftshader --disable-background-networking --hide-scrollbars --window-size=570,900 --user-data-dir="/tmp/a-chrome-$frame" --screenshot="$PWD/output-a/$frame.png" "file:///tmp/a-$frame.html"
           done
       - uses: actions/upload-artifact@v4
