@@ -504,7 +504,7 @@ const {DatabaseSync}=require('node:sqlite');
  assert.equal(await runEntry(me,'?entry=registration'),'/d1-app/liff/registration.html');
  assert.equal(await runEntry(me,'?entry=match'),'/d1-app/liff/match-view.html');assert.equal(await runEntry(me,'?entry=matchManage'),'/d1-app/liff/match.html');
  assert.equal(await runEntry(me,'?entry=attendance'),'/d1-app/liff/attendance.html');
- for(const key of ['cash','ledger','participantManage','reimbursement','tournament','adminManagement'])assert.equal(await runEntry(me,'?entry='+key),'/d1-app/liff/live.html?screen='+key);
+ for(const key of ['cash','ledger','participantManage','reimbursement','tournament','adminManagement','dutyManagement'])assert.equal(await runEntry(me,'?entry='+key),'/d1-app/liff/live.html?screen='+key);
  assert.equal(await runEntry(me,'?entry=visitor'),'/d1-app/liff/visitor.html');
  assert.equal(await runEntry(me,'?entry=visitorAdmin'),'/d1-app/liff/visitor-admin.html');
  assert.equal(await runEntry(me,'?entry=access'),'/d1-app/liff/access.html');
@@ -694,7 +694,7 @@ const {DatabaseSync}=require('node:sqlite');
  assert.equal(rejoinedInfo.role,'member');assert.equal(rejoinedInfo.memberId,rejoined.memberId);
  assert.equal((await worker(new Request(origin+'/d1-app/liff/live.html',{headers:jh}),me,{clock:()=>now,legacyAssets:{'live.html':'standard'}})).status,200);
  const directScreen=(q,h)=>worker(new Request(origin+'/d1-app/liff/live.html'+q,{headers:h}),me,{clock:()=>now,legacyAssets:{'live.html':'<body>direct</body>'}});
- for(const key of ['cash','ledger','participantManage','reimbursement','tournament','adminManagement']){assert.equal((await directScreen('?screen='+key,{})).headers.get('location'),'/d1-app/liff/?entry='+key);assert.equal((await directScreen('?screen='+key,jh)).status,403);}
+ for(const key of ['cash','ledger','participantManage','reimbursement','tournament','adminManagement','dutyManagement']){assert.equal((await directScreen('?screen='+key,{})).headers.get('location'),'/d1-app/liff/?entry='+key);assert.equal((await directScreen('?screen='+key,jh)).status,403);}
  assert.equal((await directScreen('?screen=__proto__',{})).status,404);assert.equal((await directScreen('?screen=cash&screen=ledger',{})).status,404);
 
  assert.equal((await doM('attendance/mine',lh,{})).status,401);

@@ -93,8 +93,8 @@ export async function discoverCatalog(token,fetcher=fetch,{exclusive=false,tallI
  if(!Array.isArray(v?.richmenus)||v.richmenus.length>1000)fail();
  const defs=menuDefinitions(),oldDefs=menuDefinitions(true);
  const tall=tallId?tallDefinitions(tallId):{},expanded=tallId?expandedDefinitions(tallId):{};
- const tabbed=tallId?tabbedDefinitions(STAGE_LIFF,tallId):{};
- const expected=new Map([...Object.entries(tabbed),...Object.entries(oldDefs),...Object.entries(defs),['admin',adminDefinition()],...Object.entries(directDefinitions()),...Object.entries(tall),...Object.entries(expanded)].map(([role,d])=>[d.name,{role,d}]));
+ const tabbed=tallId?tabbedDefinitions(STAGE_LIFF,tallId):{},tabbedV8=tallId?tabbedDefinitions(STAGE_LIFF,tallId,8):{};
+ const expected=new Map([...Object.entries(tabbedV8),...Object.entries(tabbed),...Object.entries(oldDefs),...Object.entries(defs),['admin',adminDefinition()],...Object.entries(directDefinitions()),...Object.entries(tall),...Object.entries(expanded)].map(([role,d])=>[d.name,{role,d}]));
  const byName={};
  for(const m of v.richmenus){
   const e=expected.get(m?.name);
@@ -104,7 +104,7 @@ export async function discoverCatalog(token,fetcher=fetch,{exclusive=false,tallI
   byName[m.name]=richMenuId;
  }
  const collect=d=>Object.fromEntries(Object.entries(d).filter(([,v])=>Object.hasOwn(byName,v.name)).map(([k,v])=>[k,byName[v.name]]));
- return {legacy:collect(oldDefs),current:collect(defs),admin:byName[adminDefinition().name]||null,direct:collect(directDefinitions()),tall:collect(tall),expanded:collect(expanded),tabbed:collect(tabbed),ids:Object.values(byName)};
+ return {legacy:collect(oldDefs),current:collect(defs),admin:byName[adminDefinition().name]||null,direct:collect(directDefinitions()),tall:collect(tall),expanded:collect(expanded),tabbed:collect(tabbed),tabbedV8:collect(tabbedV8),ids:Object.values(byName)};
 }
 export async function discoverMenus(token,fetcher=fetch,{exclusive=false,allowPartial=false}={}){
  const c=await discoverCatalog(token,fetcher,{exclusive});
@@ -136,15 +136,18 @@ export async function syncMenu(token,db,sub,fetcher=fetch,known=null,pinAuthorit
  if(Object.keys(ids).length!==3||Object.values(ids).some(x=>!menuId(x))||(known&&!same(known,ids)))fail();
  const current=await linkedMenu(token,sub,fetcher);
  if(current!==null&&!catalog.ids.includes(current))fail();
- const fullTabs=tallId&&Object.keys(catalog.tabbed).length===Object.keys(tabbedDefinitions(STAGE_LIFF,tallId)).length;
- const readyTabs=fullTabs&&tabbedAliasMatches(catalog.tabbed,(await menuApi(token,'/richmenu/alias/list',{fetcher}))?.aliases);
+ const expectedCount=tallId?Object.keys(tabbedDefinitions(STAGE_LIFF,tallId)).length:0;
+ const fullV7=expectedCount>0&&Object.keys(catalog.tabbed).length===expectedCount,fullV8=expectedCount>0&&Object.keys(catalog.tabbedV8).length===expectedCount;
+ const aliases=fullV7||fullV8?(await menuApi(token,'/richmenu/alias/list',{fetcher}))?.aliases:null;
+ const selectedTabs=fullV8&&tabbedAliasMatches(catalog.tabbedV8,aliases,8)?catalog.tabbedV8:fullV7&&tabbedAliasMatches(catalog.tabbed,aliases)?catalog.tabbed:null;
+ const readyTabs=selectedTabs!==null;
  const resolve=role=>role!=='registration'&&Object.keys(catalog.expanded).length===3?catalog.expanded[role]:role!=='registration'&&Object.keys(catalog.tall).length===3?catalog.tall[role]:role!=='registration'&&Object.keys(catalog.direct).length===3?catalog.direct[role]:role==='admin'?(Object.keys(catalog.current).length===3&&catalog.admin?catalog.admin:ids.manager):ids[role];
  const role=await desiredMenu(db,sub,pinAuthorityEnabled);
  const hidden=!!(readyTabs&&role!=='registration'&&smashEnabled&&await mayDiscoverMySmash(db,sub));
- const currentKey=Object.keys(catalog.tabbed).find(k=>catalog.tabbed[k]===current);
- const wanted=readyTabs&&role!=='registration'?(preserveTab&&tabbedAllowed(currentKey,role,hidden)?current:catalog.tabbed[tabKey(role,hidden)]):resolve(role);
+ const currentKey=Object.keys(selectedTabs||{}).find(k=>selectedTabs[k]===current);
+ const wanted=readyTabs&&role!=='registration'?(preserveTab&&tabbedAllowed(currentKey,role,hidden)?current:selectedTabs[tabKey(role,hidden)]):resolve(role);
  // A prior partial external activation must not link a definition with no image.
- if(wanted===catalog.admin||Object.values(catalog.direct).includes(wanted)||Object.values(catalog.tall).includes(wanted)||Object.values(catalog.expanded).includes(wanted)||Object.values(catalog.tabbed).includes(wanted)){
+ if(wanted===catalog.admin||Object.values(catalog.direct).includes(wanted)||Object.values(catalog.tall).includes(wanted)||Object.values(catalog.expanded).includes(wanted)||Object.values(catalog.tabbed).includes(wanted)||Object.values(catalog.tabbedV8).includes(wanted)){
   const bytes=await menuApi(token,'/richmenu/'+wanted+'/content',{fetcher,missing:true});
   if(!bytes||bytes.length<100||[137,80,78,71,13,10,26,10].some((v,i)=>bytes[i]!==v))fail();
   const png=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
