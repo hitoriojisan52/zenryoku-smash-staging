@@ -36,7 +36,7 @@ function describe(x){
  let label=labels[x.operation]||'記録済み業務操作',details=[];
  const push=(k,val)=>{if(val)details.push(k+'：'+val);};
  if(x.operation==='developer.pin_change'||x.operation==='developer.enroll')return {at:time(x.timestamp_raw),label,details:[]};
- if(x.operation==='notification.setting'){push('通知区分',a.kind==='group'?'グループ':a.kind==='follow'?'個別フォロー':'');push('設定',typeof a.enabled==='boolean'?(a.enabled?'ON':'OFF'):'');}
+ if(x.operation==='notification.setting'){push('通知区分',a.kind==='group'?'グループ':a.kind==='follow'?'個別フォロー':a.kind==='application'?'利用申請':a.kind==='visitor'?'ビジター申請':'');push('設定',typeof a.enabled==='boolean'?(a.enabled?'ON':'OFF'):'');}
  if(x.operation==='developer.self_role'){const from=category(a.from),to=category(a.to);if(from&&to)details.push(from+' → '+to);}
  if(['attendance.submit','participant.change'].includes(x.operation)){const status=category(a.attendanceStatus)||(typeof a.attending==='boolean'?(a.attending?'参加':'欠席'):'');if(a.action==='delete')label='参加者回答削除';else push('出欠',status);}
  if(x.operation==='visitor.decide'||x.operation==='visitor.modify')push('状態',category(a.status));

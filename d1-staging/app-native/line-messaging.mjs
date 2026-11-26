@@ -91,7 +91,7 @@ export function queueRichMenu(env,sub,{fetchImpl=fetch,waitUntil}={}){
 // Called only after the fenced visitor transaction commits. Recipients are
 // resolved from current D1 membership, never supplied by the browser. The
 // synchronous, bounded attempt is independent of the committed business result.
-export async function sendVisitorNotification(env,notice,{fetchImpl=fetch}={}){
+export async function sendVisitorNotification(env,notice,{fetchImpl=fetch,deliver}={}){
  if(!messagingReady(env))return 'unconfirmed';
  try{
   if(!notice||!['request','decision'].includes(notice.kind)||typeof notice.ownerMemberId!=='string'||!dateOk(notice.date))return 'unconfirmed';
@@ -110,11 +110,11 @@ export async function sendVisitorNotification(env,notice,{fetchImpl=fetch}={}){
    lines.push('申請者：'+applicant);
    if(notice.contactNote.trim())lines.push('連絡事項：'+notice.contactNote.trim());
    lines.push('運用管理ツールのビジター管理でご確認ください。');
-   const r=await db.prepare('SELECT line_user_id FROM members WHERE active=1 AND is_admin=1 ORDER BY member_id LIMIT 101').bind().all();
+   if(!deliver){const r=await db.prepare('SELECT line_user_id FROM members WHERE active=1 AND is_admin=1 ORDER BY member_id LIMIT 101').bind().all();
    if(r?.success!==true||!Array.isArray(r.results)||r.results.length>100||r.results.some(x=>!SUBJECT.test(x.line_user_id||'')))return 'unconfirmed';
    if(!r.results.length)return 'no_admin';
    const ids=[...new Set(r.results.map(x=>x.line_user_id))];
-   endpoint=ids.length===1?'push':'multicast';recipient=ids.length===1?ids[0]:ids;
+   endpoint=ids.length===1?'push':'multicast';recipient=ids.length===1?ids[0]:ids;}
   }else{
    if(!['approved','rejected'].includes(notice.status)||typeof notice.contactNote!=='string'||notice.contactNote.length>500)return 'unconfirmed';
    lines.push('結果：'+(notice.status==='approved'?'承認':'却下'));
@@ -122,9 +122,12 @@ export async function sendVisitorNotification(env,notice,{fetchImpl=fetch}={}){
    endpoint='push';recipient=owner.line_user_id;
   }
   const text=lines.join('\n');if(!validText(text))return 'unconfirmed';
+  const messages=[{type:'text',text}];
+  if(notice.kind==='request'&&/^\d{10}-[A-Za-z0-9]{8,20}$/.test(env.APP_NATIVE_LIFF_ID||'')&&/^[A-Za-z0-9_-]{3,100}$/.test(notice.practiceId||''))messages.push({type:'template',altText:'ビジター管理',template:{type:'buttons',text:'ビジター申請の確認はこちらから',actions:[{type:'uri',label:'ビジター管理',uri:'https://liff.line.me/'+env.APP_NATIVE_LIFF_ID+'?entry=visitorAdmin&practiceId='+encodeURIComponent(notice.practiceId)}]}});
+  if(deliver)return await deliver({messages});
   const deadline=AbortSignal.timeout(5000),bounded=(u,o)=>fetchImpl(u,{...o,signal:deadline});
   const token=await issueMessagingToken(env.APP_NATIVE_MESSAGING_CHANNEL_ID,env.APP_NATIVE_MESSAGING_SECRET,bounded);
-  const res=await bounded('https://api.line.me/v2/bot/message/'+endpoint,{method:'POST',redirect:'manual',headers:{authorization:'Bearer '+token,'content-type':'application/json','X-Line-Retry-Key':crypto.randomUUID()},body:JSON.stringify({to:recipient,messages:[{type:'text',text}]})});
+  const res=await bounded('https://api.line.me/v2/bot/message/'+endpoint,{method:'POST',redirect:'manual',headers:{authorization:'Bearer '+token,'content-type':'application/json','X-Line-Retry-Key':crypto.randomUUID()},body:JSON.stringify({to:recipient,messages})});
   // API acceptance is NOT evidence of delivery to the recipient. No automatic resend.
   return res.status===200&&!res.redirected?'accepted':'unconfirmed';
  }catch{return 'unconfirmed';}

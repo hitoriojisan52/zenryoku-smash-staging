@@ -304,7 +304,7 @@ export async function changeVisitor({db,verifiedLineSubject:sub,body:b,auditHmac
  // External notification is separate from a committed business operation. Replays above never send.
  if((request||decide)&&typeof onVisitorCommitted==='function'){
   let notificationStatus='unconfirmed';
-  try{const n=request?visitorFields(b):{name:v.name,kana:v.name_kana,memo:v.memo};notificationStatus=await onVisitorCommitted({kind:request?'request':'decision',ownerMemberId:request?m.member_id:v.requested_by_member_id,date:p.practice_date,place:p.place,name:n.name,kana:n.kana,memo:n.memo,status,contactNote});}catch{}
+  try{const n=request?visitorFields(b):{name:v.name,kana:v.name_kana,memo:v.memo};notificationStatus=await onVisitorCommitted({kind:request?'request':'decision',ownerMemberId:request?m.member_id:v.requested_by_member_id,practiceId:id,requestId:target,operationId:b.operationId,date:p.practice_date,place:p.place,name:n.name,kana:n.kana,memo:n.memo,status,contactNote});}catch{}
   return done({...response,notificationStatus});
  }
  return done(response);

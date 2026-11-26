@@ -2,7 +2,7 @@
 (function(){
  'use strict';
  const $=id=>document.getElementById(id);
- let loading=false,closed=false,ready=false;
+ let loading=false,closed=false,ready=false,noticeSelected=false;
  const status=(kind,message)=>{const n=$('visitorAdminPageStatus');n.className='stage-system-message stage-system-message--'+kind;n.textContent=message;};
  function invalidate(){ready=false;$('visitorAdminCards').replaceChildren();$('visitorAdminPractice').disabled=true;}
  async function call(path,body){
@@ -23,6 +23,7 @@
    window.SMVisitor.setup({api:call,actor});
    await window.SMVisitor.loadAdmin(()=>!closed);
    if(closed)return;
+   if(!noticeSelected){noticeSelected=true;const target=document.body.dataset.noticePractice,select=$('visitorAdminPractice');if(target&&Array.from(select.options).some(o=>o.value===target)){select.value=target;select.dispatchEvent(new Event('change'));}}
    ready=true;status('neutral','');
   }catch(e){if(!closed){invalidate();status('error',window.SMD1Errors.details(e).message);}}
   finally{loading=false;if(!closed){$('visitorAdminRefresh').disabled=false;$('visitorAdminContent').inert=false;}}
