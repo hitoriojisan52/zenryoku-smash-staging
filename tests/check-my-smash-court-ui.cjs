@@ -20,6 +20,16 @@ module.exports=async function(assets){
    assert.ok(v1.eye[2]<scene.player.root[2]-4&&v2.eye[0]>scene.player.root[0]+3,'front then side');
   }
  }
+ // v15: actual swing sparks advance even though the contact pose is frozen.
+ for(const r of rarities){
+  const s=api.shots[r],waiting=api.sample(r,'waiting',0).other,hit=api.sample(r,'shot',s.wind);
+  assert.ok(waiting.joints.elbow[1]<waiting.joints.rs[1]&&waiting.joints.lEl[1]<waiting.joints.ls[1]);
+  for(const t of [0,900,1800])assert.deepEqual(api.sample(r,'lob',t).other,waiting);
+  assert.deepEqual(hit.other,waiting);
+  const a=api.swingSparks(r,hit,s.wind,1800),b=api.swingSparks(r,hit,s.wind,2000);
+  assert.ok(a.length>0&&a.every(x=>x.size>0));assert.notDeepEqual(a,b);
+ }
+ assert.deepEqual(rarities.map(r=>api.shots[r].color),['#ffffff','#56c4ff','#ff4747','#ffce5b','#fff5d5']);
  const before=api.sample('N','waiting',0);for(const r of rarities){const s=api.shots[r],hit=api.sample(r,'shot',s.wind),end=api.sample(r,'shot',api.duration(r));assert.equal(hit.hit,true);assert.deepEqual(hit.shuttle,hit.target);assert.deepEqual(hit.player.racket,hit.target);assert.equal(end.landed,true);assert.equal(end.shot,s.name);const netTime=s.wind+s.flight*hit.target[2]/(hit.target[2]-s.land[2]);assert.ok(api.sample(r,'shot',netTime).shuttle[1]>1.55,'shot must clear net: '+r);assert.deepEqual(api.sample(r,'waiting',0).shuttle,before.shuttle);for(const ms of [0,s.wind/2,s.wind,s.wind+70,api.duration(r)]){const p=api.sample(r,'shot',ms);assert.ok(p.shuttle.every(Number.isFinite));assert.ok(Object.values(p.player.joints).every(v=>v.every(Number.isFinite)));}}
  for(const r of rarities){const total=api.cinematicDuration(r);let prev=-1;for(let i=0;i<=100;i++){const at=api.logicalTime(r,total*i/100,total);assert.ok(at>=prev-1e-7);prev=at;const scene=api.sample(r,'shot',at),cam=api.camera(r,'shot',at,scene);assert.ok([...cam.eye,...cam.focus,cam.zoom].every(Number.isFinite));}assert.ok(Math.abs(prev-api.duration(r))<1e-6);}
  assert.ok(api.cinematicDuration('LR')>api.cinematicDuration('UR'));
