@@ -1,3 +1,4 @@
+import {revokeAdminNotices} from './admin-notice-role.mjs';
 import {effectiveDutySql} from './effective-role.mjs';
 /** Candidate. Only signed one-to-one LINE webhook calls may switch roles. */
 import {appNativeHashRequest} from './schedule-add.mjs';
@@ -158,7 +159,7 @@ export async function changeDeveloperPassphrase({db,session:s,body,now,key,seal}
  return {changed:true,current:body.next};
 }
 
-async function pinCommand(db,key,a,sub,p,e,now,start,digits,masterMode=false,k=null){
+async function pinCommand(db,key,a,sub,p,e,now,start,digits,masterMode=false,k=null,noticeEnabled=false){
  const at=Math.floor(now.getTime()/1000),event=await hash(key,'event',e.webhookEventId);
  if(await q(db,'SELECT event_hash FROM app_developer_pin_events WHERE event_hash=?',event).first())return null;
  if(p.locked_until>at)return pinReply(lockedText);
@@ -198,6 +199,7 @@ async function pinCommand(db,key,a,sub,p,e,now,start,digits,masterMode=false,k=n
   q(db,"UPDATE app_developer_switches SET state='completed' WHERE request_event=? AND state='processing' AND confirmation_event=?",x.request_event,event),changed(db),
   q(db,"UPDATE app_developer_pin_state SET revision=revision+1,failures=0,locked_until=0,pending_event=NULL WHERE member_id=? AND revision=?",a.member_id,p.revision),changed(db),
   q(db,"INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,'developer.self_role',?,?,?,?)",op,a.member_id,now.toISOString(),a.member_id,JSON.stringify({requestHash,response:{from:x.from_role,to,version:a.role_version+1}})),changed(db));
+ if(noticeEnabled&&a.is_admin===1&&admin===0)st.push(...revokeAdminNotices(db,{actor:a.member_id,memberId:a.member_id,at:now.toISOString(),roleOperationId:op,requestHash}));
  try{await batch(db,st);}catch{return pinReply(noChange);}
  return pinReply('✅ '+pinNames[to]+'に権限を変更しました。LINEから画面を開き直してください。',true);
 }
@@ -225,7 +227,7 @@ export async function handleDeveloperCommand(env,e,now){
  if(!confirm&&!start&&!(pinEnabled&&(pinStart||digits||recovery)))return null;
  const db=env.APP_NATIVE_BFF_DB,key=env.APP_NATIVE_AUDIT_HMAC_KEY,sub=e.source.userId,at=Math.floor(now.getTime()/1000);
  const a=await account(db,sub,pinEnabled);if(!a||a.phrase_hash===null)return pinEnabled&&pinStart?pinReply('権限切替を利用できません。'):null;
- if(pinEnabled){const p=await pinState(db,a.member_id);if(masterMode&&recovery)return null;if(p){const k=masterMode?await masterState(db,a.member_id):null;if(k&&(k.pin_version!==p.pin_version||p.recovery_hash!==null))return pinReply(noChange);if(recovery)return recoverPin(db,key,a,sub,p,e,now,recovery[1],recovery[2]);if(pinStart||digits)return pinCommand(db,key,a,sub,p,e,now,pinStart,digits,masterMode,k);return null;}if(pinStart)return pinReply('開発者メニューでパスフレーズを設定してください。');if(digits||recovery||masterMode)return null;}
+ if(pinEnabled){const p=await pinState(db,a.member_id);if(masterMode&&recovery)return null;if(p){const k=masterMode?await masterState(db,a.member_id):null;if(k&&(k.pin_version!==p.pin_version||p.recovery_hash!==null))return pinReply(noChange);if(recovery)return recoverPin(db,key,a,sub,p,e,now,recovery[1],recovery[2]);if(pinStart||digits)return pinCommand(db,key,a,sub,p,e,now,pinStart,digits,masterMode,k,env.APP_NATIVE_NOTIFICATION_ENABLED==='true');return null;}if(pinStart)return pinReply('開発者メニューでパスフレーズを設定してください。');if(digits||recovery||masterMode)return null;}
  const event=await hash(key,'event',e.webhookEventId);
  if(start){
   if(!equal(await developerPhraseHash(key,start[1]),a.phrase_hash))return null;
@@ -257,6 +259,7 @@ export async function handleDeveloperCommand(env,e,now){
   guard(db,activePreimage,a.member_id,sub,a.role_version+1,to),
   q(db,"UPDATE app_developer_switches SET state='completed' WHERE request_event=? AND state='processing' AND confirmation_event=?",x.request_event,event),changed(db),
   q(db,"INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,'developer.self_role',?,?,?,?)",op,a.member_id,now.toISOString(),a.member_id,JSON.stringify({requestHash,response:{from:x.from_role,to,version:a.role_version+1}})),changed(db));
+ if(env.APP_NATIVE_NOTIFICATION_ENABLED==='true'&&a.is_admin===1&&admin===0)st.push(...revokeAdminNotices(db,{actor:a.member_id,memberId:a.member_id,at:now.toISOString(),roleOperationId:op,requestHash}));
  try{await batch(db,st);}catch{return {text:noChange,changed:false};}
  return {text:'権限を'+names[to]+'に変更しました。LINEから画面を開き直してください。',changed:true};
 }

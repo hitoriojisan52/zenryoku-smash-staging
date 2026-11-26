@@ -1,4 +1,5 @@
 import {effectiveDutySql} from './effective-role.mjs';
+import {revokeAdminNotices} from './admin-notice-role.mjs';
 /** Dedicated app-native membership lifecycle. Default-off until schema/activation approval.
  * All writes use the server-verified subject and the session-fenced D1 batch.
  * No LINE subject in receipts/history; no historical attendance/finance/match mutations. */
@@ -76,7 +77,7 @@ export async function lookupMemberChange({db,verifiedLineSubject:sub,body}={}){
  const a=parseAudit(await appNativeLookupOperation(db,body.operationId),op,actor,body.targetId);
  return done(a&&a.response.operationId===body.operationId?{status:'committed',result:a.response}:{status:'unknown'});
 }
-export const memberChange=action=>async({db,verifiedLineSubject:sub,body:b,auditHmacKey,now,developerEnabled=false}={})=>{
+export const memberChange=action=>async({db,verifiedLineSubject:sub,body:b,auditHmacKey,now,developerEnabled=false,notificationEnabled=false}={})=>{
  exact(b,actions[action]);
  const target=targetFor(action,b),opId=b.operationId,op='member.manage.'+action;
  if(!idOk(target)||!opOk(opId))fail('invalid_input');
@@ -137,6 +138,7 @@ export const memberChange=action=>async({db,verifiedLineSubject:sub,body:b,audit
    }
    add('UPDATE members SET is_admin=? WHERE member_id=? AND active=1',b.role==='admin'?1:0,target);one();
    check('EXISTS(SELECT 1 FROM members m WHERE m.member_id=? AND m.active=1 AND '+roleSql(db)+'=?)',target,b.role);
+   if(notificationEnabled&&t.is_admin===1&&b.role!=='admin')statements.push(...revokeAdminNotices(db,{actor,memberId:target,at,roleOperationId:opId,requestHash:hash}));
    response.memberId=target;response.role=b.role;
   }else{
    if(target===actor||t.is_admin!==0)fail('forbidden');
