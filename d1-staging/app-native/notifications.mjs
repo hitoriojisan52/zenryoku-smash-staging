@@ -18,28 +18,41 @@ const groupConfigured=env=>gid(env.APP_NATIVE_NOTIFICATION_GROUP_ID);
 // Two independent shared settings, versioned by the existing append-only
 // operation receipts. Per-admin recipient preferences use a separate audit target.
 export const ADMIN_NOTICE_TARGETS=Object.freeze({application:'notifications:application',visitor:'notifications:visitor'});
-export const adminNoticeTarget=(kind,memberId=null)=>kind==='admin'&&id(memberId)?'notifications:admin:'+memberId:Object.hasOwn(ADMIN_NOTICE_TARGETS,kind)?ADMIN_NOTICE_TARGETS[kind]:null;
+const recipientKinds=Object.freeze({adminApplication:'application',adminVisitor:'visitor'});
+const recipientKind=kind=>Object.hasOwn(recipientKinds,kind);
+export const adminNoticeTarget=(kind,memberId=null)=>recipientKind(kind)&&id(memberId)?'notifications:admin:'+recipientKinds[kind]+':'+memberId:Object.hasOwn(ADMIN_NOTICE_TARGETS,kind)?ADMIN_NOTICE_TARGETS[kind]:null;
+// Legacy common per-admin setting remains a fallback until each kind is set.
+// Both the recipient query and the member list share this fixed SQL expression.
+export function adminRecipientEnabledSql(kind){
+ if(!Object.hasOwn(ADMIN_NOTICE_TARGETS,kind))fail('invalid_input');
+ const latest=prefix=>"(SELECT json_extract(a.result_json,'$.response.enabled') FROM operation_audit a WHERE a.operation='notification.setting' AND a.target_id='"+prefix+"'||m.member_id ORDER BY a.rowid DESC LIMIT 1)";
+ return 'COALESCE('+latest('notifications:admin:'+kind+':')+','+latest('notifications:admin:')+',1)';
+}
+export function adminRecipientVersionSql(kind){
+ if(!Object.hasOwn(ADMIN_NOTICE_TARGETS,kind))fail('invalid_input');
+ return "(SELECT COUNT(*) FROM operation_audit a WHERE a.operation='notification.setting' AND a.target_id='notifications:admin:"+kind+":'||m.member_id)";
+}
 export async function readAdminNoticeSetting(db,kind,memberId=null){
  const target=adminNoticeTarget(kind,memberId);if(!target)fail('invalid_input');
  const row=await q(db,"SELECT COUNT(*) AS version,(SELECT result_json FROM operation_audit WHERE operation='notification.setting' AND target_id=? ORDER BY rowid DESC LIMIT 1) AS latest FROM operation_audit WHERE operation='notification.setting' AND target_id=?",target,target).first();
- if(!count(row?.version))fail('unavailable');if(!row.version)return {enabled:true,version:0};
+ if(!count(row?.version))fail('unavailable');if(!row.version){if(recipientKind(kind)){const prior=await q(db,'SELECT '+adminRecipientEnabledSql(recipientKinds[kind])+' AS enabled FROM members m WHERE m.member_id=?',memberId).first();if(![0,1].includes(prior?.enabled))fail('unavailable');return {enabled:prior.enabled===1,version:0};}return {enabled:true,version:0};}
  const v=JSON.parse(row.latest)?.response;if(v?.kind!==kind||v.memberId!==memberId||v.version!==row.version||typeof v.enabled!=='boolean')fail('unavailable');
  return {enabled:v.enabled,version:row.version};
 }
 export async function changeNotificationSetting({db,verifiedLineSubject:subject,body:b,auditHmacKey,now=new Date(),env}){
  if(!notificationEnabled(env))fail('not_found');
- if(!b||Object.keys(b).length!==5||!['group','follow','application','visitor','admin'].includes(b.kind)||typeof b.enabled!=='boolean'||!count(b.expectedVersion)||!id(b.operationId)||b.operationId.length<12||!(['follow','admin'].includes(b.kind)?id(b.memberId):b.memberId===null))fail('invalid_input');
+ if(!b||Object.keys(b).length!==5||!['group','follow','application','visitor','adminApplication','adminVisitor'].includes(b.kind)||typeof b.enabled!=='boolean'||!count(b.expectedVersion)||!id(b.operationId)||b.operationId.length<12||!(['follow','adminApplication','adminVisitor'].includes(b.kind)?id(b.memberId):b.memberId===null))fail('invalid_input');
  if(b.kind==='group'&&b.enabled&&!groupConfigured(env))fail('conflict');
  const actor=await appNativeCurrentAdmin(db,subject),target=b.kind==='group'?'notifications':adminNoticeTarget(b.kind,b.memberId)||b.memberId,op='notification.setting',hash=await appNativeHashRequest(auditHmacKey,[op,actor,b.kind,target,b.enabled,b.expectedVersion]);
  const prior=await appNativeLookupOperation(db,b.operationId);
  if(prior){let v;try{v=JSON.parse(prior.result_json);}catch{fail('conflict');}if(prior.operation!==op||prior.actor_member_id!==actor||prior.target_id!==target||v.requestHash!==hash)fail('conflict');return {ok:true,data:v.response};}
  // Distinguish an already-observed version conflict from an uncertain write.
- if(b.kind==='admin'&&!await q(db,'SELECT member_id FROM members WHERE member_id=? AND active=1 AND is_admin=1',b.memberId).first())fail('conflict');
+ if(recipientKind(b.kind)&&!await q(db,'SELECT member_id FROM members WHERE member_id=? AND active=1 AND is_admin=1',b.memberId).first())fail('conflict');
  const current=adminNoticeTarget(b.kind,b.memberId)?await readAdminNoticeSetting(db,b.kind,b.memberId):b.kind==='group'?await q(db,"SELECT version FROM app_notification_settings WHERE singleton_key='notifications'").first():await q(db,"SELECT COALESCE((SELECT version FROM app_notification_preferences WHERE member_id=m.member_id),0) AS version FROM members m WHERE m.member_id=? AND m.active=1",target).first();
  if(current?.version!==b.expectedVersion)fail('conflict');
  const statements=[adminGuard(db,actor,subject),guard(db,'NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=?)',b.operationId)];
  if(adminNoticeTarget(b.kind,b.memberId)){
-  if(b.kind==='admin')statements.push(guard(db,'EXISTS(SELECT 1 FROM members WHERE member_id=? AND active=1 AND is_admin=1)',b.memberId));
+  if(recipientKind(b.kind))statements.push(guard(db,'EXISTS(SELECT 1 FROM members WHERE member_id=? AND active=1 AND is_admin=1)',b.memberId));
   statements.push(guard(db,"(SELECT COUNT(*) FROM operation_audit WHERE operation='notification.setting' AND target_id=?)=?",target,b.expectedVersion));
  }else if(b.kind==='group'){
   statements.push(guard(db,"EXISTS(SELECT 1 FROM app_notification_settings WHERE singleton_key='notifications' AND version=?)",b.expectedVersion),q(db,"UPDATE app_notification_settings SET group_enabled=?,version=version+1 WHERE singleton_key='notifications' AND version=?",Number(b.enabled),b.expectedVersion));
@@ -158,7 +171,7 @@ export async function sendCommittedBusinessNotice(env,notice,delivery,{fetchImpl
    const row=await q(db,"SELECT status,version,requested_by_member_id FROM visitor_requests WHERE request_id=?",notice.requestId).first();
    if(!row||row.status!==notice.status||row.version!==receipt?.version||row.requested_by_member_id!==notice.ownerMemberId)return [];
   }
-  const people=kind==='decision'?rows(await q(db,"SELECT line_user_id,display_name FROM members WHERE member_id=? AND active=1",notice.ownerMemberId).all()):rows(await q(db,"SELECT m.line_user_id,m.display_name FROM members m WHERE m.active=1 AND m.is_admin=1 AND COALESCE((SELECT json_extract(a.result_json,'$.response.enabled') FROM operation_audit a WHERE a.operation='notification.setting' AND a.target_id='notifications:admin:'||m.member_id ORDER BY a.rowid DESC LIMIT 1),1)=1 ORDER BY m.member_id LIMIT 101").all());
+  const people=kind==='decision'?rows(await q(db,"SELECT line_user_id,display_name FROM members WHERE member_id=? AND active=1",notice.ownerMemberId).all()):rows(await q(db,"SELECT m.line_user_id,m.display_name FROM members m WHERE m.active=1 AND m.is_admin=1 AND "+adminRecipientEnabledSql(kind)+"=1 ORDER BY m.member_id LIMIT 101").all());
   if(people.length>100||people.some(m=>!sub(m.line_user_id)||!clean(m.display_name,100))||new Set(people.map(m=>m.line_user_id)).size!==people.length)fail('unavailable');
   return people;
  }
