@@ -245,29 +245,35 @@ async function linkV6(proof,prepared,readRows,fetcher=fetch){
  if(!m.same(rows,readRows())||await m.menuApi(token,'/user/all/richmenu',{fetcher,missing:true})!==null)noGo();
  return {created:3,images:3,linked,unchanged,legacyRetained:true,defaultSet:false};
 }
-async function prepareV7(c,proof,full,tallId,rows,fetcher=fetch,renderMenu=render){
+async function prepareTabbed(c,proof,full,tallId,rows,fetcher=fetch,renderMenu=render,version=7){
+ if(![7,8].includes(version))noGo();const field=version===8?'tabbedV8':'tabbed';
  const m=await import('../d1-staging/app-native/rich-menu.mjs');
  if(c.messaging?.channel!==m.STAGE_CHANNEL||full!==m.STAGE_LIFF||!m.tallIdOk(tallId)||proof?.prior?.active!==true||proof.prior.endpoint!==c.origin+'/d1-app/v1/line/webhook')noGo();
  validateRows(rows,['member','manager','admin']);if(rows.some(x=>typeof x.hidden!=='boolean'))noGo();
  const token=proof.token,opts={fetcher},prior=await m.discoverCatalog(token,fetcher,{exclusive:true,tallId});
- if(prior.ids.length!==15||Object.keys(prior.expanded).length!==3||Object.keys(prior.tabbed).length||await m.menuApi(token,'/user/all/richmenu',{fetcher,missing:true})!==null)noGo();
- const aliases=(await m.menuApi(token,'/richmenu/alias/list',opts))?.aliases;if(!Array.isArray(aliases)||aliases.length)noGo();
+ if(prior.ids.length!==(version===8?39:15)||Object.keys(prior.expanded).length!==3||Object.keys(prior[field]).length||await m.menuApi(token,'/user/all/richmenu',{fetcher,missing:true})!==null)noGo();
+ const aliases=(await m.menuApi(token,'/richmenu/alias/list',opts))?.aliases;if(!Array.isArray(aliases)||aliases.length!==(version===8?24:0)||version===8&&(!m.tabbedAliasMatches(prior.tabbed,aliases)||Object.keys(prior.tabbed).length!==24))noGo();
  for(const row of rows){const id=await m.linkedMenu(token,row.sub,fetcher);if(id!==null&&!prior.ids.includes(id))noGo();}
- const defs=m.tabbedDefinitions(full,tallId),tiles=m.tabbedTiles(full,tallId),created={},images={},hashes={};
+ const defs=m.tabbedDefinitions(full,tallId,version),tiles=m.tabbedTiles(full,tallId,version),created={},images={},hashes={};
  for(const key of Object.keys(defs)){const imageKey=m.tabbedImageKey(key);if(!images[imageKey]){const b=renderMenu(tiles[key]);checkPng(b);images[imageKey]=b;}hashes[key]=sha(images[imageKey]);}
  for(const [key,def] of Object.entries(defs)){const v=await m.menuApi(token,'/richmenu',{...opts,method:'POST',body:def});if(!/^richmenu-[0-9a-f]{32}$/.test(v?.richMenuId||'')||prior.ids.includes(v.richMenuId)||Object.values(created).includes(v.richMenuId))noGo();created[key]=v.richMenuId;await m.menuApi(token,'/richmenu/'+v.richMenuId+'/content',{...opts,method:'POST',bytes:images[m.tabbedImageKey(key)]});if(sha(await m.menuApi(token,'/richmenu/'+v.richMenuId+'/content',opts))!==hashes[key])noGo();}
- const found=await m.discoverCatalog(token,fetcher,{exclusive:true,tallId});if(!m.same(found.tabbed,created)||found.ids.length!==prior.ids.length+Object.keys(defs).length||prior.ids.some(id=>!found.ids.includes(id)))noGo();
- for(const [key,id] of Object.entries(created))await m.menuApi(token,'/richmenu/alias',{...opts,method:'POST',body:{richMenuAliasId:m.tabAlias(key),richMenuId:id}});
- const actual=(await m.menuApi(token,'/richmenu/alias/list',opts))?.aliases;if(actual?.length!==Object.keys(created).length||!m.tabbedAliasMatches(created,actual))noGo();
- return {catalog:found,hashes,tallId};
+ const found=await m.discoverCatalog(token,fetcher,{exclusive:true,tallId});if(!m.same(found[field],created)||found.ids.length!==prior.ids.length+Object.keys(defs).length||prior.ids.some(id=>!found.ids.includes(id)))noGo();
+ for(const [key,id] of Object.entries(created))await m.menuApi(token,'/richmenu/alias',{...opts,method:'POST',body:{richMenuAliasId:m.tabAlias(key,version),richMenuId:id}});
+ const actual=(await m.menuApi(token,'/richmenu/alias/list',opts))?.aliases;if(actual?.length!==aliases.length+Object.keys(created).length||!m.tabbedAliasMatches(created,actual,version)||version===8&&!m.tabbedAliasMatches(prior.tabbed,actual))noGo();
+ return {catalog:found,hashes,tallId,version};
 }
-async function linkV7(proof,prepared,readRows,fetcher=fetch){
+async function linkTabbed(proof,prepared,readRows,fetcher=fetch){
+ const version=prepared.version;if(![7,8].includes(version))noGo();const field=version===8?'tabbedV8':'tabbed';
  const m=await import('../d1-staging/app-native/rich-menu.mjs'),token=proof.token,opts={fetcher};
  const found=await m.discoverCatalog(token,fetcher,{exclusive:true,tallId:prepared.tallId});
- if(!m.same(found,prepared.catalog)||!m.tabbedAliasMatches(found.tabbed,(await m.menuApi(token,'/richmenu/alias/list',opts))?.aliases)||await m.menuApi(token,'/user/all/richmenu',{fetcher,missing:true})!==null)noGo();
- for(const [key,id] of Object.entries(found.tabbed))if(sha(await m.menuApi(token,'/richmenu/'+id+'/content',opts))!==prepared.hashes[key])noGo();
+ if(!m.same(found,prepared.catalog)||!m.tabbedAliasMatches(found[field],(await m.menuApi(token,'/richmenu/alias/list',opts))?.aliases,version)||await m.menuApi(token,'/user/all/richmenu',{fetcher,missing:true})!==null)noGo();
+ for(const [key,id] of Object.entries(found[field]))if(sha(await m.menuApi(token,'/richmenu/'+id+'/content',opts))!==prepared.hashes[key])noGo();
  const rows=readRows();validateRows(rows,['member','manager','admin']);if(rows.some(x=>typeof x.hidden!=='boolean'))noGo();let linked=0,unchanged=0;
- for(const row of rows){if(!m.same(rows,readRows()))noGo();const current=await m.linkedMenu(token,row.sub,fetcher),wanted=found.tabbed[m.tabKey(row.role,row.hidden)];if(!wanted||current!==null&&!found.ids.includes(current))noGo();if(current===wanted)unchanged++;else{await m.menuApi(token,'/user/'+row.sub+'/richmenu/'+wanted,{...opts,method:'POST'});linked++;}if(await m.linkedMenu(token,row.sub,fetcher)!==wanted)noGo();}
- if(!m.same(rows,readRows())||await m.menuApi(token,'/user/all/richmenu',{fetcher,missing:true})!==null)noGo();return {created:Object.keys(found.tabbed).length,aliases:Object.keys(found.tabbed).length,linked,unchanged,legacyRetained:true,defaultSet:false};
+ for(const row of rows){if(!m.same(rows,readRows()))noGo();const current=await m.linkedMenu(token,row.sub,fetcher),wanted=found[field][m.tabKey(row.role,row.hidden)];if(!wanted||current!==null&&!found.ids.includes(current))noGo();if(current===wanted)unchanged++;else{await m.menuApi(token,'/user/'+row.sub+'/richmenu/'+wanted,{...opts,method:'POST'});linked++;}if(await m.linkedMenu(token,row.sub,fetcher)!==wanted)noGo();}
+ if(!m.same(rows,readRows())||await m.menuApi(token,'/user/all/richmenu',{fetcher,missing:true})!==null)noGo();return {created:Object.keys(found[field]).length,aliases:Object.keys(found[field]).length,linked,unchanged,legacyRetained:true,defaultSet:false};
 }
-module.exports={prepareV7,linkV7,prepareV6,linkV6,render,provision,prepareV2,linkV2,prepareV3,linkV3,prepareV4,linkV4,prepareV5,linkV5,checkPng};
+const prepareV7=(c,p,f,t,r,fetcher=fetch,renderMenu=render)=>prepareTabbed(c,p,f,t,r,fetcher,renderMenu,7);
+const prepareV8=(c,p,f,t,r,fetcher=fetch,renderMenu=render)=>prepareTabbed(c,p,f,t,r,fetcher,renderMenu,8);
+const linkV7=(p,x,r,fetcher=fetch)=>{if(x.version!==7)noGo();return linkTabbed(p,x,r,fetcher);};
+const linkV8=(p,x,r,fetcher=fetch)=>{if(x.version!==8)noGo();return linkTabbed(p,x,r,fetcher);};
+module.exports={prepareV8,linkV8,prepareV7,linkV7,prepareV6,linkV6,render,provision,prepareV2,linkV2,prepareV3,linkV3,prepareV4,linkV4,prepareV5,linkV5,checkPng};

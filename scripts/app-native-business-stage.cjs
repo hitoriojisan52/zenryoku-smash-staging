@@ -1130,10 +1130,11 @@ async function main(){
    if(activating&&(!receiptUrl||oldBot||!c.messaging))stop('MESSAGING_ACTIVATION_SCOPE');
    const messagingProof=activating?await messaging.preflight(c):null;
    const richTall=mode==='upgrade-participant-tall',priorTall=tallFromSurface(c,surface,liffId);let tallId=priorTall;
+   const richV8=process.env.ZS_APP_STAGE_RICH_MENU_V8==='20261127-v8-approved';
    const richV7=process.env.ZS_APP_STAGE_RICH_MENU_V7==='20261127-v7-approved';
-   if(richV7&&(mode!=='update-schedule'||process.env.GITHUB_EVENT_NAME!=='push'||!priorTall||!oldBot||!smashReadState||!smashStoreState||!notificationState||!tournamentState||!masterState||!pinState||!longState||!complete||!memberState||!guestState||!receiptUrl||surface.cron.length!==1||surface.cron[0]!==CRON||liffId!=='2012771887-50YzlwL5'||c.messaging?.channel!=='2012782629'))stop('RICH_MENU_V7_SCOPE');
+   if((richV7||richV8)&&(mode!=='update-schedule'||process.env.GITHUB_EVENT_NAME!=='push'||!priorTall||!oldBot||!smashReadState||!smashStoreState||!notificationState||!tournamentState||!masterState||!pinState||!longState||!complete||!memberState||!guestState||!receiptUrl||surface.cron.length!==1||surface.cron[0]!==CRON||liffId!=='2012771887-50YzlwL5'||c.messaging?.channel!=='2012782629'))stop('RICH_MENU_V7_SCOPE');
    const richV6=process.env.ZS_APP_STAGE_RICH_MENU_V6==='20261126-v6-approved';
-   if(richV7&&richV6)stop('RICH_MENU_MULTIPLE_UPGRADES');
+   if([richV6,richV7,richV8].filter(Boolean).length>1)stop('RICH_MENU_MULTIPLE_UPGRADES');
    if(richV6&&(mode!=='update-schedule'||process.env.GITHUB_EVENT_NAME!=='push'||!priorTall||!oldBot||!notificationState||!tournamentState||!masterState||!pinState||!longState||!complete||!memberState||!guestState||!receiptUrl||surface.cron.length!==1||surface.cron[0]!==CRON||liffId!=='2012771887-50YzlwL5'||c.messaging?.channel!=='2012782629'))stop('RICH_MENU_V6_SCOPE');
    if(richTall&&(priorTall||!masterState||!longState||surface.cron.length!==1||surface.cron[0]!==CRON))stop('TALL_ACTIVATION_SCOPE');
    const richV4=mode==='upgrade-rich-menu-v4',richV3=mode==='upgrade-rich-menu-v3',richUpgrading=mode==='upgrade-rich-menu',richActivating=mode==='enable-rich-menu'||richUpgrading||richV3||richV4||richTall;
@@ -1440,14 +1441,14 @@ async function main(){
     if(schemaMode.developerState){if(!await inspectDeveloper(c))stop('DEVELOPER_PUBLIC_WITNESS_FAILED');if(developerActivating&&longBusinessSnapshot(c,conf)!==developerBefore)stop('DEVELOPER_BUSINESS_CHANGED');console.log('ZS_APP_STAGE_DEVELOPER_READY: exact tables and guards, active binding, unauthenticated enrollment refusal; initial enrollment and LINE device unverified');}
     if(schemaMode.pinState&&!schemaMode.masterState){if(!await inspectDeveloperPin(c))stop('PIN_PUBLIC_WITNESS_FAILED');if((pinActivating||pinRecovering)&&longBusinessSnapshot(c,conf,true)!==pinBefore)stop('PIN_BUSINESS_CHANGED');console.log('ZS_APP_STAGE_PIN_READY: exact schema and enabled binding, unauthenticated PIN change refused; real PIN setup and LINE recovery unverified');if(pinRecovering)console.log('ZS_APP_STAGE_PIN_RECOVERY_READY: '+(pinInspecting?'read-only existing deployment verified':'flag and Worker upload completed without DDL'));}
     if(schemaMode.masterState){if(!await inspectDeveloperMaster(c))stop('MASTER_PUBLIC_WITNESS_FAILED');if(masterActivating&&longBusinessSnapshot(c,conf,true,true)!==masterBefore)stop('MASTER_BUSINESS_CHANGED');console.log('ZS_APP_STAGE_MASTER_READY: exact schema and binding; unauthenticated display/change refused; old PIN endpoint retired; actual master enrollment and device unverified');}
-    if(richV7){
+    if(richV7||richV8){
      // Only after all existing Worker, public route and state witnesses pass.
      const {directMenuScreens}=await import('../d1-staging/app-native/rich-menu-tabs.mjs');
      for(const key of Object.keys(directMenuScreens)){const [page,entry]=await Promise.all([fetch(c.origin+'/d1-app/liff/live.html?screen='+key,{method:'GET',cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(10000)}),fetch(c.origin+'/d1-app/liff/?entry='+key,{method:'GET',cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(10000)})]);if(page.status!==303||page.headers.get('location')!=='/d1-app/liff/?entry='+key||entry.status!==200||!(await entry.text()).includes(JSON.stringify(key)+':'+JSON.stringify('/d1-app/liff/live.html?screen='+key)))stop('RICH_MENU_V7_ENTRY_WITNESS_FAILED');}
      const {mySmashPublicationScopeSql}=await import('../d1-staging/app-native/my-smash-read.mjs');
      const readV7Rows=()=>query(c,conf,"SELECT m.line_user_id AS sub,CASE WHEN m.is_admin=1 THEN 'admin' WHEN "+effectiveDutySql(pinState)+" THEN 'manager' ELSE 'member' END AS role,CASE WHEN EXISTS(SELECT 1 FROM app_smash_publication p WHERE p.singleton_key='smash' AND "+mySmashPublicationScopeSql+") THEN 1 ELSE 0 END AS hidden FROM members m WHERE m.active=1 ORDER BY m.member_id").map(x=>({...x,hidden:x.hidden===1}));
-     const current=await messaging.preflight(c,oldBot),prepared=await richMenu.prepareV7(c,current,liffId,tallId,readV7Rows());
-     const result=await richMenu.linkV7(current,prepared,readV7Rows);console.log('ZS_APP_STAGE_RICH_MENU_V7_READY: '+JSON.stringify(result));
+     const current=await messaging.preflight(c,oldBot),prepared=await (richV8?richMenu.prepareV8:richMenu.prepareV7)(c,current,liffId,tallId,readV7Rows());
+     const result=await (richV8?richMenu.linkV8:richMenu.linkV7)(current,prepared,readV7Rows);console.log('ZS_APP_STAGE_RICH_MENU_'+(richV8?'V8':'V7')+'_READY: '+JSON.stringify(result));
     }
     console.log('ZS_APP_STAGE_SCHEDULE_READY: master menu, unauthenticated page/API refusal, setup closed, initial ledger and members unchanged; no schedule write performed');return;}}
    stop('SCHEDULE_PUBLIC_WITNESS_FAILED');
