@@ -52,3 +52,18 @@ CREATE TRIGGER tr_smash_operations_update BEFORE UPDATE ON app_smash_operations 
 CREATE TRIGGER tr_smash_operations_delete BEFORE DELETE ON app_smash_operations BEGIN SELECT RAISE(ABORT,'SMASH_OPERATION_IMMUTABLE'); END;
 CREATE TRIGGER tr_smash_eligibility_update BEFORE UPDATE ON app_smash_eligibility_events BEGIN SELECT RAISE(ABORT,'SMASH_ELIGIBILITY_IMMUTABLE'); END;
 CREATE TRIGGER tr_smash_eligibility_delete BEFORE DELETE ON app_smash_eligibility_events BEGIN SELECT RAISE(ABORT,'SMASH_ELIGIBILITY_IMMUTABLE'); END;
+
+-- The actual first activation instant must be recorded atomically with program
+-- activation; NULL is fail-closed and never grants pre-launch practice credit.
+CREATE TABLE app_smash_program_epoch (
+ singleton_key TEXT PRIMARY KEY CHECK(singleton_key='smash'),
+ activated_at TEXT CHECK(activated_at IS NULL OR length(activated_at)=24)
+);
+INSERT INTO app_smash_program_epoch VALUES('smash',NULL);
+CREATE TRIGGER tr_smash_epoch_once BEFORE UPDATE ON app_smash_program_epoch
+WHEN OLD.activated_at IS NOT NULL OR NEW.activated_at IS NULL
+BEGIN SELECT RAISE(ABORT,'SMASH_EPOCH_IMMUTABLE'); END;
+CREATE TRIGGER tr_smash_epoch_delete BEFORE DELETE ON app_smash_program_epoch
+BEGIN SELECT RAISE(ABORT,'SMASH_EPOCH_IMMUTABLE'); END;
+CREATE UNIQUE INDEX app_smash_earned_source_once ON app_smash_ticket_journal(member_id,kind,source_id)
+ WHERE kind IN ('practice','duty','shuttle','practice_bonus','visitor');

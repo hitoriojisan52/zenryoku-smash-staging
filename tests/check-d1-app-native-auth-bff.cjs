@@ -10,6 +10,7 @@ const {DatabaseSync}=require('node:sqlite');
  await require('./check-my-smash-read.cjs')();
  await require('./check-my-smash-gacha-policy.cjs')();
  await require('./check-my-smash-store.cjs')();
+ await require('./check-my-smash-rewards.cjs')();
  const {handleAppNativeBff:handle,handleAppNativeWorker:worker,provisionApprovedStage}=await import('../d1-staging/app-native/auth-bff.mjs');
  let sql=new DatabaseSync(':memory:');sql.exec('PRAGMA foreign_keys=ON');
  const root=path.resolve(__dirname,'..');
