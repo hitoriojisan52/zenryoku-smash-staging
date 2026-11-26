@@ -3,7 +3,7 @@ const roles=['member','manager','admin'];
 export const tabKey=(role,hidden,tab='member',step=0)=>role+'-'+(hidden?'h':'n')+'-'+tab+(tab==='member'?'-'+step:'');
 export const tabAlias=key=>'zs-v7-'+key;
 export const tabRoles=role=>roles.slice(0,roles.indexOf(role)+1);
-export const directMenuScreens=Object.freeze({cash:'cashCounter',ledger:'openLedger',participantManage:'managePeople',reimbursement:'reimbursementBtn',tournament:'d1TournamentOpen'});
+export const directMenuScreens=Object.freeze({cash:'cashCounter',ledger:'openLedger',participantManage:'managePeople',reimbursement:'reimbursementBtn',tournament:'d1TournamentOpen',adminManagement:'manageBtn'});
 const uri=(full,entry)=>({type:'uri',uri:'https://liff.line.me/'+full+'?entry='+entry});
 const sw=(key,label)=>({type:'richmenuswitch',label,richMenuAliasId:tabAlias(key),data:'zs-v7:'+key});
 const idle={type:'postback',label:'メンバー',data:'zs-v7:idle'};
@@ -16,7 +16,7 @@ export function tabbedTiles(full,tall){
   const key=tabKey(role,hidden,tab,step),available=tabRoles(role),w=1200/available.length;
   const header=available.map((t,i)=>{
    const target=tabKey(role,hidden,t);
-   let action=t===tab?sw(target,labels[t]):sw(target,labels[t]);
+   let action=t===tab?{type:'postback',label:labels[t],data:'zs-v7:idle'}:sw(target,labels[t]);
    if(t==='member'&&tab==='member')action=!hidden?idle:step===4?uri(full,'mySmash'):sw(tabKey(role,true,'member',step+1),labels[t]);
    return tile(w*i,0,w,150,labels[t],action,true,t===tab);
   });
@@ -24,7 +24,7 @@ export function tabbedTiles(full,tall){
   let body;
   if(tab==='member')body=[u(0,150,800,330,'参加連絡・予定修正','attendance'),u(800,150,400,330,'ビジター申請','visitor'),tile(0,480,800,330,'参加者一覧',{type:'uri',uri:'https://liff.line.me/'+tall}),u(800,480,400,330,'対戦表閲覧','match')];
   else if(tab==='manager')body=[u(0,150,400,330,'集金管理','management'),u(400,150,400,330,'現金確認','cash'),u(800,150,400,330,'参加者管理','participantManage'),u(0,480,400,330,'立替精算','reimbursement'),u(400,480,400,330,'全体収支管理表','ledger'),u(800,480,400,330,'対戦表操作','matchManage')];
-  else body=[u(0,150,400,330,'練習日程マスタ','scheduleMaster'),u(400,150,400,330,'ビジター管理','visitorAdmin'),u(800,150,400,330,'権限・通知設定','access'),u(0,480,600,330,'大会当番実績','tournament'),u(600,480,600,330,'その他管理機能','management')];
+  else body=[u(0,150,400,330,'練習日程マスタ','scheduleMaster'),u(400,150,400,330,'ビジター管理','visitorAdmin'),u(800,150,400,330,'権限・通知設定','access'),u(0,480,600,330,'大会当番実績','tournament'),u(600,480,600,330,'その他管理機能','adminManagement')];
   out[key]=[...header,...body];
  }
  return out;
