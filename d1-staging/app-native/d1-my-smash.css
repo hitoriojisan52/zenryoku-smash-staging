@@ -105,3 +105,24 @@ dialog.smash-reveal .smash-note{color:#c5d5e9;margin:8px 0}dialog.smash-reveal #
 .smash-reveal-stage:has(.smash-reveal-movie:not([hidden])) .smash-reveal-tap{position:absolute;inset:0;min-height:0;background:linear-gradient(transparent 55%,#081322e6);justify-content:flex-end;padding-bottom:24px;gap:4px}
 .smash-reveal-stage:has(.smash-reveal-movie:not([hidden])) .smash-reveal-tap strong{color:#fff;text-shadow:0 2px 12px #000;font-size:26px}
 #smashRevealModeStatus{margin:4px 0 8px}
+
+/* SR+ anticipation: shared motion/time, only a subtle continuous light.
+   No rarity label, no flash, no additional image or movie download. */
+.smash-reveal-waiting.smash-omen-1{--omen-color:#d3b5ff;--omen-strength:.13}
+.smash-reveal-waiting.smash-omen-2{--omen-color:#ffdf9b;--omen-strength:.20}
+.smash-reveal-waiting.smash-omen-3{--omen-color:#e9d4ff;--omen-strength:.27}
+.smash-reveal-waiting:is(.smash-omen-1,.smash-omen-2,.smash-omen-3) .smash-reveal-stage::after{
+ content:"";position:absolute;inset:0;pointer-events:none;z-index:2;border-radius:inherit;
+ background:radial-gradient(ellipse at 53% 20%,var(--omen-color),transparent 42%),linear-gradient(115deg,var(--omen-color),transparent 22%,transparent 78%,var(--omen-color));
+ opacity:var(--omen-strength);mix-blend-mode:screen
+}
+.smash-reveal-waiting.smash-omen-3 .smash-reveal-stage::after{
+ background:radial-gradient(ellipse at 52% 20%,#eee3ff,transparent 38%),linear-gradient(120deg,#92c4ff,transparent 24%,transparent 77%,#ffc2ce)
+}
+@media(prefers-reduced-motion:no-preference){
+ .smash-reveal-waiting:is(.smash-omen-1,.smash-omen-2,.smash-omen-3) .smash-reveal-stage::after{animation:smashOmenIn 1.6s ease-out both}
+ @keyframes smashOmenIn{0%,28%{opacity:0}100%{opacity:var(--omen-strength)}}
+}
+@media(prefers-reduced-motion:reduce){
+ .smash-reveal-waiting:is(.smash-omen-1,.smash-omen-2,.smash-omen-3) .smash-reveal-stage::after{display:none}
+}
