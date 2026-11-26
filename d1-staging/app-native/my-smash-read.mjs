@@ -37,7 +37,7 @@ export function scopedMySmashDb(db,s){
   return r.slice(1);
  }};
 }
-async function projectPeers(data,s,key){
+async function projectPeers(data,s,key,previous){
  if(typeof key!=='string'||key.length<32)fail('unavailable');
  const enc=new TextEncoder(),k=await crypto.subtle.importKey('raw',enc.encode(key),{name:'HMAC',hash:'SHA-256'},false,['sign']);
  const peers=await Promise.all(data.peers.map(async p=>{
@@ -45,15 +45,19 @@ async function projectPeers(data,s,key){
   const peerKey=Array.from(new Uint8Array(bytes),x=>x.toString(16).padStart(2,'0')).join('');
   return {peerKey,name:p.name,pairs:p.pairs,opponents:p.opponents};
  }));
- return {...data,peers};
+ const revision=await crypto.subtle.sign('HMAC',k,enc.encode(JSON.stringify(['my-smash-peer-revision-v1',s.memberBinding,data.activeDigest]))),peerRevision=Array.from(new Uint8Array(revision),x=>x.toString(16).padStart(2,'0')).join('');
+ if(previous!==null&&previous!==peerRevision)fail('conflict');
+ const {activeDigest,...publicData}=data;return {...publicData,peerRevision,peers};
 }
 export function mySmashRead(kind){
  if(!['activity','matches'].includes(kind))throw Error('invalid My Smash read kind');
  return async ({db,session:s,body,now,auditHmacKey})=>{
   await assertMySmashAccess(db,s);
+  let previous=null;
+  if(kind==='matches'){if(!body||typeof body!=='object'||Array.isArray(body))fail('invalid_input');if(body.before!==null){if(!/^[a-f0-9]{64}$/.test(body.peerRevision||'')||Object.keys(body).length!==3)fail('invalid_input');previous=body.peerRevision;body={year:body.year,before:body.before};}else if(Object.hasOwn(body,'peerRevision'))fail('invalid_input');}
   const args={db:scopedMySmashDb(db,s),verifiedLineSubject:s.sub,body,now};
   let data=await (kind==='activity'?readMyActivity(args):readMyMatches(args));
-  if(kind==='matches')data=await projectPeers(data,s,auditHmacKey);
+  if(kind==='matches')data=await projectPeers(data,s,auditHmacKey,previous);
   await assertMySmashAccess(db,s);
   return {ok:true,data};
  };
