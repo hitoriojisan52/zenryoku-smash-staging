@@ -11,6 +11,7 @@ const LONG_SCHEMA='d1-staging/app-native/long-session-candidate.sql';
 const DEVELOPER_SCHEMA='d1-staging/app-native/developer-candidate.sql';
 const PIN_SCHEMA='d1-staging/app-native/developer-pin-candidate.sql';
 const MASTER_SCHEMA='d1-staging/app-native/developer-master-candidate.sql';
+const NOTIFICATION_SCHEMA='d1-staging/app-native/notification-candidate.sql';
 const {open:openReceiptCapsule,receiptKey,validUrl}=require('./native-receipt-deployment-capsule.cjs');
 const {verifyReceiptWitness}=require('./app-native-receipt-witness.cjs');
 const {ensureLiff,idOk,ensureTallLiff}=require('./app-native-liff-provision.cjs');
@@ -89,14 +90,15 @@ async function proveWorker(c,{fresh,fetcher=fetch,allowCron=false}={}){
  return {settings:s,secrets:sec,cron:cron.schedules.map(x=>x.cron)};
 }
 function schemaText(){return SCHEMA.map(p=>fs.readFileSync(path.join(ROOT,p),'utf8')).join('\n');}
-function expectedSchema(liff=false,deletion=false,memberState=false,receiptState=false,longState=false,developerState=false,pinState=false,masterState=false){
+function expectedSchema(liff=false,deletion=false,memberState=false,receiptState=false,longState=false,developerState=false,pinState=false,masterState=false,notificationState=false){
+ if(notificationState&&!masterState)stop('NOTIFICATION_SCHEMA_SCOPE');
  if(masterState&&!pinState)stop('DEVELOPER_MASTER_SCHEMA_SCOPE');
  if(pinState&&!developerState)stop('DEVELOPER_PIN_SCHEMA_SCOPE');
  if(developerState&&!longState)stop('DEVELOPER_SCHEMA_SCOPE');
  if(longState&&!receiptState)stop('LONG_SCHEMA_SCOPE');
  if(receiptState&&!memberState)stop('RECEIPT_SCHEMA_SCOPE');
  if(memberState&&(!liff||!deletion))stop('MEMBER_SCHEMA_SCOPE');
- const sql=schemaText()+(liff?'\n'+fs.readFileSync(path.join(ROOT,LIFF_SCHEMA),'utf8'):'')+(deletion?'\n'+fs.readFileSync(path.join(ROOT,DELETE_SCHEMA),'utf8'):'')+(memberState?'\n'+fs.readFileSync(path.join(ROOT,MEMBER_SCHEMA),'utf8'):'')+(receiptState?'\n'+fs.readFileSync(path.join(ROOT,RECEIPT_SCHEMA),'utf8'):'')+(longState?'\n'+fs.readFileSync(path.join(ROOT,LONG_SCHEMA),'utf8'):'')+(developerState?'\n'+fs.readFileSync(path.join(ROOT,DEVELOPER_SCHEMA),'utf8'):'')+(pinState?'\n'+fs.readFileSync(path.join(ROOT,PIN_SCHEMA),'utf8'):'')+(masterState?'\n'+fs.readFileSync(path.join(ROOT,MASTER_SCHEMA),'utf8'):'');
+ const sql=schemaText()+(liff?'\n'+fs.readFileSync(path.join(ROOT,LIFF_SCHEMA),'utf8'):'')+(deletion?'\n'+fs.readFileSync(path.join(ROOT,DELETE_SCHEMA),'utf8'):'')+(memberState?'\n'+fs.readFileSync(path.join(ROOT,MEMBER_SCHEMA),'utf8'):'')+(receiptState?'\n'+fs.readFileSync(path.join(ROOT,RECEIPT_SCHEMA),'utf8'):'')+(longState?'\n'+fs.readFileSync(path.join(ROOT,LONG_SCHEMA),'utf8'):'')+(developerState?'\n'+fs.readFileSync(path.join(ROOT,DEVELOPER_SCHEMA),'utf8'):'')+(pinState?'\n'+fs.readFileSync(path.join(ROOT,PIN_SCHEMA),'utf8'):'')+(masterState?'\n'+fs.readFileSync(path.join(ROOT,MASTER_SCHEMA),'utf8'):'')+(notificationState?'\n'+fs.readFileSync(path.join(ROOT,NOTIFICATION_SCHEMA),'utf8'):'');
  const names=(type)=>[...sql.matchAll(new RegExp('\\bCREATE\\s+'+type+'\\s+(?:IF\\s+NOT\\s+EXISTS\\s+)?([a-zA-Z_][a-zA-Z0-9_]*)','gi'))].map(m=>m[1]);
  return {tables:[...new Set(names('TABLE'))].sort(),triggers:[...new Set(names('TRIGGER'))].filter(n=>!pinState||n!=='tr_p39_last_admin_update').filter(n=>!masterState||n!=='tr_developer_pin_last_admin_update').sort()};
 }
@@ -137,13 +139,20 @@ function query(c,conf,sql){
  }catch{stop('SQL_READ_FAILED');}
 }
 const objects=(c,conf,type)=>query(c,conf,"SELECT name FROM sqlite_master WHERE type='"+type+"' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' ORDER BY name").map(x=>x.name);
-function verifySchema(c,conf,{initial=false,setupState=false,scheduleState=false,liff=false,deletion=false,memberState=false,guestState=false,receiptState=false,longState=false,developerState=false,pinState=false,masterState=false}={}){
+function verifySchema(c,conf,{initial=false,setupState=false,scheduleState=false,liff=false,deletion=false,memberState=false,guestState=false,receiptState=false,longState=false,developerState=false,pinState=false,masterState=false,notificationState=false}={}){
  if(receiptState&&!guestState)stop('RECEIPT_SCHEMA_SCOPE');
  if(guestState&&!memberState)stop('GUEST_SCHEMA_SCOPE');
- const schema=expectedSchema(liff,deletion,memberState,receiptState,longState,developerState,pinState,masterState);
+ const schema=expectedSchema(liff,deletion,memberState,receiptState,longState,developerState,pinState,masterState,notificationState);
  for(const type of ['table','trigger']){
   const actual=objects(c,conf,type),expected=type==='table'?schema.tables:schema.triggers;
   if(JSON.stringify(actual)!==JSON.stringify(expected))stop('SCHEMA_'+type.toUpperCase()+'_MISMATCH');
+ }
+ if(notificationState){
+  const expected=fs.readFileSync(path.join(ROOT,NOTIFICATION_SCHEMA),'utf8').match(/CREATE TABLE app_notification_[\s\S]*?;/g)||[];
+  const actual=query(c,conf,"SELECT sql FROM sqlite_master WHERE type='table' AND name LIKE 'app_notification_%'");
+  const norm=x=>x.replace(/\s+/g,'').replace(/;$/,'');
+  if(expected.length!==3||actual.length!==3||JSON.stringify(expected.map(norm).sort())!==JSON.stringify(actual.map(x=>norm(x.sql)).sort()))stop('NOTIFICATION_SCHEMA_DEFINITION_MISMATCH');
+  const w=query(c,conf,notificationWitnessSql());if(w.length!==1||w[0].settings!==1||w[0].bad!==0)stop('NOTIFICATION_WITNESS_MISMATCH');
  }
  if(longState){
   const expected=fs.readFileSync(path.join(ROOT,LONG_SCHEMA),'utf8').match(/CREATE TABLE app_session_windows[\s\S]*?;/)?.[0];
@@ -176,8 +185,8 @@ function verifySchema(c,conf,{initial=false,setupState=false,scheduleState=false
  }
  const marker=query(c,conf,"SELECT COUNT(*) AS n FROM zs_app_business_stage_guard WHERE marker='"+MARK+"' AND auth_only=1");
  if(marker.length!==1||marker[0].n!==1)stop('GUARD_MISMATCH');
- const tables=schema.tables.filter(n=>n!=='zs_app_business_stage_guard'&&(initial||(!n.startsWith('app_auth_')&&!n.startsWith('app_liff_')&&n!=='app_session_windows'&&!n.startsWith('app_developer_'))));
- if(setupState||scheduleState){const rows=query(c,conf,setupWitnessSql(tables,scheduleState,deletion,memberState,guestState,receiptState,developerState,pinState,masterState));const state=classifySetupWitness(rows,memberState);if(memberState){const auto=query(c,conf,attendanceAutoWitnessSql());if(auto.length!==1||auto[0].n!==0)stop('ATTENDANCE_AUTO_AUDIT_WITNESS');matchFixture.inspect(sql=>query(c,conf,sql),c.seed);}return state;}
+ const tables=schema.tables.filter(n=>n!=='zs_app_business_stage_guard'&&(initial||(!n.startsWith('app_auth_')&&!n.startsWith('app_liff_')&&n!=='app_session_windows'&&!n.startsWith('app_developer_')&&!n.startsWith('app_notification_'))));
+ if(setupState||scheduleState){const rows=query(c,conf,setupWitnessSql(tables,scheduleState,deletion,memberState,guestState,receiptState,developerState,pinState,masterState,notificationState));const state=classifySetupWitness(rows,memberState);if(memberState){const auto=query(c,conf,attendanceAutoWitnessSql());if(auto.length!==1||auto[0].n!==0)stop('ATTENDANCE_AUTO_AUDIT_WITNESS');matchFixture.inspect(sql=>query(c,conf,sql),c.seed);}return state;}
  const rows=query(c,conf,'SELECT ('+tables.map(n=>'(SELECT COUNT(*) FROM '+n+')').join('+')+') AS n');
  if(rows.length!==1||rows[0].n!==0)stop('BUSINESS_OR_INITIAL_ROWS_NOT_EMPTY');
 }
@@ -254,7 +263,8 @@ function guestWitnessClauses(){
 function developerZeroAdminProofSql(masterState=false){
  return "EXISTS(SELECT 1 FROM app_developer_accounts d JOIN members m ON m.member_id=d.member_id JOIN app_developer_pin_state p ON p.member_id=d.member_id JOIN operation_audit a ON a.actor_member_id=d.member_id AND a.target_id=d.member_id AND a.operation='developer.self_role' JOIN app_developer_switches x ON a.operation_id='DEV-'||x.request_event AND x.member_id=d.member_id JOIN app_developer_pin_events e ON e.event_hash=x.confirmation_event AND e.member_id=d.member_id WHERE m.active=1 AND m.is_admin=0 AND d.elevated=0 AND d.phrase_hash IS NOT NULL AND length(d.phrase_hash)=64 AND d.role_version=x.expected_version+1 AND x.state='completed' AND x.to_role IN ('member','duty') AND p.duty_override=CASE WHEN x.to_role='duty' THEN 1 ELSE 0 END AND json_extract(a.result_json,'$.response.version')=d.role_version AND json_extract(a.result_json,'$.response.to')=x.to_role AND e.kind='verified' AND (SELECT COUNT(*) FROM operation_audit pa WHERE pa.operation='developer.pin_change' AND pa.actor_member_id=d.member_id AND pa.target_id=d.member_id)=p.pin_version AND (SELECT COUNT(*) FROM app_developer_accounts)=1"+(masterState?" AND p.recovery_hash IS NULL AND EXISTS(SELECT 1 FROM app_developer_master_credentials k WHERE k.member_id=p.member_id AND k.pin_version=p.pin_version)":"")+")";
 }
-function setupWitnessSql(tables,allowSchedule=false,deletion=false,memberState=false,guestState=false,receiptState=false,developerState=false,pinState=false,masterState=false){
+function setupWitnessSql(tables,allowSchedule=false,deletion=false,memberState=false,guestState=false,receiptState=false,developerState=false,pinState=false,masterState=false,notificationState=false){
+ if(notificationState&&!masterState)stop('NOTIFICATION_WITNESS_SCOPE');
  if(masterState&&!pinState)stop('DEVELOPER_MASTER_WITNESS_SCOPE');
  if(pinState&&!developerState)stop('DEVELOPER_PIN_WITNESS_SCOPE');
  if(developerState&&!receiptState)stop('DEVELOPER_WITNESS_SCOPE');
@@ -271,7 +281,7 @@ function setupWitnessSql(tables,allowSchedule=false,deletion=false,memberState=f
  if((!rest.length&&!guestState)||rest.some(n=>!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(n)))stop('SCHEMA_WITNESS_INVALID');
  const ledger=allowSchedule?" WHERE kind='opening'":"",audits=allowSchedule?" WHERE operation IN ('setup.admin','setup.opening')":"";
  const other=rest.map(n=>"(SELECT COUNT(*) FROM "+n+")");
- if(allowSchedule)other.push(memberState?"(SELECT COUNT(*) FROM ledger_rows WHERE kind NOT IN ('opening','practice','reimbursement','other'))":"(SELECT COUNT(*) FROM ledger_rows WHERE kind NOT IN ('opening','practice'))","(SELECT COUNT(*) FROM operation_audit WHERE operation NOT IN ('setup.admin','setup.opening','schedule.add','schedule.confirm','schedule.edit'"+(deletion?",'schedule.delete','schedule.auto'":"")+(memberState?",'member.apply','member.manage.decide','member.manage.edit','member.manage.role','member.manage.withdraw','attendance.submit','attendance.auto_absent','participant.change','visitor.request','visitor.decide','visitor.modify','payment','category','adjustment','expense','cash.save','ledger.change','match.change','stage.fixture.match.v1'":"")+(guestState?",'match.share.issue','match.share.revoke'":"")+(receiptState?",'receipt.claim','receipt.attach'":"")+(developerState?",'developer.enroll','developer.self_role'":"")+(pinState?",'developer.pin_change'":"")+"))","(SELECT COUNT(*) FROM practices p WHERE (p.enabled=0 AND EXISTS(SELECT 1 FROM ledger_rows l WHERE l.practice_id=p.practice_id)) OR (p.enabled=1 AND NOT EXISTS(SELECT 1 FROM ledger_rows l WHERE l.practice_id=p.practice_id AND l.row_id='P-'||p.practice_id AND l.kind='practice' AND l.ledger_date=p.practice_date AND l.publish_operation_id=p.confirm_operation_id)))","(SELECT COUNT(*) FROM ledger_rows l WHERE l.kind='practice' AND NOT EXISTS(SELECT 1 FROM practices p WHERE p.practice_id=l.practice_id AND p.enabled=1 AND l.row_id='P-'||p.practice_id AND l.ledger_date=p.practice_date AND l.publish_operation_id=p.confirm_operation_id))");
+ if(allowSchedule)other.push(memberState?"(SELECT COUNT(*) FROM ledger_rows WHERE kind NOT IN ('opening','practice','reimbursement','other'))":"(SELECT COUNT(*) FROM ledger_rows WHERE kind NOT IN ('opening','practice'))","(SELECT COUNT(*) FROM operation_audit WHERE operation NOT IN ('setup.admin','setup.opening','schedule.add','schedule.confirm','schedule.edit'"+(deletion?",'schedule.delete','schedule.auto'":"")+(memberState?",'member.apply','member.manage.decide','member.manage.edit','member.manage.role','member.manage.withdraw','attendance.submit','attendance.auto_absent','participant.change','visitor.request','visitor.decide','visitor.modify','payment','category','adjustment','expense','cash.save','ledger.change','match.change','stage.fixture.match.v1'":"")+(guestState?",'match.share.issue','match.share.revoke'":"")+(receiptState?",'receipt.claim','receipt.attach'":"")+(developerState?",'developer.enroll','developer.self_role'":"")+(pinState?",'developer.pin_change'":"")+(notificationState?",'notification.setting'":"")+"))","(SELECT COUNT(*) FROM practices p WHERE (p.enabled=0 AND EXISTS(SELECT 1 FROM ledger_rows l WHERE l.practice_id=p.practice_id)) OR (p.enabled=1 AND NOT EXISTS(SELECT 1 FROM ledger_rows l WHERE l.practice_id=p.practice_id AND l.row_id='P-'||p.practice_id AND l.kind='practice' AND l.ledger_date=p.practice_date AND l.publish_operation_id=p.confirm_operation_id)))","(SELECT COUNT(*) FROM ledger_rows l WHERE l.kind='practice' AND NOT EXISTS(SELECT 1 FROM practices p WHERE p.practice_id=l.practice_id AND p.enabled=1 AND l.row_id='P-'||p.practice_id AND l.ledger_date=p.practice_date AND l.publish_operation_id=p.confirm_operation_id))");
  if(deletion)other.push(
   "(SELECT COUNT(*) FROM practice_delete_archive_chunks a LEFT JOIN operation_audit o ON o.operation_id=a.operation_id AND o.operation='schedule.delete' AND o.target_id=a.practice_id AND o.actor_member_id=a.archived_by_member_id WHERE o.operation_id IS NULL OR a.status<>'completed' OR EXISTS(SELECT 1 FROM practices p WHERE p.practice_id=a.practice_id))",
   "(SELECT COUNT(*) FROM (SELECT operation_id,practice_id,COUNT(*) n,MIN(chunk_index) lo,MAX(chunk_index) hi,MIN(chunk_count) mn,MAX(chunk_count) mx FROM practice_delete_archive_chunks GROUP BY operation_id,practice_id) WHERE lo<>1 OR hi<>n OR mn<>n OR mx<>n)",
@@ -389,6 +399,17 @@ function developerPinWitnessSql(masterState=false){
 function developerMasterWitnessSql(){
  return "SELECT (SELECT COUNT(*) FROM app_developer_master_credentials) AS configured,(SELECT COUNT(*) FROM app_developer_master_credentials k LEFT JOIN app_developer_pin_state p ON p.member_id=k.member_id LEFT JOIN app_developer_accounts d ON d.member_id=k.member_id WHERE p.member_id IS NULL OR d.phrase_hash IS NULL OR p.pin_version<>k.pin_version OR p.recovery_hash IS NOT NULL OR length(k.master_hash)<>64 OR length(k.pin_iv)<>16 OR length(k.pin_ciphertext)<>32 OR NOT EXISTS(SELECT 1 FROM operation_audit a WHERE a.operation='developer.pin_change' AND a.target_id=k.member_id AND a.actor_member_id=k.member_id AND json_extract(a.result_json,'$.response.pinVersion')=k.pin_version AND json_extract(a.result_json,'$.response.masterConfigured')=1))+(SELECT COUNT(*) FROM operation_audit a WHERE a.operation='developer.pin_change' AND json_extract(a.result_json,'$.response.masterConfigured')=1 AND NOT EXISTS(SELECT 1 FROM app_developer_master_credentials k WHERE k.member_id=a.target_id AND k.pin_version>=json_extract(a.result_json,'$.response.pinVersion'))) AS bad";
 }
+function notificationBindings(){return [{name:'APP_NATIVE_NOTIFICATION_ENABLED',type:'plain_text',text:'true'}];}
+function notificationFromSurface(surface){
+ const b=surface?.settings?.bindings;if(!Array.isArray(b))stop('NOTIFICATION_SURFACE_INVALID');
+ const f=b.filter(x=>typeof x.name==='string'&&x.name.startsWith('APP_NATIVE_NOTIFICATION_'));
+ if(!f.length)return false;
+ if(f.length!==1||f[0].name!=='APP_NATIVE_NOTIFICATION_ENABLED'||f[0].type!=='plain_text'||f[0].text!=='true'||!masterFromSurface(surface))stop('NOTIFICATION_SURFACE_INVALID');
+ return true;
+}
+function notificationWitnessSql(){
+ return "SELECT (SELECT COUNT(*) FROM app_notification_settings WHERE singleton_key='notifications') AS settings,(SELECT COUNT(*) FROM app_notification_settings s WHERE s.group_enabled<>0 OR s.version<>(SELECT COUNT(*) FROM operation_audit a WHERE a.operation='notification.setting' AND a.target_id='notifications'))+(SELECT COUNT(*) FROM app_notification_preferences f WHERE NOT EXISTS(SELECT 1 FROM members m WHERE m.member_id=f.member_id) OR f.version<>(SELECT COUNT(*) FROM operation_audit a WHERE a.operation='notification.setting' AND a.target_id=f.member_id))+(SELECT COUNT(*) FROM operation_audit a WHERE a.operation='notification.setting' AND (a.actor_member_id IS NULL OR NOT (EXISTS(SELECT 1 FROM members m WHERE m.member_id=a.actor_member_id) OR EXISTS(SELECT 1 FROM withdrawal_history h WHERE h.member_id=a.actor_member_id AND h.state='completed')) OR length(COALESCE(json_extract(a.result_json,'$.requestHash'),''))<>64 OR json_extract(a.result_json,'$.response.operationId') IS NOT a.operation_id OR json_extract(a.result_json,'$.response.kind') NOT IN ('follow','group') OR json_type(a.result_json,'$.response.enabled') NOT IN ('true','false'))) +(SELECT COUNT(*) FROM app_notification_runs) AS bad";
+}
 function masterBindings(){return [{name:'APP_NATIVE_DEVELOPER_MASTER_ENABLED',type:'plain_text',text:'true'}];}
 function masterFromSurface(surface){const b=surface?.settings?.bindings;if(!Array.isArray(b))stop('MASTER_SURFACE_INVALID');const f=b.filter(x=>x.name==='APP_NATIVE_DEVELOPER_MASTER_ENABLED');if(!f.length)return false;if(f.length!==1||f[0].type!=='plain_text'||f[0].text!=='true'||!pinFromSurface(surface))stop('MASTER_SURFACE_INVALID');return true;}
 async function inspectDeveloperMaster(c,fetcher=fetch){try{const r=await fetcher(c.origin+'/d1-app/v1/health',{method:'GET',redirect:'manual',cache:'no-store',signal:AbortSignal.timeout(10000)});const b=await r.json();if(r.status!==200||r.redirected||b.developerMasterEnabled!==true||b.developerPinEnabled!==true)return false;for(const [path,expected] of [['passphrase-status',401],['passphrase-change',401],['pin-change',404]]){const v=await fetcher(c.origin+'/d1-app/v1/developer/'+path,{method:'POST',redirect:'manual',headers:{'content-type':'application/json','x-zs-request':'1',origin:c.origin,'sec-fetch-site':'same-origin'},body:'{}',signal:AbortSignal.timeout(10000)});if(v.status!==expected||v.redirected)return false;}return true;}catch{return false;}}
@@ -434,6 +455,7 @@ function assertBindings(c,{settings,secrets},approval=null,liffId=null,complete=
  if(pinState){if(!developerState)stop('PIN_BINDINGS_SCOPE');expected.push(...pinBindings());}
  if(masterState){if(!pinState)stop('MASTER_BINDINGS_SCOPE');expected.push(...masterBindings());} // Exact binding list below; surface state is checked separately with Cron present.
  const bot=messaging.fromSurface(c,{settings});if(bot){if(!receiptUrl)stop('MESSAGING_BINDINGS_SCOPE');expected.push(...messaging.bindings(c,bot));}
+ if(notificationFromSurface({settings})){if(!masterState||!bot||!complete||!memberState||!receiptUrl||c.channel!=='2012771887'||c.messaging?.channel!=='2012782629')stop('NOTIFICATION_BINDINGS_SCOPE');expected.push(...notificationBindings());}
  const tall=tallFromSurface(c,{settings},liffId);if(tall){if(!masterState||!bot||!complete||!memberState||!receiptUrl)stop('TALL_BINDINGS_SCOPE');expected.push({name:'APP_NATIVE_PARTICIPANT_TALL_LIFF_ID',type:'plain_text',text:tall});}
  if(!Array.isArray(b)||b.length!==expected.length)stop('BINDINGS_MISMATCH');
  for(const e of expected){
@@ -1274,4 +1296,4 @@ if(require.main===module)main().catch(e=>{
  console.error(typeof e?.message==='string'&&/^ZS_(?:APP_STAGE|MATCH_FIXTURE)_NO_GO_[A-Z0-9_]+$/.test(e.message)?e.message:'ZS_APP_STAGE_NO_GO_UNCLASSIFIED');
  process.exitCode=1;
 });
-module.exports={developerMasterWitnessSql,masterBindings,masterFromSurface,inspectDeveloperMaster,developerPinWitnessSql,pinBindings,pinFromSurface,inspectDeveloperPin,developerZeroAdminProofSql,developerRecoveryMode,developerCandidateSql,developerEnrollmentSql,developerWitnessSql,developerBindings,developerFromSurface,inspectDeveloper,longBindings,longFromSurface,longBusinessSnapshotSql,longBusinessSnapshotDigest,inspectLong,attendanceAutoWitnessSql,receiptBindings,receiptFromSurface,inspectReceipt,guestWitnessClauses,guestBindings,guestFromSurface,inspectGuest,matchWitnessClauses,ledgerWitnessClauses,collectionWitnessClauses,participationWitnessClauses,memberBindings,memberFromSurface,inspectMembers,classifyArchivedPublication,verifyScheduleArchiveRows,registerCron,scheduleBindings,completeFromSurface,CRON,LEGACY_CRON,liffBindings,liffIdFromSurface,inspectLiff,readConfig,manual,expectedSchema,schemaText,metadata,provisionTest,inspectSchedule,setupWitnessSql,classifySetupWitness,parseSetupApproval,setupBindings,assertBindings,proveDb,proveWorker,upload,health,inspectPublicAuth,updateMetadata,NAME,DBNAME};
+module.exports={notificationBindings,notificationFromSurface,notificationWitnessSql,developerMasterWitnessSql,masterBindings,masterFromSurface,inspectDeveloperMaster,developerPinWitnessSql,pinBindings,pinFromSurface,inspectDeveloperPin,developerZeroAdminProofSql,developerRecoveryMode,developerCandidateSql,developerEnrollmentSql,developerWitnessSql,developerBindings,developerFromSurface,inspectDeveloper,longBindings,longFromSurface,longBusinessSnapshotSql,longBusinessSnapshotDigest,inspectLong,attendanceAutoWitnessSql,receiptBindings,receiptFromSurface,inspectReceipt,guestWitnessClauses,guestBindings,guestFromSurface,inspectGuest,matchWitnessClauses,ledgerWitnessClauses,collectionWitnessClauses,participationWitnessClauses,memberBindings,memberFromSurface,inspectMembers,classifyArchivedPublication,verifyScheduleArchiveRows,registerCron,scheduleBindings,completeFromSurface,CRON,LEGACY_CRON,liffBindings,liffIdFromSurface,inspectLiff,readConfig,manual,expectedSchema,schemaText,metadata,provisionTest,inspectSchedule,setupWitnessSql,classifySetupWitness,parseSetupApproval,setupBindings,assertBindings,proveDb,proveWorker,upload,health,inspectPublicAuth,updateMetadata,NAME,DBNAME};
