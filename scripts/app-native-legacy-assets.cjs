@@ -61,7 +61,7 @@ const ledgerInputUiEdits=[
   ]
 ];
 const formValidationUiEdits=[
-  ["  toast(d.name+'さんのビジター申請を受け付けました');","  toast(d.name+'さんのビジター申請を受け付けました');\n  if(result.notificationStatus!=='accepted'){const n=$('visitorPageStatus')||$('visitorStatus');n.className='stage-system-message stage-system-message--warning';n.textContent=result.notificationStatus==='no_admin'?'申請は受け付けられました。現在、管理者がいないためLINE通知は送信されていません。管理者の復帰後に審査されます。':'申請は受け付けられましたが、管理者へのLINE通知を確認できません。必要に応じて管理者へご連絡ください。';}"],
+  ["  toast(d.name+'さんのビジター申請を受け付けました');","  toast(d.name+'さんのビジター申請を受け付けました');\n  if(!['accepted','disabled'].includes(result.notificationStatus)){const n=$('visitorPageStatus')||$('visitorStatus');n.className='stage-system-message stage-system-message--warning';n.textContent=result.notificationStatus==='no_admin'?'申請は受け付けられました。現在、管理者がいないためLINE通知は送信されていません。管理者の復帰後に審査されます。':'申請は受け付けられましたが、管理者へのLINE通知を確認できません。必要に応じて管理者へご連絡ください。';}"],
   ["  const nameKana=$('stageRegistrationKana').value.normalize('NFKC').replace(/[\\\\s\\\\u00a0\\\\u3000]+/g,'');","  const nameKana=$('stageRegistrationKana').value.normalize('NFKC').replace(/[\\s\\u00a0\\u3000]+/g,'');"],
   [
     "   await window.SMStageUX.showError(new Error('氏名と全角カタカナの氏名カナを確認してください。'));return;",

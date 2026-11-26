@@ -141,7 +141,7 @@ export async function sendCommittedBusinessNotice(env,notice,delivery,{fetchImpl
   const c=await q(db,"INSERT OR IGNORE INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) SELECT ?,'notification.business.claim',NULL,?,?,? WHERE EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=? AND operation=? AND target_id=?)",claimId,at(),op,JSON.stringify({entry}),op,source,notice.requestId).run();
   claimed=c?.success===true&&c.meta?.changes===1;return claimed;
  }
- async function skip(reason){await claim('skipped',reason);return 'unconfirmed';}
+ async function skip(reason){const saved=await claim('skipped',reason);return saved&&reason==='設定OFF'?'disabled':'unconfirmed';}
  async function current(){
   const audit=await q(db,"SELECT result_json FROM operation_audit WHERE operation_id=? AND operation=? AND target_id=?",op,source,notice.requestId).first();if(!audit)return [];
   const receipt=JSON.parse(audit.result_json)?.response;
@@ -242,7 +242,8 @@ export async function runNotifications(controller,env,{clock=()=>new Date(),fetc
    await save();
    const auth=await getToken();
    for(let i=0;i<pending.length;i+=5){
-    await Promise.all(pending.slice(i,i+5).map(async x=>{try{x.e.status=await provider(auth,fetchImpl,'/v2/bot/message/push',{to:x.to,messages:x.messages},x.key);x.e.reason=x.e.status==='accepted'?'API受付成功':x.e.status==='failed'?'API受付失敗':'送信結果不明・自動再送なし';if(x.e.status==='failed')x.e.estimated=0;}catch{x.e.status='unknown';x.e.reason='送信結果不明・自動再送なし';}}));
+    const batch=pending.slice(i,i+5);if(!notificationDay(controller,clock())){for(const x of pending.slice(i)){x.e.status='skipped';x.e.reason='配信時刻超過';x.e.estimated=0;}await save();break;}
+    await Promise.all(batch.map(async x=>{try{x.e.status=await provider(auth,fetchImpl,'/v2/bot/message/push',{to:x.to,messages:x.messages},x.key);x.e.reason=x.e.status==='accepted'?'API受付成功':x.e.status==='failed'?'API受付失敗':'送信結果不明・自動再送なし';if(x.e.status==='failed')x.e.estimated=0;}catch{x.e.status='unknown';x.e.reason='送信結果不明・自動再送なし';}}));
     await save();
    }
   }
