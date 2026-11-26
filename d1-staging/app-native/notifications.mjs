@@ -14,14 +14,15 @@ const ready="EXISTS(SELECT 1 FROM app_setup_state WHERE singleton_key='app' AND 
 const adminGuard=(db,actor,subject)=>guard(db,ready+" AND EXISTS(SELECT 1 FROM members WHERE member_id=? AND line_user_id=? AND active=1 AND is_admin=1)",actor,subject);
 export const notificationEnabled=env=>env.APP_NATIVE_NOTIFICATION_ENABLED==='true';
 export const notificationSendEnabled=env=>notificationEnabled(env)&&env.APP_NATIVE_NOTIFICATION_SEND_ENABLED==='true'&&messagingReady(env);
+const VALIDATION_DAY='2026-11-28',VALIDATION_DATE='2026-12-01',VALIDATION_PRACTICE='PR-SYN-notify-20261128-v1',VALIDATION_OP='SYN-NOTIFY-20261128-V1';
 const validationMode=env=>env.APP_NATIVE_NOTIFICATION_VALIDATION_DAY!==undefined;
 const groupConfigured=env=>!validationMode(env)&&gid(env.APP_NATIVE_NOTIFICATION_GROUP_ID);
 // Dedicated, one-day private test only. No group, no application send, no
 // newly registered recipient. This binding is not provisioned by this change.
 async function validationSubject(db,env,day){
  if(!validationMode(env))return undefined;
- if(typeof day!=='string'||!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(day)||day.endsWith('-25')||env.APP_NATIVE_NOTIFICATION_VALIDATION_DAY!==day||env.LINE_LOGIN_CHANNEL_ID!=='2012771887'||env.APP_NATIVE_MESSAGING_CHANNEL_ID!=='2012782629'||env.APP_NATIVE_LIFF_ID!=='2012771887-50YzlwL5'||env.APP_NATIVE_NOTIFICATION_GROUP_ID!==undefined)return null;
- const v=await q(db,"SELECT m.member_id FROM members m JOIN app_developer_accounts d USING(member_id) WHERE m.active=1 AND m.is_admin=1 AND d.elevated=1 AND d.phrase_hash IS NOT NULL AND (SELECT COUNT(*) FROM members WHERE active=1)=1 AND EXISTS(SELECT 1 FROM app_notification_settings WHERE singleton_key='notifications' AND group_enabled=0) LIMIT 2").all();
+ if(day!==VALIDATION_DAY||env.APP_NATIVE_NOTIFICATION_VALIDATION_DAY!==day||env.LINE_LOGIN_CHANNEL_ID!=='2012771887'||env.APP_NATIVE_MESSAGING_CHANNEL_ID!=='2012782629'||env.APP_NATIVE_LIFF_ID!=='2012771887-50YzlwL5'||env.APP_NATIVE_NOTIFICATION_GROUP_ID!==undefined)return null;
+ const v=await q(db,"SELECT m.member_id FROM members m JOIN app_developer_accounts d USING(member_id) WHERE m.active=1 AND m.is_admin=1 AND d.elevated=1 AND d.phrase_hash IS NOT NULL AND (SELECT COUNT(*) FROM members WHERE active=1)=1 AND EXISTS(SELECT 1 FROM app_notification_settings WHERE singleton_key='notifications' AND group_enabled=0) AND EXISTS(SELECT 1 FROM operation_audit a WHERE a.operation_id=? AND a.operation='stage.fixture.notification.v1' AND a.actor_member_id IS NULL AND a.target_id=? AND json_extract(a.result_json,'$.response.memberId')=m.member_id AND json_extract(a.result_json,'$.response.date')=? AND json_extract(a.result_json,'$.response.practiceId')=?) LIMIT 2",VALIDATION_OP,VALIDATION_PRACTICE,VALIDATION_DATE,VALIDATION_PRACTICE).all();
  const ms=rows(v);return ms.length===1&&id(ms[0].member_id)?ms[0].member_id:null;
 }
 // Two independent shared settings, versioned by the existing append-only
@@ -127,7 +128,7 @@ export function groupMessages(ps,env){const text='{all}\n'+brace('🏸 練習参
 export function followMessages(ps,env,name){if(!clean(name,100))fail('unavailable');const text='🏸 出欠登録のお願い\n\n'+name+'さん\n\n開催3日前です。以下の練習日程は未回答です。\n\n'+list(ps)+'\n\n参加・未定・欠席のいずれかを登録してください。';if(text.length>4800)fail('unavailable');return [{type:'text',text},button(env)];}
 const eligibleMembers="SELECT m.member_id,m.display_name,m.line_user_id FROM members m WHERE m.active=1 AND COALESCE((SELECT follow_enabled FROM app_notification_preferences f WHERE f.member_id=m.member_id),1)=1 AND NOT EXISTS(SELECT 1 FROM withdrawal_history w WHERE w.member_id=m.member_id) AND NOT EXISTS(SELECT 1 FROM participant_action_archive x WHERE x.participant_id=m.member_id AND x.status<>'completed') ORDER BY m.member_id LIMIT 501";
 async function targetGroups(db,day,validationMember=undefined){
- const ps=rows(await q(db,practiceSql+' AND p.practice_date=? ORDER BY p.start_time,p.practice_id LIMIT 121',thirdDay(day)).all());
+ const ps=rows(await (validationMember===undefined?q(db,practiceSql+' AND p.practice_date=? ORDER BY p.start_time,p.practice_id LIMIT 121',thirdDay(day)):q(db,practiceSql+" AND p.practice_date=? AND p.practice_id=? AND p.place='【架空検証】LINE個別フォロー' AND p.start_time='13:00' AND p.end_time='16:00' LIMIT 1",VALIDATION_DATE,VALIDATION_PRACTICE)).all());
  if(ps.length>120)fail('unavailable');if(!ps.length)return [];
  const ms=rows(await (validationMember===undefined?q(db,eligibleMembers):q(db,eligibleMembers.replace(' ORDER BY m.member_id',' AND m.member_id=? ORDER BY m.member_id'),validationMember)).all());if(ms.length>500||ms.some(m=>!id(m.member_id)||!sub(m.line_user_id)||!clean(m.display_name,100)))fail('unavailable');
  const answers=rows(await q(db,"SELECT a.participant_id,a.practice_id FROM attendances a JOIN practices p ON p.practice_id=a.practice_id WHERE p.practice_date=? AND p.enabled=1",thirdDay(day)).all());
@@ -299,7 +300,7 @@ export async function runNotifications(controller,env,{clock=()=>new Date(),fetc
  }
  try{
   const groups=await targetGroups(db,day,validationMember);
-  if(!groups.length){const p=await q(db,practiceSql+' AND p.practice_date=? LIMIT 1',thirdDay(day)).first();if(p)await record('follow',[p],[],0,'skipped','対象者なし');}
+  if(!groups.length){const p=await (validationMember===undefined?q(db,practiceSql+' AND p.practice_date=? LIMIT 1',thirdDay(day)):q(db,practiceSql+' AND p.practice_date=? AND p.practice_id=? LIMIT 1',VALIDATION_DATE,VALIDATION_PRACTICE)).first();if(p)await record('follow',[p],[],0,'skipped','対象者なし');}
   else{
    await available();await getToken();
    // Reserve all candidates against the original approximate remaining quota.
