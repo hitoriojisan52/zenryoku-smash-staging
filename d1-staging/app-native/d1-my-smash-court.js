@@ -17,7 +17,15 @@
  function contact(s){return V(.70,2.61+s.jump,3.45);}
  function ballAt(s,ms){const t=clamp(ms/s.flight),p=mix(contact(s),s.land,t);p[1]=contact(s)[1]+(s.land[1]-contact(s)[1])*Math.pow(t,s.descent);if(s.cut)p[0]+=.55*Math.sin(Math.PI*t);return p;}
  function duration(r){const s=shots[r];return s?s.wind+Math.max(s.flight,RECOVERY)+420:0;}
- function pose(root,{swing=0,ready=0,jump=0,cut=0,op=false}={}){
+ // Two-bone arm solve: preserve upper/forearm length while aiming the
+ // racket; elbow bends toward its preferred pose rather than stretching.
+ function arm(j,a,b,c,goal,l1,l2){
+  const root=j[a],delta=sub(goal,root),raw=Math.hypot(...delta),d=norm(delta),len=Math.max(Math.abs(l1-l2)+.001,Math.min(l1+l2-.001,raw));
+  const along=(l1*l1-l2*l2+len*len)/(2*len),h=Math.sqrt(Math.max(0,l1*l1-along*along));
+  const hint=sub(j[b],root),side=sub(hint,mul(d,dot(hint,d))),bend=Math.hypot(...side)>.0001?norm(side):norm(cross(d,Math.abs(d[1])>.9?V(1,0,0):V(0,1,0)));
+  j[b]=add(root,add(mul(d,along),mul(bend,h)));j[c]=add(root,mul(d,len));
+ }
+ function pose(root,{swing=0,ready=0,jump=0,cut=0,op=false,load=0,drive=0}={}){
   const p=(x,y,z)=>add(root,V(x,y+jump,z)),r=ease(ready),f=ease(swing),twist=.17*f,sign=op?-1:1;
   const hip=p(0,.91,0),chest=p(.04*f,1.36,-.12*f*sign),neck=p(.04*f,1.52,-.12*f*sign),head=p(.04*f,1.68,-.12*f*sign);
   const rs=p(.25,1.40,.05*(1-f)*sign),ls=p(-.25,1.40,-.06*(1-f)*sign);
@@ -27,8 +35,13 @@
   const bend=Math.min(.22,jump*.25),lh=p(-.15,.89,0),rh=p(.15,.89,0),lk=p(-.24,.48+bend,.10*sign),rk=p(.25,.50+bend,-.11*sign);
   const lf=p(-.32,.07+bend*.6,(.23+bend)*sign),rf=p(.33,.07+bend*.4,(-.13+bend)*sign);
   const joints={hip,chest,neck,head,rs,ls,elbow,hand,lEl,lHand,lh,rh,lk,rk,lf,rf};
-  const dir=norm(V(.23-.60*f-.23*cut*f,.83-1.35*f,(-.29-.48*f)*sign)),racket=add(hand,mul(dir,.66));
-  return {joints,dir,racket,root,twist};
+  // The hips lead the shoulder rotation; bend knees on loading and landing.
+  const yaw=sign*(-.50*load+.84*drive),hipYaw=yaw*.38,crouch=.15*load;
+  function rotate(k,center,a){const q=sub(joints[k],center),cos=Math.cos(a),sin=Math.sin(a);joints[k]=add(center,V(q[0]*cos+q[2]*sin,q[1],q[2]*cos-q[0]*sin));}
+  for(const k of ['chest','neck','head','rs','ls','elbow','hand','lEl','lHand']){rotate(k,hip,yaw);joints[k][1]-=crouch;}
+  for(const k of ['hip','lh','rh','lk','rk']){rotate(k,hip,hipYaw);joints[k][1]-=crouch*(k==='lk'||k==='rk'?.55:1);}
+  const dir=norm(V(.23-.60*f-.23*cut*f,.83-1.35*f,(-.29-.48*f)*sign));arm(joints,'rs','elbow','hand',joints.hand,.34,.31);arm(joints,'ls','lEl','lHand',joints.lHand,.32,.29);
+  return {joints,dir,racket:add(joints.hand,mul(dir,.66)),root,twist:yaw};
  }
  function sample(r,phase,ms){
   const s=shots[r]||shots.N;
@@ -37,10 +50,16 @@
    return {player:pose(origin,{ready:ease(t*1.6)}),other:pose(opponent,{ready:1,swing:opSwing,op:true}),shuttle:lob(t),impact:0,landed:false,color:'#b8d9f4',shot:'',hit:false,trail:[]};
   }
   const pre=clamp(ms/s.wind),after=Math.max(0,ms-s.wind),swing=ms<s.wind?0:s.follow*ease(after/(s.jump?300:420)),jump=ms<s.wind?s.jump*Math.sin(pre*Math.PI/2):s.jump*Math.max(0,Math.cos(Math.PI/2*clamp(after/RECOVERY)));
-  const player=pose(origin,{ready:1,swing,jump,cut:s.cut}),target=contact(s),hit=ms>=s.wind;
-  // Align racket head at contact; smooth transition into follow-through.
-  const snap=ms<s.wind?ease(pre):1-ease(after/160);
-  player.racket=mix(player.racket,target,snap);player.dir=norm(sub(player.racket,player.joints.hand));
+  const load=ms<s.wind?Math.sin(Math.PI*pre):.75*Math.sin(Math.PI*clamp((after-320)/530)),drive=ms<s.wind?ease(clamp((pre-.55)/.45))*.25:mix([.25],[1],ease(after/260))[0];
+  const player=pose(origin,{ready:1,swing,jump,cut:s.cut,load,drive}),target=contact(s),hit=ms>=s.wind;
+  // The hit is the racket head, not the hand. Resolve elbow and wrist
+  // independently so the racket stays at constant length at contact.
+  const snap=ms<s.wind?ease(clamp((pre-.30)/.70)):1-ease(after/240),j=player.joints;
+  const head=mix(player.racket,target,snap),aim=norm(sub(head,j.rs)),wanted=sub(head,mul(aim,.66));
+  if(ms===s.wind&&Math.hypot(...sub(wanted,j.rs))>.659){const lean=mul(aim,Math.hypot(...sub(wanted,j.rs))-.658);for(const key of ['chest','neck','head','rs','ls','elbow','hand','lEl','lHand'])j[key]=add(j[key],lean);arm(j,'ls','lEl','lHand',j.lHand,.32,.29);}
+  arm(j,'rs','elbow','hand',mix(j.hand,wanted,snap),.34,.32);
+  player.dir=norm(sub(head,j.hand));player.racket=add(j.hand,mul(player.dir,.66));
+  if(ms===s.wind){player.racket=target;player.dir=norm(sub(target,j.hand));}
   const shuttle=hit?ballAt(s,after):mix(waiting,target,ease(pre));
   const trail=hit?Array.from({length:10},(_,i)=>ballAt(s,Math.max(0,after-i*28))):[];
   return {player,other:pose(opponent,{ready:.25,swing:.25,op:true}),shuttle,impact:hit?Math.max(0,1-after/480):0,landed:after>=s.flight,color:s.color,shot:s.name,hit,trail,target,land:s.land};
@@ -96,7 +115,7 @@
    return {eye:mix(baseEye,add(scene.shuttle,V(3.5,1.1,4.6)),p*.83),focus:mix(baseFocus,mix(scene.player.joints.chest,scene.shuttle,.60),p),zoom:1+p*.22};
   }
   const pre=clamp(t/s.wind),a=Math.max(0,t-s.wind),f=clamp(a/s.flight),after=clamp((a-s.flight)/620);
-  const waitEye=add(waiting,V(3.5,1.1,4.6)),waitFocus=mix(scene.player.joints.chest,waiting,.60);
+  const waitEye=mix(baseEye,add(waiting,V(3.5,1.1,4.6)),.83),waitFocus=mix(pose(origin,{ready:1}).joints.chest,waiting,.60);
   const angle=.65+pre*(k>=3?1.35+.34*(k-3):.36+.13*k),dist=k>=3?4.2:5.3;
   const strikeEye=add(scene.player.joints.chest,V(Math.cos(angle)*dist,k>=3?-.62:1.25,Math.sin(angle)*dist));
   const strikeFocus=mix(scene.player.joints.chest,scene.shuttle,.58);
@@ -115,8 +134,9 @@
   const s=shots[r]||shots.N,k=rank(r),t=clamp(elapsed/total);
   const windPart=k>=3?.43:.31,holdPart=k>=2?.09+.025*k:0,flightPart=k>=3?.20:.36;
   if(t<windPart)return s.wind*t/windPart;
-  if(t<windPart+holdPart)return s.wind;
-  if(t<windPart+holdPart+flightPart)return s.wind+s.flight*(t-windPart-holdPart)/flightPart;
+  const slowSpan=holdPart?Math.min(55,s.flight*.15):0;
+  if(t<windPart+holdPart)return s.wind+slowSpan*(t-windPart)/holdPart;
+  if(t<windPart+holdPart+flightPart)return s.wind+slowSpan+(s.flight-slowSpan)*(t-windPart-holdPart)/flightPart;
   return s.wind+s.flight+(duration(r)-s.wind-s.flight)*clamp((t-windPart-holdPart-flightPart)/(1-windPart-holdPart-flightPart));
  }
  function gpuRenderer(canvas,ctx){
@@ -124,7 +144,7 @@
   const gl=surface.getContext('webgl2',{alpha:false,antialias:false,depth:true,preserveDrawingBuffer:false,powerPreference:'low-power'});if(!gl)return null;
   let lost=false;surface.addEventListener('webglcontextlost',e=>{e.preventDefault();lost=true;});
   const vs='#version 300 es\nprecision highp float;layout(location=0) in vec3 p;layout(location=1) in vec3 n;layout(location=2) in vec3 c;layout(location=3) in vec3 a;layout(location=4) in vec3 b;layout(location=5) in vec3 d;layout(location=6) in vec4 tint;uniform vec3 eye,right,up,forward;uniform float zoom,aspect;out vec3 normal;out vec4 color;out float depth;void main(){vec3 world=c+a*p.x+b*p.y+d*p.z;vec3 q=world-eye;float z=dot(q,forward);gl_Position=vec4(dot(q,right)*zoom/aspect,dot(q,up)*zoom,z*1.004-0.24,z);normal=normalize(a*n.x/max(dot(a,a),.000001)+b*n.y/max(dot(b,b),.000001)+d*n.z/max(dot(d,d),.000001));color=tint;depth=z;}';
-  const fs='#version 300 es\nprecision mediump float;in vec3 normal;in vec4 color;in float depth;out vec4 outColor;void main(){vec3 N=normalize(normal);float key=max(0.,dot(N,normalize(vec3(-.4,.9,.6))));float rim=pow(1.-abs(N.z),3.);vec3 lit=color.rgb*(.38+.67*key)+vec3(.22,.35,.55)*rim*.28;vec3 rgb=mix(lit,color.rgb,clamp(color.a,0.,1.));outColor=vec4(mix(rgb,vec3(.025,.045,.085),smoothstep(17.,32.,depth)*.7),1.);}';
+  const fs='#version 300 es\nprecision highp float;in vec3 normal;in vec4 color;in float depth;out vec4 outColor;void main(){vec3 N=normalize(normal);float key=max(0.,dot(N,normalize(vec3(-.4,.9,.6))));float rim=pow(1.-abs(N.z),3.);vec3 lit=color.rgb*(.38+.67*key)+vec3(.22,.35,.55)*rim*.28;vec3 rgb=mix(lit,color.rgb,clamp(color.a,0.,1.));outColor=vec4(mix(rgb,vec3(.025,.045,.085),smoothstep(17.,32.,depth)*.7),1.);}';
   const shader=(type,src)=>{const sh=gl.createShader(type);gl.shaderSource(sh,src);gl.compileShader(sh);if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS)){gl.deleteShader(sh);throw Error('SMASH_SHADER');}return sh;};
   const program=gl.createProgram(),v=shader(gl.VERTEX_SHADER,vs),f=shader(gl.FRAGMENT_SHADER,fs);gl.attachShader(program,v);gl.attachShader(program,f);gl.linkProgram(program);gl.deleteShader(v);gl.deleteShader(f);if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error('SMASH_LINK');
   gl.useProgram(program);gl.enable(gl.DEPTH_TEST);gl.clearColor(.022,.037,.070,1);
@@ -178,6 +198,20 @@
    if(!frames++&&gl.getError()!==gl.NO_ERROR)throw Error('SMASH_GL_DRAW');
    ctx.drawImage(surface,0,0,canvas.width,canvas.height);const W=canvas.width,H=canvas.height;
    const shade=ctx.createLinearGradient(0,0,0,H);shade.addColorStop(0,'#04091a99');shade.addColorStop(.22,'#04091a00');shade.addColorStop(.65,'#04091a00');shade.addColorStop(1,'#04091acc');ctx.fillStyle=shade;ctx.fillRect(0,0,W,H);
+   // Soft bloom around the current hit/landing, with a continuous fade.
+   // No full-screen strobe; reduced-motion bypasses the animated path.
+   if(phase==='shot'){
+    const k=rank(r),s=shots[r],a=Math.max(0,t-s.wind),landing=scene.landed?Math.max(0,1-(a-s.flight)/650):0;
+    const intensity=Math.max(scene.impact,landing*.8,(!scene.hit&&k>=3?clamp(t/s.wind)*.35:0));
+    if(intensity>0){
+     const p=landing>0?scene.land:scene.hit?scene.target:scene.player.racket,q=sub(p,cam.eye),z=Math.max(.15,dot(q,forward)),x=W*(.5+dot(q,right)*cam.zoom*1.52/(2*(W/H)*z)),y=H*(.5-dot(q,up)*cam.zoom*1.52/(2*z)),radius=80+k*27;
+     if(x>-radius&&x<W+radius&&y>-radius&&y<H+radius){
+      const glow=ctx.createRadialGradient(x,y,0,x,y,radius);glow.addColorStop(0,'#ffffffb0');glow.addColorStop(.23,shots[r].color+'88');glow.addColorStop(1,'#00000000');
+      ctx.save();ctx.globalCompositeOperation='screen';ctx.globalAlpha=intensity*.6;ctx.fillStyle=glow;ctx.fillRect(0,0,W,H);ctx.restore();
+      if(k>=2){ctx.save();ctx.globalAlpha=intensity*.45;ctx.lineWidth=1.5;for(let i=0;i<12+k*3;i++){const angle=i*2*Math.PI/(12+k*3)+t*.0008,inner=radius*(.45+i%3*.13),outer=inner+25+k*8;ctx.strokeStyle=r==='LR'?['#ff73a9','#ffc96b','#72f3de','#65bcff','#b39bff'][i%5]:s.color;ctx.beginPath();ctx.moveTo(x+Math.cos(angle)*inner,y+Math.sin(angle)*inner);ctx.lineTo(x+Math.cos(angle)*outer,y+Math.sin(angle)*outer);ctx.stroke();}ctx.restore();}
+     }
+    }
+   }
    ctx.fillStyle='#d6e5f6';ctx.font='bold 13px sans-serif';ctx.fillText('ZENRYOKU / BADMINTON',18,25);
    if(scene.hit){ctx.textAlign='center';ctx.fillStyle=shots[r].color;ctx.font='900 26px sans-serif';ctx.fillText(scene.shot,W/2,H-35);ctx.textAlign='start';}
   }
