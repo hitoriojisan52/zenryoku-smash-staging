@@ -64,14 +64,14 @@
    const t=phase==='waiting'?1:clamp(ms/LOB),opSwing=ease(t*6);
    return {player:pose(origin,{ready:ease(t*1.6)}),other:pose(opponent,{ready:1,swing:opSwing,op:true}),shuttle:lob(t),impact:0,landed:false,color:'#b8d9f4',shot:'',hit:false,trail:[]};
   }
-  const pre=clamp(ms/s.wind),after=Math.max(0,ms-s.wind),swing=ms<s.wind?0:s.follow*ease(after/(s.jump?300:420)),jump=ms<s.wind?s.jump*Math.sin(Math.PI/2*clamp((pre-.25)/.75)):s.jump*Math.max(0,Math.cos(Math.PI/2*clamp(after/(s.jump>.9?780:620))));
-  const load=ms<s.wind?Math.sin(Math.PI*pre):.75*Math.sin(Math.PI*clamp((after-(s.jump>.9?720:s.jump?560:160))/(s.jump?300:530))),drive=ms<s.wind?ease(clamp((pre-.55)/.45))*.25:mix([.25],[1],ease(after/260))[0];
+  const pre=clamp(ms/s.wind),after=Math.max(0,ms-s.wind),swing=ms<s.wind?0:s.follow*ease(after/(s.jump?300:420)),jump=ms<s.wind?s.jump*Math.sin(Math.PI/2*clamp((pre-.25)/.75)):s.jump*Math.max(0,Math.cos(Math.PI/2*clamp(after/(s.flight*.94))));
+  const load=ms<s.wind?Math.sin(Math.PI*pre):s.jump?.76*ease((after-s.flight*.76)/(s.flight*.24))*(1-ease((after-s.flight)/300)):.75*Math.sin(Math.PI*clamp((after-160)/530)),drive=ms<s.wind?ease(clamp((pre-.55)/.45))*.25:mix([.25],[1],ease(after/260))[0];
   const player=pose(origin,{ready:1,swing,jump,cut:s.cut,load,drive}),target=contact(s),hit=ms>=s.wind;
   // The hit is the racket head, not the hand. Resolve elbow and wrist
   // independently so the racket stays at constant length at contact.
   const snap=ms<s.wind?ease(clamp((pre-.30)/.70)):1-ease(after/240),j=player.joints;
   const head=mix(player.racket,target,snap),aim=norm(sub(head,j.rs)),wanted=sub(head,mul(aim,.66));
-  if(ms===s.wind&&Math.hypot(...sub(wanted,j.rs))>.659){const lean=mul(aim,Math.hypot(...sub(wanted,j.rs))-.658);for(const key of ['chest','neck','head','rs','ls','elbow','hand','lEl','lHand'])j[key]=add(j[key],lean);arm(j,'ls','lEl','lHand',j.lHand,.32,.29);}
+  if(snap>.001&&Math.hypot(...sub(wanted,j.rs))>.659){const lean=mul(aim,Math.hypot(...sub(wanted,j.rs))-.658);for(const key of ['chest','neck','head','rs','ls','elbow','hand','lEl','lHand'])j[key]=add(j[key],lean);arm(j,'ls','lEl','lHand',j.lHand,.32,.29);}
   arm(j,'rs','elbow','hand',mix(j.hand,wanted,snap),.34,.32);
   player.dir=norm(sub(head,j.hand));player.racket=add(j.hand,mul(player.dir,.66));
   if(ms===s.wind){player.racket=target;player.dir=norm(sub(target,j.hand));}
@@ -207,6 +207,8 @@
    for(let j=0;j<grid.length-1;j++)for(let i=0;i<segments;i++){
     const k=(i+1)%segments;vert(j,i);vert(j+1,i);vert(j+1,k);vert(j,i);vert(j+1,k);vert(j,k);
    }
+   // Cap both ends so the sleeves and cuffs remain closed in close-up.
+   for(const j of [0,grid.length-1]){const k=j===0?1:j-1,n=norm(sub(rings[j][0],rings[k][0]));for(let i=0;i<segments;i++){data.push(...rings[j][0],...n,...grid[j][i],...n,...grid[j][(i+1)%segments],...n);}}
    skinGroups.push({data,col});
   }
   function torso(j,side,shirt){
@@ -226,9 +228,12 @@
   function drawSkin(){
    gl.bindVertexArray(skinMesh.vao);
    // Reuse one VAO and two buffers. Material batches use identity transforms.
-   for(const {data,col} of skinGroups){
+   const batches=new Map();
+   for(const {data,col} of skinGroups){const key=col.join(',');if(!batches.has(key))batches.set(key,{parts:[],count:0,col});const batch=batches.get(key);batch.parts.push(data);batch.count+=data.length;}
+   for(const {parts,count,col} of batches.values()){
+    const data=new Float32Array(count);let offset=0;for(const part of parts){data.set(part,offset);offset+=part.length;}
     gl.bindBuffer(gl.ARRAY_BUFFER,skinMesh.base);
-    gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(data),gl.DYNAMIC_DRAW);
+    gl.bufferData(gl.ARRAY_BUFFER,data,gl.DYNAMIC_DRAW);
     gl.bindBuffer(gl.ARRAY_BUFFER,skinMesh.instances);
     gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([0,0,0,1,0,0,0,1,0,0,0,1,...col]),gl.DYNAMIC_DRAW);
     gl.drawArraysInstanced(gl.TRIANGLES,0,data.length/6,1);
@@ -298,7 +303,7 @@
    const cam=camera(r,phase,t,scene),forward=norm(sub(cam.focus,cam.eye)),right=norm(cross(forward,V(0,1,0))),up=cross(right,forward);
    for(const [key,value] of Object.entries({eye:cam.eye,right,up,forward}))gl.uniform3fv(uniforms[key],value);gl.uniform1f(uniforms.zoom,cam.zoom*1.52);gl.uniform1f(uniforms.aspect,width/height);
    balls.length=boxes.length=skinGroups.length=0;stage();athlete(scene.other,true);athlete(scene.player,false);effects(scene,r,phase,t,quality);draw(box,boxes);drawSkin();draw(ball,balls);
-   if(!frames++&&gl.getError()!==gl.NO_ERROR)throw Error('SMASH_GL_DRAW');
+   if((frames++%60===0)&&gl.getError()!==gl.NO_ERROR)throw Error('SMASH_GL_DRAW');
    ctx.drawImage(surface,0,0,canvas.width,canvas.height);const W=canvas.width,H=canvas.height;
    backLogo(ctx,scene.player,cam.eye,p=>{const q=sub(p,cam.eye),z=Math.max(.15,dot(q,forward));return {x:W*(.5+dot(q,right)*cam.zoom*1.52/(2*(W/H)*z)),y:H*(.5-dot(q,up)*cam.zoom*1.52/(2*z))};});
    const shade=ctx.createLinearGradient(0,0,0,H);shade.addColorStop(0,'#04091a99');shade.addColorStop(.22,'#04091a00');shade.addColorStop(.65,'#04091a00');shade.addColorStop(1,'#04091acc');ctx.fillStyle=shade;ctx.fillRect(0,0,W,H);
