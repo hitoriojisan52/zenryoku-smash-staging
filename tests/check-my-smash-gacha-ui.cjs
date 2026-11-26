@@ -1,0 +1,26 @@
+'use strict';
+const assert=require('node:assert/strict'),vm=require('node:vm'),{randomUUID}=require('node:crypto');
+module.exports=async function(assets){
+ const elem=()=>({hidden:false,disabled:false,value:'',checked:false,textContent:'',children:[],handlers:{},open:false,addEventListener(n,f){(this.handlers[n]??=[]).push(f);},append(...x){this.children.push(...x);},replaceChildren(...x){this.children=x;},showModal(){this.open=true;},close(){this.open=false;}});
+ const nodes={};for(const m of assets['my-smash.html'].matchAll(/id="([^"]+)"/g))nodes[m[1]]=elem();const $=id=>nodes[id],storage=new Map();
+ let calls=[],loss=false,committed=null,profile={version:0,consent:'unaccepted',ownerEnabled:false,developerStopped:false,name:'架空',sampleId:null},balance=0,owned=0;
+ const wallet=()=>({viewerKey:'a'.repeat(64),balance,nextBonus:5,catalogOwned:owned?1:0,program:'active',eligible:profile.ownerEnabled,drawState:'running',profile:{...profile},cards:[{cardId:'N-1',rarity:'N',quantity:owned,name:'架空カード',artKey:'S01'}],history:[],nextOffset:null});
+ const window={SMD1Transport:{call:async(path,body)=>{const p=path.split('/').at(-1);calls.push([p,body]);if(p==='wallet')return wallet();assert.equal(body.viewerKey,'a'.repeat(64));if(p==='settle')return {};
+ if(p==='profile'){profile={version:profile.version+1,consent:body.consent,ownerEnabled:body.ownerEnabled,developerStopped:false,name:body.displayName,sampleId:body.sampleId};balance=5;return {operationId:body.operationId,version:profile.version,awarded:5};}
+ if(p==='draw'){balance--;owned++;committed={operationId:body.operationId,rarity:'N',cardId:'N-1',balance};if(loss)throw Error('lost reply');return committed;}
+ if(p==='lookup')return committed?{found:true,kind:'draw',result:committed}:{found:false};
+ if(p==='cancel')return {found:true,kind:body.kind,result:{operationId:body.operationId,cancelled:true}};
+ throw Error(p);}}};
+ const localStorage={getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)};
+ const run=(flag,write='true')=>vm.runInNewContext(assets['d1-my-smash-gacha.js'],{window,document:{body:{dataset:{smashStore:flag,smashWrite:write}},getElementById:id=>nodes[id],createElement:elem},localStorage,crypto:{randomUUID}});
+ const fire=async(id,event='click')=>{for(const f of $(id).handlers[event]||[])await f();};const flush=()=>new Promise(r=>setImmediate(r));
+ run('false');assert.equal(calls.length,0);run('true');await flush();assert.equal($('smashDraw').disabled,true);assert.equal($('smashCardName').value,'架空');
+ $('smashConsent').checked=true;await fire('smashConsent','change');assert.equal($('smashOwnerOn').checked,true);assert.equal($('smashProfileSave').disabled,false);
+ await fire('smashProfileSave');assert.equal($('smashGachaConfirm').open,true);assert.equal(balance,0);await fire('smashGachaOk');assert.equal(balance,5);assert.equal($('smashDraw').disabled,false);assert.equal(storage.size,0);
+ loss=true;await fire('smashDraw');await fire('smashGachaOk');assert.equal(balance,4);assert.equal(storage.size,1);assert.equal($('smashDraw').disabled,true);assert.equal($('smashResolve').hidden,false);
+ await fire('smashDraw');assert.equal(calls.filter(x=>x[0]==='draw').length,1);
+ await fire('smashGachaRefresh');assert.equal(storage.size,1);assert.equal($('smashDraw').disabled,true);
+ await fire('smashResolve');assert.equal(storage.size,0);assert.equal(balance,4);assert.equal($('smashReveal').hidden,false);assert.match($('smashRevealText').textContent,/架空カード/);
+ assert.equal($('smashDraw').disabled,false);await fire('smashClose');assert.equal($('smashGacha').hidden,true);assert.equal($('smashCatalog').children.length,0);
+ console.log('My Smash candidate gacha UI: feature flag, explicit consent/save, no repeat on lost reply, durable lookup, close clears personal data PASS');
+};

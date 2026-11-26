@@ -1,0 +1,14 @@
+'use strict';
+const assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs'),path=require('node:path'),{DatabaseSync}=require('node:sqlite');
+module.exports=async function(assets){
+ const d=require('../scripts/app-native-business-stage.cjs'),window={};
+ vm.runInNewContext(assets['d1-my-smash-art.js'],{window,document:{createElement:()=>({})}});
+ const keys=d.smashCatalogExpected().map(x=>x[5]).concat(Array.from({length:24},(_,i)=>'S'+String(i+1).padStart(2,'0')));
+ const art=keys.map(k=>window.SMD1MySmashArt.source(k));assert.equal(art.length,61);assert.equal(new Set(art).size,61);assert.ok(art.every(x=>x.startsWith('data:image/svg+xml,')&&!/<script|onload=|https?:\/\/(?!www.w3.org)/i.test(decodeURIComponent(x))));
+ assert.equal(window.SMD1MySmashArt.source('javascript:alert(1)'),null);assert.equal(window.SMD1MySmashArt.source('S25'),null);
+ const db=new DatabaseSync(':memory:');try{db.exec('PRAGMA foreign_keys=ON');for(const p of ['d1-staging/app-native/my-smash-candidate.sql','d1-staging/app-native/my-smash-store-candidate.sql','d1-staging/app-native/my-smash-catalog-candidate.sql'])db.exec(fs.readFileSync(path.resolve(__dirname,'..',p),'utf8'));
+ assert.deepEqual(db.prepare(d.smashCatalogWitnessSql()).all().map(x=>[x.card_id,x.rarity,x.owner_member_id,x.enabled,x.display_name,x.art_key]),d.smashCatalogExpected());assert.deepEqual({...db.prepare(d.smashStorePreviewWitnessSql()).get()},{epoch:1,paused:1,control:1,n:0});
+ const norm=x=>x.replace(/\s+/g,'').replace(/;$/,'');const actual=db.prepare("SELECT sql FROM sqlite_master WHERE (name LIKE 'app_smash_%' OR name LIKE 'tr_smash_%') AND type IN ('table','index','trigger')").all().map(x=>norm(x.sql));assert.ok(d.smashStoreDefinitions().every(x=>actual.includes(norm(x))));
+ }finally{db.close();}
+ console.log('My Smash static preview: 37 seeded cards, 24 sample images, exact DDL/catalog witness, no tickets or user data PASS');
+};

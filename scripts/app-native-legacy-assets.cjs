@@ -341,7 +341,7 @@ function legacyAssets(root){
  for(const name of ['attendance.html','d1-attendance.js','d1-attendance.css'])
   assets[name]=fs.readFileSync(path.join(root,'d1-staging/app-native',name),'utf8');
  assets['d1-attendance.js']=errorCatalog+'\n'+assets['d1-attendance.js'];
- for(const name of ['my-smash.html','d1-my-smash.js','d1-my-smash.css'])assets[name]=fs.readFileSync(path.join(root,'d1-staging/app-native',name),'utf8');
+ for(const name of ['my-smash.html','d1-my-smash.js','d1-my-smash.css','d1-my-smash-gacha.js','d1-my-smash-admin.js','d1-my-smash-art.js'])assets[name]=fs.readFileSync(path.join(root,'d1-staging/app-native',name),'utf8');
  for(const m of assets['attendance.html'].matchAll(/(?:src|href)="([^"]+)"/g)){
   const v=m[1].split('?')[0];
   if(v==='https://static.line-scdn.net/liff/edge/2/sdk.js'||v==='d1-live-transport.js')continue;

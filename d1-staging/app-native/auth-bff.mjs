@@ -7,6 +7,10 @@ import {uploadReceipt,readReceipt,lookupReceipt,listReceiptReview,inspectReceipt
 import {createReceiptGasStore} from './receipt-gas-store.mjs';
 import {changeTournament,lookupTournament,readTournaments,tournamentErrorDetails} from './tournament-native.mjs';
 import {mySmashRead,assertMySmashAccess} from './my-smash-read.mjs';
+import {readMySmashWallet,mySmashViewerKey} from './my-smash-wallet.mjs';
+import {saveMySmashProfile,drawMySmash,exchangeMySmash,lookupMySmashOperation,cancelMySmashOperation} from './my-smash-store.mjs';
+import {settleMySmashRewards} from './my-smash-rewards.mjs';
+import {readMySmashAdmin,changeMySmashAdmin,lookupMySmashAdmin} from './my-smash-admin.mjs';
 import {readCollection,setPayment,setCategory,setAdjustment,setExpense,readCash,saveCash,lookupCollection} from './collection.mjs';
 /**
  * App-native same-origin LINE login and schedule BFF. Candidate, NOT deployed.
@@ -324,6 +328,9 @@ const receiptRoutes=new Map([[P+'receipt/upload',uploadReceipt],[P+'receipt/get'
 const ledgerRoutes=new Map([[P+'ledger',readLedger],[P+'ledger/change',changeLedger],[P+'ledger/lookup',lookupLedger]]);
 const mySmashEnabled=(env,c)=>env.APP_NATIVE_MY_SMASH_ENABLED==='true'&&c.membersEnabled===true&&c.participationEnabled===true&&c.matchEnabled===true&&c.developerEnabled===true;
 const mySmashRoutes=new Map([[P+'my-smash/activity',mySmashRead('activity')],[P+'my-smash/matches',mySmashRead('matches')]]);
+const mySmashStoreRoutes=new Map(Object.entries({wallet:readMySmashWallet,profile:saveMySmashProfile,draw:drawMySmash,exchange:exchangeMySmash,lookup:lookupMySmashOperation,cancel:cancelMySmashOperation,settle:settleMySmashRewards,'admin/read':readMySmashAdmin,'admin/change':changeMySmashAdmin,'admin/lookup':lookupMySmashAdmin}).map(([p,f])=>[P+'my-smash/'+p,async args=>{if(p!=='wallet'){const {viewerKey,...body}=args.body;if(typeof viewerKey!=='string'||viewerKey!==await mySmashViewerKey(args.auditHmacKey,args.session.memberBinding))deny(403,'forbidden');args={...args,body};}return {ok:true,data:await f(args)};}]));
+const mySmashWrites=new Set(['profile','draw','exchange','cancel','settle','admin/change','admin/lookup'].map(p=>P+'my-smash/'+p));
+const mySmashAdminPaths=new Set(['admin/read','admin/change','admin/lookup'].map(p=>P+'my-smash/'+p));
 const tournamentEnabled=(env,c)=>env.APP_NATIVE_TOURNAMENT_ENABLED==='true'&&c.membersEnabled===true&&c.participationEnabled===true;
 const tournamentRoutes=new Map([[P+'tournament/list',readTournaments],[P+'tournament/change',changeTournament],[P+'tournament/lookup',lookupTournament]].map(([p,f])=>[p,async args=>({ok:true,data:await f(args)})]));
 const collectionRoutes=new Map([[P+'overview',readCollection],[P+'payment',setPayment],[P+'category',setCategory],[P+'adjustment',setAdjustment],[P+'expense',setExpense],[P+'cash/get',readCash],[P+'cash/save',saveCash],[P+'collection/lookup',lookupCollection]]);
@@ -525,6 +532,8 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchIm
   if(participationRoutes.has(path)&&!c.participationEnabled)deny(404,'not_found');
   if([P+'developer/audit-members',P+'developer/audit-history'].includes(path)&&!c.developerEnabled)deny(404,'not_found');
   if(mySmashRoutes.has(path)&&!mySmashEnabled(env,c))deny(404,'not_found');
+   if(mySmashStoreRoutes.has(path)&&(!mySmashEnabled(env,c)||env.APP_NATIVE_MY_SMASH_STORE_ENABLED!=='true'))deny(404,'not_found');
+   if(mySmashWrites.has(path)&&env.APP_NATIVE_MY_SMASH_MUTATIONS_ENABLED!=='true')deny(404,'not_found');
    if(tournamentRoutes.has(path)&&!tournamentEnabled(env,c))deny(404,'not_found');
   if(collectionRoutes.has(path)&&!c.collectionEnabled)deny(404,'not_found');
   if(ledgerRoutes.has(path)&&!c.ledgerEnabled)deny(404,'not_found');
@@ -540,15 +549,15 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchIm
    return json(200,await readMatchGuest({db:c.db,body,now:clock()}));
   }
   if(matchRoutes.has(path)&&!c.matchEnabled)deny(404,'not_found');
-  const action=routes.get(path)||memberRoutes.get(path)||participationRoutes.get(path)||collectionRoutes.get(path)||ledgerRoutes.get(path)||matchRoutes.get(path)||receiptRoutes.get(path)||tournamentRoutes.get(path)||mySmashRoutes.get(path);
+  const action=routes.get(path)||memberRoutes.get(path)||participationRoutes.get(path)||collectionRoutes.get(path)||ledgerRoutes.get(path)||matchRoutes.get(path)||receiptRoutes.get(path)||tournamentRoutes.get(path)||mySmashRoutes.get(path)||mySmashStoreRoutes.get(path);
   if(!action)deny(404,'not_found');
   if(env.APP_NATIVE_BUSINESS_ENABLED!=='true')deny(503,'unavailable');
   if(req.method!=='POST')deny(405,'method_not_allowed');
   requireApi(req,c,true);
   const allowStatus=c.membersEnabled&&path===P+'member/status';
   const s=await session(req,c,clock,true,allowStatus);
-  let developerOnly=c.developerEnabled&&developerPaths.has(path);
-  if((path===P+'participant/view'||mySmashRoutes.has(path))&&s.source!=='liff')deny(403,'forbidden');
+  let developerOnly=c.developerEnabled&&(developerPaths.has(path)||mySmashAdminPaths.has(path));
+  if((path===P+'participant/view'||mySmashRoutes.has(path)||mySmashStoreRoutes.has(path))&&s.source!=='liff')deny(403,'forbidden');
   if(developerOnly&&!await developerAuthorized(c.db,s.sub,s.memberBinding))deny(403,'forbidden');
   // Authenticate and check the current role before accepting a large receipt.
   if(receiptRoutes.has(path)){
@@ -594,15 +603,15 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchIm
   // Recheck session before returning reads and receipts, including replay results.
   try{await session(req,c,clock,true,allowStatus);if(developerOnly&&!await developerAuthorized(c.db,s.sub,s.memberBinding))deny(403,'forbidden');if(tournamentRoutes.has(path)&&!await one(c,'SELECT member_id FROM members WHERE member_id=? AND line_user_id=? AND active=1 AND is_admin=1',s.memberBinding,s.sub))deny(403,'forbidden');}catch(e){
    // A business write might already be committed; never signal a safe resend.
-   if((path===P+'tournament/change'||path===P+'tournament/lookup'&&body.cancel===true)||memberWrites.has(path)||participationWrites.has(path)||collectionWrites.has(path)||path===P+'ledger/change'||path===P+'receipt/upload'||matchWrites.has(path)||[P+'schedule/add',P+'schedule/confirm',P+'schedule/edit',P+'schedule/delete'].includes(path))deny(503,'result_unknown');
+   if(mySmashWrites.has(path)||(path===P+'tournament/change'||path===P+'tournament/lookup'&&body.cancel===true)||memberWrites.has(path)||participationWrites.has(path)||collectionWrites.has(path)||path===P+'ledger/change'||path===P+'receipt/upload'||matchWrites.has(path)||[P+'schedule/add',P+'schedule/confirm',P+'schedule/edit',P+'schedule/delete'].includes(path))deny(503,'result_unknown');
    throw e;
   }
   return json(200,value);
  }catch(e){
-  const mapping={invalid_input:400,forbidden:403,schedule_read_forbidden:403,
+  const mapping={invalid_input:400,forbidden:403,gacha_stopped:409,insufficient_tickets:409,schedule_read_forbidden:403,
    schedule_read_unauthenticated:401,setup_incomplete:409,conflict:409,not_found:404,pin_locked:429,result_unknown:503};
   const known=new Set(['invalid_input','unauthorized','forbidden_origin','forbidden_csrf','forbidden','not_found',
-   'json_required','method_not_allowed','authentication_state_changed','setup_incomplete','conflict','pin_locked','result_unknown',
+   'json_required','method_not_allowed','authentication_state_changed','setup_incomplete','conflict','pin_locked','result_unknown','gacha_stopped','insufficient_tickets',
    'callback_format','callback_state','line_access_denied','line_login_required','line_authorization_failed','line_token_failed','line_identity_failed']);
   const status=Number.isInteger(e?.status)&&[400,401,403,404,405,409,415,429,503].includes(e.status)?e.status:(mapping[e?.code]||503);
   const code=e?.code==='schedule_read_forbidden'?'forbidden':e?.code==='schedule_read_unauthenticated'?'unauthorized':
@@ -701,7 +710,8 @@ export async function handleAppNativeWorker(req,env,options={}){
    const s=await session(req,c,clock,false);
    if(s.source!=='liff')deny(401,'unauthorized');
    await assertMySmashAccess(sessionBoundDb(c,s,clock),s);
-   return new Response(options.legacyAssets['my-smash.html'],{headers:{...safe,'content-type':'text/html; charset=utf-8','content-security-policy':"default-src 'none'; script-src 'self' https://static.line-scdn.net; style-src 'self'; connect-src 'self' https://api.line.me https://access.line.me https://liff.line.me https://static.line-scdn.net; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"}});
+   const storeEnabled=env.APP_NATIVE_MY_SMASH_STORE_ENABLED==='true',adminEnabled=storeEnabled&&await developerAuthorized(c.db,s.sub,s.memberBinding);
+   return new Response(options.legacyAssets['my-smash.html'].replace('data-smash-store="false"','data-smash-store="'+(storeEnabled?'true':'false')+'"').replace('data-smash-admin="false"','data-smash-admin="'+(adminEnabled?'true':'false')+'"').replace('data-smash-write="false"','data-smash-write="'+(storeEnabled&&env.APP_NATIVE_MY_SMASH_MUTATIONS_ENABLED==='true'?'true':'false')+'"'),{headers:{...safe,'content-type':'text/html; charset=utf-8','content-security-policy':"default-src 'none'; script-src 'self' https://static.line-scdn.net; style-src 'self'; connect-src 'self' https://api.line.me https://access.line.me https://liff.line.me https://static.line-scdn.net; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"}});
   }catch(e){if(e?.status===401)return redirect('/d1-app/liff/?entry=mySmash');const denied=e?.status===403||e?.code==='forbidden';return json(denied?403:404,{ok:false,error:denied?'forbidden':'not_found'});}
  }
  if(url.pathname==='/d1-app/liff/attendance.html'){

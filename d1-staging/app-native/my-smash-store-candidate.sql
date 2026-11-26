@@ -67,3 +67,28 @@ CREATE TRIGGER tr_smash_epoch_delete BEFORE DELETE ON app_smash_program_epoch
 BEGIN SELECT RAISE(ABORT,'SMASH_EPOCH_IMMUTABLE'); END;
 CREATE UNIQUE INDEX app_smash_earned_source_once ON app_smash_ticket_journal(member_id,kind,source_id)
  WHERE kind IN ('practice','duty','shuttle','practice_bonus','visitor');
+
+-- Content for fixed N/R and versioned LR, not member names or personal images.
+CREATE TABLE app_smash_card_content (
+ card_id TEXT PRIMARY KEY REFERENCES app_smash_cards(card_id),
+ display_name TEXT NOT NULL CHECK(length(display_name) BETWEEN 1 AND 40),
+ art_key TEXT NOT NULL CHECK(length(art_key) BETWEEN 3 AND 80)
+);
+
+CREATE TABLE app_smash_admin_control (
+ singleton_key TEXT PRIMARY KEY CHECK(singleton_key='smash'),
+ version INTEGER NOT NULL CHECK(version>=1)
+);
+INSERT INTO app_smash_admin_control VALUES('smash',1);
+CREATE TABLE app_smash_admin_operations (
+ operation_id TEXT PRIMARY KEY,
+ actor_member_id TEXT NOT NULL,
+ request_hash TEXT NOT NULL CHECK(length(request_hash)=64),
+ kind TEXT NOT NULL,
+ at_raw TEXT NOT NULL,
+ before_json TEXT NOT NULL CHECK(json_valid(before_json)),
+ after_json TEXT NOT NULL CHECK(json_valid(after_json)),
+ response_json TEXT NOT NULL CHECK(json_valid(response_json))
+);
+CREATE TRIGGER tr_smash_admin_operations_update BEFORE UPDATE ON app_smash_admin_operations BEGIN SELECT RAISE(ABORT,'SMASH_ADMIN_OPERATION_IMMUTABLE'); END;
+CREATE TRIGGER tr_smash_admin_operations_delete BEFORE DELETE ON app_smash_admin_operations BEGIN SELECT RAISE(ABORT,'SMASH_ADMIN_OPERATION_IMMUTABLE'); END;

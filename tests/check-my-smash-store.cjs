@@ -1,7 +1,8 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),{DatabaseSync}=require('node:sqlite'),{randomUUID}=require('node:crypto');
 module.exports=async function(){
- const {saveMySmashProfile,drawMySmash,exchangeMySmash,lookupMySmashOperation}=await import('../d1-staging/app-native/my-smash-store.mjs');
+ const {saveMySmashProfile,drawMySmash,exchangeMySmash,lookupMySmashOperation,cancelMySmashOperation}=await import('../d1-staging/app-native/my-smash-store.mjs');
+ const {readMySmashWallet}=await import('../d1-staging/app-native/my-smash-wallet.mjs');
  const sql=new DatabaseSync(':memory:');
  try{
  sql.exec('PRAGMA foreign_keys=ON');
@@ -20,6 +21,8 @@ module.exports=async function(){
  const count=()=>sql.prepare("SELECT COALESCE(SUM(delta),0) AS n FROM app_smash_ticket_journal WHERE member_id='M-A'").get().n;
  const profile={operationId:randomUUID(),expectedVersion:0,consent:'accepted',ownerEnabled:true,displayName:'架空本人',sampleId:'S01'};
  sql.exec("UPDATE app_smash_publication SET scope='all'; UPDATE app_smash_ticket_program SET state='active'");
+ await assert.rejects(saveMySmashProfile(ctx(profile)),/forbidden/);assert.equal(count(),0);
+ sql.exec("UPDATE app_smash_program_epoch SET activated_at='2026-11-26T00:00:00.000Z'");
  assert.equal((await saveMySmashProfile(ctx(profile))).awarded,5);assert.equal(count(),5);
  assert.equal((await saveMySmashProfile(ctx(profile))).awarded,5);assert.equal(count(),5);
  await assert.rejects(saveMySmashProfile(ctx({...profile,displayName:'変更'})),/conflict/);
@@ -29,15 +32,31 @@ module.exports=async function(){
  assert.equal(count(),5);
  const card=sql.prepare('INSERT INTO app_smash_cards VALUES(?,?,?,1)');
  for(const [r,n] of [['N',24],['R',12]])for(let i=0;i<n;i++)card.run(r+'-'+i,r,null);
- card.run('SR-A','SR','M-A');card.run('UR-A','UR','M-A');card.run('LR-1','LR',null);
+ assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM app_smash_cards WHERE owner_member_id='M-A'").get().n,2);card.run('LR-1','LR',null);
+ for(const row of sql.prepare("SELECT card_id FROM app_smash_cards WHERE rarity IN ('N','R','LR')").all())sql.prepare('INSERT INTO app_smash_card_content VALUES(?,?,?)').run(row.card_id,'架空'+row.card_id,'art-'+row.card_id);
  sql.exec("UPDATE app_smash_draw_control SET state='running',reason='none'");
+ let wallet=await readMySmashWallet(ctx({offset:0}));assert.match(wallet.viewerKey,/^[a-f0-9]{64}$/);assert.equal(wallet.balance,5);assert.equal(wallet.profile.name,'架空本人');assert.equal(wallet.cards.length,36);assert.equal(wallet.catalogOwned,0);assert.equal(wallet.history[0].kind,'first_card');
+ const cancelled={operationId:randomUUID()};
+ assert.equal((await cancelMySmashOperation(ctx({...cancelled,kind:'draw'}))).result.cancelled,true);await assert.rejects(drawMySmash(ctx(cancelled)),/conflict/);assert.equal(count(),5);
  const draw={operationId:randomUUID()};
  failWrite=true;await assert.rejects(drawMySmash(ctx(draw)),/result_unknown/);failWrite=false;
  assert.equal(count(),5);assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM app_smash_inventory').get().n,0);
  lostReply=true;const won=await drawMySmash(ctx(draw));assert.equal(count(),4);
  assert.deepEqual(await drawMySmash(ctx(draw)),won);assert.equal(count(),4);
  assert.equal((await lookupMySmashOperation(ctx(draw))).found,true);
+ assert.deepEqual((await cancelMySmashOperation(ctx({...draw,kind:'draw'}))).result,won);assert.equal(count(),4);
  assert.equal((await lookupMySmashOperation(ctx(draw,otherSess))).found,false);
+ const sr=sql.prepare("SELECT card_id FROM app_smash_cards WHERE owner_member_id='M-A' AND rarity='SR'").get().card_id;
+ sql.prepare("INSERT INTO app_smash_inventory VALUES('M-B',?,1)").run(sr);
+ const peer=await readMySmashWallet(ctx({offset:0},otherSess));assert.notEqual(peer.viewerKey,wallet.viewerKey);assert.equal(peer.cards.find(x=>x.cardId===sr).name,'架空本人');assert.doesNotMatch(JSON.stringify(peer),/M-A|line_user_id/);
+ await saveMySmashProfile(ctx({...profile,operationId:randomUUID(),expectedVersion:3,consent:'withdrawn',ownerEnabled:false}));
+ const memorial=(await readMySmashWallet(ctx({offset:0},otherSess))).cards.find(x=>x.cardId===sr);assert.equal(memorial.name,'記念カード');assert.equal(memorial.artKey,null);
+ assert.equal(sql.prepare("SELECT state FROM app_smash_draw_control").get().state,'paused');
+ await saveMySmashProfile(ctx({...profile,operationId:randomUUID(),expectedVersion:4}));assert.equal(count(),4);
+ assert.equal(sql.prepare("SELECT state FROM app_smash_draw_control").get().state,'paused');
+ // Explicit fixture-only restart after eligibility restoration. The real
+ // restart must pass the developer admin operation and pool gate.
+ sql.exec("UPDATE app_smash_draw_control SET state='running',reason='none'");
  sql.prepare("INSERT INTO app_smash_inventory VALUES('M-A','N-0',6) ON CONFLICT(member_id,card_id) DO UPDATE SET quantity=6").run();
  const exchange={operationId:randomUUID(),cards:[{cardId:'N-0',quantity:5}]};
  assert.equal((await exchangeMySmash(ctx(exchange))).balance,5);assert.equal(count(),5);
