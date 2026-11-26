@@ -64,5 +64,5 @@
  $('smashExchange').addEventListener('click',()=>{if(!$('smashExchange').disabled){const cards=selection.filter(x=>x.quantity>0).map(({cardId,quantity})=>({cardId,quantity}));confirm('重複カード5枚をチケット1枚に交換しますか？',()=>mutate('exchange',{cards}));}});
  $('smashSkip').addEventListener('click',()=>{$('smashReveal').hidden=true;});$('smashGachaRefresh').addEventListener('click',load);$('smashResolve').addEventListener('click',()=>resolve());
  $('smashTicketsMore').addEventListener('click',async()=>{if(busy||closed||!wallet||wallet.nextOffset===null)return;busy=true;controls();try{const w=await call('wallet',{offset:wallet.nextOffset});if(!closed&&valid(w)&&w.viewerKey===wallet.viewerKey){if(w.balance!==wallet.balance){await fetchWallet();}else{history(w,true);wallet.nextOffset=w.nextOffset;}}}catch{if(!closed)status('error','履歴を取得できませんでした。');}finally{busy=false;controls();}});
- $('smashClose').addEventListener('click',()=>{closed=true;dismiss();clean();section.hidden=true;window.SMD1MySmashAdmin?.close?.();});section.hidden=false;load();
+ $('smashClose').addEventListener('click',()=>{closed=true;dismiss();clean();section.hidden=true;window.SMD1MySmashAdmin?.close?.();window.location.replace('/d1-app/liff/my-smash.html');});section.hidden=false;load();
 })();

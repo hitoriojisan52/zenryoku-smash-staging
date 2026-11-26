@@ -1,7 +1,7 @@
 /* Dedicated same-origin D1 adapter for the original live.js. Never loaded by GAS/Pages. */
 (function(w){
  'use strict';
- if(location.protocol!=='https:'||!location.hostname.startsWith('zenryoku-smash-app-native-business-stage.')||!location.hostname.endsWith('.workers.dev')||!['/d1-app/live.html','/d1-app/liff/live.html','/d1-app/liff/access.html','/d1-app/liff/match.html','/d1-app/liff/match-view.html','/d1-app/liff/attendance.html','/d1-app/liff/participants.html','/d1-app/liff/visitor.html','/d1-app/liff/visitor-admin.html','/d1-app/liff/schedule-master.html','/d1-app/liff/my-smash.html'].includes(location.pathname))return;
+ if(location.protocol!=='https:'||!location.hostname.startsWith('zenryoku-smash-app-native-business-stage.')||!location.hostname.endsWith('.workers.dev')||!['/d1-app/live.html','/d1-app/liff/live.html','/d1-app/liff/access.html','/d1-app/liff/match.html','/d1-app/liff/match-view.html','/d1-app/liff/attendance.html','/d1-app/liff/participants.html','/d1-app/liff/visitor.html','/d1-app/liff/visitor-admin.html','/d1-app/liff/schedule-master.html','/d1-app/liff/my-smash.html','/d1-app/liff/my-smash-gacha.html'].includes(location.pathname))return;
  const key='zs-schedule-pending-v1';let csrf='',performanceObserver=null;
  // Optional local diagnostic; never inspect bodies, identity, headers or journal.
  function observePerformance(fn){performanceObserver=typeof fn==='function'?fn:null;}
@@ -193,9 +193,9 @@
   }
  }
  async function dispatch(path,body={}){
-  const smashRead=['/api/my-smash/activity','/api/my-smash/matches'],smashStore=['wallet','profile','draw','exchange','lookup','cancel','settle','admin/read','admin/change','admin/lookup'].map(x=>'/api/my-smash/'+x),smashPage=location.pathname==='/d1-app/liff/my-smash.html';
-  if(smashPage&&!smashRead.includes(path)&&!(document.body.dataset.smashStore==='true'&&smashStore.includes(path)))throw error('この画面では利用できない操作です。','D1_UNSUPPORTED',403);
-  if(smashRead.includes(path)||smashStore.includes(path)){if(!smashPage)throw error('この画面では利用できない操作です。','D1_UNSUPPORTED',403);const a=await actor(false);if(!a.participationAvailable)throw error('利用権限がありません。','forbidden',403);return request(path.slice(5),body);}
+  const smashRead=['/api/my-smash/activity','/api/my-smash/matches'],smashStore=['wallet','profile','draw','exchange','lookup','cancel','settle','admin/read','admin/change','admin/lookup'].map(x=>'/api/my-smash/'+x),smashPage=location.pathname==='/d1-app/liff/my-smash.html',gachaPage=location.pathname==='/d1-app/liff/my-smash-gacha.html';
+  if((smashPage&&!smashRead.includes(path))||(gachaPage&&!(document.body.dataset.smashStore==='true'&&smashStore.includes(path))))throw error('この画面では利用できない操作です。','D1_UNSUPPORTED',403);
+  if(smashRead.includes(path)||smashStore.includes(path)){if(!(smashPage&&smashRead.includes(path)||gachaPage&&smashStore.includes(path)))throw error('この画面では利用できない操作です。','D1_UNSUPPORTED',403);const a=await actor(false);if(!a.participationAvailable)throw error('利用権限がありません。','forbidden',403);return request(path.slice(5),body);}
   if(location.pathname==='/d1-app/liff/participants.html'&&!['/api/session','/api/participant/view'].includes(path))throw error('閲覧専用画面では利用できない操作です。','D1_UNSUPPORTED',403);
   if(path==='/api/participant/view'){const a=await actor(false);if(!a.participationAvailable)throw error('利用権限がありません。','forbidden',403);const v=await request('participant/view',body);if(v?.readOnly!==true||!Array.isArray(v.practices)||!Array.isArray(v.participants))throw error('取得結果を確認できません。','D1_READ_INVALID',503);return v;}
   if(location.pathname==='/d1-app/liff/visitor.html'&&(!['/api/session','/api/visitor/practices','/api/visitor/mine','/api/visitor/request','/api/visitor/modify'].includes(path)||(path==='/api/visitor/modify'&&['adminEdit','adminDelete'].includes(body?.action))))throw error('この画面では利用できない操作です。','D1_UNSUPPORTED',403);

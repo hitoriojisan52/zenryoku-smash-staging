@@ -20,3 +20,5 @@
 .smash-admin-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}.smash-admin-actions button{margin-top:3px}.smash-admin-choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px}.smash-admin-choices label{overflow-wrap:anywhere}
 
 .smash-card-art:is(img){display:block;max-width:100%;height:auto;width:84px;aspect-ratio:1 / 1;border-radius:6px;object-fit:contain}
+
+.smash-menu-link{display:block;text-align:center;text-decoration:none;background:#1767c4;color:#fff;border-radius:7px;padding:10px 8px;font-weight:600}.smash-menu-link:visited{color:#fff}
