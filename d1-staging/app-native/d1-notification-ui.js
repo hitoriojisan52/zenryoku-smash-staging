@@ -14,6 +14,11 @@
  function member(container,m,snapshot,mutate){
   if(!allowed||!snapshot.notification||typeof m.followEnabled!=='boolean')return;
   container.append(toggle('個別フォロー通知',m.followEnabled,snapshot.readOnly||!m.active,next=>mutate('/api/notification/settings',{kind:'follow',memberId:m.memberId,enabled:next,expectedVersion:m.followVersion,operationId:crypto.randomUUID()},'個別フォロー通知設定',s=>s.members.some(x=>x.memberId===m.memberId&&x.followEnabled===next))));
+  if(m.active&&m.role==='admin')for(const [kind,label] of [['adminApplication','利用申請通知'],['adminVisitor','ビジター申請通知']]){
+   const enabled=kind+'Enabled',version=kind+'Version';
+   if(typeof m[enabled]!=='boolean'||!Number.isSafeInteger(m[version]))continue;
+   container.append(toggle(label,m[enabled],snapshot.readOnly,next=>mutate('/api/notification/settings',{kind,memberId:m.memberId,enabled:next,expectedVersion:m[version],operationId:crypto.randomUUID()},label+'受信設定',s=>s.members.some(x=>x.memberId===m.memberId&&x[enabled]===next))));
+  }
  }
  function group(snapshot,mutate){
   const section=$('d1GroupNoticeSettings'),control=$('d1GroupNoticeControl'),state=$('d1GroupNoticeState');if(!section)return;
@@ -27,7 +32,6 @@
    if(typeof n[enabled]!=='boolean'||!Number.isSafeInteger(n[version]))continue;
    adminControl.append(toggle(label,n[enabled],snapshot.readOnly,next=>mutate('/api/notification/settings',{kind:key,memberId:null,enabled:next,expectedVersion:n[version],operationId:crypto.randomUUID()},label+'設定',s=>s.notification?.[enabled]===next)));
   }
-  if(admin){adminControl.append(el('h4','管理者別の通知受信'));for(const m of snapshot.members.filter(m=>m.active&&m.role==='admin')){if(typeof m.adminNoticeEnabled!=='boolean'||!Number.isSafeInteger(m.adminNoticeVersion))continue;adminControl.append(toggle(m.name,m.adminNoticeEnabled,snapshot.readOnly,next=>mutate('/api/notification/settings',{kind:'admin',memberId:m.memberId,enabled:next,expectedVersion:m.adminNoticeVersion,operationId:crypto.randomUUID()},'管理者別通知設定',s=>s.members.some(x=>x.memberId===m.memberId&&x.adminNoticeEnabled===next))));}}
   control.append(toggle('受付開始通知（全体メンション）',n.groupEnabled,snapshot.readOnly||!n.groupConfigured&&!n.groupEnabled,next=>mutate('/api/notification/settings',{kind:'group',memberId:null,enabled:next,expectedVersion:n.groupVersion,operationId:crypto.randomUUID()},'グループ通知設定',s=>s.notification?.groupEnabled===next)));
   state.textContent='毎月25日 12:00　'+(n.groupConfigured?'配信先登録済み':'配信先未登録')+(n.sendEnabled?'':'　自動配信停止中');
  }
