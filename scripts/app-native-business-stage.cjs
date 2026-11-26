@@ -434,8 +434,9 @@ function developerPinWitnessSql(masterState=false){
 function developerMasterWitnessSql(){
  return "SELECT (SELECT COUNT(*) FROM app_developer_master_credentials) AS configured,(SELECT COUNT(*) FROM app_developer_master_credentials k LEFT JOIN app_developer_pin_state p ON p.member_id=k.member_id LEFT JOIN app_developer_accounts d ON d.member_id=k.member_id WHERE p.member_id IS NULL OR d.phrase_hash IS NULL OR p.pin_version<>k.pin_version OR p.recovery_hash IS NOT NULL OR length(k.master_hash)<>64 OR length(k.pin_iv)<>16 OR length(k.pin_ciphertext)<>32 OR NOT EXISTS(SELECT 1 FROM operation_audit a WHERE a.operation='developer.pin_change' AND a.target_id=k.member_id AND a.actor_member_id=k.member_id AND json_extract(a.result_json,'$.response.pinVersion')=k.pin_version AND json_extract(a.result_json,'$.response.masterConfigured')=1))+(SELECT COUNT(*) FROM operation_audit a WHERE a.operation='developer.pin_change' AND json_extract(a.result_json,'$.response.masterConfigured')=1 AND NOT EXISTS(SELECT 1 FROM app_developer_master_credentials k WHERE k.member_id=a.target_id AND k.pin_version>=json_extract(a.result_json,'$.response.pinVersion'))) AS bad";
 }
-// No activation until separate explicit approval is recorded.
-const SMASH_MUTATION_APPROVAL=null;
+// Explicit user approval 2026/11/27: dedicated validation only, existing developer, no general release.
+// Issue #663 comment 7204538893. Activation still needs a first approved main push.
+const SMASH_MUTATION_APPROVAL='20261127-smash-validation-approved';
 const SMASH_VALIDATION_MARKER='20261127-smash-validation-approved';
 function smashMutationRequest(marker,event,attempt,approved=SMASH_MUTATION_APPROVAL){
  if(marker===undefined||marker==='')return false;
