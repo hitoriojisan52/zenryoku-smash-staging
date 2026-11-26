@@ -2,6 +2,10 @@
  * assets, network, sound or persistent state. WebGL2 with Canvas2D fallback. World units are metres. */
 (function(w){
  'use strict';
+ // A-only generated asset: Mannequiny by GDQuest, Luciano Munoz and contributors,
+ // CC BY 4.0 https://creativecommons.org/licenses/by/4.0/
+ // Original and modifications: scripts/build-my-smash-a-rig.py.
+ /* A_RIG_DATA_BEGIN */ const RIG_DATA=null; /* A_RIG_DATA_END */
  const V=(x,y,z)=>[x,y,z],add=(a,b)=>a.map((x,i)=>x+b[i]),sub=(a,b)=>a.map((x,i)=>x-b[i]),mul=(a,n)=>a.map(x=>x*n),dot=(a,b)=>a.reduce((s,x,i)=>s+x*b[i],0),cross=(a,b)=>V(a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]),norm=a=>mul(a,1/(Math.hypot(...a)||1)),mix=(a,b,t)=>add(a,mul(sub(b,a),t)),clamp=t=>Math.max(0,Math.min(1,t)),ease=t=>{t=clamp(t);return t*t*(3-2*t);};
  // Actual supplied mark, drawn only on the visible back of the uniform.
  const uniformLogo=typeof w.Image==='function'&&w.SMD1MySmashUniformLogo?new w.Image():null;
@@ -239,11 +243,72 @@
     gl.drawArraysInstanced(gl.TRIANGLES,0,data.length/6,1);
    }
   }
+  // GPU linear blend skinning of the licensed 45-bone game mesh.
+  function buildRig(){
+   if(!RIG_DATA||typeof w.atob!=='function')return null;
+   const rv='#version 300 es\nprecision highp float;precision highp int;layout(location=0) in vec3 p;layout(location=1) in vec3 n;layout(location=2) in uvec4 joint;layout(location=3) in vec4 weight;uniform mat4 bones[45];uniform vec3 eye,right,up,forward;uniform float zoom,aspect;uniform int materialId;uniform vec3 fabric,metal;out vec3 normal;out vec4 color;out float depth;out vec3 viewDir;void main(){mat4 skin=bones[joint.x]*weight.x+bones[joint.y]*weight.y+bones[joint.z]*weight.z+bones[joint.w]*weight.w;vec3 rest=p/16384.;vec3 world=(skin*vec4(rest,1.)).xyz;vec3 q=world-eye;float z=dot(q,forward);gl_Position=vec4(dot(q,right)*zoom/aspect,dot(q,up)*zoom,z*1.004-.24,z);normal=normalize(mat3(skin)*n);bool cloth=(abs(rest.x)<.29&&rest.y>.55&&rest.y<1.52);vec3 base=materialId==1?vec3(.075,.10,.15):cloth?fabric:metal; if(materialId==2&&cloth)base=mix(fabric,metal,.55);color=vec4(base,0.);depth=z;viewDir=eye-world;}';
+   const pr=gl.createProgram(),a=shader(gl.VERTEX_SHADER,rv),b=shader(gl.FRAGMENT_SHADER,fs);
+   gl.attachShader(pr,a);gl.attachShader(pr,b);gl.linkProgram(pr);gl.deleteShader(a);gl.deleteShader(b);
+   if(!gl.getProgramParameter(pr,gl.LINK_STATUS))throw Error('SMASH_RIG_LINK');
+   const uniforms=Object.fromEntries(['eye','right','up','forward','zoom','aspect','bones[0]','materialId','fabric','metal'].map(n=>[n,gl.getUniformLocation(pr,n)]));
+   const bytes=s=>Uint8Array.from(w.atob(s),c=>c.charCodeAt(0));
+   const parts=RIG_DATA.meshes.map(({vertices,indices,count,material})=>{
+    const vao=gl.createVertexArray(),vbo=gl.createBuffer(),ibo=gl.createBuffer();
+    gl.bindVertexArray(vao);gl.bindBuffer(gl.ARRAY_BUFFER,vbo);gl.bufferData(gl.ARRAY_BUFFER,bytes(vertices),gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,3,gl.SHORT,false,20,0);
+    gl.enableVertexAttribArray(1);gl.vertexAttribPointer(1,3,gl.BYTE,true,20,6);
+    gl.enableVertexAttribArray(2);gl.vertexAttribIPointer(2,4,gl.UNSIGNED_BYTE,20,10);
+    gl.enableVertexAttribArray(3);gl.vertexAttribPointer(3,4,gl.UNSIGNED_BYTE,true,20,14);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ibo);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,bytes(indices),gl.STATIC_DRAW);
+    return {vao,count,material};
+   });
+   const names=RIG_DATA.bones.map(x=>x[0]),rest=Object.fromEntries(RIG_DATA.bones),matrices=new Float32Array(45*16);
+   const axes=(a,b,ref)=>{const y=norm(sub(b,a)),[x,z]=frame(a,b,ref);return [x,y,z];};
+   function transform(name,start,end,reference,restEnd,restRef,stretch=true){
+    const p=rest[name],u=axes(p,restEnd,restRef),v=axes(start,end,reference);
+    if(stretch)v[1]=mul(v[1],Math.hypot(...sub(end,start))/Math.max(.001,Math.hypot(...sub(restEnd,p))));
+    const cols=[0,1,2].map(i=>add(add(mul(v[0],u[0][i]),mul(v[1],u[1][i])),mul(v[2],u[2][i])));
+    const offset=sub(start,add(add(mul(cols[0],p[0]),mul(cols[1],p[1])),mul(cols[2],p[2])));
+    return [...cols[0],0,...cols[1],0,...cols[2],0,...offset,1];
+   }
+   function boneMatrices(m,far){
+    const j=m.joints,side=norm(sub(far?j.ls:j.rs,far?j.rs:j.ls)),up=norm(sub(j.chest,j.hip)),back=norm(cross(side,up)),front=mul(back,-1),Y=V(0,1,0),X=V(1,0,0),Z=V(0,0,1);
+    const target={pelvis:j.hip,spine_01:mix(j.hip,j.chest,.28),spine_02:mix(j.hip,j.chest,.72),neck_01:j.neck,head:add(j.head,mul(up,-.10))};
+    const matricesByName={};
+    const bone=(name,next,ref,restRef,stretch=true)=>{matricesByName[name]=transform(name,target[name],target[next],ref,rest[next],restRef,stretch);};
+    for(const [a,b] of [['pelvis','spine_01'],['spine_01','spine_02'],['spine_02','neck_01'],['neck_01','head']])bone(a,b,side,X);
+    matricesByName.head=transform('head',target.head,add(target.head,up),side,add(rest.head,Y),X,false);
+    for(const suffix of ['r','l']){
+     const right=(suffix==='r')!==far,shoulder=j[right?'rs':'ls'],elbow=j[right?'elbow':'lEl'],grip=j[right?'hand':'lHand'],hip=j[right?'rh':'lh'],knee=j[right?'rk':'lk'],foot=j[right?'rf':'lf'];
+     const key=n=>n+'.'+suffix;
+     const wrist=mix(elbow,grip,.77),ankle=add(foot,V(0,.035,0));
+     target[key('clavicle')]=add(mix(j.chest,shoulder,.18),mul(up,.05));target[key('upperarm')]=shoulder;target[key('lowerarm')]=elbow;target[key('hand')]=wrist;
+     target[key('thigh')]=hip;target[key('calf')]=knee;target[key('foot')]=ankle;target[key('ball')]=add(add(ankle,mul(front,.13)),V(0,-.09,0));
+     bone(key('clavicle'),key('upperarm'),back,Z);bone(key('upperarm'),key('lowerarm'),back,Z);bone(key('lowerarm'),key('hand'),back,Z);
+     const handDir=norm(sub(grip,wrist)),hand=key('hand');
+     matricesByName[hand]=transform(hand,wrist,add(wrist,mul(handDir,.1)),back,rest[key('middle_01')],Z,false);
+     bone(key('thigh'),key('calf'),side,X);bone(key('calf'),key('foot'),side,X);bone(key('foot'),key('ball'),side,X);
+     matricesByName[key('ball')]=matricesByName[key('foot')];
+     // Original finger influences retained, hand-relative bind pose for now.
+     for(const name of names)if(name.endsWith('.'+suffix)&&!matricesByName[name])matricesByName[name]=matricesByName[hand];
+    }
+    names.forEach((name,i)=>{const m=matricesByName[name];if(!m||!m.every(Number.isFinite))throw Error('SMASH_RIG_MATRIX');matrices.set(m,i*16);});
+   }
+   return {paint(m,far,cam,viewRight,viewUp,forward,aspect){
+    boneMatrices(m,far);gl.useProgram(pr);
+    for(const [key,value] of Object.entries({eye:cam.eye,right:viewRight,up:viewUp,forward}))gl.uniform3fv(uniforms[key],value);
+    gl.uniform1f(uniforms.zoom,cam.zoom*1.52);gl.uniform1f(uniforms.aspect,aspect);gl.uniformMatrix4fv(uniforms['bones[0]'],false,matrices);
+    gl.uniform3fv(uniforms.fabric,far?[.13,.22,.33]:[.085,.17,.31]);gl.uniform3fv(uniforms.metal,far?[.53,.64,.75]:[.73,.81,.88]);
+    for(const p of parts){gl.bindVertexArray(p.vao);gl.uniform1i(uniforms.materialId,p.material);gl.drawElements(gl.TRIANGLES,p.count,gl.UNSIGNED_SHORT,0);}
+   }};
+  }
+  let rig=null;try{rig=buildRig();}catch{/* retain procedural GPU fallback */}
   function athlete(m,far){const j=m.joints,body=tint(far?'#8b9eb4':'#c6d2dd'),joint=tint('#192a43'),trim=tint(far?'#2e9db8':'#64d6ef',.35),shirt=tint(far?'#253d55':'#142b4e'),shorts=tint('#111d30');
    const side=norm(sub(j.rs,j.ls)),up=norm(sub(j.chest,j.hip)),back=norm(cross(side,up)),n=m.root;
    // Layered contact shadow: softer and wider as the body rises.
    const lift=Math.max(0,j.hip[1]-.91);
    for(let i=0;i<4;i++)ell(add(n,V(0,.008+i*.002,0)),.55+lift*.25-i*.07,.005,.36+lift*.12-i*.043,tint(['#19534f','#164945','#123e3d','#0d3031'][i]));
+   if(!rig){
    torso(j,side,shirt);
    // Anatomical shoulder sleeves, tapered forearms, thigh/calf contours.
    // Rings share vertices at the elbow/knee; there are no exposed joint balls.
@@ -266,6 +331,7 @@
    emit(balls,j.head,mul(side,.12),mul(up,.16),mul(back,.135),body);
    // Collar and sleeve piping use the torso/limb orientation.
    rod(add(j.neck,mul(side,-.075)),add(j.neck,mul(side,.075)),.018,.021,trim);
+   }
    rod(j.hand,m.racket,.025,.025,white);
    const d=m.dir,u=norm(cross(d,Math.abs(d[2])>.92?V(0,1,0):V(0,0,1))),center=m.racket,pts=Array.from({length:17},(_,i)=>add(center,add(mul(u,.108*Math.cos(i*Math.PI/8)),mul(d,.153*Math.sin(i*Math.PI/8)))));
    for(let i=0;i<16;i++)rod(pts[i],pts[i+1],.012,.012,trim,boxes);for(let i=-2;i<=2;i++){const x=i/3,k=Math.sqrt(1-x*x);rod(add(center,add(mul(u,x*.108),mul(d,-k*.153))),add(center,add(mul(u,x*.108),mul(d,k*.153))),.004,.004,white,boxes);}
@@ -303,6 +369,7 @@
    const cam=camera(r,phase,t,scene),forward=norm(sub(cam.focus,cam.eye)),right=norm(cross(forward,V(0,1,0))),up=cross(right,forward);
    for(const [key,value] of Object.entries({eye:cam.eye,right,up,forward}))gl.uniform3fv(uniforms[key],value);gl.uniform1f(uniforms.zoom,cam.zoom*1.52);gl.uniform1f(uniforms.aspect,width/height);
    balls.length=boxes.length=skinGroups.length=0;stage();athlete(scene.other,true);athlete(scene.player,false);effects(scene,r,phase,t,quality);draw(box,boxes);drawSkin();draw(ball,balls);
+   if(rig){rig.paint(scene.other,true,cam,right,up,forward,width/height);rig.paint(scene.player,false,cam,right,up,forward,width/height);}
    if((frames++%60===0)&&gl.getError()!==gl.NO_ERROR)throw Error('SMASH_GL_DRAW');
    ctx.drawImage(surface,0,0,canvas.width,canvas.height);const W=canvas.width,H=canvas.height;
    backLogo(ctx,scene.player,cam.eye,p=>{const q=sub(p,cam.eye),z=Math.max(.15,dot(q,forward));return {x:W*(.5+dot(q,right)*cam.zoom*1.52/(2*(W/H)*z)),y:H*(.5-dot(q,up)*cam.zoom*1.52/(2*z))};});
@@ -324,7 +391,7 @@
    ctx.fillStyle='#d6e5f6';ctx.font='bold 13px sans-serif';ctx.fillText('ZENRYOKU / BADMINTON',18,25);
    if(scene.hit){ctx.textAlign='center';ctx.fillStyle=shots[r].color;ctx.font='900 26px sans-serif';ctx.fillText(scene.shot,W/2,H-35);ctx.textAlign='start';}
   }
-  return {paint};
+  return {paint,model:()=>rig?'skinned-45':'procedural'};
  }
  function create(canvas){
   let paint;try{paint=renderer(canvas);}catch{return null;}if(!paint||typeof w.requestAnimationFrame!=='function'||typeof w.cancelAnimationFrame!=='function')return null;
@@ -343,7 +410,7 @@
    handle=w.requestAnimationFrame(tick);
   }
   function still(r,phase,ms){stop();select();try{render(r,phase,ms);return true;}catch{return false;}}
-  return {run,still,stop,reset,prepare,duration:playDuration,mode:()=>selected||'unselected'};
+  return {run,still,stop,reset,prepare,duration:playDuration,mode:()=>selected||'unselected',model:()=>selected==='webgl2'?accelerated?.model?.()||'procedural':'canvas2d'};
  }
  w.SMD1MySmashCourt=Object.freeze({create,sample,duration,LOB,shots,camera,logicalTime,cinematicDuration});
 })(window);
