@@ -1,8 +1,8 @@
 # 現在の開発作業（既存標準アプリのD1移行）
-更新：2026/11/26。基準 main 5dcbc680（#648実配備成功、#649統合済）。
+更新：2026/11/26。基準 main e69ac9ae（#648実機6/6、#649/#650実配備成功）。
 
 ## 最優先：現在の再開点（過去節の未配備記述より優先）
-- #648 main 4857fc98 CI5/5、Pages45810176787・Worker45810178676 success（所持状況/履歴の読取のみ）。#649 main 5dcbc680、CI5/5、退会/改名時の複数ページ集計無効化、ペア/対戦相手人数分離。main pushで専用my-smashファイルがWorker自動配備paths対象外だったため、既存workflowに専用mjs/html/js/cssを追加し再発防止（通常更新、schema/flag変更なし）。次は配備確認後#648/#649実機をまとめる。詳細[チェックポイント](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7190810130)。称号30完全表は未確認。画像/NEW実保存・実稼働は未有効。
+- #648実機6/6 [合格](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7190984253)、#649/#650 main e69ac9ae、Pages45811452039・Worker45811453442 success。次：承認済独立検証の空画像/NEW schema2表と読取flagを厳密追加、変更flagなし・program inactive、既存業務snapshot不変確認。実画像・実チケット・本番未操作。称号30完全表未確認、演出/開発者カード修正/実稼働残。
 - #647 main 1cee1d46 CI5/5、Pages45808067829・Worker45808069125 success。[画像実機5/5・お気に入り撤回](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7190589975)。#648 はNEWのみへ縮小（お気に入りDB/API/UIを未配備候補から除去）、所有者限定・版付き・再取得で再点灯なし、チケット/所持数非変更。別flag/schema未有効。開発者限定所持状況（会員別・カード別・チケット履歴、絞込・50件ずつ、理由付き手動付与、退会匿名化）読み取りUI/API候補追加。既存store schemaで通常配備可。次：CI・配備、対象実機、称号、画像/NEWの実保存・実稼働ゲート。
 - #646 main 7d745ab7、CI5/5、Pages45806196290・Worker45806198919 success、[実機5/5 OK](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7190276924)。#647 画像候補：サーバー/SQLite・client mock再CI5/5成功、端末内プレビュー（開発者・変更無効時限定）と将来の別image flagで本人/所持画像表示・原子保存を結合。画像保存/読取実環境flagとDDLは未適用、通常更新は端末内のみ。実画像/チケット変更禁止。次：CI、通常配備、架空画像で実ブラウザ確認。お気に入り/NEW・称号・開発者監査・実稼働残。
 - #645 main 922239fc、Worker45803881330・Pages45803881147成功。開発者限定read preview、静的37種、実チケット・個人カード・変更API無効。[実機11/11・カード候補承認・独立ガチャ画面指示](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7190030030)。#638実機8/8済み。ガチャ独立ページへの変更を実装、メニュー→専用画面→ホーム→LINE、別store flag・認証・公開範囲・操作無効を保持。次はCI/通常Worker反映、変更導線のみ実機。カード名称/デザイン承認済、後続差替え可。画像候補 branch feat/my-smash-card-image-20261126 @8366aa6d 未結合・未検証（今回のmainと照合して継続）。称号・お気に入り/NEW・所持監査・実稼働ゲート残。旧47 GAS_ONLY、旧Sheets非移行、既存会計/権限/LINE/本番保護。
