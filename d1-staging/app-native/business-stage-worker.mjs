@@ -61,7 +61,8 @@ export async function handleBusinessStage(req,env,options={}){
    const name=u.pathname.slice(prefix.length),assets=options.legacyAssets;
    if(Object.hasOwn(assets,name)&&!name.endsWith('.html')&&(!u.search||/^\?v=[A-Za-z0-9_-]{1,200}$/.test(u.search))){
     const type=name.endsWith('.css')?'text/css':'text/javascript';
-    return new Response(assets[name],{headers:{'content-type':type+'; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff','cross-origin-resource-policy':'same-origin'}});
+    const movieImmutable=name==='d1-my-smash-movie-data.js'&&u.search==='?v=66903f5fb1650561abe3d627c3efc62f8c8da77e';
+    return new Response(assets[name],{headers:{'content-type':type+'; charset=utf-8','cache-control':movieImmutable?'public, max-age=31536000, immutable':'no-store','x-content-type-options':'nosniff','cross-origin-resource-policy':'same-origin'}});
    }
   }
   const auth=['/d1-app/',P+'auth/start',P+'auth/callback',P+'auth/session',P+'auth/logout'];
