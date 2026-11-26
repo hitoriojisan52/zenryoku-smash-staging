@@ -1407,7 +1407,7 @@ const {DatabaseSync}=require('node:sqlite');
  {const e={...devEnv,APP_NATIVE_MY_SMASH_ENABLED:'true'},head=headers(devLogin,devInfo.csrfToken),body={year:2000,before:null};
   assert.equal((await lc('my-smash/activity',head,body,devEnv)).status,404);
   assert.equal((await lc('my-smash/activity',{...head,'x-csrf-token':'wrong'},body,e)).status,403);
-  assert.equal((await lc('my-smash/activity',{},body,e)).status,401);
+  assert.equal((await lc('my-smash/activity',{origin,'x-zs-request':'1','content-type':'application/json'},body,e)).status,401);
   assert.equal((await lc('my-smash/activity',headers(oidcDev,oidcInfo.csrfToken),body,e)).status,403);
   const activity=await lc('my-smash/activity',head,body,e);assert.equal(activity.status,200);assert.equal((await activity.json()).data.totals.practices,0);
   const matches=await lc('my-smash/matches',head,body,e);assert.equal(matches.status,200);assert.equal((await matches.json()).data.matches,0);
