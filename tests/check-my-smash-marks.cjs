@@ -12,15 +12,16 @@ module.exports=async function(){
  const db={prepare(s){const bind=(...v)=>({s,v,first:async()=>sql.prepare(s).get(...v)||null});return {...bind(),bind};},async batch(ss){sql.exec('BEGIN');let out;try{out=ss.map(({s,v})=>{const st=sql.prepare(s);return {success:true,results:st.columns().length?st.all(...v):(st.run(...v),[])};});sql.exec('COMMIT');}catch(e){sql.exec('ROLLBACK');throw e;}if(lost&&ss.some(x=>x.s.startsWith('INSERT INTO app_smash_card_marks'))){lost=false;throw Error();}return out;}};
  const sa={source:'liff',sub:a,memberBinding:'M-A'},sb={source:'liff',sub:b,memberBinding:'M-B'},ctx=(body,session=sa)=>({db,session,body,mySmashMarksEnabled:true,auditHmacKey:'a'.repeat(64)});
  const card=async(session=sa)=> (await readMySmashWallet(ctx({offset:0},session))).cards.find(x=>x.cardId==='N-01');
- assert.equal((await card()).isNew,true);assert.equal((await card()).favorite,false);
- const first={cardId:'N-01',expectedVersion:0,action:'favorite',favorite:true};await assert.rejects(changeMySmashMark({...ctx(first),mySmashMarksEnabled:false}),/not_found/);
- const v=await changeMySmashMark(ctx(first));assert.equal(v.favorite,true);assert.equal(v.version,1);assert.equal(v.isNew,true);assert.equal((await card(sb)).favorite,false);
+ assert.equal((await card()).isNew,true);
+ const first={cardId:'N-01',expectedVersion:0,action:'acknowledge'};await assert.rejects(changeMySmashMark({...ctx(first),mySmashMarksEnabled:false}),/not_found/);
+ await assert.rejects(changeMySmashMark(ctx({...first,action:'favorite',favorite:true})),/invalid_input/);
  await assert.rejects(changeMySmashMark(ctx({...first,cardId:'N-02'})),/not_found/);
+ lost=true;await assert.rejects(changeMySmashMark(ctx(first)),/result_unknown/);assert.equal((await card()).isNew,false);assert.equal((await card()).markVersion,1);assert.equal((await card(sb)).isNew,true);
  await assert.rejects(changeMySmashMark(ctx(first)),/conflict/);
- lost=true;await assert.rejects(changeMySmashMark(ctx({cardId:'N-01',expectedVersion:1,action:'acknowledge'})),/result_unknown/);assert.equal((await card()).isNew,false);assert.equal((await card()).favorite,true);assert.equal((await card()).markVersion,2);assert.equal((await card(sb)).isNew,true);
- await changeMySmashMark(ctx({...first,expectedVersion:2,favorite:false}));assert.equal((await card()).favorite,false);assert.equal((await card()).isNew,false);
+ assert.equal((await changeMySmashMark(ctx({...first,expectedVersion:1}))).version,1);
+ assert.equal(Object.hasOwn(await card(),'favorite'),false);
  assert.equal(sql.prepare("SELECT quantity FROM app_smash_inventory WHERE member_id='M-A'").get().quantity,2);assert.equal(sql.prepare("SELECT COUNT(*) n FROM app_smash_ticket_journal").get().n,0);
- sql.exec("UPDATE members SET active=0 WHERE member_id='M-A'");await assert.rejects(changeMySmashMark(ctx({...first,expectedVersion:3})),/forbidden/);
- console.log('My Smash marks: own/owned scope, NEW acknowledgment, favorite CAS, lost reply readback, no inventory/ticket effect PASS (SQLite only)');
+ sql.exec("UPDATE members SET active=0 WHERE member_id='M-A'");await assert.rejects(changeMySmashMark(ctx({...first,expectedVersion:1})),/forbidden/);
+ console.log('My Smash marks: own/owned scope, NEW acknowledgment CAS, lost reply readback, no inventory/ticket effect PASS (SQLite only)');
  }finally{sql.close();}
 };

@@ -25,4 +25,4 @@
 
 .smash-image-preview{display:flex;align-items:center;justify-content:center;min-height:72px;margin:6px 0}.smash-image-preview img{width:112px;height:112px;object-fit:contain;border-radius:8px;background:#f2f5f8}.smash-image-preview .smash-note{margin:0}#smashImageFile{max-width:100%;box-sizing:border-box}
 
-.smash-mark-actions{display:flex;gap:4px;justify-content:center;align-items:center}.smash-mark-actions button{padding:3px 6px;font-size:.8rem;min-height:28px}.smash-mark-new{color:#b45100;font-weight:700}.smash-mark-button[aria-pressed=true]{color:#b27a00}
+.smash-mark-actions{display:flex;gap:4px;justify-content:center;align-items:center}.smash-mark-actions button{padding:3px 6px;font-size:.8rem;min-height:28px}.smash-mark-new{color:#b45100;font-weight:700}
