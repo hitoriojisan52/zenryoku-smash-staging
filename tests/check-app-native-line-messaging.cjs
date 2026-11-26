@@ -210,7 +210,8 @@ const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite')
  practice('PR-PRIVATE1','2026-12-14');
  const {APP_NATIVE_NOTIFICATION_GROUP_ID:ignoredGroup,...baseValidation}=ne;
  const privateEnv={...baseValidation,LINE_LOGIN_CHANNEL_ID:'2012771887',APP_NATIVE_MESSAGING_CHANNEL_ID:'2012782629',APP_NATIVE_LIFF_ID:'2012771887-50YzlwL5',APP_NATIVE_NOTIFICATION_VALIDATION_DAY:'2026-12-11'};
- const beforePrivate=notifications.length,privateRun=(e=privateEnv)=>runNotifications({cron:NOTIFICATION_CRON,scheduledTime:ntime.getTime()},e,{clock:()=>ntime,fetchImpl:nfetch});
+ const privateFetch=async(u,o)=>{if(u.endsWith('/oauth2/v3/token')){assert.deepEqual(Object.fromEntries(new URLSearchParams(o.body)),{grant_type:'client_credentials',client_id:privateEnv.APP_NATIVE_MESSAGING_CHANNEL_ID,client_secret:privateEnv.APP_NATIVE_MESSAGING_SECRET});return Response.json({access_token:token,token_type:'Bearer',expires_in:900});}return nfetch(u,o);};
+ const beforePrivate=notifications.length,privateRun=(e=privateEnv)=>runNotifications({cron:NOTIFICATION_CRON,scheduledTime:ntime.getTime()},e,{clock:()=>ntime,fetchImpl:privateFetch});
  ntime=new Date('2026-12-10T03:00:00Z');assert.equal((await privateRun()).skipped,true);
  ntime=new Date('2026-12-11T03:00:00Z');assert.equal((await privateRun({...privateEnv,APP_NATIVE_NOTIFICATION_GROUP_ID:group})).skipped,true);assert.equal((await privateRun({...privateEnv,APP_NATIVE_MESSAGING_CHANNEL_ID:'1234567891'})).skipped,true);
  nd.exec("UPDATE members SET active=1 WHERE member_id='M-N1'");assert.equal((await privateRun()).skipped,true);nd.exec("UPDATE members SET active=0 WHERE member_id='M-N1'");
