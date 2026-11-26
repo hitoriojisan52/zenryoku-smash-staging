@@ -1,7 +1,8 @@
 # 現在の開発作業（既存標準アプリのD1移行）
-更新：2026/11/26。基準 main 922239fc（#645 開発者限定・変更不可プレビュー実機11/11完了）。
+更新：2026/11/26。基準 main 7d745ab7（#646 独立ガチャ実機5/5完了）。
 
 ## 最優先：現在の再開点（過去節の未配備記述より優先）
+- #646 main 7d745ab7、CI5/5、Pages45806196290・Worker45806198919 success、[実機5/5 OK](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7190276924)。#647 画像候補：サーバー/SQLite・client mock再CI5/5成功、端末内プレビュー（開発者・変更無効時限定）と将来の別image flagで本人/所持画像表示・原子保存を結合。画像保存/読取実環境flagとDDLは未適用、通常更新は端末内のみ。実画像/チケット変更禁止。次：CI、通常配備、架空画像で実ブラウザ確認。お気に入り/NEW・称号・開発者監査・実稼働残。
 - #645 main 922239fc、Worker45803881330・Pages45803881147成功。開発者限定read preview、静的37種、実チケット・個人カード・変更API無効。[実機11/11・カード候補承認・独立ガチャ画面指示](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7190030030)。#638実機8/8済み。ガチャ独立ページへの変更を実装、メニュー→専用画面→ホーム→LINE、別store flag・認証・公開範囲・操作無効を保持。次はCI/通常Worker反映、変更導線のみ実機。カード名称/デザイン承認済、後続差替え可。画像候補 branch feat/my-smash-card-image-20261126 @8366aa6d 未結合・未検証（今回のmainと照合して継続）。称号・お気に入り/NEW・所持監査・実稼働ゲート残。旧47 GAS_ONLY、旧Sheets非移行、既存会計/権限/LINE/本番保護。
 - #636 main 2c11bb59、Worker45762060933/Pages45762059563成功。#635の5項目＋参加連絡直接起動実機6/6問題なし（[確認](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7184063141)）。残件は11/28以降集金/現金、別LINEテスター、長期実時間境界、実配信/Cron/グループ承認、全体デザイン統一・性能・総合・本番。
 - #635 main 5467528c：PR CI5/5、Worker45759497351 job139705999728・Pages45759496739成功。ACCESS_READY/NOTIFICATION_SETTINGS_READY/LINE_QUOTA_READY/10経路transport/既存会員・初期残高保全確認。実機再確認待ち。[証跡](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7183524089)。多数配信の履歴が全件初回時刻になる不具合を修正候補化（個別処理時刻・旧記録互換・回帰）。実送信・新Cron・グループ登録なし。Cloudflare FreeのCron CPU 10ms実測は未確認。

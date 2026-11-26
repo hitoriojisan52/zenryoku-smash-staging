@@ -1,0 +1,20 @@
+'use strict';
+const assert=require('node:assert/strict'),vm=require('node:vm');
+module.exports=async function(assets){
+ const elem=()=>({hidden:false,disabled:false,value:'',textContent:'',children:[],handlers:{},open:false,addEventListener(n,f){(this.handlers[n]??=[]).push(f);},append(...x){this.children.push(...x);},replaceChildren(...x){this.children=x;},replaceChild(n,o){const i=this.children.indexOf(o);if(i<0)throw Error();this.children[i]=n;}});
+ const nodes={};for(const m of assets['my-smash-gacha.html'].matchAll(/id="([^"]+)"/g))nodes[m[1]]=elem();const $=id=>nodes[id];$('smashSample').value='S01';
+ const fixture={base64:'AQID',width:3,height:2,bytes:3};let calls=[],normalize=0,api=null,finish=null,changed=0,wait=null,fail=false;
+ const window={SMD1MySmashImage:{async normalize(){normalize++;if(wait)await wait;if(fail)throw Error();return fixture;}},SMD1MySmashArt:{image:key=>({key})}};
+ const fire=async(id,event)=>{for(const f of $(id).handlers[event]||[])await f();};
+ const call=async(p,b)=>{calls.push([p,b]);return {image:fixture};},viewerKey='a'.repeat(64),wallet={viewerKey,profile:{hasImage:false}};
+ const run=dataset=>{for(const n of Object.values(nodes))n.handlers={};vm.runInNewContext(assets['d1-my-smash-image-ui.js'],{window,document:{body:{dataset},getElementById:$,createElement:elem}});api=window.SMD1MySmashImageUI.create({call,changed:()=>{changed++;api?.controls(true,false,false);}});return api;};
+ assert.equal(run({smashAdmin:'false',smashWrite:'false',smashImage:'false'}),null);
+ run({smashAdmin:'true',smashWrite:'false',smashImage:'false'});api.render(wallet);api.controls(true,false,false);assert.equal($('smashImageFile').disabled,false);assert.equal($('smashImagePreviewNotice').hidden,false);assert.equal($('smashImageTest').hidden,false);assert.equal($('smashImagePreview').children[0].key,'S01');
+ $('smashImageFile').files=[{}];await fire('smashImageFile','change');assert.equal(normalize,1);assert.equal(calls.length,0);assert.equal($('smashImagePreview').children[0].src,'data:image/jpeg;base64,AQID');assert.equal(Object.keys(api.fields()).length,0);
+ await fire('smashImageSample','click');assert.equal($('smashImagePreview').children[0].key,'S01');
+ fail=true;await fire('smashImageFile','change');assert.match($('smashImageStatus').textContent,/画像を読み込めません/);assert.equal(calls.length,0);fail=false;
+ wait=new Promise(r=>finish=r);const p=fire('smashImageFile','change');assert.equal(api.pending(),true);api.clear();finish();await p;assert.equal($('smashImagePreview').children.length,0);assert.equal($('smashImagePanel').hidden,true);assert.equal(calls.length,0);wait=null;
+ run({smashAdmin:'false',smashWrite:'true',smashImage:'true'});$('smashProfileDetails').open=true;$('smashOwnedDetails').open=true;const target=elem(),fallback=elem();target.append(fallback);api.bindCard({cardId:'SR-'+viewerKey,quantity:1,hasImage:true},target,fallback);api.render({...wallet,profile:{hasImage:true}});api.controls(false,false,true);await new Promise(r=>setImmediate(r));assert.equal(calls.length,2);assert.equal(api.fields().imageAction,'keep');assert.equal(target.children[0].src,'data:image/jpeg;base64,AQID');
+ await fire('smashImageFile','change');assert.equal(api.fields().imageAction,'upload');assert.equal(api.fields().jpegBase64,'AQID');api.controls(false,false,true);await fire('smashImageSample','click');assert.equal(api.fields().imageAction,'sample');const loaded=target.children[0];api.clear();assert.equal(target.children[0],fallback);assert.equal(loaded.src,'');
+ console.log('My Smash image UI: developer-only local preview, no network, sample reset, invalid selection, close during conversion, gated owner/owned image and explicit save intent PASS');
+};

@@ -4,6 +4,7 @@
  if(document.body?.dataset?.smashStore!=='true')return;
  const writes=document.body.dataset.smashWrite==='true';
  const $=id=>document.getElementById(id),section=$('smashGacha'),call=(p,b)=>window.SMD1Transport.call('/api/my-smash/'+p,b),notice=$('smashGachaStatus');
+ const images=window.SMD1MySmashImageUI?.create?.({call,changed:()=>controls()});
  const rare=['N','R','SR','UR','LR'],labels={first_card:'初回登録',practice:'練習参加',duty:'当番',shuttle:'シャトル担当',practice_bonus:'5回ボーナス',visitor:'ビジター招致',tournament:'大会当番実績',manual:'開発者付与',draw:'ガチャ',exchange:'重複交換'};
  // Provisional sample selectors; final original art assets remain separate.
  const samples=['🏸','✨','🌟','🍀','🌸','🌈','🔥','⚡','🌙','☀️','🎵','🎈','💎','🚀','🌊','⛰️','🌿','🌻','🐱','🐶','🐼','🐰','🦊','🐧'];
@@ -17,31 +18,32 @@
  function controls(){
   const d=!writes||busy||closed||!wallet||!storageOK||!!pending,p=wallet?.profile,active=wallet?.program==='active';
   $('smashDraw').disabled=d||!active||!wallet?.eligible||wallet?.drawState!=='running'||wallet.balance<1;
-  $('smashProfileSave').disabled=d||!active||!$('smashConsent').checked||!$('smashCardName').value.trim()||!$('smashSample').value;
+  $('smashProfileSave').disabled=d||!active||!$('smashConsent').checked||!$('smashCardName').value.trim()||!$('smashSample').value||!!images?.pending();
   $('smashWithdraw').hidden=p?.consent!=='accepted';$('smashWithdraw').disabled=d||p?.consent!=='accepted';
   $('smashExchange').disabled=d||!active||!wallet?.eligible||selection.reduce((n,x)=>n+x.quantity,0)!==5;
   $('smashResolve').hidden=!pending;$('smashResolve').disabled=busy||closed||!storageOK;
   $('smashGachaRefresh').disabled=busy||closed;$('smashTicketsMore').disabled=busy||closed;
   for(const id of ['smashConsent','smashCardName','smashSample','smashOwnerOn'])$(id).disabled=d;
+  images?.controls(d,busy||closed||!wallet||!!pending,active);
   for(const x of selection)x.input.disabled=d||!active||!wallet?.eligible;
  }
- function clean(){for(const id of ['smashCatalog','smashOwned','smashExchangeCards','smashTickets'])$(id).replaceChildren();for(const id of ['smashBalance','smashBonus','smashAvailability','smashRevealText'])$(id).textContent='';$('smashCardName').value='';$('smashConsent').checked=false;$('smashOwnerOn').checked=false;$('smashSample').value='';$('smashReveal').hidden=true;selection=[];}
+ function clean(){images?.clear();for(const id of ['smashCatalog','smashOwned','smashExchangeCards','smashTickets'])$(id).replaceChildren();for(const id of ['smashBalance','smashBonus','smashAvailability','smashRevealText'])$(id).textContent='';$('smashCardName').value='';$('smashConsent').checked=false;$('smashOwnerOn').checked=false;$('smashSample').value='';$('smashReveal').hidden=true;selection=[];}
  function confirm(message,fn){if(busy||closed||confirmAction)return;$('smashGachaConfirmText').textContent=message;confirmAction=fn;$('smashGachaConfirm').showModal();}
  function dismiss(){confirmAction=null;if($('smashGachaConfirm').open)$('smashGachaConfirm').close();}
  $('smashGachaCancel').addEventListener('click',dismiss);$('smashGachaConfirm').addEventListener('cancel',()=>{confirmAction=null;});
  $('smashGachaOk').addEventListener('click',()=>{const f=confirmAction;dismiss();if(f)return f();});
  const valid=w=>!!w&&/^[a-f0-9]{64}$/.test(w.viewerKey)&&Number.isSafeInteger(w.balance)&&Number.isSafeInteger(w.nextBonus)&&w.nextBonus>=1&&w.nextBonus<=5&&Number.isSafeInteger(w.catalogOwned)&&w.catalogOwned>=0&&w.catalogOwned<=36&&['active','inactive','retired'].includes(w.program)&&['running','paused'].includes(w.drawState)&&typeof w.eligible==='boolean'&&w.profile&&Number.isSafeInteger(w.profile.version)&&['unaccepted','accepted','withdrawn'].includes(w.profile.consent)&&typeof w.profile.name==='string'&&typeof w.profile.ownerEnabled==='boolean'&&Array.isArray(w.cards)&&w.cards.every(c=>rare.includes(c.rarity)&&typeof c.cardId==='string'&&typeof c.name==='string'&&Number.isSafeInteger(c.quantity)&&c.quantity>=0)&&Array.isArray(w.history)&&w.history.every(x=>Object.hasOwn(labels,x.kind)&&Number.isSafeInteger(x.delta)&&typeof x.at==='string');
- function card(c){const e=el('div');e.className='smash-collectible '+c.rarity+(c.quantity?'':' unowned');const pic=c.quantity?window.SMD1MySmashArt?.image?.(c.artKey):null;const art=pic||el('span',c.quantity?'🏸':'？');art.className='smash-card-art';e.append(el('strong',c.rarity),art,el('span',c.quantity?c.name:'未獲得'),el('span',c.quantity+'枚'));return e;}
+ function card(c){const e=el('div');e.className='smash-collectible '+c.rarity+(c.quantity?'':' unowned');const pic=c.quantity?window.SMD1MySmashArt?.image?.(c.artKey):null;const art=pic||el('span',c.quantity?'🏸':'？');art.className='smash-card-art';e.append(el('strong',c.rarity),art,el('span',c.quantity?c.name:'未獲得'),el('span',c.quantity+'枚'));images?.bindCard(c,e,art);return e;}
  function history(w,append=false){const box=$('smashTickets');if(!append)box.replaceChildren();for(const x of w.history){const line=el('div');line.className='smash-line';line.append(el('span',(window.SMDate?.dateTimeJst?.(x.at)||x.at.slice(0,10))+' '+labels[x.kind]),el('span',(x.delta>0?'+':'')+x.delta+'枚'));box.append(line);}$('smashTicketsMore').hidden=w.nextOffset===null;}
  function render(w){
-  if(!valid(w))throw Error();wallet=w;section.hidden=false;
+  if(!valid(w))throw Error();images?.clear();wallet=w;section.hidden=false;
   try{pending=readPending();storageOK=true;}catch{storageOK=false;pending=null;}
   $('smashBalance').textContent='チケット '+w.balance+'枚';$('smashBonus').textContent='次回ボーナスまであと '+w.nextBonus+'回';
   $('smashAvailability').textContent=w.program==='retired'?'ガチャは終了しました。':w.program!=='active'?'ガチャの準備中です。':!w.eligible?'マイカードの掲載了承と排出ONが必要です。':w.drawState!=='running'?'ガチャは一時停止中です。':'排出確率 N50% / R30% / SR15% / UR4% / LR1%';
   $('smashConsent').checked=w.profile.consent==='accepted';$('smashCardName').value=w.profile.name;$('smashOwnerOn').checked=w.profile.version===0||w.profile.ownerEnabled;$('smashSample').value=w.profile.sampleId||'S01';$('smashCatalogTitle').textContent='N/Rカード図鑑 '+w.catalogOwned+'/36';
   $('smashCatalog').replaceChildren();$('smashOwned').replaceChildren();$('smashExchangeCards').replaceChildren();selection=[];
   for(const c of w.cards){$(['N','R'].includes(c.rarity)?'smashCatalog':'smashOwned').append(card(c));if(c.quantity>1){const label=el('label');label.className='smash-exchange-row';const input=el('input');input.type='number';input.min='0';input.max=String(Math.min(5,c.quantity-1));input.step='1';input.value='0';const item={cardId:c.cardId,quantity:0,input};selection.push(item);input.addEventListener('input',()=>{const n=Number(input.value);item.quantity=Number.isInteger(n)&&n>=0&&n<=Number(input.max)?n:0;controls();});label.append(el('span',c.name+'（'+c.quantity+'枚）'),input);$('smashExchangeCards').append(label);}}
-  history(w);window.SMD1MySmashAdmin?.setup?.(w.viewerKey);if(!storageOK)status('error','端末の保存領域を利用できないため、変更操作を停止しました。');else if(pending)status('warning','前回の操作結果を確認してください。');controls();
+  images?.render(w);history(w);window.SMD1MySmashAdmin?.setup?.(w.viewerKey);if(!storageOK)status('error','端末の保存領域を利用できないため、変更操作を停止しました。');else if(pending)status('warning','前回の操作結果を確認してください。');controls();
  }
  async function fetchWallet(settle=false){let w=await call('wallet',{offset:0});if(closed)return false;if(!valid(w))throw Error();let warning=false;if(writes&&settle&&w.program==='active'){try{await call('settle',{viewerKey:w.viewerKey});w=await call('wallet',{offset:0});}catch{warning=true;}}if(!closed)render(w);return warning;}
  async function load(){if(busy||closed)return;busy=true;controls();status('processing','チケットとカードを読み込んでいます…');try{const warning=await fetchWallet(true);if(!closed&&storageOK&&!pending)status(warning?'warning':'neutral',warning?'実績付与を確認できませんでした。更新してください。':'');}catch{if(!closed){clean();wallet=null;storageOK=false;window.SMD1MySmashAdmin?.close?.();section.hidden=false;status('error','チケット情報を取得できませんでした。更新してください。');}}finally{busy=false;controls();}}
@@ -58,11 +60,12 @@
  for(let i=0;i<samples.length;i++){const option=el('option',samples[i]+' サンプル '+(i+1));option.value='S'+String(i+1).padStart(2,'0');$('smashSample').append(option);}
  $('smashConsent').addEventListener('change',()=>{if($('smashConsent').checked&&wallet?.profile.consent!=='accepted')$('smashOwnerOn').checked=true;controls();});
  $('smashCardName').addEventListener('input',controls);$('smashSample').addEventListener('change',controls);$('smashOwnerOn').addEventListener('change',controls);
- $('smashProfileSave').addEventListener('click',()=>{if($('smashProfileSave').disabled)return;const body={expectedVersion:wallet.profile.version,consent:'accepted',ownerEnabled:$('smashOwnerOn').checked,displayName:$('smashCardName').value.trim(),sampleId:$('smashSample').value};confirm('マイカード設定を保存しますか？',()=>mutate('profile',body));});
+ $('smashProfileSave').addEventListener('click',()=>{if($('smashProfileSave').disabled)return;const body={expectedVersion:wallet.profile.version,consent:'accepted',ownerEnabled:$('smashOwnerOn').checked,displayName:$('smashCardName').value.trim(),sampleId:$('smashSample').value,...images?.fields()};confirm('マイカード設定を保存しますか？',()=>mutate('profile',body));});
  $('smashWithdraw').addEventListener('click',()=>{if($('smashWithdraw').disabled)return;const p=wallet.profile;confirm('掲載了承を撤回しますか？ 排出・新規獲得を停止し、他の会員が持つカードは匿名の記念カードになります。',()=>mutate('profile',{expectedVersion:p.version,consent:'withdrawn',ownerEnabled:false,displayName:p.name,sampleId:p.sampleId}));});
  $('smashDraw').addEventListener('click',()=>{if(!$('smashDraw').disabled)confirm('チケット1枚を使ってガチャを引きますか？',()=>mutate('draw',{}));});
  $('smashExchange').addEventListener('click',()=>{if(!$('smashExchange').disabled){const cards=selection.filter(x=>x.quantity>0).map(({cardId,quantity})=>({cardId,quantity}));confirm('重複カード5枚をチケット1枚に交換しますか？',()=>mutate('exchange',{cards}));}});
  $('smashSkip').addEventListener('click',()=>{$('smashReveal').hidden=true;});$('smashGachaRefresh').addEventListener('click',load);$('smashResolve').addEventListener('click',()=>resolve());
  $('smashTicketsMore').addEventListener('click',async()=>{if(busy||closed||!wallet||wallet.nextOffset===null)return;busy=true;controls();try{const w=await call('wallet',{offset:wallet.nextOffset});if(!closed&&valid(w)&&w.viewerKey===wallet.viewerKey){if(w.balance!==wallet.balance){await fetchWallet();}else{history(w,true);wallet.nextOffset=w.nextOffset;}}}catch{if(!closed)status('error','履歴を取得できませんでした。');}finally{busy=false;controls();}});
+ window.addEventListener?.('pagehide',()=>{images?.clear();});window.addEventListener?.('pageshow',e=>{if(e.persisted)window.location.reload();});
  $('smashClose').addEventListener('click',()=>{closed=true;dismiss();clean();section.hidden=true;window.SMD1MySmashAdmin?.close?.();window.location.replace('/d1-app/liff/my-smash.html');});section.hidden=false;load();
 })();
