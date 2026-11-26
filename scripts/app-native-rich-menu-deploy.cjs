@@ -8,7 +8,8 @@ function render(tiles){
  try{
   const fonts=cp.spawnSync('fc-list',[':lang=ja','family'],{encoding:'utf8',timeout:5000});
   if(fonts.status!==0||!fonts.stdout.includes('Noto Sans CJK'))noGo();
-  const html='<!doctype html><meta charset="utf-8"><style>*{box-sizing:border-box}html,body{width:1200px;height:810px;margin:0;overflow:hidden;background:#fff;font-family:"Noto Sans CJK JP",sans-serif}.tile{position:absolute;display:flex;align-items:center;justify-content:center;flex-direction:column;border:4px solid #fff;background:#e7f3ec;color:#173c29;font-size:46px;font-weight:700;letter-spacing:1px}.tile.manager{background:#e6eef9;color:#23446e}.small{font-size:27px;font-weight:500;margin-top:15px;color:#426052}</style>'+tiles.map(t=>'<div class="tile'+(t.label==='運用管理ツール'?' manager':'')+'" style="left:'+t.bounds.x+'px;top:'+t.bounds.y+'px;width:'+t.bounds.width+'px;height:'+t.bounds.height+'px">'+t.label+'<span class="small">全力☆スマッシュ</span></div>').join('');
+  const tabbed=tiles.some(t=>t.tab===true);
+ const html='<!doctype html><meta charset="utf-8"><style>*{box-sizing:border-box}html,body{width:1200px;height:810px;margin:0;overflow:hidden;background:#fff;font-family:"Noto Sans CJK JP",sans-serif}.tile{position:absolute;display:flex;align-items:center;justify-content:center;flex-direction:column;border:4px solid #fff;background:#e7f3ec;color:#173c29;font-size:46px;font-weight:700;letter-spacing:1px}.tile.manager{background:#e6eef9;color:#23446e} .small{font-size:27px;font-weight:500;margin-top:15px;color:#426052}.tile.v7{background:#23445e;color:white;font-size:38px;border-color:#152f46}.tile.v7 .small{color:#e4edf3}.tile.v7.tab{background:#304c63;font-size:34px;border-width:4px}.tile.v7.tab.selected{background:#eac76c;color:#182d40}</style>'+tiles.map(t=>'<div class="tile'+(tabbed?' v7'+(t.tab?' tab'+(t.selected?' selected':''):''):(t.label==='運用管理ツール'?' manager':''))+'" style="left:'+t.bounds.x+'px;top:'+t.bounds.y+'px;width:'+t.bounds.width+'px;height:'+t.bounds.height+'px">'+t.label+(t.tab?'':'<span class="small">全力☆スマッシュ</span>')+'</div>').join('');
   const input=path.join(dir,'menu.html'),output=path.join(dir,'menu.png');
   fs.writeFileSync(input,html);
   const proc=cp.spawnSync(process.env.CHROME_PATH||'google-chrome',['--headless=new','--no-sandbox','--disable-dev-shm-usage','--disable-background-networking','--disable-gpu','--hide-scrollbars','--force-device-scale-factor=1','--window-size=1200,810','--user-data-dir='+path.join(dir,'profile'),'--screenshot='+output,'file://'+input],{timeout:30000,encoding:'utf8',env:{PATH:process.env.PATH,HOME:process.env.HOME}});
@@ -244,4 +245,29 @@ async function linkV6(proof,prepared,readRows,fetcher=fetch){
  if(!m.same(rows,readRows())||await m.menuApi(token,'/user/all/richmenu',{fetcher,missing:true})!==null)noGo();
  return {created:3,images:3,linked,unchanged,legacyRetained:true,defaultSet:false};
 }
-module.exports={prepareV6,linkV6,render,provision,prepareV2,linkV2,prepareV3,linkV3,prepareV4,linkV4,prepareV5,linkV5,checkPng};
+async function prepareV7(c,proof,full,tallId,rows,fetcher=fetch,renderMenu=render){
+ const m=await import('../d1-staging/app-native/rich-menu.mjs');
+ if(c.messaging?.channel!==m.STAGE_CHANNEL||full!==m.STAGE_LIFF||!m.tallIdOk(tallId)||proof?.prior?.active!==true||proof.prior.endpoint!==c.origin+'/d1-app/v1/line/webhook')noGo();
+ validateRows(rows,['member','manager','admin']);if(rows.some(x=>typeof x.hidden!=='boolean'))noGo();
+ const token=proof.token,opts={fetcher},prior=await m.discoverCatalog(token,fetcher,{exclusive:true,tallId});
+ if(prior.ids.length!==15||Object.keys(prior.expanded).length!==3||Object.keys(prior.tabbed).length||await m.menuApi(token,'/user/all/richmenu',{fetcher,missing:true})!==null)noGo();
+ const aliases=(await m.menuApi(token,'/richmenu/alias/list',opts))?.aliases;if(!Array.isArray(aliases)||aliases.length)noGo();
+ for(const row of rows){const id=await m.linkedMenu(token,row.sub,fetcher);if(id!==null&&!prior.ids.includes(id))noGo();}
+ const defs=m.tabbedDefinitions(full,tallId),tiles=m.tabbedTiles(full,tallId),created={},images={},hashes={};
+ for(const key of Object.keys(defs)){const imageKey=m.tabbedImageKey(key);if(!images[imageKey]){const b=renderMenu(tiles[key]);checkPng(b);images[imageKey]=b;}hashes[key]=sha(images[imageKey]);}
+ for(const [key,def] of Object.entries(defs)){const v=await m.menuApi(token,'/richmenu',{...opts,method:'POST',body:def});if(!/^richmenu-[0-9a-f]{32}$/.test(v?.richMenuId||'')||prior.ids.includes(v.richMenuId)||Object.values(created).includes(v.richMenuId))noGo();created[key]=v.richMenuId;await m.menuApi(token,'/richmenu/'+v.richMenuId+'/content',{...opts,method:'POST',bytes:images[m.tabbedImageKey(key)]});if(sha(await m.menuApi(token,'/richmenu/'+v.richMenuId+'/content',opts))!==hashes[key])noGo();}
+ const found=await m.discoverCatalog(token,fetcher,{exclusive:true,tallId});if(!m.same(found.tabbed,created)||found.ids.length!==prior.ids.length+Object.keys(defs).length||prior.ids.some(id=>!found.ids.includes(id)))noGo();
+ for(const [key,id] of Object.entries(created))await m.menuApi(token,'/richmenu/alias',{...opts,method:'POST',body:{richMenuAliasId:m.tabAlias(key),richMenuId:id}});
+ const actual=(await m.menuApi(token,'/richmenu/alias/list',opts))?.aliases;if(actual?.length!==Object.keys(created).length||!m.tabbedAliasMatches(created,actual))noGo();
+ return {catalog:found,hashes,tallId};
+}
+async function linkV7(proof,prepared,readRows,fetcher=fetch){
+ const m=await import('../d1-staging/app-native/rich-menu.mjs'),token=proof.token,opts={fetcher};
+ const found=await m.discoverCatalog(token,fetcher,{exclusive:true,tallId:prepared.tallId});
+ if(!m.same(found,prepared.catalog)||!m.tabbedAliasMatches(found.tabbed,(await m.menuApi(token,'/richmenu/alias/list',opts))?.aliases)||await m.menuApi(token,'/user/all/richmenu',{fetcher,missing:true})!==null)noGo();
+ for(const [key,id] of Object.entries(found.tabbed))if(sha(await m.menuApi(token,'/richmenu/'+id+'/content',opts))!==prepared.hashes[key])noGo();
+ const rows=readRows();validateRows(rows,['member','manager','admin']);if(rows.some(x=>typeof x.hidden!=='boolean'))noGo();let linked=0,unchanged=0;
+ for(const row of rows){if(!m.same(rows,readRows()))noGo();const current=await m.linkedMenu(token,row.sub,fetcher),wanted=found.tabbed[m.tabKey(row.role,row.hidden)];if(!wanted||current!==null&&!found.ids.includes(current))noGo();if(current===wanted)unchanged++;else{await m.menuApi(token,'/user/'+row.sub+'/richmenu/'+wanted,{...opts,method:'POST'});linked++;}if(await m.linkedMenu(token,row.sub,fetcher)!==wanted)noGo();}
+ if(!m.same(rows,readRows())||await m.menuApi(token,'/user/all/richmenu',{fetcher,missing:true})!==null)noGo();return {created:Object.keys(found.tabbed).length,aliases:Object.keys(found.tabbed).length,linked,unchanged,legacyRetained:true,defaultSet:false};
+}
+module.exports={prepareV7,linkV7,prepareV6,linkV6,render,provision,prepareV2,linkV2,prepareV3,linkV3,prepareV4,linkV4,prepareV5,linkV5,checkPng};

@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite'),{createHmac}=require('node:crypto');
 (async()=>{
- const m=await import('../d1-staging/app-native/rich-menu.mjs'),{provision,prepareV2,linkV2,prepareV3,linkV3,prepareV4,linkV4,prepareV5,linkV5,prepareV6,linkV6}=require('../scripts/app-native-rich-menu-deploy.cjs');
+ const m=await import('../d1-staging/app-native/rich-menu.mjs'),{provision,prepareV2,linkV2,prepareV3,linkV3,prepareV4,linkV4,prepareV5,linkV5,prepareV6,linkV6,prepareV7,linkV7}=require('../scripts/app-native-rich-menu-deploy.cjs');
  const {handleLineWebhook}=await import('../d1-staging/app-native/line-messaging.mjs');
  const sub='U'+'a'.repeat(32),other='U'+'b'.repeat(32),bot='U'+'c'.repeat(32),token='T'.repeat(60);
  const dbsql=new DatabaseSync(':memory:');
@@ -23,12 +23,14 @@ const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite')
   assert.deepEqual(m.menuTiles[role].map(t=>t.label),['参加連絡・予定修正','ビジター申請','参加者一覧','日程確認','対戦表',...(role==='manager'?['運用管理ツール']:[])]);
   assert.equal(m.menuTiles[role][1].action.uri,'https://liff.line.me/'+m.STAGE_LIFF+'?entry=visitor');
  }
- const records=[],images=new Map(),links=new Map(),mutations=[];let unknown=false,defaultMenu=null;
+ const records=[],aliases=[],images=new Map(),links=new Map(),mutations=[];let unknown=false,defaultMenu=null;
  const png=Buffer.alloc(200);Buffer.from('89504e470d0a1a0a','hex').copy(png);png.writeUInt32BE(1200,16);png.writeUInt32BE(810,20);
  const fake=async(url,o)=>{
   if(url.endsWith('/oauth2/v3/token'))return Response.json({access_token:token,token_type:'Bearer',expires_in:900});
   assert.equal(o.headers.authorization,'Bearer '+token);assert.equal(o.redirect,'manual');
   const p=new URL(url).pathname.replace('/v2/bot','');
+  if(p==='/richmenu/alias/list')return Response.json({aliases});
+  if(p==='/richmenu/alias'&&o.method==='POST'){aliases.push(JSON.parse(o.body));mutations.push('alias');return Response.json({});}
   if(p==='/richmenu/list')return Response.json({richmenus:records});
   if(p==='/user/all/richmenu')return defaultMenu?Response.json({richMenuId:defaultMenu}):new Response(null,{status:404});
   if(p==='/richmenu'&&o.method==='POST'){const id='richmenu-'+String(records.length+1).padStart(32,'0');records.push({richMenuId:id,...JSON.parse(o.body)});mutations.push('create');return Response.json({richMenuId:id});}
@@ -123,5 +125,23 @@ const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite')
  assert.deepEqual(await linkV6(proof,v6,()=>v3Rows,fake),{created:3,images:3,linked:2,unchanged:0,legacyRetained:true,defaultSet:false});
  assert.equal(await m.syncMenu(token,db,sub,fake,null,false,tallId),'unchanged');assert.equal(links.get(sub),v6.catalog.expanded.admin);assert.equal(defaultMenu,null);
  await assert.rejects(()=>prepareV6(c,proof,m.STAGE_LIFF,tallId,v3Rows,fake,render));
+ const tabs=m.tabbedDefinitions(m.STAGE_LIFF,tallId),tiles=m.tabbedTiles(m.STAGE_LIFF,tallId);assert.equal(Object.keys(tabs).length,24);
+ for(const [key,d] of Object.entries(tabs)){const [role,h,tab]=key.split('-');assert.equal(d.areas.reduce((sum,a)=>sum+a.bounds.width*a.bounds.height,0),1200*810);assert.equal(tiles[key].filter(t=>t.tab).length,role==='member'?1:role==='manager'?2:3);for(let i=0;i<d.areas.length;i++)for(let j=0;j<i;j++){const a=d.areas[i].bounds,b=d.areas[j].bounds;assert.ok(a.x>=b.x+b.width||b.x>=a.x+a.width||a.y>=b.y+b.height||b.y>=a.y+a.height);}
+ for(const a of d.areas){if(a.action.type==='richmenuswitch'){assert.ok(tabs[a.action.richMenuAliasId.slice(6)]);assert.ok(a.action.richMenuAliasId.startsWith('zs-v7-'+role+'-'+h+'-'));}if(a.action.uri?.endsWith('entry=mySmash'))assert.equal(key,m.tabKey(role,true,'member',4));}
+ if(h==='h'&&tab==='member'){const first=tiles[m.tabKey(role,true,'member',0)].map(({bounds,label,tab,selected})=>({bounds,label,tab,selected}));assert.deepEqual(tiles[key].map(({bounds,label,tab,selected})=>({bounds,label,tab,selected})),first);}}
+ const v7rows=v3Rows.map(x=>({...x,hidden:x.role==='admin'})),v7=await prepareV7(c,proof,m.STAGE_LIFF,tallId,v7rows,fake,render);assert.equal(records.length,39);assert.equal(aliases.length,24);assert.equal(links.get(sub),v6.catalog.expanded.admin);
+ assert.equal((await linkV7(proof,v7,()=>v7rows,fake)).linked,2);assert.equal(links.get(sub),v7.catalog.tabbed[m.tabKey('admin',true)]);assert.equal(links.get(other),v7.catalog.tabbed[m.tabKey('member',false)]);
+ for(const role of ['member','manager','admin'])for(let step=0;step<4;step++)assert.equal(tabs[m.tabKey(role,true,'member',step)].areas[0].action.richMenuAliasId,m.tabAlias(m.tabKey(role,true,'member',step+1)));
+ dbsql.exec("CREATE TABLE app_smash_publication(singleton_key TEXT,scope TEXT);CREATE TABLE app_smash_publication_members(member_id TEXT);CREATE TABLE app_developer_accounts(member_id TEXT,elevated INT,phrase_hash TEXT);INSERT INTO app_smash_publication VALUES('smash','developer');INSERT INTO app_developer_accounts VALUES('M1',1,'fictional');");
+ links.set(sub,v7.catalog.tabbed[m.tabKey('admin',true,'manager')]);assert.equal(await m.syncMenu(token,db,sub,fake,null,false,tallId,{smashEnabled:true,preserveTab:true}),'unchanged');
+ assert.equal(await m.syncMenu(token,db,sub,fake,null,false,tallId,{smashEnabled:true}),'linked');assert.equal(links.get(sub),v7.catalog.tabbed[m.tabKey('admin',true)]);
+ dbsql.exec("UPDATE app_developer_accounts SET elevated=0");assert.equal(await m.syncMenu(token,db,sub,fake,null,false,tallId,{smashEnabled:true,preserveTab:true}),'linked');assert.equal(links.get(sub),v7.catalog.tabbed[m.tabKey('admin',false)]);
+ links.set(sub,v7.catalog.tabbed[m.tabKey('admin',false,'admin')]);dbsql.exec("UPDATE members SET is_admin=0 WHERE member_id='M1'; DELETE FROM team_memberships WHERE member_id='M1'");assert.equal(await m.syncMenu(token,db,sub,fake,null,false,tallId,{smashEnabled:true,preserveTab:true}),'linked');assert.equal(links.get(sub),v7.catalog.tabbed[m.tabKey('member',false)]);
+ // Alias corruption prevents selecting an incomplete V7 catalog; no unknown menu assignment.
+ const oldAlias=aliases.pop();assert.equal(await m.syncMenu(token,db,sub,fake,null,false,tallId,{smashEnabled:true,preserveTab:true}),'linked');assert.equal(links.get(sub),v6.catalog.expanded.member);aliases.push(oldAlias);
+ const signedTab=(sourceType='user',bad=false)=>{const body=JSON.stringify({destination:bot,events:[{type:'postback',mode:'active',source:{type:sourceType,userId:sub},timestamp:now.getTime(),postback:{data:'zs-v7:member-n-member-0'}}]});return new Request('https://example.invalid/d1-app/v1/line/webhook',{method:'POST',headers:{'x-line-signature':bad?'wrong':createHmac('sha256',env.APP_NATIVE_MESSAGING_SECRET).update(body).digest('base64')},body});};
+ const tabTasks=[],tabOptions={...options,waitUntil:p=>tabTasks.push(p)};const tabEnv={...env,APP_NATIVE_LIFF_ENABLED:'true',APP_NATIVE_PARTICIPANT_TALL_LIFF_ID:tallId,APP_NATIVE_MY_SMASH_ENABLED:'true'};
+ assert.equal((await handleLineWebhook(signedTab('group'),tabEnv,tabOptions)).status,200);assert.equal(tabTasks.length,0);assert.equal((await handleLineWebhook(signedTab('user',true),tabEnv,tabOptions)).status,401);assert.equal(tabTasks.length,0);assert.equal((await handleLineWebhook(signedTab(),tabEnv,tabOptions)).status,200);await Promise.all(tabTasks);assert.equal(links.get(sub),v7.catalog.tabbed[m.tabKey('member',false)]);
+ console.log('V7 tabs: 24 definitions, aliases, identical stages, 5th URI, scope, role downgrade, reset PASS');
  console.log('Native rich menu: three exact menus, no default, live role selection, signed follow, unknown assignment no retry PASS');
 })().catch(e=>{console.error(e);process.exitCode=1});
