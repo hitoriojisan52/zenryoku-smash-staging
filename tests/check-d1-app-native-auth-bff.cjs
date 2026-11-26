@@ -4,6 +4,7 @@ const fs=require('node:fs');
 const path=require('node:path');
 const {DatabaseSync}=require('node:sqlite');
 (async()=>{
+ await require('./check-my-smash-tournament.cjs')();
  const {handleAppNativeBff:handle,handleAppNativeWorker:worker,provisionApprovedStage}=await import('../d1-staging/app-native/auth-bff.mjs');
  let sql=new DatabaseSync(':memory:');sql.exec('PRAGMA foreign_keys=ON');
  const root=path.resolve(__dirname,'..');
@@ -510,6 +511,21 @@ const {DatabaseSync}=require('node:sqlite');
  assert.equal((await handle(req('auth/session','GET',headers(ls2)),me,{clock:()=>now})).status,401);
  subject=sub;const adminM=await login(me),adminI=await session(adminM,me),ah=headers(adminM,adminI.csrfToken);
  assert.equal(adminI.memberManagementAvailable,true);
+ const tourEnv={...me,APP_NATIVE_TOURNAMENT_ENABLED:'true'};
+ const tourReq=(p,body,head=ah,e=tourEnv)=>lc('tournament/'+p,head,body,e);
+ assert.equal((await tourReq('list',{year:null},ah,me)).status,404);
+ assert.equal((await tourReq('list',{year:null},lh)).status,401);
+ assert.equal((await tourReq('list',{year:null},{...ah,'x-csrf-token':'wrong'})).status,403);
+ sql.exec(fs.readFileSync(path.join(root,'d1-staging/app-native/my-smash-candidate.sql'),'utf8'));
+ assert.equal((await session(adminM,tourEnv)).tournamentAvailable,true);
+ const tourBody={action:'save',operationId:'TOUR-HTTP-00000001',eventId:'TE-HTTP-00000001',expectedVersion:0,date:'2026-11-24',name:'架空市大会',memo:'',memberIds:[adminI.memberId]};
+ const tourWrite=await tourReq('change',tourBody);assert.equal(tourWrite.status,200);assert.equal((await tourWrite.json()).data.version,1);
+ const tourList=await tourReq('list',{year:2026});assert.equal(tourList.status,200);assert.equal((await tourList.json()).data.events[0].eventId,tourBody.eventId);
+ const tourLookup=await tourReq('lookup',{operationId:tourBody.operationId});assert.equal((await tourLookup.json()).data.found,true);
+ assert.equal((await tourReq('change',{...tourBody,memo:'変更'})).status,409);
+ assert.equal((await tourReq('change',{action:'delete',operationId:'TOUR-HTTP-00000002',eventId:tourBody.eventId,expectedVersion:1})).status,200);
+ assert.equal((await (await tourReq('list',{year:null})).json()).data.events.length,0);
+ console.log('Tournament HTTP: default off, session/CSRF, admin registration/list/lookup/deletion PASS (SQLite only)');
  // Exercise actual authenticated membership HTTP handlers with the
  // dedicated rich-menu integration enabled and an isolated fake LINE API.
  const rm=await import('../d1-staging/app-native/rich-menu.mjs');

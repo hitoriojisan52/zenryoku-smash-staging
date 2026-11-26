@@ -202,6 +202,8 @@ jobs:
       ZS_APP_STAGE_RICH_MENU_V4: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-rich-menu-v4-20261126:') && '20261126-v4-approved' || '' }}
       ZS_APP_STAGE_RICH_MENU_V3: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-rich-menu-v3-20261125:') && '20261125-v3-approved' || '' }}
       ZS_APP_STAGE_LONG_SESSION_ACTIVATION: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-long-session-20261125:') && '20261125-long-session-approved' || '' }}
+      # Only the approved additive tournament schema; no ticket program activation.
+      ZS_APP_STAGE_TOURNAMENT_ACTIVATION: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-tournament-20261126:') && '20261126-tournament-approved' || '' }}
       ZS_APP_STAGE_NOTIFICATION_ACTIVATION: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-notification-settings-20261126:') && '20261126-settings-only-approved' || '' }}
       ZS_APP_STAGE_DEVELOPER_MASTER_ACTIVATION: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-developer-master-20261126:') && '20261126-master-approved' || '' }}
       ZS_APP_STAGE_DEVELOPER_PIN_RECOVERY: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'recover-developer-pin-20261126:') && '20261126-pin-recovery-approved' || '' }}
