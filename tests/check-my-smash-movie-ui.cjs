@@ -14,6 +14,10 @@ module.exports=async function(assets){
  const timers=new Map(),w={...data,localStorage:{getItem:()=>stored,setItem:(k,v)=>stored=v},requestAnimationFrame:f=>{callbacks.set(++seq,f);return seq;},cancelAnimationFrame:id=>callbacks.delete(id),setTimeout:(f,ms)=>{timers.set(++seq,f);return seq;},clearTimeout:id=>timers.delete(id),matchMedia:()=>({matches:reduced})};
  vm.runInNewContext(assets['d1-my-smash-movie.js'],{window:w});vm.runInNewContext(assets['d1-my-smash-reveal.js'],{window:w,document:doc});
  const reveal=w.SMD1MySmashReveal.create({call:async()=>{calls++;},changed(){}});reveal.controls(false);
+ // Legacy B storage is ignored; even a developer starts with adopted A.
+ assert.equal(nodes.smashRevealDemoMode.value,'A');assert.equal(nodes.smashRevealMode,undefined);
+ reveal.show({rarity:'LR',name:'確定結果',artKey:'LR-ART-INITIAL'});assert.equal(played.length,0);assert.equal(network,0);nodes.smashRevealTap.handlers.click();nodes.smashSkip.handlers.click();assert.equal(nodes.smashRevealText.textContent,'確定結果');nodes.smashSkip.handlers.click();
+ nodes.smashRevealDemoMode.value='B';nodes.smashRevealDemoMode.handlers.change();
  const frame=t=>{const [id,f]=callbacks.entries().next().value;callbacks.delete(id);f(0,{mediaTime:t});};
  for(const r of rarities){
   const before=played.length;nodes.smashRevealDemoRarity.value=r;nodes.smashRevealDemoPlay.handlers.click();assert.deepEqual(played.slice(before),['COMMON']);assert.equal(nodes.smashRevealTap.hidden,true);
@@ -23,7 +27,7 @@ module.exports=async function(assets){
   const impact=w.SMD1MySmashMovie.plans[r].impact;frame(impact-.05);assert.equal(nodes.smashRevealResult.hidden,true);frame(impact);assert.equal(nodes.smashRevealResult.hidden,false);assert.match(nodes.smashReveal.className,/smash-movie-impact/);assert.equal(nodes['smashMovie'+r].hidden,false);assert.equal(nodes.smashRevealRarity.textContent,r);assert.equal(timers.size,0);
   nodes.smashSkip.handlers.click();assert.equal(nodes['smashMovie'+r].hidden,true);assert.equal(callbacks.size,0);
  }
- nodes.smashRevealMode.value='A';nodes.smashRevealMode.handlers.change();assert.equal(stored,'A');
+ assert.equal(stored,'B'); // old preference is neither read nor written
  nodes.smashRevealDemoMode.value='A';nodes.smashRevealDemoRarity.value='LR';nodes.smashRevealDemoPlay.handlers.click();nodes.smashRevealTap.handlers.click();assert.equal(played.length,10);nodes.smashSkip.handlers.click();nodes.smashSkip.handlers.click();
  // One missing clip suppresses B even for another rarity.
  nodes.smashRevealDemoMode.value='B';nodes.smashMovieN.readyState=0;nodes.smashRevealDemoRarity.value='UR';nodes.smashRevealDemoPlay.handlers.click();nodes.smashRevealTap.handlers.click();assert.equal(played.length,10);assert.equal(nodes.smashRevealIntro.hidden,false);nodes.smashSkip.handlers.click();nodes.smashSkip.handlers.click();
@@ -32,5 +36,5 @@ module.exports=async function(assets){
  assert.equal(calls,0);assert.equal(network,0);
  // Fresh A-selected renderer must not request movie data; explicit B enable only.
  const light={...w,SMD1MySmashMovieData:undefined,matchMedia:()=>({matches:false})};vm.runInNewContext(assets['d1-my-smash-movie.js'],{window:light});const m=light.SMD1MySmashMovie.create(doc,()=>{},false);assert.equal(network,0);m.enable();m.enable();assert.equal(network,1);
- console.log('My Smash 5 rarity B: common before TAP, actual result at landing, saved A, no A movie fetch, fallback across rarities, skip/reduced-motion PASS');
+ console.log('My Smash adopted A ignores old B preference; developer-only legacy B comparison, common before TAP, result at landing, no A movie fetch, fallback, skip/reduced-motion PASS');
 };
