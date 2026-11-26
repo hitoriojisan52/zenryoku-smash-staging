@@ -41,7 +41,7 @@ async function ownStatus(db,sub){
 export async function readMemberStatus({db,verifiedLineSubject:sub,body}={}){
  exact(body,[]);return done({status:await ownStatus(db,sub)});
 }
-export async function applyMember({db,verifiedLineSubject:sub,body,auditHmacKey,now}={}){
+export async function applyMember({db,verifiedLineSubject:sub,body,auditHmacKey,now,onMemberCommitted}={}){
  exact(body,['displayName','nameKana']);
  const status=await ownStatus(db,sub);
  if(['approved','pending'].includes(status))return done({status});
@@ -53,6 +53,7 @@ export async function applyMember({db,verifiedLineSubject:sub,body,auditHmacKey,
   guard(db,ready+" AND NOT EXISTS(SELECT 1 FROM members WHERE line_user_id=?) AND NOT EXISTS(SELECT 1 FROM registration_requests WHERE line_user_id=? AND status IN ('pending','approved'))",sub,sub),
   q(db,"INSERT INTO registration_requests(request_id,line_user_id,display_name,status,requested_at_raw,name_kana) VALUES(?,?,?,'pending',?,?)",id,sub,name,at,kana),changed(db),
   q(db,"INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,'member.apply',NULL,?,?,?)",op,at,id,record),changed(db)]);
+ if(typeof onMemberCommitted==='function')try{await onMemberCommitted({requestId:id,operationId:op,name,kana,at});}catch{}
  return done({status:'pending'});
 }
 const actions={

@@ -56,7 +56,7 @@ export async function readNotificationHistory({db,verifiedLineSubject:subject,bo
  if(!notificationEnabled(env))fail('not_found');
  if(!b||Object.keys(b).length!==1||typeof b.month!=='string'||!/^\d{4}-(0[1-9]|1[0-2])$/.test(b.month))fail('invalid_input');
  const actor=await appNativeCurrentAdmin(db,subject);
- const result=await db.batch([adminGuard(db,actor,subject),q(db,"SELECT run_date,started_at,state,entries_json FROM app_notification_runs WHERE substr(run_date,1,7)=? ORDER BY run_date DESC",b.month)]);
+ const result=await db.batch([adminGuard(db,actor,subject),q(db,"SELECT run_date,started_at,state,entries_json FROM app_notification_runs WHERE substr(run_date,1,7)=? ORDER BY run_date DESC",b.month),q(db,"SELECT a.timestamp_raw AS at,a.result_json AS claimed,r.result_json AS completed FROM operation_audit a LEFT JOIN operation_audit r ON r.operation_id='NRESULT-'||a.target_id AND r.operation='notification.business.result' WHERE a.operation='notification.business.claim' AND strftime('%Y-%m',a.timestamp_raw,'+9 hours')=? ORDER BY a.rowid DESC LIMIT 501",b.month)]);
  const entries=[];
  for(const r of rows(result[1])){
   const x=JSON.parse(r.entries_json);if(!Array.isArray(x))fail('unavailable');
@@ -66,6 +66,13 @@ export async function readNotificationHistory({db,verifiedLineSubject:subject,bo
   }
   if(r.state==='running'&&!x.length)entries.push({kind:'run',at:r.started_at,status:'unknown',reason:'実行結果不明',dates:[],names:[],count:0,estimated:0});
  }
+ const business=rows(result[2]);if(business.length>500)fail('unavailable');
+ for(const r of business){
+  const e=JSON.parse(r.completed||r.claimed)?.entry;
+  if(!validBusinessEntry(e))fail('unavailable');
+  entries.push({kind:e.kind,subjectName:e.subjectName,dates:e.dates,names:e.names,count:e.count,estimated:e.estimated,at:r.at,status:e.status==='processing'?'unknown':e.status,reason:e.status==='processing'?'送信結果不明・自動再送なし':e.reason});
+ }
+ entries.sort((a,b)=>b.at.localeCompare(a.at));
  return {ok:true,data:{entries}};
 }
 // Same open-ledger / archive lock conditions as participation.mjs. No attendance mutation.
@@ -97,12 +104,78 @@ async function targetGroups(db,day){
  const answers=rows(await q(db,"SELECT a.participant_id,a.practice_id FROM attendances a JOIN practices p ON p.practice_id=a.practice_id WHERE p.practice_date=? AND p.enabled=1",thirdDay(day)).all());
  const keys=new Set(answers.map(a=>a.participant_id+'|'+a.practice_id)),groups=new Map();
  for(const m of ms){const missing=ps.filter(p=>!keys.has(m.member_id+'|'+p.practice_id));if(!missing.length)continue;const k=JSON.stringify(missing.map(p=>p.practice_id));if(!groups.has(k))groups.set(k,{ps:missing,ms:[]});groups.get(k).ms.push(m);}
- if(groups.size>5)fail('unavailable');return [...groups.values()];
+ return [...groups.values()];
 }
 async function provider(token,fetchImpl,path,body,key){
  const resp=await fetchImpl('https://api.line.me'+path,{method:body?'POST':'GET',redirect:'manual',cache:'no-store',headers:{authorization:'Bearer '+token,...(body?{'content-type':'application/json','X-Line-Retry-Key':key}:{})},...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(8000)});
  if(resp.redirected)throw Error('unavailable');if(!body){if(resp.status!==200)throw Error('unavailable');return resp.json();}
  return resp.status===200||resp.status===409&&resp.headers.get('x-line-accepted-request-id')?'accepted':resp.status>=400&&resp.status<500?'failed':'unknown';
+}
+// Event notification records reuse committed operation receipts; no new table,
+// caller-supplied recipient or HTTP send endpoint. Claims and outcomes are
+// distinct append-only rows. A missing outcome is unknown, never replayed.
+const BUSINESS_OPERATIONS=Object.freeze({application:'member.apply',visitor:'visitor.request',decision:'visitor.decide'});
+function validBusinessEntry(e){
+ return !!e&&Object.hasOwn(BUSINESS_OPERATIONS,e.kind)&&clean(e.subjectName,100)&&Array.isArray(e.dates)&&e.dates.length<=1&&e.dates.every(v=>clean(v,200))&&Array.isArray(e.names)&&e.names.length<=100&&e.names.every(v=>clean(v,100))&&count(e.count)&&e.count===e.names.length&&count(e.estimated)&&e.estimated<=e.count&&['processing','accepted','failed','unknown','skipped'].includes(e.status)&&clean(e.reason,100);
+}
+function noticeButton(env,entry,label,description){
+ if(!/^\d{10}-[A-Za-z0-9]{8,20}$/.test(env.APP_NATIVE_LIFF_ID||''))fail('unavailable');
+ return {type:'template',altText:label,template:{type:'buttons',text:description,actions:[{type:'uri',label,uri:'https://liff.line.me/'+env.APP_NATIVE_LIFF_ID+'?entry='+entry}]}};
+}
+export async function sendMemberApplicationNotification(env,notice,options={}){
+ try{
+  if(!clean(notice.name,100)||!clean(notice.kana,100)||!Number.isFinite(Date.parse(notice.at)))return 'unconfirmed';
+  const date=new Intl.DateTimeFormat('ja-JP',{timeZone:'Asia/Tokyo',year:'numeric',month:'2-digit',day:'2-digit',weekday:'short',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(notice.at));
+  const text='📝 利用申請のお知らせ\n\n新しい利用申請がありました。\n\n氏名：'+notice.name+'\n氏名カナ：'+notice.kana+'\n申請日時：'+date+'\n\n申請内容を確認し、承認または却下を行ってください。';
+  return await sendCommittedBusinessNotice(env,{...notice,kind:'application'},{messages:[{type:'text',text},noticeButton(env,'access','権限・通知設定','利用申請の確認はこちらから')]},options);
+ }catch{return 'unconfirmed';}
+}
+export async function sendCommittedBusinessNotice(env,notice,delivery,{fetchImpl=fetch,clock=()=>new Date()}={}){
+ if(!notificationEnabled(env)||!notice||!id(notice.operationId)||!id(notice.requestId)||!Object.hasOwn(BUSINESS_OPERATIONS,notice.kind)||!clean(notice.name,100))return 'unconfirmed';
+ const db=env.APP_NATIVE_BFF_DB,kind=notice.kind,source=BUSINESS_OPERATIONS[kind],op=notice.operationId,claimId='NCLAIM-'+op,resultId='NRESULT-'+op;
+ let claimed=false,entry={kind,subjectName:notice.name,dates:kind==='application'?[]:[notice.date.replace(/-/g,'/')+' '+notice.place],names:[],count:0,estimated:0,status:'processing',reason:'送信処理中'};
+ const at=()=>clock().toISOString(),deadline=AbortSignal.timeout(6500),bounded=(u,o)=>fetchImpl(u,{...o,signal:deadline});
+ async function claim(status,reason,people=[]){
+  entry={...entry,status,reason,names:people.map(m=>m.display_name),count:people.length,estimated:status==='processing'?people.length:0};
+  if(!validBusinessEntry(entry))return false;
+  const c=await q(db,"INSERT OR IGNORE INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) SELECT ?,'notification.business.claim',NULL,?,?,? WHERE EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=? AND operation=? AND target_id=?)",claimId,at(),op,JSON.stringify({entry}),op,source,notice.requestId).run();
+  claimed=c?.success===true&&c.meta?.changes===1;return claimed;
+ }
+ async function skip(reason){await claim('skipped',reason);return 'unconfirmed';}
+ async function current(){
+  const audit=await q(db,"SELECT result_json FROM operation_audit WHERE operation_id=? AND operation=? AND target_id=?",op,source,notice.requestId).first();if(!audit)return [];
+  const receipt=JSON.parse(audit.result_json)?.response;
+  if(kind==='application'){
+   if(!await q(db,"SELECT request_id FROM registration_requests WHERE request_id=? AND status='pending' AND display_name=? AND name_kana=?",notice.requestId,notice.name,notice.kana).first())return [];
+  }else{
+   const row=await q(db,"SELECT status,version,requested_by_member_id FROM visitor_requests WHERE request_id=?",notice.requestId).first();
+   if(!row||row.status!==notice.status||row.version!==receipt?.version||row.requested_by_member_id!==notice.ownerMemberId)return [];
+  }
+  const people=kind==='decision'?rows(await q(db,"SELECT line_user_id,display_name FROM members WHERE member_id=? AND active=1",notice.ownerMemberId).all()):rows(await q(db,"SELECT line_user_id,display_name FROM members WHERE active=1 AND is_admin=1 ORDER BY member_id LIMIT 101").all());
+  if(people.length>100||people.some(m=>!sub(m.line_user_id)||!clean(m.display_name,100))||new Set(people.map(m=>m.line_user_id)).size!==people.length)fail('unavailable');
+  return people;
+ }
+ try{
+  if(!messagingReady(env))return await skip('LINE通知設定未確認');
+  // New application notifications are gated separately from the already-live
+  // visitor flow. Disabling the visitor request does not disable decisions.
+  if(kind==='application'&&!notificationSendEnabled(env))return await skip('自動配信停止中');
+  if(kind!=='decision'&&!(await readAdminNoticeSetting(db,kind)).enabled)return await skip('設定OFF');
+  if(!Array.isArray(delivery?.messages)||!delivery.messages.length)return await skip('配信内容未確認');
+  let people=await current();if(!people.length)return await skip('対象者なし・申請状態変更');
+  const quota=await readMessageQuota(env,{fetchImpl:bounded,clock});
+  if(quota.limit===null||quota.limit-quota.used<people.length)return await skip('無料枠不足・上限未確認');
+  const token=await issueMessagingToken(env.APP_NATIVE_MESSAGING_CHANNEL_ID,env.APP_NATIVE_MESSAGING_SECRET,bounded);
+  if(kind!=='decision'&&!(await readAdminNoticeSetting(db,kind)).enabled)return await skip('設定OFF');
+  people=await current();if(!people.length)return await skip('対象者なし・申請状態変更');
+  if(quota.limit-quota.used<people.length)return await skip('無料枠不足');
+  if(!await claim('processing','送信結果未確定',people))return 'unconfirmed';
+  const ids=people.map(m=>m.line_user_id),endpoint=ids.length===1?'push':'multicast',to=ids.length===1?ids[0]:ids;
+  let status;try{status=await provider(token,bounded,'/v2/bot/message/'+endpoint,{to,messages:delivery.messages},crypto.randomUUID());}catch{status='unknown';}
+  entry={...entry,status,estimated:status==='failed'?0:entry.estimated,reason:status==='accepted'?'API受付成功':status==='failed'?'API受付失敗':'送信結果不明・自動再送なし'};
+  const done=await q(db,"INSERT OR IGNORE INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) SELECT ?,'notification.business.result',NULL,?,?,? WHERE EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=? AND operation='notification.business.claim' AND target_id=?)",resultId,at(),op,JSON.stringify({entry}),claimId,op).run();
+  return done?.success===true&&done.meta?.changes===1&&status==='accepted'?'accepted':'unconfirmed';
+ }catch{if(!claimed)try{await skip('配信条件・利用枠を確認できません');}catch{}return 'unconfirmed';}
 }
 /** A claimed calendar day never runs again, even after a lost response.
  * A processing entry is persisted before provider invocation. No automatic replay.

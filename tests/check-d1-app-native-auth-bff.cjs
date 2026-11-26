@@ -1540,6 +1540,16 @@ const {DatabaseSync}=require('node:sqlite');
  // Existing fully constrained fixture remains unchanged. Add only a separate
  // candidate run using an intentionally non-sending environment.
  assert.deepEqual(await runNotifications(controller,ne,{clock:()=>scheduled,fetchImpl:()=>{throw Error('must not call LINE')}}),{ok:true,skipped:true});
+ const {sendMemberApplicationNotification,sendCommittedBusinessNotice}=await import('../d1-staging/app-native/notifications.mjs');
+ const sourceApply=sql.prepare("SELECT operation_id,target_id FROM operation_audit WHERE operation='member.apply' LIMIT 1").get();
+ const mockApply={operationId:sourceApply.operation_id,requestId:sourceApply.target_id,name:'架空申請',kana:'カクウシンセイ',at:scheduled.toISOString()};
+ let calls=0;const noNetwork=()=>{calls++;throw Error('unexpected provider call');};
+ assert.equal(await sendMemberApplicationNotification(ne,mockApply,{clock:()=>scheduled,fetchImpl:noNetwork}),'unconfirmed');
+ await sendMemberApplicationNotification(ne,mockApply,{clock:()=>scheduled,fetchImpl:noNetwork});assert.equal(calls,0);
+ const history=(await (await ncall('history',{month:'2026-11'})).json()).data.entries;
+ assert.equal(history.filter(x=>x.kind==='application').length,1);assert.equal(history.find(x=>x.kind==='application').status,'skipped');
+ assert.equal(history.find(x=>x.kind==='application').reason,'自動配信停止中');
+ assert.deepEqual({...sql.prepare(witness).get()},{settings:1,bad:0});
  assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM app_notification_runs').get().n,0);
  console.log('Notification settings HTTP: admin and flag gates, default ON/OFF, idempotent mutation, version conflict, group approval and empty history PASS');
  }
