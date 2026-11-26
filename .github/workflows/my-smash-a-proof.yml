@@ -1,0 +1,102 @@
+name: My Smash A isolated visual proof
+on:
+  push:
+    branches: ['feat/my-smash-realtime-quality-a']
+    paths:
+      - 'scripts/build-my-smash-a-rig.py'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'd1-staging/app-native/d1-my-smash-court.js'
+      - 'previews/my-smash-a-preview.html'
+      - '.github/workflows/my-smash-a-proof.yml'
+permissions:
+  contents: read
+jobs:
+  a-proof:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'feat/my-smash-realtime-quality-a'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Existing real Chromium test
+        run: node tests/check-my-smash-webgl-browser.cjs
+      - name: Capture actual A candidate frames (no deployment)
+        run: |
+          mkdir -p output-a
+          cp previews/my-smash-a-preview.html output-a/
+          python - <<'PY'
+          from pathlib import Path
+          html=Path('previews/my-smash-a-preview.html').read_text()
+          for r in ['N','R','SR','UR','LR']:
+              script='<script>court.still("'+r+'","shot",api.shots["'+r+'"].wind);</script>'
+              Path('/tmp/a-'+r+'.html').write_text(html.replace('</html>',script+'</html>'))
+          for frame,expr in [('COMMON','court.still("N","lob",0)'),('WAIT','court.still("N","waiting",0)'),('LR-land','court.still("LR","shot",api.shots["LR"].wind+api.shots["LR"].flight)')]:
+              Path('/tmp/a-'+frame+'.html').write_text(html.replace('</html>','<script>'+expr+';</script></html>'))
+          for r in ['SR','UR','LR']:
+              for label,fraction in [('bow',.30),('throw',.72),('follow',1.42),('feet',2.0)]:
+                  if fraction<=1:
+                      expr='api.shots["'+r+'"].wind*'+str(fraction)
+                  else:
+                      expr='api.shots["'+r+'"].wind+api.shots["'+r+'"].flight*'+str(fraction-1)
+                  script='<script>court.still("'+r+'","shot",'+expr+');</script>'
+                  Path('/tmp/a-'+r+'-'+label+'.html').write_text(html.replace('</html>',script+'</html>'))
+          for r in ['UR','LR']:
+              script='<script>court.still("'+r+'","shot",api.shots["'+r+'"].wind+api.shots["'+r+'"].flight*.55);</script>'
+              Path('/tmp/a-'+r+'-flight.html').write_text(html.replace('</html>',script+'</html>'))
+          PY
+          for frame in COMMON WAIT N R SR UR LR UR-flight LR-flight LR-land SR-bow SR-throw SR-follow SR-feet UR-bow UR-throw UR-follow UR-feet LR-bow LR-throw LR-follow LR-feet; do
+            timeout 30 google-chrome --headless --no-sandbox --disable-dev-shm-usage --use-angle=swiftshader --enable-unsafe-swiftshader --disable-background-networking --hide-scrollbars --window-size=570,900 --user-data-dir="/tmp/a-chrome-$frame" --screenshot="$PWD/output-a/$frame.png" "file:///tmp/a-$frame.html"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: my-smash-a-visual-proof
+          path: output-a/
+          retention-days: 7
+  pack-rig:
+    if: github.event_name == 'push' && github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.ref == 'refs/heads/feat/my-smash-realtime-quality-a'
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - name: Pack pinned licensed model
+        run: |
+          curl --fail --location --retry 2 --max-time 90 'https://raw.githubusercontent.com/gdquest-demos/godot-3d-mannequin/d48a4fdb49a3930f38cdbeb854cf5be3ae4b6b2a/godot/assets/3d/mannequiny/mannequiny-0.3.0.glb' -o /tmp/mannequiny.glb
+          python scripts/build-my-smash-a-rig.py /tmp/mannequiny.glb
+      - name: Verify actual skinned WebGL and fallback
+        run: node tests/check-my-smash-webgl-browser.cjs
+      - name: Prepare offline preview and actual proof frames
+        run: |
+          mkdir -p output-a
+          cp previews/my-smash-a-preview.html output-a/
+          cp d1-staging/app-native/d1-my-smash-court.js output-a/
+          python - <<'PY'
+          from pathlib import Path
+          html=Path('previews/my-smash-a-preview.html').read_text()
+          for r in ['N','R','SR','UR','LR']:
+              script='<script>court.still("'+r+'","shot",api.shots["'+r+'"].wind);</script>'
+              Path('/tmp/a-'+r+'.html').write_text(html.replace('</html>',script+'</html>'))
+          PY
+          for rarity in N R SR UR LR; do
+            timeout 30 google-chrome --headless --no-sandbox --disable-dev-shm-usage --use-angle=swiftshader --enable-unsafe-swiftshader --disable-background-networking --hide-scrollbars --window-size=570,900 --user-data-dir="/tmp/a-chrome-$rarity" --screenshot="$PWD/output-a/$rarity.png" "file:///tmp/a-$rarity.html"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: my-smash-a-skinned-proof
+          path: output-a/
+          retention-days: 7
+      - name: Save generated files to A branch only (non-force, exact parent)
+        run: |
+          test "$GITHUB_REF" = refs/heads/feat/my-smash-realtime-quality-a
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git ls-remote origin "$GITHUB_REF" | cut -f1)" = "$GITHUB_SHA"
+          git add -- d1-staging/app-native/d1-my-smash-court.js previews/my-smash-a-preview.html
+          test "$(git diff --cached --name-only | wc -l)" -eq 2
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'build(my-smash A): embed verified licensed skinned model and offline preview'
+          git push origin "HEAD:$GITHUB_REF"
