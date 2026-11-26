@@ -25,9 +25,15 @@ module.exports=async function(assets){
   for(let t=0;t<=api.LOB;t+=20){
    const p=api.sample(r,'lob',t).player,j=p.joints;
    assert.ok(j.elbow[1]<=j.rs[1]);
-   assert.ok(Math.abs(dot3(unit(sub3(j.rs,j.elbow)),unit(sub3(j.hand,j.elbow))))<1e-6,'right angle ready');
+   assert.ok(j.elbow[1]<=j.rs[1]+1e-8,'shoulder height');
+   const angle=Math.acos(Math.max(-1,Math.min(1,dot3(unit(sub3(j.rs,j.elbow)),unit(sub3(j.hand,j.elbow))))))*180/Math.PI;
+   assert.ok(angle>=40&&angle<=95,'progressive elbow bend');
    assert.ok(dot3(unit(sub3(j.hand,j.elbow)),p.dir)>1-1e-6,'straight ready racket');
   }
+  const bj=before.player.joints,ear=[bj.head[0]+.14,bj.head[1],bj.head[2]];
+  assert.ok(distance(bj.hand,ear)<.17,'right hand near ear');
+  assert.ok(bj.hand[1]>bj.rs[1]&&before.player.racket[1]>bj.hand[1],'hand and racket raised');
+  assert.ok(Math.abs(Math.acos(dot3(unit(sub3(bj.rs,bj.elbow)),unit(sub3(bj.hand,bj.elbow))))*180/Math.PI-45)<2,'ready elbow angle');
   for(let t=0;t<=s.wind+s.flight;t+=8){
    const m=api.sample(r,'shot',t).player,j=m.joints;
    assert.ok(j.elbow[1]<=j.rs[1]+1e-8,'elbow below shoulder '+r);
@@ -66,7 +72,8 @@ module.exports=async function(assets){
   assert.ok(finish.racket[1]<api.sample(r,'shot',s.wind).player.racket[1]-.50,'low follow through '+r);
  }
  assert.ok(api.shots.LR.jump>api.shots.UR.jump&&api.shots.UR.jump>api.shots.SR.jump);assert.ok(api.shots.N.flight>api.shots.SR.flight&&api.shots.R.land[0]<api.shots.N.land[0]);
- const gradient={addColorStop(){}};const ctx=new Proxy({createLinearGradient:()=>gradient,createRadialGradient:()=>gradient},{get:(o,k)=>o[k]??(()=>{})});const canvas={getContext:()=>ctx};const court=api.create(canvas);assert.ok(court);assert.ok(court.still('N','waiting',0));
+ const titles=[];const gradient={addColorStop(){}};const ctx=new Proxy({createLinearGradient:()=>gradient,createRadialGradient:()=>gradient,fillText:(...a)=>titles.push(a)},{get:(o,k)=>o[k]??(()=>{})});const canvas={getContext:()=>ctx};const court=api.create(canvas);assert.ok(court);assert.ok(court.still('N','waiting',0));
+ for(const [i,r] of rarities.entries()){titles.length=0;assert.ok(court.still(r,'shot',api.shots[r].wind));assert.ok(titles.some(a=>a[0]===['DROP','CUT DROP','SMASH','JUMP SMASH','SUPER JUMP SMASH'][i]&&a[2]>500),'English lower title '+r);}
  let completed=0;court.run('LR','shot',api.duration('LR'),ok=>{assert.equal(ok,true);completed++;});const frame=t=>{const [id,f]=callbacks.entries().next().value;callbacks.delete(id);f(t);};frame(0);frame(500);frame(4000);assert.equal(completed,1);assert.equal(callbacks.size,0);
  let landed=0;court.run('N','shot',api.duration('N'),()=>{throw Error('must land first');},()=>landed++);frame(0);frame(api.shots.N.wind+api.shots.N.flight-1);assert.equal(landed,0);frame(api.shots.N.wind+api.shots.N.flight);assert.equal(landed,0);frame(api.duration('N')-1);assert.equal(landed,0);frame(api.duration('N'));assert.equal(landed,1);assert.equal(callbacks.size,0);
  court.run('N','lob',api.LOB,()=>completed++);court.stop();assert.equal(callbacks.size,0);assert.equal(completed,1);
