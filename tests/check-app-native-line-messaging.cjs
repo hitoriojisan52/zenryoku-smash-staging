@@ -98,7 +98,15 @@ const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite')
  const nd=new DatabaseSync(':memory:');
  nd.exec("CREATE TABLE members(member_id TEXT PRIMARY KEY,line_user_id TEXT,active INT,display_name TEXT); CREATE TABLE practices(practice_id TEXT PRIMARY KEY,practice_date TEXT,place TEXT,start_time TEXT,end_time TEXT,enabled INT,confirm_operation_id TEXT); CREATE TABLE ledger_rows(row_id TEXT,practice_id TEXT,kind TEXT,status TEXT,ledger_date TEXT,publish_operation_id TEXT); CREATE TABLE attendances(practice_id TEXT,participant_id TEXT,attending INT); CREATE TABLE match_delete_archive_chunks(practice_id TEXT,status TEXT); CREATE TABLE withdrawal_history(member_id TEXT); CREATE TABLE participant_action_archive(participant_id TEXT,status TEXT); CREATE TABLE app_setup_state(singleton_key TEXT,state TEXT,generation INT); INSERT INTO app_setup_state VALUES('app','ready',2);");
  nd.exec(require('node:fs').readFileSync(require('node:path').join(__dirname,'../d1-staging/app-native/notification-candidate.sql'),'utf8'));
- const ndb={prepare(s){return {bind(...v){return {async first(){return nd.prepare(s).get(...v)||null},async all(){return {success:true,results:nd.prepare(s).all(...v)}},async run(){return {success:true,meta:{changes:Number(nd.prepare(s).run(...v).changes)}}}}}}};
+ const ndb={prepare(s){
+  return {bind(...v){
+   return {
+    async first(){return nd.prepare(s).get(...v)||null;},
+    async all(){return {success:true,results:nd.prepare(s).all(...v)};},
+    async run(){return {success:true,meta:{changes:Number(nd.prepare(s).run(...v).changes)}};}
+   };
+  }};
+ }};
  const people=[sub,admin1,admin2,inactive,unknown,bot];
  people.forEach((u,i)=>nd.prepare('INSERT INTO members VALUES(?,?,?,?)').run('M-N'+i,u,i===3?0:1,'架空会員'+i));
  nd.exec("INSERT INTO app_notification_preferences VALUES('M-N4',0,1); INSERT INTO withdrawal_history VALUES('M-N5'); UPDATE app_notification_settings SET group_enabled=1;");
