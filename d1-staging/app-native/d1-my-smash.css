@@ -22,3 +22,5 @@
 .smash-card-art:is(img){display:block;max-width:100%;height:auto;width:84px;aspect-ratio:1 / 1;border-radius:6px;object-fit:contain}
 
 .smash-menu-link{display:block;text-align:center;text-decoration:none;background:#1767c4;color:#fff;border-radius:7px;padding:10px 8px;font-weight:600}.smash-menu-link:visited{color:#fff}
+
+.smash-image-preview{display:flex;align-items:center;justify-content:center;min-height:72px;margin:6px 0}.smash-image-preview img{width:112px;height:112px;object-fit:contain;border-radius:8px;background:#f2f5f8}.smash-image-preview .smash-note{margin:0}#smashImageFile{max-width:100%;box-sizing:border-box}
