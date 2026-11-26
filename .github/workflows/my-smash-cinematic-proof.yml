@@ -1,0 +1,39 @@
+name: My Smash cinematic asset proof (offline)
+on:
+  pull_request:
+    paths:
+      - 'scripts/render-my-smash-cinematic.py'
+      - '.github/workflows/my-smash-cinematic-proof.yml'
+permissions:
+  contents: read
+concurrency:
+  group: smash-cinematic-proof-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  render:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install offline renderer (no deployment or secrets)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends blender
+          blender --version
+      - name: Fetch and verify licensed rigged model
+        run: |
+          mkdir -p /tmp/smash-cinematic output-cinematic
+          curl --fail --location --retry 2 --max-time 90 'https://raw.githubusercontent.com/gdquest-demos/godot-3d-mannequin/d48a4fdb49a3930f38cdbeb854cf5be3ae4b6b2a/godot/assets/3d/mannequiny/mannequiny-0.3.0.glb' -o /tmp/smash-cinematic/model.glb
+          test "$(git hash-object /tmp/smash-cinematic/model.glb)" = 09030cadd8bdc8db42eb78aa9bd95017cef3a986
+      - name: Render real skinned mesh proof
+        run: |
+          blender -b -t 4 --python-exit-code 1 --python scripts/render-my-smash-cinematic.py -- --model /tmp/smash-cinematic/model.glb --out output-cinematic --width 480 --samples 16
+          test -f output-cinematic/render-manifest.json
+          test "$(find output-cinematic -name 'LR-*.png' | wc -l)" -eq 3
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smash-cinematic-proof
+          path: output-cinematic/
+          retention-days: 7
