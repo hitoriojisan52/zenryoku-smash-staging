@@ -1380,6 +1380,9 @@ async function main(){
       console.log('ZS_APP_STAGE_SMASH_READ_READY: exact assets, anonymous refusal, developer-only activity, no gacha activation');
      }
      if(schemaMode.smashStoreState){
+      const gachaPage=await fetch(c.origin+'/d1-app/liff/my-smash-gacha.html',{method:'GET',cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(10000)});if(gachaPage.status!==303||gachaPage.headers.get('location')!=='/d1-app/liff/?entry=mySmashGacha')stop('SMASH_GACHA_PAGE_WITNESS_FAILED');
+      const gachaEntry=await fetch(c.origin+'/d1-app/liff/?entry=mySmashGacha',{method:'GET',cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(10000)});if(gachaEntry.status!==200||!(await gachaEntry.text()).includes('"mySmashGacha":"/d1-app/liff/my-smash-gacha.html"'))stop('SMASH_GACHA_ENTRY_WITNESS_FAILED');
+      console.log('ZS_APP_STAGE_SMASH_GACHA_ENTRY_READY: separate fixed LIFF entry, authenticated page required');
       const assets=require('./app-native-legacy-assets.cjs').legacyAssets(ROOT);
       for(const name of ['d1-my-smash-gacha.js','d1-my-smash-admin.js','d1-my-smash-art.js']){const res=await fetch(c.origin+'/d1-app/liff/'+name,{method:'GET',cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(10000)});if(res.status!==200||await res.text()!==assets[name])stop('SMASH_STORE_ASSET_WITNESS_FAILED');}
       for(const route of ['wallet','admin/read','lookup','profile','draw','exchange','cancel','settle','admin/change','admin/lookup']){const denied=await fetch(c.origin+'/d1-app/v1/my-smash/'+route,{method:'POST',cache:'no-store',redirect:'manual',headers:{origin:c.origin,'x-zs-request':'1','content-type':'application/json'},body:'{}',signal:AbortSignal.timeout(10000)});const expected=['wallet','admin/read','lookup'].includes(route)?401:404;if(denied.status!==expected)stop('SMASH_STORE_PUBLIC_WITNESS_FAILED');}

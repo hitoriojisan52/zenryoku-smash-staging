@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>全力☆スマッシュ ガチャ</title>
+<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="stage-ui.css"><link rel="stylesheet" href="registration.css"><link rel="stylesheet" href="d1-attendance.css"><link rel="stylesheet" href="d1-my-smash.css">
+</head><body class="stage-ui registration-page attendance-page" data-smash-store="false" data-smash-admin="false" data-smash-write="false">
+<main class="registration-shell attendance-shell smash-shell">
+ <header class="attendance-header"><h1>🎁 全力☆スマッシュ ガチャ</h1><button id="smashClose" type="button" class="btn-outline">✕ 閉じる</button></header>
+ <section id="smashGacha" class="smash-card" hidden>
+  <p id="smashGachaStatus" class="stage-system-message stage-system-message--neutral" role="status" aria-live="polite" hidden></p>
+  <p id="smashBalance" class="smash-balance"></p><p id="smashBonus"></p><p id="smashAvailability"></p>
+  <button id="smashDraw" type="button" class="btn-blue" disabled>ガチャを引く（1枚）</button>
+  <button id="smashGachaRefresh" type="button" class="btn-outline">🔄 更新</button>
+  <button id="smashResolve" type="button" class="btn-outline" hidden>保存結果を確認</button>
+  <div id="smashReveal" class="smash-reveal" aria-live="polite" hidden><strong id="smashRevealText"></strong><button id="smashSkip" type="button" class="btn-outline">閉じる</button></div>
+  <details><summary>マイカード設定</summary>
+   <p class="smash-note">自身のカード掲載を了承し排出ONにすると、ガチャ・新規チケット獲得が可能になります。初回登録で5枚（1回限り）。OFF・了承撤回時も所持品は保持されます。OFF期間の活動は遡及付与されません。掲載名とイラストはカードを獲得した他の会員に表示されます。</p>
+   <label><input id="smashConsent" type="checkbox"> カード掲載を了承する</label>
+   <label for="smashCardName">カード名称</label><input id="smashCardName" type="text" maxlength="40" class="dialog-input">
+   <label for="smashSample">サンプルイラスト</label><select id="smashSample" class="dialog-select"></select>
+   <label><input id="smashOwnerOn" type="checkbox"> 自分のカードを排出する</label>
+   <button id="smashProfileSave" class="btn-blue" type="button" disabled>保存</button>
+   <button id="smashWithdraw" class="btn-danger" type="button" hidden>掲載了承を撤回</button>
+  </details>
+  <details><summary id="smashCatalogTitle">N/Rカード図鑑</summary><div id="smashCatalog" class="smash-card-grid"></div></details>
+  <details><summary>獲得したメンバーカード等</summary><div id="smashOwned" class="smash-card-grid"></div></details>
+  <details><summary>重複交換（5枚 → チケット1枚）</summary><div id="smashExchangeCards"></div><button id="smashExchange" class="btn-blue" type="button" disabled>交換</button></details>
+  <details><summary>チケット履歴</summary><div id="smashTickets"></div><button id="smashTicketsMore" class="btn-outline" type="button" hidden>さらに読み込む</button></details>
+ </section>
+ <section id="smashAdmin" class="smash-card" hidden>
+  <details><summary>🔧 マイ☆スマッシュ管理（開発者専用）</summary>
+   <p id="smashAdminStatus" class="stage-system-message stage-system-message--neutral" role="status" aria-live="polite" hidden></p>
+   <p id="smashAdminState"></p><p id="smashAdminPools" class="smash-note"></p><p id="smashPreviewNote" class="smash-note" hidden>開発者向けプレビューです。チケット発行・設定変更は無効です。</p>
+   <button id="smashAdminRefresh" class="btn-outline" type="button">🔄 更新</button><button id="smashAdminResolve" type="button" class="btn-outline" hidden>管理操作の結果確認</button>
+   <div class="smash-admin-actions"><button id="smashAdminStart" type="button" class="btn-blue">チケットプログラム開始</button><button id="smashAdminResume" type="button" class="btn-blue">ガチャ再開</button><button id="smashAdminPause" type="button" class="btn-outline">一時停止</button><button id="smashAdminRetire" type="button" class="btn-danger">完全廃止</button></div>
+   <details><summary>公開範囲</summary><select id="smashAdminScope" class="dialog-select"><option value="developer">開発者のみ</option><option value="limited">限定公開</option><option value="all">全体公開</option></select><div id="smashAdminAllowlist"></div><button id="smashAdminScopeSave" type="button" class="btn-blue">公開範囲を保存</button></details>
+   <details><summary>会員別設定・チケット付与</summary><select id="smashAdminMember" class="dialog-select"></select><p id="smashAdminMemberInfo"></p><button id="smashAdminFormal" type="button" class="btn-outline">正式管理者指定</button><button id="smashAdminStop" type="button" class="btn-outline">個別停止</button><label for="smashAdminAmount">付与枚数</label><input id="smashAdminAmount" type="number" min="1" max="1000" step="1" class="dialog-input"><label for="smashAdminReason">理由</label><input id="smashAdminReason" type="text" maxlength="200" class="dialog-input"><button id="smashAdminGrant" type="button" class="btn-blue">チケット付与</button></details>
+   <details><summary>初期カード候補（N/R・LR）</summary><p class="smash-note">N/R名称・イラストは初期候補です。</p><div id="smashAdminCardPreview" class="smash-card-grid"></div></details>
+   <details><summary>LRカード設定</summary><p id="smashAdminLR"></p><label for="smashAdminLRName">新版の名前</label><input id="smashAdminLRName" type="text" maxlength="40" class="dialog-input"><label for="smashAdminLRArt">イラスト識別子</label><select id="smashAdminLRArt" class="dialog-select"><option value="LR-ART-INITIAL">部長カード・初期イラスト</option></select><button id="smashAdminLRSave" type="button" class="btn-blue">LR新版を登録</button></details>
+  </details>
+ </section>
+ <dialog id="smashAdminConfirm" data-popup-kind="confirm" aria-labelledby="smashAdminConfirmTitle"><h2 id="smashAdminConfirmTitle">管理操作の確認</h2><p id="smashAdminConfirmText"></p><div class="modal-actions"><button id="smashAdminCancel" type="button" class="btn-outline">キャンセル</button><button id="smashAdminOk" type="button" class="btn-blue">実行する</button></div></dialog>
+ <dialog id="smashGachaConfirm" data-popup-kind="confirm" aria-labelledby="smashGachaConfirmTitle"><h2 id="smashGachaConfirmTitle">確認</h2><p id="smashGachaConfirmText"></p><div class="modal-actions"><button id="smashGachaCancel" type="button" class="btn-outline">キャンセル</button><button id="smashGachaOk" type="button" class="btn-blue">実行する</button></div></dialog>
+</main>
+<script src="date-format.js"></script><script src="d1-live-transport.js"></script><script src="d1-my-smash-art.js" defer></script><script src="d1-my-smash-admin.js" defer></script><script src="d1-my-smash-gacha.js" defer></script></body></html>

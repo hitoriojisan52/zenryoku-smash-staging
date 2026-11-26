@@ -2,6 +2,7 @@
 const assert=require('node:assert/strict'),vm=require('node:vm');
 module.exports=async function(assets){
  const elem=()=>({hidden:false,disabled:false,value:'',textContent:'',children:[],handlers:{},parentElement:{hidden:false},addEventListener(n,f){this.handlers[n]=f;},append(...x){this.children.push(...x);},replaceChildren(...x){this.children=x;}});
+ assert.match(assets['my-smash.html'],/href="\/d1-app\/liff\/my-smash-gacha\.html"/);assert.doesNotMatch(assets['my-smash.html'],/id="smashGacha"|d1-my-smash-gacha\.js/);assert.doesNotMatch(assets['my-smash-gacha.html'],/id="smashContent"|src="d1-my-smash\.js"/);
  const nodes={};for(const m of assets['my-smash.html'].matchAll(/id="([^"]+)"/g))nodes[m[1]]=elem();const $=id=>nodes[id];
  $('smashYear').value='all';
  let calls=[],closed=0,denied=false,gate=null;
