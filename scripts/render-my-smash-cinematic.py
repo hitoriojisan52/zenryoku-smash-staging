@@ -51,7 +51,7 @@ def rgb(h):
 bpy.ops.wm.read_factory_settings(use_empty=True)
 sc=bpy.context.scene
 sc.render.engine='CYCLES'
-sc.cycles.device='CPU';sc.cycles.samples=args.samples;sc.cycles.use_denoising=True
+sc.cycles.device='CPU';sc.cycles.samples=args.samples;sc.cycles.use_denoising=False # distro build has no OpenImageDenoiser
 sc.cycles.max_bounces=5;sc.cycles.diffuse_bounces=2;sc.cycles.glossy_bounces=3
 sc.render.resolution_x=args.width;sc.render.resolution_y=int(args.width*1.5);sc.render.resolution_percentage=100;sc.render.fps=30
 sc.render.image_settings.file_format='PNG'

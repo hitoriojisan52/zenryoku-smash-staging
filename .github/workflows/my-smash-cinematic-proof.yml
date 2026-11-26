@@ -29,7 +29,7 @@ jobs:
           test "$(git hash-object /tmp/smash-cinematic/model.glb)" = 09030cadd8bdc8db42eb78aa9bd95017cef3a986
       - name: Render real skinned mesh proof
         run: |
-          blender -b -t 4 --python-use-system-env --python-exit-code 1 --python scripts/render-my-smash-cinematic.py -- --model /tmp/smash-cinematic/model.glb --out output-cinematic --width 480 --samples 16
+          blender -b -t 4 --python-use-system-env --python-exit-code 1 --python scripts/render-my-smash-cinematic.py -- --model /tmp/smash-cinematic/model.glb --out output-cinematic --width 480 --samples 48
           test -f output-cinematic/render-manifest.json
           test "$(find output-cinematic -name 'LR-*.png' | wc -l)" -eq 3
       - uses: actions/upload-artifact@v4
