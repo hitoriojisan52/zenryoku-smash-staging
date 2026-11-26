@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite'),{createHmac}=require('node:crypto');
 (async()=>{
- const m=await import('../d1-staging/app-native/rich-menu.mjs'),{provision,prepareV2,linkV2,prepareV3,linkV3,prepareV4,linkV4}=require('../scripts/app-native-rich-menu-deploy.cjs');
+ const m=await import('../d1-staging/app-native/rich-menu.mjs'),{provision,prepareV2,linkV2,prepareV3,linkV3,prepareV4,linkV4,prepareV5,linkV5}=require('../scripts/app-native-rich-menu-deploy.cjs');
  const {handleLineWebhook}=await import('../d1-staging/app-native/line-messaging.mjs');
  const sub='U'+'a'.repeat(32),other='U'+'b'.repeat(32),bot='U'+'c'.repeat(32),token='T'.repeat(60);
  const dbsql=new DatabaseSync(':memory:');
@@ -106,5 +106,11 @@ const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite')
  assert.equal(await m.syncMenu(token,db,sub,fake),'unchanged');
  assert.equal(records.length,9);assert.equal(defaultMenu,null);
  await assert.rejects(()=>prepareV4(c,proof,m.STAGE_LIFF,v3Rows,fake)); 
+ const tallId=m.STAGE_LIFF.split('-')[0]+'-TallTest123';
+ const v5=await prepareV5(c,proof,m.STAGE_LIFF,tallId,v3Rows,fake);assert.equal(records.length,12);
+ for(const [role,def] of Object.entries(m.tallDefinitions(tallId))){const v4def=m.directDefinitions()[role];assert.deepEqual(def.areas.map(a=>a.bounds),v4def.areas.map(a=>a.bounds));assert.deepEqual(def.areas.map(a=>a.action),v4def.areas.map(a=>a.action.uri==='https://liff.line.me/'+m.STAGE_LIFF+'?entry=participants'?{type:'uri',uri:'https://liff.line.me/'+tallId}:a.action));}
+ assert.deepEqual(await linkV5(proof,v5,()=>v3Rows,fake),{created:3,images:3,linked:2,unchanged:0,legacyRetained:true,defaultSet:false});
+ assert.equal(links.get(sub),v5.catalog.tall.admin);assert.equal(await m.syncMenu(token,db,sub,fake,null,false,tallId),'unchanged');assert.equal(defaultMenu,null);
+ await assert.rejects(()=>prepareV5(c,proof,m.STAGE_LIFF,tallId,v3Rows,fake));
  console.log('Native rich menu: three exact menus, no default, live role selection, signed follow, unknown assignment no retry PASS');
 })().catch(e=>{console.error(e);process.exitCode=1});

@@ -169,3 +169,7 @@
 
 ## 2026/11/26 #625実機成功後の画面調整
 - [ユーザー10/10 OK・追加指示](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7178625225)。全ビジター申請とLINE参加者一覧に限定し、日程プルダウン同一行右端に更新、左右余白縮小。本人認証・会員制限・API/DB・他画面は維持。Tallは個別LIFFと導線設定が必要。本人認証省略は個人情報保護と衝突するため未実施。候補実装/CI・配備未確認。
+
+## 2026/11/26 Tall参加者一覧（最新承認）
+- [承認](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7178707386)。#627 main 7132c79e、Worker45727947694/Pages45727946627成功。対象2画面の横幅・更新配置の実機差分のみ未確認。
+- Tall専用LIFFを同一専用LINE Loginチャネルに1件だけ作成、既存Full保持。新しい固定画面は空のshell、LINE SDK init後のみアクセス。既存セッションの短期provider証明と現在のSDK access token HMAC・browser/sessionを一致照合、LINEへ有効性照会、現在会員/期限/失効/原子読取fenceを確認。warmはアプリAPI1回、coldは既存challenge/exchangeへ一度だけfallback（401のみ）。個人情報の匿名公開/キャッシュ/トークン保存なし。V5はV4画像・定義を保持し参加者URIのみ変更、公開witness後に専用botの役割別個別割当。業務表/旧47 GAS_ONLY/本番不変。CI・実配備・LINE実機・実速度は確認後判定。
