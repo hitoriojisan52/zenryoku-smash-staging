@@ -1555,6 +1555,12 @@ const {DatabaseSync}=require('node:sqlite');
  assert.equal(history.find(x=>x.kind==='application').reason,'自動配信停止中');
  assert.deepEqual({...sql.prepare(witness).get()},{settings:1,bad:0});
  assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM app_notification_runs').get().n,0);
+ // Synthetic history only: a later continuation must display its own processing time.
+ const noticeEntry={kind:'follow',dates:['架空日程'],names:['架空会員'],count:1,estimated:1,status:'accepted',reason:'API受付成功'};
+ sql.prepare('INSERT INTO app_notification_runs(run_date,started_at,state,entries_json) VALUES(?,?,?,?)').run('2026-11-25',scheduled.toISOString(),'done',JSON.stringify([noticeEntry,{...noticeEntry,at:'2026-11-25T03:02:00.000Z'},{...noticeEntry,claimedAt:scheduled.getTime()+60000}]));
+ const perSlot=(await (await ncall('history',{month:'2026-11'})).json()).data.entries.filter(x=>x.kind==='follow');
+ assert.deepEqual(perSlot.map(x=>x.at),['2026-11-25T03:02:00.000Z','2026-11-25T03:01:00.000Z','2026-11-25T03:00:00.000Z']);
+ sql.exec('DELETE FROM app_notification_runs');
  console.log('Notification settings HTTP: admin and flag gates, default ON/OFF, idempotent mutation, version conflict, group approval and empty history PASS');
  }
  const auditMembers=await lc('developer/audit-members',th,{},devEnv);assert.equal(auditMembers.status,200);const audUsers=(await auditMembers.json()).data.members;assert.ok(audUsers.some(x=>x.memberId===dev));assert.ok(audUsers.every(x=>!Object.hasOwn(x,'lineUserId')));
