@@ -49,5 +49,13 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),path=require('n
  console.log('Developer LINE quota generated UI: authorized tile, actual limits, 80% warning, refresh/error, close while loading PASS');
  assert.match(assets['live.html'],/id="d1NoticeOpen"/);assert.match(assets['live.html'],/id="memberAccessMembers"[\s\S]*id="d1GroupNoticeSettings"/);assert.match(assets['live.html'],/id="d1NoticeHistory"/);
  assert.match(assets['live-access-v2.js'],/SMD1NotificationUI\?\.member/);assert.match(assets['live-access-v2.js'],/SMD1NotificationUI\?\.group/);
+ // Verify both independent client-side gates with the actual generated scripts.
+ const accessLocation={protocol:'https:',hostname:'zenryoku-smash-app-native-business-stage.example.workers.dev',pathname:'/d1-app/liff/access.html'};
+ const accessWindow={};vm.runInNewContext(assets['d1-live-transport.js'],{window:accessWindow,location:accessLocation});assert.equal(typeof accessWindow.SMD1Transport?.call,'function');
+ const pathGuard=assets['live.js'].split('\n').find(x=>x.startsWith('const D1_STANDARD_PATH='));assert.ok(pathGuard);const native=vm.runInNewContext(pathGuard+'\nD1_STANDARD_PATH',{location:accessLocation});assert.equal(native,true);assert.equal(vm.runInNewContext(pathGuard+'\nD1_STANDARD_PATH',{location:{pathname:'/live.html'}}),false);
+ const bootStart=assets['live.js'].indexOf('async function boot(){'),bootEnd=assets['live.js'].indexOf(' for(const id',bootStart);assert.ok(bootStart>=0&&bootEnd>bootStart);let nativeBoot=0;await vm.runInNewContext(assets['live.js'].slice(bootStart,bootEnd)+'\nthrow Error("legacy boot must not run");}\nboot()',{D1_STANDARD_PATH:native,bootD1Standard_:async()=>{nativeBoot++;}});assert.equal(nativeBoot,1);
+ const navigation=assets['live.js'].split('\n').find(x=>x.includes('.then(()=>{if(D1_STANDARD_PATH&&document.body.dataset.noticeAccess'));assert.ok(navigation);let opened=0;await vm.runInNewContext('Promise.resolve()'+navigation,{D1_STANDARD_PATH:native,document:{body:{dataset:{noticeAccess:'true'}}},window:{SMLiveAccess:{openFromNoticeLink:()=>{opened++;}}}});assert.equal(opened,1);
+ assert.ok(assets['live-access-v2.js'].includes("$('memberAccessTitle').textContent='🔐 権限・通知設定'"));
+ console.log('Direct authority entry: native transport, native boot and auto-open continuation PASS');
  console.log('Native attendance cards: chronological cards, local choices/drafts, undecided count, explicit save, lock, unknown/reload and LIFF close PASS');
 })().catch(e=>{console.error(e);process.exitCode=1;});
