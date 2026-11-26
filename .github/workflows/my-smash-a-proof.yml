@@ -1,0 +1,34 @@
+name: My Smash A isolated visual proof
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'd1-staging/app-native/d1-my-smash-court.js'
+      - 'previews/my-smash-a-preview.html'
+      - '.github/workflows/my-smash-a-proof.yml'
+permissions:
+  contents: read
+jobs:
+  a-proof:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'feat/my-smash-realtime-quality-a'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare exact isolated candidate and licensed development reference
+        run: |
+          mkdir -p output-a
+          cp previews/my-smash-a-preview.html output-a/
+          cp d1-staging/app-native/d1-my-smash-court.js output-a/
+          cp d1-staging/app-native/d1-my-smash-uniform-logo.js output-a/
+          cp tests/check-my-smash-court-ui.cjs tests/check-my-smash-webgl-browser.cjs output-a/
+          curl --fail --location --retry 2 --max-time 90 'https://raw.githubusercontent.com/gdquest-demos/godot-3d-mannequin/d48a4fdb49a3930f38cdbeb854cf5be3ae4b6b2a/godot/assets/3d/mannequiny/mannequiny-0.3.0.glb' -o output-a/mannequiny-0.3.0.glb
+          test "$(git hash-object output-a/mannequiny-0.3.0.glb)" = 09030cadd8bdc8db42eb78aa9bd95017cef3a986
+          printf '%s\n' 'Mannequiny by GDQuest, Luciano Munoz and contributors, CC BY 4.0' 'https://creativecommons.org/licenses/by/4.0/' 'https://github.com/gdquest-demos/godot-3d-mannequin/tree/d48a4fdb49a3930f38cdbeb854cf5be3ae4b6b2a' > output-a/LICENSE-MODEL.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: my-smash-a-isolated-inputs
+          path: output-a/
+          retention-days: 3
+      - name: Existing real Chromium test
+        run: node tests/check-my-smash-webgl-browser.cjs
