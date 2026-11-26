@@ -6,6 +6,7 @@ import {readLedger,changeLedger,lookupLedger,ledgerErrorDetails} from './ledger.
 import {uploadReceipt,readReceipt,lookupReceipt,listReceiptReview,inspectReceiptReview} from './receipt.mjs';
 import {createReceiptGasStore} from './receipt-gas-store.mjs';
 import {changeTournament,lookupTournament,readTournaments,tournamentErrorDetails} from './tournament-native.mjs';
+import {mySmashRead} from './my-smash-read.mjs';
 import {readCollection,setPayment,setCategory,setAdjustment,setExpense,readCash,saveCash,lookupCollection} from './collection.mjs';
 /**
  * App-native same-origin LINE login and schedule BFF. Candidate, NOT deployed.
@@ -321,6 +322,8 @@ const matchWrites=new Set(['match/create','match/change','match/delete','match/r
 const developerPaths=new Set(['developer/audit-members','developer/audit-history','schedule/archive-list','match/archive-list','match/restore-preview','match/restore','receipt/review-list','receipt/review-inspect'].map(x=>P+x));
 const receiptRoutes=new Map([[P+'receipt/upload',uploadReceipt],[P+'receipt/get',readReceipt],[P+'receipt/lookup',lookupReceipt],[P+'receipt/review-list',listReceiptReview],[P+'receipt/review-inspect',inspectReceiptReview]]);
 const ledgerRoutes=new Map([[P+'ledger',readLedger],[P+'ledger/change',changeLedger],[P+'ledger/lookup',lookupLedger]]);
+const mySmashEnabled=(env,c)=>env.APP_NATIVE_MY_SMASH_ENABLED==='true'&&c.membersEnabled===true&&c.participationEnabled===true&&c.matchEnabled===true&&c.developerEnabled===true;
+const mySmashRoutes=new Map([[P+'my-smash/activity',mySmashRead('activity')],[P+'my-smash/matches',mySmashRead('matches')]]);
 const tournamentEnabled=(env,c)=>env.APP_NATIVE_TOURNAMENT_ENABLED==='true'&&c.membersEnabled===true&&c.participationEnabled===true;
 const tournamentRoutes=new Map([[P+'tournament/list',readTournaments],[P+'tournament/change',changeTournament],[P+'tournament/lookup',lookupTournament]].map(([p,f])=>[p,async args=>({ok:true,data:await f(args)})]));
 const collectionRoutes=new Map([[P+'overview',readCollection],[P+'payment',setPayment],[P+'category',setCategory],[P+'adjustment',setAdjustment],[P+'expense',setExpense],[P+'cash/get',readCash],[P+'cash/save',saveCash],[P+'collection/lookup',lookupCollection]]);
@@ -521,7 +524,8 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchIm
   if(memberRoutes.has(path)&&!c.membersEnabled)deny(404,'not_found');
   if(participationRoutes.has(path)&&!c.participationEnabled)deny(404,'not_found');
   if([P+'developer/audit-members',P+'developer/audit-history'].includes(path)&&!c.developerEnabled)deny(404,'not_found');
-  if(tournamentRoutes.has(path)&&!tournamentEnabled(env,c))deny(404,'not_found');
+  if(mySmashRoutes.has(path)&&!mySmashEnabled(env,c))deny(404,'not_found');
+   if(tournamentRoutes.has(path)&&!tournamentEnabled(env,c))deny(404,'not_found');
   if(collectionRoutes.has(path)&&!c.collectionEnabled)deny(404,'not_found');
   if(ledgerRoutes.has(path)&&!c.ledgerEnabled)deny(404,'not_found');
   if(receiptRoutes.has(path)&&!c.receiptEnabled)deny(404,'not_found');
@@ -536,7 +540,7 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchIm
    return json(200,await readMatchGuest({db:c.db,body,now:clock()}));
   }
   if(matchRoutes.has(path)&&!c.matchEnabled)deny(404,'not_found');
-  const action=routes.get(path)||memberRoutes.get(path)||participationRoutes.get(path)||collectionRoutes.get(path)||ledgerRoutes.get(path)||matchRoutes.get(path)||receiptRoutes.get(path)||tournamentRoutes.get(path);
+  const action=routes.get(path)||memberRoutes.get(path)||participationRoutes.get(path)||collectionRoutes.get(path)||ledgerRoutes.get(path)||matchRoutes.get(path)||receiptRoutes.get(path)||tournamentRoutes.get(path)||mySmashRoutes.get(path);
   if(!action)deny(404,'not_found');
   if(env.APP_NATIVE_BUSINESS_ENABLED!=='true')deny(503,'unavailable');
   if(req.method!=='POST')deny(405,'method_not_allowed');
@@ -544,7 +548,7 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchIm
   const allowStatus=c.membersEnabled&&path===P+'member/status';
   const s=await session(req,c,clock,true,allowStatus);
   let developerOnly=c.developerEnabled&&developerPaths.has(path);
-  if(path===P+'participant/view'&&s.source!=='liff')deny(403,'forbidden');
+  if((path===P+'participant/view'||mySmashRoutes.has(path))&&s.source!=='liff')deny(403,'forbidden');
   if(developerOnly&&!await developerAuthorized(c.db,s.sub,s.memberBinding))deny(403,'forbidden');
   // Authenticate and check the current role before accepting a large receipt.
   if(receiptRoutes.has(path)){
@@ -576,7 +580,7 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchIm
   }
   // The existing native adapters recheck live D1 membership, and writes include
   // current admin + setup state in their transaction SQL. No client role/subject.
-  const value=await action({db:sessionBoundDb(c,s,clock,allowStatus,developerOnly),developerEnabled:c.developerEnabled,notificationEnabled:notificationEnabled(env),notificationGroupConfigured:/^C[0-9a-f]{32}$/i.test(env.APP_NATIVE_NOTIFICATION_GROUP_ID||''),notificationSendEnabled:notificationSendEnabled(env),verifiedLineSubject:s.sub,body,auditHmacKey:c.auditKey,now:clock(),origin:c.origin,membersEnabled:c.membersEnabled,participationEnabled:c.participationEnabled,ledgerEnabled:c.ledgerEnabled,store,onMemberCommitted:path===P+'member/apply'&&notificationEnabled(env)?notice=>{const task=sendMemberApplicationNotification(env,notice,{fetchImpl,clock});if(typeof waitUntil==='function'){waitUntil(task);return;}return task;}:undefined,onVisitorCommitted:[P+'visitor/request',P+'visitor/decide'].includes(path)?notice=>sendVisitorNotification(env,notice,{fetchImpl,deliver:notificationEnabled(env)?delivery=>sendCommittedBusinessNotice(env,{...notice,kind:notice.kind==='request'?'visitor':'decision'},delivery,{fetchImpl,clock}):undefined}):undefined});
+  const value=await action({session:s,db:sessionBoundDb(c,s,clock,allowStatus,developerOnly),developerEnabled:c.developerEnabled,notificationEnabled:notificationEnabled(env),notificationGroupConfigured:/^C[0-9a-f]{32}$/i.test(env.APP_NATIVE_NOTIFICATION_GROUP_ID||''),notificationSendEnabled:notificationSendEnabled(env),verifiedLineSubject:s.sub,body,auditHmacKey:c.auditKey,now:clock(),origin:c.origin,membersEnabled:c.membersEnabled,participationEnabled:c.participationEnabled,ledgerEnabled:c.ledgerEnabled,store,onMemberCommitted:path===P+'member/apply'&&notificationEnabled(env)?notice=>{const task=sendMemberApplicationNotification(env,notice,{fetchImpl,clock});if(typeof waitUntil==='function'){waitUntil(task);return;}return task;}:undefined,onVisitorCommitted:[P+'visitor/request',P+'visitor/decide'].includes(path)?notice=>sendVisitorNotification(env,notice,{fetchImpl,deliver:notificationEnabled(env)?delivery=>sendCommittedBusinessNotice(env,{...notice,kind:notice.kind==='request'?'visitor':'decision'},delivery,{fetchImpl,clock}):undefined}):undefined});
   // A daily Cron must not delay a newly added/edited in-window practice.
   // The add/edit receipt is already committed; auto publication is a separate
   // protected transaction. Never retry it on replay or claim it succeeded
