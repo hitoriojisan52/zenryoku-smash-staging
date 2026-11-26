@@ -1201,7 +1201,7 @@ async function main(){
      const res=await fetch(c.origin+'/d1-app/liff/d1-live-transport.js?v='+hash,{method:'GET',cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(10000)});
      if(res.status!==200||res.redirected)stop('NATIVE_TRANSPORT_WITNESS_FAILED');
      const delivered=await res.text();if(delivered!==source)stop('NATIVE_TRANSPORT_WITNESS_FAILED');
-     for(const p of ['/d1-app/live.html','/d1-app/liff/live.html','/d1-app/liff/match.html','/d1-app/liff/match-view.html','/d1-app/liff/attendance.html','/d1-app/liff/participants.html','/d1-app/liff/visitor.html','/d1-app/liff/visitor-admin.html','/d1-app/liff/schedule-master.html']){
+     for(const p of ['/d1-app/live.html','/d1-app/liff/live.html','/d1-app/liff/access.html','/d1-app/liff/match.html','/d1-app/liff/match-view.html','/d1-app/liff/attendance.html','/d1-app/liff/participants.html','/d1-app/liff/visitor.html','/d1-app/liff/visitor-admin.html','/d1-app/liff/schedule-master.html']){
       const window={};require('node:vm').runInNewContext(delivered,{window,location:new URL(c.origin+p)});
       if(typeof window.SMD1Transport?.call!=='function')stop('NATIVE_TRANSPORT_INIT_FAILED');
      }
@@ -1232,7 +1232,10 @@ async function main(){
       for(const route of ['settings','history']){const denied=await fetch(c.origin+'/d1-app/v1/notification/'+route,{method:'POST',cache:'no-store',redirect:'manual',headers:{origin:c.origin,'x-zs-request':'1','content-type':'application/json'},body:'{}',signal:AbortSignal.timeout(10000)});if(denied.status!==401)stop('NOTIFICATION_PUBLIC_WITNESS_FAILED');}
       console.log('ZS_APP_STAGE_NOTIFICATION_SETTINGS_READY: exact script and anonymous refusal; send flag absent and Cron unchanged');
      }
-     console.log('ZS_APP_STAGE_NATIVE_TRANSPORT_READY: exact deployed bytes initialize all nine native routes; no business API calls');
+     const [accessPage,accessEntry]=await Promise.all(['/d1-app/liff/access.html','/d1-app/liff/?entry=access'].map(p=>fetch(c.origin+p,{method:'GET',cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(10000)})));
+     if(accessPage.status!==303||accessPage.headers.get('location')!=='/d1-app/liff/?entry=access'||accessEntry.status!==200||!(await accessEntry.text()).includes('"access":"/d1-app/liff/access.html"'))stop('ACCESS_PUBLIC_WITNESS_FAILED');
+     console.log('ZS_APP_STAGE_ACCESS_READY: fixed native transport entry and anonymous redirect; authenticated device required');
+     console.log('ZS_APP_STAGE_NATIVE_TRANSPORT_READY: exact deployed bytes initialize all ten native routes; no business API calls');
     }
     if(dailyUpgrade){
      // Only after the compatible Worker passed all existing safety witnesses.
