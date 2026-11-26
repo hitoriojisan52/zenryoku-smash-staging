@@ -7,6 +7,7 @@
  const btn=(text,cls,fn)=>{const n=el('button',text,cls);n.type='button';n.addEventListener('click',fn);return n;};
  const call=(route,body)=>w.SMD1Transport.call('/api/tournament/'+route,body);
  const status=(kind,text)=>{const p=$('d1TournamentStatus');p.className='stage-system-message stage-system-message--'+kind;p.textContent=text; p.hidden=!text;};
+ const syncWeekday=()=>{const value=$('d1TournamentDate').value,formatted=value?w.SMDate.date(value):'',weekday=/\(([^)]+)\)$/.exec(formatted);$('d1TournamentWeekday').textContent=weekday?'（'+weekday[1]+'）':'';};
  const today=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Tokyo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
  const pending=()=>{const raw=localStorage.getItem(key);if(!raw)return null;const p=JSON.parse(raw);if(!p||typeof p.memberId!=='string'||!/^[-_a-zA-Z0-9]{12,100}$/.test(p.operationId)||!/^TE-[-_a-zA-Z0-9]{8,80}$/.test(p.eventId)||!Number.isSafeInteger(p.version)||typeof p.deleted!=='boolean')throw Error('journal');return p;};
  const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
@@ -52,7 +53,7 @@
   if(!allowed||busy||!data)return;
   try{if(pending())return;}catch{return;}
   clearMessage();editing=e;command=null;list.hidden=false;section.hidden=false;section.open=true;form.hidden=false;summary.textContent=e?'大会実績の修正':'新しい大会実績を登録';
-  $('d1TournamentDate').value=e?.date||today();$('d1TournamentDate').max=today();
+  $('d1TournamentDate').value=e?.date||today();$('d1TournamentDate').max=today();syncWeekday();
   $('d1TournamentName').value=e?.name||'';$('d1TournamentMemo').value=e?.memo||'';$('d1TournamentSave').textContent=e?'修正':'登録';
   const selected=new Set(e?.members.map(m=>m.memberId)||[]),all=new Map(data.available.map(m=>[m.memberId,m]));
   for(const m of e?.members||[])if(!all.has(m.memberId))all.set(m.memberId,m);
@@ -97,6 +98,7 @@
  const switchMode=next=>{if(!busy&&data){clearMessage();mode=next;resetForm();render();}};
  $('d1TournamentEvents').addEventListener('click',()=>switchMode('event'));$('d1TournamentMembers').addEventListener('click',()=>switchMode('member'));
  summary.addEventListener('click',e=>{e.preventDefault();if(busy||!data||mode!=='event'||!allowed)return;if(section.open)cancel();else edit();});
+ $('d1TournamentDate').addEventListener('input',syncWeekday);$('d1TournamentDate').addEventListener('change',syncWeekday);
  form.addEventListener('input',()=>{if(!busy)clearMessage();});
  open.addEventListener('click',()=>{if(!allowed||dialog.open)return;mode='event';data=null;years('all');dialog.showModal();void load();});
  $('d1TournamentClose').addEventListener('click',()=>{if(!busy||form.hidden&&!confirmBox.open)dialog.close();});
