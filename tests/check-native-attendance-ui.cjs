@@ -47,5 +47,7 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),path=require('n
  qfail=true;q('Refresh').handlers.click();await flush();assert.equal(q('Data').hidden,true);assert.equal(q('Refresh').disabled,false);assert.match(q('Status').className,/error/);
  qfail=false;let finishQuota;qgate=new Promise(r=>finishQuota=r);q('Refresh').handlers.click();assert.equal(q('Refresh').disabled,true);q('Close').handlers.click();finishQuota();await flush();assert.equal(q('Data').hidden,true);assert.equal(q('Refresh').disabled,false);
  console.log('Developer LINE quota generated UI: authorized tile, actual limits, 80% warning, refresh/error, close while loading PASS');
+ assert.match(assets['live.html'],/id="d1NoticeOpen"/);assert.match(assets['live.html'],/id="memberAccessMembers"[\s\S]*id="d1GroupNoticeSettings"/);assert.match(assets['live.html'],/id="d1NoticeHistory"/);
+ assert.match(assets['live-access-v2.js'],/SMD1NotificationUI\?\.member/);assert.match(assets['live-access-v2.js'],/SMD1NotificationUI\?\.group/);
  console.log('Native attendance cards: chronological cards, local choices/drafts, undecided count, explicit save, lock, unknown/reload and LIFF close PASS');
 })().catch(e=>{console.error(e);process.exitCode=1;});

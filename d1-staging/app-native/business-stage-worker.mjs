@@ -4,6 +4,7 @@ import {setupEnabled} from './setup-session.mjs';
 import {runAppNativeScheduleAuto} from './schedule-auto.mjs';
 import {runAttendanceAutoAbsent} from './attendance-auto-absent.mjs';
 import {handleLineWebhook,messagingReady,LINE_WEBHOOK_PATH} from './line-messaging.mjs';
+import {notificationEnabled,runNotifications} from './notifications.mjs';
 const NAME='zenryoku-smash-app-native-business-stage';
 const MARK='ZS_APP_NATIVE_BUSINESS_STAGE_20261124';
 const P='/d1-app/v1/';
@@ -65,7 +66,7 @@ export async function handleBusinessStage(req,env,options={}){
   }
   const auth=['/d1-app/',P+'auth/start',P+'auth/callback',P+'auth/session',P+'auth/logout'];
   const schedule=['/d1-app/schedule/',UI,P+'schedule/list',P+'schedule/inquiry',P+'member/manage/list',P+'schedule/add',P+'schedule/confirm',P+'schedule/lookup-add',P+'schedule/lookup-confirm',P+'schedule/edit',P+'schedule/lookup-edit',...(env.ZS_APP_STAGE_DELETE_ENABLED==='true'?[P+'schedule/delete-preview',P+'schedule/delete',P+'schedule/lookup-delete',P+'schedule/archive-list']:[])];
-  const participationRoutes=['attendance/mine','attendance/submit','attendance/lookup','developer/audit-members','developer/audit-history','developer/line-quota','participant/list','participant/view','participant/view-fast','participant/change','participant/lookup','visitor/practices','visitor/mine','visitor/admin-list','visitor/request','visitor/decide','visitor/modify','visitor/lookup'].map(x=>P+x);
+  const participationRoutes=['attendance/mine','attendance/submit','attendance/lookup','developer/audit-members','developer/audit-history','developer/line-quota',...(notificationEnabled(env)?['notification/settings','notification/history']:[]),'participant/list','participant/view','participant/view-fast','participant/change','participant/lookup','visitor/practices','visitor/mine','visitor/admin-list','visitor/request','visitor/decide','visitor/modify','visitor/lookup'].map(x=>P+x);
   const liffRoutes=['/d1-app/liff/','/d1-app/liff/live.html',P+'auth/liff/challenge',P+'auth/liff/exchange',...(env.ZS_APP_STAGE_MEMBER_ENABLED==='true'?['/d1-app/liff/registration.html','/d1-app/liff/match.html','/d1-app/liff/match-view.html','/d1-app/liff/attendance.html','/d1-app/liff/participants.html','/d1-app/liff/participants-tall.html','/d1-app/liff/visitor.html','/d1-app/liff/visitor-admin.html','/d1-app/liff/schedule-master.html',P+'member/status',P+'member/apply',...(devEnabled?[P+'developer/enroll',...(env.APP_NATIVE_DEVELOPER_PIN_ENABLED==='true'?(masterEnabled?[P+'developer/passphrase-status',P+'developer/passphrase-change']:[P+'developer/pin-change']):[])]:[]),...['lookup','decide','edit','role','withdraw'].map(a=>P+'member/manage/'+a),...participationRoutes,...['overview','payment','category','adjustment','expense','cash/get','cash/save','collection/lookup','ledger','ledger/change','ledger/lookup','match/practices','match/get','match/create','match/change','match/delete','match/operation','match/archive-list','match/restore-preview','match/restore'].map(x=>P+x)]:[])];
   const receiptEnabled=liffOnly&&env.ZS_APP_STAGE_MEMBER_ENABLED==='true'&&env.ZS_APP_STAGE_RECEIPT_ENABLED==='true';
   const receiptRoutes=[P+'receipt/upload',P+'receipt/get',P+'receipt/lookup',P+'receipt/review-list',P+'receipt/review-inspect'];
@@ -78,11 +79,12 @@ export async function handleBusinessStage(req,env,options={}){
 // An exact separately approved scheduled event is the only automatic writer.
 export const BUSINESS_STAGE_CRON='0 15 * * *';
 export const BUSINESS_STAGE_LEGACY_CRON='*/15 * * * *';
-export async function handleBusinessStageScheduled(controller,env,{clock=()=>new Date()}={}){
+export const BUSINESS_STAGE_NOTIFICATION_CRON='0 3 * * *';
+export async function handleBusinessStageScheduled(controller,env,{clock=()=>new Date(),fetchImpl=fetch}={}){
  if(env?.ZS_APP_STAGE_CRON_ENABLED!=='true')return {ok:true,skipped:true};
  const noGo=()=>{throw Error('ZS_APP_STAGE_CRON_NO_GO');};
  let u;try{u=new URL(env.APP_NATIVE_BFF_ORIGIN);}catch{noGo();}
- if(![BUSINESS_STAGE_CRON,BUSINESS_STAGE_LEGACY_CRON].includes(controller?.cron)||u.protocol!=='https:'||u.origin!==env.APP_NATIVE_BFF_ORIGIN||
+ if(![BUSINESS_STAGE_CRON,BUSINESS_STAGE_LEGACY_CRON,...(notificationEnabled(env)?[BUSINESS_STAGE_NOTIFICATION_CRON]:[])].includes(controller?.cron)||u.protocol!=='https:'||u.origin!==env.APP_NATIVE_BFF_ORIGIN||
     !u.hostname.startsWith(NAME+'.')||!u.hostname.endsWith('.workers.dev')||
     env.APP_NATIVE_BFF_ENABLED!=='true'||env.APP_NATIVE_BUSINESS_ENABLED!=='false'||
     env.ZS_APP_STAGE_AUTH_ONLY!=='true'||env.ZS_APP_STAGE_SETUP_ONLY!=='true'||
@@ -92,6 +94,7 @@ export async function handleBusinessStageScheduled(controller,env,{clock=()=>new
  if(marker?.marker!==MARK)noGo();
  const ready=await db.prepare("SELECT generation FROM app_setup_state WHERE singleton_key='app' AND state='ready' AND generation=2").first();
  if(ready?.generation!==2)noGo();
+ if(controller.cron===BUSINESS_STAGE_NOTIFICATION_CRON){if(env.ZS_APP_STAGE_MEMBER_ENABLED!=='true'||!messagingReady(env))noGo();return runNotifications(controller,env,{clock,fetchImpl});}
  // Use actual JST execution day; a delayed event must not publish past dates.
  const now=clock(),auditHmacKey=env.APP_NATIVE_AUDIT_HMAC_KEY;
  // Old-format events may already be queued during the configuration update.
