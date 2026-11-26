@@ -6,6 +6,7 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),path=require('n
  await require('./check-my-smash-device-ui.cjs')(assets);
  await require('./check-my-smash-gacha-ui.cjs')(assets);
  await require('./check-my-smash-admin-ui.cjs')(assets);
+ await require('./check-my-smash-art.cjs')(assets);
  assert.doesNotMatch(assets['attendance.html'],/live\.html|src="live\.js|manageDialog|attendancePractice/);
  assert.match(assets['attendance.html'],/id="attendanceAttend"[\s\S]*id="attendanceMaybe"[\s\S]*id="attendanceAbsent"/);
  function element(){return {hidden:false,disabled:false,value:'',textContent:'',children:[],handlers:{},attributes:{},addEventListener(n,fn){this.handlers[n]=fn;},setAttribute(k,v){this.attributes[k]=v;},replaceChildren(...c){this.children=c;},append(...c){this.children.push(...c);},setCustomValidity(v){this.validation=v;},reportValidity(){return !this.validation;}};}

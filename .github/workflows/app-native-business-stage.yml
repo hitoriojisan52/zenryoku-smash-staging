@@ -203,6 +203,8 @@ jobs:
       ZS_APP_STAGE_RICH_MENU_V4: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-rich-menu-v4-20261126:') && '20261126-v4-approved' || '' }}
       ZS_APP_STAGE_RICH_MENU_V3: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-rich-menu-v3-20261125:') && '20261125-v3-approved' || '' }}
       ZS_APP_STAGE_LONG_SESSION_ACTIVATION: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-long-session-20261125:') && '20261125-long-session-approved' || '' }}
+      # Developer-only static preview; no program/real data mutations.
+      ZS_APP_STAGE_SMASH_STORE_PREVIEW: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-smash-preview-20261126:') && '20261126-smash-preview-approved' || '' }}
       # Developer-only read slice; no ticket program activation or store schema.
       ZS_APP_STAGE_SMASH_READ_ACTIVATION: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-smash-read-20261126:') && '20261126-smash-read-approved' || '' }}
       # Only the approved additive tournament schema; no ticket program activation.

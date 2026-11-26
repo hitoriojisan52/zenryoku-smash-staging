@@ -12,7 +12,7 @@ module.exports=async function(assets){
  if(p==='cancel')return {found:true,kind:body.kind,result:{operationId:body.operationId,cancelled:true}};
  throw Error(p);}}};
  const localStorage={getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)};
- const run=flag=>vm.runInNewContext(assets['d1-my-smash-gacha.js'],{window,document:{body:{dataset:{smashStore:flag,smashWrite:'true'}},getElementById:id=>nodes[id],createElement:elem},localStorage,crypto:{randomUUID}});
+ const run=(flag,write='true')=>vm.runInNewContext(assets['d1-my-smash-gacha.js'],{window,document:{body:{dataset:{smashStore:flag,smashWrite:write}},getElementById:id=>nodes[id],createElement:elem},localStorage,crypto:{randomUUID}});
  const fire=async(id,event='click')=>{for(const f of $(id).handlers[event]||[])await f();};const flush=()=>new Promise(r=>setImmediate(r));
  run('false');assert.equal(calls.length,0);run('true');await flush();assert.equal($('smashDraw').disabled,true);assert.equal($('smashCardName').value,'架空');
  $('smashConsent').checked=true;await fire('smashConsent','change');assert.equal($('smashOwnerOn').checked,true);assert.equal($('smashProfileSave').disabled,false);
