@@ -1,8 +1,8 @@
 # 現在の開発作業（既存標準アプリのD1移行）
-更新：2026/11/26。基準 main a1f0c407（#654演出統合、#653実配備成功）。
+更新：2026/11/26。基準 main 37cd9721（#655統合済、Worker確認待ち）。
 
 ## 最優先：現在の再開点（過去節の未配備記述より優先）
-- #653/#654 [実機8/8合格](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7191831785)、再試験不要。#655 候補：練習/ビジター差分・通算5回bonus、負残高、抽選guardに加え、実ledger confirm・schedule deleteの監査後同一batchに対象日程限定の全会員差分・bonusを結合。承認済みmutation flagのときのみ（現環境OFF）、解除は維持、退会/廃止後は新規加算禁止・既存過付与の減算のみ。架空実API rollback/replayテスト追加。実稼働前にCI・D1結合・配備witness更新。
+- #653/#654 [実機8/8合格・3DCG風変更](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7191954450)、#655 main37cd9721統合、Pages45819114405成功、Worker45819115968確認待ち。新候補：外部依存なしCanvas2Dへの3D座標投影・関節マネキン/コート/相手ロブ/打つ直前タップ/5種別軌道と跳躍、専用skip、無音、抽選結果不変。CI/配備後実機。実稼働前に安全ゲート・D1結合、旧47 GAS_ONLY、実データ・本番変更なし。
 - #651 main ddfd0337 CI5/5、空画像/NEW2表＋読取flag通常配備中。過去会話検索により称号30名称/条件（v4/v5前後）復元。実績訂正後の永久保持は未指定のため現在実績から都度表示の候補、交流ペア人数・ガチャ累積抽選/LR、N/R36のみ。タイトルAPI/通算の独立lazy画面・既存対戦page再利用、集計途中は未確定表示。ガチャ確定結果のレア度演出/スキップ/LRロゴ/音初期OFF/動き軽減と、開発者限定・無送信の演出確認を追加。CI待ち。
 - #648実機6/6 [合格](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7190984253)、#649/#650 main e69ac9ae、Pages45811452039・Worker45811453442 success。次：承認済独立検証の空画像/NEW schema2表と読取flagを厳密追加、変更flagなし・program inactive、既存業務snapshot不変確認。実画像・実チケット・本番未操作。称号30完全表未確認、演出/開発者カード修正/実稼働残。
 - #647 main 1cee1d46 CI5/5、Pages45808067829・Worker45808069125 success。[画像実機5/5・お気に入り撤回](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7190589975)。#648 はNEWのみへ縮小（お気に入りDB/API/UIを未配備候補から除去）、所有者限定・版付き・再取得で再点灯なし、チケット/所持数非変更。別flag/schema未有効。開発者限定所持状況（会員別・カード別・チケット履歴、絞込・50件ずつ、理由付き手動付与、退会匿名化）読み取りUI/API候補追加。既存store schemaで通常配備可。次：CI・配備、対象実機、称号、画像/NEWの実保存・実稼働ゲート。
