@@ -4,7 +4,7 @@ import {setupEnabled} from './setup-session.mjs';
 import {runAppNativeScheduleAuto} from './schedule-auto.mjs';
 import {runAttendanceAutoAbsent} from './attendance-auto-absent.mjs';
 import {handleLineWebhook,messagingReady,LINE_WEBHOOK_PATH} from './line-messaging.mjs';
-import {notificationEnabled,runNotifications} from './notifications.mjs';
+import {notificationEnabled,runNotifications,NOTIFICATION_CRON} from './notifications.mjs';
 const NAME='zenryoku-smash-app-native-business-stage';
 const MARK='ZS_APP_NATIVE_BUSINESS_STAGE_20261124';
 const P='/d1-app/v1/';
@@ -79,7 +79,7 @@ export async function handleBusinessStage(req,env,options={}){
 // An exact separately approved scheduled event is the only automatic writer.
 export const BUSINESS_STAGE_CRON='0 15 * * *';
 export const BUSINESS_STAGE_LEGACY_CRON='*/15 * * * *';
-export const BUSINESS_STAGE_NOTIFICATION_CRON='0 3 * * *';
+export const BUSINESS_STAGE_NOTIFICATION_CRON=NOTIFICATION_CRON;
 export async function handleBusinessStageScheduled(controller,env,{clock=()=>new Date(),fetchImpl=fetch}={}){
  if(env?.ZS_APP_STAGE_CRON_ENABLED!=='true')return {ok:true,skipped:true};
  const noGo=()=>{throw Error('ZS_APP_STAGE_CRON_NO_GO');};

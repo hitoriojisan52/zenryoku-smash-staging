@@ -30,7 +30,7 @@
   control.append(toggle('受付開始通知（全体メンション）',n.groupEnabled,snapshot.readOnly||!n.groupConfigured&&!n.groupEnabled,next=>mutate('/api/notification/settings',{kind:'group',memberId:null,enabled:next,expectedVersion:n.groupVersion,operationId:crypto.randomUUID()},'グループ通知設定',s=>s.notification?.groupEnabled===next)));
   state.textContent='毎月25日 12:00　'+(n.groupConfigured?'配信先登録済み':'配信先未登録')+(n.sendEnabled?'':'　自動配信停止中');
  }
- const kinds={group:'受付開始通知',follow:'個別フォロー通知',application:'利用申請通知',visitor:'ビジター申請通知',decision:'ビジター審査結果通知',run:'自動通知処理'},states={accepted:'✅ API受付成功',failed:'❌ API受付失敗',unknown:'⚠️ 結果不明',skipped:'見送り'};
+ const kinds={group:'受付開始通知',follow:'個別フォロー通知',application:'利用申請通知',visitor:'ビジター申請通知',decision:'ビジター審査結果通知',run:'自動通知処理'},states={accepted:'✅ API受付成功',failed:'❌ API受付失敗',unknown:'⚠️ 結果不明',skipped:'見送り',queued:'配信待機中'};
  function render(){
   const list=$('d1NoticeRecords'),summary=$('d1NoticeSummary');list.replaceChildren();summary.replaceChildren();
   for(const [label,n] of [['受付開始',entries.filter(x=>x.kind==='group'&&x.status==='accepted').length+'件'],['個別通知',entries.filter(x=>x.kind==='follow'&&x.status==='accepted').reduce((a,x)=>a+x.count,0)+'通'],['消費目安',entries.reduce((a,x)=>a+x.estimated,0)+'通']]){const b=el('div',label);b.append(el('strong',n));summary.append(b);}
