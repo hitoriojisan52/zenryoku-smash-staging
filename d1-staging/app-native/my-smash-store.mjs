@@ -17,10 +17,14 @@ const balance="(SELECT COALESCE(SUM(delta),0) FROM app_smash_ticket_journal WHER
 const epoch="EXISTS(SELECT 1 FROM app_smash_program_epoch WHERE singleton_key='smash' AND activated_at IS NOT NULL AND activated_at<=?)";
 const formal="(m.is_admin=1 AND NOT EXISTS(SELECT 1 FROM app_developer_accounts d WHERE d.member_id=m.member_id) OR EXISTS(SELECT 1 FROM app_smash_formal_developer_admin f JOIN app_developer_accounts d ON d.member_id=f.member_id WHERE f.member_id=m.member_id))";
 const eligible="EXISTS(SELECT 1 FROM app_smash_profiles p JOIN members m ON m.member_id=p.member_id WHERE p.member_id=? AND m.active=1 AND p.consent='accepted' AND p.owner_enabled=1 AND p.developer_stopped=0)";
-const poolQuery="SELECT c.card_id,c.rarity FROM app_smash_cards c WHERE c.enabled=1 AND (c.rarity IN ('N','R','LR') OR EXISTS(SELECT 1 FROM app_smash_profiles p JOIN members m ON m.member_id=p.member_id WHERE p.member_id=c.owner_member_id AND m.active=1 AND p.consent='accepted' AND p.owner_enabled=1 AND p.developer_stopped=0 AND (c.rarity='SR' OR "+formal+"))) ORDER BY c.card_id LIMIT 1001";
+export const mySmashPoolQuery="SELECT c.card_id,c.rarity FROM app_smash_cards c WHERE c.enabled=1 AND (c.rarity IN ('N','R','LR') AND EXISTS(SELECT 1 FROM app_smash_card_content f WHERE f.card_id=c.card_id) OR EXISTS(SELECT 1 FROM app_smash_profiles p JOIN members m ON m.member_id=p.member_id WHERE p.member_id=c.owner_member_id AND m.active=1 AND p.consent='accepted' AND p.owner_enabled=1 AND p.developer_stopped=0 AND (c.rarity='SR' OR "+formal+"))) ORDER BY c.card_id LIMIT 1001";
+const poolQuery=mySmashPoolQuery;
 const poolJSON="(SELECT json_group_array(json_array(card_id,rarity)) FROM ("+poolQuery+"))";
-const adminCount="(SELECT COUNT(*) FROM members WHERE active=1 AND is_admin=1)";
-const formalCount="(SELECT COUNT(*) FROM members m WHERE active=1 AND "+formal+")";
+export const mySmashAdminCount="(SELECT COUNT(*) FROM members WHERE active=1 AND is_admin=1)";
+export const mySmashFormalCount="(SELECT COUNT(*) FROM members m WHERE active=1 AND "+formal+")";
+const adminCount=mySmashAdminCount,formalCount=mySmashFormalCount;
+export const mySmashPoolReady=adminCount+">0 AND "+formalCount+">0 AND (SELECT COUNT(*) FROM ("+poolQuery+") WHERE rarity='N')=24 AND (SELECT COUNT(*) FROM ("+poolQuery+") WHERE rarity='R')=12 AND (SELECT COUNT(*) FROM ("+poolQuery+") WHERE rarity='SR')>0 AND (SELECT COUNT(*) FROM ("+poolQuery+") WHERE rarity='UR')>0 AND (SELECT COUNT(*) FROM ("+poolQuery+") WHERE rarity='LR')=1 AND (SELECT COUNT(*) FROM ("+poolQuery+"))<=1000";
+export function pauseMySmashIfPoolInvalid(db){return q(db,"UPDATE app_smash_draw_control SET state='paused',version=version+1,reason=CASE WHEN "+adminCount+"=0 OR "+formalCount+"=0 THEN 'no_admin' ELSE 'pool_empty' END WHERE singleton_key='smash' AND state='running' AND NOT ("+mySmashPoolReady+")");}
 const profileSql="SELECT consent,owner_enabled,developer_stopped,display_name,sample_id,version FROM app_smash_profiles WHERE member_id=?";
 const receipt=(db,id,op)=>q(db,'SELECT kind,request_hash,response_json FROM app_smash_operations WHERE member_id=? AND operation_id=?',id,op);
 async function batch(db,ss){
@@ -93,6 +97,7 @@ export async function saveMySmashProfile(args){
  // Do not reactivate a disabled card on a profile edit.
  if(b.consent==='accepted')for(const rarity of ['SR','UR'])ss.push(q(db,"INSERT INTO app_smash_cards(card_id,rarity,owner_member_id,enabled) VALUES(?,?,?,1) ON CONFLICT(owner_member_id,rarity) WHERE owner_member_id IS NOT NULL DO NOTHING",rarity+'-'+stable,rarity,id));
  if(award)ss.push(journal(c,'first_card',id,5),changed(db));
+ ss.push(pauseMySmashIfPoolInvalid(db));
  return commit(c,ss,{operationId:c.op,version:b.expectedVersion+1,eligible:ok,awarded:award});
 }
 function poolsFrom(rows){const pools=Object.fromEntries(RARITIES.map(r=>[r,[]]));for(const row of rows){if(!Object.hasOwn(pools,row.rarity))fail('invalid_state');pools[row.rarity].push({cardId:row.card_id,rarity:row.rarity});}return pools;}
