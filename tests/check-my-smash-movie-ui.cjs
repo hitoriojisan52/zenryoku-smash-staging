@@ -28,6 +28,8 @@ module.exports=async function(assets){
   nodes.smashSkip.handlers.click();assert.equal(nodes['smashMovie'+r].hidden,true);assert.equal(callbacks.size,0);
  }
  assert.equal(stored,'B'); // old preference is neither read nor written
+ // Developer selection is confined to the demo; normal committed results still use A.
+ const playedBefore=played.length;reveal.show({rarity:'UR',name:'確定結果2',artKey:'S02'});nodes.smashRevealTap.handlers.click();assert.equal(played.length,playedBefore);nodes.smashSkip.handlers.click();assert.equal(nodes.smashRevealText.textContent,'確定結果2');nodes.smashSkip.handlers.click();
  nodes.smashRevealDemoMode.value='A';nodes.smashRevealDemoRarity.value='LR';nodes.smashRevealDemoPlay.handlers.click();nodes.smashRevealTap.handlers.click();assert.equal(played.length,10);nodes.smashSkip.handlers.click();nodes.smashSkip.handlers.click();
  // One missing clip suppresses B even for another rarity.
  nodes.smashRevealDemoMode.value='B';nodes.smashMovieN.readyState=0;nodes.smashRevealDemoRarity.value='UR';nodes.smashRevealDemoPlay.handlers.click();nodes.smashRevealTap.handlers.click();assert.equal(played.length,10);assert.equal(nodes.smashRevealIntro.hidden,false);nodes.smashSkip.handlers.click();nodes.smashSkip.handlers.click();

@@ -128,4 +128,11 @@ dialog.smash-reveal .smash-note{color:#c5d5e9;margin:8px 0}dialog.smash-reveal #
 }
 
 /* Approved A v18 waiting cue: visible only during the explicit tap gate. */
-.smash-reveal-battlecry{font-size:clamp(25px,8vw,42px);font-weight:900;font-style:italic;line-height:1.15;color:#fff;text-shadow:0 2px 4px #000,0 0 13px #8edaff,0 0 25px #268cff;letter-spacing:.04em;pointer-events:none}
+.smash-reveal-battlecry{font-size:clamp(38px,10vw,62px);font-weight:900;line-height:1.15;color:#fff8d3;text-shadow:0 0 14px #ff9,0 0 28px #ffb43b,0 2px 0 #5b2b00;letter-spacing:.035em;pointer-events:none}
+.smash-reveal-stage:has(.smash-reveal-3d:not([hidden])) .smash-reveal-tap{background:transparent;padding:0;justify-content:center}
+.smash-reveal-stage:has(.smash-reveal-3d:not([hidden])) .smash-reveal-battlecry{position:absolute;left:0;right:0;top:50%;transform:translateY(calc(-100% - 44px));text-align:center;z-index:2}
+.smash-reveal-stage:has(.smash-reveal-3d:not([hidden])) .smash-reveal-tap strong{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-size:22px;line-height:1.2;letter-spacing:normal;background:#123b5c;border:1px solid #8bdfff;border-radius:6px;padding:16px 30px;box-shadow:0 0 26px #4ab6ef55}
+.smash-reveal-stage:has(.smash-reveal-3d:not([hidden])) .smash-reveal-hint{position:absolute;left:0;right:0;top:calc(50% + 38px);text-shadow:0 2px 4px #000}
+.smash-omen-1 .smash-reveal-stage:has(.smash-reveal-3d:not([hidden])) .smash-reveal-tap strong{box-shadow:0 0 24px #ac75e455}
+.smash-omen-2 .smash-reveal-stage:has(.smash-reveal-3d:not([hidden])) .smash-reveal-tap strong{box-shadow:0 0 27px #ffd46277}
+.smash-omen-3 .smash-reveal-stage:has(.smash-reveal-3d:not([hidden])) .smash-reveal-tap strong{box-shadow:0 0 25px #f9d5ff99}
