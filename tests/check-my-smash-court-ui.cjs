@@ -5,6 +5,21 @@ module.exports=async function(assets){
  vm.runInNewContext(assets['d1-my-smash-court.js'],{window:w});const api=w.SMD1MySmashCourt;
  const names=['ドロップ','カットドロップ','スマッシュ','ジャンプスマッシュ','スーパージャンプスマッシュ'];const rarities=['N','R','SR','UR','LR'];
  assert.deepEqual(rarities.map(r=>api.shots[r].name),names);
+ // Keep the effect clock independent of the frozen physical pose.
+ for(const r of ['UR','LR']){
+  const s=api.shots[r],total=api.cinematicDuration(r),start=total*(r==='LR'?.29:.36),n=r==='LR'?3:1;
+  for(let v=0;v<n;v++)for(let ms=1;ms<800;ms+=17){
+   const frame=api.cinematicFrame(r,start+v*800+ms,total),scene=api.sample(r,'shot',frame.time);
+   assert.equal(frame.time,s.wind);assert.equal(frame.view,v);assert.equal(api.bodyAura(r,'shot',frame.time,scene),1,'player aura during every freeze view');
+  }
+  assert.equal(api.bodyAura(r,'shot',s.wind-1,api.sample(r,'shot',s.wind-1)),1);
+  assert.ok(api.bodyAura(r,'shot',s.wind+100,api.sample(r,'shot',s.wind+100))>.5);
+  assert.equal(api.bodyAura(r,'shot',s.wind+240,api.sample(r,'shot',s.wind+240)),0);
+  if(r==='LR'){
+   const scene=api.sample(r,'shot',s.wind),v1=api.camera(r,'shot',s.wind,scene,1),v2=api.camera(r,'shot',s.wind,scene,2);
+   assert.ok(v1.eye[2]<scene.player.root[2]-4&&v2.eye[0]>scene.player.root[0]+3,'front then side');
+  }
+ }
  const before=api.sample('N','waiting',0);for(const r of rarities){const s=api.shots[r],hit=api.sample(r,'shot',s.wind),end=api.sample(r,'shot',api.duration(r));assert.equal(hit.hit,true);assert.deepEqual(hit.shuttle,hit.target);assert.deepEqual(hit.player.racket,hit.target);assert.equal(end.landed,true);assert.equal(end.shot,s.name);const netTime=s.wind+s.flight*hit.target[2]/(hit.target[2]-s.land[2]);assert.ok(api.sample(r,'shot',netTime).shuttle[1]>1.55,'shot must clear net: '+r);assert.deepEqual(api.sample(r,'waiting',0).shuttle,before.shuttle);for(const ms of [0,s.wind/2,s.wind,s.wind+70,api.duration(r)]){const p=api.sample(r,'shot',ms);assert.ok(p.shuttle.every(Number.isFinite));assert.ok(Object.values(p.player.joints).every(v=>v.every(Number.isFinite)));}}
  for(const r of rarities){const total=api.cinematicDuration(r);let prev=-1;for(let i=0;i<=100;i++){const at=api.logicalTime(r,total*i/100,total);assert.ok(at>=prev-1e-7);prev=at;const scene=api.sample(r,'shot',at),cam=api.camera(r,'shot',at,scene);assert.ok([...cam.eye,...cam.focus,cam.zoom].every(Number.isFinite));}assert.ok(Math.abs(prev-api.duration(r))<1e-6);}
  assert.ok(api.cinematicDuration('LR')>api.cinematicDuration('UR'));
@@ -74,10 +89,10 @@ module.exports=async function(assets){
  }
  // Freeze the same contact pose while the presentation camera changes.
  for(const r of ['UR','LR']){
-  const s=api.shots[r],total=api.cinematicDuration(r),views=new Set(),hold=r==='LR'?.132:.08,flight=r==='LR'?.076:.12;
+  const s=api.shots[r],total=api.cinematicDuration(r),views=new Set(),start=r==='LR'?.29:.36,hold=(r==='LR'?2400:800)/total,flight=r==='LR'?.08:.14;
   const base=api.sample(r,'shot',s.wind);
   for(let i=0;i<30;i++){
-   const frame=api.cinematicFrame(r,total*(.43+hold*(i+.5)/30),total);
+   const frame=api.cinematicFrame(r,total*(start+hold*(i+.5)/30),total);
    assert.equal(frame.time,s.wind);views.add(frame.view);
    const scene=api.sample(r,'shot',frame.time);assert.deepEqual(scene.player,base.player);assert.deepEqual(scene.shuttle,base.shuttle);
    const cam=api.camera(r,'shot',frame.time,scene,frame.view);
@@ -85,7 +100,7 @@ module.exports=async function(assets){
   }
   assert.deepEqual([...views],r==='LR'?[0,1,2]:[0]);
   for(let i=0;i<=100;i++){
-   const frame=api.cinematicFrame(r,total*(.43+hold+flight*i/100),total),scene=api.sample(r,'shot',frame.time),cam=api.camera(r,'shot',frame.time,scene,frame.view);
+   const frame=api.cinematicFrame(r,total*(start+hold+flight*i/100)+.000001,total),scene=api.sample(r,'shot',frame.time),cam=api.camera(r,'shot',frame.time,scene,frame.view);
    assert.equal(frame.view,3);assert.ok(cam.eye[2]<0,'receiver side');
    const sub=(a,b)=>a.map((x,i)=>x-b[i]),unit=a=>a.map(x=>x/Math.hypot(...a)),dot=(a,b)=>a.reduce((s,x,i)=>s+x*b[i],0),cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
    const f=unit(sub(cam.focus,cam.eye)),right=unit(cross(f,[0,1,0])),up=cross(right,f),d=sub(scene.shuttle,cam.eye),z=dot(d,f);
