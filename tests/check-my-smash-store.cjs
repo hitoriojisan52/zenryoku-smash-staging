@@ -21,6 +21,8 @@ module.exports=async function(){
  const count=()=>sql.prepare("SELECT COALESCE(SUM(delta),0) AS n FROM app_smash_ticket_journal WHERE member_id='M-A'").get().n;
  const profile={operationId:randomUUID(),expectedVersion:0,consent:'accepted',ownerEnabled:true,displayName:'架空本人',sampleId:'S01'};
  sql.exec("UPDATE app_smash_publication SET scope='all'; UPDATE app_smash_ticket_program SET state='active'");
+ await assert.rejects(saveMySmashProfile(ctx(profile)),/forbidden/);assert.equal(count(),0);
+ sql.exec("UPDATE app_smash_program_epoch SET activated_at='2026-11-26T00:00:00.000Z'");
  assert.equal((await saveMySmashProfile(ctx(profile))).awarded,5);assert.equal(count(),5);
  assert.equal((await saveMySmashProfile(ctx(profile))).awarded,5);assert.equal(count(),5);
  await assert.rejects(saveMySmashProfile(ctx({...profile,displayName:'変更'})),/conflict/);

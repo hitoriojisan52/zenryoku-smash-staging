@@ -14,6 +14,7 @@ const exact=(b,keys)=>{if(!b||typeof b!=='object'||Array.isArray(b)||Object.keys
 const natural=n=>Number.isSafeInteger(n)&&n>=0;
 const program="(SELECT state FROM app_smash_ticket_program WHERE singleton_key='smash')";
 const balance="(SELECT COALESCE(SUM(delta),0) FROM app_smash_ticket_journal WHERE member_id=?)";
+const epoch="EXISTS(SELECT 1 FROM app_smash_program_epoch WHERE singleton_key='smash' AND activated_at IS NOT NULL AND activated_at<=?)";
 const formal="(m.is_admin=1 AND NOT EXISTS(SELECT 1 FROM app_developer_accounts d WHERE d.member_id=m.member_id) OR EXISTS(SELECT 1 FROM app_smash_formal_developer_admin f JOIN app_developer_accounts d ON d.member_id=f.member_id WHERE f.member_id=m.member_id))";
 const eligible="EXISTS(SELECT 1 FROM app_smash_profiles p JOIN members m ON m.member_id=p.member_id WHERE p.member_id=? AND m.active=1 AND p.consent='accepted' AND p.owner_enabled=1 AND p.developer_stopped=0)";
 const poolQuery="SELECT c.card_id,c.rarity FROM app_smash_cards c WHERE c.enabled=1 AND (c.rarity IN ('N','R','LR') OR EXISTS(SELECT 1 FROM app_smash_profiles p JOIN members m ON m.member_id=p.member_id WHERE p.member_id=c.owner_member_id AND m.active=1 AND p.consent='accepted' AND p.owner_enabled=1 AND p.developer_stopped=0 AND (c.rarity='SR' OR "+formal+"))) ORDER BY c.card_id LIMIT 1001";
@@ -44,7 +45,7 @@ async function context(args,kind,canonical){
  return {db,id,op,at,hash,previous:replay(rows,kind,hash),kind};
 }
 const opFence=c=>guard(c.db,"NOT EXISTS(SELECT 1 FROM app_smash_operations WHERE member_id=? AND operation_id=?)",c.id,c.op);
-const activeFence=c=>guard(c.db,program+"='active' AND "+eligible,c.id);
+const activeFence=c=>guard(c.db,program+"='active' AND "+epoch+" AND "+eligible,c.at,c.id);
 const putReceipt=(c,result)=>q(c.db,'INSERT INTO app_smash_operations VALUES(?,?,?,?,?,?)',c.id,c.op,c.kind,c.hash,c.at,JSON.stringify(result));
 const journal=(c,kind,source,delta)=>q(c.db,'INSERT INTO app_smash_ticket_journal(operation_id,member_id,kind,source_id,delta,at_raw) VALUES(?,?,?,?,?,?)','SMASH-'+c.op,c.id,kind,source,delta,c.at);
 async function commit(c,statements,result){
@@ -76,14 +77,15 @@ export async function saveMySmashProfile(args){
  if(!natural(b.expectedVersion)||b.expectedVersion>=Number.MAX_SAFE_INTEGER||!['accepted','withdrawn'].includes(b.consent)||typeof b.ownerEnabled!=='boolean'||b.consent==='withdrawn'&&b.ownerEnabled||typeof b.displayName!=='string'||!b.displayName.trim()||b.displayName.trim().length>40||/[\u0000-\u001f\u007f]/.test(b.displayName)||!/^S(?:0[1-9]|1[0-9]|2[0-4])$/.test(b.sampleId))fail('invalid_input');
  const name=b.displayName.trim(),c=await context(args,'profile',[b.expectedVersion,b.consent,b.ownerEnabled,name,b.sampleId]);if(c.previous)return c.previous;
  const {db,id}=c;
- const [profiles,states,history,first]=await batch(db,[q(db,profileSql,id),q(db,'SELECT '+program+' AS state'),q(db,'SELECT revision,at_raw,eligible FROM app_smash_eligibility_events WHERE member_id=? ORDER BY revision DESC LIMIT 1',id),q(db,"SELECT COUNT(*) AS n FROM app_smash_ticket_journal WHERE member_id=? AND kind='first_card'",id)]);
+ const [profiles,states,history,first]=await batch(db,[q(db,profileSql,id),q(db,'SELECT '+program+' AS state,'+epoch+' AS started',c.at),q(db,'SELECT revision,at_raw,eligible FROM app_smash_eligibility_events WHERE member_id=? ORDER BY revision DESC LIMIT 1',id),q(db,"SELECT COUNT(*) AS n FROM app_smash_ticket_journal WHERE member_id=? AND kind='first_card'",id)]);
  const old=profiles[0],latest=history[0],state=states[0]?.state,stopped=old?.developer_stopped??0;
  if((old?.version??0)!==b.expectedVersion||latest&&latest.at_raw>c.at)fail('conflict');
  if(!old&&b.consent!=='accepted')fail('invalid_input');
+ if(b.consent==='accepted'&&b.ownerEnabled&&(state!=='active'||states[0]?.started!==1))fail('forbidden');
  const ok=cardEligible({activeMember:true,consent:b.consent,ownerEnabled:b.ownerEnabled,developerStopped:stopped===1});
  const award=firstCardReward({programState:state,eligible:ok,alreadyGranted:first[0]?.n===1});
  const stable=await appNativeHashRequest(args.auditHmacKey,['my-smash.card.v1',id]);
- const ss=[guard(db,program+'=?',state),guard(db,'COALESCE((SELECT version FROM app_smash_profiles WHERE member_id=?),0)=?',id,b.expectedVersion),guard(db,"COALESCE((SELECT MAX(revision) FROM app_smash_eligibility_events WHERE member_id=?),0)=? AND NOT EXISTS(SELECT 1 FROM app_smash_eligibility_events WHERE member_id=? AND at_raw>?)",id,latest?.revision??0,id,c.at)];
+ const ss=[guard(db,program+'=? AND '+epoch+'=?',state,c.at,states[0]?.started),guard(db,'COALESCE((SELECT version FROM app_smash_profiles WHERE member_id=?),0)=?',id,b.expectedVersion),guard(db,"COALESCE((SELECT MAX(revision) FROM app_smash_eligibility_events WHERE member_id=?),0)=? AND NOT EXISTS(SELECT 1 FROM app_smash_eligibility_events WHERE member_id=? AND at_raw>?)",id,latest?.revision??0,id,c.at)];
  if(old)ss.push(q(db,'UPDATE app_smash_profiles SET consent=?,owner_enabled=?,display_name=?,sample_id=?,version=version+1 WHERE member_id=? AND version=?',b.consent,+b.ownerEnabled,name,b.sampleId,id,b.expectedVersion));
  else ss.push(q(db,'INSERT INTO app_smash_profiles VALUES(?,?,?,?,?,?,1)',id,b.consent,+b.ownerEnabled,0,name,b.sampleId));
  ss.push(changed(db),q(db,'INSERT INTO app_smash_eligibility_events VALUES(?,?,?,?)',id,(latest?.revision??0)+1,c.at,+ok),changed(db));
@@ -97,9 +99,9 @@ function poolsFrom(rows){const pools=Object.fromEntries(RARITIES.map(r=>[r,[]]))
 export async function drawMySmash(args){
  exact(args.body,['operationId']);const c=await context(args,'draw',[]);if(c.previous)return c.previous;
  const {db,id}=c;
- const [states,rows]=await batch(db,[q(db,'SELECT '+program+' AS program,'+balance+' AS balance,'+eligible+' AS eligible,'+adminCount+' AS admins,'+formalCount+' AS formalAdmins,state,version FROM app_smash_draw_control WHERE singleton_key=\'smash\'',id,id),q(db,poolQuery)]);
+ const [states,rows]=await batch(db,[q(db,'SELECT '+program+' AS program,'+balance+' AS balance,'+eligible+' AS eligible,'+epoch+' AS started,'+adminCount+' AS admins,'+formalCount+' AS formalAdmins,state,version FROM app_smash_draw_control WHERE singleton_key=\'smash\'',id,id,c.at),q(db,poolQuery)]);
  const s=states[0];if(!s||!Number.isSafeInteger(s.balance)||rows.length>1000)fail('unavailable');
- if(s.program!=='active'||s.eligible!==1)fail('forbidden');
+ if(s.program!=='active'||s.eligible!==1||s.started!==1)fail('forbidden');
  if(s.state!=='running')fail('gacha_stopped');
  const pools=poolsFrom(rows),pool=JSON.stringify(rows.map(x=>[x.card_id,x.rarity]));
  const fences=[activeFence(c),guard(db,"EXISTS(SELECT 1 FROM app_smash_draw_control WHERE singleton_key='smash' AND state='running' AND version=?)",s.version),guard(db,adminCount+'=? AND '+formalCount+'=? AND '+poolJSON+'=?',s.admins,s.formalAdmins,pool)];
@@ -118,8 +120,9 @@ export async function exchangeMySmash(args){
  const cards=b.cards.map(x=>({cardId:x.cardId,quantity:x.quantity})).sort((a,b)=>a.cardId.localeCompare(b.cardId));
  const c=await context(args,'exchange',cards);if(c.previous)return c.previous;
  const {db,id}=c;
- const [s,owned]=await batch(db,[q(db,'SELECT '+program+' AS program,'+eligible+' AS eligible,'+balance+' AS balance',id,id),q(db,'SELECT card_id AS cardId,quantity FROM app_smash_inventory WHERE member_id=? AND card_id IN (SELECT value FROM json_each(?))',id,JSON.stringify(cards.map(x=>x.cardId)))]);
+ const [s,owned]=await batch(db,[q(db,'SELECT '+program+' AS program,'+eligible+' AS eligible,'+balance+' AS balance,'+epoch+' AS started',id,id,c.at),q(db,'SELECT card_id AS cardId,quantity FROM app_smash_inventory WHERE member_id=? AND card_id IN (SELECT value FROM json_each(?))',id,JSON.stringify(cards.map(x=>x.cardId)))]);
  if(!s[0]||!Number.isSafeInteger(s[0].balance))fail('unavailable');
+ if(s[0].started!==1)fail('forbidden');
  duplicateExchangeReward({programState:s[0].program,eligible:s[0].eligible===1,quantities:owned,requested:cards});
  const ss=[activeFence(c),guard(db,balance+'=?',id,s[0].balance)];
  for(const x of cards){const old=owned.find(y=>y.cardId===x.cardId);ss.push(q(db,'UPDATE app_smash_inventory SET quantity=quantity-? WHERE member_id=? AND card_id=? AND quantity=? AND quantity-?>=1',x.quantity,id,x.cardId,old.quantity,x.quantity),changed(db));}
