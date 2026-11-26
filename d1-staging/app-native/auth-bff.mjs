@@ -22,7 +22,7 @@ import {confirmAppNativeSchedule,lookupAppNativeScheduleConfirm} from './schedul
 import {editAppNativeSchedule,lookupAppNativeScheduleEdit} from './schedule-edit.mjs';
 import {previewAppNativeScheduleDelete,deleteAppNativeSchedule,lookupAppNativeScheduleDelete,readAppNativeDeletedPracticeList} from './schedule-delete.mjs';
 import {queueRichMenu,sendVisitorNotification} from './line-messaging.mjs';
-import {menuReady} from './rich-menu.mjs';
+import {menuReady,participantTallId} from './rich-menu.mjs';
 
 import {setupEnabled,readSetupStatus,writeSetup,lookupSetup} from './setup-session.mjs';
 import {renderSetupPage} from './setup-screen.mjs';
@@ -390,6 +390,31 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchIm
    if(req.method!=='POST')deny(405,'method_not_allowed');
    return await (path.endsWith('/challenge')?startLiff(req,c,clock):exchangeLiff(req,c,clock,fetchImpl));
   }
+  // Only the Tall roster can reuse a recent verified LIFF access-token binding.
+  // Cookie possession alone is insufficient: match the current SDK token and
+  // verify that LINE still accepts it. Never mint or expand a session here.
+  if(path===P+'participant/view-fast'){
+   if(!participantTallId(env)||!c.participationEnabled||!c.liffId||!c.longSessionEnabled||env.APP_NATIVE_BUSINESS_ENABLED!=='true')deny(404,'not_found');
+   if(req.method!=='POST')deny(405,'method_not_allowed');requireApi(req,c,true);
+   const b=await readBody(req,8192);
+   if(Object.keys(b).length!==2||typeof b.practiceId!=='string'||typeof b.accessToken!=='string'||b.accessToken.length<16||b.accessToken.length>4096||!/^[\x21-\x7e]+$/.test(b.accessToken))deny(400,'invalid_input');
+   const sh=await digest(getCookie(req,S)),bh=await digest(getCookie(req,B));
+   const k=await crypto.subtle.importKey('raw',TE.encode(c.auditKey),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+   const ah=Array.from(new Uint8Array(await crypto.subtle.sign('HMAC',k,TE.encode('zs-liff-access-v1:'+b.accessToken))),x=>x.toString(16).padStart(2,'0')).join('');
+   const bound=()=>one(c,'SELECT access_hash FROM app_liff_sessions WHERE session_hash=? AND browser_hash=? AND access_hash=? AND expires_at>? AND revoked_at IS NULL',sh,bh,ah,time(clock));
+   if(!await bound())deny(401,'unauthorized');
+   // The original exchange bound this exact token to the verified subject and
+   // its short provider expiry. Check live revocation/channel/scope as well.
+   let q;try{q=await fetchImpl('https://api.line.me/oauth2/v2.1/verify?'+new URLSearchParams({access_token:b.accessToken}),{method:'GET',redirect:'manual',cache:'no-store',signal:AbortSignal.timeout(8000)});}catch{deny(503,'unavailable');}
+   if(q.redirected)deny(503,'unavailable');if(q.status===400||q.status===401)deny(401,'unauthorized');if(q.status!==200)deny(503,'unavailable');let v;try{v=await q.json();}catch{deny(503,'unavailable');}
+   if(v?.client_id!==c.clientId||!Number.isSafeInteger(v.expires_in)||v.expires_in<=0||typeof v.scope!=='string'||!v.scope.split(/\s+/).includes('profile'))deny(401,'unauthorized');
+   const a=await session(req,c,clock,false);
+   if(a.source!=='liff'||a.sh!==sh||a.bh!==bh||!await bound())deny(401,'unauthorized');
+   const value=await readParticipantView({db:sessionBoundDb(c,a,clock),verifiedLineSubject:a.sub,body:{practiceId:b.practiceId},participationEnabled:true,now:clock()});
+   const after=await session(req,c,clock,false);
+   if(after.source!=='liff'||after.sub!==a.sub||after.sh!==a.sh||!await bound()||!await one(c,'SELECT member_id FROM members WHERE line_user_id=? AND member_id=? AND active=1',a.sub,a.memberBinding))deny(403,'forbidden');
+   return json(200,value);
+  }
   if(path===P+'auth/session'&&req.method==='GET'){
    requireApi(req,c);
    const s=await session(req,c,clock,false,c.membersEnabled);
@@ -615,6 +640,15 @@ export async function handleAppNativeWorker(req,env,options={}){
    const c=config(env,req);
    if(!c.guestShareEnabled||env.APP_NATIVE_BUSINESS_ENABLED!=='true'||req.method!=='GET'||url.search||!options.legacyAssets?.['guest.html'])deny(404,'not_found');
    return new Response(options.legacyAssets['guest.html'],{headers:{...safe,'content-type':'text/html; charset=utf-8','x-robots-tag':'noindex, nofollow','content-security-policy':"default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"}});
+  }catch{return json(404,{ok:false,error:'not_found'});}
+ }
+ if(url.pathname==='/d1-app/liff/participants-tall.html'){
+  try{
+   const c=config(env,req),id=participantTallId(env);
+   if(!id||!c.liffId||!c.participationEnabled||!c.longSessionEnabled||env.APP_NATIVE_BUSINESS_ENABLED!=='true'||req.method!=='GET'||url.search.length>16384||!options.legacyAssets?.['participants-tall.html'])deny(404,'not_found');
+   // The public shell contains no participant information. Preserve the LINE
+   // redirect parameters until SDK init. The only data route is authenticated.
+   return new Response(options.legacyAssets['participants-tall.html'].replace('data-liff-id=""','data-liff-id="'+id+'"'),{headers:{...safe,'content-type':'text/html; charset=utf-8','x-robots-tag':'noindex, nofollow','content-security-policy':"default-src 'none'; script-src 'self' https://static.line-scdn.net; style-src 'self'; connect-src 'self' https://api.line.me https://access.line.me https://liff.line.me https://static.line-scdn.net; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"}});
   }catch{return json(404,{ok:false,error:'not_found'});}
  }
  if(url.pathname==='/d1-app/liff/participants.html'){

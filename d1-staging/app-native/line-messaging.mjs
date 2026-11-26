@@ -6,7 +6,7 @@
  */
 import {readAppNativeScheduleInquiry} from './schedule-inquiry.mjs';
 import {appNativeNowJst} from './schedule-add.mjs';
-import {menuReady,syncMenu} from './rich-menu.mjs';
+import {menuReady,syncMenu,participantTallId} from './rich-menu.mjs';
 import {numberNativeParticipants} from './participation-ledger.mjs';
 import {developerEnabled,developerPinEnabled,handleDeveloperCommand} from './developer-authority.mjs';
 const SUBJECT=/^U[0-9a-f]{32}$/i;
@@ -70,7 +70,7 @@ export function queueRichMenu(env,sub,{fetchImpl=fetch,waitUntil}={}){
  if(!menuReady(env)||!SUBJECT.test(sub||'')||typeof waitUntil!=='function')return;
  const task=(async()=>{try{
   const token=await issueMessagingToken(env.APP_NATIVE_MESSAGING_CHANNEL_ID,env.APP_NATIVE_MESSAGING_SECRET,fetchImpl);
-  await syncMenu(token,env.APP_NATIVE_BFF_DB,sub,fetchImpl,null,developerPinEnabled(env));
+  await syncMenu(token,env.APP_NATIVE_BFF_DB,sub,fetchImpl,null,developerPinEnabled(env),participantTallId(env));
  }catch{console.warn('ZS_APP_STAGE_RICH_MENU_SYNC_NOT_CONFIRMED');}})();
  try{waitUntil(task);}catch{}
 }
@@ -159,7 +159,7 @@ export async function handleLineWebhook(req,env,{fetchImpl=fetch,clock=()=>new D
    else if(e.message.text==='日程確認'){
     const r=await readAppNativeScheduleInquiry({db:env.APP_NATIVE_BFF_DB,verifiedLineSubject:sub,body:{},now,legacyLineReply:true});text=r.data.text;
    }else if(e.message.text==='参加者一覧'&&env.APP_NATIVE_LIFF_ID==='2012771887-50YzlwL5'){
-    const m=await env.APP_NATIVE_BFF_DB.prepare('SELECT active FROM members WHERE line_user_id=? AND active=1').bind(sub).first();if(!m)throw Error('forbidden');text='👥 参加者一覧はこちら\nhttps://liff.line.me/2012771887-50YzlwL5?entry=participants';
+    const m=await env.APP_NATIVE_BFF_DB.prepare('SELECT active FROM members WHERE line_user_id=? AND active=1').bind(sub).first();if(!m)throw Error('forbidden');text='👥 参加者一覧はこちら\nhttps://liff.line.me/'+(participantTallId(env)||'2012771887-50YzlwL5?entry=participants');
    }else text=await readLineParticipants(env.APP_NATIVE_BFF_DB,sub,now);
    if(!validText(text))text=ERROR;
   }catch(err){text=['forbidden','schedule_read_forbidden','schedule_read_unauthenticated'].includes(err?.code||err?.message)?DENIED:ERROR;}

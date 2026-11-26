@@ -13,7 +13,7 @@ const PIN_SCHEMA='d1-staging/app-native/developer-pin-candidate.sql';
 const MASTER_SCHEMA='d1-staging/app-native/developer-master-candidate.sql';
 const {open:openReceiptCapsule,receiptKey,validUrl}=require('./native-receipt-deployment-capsule.cjs');
 const {verifyReceiptWitness}=require('./app-native-receipt-witness.cjs');
-const {ensureLiff,idOk}=require('./app-native-liff-provision.cjs');
+const {ensureLiff,idOk,ensureTallLiff}=require('./app-native-liff-provision.cjs');
 const matchFixture=require('./app-native-match-fixture.cjs');
 const messaging=require('./app-native-messaging-deploy.cjs');
 const richMenu=require('./app-native-rich-menu-deploy.cjs');
@@ -48,7 +48,7 @@ function manual(env,mode){
  if(env.GITHUB_REPOSITORY!=='hitoriojisan52/zenryoku-smash-staging'||
     env.GITHUB_REF!=='refs/heads/main'||env.GITHUB_RUN_ATTEMPT!=='1'||
     !((env.GITHUB_EVENT_NAME==='workflow_dispatch'&&['update-auth','inspect','enable-setup'].includes(mode))||
-      (env.GITHUB_EVENT_NAME==='push'&&(mode==='update-auth'||(mode==='advance-setup'&&env.ZS_APP_STAGE_SETUP_ACTIVATION==='20261124-approved')||(mode==='provision-test'&&env.ZS_APP_STAGE_SETUP_ACTIVATION==='20261124-test-auto-approved')||(mode==='update-schedule'&&env.ZS_APP_STAGE_SETUP_ACTIVATION==='20261124-schedule-test-approved')||(mode==='enable-liff'&&env.ZS_APP_STAGE_LIFF_ACTIVATION==='20261124-liff-test-approved')||(mode==='enable-schedule-complete'&&env.ZS_APP_STAGE_SCHEDULE_ACTIVATION==='20261124-delete-cron-test-approved')||mode==='inspect-schedule-acceptance'||(mode==='inspect-match-fixture'&&env.ZS_APP_STAGE_MATCH_FIXTURE_INSPECTION==='20261125-match-fixture-inspect')||(mode==='provision-match-fixture'&&env.ZS_APP_STAGE_MATCH_FIXTURE_ACTIVATION==='20261125-match-fixture-approved')||(mode==='enable-members'&&env.ZS_APP_STAGE_MEMBER_ACTIVATION==='20261124-members-test-approved')||(mode==='enable-guest'&&env.ZS_APP_STAGE_GUEST_ACTIVATION==='20261124-guest-test-approved')||(mode==='enable-receipt'&&env.ZS_APP_STAGE_RECEIPT_ACTIVATION==='20261124-receipt-test-approved')||(mode==='enable-messaging'&&env.ZS_APP_STAGE_MESSAGING_ACTIVATION==='20261125-messaging-test-approved')||(mode==='enable-rich-menu'&&env.ZS_APP_STAGE_RICH_MENU_ACTIVATION==='20261125-rich-menu-approved')||(mode==='upgrade-rich-menu'&&env.ZS_APP_STAGE_RICH_MENU_UPGRADE==='20261125-v2-approved')||(mode==='upgrade-rich-menu-v3'&&env.ZS_APP_STAGE_RICH_MENU_V3==='20261125-v3-approved')||(mode==='upgrade-rich-menu-v4'&&env.ZS_APP_STAGE_RICH_MENU_V4==='20261126-v4-approved')||(mode==='enable-long-session'&&env.ZS_APP_STAGE_LONG_SESSION_ACTIVATION==='20261125-long-session-approved')||(mode==='enable-developer'&&env.ZS_APP_STAGE_DEVELOPER_ACTIVATION==='20261126-developer-approved')||(mode==='recover-developer'&&env.ZS_APP_STAGE_DEVELOPER_RECOVERY==='20261126-developer-recovery-approved')||(mode==='enable-developer-pin'&&env.ZS_APP_STAGE_DEVELOPER_PIN_ACTIVATION==='20261126-pin-approved')||(mode==='recover-developer-pin'&&env.ZS_APP_STAGE_DEVELOPER_PIN_RECOVERY==='20261126-pin-recovery-approved')||(mode==='enable-developer-master'&&env.ZS_APP_STAGE_DEVELOPER_MASTER_ACTIVATION==='20261126-master-approved')))))stop('MANUAL_MAIN_ONLY');
+      (env.GITHUB_EVENT_NAME==='push'&&(mode==='update-auth'||(mode==='advance-setup'&&env.ZS_APP_STAGE_SETUP_ACTIVATION==='20261124-approved')||(mode==='provision-test'&&env.ZS_APP_STAGE_SETUP_ACTIVATION==='20261124-test-auto-approved')||(mode==='update-schedule'&&env.ZS_APP_STAGE_SETUP_ACTIVATION==='20261124-schedule-test-approved')||(mode==='enable-liff'&&env.ZS_APP_STAGE_LIFF_ACTIVATION==='20261124-liff-test-approved')||(mode==='enable-schedule-complete'&&env.ZS_APP_STAGE_SCHEDULE_ACTIVATION==='20261124-delete-cron-test-approved')||mode==='inspect-schedule-acceptance'||(mode==='inspect-match-fixture'&&env.ZS_APP_STAGE_MATCH_FIXTURE_INSPECTION==='20261125-match-fixture-inspect')||(mode==='provision-match-fixture'&&env.ZS_APP_STAGE_MATCH_FIXTURE_ACTIVATION==='20261125-match-fixture-approved')||(mode==='enable-members'&&env.ZS_APP_STAGE_MEMBER_ACTIVATION==='20261124-members-test-approved')||(mode==='enable-guest'&&env.ZS_APP_STAGE_GUEST_ACTIVATION==='20261124-guest-test-approved')||(mode==='enable-receipt'&&env.ZS_APP_STAGE_RECEIPT_ACTIVATION==='20261124-receipt-test-approved')||(mode==='enable-messaging'&&env.ZS_APP_STAGE_MESSAGING_ACTIVATION==='20261125-messaging-test-approved')||(mode==='enable-rich-menu'&&env.ZS_APP_STAGE_RICH_MENU_ACTIVATION==='20261125-rich-menu-approved')||(mode==='upgrade-rich-menu'&&env.ZS_APP_STAGE_RICH_MENU_UPGRADE==='20261125-v2-approved')||(mode==='upgrade-rich-menu-v3'&&env.ZS_APP_STAGE_RICH_MENU_V3==='20261125-v3-approved')||(mode==='upgrade-rich-menu-v4'&&env.ZS_APP_STAGE_RICH_MENU_V4==='20261126-v4-approved')||(mode==='upgrade-participant-tall'&&env.ZS_APP_STAGE_PARTICIPANT_TALL==='20261126-tall-approved')||(mode==='enable-long-session'&&env.ZS_APP_STAGE_LONG_SESSION_ACTIVATION==='20261125-long-session-approved')||(mode==='enable-developer'&&env.ZS_APP_STAGE_DEVELOPER_ACTIVATION==='20261126-developer-approved')||(mode==='recover-developer'&&env.ZS_APP_STAGE_DEVELOPER_RECOVERY==='20261126-developer-recovery-approved')||(mode==='enable-developer-pin'&&env.ZS_APP_STAGE_DEVELOPER_PIN_ACTIVATION==='20261126-pin-approved')||(mode==='recover-developer-pin'&&env.ZS_APP_STAGE_DEVELOPER_PIN_RECOVERY==='20261126-pin-recovery-approved')||(mode==='enable-developer-master'&&env.ZS_APP_STAGE_DEVELOPER_MASTER_ACTIVATION==='20261126-master-approved')))))stop('MANUAL_MAIN_ONLY');
 }
 const prefix='/workers/scripts/'+NAME;
 const root=c=>'https://api.cloudflare.com/client/v4/accounts/'+c.account;
@@ -419,6 +419,12 @@ function longFromSurface(surface){
  if(f.length!==1||f[0].type!=='plain_text'||f[0].text!=='true'||!receiptFromSurface(surface))stop('LONG_SURFACE_INVALID');
  return true;
 }
+function tallFromSurface(c,{settings},full){
+ const entries=settings?.bindings?.filter(x=>x.name==='APP_NATIVE_PARTICIPANT_TALL_LIFF_ID')||[];
+ if(!entries.length)return null;
+ if(entries.length!==1||entries[0].type!=='plain_text'||c.channel!=='2012771887'||full!=='2012771887-50YzlwL5'||!idOk(c,entries[0].text)||entries[0].text===full)stop('TALL_BINDINGS_MISMATCH');
+ return entries[0].text;
+}
 function assertBindings(c,{settings,secrets},approval=null,liffId=null,complete=false,memberState=false,guestState=false,receiptUrl=null,longState=false,developerState=false,pinState=false,masterState=false){
  if(receiptUrl&&!guestState)stop('RECEIPT_BINDINGS_SCOPE');
  if(guestState&&!memberState)stop('GUEST_BINDINGS_SCOPE');
@@ -428,6 +434,7 @@ function assertBindings(c,{settings,secrets},approval=null,liffId=null,complete=
  if(pinState){if(!developerState)stop('PIN_BINDINGS_SCOPE');expected.push(...pinBindings());}
  if(masterState){if(!pinState)stop('MASTER_BINDINGS_SCOPE');expected.push(...masterBindings());} // Exact binding list below; surface state is checked separately with Cron present.
  const bot=messaging.fromSurface(c,{settings});if(bot){if(!receiptUrl)stop('MESSAGING_BINDINGS_SCOPE');expected.push(...messaging.bindings(c,bot));}
+ const tall=tallFromSurface(c,{settings},liffId);if(tall){if(!masterState||!bot||!complete||!memberState||!receiptUrl)stop('TALL_BINDINGS_SCOPE');expected.push({name:'APP_NATIVE_PARTICIPANT_TALL_LIFF_ID',type:'plain_text',text:tall});}
  if(!Array.isArray(b)||b.length!==expected.length)stop('BINDINGS_MISMATCH');
  for(const e of expected){
   const match=b.filter(x=>x.name===e.name&&x.type===e.type);
@@ -438,7 +445,8 @@ function assertBindings(c,{settings,secrets},approval=null,liffId=null,complete=
  if(!Array.isArray(secrets)||JSON.stringify(secrets.map(x=>x.name).sort())!==JSON.stringify(names))stop('SECRETS_MISMATCH');
 }
 function updateMetadata(){return {main_module:'worker.mjs',compatibility_date:'2026-11-24',observability:{enabled:false},keep_bindings:['d1','plain_text','secret_text']};}
-async function upload(c,bundle,fetcher=fetch,{preserve=false,approval=null,liffId=null,complete=false,enableMembers=false,enableGuest=false,receiptUrl=null,pdfAssets=null,messagingBot=null,enableLong=false,enableDeveloper=false,enablePin=false,enableMaster=false}={}){
+async function upload(c,bundle,fetcher=fetch,{preserve=false,approval=null,liffId=null,complete=false,enableMembers=false,enableGuest=false,receiptUrl=null,pdfAssets=null,messagingBot=null,enableLong=false,enableDeveloper=false,enablePin=false,enableMaster=false,tallLiffId=null}={}){
+ if(tallLiffId&&(!preserve||!pdfAssets||approval||liffId||complete||enableMembers||enableGuest||receiptUrl||messagingBot||enableLong||enableDeveloper||enablePin||enableMaster||c.channel!=='2012771887'||!idOk(c,tallLiffId)||tallLiffId==='2012771887-50YzlwL5'))stop('TALL_UPLOAD_SCOPE');
  if(enableMaster&&(!preserve||!pdfAssets||approval||liffId||complete||enableMembers||enableGuest||receiptUrl||messagingBot||enableLong||enableDeveloper||enablePin))stop('MASTER_UPLOAD_SCOPE');
  if(enablePin&&(!preserve||!pdfAssets||approval||liffId||complete||enableMembers||enableGuest||receiptUrl||messagingBot||enableLong||enableDeveloper))stop('PIN_UPLOAD_SCOPE');
  if(enableDeveloper&&(!preserve||!pdfAssets||approval||liffId||complete||enableMembers||enableGuest||receiptUrl||messagingBot||enableLong))stop('DEVELOPER_UPLOAD_SCOPE');
@@ -460,6 +468,7 @@ async function upload(c,bundle,fetcher=fetch,{preserve=false,approval=null,liffI
  if(enableDeveloper)meta.bindings=developerBindings();
  if(enablePin)meta.bindings=pinBindings();
  if(enableMaster)meta.bindings=masterBindings();
+ if(tallLiffId)meta.bindings=[{name:'APP_NATIVE_PARTICIPANT_TALL_LIFF_ID',type:'plain_text',text:tallLiffId}];
  form.append('metadata',new Blob([JSON.stringify(meta)],{type:'application/json'}),'metadata.json');
  form.append('worker.mjs',new Blob([bundle],{type:'application/javascript+module'}),'worker.mjs');
  let response,body;
@@ -762,9 +771,9 @@ function developerRecoveryMode(flag,actual,old,full){
 }
 async function main(){
  let mode=process.argv[2];manual(process.env,mode);const c=readConfig(process.env);
- const approval=['enable-setup','advance-setup','provision-test','update-schedule','enable-liff','enable-schedule-complete','inspect-schedule-acceptance','enable-members','enable-guest','enable-receipt','enable-messaging','enable-rich-menu','upgrade-rich-menu','upgrade-rich-menu-v3','upgrade-rich-menu-v4','enable-long-session','enable-developer','recover-developer','enable-developer-pin','recover-developer-pin','enable-developer-master','provision-match-fixture','inspect-match-fixture'].includes(mode)?parseSetupApproval(process.env.ZS_APP_STAGE_SETUP_APPROVAL):null;
+ const approval=['enable-setup','advance-setup','provision-test','update-schedule','enable-liff','enable-schedule-complete','inspect-schedule-acceptance','enable-members','enable-guest','enable-receipt','enable-messaging','enable-rich-menu','upgrade-rich-menu','upgrade-rich-menu-v3','upgrade-rich-menu-v4','upgrade-participant-tall','enable-long-session','enable-developer','recover-developer','enable-developer-pin','recover-developer-pin','enable-developer-master','provision-match-fixture','inspect-match-fixture'].includes(mode)?parseSetupApproval(process.env.ZS_APP_STAGE_SETUP_APPROVAL):null;
  await proveDb(c);
- const surface=await proveWorker(c,{fresh:mode==='deploy',allowCron:['update-schedule','inspect-schedule-acceptance','enable-members','enable-guest','enable-receipt','enable-messaging','enable-rich-menu','upgrade-rich-menu','upgrade-rich-menu-v3','upgrade-rich-menu-v4','enable-long-session','enable-developer','recover-developer','enable-developer-pin','recover-developer-pin','enable-developer-master','provision-match-fixture','inspect-match-fixture'].includes(mode)});
+ const surface=await proveWorker(c,{fresh:mode==='deploy',allowCron:['update-schedule','inspect-schedule-acceptance','enable-members','enable-guest','enable-receipt','enable-messaging','enable-rich-menu','upgrade-rich-menu','upgrade-rich-menu-v3','upgrade-rich-menu-v4','upgrade-participant-tall','enable-long-session','enable-developer','recover-developer','enable-developer-pin','recover-developer-pin','enable-developer-master','provision-match-fixture','inspect-match-fixture'].includes(mode)});
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'zs-app-business-'));
  try{
   const conf=config(c,dir);
@@ -981,7 +990,7 @@ async function main(){
    for(let i=0;i<6;i++){if(i)await new Promise(resolve=>setTimeout(resolve,5000));if(await inspectSchedule(c,fetch,true)&&await inspectLiff(c,liffId)&&await inspectMembers(c)&&await inspectParticipation(c)&&await inspectGuest(c,fetch,true)&&await inspectReceipt(c,fetch,true)){console.log('ZS_APP_STAGE_RECEIPT_READY: authenticated routes only; actual user upload/read not yet tested');return;}}
    stop('RECEIPT_PUBLIC_WITNESS_FAILED');
   }
-  if(mode==='update-schedule'||mode==='enable-messaging'||mode==='enable-rich-menu'||mode==='upgrade-rich-menu'||mode==='upgrade-rich-menu-v3'||mode==='upgrade-rich-menu-v4'||mode==='enable-long-session'||mode==='enable-developer'||mode==='enable-developer-pin'||mode==='recover-developer-pin'||mode==='enable-developer-master'){
+  if(mode==='update-schedule'||mode==='enable-messaging'||mode==='enable-rich-menu'||mode==='upgrade-rich-menu'||mode==='upgrade-rich-menu-v3'||mode==='upgrade-rich-menu-v4'||mode==='upgrade-participant-tall'||mode==='enable-long-session'||mode==='enable-developer'||mode==='enable-developer-pin'||mode==='recover-developer-pin'||mode==='enable-developer-master'){
    const liffId=liffIdFromSurface(c,surface),complete=completeFromSurface(surface),memberState=memberFromSurface(surface),guestState=guestFromSurface(surface),receiptUrl=receiptFromSurface(surface),longState=longFromSurface(surface),longActivating=mode==='enable-long-session',developerState=developerFromSurface(surface),developerActivating=mode==='enable-developer',pinState=pinFromSurface(surface),pinActivating=mode==='enable-developer-pin',pinRecovering=mode==='recover-developer-pin',pinInspecting=pinRecovering&&pinState,pinResuming=pinRecovering&&!pinState,masterState=masterFromSurface(surface),masterActivating=mode==='enable-developer-master',schemaMode={scheduleState:true,liff:!!liffId,deletion:complete,memberState,guestState,receiptState:!!receiptUrl,longState,developerState,pinState:pinState||pinRecovering,masterState};
    if(masterActivating&&(masterState||!pinState||!developerState||!longState||!complete||!memberState||!guestState||!receiptUrl||surface.cron.length!==1||surface.cron[0]!==CRON||liffId!=='2012771887-50YzlwL5'||c.messaging?.channel!=='2012782629'||!messaging.fromSurface(c,surface)))stop('MASTER_ACTIVATION_SCOPE');
    if((pinActivating||pinRecovering)&&((pinActivating&&pinState)||!developerState||!longState||!complete||!memberState||!guestState||!receiptUrl||surface.cron.length!==1||surface.cron[0]!==CRON||liffId!=='2012771887-50YzlwL5'||c.messaging?.channel!=='2012782629'||!messaging.fromSurface(c,surface)))stop('PIN_ACTIVATION_SCOPE');
@@ -993,7 +1002,9 @@ async function main(){
    const oldBot=messaging.fromSurface(c,surface),activating=mode==='enable-messaging';
    if(activating&&(!receiptUrl||oldBot||!c.messaging))stop('MESSAGING_ACTIVATION_SCOPE');
    const messagingProof=activating?await messaging.preflight(c):null;
-   const richV4=mode==='upgrade-rich-menu-v4',richV3=mode==='upgrade-rich-menu-v3',richUpgrading=mode==='upgrade-rich-menu',richActivating=mode==='enable-rich-menu'||richUpgrading||richV3||richV4;
+   const richTall=mode==='upgrade-participant-tall',priorTall=tallFromSurface(c,surface,liffId);let tallId=priorTall;
+   if(richTall&&(priorTall||!masterState||!longState||surface.cron.length!==1||surface.cron[0]!==CRON))stop('TALL_ACTIVATION_SCOPE');
+   const richV4=mode==='upgrade-rich-menu-v4',richV3=mode==='upgrade-rich-menu-v3',richUpgrading=mode==='upgrade-rich-menu',richActivating=mode==='enable-rich-menu'||richUpgrading||richV3||richV4||richTall;
    if(richActivating&&(!oldBot||!receiptUrl||!complete||!memberState||!guestState||liffId!=='2012771887-50YzlwL5'||c.messaging?.channel!=='2012782629'))stop('RICH_MENU_ACTIVATION_SCOPE');
    const richProof=richActivating?await messaging.preflight(c,oldBot):null;
    if(richProof&&richProof.prior?.active!==true)stop('RICH_MENU_WEBHOOK_NOT_ACTIVE');
@@ -1013,11 +1024,12 @@ async function main(){
     if(!pinInspecting){pdfAssets=await require('./native-receipt-pdf-assets.cjs').stagePdfAssets(c,NAME);
     console.log('ZS_APP_STAGE_PDF_STATIC_READY: only verified public PDF.js library files; no receipt data');}
    }
-   if(messaging.fromSurface(c,prior)!==oldBot)stop('MESSAGING_SURFACE_CHANGED');
+   if(messaging.fromSurface(c,prior)!==oldBot||tallFromSurface(c,prior,liffId)!==priorTall)stop('MESSAGING_SURFACE_CHANGED');
+   if(richTall){tallId=await ensureTallLiff(c,liffId);console.log('ZS_APP_STAGE_TALL_LIFF_READY: exact existing Full and new Tall application verified');}
    // Provision all complete menus before installing the new auto-sync worker.
    // This prevents a concurrent signed event from linking a partly uploaded menu.
     const {effectiveDutySql}=await import('../d1-staging/app-native/effective-role.mjs');
-    const readMenuRows=()=>query(c,conf,"SELECT m.line_user_id AS sub, CASE WHEN m.is_admin=1 "+((richV3||richV4)?"THEN 'admin' WHEN":"OR") +" "+effectiveDutySql(pinState)+" THEN 'manager' ELSE 'member' END AS role FROM members m WHERE m.active=1 ORDER BY m.member_id");
+    const readMenuRows=()=>query(c,conf,"SELECT m.line_user_id AS sub, CASE WHEN m.is_admin=1 "+((richV3||richV4||richTall)?"THEN 'admin' WHEN":"OR") +" "+effectiveDutySql(pinState)+" THEN 'manager' ELSE 'member' END AS role FROM members m WHERE m.active=1 ORDER BY m.member_id");
     let preparedMenus=null;
     if(richProof&&richV3){
      const current=await messaging.preflight(c,oldBot);
@@ -1027,7 +1039,7 @@ async function main(){
      const current=await messaging.preflight(c,oldBot);
      preparedMenus=await richMenu.prepareV2(c,current,liffId,readMenuRows());
      console.log('ZS_APP_STAGE_RICH_MENU_V2_PREPARED: two exact images verified; old menus retained');
-    }else if(richProof&&!richV4){
+    }else if(richProof&&!richV4&&!richTall){
      const rows=query(c,conf,"SELECT line_user_id FROM members WHERE active=1 AND is_admin=1 AND (SELECT COUNT(*) FROM members)=1 AND (SELECT COUNT(*) FROM registration_requests)=0");
      if(rows.length!==1||!/^U[0-9a-f]{32}$/i.test(rows[0].line_user_id||''))stop('RICH_MENU_INITIAL_SCOPE');
      const current=await messaging.preflight(c,oldBot);
@@ -1120,8 +1132,8 @@ async function main(){
     assertBindings(c,await proveWorker(c,{fresh:false,allowCron:true}),approval,liffId,complete,memberState,guestState,receiptUrl,true,true,true,false);
     console.log('ZS_APP_STAGE_MASTER_SCHEMA_READY: empty credential table, exact replacement guard, old business and credentials unchanged');
    }
-   if(!pinInspecting)await upload(c,fs.readFileSync(path.join(out,modules[0].name),'utf8'),fetch,{preserve:true,pdfAssets,messagingBot:messagingProof?.bot||null,enableLong:longActivating,enableDeveloper:developerActivating,enablePin:pinActivating||pinResuming,enableMaster:masterActivating});
-   const after=await proveWorker(c,{fresh:false,allowCron:complete});if(JSON.stringify(after.cron)!==JSON.stringify(prior.cron)||completeFromSurface(after)!==complete||memberFromSurface(after)!==memberState||guestFromSurface(after)!==guestState||receiptFromSurface(after)!==receiptUrl||longFromSurface(after)!==schemaMode.longState||developerFromSurface(after)!==schemaMode.developerState||pinFromSurface(after)!==schemaMode.pinState||masterFromSurface(after)!==schemaMode.masterState)stop('SCHEDULE_SURFACE_CHANGED');assertBindings(c,after,approval,liffId,complete,memberState,guestState,receiptUrl,schemaMode.longState,schemaMode.developerState,schemaMode.pinState,schemaMode.masterState);if(messaging.fromSurface(c,after)!==(messagingProof?.bot||oldBot))stop('MESSAGING_SURFACE_CHANGED');if(verifySchema(c,conf,schemaMode)!=='ready')stop('SCHEDULE_SETUP_CHANGED');
+   if(!pinInspecting)await upload(c,fs.readFileSync(path.join(out,modules[0].name),'utf8'),fetch,{preserve:true,pdfAssets,messagingBot:messagingProof?.bot||null,enableLong:longActivating,enableDeveloper:developerActivating,enablePin:pinActivating||pinResuming,enableMaster:masterActivating,tallLiffId:richTall?tallId:null});
+   const after=await proveWorker(c,{fresh:false,allowCron:complete});if(JSON.stringify(after.cron)!==JSON.stringify(prior.cron)||completeFromSurface(after)!==complete||memberFromSurface(after)!==memberState||guestFromSurface(after)!==guestState||receiptFromSurface(after)!==receiptUrl||longFromSurface(after)!==schemaMode.longState||developerFromSurface(after)!==schemaMode.developerState||pinFromSurface(after)!==schemaMode.pinState||masterFromSurface(after)!==schemaMode.masterState)stop('SCHEDULE_SURFACE_CHANGED');assertBindings(c,after,approval,liffId,complete,memberState,guestState,receiptUrl,schemaMode.longState,schemaMode.developerState,schemaMode.pinState,schemaMode.masterState);if(messaging.fromSurface(c,after)!==(messagingProof?.bot||oldBot)||tallFromSurface(c,after,liffId)!==tallId)stop('MESSAGING_SURFACE_CHANGED');if(verifySchema(c,conf,schemaMode)!=='ready')stop('SCHEDULE_SETUP_CHANGED');
    if(longActivating&&longBusinessSnapshot(c,conf)!==longBefore)stop('LONG_BUSINESS_CHANGED');
    if(developerActivating&&longBusinessSnapshot(c,conf)!==developerBefore)stop('DEVELOPER_BUSINESS_CHANGED');
    if((pinActivating||pinRecovering)&&longBusinessSnapshot(c,conf,true)!==pinBefore)stop('PIN_BUSINESS_CHANGED');
@@ -1162,6 +1174,14 @@ async function main(){
      if(preparedMenus&&richV3){const current=await messaging.preflight(c,oldBot);if(current.prior?.active!==true||current.prior.endpoint!==c.origin+'/d1-app/v1/line/webhook')stop('RICH_MENU_WEBHOOK_NOT_ACTIVE');const result=await richMenu.linkV3(current,preparedMenus,readMenuRows);console.log('ZS_APP_STAGE_RICH_MENU_V3_READY: '+JSON.stringify(result));}
      const [participantPage,participantEntry,participantScript]=await Promise.all(['/d1-app/liff/participants.html','/d1-app/liff/?entry=participants','/d1-app/liff/d1-participant-view.js'].map(p=>fetch(c.origin+p,{method:'GET',cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(10000)})));
      if(participantPage.status!==303||participantPage.headers.get('location')!=='/d1-app/liff/?entry=participants'||participantEntry.status!==200||!(await participantEntry.text()).includes('"participants":"/d1-app/liff/participants.html"')||participantScript.status!==200||await participantScript.text()!==require('./app-native-legacy-assets.cjs').legacyAssets(ROOT)['d1-participant-view.js'])stop('PARTICIPANT_VIEW_PUBLIC_WITNESS_FAILED');
+     if(tallId){
+      const paths=['/d1-app/liff/participants-tall.html','/d1-app/liff/d1-participant-tall.js'];
+      const [page,js,denied]=await Promise.all([...paths.map(p=>fetch(c.origin+p,{method:'GET',cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(10000)})),fetch(c.origin+'/d1-app/v1/participant/view-fast',{method:'POST',cache:'no-store',redirect:'manual',headers:{origin:c.origin,'x-zs-request':'1','content-type':'application/json'},body:JSON.stringify({practiceId:'',accessToken:'fictional-witness-token-1234'}),signal:AbortSignal.timeout(10000)})]);
+      const generated=require('./app-native-legacy-assets.cjs').legacyAssets(ROOT);
+      if(page.status!==200||page.headers.get('cache-control')!=='no-store'||await page.text()!==generated['participants-tall.html'].replace('data-liff-id=""','data-liff-id="'+tallId+'"')||js.status!==200||await js.text()!==generated['d1-participant-tall.js']||denied.status!==401)stop('TALL_PUBLIC_WITNESS_FAILED');
+      console.log('ZS_APP_STAGE_TALL_PUBLIC_READY: fixed shell, exact script, no anonymous roster');
+      if(richTall){const current=await messaging.preflight(c,oldBot);const prepared=await richMenu.prepareV5(c,current,liffId,tallId,readMenuRows());const result=await richMenu.linkV5(current,prepared,readMenuRows);console.log('ZS_APP_STAGE_RICH_MENU_V5_READY: '+JSON.stringify(result));}
+     }
      if(richV4){const current=await messaging.preflight(c,oldBot);const prepared=await richMenu.prepareV4(c,current,liffId,readMenuRows());const result=await richMenu.linkV4(current,prepared,readMenuRows);console.log('ZS_APP_STAGE_RICH_MENU_V4_READY: '+JSON.stringify(result));}
      console.log('ZS_APP_STAGE_NATIVE_TRANSPORT_READY: exact deployed bytes initialize all nine native routes; no business API calls');
     }

@@ -167,4 +167,43 @@ async function linkV4(proof,prepared,readRows,fetcher=fetch){
  if(!m.same(rows,readRows())||await m.menuApi(token,'/user/all/richmenu',{fetcher,missing:true})!==null)noGo();
  return {created:3,images:3,linked,unchanged,legacyRetained:true,defaultSet:false};
 }
-module.exports={render,provision,prepareV2,linkV2,prepareV3,linkV3,prepareV4,linkV4,checkPng};
+// V5 is an exact copy of V4 except the roster URI. Do not delete or update
+// any earlier definition or image; no default/bulk operation.
+async function prepareV5(c,proof,full,tallId,rows,fetcher=fetch){
+ const m=await import('../d1-staging/app-native/rich-menu.mjs'),roles=['member','manager','admin'];
+ if(c.messaging?.channel!==m.STAGE_CHANNEL||full!==m.STAGE_LIFF||!m.tallIdOk(tallId)||proof?.prior?.active!==true||proof.prior.endpoint!==c.origin+'/d1-app/v1/line/webhook')noGo();
+ const token=proof.token,opts={fetcher},catalog=await m.discoverCatalog(token,fetcher,{exclusive:true,tallId});
+ if(catalog.ids.length!==9||Object.keys(catalog.legacy).length!==3||Object.keys(catalog.current).length!==3||!catalog.admin||Object.keys(catalog.direct).length!==3||Object.keys(catalog.tall).length)noGo();
+ if(await m.menuApi(token,'/user/all/richmenu',{fetcher,missing:true})!==null)noGo();
+ validateRows(rows,roles);
+ for(const row of rows){const id=await m.linkedMenu(token,row.sub,fetcher);if(id!==null&&!catalog.ids.includes(id))noGo();}
+ const images={},hashes={},created={};
+ for(const role of roles){images[role]=Buffer.from(await m.menuApi(token,'/richmenu/'+catalog.direct[role]+'/content',opts));checkPng(images[role]);hashes[role]=sha(images[role]);}
+ for(const [role,def] of Object.entries(m.tallDefinitions(tallId))){
+  const v=await m.menuApi(token,'/richmenu',{...opts,method:'POST',body:def});
+  if(!/^richmenu-[0-9a-f]{32}$/.test(v?.richMenuId||'')||catalog.ids.includes(v.richMenuId)||Object.values(created).includes(v.richMenuId))noGo();
+  created[role]=v.richMenuId;
+  await m.menuApi(token,'/richmenu/'+v.richMenuId+'/content',{...opts,method:'POST',bytes:images[role]});
+  if(sha(await m.menuApi(token,'/richmenu/'+v.richMenuId+'/content',opts))!==hashes[role])noGo();
+ }
+ const found=await m.discoverCatalog(token,fetcher,{exclusive:true,tallId});
+ if(found.ids.length!==12||!m.same(found.tall,created)||!m.same(found.direct,catalog.direct)||!m.same(found.legacy,catalog.legacy)||!m.same(found.current,catalog.current)||found.admin!==catalog.admin)noGo();
+ return {catalog:found,hashes,tallId};
+}
+async function linkV5(proof,prepared,readRows,fetcher=fetch){
+ const m=await import('../d1-staging/app-native/rich-menu.mjs'),token=proof.token,roles=['member','manager','admin'],opts={fetcher};
+ const found=await m.discoverCatalog(token,fetcher,{exclusive:true,tallId:prepared.tallId});
+ if(!m.same(found,prepared.catalog)||found.ids.length!==12||await m.menuApi(token,'/user/all/richmenu',{fetcher,missing:true})!==null)noGo();
+ for(const role of roles)if(sha(await m.menuApi(token,'/richmenu/'+found.tall[role]+'/content',opts))!==prepared.hashes[role])noGo();
+ const rows=readRows();validateRows(rows,roles);let linked=0,unchanged=0;
+ for(const row of rows){
+  if(!m.same(rows,readRows()))noGo();
+  const current=await m.linkedMenu(token,row.sub,fetcher),wanted=found.tall[row.role];
+  if(current!==null&&!found.ids.includes(current))noGo();
+  if(current===wanted)unchanged++;else{await m.menuApi(token,'/user/'+row.sub+'/richmenu/'+wanted,{...opts,method:'POST'});linked++;}
+  if(await m.linkedMenu(token,row.sub,fetcher)!==wanted)noGo();
+ }
+ if(!m.same(rows,readRows())||await m.menuApi(token,'/user/all/richmenu',{fetcher,missing:true})!==null)noGo();
+ return {created:3,images:3,linked,unchanged,legacyRetained:true,defaultSet:false};
+}
+module.exports={render,provision,prepareV2,linkV2,prepareV3,linkV3,prepareV4,linkV4,prepareV5,linkV5,checkPng};
