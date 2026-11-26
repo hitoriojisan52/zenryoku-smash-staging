@@ -29,8 +29,9 @@ async function batch(db,ss){
 }
 function replay(rows,kind,hash){
  if(!rows.length)return null;
- const row=rows[0];if(row.kind!==kind||row.request_hash!==hash)fail('conflict');
+ const row=rows[0];if(row.kind!==kind)fail('conflict');
  let result;try{result=JSON.parse(row.response_json);}catch{fail('unavailable');}
+ if(result?.cancelled===true||row.request_hash!==hash)fail('conflict');
  return result;
 }
 async function context(args,kind,canonical){
@@ -61,6 +62,14 @@ export async function lookupMySmashOperation({db:raw,session:s,body:b}){
  const [rows]=await batch(db,[receipt(db,s.memberBinding,b.operationId.toLowerCase())]);
  if(!rows.length)return {found:false};
  try{return {found:true,kind:rows[0].kind,result:JSON.parse(rows[0].response_json)};}catch{fail('unavailable');}
+}
+export async function cancelMySmashOperation({db:raw,session:s,body:b,auditHmacKey,now=new Date()}){
+ exact(b,['operationId','kind']);if(!opOk(b.operationId)||!['profile','draw','exchange'].includes(b.kind))fail('invalid_input');
+ await assertMySmashAccess(raw,s);const db=scopedMySmashDb(raw,s),id=s.memberBinding,op=b.operationId.toLowerCase(),at=now.toISOString();
+ const result={operationId:op,cancelled:true},hash=await appNativeHashRequest(auditHmacKey,['my-smash.cancel.v1',id,op,b.kind]);
+ let rows;try{[,rows]=await batch(db,[q(db,"INSERT INTO app_smash_operations VALUES(?,?,?,?,?,?) ON CONFLICT(member_id,operation_id) DO NOTHING",id,op,b.kind,hash,at,JSON.stringify(result)),receipt(db,id,op)]);}catch{fail('result_unknown');}
+ if(rows.length!==1)fail('result_unknown');if(rows[0].kind!==b.kind)fail('conflict');
+ try{return {found:true,kind:b.kind,result:JSON.parse(rows[0].response_json)};}catch{fail('unavailable');}
 }
 export async function saveMySmashProfile(args){
  const b=args.body;exact(b,['operationId','expectedVersion','consent','ownerEnabled','displayName','sampleId']);

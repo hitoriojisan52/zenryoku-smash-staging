@@ -1406,6 +1406,8 @@ const {DatabaseSync}=require('node:sqlite');
  sql.exec(fs.readFileSync(path.join(root,'d1-staging/app-native/my-smash-publication-candidate.sql'),'utf8'));
  {const e={...devEnv,APP_NATIVE_MY_SMASH_ENABLED:'true'},head=headers(devLogin,devInfo.csrfToken),body={year:2000,before:null};
   assert.equal((await lc('my-smash/activity',head,body,devEnv)).status,404);
+  assert.equal((await lc('my-smash/wallet',head,{offset:0},e)).status,404);
+  assert.equal((await lc('my-smash/draw',head,{operationId:'00000000-0000-4000-8000-000000000000'},e)).status,404);
   assert.equal((await lc('my-smash/activity',{...head,'x-csrf-token':'wrong'},body,e)).status,403);
   assert.equal((await lc('my-smash/activity',{origin,'x-zs-request':'1','content-type':'application/json'},body,e)).status,401);
   assert.equal((await lc('my-smash/activity',headers(oidcDev,oidcInfo.csrfToken),body,e)).status,403);
