@@ -446,7 +446,7 @@ function tallFromSurface(c,{settings},full){
  if(entries.length!==1||entries[0].type!=='plain_text'||c.channel!=='2012771887'||full!=='2012771887-50YzlwL5'||!idOk(c,entries[0].text)||entries[0].text===full)stop('TALL_BINDINGS_MISMATCH');
  return entries[0].text;
 }
-function assertBindings(c,{settings,secrets},approval=null,liffId=null,complete=false,memberState=false,guestState=false,receiptUrl=null,longState=false,developerState=false,pinState=false,masterState=false){
+function assertBindings(c,{settings,secrets,cron},approval=null,liffId=null,complete=false,memberState=false,guestState=false,receiptUrl=null,longState=false,developerState=false,pinState=false,masterState=false){
  if(receiptUrl&&!guestState)stop('RECEIPT_BINDINGS_SCOPE');
  if(guestState&&!memberState)stop('GUEST_BINDINGS_SCOPE');
  const expected=metadata(c).bindings.concat(approval?setupBindings(approval):[],liffId?liffBindings(c,liffId):[],complete?scheduleBindings():[],memberState?memberBindings():[],guestState?guestBindings():[],receiptUrl?receiptBindings(c,receiptUrl):[]),b=settings?.bindings;
@@ -455,7 +455,7 @@ function assertBindings(c,{settings,secrets},approval=null,liffId=null,complete=
  if(pinState){if(!developerState)stop('PIN_BINDINGS_SCOPE');expected.push(...pinBindings());}
  if(masterState){if(!pinState)stop('MASTER_BINDINGS_SCOPE');expected.push(...masterBindings());} // Exact binding list below; surface state is checked separately with Cron present.
  const bot=messaging.fromSurface(c,{settings});if(bot){if(!receiptUrl)stop('MESSAGING_BINDINGS_SCOPE');expected.push(...messaging.bindings(c,bot));}
- if(notificationFromSurface({settings})){if(!masterState||!bot||!complete||!memberState||!receiptUrl||c.channel!=='2012771887'||c.messaging?.channel!=='2012782629')stop('NOTIFICATION_BINDINGS_SCOPE');expected.push(...notificationBindings());}
+ if(notificationFromSurface({settings,cron})){if(!masterState||!bot||!complete||!memberState||!receiptUrl||c.channel!=='2012771887'||c.messaging?.channel!=='2012782629')stop('NOTIFICATION_BINDINGS_SCOPE');expected.push(...notificationBindings());}
  const tall=tallFromSurface(c,{settings},liffId);if(tall){if(!masterState||!bot||!complete||!memberState||!receiptUrl)stop('TALL_BINDINGS_SCOPE');expected.push({name:'APP_NATIVE_PARTICIPANT_TALL_LIFF_ID',type:'plain_text',text:tall});}
  if(!Array.isArray(b)||b.length!==expected.length)stop('BINDINGS_MISMATCH');
  for(const e of expected){
