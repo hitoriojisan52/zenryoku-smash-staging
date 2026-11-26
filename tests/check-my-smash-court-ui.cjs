@@ -1,0 +1,24 @@
+'use strict';
+const assert=require('node:assert/strict'),vm=require('node:vm');
+module.exports=async function(assets){
+ const callbacks=new Map();let next=0;const w={requestAnimationFrame:f=>{callbacks.set(++next,f);return next;},cancelAnimationFrame:id=>callbacks.delete(id)};
+ vm.runInNewContext(assets['d1-my-smash-court.js'],{window:w});const api=w.SMD1MySmashCourt;
+ const names=['ドロップ','カットドロップ','スマッシュ','ジャンプスマッシュ','スーパージャンプスマッシュ'];const rarities=['N','R','SR','UR','LR'];
+ assert.deepEqual(rarities.map(r=>api.shots[r].name),names);
+ const before=api.sample('N','waiting',0);for(const r of rarities){const s=api.shots[r],hit=api.sample(r,'shot',s.wind),end=api.sample(r,'shot',api.duration(r));assert.equal(hit.hit,true);assert.deepEqual(hit.shuttle,hit.target);assert.deepEqual(hit.player.racket,hit.target);assert.equal(end.landed,true);assert.equal(end.shot,s.name);const netTime=s.wind+s.flight*3.45/(3.45-s.land[2]);assert.ok(api.sample(r,'shot',netTime).shuttle[1]>1.55,'shot must clear net: '+r);assert.deepEqual(api.sample(r,'waiting',0).shuttle,before.shuttle);for(const ms of [0,s.wind/2,s.wind,s.wind+70,api.duration(r)]){const p=api.sample(r,'shot',ms);assert.ok(p.shuttle.every(Number.isFinite));assert.ok(Object.values(p.player.joints).every(v=>v.every(Number.isFinite)));}}
+ assert.ok(api.shots.LR.jump>api.shots.UR.jump&&api.shots.UR.jump>api.shots.SR.jump);assert.ok(api.shots.N.flight>api.shots.SR.flight&&api.shots.R.land[0]<api.shots.N.land[0]);
+ const gradient={addColorStop(){}};const ctx=new Proxy({createLinearGradient:()=>gradient,createRadialGradient:()=>gradient},{get:(o,k)=>o[k]??(()=>{})});const canvas={getContext:()=>ctx};const court=api.create(canvas);assert.ok(court);assert.ok(court.still('N','waiting',0));
+ let completed=0;court.run('LR','shot',api.duration('LR'),ok=>{assert.equal(ok,true);completed++;});const frame=t=>{const [id,f]=callbacks.entries().next().value;callbacks.delete(id);f(t);};frame(0);frame(500);frame(4000);assert.equal(completed,1);assert.equal(callbacks.size,0);
+ court.run('N','lob',api.LOB,()=>completed++);court.stop();assert.equal(callbacks.size,0);assert.equal(completed,1);
+ // State integration: no shot before lob end + tap, explicit skip, no redraw.
+ const elem=()=>({hidden:false,disabled:false,value:'',textContent:'',children:[],handlers:{},open:false,addEventListener(n,f){this.handlers[n]=f;},append(...x){this.children.push(...x);},replaceChildren(...x){this.children=x;},showModal(){this.open=true;},close(){this.open=false;}});
+ const nodes={};for(const m of assets['my-smash-gacha.html'].matchAll(/id="([^"]+)"/g))nodes[m[1]]=elem();nodes.smashRevealCourt.getContext=()=>ctx;let timers=new Map(),seq=0,calls=0;
+ w.setTimeout=(f,ms)=>{timers.set(++seq,f);return seq;};w.clearTimeout=id=>timers.delete(id);w.matchMedia=()=>({matches:false});
+ vm.runInNewContext(assets['d1-my-smash-reveal.js'],{window:w,document:{body:{dataset:{smashAdmin:'true',smashWrite:'false'}},getElementById:id=>nodes[id],createElement:elem}});
+ const reveal=w.SMD1MySmashReveal.create({call:async()=>{calls++;},changed(){}});reveal.controls(false);
+ nodes.smashRevealDemoRarity.value='UR';nodes.smashRevealDemoPlay.handlers.click();assert.equal(nodes.smashRevealTap.hidden,true);assert.equal(nodes.smashRevealLobStatus.hidden,false);nodes.smashRevealTap.handlers.click();assert.equal(nodes.smashRevealResult.hidden,true);
+ frame(0);frame(1800);assert.equal(nodes.smashRevealTap.hidden,false);assert.equal(callbacks.size,0);nodes.smashRevealTap.handlers.click();assert.equal(nodes.smashRevealTap.hidden,true);assert.equal(callbacks.size,1);nodes.smashRevealTap.handlers.click();assert.equal(callbacks.size,1);
+ frame(1900);frame(5000);assert.equal(nodes.smashRevealResult.hidden,false);assert.equal(nodes.smashRevealRarity.textContent,'UR');assert.equal(timers.size,0);nodes.smashSkip.handlers.click();assert.equal(reveal.active(),false);
+ nodes.smashRevealDemoPlay.handlers.click();nodes.smashSkip.handlers.click();assert.equal(nodes.smashRevealResult.hidden,false);assert.equal(callbacks.size,0);assert.equal(calls,0);reveal.clear();
+ console.log('My Smash 3D court: 5 shot trajectories/contact/jump, projected geometry, lob/tap/follow-through, skip/cancel, no network PASS (Canvas mock)');
+};
