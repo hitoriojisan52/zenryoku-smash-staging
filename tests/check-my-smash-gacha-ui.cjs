@@ -22,5 +22,6 @@ module.exports=async function(assets){
  await fire('smashGachaRefresh');assert.equal(storage.size,1);assert.equal($('smashDraw').disabled,true);
  await fire('smashResolve');assert.equal(storage.size,0);assert.equal(balance,4);assert.equal($('smashReveal').hidden,false);assert.match($('smashRevealText').textContent,/架空カード/);
  assert.equal($('smashDraw').disabled,false);await fire('smashClose');assert.equal($('smashGacha').hidden,true);assert.equal($('smashCatalog').children.length,0);assert.equal(destination,'/d1-app/liff/my-smash.html');
+ await require('./check-my-smash-image-ui.cjs')(assets);
  console.log('My Smash candidate gacha UI: feature flag, explicit consent/save, no repeat on lost reply, durable lookup, close clears personal data PASS');
 };
