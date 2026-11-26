@@ -31,7 +31,7 @@ module.exports=async function(){
  assert.deepEqual((await lookupTournament(ctx({operationId:op(3)}))).result,result);
  await assert.rejects(changeTournament(ctx({...first,memo:'違う'})),/conflict/);
  await assert.rejects(changeTournament(ctx(save(4,0,['M-A']))),/conflict/);
- await assert.rejects(changeTournament(ctx(save(4,0,['M-A'],{eventId:'TE-SYN-DUPLICATE'}))),/result_unknown/);
+ await assert.rejects(changeTournament(ctx(save(4,0,['M-A'],{eventId:'TE-SYN-DUPLICATE'}))),e=>e.code==='conflict'&&e.detail==='TOURNAMENT_DUPLICATE');
  assert.equal(count(),2);
  // Spending then removing a credited assignment yields a signed negative balance.
  sql.prepare("INSERT INTO app_smash_ticket_journal VALUES(?,?,'draw','fake',-1,?)").run('SYN-DRAW-0001','M-A','2026-11-26T08:01:00.000Z');
@@ -46,7 +46,7 @@ module.exports=async function(){
  await changeTournament(ctx(save(7,3,['M-A','M-B']),admin,'2026-11-26T10:01:00.000Z'));
  assert.equal(bal('M-B'),0);
  const noDelta=save(8,4,['M-A','M-B'],{memo:'修正のみ'});
- failAfter=true;await assert.rejects(changeTournament(ctx(noDelta,admin,'2026-11-26T10:02:00.000Z')),/result_unknown/);
+ failAfter=true;assert.equal((await changeTournament(ctx(noDelta,admin,'2026-11-26T10:02:00.000Z'))).version,5);
  assert.equal((await lookupTournament(ctx({operationId:op(8)}))).result.version,5);
  await changeTournament(ctx(noDelta));assert.equal(bal('M-A'),1);
  // Withdrawal deletes the current member, but historical assignments survive.
@@ -64,6 +64,16 @@ module.exports=async function(){
  data=await readTournaments(ctx({year:null}));assert.equal(data.events.length,1);
  assert.equal(data.members.find(m=>m.memberId==='M-A').count,1);
  assert.equal(sql.prepare("SELECT balance_yen FROM ledger_rows WHERE row_id='OPENING-SYN'").get().balance_yen,1000);
+ // A missing operation can be terminally cancelled, including after reload.
+ const late=save(11,0,['M-A'],{eventId:'TE-SYN-LATE0001',name:'架空取消大会'});
+ const cancel={operationId:late.operationId,eventId:late.eventId,version:1,deleted:false,cancel:true};
+ assert.equal((await lookupTournament(ctx({operationId:late.operationId}))).found,false);
+ const cancelled=await lookupTournament(ctx(cancel));assert.equal(cancelled.result.cancelled,true);
+ assert.deepEqual(await lookupTournament(ctx(cancel)),cancelled);
+ await assert.rejects(changeTournament(ctx(late)),e=>e.code==='conflict'&&e.detail==='TOURNAMENT_CANCELLED');
+ assert.equal(sql.prepare('SELECT count(*) AS n FROM app_tournament_events WHERE event_id=?').get(late.eventId).n,0);
+ const committed=await lookupTournament(ctx({operationId:op(10),eventId:id,version:6,deleted:true,cancel:true}));assert.equal(committed.result.cancelled,undefined);assert.equal(committed.result.deleted,true);
+ assert.equal(bal('M-A'),-1);
  const witness=require('../scripts/app-native-business-stage.cjs').tournamentWitnessSql();assert.equal(sql.prepare(witness).get().bad,0);sql.exec("UPDATE app_tournament_events SET version=version+1 WHERE event_id='TE-SYN-00000000'");assert.equal(sql.prepare(witness).get().bad,1);
  console.log('My Smash tournament: independent management, eligibility history, signed correction, duplicate/replay/role fences and withdrawal PASS (SQLite only)');
  }finally{sql.close();}
