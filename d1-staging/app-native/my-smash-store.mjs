@@ -73,10 +73,14 @@ export async function saveMySmashProfile(args){
  if(!old&&b.consent!=='accepted')fail('invalid_input');
  const ok=cardEligible({activeMember:true,consent:b.consent,ownerEnabled:b.ownerEnabled,developerStopped:stopped===1});
  const award=firstCardReward({programState:state,eligible:ok,alreadyGranted:first[0]?.n===1});
+ const stable=await appNativeHashRequest(args.auditHmacKey,['my-smash.card.v1',id]);
  const ss=[guard(db,program+'=?',state),guard(db,'COALESCE((SELECT version FROM app_smash_profiles WHERE member_id=?),0)=?',id,b.expectedVersion),guard(db,"COALESCE((SELECT MAX(revision) FROM app_smash_eligibility_events WHERE member_id=?),0)=? AND NOT EXISTS(SELECT 1 FROM app_smash_eligibility_events WHERE member_id=? AND at_raw>?)",id,latest?.revision??0,id,c.at)];
  if(old)ss.push(q(db,'UPDATE app_smash_profiles SET consent=?,owner_enabled=?,display_name=?,sample_id=?,version=version+1 WHERE member_id=? AND version=?',b.consent,+b.ownerEnabled,name,b.sampleId,id,b.expectedVersion));
  else ss.push(q(db,'INSERT INTO app_smash_profiles VALUES(?,?,?,?,?,?,1)',id,b.consent,+b.ownerEnabled,0,name,b.sampleId));
  ss.push(changed(db),q(db,'INSERT INTO app_smash_eligibility_events VALUES(?,?,?,?)',id,(latest?.revision??0)+1,c.at,+ok),changed(db));
+ // Create both stable IDs once. The UR pool still requires formal admin status.
+ // Do not reactivate a disabled card on a profile edit.
+ if(b.consent==='accepted')for(const rarity of ['SR','UR'])ss.push(q(db,"INSERT INTO app_smash_cards(card_id,rarity,owner_member_id,enabled) VALUES(?,?,?,1) ON CONFLICT(owner_member_id,rarity) WHERE owner_member_id IS NOT NULL DO NOTHING",rarity+'-'+stable,rarity,id));
  if(award)ss.push(journal(c,'first_card',id,5),changed(db));
  return commit(c,ss,{operationId:c.op,version:b.expectedVersion+1,eligible:ok,awarded:award});
 }

@@ -67,3 +67,10 @@ CREATE TRIGGER tr_smash_epoch_delete BEFORE DELETE ON app_smash_program_epoch
 BEGIN SELECT RAISE(ABORT,'SMASH_EPOCH_IMMUTABLE'); END;
 CREATE UNIQUE INDEX app_smash_earned_source_once ON app_smash_ticket_journal(member_id,kind,source_id)
  WHERE kind IN ('practice','duty','shuttle','practice_bonus','visitor');
+
+-- Content for fixed N/R and versioned LR, not member names or personal images.
+CREATE TABLE app_smash_card_content (
+ card_id TEXT PRIMARY KEY REFERENCES app_smash_cards(card_id),
+ display_name TEXT NOT NULL CHECK(length(display_name) BETWEEN 1 AND 40),
+ art_key TEXT NOT NULL CHECK(length(art_key) BETWEEN 3 AND 80)
+);

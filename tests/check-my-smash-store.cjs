@@ -2,6 +2,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),{DatabaseSync}=require('node:sqlite'),{randomUUID}=require('node:crypto');
 module.exports=async function(){
  const {saveMySmashProfile,drawMySmash,exchangeMySmash,lookupMySmashOperation}=await import('../d1-staging/app-native/my-smash-store.mjs');
+ const {readMySmashWallet}=await import('../d1-staging/app-native/my-smash-wallet.mjs');
  const sql=new DatabaseSync(':memory:');
  try{
  sql.exec('PRAGMA foreign_keys=ON');
@@ -29,8 +30,10 @@ module.exports=async function(){
  assert.equal(count(),5);
  const card=sql.prepare('INSERT INTO app_smash_cards VALUES(?,?,?,1)');
  for(const [r,n] of [['N',24],['R',12]])for(let i=0;i<n;i++)card.run(r+'-'+i,r,null);
- card.run('SR-A','SR','M-A');card.run('UR-A','UR','M-A');card.run('LR-1','LR',null);
+ assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM app_smash_cards WHERE owner_member_id='M-A'").get().n,2);card.run('LR-1','LR',null);
+ for(const row of sql.prepare("SELECT card_id FROM app_smash_cards WHERE rarity IN ('N','R','LR')").all())sql.prepare('INSERT INTO app_smash_card_content VALUES(?,?,?)').run(row.card_id,'架空'+row.card_id,'art-'+row.card_id);
  sql.exec("UPDATE app_smash_draw_control SET state='running',reason='none'");
+ let wallet=await readMySmashWallet(ctx({offset:0}));assert.equal(wallet.balance,5);assert.equal(wallet.profile.name,'架空本人');assert.equal(wallet.cards.length,36);assert.equal(wallet.catalogOwned,0);assert.equal(wallet.history[0].kind,'first_card');
  const draw={operationId:randomUUID()};
  failWrite=true;await assert.rejects(drawMySmash(ctx(draw)),/result_unknown/);failWrite=false;
  assert.equal(count(),5);assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM app_smash_inventory').get().n,0);
@@ -38,6 +41,12 @@ module.exports=async function(){
  assert.deepEqual(await drawMySmash(ctx(draw)),won);assert.equal(count(),4);
  assert.equal((await lookupMySmashOperation(ctx(draw))).found,true);
  assert.equal((await lookupMySmashOperation(ctx(draw,otherSess))).found,false);
+ const sr=sql.prepare("SELECT card_id FROM app_smash_cards WHERE owner_member_id='M-A' AND rarity='SR'").get().card_id;
+ sql.prepare("INSERT INTO app_smash_inventory VALUES('M-B',?,1)").run(sr);
+ const peer=await readMySmashWallet(ctx({offset:0},otherSess));assert.equal(peer.cards.find(x=>x.cardId===sr).name,'架空本人');assert.doesNotMatch(JSON.stringify(peer),/M-A|line_user_id/);
+ await saveMySmashProfile(ctx({...profile,operationId:randomUUID(),expectedVersion:3,consent:'withdrawn',ownerEnabled:false}));
+ const memorial=(await readMySmashWallet(ctx({offset:0},otherSess))).cards.find(x=>x.cardId===sr);assert.equal(memorial.name,'記念カード');assert.equal(memorial.artKey,null);
+ await saveMySmashProfile(ctx({...profile,operationId:randomUUID(),expectedVersion:4}));assert.equal(count(),4);
  sql.prepare("INSERT INTO app_smash_inventory VALUES('M-A','N-0',6) ON CONFLICT(member_id,card_id) DO UPDATE SET quantity=6").run();
  const exchange={operationId:randomUUID(),cards:[{cardId:'N-0',quantity:5}]};
  assert.equal((await exchangeMySmash(ctx(exchange))).balance,5);assert.equal(count(),5);
