@@ -14,7 +14,10 @@ module.exports=async function(assets){
   }
   assert.equal(api.bodyAura(r,'shot',s.wind-1,api.sample(r,'shot',s.wind-1)),1);
   assert.ok(api.bodyAura(r,'shot',s.wind+100,api.sample(r,'shot',s.wind+100))>.5);
-  assert.equal(api.bodyAura(r,'shot',s.wind+240,api.sample(r,'shot',s.wind+240)),0);
+  assert.equal(api.bodyAura(r,'shot',s.wind+s.flight*.92,api.sample(r,'shot',s.wind+s.flight*.92)),1);
+  assert.ok(api.bodyAura(r,'shot',s.wind+s.flight,api.sample(r,'shot',s.wind+s.flight))>.7);
+  const fadeEnd=s.wind+s.flight*.92+Math.max(180,s.flight*.26)+1;
+  assert.equal(api.bodyAura(r,'shot',fadeEnd,api.sample(r,'shot',fadeEnd)),0);
   if(r==='LR'){
    const scene=api.sample(r,'shot',s.wind),v1=api.camera(r,'shot',s.wind,scene,1),v2=api.camera(r,'shot',s.wind,scene,2);
    assert.ok(v1.eye[2]<scene.player.root[2]-4&&v2.eye[0]>scene.player.root[0]+3,'front then side');
@@ -41,6 +44,24 @@ module.exports=async function(assets){
  for(const r of ['UR','LR']){
   const s=api.shots[r],total=api.cinematicDuration(r),start=total*(r==='LR'?.29:.36),end=start+(r==='LR'?2400:800);
   for(let ms=start+1;ms<end;ms+=17){const f=api.cinematicFrame(r,ms,total),fx=api.bodyEnergyFrame(r,'shot',f.time,api.sample(r,'shot',f.time),ms);assert.equal(f.time,s.wind);assert.equal(fx.arcs.length,3);assert.equal(fx.sparks.length,64);}
+ }
+ // v18: body fireworks remain visible from every frozen contact camera.
+ for(const r of rarities){
+  const s=api.shots[r],hit=api.sample(r,'shot',s.wind);
+  assert.equal(api.bodyFireworksFrame(r,'shot',0,api.sample(r,'shot',0),0).length,0);
+  assert.notDeepEqual(api.bodyFireworksFrame(r,'shot',s.wind,hit,2000),api.bodyFireworksFrame(r,'shot',s.wind,hit,2100));
+  assert.ok(api.bodyFireworksFrame(r,'shot',s.wind+s.flight,api.sample(r,'shot',s.wind+s.flight),3000).length>0);
+  if(r==='UR'||r==='LR'){
+   const T=api.cinematicDuration(r),start=T*(r==='LR'?.29:.36);
+   const sub=(a,b)=>a.map((x,i)=>x-b[i]),unit=a=>a.map(x=>x/Math.hypot(...a)),dot=(a,b)=>a.reduce((s,x,i)=>s+x*b[i],0),cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+   for(let v=0;v<(r==='LR'?3:1);v++)for(let ms=1;ms<800;ms+=23){
+    const fr=api.cinematicFrame(r,start+v*800+ms,T),sc=api.sample(r,'shot',fr.time),cam=api.camera(r,'shot',fr.time,sc,fr.view),f=unit(sub(cam.focus,cam.eye)),right=unit(cross(f,[0,1,0])),up=cross(right,f);
+    const sparks=api.bodyFireworksFrame(r,'shot',fr.time,sc,start+v*800+ms+api.LOB);
+    assert.equal(sparks.length,r==='LR'?120:90);
+    const visible=sparks.filter(x=>{const d=sub(x.p,cam.eye),z=dot(d,f);return z>.55&&Math.abs(dot(d,up)*cam.zoom*1.52/z)<.95&&Math.abs(dot(d,right)*cam.zoom*1.52/z/(540/620))<.95&&x.alpha>.4;});
+    assert.ok(visible.length>=20,'bright body fireworks in each hold');
+   }
+  }
  }
  assert.equal(api.shots.SR.flight,360);
  const before=api.sample('N','waiting',0);for(const r of rarities){const s=api.shots[r],hit=api.sample(r,'shot',s.wind),end=api.sample(r,'shot',api.duration(r));assert.equal(hit.hit,true);assert.deepEqual(hit.shuttle,hit.target);assert.deepEqual(hit.player.racket,hit.target);assert.equal(end.landed,true);assert.equal(end.shot,s.name);const netTime=s.wind+s.flight*hit.target[2]/(hit.target[2]-s.land[2]);assert.ok(api.sample(r,'shot',netTime).shuttle[1]>1.55,'shot must clear net: '+r);assert.deepEqual(api.sample(r,'waiting',0).shuttle,before.shuttle);for(const ms of [0,s.wind/2,s.wind,s.wind+70,api.duration(r)]){const p=api.sample(r,'shot',ms);assert.ok(p.shuttle.every(Number.isFinite));assert.ok(Object.values(p.player.joints).every(v=>v.every(Number.isFinite)));}}

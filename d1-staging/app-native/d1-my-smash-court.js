@@ -86,9 +86,9 @@
   // Keep the upper arm at shoulder height, then draw the elbow farther back
   // until it runs almost parallel to the body before the swing begins.
   [0,[1,0,0],[0,.03,-1],[0,.03,-1]],
-  [.12,[.96,0,.28],[-.20,.24,-.95],[-.20,.24,-.95]],
-  [.22,[.72,0,.69],[-.22,.46,-.86],[-.22,.46,-.86]],
-  [.34,[.20,0,.98],[-.02,.58,-.82],[-.02,.58,-.82]],
+  [.12,[.99,0,.14],[-.24,.25,-.94],[-.24,.25,-.94]],
+  [.22,[.97,0,.243],[-.48,.46,-.75],[-.48,.46,-.75]],
+  [.34,[.93,0,.37],[-.46,.51,-.73],[-.46,.51,-.73]],
   [.48,[.14,-.02,.99],[.00,.78,-.62],[.00,.78,-.62]],
   [.60,[.89,-.08,.44],[.02,.92,.39],[.02,.92,.39]],
   [.66,[.92,-.13,.37],[.08,.42,.90],[.08,.42,.90]],
@@ -307,11 +307,13 @@
  // Aura remains at full strength throughout the frozen contact; release
  // starts its decay only when the shuttle moves again.
  function bodyAura(r,phase,t,scene){
-  const s=shots[r]||shots.N,k=rank(r);
+  const s=shots[r]||shots.N;
   if(phase==='waiting')return 1;
   if(phase==='lob')return clamp((scene.player.stage||0)/READY_STAGE);
   if(!scene.hit)return 1;
-  return 1-ease(Math.max(0,t-s.wind)/(k>=3?240:140));
+  const after=Math.max(0,t-s.wind),holdUntil=s.flight*.92,fadeSpan=Math.max(180,s.flight*.26);
+  if(after<=holdUntil)return 1;
+  return 1-ease((after-holdUntil)/fadeSpan);
  }
 
  // The common cyan aura transitions into the rarity palette, without a cut.
@@ -338,6 +340,25 @@
    const cycle=((anim/(920+(i%4)*170)+i*.6180339)%1+1)%1,a=i*2.399963+anim/(300+i%5*65),rad=.36+cycle*(.48+boost*.26),y=low+(high-low)*cycle;
    return {p:at(a,y,rad),q:at(a-.14,y-.08-.06*boost,rad-.035),size:(1.1+(i%4)*.5)*(1+.45*boost),alpha:energy*Math.sin(Math.PI*cycle)*(.56+.32*boost),color:auraHue(r,phase,t,i)};
   });return {arcs,sparks};
+ }
+ // Firework bursts belong to the athlete, not the shuttle contact point.
+ // Use presentation time so all impact holds retain expanding, moving sparks.
+ function bodyFireworksFrame(r,phase,t,scene,anim,quality=1){
+  const power=bodyAura(r,phase,t,scene)*auraMix(r,phase,t),k=rank(r);
+  if(power<=0)return [];
+  const j=scene.player.joints,center=mix(j.hip,j.chest,.65),groups=3+(k>=3?2:0)+(k===4?1:0),count=Math.max(8,Math.round((12+k*2)*quality));
+  const out=[];
+  for(let g=0;g<groups;g++){
+   const cycle=((anim/(760+g%3*110)+g/groups)%1+1)%1,angle=g*2.399963+anim/1650;
+   const anchor=add(center,V(Math.cos(angle)*(.49+.05*(g%2)),.18+(g%3-.8)*.46,Math.sin(angle)*(.49+.05*(g%2))));
+   const spread=.12+.57*cycle,alpha=power*(.32+.68*Math.sin(Math.PI*cycle));
+   for(let i=0;i<count;i++){
+    const dy=1-2*(i+.5)/count,az=i*2.399963+g*.73+anim/800,rad=Math.sqrt(1-dy*dy),axis=V(rad*Math.cos(az),dy,rad*Math.sin(az));
+    const p=add(anchor,mul(axis,spread)),q=add(anchor,mul(axis,Math.max(.025,spread-.12-.12*cycle)));
+    out.push({p,q,alpha:alpha*(.73+.27*Math.cos(i*1.7+anim/180)),width:(1.4+.28*k)*(.7+.5*(1-cycle)),color:auraHue(r,phase,t,i+g),star:i%5===0});
+   }
+  }
+  return out;
  }
  // Fixed impact geometry + continuously advancing presentation clock.
  function swingSparks(r,scene,t,anim,quality=1){
@@ -745,6 +766,16 @@
    for(const spark of bodyFX.sparks){const p=fxProject(spark.p),q=fxProject(spark.q);if(!p||!q||Math.hypot(p[0]-q[0],p[1]-q[1])>W*.4)continue;
     ctx.globalAlpha=spark.alpha*.55;ctx.strokeStyle=spark.color;ctx.lineWidth=spark.size*3;ctx.beginPath();ctx.moveTo(q[0],q[1]);ctx.lineTo(p[0],p[1]);ctx.stroke();
     ctx.globalAlpha=spark.alpha;ctx.strokeStyle='#ffffff';ctx.lineWidth=spark.size;ctx.stroke();ctx.fillStyle=spark.color;ctx.beginPath();ctx.arc(p[0],p[1],spark.size*1.3,0,Math.PI*2);ctx.fill();
+   }
+   // A separate composited firework layer keeps the bursts visible even when
+   // the frozen contact camera is on the opposite side of the player mesh.
+   for(const spark of bodyFireworksFrame(r,phase,t,scene,anim,quality)){
+    const p=fxProject(spark.p),q=fxProject(spark.q);if(!p||!q||Math.hypot(p[0]-q[0],p[1]-q[1])>W*.4)continue;
+    ctx.beginPath();ctx.moveTo(q[0],q[1]);ctx.lineTo(p[0],p[1]);
+    ctx.strokeStyle=spark.color;ctx.globalAlpha=spark.alpha*.27;ctx.lineWidth=spark.width*5;ctx.stroke();
+    ctx.globalAlpha=spark.alpha*.88;ctx.lineWidth=spark.width*1.6;ctx.stroke();
+    ctx.strokeStyle='#ffffff';ctx.globalAlpha=spark.alpha*.88;ctx.lineWidth=Math.max(.7,spark.width*.45);ctx.stroke();
+    if(spark.star){const d=2.8+spark.width;ctx.beginPath();ctx.moveTo(p[0]-d,p[1]);ctx.lineTo(p[0]+d,p[1]);ctx.moveTo(p[0],p[1]-d);ctx.lineTo(p[0],p[1]+d);ctx.stroke();}
    }ctx.restore();
    // Soft bloom around the current hit/landing, with a continuous fade.
    // No full-screen strobe; reduced-motion bypasses the animated path.
@@ -784,5 +815,5 @@
   function still(r,phase,ms){stop();select();try{render(r,phase,ms,null,ms);return true;}catch{return false;}}
   return {run,still,stop,reset,prepare,duration:playDuration,mode:()=>selected||'unselected',model:()=>selected==='webgl2'?accelerated?.model?.()||'procedural':'canvas2d'};
  }
- w.SMD1MySmashCourt=Object.freeze({create,sample,duration,LOB,shots,camera,logicalTime,cinematicFrame,cinematicDuration,bodyAura,swingSparks,bodyEnergyFrame,auraHue,auraMix});
+ w.SMD1MySmashCourt=Object.freeze({create,sample,duration,LOB,shots,camera,logicalTime,cinematicFrame,cinematicDuration,bodyAura,swingSparks,bodyEnergyFrame,bodyFireworksFrame,auraHue,auraMix});
 })(window);
