@@ -25,6 +25,31 @@ export async function readMySmashAdmin({db,session:s,body:b}){
  if(state.length!==1||members.length>1000||lr.length>1||cards.length>37)fail('unavailable');await assertAuth(db,s);
  return {state:state[0],members:members.map(m=>({memberId:m.member_id,name:m.display_name,admin:m.is_admin===1,developer:m.developer===1,formal:m.formal===1,limited:m.limited===1,consent:m.consent??'unaccepted',ownerEnabled:m.owner_enabled===1,developerStopped:m.developer_stopped===1,profileVersion:m.profile_version??0,balance:m.balance})),pools:Object.fromEntries(pools.map(x=>[x.rarity,x.n])),lr:lr[0]??null,cards:cards.map(c=>({cardId:c.card_id,rarity:c.rarity,name:c.display_name,artKey:c.art_key}))};
 }
+
+// Developer-only, bounded read of inventory and ticket journal. No original
+// photos, LINE IDs, former member names or raw audit payloads are returned.
+export async function readMySmashAdminInventory({db,session:s,body:b}){
+ exact(b,['mode','target','offset']);
+ if(!['member','card','history'].includes(b.mode)||!(b.target===''||idOk(b.target))||!Number.isSafeInteger(b.offset)||b.offset<0||b.offset>10000)fail('invalid_input');
+ await assertAuth(db,s);
+ const mode=b.mode,card=mode==='card',history=mode==='history';
+ const memberName="CASE WHEN m.active=1 THEN m.display_name ELSE '退会・無効会員' END";
+ const cardName="CASE WHEN c.rarity IN ('SR','UR') THEN CASE WHEN o.active=1 AND p.consent='accepted' THEN p.display_name ELSE '記念カード' END ELSE f.display_name END";
+ const content=" LEFT JOIN app_smash_profiles p ON p.member_id=c.owner_member_id LEFT JOIN members o ON o.member_id=c.owner_member_id LEFT JOIN app_smash_card_content f ON f.card_id=c.card_id";
+ const memberChoices="SELECT ids.member_id AS id,"+memberName+" AS name FROM (SELECT member_id FROM members WHERE active=1 UNION SELECT member_id FROM app_smash_inventory UNION SELECT member_id FROM app_smash_ticket_journal) ids LEFT JOIN members m USING(member_id) ORDER BY name,id LIMIT 1001";
+ const cardChoices="SELECT c.card_id AS id,"+cardName+" AS name,c.rarity FROM app_smash_cards c"+content+" WHERE c.enabled=1 OR EXISTS(SELECT 1 FROM app_smash_inventory i WHERE i.card_id=c.card_id) ORDER BY CASE c.rarity WHEN 'N' THEN 1 WHEN 'R' THEN 2 WHEN 'SR' THEN 3 WHEN 'UR' THEN 4 ELSE 5 END,c.card_id LIMIT 1001";
+ const inv="SELECT i.member_id AS memberId,"+memberName+" AS memberName,c.card_id AS cardId,"+cardName+" AS cardName,c.rarity,i.quantity FROM app_smash_inventory i JOIN app_smash_cards c USING(card_id) LEFT JOIN members m ON m.member_id=i.member_id"+content+" WHERE (?='' OR "+(card?"i.card_id":"i.member_id")+"=?) ORDER BY "+(card?"i.card_id,i.member_id":"i.member_id,i.card_id")+" LIMIT 51 OFFSET ?";
+ const log="SELECT j.member_id AS memberId,"+memberName+" AS memberName,j.kind,j.delta,j.at_raw AS at,CASE WHEN j.kind='manual' THEN json_extract(a.after_json,'$.detail.reason') ELSE NULL END AS reason,CASE WHEN j.kind='manual' AND am.active=1 THEN am.display_name ELSE NULL END AS actor FROM app_smash_ticket_journal j LEFT JOIN members m ON m.member_id=j.member_id LEFT JOIN app_smash_admin_operations a ON j.kind='manual' AND a.kind='grant' AND a.operation_id=j.source_id LEFT JOIN members am ON am.member_id=a.actor_member_id WHERE (?='' OR j.member_id=?) ORDER BY j.at_raw DESC,j.rowid DESC LIMIT 51 OFFSET ?";
+ const ss=[auth(db,s,true),q(db,history?log:inv,b.target,b.target,b.offset)];
+ if(b.offset===0)ss.push(q(db,card?cardChoices:memberChoices));
+ const [,rows,choices]=await batch(db,ss);
+ if(rows.length>51||choices&&choices.length>1000)fail('unavailable');
+ if(rows.some(x=>typeof x.memberName!=='string'||(history?typeof x.kind!=='string'||!Number.isSafeInteger(x.delta)||typeof x.at!=='string':typeof x.cardName!=='string'||!['N','R','SR','UR','LR'].includes(x.rarity)||!Number.isSafeInteger(x.quantity)||x.quantity<1)))fail('unavailable');
+ if(choices?.some(x=>!idOk(x.id)||typeof x.name!=='string'||card&&!['N','R','SR','UR','LR'].includes(x.rarity)))fail('unavailable');
+ await assertAuth(db,s);
+ return {mode,target:b.target,offset:b.offset,choices:choices??null,rows:rows.slice(0,50),nextOffset:rows.length===51?b.offset+50:null};
+}
+
 export async function lookupMySmashAdmin({db,session:s,body:b,auditHmacKey,now=new Date()}){
  const cancel=b?.cancel===true;exact(b,cancel?['operationId','cancel']:['operationId']);if(!uuid(b.operationId))fail('invalid_input');await assertAuth(db,s);
  const op=b.operationId.toLowerCase();let rows;

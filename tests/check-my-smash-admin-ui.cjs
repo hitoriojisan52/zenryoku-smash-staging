@@ -13,5 +13,6 @@ module.exports=async function(assets){
  $('smashAdminAmount').value='3';$('smashAdminReason').value='架空理由';await fire('smashAdminAmount','input');assert.equal($('smashAdminGrant').disabled,false);loss=true;await fire('smashAdminGrant');await fire('smashAdminOk');assert.equal(balance,8);assert.equal(storage.size,1);assert.equal($('smashAdminGrant').disabled,true);
  await fire('smashAdminResolve');assert.equal(storage.size,0);assert.equal(balance,8);window.SMD1MySmashAdmin.close();assert.equal($('smashAdmin').hidden,true);assert.equal($('smashAdminMember').children.length,0);
  run('true','false');window.SMD1MySmashAdmin.setup('a'.repeat(64));await flush();assert.equal($('smashAdminGrant').disabled,true);assert.equal($('smashAdminPause').disabled,true);assert.equal($('smashPreviewNote').hidden,false);window.SMD1MySmashAdmin.close();
+ await require('./check-my-smash-admin-inventory-ui.cjs')(assets);
  console.log('My Smash developer UI: server flag, confirmed resume/grant, lost reply blocks duplicate, lookup and cleanup PASS');
 };
