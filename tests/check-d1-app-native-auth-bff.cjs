@@ -1513,6 +1513,13 @@ const {DatabaseSync}=require('node:sqlite');
  assert.equal((await ncall('settings',{kind:'group',memberId:null,enabled:true,expectedVersion:0,operationId:'OP-NOTIFY-GROUP-0001'})).status,200);
  assert.equal((await list()).notification.groupEnabled,true);
  assert.deepEqual((await (await ncall('history',{month:'2026-11'})).json()).data.entries,[]);
+ const {runNotifications,notificationDay,thirdDay}=await import('../d1-staging/app-native/notifications.mjs');
+ const scheduled=new Date('2026-11-25T03:00:00Z'),controller={cron:'0 3 * * *',scheduledTime:scheduled.getTime()};
+ assert.equal(notificationDay(controller,scheduled),'2026-11-25');assert.equal(notificationDay(controller,new Date(scheduled.getTime()+600001)),null);assert.equal(thirdDay('2026-12-30'),'2027-01-02');assert.equal(thirdDay('2028-02-27'),'2028-03-01');
+ // Existing fully constrained fixture remains unchanged. Add only a separate
+ // candidate run using an intentionally non-sending environment.
+ assert.deepEqual(await runNotifications(controller,ne,{clock:()=>scheduled,fetchImpl:()=>{throw Error('must not call LINE')}}),{ok:true,skipped:true});
+ assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM app_notification_runs').get().n,0);
  console.log('Notification settings HTTP: admin and flag gates, default ON/OFF, idempotent mutation, version conflict, group approval and empty history PASS');
  }
  const auditMembers=await lc('developer/audit-members',th,{},devEnv);assert.equal(auditMembers.status,200);const audUsers=(await auditMembers.json()).data.members;assert.ok(audUsers.some(x=>x.memberId===dev));assert.ok(audUsers.every(x=>!Object.hasOwn(x,'lineUserId')));

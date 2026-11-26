@@ -77,7 +77,7 @@ async function targetGroups(db,day){
  const answers=rows(await q(db,"SELECT a.participant_id,a.practice_id FROM attendances a JOIN practices p ON p.practice_id=a.practice_id WHERE p.practice_date=? AND p.enabled=1",thirdDay(day)).all());
  const keys=new Set(answers.map(a=>a.participant_id+'|'+a.practice_id)),groups=new Map();
  for(const m of ms){const missing=ps.filter(p=>!keys.has(m.member_id+'|'+p.practice_id));if(!missing.length)continue;const k=JSON.stringify(missing.map(p=>p.practice_id));if(!groups.has(k))groups.set(k,{ps:missing,ms:[]});groups.get(k).ms.push(m);}
- if(groups.size>10)fail('unavailable');return [...groups.values()];
+ if(groups.size>5)fail('unavailable');return [...groups.values()];
 }
 async function provider(token,fetchImpl,path,body,key){
  const resp=await fetchImpl('https://api.line.me'+path,{method:body?'POST':'GET',redirect:'manual',cache:'no-store',headers:{authorization:'Bearer '+token,...(body?{'content-type':'application/json','X-Line-Retry-Key':key}:{})},...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(8000)});
@@ -119,8 +119,10 @@ export async function runNotifications(controller,env,{clock=()=>new Date(),fetc
     const to=env.APP_NATIVE_NOTIFICATION_GROUP_ID,auth=await getToken();
     const summary=await provider(auth,fetchImpl,'/v2/bot/group/'+to+'/summary'),size=await provider(auth,fetchImpl,'/v2/bot/group/'+to+'/members/count');
     if(summary?.groupId!==to||!clean(summary.groupName,200)||!count(size?.count)||size.count===0)fail('unavailable');
-    const current=await q(db,"SELECT group_enabled FROM app_notification_settings WHERE singleton_key='notifications'").first();
+    await available();const current=await q(db,"SELECT group_enabled FROM app_notification_settings WHERE singleton_key='notifications'").first();
+    ps=rows(await q(db,practiceSql+' AND p.practice_date>=? ORDER BY p.practice_date,p.start_time,p.practice_id LIMIT 121',day).all());
     if(current?.group_enabled!==1)await record('group',ps,[],0,'skipped','設定OFF');
+    else if(!ps.length||ps.length>120)await record('group',[],[],0,'skipped','受付中の日程なし・件数超過');
     else await deliver('group',ps,[summary.groupName],size.count,'/v2/bot/message/push',{to,messages:groupMessages(ps,env)});
    }
   }catch{await record('group',[],[],0,'skipped','日程・配信先・利用枠を確認できません');}
