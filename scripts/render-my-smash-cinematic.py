@@ -7,8 +7,18 @@ are a starting point, not measured mocap. Inspect the proof before adoption.
 import argparse, ast, base64, json, math, os, re, sys
 from pathlib import Path
 import bpy
-import numpy as np
 from mathutils import Vector, Matrix, Quaternion
+
+# Only the vector/scalar subset used by the existing motion reference.
+# Blender's bundled mathutils is sufficient; avoid external Python packages.
+class NumpySubset:
+    class linalg:
+        norm=staticmethod(lambda x: Vector(x).length)
+    array=staticmethod(lambda x,dtype=None: Vector(x))
+    clip=staticmethod(lambda x,lo,hi: max(lo,min(hi,x)))
+    dot=staticmethod(lambda x,y: Vector(x).dot(Vector(y)))
+    linspace=staticmethod(lambda a,b,n: [a+(b-a)*i/(n-1) for i in range(n)])
+np=NumpySubset()
 
 ROOT=Path(__file__).resolve().parents[1]
 P=argparse.ArgumentParser()
@@ -217,12 +227,16 @@ rackets=[racket('Racket player'),racket('Racket opponent')]
 def set_pose(actor,p,rack):
     rig,names,roots,rest=actor
     # Model root: real weight transfer and jumping are driven by reference pelvis.
-    origin=cv(p['root']);yaw=math.atan2(float(p['side'][2]),float(p['side'][0]))
+    origin=cv(p['root']);yaw=math.atan2(-float(p['side'][2]),float(p['side'][0]))
     trans=Matrix.Translation(origin)@Matrix.Rotation(yaw,4,'Z')
     for o,m in zip(roots,rest):o.matrix_world=trans@m
     for b in rig.pose.bones:b.matrix_basis=Matrix.Identity(4)
     bpy.context.view_layer.update()
     B=lambda k:rig.pose.bones[names[k]]
+    # Move pelvis to the actual motion reference before retargeting the limbs.
+    delta=cv(p['hip'])-(rig.matrix_world@B('pelvis').head)
+    for o in roots:o.matrix_world=Matrix.Translation(delta)@o.matrix_world
+    bpy.context.view_layer.update()
     direction=lambda a,b:cv(p[b]-p[a])
     def aim(k,child,target):
         b=B(k);c=B(child);inv=rig.matrix_world.to_3x3().inverted()
@@ -232,6 +246,21 @@ def set_pose(actor,p,rack):
         mat=(q.to_matrix().to_4x4()@b.matrix.to_3x3().to_4x4())
         mat.translation=b.head;b.matrix=mat
         bpy.context.view_layer.update()
+    def point(k):return rig.matrix_world@B(k).head
+    def two_bone(a,b,c,goal,hint):
+        root=point(a);middle=point(b);end=point(c)
+        l1=(middle-root).length;l2=(end-middle).length
+        axis=goal-root
+        if axis.length<.0001:return
+        dist=max(abs(l1-l2)+.001,min(l1+l2-.001,axis.length));axis.normalize()
+        along=(l1*l1-l2*l2+dist*dist)/(2*dist)
+        bend=hint-root;perp=bend-axis*bend.dot(axis)
+        if perp.length<.0001:perp=middle-root-axis*(middle-root).dot(axis)
+        if perp.length<.0001:perp=axis.cross(Vector((0,0,1)))
+        if perp.length<.0001:perp=axis.cross(Vector((1,0,0)))
+        joint=root+axis*along+perp.normalized()*math.sqrt(max(0,l1*l1-along*along))
+        end_goal=root+axis*dist
+        aim(a,b,joint-root);aim(b,c,end_goal-point(b))
     # Retarget joint directions on the skin, not disconnected primitives.
     aim('spine_1','spine_2',direction('hip','chest'))
     aim('spine_2','neck_1',direction('chest','neck'))
@@ -239,10 +268,8 @@ def set_pose(actor,p,rack):
     for side,k in [('r',1),('l',0)]:
         shoulder='rs' if side=='r' else 'ls';elbow='re' if side=='r' else 'le';hand='rh' if side=='r' else 'lh'
         aim('clavicle'+side,'upperarm'+side,direction('chest',shoulder))
-        aim('upperarm'+side,'lowerarm'+side,direction(shoulder,elbow))
-        aim('lowerarm'+side,'hand'+side,direction(elbow,hand))
-        aim('thigh'+side,'calf'+side,cv(p['knees'][k]-p['hips'][k]))
-        aim('calf'+side,'foot'+side,cv(p['feet'][k]-p['knees'][k]))
+        two_bone('upperarm'+side,'lowerarm'+side,'hand'+side,cv(p[hand]),cv(p[elbow]))
+        two_bone('thigh'+side,'calf'+side,'foot'+side,cv(p['feet'][k]),cv(p['knees'][k]))
         # Stable forward-facing shoe, not a floating toe point.
         aim('foot'+side,'ball'+side,cv(-p['back']))
     rack.location=rig.matrix_world@B('handr').head
@@ -267,8 +294,9 @@ def pose_at(key,index):
     return ns['branch'](key,index/30)
 def render(key,index):
     p,other,ball,d,eye,focus,zoom,path,hit,landed=pose_at(key,index)
-    racket_tip=set_pose(player,p,rackets[0]);set_pose(opponent,other,rackets[1])
+    racket_tip=set_pose(player,p,rackets[0]);other_tip=set_pose(opponent,other,rackets[1])
     sh.location=cv(ball)
+    if key=='COMMON' and index<5:sh.location=sh.location.lerp(other_tip,float(1-ease(index/5)))
     if key!='COMMON':
         wind=ns['RARE'][key][1];delta=index/30-wind
         # Anchor the visual shuttle to the actual rig's racket at contact, with
@@ -286,6 +314,16 @@ def render(key,index):
         chase=float(ease(f/.55)*(1-ease((f-.82)/.18)))
         target=target.lerp(sh.location,.55*chase)
         zoom*=1+.36*chase
+    # Broadcast-style insert: shuttle close-up only during flight, then return
+    # to the exact shared ready camera. Cuts never alter the TAP boundary.
+    if key=='COMMON' and 20<=index<=32:
+        cam.location=sh.location+Vector((.85,-1.30,.35));target=sh.location;zoom=1.4
+    elif key!='COMMON':
+        rank=['N','R','SR','UR','LR'].index(key);wind=ns['RARE'][key][1];impact=frames[key][0]/30;t=index/30
+        f=(t-wind)/max(.01,impact-wind)
+        if .18<=f<=.58 and rank>=2:
+            flight_dir=cv(d).normalized() if np.linalg.norm(d)>1e-6 else Vector((0,1,0))
+            cam.location=sh.location-flight_dir*1.35+Vector((.65,0,.32));target=sh.location;zoom=1.52
     cam.rotation_euler=(target-cam.location).to_track_quat('-Z','Y').to_euler()
     cam_data.lens=42*float(zoom);cam_data.dof.focus_distance=(target-cam.location).length
     for o in [trail,*rings,*particles]:o.hide_render=True
@@ -314,7 +352,7 @@ if args.full:
 else:
     # Limited real rendered proof of the six shot types. Quality approval first,
     # rather than generating hundreds of frames that may need to be discarded.
-    tasks=[('COMMON',frames['COMMON'][0]),('N',frames['N'][0]//2),('R',frames['R'][0]//2),('SR',frames['SR'][0]//2),('UR',frames['UR'][0]//2),('LR',0),('LR',frames['LR'][0]//2),('LR',frames['LR'][0])]
+    tasks=[('COMMON',26),('COMMON',frames['COMMON'][0]),('N',frames['N'][0]//2),('R',frames['R'][0]//2),('SR',frames['SR'][0]//2),('UR',frames['UR'][0]//2),('LR',0),('LR',frames['LR'][0]//2),('LR',frames['LR'][0])]
 for key,i in tasks:render(key,i)
 (args.out/'render-manifest.json').write_text(json.dumps({'frames':tasks,'fps':30,'width':args.width,'height':int(args.width*1.5),'full':args.full,'motion':'manual-keyframe-retarget; mocap not yet integrated','model':'Mannequiny, GDQuest/Luciano Munoz/contributors CC BY 4.0'},indent=2))
 print('CINEMATIC_RENDER_COMPLETE',len(tasks),flush=True)
