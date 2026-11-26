@@ -4,6 +4,7 @@ import {effectiveDutySql} from './effective-role.mjs';
 import {ScheduleWriteError,appNativeNowJst,appNativeHashRequest,appNativeLookupOperation} from './schedule-add.mjs';
 import {ledgerColumns,ledgerSnapshotSql} from './participation-ledger.mjs';
 import {verifyReceiptCustody,receiptCustodySql} from './receipt.mjs';
+import {practiceRewardEventStatements} from './my-smash-rewards.mjs';
 export const ledgerErrorDetails=Object.freeze(['LEDGER_FIELDS','LEDGER_DATE_FORMAT','LEDGER_DATE_FUTURE','LEDGER_LABEL','LEDGER_AMOUNT','LEDGER_KIND','LEDGER_ID','LEDGER_VERSION','LEDGER_OPENING_DATE','LEDGER_CONFIRMED_BALANCE','LEDGER_CONFIRM_ORDER','LEDGER_UNLOCK_ORDER','LEDGER_LOCKED','LEDGER_STATE']);
 const fail=(c,detail)=>{const e=new ScheduleWriteError(c);if(ledgerErrorDetails.includes(detail))e.detail=detail;throw e;};
 const q=(db,s,...v)=>db.prepare(s).bind(...v);
@@ -70,7 +71,7 @@ export async function lookupLedger({db,verifiedLineSubject:sub,body:b}={}){
  exact(b,['operationId','rowId']);if(!opOk(b.operationId)||!rowOk(b.rowId))fail('invalid_input');const m=await actor(db,sub),a=receipt(await appNativeLookupOperation(db,b.operationId),m,b);
  return done(a?{status:'committed',result:a.response}:{status:'unknown'});
 }
-export async function changeLedger({db,verifiedLineSubject:sub,body:b,now,auditHmacKey,store}={}){
+export async function changeLedger({db,verifiedLineSubject:sub,body:b,now,auditHmacKey,store,mySmashMutationsEnabled=false}={}){
  if(!b||!['add','edit','delete','confirm','unlock'].includes(b.action))fail('invalid_input');
  const adding=b.action==='add',editing=b.action==='edit',fieldsNeeded=adding||editing;
  exact(b,['operationId','action','rowId',...(!adding?['expectedVersion']:[]),...(fieldsNeeded?['kind','date',...(b.kind==='reimbursement'?['item','payee','amount']:['label','income','expense'])]:[])]);
@@ -125,5 +126,6 @@ export async function changeLedger({db,verifiedLineSubject:sub,body:b,now,auditH
  }
  const response={operationId:b.operationId,rowId:b.rowId,action:b.action,version:target?.version??original.version+1};
  stmts.push(q(db,"INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,'ledger.change',?,?,?,?)",b.operationId,m.member_id,at,b.rowId,JSON.stringify({requestHash:hash,before:original||null,after:target||null,response,...(b.action==='delete'&&custody?.files.length?{receiptManifest:custody.files}:{})})));one();
+ if(mySmashMutationsEnabled&&b.action==='confirm'&&target?.kind==='practice')stmts.push(...practiceRewardEventStatements(db,{practiceId:target.practice_id,at,operationId:b.operationId,mode:'confirm'}));
  await batch(db,stmts,true);return done(response);
 }

@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),{DatabaseSync}=require('node:sqlite');
 module.exports=async function(){
- const {settleMySmashRewards}=await import('../d1-staging/app-native/my-smash-rewards.mjs');
+ const {settleMySmashRewards,practiceRewardEventStatements}=await import('../d1-staging/app-native/my-smash-rewards.mjs');
  const sql=new DatabaseSync(':memory:');sql.exec('PRAGMA foreign_keys=ON');
  try{
  for(const p of ['d1-staging/migrations/0002_business_skeleton.sql','d1-staging/phase38/app-native-candidate.sql','d1-staging/app-native/schedule-confirm-guards-candidate.sql','d1-staging/app-native/my-smash-candidate.sql','d1-staging/app-native/developer-candidate.sql','d1-staging/app-native/my-smash-publication-candidate.sql','d1-staging/app-native/my-smash-store-candidate.sql'])sql.exec(fs.readFileSync(path.resolve(__dirname,'..',p),'utf8'));
@@ -21,7 +21,7 @@ module.exports=async function(){
  const visitor=(day,paid)=>{const id='PR-'+day;sql.prepare("INSERT INTO attendances(practice_id,participant_id,display_name,category,attending,registered_by_member_id) VALUES(?,'V-1','visitor','visitor',1,'M-A')").run(id);sql.prepare("INSERT INTO payments(practice_id,participant_id,completed) VALUES(?,'V-1',?)").run(id,paid);sql.prepare("INSERT INTO visitor_requests(request_id,practice_id,participant_id,name,status,requested_by_member_id) VALUES(?,?,'V-1','visitor','approved','M-A')").run('REQ-'+day,id);};
  visitor(2,1);visitor(3,1);visitor(7,1);visitor(10,0);
  let failure=false;
- const db={prepare(s){const bind=(...v)=>({s,v,first:async()=>sql.prepare(s).get(...v)||null});return {...bind(),bind};},async batch(ss){sql.exec('BEGIN');try{const out=ss.map(({s,v})=>{if(failure&&s.startsWith('WITH candidates')&&s.includes('SMASH-VISITOR'))throw Error('fixture rollback');const st=sql.prepare(s);return {success:true,results:st.columns().length?st.all(...v):(st.run(...v),[])};});sql.exec('COMMIT');return out;}catch(e){sql.exec('ROLLBACK');throw e;}}};
+ const db={prepare(s){const bind=(...v)=>({s,v,first:async()=>sql.prepare(s).get(...v)||null,all:async()=>({success:true,results:sql.prepare(s).all(...v)})});return {...bind(),bind};},async batch(ss){sql.exec('BEGIN');try{const out=ss.map(({s,v})=>{if(failure&&s.startsWith('WITH params')&&s.includes('difference AS'))throw Error('fixture rollback');const st=sql.prepare(s);return {success:true,results:st.columns().length?st.all(...v):(st.run(...v),[])};});sql.exec('COMMIT');return out;}catch(e){sql.exec('ROLLBACK');throw e;}}};
  const ctx={db,session:{source:'liff',sub,memberBinding:'M-A'},body:{},now:new Date('2026-11-26T10:00:00Z')};
  assert.equal((await settleMySmashRewards(ctx)).balance,0);
  sql.exec("UPDATE app_smash_program_epoch SET activated_at='2026-11-02T00:00:00.000Z'");
@@ -29,11 +29,60 @@ module.exports=async function(){
  assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM app_smash_ticket_journal').get().n,0);
  const earned=await settleMySmashRewards(ctx);
  assert.equal(earned.eligiblePractices,5);assert.equal(earned.balance,28);
- assert.equal(earned.visitorJournalEntries,2);
- const replay=await settleMySmashRewards(ctx);assert.equal(replay.balance,28);assert.equal(replay.practiceJournalEntries,0);assert.equal(replay.visitorJournalEntries,0);
+ assert.equal(earned.journalEntries,10);
+ const replay=await settleMySmashRewards(ctx);assert.equal(replay.balance,28);assert.equal(replay.journalEntries,0);
  assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM app_smash_ticket_journal WHERE kind='practice_bonus'").get().n,1);
  assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM app_smash_ticket_journal WHERE source_id IN ('PR-1','PR-7','PR-11','PR-12','PR-27')").get().n,0);
- sql.exec("UPDATE app_smash_ticket_program SET state='retired'");assert.equal((await settleMySmashRewards(ctx)).balance,28);
- console.log('My Smash rewards: launch/ended/confirmed/paid historical qualification, distinct visitor/date, fifth bonus, rollback and replay PASS (SQLite only)');
+ // Temporary account opening retains the credit, even when attendance changes.
+ sql.exec("UPDATE ledger_rows SET status='open' WHERE practice_id='PR-2'; UPDATE attendances SET attending=0 WHERE practice_id='PR-2' AND participant_id='M-A'; UPDATE visitor_requests SET status='rejected' WHERE practice_id='PR-2'");
+ assert.equal((await settleMySmashRewards(ctx)).balance,28);
+ sql.exec("UPDATE ledger_rows SET status='confirmed' WHERE practice_id='PR-2'");
+ let adjusted=await settleMySmashRewards(ctx);assert.equal(adjusted.eligiblePractices,4);assert.equal(adjusted.balance,17);assert.equal((await settleMySmashRewards(ctx)).journalEntries,0);
+ assert.equal(sql.prepare("SELECT SUM(delta) n FROM app_smash_ticket_journal WHERE kind='practice_bonus_adjust'").get().n,-3);
+ // Reconfirmed restoration re-awards only the difference, and a category change
+ // moves the duty/shuttle component without issuing another participation.
+ sql.exec("UPDATE ledger_rows SET status='open' WHERE practice_id='PR-2'; UPDATE attendances SET attending=1,category='shuttle' WHERE practice_id='PR-2' AND participant_id='M-A'; UPDATE visitor_requests SET status='approved' WHERE practice_id='PR-2'; UPDATE ledger_rows SET status='confirmed' WHERE practice_id='PR-2'");
+ adjusted=await settleMySmashRewards(ctx);assert.equal(adjusted.eligiblePractices,5);assert.equal(adjusted.balance,28);assert.equal((await settleMySmashRewards(ctx)).journalEntries,0);
+ // An audited deletion revokes the original participation; no double deduction.
+ sql.exec("UPDATE ledger_rows SET status='open' WHERE practice_id='PR-4'; DELETE FROM payments WHERE practice_id='PR-4'; DELETE FROM attendances WHERE practice_id='PR-4'; DELETE FROM ledger_rows WHERE practice_id='PR-4'; DELETE FROM practices WHERE practice_id='PR-4'; INSERT INTO practice_delete_archive_chunks VALUES('OP-DELETE','PR-4','2026-11-26T10:00:00.000Z','M-A',1,1,'{}','completed'); INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES('OP-DELETE','schedule.delete','M-A','2026-11-26T10:00:00.000Z','PR-4','{\"response\":{\"archived\":true}}')");
+ adjusted=await settleMySmashRewards(ctx);assert.equal(adjusted.eligiblePractices,4);assert.equal(adjusted.balance,22);
+ assert.equal((await settleMySmashRewards(ctx)).journalEntries,0);
+ // Spending is not rolled back. Corrections can produce a negative balance.
+ sql.exec("INSERT INTO app_smash_ticket_journal VALUES('OP-SPENT','M-A','draw','N-01',-25,'2026-11-26T10:00:00.000Z')");
+ assert.equal((await settleMySmashRewards(ctx)).balance,-3);
+ // New independent ended date: actual ledger API, not a direct SQL confirmation.
+ const {changeLedger}=await import('../d1-staging/app-native/ledger.mjs');
+ const {previewAppNativeScheduleDelete,deleteAppNativeSchedule}=await import('../d1-staging/app-native/schedule-delete.mjs');
+ // All earlier open dates must be confirmed first; use the actual ledger order.
+ sql.exec("UPDATE ledger_rows SET status='confirmed' WHERE status='open';");
+ // Only dates up to Nov 26 are eligible. Use a fresh later date and time.
+ const pid='PR-SYN-REWARD-28',op='OP-SYN-REWARD-PUBLISH';
+ sql.prepare("INSERT INTO practices(practice_id,practice_date,place,start_time,end_time,hours,enabled,version) VALUES(?,'2026-11-28','架空','09:00','11:00',2,0,0)").run(pid);
+ sql.prepare("INSERT INTO ledger_rows(row_id,ledger_date,label,balance_yen,kind,practice_id,status,version,publish_operation_id) VALUES(?,'2026-11-28','fixture',0,'practice',?,'open',1,?)").run('P-'+pid,pid,op);
+ sql.prepare("UPDATE practices SET enabled=1,version=1,confirm_operation_id=? WHERE practice_id=?").run(op,pid);
+ sql.prepare("INSERT INTO attendances(practice_id,participant_id,display_name,category,attending,registered_by_member_id) VALUES(?,'M-A','fixture','duty',1,'M-A')").run(pid);
+ sql.prepare("INSERT INTO payments(practice_id,participant_id,completed) VALUES(?,'M-A',1)").run(pid);
+ // Qualification at the event end, even if owner is currently OFF.
+ sql.exec("INSERT INTO app_smash_eligibility_events VALUES('M-A',5,'2026-11-28T00:00:00.000Z',1),('M-A',6,'2026-11-28T03:00:00.000Z',0)");
+ const biz={db,verifiedLineSubject:sub,now:new Date('2026-11-28T10:00:00Z'),auditHmacKey:'a'.repeat(64),mySmashMutationsEnabled:true};
+ const confirm={operationId:'OP-SYN-REWARD-CONFIRM',action:'confirm',rowId:'P-'+pid,expectedVersion:1};
+ const net=()=>sql.prepare("SELECT COALESCE(SUM(delta),0) n FROM app_smash_ticket_journal WHERE source_id=?").get(pid).n;
+ sql.exec("CREATE TRIGGER fixture_reward_fail BEFORE INSERT ON app_smash_ticket_journal WHEN NEW.source_id='PR-SYN-REWARD-28' BEGIN SELECT RAISE(ABORT,'fixture'); END");
+ await assert.rejects(changeLedger({...biz,body:confirm}),/result_unknown/);assert.equal(net(),0);assert.equal(sql.prepare("SELECT status FROM ledger_rows WHERE row_id=?").get('P-'+pid).status,'open');
+ sql.exec("DROP TRIGGER fixture_reward_fail");
+ const result=await changeLedger({...biz,body:confirm});assert.equal(net(),5);assert.deepEqual(await changeLedger({...biz,body:confirm}),result);assert.equal(net(),5);
+ const unlock={operationId:'OP-SYN-REWARD-UNLOCK',action:'unlock',rowId:'P-'+pid,expectedVersion:2};await changeLedger({...biz,body:unlock});assert.equal(net(),5);
+ sql.prepare("UPDATE attendances SET category='member' WHERE practice_id=?").run(pid);
+ await changeLedger({...biz,body:{...confirm,operationId:'OP-SYN-REWARD-RECONFIRM',expectedVersion:3}});assert.equal(net(),3);
+ await changeLedger({...biz,body:{...unlock,operationId:'OP-SYN-REWARD-UNLOCK2',expectedVersion:4}});assert.equal(net(),3);
+ sql.exec(fs.readFileSync(path.resolve(__dirname,'../d1-staging/app-native/schedule-delete-guards-candidate.sql'),'utf8'));
+ const dp={practiceId:pid,expectedVersion:1};const preview=(await previewAppNativeScheduleDelete({...biz,body:dp})).data;
+ const del={...dp,operationId:'OP-SYN-REWARD-DELETE',previewToken:preview.previewToken};
+ await deleteAppNativeSchedule({...biz,body:del});assert.equal(net(),0);assert.equal(sql.prepare("SELECT COUNT(*) n FROM practices WHERE practice_id=?").get(pid).n,0);
+ await deleteAppNativeSchedule({...biz,body:del});assert.equal(net(),0);
+ // Real production routes remain disabled; this fixture is local only.
+ sql.exec("UPDATE app_smash_ticket_program SET state='retired'");const retired=await settleMySmashRewards({...ctx,now:biz.now});assert.equal(retired.journalEntries,0);
+ console.log('My Smash rewards: actual ledger confirm/unlock/reconfirm and schedule delete transaction, rollback and replay PASS (SQLite only)');
+ console.log('My Smash rewards: launch/ended/confirmed/paid historical qualification, distinct visitor/date, fifth bonus, immutable correction, open retention, re-award, deletion, negative balance, rollback and replay PASS (SQLite only)');
  }finally{sql.close();}
 };
