@@ -4,6 +4,7 @@
 import {appNativeHashRequest} from './schedule-add.mjs';
 import {sanitizeCardJpeg,cardImageHash} from './my-smash-image.mjs';
 import {assertMySmashAccess,scopedMySmashDb} from './my-smash-read.mjs';
+import {validSample,sampleSelectionFence} from './my-smash-samples.mjs';
 import {mySmashRewardPending,mySmashRewardFence} from './my-smash-rewards.mjs';
 import {cardEligible,firstCardReward,chooseGachaCard,duplicateExchangeReward,validateDrawPools,RARITIES} from './my-smash-gacha-policy.mjs';
 const q=(db,s,...v)=>db.prepare(s).bind(...v);
@@ -93,7 +94,7 @@ export async function saveMySmashProfile(args){
  if(custom){fields.push('effect','creatorVisible');if(!['none','glow','sparkle','warm','mono','cool','vivid','soft','sepia','neon','gold','hologram'].includes(b.effect)||typeof b.creatorVisible!=='boolean'||b.creatorVisible&&b.consent!=='accepted')fail('invalid_input');}
  if(imageAction!==null){if(!imageEnabled||!['keep','sample','upload'].includes(imageAction))fail('invalid_input');fields.push('imageAction');if(imageAction==='upload')fields.push('jpegBase64');}
  exact(b,fields);if(imageAction==='upload'&&b.consent!=='accepted'||imageAction==='sample'&&b.consent!=='accepted')fail('invalid_input');
- if(!natural(b.expectedVersion)||b.expectedVersion>=Number.MAX_SAFE_INTEGER||!['accepted','withdrawn'].includes(b.consent)||typeof b.ownerEnabled!=='boolean'||b.consent==='withdrawn'&&b.ownerEnabled||typeof b.displayName!=='string'||!b.displayName.trim()||b.displayName.trim().length>40||/[\u0000-\u001f\u007f]/.test(b.displayName)||!/^S(?:0[1-9]|1[0-9]|2[0-4])$/.test(b.sampleId))fail('invalid_input');
+ if(!natural(b.expectedVersion)||b.expectedVersion>=Number.MAX_SAFE_INTEGER||!['accepted','withdrawn'].includes(b.consent)||typeof b.ownerEnabled!=='boolean'||b.consent==='withdrawn'&&b.ownerEnabled||typeof b.displayName!=='string'||!b.displayName.trim()||b.displayName.trim().length>40||/[\u0000-\u001f\u007f]/.test(b.displayName)||!validSample(b.sampleId,args.mySmashSamplesEnabled===true))fail('invalid_input');
  const name=b.displayName.trim();
  // Normalize before hashing. Only the resulting JPEG digest goes into the immutable receipt.
  const picture=imageAction==='upload'?sanitizeCardJpeg(b.jpegBase64):null;
@@ -112,6 +113,7 @@ export async function saveMySmashProfile(args){
  const award=firstCardReward({programState:state,eligible:ok,alreadyGranted:first[0]?.n===1});
  const stable=await appNativeHashRequest(args.auditHmacKey,['my-smash.card.v1',id]);
  const ss=[guard(db,program+'=? AND '+epoch+'=?',state,c.at,states[0]?.started),guard(db,'COALESCE((SELECT version FROM app_smash_profiles WHERE member_id=?),0)=?',id,b.expectedVersion),guard(db,"COALESCE((SELECT MAX(revision) FROM app_smash_eligibility_events WHERE member_id=?),0)=? AND NOT EXISTS(SELECT 1 FROM app_smash_eligibility_events WHERE member_id=? AND at_raw>?)",id,latest?.revision??0,id,c.at)];
+ if(args.mySmashSamplesEnabled===true)ss.push(sampleSelectionFence(db,b.sampleId,old?.sample_id??null,imageAction==='upload'));
  if(old)ss.push(q(db,'UPDATE app_smash_profiles SET consent=?,owner_enabled=?,display_name=?,sample_id=?,'+(unified?'developer_stopped=0,':'')+'version=version+1 WHERE member_id=? AND version=?',b.consent,+b.ownerEnabled,name,b.sampleId,id,b.expectedVersion));
  else ss.push(q(db,'INSERT INTO app_smash_profiles VALUES(?,?,?,?,?,?,1)',id,b.consent,+b.ownerEnabled,0,name,b.sampleId));
  ss.push(changed(db),q(db,'INSERT INTO app_smash_eligibility_events VALUES(?,?,?,?)',id,(latest?.revision??0)+1,c.at,+ok),changed(db));

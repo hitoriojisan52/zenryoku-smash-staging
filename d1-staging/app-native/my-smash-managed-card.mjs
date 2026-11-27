@@ -2,6 +2,7 @@
 import {appNativeHashRequest} from './schedule-add.mjs';
 import {sanitizeCardJpeg,cardImageHash} from './my-smash-image.mjs';
 import {assertMySmashAccess,scopedMySmashDb} from './my-smash-read.mjs';
+import {validSample,sampleSelectionFence} from './my-smash-samples.mjs';
 const q=(db,s,...v)=>db.prepare(s).bind(...v);
 const fail=code=>{throw Object.assign(Error(code),{code});};
 const guard=(db,s,...v)=>q(db,"SELECT CASE WHEN ("+s+") THEN 1 ELSE json_extract('SMASH_MANAGED_CARD_GUARD','$.ok') END AS authorized",...v);
@@ -47,7 +48,7 @@ export async function readManagedCard(args){
 export async function saveManagedCard(args){
  const b=args.body,mode=b?.mode,upload=b?.imageAction==='upload';
  exact(b,['mode','operationId','expectedVersion','cardVersion','name','artKey','effect','imageAction',...(mode==='fixed'?['cardId']:[]),...(upload?['jpegBase64']:[])]);
- if(!uuid(b.operationId)||!Number.isSafeInteger(b.expectedVersion)||b.expectedVersion<1||b.expectedVersion>=Number.MAX_SAFE_INTEGER||!Number.isSafeInteger(b.cardVersion)||b.cardVersion<0||b.cardVersion>=Number.MAX_SAFE_INTEGER||typeof b.name!=='string'||!b.name.trim()||b.name.trim().length>40||/[\u0000-\u001f\u007f]/.test(b.name)||!effects.has(b.effect)||!['keep','sample','upload'].includes(b.imageAction)||typeof b.artKey!=='string'||!/^S(?:0[1-9]|1[0-9]|2[0-4])$/.test(b.artKey)&&b.imageAction!=='keep')fail('invalid_input');
+ if(!uuid(b.operationId)||!Number.isSafeInteger(b.expectedVersion)||b.expectedVersion<1||b.expectedVersion>=Number.MAX_SAFE_INTEGER||!Number.isSafeInteger(b.cardVersion)||b.cardVersion<0||b.cardVersion>=Number.MAX_SAFE_INTEGER||typeof b.name!=='string'||!b.name.trim()||b.name.trim().length>40||/[\u0000-\u001f\u007f]/.test(b.name)||!effects.has(b.effect)||!['keep','sample','upload'].includes(b.imageAction)||typeof b.artKey!=='string'||!validSample(b.artKey,args.mySmashSamplesEnabled===true)&&b.imageAction!=='keep')fail('invalid_input');
  if(upload&&args.mySmashImageEnabled!==true)fail('forbidden');
  const c=await context(args,mode),{db,id,cardId}=c,op=b.operationId.toLowerCase(),kind=mode==='ur'?'managedUr':'managedFixed',name=b.name.trim();
  const pic=upload?sanitizeCardJpeg(b.jpegBase64):null,sha=pic?await cardImageHash(pic.base64):null;
@@ -59,6 +60,7 @@ export async function saveManagedCard(args){
  if(b.imageAction==='keep'&&b.artKey!==art)fail('invalid_input');
  const at=(args.now??new Date()).toISOString(),res={operationId:op,action:kind,version:b.expectedVersion+1,cardId,cardVersion:b.cardVersion+1};
  const ss=[c.fence(),guard(db,"NOT EXISTS(SELECT 1 FROM app_smash_admin_operations WHERE operation_id=?) AND EXISTS(SELECT 1 FROM app_smash_admin_control WHERE singleton_key='smash' AND version=?)",op,b.expectedVersion),guard(db,"COALESCE((SELECT version FROM app_smash_managed_card_content WHERE card_id=?),0)=?",cardId,b.cardVersion)];
+ if(args.mySmashSamplesEnabled===true&&b.imageAction!=='keep')ss.push(sampleSelectionFence(db,b.artKey,old?.art_key??null,upload));
  if(mode==='ur'){
   ss.push(guard(db,"NOT EXISTS(SELECT 1 FROM app_smash_cards WHERE card_id=? AND (rarity<>'UR' OR owner_member_id IS NOT ?)) AND NOT EXISTS(SELECT 1 FROM app_smash_cards WHERE rarity='UR' AND owner_member_id=? AND card_id<>?)",cardId,id,id,cardId),q(db,"INSERT INTO app_smash_cards VALUES(?,'UR',?,1) ON CONFLICT(card_id) DO UPDATE SET enabled=1",cardId,id),changed(db));
  }else ss.push(guard(db,"EXISTS(SELECT 1 FROM app_smash_cards c JOIN app_smash_card_content f USING(card_id) WHERE c.card_id=? AND c.rarity=? AND c.enabled=1 AND c.owner_member_id IS NULL AND f.display_name=? AND f.art_key=?)",cardId,old.rarity,old.fixed_name,old.fixed_art));
