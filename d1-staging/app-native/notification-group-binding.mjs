@@ -19,7 +19,7 @@ export function approvedGroupScope(env){
 const hashValues=(actor,operationId,groupId,version)=>['notification.group.register',actor,operationId,groupId,APPROVED_GROUP_NAME,version];
 export async function registeredGroup(db,env){
  if(!approvedGroupScope(env))return null;
- const result=await db.prepare(bindingRows+' LIMIT 2').all();
+ const result=await q(db,bindingRows+' LIMIT 2').all();
  if(result?.success!==true||!Array.isArray(result.results)||result.results.length>1)throw Error('group_unavailable');
  if(!result.results.length)return null;
  const row=result.results[0],v=JSON.parse(row.result_json),g=v.groupBinding,r=v.response;
@@ -38,7 +38,7 @@ export async function registerApprovedGroupEvent(env,event,now,{getToken,fetchIm
  const summary=await get('summary');
  if(summary?.groupId!==groupId||summary.groupName!==APPROVED_GROUP_NAME)return false;
  const count=await get('members/count');if(!Number.isSafeInteger(count?.count)||count.count<1)return false;
- const current=await db.prepare("SELECT group_enabled,version FROM app_notification_settings WHERE singleton_key='notifications'").first();
+ const current=await q(db,"SELECT group_enabled,version FROM app_notification_settings WHERE singleton_key='notifications'").first();
  if(current?.group_enabled!==0||!Number.isSafeInteger(current.version)||current.version<0)return false;
  const operationId=crypto.randomUUID(),version=current.version+1,actor=member.member_id,requestHash=await appNativeHashRequest(env.APP_NATIVE_AUDIT_HMAC_KEY,hashValues(actor,operationId,groupId,version));
  const receipt={requestHash,response:{operationId,kind:'group',memberId:null,enabled:true,version},groupBinding:{groupId,name:APPROVED_GROUP_NAME}};
