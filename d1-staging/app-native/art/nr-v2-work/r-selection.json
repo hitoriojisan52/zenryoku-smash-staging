@@ -52,6 +52,23 @@
       "gitBlobExpected": "21631a4b160eb36ee73c09ea27a8f2244922bbf2",
       "status": "user_selected_webp_prepared_binary_not_registered",
       "notes": "User selected second independent image; previous turn omitted pre-generation prompts and selection form. Subsequent cards must follow original presentation rules, with deviations disclosed rather than automatically rejected."
+    },
+    {
+      "cardId": "R-04",
+      "name": "零距離プッシュ",
+      "pattern": 2,
+      "selected": "A",
+      "generationId": "b2d41010-325e-40c3-b8a2-56238e0331be",
+      "originalFilename": "a_dramatic_dynamic_sports_action_scene_a_realist.png",
+      "originalSha256": "5194486ba1bdc17c067cebc39ebdfba1cba15bf41d24c08dadc67918fe5a8262",
+      "deliveryFilename": "R-04.webp",
+      "width": 320,
+      "height": 320,
+      "bytes": 36442,
+      "sha256": "b99caa413e771504eb51e40d9641f2ee18c9ff29b4cedc2cd98903072a2a58ba",
+      "gitBlobExpected": "537ff0683b7d374295a73a00a6e3d62615581f1b",
+      "status": "user_selected_webp_prepared_binary_not_registered",
+      "notes": "User selected A (teal dimensional shatter); B generations depicted previous card and were excluded."
     }
   ],
   "selectionPolicy": "Prompt deviations are disclosed, not automatic rejection; user explicitly determines adoption. Adopted images are not regenerated without approval. Realistic badminton technique and equipment remain quality review criteria; fantasy backgrounds and effects encouraged."
