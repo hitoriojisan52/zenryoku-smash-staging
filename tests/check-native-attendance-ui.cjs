@@ -60,6 +60,12 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),path=require('n
  const planMarkup=assets['live.html'].match(/<dialog id="d1FollowPlanDialog"[\s\S]*?<\/dialog>/)[0];
  assert.equal([...planMarkup.matchAll(/<button\b[^>]*id="([^"]+)"/g)].map(m=>m[1]).join(','),'d1FollowPlanClose,d1FollowPlanRefresh');
  assert.match(assets['d1-live-transport.js'],/notification\/follow-plan/);new vm.Script(assets['d1-notification-ui.js']);
+ // Shared CSS supplies exactly one warning/error/success icon. No literal prefix.
+ for(const name of ['d1-notification-ui.js','d1-audit-ui.js','d1-participant-view.js','d1-schedule-master.js']){
+  assert.doesNotMatch(assets[name],/['"](?:⚠️|❌|✅) (?:限定検証中|自動配信停止中|個別フォロー通知予定|LINE通知履歴|API受付失敗|結果不明|操作ログ|操作履歴|月間上限|LINE利用状況|一部の状態|システム稼働状況|参加者一覧)/);
+ }
+ assert.match(assets['stage-ui.css'],/stage-system-message--warning:not\(:empty\)::before\{content:"⚠️"/);
+ assert.match(assets['stage-ui.css'],/stage-system-message--error:not\(:empty\)::before\{[\s\S]*?content:"❌"/);
  assert.match(assets['live-access-v2.js'],/SMD1NotificationUI\?\.member/);assert.match(assets['live-access-v2.js'],/SMD1NotificationUI\?\.group/);
  // Verify both independent client-side gates with the actual generated scripts.
  const accessLocation={protocol:'https:',hostname:'zenryoku-smash-app-native-business-stage.example.workers.dev',pathname:'/d1-app/liff/access.html'};

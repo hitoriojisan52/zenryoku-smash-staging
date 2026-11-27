@@ -26,7 +26,7 @@
    if(v?.readOnly!==true||!Array.isArray(v.practices)||!Array.isArray(v.participants)||v.participants.some(p=>!states[p.attendanceStatus]||!categories[p.category]||typeof p.name!=='string'))throw Error('invalid');
    const choices=v.practices.map(p=>new Option(window.SMDate.practiceLabel(p),p.practiceId));if(!v.practiceId)choices.unshift(new Option(choices.length?'日程を選択してください':'選択可能な開催日がありません',''));
    select.replaceChildren(...choices);select.value=v.practiceId;people=v.participants;render();message('neutral','');
-  }catch(e){if(!closed&&epoch===generation){people=[];cards.replaceChildren();tabs.replaceChildren();message('error','❌ 参加者一覧を取得できませんでした。更新してください。');}}
+  }catch(e){if(!closed&&epoch===generation){people=[];cards.replaceChildren();tabs.replaceChildren();message('error','参加者一覧を取得できませんでした。更新してください。');}}
   finally{if(!closed&&epoch===generation){busy=false;refresh.disabled=false;select.disabled=select.options.length===0;}}
  }
  refresh.addEventListener('click',load);select.addEventListener('change',load);

@@ -2,7 +2,7 @@
 (function(w){
  'use strict';
  if(location.protocol!=='https:'||!location.hostname.startsWith('zenryoku-smash-app-native-business-stage.')||!location.hostname.endsWith('.workers.dev')||!['/d1-app/live.html','/d1-app/liff/live.html','/d1-app/liff/access.html','/d1-app/liff/match.html','/d1-app/liff/match-view.html','/d1-app/liff/attendance.html','/d1-app/liff/participants.html','/d1-app/liff/visitor.html','/d1-app/liff/visitor-admin.html','/d1-app/liff/schedule-master.html','/d1-app/liff/my-smash.html','/d1-app/liff/my-smash-gacha.html'].includes(location.pathname))return;
- const key='zs-schedule-pending-v1';let csrf='',performanceObserver=null;
+ const key='zs-schedule-pending-v1';let csrf='',performanceObserver=null,sessionInFlight=null;
  // Optional local diagnostic; never inspect bodies, identity, headers or journal.
  function observePerformance(fn){performanceObserver=typeof fn==='function'?fn:null;}
  const error=(message,code,status)=>Object.assign(new Error(message),{code,status});
@@ -28,7 +28,15 @@
   success=true;return v.data;
   }finally{if(observer&&observer===performanceObserver){try{observer({path,ms:Math.max(0,Math.round(performance.now()-started)),ok:success});}catch{}}}
  }
- async function actor(adminOnly=true){const v=await request('auth/session');if(v?.authenticated!==true||v.active!==true||(adminOnly&&v.admin!==true)||typeof v.csrfToken!=='string'||!v.csrfToken)throw error('現在有効なLINE本人認証・権限が必要です。','forbidden',403);csrf=v.csrfToken;const enabled=v.participationAvailable===true;if(!enabled&&v.admin!==true)throw error('利用権限を確認できません。','forbidden',403);if(enabled&&(!['admin','duty','member'].includes(v.role)||typeof v.memberId!=='string'||!v.memberId))throw error('会員権限を確認できません。','D1_READ_INVALID',503);return {role:enabled?v.role:'admin',...(v.developerFeaturesEnabled===true?{developerFeaturesEnabled:true,developerAvailable:v.developerAvailable===true,developerEnrollmentAvailable:v.developerEnrollmentAvailable===true,developerPinAvailable:v.developerPinAvailable===true,developerMasterAvailable:v.developerMasterAvailable===true}:{}),...(enabled?{memberId:v.memberId}:{}),participationAvailable:enabled,collectionAvailable:v.collectionAvailable===true,ledgerAvailable:v.ledgerAvailable===true,receiptAvailable:v.receiptAvailable===true,matchAvailable:v.matchAvailable===true,guestShareAvailable:v.guestShareAvailable===true,scheduleDeleteAvailable:v.scheduleDeleteAvailable===true,memberManagementAvailable:v.memberManagementAvailable===true,notificationAvailable:v.notificationAvailable===true,tournamentAvailable:v.tournamentAvailable===true};}
+ // Coalesce only simultaneous session GETs, never cache a completed response.
+ // Every caller still checks its own role/capability and every API checks live
+ // authorization and CSRF. Rejected requests are not retained or retried.
+ async function freshSession(){
+  if(sessionInFlight)return sessionInFlight;
+  const pending=request('auth/session');sessionInFlight=pending;
+  try{return await pending;}finally{if(sessionInFlight===pending)sessionInFlight=null;}
+ }
+ async function actor(adminOnly=true){const v=await freshSession();if(v?.authenticated!==true||v.active!==true||(adminOnly&&v.admin!==true)||typeof v.csrfToken!=='string'||!v.csrfToken)throw error('現在有効なLINE本人認証・権限が必要です。','forbidden',403);csrf=v.csrfToken;const enabled=v.participationAvailable===true;if(!enabled&&v.admin!==true)throw error('利用権限を確認できません。','forbidden',403);if(enabled&&(!['admin','duty','member'].includes(v.role)||typeof v.memberId!=='string'||!v.memberId))throw error('会員権限を確認できません。','D1_READ_INVALID',503);return {role:enabled?v.role:'admin',...(v.developerFeaturesEnabled===true?{developerFeaturesEnabled:true,developerAvailable:v.developerAvailable===true,developerEnrollmentAvailable:v.developerEnrollmentAvailable===true,developerPinAvailable:v.developerPinAvailable===true,developerMasterAvailable:v.developerMasterAvailable===true}:{}),...(enabled?{memberId:v.memberId}:{}),participationAvailable:enabled,collectionAvailable:v.collectionAvailable===true,ledgerAvailable:v.ledgerAvailable===true,receiptAvailable:v.receiptAvailable===true,matchAvailable:v.matchAvailable===true,guestShareAvailable:v.guestShareAvailable===true,scheduleDeleteAvailable:v.scheduleDeleteAvailable===true,memberManagementAvailable:v.memberManagementAvailable===true,notificationAvailable:v.notificationAvailable===true,tournamentAvailable:v.tournamentAvailable===true};}
  async function list(body={}){
   await actor();const p=journal();
   if(p){const {action,...body}=p;const q=await request('schedule/lookup-'+action,body);if(q?.status!=='committed'||!receipt(q.result,p))throw unknown();}
