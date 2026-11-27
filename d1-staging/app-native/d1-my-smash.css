@@ -155,4 +155,4 @@ body[data-sky-theme] #smashGacha .smash-ticket-heading{display:flex;align-items:
 body[data-sky-theme] #smashGacha .smash-ticket-heading h2{margin:0;}
 body[data-sky-theme] #smashGacha .smash-ticket-heading button{width:auto;margin:0;}
 body[data-sky-theme] #smashGacha #smashBonus{margin:4px 0 9px;}
-body.stage-ui[data-sky-theme] #smashContent:not([hidden]):has(#smashTotals){grid-template-columns:minmax(0,1fr);}
+body.stage-ui[data-sky-theme] .smash-shell #smashContent:not([hidden]):has(#smashTotals){grid-template-columns:minmax(0,1fr);}
