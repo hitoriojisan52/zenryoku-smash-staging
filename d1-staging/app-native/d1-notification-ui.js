@@ -32,6 +32,7 @@
    if(typeof n[enabled]!=='boolean'||!Number.isSafeInteger(n[version]))continue;
    adminControl.append(toggle(label,n[enabled],snapshot.readOnly,next=>mutate('/api/notification/settings',{kind:key,memberId:null,enabled:next,expectedVersion:n[version],operationId:crypto.randomUUID()},label+'設定',s=>s.notification?.[enabled]===next)));
   }
+  if(admin&&typeof n.applicationSendEnabled==='boolean')adminControl.append(el('p',n.applicationSendEnabled?'利用申請：自動配信有効':'利用申請：自動配信停止中','native-entry-description'));
   control.append(toggle('受付開始通知（全体メンション）',n.groupEnabled,snapshot.readOnly||!n.groupConfigured&&!n.groupEnabled,next=>mutate('/api/notification/settings',{kind:'group',memberId:null,enabled:next,expectedVersion:n.groupVersion,operationId:crypto.randomUUID()},'グループ通知設定',s=>s.notification?.groupEnabled===next)));
   state.textContent='毎月25日 12:00　'+(n.groupConfigured?'配信先登録済み':'配信先未登録')+(n.sendEnabled?'':'　自動配信停止中');
  }

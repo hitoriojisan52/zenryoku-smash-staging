@@ -16,6 +16,8 @@ export const notificationEnabled=env=>env.APP_NATIVE_NOTIFICATION_ENABLED==='tru
 export const notificationSendEnabled=env=>notificationEnabled(env)&&env.APP_NATIVE_NOTIFICATION_SEND_ENABLED==='true'&&messagingReady(env);
 const VALIDATION_DAY='2026-11-28',VALIDATION_DATE='2026-12-01',VALIDATION_PRACTICE='PR-SYN-notify-20261128-v1',VALIDATION_OP='SYN-NOTIFY-20261128-V1';
 const validationMode=env=>env.APP_NATIVE_NOTIFICATION_VALIDATION_DAY!==undefined;
+// Dedicated approved stage only; no scheduled or group send is enabled by this binding.
+export const applicationNotificationSendEnabled=env=>!validationMode(env)&&notificationEnabled(env)&&messagingReady(env)&&(notificationSendEnabled(env)||env.APP_NATIVE_NOTIFICATION_APPLICATION_SEND_ENABLED==='true'&&env.ZS_APP_STAGE_AUTOMATED_PROVISION==='true'&&env.ZS_APP_STAGE_SCHEDULE_UI==='true'&&env.LINE_LOGIN_CHANNEL_ID==='2012771887'&&env.APP_NATIVE_MESSAGING_CHANNEL_ID==='2012782629'&&env.APP_NATIVE_LIFF_ID==='2012771887-50YzlwL5'&&env.APP_NATIVE_NOTIFICATION_GROUP_ID===undefined);
 const groupConfigured=env=>!validationMode(env)&&gid(env.APP_NATIVE_NOTIFICATION_GROUP_ID);
 // Dedicated, one-day private test only. No group, no application send, no
 // newly registered recipient. This binding is not provisioned by this change.
@@ -189,7 +191,7 @@ export async function sendCommittedBusinessNotice(env,notice,delivery,{fetchImpl
   if(!messagingReady(env))return await skip('LINE通知設定未確認');
   // New application notifications are gated separately from the already-live
   // visitor flow. Disabling the visitor request does not disable decisions.
-  if(kind==='application'&&(!notificationSendEnabled(env)||validationMode(env)))return await skip('自動配信停止中');
+  if(kind==='application'&&!applicationNotificationSendEnabled(env))return await skip('自動配信停止中');
   if(kind!=='decision'&&!(await readAdminNoticeSetting(db,kind)).enabled)return await skip('設定OFF');
   if(!Array.isArray(delivery?.messages)||!delivery.messages.length)return await skip('配信内容未確認');
   let people=await current();if(!people.length)return await skip('対象者なし・申請状態変更');
