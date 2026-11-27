@@ -1,0 +1,22 @@
+{
+  "status": "working_selection_not_release",
+  "parentPR": 685,
+  "items": [
+    {
+      "cardId": "R-01",
+      "name": "雷鳴スマッシュ",
+      "pattern": 1,
+      "selected": "B",
+      "generationId": "2c9ec892-91b4-4887-885e-5081437f9024",
+      "originalFilename": "a_dynamic_cinematic_sports_action_scene_dramatic.png",
+      "originalSha256": "892e32b694a70e93e9f31f63dc5a4b6ec101deb67677e8661e36cff0d5e11797",
+      "deliveryFilename": "R-01.webp",
+      "width": 320,
+      "height": 320,
+      "bytes": 28788,
+      "sha256": "f0401847e804fa1bf92deb1b195f5f7732fb2462cd5bb5197f8cb61a77d773ff",
+      "gitBlobExpected": "1eef6f9f5f772367f934c8fd805efc3778f23f77",
+      "status": "user_selected_webp_prepared_binary_not_registered"
+    }
+  ]
+}
