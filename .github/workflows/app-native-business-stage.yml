@@ -215,6 +215,7 @@ jobs:
       ZS_APP_STAGE_RICH_MENU_V3: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-rich-menu-v3-20261125:') && '20261125-v3-approved' || '' }}
       ZS_APP_STAGE_LONG_SESSION_ACTIVATION: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-long-session-20261125:') && '20261125-long-session-approved' || '' }}
       # Independent stage: additive empty image/NEW tables; no mutation activation.
+      ZS_APP_STAGE_SMASH_SAMPLES: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-smash-samples-20261127:') && '20261127-smash-samples-approved' || '' }}
       ZS_APP_STAGE_SMASH_MEMBER_PUBLIC: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-smash-members-20261127:') && '20261127-smash-members-approved' || '' }}
       ZS_APP_STAGE_SMASH_MANAGED: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-smash-managed-20261127:') && '20261127-smash-managed-approved' || '' }}
       ZS_APP_STAGE_SMASH_VALIDATION: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-smash-validation-20261127:') && '20261127-smash-validation-approved' || '' }}
