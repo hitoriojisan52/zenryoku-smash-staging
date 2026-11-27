@@ -4,7 +4,7 @@ import {developerAuthorized} from './developer-authority.mjs';
  * accounting coupling and standard UI are ready. No schema or live writes.
  * db must be the BFF session-fenced binding, not a public caller's identity. */
 import {ScheduleWriteError,appNativeNowJst,appNativeHashRequest,appNativeLookupOperation} from './schedule-add.mjs';
-import {nativeFee,planLedgerDelta,compareNativeParticipant,numberNativeParticipants} from './participation-ledger.mjs';
+import {nativeFee,planLedgerDelta,compareNativeParticipant,numberNativeParticipants,compareNativeRoster} from './participation-ledger.mjs';
 const fail=code=>{throw new ScheduleWriteError(code);};
 const exact=(b,k)=>{if(!b||Array.isArray(b)||Object.keys(b).length!==k.length||k.some(x=>!Object.hasOwn(b,x)))fail('invalid_input');};
 const idOk=x=>typeof x==='string'&&/^PR-[A-Za-z0-9_-]{8,96}$/.test(x);
@@ -80,7 +80,7 @@ export async function readParticipantList({db,verifiedLineSubject:sub,body,parti
  const numbers=new Map(numberNativeParticipants(participants).map(a=>[a.participantId,a.number]));
  for(const p of participants)if(numbers.has(p.participantId))p.number=numbers.get(p.participantId);
  // Display attendance first, then absence, then undecided. Keep existing collection numbers.
- if(viewOnly){const rank={attend:0,absent:1,undecided:2};participants.sort((a,b)=>rank[a.attendanceStatus]-rank[b.attendanceStatus]||compareNativeParticipant(a,b));}
+ participants.sort(compareNativeRoster);
  if(viewOnly)return done({practices:eligible.map(dateRow),practiceId:id,participants:participants.map(a=>({name:a.name,category:a.category,attending:a.attending,attendanceStatus:a.attendanceStatus,memo:a.memo,...(a.number?{number:a.number}:{})})),readOnly:true});
  return done({practices:practices.map(dateRow),practiceId:id,...(p?{practice:dateRow(p)}:{}),participants,confirmedPracticeIds:practices.filter(p=>p.finance_status==='confirmed').map(p=>p.practice_id),matchLocked:!!p?.match_locked,financeLocked:!!p?.finance_locked,financeStatus:p?.finance_status||'',readOnly:!participationEnabled});
 }

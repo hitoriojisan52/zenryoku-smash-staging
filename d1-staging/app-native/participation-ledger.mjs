@@ -59,3 +59,6 @@ export function numberNativeParticipants(rows){
  return rows.filter(a=>a.attending===true).sort(compareNativeParticipant)
    .map((a,i)=>({...a,number:i+1}));
 }
+
+const attendanceRank={attend:0,absent:1,undecided:2};
+export function compareNativeRoster(a,b){return attendanceRank[a.attendanceStatus]-attendanceRank[b.attendanceStatus]||compareNativeParticipant(a,b);}

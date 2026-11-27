@@ -285,3 +285,9 @@ body.stage-ui[data-sky-theme] #participantViewCards .participant-card-number{min
 
 /* Override the older auto margin with its actual selector specificity. */
 body.stage-ui[data-sky-theme] > main.container .expense-box > .expense-actions > .stage-money-save-pair{margin-inline-start:0;margin-left:0;}
+
+/* Earlier flex rule has greater specificity than the original grid declaration. */
+body.stage-ui[data-sky-theme] #participantViewCards .participant-card-person{display:grid;grid-template-columns:2rem minmax(0,1fr);column-gap:5px;row-gap:2px;align-items:baseline;}
+body.stage-ui[data-sky-theme] #participantViewCards .participant-card-number{min-width:2rem;}
+body.stage-ui[data-sky-theme] #participantViewCards .participant-card-memo{padding-inline-start:calc(2rem + 5px);}
+body[data-sky-theme] :is(h1,h2)[data-sky-icon]::before,body[data-sky-theme] .stage-dialog-toolbar>h2[data-sky-icon]::before{width:clamp(32px,2em,44px);height:clamp(32px,2em,44px);}
