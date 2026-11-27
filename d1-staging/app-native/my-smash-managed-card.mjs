@@ -1,5 +1,4 @@
-/** Candidate managed-card persistence, intentionally not routed until the
- * additive schema, wallet/draw integration and deployment witness are ready. */
+/** Managed-card persistence. Gated by the BFF until additive schema and deployment witness are ready. */
 import {appNativeHashRequest} from './schedule-add.mjs';
 import {sanitizeCardJpeg,cardImageHash} from './my-smash-image.mjs';
 import {assertMySmashAccess,scopedMySmashDb} from './my-smash-read.mjs';

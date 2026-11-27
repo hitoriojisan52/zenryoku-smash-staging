@@ -3,24 +3,28 @@
  'use strict';
  const ds=document.body.dataset;if(ds.smashManaged!=='true'||ds.smashStore!=='true')return;
  const writes=ds.smashWrite==='true',call=(path,b)=>window.SMD1Transport.call('/api/my-smash/'+path,b);
+ const dlg=document.getElementById('smashManagedConfirm');let confirmDone=null;
+ function finish(v){const f=confirmDone;confirmDone=null;if(dlg.open)dlg.close();if(f)f(v);}
+ function ask(m){if(confirmDone)return Promise.resolve(false);document.getElementById('smashManagedConfirmText').textContent=m;return new Promise(resolve=>{confirmDone=resolve;dlg.showModal();});}
+ document.getElementById('smashManagedConfirmCancel').addEventListener('click',()=>finish(false));document.getElementById('smashManagedConfirmOk').addEventListener('click',()=>finish(true));dlg.addEventListener('cancel',()=>finish(false));
  const el=(tag,t)=>{const x=document.createElement(tag);if(t!==undefined)x.textContent=t;return x;};
  const validOp=x=>typeof x==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(x);
  function mount(prefix,mode){
   const $=id=>document.getElementById(prefix+id),section=$( '' ),details=$('Details'),fixed=mode==='fixed';
-  let viewer=null,state=null,pending=null,storageOK=false,busy=false,serial=0,picture=null,keptImage=null,readingFile=false,choices=[];
+  let viewer=null,state=null,pending=null,storageOK=false,busy=false,serial=0,picture=null,keptImage=null,readingFile=false,choices=[],closed=false;
   const key=()=>viewer&&'zs-smash-managed-v1:'+viewer+':'+mode;
   function status(k,m){$('Status').className='stage-system-message stage-system-message--'+k;$('Status').textContent=m;$('Status').hidden=!m;}
   function journal(){const k=key();if(!k)throw Error();const raw=localStorage.getItem(k);if(raw===null)return null;const p=JSON.parse(raw);if(!p||Object.keys(p).length!==1||!validOp(p.operationId))throw Error();return p;}
   function clear(p){if(journal()?.operationId!==p.operationId)throw Error();localStorage.removeItem(key());pending=null;}
   function img(pic){if(!pic||typeof pic.base64!=='string'||pic.base64.length>218456||!/^[A-Za-z0-9+/]+={0,2}$/.test(pic.base64)||!Number.isInteger(pic.bytes)||pic.bytes<1||pic.bytes>163840||Math.ceil(pic.bytes/3)*4!==pic.base64.length)return null;const x=el('img');x.alt='カード画像';x.src='data:image/jpeg;base64,'+pic.base64;return x;}
-  function preview(){const m=$('Mode').value;const a=m==='upload'?img(picture):m==='keep'&&keptImage?img(keptImage):window.SMD1MySmashArt?.image?.(m==='keep'?state?.artKey:$('Sample').value);$('Art').replaceChildren();if(a)$('Art').append(a);$('Preview').setAttribute('data-effect',$('Effect').value);$('PreviewName').textContent=$('Name').value;$('Preview').className='smash-collectible '+(state?.rarity||'UR')+' smash-profile-preview';$('Rarity').textContent=state?.rarity||'UR';for(const b of $('Gallery').children)b.setAttribute('aria-pressed',String(b.value===$('Sample').value));}
-  function controls(){const blocked=!state||busy||readingFile||!writes||!storageOK||!!pending;const m=$('Mode').value;
+  function preview(){if(closed)return;const m=$('Mode').value;const a=m==='upload'?img(picture):m==='keep'&&keptImage?img(keptImage):window.SMD1MySmashArt?.image?.(m==='keep'?state?.artKey:$('Sample').value);$('Art').replaceChildren();if(a)$('Art').append(a);$('Preview').setAttribute('data-effect',$('Effect').value);$('PreviewName').textContent=$('Name').value;$('Preview').className='smash-collectible '+(state?.rarity||'UR')+' smash-profile-preview';$('Rarity').textContent=state?.rarity||'UR';for(const b of $('Gallery').children)b.setAttribute('aria-pressed',String(b.value===$('Sample').value));}
+  function controls(){const blocked=closed||!state||busy||readingFile||!writes||!storageOK||!!pending;const m=$('Mode').value;
    for(const id of ['Name','Mode','Effect','Sample','File'])$(id).disabled=blocked;
    if(fixed)$('Select').disabled=busy||readingFile||!!pending||!choices.length;
    $('Samples').hidden=m!=='sample';$('Upload').hidden=m!=='upload';
    for(const b of $('Gallery').children)b.disabled=blocked;
    $('Save').disabled=blocked||!$('Name').value.trim()||m==='upload'&&!picture;
-   $('Refresh').disabled=busy||readingFile;$('Resolve').hidden=!pending;$('Resolve').disabled=busy||!storageOK;preview();
+   $('Refresh').disabled=closed||busy||readingFile;$('Resolve').hidden=!pending;$('Resolve').disabled=busy||!storageOK;preview();
   }
   for(let i=1;i<=24;i++){const k='S'+String(i).padStart(2,'0'),o=el('option','サンプル '+i);o.value=k;$('Sample').append(o);const b=el('button');b.type='button';b.value=k;b.setAttribute('aria-label','サンプル '+i);const a=window.SMD1MySmashArt?.image?.(k);if(a)b.append(a);b.addEventListener('click',()=>{if(b.disabled)return;$('Sample').value=k;preview();});$('Gallery').append(b);}
   function params(){return {mode,...(fixed?{cardId:$('Select').value}:{})};}
@@ -29,24 +33,24 @@
    state=v;picture=null;keptImage=null;$('Name').value=v.name;$('Mode').value=v.version===0&&mode==='ur'?'sample':'keep';$('Sample').value=/^S(?:0[1-9]|1[0-9]|2[0-4])$/.test(v.artKey)?v.artKey:'S01';$('Effect').value=v.effect;$('File').value='';
    if(v.hasImage){const res=await call('managed/image',{viewerKey:viewer,...p});if(g===serial)keptImage=res?.image||null;}
   }
-  async function load(){if(busy||readingFile)return;busy=true;state=null;const g=++serial;controls();status('processing','カード設定を読み込んでいます…');
+  async function load(){if(closed||busy||readingFile)return false;busy=true;state=null;const g=++serial;controls();status('processing','カード設定を読み込んでいます…');
    try{const w=await call('wallet',{offset:0});if(g!==serial)return;if(!/^[a-f0-9]{64}$/.test(w?.viewerKey||''))throw Error();viewer=w.viewerKey;pending=journal();storageOK=true;
     if(fixed){const a=await call('admin/read',{viewerKey:viewer});if(g!==serial)return;const before=$('Select').value;choices=a.cards||[];$('Select').replaceChildren();for(const c of choices){const o=el('option',c.rarity+' '+c.name);o.value=c.cardId;$('Select').append(o);}$('Select').value=choices.some(c=>c.cardId===before)?before:choices[0]?.cardId||'';if(!choices.length)throw Error();}
-    await readCard(g);if(g===serial)status(pending?'warning':'neutral',pending?'保存結果を確認してください。':'');
-   }catch{if(g===serial){state=null;status('error','設定を取得できませんでした。更新してください。');}}finally{if(g===serial){busy=false;controls();}}
+    await readCard(g);if(g===serial)status(pending?'warning':'neutral',pending?'保存結果を確認してください。':'');return g===serial;
+   }catch{if(g===serial){state=null;status('error','設定を取得できませんでした。更新してください。');}return false;}finally{if(g===serial){busy=false;controls();}}
   }
   async function select(){if(busy||pending)return;busy=true;state=null;const g=++serial;controls();try{await readCard(g);status('neutral','');}catch{state=null;status('error','カードを取得できませんでした。');}finally{if(g===serial){busy=false;controls();}}}
-  async function save(){if($('Save').disabled||!confirm('カードの名称・画像・エフェクトを保存しますか？ 獲得済みのカードにも反映されます。'))return;
+  async function save(){if($('Save').disabled||!await ask('カードの名称・画像・エフェクトを保存しますか？ 獲得済みのカードにも反映されます。')||$('Save').disabled)return;
    const m=$('Mode').value,op={operationId:crypto.randomUUID()},body={viewerKey:viewer,...params(),...op,expectedVersion:state.controlVersion,cardVersion:state.version,name:$('Name').value.trim(),artKey:m==='keep'?state.artKey:$('Sample').value,effect:$('Effect').value,imageAction:m,...(m==='upload'?{jpegBase64:picture.base64}:{})};
-   busy=true;try{if(journal())throw Error();localStorage.setItem(key(),JSON.stringify(op));pending=op;controls();status('processing','カードを保存しています…');const res=await call('managed/save',body);if(res?.operationId!==op.operationId||res.version!==body.expectedVersion+1||res.cardVersion!==body.cardVersion+1)throw Error();clear(op);busy=false;await load();status('success','カード設定を保存しました。');}
+   busy=true;try{if(journal())throw Error();localStorage.setItem(key(),JSON.stringify(op));pending=op;controls();status('processing','カードを保存しています…');const res=await call('managed/save',body);if(res?.operationId!==op.operationId||res.version!==body.expectedVersion+1||res.cardVersion!==body.cardVersion+1)throw Error();if(closed)return;clear(op);busy=false;if(await load())status('success','カード設定を保存しました。');}
    catch{status('warning','保存結果が不明です。再保存せず、保存結果を確認してください。');}finally{busy=false;controls();}
   }
-  async function resolve(){if(!pending||busy)return;busy=true;controls();try{const op=journal();let r=await call('managed/lookup',{viewerKey:viewer,mode,...op});if(!r?.found&&confirm('保存が確認できません。未実行の操作を取り消して確認しますか？'))r=await call('managed/lookup',{viewerKey:viewer,mode,...op,cancel:true});if(!r?.found||r.result?.operationId!==op.operationId)throw Error();clear(op);busy=false;await load();status('success',r.result.cancelled?'未実行の操作を取り消しました。':'保存を確認しました。');}catch{status('warning','保存結果を確認できません。再保存しないでください。');}finally{busy=false;controls();}}
+  async function resolve(){if(!pending||busy)return;busy=true;controls();try{const op=journal();let r=await call('managed/lookup',{viewerKey:viewer,mode,...op});if(!r?.found&&!closed&&await ask('保存が確認できません。未実行の操作を取り消して確認しますか？')&&!closed)r=await call('managed/lookup',{viewerKey:viewer,mode,...op,cancel:true});if(!r?.found||r.result?.operationId!==op.operationId)throw Error();if(closed)return;clear(op);busy=false;if(await load())status('success',r.result.cancelled?'未実行の操作を取り消しました。':'保存を確認しました。');}catch{status('warning','保存結果を確認できません。再保存しないでください。');}finally{busy=false;controls();}}
   $('Mode').addEventListener('change',()=>{picture=null;$('File').value='';controls();});
   $('Sample').addEventListener('change',preview);$('Effect').addEventListener('change',preview);$('Name').addEventListener('input',controls);
-  $('File').addEventListener('change',async()=>{const file=$('File').files?.[0];picture=null;if(!file){controls();return;}readingFile=true;controls();try{picture=await window.SMD1MySmashImage.normalize(file);status('neutral','');}catch{status('error','画像を読み込めませんでした。');}finally{readingFile=false;controls();}});
+  $('File').addEventListener('change',async()=>{const file=$('File').files?.[0];picture=null;if(!file){controls();return;}readingFile=true;controls();try{const p=await window.SMD1MySmashImage.normalize(file);if(!closed){picture=p;status('neutral','');}}catch{status('error','画像を読み込めませんでした。');}finally{readingFile=false;controls();}});
   $('Refresh').addEventListener('click',load);$('Save').addEventListener('click',save);$('Resolve').addEventListener('click',resolve);if(fixed)$('Select').addEventListener('change',select);details.addEventListener('toggle',()=>{if(details.open&&!viewer&&!busy)load();});
-  document.getElementById('smashClose').addEventListener('click',()=>{serial++;picture=null;keptImage=null;state=null;viewer=null;section.hidden=true;$('Art').replaceChildren();$('File').value='';$('Name').value='';});
+  document.getElementById('smashClose').addEventListener('click',()=>{closed=true;serial++;finish(false);picture=null;keptImage=null;state=null;viewer=null;section.hidden=true;$('Art').replaceChildren();$('File').value='';$('Name').value='';});
   section.hidden=false;controls();
  }
  if(ds.smashUr==='true')mount('smashManagedUr','ur');
