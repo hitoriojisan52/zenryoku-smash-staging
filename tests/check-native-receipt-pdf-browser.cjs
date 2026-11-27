@@ -94,7 +94,7 @@ window.SMD1Transport={call:async(path,body)=>{
  if(path==='/api/attendance/mine')return {memberName:'架空本人',practices:dates.map(p=>({...p})),answers:answers.map(a=>({...a}))};
  if(path==='/api/attendance/submit'){
   const a=answers.find(a=>a.practiceId===body.practiceId);if(!a||a.version!==body.expectedVersion)throw Error('fixture version');
-  Object.assign(a,{registered:true,attending:body.attending,attendanceStatus:body.attendanceStatus,category:body.category,memo:body.memo,version:a.version===null?0:a.version+1,reportedAt:'2026-11-25T00:00:00Z'});
+  Object.assign(a,{registered:true,attending:body.attending,attendanceStatus:body.attendanceStatus,category:body.category??a.category,memo:body.memo,version:a.version===null?0:a.version+1,reportedAt:'2026-11-25T00:00:00Z'});
   return {...body,participantId:'M-fictional',version:a.version,reportedAt:a.reportedAt};
  }
  throw Error('unexpected API');
@@ -346,7 +346,7 @@ throw Error('unexpected path '+path);}};`;
   await evalInPage('document.getElementById("attendanceCancel").click();document.querySelector(".attendance-card-header").click()');assert.equal(await cardBorder(),'rgb(220, 229, 238)');
   assert.deepEqual(await evalInPage('[...document.querySelectorAll(".attendance-choice")].map(b=>b.getAttribute("aria-pressed"))'),['false','false','false']);
   assert.equal(await evalInPage('document.getElementById("attendanceSave").disabled'),true);
-  await evalInPage('document.getElementById("attendanceMaybe").click();document.getElementById("attendanceCategory").value="student";document.getElementById("attendanceMemo").value="予定確認中"');
+  await evalInPage('document.getElementById("attendanceAttend").click();document.getElementById("attendanceCategory").value="student";document.getElementById("attendanceMaybe").click();document.getElementById("attendanceMemo").value="予定確認中"');
   assert.deepEqual(await choiceColors('attendanceMaybe'),['rgb(18, 88, 158)','rgb(230, 241, 252)','rgb(25, 118, 210)']);assert.equal(await cardBorder(),'rgb(25, 118, 210)');
   assert.equal(await evalInPage('attendanceTest.calls.length'),before);
   assert.equal(await evalInPage('document.getElementById("attendanceMaybe").getAttribute("aria-pressed")'),'true');
@@ -360,9 +360,9 @@ throw Error('unexpected path '+path);}};`;
   assert.equal(await evalInPage('getComputedStyle(document.querySelector(".attendance-badge.undecided")).color'),'rgb(18, 88, 158)');
   assert.equal(await evalInPage('getComputedStyle(document.getElementById("attendanceUndecided")).color'),'rgb(118, 82, 10)');
   console.log('Actual Chromium attendance colors: green attend, blue undecided, red absent, neutral unanswered, yellow deadline warning PASS');
-  assert.equal(await evalInPage('attendanceTest.calls.filter(x=>x[0]==="/api/attendance/submit")[0][1].attendanceStatus'),'undecided');assert.equal(await evalInPage('attendanceTest.calls.filter(x=>x[0]==="/api/attendance/submit")[0][1].category'),'student');
+  assert.equal(await evalInPage('attendanceTest.calls.filter(x=>x[0]==="/api/attendance/submit")[0][1].attendanceStatus'),'undecided');assert.equal(await evalInPage('Object.hasOwn(attendanceTest.calls.filter(x=>x[0]==="/api/attendance/submit")[0][1],"category")'),false);
   await evalInPage('document.querySelector(".attendance-card-header").click()');
-  assert.equal(await evalInPage('document.getElementById("attendanceMemo").value'),'予定確認中');assert.equal(await evalInPage('document.getElementById("attendanceCategory").value'),'student');
+  assert.equal(await evalInPage('document.getElementById("attendanceMemo").value'),'予定確認中');assert.equal(await evalInPage('document.getElementById("attendanceCategory").value'),'');assert.equal(await evalInPage('document.getElementById("attendanceCategory").disabled'),true);
   assert.equal(await evalInPage('document.getElementById("attendanceMaybe").getAttribute("aria-pressed")'),'true');
   await evalInPage('document.getElementById("attendanceCancel").click();document.getElementById("attendanceClose").click()');
   assert.equal(await evalInPage('attendanceTest.closed&&document.getElementById("attendanceForm").hidden'),true);

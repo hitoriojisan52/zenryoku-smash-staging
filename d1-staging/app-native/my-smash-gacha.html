@@ -4,7 +4,7 @@
 <link rel="stylesheet" href="style.css"><link rel="stylesheet" href="stage-ui.css"><link rel="stylesheet" href="registration.css"><link rel="stylesheet" href="d1-attendance.css"><link rel="stylesheet" href="d1-my-smash.css">
 </head><body class="stage-ui registration-page attendance-page" data-smash-store="false" data-smash-admin="false" data-smash-write="false" data-smash-image="false" data-smash-marks="false" data-smash-validation="false">
 <main class="registration-shell attendance-shell smash-shell">
- <header class="attendance-header"><h1>🎁 全力☆スマッシュ ガチャ</h1><button id="smashClose" type="button" class="btn-outline">✕ 閉じる</button></header>
+ <header class="attendance-header"><h1>🎁 全力☆スマッシュ ガチャ</h1><button id="smashGachaRefresh" type="button" class="btn-outline">🔄 更新</button><button id="smashClose" type="button" class="btn-outline">✕ 閉じる</button></header>
  <section id="smashGacha" class="smash-card" hidden>
   <p id="smashGachaStatus" class="stage-system-message stage-system-message--neutral" role="status" aria-live="polite" hidden></p>
   <section id="smashArena" class="smash-gacha-stage" aria-label="ガチャ" hidden>
@@ -17,7 +17,7 @@
    <p id="smashAvailability" class="smash-arena-availability"></p>
   </section>
   <section id="smashTicketPanel" class="smash-ticket-panel" aria-label="チケット" hidden>
-   <div class="smash-ticket-heading"><h2>チケット</h2><button id="smashGachaRefresh" type="button" class="btn-outline">🔄 更新</button></div>
+   <div class="smash-ticket-heading"><h2>チケット</h2></div>
    <p id="smashBalance" class="smash-balance"></p><p id="smashBonus"></p>
   <details><summary>チケット履歴（最新20件）</summary><div id="smashTickets"></div></details>
   </section>
@@ -34,8 +34,8 @@
   </dialog>
   <button id="smashResolve" type="button" class="btn-outline" hidden>保存結果を確認</button>
   <details id="smashProfileDetails"><summary>マイカード設定</summary>
-   <div class="smash-owner-toggle"><span>カード排出</span><button id="smashOwnerOn" type="button" class="btn-outline" aria-pressed="false" disabled>OFF</button></div>
    <p id="smashOwnerWarning" class="stage-system-message stage-system-message--warning" hidden>排出OFFの間はガチャ・新規チケット獲得ができません。</p>
+   <div class="smash-owner-toggle"><span>カード排出</span><button id="smashOwnerOn" type="button" class="btn-outline" aria-pressed="false" disabled>OFF</button></div>
    <p id="smashProfileIntro" class="smash-note">マイカードは好きな名称と画像で作成できます。初期名称は登録済みの氏名カナです。カードの名称・画像・作成者は獲得した他の会員にも表示されます。排出ONにするとガチャおよび新規チケット獲得が可能になります。排出OFF時も所持品は保持されますが、OFF期間はガチャおよび新規チケットが獲得できません。</p>
    <label for="smashCardName">カード名称</label><input id="smashCardName" type="text" maxlength="40" class="dialog-input">
    <label for="smashImageMode">イラスト</label><select id="smashImageMode" class="dialog-select"><option value="sample" selected>サンプルから選択する</option><option value="upload">画像をアップロードする</option></select>
@@ -63,8 +63,8 @@
 
    <p id="smashAdminStatus" class="stage-system-message stage-system-message--neutral" role="status" aria-live="polite" hidden></p>
    <p id="smashAdminState"></p><p id="smashAdminPools" class="smash-note"></p><p id="smashPreviewNote" class="smash-note" hidden>開発者向けプレビューです。チケット発行・設定変更は無効です。</p>
-   <button id="smashAdminRefresh" class="btn-outline" type="button">🔄 更新</button><button id="smashAdminResolve" type="button" class="btn-outline" hidden>管理操作の結果確認</button>
-   <div class="smash-admin-actions"><button id="smashAdminStart" type="button" class="btn-blue">チケットプログラム開始</button><button id="smashAdminResume" type="button" class="btn-blue">ガチャ再開</button><button id="smashAdminPause" type="button" class="btn-outline">一時停止</button><button id="smashAdminRetire" type="button" class="btn-danger">完全廃止</button></div>
+   <div class="smash-admin-toolbar"><button id="smashAdminRefresh" class="btn-outline" type="button">🔄 更新</button><button id="smashAdminPause" type="button" class="btn-outline">一時停止</button><button id="smashAdminResume" type="button" class="btn-blue">ガチャ再開</button></div><button id="smashAdminResolve" type="button" class="btn-outline" hidden>管理操作の結果確認</button>
+   <div class="smash-admin-actions"><button id="smashAdminStart" type="button" class="btn-blue">チケットプログラム開始</button><button id="smashAdminRetire" type="button" class="btn-danger">完全廃止</button></div>
    <details><summary>公開範囲</summary><select id="smashAdminScope" class="dialog-select"><option value="developer">開発者のみ</option><option value="limited">限定公開</option><option value="all">全体公開</option></select><div id="smashAdminAllowlist"></div><button id="smashAdminScopeSave" type="button" class="btn-blue">公開範囲を保存</button></details>
    <details><summary>会員別設定・チケット付与</summary><select id="smashAdminMember" class="dialog-select"></select><p id="smashAdminMemberInfo"></p><button id="smashAdminFormal" type="button" class="btn-outline">正式管理者指定</button><button id="smashAdminStop" type="button" class="btn-outline">個別停止</button><label for="smashAdminAmount">付与枚数</label><input id="smashAdminAmount" type="number" min="1" max="1000" step="1" class="dialog-input"><label for="smashAdminReason">理由</label><input id="smashAdminReason" type="text" maxlength="200" class="dialog-input"><button id="smashAdminGrant" type="button" class="btn-blue">チケット付与</button><div id="smashAdminEditPanel" class="smash-note"><h3>会員のマイカード修正</h3><p>掲載了承済み会員の名称・イラストのみ修正できます。本人の了承・排出ON・個別停止は変更しません。</p><p id="smashAdminEditStatus" role="status"></p><label for="smashAdminEditName">カード名称</label><input id="smashAdminEditName" type="text" maxlength="40" class="dialog-input" disabled><label for="smashAdminEditSample">サンプルイラスト</label><select id="smashAdminEditSample" class="dialog-select" disabled></select><div id="smashAdminEditImagePanel" hidden><label for="smashAdminEditFile">新しい画像（JPEG・PNG・WebP、5MB以下）</label><input id="smashAdminEditFile" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" class="dialog-input" disabled><button id="smashAdminEditUseSample" class="btn-outline" type="button" disabled>サンプルに変更</button></div><div id="smashAdminEditPreview" class="smash-image-preview"></div><button id="smashAdminEditSave" type="button" class="btn-blue" disabled>カード修正を保存</button></div></details>
    <details id="smashAuditDetails"><summary>所持状況・チケット履歴</summary>
