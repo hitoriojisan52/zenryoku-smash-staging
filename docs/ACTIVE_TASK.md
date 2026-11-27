@@ -74,3 +74,8 @@
 - 仕様：[権限・LINEメニュー](roles-and-rich-menu-v161.md)、[マイ☆スマッシュ](MY_SMASH_SPEC.md)、[正式稼働前改修](D1_RELEASE_REFINEMENTS_20261125.md)、[機能完成計画](FEATURE_DELIVERY_PLAN.md)。重要履歴：[SESSION_HANDOFF.md](SESSION_HANDOFF.md)、[11/27までのACTIVE_TASK全文・固定コミット](https://github.com/hitoriojisan52/zenryoku-smash-staging/blob/8f77d814d60038386192399e58a308f3cb104c3b/docs/ACTIVE_TASK.md)。過去第1〜124工程のアーカイブも維持。
 
 - 作業候補追加：参加区分はmember/student（既存担当区分・集金済みロック）、本人の任意担当指定は要仕様判断。NEW HTTP経路本人認証後404・wallet項目停止、物理削除なし。CI未確認。
+
+## 11/28 再開照合（最新）
+- 最新確定 #517 comment7225824953：検証名称固定を撤回、開発者メニュー配信グループ名設定。初期空欄、名称保存で旧配信OFF・監査version、設定版に結合された署名済LINE登録のみ有効、登録時送信なし。本番配信許可/環境は別承認。#706既存Draft上で変更。CI/配備/実機未確認。
+- #705 main bcb2f3af CI全成功、個別フォロー有効化承認経路の配備46050941830 remote140682164365成功（FOLLOW_READY、既存0時Cron/利用申請維持、group OFF、実受信未確認）。ユーザー指定グループ名全力☆スマッシュ運用管理ツール管理者（7225697050）。別候補：署名済イベント・昇格済開発者・グループ名/ID/provider照合・単回版付き登録でgroup設定ON。グループIDは既存監査receiptに内部保管、HMAC照合、送信直前も名称一致、会話/LINE IDは非公開、再登録/手動送信なし。CI/配備/実機登録未確認。
+- #706 head 2a52e1a6 CI5/5成功。#705 Worker46050941830・Pages46050941596実配備成功確認。#707 main 1eb8df03 CI5/5、Pages46052208999成功、Worker46052209568実行中。並行修正を保持し、#706最新CI・#707配備成功を確認後のみ統合する。グループ未登録・実受信未確認。#685/#700・旧47 GAS_ONLY・本番保護。

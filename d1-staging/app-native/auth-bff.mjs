@@ -1,6 +1,7 @@
+import {readGroupConfig,changeGroupConfig} from './notification-group-binding.mjs';
 import {readSystemStatus} from './developer-system-status.mjs';
 import {readAuditMembers,readAuditHistory} from './developer-audit.mjs';
-import {notificationEnabled,notificationSendEnabled,applicationNotificationSendEnabled,changeNotificationSetting,readNotificationHistory,readNotificationFollowPlan,sendMemberApplicationNotification,sendCommittedBusinessNotice} from './notifications.mjs';
+import {notificationEnabled,notificationSendEnabled,applicationNotificationSendEnabled,changeNotificationSetting,readNotificationHistory,readNotificationFollowPlan,notificationFollowSendEnabled,notificationGroupTarget,sendMemberApplicationNotification,sendCommittedBusinessNotice} from './notifications.mjs';
 import {effectiveDutySql} from './effective-role.mjs';
 import {readMatchPractices,readMatch,createMatch,updateMatch,deleteMatch,lookupMatch,issueMatchGuest,revokeMatchGuest,readMatchGuest,listDeletedMatchArchives,previewMatchRestore,restoreMatch,matchErrorDetails} from './match-native.mjs';
 import {readLedger,changeLedger,lookupLedger,ledgerErrorDetails} from './ledger.mjs';
@@ -461,6 +462,17 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchIm
    try{const after=await session(req,c,clock,true);if(after.memberBinding!==s.memberBinding||!await one(c,'SELECT member_id FROM members WHERE member_id=? AND line_user_id=? AND active=1 AND is_admin=1',s.memberBinding,s.sub))deny(403,'forbidden');}catch{deny(writing?503:403,writing?'result_unknown':'forbidden');}
    return json(200,v);
   }
+  if([P+'developer/group-config',P+'developer/group-config-save'].includes(path)){
+   if(!c.developerEnabled||!notificationEnabled(env)||env.APP_NATIVE_BUSINESS_ENABLED!=='true')deny(404,'not_found');
+   if(req.method!=='POST')deny(405,'method_not_allowed');requireApi(req,c,true);
+   const s=await session(req,c,clock,true),body=await readBody(req,1024),writing=path.endsWith('-save');
+   if(!await developerAuthorized(c.db,s.sub,s.memberBinding))deny(403,'forbidden');
+   const db=sessionBoundDb(c,s,clock,false,true);
+   if(!writing&&Object.keys(body).length)deny(400,'invalid_input');
+   const data=writing?await changeGroupConfig({db,env,subject:s.sub,actor:s.memberBinding,body,now:clock()}):await readGroupConfig(db,env);
+   try{const after=await session(req,c,clock,true);if(after.sub!==s.sub||after.sh!==s.sh||after.memberBinding!==s.memberBinding||!await developerAuthorized(c.db,after.sub,after.memberBinding))deny(403,'forbidden');}catch{deny(writing?503:403,writing?'result_unknown':'forbidden');}
+   return json(200,{ok:true,data});
+  }
   if(path===P+'developer/system-status'){
    if(!c.developerEnabled||env.APP_NATIVE_BUSINESS_ENABLED!=='true')deny(404,'not_found');
    if(req.method!=='POST')deny(405,'method_not_allowed');requireApi(req,c,true);
@@ -615,7 +627,8 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchIm
   }
   // The existing native adapters recheck live D1 membership, and writes include
   // current admin + setup state in their transaction SQL. No client role/subject.
-  const value=await action({session:smashRoute?{...s,mySmashMemberPublic:memberPublic}:s,mySmashStoreEnabled:env.APP_NATIVE_MY_SMASH_STORE_ENABLED==='true',mySmashMutationsEnabled:mySmashEnabled(env,c)&&env.APP_NATIVE_MY_SMASH_STORE_ENABLED==='true'&&env.APP_NATIVE_MY_SMASH_MUTATIONS_ENABLED==='true',mySmashImageEnabled:env.APP_NATIVE_MY_SMASH_IMAGE_ENABLED==='true',mySmashManagedEnabled:env.APP_NATIVE_MY_SMASH_MANAGED_ENABLED==='true'&&env.APP_NATIVE_MY_SMASH_IMAGE_ENABLED==='true',mySmashMarksEnabled:false,mySmashSamplesEnabled:mySmashSamplesEnabled(env),mySmashValidationOnly:env.APP_NATIVE_MY_SMASH_VALIDATION_ONLY==='true',db:sessionBoundDb(c,s,clock,allowStatus,developerOnly),developerEnabled:c.developerEnabled,notificationEnabled:notificationEnabled(env),notificationGroupConfigured:/^C[0-9a-f]{32}$/i.test(env.APP_NATIVE_NOTIFICATION_GROUP_ID||''),notificationSendEnabled:notificationSendEnabled(env),applicationNotificationSendEnabled:applicationNotificationSendEnabled(env),verifiedLineSubject:s.sub,body,auditHmacKey:c.auditKey,now:clock(),origin:c.origin,membersEnabled:c.membersEnabled,participationEnabled:c.participationEnabled,ledgerEnabled:c.ledgerEnabled,store,onMemberCommitted:path===P+'member/apply'&&notificationEnabled(env)?notice=>{const task=sendMemberApplicationNotification(env,notice,{fetchImpl,clock});if(typeof waitUntil==='function'){waitUntil(task);return;}return task;}:undefined,onVisitorCommitted:[P+'visitor/request',P+'visitor/decide'].includes(path)?notice=>sendVisitorNotification(env,notice,{fetchImpl,deliver:notificationEnabled(env)?delivery=>sendCommittedBusinessNotice(env,{...notice,kind:notice.kind==='request'?'visitor':'decision'},delivery,{fetchImpl,clock}):undefined}):undefined});
+  const groupTarget=path===P+'member/manage/list'&&notificationEnabled(env)?await notificationGroupTarget(env,c.db):null;
+  const value=await action({session:smashRoute?{...s,mySmashMemberPublic:memberPublic}:s,mySmashStoreEnabled:env.APP_NATIVE_MY_SMASH_STORE_ENABLED==='true',mySmashMutationsEnabled:mySmashEnabled(env,c)&&env.APP_NATIVE_MY_SMASH_STORE_ENABLED==='true'&&env.APP_NATIVE_MY_SMASH_MUTATIONS_ENABLED==='true',mySmashImageEnabled:env.APP_NATIVE_MY_SMASH_IMAGE_ENABLED==='true',mySmashManagedEnabled:env.APP_NATIVE_MY_SMASH_MANAGED_ENABLED==='true'&&env.APP_NATIVE_MY_SMASH_IMAGE_ENABLED==='true',mySmashMarksEnabled:false,mySmashSamplesEnabled:mySmashSamplesEnabled(env),mySmashValidationOnly:env.APP_NATIVE_MY_SMASH_VALIDATION_ONLY==='true',db:sessionBoundDb(c,s,clock,allowStatus,developerOnly),developerEnabled:c.developerEnabled,notificationEnabled:notificationEnabled(env),notificationGroupConfigured:!!groupTarget,notificationSendEnabled:notificationSendEnabled(env)||!!groupTarget&&notificationFollowSendEnabled(env),applicationNotificationSendEnabled:applicationNotificationSendEnabled(env),verifiedLineSubject:s.sub,body,auditHmacKey:c.auditKey,now:clock(),origin:c.origin,membersEnabled:c.membersEnabled,participationEnabled:c.participationEnabled,ledgerEnabled:c.ledgerEnabled,store,onMemberCommitted:path===P+'member/apply'&&notificationEnabled(env)?notice=>{const task=sendMemberApplicationNotification(env,notice,{fetchImpl,clock});if(typeof waitUntil==='function'){waitUntil(task);return;}return task;}:undefined,onVisitorCommitted:[P+'visitor/request',P+'visitor/decide'].includes(path)?notice=>sendVisitorNotification(env,notice,{fetchImpl,deliver:notificationEnabled(env)?delivery=>sendCommittedBusinessNotice(env,{...notice,kind:notice.kind==='request'?'visitor':'decision'},delivery,{fetchImpl,clock}):undefined}):undefined});
   // A daily Cron must not delay a newly added/edited in-window practice.
   // The add/edit receipt is already committed; auto publication is a separate
   // protected transaction. Never retry it on replay or claim it succeeded

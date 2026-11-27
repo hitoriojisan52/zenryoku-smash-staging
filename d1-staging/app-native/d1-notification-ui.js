@@ -93,5 +93,26 @@
   planRefresh.addEventListener('click',()=>void loadPlan());$('d1FollowPlanClose').addEventListener('click',()=>planDlg.close());
   planDlg.addEventListener('close',()=>{planEpoch++;planLoading=false;planRefresh.disabled=false;clearPlan();planMessage('neutral','');});
  }
- w.SMD1NotificationUI=Object.freeze({setup(actor){allowed=actor?.role==='admin'&&actor?.notificationAvailable===true;open.hidden=open.disabled=!allowed;if(planOpen){planOpen.hidden=planOpen.disabled=!allowed;if(!allowed&&planDlg.open)planDlg.close();}if(!allowed){if(dlg.open)dlg.close();$('d1GroupNoticeSettings').hidden=true;if($('d1AdminNoticeSettings'))$('d1AdminNoticeSettings').hidden=true;}},member,group});
+ // Developer-only group name. Saving a changed name stops the old destination.
+ const configOpen=$('d1GroupConfigOpen'),configDialog=$('d1GroupConfigDialog'),configName=$('d1GroupConfigName'),configSave=$('d1GroupConfigSave'),configRefresh=$('d1GroupConfigRefresh'),configState=$('d1GroupConfigState'),configStatus=$('d1GroupConfigStatus');
+ let configAllowed=false,configEpoch=0,configBusy=false,configSnapshot=null,configPending=null;
+ const configMsg=(k,m)=>{configStatus.className='stage-system-message stage-system-message--'+k;configStatus.textContent=m;};
+ function configControls(){configSave.disabled=configBusy||!configSnapshot||!!configPending||!configName.value.trim()||configName.value.trim()===configSnapshot.name;configName.disabled=configBusy||!configSnapshot||!!configPending;configRefresh.disabled=configBusy;}
+ async function loadConfig(){
+  if(!configAllowed||!configDialog.open||configBusy)return;const epoch=++configEpoch;configBusy=true;configSnapshot=null;configControls();configMsg('processing','配信先を確認しています…');
+  try{const v=await w.SMD1Transport.call('/api/developer/group-config',{});if(epoch!==configEpoch||!configDialog.open)return;if(typeof v.name!=='string'||!Number.isSafeInteger(v.version)||typeof v.registered!=='boolean'||typeof v.enabled!=='boolean')throw Error();
+   configSnapshot=v;configName.value=v.name;configState.textContent=v.registered?(v.enabled?'登録済み・配信ON':'登録済み・配信OFF'):v.name?'登録待ち・配信OFF':'未設定・配信OFF';configPending=null;configMsg('neutral','');
+  }catch{if(epoch===configEpoch)configMsg('error','配信先設定を取得できませんでした。');}finally{if(epoch===configEpoch){configBusy=false;configControls();}}
+ }
+ async function saveConfig(){
+  if(!configAllowed||configBusy||!configSnapshot||configSave.disabled)return;const name=configName.value.trim();if(!w.confirm('配信グループ名を変更すると、以前の配信先への通知は停止します。保存しますか？'))return;
+  const epoch=++configEpoch;configBusy=true;configPending={name,expectedVersion:configSnapshot.version,operationId:crypto.randomUUID()};configControls();configMsg('processing','配信先設定を保存しています…');
+  try{const v=await w.SMD1Transport.call('/api/developer/group-config-save',configPending);if(epoch!==configEpoch||!configDialog.open)return;if(v.name!==name||v.enabled!==false||v.registered!==false||v.version!==configPending.expectedVersion+1)throw Error();configPending=null;configSnapshot=v;configState.textContent='登録待ち・配信OFF';configMsg('success','保存しました。指定グループで登録してください。');}
+  catch{if(epoch===configEpoch){configSnapshot=null;configMsg('error','保存結果を確認できません。再登録せず更新してください。');}}finally{if(epoch===configEpoch){configBusy=false;configControls();}}
+ }
+ if(configOpen&&configDialog){
+ configOpen.addEventListener('click',()=>{if(configAllowed&&!configDialog.open){configDialog.showModal();void loadConfig();}});
+ configName.addEventListener('input',configControls);configSave.addEventListener('click',()=>void saveConfig());configRefresh.addEventListener('click',()=>void loadConfig());$('d1GroupConfigClose').addEventListener('click',()=>configDialog.close());configDialog.addEventListener('close',()=>{configEpoch++;configBusy=false;configSnapshot=null;configName.value='';configState.textContent='';configMsg('neutral','');});
+ }
+ w.SMD1NotificationUI=Object.freeze({setup(actor){configAllowed=actor?.developerAvailable===true&&actor?.notificationAvailable===true;if(configOpen){configOpen.hidden=configOpen.disabled=!configAllowed;if(!configAllowed&&configDialog.open)configDialog.close();}allowed=actor?.role==='admin'&&actor?.notificationAvailable===true;open.hidden=open.disabled=!allowed;if(planOpen){planOpen.hidden=planOpen.disabled=!allowed;if(!allowed&&planDlg.open)planDlg.close();}if(!allowed){if(dlg.open)dlg.close();$('d1GroupNoticeSettings').hidden=true;if($('d1AdminNoticeSettings'))$('d1AdminNoticeSettings').hidden=true;}},member,group});
 })(window);

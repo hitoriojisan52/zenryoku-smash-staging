@@ -265,6 +265,50 @@ const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite')
  nd.exec("SAVEPOINT follow_only_history; DELETE FROM app_notification_runs WHERE run_date<>'2026-12-25'");assert.equal(nd.prepare(stageDeploy.notificationFollowRunSql()).get().bad,0);nd.exec('ROLLBACK TO follow_only_history; RELEASE follow_only_history');
  assert.equal((await followRun(followEnv)).skipped,true);assert.equal(notifications.length,beforeFollow+1);
  console.log('Independent private follow: no group on 25th, application gate preserved, answered member excluded, conflicting flags refused, no replay PASS (mock LINE)');
+ // Signed administrator-only registration of the explicitly approved group.
+ // The registration command must never send a message. It is atomic and one-time.
+ const {registeredGroup,readGroupConfig,changeGroupConfig,GROUP_REGISTER_COMMAND}=await import('../d1-staging/app-native/notification-group-binding.mjs');
+ const gdb={...ndb,async batch(stmts){nd.exec('SAVEPOINT group_atomic');try{const v=[];for(const s of stmts)v.push(await s.all());nd.exec('RELEASE group_atomic');return v;}catch(e){nd.exec('ROLLBACK TO group_atomic; RELEASE group_atomic');throw e;}}};
+ nd.exec("DELETE FROM app_notification_runs; UPDATE app_notification_settings SET group_enabled=0,version=0");
+ const ge={...followEnv,APP_NATIVE_BFF_DB:gdb,APP_NATIVE_AUDIT_HMAC_KEY:'g'.repeat(64)};
+ const APPROVED_GROUP_NAME='架空検証グループ',configuredName='架空新配信先';
+ assert.deepEqual(await readGroupConfig(gdb,ge),{name:'',version:0,registered:false,enabled:false});
+ const configure=(name,expectedVersion,operationId='OP-GROUP-NAME-0001')=>changeGroupConfig({db:gdb,env:ge,subject:sub,actor:'M-N0',body:{name,expectedVersion,operationId},now:ntime});
+ const initial=await configure(APPROVED_GROUP_NAME,0);assert.deepEqual(initial,{name:APPROVED_GROUP_NAME,version:1,registered:false,enabled:false});assert.deepEqual(await configure(APPROVED_GROUP_NAME,0),initial);
+ let groupName='別グループ',groupGets=0;
+ const gf=async(u,o)=>{if(u.endsWith('/summary')){groupGets++;assert.equal(o.method,'GET');return Response.json({groupId:group,groupName});}if(u.endsWith('/members/count')){groupGets++;return Response.json({count:3});}return privateFetch(u,o);};
+ const command=(over={})=>event(GROUP_REGISTER_COMMAND,{source:{type:'group',groupId:group,userId:sub},timestamp:ntime.getTime(),...over});
+ const groupWebhook=(e,opts={},env=ge)=>handleLineWebhook(signed([e],opts),env,{clock:()=>ntime,fetchImpl:gf});
+ const beforeGroup=notifications.length;
+ assert.equal((await groupWebhook(command(),{signature:'wrong'})).status,401);
+ await groupWebhook(command({source:{type:'group',groupId:group,userId:admin1}}));assert.equal(groupGets,0);
+ await groupWebhook(command({deliveryContext:{isRedelivery:true}}));assert.equal(groupGets,0);
+ await groupWebhook(command({timestamp:ntime.getTime()-180000}));assert.equal(groupGets,0);
+ await groupWebhook(command(),{}, {...ge,APP_NATIVE_NOTIFICATION_FOLLOW_SEND_ENABLED:undefined});assert.equal(groupGets,0);
+ await groupWebhook(command());assert.equal(await registeredGroup(gdb,ge),null);assert.equal(groupGets,1);
+ groupName=APPROVED_GROUP_NAME;await groupWebhook(command());assert.equal(await registeredGroup(gdb,ge),group);assert.equal(groupGets,3);
+ assert.equal(nd.prepare("SELECT group_enabled FROM app_notification_settings").get().group_enabled,1);
+ assert.equal(nd.prepare("SELECT COUNT(*) n FROM operation_audit WHERE json_type(result_json,'$.groupBinding')='object'").get().n,1);
+ await groupWebhook(command());assert.equal(groupGets,3);assert.equal(notifications.length,beforeGroup);
+ // Group and private follow share the daily claim and quota; never resend.
+ const resultGroup=await runNotifications({cron:NOTIFICATION_CRON,scheduledTime:ntime.getTime()},ge,{clock:()=>ntime,fetchImpl:gf});
+ assert.equal(resultGroup.entries,2);assert.deepEqual(notifications.slice(beforeGroup).map(x=>x.body.to),[group,sub]);
+ assert.deepEqual(record('2026-12-25').map(x=>[x.kind,x.status]),[['group','accepted'],['follow','accepted']]);
+ assert.equal(nd.prepare(stageDeploy.notificationFollowRunSql()).get().bad,0);
+ assert.equal((await runNotifications({cron:NOTIFICATION_CRON,scheduledTime:ntime.getTime()},ge,{clock:()=>ntime,fetchImpl:gf})).skipped,true);
+ assert.equal(notifications.length,beforeGroup+2);
+ nd.exec("UPDATE app_notification_settings SET group_enabled=0; DELETE FROM app_notification_runs");
+ await groupWebhook(command());assert.equal(nd.prepare("SELECT group_enabled FROM app_notification_settings").get().group_enabled,0);
+ // Renamed group must not receive even if the setting remains enabled.
+ nd.exec("UPDATE app_notification_settings SET group_enabled=1");groupName='変更された名称';
+ const renameBefore=notifications.length;await runNotifications({cron:NOTIFICATION_CRON,scheduledTime:ntime.getTime()},ge,{clock:()=>ntime,fetchImpl:gf});
+ assert.deepEqual(notifications.slice(renameBefore).map(x=>x.body.to),[sub]);assert.equal(record('2026-12-25')[0].status,'skipped');
+ const next=await configure(configuredName,2,'OP-GROUP-NAME-0002');
+ assert.deepEqual(next,{name:configuredName,version:3,registered:false,enabled:false});assert.equal(await registeredGroup(gdb,ge),null);
+ groupName=APPROVED_GROUP_NAME;await groupWebhook(command());assert.equal(await registeredGroup(gdb,ge),null);
+ groupName=configuredName;await groupWebhook(command());assert.equal(await registeredGroup(gdb,ge),group);assert.equal((await readGroupConfig(gdb,ge)).version,4);
+ assert.equal(nd.prepare(stageDeploy.notificationFollowRunSql()).get().bad,0);
+ console.log('Developer-configured group: versioned name, former destination disabled, exact signed binding, no manual send or replay, rename refusal and follow preserved PASS');
  nd.close();console.log('Committed application, visitor OFF, decision independent and duplicate prevention PASS (mock LINE)');
  console.log('Private follow-up validation: exact dedicated channels/day, one elevated active developer, group/application disabled, one push and no replay PASS (mock LINE)');
  console.log('Scheduled LINE notices: all mention, 3-day missing-only targets, excluded/locked members, quota reserve, duplicate and unknown no replay PASS');
