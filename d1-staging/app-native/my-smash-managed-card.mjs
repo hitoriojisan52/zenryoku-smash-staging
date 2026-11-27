@@ -18,21 +18,24 @@ const cardQuery="SELECT c.card_id,c.rarity,c.owner_member_id,c.enabled,f.display
 const receipt=(db,op)=>q(db,'SELECT kind,actor_member_id,request_hash,response_json FROM app_smash_admin_operations WHERE operation_id=?',op);
 async function rows(db,ss){const r=await db.batch(ss);if(!Array.isArray(r)||r.length!==ss.length||r.some(x=>x?.success!==true||!Array.isArray(x.results)))fail('unavailable');return r.map(x=>x.results);}
 function roleSql(mode){return mode==='ur'?admin:developer;}
-async function context(args,mode){
+async function roleContext(args,mode){
  const {db:raw,session:s,auditHmacKey}=args;
  if(!['ur','fixed'].includes(mode)||!idOk(s?.memberBinding)||s.source!=='liff'||!/^U[0-9a-f]{32}$/i.test(s.sub||''))fail('forbidden');
  await assertMySmashAccess(raw,s);const db=scopedMySmashDb(raw,s),id=s.memberBinding,sql=roleSql(mode);
  const [a]=await rows(db,[q(db,'SELECT '+sql+' AS authorized',id,s.sub)]);if(a[0]?.authorized!==1)fail('forbidden');
+ return {db,s,id,sql,fence:()=>guard(db,sql,id,s.sub)};
+}
+async function context(args,mode){const c=await roleContext(args,mode),{id}=c;const {auditHmacKey}=args;
  const cardId=mode==='ur'?'UR-'+await appNativeHashRequest(auditHmacKey,['my-smash.card.v1',id]):args.body.cardId;
  if(!idOk(cardId))fail('invalid_input');
- return {db,s,id,sql,cardId,fence:()=>guard(db,sql,id,s.sub)};
+ return {...c,cardId};
 }
 function cardAllowed(c,mode,id){return mode==='ur'?(!c||c.rarity==='UR'&&c.owner_member_id===id):!!c&&['N','R','LR'].includes(c.rarity)&&c.owner_member_id===null&&c.enabled===1&&typeof c.fixed_name==='string'&&typeof c.fixed_art==='string';}
 function projection(c,mode,defaultName){
  return {cardId:c?.card_id??null,rarity:mode==='ur'?'UR':c.rarity,version:c?.version??0,name:c?.display_name??(mode==='ur'?defaultName:c.fixed_name),artKey:c?.art_key??(mode==='ur'?'S01':c.fixed_art),effect:c?.effect??'none',hasImage:!!c?.sha256};
 }
 function previous(rs,id,hash,kind){
- const r=rs[0];if(!r)return null;if(r.actor_member_id!==id)fail('forbidden');if(r.kind!==kind||r.request_hash!==hash)fail('conflict');
+ const r=rs[0];if(!r)return null;if(r.actor_member_id!==id)fail('forbidden');if(r.kind==='cancel'||r.kind!==kind||r.request_hash!==hash)fail('conflict');
  try{const v=JSON.parse(r.response_json);if(!v||v.cancelled===true)fail('conflict');return v;}catch(e){if(e.code)throw e;fail('unavailable');}
 }
 export async function readManagedCard(args){
@@ -67,4 +70,43 @@ export async function saveManagedCard(args){
  const detail={cardId,cardVersion:res.cardVersion,name,artKey:art,effect:b.effect,imageAction:b.imageAction,imageHash:b.imageAction==='keep'?old?.sha256??null:sha};
  ss.push(q(db,'INSERT INTO app_smash_admin_operations VALUES(?,?,?,?,?,?,?,?)',op,id,hash,kind,at,JSON.stringify(before),JSON.stringify({detail}),JSON.stringify(res)),changed(db));
  try{await rows(db,ss);return res;}catch{let r;try{[,r]=await rows(db,[c.fence(),receipt(db,op)]);}catch{fail('result_unknown');}const v=previous(r,id,hash,kind);if(v)return v;fail('result_unknown');}
+}
+
+/** Restricted image reads: a member must hold the card; an editor must retain
+ * the corresponding live authority. The raw upload is never in a receipt. */
+export async function readManagedCardImage(args){
+ const b=args.body,mode=b?.mode;exact(b,mode==='ur'?['mode']:['mode','cardId']);
+ if(args.mySmashImageEnabled!==true)fail('not_found');
+ let db,cardId,fence,where,values;
+ if(mode==='owned'){
+  const {db:raw,session:s}=args;if(!idOk(b.cardId))fail('invalid_input');await assertMySmashAccess(raw,s);db=scopedMySmashDb(raw,s);cardId=b.cardId;
+  fence=()=>guard(db,"EXISTS(SELECT 1 FROM app_smash_inventory WHERE member_id=? AND card_id=? AND quantity>0)",s.memberBinding,cardId);
+  where=" AND EXISTS(SELECT 1 FROM app_smash_inventory i WHERE i.member_id=? AND i.card_id=c.card_id AND i.quantity>0)";values=[s.memberBinding];
+ }else{
+  const c=await context(args,mode);({db,cardId,fence}=c);
+  where=mode==='ur'?" AND c.rarity='UR' AND c.owner_member_id=?":" AND c.rarity IN ('N','R','LR') AND c.enabled=1 AND c.owner_member_id IS NULL";values=mode==='ur'?[c.id]:[];
+ }
+ const from=" FROM app_smash_managed_card_content a JOIN app_smash_cards c USING(card_id) WHERE c.card_id=?"+where;
+ const [,first]=await rows(db,[fence(),q(db,'SELECT a.jpeg_base64,a.width,a.height,a.bytes,a.sha256,a.version'+from,cardId,...values)]);
+ const x=first[0];if(!x||!x.jpeg_base64)return {image:null};
+ const pic=sanitizeCardJpeg(x.jpeg_base64);
+ if(pic.base64!==x.jpeg_base64||pic.width!==x.width||pic.height!==x.height||pic.bytes!==x.bytes||await cardImageHash(pic.base64)!==x.sha256)fail('unavailable');
+ const [,latest]=await rows(db,[fence(),q(db,'SELECT a.sha256,a.version'+from,cardId,...values)]);
+ if(latest.length!==1||latest[0].sha256!==x.sha256||latest[0].version!==x.version)fail('conflict');
+ return {image:pic};
+}
+/** Recovery without retrying a result-unknown mutation. The cancellation
+ * tombstone uses the existing immutable admin journal and is kind-bound. */
+export async function lookupManagedCardOperation(args){
+ const b=args.body,cancel=b?.cancel===true;exact(b,['mode','operationId',...(cancel?['cancel']:[])]);if(!uuid(b.operationId))fail('invalid_input');
+ const c=await roleContext(args,b.mode),{db,id}=c,op=b.operationId.toLowerCase(),kind=b.mode==='ur'?'managedUr':'managedFixed';
+ let found;
+ if(cancel){
+  const hash=await appNativeHashRequest(args.auditHmacKey,['my-smash-managed-card.cancel',id,kind,op]),res={operationId:op,cancelled:true,cancelKind:kind};
+  try{[,,found]=await rows(db,[c.fence(),q(db,"INSERT INTO app_smash_admin_operations VALUES(?,?,?,'cancel',?,'null','null',?) ON CONFLICT(operation_id) DO NOTHING",op,id,hash,(args.now??new Date()).toISOString(),JSON.stringify(res)),receipt(db,op)]);}catch{fail('result_unknown');}
+ }else [,found]=await rows(db,[c.fence(),receipt(db,op)]);
+ const r=found[0];if(!r)return {found:false};if(r.actor_member_id!==id)fail('forbidden');
+ let result;try{result=JSON.parse(r.response_json);}catch{fail('unavailable');}
+ if(r.kind!==kind&&!(r.kind==='cancel'&&result.cancelled===true&&result.cancelKind===kind))fail('conflict');
+ return {found:true,result};
 }

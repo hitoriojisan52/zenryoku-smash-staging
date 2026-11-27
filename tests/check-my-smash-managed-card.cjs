@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),{DatabaseSync}=require('node:sqlite'),{randomUUID}=require('node:crypto');
 module.exports=async function(){
- const {readManagedCard,saveManagedCard}=await import('../d1-staging/app-native/my-smash-managed-card.mjs');
+ const {readManagedCard,saveManagedCard,readManagedCardImage,lookupManagedCardOperation}=await import('../d1-staging/app-native/my-smash-managed-card.mjs');
  const sql=new DatabaseSync(':memory:');sql.exec('PRAGMA foreign_keys=ON');
  try{
  for(const p of ['d1-staging/migrations/0002_business_skeleton.sql','d1-staging/phase38/app-native-candidate.sql','d1-staging/app-native/my-smash-candidate.sql','d1-staging/app-native/developer-candidate.sql','d1-staging/app-native/my-smash-publication-candidate.sql','d1-staging/app-native/my-smash-store-candidate.sql','d1-staging/app-native/my-smash-catalog-candidate.sql','d1-staging/app-native/my-smash-managed-card-candidate.sql'])sql.exec(fs.readFileSync(path.resolve(__dirname,'..',p),'utf8'));
@@ -23,10 +23,17 @@ module.exports=async function(){
  await assert.rejects(saveManagedCard(ctx(fixed,'M-B')),/forbidden/);await assert.rejects(saveManagedCard(ctx({...fixed,jpegBase64:'bad'})),/invalid_card_image/);
  rollback=true;await assert.rejects(saveManagedCard(ctx(fixed)),/result_unknown/);rollback=false;assert.equal((await read('fixed','M-A','N-01')).version,0);
  const savedFixed=await saveManagedCard(ctx(fixed));assert.equal(savedFixed.version,3);assert.equal((await read('fixed','M-A','N-01')).hasImage,true);
+ assert.equal((await readManagedCardImage(ctx({mode:'fixed',cardId:'N-01'}))).image.width,3);
+ await assert.rejects(readManagedCardImage(ctx({mode:'fixed',cardId:'N-01'},'M-B')),/forbidden/);
+ await assert.rejects(readManagedCardImage(ctx({mode:'owned',cardId:'N-01'},'M-C')));
+ sql.exec("INSERT INTO app_smash_inventory VALUES('M-C','N-01',1)");assert.equal((await readManagedCardImage(ctx({mode:'owned',cardId:'N-01'},'M-C'))).image.width,3);
+ assert.deepEqual((await lookupManagedCardOperation(ctx({mode:'fixed',operationId:fixed.operationId}))).result,savedFixed);
+ await assert.rejects(lookupManagedCardOperation(ctx({mode:'ur',operationId:fixed.operationId})),/conflict/);
  assert.doesNotMatch(sql.prepare("SELECT before_json||after_json AS v FROM app_smash_admin_operations WHERE kind='managedFixed'").get().v,/jpegBase64|\/9j\//);
  await assert.rejects(saveManagedCard(ctx({...fixed,operationId:randomUUID()})),/conflict/);
  const keep=request('fixed',3,1,{cardId:'N-01',name:'改名',imageAction:'keep'});await saveManagedCard(ctx(keep));assert.equal((await read('fixed','M-A','N-01')).hasImage,true);
  await saveManagedCard(ctx(request('fixed',4,2,{cardId:'N-01'})));assert.equal((await read('fixed','M-A','N-01')).hasImage,false);
+ const cancelled=request('fixed',5,3,{cardId:'N-01'});assert.equal((await lookupManagedCardOperation(ctx({mode:'fixed',operationId:cancelled.operationId,cancel:true}))).result.cancelled,true);await assert.rejects(saveManagedCard(ctx(cancelled)),/conflict/);assert.equal((await read('fixed','M-A','N-01')).version,3);
  sql.prepare("INSERT INTO app_smash_inventory VALUES('M-C',?,1)").run(saved.cardId);sql.exec("UPDATE members SET active=0 WHERE member_id='M-B'");await assert.rejects(read('ur','M-B'),/forbidden/);
  assert.equal(sql.prepare('SELECT quantity FROM app_smash_inventory WHERE card_id=?').get(saved.cardId).quantity,1);
  assert.equal(sql.prepare('SELECT display_name FROM app_smash_managed_card_content WHERE card_id=?').get(saved.cardId).display_name,'架空カード');
