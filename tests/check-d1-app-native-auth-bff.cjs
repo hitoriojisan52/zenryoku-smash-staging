@@ -1706,6 +1706,12 @@ const {DatabaseSync}=require('node:sqlite');
  const ne={...devEnv,APP_NATIVE_NOTIFICATION_ENABLED:'true',APP_NATIVE_NOTIFICATION_GROUP_ID:'C'+'2'.repeat(32)};
  assert.equal((await session(third,ne)).notificationAvailable,true);
  const ncall=(p,b,h=th,e=ne)=>lc('notification/'+p,h,b,e);
+ // Scope and developer gate precede access to configuration or writes.
+ assert.equal((await lc('developer/group-config',otherHead,{},ne)).status,403);
+ assert.equal((await lc('developer/group-config-save',otherHead,{name:'架空',expectedVersion:0,operationId:'OP-GROUP-TEST-0001'},ne)).status,403);
+ assert.equal((await lc('developer/group-config',th,{unexpected:true},ne)).status,400);
+ assert.equal((await lc('developer/group-config',th,{},ne)).status,404); // no approved independent stage flag
+
  assert.equal((await ncall('history',{month:'2026-11'},otherHead)).status,403);
  assert.equal((await ncall('history',{month:'2026-11'},th,devEnv)).status,404);
  assert.equal((await ncall('follow-plan',{},otherHead)).status,403);

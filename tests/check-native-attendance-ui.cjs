@@ -57,6 +57,12 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),path=require('n
  console.log('Developer LINE quota generated UI: authorized tile, actual limits, 80% warning, refresh/error, close while loading PASS');
  assert.match(assets['live.html'],/id="d1NoticeOpen"/);assert.match(assets['live.html'],/id="memberAccessMembers"[\s\S]*id="d1GroupNoticeSettings"/);assert.match(assets['live.html'],/id="d1NoticeHistory"/);
  assert.match(assets['live.html'],/id="d1NoticeOpen"[^>]*>[\s\S]*?<\/button><button id="d1FollowPlanOpen"[^>]*hidden disabled/);
+ const configMarkup=assets['live.html'].match(/<dialog id="d1GroupConfigDialog"[\s\S]*?<\/dialog>/)[0];
+ assert.match(assets['live.html'],/id="d1GroupConfigOpen"[^>]*hidden disabled/);
+ assert.match(configMarkup,/id="d1GroupConfigName"[^>]*maxlength="100"[^>]*disabled/);
+ assert.match(configMarkup,/id="d1GroupConfigSave"[^>]*disabled/);
+ assert.match(assets['d1-notification-ui.js'],/configAllowed=actor\?\.developerAvailable===true&&actor\?\.notificationAvailable===true/);
+ assert.match(assets['d1-live-transport.js'],/developer\/group-config-save/);
  const planMarkup=assets['live.html'].match(/<dialog id="d1FollowPlanDialog"[\s\S]*?<\/dialog>/)[0];
  assert.equal([...planMarkup.matchAll(/<button\b[^>]*id="([^"]+)"/g)].map(m=>m[1]).join(','),'d1FollowPlanClose,d1FollowPlanRefresh');
  assert.match(assets['d1-live-transport.js'],/notification\/follow-plan/);new vm.Script(assets['d1-notification-ui.js']);

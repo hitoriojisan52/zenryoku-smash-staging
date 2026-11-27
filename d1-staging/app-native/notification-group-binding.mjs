@@ -44,7 +44,9 @@ export async function registeredGroup(db,env){
 export async function registeredGroupName(db,env){return approvedGroupScope(env)?(await readConfig(db,env))?.name??null:null;}
 export async function readGroupConfig(db,env){
  if(!approvedGroupScope(env))fail('not_found');
- const c=await readConfig(db,env),current=await q(db,"SELECT group_enabled,version FROM app_notification_settings WHERE singleton_key='notifications'").first(),bound=!!await bindingFor(db,env,c);
+ const state=()=>q(db,"SELECT group_enabled,version FROM app_notification_settings WHERE singleton_key='notifications'").first();
+ const before=await state(),c=await readConfig(db,env),bound=!!await bindingFor(db,env,c),current=await state();
+ if(before?.version!==current?.version||before?.group_enabled!==current?.group_enabled)fail('unavailable');
  if(![0,1].includes(current?.group_enabled)||!Number.isSafeInteger(current.version)||current.version<0||c&&c.version>current.version||current.group_enabled===1&&!bound)fail('unavailable');
  return {name:c?.name??'',version:current.version,registered:bound,enabled:current.group_enabled===1};
 }

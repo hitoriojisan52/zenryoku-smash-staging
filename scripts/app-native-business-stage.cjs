@@ -1720,6 +1720,12 @@ async function main(){
       const script=await fetch(c.origin+'/d1-app/liff/d1-notification-ui.js',{method:'GET',cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(10000)});
       if(script.status!==200||await script.text()!==require('./app-native-legacy-assets.cjs').legacyAssets(ROOT)['d1-notification-ui.js'])stop('NOTIFICATION_SCRIPT_WITNESS_FAILED');
       for(const route of ['settings','history','follow-plan']){const denied=await fetch(c.origin+'/d1-app/v1/notification/'+route,{method:'POST',cache:'no-store',redirect:'manual',headers:{origin:c.origin,'x-zs-request':'1','content-type':'application/json'},body:'{}',signal:AbortSignal.timeout(10000)});if(denied.status!==401)stop('NOTIFICATION_PUBLIC_WITNESS_FAILED');}
+      if(schemaMode.notificationFollowState){
+       for(const route of ['group-config','group-config-save']){const denied=await fetch(c.origin+'/d1-app/v1/developer/'+route,{method:'POST',cache:'no-store',redirect:'manual',headers:{origin:c.origin,'x-zs-request':'1','content-type':'application/json'},body:'{}',signal:AbortSignal.timeout(10000)});if(denied.status!==401)stop('GROUP_CONFIG_PUBLIC_WITNESS_FAILED');}
+       const g=query(c,conf,"SELECT group_enabled AS enabled,"+notificationGroupConfigCountSql+" AS configurations,CASE WHEN "+notificationGroupCurrentSql+" THEN 1 ELSE 0 END AS registered FROM app_notification_settings WHERE singleton_key='notifications'");
+       if(g.length!==1||![0,1].includes(g[0].enabled)||![0,1].includes(g[0].registered)||!Number.isSafeInteger(g[0].configurations)||g[0].configurations<0||g[0].enabled===1&&g[0].registered!==1)stop('GROUP_CONFIG_WITNESS_FAILED');
+       console.log('ZS_APP_STAGE_GROUP_CONFIG_READY: '+JSON.stringify(g[0]));
+      }
       console.log(schemaMode.notificationValidationState?'ZS_APP_STAGE_NOTIFICATION_SETTINGS_READY: exact script and anonymous refusal; only fixed private validation day permitted':schemaMode.notificationFollowState?'ZS_APP_STAGE_NOTIFICATION_SETTINGS_READY: exact script and anonymous refusal; independent scheduled follow flag; approved group registration guarded by signed administrator event':'ZS_APP_STAGE_NOTIFICATION_SETTINGS_READY: exact script and anonymous refusal; scheduled send flag absent and Cron unchanged');
       if(notificationApplicationFromSurface(after))console.log('ZS_APP_STAGE_APPLICATION_NOTICE_READY: exact dedicated application send binding; scheduled/group send unchanged; authenticated delivery test pending');
      }
