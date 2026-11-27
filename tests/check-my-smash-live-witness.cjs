@@ -44,7 +44,7 @@ module.exports=async function(){
   globalThis.crypto.getRandomValues=arr=>{arr[0]=call++%2===0?0:Math.floor((call-1)/12);return arr;};
   for(let i=0;i<12;i++)await drawMySmash(ctx({operationId:randomUUID()}));
  }finally{globalThis.crypto.getRandomValues=rng;}
- const pagedHistory=(await readMySmashWallet(ctx({offset:13}))).history;assert.ok(pagedHistory.some(x=>x.kind==='manual'&&x.reason==='架空テスト <b>理由</b>'));assert.ok(pagedHistory.every(x=>!Object.hasOwn(x,'memberId')&&!Object.hasOwn(x,'operationId')&&!Object.hasOwn(x,'actor')));
+ const recent=(await readMySmashWallet(ctx({offset:0})));assert.ok(recent.history.some(x=>x.kind==='manual'&&x.reason==='架空テスト <b>理由</b>'));assert.ok(recent.history.length<=20&&recent.nextOffset===null);assert.ok(recent.history.every(x=>!Object.hasOwn(x,'memberId')&&!Object.hasOwn(x,'operationId')&&!Object.hasOwn(x,'actor')));await assert.rejects(readMySmashWallet(ctx({offset:13})),/invalid_input/);
  const inventory=sql.prepare("SELECT card_id,quantity FROM app_smash_inventory WHERE member_id='M-A' AND quantity>=6 ORDER BY card_id").all();assert.ok(inventory.length>=2);
  const cards=[{cardId:inventory[0].card_id,quantity:5}],exchange={operationId:randomUUID(),cards};
  const exchanged=await exchangeMySmash(ctx(exchange));assert.deepEqual(exchanged.exchangedCards,cards);assert.deepEqual(await exchangeMySmash(ctx(exchange)),exchanged);assert.equal(bad(),0);

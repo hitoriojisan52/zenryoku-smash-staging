@@ -80,7 +80,8 @@ export async function cancelMySmashOperation({db:raw,session:s,body:b,auditHmacK
 }
 export async function saveMySmashProfile(args){
  const b=args.body,fields=['operationId','expectedVersion','consent','ownerEnabled','displayName','sampleId'];
- const imageEnabled=args.mySmashImageEnabled===true,imageAction=b?.imageAction??null;
+ const imageEnabled=args.mySmashImageEnabled===true,imageAction=b?.imageAction??null,custom=!!b&&Object.hasOwn(b,'effect');
+ if(custom){fields.push('effect','creatorVisible');if(!['none','glow','sparkle','warm','mono'].includes(b.effect)||typeof b.creatorVisible!=='boolean'||b.creatorVisible&&b.consent!=='accepted')fail('invalid_input');}
  if(imageAction!==null){if(!imageEnabled||!['keep','sample','upload'].includes(imageAction))fail('invalid_input');fields.push('imageAction');if(imageAction==='upload')fields.push('jpegBase64');}
  exact(b,fields);if(imageAction==='upload'&&b.consent!=='accepted'||imageAction==='sample'&&b.consent!=='accepted')fail('invalid_input');
  if(!natural(b.expectedVersion)||b.expectedVersion>=Number.MAX_SAFE_INTEGER||!['accepted','withdrawn'].includes(b.consent)||typeof b.ownerEnabled!=='boolean'||b.consent==='withdrawn'&&b.ownerEnabled||typeof b.displayName!=='string'||!b.displayName.trim()||b.displayName.trim().length>40||/[\u0000-\u001f\u007f]/.test(b.displayName)||!/^S(?:0[1-9]|1[0-9]|2[0-4])$/.test(b.sampleId))fail('invalid_input');
@@ -88,7 +89,7 @@ export async function saveMySmashProfile(args){
  // Normalize before hashing. Only the resulting JPEG digest goes into the immutable receipt.
  const picture=imageAction==='upload'?sanitizeCardJpeg(b.jpegBase64):null;
  const imageHash=picture?await cardImageHash(picture.base64):null;
- const c=await context(args,'profile',[b.expectedVersion,b.consent,b.ownerEnabled,name,b.sampleId,...(imageAction!==null?[imageAction,imageHash]:[])]);if(c.previous)return c.previous;
+ const c=await context(args,'profile',[b.expectedVersion,b.consent,b.ownerEnabled,name,b.sampleId,...(imageAction!==null?[imageAction,imageHash]:[]),...(custom?[b.effect,b.creatorVisible]:[])]);if(c.previous)return c.previous;
  const {db,id}=c;
  const [profiles,states,history,first]=await batch(db,[q(db,profileSql,id),q(db,'SELECT '+program+' AS state,'+epoch+' AS started',c.at),q(db,'SELECT revision,at_raw,eligible FROM app_smash_eligibility_events WHERE member_id=? ORDER BY revision DESC LIMIT 1',id),q(db,"SELECT COUNT(*) AS n FROM app_smash_ticket_journal WHERE member_id=? AND kind='first_card'",id)]);
  const old=profiles[0],latest=history[0],state=states[0]?.state,stopped=old?.developer_stopped??0;
@@ -111,7 +112,7 @@ export async function saveMySmashProfile(args){
  // the read path checks live consent and membership. Only explicit sample choice replaces it.
  if(award)ss.push(journal(c,'first_card',id,5),changed(db));
  ss.push(pauseMySmashIfPoolInvalid(db));
- return commit(c,ss,{operationId:c.op,version:b.expectedVersion+1,eligible:ok,awarded:award});
+ return commit(c,ss,{operationId:c.op,version:b.expectedVersion+1,eligible:ok,awarded:award,...(custom?{effect:b.effect,creatorVisible:b.creatorVisible}:{})});
 }
 function poolsFrom(rows){const pools=Object.fromEntries(RARITIES.map(r=>[r,[]]));for(const row of rows){if(!Object.hasOwn(pools,row.rarity))fail('invalid_state');pools[row.rarity].push({cardId:row.card_id,rarity:row.rarity});}return pools;}
 export async function drawMySmash(args){

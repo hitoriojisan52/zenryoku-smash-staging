@@ -158,7 +158,7 @@ module.exports=async function(assets){
  let landed=0;court.run('N','shot',api.duration('N'),()=>{throw Error('must land first');},()=>landed++);frame(0);frame(api.shots.N.wind+api.shots.N.flight-1);assert.equal(landed,0);frame(api.shots.N.wind+api.shots.N.flight);assert.equal(landed,0);frame(api.duration('N')-1);assert.equal(landed,0);frame(api.duration('N'));assert.equal(landed,1);assert.equal(callbacks.size,0);
  court.run('N','lob',api.LOB,()=>completed++);court.stop();assert.equal(callbacks.size,0);assert.equal(completed,1);
  // State integration: no shot before lob end + tap, explicit skip, no redraw.
- const elem=()=>({hidden:false,disabled:false,value:'',textContent:'',children:[],handlers:{},open:false,addEventListener(n,f){this.handlers[n]=f;},append(...x){this.children.push(...x);},replaceChildren(...x){this.children=x;},showModal(){this.open=true;},close(){this.open=false;}});
+ const elem=()=>({hidden:false,disabled:false,value:'',textContent:'',children:[],handlers:{},open:false,setAttribute(n,v){this[n]=v;},addEventListener(n,f){this.handlers[n]=f;},append(...x){this.children.push(...x);},replaceChildren(...x){this.children=x;},showModal(){this.open=true;},close(){this.open=false;}});
  const nodes={};for(const m of assets['my-smash-gacha.html'].matchAll(/id="([^"]+)"/g))nodes[m[1]]=elem();nodes.smashRevealCourt.getContext=()=>ctx;let timers=new Map(),seq=0,calls=0;
  w.setTimeout=(f,ms)=>{timers.set(++seq,f);return seq;};w.clearTimeout=id=>timers.delete(id);w.matchMedia=()=>({matches:false});
  vm.runInNewContext(assets['d1-my-smash-reveal.js'],{window:w,document:{body:{dataset:{smashAdmin:'true',smashWrite:'false'}},getElementById:id=>nodes[id],createElement:elem}});

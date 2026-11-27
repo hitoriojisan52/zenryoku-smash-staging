@@ -165,7 +165,7 @@ body[data-sky-theme] #smashGacha>details{border-color:#55738e;padding:10px 5px;}
 body[data-sky-theme] #smashGacha>details summary{color:#e8f3ff;}
 body[data-sky-theme] #smashGacha .smash-note{color:#bfd1e2;}
 body[data-sky-theme] #smashGacha .smash-collectible{background:#f6fbff;color:#173452;}
-body[data-sky-theme] #smashGacha .smash-collectible.LR{background:linear-gradient(135deg,#fdf4ff,#fefce8,#eff6ff);}
+body[data-sky-theme] :is(#smashGacha,#smashAdmin) .smash-collectible.LR{background:linear-gradient(135deg,#fdf4ff,#fefce8,#eff6ff);}
 body[data-sky-theme] #smashGacha .smash-line{border-color:#55738e;}
 
 body[data-sky-theme] #smashGacha .smash-sample-gallery{display:grid;grid-template-columns:repeat(auto-fit,minmax(72px,1fr));gap:6px;margin:8px 0;}
@@ -173,3 +173,38 @@ body[data-sky-theme] #smashGacha button.smash-sample-choice{display:grid;place-i
 body[data-sky-theme] #smashGacha button.smash-sample-choice[aria-pressed=true]{outline:2px solid #f5d998;outline-offset:1px;background:#ffefc8;}
 body[data-sky-theme] #smashGacha button.smash-sample-choice img{width:100%;max-width:84px;aspect-ratio:1;border-radius:4px;}
 body[data-sky-theme] #smashGacha button.smash-sample-choice:disabled{opacity:.55;}
+
+/* Latest gacha visual contract: white, blue, red, gold, rainbow. */
+body[data-sky-theme] .smash-shell:has(#smashGacha) #smashAdmin{background:#112b45;color:#ecf6ff;border-color:#58738d;}
+body[data-sky-theme] #smashAdmin details{border-color:#55738e;color:#ecf6ff;background:transparent;}
+body[data-sky-theme] #smashAdmin .smash-note{color:#bfd1e2;}
+body[data-sky-theme] #smashAdmin :is(select,input,textarea){background:#f8fbff;color:#173452;}
+body[data-sky-theme] #smashAdmin .smash-collectible{background:#f8fbff;color:#173452;}
+body[data-sky-theme] #smashAdmin #smashAdminEditPanel{background:#1b3c59;color:#edf6ff;}
+body[data-sky-theme] #smashAdmin #smashAuditRows .smash-line{border-color:#55738e;color:#edf6ff;}
+body[data-sky-theme] :is(#smashGacha,#smashAdmin) .smash-collectible.N{border-color:#fff;background:#fff;}
+body[data-sky-theme] :is(#smashGacha,#smashAdmin) .smash-collectible.R{border-color:#4297ff;background:#e7f3ff;}
+body[data-sky-theme] :is(#smashGacha,#smashAdmin) .smash-collectible.SR{border-color:#df3434;background:#fff0ef;}
+body[data-sky-theme] :is(#smashGacha,#smashAdmin) .smash-collectible.UR{border-color:#d4a017;background:#fff7da;}
+body[data-sky-theme] :is(#smashGacha,#smashAdmin) .smash-collectible.LR{border:2px solid transparent;background:linear-gradient(#fff,#fff) padding-box,linear-gradient(135deg,#e74b56,#ffca43,#4edbac,#4297ff,#a855f7) border-box;}
+.smash-collectible.SR{border-color:#df3434;}
+dialog.smash-reveal.N{--glow:#fff;--edge:#dceaf6;--deep:#24394c;}
+dialog.smash-reveal.SR{--glow:#ffadab;--edge:#ff4747;--deep:#4a151b;}
+.smash-reveal-waiting.smash-omen-1{--omen-color:#ffadab;}
+.smash-omen-1 .smash-reveal-stage:has(.smash-reveal-3d:not([hidden])) .smash-reveal-tap strong{box-shadow:0 0 24px #ff474755;}
+.smash-creator{font-size:11px;line-height:1.35;overflow-wrap:anywhere;}
+#smashRevealCreator{color:#dceaff;}
+#smashProfileDetails h3{font-size:14px;margin:10px 0 4px;}
+#smashProfileDetails .smash-profile-preview{max-width:220px;margin:5px auto 9px;}
+#smashProfileDetails .smash-image-preview{min-height:112px;}
+#smashProfileDetails .smash-image-preview img{width:112px;height:112px;}
+#smashProfileDetails .smash-owner-toggle{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:10px 0 4px;}
+#smashProfileDetails #smashOwnerOn{width:72px;min-height:32px;margin:0;background:#536779;color:#fff;border-radius:20px;}
+#smashProfileDetails #smashOwnerOn[aria-pressed=true]{background:#237a43;color:#fff;}
+#smashProfilePrompt{max-width:260px;background:#fff;color:#173452;}
+#smashGacha .smash-credits{font-size:11px;opacity:.85;}
+#smashGacha .smash-credits a{color:#bbdfff;}
+[data-effect=glow] img{filter:drop-shadow(0 0 6px #4dafff) saturate(1.25);}
+[data-effect=sparkle] img{filter:brightness(1.12) contrast(1.12) drop-shadow(0 0 5px #ffd477);}
+[data-effect=warm] img{filter:sepia(.45) saturate(1.35);}
+[data-effect=mono] img{filter:grayscale(1);}
