@@ -69,6 +69,24 @@
       "gitBlobExpected": "537ff0683b7d374295a73a00a6e3d62615581f1b",
       "status": "user_selected_webp_prepared_binary_not_registered",
       "notes": "User selected A (teal dimensional shatter); B generations depicted previous card and were excluded."
+    },
+    {
+      "cardId": "R-05",
+      "name": "連撃スマッシュ",
+      "pattern": 1,
+      "selected": "C",
+      "edition": "regeneration",
+      "generationId": "6ac135ee-f20c-4620-937d-760f3ff30892",
+      "originalFilename": "a_dynamic_high_detail_cinematic_sports_fantasy_s.png",
+      "originalSha256": "5a3f3d39a56641350dd6baa057c528577669b9d4fc1227719d702381507a10e1",
+      "deliveryFilename": "R-05.webp",
+      "width": 320,
+      "height": 320,
+      "bytes": 44102,
+      "sha256": "091a150fc297bdafd424afdb44e4a97b199e2dd82e2e15ab827b93b584da0a29",
+      "gitBlobExpected": "34824e5b0c7ccc434fe5da46cc41372973cf5791",
+      "status": "user_selected_webp_prepared_binary_not_registered",
+      "notes": "User selected regeneration C, fourth output including rejected composite."
     }
   ],
   "selectionPolicy": "Prompt deviations are disclosed, not automatic rejection; user explicitly determines adoption. Adopted images are not regenerated without approval. Realistic badminton technique and equipment remain quality review criteria; fantasy backgrounds and effects encouraged.",
