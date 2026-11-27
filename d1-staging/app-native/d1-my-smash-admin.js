@@ -80,7 +80,7 @@
  bind('smashAdminFormal','formal',()=>member().name+'の正式管理者指定を変更しますか？ アプリの業務権限は変更しません。',()=>({memberId:member().memberId,enabled:!member().formal}));
  bind('smashAdminStop','stop',()=>member().name+'の個別停止設定を変更しますか？ 本人の了承や排出ON設定は変更しません。',()=>({memberId:member().memberId,enabled:!member().developerStopped,profileVersion:member().profileVersion}));
  bind('smashAdminGrant','grant',b=>member().name+'へ '+b.amount+'枚を付与しますか？ 理由：'+b.reason,()=>({memberId:member().memberId,amount:Number($('smashAdminAmount').value),reason:$('smashAdminReason').value.trim()}));
- bind('smashAdminEditSave','editProfile',b=>member().name+'の本人カード「'+b.name+'」を修正しますか？ 掲載了承・排出設定・チケットは変更しません。',()=>({memberId:member().memberId,profileVersion:member().profileVersion,name:$('smashAdminEditName').value.trim(),sampleId:$('smashAdminEditSample').value,imageAction:editMode,...(editMode==='upload'&&editPicture?{jpegBase64:editPicture.base64}:{})}));
+ bind('smashAdminEditSave','editProfile',b=>member().name+'のマイカード「'+b.name+'」を修正しますか？ 掲載了承・排出設定・チケットは変更しません。',()=>({memberId:member().memberId,profileVersion:member().profileVersion,name:$('smashAdminEditName').value.trim(),sampleId:$('smashAdminEditSample').value,imageAction:editMode,...(editMode==='upload'&&editPicture?{jpegBase64:editPicture.base64}:{})}));
  bind('smashAdminCardSave','editCard',b=>'カード「'+selectedCard().name+'」を「'+b.name+'」に変更しますか？ 所持枚数・レア度は変わりません。',()=>({cardId:selectedCard().cardId,name:$('smashAdminCardName').value.trim(),artKey:$('smashAdminCardArt').value}));
  $('smashAdminCardSelect').addEventListener('change',()=>{resetCard();controls();});
  $('smashAdminCardName').addEventListener('input',controls);$('smashAdminCardArt').addEventListener('change',()=>{cardPreview();controls();});

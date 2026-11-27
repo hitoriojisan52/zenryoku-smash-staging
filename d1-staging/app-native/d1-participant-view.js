@@ -16,7 +16,7 @@
    const number=text('span',p.number?p.number+'.':'','participant-card-number'),nameGroup=text('span','','participant-card-name-group');
    nameGroup.append(text('span',p.name,'participant-card-name'),text('span',categories[p.category],'participant-card-category'));who.append(number,nameGroup);
    head.append(who,text('span',states[p.attendanceStatus],'participant-card-attendance is-'+({attend:'attending',undecided:'undecided',absent:'absent'}[p.attendanceStatus])));
-   card.append(head);if(p.memo)card.append(text('div',p.memo,'participant-card-memo'));cards.append(card);
+   card.append(head);if(p.memo)card.append(text('div','📝 '+p.memo,'participant-card-memo'));cards.append(card);
   }
  }
  async function load(){
