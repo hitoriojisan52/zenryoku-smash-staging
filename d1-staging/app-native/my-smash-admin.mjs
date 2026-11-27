@@ -20,10 +20,11 @@ const memberQuery="SELECT m.member_id,m.display_name,m.is_admin,CASE WHEN d.memb
 const profileEligible="EXISTS(SELECT 1 FROM app_smash_profiles p JOIN members m ON m.member_id=p.member_id WHERE p.member_id=? AND m.active=1 AND p.consent='accepted' AND p.owner_enabled=1 AND p.developer_stopped=0)";
 const receipt=(db,op)=>q(db,"SELECT * FROM app_smash_admin_operations WHERE operation_id=?",op);
 function project(rows,actor,hash=null){if(!rows.length)return null;const row=rows[0];if(row.actor_member_id!==actor)fail('forbidden');if(hash!==null&&row.request_hash!==hash)fail('conflict');try{return JSON.parse(row.response_json);}catch{fail('unavailable');}}
-export async function readMySmashAdmin({db,session:s,body:b,mySmashImageEnabled=false}){
+export async function readMySmashAdmin({db,session:s,body:b,mySmashImageEnabled=false,mySmashManagedEnabled=false}){
  exact(b,[]);await assertAuth(db,s);
  const [,state,members,pools,lr,cards]=await batch(db,[auth(db,s,true),q(db,config),q(db,mySmashImageEnabled?memberQuery.replace('p.version AS profile_version,',"p.version AS profile_version,CASE WHEN p.consent='accepted' AND EXISTS(SELECT 1 FROM app_smash_profile_images im WHERE im.member_id=m.member_id) THEN 1 ELSE 0 END AS has_image,"):memberQuery),q(db,"SELECT rarity,COUNT(*) AS n FROM ("+mySmashPoolQuery+") GROUP BY rarity"),q(db,"SELECT c.card_id,f.display_name,f.art_key,"+mySmashLrWeight+" AS weight FROM app_smash_cards c JOIN app_smash_card_content f USING(card_id) WHERE c.rarity='LR' AND c.enabled=1 ORDER BY c.card_id"),q(db,"SELECT c.card_id,c.rarity,f.display_name,f.art_key FROM app_smash_cards c JOIN app_smash_card_content f USING(card_id) WHERE c.rarity IN ('N','R','LR') AND c.enabled=1 ORDER BY c.rarity,c.card_id LIMIT 137")]);
  if(state.length!==1||members.length>1000||lr.length>100||cards.length>136)fail('unavailable');await assertAuth(db,s);
+ if(mySmashManagedEnabled){const [,managed]=await batch(db,[auth(db,s,true),q(db,'SELECT card_id,display_name,art_key FROM app_smash_managed_card_content')]);const byId=new Map(managed.map(x=>[x.card_id,x]));for(const x of [...cards,...lr]){const m=byId.get(x.card_id);if(m){x.display_name=m.display_name;x.art_key=m.art_key;}}}
  return {state:state[0],members:members.map(m=>({memberId:m.member_id,name:m.display_name,admin:m.is_admin===1,developer:m.developer===1,formal:m.formal===1,limited:m.limited===1,consent:m.consent??'unaccepted',ownerEnabled:m.owner_enabled===1,developerStopped:m.developer_stopped===1,profileVersion:m.profile_version??0,cardName:m.card_name,sampleId:m.sample_id,...(mySmashImageEnabled?{hasImage:m.has_image===1}:{}),balance:m.balance})),pools:Object.fromEntries(pools.map(x=>[x.rarity,x.n])),lr:lr[0]??null,lrCards:lr.map(c=>({cardId:c.card_id,name:c.display_name,artKey:c.art_key,weight:c.weight})),cards:cards.map(c=>({cardId:c.card_id,rarity:c.rarity,name:c.display_name,artKey:c.art_key}))};
 }
 
@@ -59,7 +60,7 @@ export async function lookupMySmashAdmin({db,session:s,body:b,auditHmacKey,now=n
  }else{[,rows]=await batch(db,[auth(db,s,true),receipt(db,op)]);}
  const result=project(rows,s.memberBinding);if(cancel&&!result)fail('result_unknown');return result?{found:true,result}:{found:false};
 }
-export async function changeMySmashAdmin({db,session:s,body:b,auditHmacKey,now=new Date(),mySmashImageEnabled=false,mySmashValidationOnly=false}){
+export async function changeMySmashAdmin({db,session:s,body:b,auditHmacKey,now=new Date(),mySmashImageEnabled=false,mySmashValidationOnly=false,mySmashManagedEnabled=false}){
  const extra={publication:['scope','memberIds'],start:[],retire:['confirm'],pause:[],resume:[],grant:['memberId','amount','reason'],formal:['memberId','enabled'],stop:['memberId','enabled','profileVersion'],editProfile:['memberId','profileVersion','name','sampleId','imageAction',...(b?.imageAction==='upload'?['jpegBase64']:[])],lr:['name','artKey'],lrConfigure:['mode','weights',...(b?.mode==='add'?['name','artKey']:b?.mode==='remove'?['cardId']:[])],editCard:['cardId','name','artKey']};
  if(!b||!Object.hasOwn(extra,b.action))fail('invalid_input');
  exact(b,['operationId','expectedVersion','action',...extra[b.action]]);
@@ -81,7 +82,7 @@ export async function changeMySmashAdmin({db,session:s,body:b,auditHmacKey,now=n
  const hash=await appNativeHashRequest(auditHmacKey,['my-smash-admin.v1',actor,canonical.action,canonical.expectedVersion,...extra[action].map(k=>k==='jpegBase64'?canonical.imageHash:canonical[k])]);
  const [,previous,state]=await batch(db,[auth(db,s,true),receipt(db,op),q(db,config)]);
  const replay=project(previous,actor,hash);if(replay)return replay;
- const old=state[0];if(!old||old.version!==b.expectedVersion)fail('conflict');
+ const old=state[0];if(!old||old.version!==b.expectedVersion)fail('conflict');if(mySmashManagedEnabled&&action==='editCard')fail('forbidden');
  const ss=[auth(db,s,true),guard(db,"NOT EXISTS(SELECT 1 FROM app_smash_admin_operations WHERE operation_id=?) AND EXISTS(SELECT 1 FROM app_smash_admin_control WHERE singleton_key='smash' AND version=?)",op,b.expectedVersion)];
  let detail=null;
  if(action==='publication'){

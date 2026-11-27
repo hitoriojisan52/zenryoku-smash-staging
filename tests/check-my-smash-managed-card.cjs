@@ -3,9 +3,10 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 module.exports=async function(){
  const {readManagedCard,saveManagedCard,readManagedCardImage,lookupManagedCardOperation}=await import('../d1-staging/app-native/my-smash-managed-card.mjs');
  const {mySmashPoolQuery,mySmashPoolReady}=await import('../d1-staging/app-native/my-smash-store.mjs');
+ const {readMySmashWallet}=await import('../d1-staging/app-native/my-smash-wallet.mjs');const {readMySmashImage}=await import('../d1-staging/app-native/my-smash-image-read.mjs');
  const sql=new DatabaseSync(':memory:');sql.exec('PRAGMA foreign_keys=ON');
  try{
- for(const p of ['d1-staging/migrations/0002_business_skeleton.sql','d1-staging/phase38/app-native-candidate.sql','d1-staging/app-native/my-smash-candidate.sql','d1-staging/app-native/developer-candidate.sql','d1-staging/app-native/my-smash-publication-candidate.sql','d1-staging/app-native/my-smash-store-candidate.sql','d1-staging/app-native/my-smash-catalog-candidate.sql','d1-staging/app-native/my-smash-managed-card-candidate.sql'])sql.exec(fs.readFileSync(path.resolve(__dirname,'..',p),'utf8'));
+ for(const p of ['d1-staging/migrations/0002_business_skeleton.sql','d1-staging/phase38/app-native-candidate.sql','d1-staging/app-native/my-smash-candidate.sql','d1-staging/app-native/developer-candidate.sql','d1-staging/app-native/my-smash-publication-candidate.sql','d1-staging/app-native/my-smash-store-candidate.sql','d1-staging/app-native/my-smash-catalog-candidate.sql','d1-staging/app-native/my-smash-managed-card-candidate.sql','d1-staging/app-native/my-smash-image-candidate.sql'])sql.exec(fs.readFileSync(path.resolve(__dirname,'..',p),'utf8'));
  const dev='U'+'a'.repeat(32),admin='U'+'b'.repeat(32),member='U'+'c'.repeat(32);
  const add=sql.prepare('INSERT INTO members(member_id,display_name,name_kana,line_user_id,active,is_admin) VALUES(?,?,?,?,1,?)');
  add.run('M-A','架空開発','カイハツ',dev,1);add.run('M-B','架空管理','カンリ',admin,1);add.run('M-C','架空会員','カイイン',member,0);
@@ -28,6 +29,7 @@ module.exports=async function(){
  await assert.rejects(readManagedCardImage(ctx({mode:'fixed',cardId:'N-01'},'M-B')),/forbidden/);
  await assert.rejects(readManagedCardImage(ctx({mode:'owned',cardId:'N-01'},'M-C')));
  sql.exec("INSERT INTO app_smash_inventory VALUES('M-C','N-01',1)");assert.equal((await readManagedCardImage(ctx({mode:'owned',cardId:'N-01'},'M-C'))).image.width,3);
+ const wallet=()=>readMySmashWallet({...ctx({offset:0},'M-C'),mySmashManagedEnabled:true});let n=(await wallet()).cards.find(x=>x.cardId==='N-01');assert.equal(n.name,'架空カード');assert.equal(n.effect,'hologram');assert.equal(n.hasImage,true);assert.equal(n.managed,true);assert.equal((await readMySmashImage({...ctx({cardId:'N-01'},'M-C'),mySmashManagedEnabled:true})).image.width,3);
  assert.deepEqual((await lookupManagedCardOperation(ctx({mode:'fixed',operationId:fixed.operationId}))).result,savedFixed);
  await assert.rejects(lookupManagedCardOperation(ctx({mode:'ur',operationId:fixed.operationId})),/conflict/);
  assert.doesNotMatch(sql.prepare("SELECT before_json||after_json AS v FROM app_smash_admin_operations WHERE kind='managedFixed'").get().v,/jpegBase64|\/9j\//);
@@ -36,7 +38,7 @@ module.exports=async function(){
  await saveManagedCard(ctx(request('fixed',4,2,{cardId:'N-01'})));assert.equal((await read('fixed','M-A','N-01')).hasImage,false);
  const cancelled=request('fixed',5,3,{cardId:'N-01'});assert.equal((await lookupManagedCardOperation(ctx({mode:'fixed',operationId:cancelled.operationId,cancel:true}))).result.cancelled,true);await assert.rejects(saveManagedCard(ctx(cancelled)),/conflict/);assert.equal((await read('fixed','M-A','N-01')).version,3);
  sql.prepare("INSERT INTO app_smash_inventory VALUES('M-C',?,1)").run(saved.cardId);sql.exec("UPDATE members SET active=0 WHERE member_id='M-B'");await assert.rejects(read('ur','M-B'),/forbidden/);
- assert.equal(sql.prepare('SELECT quantity FROM app_smash_inventory WHERE card_id=?').get(saved.cardId).quantity,1);
+ assert.equal(sql.prepare('SELECT quantity FROM app_smash_inventory WHERE card_id=?').get(saved.cardId).quantity,1);const ownedUr=(await wallet()).cards.find(x=>x.cardId===saved.cardId);assert.equal(ownedUr.name,'架空カード');assert.equal(ownedUr.effect,'hologram');assert.equal(Object.hasOwn(ownedUr,'creatorKana'),false);
  assert.equal(sql.prepare('SELECT display_name FROM app_smash_managed_card_content WHERE card_id=?').get(saved.cardId).display_name,'架空カード');
  sql.exec("UPDATE app_developer_accounts SET elevated=0 WHERE member_id='M-A'; INSERT INTO app_smash_profiles VALUES('M-C','accepted',1,0,'架空SR','S01',1); INSERT INTO app_smash_cards VALUES('SR-TEST','SR','M-C',1)");
  assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM app_developer_accounts WHERE elevated=1').get().n,0);assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM ('+mySmashPoolQuery+') WHERE rarity=\'UR\'').get().n,1);assert.equal(sql.prepare('SELECT '+mySmashPoolReady+' AS ready').get().ready,1);
