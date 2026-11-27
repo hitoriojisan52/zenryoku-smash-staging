@@ -1602,10 +1602,10 @@ async function main(){
    }
    // Aggregate readiness for existing practice dates; no synthetic fixture or provider call.
    if(mode==='update-schedule'&&notificationState&&!schemaMode.notificationValidationState){
-    const {notificationFollowReadinessSql}=await import('../d1-staging/app-native/notifications.mjs'),{appNativeNowJst}=await import('../d1-staging/app-native/schedule-add.mjs');
+    const {notificationFollowReadinessSql,validNotificationFollowReadiness}=await import('../d1-staging/app-native/notifications.mjs'),{appNativeNowJst}=await import('../d1-staging/app-native/schedule-add.mjs');
     try{
      const readyRows=query(c,conf,notificationFollowReadinessSql(appNativeNowJst(new Date())));
-     if(readyRows.length>7||readyRows.some(x=>!/^\d{4}-\d{2}-\d{2}$/.test(x.practiceDate)||!/^\d{4}-\d{2}-\d{2}$/.test(x.sendDate)||![x.practices,x.recipients,x.eligibleRecipients].every(v=>Number.isSafeInteger(v)&&v>=0)||x.practices>120||x.eligibleRecipients>500||x.recipients>x.eligibleRecipients))stop('NOTIFICATION_FOLLOW_READINESS_UNKNOWN');
+     if(!validNotificationFollowReadiness(readyRows))stop('NOTIFICATION_FOLLOW_READINESS_UNKNOWN');
      console.log('ZS_APP_STAGE_NOTIFICATION_FOLLOW_READINESS: '+JSON.stringify(readyRows));
     }catch(e){if(notificationFollowRequested)throw e;console.log('ZS_APP_STAGE_NOTIFICATION_FOLLOW_READINESS_UNKNOWN: read-only diagnostic unavailable');}
    }
