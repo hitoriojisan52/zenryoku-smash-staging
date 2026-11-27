@@ -186,7 +186,7 @@ body.stage-ui[data-sky-theme] :is(#visitorAdminCards,#visitorMineCards) .partici
 body[data-sky-theme] [data-sky-icon]::before{
  content:"";display:inline-block;width:30px;height:30px;flex:none;vertical-align:middle;
  margin-inline-end:5px;background-image:url("sky-premium-icons.webp");background-size:400% 300%;
- background-repeat:no-repeat;border-radius:6px;background-color:white;
+ background-repeat:no-repeat;background-color:transparent;
 }
 body[data-sky-theme] [data-sky-icon]>.sky-legacy-symbol{font-size:0;line-height:0;}
 body[data-sky-theme] h1[data-sky-icon]{min-width:0;overflow-wrap:anywhere;}
@@ -202,3 +202,13 @@ body[data-sky-theme] button[data-sky-icon]:is(:disabled,[aria-disabled=true])::b
  body[data-sky-theme] h1[data-sky-icon]::before{width:25px;height:25px;margin-inline-end:3px;}
  body[data-sky-theme] #manageDialog .manage-grid button[data-sky-icon]::before{width:23px;height:23px;margin-inline-end:3px;}
 }
+
+/* Standalone own-application page uses the document scroll. Preserve integrated dialogs. */
+body.stage-ui[data-sky-theme].visitor-page > main#visitorDialog #visitorMineCards>:only-child{max-width:none;width:100%;box-sizing:border-box;}
+/* Neutral category token, distinct from actionable or semantic status. Retain existing labels and colors. */
+body.stage-ui[data-sky-theme] :is(#participantViewCards,#participantCards,#visitorMineCards,#visitorAdminCards,#d1AllVisitorCards) .participant-card-category{
+ display:inline-block;font-size:11px;line-height:1.35;font-weight:500;color:#435361;background:#e8edf2;border:1px solid #d8e2e9;border-radius:4px;padding:1px 4px;white-space:nowrap;vertical-align:middle;
+}
+body.stage-ui[data-sky-theme] #participantViewCards .participant-card-person{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px;min-width:0;overflow-wrap:anywhere;}
+body.stage-ui[data-sky-theme] #participantViewCards .participant-card-name{min-width:0;overflow-wrap:anywhere;}
+body.stage-ui[data-sky-theme] #participantViewCards .participant-card-attendance{flex:none;white-space:nowrap;}
