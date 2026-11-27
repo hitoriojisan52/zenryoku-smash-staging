@@ -3,7 +3,7 @@
   "sourceZip": "my_smash_approved_art_references.zip",
   "sourceZipSha256": "ecd8ab842aa35485c0012c12df48b0c8e4c217168fc74d3f3e4c5eabdc054376",
   "approvedOriginals": 20,
-  "generatedCandidates": 14,
+  "generatedCandidates": 13,
   "remainingIndividual": 42,
   "releaseReady": false,
   "items": [
@@ -286,15 +286,20 @@
     {
       "cardId": "N-25",
       "artKey": "NR2-N-25",
-      "filename": "generated-candidates/N-25.webp",
-      "gitBlob": "a09b49e0106fc33d10565eb77a291c3b13b0f36e",
-      "sha256": "6c3ba8231058c566d153695f2aba64c6176daf79cf91139f63c5b8cb7cdb8a7a",
+      "filename": "approved-selected/N-25.webp",
+      "gitBlob": "8f60507c30a64c9856edee70812464f3449b36fa",
+      "sha256": "da71a6fa5ad3342dfb7ed02c789a33bd005cfca4064eb37a6643129d1700946c",
+      "bytes": 33138,
       "width": 320,
       "height": 320,
-      "status": "generated_candidate_not_final",
-      "compositionReview": {
-        "status": "reference_aligned_candidate_not_final",
-        "notes": "紫男子・前方カット・弧状軌跡は対応。ラケット位置の差あり。"
+      "status": "approved_selected",
+      "sourceGeneration": "55311b8b-c6ed-4b6c-838d-e1963060243e",
+      "sourcePngSha256": "d209bcbaa059ac258334aeccb4616e99488db28f6c811fe9f212f0c0f5f165c8",
+      "approval": "2026/11/28 ユーザー明示採用：再生成C案（3枚目）。",
+      "supersedesCandidate": {
+        "filename": "generated-candidates/N-25.webp",
+        "gitBlob": "a09b49e0106fc33d10565eb77a291c3b13b0f36e",
+        "sha256": "6c3ba8231058c566d153695f2aba64c6176daf79cf91139f63c5b8cb7cdb8a7a"
       }
     },
     {
@@ -498,10 +503,10 @@
   ],
   "compositionReview": {
     "status": "visual_comparison_complete_for_existing_candidates",
-    "alignedCandidates": 9,
+    "alignedCandidates": 8,
     "reworkRequired": 5,
     "releaseApproval": false,
-    "notes": "原本と候補の人物、服色、技、構図を目視照合。対応候補も最終素材ではない。構図を変えた候補を配備しない。 N-21は新たなユーザー採用素材に置換。配備は未承認。 N-22・23もユーザー採用済みの個別素材に置換。旧候補は保持。 N-24もユーザー採用済み個別素材に置換。以後は各カード3案。旧候補保持。"
+    "notes": "原本と候補の人物、服色、技、構図を目視照合。対応候補も最終素材ではない。構図を変えた候補を配備しない。 N-21は新たなユーザー採用素材に置換。配備は未承認。 N-22・23もユーザー採用済みの個別素材に置換。旧候補は保持。 N-24もユーザー採用済み個別素材に置換。以後は各カード3案。旧候補保持。 N-25もユーザー採用済み個別素材に置換。旧候補保持。"
   },
-  "approvedSelected": 4
+  "approvedSelected": 5
 }
