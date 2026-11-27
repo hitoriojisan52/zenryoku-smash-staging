@@ -216,7 +216,7 @@
   if(path==='/api/schedule/list')return list(body);
   if(path==='/api/schedule/archive-list'){const a=await actor();if(!a.scheduleDeleteAvailable||a.developerFeaturesEnabled===true&&!a.developerAvailable)throw error('利用権限を確認できません。','forbidden',403);return request('schedule/archive-list',body);}
   if(['/api/tournament/list','/api/tournament/change','/api/tournament/lookup'].includes(path)){const a=await actor();if(!a.tournamentAvailable)throw error('利用権限がありません。','forbidden',403);return request(path.slice(5),body);}
-  if(path==='/api/notification/settings'||path==='/api/notification/history'){const a=await actor();if(!a.notificationAvailable)throw error('利用権限がありません。','forbidden',403);return request(path.slice(5),body);}
+  if(path==='/api/notification/settings'||path==='/api/notification/history'||path==='/api/notification/follow-plan'){const a=await actor();if(!a.notificationAvailable)throw error('利用権限がありません。','forbidden',403);return request(path.slice(5),body);}
   if(path==='/api/member/manage/list')return memberList();
   if(/^\/api\/member\/manage\/(decide|edit|role|withdraw)$/.test(path))return memberChange(path.split('/').pop(),body);
   if(path==='/api/schedule/change')return change(body);

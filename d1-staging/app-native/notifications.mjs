@@ -147,9 +147,38 @@ async function targetGroups(db,day,validationMember=undefined){
  if(ps.length>120)fail('unavailable');if(!ps.length)return [];
  const ms=rows(await (validationMember===undefined?q(db,eligibleMembers):q(db,eligibleMembers.replace(' ORDER BY m.member_id',' AND m.member_id=? ORDER BY m.member_id'),validationMember)).all());if(ms.length>500||ms.some(m=>!id(m.member_id)||!sub(m.line_user_id)||!clean(m.display_name,100)))fail('unavailable');
  const answers=rows(await q(db,"SELECT a.participant_id,a.practice_id FROM attendances a JOIN practices p ON p.practice_id=a.practice_id WHERE p.practice_date=? AND p.enabled=1",thirdDay(day)).all());
+ return missingGroups(ps,ms,answers);
+}
+function missingGroups(ps,ms,answers){
  const keys=new Set(answers.map(a=>a.participant_id+'|'+a.practice_id)),groups=new Map();
  for(const m of ms){const missing=ps.filter(p=>!keys.has(m.member_id+'|'+p.practice_id));if(!missing.length)continue;const k=JSON.stringify(missing.map(p=>p.practice_id));if(!groups.has(k))groups.set(k,{ps:missing,ms:[]});groups.get(k).ms.push(m);}
  return [...groups.values()];
+}
+// Seven-day preview uses the scheduler's practice/member predicates and missing
+// answer grouping. One fenced read snapshot; no provider, no claims or writes.
+export async function readNotificationFollowPlan({db,verifiedLineSubject:subject,body:b,env,now=new Date()}){
+ if(!notificationEnabled(env))fail('not_found');
+ if(!b||typeof b!=='object'||Array.isArray(b)||Object.keys(b).length)fail('invalid_input');
+ const actor=await appNativeCurrentAdmin(db,subject),day=appNativeNowJst(now),from=thirdDay(day),to=thirdDay(thirdDay(from));
+ const limited=validationMode(env),sendEnabled=notificationFollowSendEnabled(env)&&!limited;
+ // A dated fixture is not a general schedule; never present it as one.
+ if(limited)return {ok:true,data:{checkedAt:now.toISOString(),sendEnabled:false,limited:true,days:[]}};
+ const result=await db.batch([adminGuard(db,actor,subject),
+  q(db,practiceSql+' AND p.practice_date BETWEEN ? AND ? ORDER BY p.practice_date,p.start_time,p.practice_id LIMIT 841',from,to),
+  q(db,eligibleMembers),
+  q(db,"SELECT a.participant_id,a.practice_id FROM attendances a JOIN practices p ON p.practice_id=a.practice_id WHERE p.practice_date BETWEEN ? AND ? AND "+eligible,from,to)]);
+ const ps=rows(result[1]),ms=rows(result[2]),answers=rows(result[3]);
+ if(ps.length>840||ms.length>500||ms.some(m=>!id(m.member_id)||!sub(m.line_user_id)||!clean(m.display_name,100)))fail('unavailable');
+ const dates=[...new Set(ps.map(p=>p.practice_date))],days=[];
+ if(dates.length>7)fail('unavailable');
+ for(const date of dates){
+  const practices=ps.filter(p=>p.practice_date===date);
+  if(practices.length>120)fail('unavailable');
+  const labels=practices.map(line),groups=missingGroups(practices,ms,answers);
+  const names=groups.flatMap(g=>g.ms.map(m=>({name:m.display_name,missing:g.ps.map(p=>practices.indexOf(p))}))).sort((x,y)=>x.name.localeCompare(y.name,'ja'));
+  days.push({sendDate:new Date(Date.parse(date+'T00:00:00Z')-3*86400000).toISOString().slice(0,10),practiceDate:date,practices:labels,recipients:names});
+ }
+ return {ok:true,data:{checkedAt:now.toISOString(),sendEnabled,limited:false,days}};
 }
 async function provider(token,fetchImpl,path,body,key){
  const resp=await fetchImpl('https://api.line.me'+path,{method:body?'POST':'GET',redirect:'manual',cache:'no-store',headers:{authorization:'Bearer '+token,...(body?{'content-type':'application/json','X-Line-Retry-Key':key}:{})},...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(8000)});
