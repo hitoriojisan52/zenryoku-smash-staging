@@ -137,6 +137,23 @@
       "gitBlobExpected": "0a92096ac8cc75ff19e7d0c6e09f82b680e263c2",
       "status": "user_selected_webp_prepared_binary_not_registered",
       "notes": "User selected third independent image. Prior response omitted prompt and selection form; retain required presentation going forward."
+    },
+    {
+      "cardId": "R-09",
+      "name": "幻影カット",
+      "pattern": 2,
+      "selected": "A",
+      "generationId": "ab339daf-2fde-4daa-80a5-243b4dbf7288",
+      "originalFilename": "a_dramatic_cinematic_highly_detailed_fantasy_spo.png",
+      "originalSha256": "91b4fb516753297a652a161fe2bb3548314a5a0d0db988be6d3322e8e3fed1d6",
+      "deliveryFilename": "R-09.webp",
+      "width": 320,
+      "height": 320,
+      "bytes": 39880,
+      "sha256": "72cf8e2c470515da8d15e32042411e2c9258ad2aff94b17302a4d22d0441f3d3",
+      "gitBlobExpected": "f14b8de52a07fa27f7d5441d90a240d95f38e890",
+      "status": "user_selected_webp_prepared_binary_not_registered",
+      "notes": "User selected A (moonlight); full moon instead of crescent disclosed."
     }
   ],
   "selectionPolicy": "Prompt deviations are disclosed, not automatic rejection; user explicitly determines adoption. Adopted images are not regenerated without approval. Realistic badminton technique and equipment remain quality review criteria; fantasy backgrounds and effects encouraged.",
