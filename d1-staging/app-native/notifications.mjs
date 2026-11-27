@@ -1,7 +1,7 @@
 /** Dedicated native notification candidate. No legacy API, HTTP send or public group discovery. */
 import {appNativeNowJst,appNativeCurrentAdmin,appNativeHashRequest,appNativeLookupOperation,ScheduleWriteError} from './schedule-add.mjs';
 import {messagingReady,issueMessagingToken,readMessageQuota} from './line-messaging.mjs';
-import {registeredGroup,APPROVED_GROUP_NAME} from './notification-group-binding.mjs';
+import {registeredGroup,registeredGroupName} from './notification-group-binding.mjs';
 const fail=code=>{throw new ScheduleWriteError(code);};
 const q=(db,s,...args)=>db.prepare(s).bind(...args);
 const guard=(db,s,...args)=>q(db,"SELECT CASE WHEN "+s+" THEN 1 ELSE json_extract('NOTIFICATION_GUARD','$.ok') END AS authorized",...args);
@@ -337,7 +337,7 @@ export async function runNotifications(controller,env,{clock=()=>new Date(),fetc
    else{
     const to=target,auth=await getToken();
     const summary=await provider(auth,fetchImpl,'/v2/bot/group/'+to+'/summary'),size=await provider(auth,fetchImpl,'/v2/bot/group/'+to+'/members/count');
-    if(summary?.groupId!==to||!clean(summary.groupName,200)||env.APP_NATIVE_NOTIFICATION_FOLLOW_SEND_ENABLED==='true'&&summary.groupName!==APPROVED_GROUP_NAME||!count(size?.count)||size.count===0)fail('unavailable');
+    if(summary?.groupId!==to||!clean(summary.groupName,200)||env.APP_NATIVE_NOTIFICATION_FOLLOW_SEND_ENABLED==='true'&&summary.groupName!==await registeredGroupName(db,env)||!count(size?.count)||size.count===0)fail('unavailable');
     await available();const current=await q(db,"SELECT group_enabled FROM app_notification_settings WHERE singleton_key='notifications'").first();
     ps=rows(await q(db,practiceSql+' AND p.practice_date>=? ORDER BY p.practice_date,p.start_time,p.practice_id LIMIT 121',day).all());
     if(current?.group_enabled!==1||await notificationGroupTarget(env,db)!==to)await record('group',ps,[],0,'skipped','設定OFF');
