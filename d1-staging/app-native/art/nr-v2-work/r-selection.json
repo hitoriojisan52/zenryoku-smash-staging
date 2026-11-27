@@ -16,7 +16,9 @@
       "bytes": 28788,
       "sha256": "f0401847e804fa1bf92deb1b195f5f7732fb2462cd5bb5197f8cb61a77d773ff",
       "gitBlobExpected": "1eef6f9f5f772367f934c8fd805efc3778f23f77",
-      "status": "user_selected_webp_prepared_binary_not_registered"
+      "status": "user_selected_webp_registered_working_branch",
+      "filename": "approved-selected/R-01.webp",
+      "gitBlob": "1eef6f9f5f772367f934c8fd805efc3778f23f77"
     },
     {
       "cardId": "R-02",
@@ -33,8 +35,10 @@
       "bytes": 37254,
       "sha256": "586d26ce04d0e93747d25b5aaff0cc83020b73c96adef77f5059edb45d31458e",
       "gitBlobExpected": "28bbe6153f421853ec51b627bad83fd73a961d47",
-      "status": "user_selected_webp_prepared_binary_not_registered",
-      "notes": "User explicitly adopted B despite deviation from golden sunset/phoenix prompt; blue wings and indoor arena."
+      "status": "user_selected_webp_registered_working_branch",
+      "notes": "User explicitly adopted B despite deviation from golden sunset/phoenix prompt; blue wings and indoor arena.",
+      "filename": "approved-selected/R-02.webp",
+      "gitBlob": "28bbe6153f421853ec51b627bad83fd73a961d47"
     },
     {
       "cardId": "R-03",
@@ -50,8 +54,10 @@
       "bytes": 37838,
       "sha256": "4865bb9b464c1e8017eebf25253b342a6e6699ea69a56ac506526bee4ade171c",
       "gitBlobExpected": "21631a4b160eb36ee73c09ea27a8f2244922bbf2",
-      "status": "user_selected_webp_prepared_binary_not_registered",
-      "notes": "User selected second independent image; previous turn omitted pre-generation prompts and selection form. Subsequent cards must follow original presentation rules, with deviations disclosed rather than automatically rejected."
+      "status": "user_selected_webp_registered_working_branch",
+      "notes": "User selected second independent image; previous turn omitted pre-generation prompts and selection form. Subsequent cards must follow original presentation rules, with deviations disclosed rather than automatically rejected.",
+      "filename": "approved-selected/R-03.webp",
+      "gitBlob": "21631a4b160eb36ee73c09ea27a8f2244922bbf2"
     },
     {
       "cardId": "R-04",
@@ -67,8 +73,10 @@
       "bytes": 36442,
       "sha256": "b99caa413e771504eb51e40d9641f2ee18c9ff29b4cedc2cd98903072a2a58ba",
       "gitBlobExpected": "537ff0683b7d374295a73a00a6e3d62615581f1b",
-      "status": "user_selected_webp_prepared_binary_not_registered",
-      "notes": "User selected A (teal dimensional shatter); B generations depicted previous card and were excluded."
+      "status": "user_selected_webp_registered_working_branch",
+      "notes": "User selected A (teal dimensional shatter); B generations depicted previous card and were excluded.",
+      "filename": "approved-selected/R-04.webp",
+      "gitBlob": "537ff0683b7d374295a73a00a6e3d62615581f1b"
     },
     {
       "cardId": "R-05",
@@ -85,8 +93,10 @@
       "bytes": 44102,
       "sha256": "091a150fc297bdafd424afdb44e4a97b199e2dd82e2e15ab827b93b584da0a29",
       "gitBlobExpected": "34824e5b0c7ccc434fe5da46cc41372973cf5791",
-      "status": "user_selected_webp_prepared_binary_not_registered",
-      "notes": "User selected regeneration C, fourth output including rejected composite."
+      "status": "user_selected_webp_registered_working_branch",
+      "notes": "User selected regeneration C, fourth output including rejected composite.",
+      "filename": "approved-selected/R-05.webp",
+      "gitBlob": "34824e5b0c7ccc434fe5da46cc41372973cf5791"
     },
     {
       "cardId": "R-06",
@@ -102,8 +112,10 @@
       "bytes": 37338,
       "sha256": "2c70953d6d736832aff3d3d71e58a5f609667d4b5cea5516dbab0ffaab9e86a7",
       "gitBlobExpected": "8adbbe7e84d0a8f2e6ea0f0201eba46f2c19d9f2",
-      "status": "user_selected_webp_prepared_binary_not_registered",
-      "notes": "User selected A, blue dragon backhand; B and C depicted previous card."
+      "status": "user_selected_webp_registered_working_branch",
+      "notes": "User selected A, blue dragon backhand; B and C depicted previous card.",
+      "filename": "approved-selected/R-06.webp",
+      "gitBlob": "8adbbe7e84d0a8f2e6ea0f0201eba46f2c19d9f2"
     },
     {
       "cardId": "R-07",
@@ -119,7 +131,9 @@
       "bytes": 45838,
       "sha256": "4d3314efb01d4d0782fc4147674ced33aac8a8971e8077d22797e36d1b94bed4",
       "gitBlobExpected": "a69fd76af34682612f2490de3e67749b28150059",
-      "status": "user_selected_webp_prepared_binary_not_registered"
+      "status": "user_selected_webp_registered_working_branch",
+      "filename": "approved-selected/R-07.webp",
+      "gitBlob": "a69fd76af34682612f2490de3e67749b28150059"
     },
     {
       "cardId": "R-08",
@@ -135,8 +149,10 @@
       "bytes": 33684,
       "sha256": "e8b2f42af1e620017a840c52b7a502eaff0ac282f6ae6bb38a413b472769e49b",
       "gitBlobExpected": "0a92096ac8cc75ff19e7d0c6e09f82b680e263c2",
-      "status": "user_selected_webp_prepared_binary_not_registered",
-      "notes": "User selected third independent image. Prior response omitted prompt and selection form; retain required presentation going forward."
+      "status": "user_selected_webp_registered_working_branch",
+      "notes": "User selected third independent image. Prior response omitted prompt and selection form; retain required presentation going forward.",
+      "filename": "approved-selected/R-08.webp",
+      "gitBlob": "0a92096ac8cc75ff19e7d0c6e09f82b680e263c2"
     },
     {
       "cardId": "R-09",
@@ -152,8 +168,10 @@
       "bytes": 39880,
       "sha256": "72cf8e2c470515da8d15e32042411e2c9258ad2aff94b17302a4d22d0441f3d3",
       "gitBlobExpected": "f14b8de52a07fa27f7d5441d90a240d95f38e890",
-      "status": "user_selected_webp_prepared_binary_not_registered",
-      "notes": "User selected A (moonlight); full moon instead of crescent disclosed."
+      "status": "user_selected_webp_registered_working_branch",
+      "notes": "User selected A (moonlight); full moon instead of crescent disclosed.",
+      "filename": "approved-selected/R-09.webp",
+      "gitBlob": "f14b8de52a07fa27f7d5441d90a240d95f38e890"
     },
     {
       "cardId": "R-10",
@@ -169,8 +187,10 @@
       "bytes": 35860,
       "sha256": "5604836aa19c03e79f70f4b7783e8c2d7e61f8b4a6fcf8f932cfef50923d263f",
       "gitBlobExpected": "b9ec6d145bc6b9966d824fa0be43a5ff9c3cc184",
-      "status": "user_selected_webp_prepared_binary_not_registered",
-      "notes": "User approved B (second independent image, celestial palace)."
+      "status": "user_selected_webp_registered_working_branch",
+      "notes": "User approved B (second independent image, celestial palace).",
+      "filename": "approved-selected/R-10.webp",
+      "gitBlob": "b9ec6d145bc6b9966d824fa0be43a5ff9c3cc184"
     },
     {
       "cardId": "R-11",
@@ -187,8 +207,10 @@
       "bytes": 42960,
       "sha256": "4f82afb3e7087b06025e8b8a0111274b90859305a64c420ea140b77ae2cdac4f",
       "gitBlobExpected": "d921187dbc05325f76acacd4b3b288693745e1a0",
-      "status": "user_selected_webp_prepared_binary_not_registered",
-      "notes": "User selected regenerated A, crystal cavern. B/C were composite outputs."
+      "status": "user_selected_webp_registered_working_branch",
+      "notes": "User selected regenerated A, crystal cavern. B/C were composite outputs.",
+      "filename": "approved-selected/R-11.webp",
+      "gitBlob": "d921187dbc05325f76acacd4b3b288693745e1a0"
     },
     {
       "cardId": "R-12",
@@ -204,11 +226,15 @@
       "bytes": 44340,
       "sha256": "b7e695f4c61b2445e7cf39d594d69fd90ebc6b3c635d6a5e617a77aeb796d2f6",
       "gitBlobExpected": "5af48aef884cc8c32ec24aa349e97342404ac366",
-      "status": "user_selected_webp_prepared_binary_not_registered",
-      "notes": "A approved; B depicted previous card and C hit image generation limit. Resume R-13 after limit reset; 3 independent variants per card; disclose prompt deviations, user decides. No release or shared manifest changes."
+      "status": "user_selected_webp_registered_working_branch",
+      "notes": "A approved; B depicted previous card and C hit image generation limit. Resume R-13 after limit reset; 3 independent variants per card; disclose prompt deviations, user decides. No release or shared manifest changes.",
+      "filename": "approved-selected/R-12.webp",
+      "gitBlob": "5af48aef884cc8c32ec24aa349e97342404ac366"
     }
   ],
   "selectionPolicy": "Prompt deviations are disclosed, not automatic rejection; user explicitly determines adoption. Adopted images are not regenerated without approval. Realistic badminton technique and equipment remain quality review criteria; fantasy backgrounds and effects encouraged.",
   "variantsPerCard": 3,
-  "productionBatchCards": 1
+  "productionBatchCards": 1,
+  "registeredImages": 12,
+  "releaseReady": false
 }
