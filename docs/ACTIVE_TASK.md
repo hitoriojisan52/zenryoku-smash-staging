@@ -2,6 +2,7 @@
 更新：2026/11/27。基準アプリ main 0bcbd6b0（#678、Worker/LINE45947887753・Pages45947887418成功）。
 
 ## 最優先：現在の再開点（過去節の未配備記述より優先）
+- #688 main d90e3226、Worker45991777059/Pages45991774354成功、MANAGED/LIVE/SCHEDULE_READY確認。#689 main 17d791ff、CI5/5、Worker45992770161/Pages45992769338配備中。後続 feat/smash-sample-maintenance-20261127：旧24静的サンプルを保持し、追加/名称/選択停止/画像差替（旧ID画像保持）、管理CAS/immutable receipt、正規化JPEG/認証GET、本人/管理者UR/N/R/LR/会員編集の選択fence、配備witness候補。最後の1種は選択停止不可、最大100枠（既存UIの利用可能性/読取上限保護）。最終CI/配備/実機未確認。旧環境/実データ/本番変更なし。
 - #688 main d90e3226、最終head e380e657 CI5/5、Worker45991777059実行中、Pages45991774354成功。正式指定廃止/排出OFF統合/管理在庫/LR画像効果一括候補を統合。後続 feat/smash-member-access-20261127：検証専用明示flag、旧scope developer/version1/空allowlistを凍結証跡とし、サーバー発行のLIFF session属性・live D1 active member・BFF/LINE発見/リッチメニュー同期に同一条件。旧公開設定・完全廃止操作拒否、実データ変更なし。配備マーカーは独立検証のみ、全CI/前回配備成功後のみ実行。サンプル管理・実機は未完。
 - 今回候補 #688：#687 main ace458c92、Pages45988805026/Worker45988803094 job140471424510成功、SMASH_MANAGED_SCHEMA_READY/SMASH_MANAGED_READY/SMASH_LIVE_READY/SCHEDULE_READYをログ確認。管理カード有効時の正式指定/解除廃止（旧receipt/旧UR保護）、管理個別停止=本人排出OFF（開発者再ON不可・legacy停止の実効OFF/明示本人ON・資格/初回5枚保護）、在庫名投影、LRの新規名称/画像方式/任意JPEG/12効果/配分100を1原子操作で保存し管理カードwitnessに統合。CIの初回架空schema不足修正済、最終CI/配備/実機未確認。会員以上公開（配備・LINE・scope/validation guard整合）とサンプル管理（既存ID/参照画像保持、任意画像追加・選択停止）は未実装。#685独立保持、本番・実データ変更なし。
 - #687 管理カード候補：前回head ccb05801 CI5/5成功。今回、管理カードAPI・wallet投影・所有画像読み取り・権限別UR/N/R/LR編集UIを接続、APP_NATIVE_MY_SMASH_MANAGED_ENABLED（未設定）で未配備。既存main 87f5d57a、Worker45986615656/Pages45986614999成功。後続：候補CI、配備用追加schemaの安全な適用・監査照合、旧正式指定/個別停止/会員公開統合、画像エフェクト表示・管理UIブラウザ確認。#685未統合。

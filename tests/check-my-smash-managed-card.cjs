@@ -2,11 +2,11 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),{DatabaseSync}=require('node:sqlite'),{randomUUID}=require('node:crypto');
 module.exports=async function(){
  const {readManagedCard,saveManagedCard,readManagedCardImage,lookupManagedCardOperation}=await import('../d1-staging/app-native/my-smash-managed-card.mjs');
- const {mySmashPoolQuery,mySmashPoolReady}=await import('../d1-staging/app-native/my-smash-store.mjs');const {smashManagedWitnessSql}=require('../scripts/app-native-business-stage.cjs');
- const {readMySmashAdminInventory,changeMySmashAdmin}=await import('../d1-staging/app-native/my-smash-admin.mjs');const {readMySmashWallet}=await import('../d1-staging/app-native/my-smash-wallet.mjs');const {readMySmashImage}=await import('../d1-staging/app-native/my-smash-image-read.mjs');
+ const {mySmashPoolQuery,mySmashPoolReady}=await import('../d1-staging/app-native/my-smash-store.mjs');const {smashManagedWitnessSql,smashSampleWitnessSql}=require('../scripts/app-native-business-stage.cjs');
+ const {readMySmashAdmin,readMySmashAdminInventory,changeMySmashAdmin}=await import('../d1-staging/app-native/my-smash-admin.mjs');const {readMySmashWallet}=await import('../d1-staging/app-native/my-smash-wallet.mjs');const {readMySmashImage}=await import('../d1-staging/app-native/my-smash-image-read.mjs');
  const sql=new DatabaseSync(':memory:');sql.exec('PRAGMA foreign_keys=ON');
  try{
- for(const p of ['d1-staging/migrations/0002_business_skeleton.sql','d1-staging/phase38/app-native-candidate.sql','d1-staging/app-native/my-smash-candidate.sql','d1-staging/app-native/developer-candidate.sql','d1-staging/app-native/my-smash-publication-candidate.sql','d1-staging/app-native/my-smash-store-candidate.sql','d1-staging/app-native/my-smash-catalog-candidate.sql','d1-staging/app-native/my-smash-managed-card-candidate.sql','d1-staging/app-native/my-smash-image-candidate.sql'])sql.exec(fs.readFileSync(path.resolve(__dirname,'..',p),'utf8'));
+ for(const p of ['d1-staging/migrations/0002_business_skeleton.sql','d1-staging/phase38/app-native-candidate.sql','d1-staging/app-native/my-smash-candidate.sql','d1-staging/app-native/developer-candidate.sql','d1-staging/app-native/my-smash-publication-candidate.sql','d1-staging/app-native/my-smash-store-candidate.sql','d1-staging/app-native/my-smash-catalog-candidate.sql','d1-staging/app-native/my-smash-managed-card-candidate.sql','d1-staging/app-native/my-smash-image-candidate.sql','d1-staging/app-native/my-smash-sample-candidate.sql'])sql.exec(fs.readFileSync(path.resolve(__dirname,'..',p),'utf8'));
  const dev='U'+'a'.repeat(32),admin='U'+'b'.repeat(32),member='U'+'c'.repeat(32);
  const add=sql.prepare('INSERT INTO members(member_id,display_name,name_kana,line_user_id,active,is_admin) VALUES(?,?,?,?,1,?)');
  add.run('M-A','架空開発','カイハツ',dev,1);add.run('M-B','架空管理','カンリ',admin,1);add.run('M-C','架空会員','カイイン',member,0);
@@ -61,6 +61,31 @@ module.exports=async function(){
  await saveManagedCard(ctx(request('fixed',6,1,{cardId:added.cardId,name:'架空LR更新',effect:'cool',imageAction:'keep',artKey:'S01'})));
  assert.equal(sql.prepare(smashManagedWitnessSql()).get().bad,0);
  assert.equal((await read('fixed','M-A',added.cardId)).effect,'cool');
+ const {readSampleImage}=await import('../d1-staging/app-native/my-smash-samples.mjs');
+ const sampleCtx=(body,who='M-A')=>({...ctx(body,who),mySmashManagedEnabled:true,mySmashSamplesEnabled:true});
+ const sampleWallet=()=>readMySmashWallet(sampleCtx({offset:0},'M-C'));
+ const sampleAdmin=()=>readMySmashAdmin(sampleCtx({}));
+ const sampleReq=(version,more={})=>({action:'sampleManage',operationId:randomUUID(),expectedVersion:version,mode:'add',slotId:'',sampleVersion:0,name:'架空新サンプル',selectable:true,imageAction:'upload',jpegBase64:require('./check-my-smash-image.cjs').sample,...more});
+ assert.equal((await sampleWallet()).samples.length,24);assert.equal(sql.prepare(smashSampleWitnessSql()).get().bad,0);
+ const newSample=sampleReq(7);await assert.rejects(changeMySmashAdmin(sampleCtx(newSample,'M-C')),/forbidden/);await assert.rejects(changeMySmashAdmin(sampleCtx({...newSample,jpegBase64:'bad'})),/invalid_card_image/);
+ rollback=true;await assert.rejects(changeMySmashAdmin(sampleCtx(newSample)),/result_unknown/);rollback=false;assert.equal((await sampleWallet()).samples.length,24);
+ loss=true;const made=await changeMySmashAdmin(sampleCtx(newSample));assert.deepEqual(await changeMySmashAdmin(sampleCtx(newSample)),made);
+ const original=(await sampleWallet()).samples.find(x=>x.name==='架空新サンプル');assert.match(original.sampleId,/^S-[a-f0-9]{16}$/);assert.equal(original.slotId,original.sampleId);assert.equal(sql.prepare(smashSampleWitnessSql()).get().bad,0);
+ const picture=await readSampleImage(db,ctx({},'M-C').session,original.sampleId);assert.ok(picture.length>0);
+ await assert.rejects(readSampleImage(db,{...ctx({},'M-C').session,source:'oidc'},original.sampleId),/forbidden/);
+ await saveManagedCard(sampleCtx(request('fixed',8,3,{cardId:'N-01',artKey:original.sampleId})));
+ const replacement=sampleReq(9,{mode:'edit',slotId:original.slotId,sampleVersion:1,name:'架空差替'});
+ await changeMySmashAdmin(sampleCtx(replacement));const latest=(await sampleWallet()).samples.find(x=>x.slotId===original.slotId);assert.notEqual(latest.sampleId,original.sampleId);assert.deepEqual(await readSampleImage(db,ctx({},'M-C').session,original.sampleId),picture);
+ assert.equal((await sampleWallet()).cards.find(x=>x.cardId==='N-01').artKey,original.sampleId);
+ const disable={action:'sampleManage',operationId:randomUUID(),expectedVersion:10,mode:'edit',slotId:original.slotId,sampleVersion:2,name:'架空停止',selectable:false,imageAction:'keep'};
+ await changeMySmashAdmin(sampleCtx(disable));assert.equal((await sampleWallet()).samples.some(x=>x.slotId===original.slotId),false);assert.equal((await sampleAdmin()).samples.find(x=>x.slotId===original.slotId).selectable,false);
+ await assert.rejects(saveManagedCard(sampleCtx(request('fixed',11,2,{cardId:added.cardId,artKey:latest.sampleId}))),/result_unknown/);
+ await saveManagedCard(sampleCtx(request('fixed',11,4,{cardId:'N-01',artKey:original.sampleId})));
+ assert.equal(sql.prepare(smashSampleWitnessSql()).get().bad,0);
+ assert.throws(()=>sql.prepare('DELETE FROM app_smash_sample_catalog WHERE sample_id=?').run(original.sampleId),/IMMUTABLE/);
+ assert.throws(()=>sql.prepare("UPDATE app_smash_sample_catalog SET sha256=?,version=version+1 WHERE sample_id=?").run('a'.repeat(64),original.sampleId),/IMMUTABLE/);
+ assert.doesNotMatch(sql.prepare("SELECT before_json||after_json AS v FROM app_smash_admin_operations WHERE operation_id=?").get(newSample.operationId).v,/jpegBase64|\/9j\//);
+ sql.exec("SAVEPOINT corrupt; UPDATE app_smash_sample_catalog SET display_name='不正',version=version+1 WHERE sample_id='S01'");assert.ok(sql.prepare(smashSampleWitnessSql()).get().bad>0);sql.exec('ROLLBACK TO corrupt; RELEASE corrupt');
  sql.exec("UPDATE app_developer_accounts SET elevated=0 WHERE member_id='M-A'; INSERT INTO app_smash_profiles VALUES('M-C','accepted',1,0,'架空SR','S01',1); INSERT INTO app_smash_cards VALUES('SR-TEST','SR','M-C',1)");
  assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM app_developer_accounts WHERE elevated=1').get().n,0);assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM ('+mySmashPoolQuery+') WHERE rarity=\'UR\'').get().n,1);assert.equal(sql.prepare('SELECT '+mySmashPoolReady+' AS ready').get().ready,1);
  assert.equal(sql.prepare(smashManagedWitnessSql()).get().bad,0);
