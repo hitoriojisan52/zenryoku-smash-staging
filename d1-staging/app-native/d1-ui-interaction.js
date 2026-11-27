@@ -6,6 +6,8 @@
  const blocked='[inert],:disabled,[aria-disabled="true"]';
  const errorOrBusy='[data-popup-kind="error"],[data-popup-kind="busy"],[role="alertdialog"],#matchBusyOverlay';
  const inline='.stage-system-message.stage-system-message--error';
+ // Only reviewed one-shot emitters, never infer transience from color alone.
+ const transient=':is(#attendanceStatus,#visitorPageStatus,#schedulePageStatus).stage-system-message--success,#matchCourtWarning.stage-system-message--warning,[data-sky-transient="true"]:is(.stage-system-message--info,.stage-system-message--success,.stage-system-message--warning)';
  // Kana errors use the same browser-native constraint bubble as required names.
  const kanaFields=new Set(['visitorKana','visitorMineEditKana','participantKana','stageRegistrationKana','registrationKana','memberAccessEditKanaV1657']);
  function clearKanaValidity(event){
@@ -46,11 +48,18 @@
   if(!control&&!cancel)return;
   if(target.closest(blocked)||control?.closest(blocked))return;
   if(event.type==='keydown'&&(event.ctrlKey||event.metaKey||event.altKey||['Tab','Shift','Control','Alt','Meta','CapsLock'].includes(event.key)))return;
-  // Only text of the red inline banners is cleared. :empty hides it and
-  // leaves its original hidden flag/classes intact for later errors.
+  // Keep existing red banner behavior. Reviewed transient notices use the same
+  // presentation-only dismissal; processing, persistent constraints and popup bodies are excluded.
   // Capture phase ensures a new error emitted by this operation survives.
   for(const node of document.querySelectorAll(inline)){
    if(!node.closest(errorOrBusy)&&node.textContent&&node.children.length===0)node.textContent='';
+  }
+  // A pointerdown may precede a click that emits a new message. For new one-shot
+  // notices only dismiss on committed input/click/change/keyboard operations.
+  if(event.type!=='pointerdown'){
+   for(const node of document.querySelectorAll(transient)){
+    if(!node.closest(errorOrBusy)&&node.textContent&&node.children.length===0)node.textContent='';
+   }
   }
  }
  for(const type of ['pointerdown','click','input','change','keydown','cancel'])
