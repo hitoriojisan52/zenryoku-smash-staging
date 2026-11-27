@@ -24,7 +24,7 @@
 .attendance-card-top .attendance-chevron{grid-column:3;grid-row:1}
 .attendance-card-top .attendance-time{grid-column:1;grid-row:2}
 .attendance-card-top .attendance-category-token{grid-column:2;grid-row:2;justify-self:center;white-space:nowrap}
-#attendanceUrgent{margin:0}
+#attendanceUrgent{margin:10px 0 0}
 .attendance-date{font-size:16px;font-weight:750;margin-right:auto;overflow-wrap:anywhere}
 .attendance-badge{font-size:13px;font-weight:700;white-space:nowrap;padding:4px 9px;border-radius:20px}
 .attendance-badge.attend{color:#226632;background:#e6f4e9}
