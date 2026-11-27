@@ -1,0 +1,70 @@
+/** Candidate managed-card persistence, intentionally not routed until the
+ * additive schema, wallet/draw integration and deployment witness are ready. */
+import {appNativeHashRequest} from './schedule-add.mjs';
+import {sanitizeCardJpeg,cardImageHash} from './my-smash-image.mjs';
+import {assertMySmashAccess,scopedMySmashDb} from './my-smash-read.mjs';
+const q=(db,s,...v)=>db.prepare(s).bind(...v);
+const fail=code=>{throw Object.assign(Error(code),{code});};
+const guard=(db,s,...v)=>q(db,"SELECT CASE WHEN ("+s+") THEN 1 ELSE json_extract('SMASH_MANAGED_CARD_GUARD','$.ok') END AS authorized",...v);
+const changed=db=>guard(db,'changes()=1');
+const idOk=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{3,100}$/.test(x);
+const uuid=x=>typeof x==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(x);
+const effects=new Set(['none','glow','sparkle','warm','mono','cool','vivid','soft','sepia','neon','gold','hologram']);
+const exact=(b,keys)=>{if(!b||typeof b!=='object'||Array.isArray(b)||Object.keys(b).length!==keys.length||keys.some(k=>!Object.hasOwn(b,k)))fail('invalid_input');};
+const admin="EXISTS(SELECT 1 FROM members m WHERE m.member_id=? AND m.line_user_id=? AND m.active=1 AND m.is_admin=1)";
+const developer="EXISTS(SELECT 1 FROM members m JOIN app_developer_accounts d USING(member_id) WHERE m.member_id=? AND m.line_user_id=? AND m.active=1 AND m.is_admin=1 AND d.elevated=1 AND d.phrase_hash IS NOT NULL)";
+const config="SELECT version FROM app_smash_admin_control WHERE singleton_key='smash'";
+const cardQuery="SELECT c.card_id,c.rarity,c.owner_member_id,c.enabled,f.display_name AS fixed_name,f.art_key AS fixed_art,a.display_name,a.art_key,a.effect,a.version,a.sha256 FROM app_smash_cards c LEFT JOIN app_smash_card_content f USING(card_id) LEFT JOIN app_smash_managed_card_content a USING(card_id) WHERE c.card_id=?";
+const receipt=(db,op)=>q(db,'SELECT kind,actor_member_id,request_hash,response_json FROM app_smash_admin_operations WHERE operation_id=?',op);
+async function rows(db,ss){const r=await db.batch(ss);if(!Array.isArray(r)||r.length!==ss.length||r.some(x=>x?.success!==true||!Array.isArray(x.results)))fail('unavailable');return r.map(x=>x.results);}
+function roleSql(mode){return mode==='ur'?admin:developer;}
+async function context(args,mode){
+ const {db:raw,session:s,auditHmacKey}=args;
+ if(!['ur','fixed'].includes(mode)||!idOk(s?.memberBinding)||s.source!=='liff'||!/^U[0-9a-f]{32}$/i.test(s.sub||''))fail('forbidden');
+ await assertMySmashAccess(raw,s);const db=scopedMySmashDb(raw,s),id=s.memberBinding,sql=roleSql(mode);
+ const [a]=await rows(db,[q(db,'SELECT '+sql+' AS authorized',id,s.sub)]);if(a[0]?.authorized!==1)fail('forbidden');
+ const cardId=mode==='ur'?'UR-'+await appNativeHashRequest(auditHmacKey,['my-smash.card.v1',id]):args.body.cardId;
+ if(!idOk(cardId))fail('invalid_input');
+ return {db,s,id,sql,cardId,fence:()=>guard(db,sql,id,s.sub)};
+}
+function cardAllowed(c,mode,id){return mode==='ur'?(!c||c.rarity==='UR'&&c.owner_member_id===id):!!c&&['N','R','LR'].includes(c.rarity)&&c.owner_member_id===null&&c.enabled===1&&typeof c.fixed_name==='string'&&typeof c.fixed_art==='string';}
+function projection(c,mode,defaultName){
+ return {cardId:c?.card_id??null,rarity:mode==='ur'?'UR':c.rarity,version:c?.version??0,name:c?.display_name??(mode==='ur'?defaultName:c.fixed_name),artKey:c?.art_key??(mode==='ur'?'S01':c.fixed_art),effect:c?.effect??'none',hasImage:!!c?.sha256};
+}
+function previous(rs,id,hash,kind){
+ const r=rs[0];if(!r)return null;if(r.actor_member_id!==id)fail('forbidden');if(r.kind!==kind||r.request_hash!==hash)fail('conflict');
+ try{const v=JSON.parse(r.response_json);if(!v||v.cancelled===true)fail('conflict');return v;}catch(e){if(e.code)throw e;fail('unavailable');}
+}
+export async function readManagedCard(args){
+ const b=args.body;exact(b,b?.mode==='ur'?['mode']:['mode','cardId']);
+ const c=await context(args,b.mode),{db,id,cardId}=c;
+ const [,state,found,member]=await rows(db,[c.fence(),q(db,config),q(db,cardQuery,cardId),q(db,'SELECT name_kana,display_name FROM members WHERE member_id=? AND active=1',id)]);
+ if(state.length!==1||member.length!==1||!cardAllowed(found[0],b.mode,id))fail('conflict');
+ return {controlVersion:state[0].version,...projection(found[0],b.mode,member[0].name_kana||member[0].display_name)};
+}
+export async function saveManagedCard(args){
+ const b=args.body,mode=b?.mode,upload=b?.imageAction==='upload';
+ exact(b,['mode','operationId','expectedVersion','cardVersion','name','artKey','effect','imageAction',...(mode==='fixed'?['cardId']:[]),...(upload?['jpegBase64']:[])]);
+ if(!uuid(b.operationId)||!Number.isSafeInteger(b.expectedVersion)||b.expectedVersion<1||b.expectedVersion>=Number.MAX_SAFE_INTEGER||!Number.isSafeInteger(b.cardVersion)||b.cardVersion<0||b.cardVersion>=Number.MAX_SAFE_INTEGER||typeof b.name!=='string'||!b.name.trim()||b.name.trim().length>40||/[\u0000-\u001f\u007f]/.test(b.name)||!effects.has(b.effect)||!['keep','sample','upload'].includes(b.imageAction)||typeof b.artKey!=='string'||!/^S(?:0[1-9]|1[0-9]|2[0-4])$/.test(b.artKey)&&b.imageAction!=='keep')fail('invalid_input');
+ if(upload&&args.mySmashImageEnabled!==true)fail('forbidden');
+ const c=await context(args,mode),{db,id,cardId}=c,op=b.operationId.toLowerCase(),kind=mode==='ur'?'managedUr':'managedFixed',name=b.name.trim();
+ const pic=upload?sanitizeCardJpeg(b.jpegBase64):null,sha=pic?await cardImageHash(pic.base64):null;
+ const hash=await appNativeHashRequest(args.auditHmacKey,['my-smash-managed-card.v1',id,mode,cardId,b.expectedVersion,b.cardVersion,name,b.artKey,b.effect,b.imageAction,sha]);
+ const [,prior,state,found]=await rows(db,[c.fence(),receipt(db,op),q(db,config),q(db,cardQuery,cardId)]);
+ const replay=previous(prior,id,hash,kind);if(replay)return replay;
+ const old=found[0];if(state[0]?.version!==b.expectedVersion||!cardAllowed(old,mode,id)||(old?.version??0)!==b.cardVersion)fail('conflict');
+ const art=b.imageAction==='keep'?(old?.art_key??(mode==='ur'?'S01':old?.fixed_art)):b.artKey;
+ if(b.imageAction==='keep'&&b.artKey!==art)fail('invalid_input');
+ const at=(args.now??new Date()).toISOString(),res={operationId:op,action:kind,version:b.expectedVersion+1,cardId,cardVersion:b.cardVersion+1};
+ const ss=[c.fence(),guard(db,"NOT EXISTS(SELECT 1 FROM app_smash_admin_operations WHERE operation_id=?) AND EXISTS(SELECT 1 FROM app_smash_admin_control WHERE singleton_key='smash' AND version=?)",op,b.expectedVersion),guard(db,"COALESCE((SELECT version FROM app_smash_managed_card_content WHERE card_id=?),0)=?",cardId,b.cardVersion)];
+ if(mode==='ur'){
+  ss.push(guard(db,"NOT EXISTS(SELECT 1 FROM app_smash_cards WHERE card_id=? AND (rarity<>'UR' OR owner_member_id IS NOT ?)) AND NOT EXISTS(SELECT 1 FROM app_smash_cards WHERE rarity='UR' AND owner_member_id=? AND card_id<>?)",cardId,id,id,cardId),q(db,"INSERT INTO app_smash_cards VALUES(?,'UR',?,1) ON CONFLICT(card_id) DO UPDATE SET enabled=1",cardId,id),changed(db));
+ }else ss.push(guard(db,"EXISTS(SELECT 1 FROM app_smash_cards c JOIN app_smash_card_content f USING(card_id) WHERE c.card_id=? AND c.rarity=? AND c.enabled=1 AND c.owner_member_id IS NULL AND f.display_name=? AND f.art_key=?)",cardId,old.rarity,old.fixed_name,old.fixed_art));
+ const vals=[cardId,name,art,b.effect,b.cardVersion+1,pic?.base64??null,pic?.width??null,pic?.height??null,pic?.bytes??null,sha];
+ const set=b.imageAction==='keep'?'':' ,jpeg_base64=excluded.jpeg_base64,width=excluded.width,height=excluded.height,bytes=excluded.bytes,sha256=excluded.sha256';
+ ss.push(q(db,"INSERT INTO app_smash_managed_card_content VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(card_id) DO UPDATE SET display_name=excluded.display_name,art_key=excluded.art_key,effect=excluded.effect,version=excluded.version"+set+" WHERE app_smash_managed_card_content.version=?",...vals,b.cardVersion),changed(db),q(db,"UPDATE app_smash_admin_control SET version=version+1 WHERE singleton_key='smash' AND version=?",b.expectedVersion),changed(db));
+ const before={cardId,cardVersion:b.cardVersion,name:old?.display_name??null,artKey:old?.art_key??null,effect:old?.effect??null,imageHash:old?.sha256??null};
+ const detail={cardId,cardVersion:res.cardVersion,name,artKey:art,effect:b.effect,imageAction:b.imageAction,imageHash:b.imageAction==='keep'?old?.sha256??null:sha};
+ ss.push(q(db,'INSERT INTO app_smash_admin_operations VALUES(?,?,?,?,?,?,?,?)',op,id,hash,kind,at,JSON.stringify(before),JSON.stringify({detail}),JSON.stringify(res)),changed(db));
+ try{await rows(db,ss);return res;}catch{let r;try{[,r]=await rows(db,[c.fence(),receipt(db,op)]);}catch{fail('result_unknown');}const v=previous(r,id,hash,kind);if(v)return v;fail('result_unknown');}
+}
