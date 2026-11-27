@@ -128,6 +128,7 @@ throw Error('unexpected path '+path);}};`;
    assert.ok(dialog);
    return res.end('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/stage-ui.css"><body class="stage-ui">'+dialog+'</body>');
   }
+  if(req.url==='/sky-schedule-layout-test'){res.setHeader('content-type','text/html');return res.end(generated['schedule-master.html'].replace(/<script\b[^>]*>[\s\S]*?<\/script>/g,''));}
   if(req.url==='/sky-layout-test'){res.setHeader('content-type','text/html');return res.end(generated['live.html'].replace(/<script\b[^>]*>[\s\S]*?<\/script>/g,''));}
   if(req.url==='/ledger-list-test'){res.setHeader('content-type','text/html');return res.end(ledgerListHtml);}
   if(req.url==='/ledger-list-test.js'){res.setHeader('content-type','text/javascript');return res.end(ledgerListRunner);}
@@ -446,6 +447,25 @@ throw Error('unexpected path '+path);}};`;
    assert.equal(g.w,width);assert.equal(g.rosterSide,width>=720,JSON.stringify(g));assert.equal(g.cashSide,width>=720,JSON.stringify(g));assert.ok(g.dialogRight<=width+1&&g.scroll<=width,JSON.stringify(g));
   }
   console.log('Sky responsive information density: real generated home/cash DOM at 420/800/1100px, two-column roster and cash, no page overflow PASS');
+  // Actual standalone visitor cards with three admin actions. Test both fold
+  // width and wide tablet, not just the outer shell or a fabricated button.
+  for(const width of [420,680,800,1100]){
+   const id=++seq;const response=await new Promise(resolve=>{pending.set(id,resolve);ws.send(JSON.stringify({id,method:'Emulation.setDeviceMetricsOverride',params:{width,height:740,deviceScaleFactor:1,mobile:false}}));});assert.ok(!response.error);
+   await evalInPage('location.href="/standalone-admin-test";true');
+   await until(async()=>{try{return await evalInPage('location.pathname==="/standalone-admin-test"&&document.querySelectorAll("#visitorAdminCards article").length===14&&!document.getElementById("visitorAdminRefresh").disabled');}catch{return false;}});
+   const geo=await evalInPage('(()=>{const list=document.getElementById("visitorAdminCards"),c=list.querySelector("article"),info=c.querySelector(".participant-card-info"),act=c.querySelector(".participant-card-buttons");info.append(Object.assign(document.createElement("p"),{textContent:"架空の長い連絡事項です。".repeat(8)}));const r=c.getBoundingClientRect(),s=list.children[1].getBoundingClientRect(),i=info.getBoundingClientRect(),a=act.getBoundingClientRect(),buttons=[...act.querySelectorAll("button")].map(b=>b.getBoundingClientRect());return {width:innerWidth,list:list.clientWidth,side:s.left>r.left+10&&Math.abs(r.top-s.top)<2,stack:a.top>=i.bottom-1,fullInfo:i.width>=r.width-25,buttons:buttons.length,fit:buttons.every(b=>b.left>=r.left&&b.right<=r.right+1&&b.height>=43),overflow:document.documentElement.scrollWidth>innerWidth,scrolling:getComputedStyle(list).overflowY};})()');
+   assert.equal(geo.side,width>=680,JSON.stringify(geo));assert.equal(geo.buttons,3);assert.ok(geo.fit&&!geo.overflow&&geo.scrolling==='visible',JSON.stringify(geo));if(width>=680)assert.ok(geo.stack&&geo.fullInfo&&geo.list>=width-60||geo.stack&&geo.fullInfo&&geo.list>=880,JSON.stringify(geo));
+   // Verify actual standalone roster/schedule markup and CSS with representative
+   // long content, independent of live credentials and external API.
+   for(const [url,listId,cardClass] of [['/native-layout-participant-test','participantViewCards','participant-card-item'],['/sky-schedule-layout-test','scheduleList','schedule-card']]){
+    await evalInPage('location.href='+JSON.stringify(url)+';true');
+    await until(async()=>{try{return await evalInPage('location.pathname==='+JSON.stringify(url)+'&&document.readyState==="complete"&&!!document.getElementById('+JSON.stringify(listId)+')');}catch{return false;}});
+    const layout=await evalInPage(`(()=>{const list=document.getElementById("${listId}");list.hidden=false;for(let i=0;i<4;i++){const c=document.createElement("article");c.className="${cardClass}";c.textContent="架空の長い名前と開催情報"+i;list.append(c);}const r=list.children[0].getBoundingClientRect(),b=list.children[1].getBoundingClientRect();return {side:b.left>r.left+10&&Math.abs(b.top-r.top)<2,width:r.width,overflow:document.documentElement.scrollWidth>innerWidth};})()`);
+    assert.equal(layout.side,width>=680,JSON.stringify(layout));assert.ok(!layout.overflow&&layout.width>=250,JSON.stringify(layout));
+   }
+  }
+  console.log('Sky roster layouts: actual admin cards/actions and standalone participant/schedule shells at 420/680/800/1100px PASS');
+
 
  }finally{if(ws)ws.close();chrome.kill('SIGKILL');server.close();await delay(300);fs.rmSync(profile,{recursive:true,force:true});}
 })().catch(e=>{console.error(e);process.exitCode=1;});

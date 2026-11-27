@@ -113,14 +113,6 @@ body[data-sky-theme] .smash-menu-link:visited {color:#523600;}
  body.stage-ui[data-sky-theme] dialog#cashDialog .cash-summary{margin:0;padding:8px;}
  body.stage-ui[data-sky-theme] dialog#cashDialog .cash-money-row{padding:6px 1px;}
  body.stage-ui[data-sky-theme] dialog#cashDialog .cash-denominations{margin:0;}
- body.stage-ui[data-sky-theme] dialog:is(#participantDialog,#scheduleDialog,#visitorAdminDialog,#d1AllVisitorDialog){max-width:880px;}
- body.stage-ui[data-sky-theme] > main#participantViewShell.visitor-shell{max-width:920px;}
- body.stage-ui[data-sky-theme] :is(#participantCards,#participantViewCards,#visitorAdminCards,#visitorMineCards,#scheduleList){
-  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 8px;align-items:start;align-content:start;
- }
- body.stage-ui[data-sky-theme] :is(#participantCards,#participantViewCards,#visitorAdminCards,#visitorMineCards,#scheduleList)>:is(p,.schedule-note,.muted){grid-column:1/-1;}
- body.stage-ui[data-sky-theme] :is(#participantCards,#participantViewCards,#visitorAdminCards,#visitorMineCards,#scheduleList)>:only-child{grid-column:1/-1;max-width:540px;}
- body.stage-ui[data-sky-theme] :is(#participantCards,#participantViewCards,#visitorAdminCards,#visitorMineCards,#scheduleList)>:is(article,.participant-card-item,.visitor-review-card,.schedule-card){min-width:0;margin:0;}
  body.stage-ui[data-sky-theme] #smashContent:not([hidden]):has(#smashTotals){
   display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;align-items:start;
  }
@@ -129,6 +121,48 @@ body[data-sky-theme] .smash-menu-link:visited {color:#523600;}
  body.stage-ui[data-sky-theme] #smashTotals.smash-metrics{grid-template-columns:repeat(auto-fit,minmax(135px,1fr));}
 }
 @media(min-width:960px){
- body.stage-ui[data-sky-theme] :is(#participantCards,#participantViewCards,#visitorAdminCards,#visitorMineCards,#scheduleList){grid-template-columns:repeat(3,minmax(0,1fr));}
  body.stage-ui[data-sky-theme] dialog#ledgerDialog.ledger-dialog{max-width:1160px;}
+}
+
+/* Roster width is determined by actual usable list width, not viewport alone.
+   Explicit standalone IDs defeat older 480px shell limits without changing
+   integrated popup scrolling or narrow phone behavior. */
+@media(min-width:620px){
+ body.stage-ui[data-sky-theme].visitor-page > main:is(#visitorAdminDialog,#visitorDialog,#scheduleDialog,#participantViewShell).visitor-shell{
+  width:100%;max-width:920px;box-sizing:border-box;
+ }
+ body.stage-ui[data-sky-theme] dialog:is(#participantDialog,#scheduleDialog,#visitorAdminDialog,#d1AllVisitorDialog){
+  width:calc(100% - 16px);max-width:920px;box-sizing:border-box;
+ }
+ body.stage-ui[data-sky-theme] :is(#participantCards,#participantViewCards,#visitorAdminCards,#visitorMineCards,#d1AllVisitorCards,#scheduleList):not([hidden]){
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr));
+  gap:6px 8px;align-items:start;align-content:start;min-width:0;
+ }
+ body.stage-ui[data-sky-theme] #participantViewCards:not([hidden]){
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));
+ }
+ body.stage-ui[data-sky-theme] :is(#participantCards,#participantViewCards,#visitorAdminCards,#visitorMineCards,#d1AllVisitorCards,#scheduleList)>:is(p,.schedule-note,.muted){
+  grid-column:1/-1;
+ }
+ body.stage-ui[data-sky-theme] :is(#participantCards,#participantViewCards,#visitorAdminCards,#visitorMineCards,#d1AllVisitorCards,#scheduleList)>:only-child{
+  grid-column:1/-1;max-width:540px;
+ }
+ body.stage-ui[data-sky-theme] :is(#participantCards,#participantViewCards,#visitorAdminCards,#visitorMineCards,#d1AllVisitorCards,#scheduleList)>:is(article,.participant-card-item,.visitor-review-card,.schedule-card){
+  min-width:0;margin:0;box-sizing:border-box;overflow-wrap:anywhere;
+ }
+ /* Keep names, contact notes and dates full width. Buttons remain last in
+    DOM order and right aligned; no tall unused side column above them. */
+ body.stage-ui[data-sky-theme] :is(#participantCards,#visitorAdminCards,#visitorMineCards) .participant-card-content{
+  display:grid;grid-template-columns:minmax(0,1fr);gap:4px;align-items:start;
+ }
+ body.stage-ui[data-sky-theme] :is(#participantCards,#visitorAdminCards,#visitorMineCards) .participant-card-content > .participant-card-info{
+  min-width:0;width:auto;
+ }
+ body.stage-ui[data-sky-theme] :is(#participantCards,#visitorAdminCards,#visitorMineCards) .participant-card-content > .participant-card-buttons{
+  max-width:none;min-width:0;justify-self:end;align-self:start;flex-wrap:wrap;
+ }
+ body.stage-ui[data-sky-theme] :is(#participantCards,#visitorAdminCards,#visitorMineCards) .participant-card-buttons button{
+  min-height:44px;white-space:nowrap;
+ }
+ body.stage-ui[data-sky-theme] #scheduleList .schedule-card-actions{flex-wrap:wrap;}
 }
