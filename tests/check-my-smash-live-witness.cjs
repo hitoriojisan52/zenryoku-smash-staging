@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),{DatabaseSync}=require('node:sqlite'),{randomUUID}=require('node:crypto');
 module.exports=async function(){
- const {smashLiveWitnessSql,smashCatalogExpected}=require('../scripts/app-native-business-stage.cjs');
+ const {smashLiveWitnessSql,smashCatalogExpected,smashCatalogWitnessSql,smashFixedCatalogEditSql,smashFixedCatalogMatches}=require('../scripts/app-native-business-stage.cjs');
  const {changeMySmashAdmin}=await import('../d1-staging/app-native/my-smash-admin.mjs');
  const {saveMySmashProfile,drawMySmash,exchangeMySmash,cancelMySmashOperation}=await import('../d1-staging/app-native/my-smash-store.mjs');
  const {readMySmashImage}=await import('../d1-staging/app-native/my-smash-image-read.mjs');
@@ -16,6 +16,14 @@ module.exports=async function(){
  const db={prepare(s){const bind=(...v)=>({s,v,first:async()=>sql.prepare(s).get(...v)||null});return {...bind(),bind};},async batch(ss){sql.exec('BEGIN');try{const out=ss.map(({s,v})=>{const st=sql.prepare(s);return {success:true,results:st.columns().length?st.all(...v):(st.run(...v),[])};});sql.exec('COMMIT');return out;}catch(e){sql.exec('ROLLBACK');throw e;}}};
  const ctx=body=>({db,session:{source:'liff',sub,memberBinding:'M-A'},body,mySmashImageEnabled:true,auditHmacKey:'a'.repeat(64),now:new Date('2026-11-26T10:00:00Z')});
  let ver=1;const change=async(action,extra={})=>{await changeMySmashAdmin(ctx({operationId:randomUUID(),expectedVersion:ver++,action,...extra}));assert.equal(bad(),0);};
+ const fixed=()=>smashFixedCatalogMatches(sql.prepare(smashCatalogWitnessSql().replace(' ORDER BY'," WHERE c.rarity IN ('N','R') ORDER BY")).all(),sql.prepare(smashFixedCatalogEditSql()).all());
+ assert.equal(fixed(),true);
+ await change('editCard',{cardId:'N-01',name:'架空カード改名',artKey:'N-02'});assert.equal(fixed(),true);
+ await change('editCard',{cardId:'N-01',name:'架空再編集',artKey:'N-03'});assert.equal(fixed(),true);
+ await change('editCard',{cardId:'LR-INITIAL',name:'架空LR修正',artKey:'LR-ART-INITIAL'});assert.equal(fixed(),true);
+ await assert.rejects(changeMySmashAdmin(ctx({operationId:randomUUID(),expectedVersion:ver,action:'editCard',cardId:'N-01',name:'拒否',artKey:'R-01'})),/invalid_input/);
+ await assert.rejects(changeMySmashAdmin(ctx({operationId:randomUUID(),expectedVersion:ver,action:'lr',name:'拒否',artKey:'LR-ART-NOT-AVAILABLE'})),/invalid_input/);
+ sql.exec("SAVEPOINT catalog_corrupt;UPDATE app_smash_card_content SET display_name='直接改変' WHERE card_id='N-01'");assert.equal(fixed(),false);sql.exec("ROLLBACK TO catalog_corrupt;RELEASE catalog_corrupt");assert.equal(fixed(),true);
  await change('formal',{memberId:'M-A',enabled:true});await change('start');
  await saveMySmashProfile(ctx({operationId:randomUUID(),expectedVersion:0,consent:'accepted',ownerEnabled:true,displayName:'架空',sampleId:'S01',imageAction:'upload',jpegBase64:require('./check-my-smash-image.cjs').sample}));assert.equal(bad(),0);
  await change('resume');await change('grant',{memberId:'M-A',amount:3,reason:'架空テスト <b>理由</b>'});
