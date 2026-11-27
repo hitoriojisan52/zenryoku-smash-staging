@@ -765,6 +765,8 @@ function legacyAssets(root){
   const at=assets[name].indexOf('<script src="date-format.js');if(at<0)throw Error('native local UI script contract '+name);assets[name]=assets[name].slice(0,at)+'<script src="d1-local-ui.js"></script>'+assets[name].slice(at);
  }
  for(const name of ['live.html','schedule-master.html'])replaceAsset(name,'<button id="scheduleReload"','<button id="scheduleCopy" class="btn-blue" type="button" disabled>📋 テキストコピー</button><button id="scheduleReload"');
+ replaceAsset('schedule-master.html','<button id="scheduleReload"','<button id="scheduleLineShare" class="btn-green" type="button" disabled>LINE共有</button><button id="scheduleReload"');
+ assets['d1-schedule-master.css']+='\n.stage-ui #scheduleDialog .schedule-list-toolbar{flex-wrap:wrap;gap:5px}.stage-ui #scheduleDialog .schedule-list-toolbar button{flex:1 1 auto;white-space:nowrap;min-width:0}';
  // The actual selected-month rows are in the common SC snapshot. Never
  // copy an old month while the new month is loading.
  for(const name of ['d1-schedule-master.js']){
