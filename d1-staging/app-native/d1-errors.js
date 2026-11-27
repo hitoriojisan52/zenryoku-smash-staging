@@ -45,6 +45,15 @@
   LEDGER_LOCKED:['LOCK','収支確定済みエラー','確定済みまたは保護対象の収支は変更できません。'],
   LEDGER_STATE:['STATE','収支整合性エラー','最新の収支を確認して管理者に連絡してください。']
  });
+ const collection=Object.freeze({
+  COLLECTION_FUTURE:['DATE','集金：開催日前エラー','開催日当日以降に集金操作を行ってください。'],
+  COLLECTION_PRIOR:['ORDER','集金：先行日程未確定エラー','前の練習日の収支を確認してください。'],
+  COLLECTION_CONFIRMED:['LOCK','集金：収支確定済みエラー','この日程の収支は確定済みです。'],
+  COLLECTION_VERSION:['VERSION','集金：更新競合エラー','他の操作で内容が変わりました。「更新」で最新の状態を確認してください。'],
+  COLLECTION_LEDGER:['LEDGER','集金：帳簿整合性エラー','帳簿の整合性または更新条件を確認できません。再操作せず管理者に連絡してください。'],
+  COLLECTION_OPERATION:['OPERATION','集金：操作照合エラー','操作の内容が一致しません。再操作せず更新してください。'],
+  COLLECTION_ROSTER:['ROSTER','集金：参加者情報エラー','参加者・集金記録に不整合があります。更新しても解消しない場合は管理者に連絡してください。']
+ });
  const match=Object.freeze({
   MATCH_INVALID_ROSTER:['ROSTER','参加者情報エラー','参加者情報に不整合があります。更新しても解消しない場合は管理者に連絡してください。'],
   MATCH_INVALID_COURTS:['COURTS','コート設定エラー','使用コートは1～4面の範囲で、重複なく1つ以上選択してください。'],
@@ -75,7 +84,7 @@
   const path=typeof e?.apiPath==='string'?/^\/api\/([a-z]+)(?:\/[a-z/-]+)?$/.exec(e.apiPath):null;
   const g=path&&own(groups,path[1])?groups[path[1]]:own(scopes,scope)?scopes[scope]:scopes.MANAGEMENT;
   const action=path?.[1]==='ledger'&&own(actions,e?.apiAction)?'-'+actions[e.apiAction]:'';
-  const special=g[0]==='FIN'&&own(ledger,e?.detail)&&['invalid_input','conflict'].includes(e.code)?ledger[e.detail]:g[0]==='MATCH'&&own(match,e?.detail)&&['invalid_input','conflict'].includes(e.code)?match[e.detail]:g[0]==='MATCH'&&own(match,e?.code)?match[e.code]:null;
+  const special=['PAY','HOME','CASH'].includes(g[0])&&own(collection,e?.detail)&&['invalid_input','conflict'].includes(e.code)?collection[e.detail]:g[0]==='FIN'&&own(ledger,e?.detail)&&['invalid_input','conflict'].includes(e.code)?ledger[e.detail]:g[0]==='MATCH'&&own(match,e?.detail)&&['invalid_input','conflict'].includes(e.code)?match[e.detail]:g[0]==='MATCH'&&own(match,e?.code)?match[e.code]:null;
   const status=Number(e?.status),raw=String(e?.message||'');
   const fallback=status===400?categories.invalid_input:status===401?categories.unauthorized:status===403?categories.forbidden:status===404?categories.not_found:status===409?categories.conflict:status>=500?categories.unavailable:/Failed to fetch|NetworkError|Load failed|fetch failed|通信に失敗|ネットワーク/i.test(raw)?categories.NETWORK_ERROR:e?.name==='TimeoutError'||e?.name==='AbortError'?categories.REQUEST_TIMEOUT:['GENERAL','処理エラー','操作を完了できませんでした。管理者に連絡してください。'];
   const row=special||(own(categories,e?.code)?categories[e.code]:fallback);

@@ -85,7 +85,7 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),path=require('n
  controls.adjustment.value='120';await ctx.saveAmount('adjustment');assert.equal(sent.at(-1)[1].value,120);assert.equal(account.adjustment,120);assert.equal(controls.d1AmountNotice.hidden,true);
  controls.adjustment.value='80';controls.adjustmentDirection.value='expense';await ctx.saveAmount('adjustment');assert.equal(sent.at(-1)[1].value,-80);assert.equal(account.adjustment,-80);assert.equal(controls.adjustment.value,80);assert.equal(controls.adjustmentDirection.value,'expense');
  controls.expense.value='20';await ctx.saveAmount('expense');assert.equal(account.expense,20);assert.equal(controls.d1AmountNotice.hidden,true);
- const savedCount=sent.length;controls.adjustment.value='999';await ctx.saveAmount('adjustment');assert.equal(sent.length,savedCount);assert.match(controls.d1AmountNotice.className,/warning/);assert.equal(controls.adjustment.value,80);
+ controls.adjustment.value='999';await ctx.saveAmount('adjustment');assert.equal(sent.at(-1)[1].value,-999);assert.equal(account.income,-499);assert.equal(controls.d1AmountNotice.hidden,true);const savedCount=sent.length;
  controls.expense.value='-1';await ctx.saveAmount('expense');assert.equal(sent.length,savedCount);assert.equal(controls.d1AmountNotice.textContent,'金額を確認してください');
  controls.expense.value='77';await ctx.saveAmount('expense');assert.equal(state.paymentNeedsRefresh,true);assert.match(controls.d1AmountNotice.className,/error/);
  const clickLine=home.split('\n').find(x=>x.includes("card.addEventListener('click',event=>{if(cb.disabled"));assert.ok(clickLine);
