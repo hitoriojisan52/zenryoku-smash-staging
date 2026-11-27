@@ -3,7 +3,7 @@
   "sourceZip": "my_smash_approved_art_references.zip",
   "sourceZipSha256": "ecd8ab842aa35485c0012c12df48b0c8e4c217168fc74d3f3e4c5eabdc054376",
   "approvedOriginals": 20,
-  "generatedCandidates": 10,
+  "generatedCandidates": 9,
   "remainingIndividual": 42,
   "releaseReady": false,
   "items": [
@@ -362,15 +362,20 @@
     {
       "cardId": "N-29",
       "artKey": "NR2-N-29",
-      "filename": "generated-candidates/N-29.webp",
-      "gitBlob": "6ead007fd597d453e3fe77ac54a80cff53ad5e86",
-      "sha256": "8bf34bc860923645c667eec2cf331165de6c2e5fd9b2815164a80e8637f345e9",
+      "filename": "approved-selected/N-29.webp",
+      "gitBlob": "b58fdd081c12354da61bc19c75e784a354697545",
+      "sha256": "ff5e943017d2286ca3ccdbc44ea830611982ed66cb1696dd37f973d3b67d76aa",
+      "bytes": 32962,
       "width": 320,
       "height": 320,
-      "status": "generated_candidate_not_final",
-      "compositionReview": {
-        "status": "reference_aligned_candidate_not_final",
-        "notes": "青白男子・後方寄り視点・高い弧の軌跡は対応。"
+      "status": "approved_selected",
+      "sourceGeneration": "1705a69c-9730-48cb-a73d-a14b943e7efd",
+      "sourcePngSha256": "a1849cd812bd83212243fb020c41b76abd32cbd0b4ba65523b1121e837dfe587",
+      "approval": "2026/11/28 ユーザー明示採用：A案（1枚目）。",
+      "supersedesCandidate": {
+        "filename": "generated-candidates/N-29.webp",
+        "gitBlob": "6ead007fd597d453e3fe77ac54a80cff53ad5e86",
+        "sha256": "8bf34bc860923645c667eec2cf331165de6c2e5fd9b2815164a80e8637f345e9"
       }
     },
     {
@@ -518,10 +523,10 @@
   ],
   "compositionReview": {
     "status": "visual_comparison_complete_for_existing_candidates",
-    "alignedCandidates": 6,
+    "alignedCandidates": 5,
     "reworkRequired": 4,
     "releaseApproval": false,
-    "notes": "原本と候補の人物、服色、技、構図を目視照合。対応候補も最終素材ではない。構図を変えた候補を配備しない。 N-21は新たなユーザー採用素材に置換。配備は未承認。 N-22・23もユーザー採用済みの個別素材に置換。旧候補は保持。 N-24もユーザー採用済み個別素材に置換。以後は各カード3案。旧候補保持。 N-25もユーザー採用済み個別素材に置換。旧候補保持。 N-26もユーザー採用済み個別素材に置換。旧候補保持。 N-27もユーザー採用済み個別素材に置換。旧候補保持。 N-28もユーザー採用済み個別素材に置換。旧候補保持。"
+    "notes": "原本と候補の人物、服色、技、構図を目視照合。対応候補も最終素材ではない。構図を変えた候補を配備しない。 N-21は新たなユーザー採用素材に置換。配備は未承認。 N-22・23もユーザー採用済みの個別素材に置換。旧候補は保持。 N-24もユーザー採用済み個別素材に置換。以後は各カード3案。旧候補保持。 N-25もユーザー採用済み個別素材に置換。旧候補保持。 N-26もユーザー採用済み個別素材に置換。旧候補保持。 N-27もユーザー採用済み個別素材に置換。旧候補保持。 N-28もユーザー採用済み個別素材に置換。旧候補保持。 N-29もユーザー採用済み個別素材に置換。旧候補保持。"
   },
-  "approvedSelected": 8
+  "approvedSelected": 9
 }
