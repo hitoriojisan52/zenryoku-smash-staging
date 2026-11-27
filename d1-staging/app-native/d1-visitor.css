@@ -4,3 +4,7 @@
  * dialog retains its bounded scroll area and existing modal behavior. */
 .stage-ui.visitor-page > main#visitorAdminDialog.visitor-shell{max-height:none;overflow:visible}
 .stage-ui.visitor-page > main#visitorAdminDialog #visitorAdminCards.visitor-review-list{max-height:none;overflow:visible;overscroll-behavior:auto}
+
+/* The own-application independent LIFF should use the entire page, not the embedded dialog's 36dvh viewport. */
+.stage-ui.visitor-page > main#visitorDialog.visitor-shell{max-height:none;overflow:visible}
+.stage-ui.visitor-page > main#visitorDialog #visitorMineCards.visitor-review-list{max-height:none;overflow:visible;overscroll-behavior:auto}

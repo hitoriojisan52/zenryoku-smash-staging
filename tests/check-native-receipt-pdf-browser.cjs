@@ -234,6 +234,8 @@ throw Error('unexpected path '+path);}};`;
   await evalInPage('location.href="/visitor-test";true');
   await until(async()=>{try{return await evalInPage('!!window.visitorTest&&!document.getElementById("visitorContent").hidden');}catch{return false;}});
   assert.equal(await evalInPage('document.querySelectorAll("#visitorMineCards article").length'),1);
+  assert.equal(await evalInPage('getComputedStyle(document.getElementById("visitorMineCards")).maxHeight'),'none');
+  assert.equal(await evalInPage('getComputedStyle(document.getElementById("visitorMineCards")).overflowY'),'visible');
   assert.equal(await evalInPage('document.querySelectorAll("#visitorMineCards .participant-card-memo").length'),0);
   assert.equal(await evalInPage('getComputedStyle(document.querySelector("#visitorMineCards .participant-btn-edit")).backgroundColor'),'rgb(25, 118, 210)');
   assert.equal(await evalInPage('document.getElementById("visitorPageRefresh")===null&&document.querySelectorAll("#visitorMineRefresh").length===1'),true);
@@ -476,8 +478,8 @@ throw Error('unexpected path '+path);}};`;
   // Both application sprite delivery and all six distinct V8 image layouts.
   await evalInPage('location.href="/sky-layout-test";true');
   await until(async()=>{try{return await evalInPage('location.pathname==="/sky-layout-test"&&document.readyState==="complete"');}catch{return false;}});
-  const appArt=await evalInPage('new Promise(resolve=>{const image=new Image();image.onload=()=>resolve({w:image.naturalWidth,h:image.naturalHeight,icon:getComputedStyle(document.querySelector("h1"),"::before").backgroundImage,menu:document.querySelector("#cashCounter").textContent});image.onerror=()=>resolve(null);image.src="/sky-premium-icons.webp"})');
-  assert.ok(appArt&&appArt.w===768&&appArt.h===576&&appArt.icon.includes("sky-premium-icons.webp")&&appArt.menu.includes("現金確認"),JSON.stringify(appArt));
+  const appArt=await evalInPage('new Promise(resolve=>{const image=new Image();image.onload=()=>{const c=document.createElement("canvas");c.width=image.naturalWidth;c.height=image.naturalHeight;const ctx=c.getContext("2d");ctx.drawImage(image,0,0);const transparent=Array.from({length:12},(_,i)=>ctx.getImageData((i%4)*192+1,Math.floor(i/4)*192+1,1,1).data[3]);const pixels=ctx.getImageData(0,0,c.width,c.height).data;let opaque=0;for(let j=3;j<pixels.length;j+=4)if(pixels[j]===255)opaque++;const icon=getComputedStyle(document.querySelector("h1"),"::before"),button=getComputedStyle(document.querySelector("#cashCounter"),"::before");resolve({w:image.naturalWidth,h:image.naturalHeight,icon:icon.backgroundImage,bg:icon.backgroundColor,buttonBg:button.backgroundColor,transparent,opaque,menu:document.querySelector("#cashCounter").textContent});};image.onerror=()=>resolve(null);image.src="/sky-premium-icons.webp"})');
+  assert.ok(appArt&&appArt.w===768&&appArt.h===576&&appArt.icon.includes("sky-premium-icons.webp")&&appArt.menu.includes("現金確認")&&appArt.bg==="rgba(0, 0, 0, 0)"&&appArt.buttonBg==="rgba(0, 0, 0, 0)"&&appArt.transparent.every(a=>a===0)&&appArt.opaque>50000,JSON.stringify(appArt));
   {
    const id=++seq;const response=await new Promise(resolve=>{pending.set(id,resolve);ws.send(JSON.stringify({id,method:'Emulation.setDeviceMetricsOverride',params:{width:1200,height:810,deviceScaleFactor:1,mobile:false}}));});assert.ok(!response.error);
    const distinct=new Map();for(const [k,v] of Object.entries(skyMenus))if(!distinct.has(skyTabs.tabbedImageKey(k)))distinct.set(skyTabs.tabbedImageKey(k),[k,v]);

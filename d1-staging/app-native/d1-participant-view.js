@@ -12,7 +12,8 @@
   if(!rows.length){cards.append(text('p','該当する回答はありません。'));return;}
   for(const p of rows){
    const card=text('article','','participant-card-item'),head=text('div','','participant-card-title');
-   const who=text('span',(p.number?p.number+'. ':'')+p.name+'　'+categories[p.category],'participant-card-person');
+   const who=text('span','','participant-card-person');
+   who.append(text('span',(p.number?p.number+'. ':'')+p.name,'participant-card-name'),text('span',categories[p.category],'participant-card-category'));
    head.append(who,text('span',states[p.attendanceStatus],'participant-card-attendance is-'+({attend:'attending',undecided:'undecided',absent:'absent'}[p.attendanceStatus])));
    card.append(head);if(p.memo)card.append(text('div',p.memo,'participant-card-memo'));cards.append(card);
   }

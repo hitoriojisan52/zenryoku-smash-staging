@@ -1,9 +1,11 @@
 # 現在の開発作業（既存標準アプリのD1移行）
-更新：2026/11/27。基準アプリ main f72394b2（#676、カード/一覧実機5/5成功）。
+更新：2026/11/27。基準アプリ main adb59113（#677、画像素材・13画面適用、CI5/5）。
 
 ## 最優先：現在の再開点（過去節の未配備記述より優先）
 - #676 main f72394b2、CI5/5、Worker45941835091 remote140317826246・Pages45941834808成功、SMASH_LIVE_READY/SCHEDULE_READY、[実機5/5 OK](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7210361914)。#675他4項目と合わせ広幅/カード受入済。
-- Sky専用画像：ChatGPT生成12種のWebPをGitHubに保存、13画面見出し/運用管理メニュー先行適用、V8の6画像候補合成と正確な領域/文言のオフライン検証。LINEへの新規作成・割当更新は未実施。画像ソース/CI/実機・配備を区別。
+- #677 Worker [45944472906](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45944472906)・Pages45944472349（Worker・Pages成功）。Sky専用画像：ChatGPT生成12種のWebPをGitHubに保存、13画面見出し/運用管理メニュー先行適用、V8の6画像候補合成と正確な領域/文言のオフライン検証。LINEへの新規作成・割当更新は未実施。画像ソース/CI/実機・配備を区別。
+- 最新ユーザー指摘：専用アイコンの白背景・浮いて見える問題。#678を実LINE配備する前に透過アルファWebPへ交換、白台座CSSを廃止。人物カード共通化の検討記録 #517 comment7210425038 を再掲し、現行区分・出欠の意味を維持したまま閲覧名簿の区分を独立タグ化、ビジター申請独立ページの36dvh制限・単独幅制限を解除する候補。残りジャンル別詳細・ステータス色の変更は未確定。CI/配備/実機未確認。
+- Skyリッチメニュー候補（内部V9）：既存V8同一配置/同一導線、24定義/alias・6画像のみ追加、旧63定義/48aliasを維持。専用検証1名のみ、default/bulk/旧削除/本番なし。既存の検証包括承認およびD案承認の範囲。初回main pushの安全ゲート・画像読戻し後のみ割当、結果不明時再送禁止。候補実装段階。
 - **最新ユーザー承認：D案 Sky Premium Sport を正式採用。** [承認記録](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7208639334)。水色・立体アイコン・光沢・スポーツ装飾、通知位置/次操作消去・タブレット対応。通常3面、最後1時間自由練習（自動終了等は未承認）。先行共通CSS #674 CI5/5・Worker45932969082・Pages45932968821成功、[ユーザー実機7/7](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7209402091)。追加指示：広幅単純拡大による余白を抑える。現金・集金・参加者/日程/ビジター・マイ☆スマッシュの段組と確認済み一時通知の消去を追加実装候補、CI/配備未確認。生成専用アイコン・V8グラフィック・通知拡張・残りの画面別最適化は未完。旧業務・権限・ガチャA v18保持。
 - **最新ユーザー指示（2026/11/27）：性能改善より全体デザイン統一を優先。** [詳細引継ぎ・検討案](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7207906143)。マイ☆スマッシュを含む全画面、LINEリッチメニューも対象。ITに疎い方でも直感的に操作できる、シンプルかつスタイリッシュなUI。V8構成・権限別導線・隠し起動を維持しグラフィック刷新（ChatGPT画像生成）。次チャットで現行画面棚卸し、2〜3テーマ、共通UIルール、代表画面・リッチメニュー視覚案、影響と適用順を具体提案。当時の未承認候補は上記最新承認により置換。業務仕様、安全条件、A案v18ガチャ保持。追加性能改修は保留。
 - #672 main a7e42d6a、CI5/5、[Worker45909997893](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/45909997893) remote140216001547 success、Pages45909996720 success。SMASH_LIVE_READY/SCHEDULE_READY確認、初期会計・会員保持。集金overview改修配備済、実機計測未実施。通知の読取診断 dates0,active1,developer1,target0,runs0,locked0,fixture absent,notificationCron false,sendEnabled false。本人個別フォローOFFが停止原因。通知の架空日程/Cron/送信有効化未実施、現状11/28通知は届かない。本人設定を無断変更せず、承認範囲と再準備を次に判断。旧run再実行禁止。

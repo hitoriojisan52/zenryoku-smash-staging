@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite'),{createHmac}=require('node:crypto');
 (async()=>{
- const m=await import('../d1-staging/app-native/rich-menu.mjs'),{provision,prepareV2,linkV2,prepareV3,linkV3,prepareV4,linkV4,prepareV5,linkV5,prepareV6,linkV6,prepareV7,linkV7,prepareV8,linkV8}=require('../scripts/app-native-rich-menu-deploy.cjs');
+ const m=await import('../d1-staging/app-native/rich-menu.mjs'),{provision,prepareV2,linkV2,prepareV3,linkV3,prepareV4,linkV4,prepareV5,linkV5,prepareV6,linkV6,prepareV7,linkV7,prepareV8,linkV8,prepareV9,linkV9}=require('../scripts/app-native-rich-menu-deploy.cjs');
  const {handleLineWebhook}=await import('../d1-staging/app-native/line-messaging.mjs');
  const sub='U'+'a'.repeat(32),other='U'+'b'.repeat(32),bot='U'+'c'.repeat(32),token='T'.repeat(60);
  const dbsql=new DatabaseSync(':memory:');
@@ -152,6 +152,16 @@ const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite')
  const bad8=aliases.pop();assert.equal(await m.syncMenu(token,db,sub,fake,null,false,tallId,{smashEnabled:true}),'linked');assert.equal(links.get(sub),v7.catalog.tabbed[m.tabKey('admin',true)]);aliases.push(bad8);
  dbsql.exec("UPDATE app_developer_accounts SET elevated=0 WHERE member_id='M1'");assert.equal(await m.syncMenu(token,db,sub,fake,null,false,tallId,{smashEnabled:true}),'linked');assert.equal(links.get(sub),v8.catalog.tabbedV8[m.tabKey('admin',false)]);
  await assert.rejects(()=>prepareV8(c,proof,m.STAGE_LIFF,tallId,rows8,fake,render));assert.equal(records.length,63);assert.equal(defaultMenu,null);
+ const tiles9=m.tabbedTiles(m.STAGE_LIFF,tallId,9),defs9=m.tabbedDefinitions(m.STAGE_LIFF,tallId,9);assert.deepEqual(JSON.parse(JSON.stringify(tiles9).replaceAll('zs-v9','zs-v8')),tiles8);assert.deepEqual(JSON.parse(JSON.stringify(defs9).replaceAll('zs-v9','zs-v8').replaceAll('STAGE-v9','STAGE-v8')),defs8);
+ const rows9=[{sub,role:'admin',hidden:false}],previous9=records.length,oldAliases=JSON.stringify(aliases),oldLink=links.get(other);let renders9=0;const skyFake=t=>{renders9++;const b=Buffer.from(png);b[100]=renders9;return b;};
+ await assert.rejects(()=>prepareV9(c,proof,m.STAGE_LIFF,tallId,rows8,fake,skyFake));assert.equal(records.length,previous9);assert.equal(renders9,0);
+ const v9=await prepareV9(c,proof,m.STAGE_LIFF,tallId,rows9,fake,skyFake);assert.equal(records.length,87);assert.equal(aliases.length,72);assert.equal(renders9,6);assert.equal(JSON.stringify(aliases.slice(0,48)),oldAliases);assert.deepEqual(v9.catalog.tabbedV8,v8.catalog.tabbedV8);assert.equal(links.get(sub),v8.catalog.tabbedV8[m.tabKey('admin',false)]);
+ await assert.rejects(()=>linkV9(proof,v9,()=>[{...rows9[0],hidden:true}],fake));assert.equal(links.get(sub),v8.catalog.tabbedV8[m.tabKey('admin',false)]);
+ assert.equal((await linkV9(proof,v9,()=>rows9,fake)).linked,1);assert.equal(links.get(sub),v9.catalog.tabbedV9[m.tabKey('admin',false)]);assert.equal(links.get(other),oldLink);
+ const bad9=aliases.pop();assert.equal(await m.syncMenu(token,db,sub,fake,null,false,tallId,{smashEnabled:true}),'linked');assert.equal(links.get(sub),v8.catalog.tabbedV8[m.tabKey('admin',false)]);aliases.push(bad9);
+ assert.equal(await m.syncMenu(token,db,sub,fake,null,false,tallId,{smashEnabled:true}),'linked');assert.equal(links.get(sub),v9.catalog.tabbedV9[m.tabKey('admin',false)]);
+ await assert.rejects(()=>prepareV9(c,proof,m.STAGE_LIFF,tallId,rows9,fake,skyFake));assert.equal(records.length,87);assert.equal(defaultMenu,null);
+ console.log('Sky V9: identical V8 interactions, six new images, old aliases retained, single validation user, incomplete fallback PASS');
  console.log('V8: six columns exact layout, Full roster, old V7 retained, five-tap gate and fallback PASS');
  console.log('V7 tabs: 24 definitions, aliases, identical stages, 5th URI, scope, role downgrade, reset PASS');
  console.log('Native rich menu: three exact menus, no default, live role selection, signed follow, unknown assignment no retry PASS');
