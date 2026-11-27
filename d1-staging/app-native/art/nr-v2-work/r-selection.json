@@ -189,6 +189,23 @@
       "gitBlobExpected": "d921187dbc05325f76acacd4b3b288693745e1a0",
       "status": "user_selected_webp_prepared_binary_not_registered",
       "notes": "User selected regenerated A, crystal cavern. B/C were composite outputs."
+    },
+    {
+      "cardId": "R-12",
+      "name": "クロスの軌跡",
+      "pattern": 2,
+      "selected": "A",
+      "generationId": "e3a920f0-670a-4e79-b201-3975d83ebe3b",
+      "originalFilename": "a_dramatic_cinematic_high_detail_fantasy_scene.png",
+      "originalSha256": "7731dd246d0010edceeae208bbf74ffa27adf9458c4cb4e4316e5988113b33af",
+      "deliveryFilename": "R-12.webp",
+      "width": 320,
+      "height": 320,
+      "bytes": 44340,
+      "sha256": "b7e695f4c61b2445e7cf39d594d69fd90ebc6b3c635d6a5e617a77aeb796d2f6",
+      "gitBlobExpected": "5af48aef884cc8c32ec24aa349e97342404ac366",
+      "status": "user_selected_webp_prepared_binary_not_registered",
+      "notes": "A approved; B depicted previous card and C hit image generation limit. Resume R-13 after limit reset; 3 independent variants per card; disclose prompt deviations, user decides. No release or shared manifest changes."
     }
   ],
   "selectionPolicy": "Prompt deviations are disclosed, not automatic rejection; user explicitly determines adoption. Adopted images are not regenerated without approval. Realistic badminton technique and equipment remain quality review criteria; fantasy backgrounds and effects encouraged.",
