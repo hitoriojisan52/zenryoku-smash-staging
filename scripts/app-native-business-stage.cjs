@@ -1361,7 +1361,25 @@ async function main(){
    if(complete)verifyScheduleArchive(c,conf);
    // Signed practice income is a separately reviewed schema change. Until the
    // exact schema is installed, do not upload code which can write negatives.
-   if(complete&&memberState){const signed=require('./native-signed-collection.cjs');const state=signed.schemaState(query(c,conf,signed.schemaSql));if(state!=='signed')stop('SIGNED_COLLECTION_SCHEMA_REQUIRED');}
+   if(complete&&memberState){
+    const signed=require('./native-signed-collection.cjs'),requested=signed.request(process.env),rows=query(c,conf,signed.schemaSql),state=signed.schemaState(rows);
+    if(requested){
+     if(state!=='legacy'||mode!=='update-schedule'||!receiptUrl||!longState||!developerState||!pinState||!masterState||!notificationState||!smashSamplesState||!oldBot||!priorTall||surface.cron.length!==1||surface.cron[0]!==CRON||liffId!=='2012771887-50YzlwL5'||c.channel!=='2012771887'||c.messaging?.channel!=='2012782629'||notificationRequested||applicationNoticeRequested||tournamentRequested||smashReadRequested||smashStoreRequested||smashExtraRequested||smashMutationRequested||smashManagedRequested||smashMemberPublicRequested||smashSamplesRequested||richV6||richV7||richV8||richV9||dailyUpgrade)stop('SIGNED_COLLECTION_ACTIVATION_SCOPE');
+     await verifyReceiptState(c,conf);
+     const triggers=query(c,conf,signed.triggerSql);if(triggers.length!==4)stop('SIGNED_COLLECTION_TRIGGER_SCOPE');
+     const readSnapshot=()=>{const a=query(c,conf,signed.snapshotSql);if(a.length!==1||typeof a[0].payload!=='string')stop('SIGNED_COLLECTION_SNAPSHOT_UNKNOWN');return a[0].payload;};
+     const before=readSnapshot(),batch=signed.plan(rows,triggers,before);
+     const recoveryTime=new Date().toISOString();
+     const bookmark=await cf(c,c.d1Token,'/d1/database/'+c.id+'/time_travel/bookmark');
+     if(typeof bookmark?.bookmark!=='string'||bookmark.bookmark.length<10)stop('SIGNED_COLLECTION_RECOVERY_POINT_UNKNOWN');
+     if(readSnapshot()!==before)stop('SIGNED_COLLECTION_SNAPSHOT_CHANGED');
+     console.log('ZS_APP_STAGE_SIGNED_COLLECTION_PREFLIGHT: dedicated DB, exact legacy constraint and four triggers, Time Travel point verified at '+recoveryTime+'; no business values logged');
+     await signed.execute(c,batch);
+     if(signed.schemaState(query(c,conf,signed.schemaSql))!=='signed'||readSnapshot()!==before||JSON.stringify(query(c,conf,signed.triggerSql))!==JSON.stringify(triggers)||verifySchema(c,conf,schemaMode)!=='ready')stop('SIGNED_COLLECTION_POSTCHECK_UNKNOWN');
+     verifyScheduleArchive(c,conf);
+     console.log('ZS_APP_STAGE_SIGNED_COLLECTION_READY: practice-only signed constraint, exact ledger data and trigger preservation, existing setup and audit witnesses passed');
+    }else if(state!=='signed')stop('SIGNED_COLLECTION_SCHEMA_REQUIRED');
+   }
    let pdfAssets=null;
    if(receiptUrl){
     await verifyReceiptState(c,conf);try{if((await (await receiptStore(c,receiptUrl)).probe()).ready!==true)stop('RECEIPT_PROBE_FAILED');}catch{stop('RECEIPT_PROBE_FAILED');}

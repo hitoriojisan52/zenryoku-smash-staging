@@ -227,6 +227,8 @@ jobs:
       ZS_APP_STAGE_SMASH_READ_ACTIVATION: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-smash-read-20261126:') && '20261126-smash-read-approved' || '' }}
       # Only the approved additive tournament schema; no ticket program activation.
       ZS_APP_STAGE_TOURNAMENT_ACTIVATION: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-tournament-20261126:') && '20261126-tournament-approved' || '' }}
+      # One-time signed collection schema change, dedicated validation only; no rerun.
+      ZS_APP_STAGE_SIGNED_COLLECTION: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-signed-collection-20261128:') && '20261128-signed-collection-approved' || '' }}
       ZS_APP_STAGE_APPLICATION_NOTICE: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-application-notice-20261128:') && '20261128-application-send-approved' || '' }}
       ZS_APP_STAGE_NOTIFICATION_VALIDATION: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-private-follow-20261128:') && '20261128-private-follow-approved' || '' }}
       ZS_APP_STAGE_NOTIFICATION_ACTIVATION: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-notification-settings-20261126:') && '20261126-settings-only-approved' || '' }}
