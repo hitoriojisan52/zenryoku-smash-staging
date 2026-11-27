@@ -11,7 +11,7 @@ export async function readSystemStatus({db,env,features,now}){
  const configured=(key,label,enabled,reason='サーバーの業務機能が有効です。実際の操作結果は別途確認してください。')=>add(key,label,enabled?'configured':'stopped',enabled?reason:'サーバー側の機能が無効です。');
  const notify=notificationEnabled(env),messaging=messagingReady(env),scheduled=notificationSendEnabled(env),limited=env.APP_NATIVE_NOTIFICATION_VALIDATION_DAY!==undefined;
  for(const [kind,label,send] of [['application','利用申請通知',applicationNotificationSendEnabled(env)],['visitor','ビジター申請通知',messaging]]){
-  if(!features.members||!notify||!messaging||!send){add(kind,label,'stopped',!notify?'通知機能が無効です。':!messaging?'LINE配信設定を確認できません。':!features.members?'会員機能が無効です。':'サーバー側の配信許可が停止中です。');continue;}
+  if(!features.members||(kind==='visitor'&&!features.participation)||!notify||!messaging||!send){add(kind,label,'stopped',!notify?'通知機能が無効です。':!messaging?'LINE配信設定を確認できません。':!features.members?'会員機能が無効です。':kind==='visitor'&&!features.participation?'ビジター管理機能が無効です。':'サーバー側の配信許可が停止中です。');continue;}
   try{
    const shared=await readAdminNoticeSetting(db,kind);
    const row=await first(db,"SELECT COUNT(*) AS n FROM members m WHERE m.active=1 AND m.is_admin=1 AND "+adminRecipientEnabledSql(kind)+"=1");
@@ -19,7 +19,7 @@ export async function readSystemStatus({db,env,features,now}){
    add(kind,label,!shared.enabled?'stopped':row.n===0?'stopped':'configured',!shared.enabled?'管理者共通設定がOFFです。':row.n===0?'受信ONの現役管理者がいません。':'共通ON・個別受信ONの管理者 '+row.n+'名。配信時に利用枠等を確認します。');
   }catch{add(kind,label,'unknown','通知設定を確認できません。');}
  }
- configured('visitorDecision','ビジター審査結果通知',features.members&&features.participation&&messaging,'申請者への審査結果通知。配信時に利用条件を確認します。');
+ configured('visitorDecision','ビジター審査結果通知',features.members&&features.participation&&notify&&messaging,'申請者への審査結果通知。配信時に利用条件を確認します。');
  const scheduledReason=!notify?'通知機能が無効です。':!scheduled?'サーバー側の定時配信許可が停止中です。':limited?'日付・対象者限定の検証設定です。':'配信許可あり。定時トリガーの登録・実行はこの画面では未確認です。';
  if(!scheduled||limited){add('follow','開催3日前の個別フォロー通知',scheduled?'limited':'stopped',scheduledReason);}
  else try{

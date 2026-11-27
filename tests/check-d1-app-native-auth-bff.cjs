@@ -1807,6 +1807,11 @@ const {DatabaseSync}=require('node:sqlite');
  const {readSystemStatus}=await import('../d1-staging/app-native/developer-system-status.mjs');
  const statusWithApp=await readSystemStatus({db:ne.APP_NATIVE_BFF_DB,env:appEnv,features:{members:true,participation:true},now:scheduled});
  const item=Object.fromEntries(statusWithApp.items.map(x=>[x.key,x]));assert.equal(item.application.state,'configured');assert.match(item.application.reason,/1名/);assert.equal(item.follow.state,'stopped');assert.equal(item.group.state,'stopped');assert.equal(item.gacha.state,'stopped');
+ assert.equal(item.visitorDecision.state,'configured');
+ const disabledNotice=Object.fromEntries((await readSystemStatus({db:ne.APP_NATIVE_BFF_DB,env:{...appEnv,APP_NATIVE_NOTIFICATION_ENABLED:'false'},features:{members:true,participation:true},now:scheduled})).items.map(x=>[x.key,x]));
+ for(const key of ['application','visitor','visitorDecision','follow','group'])assert.equal(disabledNotice[key].state,'stopped');
+ const disabledParticipation=Object.fromEntries((await readSystemStatus({db:ne.APP_NATIVE_BFF_DB,env:appEnv,features:{members:true,participation:false},now:scheduled})).items.map(x=>[x.key,x]));
+ assert.equal(disabledParticipation.application.state,'configured');assert.equal(disabledParticipation.visitor.state,'stopped');assert.equal(disabledParticipation.visitorDecision.state,'stopped');
  console.log('Developer system status: real SQLite settings, authorization, read-only, independent send gate and no provider PASS');
  console.log('Dedicated application notification: real committed SQLite request, mock LINE push one recipient, duplicate suppression, scheduled send disabled PASS');
  // Synthetic history only: a later continuation must display its own processing time.
