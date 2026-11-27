@@ -215,7 +215,11 @@
       "sha256": "24eeb4a74ddc65cc8133d5639d8247fd0a0aa9f3b43ad5400defe7e424e94a54",
       "width": 320,
       "height": 320,
-      "status": "generated_candidate_not_final"
+      "status": "generated_candidate_not_final",
+      "compositionReview": {
+        "status": "reference_aligned_candidate_not_final",
+        "notes": "白赤シャツ男子・頭上ラケット・打点方向は対応。正方形への画角拡張と追加エフェクトあり。"
+      }
     },
     {
       "cardId": "N-22",
@@ -225,7 +229,11 @@
       "sha256": "b91e62768c4fe35420ed20e1ba2f2be36433e2351ee5bca41b45d9a26023e6ed",
       "width": 320,
       "height": 320,
-      "status": "generated_candidate_not_final"
+      "status": "generated_candidate_not_final",
+      "compositionReview": {
+        "status": "reference_aligned_candidate_not_final",
+        "notes": "ピンク女子・空中姿勢・頭上打点は対応。正方形画角拡張あり。"
+      }
     },
     {
       "cardId": "N-23",
@@ -235,7 +243,11 @@
       "sha256": "f489ed0afc5e7a47606dc9cf2057a6d938a9493f7ad3d4bc9cfd52e9cb31ea3e",
       "width": 320,
       "height": 320,
-      "status": "generated_candidate_not_final"
+      "status": "generated_candidate_not_final",
+      "compositionReview": {
+        "status": "reference_aligned_candidate_not_final",
+        "notes": "青男子・見上げる姿勢と上方軌跡は対応。腕と画角の差あり。"
+      }
     },
     {
       "cardId": "N-24",
@@ -245,7 +257,11 @@
       "sha256": "21a32f415355aca381847d0bb239087552720013580a7068cc74afc5c40b178c",
       "width": 320,
       "height": 320,
-      "status": "generated_candidate_not_final"
+      "status": "generated_candidate_not_final",
+      "compositionReview": {
+        "status": "reference_aligned_candidate_not_final",
+        "notes": "黄色女子・前方低打点・下降軌跡は対応。全身画角へ拡張。"
+      }
     },
     {
       "cardId": "N-25",
@@ -255,7 +271,11 @@
       "sha256": "6c3ba8231058c566d153695f2aba64c6176daf79cf91139f63c5b8cb7cdb8a7a",
       "width": 320,
       "height": 320,
-      "status": "generated_candidate_not_final"
+      "status": "generated_candidate_not_final",
+      "compositionReview": {
+        "status": "reference_aligned_candidate_not_final",
+        "notes": "紫男子・前方カット・弧状軌跡は対応。ラケット位置の差あり。"
+      }
     },
     {
       "cardId": "N-26",
@@ -265,7 +285,11 @@
       "sha256": "87a8363e85e6235291b3f4a3cf66fa14293c6f3f2876135ad84308f72dd54684",
       "width": 320,
       "height": 320,
-      "status": "generated_candidate_not_final"
+      "status": "generated_candidate_not_final",
+      "compositionReview": {
+        "status": "reference_aligned_candidate_not_final",
+        "notes": "水色女子・ネット際の前方打点は対応。画角拡張あり。"
+      }
     },
     {
       "cardId": "N-27",
@@ -275,7 +299,11 @@
       "sha256": "d5dae27bc93d21b03cdb89f8f866f4a7e64c7198c97b426cec089bf436af6f4e",
       "width": 320,
       "height": 320,
-      "status": "generated_candidate_not_final"
+      "status": "generated_candidate_not_final",
+      "compositionReview": {
+        "status": "rework_required",
+        "notes": "原本は前方への押し出し。候補は手前ネットを追加しネット際の印象が強い。原本への修正対象。"
+      }
     },
     {
       "cardId": "N-28",
@@ -285,7 +313,11 @@
       "sha256": "a4e28384440340ac97ff303535f2a99e03ebbdae07d510800b0cb0d595629d2e",
       "width": 320,
       "height": 320,
-      "status": "generated_candidate_not_final"
+      "status": "generated_candidate_not_final",
+      "compositionReview": {
+        "status": "reference_aligned_candidate_not_final",
+        "notes": "赤系女子・前方への水平打点・直線軌跡は対応。画角拡張あり。"
+      }
     },
     {
       "cardId": "N-29",
@@ -295,7 +327,11 @@
       "sha256": "8bf34bc860923645c667eec2cf331165de6c2e5fd9b2815164a80e8637f345e9",
       "width": 320,
       "height": 320,
-      "status": "generated_candidate_not_final"
+      "status": "generated_candidate_not_final",
+      "compositionReview": {
+        "status": "reference_aligned_candidate_not_final",
+        "notes": "青白男子・後方寄り視点・高い弧の軌跡は対応。"
+      }
     },
     {
       "cardId": "N-30",
@@ -305,7 +341,11 @@
       "sha256": "48084d17e8f25c5244c3feb2fca81b3eb4726b3b2d4c31289d08883db17aad79",
       "width": 320,
       "height": 320,
-      "status": "generated_candidate_not_final"
+      "status": "generated_candidate_not_final",
+      "compositionReview": {
+        "status": "rework_required",
+        "notes": "原本は片手の低いレシーブ、候補は両手でラケットを握る。修正対象。"
+      }
     },
     {
       "cardId": "N-31",
@@ -317,7 +357,11 @@
       "width": 320,
       "height": 320,
       "status": "generated_candidate_not_final",
-      "sourceGeneration": "70524216-c66a-4b4f-804e-f3b8b32e0ee6"
+      "sourceGeneration": "70524216-c66a-4b4f-804e-f3b8b32e0ee6",
+      "compositionReview": {
+        "status": "rework_required",
+        "notes": "原本は人物右側・左向きのサービス構図、候補は人物左側・右向き。修正対象。"
+      }
     },
     {
       "cardId": "N-32",
@@ -329,7 +373,11 @@
       "width": 320,
       "height": 320,
       "status": "generated_candidate_not_final",
-      "sourceGeneration": "70524216-c66a-4b4f-804e-f3b8b32e0ee6"
+      "sourceGeneration": "70524216-c66a-4b4f-804e-f3b8b32e0ee6",
+      "compositionReview": {
+        "status": "rework_required",
+        "notes": "原本は横向きに近い構図、候補は背中が中心。向きを原本に近づける修正対象。"
+      }
     },
     {
       "cardId": "N-33",
@@ -341,7 +389,11 @@
       "width": 320,
       "height": 320,
       "status": "generated_candidate_not_final",
-      "sourceGeneration": "70524216-c66a-4b4f-804e-f3b8b32e0ee6"
+      "sourceGeneration": "70524216-c66a-4b4f-804e-f3b8b32e0ee6",
+      "compositionReview": {
+        "status": "reference_aligned_candidate_not_final",
+        "notes": "赤女子・前方フォアハンド・シャトルとラケットは対応。拡大画角の差あり。"
+      }
     },
     {
       "cardId": "N-34",
@@ -353,7 +405,11 @@
       "width": 320,
       "height": 320,
       "status": "generated_candidate_not_final",
-      "sourceGeneration": "70524216-c66a-4b4f-804e-f3b8b32e0ee6"
+      "sourceGeneration": "70524216-c66a-4b4f-804e-f3b8b32e0ee6",
+      "compositionReview": {
+        "status": "reference_aligned_candidate_not_final",
+        "notes": "青男子・後ろ肩から振る構図は対応。拡大画角の差あり。"
+      }
     },
     {
       "cardId": "N-35",
@@ -365,7 +421,11 @@
       "width": 320,
       "height": 320,
       "status": "generated_candidate_not_final",
-      "sourceGeneration": "e84be682-cd14-4516-a11a-6da18b56b75b"
+      "sourceGeneration": "e84be682-cd14-4516-a11a-6da18b56b75b",
+      "compositionReview": {
+        "status": "reference_aligned_candidate_not_final",
+        "notes": "紫女子・後方からのクロス打ち・黄色の弧状矢印は対応。コートの見え方と姿勢の差あり。"
+      }
     },
     {
       "cardId": "N-36",
@@ -377,7 +437,11 @@
       "width": 320,
       "height": 320,
       "status": "generated_candidate_not_final",
-      "sourceGeneration": "e84be682-cd14-4516-a11a-6da18b56b75b"
+      "sourceGeneration": "e84be682-cd14-4516-a11a-6da18b56b75b",
+      "compositionReview": {
+        "status": "reference_aligned_candidate_not_final",
+        "notes": "黄色男子・前方ラケットと点線軌跡は対応。表情と拡大画角の差あり。"
+      }
     },
     {
       "cardId": "N-37",
@@ -389,7 +453,11 @@
       "width": 320,
       "height": 320,
       "status": "generated_candidate_not_final",
-      "sourceGeneration": "e84be682-cd14-4516-a11a-6da18b56b75b"
+      "sourceGeneration": "e84be682-cd14-4516-a11a-6da18b56b75b",
+      "compositionReview": {
+        "status": "rework_required",
+        "notes": "原本はラケットなしの移動、両方向矢印。候補はラケットを持ち右方向矢印のみ。修正対象。"
+      }
     },
     {
       "cardId": "N-38",
@@ -401,7 +469,18 @@
       "width": 320,
       "height": 320,
       "status": "generated_candidate_not_final",
-      "sourceGeneration": "e84be682-cd14-4516-a11a-6da18b56b75b"
+      "sourceGeneration": "e84be682-cd14-4516-a11a-6da18b56b75b",
+      "compositionReview": {
+        "status": "reference_aligned_candidate_not_final",
+        "notes": "青男子・頭上ラケット・黄色のスイング軌跡は対応。拡大画角の差あり。"
+      }
     }
-  ]
+  ],
+  "compositionReview": {
+    "status": "visual_comparison_complete_for_existing_candidates",
+    "alignedCandidates": 13,
+    "reworkRequired": 5,
+    "releaseApproval": false,
+    "notes": "原本と候補の人物、服色、技、構図を目視照合。対応候補も最終素材ではない。構図を変えた候補を配備しない。"
+  }
 }
