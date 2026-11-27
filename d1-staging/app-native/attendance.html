@@ -23,7 +23,7 @@
     <button type="button" id="attendanceAbsent" class="attendance-choice absent" aria-pressed="false"><span aria-hidden="true">―</span>欠席</button>
    </div>
    <p id="attendanceTodayHint" class="attendance-hint" hidden>開催日当日は未定を選べません。</p>
-   <label for="attendanceCategory">参加区分</label><select id="attendanceCategory" class="dialog-select" disabled><option value=""></option><option value="member">メンバー</option><option value="student">学生</option><option value="duty" disabled>当番担当</option><option value="shuttle" disabled>シャトル担当</option></select><p id="attendanceCategoryHint" class="attendance-hint" hidden>集金済みまたは担当区分は当番担当・管理者に変更を依頼してください。</p>
+   <label for="attendanceCategory">参加区分</label><select id="attendanceCategory" class="dialog-select" disabled><option value=""></option></select><p id="attendanceCategoryHint" class="attendance-hint" hidden>集金済み、または現在の権限では変更できない区分です。当番担当・管理者に変更を依頼してください。</p>
    <label for="attendanceMemo">備考（任意）</label><input id="attendanceMemo" maxlength="200" type="text" placeholder="例：30分ほど遅れて参加します">
    <p id="attendanceLastDate" class="attendance-hint"></p>
    <p id="attendanceLocked" class="stage-system-message stage-system-message--warning" hidden>収支確定済み、または保存状況の確認が必要なため変更できません。</p>

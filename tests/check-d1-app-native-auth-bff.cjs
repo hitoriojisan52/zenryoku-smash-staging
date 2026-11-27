@@ -1312,6 +1312,33 @@ const {DatabaseSync}=require('node:sqlite');
  assert.deepEqual(await runAttendanceAutoAbsent({...autoArgs,now:new Date(beforeMidnight.getTime()+3000)}),{checked:0,committed:0,unknown:0});
  assert.equal(JSON.stringify(sql.prepare('SELECT * FROM attendances ORDER BY practice_id,participant_id').all()),beforeAuto);
  assert.equal(JSON.stringify(sql.prepare('SELECT * FROM ledger_rows ORDER BY row_id').all()),undecidedFinance);
+ // Role-specific self-category changes, using an already isolated synthetic date.
+ const rolePractice=undecidedPractice.practiceId;
+ const memberCurrent=(await readAttendanceMine({...ctx,body:{}})).data.answers.find(a=>a.practiceId===rolePractice);
+ const categoryReq={...attempt,practiceId:rolePractice,attending:true,attendanceStatus:'attend',expectedVersion:memberCurrent.version,operationId:'OP-SYN-CATEGORY-MEMBER',category:'shuttle'};
+ const financialBefore=JSON.stringify(sql.prepare('SELECT * FROM ledger_rows ORDER BY row_id').all());
+ await mData('attendance/submit',jh,{...categoryReq,category:'duty'},409);
+ const sh=await mData('attendance/submit',jh,categoryReq);assert.equal(sh.category,'shuttle');assert.equal((await readAttendanceMine({...ctx,body:{}})).data.answers.find(a=>a.practiceId===rolePractice).categoryLocked,false);
+ const back=await mData('attendance/submit',jh,{...categoryReq,category:'student',expectedVersion:sh.version,operationId:'OP-SYN-CATEGORY-STUDENT'});assert.equal(back.category,'student');
+ // Actual non-admin duty privilege and subsequent demotion: retain old duty
+ // without allowing a former duty member to assign/change it.
+ sql.prepare("INSERT INTO duty_teams(team_id,team_name,active) VALUES('T-ATTEND-ROLE-TEST','架空当番',1)").run();
+ sql.prepare("INSERT INTO team_memberships(team_id,member_id,active) VALUES('T-ATTEND-ROLE-TEST',?,1)").run(rejoined.memberId);
+ const assigned=(await submitAttendance({...ctx,body:{...categoryReq,category:'duty',expectedVersion:back.version,operationId:'OP-SYN-CATEGORY-DUTY'}})).data;assert.equal(assigned.category,'duty');
+ assert.equal((await readAttendanceMine({...ctx,body:{}})).data.answers.find(a=>a.practiceId===rolePractice).categoryLocked,false);
+ sql.prepare("UPDATE team_memberships SET active=0 WHERE team_id='T-ATTEND-ROLE-TEST'").run();
+ assert.equal((await readAttendanceMine({...ctx,body:{}})).data.answers.find(a=>a.practiceId===rolePractice).categoryLocked,true);
+ await assert.rejects(()=>submitAttendance({...ctx,body:{...categoryReq,category:'student',expectedVersion:assigned.version,operationId:'OP-SYN-CATEGORY-DEMOTED'}}),e=>e.code==='conflict');
+ const retained=(await submitAttendance({...ctx,body:{...categoryReq,category:'duty',expectedVersion:assigned.version,operationId:'OP-SYN-CATEGORY-RETAIN'}})).data;assert.equal(retained.category,'duty');
+ sql.prepare("UPDATE team_memberships SET active=1 WHERE team_id='T-ATTEND-ROLE-TEST'").run();
+ await submitAttendance({...ctx,body:{...categoryReq,category:'student',expectedVersion:retained.version,operationId:'OP-SYN-CATEGORY-DUTY-BACK'}});
+ sql.prepare("DELETE FROM team_memberships WHERE team_id='T-ATTEND-ROLE-TEST'").run();sql.prepare("DELETE FROM duty_teams WHERE team_id='T-ATTEND-ROLE-TEST'").run();
+ const adminCurrent=(await readAttendanceMine({...adminCtx,body:{}})).data.answers.find(a=>a.practiceId===rolePractice);
+ const adminDuty=(await submitAttendance({...adminCtx,body:{...categoryReq,expectedVersion:adminCurrent.version,category:'duty',operationId:'OP-SYN-CATEGORY-ADMIN'}})).data;assert.equal(adminDuty.category,'duty');
+ assert.equal((await readAttendanceMine({...adminCtx,body:{}})).data.answers.find(a=>a.practiceId===rolePractice).categoryLocked,false);
+ const adminShuttle=(await submitAttendance({...adminCtx,body:{...categoryReq,expectedVersion:adminDuty.version,category:'shuttle',operationId:'OP-SYN-CATEGORY-ADMIN-SH'}})).data;assert.equal(adminShuttle.category,'shuttle');
+ assert.equal(JSON.stringify(sql.prepare('SELECT * FROM ledger_rows ORDER BY row_id').all()),financialBefore);
+ console.log('Native self attendance: member/shuttle/student, duty authorization, admin duty/shuttle, paid protection, no finance delta PASS');
  // Exercise automatic publication using the real authenticated HTTP boundary.
  now=new Date('2026-12-25T00:00:00Z');subject=sub;
  const dailyEnv={...me,APP_NATIVE_AUTO_PUBLISH_ON_WRITE:'true'};

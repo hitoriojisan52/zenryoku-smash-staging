@@ -206,7 +206,7 @@ body[data-sky-theme] button[data-sky-icon]:is(:disabled,[aria-disabled=true])::b
 /* Standalone own-application page uses the document scroll. Preserve integrated dialogs. */
 body.stage-ui[data-sky-theme].visitor-page > main#visitorDialog #visitorMineCards>:only-child{max-width:none;width:100%;box-sizing:border-box;}
 /* Neutral category token, distinct from actionable or semantic status. Retain existing labels and colors. */
-body.stage-ui[data-sky-theme] :is(#participantViewCards,#participantCards,#visitorMineCards,#visitorAdminCards,#d1AllVisitorCards) .participant-card-category{
+body.stage-ui[data-sky-theme] :is(#participantViewCards,#participantCards,#visitorMineCards,#visitorAdminCards,#d1AllVisitorCards,#attendanceCards) .participant-card-category{
  display:inline-block;font-size:11px;line-height:1.35;font-weight:500;color:#435361;background:#e8edf2;border:1px solid #d8e2e9;border-radius:4px;padding:1px 4px;white-space:nowrap;vertical-align:middle;
 }
 body.stage-ui[data-sky-theme] #participantViewCards .participant-card-person{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px;min-width:0;overflow-wrap:anywhere;}
@@ -290,4 +290,8 @@ body.stage-ui[data-sky-theme] > main.container .expense-box > .expense-actions >
 body.stage-ui[data-sky-theme] #participantViewCards .participant-card-person{display:grid;grid-template-columns:2rem minmax(0,1fr);column-gap:5px;row-gap:2px;align-items:baseline;}
 body.stage-ui[data-sky-theme] #participantViewCards .participant-card-number{min-width:2rem;}
 body.stage-ui[data-sky-theme] #participantViewCards .participant-card-memo{padding-inline-start:calc(2rem + 5px);}
-body[data-sky-theme] :is(h1,h2)[data-sky-icon]::before,body[data-sky-theme] .stage-dialog-toolbar>h2[data-sky-icon]::before{width:clamp(32px,2em,44px);height:clamp(32px,2em,44px);}
+body[data-sky-theme] :is(h1,h2)[data-sky-icon]::before,body[data-sky-theme] .stage-dialog-toolbar>h2[data-sky-icon]::before{width:clamp(29px,1.8em,40px);height:clamp(29px,1.8em,40px);}
+
+/* Match attendance's category to the same neutral category token, without changing status colors. */
+body.stage-ui[data-sky-theme] #attendanceCards .attendance-category-token{justify-self:start;}
+body.stage-ui[data-sky-theme] #attendanceCategory:not(:disabled){background:#e8edf2;color:#435361;border-color:#d8e2e9;}
