@@ -767,12 +767,11 @@ function legacyAssets(root){
  // Ensure existing clients fetch the new common display formatter.
  const dateRevision=require('node:crypto').createHash('sha256').update(assets['date-format.js']).digest('hex');
  for(const name of ['live.html','match.html','match-view.html','visitor.html'])assets[name]=assets[name].replace(/src="date-format\.js(?:\?v=[^"]+)?"/g,'src="date-format.js?v='+dateRevision+'"');
- // Apply the approved theme only to generated D1 screens. Inline style is local and
- // avoids new public asset routes or stale versioned styles; source legacy files stay intact.
- const skyTheme=fs.readFileSync(path.join(root,'d1-staging/app-native/d1-sky-premium.css'),'utf8');
+ // Apply the approved theme only to generated D1 screens using the existing static CSS asset route.
+ assets['d1-sky-premium.css']=fs.readFileSync(path.join(root,'d1-staging/app-native/d1-sky-premium.css'),'utf8');
  for(const name of ['live.html','registration.html','attendance.html','visitor.html','visitor-admin.html','schedule-master.html','participants.html','participants-tall.html','match.html','match-view.html','guest.html','my-smash.html','my-smash-gacha.html']){
   if(!assets[name]||!/<body\b/.test(assets[name])||!assets[name].includes('</head>'))throw Error('Sky UI asset contract: '+name);
-  assets[name]=assets[name].replace(/<body\b/,'<body data-sky-theme="premium-sport"').replace('</head>','<style id="d1-sky-premium">'+skyTheme+'</style></head>');
+  assets[name]=assets[name].replace(/<body\b/,'<body data-sky-theme="premium-sport"').replace('</head>','<link rel="stylesheet" href="d1-sky-premium.css"></head>');
  }
  html=assets['live.html'];
  for(const m of html.matchAll(/(?:src|href)="([^"]+)"/g)){const v=m[1].split('?')[0];if(v.startsWith('/d1-app/'))continue;if(!Object.hasOwn(assets,v))throw Error('unexpected UI asset: '+v);}
