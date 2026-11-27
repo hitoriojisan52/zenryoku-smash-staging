@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),{DatabaseSync}=require('node:sqlite'),{randomUUID}=require('node:crypto');
 module.exports=async function(){
  const {readManagedCard,saveManagedCard,readManagedCardImage,lookupManagedCardOperation}=await import('../d1-staging/app-native/my-smash-managed-card.mjs');
- const {mySmashPoolQuery,mySmashPoolReady}=await import('../d1-staging/app-native/my-smash-store.mjs');
+ const {mySmashPoolQuery,mySmashPoolReady}=await import('../d1-staging/app-native/my-smash-store.mjs');const {smashManagedWitnessSql}=require('../scripts/app-native-business-stage.cjs');
  const {readMySmashWallet}=await import('../d1-staging/app-native/my-smash-wallet.mjs');const {readMySmashImage}=await import('../d1-staging/app-native/my-smash-image-read.mjs');
  const sql=new DatabaseSync(':memory:');sql.exec('PRAGMA foreign_keys=ON');
  try{
@@ -24,7 +24,7 @@ module.exports=async function(){
  const fixed=request('fixed',2,0,{cardId:'N-01',imageAction:'upload',jpegBase64:require('./check-my-smash-image.cjs').sample});
  await assert.rejects(saveManagedCard(ctx(fixed,'M-B')),/forbidden/);await assert.rejects(saveManagedCard(ctx({...fixed,jpegBase64:'bad'})),/invalid_card_image/);
  rollback=true;await assert.rejects(saveManagedCard(ctx(fixed)),/result_unknown/);rollback=false;assert.equal((await read('fixed','M-A','N-01')).version,0);
- const savedFixed=await saveManagedCard(ctx(fixed));assert.equal(savedFixed.version,3);assert.equal((await read('fixed','M-A','N-01')).hasImage,true);
+ const savedFixed=await saveManagedCard(ctx(fixed));assert.equal(sql.prepare(smashManagedWitnessSql()).get().bad,0);sql.exec("SAVEPOINT corrupt; UPDATE app_smash_managed_card_content SET display_name='不正変更' WHERE card_id='N-01'");assert.ok(sql.prepare(smashManagedWitnessSql()).get().bad>0);sql.exec('ROLLBACK TO corrupt; RELEASE corrupt');assert.equal(savedFixed.version,3);assert.equal((await read('fixed','M-A','N-01')).hasImage,true);
  assert.equal((await readManagedCardImage(ctx({mode:'fixed',cardId:'N-01'}))).image.width,3);
  await assert.rejects(readManagedCardImage(ctx({mode:'fixed',cardId:'N-01'},'M-B')),/forbidden/);
  await assert.rejects(readManagedCardImage(ctx({mode:'owned',cardId:'N-01'},'M-C')));
@@ -42,6 +42,7 @@ module.exports=async function(){
  assert.equal(sql.prepare('SELECT display_name FROM app_smash_managed_card_content WHERE card_id=?').get(saved.cardId).display_name,'架空カード');
  sql.exec("UPDATE app_developer_accounts SET elevated=0 WHERE member_id='M-A'; INSERT INTO app_smash_profiles VALUES('M-C','accepted',1,0,'架空SR','S01',1); INSERT INTO app_smash_cards VALUES('SR-TEST','SR','M-C',1)");
  assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM app_developer_accounts WHERE elevated=1').get().n,0);assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM ('+mySmashPoolQuery+') WHERE rarity=\'UR\'').get().n,1);assert.equal(sql.prepare('SELECT '+mySmashPoolReady+' AS ready').get().ready,1);
+ assert.equal(sql.prepare(smashManagedWitnessSql()).get().bad,0);
  console.log('Managed card candidate: admin UR, developer fixed, sample/upload/keep, immutable replay, stale version, rollback and retained inventory PASS (SQLite only)');
  }finally{sql.close();}
 };
