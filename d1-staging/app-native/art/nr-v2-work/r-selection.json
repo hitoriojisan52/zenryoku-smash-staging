@@ -71,5 +71,7 @@
       "notes": "User selected A (teal dimensional shatter); B generations depicted previous card and were excluded."
     }
   ],
-  "selectionPolicy": "Prompt deviations are disclosed, not automatic rejection; user explicitly determines adoption. Adopted images are not regenerated without approval. Realistic badminton technique and equipment remain quality review criteria; fantasy backgrounds and effects encouraged."
+  "selectionPolicy": "Prompt deviations are disclosed, not automatic rejection; user explicitly determines adoption. Adopted images are not regenerated without approval. Realistic badminton technique and equipment remain quality review criteria; fantasy backgrounds and effects encouraged.",
+  "variantsPerCard": 3,
+  "productionBatchCards": 1
 }
