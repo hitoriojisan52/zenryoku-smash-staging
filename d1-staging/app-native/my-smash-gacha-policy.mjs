@@ -5,7 +5,7 @@
  */
 export const RARITIES=Object.freeze(['N','R','SR','UR','LR']);
 export const RATE_BASIS_POINTS=Object.freeze({N:5000,R:3000,SR:1500,UR:400,LR:100});
-const counts=Object.freeze({N:24,R:12});
+import {nrExpected,nrCardIdOk} from './my-smash-nr-catalog-state.mjs';
 const err=code=>{throw Object.assign(Error(code),{code});};
 const bool=x=>typeof x==='boolean';
 const natural=x=>Number.isSafeInteger(x)&&x>=0;
@@ -47,7 +47,8 @@ export function rarityForRoll(roll){
  let upper=0;for(const rarity of RARITIES){upper+=RATE_BASIS_POINTS[rarity];if(roll<upper)return rarity;}
  err('invalid_state');
 }
-export function validateDrawPools(pools){
+export function validateDrawPools(pools,nrVersion=1){
+ const counts=nrExpected(nrVersion);if(!counts)err('invalid_state');
  if(!pools||typeof pools!=='object'||Array.isArray(pools)||Object.keys(pools).length!==RARITIES.length)err('invalid_state');
  const ids=new Set();
  for(const rarity of RARITIES){
@@ -56,7 +57,7 @@ export function validateDrawPools(pools){
   if(!cards.length)err('gacha_pool_empty');
   if(Object.hasOwn(counts,rarity)&&cards.length!==counts[rarity]||rarity==='LR'&&cards.length>100||cards.length>10000)err('invalid_state');
   if(rarity==='LR'&&!validLrWeights(cards))err('invalid_state');
-  for(const card of cards){if(typeof card?.cardId!=='string'||!/^[A-Za-z0-9_-]{3,100}$/.test(card.cardId)||card.rarity!==rarity||ids.has(card.cardId))err('invalid_state');ids.add(card.cardId);}
+  for(const card of cards){if(typeof card?.cardId!=='string'||!/^[A-Za-z0-9_-]{3,100}$/.test(card.cardId)||card.rarity!==rarity||ids.has(card.cardId)||nrVersion===2&&Object.hasOwn(counts,rarity)&&!nrCardIdOk(card.cardId,rarity,nrVersion))err('invalid_state');ids.add(card.cardId);}
  }
 }
 export function validLrWeights(cards){return Array.isArray(cards)&&cards.length>=1&&cards.length<=100&&cards.every(c=>{const n=c.weight??(cards.length===1?100:0);return Number.isSafeInteger(n)&&n>=1&&n<=100;})&&cards.reduce((n,c)=>n+(c.weight??(cards.length===1?100:0)),0)===100;}
@@ -72,13 +73,13 @@ function secureIndex(size){
  for(let i=0;i<128;i++){crypto.getRandomValues(word);const k=uniformIndexFromWord(word[0],size);if(k!==null)return k;}
  err('unavailable');
 }
-export function chooseGachaCard({programState,eligible,gachaRunning,balance,formalAdminCount,managedUrConfigured=false,pools}={}){
+export function chooseGachaCard({programState,eligible,gachaRunning,balance,formalAdminCount,managedUrConfigured=false,pools,nrVersion=1}={}){
  const active=program(programState);
  if(!bool(eligible)||!bool(gachaRunning)||!Number.isSafeInteger(balance)||!natural(formalAdminCount)||!bool(managedUrConfigured))err('invalid_state');
  if(!active||!eligible)err('forbidden');
  if(!gachaRunning||!managedUrConfigured&&formalAdminCount===0)err('gacha_stopped');
  if(balance<1)err('insufficient_tickets');
- validateDrawPools(pools);
+ validateDrawPools(pools,nrVersion);
  const rarity=rarityForRoll(secureIndex(10000)),card=rarity==='LR'?lrCardForRoll(pools.LR,secureIndex(100)):pools[rarity][secureIndex(pools[rarity].length)];
  return {rarity,cardId:card.cardId};
 }

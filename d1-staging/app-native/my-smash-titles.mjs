@@ -1,6 +1,7 @@
 /** Lifetime read-only achievement projection; no grant ledger or ticket writes. */
 import {readMyActivity} from './my-smash-activity.mjs';
 import {assertMySmashAccess,scopedMySmashDb} from './my-smash-read.mjs';
+import {nrCatalogVersionSql,nrExpected} from './my-smash-nr-catalog-state.mjs';
 const fail=code=>{throw Object.assign(Error(code),{code});};
 const q=(db,s,...v)=>db.prepare(s).bind(...v);
 const valid=n=>Number.isSafeInteger(n)&&n>=0;
@@ -28,10 +29,10 @@ export async function readMySmashTitles({db:raw,session:s,body:b,now,mySmashStor
  const activity=await readMyActivity({db,verifiedLineSubject:s.sub,body:{year:null,before:null},now});
  let game={draws:null,lr:null,catalog:null};
  if(mySmashStoreEnabled){
-  const rs=await db.batch([q(db,"SELECT COUNT(*) AS draws,COALESCE(SUM(CASE WHEN c.rarity='LR' THEN 1 ELSE 0 END),0) AS lr FROM app_smash_ticket_journal j LEFT JOIN app_smash_cards c ON c.card_id=j.source_id WHERE j.member_id=? AND j.kind='draw' AND j.delta=-1",id),q(db,"SELECT COUNT(*) AS catalog FROM app_smash_inventory i JOIN app_smash_cards c USING(card_id) WHERE i.member_id=? AND i.quantity>0 AND c.rarity IN ('N','R')",id)]);
+  const rs=await db.batch([q(db,"SELECT COUNT(*) AS draws,COALESCE(SUM(CASE WHEN c.rarity='LR' THEN 1 ELSE 0 END),0) AS lr FROM app_smash_ticket_journal j LEFT JOIN app_smash_cards c ON c.card_id=j.source_id WHERE j.member_id=? AND j.kind='draw' AND j.delta=-1",id),q(db,"SELECT COUNT(*) AS catalog,"+nrCatalogVersionSql+" AS nrVersion FROM app_smash_inventory i JOIN app_smash_cards c USING(card_id) WHERE i.member_id=? AND i.quantity>0 AND (c.rarity='N' AND c.card_id BETWEEN 'N-01' AND 'N-24' OR c.rarity='R' AND c.card_id BETWEEN 'R-01' AND 'R-12')",id)]);
   if(rs.length!==2||rs.some(x=>x?.success!==true||x.results?.length!==1))fail('unavailable');
-  game={...rs[0].results[0],...rs[1].results[0]};if(!valid(game.draws)||!valid(game.lr)||game.lr>game.draws||!valid(game.catalog)||game.catalog>36)fail('unavailable');
+  game={...rs[0].results[0],...rs[1].results[0]};if(!valid(game.draws)||!valid(game.lr)||game.lr>game.draws||!valid(game.catalog)||game.catalog>36||!nrExpected(game.nrVersion))fail('unavailable');
  }
  await assertMySmashAccess(raw,s);
- return {ok:true,data:{titles:mySmashTitles({...activity.totals,...game}),gameAvailable:mySmashStoreEnabled}};
+ return {ok:true,data:{titles:mySmashTitles({...activity.totals,...game}).map(t=>game.nrVersion===2&&t.metric==='catalog'?{...t,condition:'従来36種類の図鑑 '+t.threshold+'種'}:t),gameAvailable:mySmashStoreEnabled}};
 }
