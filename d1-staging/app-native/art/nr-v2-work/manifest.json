@@ -1,0 +1,486 @@
+{
+  "status": "working_materials_not_release",
+  "sourceZip": "my_smash_approved_art_references.zip",
+  "sourceZipSha256": "ecd8ab842aa35485c0012c12df48b0c8e4c217168fc74d3f3e4c5eabdc054376",
+  "approvedOriginals": 20,
+  "generatedCandidates": 18,
+  "remainingIndividual": 42,
+  "releaseReady": false,
+  "items": [
+    {
+      "cardId": "N-01",
+      "artKey": "NR2-N-01",
+      "filename": "approved-originals/N-01.webp",
+      "gitBlob": "02f2069c12e92fbb88388beca5913750dbe3b010",
+      "sha256": "94cdb7e213150b6450785196a702501a46cb40d06f0f8521b1ee2ab3fcbfa9b7",
+      "width": 320,
+      "height": 320,
+      "status": "approved_original"
+    },
+    {
+      "cardId": "N-02",
+      "artKey": "NR2-N-02",
+      "filename": "approved-originals/N-02.webp",
+      "gitBlob": "91eca628c45bf327bacf6f5332932ab22bd9963d",
+      "sha256": "9d8b40c42148aaf8f9cd3b143849134b1beebc0b8e7a687300a1a75c116ab785",
+      "width": 320,
+      "height": 320,
+      "status": "approved_original"
+    },
+    {
+      "cardId": "N-03",
+      "artKey": "NR2-N-03",
+      "filename": "approved-originals/N-03.webp",
+      "gitBlob": "a4c484f0313808f54f6e88f423c520764146e851",
+      "sha256": "87e2fec79e95a3eb77f67f282034607458e82127745cccc1ee3284f0eef7c3b0",
+      "width": 320,
+      "height": 320,
+      "status": "approved_original"
+    },
+    {
+      "cardId": "N-04",
+      "artKey": "NR2-N-04",
+      "filename": "approved-originals/N-04.webp",
+      "gitBlob": "a73e93d68f0be36f4dd68c2afbe6c2694b5f2ebb",
+      "sha256": "07b29b75037316227ff07b83833ee3b3161cdc5cb110db62751f1043a0182339",
+      "width": 320,
+      "height": 320,
+      "status": "approved_original"
+    },
+    {
+      "cardId": "N-05",
+      "artKey": "NR2-N-05",
+      "filename": "approved-originals/N-05.webp",
+      "gitBlob": "e7823679d40d3506896b633411e13ca0dd11ed5f",
+      "sha256": "e2760a5e543a09d69e0f1c97643a43f6044b012735d5938158bc2b8913d1577b",
+      "width": 320,
+      "height": 320,
+      "status": "approved_original"
+    },
+    {
+      "cardId": "N-06",
+      "artKey": "NR2-N-06",
+      "filename": "approved-originals/N-06.webp",
+      "gitBlob": "6ed18bfc66f86c8e006a9a670a7aee45a8f1a3ab",
+      "sha256": "93d049e160ba20f84a0be63671c9cc83f71d57261e23954c4bfa809fef136f3e",
+      "width": 320,
+      "height": 320,
+      "status": "approved_original"
+    },
+    {
+      "cardId": "N-07",
+      "artKey": "NR2-N-07",
+      "filename": "approved-originals/N-07.webp",
+      "gitBlob": "366a7dfb20b5f7f489bbc4f69c1d37faadc5cf35",
+      "sha256": "cf719680e75fcd33ce91b30456ad37ecfdc3b8d0ca7e0a6e8d4da33a98bd35bb",
+      "width": 320,
+      "height": 320,
+      "status": "approved_original"
+    },
+    {
+      "cardId": "N-08",
+      "artKey": "NR2-N-08",
+      "filename": "approved-originals/N-08.webp",
+      "gitBlob": "1698986b8debc0ebd080b691d7a87023f756582c",
+      "sha256": "18e17cfbf984fb1f19d2336b1c3959a3582c872296c3f7597a748dfd9e636a48",
+      "width": 320,
+      "height": 320,
+      "status": "approved_original"
+    },
+    {
+      "cardId": "N-09",
+      "artKey": "NR2-N-09",
+      "filename": "approved-originals/N-09.webp",
+      "gitBlob": "cd1d92b2726a5dd7e501c6113f1c3725b81f5ecd",
+      "sha256": "84b530578ad81c07a42ad8388cf4f96739161f352f83846dabf6ec72cc40d5df",
+      "width": 320,
+      "height": 320,
+      "status": "approved_original"
+    },
+    {
+      "cardId": "N-10",
+      "artKey": "NR2-N-10",
+      "filename": "approved-originals/N-10.webp",
+      "gitBlob": "05a2a2ad2b3dbb190ff12bf21b1fd4eb5332be46",
+      "sha256": "71d33894cf6bbd741ede32f77637d296c58be998fa46971715ece2e268b498ac",
+      "width": 320,
+      "height": 320,
+      "status": "approved_original"
+    },
+    {
+      "cardId": "N-11",
+      "artKey": "NR2-N-11",
+      "filename": "approved-originals/N-11.webp",
+      "gitBlob": "c6e61ec1037163470dfea2d360d6e05ef618b6f5",
+      "sha256": "fc4b19b8372cc054a87332c152b6f624edfc7584805ce757978cf6db29e15d08",
+      "width": 320,
+      "height": 320,
+      "status": "approved_original"
+    },
+    {
+      "cardId": "N-12",
+      "artKey": "NR2-N-12",
+      "filename": "approved-originals/N-12.webp",
+      "gitBlob": "6f4a6d7ca4bf5f6aea80d8e1290e09dc1412a01a",
+      "sha256": "1a0af6b3a8e682f0d2b69e534c5a05594919098febda1929395dc91081ecfb02",
+      "width": 320,
+      "height": 320,
+      "status": "approved_original"
+    },
+    {
+      "cardId": "N-13",
+      "artKey": "NR2-N-13",
+      "filename": "approved-originals/N-13.webp",
+      "gitBlob": "a770a58a2d016ee31657dc51c8292f6b1310d89a",
+      "sha256": "035997bb00530668a7d91632f704df952bbe2a95a0a3901fbccc982ae8573c6f",
+      "width": 320,
+      "height": 320,
+      "status": "approved_original"
+    },
+    {
+      "cardId": "N-14",
+      "artKey": "NR2-N-14",
+      "filename": "approved-originals/N-14.webp",
+      "gitBlob": "798f5c555925b1cea40af44f590e057bf76c7265",
+      "sha256": "50837b3020c651919bcd069ba37a0ea1f4b84ba0b61c784d26db12b0b196a19a",
+      "width": 320,
+      "height": 320,
+      "status": "approved_original"
+    },
+    {
+      "cardId": "N-15",
+      "artKey": "NR2-N-15",
+      "filename": "approved-originals/N-15.webp",
+      "gitBlob": "c5b5a887c6d165871787c558a4ec2a5c9ad2767f",
+      "sha256": "83bb62a6069e75395a82f9d4a0a3691710a8d02286af9e84d2b39f55536efa73",
+      "width": 320,
+      "height": 320,
+      "status": "approved_original"
+    },
+    {
+      "cardId": "N-16",
+      "artKey": "NR2-N-16",
+      "filename": "approved-originals/N-16.webp",
+      "gitBlob": "60fab51de9d7fe342c769843fa78f6a1eb872908",
+      "sha256": "1208048562a0b2ed74d79c2c1351bd75caecd2c6c8e80d307be65d25bccfb474",
+      "width": 320,
+      "height": 320,
+      "status": "approved_original"
+    },
+    {
+      "cardId": "N-17",
+      "artKey": "NR2-N-17",
+      "filename": "approved-originals/N-17.webp",
+      "gitBlob": "2d8c6cbba3d620909c86749aa53a61a088b4e2b9",
+      "sha256": "cb0a42392e213b4a5628e72ea3f56af3c68f1927f356340bfe0a36e166d76310",
+      "width": 320,
+      "height": 320,
+      "status": "approved_original"
+    },
+    {
+      "cardId": "N-18",
+      "artKey": "NR2-N-18",
+      "filename": "approved-originals/N-18.webp",
+      "gitBlob": "1e54a6fa2f576be88554825e254189992fcd651b",
+      "sha256": "94076d0b5e6a94b90587a9a97034d3bfc9db2620a8d22d060db3eca4003fc9c9",
+      "width": 320,
+      "height": 320,
+      "status": "approved_original"
+    },
+    {
+      "cardId": "N-19",
+      "artKey": "NR2-N-19",
+      "filename": "approved-originals/N-19.webp",
+      "gitBlob": "f8723e996df0d6ccb3266a5a8fe3345df989b036",
+      "sha256": "255b62405b91bc7f3b53a0b43866e12cbb089f4488b1bd58e6b81387b425963f",
+      "width": 320,
+      "height": 320,
+      "status": "approved_original"
+    },
+    {
+      "cardId": "N-20",
+      "artKey": "NR2-N-20",
+      "filename": "approved-originals/N-20.webp",
+      "gitBlob": "689f37a692871192c395597f0ee4ba4a21bfbd0b",
+      "sha256": "90edba2ce0e76527a0c51083f64e60186c72de049ed7cc575ed15410d03c7b7c",
+      "width": 320,
+      "height": 320,
+      "status": "approved_original"
+    },
+    {
+      "cardId": "N-21",
+      "artKey": "NR2-N-21",
+      "filename": "generated-candidates/N-21.webp",
+      "gitBlob": "76e81cc02a9cbd3f1b558445cea61b563a2dc4d5",
+      "sha256": "24eeb4a74ddc65cc8133d5639d8247fd0a0aa9f3b43ad5400defe7e424e94a54",
+      "width": 320,
+      "height": 320,
+      "status": "generated_candidate_not_final",
+      "compositionReview": {
+        "status": "reference_aligned_candidate_not_final",
+        "notes": "白赤シャツ男子・頭上ラケット・打点方向は対応。正方形への画角拡張と追加エフェクトあり。"
+      }
+    },
+    {
+      "cardId": "N-22",
+      "artKey": "NR2-N-22",
+      "filename": "generated-candidates/N-22.webp",
+      "gitBlob": "93ab446b0cc86049a5d540ee9c7d3fd71f4b3669",
+      "sha256": "b91e62768c4fe35420ed20e1ba2f2be36433e2351ee5bca41b45d9a26023e6ed",
+      "width": 320,
+      "height": 320,
+      "status": "generated_candidate_not_final",
+      "compositionReview": {
+        "status": "reference_aligned_candidate_not_final",
+        "notes": "ピンク女子・空中姿勢・頭上打点は対応。正方形画角拡張あり。"
+      }
+    },
+    {
+      "cardId": "N-23",
+      "artKey": "NR2-N-23",
+      "filename": "generated-candidates/N-23.webp",
+      "gitBlob": "3576afda00060ca7de528d234dcb1e68604cd118",
+      "sha256": "f489ed0afc5e7a47606dc9cf2057a6d938a9493f7ad3d4bc9cfd52e9cb31ea3e",
+      "width": 320,
+      "height": 320,
+      "status": "generated_candidate_not_final",
+      "compositionReview": {
+        "status": "reference_aligned_candidate_not_final",
+        "notes": "青男子・見上げる姿勢と上方軌跡は対応。腕と画角の差あり。"
+      }
+    },
+    {
+      "cardId": "N-24",
+      "artKey": "NR2-N-24",
+      "filename": "generated-candidates/N-24.webp",
+      "gitBlob": "8fd0b02efa92c6fb72b4e9f1c50b8a97a87b4c6b",
+      "sha256": "21a32f415355aca381847d0bb239087552720013580a7068cc74afc5c40b178c",
+      "width": 320,
+      "height": 320,
+      "status": "generated_candidate_not_final",
+      "compositionReview": {
+        "status": "reference_aligned_candidate_not_final",
+        "notes": "黄色女子・前方低打点・下降軌跡は対応。全身画角へ拡張。"
+      }
+    },
+    {
+      "cardId": "N-25",
+      "artKey": "NR2-N-25",
+      "filename": "generated-candidates/N-25.webp",
+      "gitBlob": "a09b49e0106fc33d10565eb77a291c3b13b0f36e",
+      "sha256": "6c3ba8231058c566d153695f2aba64c6176daf79cf91139f63c5b8cb7cdb8a7a",
+      "width": 320,
+      "height": 320,
+      "status": "generated_candidate_not_final",
+      "compositionReview": {
+        "status": "reference_aligned_candidate_not_final",
+        "notes": "紫男子・前方カット・弧状軌跡は対応。ラケット位置の差あり。"
+      }
+    },
+    {
+      "cardId": "N-26",
+      "artKey": "NR2-N-26",
+      "filename": "generated-candidates/N-26.webp",
+      "gitBlob": "b05532945debeacbdb3b83a9c6e1b9cb426a5522",
+      "sha256": "87a8363e85e6235291b3f4a3cf66fa14293c6f3f2876135ad84308f72dd54684",
+      "width": 320,
+      "height": 320,
+      "status": "generated_candidate_not_final",
+      "compositionReview": {
+        "status": "reference_aligned_candidate_not_final",
+        "notes": "水色女子・ネット際の前方打点は対応。画角拡張あり。"
+      }
+    },
+    {
+      "cardId": "N-27",
+      "artKey": "NR2-N-27",
+      "filename": "generated-candidates/N-27.webp",
+      "gitBlob": "fa54ff762cd4217c26dfd4952b2d537418b22f7f",
+      "sha256": "d5dae27bc93d21b03cdb89f8f866f4a7e64c7198c97b426cec089bf436af6f4e",
+      "width": 320,
+      "height": 320,
+      "status": "generated_candidate_not_final",
+      "compositionReview": {
+        "status": "rework_required",
+        "notes": "原本は前方への押し出し。候補は手前ネットを追加しネット際の印象が強い。原本への修正対象。"
+      }
+    },
+    {
+      "cardId": "N-28",
+      "artKey": "NR2-N-28",
+      "filename": "generated-candidates/N-28.webp",
+      "gitBlob": "7628e51bef003dc38b79626a992b96b51d0fb238",
+      "sha256": "a4e28384440340ac97ff303535f2a99e03ebbdae07d510800b0cb0d595629d2e",
+      "width": 320,
+      "height": 320,
+      "status": "generated_candidate_not_final",
+      "compositionReview": {
+        "status": "reference_aligned_candidate_not_final",
+        "notes": "赤系女子・前方への水平打点・直線軌跡は対応。画角拡張あり。"
+      }
+    },
+    {
+      "cardId": "N-29",
+      "artKey": "NR2-N-29",
+      "filename": "generated-candidates/N-29.webp",
+      "gitBlob": "6ead007fd597d453e3fe77ac54a80cff53ad5e86",
+      "sha256": "8bf34bc860923645c667eec2cf331165de6c2e5fd9b2815164a80e8637f345e9",
+      "width": 320,
+      "height": 320,
+      "status": "generated_candidate_not_final",
+      "compositionReview": {
+        "status": "reference_aligned_candidate_not_final",
+        "notes": "青白男子・後方寄り視点・高い弧の軌跡は対応。"
+      }
+    },
+    {
+      "cardId": "N-30",
+      "artKey": "NR2-N-30",
+      "filename": "generated-candidates/N-30.webp",
+      "gitBlob": "58c0cd199b7501acbb70daaa4d079b14a74862af",
+      "sha256": "48084d17e8f25c5244c3feb2fca81b3eb4726b3b2d4c31289d08883db17aad79",
+      "width": 320,
+      "height": 320,
+      "status": "generated_candidate_not_final",
+      "compositionReview": {
+        "status": "rework_required",
+        "notes": "原本は片手の低いレシーブ、候補は両手でラケットを握る。修正対象。"
+      }
+    },
+    {
+      "cardId": "N-31",
+      "artKey": "NR2-N-31",
+      "filename": "generated-candidates/N-31.webp",
+      "gitBlob": "7f82fb2e3ab1eab850955bb43b8aa268db2c4eef",
+      "sha256": "faa737851e60e190fc6a3fe72308552d94f75fe105e83a7480ebfa60fbe56b34",
+      "bytes": 25310,
+      "width": 320,
+      "height": 320,
+      "status": "generated_candidate_not_final",
+      "sourceGeneration": "70524216-c66a-4b4f-804e-f3b8b32e0ee6",
+      "compositionReview": {
+        "status": "rework_required",
+        "notes": "原本は人物右側・左向きのサービス構図、候補は人物左側・右向き。修正対象。"
+      }
+    },
+    {
+      "cardId": "N-32",
+      "artKey": "NR2-N-32",
+      "filename": "generated-candidates/N-32.webp",
+      "gitBlob": "3fb32c8e6bdca04bff2067ecca8c96474f1bfded",
+      "sha256": "9d14d69e8a9fdfde57e79ba96270e1cf0fba9a68116650a5b25702cfa5f5655b",
+      "bytes": 19760,
+      "width": 320,
+      "height": 320,
+      "status": "generated_candidate_not_final",
+      "sourceGeneration": "70524216-c66a-4b4f-804e-f3b8b32e0ee6",
+      "compositionReview": {
+        "status": "rework_required",
+        "notes": "原本は横向きに近い構図、候補は背中が中心。向きを原本に近づける修正対象。"
+      }
+    },
+    {
+      "cardId": "N-33",
+      "artKey": "NR2-N-33",
+      "filename": "generated-candidates/N-33.webp",
+      "gitBlob": "0337a1215224e1bb92db328469695a2b22c870d5",
+      "sha256": "b2ac4897e8da5841a611acde51a776f0e5847b950d0103d8ca1c08cb5d0399a0",
+      "bytes": 27792,
+      "width": 320,
+      "height": 320,
+      "status": "generated_candidate_not_final",
+      "sourceGeneration": "70524216-c66a-4b4f-804e-f3b8b32e0ee6",
+      "compositionReview": {
+        "status": "reference_aligned_candidate_not_final",
+        "notes": "赤女子・前方フォアハンド・シャトルとラケットは対応。拡大画角の差あり。"
+      }
+    },
+    {
+      "cardId": "N-34",
+      "artKey": "NR2-N-34",
+      "filename": "generated-candidates/N-34.webp",
+      "gitBlob": "65eb0244d7073c87b5a618228ad62b37716af6e4",
+      "sha256": "ae5e1759dc6c03c5aa55c09b493c4bd17a2dca0fe68b383713a77caa4c661c1b",
+      "bytes": 23852,
+      "width": 320,
+      "height": 320,
+      "status": "generated_candidate_not_final",
+      "sourceGeneration": "70524216-c66a-4b4f-804e-f3b8b32e0ee6",
+      "compositionReview": {
+        "status": "reference_aligned_candidate_not_final",
+        "notes": "青男子・後ろ肩から振る構図は対応。拡大画角の差あり。"
+      }
+    },
+    {
+      "cardId": "N-35",
+      "artKey": "NR2-N-35",
+      "filename": "generated-candidates/N-35.webp",
+      "gitBlob": "554c8ce47f237f8476c5a06045f55fec7311923b",
+      "sha256": "98c339d4bd3ff464b58440411c3cc1bc78b4135f2fc64dfde700ab196b8f0278",
+      "bytes": 22806,
+      "width": 320,
+      "height": 320,
+      "status": "generated_candidate_not_final",
+      "sourceGeneration": "e84be682-cd14-4516-a11a-6da18b56b75b",
+      "compositionReview": {
+        "status": "reference_aligned_candidate_not_final",
+        "notes": "紫女子・後方からのクロス打ち・黄色の弧状矢印は対応。コートの見え方と姿勢の差あり。"
+      }
+    },
+    {
+      "cardId": "N-36",
+      "artKey": "NR2-N-36",
+      "filename": "generated-candidates/N-36.webp",
+      "gitBlob": "cf773e4a6e1323966cbc5738019b46faf16abccb",
+      "sha256": "4a6e6b3fa45ac7cb325985f3a8b37d417388922984a0895bbed7a5c8873127a3",
+      "bytes": 28746,
+      "width": 320,
+      "height": 320,
+      "status": "generated_candidate_not_final",
+      "sourceGeneration": "e84be682-cd14-4516-a11a-6da18b56b75b",
+      "compositionReview": {
+        "status": "reference_aligned_candidate_not_final",
+        "notes": "黄色男子・前方ラケットと点線軌跡は対応。表情と拡大画角の差あり。"
+      }
+    },
+    {
+      "cardId": "N-37",
+      "artKey": "NR2-N-37",
+      "filename": "generated-candidates/N-37.webp",
+      "gitBlob": "cdada0e2199b67b3e2eb62291e3ed5706f8f2945",
+      "sha256": "12817c29c3c8d6ed22c317b3051191d6fe57ad66f00dc71204d20bab9239d048",
+      "bytes": 20126,
+      "width": 320,
+      "height": 320,
+      "status": "generated_candidate_not_final",
+      "sourceGeneration": "e84be682-cd14-4516-a11a-6da18b56b75b",
+      "compositionReview": {
+        "status": "rework_required",
+        "notes": "原本はラケットなしの移動、両方向矢印。候補はラケットを持ち右方向矢印のみ。修正対象。"
+      }
+    },
+    {
+      "cardId": "N-38",
+      "artKey": "NR2-N-38",
+      "filename": "generated-candidates/N-38.webp",
+      "gitBlob": "8c47f131d26413e8ca63437d95bb29494f755832",
+      "sha256": "309e75ffa1d139347ac4ad7643a7a4ace681e1084ab1bd5386570d22dc637b5a",
+      "bytes": 24596,
+      "width": 320,
+      "height": 320,
+      "status": "generated_candidate_not_final",
+      "sourceGeneration": "e84be682-cd14-4516-a11a-6da18b56b75b",
+      "compositionReview": {
+        "status": "reference_aligned_candidate_not_final",
+        "notes": "青男子・頭上ラケット・黄色のスイング軌跡は対応。拡大画角の差あり。"
+      }
+    }
+  ],
+  "compositionReview": {
+    "status": "visual_comparison_complete_for_existing_candidates",
+    "alignedCandidates": 13,
+    "reworkRequired": 5,
+    "releaseApproval": false,
+    "notes": "原本と候補の人物、服色、技、構図を目視照合。対応候補も最終素材ではない。構図を変えた候補を配備しない。"
+  }
+}
