@@ -12,6 +12,8 @@ assert.equal(plan.reuse.find(x=>x.name==='ラケットバッグ').cardId,'N-05')
 assert.ok(plan.retire.some(x=>x.cardId==='R-12'&&x.enabled===false&&x.name==='全力☆スマッシュ'));
 assert.ok(plan.add.every(x=>x.cardId.startsWith('NR2-')&&!LEGACY_CATALOG.some(y=>y.cardId===x.cardId)));
 const before=new Map(LEGACY_CATALOG.map((x,i)=>[x.cardId,i+1]));
+const inventory=new Map(before);
+const receipts=LEGACY_CATALOG.map(x=>Object.freeze({cardId:x.cardId,rarity:x.rarity}));
 const simulated=new Map(LEGACY_CATALOG.map(x=>[x.cardId,{...x}]));
 for(const x of plan.reuse)simulated.set(x.cardId,{...simulated.get(x.cardId),name:x.name,artKey:x.artKey});
 for(const x of plan.retire)simulated.set(x.cardId,{...simulated.get(x.cardId),enabled:false});
@@ -19,7 +21,10 @@ for(const x of plan.add)simulated.set(x.cardId,{...x,enabled:true});
 assert.equal(simulated.size,90);
 assert.equal([...simulated.values()].filter(x=>x.enabled&&x.rarity==='N').length,50);
 assert.equal([...simulated.values()].filter(x=>x.enabled&&x.rarity==='R').length,30);
-for(const [id,qty] of before){assert.ok(simulated.has(id));assert.equal(before.get(id),qty);}
+assert.deepEqual(inventory,before);
+for(const receipt of receipts){assert.equal(simulated.get(receipt.cardId).rarity,receipt.rarity);assert.ok(inventory.get(receipt.cardId)>0);}
+for(const x of plan.retire){assert.equal(simulated.get(x.cardId).name,x.name);assert.equal(simulated.get(x.cardId).artKey,x.artKey);}
+for(const x of plan.add)assert.ok(!inventory.has(x.cardId));
 assert.throws(()=>planNrCatalogV2(LEGACY_CATALOG.slice(1)),/size/);
 assert.throws(()=>planNrCatalogV2(LEGACY_CATALOG.map((x,i)=>i===0?{...x,name:'開発者編集済み'}:x)),/changed/);
 assert.throws(()=>planNrCatalogV2(LEGACY_CATALOG.map((x,i)=>i===0?{...x,artKey:'S01'}:x)),/changed/);
