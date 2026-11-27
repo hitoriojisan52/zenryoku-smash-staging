@@ -71,6 +71,28 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),path=require('n
  console.log('V8 direct entry UI: seven allowlisted screens, admin/duty, member denial, disabled/hidden and legacy gate PASS');
  assert.ok(assets['live-access-v2.js'].includes("$('memberAccessTitle').textContent='🔐 権限・通知設定'"));
  console.log('Direct authority entry: native transport, native boot and auto-open continuation PASS');
+ // Exercise actual generated D1 collection controls, without touching a live ledger.
+ const home=assets['live.js'],homeHtml=assets['live.html'];
+ assert.match(homeHtml,/<select id="adjustmentDirection"[\s\S]*?<option value="income">収入<\/option><option value="expense">支出<\/option>/);
+ assert.match(homeHtml,/<div id="stageHomeMessageRegion"[\s\S]*?id="d1AmountNotice"/);
+ assert.doesNotMatch(homeHtml,/id="(?:adjustmentStatus|expenseStatus)"/);
+ const controls=Object.fromEntries(['adjustment','expense','adjustmentDirection','d1AmountNotice'].map(k=>[k,{value:'0',dataset:{},hidden:true,disabled:false}]));
+ controls.adjustmentDirection.value='income';const account={version:1,income:500,adjustment:0,expense:0,balance:1000,status:'open'};
+ const state={practiceId:'PR-fictional-amount',actor:{role:'duty'},overview:{ledger:account,collectionAccess:{canCollect:true}},pending:new Set(),paymentNeedsRefresh:false};
+ const sent=[],footer=[],ctx={S:state,$:id=>controls[id],uuid:()=> 'OP-fictional-amount',syncPaymentControls:()=>{},updateFooter:()=>footer.push(1),call:async(path,b)=>{sent.push([path,b]);if(b.value===77)throw Error('lost');const adjustment=path.endsWith('/adjustment')?b.value:account.adjustment,expense=path.endsWith('/expense')?b.value:account.expense;return {practiceId:b.practiceId,ledgerVersion:account.version+1,adjustment,expense,income:500+adjustment,balance:1000+adjustment-expense};},toast:()=>{throw Error('amount toast forbidden');},window:{SMStageUX:{showError:()=>{throw Error('amount popup forbidden');}}}};
+ const start=home.indexOf('function adjustmentValue_(){'),end=home.indexOf('function ledgerLoadingRow_',start);assert.ok(start>=0&&end>start);
+ vm.createContext(ctx);vm.runInContext(home.slice(start,end),ctx);
+ controls.adjustment.value='120';await ctx.saveAmount('adjustment');assert.equal(sent.at(-1)[1].value,120);assert.equal(account.adjustment,120);assert.equal(controls.d1AmountNotice.hidden,true);
+ controls.adjustment.value='80';controls.adjustmentDirection.value='expense';await ctx.saveAmount('adjustment');assert.equal(sent.at(-1)[1].value,-80);assert.equal(account.adjustment,-80);assert.equal(controls.adjustment.value,80);assert.equal(controls.adjustmentDirection.value,'expense');
+ controls.expense.value='20';await ctx.saveAmount('expense');assert.equal(account.expense,20);assert.equal(controls.d1AmountNotice.hidden,true);
+ const savedCount=sent.length;controls.adjustment.value='999';await ctx.saveAmount('adjustment');assert.equal(sent.length,savedCount);assert.match(controls.d1AmountNotice.className,/warning/);assert.equal(controls.adjustment.value,80);
+ controls.expense.value='-1';await ctx.saveAmount('expense');assert.equal(sent.length,savedCount);assert.equal(controls.d1AmountNotice.textContent,'金額を確認してください');
+ controls.expense.value='77';await ctx.saveAmount('expense');assert.equal(state.paymentNeedsRefresh,true);assert.match(controls.d1AmountNotice.className,/error/);
+ const clickLine=home.split('\n').find(x=>x.includes("card.addEventListener('click',event=>{if(cb.disabled"));assert.ok(clickLine);
+ let tap,clicked=0;const checkbox={disabled:false,click:()=>clicked++};vm.runInNewContext(clickLine,{card:{addEventListener:(name,fn)=>{tap=fn;}},cb:checkbox});
+ const tapAt=(interactive=false,prevented=false)=>tap({defaultPrevented:prevented,target:{closest:()=>interactive?{}:null}});
+ tapAt();assert.equal(clicked,1);tapAt(true);tapAt(false,true);assert.equal(clicked,1);checkbox.disabled=true;tapAt();assert.equal(clicked,1);
+ console.log('D1 collection generated UI: single card click, interactive exclusions, signed amount, no success messages, top warnings and unknown fence PASS');
  console.log('Native attendance cards: chronological cards, local choices/drafts, undecided count, explicit save, lock, unknown/reload and LIFF close PASS');
 })().catch(e=>{console.error(e);process.exitCode=1;});
 /* Sky Premium Sport is D1-only, and does not replace existing control/route markup. */
