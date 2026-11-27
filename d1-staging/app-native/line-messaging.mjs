@@ -10,6 +10,7 @@ import {menuReady,syncMenu,participantTallId} from './rich-menu.mjs';
 import {numberNativeParticipants} from './participation-ledger.mjs';
 import {developerEnabled,developerPinEnabled,handleDeveloperCommand} from './developer-authority.mjs';
 import {mayDiscoverMySmash,mySmashMemberPublicEnabled} from './my-smash-read.mjs';
+import {registerApprovedGroupEvent,GROUP_REGISTER_COMMAND} from './notification-group-binding.mjs';
 const SUBJECT=/^U[0-9a-f]{32}$/i;
 const ERROR='現在、情報を取得できません。時間をおいて再度お試しください。';
 const DENIED='利用登録済みの会員のみご利用いただけます。';
@@ -160,6 +161,10 @@ export async function handleLineWebhook(req,env,{fetchImpl=fetch,clock=()=>new D
  const now=clock();if(!(now instanceof Date)||!Number.isFinite(now.getTime()))return response(503);
  const used=new Set(),menuUsers=new Set(),tabUsers=new Set();let token;
  for(const e of data.events){
+  if(e?.source?.type==='group'&&e?.type==='message'&&e.message?.type==='text'&&e.message.text===GROUP_REGISTER_COMMAND){
+   try{await registerApprovedGroupEvent(env,e,now,{getToken:async()=>token||(token=await issueMessagingToken(env.APP_NATIVE_MESSAGING_CHANNEL_ID,env.APP_NATIVE_MESSAGING_SECRET,fetchImpl)),fetchImpl});}catch{}
+   continue;
+  }
   if(menuReady(env)&&tabUsers.size<5&&e?.type==='postback'&&e.mode==='active'&&e.source?.type==='user'&&SUBJECT.test(e.source.userId||'')&&e.deliveryContext?.isRedelivery!==true&&Number.isSafeInteger(e.timestamp)&&Math.abs(now.getTime()-e.timestamp)<=120000&&/^zs-v[789]:(?:idle|(?:member|manager|admin)-[hn]-(?:member-[0-4]|manager|admin))$/.test(e.postback?.data||''))tabUsers.add(e.source.userId);
   if(menuReady(env)&&menuUsers.size<5&&e?.mode==='active'&&e.source?.type==='user'&&SUBJECT.test(e.source.userId||'')&&Number.isSafeInteger(e.timestamp)&&Math.abs(now.getTime()-e.timestamp)<=120000&&(e.type==='follow'||e.type==='message'&&e.message?.type==='text'))menuUsers.add(e.source.userId);
   if(e?.type!=='message'||e.mode!=='active'||e.source?.type!=='user'||!SUBJECT.test(e.source.userId||'')||e.message?.type!=='text'||e.deliveryContext?.isRedelivery===true||!Number.isSafeInteger(e.timestamp)||Math.abs(now.getTime()-e.timestamp)>120000||!(/^[A-Za-z0-9_-]{20,128}$/.test(e.replyToken||''))||used.has(e.replyToken))continue;

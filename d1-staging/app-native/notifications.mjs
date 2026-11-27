@@ -1,6 +1,7 @@
 /** Dedicated native notification candidate. No legacy API, HTTP send or public group discovery. */
 import {appNativeNowJst,appNativeCurrentAdmin,appNativeHashRequest,appNativeLookupOperation,ScheduleWriteError} from './schedule-add.mjs';
 import {messagingReady,issueMessagingToken,readMessageQuota} from './line-messaging.mjs';
+import {registeredGroup,APPROVED_GROUP_NAME} from './notification-group-binding.mjs';
 const fail=code=>{throw new ScheduleWriteError(code);};
 const q=(db,s,...args)=>db.prepare(s).bind(...args);
 const guard=(db,s,...args)=>q(db,"SELECT CASE WHEN "+s+" THEN 1 ELSE json_extract('NOTIFICATION_GUARD','$.ok') END AS authorized",...args);
@@ -24,6 +25,7 @@ export const notificationFollowSendEnabled=env=>notificationSendEnabled(env)||no
 // Dedicated approved stage only; no scheduled or group send is enabled by this binding.
 export const applicationNotificationSendEnabled=env=>!validationMode(env)&&notificationEnabled(env)&&messagingReady(env)&&(notificationSendEnabled(env)||env.APP_NATIVE_NOTIFICATION_APPLICATION_SEND_ENABLED==='true'&&env.ZS_APP_STAGE_AUTOMATED_PROVISION==='true'&&env.ZS_APP_STAGE_SCHEDULE_UI==='true'&&env.LINE_LOGIN_CHANNEL_ID==='2012771887'&&env.APP_NATIVE_MESSAGING_CHANNEL_ID==='2012782629'&&env.APP_NATIVE_LIFF_ID==='2012771887-50YzlwL5'&&env.APP_NATIVE_NOTIFICATION_GROUP_ID===undefined);
 const groupConfigured=env=>!validationMode(env)&&env.APP_NATIVE_NOTIFICATION_FOLLOW_SEND_ENABLED===undefined&&gid(env.APP_NATIVE_NOTIFICATION_GROUP_ID);
+export async function notificationGroupTarget(env,db){return groupConfigured(env)?env.APP_NATIVE_NOTIFICATION_GROUP_ID:await registeredGroup(db,env);}
 // Dedicated, one-day private test only. No group, no application send, no
 // newly registered recipient. This binding is not provisioned by this change.
 async function validationSubject(db,env,day){
@@ -59,7 +61,7 @@ export async function readAdminNoticeSetting(db,kind,memberId=null){
 export async function changeNotificationSetting({db,verifiedLineSubject:subject,body:b,auditHmacKey,now=new Date(),env}){
  if(!notificationEnabled(env))fail('not_found');
  if(!b||Object.keys(b).length!==5||!['group','follow','application','visitor','adminApplication','adminVisitor'].includes(b.kind)||typeof b.enabled!=='boolean'||!count(b.expectedVersion)||!id(b.operationId)||b.operationId.length<12||!(['follow','adminApplication','adminVisitor'].includes(b.kind)?id(b.memberId):b.memberId===null))fail('invalid_input');
- if(b.kind==='group'&&b.enabled&&!groupConfigured(env))fail('conflict');
+ if(b.kind==='group'&&b.enabled&&!await notificationGroupTarget(env,db))fail('conflict');
  const actor=await appNativeCurrentAdmin(db,subject),target=b.kind==='group'?'notifications':adminNoticeTarget(b.kind,b.memberId)||b.memberId,op='notification.setting',hash=await appNativeHashRequest(auditHmacKey,[op,actor,b.kind,target,b.enabled,b.expectedVersion]);
  const prior=await appNativeLookupOperation(db,b.operationId);
  if(prior){let v;try{v=JSON.parse(prior.result_json);}catch{fail('conflict');}if(prior.operation!==op||prior.actor_member_id!==actor||prior.target_id!==target||v.requestHash!==hash)fail('conflict');return {ok:true,data:v.response};}
@@ -322,21 +324,23 @@ export async function runNotifications(controller,env,{clock=()=>new Date(),fetc
   // Reserve even for ambiguous or rejected responses; do not spend it twice.
   budget-=n;try{e.status=await provider(auth,fetchImpl,endpoint,body,key);e.reason=e.status==='accepted'?'API受付成功':e.status==='failed'?'API受付失敗':'送信結果不明・自動再送なし';if(e.status==='failed')e.estimated=0;}catch{e.status='unknown';e.reason='送信結果不明・自動再送なし';}await save();
  }
- if(day.endsWith('-25')&&notificationSendEnabled(env)){
+ let target=null;
+ if(day.endsWith('-25'))try{target=await notificationGroupTarget(env,db);}catch{}
+ if(day.endsWith('-25')&&(notificationSendEnabled(env)||target!==null)){
   let ps=[];try{
    const state=await q(db,"SELECT group_enabled FROM app_notification_settings WHERE singleton_key='notifications'").first();
    ps=rows(await q(db,practiceSql+' AND p.practice_date>=? ORDER BY p.practice_date,p.start_time,p.practice_id LIMIT 121',day).all());
    if(ps.length>120||![0,1].includes(state?.group_enabled))fail('unavailable');
    if(!state.group_enabled)await record('group',[],[],0,'skipped','設定OFF');
    else if(!ps.length)await record('group',[],[],0,'skipped','受付中の日程なし');
-   else if(!groupConfigured(env))await record('group',ps,[],0,'skipped','配信先未登録');
+   else if(!target)await record('group',ps,[],0,'skipped','配信先未登録');
    else{
-    const to=env.APP_NATIVE_NOTIFICATION_GROUP_ID,auth=await getToken();
+    const to=target,auth=await getToken();
     const summary=await provider(auth,fetchImpl,'/v2/bot/group/'+to+'/summary'),size=await provider(auth,fetchImpl,'/v2/bot/group/'+to+'/members/count');
-    if(summary?.groupId!==to||!clean(summary.groupName,200)||!count(size?.count)||size.count===0)fail('unavailable');
+    if(summary?.groupId!==to||!clean(summary.groupName,200)||env.APP_NATIVE_NOTIFICATION_FOLLOW_SEND_ENABLED==='true'&&summary.groupName!==APPROVED_GROUP_NAME||!count(size?.count)||size.count===0)fail('unavailable');
     await available();const current=await q(db,"SELECT group_enabled FROM app_notification_settings WHERE singleton_key='notifications'").first();
     ps=rows(await q(db,practiceSql+' AND p.practice_date>=? ORDER BY p.practice_date,p.start_time,p.practice_id LIMIT 121',day).all());
-    if(current?.group_enabled!==1)await record('group',ps,[],0,'skipped','設定OFF');
+    if(current?.group_enabled!==1||await notificationGroupTarget(env,db)!==to)await record('group',ps,[],0,'skipped','設定OFF');
     else if(!ps.length||ps.length>120)await record('group',[],[],0,'skipped','受付中の日程なし・件数超過');
     else await deliver('group',ps,[summary.groupName],size.count,'/v2/bot/message/push',{to,messages:groupMessages(ps,env)});
    }
