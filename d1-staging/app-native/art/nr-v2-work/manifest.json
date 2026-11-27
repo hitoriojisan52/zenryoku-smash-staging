@@ -3,8 +3,8 @@
   "sourceZip": "my_smash_approved_art_references.zip",
   "sourceZipSha256": "ecd8ab842aa35485c0012c12df48b0c8e4c217168fc74d3f3e4c5eabdc054376",
   "approvedOriginals": 20,
-  "generatedCandidates": 14,
-  "remainingIndividual": 46,
+  "generatedCandidates": 18,
+  "remainingIndividual": 42,
   "releaseReady": false,
   "items": [
     {
@@ -354,6 +354,54 @@
       "height": 320,
       "status": "generated_candidate_not_final",
       "sourceGeneration": "70524216-c66a-4b4f-804e-f3b8b32e0ee6"
+    },
+    {
+      "cardId": "N-35",
+      "artKey": "NR2-N-35",
+      "filename": "generated-candidates/N-35.webp",
+      "gitBlob": "554c8ce47f237f8476c5a06045f55fec7311923b",
+      "sha256": "98c339d4bd3ff464b58440411c3cc1bc78b4135f2fc64dfde700ab196b8f0278",
+      "bytes": 22806,
+      "width": 320,
+      "height": 320,
+      "status": "generated_candidate_not_final",
+      "sourceGeneration": "e84be682-cd14-4516-a11a-6da18b56b75b"
+    },
+    {
+      "cardId": "N-36",
+      "artKey": "NR2-N-36",
+      "filename": "generated-candidates/N-36.webp",
+      "gitBlob": "cf773e4a6e1323966cbc5738019b46faf16abccb",
+      "sha256": "4a6e6b3fa45ac7cb325985f3a8b37d417388922984a0895bbed7a5c8873127a3",
+      "bytes": 28746,
+      "width": 320,
+      "height": 320,
+      "status": "generated_candidate_not_final",
+      "sourceGeneration": "e84be682-cd14-4516-a11a-6da18b56b75b"
+    },
+    {
+      "cardId": "N-37",
+      "artKey": "NR2-N-37",
+      "filename": "generated-candidates/N-37.webp",
+      "gitBlob": "cdada0e2199b67b3e2eb62291e3ed5706f8f2945",
+      "sha256": "12817c29c3c8d6ed22c317b3051191d6fe57ad66f00dc71204d20bab9239d048",
+      "bytes": 20126,
+      "width": 320,
+      "height": 320,
+      "status": "generated_candidate_not_final",
+      "sourceGeneration": "e84be682-cd14-4516-a11a-6da18b56b75b"
+    },
+    {
+      "cardId": "N-38",
+      "artKey": "NR2-N-38",
+      "filename": "generated-candidates/N-38.webp",
+      "gitBlob": "8c47f131d26413e8ca63437d95bb29494f755832",
+      "sha256": "309e75ffa1d139347ac4ad7643a7a4ace681e1084ab1bd5386570d22dc637b5a",
+      "bytes": 24596,
+      "width": 320,
+      "height": 320,
+      "status": "generated_candidate_not_final",
+      "sourceGeneration": "e84be682-cd14-4516-a11a-6da18b56b75b"
     }
   ]
 }
