@@ -51,7 +51,17 @@ function loadNrArt(root){
   if(fs.existsSync(dir)&&fs.readdirSync(dir).length)throw Error('N/R v2 partial binaries must not ship');
   return {};
  }
- if(m.status!=='verified_assets'||m.binaryFilesCommitted!==true||m.remaining!==0||!Array.isArray(m.items)||m.items.length!==80)throw Error('N/R v2 full verified asset manifest required');
+ const provisional=m.status==='verified_provisional_assets';
+ if(!['verified_assets','verified_provisional_assets'].includes(m.status)||m.binaryFilesCommitted!==true||m.remaining!==0||!Array.isArray(m.items)||m.items.length!==80)throw Error('N/R v2 full verified asset manifest required');
+ // Provisional is a complete, byte-verified release, not a final artwork approval.
+ // Only the explicitly selected originals or aligned working candidates qualify.
+ let work=null;
+ if(provisional){
+  const counts={approved:0,provisional_candidate:0,provisional_placeholder:0};
+  for(const x of m.items){if(!Object.hasOwn(counts,x.status))throw Error('N/R v2 unknown artwork status');counts[x.status]++;}
+  if(m.approvedCount!==counts.approved||m.provisionalCandidateCount!==counts.provisional_candidate||m.placeholderCount!==counts.provisional_placeholder||m.finalRemaining!==80-counts.approved||!counts.approved||!m.finalRemaining)throw Error('N/R v2 provisional counts mismatch');
+  work=new Map(JSON.parse(fs.readFileSync(path.join(base,'art','nr-v2-work','manifest.json'),'utf8')).items.map(x=>[x.cardId,x]));
+ }
  const files=fs.readdirSync(dir).sort(),expected=ids.map(x=>x+'.webp').sort();
  if(files.length!==expected.length||files.some((x,i)=>x!==expected[i]))throw Error('N/R v2 asset set mismatch');
  const entries=new Map(m.items.map(x=>[x.artKey,x])),hashes=new Set(),assets={};
@@ -60,6 +70,12 @@ function loadNrArt(root){
   const key='NR2-'+id,v=entries.get(key),ref=approvedReference(id),b=fs.readFileSync(path.join(dir,id+'.webp'));
   if(!v||!Object.keys(ref).every(k=>v[k]===ref[k])||v.width!==320||v.height!==320||!webp320(b)||v.bytes!==b.length||v.sha256!==crypto.createHash('sha256').update(b).digest('hex')||hashes.has(v.sha256))throw Error('N/R v2 artwork mismatch: '+id);
   if(Object.hasOwn(approvedOriginalHashes,id)&&v.sha256!==approvedOriginalHashes[id])throw Error('Approved N/R original changed: '+id);
+  if(provisional){
+   const w=work.get(id),approved=!!w&&['approved_original','approved_selected'].includes(w.status),aligned=w?.compositionReview?.status==='reference_aligned_candidate_not_final';
+   if(approved&&v.status!=='approved'||v.status==='approved'&&!approved||v.status==='provisional_candidate'&&!aligned)throw Error('N/R v2 approval provenance mismatch: '+id);
+   if(v.status!=='provisional_placeholder'&&(w.sha256!==v.sha256||w.filename!==v.source||!fs.readFileSync(path.join(base,'art','nr-v2-work',w.filename)).equals(b)))throw Error('N/R v2 working original mismatch: '+id);
+   if(v.status==='provisional_placeholder'&&v.source!=='neutral shuttle placeholder (temporary)')throw Error('N/R v2 placeholder provenance mismatch: '+id);
+  }
   hashes.add(v.sha256);assets['smash-nr-v2-'+id+'.webp']=b.toString('base64');
  }
  return assets;

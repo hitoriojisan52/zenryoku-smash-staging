@@ -16,7 +16,14 @@ module.exports=async function(assets){
  assert.equal(nr.approvedReference('R-26').row,5);assert.equal(nr.approvedReference('R-26').column,2);
  assert.ok(!nr.webp320(Buffer.from('RIFFfakeWEBP')));
  // Metadata-only drafts never expose any v2 binaries; full manifests must be complete.
- assert.ok([0,80].includes(Object.keys(nrAssets).length));
+ assert.equal(Object.keys(nrAssets).length,80);
+ const release=JSON.parse(fs.readFileSync(path.resolve(__dirname,'../d1-staging/app-native/my-smash-nr-catalog-v2-art-manifest.json'),'utf8'));
+ assert.equal(release.status,'verified_provisional_assets');
+ assert.deepEqual([release.approvedCount,release.provisionalCandidateCount,release.placeholderCount,release.finalRemaining],[29,5,46,51]);
+ assert.deepEqual(release.items.filter(x=>x.status==='approved').map(x=>x.artKey),Array.from({length:29},(_,i)=>'NR2-N-'+String(i+1).padStart(2,'0')));
+ assert.deepEqual(release.items.filter(x=>x.status==='provisional_candidate').map(x=>x.artKey),['NR2-N-33','NR2-N-34','NR2-N-35','NR2-N-36','NR2-N-38']);
+ assert.equal(new Set(release.items.map(x=>x.sha256)).size,80);
+ for(const v of release.items)assert.ok(nr.webp320(Buffer.from(nrAssets['smash-nr-v2-'+v.artKey.slice(4)+'.webp'],'base64')));
  const approved=nr.approvedOriginalHashes,workRoot=path.resolve(__dirname,'../d1-staging/app-native/art/nr-v2-work/approved-originals');
  assert.equal(Object.keys(approved).length,20);
  for(const [id,sha] of Object.entries(approved)){const b=fs.readFileSync(path.join(workRoot,id+'.webp'));assert.ok(nr.webp320(b));assert.equal(require('node:crypto').createHash('sha256').update(b).digest('hex'),sha);}

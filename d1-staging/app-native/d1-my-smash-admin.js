@@ -34,7 +34,7 @@
   $('smashAdminStart').disabled=disabled||s?.program!=='inactive';$('smashAdminRetire').disabled=validationOnly||disabled||s?.program!=='active';
   $('smashAdminPause').disabled=disabled||s?.program!=='active'||s?.drawState!=='running';$('smashAdminResume').disabled=disabled||s?.program!=='active'||s?.drawState!=='paused'||s?.poolReady!==1;
   const nrButton=$('smashAdminNrRefresh'),nrInfo=$('smashAdminNrRefreshInfo'),nr=state?.nrRefresh;
-  if(nrButton&&nrInfo){const messages={ready:'80種の更新準備が整いました。',pause:'更新するにはガチャを一時停止してください。',assets:'80種の画像が揃っていません。',overrides:'既存の編集カードがあるため更新を停止しています。',conflict:'カード構成または版が一致しません。',retired:'チケットプログラム廃止済みです。',applied:'80種への更新済みです。'};
+  if(nrButton&&nrInfo){const messages={ready:'80種の更新準備が整いました（一部は仮画像）。',pause:'更新するにはガチャを一時停止してください。',assets:'80種の画像が揃っていません。',overrides:'既存の編集カードがあるため更新を停止しています。',conflict:'カード構成または版が一致しません。',retired:'チケットプログラム廃止済みです。',applied:'80種への更新済みです。'};
    nrInfo.hidden=!nr;nrInfo.textContent=messages[nr?.reason]||'';nrButton.hidden=!nr||nr.reason==='applied';nrButton.disabled=disabled||nr?.ready!==true||s?.drawState!=='paused';}
   $('smashAdminPublication').hidden=managed;$('smashAdminScopeSave').disabled=managed||validationOnly||disabled||$('smashAdminScope').value==='limited'&&!choices.some(x=>x.checked);
   $('smashAdminFormal').hidden=managed;$('smashAdminFormal').disabled=managed||disabled||!m?.developer;$('smashAdminFormal').textContent=m?.formal?'正式管理者指定を解除':'正式管理者に指定';
@@ -93,7 +93,7 @@
  bind('smashAdminRetire','retire','完全廃止しますか？ 再開できず、新規チケットの獲得も停止します。所持カード・履歴は保持します。',()=>({confirm:'retire'}));
  bind('smashAdminPause','pause','ガチャを一時停止しますか？ 資格のある会員のチケット獲得は継続します。');
  bind('smashAdminResume','resume','排出条件を確認してガチャを再開しますか？');
- if($('smashAdminNrRefresh'))bind('smashAdminNrRefresh','nrCatalogRefresh','N/R図鑑を80種へ更新しますか？ 既存36種の名称・画像を変更し、新規44種を追加します。所持枚数・チケット・履歴は保持し、ガチャは停止状態を維持します。',()=>({expectedVersion:state.state.version,expectedDrawVersion:state.state.drawVersion}));
+ if($('smashAdminNrRefresh'))bind('smashAdminNrRefresh','nrCatalogRefresh','N/R図鑑を80種へ更新しますか？ 既存36種の名称・画像を変更し、新規44種を追加します。一部の画像は制作中の仮素材です。所持枚数・チケット・履歴は保持し、ガチャは停止状態を維持します。',()=>({expectedVersion:state.state.version,expectedDrawVersion:state.state.drawVersion}));
  bind('smashAdminScopeSave','publication',b=>'公開範囲を「'+({developer:'開発者のみ',limited:'限定公開',all:'全体公開'}[b.scope])+'」へ変更しますか？',()=>({scope:$('smashAdminScope').value,memberIds:$('smashAdminScope').value==='limited'?choices.filter(x=>x.checked).map(x=>x.value):[]}));
  bind('smashAdminFormal','formal',()=>member().name+'の正式管理者指定を変更しますか？ アプリの業務権限は変更しません。',()=>({memberId:member().memberId,enabled:!member().formal}));
  bind('smashAdminStop','stop',()=>managed?member().name+'のマイカード排出をOFFにしますか？ 本人がONに戻せます。所持カード・チケットは保持されます。':member().name+'の個別停止設定を変更しますか？ 本人の了承や排出ON設定は変更しません。',()=>({memberId:member().memberId,enabled:managed||!member().developerStopped,profileVersion:member().profileVersion}));

@@ -50,7 +50,7 @@ module.exports=async function(){
   assert.equal(match(rows,[...old,refresh,old[0]]),false);
   assert.equal(match(rows,[...old,{...refresh,before_json:JSON.stringify({version:ver,drawVersion:1,rows:before.map((x,i)=>i?x:{...x,name:'改変'})})}]),false);
   assert.equal(match(rows,[...old,refresh],{...assets,'smash-nr-v2-N-01.webp':Buffer.from('wrong').toString('base64')}),false);
-  assert.equal(smashFixedCatalogMatches(rows,[...old,refresh]),false); // actual release assets absent
+  assert.equal(smashFixedCatalogMatches(rows,[...old,refresh]),false); // fictional receipt does not match actual release bytes
  }
  await change('formal',{memberId:'M-A',enabled:true});await change('start');
  await saveMySmashProfile(ctx({operationId:randomUUID(),expectedVersion:0,consent:'accepted',ownerEnabled:true,displayName:'架空',sampleId:'S01',imageAction:'upload',jpegBase64:require('./check-my-smash-image.cjs').sample}));assert.equal(bad(),0);
