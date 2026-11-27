@@ -927,7 +927,7 @@ const {DatabaseSync}=require('node:sqlite');
  const bctx={...ctx,now:day.now};
  await submitAttendance({...ctx,body:{...attempt,operationId:'OP-SYN-COLL-ATTEND1',expectedVersion:null}});
  const pay={operationId:'OP-SYN-COLL-PAY001',practiceId,participantId:person,completed:true,expectedVersion:0};
- await assert.rejects(()=>setPayment({...adminCtx,body:pay}),e=>e.code==='conflict');
+ await assert.rejects(()=>setPayment({...adminCtx,body:pay}),e=>e.code==='conflict'&&e.detail==='COLLECTION_FUTURE');
  await assert.rejects(()=>setPayment({...bctx,body:pay}),e=>e.code==='forbidden');
  // Only synthetic earlier practices are finalized here to allow the target.
  sql.prepare("UPDATE ledger_rows SET status='confirmed' WHERE kind='practice' AND ledger_date<'2026-12-01'").run();
@@ -957,12 +957,17 @@ const {DatabaseSync}=require('node:sqlite');
  const paid=(await setPayment({...day,body:pay})).data;assert.equal(paid.income,800);assert.equal(paid.version,1);
  assert.deepEqual((await setPayment({...day,body:pay})).data,paid);
  assert.equal((await lookupCollection({...day,body:{operationId:pay.operationId,mode:'payment',targetId:practiceId+'|'+person}})).data.status,'committed');
- await assert.rejects(()=>setPayment({...day,body:{...pay,operationId:'OP-SYN-COLL-STALE1'}}),e=>e.code==='conflict');
+ await assert.rejects(()=>setPayment({...day,body:{...pay,operationId:'OP-SYN-COLL-STALE1'}}),e=>e.code==='conflict'&&e.detail==='COLLECTION_VERSION');
  const adj=(await setAdjustment({...day,body:{operationId:'OP-SYN-COLL-ADJ001',practiceId,value:-100,expectedVersion:paid.ledgerVersion}})).data;
  assert.equal(adj.income,700);assert.equal(adj.adjustment,-100);
  const exp=(await setExpense({...day,body:{operationId:'OP-SYN-COLL-EXP001',practiceId,value:200,expectedVersion:adj.ledgerVersion}})).data;
  assert.equal(exp.expense,200);assert.equal(exp.balance,adj.balance-200);
- await assert.rejects(()=>setAdjustment({...day,body:{operationId:'OP-SYN-COLL-ADJ002',practiceId,value:-900,expectedVersion:exp.ledgerVersion}}),e=>e.code==='conflict');
+ await assert.rejects(()=>setAdjustment({...day,body:{operationId:'OP-SYN-COLL-ADJ002',practiceId,value:-900,expectedVersion:exp.ledgerVersion}}),e=>e.code==='conflict'&&e.detail==='COLLECTION_AMOUNT');
+ // Removing a completed payment when the signed correction is negative must not create negative income.
+ const beforeRejected=JSON.stringify(sql.prepare('SELECT * FROM ledger_rows ORDER BY row_id').all());
+ await assert.rejects(()=>setPayment({...day,body:{...pay,operationId:'OP-SYN-COLL-NEGATIVE',expectedVersion:paid.version,completed:false}}),e=>e.code==='conflict'&&e.detail==='COLLECTION_AMOUNT');
+ assert.equal(JSON.stringify(sql.prepare('SELECT * FROM ledger_rows ORDER BY row_id').all()),beforeRejected);
+ assert.equal(sql.prepare('SELECT completed FROM payments WHERE practice_id=? AND participant_id=?').get(practiceId,person).completed,1);
  const beforeCash=(await readCash({...day,body:{practiceId}})).data;
  const cash={operationId:'OP-SYN-COLL-CASH01',practiceId,counts:{...beforeCash.counts,1000:1,500:1},expectedVersion:0};
  const earlyCashLedgerDigest=JSON.stringify(sql.prepare('SELECT * FROM ledger_rows ORDER BY row_id').all());
