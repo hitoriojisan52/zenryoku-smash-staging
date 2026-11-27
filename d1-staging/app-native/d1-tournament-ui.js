@@ -21,9 +21,9 @@
   list.replaceChildren();if(!data)return;
   $('d1TournamentEvents').setAttribute('aria-pressed',String(mode==='event'));$('d1TournamentMembers').setAttribute('aria-pressed',String(mode==='member'));
   section.hidden=mode!=='event';summary.setAttribute('aria-disabled',String(busy||mode!=='event'));
-  if(mode==='member'){for(const m of data.members){const row=el('article','','native-tournament-card');row.append(el('strong',m.name+(m.active?'':'（退会済み）')),el('p',m.count+'回'));list.append(row);}}
-  else for(const e of data.events){const row=el('article','','native-tournament-card');row.append(el('p',w.SMDate?.date?.(e.date)||e.date),el('strong',e.name),el('p','大会当番担当：'+e.members.length+'名'),el('p',e.members.map(x=>x.name+(x.active?'':'（退会済み）')).join('・')));if(e.memo)row.append(el('p',e.memo));
-   const actions=el('div','','modal-actions');actions.append(btn('削除','btn-danger',()=>ask({action:'delete',eventId:e.eventId,expectedVersion:e.version},'大会「'+e.name+'」を削除しますか？')),btn('修正','btn-blue',()=>edit(e)));row.append(actions);list.append(row);}
+  if(mode==='member'){for(const m of [...data.members].sort((a,b)=>b.count-a.count||a.name.localeCompare(b.name,'ja')||a.memberId.localeCompare(b.memberId))){const row=el('article','','native-tournament-card');row.append(el('strong',m.name+(m.active?'':'（退会済み）')),el('p',m.count+'回'));list.append(row);}}
+  else for(const e of [...data.events].sort((a,b)=>a.date.localeCompare(b.date)||a.name.localeCompare(b.name,'ja')||a.eventId.localeCompare(b.eventId))){const row=el('article','','native-tournament-card');row.append(el('p',w.SMDate?.date?.(e.date)||e.date),el('strong',e.name),el('p','大会当番担当：'+e.members.length+'名'),el('p',e.members.map(x=>x.name+(x.active?'':'（退会済み）')).join('・')));if(e.memo)row.append(el('p',e.memo));
+   const actions=el('div','','modal-actions');actions.append(btn('修正','btn-blue',()=>edit(e)),btn('削除','btn-danger',()=>ask({action:'delete',eventId:e.eventId,expectedVersion:e.version},'大会「'+e.name+'」を削除しますか？')));row.append(actions);list.append(row);}
   if(!list.childNodes.length)list.append(el('p','対象の実績はありません。'));
  }
  async function reconcile(){

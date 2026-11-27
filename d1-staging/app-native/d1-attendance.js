@@ -1,8 +1,9 @@
 /* Standalone attendance card UI: one authenticated load, local selection, explicit per-date save. */
 (function(){
  'use strict';
- const $=id=>document.getElementById(id),form=$('attendanceForm'),cards=$('attendanceCards'),editor=$('attendanceEditor'),memo=$('attendanceMemo'),save=$('attendanceSave'),reload=$('attendanceReload'),close=$('attendanceClose'),auth=$('attendanceAuth'),notice=$('attendanceStatus'),cancel=$('attendanceCancel');
+ const $=id=>document.getElementById(id),form=$('attendanceForm'),cards=$('attendanceCards'),editor=$('attendanceEditor'),memo=$('attendanceMemo'),category=$('attendanceCategory'),save=$('attendanceSave'),reload=$('attendanceReload'),close=$('attendanceClose'),auth=$('attendanceAuth'),notice=$('attendanceStatus'),cancel=$('attendanceCancel');
  const choices={attend:$('attendanceAttend'),undecided:$('attendanceMaybe'),absent:$('attendanceAbsent')};
+ const categoryLabels={member:'メンバー',student:'学生',duty:'当番担当',shuttle:'シャトル担当'};
  const labels={attend:'参加',undecided:'未定',absent:'欠席',unanswered:'未回答'};
  const call=(path,body)=>window.SMD1Transport.call('/api/'+path,body);
  let actor=null,practices=[],answers=[],selected='',choice='',busy=false,uncertain=true,closed=false;
@@ -16,15 +17,15 @@
   for(const h of headers)h.disabled=busy||closed||uncertain;
   for(const [v,b] of Object.entries(choices)){b.disabled=blocked||(v==='undecided'&&!a?.canChooseUndecided);b.setAttribute('aria-pressed',String(v===choice));}
   if(openCard)openCard.className='attendance-card is-open'+(Object.hasOwn(choices,choice)?' choice-'+choice:'');
-  memo.disabled=blocked;save.disabled=blocked||!Object.hasOwn(choices,choice)||(choice==='undecided'&&!a?.canChooseUndecided);cancel.disabled=busy||closed;
+  memo.disabled=blocked;category.disabled=blocked||a?.categoryLocked===true;$('attendanceCategoryHint').hidden=!a?.categoryLocked;save.disabled=blocked||!Object.hasOwn(choices,choice)||(choice==='undecided'&&!a?.canChooseUndecided);cancel.disabled=busy||closed;
   reload.disabled=busy||closed;close.disabled=busy||closed;auth.disabled=busy||closed;
  }
- function remember(){if(selected&&!uncertain&&!busy)drafts.set(selected,{choice,memo:memo.value});}
+ function remember(){if(selected&&!uncertain&&!busy)drafts.set(selected,{choice,memo:memo.value,category:category.value});}
  function select(id){
   if(busy||closed||uncertain)return;
   remember();selected=selected===id?'':id;const a=answer(),d=drafts.get(selected);
   choice=d?.choice??(a?.registered?a.attendanceStatus:'');if(!Object.hasOwn(choices,choice))choice='';
-  memo.value=d?.memo??a?.memo??'';memo.setCustomValidity('');render();readyStatus();
+  memo.value=d?.memo??a?.memo??'';category.value=d?.category??a?.category??'member';memo.setCustomValidity('');render();readyStatus();
  }
  function render(){
   // Move the single editor out before rebuilding card headers; do not clone IDs or handlers.
@@ -44,6 +45,7 @@
    top.append(node('strong','attendance-date','📅 '+window.SMDate.date(p.date)),badge,node('span','attendance-chevron',open?'⌃':'⌄'));
    head.append(top,node('span','attendance-detail','🕒 '+p.startTime.replace(/^0/,'')+'～'+p.endTime.replace(/^0/,'')),node('span','attendance-detail','📍 '+p.place));
    if(p.remark)head.append(node('span','attendance-detail','📝 '+p.remark));
+   if(a.registered&&!open)head.append(node('span','attendance-detail',categoryLabels[a.category]));
    if(a.memo&&!open)head.append(node('span','attendance-saved-memo','備考：'+a.memo));
    if(a.locked)head.append(node('span','attendance-hint','変更できない日程です'));
    head.addEventListener('click',()=>select(p.practiceId));headers.push(head);card.append(head);
@@ -71,7 +73,7 @@
   if(!Array.isArray(result?.practices)||!Array.isArray(result.answers)||typeof result.memberName!=='string')throw Error('参加連絡の取得結果を確認できません');
   const ids=new Set(),seen=new Set();
   for(const p of result.practices){if(typeof p.practiceId!=='string'||!p.practiceId||ids.has(p.practiceId)||typeof p.date!=='string'||typeof p.startTime!=='string'||typeof p.endTime!=='string'||typeof p.place!=='string')throw Error('日程を確認できません');ids.add(p.practiceId);}
-  for(const a of result.answers){if(!ids.has(a.practiceId)||seen.has(a.practiceId)||typeof a.attending!=='boolean'||typeof a.registered!=='boolean'||typeof a.locked!=='boolean'||typeof a.memo!=='string'||typeof a.canChooseUndecided!=='boolean'||!Object.hasOwn(labels,a.attendanceStatus)||a.registered!==(a.attendanceStatus!=='unanswered')||a.registered!==(a.version!==null)||!(a.version===null||Number.isSafeInteger(a.version)&&a.version>=0)||a.registered&&a.attending!==(a.attendanceStatus==='attend'))throw Error('参加連絡の版番号または日程を確認できません');seen.add(a.practiceId);}
+  for(const a of result.answers){if(!ids.has(a.practiceId)||seen.has(a.practiceId)||typeof a.attending!=='boolean'||typeof a.registered!=='boolean'||typeof a.locked!=='boolean'||typeof a.memo!=='string'||!Object.hasOwn(categoryLabels,a.category)||typeof a.categoryLocked!=='boolean'||typeof a.canChooseUndecided!=='boolean'||!Object.hasOwn(labels,a.attendanceStatus)||a.registered!==(a.attendanceStatus!=='unanswered')||a.registered!==(a.version!==null)||!(a.version===null||Number.isSafeInteger(a.version)&&a.version>=0)||a.registered&&a.attending!==(a.attendanceStatus==='attend'))throw Error('参加連絡の版番号または日程を確認できません');seen.add(a.practiceId);}
   if(ids.size!==seen.size)throw Error('参加連絡の取得結果を確認できません');
   actor={...user,name:result.memberName};practices=result.practices.slice().sort((a,b)=>a.date.localeCompare(b.date)||a.startTime.localeCompare(b.startTime)||a.practiceId.localeCompare(b.practiceId));answers=result.answers;uncertain=false;auth.hidden=true;selected='';drafts.clear();render();
  }
@@ -86,12 +88,13 @@
  }
  async function submit(e){
   e.preventDefault();const a=answer();if(busy||closed||uncertain||!a||a.locked||!Object.hasOwn(choices,choice)||choice==='undecided'&&!a.canChooseUndecided)return;
+  if(!Object.hasOwn(categoryLabels,category.value)||a.categoryLocked&&category.value!==a.category)return;
   const value=memo.value.trim();if(value.length>200||/[\u0000-\u001f]/.test(value)){memo.setCustomValidity('備考を確認してください');memo.reportValidity();return;}
-  const request={operationId:crypto.randomUUID(),practiceId:selected,attending:choice==='attend',attendanceStatus:choice,memo:value,expectedVersion:a.version};
+  const request={operationId:crypto.randomUUID(),practiceId:selected,attending:choice==='attend',attendanceStatus:choice,category:category.value,memo:value,expectedVersion:a.version};
   busy=true;controls();setStatus('processing','参加連絡を保存しています…');
   try{
    const r=await call('attendance/submit',request);
-   if(r?.operationId!==request.operationId||r.practiceId!==request.practiceId||r.participantId!==actor.memberId||r.version!==(request.expectedVersion===null?0:request.expectedVersion+1)||r.attendanceStatus!==request.attendanceStatus||typeof r.reportedAt!=='string')throw Error('結果不明');
+   if(r?.operationId!==request.operationId||r.practiceId!==request.practiceId||r.participantId!==actor.memberId||r.version!==(request.expectedVersion===null?0:request.expectedVersion+1)||r.attendanceStatus!==request.attendanceStatus||r.category!==request.category||typeof r.reportedAt!=='string')throw Error('結果不明');
    await read();readyStatus(true);
   }catch(e){failed(e,true);}finally{busy=false;controls();}
  }

@@ -87,14 +87,14 @@ window.ledgerTest={
  const attendanceMock=`window.attendanceTest={calls:[],closed:false};
 window.liff={isInClient:()=>true,closeWindow:()=>{attendanceTest.closed=true}};
 const dates=[{practiceId:'PR-fictional-one',date:'2099-12-28',place:'架空体育館',startTime:'09:00',endTime:'13:00',remark:'部内戦開催日'},{practiceId:'PR-fictional-two',date:'2099-12-31',place:'架空公民館',startTime:'13:00',endTime:'17:00'}];
-const answers=dates.map((p,i)=>({practiceId:p.practiceId,attending:i===0,registered:i!==0,attendanceStatus:i===0?'unanswered':'absent',canChooseUndecided:true,memo:'',version:i===0?null:0,locked:false,reportedAt:null,lastReportedAt:null}));
+const answers=dates.map((p,i)=>({practiceId:p.practiceId,attending:i===0,registered:i!==0,attendanceStatus:i===0?'unanswered':'absent',canChooseUndecided:true,category:i===0?'member':'duty',categoryLocked:i!==0,memo:'',version:i===0?null:0,locked:false,reportedAt:null,lastReportedAt:null}));
 window.SMD1Transport={call:async(path,body)=>{
  attendanceTest.calls.push([path,body]);
  if(path==='/api/session')return {role:'member',memberId:'M-fictional',participationAvailable:true};
  if(path==='/api/attendance/mine')return {memberName:'架空本人',practices:dates.map(p=>({...p})),answers:answers.map(a=>({...a}))};
  if(path==='/api/attendance/submit'){
   const a=answers.find(a=>a.practiceId===body.practiceId);if(!a||a.version!==body.expectedVersion)throw Error('fixture version');
-  Object.assign(a,{registered:true,attending:body.attending,attendanceStatus:body.attendanceStatus,memo:body.memo,version:a.version===null?0:a.version+1,reportedAt:'2026-11-25T00:00:00Z'});
+  Object.assign(a,{registered:true,attending:body.attending,attendanceStatus:body.attendanceStatus,category:body.category,memo:body.memo,version:a.version===null?0:a.version+1,reportedAt:'2026-11-25T00:00:00Z'});
   return {...body,participantId:'M-fictional',version:a.version,reportedAt:a.reportedAt};
  }
  throw Error('unexpected API');
@@ -346,7 +346,7 @@ throw Error('unexpected path '+path);}};`;
   await evalInPage('document.getElementById("attendanceCancel").click();document.querySelector(".attendance-card-header").click()');assert.equal(await cardBorder(),'rgb(220, 229, 238)');
   assert.deepEqual(await evalInPage('[...document.querySelectorAll(".attendance-choice")].map(b=>b.getAttribute("aria-pressed"))'),['false','false','false']);
   assert.equal(await evalInPage('document.getElementById("attendanceSave").disabled'),true);
-  await evalInPage('document.getElementById("attendanceMaybe").click();document.getElementById("attendanceMemo").value="予定確認中"');
+  await evalInPage('document.getElementById("attendanceMaybe").click();document.getElementById("attendanceCategory").value="student";document.getElementById("attendanceMemo").value="予定確認中"');
   assert.deepEqual(await choiceColors('attendanceMaybe'),['rgb(18, 88, 158)','rgb(230, 241, 252)','rgb(25, 118, 210)']);assert.equal(await cardBorder(),'rgb(25, 118, 210)');
   assert.equal(await evalInPage('attendanceTest.calls.length'),before);
   assert.equal(await evalInPage('document.getElementById("attendanceMaybe").getAttribute("aria-pressed")'),'true');
@@ -360,16 +360,16 @@ throw Error('unexpected path '+path);}};`;
   assert.equal(await evalInPage('getComputedStyle(document.querySelector(".attendance-badge.undecided")).color'),'rgb(18, 88, 158)');
   assert.equal(await evalInPage('getComputedStyle(document.getElementById("attendanceUndecided")).color'),'rgb(118, 82, 10)');
   console.log('Actual Chromium attendance colors: green attend, blue undecided, red absent, neutral unanswered, yellow deadline warning PASS');
-  assert.equal(await evalInPage('attendanceTest.calls.filter(x=>x[0]==="/api/attendance/submit")[0][1].attendanceStatus'),'undecided');
+  assert.equal(await evalInPage('attendanceTest.calls.filter(x=>x[0]==="/api/attendance/submit")[0][1].attendanceStatus'),'undecided');assert.equal(await evalInPage('attendanceTest.calls.filter(x=>x[0]==="/api/attendance/submit")[0][1].category'),'student');
   await evalInPage('document.querySelector(".attendance-card-header").click()');
-  assert.equal(await evalInPage('document.getElementById("attendanceMemo").value'),'予定確認中');
+  assert.equal(await evalInPage('document.getElementById("attendanceMemo").value'),'予定確認中');assert.equal(await evalInPage('document.getElementById("attendanceCategory").value'),'student');
   assert.equal(await evalInPage('document.getElementById("attendanceMaybe").getAttribute("aria-pressed")'),'true');
   await evalInPage('document.getElementById("attendanceCancel").click();document.getElementById("attendanceClose").click()');
   assert.equal(await evalInPage('attendanceTest.closed&&document.getElementById("attendanceForm").hidden'),true);
   console.log('Actual Chromium attendance cards: local selection, touch-sized choices, explicit save, undecided progress, reopen and LINE close PASS');
   await evalInPage('location.href="/match-view-test";true');
   await until(async()=>{try{return await evalInPage('!!window.matchTest&&document.getElementById("matchHeader").textContent==="対戦表未作成"&&!document.querySelector("main").inert');}catch{return false;}});
-  assert.equal(await evalInPage('document.body.dataset.matchMode'),'view');
+  assert.equal(await evalInPage('document.body.dataset.matchMode'),'view');assert.equal(await evalInPage('document.getElementById("matchAvailabilityMessage").classList.contains("stage-system-message--neutral")'),true);
   assert.equal(await evalInPage('getComputedStyle(document.getElementById("matchControls")).display'),'none');
   assert.equal(await evalInPage('document.getElementById("accessQrHeader").hidden'),false);
   await evalInPage('document.getElementById("matchClose").click()');assert.equal(await evalInPage('matchTest.closed'),true);
@@ -454,8 +454,8 @@ throw Error('unexpected path '+path);}};`;
    await until(async()=>{try{return await evalInPage('location.pathname==="/sky-layout-test"&&document.readyState==="complete"');}catch{return false;}});
    const g=await evalInPage('(()=>{const list=document.getElementById("list");for(let i=0;i<4;i++){const c=document.createElement("div");c.className="participant-card";c.textContent="架空参加者"+i;list.append(c);}const r=[...list.children].slice(-4).map(e=>e.getBoundingClientRect());const d=document.getElementById("cashDialog");d.showModal();const a=d.querySelector(".cash-summary").getBoundingClientRect(),b=d.querySelector(".cash-denominations").getBoundingClientRect();return {w:innerWidth,rosterSide:r[1].left>r[0].left+10&&Math.abs(r[0].top-r[1].top)<2,cashSide:b.left>=a.right&&Math.abs(a.top-b.top)<3,dialogRight:d.getBoundingClientRect().right,scroll:document.documentElement.scrollWidth};})()');
    assert.equal(g.w,width);assert.equal(g.rosterSide,false,JSON.stringify(g));assert.equal(g.cashSide,width>=720,JSON.stringify(g));assert.ok(g.dialogRight<=width+1&&g.scroll<=width,JSON.stringify(g));
-   const checks=await evalInPage('(()=>{document.getElementById("cashDialog").close();const home=document.querySelector("h1.sky-home-title"),view=document.getElementById("homeReceiptView"),register=document.getElementById("receiptBtn"),amount=document.getElementById("expense");const ledger=document.getElementById("ledgerDialog");ledger.showModal();const table=ledger.querySelector(".ledger-table");const result={title:home&&[...home.querySelectorAll(":scope > span")].map(x=>x.textContent),receiptOrder:!!(view.compareDocumentPosition(register)&4)&&!!(register.compareDocumentPosition(amount)&4),table:getComputedStyle(table).display};ledger.close();return result;})()');
-   assert.deepEqual(checks.title,['全力☆スマッシュ','集金管理']);assert.ok(checks.receiptOrder);assert.equal(checks.table,width>=680?'table':'block',JSON.stringify(checks));
+   const checks=await evalInPage('(()=>{document.getElementById("cashDialog").close();const home=document.querySelector("h1[data-sky-icon]"),view=document.getElementById("homeReceiptView"),register=document.getElementById("receiptBtn"),amount=document.getElementById("expense");const ledger=document.getElementById("ledgerDialog");ledger.showModal();const table=ledger.querySelector(".ledger-table");const result={title:home&&home.textContent.trim(),receiptOrder:!!(view.compareDocumentPosition(register)&4)&&!!(register.compareDocumentPosition(amount)&4),table:getComputedStyle(table).display};ledger.close();return result;})()');
+   assert.equal(checks.title,'集金管理');assert.ok(checks.receiptOrder);assert.equal(checks.table,width>=680?'table':'block',JSON.stringify(checks));
 
   }
   console.log('Sky responsive information density: real generated home/cash DOM at 420/800/1100px, single-column roster and two-column cash, no page overflow PASS');
