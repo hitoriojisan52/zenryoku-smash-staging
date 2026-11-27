@@ -165,7 +165,7 @@ body[data-sky-theme] #smashGacha>details{border-color:#55738e;padding:10px 5px;}
 body[data-sky-theme] #smashGacha>details summary{color:#e8f3ff;}
 body[data-sky-theme] #smashGacha .smash-note{color:#bfd1e2;}
 body[data-sky-theme] #smashGacha .smash-collectible{background:#f6fbff;color:#173452;}
-body[data-sky-theme] #smashGacha .smash-collectible.LR{background:linear-gradient(135deg,#fdf4ff,#fefce8,#eff6ff);}
+body[data-sky-theme] :is(#smashGacha,#smashAdmin) .smash-collectible.LR{background:linear-gradient(135deg,#fdf4ff,#fefce8,#eff6ff);}
 body[data-sky-theme] #smashGacha .smash-line{border-color:#55738e;}
 
 body[data-sky-theme] #smashGacha .smash-sample-gallery{display:grid;grid-template-columns:repeat(auto-fit,minmax(72px,1fr));gap:6px;margin:8px 0;}
@@ -182,11 +182,11 @@ body[data-sky-theme] #smashAdmin :is(select,input,textarea){background:#f8fbff;c
 body[data-sky-theme] #smashAdmin .smash-collectible{background:#f8fbff;color:#173452;}
 body[data-sky-theme] #smashAdmin #smashAdminEditPanel{background:#1b3c59;color:#edf6ff;}
 body[data-sky-theme] #smashAdmin #smashAuditRows .smash-line{border-color:#55738e;color:#edf6ff;}
-body[data-sky-theme] #smashGacha .smash-collectible.N{border-color:#fff;background:#fff;}
-body[data-sky-theme] #smashGacha .smash-collectible.R{border-color:#4297ff;background:#e7f3ff;}
-body[data-sky-theme] #smashGacha .smash-collectible.SR{border-color:#df3434;background:#fff0ef;}
-body[data-sky-theme] #smashGacha .smash-collectible.UR{border-color:#d4a017;background:#fff7da;}
-body[data-sky-theme] #smashGacha .smash-collectible.LR{border:2px solid transparent;background:linear-gradient(#fff,#fff) padding-box,linear-gradient(135deg,#e74b56,#ffca43,#4edbac,#4297ff,#a855f7) border-box;}
+body[data-sky-theme] :is(#smashGacha,#smashAdmin) .smash-collectible.N{border-color:#fff;background:#fff;}
+body[data-sky-theme] :is(#smashGacha,#smashAdmin) .smash-collectible.R{border-color:#4297ff;background:#e7f3ff;}
+body[data-sky-theme] :is(#smashGacha,#smashAdmin) .smash-collectible.SR{border-color:#df3434;background:#fff0ef;}
+body[data-sky-theme] :is(#smashGacha,#smashAdmin) .smash-collectible.UR{border-color:#d4a017;background:#fff7da;}
+body[data-sky-theme] :is(#smashGacha,#smashAdmin) .smash-collectible.LR{border:2px solid transparent;background:linear-gradient(#fff,#fff) padding-box,linear-gradient(135deg,#e74b56,#ffca43,#4edbac,#4297ff,#a855f7) border-box;}
 .smash-collectible.SR{border-color:#df3434;}
 dialog.smash-reveal.N{--glow:#fff;--edge:#dceaf6;--deep:#24394c;}
 dialog.smash-reveal.SR{--glow:#ffadab;--edge:#ff4747;--deep:#4a151b;}

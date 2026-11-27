@@ -94,6 +94,9 @@ module.exports=async function(){
  assert.equal(sql.prepare("SELECT COUNT(*) n FROM app_smash_profile_images").get().n,0);
  assert.equal((await readMySmashWallet(ic({offset:0},otherSess))).cards.find(x=>x.cardId===sr).hasImage,false);
  assert.equal(count(),5);
+ // A legacy profile write after a prior opt-in cannot accidentally expose the member's kana.
+ const {effect:oldEffect,creatorVisible:oldVisibility,...legacy}=profile;
+ await saveMySmashProfile(ctx({...legacy,operationId:randomUUID(),expectedVersion:8}));const legacyPeer=await readMySmashWallet(ctx({offset:0},otherSess));assert.equal(legacyPeer.cards.find(x=>x.cardId===sr).creatorKana,undefined);assert.equal(legacyPeer.cards.find(x=>x.cardId===sr).effect,'none');assert.equal(count(),5);
  console.log('My Smash image candidate: atomic profile+image, rollback/replay, own/owned authorization, consent withdrawal, explicit sample replacement PASS (SQLite only)');
  console.log('My Smash atomic profile/initial credit, draw/replay/lost reply/rollback, exchange and sticky pause PASS (SQLite only)');
  }finally{sql.close();}

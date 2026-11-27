@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict'),vm=require('node:vm');
 module.exports=async function(assets){
- const elem=()=>({hidden:false,disabled:false,value:'',textContent:'',children:[],handlers:{},open:false,addEventListener(n,f){this.handlers[n]=f;},append(...x){this.children.push(...x);},replaceChildren(...x){this.children=x;},showModal(){this.open=true;},close(){this.open=false;}});
+ const elem=()=>({hidden:false,disabled:false,value:'',textContent:'',children:[],handlers:{},open:false,setAttribute(n,v){this[n]=v;},addEventListener(n,f){this.handlers[n]=f;},append(...x){this.children.push(...x);},replaceChildren(...x){this.children=x;},showModal(){this.open=true;},close(){this.open=false;}});
  const nodes={};for(const m of assets['my-smash-gacha.html'].matchAll(/id="([^"]+)"/g))nodes[m[1]]=elem();const $=id=>nodes[id];let timers=new Map(),seq=0,changed=0,calls=[],reduced=false;
  const window={SMD1MySmashArt:{image:key=>({key})},setTimeout:(f,ms)=>{timers.set(++seq,{f,ms});return seq;},clearTimeout:id=>timers.delete(id),matchMedia:()=>({matches:reduced})};
  const start=(admin,write)=>{vm.runInNewContext(assets['d1-my-smash-reveal.js'],{window,document:{body:{dataset:{smashAdmin:admin,smashWrite:write}},getElementById:$,createElement:elem}});return window.SMD1MySmashReveal.create({call:async(...x)=>{calls.push(x);return {image:null};},changed:()=>changed++});};
