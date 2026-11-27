@@ -16,7 +16,7 @@ import {changeMySmashMark} from './my-smash-marks.mjs';
 import {saveMySmashProfile,drawMySmash,exchangeMySmash,lookupMySmashOperation,cancelMySmashOperation} from './my-smash-store.mjs';
 import {settleMySmashRewards} from './my-smash-rewards.mjs';
 import {readMySmashAdmin,readMySmashAdminInventory,changeMySmashAdmin,lookupMySmashAdmin} from './my-smash-admin.mjs';
-import {readCollection,setPayment,setCategory,setAdjustment,setExpense,readCash,saveCash,lookupCollection} from './collection.mjs';
+import {readCollection,setPayment,setCategory,setAdjustment,setExpense,readCash,saveCash,lookupCollection,collectionErrorDetails} from './collection.mjs';
 /**
  * App-native same-origin LINE login and schedule BFF. Candidate, NOT deployed.
  * Separate APP_NATIVE_BFF_DB and origin; never mount in the 47 GAS_ONLY Worker
@@ -631,7 +631,7 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchIm
    known.has(e?.code)?e.code:'unavailable';
   // Only fixed diagnostic enums; never serialize exception text or input values.
   const errorPath=new URL(req.url).pathname;
-  const detail=['invalid_input','conflict'].includes(code)&&((errorPath.startsWith(P+'ledger')&&ledgerErrorDetails.includes(e?.detail))||(matchRoutes.has(errorPath)&&matchErrorDetails.includes(e?.detail))||(tournamentRoutes.has(errorPath)&&tournamentErrorDetails.includes(e?.detail)))?e.detail:null;
+  const detail=['invalid_input','conflict'].includes(code)&&((errorPath.startsWith(P+'ledger')&&ledgerErrorDetails.includes(e?.detail))||(collectionRoutes.has(errorPath)&&collectionErrorDetails.includes(e?.detail))||(matchRoutes.has(errorPath)&&matchErrorDetails.includes(e?.detail))||(tournamentRoutes.has(errorPath)&&tournamentErrorDetails.includes(e?.detail)))?e.detail:null;
   return json(status,{ok:false,error:code,...(detail?{detail}:{})});
  }
 }
