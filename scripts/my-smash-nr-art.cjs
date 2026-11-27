@@ -55,12 +55,13 @@ function loadNrArt(root){
  if(!['verified_assets','verified_provisional_assets'].includes(m.status)||m.binaryFilesCommitted!==true||m.remaining!==0||!Array.isArray(m.items)||m.items.length!==80)throw Error('N/R v2 full verified asset manifest required');
  // Provisional is a complete, byte-verified release, not a final artwork approval.
  // Only the explicitly selected originals or aligned working candidates qualify.
- let work=null;
+ let work=null,rSelections=null;
  if(provisional){
   const counts={approved:0,provisional_candidate:0,provisional_placeholder:0};
   for(const x of m.items){if(!Object.hasOwn(counts,x.status))throw Error('N/R v2 unknown artwork status');counts[x.status]++;}
   if(m.approvedCount!==counts.approved||m.provisionalCandidateCount!==counts.provisional_candidate||m.placeholderCount!==counts.provisional_placeholder||m.finalRemaining!==80-counts.approved||!counts.approved||!m.finalRemaining)throw Error('N/R v2 provisional counts mismatch');
   work=new Map(JSON.parse(fs.readFileSync(path.join(base,'art','nr-v2-work','manifest.json'),'utf8')).items.map(x=>[x.cardId,x]));
+  rSelections=new Map(JSON.parse(fs.readFileSync(path.join(base,'art','nr-v2-work','r-selection.json'),'utf8')).items.map(x=>[x.cardId,x]));
  }
  const files=fs.readdirSync(dir).sort(),expected=ids.map(x=>x+'.webp').sort();
  if(files.length!==expected.length||files.some((x,i)=>x!==expected[i]))throw Error('N/R v2 asset set mismatch');
@@ -75,6 +76,10 @@ function loadNrArt(root){
    if(approved&&v.status!=='approved'||v.status==='approved'&&!approved||v.status==='provisional_candidate'&&!aligned)throw Error('N/R v2 approval provenance mismatch: '+id);
    if(v.status!=='provisional_placeholder'&&(w.sha256!==v.sha256||w.filename!==v.source||!fs.readFileSync(path.join(base,'art','nr-v2-work',w.filename)).equals(b)))throw Error('N/R v2 working original mismatch: '+id);
    if(v.status==='provisional_placeholder'&&v.source!=='neutral shuttle placeholder (temporary)')throw Error('N/R v2 placeholder provenance mismatch: '+id);
+   if(id.startsWith('R-')&&v.status==='approved'){
+    const s=rSelections.get(id),blob=crypto.createHash('sha1').update('blob '+b.length+'\0').update(b).digest('hex');
+    if(!s||s.status!=='user_selected_webp_registered_working_branch'||s.deliveryFilename!==id+'.webp'||s.pattern!==ref.pattern||s.width!==320||s.height!==320||s.bytes!==b.length||s.sha256!==v.sha256||s.gitBlob!==blob||s.gitBlobExpected!==blob||w.gitBlob!==blob||w.sourceHead!==m.rSelectionHead)throw Error('N/R R selection provenance mismatch: '+id);
+   }
   }
   hashes.add(v.sha256);assets['smash-nr-v2-'+id+'.webp']=b.toString('base64');
  }
@@ -92,7 +97,7 @@ function loadNrArtworkUpdates(root,initial=loadNrArt(root)){
  const expected=['manifest.json'];
  for(const v of m.items){
   const id=typeof v.artKey==='string'?v.artKey.slice(4):'',prior=original.get(v.artKey),s=v.selection;
-  if(!prior||!['provisional_candidate','provisional_placeholder'].includes(prior.status)||!ids.includes(id)||seen.has(id)||v.status!=='approved'||v.width!==320||v.height!==320||!/^[0-9a-f]{40}$/.test(v.sourceHead||'')||!s||s.cardId!==id||!['approved_selected','approved_original','user_selected_webp_prepared_binary_not_registered'].includes(s.status)||s.sha256!==v.sha256)throw Error('N/R artwork update approval mismatch: '+id);
+  if(!prior||!['provisional_candidate','provisional_placeholder'].includes(prior.status)||!ids.includes(id)||seen.has(id)||v.status!=='approved'||v.width!==320||v.height!==320||!/^[0-9a-f]{40}$/.test(v.sourceHead||'')||!s||s.cardId!==id||!['approved_selected','approved_original','user_selected_webp_registered_working_branch'].includes(s.status)||s.sha256!==v.sha256)throw Error('N/R artwork update approval mismatch: '+id);
   const filename=id+'.webp',b=fs.readFileSync(path.join(dir,filename)),hash=crypto.createHash('sha256').update(b).digest('hex'),blob=crypto.createHash('sha1').update('blob '+b.length+'\0').update(b).digest('hex');
   if(!webp320(b)||v.bytes!==b.length||s.bytes!==b.length||v.sha256!==hash||(s.gitBlob||s.gitBlobExpected)!==blob)throw Error('N/R artwork update byte mismatch: '+id);
   const name='smash-nr-v2-'+id+'.webp';initialOverrides[name]=initial[name];assets[name]=b.toString('base64');seen.add(id);expected.push(filename);

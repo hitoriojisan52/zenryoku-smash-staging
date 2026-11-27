@@ -19,8 +19,8 @@ module.exports=async function(assets){
  assert.equal(Object.keys(nrAssets).length,80);
  const release=JSON.parse(fs.readFileSync(path.resolve(__dirname,'../d1-staging/app-native/my-smash-nr-catalog-v2-art-manifest.json'),'utf8'));
  assert.equal(release.status,'verified_provisional_assets');
- assert.deepEqual([release.approvedCount,release.provisionalCandidateCount,release.placeholderCount,release.finalRemaining],[29,5,46,51]);
- assert.deepEqual(release.items.filter(x=>x.status==='approved').map(x=>x.artKey),Array.from({length:29},(_,i)=>'NR2-N-'+String(i+1).padStart(2,'0')));
+ assert.deepEqual([release.approvedCount,release.provisionalCandidateCount,release.placeholderCount,release.finalRemaining],[41,5,34,39]);
+ assert.deepEqual(release.items.filter(x=>x.status==='approved').map(x=>x.artKey),[...Array.from({length:29},(_,i)=>'NR2-N-'+String(i+1).padStart(2,'0')),...Array.from({length:12},(_,i)=>'NR2-R-'+String(i+1).padStart(2,'0'))]);
  assert.deepEqual(release.items.filter(x=>x.status==='provisional_candidate').map(x=>x.artKey),['NR2-N-33','NR2-N-34','NR2-N-35','NR2-N-36','NR2-N-38']);
  assert.equal(new Set(release.items.map(x=>x.sha256)).size,80);
  for(const v of release.items)assert.ok(nr.webp320(Buffer.from(nrAssets['smash-nr-v2-'+v.artKey.slice(4)+'.webp'],'base64')));

@@ -2,12 +2,12 @@
   "status": "verified_provisional_assets",
   "binaryFilesCommitted": true,
   "remaining": 0,
-  "finalRemaining": 51,
-  "approvedCount": 29,
+  "finalRemaining": 39,
+  "approvedCount": 41,
   "provisionalCandidateCount": 5,
-  "placeholderCount": 46,
+  "placeholderCount": 34,
   "sourceHead": "afc5a72138a63bbc08defd71df5026761fafee5b",
-  "rSelectionHead": "4d8456975bbc0de1a0aed17f8e687d2c66d19e91",
+  "rSelectionHead": "9d7db2445d6850bd8168ecd3fec558eef9a5a686",
   "items": [
     {
       "artKey": "NR2-N-01",
@@ -598,10 +598,10 @@
       "column": 1,
       "width": 320,
       "height": 320,
-      "bytes": 208,
-      "sha256": "698ffa4a25942862b7a7cefffab3eff7fc91e98041d43271a509618fefd1f4af",
-      "status": "provisional_placeholder",
-      "source": "neutral shuttle placeholder (temporary)"
+      "bytes": 28788,
+      "sha256": "f0401847e804fa1bf92deb1b195f5f7732fb2462cd5bb5197f8cb61a77d773ff",
+      "status": "approved",
+      "source": "approved-selected/R-01.webp"
     },
     {
       "artKey": "NR2-R-02",
@@ -612,10 +612,10 @@
       "column": 2,
       "width": 320,
       "height": 320,
-      "bytes": 208,
-      "sha256": "98af3d0ec94bc09b2cd3d95b97bb5d8be95d7be99b3c816bccf4892884c5cde1",
-      "status": "provisional_placeholder",
-      "source": "neutral shuttle placeholder (temporary)"
+      "bytes": 37254,
+      "sha256": "586d26ce04d0e93747d25b5aaff0cc83020b73c96adef77f5059edb45d31458e",
+      "status": "approved",
+      "source": "approved-selected/R-02.webp"
     },
     {
       "artKey": "NR2-R-03",
@@ -626,10 +626,10 @@
       "column": 3,
       "width": 320,
       "height": 320,
-      "bytes": 208,
-      "sha256": "40fd38c2e859143bbe73e41fef7f1aac7e74738964b524e0ac37ca917c5d5f69",
-      "status": "provisional_placeholder",
-      "source": "neutral shuttle placeholder (temporary)"
+      "bytes": 37838,
+      "sha256": "4865bb9b464c1e8017eebf25253b342a6e6699ea69a56ac506526bee4ade171c",
+      "status": "approved",
+      "source": "approved-selected/R-03.webp"
     },
     {
       "artKey": "NR2-R-04",
@@ -640,10 +640,10 @@
       "column": 4,
       "width": 320,
       "height": 320,
-      "bytes": 210,
-      "sha256": "714e605e4a39386b0b84627790739a1eecbb9bc20682f8252cf654b620d55888",
-      "status": "provisional_placeholder",
-      "source": "neutral shuttle placeholder (temporary)"
+      "bytes": 36442,
+      "sha256": "b99caa413e771504eb51e40d9641f2ee18c9ff29b4cedc2cd98903072a2a58ba",
+      "status": "approved",
+      "source": "approved-selected/R-04.webp"
     },
     {
       "artKey": "NR2-R-05",
@@ -654,10 +654,10 @@
       "column": 5,
       "width": 320,
       "height": 320,
-      "bytes": 210,
-      "sha256": "42a32d005fc6012c33e250f1843f4ea8016bf153a65888054dc48f0bd9642f6f",
-      "status": "provisional_placeholder",
-      "source": "neutral shuttle placeholder (temporary)"
+      "bytes": 44102,
+      "sha256": "091a150fc297bdafd424afdb44e4a97b199e2dd82e2e15ab827b93b584da0a29",
+      "status": "approved",
+      "source": "approved-selected/R-05.webp"
     },
     {
       "artKey": "NR2-R-06",
@@ -668,10 +668,10 @@
       "column": 6,
       "width": 320,
       "height": 320,
-      "bytes": 210,
-      "sha256": "059f5576a88730ac4ac90917b98229d09a00efb46ebbc3060b4aa302bf2aba19",
-      "status": "provisional_placeholder",
-      "source": "neutral shuttle placeholder (temporary)"
+      "bytes": 37338,
+      "sha256": "2c70953d6d736832aff3d3d71e58a5f609667d4b5cea5516dbab0ffaab9e86a7",
+      "status": "approved",
+      "source": "approved-selected/R-06.webp"
     },
     {
       "artKey": "NR2-R-07",
@@ -682,10 +682,10 @@
       "column": 1,
       "width": 320,
       "height": 320,
-      "bytes": 210,
-      "sha256": "6a3530ad618a64eea30d5514f13c7371ae61d55c220212c7d7920854af66fbec",
-      "status": "provisional_placeholder",
-      "source": "neutral shuttle placeholder (temporary)"
+      "bytes": 45838,
+      "sha256": "4d3314efb01d4d0782fc4147674ced33aac8a8971e8077d22797e36d1b94bed4",
+      "status": "approved",
+      "source": "approved-selected/R-07.webp"
     },
     {
       "artKey": "NR2-R-08",
@@ -696,10 +696,10 @@
       "column": 2,
       "width": 320,
       "height": 320,
-      "bytes": 210,
-      "sha256": "43ab77aaea40a6ff091c460856b957408eeacf8c1489c6efb4660100dd4261a9",
-      "status": "provisional_placeholder",
-      "source": "neutral shuttle placeholder (temporary)"
+      "bytes": 33684,
+      "sha256": "e8b2f42af1e620017a840c52b7a502eaff0ac282f6ae6bb38a413b472769e49b",
+      "status": "approved",
+      "source": "approved-selected/R-08.webp"
     },
     {
       "artKey": "NR2-R-09",
@@ -710,10 +710,10 @@
       "column": 3,
       "width": 320,
       "height": 320,
-      "bytes": 210,
-      "sha256": "6a1919f37b371b6498bfc5f28a56277cc31e46481d970dde0e01851458318605",
-      "status": "provisional_placeholder",
-      "source": "neutral shuttle placeholder (temporary)"
+      "bytes": 39880,
+      "sha256": "72cf8e2c470515da8d15e32042411e2c9258ad2aff94b17302a4d22d0441f3d3",
+      "status": "approved",
+      "source": "approved-selected/R-09.webp"
     },
     {
       "artKey": "NR2-R-10",
@@ -724,10 +724,10 @@
       "column": 4,
       "width": 320,
       "height": 320,
-      "bytes": 210,
-      "sha256": "ed31f66f4972ee6958855d39f4a3a2967602352d5ab847c4c68a1e1f4333490f",
-      "status": "provisional_placeholder",
-      "source": "neutral shuttle placeholder (temporary)"
+      "bytes": 35860,
+      "sha256": "5604836aa19c03e79f70f4b7783e8c2d7e61f8b4a6fcf8f932cfef50923d263f",
+      "status": "approved",
+      "source": "approved-selected/R-10.webp"
     },
     {
       "artKey": "NR2-R-11",
@@ -738,10 +738,10 @@
       "column": 5,
       "width": 320,
       "height": 320,
-      "bytes": 210,
-      "sha256": "fa8afc40b970408b87d95f64e44e06307c302447280fb4392bde5e4a4123e047",
-      "status": "provisional_placeholder",
-      "source": "neutral shuttle placeholder (temporary)"
+      "bytes": 42960,
+      "sha256": "4f82afb3e7087b06025e8b8a0111274b90859305a64c420ea140b77ae2cdac4f",
+      "status": "approved",
+      "source": "approved-selected/R-11.webp"
     },
     {
       "artKey": "NR2-R-12",
@@ -752,10 +752,10 @@
       "column": 6,
       "width": 320,
       "height": 320,
-      "bytes": 210,
-      "sha256": "6a895aa9741326435d30ab8575b336fbe1fbe7a6dbdbdbac002829cfe2f87e16",
-      "status": "provisional_placeholder",
-      "source": "neutral shuttle placeholder (temporary)"
+      "bytes": 44340,
+      "sha256": "b7e695f4c61b2445e7cf39d594d69fd90ebc6b3c635d6a5e617a77aeb796d2f6",
+      "status": "approved",
+      "source": "approved-selected/R-12.webp"
     },
     {
       "artKey": "NR2-R-13",

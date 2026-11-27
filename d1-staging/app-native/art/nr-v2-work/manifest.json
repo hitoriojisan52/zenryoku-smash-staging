@@ -4,7 +4,7 @@
   "sourceZipSha256": "ecd8ab842aa35485c0012c12df48b0c8e4c217168fc74d3f3e4c5eabdc054376",
   "approvedOriginals": 20,
   "generatedCandidates": 9,
-  "remainingIndividual": 42,
+  "remainingIndividual": 30,
   "releaseReady": false,
   "items": [
     {
@@ -519,6 +519,162 @@
         "status": "reference_aligned_candidate_not_final",
         "notes": "青男子・頭上ラケット・黄色のスイング軌跡は対応。拡大画角の差あり。"
       }
+    },
+    {
+      "cardId": "R-01",
+      "artKey": "NR2-R-01",
+      "filename": "approved-selected/R-01.webp",
+      "gitBlob": "1eef6f9f5f772367f934c8fd805efc3778f23f77",
+      "sha256": "f0401847e804fa1bf92deb1b195f5f7732fb2462cd5bb5197f8cb61a77d773ff",
+      "bytes": 28788,
+      "width": 320,
+      "height": 320,
+      "status": "approved_selected",
+      "sourceHead": "9d7db2445d6850bd8168ecd3fec558eef9a5a686",
+      "selectionStatus": "user_selected_webp_registered_working_branch"
+    },
+    {
+      "cardId": "R-02",
+      "artKey": "NR2-R-02",
+      "filename": "approved-selected/R-02.webp",
+      "gitBlob": "28bbe6153f421853ec51b627bad83fd73a961d47",
+      "sha256": "586d26ce04d0e93747d25b5aaff0cc83020b73c96adef77f5059edb45d31458e",
+      "bytes": 37254,
+      "width": 320,
+      "height": 320,
+      "status": "approved_selected",
+      "sourceHead": "9d7db2445d6850bd8168ecd3fec558eef9a5a686",
+      "selectionStatus": "user_selected_webp_registered_working_branch"
+    },
+    {
+      "cardId": "R-03",
+      "artKey": "NR2-R-03",
+      "filename": "approved-selected/R-03.webp",
+      "gitBlob": "21631a4b160eb36ee73c09ea27a8f2244922bbf2",
+      "sha256": "4865bb9b464c1e8017eebf25253b342a6e6699ea69a56ac506526bee4ade171c",
+      "bytes": 37838,
+      "width": 320,
+      "height": 320,
+      "status": "approved_selected",
+      "sourceHead": "9d7db2445d6850bd8168ecd3fec558eef9a5a686",
+      "selectionStatus": "user_selected_webp_registered_working_branch"
+    },
+    {
+      "cardId": "R-04",
+      "artKey": "NR2-R-04",
+      "filename": "approved-selected/R-04.webp",
+      "gitBlob": "537ff0683b7d374295a73a00a6e3d62615581f1b",
+      "sha256": "b99caa413e771504eb51e40d9641f2ee18c9ff29b4cedc2cd98903072a2a58ba",
+      "bytes": 36442,
+      "width": 320,
+      "height": 320,
+      "status": "approved_selected",
+      "sourceHead": "9d7db2445d6850bd8168ecd3fec558eef9a5a686",
+      "selectionStatus": "user_selected_webp_registered_working_branch"
+    },
+    {
+      "cardId": "R-05",
+      "artKey": "NR2-R-05",
+      "filename": "approved-selected/R-05.webp",
+      "gitBlob": "34824e5b0c7ccc434fe5da46cc41372973cf5791",
+      "sha256": "091a150fc297bdafd424afdb44e4a97b199e2dd82e2e15ab827b93b584da0a29",
+      "bytes": 44102,
+      "width": 320,
+      "height": 320,
+      "status": "approved_selected",
+      "sourceHead": "9d7db2445d6850bd8168ecd3fec558eef9a5a686",
+      "selectionStatus": "user_selected_webp_registered_working_branch"
+    },
+    {
+      "cardId": "R-06",
+      "artKey": "NR2-R-06",
+      "filename": "approved-selected/R-06.webp",
+      "gitBlob": "8adbbe7e84d0a8f2e6ea0f0201eba46f2c19d9f2",
+      "sha256": "2c70953d6d736832aff3d3d71e58a5f609667d4b5cea5516dbab0ffaab9e86a7",
+      "bytes": 37338,
+      "width": 320,
+      "height": 320,
+      "status": "approved_selected",
+      "sourceHead": "9d7db2445d6850bd8168ecd3fec558eef9a5a686",
+      "selectionStatus": "user_selected_webp_registered_working_branch"
+    },
+    {
+      "cardId": "R-07",
+      "artKey": "NR2-R-07",
+      "filename": "approved-selected/R-07.webp",
+      "gitBlob": "a69fd76af34682612f2490de3e67749b28150059",
+      "sha256": "4d3314efb01d4d0782fc4147674ced33aac8a8971e8077d22797e36d1b94bed4",
+      "bytes": 45838,
+      "width": 320,
+      "height": 320,
+      "status": "approved_selected",
+      "sourceHead": "9d7db2445d6850bd8168ecd3fec558eef9a5a686",
+      "selectionStatus": "user_selected_webp_registered_working_branch"
+    },
+    {
+      "cardId": "R-08",
+      "artKey": "NR2-R-08",
+      "filename": "approved-selected/R-08.webp",
+      "gitBlob": "0a92096ac8cc75ff19e7d0c6e09f82b680e263c2",
+      "sha256": "e8b2f42af1e620017a840c52b7a502eaff0ac282f6ae6bb38a413b472769e49b",
+      "bytes": 33684,
+      "width": 320,
+      "height": 320,
+      "status": "approved_selected",
+      "sourceHead": "9d7db2445d6850bd8168ecd3fec558eef9a5a686",
+      "selectionStatus": "user_selected_webp_registered_working_branch"
+    },
+    {
+      "cardId": "R-09",
+      "artKey": "NR2-R-09",
+      "filename": "approved-selected/R-09.webp",
+      "gitBlob": "f14b8de52a07fa27f7d5441d90a240d95f38e890",
+      "sha256": "72cf8e2c470515da8d15e32042411e2c9258ad2aff94b17302a4d22d0441f3d3",
+      "bytes": 39880,
+      "width": 320,
+      "height": 320,
+      "status": "approved_selected",
+      "sourceHead": "9d7db2445d6850bd8168ecd3fec558eef9a5a686",
+      "selectionStatus": "user_selected_webp_registered_working_branch"
+    },
+    {
+      "cardId": "R-10",
+      "artKey": "NR2-R-10",
+      "filename": "approved-selected/R-10.webp",
+      "gitBlob": "b9ec6d145bc6b9966d824fa0be43a5ff9c3cc184",
+      "sha256": "5604836aa19c03e79f70f4b7783e8c2d7e61f8b4a6fcf8f932cfef50923d263f",
+      "bytes": 35860,
+      "width": 320,
+      "height": 320,
+      "status": "approved_selected",
+      "sourceHead": "9d7db2445d6850bd8168ecd3fec558eef9a5a686",
+      "selectionStatus": "user_selected_webp_registered_working_branch"
+    },
+    {
+      "cardId": "R-11",
+      "artKey": "NR2-R-11",
+      "filename": "approved-selected/R-11.webp",
+      "gitBlob": "d921187dbc05325f76acacd4b3b288693745e1a0",
+      "sha256": "4f82afb3e7087b06025e8b8a0111274b90859305a64c420ea140b77ae2cdac4f",
+      "bytes": 42960,
+      "width": 320,
+      "height": 320,
+      "status": "approved_selected",
+      "sourceHead": "9d7db2445d6850bd8168ecd3fec558eef9a5a686",
+      "selectionStatus": "user_selected_webp_registered_working_branch"
+    },
+    {
+      "cardId": "R-12",
+      "artKey": "NR2-R-12",
+      "filename": "approved-selected/R-12.webp",
+      "gitBlob": "5af48aef884cc8c32ec24aa349e97342404ac366",
+      "sha256": "b7e695f4c61b2445e7cf39d594d69fd90ebc6b3c635d6a5e617a77aeb796d2f6",
+      "bytes": 44340,
+      "width": 320,
+      "height": 320,
+      "status": "approved_selected",
+      "sourceHead": "9d7db2445d6850bd8168ecd3fec558eef9a5a686",
+      "selectionStatus": "user_selected_webp_registered_working_branch"
     }
   ],
   "compositionReview": {
@@ -528,5 +684,6 @@
     "releaseApproval": false,
     "notes": "原本と候補の人物、服色、技、構図を目視照合。対応候補も最終素材ではない。構図を変えた候補を配備しない。 N-21は新たなユーザー採用素材に置換。配備は未承認。 N-22・23もユーザー採用済みの個別素材に置換。旧候補は保持。 N-24もユーザー採用済み個別素材に置換。以後は各カード3案。旧候補保持。 N-25もユーザー採用済み個別素材に置換。旧候補保持。 N-26もユーザー採用済み個別素材に置換。旧候補保持。 N-27もユーザー採用済み個別素材に置換。旧候補保持。 N-28もユーザー採用済み個別素材に置換。旧候補保持。 N-29もユーザー採用済み個別素材に置換。旧候補保持。"
   },
-  "approvedSelected": 9
+  "approvedSelected": 21,
+  "rSelectionHead": "9d7db2445d6850bd8168ecd3fec558eef9a5a686"
 }
