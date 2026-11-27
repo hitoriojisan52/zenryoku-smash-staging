@@ -86,8 +86,30 @@ module.exports=async function(){
  assert.throws(()=>sql.prepare("UPDATE app_smash_sample_catalog SET sha256=?,version=version+1 WHERE sample_id=?").run('a'.repeat(64),original.sampleId),/IMMUTABLE/);
  assert.doesNotMatch(sql.prepare("SELECT before_json||after_json AS v FROM app_smash_admin_operations WHERE operation_id=?").get(newSample.operationId).v,/jpegBase64|\/9j\//);
  sql.exec("SAVEPOINT corrupt; UPDATE app_smash_sample_catalog SET display_name='不正',version=version+1 WHERE sample_id='S01'");assert.ok(sql.prepare(smashSampleWitnessSql()).get().bad>0);sql.exec('ROLLBACK TO corrupt; RELEASE corrupt');
+ // All-UR maintenance is distinct from owner registration: no new eligibility.
+ const list=()=>readManagedCard(sampleCtx({mode:'urAll'}));
+ await assert.rejects(readManagedCard(sampleCtx({mode:'urAll'},'M-C')),/forbidden/);
+ const beforePool=sql.prepare(mySmashPoolQuery).all(),beforeQty=sql.prepare('SELECT * FROM app_smash_inventory ORDER BY member_id,card_id').all(),beforeTickets=sql.prepare('SELECT * FROM app_smash_ticket_journal ORDER BY rowid').all();
+ const oldUr=(await list()).cards.find(x=>x.cardId===saved.cardId);assert.equal(oldUr.ownerName,'');assert.equal(oldUr.configured,true);
+ assert.equal((await readManagedCard(sampleCtx({mode:'urAll',cardId:saved.cardId}))).name,'架空カード');
+ const editUr=request('urAll',12,1,{cardId:saved.cardId,name:'開発者修正UR',imageAction:'upload',jpegBase64:require('./check-my-smash-image.cjs').sample});
+ await assert.rejects(saveManagedCard(sampleCtx(editUr,'M-C')),/forbidden/);
+ await assert.rejects(saveManagedCard(sampleCtx({...editUr,cardId:'N-01'})),/conflict/);
+ rollback=true;await assert.rejects(saveManagedCard(sampleCtx(editUr)),/result_unknown/);rollback=false;assert.equal((await list()).cards.find(x=>x.cardId===saved.cardId).name,'架空カード');
+ loss=true;const revised=await saveManagedCard(sampleCtx(editUr));assert.deepEqual(await saveManagedCard(sampleCtx(editUr)),revised);assert.equal(revised.action,'managedUrAll');assert.equal((await lookupManagedCardOperation(sampleCtx({mode:'urAll',operationId:editUr.operationId}))).result.cardVersion,2);
+ assert.equal((await readManagedCardImage(sampleCtx({mode:'urAll',cardId:saved.cardId}))).image.width,3);
+ await assert.rejects(readManagedCardImage(sampleCtx({mode:'urAll',cardId:saved.cardId},'M-C')),/forbidden/);
+ assert.equal((await sampleWallet()).cards.find(x=>x.cardId===saved.cardId).name,'開発者修正UR');
+ assert.deepEqual(sql.prepare(mySmashPoolQuery).all(),beforePool);assert.deepEqual(sql.prepare('SELECT * FROM app_smash_inventory ORDER BY member_id,card_id').all(),beforeQty);assert.deepEqual(sql.prepare('SELECT * FROM app_smash_ticket_journal ORDER BY rowid').all(),beforeTickets);
+ // Legacy stopped UR: do not copy old personal name/image, do not turn ON.
+ sql.exec("INSERT INTO app_smash_cards VALUES('UR-LEGACY','UR','M-C',0)");
+ const legacy=(await readManagedCard(sampleCtx({mode:'urAll',cardId:'UR-LEGACY'})));assert.equal(legacy.legacy,true);assert.equal(legacy.enabled,false);assert.equal(legacy.name,'記念カード');assert.equal(legacy.hasImage,false);
+ const legacyBody=request('urAll',13,0,{cardId:'UR-LEGACY',name:'旧UR編集',artKey:'S01'});
+ await assert.rejects(saveManagedCard(sampleCtx({...legacyBody,imageAction:'keep'})),/invalid_input/);
+ await saveManagedCard(sampleCtx(legacyBody));assert.equal(sql.prepare("SELECT enabled FROM app_smash_cards WHERE card_id='UR-LEGACY'").get().enabled,0);assert.deepEqual(sql.prepare(mySmashPoolQuery).all(),beforePool);
+ assert.equal(sql.prepare(smashManagedWitnessSql()).get().bad,0);assert.equal(sql.prepare(smashSampleWitnessSql()).get().bad,0);
  sql.exec("UPDATE app_developer_accounts SET elevated=0 WHERE member_id='M-A'; INSERT INTO app_smash_profiles VALUES('M-C','accepted',1,0,'架空SR','S01',1); INSERT INTO app_smash_cards VALUES('SR-TEST','SR','M-C',1)");
- assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM app_developer_accounts WHERE elevated=1').get().n,0);assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM ('+mySmashPoolQuery+') WHERE rarity=\'UR\'').get().n,1);assert.equal(sql.prepare('SELECT '+mySmashPoolReady+' AS ready').get().ready,1);
+ await assert.rejects(list(),/forbidden/);await assert.rejects(lookupManagedCardOperation(sampleCtx({mode:'urAll',operationId:editUr.operationId})),/forbidden/);assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM app_developer_accounts WHERE elevated=1').get().n,0);assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM ('+mySmashPoolQuery+') WHERE rarity=\'UR\'').get().n,1);assert.equal(sql.prepare('SELECT '+mySmashPoolReady+' AS ready').get().ready,1);
  assert.equal(sql.prepare(smashManagedWitnessSql()).get().bad,0);
  console.log('Managed card candidate: admin UR, developer fixed, sample/upload/keep, immutable replay, stale version, rollback and retained inventory PASS (SQLite only)');
  }finally{sql.close();}
