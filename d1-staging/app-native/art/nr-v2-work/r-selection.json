@@ -87,6 +87,23 @@
       "gitBlobExpected": "34824e5b0c7ccc434fe5da46cc41372973cf5791",
       "status": "user_selected_webp_prepared_binary_not_registered",
       "notes": "User selected regeneration C, fourth output including rejected composite."
+    },
+    {
+      "cardId": "R-06",
+      "name": "豪腕バックハンド",
+      "pattern": 1,
+      "selected": "A",
+      "generationId": "68fc5392-2cb9-42e9-814a-af5b573b60bf",
+      "originalFilename": "a_dramatic_dynamic_fantasy_sports_scene_a_highly.png",
+      "originalSha256": "bf9ccbcd054cbf1039d94eea0381c7bfa4792190600de137be6eed1543000b56",
+      "deliveryFilename": "R-06.webp",
+      "width": 320,
+      "height": 320,
+      "bytes": 37338,
+      "sha256": "2c70953d6d736832aff3d3d71e58a5f609667d4b5cea5516dbab0ffaab9e86a7",
+      "gitBlobExpected": "8adbbe7e84d0a8f2e6ea0f0201eba46f2c19d9f2",
+      "status": "user_selected_webp_prepared_binary_not_registered",
+      "notes": "User selected A, blue dragon backhand; B and C depicted previous card."
     }
   ],
   "selectionPolicy": "Prompt deviations are disclosed, not automatic rejection; user explicitly determines adoption. Adopted images are not regenerated without approval. Realistic badminton technique and equipment remain quality review criteria; fantasy backgrounds and effects encouraged.",
