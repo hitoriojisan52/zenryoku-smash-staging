@@ -7,10 +7,21 @@
  <header class="attendance-header"><h1>🎁 全力☆スマッシュ ガチャ</h1><button id="smashClose" type="button" class="btn-outline">✕ 閉じる</button></header>
  <section id="smashGacha" class="smash-card" hidden>
   <p id="smashGachaStatus" class="stage-system-message stage-system-message--neutral" role="status" aria-live="polite" hidden></p>
-  <p id="smashBalance" class="smash-balance"></p><p id="smashBonus"></p><p id="smashAvailability"></p>
-  <button id="smashDraw" type="button" class="btn-blue" disabled>ガチャを引く（1枚）</button>
-  <button id="smashGachaRefresh" type="button" class="btn-outline">🔄 更新</button>
-  <button id="smashResolve" type="button" class="btn-outline" hidden>保存結果を確認</button>
+  <section class="smash-gacha-stage" aria-label="ガチャ">
+   <div class="smash-arena-brand" aria-hidden="true">ZENRYOKU SMASH</div>
+   <h2 class="smash-arena-title">SMASH GACHA</h2>
+   <button id="smashDraw" type="button" class="btn-blue smash-arena-trigger" disabled>
+    <span class="smash-arena-pack" aria-hidden="true"><svg viewBox="0 0 96 112" focusable="false"><path d="M30 79 6 12 24 5 46 65 49 3 65 5 57 65 82 12 93 22 67 79Z" fill="#eff9ff" stroke="#b9e9ff" stroke-width="2" stroke-linejoin="round"/><path d="M16 38 80 38M23 57 73 57" fill="none" stroke="#7db2d6" stroke-width="2"/><path d="M30 79H67L63 94Q48 111 34 94Z" fill="#fff" stroke="#b8c9da" stroke-width="2"/></svg></span>
+    <strong>ガチャを引く</strong><span class="smash-arena-cost">チケット1枚</span>
+   </button>
+   <p id="smashAvailability" class="smash-arena-availability"></p>
+  </section>
+  <section class="smash-ticket-panel" aria-label="チケット">
+   <div class="smash-ticket-heading"><h2>チケット</h2><button id="smashGachaRefresh" type="button" class="btn-outline">🔄 更新</button></div>
+   <p id="smashBalance" class="smash-balance"></p><p id="smashBonus"></p>
+   <button id="smashResolve" type="button" class="btn-outline" hidden>保存結果を確認</button>
+  <details><summary>チケット履歴</summary><div id="smashTickets"></div><button id="smashTicketsMore" class="btn-outline" type="button" hidden>さらに読み込む</button></details>
+  </section>
   <dialog id="smashReveal" class="smash-reveal" aria-label="ガチャ結果" hidden>
    <div class="smash-reveal-stage">
     <canvas id="smashRevealCourt" class="smash-reveal-3d" aria-hidden="true" hidden></canvas>
@@ -44,7 +55,7 @@
   <details><summary id="smashCatalogTitle">N/Rカード図鑑</summary><div id="smashCatalog" class="smash-card-grid"></div></details>
   <details id="smashOwnedDetails"><summary>獲得したメンバーカード等</summary><div id="smashOwned" class="smash-card-grid"></div></details>
   <details><summary>重複交換（5枚 → チケット1枚）</summary><div id="smashExchangeCards"></div><button id="smashExchange" class="btn-blue" type="button" disabled>交換</button></details>
-  <details><summary>チケット履歴</summary><div id="smashTickets"></div><button id="smashTicketsMore" class="btn-outline" type="button" hidden>さらに読み込む</button></details>
+
   <details><summary>演出素材クレジット</summary><small>Mannequiny — GDQuest, Luciano Munoz and contributors（<a href="https://github.com/gdquest-demos/godot-3d-mannequin" target="_blank" rel="noopener noreferrer">原作品</a>、<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>）。モデルを量子化・再リグし、独自のモーションとユニフォームを適用。</small></details>
  </section>
  <section id="smashAdmin" class="smash-card" hidden>
