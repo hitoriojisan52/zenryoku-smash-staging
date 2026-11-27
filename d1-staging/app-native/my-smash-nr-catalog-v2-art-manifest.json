@@ -1,9 +1,8 @@
 {
   "status": "candidate_metadata_only",
-  "generationId": "cfd31a0f-b844-4026-9ab5-08a3eaca46cc",
-  "sourceConversationArtifact": "my_smash_nr2_art_first10.zip",
+  "sourceConversationArtifact": "my_smash_nr_art_25_candidates.zip",
   "binaryFilesCommitted": false,
-  "remaining": 70,
+  "remaining": 55,
   "items": [
     {
       "artKey": "NR2-N-01",
@@ -74,6 +73,121 @@
       "bytes": 14326,
       "width": 320,
       "height": 320
+    },
+    {
+      "artKey": "NR2-N-11",
+      "sha256": "614bd756a582538cc6d93ed7e00d3d88964a89f288dba0086bbd24cfecdfe40b",
+      "bytes": 16670,
+      "width": 320,
+      "height": 320
+    },
+    {
+      "artKey": "NR2-N-12",
+      "sha256": "f512e2bb332c0cf5d433c3b41e26c63ea9484d15656251c1a1f2bfa193aea17f",
+      "bytes": 15048,
+      "width": 320,
+      "height": 320
+    },
+    {
+      "artKey": "NR2-N-13",
+      "sha256": "66d0de86e2020783bdcceadcbae96dea521bc55b380e134e751ebbac912ce3f9",
+      "bytes": 18054,
+      "width": 320,
+      "height": 320
+    },
+    {
+      "artKey": "NR2-N-14",
+      "sha256": "f668c0062cb64e55bf540556afa3bcd96e79d9a5ba9246902eb5dff692d69ac6",
+      "bytes": 10168,
+      "width": 320,
+      "height": 320
+    },
+    {
+      "artKey": "NR2-N-15",
+      "sha256": "4cf64137fdee34b2d839136fa4452004c72a2e6e7929766989ea47c67589db08",
+      "bytes": 12004,
+      "width": 320,
+      "height": 320
+    },
+    {
+      "artKey": "NR2-N-16",
+      "sha256": "1fcb401aeabc8b99adb058b6454ec95c3e4c66d272e9571790e4b1a71ba13a5c",
+      "bytes": 20578,
+      "width": 320,
+      "height": 320
+    },
+    {
+      "artKey": "NR2-N-17",
+      "sha256": "920966334c1f2390541c77933f1751c858bfc24f2d720efb3f17742d5d194d33",
+      "bytes": 14956,
+      "width": 320,
+      "height": 320
+    },
+    {
+      "artKey": "NR2-N-18",
+      "sha256": "964902f9a51b2642c6e940fd6dc2b0d58fedf8853d6b015a5a16be141a14e652",
+      "bytes": 9966,
+      "width": 320,
+      "height": 320
+    },
+    {
+      "artKey": "NR2-N-19",
+      "sha256": "bd80598ecaab0b4738da9b1f61fa976a53fc641a56aac0bd3013056c271b8284",
+      "bytes": 13388,
+      "width": 320,
+      "height": 320
+    },
+    {
+      "artKey": "NR2-N-20",
+      "sha256": "e6f4337b193a26107641295a38172c3e75e402140463d1c7db119698f4b26a28",
+      "bytes": 16616,
+      "width": 320,
+      "height": 320
+    },
+    {
+      "artKey": "NR2-N-21",
+      "sha256": "84ace073b35251fb3cf9b90624ae9b58a8f4615ce7d6cc23ff941c3367f54543",
+      "bytes": 18640,
+      "width": 320,
+      "height": 320,
+      "source": "prototype crop"
+    },
+    {
+      "artKey": "NR2-R-01",
+      "sha256": "b8fff9b5db8af2bf1bdbcca08b3580f93be87c0c792070127134234518e9b5d5",
+      "bytes": 28418,
+      "width": 320,
+      "height": 320,
+      "source": "prototype crop"
+    },
+    {
+      "artKey": "NR2-R-11",
+      "sha256": "1c1ddce5f5c2831b014d12d76219253379e7fe6e7f9a92598040ff33e61a7f7f",
+      "bytes": 20460,
+      "width": 320,
+      "height": 320,
+      "source": "prototype crop"
+    },
+    {
+      "artKey": "NR2-R-16",
+      "sha256": "d5fa224a9f50e97f02601c2eb7113ead7995407bb1488a036d3177c61d884ebf",
+      "bytes": 22194,
+      "width": 320,
+      "height": 320,
+      "source": "prototype crop"
+    },
+    {
+      "artKey": "NR2-R-23",
+      "sha256": "3e4fc6217bd1ac065a7b2d65ba1d48e14ddc16047a267fa33b234cfa8f40a5c1",
+      "bytes": 21716,
+      "width": 320,
+      "height": 320,
+      "source": "prototype crop"
     }
+  ],
+  "generationIds": [
+    "cfd31a0f-b844-4026-9ab5-08a3eaca46cc",
+    "9db5bd71-501f-4613-b09c-3bf3eb3a9a04",
+    "8d38d3eb-aef1-488d-85e7-a18b797e7972"
   ]
 }
