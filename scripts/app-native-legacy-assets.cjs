@@ -1,6 +1,80 @@
 'use strict';
 const fs=require('node:fs'),path=require('node:path');
 const files=['style.css','live-access.css','live-access-v2.css','stage-ui.css','date-format.js','model.js','access-v2-mode.js','live-access.js','stage-ui.js','dialog-close.js','live-access-v2.js','cash-reconcile.js','visitor-approval.js','stage-role-preview.js','live.js','registration.css','registration.js','match.css','access.css','match-confirm.js','match.js','qrcode.min.js','access-ui.js'];
+const collectionUiEdits=[
+ [
+  " for(const id of ['adjustment','expense']){",
+  " for(const id of ['adjustment','expense','adjustmentDirection']){"
+ ],
+ [
+  " for(const id of ['reimbursementBtn','receiptBtn','manageBtn','confirm','adjustment','expense','cashCounter','date']){",
+  " for(const id of ['reimbursementBtn','receiptBtn','manageBtn','confirm','adjustment','expense','adjustmentDirection','cashCounter','date']){"
+ ],
+ [
+  "  $('adjustment').value=0;$('expense').value=0;",
+  "  renderAdjustment_(0);$('expense').value=0;"
+ ],
+ [
+  "  $('confirm').disabled=true;$('adjustment').disabled=true;$('expense').disabled=true;",
+  "  $('confirm').disabled=true;$('adjustment').disabled=true;$('expense').disabled=true;$('adjustmentDirection').disabled=true;"
+ ],
+ [
+  " if(document.activeElement!==$('adjustment'))$('adjustment').value=ledger?.adjustment??0;",
+  " if(document.activeElement!==$('adjustment')&&document.activeElement!==$('adjustmentDirection'))renderAdjustment_(ledger?.adjustment??0,true);"
+ ],
+ [
+  " $('adjustment').disabled=homeLocked;$('expense').disabled=homeLocked;",
+  " $('adjustment').disabled=homeLocked;$('expense').disabled=homeLocked;$('adjustmentDirection').disabled=homeLocked;"
+ ],
+ [
+  "   cb.addEventListener('change',()=>setPayment(p,cb,card).catch(showPaymentError_));",
+  "   cb.addEventListener('change',()=>{clearAmountNotice_();setPayment(p,cb,card).catch(showPaymentError_);});\n   card.addEventListener('click',event=>{if(cb.disabled||event.defaultPrevented||event.target.closest('input,button,select,a,.long-press-type'))return;cb.click();});"
+ ],
+ [
+  "     checkbox.disabled=locked||savingAmount||S.paymentNeedsRefresh||S.pending.has(id);",
+  "     checkbox.disabled=locked||savingAmount||S.paymentNeedsRefresh||S.pending.has(id);checkbox.closest('.participant-card')?.classList.toggle('collection-tappable',!checkbox.disabled);"
+ ],
+ [
+  "adj=Number($('adjustment').value)||0",
+  "adj=adjustmentValue_()||0"
+ ],
+ [
+  "function setAmountStatus_(status,message,state){",
+  "function adjustmentValue_(){const el=$('adjustment'),n=Number(el.value);return $('adjustmentDirection').value==='expense'?-n:n;}\nfunction renderAdjustment_(value,keepZero=false){const d=$('adjustmentDirection');if(value!==0||!keepZero||d.dataset.practiceId!==S.practiceId)d.value=value<0?'expense':'income';d.dataset.practiceId=S.practiceId;$('adjustment').value=Math.abs(value);}\nfunction clearAmountNotice_(){const n=$('d1AmountNotice');n.textContent='';n.hidden=true;}\nfunction amountNotice_(message,state='warning'){const n=$('d1AmountNotice');n.className='stage-system-message stage-system-message--'+state;n.textContent=message;n.hidden=false;}\nfunction restoreAmount_(kind,value){if(kind==='adjustment')renderAdjustment_(value);else $('expense').value=value;}\nfunction setAmountStatus_(status,message,state){"
+ ],
+ [
+  " const status=$(kind==='adjustment'?'adjustmentStatus':'expenseStatus');",
+  " clearAmountNotice_();"
+ ],
+ [
+  " if(S.pending.size||S.paymentNeedsRefresh||ledger.status==='confirmed'){\n  el.value=old;toast('ほかの集金処理が完了してから操作してください');return;\n }",
+  " if(S.pending.size||S.paymentNeedsRefresh||ledger.status==='confirmed'||v.collectionAccess?.canCollect===false){\n  restoreAmount_(kind,old);amountNotice_('ほかの集金処理の状態を確認してください。');return;\n }"
+ ],
+ [
+  " const value=Number(el.value);\n if(!Number.isSafeInteger(value)||kind==='expense'&&value<0){\n  el.value=old;\n  setAmountStatus_(status,'金額を確認してください','warning');",
+  " const value=kind==='adjustment'?adjustmentValue_():Number(el.value);\n if(el.value.trim()===''||!Number.isSafeInteger(value)||Number(el.value)<0||el.validity?.badInput||kind==='adjustment'&&(!Number.isSafeInteger(ledger.income-old+value)||ledger.income-old+value<0)){\n  restoreAmount_(kind,old);amountNotice_('金額を確認してください');"
+ ],
+ [
+  " S.pending.add('amount');setAmountStatus_(status,(kind==='adjustment'?'当日補正':'当日支出')+'を保存中…','processing');",
+  " S.pending.add('amount');"
+ ],
+ [
+  "  el.value=ledger[kind];setAmountStatus_(status,'保存しました','success');\n  updateFooter();toast((kind==='adjustment'?'当日補正':'当日支出')+'を更新しました');",
+  "  restoreAmount_(kind,ledger[kind]);updateFooter();"
+ ],
+ [
+  "  el.value=old;updateFooter();\n  setAmountStatus_(status,'結果を確認できません。更新してください','error');",
+  "  restoreAmount_(kind,old);updateFooter();\n  amountNotice_('保存結果を確認できません。更新してください。','error');"
+ ],
+ [
+  " if(error)await window.SMStageUX.showError(error);",
+  " // Amount errors remain in the shared top message region; manual refresh is required."
+ ],
+ [
+  " $('adjustment').addEventListener('change',()=>saveAmount('adjustment'));$('expense').addEventListener('change',()=>saveAmount('expense'));",
+  " $('adjustment').addEventListener('change',()=>saveAmount('adjustment'));$('adjustmentDirection').addEventListener('change',()=>saveAmount('adjustment'));$('expense').addEventListener('change',()=>saveAmount('expense'));$('refresh').addEventListener('click',clearAmountNotice_);$('date').addEventListener('change',clearAmountNotice_);"
+ ]
+];
 const receiptUiEdits=[
  [" if($('confirm'))$('confirm').disabled=pending||locked||"," const homeReceiptEnabled=S.actor?.receiptAvailable===true&&['admin','duty'].includes(S.actor.role)&&!pending&&!S.homeReadFailed&&!!ledger&&ledger.status==='open';\n $('receiptBtn').disabled=!homeReceiptEnabled;\n $('homeReceipt').disabled=!homeReceiptEnabled;\n $('homeReceiptView').disabled=S.actor?.receiptAvailable!==true||!['admin','duty'].includes(S.actor?.role)||pending||S.homeReadFailed||!ledger?.receiptFileId;\n if($('confirm'))$('confirm').disabled=pending||locked||"],
  [" $('receiptBtn').addEventListener('click',()=>{if(!S.overview?.ledger||S.overview.ledger.status==='confirmed')return toast('領収書を登録できる未確定の収支行がありません');$('homeReceipt').click();});\n $('homeReceipt').addEventListener('change',()=>guard(async()=>{const file=$('homeReceipt').files?.[0];if(!file)return;gateEdit();\n  try{const row=S.overview?.ledger;await uploadReceipt_(file,row);toast('領収書を登録しました');await reload(true);}\n  finally{$('homeReceipt').value='';}\n },'領収書をアップロードしています…'));\n $('homeReceiptView').addEventListener('click',()=>viewReceipt_(S.overview.ledger.rowId));\n"," let homeReceiptTarget=null;\n $('receiptBtn').addEventListener('click',()=>{\n  const row=S.overview?.ledger,input=$('homeReceipt');\n  if(input.disabled||$('receiptBtn').disabled||window.SMStageUX.isBusy()||!row||row.status!=='open')return;\n  homeReceiptTarget={rowId:row.rowId,version:row.version};input.value='';input.click();\n });\n $('homeReceipt').addEventListener('change',async()=>{\n  const input=$('homeReceipt'),file=input.files?.[0],target=homeReceiptTarget;homeReceiptTarget=null;\n  try{\n   if(!file)return;\n   const row=S.overview?.ledger;\n   if(!target||input.disabled||$('receiptBtn').disabled||window.SMStageUX.isBusy()||!row||row.status!=='open'||row.rowId!==target.rowId||row.version!==target.version){\n    toast('対象の収支行が変わりました。更新してから領収書を選択してください。');return;\n   }\n   await guard(async()=>{\n    gateEdit();\n    await uploadReceipt_(file,target);toast('領収書を登録しました');await reload(true);\n   },'領収書をアップロードしています…');\n  }finally{input.value='';}\n });\n $('homeReceiptView').addEventListener('click',()=>{\n  const row=S.overview?.ledger;\n  if(!$('homeReceiptView').disabled&&row?.receiptFileId)return viewReceipt_(row.rowId);\n });\n"],
@@ -766,6 +840,11 @@ function legacyAssets(root){
  assets['live.html']=assets['live.html'].replaceAll('メンバー権限管理','権限・通知設定');
  replaceAsset('live-access-v2.js',"$('memberAccessTitle').textContent='🔐 メンバー権限管理';","$('memberAccessTitle').textContent='🔐 権限・通知設定';if($('memberAccessTitle').dataset.skyIcon){const title=$('memberAccessTitle'),symbol=document.createElement('span');symbol.className='sky-legacy-symbol';symbol.textContent='🔐 ';title.replaceChildren(symbol,document.createTextNode('権限・通知設定'));}");
  replaceAsset('live-access-v2.js','   async openFromCheckLink(){','   async openFromNoticeLink(){if(document.body.dataset.noticeAccess!=="true"||actorRole!=="admin")return false;await open();if(dialog.open)$("memberAccessPending").scrollIntoView?.({block:"start"});return true;},\n   async openFromCheckLink(){');
+ // Latest D1-only collection feedback; the legacy source and GAS contract remain unchanged.
+ replaceAsset("live.html","<p id=\"stageInlineError\" class=\"stage-system-message stage-system-message--error\" role=\"alert\" hidden></p>","<p id=\"stageInlineError\" class=\"stage-system-message stage-system-message--error\" role=\"alert\" hidden></p><p id=\"d1AmountNotice\" class=\"stage-system-message stage-system-message--warning\" role=\"alert\" hidden></p>");
+ replaceAsset("live.html","<small id=\"adjustmentStatus\" class=\"stage-field-save-status\" role=\"status\" aria-live=\"polite\"></small><span><input id=\"adjustment\" type=\"number\" value=\"0\" step=\"1\" inputmode=\"numeric\"> 円</span>","<select id=\"adjustmentDirection\" aria-label=\"当日補正の収支区分\" disabled><option value=\"income\">収入</option><option value=\"expense\">支出</option></select><span><input id=\"adjustment\" type=\"number\" value=\"0\" min=\"0\" step=\"1\" inputmode=\"numeric\"> 円</span>");
+ replaceAsset("live.html","<small id=\"expenseStatus\" class=\"stage-field-save-status\" role=\"status\" aria-live=\"polite\"></small>","");
+ for(const [from,to] of collectionUiEdits)replaceAsset('live.js',from,to);
  const liveRevision=require('node:crypto').createHash('sha256').update(assets['live.js']).digest('hex');
  const liveSrc=/src="live\.js(?:\?v=[^"]+)?"/g;
  if([...assets['live.html'].matchAll(liveSrc)].length!==1)throw Error('native live script version contract');
@@ -798,4 +877,4 @@ function legacyAssets(root){
  for(const m of html.matchAll(/(?:src|href)="([^"]+)"/g)){const v=m[1].split('?')[0];if(v.startsWith('/d1-app/'))continue;if(!Object.hasOwn(assets,v))throw Error('unexpected UI asset: '+v);}
  return assets;
 }
-module.exports={legacyAssets,receiptUiEdits,navigationUiEdits,ledgerInputUiEdits,formValidationUiEdits,releaseUiEdits,usabilityUiEdits};
+module.exports={legacyAssets,receiptUiEdits,navigationUiEdits,ledgerInputUiEdits,formValidationUiEdits,releaseUiEdits,usabilityUiEdits,collectionUiEdits};

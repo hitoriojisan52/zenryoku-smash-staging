@@ -3,7 +3,8 @@ import {effectiveDutySql} from './effective-role.mjs';
  * Existing D1 schema, server-verified identity and session-fenced batch. */
 import {ScheduleWriteError,appNativeNowJst,appNativeHashRequest,appNativeLookupOperation} from './schedule-add.mjs';
 import {nativeFee,planLedgerDelta,compareNativeParticipant} from './participation-ledger.mjs';
-const fail=c=>{throw new ScheduleWriteError(c);};
+export const collectionErrorDetails=Object.freeze(['COLLECTION_FUTURE','COLLECTION_PRIOR','COLLECTION_CONFIRMED','COLLECTION_VERSION','COLLECTION_AMOUNT','COLLECTION_LEDGER','COLLECTION_OPERATION','COLLECTION_ROSTER']);
+const fail=(c,detail)=>{const e=new ScheduleWriteError(c);if(collectionErrorDetails.includes(detail))e.detail=detail;throw e;};
 const q=(db,s,...v)=>db.prepare(s).bind(...v);
 const guard=(db,s,...v)=>q(db,"SELECT CASE WHEN ("+s+") THEN 1 ELSE json_extract('COLLECTION_GUARD_FAILED','$.ok') END AS authorized",...v);
 const idOk=x=>typeof x==='string'&&/^PR-[A-Za-z0-9_-]{8,96}$/.test(x);
@@ -28,12 +29,12 @@ const rosterSql="SELECT a.*,COALESCE(NULLIF(m.display_name,''),a.display_name) A
 const publicPractice=p=>({practiceId:p.practice_id,date:p.practice_date,place:p.place,startTime:p.start_time,endTime:p.end_time,hours:p.hours,enabled:true,version:p.version});
 function checkedRoster(rows,p){
  if(!Array.isArray(rows))fail('unavailable');
- return rows.map(a=>{if(![0,1].includes(a.attending)||!ver(a.version)||a.completed!==null&&(![0,1].includes(a.completed)||!ver(a.payment_version))||a.attending===0&&a.completed===1)fail('conflict');return {...a,fee:nativeFee(a.category,p.hours)};});
+ return rows.map(a=>{if(![0,1].includes(a.attending)||!ver(a.version)||a.completed!==null&&(![0,1].includes(a.completed)||!ver(a.payment_version))||a.attending===0&&a.completed===1)fail('conflict','COLLECTION_ROSTER');return {...a,fee:nativeFee(a.category,p.hours)};});
 }
 const rosterSnapshot=rows=>JSON.stringify(rows.map(a=>[a.participant_id,a.category,a.attending,a.version,a.completed,a.payment_version,a.payment_actor,a.payment_at]));
 const rosterFence=(db,id,rows)=>guard(db,"(SELECT json_group_array(json_array(participant_id,category,attending,version,completed,payment_version,payment_actor,payment_at)) FROM ("+rosterSql+"))=?",id,rosterSnapshot(rows));
 const collected=rows=>rows.reduce((n,a)=>n+(a.completed===1?a.fee:0),0);
-function validateMoney(p,rows){if(![p.income_yen,p.expense_yen,p.adjustment_yen,p.balance_yen,p.ledger_version].every(Number.isSafeInteger)||p.income_yen<0||p.expense_yen<0||p.income_yen!==collected(rows)+p.adjustment_yen)fail('conflict');}
+function validateMoney(p,rows){if(![p.income_yen,p.expense_yen,p.adjustment_yen,p.balance_yen,p.ledger_version].every(Number.isSafeInteger)||p.income_yen<0||p.expense_yen<0||p.income_yen!==collected(rows)+p.adjustment_yen)fail('conflict','COLLECTION_LEDGER');}
 const receipt=(a,op,id,target,operationId)=>{if(!a||a.operation!==op||a.actor_member_id!==id||a.target_id!==target)return null;let v;try{v=JSON.parse(a.result_json);}catch{return null;}return /^[a-f0-9]{64}$/.test(v?.requestHash||'')&&v.response?.operationId===operationId?v:null;};
 export async function lookupCollection({db,verifiedLineSubject:sub,body:b}={}){
  exact(b,['operationId','mode','targetId']);if(!opOk(b.operationId)||!['payment','category','adjustment','expense','cash.save'].includes(b.mode)||typeof b.targetId!=='string'||b.targetId.length>210)fail('invalid_input');
@@ -67,15 +68,16 @@ export async function changeCollection({db,verifiedLineSubject:sub,body:b,now,au
  const m=await actor(db,sub),id=b.practiceId,target=payment?id+'|'+b.participantId:id,today=appNativeNowJst(now),at=now.toISOString();
  const hash=await appNativeHashRequest(auditHmacKey,[mode,m.member_id,target,b.expectedVersion,payment?b.completed:b.value]);
  const prior=await appNativeLookupOperation(db,b.operationId);
- if(prior){const v=receipt(prior,mode,m.member_id,target,b.operationId);if(!v||v.requestHash!==hash)fail('conflict');return done(v.response);}
- const p=await q(db,practiceSql+' AND p.practice_id=?',id).first();if(!p)fail('not_found');if(p.practice_date>today||p.prior_ok!==1||p.ledger_status!=='open')fail('conflict');
+ if(prior){const v=receipt(prior,mode,m.member_id,target,b.operationId);if(!v||v.requestHash!==hash)fail('conflict','COLLECTION_OPERATION');return done(v.response);}
+ const p=await q(db,practiceSql+' AND p.practice_id=?',id).first();if(!p)fail('not_found');if(p.practice_date>today)fail('conflict','COLLECTION_FUTURE');if(p.prior_ok!==1)fail('conflict','COLLECTION_PRIOR');if(p.ledger_status!=='open')fail('conflict','COLLECTION_CONFIRMED');
  const roster=checkedRoster((await q(db,rosterSql,id).all()).results,p);validateMoney(p,roster);
  const a=payment?roster.find(x=>x.participant_id===b.participantId&&x.attending===1):null;
  if(payment&&!a)fail('not_found');
- if((payment?(a.payment_version??0):p.ledger_version)!==b.expectedVersion)fail('conflict');
+ if((payment?(a.payment_version??0):p.ledger_version)!==b.expectedVersion)fail('conflict','COLLECTION_VERSION');
  const delta=payment?((b.completed?1:0)-(a.completed===1?1:0))*a.fee:mode==='adjustment'?b.value-p.adjustment_yen:0;
- const plan=await planLedgerDelta(db,p,delta,{force:true,expectedVersion:p.ledger_version,...(mode==='expense'?{expense:b.value}:mode==='adjustment'?{adjustment:b.value}:{})});
- const next=plan.changes.find(x=>x.rowId===p.row_id);if(!next)fail('conflict');
+ if(p.income_yen+delta<0)fail('conflict','COLLECTION_AMOUNT');
+ let plan;try{plan=await planLedgerDelta(db,p,delta,{force:true,expectedVersion:p.ledger_version,...(mode==='expense'?{expense:b.value}:mode==='adjustment'?{adjustment:b.value}:{})});}catch(e){if(e?.code==='conflict')fail('conflict','COLLECTION_LEDGER');throw e;}
+ const next=plan.changes.find(x=>x.rowId===p.row_id);if(!next)fail('conflict','COLLECTION_LEDGER');
  const stmts=[authority(db,sub,m.member_id),guard(db,"EXISTS(SELECT 1 FROM practices p JOIN ledger_rows l ON "+validLedger+" WHERE p.practice_id=? AND p.version=? AND "+canCollect+") AND NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=?) AND NOT EXISTS(SELECT 1 FROM participant_action_archive WHERE practice_id=? AND status<>'completed') AND NOT EXISTS(SELECT 1 FROM visitor_decision_archive WHERE practice_id=? AND status<>'completed')",id,p.version,today,b.operationId,id,id),rosterFence(db,id,roster)];
  const response={operationId:b.operationId,practiceId:id,ledgerVersion:next.version+1,income:next.income,expense:next.expense,adjustment:next.adjustment,balance:next.balance};
  if(payment){stmts.push(q(db,"INSERT INTO payments(practice_id,participant_id,completed,version,updated_by_member_id,updated_at_raw) VALUES(?,?,?,?,?,?) ON CONFLICT(practice_id,participant_id) DO UPDATE SET completed=excluded.completed,version=excluded.version,updated_by_member_id=excluded.updated_by_member_id,updated_at_raw=excluded.updated_at_raw",id,b.participantId,b.completed?1:0,b.expectedVersion+1,m.member_id,at),guard(db,'changes()=1'));Object.assign(response,{participantId:b.participantId,completed:b.completed,version:b.expectedVersion+1});}

@@ -927,7 +927,7 @@ const {DatabaseSync}=require('node:sqlite');
  const bctx={...ctx,now:day.now};
  await submitAttendance({...ctx,body:{...attempt,operationId:'OP-SYN-COLL-ATTEND1',expectedVersion:null}});
  const pay={operationId:'OP-SYN-COLL-PAY001',practiceId,participantId:person,completed:true,expectedVersion:0};
- await assert.rejects(()=>setPayment({...adminCtx,body:pay}),e=>e.code==='conflict');
+ await assert.rejects(()=>setPayment({...adminCtx,body:pay}),e=>e.code==='conflict'&&e.detail==='COLLECTION_FUTURE');
  await assert.rejects(()=>setPayment({...bctx,body:pay}),e=>e.code==='forbidden');
  // Only synthetic earlier practices are finalized here to allow the target.
  sql.prepare("UPDATE ledger_rows SET status='confirmed' WHERE kind='practice' AND ledger_date<'2026-12-01'").run();
@@ -957,12 +957,17 @@ const {DatabaseSync}=require('node:sqlite');
  const paid=(await setPayment({...day,body:pay})).data;assert.equal(paid.income,800);assert.equal(paid.version,1);
  assert.deepEqual((await setPayment({...day,body:pay})).data,paid);
  assert.equal((await lookupCollection({...day,body:{operationId:pay.operationId,mode:'payment',targetId:practiceId+'|'+person}})).data.status,'committed');
- await assert.rejects(()=>setPayment({...day,body:{...pay,operationId:'OP-SYN-COLL-STALE1'}}),e=>e.code==='conflict');
+ await assert.rejects(()=>setPayment({...day,body:{...pay,operationId:'OP-SYN-COLL-STALE1'}}),e=>e.code==='conflict'&&e.detail==='COLLECTION_VERSION');
  const adj=(await setAdjustment({...day,body:{operationId:'OP-SYN-COLL-ADJ001',practiceId,value:-100,expectedVersion:paid.ledgerVersion}})).data;
  assert.equal(adj.income,700);assert.equal(adj.adjustment,-100);
  const exp=(await setExpense({...day,body:{operationId:'OP-SYN-COLL-EXP001',practiceId,value:200,expectedVersion:adj.ledgerVersion}})).data;
  assert.equal(exp.expense,200);assert.equal(exp.balance,adj.balance-200);
- await assert.rejects(()=>setAdjustment({...day,body:{operationId:'OP-SYN-COLL-ADJ002',practiceId,value:-900,expectedVersion:exp.ledgerVersion}}),e=>e.code==='conflict');
+ await assert.rejects(()=>setAdjustment({...day,body:{operationId:'OP-SYN-COLL-ADJ002',practiceId,value:-900,expectedVersion:exp.ledgerVersion}}),e=>e.code==='conflict'&&e.detail==='COLLECTION_AMOUNT');
+ // Removing a completed payment when the signed correction is negative must not create negative income.
+ const beforeRejected=JSON.stringify(sql.prepare('SELECT * FROM ledger_rows ORDER BY row_id').all());
+ await assert.rejects(()=>setPayment({...day,body:{...pay,operationId:'OP-SYN-COLL-NEGATIVE',expectedVersion:paid.version,completed:false}}),e=>e.code==='conflict'&&e.detail==='COLLECTION_AMOUNT');
+ assert.equal(JSON.stringify(sql.prepare('SELECT * FROM ledger_rows ORDER BY row_id').all()),beforeRejected);
+ assert.equal(sql.prepare('SELECT completed FROM payments WHERE practice_id=? AND participant_id=?').get(practiceId,person).completed,1);
  const beforeCash=(await readCash({...day,body:{practiceId}})).data;
  const cash={operationId:'OP-SYN-COLL-CASH01',practiceId,counts:{...beforeCash.counts,1000:1,500:1},expectedVersion:0};
  const earlyCashLedgerDigest=JSON.stringify(sql.prepare('SELECT * FROM ledger_rows ORDER BY row_id').all());
@@ -1729,7 +1734,9 @@ const {DatabaseSync}=require('node:sqlite');
  // Existing fully constrained fixture remains unchanged. Add only a separate
  // candidate run using an intentionally non-sending environment.
  assert.deepEqual(await runNotifications(controller,ne,{clock:()=>scheduled,fetchImpl:()=>{throw Error('must not call LINE')}}),{ok:true,skipped:true});
- const {sendMemberApplicationNotification,sendCommittedBusinessNotice}=await import('../d1-staging/app-native/notifications.mjs');
+ const {sendMemberApplicationNotification,sendCommittedBusinessNotice,applicationNotificationSendEnabled,notificationSendEnabled}=await import('../d1-staging/app-native/notifications.mjs');
+ const appEnv={...ne,APP_NATIVE_NOTIFICATION_APPLICATION_SEND_ENABLED:'true',APP_NATIVE_NOTIFICATION_GROUP_ID:undefined,ZS_APP_STAGE_AUTOMATED_PROVISION:'true',ZS_APP_STAGE_SCHEDULE_UI:'true',ZS_APP_STAGE_MESSAGING_ENABLED:'true',LINE_LOGIN_CHANNEL_ID:'2012771887',APP_NATIVE_MESSAGING_CHANNEL_ID:'2012782629',APP_NATIVE_LIFF_ID:'2012771887-50YzlwL5',APP_NATIVE_MESSAGING_BOT_ID:'U'+'a'.repeat(32),APP_NATIVE_MESSAGING_SECRET:'f'.repeat(32),APP_NATIVE_NOTIFICATION_SEND_ENABLED:undefined};
+ assert.equal(applicationNotificationSendEnabled(appEnv),true);assert.equal(notificationSendEnabled(appEnv),false);assert.equal(applicationNotificationSendEnabled({...appEnv,LINE_LOGIN_CHANNEL_ID:'2012602642'}),false);assert.equal(applicationNotificationSendEnabled({...appEnv,APP_NATIVE_LIFF_ID:'wrong'}),false);assert.equal(applicationNotificationSendEnabled({...appEnv,APP_NATIVE_NOTIFICATION_VALIDATION_DAY:'2026-11-28'}),false);assert.equal(applicationNotificationSendEnabled({...appEnv,APP_NATIVE_NOTIFICATION_GROUP_ID:'C'+'f'.repeat(32)}),false);assert.equal(applicationNotificationSendEnabled({...appEnv,ZS_APP_STAGE_AUTOMATED_PROVISION:'false'}),false);assert.deepEqual(await runNotifications(controller,appEnv,{clock:()=>scheduled,fetchImpl:()=>{throw Error('scheduled provider forbidden')}}),{ok:true,skipped:true});
  const sourceApply=sql.prepare("SELECT operation_id,target_id FROM operation_audit WHERE operation='member.apply' LIMIT 1").get();
  const mockApply={operationId:sourceApply.operation_id,requestId:sourceApply.target_id,name:'架空申請',kana:'カクウシンセイ',at:scheduled.toISOString()};
  let calls=0;const noNetwork=()=>{calls++;throw Error('unexpected provider call');};
@@ -1740,6 +1747,24 @@ const {DatabaseSync}=require('node:sqlite');
  assert.equal(history.find(x=>x.kind==='application').reason,'自動配信停止中');
  assert.deepEqual({...sql.prepare(witness).get()},{settings:1,bad:0});
  assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM app_notification_runs').get().n,0);
+ // A newly committed synthetic application takes the exact dedicated send
+ // path. Real provider access is replaced by a deterministic response.
+ assert.equal((await ncall('settings',{...shared,enabled:true,expectedVersion:1,operationId:'OP-NOTIFY-APPLY-ENABLE-TEST'})).status,200);
+ const personalVersion=(await list()).members.find(m=>m.memberId===dev).adminApplicationVersion;
+ assert.equal((await ncall('settings',{...adminPref,enabled:true,expectedVersion:personalVersion,operationId:'OP-NOTIFY-ADMIN-ENABLE-TEST'})).status,200);
+ let sentNotice=null,pushed=0;const deliverFetch=async(url,opts)=>{
+  if(url.endsWith('/oauth2/v3/token'))return Response.json({access_token:'fictional-application-token-'.repeat(3),token_type:'Bearer',expires_in:900});
+  if(url.endsWith('/message/quota'))return Response.json({type:'limited',value:200});
+  if(url.endsWith('/message/quota/consumption'))return Response.json({totalUsage:100});
+  assert.ok(url.endsWith('/message/push'));const data=JSON.parse(opts.body);assert.equal(data.to,sql.prepare('SELECT line_user_id FROM members WHERE member_id=?').get(dev).line_user_id);assert.match(data.messages[0].text,/架空通知申請/);assert.equal(data.messages[1].template.actions[0].uri,'https://liff.line.me/2012771887-50YzlwL5?entry=access');pushed++;return Response.json({});
+ };
+ const {applyMember:fictionalApply}=await import('../d1-staging/app-native/member-write.mjs');
+ const result=await fictionalApply({db:ne.APP_NATIVE_BFF_DB,verifiedLineSubject:'U'+crypto.randomUUID().replaceAll('-',''),body:{displayName:'架空通知申請',nameKana:'カクウツウチシンセイ'},auditHmacKey:ne.APP_NATIVE_AUDIT_HMAC_KEY,now:scheduled,onMemberCommitted:async notice=>{sentNotice=notice;await sendMemberApplicationNotification(appEnv,notice,{clock:()=>scheduled,fetchImpl:deliverFetch});}});
+ assert.equal(result.data.status,'pending');assert.ok(sentNotice);assert.equal(pushed,1);
+ await sendMemberApplicationNotification(appEnv,sentNotice,{clock:()=>scheduled,fetchImpl:deliverFetch});assert.equal(pushed,1);
+ const delivered=(await (await ncall('history',{month:'2026-11'})).json()).data.entries.find(x=>x.kind==='application'&&x.subjectName==='架空通知申請');
+ assert.equal(delivered.status,'accepted');assert.equal(delivered.count,1);assert.deepEqual({...sql.prepare(witness).get()},{settings:1,bad:0});
+ console.log('Dedicated application notification: real committed SQLite request, mock LINE push one recipient, duplicate suppression, scheduled send disabled PASS');
  // Synthetic history only: a later continuation must display its own processing time.
  const noticeEntry={kind:'follow',dates:['架空日程'],names:['架空会員'],count:1,estimated:1,status:'accepted',reason:'API受付成功'};
  sql.prepare('INSERT INTO app_notification_runs(run_date,started_at,state,entries_json) VALUES(?,?,?,?)').run('2026-11-25',scheduled.toISOString(),'done',JSON.stringify([noticeEntry,{...noticeEntry,at:'2026-11-25T03:02:00.000Z'},{...noticeEntry,claimedAt:scheduled.getTime()+60000}]));
