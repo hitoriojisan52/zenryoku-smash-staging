@@ -24,8 +24,8 @@ function decorate(name,html){
  const screen=screenIcons[name];if(!screen)return html;
  html=html.replace(/(<h1\b[^>]*>)([\s\S]*?)(<\/h1>)/u,(_,tag,body,end)=>mark(tag,body,screen)+end);
  if(name==='live.html'){
-  const titleIcons={'運用管理':'settings','現金確認':'cash','立替精算':'cash','全体収支管理表':'ledger','参加者管理':'participants','参加者一覧':'participants','練習日程マスタ':'schedule','ビジター管理':'visitorAdmin','ビジター申請':'visitor','メンバー権限管理':'access','権限・通知設定':'access','大会当番実績':'smash','操作ログの確認':'ledger','操作履歴':'ledger','LINE通知履歴':'attendance','LINE利用状況':'ledger','全ビジター申請':'visitorAdmin','削除履歴':'settings','削除履歴の確認':'settings','試合の削除履歴':'match','領収書の保存状況確認':'ledger'};
-  html=html.replace(/(<div class="stage-dialog-toolbar">\s*)(<h2\b[^>]*>)([^<]*)(<\/h2>)/gu,(all,start,tag,body,end)=>{const key=Object.keys(titleIcons).find(k=>body.endsWith(k));return key?start+mark(tag,body,titleIcons[key])+end:all;});
+  const titleIcons={'運用管理':'settings','パスフレーズ設定':'access','領収書の表示':'ledger','利用申請':'visitorAdmin','現金確認':'cash','立替精算':'cash','全体収支管理表':'ledger','参加者管理':'participants','参加者一覧':'participants','練習日程マスタ':'schedule','ビジター管理':'visitorAdmin','ビジター申請':'visitor','メンバー権限管理':'access','権限・通知設定':'access','大会当番実績':'smash','操作ログの確認':'ledger','操作履歴':'ledger','LINE通知履歴':'attendance','LINE利用状況':'ledger','全ビジター申請':'visitorAdmin','削除履歴':'settings','削除履歴の確認':'settings','試合の削除履歴':'match','領収書の保存状況確認':'ledger'};
+  html=html.replace(/(<h2\b[^>]*>)([^<]*)(<\/h2>)/gu,(all,tag,body,end)=>{const key=Object.keys(titleIcons).find(k=>body.endsWith(k));return key?mark(tag,body,titleIcons[key])+end:all;});
   html=html.replace(/(<span\b[^>]*class="manage-section-heading"[^>]*>)([^<]*)(<\/span>)/gu,(all,tag,body,end)=>{const key=body.includes('当番担当')?'participantManage':body.includes('管理者')?'access':body.includes('開発者')?'settings':null;return key?mark(tag,body,key)+end:all;});
  }
  if(name==='live.html')html=html.replace(/(<button\b[^>]*\bid="([^"]+)"[^>]*>)([^<]*)(<\/button>)/gu,(all,tag,id,body,end)=>Object.hasOwn(buttonIcons,id)?mark(tag,body,buttonIcons[id])+end:all);

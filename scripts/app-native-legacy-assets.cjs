@@ -758,7 +758,7 @@ function legacyAssets(root){
  // Content-address the actual generated script, not the legacy version tag.
  // Native-only notification navigation; legacy Pages/GAS contract stays unchanged.
  assets['live.html']=assets['live.html'].replaceAll('メンバー権限管理','権限・通知設定');
- replaceAsset('live-access-v2.js',"$('memberAccessTitle').textContent='🔐 メンバー権限管理';","$('memberAccessTitle').textContent='🔐 権限・通知設定';");
+ replaceAsset('live-access-v2.js',"$('memberAccessTitle').textContent='🔐 メンバー権限管理';","$('memberAccessTitle').textContent='🔐 権限・通知設定';if($('memberAccessTitle').dataset.skyIcon){const title=$('memberAccessTitle'),symbol=document.createElement('span');symbol.className='sky-legacy-symbol';symbol.textContent='🔐 ';title.replaceChildren(symbol,document.createTextNode('権限・通知設定'));}");
  replaceAsset('live-access-v2.js','   async openFromCheckLink(){','   async openFromNoticeLink(){if(document.body.dataset.noticeAccess!=="true"||actorRole!=="admin")return false;await open();if(dialog.open)$("memberAccessPending").scrollIntoView?.({block:"start"});return true;},\n   async openFromCheckLink(){');
  const liveRevision=require('node:crypto').createHash('sha256').update(assets['live.js']).digest('hex');
  const liveSrc=/src="live\.js(?:\?v=[^"]+)?"/g;
