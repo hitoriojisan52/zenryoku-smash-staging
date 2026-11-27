@@ -39,7 +39,7 @@ export function duplicateExchangeReward({programState,eligible,quantities,reques
  const map=new Map(),seen=new Set();let sum=0;
  for(const x of quantities){if(typeof x?.cardId!=='string'||!x.cardId||!natural(x.quantity)||map.has(x.cardId))err('invalid_state');map.set(x.cardId,x.quantity);}
  for(const x of requested){if(typeof x?.cardId!=='string'||!natural(x.quantity)||x.quantity<1||seen.has(x.cardId)||!map.has(x.cardId)||map.get(x.cardId)-x.quantity<1)err('invalid_input');seen.add(x.cardId);sum+=x.quantity;}
- if(sum!==5)err('invalid_input');
+ if(sum!==3)err('invalid_input');
  return 1;
 }
 export function rarityForRoll(roll){

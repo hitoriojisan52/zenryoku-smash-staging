@@ -7,19 +7,18 @@
  <header class="attendance-header"><h1>🎁 全力☆スマッシュ ガチャ</h1><button id="smashClose" type="button" class="btn-outline">✕ 閉じる</button></header>
  <section id="smashGacha" class="smash-card" hidden>
   <p id="smashGachaStatus" class="stage-system-message stage-system-message--neutral" role="status" aria-live="polite" hidden></p>
-  <section class="smash-gacha-stage" aria-label="ガチャ">
+  <section id="smashArena" class="smash-gacha-stage" aria-label="ガチャ" hidden>
    <div class="smash-arena-brand" aria-hidden="true">ZENRYOKU SMASH</div>
    <h2 class="smash-arena-title">SMASH GACHA</h2>
    <button id="smashDraw" type="button" class="btn-blue smash-arena-trigger" disabled>
     <span class="smash-arena-pack" aria-hidden="true"><svg viewBox="0 0 96 112" focusable="false"><path d="M30 79 6 12 24 5 46 65 49 3 65 5 57 65 82 12 93 22 67 79Z" fill="#eff9ff" stroke="#b9e9ff" stroke-width="2" stroke-linejoin="round"/><path d="M16 38 80 38M23 57 73 57" fill="none" stroke="#7db2d6" stroke-width="2"/><path d="M30 79H67L63 94Q48 111 34 94Z" fill="#fff" stroke="#b8c9da" stroke-width="2"/></svg></span>
     <strong>ガチャを引く</strong><span class="smash-arena-cost">チケット1枚</span>
    </button>
-   <p id="smashAvailability" class="smash-arena-availability"></p><button id="smashProfilePrompt" type="button" class="btn-outline" hidden>マイカードを設定する</button>
+   <p id="smashAvailability" class="smash-arena-availability"></p>
   </section>
-  <section class="smash-ticket-panel" aria-label="チケット">
+  <section id="smashTicketPanel" class="smash-ticket-panel" aria-label="チケット" hidden>
    <div class="smash-ticket-heading"><h2>チケット</h2><button id="smashGachaRefresh" type="button" class="btn-outline">🔄 更新</button></div>
    <p id="smashBalance" class="smash-balance"></p><p id="smashBonus"></p>
-   <button id="smashResolve" type="button" class="btn-outline" hidden>保存結果を確認</button>
   <details><summary>チケット履歴（最新20件）</summary><div id="smashTickets"></div></details>
   </section>
   <dialog id="smashReveal" class="smash-reveal" aria-label="ガチャ結果" hidden>
@@ -33,10 +32,13 @@
    </div>
    <p id="smashRevealPreviewNote" class="smash-note" hidden>演出確認用です。チケット・カードは変更されません。</p><button id="smashSkip" type="button" class="btn-outline">スキップ</button>
   </dialog>
+  <button id="smashResolve" type="button" class="btn-outline" hidden>保存結果を確認</button>
   <details id="smashProfileDetails"><summary>マイカード設定</summary>
-   <p id="smashProfileIntro" class="smash-note">マイカードは好きな名称と画像で作成できます。初期名称は登録済みの氏名カナですが、カードの名称・画像は獲得した他の会員にも表示されます。排出ONにするとガチャ新規チケット獲得が可能になります。初回登録で5枚（1回限り）。排出OFF時も所持品は保持され、OFF期間の活動はチケット付与されません。</p>
+   <div class="smash-owner-toggle"><span>カード排出</span><button id="smashOwnerOn" type="button" class="btn-outline" aria-pressed="false" disabled>OFF</button></div>
+   <p id="smashOwnerWarning" class="stage-system-message stage-system-message--warning" hidden>排出OFFの間はガチャ・新規チケット獲得ができません。</p>
+   <p id="smashProfileIntro" class="smash-note">マイカードは好きな名称と画像で作成できます。初期名称は登録済みの氏名カナです。カードの名称・画像・作成者は獲得した他の会員にも表示されます。排出ONにするとガチャおよび新規チケット獲得が可能になります。排出OFF時も所持品は保持されますが、OFF期間はガチャおよび新規チケットが獲得できません。</p>
    <label for="smashCardName">カード名称</label><input id="smashCardName" type="text" maxlength="40" class="dialog-input">
-   <h3>イラスト</h3>
+   <label for="smashImageMode">イラスト</label><select id="smashImageMode" class="dialog-select"><option value="sample" selected>サンプルから選択する</option><option value="upload">画像をアップロードする</option></select>
    <div id="smashImagePanel" hidden>
     <p id="smashImagePreviewNotice" class="smash-note" hidden>画像の端末内プレビューです。サーバーへの送信・登録は行いません。</p>
     <label for="smashImageFile">画像を選択（JPEG・PNG・WebP、5MB以下）</label><input id="smashImageFile" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" class="dialog-input" disabled>
@@ -44,19 +46,14 @@
     <p id="smashImageStatus" role="status" aria-live="polite" class="stage-system-message stage-system-message--neutral" hidden></p>
     <button id="smashImageTest" class="btn-outline" type="button" hidden disabled>テスト画像で確認</button>
    </div>
-   <label><input id="smashUseSample" type="checkbox"> サンプルから選ぶ</label>
    <div id="smashSampleOptions" hidden><label for="smashSample">サンプルイラスト</label><select id="smashSample" class="dialog-select"></select><div id="smashSampleGallery" class="smash-sample-gallery" role="group" aria-label="サンプルイラストの選択"></div></div>
-   <label for="smashEffect">エフェクト</label><select id="smashEffect" class="dialog-select"><option value="none">なし</option><option value="glow">光彩</option><option value="sparkle">きらめき</option><option value="warm">暖色</option><option value="mono">モノクロ</option></select>
+   <label for="smashEffect">エフェクト</label><select id="smashEffect" class="dialog-select"><option value="none">なし</option><option value="glow">光彩</option><option value="sparkle">きらめき</option><option value="warm">暖色</option><option value="mono">モノクロ</option><option value="cool">寒色</option><option value="vivid">ビビッド</option><option value="soft">ソフト</option><option value="sepia">セピア</option><option value="neon">ネオン</option><option value="gold">ゴールド</option><option value="hologram">ホログラム</option></select>
    <h3>排出イメージ</h3><div class="smash-collectible SR smash-profile-preview"><strong>SR</strong><div id="smashImagePreview" class="smash-image-preview"></div><span id="smashPreviewName"></span><small id="smashPreviewCreator" class="smash-creator"></small></div>
-   <label><input id="smashConsent" type="checkbox"> 名称・画像・作成者カナの掲載を了承する</label>
    <button id="smashProfileSave" class="btn-blue" type="button" disabled>変更を保存する</button>
-   <div class="smash-owner-toggle"><span>カード排出</span><button id="smashOwnerOn" type="button" class="btn-outline" aria-pressed="false" disabled>OFF</button></div>
-   <p id="smashOwnerWarning" class="stage-system-message stage-system-message--warning" hidden>排出OFFの間はガチャ・新規チケット獲得ができません。</p>
-   <button id="smashWithdraw" class="btn-danger" type="button" hidden>掲載了承を撤回</button>
   </details>
   <details><summary id="smashCatalogTitle">N/Rカード図鑑</summary><div id="smashCatalog" class="smash-card-grid"></div></details>
   <details id="smashOwnedDetails"><summary>獲得したメンバーカード等</summary><div id="smashOwned" class="smash-card-grid"></div></details>
-  <details><summary>重複交換（5枚 → チケット1枚）</summary><div id="smashExchangeCards"></div><button id="smashExchange" class="btn-blue" type="button" disabled>交換</button></details>
+  <details><summary>重複交換（3枚 → チケット1枚）</summary><div id="smashExchangeCards"></div><button id="smashExchange" class="btn-blue" type="button" disabled>交換</button></details>
 
   <details class="smash-credits"><summary>素材クレジット</summary><small>Mannequiny — GDQuest, Luciano Munoz and contributors（<a href="https://github.com/gdquest-demos/godot-3d-mannequin" target="_blank" rel="noopener noreferrer">原作品</a>、<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>）。モデルを量子化・再リグし、独自のモーションとユニフォームを適用。</small></details>
  </section>
