@@ -106,7 +106,7 @@ const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite')
  await stageDeploy.upload(c,'export default {}',async(u,o)=>{const meta=JSON.parse(await o.body.get('metadata').text());assert.deepEqual(meta.bindings,bindings);assert.deepEqual(meta.keep_bindings,['d1','plain_text','secret_text']);return Response.json({success:true});},{preserve:true,pdfAssets:{jwt:'fictional',config:{}},messagingBot:bot});
  // Notification-only fictional SQLite fixture; the injected provider never
  // reaches a network. Reuse the existing fake credential/token fixture.
- const {runNotifications,thirdDay,NOTIFICATION_CRON}=await import('../d1-staging/app-native/notifications.mjs');
+ const {runNotifications,thirdDay,NOTIFICATION_CRON,notificationFollowSendEnabled,notificationSendEnabled,applicationNotificationSendEnabled}=await import('../d1-staging/app-native/notifications.mjs');
  const nd=new DatabaseSync(':memory:');
  nd.exec("CREATE TABLE members(member_id TEXT PRIMARY KEY,line_user_id TEXT,active INT,display_name TEXT); CREATE TABLE practices(practice_id TEXT PRIMARY KEY,practice_date TEXT,place TEXT,start_time TEXT,end_time TEXT,enabled INT,confirm_operation_id TEXT); CREATE TABLE ledger_rows(row_id TEXT,practice_id TEXT,kind TEXT,status TEXT,ledger_date TEXT,publish_operation_id TEXT); CREATE TABLE attendances(practice_id TEXT,participant_id TEXT,attending INT); CREATE TABLE match_delete_archive_chunks(practice_id TEXT,status TEXT); CREATE TABLE withdrawal_history(member_id TEXT); CREATE TABLE participant_action_archive(participant_id TEXT,status TEXT); CREATE TABLE app_setup_state(singleton_key TEXT,state TEXT,generation INT); INSERT INTO app_setup_state VALUES('app','ready',2);");
  nd.exec(require('node:fs').readFileSync(require('node:path').join(__dirname,'../d1-staging/app-native/notification-candidate.sql'),'utf8'));
@@ -222,6 +222,26 @@ const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite')
  const privateResult=await privateRun();assert.equal(privateResult.entries,1);assert.equal(notifications.length,beforePrivate+1);assert.equal(notifications.at(-1).body.to,sub);assert.match(notifications.at(-1).body.messages[0].text,/【架空検証】LINE個別フォロー/);assert.doesNotMatch(notifications.at(-1).body.messages[0].text,/架空会場/);
  assert.deepEqual(record('2026-11-28').map(x=>[x.kind,x.status,x.estimated]),[['follow','accepted',1]]);
  assert.equal((await privateRun()).skipped,true);ntime=new Date('2026-11-29T03:00:00Z');assert.equal((await privateRun()).skipped,true);assert.equal(notifications.length,beforePrivate+1);
+ // Follow-only candidate must preserve the already enabled application gate,
+ // never dispatch a group call even on the 25th, and fail closed on conflicting flags.
+ const {APP_NATIVE_NOTIFICATION_SEND_ENABLED:ignoredSend,APP_NATIVE_NOTIFICATION_VALIDATION_DAY:ignoredDay,...followBase}=privateEnv;
+ const followEnv={...followBase,APP_NATIVE_NOTIFICATION_FOLLOW_SEND_ENABLED:'true',APP_NATIVE_NOTIFICATION_APPLICATION_SEND_ENABLED:'true',ZS_APP_STAGE_MEMBER_ENABLED:'true',ZS_APP_STAGE_CRON_ENABLED:'true',ZS_APP_STAGE_SETUP_ONLY:'true',ZS_APP_STAGE_AUTH_ONLY:'true',APP_NATIVE_BUSINESS_ENABLED:'false'};
+ const followUi={...followEnv,ZS_APP_STAGE_AUTH_ONLY:'false',APP_NATIVE_BUSINESS_ENABLED:'true',ZS_APP_STAGE_AUTOMATED_PROVISION:'true',ZS_APP_STAGE_SCHEDULE_UI:'true'};
+ assert.equal(notificationFollowSendEnabled(followEnv),true);assert.equal(notificationFollowSendEnabled(followUi),true);
+ assert.equal(notificationSendEnabled(followEnv),false);assert.equal(applicationNotificationSendEnabled(followUi),true);
+ assert.equal(notificationFollowSendEnabled({...followEnv,APP_NATIVE_NOTIFICATION_FOLLOW_SEND_ENABLED:undefined}),false);
+ practice('PR-FOLLOW-INDEPENDENT','2026-12-28');ntime=new Date('2026-12-25T03:00:00Z');used=0;failSend=false;
+ nd.exec("UPDATE app_notification_settings SET group_enabled=1; UPDATE members SET active=1 WHERE member_id='M-N1'; INSERT INTO attendances VALUES('PR-FOLLOW-INDEPENDENT','M-N1',1)");
+ const beforeFollow=notifications.length,followRun=e=>privateRun(e);
+ for(const e of [{...followEnv,APP_NATIVE_NOTIFICATION_GROUP_ID:group},{...followEnv,APP_NATIVE_NOTIFICATION_SEND_ENABLED:'true'},{...followEnv,APP_NATIVE_NOTIFICATION_VALIDATION_DAY:'2026-11-28'},{...followEnv,LINE_LOGIN_CHANNEL_ID:'1234567891'},{...followEnv,ZS_APP_STAGE_CRON_ENABLED:'false'}]){
+  assert.equal(notificationFollowSendEnabled(e),false);assert.equal((await followRun(e)).skipped,true);
+ }
+ assert.equal(notifications.length,beforeFollow);assert.equal(nd.prepare("SELECT COUNT(*) n FROM app_notification_runs WHERE run_date='2026-12-25'").get().n,0);
+ const resultFollow=await followRun(followEnv);assert.equal(resultFollow.entries,1);
+ assert.deepEqual(notifications.slice(beforeFollow).map(x=>x.body.to),[sub]);
+ assert.deepEqual(record('2026-12-25').map(x=>[x.kind,x.status,x.estimated]),[['follow','accepted',1]]);
+ assert.equal((await followRun(followEnv)).skipped,true);assert.equal(notifications.length,beforeFollow+1);
+ console.log('Independent private follow: no group on 25th, application gate preserved, answered member excluded, conflicting flags refused, no replay PASS (mock LINE)');
  nd.close();console.log('Committed application, visitor OFF, decision independent and duplicate prevention PASS (mock LINE)');
  console.log('Private follow-up validation: exact dedicated channels/day, one elevated active developer, group/application disabled, one push and no replay PASS (mock LINE)');
  console.log('Scheduled LINE notices: all mention, 3-day missing-only targets, excluded/locked members, quota reserve, duplicate and unknown no replay PASS');
