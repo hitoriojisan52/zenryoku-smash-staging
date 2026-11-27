@@ -17,7 +17,7 @@ module.exports=async function(){
  assert.equal(p.visitorReward(visitor),3);
  for(const k of ['approved','ownerMatches','eligibleAtEnd','paid','confirmed'])assert.equal(p.visitorReward({...visitor,[k]:false}),0);
  assert.equal(p.visitorReward({...visitor,alreadyGrantedForPracticeVisitor:true}),0);
- const exchange={programState:'active',eligible:true,quantities:[{cardId:'N01',quantity:4},{cardId:'R01',quantity:3}],requested:[{cardId:'N01',quantity:3},{cardId:'R01',quantity:2}]};
+ const exchange={programState:'active',eligible:true,quantities:[{cardId:'N01',quantity:4},{cardId:'R01',quantity:3}],requested:[{cardId:'N01',quantity:2},{cardId:'R01',quantity:1}]};
  assert.equal(p.duplicateExchangeReward(exchange),1);
  assert.throws(()=>p.duplicateExchangeReward({...exchange,requested:[{cardId:'N01',quantity:4},{cardId:'R01',quantity:1}]}),/invalid_input/);
  assert.throws(()=>p.duplicateExchangeReward({...exchange,eligible:false}),/forbidden/);

@@ -60,8 +60,8 @@ module.exports=async function(){
  // Explicit fixture-only restart after eligibility restoration. The real
  // restart must pass the developer admin operation and pool gate.
  sql.exec("UPDATE app_smash_draw_control SET state='running',reason='none'");
- sql.prepare("INSERT INTO app_smash_inventory VALUES('M-A','N-0',6) ON CONFLICT(member_id,card_id) DO UPDATE SET quantity=6").run();
- const exchange={operationId:randomUUID(),cards:[{cardId:'N-0',quantity:5}]};
+ sql.prepare("INSERT INTO app_smash_inventory VALUES('M-A','N-0',4) ON CONFLICT(member_id,card_id) DO UPDATE SET quantity=4").run();
+ const exchange={operationId:randomUUID(),cards:[{cardId:'N-0',quantity:3}]};
  const exchangeResult=await exchangeMySmash(ctx(exchange));assert.equal(exchangeResult.balance,5);assert.deepEqual(exchangeResult.exchangedCards,exchange.cards);assert.equal(count(),5);
  assert.equal(sql.prepare("SELECT quantity FROM app_smash_inventory WHERE member_id='M-A' AND card_id='N-0'").get().quantity,1);
  assert.equal((await exchangeMySmash(ctx(exchange))).balance,5);assert.equal(count(),5);
