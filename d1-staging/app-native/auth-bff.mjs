@@ -1,6 +1,6 @@
 import {readSystemStatus} from './developer-system-status.mjs';
 import {readAuditMembers,readAuditHistory} from './developer-audit.mjs';
-import {notificationEnabled,notificationSendEnabled,applicationNotificationSendEnabled,changeNotificationSetting,readNotificationHistory,sendMemberApplicationNotification,sendCommittedBusinessNotice} from './notifications.mjs';
+import {notificationEnabled,notificationSendEnabled,applicationNotificationSendEnabled,changeNotificationSetting,readNotificationHistory,readNotificationFollowPlan,sendMemberApplicationNotification,sendCommittedBusinessNotice} from './notifications.mjs';
 import {effectiveDutySql} from './effective-role.mjs';
 import {readMatchPractices,readMatch,createMatch,updateMatch,deleteMatch,lookupMatch,issueMatchGuest,revokeMatchGuest,readMatchGuest,listDeletedMatchArchives,previewMatchRestore,restoreMatch,matchErrorDetails} from './match-native.mjs';
 import {readLedger,changeLedger,lookupLedger,ledgerErrorDetails} from './ledger.mjs';
@@ -451,12 +451,13 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchIm
     ...(env.ZS_APP_STAGE_AUTH_ONLY==='true'&&m==null?{bootstrapFingerprint:await digest(s.sub)}:{}),
     ...(env.ZS_APP_STAGE_SETUP_ONLY==='true'&&env.ZS_APP_STAGE_AUTOMATED_PROVISION!=='true'&&setupEnabled(env)?{setupAvailable:(m?.active===1&&m?.is_admin===1)||(m==null&&eq(await digest(s.sub),env.PHASE39_BOOTSTRAP_SUB_SHA256))}:{})}});
   }
-  if([P+'notification/settings',P+'notification/history'].includes(path)){
+  if([P+'notification/settings',P+'notification/history',P+'notification/follow-plan'].includes(path)){
    if(!notificationEnabled(env)||!c.membersEnabled||env.APP_NATIVE_BUSINESS_ENABLED!=='true')deny(404,'not_found');
    if(req.method!=='POST')deny(405,'method_not_allowed');requireApi(req,c,true);
    const s=await session(req,c,clock,true),body=await readBody(req,2048),writing=path.endsWith('/settings');
    if(!await one(c,'SELECT member_id FROM members WHERE member_id=? AND line_user_id=? AND active=1 AND is_admin=1',s.memberBinding,s.sub))deny(403,'forbidden');
-   const v=await (writing?changeNotificationSetting:readNotificationHistory)({db:sessionBoundDb(c,s,clock),verifiedLineSubject:s.sub,body,auditHmacKey:c.auditKey,now:clock(),env});
+   const plan=path.endsWith('/follow-plan');if(plan&&!c.participationEnabled)deny(404,'not_found');
+   const v=await (writing?changeNotificationSetting:plan?readNotificationFollowPlan:readNotificationHistory)({db:sessionBoundDb(c,s,clock),verifiedLineSubject:s.sub,body,auditHmacKey:c.auditKey,now:clock(),env});
    try{const after=await session(req,c,clock,true);if(after.memberBinding!==s.memberBinding||!await one(c,'SELECT member_id FROM members WHERE member_id=? AND line_user_id=? AND active=1 AND is_admin=1',s.memberBinding,s.sub))deny(403,'forbidden');}catch{deny(writing?503:403,writing?'result_unknown':'forbidden');}
    return json(200,v);
   }

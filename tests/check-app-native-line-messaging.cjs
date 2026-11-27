@@ -106,7 +106,7 @@ const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite')
  await stageDeploy.upload(c,'export default {}',async(u,o)=>{const meta=JSON.parse(await o.body.get('metadata').text());assert.deepEqual(meta.bindings,bindings);assert.deepEqual(meta.keep_bindings,['d1','plain_text','secret_text']);return Response.json({success:true});},{preserve:true,pdfAssets:{jwt:'fictional',config:{}},messagingBot:bot});
  // Notification-only fictional SQLite fixture; the injected provider never
  // reaches a network. Reuse the existing fake credential/token fixture.
- const {runNotifications,thirdDay,NOTIFICATION_CRON,notificationFollowSendEnabled,notificationSendEnabled,applicationNotificationSendEnabled,notificationFollowReadinessSql}=await import('../d1-staging/app-native/notifications.mjs');
+ const {runNotifications,thirdDay,NOTIFICATION_CRON,notificationFollowSendEnabled,notificationSendEnabled,applicationNotificationSendEnabled,notificationFollowReadinessSql,readNotificationFollowPlan}=await import('../d1-staging/app-native/notifications.mjs');
  const nd=new DatabaseSync(':memory:');
  nd.exec("CREATE TABLE members(member_id TEXT PRIMARY KEY,line_user_id TEXT,active INT,display_name TEXT); CREATE TABLE practices(practice_id TEXT PRIMARY KEY,practice_date TEXT,place TEXT,start_time TEXT,end_time TEXT,enabled INT,confirm_operation_id TEXT); CREATE TABLE ledger_rows(row_id TEXT,practice_id TEXT,kind TEXT,status TEXT,ledger_date TEXT,publish_operation_id TEXT); CREATE TABLE attendances(practice_id TEXT,participant_id TEXT,attending INT); CREATE TABLE match_delete_archive_chunks(practice_id TEXT,status TEXT); CREATE TABLE withdrawal_history(member_id TEXT); CREATE TABLE participant_action_archive(participant_id TEXT,status TEXT); CREATE TABLE app_setup_state(singleton_key TEXT,state TEXT,generation INT); INSERT INTO app_setup_state VALUES('app','ready',2);");
  nd.exec(require('node:fs').readFileSync(require('node:path').join(__dirname,'../d1-staging/app-native/notification-candidate.sql'),'utf8'));
@@ -233,6 +233,26 @@ const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite')
  practice('PR-FOLLOW-INDEPENDENT','2026-12-28');ntime=new Date('2026-12-25T03:00:00Z');used=0;failSend=false;
  nd.exec("UPDATE app_notification_settings SET group_enabled=1; UPDATE members SET active=1 WHERE member_id='M-N1'; INSERT INTO attendances VALUES('PR-FOLLOW-INDEPENDENT','M-N1',1)");
  const readinessQuery=notificationFollowReadinessSql('2026-12-25');assert.ok(readinessQuery.startsWith('SELECT ')&&!readinessQuery.includes(';'));const readiness=nd.prepare(readinessQuery).all();assert.deepEqual(readiness.map(x=>[x.practiceDate,x.sendDate,x.practices,x.recipients,x.eligibleRecipients]),[['2026-12-28','2026-12-25',1,1,2]]);assert.throws(()=>notificationFollowReadinessSql('2026-02-30'),/invalid_input/);
+ // Actual SQLite recipient preview, with identical scheduler predicates and a
+ // transaction snapshot. Includes same-day multiple sessions and zero targets.
+ const planDb={...ndb,async batch(stmts){return Promise.all(stmts.map(s=>s.all()));}};
+ const planArgs={db:planDb,verifiedLineSubject:sub,body:{},env:{...followUi,APP_NATIVE_NOTIFICATION_FOLLOW_SEND_ENABLED:undefined},now:ntime};
+ const auditBeforePlan=nd.prepare('SELECT COUNT(*) n FROM operation_audit').get().n,runBeforePlan=nd.prepare('SELECT COUNT(*) n FROM app_notification_runs').get().n;
+ const planned=(await readNotificationFollowPlan(planArgs)).data;
+ assert.equal(planned.sendEnabled,false);assert.equal(planned.limited,false);
+ assert.deepEqual(planned.days.map(d=>[d.sendDate,d.practiceDate,d.recipients]),[['2026-12-25','2026-12-28',[{name:'架空会員0',missing:[0]}]]]);
+ assert.doesNotMatch(JSON.stringify(planned),/U[a-f0-9]{32}|M-N0|line_user_id/);
+ await assert.rejects(()=>readNotificationFollowPlan({...planArgs,verifiedLineSubject:admin1}),/forbidden/);
+ await assert.rejects(()=>readNotificationFollowPlan({...planArgs,body:{send:true}}),/invalid_input/);
+ nd.exec('SAVEPOINT plan_extra');practice('PR-PLAN-SECOND','2026-12-28');practice('PR-PLAN-ZERO','2026-12-29');practice('PR-PLAN-HIDDEN','2026-12-30',0);practice('PR-PLAN-LOCKED','2026-12-31',1,'confirmed');
+ nd.exec("INSERT INTO attendances VALUES('PR-PLAN-SECOND','M-N0',0),('PR-PLAN-ZERO','M-N0',0),('PR-PLAN-ZERO','M-N1',1)");
+ const extra=(await readNotificationFollowPlan(planArgs)).data;
+ assert.deepEqual(extra.days.map(d=>[d.sendDate,d.recipients]),[['2026-12-25',[{name:'架空会員0',missing:[0]},{name:'架空会員1',missing:[1]}]],['2026-12-26',[]]]);
+ nd.exec("UPDATE app_notification_preferences SET follow_enabled=0 WHERE member_id='M-N4'; UPDATE members SET active=1 WHERE member_id IN ('M-N4','M-N5'); INSERT INTO participant_action_archive VALUES('M-N1','pending')");
+ const exclusions=(await readNotificationFollowPlan(planArgs)).data;
+ assert.deepEqual(exclusions.days[0].recipients,[{name:'架空会員0',missing:[0]}]);
+ nd.exec('ROLLBACK TO plan_extra; RELEASE plan_extra');
+ assert.equal(nd.prepare('SELECT COUNT(*) n FROM operation_audit').get().n,auditBeforePlan);assert.equal(nd.prepare('SELECT COUNT(*) n FROM app_notification_runs').get().n,runBeforePlan);
  const beforeFollow=notifications.length,followRun=e=>privateRun(e);
  for(const e of [{...followEnv,APP_NATIVE_NOTIFICATION_GROUP_ID:group},{...followEnv,APP_NATIVE_NOTIFICATION_SEND_ENABLED:'true'},{...followEnv,APP_NATIVE_NOTIFICATION_VALIDATION_DAY:'2026-11-28'},{...followEnv,LINE_LOGIN_CHANNEL_ID:'1234567891'},{...followEnv,ZS_APP_STAGE_CRON_ENABLED:'false'}]){
   assert.equal(notificationFollowSendEnabled(e),false);assert.equal((await followRun(e)).skipped,true);

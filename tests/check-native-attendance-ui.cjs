@@ -56,6 +56,10 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),path=require('n
  qfail=false;let finishQuota;qgate=new Promise(r=>finishQuota=r);q('Refresh').handlers.click();assert.equal(q('Refresh').disabled,true);q('Close').handlers.click();finishQuota();await flush();assert.equal(q('Data').hidden,true);assert.equal(q('Refresh').disabled,false);
  console.log('Developer LINE quota generated UI: authorized tile, actual limits, 80% warning, refresh/error, close while loading PASS');
  assert.match(assets['live.html'],/id="d1NoticeOpen"/);assert.match(assets['live.html'],/id="memberAccessMembers"[\s\S]*id="d1GroupNoticeSettings"/);assert.match(assets['live.html'],/id="d1NoticeHistory"/);
+ assert.match(assets['live.html'],/id="d1NoticeOpen"[^>]*>[\s\S]*?<\/button><button id="d1FollowPlanOpen"[^>]*hidden disabled/);
+ const planMarkup=assets['live.html'].match(/<dialog id="d1FollowPlanDialog"[\s\S]*?<\/dialog>/)[0];
+ assert.equal([...planMarkup.matchAll(/<button\b[^>]*id="([^"]+)"/g)].map(m=>m[1]).join(','),'d1FollowPlanClose,d1FollowPlanRefresh');
+ assert.match(assets['d1-live-transport.js'],/notification\/follow-plan/);new vm.Script(assets['d1-notification-ui.js']);
  assert.match(assets['live-access-v2.js'],/SMD1NotificationUI\?\.member/);assert.match(assets['live-access-v2.js'],/SMD1NotificationUI\?\.group/);
  // Verify both independent client-side gates with the actual generated scripts.
  const accessLocation={protocol:'https:',hostname:'zenryoku-smash-app-native-business-stage.example.workers.dev',pathname:'/d1-app/liff/access.html'};

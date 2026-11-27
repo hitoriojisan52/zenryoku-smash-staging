@@ -58,5 +58,40 @@
  $('d1NoticeClose').addEventListener('click',()=>dlg.close());$('d1NoticeRefresh').addEventListener('click',()=>void load());$('d1NoticeMonth').addEventListener('change',()=>void load());
  for(const b of $('d1NoticeFilters').querySelectorAll('button'))b.addEventListener('click',()=>{kind=b.dataset.kind;for(const x of $('d1NoticeFilters').querySelectorAll('button'))x.setAttribute('aria-pressed',String(x===b));render();});
  dlg.addEventListener('close',()=>{epoch++;loading=false;entries=[];$('d1NoticeRefresh').disabled=$('d1NoticeMonth').disabled=false;render();status('neutral','');});
- w.SMD1NotificationUI=Object.freeze({setup(actor){allowed=actor?.role==='admin'&&actor?.notificationAvailable===true;open.hidden=open.disabled=!allowed;if(!allowed){if(dlg.open)dlg.close();$('d1GroupNoticeSettings').hidden=true;if($('d1AdminNoticeSettings'))$('d1AdminNoticeSettings').hidden=true;}},member,group});
+ // Separate read-only administrator screen; no settings or send action.
+ const planOpen=$('d1FollowPlanOpen'),planDlg=$('d1FollowPlanDialog'),planRefresh=$('d1FollowPlanRefresh'),planStatus=$('d1FollowPlanStatus'),planList=$('d1FollowPlanList'),planChecked=$('d1FollowPlanChecked');
+ let planEpoch=0,planLoading=false;
+ function planMessage(k,m){planStatus.className='stage-system-message stage-system-message--'+k;planStatus.textContent=m;}
+ function clearPlan(){planList.replaceChildren();planChecked.textContent='';}
+ function validDate(v){return typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v+'T00:00:00Z'));}
+ async function loadPlan(){
+  if(!allowed||!planDlg.open||planLoading)return;
+  planLoading=true;const n=++planEpoch;clearPlan();planRefresh.disabled=true;planMessage('processing','個別フォロー通知予定を読み込んでいます…');
+  try{
+   const v=await w.SMD1Transport.call('/api/notification/follow-plan',{});
+   if(n!==planEpoch||!allowed||!planDlg.open)return;
+   if(!Number.isFinite(Date.parse(v?.checkedAt))||typeof v.sendEnabled!=='boolean'||typeof v.limited!=='boolean'||!Array.isArray(v.days)||v.days.length>7||v.days.some(d=>!validDate(d.sendDate)||!validDate(d.practiceDate)||!Array.isArray(d.practices)||!d.practices.length||d.practices.some(p=>typeof p!=='string')||!Array.isArray(d.recipients)||d.recipients.length>500||d.recipients.some(m=>typeof m.name!=='string'||!Array.isArray(m.missing)||!m.missing.length||m.missing.some(i=>!Number.isInteger(i)||i<0||i>=d.practices.length))))throw Error();
+   planChecked.textContent='確認日時：'+w.SMDate.dateTimeJst(v.checkedAt);
+   planMessage(v.sendEnabled?'neutral':'warning',v.limited?'⚠️ 限定検証中のため通常の配信予定は表示できません。':v.sendEnabled?'':'⚠️ 自動配信停止中（対象見込み）');
+   if(!v.days.length&&!v.limited)planList.append(el('p','対象期間の受付中日程はありません。'));
+   for(const d of v.days){
+    const card=el('article','','native-notice-card'),header=el('div','','native-follow-plan-heading');
+    header.append(el('strong',w.SMDate.date(d.sendDate)+' 12:00'),el('strong',d.recipients.length+'名'));card.append(header);
+    for(const p of d.practices)card.append(el('p','開催：'+p));
+    if(!d.recipients.length)card.append(el('p','通知対象者はいません。'));
+    else{
+     const list=el('ol','','native-follow-plan-names');
+     for(const m of d.recipients){const item=el('li',m.name);if(d.practices.length>1&&m.missing.length!==d.practices.length)item.append(el('small','未回答：'+m.missing.map(i=>d.practices[i]).join('、')));list.append(item);}card.append(list);
+    }
+    planList.append(card);
+   }
+  }catch{if(n===planEpoch&&planDlg.open){clearPlan();planMessage('error','❌ 個別フォロー通知予定を取得できませんでした。');}}
+  finally{if(n===planEpoch){planLoading=false;planRefresh.disabled=false;}}
+ }
+ if(planOpen&&planDlg){
+  planOpen.addEventListener('click',()=>{if(!allowed||planDlg.open)return;planDlg.showModal();void loadPlan();});
+  planRefresh.addEventListener('click',()=>void loadPlan());$('d1FollowPlanClose').addEventListener('click',()=>planDlg.close());
+  planDlg.addEventListener('close',()=>{planEpoch++;planLoading=false;planRefresh.disabled=false;clearPlan();planMessage('neutral','');});
+ }
+ w.SMD1NotificationUI=Object.freeze({setup(actor){allowed=actor?.role==='admin'&&actor?.notificationAvailable===true;open.hidden=open.disabled=!allowed;if(planOpen){planOpen.hidden=planOpen.disabled=!allowed;if(!allowed&&planDlg.open)planDlg.close();}if(!allowed){if(dlg.open)dlg.close();$('d1GroupNoticeSettings').hidden=true;if($('d1AdminNoticeSettings'))$('d1AdminNoticeSettings').hidden=true;}},member,group});
 })(window);
