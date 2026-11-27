@@ -16,6 +16,8 @@ export function buildNrCatalogRefreshStatements({rows,verifiedAssets,adminVersio
  if(plan.state!=='ready')throw Error('already applied; use audited readback instead');
  const ss=[
   guard("EXISTS(SELECT 1 FROM app_smash_draw_control WHERE singleton_key='smash' AND state='paused' AND version=?) AND EXISTS(SELECT 1 FROM app_smash_admin_control WHERE singleton_key='smash' AND version=?) AND NOT EXISTS(SELECT 1 FROM app_smash_admin_operations WHERE operation_id=?)",drawVersion,adminVersion,operationId),
+  guard("EXISTS(SELECT 1 FROM members m JOIN app_developer_accounts d USING(member_id) WHERE m.member_id=? AND m.active=1 AND m.is_admin=1 AND d.elevated=1 AND d.phrase_hash IS NOT NULL)",actorMemberId),
+  guard("(SELECT COUNT(*) FROM app_smash_admin_operations WHERE kind='nrCatalogRefresh' AND COALESCE(json_extract(response_json,'$.cancelled'),0)=0)=0"),
   guard("(SELECT COUNT(*) FROM app_smash_cards WHERE rarity IN ('N','R'))=36 AND NOT EXISTS(SELECT 1 FROM app_smash_managed_card_content m JOIN app_smash_cards c USING(card_id) WHERE c.rarity IN ('N','R'))")
  ];
  const updates=JSON.stringify(plan.update.map(({before:b,after:a})=>({id:b.cardId,rarity:b.rarity,oldName:b.name,oldArt:b.artKey,name:a.name,artKey:a.artKey})));
