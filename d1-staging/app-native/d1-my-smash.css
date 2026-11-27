@@ -223,3 +223,5 @@ body[data-sky-theme] .smash-shell:has(#smashGacha) .attendance-header #smashClos
 [data-effect=gold] img{filter:sepia(.55) saturate(1.5) drop-shadow(0 0 6px #ffc342);}
 [data-effect=hologram] img{filter:hue-rotate(25deg) saturate(1.35) drop-shadow(-3px 0 3px #a855f7) drop-shadow(3px 0 3px #59e7ff);}
 #smashAdminState{white-space:pre-line;}
+
+#smashAdmin .smash-lr-weight{display:flex;align-items:center;justify-content:space-between;gap:8px;}#smashAdmin .smash-lr-weight input{width:5em;flex:none;}
