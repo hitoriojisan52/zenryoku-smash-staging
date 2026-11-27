@@ -3,7 +3,7 @@
   "sourceZip": "my_smash_approved_art_references.zip",
   "sourceZipSha256": "ecd8ab842aa35485c0012c12df48b0c8e4c217168fc74d3f3e4c5eabdc054376",
   "approvedOriginals": 20,
-  "generatedCandidates": 15,
+  "generatedCandidates": 14,
   "remainingIndividual": 42,
   "releaseReady": false,
   "items": [
@@ -267,15 +267,20 @@
     {
       "cardId": "N-24",
       "artKey": "NR2-N-24",
-      "filename": "generated-candidates/N-24.webp",
-      "gitBlob": "8fd0b02efa92c6fb72b4e9f1c50b8a97a87b4c6b",
-      "sha256": "21a32f415355aca381847d0bb239087552720013580a7068cc74afc5c40b178c",
+      "filename": "approved-selected/N-24.webp",
+      "gitBlob": "c57a32a4d85a2f10dabc95ecb22a24f33848f2b7",
+      "sha256": "2f60b405480c67077ccccf414219c31aba522f602199b798ea5c9dd04871e4d2",
+      "bytes": 29680,
       "width": 320,
       "height": 320,
-      "status": "generated_candidate_not_final",
-      "compositionReview": {
-        "status": "reference_aligned_candidate_not_final",
-        "notes": "黄色女子・前方低打点・下降軌跡は対応。全身画角へ拡張。"
+      "status": "approved_selected",
+      "sourceGeneration": "147dadae-6fd0-4f31-87c2-d344faa52886",
+      "sourcePngSha256": "afb929962ef706f8256c2dc9b2405ee8248dadab44be7efb8669ec5725c1f542",
+      "approval": "2026/11/28 ユーザー明示採用：C案（3枚目）。",
+      "supersedesCandidate": {
+        "filename": "generated-candidates/N-24.webp",
+        "gitBlob": "8fd0b02efa92c6fb72b4e9f1c50b8a97a87b4c6b",
+        "sha256": "21a32f415355aca381847d0bb239087552720013580a7068cc74afc5c40b178c"
       }
     },
     {
@@ -493,10 +498,10 @@
   ],
   "compositionReview": {
     "status": "visual_comparison_complete_for_existing_candidates",
-    "alignedCandidates": 10,
+    "alignedCandidates": 9,
     "reworkRequired": 5,
     "releaseApproval": false,
-    "notes": "原本と候補の人物、服色、技、構図を目視照合。対応候補も最終素材ではない。構図を変えた候補を配備しない。 N-21は新たなユーザー採用素材に置換。配備は未承認。 N-22・23もユーザー採用済みの個別素材に置換。旧候補は保持。"
+    "notes": "原本と候補の人物、服色、技、構図を目視照合。対応候補も最終素材ではない。構図を変えた候補を配備しない。 N-21は新たなユーザー採用素材に置換。配備は未承認。 N-22・23もユーザー採用済みの個別素材に置換。旧候補は保持。 N-24もユーザー採用済み個別素材に置換。以後は各カード3案。旧候補保持。"
   },
-  "approvedSelected": 3
+  "approvedSelected": 4
 }
