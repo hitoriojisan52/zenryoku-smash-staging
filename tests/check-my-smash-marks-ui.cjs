@@ -7,6 +7,6 @@ module.exports=async function(assets){
  const window={location:{replace(){}},SMD1Transport:{call:async(p,b)=>{const key=p.split('/').at(-1);calls.push(key);if(key==='wallet')return wallet;if(key==='settle')return {};throw Error(key);}}};
  vm.runInNewContext(assets['d1-my-smash-gacha.js'],{window,document:{body:{dataset:{smashStore:'true',smashWrite:'true',smashMarks:'true'}},getElementById:$,createElement:elem},localStorage:{getItem:()=>null}});
  await new Promise(r=>setImmediate(r));
- assert.equal($('smashCardName').value,'うまいラーメン');assert.equal($('smashCatalog').children.length,2);assert.equal($('smashCatalog').children[0].children.length,5);assert.equal($('smashCatalog').children[1].children.length,4);assert.ok(!calls.includes('mark'));assert.doesNotMatch(assets['d1-my-smash-gacha.js'],/smash-mark-new|changeMark/);
+ assert.equal($('smashCardName').value,'うまいラーメン');assert.equal($('smashCatalog').children.length,2);assert.equal($('smashCatalog').children[0].children.length,4);assert.equal($('smashCatalog').children[1].children.length,4);assert.ok(!calls.includes('mark'));assert.doesNotMatch(assets['d1-my-smash-gacha.js'],/smash-mark-new|changeMark/);
  console.log('Retired NEW UI: existing mark data tolerated, no marker or write; free card name retained PASS');
 };

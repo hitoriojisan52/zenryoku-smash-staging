@@ -57,7 +57,7 @@
   const cards=$('smashAdminCardPreview');cards.replaceChildren();for(const c of v.cards||[]){const e=el('div');e.className='smash-collectible '+c.rarity;const pic=window.SMD1MySmashArt?.image?.(c.artKey)||el('span','🏸');pic.className='smash-card-art';e.append(el('strong',c.rarity),pic,el('span',c.name));cards.append(e);}
   const selector=$('smashAdminCardSelect'),oldCard=selector.value;selector.replaceChildren();for(const c of v.cards||[]){const o=el('option',c.rarity+' '+c.name);o.value=c.cardId;selector.append(o);}selector.value=(v.cards||[]).some(c=>c.cardId===oldCard)?oldCard:v.cards?.[0]?.cardId||'';resetCard();
   const s=v.state,program={inactive:'未開始',active:'稼働中',retired:'完全廃止'};
-  $('smashAdminState').textContent='プログラム：'+program[s.program]+' ／ ガチャ：'+(s.drawState==='running'?'稼働中':'停止中')+' ／ '+(s.poolReady===1?'抽選条件成立':'抽選条件未成立');
+  $('smashAdminState').textContent='プログラム：'+program[s.program]+'\nガチャ：'+(s.drawState==='running'?'稼働中':'停止中')+'\n抽選条件：'+(s.poolReady===1?'成立':'未成立');
   $('smashAdminPools').textContent=['N','R','SR','UR','LR'].map(r=>r+' '+(v.pools[r]||0)+'種').join(' / ')+' ／ 正式管理者 '+s.formalAdmins+'人';
   $('smashAdminScope').value=s.scope;const list=$('smashAdminAllowlist');list.replaceChildren();list.className='smash-admin-choices';choices=[];
   $('smashAdminMember').replaceChildren();
