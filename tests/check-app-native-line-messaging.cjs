@@ -232,7 +232,7 @@ const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite')
  assert.equal(notificationFollowSendEnabled({...followEnv,APP_NATIVE_NOTIFICATION_FOLLOW_SEND_ENABLED:undefined}),false);
  practice('PR-FOLLOW-INDEPENDENT','2026-12-28');ntime=new Date('2026-12-25T03:00:00Z');used=0;failSend=false;
  nd.exec("UPDATE app_notification_settings SET group_enabled=1; UPDATE members SET active=1 WHERE member_id='M-N1'; INSERT INTO attendances VALUES('PR-FOLLOW-INDEPENDENT','M-N1',1)");
- const readiness=nd.prepare(notificationFollowReadinessSql('2026-12-25')).all();assert.deepEqual(readiness.map(x=>[x.practiceDate,x.sendDate,x.practices,x.recipients,x.eligibleRecipients]),[['2026-12-28','2026-12-25',1,1,2]]);assert.throws(()=>notificationFollowReadinessSql('2026-02-30'),/invalid_input/);
+ const readinessQuery=notificationFollowReadinessSql('2026-12-25');assert.ok(readinessQuery.startsWith('SELECT ')&&!readinessQuery.includes(';'));const readiness=nd.prepare(readinessQuery).all();assert.deepEqual(readiness.map(x=>[x.practiceDate,x.sendDate,x.practices,x.recipients,x.eligibleRecipients]),[['2026-12-28','2026-12-25',1,1,2]]);assert.throws(()=>notificationFollowReadinessSql('2026-02-30'),/invalid_input/);
  const beforeFollow=notifications.length,followRun=e=>privateRun(e);
  for(const e of [{...followEnv,APP_NATIVE_NOTIFICATION_GROUP_ID:group},{...followEnv,APP_NATIVE_NOTIFICATION_SEND_ENABLED:'true'},{...followEnv,APP_NATIVE_NOTIFICATION_VALIDATION_DAY:'2026-11-28'},{...followEnv,LINE_LOGIN_CHANNEL_ID:'1234567891'},{...followEnv,ZS_APP_STAGE_CRON_ENABLED:'false'}]){
   assert.equal(notificationFollowSendEnabled(e),false);assert.equal((await followRun(e)).skipped,true);

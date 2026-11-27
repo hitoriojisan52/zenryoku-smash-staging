@@ -1808,6 +1808,7 @@ const {DatabaseSync}=require('node:sqlite');
  const statusWithApp=await readSystemStatus({db:ne.APP_NATIVE_BFF_DB,env:appEnv,features:{members:true,participation:true},now:scheduled});
  const item=Object.fromEntries(statusWithApp.items.map(x=>[x.key,x]));assert.equal(item.application.state,'configured');assert.match(item.application.reason,/1名/);assert.equal(item.follow.state,'stopped');assert.equal(item.group.state,'stopped');assert.equal(item.gacha.state,'stopped');
  assert.equal(item.visitorDecision.state,'configured');
+ assert.equal(item.followPreview.state,'stopped');assert.match(item.followPreview.reason,/配信停止中・対象見込み/);assert.match(item.followPreview.reason,/実際の送信時に再確認/);
  const disabledNotice=Object.fromEntries((await readSystemStatus({db:ne.APP_NATIVE_BFF_DB,env:{...appEnv,APP_NATIVE_NOTIFICATION_ENABLED:'false'},features:{members:true,participation:true},now:scheduled})).items.map(x=>[x.key,x]));
  for(const key of ['application','visitor','visitorDecision','follow','group'])assert.equal(disabledNotice[key].state,'stopped');
  const disabledParticipation=Object.fromEntries((await readSystemStatus({db:ne.APP_NATIVE_BFF_DB,env:appEnv,features:{members:true,participation:false},now:scheduled})).items.map(x=>[x.key,x]));
