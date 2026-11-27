@@ -360,7 +360,8 @@ throw Error('unexpected path '+path);}};`;
   }
   assert.match(await evalInPage('document.getElementById("attendanceUndecided").textContent'),/未定 1件/);
   assert.equal(await evalInPage('getComputedStyle(document.querySelector(".attendance-badge.undecided")).color'),'rgb(18, 88, 158)');
-  assert.equal(await evalInPage('getComputedStyle(document.getElementById("attendanceUndecided")).color'),'rgb(118, 82, 10)');
+  assert.equal(await evalInPage('getComputedStyle(document.getElementById("attendanceUndecided")).color'),'rgb(116, 82, 23)');
+  assert.equal(await evalInPage('getComputedStyle(document.getElementById("attendanceUrgent")).color'),await evalInPage('getComputedStyle(document.getElementById("attendanceUndecided")).color'));
   assert.equal(await evalInPage('(()=>{const u=document.getElementById("attendanceUrgent"),p=document.getElementById("attendanceProgress"),m=document.getElementById("attendanceUndecided");return p.nextElementSibling===u&&u.nextElementSibling===m&&getComputedStyle(m,"::before").content.includes("⚠️")})()'),true);
   console.log('Actual Chromium attendance colors: green attend, blue undecided, red absent, neutral unanswered, yellow deadline warning PASS');
   assert.equal(await evalInPage('attendanceTest.calls.filter(x=>x[0]==="/api/attendance/submit")[0][1].attendanceStatus'),'undecided');assert.equal(await evalInPage('Object.hasOwn(attendanceTest.calls.filter(x=>x[0]==="/api/attendance/submit")[0][1],"category")'),false);
