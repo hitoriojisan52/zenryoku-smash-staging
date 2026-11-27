@@ -40,3 +40,34 @@
  dlg.addEventListener('close',()=>{epoch++;loading=false;refresh.disabled=false;clear();show('neutral','');});
  w.SMD1LineQuotaUI=Object.freeze({setup(actor){allowed=actor?.developerAvailable===true;open.hidden=!allowed;open.disabled=!allowed;if(!allowed){if(dlg.open)dlg.close();clear();}}});
 })(window);
+
+(function(w){
+ 'use strict';
+ const $=id=>document.getElementById(id),open=$('d1SystemStatusOpen'),dlg=$('d1SystemStatusDialog');if(!open||!dlg)return;
+ const refresh=$('d1SystemStatusRefresh'),status=$('d1SystemStatusMessage'),list=$('d1SystemStatusList'),checked=$('d1SystemStatusChecked');
+ const labels={configured:'設定有効',stopped:'停止中',limited:'限定検証',unknown:'未確認',excluded:'対象外'};
+ let allowed=false,epoch=0,loading=false;
+ const el=(tag,text,cls)=>{const n=document.createElement(tag);n.textContent=text;if(cls)n.className=cls;return n;};
+ const message=(kind,text)=>{status.className='stage-system-message stage-system-message--'+kind;status.textContent=text;};
+ function clear(){list.replaceChildren();checked.textContent='';}
+ async function load(){
+  if(!allowed||!dlg.open||loading)return;
+  loading=true;const n=++epoch;clear();refresh.disabled=true;message('processing','システム稼働状況を読み込んでいます…');
+  try{
+   const v=await w.SMD1Transport.call('/api/developer/system-status',{});
+   if(n!==epoch||!dlg.open||!allowed)return;
+   if(!Array.isArray(v?.items)||!Number.isFinite(Date.parse(v.checkedAt))||v.items.some(x=>!Object.hasOwn(labels,x.state)||typeof x.label!=='string'||typeof x.reason!=='string'))throw Error();
+   for(const x of v.items){
+    const card=el('article','','native-audit-card'),row=el('div','','native-system-status-row');
+    row.append(el('strong',x.label),el('span',labels[x.state],'native-system-state is-'+x.state));card.append(row,el('p',x.reason));list.append(card);
+   }
+   checked.textContent='確認日時：'+w.SMDate.dateTimeJst(v.checkedAt);
+   message(v.items.some(x=>x.state==='unknown')?'warning':'neutral',v.items.some(x=>x.state==='unknown')?'⚠️ 一部の状態を確認できませんでした。':'');
+  }catch{if(n===epoch&&dlg.open){clear();message('error','❌ システム稼働状況を取得できませんでした。');}}
+  finally{if(n===epoch){loading=false;refresh.disabled=false;}}
+ }
+ open.addEventListener('click',()=>{if(!allowed||dlg.open)return;dlg.showModal();void load();});
+ refresh.addEventListener('click',()=>void load());$('d1SystemStatusClose').addEventListener('click',()=>dlg.close());
+ dlg.addEventListener('close',()=>{epoch++;loading=false;refresh.disabled=false;clear();message('neutral','');});
+ w.SMD1SystemStatusUI=Object.freeze({setup(actor){allowed=actor?.developerAvailable===true;open.hidden=!allowed;open.disabled=!allowed;if(!allowed){if(dlg.open)dlg.close();clear();}}});
+})(window);

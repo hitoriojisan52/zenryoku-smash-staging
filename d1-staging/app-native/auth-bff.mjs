@@ -1,3 +1,4 @@
+import {readSystemStatus} from './developer-system-status.mjs';
 import {readAuditMembers,readAuditHistory} from './developer-audit.mjs';
 import {notificationEnabled,notificationSendEnabled,applicationNotificationSendEnabled,changeNotificationSetting,readNotificationHistory,sendMemberApplicationNotification,sendCommittedBusinessNotice} from './notifications.mjs';
 import {effectiveDutySql} from './effective-role.mjs';
@@ -458,6 +459,17 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchIm
    const v=await (writing?changeNotificationSetting:readNotificationHistory)({db:sessionBoundDb(c,s,clock),verifiedLineSubject:s.sub,body,auditHmacKey:c.auditKey,now:clock(),env});
    try{const after=await session(req,c,clock,true);if(after.memberBinding!==s.memberBinding||!await one(c,'SELECT member_id FROM members WHERE member_id=? AND line_user_id=? AND active=1 AND is_admin=1',s.memberBinding,s.sub))deny(403,'forbidden');}catch{deny(writing?503:403,writing?'result_unknown':'forbidden');}
    return json(200,v);
+  }
+  if(path===P+'developer/system-status'){
+   if(!c.developerEnabled||env.APP_NATIVE_BUSINESS_ENABLED!=='true')deny(404,'not_found');
+   if(req.method!=='POST')deny(405,'method_not_allowed');requireApi(req,c,true);
+   const s=await session(req,c,clock,true),body=await readBody(req,512);
+   if(Object.keys(body).length)deny(400,'invalid_input');
+   if(!await developerAuthorized(c.db,s.sub,s.memberBinding))deny(403,'forbidden');
+   const data=await readSystemStatus({db:sessionBoundDb(c,s,clock,false,true),env,now:clock(),features:{schedule:env.APP_NATIVE_SCHEDULE_UI==='true'||env.ZS_APP_STAGE_SCHEDULE_UI==='true',members:c.membersEnabled,participation:c.participationEnabled,collection:c.collectionEnabled,ledger:c.ledgerEnabled,receipt:c.receiptEnabled,match:c.matchEnabled,guest:c.guestShareEnabled,tournament:tournamentEnabled(env,c),smash:mySmashEnabled(env,c),smashPublic:mySmashMemberPublicEnabled(env),smashStore:env.APP_NATIVE_MY_SMASH_STORE_ENABLED==='true',smashWrites:env.APP_NATIVE_MY_SMASH_MUTATIONS_ENABLED==='true',smashManaged:env.APP_NATIVE_MY_SMASH_MANAGED_ENABLED==='true'&&env.APP_NATIVE_MY_SMASH_IMAGE_ENABLED==='true',smashSamples:mySmashSamplesEnabled(env)}});
+   const after=await session(req,c,clock,true);
+   if(after.sub!==s.sub||after.sh!==s.sh||after.memberBinding!==s.memberBinding||!await developerAuthorized(c.db,after.sub,after.memberBinding))deny(403,'forbidden');
+   return json(200,{ok:true,data});
   }
   if(path===P+'developer/line-quota'){
    if(!c.developerEnabled||!messagingReady(env)||env.APP_NATIVE_BUSINESS_ENABLED!=='true')deny(404,'not_found');
