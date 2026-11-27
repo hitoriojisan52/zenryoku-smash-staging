@@ -758,7 +758,7 @@ function legacyAssets(root){
  // Content-address the actual generated script, not the legacy version tag.
  // Native-only notification navigation; legacy Pages/GAS contract stays unchanged.
  assets['live.html']=assets['live.html'].replaceAll('メンバー権限管理','権限・通知設定');
- replaceAsset('live-access-v2.js',"$('memberAccessTitle').textContent='🔐 メンバー権限管理';","$('memberAccessTitle').textContent='🔐 権限・通知設定';");
+ replaceAsset('live-access-v2.js',"$('memberAccessTitle').textContent='🔐 メンバー権限管理';","$('memberAccessTitle').textContent='🔐 権限・通知設定';if($('memberAccessTitle').dataset.skyIcon){const title=$('memberAccessTitle'),symbol=document.createElement('span');symbol.className='sky-legacy-symbol';symbol.textContent='🔐 ';title.replaceChildren(symbol,document.createTextNode('権限・通知設定'));}");
  replaceAsset('live-access-v2.js','   async openFromCheckLink(){','   async openFromNoticeLink(){if(document.body.dataset.noticeAccess!=="true"||actorRole!=="admin")return false;await open();if(dialog.open)$("memberAccessPending").scrollIntoView?.({block:"start"});return true;},\n   async openFromCheckLink(){');
  const liveRevision=require('node:crypto').createHash('sha256').update(assets['live.js']).digest('hex');
  const liveSrc=/src="live\.js(?:\?v=[^"]+)?"/g;
@@ -767,6 +767,14 @@ function legacyAssets(root){
  // Ensure existing clients fetch the new common display formatter.
  const dateRevision=require('node:crypto').createHash('sha256').update(assets['date-format.js']).digest('hex');
  for(const name of ['live.html','match.html','match-view.html','visitor.html'])assets[name]=assets[name].replace(/src="date-format\.js(?:\?v=[^"]+)?"/g,'src="date-format.js?v='+dateRevision+'"');
+ // Latest Sky device feedback: preserve source controls and their handlers.
+ assets['live.html']=assets['live.html'].replace(/<h1>全力☆スマッシュ 運用管理[\s\S]*?<\/h1>/,'<h1 class="sky-home-title"><span>全力☆スマッシュ</span><span>集金管理</span></h1>');
+ assets['live.html']=assets['live.html'].replace(/(<button id="receiptBtn"[^>]*>[^<]*<\/button>)(<input id="homeReceipt"[^>]*>)(<button id="homeReceiptView"[^>]*>[^<]*<\/button>)/,'$3$1$2');
+ assets['live.html']=assets['live.html'].replace(/(<button\b[^>]*\bid="(?:d1DeveloperPinOpen|d1DeveloperMasterOpen|d1PerfOpen)"[^>]*>)/g,t=>t.replace('btn-outline','btn-blue'));
+ assets['live.html']=assets['live.html'].replace('<div id="memberAccessPending"></div>','<details class="sky-access-section" open><summary>登録申請</summary><div id="memberAccessPending"></div></details>').replace('<h3>利用者一覧</h3><div id="memberAccessMembers"></div>','<details class="sky-access-section" open><summary>利用者一覧</summary><div id="memberAccessMembers"></div></details>').replace('<div class="member-pending-heading"><h3>登録申請</h3>','<div class="member-pending-heading">');
+ // The existing card/table rule is presentation-only. Preserve the underlying table,
+ // finance ordering and buttons, and use the more compact 680px threshold in D1.
+ assets['stage-ui.css']=assets['stage-ui.css'].replaceAll(/max-width:\s*900px/g,'max-width:679px');
  // Apply the approved theme only to generated D1 screens using the existing static CSS asset route.
  const sky=require('./sky-premium-art.cjs');
  assets['sky-premium-icons.webp']=sky.art(root).toString('base64');

@@ -212,3 +212,54 @@ body.stage-ui[data-sky-theme] :is(#participantViewCards,#participantCards,#visit
 body.stage-ui[data-sky-theme] #participantViewCards .participant-card-person{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px;min-width:0;overflow-wrap:anywhere;}
 body.stage-ui[data-sky-theme] #participantViewCards .participant-card-name{min-width:0;overflow-wrap:anywhere;}
 body.stage-ui[data-sky-theme] #participantViewCards .participant-card-attendance{flex:none;white-space:nowrap;}
+
+/* Latest approved UI: a single ordinary card column at every device width. */
+body[data-sky-theme] .attendance-cards,
+body.stage-ui[data-sky-theme]:not(.visitor-member) > main.container:not(.match-container) > #list,
+body.stage-ui[data-sky-theme] :is(#participantCards,#participantViewCards,#visitorAdminCards,#visitorMineCards,#d1AllVisitorCards,#scheduleList):not([hidden]),
+body.stage-ui[data-sky-theme] #smashContent:not([hidden]):has(#smashTotals){grid-template-columns:minmax(0,1fr);}
+body.stage-ui[data-sky-theme] :is(#list,#participantCards,#participantViewCards,#visitorAdminCards,#visitorMineCards,#d1AllVisitorCards,#scheduleList)>:only-child{max-width:none;}
+body[data-sky-theme] #manageDialog .manage-grid{grid-template-columns:repeat(2,minmax(0,1fr));}
+/* One consistent content width for ordinary pages; financial table and court board are wider. */
+body.stage-ui[data-sky-theme] > main.container:not(.match-container),body.stage-ui[data-sky-theme].visitor-page > main:is(#visitorAdminDialog,#visitorDialog,#scheduleDialog,#participantViewShell).visitor-shell,body[data-sky-theme] .attendance-shell,body[data-sky-theme] .smash-shell{width:100%;max-width:920px;box-sizing:border-box;margin-inline:auto;}
+body.stage-ui[data-sky-theme] dialog:is(#participantDialog,#scheduleDialog,#visitorAdminDialog,#d1AllVisitorDialog,#memberAccessDialog,#d1TournamentDialog,#manageDialog){width:calc(100% - 16px);max-width:920px;box-sizing:border-box;}
+body[data-sky-theme] .sky-home-title{display:flex;flex-direction:column;align-items:flex-start;gap:0;line-height:1.2;font-size:clamp(13px,3.5vw,19px);white-space:nowrap;}
+body[data-sky-theme] .sky-home-title::before{display:none;}
+body[data-sky-theme] :is(.stage-dialog-toolbar>h2,.app-header>h1,.visitor-page-header>h1,.attendance-header>h1,h1[data-sky-icon]){color:#174d7a;}
+body[data-sky-theme] .stage-dialog-toolbar>h2[data-sky-icon]::before{width:25px;height:25px;}
+body[data-sky-theme] .manage-section-heading[data-sky-icon]::before{width:24px;height:24px;}
+body[data-sky-theme] #participantViewCards .participant-card-person{display:grid;grid-template-columns:3ch minmax(0,1fr);column-gap:5px;row-gap:2px;align-items:baseline;}
+body[data-sky-theme] #participantViewCards .participant-card-number{grid-column:1;grid-row:1;text-align:right;font-variant-numeric:tabular-nums;}
+body[data-sky-theme] #participantViewCards .participant-card-name-group{grid-column:2;display:flex;align-items:baseline;flex-wrap:wrap;gap:4px;min-width:0;}
+body[data-sky-theme] #participantViewCards .participant-card-memo{padding-inline-start:calc(3ch + 5px);}
+body[data-sky-theme] #list .type.long-press-type{background:#e8edf2;color:#435361;border:1px solid #d8e2e9;border-radius:4px;font-size:11px;line-height:1.35;}
+body.stage-ui[data-sky-theme].access-v2-active #memberAccessDialog{max-height:calc(100dvh - 16px);overflow-y:auto;overscroll-behavior:contain;}
+body[data-sky-theme] #memberAccessDialog .sky-access-section,body[data-sky-theme] #memberAccessDialog .access-history-v2{border:1px solid var(--sky-border);border-radius:8px;padding:6px 8px;margin:6px 0;}
+body[data-sky-theme] #memberAccessDialog :is(.sky-access-section,.access-history-v2)>summary{font-weight:700;color:#174d7a;cursor:pointer;padding:5px 0;}
+body[data-sky-theme] #memberAccessDialog :is(#memberAccessPending,#memberAccessMembers){max-height:none;overflow:visible;}
+body[data-sky-theme] #memberAccessDialog .native-notice-toggle{display:flex;justify-content:space-between;align-items:center;gap:8px;}
+body[data-sky-theme] #memberAccessDialog .native-notice-toggle button[aria-pressed]{position:relative;flex:none;margin-inline-start:auto;width:64px;min-width:64px;height:30px;padding:2px 3px 2px 22px;border-radius:18px;background:#d6dfe7;color:#34495c;font-size:11px;box-shadow:none;}
+body[data-sky-theme] #memberAccessDialog .native-notice-toggle button[aria-pressed]::after{content:"";position:absolute;left:4px;top:5px;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 1px 2px #0003;}
+body[data-sky-theme] #memberAccessDialog .native-notice-toggle button[aria-pressed=true]{background:#237a43;color:#fff;padding:2px 22px 2px 3px;}
+body[data-sky-theme] #memberAccessDialog .native-notice-toggle button[aria-pressed=true]::after{left:auto;right:4px;}
+body[data-sky-theme] #memberAccessDialog .native-notice-toggle button:disabled{opacity:.55;}
+body[data-sky-theme] #d1TournamentList{display:grid;grid-template-columns:minmax(0,1fr);gap:5px;}
+body[data-sky-theme] #d1TournamentList .native-tournament-card{border:1px solid var(--sky-border);padding:9px 10px;margin:0;overflow-wrap:anywhere;}
+body[data-sky-theme] #d1TournamentList .native-tournament-card strong{font-size:15px;color:#174d7a;}
+body[data-sky-theme] #d1TournamentList .native-tournament-card p{margin:3px 0;line-height:1.4;}
+@media(min-width:680px){body.stage-ui[data-sky-theme] #ledgerDialog.ledger-dialog{width:calc(100% - 16px);max-width:1160px;box-sizing:border-box;}body.stage-ui[data-sky-theme] #ledgerDialog .ledger-scroll{overflow-x:auto;}}
+
+body[data-sky-theme] h2[data-sky-icon]{color:#174d7a;}
+
+/* Approved A: sport-logo typography, no external font or semantic changes.
+   Do not style confirmation dialogs or the separate gacha reveal. */
+body[data-sky-theme]:not(:has(#smashGacha)) :is(.app-header>h1,.attendance-header>h1,.visitor-page-header>h1,h1[data-sky-icon],.stage-dialog-toolbar>h2,h2[data-sky-icon]){
+ position:relative;isolation:isolate;font-weight:900;font-style:italic;letter-spacing:.035em;color:#125484;
+ text-shadow:0 1px 0 #fff;line-height:1.3;padding-block-end:5px;
+}
+body[data-sky-theme]:not(:has(#smashGacha)) :is(.app-header>h1,.attendance-header>h1,.visitor-page-header>h1,h1[data-sky-icon],.stage-dialog-toolbar>h2,h2[data-sky-icon])::after{
+ content:"";position:absolute;left:0;right:0;bottom:0;height:3px;pointer-events:none;
+ background:linear-gradient(110deg,#128bc6 0 12%,transparent 12% 15%,#69c7ec 15% 23%,transparent 23% 26%,#9bdcf4 26%,transparent 100%);
+}
+body[data-sky-theme] .sky-home-title>span:first-child{font-size:1.15em;font-weight:900;letter-spacing:.035em;}
+body[data-sky-theme] .sky-home-title>span:last-child{font-size:.9em;}

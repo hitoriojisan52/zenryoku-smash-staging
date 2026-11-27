@@ -234,10 +234,10 @@ const d=require('../scripts/app-native-business-stage.cjs');
  }
 
  assert.match(assets['live.html'],/id="d1MatchArchiveOpen"/);assert.match(assets['d1-match-archive.js'],/SMD1MatchArchive/);
- assert.match(assets['live.html'],/id="d1DeveloperHeading"[^>]*hidden>🛠️ 開発者メニュー/);
- assert.match(assets['live.html'],/id="d1DeveloperPinOpen"[^>]*hidden disabled>🔑 パスフレーズ設定/);
+ assert.match(assets['live.html'],/id="d1DeveloperHeading"[^>]*hidden[^>]*><span class="sky-legacy-symbol">🛠️ <\/span>開発者メニュー/);
+ assert.match(assets['live.html'],/id="d1DeveloperPinOpen"[^>]*hidden disabled(?:[^>]*)><span class="sky-legacy-symbol">🔑 <\/span>パスフレーズ設定/);
  for(const id of ['Current','Next','Confirm'])assert.match(assets['live.html'],new RegExp('id="d1DeveloperPin'+id+'" type="text"'));
- assert.match(assets['live.html'],/id="d1DeveloperMasterCurrent" type="text" readonly/);assert.match(assets['live.html'],/id="d1DeveloperMasterOpen"[^>]*hidden disabled>🔑 パスフレーズ設定/);
+ assert.match(assets['live.html'],/id="d1DeveloperMasterCurrent" type="text" readonly/);assert.match(assets['live.html'],/id="d1DeveloperMasterOpen"[^>]*hidden disabled[^>]*><span class="sky-legacy-symbol">🔑 <\/span>パスフレーズ設定/);
  assert.match(assets['d1-developer-enroll.js'],/developerMasterAvailable!==true/);
  const menuHtml=assets['live.html'].match(/<dialog id="manageDialog"[\s\S]*?<\/dialog>/)[0];
  const order=['cashCounter','openLedger','managePeople','matchManage','d1AuditOpen','d1AllVisitorOpen','d1DeveloperMasterOpen','d1PerfOpen','d1ReceiptReviewOpen','d1ArchiveHubOpen'];assert.deepEqual(order.map(id=>menuHtml.indexOf('id="'+id+'"')).slice().sort((a,b)=>a-b),order.map(id=>menuHtml.indexOf('id="'+id+'"')));assert.ok(order.every(id=>menuHtml.includes('id="'+id+'"')));
@@ -326,7 +326,7 @@ const d=require('../scripts/app-native-business-stage.cjs');
  const scriptSha=require('node:crypto').createHash('sha256').update(assets['live.js']).digest('hex');
  assert.ok(assets['live.html'].includes('src="live.js?v='+scriptSha+'"'));
  assert.match(assets['live.html'],/<form id="ledgerEditForm" novalidate>/);
- assert.match(assets['live.html'],/💴 立替精算<\/h2><p class="native-entry-description">/);assert.match(assets['live.html'],/id="ledgerEditTitle">📊 収支を追加<\/h2>/);assert.match(assets['stage-ui.css'],/#reimbursementForm,\.stage-ui #ledgerEditForm\{padding:6px 9px 8px\}/);
+ assert.match(assets['live.html'],/<span class="sky-legacy-symbol">💴 <\/span>立替精算<\/h2><p class="native-entry-description">/);assert.match(assets['live.html'],/id="ledgerEditTitle">📊 収支を追加<\/h2>/);assert.match(assets['stage-ui.css'],/#reimbursementForm,\.stage-ui #ledgerEditForm\{padding:6px 9px 8px\}/);
  assert.match(assets['live.js'],/収支の内容を修正してください。/);
  for(const id of ['ledgerEditIncome','ledgerEditExpense','ledgerReimbursementAmount','reimbursementAmount']){
   const tag=[...assets['live.html'].matchAll(/<input\b[^>]*>/g)].find(m=>m[0].includes('id="'+id+'"'))?.[0];
