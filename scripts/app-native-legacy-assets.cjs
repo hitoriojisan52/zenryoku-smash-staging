@@ -784,7 +784,7 @@ function legacyAssets(root){
  replaceAsset('live-access-v2.js','  pending.replaceChildren();members.replaceChildren();','  pending.replaceChildren();members.replaceChildren();\n  const pendingSummary=$("skyPendingSummary");if(pendingSummary)pendingSummary.textContent=snapshot.pending.length?"登録申請（承認待ち "+snapshot.pending.length+"件）":"登録申請";');
  replaceAsset('live-access-v2.js','   frame.head.append(select); // upper-right of the participant-style card','   frame.actions.append(select);');
  replaceAsset('live-access-v2.js','frame.actions.append(edit,change,withdraw);','frame.actions.append(change,edit,withdraw);');
- replaceAsset('match.js',"const kind=editable&&count<4?'stage-system-message--warning':'stage-system-message--neutral';","const kind=editable&&count<4?'stage-system-message--warning':editable?'stage-system-message--neutral':'stage-system-message--info';");
+ // Uncreated match is passive guidance, neutral gray per ui-system-message-policy-v1693.
  // Apply the approved theme only to generated D1 screens using the existing static CSS asset route.
  const sky=require('./sky-premium-art.cjs');
  assets['sky-premium-icons.webp']=sky.art(root).toString('base64');

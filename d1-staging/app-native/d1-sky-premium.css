@@ -282,3 +282,6 @@ body.stage-ui[data-sky-theme] :is(.native-notice-card,.native-audit-card) strong
 body.stage-ui[data-sky-theme] :is(.native-notice-card,.native-audit-card) p{font-size:13px;line-height:1.4;margin:3px 0;}
 body.stage-ui[data-sky-theme] #participantViewCards .participant-card-memo{font-size:12px;}
 body.stage-ui[data-sky-theme] #participantViewCards .participant-card-number{min-width:3ch;}
+
+/* Override the older auto margin with its actual selector specificity. */
+body.stage-ui[data-sky-theme] > main.container .expense-box > .expense-actions > .stage-money-save-pair{margin-inline-start:0;margin-left:0;}
