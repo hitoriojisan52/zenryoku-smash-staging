@@ -421,7 +421,7 @@ function legacyAssets(root){
  const sampleIds=Array.from({length:24},(_,i)=>'S'+String(i+1).padStart(2,'0'));
  if(Object.keys(sampleData).length!==sampleIds.length)throw Error('Sample art count mismatch');
  for(const id of sampleIds){const v=sampleData[id],b=Buffer.from(v?.base64||'','base64');if(!v||b.length!==v.bytes||b.length>40000||b.toString('base64')!==v.base64||b.toString('ascii',0,4)!=='RIFF'||b.toString('ascii',8,12)!=='WEBP'||require('node:crypto').createHash('sha256').update(b).digest('hex')!==v.sha256)throw Error('Sample art digest mismatch: '+id);assets['smash-sample-v1-'+id+'.webp']=v.base64;}
- Object.assign(assets,require('./my-smash-nr-art.cjs').loadNrArt(root));
+ Object.assign(assets,require('./my-smash-nr-art.cjs').loadNrArtworkUpdates(root).assets);
  for(const m of assets['attendance.html'].matchAll(/(?:src|href)="([^"]+)"/g)){
   const v=m[1].split('?')[0];
   if(v==='https://static.line-scdn.net/liff/edge/2/sdk.js'||v==='d1-live-transport.js')continue;
