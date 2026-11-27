@@ -102,10 +102,15 @@ module.exports=async function(){
  const control=sql.prepare("SELECT version FROM app_smash_draw_control WHERE singleton_key='smash'").get();
  const refreshBody={operationId:randomUUID(),expectedVersion:ver,expectedDrawVersion:control.version,action:'nrCatalogRefresh'};
  const nrCtx={...ctx(refreshBody),mySmashManagedEnabled:true,mySmashNrRefreshAssets:fakeAssets};
+ const readRefresh=assets=>readMySmashAdmin({...ctx({}),mySmashManagedEnabled:true,mySmashNrRefreshAssets:assets});
+ assert.equal(Object.hasOwn(await readRefresh(null),'nrRefresh'),false);
+ assert.deepEqual((await readRefresh({})).nrRefresh,{ready:false,reason:'assets'});
+ assert.deepEqual((await readRefresh(fakeAssets)).nrRefresh,{ready:true,reason:'ready'});
  await assert.rejects(changeMySmashAdmin(ctx(refreshBody)),/forbidden/);
  await assert.rejects(changeMySmashAdmin({...nrCtx,mySmashNrRefreshAssets:{}}),/unavailable/);
  await assert.rejects(changeMySmashAdmin({...nrCtx,body:{...refreshBody,expectedDrawVersion:control.version+1}}),/conflict/);
  sql.exec("INSERT INTO app_smash_managed_card_content(card_id,display_name,art_key,effect,version) VALUES('N-01','既存編集','S01','none',1)");
+ assert.deepEqual((await readRefresh(fakeAssets)).nrRefresh,{ready:false,reason:'overrides'});
  await assert.rejects(changeMySmashAdmin(nrCtx),/conflict/);
  sql.exec("DELETE FROM app_smash_managed_card_content WHERE card_id='N-01'"); // fictional fixture only
  const snapshot=()=>['app_smash_inventory','app_smash_ticket_journal','app_smash_operations','app_smash_card_marks'].map(t=>JSON.stringify(sql.prepare('SELECT * FROM '+t+' ORDER BY rowid').all()));
@@ -120,6 +125,7 @@ module.exports=async function(){
 
  const resultNr=await changeMySmashAdmin(nrCtx);assert.equal(resultNr.N,50);assert.equal(resultNr.R,30);ver++;
  assert.deepEqual(await changeMySmashAdmin(nrCtx),resultNr);assert.deepEqual(snapshot(),beforeNr);
+ assert.deepEqual((await readRefresh(fakeAssets)).nrRefresh,{ready:false,reason:'applied'});
  assert.equal(sql.prepare("SELECT COUNT(*) n FROM app_smash_cards WHERE rarity IN ('N','R')").get().n,80);
  assert.equal(sql.prepare("SELECT state FROM app_smash_draw_control").get().state,'paused');
  const walletAfter=await readMySmashWallet(ctx({offset:0}));

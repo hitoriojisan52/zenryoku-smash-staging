@@ -6,7 +6,7 @@ import {sanitizeCardJpeg,cardImageHash} from './my-smash-image.mjs';
 import {validSample,sampleCatalogSql,projectSamples,sampleInput,planSampleChange,sampleSelectionFence} from './my-smash-samples.mjs';
 import {mySmashPoolQuery,mySmashPoolReady,mySmashAdminCount,mySmashFormalCount,mySmashLrWeight,pauseMySmashIfPoolInvalid} from './my-smash-store.mjs';
 import {nrCatalogVersionSql} from './my-smash-nr-catalog-state.mjs';
-import {NR_CATALOG} from './my-smash-nr-catalog-v2.mjs';
+import {NR_CATALOG,planNrCatalogV2} from './my-smash-nr-catalog-v2.mjs';
 import {buildNrCatalogRefreshStatements} from './my-smash-nr-catalog-refresh-candidate.mjs';
 const q=(db,s,...v)=>db.prepare(s).bind(...v);
 const fail=code=>{throw Object.assign(Error(code),{code});};
@@ -19,17 +19,50 @@ const authority="EXISTS(SELECT 1 FROM members m JOIN app_developer_accounts d ON
 function auth(db,s,strict=false){if(s?.source!=='liff'||!idOk(s.memberBinding)||typeof s.sub!=='string'||!/^U[0-9a-f]{32}$/i.test(s.sub))fail('forbidden');return strict?guard(db,authority,s.memberBinding,s.sub):q(db,'SELECT '+authority+' AS authorized',s.memberBinding,s.sub);}
 async function batch(db,ss){const rs=await db.batch(ss);if(!Array.isArray(rs)||rs.length!==ss.length||rs.some(x=>x?.success!==true||!Array.isArray(x.results)))fail('unavailable');return rs.map(x=>x.results);}
 async function assertAuth(db,s){const [r]=await batch(db,[auth(db,s)]);if(r[0]?.authorized!==1)fail('forbidden');}
-const config="SELECT a.version,p.scope,p.version AS publicationVersion,t.state AS program,e.activated_at,d.state AS drawState,d.version AS drawVersion,d.reason,"+mySmashAdminCount+" AS admins,"+mySmashFormalCount+" AS formalAdmins,("+mySmashPoolReady+") AS poolReady FROM app_smash_admin_control a JOIN app_smash_publication p USING(singleton_key) JOIN app_smash_ticket_program t USING(singleton_key) JOIN app_smash_program_epoch e USING(singleton_key) JOIN app_smash_draw_control d USING(singleton_key) WHERE a.singleton_key='smash'";
+const config="SELECT a.version,p.scope,p.version AS publicationVersion,t.state AS program,e.activated_at,d.state AS drawState,d.version AS drawVersion,d.reason,"+mySmashAdminCount+" AS admins,"+mySmashFormalCount+" AS formalAdmins,("+mySmashPoolReady+") AS poolReady,"+nrCatalogVersionSql+" AS nrVersion FROM app_smash_admin_control a JOIN app_smash_publication p USING(singleton_key) JOIN app_smash_ticket_program t USING(singleton_key) JOIN app_smash_program_epoch e USING(singleton_key) JOIN app_smash_draw_control d USING(singleton_key) WHERE a.singleton_key='smash'";
 const memberQuery="SELECT m.member_id,m.display_name,m.is_admin,CASE WHEN d.member_id IS NOT NULL THEN 1 ELSE 0 END AS developer,CASE WHEN f.member_id IS NOT NULL THEN 1 ELSE 0 END AS formal,CASE WHEN a.member_id IS NOT NULL THEN 1 ELSE 0 END AS limited,p.consent,p.owner_enabled,p.developer_stopped,p.version AS profile_version,CASE WHEN p.consent='accepted' THEN p.display_name ELSE NULL END AS card_name,CASE WHEN p.consent='accepted' THEN p.sample_id ELSE NULL END AS sample_id,COALESCE((SELECT SUM(j.delta) FROM app_smash_ticket_journal j WHERE j.member_id=m.member_id),0) AS balance FROM members m LEFT JOIN app_developer_accounts d ON d.member_id=m.member_id LEFT JOIN app_smash_formal_developer_admin f ON f.member_id=m.member_id LEFT JOIN app_smash_publication_members a ON a.member_id=m.member_id LEFT JOIN app_smash_profiles p ON p.member_id=m.member_id WHERE m.active=1 ORDER BY m.name_kana,m.member_id LIMIT 1001";
 const profileEligible="EXISTS(SELECT 1 FROM app_smash_profiles p JOIN members m ON m.member_id=p.member_id WHERE p.member_id=? AND m.active=1 AND p.consent='accepted' AND p.owner_enabled=1 AND p.developer_stopped=0)";
 const receipt=(db,op)=>q(db,"SELECT * FROM app_smash_admin_operations WHERE operation_id=?",op);
 function project(rows,actor,hash=null){if(!rows.length)return null;const row=rows[0];if(row.actor_member_id!==actor)fail('forbidden');if(hash!==null&&row.request_hash!==hash)fail('conflict');try{return JSON.parse(row.response_json);}catch{fail('unavailable');}}
-export async function readMySmashAdmin({db,session:s,body:b,mySmashImageEnabled=false,mySmashManagedEnabled=false,mySmashSamplesEnabled=false}){
+const nrRowsSql="SELECT c.card_id,c.rarity,c.enabled,c.owner_member_id,f.display_name,f.art_key FROM app_smash_cards c LEFT JOIN app_smash_card_content f USING(card_id) WHERE c.rarity IN ('N','R') ORDER BY c.card_id";
+const nrOverridesSql="SELECT COUNT(*) AS n FROM app_smash_managed_card_content a JOIN app_smash_cards c USING(card_id) WHERE c.rarity IN ('N','R')";
+const nrRows=rows=>rows.map(x=>({cardId:x.card_id,rarity:x.rarity,name:x.display_name,artKey:x.art_key,enabled:x.enabled===1}));
+async function verifyNrRefreshAssets(assets){
+ const verifiedAssets=[];
+ try{
+  if(Object.keys(assets).filter(k=>k.startsWith('smash-nr-v2-')).length!==80)fail('unavailable');
+  for(const c of NR_CATALOG){
+   const encoded=assets['smash-nr-v2-'+c.cardId+'.webp'];
+   if(typeof encoded!=='string'||encoded.length>80000)fail('unavailable');
+   const bytes=Uint8Array.from(atob(encoded),x=>x.charCodeAt(0));
+   if(bytes.length<26||bytes.length>60000||String.fromCharCode(...bytes.slice(0,4))!=='RIFF'||String.fromCharCode(...bytes.slice(8,12))!=='WEBP')fail('unavailable');
+   const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),x=>x.toString(16).padStart(2,'0')).join('');
+   verifiedAssets.push({artKey:c.artKey,sha256:hash,bytes:bytes.length,width:320,height:320});
+  }
+  if(new Set(verifiedAssets.map(x=>x.sha256)).size!==80)fail('unavailable');
+ }catch{fail('unavailable');}
+ return verifiedAssets;
+}
+async function readNrRefreshStatus(db,s,assets,current){
+ if(current.nrVersion===2)return {ready:false,reason:'applied'};
+ try{await verifyNrRefreshAssets(assets);}catch{return {ready:false,reason:'assets'};}
+ const [,states,rows,overrides]=await batch(db,[auth(db,s,true),q(db,config),q(db,nrRowsSql),q(db,nrOverridesSql)]);
+ const fresh=states[0];
+ if(states.length!==1||fresh.version!==current.version||fresh.drawVersion!==current.drawVersion||fresh.nrVersion!==1||overrides.length!==1||!Number.isSafeInteger(overrides[0].n)||overrides[0].n<0)return {ready:false,reason:'conflict'};
+ if(fresh.program==='retired')return {ready:false,reason:'retired'};
+ if(overrides[0].n!==0)return {ready:false,reason:'overrides'};
+ try{if(rows.some(x=>x.owner_member_id!==null)||planNrCatalogV2(nrRows(rows)).state!=='ready')return {ready:false,reason:'conflict'};}catch{return {ready:false,reason:'conflict'};}
+ if(fresh.drawState!=='paused')return {ready:false,reason:'pause'};
+ return {ready:true,reason:'ready'};
+}
+export async function readMySmashAdmin({db,session:s,body:b,mySmashImageEnabled=false,mySmashManagedEnabled=false,mySmashSamplesEnabled=false,mySmashNrRefreshAssets=null}){
  exact(b,[]);await assertAuth(db,s);
  const [,state,members,pools,lr,cards,samples]=await batch(db,[auth(db,s,true),q(db,config),q(db,mySmashImageEnabled?memberQuery.replace('p.version AS profile_version,',"p.version AS profile_version,CASE WHEN p.consent='accepted' AND EXISTS(SELECT 1 FROM app_smash_profile_images im WHERE im.member_id=m.member_id) THEN 1 ELSE 0 END AS has_image,"):memberQuery),q(db,"SELECT rarity,COUNT(*) AS n FROM ("+mySmashPoolQuery+") GROUP BY rarity"),q(db,"SELECT c.card_id,f.display_name,f.art_key,"+mySmashLrWeight+" AS weight FROM app_smash_cards c JOIN app_smash_card_content f USING(card_id) WHERE c.rarity='LR' AND c.enabled=1 ORDER BY c.card_id"),q(db,"SELECT c.card_id,c.rarity,f.display_name,f.art_key FROM app_smash_cards c JOIN app_smash_card_content f USING(card_id) WHERE c.rarity IN ('N','R','LR') AND c.enabled=1 ORDER BY c.rarity,c.card_id LIMIT 181"),...(mySmashSamplesEnabled?[q(db,sampleCatalogSql)]:[])]);
  if(state.length!==1||members.length>1000||lr.length>100||cards.length>180)fail('unavailable');await assertAuth(db,s);
  if(mySmashManagedEnabled){const [,managed]=await batch(db,[auth(db,s,true),q(db,'SELECT card_id,display_name,art_key FROM app_smash_managed_card_content')]);const byId=new Map(managed.map(x=>[x.card_id,x]));for(const x of [...cards,...lr]){const m=byId.get(x.card_id);if(m){x.display_name=m.display_name;x.art_key=m.art_key;}}}
- return {state:state[0],...(mySmashSamplesEnabled?{samples:projectSamples(samples,true)}:{}),members:members.map(m=>({memberId:m.member_id,name:m.display_name,admin:m.is_admin===1,developer:m.developer===1,formal:m.formal===1,limited:m.limited===1,consent:m.consent??'unaccepted',ownerEnabled:m.owner_enabled===1&&(!mySmashManagedEnabled||m.developer_stopped!==1),developerStopped:m.developer_stopped===1,profileVersion:m.profile_version??0,cardName:m.card_name,sampleId:m.sample_id,...(mySmashImageEnabled?{hasImage:m.has_image===1}:{}),balance:m.balance})),pools:Object.fromEntries(pools.map(x=>[x.rarity,x.n])),lr:lr[0]??null,lrCards:lr.map(c=>({cardId:c.card_id,name:c.display_name,artKey:c.art_key,weight:c.weight})),cards:cards.map(c=>({cardId:c.card_id,rarity:c.rarity,name:c.display_name,artKey:c.art_key}))};
+ const nrRefresh=mySmashManagedEnabled&&mySmashNrRefreshAssets?await readNrRefreshStatus(db,s,mySmashNrRefreshAssets,state[0]):null;
+ if(nrRefresh)await assertAuth(db,s);
+ return {state:state[0],...(nrRefresh?{nrRefresh}:{}),...(mySmashSamplesEnabled?{samples:projectSamples(samples,true)}:{}),members:members.map(m=>({memberId:m.member_id,name:m.display_name,admin:m.is_admin===1,developer:m.developer===1,formal:m.formal===1,limited:m.limited===1,consent:m.consent??'unaccepted',ownerEnabled:m.owner_enabled===1&&(!mySmashManagedEnabled||m.developer_stopped!==1),developerStopped:m.developer_stopped===1,profileVersion:m.profile_version??0,cardName:m.card_name,sampleId:m.sample_id,...(mySmashImageEnabled?{hasImage:m.has_image===1}:{}),balance:m.balance})),pools:Object.fromEntries(pools.map(x=>[x.rarity,x.n])),lr:lr[0]??null,lrCards:lr.map(c=>({cardId:c.card_id,name:c.display_name,artKey:c.art_key,weight:c.weight})),cards:cards.map(c=>({cardId:c.card_id,rarity:c.rarity,name:c.display_name,artKey:c.art_key}))};
 }
 
 // Developer-only, bounded read of inventory and ticket journal. No original
@@ -72,23 +105,11 @@ async function refreshNrCatalog({db,session:s,body:b,auditHmacKey,now,mySmashMan
  if(!uuid(b.operationId)||![b.expectedVersion,b.expectedDrawVersion].every(v=>Number.isSafeInteger(v)&&v>0&&v<Number.MAX_SAFE_INTEGER))fail('invalid_input');
  await assertAuth(db,s);
  const op=b.operationId.toLowerCase(),actor=s.memberBinding,at=now.toISOString(),assets=mySmashNrRefreshAssets;
- const verifiedAssets=[];
- try{
-  if(Object.keys(assets).filter(k=>k.startsWith('smash-nr-v2-')).length!==80)fail('unavailable');
-  for(const c of NR_CATALOG){
-   const encoded=assets['smash-nr-v2-'+c.cardId+'.webp'];
-   if(typeof encoded!=='string'||encoded.length>80000)fail('unavailable');
-   const bytes=Uint8Array.from(atob(encoded),x=>x.charCodeAt(0));
-   if(bytes.length<26||bytes.length>60000||String.fromCharCode(...bytes.slice(0,4))!=='RIFF'||String.fromCharCode(...bytes.slice(8,12))!=='WEBP')fail('unavailable');
-   const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),x=>x.toString(16).padStart(2,'0')).join('');
-   verifiedAssets.push({artKey:c.artKey,sha256:hash,bytes:bytes.length,width:320,height:320});
-  }
-  if(new Set(verifiedAssets.map(x=>x.sha256)).size!==80)fail('unavailable');
- }catch{fail('unavailable');}
+ const verifiedAssets=await verifyNrRefreshAssets(assets);
  const hash=await appNativeHashRequest(auditHmacKey,['my-smash-nr-refresh.v2',actor,b.expectedVersion,b.expectedDrawVersion,verifiedAssets.map(x=>[x.artKey,x.sha256])]);
  const [,previous,state,rows,overrides]=await batch(db,[auth(db,s,true),receipt(db,op),q(db,config),q(db,"SELECT c.card_id,c.rarity,c.enabled,c.owner_member_id,f.display_name,f.art_key FROM app_smash_cards c LEFT JOIN app_smash_card_content f USING(card_id) WHERE c.rarity IN ('N','R') ORDER BY c.card_id"),q(db,"SELECT COUNT(*) AS n FROM app_smash_managed_card_content a JOIN app_smash_cards c USING(card_id) WHERE c.rarity IN ('N','R')")]);
  const replay=project(previous,actor,hash);if(replay)return replay;
- const old=state[0];if(state.length!==1||old.version!==b.expectedVersion||old.drawVersion!==b.expectedDrawVersion||old.drawState!=='paused'||old.program==='retired'||overrides.length!==1||overrides[0].n!==0||rows.length!==36||rows.some(x=>x.owner_member_id!==null))fail('conflict');
+ const old=state[0];if(state.length!==1||old.version!==b.expectedVersion||old.drawVersion!==b.expectedDrawVersion||old.drawState!=='paused'||old.program==='retired'||old.nrVersion!==1||overrides.length!==1||overrides[0].n!==0||rows.length!==36||rows.some(x=>x.owner_member_id!==null))fail('conflict');
  let plan;
  try{plan=buildNrCatalogRefreshStatements({rows:rows.map(x=>({cardId:x.card_id,rarity:x.rarity,name:x.display_name,artKey:x.art_key,enabled:x.enabled===1})),verifiedAssets,adminVersion:b.expectedVersion,drawVersion:b.expectedDrawVersion,operationId:op,actorMemberId:actor,requestHash:hash,at});}catch{fail('conflict');}
  try{
