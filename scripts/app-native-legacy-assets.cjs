@@ -52,7 +52,7 @@ const collectionUiEdits=[
  ],
  [
   " const value=Number(el.value);\n if(!Number.isSafeInteger(value)||kind==='expense'&&value<0){\n  el.value=old;\n  setAmountStatus_(status,'金額を確認してください','warning');",
-  " const value=kind==='adjustment'?adjustmentValue_():Number(el.value);\n if(el.value.trim()===''||!Number.isSafeInteger(value)||Number(el.value)<0||el.validity?.badInput||kind==='adjustment'&&(!Number.isSafeInteger(ledger.income-old+value)||ledger.income-old+value<0)){\n  restoreAmount_(kind,old);amountNotice_('金額を確認してください');"
+  " const value=kind==='adjustment'?adjustmentValue_():Number(el.value);\n if(el.value.trim()===''||!Number.isSafeInteger(value)||Number(el.value)<0||el.validity?.badInput||kind==='adjustment'&&!Number.isSafeInteger(ledger.income-old+value)){\n  restoreAmount_(kind,old);amountNotice_('金額を確認してください');"
  ],
  [
   " S.pending.add('amount');setAmountStatus_(status,(kind==='adjustment'?'当日補正':'当日支出')+'を保存中…','processing');",

@@ -62,7 +62,7 @@ function balances(rows,removed){
  for(const l of rows){
   if(!dateOk(l.ledger_date)||!Number.isSafeInteger(l.version)||l.version<0||
      !Number.isSafeInteger(l.balance_yen)||!Number.isSafeInteger(l.income_yen)||!Number.isSafeInteger(l.expense_yen)||
-     l.income_yen<0||l.expense_yen<0||!['opening','practice','reimbursement','other'].includes(l.kind)||
+     (l.kind!=='practice'&&l.income_yen<0)||l.expense_yen<0||!['opening','practice','reimbursement','other'].includes(l.kind)||
      !['open','confirmed'].includes(l.status))deny('conflict');
   if(l.kind==='opening'){
    if(old!==null||l.status!=='confirmed'||l.balance_yen<0||l.income_yen!==0||l.expense_yen!==0||removed.has(l.row_id))deny('conflict');

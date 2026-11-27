@@ -23,13 +23,13 @@ export async function planLedgerDelta(db,p,delta,options={}){
  if(target.length!==1)fail();
  const before=target[0],changes=[];if(options.expectedVersion!==undefined&&before.version!==options.expectedVersion)fail();let balance=null,old=null;
  for(const l of list){
-  if(typeof l.row_id!=='string'||!/^\d{4}-\d\d-\d\d$/.test(l.ledger_date)||!['opening','practice','reimbursement','other'].includes(l.kind)||!['open','confirmed'].includes(l.status)||![l.income_yen,l.expense_yen,l.balance_yen,l.version].every(Number.isSafeInteger)||l.income_yen<0||l.expense_yen<0||l.version<0)fail();
+  if(typeof l.row_id!=='string'||!/^\d{4}-\d\d-\d\d$/.test(l.ledger_date)||!['opening','practice','reimbursement','other'].includes(l.kind)||!['open','confirmed'].includes(l.status)||![l.income_yen,l.expense_yen,l.balance_yen,l.version].every(Number.isSafeInteger)||(l.kind!=='practice'&&l.income_yen<0)||l.expense_yen<0||l.version<0)fail();
   if(l.kind==='opening'){if(old!==null||l.status!=='confirmed'||l.income_yen!==0||l.expense_yen!==0)fail();balance=old=BigInt(l.balance_yen);continue;}
   if(old===null)fail();
   old+=BigInt(l.income_yen)-BigInt(l.expense_yen);
   if(old!==BigInt(l.balance_yen))fail();
   const selected=l.row_id===before.row_id,income=l.income_yen+(selected?delta:0),expense=selected&&options.expense!==undefined?options.expense:l.expense_yen,adjustment=selected&&options.adjustment!==undefined?options.adjustment:l.adjustment_yen;
-  if(![income,expense,adjustment].every(Number.isSafeInteger)||income<0||expense<0)fail();
+  if(![income,expense,adjustment].every(Number.isSafeInteger)||(l.kind!=='practice'&&income<0)||expense<0)fail();
   balance+=BigInt(income)-BigInt(expense);
   const next=Number(balance);
   if(!Number.isSafeInteger(next)||BigInt(next)!==balance)fail();
