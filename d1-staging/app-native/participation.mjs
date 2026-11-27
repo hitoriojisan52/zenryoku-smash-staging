@@ -60,7 +60,7 @@ export async function readAttendanceMine({db,verifiedLineSubject:sub,body,now}={
  const practices=rows(b[1]), answers=rows(b[2]),blocked=rows(b[3])[0]?.n;
  if(!Number.isSafeInteger(blocked))fail('unavailable');
  for(const a of answers){checkAttendance(a);if(a.category==='visitor')fail('unavailable');}
- return done({memberName:m.display_name,practices:practices.map(dateRow),answers:practices.map(p=>{
+ return done({memberName:m.display_name,today,practices:practices.map(dateRow),answers:practices.map(p=>{
  const a=answers.find(x=>x.practice_id===p.practice_id);
  return {practiceId:p.practice_id,registered:!!a,attending:a?a.attending===1:true,attendanceStatus:a?(a.undecided===1?'undecided':a.attending===1?'attend':'absent'):'unanswered',canChooseUndecided:p.practice_date>today,category:a?.category||'member',categoryLocked:!!(a&&(a.paid===1||a.category==='duty'&&m.can_manage!==1)),memo:a?.remark||'',version:a?.version??null,reportedAt:a?.first_report??null,lastReportedAt:a?.last_report??null,locked:!!(p.match_locked||p.finance_locked||blocked||a?.blocked)};
  })});

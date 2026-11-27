@@ -293,7 +293,7 @@ body.stage-ui[data-sky-theme] #participantViewCards .participant-card-memo{paddi
 body[data-sky-theme] :is(h1,h2)[data-sky-icon]::before,body[data-sky-theme] .stage-dialog-toolbar>h2[data-sky-icon]::before{width:clamp(29px,1.8em,40px);height:clamp(29px,1.8em,40px);}
 
 /* Match attendance's category to the same neutral category token, without changing status colors. */
-body.stage-ui[data-sky-theme] #attendanceCards .attendance-category-token{justify-self:start;}
+body.stage-ui[data-sky-theme] #attendanceCards .attendance-category-token{justify-self:center;}
 body.stage-ui[data-sky-theme] #attendanceCategory:not(:disabled){background:#fff;color:#243b53;border-color:#8ca6ba;opacity:1;}
 body.stage-ui[data-sky-theme] #attendanceCategory:disabled{background:#e8edf2;color:#667583;border-color:#d8e2e9;}
 

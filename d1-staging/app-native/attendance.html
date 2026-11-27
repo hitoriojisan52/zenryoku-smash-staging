@@ -9,6 +9,7 @@
  <p id="attendanceStatus" class="stage-system-message stage-system-message--processing" role="status" aria-live="polite">本人の参加連絡を読み込んでいます…</p>
  <div id="attendanceNameRow" class="attendance-name-row"><p id="attendanceName" class="attendance-name"></p><button id="attendanceReload" type="button">🔄 更新</button></div>
  <form id="attendanceForm" hidden>
+  <p id="attendanceUrgent" class="stage-system-message stage-system-message--warning" role="status" aria-live="polite" hidden></p>
   <section class="attendance-summary" aria-label="回答状況">
    <p id="attendanceSummary" aria-live="polite"></p>
    <progress id="attendanceProgress" max="1" value="0" aria-label="回答済み件数"></progress>

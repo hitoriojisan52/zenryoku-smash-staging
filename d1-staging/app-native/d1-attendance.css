@@ -18,7 +18,13 @@
 .attendance-card.is-open.choice-undecided{border-color:#1976d2;box-shadow:0 0 0 1px #1976d2}
 .attendance-card.is-open.choice-absent{border-color:#c62828;box-shadow:0 0 0 1px #c62828}
 .attendance-shell button.attendance-card-header{display:grid;width:100%;gap:6px;padding:13px 14px;background:#fff;border:0;border-radius:0;text-align:left;color:#263746;box-sizing:border-box;font-weight:400}
-.attendance-card-top{display:flex;align-items:center;gap:7px;min-width:0}
+.attendance-card-top{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:4px 7px;min-width:0}
+.attendance-card-top .attendance-date{grid-column:1;grid-row:1}
+.attendance-card-top .attendance-badge{grid-column:2;grid-row:1;justify-self:center}
+.attendance-card-top .attendance-chevron{grid-column:3;grid-row:1}
+.attendance-card-top .attendance-time{grid-column:1;grid-row:2}
+.attendance-card-top .attendance-category-token{grid-column:2;grid-row:2;justify-self:center;white-space:nowrap}
+#attendanceUrgent{margin:0}
 .attendance-date{font-size:16px;font-weight:750;margin-right:auto;overflow-wrap:anywhere}
 .attendance-badge{font-size:13px;font-weight:700;white-space:nowrap;padding:4px 9px;border-radius:20px}
 .attendance-badge.attend{color:#226632;background:#e6f4e9}

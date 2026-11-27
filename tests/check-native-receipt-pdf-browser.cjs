@@ -86,12 +86,12 @@ window.ledgerTest={
  (async()=>{await SMD1Transport.call('/api/visitor/request',{requestId:'VR-pending',name:'架空管理対象',nameKana:'カクウ',memo:'備考あり',practiceId:'PR-fictional',requestedByName:'架空申請者'});SMVisitor.setup({api:SMD1Transport.call,actor:{role:'admin'}});await SMVisitor.loadMine();await SMVisitor.loadAdmin();document.getElementById('visitorAdminDialog').showModal();window.visitorAdminReady=true;})();`;
  const attendanceMock=`window.attendanceTest={calls:[],closed:false};
 window.liff={isInClient:()=>true,closeWindow:()=>{attendanceTest.closed=true}};
-const dates=[{practiceId:'PR-fictional-one',date:'2099-12-28',place:'架空体育館',startTime:'09:00',endTime:'13:00',remark:'部内戦開催日'},{practiceId:'PR-fictional-two',date:'2099-12-31',place:'架空公民館',startTime:'13:00',endTime:'17:00'}];
+const dates=[{practiceId:'PR-fictional-one',date:'2099-12-28',place:'架空体育館',startTime:'09:00',endTime:'13:00',hours:4,remark:'部内戦開催日'},{practiceId:'PR-fictional-two',date:'2099-12-31',place:'架空公民館',startTime:'13:00',endTime:'17:00',hours:4}];
 const answers=dates.map((p,i)=>({practiceId:p.practiceId,attending:i===0,registered:i!==0,attendanceStatus:i===0?'unanswered':'absent',canChooseUndecided:true,category:i===0?'member':'duty',categoryLocked:i!==0,memo:'',version:i===0?null:0,locked:false,reportedAt:null,lastReportedAt:null}));
 window.SMD1Transport={call:async(path,body)=>{
  attendanceTest.calls.push([path,body]);
  if(path==='/api/session')return {role:'member',memberId:'M-fictional',participationAvailable:true};
- if(path==='/api/attendance/mine')return {memberName:'架空本人',practices:dates.map(p=>({...p})),answers:answers.map(a=>({...a}))};
+ if(path==='/api/attendance/mine')return {memberName:'架空本人',today:'2099-12-25',practices:dates.map(p=>({...p})),answers:answers.map(a=>({...a}))};
  if(path==='/api/attendance/submit'){
   const a=answers.find(a=>a.practiceId===body.practiceId);if(!a||a.version!==body.expectedVersion)throw Error('fixture version');
   Object.assign(a,{registered:true,attending:body.attending,attendanceStatus:body.attendanceStatus,category:body.category??a.category,memo:body.memo,version:a.version===null?0:a.version+1,reportedAt:'2026-11-25T00:00:00Z'});
@@ -317,6 +317,8 @@ throw Error('unexpected path '+path);}};`;
   await evalInPage('location.href="/attendance-test";true');
   await until(async()=>{try{return await evalInPage('!!window.attendanceTest&&document.querySelectorAll(".attendance-card").length===2&&!document.getElementById("attendanceForm").hidden');}catch{return false;}});
   assert.equal(await evalInPage('document.getElementById("attendanceSummary").textContent'),'回答状況　1/2件回答済み');
+  assert.equal(await evalInPage('document.getElementById("attendanceUrgent").hidden'),false);
+  assert.match(await evalInPage('document.querySelector(".attendance-time").textContent'),/9:00～13:00\(4h\)/);
   const refreshLayout=await evalInPage('(()=>{const n=document.getElementById("attendanceName"),b=document.getElementById("attendanceReload"),row=n.parentElement,r=row.getBoundingClientRect(),a=n.getBoundingClientRect(),c=b.getBoundingClientRect();return {sameRow:row===b.parentElement,display:getComputedStyle(row).display,dy:Math.abs((a.top+a.bottom-c.top-c.bottom)/2),right:Math.abs(r.right-c.right),type:b.type,enabled:!b.disabled}})()');
   assert.equal(refreshLayout.sameRow,true);assert.equal(refreshLayout.display,'flex');assert.ok(refreshLayout.dy<=2);assert.ok(refreshLayout.right<=2);assert.equal(refreshLayout.type,'button');assert.equal(refreshLayout.enabled,true);
   await evalInPage('document.getElementById("attendanceReload").click()');
@@ -364,8 +366,13 @@ throw Error('unexpected path '+path);}};`;
   await evalInPage('document.querySelector(".attendance-card-header").click()');
   assert.equal(await evalInPage('document.getElementById("attendanceMemo").value'),'予定確認中');assert.equal(await evalInPage('document.getElementById("attendanceCategory").value'),'');assert.equal(await evalInPage('document.getElementById("attendanceCategory").disabled'),true);
   assert.equal(await evalInPage('document.getElementById("attendanceMaybe").getAttribute("aria-pressed")'),'true');
-  await evalInPage('document.getElementById("attendanceCancel").click();document.getElementById("attendanceClose").click()');
+  await evalInPage('document.getElementById("attendanceAttend").click();document.getElementById("attendanceSave").click()');
+  await until(()=>evalInPage('!!document.querySelector(".attendance-category-token")&&!document.getElementById("attendanceReload").disabled'));
+  const categoryLayout=await evalInPage('(()=>{const t=document.querySelector(".attendance-category-token"),b=t.parentElement.querySelector(".attendance-badge"),r=t.getBoundingClientRect(),s=b.getBoundingClientRect();return {below:r.top>=s.bottom,aligned:Math.abs((r.left+r.right-s.left-s.right)/2)<=2,text:t.textContent}})()');
+  assert.deepEqual(categoryLayout,{below:true,aligned:true,text:'メンバー'});
+  await evalInPage('document.getElementById("attendanceClose").click()');
   assert.equal(await evalInPage('attendanceTest.closed&&document.getElementById("attendanceForm").hidden'),true);
+  assert.equal(await evalInPage('document.getElementById("attendanceUrgent").hidden'),true);
   console.log('Actual Chromium attendance cards: local selection, touch-sized choices, explicit save, undecided progress, reopen and LINE close PASS');
   await evalInPage('location.href="/match-view-test";true');
   await until(async()=>{try{return await evalInPage('!!window.matchTest&&document.getElementById("matchHeader").textContent==="対戦表未作成"&&!document.querySelector("main").inert');}catch{return false;}});
