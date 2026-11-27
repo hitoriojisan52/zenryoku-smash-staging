@@ -79,6 +79,8 @@ export async function readParticipantList({db,verifiedLineSubject:sub,body,parti
  participants.sort(compareNativeParticipant);
  const numbers=new Map(numberNativeParticipants(participants).map(a=>[a.participantId,a.number]));
  for(const p of participants)if(numbers.has(p.participantId))p.number=numbers.get(p.participantId);
+ // Display attendance first, then absence, then undecided. Keep existing collection numbers.
+ if(viewOnly){const rank={attend:0,absent:1,undecided:2},kana=new Intl.Collator('ja',{sensitivity:'base',numeric:true});participants.sort((a,b)=>rank[a.attendanceStatus]-rank[b.attendanceStatus]||(a.attendanceStatus==='attend'?a.number-b.number:kana.compare(a.nameKana||a.name,b.nameKana||b.name)||a.participantId.localeCompare(b.participantId)));}
  if(viewOnly)return done({practices:eligible.map(dateRow),practiceId:id,participants:participants.map(a=>({name:a.name,category:a.category,attending:a.attending,attendanceStatus:a.attendanceStatus,memo:a.memo,...(a.number?{number:a.number}:{})})),readOnly:true});
  return done({practices:practices.map(dateRow),practiceId:id,...(p?{practice:dateRow(p)}:{}),participants,confirmedPracticeIds:practices.filter(p=>p.finance_status==='confirmed').map(p=>p.practice_id),matchLocked:!!p?.match_locked,financeLocked:!!p?.finance_locked,financeStatus:p?.finance_status||'',readOnly:!participationEnabled});
 }

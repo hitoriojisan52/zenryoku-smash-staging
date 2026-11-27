@@ -7,8 +7,8 @@
  const images=window.SMD1MySmashImageUI?.create?.({call,changed:()=>controls()});
  const reveal=window.SMD1MySmashReveal?.create?.({call,changed:()=>controls()});
  const rare=['N','R','SR','UR','LR'],labels={first_card:'初回登録',practice:'練習参加',duty:'当番',shuttle:'シャトル担当',practice_bonus:'5回ボーナス',practice_adjust:'練習参加訂正',duty_adjust:'当番訂正',shuttle_adjust:'シャトル担当訂正',practice_bonus_adjust:'5回ボーナス訂正',visitor_adjust:'ビジター招致訂正',visitor:'ビジター招致',tournament:'大会当番実績',manual:'開発者付与',draw:'ガチャ',exchange:'重複交換'};
- // Provisional sample selectors; final original art assets remain separate.
- const samples=['🏸','✨','🌟','🍀','🌸','🌈','🔥','⚡','🌙','☀️','🎵','🎈','💎','🚀','🌊','⛰️','🌿','🌻','🐱','🐶','🐼','🐰','🦊','🐧'];
+ // Fixed sample IDs; visual gallery and native selection stay synchronized.
+ const sampleIds=Array.from({length:24},(_,i)=>'S'+String(i+1).padStart(2,'0')),sampleButtons=[];
  const uuid=x=>typeof x==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(x);
  const el=(tag,text)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=String(text);return e;};
  let wallet=null,closed=false,busy=false,storageOK=false,pending=null,selection=[],confirmAction=null,markButtons=[],marksBlocked=false,rewardsPending=false;
@@ -26,6 +26,7 @@
   $('smashGachaRefresh').disabled=busy||closed;$('smashTicketsMore').disabled=busy||closed;
   for(const id of ['smashConsent','smashCardName','smashSample','smashOwnerOn'])$(id).disabled=d;
   images?.controls(d,busy||closed||!wallet||!!pending,active);
+  for(const b of sampleButtons){b.disabled=$('smashSample').disabled;b.setAttribute('aria-pressed',String(b.value===$('smashSample').value));}
   reveal?.controls(busy||closed||!wallet||!!pending);
   for(const x of selection)x.input.disabled=d||!active||!wallet?.eligible;
   for(const b of markButtons)b.disabled=d||marksBlocked;
@@ -62,7 +63,13 @@
  }
  async function mutate(kind,body){if(!writes||busy||closed||!wallet||!storageOK||pending)return;busy=true;controls();status('processing','保存しています…');try{if(readPending())throw Error();const p={operationId:crypto.randomUUID(),kind};localStorage.setItem(key(),JSON.stringify(p));pending=readPending();if(!pending||pending.operationId!==p.operationId)throw Error();const r=await call(kind,{...body,viewerKey:wallet.viewerKey,operationId:p.operationId});await completed(p,r);}catch{if(!closed){try{pending=readPending();}catch{storageOK=false;}status('error',pending?'保存結果を確認してください。再実行は行わないでください。':'処理できませんでした。更新してください。');}}finally{busy=false;controls();}}
  async function resolve(cancel=false){if(busy||closed||!pending||!wallet)return;busy=true;controls();status('processing','保存結果を確認しています…');const p=pending;try{const v=await call(cancel?'cancel':'lookup',{viewerKey:wallet.viewerKey,operationId:p.operationId,...(cancel?{kind:p.kind}:{})});if(v?.found===true&&v.kind===p.kind)await completed(p,v.result);else if(v?.found===false&&!cancel){busy=false;controls();confirm('確定結果が見つかりません。未完了操作を取り消しますか？ 既に確定した操作は保持されます。',()=>resolve(true));}else throw Error();}catch{if(!closed)status('error','結果を確認できませんでした。再実行せず、再度確認してください。');}finally{busy=false;controls();}}
- for(let i=0;i<samples.length;i++){const option=el('option',samples[i]+' サンプル '+(i+1));option.value='S'+String(i+1).padStart(2,'0');$('smashSample').append(option);}
+ const gallery=$('smashSampleGallery');gallery.replaceChildren();
+ for(const [i,id] of sampleIds.entries()){
+  const option=el('option','サンプル '+(i+1));option.value=id;$('smashSample').append(option);
+  const button=el('button');button.type='button';button.className='smash-sample-choice';button.value=id;button.disabled=true;button.setAttribute('aria-pressed','false');button.setAttribute('aria-label','サンプル '+(i+1));
+  const pic=window.SMD1MySmashArt?.image?.(id);if(pic)button.append(pic);button.append(el('span',String(i+1)));
+  button.addEventListener('click',()=>{if(button.disabled||$('smashSample').disabled)return;$('smashSample').value=id;$('smashSample').dispatchEvent(new Event('change'));controls();});gallery.append(button);sampleButtons.push(button);
+ }
  $('smashConsent').addEventListener('change',()=>{if($('smashConsent').checked&&wallet?.profile.consent!=='accepted')$('smashOwnerOn').checked=true;controls();});
  $('smashCardName').addEventListener('input',controls);$('smashSample').addEventListener('change',controls);$('smashOwnerOn').addEventListener('change',controls);
  $('smashProfileSave').addEventListener('click',()=>{if($('smashProfileSave').disabled)return;const body={expectedVersion:wallet.profile.version,consent:'accepted',ownerEnabled:$('smashOwnerOn').checked,displayName:$('smashCardName').value.trim(),sampleId:$('smashSample').value,...images?.fields()};confirm('マイカード設定を保存しますか？',()=>mutate('profile',body));});

@@ -168,3 +168,9 @@ body[data-sky-theme] #smashGacha .smash-note{color:#bfd1e2;}
 body[data-sky-theme] #smashGacha .smash-collectible{background:#f6fbff;color:#173452;}
 body[data-sky-theme] #smashGacha .smash-collectible.LR{background:linear-gradient(135deg,#fdf4ff,#fefce8,#eff6ff);}
 body[data-sky-theme] #smashGacha .smash-line{border-color:#55738e;}
+
+body[data-sky-theme] #smashGacha .smash-sample-gallery{display:grid;grid-template-columns:repeat(auto-fit,minmax(72px,1fr));gap:6px;margin:8px 0;}
+body[data-sky-theme] #smashGacha button.smash-sample-choice{display:grid;place-items:center;gap:2px;margin:0;padding:4px;min-width:0;height:auto;border:1px solid #6e8ca7;background:#eaf6ff;color:#14334e;border-radius:8px;}
+body[data-sky-theme] #smashGacha button.smash-sample-choice[aria-pressed=true]{outline:2px solid #f5d998;outline-offset:1px;background:#ffefc8;}
+body[data-sky-theme] #smashGacha button.smash-sample-choice img{width:100%;max-width:84px;aspect-ratio:1;border-radius:4px;}
+body[data-sky-theme] #smashGacha button.smash-sample-choice:disabled{opacity:.55;}

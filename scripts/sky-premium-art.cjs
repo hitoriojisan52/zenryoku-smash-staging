@@ -11,8 +11,8 @@ function art(root=path.resolve(__dirname,'..')){
 }
 const positions=Object.freeze(Object.fromEntries(Object.entries(icons).map(([k,n])=>[k,`${(n%4)*100/3}% ${Math.floor(n/4)*50}%`])));
 const menuIcons=Object.freeze({'参加連絡・予定修正':'attendance','ビジター申請':'visitor','参加者一覧':'participants','対戦表閲覧':'match','集金管理':'cash','全体収支管理表':'ledger','参加者管理':'participantManage','対戦表操作':'match','その他管理機能':'settings','練習日程マスタ':'schedule','ビジター管理':'visitorAdmin','権限・通知設定':'access','現金確認':'cash','立替精算':'cash','大会当番実績':'smash'});
-const screenIcons=Object.freeze({'live.html':'settings','registration.html':'visitorAdmin','attendance.html':'attendance','visitor.html':'visitor','visitor-admin.html':'visitorAdmin','schedule-master.html':'schedule','participants.html':'participants','participants-tall.html':'participants','match.html':'match','match-view.html':'match','guest.html':'match','my-smash.html':'smash','my-smash-gacha.html':'smash'});
-const buttonIcons=Object.freeze({cashCounter:'cash',openLedger:'ledger',managePeople:'participants',visitorRegisterMenu:'visitor',matchManage:'match',manageSchedules:'schedule',visitorAdminMenu:'visitorAdmin',manageAccess:'access',manageAttendance:'attendance',stageRegistrationOpen:'visitorAdmin',d1AllVisitorOpen:'visitorAdmin',d1AuditOpen:'ledger',d1LineQuotaOpen:'ledger',d1NoticeOpen:'attendance',d1TournamentOpen:'smash',d1ArchiveHubOpen:'settings',d1MatchArchiveOpen:'match',d1PerfOpen:'settings',d1ReceiptReviewOpen:'ledger'});
+const screenIcons=Object.freeze({'live.html':'cash','registration.html':'visitorAdmin','attendance.html':'attendance','visitor.html':'visitor','visitor-admin.html':'visitorAdmin','schedule-master.html':'schedule','participants.html':'participants','participants-tall.html':'participants','match.html':'match','match-view.html':'match','guest.html':'match','my-smash.html':'smash','my-smash-gacha.html':'smash'});
+const buttonIcons=Object.freeze({d1MenuReimbursement:'cash',d1DeveloperPinOpen:'access',d1DeveloperMasterOpen:'access',cashCounter:'cash',openLedger:'ledger',managePeople:'participants',visitorRegisterMenu:'visitor',matchManage:'match',manageSchedules:'schedule',visitorAdminMenu:'visitorAdmin',manageAccess:'access',manageAttendance:'attendance',stageRegistrationOpen:'visitorAdmin',d1AllVisitorOpen:'visitorAdmin',d1AuditOpen:'ledger',d1LineQuotaOpen:'ledger',d1NoticeOpen:'attendance',d1TournamentOpen:'smash',d1ArchiveHubOpen:'settings',d1MatchArchiveOpen:'match',d1PerfOpen:'settings',d1ReceiptReviewOpen:'ledger'});
 // Keep original textContent, accessible labels, IDs, order and disabled/hidden state.
 // Only hide the old visual symbol when the decorative sprite is supplied.
 function mark(tag,body,key){
@@ -23,6 +23,11 @@ function mark(tag,body,key){
 function decorate(name,html){
  const screen=screenIcons[name];if(!screen)return html;
  html=html.replace(/(<h1\b[^>]*>)([\s\S]*?)(<\/h1>)/u,(_,tag,body,end)=>mark(tag,body,screen)+end);
+ if(name==='live.html'){
+  const titleIcons={'運用管理':'settings','パスフレーズ設定':'access','領収書の表示':'ledger','利用申請':'visitorAdmin','現金確認':'cash','立替精算':'cash','全体収支管理表':'ledger','参加者管理':'participants','参加者一覧':'participants','練習日程マスタ':'schedule','ビジター管理':'visitorAdmin','ビジター申請':'visitor','メンバー権限管理':'access','権限・通知設定':'access','大会当番実績':'smash','操作ログの確認':'ledger','操作履歴':'ledger','LINE通知履歴':'attendance','LINE利用状況':'ledger','全ビジター申請':'visitorAdmin','削除履歴':'settings','削除履歴の確認':'settings','試合の削除履歴':'match','領収書の保存状況確認':'ledger'};
+  html=html.replace(/(<h2\b[^>]*>)([^<]*)(<\/h2>)/gu,(all,tag,body,end)=>{const key=Object.keys(titleIcons).find(k=>body.endsWith(k));return key?mark(tag,body,titleIcons[key])+end:all;});
+  html=html.replace(/(<span\b[^>]*class="manage-section-heading"[^>]*>)([^<]*)(<\/span>)/gu,(all,tag,body,end)=>{const key=body.includes('当番担当')?'participantManage':body.includes('管理者')?'access':body.includes('開発者')?'settings':null;return key?mark(tag,body,key)+end:all;});
+ }
  if(name==='live.html')html=html.replace(/(<button\b[^>]*\bid="([^"]+)"[^>]*>)([^<]*)(<\/button>)/gu,(all,tag,id,body,end)=>Object.hasOwn(buttonIcons,id)?mark(tag,body,buttonIcons[id])+end:all);
  return html;
 }

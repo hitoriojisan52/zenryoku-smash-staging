@@ -33,12 +33,11 @@
    </div>
    <p id="smashRevealPreviewNote" class="smash-note" hidden>演出確認用です。チケット・カードは変更されません。</p><button id="smashSkip" type="button" class="btn-outline">スキップ</button>
   </dialog>
-  <details id="smashRevealDemo" hidden><summary>ガチャ演出の確認（開発者専用）</summary><label for="smashRevealDemoMode">演出方式</label><select id="smashRevealDemoMode" class="dialog-select"><option value="A" selected>採用演出（リアルタイム3DCG）</option><option value="B">旧B演出（比較用・事前生成映像）</option></select><p id="smashRevealDemoStatus" class="smash-note" role="status"></p><label for="smashRevealDemoRarity">レア度</label><select id="smashRevealDemoRarity" class="dialog-select"><option>N</option><option>R</option><option>SR</option><option>UR</option><option>LR</option></select><button id="smashRevealDemoPlay" type="button" class="btn-outline">演出を確認</button></details>
   <details id="smashProfileDetails"><summary>マイカード設定</summary>
    <p class="smash-note">自身のカード掲載を了承し排出ONにすると、ガチャ・新規チケット獲得が可能になります。初回登録で5枚（1回限り）。OFF・了承撤回時も所持品は保持されます。OFF期間の活動は遡及付与されません。掲載名とイラストはカードを獲得した他の会員に表示されます。</p>
    <label><input id="smashConsent" type="checkbox"> カード掲載を了承する</label>
    <label for="smashCardName">カード名称</label><input id="smashCardName" type="text" maxlength="40" class="dialog-input">
-   <label for="smashSample">サンプルイラスト</label><select id="smashSample" class="dialog-select"></select>
+   <label for="smashSample">サンプルイラスト</label><select id="smashSample" class="dialog-select"></select><div id="smashSampleGallery" class="smash-sample-gallery" role="group" aria-label="サンプルイラストの選択"></div>
    <div id="smashImagePanel" hidden>
     <p id="smashImagePreviewNotice" class="smash-note" hidden>画像の端末内プレビューです。サーバーへの送信・登録は行いません。</p>
     <label for="smashImageFile">画像を選択（JPEG・PNG・WebP、5MB以下）</label><input id="smashImageFile" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" class="dialog-input" disabled>
@@ -60,6 +59,8 @@
  </section>
  <section id="smashAdmin" class="smash-card" hidden>
   <details><summary>🔧 マイ☆スマッシュ管理（開発者専用）</summary>
+  <details id="smashRevealDemo" hidden><summary>診断：ガチャ演出比較（開発者専用）</summary><label for="smashRevealDemoMode">演出方式</label><select id="smashRevealDemoMode" class="dialog-select"><option value="A" selected>採用演出（リアルタイム3DCG）</option><option value="B">旧B演出（比較用・事前生成映像）</option></select><p id="smashRevealDemoStatus" class="smash-note" role="status"></p><label for="smashRevealDemoRarity">レア度</label><select id="smashRevealDemoRarity" class="dialog-select"><option>N</option><option>R</option><option>SR</option><option>UR</option><option>LR</option></select><button id="smashRevealDemoPlay" type="button" class="btn-outline">演出を確認</button></details>
+
    <p id="smashAdminStatus" class="stage-system-message stage-system-message--neutral" role="status" aria-live="polite" hidden></p>
    <p id="smashAdminState"></p><p id="smashAdminPools" class="smash-note"></p><p id="smashPreviewNote" class="smash-note" hidden>開発者向けプレビューです。チケット発行・設定変更は無効です。</p>
    <button id="smashAdminRefresh" class="btn-outline" type="button">🔄 更新</button><button id="smashAdminResolve" type="button" class="btn-outline" hidden>管理操作の結果確認</button>
