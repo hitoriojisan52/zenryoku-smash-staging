@@ -72,11 +72,11 @@ function secureIndex(size){
  for(let i=0;i<128;i++){crypto.getRandomValues(word);const k=uniformIndexFromWord(word[0],size);if(k!==null)return k;}
  err('unavailable');
 }
-export function chooseGachaCard({programState,eligible,gachaRunning,balance,formalAdminCount,pools}={}){
+export function chooseGachaCard({programState,eligible,gachaRunning,balance,formalAdminCount,managedUrConfigured=false,pools}={}){
  const active=program(programState);
- if(!bool(eligible)||!bool(gachaRunning)||!Number.isSafeInteger(balance)||!natural(formalAdminCount))err('invalid_state');
+ if(!bool(eligible)||!bool(gachaRunning)||!Number.isSafeInteger(balance)||!natural(formalAdminCount)||!bool(managedUrConfigured))err('invalid_state');
  if(!active||!eligible)err('forbidden');
- if(!gachaRunning||formalAdminCount===0)err('gacha_stopped');
+ if(!gachaRunning||!managedUrConfigured&&formalAdminCount===0)err('gacha_stopped');
  if(balance<1)err('insufficient_tickets');
  validateDrawPools(pools);
  const rarity=rarityForRoll(secureIndex(10000)),card=rarity==='LR'?lrCardForRoll(pools.LR,secureIndex(100)):pools[rarity][secureIndex(pools[rarity].length)];

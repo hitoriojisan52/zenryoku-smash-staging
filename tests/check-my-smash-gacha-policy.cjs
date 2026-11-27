@@ -31,7 +31,7 @@ module.exports=async function(){
  for(let i=0;i<10;i++){const v=p.chooseGachaCard(draw);assert.ok(pools[v.rarity].some(x=>x.cardId===v.cardId));}
  assert.throws(()=>p.chooseGachaCard({...draw,balance:-1}),/insufficient_tickets/);
  assert.throws(()=>p.chooseGachaCard({...draw,balance:0}),/insufficient_tickets/);
- assert.throws(()=>p.chooseGachaCard({...draw,formalAdminCount:0}),/gacha_stopped/);
+ assert.throws(()=>p.chooseGachaCard({...draw,formalAdminCount:0}),/gacha_stopped/);assert.ok(p.chooseGachaCard({...draw,formalAdminCount:0,managedUrConfigured:true}).cardId);
  assert.throws(()=>p.chooseGachaCard({...draw,gachaRunning:false}),/gacha_stopped/);
  assert.throws(()=>p.chooseGachaCard({...draw,eligible:false}),/forbidden/);
  assert.throws(()=>p.chooseGachaCard({...draw,pools:{...pools,UR:[]}}),/gacha_pool_empty/);

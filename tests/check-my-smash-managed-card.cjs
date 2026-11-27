@@ -2,6 +2,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),{DatabaseSync}=require('node:sqlite'),{randomUUID}=require('node:crypto');
 module.exports=async function(){
  const {readManagedCard,saveManagedCard,readManagedCardImage,lookupManagedCardOperation}=await import('../d1-staging/app-native/my-smash-managed-card.mjs');
+ const {mySmashPoolQuery,mySmashPoolReady}=await import('../d1-staging/app-native/my-smash-store.mjs');
  const sql=new DatabaseSync(':memory:');sql.exec('PRAGMA foreign_keys=ON');
  try{
  for(const p of ['d1-staging/migrations/0002_business_skeleton.sql','d1-staging/phase38/app-native-candidate.sql','d1-staging/app-native/my-smash-candidate.sql','d1-staging/app-native/developer-candidate.sql','d1-staging/app-native/my-smash-publication-candidate.sql','d1-staging/app-native/my-smash-store-candidate.sql','d1-staging/app-native/my-smash-catalog-candidate.sql','d1-staging/app-native/my-smash-managed-card-candidate.sql'])sql.exec(fs.readFileSync(path.resolve(__dirname,'..',p),'utf8'));
@@ -37,6 +38,8 @@ module.exports=async function(){
  sql.prepare("INSERT INTO app_smash_inventory VALUES('M-C',?,1)").run(saved.cardId);sql.exec("UPDATE members SET active=0 WHERE member_id='M-B'");await assert.rejects(read('ur','M-B'),/forbidden/);
  assert.equal(sql.prepare('SELECT quantity FROM app_smash_inventory WHERE card_id=?').get(saved.cardId).quantity,1);
  assert.equal(sql.prepare('SELECT display_name FROM app_smash_managed_card_content WHERE card_id=?').get(saved.cardId).display_name,'架空カード');
+ sql.exec("UPDATE members SET is_admin=0 WHERE member_id='M-A'; INSERT INTO app_smash_profiles VALUES('M-C','accepted',1,0,'架空SR','S01',1); INSERT INTO app_smash_cards VALUES('SR-TEST','SR','M-C',1)");
+ assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM ('+mySmashPoolQuery+') WHERE rarity=\'UR\'').get().n,1);assert.equal(sql.prepare('SELECT '+mySmashPoolReady+' AS ready').get().ready,1);
  console.log('Managed card candidate: admin UR, developer fixed, sample/upload/keep, immutable replay, stale version, rollback and retained inventory PASS (SQLite only)');
  }finally{sql.close();}
 };
