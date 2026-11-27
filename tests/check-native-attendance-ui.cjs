@@ -6,6 +6,7 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),path=require('n
  await require('./check-my-smash-device-ui.cjs')(assets);
  await require('./check-my-smash-gacha-ui.cjs')(assets);
  await require('./check-my-smash-admin-ui.cjs')(assets);
+ await require('./check-my-smash-managed-ui.cjs')(assets);
  await require('./check-my-smash-art.cjs')(assets);
  assert.doesNotMatch(assets['attendance.html'],/live\.html|src="live\.js|manageDialog|attendancePractice/);
  assert.match(assets['attendance.html'],/id="attendanceAttend"[\s\S]*id="attendanceMaybe"[\s\S]*id="attendanceAbsent"/);
