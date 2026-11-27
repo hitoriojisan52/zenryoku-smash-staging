@@ -267,10 +267,14 @@ const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite')
  console.log('Independent private follow: no group on 25th, application gate preserved, answered member excluded, conflicting flags refused, no replay PASS (mock LINE)');
  // Signed administrator-only registration of the explicitly approved group.
  // The registration command must never send a message. It is atomic and one-time.
- const {registeredGroup,APPROVED_GROUP_NAME,GROUP_REGISTER_COMMAND}=await import('../d1-staging/app-native/notification-group-binding.mjs');
+ const {registeredGroup,readGroupConfig,changeGroupConfig,GROUP_REGISTER_COMMAND}=await import('../d1-staging/app-native/notification-group-binding.mjs');
  const gdb={...ndb,async batch(stmts){nd.exec('SAVEPOINT group_atomic');try{const v=[];for(const s of stmts)v.push(await s.all());nd.exec('RELEASE group_atomic');return v;}catch(e){nd.exec('ROLLBACK TO group_atomic; RELEASE group_atomic');throw e;}}};
  nd.exec("DELETE FROM app_notification_runs; UPDATE app_notification_settings SET group_enabled=0,version=0");
  const ge={...followEnv,APP_NATIVE_BFF_DB:gdb,APP_NATIVE_AUDIT_HMAC_KEY:'g'.repeat(64)};
+ const APPROVED_GROUP_NAME='架空検証グループ',configuredName='架空新配信先';
+ assert.deepEqual(await readGroupConfig(gdb,ge),{name:'',version:0,registered:false,enabled:false});
+ const configure=(name,expectedVersion,operationId='OP-GROUP-NAME-0001')=>changeGroupConfig({db:gdb,env:ge,subject:sub,actor:'M-N0',body:{name,expectedVersion,operationId},now:ntime});
+ const initial=await configure(APPROVED_GROUP_NAME,0);assert.deepEqual(initial,{name:APPROVED_GROUP_NAME,version:1,registered:false,enabled:false});assert.deepEqual(await configure(APPROVED_GROUP_NAME,0),initial);
  let groupName='別グループ',groupGets=0;
  const gf=async(u,o)=>{if(u.endsWith('/summary')){groupGets++;assert.equal(o.method,'GET');return Response.json({groupId:group,groupName});}if(u.endsWith('/members/count')){groupGets++;return Response.json({count:3});}return privateFetch(u,o);};
  const command=(over={})=>event(GROUP_REGISTER_COMMAND,{source:{type:'group',groupId:group,userId:sub},timestamp:ntime.getTime(),...over});
@@ -299,7 +303,12 @@ const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite')
  nd.exec("UPDATE app_notification_settings SET group_enabled=1");groupName='変更された名称';
  const renameBefore=notifications.length;await runNotifications({cron:NOTIFICATION_CRON,scheduledTime:ntime.getTime()},ge,{clock:()=>ntime,fetchImpl:gf});
  assert.deepEqual(notifications.slice(renameBefore).map(x=>x.body.to),[sub]);assert.equal(record('2026-12-25')[0].status,'skipped');
- console.log('Approved group: signed elevated administrator only, exact name, atomic version, no manual send, no replacement or replay, rename refusal and follow preserved PASS');
+ const next=await configure(configuredName,2,'OP-GROUP-NAME-0002');
+ assert.deepEqual(next,{name:configuredName,version:3,registered:false,enabled:false});assert.equal(await registeredGroup(gdb,ge),null);
+ groupName=APPROVED_GROUP_NAME;await groupWebhook(command());assert.equal(await registeredGroup(gdb,ge),null);
+ groupName=configuredName;await groupWebhook(command());assert.equal(await registeredGroup(gdb,ge),group);assert.equal((await readGroupConfig(gdb,ge)).version,4);
+ assert.equal(nd.prepare(stageDeploy.notificationFollowRunSql()).get().bad,0);
+ console.log('Developer-configured group: versioned name, former destination disabled, exact signed binding, no manual send or replay, rename refusal and follow preserved PASS');
  nd.close();console.log('Committed application, visitor OFF, decision independent and duplicate prevention PASS (mock LINE)');
  console.log('Private follow-up validation: exact dedicated channels/day, one elevated active developer, group/application disabled, one push and no replay PASS (mock LINE)');
  console.log('Scheduled LINE notices: all mention, 3-day missing-only targets, excluded/locked members, quota reserve, duplicate and unknown no replay PASS');

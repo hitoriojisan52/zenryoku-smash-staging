@@ -74,6 +74,7 @@ export async function changeNotificationSetting({db,verifiedLineSubject:subject,
   if(recipientKind(b.kind))statements.push(guard(db,'EXISTS(SELECT 1 FROM members WHERE member_id=? AND active=1 AND is_admin=1)',b.memberId));
   statements.push(guard(db,"(SELECT COUNT(*) FROM operation_audit WHERE operation='notification.setting' AND target_id=?)=?",target,b.expectedVersion));
  }else if(b.kind==='group'){
+  if(b.enabled&&env.APP_NATIVE_NOTIFICATION_FOLLOW_SEND_ENABLED==='true')statements.push(guard(db,"EXISTS(SELECT 1 FROM operation_audit g WHERE g.operation='notification.setting' AND g.target_id='notifications' AND json_extract(g.result_json,'$.groupBinding.configVersion')=(SELECT MAX(json_extract(c.result_json,'$.response.version')) FROM operation_audit c WHERE c.operation='notification.setting' AND c.target_id='notifications' AND json_type(c.result_json,'$.groupConfig') IS NOT NULL))"));
   statements.push(guard(db,"EXISTS(SELECT 1 FROM app_notification_settings WHERE singleton_key='notifications' AND version=?)",b.expectedVersion),q(db,"UPDATE app_notification_settings SET group_enabled=?,version=version+1 WHERE singleton_key='notifications' AND version=?",Number(b.enabled),b.expectedVersion));
  }else{
   statements.push(guard(db,"EXISTS(SELECT 1 FROM members WHERE member_id=? AND active=1) AND COALESCE((SELECT version FROM app_notification_preferences WHERE member_id=?),0)=?",target,target,b.expectedVersion),
