@@ -130,7 +130,7 @@ export async function linkedMenu(token,sub,fetcher=fetch){
 // No delete, default, bulk, broadcast, or unrelated menu replacement.
 // Read current role immediately before writing, then verify observed result.
 // An ambiguous write is never retried in the same invocation.
-export async function syncMenu(token,db,sub,fetcher=fetch,known=null,pinAuthorityEnabled=false,tallId=null,{smashEnabled=false,preserveTab=false}={}){
+export async function syncMenu(token,db,sub,fetcher=fetch,known=null,pinAuthorityEnabled=false,tallId=null,{smashEnabled=false,smashMemberPublic=false,preserveTab=false}={}){
  const catalog=await discoverCatalog(token,fetcher,{tallId});
  const ids=Object.keys(catalog.current).length===3?catalog.current:catalog.legacy;
  if(Object.keys(ids).length!==3||Object.values(ids).some(x=>!menuId(x))||(known&&!same(known,ids)))fail();
@@ -143,7 +143,7 @@ export async function syncMenu(token,db,sub,fetcher=fetch,known=null,pinAuthorit
  const readyTabs=selectedTabs!==null;
  const resolve=role=>role!=='registration'&&Object.keys(catalog.expanded).length===3?catalog.expanded[role]:role!=='registration'&&Object.keys(catalog.tall).length===3?catalog.tall[role]:role!=='registration'&&Object.keys(catalog.direct).length===3?catalog.direct[role]:role==='admin'?(Object.keys(catalog.current).length===3&&catalog.admin?catalog.admin:ids.manager):ids[role];
  const role=await desiredMenu(db,sub,pinAuthorityEnabled);
- const hidden=!!(readyTabs&&role!=='registration'&&smashEnabled&&await mayDiscoverMySmash(db,sub));
+ const hidden=!!(readyTabs&&role!=='registration'&&smashEnabled&&await mayDiscoverMySmash(db,sub,smashMemberPublic));
  const currentKey=Object.keys(selectedTabs||{}).find(k=>selectedTabs[k]===current);
  const wanted=readyTabs&&role!=='registration'?(preserveTab&&tabbedAllowed(currentKey,role,hidden)?current:selectedTabs[tabKey(role,hidden)]):resolve(role);
  // A prior partial external activation must not link a definition with no image.
@@ -157,6 +157,6 @@ export async function syncMenu(token,db,sub,fetcher=fetch,known=null,pinAuthorit
  if(current===wanted)return 'unchanged';
  await menuApi(token,'/user/'+sub+'/richmenu/'+wanted,{method:'POST',fetcher});
  if(await linkedMenu(token,sub,fetcher)!==wanted)fail();
- if(await desiredMenu(db,sub,pinAuthorityEnabled)!==role||readyTabs&&role!=='registration'&&smashEnabled&&await mayDiscoverMySmash(db,sub)!==hidden)return 'changed_during_sync';
+ if(await desiredMenu(db,sub,pinAuthorityEnabled)!==role||readyTabs&&role!=='registration'&&smashEnabled&&await mayDiscoverMySmash(db,sub,smashMemberPublic)!==hidden)return 'changed_during_sync';
  return 'linked';
 }

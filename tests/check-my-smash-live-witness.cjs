@@ -21,6 +21,15 @@ module.exports=async function(){
  await change('editCard',{cardId:'N-01',name:'架空カード改名',artKey:'N-02'});assert.equal(fixed(),true);
  await change('editCard',{cardId:'N-01',name:'架空再編集',artKey:'N-03'});assert.equal(fixed(),true);
  await change('editCard',{cardId:'LR-INITIAL',name:'架空LR修正',artKey:'LR-ART-INITIAL'});assert.equal(fixed(),true);
+ await change('lrConfigure',{mode:'add',name:'架空追加LR',artKey:'S01',weights:[{cardId:'LR-INITIAL',weight:80},{cardId:'NEW',weight:20}]});assert.equal(bad(),0);
+ const added=sql.prepare("SELECT card_id FROM app_smash_cards WHERE rarity='LR' AND enabled=1 AND card_id<>'LR-INITIAL'").get().card_id;
+ const {mySmashPoolQuery}=await import('../d1-staging/app-native/my-smash-store.mjs');const lr=()=>sql.prepare("SELECT card_id,weight FROM ("+mySmashPoolQuery+") WHERE rarity='LR' ORDER BY card_id").all();
+ assert.equal(lr().find(x=>x.card_id==='LR-INITIAL').weight,80);assert.equal(lr().find(x=>x.card_id===added).weight,20);
+ await assert.rejects(changeMySmashAdmin(ctx({operationId:randomUUID(),expectedVersion:ver,action:'lrConfigure',mode:'weights',weights:[{cardId:'LR-INITIAL',weight:100}]})),/invalid_input/);
+ await change('lrConfigure',{mode:'weights',weights:[{cardId:'LR-INITIAL',weight:60},{cardId:added,weight:40}]});assert.equal(bad(),0);assert.equal(lr().find(x=>x.card_id===added).weight,40);
+ await change('lrConfigure',{mode:'remove',cardId:added,weights:[{cardId:'LR-INITIAL',weight:100}]});assert.equal(bad(),0);assert.equal(sql.prepare("SELECT enabled FROM app_smash_cards WHERE card_id=?").get(added).enabled,0);assert.equal(lr().length,1);
+ await assert.rejects(changeMySmashAdmin(ctx({operationId:randomUUID(),expectedVersion:ver,action:'lrConfigure',mode:'remove',cardId:'LR-INITIAL',weights:[{cardId:added,weight:100}]})),/conflict/);
+ sql.exec("SAVEPOINT lr_mismatch; UPDATE app_smash_cards SET enabled=1 WHERE card_id='"+added+"'");assert.ok(bad()>0);sql.exec('ROLLBACK TO lr_mismatch; RELEASE lr_mismatch');assert.equal(bad(),0);
  await assert.rejects(changeMySmashAdmin(ctx({operationId:randomUUID(),expectedVersion:ver,action:'editCard',cardId:'N-01',name:'拒否',artKey:'R-01'})),/invalid_input/);
  await assert.rejects(changeMySmashAdmin(ctx({operationId:randomUUID(),expectedVersion:ver,action:'lr',name:'拒否',artKey:'LR-ART-NOT-AVAILABLE'})),/invalid_input/);
  sql.exec("SAVEPOINT catalog_corrupt;UPDATE app_smash_card_content SET display_name='直接改変' WHERE card_id='N-01'");assert.equal(fixed(),false);sql.exec("ROLLBACK TO catalog_corrupt;RELEASE catalog_corrupt");assert.equal(fixed(),true);

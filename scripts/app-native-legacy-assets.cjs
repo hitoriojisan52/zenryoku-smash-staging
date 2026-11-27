@@ -341,7 +341,7 @@ function legacyAssets(root){
  for(const name of ['attendance.html','d1-attendance.js','d1-attendance.css'])
   assets[name]=fs.readFileSync(path.join(root,'d1-staging/app-native',name),'utf8');
  assets['d1-attendance.js']=errorCatalog+'\n'+assets['d1-attendance.js'];
- for(const name of ['my-smash.html','my-smash-gacha.html','d1-my-smash.js','d1-my-smash.css','d1-my-smash-gacha.js','d1-my-smash-admin.js','d1-my-smash-art.js','d1-my-smash-image.js','d1-my-smash-image-ui.js','d1-my-smash-admin-inventory.js','d1-my-smash-titles.js','d1-my-smash-reveal.js','d1-my-smash-court.js','d1-my-smash-movie.js','d1-my-smash-movie-data.js','d1-my-smash-uniform-logo.js'])assets[name]=fs.readFileSync(path.join(root,'d1-staging/app-native',name),'utf8');
+ for(const name of ['my-smash.html','my-smash-gacha.html','d1-my-smash.js','d1-my-smash.css','d1-my-smash-gacha.js','d1-my-smash-admin.js','d1-my-smash-managed-ui.js','d1-my-smash-art.js','d1-my-smash-image.js','d1-my-smash-image-ui.js','d1-my-smash-admin-inventory.js','d1-my-smash-titles.js','d1-my-smash-reveal.js','d1-my-smash-court.js','d1-my-smash-movie.js','d1-my-smash-movie-data.js','d1-my-smash-uniform-logo.js'])assets[name]=fs.readFileSync(path.join(root,'d1-staging/app-native',name),'utf8');
  // Versioned, non-personal generated artwork. Never embed member-uploaded images.
  const sampleData=JSON.parse(fs.readFileSync(path.join(root,'d1-staging/app-native/d1-my-smash-sample-v1.json'),'utf8'));
  const sampleIds=Array.from({length:24},(_,i)=>'S'+String(i+1).padStart(2,'0'));

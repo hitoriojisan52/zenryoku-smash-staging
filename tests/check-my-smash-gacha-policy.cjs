@@ -26,11 +26,12 @@ module.exports=async function(){
  assert.equal(p.uniformIndexFromWord(4294967295,24),null);
  assert.equal(p.uniformIndexFromWord(25,24),1);
  const pools=Object.fromEntries(Object.entries({N:24,R:12,SR:3,UR:1,LR:1}).map(([rarity,n])=>[rarity,Array.from({length:n},(_,i)=>({rarity,cardId:rarity+'-'+i}))]));
+ const lr=[{cardId:'LR-A',rarity:'LR',weight:80},{cardId:'LR-B',rarity:'LR',weight:20}];assert.equal(p.validLrWeights(lr),true);assert.equal(p.validLrWeights([{...lr[0],weight:100},{cardId:'LR-B'}]),false);assert.equal(p.validLrWeights([{...lr[0],weight:99},lr[1]]),false);const lrCounts={};for(let i=0;i<100;i++){const id=p.lrCardForRoll(lr,i).cardId;lrCounts[id]=(lrCounts[id]||0)+1;}assert.deepEqual(lrCounts,{'LR-A':80,'LR-B':20});assert.equal(p.lrCardForRoll([{cardId:'LR-A',rarity:'LR'}],99).cardId,'LR-A');p.validateDrawPools({...pools,LR:lr});
  const draw={programState:'active',eligible:true,gachaRunning:true,balance:1,formalAdminCount:1,pools};
  for(let i=0;i<10;i++){const v=p.chooseGachaCard(draw);assert.ok(pools[v.rarity].some(x=>x.cardId===v.cardId));}
  assert.throws(()=>p.chooseGachaCard({...draw,balance:-1}),/insufficient_tickets/);
  assert.throws(()=>p.chooseGachaCard({...draw,balance:0}),/insufficient_tickets/);
- assert.throws(()=>p.chooseGachaCard({...draw,formalAdminCount:0}),/gacha_stopped/);
+ assert.throws(()=>p.chooseGachaCard({...draw,formalAdminCount:0}),/gacha_stopped/);assert.ok(p.chooseGachaCard({...draw,formalAdminCount:0,managedUrConfigured:true}).cardId);
  assert.throws(()=>p.chooseGachaCard({...draw,gachaRunning:false}),/gacha_stopped/);
  assert.throws(()=>p.chooseGachaCard({...draw,eligible:false}),/forbidden/);
  assert.throws(()=>p.chooseGachaCard({...draw,pools:{...pools,UR:[]}}),/gacha_pool_empty/);

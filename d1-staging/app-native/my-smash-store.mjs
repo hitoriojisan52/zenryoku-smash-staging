@@ -4,6 +4,7 @@
 import {appNativeHashRequest} from './schedule-add.mjs';
 import {sanitizeCardJpeg,cardImageHash} from './my-smash-image.mjs';
 import {assertMySmashAccess,scopedMySmashDb} from './my-smash-read.mjs';
+import {validSample,sampleSelectionFence} from './my-smash-samples.mjs';
 import {mySmashRewardPending,mySmashRewardFence} from './my-smash-rewards.mjs';
 import {cardEligible,firstCardReward,chooseGachaCard,duplicateExchangeReward,validateDrawPools,RARITIES} from './my-smash-gacha-policy.mjs';
 const q=(db,s,...v)=>db.prepare(s).bind(...v);
@@ -19,14 +20,22 @@ const balance="(SELECT COALESCE(SUM(delta),0) FROM app_smash_ticket_journal WHER
 const epoch="EXISTS(SELECT 1 FROM app_smash_program_epoch WHERE singleton_key='smash' AND activated_at IS NOT NULL AND activated_at<=?)";
 const formal="(m.is_admin=1 AND NOT EXISTS(SELECT 1 FROM app_developer_accounts d WHERE d.member_id=m.member_id) OR EXISTS(SELECT 1 FROM app_smash_formal_developer_admin f JOIN app_developer_accounts d ON d.member_id=f.member_id WHERE f.member_id=m.member_id))";
 const eligible="EXISTS(SELECT 1 FROM app_smash_profiles p JOIN members m ON m.member_id=p.member_id WHERE p.member_id=? AND m.active=1 AND p.consent='accepted' AND p.owner_enabled=1 AND p.developer_stopped=0)";
-export const mySmashPoolQuery="SELECT c.card_id,c.rarity FROM app_smash_cards c WHERE c.enabled=1 AND (c.rarity IN ('N','R','LR') AND EXISTS(SELECT 1 FROM app_smash_card_content f WHERE f.card_id=c.card_id) OR EXISTS(SELECT 1 FROM app_smash_profiles p JOIN members m ON m.member_id=p.member_id WHERE p.member_id=c.owner_member_id AND m.active=1 AND p.consent='accepted' AND p.owner_enabled=1 AND p.developer_stopped=0 AND (c.rarity='SR' OR "+formal+"))) ORDER BY c.card_id LIMIT 1001";
+// Complete immutable LR weight snapshots are stored with the existing admin receipt.
+export const mySmashLrSnapshot="(SELECT json_extract(o.after_json,'$.detail.weights') FROM app_smash_admin_operations o WHERE o.kind='lrConfigure' AND COALESCE(json_extract(o.response_json,'$.cancelled'),0)=0 ORDER BY json_extract(o.response_json,'$.version') DESC LIMIT 1)";
+export const mySmashLrWeight="COALESCE((SELECT json_extract(w.value,'$.weight') FROM json_each("+mySmashLrSnapshot+") w WHERE json_extract(w.value,'$.cardId')=c.card_id),CASE WHEN "+mySmashLrSnapshot+" IS NULL AND (SELECT COUNT(*) FROM app_smash_cards WHERE rarity='LR' AND enabled=1)=1 THEN 100 ELSE NULL END)";
+// Successful managed-UR receipts distinguish an independent operating card
+// from the old auto-created personal UR. No new table is required to read
+// old deployments, and the receipt is written atomically with the new content.
+const managedUrReceipt="EXISTS(SELECT 1 FROM app_smash_admin_operations u WHERE u.kind='managedUr' AND COALESCE(json_extract(u.response_json,'$.cancelled'),0)=0 AND json_extract(u.response_json,'$.cardId')=c.card_id)";
+export const mySmashManagedUrConfigured="EXISTS(SELECT 1 FROM app_smash_cards c WHERE c.rarity='UR' AND c.enabled=1 AND "+managedUrReceipt+")";
+export const mySmashPoolQuery="SELECT c.card_id,c.rarity,CASE WHEN c.rarity='LR' THEN "+mySmashLrWeight+" ELSE 1 END AS weight FROM app_smash_cards c WHERE c.enabled=1 AND (c.rarity IN ('N','R','LR') AND EXISTS(SELECT 1 FROM app_smash_card_content f WHERE f.card_id=c.card_id) OR c.rarity='UR' AND "+managedUrReceipt+" OR EXISTS(SELECT 1 FROM app_smash_profiles p JOIN members m ON m.member_id=p.member_id WHERE p.member_id=c.owner_member_id AND m.active=1 AND p.consent='accepted' AND p.owner_enabled=1 AND p.developer_stopped=0 AND (c.rarity='SR' OR c.rarity='UR' AND NOT ("+mySmashManagedUrConfigured+") AND "+formal+"))) ORDER BY c.card_id LIMIT 1001";
 const poolQuery=mySmashPoolQuery;
-const poolJSON="(SELECT json_group_array(json_array(card_id,rarity)) FROM ("+poolQuery+"))";
+const poolJSON="(SELECT json_group_array(json_array(card_id,rarity,weight)) FROM ("+poolQuery+"))";
 export const mySmashAdminCount="(SELECT COUNT(*) FROM members WHERE active=1 AND is_admin=1)";
 export const mySmashFormalCount="(SELECT COUNT(*) FROM members m WHERE active=1 AND "+formal+")";
 const adminCount=mySmashAdminCount,formalCount=mySmashFormalCount;
-export const mySmashPoolReady=adminCount+">0 AND "+formalCount+">0 AND (SELECT COUNT(*) FROM ("+poolQuery+") WHERE rarity='N')=24 AND (SELECT COUNT(*) FROM ("+poolQuery+") WHERE rarity='R')=12 AND (SELECT COUNT(*) FROM ("+poolQuery+") WHERE rarity='SR')>0 AND (SELECT COUNT(*) FROM ("+poolQuery+") WHERE rarity='UR')>0 AND (SELECT COUNT(*) FROM ("+poolQuery+") WHERE rarity='LR')=1 AND (SELECT COUNT(*) FROM ("+poolQuery+"))<=1000";
-export function pauseMySmashIfPoolInvalid(db){return q(db,"UPDATE app_smash_draw_control SET state='paused',version=version+1,reason=CASE WHEN "+adminCount+"=0 OR "+formalCount+"=0 THEN 'no_admin' ELSE 'pool_empty' END WHERE singleton_key='smash' AND state='running' AND NOT ("+mySmashPoolReady+")");}
+export const mySmashPoolReady="("+mySmashManagedUrConfigured+" OR ("+adminCount+">0 AND "+formalCount+">0)) AND (SELECT COUNT(*) FROM ("+poolQuery+") WHERE rarity='N')=24 AND (SELECT COUNT(*) FROM ("+poolQuery+") WHERE rarity='R')=12 AND (SELECT COUNT(*) FROM ("+poolQuery+") WHERE rarity='SR')>0 AND (SELECT COUNT(*) FROM ("+poolQuery+") WHERE rarity='UR')>0 AND (SELECT COUNT(*) FROM ("+poolQuery+") WHERE rarity='LR') BETWEEN 1 AND 100 AND (SELECT COALESCE(SUM(weight),0) FROM ("+poolQuery+") WHERE rarity='LR')=100 AND NOT EXISTS(SELECT 1 FROM ("+poolQuery+") WHERE rarity='LR' AND (typeof(weight)<>'integer' OR weight NOT BETWEEN 1 AND 100)) AND (SELECT COUNT(*) FROM ("+poolQuery+"))<=1000";
+export function pauseMySmashIfPoolInvalid(db){return q(db,"UPDATE app_smash_draw_control SET state='paused',version=version+1,reason=CASE WHEN NOT ("+mySmashManagedUrConfigured+") AND ("+adminCount+"=0 OR "+formalCount+"=0) THEN 'no_admin' ELSE 'pool_empty' END WHERE singleton_key='smash' AND state='running' AND NOT ("+mySmashPoolReady+")");}
 const profileSql="SELECT consent,owner_enabled,developer_stopped,display_name,sample_id,version FROM app_smash_profiles WHERE member_id=?";
 const receipt=(db,id,op)=>q(db,'SELECT kind,request_hash,response_json FROM app_smash_operations WHERE member_id=? AND operation_id=?',id,op);
 async function batch(db,ss){
@@ -80,27 +89,32 @@ export async function cancelMySmashOperation({db:raw,session:s,body:b,auditHmacK
 }
 export async function saveMySmashProfile(args){
  const b=args.body,fields=['operationId','expectedVersion','consent','ownerEnabled','displayName','sampleId'];
- const imageEnabled=args.mySmashImageEnabled===true,imageAction=b?.imageAction??null,custom=!!b&&Object.hasOwn(b,'effect');
+ const imageEnabled=args.mySmashImageEnabled===true,imageAction=b?.imageAction??null,custom=!!b&&Object.hasOwn(b,'effect'),unified=args.mySmashManagedEnabled===true,explicitResume=!!b&&Object.hasOwn(b,'resumeStopped');
+ if(explicitResume){fields.push('resumeStopped');if(!unified||b.resumeStopped!==true||b.ownerEnabled!==true||b.consent!=='accepted')fail('invalid_input');}
  if(custom){fields.push('effect','creatorVisible');if(!['none','glow','sparkle','warm','mono','cool','vivid','soft','sepia','neon','gold','hologram'].includes(b.effect)||typeof b.creatorVisible!=='boolean'||b.creatorVisible&&b.consent!=='accepted')fail('invalid_input');}
  if(imageAction!==null){if(!imageEnabled||!['keep','sample','upload'].includes(imageAction))fail('invalid_input');fields.push('imageAction');if(imageAction==='upload')fields.push('jpegBase64');}
  exact(b,fields);if(imageAction==='upload'&&b.consent!=='accepted'||imageAction==='sample'&&b.consent!=='accepted')fail('invalid_input');
- if(!natural(b.expectedVersion)||b.expectedVersion>=Number.MAX_SAFE_INTEGER||!['accepted','withdrawn'].includes(b.consent)||typeof b.ownerEnabled!=='boolean'||b.consent==='withdrawn'&&b.ownerEnabled||typeof b.displayName!=='string'||!b.displayName.trim()||b.displayName.trim().length>40||/[\u0000-\u001f\u007f]/.test(b.displayName)||!/^S(?:0[1-9]|1[0-9]|2[0-4])$/.test(b.sampleId))fail('invalid_input');
+ if(!natural(b.expectedVersion)||b.expectedVersion>=Number.MAX_SAFE_INTEGER||!['accepted','withdrawn'].includes(b.consent)||typeof b.ownerEnabled!=='boolean'||b.consent==='withdrawn'&&b.ownerEnabled||typeof b.displayName!=='string'||!b.displayName.trim()||b.displayName.trim().length>40||/[\u0000-\u001f\u007f]/.test(b.displayName)||!validSample(b.sampleId,args.mySmashSamplesEnabled===true))fail('invalid_input');
  const name=b.displayName.trim();
  // Normalize before hashing. Only the resulting JPEG digest goes into the immutable receipt.
  const picture=imageAction==='upload'?sanitizeCardJpeg(b.jpegBase64):null;
  const imageHash=picture?await cardImageHash(picture.base64):null;
- const c=await context(args,'profile',[b.expectedVersion,b.consent,b.ownerEnabled,name,b.sampleId,...(imageAction!==null?[imageAction,imageHash]:[]),...(custom?[b.effect,b.creatorVisible]:[])]);if(c.previous)return c.previous;
+ const c=await context(args,'profile',[b.expectedVersion,b.consent,b.ownerEnabled,name,b.sampleId,...(imageAction!==null?[imageAction,imageHash]:[]),...(custom?[b.effect,b.creatorVisible]:[]),...(explicitResume?['resumeStopped',true]:[])]);if(c.previous)return c.previous;
  const {db,id}=c;
  const [profiles,states,history,first]=await batch(db,[q(db,profileSql,id),q(db,'SELECT '+program+' AS state,'+epoch+' AS started',c.at),q(db,'SELECT revision,at_raw,eligible FROM app_smash_eligibility_events WHERE member_id=? ORDER BY revision DESC LIMIT 1',id),q(db,"SELECT COUNT(*) AS n FROM app_smash_ticket_journal WHERE member_id=? AND kind='first_card'",id)]);
  const old=profiles[0],latest=history[0],state=states[0]?.state,stopped=old?.developer_stopped??0;
  if((old?.version??0)!==b.expectedVersion||latest&&latest.at_raw>c.at)fail('conflict');
  if(!old&&b.consent!=='accepted')fail('invalid_input');
+ // A legacy developer stop must not be silently reactivated by a stale form.
+ if(unified&&stopped===1&&b.ownerEnabled&&!explicitResume)fail('forbidden');
+ if(explicitResume&&stopped!==1)fail('conflict');
  if(b.consent==='accepted'&&b.ownerEnabled&&(state!=='active'||states[0]?.started!==1))fail('forbidden');
- const ok=cardEligible({activeMember:true,consent:b.consent,ownerEnabled:b.ownerEnabled,developerStopped:stopped===1});
+ const ok=cardEligible({activeMember:true,consent:b.consent,ownerEnabled:b.ownerEnabled,developerStopped:!unified&&stopped===1});
  const award=firstCardReward({programState:state,eligible:ok,alreadyGranted:first[0]?.n===1});
  const stable=await appNativeHashRequest(args.auditHmacKey,['my-smash.card.v1',id]);
  const ss=[guard(db,program+'=? AND '+epoch+'=?',state,c.at,states[0]?.started),guard(db,'COALESCE((SELECT version FROM app_smash_profiles WHERE member_id=?),0)=?',id,b.expectedVersion),guard(db,"COALESCE((SELECT MAX(revision) FROM app_smash_eligibility_events WHERE member_id=?),0)=? AND NOT EXISTS(SELECT 1 FROM app_smash_eligibility_events WHERE member_id=? AND at_raw>?)",id,latest?.revision??0,id,c.at)];
- if(old)ss.push(q(db,'UPDATE app_smash_profiles SET consent=?,owner_enabled=?,display_name=?,sample_id=?,version=version+1 WHERE member_id=? AND version=?',b.consent,+b.ownerEnabled,name,b.sampleId,id,b.expectedVersion));
+ if(args.mySmashSamplesEnabled===true)ss.push(sampleSelectionFence(db,b.sampleId,old?.sample_id??null,imageAction==='upload'));
+ if(old)ss.push(q(db,'UPDATE app_smash_profiles SET consent=?,owner_enabled=?,display_name=?,sample_id=?,'+(unified?'developer_stopped=0,':'')+'version=version+1 WHERE member_id=? AND version=?',b.consent,+b.ownerEnabled,name,b.sampleId,id,b.expectedVersion));
  else ss.push(q(db,'INSERT INTO app_smash_profiles VALUES(?,?,?,?,?,?,1)',id,b.consent,+b.ownerEnabled,0,name,b.sampleId));
  ss.push(changed(db),q(db,'INSERT INTO app_smash_eligibility_events VALUES(?,?,?,?)',id,(latest?.revision??0)+1,c.at,+ok),changed(db));
  // Create both stable IDs once. The UR pool still requires formal admin status.
@@ -114,24 +128,24 @@ export async function saveMySmashProfile(args){
  ss.push(pauseMySmashIfPoolInvalid(db));
  return commit(c,ss,{operationId:c.op,version:b.expectedVersion+1,eligible:ok,awarded:award,...(custom?{effect:b.effect,creatorVisible:b.creatorVisible}:{})});
 }
-function poolsFrom(rows){const pools=Object.fromEntries(RARITIES.map(r=>[r,[]]));for(const row of rows){if(!Object.hasOwn(pools,row.rarity))fail('invalid_state');pools[row.rarity].push({cardId:row.card_id,rarity:row.rarity});}return pools;}
+function poolsFrom(rows){const pools=Object.fromEntries(RARITIES.map(r=>[r,[]]));for(const row of rows){if(!Object.hasOwn(pools,row.rarity))fail('invalid_state');pools[row.rarity].push({cardId:row.card_id,rarity:row.rarity,...(row.rarity==='LR'?{weight:row.weight??0}:{})});}return pools;}
 export async function drawMySmash(args){
  exact(args.body,['operationId']);const c=await context(args,'draw',[]);if(c.previous)return c.previous;
  const {db,id}=c;
- const [states,rows,rewards]=await batch(db,[q(db,'SELECT '+program+' AS program,'+balance+' AS balance,'+eligible+' AS eligible,'+epoch+' AS started,'+adminCount+' AS admins,'+formalCount+' AS formalAdmins,state,version FROM app_smash_draw_control WHERE singleton_key=\'smash\'',id,id,c.at),q(db,poolQuery),mySmashRewardPending(db,id,c.at)]);
+ const [states,rows,rewards]=await batch(db,[q(db,'SELECT '+program+' AS program,'+balance+' AS balance,'+eligible+' AS eligible,'+epoch+' AS started,'+adminCount+' AS admins,'+formalCount+' AS formalAdmins,'+mySmashManagedUrConfigured+' AS managedUrConfigured,state,version FROM app_smash_draw_control WHERE singleton_key=\'smash\'',id,id,c.at),q(db,poolQuery),mySmashRewardPending(db,id,c.at)]);
  const s=states[0];if(!s||!Number.isSafeInteger(s.balance)||rows.length>1000)fail('unavailable');
  if(s.program!=='active'||s.eligible!==1||s.started!==1)fail('forbidden');
  if(s.state!=='running')fail('gacha_stopped');
- const pools=poolsFrom(rows),pool=JSON.stringify(rows.map(x=>[x.card_id,x.rarity]));
- const fences=[activeFence(c),guard(db,"EXISTS(SELECT 1 FROM app_smash_draw_control WHERE singleton_key='smash' AND state='running' AND version=?)",s.version),guard(db,adminCount+'=? AND '+formalCount+'=? AND '+poolJSON+'=?',s.admins,s.formalAdmins,pool)];
- let reason=s.admins===0||s.formalAdmins===0?'no_admin':null;
+ const pools=poolsFrom(rows),pool=JSON.stringify(rows.map(x=>[x.card_id,x.rarity,x.weight]));
+ const fences=[activeFence(c),guard(db,"EXISTS(SELECT 1 FROM app_smash_draw_control WHERE singleton_key='smash' AND state='running' AND version=?)",s.version),guard(db,mySmashManagedUrConfigured+'=? AND '+poolJSON+'=?'+(s.managedUrConfigured===1?'':' AND '+adminCount+'=? AND '+formalCount+'=?'),s.managedUrConfigured,pool,...(s.managedUrConfigured===1?[]:[s.admins,s.formalAdmins]))];
+ let reason=s.managedUrConfigured!==1&&(s.admins===0||s.formalAdmins===0)?'no_admin':null;
  if(!reason){try{validateDrawPools(pools);}catch(e){reason=e.code==='gacha_pool_empty'?'pool_empty':'invalid_pool';}}
  if(reason){
   return commit(c,[...fences,q(db,"UPDATE app_smash_draw_control SET state='paused',version=version+1,reason=? WHERE singleton_key='smash' AND version=?",reason,s.version),changed(db)],{operationId:c.op,stopped:true,reason});
  }
  if(rewards[0]?.pending!==0)fail('conflict');
  if(s.balance<1)fail('insufficient_tickets');
- const result=chooseGachaCard({programState:s.program,eligible:true,gachaRunning:true,balance:s.balance,formalAdminCount:s.formalAdmins,pools});
+ const result=chooseGachaCard({programState:s.program,eligible:true,gachaRunning:true,balance:s.balance,formalAdminCount:s.formalAdmins,managedUrConfigured:s.managedUrConfigured===1,pools});
  return commit(c,[...fences,mySmashRewardFence(db,id,c.at),guard(db,balance+'=? AND '+balance+'>=1',id,s.balance,id),journal(c,'draw',result.cardId,-1),changed(db),
   q(db,'INSERT INTO app_smash_inventory VALUES(?,?,1) ON CONFLICT(member_id,card_id) DO UPDATE SET quantity=quantity+1',id,result.cardId),changed(db)],{operationId:c.op,...result,balance:s.balance-1});
 }

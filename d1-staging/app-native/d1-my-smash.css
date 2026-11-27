@@ -210,8 +210,8 @@ dialog.smash-reveal.SR{--glow:#ffadab;--edge:#ff4747;--deep:#4a151b;}
 [data-effect=mono] img{filter:grayscale(1);}
 
 body[data-sky-theme] .smash-shell:has(#smashGacha) .attendance-header{display:flex;flex-wrap:nowrap;align-items:center;gap:4px;}
-body[data-sky-theme] .smash-shell:has(#smashGacha) .attendance-header h1{white-space:nowrap;min-width:0;flex:1;font-size:clamp(12px,4.1vw,22px);letter-spacing:0;}
-body[data-sky-theme] .smash-shell:has(#smashGacha) .attendance-header h1::before{width:1em;height:1em;margin-inline-end:3px;}
+body[data-sky-theme] .smash-shell:has(#smashGacha) .attendance-header h1{white-space:nowrap;min-width:0;flex:1;font-size:clamp(11px,3.7vw,22px);letter-spacing:0;}
+body[data-sky-theme] .smash-shell:has(#smashGacha) .attendance-header h1::before{width:clamp(26px,7.5vw,38px);height:clamp(26px,7.5vw,38px);flex:0 0 auto;margin-inline-end:3px;}
 body[data-sky-theme] .smash-shell:has(#smashGacha) .attendance-header #smashClose{flex:0 0 auto;white-space:nowrap;}
 .smash-creator{align-self:stretch;text-align:right;font-style:italic;font-size:10px;margin-top:auto;}
 #smashRevealCreator:empty{display:none;}
@@ -223,3 +223,20 @@ body[data-sky-theme] .smash-shell:has(#smashGacha) .attendance-header #smashClos
 [data-effect=gold] img{filter:sepia(.55) saturate(1.5) drop-shadow(0 0 6px #ffc342);}
 [data-effect=hologram] img{filter:hue-rotate(25deg) saturate(1.35) drop-shadow(-3px 0 3px #a855f7) drop-shadow(3px 0 3px #59e7ff);}
 #smashAdminState{white-space:pre-line;}
+
+/* Explicitly override themed display:grid/flex for the hidden panels. */
+body[data-sky-theme] #smashGacha :is(#smashArena,#smashTicketPanel)[hidden]{display:none!important;}
+
+
+/* Keep both header actions adjacent, with the same one-line title. */
+body[data-sky-theme] .smash-shell:has(#smashGacha) .attendance-header :is(#smashGachaRefresh,#smashClose){flex:0 0 auto;white-space:nowrap;width:auto;margin:0;padding:5px 5px;min-width:0;font-size:12px;}
+body[data-sky-theme] .smash-shell:has(#smashGacha) .attendance-header h1{font-size:clamp(10px,3.1vw,21px);}
+@media(max-width:360px){body[data-sky-theme] .smash-shell:has(#smashGacha) .attendance-header{gap:2px;}body[data-sky-theme] .smash-shell:has(#smashGacha) .attendance-header :is(#smashGachaRefresh,#smashClose){padding-inline:3px;font-size:11px;}}
+#smashAdmin .smash-admin-toolbar{display:flex;justify-content:flex-end;align-items:center;gap:5px;margin:4px 0;}
+#smashAdmin .smash-admin-toolbar button{width:auto;margin:0;white-space:nowrap;}
+#smashAdmin .smash-admin-toolbar button[hidden]{display:none!important;}
+#smashAdmin .smash-lr-weight{display:flex;align-items:center;justify-content:space-between;gap:8px;}#smashAdmin .smash-lr-weight input{width:5em;flex:none;}
+
+.smash-managed-panel[hidden],body[data-smash-managed=true] #smashLegacyFixed{display:none!important;}
+body[data-sky-theme] #smashManagedUr{background:#112b45;color:#ecf6ff;border-color:#58738d;}
+.smash-managed-panel .smash-profile-preview{max-width:220px;margin:5px auto 9px;}.smash-managed-panel .smash-image-preview img{width:112px;height:112px;object-fit:contain;}.smash-managed-panel .smash-collectible{color:#173452;}.smash-managed-panel .smash-note{color:inherit;}

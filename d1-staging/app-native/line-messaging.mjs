@@ -9,7 +9,7 @@ import {appNativeNowJst} from './schedule-add.mjs';
 import {menuReady,syncMenu,participantTallId} from './rich-menu.mjs';
 import {numberNativeParticipants} from './participation-ledger.mjs';
 import {developerEnabled,developerPinEnabled,handleDeveloperCommand} from './developer-authority.mjs';
-import {mayDiscoverMySmash} from './my-smash-read.mjs';
+import {mayDiscoverMySmash,mySmashMemberPublicEnabled} from './my-smash-read.mjs';
 const SUBJECT=/^U[0-9a-f]{32}$/i;
 const ERROR='現在、情報を取得できません。時間をおいて再度お試しください。';
 const DENIED='利用登録済みの会員のみご利用いただけます。';
@@ -84,7 +84,7 @@ export function queueRichMenu(env,sub,{fetchImpl=fetch,waitUntil,preserveTab=fal
  if(!menuReady(env)||!SUBJECT.test(sub||'')||typeof waitUntil!=='function')return;
  const task=(async()=>{try{
   const token=await issueMessagingToken(env.APP_NATIVE_MESSAGING_CHANNEL_ID,env.APP_NATIVE_MESSAGING_SECRET,fetchImpl);
-  await syncMenu(token,env.APP_NATIVE_BFF_DB,sub,fetchImpl,null,developerPinEnabled(env),participantTallId(env),{smashEnabled:env.APP_NATIVE_MY_SMASH_ENABLED==='true',preserveTab});
+  await syncMenu(token,env.APP_NATIVE_BFF_DB,sub,fetchImpl,null,developerPinEnabled(env),participantTallId(env),{smashEnabled:env.APP_NATIVE_MY_SMASH_ENABLED==='true',smashMemberPublic:mySmashMemberPublicEnabled(env),preserveTab});
  }catch{console.warn('ZS_APP_STAGE_RICH_MENU_SYNC_NOT_CONFIRMED');}})();
  try{waitUntil(task);}catch{}
 }
@@ -165,7 +165,7 @@ export async function handleLineWebhook(req,env,{fetchImpl=fetch,clock=()=>new D
   if(e?.type!=='message'||e.mode!=='active'||e.source?.type!=='user'||!SUBJECT.test(e.source.userId||'')||e.message?.type!=='text'||e.deliveryContext?.isRedelivery===true||!Number.isSafeInteger(e.timestamp)||Math.abs(now.getTime()-e.timestamp)>120000||!(/^[A-Za-z0-9_-]{20,128}$/.test(e.replyToken||''))||used.has(e.replyToken))continue;
   const normal=['日程確認','参加者一覧','参加予定'].includes(e.message.text);
   const smash=env.APP_NATIVE_MY_SMASH_ENABLED==='true'&&env.APP_NATIVE_LIFF_ID==='2012771887-50YzlwL5'&&typeof e.message.text==='string'&&['マイ☆スマッシュ','マイ★スマッシュ','マイスマッシュ','まいすまっしゅ','ガチャ'].includes(e.message.text.trim());
-  if(smash&&!await mayDiscoverMySmash(env.APP_NATIVE_BFF_DB,e.source.userId))continue;
+  if(smash&&!await mayDiscoverMySmash(env.APP_NATIVE_BFF_DB,e.source.userId,mySmashMemberPublicEnabled(env)))continue;
   let dev=null;
   if(!normal&&!smash&&developerEnabled(env)){try{dev=await handleDeveloperCommand(env,e,now);}catch{}}
   if(!normal&&!dev&&!smash)continue;
