@@ -17,15 +17,15 @@
   for(const h of headers)h.disabled=busy||closed||uncertain;
   for(const [v,b] of Object.entries(choices)){b.disabled=blocked||(v==='undecided'&&!a?.canChooseUndecided);b.setAttribute('aria-pressed',String(v===choice));}
   if(openCard)openCard.className='attendance-card is-open'+(Object.hasOwn(choices,choice)?' choice-'+choice:'');
-  memo.disabled=blocked;category.disabled=blocked||a?.categoryLocked===true;$('attendanceCategoryHint').hidden=!a?.categoryLocked;save.disabled=blocked||!Object.hasOwn(choices,choice)||(choice==='undecided'&&!a?.canChooseUndecided);cancel.disabled=busy||closed;
+  memo.disabled=blocked;category.disabled=blocked||choice!=='attend'||a?.categoryLocked===true;$('attendanceCategoryHint').hidden=choice!=='attend'||!a?.categoryLocked;save.disabled=blocked||!Object.hasOwn(choices,choice)||(choice==='undecided'&&!a?.canChooseUndecided);cancel.disabled=busy||closed;
   reload.disabled=busy||closed;close.disabled=busy||closed;auth.disabled=busy||closed;
  }
- function remember(){if(selected&&!uncertain&&!busy)drafts.set(selected,{choice,memo:memo.value,category:category.value});}
+ function remember(){if(selected&&!uncertain&&!busy)drafts.set(selected,{choice,memo:memo.value,category:choice==='attend'?category.value:undefined});}
  function select(id){
   if(busy||closed||uncertain)return;
   remember();selected=selected===id?'':id;const a=answer(),d=drafts.get(selected);
   choice=d?.choice??(a?.registered?a.attendanceStatus:'');if(!Object.hasOwn(choices,choice))choice='';
-  memo.value=d?.memo??a?.memo??'';category.value=d?.category??a?.category??'member';memo.setCustomValidity('');render();readyStatus();
+  memo.value=d?.memo??a?.memo??'';category.value=choice==='attend'?(d?.category??a?.category??'member'):'';memo.setCustomValidity('');render();readyStatus();
  }
  function render(){
   // Move the single editor out before rebuilding card headers; do not clone IDs or handlers.
@@ -45,7 +45,7 @@
    top.append(node('strong','attendance-date','📅 '+window.SMDate.date(p.date)),badge,node('span','attendance-chevron',open?'⌃':'⌄'));
    head.append(top,node('span','attendance-detail','🕒 '+p.startTime.replace(/^0/,'')+'～'+p.endTime.replace(/^0/,'')),node('span','attendance-detail','📍 '+p.place));
    if(p.remark)head.append(node('span','attendance-detail','📝 '+p.remark));
-   if(a.registered&&!open)head.append(node('span','attendance-detail',categoryLabels[a.category]));
+   if(a.registered&&a.attendanceStatus==='attend'&&!open)head.append(node('span','attendance-detail',categoryLabels[a.category]));
    if(a.memo&&!open)head.append(node('span','attendance-saved-memo','備考：'+a.memo));
    if(a.locked)head.append(node('span','attendance-hint','変更できない日程です'));
    head.addEventListener('click',()=>select(p.practiceId));headers.push(head);card.append(head);
@@ -88,13 +88,13 @@
  }
  async function submit(e){
   e.preventDefault();const a=answer();if(busy||closed||uncertain||!a||a.locked||!Object.hasOwn(choices,choice)||choice==='undecided'&&!a.canChooseUndecided)return;
-  if(!Object.hasOwn(categoryLabels,category.value)||a.categoryLocked&&category.value!==a.category)return;
+  if(choice==='attend'&&(!Object.hasOwn(categoryLabels,category.value)||a.categoryLocked&&category.value!==a.category))return;
   const value=memo.value.trim();if(value.length>200||/[\u0000-\u001f]/.test(value)){memo.setCustomValidity('備考を確認してください');memo.reportValidity();return;}
-  const request={operationId:crypto.randomUUID(),practiceId:selected,attending:choice==='attend',attendanceStatus:choice,category:category.value,memo:value,expectedVersion:a.version};
+  const request={operationId:crypto.randomUUID(),practiceId:selected,attending:choice==='attend',attendanceStatus:choice,...(choice==='attend'?{category:category.value}:{}),memo:value,expectedVersion:a.version};
   busy=true;controls();setStatus('processing','参加連絡を保存しています…');
   try{
    const r=await call('attendance/submit',request);
-   if(r?.operationId!==request.operationId||r.practiceId!==request.practiceId||r.participantId!==actor.memberId||r.version!==(request.expectedVersion===null?0:request.expectedVersion+1)||r.attendanceStatus!==request.attendanceStatus||r.category!==request.category||typeof r.reportedAt!=='string')throw Error('結果不明');
+   if(r?.operationId!==request.operationId||r.practiceId!==request.practiceId||r.participantId!==actor.memberId||r.version!==(request.expectedVersion===null?0:request.expectedVersion+1)||r.attendanceStatus!==request.attendanceStatus||(choice==='attend'&&r.category!==request.category)||typeof r.reportedAt!=='string')throw Error('結果不明');
    await read();readyStatus(true);
   }catch(e){failed(e,true);}finally{busy=false;controls();}
  }
@@ -103,7 +103,7 @@
   try{const sdk=window.liff;if(sdk?.isInClient?.()){sdk.closeWindow();return;}}catch{}
   try{window.close();}catch{}
  }
- for(const [v,b] of Object.entries(choices))b.addEventListener('click',()=>{if(!b.disabled){choice=v;controls();}});
+ for(const [v,b] of Object.entries(choices))b.addEventListener('click',()=>{if(!b.disabled){const a=answer();if(v==='attend'&&choice!=='attend')category.value=a?.category||'member';else if(v!=='attend')category.value='';choice=v;controls();}});
  memo.addEventListener('input',()=>memo.setCustomValidity(''));
  cancel.addEventListener('click',()=>{if(!busy&&!closed){drafts.delete(selected);selected='';render();readyStatus();}});
  form.addEventListener('submit',submit);reload.addEventListener('click',load);close.addEventListener('click',closeScreen);
