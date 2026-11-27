@@ -3,7 +3,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 module.exports=async function(){
  const {readManagedCard,saveManagedCard,readManagedCardImage,lookupManagedCardOperation}=await import('../d1-staging/app-native/my-smash-managed-card.mjs');
  const {mySmashPoolQuery,mySmashPoolReady}=await import('../d1-staging/app-native/my-smash-store.mjs');const {smashManagedWitnessSql}=require('../scripts/app-native-business-stage.cjs');
- const {readMySmashWallet}=await import('../d1-staging/app-native/my-smash-wallet.mjs');const {readMySmashImage}=await import('../d1-staging/app-native/my-smash-image-read.mjs');
+ const {readMySmashAdminInventory}=await import('../d1-staging/app-native/my-smash-admin.mjs');const {readMySmashWallet}=await import('../d1-staging/app-native/my-smash-wallet.mjs');const {readMySmashImage}=await import('../d1-staging/app-native/my-smash-image-read.mjs');
  const sql=new DatabaseSync(':memory:');sql.exec('PRAGMA foreign_keys=ON');
  try{
  for(const p of ['d1-staging/migrations/0002_business_skeleton.sql','d1-staging/phase38/app-native-candidate.sql','d1-staging/app-native/my-smash-candidate.sql','d1-staging/app-native/developer-candidate.sql','d1-staging/app-native/my-smash-publication-candidate.sql','d1-staging/app-native/my-smash-store-candidate.sql','d1-staging/app-native/my-smash-catalog-candidate.sql','d1-staging/app-native/my-smash-managed-card-candidate.sql','d1-staging/app-native/my-smash-image-candidate.sql'])sql.exec(fs.readFileSync(path.resolve(__dirname,'..',p),'utf8'));
@@ -40,6 +40,12 @@ module.exports=async function(){
  sql.prepare("INSERT INTO app_smash_inventory VALUES('M-C',?,1)").run(saved.cardId);sql.exec("UPDATE members SET active=0 WHERE member_id='M-B'");await assert.rejects(read('ur','M-B'),/forbidden/);
  assert.equal(sql.prepare('SELECT quantity FROM app_smash_inventory WHERE card_id=?').get(saved.cardId).quantity,1);const ownedUr=(await wallet()).cards.find(x=>x.cardId===saved.cardId);assert.equal(ownedUr.name,'架空カード');assert.equal(ownedUr.effect,'hologram');assert.equal(Object.hasOwn(ownedUr,'creatorKana'),false);
  assert.equal(sql.prepare('SELECT display_name FROM app_smash_managed_card_content WHERE card_id=?').get(saved.cardId).display_name,'架空カード');
+ const audit=await readMySmashAdminInventory({...ctx({mode:'member',target:'M-C',offset:0}),mySmashManagedEnabled:true});
+ assert.equal(audit.rows.find(x=>x.cardId===saved.cardId).cardName,'架空カード');
+ assert.equal(audit.rows.find(x=>x.cardId==='N-01').cardName,'架空カード');
+ const cardAudit=await readMySmashAdminInventory({...ctx({mode:'card',target:saved.cardId,offset:0}),mySmashManagedEnabled:true});
+ assert.equal(cardAudit.choices.find(x=>x.id===saved.cardId).name,'架空カード');
+ await assert.rejects(readMySmashAdminInventory({...ctx({mode:'member',target:'M-C',offset:0},'M-C'),mySmashManagedEnabled:true}),/forbidden/);
  sql.exec("UPDATE app_developer_accounts SET elevated=0 WHERE member_id='M-A'; INSERT INTO app_smash_profiles VALUES('M-C','accepted',1,0,'架空SR','S01',1); INSERT INTO app_smash_cards VALUES('SR-TEST','SR','M-C',1)");
  assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM app_developer_accounts WHERE elevated=1').get().n,0);assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM ('+mySmashPoolQuery+') WHERE rarity=\'UR\'').get().n,1);assert.equal(sql.prepare('SELECT '+mySmashPoolReady+' AS ready').get().ready,1);
  assert.equal(sql.prepare(smashManagedWitnessSql()).get().bad,0);
