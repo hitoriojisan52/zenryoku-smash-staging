@@ -279,3 +279,9 @@ body[data-sky-theme] .smash-shell:has(#smashGacha) .smash-preview-title{text-ali
 body[data-sky-theme] #smashAdmin #smashManagedFixedDetails{background:transparent;border-inline:0;border-bottom:0;border-radius:0;margin:0;padding:7px 0;}
 body[data-sky-theme] #smashAdmin #smashManagedFixedDetails>summary{font-size:inherit;font-weight:600;padding:5px 0;color:inherit;}
 body[data-sky-theme] #smashManagedUr details{background:transparent;border-color:#55738e;color:#ecf6ff;}
+
+/* Keep the rarity selector and refresh together at narrow and wide widths. */
+#smashManagedFixedDetails .smash-managed-filter-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px;}
+#smashManagedFixedDetails .smash-managed-filter-row select{width:100%;min-width:0;margin:0;}
+#smashManagedFixedDetails .smash-managed-filter-row button{width:auto;margin:0;white-space:nowrap;}
+#smashManagedFixedDetails .smash-admin-toolbar:has(>button[hidden]:only-child){display:none;}
