@@ -12,7 +12,7 @@
  const burst='<path d="M60 14L68 43 93 24 84 50 110 55 83 66 101 91 72 81 60 108 50 82 22 96 36 69 9 58 38 48 26 23 52 42Z" fill="#fff2ad" stroke="#b7791f" stroke-width="3" stroke-linejoin="round"/>';
  const mascot='<path d="M24 96Q30 76 42 73L78 73Q91 76 96 96" fill="#fcfcf6" stroke="#26364a" stroke-width="3"/><circle cx="60" cy="52" r="29" fill="#fff6df" stroke="#26364a" stroke-width="3"/><path d="M34 46Q40 15 60 22Q82 16 88 47Q73 41 60 33Q48 43 34 46Z" fill="#425776"/><circle cx="50" cy="54" r="3.5" fill="#26364a"/><circle cx="70" cy="54" r="3.5" fill="#26364a"/><path d="M52 66Q60 73 68 66" fill="none" stroke="#26364a" stroke-width="3" stroke-linecap="round"/><path d="M47 82L60 92 73 82" fill="none" stroke="#385c88" stroke-width="4"/>';
  const motifs=[shuttle,racket,shoe,bag,court,bottle,burst,mascot];
- function source(key){
+ function vectorSource(key){
   const m=/^(N|R|S)-(\d{2})$/.exec(key||''),sample=/^S(\d{2})$/.exec(key||'');let family,index;
   if(key==='LR-ART-INITIAL'){family='LR';index=0;}
   else if(m&&m[1]!=='S'){family=m[1];index=Number(m[2])-1;if(index<0||index>=(family==='N'?24:12))return null;}
@@ -23,6 +23,7 @@
   const svg='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120"><rect width="120" height="120" rx="13" fill="'+bg+'"/><rect x="5" y="5" width="110" height="110" rx="10" fill="'+light+'" stroke="'+border+'" stroke-width="3"/><path d="M8 92L111 16M9 112L114 37" stroke="'+bg+'" stroke-width="12" opacity=".13"/><circle cx="60" cy="60" r="47" fill="#fff" opacity=".48"/>'+spark+'<g transform="translate(0 3)">'+figure+'</g><rect x="7" y="101" width="106" height="12" rx="5" fill="'+bg+'"/><text x="60" y="110" font-size="8" font-family="sans-serif" text-anchor="middle" font-weight="bold" fill="#fff">'+(family==='LR'?'ZENRYOKU':family+' '+String(index+1).padStart(2,'0'))+'</text></svg>';
   return 'data:image/svg+xml,'+encodeURIComponent(svg);
  }
- function image(key){const src=source(key);if(!src)return null;const img=document.createElement('img');img.src=src;img.alt='';img.decoding='async';return img;}
+ function source(key){if(/^S(?:0[1-9]|1[0-9]|2[0-4])$/.test(key||''))return '/d1-app/liff/smash-sample-v1-'+key+'.webp';return vectorSource(key);}
+ function image(key){const src=source(key);if(!src)return null;const img=document.createElement('img');img.alt='';img.decoding='async';if(src.startsWith('/d1-app/liff/smash-sample-v1-')){img.loading='lazy';img.addEventListener?.('error',()=>{img.src=vectorSource(key);},{once:true});}img.src=src;return img;}
  window.SMD1MySmashArt=Object.freeze({source,image});
 })();
