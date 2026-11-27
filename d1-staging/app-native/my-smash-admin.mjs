@@ -85,7 +85,7 @@ export async function changeMySmashAdmin({db,session:s,body:b,auditHmacKey,now=n
  const [,previous,state]=await batch(db,[auth(db,s,true),receipt(db,op),q(db,config)]);
  const replay=project(previous,actor,hash);if(replay)return replay;
  const old=state[0];if(!old||old.version!==b.expectedVersion)fail('conflict');// Previously committed formal/stop receipts remain replayable above.
- if(mySmashManagedEnabled&&(action==='editCard'||action==='formal'||action==='stop'&&!b.enabled))fail('forbidden');
+ if(mySmashManagedEnabled&&(action==='editCard'||action==='formal'||action==='publication'||action==='stop'&&!b.enabled))fail('forbidden');
  const ss=[auth(db,s,true),guard(db,"NOT EXISTS(SELECT 1 FROM app_smash_admin_operations WHERE operation_id=?) AND EXISTS(SELECT 1 FROM app_smash_admin_control WHERE singleton_key='smash' AND version=?)",op,b.expectedVersion)];
  let detail=null,managedResult={};
  if(action==='publication'){

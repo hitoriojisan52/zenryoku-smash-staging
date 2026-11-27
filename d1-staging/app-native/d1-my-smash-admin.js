@@ -31,7 +31,7 @@
   const m=member(),s=state?.state,disabled=!writes||busy||!state||!storageOK||!!pending||!viewer;
   $('smashAdminStart').disabled=disabled||s?.program!=='inactive';$('smashAdminRetire').disabled=validationOnly||disabled||s?.program!=='active';
   $('smashAdminPause').disabled=disabled||s?.program!=='active'||s?.drawState!=='running';$('smashAdminResume').disabled=disabled||s?.program!=='active'||s?.drawState!=='paused'||s?.poolReady!==1;
-  $('smashAdminScopeSave').disabled=validationOnly||disabled||$('smashAdminScope').value==='limited'&&!choices.some(x=>x.checked);
+  $('smashAdminPublication').hidden=managed;$('smashAdminScopeSave').disabled=managed||validationOnly||disabled||$('smashAdminScope').value==='limited'&&!choices.some(x=>x.checked);
   $('smashAdminFormal').hidden=managed;$('smashAdminFormal').disabled=managed||disabled||!m?.developer;$('smashAdminFormal').textContent=m?.formal?'正式管理者指定を解除':'正式管理者に指定';
   $('smashAdminStop').disabled=disabled||!m?.profileVersion||managed&&(!m.ownerEnabled||m.consent!=='accepted'||m.developerStopped);$('smashAdminStop').textContent=managed?'マイカード排出OFF':m?.developerStopped?'個別停止を解除':'個別停止';
   const ed=disabled||!editAllowed(m)||editBusy;for(const id of ['smashAdminEditName','smashAdminEditSample'])$(id).disabled=ed;for(const id of ['smashAdminEditFile','smashAdminEditUseSample'])$(id).disabled=ed||!imageEnabled;$('smashAdminEditSave').disabled=ed||!$('smashAdminEditName').value.trim()||!$('smashAdminEditSample').value||editMode==='upload'&&!editPicture;
@@ -53,9 +53,9 @@
   $('smashAdminRetire').hidden=validationOnly;
   $('smashAdminResolve').hidden=!pending;$('smashAdminResolve').disabled=busy||!storageOK;$('smashAdminRefresh').disabled=busy||!viewer;
   for(const id of ['smashAdminScope','smashAdminMember','smashAdminAmount','smashAdminReason','smashAdminLRName','smashAdminLRArt'])$(id).disabled=disabled;
-  if(validationOnly)$('smashAdminScope').disabled=true;
+  if(validationOnly||managed)$('smashAdminScope').disabled=true;
   if(upload)$('smashAdminLRArt').disabled=true;
-  for(const c of choices)c.disabled=validationOnly||disabled||$('smashAdminScope').value!=='limited';
+  for(const c of choices)c.disabled=managed||validationOnly||disabled||$('smashAdminScope').value!=='limited';
   $('smashAdminMemberInfo').textContent=m?m.name+'：'+m.balance+'枚 / '+(m.consent==='accepted'?(m.ownerEnabled?'排出ON':'排出OFF'):'未了承・撤回')+(m.developerStopped&&!managed?' / 管理停止中':''):'';
  }
  function dismiss(){confirmAction=null;if($('smashAdminConfirm').open)$('smashAdminConfirm').close();}
@@ -82,7 +82,7 @@
  async function fetchState(token){const v=await call('read',{viewerKey:viewer});if(token===serial&&viewer)render(v);}
  async function load(){if(busy||!viewer)return;busy=true;const token=serial;controls();status('processing','管理設定を読み込んでいます…');try{await fetchState(token);if(token===serial&&storageOK&&!pending)status('neutral','');}catch{if(token===serial){clean();section.hidden=false;status('error','管理設定を取得できませんでした。更新してください。');}}finally{if(token===serial){busy=false;controls();}}}
  async function completed(p,r,token){if(!r||r.operationId!==p.operationId||r.cancelled!==true&&(r.action!==p.action||!Number.isSafeInteger(r.version)))throw Error();if(token!==serial)return;clear(p);await fetchState(token);if(token===serial)status('success',r.cancelled?'未完了操作を取り消しました。':'管理設定を保存しました。');}
- async function mutate(action,body={}){if(validationOnly&&['publication','retire'].includes(action)||!writes||busy||!viewer||!state||!storageOK||pending)return;busy=true;const token=serial;controls();status('processing','保存しています…');try{if(journal())throw Error();const p={operationId:crypto.randomUUID(),action};localStorage.setItem(key(),JSON.stringify(p));pending=journal();if(pending?.operationId!==p.operationId)throw Error();const r=await call('change',{...body,action,operationId:p.operationId,expectedVersion:state.state.version,viewerKey:viewer});await completed(p,r,token);}catch{if(token===serial){try{pending=journal();}catch{storageOK=false;}status('error','操作結果を確認してください。再実行は行わないでください。');}}finally{if(token===serial){busy=false;controls();}}}
+ async function mutate(action,body={}){if(managed&&action==='publication'||validationOnly&&['publication','retire'].includes(action)||!writes||busy||!viewer||!state||!storageOK||pending)return;busy=true;const token=serial;controls();status('processing','保存しています…');try{if(journal())throw Error();const p={operationId:crypto.randomUUID(),action};localStorage.setItem(key(),JSON.stringify(p));pending=journal();if(pending?.operationId!==p.operationId)throw Error();const r=await call('change',{...body,action,operationId:p.operationId,expectedVersion:state.state.version,viewerKey:viewer});await completed(p,r,token);}catch{if(token===serial){try{pending=journal();}catch{storageOK=false;}status('error','操作結果を確認してください。再実行は行わないでください。');}}finally{if(token===serial){busy=false;controls();}}}
  async function resolve(cancel=false){if(busy||!viewer||!pending)return;busy=true;const token=serial,p=pending;controls();try{const v=await call('lookup',{viewerKey:viewer,operationId:p.operationId,...(cancel?{cancel:true}:{})});if(token!==serial)return;if(v?.found===true)await completed(p,v.result,token);else if(v?.found===false&&!cancel){busy=false;confirm('確定結果が見つかりません。未完了操作を取り消しますか？',()=>resolve(true));}else throw Error();}catch{if(token===serial)status('error','結果を確認できませんでした。');}finally{if(token===serial){busy=false;controls();}}}
  function bind(id,action,msg,body=()=>({})){const e=$(id);e.addEventListener('click',()=>{if(!e.disabled){const b=body();confirm(typeof msg==='function'?msg(b):msg,()=>mutate(action,b));}});}
  bind('smashAdminStart','start','チケットプログラムを開始しますか？ 初回登録と活動実績の付与対象になります。ガチャは停止状態のままです。');

@@ -1484,6 +1484,17 @@ const {DatabaseSync}=require('node:sqlite');
   assert.equal((await getSmash('my-smash-gacha.html?next=https://example.com',se)).status,404);
   const gachaEntry=await getSmash('?entry=mySmashGacha',se,{});assert.equal(gachaEntry.status,200);assert.match(await gachaEntry.text(),/"mySmashGacha":"\/d1-app\/liff\/my-smash-gacha\.html"/);
   const noEntry=await getSmash('?entry=mySmashGacha',e,{});assert.equal(noEntry.status,200);assert.doesNotMatch(await noEntry.text(),/"mySmashGacha":/);
+  const memberPublic={...managed,LINE_LOGIN_CHANNEL_ID:'2012771887',APP_NATIVE_LIFF_ID:'2012771887-50YzlwL5',APP_NATIVE_MESSAGING_CHANNEL_ID:'2012782629',APP_NATIVE_MY_SMASH_MEMBER_PUBLIC_ENABLED:'true'};
+  // Same verified LIFF session, now exercising the non-developer authority path.
+  sql.exec('UPDATE app_developer_accounts SET elevated=0');
+  assert.equal((await lc('my-smash/activity',head,body,managed)).status,403);
+  assert.equal((await lc('my-smash/activity',head,body,memberPublic)).status,200);
+  assert.equal((await getSmash('my-smash.html',memberPublic)).status,200);
+  assert.equal((await lc('my-smash/wallet',head,{offset:0},memberPublic)).status,200);
+  assert.equal((await lc('my-smash/admin/read',head,{viewerKey:wallet.viewerKey},memberPublic)).status,403);
+  assert.equal((await lc('my-smash/activity',headers(oidcDev,oidcInfo.csrfToken),body,memberPublic)).status,403);
+  assert.equal((await lc('my-smash/activity',{origin,'x-zs-request':'1','content-type':'application/json'},body,memberPublic)).status,401);
+  sql.exec("UPDATE app_smash_publication SET version=2");assert.equal((await lc('my-smash/activity',head,body,memberPublic)).status,403);sql.exec("UPDATE app_smash_publication SET version=1; UPDATE app_developer_accounts SET elevated=1");
   console.log('My Smash actual HTTP and HTML: developer LIFF, CSRF, OIDC/anonymous denial, own input, store flag, viewer fence, inactive program, no-store PASS');
  }
  assert.equal(sql.prepare('SELECT phrase_hash FROM app_developer_accounts').get().phrase_hash,await developerPhraseHash(devEnv.APP_NATIVE_AUDIT_HMAC_KEY,phrase));
