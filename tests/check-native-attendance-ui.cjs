@@ -44,7 +44,7 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),path=require('n
  assert.ok(browser.SMD1Transport);await assert.rejects(()=>browser.SMD1Transport.call('/api/overview'),/この画面では利用できない/);
  // Exercise actual generated quota UI, including hidden ordinary entry, refresh
  // failure and stale response after closing, with no extra API or local storage.
- assert.ok(assets['stage-ui.css'].includes('\n.stage-ui #d1LineQuotaOpen{grid-column:1 / -1}'));const qnodes={};for(const m of assets['live.html'].matchAll(/id="(d1LineQuota[^"]+)"/g))qnodes[m[1]]=element();const q=id=>qnodes['d1LineQuota'+id];
+ assert.ok(assets['stage-ui.css'].includes('\n.stage-ui #manageDialog #d1LineQuotaOpen{grid-column:1;min-width:0}'));const qnodes={};for(const m of assets['live.html'].matchAll(/id="(d1LineQuota[^"]+)"/g))qnodes[m[1]]=element();const q=id=>qnodes['d1LineQuota'+id];
  const qdlg=q('Dialog');qdlg.open=false;qdlg.showModal=()=>{qdlg.open=true;};qdlg.close=()=>{qdlg.open=false;qdlg.handlers.close();};
  let qcalls=0,qfail=false,qgate=null,qvalue={month:'2026-11',limit:200,used:160,checkedAt:'2026-11-26T00:00:00Z',approximate:true};
  const qw={SMDate:{dateTimeJst:x=>x},SMD1Transport:{call:async(p,b)=>{assert.equal(p,'/api/developer/line-quota');assert.equal(Object.keys(b).length,0);qcalls++;if(qgate)await qgate;if(qfail)throw Error();return qvalue;}}};

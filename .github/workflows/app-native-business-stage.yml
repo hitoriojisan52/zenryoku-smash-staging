@@ -230,6 +230,8 @@ jobs:
       # One-time signed collection schema change, dedicated validation only; no rerun.
       ZS_APP_STAGE_SIGNED_COLLECTION: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-signed-collection-20261128:') && '20261128-signed-collection-approved' || '' }}
       ZS_APP_STAGE_APPLICATION_NOTICE: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-application-notice-20261128:') && '20261128-application-send-approved' || '' }}
+      # Independent recurring private follow requires a separate, explicitly approved activation commit.
+      ZS_APP_STAGE_NOTIFICATION_FOLLOW: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-independent-follow-20261128:') && '20261128-independent-follow-approved' || '' }}
       ZS_APP_STAGE_NOTIFICATION_VALIDATION: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-private-follow-20261128:') && '20261128-private-follow-approved' || '' }}
       ZS_APP_STAGE_NOTIFICATION_ACTIVATION: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-notification-settings-20261126:') && '20261126-settings-only-approved' || '' }}
       ZS_APP_STAGE_DEVELOPER_MASTER_ACTIVATION: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-developer-master-20261126:') && '20261126-master-approved' || '' }}

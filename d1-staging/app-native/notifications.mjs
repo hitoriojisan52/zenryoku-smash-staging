@@ -13,12 +13,17 @@ const clean=(x,max)=>typeof x==='string'&&x.length>0&&x.length<=max&&!/[\u0000-\
 const ready="EXISTS(SELECT 1 FROM app_setup_state WHERE singleton_key='app' AND state='ready' AND generation=2)";
 const adminGuard=(db,actor,subject)=>guard(db,ready+" AND EXISTS(SELECT 1 FROM members WHERE member_id=? AND line_user_id=? AND active=1 AND is_admin=1)",actor,subject);
 export const notificationEnabled=env=>env.APP_NATIVE_NOTIFICATION_ENABLED==='true';
-export const notificationSendEnabled=env=>notificationEnabled(env)&&env.APP_NATIVE_NOTIFICATION_SEND_ENABLED==='true'&&messagingReady(env);
+export const notificationSendEnabled=env=>notificationEnabled(env)&&env.APP_NATIVE_NOTIFICATION_FOLLOW_SEND_ENABLED===undefined&&env.APP_NATIVE_NOTIFICATION_SEND_ENABLED==='true'&&messagingReady(env);
 const VALIDATION_DAY='2026-11-28',VALIDATION_DATE='2026-12-01',VALIDATION_PRACTICE='PR-SYN-notify-20261128-v1',VALIDATION_OP='SYN-NOTIFY-20261128-V1';
 const validationMode=env=>env.APP_NATIVE_NOTIFICATION_VALIDATION_DAY!==undefined;
+// Independent private follow-up on the dedicated validation environment only.
+// The existing dated fixture and general/group send flag cannot be combined.
+// No deployment binding or Cron activation is authorized by this source change.
+const privateFollowOnly=env=>env.APP_NATIVE_NOTIFICATION_FOLLOW_SEND_ENABLED==='true'&&env.APP_NATIVE_NOTIFICATION_SEND_ENABLED===undefined&&!validationMode(env)&&env.APP_NATIVE_NOTIFICATION_GROUP_ID===undefined&&env.ZS_APP_STAGE_MEMBER_ENABLED==='true'&&env.ZS_APP_STAGE_CRON_ENABLED==='true'&&env.ZS_APP_STAGE_SETUP_ONLY==='true'&&(env.ZS_APP_STAGE_AUTH_ONLY==='true'&&env.APP_NATIVE_BUSINESS_ENABLED==='false'||env.ZS_APP_STAGE_AUTOMATED_PROVISION==='true'&&env.ZS_APP_STAGE_SCHEDULE_UI==='true'&&env.APP_NATIVE_BUSINESS_ENABLED==='true')&&env.LINE_LOGIN_CHANNEL_ID==='2012771887'&&env.APP_NATIVE_MESSAGING_CHANNEL_ID==='2012782629'&&env.APP_NATIVE_LIFF_ID==='2012771887-50YzlwL5';
+export const notificationFollowSendEnabled=env=>notificationSendEnabled(env)||notificationEnabled(env)&&messagingReady(env)&&privateFollowOnly(env);
 // Dedicated approved stage only; no scheduled or group send is enabled by this binding.
 export const applicationNotificationSendEnabled=env=>!validationMode(env)&&notificationEnabled(env)&&messagingReady(env)&&(notificationSendEnabled(env)||env.APP_NATIVE_NOTIFICATION_APPLICATION_SEND_ENABLED==='true'&&env.ZS_APP_STAGE_AUTOMATED_PROVISION==='true'&&env.ZS_APP_STAGE_SCHEDULE_UI==='true'&&env.LINE_LOGIN_CHANNEL_ID==='2012771887'&&env.APP_NATIVE_MESSAGING_CHANNEL_ID==='2012782629'&&env.APP_NATIVE_LIFF_ID==='2012771887-50YzlwL5'&&env.APP_NATIVE_NOTIFICATION_GROUP_ID===undefined);
-const groupConfigured=env=>!validationMode(env)&&gid(env.APP_NATIVE_NOTIFICATION_GROUP_ID);
+const groupConfigured=env=>!validationMode(env)&&env.APP_NATIVE_NOTIFICATION_FOLLOW_SEND_ENABLED===undefined&&gid(env.APP_NATIVE_NOTIFICATION_GROUP_ID);
 // Dedicated, one-day private test only. No group, no application send, no
 // newly registered recipient. This binding is not provisioned by this change.
 async function validationSubject(db,env,day){
@@ -129,6 +134,11 @@ const brace=s=>s.replaceAll('{','{{').replaceAll('}','}}');
 export function groupMessages(ps,env){const text='{all}\n'+brace('🏸 練習参加受付開始のお知らせ\n受付中の練習日程をお知らせします。\n\n'+list(ps));if(text.length>4800)fail('unavailable');return [{type:'textV2',text,substitution:{all:{type:'mention',mentionee:{type:'all'}}}},button(env)];}
 export function followMessages(ps,env,name){if(!clean(name,100))fail('unavailable');const text='🏸 出欠登録のお願い\n\n'+name+'さん\n\n開催3日前です。以下の練習日程は未回答です。\n\n'+list(ps)+'\n\n参加・未定・欠席のいずれかを登録してください。';if(text.length>4800)fail('unavailable');return [{type:'text',text},button(env)];}
 const eligibleMembers="SELECT m.member_id,m.display_name,m.line_user_id FROM members m WHERE m.active=1 AND COALESCE((SELECT follow_enabled FROM app_notification_preferences f WHERE f.member_id=m.member_id),1)=1 AND NOT EXISTS(SELECT 1 FROM withdrawal_history w WHERE w.member_id=m.member_id) AND NOT EXISTS(SELECT 1 FROM participant_action_archive x WHERE x.participant_id=m.member_id AND x.status<>'completed') ORDER BY m.member_id LIMIT 501";
+// Same selection SQL as the real scheduler. Aggregate counts only; no names or IDs.
+export function notificationFollowReadinessSql(day){
+ if(typeof day!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(day)||!Number.isFinite(Date.parse(day+'T00:00:00Z'))||new Date(day+'T00:00:00Z').toISOString().slice(0,10)!==day)fail('invalid_input');
+ return "WITH eligiblePractices AS ("+practiceSql+" AND p.practice_date BETWEEN date('"+day+"','+3 days') AND date('"+day+"','+9 days')), recipients AS ("+eligibleMembers+") SELECT p.practice_date AS practiceDate,date(p.practice_date,'-3 days') AS sendDate,COUNT(*) AS practices,(SELECT COUNT(*) FROM recipients m WHERE EXISTS(SELECT 1 FROM eligiblePractices q WHERE q.practice_date=p.practice_date AND NOT EXISTS(SELECT 1 FROM attendances a WHERE a.practice_id=q.practice_id AND a.participant_id=m.member_id))) AS recipients,(SELECT COUNT(*) FROM recipients) AS eligibleRecipients FROM eligiblePractices p GROUP BY p.practice_date ORDER BY p.practice_date";
+}
 async function targetGroups(db,day,validationMember=undefined){
  const ps=rows(await (validationMember===undefined?q(db,practiceSql+' AND p.practice_date=? ORDER BY p.start_time,p.practice_id LIMIT 121',thirdDay(day)):q(db,practiceSql+" AND p.practice_date=? AND p.practice_id=? AND p.place='【架空検証】LINE個別フォロー' AND p.start_time='13:00' AND p.end_time='16:00' LIMIT 1",VALIDATION_DATE,VALIDATION_PRACTICE)).all());
  if(ps.length>120)fail('unavailable');if(!ps.length)return [];
@@ -261,7 +271,7 @@ async function continueFollow(db,day,controller,env,{clock,fetchImpl,token=null,
 /** One day claim for group delivery and initial eligible target snapshot. */
 export async function runNotifications(controller,env,{clock=()=>new Date(),fetchImpl=fetch}={}){
  const now=clock(),day=notificationDay(controller,now);
- if(!day||!notificationSendEnabled(env))return {ok:true,skipped:true};
+ if(!day||!notificationFollowSendEnabled(env))return {ok:true,skipped:true};
  const db=env.APP_NATIVE_BFF_DB;
  const validationMember=await validationSubject(db,env,day);
  if(validationMember===null)return {ok:true,skipped:true};
@@ -280,7 +290,7 @@ export async function runNotifications(controller,env,{clock=()=>new Date(),fetc
   // Reserve even for ambiguous or rejected responses; do not spend it twice.
   budget-=n;try{e.status=await provider(auth,fetchImpl,endpoint,body,key);e.reason=e.status==='accepted'?'API受付成功':e.status==='failed'?'API受付失敗':'送信結果不明・自動再送なし';if(e.status==='failed')e.estimated=0;}catch{e.status='unknown';e.reason='送信結果不明・自動再送なし';}await save();
  }
- if(day.endsWith('-25')){
+ if(day.endsWith('-25')&&notificationSendEnabled(env)){
   let ps=[];try{
    const state=await q(db,"SELECT group_enabled FROM app_notification_settings WHERE singleton_key='notifications'").first();
    ps=rows(await q(db,practiceSql+' AND p.practice_date>=? ORDER BY p.practice_date,p.start_time,p.practice_id LIMIT 121',day).all());
