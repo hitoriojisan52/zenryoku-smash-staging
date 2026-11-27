@@ -23,15 +23,22 @@ const metricLabel={practices:'練習参加',matches:'完了試合',pairs:'有効
 export function mySmashTitles(metrics){
  return groups.flatMap(([category,metric,unit,items])=>items.map(([name,threshold])=>{const progress=metrics[metric]??null;if(progress!==null&&!valid(progress))fail('unavailable');return {id:metric+'-'+threshold,category,name,metric,threshold,condition:metric==='lr'?'LRカードを初獲得':metricLabel[metric]+' '+threshold+unit,progress,earned:progress===null?null:progress>=threshold};}));
 }
+// The full collection and legacy title subset are deliberately distinct until
+// the new achievement thresholds are explicitly approved. No reward mutation.
+export async function readMySmashGameMetrics(db,id){
+ const rs=await db.batch([q(db,"SELECT COUNT(*) AS draws,COALESCE(SUM(CASE WHEN c.rarity='LR' THEN 1 ELSE 0 END),0) AS lr FROM app_smash_ticket_journal j LEFT JOIN app_smash_cards c ON c.card_id=j.source_id WHERE j.member_id=? AND j.kind='draw' AND j.delta=-1",id),q(db,"SELECT COUNT(*) AS catalogOwned,COALESCE(SUM(CASE WHEN c.rarity='N' AND c.card_id BETWEEN 'N-01' AND 'N-24' OR c.rarity='R' AND c.card_id BETWEEN 'R-01' AND 'R-12' THEN 1 ELSE 0 END),0) AS catalog,"+nrCatalogVersionSql+" AS nrVersion FROM app_smash_inventory i JOIN app_smash_cards c USING(card_id) WHERE i.member_id=? AND i.quantity>0 AND c.rarity IN ('N','R')",id)]);
+ if(rs.length!==2||rs.some(x=>x?.success!==true||x.results?.length!==1))fail('unavailable');
+ const game={...rs[0].results[0],...rs[1].results[0]},nr=nrExpected(game.nrVersion);
+ if(!nr||!valid(game.draws)||!valid(game.lr)||game.lr>game.draws||!valid(game.catalog)||game.catalog>36||!valid(game.catalogOwned)||game.catalogOwned<game.catalog||game.catalogOwned>nr.N+nr.R||game.nrVersion===1&&game.catalogOwned!==game.catalog)fail('unavailable');
+ return {...game,catalogTotal:nr.N+nr.R};
+}
 export async function readMySmashTitles({db:raw,session:s,body:b,now,mySmashStoreEnabled=false}){
  if(!b||typeof b!=='object'||Array.isArray(b)||Object.keys(b).length)fail('invalid_input');
  await assertMySmashAccess(raw,s);const db=scopedMySmashDb(raw,s),id=s.memberBinding;
  const activity=await readMyActivity({db,verifiedLineSubject:s.sub,body:{year:null,before:null},now});
  let game={draws:null,lr:null,catalog:null};
  if(mySmashStoreEnabled){
-  const rs=await db.batch([q(db,"SELECT COUNT(*) AS draws,COALESCE(SUM(CASE WHEN c.rarity='LR' THEN 1 ELSE 0 END),0) AS lr FROM app_smash_ticket_journal j LEFT JOIN app_smash_cards c ON c.card_id=j.source_id WHERE j.member_id=? AND j.kind='draw' AND j.delta=-1",id),q(db,"SELECT COUNT(*) AS catalog,"+nrCatalogVersionSql+" AS nrVersion FROM app_smash_inventory i JOIN app_smash_cards c USING(card_id) WHERE i.member_id=? AND i.quantity>0 AND (c.rarity='N' AND c.card_id BETWEEN 'N-01' AND 'N-24' OR c.rarity='R' AND c.card_id BETWEEN 'R-01' AND 'R-12')",id)]);
-  if(rs.length!==2||rs.some(x=>x?.success!==true||x.results?.length!==1))fail('unavailable');
-  game={...rs[0].results[0],...rs[1].results[0]};if(!valid(game.draws)||!valid(game.lr)||game.lr>game.draws||!valid(game.catalog)||game.catalog>36||!nrExpected(game.nrVersion))fail('unavailable');
+  game=await readMySmashGameMetrics(db,id);
  }
  await assertMySmashAccess(raw,s);
  return {ok:true,data:{titles:mySmashTitles({...activity.totals,...game}).map(t=>game.nrVersion===2&&t.metric==='catalog'?{...t,condition:'従来36種類の図鑑 '+t.threshold+'種'}:t),gameAvailable:mySmashStoreEnabled}};

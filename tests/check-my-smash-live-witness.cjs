@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),{DatabaseSync}=require('node:sqlite'),{randomUUID}=require('node:crypto');
 module.exports=async function(){
  const {smashLiveWitnessSql,smashCatalogExpected,smashCatalogWitnessSql,smashFixedCatalogEditSql,smashFixedCatalogMatches}=require('../scripts/app-native-business-stage.cjs');
- const {changeMySmashAdmin}=await import('../d1-staging/app-native/my-smash-admin.mjs');
+ const {changeMySmashAdmin,readMySmashAdmin,readMySmashAdminInventory}=await import('../d1-staging/app-native/my-smash-admin.mjs');
  const {saveMySmashProfile,drawMySmash,exchangeMySmash,cancelMySmashOperation}=await import('../d1-staging/app-native/my-smash-store.mjs');
  const {readMySmashImage}=await import('../d1-staging/app-native/my-smash-image-read.mjs');
  const {readMySmashWallet}=await import('../d1-staging/app-native/my-smash-wallet.mjs');
@@ -110,11 +110,77 @@ module.exports=async function(){
  sql.exec("DELETE FROM app_smash_managed_card_content WHERE card_id='N-01'"); // fictional fixture only
  const snapshot=()=>['app_smash_inventory','app_smash_ticket_journal','app_smash_operations','app_smash_card_marks'].map(t=>JSON.stringify(sql.prepare('SELECT * FROM '+t+' ORDER BY rowid').all()));
  const beforeNr=snapshot();
+ const {readMySmashGameMetrics,mySmashTitles}=await import('../d1-staging/app-native/my-smash-titles.mjs');
+ const {mySmashPoolReady}=await import('../d1-staging/app-native/my-smash-store.mjs');
+ const {validateDrawPools,RARITIES,RATE_BASIS_POINTS}=await import('../d1-staging/app-native/my-smash-gacha-policy.mjs');
+ const gameBefore=await readMySmashGameMetrics(db,'M-A');
+ const walletBefore=await readMySmashWallet(ctx({offset:0}));
+ assert.equal(gameBefore.catalogTotal,36);assert.equal(gameBefore.catalogOwned,walletBefore.catalogOwned);
+ const earnedBefore=mySmashTitles(gameBefore);
+
  const resultNr=await changeMySmashAdmin(nrCtx);assert.equal(resultNr.N,50);assert.equal(resultNr.R,30);ver++;
  assert.deepEqual(await changeMySmashAdmin(nrCtx),resultNr);assert.deepEqual(snapshot(),beforeNr);
  assert.equal(sql.prepare("SELECT COUNT(*) n FROM app_smash_cards WHERE rarity IN ('N','R')").get().n,80);
  assert.equal(sql.prepare("SELECT state FROM app_smash_draw_control").get().state,'paused');
- assert.equal((await readMySmashWallet(ctx({offset:0}))).catalogTotal,80);
+ const walletAfter=await readMySmashWallet(ctx({offset:0}));
+ assert.equal(walletAfter.catalogTotal,80);assert.equal(walletAfter.catalogOwned,walletBefore.catalogOwned);
+ assert.equal(walletAfter.balance,walletBefore.balance);assert.equal(walletAfter.nextBonus,walletBefore.nextBonus);
+ assert.equal(walletAfter.cards.filter(c=>c.rarity==='N').length,50);assert.equal(walletAfter.cards.filter(c=>c.rarity==='R').length,30);
+ assert.equal(walletAfter.cards.find(c=>c.cardId==='N-50').quantity,0);assert.equal(walletAfter.cards.find(c=>c.cardId==='R-30').quantity,0);
+ const gameAfter=await readMySmashGameMetrics(db,'M-A');
+ assert.deepEqual(gameAfter,{...gameBefore,catalogTotal:80,nrVersion:2});
+ assert.deepEqual(mySmashTitles(gameAfter),earnedBefore);
+ const adminAfter=await readMySmashAdmin({...ctx({}),mySmashManagedEnabled:true});
+ assert.equal(adminAfter.pools.N,50);assert.equal(adminAfter.pools.R,30);assert.equal(adminAfter.state.poolReady,1);
+ assert.equal(adminAfter.cards.filter(c=>c.rarity==='N'||c.rarity==='R').length,80);
+ const {readManagedCard,saveManagedCard}=await import('../d1-staging/app-native/my-smash-managed-card.mjs');
+ const managedList=await readManagedCard(ctx({mode:'all'}));
+ assert.equal(managedList.cards.filter(c=>c.rarity==='N'||c.rarity==='R').length,80);
+ const poolRows=sql.prepare(mySmashPoolQuery).all(),pools=Object.fromEntries(RARITIES.map(r=>[r,poolRows.filter(c=>c.rarity===r).map(c=>({cardId:c.card_id,rarity:c.rarity,weight:c.weight}))]));
+ validateDrawPools(pools,2);assert.throws(()=>validateDrawPools(pools,1),/invalid_state/);
+ assert.deepEqual(RATE_BASIS_POINTS,{N:5000,R:3000,SR:1500,UR:400,LR:100});
+ // Equal counts are not sufficient: an unexpected ID must also disable resume.
+ const corrupted={...pools,N:pools.N.map(c=>c.cardId==='N-49'?{...c,cardId:'N-99'}:c)};
+ assert.throws(()=>validateDrawPools(corrupted,2),/invalid_state/);
+ sql.exec("SAVEPOINT bad_nr_id; UPDATE app_smash_cards SET enabled=0 WHERE card_id='N-49'; INSERT INTO app_smash_cards VALUES('N-99','N',NULL,1); INSERT INTO app_smash_card_content VALUES('N-99','架空不正ID','NR2-N-49')");
+ assert.equal(sql.prepare('SELECT ('+mySmashPoolReady+') AS ready').get().ready,0);
+ sql.exec('ROLLBACK TO bad_nr_id; RELEASE bad_nr_id');assert.equal(sql.prepare('SELECT ('+mySmashPoolReady+') AS ready').get().ready,1);
+ // Normal authenticated managed-card editing retains the new static artwork.
+ const newCard=await readManagedCard(ctx({mode:'fixed',cardId:'N-50'}));
+ assert.equal(newCard.artKey,'NR2-N-50');
+ const edit=await saveManagedCard(ctx({mode:'fixed',cardId:'N-50',operationId:randomUUID(),expectedVersion:ver,cardVersion:newCard.version,name:'架空N50編集',artKey:newCard.artKey,effect:'none',imageAction:'keep'}));
+ assert.equal(edit.cardId,'N-50');ver++;
+ assert.equal((await readManagedCard(ctx({mode:'fixed',cardId:'N-50'}))).name,'架空N50編集');
+ await change('resume');
+ // Draw the last N and R card deterministically, including a duplicate exchange.
+ // The deployed RNG is untouched; the fixture restores it even on failure.
+ const rng2=globalThis.crypto.getRandomValues;
+ try{
+  for(const [roll,index,expected] of [[0,49,'N-50'],[0,49,'N-50'],[0,49,'N-50'],[0,49,'N-50'],[5000,29,'R-30']]){
+   let pos=0;globalThis.crypto.getRandomValues=arr=>{arr[0]=pos++===0?roll:index;return arr;};
+   const body={operationId:randomUUID()},result=await drawMySmash(ctx(body));assert.equal(result.cardId,expected);
+   assert.deepEqual(await drawMySmash(ctx(body)),result);
+  }
+ }finally{globalThis.crypto.getRandomValues=rng2;}
+ const gained=await readMySmashWallet({...ctx({offset:0}),mySmashManagedEnabled:true});
+ assert.equal(gained.catalogOwned,walletBefore.catalogOwned+2);assert.equal(gained.balance,walletBefore.balance-5);
+ assert.equal(gained.cards.find(c=>c.cardId==='N-50').quantity,4);
+ assert.equal(gained.cards.find(c=>c.cardId==='N-50').name,'架空N50編集');
+ const gameGained=await readMySmashGameMetrics(db,'M-A');
+ assert.equal(gameGained.draws,gameBefore.draws+5);assert.equal(gameGained.lr,gameBefore.lr);
+ assert.equal(gameGained.catalogOwned,gained.catalogOwned);assert.equal(gameGained.catalog,gameBefore.catalog);
+ const inventoryNew=await readMySmashAdminInventory({...ctx({mode:'card',target:'N-50',offset:0}),mySmashManagedEnabled:true});
+ assert.equal(inventoryNew.rows[0].quantity,4);assert.equal(inventoryNew.rows[0].cardName,'架空N50編集');
+ assert.equal(inventoryNew.choices.filter(c=>c.rarity==='N'||c.rarity==='R').length,80);
+ const newExchange={operationId:randomUUID(),cards:[{cardId:'N-50',quantity:3}]};
+ const exchangedNew=await exchangeMySmash(ctx(newExchange));assert.deepEqual(await exchangeMySmash(ctx(newExchange)),exchangedNew);
+ const exchangedWallet=await readMySmashWallet(ctx({offset:0}));
+ assert.equal(exchangedWallet.balance,gained.balance+1);assert.equal(exchangedWallet.catalogOwned,gained.catalogOwned);
+ assert.equal(exchangedWallet.cards.find(c=>c.cardId==='N-50').quantity,1);
+ assert.deepEqual(await readMySmashGameMetrics(db,'M-A'),gameGained);
+ assert.equal(bad(),0);
+ await change('pause');
+ console.log('NR80: actual SQLite pool readiness, N50/R30 draw and replay, exchange, management, lifetime counters and legacy titles PASS');
  assert.equal(bad(),0);
  await assert.rejects(changeMySmashAdmin({...nrCtx,body:{...refreshBody,operationId:randomUUID(),expectedVersion:ver}}),/conflict/);
  await change('retire',{confirm:'retire'});assert.equal(bad(),0);
