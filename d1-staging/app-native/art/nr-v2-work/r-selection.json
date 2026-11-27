@@ -171,6 +171,24 @@
       "gitBlobExpected": "b9ec6d145bc6b9966d824fa0be43a5ff9c3cc184",
       "status": "user_selected_webp_prepared_binary_not_registered",
       "notes": "User approved B (second independent image, celestial palace)."
+    },
+    {
+      "cardId": "R-11",
+      "name": "奇跡のヘアピン",
+      "pattern": 1,
+      "selected": "A",
+      "edition": "regeneration",
+      "generationId": "122f31fe-c4b8-4273-9b5e-92419189bc42",
+      "originalFilename": "a_hyper_detailed_cinematic_fantasy_sports_close_u.png",
+      "originalSha256": "d896c76d5633a2494f49206e05506c95c68d873b21a48af4e810a9c778b1c7c2",
+      "deliveryFilename": "R-11.webp",
+      "width": 320,
+      "height": 320,
+      "bytes": 42960,
+      "sha256": "4f82afb3e7087b06025e8b8a0111274b90859305a64c420ea140b77ae2cdac4f",
+      "gitBlobExpected": "d921187dbc05325f76acacd4b3b288693745e1a0",
+      "status": "user_selected_webp_prepared_binary_not_registered",
+      "notes": "User selected regenerated A, crystal cavern. B/C were composite outputs."
     }
   ],
   "selectionPolicy": "Prompt deviations are disclosed, not automatic rejection; user explicitly determines adoption. Adopted images are not regenerated without approval. Realistic badminton technique and equipment remain quality review criteria; fantasy backgrounds and effects encouraged.",
