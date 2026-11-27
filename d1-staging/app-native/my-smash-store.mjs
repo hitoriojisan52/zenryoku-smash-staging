@@ -88,7 +88,8 @@ export async function cancelMySmashOperation({db:raw,session:s,body:b,auditHmacK
 }
 export async function saveMySmashProfile(args){
  const b=args.body,fields=['operationId','expectedVersion','consent','ownerEnabled','displayName','sampleId'];
- const imageEnabled=args.mySmashImageEnabled===true,imageAction=b?.imageAction??null,custom=!!b&&Object.hasOwn(b,'effect');
+ const imageEnabled=args.mySmashImageEnabled===true,imageAction=b?.imageAction??null,custom=!!b&&Object.hasOwn(b,'effect'),unified=args.mySmashManagedEnabled===true,explicitResume=!!b&&Object.hasOwn(b,'resumeStopped');
+ if(explicitResume){fields.push('resumeStopped');if(!unified||b.resumeStopped!==true||b.ownerEnabled!==true||b.consent!=='accepted')fail('invalid_input');}
  if(custom){fields.push('effect','creatorVisible');if(!['none','glow','sparkle','warm','mono','cool','vivid','soft','sepia','neon','gold','hologram'].includes(b.effect)||typeof b.creatorVisible!=='boolean'||b.creatorVisible&&b.consent!=='accepted')fail('invalid_input');}
  if(imageAction!==null){if(!imageEnabled||!['keep','sample','upload'].includes(imageAction))fail('invalid_input');fields.push('imageAction');if(imageAction==='upload')fields.push('jpegBase64');}
  exact(b,fields);if(imageAction==='upload'&&b.consent!=='accepted'||imageAction==='sample'&&b.consent!=='accepted')fail('invalid_input');
@@ -97,18 +98,21 @@ export async function saveMySmashProfile(args){
  // Normalize before hashing. Only the resulting JPEG digest goes into the immutable receipt.
  const picture=imageAction==='upload'?sanitizeCardJpeg(b.jpegBase64):null;
  const imageHash=picture?await cardImageHash(picture.base64):null;
- const c=await context(args,'profile',[b.expectedVersion,b.consent,b.ownerEnabled,name,b.sampleId,...(imageAction!==null?[imageAction,imageHash]:[]),...(custom?[b.effect,b.creatorVisible]:[])]);if(c.previous)return c.previous;
+ const c=await context(args,'profile',[b.expectedVersion,b.consent,b.ownerEnabled,name,b.sampleId,...(imageAction!==null?[imageAction,imageHash]:[]),...(custom?[b.effect,b.creatorVisible]:[]),...(explicitResume?['resumeStopped',true]:[])]);if(c.previous)return c.previous;
  const {db,id}=c;
  const [profiles,states,history,first]=await batch(db,[q(db,profileSql,id),q(db,'SELECT '+program+' AS state,'+epoch+' AS started',c.at),q(db,'SELECT revision,at_raw,eligible FROM app_smash_eligibility_events WHERE member_id=? ORDER BY revision DESC LIMIT 1',id),q(db,"SELECT COUNT(*) AS n FROM app_smash_ticket_journal WHERE member_id=? AND kind='first_card'",id)]);
  const old=profiles[0],latest=history[0],state=states[0]?.state,stopped=old?.developer_stopped??0;
  if((old?.version??0)!==b.expectedVersion||latest&&latest.at_raw>c.at)fail('conflict');
  if(!old&&b.consent!=='accepted')fail('invalid_input');
+ // A legacy developer stop must not be silently reactivated by a stale form.
+ if(unified&&stopped===1&&b.ownerEnabled&&!explicitResume)fail('forbidden');
+ if(explicitResume&&stopped!==1)fail('conflict');
  if(b.consent==='accepted'&&b.ownerEnabled&&(state!=='active'||states[0]?.started!==1))fail('forbidden');
- const ok=cardEligible({activeMember:true,consent:b.consent,ownerEnabled:b.ownerEnabled,developerStopped:stopped===1});
+ const ok=cardEligible({activeMember:true,consent:b.consent,ownerEnabled:b.ownerEnabled,developerStopped:!unified&&stopped===1});
  const award=firstCardReward({programState:state,eligible:ok,alreadyGranted:first[0]?.n===1});
  const stable=await appNativeHashRequest(args.auditHmacKey,['my-smash.card.v1',id]);
  const ss=[guard(db,program+'=? AND '+epoch+'=?',state,c.at,states[0]?.started),guard(db,'COALESCE((SELECT version FROM app_smash_profiles WHERE member_id=?),0)=?',id,b.expectedVersion),guard(db,"COALESCE((SELECT MAX(revision) FROM app_smash_eligibility_events WHERE member_id=?),0)=? AND NOT EXISTS(SELECT 1 FROM app_smash_eligibility_events WHERE member_id=? AND at_raw>?)",id,latest?.revision??0,id,c.at)];
- if(old)ss.push(q(db,'UPDATE app_smash_profiles SET consent=?,owner_enabled=?,display_name=?,sample_id=?,version=version+1 WHERE member_id=? AND version=?',b.consent,+b.ownerEnabled,name,b.sampleId,id,b.expectedVersion));
+ if(old)ss.push(q(db,'UPDATE app_smash_profiles SET consent=?,owner_enabled=?,display_name=?,sample_id=?,'+(unified?'developer_stopped=0,':'')+'version=version+1 WHERE member_id=? AND version=?',b.consent,+b.ownerEnabled,name,b.sampleId,id,b.expectedVersion));
  else ss.push(q(db,'INSERT INTO app_smash_profiles VALUES(?,?,?,?,?,?,1)',id,b.consent,+b.ownerEnabled,0,name,b.sampleId));
  ss.push(changed(db),q(db,'INSERT INTO app_smash_eligibility_events VALUES(?,?,?,?)',id,(latest?.revision??0)+1,c.at,+ok),changed(db));
  // Create both stable IDs once. The UR pool still requires formal admin status.
