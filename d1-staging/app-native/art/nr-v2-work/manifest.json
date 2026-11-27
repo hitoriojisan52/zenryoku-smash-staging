@@ -3,7 +3,7 @@
   "sourceZip": "my_smash_approved_art_references.zip",
   "sourceZipSha256": "ecd8ab842aa35485c0012c12df48b0c8e4c217168fc74d3f3e4c5eabdc054376",
   "approvedOriginals": 20,
-  "generatedCandidates": 18,
+  "generatedCandidates": 17,
   "remainingIndividual": 42,
   "releaseReady": false,
   "items": [
@@ -210,15 +210,20 @@
     {
       "cardId": "N-21",
       "artKey": "NR2-N-21",
-      "filename": "generated-candidates/N-21.webp",
-      "gitBlob": "76e81cc02a9cbd3f1b558445cea61b563a2dc4d5",
-      "sha256": "24eeb4a74ddc65cc8133d5639d8247fd0a0aa9f3b43ad5400defe7e424e94a54",
+      "filename": "approved-selected/N-21.webp",
+      "gitBlob": "0e65d90fbab3d2b24114fb8f843ff91b6245ef34",
+      "sha256": "c7739108a62201f01e1ec4b90905362175097d31e5c2a7396a4c3c02e142c597",
+      "bytes": 28894,
       "width": 320,
       "height": 320,
-      "status": "generated_candidate_not_final",
-      "compositionReview": {
-        "status": "reference_aligned_candidate_not_final",
-        "notes": "白赤シャツ男子・頭上ラケット・打点方向は対応。正方形への画角拡張と追加エフェクトあり。"
+      "status": "approved_selected",
+      "sourceGeneration": "2db0ec1c-d510-41a7-a358-e18133e8a444",
+      "sourcePngSha256": "5565e802c6ee0628b3a30cbcd47e2228e208ee7828be105eae4d758605ce7cd9",
+      "approval": "2026/11/28 ユーザー明示採用：直近3.5頭身版。N21〜50の画風基準。旧候補は履歴として保持。",
+      "supersedesCandidate": {
+        "filename": "generated-candidates/N-21.webp",
+        "gitBlob": "76e81cc02a9cbd3f1b558445cea61b563a2dc4d5",
+        "sha256": "24eeb4a74ddc65cc8133d5639d8247fd0a0aa9f3b43ad5400defe7e424e94a54"
       }
     },
     {
@@ -478,9 +483,10 @@
   ],
   "compositionReview": {
     "status": "visual_comparison_complete_for_existing_candidates",
-    "alignedCandidates": 13,
+    "alignedCandidates": 12,
     "reworkRequired": 5,
     "releaseApproval": false,
-    "notes": "原本と候補の人物、服色、技、構図を目視照合。対応候補も最終素材ではない。構図を変えた候補を配備しない。"
-  }
+    "notes": "原本と候補の人物、服色、技、構図を目視照合。対応候補も最終素材ではない。構図を変えた候補を配備しない。 N-21は新たなユーザー採用素材に置換。配備は未承認。"
+  },
+  "approvedSelected": 1
 }
