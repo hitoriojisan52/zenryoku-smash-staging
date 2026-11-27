@@ -59,7 +59,7 @@ export function validateDrawPools(pools){
   for(const card of cards){if(typeof card?.cardId!=='string'||!/^[A-Za-z0-9_-]{3,100}$/.test(card.cardId)||card.rarity!==rarity||ids.has(card.cardId))err('invalid_state');ids.add(card.cardId);}
  }
 }
-export function validLrWeights(cards){return Array.isArray(cards)&&cards.length>=1&&cards.length<=100&&cards.every(c=>Number.isSafeInteger(c.weight??(cards.length===1?100:0))&&(c.weight??100)>=1&&(c.weight??100)<=100)&&cards.reduce((n,c)=>n+(c.weight??(cards.length===1?100:0)),0)===100;}
+export function validLrWeights(cards){return Array.isArray(cards)&&cards.length>=1&&cards.length<=100&&cards.every(c=>{const n=c.weight??(cards.length===1?100:0);return Number.isSafeInteger(n)&&n>=1&&n<=100;})&&cards.reduce((n,c)=>n+(c.weight??(cards.length===1?100:0)),0)===100;}
 export function lrCardForRoll(cards,roll){if(!validLrWeights(cards)||!natural(roll)||roll>=100)err('invalid_state');let upper=0;for(const c of cards){upper+=c.weight??100;if(roll<upper)return c;}err('invalid_state');}
 export function uniformIndexFromWord(word,size){
  if(!natural(word)||word>=2**32||!Number.isSafeInteger(size)||size<1||size>2**32)err('invalid_state');
