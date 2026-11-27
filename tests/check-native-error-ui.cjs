@@ -74,13 +74,15 @@ for(const name of ['live.html','registration.html','guest.html','match.html','at
 {
  const events={},make=(text,excluded=false)=>({textContent:text,hidden:false,children:[],closest:s=>excluded&&s.includes('alertdialog')?{}:null});
  const old=make('旧エラー'),newer=make('別画面エラー'),popup=make('ポップアップ本文',true),warning=make('警告'),nested=make('操作付き通知');nested.children=[{}];
- const doc={addEventListener(t,fn,capture){assert.equal(capture,true);events[t]=fn;},querySelectorAll(s){assert.equal(s,'.stage-system-message.stage-system-message--error');return [old,newer,popup,nested];}};
+ const transientSuccess=make('保存完了'),transientWarning=make('一時警告'),transientInfo=make('一時案内'),processing=make('処理中'),persistent=make('継続制約');
+ const doc={addEventListener(t,fn,capture){assert.equal(capture,true);events[t]=fn;},querySelectorAll(s){if(s==='.stage-system-message.stage-system-message--error')return [old,newer,popup,nested];assert.match(s,/#attendanceStatus.*#visitorPageStatus.*#schedulePageStatus.*#matchCourtWarning/);assert.doesNotMatch(s,/processing|confirmLockReason|collectionLockReason|matchAvailabilityMessage/);return [transientSuccess,transientWarning,transientInfo,popup,nested];}};
  vm.runInNewContext(assets['d1-ui-interaction.js'],{document:doc,window:{}});
  const control={closest(s){return s.startsWith('button,')?this:null;}},disabled={closest(s){return s.includes(':disabled')?this:s.startsWith('button,')?this:null;}},errorClose={closest(s){return s.includes('alertdialog')?this:s.startsWith('button,')?this:null;}},background={closest(){return null;}};
  const fire=(type,target,extra={})=>events[type]({type,target,isTrusted:true,...extra});
  fire('click',control,{isTrusted:false});fire('click',disabled);fire('click',errorClose);fire('click',background);fire('keydown',control,{key:'Tab'});
- assert.equal(old.textContent,'旧エラー');
- fire('pointerdown',control);assert.equal(old.textContent,'');assert.equal(newer.textContent,'');assert.equal(old.hidden,false);assert.equal(popup.textContent,'ポップアップ本文');assert.equal(warning.textContent,'警告');assert.equal(nested.textContent,'操作付き通知');
+ assert.equal(old.textContent,'旧エラー');assert.equal(transientSuccess.textContent,'保存完了');
+ fire('pointerdown',control);assert.equal(transientSuccess.textContent,'保存完了');assert.equal(old.textContent,'');assert.equal(newer.textContent,'');assert.equal(old.hidden,false);assert.equal(popup.textContent,'ポップアップ本文');assert.equal(warning.textContent,'警告');assert.equal(nested.textContent,'操作付き通知');
+ fire('click',control);assert.equal(transientSuccess.textContent,'');assert.equal(transientWarning.textContent,'');assert.equal(transientInfo.textContent,'');assert.equal(processing.textContent,'処理中');assert.equal(persistent.textContent,'継続制約');
  old.textContent='今回の操作で新たに発生したエラー';assert.ok(old.textContent);
  for(const type of ['input','change','click','keydown']){old.textContent='再発';fire(type,control,{key:'Enter'});assert.equal(old.textContent,'');}
  const dialog={closest(s){return s==='dialog[open]'?this:null;}};old.textContent='再表示前';fire('cancel',dialog);assert.equal(old.textContent,'');

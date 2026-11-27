@@ -128,6 +128,7 @@ throw Error('unexpected path '+path);}};`;
    assert.ok(dialog);
    return res.end('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/stage-ui.css"><body class="stage-ui">'+dialog+'</body>');
   }
+  if(req.url==='/sky-layout-test'){res.setHeader('content-type','text/html');return res.end(generated['live.html'].replace(/<script\b[^>]*>[\s\S]*?<\/script>/g,''));}
   if(req.url==='/ledger-list-test'){res.setHeader('content-type','text/html');return res.end(ledgerListHtml);}
   if(req.url==='/ledger-list-test.js'){res.setHeader('content-type','text/javascript');return res.end(ledgerListRunner);}
   if(req.url==='/'){res.setHeader('content-type','text/html');return res.end(html);}
@@ -437,5 +438,14 @@ throw Error('unexpected path '+path);}};`;
    }
   }
   console.log('Actual Chromium roster and notification history layouts: 360/420/800px, widened shell, adjacent right refresh, no overflow PASS');
+  for(const width of [420,800,1100]){
+   const id=++seq;const response=await new Promise(resolve=>{pending.set(id,resolve);ws.send(JSON.stringify({id,method:'Emulation.setDeviceMetricsOverride',params:{width,height:740,deviceScaleFactor:1,mobile:false}}));});assert.ok(!response.error);
+   await evalInPage('location.href="/sky-layout-test";true');
+   await until(async()=>{try{return await evalInPage('location.pathname==="/sky-layout-test"&&document.readyState==="complete"');}catch{return false;}});
+   const g=await evalInPage('(()=>{const list=document.getElementById("list");for(let i=0;i<4;i++){const c=document.createElement("div");c.className="participant-card";c.textContent="架空参加者"+i;list.append(c);}const r=[...list.children].slice(-4).map(e=>e.getBoundingClientRect());const d=document.getElementById("cashDialog");d.showModal();const a=d.querySelector(".cash-summary").getBoundingClientRect(),b=d.querySelector(".cash-denominations").getBoundingClientRect();return {w:innerWidth,rosterSide:r[1].left>r[0].left+10&&Math.abs(r[0].top-r[1].top)<2,cashSide:b.left>=a.right&&Math.abs(a.top-b.top)<3,dialogRight:d.getBoundingClientRect().right,scroll:document.documentElement.scrollWidth};})()');
+   assert.equal(g.w,width);assert.equal(g.rosterSide,width>=720,JSON.stringify(g));assert.equal(g.cashSide,width>=720,JSON.stringify(g));assert.ok(g.dialogRight<=width+1&&g.scroll<=width,JSON.stringify(g));
+  }
+  console.log('Sky responsive information density: real generated home/cash DOM at 420/800/1100px, two-column roster and cash, no page overflow PASS');
+
  }finally{if(ws)ws.close();chrome.kill('SIGKILL');server.close();await delay(300);fs.rmSync(profile,{recursive:true,force:true});}
 })().catch(e=>{console.error(e);process.exitCode=1;});
