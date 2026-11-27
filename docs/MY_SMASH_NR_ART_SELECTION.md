@@ -35,7 +35,7 @@
 - R-28: Pattern 2
 - R-29: Pattern 2
 - R-30: Pattern 2
-参照原本（会話生成ファイル、GitHubバイナリ未登録）:
+参照原本（下記の原本はユーザー添付ZIP。GitHubには原本N01–20および構図一覧の同寸法WebP参照コピーを art/nr-v2-work に保存済み）:
 - R-pattern-1.png
 - R-pattern-2.png
 - ポップアニメ_badminton技カード30選.png
