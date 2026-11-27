@@ -1,5 +1,6 @@
 /** Developer-only read projection. No configuration mutation or provider calls. */
-import {notificationEnabled,notificationSendEnabled,applicationNotificationSendEnabled,readAdminNoticeSetting,adminRecipientEnabledSql} from './notifications.mjs';
+import {notificationEnabled,notificationSendEnabled,notificationFollowSendEnabled,applicationNotificationSendEnabled,readAdminNoticeSetting,adminRecipientEnabledSql,notificationFollowReadinessSql,validNotificationFollowReadiness} from './notifications.mjs';
+import {appNativeNowJst} from './schedule-add.mjs';
 import {messagingReady} from './line-messaging.mjs';
 import {mySmashPoolReady} from './my-smash-store.mjs';
 const first=async(db,sql)=>{const r=await db.prepare(sql).first();if(!r)throw Error('unavailable');return r;};
@@ -9,7 +10,7 @@ export async function readSystemStatus({db,env,features,now}){
  const items=[];
  const add=(key,label,state,reason)=>items.push({key,label,state,reason});
  const configured=(key,label,enabled,reason='サーバーの業務機能が有効です。実際の操作結果は別途確認してください。')=>add(key,label,enabled?'configured':'stopped',enabled?reason:'サーバー側の機能が無効です。');
- const notify=notificationEnabled(env),messaging=messagingReady(env),scheduled=notificationSendEnabled(env),limited=env.APP_NATIVE_NOTIFICATION_VALIDATION_DAY!==undefined;
+ const notify=notificationEnabled(env),messaging=messagingReady(env),scheduled=notificationFollowSendEnabled(env),groupSend=notificationSendEnabled(env),limited=env.APP_NATIVE_NOTIFICATION_VALIDATION_DAY!==undefined;
  for(const [kind,label,send] of [['application','利用申請通知',applicationNotificationSendEnabled(env)],['visitor','ビジター申請通知',messaging]]){
   if(!features.members||(kind==='visitor'&&!features.participation)||!notify||!messaging||!send){add(kind,label,'stopped',!notify?'通知機能が無効です。':!messaging?'LINE配信設定を確認できません。':!features.members?'会員機能が無効です。':kind==='visitor'&&!features.participation?'ビジター管理機能が無効です。':'サーバー側の配信許可が停止中です。');continue;}
   try{
@@ -26,11 +27,21 @@ export async function readSystemStatus({db,env,features,now}){
   const row=await first(db,"SELECT COUNT(*) AS n FROM members m WHERE m.active=1 AND COALESCE((SELECT follow_enabled FROM app_notification_preferences f WHERE f.member_id=m.member_id),1)=1 AND NOT EXISTS(SELECT 1 FROM withdrawal_history w WHERE w.member_id=m.member_id) AND NOT EXISTS(SELECT 1 FROM participant_action_archive a WHERE a.participant_id=m.member_id AND a.status<>'completed')");
   if(!count(row.n))throw Error('unavailable');add('follow','開催3日前の個別フォロー通知',row.n?'configured':'stopped',row.n?scheduledReason+' 個別設定ONの有効会員 '+row.n+'名。':'個別設定ONの有効会員がいません。');
  }catch{add('follow','開催3日前の個別フォロー通知','unknown','個別設定を確認できません。');}
+ // Preview is intentionally read-only, even with the delivery flag OFF.
+ // Show aggregate dates/people, not identities or message contents.
+ if(notify&&features.members&&features.participation&&!limited){
+  try{
+   const result=await db.prepare(notificationFollowReadinessSql(appNativeNowJst(now))).all();
+   if(result?.success!==true||!validNotificationFollowReadiness(result.results))throw Error('unavailable');
+   const entries=result.results;
+   add('followPreview','個別フォロー配信予定（7日間）',scheduled?'configured':'stopped',(!scheduled?'配信停止中・対象見込み。':'配信対象見込み。')+(entries.length?entries.map(x=>x.sendDate.replaceAll('-','/')+'：'+x.recipients+'名').join('、'):'対象期間の受付中日程なし。')+' 未回答・設定ONの会員を集計。実際の送信時に再確認します。');
+  }catch{add('followPreview','個別フォロー配信予定（7日間）','unknown','配信対象見込みを取得できません。');}
+ }
  try{
   const row=notify?await first(db,"SELECT group_enabled AS enabled FROM app_notification_settings WHERE singleton_key='notifications'"):null;
   if(row&&!bool(row.enabled))throw Error('unavailable');
   const groupReady=!limited&&/^C[0-9a-f]{32}$/i.test(env.APP_NATIVE_NOTIFICATION_GROUP_ID||'');
-  const reasons=[!scheduled?scheduledReason:limited?'限定検証中はグループ配信不可。':'',row?.enabled===0?'グループ設定OFF。':'',!groupReady?'配信先未設定または限定検証中。':''].filter(Boolean);
+  const reasons=[!groupSend?(scheduled?'グループ配信許可は停止中です。':scheduledReason):limited?'限定検証中はグループ配信不可。':'',row?.enabled===0?'グループ設定OFF。':'',!groupReady?'配信先未設定または限定検証中。':''].filter(Boolean);
   add('group','毎月25日のグループ受付開始通知',reasons.length?'stopped':'configured',reasons.join(' ')||scheduledReason);
  }catch{add('group','毎月25日のグループ受付開始通知','unknown','グループ設定を確認できません。');}
  for(const [key,label,op,enabled] of [['scheduleAuto','日程自動公開','schedule.auto',features.schedule],['absenceAuto','未定回答の自動欠席化','attendance.auto_absent',features.participation]]){

@@ -216,7 +216,6 @@ jobs:
       ZS_APP_STAGE_RICH_MENU_V3: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-rich-menu-v3-20261125:') && '20261125-v3-approved' || '' }}
       ZS_APP_STAGE_LONG_SESSION_ACTIVATION: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-long-session-20261125:') && '20261125-long-session-approved' || '' }}
       # Independent stage: additive empty image/NEW tables; no mutation activation.
-      # One-time enablement after an ordinary deployment has delivered all verified 80 assets.
       ZS_APP_STAGE_SMASH_NR_REFRESH: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-smash-nr-refresh-20261128:') && '20261128-smash-nr-refresh-approved' || '' }}
       ZS_APP_STAGE_SMASH_SAMPLES: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-smash-samples-20261127:') && '20261127-smash-samples-approved' || '' }}
       ZS_APP_STAGE_SMASH_MEMBER_PUBLIC: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-smash-members-20261127:') && '20261127-smash-members-approved' || '' }}
@@ -232,6 +231,8 @@ jobs:
       # One-time signed collection schema change, dedicated validation only; no rerun.
       ZS_APP_STAGE_SIGNED_COLLECTION: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-signed-collection-20261128:') && '20261128-signed-collection-approved' || '' }}
       ZS_APP_STAGE_APPLICATION_NOTICE: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-application-notice-20261128:') && '20261128-application-send-approved' || '' }}
+      # Independent recurring private follow requires a separate, explicitly approved activation commit.
+      ZS_APP_STAGE_NOTIFICATION_FOLLOW: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-independent-follow-20261128:') && '20261128-independent-follow-approved' || '' }}
       ZS_APP_STAGE_NOTIFICATION_VALIDATION: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-private-follow-20261128:') && '20261128-private-follow-approved' || '' }}
       ZS_APP_STAGE_NOTIFICATION_ACTIVATION: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-notification-settings-20261126:') && '20261126-settings-only-approved' || '' }}
       ZS_APP_STAGE_DEVELOPER_MASTER_ACTIVATION: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-developer-master-20261126:') && '20261126-master-approved' || '' }}
