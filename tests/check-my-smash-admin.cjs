@@ -23,7 +23,7 @@ module.exports=async function(){
  const add=sql.prepare('INSERT INTO app_smash_cards VALUES(?,?,NULL,1)'),content=sql.prepare('INSERT INTO app_smash_card_content VALUES(?,?,?)');
  for(const [r,n] of [['N',24],['R',12]])for(let i=0;i<n;i++){const id=r+'-'+i;add.run(id,r);content.run(id,'架空'+id,'art-'+id);}
  await change('lr',{name:'全力代表ハラ',artKey:'LR-ART-INITIAL'});
- await change('formal',{memberId:'M-A',enabled:true});
+ const formal=await change('formal',{memberId:'M-A',enabled:true});
  await change('start');
  assert.equal((await read()).state.drawState,'paused');
  await assert.rejects(changeMySmashAdmin(ctx({operationId:randomUUID(),expectedVersion:ver,action:'resume'})),/gacha_stopped/);
@@ -57,9 +57,31 @@ module.exports=async function(){
  await saveMySmashProfile(ctx({operationId:randomUUID(),expectedVersion:3,consent:'withdrawn',ownerEnabled:false,displayName:'架空再修正',sampleId:'S03'},other));
  await assert.rejects(changeMySmashAdmin(ctx({operationId:randomUUID(),expectedVersion:ver,action:'editProfile',memberId:'M-B',profileVersion:4,name:'拒否',sampleId:'S03',imageAction:'keep'})),/forbidden/);
  assert.equal((await read()).members.find(x=>x.memberId==='M-B').cardName,null);
- await change('stop',{memberId:'M-A',enabled:true,profileVersion:1});assert.equal((await read()).state.drawState,'paused');
+ const unified=(body,session)=>({...ctx(body,session),mySmashManagedEnabled:true});
+ // Old committed designation is replayable; new designation and admin re-enable are retired.
+ assert.deepEqual(await changeMySmashAdmin(unified(formal)),(await lookupMySmashAdmin(ctx({operationId:formal.operationId}))).result);
+ await assert.rejects(changeMySmashAdmin(unified({operationId:randomUUID(),expectedVersion:ver,action:'formal',memberId:'M-A',enabled:false})),/forbidden/);
+ const legacyStop=await change('stop',{memberId:'M-A',enabled:true,profileVersion:1});assert.equal((await read()).state.drawState,'paused');
+ assert.equal((await readMySmashAdmin(unified({}))).members.find(x=>x.memberId==='M-A').ownerEnabled,false);
  await assert.rejects(changeMySmashAdmin(ctx({operationId:randomUUID(),expectedVersion:ver,action:'grant',memberId:'M-A',amount:1,reason:'拒否'})),/result_unknown/);
- await change('stop',{memberId:'M-A',enabled:false,profileVersion:2});assert.equal((await read()).state.drawState,'paused');await change('resume');
+ await assert.rejects(changeMySmashAdmin(unified({operationId:randomUUID(),expectedVersion:ver,action:'stop',memberId:'M-A',enabled:false,profileVersion:2})),/forbidden/);
+ const on={operationId:randomUUID(),expectedVersion:2,consent:'accepted',ownerEnabled:true,displayName:'架空',sampleId:'S01'};
+ await assert.rejects(saveMySmashProfile(unified(on)),/forbidden/);
+ const resume={...on,resumeStopped:true};
+ assert.equal((await saveMySmashProfile(unified(resume))).awarded,0);
+ assert.equal((await saveMySmashProfile(unified(resume))).awarded,0);
+ assert.equal((await read()).members.find(x=>x.memberId==='M-A').ownerEnabled,true);
+ assert.equal((await read()).members.find(x=>x.memberId==='M-A').developerStopped,false);
+ const off={operationId:randomUUID(),expectedVersion:ver,action:'stop',memberId:'M-A',enabled:true,profileVersion:3};
+ const stopped=await changeMySmashAdmin(unified(off));ver++;
+ assert.deepEqual(await changeMySmashAdmin(unified(off)),stopped);
+ const after=(await read()).members.find(x=>x.memberId==='M-A');
+ assert.equal(after.ownerEnabled,false);assert.equal(after.developerStopped,false);assert.equal(after.balance,8);
+ assert.equal((await read()).state.drawState,'paused');
+ assert.equal(sql.prepare("SELECT eligible FROM app_smash_eligibility_events WHERE member_id='M-A' ORDER BY revision DESC LIMIT 1").get().eligible,0);
+ assert.equal((await saveMySmashProfile(unified({...on,operationId:randomUUID(),expectedVersion:4}))).awarded,0);
+ assert.equal((await read()).members.find(x=>x.memberId==='M-A').balance,8);
+ await change('resume');
  await change('publication',{scope:'limited',memberIds:['M-B']});assert.equal((await read()).members.find(x=>x.memberId==='M-B').limited,true);
  await change('retire',{confirm:'retire'});assert.equal((await read()).state.program,'retired');assert.equal((await read()).state.drawState,'paused');
  await assert.rejects(changeMySmashAdmin(ctx({operationId:randomUUID(),expectedVersion:ver,action:'start'})),/conflict/);
