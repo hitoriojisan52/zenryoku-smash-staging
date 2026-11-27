@@ -118,6 +118,10 @@ throw Error('unexpected path '+path);}};`;
  const monthRunner="const $=id=>document.getElementById(id);"+monthHelper+`
  window.monthTest={show(months,selected){renderNativeMonths_('months','prev','next',months,selected);},move(step){return moveNativeMonth_('months',step)},snapshot(){return {month:$('months').value,options:[...$('months').options].map(o=>o.value),prev:$('prev').disabled,next:$('next').disabled}}};
  `;
+ const skyArt=require('../scripts/sky-premium-art.cjs');
+ const skyTabs=await import('../d1-staging/app-native/rich-menu-tabs.mjs');
+ const skyMenus=skyTabs.tabbedTiles('1234567890-FullTest','1234567890-TallTest',8);
+ const skyPreviews=Object.fromEntries(Object.entries(skyMenus).map(([k,v])=>[k,skyArt.skyMenuHtml(v)]));
  const server=http.createServer((req,res)=>{
   const n=req.url.slice('/d1-app/'.length);
   res.setHeader('content-security-policy',"default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; worker-src 'self'; font-src 'self' blob: data:; img-src 'self' data: blob:");
@@ -128,6 +132,7 @@ throw Error('unexpected path '+path);}};`;
    assert.ok(dialog);
    return res.end('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/stage-ui.css"><body class="stage-ui">'+dialog+'</body>');
   }
+  if(req.url.startsWith('/sky-menu-preview/')){const k=req.url.slice('/sky-menu-preview/'.length);if(!Object.hasOwn(skyPreviews,k)){res.statusCode=404;return res.end();}res.setHeader('content-type','text/html');return res.end(skyPreviews[k]);}
   if(req.url==='/sky-schedule-layout-test'){res.setHeader('content-type','text/html');return res.end(generated['schedule-master.html'].replace(/<script\b[^>]*>[\s\S]*?<\/script>/g,''));}
   if(req.url==='/sky-layout-test'){res.setHeader('content-type','text/html');return res.end(generated['live.html'].replace(/<script\b[^>]*>[\s\S]*?<\/script>/g,''));}
   if(req.url==='/ledger-list-test'){res.setHeader('content-type','text/html');return res.end(ledgerListHtml);}
@@ -147,6 +152,8 @@ throw Error('unexpected path '+path);}};`;
   if(req.url==='/visitor-admin-test'){res.setHeader('content-type','text/html');return res.end(visitorAdminHtml);}
   if(req.url==='/visitor-admin-boot.js'){res.setHeader('content-type','text/javascript');return res.end(visitorAdminBoot);}
   const nativeName=req.url.split('?')[0].slice(1);
+  if(nativeName==='sky-premium-icons.webp'){res.setHeader('content-type','image/webp');return res.end(Buffer.from(generated[nativeName],'base64'));}
+
   if(req.url!=='/stage-ui.js'&&req.url!=='/d1-ui-interaction.js'&&Object.hasOwn(generated,nativeName)&&!nativeName.endsWith('.html')){
    res.setHeader('content-type',nativeName.endsWith('.css')?'text/css':'text/javascript');return res.end(generated[nativeName]);
   }
@@ -466,6 +473,25 @@ throw Error('unexpected path '+path);}};`;
    }
   }
   console.log('Sky roster layouts: actual admin cards/actions and standalone participant/schedule shells at 420/680/800/1100px PASS');
+  // Both application sprite delivery and all six distinct V8 image layouts.
+  await evalInPage('location.href="/sky-layout-test";true');
+  await until(async()=>{try{return await evalInPage('location.pathname==="/sky-layout-test"&&document.readyState==="complete"');}catch{return false;}});
+  const appArt=await evalInPage('new Promise(resolve=>{const image=new Image();image.onload=()=>resolve({w:image.naturalWidth,h:image.naturalHeight,icon:getComputedStyle(document.querySelector("h1"),"::before").backgroundImage,menu:document.querySelector("#cashCounter").textContent});image.onerror=()=>resolve(null);image.src="/sky-premium-icons.webp"})');
+  assert.ok(appArt&&appArt.w===768&&appArt.h===576&&appArt.icon.includes("sky-premium-icons.webp")&&appArt.menu.includes("現金確認"),JSON.stringify(appArt));
+  {
+   const id=++seq;const response=await new Promise(resolve=>{pending.set(id,resolve);ws.send(JSON.stringify({id,method:'Emulation.setDeviceMetricsOverride',params:{width:1200,height:810,deviceScaleFactor:1,mobile:false}}));});assert.ok(!response.error);
+   const distinct=new Map();for(const [k,v] of Object.entries(skyMenus))if(!distinct.has(skyTabs.tabbedImageKey(k)))distinct.set(skyTabs.tabbedImageKey(k),[k,v]);
+   assert.equal(distinct.size,6);
+   for(const [k,tiles] of distinct.values()){
+    const url='/sky-menu-preview/'+k;await evalInPage('location.href='+JSON.stringify(url)+';true');
+    await until(async()=>{try{return await evalInPage('location.pathname==='+JSON.stringify(url)+'&&document.readyState==="complete"&&document.querySelectorAll(".tile").length==='+tiles.length);}catch{return false;}});
+    const result=await evalInPage('(()=>[...document.querySelectorAll(".tile")].map(t=>{const r=t.getBoundingClientRect(),p=t.querySelector(".panel"),l=t.querySelector(".label"),a=t.querySelector(".art"),b=l.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height,label:l.textContent,fit:b.left>=r.left&&b.right<=r.right&&b.top>=r.top&&b.bottom<=r.bottom&&p.scrollWidth<=p.clientWidth+1,art:!!a,src:a?getComputedStyle(a).backgroundImage.startsWith("url(\\\"data:image/webp;base64,"):false};}))()');
+    assert.equal(result.length,tiles.length);
+    for(let i=0;i<tiles.length;i++){const t=tiles[i],v=result[i];assert.deepEqual({x:v.x,y:v.y,width:v.width,height:v.height},t.bounds);assert.equal(v.label,t.label);assert.ok(v.fit,JSON.stringify(v));assert.equal(v.art,!t.tab);if(v.art)assert.ok(v.src);}
+   }
+  }
+  console.log('Sky generated sprite: 768x576 asset, application header, six V8 preview layouts and exact labels/bounds PASS');
+
 
 
  }finally{if(ws)ws.close();chrome.kill('SIGKILL');server.close();await delay(300);fs.rmSync(profile,{recursive:true,force:true});}
