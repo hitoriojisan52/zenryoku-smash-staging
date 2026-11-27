@@ -61,7 +61,8 @@ export async function lookupMySmashAdmin({db,session:s,body:b,auditHmacKey,now=n
  const result=project(rows,s.memberBinding);if(cancel&&!result)fail('result_unknown');return result?{found:true,result}:{found:false};
 }
 export async function changeMySmashAdmin({db,session:s,body:b,auditHmacKey,now=new Date(),mySmashImageEnabled=false,mySmashValidationOnly=false,mySmashManagedEnabled=false}){
- const extra={publication:['scope','memberIds'],start:[],retire:['confirm'],pause:[],resume:[],grant:['memberId','amount','reason'],formal:['memberId','enabled'],stop:['memberId','enabled','profileVersion'],editProfile:['memberId','profileVersion','name','sampleId','imageAction',...(b?.imageAction==='upload'?['jpegBase64']:[])],lr:['name','artKey'],lrConfigure:['mode','weights',...(b?.mode==='add'?['name','artKey']:b?.mode==='remove'?['cardId']:[])],editCard:['cardId','name','artKey']};
+ const managedLrAdd=b?.action==='lrConfigure'&&b?.mode==='add'&&Object.hasOwn(b,'effect');
+ const extra={publication:['scope','memberIds'],start:[],retire:['confirm'],pause:[],resume:[],grant:['memberId','amount','reason'],formal:['memberId','enabled'],stop:['memberId','enabled','profileVersion'],editProfile:['memberId','profileVersion','name','sampleId','imageAction',...(b?.imageAction==='upload'?['jpegBase64']:[])],lr:['name','artKey'],lrConfigure:['mode','weights',...(b?.mode==='add'?['name','artKey',...(managedLrAdd?['effect','imageAction',...(b.imageAction==='upload'?['jpegBase64']:[])]:[])]:b?.mode==='remove'?['cardId']:[])],editCard:['cardId','name','artKey']};
  if(!b||!Object.hasOwn(extra,b.action))fail('invalid_input');
  exact(b,['operationId','expectedVersion','action',...extra[b.action]]);
  if(!uuid(b.operationId)||!Number.isSafeInteger(b.expectedVersion)||b.expectedVersion<1||b.expectedVersion>=Number.MAX_SAFE_INTEGER)fail('invalid_input');
@@ -77,15 +78,16 @@ export async function changeMySmashAdmin({db,session:s,body:b,auditHmacKey,now=n
  else if(action==='lr'){if(typeof b.name!=='string'||!b.name.trim()||b.name.trim().length>40||typeof b.artKey!=='string'||b.artKey!=='LR-ART-INITIAL')fail('invalid_input');canonical.name=b.name.trim();}
  else if(action==='lrConfigure'){if(!['add','remove','weights'].includes(b.mode)||!Array.isArray(b.weights)||b.weights.length<1||b.weights.length>100||b.weights.some(x=>!x||Object.keys(x).length!==2||!idOk(x.cardId)||!Number.isInteger(x.weight)||x.weight<1||x.weight>100)||new Set(b.weights.map(x=>x.cardId)).size!==b.weights.length||b.weights.reduce((n,x)=>n+x.weight,0)!==100)fail('invalid_input');if(b.mode==='add'){if(typeof b.name!=='string'||!b.name.trim()||b.name.trim().length>40||/[\u0000-\u001f\u007f]/.test(b.name)||!(b.artKey==='LR-ART-INITIAL'||/^S(?:0[1-9]|1[0-9]|2[0-4])$/.test(b.artKey)))fail('invalid_input');canonical.name=b.name.trim();}if(b.mode==='remove'&&!idOk(b.cardId))fail('invalid_input');canonical.weights=[...b.weights].sort((x,y)=>x.cardId.localeCompare(y.cardId));}
  else if(action==='editCard'){if(!idOk(b.cardId)||typeof b.name!=='string'||!b.name.trim()||b.name.trim().length>40||/[\u0000-\u001f\u007f]/.test(b.name)||typeof b.artKey!=='string')fail('invalid_input');canonical.name=b.name.trim();}
+ if(managedLrAdd&&(!mySmashManagedEnabled||!mySmashImageEnabled||!['none','glow','sparkle','warm','mono','cool','vivid','soft','sepia','neon','gold','hologram'].includes(b.effect)||!['sample','upload'].includes(b.imageAction)))fail('invalid_input');
  await assertAuth(db,s);
- if(action==='editProfile'&&b.imageAction==='upload'){picture=sanitizeCardJpeg(b.jpegBase64);imageHash=await cardImageHash(picture.base64);delete canonical.jpegBase64;canonical.imageHash=imageHash;}
+ if((action==='editProfile'||managedLrAdd)&&b.imageAction==='upload'){picture=sanitizeCardJpeg(b.jpegBase64);imageHash=await cardImageHash(picture.base64);delete canonical.jpegBase64;canonical.imageHash=imageHash;}
  const hash=await appNativeHashRequest(auditHmacKey,['my-smash-admin.v1',actor,canonical.action,canonical.expectedVersion,...extra[action].map(k=>k==='jpegBase64'?canonical.imageHash:canonical[k])]);
  const [,previous,state]=await batch(db,[auth(db,s,true),receipt(db,op),q(db,config)]);
  const replay=project(previous,actor,hash);if(replay)return replay;
  const old=state[0];if(!old||old.version!==b.expectedVersion)fail('conflict');// Previously committed formal/stop receipts remain replayable above.
  if(mySmashManagedEnabled&&(action==='editCard'||action==='formal'||action==='stop'&&!b.enabled))fail('forbidden');
  const ss=[auth(db,s,true),guard(db,"NOT EXISTS(SELECT 1 FROM app_smash_admin_operations WHERE operation_id=?) AND EXISTS(SELECT 1 FROM app_smash_admin_control WHERE singleton_key='smash' AND version=?)",op,b.expectedVersion)];
- let detail=null;
+ let detail=null,managedResult={};
  if(action==='publication'){
   const ids=JSON.stringify(canonical.memberIds);
   ss.push(guard(db,"NOT EXISTS(SELECT 1 FROM json_each(?) j WHERE NOT EXISTS(SELECT 1 FROM members m WHERE m.member_id=j.value AND m.active=1))",ids),q(db,'DELETE FROM app_smash_publication_members'),q(db,'INSERT INTO app_smash_publication_members SELECT value FROM json_each(?)',ids),changed(db,b.memberIds.length),q(db,"UPDATE app_smash_publication SET scope=?,version=version+1 WHERE singleton_key='smash' AND version=?",b.scope,old.publicationVersion),changed(db));
@@ -133,14 +135,15 @@ export async function changeMySmashAdmin({db,session:s,body:b,auditHmacKey,now=n
   if(JSON.stringify(expected.sort())!==JSON.stringify(canonical.weights.map(x=>x.cardId).sort()))fail('invalid_input');
   ss.push(guard(db,"(SELECT json_group_array(card_id) FROM (SELECT card_id FROM app_smash_cards WHERE rarity='LR' AND enabled=1 ORDER BY card_id))=?",JSON.stringify(current)));
   if(b.mode==='add')ss.push(q(db,"INSERT INTO app_smash_cards VALUES(?,'LR',NULL,1)",newId),changed(db),q(db,"INSERT INTO app_smash_card_content VALUES(?,?,?)",newId,canonical.name,b.artKey),changed(db));
+  if(managedLrAdd){ss.push(q(db,'INSERT INTO app_smash_managed_card_content VALUES(?,?,?,?,?,?,?,?,?,?)',newId,canonical.name,b.artKey,b.effect,1,picture?.base64??null,picture?.width??null,picture?.height??null,picture?.bytes??null,imageHash),changed(db));managedResult={cardId:newId,cardVersion:1};}
   if(b.mode==='remove')ss.push(q(db,"UPDATE app_smash_cards SET enabled=0 WHERE card_id=? AND rarity='LR' AND enabled=1 AND (SELECT COUNT(*) FROM app_smash_cards WHERE rarity='LR' AND enabled=1)>1",b.cardId),changed(db));
-  detail={mode:b.mode,cardId:b.mode==='add'?newId:b.mode==='remove'?b.cardId:null,...(b.mode==='add'?{name:canonical.name,artKey:b.artKey}:{}),weights:canonical.weights.map(x=>({cardId:x.cardId==='NEW'?newId:x.cardId,weight:x.weight})).sort((x,y)=>x.cardId.localeCompare(y.cardId))};
+  detail={mode:b.mode,cardId:b.mode==='add'?newId:b.mode==='remove'?b.cardId:null,...(b.mode==='add'?{name:canonical.name,artKey:b.artKey}:{}),...(managedLrAdd?{cardVersion:1,effect:b.effect,imageAction:b.imageAction,imageHash}:{}),weights:canonical.weights.map(x=>({cardId:x.cardId==='NEW'?newId:x.cardId,weight:x.weight})).sort((x,y)=>x.cardId.localeCompare(y.cardId))};
  }else if(action==='lr'){
   const cardId='LR-'+op;
   // Legacy bootstrap only; previous committed operations remain replayable.
   ss.push(guard(db,"NOT EXISTS(SELECT 1 FROM app_smash_cards WHERE rarity='LR' AND enabled=1)"),q(db,"INSERT INTO app_smash_cards VALUES(?,'LR',NULL,1)",cardId),changed(db),q(db,"INSERT INTO app_smash_card_content VALUES(?,?,?)",cardId,canonical.name,b.artKey),changed(db));detail={cardId,name:canonical.name,artKey:b.artKey};
  }
- const result={operationId:op,version:b.expectedVersion+1,action};
+ const result={operationId:op,version:b.expectedVersion+1,action,...managedResult};
  ss.push(q(db,"UPDATE app_smash_admin_control SET version=version+1 WHERE singleton_key='smash' AND version=?",b.expectedVersion),changed(db),q(db,"INSERT INTO app_smash_admin_operations SELECT ?,?,?,?,?,?,json_object('state',json_object('version',version,'scope',scope,'program',program,'drawState',drawState,'reason',reason),'detail',json(?)),? FROM ("+config+")",op,actor,hash,action,at,JSON.stringify({state:old,request:canonical}),JSON.stringify(detail),JSON.stringify(result)),changed(db));
  try{await batch(db,ss);return result;}catch{let rows;try{[,rows]=await batch(db,[auth(db,s,true),receipt(db,op)]);}catch{fail('result_unknown');}const found=project(rows,actor,hash);if(found)return found;fail('result_unknown');}
 }
