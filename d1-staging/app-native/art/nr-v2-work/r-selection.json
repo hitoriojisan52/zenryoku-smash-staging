@@ -35,6 +35,23 @@
       "gitBlobExpected": "28bbe6153f421853ec51b627bad83fd73a961d47",
       "status": "user_selected_webp_prepared_binary_not_registered",
       "notes": "User explicitly adopted B despite deviation from golden sunset/phoenix prompt; blue wings and indoor arena."
+    },
+    {
+      "cardId": "R-03",
+      "name": "弾丸スマッシュ",
+      "pattern": 1,
+      "selected": "B",
+      "generationId": "71a64e11-8366-4fb7-8326-a99a2b6eca9a",
+      "originalFilename": "閃光の超高速バドミントンスマッシュ.png",
+      "originalSha256": "4c51f9a29fd496e590fce655622d83f507c425b2435e741d8e93a46e1b92bc79",
+      "deliveryFilename": "R-03.webp",
+      "width": 320,
+      "height": 320,
+      "bytes": 37838,
+      "sha256": "4865bb9b464c1e8017eebf25253b342a6e6699ea69a56ac506526bee4ade171c",
+      "gitBlobExpected": "21631a4b160eb36ee73c09ea27a8f2244922bbf2",
+      "status": "user_selected_webp_prepared_binary_not_registered",
+      "notes": "User selected second independent image; previous turn omitted pre-generation prompts and selection form. Subsequent cards must follow original presentation rules, with deviations disclosed rather than automatically rejected."
     }
   ],
   "selectionPolicy": "Prompt deviations are disclosed, not automatic rejection; user explicitly determines adoption. Adopted images are not regenerated without approval. Realistic badminton technique and equipment remain quality review criteria; fantasy backgrounds and effects encouraged."
