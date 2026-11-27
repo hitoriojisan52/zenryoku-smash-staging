@@ -121,6 +121,7 @@ jobs:
         run: |
           node tests/check-native-receipt-pdf-browser.cjs
           node tests/check-my-smash-webgl-browser.cjs
+          node tests/check-my-smash-editor-browser.cjs
           node tests/check-my-smash-movie-browser.cjs
       - name: New environment and existing business regression
         run: |
