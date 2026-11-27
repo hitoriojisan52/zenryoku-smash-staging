@@ -1742,6 +1742,24 @@ const {DatabaseSync}=require('node:sqlite');
  assert.equal(history.find(x=>x.kind==='application').reason,'自動配信停止中');
  assert.deepEqual({...sql.prepare(witness).get()},{settings:1,bad:0});
  assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM app_notification_runs').get().n,0);
+ // A newly committed synthetic application takes the exact dedicated send
+ // path. Real provider access is replaced by a deterministic response.
+ assert.equal((await ncall('settings',{...shared,enabled:true,expectedVersion:1,operationId:'OP-NOTIFY-APPLY-ENABLE-TEST'})).status,200);
+ const personalVersion=(await list()).members.find(m=>m.memberId===dev).adminApplicationVersion;
+ assert.equal((await ncall('settings',{...adminPref,enabled:true,expectedVersion:personalVersion,operationId:'OP-NOTIFY-ADMIN-ENABLE-TEST'})).status,200);
+ let sentNotice=null,pushed=0;const deliverFetch=async(url,opts)=>{
+  if(url.endsWith('/oauth2/v3/token'))return Response.json({access_token:'fictional-application-token-'.repeat(3),token_type:'Bearer',expires_in:900});
+  if(url.endsWith('/message/quota'))return Response.json({type:'limited',value:200});
+  if(url.endsWith('/message/quota/consumption'))return Response.json({totalUsage:100});
+  assert.ok(url.endsWith('/message/push'));const data=JSON.parse(opts.body);assert.equal(data.to,sql.prepare('SELECT line_user_id FROM members WHERE member_id=?').get(dev).line_user_id);assert.match(data.messages[0].text,/架空通知申請/);assert.equal(data.messages[1].template.actions[0].uri,'https://liff.line.me/2012771887-50YzlwL5?entry=access');pushed++;return Response.json({});
+ };
+ const {applyMember:fictionalApply}=await import('../d1-staging/app-native/member-write.mjs');
+ const result=await fictionalApply({db:ne.APP_NATIVE_BFF_DB,verifiedLineSubject:'U'+crypto.randomUUID().replaceAll('-',''),body:{displayName:'架空通知申請',nameKana:'カクウツウチシンセイ'},auditHmacKey:ne.APP_NATIVE_AUDIT_HMAC_KEY,now:scheduled,onMemberCommitted:async notice=>{sentNotice=notice;await sendMemberApplicationNotification(appEnv,notice,{clock:()=>scheduled,fetchImpl:deliverFetch});}});
+ assert.equal(result.data.status,'pending');assert.ok(sentNotice);assert.equal(pushed,1);
+ await sendMemberApplicationNotification(appEnv,sentNotice,{clock:()=>scheduled,fetchImpl:deliverFetch});assert.equal(pushed,1);
+ const delivered=(await (await ncall('history',{month:'2026-11'})).json()).data.entries.find(x=>x.kind==='application'&&x.subjectName==='架空通知申請');
+ assert.equal(delivered.status,'accepted');assert.equal(delivered.count,1);assert.deepEqual({...sql.prepare(witness).get()},{settings:1,bad:0});
+ console.log('Dedicated application notification: real committed SQLite request, mock LINE push one recipient, duplicate suppression, scheduled send disabled PASS');
  // Synthetic history only: a later continuation must display its own processing time.
  const noticeEntry={kind:'follow',dates:['架空日程'],names:['架空会員'],count:1,estimated:1,status:'accepted',reason:'API受付成功'};
  sql.prepare('INSERT INTO app_notification_runs(run_date,started_at,state,entries_json) VALUES(?,?,?,?)').run('2026-11-25',scheduled.toISOString(),'done',JSON.stringify([noticeEntry,{...noticeEntry,at:'2026-11-25T03:02:00.000Z'},{...noticeEntry,claimedAt:scheduled.getTime()+60000}]));
