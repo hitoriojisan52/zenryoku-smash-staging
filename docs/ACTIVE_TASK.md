@@ -48,3 +48,5 @@
 ## 懸念（No-Go・保護条件）
 - 実環境成功と実機成功を混同しない。データ、権限、会計、旧環境、秘密値保護。既存の実行ID/承認/履歴を尊重する。過去の「未適用」「未配備」は当時の記録であり、最新GitHubを優先。
 - 仕様：[権限・LINEメニュー](roles-and-rich-menu-v161.md)、[マイ☆スマッシュ](MY_SMASH_SPEC.md)、[正式稼働前改修](D1_RELEASE_REFINEMENTS_20261125.md)、[機能完成計画](FEATURE_DELIVERY_PLAN.md)。重要履歴：[SESSION_HANDOFF.md](SESSION_HANDOFF.md)、[11/27までのACTIVE_TASK全文・固定コミット](https://github.com/hitoriojisan52/zenryoku-smash-staging/blob/8f77d814d60038386192399e58a308f3cb104c3b/docs/ACTIVE_TASK.md)。過去第1〜124工程のアーカイブも維持。
+
+- 作業候補追加：参加区分はmember/student（既存担当区分・集金済みロック）、本人の任意担当指定は要仕様判断。NEW HTTP経路本人認証後404・wallet項目停止、物理削除なし。CI未確認。
