@@ -70,3 +70,16 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),path=require('n
  console.log('Direct authority entry: native transport, native boot and auto-open continuation PASS');
  console.log('Native attendance cards: chronological cards, local choices/drafts, undecided count, explicit save, lock, unknown/reload and LIFF close PASS');
 })().catch(e=>{console.error(e);process.exitCode=1;});
+/* Sky Premium Sport is D1-only, and does not replace existing control/route markup. */
+{
+ const skyAssets=require('../scripts/app-native-legacy-assets.cjs').legacyAssets(require('node:path').resolve(__dirname,'..'));
+ const skyAssert=require('node:assert/strict');
+ for(const name of ['live.html','registration.html','attendance.html','visitor.html','visitor-admin.html','schedule-master.html','participants.html','participants-tall.html','match.html','match-view.html','guest.html','my-smash.html','my-smash-gacha.html']){
+  skyAssert.match(skyAssets[name],/<body data-sky-theme="premium-sport"/);
+  skyAssert.match(skyAssets[name],/<link rel="stylesheet" href="d1-sky-premium\.css">/);
+  skyAssert.match(skyAssets['d1-sky-premium.css'],/\.match-round\{display:grid;grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
+ }
+ skyAssert.match(skyAssets['my-smash-gacha.html'],/id="smashReveal"/);
+ skyAssert.match(skyAssets['attendance.html'],/id="attendanceEditor"/);
+ skyAssert.match(skyAssets['match-view.html'],/data-match-mode="view"/);
+}

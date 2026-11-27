@@ -1,0 +1,90 @@
+/* D1-only Sky Premium Sport. Presentation only; no visibility or interaction state changes. */
+body[data-sky-theme="premium-sport"] {
+ --sky-ink:#173452; --sky-blue:#1565a8; --sky-air:#eaf8ff;
+ --sky-border:#b9ddeb; --sky-card:#fff;
+ --sky-action:linear-gradient(180deg,#2587c5 0%,#1266a6 55%,#07518d 100%);
+ --sky-positive:linear-gradient(180deg,#278b53,#196d3c 58%,#11552d);
+ --sky-danger:linear-gradient(180deg,#d23f48,#b4242d 58%,#971e26);
+ --sky-neutral:linear-gradient(180deg,#fff,#e6f3fb);
+ --sky-shadow:0 2px 4px #16497520,inset 0 1px 0 #ffffff42;
+ background:linear-gradient(160deg,#e5f6ff,#f9fdff 56%,#eaf8ff);color:var(--sky-ink);
+}
+body[data-sky-theme] :is(.container,.registration-shell,.attendance-shell,.visitor-shell,.guest-wrap) {
+ background:linear-gradient(180deg,#f0faff 0%,#f8fcff 140px,#fff 100%);
+ color:var(--sky-ink);box-sizing:border-box;
+}
+body[data-sky-theme] :is(.app-header,.attendance-header,.visitor-page-header) {
+ border-bottom:1px solid var(--sky-border);padding-bottom:6px;
+}
+body[data-sky-theme] :is(.app-header h1,.attendance-header h1,.visitor-page-header h1) {
+ color:#174d7a;line-height:1.35;
+}
+body[data-sky-theme] :is(.participant-card:not(.checked),.participant-card-item,.schedule-card,.smash-card,.match-court,.native-audit-card,.native-notice-card,.native-tournament-card) {
+ background:#fff;border-color:var(--sky-border);border-radius:10px;
+ box-shadow:0 1px 3px #1565a80d;
+}
+body[data-sky-theme] .participant-card.checked {background:#e8f5e9;border-color:#b9dfc3;}
+body[data-sky-theme] :is(.cash-summary,.attendance-summary) {
+ background:linear-gradient(135deg,#e2f5ff,#f5fcff);border-radius:10px;
+}
+body[data-sky-theme] :is(dialog:not(.smash-reveal),.ledger-scroll) {border-radius:12px;}
+body[data-sky-theme] :is(input:not([type=checkbox]):not([type=radio]),select,textarea) {
+ border-radius:8px;
+}
+body[data-sky-theme] button:not(:disabled):not([aria-disabled=true]):not(#smashReveal button) {
+ /* Do not recolor unclassified buttons (toggle, state, choice, special controls). */
+ border-radius:9px;
+}
+body[data-sky-theme] button:is(.btn-blue,.registration-primary):not(:disabled):not([aria-disabled=true]):not(#smashReveal button) {
+ background-image:var(--sky-action);color:#fff;box-shadow:var(--sky-shadow);
+}
+body[data-sky-theme] button:is(.btn-green,.attendance-submit):not(:disabled):not([aria-disabled=true]):not(#smashReveal button) {
+ background-image:var(--sky-positive);color:#fff;box-shadow:var(--sky-shadow);
+}
+body[data-sky-theme] button:is(.btn-danger,.btn-finish,.access-danger-v2,.participant-btn-delete):not(:disabled):not([aria-disabled=true]):not(#smashReveal button) {
+ background-image:var(--sky-danger);color:#fff;box-shadow:var(--sky-shadow);
+}
+body[data-sky-theme] button.btn-outline:not(:disabled):not([aria-disabled=true]):not(#smashReveal button) {
+ background-image:var(--sky-neutral);color:#173452;border-color:#aac8dc;box-shadow:var(--sky-shadow);
+}
+body[data-sky-theme] button:is(:disabled,[aria-disabled=true]):not(#smashReveal button) {box-shadow:none;}
+body[data-sky-theme] button:is(.btn-blue,.btn-green,.btn-danger,.btn-outline,.btn-finish):active:not(:disabled):not([aria-disabled=true]):not(#smashReveal button) {
+ box-shadow:inset 0 2px 4px #17345230;
+}
+body[data-sky-theme] :is(.app-header,.attendance-header,.visitor-page-header) button {flex-shrink:0;}
+body[data-sky-theme] :is(.attendance-card,.match-round) {border-radius:10px;}
+/* Keep existing current/planned/finished colors. Court labels remain Japanese. */
+body[data-sky-theme] .match-court strong {color:#174d7a;}
+body[data-sky-theme] .match-court .match-team {background:#eef8ff;border-radius:5px;padding:3px 6px;}
+body[data-sky-theme] .match-court .match-versus {text-align:center;color:#526e85;}
+body[data-sky-theme] .smash-menu-link {
+ background:linear-gradient(135deg,#fff0b4,#f3c34f);color:#523600;border:1px solid #c79b33;
+ box-shadow:var(--sky-shadow);
+}
+body[data-sky-theme] .smash-menu-link:visited {color:#523600;}
+/* Available-width responsive layout; preserve same DOM, order, hidden flags and controls. */
+@media(min-width:720px){
+ body[data-sky-theme] .container:not(.match-container){max-width:860px;}
+ body[data-sky-theme] .match-container,body[data-sky-theme] .guest-wrap{max-width:1160px;}
+ body[data-sky-theme] .attendance-shell:not(.smash-shell){max-width:900px;}
+ body[data-sky-theme] .smash-shell{max-width:900px;}
+ body[data-sky-theme] .visitor-shell{max-width:1000px;}
+ body[data-sky-theme] .attendance-cards{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;}
+ body[data-sky-theme] .attendance-card.is-open{grid-column:1/-1;}
+ body[data-sky-theme] .match-round{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;align-items:start;}
+ body[data-sky-theme] .match-round > :not(.match-court){grid-column:1/-1;}
+ body[data-sky-theme] .match-round .match-court{min-width:0;margin-bottom:0;}
+ body[data-sky-theme] .match-round:not(:has(>.match-court+.match-court))>.match-court{grid-column:1/-1;}
+ body[data-sky-theme] dialog#manageDialog{max-width:720px;}
+ body[data-sky-theme] #manageDialog .manage-grid{grid-template-columns:repeat(3,minmax(0,1fr));}
+ body[data-sky-theme] .smash-card-grid{grid-template-columns:repeat(4,minmax(0,1fr));}
+}
+@media(min-width:960px){
+ body[data-sky-theme] .match-round:has(>.match-court+.match-court+.match-court):not(:has(>.match-court+.match-court+.match-court+.match-court)){grid-template-columns:repeat(3,minmax(0,1fr));}
+ body[data-sky-theme] .attendance-cards{grid-template-columns:repeat(3,minmax(0,1fr));}
+ body[data-sky-theme] .smash-card-grid{grid-template-columns:repeat(6,minmax(0,1fr));}
+ body[data-sky-theme] dialog#ledgerDialog{max-width:1160px;}
+}
+@media(prefers-reduced-motion:reduce){
+ body[data-sky-theme] button:not(#smashReveal button){transition:none;}
+}
