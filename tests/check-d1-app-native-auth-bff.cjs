@@ -1312,6 +1312,33 @@ const {DatabaseSync}=require('node:sqlite');
  assert.deepEqual(await runAttendanceAutoAbsent({...autoArgs,now:new Date(beforeMidnight.getTime()+3000)}),{checked:0,committed:0,unknown:0});
  assert.equal(JSON.stringify(sql.prepare('SELECT * FROM attendances ORDER BY practice_id,participant_id').all()),beforeAuto);
  assert.equal(JSON.stringify(sql.prepare('SELECT * FROM ledger_rows ORDER BY row_id').all()),undecidedFinance);
+ // Role-specific self-category changes, using an already isolated synthetic date.
+ const rolePractice=undecidedPractice.practiceId;
+ const memberCurrent=(await readAttendanceMine({...ctx,body:{}})).data.answers.find(a=>a.practiceId===rolePractice);
+ const categoryReq={...attempt,practiceId:rolePractice,attending:true,attendanceStatus:'attend',expectedVersion:memberCurrent.version,operationId:'OP-SYN-CATEGORY-MEMBER',category:'shuttle'};
+ const financialBefore=JSON.stringify(sql.prepare('SELECT * FROM ledger_rows ORDER BY row_id').all());
+ await mData('attendance/submit',jh,{...categoryReq,category:'duty'},409);
+ const sh=await mData('attendance/submit',jh,categoryReq);assert.equal(sh.category,'shuttle');assert.equal((await readAttendanceMine({...ctx,body:{}})).data.answers.find(a=>a.practiceId===rolePractice).categoryLocked,false);
+ const back=await mData('attendance/submit',jh,{...categoryReq,category:'student',expectedVersion:sh.version,operationId:'OP-SYN-CATEGORY-STUDENT'});assert.equal(back.category,'student');
+ // Actual non-admin duty privilege and subsequent demotion: retain old duty
+ // without allowing a former duty member to assign/change it.
+ sql.prepare("INSERT INTO duty_teams(team_id,team_name,active) VALUES('T-ATTEND-ROLE-TEST','架空当番',1)").run();
+ sql.prepare("INSERT INTO team_memberships(team_id,member_id,active) VALUES('T-ATTEND-ROLE-TEST',?,1)").run(rejoined.memberId);
+ const assigned=(await submitAttendance({...ctx,body:{...categoryReq,category:'duty',expectedVersion:back.version,operationId:'OP-SYN-CATEGORY-DUTY'}})).data;assert.equal(assigned.category,'duty');
+ assert.equal((await readAttendanceMine({...ctx,body:{}})).data.answers.find(a=>a.practiceId===rolePractice).categoryLocked,false);
+ sql.prepare("UPDATE team_memberships SET active=0 WHERE team_id='T-ATTEND-ROLE-TEST'").run();
+ assert.equal((await readAttendanceMine({...ctx,body:{}})).data.answers.find(a=>a.practiceId===rolePractice).categoryLocked,true);
+ await assert.rejects(()=>submitAttendance({...ctx,body:{...categoryReq,category:'student',expectedVersion:assigned.version,operationId:'OP-SYN-CATEGORY-DEMOTED'}}),e=>e.code==='conflict');
+ const retained=(await submitAttendance({...ctx,body:{...categoryReq,category:'duty',expectedVersion:assigned.version,operationId:'OP-SYN-CATEGORY-RETAIN'}})).data;assert.equal(retained.category,'duty');
+ sql.prepare("UPDATE team_memberships SET active=1 WHERE team_id='T-ATTEND-ROLE-TEST'").run();
+ await submitAttendance({...ctx,body:{...categoryReq,category:'student',expectedVersion:retained.version,operationId:'OP-SYN-CATEGORY-DUTY-BACK'}});
+ sql.prepare("DELETE FROM team_memberships WHERE team_id='T-ATTEND-ROLE-TEST'").run();sql.prepare("DELETE FROM duty_teams WHERE team_id='T-ATTEND-ROLE-TEST'").run();
+ const adminCurrent=(await readAttendanceMine({...adminCtx,body:{}})).data.answers.find(a=>a.practiceId===rolePractice);
+ const adminDuty=(await submitAttendance({...adminCtx,body:{...categoryReq,expectedVersion:adminCurrent.version,category:'duty',operationId:'OP-SYN-CATEGORY-ADMIN'}})).data;assert.equal(adminDuty.category,'duty');
+ assert.equal((await readAttendanceMine({...adminCtx,body:{}})).data.answers.find(a=>a.practiceId===rolePractice).categoryLocked,false);
+ const adminShuttle=(await submitAttendance({...adminCtx,body:{...categoryReq,expectedVersion:adminDuty.version,category:'shuttle',operationId:'OP-SYN-CATEGORY-ADMIN-SH'}})).data;assert.equal(adminShuttle.category,'shuttle');
+ assert.equal(JSON.stringify(sql.prepare('SELECT * FROM ledger_rows ORDER BY row_id').all()),financialBefore);
+ console.log('Native self attendance: member/shuttle/student, duty authorization, admin duty/shuttle, paid protection, no finance delta PASS');
  // Exercise automatic publication using the real authenticated HTTP boundary.
  now=new Date('2026-12-25T00:00:00Z');subject=sub;
  const dailyEnv={...me,APP_NATIVE_AUTO_PUBLISH_ON_WRITE:'true'};
@@ -1491,11 +1518,11 @@ const {DatabaseSync}=require('node:sqlite');
   assert.equal((await lc('my-smash/activity',head,body,memberPublic)).status,200);
   assert.equal((await getSmash('my-smash.html',memberPublic)).status,200);
   assert.equal((await lc('my-smash/wallet',head,{offset:0},memberPublic)).status,200);
-  assert.equal((await lc('my-smash/admin/read',head,{viewerKey:wallet.viewerKey},memberPublic)).status,403);
+  assert.equal((await lc('my-smash/admin/read',head,{viewerKey:wallet.viewerKey},memberPublic)).status,403);assert.equal((await lc('my-smash/managed/read',head,{viewerKey:wallet.viewerKey,mode:'urAll'},memberPublic)).status,403);assert.equal((await lc('my-smash/managed/read',head,{viewerKey:wallet.viewerKey,mode:'all'},memberPublic)).status,403);assert.equal((await lc('my-smash/managed/read',head,{viewerKey:wallet.viewerKey,mode:'sr',cardId:'SR-TEST'},memberPublic)).status,403);assert.equal((await lc('my-smash/managed/save',head,{viewerKey:wallet.viewerKey,mode:'urAll',cardId:'UR-TEST',operationId:require('node:crypto').randomUUID(),expectedVersion:1,cardVersion:0,name:'架空',artKey:'S01',effect:'none',imageAction:'sample'},memberPublic)).status,403);
   assert.equal((await lc('my-smash/activity',headers(oidcDev,oidcInfo.csrfToken),body,memberPublic)).status,403);
   assert.equal((await lc('my-smash/activity',{origin,'x-zs-request':'1','content-type':'application/json'},body,memberPublic)).status,401);
   sql.exec("UPDATE app_smash_publication SET version=2");assert.equal((await lc('my-smash/activity',head,body,memberPublic)).status,403);sql.exec("UPDATE app_smash_publication SET version=1; UPDATE app_developer_accounts SET elevated=1");
-  sql.exec(fs.readFileSync(path.join(root,'d1-staging/app-native/my-smash-sample-candidate.sql'),'utf8'));const sampleEnv={...memberPublic,APP_NATIVE_MY_SMASH_SAMPLES_ENABLED:'true'};
+  sql.exec(fs.readFileSync(path.join(root,'d1-staging/app-native/my-smash-sample-candidate.sql'),'utf8'));const sampleEnv={...memberPublic,APP_NATIVE_MY_SMASH_SAMPLES_ENABLED:'true'};const urList=await lc('my-smash/managed/read',head,{viewerKey:wallet.viewerKey,mode:'urAll'},sampleEnv);assert.equal(urList.status,200);assert.deepEqual((await urList.json()).data.cards,[]);
   assert.match(await (await getSmash('my-smash-gacha.html',sampleEnv)).text(),/data-smash-samples="true"/);
   const addSample={viewerKey:wallet.viewerKey,operationId:require('node:crypto').randomUUID(),expectedVersion:1,action:'sampleManage',mode:'add',slotId:'',sampleVersion:0,name:'架空画像',selectable:true,imageAction:'upload',jpegBase64:require('./check-my-smash-image.cjs').sample};assert.equal((await lc('my-smash/admin/change',head,addSample,sampleEnv)).status,200);
   const sampleId='S-'+addSample.operationId.replaceAll('-','').slice(0,16),samplePath='smash-sample-managed-'+sampleId+'.jpg';const pic=await getSmash(samplePath,sampleEnv);assert.equal(pic.status,200);assert.equal(pic.headers.get('content-type'),'image/jpeg');assert.match(pic.headers.get('cache-control'),/no-store/);assert.equal((await getSmash(samplePath,sampleEnv,{})).status,401);assert.equal((await getSmash(samplePath,memberPublic)).status,404);assert.equal((await getSmash(samplePath,sampleEnv,headers(oidcDev,oidcInfo.csrfToken))).status,403);

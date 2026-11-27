@@ -62,7 +62,7 @@ export async function readAttendanceMine({db,verifiedLineSubject:sub,body,now}={
  for(const a of answers){checkAttendance(a);if(a.category==='visitor')fail('unavailable');}
  return done({memberName:m.display_name,practices:practices.map(dateRow),answers:practices.map(p=>{
  const a=answers.find(x=>x.practice_id===p.practice_id);
- return {practiceId:p.practice_id,registered:!!a,attending:a?a.attending===1:true,attendanceStatus:a?(a.undecided===1?'undecided':a.attending===1?'attend':'absent'):'unanswered',canChooseUndecided:p.practice_date>today,category:a?.category||'member',categoryLocked:!!(a&&(['duty','shuttle'].includes(a.category)||a.paid===1)),memo:a?.remark||'',version:a?.version??null,reportedAt:a?.first_report??null,lastReportedAt:a?.last_report??null,locked:!!(p.match_locked||p.finance_locked||blocked||a?.blocked)};
+ return {practiceId:p.practice_id,registered:!!a,attending:a?a.attending===1:true,attendanceStatus:a?(a.undecided===1?'undecided':a.attending===1?'attend':'absent'):'unanswered',canChooseUndecided:p.practice_date>today,category:a?.category||'member',categoryLocked:!!(a&&(a.paid===1||a.category==='duty'&&m.can_manage!==1)),memo:a?.remark||'',version:a?.version??null,reportedAt:a?.first_report??null,lastReportedAt:a?.last_report??null,locked:!!(p.match_locked||p.finance_locked||blocked||a?.blocked)};
  })});
 }
 export async function readParticipantList({db,verifiedLineSubject:sub,body,participationEnabled=false,now=new Date()}={},viewOnly=false){
@@ -116,12 +116,14 @@ export async function submitAttendance({db,verifiedLineSubject:sub,body:b,auditH
  const payment=await q(db,'SELECT * FROM payments WHERE practice_id=? AND participant_id=?',b.practiceId,m.member_id).first();
  if(!old&&payment||payment&&(![0,1].includes(payment.completed)||!Number.isSafeInteger(payment.version))||payment?.completed===1&&old.attending!==1)fail('conflict');
  const category=hasCategory?b.category:old?.category||'member';
- // A self-report may select ordinary attendance categories; managed duty/shuttle and completed payment stay protected.
- if(category!==(old?.category||'member')&&(payment?.completed===1||['duty','shuttle'].includes(old?.category)||!['member','student'].includes(category)))fail('conflict');
+ // Ordinary members may choose member/student/shuttle; duty and admin may also choose duty.
+ // Preserve a previously assigned duty category after role loss and every paid category.
+ const categoryChanged=category!==(old?.category||'member'),needsDuty=categoryChanged&&(category==='duty'||old?.category==='duty');
+ if(categoryChanged&&(payment?.completed===1||needsDuty&&m.can_manage!==1))fail('conflict');
  const delta=payment?.completed===1&&!b.attending?-nativeFee(old.category,p.hours):0;
  const plan=await planLedgerDelta(db,p,delta);
  const version=old?old.version+1:0,action=old?'edit':'create',response={operationId:b.operationId,practiceId:b.practiceId,participantId:m.member_id,version,attending:b.attending,memo:b.memo,action,reportedAt:at,attendanceStatus:status,...(hasCategory?{category}:{}),...(status==='undecided'?{autoAbsentOn:p.practice_date}:{})};
- const statements=[identity(db,sub,m.member_id),guard(db,"EXISTS(SELECT 1 FROM app_setup_state WHERE singleton_key='app' AND state='ready' AND generation>=2) AND EXISTS(SELECT 1 FROM practices p WHERE p.practice_id=? AND p.enabled=1 AND p.practice_date>=? AND (?='absent' OR ?='attend' OR p.practice_date>?) AND p.version=? AND NOT "+match+" AND "+openLedger+" AND "+ledgerValid+") AND EXISTS(SELECT 1 FROM members WHERE member_id=? AND active=1 AND display_name=? AND name_kana=?) AND NOT EXISTS(SELECT 1 FROM participant_action_archive WHERE participant_id=? AND status<>'completed') AND NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=?)",b.practiceId,today,status,status,today,p.version,m.member_id,m.display_name,m.name_kana,m.member_id,b.operationId)];
+ const statements=[identity(db,sub,m.member_id,needsDuty),guard(db,"EXISTS(SELECT 1 FROM app_setup_state WHERE singleton_key='app' AND state='ready' AND generation>=2) AND EXISTS(SELECT 1 FROM practices p WHERE p.practice_id=? AND p.enabled=1 AND p.practice_date>=? AND (?='absent' OR ?='attend' OR p.practice_date>?) AND p.version=? AND NOT "+match+" AND "+openLedger+" AND "+ledgerValid+") AND EXISTS(SELECT 1 FROM members WHERE member_id=? AND active=1 AND display_name=? AND name_kana=?) AND NOT EXISTS(SELECT 1 FROM participant_action_archive WHERE participant_id=? AND status<>'completed') AND NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=?)",b.practiceId,today,status,status,today,p.version,m.member_id,m.display_name,m.name_kana,m.member_id,b.operationId)];
  const add=(s,...v)=>statements.push(q(db,s,...v));const one=()=>statements.push(guard(db,'changes()=1'));
  if(old){
   statements.push(guard(db,"EXISTS(SELECT 1 FROM attendances WHERE practice_id=? AND participant_id=? AND version=? AND category=? AND display_name=? AND name_kana=? AND attending=? AND remark=? AND registered_by_member_id IS ?) AND (SELECT COUNT(*) FROM payments WHERE practice_id=? AND participant_id=?)=?",

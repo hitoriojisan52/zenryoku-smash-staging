@@ -240,3 +240,42 @@ body[data-sky-theme] .smash-shell:has(#smashGacha) .attendance-header h1{font-si
 .smash-managed-panel[hidden],body[data-smash-managed=true] #smashLegacyFixed{display:none!important;}
 body[data-sky-theme] #smashManagedUr{background:#112b45;color:#ecf6ff;border-color:#58738d;}
 .smash-managed-panel .smash-profile-preview{max-width:220px;margin:5px auto 9px;}.smash-managed-panel .smash-image-preview img{width:112px;height:112px;object-fit:contain;}.smash-managed-panel .smash-collectible{color:#173452;}.smash-managed-panel .smash-note{color:inherit;}
+
+/* Gacha editor surfaces: do not inherit dark text from the global light theme
+   or light text onto a nested white card. Keep native inputs legible. */
+body[data-sky-theme] .smash-shell:has(#smashGacha) #smashManagedUr{background:#112b45;color:#ecf6ff;border-color:#58738d;}
+body[data-sky-theme] .smash-shell:has(#smashGacha) :is(.smash-managed-panel,.smash-managed-editor) :is(details,summary,label,h3){background:transparent;color:#f0f7ff;border-color:#5f7890;}
+body[data-sky-theme] .smash-shell:has(#smashGacha) :is(#smashAdmin,.smash-managed-panel) .smash-note{color:#c7d9ea;}
+body[data-sky-theme] .smash-shell:has(#smashGacha) :is(#smashAdmin,.smash-managed-panel,#smashGacha) :is(select,input:not([type=checkbox]),textarea){background:#f1f7fc;color:#122b43;border-color:#8da9c0;color-scheme:light;}
+body[data-sky-theme] .smash-shell:has(#smashGacha) :is(#smashAdmin,.smash-managed-panel,#smashGacha) select option{background:#f1f7fc;color:#122b43;}
+body[data-sky-theme] .smash-shell:has(#smashGacha) :is(#smashAdmin,.smash-managed-panel,#smashGacha) :is(select,input,textarea):disabled{background:#d0dce8;color:#4c6277;opacity:1;}
+body[data-sky-theme] .smash-shell:has(#smashGacha) :is(.smash-managed-panel,.smash-managed-editor) .smash-admin-toolbar{display:flex;justify-content:flex-end;align-items:center;gap:5px;margin:4px 0;}
+body[data-sky-theme] .smash-shell:has(#smashGacha) :is(.smash-managed-panel,.smash-managed-editor) .smash-admin-toolbar button{width:auto;margin:0;white-space:nowrap;}
+/* Fixed-size cells, independent of the viewport. 48px touch target, 42px art;
+   no enormous full-width image even on a tablet. */
+body[data-sky-theme] .smash-shell:has(#smashGacha) .smash-sample-gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(48px,1fr));gap:5px;max-height:220px;overflow-y:auto;padding:4px 2px;align-items:start;margin:6px 0;scrollbar-gutter:stable;}
+body[data-sky-theme] .smash-shell:has(#smashGacha) button.smash-sample-choice{display:grid;place-items:center;gap:2px;margin:0;padding:3px;min-width:0;min-height:48px;height:auto;width:100%;border:1px solid #7898b5;background:#244664;color:#f4f8ff;border-radius:7px;}
+body[data-sky-theme] .smash-shell:has(#smashGacha) button.smash-sample-choice img{display:block;width:42px;height:42px;max-width:100%;aspect-ratio:1;object-fit:cover;border-radius:4px;}
+body[data-sky-theme] .smash-shell:has(#smashGacha) button.smash-sample-choice span{font-size:10px;line-height:1;}
+body[data-sky-theme] .smash-shell:has(#smashGacha) button.smash-sample-choice[aria-pressed=true]{outline:2px solid #ffe4a0;outline-offset:-1px;background:#ffe1a0;color:#30210b;}
+body[data-sky-theme] .smash-shell:has(#smashGacha) button.smash-sample-choice:disabled{opacity:.55;}
+/* Premium card face, matching the rarity palette of the real reveal. */
+body[data-sky-theme] .smash-shell:has(#smashGacha) .smash-profile-preview{--preview-glow:#e5effb;--preview-edge:#a9bbd1;--preview-deep:#22364e;--preview-accent:#e3f3ff;position:relative;isolation:isolate;overflow:hidden;display:flex;flex-direction:column;align-items:center;justify-content:space-between;gap:7px;box-sizing:border-box;width:min(100%,212px);max-width:212px;min-height:252px;margin:6px auto 12px;padding:13px 11px 11px;border:2px solid var(--preview-edge);border-radius:14px;background:radial-gradient(ellipse at 50% 32%,var(--preview-deep),#0a1323 85%);color:#f7fbff;box-shadow:0 5px 14px #0007,0 0 14px color-mix(in srgb,var(--preview-edge) 37%,transparent),inset 0 0 0 4px #ffffff14;text-align:center;}
+body[data-sky-theme] .smash-shell:has(#smashGacha) .smash-profile-preview.R{--preview-glow:#9bd5ff;--preview-edge:#4297ff;--preview-deep:#0b3d73;--preview-accent:#c6e5ff;}
+body[data-sky-theme] .smash-shell:has(#smashGacha) .smash-profile-preview.SR{--preview-glow:#ffc1b7;--preview-edge:#f15050;--preview-deep:#6b2232;--preview-accent:#ffd5cc;}
+body[data-sky-theme] .smash-shell:has(#smashGacha) .smash-profile-preview.UR{--preview-glow:#fff3ae;--preview-edge:#ffca52;--preview-deep:#60420f;--preview-accent:#ffecb8;}
+body[data-sky-theme] .smash-shell:has(#smashGacha) .smash-profile-preview.LR{--preview-glow:#fdf4ff;--preview-edge:#e9a8ff;--preview-deep:#472065;--preview-accent:#e4c8ff;border-color:transparent;background:radial-gradient(ellipse at 50% 32%,#49306c,#0a1323 85%) padding-box,linear-gradient(135deg,#ff7c8d,#ffde76,#62e4c3,#76b8ff,#e9a8ff) border-box;}
+body[data-sky-theme] .smash-shell:has(#smashGacha) .smash-profile-preview::before{content:'ZENRYOKU SMASH';font-size:9px;font-weight:900;letter-spacing:.18em;color:var(--preview-accent);}
+body[data-sky-theme] .smash-shell:has(#smashGacha) .smash-profile-preview::after{content:'';position:absolute;inset:5px;border:1px solid #ffffff26;border-radius:9px;background:linear-gradient(125deg,transparent 22%,#ffffff13 38%,transparent 49%,#ffffff0d 63%,transparent 75%);z-index:-1;pointer-events:none;}
+body[data-sky-theme] .smash-shell:has(#smashGacha) .smash-profile-preview>strong{font-size:24px;line-height:1;letter-spacing:.15em;font-weight:900;color:var(--preview-glow);text-shadow:0 0 11px var(--preview-edge);}
+body[data-sky-theme] .smash-shell:has(#smashGacha) .smash-profile-preview .smash-image-preview{position:relative;display:grid;place-items:center;width:100%;min-height:132px;height:132px;margin:0;border:1px solid var(--preview-edge);border-radius:9px;background:radial-gradient(circle at center,#ffffff20,#0003);overflow:hidden;box-shadow:inset 0 0 12px #0005;}
+body[data-sky-theme] .smash-shell:has(#smashGacha) .smash-profile-preview .smash-image-preview img{display:block;width:100%;height:100%;max-width:100%;max-height:132px;object-fit:contain;background:transparent;border-radius:6px;}
+body[data-sky-theme] .smash-shell:has(#smashGacha) .smash-profile-preview>span{display:block;width:100%;font-size:14px;line-height:1.35;font-weight:800;overflow-wrap:anywhere;color:#fff;text-shadow:0 1px 2px #000;}
+body[data-sky-theme] .smash-shell:has(#smashGacha) .smash-profile-preview .smash-creator{color:var(--preview-accent);margin:0;}
+body[data-sky-theme] .smash-shell:has(#smashGacha) .smash-preview-title{text-align:center;font-size:13px;margin:10px 0 3px;color:#e7f2fc;}
+
+/* The unified editor is a direct sibling of the other developer details,
+   without an inset card or different summary typography. */
+body[data-sky-theme] #smashAdmin #smashManagedFixedDetails{background:transparent;border-inline:0;border-bottom:0;border-radius:0;margin:0;padding:7px 0;}
+body[data-sky-theme] #smashAdmin #smashManagedFixedDetails>summary{font-size:inherit;font-weight:600;padding:5px 0;color:inherit;}
+body[data-sky-theme] #smashManagedUr details{background:transparent;border-color:#55738e;color:#ecf6ff;}
