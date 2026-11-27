@@ -9,7 +9,7 @@ const sw=(key,label,version)=>({type:'richmenuswitch',label,richMenuAliasId:tabA
 const labels={member:'メンバー',manager:'当番担当',admin:'管理者'};
 function tile(x,y,width,height,label,action,tab=false,selected=false){return {bounds:{x,y,width,height},label,action,tab,selected};}
 export function tabbedTiles(full,tall,version=7){
- if(![7,8].includes(version))throw Error('RICH_MENU_NO_GO');
+ if(![7,8,9].includes(version))throw Error('RICH_MENU_NO_GO');
  const idle={type:'postback',label:'メンバー',data:'zs-v'+version+':idle'};
  if(!/^\d{5,20}-[A-Za-z0-9]{6,40}$/.test(full)||!(/^\d{5,20}-[A-Za-z0-9]{6,40}$/.test(tall))||full===tall||full.split('-')[0]!==tall.split('-')[0])throw Error('RICH_MENU_NO_GO');
  const out={};
@@ -26,7 +26,7 @@ export function tabbedTiles(full,tall,version=7){
   if(tab==='member')body=[u(0,150,800,330,'参加連絡・予定修正','attendance'),u(800,150,400,330,'ビジター申請','visitor'),tile(0,480,800,330,'参加者一覧',{type:'uri',uri:'https://liff.line.me/'+tall}),u(800,480,400,330,'対戦表閲覧','match')];
   else if(tab==='manager')body=[u(0,150,400,330,'集金管理','management'),u(400,150,400,330,'現金確認','cash'),u(800,150,400,330,'参加者管理','participantManage'),u(0,480,400,330,'立替精算','reimbursement'),u(400,480,400,330,'全体収支管理表','ledger'),u(800,480,400,330,'対戦表操作','matchManage')];
   else body=[u(0,150,400,330,'練習日程マスタ','scheduleMaster'),u(400,150,400,330,'ビジター管理','visitorAdmin'),u(800,150,400,330,'権限・通知設定','access'),u(0,480,600,330,'大会当番実績','tournament'),u(600,480,600,330,'その他管理機能','adminManagement')];
-  if(version===8){
+  if(version>=8){ // V9 is the V8 interaction contract with a new image catalog.
    if(tab==='member')body[2]=u(0,480,800,330,'参加者一覧','participants');
    else if(tab==='manager')body=[u(0,150,600,330,'集金管理','management'),u(600,150,600,330,'全体収支管理表','ledger'),u(0,480,400,330,'参加者管理','participantManage'),u(400,480,400,330,'対戦表操作','matchManage'),u(800,480,400,330,'その他管理機能','dutyManagement')];
    else body=[u(0,150,600,330,'練習日程マスタ','scheduleMaster'),u(600,150,600,330,'ビジター管理','visitorAdmin'),u(0,480,600,330,'権限・通知設定','access'),u(600,480,600,330,'その他管理機能','adminManagement')];

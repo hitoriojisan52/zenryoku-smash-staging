@@ -20,3 +20,7 @@
 ## 生成専用画像
 - ChatGPT ImageGen 17710911-9f5f-4da2-a08e-f4264866bec1 の4×3素材、768×576 WebP、46,808 bytes、SHA256 b66d3d78dfbef32c29c82c08536275263abedc77a0730fd6eaafa0e9c2d762f2。13画面の主見出しと管理メニューで再利用。旧ラベル/記号のtextContent、hidden/disabled、ID、CSP、業務操作は維持。
 - 既存V8定義は変更せず、skyMenuHtml/renderSkyで6画像を合成する候補。実LINE配備は別途安全な新画像/alias方式で対応（旧画像や既存aliasを破壊しない）。本PRの既存配備rendererは変更しない。ガチャA v18不変。
+
+## Sky画像版リッチメニュー（内部V9）
+- V8の24定義と6画像の構成、タップ領域・文言・役割別タブ・5回隠し起動をそのまま維持。内部識別子だけV9に変更し、旧画像・aliasを上書き/削除しない。
+- 専用検証環境の既存1名のみ。旧63定義/48alias、全V8画像の保持、6枚PNG生成、24枚分の画像読戻しSHA、72alias確認、最新役割再確認後に個別割当。完全な新alias集合がない場合はV8を選択。default/bulk/本番/通知/会計/ガチャの変更なし。初回main pushのみ、部分失敗は無条件再送禁止。
