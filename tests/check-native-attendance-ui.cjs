@@ -77,7 +77,7 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),path=require('n
  for(const name of ['live.html','registration.html','attendance.html','visitor.html','visitor-admin.html','schedule-master.html','participants.html','participants-tall.html','match.html','match-view.html','guest.html','my-smash.html','my-smash-gacha.html']){
   skyAssert.match(skyAssets[name],/<body data-sky-theme="premium-sport"/);
   skyAssert.match(skyAssets[name],/<style id="d1-sky-premium">/);
-  skyAssert.match(skyAssets[name],/\.match-round\{display:grid;grid-template-columns:repeat\(auto-fit,minmax\(210px,1fr\)\)/);
+  skyAssert.match(skyAssets[name],/\.match-round\{display:grid;grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
  }
  skyAssert.match(skyAssets['my-smash-gacha.html'],/id="smashReveal"/);
  skyAssert.match(skyAssets['attendance.html'],/id="attendanceEditor"/);

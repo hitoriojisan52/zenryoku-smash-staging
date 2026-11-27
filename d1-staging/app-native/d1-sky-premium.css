@@ -36,16 +36,16 @@ body[data-sky-theme] button:not(:disabled):not([aria-disabled=true]):not(#smashR
  border-radius:9px;
 }
 body[data-sky-theme] button:is(.btn-blue,.registration-primary):not(:disabled):not([aria-disabled=true]):not(#smashReveal button) {
- background:var(--sky-action);color:#fff;box-shadow:var(--sky-shadow);
+ background-image:var(--sky-action);color:#fff;box-shadow:var(--sky-shadow);
 }
 body[data-sky-theme] button:is(.btn-green,.attendance-submit):not(:disabled):not([aria-disabled=true]):not(#smashReveal button) {
- background:var(--sky-positive);color:#fff;box-shadow:var(--sky-shadow);
+ background-image:var(--sky-positive);color:#fff;box-shadow:var(--sky-shadow);
 }
 body[data-sky-theme] button:is(.btn-danger,.btn-finish,.access-danger-v2,.participant-btn-delete):not(:disabled):not([aria-disabled=true]):not(#smashReveal button) {
- background:var(--sky-danger);color:#fff;box-shadow:var(--sky-shadow);
+ background-image:var(--sky-danger);color:#fff;box-shadow:var(--sky-shadow);
 }
 body[data-sky-theme] button.btn-outline:not(:disabled):not([aria-disabled=true]):not(#smashReveal button) {
- background:var(--sky-neutral);color:#173452;border-color:#aac8dc;box-shadow:var(--sky-shadow);
+ background-image:var(--sky-neutral);color:#173452;border-color:#aac8dc;box-shadow:var(--sky-shadow);
 }
 body[data-sky-theme] button:is(:disabled,[aria-disabled=true]):not(#smashReveal button) {box-shadow:none;}
 body[data-sky-theme] button:is(.btn-blue,.btn-green,.btn-danger,.btn-outline,.btn-finish):active:not(:disabled):not([aria-disabled=true]):not(#smashReveal button) {
@@ -71,14 +71,16 @@ body[data-sky-theme] .smash-menu-link:visited {color:#523600;}
  body[data-sky-theme] .visitor-shell{max-width:1000px;}
  body[data-sky-theme] .attendance-cards{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;}
  body[data-sky-theme] .attendance-card.is-open{grid-column:1/-1;}
- body[data-sky-theme] .match-round{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:8px;align-items:start;}
+ body[data-sky-theme] .match-round{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;align-items:start;}
  body[data-sky-theme] .match-round > :not(.match-court){grid-column:1/-1;}
  body[data-sky-theme] .match-round .match-court{min-width:0;margin-bottom:0;}
+ body[data-sky-theme] .match-round:not(:has(>.match-court+.match-court))>.match-court{grid-column:1/-1;}
  body[data-sky-theme] dialog#manageDialog{max-width:720px;}
  body[data-sky-theme] #manageDialog .manage-grid{grid-template-columns:repeat(3,minmax(0,1fr));}
  body[data-sky-theme] .smash-card-grid{grid-template-columns:repeat(4,minmax(0,1fr));}
 }
 @media(min-width:960px){
+ body[data-sky-theme] .match-round:has(>.match-court+.match-court+.match-court):not(:has(>.match-court+.match-court+.match-court+.match-court)){grid-template-columns:repeat(3,minmax(0,1fr));}
  body[data-sky-theme] .attendance-cards{grid-template-columns:repeat(3,minmax(0,1fr));}
  body[data-sky-theme] .smash-card-grid{grid-template-columns:repeat(6,minmax(0,1fr));}
  body[data-sky-theme] dialog#ledgerDialog{max-width:1160px;}
