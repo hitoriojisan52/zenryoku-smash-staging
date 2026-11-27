@@ -8,7 +8,7 @@
  const $=id=>document.getElementById(id),section=$('smashAdmin'),status=(k,m)=>{const e=$('smashAdminStatus');e.className='stage-system-message stage-system-message--'+k;e.textContent=m;e.hidden=!m;};
  const call=(p,b)=>window.SMD1Transport.call('/api/my-smash/admin/'+p,b),el=(tag,s)=>{const e=document.createElement(tag);if(s!==undefined)e.textContent=String(s);return e;};
  const uuid=x=>typeof x==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(x);
- const actions=['publication','start','retire','pause','resume','grant','formal','stop','editProfile','lr'];
+ const actions=['publication','start','retire','pause','resume','grant','formal','stop','editProfile','lr','editCard'];
  let viewer=null,state=null,pending=null,storageOK=false,busy=false,serial=0,choices=[],confirmAction=null,editGen=0,editPicture=null,editMode='keep',editBusy=false;
  const key=()=>viewer&&'zs-smash-admin-v1:'+viewer;
  function journal(){if(!key())throw Error();const raw=localStorage.getItem(key());if(raw===null)return null;const p=JSON.parse(raw);if(!p||Object.keys(p).length!==2||!uuid(p.operationId)||!actions.includes(p.action))throw Error();return p;}
@@ -18,6 +18,9 @@
  for(let i=1;i<=24;i++){const o=el('option','サンプル '+i);o.value='S'+String(i).padStart(2,'0');$('smashAdminEditSample').append(o);}
  function editPreview(){const box=$('smashAdminEditPreview');box.replaceChildren();if(editMode==='upload'&&editPicture){const img=el('img');img.alt='新しいカード画像';img.src='data:image/jpeg;base64,'+editPicture.base64;box.append(img);}else if(editMode==='keep'&&member()?.hasImage){box.append(el('span','現在の登録画像を保持します。'));}else{const img=window.SMD1MySmashArt?.image?.($('smashAdminEditSample').value);if(img)box.append(img);}}
  function resetEdit(){editGen++;editPicture=null;editMode='keep';editBusy=false;$('smashAdminEditFile').value='';const m=member(),ok=editAllowed(m);$('smashAdminEditName').value=ok?m.cardName:'';$('smashAdminEditSample').value=ok?m.sampleId:'S01';$('smashAdminEditImagePanel').hidden=!imageEnabled;$('smashAdminEditStatus').textContent=ok?'':'掲載了承済みのカードがありません。';$('smashAdminEditPreview').replaceChildren();if(ok)editPreview();}
+ const selectedCard=()=>state?.cards?.find(c=>c.cardId===$('smashAdminCardSelect').value);
+ function cardPreview(){const box=$('smashAdminCardArtPreview');box.replaceChildren();const img=window.SMD1MySmashArt?.image?.($('smashAdminCardArt').value);if(img)box.append(img);}
+ function resetCard(){const c=selectedCard(),art=$('smashAdminCardArt');art.replaceChildren();$('smashAdminCardName').value=c?.name||'';if(c){const keys=c.rarity==='LR'?['LR-ART-INITIAL']:Array.from({length:c.rarity==='N'?24:12},(_,i)=>c.rarity+'-'+String(i+1).padStart(2,'0'));for(const k of keys){const o=el('option',k);o.value=k;art.append(o);}art.value=c.artKey;}cardPreview();}
  function controls(){
   const m=member(),s=state?.state,disabled=!writes||busy||!state||!storageOK||!!pending||!viewer;
   $('smashAdminStart').disabled=disabled||s?.program!=='inactive';$('smashAdminRetire').disabled=validationOnly||disabled||s?.program!=='active';
@@ -29,6 +32,13 @@
   const n=Number($('smashAdminAmount').value);
   $('smashAdminGrant').disabled=disabled||s?.program!=='active'||!m||m.consent!=='accepted'||!m.ownerEnabled||m.developerStopped||!Number.isSafeInteger(n)||n<1||n>1000||!$('smashAdminReason').value.trim();
   $('smashAdminLRSave').disabled=disabled||!$('smashAdminLRName').value.trim();
+  const card=selectedCard(),name=$('smashAdminCardName').value.trim(),art=$('smashAdminCardArt').value;
+  $('smashAdminCardSelect').disabled=disabled||!state?.cards?.length;
+  for(const id of ['smashAdminCardName','smashAdminCardArt'])$(id).disabled=disabled||!card;
+  $('smashAdminCardSave').disabled=disabled||!card||!name||!art||name===card.name&&art===card.artKey;
+  $('smashAdminStart').hidden=!!s&&s.program!=='inactive';
+  $('smashAdminPause').hidden=!!s&&s.drawState!=='running';$('smashAdminResume').hidden=!!s&&s.drawState!=='paused';
+  $('smashAdminRetire').hidden=validationOnly;
   $('smashAdminResolve').hidden=!pending;$('smashAdminResolve').disabled=busy||!storageOK;$('smashAdminRefresh').disabled=busy||!viewer;
   for(const id of ['smashAdminScope','smashAdminMember','smashAdminAmount','smashAdminReason','smashAdminLRName','smashAdminLRArt'])$(id).disabled=disabled;
   if(validationOnly)$('smashAdminScope').disabled=true;
@@ -38,13 +48,14 @@
  function dismiss(){confirmAction=null;if($('smashAdminConfirm').open)$('smashAdminConfirm').close();}
  function confirm(message,f){if(busy||!viewer||confirmAction)return;$('smashAdminConfirmText').textContent=message;confirmAction=f;$('smashAdminConfirm').showModal();}
  $('smashAdminCancel').addEventListener('click',dismiss);$('smashAdminConfirm').addEventListener('cancel',()=>{confirmAction=null;});$('smashAdminOk').addEventListener('click',()=>{const f=confirmAction;dismiss();if(f)return f();});
- function clean(){window.SMD1MySmashAudit?.close();state=null;resetEdit();pending=null;storageOK=false;choices=[];for(const id of ['smashAdminMember','smashAdminAllowlist','smashAdminCardPreview'])$(id).replaceChildren();for(const id of ['smashAdminState','smashAdminPools','smashAdminMemberInfo','smashAdminLR'])$(id).textContent='';for(const id of ['smashAdminAmount','smashAdminReason','smashAdminLRName'])$(id).value='';}
+ function clean(){window.SMD1MySmashAudit?.close();state=null;resetEdit();pending=null;storageOK=false;choices=[];for(const id of ['smashAdminMember','smashAdminAllowlist','smashAdminCardPreview','smashAdminCardSelect','smashAdminCardArt','smashAdminCardArtPreview'])$(id).replaceChildren();for(const id of ['smashAdminState','smashAdminPools','smashAdminMemberInfo','smashAdminLR'])$(id).textContent='';for(const id of ['smashAdminAmount','smashAdminReason','smashAdminLRName','smashAdminCardName'])$(id).value='';}
  function close(){serial++;viewer=null;dismiss();clean();section.hidden=true;busy=false;controls();}
  function render(v){
   if(!v?.state||!Number.isSafeInteger(v.state.version)||!['developer','limited','all'].includes(v.state.scope)||!['active','inactive','retired'].includes(v.state.program)||!['running','paused'].includes(v.state.drawState)||!Array.isArray(v.members)||v.members.some(x=>typeof x.memberId!=='string'||typeof x.name!=='string'||!Number.isSafeInteger(x.balance))||!v.pools)throw Error();
   const prev=$('smashAdminMember').value;state=v;window.SMD1MySmashAudit?.setup(viewer);section.hidden=false;try{pending=journal();storageOK=true;}catch{storageOK=false;pending=null;}
   $('smashPreviewNote').hidden=writes;
   const cards=$('smashAdminCardPreview');cards.replaceChildren();for(const c of v.cards||[]){const e=el('div');e.className='smash-collectible '+c.rarity;const pic=window.SMD1MySmashArt?.image?.(c.artKey)||el('span','🏸');pic.className='smash-card-art';e.append(el('strong',c.rarity),pic,el('span',c.name));cards.append(e);}
+  const selector=$('smashAdminCardSelect'),oldCard=selector.value;selector.replaceChildren();for(const c of v.cards||[]){const o=el('option',c.rarity+' '+c.name);o.value=c.cardId;selector.append(o);}selector.value=(v.cards||[]).some(c=>c.cardId===oldCard)?oldCard:v.cards?.[0]?.cardId||'';resetCard();
   const s=v.state,program={inactive:'未開始',active:'稼働中',retired:'完全廃止'};
   $('smashAdminState').textContent='プログラム：'+program[s.program]+' ／ ガチャ：'+(s.drawState==='running'?'稼働中':'停止中')+' ／ '+(s.poolReady===1?'抽選条件成立':'抽選条件未成立');
   $('smashAdminPools').textContent=['N','R','SR','UR','LR'].map(r=>r+' '+(v.pools[r]||0)+'種').join(' / ')+' ／ 正式管理者 '+s.formalAdmins+'人';
@@ -70,6 +81,9 @@
  bind('smashAdminStop','stop',()=>member().name+'の個別停止設定を変更しますか？ 本人の了承や排出ON設定は変更しません。',()=>({memberId:member().memberId,enabled:!member().developerStopped,profileVersion:member().profileVersion}));
  bind('smashAdminGrant','grant',b=>member().name+'へ '+b.amount+'枚を付与しますか？ 理由：'+b.reason,()=>({memberId:member().memberId,amount:Number($('smashAdminAmount').value),reason:$('smashAdminReason').value.trim()}));
  bind('smashAdminEditSave','editProfile',b=>member().name+'の本人カード「'+b.name+'」を修正しますか？ 掲載了承・排出設定・チケットは変更しません。',()=>({memberId:member().memberId,profileVersion:member().profileVersion,name:$('smashAdminEditName').value.trim(),sampleId:$('smashAdminEditSample').value,imageAction:editMode,...(editMode==='upload'&&editPicture?{jpegBase64:editPicture.base64}:{})}));
+ bind('smashAdminCardSave','editCard',b=>'カード「'+selectedCard().name+'」を「'+b.name+'」に変更しますか？ 所持枚数・レア度は変わりません。',()=>({cardId:selectedCard().cardId,name:$('smashAdminCardName').value.trim(),artKey:$('smashAdminCardArt').value}));
+ $('smashAdminCardSelect').addEventListener('change',()=>{resetCard();controls();});
+ $('smashAdminCardName').addEventListener('input',controls);$('smashAdminCardArt').addEventListener('change',()=>{cardPreview();controls();});
  bind('smashAdminLRSave','lr',b=>'LR新版「'+b.name+'」を登録しますか？ 旧LRの排出を停止し、既存所持品は保持します。',()=>({name:$('smashAdminLRName').value.trim(),artKey:$('smashAdminLRArt').value}));
  $('smashAdminMember').addEventListener('change',()=>{resetEdit();controls();});
  $('smashAdminEditName').addEventListener('input',controls);

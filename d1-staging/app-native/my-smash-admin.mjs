@@ -60,7 +60,7 @@ export async function lookupMySmashAdmin({db,session:s,body:b,auditHmacKey,now=n
  const result=project(rows,s.memberBinding);if(cancel&&!result)fail('result_unknown');return result?{found:true,result}:{found:false};
 }
 export async function changeMySmashAdmin({db,session:s,body:b,auditHmacKey,now=new Date(),mySmashImageEnabled=false,mySmashValidationOnly=false}){
- const extra={publication:['scope','memberIds'],start:[],retire:['confirm'],pause:[],resume:[],grant:['memberId','amount','reason'],formal:['memberId','enabled'],stop:['memberId','enabled','profileVersion'],editProfile:['memberId','profileVersion','name','sampleId','imageAction',...(b?.imageAction==='upload'?['jpegBase64']:[])],lr:['name','artKey']};
+ const extra={publication:['scope','memberIds'],start:[],retire:['confirm'],pause:[],resume:[],grant:['memberId','amount','reason'],formal:['memberId','enabled'],stop:['memberId','enabled','profileVersion'],editProfile:['memberId','profileVersion','name','sampleId','imageAction',...(b?.imageAction==='upload'?['jpegBase64']:[])],lr:['name','artKey'],editCard:['cardId','name','artKey']};
  if(!b||!Object.hasOwn(extra,b.action))fail('invalid_input');
  exact(b,['operationId','expectedVersion','action',...extra[b.action]]);
  if(!uuid(b.operationId)||!Number.isSafeInteger(b.expectedVersion)||b.expectedVersion<1||b.expectedVersion>=Number.MAX_SAFE_INTEGER)fail('invalid_input');
@@ -73,7 +73,8 @@ export async function changeMySmashAdmin({db,session:s,body:b,auditHmacKey,now=n
  else if(action==='grant'){if(!idOk(b.memberId)||!Number.isSafeInteger(b.amount)||b.amount<1||b.amount>1000||typeof b.reason!=='string'||!b.reason.trim()||b.reason.trim().length>200)fail('invalid_input');canonical.reason=b.reason.trim();}
  else if(action==='formal'||action==='stop'){if(!idOk(b.memberId)||typeof b.enabled!=='boolean'||action==='stop'&&(!Number.isSafeInteger(b.profileVersion)||b.profileVersion<1))fail('invalid_input');}
  else if(action==='editProfile'){if(!idOk(b.memberId)||!Number.isSafeInteger(b.profileVersion)||b.profileVersion<1||b.profileVersion>=Number.MAX_SAFE_INTEGER||typeof b.name!=='string'||!b.name.trim()||b.name.trim().length>40||/[\u0000-\u001f\u007f]/.test(b.name)||!/^S(?:0[1-9]|1[0-9]|2[0-4])$/.test(b.sampleId)||!['keep','sample','upload'].includes(b.imageAction)||b.imageAction!=='keep'&&!mySmashImageEnabled)fail('invalid_input');canonical.name=b.name.trim();}
- else if(action==='lr'){if(typeof b.name!=='string'||!b.name.trim()||b.name.trim().length>40||typeof b.artKey!=='string'||!/^LR-ART-[A-Z0-9_-]{1,40}$/.test(b.artKey))fail('invalid_input');canonical.name=b.name.trim();}
+ else if(action==='lr'){if(typeof b.name!=='string'||!b.name.trim()||b.name.trim().length>40||typeof b.artKey!=='string'||b.artKey!=='LR-ART-INITIAL')fail('invalid_input');canonical.name=b.name.trim();}
+ else if(action==='editCard'){if(!idOk(b.cardId)||typeof b.name!=='string'||!b.name.trim()||b.name.trim().length>40||/[\u0000-\u001f\u007f]/.test(b.name)||typeof b.artKey!=='string')fail('invalid_input');canonical.name=b.name.trim();}
  await assertAuth(db,s);
  if(action==='editProfile'&&b.imageAction==='upload'){picture=sanitizeCardJpeg(b.jpegBase64);imageHash=await cardImageHash(picture.base64);delete canonical.jpegBase64;canonical.imageHash=imageHash;}
  const hash=await appNativeHashRequest(auditHmacKey,['my-smash-admin.v1',actor,canonical.action,canonical.expectedVersion,...extra[action].map(k=>k==='jpegBase64'?canonical.imageHash:canonical[k])]);
@@ -114,6 +115,13 @@ export async function changeMySmashAdmin({db,session:s,body:b,auditHmacKey,now=n
   if(b.imageAction==='sample')ss.push(q(db,'DELETE FROM app_smash_profile_images WHERE member_id=?',b.memberId));
   // Name/image only; never touch consent, owner_enabled, eligibility or tickets.
   detail={memberId:b.memberId,profileVersion:b.profileVersion+1,previousName:prior.display_name,previousSampleId:prior.sample_id,name:canonical.name,sampleId:b.sampleId,imageAction:b.imageAction,imageHash};
+ }else if(action==='editCard'){
+  const [,rows]=await batch(db,[auth(db,s,true),q(db,"SELECT c.rarity,f.display_name,f.art_key FROM app_smash_cards c JOIN app_smash_card_content f USING(card_id) WHERE c.card_id=? AND c.enabled=1 AND c.rarity IN ('N','R','LR')",b.cardId)]);
+  const prior=rows[0];if(!prior)fail('invalid_input');
+  const allowed=prior.rarity==='N'?/^N-(?:0[1-9]|1[0-9]|2[0-4])$/.test(b.artKey):prior.rarity==='R'?/^R-(?:0[1-9]|1[0-2])$/.test(b.artKey):b.artKey==='LR-ART-INITIAL';
+  if(!allowed)fail('invalid_input');if(prior.display_name===canonical.name&&prior.art_key===b.artKey)fail('invalid_input');
+  ss.push(q(db,"UPDATE app_smash_card_content SET display_name=?,art_key=? WHERE card_id=? AND display_name=? AND art_key=? AND EXISTS(SELECT 1 FROM app_smash_cards c WHERE c.card_id=? AND c.enabled=1 AND c.rarity=?)",canonical.name,b.artKey,b.cardId,prior.display_name,prior.art_key,b.cardId,prior.rarity),changed(db));
+  detail={cardId:b.cardId,rarity:prior.rarity,previousName:prior.display_name,previousArtKey:prior.art_key,name:canonical.name,artKey:b.artKey};
  }else if(action==='lr'){
   const cardId='LR-'+op;
   ss.push(q(db,"UPDATE app_smash_cards SET enabled=0 WHERE rarity='LR' AND enabled=1"),q(db,"INSERT INTO app_smash_cards VALUES(?,'LR',NULL,1)",cardId),changed(db),q(db,"INSERT INTO app_smash_card_content VALUES(?,?,?)",cardId,canonical.name,b.artKey),changed(db));detail={cardId,name:canonical.name,artKey:b.artKey};

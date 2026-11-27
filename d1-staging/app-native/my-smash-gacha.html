@@ -56,7 +56,7 @@
   <details id="smashOwnedDetails"><summary>獲得したメンバーカード等</summary><div id="smashOwned" class="smash-card-grid"></div></details>
   <details><summary>重複交換（5枚 → チケット1枚）</summary><div id="smashExchangeCards"></div><button id="smashExchange" class="btn-blue" type="button" disabled>交換</button></details>
 
-  <details><summary>演出素材クレジット</summary><small>Mannequiny — GDQuest, Luciano Munoz and contributors（<a href="https://github.com/gdquest-demos/godot-3d-mannequin" target="_blank" rel="noopener noreferrer">原作品</a>、<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>）。モデルを量子化・再リグし、独自のモーションとユニフォームを適用。</small></details>
+  <details><summary>素材クレジット</summary><small>Mannequiny — GDQuest, Luciano Munoz and contributors（<a href="https://github.com/gdquest-demos/godot-3d-mannequin" target="_blank" rel="noopener noreferrer">原作品</a>、<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>）。モデルを量子化・再リグし、独自のモーションとユニフォームを適用。</small></details>
  </section>
  <section id="smashAdmin" class="smash-card" hidden>
   <details><summary>🔧 マイ☆スマッシュ管理（開発者専用）</summary>
@@ -71,8 +71,8 @@
     <label for="smashAuditTarget">絞り込み</label><select id="smashAuditTarget" class="dialog-select"><option value="">すべて</option></select><button id="smashAuditRefresh" type="button" class="btn-outline">🔄 更新</button>
     <p id="smashAuditStatus" role="status" aria-live="polite" class="stage-system-message stage-system-message--neutral" hidden></p><div id="smashAuditRows"></div><button id="smashAuditMore" type="button" class="btn-outline" hidden>さらに読み込む</button>
    </details>
-   <details><summary>初期カード候補（N/R・LR）</summary><p class="smash-note">N/R名称・イラストは初期候補です。</p><div id="smashAdminCardPreview" class="smash-card-grid"></div></details>
-   <details><summary>LRカード設定</summary><p id="smashAdminLR"></p><label for="smashAdminLRName">新版の名前</label><input id="smashAdminLRName" type="text" maxlength="40" class="dialog-input"><label for="smashAdminLRArt">イラスト識別子</label><select id="smashAdminLRArt" class="dialog-select"><option value="LR-ART-INITIAL">部長カード・初期イラスト</option></select><button id="smashAdminLRSave" type="button" class="btn-blue">LR新版を登録</button></details>
+   <details><summary>排出カード管理（N/R）・現行LR編集</summary><p class="smash-note">名称・既存イラストを変更すると所持済みカードにも反映されます。カードID・レア度・確率・枚数は変わりません。</p><label for="smashAdminCardSelect">編集するカード</label><select id="smashAdminCardSelect" class="dialog-select" disabled></select><label for="smashAdminCardName">カード名称</label><input id="smashAdminCardName" type="text" maxlength="40" class="dialog-input" disabled><label for="smashAdminCardArt">イラスト</label><select id="smashAdminCardArt" class="dialog-select" disabled></select><div id="smashAdminCardArtPreview" class="smash-image-preview"></div><button id="smashAdminCardSave" type="button" class="btn-blue" disabled>変更を保存</button><div id="smashAdminCardPreview" class="smash-card-grid"></div></details>
+   <details><summary>LR新版登録（部長交代など）</summary><p id="smashAdminLR"></p><label for="smashAdminLRName">新版の名前</label><input id="smashAdminLRName" type="text" maxlength="40" class="dialog-input"><label for="smashAdminLRArt">イラスト識別子</label><select id="smashAdminLRArt" class="dialog-select"><option value="LR-ART-INITIAL">部長カード・初期イラスト</option></select><button id="smashAdminLRSave" type="button" class="btn-blue">LR新版を登録</button></details>
   </details>
  </section>
  <dialog id="smashAdminConfirm" data-popup-kind="confirm" aria-labelledby="smashAdminConfirmTitle"><h2 id="smashAdminConfirmTitle">管理操作の確認</h2><p id="smashAdminConfirmText"></p><div class="modal-actions"><button id="smashAdminCancel" type="button" class="btn-outline">キャンセル</button><button id="smashAdminOk" type="button" class="btn-blue">実行する</button></div></dialog>

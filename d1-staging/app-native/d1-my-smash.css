@@ -156,3 +156,15 @@ body[data-sky-theme] #smashGacha .smash-ticket-heading h2{margin:0;}
 body[data-sky-theme] #smashGacha .smash-ticket-heading button{width:auto;margin:0;}
 body[data-sky-theme] #smashGacha #smashBonus{margin:4px 0 9px;}
 body.stage-ui[data-sky-theme] .smash-shell #smashContent:not([hidden]):has(#smashTotals){grid-template-columns:minmax(0,1fr);}
+
+body[data-sky-theme] .smash-shell:has(#smashGacha){background:linear-gradient(160deg,#0b1b30,#173b5d 55%,#0b1b30);color:#ecf6ff;}
+body[data-sky-theme] .smash-shell:has(#smashGacha) .attendance-header h1{color:#f4e2af;font-weight:900;letter-spacing:.05em;font-style:italic;}
+body[data-sky-theme] .smash-shell:has(#smashGacha) #smashGacha{background:#112b45;border-color:#58738d;color:#ecf6ff;}
+body[data-sky-theme] #smashGacha .smash-ticket-panel{background:linear-gradient(140deg,#1d3d5b,#112b45);border-color:#55738e;}
+body[data-sky-theme] #smashGacha #smashBalance{color:#ffe1a0;font-size:clamp(26px,6vw,34px);}
+body[data-sky-theme] #smashGacha>details{border-color:#55738e;padding:10px 5px;}
+body[data-sky-theme] #smashGacha>details summary{color:#e8f3ff;}
+body[data-sky-theme] #smashGacha .smash-note{color:#bfd1e2;}
+body[data-sky-theme] #smashGacha .smash-collectible{background:#f6fbff;color:#173452;}
+body[data-sky-theme] #smashGacha .smash-collectible.LR{background:linear-gradient(135deg,#fdf4ff,#fefce8,#eff6ff);}
+body[data-sky-theme] #smashGacha .smash-line{border-color:#55738e;}
