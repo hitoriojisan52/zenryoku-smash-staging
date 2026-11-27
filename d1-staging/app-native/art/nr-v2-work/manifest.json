@@ -3,7 +3,7 @@
   "sourceZip": "my_smash_approved_art_references.zip",
   "sourceZipSha256": "ecd8ab842aa35485c0012c12df48b0c8e4c217168fc74d3f3e4c5eabdc054376",
   "approvedOriginals": 20,
-  "generatedCandidates": 17,
+  "generatedCandidates": 15,
   "remainingIndividual": 42,
   "releaseReady": false,
   "items": [
@@ -229,29 +229,39 @@
     {
       "cardId": "N-22",
       "artKey": "NR2-N-22",
-      "filename": "generated-candidates/N-22.webp",
-      "gitBlob": "93ab446b0cc86049a5d540ee9c7d3fd71f4b3669",
-      "sha256": "b91e62768c4fe35420ed20e1ba2f2be36433e2351ee5bca41b45d9a26023e6ed",
+      "filename": "approved-selected/N-22.webp",
+      "gitBlob": "21bc2c927c5d2a6e2a64f5de8d05abd735526e3b",
+      "sha256": "89c2c11b72ae26e80ec88417ffb7d2b89e50f6cb2b71cce9e92b7d2545756508",
+      "bytes": 32018,
       "width": 320,
       "height": 320,
-      "status": "generated_candidate_not_final",
-      "compositionReview": {
-        "status": "reference_aligned_candidate_not_final",
-        "notes": "ピンク女子・空中姿勢・頭上打点は対応。正方形画角拡張あり。"
+      "status": "approved_selected",
+      "sourceGeneration": "0ad2023a-1d04-470b-a16e-7ff3d40e8b6b",
+      "sourcePngSha256": "86440abd90f7d71bf93e5cc74e71182bb25dac9ebe8ed89f3e5c2912bdca570b",
+      "approval": "2026/11/28 ユーザー明示採用：再生成B案（2枚目）。",
+      "supersedesCandidate": {
+        "filename": "generated-candidates/N-22.webp",
+        "gitBlob": "93ab446b0cc86049a5d540ee9c7d3fd71f4b3669",
+        "sha256": "b91e62768c4fe35420ed20e1ba2f2be36433e2351ee5bca41b45d9a26023e6ed"
       }
     },
     {
       "cardId": "N-23",
       "artKey": "NR2-N-23",
-      "filename": "generated-candidates/N-23.webp",
-      "gitBlob": "3576afda00060ca7de528d234dcb1e68604cd118",
-      "sha256": "f489ed0afc5e7a47606dc9cf2057a6d938a9493f7ad3d4bc9cfd52e9cb31ea3e",
+      "filename": "approved-selected/N-23.webp",
+      "gitBlob": "4cf0480b46aad55be87b7028d2330d5d18310216",
+      "sha256": "58f8b9013055546b996ecf8cd1f2cc49d7c6e843dc50e5bbe4752f9b97ac83cc",
+      "bytes": 25776,
       "width": 320,
       "height": 320,
-      "status": "generated_candidate_not_final",
-      "compositionReview": {
-        "status": "reference_aligned_candidate_not_final",
-        "notes": "青男子・見上げる姿勢と上方軌跡は対応。腕と画角の差あり。"
+      "status": "approved_selected",
+      "sourceGeneration": "47776b4d-1975-496a-afaa-15d4342037bc",
+      "sourcePngSha256": "b06ad16542a5462a54dd2a4a2dd3c5b895b1b64e5510d3b4f0d628d60418e2a5",
+      "approval": "2026/11/28 ユーザー明示採用：直前生成の1枚目（A案）。",
+      "supersedesCandidate": {
+        "filename": "generated-candidates/N-23.webp",
+        "gitBlob": "3576afda00060ca7de528d234dcb1e68604cd118",
+        "sha256": "f489ed0afc5e7a47606dc9cf2057a6d938a9493f7ad3d4bc9cfd52e9cb31ea3e"
       }
     },
     {
@@ -483,10 +493,10 @@
   ],
   "compositionReview": {
     "status": "visual_comparison_complete_for_existing_candidates",
-    "alignedCandidates": 12,
+    "alignedCandidates": 10,
     "reworkRequired": 5,
     "releaseApproval": false,
-    "notes": "原本と候補の人物、服色、技、構図を目視照合。対応候補も最終素材ではない。構図を変えた候補を配備しない。 N-21は新たなユーザー採用素材に置換。配備は未承認。"
+    "notes": "原本と候補の人物、服色、技、構図を目視照合。対応候補も最終素材ではない。構図を変えた候補を配備しない。 N-21は新たなユーザー採用素材に置換。配備は未承認。 N-22・23もユーザー採用済みの個別素材に置換。旧候補は保持。"
   },
-  "approvedSelected": 1
+  "approvedSelected": 3
 }
