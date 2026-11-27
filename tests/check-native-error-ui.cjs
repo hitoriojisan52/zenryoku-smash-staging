@@ -41,7 +41,7 @@ assert.match(assets['match-confirm.js'],/対戦表：試合開始条件エラー
 assert.match(assets['registration.js'],/registrationErrorTitle.*textContent=detail.title/);
 for(const name of ['stage-ui.js','match-confirm.js','registration.js','d1-attendance.js','guest.js'])new vm.Script(assets[name],{filename:name});
 assert.match(button('live.html','d1TournamentOpen'),/hidden disabled/);assert.match(assets['live.html'],/id="manageAdminSection"[\s\S]*?id="d1TournamentOpen"[\s\S]*?id="manageAccess"/);assert.match(assets['live.html'],/id="d1TournamentDialog"[^>]*data-popup-kind="screen"/);assert.match(assets['live.js'],/SMD1TournamentUI\?\.setup\(S.actor\)/);new vm.Script(assets['d1-tournament-ui.js']);assert.match(assets['d1-tournament-ui.js'],/btn-danger/);
-assert.match(assets['live.html'],/id="d1TournamentOpen"[^>]*>🏆 大会当番実績<\/button>/);assert.doesNotMatch(assets['live.html'],/🏆 大会当番担当実績管理/);
+assert.match(assets['live.html'],/id="d1TournamentOpen"[^>]*><span class="sky-legacy-symbol">🏆 <\/span>大会当番実績<\/button>/);assert.doesNotMatch(assets['live.html'],/🏆 大会当番担当実績管理/);
 const tour=assets['live.html'].split('<dialog id="d1TournamentDialog"')[1].split('</dialog>')[0];
 assert.match(tour,/🏆 大会当番実績/);assert.match(assets['live.html'],/<dialog id="d1TournamentConfirm" data-popup-kind="confirm" aria-labelledby="d1TournamentConfirmTitle">/);assert.doesNotMatch(tour,/id="d1TournamentConfirm"/);
 assert.match(tour,/id="d1TournamentStatus"[\s\S]*id="d1TournamentYear"[\s\S]*id="d1TournamentRefresh"[\s\S]*id="d1TournamentList"[\s\S]*<details id="d1TournamentFormSection"/);
@@ -56,7 +56,7 @@ console.log('Native shared error taxonomy, red modal borders, fixed safe reason 
 
 // Explicit label semantics across every generated business page and
 // actual shared capture handler; no state reset / synthetic dismissal.
-const labels=(page)=>Object.fromEntries([...assets[page].matchAll(/<button\b([^>]*)>([^<]*)<\/button>/gu)].map(m=>[(/\bid="([^"]+)"/.exec(m[1])||[])[1]||'',m[2]]));
+const labels=(page)=>Object.fromEntries([...assets[page].matchAll(/<button\b([^>]*)>(?:<span class="sky-legacy-symbol">([^<]*)<\/span>)?([^<]*)<\/button>/gu)].map(m=>[(/\bid="([^"]+)"/.exec(m[1])||[])[1]||'',(m[2]||'')+m[3]]));
 const l=labels('live.html'),m=labels('match.html'),reg=labels('registration.html'),att=labels('attendance.html'),guest=labels('guest.html');
 for(const id of ['refresh','stageRegistrationRefresh','memberAccessRefresh','visitorMineRefresh','visitorAdminRefresh','attendanceReload','participantReload','scheduleReload','d1ArchiveRefresh','d1ReceiptReviewRefresh','d1MatchArchiveRefresh'])assert.equal(l[id],'🔄 更新',id);
 for(const id of ['closeManage','stageRegistrationClose','memberAccessClose','cashClose','participantClose','scheduleClose','closeLedger','receiptPreviewClose','d1ArchiveClose','d1ReceiptReviewClose','d1MatchArchiveClose'])assert.equal(l[id],'✕ 閉じる',id);

@@ -357,6 +357,10 @@ const d=require('../scripts/app-native-business-stage.cjs');
  assert.match(assets['registration.html'],/id="registrationForm"/);assert.match(assets['registration.html'],/d1-registration-transport.js/);assert.doesNotMatch(assets['registration.html'],/static.line-scdn|src="runtime-config/);
  assert.equal((await handleBusinessStage(req('/d1-app/liff/registration.html'),setupEnv,{legacyAssets:assets})).status,404);
  assert.equal((await handleBusinessStage(req('/d1-app/d1-live-transport.js'),setupEnv,{legacyAssets:assets})).status,200);
+ const sky=require('../scripts/sky-premium-art.cjs'),skyFile=sky.art(),skyResponse=await handleBusinessStage(req('/d1-app/sky-premium-icons.webp'),setupEnv,{legacyAssets:assets});
+ assert.equal(skyResponse.status,200);assert.equal(skyResponse.headers.get('content-type'),'image/webp');assert.deepEqual(Buffer.from(await skyResponse.arrayBuffer()),skyFile);
+ assert.equal((await handleBusinessStage(req('/d1-app/sky-premium-icons.webp?unexpected=1'),setupEnv,{legacyAssets:assets})).status,404);
+ for(const [name,key] of Object.entries(sky.screenIcons))assert.match(assets[name],new RegExp('<h1[^>]*data-sky-icon="'+key+'"'));
  assert.equal((await handleBusinessStage(req('/d1-app/runtime-config.js'),setupEnv,{legacyAssets:assets})).status,404);
  // Exercise the real shared-UI transport, not an imitation of its behavior.
  const vm=require('node:vm'),store=new Map(),requests=[],browser={};let committed=false,edited=false,deleted=false;

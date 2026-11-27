@@ -181,3 +181,24 @@ body.stage-ui[data-sky-theme] :is(#visitorAdminCards,#visitorMineCards) .partici
 body.stage-ui[data-sky-theme] :is(#visitorAdminCards,#visitorMineCards) .participant-card-content > .participant-card-buttons button{
  flex:0 0 auto;white-space:nowrap;box-sizing:border-box;
 }
+
+/* Generated feature artwork. Compact, decorative only; never replace action state. */
+body[data-sky-theme] [data-sky-icon]::before{
+ content:"";display:inline-block;width:30px;height:30px;flex:none;vertical-align:middle;
+ margin-inline-end:5px;background-image:url("sky-premium-icons.webp");background-size:400% 300%;
+ background-repeat:no-repeat;border-radius:6px;background-color:white;
+}
+body[data-sky-theme] [data-sky-icon]>.sky-legacy-symbol{font-size:0;line-height:0;}
+body[data-sky-theme] h1[data-sky-icon]{min-width:0;overflow-wrap:anywhere;}
+body[data-sky-theme] h1[data-sky-icon]::before{width:32px;height:32px;}
+body[data-sky-theme] #manageDialog .manage-grid button[data-sky-icon]{
+ min-width:0;min-height:38px;line-height:1.25;
+}
+body[data-sky-theme] #manageDialog .manage-grid button[data-sky-icon]::before{
+ width:28px;height:28px;margin-inline-end:4px;
+}
+body[data-sky-theme] button[data-sky-icon]:is(:disabled,[aria-disabled=true])::before{filter:grayscale(1);opacity:.65;}
+@media(max-width:370px){
+ body[data-sky-theme] h1[data-sky-icon]::before{width:25px;height:25px;margin-inline-end:3px;}
+ body[data-sky-theme] #manageDialog .manage-grid button[data-sky-icon]::before{width:23px;height:23px;margin-inline-end:3px;}
+}

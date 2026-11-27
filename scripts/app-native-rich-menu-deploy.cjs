@@ -3,13 +3,13 @@
 // Render fixed, local HTML to PNG, without user data or external images.
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),cp=require('node:child_process'),crypto=require('node:crypto');
 const noGo=()=>{throw Error('ZS_APP_STAGE_NO_GO_RICH_MENU');};
-function render(tiles){
+function render(tiles,theme='legacy'){
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'zs-menu-'));
  try{
   const fonts=cp.spawnSync('fc-list',[':lang=ja','family'],{encoding:'utf8',timeout:5000});
   if(fonts.status!==0||!fonts.stdout.includes('Noto Sans CJK'))noGo();
   const tabbed=tiles.some(t=>t.tab===true);
- const html='<!doctype html><meta charset="utf-8"><style>*{box-sizing:border-box}html,body{width:1200px;height:810px;margin:0;overflow:hidden;background:#fff;font-family:"Noto Sans CJK JP",sans-serif}.tile{position:absolute;display:flex;align-items:center;justify-content:center;flex-direction:column;border:4px solid #fff;background:#e7f3ec;color:#173c29;font-size:46px;font-weight:700;letter-spacing:1px}.tile.manager{background:#e6eef9;color:#23446e} .small{font-size:27px;font-weight:500;margin-top:15px;color:#426052}.tile.v7{background:#23445e;color:white;font-size:38px;border-color:#152f46}.tile.v7 .small{color:#e4edf3}.tile.v7.tab{background:#304c63;font-size:34px;border-width:4px}.tile.v7.tab.selected{background:#eac76c;color:#182d40}</style>'+tiles.map(t=>'<div class="tile'+(tabbed?' v7'+(t.tab?' tab'+(t.selected?' selected':''):''):(t.label==='運用管理ツール'?' manager':''))+'" style="left:'+t.bounds.x+'px;top:'+t.bounds.y+'px;width:'+t.bounds.width+'px;height:'+t.bounds.height+'px">'+t.label+(t.tab?'':'<span class="small">全力☆スマッシュ</span>')+'</div>').join('');
+ const html=theme==='sky'?require('./sky-premium-art.cjs').skyMenuHtml(tiles):'<!doctype html><meta charset="utf-8"><style>*{box-sizing:border-box}html,body{width:1200px;height:810px;margin:0;overflow:hidden;background:#fff;font-family:"Noto Sans CJK JP",sans-serif}.tile{position:absolute;display:flex;align-items:center;justify-content:center;flex-direction:column;border:4px solid #fff;background:#e7f3ec;color:#173c29;font-size:46px;font-weight:700;letter-spacing:1px}.tile.manager{background:#e6eef9;color:#23446e} .small{font-size:27px;font-weight:500;margin-top:15px;color:#426052}.tile.v7{background:#23445e;color:white;font-size:38px;border-color:#152f46}.tile.v7 .small{color:#e4edf3}.tile.v7.tab{background:#304c63;font-size:34px;border-width:4px}.tile.v7.tab.selected{background:#eac76c;color:#182d40}</style>'+tiles.map(t=>'<div class="tile'+(tabbed?' v7'+(t.tab?' tab'+(t.selected?' selected':''):''):(t.label==='運用管理ツール'?' manager':''))+'" style="left:'+t.bounds.x+'px;top:'+t.bounds.y+'px;width:'+t.bounds.width+'px;height:'+t.bounds.height+'px">'+t.label+(t.tab?'':'<span class="small">全力☆スマッシュ</span>')+'</div>').join('');
   const input=path.join(dir,'menu.html'),output=path.join(dir,'menu.png');
   fs.writeFileSync(input,html);
   const proc=cp.spawnSync(process.env.CHROME_PATH||'google-chrome',['--headless=new','--no-sandbox','--disable-dev-shm-usage','--disable-background-networking','--disable-gpu','--hide-scrollbars','--force-device-scale-factor=1','--window-size=1200,810','--user-data-dir='+path.join(dir,'profile'),'--screenshot='+output,'file://'+input],{timeout:30000,encoding:'utf8',env:{PATH:process.env.PATH,HOME:process.env.HOME}});
@@ -276,4 +276,5 @@ const prepareV7=(c,p,f,t,r,fetcher=fetch,renderMenu=render)=>prepareTabbed(c,p,f
 const prepareV8=(c,p,f,t,r,fetcher=fetch,renderMenu=render)=>prepareTabbed(c,p,f,t,r,fetcher,renderMenu,8);
 const linkV7=(p,x,r,fetcher=fetch)=>{if(x.version!==7)noGo();return linkTabbed(p,x,r,fetcher);};
 const linkV8=(p,x,r,fetcher=fetch)=>{if(x.version!==8)noGo();return linkTabbed(p,x,r,fetcher);};
-module.exports={prepareV8,linkV8,prepareV7,linkV7,prepareV6,linkV6,render,provision,prepareV2,linkV2,prepareV3,linkV3,prepareV4,linkV4,prepareV5,linkV5,checkPng};
+const renderSky=tiles=>render(tiles,'sky');
+module.exports={renderSky,prepareV8,linkV8,prepareV7,linkV7,prepareV6,linkV6,render,provision,prepareV2,linkV2,prepareV3,linkV3,prepareV4,linkV4,prepareV5,linkV5,checkPng};

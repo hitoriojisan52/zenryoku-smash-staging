@@ -60,6 +60,9 @@ export async function handleBusinessStage(req,env,options={}){
    const prefix=liffOnly&&u.pathname.startsWith('/d1-app/liff/')?'/d1-app/liff/':'/d1-app/';
    const name=u.pathname.slice(prefix.length),assets=options.legacyAssets;
    if(Object.hasOwn(assets,name)&&!name.endsWith('.html')&&(!u.search||/^\?v=[A-Za-z0-9_-]{1,200}$/.test(u.search))){
+    // A single public, non-personal, hash-verified design sprite. Existing route
+    // restrictions and CSP are unchanged; do not broaden other binary routes.
+    if(name==='sky-premium-icons.webp')return new Response(Uint8Array.from(atob(assets[name]),c=>c.charCodeAt(0)),{headers:{'content-type':'image/webp','cache-control':'no-store','x-content-type-options':'nosniff','cross-origin-resource-policy':'same-origin'}});
     const type=name.endsWith('.css')?'text/css':'text/javascript';
     const movieImmutable=name==='d1-my-smash-movie-data.js'&&u.search==='?v=ea0ae220901da8829e15b36a14ba76a0bc060cbd';
     return new Response(assets[name],{headers:{'content-type':type+'; charset=utf-8','cache-control':movieImmutable?'public, max-age=31536000, immutable':'no-store','x-content-type-options':'nosniff','cross-origin-resource-policy':'same-origin'}});
