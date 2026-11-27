@@ -154,6 +154,23 @@
       "gitBlobExpected": "f14b8de52a07fa27f7d5441d90a240d95f38e890",
       "status": "user_selected_webp_prepared_binary_not_registered",
       "notes": "User selected A (moonlight); full moon instead of crescent disclosed."
+    },
+    {
+      "cardId": "R-10",
+      "name": "絶妙ドロップ",
+      "pattern": 1,
+      "selected": "B",
+      "generationId": "8a3cf2aa-d7c4-42b7-b2ac-81d94ae4a1f6",
+      "originalFilename": "a_cinematic_hyper_realistic_fantasy_sports_scene.png",
+      "originalSha256": "e0537090932852f4a4bd19b67068280c8a6567848198ff22d5ce02d1f7f39456",
+      "deliveryFilename": "R-10.webp",
+      "width": 320,
+      "height": 320,
+      "bytes": 35860,
+      "sha256": "5604836aa19c03e79f70f4b7783e8c2d7e61f8b4a6fcf8f932cfef50923d263f",
+      "gitBlobExpected": "b9ec6d145bc6b9966d824fa0be43a5ff9c3cc184",
+      "status": "user_selected_webp_prepared_binary_not_registered",
+      "notes": "User approved B (second independent image, celestial palace)."
     }
   ],
   "selectionPolicy": "Prompt deviations are disclosed, not automatic rejection; user explicitly determines adoption. Adopted images are not regenerated without approval. Realistic badminton technique and equipment remain quality review criteria; fantasy backgrounds and effects encouraged.",
