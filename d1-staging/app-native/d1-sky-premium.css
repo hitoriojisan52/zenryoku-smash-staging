@@ -166,3 +166,18 @@ body[data-sky-theme] .smash-menu-link:visited {color:#523600;}
  }
  body.stage-ui[data-sky-theme] #scheduleList .schedule-card-actions{flex-wrap:wrap;}
 }
+
+/* Visitor cards have up to three actions and long contact notes. Keep the
+   information full width even on phones; reserve no empty action column. */
+body.stage-ui[data-sky-theme] :is(#visitorAdminCards,#visitorMineCards) .participant-card-content{
+ display:grid;grid-template-columns:minmax(0,1fr);gap:4px;align-items:start;
+}
+body.stage-ui[data-sky-theme] :is(#visitorAdminCards,#visitorMineCards) .participant-card-content > .participant-card-info{
+ min-width:0;width:auto;margin:0;
+}
+body.stage-ui[data-sky-theme] :is(#visitorAdminCards,#visitorMineCards) .participant-card-content > .participant-card-buttons{
+ max-width:100%;min-width:0;justify-self:end;align-self:start;flex-wrap:wrap;gap:5px;
+}
+body.stage-ui[data-sky-theme] :is(#visitorAdminCards,#visitorMineCards) .participant-card-content > .participant-card-buttons button{
+ flex:0 0 auto;min-height:44px;white-space:nowrap;box-sizing:border-box;
+}
