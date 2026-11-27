@@ -27,7 +27,7 @@ import {readCollection,setPayment,setCategory,setAdjustment,setExpense,readCash,
 import {readAppNativeScheduleList} from './schedule-read.mjs';
 import {readAppNativeScheduleInquiry} from './schedule-inquiry.mjs';
 import {readAppNativeMemberManagement} from './member-read.mjs';
-import {developerEnabled,developerAuthorized,developerFence,developerEnrollmentPending,enrollDeveloper,developerPinEnabled,rotateDeveloperPin,developerMasterEnabled,readDeveloperPassphrase,changeDeveloperPassphrase} from './developer-authority.mjs';
+import {developerEnabled,developerAuthorized,developerFence,developerCapabilities,developerEnrollmentPending,enrollDeveloper,developerPinEnabled,rotateDeveloperPin,developerMasterEnabled,readDeveloperPassphrase,changeDeveloperPassphrase} from './developer-authority.mjs';
 import {readMemberStatus,applyMember,memberChange,lookupMemberChange} from './member-write.mjs';
 import {readAttendanceMine,submitAttendance,lookupAttendance,readParticipantList,readParticipantView,changeParticipant,lookupParticipantChange,readVisitorPractices,readVisitorMine,readVisitorAdmin,requestVisitor,decideVisitor,modifyVisitor,lookupVisitorChange} from './participation.mjs';
 import {addAppNativeSchedule,lookupAppNativeScheduleAdd} from './schedule-add.mjs';
@@ -287,9 +287,11 @@ async function session(req,c,clock,requireCsrf,allowApprovedStatus=false){
    (long?" JOIN app_session_windows w ON w.browser_hash=s.browser_hash AND w.session_hash=s.session_hash AND w.source='"+source+"'":"")+
    ' WHERE s.session_hash=? AND s.browser_hash=? AND '+(long?'w.started_at+2592000':'s.expires_at')+'>? AND s.revoked_at IS NULL AND b.expires_at>? AND b.revoked_at IS NULL';
  };
- let source='oidc',row=await one(c,query('app_auth_sessions'),sh,bh,now,now);
- if(!row&&c.liffId){source='liff';row=await one(c,query('app_liff_sessions'),sh,bh,now,now);}
+ // Preserve OIDC precedence, including refusal of an invalid OIDC row.
+ // For LIFF-enabled deployments both indexed lookups share one D1 round trip.
+ const row=c.liffId?await one(c,"SELECT 0 AS source_order,a.* FROM ("+query('app_auth_sessions')+") a UNION ALL SELECT 1 AS source_order,l.* FROM ("+query('app_liff_sessions')+") l ORDER BY source_order LIMIT 1",sh,bh,now,now,sh,bh,now,now):await one(c,query('app_auth_sessions'),sh,bh,now,now);
  if(!row)deny(401,'unauthorized');
+ const source=row.source_order===1?'liff':'oidc';
  const csrf=await csrfFor(raw);
  if(!eq(await digest(csrf),row.csrf_hash))deny(401,'unauthorized');
  if(requireCsrf&&!eq(req.headers.get('x-csrf-token'),csrf))deny(403,'forbidden_csrf');
@@ -443,8 +445,9 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchIm
    const s=await session(req,c,clock,false,c.membersEnabled);
    const m=await one(c,"SELECT m.member_id,m.active,m.is_admin,CASE WHEN "+effectiveDutySql(c.pinAuthorityEnabled===true)+" THEN 1 ELSE 0 END AS duty FROM members m WHERE m.line_user_id=?",s.sub);
    const bound=!c.membersEnabled||s.memberBinding===m?.member_id;
-   const developerAvailable=c.developerEnabled&&bound&&m?.active===1&&m?.is_admin===1&&await developerAuthorized(c.db,s.sub,s.memberBinding);
-   const developerEnrollmentAvailable=c.developerEnabled&&bound&&s.source==='liff'&&m?.active===1&&m?.is_admin===1&&await developerEnrollmentPending(c.db,s.sub,s.memberBinding);
+   const capabilities=c.developerEnabled&&bound&&m?.active===1&&m?.is_admin===1?await developerCapabilities(c.db,s.sub,s.memberBinding):null;
+   const developerAvailable=capabilities?.authorized===true;
+   const developerEnrollmentAvailable=s.source==='liff'&&capabilities?.enrollmentPending===true;
    return json(200,{ok:true,data:{...(c.developerEnabled?{developerFeaturesEnabled:true,developerAvailable:!!developerAvailable,developerEnrollmentAvailable:!!developerEnrollmentAvailable,developerPinAvailable:developerPinEnabled(env)&&!!developerAvailable,developerMasterAvailable:developerMasterEnabled(env)&&!!developerAvailable}:{}),...(notificationEnabled(env)?{notificationAvailable:bound&&m?.active===1&&m?.is_admin===1}:{}),...(tournamentEnabled(env,c)?{tournamentAvailable:bound&&m?.active===1&&m?.is_admin===1}:{}),authenticated:true,active:bound&&m?.active===1,admin:bound&&m?.active===1&&m?.is_admin===1,csrfToken:s.csrf,expiresAt:s.expiresAt,...(c.membersEnabled?{memberManagementAvailable:bound&&m?.active===1&&m?.is_admin===1}:{}),
     ...(c.collectionEnabled&&bound&&m?.active===1&&(m.is_admin===1||m.duty===1)?{collectionAvailable:true,ledgerAvailable:c.ledgerEnabled,receiptAvailable:c.receiptEnabled}:{}),
     ...(c.participationEnabled&&bound&&m?.active===1?{participationAvailable:true,matchAvailable:c.matchEnabled,guestShareAvailable:c.guestShareEnabled,memberId:m.member_id,role:m.is_admin===1?'admin':m.duty===1?'duty':'member'}:{}),
