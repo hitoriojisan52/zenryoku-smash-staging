@@ -296,3 +296,9 @@ body[data-sky-theme] :is(h1,h2)[data-sky-icon]::before,body[data-sky-theme] .sta
 body.stage-ui[data-sky-theme] #attendanceCards .attendance-category-token{justify-self:start;}
 body.stage-ui[data-sky-theme] #attendanceCategory:not(:disabled){background:#fff;color:#243b53;border-color:#8ca6ba;opacity:1;}
 body.stage-ui[data-sky-theme] #attendanceCategory:disabled{background:#e8edf2;color:#667583;border-color:#d8e2e9;}
+
+/* Collection card surface remains a single native checkbox action; long-press category stays independent. */
+body[data-sky-theme] #list .collection-tappable{cursor:pointer;}
+body[data-sky-theme] #list .collection-tappable .long-press-type{cursor:context-menu;}
+body[data-sky-theme] #adjustmentDirection{min-width:66px;width:auto;flex:none;margin:0;padding-inline:5px;}
+body[data-sky-theme] .adjustment-box .stage-money-save-pair{gap:6px;}
