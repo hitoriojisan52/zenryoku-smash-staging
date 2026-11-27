@@ -148,8 +148,8 @@ function expectedSchema(liff=false,deletion=false,memberState=false,receiptState
 function config(c,dir){
  const p=path.join(dir,'wrangler.json');
  const worker=path.join(ROOT,'d1-staging/app-native/business-stage-worker.mjs'),entry=path.join(dir,'entry.mjs');
- const assets=require('./app-native-legacy-assets.cjs').legacyAssets(ROOT);
- fs.writeFileSync(entry,'import {handleBusinessStage,handleBusinessStageScheduled} from '+JSON.stringify(worker)+';\nconst legacyAssets='+JSON.stringify(assets)+';\nexport default {fetch:(req,env,ctx)=>handleBusinessStage(req,env,{legacyAssets,waitUntil:ctx.waitUntil.bind(ctx)}),scheduled:async(controller,env)=>{await handleBusinessStageScheduled(controller,env);}};\n');
+ const assets=require('./app-native-legacy-assets.cjs').legacyAssets(ROOT),{initialOverrides}=require('./my-smash-nr-art.cjs').loadNrArtworkUpdates(ROOT);
+ fs.writeFileSync(entry,'import {handleBusinessStage,handleBusinessStageScheduled} from '+JSON.stringify(worker)+';\nconst legacyAssets='+JSON.stringify(assets)+';\nconst nrInitialAssetOverrides='+JSON.stringify(initialOverrides)+';\nexport default {fetch:(req,env,ctx)=>handleBusinessStage(req,env,{legacyAssets,nrInitialAssetOverrides,waitUntil:ctx.waitUntil.bind(ctx)}),scheduled:async(controller,env)=>{await handleBusinessStageScheduled(controller,env);}};\n');
  fs.writeFileSync(p,JSON.stringify({name:NAME,main:entry,
   compatibility_date:'2026-11-24',workers_dev:true,d1_databases:[{binding:'APP_NATIVE_BFF_DB',database_name:DBNAME,database_id:c.id}]}));
  return p;
@@ -1389,6 +1389,14 @@ async function main(){
    if(notificationFollowRequested&&(mode!=='update-schedule'||notificationFollowState||schemaMode.notificationValidationState||!applicationNoticeState||!notificationState||!complete||!memberState||!guestState||!receiptUrl||!masterState||!pinState||!longState||!oldBot||!priorTall||!smashSamplesState||liffId!=='2012771887-50YzlwL5'||c.channel!=='2012771887'||c.messaging?.channel!=='2012782629'||surface.cron.length!==1||surface.cron[0]!==CRON||notificationRequested||applicationNoticeRequested||tournamentRequested||smashReadRequested||smashStoreRequested||smashExtraRequested||smashMutationRequested||smashManagedRequested||smashMemberPublicRequested||smashSamplesRequested||richActivating||richV6||richV7||richV8||richV9||dailyUpgrade||process.env.ZS_APP_STAGE_SIGNED_COLLECTION||process.env.ZS_APP_STAGE_SMASH_NR_REFRESH||[2,3].includes(new Date().getUTCHours())))stop('NOTIFICATION_FOLLOW_ACTIVATION_SCOPE');
    const nrRefreshState=smashNrRefreshFromSurface(surface),nrRefreshRequested=smashNrRefreshRequest(process.env.ZS_APP_STAGE_SMASH_NR_REFRESH,process.env.GITHUB_EVENT_NAME,process.env.GITHUB_RUN_ATTEMPT);
    if(nrRefreshRequested&&(mode!=='update-schedule'||nrRefreshState||!smashSamplesState||!smashMemberPublicState||!smashManagedState||!schemaMode.smashMutationState||!notificationState||!complete||!memberState||!guestState||!receiptUrl||!masterState||!pinState||!longState||!oldBot||!priorTall||liffId!=='2012771887-50YzlwL5'||c.channel!=='2012771887'||c.messaging?.channel!=='2012782629'||!(notificationFollowState?notificationCronPair(surface.cron):surface.cron.length===1&&surface.cron[0]===CRON)||notificationRequested||notificationFollowRequested||schemaMode.notificationValidationState||applicationNoticeRequested||tournamentRequested||smashReadRequested||smashStoreRequested||smashExtraRequested||smashMutationRequested||smashManagedRequested||smashMemberPublicRequested||smashSamplesRequested||richActivating||richV6||richV7||richV8||richV9||dailyUpgrade||process.env.ZS_APP_STAGE_SIGNED_COLLECTION))stop('SMASH_NR_REFRESH_ACTIVATION_SCOPE');
+   // Artwork replacements are only permitted after the original refresh receipt exists.
+   // verifySchema continues to match that receipt against the immutable initial bytes.
+   const updatedArt=require('./my-smash-nr-art.cjs').loadNrArtworkUpdates(ROOT);
+   if(Object.keys(updatedArt.initialOverrides).length){
+    if(!nrRefreshState||nrRefreshRequested)stop('SMASH_NR_ART_UPDATE_BEFORE_REFRESH');
+    const q=query(c,conf,"SELECT (SELECT COUNT(*) FROM app_smash_cards WHERE rarity='N') AS N,(SELECT COUNT(*) FROM app_smash_cards WHERE rarity='R') AS R,(SELECT COUNT(*) FROM app_smash_admin_operations WHERE kind='nrCatalogRefresh' AND COALESCE(json_extract(response_json,'$.cancelled'),0)=0) AS applied");
+    if(q.length!==1||q[0].N!==50||q[0].R!==30||q[0].applied!==1)stop('SMASH_NR_ART_UPDATE_BEFORE_REFRESH');
+   }
    // Future ordinary uploads must retain all 80 verified assets once enabled.
    if(nrRefreshRequested||nrRefreshState){const assets=require('./my-smash-nr-art.cjs').loadNrArt(ROOT);if(Object.keys(assets).length!==80)stop('SMASH_NR_REFRESH_ASSETS_REQUIRED');}
    const richProof=richActivating?await messaging.preflight(c,oldBot):null;

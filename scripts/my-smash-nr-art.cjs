@@ -80,6 +80,27 @@ function loadNrArt(root){
  }
  return assets;
 }
+// The initial 80-file release is immutable audit evidence. Later artwork-only
+// releases may replace provisional IDs, never the already selected originals.
+// No catalog, inventory, ticket, or initial refresh receipt is rewritten.
+function loadNrArtworkUpdates(root,initial=loadNrArt(root)){
+ const base=path.join(root,'d1-staging/app-native'),dir=path.join(base,'art','nr-v2-updates');
+ if(!fs.existsSync(dir))return {assets:initial,initialOverrides:{}};
+ const release=JSON.parse(fs.readFileSync(path.join(base,'my-smash-nr-catalog-v2-art-manifest.json'),'utf8')),m=JSON.parse(fs.readFileSync(path.join(dir,'manifest.json'),'utf8'));
+ if(release.status!=='verified_provisional_assets'||Object.keys(initial).length!==80||m.status!=='approved_artwork_updates'||!Array.isArray(m.items)||m.items.length<1||m.items.length>release.finalRemaining)throw Error('N/R artwork update manifest invalid');
+ const original=new Map(release.items.map(x=>[x.artKey,x])),seen=new Set(),assets={...initial},initialOverrides={};
+ const expected=['manifest.json'];
+ for(const v of m.items){
+  const id=typeof v.artKey==='string'?v.artKey.slice(4):'',prior=original.get(v.artKey),s=v.selection;
+  if(!prior||!['provisional_candidate','provisional_placeholder'].includes(prior.status)||!ids.includes(id)||seen.has(id)||v.status!=='approved'||v.width!==320||v.height!==320||!/^[0-9a-f]{40}$/.test(v.sourceHead||'')||!s||s.cardId!==id||!['approved_selected','approved_original','user_selected_webp_prepared_binary_not_registered'].includes(s.status)||s.sha256!==v.sha256)throw Error('N/R artwork update approval mismatch: '+id);
+  const filename=id+'.webp',b=fs.readFileSync(path.join(dir,filename)),hash=crypto.createHash('sha256').update(b).digest('hex'),blob=crypto.createHash('sha1').update('blob '+b.length+'\0').update(b).digest('hex');
+  if(!webp320(b)||v.bytes!==b.length||s.bytes!==b.length||v.sha256!==hash||(s.gitBlob||s.gitBlobExpected)!==blob)throw Error('N/R artwork update byte mismatch: '+id);
+  const name='smash-nr-v2-'+id+'.webp';initialOverrides[name]=initial[name];assets[name]=b.toString('base64');seen.add(id);expected.push(filename);
+ }
+ const files=fs.readdirSync(dir).sort();expected.sort();
+ if(files.length!==expected.length||files.some((x,i)=>x!==expected[i])||new Set(Object.values(assets)).size!==80)throw Error('N/R artwork update asset set mismatch');
+ return {assets,initialOverrides};
+}
 // Post-deployment exact-byte witness. No user data or writes; only versioned
 // fixed art. Bounded parallelism keeps the verification within normal deploy time.
 async function verifyNrDelivery(origin,assets,fetchImpl=fetch){
@@ -92,4 +113,4 @@ async function verifyNrDelivery(origin,assets,fetchImpl=fetch){
  }));
  return names.length;
 }
-module.exports={ids,approvedReference,approvedOriginalHashes,webp320,loadNrArt,verifyNrDelivery};
+module.exports={ids,approvedReference,approvedOriginalHashes,webp320,loadNrArt,loadNrArtworkUpdates,verifyNrDelivery};
