@@ -3,8 +3,8 @@
   "sourceZip": "my_smash_approved_art_references.zip",
   "sourceZipSha256": "ecd8ab842aa35485c0012c12df48b0c8e4c217168fc74d3f3e4c5eabdc054376",
   "approvedOriginals": 20,
-  "generatedCandidates": 10,
-  "remainingIndividual": 50,
+  "generatedCandidates": 14,
+  "remainingIndividual": 46,
   "releaseReady": false,
   "items": [
     {
@@ -306,6 +306,54 @@
       "width": 320,
       "height": 320,
       "status": "generated_candidate_not_final"
+    },
+    {
+      "cardId": "N-31",
+      "artKey": "NR2-N-31",
+      "filename": "generated-candidates/N-31.webp",
+      "gitBlob": "7f82fb2e3ab1eab850955bb43b8aa268db2c4eef",
+      "sha256": "faa737851e60e190fc6a3fe72308552d94f75fe105e83a7480ebfa60fbe56b34",
+      "bytes": 25310,
+      "width": 320,
+      "height": 320,
+      "status": "generated_candidate_not_final",
+      "sourceGeneration": "70524216-c66a-4b4f-804e-f3b8b32e0ee6"
+    },
+    {
+      "cardId": "N-32",
+      "artKey": "NR2-N-32",
+      "filename": "generated-candidates/N-32.webp",
+      "gitBlob": "3fb32c8e6bdca04bff2067ecca8c96474f1bfded",
+      "sha256": "9d14d69e8a9fdfde57e79ba96270e1cf0fba9a68116650a5b25702cfa5f5655b",
+      "bytes": 19760,
+      "width": 320,
+      "height": 320,
+      "status": "generated_candidate_not_final",
+      "sourceGeneration": "70524216-c66a-4b4f-804e-f3b8b32e0ee6"
+    },
+    {
+      "cardId": "N-33",
+      "artKey": "NR2-N-33",
+      "filename": "generated-candidates/N-33.webp",
+      "gitBlob": "0337a1215224e1bb92db328469695a2b22c870d5",
+      "sha256": "b2ac4897e8da5841a611acde51a776f0e5847b950d0103d8ca1c08cb5d0399a0",
+      "bytes": 27792,
+      "width": 320,
+      "height": 320,
+      "status": "generated_candidate_not_final",
+      "sourceGeneration": "70524216-c66a-4b4f-804e-f3b8b32e0ee6"
+    },
+    {
+      "cardId": "N-34",
+      "artKey": "NR2-N-34",
+      "filename": "generated-candidates/N-34.webp",
+      "gitBlob": "65eb0244d7073c87b5a618228ad62b37716af6e4",
+      "sha256": "ae5e1759dc6c03c5aa55c09b493c4bd17a2dca0fe68b383713a77caa4c661c1b",
+      "bytes": 23852,
+      "width": 320,
+      "height": 320,
+      "status": "generated_candidate_not_final",
+      "sourceGeneration": "70524216-c66a-4b4f-804e-f3b8b32e0ee6"
     }
   ]
 }
