@@ -1,0 +1,28 @@
+import assert from 'node:assert/strict';
+import {NR_CATALOG, LEGACY_CATALOG, planNrCatalogV2} from '../d1-staging/app-native/my-smash-nr-catalog-v2.mjs';
+assert.equal(NR_CATALOG.filter(x=>x.rarity==='N').length,50);
+assert.equal(NR_CATALOG.filter(x=>x.rarity==='R').length,30);
+for(const k of ['cardId','displayNo','artKey','name'])assert.equal(new Set(NR_CATALOG.map(x=>x[k])).size,80,k);
+assert.ok(NR_CATALOG.every(x=>!x.name.includes('全力☆スマッシュ')&&x.artBrief));
+const plan=planNrCatalogV2(LEGACY_CATALOG);
+assert.equal(plan.reuse.length,26);assert.equal(plan.add.length,54);assert.equal(plan.retire.length,10);
+assert.equal(plan.reuse.find(x=>x.name==='ネットの魔術師').cardId,'R-02');
+assert.equal(plan.reuse.find(x=>x.name==='スマッシュ').cardId,'N-20');
+assert.equal(plan.reuse.find(x=>x.name==='ラケットバッグ').cardId,'N-05');
+assert.ok(plan.retire.some(x=>x.cardId==='R-12'&&x.enabled===false&&x.name==='全力☆スマッシュ'));
+assert.ok(plan.add.every(x=>x.cardId.startsWith('NR2-')&&!LEGACY_CATALOG.some(y=>y.cardId===x.cardId)));
+const before=new Map(LEGACY_CATALOG.map((x,i)=>[x.cardId,i+1]));
+const simulated=new Map(LEGACY_CATALOG.map(x=>[x.cardId,{...x}]));
+for(const x of plan.reuse)simulated.set(x.cardId,{...simulated.get(x.cardId),name:x.name,artKey:x.artKey});
+for(const x of plan.retire)simulated.set(x.cardId,{...simulated.get(x.cardId),enabled:false});
+for(const x of plan.add)simulated.set(x.cardId,{...x,enabled:true});
+assert.equal(simulated.size,90);
+assert.equal([...simulated.values()].filter(x=>x.enabled&&x.rarity==='N').length,50);
+assert.equal([...simulated.values()].filter(x=>x.enabled&&x.rarity==='R').length,30);
+for(const [id,qty] of before){assert.ok(simulated.has(id));assert.equal(before.get(id),qty);}
+assert.throws(()=>planNrCatalogV2(LEGACY_CATALOG.slice(1)),/size/);
+assert.throws(()=>planNrCatalogV2(LEGACY_CATALOG.map((x,i)=>i===0?{...x,name:'開発者編集済み'}:x)),/changed/);
+assert.throws(()=>planNrCatalogV2(LEGACY_CATALOG.map((x,i)=>i===0?{...x,artKey:'S01'}:x)),/changed/);
+assert.throws(()=>planNrCatalogV2(LEGACY_CATALOG.map((x,i)=>i===0?{...x,enabled:false}:x)),/changed/);
+assert.throws(()=>planNrCatalogV2(LEGACY_CATALOG.map((x,i)=>i===0?LEGACY_CATALOG[1]:x)),/duplicate/);
+console.log('NR catalog candidate: PASS (offline plan only)');
