@@ -6,6 +6,7 @@
 <main class="registration-shell attendance-shell smash-shell">
  <header class="attendance-header"><h1>🎁 全力☆スマッシュ ガチャ</h1><button id="smashClose" type="button" class="btn-outline">✕ 閉じる</button></header>
  <section id="smashGacha" class="smash-card" hidden>
+  <button id="smashGachaRefresh" type="button" class="btn-outline smash-gacha-refresh">🔄 更新</button>
   <p id="smashGachaStatus" class="stage-system-message stage-system-message--neutral" role="status" aria-live="polite" hidden></p>
   <section id="smashArena" class="smash-gacha-stage" aria-label="ガチャ" hidden>
    <div class="smash-arena-brand" aria-hidden="true">ZENRYOKU SMASH</div>
@@ -17,7 +18,7 @@
    <p id="smashAvailability" class="smash-arena-availability"></p>
   </section>
   <section id="smashTicketPanel" class="smash-ticket-panel" aria-label="チケット" hidden>
-   <div class="smash-ticket-heading"><h2>チケット</h2><button id="smashGachaRefresh" type="button" class="btn-outline">🔄 更新</button></div>
+   <div class="smash-ticket-heading"><h2>チケット</h2></div>
    <p id="smashBalance" class="smash-balance"></p><p id="smashBonus"></p>
   <details><summary>チケット履歴（最新20件）</summary><div id="smashTickets"></div></details>
   </section>
@@ -34,8 +35,8 @@
   </dialog>
   <button id="smashResolve" type="button" class="btn-outline" hidden>保存結果を確認</button>
   <details id="smashProfileDetails"><summary>マイカード設定</summary>
-   <div class="smash-owner-toggle"><span>カード排出</span><button id="smashOwnerOn" type="button" class="btn-outline" aria-pressed="false" disabled>OFF</button></div>
    <p id="smashOwnerWarning" class="stage-system-message stage-system-message--warning" hidden>排出OFFの間はガチャ・新規チケット獲得ができません。</p>
+   <div class="smash-owner-toggle"><span>カード排出</span><button id="smashOwnerOn" type="button" class="btn-outline" aria-pressed="false" disabled>OFF</button></div>
    <p id="smashProfileIntro" class="smash-note">マイカードは好きな名称と画像で作成できます。初期名称は登録済みの氏名カナです。カードの名称・画像・作成者は獲得した他の会員にも表示されます。排出ONにするとガチャおよび新規チケット獲得が可能になります。排出OFF時も所持品は保持されますが、OFF期間はガチャおよび新規チケットが獲得できません。</p>
    <label for="smashCardName">カード名称</label><input id="smashCardName" type="text" maxlength="40" class="dialog-input">
    <label for="smashImageMode">イラスト</label><select id="smashImageMode" class="dialog-select"><option value="sample" selected>サンプルから選択する</option><option value="upload">画像をアップロードする</option></select>
