@@ -2,6 +2,23 @@
 const assert=require('node:assert/strict'),vm=require('node:vm'),path=require('node:path');
 (async()=>{
  const assets=require('../scripts/app-native-legacy-assets.cjs').legacyAssets(path.resolve(__dirname,'..'));
+ assert.match(assets['schedule-master.html'],/id="scheduleCopy"[^>]*>[\s\S]*?<button id="scheduleLineShare"[^>]*disabled>LINE共有<\/button><button id="scheduleReload"/);
+ {
+  const source=assets['d1-schedule-master.js'],start=source.indexOf(' function attendanceShareMessage('),end=source.indexOf('const SC=',start);
+  const stop=source.indexOf(' function shareAttendance(',start);
+  assert.ok(start>=0&&stop>start);
+  const shareEnd=source.indexOf(' /* SHARED_SCHEDULE_FUNCTIONS */',stop);
+  // Generated source has expanded shared functions; delimit the exact next declaration.
+  const cut=source.indexOf('\n }\n',stop)+4;
+  assert.ok(cut>stop);let sharing=false,ready=true,closed=false,loading=false,calls=[],state=[],mode='success',available=true;
+  const button={disabled:false},sdk={init:async x=>{assert.equal(x.liffId,'12345678-fictional');},isInClient:()=>true,isLoggedIn:()=>true,isApiAvailable:x=>x==='shareTargetPicker'&&available,shareTargetPicker:async(m,o)=>{calls.push([m,o]);if(mode==='error')throw Error('unknown');return mode==='success'?{status:'success'}:undefined;}};
+  const ctx={window:{liff:sdk,SMStageUX:{isBusy:()=>false}},document:{body:{dataset:{liffId:'12345678-fictional'}}},$:()=>button,S:{actor:{role:'admin'}},sharing,ready,closed,loading,status:(...v)=>state.push(v),setTimeout,clearTimeout};
+  vm.createContext(ctx);vm.runInContext(source.slice(start,cut),ctx);
+  await ctx.shareAttendance();assert.equal(calls.length,1);assert.equal(calls[0][0][0].contents.footer.contents[0].action.uri,'https://liff.line.me/12345678-fictional?entry=attendance');assert.equal(calls[0][1].isMultiple,true);assert.equal(state.at(-1)[0],'success');assert.equal(button.disabled,false);
+  mode='cancel';await ctx.shareAttendance();assert.equal(state.at(-1)[0],'neutral');mode='error';await ctx.shareAttendance();assert.match(state.at(-1)[1],/トークを確認/);
+  available=false;await ctx.shareAttendance();assert.equal(calls.length,3);assert.equal(state.at(-1)[0],'warning');ctx.S.actor.role='member';await ctx.shareAttendance();assert.equal(calls.length,3);
+  console.log('Schedule LINE share: placement, public attendance URI, success/cancel/unknown/unavailable/admin gate PASS');
+ }
  await require('./check-tournament-device-ui.cjs')(assets);
  await require('./check-my-smash-device-ui.cjs')(assets);
  await require('./check-my-smash-gacha-ui.cjs')(assets);
