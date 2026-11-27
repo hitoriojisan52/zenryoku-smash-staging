@@ -254,6 +254,7 @@ const d=require('../scripts/app-native-business-stage.cjs');
  console.log('Native operation menu, ledger receipt placement, roster filters, all visitor and monthly clipboard format PASS (generated assets)');
  assert.match(assets['d1-developer-enroll.js'],/open.disabled=!allowed\|\|busy\|\|unknown/);
  assert.match(assets['live.html'],/id="d1PerfOpen"[^>]*hidden disabled/);
+ assert.match(menuHtml,/id="d1SystemStatusOpen"[^>]*hidden disabled/);assert.match(assets['live.html'],/id="d1SystemStatusDialog"/);assert.match(assets['live.js'],/SMD1SystemStatusUI\?\.setup/);assert.match(assets['d1-live-transport.js'],/developer\/system-status/);assert.match(assets['d1-audit-ui.js'],/developer\/system-status/);
  assert.match(assets['live.js'],/S.actor.developerAvailable===true&&window.SMD1Transport\?\.observePerformance/);
  {
   const vm=require('node:vm'),window={},samples=[];let tick=0,calls=0,reject=false;

@@ -1669,6 +1669,9 @@ async function main(){
       const [script,denied]=await Promise.all([fetch(c.origin+'/d1-app/liff/d1-audit-ui.js',{method:'GET',cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(10000)}),fetch(c.origin+'/d1-app/v1/developer/line-quota',{method:'POST',cache:'no-store',redirect:'manual',headers:{origin:c.origin,'x-zs-request':'1','content-type':'application/json'},body:'{}',signal:AbortSignal.timeout(10000)})]);
       if(script.status!==200||await script.text()!==require('./app-native-legacy-assets.cjs').legacyAssets(ROOT)['d1-audit-ui.js']||denied.status!==401)stop('LINE_QUOTA_PUBLIC_WITNESS_FAILED');
       console.log('ZS_APP_STAGE_LINE_QUOTA_READY: exact read-only UI script and anonymous refusal; authenticated provider values require device');
+      const statusDenied=await fetch(c.origin+'/d1-app/v1/developer/system-status',{method:'POST',cache:'no-store',redirect:'manual',headers:{origin:c.origin,'x-zs-request':'1','content-type':'application/json'},body:'{}',signal:AbortSignal.timeout(10000)});
+      if(statusDenied.status!==401)stop('SYSTEM_STATUS_PUBLIC_WITNESS_FAILED');
+      console.log('ZS_APP_STAGE_SYSTEM_STATUS_READY: exact shared UI script and anonymous refusal; authenticated device verification pending');
      }
      if(schemaMode.notificationState){
       const script=await fetch(c.origin+'/d1-app/liff/d1-notification-ui.js',{method:'GET',cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(10000)});
