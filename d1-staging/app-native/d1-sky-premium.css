@@ -162,7 +162,7 @@ body[data-sky-theme] .smash-menu-link:visited {color:#523600;}
   max-width:none;min-width:0;justify-self:end;align-self:start;flex-wrap:wrap;
  }
  body.stage-ui[data-sky-theme] :is(#participantCards,#visitorAdminCards,#visitorMineCards) .participant-card-buttons button{
-  min-height:44px;white-space:nowrap;
+  white-space:nowrap;
  }
  body.stage-ui[data-sky-theme] #scheduleList .schedule-card-actions{flex-wrap:wrap;}
 }
@@ -179,5 +179,5 @@ body.stage-ui[data-sky-theme] :is(#visitorAdminCards,#visitorMineCards) .partici
  max-width:100%;min-width:0;justify-self:end;align-self:start;flex-wrap:wrap;gap:5px;
 }
 body.stage-ui[data-sky-theme] :is(#visitorAdminCards,#visitorMineCards) .participant-card-content > .participant-card-buttons button{
- flex:0 0 auto;min-height:44px;white-space:nowrap;box-sizing:border-box;
+ flex:0 0 auto;white-space:nowrap;box-sizing:border-box;
 }
