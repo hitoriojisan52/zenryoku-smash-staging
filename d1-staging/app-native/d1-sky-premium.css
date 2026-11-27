@@ -302,3 +302,11 @@ body[data-sky-theme] #list .collection-tappable{cursor:pointer;}
 body[data-sky-theme] #list .collection-tappable .long-press-type{cursor:context-menu;}
 body[data-sky-theme] #adjustmentDirection{min-width:66px;width:auto;flex:none;margin:0;padding-inline:5px;}
 body[data-sky-theme] .adjustment-box .stage-money-save-pair{gap:6px;}
+
+/* Sticky toolbars sit inside the dialog's padding. Paint the top and side
+   gutters too, without changing the scroll container, layout or hit targets.
+   The zero-blur shadow ends exactly at the toolbar's bottom edge. */
+body.stage-ui[data-sky-theme] dialog.stage-has-toolbar > .stage-dialog-toolbar {
+ background:#fff;
+ box-shadow:0 -16px 0 16px #fff;
+}
