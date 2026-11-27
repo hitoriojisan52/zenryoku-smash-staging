@@ -36,7 +36,7 @@
   control.append(toggle('受付開始通知（全体メンション）',n.groupEnabled,snapshot.readOnly||!n.groupConfigured&&!n.groupEnabled,next=>mutate('/api/notification/settings',{kind:'group',memberId:null,enabled:next,expectedVersion:n.groupVersion,operationId:crypto.randomUUID()},'グループ通知設定',s=>s.notification?.groupEnabled===next)));
   state.textContent='毎月25日 12:00　'+(n.groupConfigured?'配信先登録済み':'配信先未登録')+(n.sendEnabled?'':'　自動配信停止中');
  }
- const kinds={group:'受付開始通知',follow:'個別フォロー通知',application:'利用申請通知',visitor:'ビジター申請通知',decision:'ビジター審査結果通知',run:'自動通知処理'},states={accepted:'✅ API受付成功',failed:'❌ API受付失敗',unknown:'⚠️ 結果不明',skipped:'見送り',queued:'配信待機中'};
+ const kinds={group:'受付開始通知',follow:'個別フォロー通知',application:'利用申請通知',visitor:'ビジター申請通知',decision:'ビジター審査結果通知',run:'自動通知処理'},states={accepted:'✅ API受付成功',failed:'API受付失敗',unknown:'結果不明',skipped:'見送り',queued:'配信待機中'};
  function render(){
   const list=$('d1NoticeRecords'),summary=$('d1NoticeSummary');list.replaceChildren();summary.replaceChildren();
   for(const [label,n] of [['受付開始',entries.filter(x=>x.kind==='group'&&x.status==='accepted').length+'件'],['個別通知',entries.filter(x=>x.kind==='follow'&&x.status==='accepted').reduce((a,x)=>a+x.count,0)+'通'],['消費目安',entries.reduce((a,x)=>a+x.estimated,0)+'通']]){const b=el('div',label);b.append(el('strong',n));summary.append(b);}
@@ -51,7 +51,7 @@
  async function load(){
   if(!allowed||!dlg.open||loading)return;loading=true;const n=++epoch,selected=$('d1NoticeMonth').value;entries=[];render();$('d1NoticeRefresh').disabled=$('d1NoticeMonth').disabled=true;status('processing','LINE通知履歴を読み込んでいます…');
   try{const v=await w.SMD1Transport.call('/api/notification/history',{month:selected});if(n!==epoch||!dlg.open||!allowed)return;if(!Array.isArray(v?.entries))throw Error();entries=v.entries;render();status('neutral','');}
-  catch{if(n===epoch&&dlg.open)status('error','❌ LINE通知履歴を取得できませんでした。');}
+  catch{if(n===epoch&&dlg.open)status('error','LINE通知履歴を取得できませんでした。');}
   finally{if(n===epoch){loading=false;$('d1NoticeRefresh').disabled=$('d1NoticeMonth').disabled=false;}}
  }
  open.addEventListener('click',()=>{if(!allowed||dlg.open)return;$('d1NoticeMonth').value=month();kind='all';for(const b of $('d1NoticeFilters').querySelectorAll('button'))b.setAttribute('aria-pressed',String(b.dataset.kind===kind));dlg.showModal();void load();});
@@ -72,7 +72,7 @@
    if(n!==planEpoch||!allowed||!planDlg.open)return;
    if(!Number.isFinite(Date.parse(v?.checkedAt))||typeof v.sendEnabled!=='boolean'||typeof v.limited!=='boolean'||!Array.isArray(v.days)||v.days.length>7||v.days.some(d=>!validDate(d.sendDate)||!validDate(d.practiceDate)||!Array.isArray(d.practices)||!d.practices.length||d.practices.some(p=>typeof p!=='string')||!Array.isArray(d.recipients)||d.recipients.length>500||d.recipients.some(m=>typeof m.name!=='string'||!Array.isArray(m.missing)||!m.missing.length||m.missing.some(i=>!Number.isInteger(i)||i<0||i>=d.practices.length))))throw Error();
    planChecked.textContent='確認日時：'+w.SMDate.dateTimeJst(v.checkedAt);
-   planMessage(v.sendEnabled?'neutral':'warning',v.limited?'⚠️ 限定検証中のため通常の配信予定は表示できません。':v.sendEnabled?'':'⚠️ 自動配信停止中（対象見込み）');
+   planMessage(v.sendEnabled?'neutral':'warning',v.limited?'限定検証中のため通常の配信予定は表示できません。':v.sendEnabled?'':'自動配信停止中（対象見込み）');
    if(!v.days.length&&!v.limited)planList.append(el('p','対象期間の受付中日程はありません。'));
    for(const d of v.days){
     const card=el('article','','native-notice-card'),header=el('div','','native-follow-plan-heading');
@@ -85,7 +85,7 @@
     }
     planList.append(card);
    }
-  }catch{if(n===planEpoch&&planDlg.open){clearPlan();planMessage('error','❌ 個別フォロー通知予定を取得できませんでした。');}}
+  }catch{if(n===planEpoch&&planDlg.open){clearPlan();planMessage('error','個別フォロー通知予定を取得できませんでした。');}}
   finally{if(n===planEpoch){planLoading=false;planRefresh.disabled=false;}}
  }
  if(planOpen&&planDlg){

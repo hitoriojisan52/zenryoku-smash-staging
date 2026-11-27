@@ -6,7 +6,7 @@
  const uuid=()=>crypto.randomUUID(),dialog=id=>$(id).showModal(),close=id=>{if($(id).open)$(id).close();};
  let loading=false,ready=false,closed=false;
  const status=(kind,message)=>{const n=$('schedulePageStatus');n.className='stage-system-message stage-system-message--'+kind;n.textContent=message;};
- const toast=message=>status('success','✅ '+message);
+ const toast=message=>status('success',message);
  function syncPayoutWeekday_(id,hint){const value=$(id).value,formatted=value?window.SMDate.date(value):'';const weekday=/\(([^)]+)\)$/.exec(formatted);$(hint).textContent=weekday?'（'+weekday[1]+'）':'';}
  function invalidate(){ready=false;SC.rows=[];$('scheduleList').replaceChildren();$('scheduleAdd').disabled=true;if($('scheduleCopy'))$('scheduleCopy').disabled=true;lockNativeMonths_('scheduleMonth','schedulePrevMonth','scheduleNextMonth');}
  function gateEdit(){if(closed||!ready||S.actor?.role!=='admin')throw Object.assign(Error('管理者権限と最新の日程を確認してください'),{code:'forbidden',status:403});}

@@ -268,6 +268,20 @@ const d=require('../scripts/app-native-business-stage.cjs');
   transport.observePerformance(()=>{throw Error('diagnostic only');});await transport.call('/api/session');assert.equal(calls,5);
   console.log('Native opt-in timing: no extra fetch, no identity or response values, stopped observer and isolated callback: PASS');
  }
+ {
+  const vm=require('node:vm'),window={};let sessions=0,apiCalls=0,gate=null,admin=true,denied=false;
+  vm.runInNewContext(assets['d1-live-transport.js'],{window,location:new URL('https://zenryoku-smash-app-native-business-stage.example.workers.dev/d1-app/liff/live.html'),AbortSignal,fetch:async(u,o)=>{
+   if(u.endsWith('/auth/session')){sessions++;if(gate)await gate;return Response.json(denied?{ok:false,error:'unauthorized'}:{ok:true,data:{authenticated:true,active:true,admin,role:admin?'admin':'member',csrfToken:'fresh-csrf',memberId:'M-test',participationAvailable:true,notificationAvailable:admin}},{status:denied?401:200});}
+   apiCalls++;assert.ok(u.endsWith('/notification/follow-plan'));assert.equal(o.headers['x-csrf-token'],'fresh-csrf');return Response.json({ok:true,data:{days:[]}});
+  }});
+  const api=window.SMD1Transport;let release;gate=new Promise(r=>release=r);
+  const concurrent=[api.call('/api/session'),api.call('/api/notification/follow-plan',{}),api.call('/api/session')];assert.equal(sessions,1);release();await Promise.all(concurrent);gate=null;assert.equal(apiCalls,1);
+  await api.call('/api/session');assert.equal(sessions,2); // no completed-response cache
+  admin=false;gate=new Promise(r=>release=r);const demotion=Promise.allSettled([api.call('/api/session'),api.call('/api/notification/follow-plan',{})]);assert.equal(sessions,3);release();const result=await demotion;gate=null;assert.equal(result[0].value.role,'member');assert.equal(result[1].status,'rejected');assert.equal(apiCalls,1);
+  denied=true;gate=new Promise(r=>release=r);const failed=Promise.allSettled([api.call('/api/session'),api.call('/api/session')]);assert.equal(sessions,4);release();assert.ok((await failed).every(v=>v.status==='rejected'));gate=null;denied=false;admin=true;
+  await api.call('/api/session');assert.equal(sessions,5);
+  console.log('Concurrent session reads: one in-flight GET, independent role checks, no stale cache, failure resets PASS');
+ }
  assert.match(assets['live-access-v2.js'],/roleLocked=[^;]*m.roleProtected===true/);
  assert.match(assets['live-access-v2.js'],/withdraw.disabled=[^;]*m.roleProtected===true/);
  assert.match(assets['d1-archive-review.js'],/developerFeaturesEnabled!==true\|\|actor\?\.developerAvailable===true/);
