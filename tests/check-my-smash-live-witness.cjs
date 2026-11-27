@@ -93,6 +93,30 @@ module.exports=async function(){
  sql.exec('SAVEPOINT bad_inventory');sql.exec('UPDATE app_smash_inventory SET quantity=quantity+1');assert.ok(bad()>0);sql.exec('ROLLBACK TO bad_inventory; RELEASE bad_inventory');
  sql.exec('SAVEPOINT bad_image');sql.exec("UPDATE app_smash_profile_images SET sha256=printf('%064d',1)||'x' WHERE 0");sql.exec("UPDATE app_smash_profile_images SET sha256=replace(sha256,substr(sha256,1,1),'x')");assert.ok(bad()>0);sql.exec('ROLLBACK TO bad_image; RELEASE bad_image');
  sql.exec('SAVEPOINT bad_journal');sql.exec("INSERT INTO app_smash_ticket_journal VALUES('ORPHAN','M-A','draw','N-01',-1,'2026-11-26T10:00:00Z')");assert.ok(bad()>0);sql.exec('ROLLBACK TO bad_journal; RELEASE bad_journal');
+ // Exercise the same one-time admin entry with a fictional trusted build map.
+ // These bytes are deliberately not artwork and never pass the release loader.
+ await change('pause');
+ sql.exec(fs.readFileSync(path.resolve(__dirname,'../d1-staging/app-native/my-smash-managed-card-candidate.sql'),'utf8'));
+ const {NR_CATALOG}=await import('../d1-staging/app-native/my-smash-nr-catalog-v2.mjs');
+ const fakeAssets=Object.fromEntries(NR_CATALOG.map(c=>['smash-nr-v2-'+c.cardId+'.webp',Buffer.from('RIFF0000WEBPfictional-'+c.cardId+'-test').toString('base64')]));
+ const control=sql.prepare("SELECT version FROM app_smash_draw_control WHERE singleton_key='smash'").get();
+ const refreshBody={operationId:randomUUID(),expectedVersion:ver,expectedDrawVersion:control.version,action:'nrCatalogRefresh'};
+ const nrCtx={...ctx(refreshBody),mySmashManagedEnabled:true,mySmashNrRefreshAssets:fakeAssets};
+ await assert.rejects(changeMySmashAdmin(ctx(refreshBody)),/forbidden/);
+ await assert.rejects(changeMySmashAdmin({...nrCtx,mySmashNrRefreshAssets:{}}),/unavailable/);
+ await assert.rejects(changeMySmashAdmin({...nrCtx,body:{...refreshBody,expectedDrawVersion:control.version+1}}),/conflict/);
+ sql.exec("INSERT INTO app_smash_managed_card_content(card_id,display_name,art_key,effect,version) VALUES('N-01','既存編集','S01','none',1)");
+ await assert.rejects(changeMySmashAdmin(nrCtx),/conflict/);
+ sql.exec("DELETE FROM app_smash_managed_card_content WHERE card_id='N-01'"); // fictional fixture only
+ const snapshot=()=>['app_smash_inventory','app_smash_ticket_journal','app_smash_operations','app_smash_card_marks'].map(t=>JSON.stringify(sql.prepare('SELECT * FROM '+t+' ORDER BY rowid').all()));
+ const beforeNr=snapshot();
+ const resultNr=await changeMySmashAdmin(nrCtx);assert.equal(resultNr.N,50);assert.equal(resultNr.R,30);ver++;
+ assert.deepEqual(await changeMySmashAdmin(nrCtx),resultNr);assert.deepEqual(snapshot(),beforeNr);
+ assert.equal(sql.prepare("SELECT COUNT(*) n FROM app_smash_cards WHERE rarity IN ('N','R')").get().n,80);
+ assert.equal(sql.prepare("SELECT state FROM app_smash_draw_control").get().state,'paused');
+ assert.equal((await readMySmashWallet(ctx({offset:0}))).catalogTotal,80);
+ assert.equal(bad(),0);
+ await assert.rejects(changeMySmashAdmin({...nrCtx,body:{...refreshBody,operationId:randomUUID(),expectedVersion:ver}}),/conflict/);
  await change('retire',{confirm:'retire'});assert.equal(bad(),0);
  console.log('My Smash live integrity: real candidate admin/profile/draw/exchange/mark/retire, exact card quantity, image read digest, corrupted receipts and journal rejected (SQLite only)');
  }finally{sql.close();}
