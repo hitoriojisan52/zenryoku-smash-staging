@@ -457,8 +457,26 @@ throw Error('unexpected path '+path);}};`;
    const checks=await evalInPage('(()=>{document.getElementById("cashDialog").close();const home=document.querySelector("h1[data-sky-icon]"),view=document.getElementById("homeReceiptView"),register=document.getElementById("receiptBtn"),amount=document.getElementById("expense");const ledger=document.getElementById("ledgerDialog");ledger.showModal();const table=ledger.querySelector(".ledger-table");const result={title:home&&home.textContent.trim(),receiptOrder:!!(view.compareDocumentPosition(register)&4)&&!!(register.compareDocumentPosition(amount)&4),table:getComputedStyle(table).display};ledger.close();return result;})()');
    assert.equal(checks.title,'集金管理');assert.ok(checks.receiptOrder);assert.equal(checks.table,width>=680?'table':'block',JSON.stringify(checks));
 
+
   }
   console.log('Sky responsive information density: real generated home/cash DOM at 420/800/1100px, single-column roster and two-column cash, no page overflow PASS');
+  // Verify actual painted pixels in the top gutter, not merely CSS declarations.
+  // Exercise the real generated dialogs, including narrow phones.
+  for(const width of [360,420,800,1100]){
+   const id=++seq;const response=await new Promise(resolve=>{pending.set(id,resolve);ws.send(JSON.stringify({id,method:'Emulation.setDeviceMetricsOverride',params:{width,height:740,deviceScaleFactor:1,mobile:false}}));});assert.ok(!response.error);
+   await evalInPage('location.href="/sky-layout-test";true');
+   await until(async()=>{try{return await evalInPage('location.pathname==="/sky-layout-test"&&document.readyState==="complete"');}catch{return false;}});
+   for(const dialogId of ['d1SystemStatusDialog','d1NoticeHistory']){
+    const mask=await evalInPage(`(()=>{const d=document.getElementById("${dialogId}"),h=d.querySelector(".stage-dialog-toolbar"),close=h.querySelector(".stage-dialog-top-close");const filler=document.createElement("div");filler.id="stickyMaskFixture";filler.style.cssText="height:1600px;min-height:1600px;background:#b50050";h.after(filler);d.showModal();const initial=h.getBoundingClientRect().top;d.scrollTop=200;const a=h.getBoundingClientRect(),b=d.getBoundingClientRect(),c=close.getBoundingClientRect(),s=getComputedStyle(h),pad=parseFloat(getComputedStyle(d).paddingTop);return {scroll:d.scrollTop,fixed:Math.abs(a.top-initial)<=1,gap:a.top-b.top,pad,bg:s.backgroundColor,shadow:s.boxShadow,close:document.elementFromPoint((c.left+c.right)/2,(c.top+c.bottom)/2)===close,x:Math.round((a.left+a.right)/2),y:Math.round((a.top+b.top)/2)};})()`);
+    assert.ok(mask.scroll>=190&&mask.fixed&&mask.gap>2&&mask.gap<=32&&mask.pad<=31&&mask.close,JSON.stringify(mask));
+    assert.equal(mask.bg,'rgb(255, 255, 255)');assert.equal(mask.shadow,'rgb(255, 255, 255) 0px -16px 0px 16px');
+    const shotId=++seq;const shot=await new Promise(resolve=>{pending.set(shotId,resolve);ws.send(JSON.stringify({id:shotId,method:'Page.captureScreenshot',params:{format:'png',clip:{x:mask.x,y:mask.y,width:1,height:1,scale:1}}}));});assert.ok(!shot.error&&shot.result?.data);
+    const pixel=await evalInPage('new Promise((resolve,reject)=>{const i=new Image();i.onload=()=>{const c=document.createElement("canvas");c.width=c.height=1;const ctx=c.getContext("2d");ctx.drawImage(i,0,0);resolve(Array.from(ctx.getImageData(0,0,1,1).data));};i.onerror=reject;i.src='+JSON.stringify('data:image/png;base64,'+shot.result.data)+';})');
+    assert.deepEqual(pixel,[255,255,255,255],JSON.stringify({width,dialogId,mask,pixel}));
+    await evalInPage('document.getElementById('+JSON.stringify(dialogId)+').close();document.getElementById("stickyMaskFixture").remove();true');
+   }
+  }
+  console.log('Sky sticky dialog top gutter: real Chromium painted white, fixed header and Close hit target at 360/420/800/1100px PASS');
   // Actual standalone visitor cards with three admin actions. Test both fold
   // width and wide tablet, not just the outer shell or a fabricated button.
   // Preserve the existing compact 30px stage-ui button-height contract.
