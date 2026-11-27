@@ -12,7 +12,8 @@
   <section class="attendance-summary" aria-label="回答状況">
    <p id="attendanceSummary" aria-live="polite"></p>
    <progress id="attendanceProgress" max="1" value="0" aria-label="回答済み件数"></progress>
-   <p id="attendanceUndecided" class="attendance-undecided" aria-live="polite" hidden></p>
+   <p id="attendanceUrgent" class="stage-system-message stage-system-message--warning" role="status" aria-live="polite" hidden></p>
+   <p id="attendanceUndecided" class="attendance-undecided stage-system-message stage-system-message--warning" aria-live="polite" hidden></p>
   </section>
   <div id="attendanceCards" class="attendance-cards"></div>
   <div id="attendanceEditor" class="attendance-editor" hidden>
