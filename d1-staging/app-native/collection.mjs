@@ -3,7 +3,7 @@ import {effectiveDutySql} from './effective-role.mjs';
  * Existing D1 schema, server-verified identity and session-fenced batch. */
 import {ScheduleWriteError,appNativeNowJst,appNativeHashRequest,appNativeLookupOperation} from './schedule-add.mjs';
 import {nativeFee,planLedgerDelta,compareNativeParticipant} from './participation-ledger.mjs';
-export const collectionErrorDetails=Object.freeze(['COLLECTION_FUTURE','COLLECTION_PRIOR','COLLECTION_CONFIRMED','COLLECTION_VERSION','COLLECTION_AMOUNT','COLLECTION_LEDGER','COLLECTION_OPERATION','COLLECTION_ROSTER']);
+export const collectionErrorDetails=Object.freeze(['COLLECTION_FUTURE','COLLECTION_PRIOR','COLLECTION_CONFIRMED','COLLECTION_VERSION','COLLECTION_LEDGER','COLLECTION_OPERATION','COLLECTION_ROSTER']);
 const fail=(c,detail)=>{const e=new ScheduleWriteError(c);if(collectionErrorDetails.includes(detail))e.detail=detail;throw e;};
 const q=(db,s,...v)=>db.prepare(s).bind(...v);
 const guard=(db,s,...v)=>q(db,"SELECT CASE WHEN ("+s+") THEN 1 ELSE json_extract('COLLECTION_GUARD_FAILED','$.ok') END AS authorized",...v);
@@ -34,7 +34,7 @@ function checkedRoster(rows,p){
 const rosterSnapshot=rows=>JSON.stringify(rows.map(a=>[a.participant_id,a.category,a.attending,a.version,a.completed,a.payment_version,a.payment_actor,a.payment_at]));
 const rosterFence=(db,id,rows)=>guard(db,"(SELECT json_group_array(json_array(participant_id,category,attending,version,completed,payment_version,payment_actor,payment_at)) FROM ("+rosterSql+"))=?",id,rosterSnapshot(rows));
 const collected=rows=>rows.reduce((n,a)=>n+(a.completed===1?a.fee:0),0);
-function validateMoney(p,rows){if(![p.income_yen,p.expense_yen,p.adjustment_yen,p.balance_yen,p.ledger_version].every(Number.isSafeInteger)||p.income_yen<0||p.expense_yen<0||p.income_yen!==collected(rows)+p.adjustment_yen)fail('conflict','COLLECTION_LEDGER');}
+function validateMoney(p,rows){if(![p.income_yen,p.expense_yen,p.adjustment_yen,p.balance_yen,p.ledger_version].every(Number.isSafeInteger)||p.expense_yen<0||p.income_yen!==collected(rows)+p.adjustment_yen)fail('conflict','COLLECTION_LEDGER');}
 const receipt=(a,op,id,target,operationId)=>{if(!a||a.operation!==op||a.actor_member_id!==id||a.target_id!==target)return null;let v;try{v=JSON.parse(a.result_json);}catch{return null;}return /^[a-f0-9]{64}$/.test(v?.requestHash||'')&&v.response?.operationId===operationId?v:null;};
 export async function lookupCollection({db,verifiedLineSubject:sub,body:b}={}){
  exact(b,['operationId','mode','targetId']);if(!opOk(b.operationId)||!['payment','category','adjustment','expense','cash.save'].includes(b.mode)||typeof b.targetId!=='string'||b.targetId.length>210)fail('invalid_input');
@@ -75,7 +75,6 @@ export async function changeCollection({db,verifiedLineSubject:sub,body:b,now,au
  if(payment&&!a)fail('not_found');
  if((payment?(a.payment_version??0):p.ledger_version)!==b.expectedVersion)fail('conflict','COLLECTION_VERSION');
  const delta=payment?((b.completed?1:0)-(a.completed===1?1:0))*a.fee:mode==='adjustment'?b.value-p.adjustment_yen:0;
- if(p.income_yen+delta<0)fail('conflict','COLLECTION_AMOUNT');
  let plan;try{plan=await planLedgerDelta(db,p,delta,{force:true,expectedVersion:p.ledger_version,...(mode==='expense'?{expense:b.value}:mode==='adjustment'?{adjustment:b.value}:{})});}catch(e){if(e?.code==='conflict')fail('conflict','COLLECTION_LEDGER');throw e;}
  const next=plan.changes.find(x=>x.rowId===p.row_id);if(!next)fail('conflict','COLLECTION_LEDGER');
  const stmts=[authority(db,sub,m.member_id),guard(db,"EXISTS(SELECT 1 FROM practices p JOIN ledger_rows l ON "+validLedger+" WHERE p.practice_id=? AND p.version=? AND "+canCollect+") AND NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=?) AND NOT EXISTS(SELECT 1 FROM participant_action_archive WHERE practice_id=? AND status<>'completed') AND NOT EXISTS(SELECT 1 FROM visitor_decision_archive WHERE practice_id=? AND status<>'completed')",id,p.version,today,b.operationId,id,id),rosterFence(db,id,roster)];

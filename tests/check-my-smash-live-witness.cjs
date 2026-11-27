@@ -33,6 +33,25 @@ module.exports=async function(){
  await assert.rejects(changeMySmashAdmin(ctx({operationId:randomUUID(),expectedVersion:ver,action:'editCard',cardId:'N-01',name:'拒否',artKey:'R-01'})),/invalid_input/);
  await assert.rejects(changeMySmashAdmin(ctx({operationId:randomUUID(),expectedVersion:ver,action:'lr',name:'拒否',artKey:'LR-ART-NOT-AVAILABLE'})),/invalid_input/);
  sql.exec("SAVEPOINT catalog_corrupt;UPDATE app_smash_card_content SET display_name='直接改変' WHERE card_id='N-01'");assert.equal(fixed(),false);sql.exec("ROLLBACK TO catalog_corrupt;RELEASE catalog_corrupt");assert.equal(fixed(),true);
+ // Synthetic refresh receipt replay, using fictional bytes only, never release assets.
+ {
+  const {NR_CATALOG}=await import('../d1-staging/app-native/my-smash-nr-catalog-v2.mjs');
+  const {refreshedCatalogMatches}=require('../scripts/my-smash-nr-witness.cjs');
+  const hash=x=>require('node:crypto').createHash('sha256').update(x).digest('hex');
+  const rows=NR_CATALOG.map(c=>({card_id:c.cardId,rarity:c.rarity,owner_member_id:null,enabled:1,display_name:c.name,art_key:c.artKey}));
+  const before=sql.prepare(smashCatalogWitnessSql().replace(' ORDER BY'," WHERE c.rarity IN ('N','R') ORDER BY")).all().map(x=>({cardId:x.card_id,rarity:x.rarity,name:x.display_name,artKey:x.art_key}));
+  const assets=Object.fromEntries(NR_CATALOG.map(c=>['smash-nr-v2-'+c.cardId+'.webp',Buffer.from('fictional-'+c.cardId).toString('base64')]));
+  const old=sql.prepare(smashFixedCatalogEditSql()).all(),operationId=randomUUID();
+  const refresh={kind:'nrCatalogRefresh',operation_id:operationId,before_json:JSON.stringify({version:ver,drawVersion:1,rows:before}),after_json:JSON.stringify({drawState:'paused',catalog:NR_CATALOG.map(c=>({cardId:c.cardId,rarity:c.rarity,name:c.name,artKey:c.artKey,sha256:hash('fictional-'+c.cardId)}))}),response_json:JSON.stringify({operationId,action:'nrCatalogRefresh',version:ver+1,N:50,R:30})};
+  const match=(rs,ed,as=assets)=>refreshedCatalogMatches(rs,ed,smashFixedCatalogMatches,NR_CATALOG,as);
+  assert.equal(match(rows,[...old,refresh]),true);
+  assert.equal(match(rows.slice(1),[...old,refresh]),false);
+  assert.equal(match(rows,[...old,refresh,refresh]),false);
+  assert.equal(match(rows,[...old,refresh,old[0]]),false);
+  assert.equal(match(rows,[...old,{...refresh,before_json:JSON.stringify({version:ver,drawVersion:1,rows:before.map((x,i)=>i?x:{...x,name:'改変'})})}]),false);
+  assert.equal(match(rows,[...old,refresh],{...assets,'smash-nr-v2-N-01.webp':Buffer.from('wrong').toString('base64')}),false);
+  assert.equal(smashFixedCatalogMatches(rows,[...old,refresh]),false); // actual release assets absent
+ }
  await change('formal',{memberId:'M-A',enabled:true});await change('start');
  await saveMySmashProfile(ctx({operationId:randomUUID(),expectedVersion:0,consent:'accepted',ownerEnabled:true,displayName:'架空',sampleId:'S01',imageAction:'upload',jpegBase64:require('./check-my-smash-image.cjs').sample}));assert.equal(bad(),0);
  await change('resume');await change('grant',{memberId:'M-A',amount:3,reason:'架空テスト <b>理由</b>'});
