@@ -1,8 +1,8 @@
-// Candidate-only content manifest. NOT imported by live Worker or UI.
-// R names explicitly approved in #517 comment 7212501234; N working list follows the subsequent proceed instruction.
-// Display sequence and storage IDs are deliberately different. Never reassign old IDs by sequence.
-// Reuse only semantically equivalent originals; retire other originals without deleting inventory/history.
-// Pure planner rejects unexpected edits. No database writes or deploy activation in this module.
+// N/R 80-card refresh candidate. Not connected to production or staging execution.
+// 2026/11/27 user explicitly permits acquired cards' names/art to change by existing ID.
+// Reuse N-01..24 and R-01..12; append N-25..50 and R-13..30. Never delete/rekey inventory or receipts.
+// Current names/art may have been edited by an authorized developer; capture them as compare-and-swap preconditions.
+// Managed-card overrides must also be checked by the integration layer before applying any change.
 export const NR_CATALOG=Object.freeze([
   {
     "displayNo": "N-01",
@@ -43,187 +43,187 @@ export const NR_CATALOG=Object.freeze([
   {
     "displayNo": "N-05",
     "rarity": "N",
-    "cardId": "NR2-N-05",
+    "cardId": "N-05",
     "name": "ガット",
     "artKey": "NR2-N-05",
-    "legacyCardId": null,
+    "legacyCardId": "N-05",
     "artBrief": "白いガットのコイル"
   },
   {
     "displayNo": "N-06",
     "rarity": "N",
-    "cardId": "N-05",
+    "cardId": "N-06",
     "name": "ラケットバッグ",
     "artKey": "NR2-N-06",
-    "legacyCardId": "N-05",
+    "legacyCardId": "N-06",
     "artBrief": "細長いラケットバッグ"
   },
   {
     "displayNo": "N-07",
     "rarity": "N",
-    "cardId": "NR2-N-07",
+    "cardId": "N-07",
     "name": "ユニフォーム",
     "artKey": "NR2-N-07",
-    "legacyCardId": null,
+    "legacyCardId": "N-07",
     "artBrief": "白と青のスポーツウェア"
   },
   {
     "displayNo": "N-08",
     "rarity": "N",
-    "cardId": "NR2-N-08",
+    "cardId": "N-08",
     "name": "リストバンド",
     "artKey": "NR2-N-08",
-    "legacyCardId": null,
+    "legacyCardId": "N-08",
     "artBrief": "青白のリストバンド"
   },
   {
     "displayNo": "N-09",
     "rarity": "N",
-    "cardId": "NR2-N-09",
+    "cardId": "N-09",
     "name": "タオル",
     "artKey": "NR2-N-09",
-    "legacyCardId": null,
+    "legacyCardId": "N-09",
     "artBrief": "折り畳んだタオル"
   },
   {
     "displayNo": "N-10",
     "rarity": "N",
-    "cardId": "NR2-N-10",
+    "cardId": "N-10",
     "name": "スポーツドリンク",
     "artKey": "NR2-N-10",
-    "legacyCardId": null,
+    "legacyCardId": "N-10",
     "artBrief": "透明ボトル"
   },
   {
     "displayNo": "N-11",
     "rarity": "N",
-    "cardId": "NR2-N-11",
+    "cardId": "N-11",
     "name": "シャトルケース",
     "artKey": "NR2-N-11",
-    "legacyCardId": null,
+    "legacyCardId": "N-11",
     "artBrief": "筒型シャトルケース"
   },
   {
     "displayNo": "N-12",
     "rarity": "N",
-    "cardId": "NR2-N-12",
+    "cardId": "N-12",
     "name": "膝サポーター",
     "artKey": "NR2-N-12",
-    "legacyCardId": null,
+    "legacyCardId": "N-12",
     "artBrief": "膝用サポーター"
   },
   {
     "displayNo": "N-13",
     "rarity": "N",
-    "cardId": "N-07",
+    "cardId": "N-13",
     "name": "ネット",
     "artKey": "NR2-N-13",
-    "legacyCardId": "N-07",
+    "legacyCardId": "N-13",
     "artBrief": "ネットの織り目と白帯"
   },
   {
     "displayNo": "N-14",
     "rarity": "N",
-    "cardId": "NR2-N-14",
+    "cardId": "N-14",
     "name": "ネットポール",
     "artKey": "NR2-N-14",
-    "legacyCardId": null,
+    "legacyCardId": "N-14",
     "artBrief": "支柱と台座"
   },
   {
     "displayNo": "N-15",
     "rarity": "N",
-    "cardId": "NR2-N-15",
+    "cardId": "N-15",
     "name": "コート",
     "artKey": "NR2-N-15",
-    "legacyCardId": null,
+    "legacyCardId": "N-15",
     "artBrief": "単独コートの俯瞰"
   },
   {
     "displayNo": "N-16",
     "rarity": "N",
-    "cardId": "NR2-N-16",
+    "cardId": "N-16",
     "name": "体育館",
     "artKey": "NR2-N-16",
-    "legacyCardId": null,
+    "legacyCardId": "N-16",
     "artBrief": "体育館全景"
   },
   {
     "displayNo": "N-17",
     "rarity": "N",
-    "cardId": "NR2-N-17",
+    "cardId": "N-17",
     "name": "スコアボード",
     "artKey": "NR2-N-17",
-    "legacyCardId": null,
+    "legacyCardId": "N-17",
     "artBrief": "得点板"
   },
   {
     "displayNo": "N-18",
     "rarity": "N",
-    "cardId": "N-06",
+    "cardId": "N-18",
     "name": "コートライン",
     "artKey": "NR2-N-18",
-    "legacyCardId": "N-06",
+    "legacyCardId": "N-18",
     "artBrief": "白線の接写"
   },
   {
     "displayNo": "N-19",
     "rarity": "N",
-    "cardId": "NR2-N-19",
+    "cardId": "N-19",
     "name": "モップ",
     "artKey": "NR2-N-19",
-    "legacyCardId": null,
+    "legacyCardId": "N-19",
     "artBrief": "フロアモップ"
   },
   {
     "displayNo": "N-20",
     "rarity": "N",
-    "cardId": "NR2-N-20",
+    "cardId": "N-20",
     "name": "ベンチ",
     "artKey": "NR2-N-20",
-    "legacyCardId": null,
+    "legacyCardId": "N-20",
     "artBrief": "体育館のベンチ"
   },
   {
     "displayNo": "N-21",
     "rarity": "N",
-    "cardId": "N-20",
+    "cardId": "N-21",
     "name": "スマッシュ",
     "artKey": "NR2-N-21",
-    "legacyCardId": "N-20",
+    "legacyCardId": "N-21",
     "artBrief": "オーバーヘッドの打球"
   },
   {
     "displayNo": "N-22",
     "rarity": "N",
-    "cardId": "NR2-N-22",
+    "cardId": "N-22",
     "name": "ジャンプスマッシュ",
     "artKey": "NR2-N-22",
-    "legacyCardId": null,
+    "legacyCardId": "N-22",
     "artBrief": "ジャンプして打つ選手"
   },
   {
     "displayNo": "N-23",
     "rarity": "N",
-    "cardId": "N-13",
+    "cardId": "N-23",
     "name": "クリア",
     "artKey": "NR2-N-23",
-    "legacyCardId": "N-13",
+    "legacyCardId": "N-23",
     "artBrief": "高く深い軌道"
   },
   {
     "displayNo": "N-24",
     "rarity": "N",
-    "cardId": "N-14",
+    "cardId": "N-24",
     "name": "ドロップ",
     "artKey": "NR2-N-24",
-    "legacyCardId": "N-14",
+    "legacyCardId": "N-24",
     "artBrief": "後方からネット際へ"
   },
   {
     "displayNo": "N-25",
     "rarity": "N",
-    "cardId": "NR2-N-25",
+    "cardId": "N-25",
     "name": "カット",
     "artKey": "NR2-N-25",
     "legacyCardId": null,
@@ -232,70 +232,70 @@ export const NR_CATALOG=Object.freeze([
   {
     "displayNo": "N-26",
     "rarity": "N",
-    "cardId": "N-15",
+    "cardId": "N-26",
     "name": "ヘアピン",
     "artKey": "NR2-N-26",
-    "legacyCardId": "N-15",
+    "legacyCardId": null,
     "artBrief": "ネット際の繊細な返球"
   },
   {
     "displayNo": "N-27",
     "rarity": "N",
-    "cardId": "N-16",
+    "cardId": "N-27",
     "name": "プッシュ",
     "artKey": "NR2-N-27",
-    "legacyCardId": "N-16",
+    "legacyCardId": null,
     "artBrief": "ネット際で押す"
   },
   {
     "displayNo": "N-28",
     "rarity": "N",
-    "cardId": "N-17",
+    "cardId": "N-28",
     "name": "ドライブ",
     "artKey": "NR2-N-28",
-    "legacyCardId": "N-17",
+    "legacyCardId": null,
     "artBrief": "水平に近い返球"
   },
   {
     "displayNo": "N-29",
     "rarity": "N",
-    "cardId": "N-19",
+    "cardId": "N-29",
     "name": "ロブ",
     "artKey": "NR2-N-29",
-    "legacyCardId": "N-19",
+    "legacyCardId": null,
     "artBrief": "下から高く上げる"
   },
   {
     "displayNo": "N-30",
     "rarity": "N",
-    "cardId": "N-18",
+    "cardId": "N-30",
     "name": "レシーブ",
     "artKey": "NR2-N-30",
-    "legacyCardId": "N-18",
+    "legacyCardId": null,
     "artBrief": "低い守備姿勢"
   },
   {
     "displayNo": "N-31",
     "rarity": "N",
-    "cardId": "N-11",
+    "cardId": "N-31",
     "name": "ショートサーブ",
     "artKey": "NR2-N-31",
-    "legacyCardId": "N-11",
+    "legacyCardId": null,
     "artBrief": "低く短いサーブ"
   },
   {
     "displayNo": "N-32",
     "rarity": "N",
-    "cardId": "N-12",
+    "cardId": "N-32",
     "name": "ロングサーブ",
     "artKey": "NR2-N-32",
-    "legacyCardId": "N-12",
+    "legacyCardId": null,
     "artBrief": "高く深いサーブ"
   },
   {
     "displayNo": "N-33",
     "rarity": "N",
-    "cardId": "NR2-N-33",
+    "cardId": "N-33",
     "name": "フォアハンド",
     "artKey": "NR2-N-33",
     "legacyCardId": null,
@@ -304,7 +304,7 @@ export const NR_CATALOG=Object.freeze([
   {
     "displayNo": "N-34",
     "rarity": "N",
-    "cardId": "NR2-N-34",
+    "cardId": "N-34",
     "name": "バックハンド",
     "artKey": "NR2-N-34",
     "legacyCardId": null,
@@ -313,7 +313,7 @@ export const NR_CATALOG=Object.freeze([
   {
     "displayNo": "N-35",
     "rarity": "N",
-    "cardId": "NR2-N-35",
+    "cardId": "N-35",
     "name": "クロス",
     "artKey": "NR2-N-35",
     "legacyCardId": null,
@@ -322,7 +322,7 @@ export const NR_CATALOG=Object.freeze([
   {
     "displayNo": "N-36",
     "rarity": "N",
-    "cardId": "NR2-N-36",
+    "cardId": "N-36",
     "name": "フェイント",
     "artKey": "NR2-N-36",
     "legacyCardId": null,
@@ -331,7 +331,7 @@ export const NR_CATALOG=Object.freeze([
   {
     "displayNo": "N-37",
     "rarity": "N",
-    "cardId": "NR2-N-37",
+    "cardId": "N-37",
     "name": "フットワーク",
     "artKey": "NR2-N-37",
     "legacyCardId": null,
@@ -340,7 +340,7 @@ export const NR_CATALOG=Object.freeze([
   {
     "displayNo": "N-38",
     "rarity": "N",
-    "cardId": "NR2-N-38",
+    "cardId": "N-38",
     "name": "ラウンドザヘッド",
     "artKey": "NR2-N-38",
     "legacyCardId": null,
@@ -349,7 +349,7 @@ export const NR_CATALOG=Object.freeze([
   {
     "displayNo": "N-39",
     "rarity": "N",
-    "cardId": "NR2-N-39",
+    "cardId": "N-39",
     "name": "基礎打ち",
     "artKey": "NR2-N-39",
     "legacyCardId": null,
@@ -358,7 +358,7 @@ export const NR_CATALOG=Object.freeze([
   {
     "displayNo": "N-40",
     "rarity": "N",
-    "cardId": "NR2-N-40",
+    "cardId": "N-40",
     "name": "ノック",
     "artKey": "NR2-N-40",
     "legacyCardId": null,
@@ -367,7 +367,7 @@ export const NR_CATALOG=Object.freeze([
   {
     "displayNo": "N-41",
     "rarity": "N",
-    "cardId": "NR2-N-41",
+    "cardId": "N-41",
     "name": "ストレッチ",
     "artKey": "NR2-N-41",
     "legacyCardId": null,
@@ -376,7 +376,7 @@ export const NR_CATALOG=Object.freeze([
   {
     "displayNo": "N-42",
     "rarity": "N",
-    "cardId": "NR2-N-42",
+    "cardId": "N-42",
     "name": "素振り",
     "artKey": "NR2-N-42",
     "legacyCardId": null,
@@ -385,7 +385,7 @@ export const NR_CATALOG=Object.freeze([
   {
     "displayNo": "N-43",
     "rarity": "N",
-    "cardId": "NR2-N-43",
+    "cardId": "N-43",
     "name": "シャトル拾い",
     "artKey": "NR2-N-43",
     "legacyCardId": null,
@@ -394,16 +394,16 @@ export const NR_CATALOG=Object.freeze([
   {
     "displayNo": "N-44",
     "rarity": "N",
-    "cardId": "N-10",
+    "cardId": "N-44",
     "name": "水分補給",
     "artKey": "NR2-N-44",
-    "legacyCardId": "N-10",
+    "legacyCardId": null,
     "artBrief": "ボトルで飲む選手"
   },
   {
     "displayNo": "N-45",
     "rarity": "N",
-    "cardId": "NR2-N-45",
+    "cardId": "N-45",
     "name": "シングルス",
     "artKey": "NR2-N-45",
     "legacyCardId": null,
@@ -412,16 +412,16 @@ export const NR_CATALOG=Object.freeze([
   {
     "displayNo": "N-46",
     "rarity": "N",
-    "cardId": "N-22",
+    "cardId": "N-46",
     "name": "ダブルス",
     "artKey": "NR2-N-46",
-    "legacyCardId": "N-22",
+    "legacyCardId": null,
     "artBrief": "同側に二人ずつの試合"
   },
   {
     "displayNo": "N-47",
     "rarity": "N",
-    "cardId": "NR2-N-47",
+    "cardId": "N-47",
     "name": "ミックスダブルス",
     "artKey": "NR2-N-47",
     "legacyCardId": null,
@@ -430,16 +430,16 @@ export const NR_CATALOG=Object.freeze([
   {
     "displayNo": "N-48",
     "rarity": "N",
-    "cardId": "N-21",
+    "cardId": "N-48",
     "name": "ラリー",
     "artKey": "NR2-N-48",
-    "legacyCardId": "N-21",
+    "legacyCardId": null,
     "artBrief": "シャトルを打ち合う"
   },
   {
     "displayNo": "N-49",
     "rarity": "N",
-    "cardId": "NR2-N-49",
+    "cardId": "N-49",
     "name": "休憩",
     "artKey": "NR2-N-49",
     "legacyCardId": null,
@@ -448,7 +448,7 @@ export const NR_CATALOG=Object.freeze([
   {
     "displayNo": "N-50",
     "rarity": "N",
-    "cardId": "NR2-N-50",
+    "cardId": "N-50",
     "name": "審判",
     "artKey": "NR2-N-50",
     "legacyCardId": null,
@@ -457,115 +457,115 @@ export const NR_CATALOG=Object.freeze([
   {
     "displayNo": "R-01",
     "rarity": "R",
-    "cardId": "NR2-R-01",
+    "cardId": "R-01",
     "name": "雷鳴スマッシュ",
     "artKey": "NR2-R-01",
-    "legacyCardId": null,
+    "legacyCardId": "R-01",
     "artBrief": "青い稲妻とスマッシュ"
   },
   {
     "displayNo": "R-02",
     "rarity": "R",
-    "cardId": "NR2-R-02",
+    "cardId": "R-02",
     "name": "天空の一撃",
     "artKey": "NR2-R-02",
-    "legacyCardId": null,
+    "legacyCardId": "R-02",
     "artBrief": "低い視点からジャンプ"
   },
   {
     "displayNo": "R-03",
     "rarity": "R",
-    "cardId": "NR2-R-03",
+    "cardId": "R-03",
     "name": "弾丸スマッシュ",
     "artKey": "NR2-R-03",
-    "legacyCardId": null,
+    "legacyCardId": "R-03",
     "artBrief": "シャトル接写と高速衝撃波"
   },
   {
     "displayNo": "R-04",
     "rarity": "R",
-    "cardId": "NR2-R-04",
+    "cardId": "R-04",
     "name": "零距離プッシュ",
     "artKey": "NR2-R-04",
-    "legacyCardId": null,
+    "legacyCardId": "R-04",
     "artBrief": "ネット際の鋭い押し込み"
   },
   {
     "displayNo": "R-05",
     "rarity": "R",
-    "cardId": "NR2-R-05",
+    "cardId": "R-05",
     "name": "連撃スマッシュ",
     "artKey": "NR2-R-05",
-    "legacyCardId": null,
+    "legacyCardId": "R-05",
     "artBrief": "一人の連続攻撃を残像で表現"
   },
   {
     "displayNo": "R-06",
     "rarity": "R",
-    "cardId": "NR2-R-06",
+    "cardId": "R-06",
     "name": "豪腕バックハンド",
     "artKey": "NR2-R-06",
-    "legacyCardId": null,
+    "legacyCardId": "R-06",
     "artBrief": "背中側から豪快に打つ"
   },
   {
     "displayNo": "R-07",
     "rarity": "R",
-    "cardId": "NR2-R-07",
+    "cardId": "R-07",
     "name": "渾身の一撃",
     "artKey": "NR2-R-07",
-    "legacyCardId": null,
+    "legacyCardId": "R-07",
     "artBrief": "全身をひねり振り抜く"
   },
   {
     "displayNo": "R-08",
     "rarity": "R",
-    "cardId": "R-02",
+    "cardId": "R-08",
     "name": "ネットの魔術師",
     "artKey": "NR2-R-08",
-    "legacyCardId": "R-02",
+    "legacyCardId": "R-08",
     "artBrief": "ネット前の幻想的な光"
   },
   {
     "displayNo": "R-09",
     "rarity": "R",
-    "cardId": "NR2-R-09",
+    "cardId": "R-09",
     "name": "幻影カット",
     "artKey": "NR2-R-09",
-    "legacyCardId": null,
+    "legacyCardId": "R-09",
     "artBrief": "相手の予測を裏切るカット"
   },
   {
     "displayNo": "R-10",
     "rarity": "R",
-    "cardId": "R-07",
+    "cardId": "R-10",
     "name": "絶妙ドロップ",
     "artKey": "NR2-R-10",
-    "legacyCardId": "R-07",
+    "legacyCardId": "R-10",
     "artBrief": "後方からネット直後へ落ちるシャトル"
   },
   {
     "displayNo": "R-11",
     "rarity": "R",
-    "cardId": "NR2-R-11",
+    "cardId": "R-11",
     "name": "奇跡のヘアピン",
     "artKey": "NR2-R-11",
-    "legacyCardId": null,
+    "legacyCardId": "R-11",
     "artBrief": "ネット上端のシャトル接写"
   },
   {
     "displayNo": "R-12",
     "rarity": "R",
-    "cardId": "NR2-R-12",
+    "cardId": "R-12",
     "name": "クロスの軌跡",
     "artKey": "NR2-R-12",
-    "legacyCardId": null,
+    "legacyCardId": "R-12",
     "artBrief": "俯瞰と対角線の光跡"
   },
   {
     "displayNo": "R-13",
     "rarity": "R",
-    "cardId": "NR2-R-13",
+    "cardId": "R-13",
     "name": "華麗なるフェイント",
     "artKey": "NR2-R-13",
     "legacyCardId": null,
@@ -574,16 +574,16 @@ export const NR_CATALOG=Object.freeze([
   {
     "displayNo": "R-14",
     "rarity": "R",
-    "cardId": "R-06",
+    "cardId": "R-14",
     "name": "鉄壁ディフェンス",
     "artKey": "NR2-R-14",
-    "legacyCardId": "R-06",
+    "legacyCardId": null,
     "artBrief": "低い守備姿勢で返球"
   },
   {
     "displayNo": "R-15",
     "rarity": "R",
-    "cardId": "NR2-R-15",
+    "cardId": "R-15",
     "name": "不屈のレシーブ",
     "artKey": "NR2-R-15",
     "legacyCardId": null,
@@ -592,7 +592,7 @@ export const NR_CATALOG=Object.freeze([
   {
     "displayNo": "R-16",
     "rarity": "R",
-    "cardId": "NR2-R-16",
+    "cardId": "R-16",
     "name": "奇跡のダイビング",
     "artKey": "NR2-R-16",
     "legacyCardId": null,
@@ -601,7 +601,7 @@ export const NR_CATALOG=Object.freeze([
   {
     "displayNo": "R-17",
     "rarity": "R",
-    "cardId": "NR2-R-17",
+    "cardId": "R-17",
     "name": "絶体絶命",
     "artKey": "NR2-R-17",
     "legacyCardId": null,
@@ -610,7 +610,7 @@ export const NR_CATALOG=Object.freeze([
   {
     "displayNo": "R-18",
     "rarity": "R",
-    "cardId": "NR2-R-18",
+    "cardId": "R-18",
     "name": "起死回生",
     "artKey": "NR2-R-18",
     "legacyCardId": null,
@@ -619,7 +619,7 @@ export const NR_CATALOG=Object.freeze([
   {
     "displayNo": "R-19",
     "rarity": "R",
-    "cardId": "NR2-R-19",
+    "cardId": "R-19",
     "name": "驚異の反射神経",
     "artKey": "NR2-R-19",
     "legacyCardId": null,
@@ -628,7 +628,7 @@ export const NR_CATALOG=Object.freeze([
   {
     "displayNo": "R-20",
     "rarity": "R",
-    "cardId": "NR2-R-20",
+    "cardId": "R-20",
     "name": "不落の要塞",
     "artKey": "NR2-R-20",
     "legacyCardId": null,
@@ -637,7 +637,7 @@ export const NR_CATALOG=Object.freeze([
   {
     "displayNo": "R-21",
     "rarity": "R",
-    "cardId": "NR2-R-21",
+    "cardId": "R-21",
     "name": "攻守一体",
     "artKey": "NR2-R-21",
     "legacyCardId": null,
@@ -646,7 +646,7 @@ export const NR_CATALOG=Object.freeze([
   {
     "displayNo": "R-22",
     "rarity": "R",
-    "cardId": "NR2-R-22",
+    "cardId": "R-22",
     "name": "完璧なローテーション",
     "artKey": "NR2-R-22",
     "legacyCardId": null,
@@ -655,7 +655,7 @@ export const NR_CATALOG=Object.freeze([
   {
     "displayNo": "R-23",
     "rarity": "R",
-    "cardId": "NR2-R-23",
+    "cardId": "R-23",
     "name": "勝利のハイタッチ",
     "artKey": "NR2-R-23",
     "legacyCardId": null,
@@ -664,16 +664,16 @@ export const NR_CATALOG=Object.freeze([
   {
     "displayNo": "R-24",
     "rarity": "R",
-    "cardId": "R-05",
+    "cardId": "R-24",
     "name": "黄金ラリー",
     "artKey": "NR2-R-24",
-    "legacyCardId": "R-05",
+    "legacyCardId": null,
     "artBrief": "暖かい光の白熱した攻防"
   },
   {
     "displayNo": "R-25",
     "rarity": "R",
-    "cardId": "NR2-R-25",
+    "cardId": "R-25",
     "name": "終わらないラリー",
     "artKey": "NR2-R-25",
     "legacyCardId": null,
@@ -682,16 +682,16 @@ export const NR_CATALOG=Object.freeze([
   {
     "displayNo": "R-26",
     "rarity": "R",
-    "cardId": "R-10",
+    "cardId": "R-26",
     "name": "逆転スマッシュ",
     "artKey": "NR2-R-26",
-    "legacyCardId": "R-10",
+    "legacyCardId": null,
     "artBrief": "劣勢からのスマッシュ"
   },
   {
     "displayNo": "R-27",
     "rarity": "R",
-    "cardId": "NR2-R-27",
+    "cardId": "R-27",
     "name": "土壇場の奇跡",
     "artKey": "NR2-R-27",
     "legacyCardId": null,
@@ -700,7 +700,7 @@ export const NR_CATALOG=Object.freeze([
   {
     "displayNo": "R-28",
     "rarity": "R",
-    "cardId": "NR2-R-28",
+    "cardId": "R-28",
     "name": "限界突破",
     "artKey": "NR2-R-28",
     "legacyCardId": null,
@@ -709,16 +709,16 @@ export const NR_CATALOG=Object.freeze([
   {
     "displayNo": "R-29",
     "rarity": "R",
-    "cardId": "R-11",
+    "cardId": "R-29",
     "name": "勝負の一打",
     "artKey": "NR2-R-29",
-    "legacyCardId": "R-11",
+    "legacyCardId": null,
     "artBrief": "緊迫した決定的な打球"
   },
   {
     "displayNo": "R-30",
     "rarity": "R",
-    "cardId": "NR2-R-30",
+    "cardId": "R-30",
     "name": "歓喜の瞬間",
     "artKey": "NR2-R-30",
     "legacyCardId": null,
@@ -979,17 +979,19 @@ export const LEGACY_CATALOG=Object.freeze([
     "enabled": true
   }
 ].map(Object.freeze));
-export function planNrCatalogV2(rows) {
-  if(!Array.isArray(rows)||rows.length!==LEGACY_CATALOG.length)throw new Error("unexpected legacy catalog size");
-  const current=new Map(rows.map(x=>[x.cardId,x]));
-  if(current.size!==rows.length)throw new Error("duplicate legacy card");
-  for(const expected of LEGACY_CATALOG){
-    const found=current.get(expected.cardId);
-    if(!found||["rarity","name","artKey","enabled"].some(k=>found[k]!==expected[k]))throw new Error("legacy catalog changed: "+expected.cardId);
-  }
-  const reuse=NR_CATALOG.filter(x=>x.legacyCardId);
-  const add=NR_CATALOG.filter(x=>!x.legacyCardId);
-  const retained=new Set(reuse.map(x=>x.cardId));
-  const retire=LEGACY_CATALOG.filter(x=>!retained.has(x.cardId)).map(x=>({cardId:x.cardId,rarity:x.rarity,name:x.name,artKey:x.artKey,enabled:false}));
-  return {reuse,add,retire};
+export const NR_COUNTS=Object.freeze({N:50,R:30});
+const validRow=(r)=>r&&typeof r.cardId==='string'&&typeof r.name==='string'&&r.name.trim()&&typeof r.artKey==='string'&&r.artKey.trim()&&r.enabled===true;
+const same=(a,b)=>a.cardId===b.cardId&&a.rarity===b.rarity&&a.name===b.name&&a.artKey===b.artKey&&a.enabled===b.enabled;
+export function planNrCatalogV2(rows){
+ if(!Array.isArray(rows)||![36,80].includes(rows.length))throw new Error('unexpected catalog size');
+ const current=new Map(rows.map(x=>[x?.cardId,x]));
+ if(current.size!==rows.length)throw new Error('duplicate card ID');
+ const legacy=new Map(LEGACY_CATALOG.map(x=>[x.cardId,x]));
+ if(rows.length===80){
+  // Idempotent only if all target rows match; never overwrite later manual edits on replay.
+  if(!NR_CATALOG.every(x=>current.has(x.cardId)&&same(current.get(x.cardId),{...x,enabled:true})))throw new Error('existing expanded catalog differs; reconcile without replay');
+  return {state:'already-applied',update:[],add:[]};
+ }
+ for(const [id,old] of legacy){const found=current.get(id);if(!validRow(found)||found.rarity!==old.rarity)throw new Error('invalid legacy card: '+id);}
+ return {state:'ready',update:NR_CATALOG.filter(x=>legacy.has(x.cardId)).map(x=>({before:{...current.get(x.cardId)},after:{...x,enabled:true}})),add:NR_CATALOG.filter(x=>!legacy.has(x.cardId)).map(x=>({...x,enabled:true}))};
 }
