@@ -177,7 +177,7 @@ export async function manualRegisterMember({db,session:s,body:b,auditHmacKey,now
  exact(b,['operationId','lineUserId','displayName','nameKana','identityConfirmed']);
  if(!opOk(b.operationId)||typeof b.lineUserId!=='string'||!/^U[0-9a-f]{32}$/.test(b.lineUserId)||b.identityConfirmed!==true)fail('invalid_input');
  if(s?.source!=='liff'||!s.memberBinding)fail('forbidden');
- const actor=s.memberBinding,sub=b.lineUserId,{name,kana}=nameFields(b),at=stamp(now),op=b.operationId;
+ const actor=s.memberBinding,sub=b.lineUserId,{name,kana}=nameFields(b,true),at=stamp(now),op=b.operationId;
  const hash=await appNativeHashRequest(auditHmacKey,[manualOperation,actor,sub,name,kana]);
  const prior=await appNativeLookupOperation(db,op);
  if(prior){const v=manualReceipt(prior,actor,op);if(!v||v.requestHash!==hash)fail('conflict');return done(v.response);}
