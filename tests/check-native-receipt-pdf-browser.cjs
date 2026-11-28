@@ -136,7 +136,7 @@ throw Error('unexpected path '+path);}};`;
   if(req.url.startsWith('/sky-select-state/')){
    const name=req.url.slice('/sky-select-state/'.length);
    if(!['live.html','registration.html','attendance.html','visitor.html','visitor-admin.html','schedule-master.html','participants.html','participants-tall.html','match.html','match-view.html','guest.html','my-smash.html','my-smash-gacha.html'].includes(name)) {res.statusCode=404;return res.end();}
-   res.setHeader('content-type','text/html');return res.end(generated[name].replace(/<script\\b[^>]*>[\\s\\S]*?<\\/script>/g,'').replace(/(href|src)="(?!https?:|\\/)([^"]+)"/g,'$1="/$2"'));
+   res.setHeader('content-type','text/html');return res.end(generated[name].replace(/<script\b[^>]*>[\s\S]*?<\/script>/g,'').replace(/(href|src)="(?!https?:|\/)([^"]+)"/g,'$1="/$2"'));
   }
   if(req.url==='/sky-schedule-layout-test'){res.setHeader('content-type','text/html');return res.end(generated['schedule-master.html'].replace(/<script\b[^>]*>[\s\S]*?<\/script>/g,''));}
   if(req.url==='/sky-layout-test'){res.setHeader('content-type','text/html');return res.end(generated['live.html'].replace(/<script\b[^>]*>[\s\S]*?<\/script>/g,''));}
