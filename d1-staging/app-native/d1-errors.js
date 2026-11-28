@@ -101,7 +101,7 @@
   const special=['invalid_input','conflict','forbidden'].includes(e?.code)&&own(businessReasons,e?.detail)?businessReasons[e.detail]:['PAY','HOME','CASH'].includes(g[0])&&own(collection,e?.detail)&&['invalid_input','conflict'].includes(e.code)?collection[e.detail]:g[0]==='FIN'&&own(ledger,e?.detail)&&['invalid_input','conflict'].includes(e.code)?ledger[e.detail]:g[0]==='MATCH'&&own(match,e?.detail)&&['invalid_input','conflict'].includes(e.code)?match[e.detail]:g[0]==='MATCH'&&own(match,e?.code)?match[e.code]:null;
   const status=Number(e?.status),raw=String(e?.message||'');
   const fallback=status===400?categories.invalid_input:status===401?categories.unauthorized:status===403?categories.forbidden:status===404?categories.not_found:status===409?categories.conflict:status>=500?categories.unavailable:/Failed to fetch|NetworkError|Load failed|fetch failed|通信に失敗|ネットワーク/i.test(raw)?categories.NETWORK_ERROR:e?.name==='TimeoutError'||e?.name==='AbortError'?categories.REQUEST_TIMEOUT:['GENERAL','処理エラー','操作を完了できませんでした。管理者に連絡してください。'];
-  const row=special||(own(categories,e?.code)?categories[e.code]:fallback);
+  const row=e?.appliedButRefreshFailed===true?categories.APPLIED_REFRESH_FAILED:special||(own(categories,e?.code)?categories[e.code]:fallback);
   const code='ZS-'+g[0]+action+'-'+row[0];
   const title=special||String(e?.code||'').startsWith('RECEIPT_AFTER_LEDGER_')?row[1]:g[1]+'：'+row[1]; // code remains internal only
   return {title,message:row[2],code};

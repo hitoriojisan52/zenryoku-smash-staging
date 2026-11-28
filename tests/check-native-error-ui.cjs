@@ -22,6 +22,7 @@ for(const [path,detail,word,code] of [
  ['/api/tournament/change','TOURNAMENT_DUPLICATE','大会名称','conflict']
 ]){const item=d({apiPath:path,detail,code,message:'private raw value'});assert.ok(item.message.includes(word),detail);assert.doesNotMatch(JSON.stringify(item),/private raw value/);}
 assert.match(d({code:'conflict'}).message,/可能性/);
+assert.match(d({appliedButRefreshFailed:true,code:'forbidden',apiPath:'/api/member/manage/edit'}).message,/保存済みの可能性.*再送せず/);
 for(const [detail,word,code,path] of [
  ['MANUAL_LINE_ID','33文字','invalid_input','developer/manual-member-register'],
  ['MANUAL_IDENTITY','本人ID','invalid_input','developer/manual-member-register'],

@@ -92,10 +92,13 @@ window.SMD1Transport={call:async(path,body)=>{
  attendanceTest.calls.push([path,body]);
  if(path==='/api/session')return {role:'member',memberId:'M-fictional',participationAvailable:true};
  if(path==='/api/participant/view'){if(attendanceTest.holdRoster)await new Promise(r=>{attendanceTest.releaseRoster=r;});return {readOnly:true,practices:dates,practiceId:body.practiceId||dates[0].practiceId,participants:[{name:'架空参加者',category:'member',attendanceStatus:'attend',number:1,memo:'架空備考'}]};}
+ if(path==='/api/attendance/mine'&&attendanceTest.failRead)throw Object.assign(Error('fictional read failure'),{code:'unavailable',status:503});
  if(path==='/api/attendance/mine')return {memberName:'架空本人',today:'2099-12-25',practices:dates.map(p=>({...p})),answers:answers.map(a=>({...a}))};
  if(path==='/api/attendance/submit'){
+  if(attendanceTest.refuse)throw Object.assign(Error('fictional refusal'),{code:'conflict',detail:'FINANCE_CONFIRMED',status:409,apiPath:path});
   const a=answers.find(a=>a.practiceId===body.practiceId);if(!a||a.version!==body.expectedVersion)throw Error('fixture version');
   Object.assign(a,{registered:true,attending:body.attending,attendanceStatus:body.attendanceStatus,category:body.category??a.category,memo:body.memo,version:a.version===null?0:a.version+1,reportedAt:'2026-11-25T00:00:00Z'});
+  if(attendanceTest.failAfterSave)attendanceTest.failRead=true;
   return {...body,participantId:'M-fictional',version:a.version,reportedAt:a.reportedAt};
  }
  throw Error('unexpected API');
@@ -424,6 +427,19 @@ throw Error('unexpected path '+path);}};`;
   await until(()=>evalInPage('!!document.querySelector(".attendance-category-token")&&!document.getElementById("attendanceReload").disabled'));
   const categoryLayout=await evalInPage('(()=>{const t=document.querySelector(".attendance-category-token"),b=t.parentElement.querySelector(".attendance-badge"),r=t.getBoundingClientRect(),s=b.getBoundingClientRect();return {below:r.top>=s.bottom,aligned:Math.abs((r.left+r.right-s.left-s.right)/2)<=2,text:t.textContent}})()');
   assert.deepEqual(categoryLayout,{below:true,aligned:true,text:'メンバー'});
+  await evalInPage('attendanceTest.refuse=true;document.querySelector(".attendance-card-header").click();document.getElementById("attendanceAbsent").click();document.getElementById("attendanceSave").click()');
+  await until(()=>evalInPage('!document.getElementById("attendanceReload").disabled&&document.getElementById("attendanceStatus").textContent.includes("収支は確定済み")'));
+  assert.equal(await evalInPage('document.getElementById("attendanceSave").disabled'),true);
+  await evalInPage('attendanceTest.refuse=false;document.getElementById("attendanceReload").click()');
+  await until(()=>evalInPage('!document.getElementById("attendanceReload").disabled&&document.getElementById("attendanceEditor").hidden'));
+  await evalInPage('attendanceTest.failAfterSave=true;document.querySelector(".attendance-card-header").click();document.getElementById("attendanceAbsent").click();document.getElementById("attendanceSave").click()');
+  await until(()=>evalInPage('!document.getElementById("attendanceReload").disabled&&document.getElementById("attendanceStatus").textContent.includes("保存済みですが一覧の更新に失敗")'));
+  assert.equal(await evalInPage('document.getElementById("attendanceSave").disabled'),true);
+  const submitted=await evalInPage('attendanceTest.calls.filter(x=>x[0]==="/api/attendance/submit").length');
+  await evalInPage('document.getElementById("attendanceSave").click();attendanceTest.failAfterSave=false;attendanceTest.failRead=false;document.getElementById("attendanceReload").click()');
+  await until(()=>evalInPage('!document.getElementById("attendanceReload").disabled&&document.getElementById("attendanceEditor").hidden'));
+  assert.equal(await evalInPage('attendanceTest.calls.filter(x=>x[0]==="/api/attendance/submit").length'),submitted);
+  console.log('Attendance known rejection versus committed refresh failure, refresh-only recovery PASS');
   await evalInPage('document.getElementById("attendanceClose").click()');
   assert.equal(await evalInPage('attendanceTest.closed&&document.getElementById("attendanceForm").hidden'),true);
   assert.equal(await evalInPage('document.getElementById("attendanceUrgent").hidden'),true);
