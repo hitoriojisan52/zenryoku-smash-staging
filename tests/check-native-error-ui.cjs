@@ -12,7 +12,15 @@ for(const name of ['stage-ui.js','match-confirm.js']){
 }
 assert.match(assets['stage-ui.js'],/function errorDetails\(e\)\{return w\.SMD1Errors\.details\(e\); \}/);
 assert.match(assets['match-confirm.js'],/function errorDetails\(error, labelForId\) \{return global\.SMD1Errors\.details\(error,'MATCH'\);\}/);
+// The old Pages functions remain in the source, but D1 has no reference to them.
+for(const [name,old,scope] of [['registration.js','safeError','REGISTRATION'],['guest.js','guestErrorText_','MATCH']]){
+ assert.doesNotMatch(assets[name],new RegExp('\\b'+old+'\\b'),name);
+ assert.ok(assets[name].includes("window.SMD1Errors.details(e,'"+scope+"')"),name);
+ new vm.Script(assets[name],{filename:name});
+}
 const d=window.SMD1Errors.details;
+assert.match(d({code:'OPERATION_UNCONFIRMED'},'REGISTRATION').message,/再送せず/);
+assert.match(d({code:'GUEST_LINK_INVALID'},'MATCH').message,/新しいQR/);
 assert.equal(d({code:'invalid_input',detail:'LEDGER_DATE_FUTURE',apiPath:'/api/ledger/change',apiAction:'add'}).code,'ZS-FIN-ADD-FUTURE');
 assert.match(d({code:'invalid_input',detail:'LEDGER_AMOUNT',apiPath:'/api/ledger/change',apiAction:'edit'}).title,/収支金額エラー/);
 assert.equal(d({code:'D1_OPERATION_UNKNOWN',status:503,apiPath:'/api/ledger/change',apiAction:'add'}).code,'ZS-FIN-ADD-UNKNOWN');
