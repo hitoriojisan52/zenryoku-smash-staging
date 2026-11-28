@@ -441,7 +441,7 @@ const d=require('../scripts/app-native-business-stage.cjs');
   async batch(items){db.exec('BEGIN IMMEDIATE');try{const out=[];for(const x of items)out.push(x.isRead?await x.all():await x.run());db.exec('COMMIT');return out;}catch(e){db.exec('ROLLBACK');throw e;}}
  };
  const autoEnv={...setupEnv,APP_NATIVE_BFF_DB:nativeDb,ZS_APP_STAGE_CRON_ENABLED:'true'};
- const event={cron:BUSINESS_STAGE_CRON},before25=()=>new Date('2026-11-24T14:59:00Z'),at25=()=>new Date('2026-11-24T15:00:00Z');
+ const event={cron:BUSINESS_STAGE_CRON,scheduledTime:Date.parse('2026-11-24T15:00:00Z')},before25=()=>new Date('2026-11-24T14:59:00Z'),at25=()=>new Date('2026-11-24T15:00:00Z');
  // Approved notification fixture uses the real schema and single atomic batch.
  db.exec('SAVEPOINT notification_fixture');
  for(const p of ['developer-candidate.sql','notification-candidate.sql'])db.exec(require('node:fs').readFileSync(require('node:path').resolve(__dirname,'../d1-staging/app-native',p),'utf8'));
@@ -465,7 +465,17 @@ const d=require('../scripts/app-native-business-stage.cjs');
  assert.equal((await handleBusinessStageScheduled(event,autoEnv,{clock:before25})).committed,0);
  assert.equal((await handleBusinessStageScheduled(event,autoEnv,{clock:at25})).committed,1);
  assert.equal((await handleBusinessStageScheduled(event,autoEnv,{clock:at25})).committed,0);
- assert.equal((await handleBusinessStageScheduled({cron:'*/15 * * * *'},autoEnv,{clock:at25})).committed,0);
+ // A new practice registered after the monthly midnight must remain pending,
+ // even if the original event is replayed on day 25 or daily cron runs on 26.
+ const lateId='PR-SYN-AUTO-LATE';db.prepare("INSERT INTO practices(practice_id,practice_date,place,start_time,end_time,hours,enabled,version) VALUES(?,'2026-12-02','架空','09:00','13:00',4,0,1)").run(lateId);
+ db.prepare("INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES('OP-SYN-AUTO-LATE','schedule.add',?, '2026-11-24T15:01:00.000Z',?, '{}')").run(fixtureMember,lateId);
+ const late25=()=>new Date('2026-11-24T15:02:00Z'),at26=()=>new Date('2026-11-25T15:00:00Z');
+ assert.equal((await handleBusinessStageScheduled(event,autoEnv,{clock:late25})).committed,0);
+ assert.equal((await handleBusinessStageScheduled({cron:'*/15 * * * *'},autoEnv,{clock:late25})).committed,0);
+ assert.equal((await handleBusinessStageScheduled({...event,scheduledTime:at26().getTime()},autoEnv,{clock:at26})).committed,0);
+ assert.equal((await handleBusinessStageScheduled({...event,scheduledTime:event.scheduledTime-86400000},autoEnv,{clock:late25})).committed,0);
+ assert.equal(db.prepare('SELECT enabled FROM practices WHERE practice_id=?').get(lateId).enabled,0);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM ledger_rows WHERE practice_id=?').get(lateId).n,0);
  assert.equal(db.prepare("SELECT enabled FROM practices WHERE practice_id='PR-SYN-AUTO-0001'").get().enabled,1);
  assert.equal(db.prepare("SELECT enabled FROM practices WHERE practice_id='PR-SYN-AUTO-0002'").get().enabled,0);
  assert.equal(db.prepare("SELECT balance_yen FROM ledger_rows WHERE practice_id='PR-SYN-AUTO-0001'").get().balance_yen,1000);

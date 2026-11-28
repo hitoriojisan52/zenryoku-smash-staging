@@ -37,8 +37,8 @@ const assert=require('node:assert/strict');
            async all(){
              touched++;
              return {success:true,results:[
-               {practice_id:'PR-test000001',practice_date:'2026-11-24',version:1},
-               {practice_id:'PR-test000002',practice_date:'2026-11-25',version:1}
+               {practice_id:'PR-test000001',practice_date:'2026-11-25',version:1},
+               {practice_id:'PR-test000002',practice_date:'2026-12-25',version:1}
              ]};
            }
          };
@@ -51,7 +51,12 @@ const assert=require('node:assert/strict');
      throw Error('synthetic independent D1 batch failure');
    }
  };
- const fixtureNow=d('2026-11-23T15:00:00Z');
+ const fixtureNow=d('2026-11-24T15:00:00Z');
+ const untouched=touched;
+ for(const time of ['2026-11-23T15:00:00Z','2026-11-25T15:00:00Z','2026-12-01T00:00:00Z']){
+  const skipped=await run({db,auditHmacKey:key,now:d(time)});assert.equal(skipped.monthlySkipped,true);assert.equal(skipped.committed,0);
+ }
+ assert.equal(touched,untouched,'non-25th must not even read candidates');
  const x=await run({db,auditHmacKey:key,now:fixtureNow});
  assert.equal(x.checked,2);
  assert.equal(x.unknown,2,'one failure cannot stop another schedule');

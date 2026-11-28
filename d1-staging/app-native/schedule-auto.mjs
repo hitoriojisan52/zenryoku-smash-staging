@@ -1,15 +1,14 @@
 /**
  * Automatic schedule acceptance for a dedicated new app-native D1 service.
  * Not imported by the existing 47-route Worker. The only permitted caller is
- * a trusted Cloudflare scheduled() event, or the narrow authenticated admin
- * post-registration hook for exactly the newly committed practice. No public auto route.
+ * a trusted Cloudflare monthly scheduled() event on JST day 25. No public auto route.
  *
  * Each schedule uses the same ledger-chain and later-confirmation checks as
  * manual schedule.confirm. Practice + zero-yen ledger + audit must commit in
  * one D1.batch(). One failed practice must not stop the remaining candidates.
  */
 import {CONFIRM_LEDGER_SQL, CONFIRM_PRACTICE_SQL} from './schedule-confirm.mjs';
-import {appNativeHashRequest,appNativeCurrentAdmin} from './schedule-add.mjs';
+import {appNativeHashRequest} from './schedule-add.mjs';
 const deny = code => { throw new Error('schedule_auto_'+code); };
 const validDate = v => typeof v==='string' &&
   /^\d{4}-\d{2}-\d{2}$/.test(v) &&
@@ -42,6 +41,8 @@ export const AUTO_AUDIT_SQL = "INSERT INTO operation_audit(operation_id,operatio
 const CANDIDATE_SQL = "SELECT practice_id,practice_date,version "+
  "FROM practices WHERE enabled=0 AND confirm_operation_id IS NULL "+
  "AND practice_date>=? AND practice_date<=? "+
+ "AND NOT EXISTS(SELECT 1 FROM operation_audit a WHERE a.target_id=practices.practice_id "+
+ "AND a.operation IN ('schedule.add','schedule.edit') AND a.timestamp_raw>?) "+
  "ORDER BY practice_date,practice_id LIMIT ?";
 const READY_SQL = "SELECT generation FROM app_setup_state "+
   "WHERE singleton_key='app' AND state='ready' AND generation>=2";
@@ -91,7 +92,7 @@ async function lookupWitness(db,opId,candidate,hash) {
     w.kind==='practice' && w.status==='open' &&
     w.created_by_member_id===null;
 }
-async function commitOne(db,candidate,key,now,window,authority=null) {
+async function commitOne(db,candidate,key,now,window) {
   const id=candidate.practice_id,ver=candidate.version;
   const opId=await operationId(id,ver);
   const requestHash=await appNativeHashRequest(key,['schedule.auto',id,ver]);
@@ -103,15 +104,13 @@ async function commitOne(db,candidate,key,now,window,authority=null) {
   const record=JSON.stringify({requestHash,expectedVersion:ver,
     windowStart:window.start,windowEnd:window.end,response});
   try {
-    const fence=authority?[db.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM members WHERE member_id=? AND line_user_id=? AND active=1 AND is_admin=1) THEN 1 ELSE json_extract('AUTO_ADMIN_CHANGED','$.ok') END AS authorized").bind(authority.memberId,authority.sub)]:[];
-    const batch=await db.batch([...fence,
+    const batch=await db.batch([
       db.prepare(AUTO_LEDGER_SQL).bind(opId,id,ver,window.start,window.end),
       db.prepare(AUTO_PRACTICE_SQL).bind(opId,id,ver,opId),
       db.prepare(AUTO_AUDIT_SQL).bind(opId,now.toISOString(),id,record)
     ]);
-    if(Array.isArray(batch)&&batch.length===3+fence.length &&
-      (!authority||batch[0]?.success===true&&batch[0].results?.[0]?.authorized===1)&&
-      batch.slice(fence.length).every(x=>x?.success===true && x.meta?.changes===1))
+    if(Array.isArray(batch)&&batch.length===3 &&
+      batch.every(x=>x?.success===true && x.meta?.changes===1))
       return 'committed';
   } catch {/* Includes CAS race, audit abort and lost ACK. */}
   // Read ONLY. A missing witness is always unknown; never write a second time.
@@ -121,7 +120,7 @@ async function commitOne(db,candidate,key,now,window,authority=null) {
 }
 /**
  * Return only limited classifications, never expose them on a public route.
- * A future cron may re-evaluate unknown entries on a subsequent scheduled tick.
+ * No daily catch-up: unresolved entries remain pending for explicit manual confirmation or the next monthly event.
  */
 export async function runAppNativeScheduleAuto({db,auditHmacKey,
   now=new Date(),limit=200}={}) {
@@ -129,13 +128,17 @@ export async function runAppNativeScheduleAuto({db,auditHmacKey,
      typeof auditHmacKey!=='string'||auditHmacKey.length<32||
      !Number.isSafeInteger(limit)||limit<1||limit>200)deny('unavailable');
   const window=scheduleAutoWindow(now);
+  if(!window.start.endsWith('-25'))return {ok:true,window,checked:0,committed:0,already:0,unknown:0,monthlySkipped:true};
+  // The scheduled midnight snapshot excludes additions/edits after the monthly
+  // slot, even if a provider repeats or delays that same event during day 25.
+  const cutoff=new Date(Date.parse(window.start+'T00:00:00+09:00')).toISOString();
   let ready,rows;
   try {
     ready=await db.prepare(READY_SQL).first();
     if(!ready)return {ok:true,window,setupReady:false,
       checked:0,committed:0,already:0,unknown:0};
     const result=await db.prepare(CANDIDATE_SQL)
-      .bind(window.start,window.end,limit).all();
+      .bind(window.start,window.end,cutoff,limit).all();
     if(!result||result.success!==true||!Array.isArray(result.results)||
        result.results.length>limit)deny('unavailable');
     rows=result.results;
@@ -158,14 +161,3 @@ export async function runAppNativeScheduleAuto({db,auditHmacKey,
   return result;
 }
 
-/** Only after a successful authenticated admin add/edit, never on replay.
- * The practice receipt remains a distinct committed action even if its
- * subsequent zero-yen publication fails. The daily job is the catch-up path.
- * Session and current admin fences surround the same guarded auto batch. */
-export async function autoPublishAddedPractice({db,verifiedLineSubject:sub,practiceId,expectedVersion,auditHmacKey,now=new Date()}={}){
- if(!validPractice(practiceId)||!Number.isSafeInteger(expectedVersion)||expectedVersion<1)deny('invalid_input');
- const window=scheduleAutoWindow(now),memberId=await appNativeCurrentAdmin(db,sub);
- const p=await db.prepare("SELECT practice_id,practice_date,version,enabled FROM practices WHERE practice_id=?").bind(practiceId).first();
- if(!p||!validDate(p.practice_date)||p.version!==expectedVersion||p.enabled!==0||p.practice_date<window.start||p.practice_date>window.end)return 'not_due_or_changed';
- return commitOne(db,p,auditHmacKey,now,window,{memberId,sub});
-}

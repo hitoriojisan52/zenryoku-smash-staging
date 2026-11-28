@@ -247,7 +247,8 @@ const {DatabaseSync}=require('node:sqlite');
  // covers the combined path without modifying the user's retained schedules.
  sql.exec(fs.readFileSync(path.join(root,'d1-staging/app-native/schedule-auto-guards-candidate.sql'),'utf8'));
  const {runAppNativeScheduleAuto}=await import('../d1-staging/app-native/schedule-auto.mjs');
- const autoResult=await runAppNativeScheduleAuto({db,auditHmacKey:env.APP_NATIVE_AUDIT_HMAC_KEY,now});
+ // Monthly fixture: prior-day registration/edit, then the JST 25th midnight event.
+ const autoResult=await runAppNativeScheduleAuto({db,auditHmacKey:env.APP_NATIVE_AUDIT_HMAC_KEY,now:new Date('2026-11-24T15:00:00Z')});
  assert.equal(autoResult.committed,1);assert.equal(autoResult.unknown,0);
  const autoRow=sql.prepare('SELECT enabled,version,confirm_operation_id FROM practices WHERE practice_id=?').get(second.practiceId);
  assert.equal(autoRow.enabled,1);assert.equal(autoRow.version,3);
@@ -1377,21 +1378,25 @@ const {DatabaseSync}=require('node:sqlite');
  const adminShuttle=(await submitAttendance({...adminCtx,body:{...categoryReq,expectedVersion:adminDuty.version,category:'shuttle',operationId:'OP-SYN-CATEGORY-ADMIN-SH'}})).data;assert.equal(adminShuttle.category,'shuttle');
  assert.equal(JSON.stringify(sql.prepare('SELECT * FROM ledger_rows ORDER BY row_id').all()),financialBefore);
  console.log('Native self attendance: member/shuttle/student, duty authorization, admin duty/shuttle, paid protection, no finance delta PASS');
- // Exercise automatic publication using the real authenticated HTTP boundary.
+ // Manual add/edit never publish, even on day 25 or with the retired flag.
  now=new Date('2026-12-25T00:00:00Z');subject=sub;
  const dailyEnv={...me,APP_NATIVE_AUTO_PUBLISH_ON_WRITE:'true'};
  const dailyLogin=await login(dailyEnv),dailySession=await session(dailyLogin,dailyEnv),dailyHead=headers(dailyLogin,dailySession.csrfToken);
  const autoAdd={...lAdd,practiceId:'PR-SYN-DAILY-20270110',operationId:'OP-SYN-DAILY-ADD1',date:'2027-01-10'};
  const autoCall=async b=>handle(req('schedule/add','POST',dailyHead,b),dailyEnv,{clock:()=>now});
- const added=await autoCall(autoAdd);assert.equal(added.status,200);assert.equal((await added.json()).data.autoPublication,'committed');
- assert.equal(sql.prepare('SELECT enabled FROM practices WHERE practice_id=?').get(autoAdd.practiceId).enabled,1);
- assert.equal(sql.prepare('SELECT COUNT(*) n FROM ledger_rows WHERE practice_id=?').get(autoAdd.practiceId).n,1);
- assert.equal((await autoCall(autoAdd)).status,200);
- assert.equal(sql.prepare("SELECT COUNT(*) n FROM operation_audit WHERE operation='schedule.auto' AND target_id=?").get(autoAdd.practiceId).n,1);
+ const pendingPracticeState=()=>sql.prepare('SELECT enabled,version FROM practices WHERE practice_id=?').get(autoAdd.practiceId);
+ const ledgerCount=()=>sql.prepare('SELECT COUNT(*) n FROM ledger_rows WHERE practice_id=?').get(autoAdd.practiceId).n;
+ const added=await autoCall(autoAdd);assert.equal(added.status,200);assert.equal((await added.json()).data.autoPublication,undefined);
+ assert.equal(pendingPracticeState().enabled,0);assert.equal(pendingPracticeState().version,1);assert.equal(ledgerCount(),0);
+ assert.equal((await autoCall(autoAdd)).status,200);assert.equal(pendingPracticeState().enabled,0);
+ const editPending={...autoAdd,operationId:'OP-SYN-DAILY-EDIT1',expectedVersion:1,remark:'月次後の修正'};
+ const pendingEditResponse=await handle(req('schedule/edit','POST',dailyHead,editPending),dailyEnv,{clock:()=>now});assert.equal(pendingEditResponse.status,200);assert.equal((await pendingEditResponse.json()).data.autoPublication,undefined);assert.equal(pendingPracticeState().enabled,0);assert.equal(pendingPracticeState().version,2);assert.equal(ledgerCount(),0);
+ assert.equal(sql.prepare("SELECT COUNT(*) n FROM operation_audit WHERE operation='schedule.auto' AND target_id=?").get(autoAdd.practiceId).n,0);
  const later={...autoAdd,practiceId:'PR-SYN-DAILY-20270201',operationId:'OP-SYN-DAILY-ADD2',date:'2027-02-01'};
- const deferred=await autoCall(later);assert.equal(deferred.status,200);assert.equal((await deferred.json()).data.autoPublication,'not_due_or_changed');assert.equal(sql.prepare('SELECT enabled FROM practices WHERE practice_id=?').get(later.practiceId).enabled,0);
- // Isolated four-person practice: use the existing automatically published
- // synthetic date. No live data or existing match revision is modified.
+ const deferred=await autoCall(later);assert.equal(deferred.status,200);assert.equal((await deferred.json()).data.autoPublication,undefined);assert.equal(sql.prepare('SELECT enabled FROM practices WHERE practice_id=?').get(later.practiceId).enabled,0);
+ // Explicit manual confirmation still creates exactly one ledger row.
+ const confirmedPending=await handle(req('schedule/confirm','POST',dailyHead,{practiceId:autoAdd.practiceId,expectedVersion:2,operationId:'OP-SYN-DAILY-CFM1'}),dailyEnv,{clock:()=>now});assert.equal(confirmedPending.status,200);assert.equal(pendingPracticeState().enabled,1);assert.equal(ledgerCount(),1);
+ // Isolated four-person practice: use the explicitly published synthetic date.
  const groupPractice=autoAdd.practiceId;
  for(let i=1;i<=4;i++)sql.prepare("INSERT INTO attendances(practice_id,participant_id,display_name,name_kana,category,attending,remark,version,registered_by_member_id) VALUES(?,?,?,?,'member',1,'',0,?)").run(groupPractice,'M-GROUP-TEST-'+i,'架空組'+i,'カクウ',adminCtx.verifiedLineSubject);
  const matchPost=async(path,body)=>handle(req(path,'POST',dailyHead,body),dailyEnv,{clock:()=>now});
@@ -1425,7 +1430,7 @@ const {DatabaseSync}=require('node:sqlite');
  const regenRes=await changeGroupState(advancedGroup,'regenerate','OP-SYN-GROUP-REGEN1');assert.equal(regenRes.status,200);const regenView=(await regenRes.json()).data;
  assert.deepEqual(regenView.session.rounds.slice(0,2),advancedGroup.session.rounds.slice(0,2));assert.ok(regenView.session.rounds.filter(r=>r.state==='planned').every(containsPair));
  console.log('Native match saved-round policy: infeasible trio rejected, actual exclusion/stopped court blocked atomically, fixed-group-only change advances unchanged rounds, new rounds and explicit regeneration use latest groups PASS (SQLite only)');
- console.log('Native daily attendance auto-absence audit, delayed re-answer, idempotency and immediate authenticated schedule publication PASS (SQLite only)');
+ console.log('Native daily attendance auto-absence audit, delayed re-answer, idempotency and manual pending add/edit and explicit confirmation PASS (SQLite only)');
  console.log('Native undecided attendance: atomic receipt/replay, managed and readonly roster, JST midnight, memo and explicit re-answer PASS (SQLite only)');
  console.log('Native collection, payment CAS/rollback, adjustment, expense, cash snapshot and category PASS (SQLite only)');
  console.log('Native visitor lifecycle, owner/admin separation, paid absence and terminal rejection PASS (SQLite only)');
