@@ -91,7 +91,7 @@ const answers=dates.map((p,i)=>({practiceId:p.practiceId,attending:i===0,registe
 window.SMD1Transport={call:async(path,body)=>{
  attendanceTest.calls.push([path,body]);
  if(path==='/api/session')return {role:'member',memberId:'M-fictional',participationAvailable:true};
- if(path==='/api/participant/view')return {readOnly:true,practices:dates,practiceId:body.practiceId||dates[0].practiceId,participants:[{name:'架空参加者',category:'member',attendanceStatus:'attend',number:1,memo:'架空備考'}]};
+ if(path==='/api/participant/view'){if(attendanceTest.holdRoster)await new Promise(r=>{attendanceTest.releaseRoster=r;});return {readOnly:true,practices:dates,practiceId:body.practiceId||dates[0].practiceId,participants:[{name:'架空参加者',category:'member',attendanceStatus:'attend',number:1,memo:'架空備考'}]};}
  if(path==='/api/attendance/mine')return {memberName:'架空本人',today:'2099-12-25',practices:dates.map(p=>({...p})),answers:answers.map(a=>({...a}))};
  if(path==='/api/attendance/submit'){
   const a=answers.find(a=>a.practiceId===body.practiceId);if(!a||a.version!==body.expectedVersion)throw Error('fixture version');
@@ -149,6 +149,7 @@ throw Error('unexpected path '+path);}};`;
   if(req.url==='/match-view-test'||req.url==='/match-manage-test'){res.setHeader('content-type','text/html');return res.end(matchFixture(req.url==='/match-view-test'?'match-view.html':'match.html'));}
   if(req.url==='/match-mock.js'){res.setHeader('content-type','text/javascript');return res.end(matchMock);}
   if(req.url==='/d1-app/liff/live.html'){res.setHeader('content-type','text/html');return res.end('<!doctype html><title>management return destination</title>');}
+  if(req.url==='/participant-standalone-test'){res.setHeader('content-type','text/html');return res.end(generated['participants.html'].replace(/<script src="https:\/\/static\.line-scdn\.net\/liff\/edge\/2\/sdk\.js" async><\/script>/,'').replace(/src="d1-live-transport\.js(?:\?v=[^"]+)?"/,'src="/attendance-mock.js"'));}
   if(req.url==='/attendance-test'){res.setHeader('content-type','text/html');return res.end(attendanceHtml);}
   if(req.url==='/attendance-mock.js'){res.setHeader('content-type','text/javascript');return res.end(attendanceMock);}
   if(req.url==='/visitor-test'){res.setHeader('content-type','text/html');return res.end(visitorHtml);}
@@ -370,7 +371,15 @@ throw Error('unexpected path '+path);}};`;
   assert.equal(await evalInPage('document.getElementById("attendanceMemo").value'),'予定確認中');
   assert.equal(await evalInPage('document.getElementById("attendanceMaybe").getAttribute("aria-pressed")'),'true');
   assert.equal(await evalInPage('attendanceTest.calls.filter(x=>x[0]==="/api/attendance/submit").length'),0);
-  console.log('Attendance embedded read-only roster: same LIFF, date change, close to preserved draft, no writes PASS');
+  await evalInPage('attendanceTest.holdRoster=true;document.getElementById("attendanceParticipants").click()');
+  await until(()=>evalInPage('typeof attendanceTest.releaseRoster==="function"'));
+  await evalInPage('document.getElementById("participantViewClose").click();attendanceTest.holdRoster=false;attendanceTest.releaseRoster()');
+  assert.equal(await evalInPage('document.getElementById("participantViewShell").hidden&&document.getElementById("participantViewCards").textContent===""'),true);
+  await evalInPage('document.getElementById("attendanceParticipants").click()');
+  await until(()=>evalInPage('document.getElementById("participantViewCards").textContent.includes("架空参加者")'));
+  await evalInPage('document.getElementById("participantViewClose").click()');
+  assert.equal(await evalInPage('!attendanceTest.closed&&document.getElementById("attendanceMemo").value==="予定確認中"'),true);
+  console.log('Attendance embedded read-only roster: same LIFF, date change, close to preserved draft, delayed response discarded, no writes PASS');
   const preSave=await evalInPage('(()=>{const b=document.getElementById("attendanceSave"),f=document.getElementById("attendanceForm");window.attendanceSubmitEvents=0;window.attendanceScriptErrors=[];window.addEventListener("error",e=>attendanceScriptErrors.push(e.message));window.addEventListener("unhandledrejection",e=>attendanceScriptErrors.push(String(e.reason)));f.addEventListener("submit",()=>attendanceSubmitEvents++);return {disabled:b.disabled,type:b.type,form:b.form?.id,valid:f.checkValidity(),secure:isSecureContext,uuid:typeof crypto.randomUUID,invalid:[...f.querySelectorAll(":invalid")].map(x=>x.id)}})()');
   await evalInPage('document.getElementById("attendanceSave").click()');
   try{await until(()=>evalInPage('document.getElementById("attendanceSummary").textContent.includes("2/2件回答済み")&&document.getElementById("attendanceEditor").hidden'),3000);}catch(e){
@@ -395,6 +404,11 @@ throw Error('unexpected path '+path);}};`;
   assert.equal(await evalInPage('attendanceTest.closed&&document.getElementById("attendanceForm").hidden'),true);
   assert.equal(await evalInPage('document.getElementById("attendanceUrgent").hidden'),true);
   console.log('Actual Chromium attendance cards: local selection, touch-sized choices, explicit save, undecided progress, reopen and LINE close PASS');
+  await evalInPage('location.href="/participant-standalone-test";true');
+  await until(async()=>{try{return await evalInPage('!!window.attendanceTest&&!!document.getElementById("participantViewCards")&&document.getElementById("participantViewCards").textContent.includes("架空参加者")');}catch{return false;}});
+  await evalInPage('document.getElementById("participantViewClose").click()');
+  assert.equal(await evalInPage('attendanceTest.closed&&document.getElementById("participantViewCards").textContent===""'),true);
+  console.log('Standalone roster still closes LINE window PASS');
   await evalInPage('location.href="/match-view-test";true');
   await until(async()=>{try{return await evalInPage('!!window.matchTest&&document.getElementById("matchHeader").textContent==="対戦表未作成"&&!document.querySelector("main").inert');}catch{return false;}});
   assert.equal(await evalInPage('document.body.dataset.matchMode'),'view');assert.equal(await evalInPage('document.getElementById("matchAvailabilityMessage").classList.contains("stage-system-message--neutral")'),true);
