@@ -163,3 +163,37 @@ export const memberChange=action=>async({db,verifiedLineSubject:sub,body:b,audit
  await batch(db,statements);
  return done(response);
 };
+
+/* Explicit single-member registration by the currently elevated developer.
+ * No application/approval record, LINE send, external lookup or bulk import. */
+const manualOperation='member.manage.manual_register';
+function manualReceipt(a,actor,operationId){
+ if(!a||a.operation!==manualOperation||a.actor_member_id!==actor)return null;
+ let v;try{v=JSON.parse(a.result_json);}catch{return null;}
+ const x=v?.response;
+ return /^[a-f0-9]{64}$/.test(v?.requestHash||'')&&x?.operationId===operationId&&x.action===manualOperation&&x.memberId===a.target_id&&idOk(x.memberId)&&x.status==='approved'&&x.role==='member'?v:null;
+}
+export async function manualRegisterMember({db,session:s,body:b,auditHmacKey,now}={}){
+ exact(b,['operationId','lineUserId','displayName','nameKana','identityConfirmed']);
+ if(!opOk(b.operationId)||typeof b.lineUserId!=='string'||!/^U[0-9a-f]{32}$/.test(b.lineUserId)||b.identityConfirmed!==true)fail('invalid_input');
+ if(s?.source!=='liff'||!s.memberBinding)fail('forbidden');
+ const actor=s.memberBinding,sub=b.lineUserId,{name,kana}=nameFields(b),at=stamp(now),op=b.operationId;
+ const hash=await appNativeHashRequest(auditHmacKey,[manualOperation,actor,sub,name,kana]);
+ const prior=await appNativeLookupOperation(db,op);
+ if(prior){const v=manualReceipt(prior,actor,op);if(!v||v.requestHash!==hash)fail('conflict');return done(v.response);}
+ // A prior request is not silently converted, nor an existing member overwritten.
+ if(await member(db,sub)||await q(db,'SELECT request_id FROM registration_requests WHERE line_user_id=? LIMIT 1',sub).first())fail('conflict');
+ const mid='M-'+crypto.randomUUID(),response={operationId:op,action:manualOperation,memberId:mid,status:'approved',role:'member'};
+ await batch(db,[
+  guard(db,ready+" AND EXISTS(SELECT 1 FROM members m JOIN app_developer_accounts d ON d.member_id=m.member_id WHERE m.member_id=? AND m.line_user_id=? AND m.active=1 AND m.is_admin=1 AND d.elevated=1) AND NOT EXISTS(SELECT 1 FROM members WHERE line_user_id=?) AND NOT EXISTS(SELECT 1 FROM registration_requests WHERE line_user_id=?) AND NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=?)",actor,s.sub,sub,sub,op),
+  q(db,'INSERT INTO members(member_id,display_name,line_user_id,active,is_admin,name_kana) VALUES(?,?,?,1,0,?)',mid,name,sub,kana),changed(db),
+  q(db,'INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,?,?,?,?,?)',op,manualOperation,actor,at,mid,JSON.stringify({requestHash:hash,response})),changed(db)
+ ]);
+ return done(response);
+}
+export async function lookupManualRegistration({db,session:s,body:b}={}){
+ exact(b,['operationId']);if(!opOk(b.operationId))fail('invalid_input');
+ if(s?.source!=='liff'||!s.memberBinding)fail('forbidden');
+ const v=manualReceipt(await appNativeLookupOperation(db,b.operationId),s.memberBinding,b.operationId);
+ return done(v?{status:'committed',result:v.response}:{status:'unknown'});
+}
