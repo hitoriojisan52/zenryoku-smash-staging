@@ -3,7 +3,7 @@ import {effectiveDutySql} from './effective-role.mjs';
  * No routes mounted; no external write until D1 claim commits.
  */
 import {ScheduleWriteError,appNativeHashRequest} from './schedule-add.mjs';
-const fail=c=>{throw new ScheduleWriteError(c);};
+const fail=(c,detail)=>{throw new ScheduleWriteError(c,detail);};
 const q=(db,s,...v)=>db.prepare(s).bind(...v);
 const guard=(db,s,...v)=>q(db,"SELECT CASE WHEN ("+s+") THEN 1 ELSE json_extract('RECEIPT_GUARD_FAILED','$.ok') END AS authorized",...v);
 const roles=db=>"(m.is_admin=1 OR "+effectiveDutySql(db.pinAuthorityEnabled===true)+")";
@@ -77,7 +77,9 @@ export async function uploadReceipt({db,verifiedLineSubject:sub,body:b,now,audit
   await batch(db,[auth(db,sub,member)]);return done(replay);
  }
  const r=await row(db,b.rowId).first();
- if(!allowedRow(r)||r.status!=='open'||r.version!==b.expectedVersion)fail('conflict');
+ if(!allowedRow(r))fail('conflict','RECEIPT_ROW');
+ if(r.status!=='open')fail('conflict','FINANCE_CONFIRMED');
+ if(r.version!==b.expectedVersion)fail('conflict','VERSION_CHANGED');
  const claim={requestHash:hash,marker,terminalId,meta,version:r.version,oldFileId:r.receipt_file_id};
  // Commit exactly one claim before any external upload. Unknown claim result
  // never authorizes a remote request. A pending row blocks a fresh operation.

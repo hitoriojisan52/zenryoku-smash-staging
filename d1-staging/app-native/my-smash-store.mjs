@@ -11,7 +11,7 @@ import {cardEligible,firstCardReward,chooseGachaCard,duplicateExchangeReward,val
 const q=(db,s,...v)=>db.prepare(s).bind(...v);
 const guard=(db,s,...v)=>q(db,"SELECT CASE WHEN ("+s+") THEN 1 ELSE json_extract('SMASH_ATOMIC_GUARD','$.ok') END AS authorized",...v);
 const changed=(db,n=1)=>guard(db,'changes()=?',n);
-const fail=code=>{throw Object.assign(Error(code),{code});};
+const fail=(code,detail)=>{throw Object.assign(Error(code),{code,...(detail?{detail}:{})});};
 const idOk=s=>typeof s==='string'&&/^[A-Za-z0-9_-]{3,100}$/.test(s);
 const opOk=s=>typeof s==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(s);
 const exact=(b,keys)=>{if(!b||typeof b!=='object'||Array.isArray(b)||Object.keys(b).length!==keys.length||keys.some(k=>!Object.hasOwn(b,k)))fail('invalid_input');};
@@ -104,11 +104,11 @@ export async function saveMySmashProfile(args){
  const {db,id}=c;
  const [profiles,states,history,first]=await batch(db,[q(db,profileSql,id),q(db,'SELECT '+program+' AS state,'+epoch+' AS started',c.at),q(db,'SELECT revision,at_raw,eligible FROM app_smash_eligibility_events WHERE member_id=? ORDER BY revision DESC LIMIT 1',id),q(db,"SELECT COUNT(*) AS n FROM app_smash_ticket_journal WHERE member_id=? AND kind='first_card'",id)]);
  const old=profiles[0],latest=history[0],state=states[0]?.state,stopped=old?.developer_stopped??0;
- if((old?.version??0)!==b.expectedVersion||latest&&latest.at_raw>c.at)fail('conflict');
+ if((old?.version??0)!==b.expectedVersion||latest&&latest.at_raw>c.at)fail('conflict','VERSION_CHANGED');
  if(!old&&b.consent!=='accepted')fail('invalid_input');
  // A legacy developer stop must not be silently reactivated by a stale form.
  if(unified&&stopped===1&&b.ownerEnabled&&!explicitResume)fail('forbidden');
- if(explicitResume&&stopped!==1)fail('conflict');
+ if(explicitResume&&stopped!==1)fail('conflict','SMASH_STATE_CHANGED');
  if(b.consent==='accepted'&&b.ownerEnabled&&(state!=='active'||states[0]?.started!==1))fail('forbidden');
  const ok=cardEligible({activeMember:true,consent:b.consent,ownerEnabled:b.ownerEnabled,developerStopped:!unified&&stopped===1});
  const award=firstCardReward({programState:state,eligible:ok,alreadyGranted:first[0]?.n===1});
@@ -144,7 +144,7 @@ export async function drawMySmash(args){
  if(reason){
   return commit(c,[...fences,q(db,"UPDATE app_smash_draw_control SET state='paused',version=version+1,reason=? WHERE singleton_key='smash' AND version=?",reason,s.version),changed(db)],{operationId:c.op,stopped:true,reason});
  }
- if(rewards[0]?.pending!==0)fail('conflict');
+ if(rewards[0]?.pending!==0)fail('conflict','SMASH_REWARDS_PENDING');
  if(s.balance<1)fail('insufficient_tickets');
  const result=chooseGachaCard({programState:s.program,eligible:true,gachaRunning:true,balance:s.balance,formalAdminCount:s.formalAdmins,managedUrConfigured:s.managedUrConfigured===1,pools,nrVersion:s.nrVersion});
  return commit(c,[...fences,mySmashRewardFence(db,id,c.at),guard(db,balance+'=? AND '+balance+'>=1',id,s.balance,id),journal(c,'draw',result.cardId,-1),changed(db),

@@ -4,7 +4,7 @@
  */
 import {ScheduleWriteError,appNativeNormalizeSchedule,appNativeHashRequest,
  appNativeCurrentAdmin,appNativeNowJst,appNativeLookupOperation} from './schedule-add.mjs';
-const deny=code=>{throw new ScheduleWriteError(code);};
+const deny=(code,detail)=>{throw new ScheduleWriteError(code,detail);};
 const validVersion=v=>Number.isSafeInteger(v)&&v>=1&&v<Number.MAX_SAFE_INTEGER;
 const validId=x=>typeof x==='string'&&/^PR-[A-Za-z0-9_-]{8,96}$/.test(x);
 const validOp=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{12,80}$/.test(x);
@@ -39,13 +39,13 @@ export async function editAppNativeSchedule({db,verifiedLineSubject,body,auditHm
  const previous=await appNativeLookupOperation(db,n.operationId);
  if(previous){
   const prior=parse(previous,memberId,{...n,expectedVersion});
-  if(!prior||prior.requestHash!==hash)deny('conflict');
+  if(!prior||prior.requestHash!==hash)deny('conflict','OPERATION_MISMATCH');
   return {ok:true,data:prior.response,replayed:true};
  }
  const params=[n.practiceId,expectedVersion,today,n.date,memberId,verifiedLineSubject];
  let eligible;
  try{eligible=await db.prepare(readGuard).bind(...params).first();}catch{deny('unavailable');}
- if(eligible?.eligible!==1)deny('conflict');
+ if(eligible?.eligible!==1)deny('conflict','SCHEDULE_EDIT_CONDITIONS');
  const response={practiceId:n.practiceId,action:'edit',version:expectedVersion+1};
  let results;
  try{

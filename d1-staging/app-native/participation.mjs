@@ -5,7 +5,7 @@ import {developerAuthorized} from './developer-authority.mjs';
  * db must be the BFF session-fenced binding, not a public caller's identity. */
 import {ScheduleWriteError,appNativeNowJst,appNativeHashRequest,appNativeLookupOperation} from './schedule-add.mjs';
 import {nativeFee,planLedgerDelta,compareNativeParticipant,numberNativeParticipants,compareNativeRoster} from './participation-ledger.mjs';
-const fail=code=>{throw new ScheduleWriteError(code);};
+const fail=(code,detail)=>{throw new ScheduleWriteError(code,detail);};
 const exact=(b,k)=>{if(!b||Array.isArray(b)||Object.keys(b).length!==k.length||k.some(x=>!Object.hasOwn(b,x)))fail('invalid_input');};
 const idOk=x=>typeof x==='string'&&/^PR-[A-Za-z0-9_-]{8,96}$/.test(x);
 const subjectOk=x=>typeof x==='string'&&/^U[0-9a-f]{32}$/i.test(x);
@@ -34,7 +34,15 @@ const rows=x=>{if(!Array.isArray(x?.results))fail('unavailable');return x.result
 const match="EXISTS(SELECT 1 FROM match_delete_archive_chunks x WHERE x.practice_id=p.practice_id AND x.status<>'completed')";
 const openLedger="EXISTS(SELECT 1 FROM ledger_rows l WHERE l.practice_id=p.practice_id AND l.row_id='P-'||p.practice_id AND l.kind='practice' AND l.status='open' AND l.publish_operation_id=p.confirm_operation_id)";
 const ledgerValid="(SELECT COUNT(*) FROM ledger_rows l WHERE l.practice_id=p.practice_id AND l.kind='practice')=1 AND EXISTS(SELECT 1 FROM ledger_rows l WHERE l.practice_id=p.practice_id AND l.row_id='P-'||p.practice_id AND l.kind='practice' AND l.ledger_date=p.practice_date AND l.publish_operation_id=p.confirm_operation_id)";
-const dates="SELECT p.*,CASE WHEN "+match+" THEN 1 ELSE 0 END AS match_locked,CASE WHEN "+openLedger+" AND "+ledgerValid+" THEN 0 ELSE 1 END AS finance_locked,(SELECT l.status FROM ledger_rows l WHERE l.row_id='P-'||p.practice_id) AS finance_status FROM practices p WHERE p.enabled=1";
+const dates="SELECT p.*,CASE WHEN "+match+" THEN 1 ELSE 0 END AS match_locked,CASE WHEN "+openLedger+" AND "+ledgerValid+" THEN 0 ELSE 1 END AS finance_locked,CASE WHEN "+ledgerValid+" THEN 1 ELSE 0 END AS finance_valid,(SELECT l.status FROM ledger_rows l WHERE l.row_id='P-'||p.practice_id) AS finance_status FROM practices p WHERE p.enabled=1";
+
+// A confirmed ledger is only an exception for rejection of a pending request.
+// No attendance/payment is permitted even on another date; the write batch
+// checks that absence again. Invalid accounting links remain fail-closed.
+function checkFinance(p,pendingReject=false){
+ if(p.finance_locked&&!(pendingReject&&p.finance_valid===1&&p.finance_status==='confirmed'))fail('conflict',p.finance_valid===1&&p.finance_status==='confirmed'?'FINANCE_CONFIRMED':'FINANCE_STATE');
+}
+const ledgerForPendingReject="("+openLedger+" OR EXISTS(SELECT 1 FROM ledger_rows l WHERE l.row_id='P-'||p.practice_id AND l.status='confirmed'))";
 function dateRow(p){
  if(!idOk(p.practice_id)||!/^\d{4}-\d\d-\d\d$/.test(p.practice_date)||!Number.isSafeInteger(p.version)||![2,3,4].includes(p.hours)||![0,1].includes(p.match_locked)||![0,1].includes(p.finance_locked))fail('unavailable');
  return {practiceId:p.practice_id,date:p.practice_date,place:p.place,startTime:p.start_time,endTime:p.end_time,hours:p.hours,enabled:true,remark:p.remark,version:p.version};
@@ -106,20 +114,21 @@ export async function submitAttendance({db,verifiedLineSubject:sub,body:b,auditH
  const m=await actor(db,sub),today=appNativeNowJst(now),target=b.practiceId+'|'+m.member_id,at=now.toISOString();
  const hash=await appNativeHashRequest(auditHmacKey,['attendance.submit',m.member_id,b.practiceId,b.attending,b.memo,b.expectedVersion,...(explicit?[status]:[]),...(hasCategory?[b.category]:[])]);
  const prior=await appNativeLookupOperation(db,b.operationId);
- if(prior){const a=receipt(prior,m,target,b.operationId);if(!a||a.requestHash!==hash)fail('conflict');return done(a.response);}
+ if(prior){const a=receipt(prior,m,target,b.operationId);if(!a||a.requestHash!==hash)fail('conflict','OPERATION_MISMATCH');return done(a.response);}
  const p=await q(db,dates+' AND p.practice_id=? AND p.practice_date>=?',b.practiceId,today).first();
- if(!p)fail('not_found');if(p.match_locked||p.finance_locked)fail('conflict');
- if(status==='undecided'&&p.practice_date<=today)fail('invalid_input');
+ if(!p)fail('not_found');checkFinance(p);if(p.match_locked)fail('conflict','ARCHIVE_IN_PROGRESS');
+ if(status==='undecided'&&p.practice_date<=today)fail('invalid_input','UNDECIDED_TODAY');
  const old=await q(db,'SELECT * FROM attendances WHERE practice_id=? AND participant_id=?',b.practiceId,m.member_id).first();
- if(old){checkAttendance(old);if(old.category==='visitor'||old.version!==b.expectedVersion||old.version===Number.MAX_SAFE_INTEGER)fail('conflict');}
- else if(b.expectedVersion!==null)fail('conflict');
+ if(old){checkAttendance(old);if(old.category==='visitor')fail('conflict','PARTICIPANT_STATE');if(old.version!==b.expectedVersion||old.version===Number.MAX_SAFE_INTEGER)fail('conflict','VERSION_CHANGED');}
+ else if(b.expectedVersion!==null)fail('conflict','VERSION_CHANGED');
  const payment=await q(db,'SELECT * FROM payments WHERE practice_id=? AND participant_id=?',b.practiceId,m.member_id).first();
  if(!old&&payment||payment&&(![0,1].includes(payment.completed)||!Number.isSafeInteger(payment.version))||payment?.completed===1&&old.attending!==1)fail('conflict');
  const category=hasCategory?b.category:old?.category||'member';
  // Ordinary members may choose member/student/shuttle; duty and admin may also choose duty.
  // Preserve a previously assigned duty category after role loss and every paid category.
  const categoryChanged=category!==(old?.category||'member'),needsDuty=categoryChanged&&(category==='duty'||old?.category==='duty');
- if(categoryChanged&&(payment?.completed===1||needsDuty&&m.can_manage!==1))fail('conflict');
+ if(categoryChanged&&payment?.completed===1)fail('conflict','PAID_CATEGORY');
+ if(categoryChanged&&needsDuty&&m.can_manage!==1)fail('conflict','DUTY_CATEGORY');
  const delta=payment?.completed===1&&!b.attending?-nativeFee(old.category,p.hours):0;
  const plan=await planLedgerDelta(db,p,delta);
  const version=old?old.version+1:0,action=old?'edit':'create',response={operationId:b.operationId,practiceId:b.practiceId,participantId:m.member_id,version,attending:b.attending,memo:b.memo,action,reportedAt:at,attendanceStatus:status,...(hasCategory?{category}:{}),...(status==='undecided'?{autoAbsentOn:p.practice_date}:{})};
@@ -172,14 +181,14 @@ export async function changeParticipant({db,verifiedLineSubject:sub,body:b,audit
  const m=await actor(db,sub,true),target=b.practiceId+'|'+b.participantId,op='participant.change',at=now.toISOString();
  const hash=await appNativeHashRequest(auditHmacKey,[op,m.member_id,target,b.action,b.expectedVersion,b.name,b.nameKana,b.category,b.attending,b.memo,...(explicit?[status]:[])]);
  const prior=await appNativeLookupOperation(db,b.operationId);
- if(prior){const a=parseChangeReceipt(prior,op,m.member_id,target,b.operationId);if(!a||a.requestHash!==hash)fail('conflict');return done(a.response);}
+ if(prior){const a=parseChangeReceipt(prior,op,m.member_id,target,b.operationId);if(!a||a.requestHash!==hash)fail('conflict','OPERATION_MISMATCH');return done(a.response);}
  const p=await q(db,dates+' AND p.practice_id=?',b.practiceId).first(),old=await q(db,'SELECT a.*,CASE WHEN ('+undecided+') THEN 1 ELSE 0 END AS undecided FROM attendances a JOIN practices p ON p.practice_id=a.practice_id WHERE a.practice_id=? AND a.participant_id=?',b.practiceId,b.participantId).first();
- if(!p||!old)fail('not_found');if(p.match_locked||p.finance_locked||old.version!==b.expectedVersion)fail('conflict');
+ if(!p||!old)fail('not_found');checkFinance(p);if(p.match_locked)fail('conflict','ARCHIVE_IN_PROGRESS');if(old.version!==b.expectedVersion)fail('conflict','VERSION_CHANGED');
  delete old.undecided;
  checkAttendance(old);
  const visitor=old.category==='visitor';
  if(b.action==='edit'&&(!['attend','undecided','absent'].includes(status)||b.attending!==(status==='attend')||status==='undecided'&&(visitor||p.practice_date<=appNativeNowJst(now))))fail('invalid_input');
- if(b.action==='delete'&&(visitor||b.participantId.startsWith('PV-')))fail('forbidden');
+ if(b.action==='delete'&&(visitor||b.participantId.startsWith('PV-')))fail('forbidden','VISITOR_DELETE_ROUTE');
  if(visitor!==b.participantId.startsWith('PV-'))fail('conflict');
  let next={name:old.display_name,kana:old.name_kana,category:old.category,attending:false,memo:old.remark},master=null;
  if(b.action==='edit'){
@@ -250,19 +259,21 @@ export async function changeVisitor({db,verifiedLineSubject:sub,body:b,auditHmac
  if(adminDelete&&(!developerEnabled||!await developerAuthorized(db,sub,m.member_id)))fail('forbidden');
  const hash=await appNativeHashRequest(auditHmacKey,[op,m.member_id,target,b.participantId,b.practiceId,b.action,b.expectedVersion,b.name,b.nameKana,b.memo,b.attending,b.category,...(hasNote?[b.contactNote]:[])]);
  const prior=await appNativeLookupOperation(db,b.operationId);
- if(prior){const a=parseChangeReceipt(prior,op,m.member_id,target,b.operationId);if(!a||a.requestHash!==hash)fail('conflict');return done(a.response);}
+ if(prior){const a=parseChangeReceipt(prior,op,m.member_id,target,b.operationId);if(!a||a.requestHash!==hash)fail('conflict','OPERATION_MISMATCH');return done(a.response);}
  const v=await q(db,'SELECT * FROM visitor_requests WHERE request_id=?',target).first();
- if(request&&v)fail('conflict');if(!request&&!v)fail('not_found');
+ if(request&&v)fail('conflict','VISITOR_STATE');if(!request&&!v)fail('not_found');
  if(v&&(modify&&!adminEdit&&!adminDelete&&v.requested_by_member_id!==m.member_id||decide&&v.practice_id!==b.practiceId))fail('forbidden');
- if(v&&(v.version!==b.expectedVersion||v.version===Number.MAX_SAFE_INTEGER))fail('conflict');
+ if(v&&(v.version!==b.expectedVersion||v.version===Number.MAX_SAFE_INTEGER))fail('conflict','VERSION_CHANGED');
  const id=request?b.practiceId:v.practice_id,person=request?b.participantId:v.participant_id;
  if(!pvOk(person)||!idOk(id))fail('conflict');
  const p=await q(db,dates+' AND p.practice_id=?',id).first();
  if(!p)fail('not_found');
- if(p.finance_locked||((request||modify)&&p.practice_date<today))fail('conflict');
+ const pendingReject=decide&&b.action==='reject'&&v?.status==='pending';
+ checkFinance(p,pendingReject);
+ if((request||modify)&&p.practice_date<today)fail('conflict','PAST_PRACTICE');
  const old=await q(db,'SELECT * FROM attendances WHERE practice_id=? AND participant_id=?',id,person).first(),payment=await q(db,'SELECT * FROM payments WHERE practice_id=? AND participant_id=?',id,person).first();
- if(!old&&payment)fail('conflict');
- const stmts=[(decide||adminEdit||adminDelete)?adminIdentity(db,sub,m.member_id):identity(db,sub,m.member_id),guard(db,"EXISTS(SELECT 1 FROM app_setup_state WHERE singleton_key='app' AND state='ready' AND generation>=2) AND NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=?) AND EXISTS(SELECT 1 FROM practices p WHERE p.practice_id=? AND p.enabled=1 AND p.version=? AND "+openLedger+" AND "+ledgerValid+((request||modify)?" AND p.practice_date>=?":"")+")",b.operationId,id,p.version,...((request||modify)?[today]:[]))];
+ if(!old&&payment)fail('conflict','PARTICIPANT_STATE');
+ const stmts=[(decide||adminEdit||adminDelete)?adminIdentity(db,sub,m.member_id):identity(db,sub,m.member_id),guard(db,"EXISTS(SELECT 1 FROM app_setup_state WHERE singleton_key='app' AND state='ready' AND generation>=2) AND NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=?) AND EXISTS(SELECT 1 FROM practices p WHERE p.practice_id=? AND p.enabled=1 AND p.version=? AND "+(pendingReject?ledgerForPendingReject:openLedger)+" AND "+ledgerValid+((request||modify)?" AND p.practice_date>=?":"")+")",b.operationId,id,p.version,...((request||modify)?[today]:[]))];
  const add=(sql,...v)=>stmts.push(q(db,sql,...v)),check=(sql,...v)=>stmts.push(guard(db,sql,...v)),one=()=>check('changes()=1');
  let status,version;
  if(request){
@@ -271,10 +282,10 @@ export async function changeVisitor({db,verifiedLineSubject:sub,body:b,auditHmac
   add("INSERT INTO visitor_requests(request_id,practice_id,participant_id,name,name_kana,memo,requested_by_member_id,status,version,requested_at_raw,last_operation_id) VALUES(?,?,?,?,?,?,?,'pending',0,?,?)",target,id,person,n.name,n.kana,n.memo,m.member_id,at,b.operationId);one();
   status='pending';version=0;
  }else{
-  if(!['pending','approved'].includes(v.status)||decide&&b.action==='approve'&&v.status!=='pending'||modify&&['delete','adminDelete'].includes(b.action)&&v.status!=='pending')fail('conflict');
-  if(v.status==='pending'&&old||v.status==='approved'&&(!old||old.category!=='visitor'||old.registered_by_member_id!==v.requested_by_member_id))fail('conflict');
+  if(!['pending','approved'].includes(v.status)||decide&&b.action==='approve'&&v.status!=='pending'||modify&&['delete','adminDelete'].includes(b.action)&&v.status!=='pending')fail('conflict','VISITOR_STATE');
+  if(v.status==='pending'&&(old||payment)||v.status==='approved'&&(!old||old.category!=='visitor'||old.registered_by_member_id!==v.requested_by_member_id))fail('conflict','PARTICIPANT_STATE');
   const touchesParticipant=decide&&b.action==='approve'||v.status==='approved';
-  if(touchesParticipant&&p.match_locked)fail('conflict');
+  if(touchesParticipant&&p.match_locked)fail('conflict','ARCHIVE_IN_PROGRESS');
   check("EXISTS(SELECT 1 FROM visitor_requests WHERE request_id=? AND practice_id=? AND participant_id=? AND version=? AND status=? AND requested_by_member_id IS ? AND name=? AND name_kana=? AND memo=?) AND NOT EXISTS(SELECT 1 FROM visitor_decision_archive WHERE request_id=? AND status<>'completed')",target,id,person,v.version,v.status,v.requested_by_member_id,v.name,v.name_kana,v.memo,target);
   if(touchesParticipant)check("EXISTS(SELECT 1 FROM practices p WHERE p.practice_id=? AND NOT "+match+")",id);
   if(v.status==='pending')check("NOT EXISTS(SELECT 1 FROM attendances WHERE participant_id=?) AND NOT EXISTS(SELECT 1 FROM payments WHERE participant_id=?)",person,person);

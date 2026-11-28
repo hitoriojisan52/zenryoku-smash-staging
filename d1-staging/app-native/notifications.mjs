@@ -2,7 +2,7 @@
 import {appNativeNowJst,appNativeCurrentAdmin,appNativeHashRequest,appNativeLookupOperation,ScheduleWriteError} from './schedule-add.mjs';
 import {messagingReady,issueMessagingToken,readMessageQuota} from './line-messaging.mjs';
 import {registeredGroup,registeredGroupName} from './notification-group-binding.mjs';
-const fail=code=>{throw new ScheduleWriteError(code);};
+const fail=(code,detail)=>{throw new ScheduleWriteError(code,detail);};
 const q=(db,s,...args)=>db.prepare(s).bind(...args);
 const guard=(db,s,...args)=>q(db,"SELECT CASE WHEN "+s+" THEN 1 ELSE json_extract('NOTIFICATION_GUARD','$.ok') END AS authorized",...args);
 const rows=r=>{if(r?.success!==true||!Array.isArray(r.results))fail('unavailable');return r.results;};
@@ -61,14 +61,14 @@ export async function readAdminNoticeSetting(db,kind,memberId=null){
 export async function changeNotificationSetting({db,verifiedLineSubject:subject,body:b,auditHmacKey,now=new Date(),env}){
  if(!notificationEnabled(env))fail('not_found');
  if(!b||Object.keys(b).length!==5||!['group','follow','application','visitor','adminApplication','adminVisitor'].includes(b.kind)||typeof b.enabled!=='boolean'||!count(b.expectedVersion)||!id(b.operationId)||b.operationId.length<12||!(['follow','adminApplication','adminVisitor'].includes(b.kind)?id(b.memberId):b.memberId===null))fail('invalid_input');
- if(b.kind==='group'&&b.enabled&&!await notificationGroupTarget(env,db))fail('conflict');
+ if(b.kind==='group'&&b.enabled&&!await notificationGroupTarget(env,db))fail('conflict','NOTICE_GROUP_MISSING');
  const actor=await appNativeCurrentAdmin(db,subject),target=b.kind==='group'?'notifications':adminNoticeTarget(b.kind,b.memberId)||b.memberId,op='notification.setting',hash=await appNativeHashRequest(auditHmacKey,[op,actor,b.kind,target,b.enabled,b.expectedVersion]);
  const prior=await appNativeLookupOperation(db,b.operationId);
  if(prior){let v;try{v=JSON.parse(prior.result_json);}catch{fail('conflict');}if(prior.operation!==op||prior.actor_member_id!==actor||prior.target_id!==target||v.requestHash!==hash)fail('conflict');return {ok:true,data:v.response};}
  // Distinguish an already-observed version conflict from an uncertain write.
  if(recipientKind(b.kind)&&!await q(db,'SELECT member_id FROM members WHERE member_id=? AND active=1 AND is_admin=1',b.memberId).first())fail('conflict');
  const current=adminNoticeTarget(b.kind,b.memberId)?await readAdminNoticeSetting(db,b.kind,b.memberId):b.kind==='group'?await q(db,"SELECT version FROM app_notification_settings WHERE singleton_key='notifications'").first():await q(db,"SELECT COALESCE((SELECT version FROM app_notification_preferences WHERE member_id=m.member_id),0) AS version FROM members m WHERE m.member_id=? AND m.active=1",target).first();
- if(current?.version!==b.expectedVersion)fail('conflict');
+ if(current?.version!==b.expectedVersion)fail('conflict','VERSION_CHANGED');
  const statements=[adminGuard(db,actor,subject),guard(db,'NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=?)',b.operationId)];
  if(adminNoticeTarget(b.kind,b.memberId)){
   if(recipientKind(b.kind))statements.push(guard(db,'EXISTS(SELECT 1 FROM members WHERE member_id=? AND active=1 AND is_admin=1)',b.memberId));

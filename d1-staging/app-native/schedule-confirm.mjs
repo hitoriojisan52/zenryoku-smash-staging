@@ -7,7 +7,7 @@ import {ScheduleWriteError,appNativeHashRequest as hmac,
  appNativeCurrentAdmin as requireAdmin,appNativeNowJst as todayJst,
  appNativeLookupOperation as lookupAudit} from './schedule-add.mjs';
 import {archivedScheduleConfirmWitness} from './schedule-delete.mjs';
-const deny=code=>{throw new ScheduleWriteError(code);};
+const deny=(code,detail)=>{throw new ScheduleWriteError(code,detail);};
 const validId=v=>typeof v==='string'&&/^PR-[A-Za-z0-9_-]{8,96}$/.test(v);
 const validOp=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{12,80}$/.test(v);
 function parseBody(b){
@@ -114,14 +114,15 @@ export async function confirmAppNativeSchedule({db,verifiedLineSubject,body,
  const existing=await lookupAudit(db,b.operationId);
  if(existing){
   const old=await witness(db,existing,actor,b);
-  if(!old||old.requestHash!==hash)deny('conflict');
+  if(!old||old.requestHash!==hash)deny('conflict','OPERATION_MISMATCH');
   return {ok:true,data:old.response,replayed:true};
  }
  let p;try{p=await db.prepare(PRACTICE_SQL).bind(b.practiceId).first();}
  catch{deny('unavailable');}
  if(!p)deny('not_found');
- if(p.enabled!==0||p.version!==b.expectedVersion)deny('conflict');
- if(typeof p.practice_date!=='string'||p.practice_date<today)deny('invalid_input');
+ if(p.enabled!==0)deny('conflict','SCHEDULE_ALREADY_PUBLISHED');
+ if(p.version!==b.expectedVersion)deny('conflict','VERSION_CHANGED');
+ if(typeof p.practice_date!=='string'||p.practice_date<today)deny('invalid_input','SCHEDULE_DATE');
  if(typeof db.batch!=='function')deny('unavailable');
  const response={practiceId:b.practiceId,action:'confirm',
   version:b.expectedVersion+1,ledgerCreated:true};

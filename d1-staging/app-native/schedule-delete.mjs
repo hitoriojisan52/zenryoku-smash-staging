@@ -8,7 +8,7 @@ import {ScheduleWriteError,appNativeCurrentAdmin as requireAdmin,
  appNativeHashRequest as hmac,appNativeLookupOperation as lookupAudit} from './schedule-add.mjs';
 import {verifyReceiptCustody,receiptCustodySql} from './receipt.mjs';
 import {practiceRewardEventStatements} from './my-smash-rewards.mjs';
-const deny=c=>{throw new ScheduleWriteError(c);};
+const deny=(c,detail)=>{throw new ScheduleWriteError(c,detail);};
 const validId=v=>typeof v==='string'&&/^PR-[A-Za-z0-9_-]{8,96}$/.test(v);
 const validOp=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{12,80}$/.test(v);
 const validVersion=v=>Number.isSafeInteger(v)&&v>=1&&v<Number.MAX_SAFE_INTEGER;
@@ -115,10 +115,10 @@ async function snapshot(db,actor,sub,b,key,store){
   if(!Array.isArray(rows[t.name])||!validData(rows[t.name]))deny('conflict');
  }
  const p=rows.practices[0],id=b.practiceId;
- if(rows.practices.length!==1||p?.practice_id!==id||p.version!==b.expectedVersion)deny('conflict');
+ if(rows.practices.length!==1||p?.practice_id!==id||p.version!==b.expectedVersion)deny('conflict','VERSION_CHANGED');
  if(!dateOk(p.practice_date)||![0,1].includes(p.enabled))deny('conflict');
  const removed=rows.ledger_rows.filter(l=>l.practice_id===id||l.row_id==='P-'+id);
- if(removed.some(l=>l.kind==='opening'||l.status==='confirmed'))deny('conflict');
+ if(removed.some(l=>l.kind==='opening'||l.status==='confirmed'))deny('conflict','SCHEDULE_DELETE_LOCKED');
  const receiptChecks=[];
  for(const l of removed){const c=await verifyReceiptCustody(db,l,{store,auditHmacKey:key,external:true});receiptChecks.push({rowId:l.row_id,...c});}
  const receiptManifest=receiptChecks.filter(x=>x.files.length).map(({rowId,files})=>({rowId,files}));
@@ -183,7 +183,7 @@ export async function deleteAppNativeSchedule({db,verifiedLineSubject,body,audit
  const a=await lookupAudit(db,b.operationId);
  if(a){const v=await witness(db,b,actor,a);if(!v||v.requestHash!==requestHash)deny('conflict');return {ok:true,data:v.response,replayed:true};}
  const p=await snapshot(db,actor,verifiedLineSubject,b,auditHmacKey,store);
- if(p.previewToken!==b.previewToken)deny('conflict');
+ if(p.previewToken!==b.previewToken)deny('conflict','VERSION_CHANGED');
  const response={practiceId:b.practiceId,action:'delete',version:b.expectedVersion+1,removed:p.counts,archived:true};
  const archiveSha256=await digest(p.preimage),chars=Array.from(p.preimage),chunks=[];
  for(let i=0;i<chars.length;i+=CHUNK)chunks.push(chars.slice(i,i+CHUNK).join(''));

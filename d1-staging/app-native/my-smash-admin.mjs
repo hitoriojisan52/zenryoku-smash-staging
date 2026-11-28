@@ -9,7 +9,7 @@ import {nrCatalogVersionSql} from './my-smash-nr-catalog-state.mjs';
 import {NR_CATALOG,planNrCatalogV2} from './my-smash-nr-catalog-v2.mjs';
 import {buildNrCatalogRefreshStatements} from './my-smash-nr-catalog-refresh-candidate.mjs';
 const q=(db,s,...v)=>db.prepare(s).bind(...v);
-const fail=code=>{throw Object.assign(Error(code),{code});};
+const fail=(code,detail)=>{throw Object.assign(Error(code),{code,...(detail?{detail}:{})});};
 const guard=(db,s,...v)=>q(db,"SELECT CASE WHEN ("+s+") THEN 1 ELSE json_extract('SMASH_ADMIN_GUARD','$.ok') END AS authorized",...v);
 const changed=(db,n=1)=>guard(db,'changes()=?',n);
 const idOk=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{3,100}$/.test(x);
@@ -109,7 +109,7 @@ async function refreshNrCatalog({db,session:s,body:b,auditHmacKey,now,mySmashMan
  const hash=await appNativeHashRequest(auditHmacKey,['my-smash-nr-refresh.v2',actor,b.expectedVersion,b.expectedDrawVersion,verifiedAssets.map(x=>[x.artKey,x.sha256])]);
  const [,previous,state,rows,overrides]=await batch(db,[auth(db,s,true),receipt(db,op),q(db,config),q(db,"SELECT c.card_id,c.rarity,c.enabled,c.owner_member_id,f.display_name,f.art_key FROM app_smash_cards c LEFT JOIN app_smash_card_content f USING(card_id) WHERE c.rarity IN ('N','R') ORDER BY c.card_id"),q(db,"SELECT COUNT(*) AS n FROM app_smash_managed_card_content a JOIN app_smash_cards c USING(card_id) WHERE c.rarity IN ('N','R')")]);
  const replay=project(previous,actor,hash);if(replay)return replay;
- const old=state[0];if(state.length!==1||old.version!==b.expectedVersion||old.drawVersion!==b.expectedDrawVersion||old.drawState!=='paused'||old.program==='retired'||old.nrVersion!==1||overrides.length!==1||overrides[0].n!==0||rows.length!==36||rows.some(x=>x.owner_member_id!==null))fail('conflict');
+ const old=state[0];if(state.length!==1||old.version!==b.expectedVersion||old.drawVersion!==b.expectedDrawVersion||old.drawState!=='paused'||old.program==='retired'||old.nrVersion!==1||overrides.length!==1||overrides[0].n!==0||rows.length!==36||rows.some(x=>x.owner_member_id!==null))fail('conflict','SMASH_REFRESH_CONDITIONS');
  let plan;
  try{plan=buildNrCatalogRefreshStatements({rows:rows.map(x=>({cardId:x.card_id,rarity:x.rarity,name:x.display_name,artKey:x.art_key,enabled:x.enabled===1})),verifiedAssets,adminVersion:b.expectedVersion,drawVersion:b.expectedDrawVersion,operationId:op,actorMemberId:actor,requestHash:hash,at});}catch{fail('conflict');}
  try{
@@ -146,7 +146,7 @@ export async function changeMySmashAdmin({db,session:s,body:b,auditHmacKey,now=n
  const hash=await appNativeHashRequest(auditHmacKey,['my-smash-admin.v1',actor,canonical.action,canonical.expectedVersion,...extra[action].map(k=>k==='jpegBase64'?canonical.imageHash:canonical[k])]);
  const [,previous,state]=await batch(db,[auth(db,s,true),receipt(db,op),q(db,config)]);
  const replay=project(previous,actor,hash);if(replay)return replay;
- const old=state[0];if(!old||old.version!==b.expectedVersion)fail('conflict');// Previously committed formal/stop receipts remain replayable above.
+ const old=state[0];if(!old||old.version!==b.expectedVersion)fail('conflict','VERSION_CHANGED');// Previously committed formal/stop receipts remain replayable above.
  if(mySmashManagedEnabled&&(action==='editCard'||action==='formal'||action==='publication'||action==='stop'&&!b.enabled))fail('forbidden');
  const ss=[auth(db,s,true),guard(db,"NOT EXISTS(SELECT 1 FROM app_smash_admin_operations WHERE operation_id=?) AND EXISTS(SELECT 1 FROM app_smash_admin_control WHERE singleton_key='smash' AND version=?)",op,b.expectedVersion)];
  let detail=null,managedResult={};
@@ -158,10 +158,10 @@ export async function changeMySmashAdmin({db,session:s,body:b,auditHmacKey,now=n
  }else if(action==='start'){
   // Start ticket earning while the draw remains paused. N/R and LR assets must
   // already have been configured, but member pools are allowed to start empty.
-  if(old.program!=='inactive'||old.activated_at!==null)fail('conflict');
+  if(old.program!=='inactive'||old.activated_at!==null)fail('conflict','SMASH_PROGRAM_STATE');
   ss.push(guard(db,"(SELECT state FROM app_smash_ticket_program WHERE singleton_key='smash')='inactive' AND (SELECT COUNT(*) FROM app_smash_cards c JOIN app_smash_card_content f USING(card_id) WHERE c.enabled=1 AND c.rarity='N')=(CASE "+nrCatalogVersionSql+" WHEN 1 THEN 24 WHEN 2 THEN 50 ELSE -1 END) AND (SELECT COUNT(*) FROM app_smash_cards c JOIN app_smash_card_content f USING(card_id) WHERE c.enabled=1 AND c.rarity='R')=(CASE "+nrCatalogVersionSql+" WHEN 1 THEN 12 WHEN 2 THEN 30 ELSE -1 END) AND (SELECT COUNT(*) FROM app_smash_cards c JOIN app_smash_card_content f USING(card_id) WHERE c.enabled=1 AND c.rarity='LR')>=1"),q(db,"UPDATE app_smash_program_epoch SET activated_at=? WHERE singleton_key='smash' AND activated_at IS NULL",at),changed(db),q(db,"UPDATE app_smash_ticket_program SET state='active' WHERE singleton_key='smash' AND state='inactive'"),changed(db),q(db,"UPDATE app_smash_draw_control SET state='paused',reason='manual',version=version+1 WHERE singleton_key='smash' AND version=?",old.drawVersion),changed(db));
  }else if(action==='retire'){
-  if(old.program!=='active')fail('conflict');
+  if(old.program!=='active')fail('conflict','SMASH_PROGRAM_STATE');
   ss.push(q(db,"UPDATE app_smash_ticket_program SET state='retired' WHERE singleton_key='smash' AND state='active'"),changed(db),q(db,"UPDATE app_smash_draw_control SET state='paused',reason='manual',version=version+1 WHERE singleton_key='smash'"),changed(db));
  }else if(action==='pause'||action==='resume'){
   if(old.program!=='active'||action==='resume'&&(old.drawState!=='paused'||old.poolReady!==1))fail('gacha_stopped');
@@ -179,7 +179,7 @@ export async function changeMySmashAdmin({db,session:s,body:b,auditHmacKey,now=n
   const eligible=!mySmashManagedEnabled&&current.consent==='accepted'&&current.owner_enabled===1&&!b.enabled;
   ss.push(guard(db,"EXISTS(SELECT 1 FROM members WHERE member_id=? AND active=1) AND (SELECT MAX(revision) FROM app_smash_eligibility_events WHERE member_id=?)=?",b.memberId,b.memberId,history.revision),mySmashManagedEnabled?q(db,"UPDATE app_smash_profiles SET owner_enabled=0,developer_stopped=0,version=version+1 WHERE member_id=? AND version=? AND consent='accepted' AND owner_enabled=1 AND developer_stopped=0",b.memberId,b.profileVersion):q(db,"UPDATE app_smash_profiles SET developer_stopped=?,version=version+1 WHERE member_id=? AND version=?",+b.enabled,b.memberId,b.profileVersion),changed(db),q(db,"INSERT INTO app_smash_eligibility_events VALUES(?,?,?,?)",b.memberId,history.revision+1,at,+eligible),changed(db),pauseMySmashIfPoolInvalid(db));detail={memberId:b.memberId,enabled:b.enabled,previous:current.developer_stopped===1,...(mySmashManagedEnabled?{ownerEnabled:false,previousOwnerEnabled:true}:{})};
  }else if(action==='editProfile'){
-  const [,rows]=await batch(db,[auth(db,s,true),q(db,"SELECT p.display_name,p.sample_id,p.version,p.consent FROM app_smash_profiles p JOIN members m USING(member_id) WHERE p.member_id=? AND m.active=1",b.memberId)]);const prior=rows[0];if(!prior||prior.consent!=='accepted')fail('forbidden');if(prior.version!==b.profileVersion)fail('conflict');
+  const [,rows]=await batch(db,[auth(db,s,true),q(db,"SELECT p.display_name,p.sample_id,p.version,p.consent FROM app_smash_profiles p JOIN members m USING(member_id) WHERE p.member_id=? AND m.active=1",b.memberId)]);const prior=rows[0];if(!prior||prior.consent!=='accepted')fail('forbidden');if(prior.version!==b.profileVersion)fail('conflict','VERSION_CHANGED');
   if(mySmashSamplesEnabled)ss.push(sampleSelectionFence(db,b.sampleId,prior.sample_id,b.imageAction==='upload'));
   ss.push(q(db,"UPDATE app_smash_profiles SET display_name=?,sample_id=?,version=version+1 WHERE member_id=? AND version=? AND consent='accepted' AND EXISTS(SELECT 1 FROM members m WHERE m.member_id=app_smash_profiles.member_id AND m.active=1)",canonical.name,b.sampleId,b.memberId,b.profileVersion),changed(db));
   if(b.imageAction==='upload')ss.push(q(db,'INSERT INTO app_smash_profile_images(member_id,jpeg_base64,width,height,bytes,sha256) VALUES(?,?,?,?,?,?) ON CONFLICT(member_id) DO UPDATE SET jpeg_base64=excluded.jpeg_base64,width=excluded.width,height=excluded.height,bytes=excluded.bytes,sha256=excluded.sha256',b.memberId,picture.base64,picture.width,picture.height,picture.bytes,imageHash),changed(db));

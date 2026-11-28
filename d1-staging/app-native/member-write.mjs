@@ -4,7 +4,7 @@ import {revokeAdminNotices} from './admin-notice-role.mjs';
  * All writes use the server-verified subject and the session-fenced D1 batch.
  * No LINE subject in receipts/history; no historical attendance/finance/match mutations. */
 import {ScheduleWriteError,appNativeCurrentAdmin,appNativeHashRequest,appNativeLookupOperation} from './schedule-add.mjs';
-const fail=code=>{throw new ScheduleWriteError(code);};
+const fail=(code,detail)=>{throw new ScheduleWriteError(code,detail);};
 const subOk=s=>typeof s==='string'&&/^U[0-9a-f]{32}$/i.test(s);
 const idOk=s=>typeof s==='string'&&/^[A-Za-z0-9_-]{3,100}$/.test(s);
 const opOk=s=>typeof s==='string'&&/^[A-Za-z0-9_-]{12,80}$/.test(s);
@@ -12,7 +12,8 @@ const exact=(b,keys)=>{if(!b||Array.isArray(b)||Object.keys(b).length!==keys.len
 const norm=s=>typeof s==='string'?s.normalize('NFKC').replace(/[\s\u00a0\u3000]+/g,''):'';
 function nameFields(b,allowBlank=false){
  const name=norm(b.displayName),kana=norm(b.nameKana);
- if(!name||name.length>30||/[<>\u0000-\u001f\u007f]/.test(name)||typeof b.nameKana!=='string'||(!kana&&!allowBlank)||kana.length>60||(kana&&!/^[ァ-ヶー・]+$/.test(kana)))fail('invalid_input');
+ if(!name||name.length>30||/[<>\u0000-\u001f\u007f]/.test(name))fail('invalid_input','MEMBER_NAME');
+ if(typeof b.nameKana!=='string'||(!kana&&!allowBlank)||kana.length>60||(kana&&!/^[ァ-ヶー・]+$/.test(kana)))fail('invalid_input',allowBlank?'MEMBER_KANA_OPTIONAL':'MEMBER_KANA');
  return {name,kana};
 }
 const roleSql=db=>"CASE WHEN m.is_admin=1 THEN 'admin' WHEN "+effectiveDutySql(db.pinAuthorityEnabled===true)+" THEN 'duty' ELSE 'member' END";
@@ -95,7 +96,7 @@ export const memberChange=action=>async({db,verifiedLineSubject:sub,body:b,audit
  const response={operationId:opId,action:op,targetId:target};
  if(action==='decide'){
   const p=await q(db,'SELECT * FROM registration_requests WHERE request_id=?',target).first();
-  if(!p||p.status!=='pending'||!subOk(p.line_user_id))fail('conflict');
+  if(!p||p.status!=='pending'||!subOk(p.line_user_id))fail('conflict','MEMBER_REQUEST_STATE');
   nameFields({displayName:p.display_name,nameKana:p.name_kana});
   check("EXISTS(SELECT 1 FROM registration_requests WHERE request_id=? AND status='pending' AND line_user_id=? AND display_name=? AND name_kana=? AND member_id IS NULL AND decided_by_member_id IS NULL AND decided_at_raw IS NULL) AND NOT EXISTS(SELECT 1 FROM members WHERE line_user_id=?)",target,p.line_user_id,p.display_name,p.name_kana,p.line_user_id);
   const mid=b.approve?'M-'+crypto.randomUUID():null;
@@ -110,11 +111,11 @@ export const memberChange=action=>async({db,verifiedLineSubject:sub,body:b,audit
   if(!t||t.active!==1||!subOk(t.line_user_id))fail('not_found');
   check("EXISTS(SELECT 1 FROM members m WHERE m.member_id=? AND m.line_user_id=? AND m.active=1 AND "+roleSql(db)+"=?) AND NOT EXISTS(SELECT 1 FROM withdrawal_history WHERE member_id=?)",target,t.line_user_id,t.role,target);
   if(developerEnabled&&['role','withdraw'].includes(action)){
-   if(await q(db,'SELECT member_id FROM app_developer_accounts WHERE member_id=?',target).first())fail('forbidden');
+   if(await q(db,'SELECT member_id FROM app_developer_accounts WHERE member_id=?',target).first())fail('forbidden','MEMBER_DEVELOPER_PROTECTED');
    check('NOT EXISTS(SELECT 1 FROM app_developer_accounts WHERE member_id=?)',target);
   }
   if(action==='edit'){
-   if(t.display_name!==b.expectedName||t.name_kana!==b.expectedKana)fail('conflict');
+   if(t.display_name!==b.expectedName||t.name_kana!==b.expectedKana)fail('conflict','VERSION_CHANGED');
    check('EXISTS(SELECT 1 FROM members WHERE member_id=? AND display_name=? AND name_kana=?)',target,b.expectedName,b.expectedKana);
    const linked=await q(db,'SELECT * FROM registration_requests WHERE member_id=?',target).all();
    if(linked?.success!==true||!Array.isArray(linked.results)||linked.results.length>1)fail('conflict');
@@ -128,8 +129,8 @@ export const memberChange=action=>async({db,verifiedLineSubject:sub,body:b,audit
    // Audit response deliberately contains no applicant names or LINE IDs.
    response.memberId=target;response.registrationUpdated=!!p;
   }else if(action==='role'){
-   if(target===actor)fail('forbidden');
-   if(t.role!==b.expectedRole)fail('conflict');
+   if(target===actor)fail('forbidden','MEMBER_SELF_ROLE');
+   if(t.role!==b.expectedRole)fail('conflict','VERSION_CHANGED');
    if(t.role==='admin'&&b.role!=='admin')check('EXISTS(SELECT 1 FROM members WHERE member_id<>? AND active=1 AND is_admin=1)',target);
    if(b.role==='member')add('UPDATE team_memberships SET active=0 WHERE member_id=? AND active=1',target);
    if(b.role==='duty'){
@@ -141,7 +142,7 @@ export const memberChange=action=>async({db,verifiedLineSubject:sub,body:b,audit
    if(notificationEnabled&&t.is_admin===1&&b.role!=='admin')statements.push(...revokeAdminNotices(db,{actor,memberId:target,at,roleOperationId:opId,requestHash:hash}));
    response.memberId=target;response.role=b.role;
   }else{
-   if(target===actor||t.is_admin!==0)fail('forbidden');
+   if(target===actor||t.is_admin!==0)fail('forbidden','MEMBER_WITHDRAW_PROTECTED');
    check('EXISTS(SELECT 1 FROM members WHERE member_id=? AND active=1 AND is_admin=0 AND display_name=?)',target,t.display_name);
    add("INSERT INTO withdrawal_history(member_id,display_name,withdrawn_at_raw,withdrawn_by_member_id,state,operation_id) VALUES(?,?,?,?,'processing',?)",target,t.display_name,at,actor,opId);one();
    add('UPDATE members SET active=0 WHERE member_id=? AND active=1 AND is_admin=0',target);one();

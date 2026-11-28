@@ -421,6 +421,7 @@ function legacyAssets(root){
   assets[name]=fs.readFileSync(path.join(root,'d1-staging/app-native',name),'utf8');
  assets['d1-attendance.js']=errorCatalog+'\n'+assets['d1-attendance.js'];
  for(const name of ['my-smash.html','my-smash-gacha.html','d1-my-smash.js','d1-my-smash.css','d1-my-smash-gacha.js','d1-my-smash-admin.js','d1-my-smash-managed-ui.js','d1-my-smash-art.js','d1-my-smash-image.js','d1-my-smash-image-ui.js','d1-my-smash-admin-inventory.js','d1-my-smash-titles.js','d1-my-smash-reveal.js','d1-my-smash-court.js','d1-my-smash-movie.js','d1-my-smash-movie-data.js','d1-my-smash-uniform-logo.js'])assets[name]=fs.readFileSync(path.join(root,'d1-staging/app-native',name),'utf8');
+ assets['d1-my-smash-admin.js']=errorCatalog+'\n'+assets['d1-my-smash-admin.js'];
  // Versioned, non-personal generated artwork. Never embed member-uploaded images.
  const sampleData=JSON.parse(fs.readFileSync(path.join(root,'d1-staging/app-native/d1-my-smash-sample-v1.json'),'utf8'));
  const sampleIds=Array.from({length:24},(_,i)=>'S'+String(i+1).padStart(2,'0'));
@@ -651,6 +652,11 @@ function legacyAssets(root){
 .stage-ui .visitor-review-card .visitor-contact-note{white-space:pre-wrap}
 .stage-ui #visitorDecisionNote,.stage-ui #visitorRequestNote{width:100%;box-sizing:border-box;resize:vertical}
 `;
+ // Share finalized-practice pending rejection rules with both standalone copies.
+ replaceAsset('visitor-approval.js',"  const selectable=p=>p?.practiceId&&p.date&&!(p.date<today&&confirmed.has(p.practiceId));","  const pendingConfirmed=new Set(id==='visitorAdminPractice'?rows.filter(x=>x.status==='pending'&&confirmed.has(x.practiceId)).map(x=>x.practiceId):[]);\n  const selectable=p=>p?.practiceId&&p.date&&(!(p.date<today&&confirmed.has(p.practiceId))||pendingConfirmed.has(p.practiceId));");
+ replaceAsset('visitor-approval.js',"button.type='button';button.disabled=isHistory||(data.status==='rejected')||","button.type='button';button.disabled=(isHistory&&!(action==='reject'&&data.status==='pending'&&adminConfirmed.has(data.practiceId)))||(data.status==='rejected')||");
+ replaceAsset('visitor-approval.js',"if(actor?.role!=='admin'||(data.date&&data.date<w.SMDate.todayJst())||!STATUS[data.status]||data.status==='rejected'||","if(actor?.role!=='admin'||(data.date&&data.date<w.SMDate.todayJst()&&!(action==='reject'&&data.status==='pending'&&adminConfirmed.has(data.practiceId)))||!STATUS[data.status]||data.status==='rejected'||");
+ replaceAsset('visitor-approval.js',"(action==='reject'?'承認済みの場合は参加者一覧から除外します。却下後は再承認できません。':'承認後、参加者一覧に反映されます。');","(action==='reject'?(data.status==='pending'?'未承認の申請を却下します。収支・参加者一覧は変更されません。':'参加者一覧から除外します。')+'却下後は再承認できません。':'承認後、参加者一覧に反映されます。');");
  const reviewRevision=require('node:crypto').createHash('sha256').update(assets['visitor-approval.js']).digest('hex');
  assets['live.html']=assets['live.html'].replace(/src="visitor-approval\.js(?:\?v=[^"]+)?"/g,'src="visitor-approval.js?v='+reviewRevision+'"');
  // Build the standalone visitor surface from the already normalized,

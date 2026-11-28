@@ -3,7 +3,7 @@ import {effectiveDutySql} from './effective-role.mjs';
  * All state versions, pointer, roster fence and audits commit in one D1 batch. */
 import Core from './match-engine.mjs';
 import {ScheduleWriteError,appNativeNowJst,appNativeHashRequest,appNativeLookupOperation} from './schedule-add.mjs';
-export const matchErrorDetails=Object.freeze(['MATCH_INVALID_ROSTER','MATCH_INVALID_COURTS','MATCH_INVALID_GROUP','MATCH_INVALID_LOOKAHEAD','MATCH_GROUP_INFEASIBLE','MATCH_NO_FEASIBLE_MATCH','MATCH_NO_NEXT_ROUND','MATCH_LINEUP_PARTICIPANT','MATCH_LINEUP_COURT','MATCH_LINEUP_GROUP','MATCH_LINEUP_DUPLICATE','MATCH_INVALID_LINEUP','MATCH_INVALID_STATE','MATCH_VERSION_CONFLICT','MATCH_UNDO_NOT_ALLOWED','MATCH_OP_ID_REUSE','MATCH_BAD_REQUEST','MATCH_NOT_FOUND','MATCH_NOT_CREATED','MATCH_ALREADY_CREATED']);
+export const matchErrorDetails=Object.freeze(['MATCH_INVALID_ROSTER','MATCH_INVALID_COURTS','MATCH_INVALID_GROUP','MATCH_INVALID_LOOKAHEAD','MATCH_GROUP_INFEASIBLE','MATCH_NO_FEASIBLE_MATCH','MATCH_NO_NEXT_ROUND','MATCH_LINEUP_PARTICIPANT','MATCH_LINEUP_COURT','MATCH_LINEUP_GROUP','MATCH_LINEUP_DUPLICATE','MATCH_INVALID_LINEUP','MATCH_INVALID_STATE','MATCH_VERSION_CONFLICT','MATCH_UNDO_NOT_ALLOWED','MATCH_OP_ID_REUSE','MATCH_BAD_REQUEST','MATCH_NOT_FOUND','MATCH_NOT_CREATED','MATCH_ALREADY_CREATED','MATCH_DATA_UNVERIFIED','MATCH_CAPACITY','MATCH_SHARE_LIMIT','MATCH_SHARE_EXPIRED','MATCH_RESTORE_ROSTER','MATCH_RESTORE_EXISTING','MATCH_RESTORE_UNAVAILABLE']);
 const fail=(c,detail)=>{const e=new ScheduleWriteError(c);if(matchErrorDetails.includes(detail))e.detail=detail;throw e;};
 const coreDetails=Object.freeze({INVALID_ROSTER:'MATCH_INVALID_ROSTER',INVALID_COURTS:'MATCH_INVALID_COURTS',INVALID_GROUP:'MATCH_INVALID_GROUP',INVALID_LOOKAHEAD:'MATCH_INVALID_LOOKAHEAD',NO_FEASIBLE_MATCH:'MATCH_NO_FEASIBLE_MATCH',NO_NEXT_ROUND:'MATCH_NO_NEXT_ROUND',INVALID_STATE:'MATCH_INVALID_STATE',VERSION_CONFLICT:'MATCH_VERSION_CONFLICT',UNDO_NOT_ALLOWED:'MATCH_UNDO_NOT_ALLOWED',OP_ID_REUSE:'MATCH_OP_ID_REUSE',BAD_REQUEST:'MATCH_BAD_REQUEST',NOT_FOUND:'MATCH_NOT_FOUND'});
 function coreFailure(e){
@@ -49,7 +49,7 @@ async function batch(db,stmts,write=false){
 const done=data=>({ok:true,data}),bytes=s=>new TextEncoder().encode(s).length;
 const sha=async s=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s))),x=>x.toString(16).padStart(2,'0')).join('');
 const MAX=512000;
-const split=s=>{if(bytes(s)>MAX)fail('conflict');const chars=Array.from(s),out=[];for(let i=0;i<chars.length;i+=12000)out.push(chars.slice(i,i+12000).join(''));if(!out.length||out.length>48)fail('conflict');return out;};
+const split=s=>{if(bytes(s)>MAX)fail('conflict','MATCH_CAPACITY');const chars=Array.from(s),out=[];for(let i=0;i<chars.length;i+=12000)out.push(chars.slice(i,i+12000).join(''));if(!out.length||out.length>48)fail('conflict','MATCH_CAPACITY');return out;};
 const specs=[
  ['practices','practice_id practice_date place start_time end_time hours enabled remark version confirm_operation_id','practice_id'],
  ['match_sessions','practice_id active_revision_id session_version settings_version updated_at_raw','practice_id'],
@@ -124,7 +124,7 @@ export async function changeMatch({db,verifiedLineSubject:sub,body:b,auditHmacKe
  const m=await actor(db,sub,true),id=b.practiceId,action=mode==='change'?b.action:mode,at=now.toISOString();
  const hash=await appNativeHashRequest(auditHmacKey,['match.change',m.member_id,mode,...Object.keys(b).filter(k=>k!=='operationId').sort().map(k=>[k,b[k]])]);
  const prior=await appNativeLookupOperation(db,b.operationId);
- if(prior){const v=receipt(prior,m,b);if(!v||v.requestHash!==hash)fail('conflict');return done(view(id,m,await readState(db,sub,m,id)));}
+ if(prior){const v=receipt(prior,m,b);if(!v||v.requestHash!==hash)fail('conflict','MATCH_OP_ID_REUSE');return done(view(id,m,await readState(db,sub,m,id)));}
  const old=await readState(db,sub,m,id,true,mode==='delete'||mode==='create');
  if(mode==='create'?!!old.state:!old.state)fail('conflict',mode==='create'?'MATCH_ALREADY_CREATED':'MATCH_NOT_CREATED');
  if(mode!=='create'&&(old.ref.session_version!==b.expectedSessionVersion||old.ref.settings_version!==b.expectedSettingsVersion))fail('conflict','MATCH_VERSION_CONFLICT');
@@ -195,12 +195,13 @@ export async function issueMatchGuest({db,verifiedLineSubject:sub,body:b,auditHm
  if(prior){
   const v=guestReceipt(prior,m,b,operation,hash);
   const [,,rows]=await batch(db,[auth(db,sub,m),guestPracticeGuard(db,id),q(db,linkSql,tokenHash,id,m.member_id)]);
-  const l=rows?.[0];if(rows.length!==1||v.tokenHash!==tokenHash||l.revoked_at_raw||l.expires_at_raw!==v.expiresAt||!validGuestTime(l.expires_at_raw,now))fail('conflict');
+  const l=rows?.[0];if(rows.length!==1||v.tokenHash!==tokenHash||l.expires_at_raw!==v.expiresAt)fail('conflict','MATCH_DATA_UNVERIFIED');
+  if(l.revoked_at_raw||!validGuestTime(l.expires_at_raw,now))fail('conflict','MATCH_SHARE_EXPIRED');
   return result(v.expiresAt);
  }
  const expiresAt=new Date(now.getTime()+8*3600000).toISOString(),since=new Date(now.getTime()-3600000).toISOString();
  const quota="SELECT COUNT(*) AS n FROM guest_links WHERE practice_id=? AND issued_by_member_id=? AND created_at_raw>?";
- if((await q(db,quota,id,m.member_id,since).first())?.n>=10)fail('conflict');
+ if((await q(db,quota,id,m.member_id,since).first())?.n>=10)fail('conflict','MATCH_SHARE_LIMIT');
  const response={operationId:b.operationId,practiceId:id,tokenHash,expiresAt};
  await batch(db,[auth(db,sub,m),guestPracticeGuard(db,id),
   guard(db,'NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=?)',b.operationId),
@@ -317,17 +318,17 @@ async function restorePlan(db,sub,member,b,key){
  const [_,rows,archiveRows,archiveRaw]=await batch(db,[archiveAuth(db,sub,member),q(db,singleArchiveSql,b.deleteOperationId,id),q(db,archiveChunksSql,b.deleteOperationId),q(db,'SELECT ('+archiveRowsFenceSql+') AS payload',b.deleteOperationId)]);
  if(rows.length!==1||typeof archiveRaw[0]?.payload!=='string')fail('conflict');
  const r=rows[0],checked=await checkDeletedMatch(db,r,archiveRows),p=checked.snapshot;
- if(checked.record.availability!=='review_only')fail('conflict');
+ if(checked.record.availability!=='review_only')fail('conflict','MATCH_RESTORE_UNAVAILABLE');
  const deleteBody={practiceId:id,expectedSessionVersion:p.sessionVersion,expectedSettingsVersion:p.settingsVersion};
  const deleteHash=await appNativeHashRequest(key,['match.change',r.actor_member_id,'delete',...Object.keys(deleteBody).sort().map(k=>[k,deleteBody[k]])]);
  if(JSON.parse(r.result_json).requestHash!==deleteHash)fail('conflict');
  const g=await generation(db,id);
  if(g.last!==r.audit_order||g.sv<p.sessionVersion||g.tv<p.settingsVersion)fail('conflict');
  const old=await readState(db,sub,member,id,true,true);
- if(old.state||old.rows.match_sessions.length||old.rows.match_revision_chunks.length||old.rows.match_operation_audit.length)fail('conflict');
+ if(old.state||old.rows.match_sessions.length||old.rows.match_revision_chunks.length||old.rows.match_operation_audit.length)fail('conflict','MATCH_RESTORE_EXISTING');
  // Fail closed when attendance, category, names or remarks changed since
  // the archived active revision. No attendance or accounting rewrite.
- if(canonicalRows(old.people)!==canonicalRows(checked.state.people))fail('conflict');
+ if(canonicalRows(old.people)!==canonicalRows(checked.state.people))fail('conflict','MATCH_RESTORE_ROSTER');
  // All links present at deletion must still exist and be revoked.
  for(const l of p.links){const v=old.rows.guest_links.find(x=>x.token_hash===l.token_hash);if(!v||!v.revoked_at_raw||v.practice_id!==id||v.expires_at_raw!==l.expires_at_raw||v.issued_by_member_id!==l.issued_by_member_id||v.created_at_raw!==l.created_at_raw||v.revoked_at_raw!==(l.revoked_at_raw||r.timestamp_raw))fail('conflict');}
  if(old.rows.guest_links.some(x=>!x.revoked_at_raw&&p.links.some(l=>l.token_hash===x.token_hash)))fail('conflict');
@@ -348,7 +349,7 @@ export async function restoreMatch({db,verifiedLineSubject:sub,body:b,auditHmacK
  const result=()=>done({practiceId:id,operationId:b.operationId,restored:true});
  if(prior){const v=receipt(prior,member,b);if(!v||v.requestHash!==hash||v.response.action!=='restore'||v.response.sourceDeleteOperationId!==b.deleteOperationId)fail('conflict');await batch(db,[archiveAuth(db,sub,member)]);return result();}
  const plan=await restorePlan(db,sub,member,b,auditHmacKey);
- if(plan.token!==b.previewToken)fail('conflict');
+ if(plan.token!==b.previewToken)fail('conflict','MATCH_VERSION_CONFLICT');
  const {r,checked,old,g}=plan,src=checked.snapshot;
  const state={...checked.state,sessionVersion:g.sv+1,settingsVersion:g.tv+1,appliedOperations:{...checked.state.appliedOperations,[b.operationId]:hash}};
  const raw=JSON.stringify(state),digest=await sha(raw),parts=split(raw),rid='RV-'+crypto.randomUUID();
