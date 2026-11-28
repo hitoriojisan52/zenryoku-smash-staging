@@ -22,6 +22,11 @@ for(const [path,detail,word,code] of [
  ['/api/tournament/change','TOURNAMENT_DUPLICATE','大会名称','conflict']
 ]){const item=d({apiPath:path,detail,code,message:'private raw value'});assert.ok(item.message.includes(word),detail);assert.doesNotMatch(JSON.stringify(item),/private raw value/);}
 assert.match(d({code:'conflict'}).message,/可能性/);
+assert.match(d({code:'conflict',detail:'MATCH_SHARE_LIMIT',apiPath:'/api/match/share'}).message,/1時間以内に10回/);
+assert.match(d({code:'conflict',detail:'MATCH_RESTORE_ROSTER',apiPath:'/api/match/restore'}).message,/参加者情報が一致しない/);
+assert.match(window.SMD1Errors.rejectedMessage({code:'insufficient_tickets',status:409,apiPath:'/api/my-smash/draw'}),/チケットが不足/);
+assert.match(window.SMD1Errors.rejectedMessage({code:'conflict',detail:'SMASH_REWARDS_PENDING',status:409,apiPath:'/api/my-smash/draw'}),/チケット実績/);
+assert.equal(window.SMD1Errors.rejectedMessage({code:'result_unknown',status:503,message:'private raw'}),'');
 assert.match(assets['visitor-approval.js'],/pendingConfirmed=new Set/);
 assert.match(assets['visitor-approval.js'],/収支・参加者一覧は変更されません/);
 for(const [detail,word] of [['MATCH_GROUP_INFEASIBLE','2チーム'],['MATCH_LINEUP_GROUP','組み合わせ'],['MATCH_LINEUP_PARTICIPANT','除外・欠席中'],['MATCH_LINEUP_COURT','使用停止中'],['MATCH_NO_NEXT_ROUND','次の試合がありません'],['MATCH_INVALID_LOOKAHEAD','1～10'],['MATCH_VERSION_CONFLICT','別の操作']]){

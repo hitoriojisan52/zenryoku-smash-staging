@@ -667,7 +667,8 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchIm
    schedule:['OPERATION_MISMATCH','SCHEDULE_DUPLICATE','SCHEDULE_DATE','SCHEDULE_TEXT','SCHEDULE_TIME','SCHEDULE_ALREADY_PUBLISHED','VERSION_CHANGED','SCHEDULE_EDIT_CONDITIONS','SCHEDULE_DELETE_LOCKED'],
    member:['MEMBER_NAME','MEMBER_KANA','MEMBER_KANA_OPTIONAL','MEMBER_REQUEST_STATE','MEMBER_DEVELOPER_PROTECTED','MEMBER_SELF_ROLE','MEMBER_WITHDRAW_PROTECTED','VERSION_CHANGED'],
    receipt:['RECEIPT_ROW','FINANCE_CONFIRMED','VERSION_CHANGED'],
-   notification:['NOTICE_GROUP_MISSING','VERSION_CHANGED']
+   notification:['NOTICE_GROUP_MISSING','VERSION_CHANGED'],
+   'my-smash':['SMASH_REWARDS_PENDING','SMASH_STATE_CHANGED','SMASH_PROGRAM_STATE','SMASH_REFRESH_CONDITIONS','VERSION_CHANGED']
   };
   const group=errorPath.startsWith(P)?errorPath.slice(P.length).split('/')[0]:'';
   const newReason=['invalid_input','conflict','forbidden'].includes(code)&&Object.hasOwn(reasonByGroup,group)&&reasonByGroup[group].includes(e?.detail);

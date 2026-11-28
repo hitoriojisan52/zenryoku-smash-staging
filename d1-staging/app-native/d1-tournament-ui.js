@@ -84,7 +84,7 @@
    if(n===epoch&&dialog.open){
     if(rejected&&e.detail==='TOURNAMENT_DUPLICATE'){status('error','同じ開催日・大会名称の実績が既にあります。');}
     else if(rejected&&e.code==='invalid_input'){status('error','入力内容を確認してください。');}
-    else{resetForm();section.hidden=true;data=null;list.replaceChildren();status('warning',rejected?'保存できませんでした。更新して最新の状態を確認してください。':'保存結果が不明です。更新して結果を確認してください。');}
+    else{resetForm();section.hidden=true;data=null;list.replaceChildren();status('warning',rejected?(w.SMD1Errors?.rejectedMessage(e)||'保存できませんでした。更新して最新の状態を確認してください。'):'保存結果が不明です。更新して結果を確認してください。');}
     dialog.scrollTop=0;
    }
   }finally{if(n===epoch)busyState(false);}

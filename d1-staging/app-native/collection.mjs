@@ -92,9 +92,9 @@ export async function readCash({db,verifiedLineSubject:sub,body:b}={}){
  exact(b,['practiceId']);if(!idOk(b.practiceId))fail('invalid_input');
  const m=await actor(db,sub),[_,ps,rs]=await batch(db,[authority(db,sub,m.member_id),q(db,practiceSql+' AND p.practice_id=?',b.practiceId),q(db,'SELECT * FROM cash_audits WHERE practice_id=?',b.practiceId)]);
  if(ps.length!==1)fail('not_found');const p=ps[0],a=rs[0];
- if(rs.length>1||a&&(a.audit_date!==p.practice_date||!ver(a.version)))fail('conflict');
+ if(rs.length>1||a&&(a.audit_date!==p.practice_date||!ver(a.version)))fail('conflict','COLLECTION_LEDGER');
  let values=Object.fromEntries(denominations.map(n=>[n,0]));
- if(a){try{values=counts(JSON.parse(a.counts_json)).counts;}catch{fail('conflict');}}
+ if(a){try{values=counts(JSON.parse(a.counts_json)).counts;}catch{fail('conflict','COLLECTION_LEDGER');}}
  return done({practiceId:b.practiceId,auditDate:p.practice_date,found:true,bookBalance:p.balance_yen,counts:values,version:a?.version??0,savedBookBalance:a?.book_balance_yen??null,updatedBy:a?.updated_by_member_id||'',updatedAt:a?.updated_at_raw||''});
 }
 export async function saveCash({db,verifiedLineSubject:sub,body:b,now,auditHmacKey}={}){
@@ -104,7 +104,8 @@ export async function saveCash({db,verifiedLineSubject:sub,body:b,now,auditHmacK
  const prior=await appNativeLookupOperation(db,b.operationId);if(prior){const v=receipt(prior,'cash.save',m.member_id,id,b.operationId);if(!v||v.requestHash!==hash)fail('conflict');return done(v.response);}
  const p=await q(db,practiceSql+' AND p.practice_id=?',id).first();if(!p)fail('not_found');
  const a=(await q(db,'SELECT * FROM cash_audits WHERE practice_id=?',id).all()).results;
- if(a.length>1||a[0]&&a[0].audit_date!==p.practice_date||(a[0]?.version??0)!==b.expectedVersion||!Number.isSafeInteger(p.balance_yen)||!Number.isSafeInteger(c.total-p.balance_yen))fail('conflict');
+ if(a.length>1||a[0]&&a[0].audit_date!==p.practice_date||!Number.isSafeInteger(p.balance_yen)||!Number.isSafeInteger(c.total-p.balance_yen))fail('conflict','COLLECTION_LEDGER');
+ if((a[0]?.version??0)!==b.expectedVersion)fail('conflict','COLLECTION_VERSION');
  const response={operationId:b.operationId,practiceId:id,auditDate:p.practice_date,found:true,counts:c.counts,bookBalance:p.balance_yen,actual:c.total,difference:c.total-p.balance_yen,version:b.expectedVersion+1,updatedBy:m.member_id,updatedAt:at};
  await batch(db,[authority(db,sub,m.member_id),guard(db,"EXISTS(SELECT 1 FROM practices p JOIN ledger_rows l ON "+validLedger+" WHERE p.practice_id=? AND p.enabled=1 AND p.practice_date=? AND l.version=? AND l.balance_yen=?) AND (SELECT COUNT(*) FROM cash_audits WHERE practice_id=?)=? AND NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=?)",id,p.practice_date,p.ledger_version,p.balance_yen,id,a.length,b.operationId),...(a.length?[guard(db,'EXISTS(SELECT 1 FROM cash_audits WHERE practice_id=? AND audit_date=? AND version=?)',id,p.practice_date,b.expectedVersion)]:[]),q(db,"INSERT INTO cash_audits(practice_id,audit_date,counts_json,cash_total_yen,book_balance_yen,difference_yen,version,updated_by_member_id,updated_at_raw) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(practice_id,audit_date) DO UPDATE SET counts_json=excluded.counts_json,cash_total_yen=excluded.cash_total_yen,book_balance_yen=excluded.book_balance_yen,difference_yen=excluded.difference_yen,version=excluded.version,updated_by_member_id=excluded.updated_by_member_id,updated_at_raw=excluded.updated_at_raw",id,p.practice_date,JSON.stringify(c.counts),c.total,p.balance_yen,response.difference,response.version,m.member_id,at),guard(db,'changes()=1'),q(db,"INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,'cash.save',?,?,?,?)",b.operationId,m.member_id,at,id,JSON.stringify({requestHash:hash,response})),guard(db,'changes()=1')],true);
  return done(response);
