@@ -346,6 +346,11 @@ const releaseUiEdits=[
     "  VIS.draft=null;$('visitorRequestNote').value='';\n  $('visitorName').value='';"
   ]
 ];
+const scheduleShareUiEdits=[
+ ['async function loadScheduleMaster_(isCurrent=()=>true){','async function loadScheduleMaster_(isCurrent=()=>true){\n window.SMD1LocalUI?.scheduleShareReady(false);'],
+ ["if(D1_STANDARD_PATH)$('scheduleAdd').disabled=D1_TRANSPORT.pending();","if(D1_STANDARD_PATH)$('scheduleAdd').disabled=D1_TRANSPORT.pending();\n window.SMD1LocalUI?.scheduleShareReady(S.actor?.role==='admin');"],
+ ["$('manageSchedules').addEventListener('click',openScheduleMaster_);","$('manageSchedules').addEventListener('click',openScheduleMaster_);\n window.SMD1LocalUI.bindScheduleShare(()=>S.actor?.role==='admin'&&$('scheduleDialog').open&&!$('scheduleReload').disabled);\n $('scheduleDialog').addEventListener('close',()=>window.SMD1LocalUI.scheduleShareReady(false));"]
+];
 const usabilityUiEdits=[
  ["const D1_STANDARD_PATH=['/d1-app/live.html','/d1-app/liff/live.html'].includes(location.pathname);","const D1_STANDARD_PATH=['/d1-app/live.html','/d1-app/liff/live.html','/d1-app/liff/access.html'].includes(location.pathname);"],
  ['function renderScheduleMaster_(){','function renderScheduleMaster_(){\n window.SMD1LocalUI?.schedule(SC.rows,$("scheduleMonth").value);'],
@@ -765,8 +770,9 @@ function legacyAssets(root){
   const at=assets[name].indexOf('<script src="date-format.js');if(at<0)throw Error('native local UI script contract '+name);assets[name]=assets[name].slice(0,at)+'<script src="d1-local-ui.js"></script>'+assets[name].slice(at);
  }
  for(const name of ['live.html','schedule-master.html'])replaceAsset(name,'<button id="scheduleReload"','<button id="scheduleCopy" class="btn-blue" type="button" disabled>📋 テキストコピー</button><button id="scheduleReload"');
- replaceAsset('schedule-master.html','<button id="scheduleReload"','<button id="scheduleLineShare" class="btn-green" type="button" disabled>LINE共有</button><button id="scheduleReload"');
- assets['d1-schedule-master.css']+='\n.stage-ui #scheduleDialog .schedule-list-toolbar{flex-wrap:wrap;gap:5px}.stage-ui #scheduleDialog .schedule-list-toolbar button{flex:1 1 auto;white-space:nowrap;min-width:0}';
+ for(const name of ['live.html','schedule-master.html'])replaceAsset(name,'<button id="scheduleReload"','<button id="scheduleLineShare" class="btn-green" type="button" disabled>LINE共有</button><button id="scheduleReload"');
+ assets['stage-ui.css']+='\n.stage-ui #scheduleDialog .schedule-list-toolbar{flex-wrap:wrap;gap:5px}.stage-ui #scheduleDialog .schedule-list-toolbar button{flex:1 1 auto;white-space:nowrap;min-width:0}';
+ for(const [from,to] of scheduleShareUiEdits.slice(0,2))replaceAsset('d1-schedule-master.js',from,to);
  // The actual selected-month rows are in the common SC snapshot. Never
  // copy an old month while the new month is loading.
  for(const name of ['d1-schedule-master.js']){
@@ -838,6 +844,7 @@ function legacyAssets(root){
  assets['stage-ui.css']+='\n.stage-ui .native-notice-toggle{display:flex;justify-content:space-between;align-items:center;gap:6px;margin:4px 0}.stage-ui .native-notice-toggle button{min-width:54px;font-size:12px} .stage-ui #d1AdminNoticeSettings,.stage-ui #d1GroupNoticeSettings{border:1px solid #cfd8df;padding:7px;border-radius:7px;margin:7px 0}.stage-ui #d1NoticeFilters{grid-template-columns:repeat(3,minmax(0,1fr))}.stage-ui .native-notice-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;text-align:center;font-size:12px}.stage-ui .native-notice-summary>div{border:1px solid #cfd8df;border-radius:7px;padding:5px}.stage-ui .native-notice-summary strong{display:block;font-size:18px}.stage-ui .native-notice-card{border:1px solid #cfd8df;border-radius:7px;padding:7px;margin:5px 0;overflow-wrap:anywhere}.stage-ui .native-notice-card p{margin:3px 0;font-size:12px}.stage-ui #d1FollowPlanDialog{box-sizing:border-box;width:calc(100% - 12px);max-width:500px;padding-inline:8px}.stage-ui #d1FollowPlanDialog .stage-date-refresh-row,.stage-ui .native-follow-plan-heading{display:flex;align-items:center;justify-content:space-between;gap:6px}.stage-ui .native-follow-plan-names{padding-inline-start:26px;margin:5px 0}.stage-ui .native-follow-plan-names li{padding-block:2px}.stage-ui .native-follow-plan-names small{display:block;font-size:12px;color:#405466;overflow-wrap:anywhere}.stage-ui dialog#d1NoticeHistory{box-sizing:border-box;width:calc(100% - 12px);max-width:500px;padding-inline:8px}.stage-ui #d1NoticeHistory .stage-date-refresh-row{display:flex;align-items:center;flex-wrap:nowrap;gap:4px;min-width:0;width:100%;box-sizing:border-box}.stage-ui #d1NoticeMonth{flex:1 1 0;min-width:0!important;max-width:none!important;width:0;box-sizing:border-box}.stage-ui #d1NoticeRefresh{flex:0 0 auto;min-width:72px;white-space:nowrap;margin:0}';
  assets['stage-ui.css']+='\n.stage-ui #d1TournamentDialog{box-sizing:border-box;width:calc(100% - 12px);max-width:500px;padding-inline:8px}.stage-ui #d1TournamentDialog .native-filter-tabs{grid-template-columns:repeat(2,minmax(0,1fr))}.stage-ui .native-tournament-card{border:1px solid #cfd8df;border-radius:7px;padding:7px;margin:5px 0;overflow-wrap:anywhere}.stage-ui .native-tournament-card p{margin:3px 0}.stage-ui #d1TournamentChoices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}.stage-ui #d1TournamentChoices label{display:flex;align-items:center;gap:5px;overflow-wrap:anywhere}.stage-ui #d1TournamentDialog .stage-date-refresh-row{display:flex;align-items:center;flex-wrap:nowrap!important;gap:4px;min-width:0;width:100%;box-sizing:border-box}.stage-ui #d1TournamentDialog .stage-date-refresh-row select{flex:1 1 0;min-width:0!important;max-width:none!important;width:0!important;box-sizing:border-box;white-space:nowrap;text-overflow:ellipsis}.stage-ui #d1TournamentDialog .stage-date-refresh-row button{flex:0 0 auto;min-width:72px;white-space:nowrap;margin:0}.stage-ui #d1TournamentStatus[hidden],.stage-ui #d1TournamentFormSection[hidden],.stage-ui #d1TournamentForm[hidden]{display:none!important}.stage-ui #d1TournamentFormSection>summary{display:flex;align-items:center;gap:7px;min-height:44px;padding-block:0!important;line-height:1.25;list-style:none}.stage-ui #d1TournamentFormSection>summary::-webkit-details-marker{display:none}.stage-ui #d1TournamentFormSection>summary::before{content:"▸";flex:0 0 auto;color:#546e7a;font-size:15px}.stage-ui #d1TournamentFormSection[open]>summary::before{content:"▾"}.stage-ui #d1TournamentAdd[aria-disabled="true"]{opacity:.6;cursor:default}.stage-ui #d1TournamentFormSection{margin:7px 0 2px}';
  for(const [from,to] of usabilityUiEdits)replaceAsset('live.js',from,to);
+ for(const [from,to] of scheduleShareUiEdits)replaceAsset('live.js',from,to);
  // View uses the same generated rendering, with server-selected read-only mode.
  assets['match-view.html']=assets['match.html'].replace('data-match-mode="management"','data-match-mode="view"');
  for(const file of ['match.html','match-view.html']){const revision=require('node:crypto').createHash('sha256').update(assets['match.js']).digest('hex');assets[file]=assets[file].replace(/src="match\.js(?:\?v=[^"]+)?"/,'src="match.js?v='+revision+'"');}
@@ -851,6 +858,8 @@ function legacyAssets(root){
  replaceAsset("live.html","<small id=\"adjustmentStatus\" class=\"stage-field-save-status\" role=\"status\" aria-live=\"polite\"></small><span><input id=\"adjustment\" type=\"number\" value=\"0\" step=\"1\" inputmode=\"numeric\"> 円</span>","<select id=\"adjustmentDirection\" aria-label=\"当日補正の収支区分\" disabled><option value=\"income\">収入</option><option value=\"expense\">支出</option></select><span><input id=\"adjustment\" type=\"number\" value=\"0\" min=\"0\" step=\"1\" inputmode=\"numeric\"> 円</span>");
  replaceAsset("live.html","<small id=\"expenseStatus\" class=\"stage-field-save-status\" role=\"status\" aria-live=\"polite\"></small>","");
  for(const [from,to] of collectionUiEdits)replaceAsset('live.js',from,to);
+ const localUiRevision=require('node:crypto').createHash('sha256').update(assets['d1-local-ui.js']).digest('hex');
+ for(const name of ['live.html','schedule-master.html'])replaceAsset(name,'src="d1-local-ui.js"','src="d1-local-ui.js?v='+localUiRevision+'"');
  const liveRevision=require('node:crypto').createHash('sha256').update(assets['live.js']).digest('hex');
  const liveSrc=/src="live\.js(?:\?v=[^"]+)?"/g;
  if([...assets['live.html'].matchAll(liveSrc)].length!==1)throw Error('native live script version contract');
@@ -883,4 +892,4 @@ function legacyAssets(root){
  for(const m of html.matchAll(/(?:src|href)="([^"]+)"/g)){const v=m[1].split('?')[0];if(v.startsWith('/d1-app/'))continue;if(!Object.hasOwn(assets,v))throw Error('unexpected UI asset: '+v);}
  return assets;
 }
-module.exports={legacyAssets,receiptUiEdits,navigationUiEdits,ledgerInputUiEdits,formValidationUiEdits,releaseUiEdits,usabilityUiEdits,collectionUiEdits};
+module.exports={legacyAssets,receiptUiEdits,navigationUiEdits,ledgerInputUiEdits,formValidationUiEdits,releaseUiEdits,usabilityUiEdits,scheduleShareUiEdits,collectionUiEdits};

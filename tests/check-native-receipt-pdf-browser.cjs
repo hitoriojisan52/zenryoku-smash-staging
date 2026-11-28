@@ -505,6 +505,20 @@ throw Error('unexpected path '+path);}};`;
    }
   }
   console.log('Sky roster layouts: actual admin cards/actions and standalone participant/schedule shells at 420/680/800/1100px PASS');
+  // Actual management-dialog and standalone HTML, at phone width: same
+  // button order and shared SDK call, no real LINE message or authentication.
+  {
+   const id=++seq;const response=await new Promise(resolve=>{pending.set(id,resolve);ws.send(JSON.stringify({id,method:'Emulation.setDeviceMetricsOverride',params:{width:360,height:740,deviceScaleFactor:1,mobile:false}}));});assert.ok(!response.error);
+   for(const url of ['/sky-layout-test','/sky-schedule-layout-test']){
+    await evalInPage('location.href='+JSON.stringify(url)+';true');
+    await until(async()=>{try{return await evalInPage('location.pathname==='+JSON.stringify(url)+'&&document.readyState==="complete"');}catch{return false;}});
+    const geo=await evalInPage(`(()=>{const d=document.getElementById("scheduleDialog");if(d.tagName==="DIALOG")d.showModal();const b=document.getElementById("scheduleLineShare"),c=document.getElementById("scheduleCopy"),r=document.getElementById("scheduleReload"),t=b.parentElement.getBoundingClientRect(),v=b.getBoundingClientRect();return {order:c.nextElementSibling===b&&b.nextElementSibling===r,visible:v.width>0&&v.height>0,fit:v.left>=t.left-1&&v.right<=t.right+1,overflow:document.documentElement.scrollWidth>innerWidth};})()`);
+    assert.ok(geo.order&&geo.visible&&geo.fit&&!geo.overflow,JSON.stringify({url,geo}));
+    const result=await evalInPage(`(async()=>{document.body.dataset.liffId="12345678-fictional";let sent=null;window.SMStageUX={isBusy:()=>false};window.liff={init:async()=>{},isInClient:()=>true,isLoggedIn:()=>true,isApiAvailable:()=>true,shareTargetPicker:async m=>{sent=m;return {status:"success"};}};const script=document.createElement("script");script.src="/d1-local-ui.js";await new Promise((ok,no)=>{script.onload=ok;script.onerror=no;document.head.append(script);});window.SMD1LocalUI.bindScheduleShare(()=>true);window.SMD1LocalUI.scheduleShareReady(true);document.getElementById("scheduleLineShare").click();for(let i=0;i<20&&!sent;i++)await new Promise(ok=>setTimeout(ok,10));return {uri:sent?.[0].contents.footer.contents[0].action.uri,disabled:document.getElementById("scheduleLineShare").disabled};})()`);
+    assert.equal(result.uri,'https://liff.line.me/12345678-fictional?entry=attendance');assert.equal(result.disabled,false);
+   }
+  }
+  console.log('Schedule LINE share: actual management and standalone DOM, 360px placement and mocked SDK send PASS');
   // Both application sprite delivery and all six distinct V8 image layouts.
   await evalInPage('location.href="/sky-layout-test";true');
   await until(async()=>{try{return await evalInPage('location.pathname==="/sky-layout-test"&&document.readyState==="complete"');}catch{return false;}});

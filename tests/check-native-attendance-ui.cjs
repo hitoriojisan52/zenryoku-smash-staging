@@ -2,23 +2,29 @@
 const assert=require('node:assert/strict'),vm=require('node:vm'),path=require('node:path');
 (async()=>{
  const assets=require('../scripts/app-native-legacy-assets.cjs').legacyAssets(path.resolve(__dirname,'..'));
- assert.match(assets['schedule-master.html'],/id="scheduleCopy"[^>]*>[\s\S]*?<button id="scheduleLineShare"[^>]*disabled>LINE共有<\/button><button id="scheduleReload"/);
- {
-  const source=assets['d1-schedule-master.js'],start=source.indexOf(' function attendanceShareMessage('),end=source.indexOf('const SC=',start);
-  const stop=source.indexOf(' function shareAttendance(',start);
-  assert.ok(start>=0&&stop>start);
-  const shareEnd=source.indexOf(' /* SHARED_SCHEDULE_FUNCTIONS */',stop);
-  // Generated source has expanded shared functions; delimit the exact next declaration.
-  const cut=source.indexOf('\n }\n',stop)+4;
-  assert.ok(cut>stop);let sharing=false,ready=true,closed=false,loading=false,calls=[],state=[],mode='success',available=true;
-  const button={disabled:false},sdk={init:async x=>{assert.equal(x.liffId,'12345678-fictional');},isInClient:()=>true,isLoggedIn:()=>true,isApiAvailable:x=>x==='shareTargetPicker'&&available,shareTargetPicker:async(m,o)=>{calls.push([m,o]);if(mode==='error')throw Error('unknown');return mode==='success'?{status:'success'}:undefined;}};
-  const ctx={window:{liff:sdk,SMStageUX:{isBusy:()=>false}},document:{body:{dataset:{liffId:'12345678-fictional'}}},$:()=>button,S:{actor:{role:'admin'}},sharing,ready,closed,loading,status:(...v)=>state.push(v),setTimeout,clearTimeout};
-  vm.createContext(ctx);vm.runInContext(source.slice(start,cut),ctx);
-  await ctx.shareAttendance();assert.equal(calls.length,1);assert.equal(calls[0][0][0].contents.footer.contents[0].action.uri,'https://liff.line.me/12345678-fictional?entry=attendance');assert.equal(calls[0][1].isMultiple,true);assert.equal(state.at(-1)[0],'success');assert.equal(button.disabled,false);
-  mode='cancel';await ctx.shareAttendance();assert.equal(state.at(-1)[0],'neutral');mode='error';await ctx.shareAttendance();assert.match(state.at(-1)[1],/トークを確認/);
-  available=false;await ctx.shareAttendance();assert.equal(calls.length,3);assert.equal(state.at(-1)[0],'warning');ctx.S.actor.role='member';await ctx.shareAttendance();assert.equal(calls.length,3);
-  console.log('Schedule LINE share: placement, public attendance URI, success/cancel/unknown/unavailable/admin gate PASS');
+ for(const html of ['live.html','schedule-master.html'])assert.match(assets[html],/id="scheduleCopy"[^>]*>[\s\S]*?<button id="scheduleLineShare"[^>]*disabled>LINE共有<\/button><button id="scheduleReload"/);
+ for(const js of ['live.js','d1-schedule-master.js']){
+  assert.match(assets[js],/SMD1LocalUI\.bindScheduleShare\(/);
+  assert.match(assets[js],/loadScheduleMaster_\(isCurrent=\(\)=>true\)\{\s*window\.SMD1LocalUI\?\.scheduleShareReady\(false\)/);
+  assert.match(assets[js],/scheduleShareReady\(S\.actor\?\.role==='admin'\)/);
  }
+ for(const screen of ['menu','standalone']){
+  let calls=[],mode='success',available=true,current=true;
+  const button={disabled:true,addEventListener:(name,fn)=>{button.click=fn;}},status={};
+  const sdk={init:async x=>assert.equal(x.liffId,'12345678-fictional'),isInClient:()=>true,isLoggedIn:()=>true,isApiAvailable:x=>x==='shareTargetPicker'&&available,shareTargetPicker:async(m,o)=>{calls.push([m,o]);if(mode==='error')throw Error('unknown');return mode==='success'?{status:'success'}:undefined;}};
+  const document={readyState:'loading',addEventListener(){},body:{dataset:{liffId:'12345678-fictional'}},getElementById:id=>id==='scheduleLineShare'?button:id===(screen==='menu'?'scheduleCopyStatus':'schedulePageStatus')?status:null};
+  const window={liff:sdk,SMStageUX:{isBusy:()=>false}};
+  vm.runInNewContext(assets['d1-local-ui.js'],{window,document,setTimeout,clearTimeout});
+  const ui=window.SMD1LocalUI;ui.bindScheduleShare(()=>current);
+  assert.equal(button.disabled,true);await button.click();assert.equal(calls.length,0);
+  ui.scheduleShareReady(true);assert.equal(button.disabled,false);
+  await button.click();assert.equal(calls.length,1);assert.equal(calls[0][0][0].contents.footer.contents[0].action.uri,'https://liff.line.me/12345678-fictional?entry=attendance');assert.equal(calls[0][1].isMultiple,true);assert.match(status.className,/success/);assert.equal(button.disabled,false);
+  mode='cancel';await button.click();assert.match(status.className,/neutral/);mode='error';await button.click();assert.match(status.textContent,/トークを確認/);
+  available=false;await button.click();assert.equal(calls.length,3);assert.match(status.className,/warning/);current=false;await button.click();assert.equal(calls.length,3);
+  ui.scheduleShareReady(false);assert.equal(button.disabled,true);current=true;await button.click();assert.equal(calls.length,3);
+  document.body.dataset.liffId='';ui.scheduleShareReady(true);assert.equal(button.disabled,true);
+ }
+ console.log('Schedule LINE share: both actual markup and bindings, shared handler, public URI, success/cancel/unknown/unavailable/admin gate PASS');
  await require('./check-tournament-device-ui.cjs')(assets);
  await require('./check-my-smash-device-ui.cjs')(assets);
  await require('./check-my-smash-gacha-ui.cjs')(assets);

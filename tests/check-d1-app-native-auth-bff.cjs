@@ -1669,7 +1669,7 @@ const {DatabaseSync}=require('node:sqlite');
  devEnv.APP_NATIVE_DEVELOPER_MASTER_ENABLED='true';const master='fictional-master-128',ordinaryPin='02468135',replacementPin='24681357';
  const th=headers(third,thirdInfo.csrfToken),status=()=>lc('developer/passphrase-status',th,{},devEnv),change=b=>lc('developer/passphrase-change',th,b,devEnv);
  assert.equal((await lc('developer/passphrase-status',otherHead,{},devEnv)).status,403);
- const directAuthority=await worker(new Request(origin+'/d1-app/liff/access.html',{headers:th}),devEnv,{clock:()=>now,legacyAssets:{'live.html':'<body class="stage-ui">authority</body>'}});assert.equal(directAuthority.status,200);assert.match(await directAuthority.text(),/<body data-notice-access="true" class="stage-ui">/);
+ const directAuthority=await worker(new Request(origin+'/d1-app/liff/access.html',{headers:th}),devEnv,{clock:()=>now,legacyAssets:{'live.html':'<body class="stage-ui">authority</body>'}});assert.equal(directAuthority.status,200);assert.match(await directAuthority.text(),/<body data-notice-access="true" data-liff-id="1234567890-TestApp123" class="stage-ui">/);assert.match(directAuthority.headers.get('content-security-policy'),/script-src 'self' https:\/\/static\.line-scdn\.net/);
  assert.deepEqual((await (await status()).json()).data,{configured:false,current:null});
  assert.equal((await lc('developer/pin-change',th,{current:recoveredPin,next:ordinaryPin,confirm:ordinaryPin,recovery:recovery3},devEnv)).status,404);
  await send(event('権限切替 メンバー'));assert.match(reply,/初回設定/);await send(event('パスフレーズ復旧 '+recovery3+' '+ordinaryPin));assert.equal(reply,'');
