@@ -200,17 +200,40 @@
    throw error('QR発行結果が不明です。同じ開催日で閲覧QRを押して確認してください。','D1_OPERATION_UNKNOWN');
   }
  }
+ const manualKey='zs-developer-manual-member-pending-v1';
+ function manualPending(){
+  const raw=localStorage.getItem(manualKey);if(raw===null)return null;
+  if(!validOp(raw))throw unknown();return raw;
+ }
+ function manualReceipt(v,op){return v?.operationId===op&&v.action==='member.manage.manual_register'&&v.status==='approved'&&v.role==='member'&&typeof v.memberId==='string'&&/^M-[A-Za-z0-9_-]+$/.test(v.memberId);}
+ function clearManual(op){if(manualPending()!==op)throw unknown();localStorage.removeItem(manualKey);}
+ async function manualRegister(path,body){
+  const a=await actor();if(!a.developerAvailable||!a.memberManagementAvailable)throw error('利用権限がありません。','forbidden',403);
+  const pending=manualPending();
+  if(path.endsWith('-lookup')){
+   if(!pending)return {status:'none'};
+   const v=await request('developer/manual-member-lookup',{operationId:pending});
+   if(v?.status!=='committed'||!manualReceipt(v.result,pending))throw unknown();
+   clearManual(pending);return {status:'committed'};
+  }
+  if(pending)throw unknown();
+  if(!validOp(body.operationId))throw error('入力を確認してください。','invalid_input',400);
+  localStorage.setItem(manualKey,body.operationId);
+  try{const v=await request('developer/manual-member-register',body);if(!manualReceipt(v,body.operationId))throw unknown();clearManual(body.operationId);return v;}
+  catch(e){if([400,401,403,404,409].includes(e?.status)&&['invalid_input','unauthorized','forbidden','forbidden_csrf','forbidden_origin','not_found','conflict'].includes(e?.code)){clearManual(body.operationId);throw e;}throw unknown();}
+ }
  async function dispatch(path,body={}){
   const smashRead=['/api/my-smash/activity','/api/my-smash/matches','/api/my-smash/titles'],smashStore=['wallet','profile','draw','exchange','lookup','cancel','settle','admin/read','admin/inventory','admin/change','admin/lookup',...(typeof document!=='undefined'&&document.body?.dataset?.smashManaged==='true'?['managed/read','managed/save','managed/image','managed/lookup']:[]),...(typeof document!=='undefined'&&document.body?.dataset?.smashImage==='true'?['image/read']:[]),...(typeof document!=='undefined'&&document.body?.dataset?.smashMarks==='true'?['mark']:[])].map(x=>'/api/my-smash/'+x),smashPage=location.pathname==='/d1-app/liff/my-smash.html',gachaPage=location.pathname==='/d1-app/liff/my-smash-gacha.html';
   if((smashPage&&!smashRead.includes(path))||(gachaPage&&!(document.body.dataset.smashStore==='true'&&smashStore.includes(path))))throw error('この画面では利用できない操作です。','D1_UNSUPPORTED',403);
   if(smashRead.includes(path)||smashStore.includes(path)){if(!(smashPage&&smashRead.includes(path)||gachaPage&&smashStore.includes(path)))throw error('この画面では利用できない操作です。','D1_UNSUPPORTED',403);const a=await actor(false);if(!a.participationAvailable)throw error('利用権限がありません。','forbidden',403);return request(path.slice(5),body);}
   if(location.pathname==='/d1-app/liff/participants.html'&&!['/api/session','/api/participant/view'].includes(path))throw error('閲覧専用画面では利用できない操作です。','D1_UNSUPPORTED',403);
+  if(location.pathname==='/d1-app/liff/attendance.html'&&!['/api/session','/api/attendance/mine','/api/attendance/submit','/api/participant/view'].includes(path))throw error('この画面では利用できない操作です。','D1_UNSUPPORTED',403);
   if(path==='/api/participant/view'){const a=await actor(false);if(!a.participationAvailable)throw error('利用権限がありません。','forbidden',403);const v=await request('participant/view',body);if(v?.readOnly!==true||!Array.isArray(v.practices)||!Array.isArray(v.participants))throw error('取得結果を確認できません。','D1_READ_INVALID',503);return v;}
   if(location.pathname==='/d1-app/liff/visitor.html'&&(!['/api/session','/api/visitor/practices','/api/visitor/mine','/api/visitor/request','/api/visitor/modify'].includes(path)||(path==='/api/visitor/modify'&&['adminEdit','adminDelete'].includes(body?.action))))throw error('この画面では利用できない操作です。','D1_UNSUPPORTED',403);
   if(location.pathname==='/d1-app/liff/visitor-admin.html'&&(!['/api/session','/api/visitor/admin-list','/api/visitor/decide','/api/visitor/modify'].includes(path)||(path==='/api/visitor/modify'&&body?.action!=='adminEdit')))throw error('この画面では利用できない操作です。','D1_UNSUPPORTED',403);
   if(location.pathname==='/d1-app/liff/schedule-master.html'&&!['/api/session','/api/schedule/list','/api/schedule/change','/api/schedule/delete-preview'].includes(path))throw error('この画面では利用できない操作です。','D1_UNSUPPORTED',403);
-  if(location.pathname==='/d1-app/liff/attendance.html'&&!['/api/session','/api/attendance/mine','/api/attendance/submit'].includes(path))throw error('この画面では利用できない操作です。','D1_UNSUPPORTED',403);
   if(location.pathname==='/d1-app/liff/match-view.html'&&!['/api/session','/api/match/practices','/api/match/get','/api/match/share'].includes(path))throw error('閲覧専用画面では利用できない操作です。','D1_UNSUPPORTED',403);
+  if(['/api/developer/manual-member-register','/api/developer/manual-member-lookup'].includes(path))return manualRegister(path,body);
   if(path==='/api/match/share')return shareCall(body);
   if(path==='/api/match/archive-list'||path==='/api/match/restore-preview'){const a=await actor();if(!a.matchAvailable||a.role!=='admin'||a.developerFeaturesEnabled===true&&!a.developerAvailable)throw error('利用権限がありません。','forbidden',403);const p=matchJournal();if(p&&p.path==='match/restore'){const v=await request('match/operation',{practiceId:p.practiceId,operationId:p.operationId});if(v?.applied!==true||v.practiceId!==p.practiceId||v.operationId!==p.operationId)throw unknown();clearMatch(p);}else if(p&&path==='/api/match/restore-preview')throw unknown();return request(path.slice(5),body);}
   if(path==='/api/receipt/upload'||path==='/api/receipt/get')return receiptCall(path.slice(5),body);

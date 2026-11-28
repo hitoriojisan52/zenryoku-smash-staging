@@ -279,4 +279,26 @@ const linkV8=(p,x,r,fetcher=fetch)=>{if(x.version!==8)noGo();return linkTabbed(p
 const renderSky=tiles=>render(tiles,'sky');
 const prepareV9=(c,p,f,t,r,fetcher=fetch,renderMenu=renderSky)=>prepareTabbed(c,p,f,t,r,fetcher,renderMenu,9);
 const linkV9=(p,x,r,fetcher=fetch)=>{if(x.version!==9)noGo();return linkTabbed(p,x,r,fetcher);};
-module.exports={renderSky,prepareV9,linkV9,prepareV8,linkV8,prepareV7,linkV7,prepareV6,linkV6,render,provision,prepareV2,linkV2,prepareV3,linkV3,prepareV4,linkV4,prepareV5,linkV5,checkPng};
+// One independent image definition: old registration/menu assets and every user assignment remain untouched.
+async function provisionRegistrationSky(c,proof,full,tallId,fetcher=fetch,renderMenu=renderSky){
+ const m=await import('../d1-staging/app-native/rich-menu.mjs');
+ if(c.messaging?.channel!==m.STAGE_CHANNEL||full!==m.STAGE_LIFF||!m.tallIdOk(tallId)||proof?.prior?.active!==true||proof.prior.endpoint!==c.origin+'/d1-app/v1/line/webhook')noGo();
+ const token=proof.token,opts={fetcher},prior=await m.discoverCatalog(token,fetcher,{exclusive:true,tallId});
+ const aliases=(await m.menuApi(token,'/richmenu/alias/list',opts))?.aliases;
+ const hasV9=Object.keys(prior.tabbedV9).length===24;
+ if(prior.registrationSky||prior.ids.length!==(hasV9?87:63)||Object.keys(prior.current).length!==3||Object.keys(prior.tabbed).length!==24||Object.keys(prior.tabbedV8).length!==24||(!hasV9&&Object.keys(prior.tabbedV9).length)||!Array.isArray(aliases)||aliases.length!==(hasV9?72:48)||!m.tabbedAliasMatches(prior.tabbed,aliases)||!m.tabbedAliasMatches(prior.tabbedV8,aliases,8)||hasV9&&!m.tabbedAliasMatches(prior.tabbedV9,aliases,9)||await m.menuApi(token,'/user/all/richmenu',{fetcher,missing:true})!==null)noGo();
+ const oldImage=await m.menuApi(token,'/richmenu/'+prior.legacy.registration+'/content',opts);checkPng(Buffer.from(oldImage));
+ const bytes=renderMenu(m.legacyTiles.registration);checkPng(bytes);if(sha(bytes)===sha(oldImage))noGo();
+ const v=await m.menuApi(token,'/richmenu',{...opts,method:'POST',body:m.registrationSkyDefinition()});const id=v?.richMenuId;
+ if(!/^richmenu-[0-9a-f]{32}$/.test(id||'')||prior.ids.includes(id))noGo();
+ await m.menuApi(token,'/richmenu/'+id+'/content',{...opts,method:'POST',bytes});
+ if(sha(await m.menuApi(token,'/richmenu/'+id+'/content',opts))!==sha(bytes))noGo();
+ const found=await m.discoverCatalog(token,fetcher,{exclusive:true,tallId});
+ if(found.registrationSky!==id||found.ids.length!==prior.ids.length+1||!m.same({...found,registrationSky:null,ids:found.ids.filter(x=>x!==id)},{...prior,ids:prior.ids})||sha(await m.menuApi(token,'/richmenu/'+prior.legacy.registration+'/content',opts))!==sha(oldImage)||!m.same((await m.menuApi(token,'/richmenu/alias/list',opts))?.aliases,aliases)||await m.menuApi(token,'/user/all/richmenu',{fetcher,missing:true})!==null)noGo();
+ // Publish the readiness alias last. Never retry an ambiguous external write.
+ await m.menuApi(token,'/richmenu/alias',{...opts,method:'POST',body:{richMenuAliasId:m.registrationSkyAlias,richMenuId:id}});
+ const actual=(await m.menuApi(token,'/richmenu/alias/list',opts))?.aliases;
+ if(!Array.isArray(actual)||actual.length!==aliases.length+1||!m.same(actual.filter(a=>a.richMenuAliasId!==m.registrationSkyAlias),aliases)||!actual.some(a=>a.richMenuAliasId===m.registrationSkyAlias&&a.richMenuId===id)||await m.menuApi(token,'/user/all/richmenu',{fetcher,missing:true})!==null)noGo();
+ return {created:1,images:1,aliases:1,legacyRetained:true,defaultSet:false,linked:0,imageSha:sha(bytes)};
+}
+module.exports={provisionRegistrationSky,renderSky,prepareV9,linkV9,prepareV8,linkV8,prepareV7,linkV7,prepareV6,linkV6,render,provision,prepareV2,linkV2,prepareV3,linkV3,prepareV4,linkV4,prepareV5,linkV5,checkPng};

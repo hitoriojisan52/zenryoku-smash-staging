@@ -1,0 +1,43 @@
+{
+  "status": "composition_reference_only_not_release_art",
+  "description": "Original approved composition sheets converted without cropping, geometric changes or AI redraw, using WebP quality 78. Original PNG hashes retained. These are not final card assets.",
+  "rPatterns": [
+    "111211",
+    "122122",
+    "212121",
+    "222222",
+    "212222"
+  ],
+  "items": [
+    {
+      "filename": "N-pattern-2.webp",
+      "original": "ポップアニメ_badminton技カード30選.png",
+      "gitBlob": "b9066fd56f0f22815b922a1b92c84a1156f1c39c",
+      "sha256": "88692df3f1e224a2324e4a954a8280a9f2ea68c5a76b65e84f323e1b761e3c26",
+      "originalSha256": "773e8c4c9ff30018e2011f013bd4221fcfd37b1f0894e90f135d778a3a6f0834",
+      "bytes": 277390,
+      "width": 1374,
+      "height": 1145
+    },
+    {
+      "filename": "R-pattern-1.webp",
+      "original": "R-pattern-1.png",
+      "gitBlob": "6465bbed520e31f5bbe1e5418f3b9aa8b0b32c8c",
+      "sha256": "9cc1325afde5e63eaaf6b603db8e90f37193dd07c7870d87987bd190eead7837",
+      "originalSha256": "325272945da591d756ffd4cb3b489aaeeac4a765f4f47ced43ef2dac9c66ea00",
+      "bytes": 312516,
+      "width": 1536,
+      "height": 1024
+    },
+    {
+      "filename": "R-pattern-2.webp",
+      "original": "R-pattern-2.png",
+      "gitBlob": "8b5d903fb4b0b8d502429d8e70dfca3e8a07ea18",
+      "sha256": "2853891e2c669a6931eacbf34089febf56338093ad291b139d372016f3a378cf",
+      "originalSha256": "b6db0f24e1f6aa70fe6f07058e03250377930caea9f71c3e9b855fb8479138b6",
+      "bytes": 367698,
+      "width": 1536,
+      "height": 1024
+    }
+  ]
+}

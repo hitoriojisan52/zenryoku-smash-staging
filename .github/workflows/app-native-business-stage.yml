@@ -46,6 +46,7 @@ on:
       - 'tests/check-native-receipt-pdf-browser.cjs'
       - '.github/workflows/app-native-business-stage.yml'
       - 'd1-staging/app-native/auth-bff.mjs'
+      - 'd1-staging/app-native/schedule-auto.mjs'
       - 'd1-staging/app-native/my-smash*.mjs'
       - 'd1-staging/app-native/my-smash*.html'
       - 'd1-staging/app-native/d1-my-smash*.js'
@@ -208,6 +209,7 @@ jobs:
       ZS_APP_STAGE_MESSAGING_ACTIVATION: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-messaging-activation-20261125:') && '20261125-messaging-test-approved' || '' }}
       ZS_APP_STAGE_RICH_MENU_UPGRADE: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-rich-menu-v2-20261125:') && '20261125-v2-approved' || '' }}
       ZS_APP_STAGE_PARTICIPANT_TALL: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-participant-tall-20261126:') && '20261126-tall-approved' || '' }}
+      ZS_APP_STAGE_REGISTRATION_SKY: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-registration-sky-20261128:') && '20261128-registration-sky-approved' || '' }}
       ZS_APP_STAGE_RICH_MENU_V9: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-sky-rich-menu-20261127:') && '20261127-sky-approved' || '' }}
       ZS_APP_STAGE_RICH_MENU_V8: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-rich-menu-v8-20261127:') && '20261127-v8-approved' || '' }}
       ZS_APP_STAGE_RICH_MENU_V7: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-rich-menu-v7-20261127:') && '20261127-v7-approved' || '' }}
@@ -216,6 +218,7 @@ jobs:
       ZS_APP_STAGE_RICH_MENU_V3: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-rich-menu-v3-20261125:') && '20261125-v3-approved' || '' }}
       ZS_APP_STAGE_LONG_SESSION_ACTIVATION: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-long-session-20261125:') && '20261125-long-session-approved' || '' }}
       # Independent stage: additive empty image/NEW tables; no mutation activation.
+      ZS_APP_STAGE_SMASH_NR_REFRESH: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-smash-nr-refresh-20261128:') && '20261128-smash-nr-refresh-approved' || '' }}
       ZS_APP_STAGE_SMASH_SAMPLES: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-smash-samples-20261127:') && '20261127-smash-samples-approved' || '' }}
       ZS_APP_STAGE_SMASH_MEMBER_PUBLIC: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-smash-members-20261127:') && '20261127-smash-members-approved' || '' }}
       ZS_APP_STAGE_SMASH_MANAGED: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-smash-managed-20261127:') && '20261127-smash-managed-approved' || '' }}
@@ -254,7 +257,7 @@ jobs:
       - name: Fetch exact PDF.js release and verify SHA-256
         run: bash scripts/native-receipt-pdf-fetch.sh
       - name: Ensure Japanese font for approved menu image rendering
-        if: env.ZS_APP_STAGE_MODE == 'enable-rich-menu' || env.ZS_APP_STAGE_MODE == 'upgrade-rich-menu' || env.ZS_APP_STAGE_MODE == 'upgrade-rich-menu-v3' || env.ZS_APP_STAGE_RICH_MENU_V6 == '20261126-v6-approved' || env.ZS_APP_STAGE_RICH_MENU_V7 == '20261127-v7-approved' || env.ZS_APP_STAGE_RICH_MENU_V8 == '20261127-v8-approved' || env.ZS_APP_STAGE_RICH_MENU_V9 == '20261127-sky-approved'
+        if: env.ZS_APP_STAGE_MODE == 'enable-rich-menu' || env.ZS_APP_STAGE_MODE == 'upgrade-rich-menu' || env.ZS_APP_STAGE_MODE == 'upgrade-rich-menu-v3' || env.ZS_APP_STAGE_RICH_MENU_V6 == '20261126-v6-approved' || env.ZS_APP_STAGE_RICH_MENU_V7 == '20261127-v7-approved' || env.ZS_APP_STAGE_RICH_MENU_V8 == '20261127-v8-approved' || env.ZS_APP_STAGE_RICH_MENU_V9 == '20261127-sky-approved' || env.ZS_APP_STAGE_REGISTRATION_SKY == '20261128-registration-sky-approved'
         run: |
           if ! fc-list :lang=ja family | grep -F 'Noto Sans CJK'; then sudo apt-get update -qq && sudo apt-get install -y fonts-noto-cjk; fi
       - name: Dedicated approved stage action

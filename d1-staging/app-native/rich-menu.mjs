@@ -37,6 +37,9 @@ export const menuDefinitions=(legacy=false)=>Object.fromEntries(Object.entries(l
  size:{...size},selected:true,name:'ZS-D1-STAGE-'+(legacy||role==='registration'?'v1':'v2')+'-'+role,chatBarText:'メニュー',
  areas:tiles.map(({bounds,action})=>({bounds:{...bounds},action:{...action}}))
 }]));
+// Separate image revision for the unchanged full-area registration entry.
+export const registrationSkyAlias='zs-sky-registration';
+export const registrationSkyDefinition=()=>({...menuDefinitions(true).registration,name:'ZS-D1-STAGE-sky-registration'});
 // V3 adds one administrator-only menu; v1/v2 definitions stay byte-for-byte unchanged.
 export const adminTiles=[
  entry(0,0,800,202,'参加連絡・予定修正',uri('attendance')),
@@ -94,7 +97,7 @@ export async function discoverCatalog(token,fetcher=fetch,{exclusive=false,tallI
  const defs=menuDefinitions(),oldDefs=menuDefinitions(true);
  const tall=tallId?tallDefinitions(tallId):{},expanded=tallId?expandedDefinitions(tallId):{};
  const tabbed=tallId?tabbedDefinitions(STAGE_LIFF,tallId):{},tabbedV8=tallId?tabbedDefinitions(STAGE_LIFF,tallId,8):{},tabbedV9=tallId?tabbedDefinitions(STAGE_LIFF,tallId,9):{};
- const expected=new Map([...Object.entries(tabbedV9),...Object.entries(tabbedV8),...Object.entries(tabbed),...Object.entries(oldDefs),...Object.entries(defs),['admin',adminDefinition()],...Object.entries(directDefinitions()),...Object.entries(tall),...Object.entries(expanded)].map(([role,d])=>[d.name,{role,d}]));
+ const expected=new Map([['registration',registrationSkyDefinition()],...Object.entries(tabbedV9),...Object.entries(tabbedV8),...Object.entries(tabbed),...Object.entries(oldDefs),...Object.entries(defs),['admin',adminDefinition()],...Object.entries(directDefinitions()),...Object.entries(tall),...Object.entries(expanded)].map(([role,d])=>[d.name,{role,d}]));
  const byName={};
  for(const m of v.richmenus){
   const e=expected.get(m?.name);
@@ -104,7 +107,7 @@ export async function discoverCatalog(token,fetcher=fetch,{exclusive=false,tallI
   byName[m.name]=richMenuId;
  }
  const collect=d=>Object.fromEntries(Object.entries(d).filter(([,v])=>Object.hasOwn(byName,v.name)).map(([k,v])=>[k,byName[v.name]]));
- return {legacy:collect(oldDefs),current:collect(defs),admin:byName[adminDefinition().name]||null,direct:collect(directDefinitions()),tall:collect(tall),expanded:collect(expanded),tabbed:collect(tabbed),tabbedV8:collect(tabbedV8),tabbedV9:collect(tabbedV9),ids:Object.values(byName)};
+ return {legacy:collect(oldDefs),current:collect(defs),admin:byName[adminDefinition().name]||null,direct:collect(directDefinitions()),tall:collect(tall),expanded:collect(expanded),tabbed:collect(tabbed),tabbedV8:collect(tabbedV8),tabbedV9:collect(tabbedV9),registrationSky:byName[registrationSkyDefinition().name]||null,ids:Object.values(byName)};
 }
 export async function discoverMenus(token,fetcher=fetch,{exclusive=false,allowPartial=false}={}){
  const c=await discoverCatalog(token,fetcher,{exclusive});
@@ -138,14 +141,21 @@ export async function syncMenu(token,db,sub,fetcher=fetch,known=null,pinAuthorit
  if(current!==null&&!catalog.ids.includes(current))fail();
  const expectedCount=tallId?Object.keys(tabbedDefinitions(STAGE_LIFF,tallId)).length:0;
  const fullV7=expectedCount>0&&Object.keys(catalog.tabbed).length===expectedCount,fullV8=expectedCount>0&&Object.keys(catalog.tabbedV8).length===expectedCount,fullV9=expectedCount>0&&Object.keys(catalog.tabbedV9).length===expectedCount;
- const aliases=fullV7||fullV8||fullV9?(await menuApi(token,'/richmenu/alias/list',{fetcher}))?.aliases:null;
+ const aliases=fullV7||fullV8||fullV9||catalog.registrationSky?(await menuApi(token,'/richmenu/alias/list',{fetcher}))?.aliases:null;
  const selectedTabs=fullV9&&tabbedAliasMatches(catalog.tabbedV9,aliases,9)?catalog.tabbedV9:fullV8&&tabbedAliasMatches(catalog.tabbedV8,aliases,8)?catalog.tabbedV8:fullV7&&tabbedAliasMatches(catalog.tabbed,aliases)?catalog.tabbed:null;
  const readyTabs=selectedTabs!==null;
  const resolve=role=>role!=='registration'&&Object.keys(catalog.expanded).length===3?catalog.expanded[role]:role!=='registration'&&Object.keys(catalog.tall).length===3?catalog.tall[role]:role!=='registration'&&Object.keys(catalog.direct).length===3?catalog.direct[role]:role==='admin'?(Object.keys(catalog.current).length===3&&catalog.admin?catalog.admin:ids.manager):ids[role];
  const role=await desiredMenu(db,sub,pinAuthorityEnabled);
  const hidden=!!(readyTabs&&role!=='registration'&&smashEnabled&&await mayDiscoverMySmash(db,sub,smashMemberPublic));
  const currentKey=Object.keys(selectedTabs||{}).find(k=>selectedTabs[k]===current);
- const wanted=readyTabs&&role!=='registration'?(preserveTab&&tabbedAllowed(currentKey,role,hidden)?current:selectedTabs[tabKey(role,hidden)]):resolve(role);
+ let wanted=readyTabs&&role!=='registration'?(preserveTab&&tabbedAllowed(currentKey,role,hidden)?current:selectedTabs[tabKey(role,hidden)]):resolve(role);
+ // New registration image is selectable only after the dedicated verified alias exists.
+ if(role==='registration'&&catalog.registrationSky&&Array.isArray(aliases)&&aliases.filter(a=>a?.richMenuAliasId===registrationSkyAlias).length===1&&aliases.some(a=>a.richMenuAliasId===registrationSkyAlias&&a.richMenuId===catalog.registrationSky)){
+  const b=await menuApi(token,'/richmenu/'+catalog.registrationSky+'/content',{fetcher,missing:true});
+  if(b&&b.length>=100&&[137,80,78,71,13,10,26,10].every((v,i)=>b[i]===v)){
+   const d=new DataView(b.buffer,b.byteOffset,b.byteLength);if(d.getUint32(16)===size.width&&d.getUint32(20)===size.height)wanted=catalog.registrationSky;
+  }
+ }
  // A prior partial external activation must not link a definition with no image.
  if(wanted===catalog.admin||Object.values(catalog.direct).includes(wanted)||Object.values(catalog.tall).includes(wanted)||Object.values(catalog.expanded).includes(wanted)||Object.values(catalog.tabbed).includes(wanted)||Object.values(catalog.tabbedV8).includes(wanted)||Object.values(catalog.tabbedV9).includes(wanted)){
   const bytes=await menuApi(token,'/richmenu/'+wanted+'/content',{fetcher,missing:true});

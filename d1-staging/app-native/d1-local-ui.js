@@ -19,6 +19,53 @@
  }
  let snapshot='',snapshotMonth='';
  function schedule(rows,month){snapshot=scheduleText(rows,month);snapshotMonth=month;const b=$('scheduleCopy');if(b)b.disabled=!snapshot;}
+ // Share only the public LIFF entry. The recipient authenticates as themselves.
+ function attendanceShareMessage(liffId){
+  if(!/^\d{5,20}-[A-Za-z0-9]{6,40}$/.test(liffId||''))throw Error('invalid LIFF');
+  const uri='https://liff.line.me/'+liffId+'?entry=attendance';
+  const label='参加予定を回答する';
+  return {type:'flex',altText:'全力☆スマッシュ 参加連絡・予定修正',contents:{type:'bubble',size:'mega',
+   header:{type:'box',layout:'vertical',backgroundColor:'#102B49',paddingAll:'16px',contents:[{type:'text',text:'ZENRYOKU SMASH',size:'xs',weight:'bold',color:'#BCE7FF'},{type:'text',text:'🏸 全力☆スマッシュ',size:'xl',weight:'bold',color:'#FFFFFF',wrap:true}]},
+   body:{type:'box',layout:'vertical',spacing:'md',contents:[{type:'text',text:'参加連絡・予定修正',size:'lg',weight:'bold',color:'#20374B',wrap:true},{type:'text',text:'練習への参加予定をご回答ください。',size:'sm',color:'#526475',wrap:true}]},
+   footer:{type:'box',layout:'vertical',spacing:'sm',contents:[{type:'button',style:'primary',color:'#087AB8',action:{type:'uri',label,uri}},{type:'text',text:'公式アカウントの友だち追加は不要です',size:'xs',color:'#667583',wrap:true,align:'center'}]}}};
+ }
+ let shareReady=false,sharing=false,shareEpoch=0,sdkPromise=null;
+ const sdkUrl='https://static.line-scdn.net/liff/edge/2/sdk.js';
+ function validLiffId(){const id=document.body?.dataset?.liffId;return /^\d{5,20}-[A-Za-z0-9]{6,40}$/.test(id||'')?id:'';}
+ function scheduleShareReady(ready){shareReady=ready===true;shareEpoch++;syncShare();}
+ function syncShare(){const b=$('scheduleLineShare');if(b)b.disabled=!shareReady||sharing||!validLiffId();}
+ function getSdk(){
+  if(w.liff)return Promise.resolve(w.liff);
+  if(sdkPromise)return sdkPromise;
+  const task=new Promise((resolve,reject)=>{
+   let script=document.querySelector('script[src="'+sdkUrl+'"]'),timer;
+   const done=()=>{clearTimeout(timer);if(w.liff)resolve(w.liff);else reject(Error('sdk unavailable'));};
+   const fail=()=>{clearTimeout(timer);script.remove();reject(Error('sdk unavailable'));};
+   if(!script){script=document.createElement('script');script.src=sdkUrl;script.async=true;script.addEventListener('load',done,{once:true});script.addEventListener('error',fail,{once:true});timer=setTimeout(fail,15000);document.head.append(script);}
+   else{script.addEventListener('load',done,{once:true});script.addEventListener('error',fail,{once:true});timer=setTimeout(fail,15000);}
+  });
+  sdkPromise=task;return task.finally(()=>{if(sdkPromise===task)sdkPromise=null;});
+ }
+ function shareStatus(kind,text){const n=$('schedulePageStatus')||$('scheduleCopyStatus');if(n){n.className='stage-system-message stage-system-message--'+kind;n.hidden=false;n.textContent=text;}}
+ function bindScheduleShare(isCurrent){
+  const button=$('scheduleLineShare');if(!button)return;
+  syncShare();
+  button.addEventListener('click',async()=>{
+   if(button.disabled||!shareReady||sharing||!isCurrent()||w.SMStageUX.isBusy())return;
+   sharing=true;syncShare();const epoch=shareEpoch;let pickerOpened=false;
+   const current=()=>shareReady&&epoch===shareEpoch&&isCurrent();
+   try{
+    const id=validLiffId(),message=attendanceShareMessage(id),sdk=await getSdk();
+    if(!current())return;
+    let timer;try{await Promise.race([sdk.init({liffId:id}),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('sdk timeout')),15000);})]);}finally{clearTimeout(timer);}
+    if(!current())return;
+    if(!sdk.isInClient?.()||!sdk.isLoggedIn?.()||!sdk.isApiAvailable?.('shareTargetPicker')){shareStatus('warning','LINE共有を利用できません。LINEから開き直すか、共有機能の設定を確認してください。');return;}
+    pickerOpened=true;const result=await sdk.shareTargetPicker([message],{isMultiple:true});
+    if(current()){if(result?.status==='success')shareStatus('success','LINEで共有しました。');else shareStatus('neutral','共有の送信結果は確認されていません。');}
+   }catch{if(current())shareStatus('warning',pickerOpened?'共有結果を確認できません。LINEのトークを確認してください。':'LINE共有を開始できません。LINEから開き直してください。');}
+   finally{sharing=false;syncShare();}
+  });
+ }
  function setup(actor){const open=$('d1ArchiveHubOpen');if(open){open.hidden=actor?.developerAvailable!==true;open.disabled=open.hidden;}}
  function bind(){
   const b=$('scheduleCopy'),month=$('scheduleMonth');if(b&&month){
@@ -31,6 +78,6 @@
   $('d1ArchiveHubOpen')?.addEventListener('click',()=>$('d1ArchiveHub').showModal());
   $('d1ArchiveHubClose')?.addEventListener('click',()=>$('d1ArchiveHub').close());
  }
- w.SMD1LocalUI=Object.freeze({filter,schedule,scheduleText,setup});
+ w.SMD1LocalUI=Object.freeze({filter,schedule,scheduleText,setup,scheduleShareReady,bindScheduleShare});
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',bind);else bind();
 })(window);

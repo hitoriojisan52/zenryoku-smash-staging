@@ -254,7 +254,8 @@ const {DatabaseSync}=require('node:sqlite');
  // covers the combined path without modifying the user's retained schedules.
  sql.exec(fs.readFileSync(path.join(root,'d1-staging/app-native/schedule-auto-guards-candidate.sql'),'utf8'));
  const {runAppNativeScheduleAuto}=await import('../d1-staging/app-native/schedule-auto.mjs');
- const autoResult=await runAppNativeScheduleAuto({db,auditHmacKey:env.APP_NATIVE_AUDIT_HMAC_KEY,now});
+ // Monthly fixture: prior-day registration/edit, then the JST 25th midnight event.
+ const autoResult=await runAppNativeScheduleAuto({db,auditHmacKey:env.APP_NATIVE_AUDIT_HMAC_KEY,now:new Date('2026-11-24T15:00:00Z')});
  assert.equal(autoResult.committed,1);assert.equal(autoResult.unknown,0);
  const autoRow=sql.prepare('SELECT enabled,version,confirm_operation_id FROM practices WHERE practice_id=?').get(second.practiceId);
  assert.equal(autoRow.enabled,1);assert.equal(autoRow.version,3);
@@ -1384,21 +1385,25 @@ const {DatabaseSync}=require('node:sqlite');
  const adminShuttle=(await submitAttendance({...adminCtx,body:{...categoryReq,expectedVersion:adminDuty.version,category:'shuttle',operationId:'OP-SYN-CATEGORY-ADMIN-SH'}})).data;assert.equal(adminShuttle.category,'shuttle');
  assert.equal(JSON.stringify(sql.prepare('SELECT * FROM ledger_rows ORDER BY row_id').all()),financialBefore);
  console.log('Native self attendance: member/shuttle/student, duty authorization, admin duty/shuttle, paid protection, no finance delta PASS');
- // Exercise automatic publication using the real authenticated HTTP boundary.
+ // Manual add/edit never publish, even on day 25 or with the retired flag.
  now=new Date('2026-12-25T00:00:00Z');subject=sub;
  const dailyEnv={...me,APP_NATIVE_AUTO_PUBLISH_ON_WRITE:'true'};
  const dailyLogin=await login(dailyEnv),dailySession=await session(dailyLogin,dailyEnv),dailyHead=headers(dailyLogin,dailySession.csrfToken);
  const autoAdd={...lAdd,practiceId:'PR-SYN-DAILY-20270110',operationId:'OP-SYN-DAILY-ADD1',date:'2027-01-10'};
  const autoCall=async b=>handle(req('schedule/add','POST',dailyHead,b),dailyEnv,{clock:()=>now});
- const added=await autoCall(autoAdd);assert.equal(added.status,200);assert.equal((await added.json()).data.autoPublication,'committed');
- assert.equal(sql.prepare('SELECT enabled FROM practices WHERE practice_id=?').get(autoAdd.practiceId).enabled,1);
- assert.equal(sql.prepare('SELECT COUNT(*) n FROM ledger_rows WHERE practice_id=?').get(autoAdd.practiceId).n,1);
- assert.equal((await autoCall(autoAdd)).status,200);
- assert.equal(sql.prepare("SELECT COUNT(*) n FROM operation_audit WHERE operation='schedule.auto' AND target_id=?").get(autoAdd.practiceId).n,1);
+ const pendingPracticeState=()=>sql.prepare('SELECT enabled,version FROM practices WHERE practice_id=?').get(autoAdd.practiceId);
+ const ledgerCount=()=>sql.prepare('SELECT COUNT(*) n FROM ledger_rows WHERE practice_id=?').get(autoAdd.practiceId).n;
+ const added=await autoCall(autoAdd);assert.equal(added.status,200);assert.equal((await added.json()).data.autoPublication,undefined);
+ assert.equal(pendingPracticeState().enabled,0);assert.equal(pendingPracticeState().version,1);assert.equal(ledgerCount(),0);
+ assert.equal((await autoCall(autoAdd)).status,200);assert.equal(pendingPracticeState().enabled,0);
+ const editPending={...autoAdd,operationId:'OP-SYN-DAILY-EDIT1',expectedVersion:1,remark:'月次後の修正'};
+ const pendingEditResponse=await handle(req('schedule/edit','POST',dailyHead,editPending),dailyEnv,{clock:()=>now});assert.equal(pendingEditResponse.status,200);assert.equal((await pendingEditResponse.json()).data.autoPublication,undefined);assert.equal(pendingPracticeState().enabled,0);assert.equal(pendingPracticeState().version,2);assert.equal(ledgerCount(),0);
+ assert.equal(sql.prepare("SELECT COUNT(*) n FROM operation_audit WHERE operation='schedule.auto' AND target_id=?").get(autoAdd.practiceId).n,0);
  const later={...autoAdd,practiceId:'PR-SYN-DAILY-20270201',operationId:'OP-SYN-DAILY-ADD2',date:'2027-02-01'};
- const deferred=await autoCall(later);assert.equal(deferred.status,200);assert.equal((await deferred.json()).data.autoPublication,'not_due_or_changed');assert.equal(sql.prepare('SELECT enabled FROM practices WHERE practice_id=?').get(later.practiceId).enabled,0);
- // Isolated four-person practice: use the existing automatically published
- // synthetic date. No live data or existing match revision is modified.
+ const deferred=await autoCall(later);assert.equal(deferred.status,200);assert.equal((await deferred.json()).data.autoPublication,undefined);assert.equal(sql.prepare('SELECT enabled FROM practices WHERE practice_id=?').get(later.practiceId).enabled,0);
+ // Explicit manual confirmation still creates exactly one ledger row.
+ const confirmedPending=await handle(req('schedule/confirm','POST',dailyHead,{practiceId:autoAdd.practiceId,expectedVersion:2,operationId:'OP-SYN-DAILY-CFM1'}),dailyEnv,{clock:()=>now});assert.equal(confirmedPending.status,200);assert.equal(pendingPracticeState().enabled,1);assert.equal(ledgerCount(),1);
+ // Isolated four-person practice: use the explicitly published synthetic date.
  const groupPractice=autoAdd.practiceId;
  for(let i=1;i<=4;i++)sql.prepare("INSERT INTO attendances(practice_id,participant_id,display_name,name_kana,category,attending,remark,version,registered_by_member_id) VALUES(?,?,?,?,'member',1,'',0,?)").run(groupPractice,'M-GROUP-TEST-'+i,'架空組'+i,'カクウ',adminCtx.verifiedLineSubject);
  const matchPost=async(path,body)=>handle(req(path,'POST',dailyHead,body),dailyEnv,{clock:()=>now});
@@ -1432,7 +1437,7 @@ const {DatabaseSync}=require('node:sqlite');
  const regenRes=await changeGroupState(advancedGroup,'regenerate','OP-SYN-GROUP-REGEN1');assert.equal(regenRes.status,200);const regenView=(await regenRes.json()).data;
  assert.deepEqual(regenView.session.rounds.slice(0,2),advancedGroup.session.rounds.slice(0,2));assert.ok(regenView.session.rounds.filter(r=>r.state==='planned').every(containsPair));
  console.log('Native match saved-round policy: infeasible trio rejected, actual exclusion/stopped court blocked atomically, fixed-group-only change advances unchanged rounds, new rounds and explicit regeneration use latest groups PASS (SQLite only)');
- console.log('Native daily attendance auto-absence audit, delayed re-answer, idempotency and immediate authenticated schedule publication PASS (SQLite only)');
+ console.log('Native daily attendance auto-absence audit, delayed re-answer, idempotency and manual pending add/edit and explicit confirmation PASS (SQLite only)');
  console.log('Native undecided attendance: atomic receipt/replay, managed and readonly roster, JST midnight, memo and explicit re-answer PASS (SQLite only)');
  console.log('Native collection, payment CAS/rollback, adjustment, expense, cash snapshot and category PASS (SQLite only)');
  console.log('Native visitor lifecycle, owner/admin separation, paid absence and terminal rejection PASS (SQLite only)');
@@ -1676,7 +1681,7 @@ const {DatabaseSync}=require('node:sqlite');
  devEnv.APP_NATIVE_DEVELOPER_MASTER_ENABLED='true';const master='fictional-master-128',ordinaryPin='02468135',replacementPin='24681357';
  const th=headers(third,thirdInfo.csrfToken),status=()=>lc('developer/passphrase-status',th,{},devEnv),change=b=>lc('developer/passphrase-change',th,b,devEnv);
  assert.equal((await lc('developer/passphrase-status',otherHead,{},devEnv)).status,403);
- const directAuthority=await worker(new Request(origin+'/d1-app/liff/access.html',{headers:th}),devEnv,{clock:()=>now,legacyAssets:{'live.html':'<body class="stage-ui">authority</body>'}});assert.equal(directAuthority.status,200);assert.match(await directAuthority.text(),/<body data-notice-access="true" class="stage-ui">/);
+ const directAuthority=await worker(new Request(origin+'/d1-app/liff/access.html',{headers:th}),devEnv,{clock:()=>now,legacyAssets:{'live.html':'<body class="stage-ui">authority</body>'}});assert.equal(directAuthority.status,200);assert.match(await directAuthority.text(),/<body data-notice-access="true" data-liff-id="1234567890-TestApp123" class="stage-ui">/);assert.match(directAuthority.headers.get('content-security-policy'),/script-src 'self' https:\/\/static\.line-scdn\.net/);
  assert.deepEqual((await (await status()).json()).data,{configured:false,current:null});
  assert.equal((await lc('developer/pin-change',th,{current:recoveredPin,next:ordinaryPin,confirm:ordinaryPin,recovery:recovery3},devEnv)).status,404);
  await send(event('権限切替 メンバー'));assert.match(reply,/初回設定/);await send(event('パスフレーズ復旧 '+recovery3+' '+ordinaryPin));assert.equal(reply,'');
@@ -1844,6 +1849,44 @@ const {DatabaseSync}=require('node:sqlite');
  }
  const auditMembers=await lc('developer/audit-members',th,{},devEnv);assert.equal(auditMembers.status,200);const audUsers=(await auditMembers.json()).data.members;assert.ok(audUsers.some(x=>x.memberId===dev));assert.ok(audUsers.every(x=>!Object.hasOwn(x,'lineUserId')));
  const hist=await lc('developer/audit-history',th,{memberId:dev,period:'all',group:'developer',before:null},devEnv);assert.equal(hist.status,200);const history=(await hist.json()).data;assert.ok(history.entries.some(x=>x.label==='パスフレーズ変更'));assert.ok(history.entries.some(x=>x.label==='自身の権限切替'));assert.ok(!JSON.stringify(history).includes(masterHash));assert.ok(!JSON.stringify(history).includes(replacementPin));assert.equal((await lc('developer/audit-members',otherHead,{},devEnv)).status,403);
+ // Manual migration registration: developer only, explicit identity check, no application or notification.
+ {
+ const target='U'+'d9'.repeat(16),op='OP-SYN-MANUAL-MEMBER-1',body={lineUserId:target,displayName:'架空 登録',nameKana:'ｶｸｳﾄｳﾛｸ',identityConfirmed:true,operationId:op};
+ assert.equal((await lc('developer/manual-member-register',otherHead,body,devEnv)).status,403);
+ assert.equal((await lc('developer/manual-member-register',th,{...body,identityConfirmed:false},devEnv)).status,400);
+ assert.equal((await lc('developer/manual-member-register',th,{...body,lineUserId:'friend-search-id'},devEnv)).status,400);
+ assert.equal((await lc('developer/manual-member-register',th,{...body,role:'admin'},devEnv)).status,400);
+ const initial=sql.prepare('SELECT COUNT(*) AS n FROM registration_requests').get().n;
+ const noticeEnv={...devEnv,APP_NATIVE_NOTIFICATION_ENABLED:'true',APP_NATIVE_NOTIFICATION_APPLICATION_SEND_ENABLED:'true'};
+ let outbound=0,queued=0;
+ const registered=await handle(req('developer/manual-member-register','POST',th,body),noticeEnv,{fetchImpl:async()=>{outbound++;throw Error('unexpected outbound request');},waitUntil:()=>{queued++;},clock:()=>now});
+ assert.equal(registered.status,200);assert.equal(outbound,0);assert.equal(queued,0);
+ const receipt=(await registered.json()).data;
+ assert.equal(receipt.role,'member');assert.equal(receipt.status,'approved');
+ assert.deepEqual({...sql.prepare('SELECT display_name,name_kana,active,is_admin FROM members WHERE line_user_id=?').get(target)},{display_name:'架空登録',name_kana:'カクウトウロク',active:1,is_admin:0});
+ assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM registration_requests').get().n,initial);
+ const pendingTarget='U'+'d7'.repeat(16);
+ sql.prepare("INSERT INTO registration_requests(request_id,line_user_id,display_name,status,requested_at_raw,name_kana) VALUES(?,?,?,'pending',?,?)").run('REQ-SYN-MANUAL-PENDING',pendingTarget,'架空申請',now.toISOString(),'カクウシンセイ');
+ assert.equal((await lc('developer/manual-member-register',th,{...body,lineUserId:pendingTarget,operationId:'OP-SYN-MANUAL-PENDING'},devEnv)).status,409);
+ assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM members WHERE line_user_id=?').get(pendingTarget).n,0);
+ const listed=(await (await lc('member/manage/list',th,{},devEnv)).json()).data.members.find(x=>x.memberId===receipt.memberId);
+ assert.equal(listed.registeredAt,now.toISOString());assert.equal(listed.role,'member');
+ const audit=sql.prepare('SELECT actor_member_id,target_id,result_json FROM operation_audit WHERE operation_id=?').get(op);assert.equal(audit.actor_member_id,dev);assert.equal(audit.target_id,receipt.memberId);assert.ok(!audit.result_json.includes(target)&&!audit.result_json.includes('架空登録'));
+ assert.deepEqual((await (await lc('developer/manual-member-lookup',th,{operationId:op},devEnv)).json()).data,{status:'committed',result:receipt});
+ assert.equal((await lc('developer/manual-member-lookup',otherHead,{operationId:op},devEnv)).status,403);
+ assert.equal((await lc('developer/manual-member-register',th,{...body,operationId:'OP-SYN-MANUAL-DUPLICATE'},devEnv)).status,409);
+ assert.deepEqual((await (await lc('developer/manual-member-register',th,body,devEnv)).json()).data,receipt);
+ assert.equal((await lc('developer/manual-member-register',th,{...body,displayName:'別名'},devEnv)).status,409);
+ assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM members WHERE line_user_id=?').get(target).n,1);
+ const failTarget='U'+'d8'.repeat(16);sql.exec("CREATE TRIGGER test_manual_audit_fail BEFORE INSERT ON operation_audit WHEN NEW.operation='member.manage.manual_register' BEGIN SELECT RAISE(ABORT,'TEST'); END");
+ assert.equal((await lc('developer/manual-member-register',th,{...body,lineUserId:failTarget,operationId:'OP-SYN-MANUAL-ROLLBACK'},devEnv)).status,503);
+ assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM members WHERE line_user_id=?').get(failTarget).n,0);sql.exec('DROP TRIGGER test_manual_audit_fail');
+ const noKanaTarget='U'+'d6'.repeat(16),noKana={...body,lineUserId:noKanaTarget,nameKana:'',operationId:'OP-SYN-MANUAL-NO-KANA'};
+ assert.equal((await lc('developer/manual-member-register',th,{...noKana,nameKana:'ひらがな'},devEnv)).status,400);
+ assert.equal((await lc('developer/manual-member-register',th,noKana,devEnv)).status,200);
+ assert.deepEqual({...sql.prepare('SELECT name_kana,active,is_admin FROM members WHERE line_user_id=?').get(noKanaTarget)},{name_kana:'',active:1,is_admin:0});
+ console.log('Developer manual member registration: role/identity/input, optional kana, no approval row, HMAC audit, duplicate/replay, rollback and lookup PASS');
+ }
  const deniedVisitor=await lc('visitor/modify',otherHead,{operationId:'OP-SYN-DEV-DENIED',requestId:'VR-TEST-12345678',expectedVersion:0,action:'adminDelete'},devEnv);assert.equal(deniedVisitor.status,403);
  console.log('Native master passphrase candidate: fixed master, encrypted PIN reveal, fresh proof, no recovery reuse, shared lock and zero-admin recovery PASS (SQLite only)');
  now=originalNow;subject=originalSubject;liffSubject=originalLiffSubject;accessToken=originalAccess;

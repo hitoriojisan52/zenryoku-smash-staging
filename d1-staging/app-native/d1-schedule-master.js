@@ -8,7 +8,7 @@
  const status=(kind,message)=>{const n=$('schedulePageStatus');n.className='stage-system-message stage-system-message--'+kind;n.textContent=message;};
  const toast=message=>status('success',message);
  function syncPayoutWeekday_(id,hint){const value=$(id).value,formatted=value?window.SMDate.date(value):'';const weekday=/\(([^)]+)\)$/.exec(formatted);$(hint).textContent=weekday?'（'+weekday[1]+'）':'';}
- function invalidate(){ready=false;SC.rows=[];$('scheduleList').replaceChildren();$('scheduleAdd').disabled=true;if($('scheduleCopy'))$('scheduleCopy').disabled=true;lockNativeMonths_('scheduleMonth','schedulePrevMonth','scheduleNextMonth');}
+ function invalidate(){ready=false;SC.rows=[];$('scheduleList').replaceChildren();$('scheduleAdd').disabled=true;if($('scheduleCopy'))$('scheduleCopy').disabled=true;window.SMD1LocalUI?.scheduleShareReady(false);lockNativeMonths_('scheduleMonth','schedulePrevMonth','scheduleNextMonth');}
  function gateEdit(){if(closed||!ready||S.actor?.role!=='admin')throw Object.assign(Error('管理者権限と最新の日程を確認してください'),{code:'forbidden',status:403});}
  async function call(path,body){
   if(closed)throw Error('画面を閉じました');
@@ -38,6 +38,7 @@
  }
  $('scheduleAdd').addEventListener('click',()=>{if(ready&&!loading)openScheduleEditor_();});
  $('scheduleReload').addEventListener('click',load);
+ window.SMD1LocalUI.bindScheduleShare(()=>!closed&&!loading&&ready&&S.actor?.role==='admin');
  $('scheduleMonth').addEventListener('change',load);
  for(const [id,step] of [['schedulePrevMonth',-1],['scheduleNextMonth',1]])$(id).addEventListener('click',()=>{if(ready&&!loading&&moveNativeMonth_('scheduleMonth',step))load();});
  $('scheduleDate').addEventListener('change',updateScheduleWeekday_);
@@ -49,7 +50,7 @@
  $('scheduleActionSubmit').addEventListener('click',executeScheduleAction_);
  $('schedulePageClose').addEventListener('click',()=>{
   if(closed||window.SMStageUX.isBusy())return;
-  closed=true;ready=false;$('scheduleContent').hidden=true;$('schedulePageStatus').hidden=true;$('stageInlineError').hidden=true;$('schedulePageClose').disabled=true;$('scheduleClosed').hidden=false;
+  closed=true;ready=false;window.SMD1LocalUI.scheduleShareReady(false);$('scheduleContent').hidden=true;$('schedulePageStatus').hidden=true;$('stageInlineError').hidden=true;$('schedulePageClose').disabled=true;$('scheduleClosed').hidden=false;
   try{if(window.liff?.isInClient?.()){window.liff.closeWindow();return;}}catch{}
   try{window.close();}catch{}
  });

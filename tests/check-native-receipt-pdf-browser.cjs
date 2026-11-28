@@ -86,12 +86,13 @@ window.ledgerTest={
  (async()=>{await SMD1Transport.call('/api/visitor/request',{requestId:'VR-pending',name:'架空管理対象',nameKana:'カクウ',memo:'備考あり',practiceId:'PR-fictional',requestedByName:'架空申請者'});SMVisitor.setup({api:SMD1Transport.call,actor:{role:'admin'}});await SMVisitor.loadMine();await SMVisitor.loadAdmin();document.getElementById('visitorAdminDialog').showModal();window.visitorAdminReady=true;})();`;
  const attendanceMock=`window.attendanceTest={calls:[],closed:false};
 window.liff={isInClient:()=>true,closeWindow:()=>{attendanceTest.closed=true}};
-const dates=[{practiceId:'PR-fictional-one',date:'2099-12-28',place:'架空体育館',startTime:'09:00',endTime:'13:00',remark:'部内戦開催日'},{practiceId:'PR-fictional-two',date:'2099-12-31',place:'架空公民館',startTime:'13:00',endTime:'17:00'}];
+const dates=[{practiceId:'PR-fictional-one',date:'2099-12-28',place:'架空体育館',startTime:'09:00',endTime:'13:00',hours:4,remark:'部内戦開催日'},{practiceId:'PR-fictional-two',date:'2099-12-31',place:'架空公民館',startTime:'13:00',endTime:'17:00',hours:4}];
 const answers=dates.map((p,i)=>({practiceId:p.practiceId,attending:i===0,registered:i!==0,attendanceStatus:i===0?'unanswered':'absent',canChooseUndecided:true,category:i===0?'member':'duty',categoryLocked:i!==0,memo:'',version:i===0?null:0,locked:false,reportedAt:null,lastReportedAt:null}));
 window.SMD1Transport={call:async(path,body)=>{
  attendanceTest.calls.push([path,body]);
  if(path==='/api/session')return {role:'member',memberId:'M-fictional',participationAvailable:true};
- if(path==='/api/attendance/mine')return {memberName:'架空本人',practices:dates.map(p=>({...p})),answers:answers.map(a=>({...a}))};
+ if(path==='/api/participant/view'){if(attendanceTest.holdRoster)await new Promise(r=>{attendanceTest.releaseRoster=r;});return {readOnly:true,practices:dates,practiceId:body.practiceId||dates[0].practiceId,participants:[{name:'架空参加者',category:'member',attendanceStatus:'attend',number:1,memo:'架空備考'}]};}
+ if(path==='/api/attendance/mine')return {memberName:'架空本人',today:'2099-12-25',practices:dates.map(p=>({...p})),answers:answers.map(a=>({...a}))};
  if(path==='/api/attendance/submit'){
   const a=answers.find(a=>a.practiceId===body.practiceId);if(!a||a.version!==body.expectedVersion)throw Error('fixture version');
   Object.assign(a,{registered:true,attending:body.attending,attendanceStatus:body.attendanceStatus,category:body.category??a.category,memo:body.memo,version:a.version===null?0:a.version+1,reportedAt:'2026-11-25T00:00:00Z'});
@@ -133,6 +134,11 @@ throw Error('unexpected path '+path);}};`;
    return res.end('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/stage-ui.css"><body class="stage-ui">'+dialog+'</body>');
   }
   if(req.url.startsWith('/sky-menu-preview/')){const k=req.url.slice('/sky-menu-preview/'.length);if(!Object.hasOwn(skyPreviews,k)){res.statusCode=404;return res.end();}res.setHeader('content-type','text/html');return res.end(skyPreviews[k]);}
+  if(req.url.startsWith('/sky-select-state/')){
+   const name=req.url.slice('/sky-select-state/'.length);
+   if(!['live.html','registration.html','attendance.html','visitor.html','visitor-admin.html','schedule-master.html','participants.html','participants-tall.html','match.html','match-view.html','guest.html','my-smash.html','my-smash-gacha.html'].includes(name)) {res.statusCode=404;return res.end();}
+   res.setHeader('content-type','text/html');return res.end(generated[name].replace(/<script\b[^>]*>[\s\S]*?<\/script>/g,'').replace(/(href|src)="(?!https?:|\/)([^"]+)"/g,'$1="/$2"'));
+  }
   if(req.url==='/sky-schedule-layout-test'){res.setHeader('content-type','text/html');return res.end(generated['schedule-master.html'].replace(/<script\b[^>]*>[\s\S]*?<\/script>/g,''));}
   if(req.url==='/sky-layout-test'){res.setHeader('content-type','text/html');return res.end(generated['live.html'].replace(/<script\b[^>]*>[\s\S]*?<\/script>/g,''));}
   if(req.url==='/ledger-list-test'){res.setHeader('content-type','text/html');return res.end(ledgerListHtml);}
@@ -143,6 +149,7 @@ throw Error('unexpected path '+path);}};`;
   if(req.url==='/match-view-test'||req.url==='/match-manage-test'){res.setHeader('content-type','text/html');return res.end(matchFixture(req.url==='/match-view-test'?'match-view.html':'match.html'));}
   if(req.url==='/match-mock.js'){res.setHeader('content-type','text/javascript');return res.end(matchMock);}
   if(req.url==='/d1-app/liff/live.html'){res.setHeader('content-type','text/html');return res.end('<!doctype html><title>management return destination</title>');}
+  if(req.url==='/participant-standalone-test'){res.setHeader('content-type','text/html');return res.end(generated['participants.html'].replace(/<script src="https:\/\/static\.line-scdn\.net\/liff\/edge\/2\/sdk\.js" async><\/script>/,'').replace(/src="d1-live-transport\.js(?:\?v=[^"]+)?"/,'src="/attendance-mock.js"'));}
   if(req.url==='/attendance-test'){res.setHeader('content-type','text/html');return res.end(attendanceHtml);}
   if(req.url==='/attendance-mock.js'){res.setHeader('content-type','text/javascript');return res.end(attendanceMock);}
   if(req.url==='/visitor-test'){res.setHeader('content-type','text/html');return res.end(visitorHtml);}
@@ -317,6 +324,8 @@ throw Error('unexpected path '+path);}};`;
   await evalInPage('location.href="/attendance-test";true');
   await until(async()=>{try{return await evalInPage('!!window.attendanceTest&&document.querySelectorAll(".attendance-card").length===2&&!document.getElementById("attendanceForm").hidden');}catch{return false;}});
   assert.equal(await evalInPage('document.getElementById("attendanceSummary").textContent'),'回答状況　1/2件回答済み');
+  assert.equal(await evalInPage('document.getElementById("attendanceUrgent").hidden'),false);
+  assert.match(await evalInPage('document.querySelector(".attendance-time").textContent'),/9:00～13:00\(4h\)/);
   const refreshLayout=await evalInPage('(()=>{const n=document.getElementById("attendanceName"),b=document.getElementById("attendanceReload"),row=n.parentElement,r=row.getBoundingClientRect(),a=n.getBoundingClientRect(),c=b.getBoundingClientRect();return {sameRow:row===b.parentElement,display:getComputedStyle(row).display,dy:Math.abs((a.top+a.bottom-c.top-c.bottom)/2),right:Math.abs(r.right-c.right),type:b.type,enabled:!b.disabled}})()');
   assert.equal(refreshLayout.sameRow,true);assert.equal(refreshLayout.display,'flex');assert.ok(refreshLayout.dy<=2);assert.ok(refreshLayout.right<=2);assert.equal(refreshLayout.type,'button');assert.equal(refreshLayout.enabled,true);
   await evalInPage('document.getElementById("attendanceReload").click()');
@@ -350,6 +359,27 @@ throw Error('unexpected path '+path);}};`;
   assert.deepEqual(await choiceColors('attendanceMaybe'),['rgb(18, 88, 158)','rgb(230, 241, 252)','rgb(25, 118, 210)']);assert.equal(await cardBorder(),'rgb(25, 118, 210)');
   assert.equal(await evalInPage('attendanceTest.calls.length'),before);
   assert.equal(await evalInPage('document.getElementById("attendanceMaybe").getAttribute("aria-pressed")'),'true');
+  assert.equal(await evalInPage('attendanceTest.calls.filter(x=>x[0]==="/api/participant/view").length'),0);
+  assert.equal(await evalInPage('(()=>{const a=document.getElementById("attendanceParticipants"),b=document.getElementById("attendanceClose");return a.nextElementSibling===b&&a.getBoundingClientRect().right<=b.getBoundingClientRect().left})()'),true);
+  await evalInPage('document.getElementById("attendanceParticipants").click()');
+  await until(()=>evalInPage('!document.getElementById("participantViewShell").hidden&&document.getElementById("participantViewCards").textContent.includes("架空参加者")'));
+  assert.equal(await evalInPage('document.getElementById("attendancePageShell").hidden'),true);
+  await evalInPage('document.getElementById("participantViewPractice").value="PR-fictional-two";document.getElementById("participantViewPractice").dispatchEvent(new Event("change"))');
+  await until(()=>evalInPage('!document.getElementById("participantViewRefresh").disabled&&attendanceTest.calls.filter(x=>x[0]==="/api/participant/view").length===2'));
+  await evalInPage('document.getElementById("participantViewClose").click()');
+  assert.equal(await evalInPage('!document.getElementById("attendancePageShell").hidden&&document.getElementById("participantViewShell").hidden&&!attendanceTest.closed&&document.getElementById("participantViewCards").textContent===""'),true);
+  assert.equal(await evalInPage('document.getElementById("attendanceMemo").value'),'予定確認中');
+  assert.equal(await evalInPage('document.getElementById("attendanceMaybe").getAttribute("aria-pressed")'),'true');
+  assert.equal(await evalInPage('attendanceTest.calls.filter(x=>x[0]==="/api/attendance/submit").length'),0);
+  await evalInPage('attendanceTest.holdRoster=true;document.getElementById("attendanceParticipants").click()');
+  await until(()=>evalInPage('typeof attendanceTest.releaseRoster==="function"'));
+  await evalInPage('document.getElementById("participantViewClose").click();attendanceTest.holdRoster=false;attendanceTest.releaseRoster()');
+  assert.equal(await evalInPage('document.getElementById("participantViewShell").hidden&&document.getElementById("participantViewCards").textContent===""'),true);
+  await evalInPage('document.getElementById("attendanceParticipants").click()');
+  await until(()=>evalInPage('document.getElementById("participantViewCards").textContent.includes("架空参加者")'));
+  await evalInPage('document.getElementById("participantViewClose").click()');
+  assert.equal(await evalInPage('!attendanceTest.closed&&document.getElementById("attendanceMemo").value==="予定確認中"'),true);
+  console.log('Attendance embedded read-only roster: same LIFF, date change, close to preserved draft, delayed response discarded, no writes PASS');
   const preSave=await evalInPage('(()=>{const b=document.getElementById("attendanceSave"),f=document.getElementById("attendanceForm");window.attendanceSubmitEvents=0;window.attendanceScriptErrors=[];window.addEventListener("error",e=>attendanceScriptErrors.push(e.message));window.addEventListener("unhandledrejection",e=>attendanceScriptErrors.push(String(e.reason)));f.addEventListener("submit",()=>attendanceSubmitEvents++);return {disabled:b.disabled,type:b.type,form:b.form?.id,valid:f.checkValidity(),secure:isSecureContext,uuid:typeof crypto.randomUUID,invalid:[...f.querySelectorAll(":invalid")].map(x=>x.id)}})()');
   await evalInPage('document.getElementById("attendanceSave").click()');
   try{await until(()=>evalInPage('document.getElementById("attendanceSummary").textContent.includes("2/2件回答済み")&&document.getElementById("attendanceEditor").hidden'),3000);}catch(e){
@@ -358,15 +388,27 @@ throw Error('unexpected path '+path);}};`;
   }
   assert.match(await evalInPage('document.getElementById("attendanceUndecided").textContent'),/未定 1件/);
   assert.equal(await evalInPage('getComputedStyle(document.querySelector(".attendance-badge.undecided")).color'),'rgb(18, 88, 158)');
-  assert.equal(await evalInPage('getComputedStyle(document.getElementById("attendanceUndecided")).color'),'rgb(118, 82, 10)');
+  assert.equal(await evalInPage('getComputedStyle(document.getElementById("attendanceUndecided")).color'),'rgb(116, 82, 23)');
+  assert.equal(await evalInPage('getComputedStyle(document.getElementById("attendanceUrgent")).color'),await evalInPage('getComputedStyle(document.getElementById("attendanceUndecided")).color'));
+  assert.equal(await evalInPage('(()=>{const u=document.getElementById("attendanceUrgent"),p=document.getElementById("attendanceProgress"),m=document.getElementById("attendanceUndecided");return p.nextElementSibling===u&&u.nextElementSibling===m&&getComputedStyle(m,"::before").content.includes("⚠️")})()'),true);
   console.log('Actual Chromium attendance colors: green attend, blue undecided, red absent, neutral unanswered, yellow deadline warning PASS');
   assert.equal(await evalInPage('attendanceTest.calls.filter(x=>x[0]==="/api/attendance/submit")[0][1].attendanceStatus'),'undecided');assert.equal(await evalInPage('Object.hasOwn(attendanceTest.calls.filter(x=>x[0]==="/api/attendance/submit")[0][1],"category")'),false);
   await evalInPage('document.querySelector(".attendance-card-header").click()');
   assert.equal(await evalInPage('document.getElementById("attendanceMemo").value'),'予定確認中');assert.equal(await evalInPage('document.getElementById("attendanceCategory").value'),'');assert.equal(await evalInPage('document.getElementById("attendanceCategory").disabled'),true);
   assert.equal(await evalInPage('document.getElementById("attendanceMaybe").getAttribute("aria-pressed")'),'true');
-  await evalInPage('document.getElementById("attendanceCancel").click();document.getElementById("attendanceClose").click()');
+  await evalInPage('document.getElementById("attendanceAttend").click();document.getElementById("attendanceSave").click()');
+  await until(()=>evalInPage('!!document.querySelector(".attendance-category-token")&&!document.getElementById("attendanceReload").disabled'));
+  const categoryLayout=await evalInPage('(()=>{const t=document.querySelector(".attendance-category-token"),b=t.parentElement.querySelector(".attendance-badge"),r=t.getBoundingClientRect(),s=b.getBoundingClientRect();return {below:r.top>=s.bottom,aligned:Math.abs((r.left+r.right-s.left-s.right)/2)<=2,text:t.textContent}})()');
+  assert.deepEqual(categoryLayout,{below:true,aligned:true,text:'メンバー'});
+  await evalInPage('document.getElementById("attendanceClose").click()');
   assert.equal(await evalInPage('attendanceTest.closed&&document.getElementById("attendanceForm").hidden'),true);
+  assert.equal(await evalInPage('document.getElementById("attendanceUrgent").hidden'),true);
   console.log('Actual Chromium attendance cards: local selection, touch-sized choices, explicit save, undecided progress, reopen and LINE close PASS');
+  await evalInPage('location.href="/participant-standalone-test";true');
+  await until(async()=>{try{return await evalInPage('!!window.attendanceTest&&!!document.getElementById("participantViewCards")&&document.getElementById("participantViewCards").textContent.includes("架空参加者")');}catch{return false;}});
+  await evalInPage('document.getElementById("participantViewClose").click()');
+  assert.equal(await evalInPage('attendanceTest.closed&&document.getElementById("participantViewCards").textContent===""'),true);
+  console.log('Standalone roster still closes LINE window PASS');
   await evalInPage('location.href="/match-view-test";true');
   await until(async()=>{try{return await evalInPage('!!window.matchTest&&document.getElementById("matchHeader").textContent==="対戦表未作成"&&!document.querySelector("main").inert');}catch{return false;}});
   assert.equal(await evalInPage('document.body.dataset.matchMode'),'view');assert.equal(await evalInPage('document.getElementById("matchAvailabilityMessage").classList.contains("stage-system-message--neutral")'),true);
@@ -496,6 +538,65 @@ throw Error('unexpected path '+path);}};`;
    }
   }
   console.log('Sky roster layouts: actual admin cards/actions and standalone participant/schedule shells at 420/680/800/1100px PASS');
+  // Actual management-dialog and standalone HTML, at phone width: same
+  // button order and shared SDK call, no real LINE message or authentication.
+  {
+   const id=++seq;const response=await new Promise(resolve=>{pending.set(id,resolve);ws.send(JSON.stringify({id,method:'Emulation.setDeviceMetricsOverride',params:{width:360,height:740,deviceScaleFactor:1,mobile:false}}));});assert.ok(!response.error);
+   for(const url of ['/sky-layout-test','/sky-schedule-layout-test']){
+    await evalInPage('location.href='+JSON.stringify(url)+';true');
+    await until(async()=>{try{return await evalInPage('location.pathname==='+JSON.stringify(url)+'&&document.readyState==="complete"');}catch{return false;}});
+    const geo=await evalInPage(`(()=>{const d=document.getElementById("scheduleDialog");if(d.tagName==="DIALOG")d.showModal();const b=document.getElementById("scheduleLineShare"),c=document.getElementById("scheduleCopy"),r=document.getElementById("scheduleReload"),t=b.parentElement.getBoundingClientRect(),v=b.getBoundingClientRect();return {order:c.nextElementSibling===b&&b.nextElementSibling===r,visible:v.width>0&&v.height>0,fit:v.left>=t.left-1&&v.right<=t.right+1,overflow:document.documentElement.scrollWidth>innerWidth};})()`);
+    assert.ok(geo.order&&geo.visible&&geo.fit&&!geo.overflow,JSON.stringify({url,geo}));
+    const result=await evalInPage(`(async()=>{document.body.dataset.liffId="12345678-fictional";let sent=null;window.SMStageUX={isBusy:()=>false};window.liff={init:async()=>{},isInClient:()=>true,isLoggedIn:()=>true,isApiAvailable:()=>true,shareTargetPicker:async m=>{sent=m;return {status:"success"};}};const script=document.createElement("script");script.src="/d1-local-ui.js";await new Promise((ok,no)=>{script.onload=ok;script.onerror=no;document.head.append(script);});window.SMD1LocalUI.bindScheduleShare(()=>true);window.SMD1LocalUI.scheduleShareReady(true);document.getElementById("scheduleLineShare").click();for(let i=0;i<20&&!sent;i++)await new Promise(ok=>setTimeout(ok,10));return {uri:sent?.[0].contents.footer.contents[0].action.uri,disabled:document.getElementById("scheduleLineShare").disabled};})()`);
+    assert.equal(result.uri,'https://liff.line.me/12345678-fictional?entry=attendance');assert.equal(result.disabled,false);
+   }
+  }
+  console.log('Schedule LINE share: actual management and standalone DOM, 360px placement and mocked SDK send PASS');
+  // Real generated developer menu and form, with mock transport only.
+  await evalInPage('location.href="/sky-layout-test";true');
+  await until(async()=>{try{return await evalInPage('location.pathname==="/sky-layout-test"&&document.readyState==="complete"');}catch{return false;}});
+  const manualUI=await evalInPage(`(async()=>{
+   const $=id=>document.getElementById(id),open=$("d1ManualMemberOpen"),d=$("d1ManualMemberDialog"),f=$("d1ManualMemberForm"),save=$("d1ManualMemberSave"),status=$("d1ManualMemberStatus"),calls=[];
+   let mode="success";
+   window.SMD1Transport={call:async(path,body)=>{calls.push([path,body]);if(path.endsWith("-lookup"))return {status:mode==="committed"?"committed":"none"};if(mode==="unknown")throw Error();return {status:"approved",role:"member",operationId:body.operationId};}};
+   const script=document.createElement("script");script.src="/d1-manual-member.js";await new Promise((ok,no)=>{script.onload=ok;script.onerror=no;document.head.append(script);});
+   const ui=window.SMD1ManualMember;ui.setup({developerAvailable:false,memberManagementAvailable:true});const denied=open.hidden&&open.disabled;
+   ui.setup({developerAvailable:true,memberManagementAvailable:true});$("manageDialog").showModal();const group=$("d1GroupConfigOpen");group.hidden=false;group.disabled=false;const gr=group.getBoundingClientRect(),mr=open.getBoundingClientRect(),adjacent=group.nextElementSibling===open&&Math.abs(gr.top-mr.top)<2&&gr.right<=mr.left&&mr.right<=innerWidth;open.click();await new Promise(r=>setTimeout(r,0));
+   const invalid=save.disabled,rect=d.getBoundingClientRect(),fits=rect.left>=0&&rect.right<=innerWidth;
+   const fill=(kana="")=>{$("d1ManualMemberLine").value="U"+"e7".repeat(16);$("d1ManualMemberName").value="架空 太郎";$("d1ManualMemberKana").value=kana;f.dispatchEvent(new Event("input",{bubbles:true}));};
+   fill();const confirmationRequired=save.disabled;$("d1ManualMemberConfirm").checked=true;f.dispatchEvent(new Event("change",{bubbles:true}));const enabled=!save.disabled;
+   save.click();await new Promise(r=>setTimeout(r,0));const success=status.className.includes("success")&&$("d1ManualMemberLine").value===""&&save.disabled;
+   const sent=calls.find(x=>x[0].endsWith("-register"))?.[1];mode="unknown";fill("カクウタロウ");$("d1ManualMemberConfirm").checked=true;f.dispatchEvent(new Event("change",{bubbles:true}));save.click();await new Promise(r=>setTimeout(r,0));const uncertain=save.disabled&&status.className.includes("error");
+   mode="committed";$("d1ManualMemberLookup").click();await new Promise(r=>setTimeout(r,0));const recovered=status.className.includes("success")&&$("d1ManualMemberLine").value==="";
+   $("d1ManualMemberClose").click();const returns=!d.open&&$("manageDialog").open;
+   return {denied,invalid,fits,adjacent,confirmationRequired,enabled,success,uncertain,recovered,returns,optionalKana:sent?.nameKana===""&&calls.filter(x=>x[0].endsWith("-register"))[1]?.[1].nameKana==="カクウタロウ",normalized:sent?.displayName==="架空太郎"&&sent?.identityConfirmed===true,registerCalls:calls.filter(x=>x[0].endsWith("-register")).length};
+  })()`);
+  assert.deepEqual(manualUI,{denied:true,invalid:true,fits:true,adjacent:true,confirmationRequired:true,enabled:true,success:true,uncertain:true,recovered:true,returns:true,optionalKana:true,normalized:true,registerCalls:2});
+  console.log('Manual member registration: generated 360px developer form, role visibility, identity confirmation, success/reset, unknown/lookup and close PASS');
+  // Shared select availability colors, actual generated markup/styles across all
+  // entry routes (including management dialog and standalone pages, and dark gacha).
+  {
+   const pages=['live.html','registration.html','attendance.html','visitor.html','visitor-admin.html','schedule-master.html','participants.html','participants-tall.html','match.html','match-view.html','guest.html','my-smash.html','my-smash-gacha.html'];
+   let checked=0;
+   for(const name of pages){
+    const url='/sky-select-state/'+name;
+    await evalInPage('location.href='+JSON.stringify(url)+';true');
+    await until(async()=>{try{return await evalInPage('location.pathname==='+JSON.stringify(url)+'&&document.readyState==="complete"');}catch{return false;}});
+    const result=await evalInPage(`(()=>{const controls=[...document.querySelectorAll("select")],errors=[];for(const e of controls){
+      const before=e.disabled,aria=e.getAttribute("aria-disabled"),value=e.value,options=e.options.length;
+      const read=()=>{const s=getComputedStyle(e);return {bg:s.backgroundColor,fg:s.color,scheme:s.colorScheme};};
+      e.disabled=false;e.removeAttribute("aria-disabled");const active=read(),effective=e.matches(":disabled");
+      e.disabled=true;const disabled=read();
+      e.disabled=false;e.setAttribute("aria-disabled","true");const ariaDisabled=read();
+      e.disabled=before;if(aria===null)e.removeAttribute("aria-disabled");else e.setAttribute("aria-disabled",aria);
+      const restored=read(),wasDisabled=e.matches(":disabled")||aria==="true";
+      if(active.bg!==(effective?"rgb(232, 237, 242)":"rgb(255, 255, 255)")||disabled.bg!=="rgb(232, 237, 242)"||ariaDisabled.bg!=="rgb(232, 237, 242)"||restored.bg!==(wasDisabled?"rgb(232, 237, 242)":"rgb(255, 255, 255)")||active.scheme!=="light"||disabled.scheme!=="light"||e.value!==value||e.options.length!==options)errors.push({id:e.id,active,disabled,ariaDisabled,restored,wasDisabled});
+     }return {count:controls.length,errors};})()`);
+    assert.deepEqual(result.errors,[],JSON.stringify({name,result}));checked+=result.count;
+    if(['live.html','schedule-master.html','visitor.html','visitor-admin.html','match.html','my-smash-gacha.html'].includes(name))assert.ok(result.count>0,name);
+   }
+   assert.ok(checked>=30,checked);console.log('Sky select states: actual generated pages, '+checked+' select controls, active white/disabled gray and restored value/state PASS');
+  }
   // Both application sprite delivery and all six distinct V8 image layouts.
   await evalInPage('location.href="/sky-layout-test";true');
   await until(async()=>{try{return await evalInPage('location.pathname==="/sky-layout-test"&&document.readyState==="complete"');}catch{return false;}});

@@ -2,6 +2,33 @@
 const assert=require('node:assert/strict'),vm=require('node:vm'),path=require('node:path');
 (async()=>{
  const assets=require('../scripts/app-native-legacy-assets.cjs').legacyAssets(path.resolve(__dirname,'..'));
+ assert.match(assets['live.html'],/id="d1ManualMemberOpen"[^>]*hidden disabled>📝 本番環境移行ツール/);
+ assert.match(assets['live.html'],/id="d1ManualMemberLine"[\s\S]*id="d1ManualMemberName"[\s\S]*id="d1ManualMemberKana"[\s\S]*id="d1ManualMemberConfirm"/);
+ assert.match(assets['live.js'],/SMD1ManualMember\?\.setup\(S.actor\)/);
+ assert.doesNotMatch(assets['registration.html'],/d1ManualMember/);
+ for(const html of ['live.html','schedule-master.html'])assert.match(assets[html],/id="scheduleCopy"[^>]*>[\s\S]*?<button id="scheduleLineShare"[^>]*disabled>LINE共有<\/button><button id="scheduleReload"/);
+ for(const js of ['live.js','d1-schedule-master.js']){
+  assert.match(assets[js],/SMD1LocalUI\.bindScheduleShare\(/);
+  assert.match(assets[js],/loadScheduleMaster_\(isCurrent=\(\)=>true\)\{\s*window\.SMD1LocalUI\?\.scheduleShareReady\(false\)/);
+  assert.match(assets[js],/scheduleShareReady\(S\.actor\?\.role==='admin'\)/);
+ }
+ for(const screen of ['menu','standalone']){
+  let calls=[],mode='success',available=true,current=true;
+  const button={disabled:true,addEventListener:(name,fn)=>{button.click=fn;}},status={};
+  const sdk={init:async x=>assert.equal(x.liffId,'12345678-fictional'),isInClient:()=>true,isLoggedIn:()=>true,isApiAvailable:x=>x==='shareTargetPicker'&&available,shareTargetPicker:async(m,o)=>{calls.push([m,o]);if(mode==='error')throw Error('unknown');return mode==='success'?{status:'success'}:undefined;}};
+  const document={readyState:'loading',addEventListener(){},body:{dataset:{liffId:'12345678-fictional'}},getElementById:id=>id==='scheduleLineShare'?button:id===(screen==='menu'?'scheduleCopyStatus':'schedulePageStatus')?status:null};
+  const window={liff:sdk,SMStageUX:{isBusy:()=>false}};
+  vm.runInNewContext(assets['d1-local-ui.js'],{window,document,setTimeout,clearTimeout});
+  const ui=window.SMD1LocalUI;ui.bindScheduleShare(()=>current);
+  assert.equal(button.disabled,true);await button.click();assert.equal(calls.length,0);
+  ui.scheduleShareReady(true);assert.equal(button.disabled,false);
+  await button.click();assert.equal(calls.length,1);assert.equal(calls[0][0][0].contents.footer.contents[0].action.uri,'https://liff.line.me/12345678-fictional?entry=attendance');assert.equal(calls[0][1].isMultiple,true);assert.match(status.className,/success/);assert.equal(button.disabled,false);
+  mode='cancel';await button.click();assert.match(status.className,/neutral/);mode='error';await button.click();assert.match(status.textContent,/トークを確認/);
+  available=false;await button.click();assert.equal(calls.length,3);assert.match(status.className,/warning/);current=false;await button.click();assert.equal(calls.length,3);
+  ui.scheduleShareReady(false);assert.equal(button.disabled,true);current=true;await button.click();assert.equal(calls.length,3);
+  document.body.dataset.liffId='';ui.scheduleShareReady(true);assert.equal(button.disabled,true);
+ }
+ console.log('Schedule LINE share: both actual markup and bindings, shared handler, public URI, success/cancel/unknown/unavailable/admin gate PASS');
  await require('./check-tournament-device-ui.cjs')(assets);
  await require('./check-my-smash-device-ui.cjs')(assets);
  await require('./check-my-smash-gacha-ui.cjs')(assets);
@@ -9,17 +36,18 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),path=require('n
  await require('./check-my-smash-managed-ui.cjs')(assets);
  await require('./check-my-smash-art.cjs')(assets);
  assert.doesNotMatch(assets['attendance.html'],/live\.html|src="live\.js|manageDialog|attendancePractice/);
+ assert.match(assets['attendance.html'],/id="attendanceProgress"[\s\S]*id="attendanceUrgent"[\s\S]*id="attendanceUndecided" class="attendance-undecided stage-system-message stage-system-message--warning"/);
  assert.match(assets['attendance.html'],/id="attendanceAttend"[\s\S]*id="attendanceMaybe"[\s\S]*id="attendanceAbsent"/);
  function element(){return {hidden:false,disabled:false,value:'',textContent:'',children:[],handlers:{},attributes:{},addEventListener(n,fn){this.handlers[n]=fn;},setAttribute(k,v){this.attributes[k]=v;},replaceChildren(...c){this.children=c;},append(...c){this.children.push(...c);},setCustomValidity(v){this.validation=v;},reportValidity(){return !this.validation;}};}
  const nodes={};for(const m of assets['attendance.html'].matchAll(/id="([^"]+)"/g))nodes[m[1]]=element();
  const $=id=>nodes[id],calls=[],nav=[],sub='M-fictional',pr='PR-fictional-one',pr2='PR-fictional-two';
- let role='member',locked=false,version=null,status='unanswered',category='member',memo='',failWrite=false,failRead=false,gate=null;
+ let role='member',locked=false,version=null,status='unanswered',category='member',memo='',failWrite=false,failRead=false,gate=null,today='2026-12-28';
  const call=async(p,b)=>{
   calls.push([p,b]);assert.ok(['/api/session','/api/attendance/mine','/api/attendance/submit'].includes(p));
   if(p==='/api/session')return {role,memberId:sub,participationAvailable:true};
   if(p==='/api/attendance/mine'){
    if(gate)await gate;if(failRead)throw Error('read failure');
-   return {memberName:'架空本人',practices:[{practiceId:pr,date:'2026-12-31',place:'体育館',startTime:'09:00',endTime:'12:00'},{practiceId:pr2,date:'2027-01-01',place:'別会場',startTime:'13:00',endTime:'17:00'}],answers:[{practiceId:pr,attending:status==='attend'||status==='unanswered',attendanceStatus:status,canChooseUndecided:true,category,categoryLocked:false,registered:version!==null,memo,version,locked,reportedAt:version===null?null:'2026-11-25T00:00:00Z',lastReportedAt:null},{practiceId:pr2,attending:false,attendanceStatus:'absent',canChooseUndecided:false,category:'duty',categoryLocked:role==='member',registered:true,memo:'',version:0,locked:false}]};
+   return {memberName:'架空本人',today,practices:[{practiceId:pr,date:'2026-12-31',place:'体育館',startTime:'09:00',endTime:'12:00',hours:3},{practiceId:pr2,date:'2027-01-01',place:'別会場',startTime:'13:00',endTime:'17:00',hours:4}],answers:[{practiceId:pr,attending:status==='attend'||status==='unanswered',attendanceStatus:status,canChooseUndecided:true,category,categoryLocked:false,registered:version!==null,memo,version,locked,reportedAt:version===null?null:'2026-11-25T00:00:00Z',lastReportedAt:null},{practiceId:pr2,attending:false,attendanceStatus:'absent',canChooseUndecided:false,category:'duty',categoryLocked:role==='member',registered:true,memo:'',version:0,locked:false}]};
   }
   assert.equal(b.practiceId,pr);assert.equal(b.expectedVersion,version);version=version===null?0:version+1;status=b.attendanceStatus;assert.equal(b.attending,status==='attend');memo=b.memo;if(Object.hasOwn(b,'category'))category=b.category;
   if(failWrite)throw Error('lost response');return {operationId:b.operationId,practiceId:pr,participantId:sub,version,attendanceStatus:status,category,reportedAt:'2026-11-25T00:00:00Z'};
@@ -30,13 +58,15 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),path=require('n
  const flush=()=>new Promise(r=>setImmediate(r)),event={preventDefault(){}},open=i=>$('attendanceCards').children[i].children[0].handlers.click();
  assert.equal($('attendanceClose').disabled,true);done();gate=null;await flush();
  assert.equal($('attendanceName').textContent,'架空本人 さん');assert.equal($('attendanceEditor').hidden,true);assert.equal($('attendanceSummary').textContent,'回答状況　1/2件回答済み');assert.equal($('attendanceProgress').value,1);assert.equal($('attendanceCards').children.length,2);
+ assert.equal($('attendanceUrgent').hidden,false);assert.match($('attendanceUrgent').textContent,/未回答が1件/);assert.match($('attendanceCards').children[0].children[0].children[0].children[3].textContent,/9:00～12:00\(3h\)/);
+ today='2026-12-27';await $('attendanceReload').handlers.click();assert.equal($('attendanceUrgent').hidden,true);today='2026-12-31';await $('attendanceReload').handlers.click();assert.equal($('attendanceUrgent').hidden,false);today='2026-12-28';await $('attendanceReload').handlers.click();
  const n=calls.length;open(0);assert.equal($('attendanceCategory').value,'');assert.equal($('attendanceCategory').disabled,true);const none=()=>{for(const id of ['attendanceAttend','attendanceMaybe','attendanceAbsent'])assert.equal($(id).attributes['aria-pressed'],'false');assert.equal($('attendanceSave').disabled,true);};none();await $('attendanceForm').handlers.submit(event);assert.equal(calls.length,n);open(1);assert.equal($('attendanceAbsent').attributes['aria-pressed'],'true');open(0);none();$('attendanceAttend').handlers.click();assert.equal($('attendanceCategory').value,'member');assert.equal($('attendanceCategory').disabled,false);assert.deepEqual($('attendanceCategory').children.map(x=>x.value),['','member','student','shuttle']);$('attendanceCategory').value='duty';await $('attendanceForm').handlers.submit(event);assert.equal(calls.length,n);$('attendanceCategory').value='student';$('attendanceMaybe').handlers.click();assert.equal($('attendanceCategory').value,'');assert.equal($('attendanceCategory').disabled,true);assert.equal($('attendanceSave').disabled,false);$('attendanceCancel').handlers.click();open(0);none();$('attendanceMaybe').handlers.click();assert.equal($('attendanceSave').disabled,false);$('attendanceMemo').value='架空備考';assert.equal($('attendanceCategory').value,'');open(1);assert.equal($('attendanceCategory').value,'');assert.equal($('attendanceCategory').disabled,true);assert.equal($('attendanceMaybe').disabled,true);$('attendanceAttend').handlers.click();assert.equal($('attendanceCategory').value,'duty');assert.equal($('attendanceCategory').disabled,true);$('attendanceAbsent').handlers.click();assert.equal($('attendanceCategory').value,'');open(0);assert.equal($('attendanceMaybe').attributes['aria-pressed'],'true');assert.equal($('attendanceMemo').value,'架空備考');assert.equal($('attendanceCategory').value,'');assert.equal(calls.length,n);
- await $('attendanceForm').handlers.submit(event);assert.equal(status,'undecided');assert.equal(version,0);assert.equal(category,'member');assert.ok(!Object.hasOwn(calls.filter(x=>x[0]==='/api/attendance/submit').at(-1)[1],'category'));assert.ok(!$('attendanceCards').children[0].children[0].children.some(x=>x.textContent==='メンバー'));assert.ok(!$('attendanceCards').children[1].children[0].children.some(x=>x.textContent==='当番担当'));assert.equal($('attendanceEditor').hidden,true);assert.equal($('attendanceSummary').textContent,'回答状況　2/2件回答済み');assert.match($('attendanceUndecided').textContent,/未定 1件/);assert.match($('attendanceStatus').className,/success/);
+ assert.equal($('attendanceUrgent').hidden,false);await $('attendanceForm').handlers.submit(event);assert.equal($('attendanceUrgent').hidden,true);assert.equal(status,'undecided');assert.equal(version,0);assert.equal(category,'member');assert.ok(!Object.hasOwn(calls.filter(x=>x[0]==='/api/attendance/submit').at(-1)[1],'category'));assert.ok(!$('attendanceCards').children[0].children[0].children.some(x=>x.textContent==='メンバー'));assert.ok(!$('attendanceCards').children[1].children[0].children.some(x=>x.textContent==='当番担当'));assert.equal($('attendanceEditor').hidden,true);assert.equal($('attendanceSummary').textContent,'回答状況　2/2件回答済み');assert.match($('attendanceUndecided').textContent,/未定 1件/);assert.match($('attendanceStatus').className,/success/);
  open(0);assert.equal($('attendanceMaybe').attributes['aria-pressed'],'true');$('attendanceAbsent').handlers.click();$('attendanceCancel').handlers.click();open(0);assert.equal($('attendanceMaybe').attributes['aria-pressed'],'true');
  locked=true;await $('attendanceReload').handlers.click();open(0);assert.equal($('attendanceSave').disabled,true);let n2=calls.length;await $('attendanceForm').handlers.submit(event);assert.equal(calls.length,n2);
  locked=false;await $('attendanceReload').handlers.click();open(0);$('attendanceAttend').handlers.click();failWrite=true;await $('attendanceForm').handlers.submit(event);assert.equal(version,1);assert.equal($('attendanceSave').disabled,true);assert.match($('attendanceStatus').className,/error/);n2=calls.length;await $('attendanceForm').handlers.submit(event);assert.equal(calls.length,n2);
  failWrite=false;await $('attendanceReload').handlers.click();assert.equal($('attendanceUndecided').hidden,true);open(0);assert.equal($('attendanceAttend').attributes['aria-pressed'],'true');assert.equal($('attendanceSave').disabled,false);
- open(0);assert.equal($('attendanceCards').children[0].children[0].children.find(x=>x.textContent==='メンバー')?.className,'participant-card-category attendance-category-token');
+ open(0);assert.equal($('attendanceCards').children[0].children[0].children[0].children.find(x=>x.textContent==='メンバー')?.className,'participant-card-category attendance-category-token');
  for(const elevated of ['duty','admin']){role=elevated;await $('attendanceReload').handlers.click();open(0);assert.deepEqual($('attendanceCategory').children.map(x=>x.value),['','member','student','duty','shuttle']);assert.equal($('attendanceCategory').disabled,false);$('attendanceCategory').value='duty';$('attendanceCategory').handlers.change();assert.equal($('attendanceSave').disabled,false);open(1);$('attendanceAttend').handlers.click();assert.equal($('attendanceCategory').disabled,false);assert.equal($('attendanceCategory').value,'duty');}
  failRead=true;await $('attendanceReload').handlers.click();assert.equal($('attendanceSave').disabled,true);
  await $('attendanceClose').handlers.click();assert.equal(sdkClose,1);assert.deepEqual(nav,[]);assert.equal($('attendanceForm').hidden,true);
