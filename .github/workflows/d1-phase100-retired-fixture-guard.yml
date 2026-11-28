@@ -7,8 +7,23 @@ on:
       - '.github/workflows/d1-phase100-retired-fixture-guard.yml'
       - 'tests/check-d1-phase100-retired-fixture-workflows.cjs'
       - 'docs/D1_PHASE100_RETIRED_WORKFLOW_GUARD.md'
-      - 'docs/ACTIVE_TASK.md'
-      - 'docs/SESSION_HANDOFF.md'
+      # Trigger on the actual protected source and test inputs, not generic handoff edits.
+      - 'tests/check-d1-phase38-route-contract.cjs'
+      - 'tests/check-stage-ledger-confirm-order-v1651.cjs'
+      - 'tests/check-stage-withdraw-rejoin-v1653.cjs'
+      - 'tests/check-d1-phase91-auto-publish-ledger-offline.py'
+      - 'd1-staging/phase5/route-catalog.json'
+      - 'd1-staging/phase38/api-domain-map.json'
+      - 'd1-staging/phase38/app-native-candidate.sql'
+      - 'd1-staging/migrations/0002_business_skeleton.sql'
+      - 'd1-staging/migrations/0003_app_native.sql'
+      - 'd1-staging/phase91/fictional_auto_publish_ledger.py'
+      - 'cloudflare-worker/worker.js'
+      - 'gas-staging/コード.gs'
+      - 'gas-staging/AccessAndGuestV160.gs'
+      - 'live.js'
+      - 'live.html'
+      - 'live-access-v2.js'
   push:
     branches: [main]
     paths:
@@ -30,7 +45,7 @@ jobs:
         run: |
           node --check tests/check-d1-phase100-retired-fixture-workflows.cjs
           node tests/check-d1-phase100-retired-fixture-workflows.cjs
-      - name: Keep 47 GAS_ONLY, ledger-confirm order, member guards and scheduler semantics
+      - name: Keep 47 GAS_ONLY, legacy ledger and member guards, and historical Phase91 fixture
         run: |
           node tests/check-d1-phase38-route-contract.cjs
           node tests/check-stage-ledger-confirm-order-v1651.cjs
