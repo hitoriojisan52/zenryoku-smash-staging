@@ -46,6 +46,7 @@ on:
       - 'tests/check-native-receipt-pdf-browser.cjs'
       - '.github/workflows/app-native-business-stage.yml'
       - 'd1-staging/app-native/auth-bff.mjs'
+      - 'd1-staging/app-native/schedule-auto.mjs'
       - 'd1-staging/app-native/my-smash*.mjs'
       - 'd1-staging/app-native/my-smash*.html'
       - 'd1-staging/app-native/d1-my-smash*.js'

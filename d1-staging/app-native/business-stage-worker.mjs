@@ -1,7 +1,7 @@
 /** Dedicated new business validation Worker. Auth-only until separate approval. */
 import {handleAppNativeWorker} from './auth-bff.mjs';
 import {setupEnabled} from './setup-session.mjs';
-import {runAppNativeScheduleAuto} from './schedule-auto.mjs';
+import {runAppNativeScheduleAuto,scheduleAutoWindow} from './schedule-auto.mjs';
 import {runAttendanceAutoAbsent} from './attendance-auto-absent.mjs';
 import {handleLineWebhook,messagingReady,LINE_WEBHOOK_PATH} from './line-messaging.mjs';
 import {notificationEnabled,runNotifications,NOTIFICATION_CRON} from './notifications.mjs';
@@ -79,7 +79,7 @@ export async function handleBusinessStage(req,env,options={}){
   const guestRoutes=['/d1-app/guest.html',P+'match/share',P+'match/share/revoke',P+'match/guest'];
   const sampleRoute=liffOnly&&env.ZS_APP_STAGE_MEMBER_ENABLED==='true'&&env.APP_NATIVE_MY_SMASH_ENABLED==='true'&&env.APP_NATIVE_MY_SMASH_SAMPLES_ENABLED==='true'&&/^\/d1-app\/liff\/smash-sample-managed-S-[a-f0-9]{16}\.jpg$/.test(u.pathname);
   if(!auth.includes(u.pathname)&&!sampleRoute&&!(scheduleOnly&&schedule.includes(u.pathname))&&!(liffOnly&&liffRoutes.includes(u.pathname))&&!(guestEnabled&&guestRoutes.includes(u.pathname))&&!(receiptEnabled&&receiptRoutes.includes(u.pathname)))return reply(404,{ok:false,error:'not_found'});
-  return await handleAppNativeWorker(req,setupOnly?{...env,ZS_APP_STAGE_AUTH_ONLY:'false',ZS_APP_STAGE_AUTOMATED_PROVISION:'true',...(scheduleOnly?{APP_NATIVE_BUSINESS_ENABLED:'true',ZS_APP_STAGE_SCHEDULE_UI:'true',APP_NATIVE_SCHEDULE_DELETE_ENABLED:env.ZS_APP_STAGE_DELETE_ENABLED==='true'?'true':'false',APP_NATIVE_AUTO_PUBLISH_ON_WRITE:env.ZS_APP_STAGE_CRON_ENABLED==='true'?'true':'false',APP_NATIVE_MEMBER_ENABLED:liffOnly&&env.ZS_APP_STAGE_MEMBER_ENABLED==='true'?'true':'false',APP_NATIVE_PARTICIPATION_ENABLED:liffOnly&&env.ZS_APP_STAGE_MEMBER_ENABLED==='true'?'true':'false',APP_NATIVE_COLLECTION_ENABLED:liffOnly&&env.ZS_APP_STAGE_MEMBER_ENABLED==='true'?'true':'false',APP_NATIVE_LEDGER_ENABLED:liffOnly&&env.ZS_APP_STAGE_MEMBER_ENABLED==='true'?'true':'false',APP_NATIVE_MATCH_ENABLED:liffOnly&&env.ZS_APP_STAGE_MEMBER_ENABLED==='true'?'true':'false',APP_NATIVE_GUEST_ENABLED:guestEnabled?'true':'false',APP_NATIVE_RECEIPT_ENABLED:receiptEnabled?'true':'false'}:{})}:env,options);
+  return await handleAppNativeWorker(req,setupOnly?{...env,ZS_APP_STAGE_AUTH_ONLY:'false',ZS_APP_STAGE_AUTOMATED_PROVISION:'true',...(scheduleOnly?{APP_NATIVE_BUSINESS_ENABLED:'true',ZS_APP_STAGE_SCHEDULE_UI:'true',APP_NATIVE_SCHEDULE_DELETE_ENABLED:env.ZS_APP_STAGE_DELETE_ENABLED==='true'?'true':'false',APP_NATIVE_MEMBER_ENABLED:liffOnly&&env.ZS_APP_STAGE_MEMBER_ENABLED==='true'?'true':'false',APP_NATIVE_PARTICIPATION_ENABLED:liffOnly&&env.ZS_APP_STAGE_MEMBER_ENABLED==='true'?'true':'false',APP_NATIVE_COLLECTION_ENABLED:liffOnly&&env.ZS_APP_STAGE_MEMBER_ENABLED==='true'?'true':'false',APP_NATIVE_LEDGER_ENABLED:liffOnly&&env.ZS_APP_STAGE_MEMBER_ENABLED==='true'?'true':'false',APP_NATIVE_MATCH_ENABLED:liffOnly&&env.ZS_APP_STAGE_MEMBER_ENABLED==='true'?'true':'false',APP_NATIVE_GUEST_ENABLED:guestEnabled?'true':'false',APP_NATIVE_RECEIPT_ENABLED:receiptEnabled?'true':'false'}:{})}:env,options);
  }catch{return reply(503,{ok:false,error:'unavailable'});}
 }
 // Candidate only: existing deployment has no Cron trigger or enabling binding.
@@ -107,7 +107,14 @@ export async function handleBusinessStageScheduled(controller,env,{clock=()=>new
  // Old-format events may already be queued during the configuration update.
  // Both handlers use the same idempotent receipts; no alternate HTTP writer.
  let schedule=null,absence=null,failed=false;
- try{schedule=await runAppNativeScheduleAuto({db,auditHmacKey,now});}catch{failed=true;}
+ try{
+  const window=scheduleAutoWindow(now),slot=Date.parse(window.start+'T00:00:00+09:00');
+  // Only the daily trigger for JST 25th 00:00 may execute monthly publication.
+  // A delayed prior-day event or obsolete 15-minute event must not publish.
+  schedule=controller.cron===BUSINESS_STAGE_CRON&&controller.scheduledTime===slot&&window.start.endsWith('-25')
+   ?await runAppNativeScheduleAuto({db,auditHmacKey,now})
+   :{ok:true,window,checked:0,committed:0,already:0,unknown:0,monthlySkipped:true};
+ }catch{failed=true;}
  if(env.ZS_APP_STAGE_MEMBER_ENABLED==='true'){try{absence=await runAttendanceAutoAbsent({db,auditHmacKey,now});}catch{failed=true;}}
  if(failed||schedule?.unknown||absence?.unknown)throw Error('ZS_APP_STAGE_CRON_RESULT_UNKNOWN');
  return {...schedule,...(absence?{attendanceAutoAbsent:absence}:{})};
