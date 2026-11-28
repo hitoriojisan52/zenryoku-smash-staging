@@ -133,6 +133,11 @@ throw Error('unexpected path '+path);}};`;
    return res.end('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/stage-ui.css"><body class="stage-ui">'+dialog+'</body>');
   }
   if(req.url.startsWith('/sky-menu-preview/')){const k=req.url.slice('/sky-menu-preview/'.length);if(!Object.hasOwn(skyPreviews,k)){res.statusCode=404;return res.end();}res.setHeader('content-type','text/html');return res.end(skyPreviews[k]);}
+  if(req.url.startsWith('/sky-select-state/')){
+   const name=req.url.slice('/sky-select-state/'.length);
+   if(!['live.html','registration.html','attendance.html','visitor.html','visitor-admin.html','schedule-master.html','participants.html','participants-tall.html','match.html','match-view.html','guest.html','my-smash.html','my-smash-gacha.html'].includes(name)) {res.statusCode=404;return res.end();}
+   res.setHeader('content-type','text/html');return res.end(generated[name].replace(/<script\\b[^>]*>[\\s\\S]*?<\\/script>/g,'').replace(/(href|src)="(?!https?:|\\/)([^"]+)"/g,'$1="/$2"'));
+  }
   if(req.url==='/sky-schedule-layout-test'){res.setHeader('content-type','text/html');return res.end(generated['schedule-master.html'].replace(/<script\b[^>]*>[\s\S]*?<\/script>/g,''));}
   if(req.url==='/sky-layout-test'){res.setHeader('content-type','text/html');return res.end(generated['live.html'].replace(/<script\b[^>]*>[\s\S]*?<\/script>/g,''));}
   if(req.url==='/ledger-list-test'){res.setHeader('content-type','text/html');return res.end(ledgerListHtml);}
@@ -519,6 +524,30 @@ throw Error('unexpected path '+path);}};`;
    }
   }
   console.log('Schedule LINE share: actual management and standalone DOM, 360px placement and mocked SDK send PASS');
+  // Shared select availability colors, actual generated markup/styles across all
+  // entry routes (including management dialog and standalone pages, and dark gacha).
+  {
+   const pages=['live.html','registration.html','attendance.html','visitor.html','visitor-admin.html','schedule-master.html','participants.html','participants-tall.html','match.html','match-view.html','guest.html','my-smash.html','my-smash-gacha.html'];
+   let checked=0;
+   for(const name of pages){
+    const url='/sky-select-state/'+name;
+    await evalInPage('location.href='+JSON.stringify(url)+';true');
+    await until(async()=>{try{return await evalInPage('location.pathname==='+JSON.stringify(url)+'&&document.readyState==="complete"');}catch{return false;}});
+    const result=await evalInPage(`(()=>{const controls=[...document.querySelectorAll("select")],errors=[];for(const e of controls){
+      const before=e.disabled,aria=e.getAttribute("aria-disabled"),value=e.value,options=e.options.length;
+      const read=()=>{const s=getComputedStyle(e);return {bg:s.backgroundColor,fg:s.color,scheme:s.colorScheme};};
+      e.disabled=false;e.removeAttribute("aria-disabled");const active=read(),effective=e.matches(":disabled");
+      e.disabled=true;const disabled=read();
+      e.disabled=false;e.setAttribute("aria-disabled","true");const ariaDisabled=read();
+      e.disabled=before;if(aria===null)e.removeAttribute("aria-disabled");else e.setAttribute("aria-disabled",aria);
+      const restored=read(),wasDisabled=e.matches(":disabled")||aria==="true";
+      if(active.bg!==(effective?"rgb(232, 237, 242)":"rgb(255, 255, 255)")||disabled.bg!=="rgb(232, 237, 242)"||ariaDisabled.bg!=="rgb(232, 237, 242)"||restored.bg!==(wasDisabled?"rgb(232, 237, 242)":"rgb(255, 255, 255)")||active.scheme!=="light"||disabled.scheme!=="light"||e.value!==value||e.options.length!==options)errors.push({id:e.id,active,disabled,ariaDisabled,restored,wasDisabled});
+     }return {count:controls.length,errors};})()`);
+    assert.deepEqual(result.errors,[],JSON.stringify({name,result}));checked+=result.count;
+    if(['live.html','schedule-master.html','visitor.html','visitor-admin.html','match.html','my-smash-gacha.html'].includes(name))assert.ok(result.count>0,name);
+   }
+   assert.ok(checked>=30,checked);console.log('Sky select states: actual generated pages, '+checked+' select controls, active white/disabled gray and restored value/state PASS');
+  }
   // Both application sprite delivery and all six distinct V8 image layouts.
   await evalInPage('location.href="/sky-layout-test";true');
   await until(async()=>{try{return await evalInPage('location.pathname==="/sky-layout-test"&&document.readyState==="complete"');}catch{return false;}});
