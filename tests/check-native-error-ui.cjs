@@ -1,6 +1,11 @@
 'use strict';
 const assert=require('node:assert/strict'),vm=require('node:vm'),path=require('node:path');
 const assets=require('../scripts/app-native-legacy-assets.cjs').legacyAssets(path.resolve(__dirname,'..'));
+// Native management extensions are still bundled into the same shared stylesheet.
+const extension=require('node:fs').readFileSync(path.resolve(__dirname,'../d1-staging/app-native/d1-management-extension.css'),'utf8');
+assert.ok(extension.includes('#d1ManualMemberDialog')&&extension.includes('#d1TournamentDialog'));
+assert.ok(assets['stage-ui.css'].includes(extension));
+assert.equal(Object.hasOwn(assets,'d1-management-extension.css'),false);
 const src=assets['stage-ui.js'],start=src.indexOf('/* Dedicated D1 UI error taxonomy.'),end=src.indexOf('})(window);',start)+'})(window);'.length,window={};
 assert.ok(start>=0&&end>start);vm.runInNewContext(src.slice(start,end),{window});
 // Generated D1 pages must delegate exclusively to the shared taxonomy.
