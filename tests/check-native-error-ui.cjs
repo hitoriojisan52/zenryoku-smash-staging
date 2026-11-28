@@ -28,7 +28,9 @@ assert.match(window.SMD1Errors.rejectedMessage({code:'insufficient_tickets',stat
 assert.match(window.SMD1Errors.rejectedMessage({code:'conflict',detail:'SMASH_REWARDS_PENDING',status:409,apiPath:'/api/my-smash/draw'}),/チケット実績/);
 assert.equal(window.SMD1Errors.rejectedMessage({code:'result_unknown',status:503,message:'private raw'}),'');
 assert.match(assets['visitor-approval.js'],/pendingConfirmed=new Set/);
+assert.match(assets['d1-visitor-admin-review.js'],/pendingConfirmed=new Set/);
 assert.match(assets['visitor-approval.js'],/収支・参加者一覧は変更されません/);
+assert.match(assets['d1-visitor-admin-review.js'],/収支・参加者一覧は変更されません/);
 for(const [detail,word] of [['MATCH_GROUP_INFEASIBLE','2チーム'],['MATCH_LINEUP_GROUP','組み合わせ'],['MATCH_LINEUP_PARTICIPANT','除外・欠席中'],['MATCH_LINEUP_COURT','使用停止中'],['MATCH_NO_NEXT_ROUND','次の試合がありません'],['MATCH_INVALID_LOOKAHEAD','1～10'],['MATCH_VERSION_CONFLICT','別の操作']]){
  const error=d({code:'conflict',detail,apiPath:'/api/match/change',message:'secret participant ID'});assert.ok(error.message.includes(word));assert.doesNotMatch(JSON.stringify(error),/secret participant ID/);
 }

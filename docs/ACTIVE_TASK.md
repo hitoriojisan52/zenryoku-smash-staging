@@ -33,3 +33,5 @@
 ## 懸念（No-Go）・履歴・仕様
 - [直前ACTIVE_TASK保存版](https://github.com/hitoriojisan52/zenryoku-smash-staging/blob/0d46c15b8a70a9478ad4f9142aa10fe843ed6198/docs/ACTIVE_TASK.md)、[11/27までの履歴](https://github.com/hitoriojisan52/zenryoku-smash-staging/blob/8f77d814d60038386192399e58a308f3cb104c3b/docs/ACTIVE_TASK.md)、[SESSION_HANDOFF.md](SESSION_HANDOFF.md)・過去第1〜124工程アーカイブを保持。過去の未配備等は当時の記録。
 - [権限・LINEメニュー](roles-and-rich-menu-v161.md)、[マイ☆スマッシュ](MY_SMASH_SPEC.md)、[正式稼働前改修](D1_RELEASE_REFINEMENTS_20261125.md)、[機能完成計画](FEATURE_DELIVERY_PLAN.md)、[通知](D1_LINE_NOTIFICATION_SPEC.md)。未確認を成功扱いしない。旧環境・実データ・秘密値を保護。
+
+- PR #721 追加Chromium回帰で直接起動版の生成順序に起因する未反映を検出。共通ルールの変換を独立画面の複製前へ移動し両導線の静的検査を追加。修正後CI待ち。
