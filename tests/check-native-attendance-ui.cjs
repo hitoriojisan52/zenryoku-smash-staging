@@ -2,6 +2,15 @@
 const assert=require('node:assert/strict'),vm=require('node:vm'),path=require('node:path');
 (async()=>{
  const assets=require('../scripts/app-native-legacy-assets.cjs').legacyAssets(path.resolve(__dirname,'..'));
+ // Static native HTML stays in the same output and is decorated by the same theme.
+ const fs=require('node:fs'),sky=require('../scripts/sky-premium-art.cjs');
+ const dialogMarkup=fs.readFileSync(path.resolve(__dirname,'../d1-staging/app-native/d1-management-dialogs.html'),'utf8');
+ const participantMarkup=fs.readFileSync(path.resolve(__dirname,'../d1-staging/app-native/participants.html'),'utf8');
+ assert.ok(assets['live.html'].includes(sky.decorate('live.html',dialogMarkup)));
+ assert.equal(Object.hasOwn(assets,'d1-management-dialogs.html'),false);
+ const themed=(name,markup)=>sky.decorate(name,markup.replace(/<body\b/,'<body data-sky-theme="premium-sport"').replace('</head>','<link rel="stylesheet" href="d1-sky-premium.css"></head>'));
+ assert.equal(assets['participants.html'],themed('participants.html',participantMarkup));
+ assert.equal(assets['participants-tall.html'],themed('participants-tall.html',participantMarkup.replace('sdk.js" async','sdk.js"').replace('src="d1-live-transport.js"','src="d1-participant-tall.js"')));
  assert.match(assets['live.html'],/id="d1ManualMemberOpen"[^>]*hidden disabled>📝 本番環境移行ツール/);
  assert.match(assets['live.html'],/id="d1ManualMemberLine"[\s\S]*id="d1ManualMemberName"[\s\S]*id="d1ManualMemberKana"[\s\S]*id="d1ManualMemberConfirm"/);
  assert.match(assets['live.js'],/SMD1ManualMember\?\.setup\(S.actor\)/);
