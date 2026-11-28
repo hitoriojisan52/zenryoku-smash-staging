@@ -116,11 +116,12 @@ export async function setCategory({db,verifiedLineSubject:sub,body:b,now,auditHm
  const m=await actor(db,sub),id=b.practiceId,target=id+'|'+b.participantId,at=now.toISOString();
  const hash=await appNativeHashRequest(auditHmacKey,['category',m.member_id,target,b.expectedVersion,b.category]);
  const prior=await appNativeLookupOperation(db,b.operationId);if(prior){const v=receipt(prior,'category',m.member_id,target,b.operationId);if(!v||v.requestHash!==hash)fail('conflict');return done(v.response);}
- const p=await q(db,practiceSql+' AND p.practice_id=?',id).first();if(!p)fail('not_found');if(p.ledger_status!=='open')fail('conflict');
+ const p=await q(db,practiceSql+' AND p.practice_id=?',id).first();if(!p)fail('not_found');if(p.ledger_status!=='open')fail('conflict',p.ledger_status==='confirmed'?'COLLECTION_CONFIRMED':'COLLECTION_LEDGER');
  const roster=checkedRoster((await q(db,rosterSql,id).all()).results,p);validateMoney(p,roster);
  const a=roster.find(x=>x.participant_id===b.participantId&&x.attending===1);
  if(!a)fail('not_found');
- if(a.version!==b.expectedVersion||(a.category==='visitor')!==(b.category==='visitor')||b.participantId.startsWith('PV-')&&b.category!=='visitor')fail('conflict');
+ if(a.version!==b.expectedVersion)fail('conflict','COLLECTION_VERSION');
+ if((a.category==='visitor')!==(b.category==='visitor')||b.participantId.startsWith('PV-')&&b.category!=='visitor')fail('conflict','COLLECTION_ROSTER');
  const fee=nativeFee(b.category,p.hours),paid=a.completed===1;
  const plan=paid?await planLedgerDelta(db,p,fee-a.fee,{force:true,expectedVersion:p.ledger_version}):{statements:[],changes:[]};
  const next=plan.changes.find(x=>x.rowId===p.row_id);

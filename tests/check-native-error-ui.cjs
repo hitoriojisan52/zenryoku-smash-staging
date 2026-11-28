@@ -8,6 +8,22 @@ assert.equal(d({code:'invalid_input',detail:'LEDGER_DATE_FUTURE',apiPath:'/api/l
 assert.match(d({code:'invalid_input',detail:'LEDGER_AMOUNT',apiPath:'/api/ledger/change',apiAction:'edit'}).title,/収支金額エラー/);
 assert.equal(d({code:'D1_OPERATION_UNKNOWN',status:503,apiPath:'/api/ledger/change',apiAction:'add'}).code,'ZS-FIN-ADD-UNKNOWN');
 assert.match(d({code:'D1_OPERATION_UNKNOWN'}).message,/再送せず/);
+for(const [path,detail,word,code] of [
+ ['/api/visitor/decide','FINANCE_CONFIRMED','収支は確定済み','conflict'],
+ ['/api/visitor/decide','VERSION_CHANGED','版が一致','conflict'],
+ ['/api/attendance/submit','UNDECIDED_TODAY','開催日当日','invalid_input'],
+ ['/api/participant/change','VISITOR_DELETE_ROUTE','ビジター管理','forbidden'],
+ ['/api/schedule/add','SCHEDULE_DUPLICATE','同じ開催日','conflict'],
+ ['/api/schedule/confirm','SCHEDULE_ALREADY_PUBLISHED','受付確定済み','conflict'],
+ ['/api/member/manage/withdraw','MEMBER_WITHDRAW_PROTECTED','管理者を退会','forbidden'],
+ ['/api/member/apply','MEMBER_KANA','全角カタカナ','invalid_input'],
+ ['/api/receipt/upload','FINANCE_CONFIRMED','収支は確定済み','conflict'],
+ ['/api/notification/change','NOTICE_GROUP_MISSING','配信グループ','conflict'],
+ ['/api/tournament/change','TOURNAMENT_DUPLICATE','大会名称','conflict']
+]){const item=d({apiPath:path,detail,code,message:'private raw value'});assert.ok(item.message.includes(word),detail);assert.doesNotMatch(JSON.stringify(item),/private raw value/);}
+assert.match(d({code:'conflict'}).message,/可能性/);
+assert.match(assets['visitor-approval.js'],/pendingConfirmed=new Set/);
+assert.match(assets['visitor-approval.js'],/収支・参加者一覧は変更されません/);
 for(const [detail,word] of [['MATCH_GROUP_INFEASIBLE','2チーム'],['MATCH_LINEUP_GROUP','組み合わせ'],['MATCH_LINEUP_PARTICIPANT','除外・欠席中'],['MATCH_LINEUP_COURT','使用停止中'],['MATCH_NO_NEXT_ROUND','次の試合がありません'],['MATCH_INVALID_LOOKAHEAD','1～10'],['MATCH_VERSION_CONFLICT','別の操作']]){
  const error=d({code:'conflict',detail,apiPath:'/api/match/change',message:'secret participant ID'});assert.ok(error.message.includes(word));assert.doesNotMatch(JSON.stringify(error),/secret participant ID/);
 }

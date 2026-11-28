@@ -8,9 +8,9 @@
  * setup, active admin rights, and an internal HMAC key.
  */
 export class ScheduleWriteError extends Error {
-  constructor(code) { super(code); this.name = 'ScheduleWriteError'; this.code = code; }
+  constructor(code,detail) { super(code); this.name = 'ScheduleWriteError'; this.code = code; if(detail)this.detail=detail; }
 }
-const deny = code => { throw new ScheduleWriteError(code); };
+const deny = (code,detail) => { throw new ScheduleWriteError(code,detail); };
 const validDate = value => {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const d = new Date(value + 'T00:00:00Z');
@@ -38,12 +38,10 @@ function normalizeAdd(body, today) {
   const {operationId,practiceId,date,startTime,endTime,hours} = body;
   const place = typeof body.place === 'string' ? body.place.trim() : '';
   const remark = typeof body.remark === 'string' ? body.remark.trim() : null;
-  if (!validOp(operationId) || !validPractice(practiceId) ||
-      !validDate(date) || date < today || !place || place.length>100 ||
-      remark === null || remark.length>200 ||
-      !validTime(startTime) || !validTime(endTime) || startTime>=endTime ||
-      !Number.isSafeInteger(hours) || ![2,3,4].includes(hours))
-    deny('invalid_input');
+  if(!validOp(operationId)||!validPractice(practiceId))deny('invalid_input');
+  if(!validDate(date)||date<today)deny('invalid_input','SCHEDULE_DATE');
+  if(!place||place.length>100||remark===null||remark.length>200)deny('invalid_input','SCHEDULE_TEXT');
+  if(!validTime(startTime)||!validTime(endTime)||startTime>=endTime||!Number.isSafeInteger(hours)||![2,3,4].includes(hours))deny('invalid_input','SCHEDULE_TIME');
   return {operationId,practiceId,date,place,startTime,endTime,hours,remark};
 }
 async function hashRequest(key, value) {
@@ -120,7 +118,7 @@ export async function addAppNativeSchedule({db,verifiedLineSubject,body,
   const previous=await lookupOperation(db,normalized.operationId);
   if (previous) {
     const prior=parseResult(previous,memberId,normalized.practiceId);
-    if (!prior || prior.requestHash!==reqHash) deny('conflict');
+    if (!prior || prior.requestHash!==reqHash) deny('conflict','OPERATION_MISMATCH');
     return {ok:true,data:prior.response,replayed:true};
   }
   try {
@@ -132,7 +130,7 @@ export async function addAppNativeSchedule({db,verifiedLineSubject,body,
   }
   try {
     const duplicate=await db.prepare('SELECT 1 AS found FROM practices WHERE practice_id=? OR practice_date=? UNION ALL SELECT 1 FROM practice_delete_archive_chunks WHERE practice_id=? LIMIT 1').bind(normalized.practiceId,normalized.date,normalized.practiceId).first();
-    if(duplicate?.found===1)deny('conflict');
+    if(duplicate?.found===1)deny('conflict','SCHEDULE_DUPLICATE');
   }catch(e){if(e instanceof ScheduleWriteError)throw e;deny('unavailable');}
   if (typeof db.batch !== 'function') deny('unavailable');
   const response = {practiceId:normalized.practiceId,action:'add',version:1};

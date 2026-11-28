@@ -6,7 +6,7 @@
  async function request(path,body,write=false){
   try{
    const res=await fetch('/d1-app/v1/'+path,{method:body===undefined?'GET':'POST',credentials:'same-origin',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(15000),headers:{'x-zs-request':'1',...(body===undefined?{}:{'content-type':'application/json','x-csrf-token':csrf})},...(body===undefined?{}:{body:JSON.stringify(body)})});
-   const j=await res.json();if(!res.ok||j?.ok!==true)throw Object.assign(err(res.status===401?'LINEから開き直してください。':'申請状況を確認してください。',res.status>=500&&write?'OPERATION_UNCONFIRMED':j?.error,res.status),{apiPath:'/api/'+path});
+   const j=await res.json();if(!res.ok||j?.ok!==true)throw Object.assign(err(res.status===401?'LINEから開き直してください。':'申請状況を確認してください。',res.status>=500&&write?'OPERATION_UNCONFIRMED':j?.error,res.status),{apiPath:'/api/'+path,detail:j?.detail});
    return j.data;
   }catch(e){if(write&&(!e.status||e.status>=500))throw err('申請結果が不明です。更新で確認してください。','OPERATION_UNCONFIRMED',503);throw e;}
  }

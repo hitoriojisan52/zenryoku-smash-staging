@@ -869,6 +869,10 @@ const {DatabaseSync}=require('node:sqlite');
  assert.equal(sql.prepare('SELECT income_yen FROM ledger_rows WHERE row_id=?').get(rowId).income_yen,0);
  assert.equal((await readVisitorMine({...ctx,body:{}})).data.requests[0].attending,false);
  const rejectV={...approveV,operationId:'OP-SYN-VIS-REJECT1',action:'reject',expectedVersion:4,contactNote:'次回お申し込みください。'};
+ sql.prepare("UPDATE ledger_rows SET status='confirmed' WHERE row_id=?").run(rowId);
+ const approvedLocked=await doM('visitor/decide',ah,rejectV);assert.equal(approvedLocked.status,409);assert.equal((await approvedLocked.json()).detail,'FINANCE_CONFIRMED');
+ assert.equal(sql.prepare('SELECT status FROM visitor_requests WHERE request_id=?').get(vr.requestId).status,'approved');
+ sql.prepare("UPDATE ledger_rows SET status='open' WHERE row_id=?").run(rowId);
  assert.equal((await readVisitorMine({...ctx,body:{}})).data.requests[0].contactNote,approveV.contactNote);
  visitorNoticeFailure=true;const rejected=await mData('visitor/decide',ah,rejectV);visitorNoticeFailure=false;assert.equal(rejected.status,'rejected');assert.equal(rejected.notificationStatus,'unconfirmed');
  assert.equal(visitorNotices.length,3);assert.equal(visitorNotices[2].body.to,newSub);assert.match(visitorNotices[2].body.messages[0].text,/結果：却下/);
@@ -882,6 +886,30 @@ const {DatabaseSync}=require('node:sqlite');
  console.log('Standalone visitor actual transport pathname -> authenticated HTTP -> SQLite owner/admin reads, request/edit/withdraw, denied routes PASS');
  await assert.rejects(()=>decideVisitor({...adminCtx,body:{...approveV,requestId:v2.requestId,operationId:'OP-SYN-VIS-APPROVE2',expectedVersion:1}}),e=>e.code==='conflict');
  assert.equal((await readVisitorMine({...ctx,body:{}})).data.requests.length,1);
+ // A pending visitor has no attendance or payment. Finalized ledger and
+ // all participant/payment/match data must be byte-for-byte unchanged.
+ const v3={...oldRequest,operationId:'OP-SYN-VIS-REQUEST3',requestId:'VR-SYN-00000003',participantId:'PV-SYN-00000003'};
+ await ownerVisitor.api.call('/api/visitor/request',v3);await ownerVisitor.api.call('/api/visitor/mine');
+ sql.prepare("UPDATE ledger_rows SET status='confirmed' WHERE row_id=?").run(rowId);
+ const protectedTables=['ledger_rows','attendances','payments','practices','match_sessions','cash_audits'];
+ const frozen=()=>JSON.stringify(protectedTables.map(t=>sql.prepare('SELECT * FROM '+t+' ORDER BY rowid').all()));
+ const beforeConfirmed=frozen(),pendingDecision={...approveV,requestId:v3.requestId,expectedVersion:0,operationId:'OP-SYN-VIS-CONFIRMED-REJECT'};
+ await assert.rejects(()=>directAdmin.api.call('/api/visitor/decide',pendingDecision),e=>e.code==='conflict'&&e.detail==='FINANCE_CONFIRMED');
+ assert.equal(directAdmin.store.size,0);
+ await assert.rejects(()=>directAdmin.api.call('/api/visitor/decide',{...pendingDecision,action:'reject',expectedVersion:1}),e=>e.code==='conflict'&&e.detail==='VERSION_CHANGED');
+ assert.equal((await doM('visitor/decide',jh,{...pendingDecision,action:'reject'})).status,403);
+ assert.equal(frozen(),beforeConfirmed);
+ const noticeBefore=visitorNotices.length;
+ const decided=await directAdmin.api.call('/api/visitor/decide',{...pendingDecision,action:'reject'});
+ assert.equal(decided.status,'rejected');assert.equal(frozen(),beforeConfirmed);
+ await directAdmin.api.call('/api/visitor/admin-list');assert.equal(directAdmin.store.size,0);
+ assert.equal((await mData('visitor/decide',ah,{...pendingDecision,action:'reject'})).status,'rejected');
+ assert.equal(visitorNotices.length,noticeBefore+1);
+ assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM visitor_decision_archive WHERE request_id=? AND action='reject'").get(v3.requestId).n,1);
+ assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM operation_audit WHERE operation_id=? AND operation='visitor.decide'").get(pendingDecision.operationId).n,1);
+ assert.equal(frozen(),beforeConfirmed);
+ sql.prepare("UPDATE ledger_rows SET status='open' WHERE row_id=?").run(rowId);
+ console.log('Pending visitor rejection after finance confirmation: real HTTP/transport/SQLite, protected rows unchanged, approval and approved rejection blocked, role/version/replay/notification PASS');
  // The earlier retirement regression seeded one historical attendance/payment
  // directly in its in-memory fixture. Remove ONLY those synthetic rows here
  // so the deployment witness is tested against genuine API-generated records.

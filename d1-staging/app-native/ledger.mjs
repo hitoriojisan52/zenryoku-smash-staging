@@ -26,16 +26,16 @@ const auth=(db,sub,m,admin=false)=>guard(db,"EXISTS(SELECT 1 FROM members m WHER
 async function batch(db,stmts,write=false){let a;try{a=await db.batch(stmts);}catch{fail(write?'result_unknown':'unavailable');}if(!Array.isArray(a)||a.length!==stmts.length||a.some(x=>x?.success!==true||x.results?.some(y=>Object.hasOwn(y,'authorized')&&y.authorized!==1)))fail(write?'result_unknown':'unavailable');return a.map(x=>x.results);}
 const done=data=>({ok:true,data});
 function validate(rows){
- if(!Array.isArray(rows)||rows.length===0||rows.length>5000||rows[0].kind!=='opening'||rows.filter(x=>x.kind==='opening').length!==1)fail('conflict');
+ if(!Array.isArray(rows)||rows.length===0||rows.length>5000||rows[0].kind!=='opening'||rows.filter(x=>x.kind==='opening').length!==1)fail('conflict','LEDGER_STATE');
  const ids=new Set();let balance=0n;
  for(const x of rows){
-  if(!rowOk(x.row_id)||ids.has(x.row_id)||!dateOk(x.ledger_date)||!Object.hasOwn(weights,x.kind)||!['open','confirmed'].includes(x.status)||![x.income_yen,x.expense_yen,x.balance_yen,x.adjustment_yen,x.version].every(Number.isSafeInteger)||(x.kind!=='practice'&&x.income_yen<0)||x.expense_yen<0||!ver(x.version))fail('conflict');
+  if(!rowOk(x.row_id)||ids.has(x.row_id)||!dateOk(x.ledger_date)||!Object.hasOwn(weights,x.kind)||!['open','confirmed'].includes(x.status)||![x.income_yen,x.expense_yen,x.balance_yen,x.adjustment_yen,x.version].every(Number.isSafeInteger)||(x.kind!=='practice'&&x.income_yen<0)||x.expense_yen<0||!ver(x.version))fail('conflict','LEDGER_STATE');
   ids.add(x.row_id);
-  if(x.kind==='opening'){if(x.status!=='confirmed'||x.income_yen!==0||x.expense_yen!==0||x.balance_yen<0||x.adjustment_yen!==0)fail('conflict');balance=BigInt(x.balance_yen);}
-  else{balance+=BigInt(x.income_yen)-BigInt(x.expense_yen);if(balance!==BigInt(x.balance_yen))fail('conflict');}
+  if(x.kind==='opening'){if(x.status!=='confirmed'||x.income_yen!==0||x.expense_yen!==0||x.balance_yen<0||x.adjustment_yen!==0)fail('conflict','LEDGER_STATE');balance=BigInt(x.balance_yen);}
+  else{balance+=BigInt(x.income_yen)-BigInt(x.expense_yen);if(balance!==BigInt(x.balance_yen))fail('conflict','LEDGER_STATE');}
  }
 }
-function parseSnapshot(s){if(typeof s!=='string'||new TextEncoder().encode(s).length>512000)fail('conflict');let rows;try{rows=JSON.parse(s);}catch{fail('conflict');}validate(rows);return rows;}
+function parseSnapshot(s){if(typeof s!=='string'||new TextEncoder().encode(s).length>512000)fail('conflict','LEDGER_STATE');let rows;try{rows=JSON.parse(s);}catch{fail('conflict','LEDGER_STATE');}validate(rows);return rows;}
 function annotated(rows,today,admin){
  let pending=false;const last=rows.findLast(x=>x.kind!=='opening'&&x.status==='confirmed')?.row_id;
  return rows.map(x=>{const canConfirm=x.kind!=='opening'&&x.status==='open'&&x.ledger_date<=today&&!pending;if(x.kind!=='opening'&&x.status==='open')pending=true;
@@ -50,10 +50,10 @@ export async function readLedger({db,verifiedLineSubject:sub,body:b,now}={}){
  // Display metadata only. Read it in the same batch as the ledger snapshot;
  // never modify the stored label, receipt, balances or confirmation rules.
  const byPractice=new Map(practices.map(p=>[p.practice_id,p]));
- if(byPractice.size!==practices.length)fail('conflict');
+ if(byPractice.size!==practices.length)fail('conflict','LEDGER_STATE');
  for(const row of within.filter(r=>r.kind==='practice')){
   const p=byPractice.get(row.practiceId);
-  if(!p||p.practice_date!==row.date||typeof p.place!=='string'||!p.place.trim()||!/^\d{2}:\d{2}$/.test(p.start_time)||!/^\d{2}:\d{2}$/.test(p.end_time)||![2,3,4].includes(p.hours))fail('conflict');
+  if(!p||p.practice_date!==row.date||typeof p.place!=='string'||!p.place.trim()||!/^\d{2}:\d{2}$/.test(p.start_time)||!/^\d{2}:\d{2}$/.test(p.end_time)||![2,3,4].includes(p.hours))fail('conflict','LEDGER_STATE');
   row.practice={date:p.practice_date,place:p.place,startTime:p.start_time,endTime:p.end_time,hours:p.hours};
  }
  const availableMonths=[...new Set(rows.filter(x=>x.kind!=='opening').map(x=>x.date.slice(0,7)))].sort();
@@ -79,12 +79,12 @@ export async function changeLedger({db,verifiedLineSubject:sub,body:b,now,auditH
  const m=await actor(db,sub,b.action==='unlock'),today=appNativeNowJst(now),at=now.toISOString(),f=fieldsNeeded?fields(b,today):null;
  const hash=await appNativeHashRequest(auditHmacKey,['ledger.change',m.member_id,b.action,b.rowId,b.expectedVersion??null,b.kind??null,f]);
  const prior=await appNativeLookupOperation(db,b.operationId);
- if(prior){const a=receipt(prior,m,b);if(!a||a.requestHash!==hash)fail('conflict');return done(a.response);}
+ if(prior){const a=receipt(prior,m,b);if(!a||a.requestHash!==hash)fail('conflict','LEDGER_STATE');return done(a.response);}
  const raw=(await q(db,ledgerSnapshotSql).first())?.payload,old=parseSnapshot(raw),original=old.find(x=>x.row_id===b.rowId),rows=old.map(x=>({...x}));
  let custody=null;
  if(adding){
-  if(original||!new RegExp('^'+(b.kind==='reimbursement'?'R':'O')+'-[A-Za-z0-9_-]{8,96}$').test(b.rowId))fail('conflict');
-  if(await q(db,"SELECT operation_id FROM operation_audit WHERE operation='ledger.change' AND target_id=? LIMIT 1",b.rowId).first())fail('conflict');
+  if(original||!new RegExp('^'+(b.kind==='reimbursement'?'R':'O')+'-[A-Za-z0-9_-]{8,96}$').test(b.rowId))fail('conflict','LEDGER_STATE');
+  if(await q(db,"SELECT operation_id FROM operation_audit WHERE operation='ledger.change' AND target_id=? LIMIT 1",b.rowId).first())fail('conflict','LEDGER_STATE');
   if(b.kind==='reimbursement'&&old.some(x=>x.kind!=='opening'&&x.status==='confirmed'&&x.ledger_date>b.date))fail('conflict','LEDGER_CONFIRMED_BALANCE');
   rows.push({row_id:b.rowId,...f,balance_yen:0,confirmed_by:'',kind:b.kind,practice_id:null,status:'open',version:1,adjustment_yen:0,receipt_file_id:'',created_by_member_id:m.member_id,publish_operation_id:null});
  }else{
@@ -105,9 +105,9 @@ export async function changeLedger({db,verifiedLineSubject:sub,body:b,now,auditH
  }
  rows.sort(cmp);let balance=null;
  for(const x of rows){
-  if(x.kind==='opening'){if(balance!==null)fail('conflict');balance=BigInt(x.balance_yen);continue;}
+  if(x.kind==='opening'){if(balance!==null)fail('conflict','LEDGER_STATE');balance=BigInt(x.balance_yen);continue;}
   if(balance===null)fail('conflict','LEDGER_OPENING_DATE');
-  balance+=BigInt(x.income_yen)-BigInt(x.expense_yen);const n=Number(balance);if(!Number.isSafeInteger(n)||BigInt(n)!==balance)fail('conflict');
+  balance+=BigInt(x.income_yen)-BigInt(x.expense_yen);const n=Number(balance);if(!Number.isSafeInteger(n)||BigInt(n)!==balance)fail('conflict','LEDGER_STATE');
   const was=old.find(y=>y.row_id===x.row_id);
   if(was?.status==='confirmed'&&x.status==='confirmed'&&was.balance_yen!==n)fail('conflict','LEDGER_CONFIRMED_BALANCE');
   if(x.balance_yen!==n){x.balance_yen=n;if(was&&x.version===was.version)x.version++;}
@@ -121,7 +121,7 @@ export async function changeLedger({db,verifiedLineSubject:sub,body:b,now,auditH
  if(b.action==='delete'){stmts.push(q(db,"DELETE FROM ledger_rows WHERE row_id=? AND version=? AND status='open' AND receipt_file_id=? AND kind IN ('reimbursement','other')",b.rowId,original.version,original.receipt_file_id));one();}
  if(changed.length){
   const columns=['ledger_date','label','income_yen','expense_yen','balance_yen','confirmed_by','status','version','item','payee'],plan=JSON.stringify(changed.map(x=>({...Object.fromEntries(columns.map(k=>[k,x[k]])),row_id:x.row_id,before:old.find(y=>y.row_id===x.row_id).version})));
-  if(new TextEncoder().encode(plan).length>512000)fail('conflict');
+  if(new TextEncoder().encode(plan).length>512000)fail('conflict','LEDGER_STATE');
   stmts.push(q(db,"WITH changeset AS (SELECT value FROM json_each(?)) UPDATE ledger_rows SET "+columns.map(k=>k+"=(SELECT json_extract(value,'$."+k+"') FROM changeset WHERE json_extract(value,'$.row_id')=ledger_rows.row_id)").join(',')+" WHERE EXISTS(SELECT 1 FROM changeset WHERE json_extract(value,'$.row_id')=ledger_rows.row_id AND json_extract(value,'$.before')=ledger_rows.version)",plan),guard(db,'changes()=?',changed.length));
  }
  const response={operationId:b.operationId,rowId:b.rowId,action:b.action,version:target?.version??original.version+1};
