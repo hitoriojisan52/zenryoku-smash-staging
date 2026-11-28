@@ -18,11 +18,14 @@
 ## 完了済み（実機済みは再試験不要）
 - 初期管理者、日程、QR/削除履歴、本人出欠、ビジター、参加者、対戦表、会計、領収書PNG/PDF、現金、権限通知、LINEリッチメニュー等の確認記録は[業務Issue #517](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517)参照。マイ☆スマッシュ演出A採用は[#663](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/663)、#665固定。実機確認済項目を再依頼しない。
 
+## 作業再開
+- #713の最新CI結果確認から再開し、全成功後に統合・通常配備する。
+
 ## 未完了・次の作業
 1. #713 CI全成功・統合・検証配備、両日程導線のLINE共有実機、未フォロー者の直接アクセス（登録済/未登録/承認待ち）。共有SDK設定状態未確認。実機送信は検証先を本人が選択。
 2. N/R80本人更新確認、仮39画像の採用順次配備。#708性能候補を最新mainと照合。既存#662比較Draft/#624先行Draft/#42/#96/#100/#102は無条件統合しない。
 3. 通知実受信、別LINEテスター、長期認証7日idle/30日絶対期限の境界、総合回帰/性能計測、正式稼働準備。旧47 GAS_ONLY/本番の承認境界不変。
 
-## 懸念・履歴・仕様
+## 懸念（No-Go）・履歴・仕様
 - 旧ACTIVE_TASK全記録は[直前の固定コミット](https://github.com/hitoriojisan52/zenryoku-smash-staging/blob/effa99e80e2e27bec341a79dcdbade8b6f6166cc/docs/ACTIVE_TASK.md)にそのまま保持（古い未配備・未登録記述は当時のもの）。[11/27までの履歴](https://github.com/hitoriojisan52/zenryoku-smash-staging/blob/8f77d814d60038386192399e58a308f3cb104c3b/docs/ACTIVE_TASK.md)・[SESSION_HANDOFF.md](SESSION_HANDOFF.md)・過去第1〜124工程アーカイブも保持。
 - [権限・LINEメニュー](roles-and-rich-menu-v161.md)、[マイ☆スマッシュ](MY_SMASH_SPEC.md)、[正式稼働前改修](D1_RELEASE_REFINEMENTS_20261125.md)、[機能完成計画](FEATURE_DELIVERY_PLAN.md)、[通知](D1_LINE_NOTIFICATION_SPEC.md)。未確認を成功扱いしない。旧環境・実データ・秘密値を保護。
