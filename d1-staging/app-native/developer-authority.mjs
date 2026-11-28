@@ -29,6 +29,12 @@ async function account(db,sub,pin=false){
  if(!Object.hasOwn(names,a.role)||!Number.isSafeInteger(a.role_version)||a.role_version<0||![0,1].includes(a.elevated)||a.elevated===1&&a.is_admin!==1||(a.phrase_hash===null?(a.elevated!==0||a.role_version!==0):!/^[a-f0-9]{64}$/.test(a.phrase_hash)))fail();
  return a;
 }
+// Session display only: derive both capabilities from the same freshly
+// validated account row; mutation authorization and fences remain independent.
+export async function developerCapabilities(db,sub,memberId){
+ const a=await account(db,sub),bound=!!a&&a.member_id===memberId;
+ return {authorized:bound&&a.role==='developer',enrollmentPending:bound&&a.is_admin===1&&a.phrase_hash===null};
+}
 export async function developerAuthorized(db,sub,memberId){
  const a=await account(db,sub);return !!a&&a.member_id===memberId&&a.role==='developer';
 }

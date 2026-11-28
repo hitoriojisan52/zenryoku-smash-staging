@@ -26,8 +26,12 @@ const {DatabaseSync}=require('node:sqlite');
   'd1-staging/app-native/auth-schema-candidate.sql'])sql.exec(fs.readFileSync(path.join(root,p),'utf8'));};loadSchema();
  const sub='U'+'a'.repeat(32),ordinary='U'+'b'.repeat(32);
  let revokeBeforeBusinessBatch=false,revokeAfterBusinessBatch=false,revokeLiffBeforeBatch=false,revokeAfterDeleteWrite=false,rotateLongWindowBeforeBatch=false;
+ let sessionLookupCount=0,developerLookupCount=0;
  const db={
-  prepare(q){const bound=(...v)=>({
+  prepare(q){
+   if(q.includes('SELECT s.subject_ciphertext,s.csrf_hash,'))sessionLookupCount++;
+   if(q.includes('SELECT d.member_id,d.elevated,d.role_version,d.phrase_hash,m.is_admin,'))developerLookupCount++;
+   const bound=(...v)=>({
    isRead:/^SELECT /i.test(q),
    async first(){return sql.prepare(q).get(...v)||null;},
    async all(){return {success:true,results:sql.prepare(q).all(...v)};},
@@ -91,8 +95,11 @@ const {DatabaseSync}=require('node:sqlite');
  const headers=(x,csrf)=>({cookie:x.browser+'; '+x.session,'x-zs-request':'1',
   'sec-fetch-site':'same-origin',origin,'content-type':'application/json',...(csrf?{'x-csrf-token':csrf}:{})});
  const session=async (x,e=env)=>{
+  const before=sessionLookupCount,devBefore=developerLookupCount;
   const res=await call(req('auth/session','GET',headers(x)),e);
   assert.equal(res.status,200);const j=await res.json();
+  assert.equal(sessionLookupCount-before,1,'one D1 session lookup for OIDC or LIFF');
+  assert.equal(developerLookupCount-devBefore,j.data.developerFeaturesEnabled&&j.data.admin?1:0,'one fresh developer capability lookup for eligible admin');
   assert.ok(!JSON.stringify(j).includes(subject));return j.data;
  };
  assert.equal((await call(req('auth/start'),{...env,APP_NATIVE_BFF_ENABLED:'false'})).status,503);
