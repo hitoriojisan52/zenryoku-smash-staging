@@ -1874,7 +1874,11 @@ const {DatabaseSync}=require('node:sqlite');
  const failTarget='U'+'d8'.repeat(16);sql.exec("CREATE TRIGGER test_manual_audit_fail BEFORE INSERT ON operation_audit WHEN NEW.operation='member.manage.manual_register' BEGIN SELECT RAISE(ABORT,'TEST'); END");
  assert.equal((await lc('developer/manual-member-register',th,{...body,lineUserId:failTarget,operationId:'OP-SYN-MANUAL-ROLLBACK'},devEnv)).status,503);
  assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM members WHERE line_user_id=?').get(failTarget).n,0);sql.exec('DROP TRIGGER test_manual_audit_fail');
- console.log('Developer manual member registration: role/identity/input, no approval row, HMAC audit, duplicate/replay, rollback and lookup PASS');
+ const noKanaTarget='U'+'d6'.repeat(16),noKana={...body,lineUserId:noKanaTarget,nameKana:'',operationId:'OP-SYN-MANUAL-NO-KANA'};
+ assert.equal((await lc('developer/manual-member-register',th,{...noKana,nameKana:'ひらがな'},devEnv)).status,400);
+ assert.equal((await lc('developer/manual-member-register',th,noKana,devEnv)).status,200);
+ assert.deepEqual({...sql.prepare('SELECT name_kana,active,is_admin FROM members WHERE line_user_id=?').get(noKanaTarget)},{name_kana:'',active:1,is_admin:0});
+ console.log('Developer manual member registration: role/identity/input, optional kana, no approval row, HMAC audit, duplicate/replay, rollback and lookup PASS');
  }
  const deniedVisitor=await lc('visitor/modify',otherHead,{operationId:'OP-SYN-DEV-DENIED',requestId:'VR-TEST-12345678',expectedVersion:0,action:'adminDelete'},devEnv);assert.equal(deniedVisitor.status,403);
  console.log('Native master passphrase candidate: fixed master, encrypted PIN reveal, fresh proof, no recovery reuse, shared lock and zero-admin recovery PASS (SQLite only)');

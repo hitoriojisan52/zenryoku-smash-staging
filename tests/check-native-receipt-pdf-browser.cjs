@@ -561,17 +561,17 @@ throw Error('unexpected path '+path);}};`;
    window.SMD1Transport={call:async(path,body)=>{calls.push([path,body]);if(path.endsWith("-lookup"))return {status:mode==="committed"?"committed":"none"};if(mode==="unknown")throw Error();return {status:"approved",role:"member",operationId:body.operationId};}};
    const script=document.createElement("script");script.src="/d1-manual-member.js";await new Promise((ok,no)=>{script.onload=ok;script.onerror=no;document.head.append(script);});
    const ui=window.SMD1ManualMember;ui.setup({developerAvailable:false,memberManagementAvailable:true});const denied=open.hidden&&open.disabled;
-   ui.setup({developerAvailable:true,memberManagementAvailable:true});$("manageDialog").showModal();open.click();await new Promise(r=>setTimeout(r,0));
+   ui.setup({developerAvailable:true,memberManagementAvailable:true});$("manageDialog").showModal();const group=$("d1GroupConfigOpen");group.hidden=false;group.disabled=false;const gr=group.getBoundingClientRect(),mr=open.getBoundingClientRect(),adjacent=group.nextElementSibling===open&&Math.abs(gr.top-mr.top)<2&&gr.right<=mr.left&&mr.right<=innerWidth;open.click();await new Promise(r=>setTimeout(r,0));
    const invalid=save.disabled,rect=d.getBoundingClientRect(),fits=rect.left>=0&&rect.right<=innerWidth;
-   const fill=()=>{$("d1ManualMemberLine").value="U"+"e7".repeat(16);$("d1ManualMemberName").value="架空 太郎";$("d1ManualMemberKana").value="カクウタロウ";f.dispatchEvent(new Event("input",{bubbles:true}));};
+   const fill=(kana="")=>{$("d1ManualMemberLine").value="U"+"e7".repeat(16);$("d1ManualMemberName").value="架空 太郎";$("d1ManualMemberKana").value=kana;f.dispatchEvent(new Event("input",{bubbles:true}));};
    fill();const confirmationRequired=save.disabled;$("d1ManualMemberConfirm").checked=true;f.dispatchEvent(new Event("change",{bubbles:true}));const enabled=!save.disabled;
    save.click();await new Promise(r=>setTimeout(r,0));const success=status.className.includes("success")&&$("d1ManualMemberLine").value===""&&save.disabled;
-   const sent=calls.find(x=>x[0].endsWith("-register"))?.[1];mode="unknown";fill();$("d1ManualMemberConfirm").checked=true;f.dispatchEvent(new Event("change",{bubbles:true}));save.click();await new Promise(r=>setTimeout(r,0));const uncertain=save.disabled&&status.className.includes("error");
+   const sent=calls.find(x=>x[0].endsWith("-register"))?.[1];mode="unknown";fill("カクウタロウ");$("d1ManualMemberConfirm").checked=true;f.dispatchEvent(new Event("change",{bubbles:true}));save.click();await new Promise(r=>setTimeout(r,0));const uncertain=save.disabled&&status.className.includes("error");
    mode="committed";$("d1ManualMemberLookup").click();await new Promise(r=>setTimeout(r,0));const recovered=status.className.includes("success")&&$("d1ManualMemberLine").value==="";
    $("d1ManualMemberClose").click();const returns=!d.open&&$("manageDialog").open;
-   return {denied,invalid,fits,confirmationRequired,enabled,success,uncertain,recovered,returns,normalized:sent?.displayName==="架空太郎"&&sent?.identityConfirmed===true,registerCalls:calls.filter(x=>x[0].endsWith("-register")).length};
+   return {denied,invalid,fits,adjacent,confirmationRequired,enabled,success,uncertain,recovered,returns,optionalKana:sent?.nameKana===""&&calls.filter(x=>x[0].endsWith("-register"))[1]?.[1].nameKana==="カクウタロウ",normalized:sent?.displayName==="架空太郎"&&sent?.identityConfirmed===true,registerCalls:calls.filter(x=>x[0].endsWith("-register")).length};
   })()`);
-  assert.deepEqual(manualUI,{denied:true,invalid:true,fits:true,confirmationRequired:true,enabled:true,success:true,uncertain:true,recovered:true,returns:true,normalized:true,registerCalls:2});
+  assert.deepEqual(manualUI,{denied:true,invalid:true,fits:true,adjacent:true,confirmationRequired:true,enabled:true,success:true,uncertain:true,recovered:true,returns:true,optionalKana:true,normalized:true,registerCalls:2});
   console.log('Manual member registration: generated 360px developer form, role visibility, identity confirmation, success/reset, unknown/lookup and close PASS');
   // Shared select availability colors, actual generated markup/styles across all
   // entry routes (including management dialog and standalone pages, and dark gacha).
