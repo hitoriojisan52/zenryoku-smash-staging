@@ -28,7 +28,7 @@
   if(!body.displayName||(body.nameKana&&!/^[ァ-ヶー・]+$/.test(body.nameKana))){message('error','氏名・氏名カナを確認してください。');return;}
   busy=true;controls();message('processing','利用者を登録しています…');
   try{const v=await w.SMD1Transport.call('/api/developer/manual-member-register',body);if(v?.status!=='approved'||v.role!=='member'||v.operationId!==body.operationId)throw Error();clear();message('success','利用者登録が完了しました。');}
-  catch(e){if(e?.code==='conflict')message('error','このLINEユーザーIDは登録済み、または利用申請履歴があります。利用者一覧・申請一覧を確認してください。');else if(e?.code==='invalid_input')message('error','入力内容を確認してください。');else{blocked=true;message('error','登録結果を確認できません。再登録せず、登録結果確認を行ってください。');}}
+  catch(e){const reason=w.SMD1Errors?.rejectedMessage(e);if(reason){message('error',reason);if(e.detail==='OPERATION_MISMATCH'||[401,403].includes(e.status))blocked=true;}else{blocked=true;message('error','登録結果を確認できません。再登録せず、登録結果確認を行ってください。');}}
   finally{busy=false;controls();}
  });
  w.SMD1ManualMember=Object.freeze({setup(a){allowed=a?.developerAvailable===true&&a?.memberManagementAvailable===true;open.hidden=!allowed;open.disabled=!allowed;controls();}});

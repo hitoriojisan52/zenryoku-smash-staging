@@ -328,7 +328,7 @@ throw Error('unexpected path '+path);}};`;
   await evalInPage('document.getElementById("visitorDecisionConfirm").click()');
   await until(()=>evalInPage('document.getElementById("stageErrorDialog").open'));
   assert.match(await evalInPage('document.getElementById("stageErrorMessage").textContent'),/収支は確定済み/);
-  await evalInPage('document.getElementById("stageErrorOkay").click()');
+  await evalInPage('new Promise(resolve=>{const d=document.getElementById("stageErrorDialog");d.addEventListener("close",()=>resolve(true),{once:true});document.getElementById("stageErrorOkay").click();})');
   await until(()=>evalInPage('!SMStageUX.isBusy()&&!document.getElementById("stageErrorDialog").open'));
   await selectConfirmed("PR-confirmed-past");
   const reviewButtons=await evalInPage('(()=>{const cards=[...document.querySelectorAll("#visitorAdminCards article")],pending=cards.find(x=>x.textContent.includes("架空過去未承認")),approved=cards.find(x=>x.textContent.includes("架空過去承認済"));return {approve:pending.querySelector("button.btn-green").disabled,reject:pending.querySelector("button.btn-danger").disabled,approvedReject:approved.querySelector("button.btn-danger").disabled};})()');

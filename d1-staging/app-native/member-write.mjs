@@ -176,14 +176,17 @@ function manualReceipt(a,actor,operationId){
 }
 export async function manualRegisterMember({db,session:s,body:b,auditHmacKey,now}={}){
  exact(b,['operationId','lineUserId','displayName','nameKana','identityConfirmed']);
- if(!opOk(b.operationId)||typeof b.lineUserId!=='string'||!/^U[0-9a-f]{32}$/.test(b.lineUserId)||b.identityConfirmed!==true)fail('invalid_input');
+ if(!opOk(b.operationId))fail('invalid_input');
+ if(typeof b.lineUserId!=='string'||!/^U[0-9a-f]{32}$/.test(b.lineUserId))fail('invalid_input','MANUAL_LINE_ID');
+ if(b.identityConfirmed!==true)fail('invalid_input','MANUAL_IDENTITY');
  if(s?.source!=='liff'||!s.memberBinding)fail('forbidden');
  const actor=s.memberBinding,sub=b.lineUserId,{name,kana}=nameFields(b,true),at=stamp(now),op=b.operationId;
  const hash=await appNativeHashRequest(auditHmacKey,[manualOperation,actor,sub,name,kana]);
  const prior=await appNativeLookupOperation(db,op);
- if(prior){const v=manualReceipt(prior,actor,op);if(!v||v.requestHash!==hash)fail('conflict');return done(v.response);}
+ if(prior){const v=manualReceipt(prior,actor,op);if(!v||v.requestHash!==hash)fail('conflict','OPERATION_MISMATCH');return done(v.response);}
  // A prior request is not silently converted, nor an existing member overwritten.
- if(await member(db,sub)||await q(db,'SELECT request_id FROM registration_requests WHERE line_user_id=? LIMIT 1',sub).first())fail('conflict');
+ if(await member(db,sub))fail('conflict','MANUAL_MEMBER_EXISTS');
+ if(await q(db,'SELECT request_id FROM registration_requests WHERE line_user_id=? LIMIT 1',sub).first())fail('conflict','MANUAL_REQUEST_EXISTS');
  const mid='M-'+crypto.randomUUID(),response={operationId:op,action:manualOperation,memberId:mid,status:'approved',role:'member'};
  await batch(db,[
   guard(db,ready+" AND EXISTS(SELECT 1 FROM members m JOIN app_developer_accounts d ON d.member_id=m.member_id WHERE m.member_id=? AND m.line_user_id=? AND m.active=1 AND m.is_admin=1 AND d.elevated=1) AND NOT EXISTS(SELECT 1 FROM members WHERE line_user_id=?) AND NOT EXISTS(SELECT 1 FROM registration_requests WHERE line_user_id=?) AND NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=?)",actor,s.sub,sub,sub,op),

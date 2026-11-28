@@ -113,7 +113,7 @@ const receiptUiEdits=[
   ],
   [
     "S.receiptPartialWarning='収支は保存済みですが領収書の添付だけ失敗しました。収支を再登録せず、収支表の「修正」から再添付してください。'+e.message;",
-    "S.receiptPartialWarning=e?.code==='D1_OPERATION_UNKNOWN'?'収支は保存済みですが領収書の保存結果が不明です。収支・領収書を再登録せず更新で確認してください。確認できない場合は管理者へ連絡してください。':'収支は保存済みですが領収書の添付だけ失敗しました。収支を再登録せず、収支表の「修正」から再添付してください。'+e.message;"
+    "S.receiptPartialWarning=window.SMD1Errors?.rejectedMessage(e)?'RECEIPT_AFTER_LEDGER_FAILED':'RECEIPT_AFTER_LEDGER_UNKNOWN';"
   ],
   [
     "notice.textContent=S.actor.guestShareAvailable?'D1移行中：集金・会計・対戦表・閲覧QRが利用できます。領収書は未接続です。':'D1移行中：集金・会計・対戦表が利用できます。領収書・閲覧QRは未接続です。';",
@@ -372,6 +372,8 @@ function legacyAssets(root){
  const replaceAsset=(name,from,to)=>{if(assets[name].split(from).length!==2)throw Error('native error UI contract changed: '+name+' '+from.slice(0,160));assets[name]=assets[name].replace(from,to);};
  // Native-only shared taxonomy. Keep legacy GAS/Pages files unchanged.
  for(const name of ['stage-ui.js','match-confirm.js','registration.js'])assets[name]=errorCatalog+'\n'+assets[name];
+ replaceAsset('live.js',"S.receiptPartialWarning='収支は保存済みですが領収書の登録先を確認できません。収支を再登録せず、収支表を更新して対象行を確認してください。';","S.receiptPartialWarning='RECEIPT_AFTER_LEDGER_TARGET';");
+ replaceAsset('live.js',"await window.SMStageUX.showError(new Error(warning+\n    (error?' 更新も失敗しました。収支表で登録状態を確認してください。':'')));","await window.SMStageUX.showError(Object.assign(new Error('partial receipt'),{code:warning,apiPath:'/api/receipt/upload'}));");
  replaceAsset('stage-ui.js',' function errorDetails(e){',' function errorDetails(e){return w.SMD1Errors.details(e); }\n function legacyErrorDetails(e){');
  // Inline error intentionally uses the message alone.
  replaceAsset('match-confirm.js',"    if (code === 'OPERATION_UNKNOWN'","    return global.SMD1Errors.details(error,'MATCH');\n  }\n  function legacyErrorDetails(error) {\n    const original=String(error?.message||''),code=error?.code;\n    if (code === 'OPERATION_UNKNOWN'");
@@ -578,6 +580,8 @@ function legacyAssets(root){
  // Dynamic refresh labels (member/guest) already use 🔄 outside loading.
  assets['d1-ui-interaction.js']=fs.readFileSync(path.join(root,'d1-staging/app-native/d1-ui-interaction.js'),'utf8');
  replaceAsset("stage-ui.js","  if(showingError||processing)return;\n  const item=errorDetails(e);","  if(showingError||processing)return;\n  // Only explicitly tagged, locally generated input errors may use this path.\n  if(e?.formField&&w.SMD1FormValidation?.show(e.formField,e.message))return;\n  const item=errorDetails(e);");
+ replaceAsset('stage-ui.js','if(processing||showingError)throw','if(processing||errorDialog.open)throw');
+ replaceAsset('stage-ui.js','if(showingError||processing)return;','if(errorDialog.open||processing)return;');
  replaceAsset("registration.js","if(!displayName||displayName.length>30||!/^[ァ-ヶー・]{1,60}$/.test(nameKana))throw new Error('氏名と全角カタカナの氏名カナを確認してください。');","if(!displayName||displayName.length>30)throw Object.assign(new Error('氏名を1～30文字で入力してください。'),{formField:'registrationName'});\n if(!/^[ァ-ヶー・]{1,60}$/.test(nameKana))throw Object.assign(new Error('氏名カナは全角カタカナで入力してください。'),{formField:'registrationKana'});");
  replaceAsset("registration.js","catch(errorValue){error(errorValue);}","catch(errorValue){if(!errorValue?.formField||!window.SMD1FormValidation?.show(errorValue.formField,errorValue.message))error(errorValue);}");
  replaceAsset("visitor-approval.js","   await w.SMStageUX.showError(Error('お名前・カナ・備考を確認してください。'));return;","   await w.SMStageUX.showError(Object.assign(Error('お名前・カナ・備考を確認してください。'),{formField:!name||name.length>60?'visitorMineEditName':nameKana.length>100?'visitorMineEditKana':'visitorMineEditMemo'}));return;");
