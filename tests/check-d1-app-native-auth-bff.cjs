@@ -1383,18 +1383,18 @@ const {DatabaseSync}=require('node:sqlite');
  const dailyLogin=await login(dailyEnv),dailySession=await session(dailyLogin,dailyEnv),dailyHead=headers(dailyLogin,dailySession.csrfToken);
  const autoAdd={...lAdd,practiceId:'PR-SYN-DAILY-20270110',operationId:'OP-SYN-DAILY-ADD1',date:'2027-01-10'};
  const autoCall=async b=>handle(req('schedule/add','POST',dailyHead,b),dailyEnv,{clock:()=>now});
- const state=()=>sql.prepare('SELECT enabled,version FROM practices WHERE practice_id=?').get(autoAdd.practiceId);
+ const pendingPracticeState=()=>sql.prepare('SELECT enabled,version FROM practices WHERE practice_id=?').get(autoAdd.practiceId);
  const ledgerCount=()=>sql.prepare('SELECT COUNT(*) n FROM ledger_rows WHERE practice_id=?').get(autoAdd.practiceId).n;
  const added=await autoCall(autoAdd);assert.equal(added.status,200);assert.equal((await added.json()).data.autoPublication,undefined);
- assert.equal(state().enabled,0);assert.equal(state().version,1);assert.equal(ledgerCount(),0);
- assert.equal((await autoCall(autoAdd)).status,200);assert.equal(state().enabled,0);
+ assert.equal(pendingPracticeState().enabled,0);assert.equal(pendingPracticeState().version,1);assert.equal(ledgerCount(),0);
+ assert.equal((await autoCall(autoAdd)).status,200);assert.equal(pendingPracticeState().enabled,0);
  const editPending={...autoAdd,operationId:'OP-SYN-DAILY-EDIT1',expectedVersion:1,remark:'月次後の修正'};
- const changed=await handle(req('schedule/edit','POST',dailyHead,editPending),dailyEnv,{clock:()=>now});assert.equal(changed.status,200);assert.equal((await changed.json()).data.autoPublication,undefined);assert.equal(state().enabled,0);assert.equal(state().version,2);assert.equal(ledgerCount(),0);
+ const pendingEditResponse=await handle(req('schedule/edit','POST',dailyHead,editPending),dailyEnv,{clock:()=>now});assert.equal(pendingEditResponse.status,200);assert.equal((await pendingEditResponse.json()).data.autoPublication,undefined);assert.equal(pendingPracticeState().enabled,0);assert.equal(pendingPracticeState().version,2);assert.equal(ledgerCount(),0);
  assert.equal(sql.prepare("SELECT COUNT(*) n FROM operation_audit WHERE operation='schedule.auto' AND target_id=?").get(autoAdd.practiceId).n,0);
  const later={...autoAdd,practiceId:'PR-SYN-DAILY-20270201',operationId:'OP-SYN-DAILY-ADD2',date:'2027-02-01'};
  const deferred=await autoCall(later);assert.equal(deferred.status,200);assert.equal((await deferred.json()).data.autoPublication,undefined);assert.equal(sql.prepare('SELECT enabled FROM practices WHERE practice_id=?').get(later.practiceId).enabled,0);
  // Explicit manual confirmation still creates exactly one ledger row.
- const confirmedPending=await handle(req('schedule/confirm','POST',dailyHead,{practiceId:autoAdd.practiceId,expectedVersion:2,operationId:'OP-SYN-DAILY-CFM1'}),dailyEnv,{clock:()=>now});assert.equal(confirmedPending.status,200);assert.equal(state().enabled,1);assert.equal(ledgerCount(),1);
+ const confirmedPending=await handle(req('schedule/confirm','POST',dailyHead,{practiceId:autoAdd.practiceId,expectedVersion:2,operationId:'OP-SYN-DAILY-CFM1'}),dailyEnv,{clock:()=>now});assert.equal(confirmedPending.status,200);assert.equal(pendingPracticeState().enabled,1);assert.equal(ledgerCount(),1);
  // Isolated four-person practice: use the explicitly published synthetic date.
  const groupPractice=autoAdd.practiceId;
  for(let i=1;i<=4;i++)sql.prepare("INSERT INTO attendances(practice_id,participant_id,display_name,name_kana,category,attending,remark,version,registered_by_member_id) VALUES(?,?,?,?,'member',1,'',0,?)").run(groupPractice,'M-GROUP-TEST-'+i,'架空組'+i,'カクウ',adminCtx.verifiedLineSubject);
