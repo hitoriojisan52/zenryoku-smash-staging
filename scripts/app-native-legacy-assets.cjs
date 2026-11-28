@@ -385,6 +385,8 @@ function legacyAssets(root){
  replaceErrorFunction('match-confirm.js',/^  function errorDetails\(error, labelForId\) \{[\s\S]*?^  \}\n(?=\n  global\.SMMatchConfirm =)/gm,"  function errorDetails(error, labelForId) {return global.SMD1Errors.details(error,'MATCH');}\n");
  // Match inline error intentionally retains message alone.
  replaceAsset('registration.js'," const message=safeError(e);setStatus('error',message);"," const detail=window.SMD1Errors.details(e,'REGISTRATION'),message=detail.message;setStatus('error',message);\n $('registrationErrorTitle').textContent=detail.title;");
+ replaceErrorFunction('registration.js',/^function safeError\(e\)\{[\s\S]*?^\}\n(?=function error\(e\)\{)/gm,'');
+ if(/\bsafeError\b/.test(assets['registration.js']))throw Error('native registration obsolete error reference');
  // All native popups share explicit semantic types. No color inferred from text.
  assets['stage-ui.css']+=`
 .stage-ui [data-popup-kind]{box-sizing:border-box}
@@ -453,6 +455,8 @@ function legacyAssets(root){
  if(guest.includes('workers.dev')||guestJs.includes('workers.dev')||!guestJs.includes("'x-zs-request':'1'"))throw Error('guest asset contract changed');
  assets['guest.html']=guest;assets['guest.js']=errorCatalog+'\n'+guestJs;
  replaceAsset('guest.js'," const message=guestErrorText_(e);"," const detail=window.SMD1Errors.details(e,'MATCH'),message=detail.message;\n $('guestErrorTitle').textContent=detail.title;");
+ replaceErrorFunction('guest.js',/^function guestErrorText_\(e\)\{[\s\S]*?^\}\n(?=function showGuestError_\(e\)\{)/gm,'');
+ if(/\bguestErrorText_\b/.test(assets['guest.js']))throw Error('native guest obsolete error reference');
  replaceAsset('guest.js',"if(!resp.ok||!result.ok)throw Error(result.error||'対戦表を取得できません');","if(!resp.ok||!result.ok)throw Object.assign(Error('対戦表を取得できません'),{code:result.error,status:resp.status,apiPath:'/api/match/guest'});");
  replaceAsset('guest.js',"throw Error('閲覧リンクが無効です。担当者から新しいQRをご案内ください。');","throw Object.assign(Error('閲覧リンクが無効です'),{code:'GUEST_LINK_INVALID',apiPath:'/api/match/guest'});");
  replaceAsset('guest.js',"$('guestErrorClose').addEventListener('click',()=>$('guestErrorDialog').close());","$('guestErrorClose').addEventListener('click',()=>$('guestErrorDialog').close());\n$('guestErrorDialog').addEventListener('cancel',e=>e.preventDefault());");
@@ -688,8 +692,11 @@ function legacyAssets(root){
  const sharedSource=assets['live.js'],visStart=sharedSource.indexOf('const VIS={'),visOpen=sharedSource.indexOf('function openVisitorForm_()',visStart),visDraft=sharedSource.indexOf('function visitorFormDraft_()',visOpen),visEnd=sharedSource.indexOf('// v0.16.45:',visDraft);
  if(visStart<0||visOpen<visStart||visDraft<visOpen||visEnd<visDraft)throw Error('visitor shared source contract');
  assets['d1-visitor.js']=fs.readFileSync(path.join(root,'d1-staging/app-native/d1-visitor.js'),'utf8').replace('/* SHARED_VISITOR_FUNCTIONS */',sharedSource.slice(visStart,visOpen)+sharedSource.slice(visDraft,visEnd));
+ // Keep revision generation at the original call sites: later native patches
+ // may modify assets. Do not cache a digest across generation stages.
+ const versionedScriptTags=names=>names.map(name=>'<script src="'+name+'?v='+require('node:crypto').createHash('sha256').update(assets[name]).digest('hex')+'"></script>').join('');
  const visitorScripts=['date-format.js','cash-reconcile.js','d1-live-transport.js','stage-ui.js','d1-ui-interaction.js','d1-visitor-review.js','d1-visitor.js'];
- const scriptTags=visitorScripts.map(name=>'<script src="'+name+'?v='+require('node:crypto').createHash('sha256').update(assets[name]).digest('hex')+'"></script>').join('');
+ const scriptTags=versionedScriptTags(visitorScripts);
  assets['visitor.html']='<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>全力☆スマッシュ ビジター申請</title><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="stage-ui.css"><link rel="stylesheet" href="registration.css"><link rel="stylesheet" href="d1-visitor.css"></head><body class="stage-ui visitor-page" data-liff-id=""><main id="visitorDialog" class="visitor-shell"><header class="visitor-page-header"><h1>👤 ビジター申請</h1><button id="visitorClose" type="button" class="btn-outline">✕ 閉じる</button></header><p id="visitorPageStatus" class="stage-system-message stage-system-message--processing" role="status" aria-live="polite">申請状況を読み込んでいます…</p><p id="stageInlineError" class="stage-system-message stage-system-message--error" role="alert" hidden></p><section id="visitorContent" hidden>'+visitorContent+'</section><p id="visitorClosed" hidden>画面を閉じました。LINEから開き直してください。</p></main>'+visitorDialogs+'<script src="https://static.line-scdn.net/liff/edge/2/sdk.js" async></script>'+scriptTags+'</body></html>';
  assets['d1-visitor.css']=fs.readFileSync(path.join(root,'d1-staging/app-native/d1-visitor.css'),'utf8');
  // Administrator-only independent surface. Keep the existing admin card,
@@ -716,7 +723,7 @@ function legacyAssets(root){
  adminContent=adminContent.replace(adminClose,'');
  const adminDialogs=['visitorDecisionDialog','visitorMineEditDialog','stageBusyDialog','stageErrorDialog'].map(dialogAsset).join('');
  const adminScripts=['date-format.js','d1-live-transport.js','stage-ui.js','d1-ui-interaction.js','d1-visitor-admin-review.js','d1-visitor-admin.js'];
- const adminTags=adminScripts.map(name=>'<script src="'+name+'?v='+require('node:crypto').createHash('sha256').update(assets[name]).digest('hex')+'"></script>').join('');
+ const adminTags=versionedScriptTags(adminScripts);
  assets['visitor-admin.html']='<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>全力☆スマッシュ ビジター管理</title><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="stage-ui.css"><link rel="stylesheet" href="registration.css"><link rel="stylesheet" href="d1-visitor.css"></head><body class="stage-ui visitor-page" data-liff-id=""><main id="visitorAdminDialog" class="visitor-shell"><header class="visitor-page-header"><h1>👤 ビジター管理</h1><button id="visitorAdminPageClose" type="button" class="btn-outline">✕ 閉じる</button></header><p id="visitorAdminPageStatus" class="stage-system-message stage-system-message--processing" role="status" aria-live="polite">審査情報を読み込んでいます…</p><p id="stageInlineError" class="stage-system-message stage-system-message--error" role="alert" hidden></p><section id="visitorAdminContent">'+adminContent+'</section><p id="visitorAdminClosed" hidden>画面を閉じました。LINEから開き直してください。</p></main>'+adminDialogs+'<script src="https://static.line-scdn.net/liff/edge/2/sdk.js" async></script>'+adminTags+'</body></html>';
  // Standalone schedule: reuse the fully normalized month controls, cards,
  // editor, confirmation and delete preview; do not boot management/home.
@@ -734,7 +741,7 @@ function legacyAssets(root){
  scheduleContent=scheduleContent.replace(scheduleClose,'');
  const scheduleDialogs=['scheduleEditDialog','scheduleActionDialog','stageBusyDialog','stageErrorDialog'].map(dialogAsset).join('');
  const scheduleScripts=['date-format.js','cash-reconcile.js','d1-live-transport.js','stage-ui.js','d1-ui-interaction.js','d1-schedule-master.js'];
- const scheduleTags=scheduleScripts.map(name=>'<script src="'+name+'?v='+require('node:crypto').createHash('sha256').update(assets[name]).digest('hex')+'"></script>').join('');
+ const scheduleTags=versionedScriptTags(scheduleScripts);
  // Reuse existing schedule card rules without allowing inline style blocks.
  const scheduleCss=html.split('\n').filter(line=>/^\s*\.stage-ui \.schedule-(?:list|card|note)/.test(line)).join('\n');
  if(!scheduleCss.includes('.schedule-card-actions'))throw Error('schedule style contract');
