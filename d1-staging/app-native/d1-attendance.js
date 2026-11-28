@@ -88,10 +88,11 @@
   if(ids.size!==seen.size)throw Error('参加連絡の取得結果を確認できません');
   actor={...user,name:result.memberName};practices=result.practices.slice().sort((a,b)=>a.date.localeCompare(b.date)||a.startTime.localeCompare(b.startTime)||a.practiceId.localeCompare(b.practiceId));answers=result.answers;today=result.today;uncertain=false;auth.hidden=true;selected='';drafts.clear();render();
  }
- function failed(e,saving){
+ function failed(e,saving,committed=false){
   uncertain=true;auth.hidden=e?.status!==401;
   const item=window.SMD1Errors?.details(e,'ATTENDANCE');
-  setStatus('error',saving?'送信結果を確認できません。「更新」で最新の連絡を確認してください。再送は行わないでください。':item?.message||'参加連絡を取得できませんでした。「更新」またはLINEから開き直してください。');
+  const rejected=saving&&!committed?window.SMD1Errors?.rejectedMessage(e):'';
+  setStatus('error',committed?'参加連絡は保存済みですが一覧の更新に失敗しました。再送せず「更新」で確認してください。':saving?(rejected?rejected+' 「更新」で最新の状態を確認してください。':'送信結果を確認できません。「更新」で最新の連絡を確認してください。再送は行わないでください。'):item?.message||'参加連絡を取得できませんでした。「更新」またはLINEから開き直してください。');
  }
  async function load(){
   if(busy||closed)return;busy=true;uncertain=true;controls();setStatus('processing','本人の参加連絡を読み込んでいます…');
@@ -102,12 +103,12 @@
   if(choice==='attend'&&!categoryValid(a))return;
   const value=memo.value.trim();if(value.length>200||/[\u0000-\u001f]/.test(value)){memo.setCustomValidity('備考を確認してください');memo.reportValidity();return;}
   const request={operationId:crypto.randomUUID(),practiceId:selected,attending:choice==='attend',attendanceStatus:choice,...(choice==='attend'?{category:category.value}:{}),memo:value,expectedVersion:a.version};
-  busy=true;controls();setStatus('processing','参加連絡を保存しています…');
+  let committed=false;busy=true;controls();setStatus('processing','参加連絡を保存しています…');
   try{
    const r=await call('attendance/submit',request);
    if(r?.operationId!==request.operationId||r.practiceId!==request.practiceId||r.participantId!==actor.memberId||r.version!==(request.expectedVersion===null?0:request.expectedVersion+1)||r.attendanceStatus!==request.attendanceStatus||(choice==='attend'&&r.category!==request.category)||typeof r.reportedAt!=='string')throw Error('結果不明');
-   await read();readyStatus(true);
-  }catch(e){failed(e,true);}finally{busy=false;controls();}
+   committed=true;await read();readyStatus(true);
+  }catch(e){failed(e,true,committed);}finally{busy=false;controls();}
  }
  async function closeScreen(){
   if(busy||closed)return;closed=true;drafts.clear();controls();notice.hidden=true;reload.hidden=true;$('attendanceNameRow').hidden=true;auth.hidden=true;$('attendanceClosed').hidden=false;

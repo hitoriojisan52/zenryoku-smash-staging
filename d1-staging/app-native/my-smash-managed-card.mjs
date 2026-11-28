@@ -4,7 +4,7 @@ import {sanitizeCardJpeg,cardImageHash} from './my-smash-image.mjs';
 import {assertMySmashAccess,scopedMySmashDb} from './my-smash-read.mjs';
 import {validSample,sampleSelectionFence} from './my-smash-samples.mjs';
 const q=(db,s,...v)=>db.prepare(s).bind(...v);
-const fail=code=>{throw Object.assign(Error(code),{code});};
+const fail=(code,detail)=>{throw Object.assign(Error(code),{code,...(detail?{detail}:{})});};
 const guard=(db,s,...v)=>q(db,"SELECT CASE WHEN ("+s+") THEN 1 ELSE json_extract('SMASH_MANAGED_CARD_GUARD','$.ok') END AS authorized",...v);
 const changed=db=>guard(db,'changes()=1');
 const idOk=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{3,100}$/.test(x);
@@ -86,7 +86,8 @@ export async function saveManagedCard(args){
  const replay=previous(prior,id,hash,kind);if(replay)return replay;
  const old=found[0];
  if(mode==='sr'){
-  if(!old||state[0]?.version!==b.expectedVersion||old.version!==b.cardVersion)fail('conflict');
+  if(!old)fail('conflict','SMASH_CARD_CHANGED');
+  if(state[0]?.version!==b.expectedVersion||old.version!==b.cardVersion)fail('conflict','VERSION_CHANGED');
   const owner=old.owner_member_id,art=b.imageAction==='keep'?old.sample_id:b.artKey;
   if(b.imageAction==='keep'&&b.artKey!==art)fail('invalid_input');
   const at=(args.now??new Date()).toISOString(),res={operationId:op,action:kind,version:b.expectedVersion+1,cardId,cardVersion:b.cardVersion+1};
@@ -101,7 +102,8 @@ export async function saveManagedCard(args){
   ss.push(q(db,'INSERT INTO app_smash_admin_operations VALUES(?,?,?,?,?,?,?,?)',op,id,hash,kind,at,JSON.stringify(before),JSON.stringify({detail}),JSON.stringify(res)),changed(db));
   try{await rows(db,ss);return res;}catch{let r;try{[,r]=await rows(db,[c.fence(),receipt(db,op)]);}catch{fail('result_unknown');}const v=previous(r,id,hash,kind);if(v)return v;fail('result_unknown');}
  }
- if(state[0]?.version!==b.expectedVersion||!cardAllowed(old,mode,id)||(old?.version??0)!==b.cardVersion)fail('conflict');
+ if(!cardAllowed(old,mode,id))fail('conflict','SMASH_CARD_CHANGED');
+ if(state[0]?.version!==b.expectedVersion||(old?.version??0)!==b.cardVersion)fail('conflict','VERSION_CHANGED');
  // A legacy UR can be independently edited, but never copy personal profile data into a permanent UR implicitly.
  if(mode==='urAll'&&old?.version==null&&b.imageAction==='keep')fail('invalid_input');
  const art=b.imageAction==='keep'?(old?.art_key??(mode==='ur'||mode==='urAll'?'S01':old?.fixed_art)):b.artKey;

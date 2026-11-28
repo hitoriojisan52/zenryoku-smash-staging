@@ -122,7 +122,7 @@ export async function submitAttendance({db,verifiedLineSubject:sub,body:b,auditH
  if(old){checkAttendance(old);if(old.category==='visitor')fail('conflict','PARTICIPANT_STATE');if(old.version!==b.expectedVersion||old.version===Number.MAX_SAFE_INTEGER)fail('conflict','VERSION_CHANGED');}
  else if(b.expectedVersion!==null)fail('conflict','VERSION_CHANGED');
  const payment=await q(db,'SELECT * FROM payments WHERE practice_id=? AND participant_id=?',b.practiceId,m.member_id).first();
- if(!old&&payment||payment&&(![0,1].includes(payment.completed)||!Number.isSafeInteger(payment.version))||payment?.completed===1&&old.attending!==1)fail('conflict');
+ if(!old&&payment||payment&&(![0,1].includes(payment.completed)||!Number.isSafeInteger(payment.version))||payment?.completed===1&&old.attending!==1)fail('conflict','PARTICIPANT_STATE');
  const category=hasCategory?b.category:old?.category||'member';
  // Ordinary members may choose member/student/shuttle; duty and admin may also choose duty.
  // Preserve a previously assigned duty category after role loss and every paid category.
@@ -189,7 +189,7 @@ export async function changeParticipant({db,verifiedLineSubject:sub,body:b,audit
  const visitor=old.category==='visitor';
  if(b.action==='edit'&&(!['attend','undecided','absent'].includes(status)||b.attending!==(status==='attend')||status==='undecided'&&(visitor||p.practice_date<=appNativeNowJst(now))))fail('invalid_input');
  if(b.action==='delete'&&(visitor||b.participantId.startsWith('PV-')))fail('forbidden','VISITOR_DELETE_ROUTE');
- if(visitor!==b.participantId.startsWith('PV-'))fail('conflict');
+ if(visitor!==b.participantId.startsWith('PV-'))fail('conflict','PARTICIPANT_STATE');
  let next={name:old.display_name,kana:old.name_kana,category:old.category,attending:false,memo:old.remark},master=null;
  if(b.action==='edit'){
   if(typeof b.name!=='string'||typeof b.nameKana!=='string'||typeof b.attending!=='boolean'||typeof b.memo!=='string'||!categories.includes(b.category)||(b.category==='visitor')!==visitor||b.memo.length>200||/[\u0000-\u001f]/.test(b.memo))fail('invalid_input');
@@ -205,7 +205,7 @@ export async function changeParticipant({db,verifiedLineSubject:sub,body:b,audit
  if(master)stmts.push(guard(db,'EXISTS(SELECT 1 FROM members WHERE member_id=? AND display_name=? AND name_kana=?)',b.participantId,master.display_name,master.name_kana));
  if(visitor){
   const v=await q(db,"SELECT * FROM visitor_requests WHERE practice_id=? AND participant_id=? AND status='approved'",b.practiceId,b.participantId).first();
-  if(!v||v.requested_by_member_id!==old.registered_by_member_id||!Number.isSafeInteger(v.version)||v.version===Number.MAX_SAFE_INTEGER)fail('conflict');
+  if(!v||v.requested_by_member_id!==old.registered_by_member_id||!Number.isSafeInteger(v.version)||v.version===Number.MAX_SAFE_INTEGER)fail('conflict','PARTICIPANT_STATE');
   stmts.push(guard(db,"(SELECT COUNT(*) FROM visitor_requests WHERE participant_id=? AND status='approved')=1 AND EXISTS(SELECT 1 FROM visitor_requests WHERE request_id=? AND version=? AND status='approved' AND requested_by_member_id IS ? AND name=? AND name_kana=? AND memo=?) AND NOT EXISTS(SELECT 1 FROM visitor_decision_archive WHERE request_id=? AND status<>'completed')",b.participantId,v.request_id,v.version,v.requested_by_member_id,v.name,v.name_kana,v.memo,v.request_id),
    q(db,"INSERT INTO visitor_decision_archive(operation_id,request_id,practice_id,actor_member_id,action,before_json,created_at_raw,status) VALUES(?,?,?,?,'participant.edit',?,?,'completed')",b.operationId,v.request_id,b.practiceId,m.member_id,JSON.stringify(v),at),guard(db,'changes()=1'),
    q(db,"UPDATE visitor_requests SET name=?,name_kana=?,memo=?,version=version+1,last_operation_id=? WHERE request_id=? AND version=?",next.name,next.kana,next.memo,b.operationId,v.request_id,v.version),guard(db,'changes()=1'));
@@ -224,9 +224,12 @@ export async function lookupParticipantChange({db,verifiedLineSubject:sub,body}=
 const vrOk=x=>typeof x==='string'&&/^VR-[A-Za-z0-9_-]{8,96}$/.test(x);
 const pvOk=x=>typeof x==='string'&&/^PV-[A-Za-z0-9_-]{8,96}$/.test(x);
 function visitorFields(b){
- if(typeof b.name!=='string'||typeof b.nameKana!=='string'||typeof b.memo!=='string'||b.memo.length>200||/[\u0000-\u001f]/.test(b.memo))fail('invalid_input');
+ if(typeof b.name!=='string')fail('invalid_input','VISITOR_NAME');
+ if(typeof b.nameKana!=='string')fail('invalid_input','VISITOR_KANA');
+ if(typeof b.memo!=='string'||b.memo.length>200||/[\u0000-\u001f]/.test(b.memo))fail('invalid_input','PARTICIPATION_MEMO');
  const name=norm(b.name),kana=norm(b.nameKana);
- if(!name||name.length>60||!kanaOk(kana)||/^[=+@]/.test(name))fail('invalid_input');
+ if(!name||name.length>60||/^[=+@]/.test(name))fail('invalid_input','VISITOR_NAME');
+ if(!kanaOk(kana))fail('invalid_input','VISITOR_KANA');
  return {name,kana,memo:b.memo};
 }
 const adminIdentity=(db,sub,id)=>guard(db,"EXISTS(SELECT 1 FROM members WHERE member_id=? AND line_user_id=? AND active=1 AND is_admin=1)",id,sub);
@@ -253,7 +256,7 @@ export async function changeVisitor({db,verifiedLineSubject:sub,body:b,auditHmac
  exact(b,request?['operationId','requestId','participantId','practiceId','name','nameKana','memo',...(Object.hasOwn(b,'contactNote')?['contactNote']:[])]:decide?['operationId','requestId','practiceId','action','expectedVersion',...(Object.hasOwn(b,'contactNote')?['contactNote']:[])]:['edit','adminEdit'].includes(b.action)?['operationId','requestId','action','expectedVersion','name','nameKana','memo','category','attending']:['operationId','requestId','action','expectedVersion']);
  if(!opOk(b.operationId)||!vrOk(b.requestId)||request&&(!pvOk(b.participantId)||!idOk(b.practiceId))||decide&&(!idOk(b.practiceId)||!['approve','reject'].includes(b.action))||modify&&!['edit','adminEdit','delete','adminDelete'].includes(b.action)||!request&&(!Number.isSafeInteger(b.expectedVersion)||b.expectedVersion<0))fail('invalid_input');
  const hasNote=(request||decide)&&Object.hasOwn(b,'contactNote');
- if(hasNote&&(typeof b.contactNote!=='string'||b.contactNote.length>500||/[\u0000-\u0008\u000b-\u001f\u007f]/.test(b.contactNote)))fail('invalid_input');
+ if(hasNote&&(typeof b.contactNote!=='string'||b.contactNote.length>500||/[\u0000-\u0008\u000b-\u001f\u007f]/.test(b.contactNote)))fail('invalid_input','VISITOR_CONTACT');
  const contactNote=hasNote?b.contactNote.trim():'';
  const m=await visitorActor(db,sub,decide||adminEdit||adminDelete),op='visitor.'+mode,target=b.requestId,at=now.toISOString(),today=appNativeNowJst(now);
  if(adminDelete&&(!developerEnabled||!await developerAuthorized(db,sub,m.member_id)))fail('forbidden');

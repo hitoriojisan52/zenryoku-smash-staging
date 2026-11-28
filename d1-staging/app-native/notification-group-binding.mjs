@@ -4,7 +4,7 @@
  * Persist the binding with the ordinary versioned setting receipt atomically.
  */
 import {appNativeHashRequest,ScheduleWriteError} from './schedule-add.mjs';
-const fail=code=>{throw new ScheduleWriteError(code);};
+const fail=(code,detail)=>{throw new ScheduleWriteError(code,detail);};
 const validName=x=>typeof x==='string'&&x.length>=1&&x.length<=100&&x===x.trim()&&!/[\u0000-\u001f\u007f\u2028\u2029]/.test(x);
 const validOp=x=>typeof x==='string'&&/^[a-zA-Z0-9_-]{12,80}$/.test(x);
 export const GROUP_REGISTER_COMMAND='受付開始通知登録';
@@ -52,12 +52,13 @@ export async function readGroupConfig(db,env){
 }
 export async function changeGroupConfig({db,env,subject:sub,actor,body:b,now}){
  if(!approvedGroupScope(env))fail('not_found');
- if(!b||Object.keys(b).length!==3||!validName(b.name)||!validOp(b.operationId)||!Number.isSafeInteger(b.expectedVersion)||b.expectedVersion<0)fail('invalid_input');
+ if(!b||Object.keys(b).length!==3||!validOp(b.operationId)||!Number.isSafeInteger(b.expectedVersion)||b.expectedVersion<0)fail('invalid_input');
+ if(!validName(b.name))fail('invalid_input','NOTICE_GROUP_NAME');
  const version=b.expectedVersion+1,requestHash=await appNativeHashRequest(env.APP_NATIVE_AUDIT_HMAC_KEY,configHash(actor,b.operationId,b.name,version));
  const prior=await q(db,"SELECT operation,actor_member_id,target_id,result_json FROM operation_audit WHERE operation_id=?",b.operationId).first();
  if(prior){const v=JSON.parse(prior.result_json);if(prior.operation!=='notification.setting'||prior.actor_member_id!==actor||prior.target_id!=='notifications'||v.requestHash!==requestHash||v.groupConfig?.name!==b.name)fail('conflict');return readGroupConfig(db,env);}
  const current=await readGroupConfig(db,env);
- if(current.version!==b.expectedVersion)fail('conflict');
+ if(current.version!==b.expectedVersion)fail('conflict','VERSION_CHANGED');
  if(current.name===b.name)return current;
  const receipt={requestHash,response:{operationId:b.operationId,kind:'group',memberId:null,enabled:false,version},groupConfig:{name:b.name}};
  try{

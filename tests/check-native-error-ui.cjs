@@ -22,6 +22,24 @@ for(const [path,detail,word,code] of [
  ['/api/tournament/change','TOURNAMENT_DUPLICATE','大会名称','conflict']
 ]){const item=d({apiPath:path,detail,code,message:'private raw value'});assert.ok(item.message.includes(word),detail);assert.doesNotMatch(JSON.stringify(item),/private raw value/);}
 assert.match(d({code:'conflict'}).message,/可能性/);
+assert.match(d({appliedButRefreshFailed:true,code:'forbidden',apiPath:'/api/member/manage/edit'}).message,/保存済みの可能性.*再送せず/);
+for(const [detail,word,code,path] of [
+ ['MANUAL_LINE_ID','33文字','invalid_input','developer/manual-member-register'],
+ ['MANUAL_IDENTITY','本人ID','invalid_input','developer/manual-member-register'],
+ ['MANUAL_MEMBER_EXISTS','既に登録','conflict','developer/manual-member-register'],
+ ['MANUAL_REQUEST_EXISTS','利用申請履歴','conflict','developer/manual-member-register'],
+ ['VISITOR_NAME','60文字','invalid_input','visitor/request'],
+ ['VISITOR_KANA','カタカナ','invalid_input','visitor/modify'],
+ ['VISITOR_CONTACT','500文字','invalid_input','visitor/decide'],
+ ['NOTICE_GROUP_NAME','100文字','invalid_input','developer/group-config-save'],
+ ['SMASH_CARD_CHANGED','編集対象','conflict','my-smash/managed/save']
+])assert.match(d({code,detail,apiPath:'/api/'+path}).message,new RegExp(word));
+for(const code of ['RECEIPT_AFTER_LEDGER_TARGET','RECEIPT_AFTER_LEDGER_UNKNOWN','RECEIPT_AFTER_LEDGER_FAILED']){
+ const item=d({code,apiPath:'/api/receipt/upload',message:'raw private'});assert.match(item.message,/収支は保存済み/);assert.doesNotMatch(JSON.stringify(item),/raw private/);
+}
+assert.match(assets['live.js'],/code:warning,apiPath:'\/api\/receipt\/upload'/);
+assert.match(assets['stage-ui.js'],/if\(processing\|\|errorDialog.open\)throw/);
+assert.match(assets['stage-ui.js'],/if\(errorDialog.open\|\|processing\)return/);
 assert.match(d({code:'conflict',detail:'MATCH_SHARE_LIMIT',apiPath:'/api/match/share'}).message,/1時間以内に10回/);
 assert.match(d({code:'conflict',detail:'MATCH_RESTORE_ROSTER',apiPath:'/api/match/restore'}).message,/参加者情報が一致しない/);
 assert.match(window.SMD1Errors.rejectedMessage({code:'insufficient_tickets',status:409,apiPath:'/api/my-smash/draw'}),/チケットが不足/);

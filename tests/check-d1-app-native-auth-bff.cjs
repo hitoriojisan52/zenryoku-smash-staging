@@ -1881,8 +1881,8 @@ const {DatabaseSync}=require('node:sqlite');
  {
  const target='U'+'d9'.repeat(16),op='OP-SYN-MANUAL-MEMBER-1',body={lineUserId:target,displayName:'架空 登録',nameKana:'ｶｸｳﾄｳﾛｸ',identityConfirmed:true,operationId:op};
  assert.equal((await lc('developer/manual-member-register',otherHead,body,devEnv)).status,403);
- assert.equal((await lc('developer/manual-member-register',th,{...body,identityConfirmed:false},devEnv)).status,400);
- assert.equal((await lc('developer/manual-member-register',th,{...body,lineUserId:'friend-search-id'},devEnv)).status,400);
+ {const refusal=await lc('developer/manual-member-register',th,{...body,identityConfirmed:false},devEnv);assert.equal(refusal.status,400);assert.equal((await refusal.json()).detail,'MANUAL_IDENTITY');}
+ {const refusal=await lc('developer/manual-member-register',th,{...body,lineUserId:'friend-search-id'},devEnv);assert.equal(refusal.status,400);assert.equal((await refusal.json()).detail,'MANUAL_LINE_ID');}
  assert.equal((await lc('developer/manual-member-register',th,{...body,role:'admin'},devEnv)).status,400);
  const initial=sql.prepare('SELECT COUNT(*) AS n FROM registration_requests').get().n;
  const noticeEnv={...devEnv,APP_NATIVE_NOTIFICATION_ENABLED:'true',APP_NATIVE_NOTIFICATION_APPLICATION_SEND_ENABLED:'true'};
@@ -1895,16 +1895,16 @@ const {DatabaseSync}=require('node:sqlite');
  assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM registration_requests').get().n,initial);
  const pendingTarget='U'+'d7'.repeat(16);
  sql.prepare("INSERT INTO registration_requests(request_id,line_user_id,display_name,status,requested_at_raw,name_kana) VALUES(?,?,?,'pending',?,?)").run('REQ-SYN-MANUAL-PENDING',pendingTarget,'架空申請',now.toISOString(),'カクウシンセイ');
- assert.equal((await lc('developer/manual-member-register',th,{...body,lineUserId:pendingTarget,operationId:'OP-SYN-MANUAL-PENDING'},devEnv)).status,409);
+ {const refusal=await lc('developer/manual-member-register',th,{...body,lineUserId:pendingTarget,operationId:'OP-SYN-MANUAL-PENDING'},devEnv);assert.equal(refusal.status,409);assert.equal((await refusal.json()).detail,'MANUAL_REQUEST_EXISTS');}
  assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM members WHERE line_user_id=?').get(pendingTarget).n,0);
  const listed=(await (await lc('member/manage/list',th,{},devEnv)).json()).data.members.find(x=>x.memberId===receipt.memberId);
  assert.equal(listed.registeredAt,now.toISOString());assert.equal(listed.role,'member');
  const audit=sql.prepare('SELECT actor_member_id,target_id,result_json FROM operation_audit WHERE operation_id=?').get(op);assert.equal(audit.actor_member_id,dev);assert.equal(audit.target_id,receipt.memberId);assert.ok(!audit.result_json.includes(target)&&!audit.result_json.includes('架空登録'));
  assert.deepEqual((await (await lc('developer/manual-member-lookup',th,{operationId:op},devEnv)).json()).data,{status:'committed',result:receipt});
  assert.equal((await lc('developer/manual-member-lookup',otherHead,{operationId:op},devEnv)).status,403);
- assert.equal((await lc('developer/manual-member-register',th,{...body,operationId:'OP-SYN-MANUAL-DUPLICATE'},devEnv)).status,409);
+ {const refusal=await lc('developer/manual-member-register',th,{...body,operationId:'OP-SYN-MANUAL-DUPLICATE'},devEnv);assert.equal(refusal.status,409);assert.equal((await refusal.json()).detail,'MANUAL_MEMBER_EXISTS');}
  assert.deepEqual((await (await lc('developer/manual-member-register',th,body,devEnv)).json()).data,receipt);
- assert.equal((await lc('developer/manual-member-register',th,{...body,displayName:'別名'},devEnv)).status,409);
+ {const refusal=await lc('developer/manual-member-register',th,{...body,displayName:'別名'},devEnv);assert.equal(refusal.status,409);assert.equal((await refusal.json()).detail,'OPERATION_MISMATCH');}
  assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM members WHERE line_user_id=?').get(target).n,1);
  const failTarget='U'+'d8'.repeat(16);sql.exec("CREATE TRIGGER test_manual_audit_fail BEFORE INSERT ON operation_audit WHEN NEW.operation='member.manage.manual_register' BEGIN SELECT RAISE(ABORT,'TEST'); END");
  assert.equal((await lc('developer/manual-member-register',th,{...body,lineUserId:failTarget,operationId:'OP-SYN-MANUAL-ROLLBACK'},devEnv)).status,503);
