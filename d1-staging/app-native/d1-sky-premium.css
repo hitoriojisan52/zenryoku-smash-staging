@@ -310,3 +310,17 @@ body.stage-ui[data-sky-theme] dialog.stage-has-toolbar > .stage-dialog-toolbar {
  background:#fff;
  box-shadow:0 -16px 0 16px #fff;
 }
+
+/* All D1 entry routes: distinguish real select availability, including native
+   selects without a dialog-select class and the dark gacha administration.
+   Explicit light color scheme also covers Android/native picker defaults.
+   This is presentation only; retain native arrows, focus, dimensions, and
+   existing disabled/hidden/permission/validation state. */
+body[data-sky-theme] select:not(:disabled):not([aria-disabled="true"]){
+ background-color:#fff!important;color:#243b53!important;border-color:#8ca6ba!important;color-scheme:light;opacity:1;
+}
+body[data-sky-theme] select:is(:disabled,[aria-disabled="true"]){
+ background-color:#e8edf2!important;color:#667583!important;border-color:#d3d9dd!important;color-scheme:light;opacity:1!important;
+}
+body[data-sky-theme] select option:not(:disabled){background-color:#fff!important;color:#243b53!important;}
+body[data-sky-theme] select option:disabled{background-color:#e8edf2!important;color:#667583!important;}
