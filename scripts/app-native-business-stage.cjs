@@ -145,10 +145,10 @@ function expectedSchema(liff=false,deletion=false,memberState=false,receiptState
  const names=(type)=>[...sql.matchAll(new RegExp('\\bCREATE\\s+'+type+'\\s+(?:IF\\s+NOT\\s+EXISTS\\s+)?([a-zA-Z_][a-zA-Z0-9_]*)','gi'))].map(m=>m[1]);
  return {tables:[...new Set(names('TABLE'))].sort(),triggers:[...new Set(names('TRIGGER'))].filter(n=>!pinState||n!=='tr_p39_last_admin_update').filter(n=>!masterState||n!=='tr_developer_pin_last_admin_update').sort()};
 }
-function config(c,dir){
+function config(c,dir,assets){
  const p=path.join(dir,'wrangler.json');
  const worker=path.join(ROOT,'d1-staging/app-native/business-stage-worker.mjs'),entry=path.join(dir,'entry.mjs');
- const assets=require('./app-native-legacy-assets.cjs').legacyAssets(ROOT),{initialOverrides}=require('./my-smash-nr-art.cjs').loadNrArtworkUpdates(ROOT);
+ const {initialOverrides}=require('./my-smash-nr-art.cjs').loadNrArtworkUpdates(ROOT);
  fs.writeFileSync(entry,'import {handleBusinessStage,handleBusinessStageScheduled} from '+JSON.stringify(worker)+';\nconst legacyAssets='+JSON.stringify(assets)+';\nconst nrInitialAssetOverrides='+JSON.stringify(initialOverrides)+';\nexport default {fetch:(req,env,ctx)=>handleBusinessStage(req,env,{legacyAssets,nrInitialAssetOverrides,waitUntil:ctx.waitUntil.bind(ctx)}),scheduled:async(controller,env)=>{await handleBusinessStageScheduled(controller,env);}};\n');
  fs.writeFileSync(p,JSON.stringify({name:NAME,main:entry,
   compatibility_date:'2026-11-24',workers_dev:true,d1_databases:[{binding:'APP_NATIVE_BFF_DB',database_name:DBNAME,database_id:c.id}]}));
@@ -1109,7 +1109,10 @@ async function main(){
  const surface=await proveWorker(c,{fresh:mode==='deploy',allowCron:['update-schedule','inspect-schedule-acceptance','enable-members','enable-guest','enable-receipt','enable-messaging','enable-rich-menu','upgrade-rich-menu','upgrade-rich-menu-v3','upgrade-rich-menu-v4','upgrade-participant-tall','enable-long-session','enable-developer','recover-developer','enable-developer-pin','recover-developer-pin','enable-developer-master','enable-notification-settings','provision-match-fixture','inspect-match-fixture'].includes(mode)});
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'zs-app-business-'));
  try{
-  const conf=config(c,dir);
+  // One immutable generated snapshot for bundling and exact public-byte witnesses.
+  // This is scoped to the current checked-out commit and deployment invocation.
+  const deploymentAssets=Object.freeze(require('./app-native-legacy-assets.cjs').legacyAssets(ROOT));
+  const conf=config(c,dir,deploymentAssets);
   if(mode==='recover-developer'){
    const liffId=liffIdFromSurface(c,surface),receiptUrl=receiptFromSurface(surface),flag=developerFromSurface(surface);
    if(liffId!=='2012771887-50YzlwL5'||c.messaging?.channel!=='2012782629'||!completeFromSurface(surface)||!memberFromSurface(surface)||!guestFromSurface(surface)||!receiptUrl||!longFromSurface(surface)||surface.cron.length!==1||surface.cron[0]!==CRON||!messaging.fromSurface(c,surface))stop('DEVELOPER_RECOVERY_SCOPE');
@@ -1121,7 +1124,7 @@ async function main(){
    verifyScheduleArchive(c,conf);await verifyReceiptState(c,conf);
    if(mode==='inspect-developer'){
     if(!await inspectDeveloper(c)||!await inspectLong(c,true)||!await inspectSchedule(c,fetch,true)||!await inspectLiff(c,liffId)||!await inspectMembers(c)||!await inspectParticipation(c)||!await inspectGuest(c,fetch,true)||!await inspectReceipt(c,fetch,true)||!await messaging.inspectGate(c,true))stop('DEVELOPER_RECOVERY_PUBLIC_WITNESS');
-    const generated=require('./app-native-legacy-assets.cjs').legacyAssets(ROOT);
+    const generated=deploymentAssets;
     for(const file of ['live.js','d1-live-transport.js','d1-developer-enroll.js','match.js']){
      const source=generated[file];if(typeof source!=='string')stop('DEVELOPER_RECOVERY_ASSET');const hash=crypto.createHash('sha256').update(source).digest('hex');
      const res=await fetch(c.origin+'/d1-app/liff/'+file+'?v='+hash,{method:'GET',cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(10000)});
@@ -1706,13 +1709,13 @@ async function main(){
     if(messagingProof){const state=await messaging.configure(c,messagingProof);console.log('ZS_APP_STAGE_MESSAGING_READY: signed LINE empty-event test and exact endpoint verified; active='+state.active+'; no member reply sent');}else console.log('ZS_APP_STAGE_MESSAGING_GATE: '+(oldBot?'unsigned request rejected':'closed'));
     // Confirm exact delivered JS bytes under the content-addressed URL; this is
     // a read-only public asset probe, not an authenticated business operation.
-    const expected=require('./app-native-legacy-assets.cjs').legacyAssets(ROOT)['live.js'];
+    const expected=deploymentAssets['live.js'];
     const revision=require('node:crypto').createHash('sha256').update(expected).digest('hex');
     let current=false;for(let n=0;n<6;n++){if(n)await new Promise(resolve=>setTimeout(resolve,5000));try{const res=await fetch(c.origin+'/d1-app/liff/live.js?v='+revision,{method:'GET',cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(10000)});if(res.status===200&&!res.redirected&&(await res.text())===expected){current=true;break;}}catch{}}
     if(!current)stop('NATIVE_LIVE_SCRIPT_WITNESS_FAILED');console.log('ZS_APP_STAGE_LIVE_SCRIPT_READY: '+revision);
     if(preparedMenus&&!richV3){const current=await messaging.preflight(c,oldBot);if(current.prior?.active!==true||current.prior.endpoint!==c.origin+'/d1-app/v1/line/webhook')stop('RICH_MENU_WEBHOOK_NOT_ACTIVE');const result=await richMenu.linkV2(current,preparedMenus,readMenuRows);console.log('ZS_APP_STAGE_RICH_MENU_V2_READY: '+JSON.stringify(result));}
     if(memberState){
-     const generated=require('./app-native-legacy-assets.cjs').legacyAssets(ROOT),source=generated['match.js'],hash=require('node:crypto').createHash('sha256').update(source).digest('hex');
+     const generated=deploymentAssets,source=generated['match.js'],hash=require('node:crypto').createHash('sha256').update(source).digest('hex');
      const [view,entry,script]=await Promise.all(['/d1-app/liff/match-view.html','/d1-app/liff/?entry=match','/d1-app/liff/match.js?v='+hash].map(path=>fetch(c.origin+path,{method:'GET',cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(10000)})));
      if(view.status!==303||view.headers.get('location')!=='/d1-app/liff/?entry=match'||entry.status!==200||!(await entry.text()).includes('"match":"/d1-app/liff/match-view.html"')||script.status!==200||await script.text()!==source)stop('MATCH_VIEW_PUBLIC_WITNESS_FAILED');
      const [managePage,manageEntry]=await Promise.all(['/d1-app/liff/match.html','/d1-app/liff/?entry=matchManage'].map(p=>fetch(c.origin+p,{method:'GET',cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(10000)})));
@@ -1724,7 +1727,7 @@ async function main(){
     // refuses to initialize. Verify actual published transport bytes AND
     // startup under every native client pathname, without invoking any API.
     if(memberState){
-     const source=require('./app-native-legacy-assets.cjs').legacyAssets(ROOT)['d1-live-transport.js'],hash=require('node:crypto').createHash('sha256').update(source).digest('hex');
+     const source=deploymentAssets['d1-live-transport.js'],hash=require('node:crypto').createHash('sha256').update(source).digest('hex');
      const res=await fetch(c.origin+'/d1-app/liff/d1-live-transport.js?v='+hash,{method:'GET',cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(10000)});
      if(res.status!==200||res.redirected)stop('NATIVE_TRANSPORT_WITNESS_FAILED');
      const delivered=await res.text();if(delivered!==source)stop('NATIVE_TRANSPORT_WITNESS_FAILED');
@@ -1738,11 +1741,11 @@ async function main(){
      if(schedulePage.status!==303||schedulePage.headers.get('location')!=='/d1-app/liff/?entry=scheduleMaster'||scheduleEntry.status!==200||!(await scheduleEntry.text()).includes('"scheduleMaster":"/d1-app/liff/schedule-master.html"'))stop('SCHEDULE_MASTER_PUBLIC_WITNESS_FAILED');
      if(preparedMenus&&richV3){const current=await messaging.preflight(c,oldBot);if(current.prior?.active!==true||current.prior.endpoint!==c.origin+'/d1-app/v1/line/webhook')stop('RICH_MENU_WEBHOOK_NOT_ACTIVE');const result=await richMenu.linkV3(current,preparedMenus,readMenuRows);console.log('ZS_APP_STAGE_RICH_MENU_V3_READY: '+JSON.stringify(result));}
      const [participantPage,participantEntry,participantScript]=await Promise.all(['/d1-app/liff/participants.html','/d1-app/liff/?entry=participants','/d1-app/liff/d1-participant-view.js'].map(p=>fetch(c.origin+p,{method:'GET',cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(10000)})));
-     if(participantPage.status!==303||participantPage.headers.get('location')!=='/d1-app/liff/?entry=participants'||participantEntry.status!==200||!(await participantEntry.text()).includes('"participants":"/d1-app/liff/participants.html"')||participantScript.status!==200||await participantScript.text()!==require('./app-native-legacy-assets.cjs').legacyAssets(ROOT)['d1-participant-view.js'])stop('PARTICIPANT_VIEW_PUBLIC_WITNESS_FAILED');
+     if(participantPage.status!==303||participantPage.headers.get('location')!=='/d1-app/liff/?entry=participants'||participantEntry.status!==200||!(await participantEntry.text()).includes('"participants":"/d1-app/liff/participants.html"')||participantScript.status!==200||await participantScript.text()!==deploymentAssets['d1-participant-view.js'])stop('PARTICIPANT_VIEW_PUBLIC_WITNESS_FAILED');
      if(tallId){
       const paths=['/d1-app/liff/participants-tall.html','/d1-app/liff/d1-participant-tall.js'];
       const [page,js,denied]=await Promise.all([...paths.map(p=>fetch(c.origin+p,{method:'GET',cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(10000)})),fetch(c.origin+'/d1-app/v1/participant/view-fast',{method:'POST',cache:'no-store',redirect:'manual',headers:{origin:c.origin,'x-zs-request':'1','content-type':'application/json'},body:JSON.stringify({practiceId:'',accessToken:'fictional-witness-token-1234'}),signal:AbortSignal.timeout(10000)})]);
-      const generated=require('./app-native-legacy-assets.cjs').legacyAssets(ROOT);
+      const generated=deploymentAssets;
       if(page.status!==200||page.headers.get('cache-control')!=='no-store'||await page.text()!==generated['participants-tall.html'].replace('data-liff-id=""','data-liff-id="'+tallId+'"')||js.status!==200||await js.text()!==generated['d1-participant-tall.js']||denied.status!==401)stop('TALL_PUBLIC_WITNESS_FAILED');
       console.log('ZS_APP_STAGE_TALL_PUBLIC_READY: fixed shell, exact script, no anonymous roster');
       if(richV6){const current=await messaging.preflight(c,oldBot);const prepared=await richMenu.prepareV6(c,current,liffId,tallId,readMenuRows());const result=await richMenu.linkV6(current,prepared,readMenuRows);console.log('ZS_APP_STAGE_RICH_MENU_V6_READY: '+JSON.stringify(result));}
@@ -1751,7 +1754,7 @@ async function main(){
      if(richV4){const current=await messaging.preflight(c,oldBot);const prepared=await richMenu.prepareV4(c,current,liffId,readMenuRows());const result=await richMenu.linkV4(current,prepared,readMenuRows);console.log('ZS_APP_STAGE_RICH_MENU_V4_READY: '+JSON.stringify(result));}
      if(schemaMode.developerState){
       const [script,denied]=await Promise.all([fetch(c.origin+'/d1-app/liff/d1-audit-ui.js',{method:'GET',cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(10000)}),fetch(c.origin+'/d1-app/v1/developer/line-quota',{method:'POST',cache:'no-store',redirect:'manual',headers:{origin:c.origin,'x-zs-request':'1','content-type':'application/json'},body:'{}',signal:AbortSignal.timeout(10000)})]);
-      if(script.status!==200||await script.text()!==require('./app-native-legacy-assets.cjs').legacyAssets(ROOT)['d1-audit-ui.js']||denied.status!==401)stop('LINE_QUOTA_PUBLIC_WITNESS_FAILED');
+      if(script.status!==200||await script.text()!==deploymentAssets['d1-audit-ui.js']||denied.status!==401)stop('LINE_QUOTA_PUBLIC_WITNESS_FAILED');
       console.log('ZS_APP_STAGE_LINE_QUOTA_READY: exact read-only UI script and anonymous refusal; authenticated provider values require device');
       const statusDenied=await fetch(c.origin+'/d1-app/v1/developer/system-status',{method:'POST',cache:'no-store',redirect:'manual',headers:{origin:c.origin,'x-zs-request':'1','content-type':'application/json'},body:'{}',signal:AbortSignal.timeout(10000)});
       if(statusDenied.status!==401)stop('SYSTEM_STATUS_PUBLIC_WITNESS_FAILED');
@@ -1759,7 +1762,7 @@ async function main(){
      }
      if(schemaMode.notificationState){
       const script=await fetch(c.origin+'/d1-app/liff/d1-notification-ui.js',{method:'GET',cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(10000)});
-      if(script.status!==200||await script.text()!==require('./app-native-legacy-assets.cjs').legacyAssets(ROOT)['d1-notification-ui.js'])stop('NOTIFICATION_SCRIPT_WITNESS_FAILED');
+      if(script.status!==200||await script.text()!==deploymentAssets['d1-notification-ui.js'])stop('NOTIFICATION_SCRIPT_WITNESS_FAILED');
       for(const route of ['settings','history','follow-plan']){const denied=await fetch(c.origin+'/d1-app/v1/notification/'+route,{method:'POST',cache:'no-store',redirect:'manual',headers:{origin:c.origin,'x-zs-request':'1','content-type':'application/json'},body:'{}',signal:AbortSignal.timeout(10000)});if(denied.status!==401)stop('NOTIFICATION_PUBLIC_WITNESS_FAILED');}
       if(schemaMode.notificationFollowState){
        for(const route of ['group-config','group-config-save']){const denied=await fetch(c.origin+'/d1-app/v1/developer/'+route,{method:'POST',cache:'no-store',redirect:'manual',headers:{origin:c.origin,'x-zs-request':'1','content-type':'application/json'},body:'{}',signal:AbortSignal.timeout(10000)});if(denied.status!==401)stop('GROUP_CONFIG_PUBLIC_WITNESS_FAILED');}
@@ -1772,12 +1775,12 @@ async function main(){
      }
      if(schemaMode.tournamentState){
       const script=await fetch(c.origin+'/d1-app/liff/d1-tournament-ui.js',{method:'GET',cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(10000)});
-      if(script.status!==200||await script.text()!==require('./app-native-legacy-assets.cjs').legacyAssets(ROOT)['d1-tournament-ui.js'])stop('TOURNAMENT_SCRIPT_WITNESS_FAILED');
+      if(script.status!==200||await script.text()!==deploymentAssets['d1-tournament-ui.js'])stop('TOURNAMENT_SCRIPT_WITNESS_FAILED');
       for(const route of ['list','change','lookup']){const denied=await fetch(c.origin+'/d1-app/v1/tournament/'+route,{method:'POST',cache:'no-store',redirect:'manual',headers:{origin:c.origin,'x-zs-request':'1','content-type':'application/json'},body:'{}',signal:AbortSignal.timeout(10000)});if(denied.status!==401)stop('TOURNAMENT_PUBLIC_WITNESS_FAILED');}
       console.log('ZS_APP_STAGE_TOURNAMENT_READY: exact UI and anonymous refusal; actual authenticated operations require device');
      }
      if(schemaMode.smashReadState){
-      const assets=require('./app-native-legacy-assets.cjs').legacyAssets(ROOT);
+      const assets=deploymentAssets;
       for(const name of ['d1-my-smash.js','d1-my-smash.css','d1-my-smash-titles.js']){const res=await fetch(c.origin+'/d1-app/liff/'+name,{method:'GET',cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(10000)});if(res.status!==200||await res.text()!==assets[name])stop('SMASH_READ_ASSET_WITNESS_FAILED');}
       for(const route of ['activity','matches','titles']){const denied=await fetch(c.origin+'/d1-app/v1/my-smash/'+route,{method:'POST',cache:'no-store',redirect:'manual',headers:{origin:c.origin,'x-zs-request':'1','content-type':'application/json'},body:'{}',signal:AbortSignal.timeout(10000)});if(denied.status!==401)stop('SMASH_READ_PUBLIC_WITNESS_FAILED');}
       const page=await fetch(c.origin+'/d1-app/liff/my-smash.html',{method:'GET',cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(10000)});if(page.status!==303||page.headers.get('location')!=='/d1-app/liff/?entry=mySmash')stop('SMASH_READ_PAGE_WITNESS_FAILED');
@@ -1788,7 +1791,7 @@ async function main(){
       const gachaPage=await fetch(c.origin+'/d1-app/liff/my-smash-gacha.html',{method:'GET',cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(10000)});if(gachaPage.status!==303||gachaPage.headers.get('location')!=='/d1-app/liff/?entry=mySmashGacha')stop('SMASH_GACHA_PAGE_WITNESS_FAILED');
       const gachaEntry=await fetch(c.origin+'/d1-app/liff/?entry=mySmashGacha',{method:'GET',cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(10000)});if(gachaEntry.status!==200||!(await gachaEntry.text()).includes('"mySmashGacha":"/d1-app/liff/my-smash-gacha.html"'))stop('SMASH_GACHA_ENTRY_WITNESS_FAILED');
       console.log('ZS_APP_STAGE_SMASH_GACHA_ENTRY_READY: separate fixed LIFF entry, authenticated page required');
-      const assets=require('./app-native-legacy-assets.cjs').legacyAssets(ROOT);
+      const assets=deploymentAssets;
       for(const name of ['d1-my-smash-gacha.js','d1-my-smash-admin.js','d1-my-smash-art.js','d1-my-smash-image.js','d1-my-smash-image-ui.js','d1-my-smash-admin-inventory.js','d1-my-smash-reveal.js','d1-my-smash-court.js','d1-my-smash-movie.js','d1-my-smash-movie-data.js','d1-my-smash-uniform-logo.js']){const res=await fetch(c.origin+'/d1-app/liff/'+name,{method:'GET',cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(10000)});if(res.status!==200||await res.text()!==assets[name])stop('SMASH_STORE_ASSET_WITNESS_FAILED');}
       for(const id of ['S01','S24']){const name='smash-sample-v1-'+id+'.webp',res=await fetch(c.origin+'/d1-app/liff/'+name,{method:'GET',cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(10000)});if(res.status!==200||res.headers.get('content-type')!=='image/webp'||Buffer.from(await res.arrayBuffer()).toString('base64')!==assets[name])stop('SMASH_SAMPLE_ASSET_WITNESS_FAILED');}
       for(const route of ['wallet','admin/read','admin/inventory','lookup','profile','draw','exchange','cancel','settle','admin/change','admin/lookup','image/read','mark']){const denied=await fetch(c.origin+'/d1-app/v1/my-smash/'+route,{method:'POST',cache:'no-store',redirect:'manual',headers:{origin:c.origin,'x-zs-request':'1','content-type':'application/json'},body:'{}',signal:AbortSignal.timeout(10000)});const expected=(schemaMode.smashMutationState||['wallet','admin/read','admin/inventory','lookup',...(schemaMode.smashExtraState?['image/read']:[])].includes(route))?401:404;if(denied.status!==expected)stop('SMASH_STORE_PUBLIC_WITNESS_FAILED');}

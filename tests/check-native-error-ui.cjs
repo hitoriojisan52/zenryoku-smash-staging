@@ -3,6 +3,15 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),path=require('n
 const assets=require('../scripts/app-native-legacy-assets.cjs').legacyAssets(path.resolve(__dirname,'..'));
 const src=assets['stage-ui.js'],start=src.indexOf('/* Dedicated D1 UI error taxonomy.'),end=src.indexOf('})(window);',start)+'})(window);'.length,window={};
 assert.ok(start>=0&&end>start);vm.runInNewContext(src.slice(start,end),{window});
+// Generated D1 pages must delegate exclusively to the shared taxonomy.
+for(const name of ['stage-ui.js','match-confirm.js']){
+ const script=assets[name];
+ assert.doesNotMatch(script,/\bfunction legacy(?:Match)?ErrorDetails\b/,name);
+ assert.equal([...script.matchAll(/\bfunction errorDetails\s*\(/g)].length,1,name);
+ new vm.Script(script,{filename:name});
+}
+assert.match(assets['stage-ui.js'],/function errorDetails\(e\)\{return w\.SMD1Errors\.details\(e\); \}/);
+assert.match(assets['match-confirm.js'],/function errorDetails\(error, labelForId\) \{return global\.SMD1Errors\.details\(error,'MATCH'\);\}/);
 const d=window.SMD1Errors.details;
 assert.equal(d({code:'invalid_input',detail:'LEDGER_DATE_FUTURE',apiPath:'/api/ledger/change',apiAction:'add'}).code,'ZS-FIN-ADD-FUTURE');
 assert.match(d({code:'invalid_input',detail:'LEDGER_AMOUNT',apiPath:'/api/ledger/change',apiAction:'edit'}).title,/収支金額エラー/);
@@ -78,7 +87,14 @@ assert.match(assets['live.js'],/setAttribute\('data-popup-kind',act==='delete'\?
 assert.match(assets['visitor-approval.js'],/setAttribute\('data-popup-kind',action==='reject'\?'danger':'confirm'\)/);
 assert.match(assets['match-confirm.js'],/isError\?'error':danger\?'danger':'confirm'/);
 for(const name of ['stage-ui.js','match-confirm.js','registration.js','d1-attendance.js','guest.js'])assert.match(assets[name],/SMD1Errors/);
-assert.match(assets['match-confirm.js'],/対戦表：試合開始条件エラー/);assert.doesNotMatch(assets['match-confirm.js'],/ZS-MATCH-LINEUP/);
+// Assert the actual shared runtime message, not a string in an unreachable old function.
+for(const [detail,reason] of [['MATCH_LINEUP_PARTICIPANT','除外・欠席'],['MATCH_LINEUP_COURT','使用停止中のコート'],['MATCH_LINEUP_GROUP','固定ペア・トリオ'],['MATCH_LINEUP_DUPLICATE','複数のチーム'],['MATCH_INVALID_LINEUP','予定試合']]){
+ const item=d({apiPath:'/api/match/change',code:'conflict',detail,message:'private raw value'},'MATCH');
+ assert.equal(item.title,'試合開始条件エラー');
+ assert.match(item.message,new RegExp(reason));
+ assert.doesNotMatch(item.title+' '+item.message,/ZS-MATCH-LINEUP|private raw value/);
+ assert.match(item.code,/^ZS-MATCH-LINEUP/);
+}
 assert.match(assets['registration.js'],/registrationErrorTitle.*textContent=detail.title/);
 for(const name of ['stage-ui.js','match-confirm.js','registration.js','d1-attendance.js','guest.js'])new vm.Script(assets[name],{filename:name});
 assert.match(button('live.html','d1TournamentOpen'),/hidden disabled/);assert.match(assets['live.html'],/id="manageAdminSection"[\s\S]*?id="d1TournamentOpen"[\s\S]*?id="manageAccess"/);assert.match(assets['live.html'],/id="d1TournamentDialog"[^>]*data-popup-kind="screen"/);assert.match(assets['live.js'],/SMD1TournamentUI\?\.setup\(S.actor\)/);new vm.Script(assets['d1-tournament-ui.js']);assert.match(assets['d1-tournament-ui.js'],/btn-danger/);
