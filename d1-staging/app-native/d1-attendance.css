@@ -56,3 +56,11 @@
 .stage-ui .attendance-shell #attendanceMemo{height:46px!important;min-height:46px!important}
 
 .attendance-name-row[hidden]{display:none!important}
+
+/* The participant screen is a sibling view, not an attendance form or a new LIFF window. */
+.attendance-header-actions{display:flex;gap:4px;flex:none;align-items:center}
+.attendance-header .attendance-header-actions button{padding-inline:8px}
+.attendance-header h1{min-width:0;overflow-wrap:anywhere}
+.stage-ui.attendance-page > main#participantViewShell{width:100%;max-width:920px;padding-inline:8px;margin-inline:auto;box-sizing:border-box}
+.stage-ui.attendance-page > main[hidden]{display:none!important}
+@media(max-width:380px){.attendance-header{gap:4px}.attendance-header h1{font-size:16px}.attendance-header .attendance-header-actions button{font-size:12px;padding-inline:6px}}

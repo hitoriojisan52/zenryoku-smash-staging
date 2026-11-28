@@ -28,7 +28,7 @@
   for(const [v,b] of Object.entries(choices)){b.disabled=blocked||(v==='undecided'&&!a?.canChooseUndecided);b.setAttribute('aria-pressed',String(v===choice));}
   if(openCard)openCard.className='attendance-card is-open'+(Object.hasOwn(choices,choice)?' choice-'+choice:'');
   memo.disabled=blocked;category.disabled=blocked||choice!=='attend'||a?.categoryLocked===true;$('attendanceCategoryHint').hidden=choice!=='attend'||!a?.categoryLocked;save.disabled=blocked||!Object.hasOwn(choices,choice)||(choice==='undecided'&&!a?.canChooseUndecided)||(choice==='attend'&&!categoryValid(a));cancel.disabled=busy||closed;
-  reload.disabled=busy||closed;close.disabled=busy||closed;auth.disabled=busy||closed;
+  reload.disabled=busy||closed;close.disabled=busy||closed;auth.disabled=busy||closed;$('attendanceParticipants').disabled=busy||closed||uncertain||!actor;
  }
  function remember(){if(selected&&!uncertain&&!busy)drafts.set(selected,{choice,memo:memo.value,category:choice==='attend'?category.value:undefined});}
  function select(id){
@@ -118,6 +118,7 @@
  category.addEventListener('change',controls);
  memo.addEventListener('input',()=>memo.setCustomValidity(''));
  cancel.addEventListener('click',()=>{if(!busy&&!closed){drafts.delete(selected);selected='';render();readyStatus();}});
+ $('attendanceParticipants').addEventListener('click',()=>{if(!busy&&!closed&&!uncertain&&actor)window.SMD1ParticipantView?.open();});
  form.addEventListener('submit',submit);reload.addEventListener('click',load);close.addEventListener('click',closeScreen);
  auth.addEventListener('click',()=>{if(!busy&&!closed)location.replace('/d1-app/liff/?entry=attendance');});
  load();

@@ -3,8 +3,8 @@
 <title>全力☆スマッシュ 参加連絡・予定修正</title>
 <link rel="stylesheet" href="style.css"><link rel="stylesheet" href="stage-ui.css"><link rel="stylesheet" href="registration.css"><link rel="stylesheet" href="d1-attendance.css">
 </head><body class="stage-ui registration-page attendance-page" data-liff-id="">
-<main class="registration-shell attendance-shell">
- <header class="attendance-header"><h1>🏸 参加連絡・予定修正</h1><button id="attendanceClose" type="button">✕ 閉じる</button></header>
+<main id="attendancePageShell" class="registration-shell attendance-shell">
+ <header class="attendance-header"><h1>🏸 参加連絡・予定修正</h1><div class="attendance-header-actions"><button id="attendanceParticipants" class="btn-blue" type="button" disabled>参加者一覧</button><button id="attendanceClose" type="button">✕ 閉じる</button></div></header>
  <p class="registration-description">日程カードをタップして、参加予定を連絡してください。</p>
  <p id="attendanceStatus" class="stage-system-message stage-system-message--processing" role="status" aria-live="polite">本人の参加連絡を読み込んでいます…</p>
  <div id="attendanceNameRow" class="attendance-name-row"><p id="attendanceName" class="attendance-name"></p><button id="attendanceReload" type="button">🔄 更新</button></div>
