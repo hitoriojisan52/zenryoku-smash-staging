@@ -1372,6 +1372,7 @@ async function main(){
    if(activating&&(!receiptUrl||oldBot||!c.messaging))stop('MESSAGING_ACTIVATION_SCOPE');
    const messagingProof=activating?await messaging.preflight(c):null;
    const richTall=mode==='upgrade-participant-tall',priorTall=tallFromSurface(c,surface,liffId);let tallId=priorTall;
+   const richReg=process.env.ZS_APP_STAGE_REGISTRATION_SKY==='20261128-registration-sky-approved';
    const richV9=process.env.ZS_APP_STAGE_RICH_MENU_V9==='20261127-sky-approved';
    if(richV9&&(process.env.GITHUB_RUN_ATTEMPT!=='1'||notificationRequested||tournamentRequested||smashReadRequested||smashStoreRequested||smashExtraRequested||smashMutationRequested||dailyUpgrade||notificationActivating))stop('RICH_MENU_SKY_COMBINED_OR_RETRY');
    const richV8=process.env.ZS_APP_STAGE_RICH_MENU_V8==='20261127-v8-approved';
@@ -1389,6 +1390,7 @@ async function main(){
    if(notificationFollowRequested&&(mode!=='update-schedule'||notificationFollowState||schemaMode.notificationValidationState||!applicationNoticeState||!notificationState||!complete||!memberState||!guestState||!receiptUrl||!masterState||!pinState||!longState||!oldBot||!priorTall||!smashSamplesState||liffId!=='2012771887-50YzlwL5'||c.channel!=='2012771887'||c.messaging?.channel!=='2012782629'||surface.cron.length!==1||surface.cron[0]!==CRON||notificationRequested||applicationNoticeRequested||tournamentRequested||smashReadRequested||smashStoreRequested||smashExtraRequested||smashMutationRequested||smashManagedRequested||smashMemberPublicRequested||smashSamplesRequested||richActivating||richV6||richV7||richV8||richV9||dailyUpgrade||process.env.ZS_APP_STAGE_SIGNED_COLLECTION||process.env.ZS_APP_STAGE_SMASH_NR_REFRESH||[2,3].includes(new Date().getUTCHours())))stop('NOTIFICATION_FOLLOW_ACTIVATION_SCOPE');
    const nrRefreshState=smashNrRefreshFromSurface(surface),nrRefreshRequested=smashNrRefreshRequest(process.env.ZS_APP_STAGE_SMASH_NR_REFRESH,process.env.GITHUB_EVENT_NAME,process.env.GITHUB_RUN_ATTEMPT);
    if(nrRefreshRequested&&(mode!=='update-schedule'||nrRefreshState||!smashSamplesState||!smashMemberPublicState||!smashManagedState||!schemaMode.smashMutationState||!notificationState||!complete||!memberState||!guestState||!receiptUrl||!masterState||!pinState||!longState||!oldBot||!priorTall||liffId!=='2012771887-50YzlwL5'||c.channel!=='2012771887'||c.messaging?.channel!=='2012782629'||!(notificationFollowState?notificationCronPair(surface.cron):surface.cron.length===1&&surface.cron[0]===CRON)||notificationRequested||notificationFollowRequested||schemaMode.notificationValidationState||applicationNoticeRequested||tournamentRequested||smashReadRequested||smashStoreRequested||smashExtraRequested||smashMutationRequested||smashManagedRequested||smashMemberPublicRequested||smashSamplesRequested||richActivating||richV6||richV7||richV8||richV9||dailyUpgrade||process.env.ZS_APP_STAGE_SIGNED_COLLECTION))stop('SMASH_NR_REFRESH_ACTIVATION_SCOPE');
+   if(richReg&&(process.env.GITHUB_EVENT_NAME!=='push'||process.env.GITHUB_RUN_ATTEMPT!=='1'||mode!=='update-schedule'||!priorTall||!oldBot||!complete||!memberState||!guestState||!receiptUrl||!masterState||!pinState||!longState||!notificationState||!smashSamplesState||liffId!=='2012771887-50YzlwL5'||c.channel!=='2012771887'||c.messaging?.channel!=='2012782629'||!(notificationFollowState?notificationCronPair(surface.cron):surface.cron.length===1&&surface.cron[0]===CRON)||richActivating||richV6||richV7||richV8||richV9||dailyUpgrade||notificationRequested||notificationFollowRequested||applicationNoticeRequested||tournamentRequested||smashReadRequested||smashStoreRequested||smashExtraRequested||smashMutationRequested||smashManagedRequested||smashMemberPublicRequested||smashSamplesRequested||nrRefreshRequested||process.env.ZS_APP_STAGE_SIGNED_COLLECTION))stop('REGISTRATION_SKY_SCOPE');
    // Artwork replacements are only permitted after the original refresh receipt exists.
    // verifySchema continues to match that receipt against the immutable initial bytes.
    const updatedArt=require('./my-smash-nr-art.cjs').loadNrArtworkUpdates(ROOT);
@@ -1844,6 +1846,12 @@ async function main(){
      const readV7Rows=()=>query(c,conf,"SELECT m.line_user_id AS sub,CASE WHEN m.is_admin=1 THEN 'admin' WHEN "+effectiveDutySql(pinState)+" THEN 'manager' ELSE 'member' END AS role,CASE WHEN EXISTS(SELECT 1 FROM app_smash_publication p WHERE p.singleton_key='smash' AND "+(smashMemberPublicAfter?mySmashMemberScopeSql:mySmashPublicationScopeSql)+") THEN 1 ELSE 0 END AS hidden FROM members m WHERE m.active=1 ORDER BY m.member_id").map(x=>({...x,hidden:x.hidden===1}));
      const current=await messaging.preflight(c,oldBot),prepared=await (richV9?richMenu.prepareV9:richV8?richMenu.prepareV8:richMenu.prepareV7)(c,current,liffId,tallId,readV7Rows());
      const result=await (richV9?richMenu.linkV9:richV8?richMenu.linkV8:richMenu.linkV7)(current,prepared,readV7Rows);console.log('ZS_APP_STAGE_RICH_MENU_'+(richV9?'V9':richV8?'V8':'V7')+'_READY: '+JSON.stringify(result));
+    }
+    if(richReg){
+     if(!await inspectMembers(c))stop('REGISTRATION_SKY_ENTRY_WITNESS');
+     const current=await messaging.preflight(c,oldBot);
+     const result=await richMenu.provisionRegistrationSky(c,current,liffId,tallId);
+     console.log('ZS_APP_STAGE_REGISTRATION_SKY_READY: '+JSON.stringify(result));
     }
     console.log('ZS_APP_STAGE_SCHEDULE_READY: master menu, unauthenticated page/API refusal, setup closed, initial ledger and members unchanged; '+(notificationRequested?'only approved fictional notification practice added':'no schedule write performed'));return;}}
    stop('SCHEDULE_PUBLIC_WITNESS_FAILED');

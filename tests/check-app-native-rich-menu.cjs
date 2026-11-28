@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite'),{createHmac}=require('node:crypto');
 (async()=>{
- const m=await import('../d1-staging/app-native/rich-menu.mjs'),{provision,prepareV2,linkV2,prepareV3,linkV3,prepareV4,linkV4,prepareV5,linkV5,prepareV6,linkV6,prepareV7,linkV7,prepareV8,linkV8,prepareV9,linkV9}=require('../scripts/app-native-rich-menu-deploy.cjs');
+ const m=await import('../d1-staging/app-native/rich-menu.mjs'),{provisionRegistrationSky,provision,prepareV2,linkV2,prepareV3,linkV3,prepareV4,linkV4,prepareV5,linkV5,prepareV6,linkV6,prepareV7,linkV7,prepareV8,linkV8,prepareV9,linkV9}=require('../scripts/app-native-rich-menu-deploy.cjs');
  const {handleLineWebhook}=await import('../d1-staging/app-native/line-messaging.mjs');
  const sub='U'+'a'.repeat(32),other='U'+'b'.repeat(32),bot='U'+'c'.repeat(32),token='T'.repeat(60);
  const dbsql=new DatabaseSync(':memory:');
@@ -161,6 +161,22 @@ const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite')
  const bad9=aliases.pop();assert.equal(await m.syncMenu(token,db,sub,fake,null,false,tallId,{smashEnabled:true}),'linked');assert.equal(links.get(sub),v8.catalog.tabbedV8[m.tabKey('admin',false)]);aliases.push(bad9);
  assert.equal(await m.syncMenu(token,db,sub,fake,null,false,tallId,{smashEnabled:true}),'linked');assert.equal(links.get(sub),v9.catalog.tabbedV9[m.tabKey('admin',false)]);
  await assert.rejects(()=>prepareV9(c,proof,m.STAGE_LIFF,tallId,rows9,fake,skyFake));assert.equal(records.length,87);assert.equal(defaultMenu,null);
+ const regHtml=require('../scripts/sky-premium-art.cjs').skyMenuHtml(m.legacyTiles.registration);assert.match(regHtml,/class="tile registration"/);assert.match(regHtml,/class="label">新規登録/);assert.match(regHtml,/class="brand">全力☆スマッシュ/);assert.match(regHtml,/background-position:33\.333333333333336% 100%/);
+ assert.deepEqual({...m.registrationSkyDefinition(),name:defs.registration.name},defs.registration);
+ const beforeReg=mutations.length,regLinks=JSON.stringify([...links]),regOldImage=Buffer.from(images.get(ids.registration));
+ const regRender=()=>{const b=Buffer.from(png);b[101]=91;return b;};
+ await assert.rejects(()=>provisionRegistrationSky({...c,messaging:{channel:'wrong'}},proof,m.STAGE_LIFF,tallId,fake,regRender));assert.equal(mutations.length,beforeReg);
+ const reg=await provisionRegistrationSky(c,proof,m.STAGE_LIFF,tallId,fake,regRender);assert.equal(reg.created,1);assert.equal(reg.linked,0);assert.equal(records.length,88);assert.equal(aliases.length,73);assert.equal(JSON.stringify([...links]),regLinks);assert.deepEqual(images.get(ids.registration),regOldImage);assert.deepEqual(mutations.slice(beforeReg),['create','image','alias']);
+ const catalogReg=await m.discoverCatalog(token,fake,{tallId});const regId=catalogReg.registrationSky;assert.ok(regId);assert.equal(links.get(sub),v9.catalog.tabbedV9[m.tabKey('admin',false)]);
+ // Unregistered and withdrawn users use the same registration entry; incomplete activation falls back.
+ const third='U'+'d'.repeat(32);const regAlias=aliases.pop();assert.equal(regAlias.richMenuId,regId);
+ assert.equal(await m.syncMenu(token,db,third,fake,null,false,tallId),'linked');assert.equal(links.get(third),ids.registration);aliases.push(regAlias);
+ const validImage=images.get(regId);images.delete(regId);assert.equal(await m.syncMenu(token,db,third,fake,null,false,tallId),'unchanged');images.set(regId,validImage);
+ assert.equal(await m.syncMenu(token,db,third,fake,null,false,tallId),'linked');assert.equal(links.get(third),regId);
+ dbsql.exec("UPDATE members SET active=0 WHERE member_id='M2'");assert.equal(await m.syncMenu(token,db,other,fake,null,false,tallId),'linked');assert.equal(links.get(other),regId);
+ dbsql.exec("UPDATE members SET active=1 WHERE member_id='M2'");assert.equal(await m.syncMenu(token,db,other,fake,null,false,tallId),'linked');assert.equal(links.get(other),v9.catalog.tabbedV9[m.tabKey('member',false)]);
+ await assert.rejects(()=>provisionRegistrationSky(c,proof,m.STAGE_LIFF,tallId,fake,regRender));assert.equal(records.length,88);assert.equal(aliases.length,73);assert.equal(defaultMenu,null);
+ console.log('Sky registration: one full-size entry, image verified before alias, incomplete fallback, role switching, no default or bulk PASS');
  console.log('Sky V9: identical V8 interactions, six new images, old aliases retained, single validation user, incomplete fallback PASS');
  console.log('V8: six columns exact layout, Full roster, old V7 retained, five-tap gate and fallback PASS');
  console.log('V7 tabs: 24 definitions, aliases, identical stages, 5th URI, scope, role downgrade, reset PASS');
