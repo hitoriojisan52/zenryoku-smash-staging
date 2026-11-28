@@ -2,6 +2,10 @@
 const assert=require('node:assert/strict'),vm=require('node:vm'),path=require('node:path');
 (async()=>{
  const assets=require('../scripts/app-native-legacy-assets.cjs').legacyAssets(path.resolve(__dirname,'..'));
+ assert.match(assets['live.html'],/id="d1ManualMemberOpen"[^>]*hidden disabled>📝 本番環境移行ツール/);
+ assert.match(assets['live.html'],/id="d1ManualMemberLine"[\s\S]*id="d1ManualMemberName"[\s\S]*id="d1ManualMemberKana"[\s\S]*id="d1ManualMemberConfirm"/);
+ assert.match(assets['live.js'],/SMD1ManualMember\?\.setup\(S.actor\)/);
+ assert.doesNotMatch(assets['registration.html'],/d1ManualMember/);
  for(const html of ['live.html','schedule-master.html'])assert.match(assets[html],/id="scheduleCopy"[^>]*>[\s\S]*?<button id="scheduleLineShare"[^>]*disabled>LINE共有<\/button><button id="scheduleReload"/);
  for(const js of ['live.js','d1-schedule-master.js']){
   assert.match(assets[js],/SMD1LocalUI\.bindScheduleShare\(/);

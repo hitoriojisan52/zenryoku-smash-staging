@@ -1842,6 +1842,31 @@ const {DatabaseSync}=require('node:sqlite');
  }
  const auditMembers=await lc('developer/audit-members',th,{},devEnv);assert.equal(auditMembers.status,200);const audUsers=(await auditMembers.json()).data.members;assert.ok(audUsers.some(x=>x.memberId===dev));assert.ok(audUsers.every(x=>!Object.hasOwn(x,'lineUserId')));
  const hist=await lc('developer/audit-history',th,{memberId:dev,period:'all',group:'developer',before:null},devEnv);assert.equal(hist.status,200);const history=(await hist.json()).data;assert.ok(history.entries.some(x=>x.label==='パスフレーズ変更'));assert.ok(history.entries.some(x=>x.label==='自身の権限切替'));assert.ok(!JSON.stringify(history).includes(masterHash));assert.ok(!JSON.stringify(history).includes(replacementPin));assert.equal((await lc('developer/audit-members',otherHead,{},devEnv)).status,403);
+ // Manual migration registration: developer only, explicit identity check, no application or notification.
+ {
+ const target='U'+'d9'.repeat(16),op='OP-SYN-MANUAL-MEMBER-1',body={lineUserId:target,displayName:'架空 登録',nameKana:'ｶｸｳﾄｳﾛｸ',identityConfirmed:true,operationId:op};
+ assert.equal((await lc('developer/manual-member-register',otherHead,body,devEnv)).status,403);
+ assert.equal((await lc('developer/manual-member-register',th,{...body,identityConfirmed:false},devEnv)).status,400);
+ assert.equal((await lc('developer/manual-member-register',th,{...body,lineUserId:'friend-search-id'},devEnv)).status,400);
+ assert.equal((await lc('developer/manual-member-register',th,{...body,role:'admin'},devEnv)).status,400);
+ const initial=sql.prepare('SELECT COUNT(*) AS n FROM registration_requests').get().n;
+ const registered=await lc('developer/manual-member-register',th,body,devEnv);assert.equal(registered.status,200);
+ const receipt=(await registered.json()).data;
+ assert.equal(receipt.role,'member');assert.equal(receipt.status,'approved');
+ assert.deepEqual({...sql.prepare('SELECT display_name,name_kana,active,is_admin FROM members WHERE line_user_id=?').get(target)},{display_name:'架空登録',name_kana:'カクウトウロク',active:1,is_admin:0});
+ assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM registration_requests').get().n,initial);
+ const audit=sql.prepare('SELECT actor_member_id,target_id,result_json FROM operation_audit WHERE operation_id=?').get(op);assert.equal(audit.actor_member_id,dev);assert.equal(audit.target_id,receipt.memberId);assert.ok(!audit.result_json.includes(target)&&!audit.result_json.includes('架空登録'));
+ assert.deepEqual((await (await lc('developer/manual-member-lookup',th,{operationId:op},devEnv)).json()).data,{status:'committed',result:receipt});
+ assert.equal((await lc('developer/manual-member-lookup',otherHead,{operationId:op},devEnv)).status,403);
+ assert.equal((await lc('developer/manual-member-register',th,{...body,operationId:'OP-SYN-MANUAL-DUPLICATE'},devEnv)).status,409);
+ assert.deepEqual((await (await lc('developer/manual-member-register',th,body,devEnv)).json()).data,receipt);
+ assert.equal((await lc('developer/manual-member-register',th,{...body,displayName:'別名'},devEnv)).status,409);
+ assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM members WHERE line_user_id=?').get(target).n,1);
+ const failTarget='U'+'d8'.repeat(16);sql.exec("CREATE TRIGGER test_manual_audit_fail BEFORE INSERT ON operation_audit WHEN NEW.operation='member.manage.manual_register' BEGIN SELECT RAISE(ABORT,'TEST'); END");
+ assert.equal((await lc('developer/manual-member-register',th,{...body,lineUserId:failTarget,operationId:'OP-SYN-MANUAL-ROLLBACK'},devEnv)).status,503);
+ assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM members WHERE line_user_id=?').get(failTarget).n,0);sql.exec('DROP TRIGGER test_manual_audit_fail');
+ console.log('Developer manual member registration: role/identity/input, no approval row, HMAC audit, duplicate/replay, rollback and lookup PASS');
+ }
  const deniedVisitor=await lc('visitor/modify',otherHead,{operationId:'OP-SYN-DEV-DENIED',requestId:'VR-TEST-12345678',expectedVersion:0,action:'adminDelete'},devEnv);assert.equal(deniedVisitor.status,403);
  console.log('Native master passphrase candidate: fixed master, encrypted PIN reveal, fresh proof, no recovery reuse, shared lock and zero-admin recovery PASS (SQLite only)');
  now=originalNow;subject=originalSubject;liffSubject=originalLiffSubject;accessToken=originalAccess;
