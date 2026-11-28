@@ -247,7 +247,8 @@ const {DatabaseSync}=require('node:sqlite');
  // covers the combined path without modifying the user's retained schedules.
  sql.exec(fs.readFileSync(path.join(root,'d1-staging/app-native/schedule-auto-guards-candidate.sql'),'utf8'));
  const {runAppNativeScheduleAuto}=await import('../d1-staging/app-native/schedule-auto.mjs');
- const autoResult=await runAppNativeScheduleAuto({db,auditHmacKey:env.APP_NATIVE_AUDIT_HMAC_KEY,now});
+ // Monthly fixture: prior-day registration/edit, then the JST 25th midnight event.
+ const autoResult=await runAppNativeScheduleAuto({db,auditHmacKey:env.APP_NATIVE_AUDIT_HMAC_KEY,now:new Date('2026-11-24T15:00:00Z')});
  assert.equal(autoResult.committed,1);assert.equal(autoResult.unknown,0);
  const autoRow=sql.prepare('SELECT enabled,version,confirm_operation_id FROM practices WHERE practice_id=?').get(second.practiceId);
  assert.equal(autoRow.enabled,1);assert.equal(autoRow.version,3);
