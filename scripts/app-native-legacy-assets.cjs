@@ -374,11 +374,15 @@ function legacyAssets(root){
  const replaceAsset=(name,from,to)=>{if(assets[name].split(from).length!==2)throw Error('native error UI contract changed: '+name+' '+from.slice(0,160));assets[name]=assets[name].replace(from,to);};
  // Native-only shared taxonomy. Keep legacy GAS/Pages files unchanged.
  for(const name of ['stage-ui.js','match-confirm.js','registration.js'])assets[name]=errorCatalog+'\n'+assets[name];
- replaceAsset('stage-ui.js',' function errorDetails(e){',' function errorDetails(e){return w.SMD1Errors.details(e); }\n function legacyErrorDetails(e){');
- // Inline error intentionally uses the message alone.
- replaceAsset('match-confirm.js',"    if (code === 'OPERATION_UNKNOWN'","    return global.SMD1Errors.details(error,'MATCH');\n  }\n  function legacyErrorDetails(error) {\n    const original=String(error?.message||''),code=error?.code;\n    if (code === 'OPERATION_UNKNOWN'");
- replaceAsset('match-confirm.js',"title: '【試合を開始できません】',","title: '対戦表：試合開始条件エラー',");
- replaceAsset('match-confirm.js','function errorDetails(error, labelForId) {',"function errorDetails(error, labelForId) {return global.SMD1Errors.details(error,'MATCH');}\n  function legacyMatchErrorDetails(error, labelForId) {");
+ // Replace the entire superseded implementation in native output; never
+ // retain unreachable legacy error functions or modify the legacy sources.
+ const replaceErrorFunction=(name,pattern,replacement)=>{
+  const matches=[...assets[name].matchAll(pattern)];
+  if(matches.length!==1)throw Error('native error function contract changed: '+name);
+  replaceAsset(name,matches[0][0],replacement);
+ };
+ replaceErrorFunction('stage-ui.js',/^ function errorDetails\(e\)\{[\s\S]*?^ \}\n(?= function inlineError\()/gm,' function errorDetails(e){return w.SMD1Errors.details(e); }\n');
+ replaceErrorFunction('match-confirm.js',/^  function errorDetails\(error, labelForId\) \{[\s\S]*?^  \}\n(?=\n  global\.SMMatchConfirm =)/gm,"  function errorDetails(error, labelForId) {return global.SMD1Errors.details(error,'MATCH');}\n");
  // Match inline error intentionally retains message alone.
  replaceAsset('registration.js'," const message=safeError(e);setStatus('error',message);"," const detail=window.SMD1Errors.details(e,'REGISTRATION'),message=detail.message;setStatus('error',message);\n $('registrationErrorTitle').textContent=detail.title;");
  // All native popups share explicit semantic types. No color inferred from text.

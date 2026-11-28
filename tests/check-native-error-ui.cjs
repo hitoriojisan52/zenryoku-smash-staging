@@ -3,6 +3,15 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),path=require('n
 const assets=require('../scripts/app-native-legacy-assets.cjs').legacyAssets(path.resolve(__dirname,'..'));
 const src=assets['stage-ui.js'],start=src.indexOf('/* Dedicated D1 UI error taxonomy.'),end=src.indexOf('})(window);',start)+'})(window);'.length,window={};
 assert.ok(start>=0&&end>start);vm.runInNewContext(src.slice(start,end),{window});
+// Generated D1 pages must delegate exclusively to the shared taxonomy.
+for(const name of ['stage-ui.js','match-confirm.js']){
+ const script=assets[name];
+ assert.doesNotMatch(script,/\bfunction legacy(?:Match)?ErrorDetails\b/,name);
+ assert.equal([...script.matchAll(/\bfunction errorDetails\s*\(/g)].length,1,name);
+ new vm.Script(script,{filename:name});
+}
+assert.match(assets['stage-ui.js'],/function errorDetails\(e\)\{return w\.SMD1Errors\.details\(e\); \}/);
+assert.match(assets['match-confirm.js'],/function errorDetails\(error, labelForId\) \{return global\.SMD1Errors\.details\(error,'MATCH'\);\}/);
 const d=window.SMD1Errors.details;
 assert.equal(d({code:'invalid_input',detail:'LEDGER_DATE_FUTURE',apiPath:'/api/ledger/change',apiAction:'add'}).code,'ZS-FIN-ADD-FUTURE');
 assert.match(d({code:'invalid_input',detail:'LEDGER_AMOUNT',apiPath:'/api/ledger/change',apiAction:'edit'}).title,/収支金額エラー/);
