@@ -4,7 +4,8 @@ import {settleEntryRewards} from './tournament-entry-rewards.mjs';
 import {setupEnabled} from './setup-session.mjs';
 import {runAppNativeScheduleAuto,scheduleAutoWindow} from './schedule-auto.mjs';
 import {runAttendanceAutoAbsent} from './attendance-auto-absent.mjs';
-import {handleLineWebhook,messagingReady,LINE_WEBHOOK_PATH} from './line-messaging.mjs';
+import {handleLineWebhook,messagingReady,LINE_WEBHOOK_PATH,runEntryMenuSync} from './line-messaging.mjs';
+import {ENTRY_MENU_CRON,entryMenuSyncEnabled} from './tournament-entry-menu-sync.mjs';
 import {notificationEnabled,runNotifications,NOTIFICATION_CRON} from './notifications.mjs';
 const NAME='zenryoku-smash-app-native-business-stage';
 const MARK='ZS_APP_NATIVE_BUSINESS_STAGE_20261124';
@@ -103,7 +104,7 @@ export async function handleBusinessStageScheduled(controller,env,{clock=()=>new
  if(env?.ZS_APP_STAGE_CRON_ENABLED!=='true')return {ok:true,skipped:true};
  const noGo=()=>{throw Error('ZS_APP_STAGE_CRON_NO_GO');};
  let u;try{u=new URL(env.APP_NATIVE_BFF_ORIGIN);}catch{noGo();}
- if(![BUSINESS_STAGE_CRON,BUSINESS_STAGE_LEGACY_CRON,...(notificationEnabled(env)?[BUSINESS_STAGE_NOTIFICATION_CRON]:[])].includes(controller?.cron)||u.protocol!=='https:'||u.origin!==env.APP_NATIVE_BFF_ORIGIN||
+ if(![BUSINESS_STAGE_CRON,BUSINESS_STAGE_LEGACY_CRON,...(notificationEnabled(env)?[BUSINESS_STAGE_NOTIFICATION_CRON]:[]),...(entryMenuSyncEnabled(env)?[ENTRY_MENU_CRON]:[])].includes(controller?.cron)||u.protocol!=='https:'||u.origin!==env.APP_NATIVE_BFF_ORIGIN||
     !u.hostname.startsWith(NAME+'.')||!u.hostname.endsWith('.workers.dev')||
     env.APP_NATIVE_BFF_ENABLED!=='true'||env.APP_NATIVE_BUSINESS_ENABLED!=='false'||
     env.ZS_APP_STAGE_AUTH_ONLY!=='true'||env.ZS_APP_STAGE_SETUP_ONLY!=='true'||
@@ -113,6 +114,7 @@ export async function handleBusinessStageScheduled(controller,env,{clock=()=>new
  if(marker?.marker!==MARK)noGo();
  const ready=await db.prepare("SELECT generation FROM app_setup_state WHERE singleton_key='app' AND state='ready' AND generation=2").first();
  if(ready?.generation!==2)noGo();
+ if(controller.cron===ENTRY_MENU_CRON){if(env.ZS_APP_STAGE_MEMBER_ENABLED!=='true'||!messagingReady(env)||!entryMenuSyncEnabled(env))noGo();return runEntryMenuSync(env,{clock,fetchImpl});}
  if(controller.cron===BUSINESS_STAGE_NOTIFICATION_CRON){if(env.ZS_APP_STAGE_MEMBER_ENABLED!=='true'||!messagingReady(env))noGo();return runNotifications(controller,env,{clock,fetchImpl});}
  // Use actual JST execution day; a delayed event must not publish past dates.
  const now=clock(),auditHmacKey=env.APP_NATIVE_AUDIT_HMAC_KEY;

@@ -134,12 +134,12 @@ export async function linkedMenu(token,sub,fetcher=fetch){
 // No delete, default, bulk, broadcast, or unrelated menu replacement.
 // Read current role immediately before writing, then verify observed result.
 // An ambiguous write is never retried in the same invocation.
-export async function syncMenu(token,db,sub,fetcher=fetch,known=null,pinAuthorityEnabled=false,tallId=null,{smashEnabled=false,smashMemberPublic=false,preserveTab=false,entryMenuState=null,linkedOnly=false}={}){
+export async function syncMenu(token,db,sub,fetcher=fetch,known=null,pinAuthorityEnabled=false,tallId=null,{smashEnabled=false,smashMemberPublic=false,preserveTab=false,entryMenuState=null,linkedOnly=false,requireEntryReady=false}={}){
  const catalog=await discoverCatalog(token,fetcher,{tallId});
  const ids=Object.keys(catalog.current).length===3?catalog.current:catalog.legacy;
  if(Object.keys(ids).length!==3||Object.values(ids).some(x=>!menuId(x))||(known&&!same(known,ids)))fail();
  const current=await linkedMenu(token,sub,fetcher);
- if(current!==null&&!catalog.ids.includes(current))fail();
+ if(current!==null&&!catalog.ids.includes(current)){if(linkedOnly)return 'preserved_unknown';fail();}
  if(linkedOnly&&current===null)return 'unlinked';
  const expectedCount=tallId?Object.keys(tabbedDefinitions(STAGE_LIFF,tallId)).length:0;
  const fullV7=expectedCount>0&&Object.keys(catalog.tabbed).length===expectedCount,fullV8=expectedCount>0&&Object.keys(catalog.tabbedV8).length===expectedCount,fullV9=expectedCount>0&&Object.keys(catalog.tabbedV9).length===expectedCount;
@@ -150,6 +150,7 @@ export async function syncMenu(token,db,sub,fetcher=fetch,known=null,pinAuthorit
  // Both new catalogs must be complete before activating either. Otherwise
  // keep the known closed v9/v8/v7 menu, never link a partial open catalog.
  const entryReady=entryMode!==null&&fullV10&&fullV11&&tabbedAliasMatches(catalog.tabbedV10,aliases,10)&&tabbedAliasMatches(catalog.tabbedV11,aliases,11);
+ if(requireEntryReady&&!entryReady)fail();
  const selectedTabs=entryReady?(entryMode?catalog.tabbedV11:catalog.tabbedV10):fullV9&&tabbedAliasMatches(catalog.tabbedV9,aliases,9)?catalog.tabbedV9:fullV8&&tabbedAliasMatches(catalog.tabbedV8,aliases,8)?catalog.tabbedV8:fullV7&&tabbedAliasMatches(catalog.tabbed,aliases)?catalog.tabbed:null;
  const readyTabs=selectedTabs!==null;
  const resolve=role=>role!=='registration'&&Object.keys(catalog.expanded).length===3?catalog.expanded[role]:role!=='registration'&&Object.keys(catalog.tall).length===3?catalog.tall[role]:role!=='registration'&&Object.keys(catalog.direct).length===3?catalog.direct[role]:role==='admin'?(Object.keys(catalog.current).length===3&&catalog.admin?catalog.admin:ids.manager):ids[role];

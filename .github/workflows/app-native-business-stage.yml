@@ -175,6 +175,16 @@ jobs:
           node tests/check-app-native-match-fixture.cjs
           node tests/check-app-native-line-messaging.cjs
           node tests/check-app-native-rich-menu.cjs
+          node tests/check-tournament-entry-native.cjs
+          node tests/check-tournament-entry-routes.cjs
+          node tests/check-tournament-entry-line.mjs
+          node tests/check-tournament-entry-menu-sync.mjs
+          node tests/check-tournament-entry-rewards.mjs
+          node tests/check-tournament-entry-documents.mjs
+          node tests/check-tournament-entry-navigation.mjs
+          node tests/check-tournament-entry-member-transport.cjs
+          node tests/check-line-friendship-card.cjs
+          python3 tests/check-tournament-entry-claims.py
           node tests/check-d1-app-native-schedule-line-b.cjs
           node tests/check-d1-app-native-auth-bff.cjs
           node tests/check-app-native-receipt.cjs

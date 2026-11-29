@@ -254,3 +254,42 @@ CREATE TABLE app_entry_submission_copies (
 );
 CREATE TRIGGER app_entry_layout_immutable BEFORE UPDATE ON app_entry_shared_layouts BEGIN SELECT RAISE(ABORT,'ENTRY_LAYOUT_IMMUTABLE'); END;
 CREATE TRIGGER app_entry_submission_immutable BEFORE UPDATE ON app_entry_submission_copies BEGIN SELECT RAISE(ABORT,'ENTRY_SUBMISSION_IMMUTABLE'); END;
+
+-- Reconcile known registered users' existing LINE menu links on state changes.
+-- No raw LINE identity in progress; withdrawal removes its progress row.
+CREATE TABLE app_entry_menu_sync (
+ singleton_key TEXT PRIMARY KEY CHECK(singleton_key='entry'),
+ generation INTEGER NOT NULL CHECK(generation>=1),
+ desired INTEGER NOT NULL CHECK(desired IN (0,1)),
+ lease_id TEXT,
+ lease_until_ms INTEGER NOT NULL DEFAULT 0 CHECK(lease_until_ms>=0),
+ blocked_until_ms INTEGER NOT NULL DEFAULT 0 CHECK(blocked_until_ms>=0)
+);
+INSERT INTO app_entry_menu_sync VALUES('entry',1,0,NULL,0,0);
+CREATE TABLE app_entry_menu_progress (
+ member_id TEXT PRIMARY KEY,
+ generation INTEGER NOT NULL CHECK(generation>=1),
+ attempts INTEGER NOT NULL CHECK(attempts>=1),
+ status TEXT NOT NULL CHECK(status IN ('linked','unchanged','unlinked','preserved_unknown','unknown'))
+);
+CREATE TRIGGER app_entry_menu_withdraw AFTER DELETE ON members
+BEGIN
+ DELETE FROM app_entry_menu_progress WHERE member_id=OLD.member_id;
+END;
+CREATE TRIGGER app_entry_menu_identity_change AFTER UPDATE OF line_user_id,active ON members
+WHEN NEW.line_user_id IS NOT OLD.line_user_id OR NEW.active<>1
+BEGIN DELETE FROM app_entry_menu_progress WHERE member_id=OLD.member_id; END;
+
+-- Membership withdrawal and current profile disposal are atomic. Preserve the
+-- operation identity, request fingerprint, version and timestamps, not the old
+-- birth date/association data in the profile audit. Historical rank, reward and
+-- submission records are separate; their retention policy must be approved.
+CREATE TRIGGER app_entry_profile_withdraw AFTER DELETE ON members
+BEGIN
+ DELETE FROM app_entry_member_profiles WHERE member_id=OLD.member_id;
+ DELETE FROM app_entry_association_years WHERE member_id=OLD.member_id;
+ UPDATE app_entry_profile_operations SET
+  before_json=json_object('withdrawalRedacted',1,'version',COALESCE(json_extract(before_json,'$.profile.version'),0)),
+  after_json=json_object('withdrawalRedacted',1,'version',json_extract(response_json,'$.version'))
+ WHERE member_id=OLD.member_id;
+END;

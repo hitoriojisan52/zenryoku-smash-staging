@@ -8,6 +8,7 @@ import {readAppNativeScheduleInquiry} from './schedule-inquiry.mjs';
 import {appNativeNowJst} from './schedule-add.mjs';
 import {menuReady,syncMenu,participantTallId} from './rich-menu.mjs';
 import {entryRecruitmentOpen} from './tournament-entry-notice.mjs';
+import {reconcileEntryMenus,entryMenuSyncEnabled} from './tournament-entry-menu-sync.mjs';
 import {numberNativeParticipants} from './participation-ledger.mjs';
 import {developerEnabled,developerPinEnabled,handleDeveloperCommand} from './developer-authority.mjs';
 import {mayDiscoverMySmash,mySmashMemberPublicEnabled} from './my-smash-read.mjs';
@@ -90,6 +91,15 @@ export function queueRichMenu(env,sub,{fetchImpl=fetch,waitUntil,preserveTab=fal
   await syncMenu(token,env.APP_NATIVE_BFF_DB,sub,fetchImpl,null,developerPinEnabled(env),participantTallId(env),{smashEnabled:env.APP_NATIVE_MY_SMASH_ENABLED==='true',smashMemberPublic:mySmashMemberPublicEnabled(env),preserveTab,entryMenuState:env.APP_NATIVE_TOURNAMENT_ENTRY_ENABLED==='true'&&env.APP_NATIVE_TOURNAMENT_ENTRY_MENU_ENABLED==='true'?()=>entryRecruitmentOpen(env.APP_NATIVE_BFF_DB,new Date()):null});
  }catch{console.warn('ZS_APP_STAGE_RICH_MENU_SYNC_NOT_CONFIRMED');}})();
  try{waitUntil(task);}catch{}
+}
+
+// Bounded reconciliation uses the same validated bot, role and menu definitions.
+export function runEntryMenuSync(env,{fetchImpl=fetch,clock=()=>new Date()}={}){
+ return reconcileEntryMenus({env,fetchImpl,clock,menuReady,issueToken:issueMessagingToken,syncUser:(token,db,sub,fetcher,state)=>syncMenu(token,db,sub,fetcher,null,developerPinEnabled(env),participantTallId(env),{smashEnabled:env.APP_NATIVE_MY_SMASH_ENABLED==='true',smashMemberPublic:mySmashMemberPublicEnabled(env),preserveTab:true,entryMenuState:state,linkedOnly:true,requireEntryReady:true})});
+}
+export function queueEntryMenuSync(env,{fetchImpl=fetch,clock=()=>new Date(),waitUntil}={}){
+ if(!entryMenuSyncEnabled(env)||typeof waitUntil!=='function')return;
+ try{waitUntil(runEntryMenuSync(env,{fetchImpl,clock}).catch(()=>console.warn('ZS_APP_STAGE_ENTRY_MENU_SYNC_NOT_CONFIRMED')));}catch{}
 }
 
 // Called only after the fenced visitor transaction commits. Recipients are

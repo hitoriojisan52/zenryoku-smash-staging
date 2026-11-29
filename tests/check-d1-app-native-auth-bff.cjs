@@ -655,6 +655,47 @@ const {DatabaseSync}=require('node:sqlite');
  const promotedLogin=await exchange(await newChallenge(ap2.browser,me),{},me);assert.equal(promotedLogin.status,200);
  const boundUser={browser:ap2.browser,session:cookie(promotedLogin,'__Host-zs_app_session')};
  const boundI=await session(boundUser,me),bh=headers(boundUser,boundI.csrfToken);assert.equal(boundI.active,true);assert.equal(boundI.admin,false);
+ { // Actual existing authentication, session, member and entry HTTP handlers.
+  const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'zs-entry-fixture-')),file=path.join(dir,'entry.sqlite'),original=sql;
+  try{
+   sql.prepare('VACUUM INTO ?').run(file);sql=new DatabaseSync(file);sql.exec('PRAGMA foreign_keys=ON');
+   sql.exec(fs.readFileSync(path.join(root,'d1-staging/app-native/tournament-entry-schema-candidate.sql'),'utf8'));
+   // D1 includes results:[] for successful mutations; retain all existing fences.
+   const entryDb={...db,batch:async ss=>(await db.batch(ss)).map(x=>({...x,results:x.results??[]}))};
+   const ee={...me,APP_NATIVE_BFF_DB:entryDb,APP_NATIVE_TOURNAMENT_ENTRY_ENABLED:'true'};
+   const reqEntry=(p,h,b,e=ee)=>lc('tournament-entry/'+p,h,b,e);
+   const data=async(p,h,b,expected=200)=>{const r=await reqEntry(p,h,b),j=await r.json();assert.equal(r.status,expected,p+': '+JSON.stringify(j));return j.data;};
+   assert.equal((await reqEntry('list',bh,{},me)).status,404);
+   assert.equal((await reqEntry('list',{origin,'x-zs-request':'1','content-type':'application/json'},{})).status,401);
+   assert.equal((await reqEntry('list',{...bh,'x-csrf-token':'wrong'},{})).status,403);
+   assert.equal((await session(boundUser,ee)).tournamentEntryAvailable,true);
+   assert.equal((await reqEntry('profiles',bh,{})).status,403);
+   const mid=boundI.memberId,day='2027-01-10';
+   await data('profile',ah,{operationId:'entry-http-profile-1',memberId:mid,expectedVersion:0,gender:'female',birthDate:'1995-04-10',associationYears:[{year:2026,status:'registered'}]});
+   const t={operationId:'entry-http-cup-1',tournamentId:'entry-http-cup',expectedVersion:0,name:'架空大会',eventDate:day,venue:'架空会場',recruitmentOpen:true,recruitmentDeadline:null,associationDeadline:null,categories:[{id:'single',name:'シングルス',playerCount:1,genderRule:'any',ranks:['3部'],rankKind:'singles'}]};
+   await data('tournament',ah,t);assert.equal((await data('list',bh,{})).tournaments[0].name,'架空大会');
+   const app={operationId:'entry-http-app-1',applicationId:'entry-http-application',tournamentId:t.tournamentId,expectedVersion:0,ownerMemberId:mid,categoryId:'single',action:'submit',rank:'3部',players:[{memberId:mid}],reason:'',memo:'架空審査情報',ackExternalDuplicate:false};
+   assert.equal((await data('application',bh,app)).status,'pending');
+   assert.equal((await data('lookup',bh,{kind:'application',operationId:app.operationId})).found,true);
+   const approve={...app,operationId:'entry-http-app-2',expectedVersion:1,action:'approve'};
+   await data('application',bh,approve,403);assert.equal((await data('application',ah,approve)).status,'approved');
+   assert.equal((await data('list',bh,{})).tournaments[0].approved.length,1);
+   assert.equal((await reqEntry('export',bh,{tournamentId:t.tournamentId,associationYear:2026})).status,403);
+   assert.equal((await data('export',ah,{tournamentId:t.tournamentId,associationYear:2026})).applications.length,1);
+   const page=await worker(new Request(origin+'/d1-app/liff/tournament-entry.html?tournamentId='+t.tournamentId,{headers:bh}),ee,{clock:()=>now,legacyAssets:{'tournament-entry.html':fs.readFileSync(path.join(root,'d1-staging/app-native/tournament-entry-candidate.html'),'utf8')}});
+   assert.equal(page.status,200);assert.match(page.headers.get('content-security-policy'),/script-src 'self' 'nonce-/);assert.match(await page.text(),/大会エントリー/);
+   const roster=await lc('member/manage/list',ah,{},ee);assert.equal(roster.status,200);assert(JSON.stringify(await roster.json()).includes('1995-04-10'));
+   // Actual member withdrawal in a cloned DB: the added privacy triggers must
+   // not disturb the existing retirement workflow or historical finance rows.
+   assert.equal((await lc('member/manage/withdraw',ah,{memberId:mid,confirmMemberId:mid,operationId:'entry-http-withdraw'},ee)).status,200);
+   assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM app_entry_member_profiles WHERE member_id=?').get(mid).n,0);
+   assert(!JSON.stringify(sql.prepare('SELECT * FROM app_entry_profile_operations WHERE member_id=?').get(mid)).includes('1995-04-10'));
+   assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM app_entry_applications').get().n,1);
+   assert.equal((await reqEntry('list',bh,{})).status,401);
+   console.log('Entry HTTP: actual session, CSRF, role, profile, recruitment, submit/approve, export, page CSP, member roster, retirement PASS (SQLite only)');
+  }finally{if(sql!==original)sql.close();sql=original;fs.rmSync(dir,{recursive:true,force:true});}
+ }
+
  assert.equal((await visitorPageReq(bh)).status,200);
  assert.equal((await accessPageReq(bh)).status,403);
  const standalone=await attendancePageReq(bh);assert.equal(standalone.status,200);assert.match(await standalone.text(),/data-liff-id="[^"]+"/);
