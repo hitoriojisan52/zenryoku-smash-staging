@@ -339,3 +339,7 @@ body[data-sky-theme] .smash-card .smash-managed-filter-row button{width:auto;mar
 body.stage-ui[data-sky-theme] dialog.stage-has-toolbar:not(#ledgerDialog) .stage-dialog-toolbar:has(> .stage-dialog-toolbar-actions > button[id$="Refresh"]){display:flex;flex-wrap:wrap;}
 body.stage-ui[data-sky-theme] dialog.stage-has-toolbar:not(#ledgerDialog) .stage-dialog-toolbar:has(> .stage-dialog-toolbar-actions > button[id$="Refresh"]) > .stage-dialog-toolbar-actions{display:flex;flex-wrap:nowrap;}
 body[data-sky-theme] .d1-optional-actions:has(> button[hidden]:only-child){display:none!important;}
+
+body[data-sky-theme] .d1-section-heading{display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin:4px 0;}
+body[data-sky-theme] .d1-section-heading h3{flex:1;min-width:0;margin:0;overflow-wrap:anywhere;}
+body[data-sky-theme] .d1-section-heading button{flex:none;margin:0;white-space:nowrap;}
