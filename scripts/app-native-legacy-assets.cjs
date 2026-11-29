@@ -903,6 +903,7 @@ function legacyAssets(root){
   if(!assets[name]||!/<body\b/.test(assets[name])||!assets[name].includes('</head>'))throw Error('Sky UI asset contract: '+name);
   assets[name]=sky.decorate(name,assets[name].replace(/<body\b/,'<body data-sky-theme="premium-sport"').replace('</head>','<link rel="stylesheet" href="d1-sky-premium.css"></head>'));
  }
+ require('./d1-ui-toolbar.cjs').normalizeToolbars(assets);
  // Stamp only the existing content-versioned references, using final asset bytes.
  // No change to script order, unversioned references, or immutable movie URLs.
  const versionedPages={

@@ -324,3 +324,18 @@ body[data-sky-theme] select:is(:disabled,[aria-disabled="true"]){
 }
 body[data-sky-theme] select option:not(:disabled){background-color:#fff!important;color:#243b53!important;}
 body[data-sky-theme] select option:disabled{background-color:#e8edf2!important;color:#667583!important;}
+
+/* Shared D1 screen/section action rows; original business controls stay intact. */
+body[data-sky-theme] .d1-registration-header h1{margin:0;min-width:0;overflow-wrap:anywhere;}
+body[data-sky-theme] .d1-registration-header .header-btns{display:flex;flex:none;gap:4px;align-items:center;}
+body[data-sky-theme] .attendance-header-actions{flex-wrap:wrap;justify-content:flex-end;}
+body[data-sky-theme] .attendance-header #attendanceReload{margin:0;padding-inline:6px;}
+body[data-sky-theme] .d1-section-actions{display:flex;justify-content:flex-end;align-items:center;gap:4px;margin:4px 0;}
+body[data-sky-theme] .smash-card .d1-section-actions button{width:auto;margin:0;white-space:nowrap;}
+body[data-sky-theme] .smash-card .smash-managed-filter-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px;}
+body[data-sky-theme] .smash-card .smash-managed-filter-row select{width:100%;min-width:0;margin:0;}
+body[data-sky-theme] .smash-card .smash-managed-filter-row button{width:auto;margin:0;white-space:nowrap;}
+/* Keep refresh and close as a single right-hand group, even on narrow screens. */
+body.stage-ui[data-sky-theme] dialog.stage-has-toolbar:not(#ledgerDialog) .stage-dialog-toolbar:has(> .stage-dialog-toolbar-actions > button[id$="Refresh"]){display:flex;flex-wrap:wrap;}
+body.stage-ui[data-sky-theme] dialog.stage-has-toolbar:not(#ledgerDialog) .stage-dialog-toolbar:has(> .stage-dialog-toolbar-actions > button[id$="Refresh"]) > .stage-dialog-toolbar-actions{display:flex;flex-wrap:nowrap;}
+body[data-sky-theme] .d1-optional-actions:has(> button[hidden]:only-child){display:none!important;}
