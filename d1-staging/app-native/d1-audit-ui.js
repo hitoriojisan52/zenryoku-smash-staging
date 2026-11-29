@@ -60,9 +60,9 @@
    if(n!==epoch||!dlg.open||!allowed)return;
    if(!Array.isArray(v?.items)||!Number.isFinite(Date.parse(v.checkedAt))||v.items.some(x=>!Object.hasOwn(labels,x.state)||typeof x.label!=='string'||typeof x.reason!=='string'))throw Error();
    const visible=v.items.filter(x=>x.state!=='excluded');
-   const needs=visible.filter(attention).length,stopped=visible.filter(x=>x.state==='stopped').length,healthy=visible.filter(x=>x.state==='healthy').length,configured=visible.filter(x=>x.state==='configured').length;
+   const needs=visible.filter(attention).length,stopped=visible.filter(x=>x.state==='stopped').length,enabled=visible.filter(x=>x.state==='healthy'||x.state==='configured').length;
    const overview=el('div','','native-system-overview');overview.setAttribute('role','group');overview.setAttribute('aria-label','稼働状況の集計');
-   for(const [label,value,state] of [['正常',healthy,'healthy'],['設定有効',configured,'configured'],['停止',stopped,'stopped'],['要確認',needs,visible.some(x=>x.state==='error')?'error':'warning']]){
+   for(const [label,value,state] of [['有効',enabled,'healthy'],['停止',stopped,'stopped'],['要確認',needs,visible.some(x=>x.state==='error')?'error':'warning']]){
     const tile=el('div','','native-system-metric is-'+state);tile.append(el('span',label,'native-system-metric-label'),el('strong',String(value),'native-system-metric-value'));overview.append(tile);
    }
    list.append(overview);
@@ -71,7 +71,7 @@
     const entries=visible.filter(x=>keys.includes(x.key));if(!entries.length)continue;
     const group=el('details','','native-audit-card native-system-group'),summary=el('summary','');
     const level=entries.some(x=>x.state==='error')?'error':entries.some(attention)?'warning':entries.some(x=>x.state==='stopped')?'stopped':'configured';
-    summary.append(el('strong',name),el('span',level==='stopped'?'停止あり':level==='configured'?'正常・設定有効':labels[level],'native-system-state is-'+level));group.append(summary);
+    summary.append(el('strong',name),el('span',level==='stopped'?'停止あり':level==='configured'?'有効':labels[level],'native-system-state is-'+level));group.append(summary);
     group.open=level==='error'||level==='warning'||name==='システム基盤';
     for(const x of entries){const card=el('article','','native-system-item'),row=el('div','','native-system-status-row');row.append(el('strong',x.label),el('span',labels[x.state],'native-system-state is-'+x.state));card.append(row,el('p',x.reason));group.append(card);}
     list.append(group);
