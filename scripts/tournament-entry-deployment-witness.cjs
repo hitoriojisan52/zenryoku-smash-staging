@@ -36,4 +36,20 @@ function inspectEntryDeployment(read,{expect='absent'}={}){
  }
  return expect;
 }
-module.exports={namespaceSql,expectedEntrySchema,inspectEntryDeployment,rewardMismatchSql,claimsMismatchSql};
+// The first user-check activation only mounts entry business screens. No send,
+// scheduled reward or menu switch flags may be introduced through this path.
+const entryBinding='APP_NATIVE_TOURNAMENT_ENTRY_ENABLED';
+const entryCoreBindings=()=>[{name:entryBinding,type:'plain_text',text:'true'}];
+function entryCoreFromSurface(surface){
+ const b=surface?.settings?.bindings;if(!Array.isArray(b))fail('SURFACE');
+ const f=b.filter(x=>typeof x.name==='string'&&x.name.startsWith('APP_NATIVE_TOURNAMENT_ENTRY_'));
+ if(!f.length)return false;
+ if(f.length!==1||f[0].name!==entryBinding||f[0].type!=='plain_text'||f[0].text!=='true')fail('CORE_SURFACE');
+ return true;
+}
+function entryCoreRequest(marker,event,attempt,ref,mode){
+ if(marker===undefined||marker==='')return false;
+ if(marker!=='20261129-entry-core-approved'||event!=='push'||attempt!=='1'||ref!=='refs/heads/main'||mode!=='update-schedule')fail('APPROVAL_REQUIRED');
+ return true;
+}
+module.exports={namespaceSql,expectedEntrySchema,inspectEntryDeployment,rewardMismatchSql,claimsMismatchSql,entryCoreBindings,entryCoreFromSurface,entryCoreRequest};

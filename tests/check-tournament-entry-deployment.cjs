@@ -38,3 +38,27 @@ try{
  assert.equal(snapshot(),data);assert.equal(JSON.stringify(readFull("SELECT * FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' AND name NOT GLOB 'app_entry_*' ORDER BY name")),prior);
  console.log('PASS actual existing schema assembly + existing tournament duty journal: additive only, existing definitions and data unchanged');
 }finally{full.close();}
+
+// Activation is explicit and isolated; regular deploys do not request DDL.
+assert.equal(w.entryCoreRequest('', 'push','1','refs/heads/main','update-schedule'),false);
+const marker='20261129-entry-core-approved';
+assert.equal(w.entryCoreRequest(marker,'push','1','refs/heads/main','update-schedule'),true);
+for(const args of [[marker,'pull_request','1','refs/heads/main','update-schedule'],[marker,'push','2','refs/heads/main','update-schedule'],[marker,'push','1','refs/heads/other','update-schedule'],[marker,'push','1','refs/heads/main','inspect'],['wrong','push','1','refs/heads/main','update-schedule']])assert.throws(()=>w.entryCoreRequest(...args),/APPROVAL_REQUIRED/);
+const sf=bindings=>({settings:{bindings}});
+assert.equal(w.entryCoreFromSurface(sf([])),false);assert.equal(w.entryCoreFromSurface(sf(w.entryCoreBindings())),true);
+for(const extra of [{name:'APP_NATIVE_TOURNAMENT_ENTRY_SEND_ENABLED',type:'plain_text',text:'true'},{name:'APP_NATIVE_TOURNAMENT_ENTRY_REWARDS_ENABLED',type:'plain_text',text:'true'},{name:'APP_NATIVE_TOURNAMENT_ENTRY_MENU_ENABLED',type:'plain_text',text:'true'},{name:'APP_NATIVE_TOURNAMENT_ENTRY_MENU_SYNC_ENABLED',type:'plain_text',text:'true'}])assert.throws(()=>w.entryCoreFromSurface(sf([...w.entryCoreBindings(),extra])),/CORE_SURFACE/);
+assert.throws(()=>w.entryCoreFromSurface(sf([...w.entryCoreBindings(),...w.entryCoreBindings()])),/CORE_SURFACE/);
+assert.throws(()=>w.entryCoreFromSurface(sf([{...w.entryCoreBindings()[0],text:'false'}])),/CORE_SURFACE/);
+const deploy=require('../scripts/app-native-business-stage.cjs');
+const legacy=deploy.expectedSchema(...Array(15).fill(true)),withEntry=deploy.expectedSchema(...Array(16).fill(true));
+const defs=w.expectedEntrySchema();
+assert.deepEqual(withEntry.tables.filter(n=>!n.startsWith('app_entry_')),legacy.tables);
+assert.deepEqual(withEntry.triggers.filter(n=>!n.startsWith('app_entry_')),legacy.triggers);
+assert.deepEqual(withEntry.tables.filter(n=>n.startsWith('app_entry_')),defs.filter(x=>x[0]==='table').map(x=>x[1]).sort());
+assert.deepEqual(withEntry.triggers.filter(n=>n.startsWith('app_entry_')),defs.filter(x=>x[0]==='trigger').map(x=>x[1]).sort());
+assert.throws(()=>deploy.expectedSchema(...Array(15).fill(false),true),/ENTRY_SCHEMA_SCOPE/);
+// Old tournament detection accepts the new namespace only as a distinct flag,
+// never replaces the existing duty feature's binding.
+assert.equal(deploy.tournamentFromSurface(sf(w.entryCoreBindings())),false);
+assert.throws(()=>deploy.tournamentFromSurface(sf([{name:'APP_NATIVE_TOURNAMENT_UNKNOWN',type:'plain_text',text:'true'}])),/TOURNAMENT_SURFACE_INVALID/);
+console.log('PASS entry core activation: main first push only, exact distinct binding, side-effect flags refused, additive tables/triggers in existing deployment inventory');
