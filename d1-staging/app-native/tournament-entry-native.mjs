@@ -193,3 +193,54 @@ export async function saveEntryNotice({db,verifiedLineSubject:sub,body:b,auditHm
  const ss=[auth(db,sub,a,true),guard(db,'? IS NULL OR EXISTS(SELECT 1 FROM members WHERE member_id=? AND active=1 AND is_admin=1)',b.memberId,b.memberId),guard(db,'COALESCE((SELECT version FROM app_entry_notice_settings WHERE target=?),0)=?',target,b.expectedVersion),q(db,'INSERT INTO app_entry_notice_settings VALUES(?,?,1) ON CONFLICT(target) DO UPDATE SET enabled=excluded.enabled,version=version+1',target,Number(b.enabled)),q(db,`INSERT INTO ${t} VALUES(?,?,?,?,?,?,?)`,b.operationId,a.member_id,h,now.toISOString(),target,JSON.stringify(before),JSON.stringify(response))];
  return write({db,sub,a,admin:true,table:t,operationId:b.operationId,h,ss,response});
 }
+
+// History is an approved/elapsed approximation, not a result or attendance record.
+// Search is admin-only; detail reads are independently scoped and session fenced.
+const historyJoin=` FROM app_entry_applications a JOIN app_entry_tournaments t ON t.tournament_id=a.tournament_id JOIN app_entry_categories c ON c.tournament_id=a.tournament_id AND c.category_id=a.category_id`;
+const historyParticipant=`EXISTS(SELECT 1 FROM app_entry_players p WHERE p.application_id=a.application_id AND p.member_id=person.member_id)`;
+const historyWhere=`a.status='approved' AND t.event_date<(SELECT today FROM params)`;
+const peopleCte=`people AS (SELECT member_id,display_name AS name,name_kana,active,CASE WHEN active=1 THEN 'active' ELSE 'inactive' END AS member_status FROM members UNION ALL SELECT missing.member_id,'退会済み','',0,'withdrawn' FROM (SELECT member_id FROM app_entry_players WHERE member_id IS NOT NULL UNION SELECT owner_member_id FROM app_entry_applications) missing WHERE NOT EXISTS(SELECT 1 FROM members m WHERE m.member_id=missing.member_id))`;
+const historyRankExpr=kind=>`(SELECT rank FROM (SELECT COALESCE(a.final_rank,a.approved_rank) AS rank,t.event_date AS d,0 AS priority,t.tournament_id AS tie,0 AS v${historyJoin} WHERE ${historyWhere} AND ${historyParticipant} AND c.rank_kind='${kind}' AND COALESCE(a.final_rank,a.approved_rank) IS NOT NULL UNION ALL SELECT rank,manual_day,1,'',version FROM app_entry_rank_operations r WHERE r.member_id=person.member_id AND r.rank_kind='${kind}' AND r.version=(SELECT MAX(x.version) FROM app_entry_rank_operations x WHERE x.member_id=r.member_id AND x.rank_kind=r.rank_kind) AND r.manual_day<=(SELECT today FROM params)) ORDER BY d DESC,priority DESC,tie DESC,v DESC LIMIT 1)`;
+const historyStatusExpr=`COALESCE((SELECT a.status FROM app_entry_player_claims pc JOIN app_entry_applications a ON a.application_id=pc.application_id WHERE pc.tournament_id=(SELECT target FROM params) AND pc.member_id=person.member_id),'not_applied')`;
+const historyAge=`CASE WHEN p.birth_date IS NOT NULL AND p.birth_date<=(SELECT age_on FROM params) THEN CAST(substr((SELECT age_on FROM params),1,4) AS INTEGER)-CAST(substr(p.birth_date,1,4) AS INTEGER)-(substr((SELECT age_on FROM params),6,5)<substr(p.birth_date,6,5)) END`;
+export async function readEntryHistory({db,verifiedLineSubject:sub,body:b,now=new Date()}={}){
+ if(!b||typeof b!=='object'||!['mine','search','detail'].includes(b.mode))deny('invalid_input');
+ const a=await actor(db,sub,b.mode!=='mine'),admin=a.is_admin===1,today=dateJst(now);
+ if(b.mode==='search'){
+  optional(b,['mode'],['query','gender','minAge','maxAge','ageOn','associationYear','associationStatus','singlesRank','doublesRank','pastSinglesRank','pastDoublesRank','from','to','tournamentId','discipline','partnerMemberId','targetTournamentId','targetStatus','memberStatus','afterMemberId']);
+  const f=b,ageOnDay=f.ageOn??today,year=f.associationYear??Number(today.slice(0,4)),target=f.targetTournamentId??null;
+  if(!day(ageOnDay)||!Number.isInteger(year)||year<1900||year>9999||['minAge','maxAge'].some(k=>f[k]!==undefined&&(!Number.isInteger(f[k])||f[k]<0||f[k]>150))||f.minAge!==undefined&&f.maxAge!==undefined&&f.minAge>f.maxAge||f.gender!==undefined&&!['male','female','unset'].includes(f.gender)||f.associationStatus!==undefined&&!['registered','not_registered','unset'].includes(f.associationStatus)||f.targetStatus!==undefined&&(!target||!['pending','approved','not_applied'].includes(f.targetStatus))||f.memberStatus!==undefined&&!['active','inactive','withdrawn','all'].includes(f.memberStatus)||['from','to'].some(k=>f[k]!==undefined&&!day(f[k]))||f.from&&f.to&&f.from>f.to||['tournamentId','partnerMemberId','targetTournamentId','afterMemberId'].some(k=>f[k]!==undefined&&!id(f[k])))deny('invalid_input');
+  const params=[today,ageOnDay,year,target],where=[],values=[];
+  const filter=(sql,...v)=>{where.push(sql);values.push(...v)};
+  if((f.memberStatus??'active')!=='all')filter('person.member_status=?',f.memberStatus??'active');
+  if(f.afterMemberId)filter('person.member_id>?',f.afterMemberId);
+  if(f.query!==undefined){const s=txt(f.query,100);if(s)filter('(instr(person.name,?)>0 OR instr(person.name_kana,?)>0)',s,s);}
+  if(f.gender!==undefined)filter("COALESCE(p.gender,'unset')=?",f.gender);
+  if(f.minAge!==undefined)filter(`${historyAge}>=?`,f.minAge);
+  if(f.maxAge!==undefined)filter(`${historyAge}<=?`,f.maxAge);
+  if(f.associationStatus!==undefined)filter("COALESCE(y.registration_status,'unset')=?",f.associationStatus);
+  for(const [k,kind] of [['singlesRank','singles'],['doublesRank','doubles']])if(f[k]!==undefined)filter(`${historyRankExpr(kind)}=?`,txt(f[k],50,true));
+  for(const [k,kind] of [['pastSinglesRank','singles'],['pastDoublesRank','doubles']])if(f[k]!==undefined)filter(`EXISTS(SELECT 1${historyJoin} WHERE ${historyWhere} AND ${historyParticipant} AND c.rank_kind='${kind}' AND COALESCE(a.final_rank,a.approved_rank)=?)`,txt(f[k],50,true));
+  if(f.targetStatus!==undefined)filter(`${historyStatusExpr}=?`,f.targetStatus);
+  const conditions=[],eventValues=[];
+  for(const [k,sql] of [['from','t.event_date>=?'],['to','t.event_date<=?'],['tournamentId','t.tournament_id=?'],['discipline','instr(c.name,?)>0']])if(f[k]!==undefined){conditions.push(sql);eventValues.push(k==='discipline'?txt(f[k],100,true):f[k]);}
+  if(f.partnerMemberId){conditions.push('EXISTS(SELECT 1 FROM app_entry_players pp WHERE pp.application_id=a.application_id AND pp.member_id=? AND pp.member_id<>person.member_id)');eventValues.push(f.partnerMemberId);}
+  if(conditions.length)filter(`EXISTS(SELECT 1${historyJoin} WHERE ${historyWhere} AND ${historyParticipant} AND ${conditions.join(' AND ')})`,...eventValues);
+  // Only active members' current private profile values are used; withdrawn people
+  // are anonymous historical candidates, never reidentified by an old name.
+  const sql=`WITH params(today,age_on,association_year,target) AS (VALUES(?,?,?,?)),${peopleCte} SELECT person.member_id,person.name,person.name_kana,person.member_status,p.gender,${historyAge} AS age,COALESCE(y.registration_status,'unset') AS association_status,${historyRankExpr('singles')} AS singles_rank,${historyRankExpr('doubles')} AS doubles_rank,${historyStatusExpr} AS target_status,(SELECT COUNT(*)${historyJoin} WHERE ${historyWhere} AND ${historyParticipant}) AS past_count FROM people person LEFT JOIN app_entry_member_profiles p ON p.member_id=person.member_id AND person.active=1 LEFT JOIN app_entry_association_years y ON y.member_id=person.member_id AND person.active=1 AND y.association_year=(SELECT association_year FROM params) ${where.length?'WHERE '+where.join(' AND '):''} ORDER BY person.member_id LIMIT 26`;
+  const [,rows,targets]=await batch(db,[auth(db,sub,a,true),q(db,sql,...params,...values),q(db,'SELECT tournament_id FROM app_entry_tournaments WHERE tournament_id=?',target)]);
+  if(target&&!targets.length)deny('not_found');
+  return {mode:'search',members:rows.slice(0,25).map(r=>({memberId:r.member_id,name:r.name,nameKana:r.name_kana,memberStatus:r.member_status,gender:r.gender,age:r.age,associationStatus:r.association_status,singlesRank:r.singles_rank,doublesRank:r.doubles_rank,targetStatus:target?r.target_status:null,pastCount:r.past_count})),next:rows.length>25?rows[24].member_id:null,ageOn:ageOnDay,associationYear:year};
+ }
+ optional(b,['mode',...(b.mode==='detail'?['memberId']:[])],['before']);
+ const mid=b.mode==='mine'?a.member_id:b.memberId;if(!id(mid))deny('invalid_input');
+ if(b.before!==undefined&&(!Array.isArray(b.before)||b.before.length!==2||!day(b.before[0])||!id(b.before[1])))deny('invalid_input');
+ const cursor=b.before??[today,''];
+ const scope=`(a.owner_member_id=? OR EXISTS(SELECT 1 FROM app_entry_players own WHERE own.application_id=a.application_id AND own.member_id=?))`;
+ const sql=`SELECT a.application_id,t.tournament_id,t.name,t.event_date,t.venue,c.name AS category,COALESCE(a.final_rank,a.approved_rank) AS rank,a.requested_rank,a.approved_rank,a.final_rank,EXISTS(SELECT 1 FROM app_entry_players own WHERE own.application_id=a.application_id AND own.member_id=?) AS participant,CASE WHEN ?=1 OR a.owner_member_id=? THEN a.memo ELSE NULL END AS memo,
+ (SELECT json_group_array(json_object('name',x.name,'self',x.self)) FROM (SELECT CASE WHEN p.member_id IS NULL AND p.external_consent=1 THEN p.external_name WHEN p.member_id IS NOT NULL AND m.active=1 THEN m.display_name ELSE '退会済み' END AS name,COALESCE(p.member_id=?,0) AS self FROM app_entry_players p LEFT JOIN members m ON m.member_id=p.member_id WHERE p.application_id=a.application_id ORDER BY p.slot) x) AS players_json,
+ (SELECT json_group_array(json_object('at',r.at_raw,'reason',r.reason)) FROM (SELECT o.at_raw,o.reason FROM app_entry_operations o WHERE o.application_id=a.application_id AND o.reason IS NOT NULL AND json_extract(o.after_json,'$.status')='approved' AND json_extract(o.after_json,'$.action') IN ('edit','association_edit') ORDER BY o.at_raw DESC,o.operation_id DESC LIMIT 50) r) AS reasons_json${historyJoin} WHERE a.status='approved' AND t.event_date<? AND ${scope} AND (t.event_date<? OR (t.event_date=? AND a.application_id<?)) ORDER BY t.event_date DESC,a.application_id DESC LIMIT 51`;
+ const [,rows]=await batch(db,[auth(db,sub,a,b.mode==='detail'),q(db,sql,mid,Number(admin),a.member_id,mid,today,mid,mid,cursor[0],cursor[0],cursor[1])]);
+ return {mode:b.mode,records:rows.slice(0,50).map(r=>({applicationId:r.application_id,tournamentId:r.tournament_id,name:r.name,eventDate:r.event_date,venue:r.venue,category:r.category,rank:r.rank,requestedRank:r.requested_rank,approvedRank:r.approved_rank,finalRank:r.final_rank,participant:r.participant===1,memo:r.memo,players:JSON.parse(r.players_json),reasons:JSON.parse(r.reasons_json)})),next:rows.length>50?[rows[49].event_date,rows[49].application_id]:null};
+}

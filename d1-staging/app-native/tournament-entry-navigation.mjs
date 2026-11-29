@@ -10,8 +10,8 @@ export function entryLaunchTarget(search,enabled){
  if(q.getAll('entry').length!==1||q.get('entry')!=='tournamentEntry')return null;
  if(nested&&[...q.keys()].some(k=>!['entry','tournamentId','view'].includes(k)))return null;
  const ids=q.getAll('tournamentId'),views=q.getAll('view');
- if(ids.length>1||views.length>1||ids.length&&views.length||ids.length&&!/^[A-Za-z0-9_-]{1,100}$/.test(ids[0])||views.length&&views[0]!=='profiles')return null;
- return '/d1-app/liff/tournament-entry.html'+(ids.length?'?tournamentId='+encodeURIComponent(ids[0]):views.length?'?view=profiles':'');
+ if(ids.length>1||views.length>1||ids.length&&views.length||ids.length&&!/^[A-Za-z0-9_-]{1,100}$/.test(ids[0])||views.length&&!['profiles','history'].includes(views[0]))return null;
+ return '/d1-app/liff/tournament-entry.html'+(ids.length?'?tournamentId='+encodeURIComponent(ids[0]):views.length?'?view='+views[0]:'');
 }
 export function entryPageSelection(search){
  const q=new URLSearchParams(search);
@@ -42,5 +42,5 @@ export function entryManagementHtml(html){
  return once(html,'<div id="memberAccessMembers"></div>','<p><a class="btn-outline" href="/d1-app/liff/tournament-entry.html?view=profiles">大会用利用者情報（性別・生年月日・協会登録・ランク）</a></p><div id="memberAccessMembers"></div>');
 }
 export function entrySmashHtml(html){
- return once(html,'<div id="smashContent" hidden>','<div id="smashContent" hidden><section class="smash-card"><h2>大会エントリー</h2><a class="smash-menu-link" href="/d1-app/liff/tournament-entry.html">大会募集・申請状況・履歴</a></section>');
+ return once(html,'<div id="smashContent" hidden>','<div id="smashContent" hidden><section class="smash-card"><h2>大会エントリー</h2><a class="smash-menu-link" href="/d1-app/liff/tournament-entry.html">大会募集・申請状況</a><a class="smash-menu-link" href="/d1-app/liff/tournament-entry.html?view=history">大会参加履歴</a></section>');
 }

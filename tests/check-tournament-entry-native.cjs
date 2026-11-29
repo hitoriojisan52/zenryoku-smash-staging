@@ -106,6 +106,27 @@ await reject('changeEntryApplication','admin',{...trioApp,players:[...trioPlayer
 await reject('changeEntryApplication','admin',{...trioApp,answers:{team:{team:'七文字以上の名前'},players:[{},{},{}]}},'invalid_input','ENTRY_FIELDS');
 await call('changeEntryApplication','admin',trioApp);
 assert.equal((await exportCall('admin','trioCup')).applications[0].players.length,3);
+// History: participant/owner scope, current/manual rank, age and registration
+// filters, target application status, anonymous withdrawn partner, no public history.
+db0.exec("UPDATE members SET is_admin=0 WHERE member_id='alice'");
+const histAt=new Date('2027-02-02T00:00:00.000Z');
+const history=(m,b,time=histAt)=>call('readEntryHistory',m,b,time);
+const mine=await history('alice',{mode:'mine'});assert(mine.records.some(x=>x.applicationId==='rankapp2'&&x.participant&&x.rank==='4部'));assert(!mine.records.some(x=>x.tournamentId==='trioCup'));
+assert(!JSON.stringify(mine).includes(subjects.alice));assert(!JSON.stringify(mine).includes('birthDate'));
+await assert.rejects(history('alice',{mode:'detail',memberId:'bob'}),e=>e.code==='forbidden');await assert.rejects(history('bob',{mode:'search'}),e=>e.code==='forbidden');await assert.rejects(history('bob',{mode:'mine',memberId:'alice'}),e=>e.code==='invalid_input');
+const search=(b,time=histAt)=>history('admin',{mode:'search',...b},time);
+let found=await search({singlesRank:'4部',gender:'female',ageOn:'2027-02-02',minAge:25,maxAge:25,associationYear:2026,associationStatus:'not_registered',pastSinglesRank:'4部'});assert.deepEqual(found.members.map(x=>x.memberId),['alice']);
+found=await search({targetTournamentId:'freeCup2',targetStatus:'pending'});assert(found.members.some(x=>x.memberId==='bob'));assert(!found.members.some(x=>x.memberId==='alice'));
+found=await search({targetTournamentId:'freeCup2',targetStatus:'not_applied'});assert(found.members.some(x=>x.memberId==='alice'));
+const otherRank=(await call('readEntryProfiles','admin',{},histAt)).members.find(x=>x.memberId==='other').ranks.singles;await call('saveEntryRank','admin',{operationId:op(),memberId:'other',rankKind:'singles',rank:'候補ランク',reason:'初期登録',basis:otherRank.basis},histAt);found=await search({query:'other',singlesRank:'候補ランク'});assert(found.members.some(x=>x.memberId==='other'&&x.pastCount===0)); // no past event needed
+found=await search({tournamentId:'rank2',from:'2027-02-01',to:'2027-02-01',discipline:'シングルス'});assert.deepEqual(found.members.map(x=>x.memberId),['alice']);
+await assert.rejects(search({targetStatus:'approved'}),e=>e.code==='invalid_input');await assert.rejects(search({targetTournamentId:'missing',targetStatus:'not_applied'}),e=>e.code==='not_found');
+const past=await history('admin',{mode:'detail',memberId:'alice'});assert.equal(past.records.length,mine.records.length);assert(!JSON.stringify(past).includes(subjects.alice));
+// Former member names are not returned even if a historical player row remains.
+const later=new Date('2027-03-04T00:00:00Z');const before=await history('alice',{mode:'mine'},later);assert(before.records.find(x=>x.applicationId==='trioApp').players.some(x=>x.name==='bob'));db0.exec("UPDATE members SET active=0 WHERE member_id='bob'");const anon=await history('alice',{mode:'mine'},later);assert(anon.records.find(x=>x.applicationId==='trioApp').players.some(x=>x.name==='退会済み'));assert(!anon.records.find(x=>x.applicationId==='trioApp').players.some(x=>x.name==='bob'));db0.exec("UPDATE members SET active=1 WHERE member_id='bob'");
+found=await search({partnerMemberId:'bob',tournamentId:'trioCup'},later);assert.deepEqual(found.members.map(x=>x.memberId),['alice']);
+for(let i=0;i<28;i++)db0.prepare('INSERT INTO members VALUES(?,?,?,?,?,?)').run('paged-'+String(i).padStart(2,'0'),'U'+(100+i).toString(16).padStart(32,'0'),1,0,'ページ検証','ページケンショウ');const p1=await search({query:'ページ検証'});const p2=await search({query:'ページ検証',afterMemberId:p1.next});assert.equal(p1.members.length,25);assert.equal(p2.members.length,3);assert.equal(p2.next,null);assert.equal(new Set([...p1.members,...p2.members].map(x=>x.memberId)).size,28);
+console.log('PASS: elapsed-only history, admin search and private member history, current/past rank, age, association, target status, anonymized former partner');
 console.log('PASS: approved-only export, current profile, registration year, admin authorization, trio gender and name-length constraints');
 console.log('PASS: free LINE adapter actual committed-receipt flow, provider payload, no replay, non-free quota refusal');
 console.log('PASS: recruitment state at date boundary, opt-in recipients, owner-only decision, no-op edits, unknown follower/quota, lost provider reply, disabled/no retroactive, commit receipt replay');
