@@ -1909,6 +1909,7 @@ const {DatabaseSync}=require('node:sqlite');
  const disabledParticipation=Object.fromEntries((await readSystemStatus({db:ne.APP_NATIVE_BFF_DB,env:appEnv,features:{members:true,participation:false},now:scheduled})).items.map(x=>[x.key,x]));
  assert.equal(disabledParticipation.application.state,'configured');assert.equal(disabledParticipation.visitor.state,'stopped');assert.equal(disabledParticipation.visitorDecision.state,'stopped');
  console.log('Developer system status: real SQLite settings, authorization, read-only, independent send gate and no provider PASS');
+ await require('./check-developer-system-status.cjs')();
  console.log('Dedicated application notification: real committed SQLite request, mock LINE push one recipient, duplicate suppression, scheduled send disabled PASS');
  // Synthetic history only: a later continuation must display its own processing time.
  const noticeEntry={kind:'follow',dates:['架空日程'],names:['架空会員'],count:1,estimated:1,status:'accepted',reason:'API受付成功'};

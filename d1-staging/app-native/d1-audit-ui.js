@@ -45,7 +45,9 @@
  'use strict';
  const $=id=>document.getElementById(id),open=$('d1SystemStatusOpen'),dlg=$('d1SystemStatusDialog');if(!open||!dlg)return;
  const refresh=$('d1SystemStatusRefresh'),status=$('d1SystemStatusMessage'),list=$('d1SystemStatusList'),checked=$('d1SystemStatusChecked');
- const labels={configured:'設定有効',stopped:'停止中',limited:'限定検証',unknown:'未確認',excluded:'対象外'};
+ const labels={configured:'設定有効',healthy:'正常',stopped:'停止中',limited:'限定検証',unknown:'未確認',warning:'要確認',error:'異常',excluded:'対象外'};
+ const groups=[['システム基盤',['environment','worker','database','version','line']],['基本業務機能',['membership','attendance','collection','ledger','receipt','match','guest','tournament']],['LINE通知',['application','visitor','visitorDecision','follow','group','entryApplication','entryDecision']],['定時自動処理',['scheduleAuto','absenceAuto','noticeRun']],['大会エントリー',['entry','entryTitles','entryRanks','entryMenu','entryRewards']],['マイ☆スマッシュ',['smash','gacha','tickets','pool','cardInit','images','cards','samples']]];
+ const attention=x=>['unknown','warning','error','limited'].includes(x.state);
  let allowed=false,epoch=0,loading=false;
  const el=(tag,text,cls)=>{const n=document.createElement(tag);n.textContent=text;if(cls)n.className=cls;return n;};
  const message=(kind,text)=>{status.className='stage-system-message stage-system-message--'+kind;status.textContent=text;};
@@ -57,12 +59,21 @@
    const v=await w.SMD1Transport.call('/api/developer/system-status',{});
    if(n!==epoch||!dlg.open||!allowed)return;
    if(!Array.isArray(v?.items)||!Number.isFinite(Date.parse(v.checkedAt))||v.items.some(x=>!Object.hasOwn(labels,x.state)||typeof x.label!=='string'||typeof x.reason!=='string'))throw Error();
-   for(const x of v.items){
-    const card=el('article','','native-audit-card'),row=el('div','','native-system-status-row');
-    row.append(el('strong',x.label),el('span',labels[x.state],'native-system-state is-'+x.state));card.append(row,el('p',x.reason));list.append(card);
+   const visible=v.items.filter(x=>x.state!=='excluded');
+   const needs=visible.filter(attention).length,stopped=visible.filter(x=>x.state==='stopped').length,healthy=visible.filter(x=>x.state==='healthy').length,configured=visible.filter(x=>x.state==='configured').length;
+   const overview=el('p','正常 '+healthy+'・設定有効 '+configured+'・停止 '+stopped+'・要確認 '+needs,'native-audit-card native-system-overview');list.append(overview);
+   const known=new Set(groups.flatMap(g=>g[1]));
+   for(const [name,keys] of [...groups,['その他',visible.filter(x=>!known.has(x.key)).map(x=>x.key)]]){
+    const entries=visible.filter(x=>keys.includes(x.key));if(!entries.length)continue;
+    const group=el('details','','native-audit-card native-system-group'),summary=el('summary','');
+    const level=entries.some(x=>x.state==='error')?'error':entries.some(attention)?'warning':entries.some(x=>x.state==='stopped')?'stopped':'configured';
+    summary.append(el('strong',name),el('span',level==='stopped'?'停止あり':level==='configured'?'正常・設定有効':labels[level],'native-system-state is-'+level));group.append(summary);
+    group.open=level==='error'||level==='warning'||name==='システム基盤';
+    for(const x of entries){const card=el('article','','native-system-item'),row=el('div','','native-system-status-row');row.append(el('strong',x.label),el('span',labels[x.state],'native-system-state is-'+x.state));card.append(row,el('p',x.reason));group.append(card);}
+    list.append(group);
    }
    checked.textContent='確認日時：'+w.SMDate.dateTimeJst(v.checkedAt);
-   message(v.items.some(x=>x.state==='unknown')?'warning':'neutral',v.items.some(x=>x.state==='unknown')?'一部の状態を確認できませんでした。':'');
+   message(visible.some(x=>x.state==='error')?'error':needs?'warning':'neutral',needs?'要確認の項目があります。各分類を開いて確認してください。':'');
   }catch{if(n===epoch&&dlg.open){clear();message('error','システム稼働状況を取得できませんでした。');}}
   finally{if(n===epoch){loading=false;refresh.disabled=false;}}
  }
