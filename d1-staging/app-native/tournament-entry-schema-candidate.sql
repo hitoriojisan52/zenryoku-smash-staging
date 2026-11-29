@@ -1,0 +1,100 @@
+-- Issue #731: isolated, unmounted D1 candidate. Never apply to an actual DB before approval.
+-- Existing tournament duty tables and ticket journal are deliberately untouched.
+CREATE TABLE app_entry_tournaments (
+ tournament_id TEXT PRIMARY KEY NOT NULL,
+ name TEXT NOT NULL CHECK(length(trim(name)) BETWEEN 1 AND 200),
+ event_date TEXT NOT NULL CHECK(length(event_date)=10),
+ venue TEXT NOT NULL,
+ recruitment_open INTEGER NOT NULL DEFAULT 0 CHECK(recruitment_open IN (0,1)),
+ recruitment_deadline TEXT,
+ association_deadline TEXT,
+ version INTEGER NOT NULL DEFAULT 1 CHECK(version>=1)
+);
+CREATE TABLE app_entry_categories (
+ tournament_id TEXT NOT NULL REFERENCES app_entry_tournaments(tournament_id),
+ category_id TEXT NOT NULL,
+ name TEXT NOT NULL,
+ player_count INTEGER NOT NULL CHECK(player_count>=1),
+ PRIMARY KEY(tournament_id,category_id)
+);
+CREATE TABLE app_entry_applications (
+ application_id TEXT PRIMARY KEY NOT NULL,
+ tournament_id TEXT NOT NULL,
+ category_id TEXT NOT NULL,
+ owner_member_id TEXT NOT NULL,
+ status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','approved','rejected','withdrawn')),
+ requested_rank TEXT,
+ approved_rank TEXT,
+ final_rank TEXT,
+ version INTEGER NOT NULL DEFAULT 1 CHECK(version>=1),
+ UNIQUE(application_id,tournament_id),
+ FOREIGN KEY(tournament_id,category_id) REFERENCES app_entry_categories(tournament_id,category_id)
+);
+CREATE TABLE app_entry_players (
+ application_id TEXT NOT NULL,
+ tournament_id TEXT NOT NULL,
+ slot INTEGER NOT NULL CHECK(slot>=1),
+ member_id TEXT,
+ external_name TEXT,
+ external_affiliation TEXT,
+ external_consent INTEGER NOT NULL DEFAULT 0 CHECK(external_consent IN (0,1)),
+ PRIMARY KEY(application_id,slot),
+ FOREIGN KEY(application_id,tournament_id) REFERENCES app_entry_applications(application_id,tournament_id),
+ CHECK((member_id IS NOT NULL AND external_name IS NULL AND external_affiliation IS NULL AND external_consent=0) OR
+ (member_id IS NULL AND external_name IS NOT NULL AND length(trim(external_name))>0 AND external_consent=1))
+);
+-- One internal player per tournament, across every category and owner. External
+-- candidates intentionally have no global identity or automatic name matching.
+CREATE TABLE app_entry_player_claims (
+ tournament_id TEXT NOT NULL,
+ member_id TEXT NOT NULL,
+ application_id TEXT NOT NULL,
+ PRIMARY KEY(tournament_id,member_id),
+ FOREIGN KEY(application_id,tournament_id) REFERENCES app_entry_applications(application_id,tournament_id)
+);
+CREATE TRIGGER app_entry_player_claim_insert AFTER INSERT ON app_entry_players
+WHEN NEW.member_id IS NOT NULL AND EXISTS(SELECT 1 FROM app_entry_applications WHERE application_id=NEW.application_id AND status IN ('pending','approved'))
+BEGIN
+ INSERT INTO app_entry_player_claims VALUES(NEW.tournament_id,NEW.member_id,NEW.application_id);
+END;
+CREATE TRIGGER app_entry_player_claim_delete AFTER DELETE ON app_entry_players
+WHEN OLD.member_id IS NOT NULL
+BEGIN
+ DELETE FROM app_entry_player_claims WHERE tournament_id=OLD.tournament_id AND member_id=OLD.member_id AND application_id=OLD.application_id;
+END;
+-- Replace player rows in the same guarded transaction, rather than in-place identity changes.
+CREATE TRIGGER app_entry_player_no_update BEFORE UPDATE ON app_entry_players
+BEGIN SELECT RAISE(ABORT,'ENTRY_PLAYER_REPLACE_REQUIRED'); END;
+CREATE TRIGGER app_entry_release_claim AFTER UPDATE OF status ON app_entry_applications
+WHEN OLD.status IN ('pending','approved') AND NEW.status IN ('rejected','withdrawn')
+BEGIN DELETE FROM app_entry_player_claims WHERE application_id=NEW.application_id; END;
+CREATE TRIGGER app_entry_terminal_no_reopen BEFORE UPDATE OF status ON app_entry_applications
+WHEN OLD.status IN ('rejected','withdrawn') AND NEW.status<>OLD.status
+BEGIN SELECT RAISE(ABORT,'ENTRY_NEW_APPLICATION_REQUIRED'); END;
+CREATE TRIGGER app_entry_identity_immutable BEFORE UPDATE OF tournament_id,application_id ON app_entry_applications
+WHEN NEW.tournament_id<>OLD.tournament_id OR NEW.application_id<>OLD.application_id
+BEGIN SELECT RAISE(ABORT,'ENTRY_IDENTITY_IMMUTABLE'); END;
+CREATE TABLE app_entry_operations (
+ operation_id TEXT PRIMARY KEY NOT NULL,
+ application_id TEXT NOT NULL REFERENCES app_entry_applications(application_id),
+ actor_member_id TEXT NOT NULL,
+ request_hash TEXT NOT NULL,
+ at_raw TEXT NOT NULL,
+ before_json TEXT NOT NULL CHECK(json_valid(before_json)),
+ after_json TEXT NOT NULL CHECK(json_valid(after_json)),
+ response_json TEXT NOT NULL CHECK(json_valid(response_json)),
+ reason TEXT
+);
+-- No migration/backfill from old Sheets. Missing profile/registration means unset.
+CREATE TABLE app_entry_member_profiles (
+ member_id TEXT PRIMARY KEY NOT NULL,
+ gender TEXT CHECK(gender IS NULL OR length(trim(gender))>0),
+ birth_date TEXT CHECK(birth_date IS NULL OR length(birth_date)=10),
+ version INTEGER NOT NULL DEFAULT 1 CHECK(version>=1)
+);
+CREATE TABLE app_entry_association_years (
+ member_id TEXT NOT NULL,
+ association_year INTEGER NOT NULL CHECK(association_year BETWEEN 1900 AND 9999),
+ registration_status TEXT NOT NULL CHECK(registration_status IN ('registered','not_registered','unset')),
+ PRIMARY KEY(member_id,association_year)
+);
