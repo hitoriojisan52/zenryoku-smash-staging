@@ -1,8 +1,8 @@
-/* Native admin-only receipt result review, strictly read-only. */
+/* Native receipt review and separately enabled admin-only management. */
 (function(w){
  'use strict';
  const $=id=>document.getElementById(id),open=$('d1ReceiptReviewOpen'),dlg=$('d1ReceiptReviewDialog'),list=$('d1ReceiptReviewRecords'),refresh=$('d1ReceiptReviewRefresh'),next=$('d1ReceiptReviewNext');
- let authorized=false,cursor=null;
+ let authorized=false,cursor=null,managementEnabled=false;
  const el=(tag,text)=>{const n=document.createElement(tag);n.textContent=text;return n;};
  async function inspect(item,note,button){
   if(!authorized||!dlg.open||w.SMStageUX.isBusy())return;
@@ -31,9 +31,92 @@
    cursor=v.next;
   });}catch(e){cursor=null;await w.SMStageUX.showError(e);}finally{refresh.disabled=false;next.disabled=!cursor;}
  }
- open.addEventListener('click',()=>{if(!authorized||w.SMStageUX.isBusy())return;list.replaceChildren();cursor=null;dlg.showModal();void load();});
+ open.addEventListener('click',()=>{if(!authorized||manageWorking||w.SMStageUX.isBusy())return;list.replaceChildren();cursor=null;dlg.showModal();if(managementEnabled)void manageLoad().then(()=>{if(dlg.open&&!manageWorking)void load();});else void load();});
  refresh.addEventListener('click',()=>void load());next.addEventListener('click',()=>{if(cursor)void load(cursor,true);});
  $('d1ReceiptReviewClose').addEventListener('click',()=>{if(!dlg.inert)dlg.close();});
- dlg.addEventListener('close',()=>{cursor=null;list.replaceChildren();next.disabled=true;});
- w.SMD1ReceiptReview=Object.freeze({setup(actor){authorized=actor?.role==='admin'&&(actor?.developerFeaturesEnabled!==true||actor?.developerAvailable===true)&&actor?.receiptAvailable===true;open.hidden=!authorized;open.disabled=!authorized;}});
+ dlg.addEventListener('close',()=>{cursor=null;list.replaceChildren();next.disabled=true;manageEpoch++;manageRecords=[];manageCursor=null;manageComplete=false;manageList.replaceChildren();});
+ // Management is separately disabled until the new schema and adapter are approved.
+ const section=el('section',''),summary=el('p',''),manageList=el('div',''),manageStatus=el('p','');
+ const button=(label,cls='btn-outline')=>{const b=el('button',label);b.type='button';b.className=cls;return b;};
+ const reload=button('🔄 更新','btn-blue'),more=button('次の10件'),bulk=button('削除可能な領収書を一括削除','btn-danger');
+ const controls=el('div','');controls.className='modal-actions';controls.append(reload,more,bulk);
+ section.hidden=true;section.append(el('h3','領収書の分類・整理'),summary,manageStatus,controls,manageList,el('h3','保存結果不明のアップロード照合'));
+ dlg.insertBefore(section,list);
+ let manageEpoch=0,manageRecords=[],manageCursor=null,manageComplete=false,manageWorking=false;
+ const states={used:'使用中',eligible:'削除候補',protected:'復旧用・判定不能（保護）',unknown:'保存・削除結果不明',trashed:'整理済み'};
+ const target=x=>({rowId:x.rowId,attachmentId:x.recordId});
+ const validRecord=x=>x&&Object.hasOwn(states,x.state)&&typeof x.recordId==='string'&&typeof x.rowId==='string'&&typeof x.recordedAt==='string'&&(x.size===null||Number.isSafeInteger(x.size))&&(x.state!=='eligible'&&x.mode!=='trash'||/^RA-[a-f0-9]{64}$/.test(x.recordId));
+ const notice=(message,kind='neutral')=>{manageStatus.textContent=message;manageStatus.className='stage-system-message stage-system-message--'+kind;};
+ function controlsState(){reload.disabled=manageWorking;more.disabled=manageWorking||!manageCursor;bulk.disabled=manageWorking||!manageComplete||!manageRecords.some(x=>x.state==='eligible');for(const b of manageList.querySelectorAll('button'))b.disabled=manageWorking;}
+ function render(){
+  const counts=Object.fromEntries(Object.keys(states).map(k=>[k,manageRecords.filter(x=>x.state===k).length]));
+  summary.textContent=(manageComplete?'全取得済み':'読み込み済みの記録（未完了）')+'：'+Object.entries(states).map(([k,label])=>label+' '+counts[k]+'件').join(' ／ ');
+  manageList.replaceChildren();
+  for(const x of manageRecords){
+   if(!['eligible','unknown'].includes(x.state)||x.mode==='upload')continue;
+   const card=el('section','');card.className='visitor-card';
+   card.append(el('strong',(x.date?w.SMDate.date(x.date):'日付不明')+' '+(x.kind==='practice'?'練習日':x.kind==='reimbursement'?'立替精算':'')+'　'+states[x.state]));
+   if(x.fileName)card.append(el('p',x.fileName+'（'+Math.ceil(x.size/1024)+' KB）'));
+   card.append(el('p','記録日時：'+w.SMDate.dateTimeJst(x.recordedAt)));
+   const actions=el('div','');actions.className='modal-actions';
+   if(x.state==='eligible'){
+    const view=button('領収書表示'),del=button('削除','btn-danger');view.addEventListener('click',()=>void preview(x));del.addEventListener('click',()=>void dispose([x]));actions.append(view,del);
+   }else if(x.mode==='trash'){
+    const check=button('削除結果を照合');check.addEventListener('click',()=>void reconcileTrash(x));actions.append(check);
+   }
+   card.append(actions);manageList.append(card);
+  }
+  controlsState();
+ }
+ async function manageLoad(append=false){
+  if(!managementEnabled||!dlg.open||manageWorking||w.SMStageUX.isBusy())return;
+  const epoch=++manageEpoch;manageWorking=true;controlsState();notice('領収書の分類を読み込んでいます…','processing');
+  if(!append){manageRecords=[];manageCursor=null;manageComplete=false;render();}
+  try{
+   const v=await w.SMD1Transport.call('/api/receipt/manage-list',{after:append?manageCursor:null});
+   if(epoch!==manageEpoch||!dlg.open)return;
+   if(!Array.isArray(v?.records)||v.records.length>10||v.records.some(x=>!validRecord(x))||!(v.next===null||typeof v.next==='string')||v.next!==null&&(v.next!==v.records.at(-1)?.recordId||v.next===manageCursor)||v.records.some(x=>manageRecords.some(y=>y.recordId===x.recordId)))throw Error('領収書の分類を確認できません。');
+   manageRecords.push(...v.records);manageCursor=v.next;manageComplete=v.next===null;notice('添付履歴から分類しています。実ファイルの存在・削除権限は削除時に再確認します。');
+  }catch(e){if(epoch===manageEpoch){manageComplete=false;manageCursor=null;notice('分類を確認できませんでした。更新してください。','error');}}
+  finally{manageWorking=false;if(epoch===manageEpoch&&dlg.open)render();}
+ }
+ function mark(x){x.state='trashed';x.mode=null;render();}
+ async function dispose(items){
+  if(!managementEnabled||!dlg.open||manageWorking||w.SMStageUX.isBusy()||!items.length||items.some(x=>x.state!=='eligible')||!w.confirm(items.length+'件の差し替え前の領収書をゴミ箱に移動します。よろしいですか？'))return;
+  const epoch=manageEpoch;manageWorking=true;controlsState();let completed=0;
+  try{
+   for(const x of items){
+    if(!dlg.open||epoch!==manageEpoch)break;
+    notice('領収書を整理しています… '+completed+' / '+items.length,'processing');
+    const v=await w.SMD1Transport.call('/api/receipt/manage-trash',target(x));
+    if(v?.status!=='trashed'||v.attachmentId!==x.recordId)throw Error('削除結果不明');
+    completed++;if(epoch===manageEpoch&&dlg.open)mark(x);
+   }
+   if(epoch===manageEpoch)notice('✅ '+completed+'件のゴミ箱移動を確認しました。'+(completed<items.length?' 残りは未実行です。':''),'success');
+  }catch(e){if(epoch===manageEpoch){manageRecords=[];manageCursor=null;manageComplete=false;notice('⚠️ '+completed+'件の完了を確認しました。次の削除は停止しました。結果不明の場合は再削除せず、更新して照合してください。','warning');}}
+  finally{manageWorking=false;if(epoch===manageEpoch&&dlg.open)render();}
+ }
+ async function reconcileTrash(x){
+  if(!managementEnabled||!dlg.open||manageWorking||w.SMStageUX.isBusy()||x.mode!=='trash')return;
+  const epoch=manageEpoch;manageWorking=true;controlsState();
+  try{const v=await w.SMD1Transport.call('/api/receipt/manage-reconcile',target(x));if(v?.status!=='trashed'||v.attachmentId!==x.recordId)throw Error('削除結果不明');if(epoch===manageEpoch){mark(x);notice('✅ ゴミ箱移動済みと確認しました。','success');}}
+  catch(e){if(epoch===manageEpoch)notice('⚠️ 削除結果を確定できません。再削除しないでください。','warning');}
+  finally{manageWorking=false;if(epoch===manageEpoch&&dlg.open)controlsState();}
+ }
+ const previewDialog=$('receiptPreviewDialog'),image=$('receiptPreviewImage');let previewUrl='',previewEpoch=0,ownsPreview=false;
+ function clearPreview(){previewEpoch++;if(previewUrl){URL.revokeObjectURL(previewUrl);previewUrl='';}image.removeAttribute('src');image.hidden=true;w.SMReceiptPdf.clear();}
+ previewDialog.addEventListener('close',()=>{if(ownsPreview){ownsPreview=false;clearPreview();}});
+ async function preview(x){
+  if(!managementEnabled||!dlg.open||manageWorking||w.SMStageUX.isBusy()||x.state!=='eligible'||previewDialog.open)return;
+  clearPreview();ownsPreview=true;const epoch=previewEpoch;manageWorking=true;controlsState();previewDialog.showModal();w.SMReceiptPdf.status('領収書を取得しています…','processing');
+  try{const v=await w.SMD1Transport.call('/api/receipt/manage-preview',target(x));if(epoch!==previewEpoch||!previewDialog.open)return;
+   if(v?.rowId!==x.rowId||!['application/pdf','image/png','image/jpeg','image/webp'].includes(v.mimeType)||typeof v.base64!=='string'||v.base64.length>2000000)throw Error('領収書');
+   const bytes=Uint8Array.from(atob(v.base64),c=>c.charCodeAt(0));if(bytes.length<5||bytes.length>1500000)throw Error('領収書');
+   $('receiptPreviewInfo').textContent=v.fileName||'';
+   if(v.mimeType==='application/pdf')await w.SMReceiptPdf.open(bytes);else{previewUrl=URL.createObjectURL(new Blob([bytes],{type:v.mimeType}));image.src=previewUrl;image.hidden=false;w.SMReceiptPdf.status('','neutral');}
+  }catch(e){if(epoch===previewEpoch&&previewDialog.open)w.SMReceiptPdf.status('領収書を表示できませんでした。','error');}
+  finally{manageWorking=false;if(dlg.open)controlsState();}
+ }
+ reload.addEventListener('click',()=>void manageLoad());more.addEventListener('click',()=>void manageLoad(true));bulk.addEventListener('click',()=>void dispose(manageRecords.filter(x=>x.state==='eligible')));
+ w.SMD1ReceiptReview=Object.freeze({setup(actor){authorized=actor?.role==='admin'&&(actor?.developerFeaturesEnabled!==true||actor?.developerAvailable===true)&&actor?.receiptAvailable===true;managementEnabled=authorized&&actor?.receiptManagementAvailable===true;section.hidden=!managementEnabled;open.hidden=!authorized;open.disabled=!authorized;}});
 })(window);

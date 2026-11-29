@@ -1588,6 +1588,23 @@ const {DatabaseSync}=require('node:sqlite');
  const en=await lc('developer/enroll',headers(devLogin,pendingDev.csrfToken),{phrase},devEnv);assert.equal(en.status,200);assert.equal((await en.json()).data.enrolled,true);
  const devInfo=await session(devLogin,devEnv);assert.equal(devInfo.developerAvailable,true);assert.equal(devInfo.developerEnrollmentAvailable,false);assert.equal(devInfo.role,'admin');
  assert.equal((await lc('developer/enroll',headers(devLogin,devInfo.csrfToken),{phrase:'2'.repeat(32)},devEnv)).status,403);
+ // Receipt management stays closed until separately enabled, with real HTTP/session/CSRF fencing.
+ {const receiptEnv={...devEnv,APP_NATIVE_RECEIPT_ENABLED:'true',APP_NATIVE_RECEIPT_GAS_URL:'https://script.google.com/macros/s/'+'a'.repeat(60)+'/exec',APP_NATIVE_RECEIPT_GAS_KEY:'c'.repeat(64)},on={...receiptEnv,APP_NATIVE_RECEIPT_MANAGEMENT_ENABLED:'true'},head=headers(devLogin,devInfo.csrfToken),routes=['manage-list','manage-preview','manage-trash','manage-reconcile'];
+  const invoke=(route,h,e,b={after:null})=>lc('receipt/'+route,h,b,e);
+  for(const route of routes){assert.equal((await invoke(route,head,receiptEnv)).status,404);assert.equal((await invoke(route,lh,on)).status,401);assert.equal((await invoke(route,{...head,origin:'https://foreign.invalid'},on)).status,403);assert.equal((await invoke(route,headers(devLogin),on)).status,403);}
+  assert.equal((await session(devLogin,receiptEnv)).receiptManagementAvailable,undefined);
+  assert.equal((await session(devLogin,on)).receiptManagementAvailable,true);
+  // OIDC and LIFF sessions of the same enrolled member share live authority.
+  assert.equal((await session(oidcDev,on)).developerAvailable,true);
+  try{
+   assert.notEqual((await invoke('manage-list',head,on)).status,200,'missing guards must fail closed');
+   for(const p of ['receipt-guards-candidate.sql','receipt-trash-guards-candidate.sql'])sql.exec(fs.readFileSync(path.join(root,'d1-staging/app-native',p),'utf8'));
+   const list=await invoke('manage-list',head,on);assert.equal(list.status,200);assert.deepEqual((await list.json()).data.records,[]);
+   for(const route of routes.slice(1))assert.equal((await invoke(route,head,on,{rowId:'R-fictional',attachmentId:'RA-'+'f'.repeat(64)})).status,409);
+  }finally{for(const x of sql.prepare("SELECT name FROM sqlite_master WHERE type='trigger' AND name LIKE 'tr_native_receipt_%'").all())sql.exec('DROP TRIGGER '+x.name);}
+  console.log('Receipt management HTTP gate: disabled, anonymous, CSRF, developer, missing guards and authenticated list PASS');
+ }
+
  sql.exec(fs.readFileSync(path.join(root,'d1-staging/app-native/my-smash-publication-candidate.sql'),'utf8'));
  {const e={...devEnv,APP_NATIVE_MY_SMASH_ENABLED:'true'},head=headers(devLogin,devInfo.csrfToken),body={year:2000,before:null};
   assert.equal((await lc('my-smash/activity',head,body,devEnv)).status,404);
@@ -1679,6 +1696,7 @@ const {DatabaseSync}=require('node:sqlite');
  sql.prepare("INSERT INTO members(member_id,display_name,line_user_id,active,is_admin,name_kana) VALUES('M-DEV-SECOND','架空第二管理者',?,1,1,'カクウ')").run(second);
  subject=second;const otherLogin=await login(devEnv),otherInfo=await session(otherLogin,devEnv),otherHead=headers(otherLogin,otherInfo.csrfToken);
  assert.equal(otherInfo.developerAvailable,false);
+ assert.equal((await lc('receipt/manage-list',otherHead,{after:null},{...devEnv,APP_NATIVE_RECEIPT_ENABLED:'true',APP_NATIVE_RECEIPT_MANAGEMENT_ENABLED:'true'})).status,403);
  assert.equal((await lc('member/manage/role',otherHead,{memberId:dev,role:'member',expectedRole:'admin',operationId:'OP-DEV-BLOCK-ROLE1'},devEnv)).status,403);
  assert.equal((await lc('member/manage/withdraw',otherHead,{memberId:dev,confirmMemberId:dev,operationId:'OP-DEV-BLOCK-WITH1'},devEnv)).status,403);
  const list=await lc('member/manage/list',otherHead,{},devEnv);assert.equal(list.status,200);const protectedRow=(await list.json()).data.members.find(x=>x.memberId===dev);assert.equal(protectedRow.role,'admin');assert.equal(protectedRow.roleProtected,true);

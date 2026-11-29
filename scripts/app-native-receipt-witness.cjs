@@ -9,7 +9,7 @@ const op=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{12,80}$/.test(x);
 const version=x=>Number.isSafeInteger(x)&&x>=0&&x<Number.MAX_SAFE_INTEGER;
 const mime={'application/pdf':/\.pdf$/i,'image/png':/\.png$/i,'image/jpeg':/\.jpe?g$/i,'image/webp':/\.webp$/i};
 function parse(s){try{return JSON.parse(s);}catch{fail();}}
-async function verifyReceiptWitness({ledgers,audits,archives,known,auditKey}){
+async function verifyReceiptWitness({ledgers,audits,archives,known,auditKey,trashGuardsInstalled=false}){
  if(![ledgers,audits,archives,known].every(Array.isArray)||!hex(auditKey))fail();
  const {verifyReceiptCustody,receiptCustodySql}=await import('../d1-staging/app-native/receipt.mjs');
  const {appNativeHashRequest:hmac}=await import('../d1-staging/app-native/schedule-add.mjs');
@@ -33,14 +33,14 @@ async function verifyReceiptWitness({ledgers,audits,archives,known,auditKey}){
    add(v.before,true,v.receiptManifest??[]);
   }
  }
- const receiptAudits=audits.filter(x=>x.operation==='receipt.claim'||x.operation==='receipt.attach');
+ const receiptAudits=audits.filter(x=>['receipt.claim','receipt.attach','receipt.trash.claim','receipt.trash.done'].includes(x.operation));
  const byRow=new Map();
  for(const a of receiptAudits){
   if(!rows.has(a.target_id)||!actors.has(a.actor_member_id)||!op(a.operation_id)||ops.has(a.operation_id)||!Number.isFinite(Date.parse(a.timestamp_raw)))fail();
   ops.add(a.operation_id);
   if(!byRow.has(a.target_id))byRow.set(a.target_id,[]);byRow.get(a.target_id).push(a);
  }
- const counts={live:0,archived:0,files:0,pending:0};
+ const counts={live:0,archived:0,files:0,pending:0,trashed:0,trashPending:0};
  for(const {row,archived,manifest} of rows.values()){
   const all=byRow.get(row.row_id)??[];
   const pending=all.filter(a=>a.operation==='receipt.claim'&&!all.some(b=>b.operation==='receipt.attach'&&b.operation_id===parse(a.result_json).terminalId));
@@ -57,11 +57,14 @@ async function verifyReceiptWitness({ledgers,audits,archives,known,auditKey}){
   // observed D1 evidence. Trigger definitions are verified by verifySchema.
   const db={prepare(q){if(q===receiptCustodySql)return {bind(k){if(k!==row.row_id)fail();return {first:async()=>({payload:JSON.stringify(complete)})};}};
    if(q.startsWith('SELECT ((SELECT COUNT(*) FROM sqlite_master'))return {bind(){return {first:async()=>({ok:1})};}};
+   if(q.startsWith('SELECT COUNT(*) AS n FROM sqlite_master'))return {bind(){return {first:async()=>({n:trashGuardsInstalled?4:0})};}};
    if(q.includes('sqlite_master'))return {bind(){return {first:async()=>({ok:1})};}};
    fail();
   }};
   let c;try{c=await verifyReceiptCustody(db,row,{auditHmacKey:auditKey});}catch{fail();}
   if(archived&&JSON.stringify(manifest)!==JSON.stringify(c.files))fail();
+  const trashPending=c.disposals.filter(x=>x.status==='pending').length;if(trashPending&&(archived||pending.length))fail();
+  counts.trashPending+=trashPending;counts.trashed+=c.disposals.filter(x=>x.status==='trashed').length;
   if(c.files.length){counts[archived?'archived':'live']++;for(const f of c.files){if(files.has(f.fileId))fail();files.add(f.fileId);}}
  }
  counts.files=files.size;return counts;

@@ -5,7 +5,7 @@ import {notificationEnabled,notificationSendEnabled,applicationNotificationSendE
 import {effectiveDutySql} from './effective-role.mjs';
 import {readMatchPractices,readMatch,createMatch,updateMatch,deleteMatch,lookupMatch,issueMatchGuest,revokeMatchGuest,readMatchGuest,listDeletedMatchArchives,previewMatchRestore,restoreMatch,matchErrorDetails} from './match-native.mjs';
 import {readLedger,changeLedger,lookupLedger,ledgerErrorDetails} from './ledger.mjs';
-import {uploadReceipt,readReceipt,lookupReceipt,listReceiptReview,inspectReceiptReview} from './receipt.mjs';
+import {uploadReceipt,readReceipt,lookupReceipt,listReceiptReview,inspectReceiptReview,listReceiptManagement,previewSupersededReceipt,trashSupersededReceipt,reconcileReceiptTrash} from './receipt.mjs';
 import {createReceiptGasStore} from './receipt-gas-store.mjs';
 import {changeTournament,lookupTournament,readTournaments,tournamentErrorDetails} from './tournament-native.mjs';
 import {entryRoutes,entryEnabled,entryRole,entryRoleBoundDb,entryRecheck,entryErrorDetails} from './tournament-entry-routes.mjs';
@@ -339,7 +339,9 @@ const matchRoutes=new Map([[P+'match/practices',readMatchPractices],[P+'match/ge
 const guestPaths=new Set([P+'match/share',P+'match/share/revoke',P+'match/guest']);
 const matchWrites=new Set(['match/create','match/change','match/delete','match/restore','match/share','match/share/revoke'].map(x=>P+x));
 const developerPaths=new Set(['developer/audit-members','developer/audit-history','schedule/archive-list','match/archive-list','match/restore-preview','match/restore','receipt/review-list','receipt/review-inspect'].map(x=>P+x));
-const receiptRoutes=new Map([[P+'receipt/upload',uploadReceipt],[P+'receipt/get',readReceipt],[P+'receipt/lookup',lookupReceipt],[P+'receipt/review-list',listReceiptReview],[P+'receipt/review-inspect',inspectReceiptReview]]);
+const receiptManagementRoutes=new Map([[P+'receipt/manage-list',listReceiptManagement],[P+'receipt/manage-preview',previewSupersededReceipt],[P+'receipt/manage-trash',trashSupersededReceipt],[P+'receipt/manage-reconcile',reconcileReceiptTrash]]);
+const receiptManagementWrites=new Set([P+'receipt/manage-trash',P+'receipt/manage-reconcile']);
+const receiptRoutes=new Map([[P+'receipt/upload',uploadReceipt],[P+'receipt/get',readReceipt],[P+'receipt/lookup',lookupReceipt],[P+'receipt/review-list',listReceiptReview],[P+'receipt/review-inspect',inspectReceiptReview],...receiptManagementRoutes]);
 const ledgerRoutes=new Map([[P+'ledger',readLedger],[P+'ledger/change',changeLedger],[P+'ledger/lookup',lookupLedger]]);
 const mySmashEnabled=(env,c)=>env.APP_NATIVE_MY_SMASH_ENABLED==='true'&&c.membersEnabled===true&&c.participationEnabled===true&&c.matchEnabled===true&&c.developerEnabled===true;
 const mySmashAutoInitEnabled=(env,c)=>mySmashEnabled(env,c)&&mySmashMemberPublicEnabled(env);
@@ -456,7 +458,7 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchIm
    const developerAvailable=capabilities?.authorized===true;
    const developerEnrollmentAvailable=s.source==='liff'&&capabilities?.enrollmentPending===true;
    return json(200,{ok:true,data:{...(c.developerEnabled?{developerFeaturesEnabled:true,developerAvailable:!!developerAvailable,developerEnrollmentAvailable:!!developerEnrollmentAvailable,developerPinAvailable:developerPinEnabled(env)&&!!developerAvailable,developerMasterAvailable:developerMasterEnabled(env)&&!!developerAvailable}:{}),...(notificationEnabled(env)?{notificationAvailable:bound&&m?.active===1&&m?.is_admin===1}:{}),...(entryEnabled(env,c)?{tournamentEntryAvailable:bound&&m?.active===1}:{}),...(tournamentEnabled(env,c)?{tournamentAvailable:bound&&m?.active===1&&m?.is_admin===1}:{}),authenticated:true,active:bound&&m?.active===1,admin:bound&&m?.active===1&&m?.is_admin===1,csrfToken:s.csrf,expiresAt:s.expiresAt,...(c.membersEnabled?{memberManagementAvailable:bound&&m?.active===1&&m?.is_admin===1}:{}),
-    ...(c.collectionEnabled&&bound&&m?.active===1&&(m.is_admin===1||m.duty===1)?{collectionAvailable:true,ledgerAvailable:c.ledgerEnabled,receiptAvailable:c.receiptEnabled}:{}),
+    ...(c.collectionEnabled&&bound&&m?.active===1&&(m.is_admin===1||m.duty===1)?{collectionAvailable:true,ledgerAvailable:c.ledgerEnabled,receiptAvailable:c.receiptEnabled,...(c.receiptEnabled&&m.is_admin===1&&env.APP_NATIVE_RECEIPT_MANAGEMENT_ENABLED==='true'?{receiptManagementAvailable:true}:{})}:{}),
     ...(c.participationEnabled&&bound&&m?.active===1?{participationAvailable:true,matchAvailable:c.matchEnabled,guestShareAvailable:c.guestShareEnabled,memberId:m.member_id,role:m.is_admin===1?'admin':m.duty===1?'duty':'member'}:{}),
     ...(env.ZS_APP_STAGE_SCHEDULE_UI==='true'&&env.APP_NATIVE_BUSINESS_ENABLED==='true'?{scheduleAvailable:bound&&m?.active===1&&m?.is_admin===1,scheduleDeleteAvailable:bound&&env.APP_NATIVE_SCHEDULE_DELETE_ENABLED==='true'&&m?.active===1&&m?.is_admin===1}:{}),
     ...(env.ZS_APP_STAGE_AUTH_ONLY==='true'&&m==null?{bootstrapFingerprint:await digest(s.sub)}:{}),
@@ -595,6 +597,7 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchIm
   if(collectionRoutes.has(path)&&!c.collectionEnabled)deny(404,'not_found');
   if(ledgerRoutes.has(path)&&!c.ledgerEnabled)deny(404,'not_found');
   if(receiptRoutes.has(path)&&!c.receiptEnabled)deny(404,'not_found');
+  if(receiptManagementRoutes.has(path)&&env.APP_NATIVE_RECEIPT_MANAGEMENT_ENABLED!=='true')deny(404,'not_found');
   if(guestPaths.has(path)&&!c.guestShareEnabled)deny(404,'not_found');
   // Anonymous access exists only on the separately enabled, read-only token route.
   // A valid bearer link is required; no cookie, session, write or CORS grant.
@@ -616,7 +619,7 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchIm
   // NEW retired: preserve anonymous-auth behavior and legacy stored marks without accepting further writes.
   if(path===P+'my-smash/mark')deny(404,'not_found');
   const smashRoute=mySmashRoutes.has(path)||mySmashStoreRoutes.has(path),memberPublic=smashRoute&&mySmashMemberPublicEnabled(env);
-  let developerOnly=c.developerEnabled&&(developerPaths.has(path)||mySmashAdminPaths.has(path)||env.APP_NATIVE_MY_SMASH_VALIDATION_ONLY==='true'&&!memberPublic&&smashRoute);
+  let developerOnly=c.developerEnabled&&(developerPaths.has(path)||receiptManagementRoutes.has(path)||mySmashAdminPaths.has(path)||env.APP_NATIVE_MY_SMASH_VALIDATION_ONLY==='true'&&!memberPublic&&smashRoute);
   if((path===P+'participant/view'||mySmashRoutes.has(path)||mySmashStoreRoutes.has(path))&&s.source!=='liff')deny(403,'forbidden');
   if(developerOnly&&!await developerAuthorized(c.db,s.sub,s.memberBinding))deny(403,'forbidden');
   // Authenticate and check the current role before accepting a large receipt.
@@ -656,7 +659,7 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchIm
   // Recheck session before returning reads and receipts, including replay results.
   try{const after=await session(req,c,clock,true,allowStatus);if(entryRoute)await entryRecheck(c.db,s,after,entryRoute,entryActorRole);if(path===P+'member/manage/list'&&entryEnabled(env,c))await entryRole(c.db,after,{admin:true});if(developerOnly&&!await developerAuthorized(c.db,s.sub,s.memberBinding))deny(403,'forbidden');if(tournamentRoutes.has(path)&&!await one(c,'SELECT member_id FROM members WHERE member_id=? AND line_user_id=? AND active=1 AND is_admin=1',s.memberBinding,s.sub))deny(403,'forbidden');}catch(e){
    // A business write might already be committed; never signal a safe resend.
-   if(entryRoute?.write||mySmashWrites.has(path)||(path===P+'tournament/change'||path===P+'tournament/lookup'&&body.cancel===true)||memberWrites.has(path)||participationWrites.has(path)||collectionWrites.has(path)||path===P+'ledger/change'||path===P+'receipt/upload'||matchWrites.has(path)||[P+'schedule/add',P+'schedule/confirm',P+'schedule/edit',P+'schedule/delete'].includes(path))deny(503,'result_unknown');
+   if(entryRoute?.write||mySmashWrites.has(path)||(path===P+'tournament/change'||path===P+'tournament/lookup'&&body.cancel===true)||memberWrites.has(path)||participationWrites.has(path)||collectionWrites.has(path)||path===P+'ledger/change'||path===P+'receipt/upload'||receiptManagementWrites.has(path)||matchWrites.has(path)||[P+'schedule/add',P+'schedule/confirm',P+'schedule/edit',P+'schedule/delete'].includes(path))deny(503,'result_unknown');
    throw e;
   }
   return json(200,value);

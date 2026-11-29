@@ -37,5 +37,5 @@ export function createReceiptGasStore({url,key,fetcher=fetch,clock=()=>Date.now(
   if(v?.v!==1||v.nonce!==nonce||v.action!==action||v.ok!==true||!v.data||typeof v.data!=='object')fail();
   return v.data;
  }
- return Object.freeze({bootstrap:()=>call('bootstrap',{}),probe:()=>call('probe',{}),create:p=>call('create',p),read:p=>call('read',p),find:p=>call('find',p)});
+ return Object.freeze({bootstrap:()=>call('bootstrap',{}),probe:()=>call('probe',{}),create:p=>call('create',p),read:p=>call('read',p),find:p=>call('find',p),trashCheck:p=>call('trash-check',p),trash:p=>call('trash',p),trashState:p=>call('trash-state',p)});
 }
