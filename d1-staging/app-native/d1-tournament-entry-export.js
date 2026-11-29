@@ -50,6 +50,7 @@ function zipWrite(zip,changes){const local=[],central=[];let offset=0;
 const nodes=(d,tag)=>[...d.getElementsByTagNameNS(NS,tag)],kids=(d,tag)=>[...d.children].filter(x=>x.namespaceURI===NS&&x.localName===tag);
 async function xml(zip,name){const s=utf8.decode(await unpack(zip.entries.get(name)));if(/<!DOCTYPE|<!ENTITY/i.test(s))fail('未対応のXML形式です。');const d=new DOMParser().parseFromString(s,'application/xml');if(d.getElementsByTagName('parsererror').length)fail('Excel内部のXMLが不正です。');return d}
 function address(s){const m=/^([A-Z]{1,3})([1-9]\d{0,6})$/.exec(s??'');if(!m)return null;let col=0;for(const x of m[1])col=col*26+x.charCodeAt(0)-64;const row=Number(m[2]);return col<=16384&&row<=1048576?{col,row,letters:m[1]}:null}
+function letters(col){let s='';while(col>0){col--;s=String.fromCharCode(65+col%26)+s;col=Math.floor(col/26)}return s;}
 function mergedInterior(ref,merges){const a=address(ref);return merges.some(([x,y])=>a.col>=x.col&&a.col<=y.col&&a.row>=x.row&&a.row<=y.row&&(a.col!==x.col||a.row!==x.row))}
 const stringText=n=>nodes(n,'t').filter(t=>t.parentElement?.localName!=='rPh').map(t=>t.textContent).join('');
 function cellValue(c,strings){if(kids(c,'f').length)return {kind:'formula',text:'数式'};const v=kids(c,'v')[0]?.textContent??'',type=c.getAttribute('t');let text=type==='s'&&v!==''?strings[Number(v)]??'（文字参照不明）':type==='inlineStr'?stringText(c):v;return {kind:text===''?'blank':'fixed',text};}
@@ -110,7 +111,46 @@ export async function createSubmission(template,snapshot,mappings){
  return zipWrite(template.zip,new Map([...changed].map(([p,v])=>[p,enc.encode(new XMLSerializer().serializeToString(v.doc))])));
 }
 
-// Mapping and preview stay in the administrator's current page only. No PII
+// Template identity is a format guard, not a security credential. The full
+// ordered ZIP directory signature must match; every destination is revalidated.
+export function templateIdentity(template){return JSON.stringify([...template.zip.entries.values()].map(e=>[e.name,e.size,e.checksum]));}
+function mappingKey(template){return 'zs-entry-template-v1-'+crc(enc.encode(templateIdentity(template))).toString(16);}
+function sourceLabel(snapshot,id,key){return sourceOptions(snapshot,id).find(([k])=>k===key)?.[1];}
+export function reusableMappings(template,snapshot,mappings){
+ const plan=planExport(template,snapshot,mappings);if(plan.errors.length)fail('確認済みの入力設定だけ保存できます。');
+ return {version:1,identity:templateIdentity(template),mappings:mappings.map(m=>{if(m.source==='manual')return {sheet:m.sheet,cell:m.cell,source:'manual'};const a=snapshot.applications.find(a=>a.categoryId===m.categoryId);return {sheet:m.sheet,cell:m.cell,category:a.category,sourceLabel:sourceLabel(snapshot,m.categoryId,m.source),step:m.step,capacity:m.capacity,required:m.required===true};})};
+}
+export function restoreMappings(template,snapshot,saved){
+ if(saved?.version!==1||saved.identity!==templateIdentity(template)||!Array.isArray(saved.mappings)||saved.mappings.length>300)fail('保存した設定と原本が一致しません。入力位置を確認してください。');
+ return saved.mappings.map(m=>{
+  const s=template.sheets.get(m.sheet),cell=s?.cells.get(m.cell);if(!s||s.hidden||s.protected||!address(m.cell)||cell?.kind!=='blank'||mergedInterior(m.cell,s.merges))fail('保存した入力位置を確認してください。');
+  if(m.source==='manual')return {sheet:m.sheet,cell:m.cell,source:'manual',value:''};
+  const matches=[...new Set(snapshot.applications.filter(a=>a.category===m.category).map(a=>a.categoryId))];if(matches.length!==1)fail('保存した種目を一意に照合できません。');
+  const id=matches[0],sources=sourceOptions(snapshot,id).filter(([,label])=>label===m.sourceLabel);if(sources.length!==1||!Number.isSafeInteger(m.step)||m.step<1||m.step>200||!Number.isSafeInteger(m.capacity)||m.capacity<1||m.capacity>1000||typeof m.required!=='boolean')fail('保存した入力項目を照合できません。');
+  return {sheet:m.sheet,cell:m.cell,categoryId:id,source:sources[0][0],step:m.step,capacity:m.capacity,required:m.required};
+ });
+}
+// Only literal name headings are considered. When a heading spans adjacent
+// columns, return each eligible first blank cell; never infer category/slot.
+export function nameCellCandidates(template){
+ const out=[];for(const s of template.sheets.values()){
+  if(s.hidden||s.protected)continue;
+  for(const [ref,c] of s.cells){if(c.kind!=='fixed'||!/(?:氏名|フルネーム|選手名)/.test(c.text.normalize('NFKC'))||c.text.length>60)continue;
+   const a=address(ref),merged=s.merges.find(([x])=>x.col===a.col&&x.row===a.row),endCol=merged?.[1].col??a.col,endRow=merged?.[1].row??a.row,style=c.node.getAttribute('s');
+   for(let col=a.col;col<=Math.min(endCol,a.col+6);col++){
+    for(let row=endRow+1;row<=endRow+6;row++){
+     const r=letters(col)+row,target=s.cells.get(r);if(!target)continue;
+     if(target.kind==='blank'&&!mergedInterior(r,s.merges)&&target.node.getAttribute('s')!==style){out.push({sheet:s.name,header:ref,cell:r,label:c.text.slice(0,60)});break;}
+    }
+   }
+   if(out.length>=60)return out.slice(0,60);
+  }
+ }return out;
+}
+
+// The explicit reusable settings contain layout only; no player, manual or
+// submission values are retained. Browser storage is not a server backup.
+// Application values and preview stay in the current page only. No PII
 // in localStorage, no implicit export/upload, no arbitrary template download.
 export function openEntryExport({parent,tournament,call}){
  const E=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n};
@@ -121,22 +161,24 @@ export function openEntryExport({parent,tournament,call}){
  const root=E('section');root.className='form';const title=E('h2','Excel申込書作成'),status=E('p'),year=I('number',Number(tournament.eventDate.slice(0,4))),file=I('file'),mapping=E('div'),preview=E('div');file.accept='.xlsx,.xls';year.min='1900';year.max='9999';status.setAttribute('role','status');status.setAttribute('aria-live','polite');
  let snapshot=null,template=null,rows=[],closed=false,loadEpoch=0,approvedPlan=null,exporting=false;
  function say(text,error=false){status.className='notice '+(error?'error':'');status.textContent=text;}
- function resetPreview(){approvedPlan=null;preview.replaceChildren();download.disabled=true;}
+ function resetPreview(){approvedPlan=null;preview.replaceChildren();download.disabled=true;saveMapping.disabled=true;}
  const close=B('閉じる',()=>{closed=true;loadEpoch++;root.remove();});
  const refresh=B('承認済み情報・原本を読み込む',async()=>{
-  const epoch=++loadEpoch;refresh.disabled=true;resetPreview();mapping.replaceChildren();rows=[];addMapping.disabled=addManual.disabled=review.disabled=true;snapshot=template=null;
+  const epoch=++loadEpoch;refresh.disabled=true;resetPreview();mapping.replaceChildren();rows=[];addMapping.disabled=addManual.disabled=review.disabled=restoreMapping.disabled=true;snapshot=template=null;
   try{if(!file.files?.[0])throw Error('協会のExcel申込書を選択してください。');const y=Number(year.value);if(!Number.isSafeInteger(y)||y<1900||y>9999)throw Error('協会登録年度を確認してください。');say('申込書を読み込んでいます…');const t=await openTemplate(await file.files[0].arrayBuffer()),s=await call('export',{tournamentId:tournament.tournamentId,associationYear:y});if(closed||!root.isConnected||epoch!==loadEpoch)return;
-   template=t;snapshot=s;const d=E('details'),sum=E('summary','原本のシート・セル位置を確認');d.append(sum);for(const sh of templateSummary(t)){d.append(E('h3',sh.name+(sh.hidden?'（非表示）':sh.protected?'（保護）':'')),E('p','空欄の候補：'+sh.blankCount+'セル'));for(const c of sh.cells)d.append(E('p',c.ref+'：'+c.text));}mapping.append(d);say('承認済み '+s.applications.length+'組。入力先を指定してください。原本の年度・種目・枠を必ず確認してください。');if(s.warnings.length)mapping.append(E('p','⚠️ 退会済み・情報不足の選手がいます。申請内容を確認してください。'));addMapping.disabled=addManual.disabled=review.disabled=false;
+   template=t;snapshot=s;const d=E('details'),sum=E('summary','原本のシート・セル位置を確認');d.append(sum);for(const sh of templateSummary(t)){d.append(E('h3',sh.name+(sh.hidden?'（非表示）':sh.protected?'（保護）':'')),E('p','空欄の候補：'+sh.blankCount+'セル'));for(const c of sh.cells)d.append(E('p',c.ref+'：'+c.text));}mapping.append(d);const candidates=nameCellCandidates(t);if(candidates.length){const details=E('details');details.append(E('summary','氏名入力先の候補（確認が必要）'));for(const c of candidates){const row=E('div');row.append(E('p',c.sheet+' '+c.header+'（'+c.label+'） → '+c.cell),B('このセルを候補に追加',()=>{const first=snapshot.applications[0];if(!first)return;addRow(false,{sheet:c.sheet,cell:c.cell,categoryId:first.categoryId,source:'player|1|name',step:1,capacity:1,required:true});say('種目・選手番号・行間隔・枠数を確認してください。')}));details.append(row);}mapping.append(details);}restoreMapping.disabled=false;say('承認済み '+s.applications.length+'組。入力先を指定してください。原本の年度・種目・枠を必ず確認してください。');if(s.warnings.length)mapping.append(E('p','⚠️ 退会済み・情報不足の選手がいます。申請内容を確認してください。'));addMapping.disabled=addManual.disabled=review.disabled=false;
   }catch(e){if(!closed&&root.isConnected&&epoch===loadEpoch)say(e.code?'申請情報を取得できませんでした。':e.message||'原本を読み込めませんでした。',true)}finally{if(!closed&&root.isConnected&&epoch===loadEpoch)refresh.disabled=false;}
  });
- function addRow(manual){if(!template||!snapshot)return;resetPreview();const box=E('fieldset'),sheet=S([...template.sheets.values()].filter(s=>!s.hidden&&!s.protected).map(s=>[s.name,s.name])),cell=I('text',''),cat=S([...new Map(snapshot.applications.map(a=>[a.categoryId,a.category]))]),source=S([]),step=I('number',1),capacity=I('number',1),required=I('checkbox'),value=I('text','');required.checked=true;cell.placeholder='例：F17';cell.maxLength=10;step.min=capacity.min='1';capacity.value=String(snapshot.applications.filter(a=>a.categoryId===cat.value).length||1);
+ function addRow(manual,initial=null){if(!template||!snapshot)return;resetPreview();const box=E('fieldset'),sheet=S([...template.sheets.values()].filter(s=>!s.hidden&&!s.protected).map(s=>[s.name,s.name])),cell=I('text',''),cat=S([...new Map(snapshot.applications.map(a=>[a.categoryId,a.category]))]),source=S([]),step=I('number',1),capacity=I('number',1),required=I('checkbox'),value=I('text','');required.checked=true;cell.placeholder='例：F17';cell.maxLength=10;step.min=capacity.min='1';capacity.value=String(snapshot.applications.filter(a=>a.categoryId===cat.value).length||1);
   function setSources(){source.replaceChildren(...sourceOptions(snapshot,cat.value).map(([k,label])=>{const o=E('option',label);o.value=k;return o}));const name=sourceOptions(snapshot,cat.value).find(([k])=>k==='player|1|name');if(name)source.value=name[0];resetPreview()}
-  cat.onchange=setSources;setSources();const row={box,read:()=>manual?{sheet:sheet.value,cell:cell.value.trim().toUpperCase(),source:'manual',value:value.value}:{categoryId:cat.value,source:source.value,sheet:sheet.value,cell:cell.value.trim().toUpperCase(),step:Number(step.value),capacity:Number(capacity.value),required:required.checked}};rows.push(row);
+  cat.onchange=setSources;if(initial?.categoryId)cat.value=initial.categoryId;setSources();if(initial){sheet.value=initial.sheet;cell.value=initial.cell;if(manual)value.value='';else{source.value=initial.source;step.value=initial.step;capacity.value=initial.capacity;required.checked=initial.required;}}const row={box,read:()=>manual?{sheet:sheet.value,cell:cell.value.trim().toUpperCase(),source:'manual',value:value.value}:{categoryId:cat.value,source:source.value,sheet:sheet.value,cell:cell.value.trim().toUpperCase(),step:Number(step.value),capacity:Number(capacity.value),required:required.checked}};rows.push(row);
   box.append(E('legend',manual?'共通・手入力項目':'繰り返し入力項目'),...(manual?[L('入力する値（例：クラブ名・連絡先）',value)]:[L('種目',cat),L('入力する情報',source)]),L('入力先シート',sheet),L('最初のセル',cell),...(manual?[]:[L('1組ごとの行間隔（トリダブは例：3）',step),L('用紙の入力枠数',capacity),L('必須項目',required)]),B('この設定を削除',()=>{rows=rows.filter(r=>r!==row);box.remove();resetPreview()}));box.addEventListener('input',resetPreview);box.addEventListener('change',resetPreview);mapping.append(box);
  }
- const addMapping=B('＋ 入力項目追加',()=>addRow(false)),addManual=B('＋ 共通項目追加',()=>addRow(true)),review=B('入力先・不足項目を確認',()=>{resetPreview();try{const settings=rows.map(r=>r.read()),p=planExport(template,snapshot,settings);preview.append(E('h3',p.errors.length?'確認が必要な項目':'出力プレビュー'));for(const error of p.errors.slice(0,100))preview.append(E('p','⚠️ '+error));for(const w of p.writes.slice(0,300))preview.append(E('p',w.sheet+'!'+w.ref+'：'+w.value));if(p.writes.length>300)preview.append(E('p','全'+p.writes.length+'セル（先頭300セルを表示）'));if(!p.errors.length){approvedPlan=settings;download.disabled=false;say('入力位置と値を確認し、原本コピーを作成してください。');}else say('不足や重複を修正してください。',true);}catch(e){say(e.message,true)}});
+ const addMapping=B('＋ 入力項目追加',()=>addRow(false)),addManual=B('＋ 共通項目追加',()=>addRow(true)),review=B('入力先・不足項目を確認',()=>{resetPreview();try{const settings=rows.map(r=>r.read()),p=planExport(template,snapshot,settings);preview.append(E('h3',p.errors.length?'確認が必要な項目':'出力プレビュー'));for(const error of p.errors.slice(0,100))preview.append(E('p','⚠️ '+error));for(const w of p.writes.slice(0,300))preview.append(E('p',w.sheet+'!'+w.ref+'：'+w.value));if(p.writes.length>300)preview.append(E('p','全'+p.writes.length+'セル（先頭300セルを表示）'));if(!p.errors.length){approvedPlan=settings;download.disabled=saveMapping.disabled=false;say('入力位置と値を確認し、原本コピーを作成してください。');}else say('不足や重複を修正してください。',true);}catch(e){say(e.message,true)}});
+ const saveMapping=B('入力設定をこの端末に保存',()=>{if(!approvedPlan||!template||!snapshot)return;try{const settings=reusableMappings(template,snapshot,approvedPlan),raw=JSON.stringify(settings);if(raw.length>64000)throw Error('保存設定が大きすぎます。');localStorage.setItem(mappingKey(template),raw);say('入力位置だけを保存しました。選手・手入力の値は保存していません。')}catch(e){say(e.message||'設定を保存できませんでした。',true)}});
+ const restoreMapping=B('保存した入力設定を読み込む',()=>{if(!template||!snapshot)return;try{const raw=localStorage.getItem(mappingKey(template));if(!raw||raw.length>64000)throw Error('この原本の保存設定がありません。');const settings=restoreMappings(template,snapshot,JSON.parse(raw));if(rows.length&&!confirm('現在の入力設定を置き換えますか？'))return;for(const r of rows)r.box.remove();rows=[];resetPreview();for(const m of settings)addRow(m.source==='manual',m);say('設定を読み込みました。共通項目は再入力し、入力先・年度を確認してください。')}catch(e){say(e.message||'設定を読み込めませんでした。',true)}});
  const stable=s=>JSON.stringify({...s,generatedAt:null});
  const download=B('Excelをダウンロード',async()=>{if(!approvedPlan||exporting)return;const plan=approvedPlan,original=template,source=snapshot,valid=()=>!closed&&root.isConnected&&plan===approvedPlan&&original===template&&source===snapshot;exporting=true;download.disabled=true;try{const fresh=await call('export',{tournamentId:tournament.tournamentId,associationYear:source.associationYear});if(!valid())return;if(stable(fresh)!==stable(source)){resetPreview();throw Error('申請・利用者情報が更新されました。再読み込みしてください。')}const bytes=await createSubmission(original,source,plan);if(!valid())return;const blob=new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),url=URL.createObjectURL(blob),a=E('a');a.href=url;a.download='大会申込書-'+tournament.eventDate+'.xlsx';a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);say('原本コピーを作成しました。Excelで内容・印刷を確認後、管理者が提出してください。');}catch(e){if(!closed)say(e.code?'最新の申請情報を確認できませんでした。':e.message,true)}finally{exporting=false;download.disabled=!approvedPlan;}});
- year.oninput=file.onchange=()=>{loadEpoch++;snapshot=template=null;rows=[];mapping.replaceChildren();resetPreview();refresh.disabled=false;addMapping.disabled=addManual.disabled=review.disabled=true;say('変更した原本・年度を読み込んでください。');};
- addMapping.disabled=addManual.disabled=review.disabled=download.disabled=true;root.append(title,close,E('p','承認済みの情報から原本のコピーを作成します。入力先の指定・確認が必要です。提出は自動で行いません。'),L('協会登録年度',year),L('Excel原本',file),refresh,status,mapping,addMapping,addManual,review,preview,download);parent.querySelectorAll(':scope > .form').forEach(n=>n.remove());parent.append(root);root.scrollIntoView({block:'nearest'});
+ year.oninput=file.onchange=()=>{loadEpoch++;snapshot=template=null;rows=[];mapping.replaceChildren();resetPreview();refresh.disabled=false;addMapping.disabled=addManual.disabled=review.disabled=restoreMapping.disabled=true;say('変更した原本・年度を読み込んでください。');};
+ addMapping.disabled=addManual.disabled=review.disabled=download.disabled=saveMapping.disabled=restoreMapping.disabled=true;root.append(title,close,E('p','承認済みの情報から原本のコピーを作成します。入力先の指定・確認が必要です。提出は自動で行いません。'),L('協会登録年度',year),L('Excel原本',file),refresh,status,mapping,addMapping,addManual,restoreMapping,review,preview,saveMapping,download);parent.querySelectorAll(':scope > .form').forEach(n=>n.remove());parent.append(root);root.scrollIntoView({block:'nearest'});
 }

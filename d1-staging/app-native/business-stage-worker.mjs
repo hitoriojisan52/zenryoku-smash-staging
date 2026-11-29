@@ -75,7 +75,7 @@ export async function handleBusinessStage(req,env,options={}){
      }
      return new Response(Uint8Array.from(atob(assets[name]),x=>x.charCodeAt(0)),{headers});
     }
-    if(name==='d1-tournament-entry-export.js'&&(!liffOnly||prefix!=='/d1-app/liff/'||env.ZS_APP_STAGE_MEMBER_ENABLED!=='true'||env.APP_NATIVE_TOURNAMENT_ENTRY_ENABLED!=='true'))return reply(404,{ok:false,error:'not_found'});
+    if(['d1-tournament-entry-export.js','d1-tournament-entry-documents.js'].includes(name)&&(!liffOnly||prefix!=='/d1-app/liff/'||env.ZS_APP_STAGE_MEMBER_ENABLED!=='true'||env.APP_NATIVE_TOURNAMENT_ENTRY_ENABLED!=='true'))return reply(404,{ok:false,error:'not_found'});
     const type=name.endsWith('.css')?'text/css':'text/javascript';
     const movieImmutable=name==='d1-my-smash-movie-data.js'&&u.search==='?v=ea0ae220901da8829e15b36a14ba76a0bc060cbd';
     return new Response(assets[name],{headers:{'content-type':type+'; charset=utf-8','cache-control':movieImmutable?'public, max-age=31536000, immutable':'no-store','x-content-type-options':'nosniff','cross-origin-resource-policy':'same-origin'}});

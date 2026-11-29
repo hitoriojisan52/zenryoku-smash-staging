@@ -851,6 +851,7 @@ function legacyAssets(root){
  assets['d1-tournament-ui.js']=fs.readFileSync(path.join(root,'d1-staging/app-native/d1-tournament-ui.js'),'utf8');
  assets['tournament-entry.html']=fs.readFileSync(path.join(root,'d1-staging/app-native/tournament-entry-candidate.html'),'utf8');
  assets['d1-tournament-entry-export.js']=fs.readFileSync(path.join(root,'d1-staging/app-native/d1-tournament-entry-export.js'),'utf8');
+ assets['d1-tournament-entry-documents.js']=fs.readFileSync(path.join(root,'d1-staging/app-native/d1-tournament-entry-documents.js'),'utf8');
  const {lineFriendshipLabel}=require('./line-friendship-ui.cjs');
  replaceAsset('live-access-v2.js',"   frame.details.append(cardLine('🔤 氏名カナ：'+(m.nameKana||'未登録')));","   frame.details.append(cardLine('🔤 氏名カナ：'+(m.nameKana||'未登録')));\n   if(m.lineFriendship)frame.details.append(cardLine(("+lineFriendshipLabel.toString()+")(m.lineFriendship,window.SMDate?.dateTimeJst)));");
  // Native-only static dialog markup; insert at the same anchor before theme decoration.
