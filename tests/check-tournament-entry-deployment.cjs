@@ -35,6 +35,8 @@ try{
  const data=snapshot();
  assert.equal(w.inspectEntryDeployment(readFull),'absent');full.exec(schema);
  assert.equal(w.inspectEntryDeployment(readFull,{expect:'fresh'}),'fresh');
+ full.exec('BEGIN IMMEDIATE');full.exec(w.migrationSql());full.exec('COMMIT');
+ assert.equal(w.inspectEntryDeployment(readFull,{expect:'fresh',version:'current'}),'fresh');
  assert.equal(snapshot(),data);assert.equal(JSON.stringify(readFull("SELECT * FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' AND name NOT GLOB 'app_entry_*' ORDER BY name")),prior);
  console.log('PASS actual existing schema assembly + existing tournament duty journal: additive only, existing definitions and data unchanged');
 }finally{full.close();}
@@ -51,7 +53,7 @@ assert.throws(()=>w.entryCoreFromSurface(sf([...w.entryCoreBindings(),...w.entry
 assert.throws(()=>w.entryCoreFromSurface(sf([{...w.entryCoreBindings()[0],text:'false'}])),/CORE_SURFACE/);
 const deploy=require('../scripts/app-native-business-stage.cjs');
 const legacy=deploy.expectedSchema(...Array(15).fill(true)),withEntry=deploy.expectedSchema(...Array(16).fill(true));
-const defs=w.expectedEntrySchema();
+const defs=w.expectedEntrySchema('current');
 assert.deepEqual(withEntry.tables.filter(n=>!n.startsWith('app_entry_')),legacy.tables);
 assert.deepEqual(withEntry.triggers.filter(n=>!n.startsWith('app_entry_')),legacy.triggers);
 assert.deepEqual(withEntry.tables.filter(n=>n.startsWith('app_entry_')),defs.filter(x=>x[0]==='table').map(x=>x[1]).sort());

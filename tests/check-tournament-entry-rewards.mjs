@@ -5,6 +5,7 @@ import {settleEntryRewards,readEntryTitleMetrics,entryTitleGroups} from '../d1-s
 const sql=new DatabaseSync(':memory:');
 sql.exec(`PRAGMA foreign_keys=ON; CREATE TABLE members(member_id TEXT PRIMARY KEY,line_user_id TEXT,active INTEGER,is_admin INTEGER,display_name TEXT,name_kana TEXT);CREATE TABLE app_setup_state(singleton_key TEXT,state TEXT,generation INTEGER);INSERT INTO app_setup_state VALUES('app','ready',2);CREATE TABLE withdrawal_history(member_id TEXT,state TEXT);CREATE TABLE app_smash_ticket_program(singleton_key TEXT PRIMARY KEY,state TEXT);INSERT INTO app_smash_ticket_program VALUES('smash','active');CREATE TABLE app_smash_program_epoch(singleton_key TEXT PRIMARY KEY,activated_at TEXT);INSERT INTO app_smash_program_epoch VALUES('smash','2026-01-01T00:00:00.000Z');CREATE TABLE app_smash_eligibility_events(member_id TEXT,revision INTEGER,at_raw TEXT,eligible INTEGER,PRIMARY KEY(member_id,revision));CREATE TABLE app_smash_ticket_journal(operation_id TEXT,member_id TEXT,kind TEXT,source_id TEXT,delta INTEGER,at_raw TEXT,PRIMARY KEY(operation_id,member_id,kind));`);
 sql.exec(fs.readFileSync(new URL('../d1-staging/app-native/tournament-entry-schema-candidate.sql',import.meta.url),'utf8'));
+sql.exec('BEGIN');for(const file of ['tournament-entry-category-claims-migration-candidate.sql','tournament-entry-schedules-migration-candidate.sql'])sql.exec(fs.readFileSync(new URL('../d1-staging/app-native/'+file,import.meta.url),'utf8'));sql.exec('COMMIT');
 for(const id of ['alice','bob','cara','dave','owner','inactive','noqual','late']){sql.prepare('INSERT INTO members VALUES(?,?,?,0,?,?)').run(id,'U'+id,+(id!=='inactive'),id,id);if(id!=='noqual')sql.prepare('INSERT INTO app_smash_eligibility_events VALUES(?,1,?,1)').run(id,id==='late'?'2026-11-29T15:00:01.000Z':'2026-01-01T00:00:00.000Z');}
 let failJournal=false,lose=false;const db={prepare(s){return {bind(...v){return {s,run(){if(failJournal&&s.startsWith('INSERT INTO app_smash_ticket_journal'))throw Error('failure');return sql.prepare(s).all(...v);}}}}},async batch(ss){sql.exec('BEGIN IMMEDIATE');let r;try{r=ss.map(x=>({success:true,results:x.run()}));sql.exec('COMMIT');}catch(e){sql.exec('ROLLBACK');throw e;}if(lose){lose=false;throw Error('reply lost');}return r;}};
 function cup(id,date,kind,gender,players,status='approved',published=1,owner='owner'){
@@ -27,3 +28,31 @@ sql.exec("UPDATE members SET active=0 WHERE member_id='bob'");assert.equal((awai
 sql.exec("UPDATE app_smash_ticket_program SET state='retired'");assert.equal((await settleEntryRewards(db,new Date('2026-12-01T00:00:00.000Z'))).granted,0);
 sql.exec("UPDATE app_smash_ticket_program SET state='active';UPDATE app_smash_program_epoch SET activated_at='2026-12-01T00:00:00.000Z'");assert.equal((await settleEntryRewards(db,new Date('2026-12-01T00:00:00.000Z'))).granted,0);
 console.log('PASS tournament entry reward boundary, atomic rollback, lost response, dedup, eligibility, retained credit, titles and privacy');
+// Multi-category same-day and staggered events: one receipt per person/event,
+// no receipt for future slots, no regrant after the later discipline completes.
+sql.exec("UPDATE app_smash_program_epoch SET activated_at='2026-01-01T00:00:00.000Z'");
+cup('multi-same','2027-01-01','singles','any',['alice']);
+cup('multi-staggered','2027-01-01','singles','any',['alice']);
+for(const tid of ['multi-same','multi-staggered']){
+ sql.prepare('UPDATE app_entry_tournaments SET multiple_categories_allowed=1 WHERE tournament_id=?').run(tid);
+ sql.prepare("INSERT INTO app_entry_categories(tournament_id,category_id,name,player_count,gender_rule,rank_kind,ranks_json) VALUES(?,'d','doubles',2,'female','doubles','[\"2部\",\"3部\"]')").run(tid);
+ sql.prepare("INSERT INTO app_entry_applications(application_id,tournament_id,category_id,owner_member_id,status,approved_rank,final_rank) VALUES(?,?,'d','alice','approved','2部','3部')").run(tid+'-d',tid);
+ sql.prepare('INSERT INTO app_entry_players(application_id,tournament_id,slot,member_id) VALUES(?,?,1,\'alice\'),(?,?,2,\'cara\')').run(tid+'-d',tid,tid+'-d',tid);
+}
+sql.exec("INSERT INTO app_entry_schedule_overrides(tournament_id,category_id,rank_key,event_date,venue) VALUES('multi-staggered','d','','2027-01-02','第2会場'),('multi-staggered','d','3部','2027-01-03','第3会場')");
+const first=new Date('2027-01-01T15:00:00.000Z'),last=new Date('2027-01-03T15:00:00.000Z');
+// Existing future event is also eligible at this later point. Check exact scoped rows.
+await settleEntryRewards(db,first);
+assert.equal(sql.prepare("SELECT COUNT(*) n FROM app_entry_reward_receipts WHERE tournament_id='multi-same'").get().n,2);
+assert.equal(sql.prepare("SELECT COUNT(*) n FROM app_entry_reward_receipts WHERE tournament_id='multi-staggered'").get().n,1);
+assert.equal(sql.prepare("SELECT application_id FROM app_entry_reward_receipts WHERE tournament_id='multi-staggered' AND member_id='alice'").get().application_id,'a-multi-staggered');
+assert.equal((await settleEntryRewards(db,new Date('2027-01-03T14:59:59.999Z'))).granted,0);
+assert.equal((await settleEntryRewards(db,last)).granted,1);
+assert.equal((await settleEntryRewards(db,last)).granted,0);
+for(const tid of ['multi-same','multi-staggered'])assert.equal(sql.prepare("SELECT SUM(delta) n FROM app_smash_ticket_journal WHERE source_id=? AND member_id='alice' AND kind='tournament_entry'").get(tid).n,5);
+assert.equal(sql.prepare("SELECT ended_at FROM app_entry_reward_receipts WHERE tournament_id='multi-staggered' AND member_id='cara'").get().ended_at,'2027-01-03T15:00:00.000Z');
+// Existing receipt remains immutable even after later date changes.
+sql.exec("UPDATE app_entry_schedule_overrides SET event_date='2027-02-01' WHERE tournament_id='multi-staggered' AND rank_key='3部'");
+assert.equal((await settleEntryRewards(db,new Date('2027-02-02T00:00:00.000Z'))).granted,0);
+assert.equal(sql.prepare("SELECT ended_at FROM app_entry_reward_receipts WHERE tournament_id='multi-staggered' AND member_id='cara'").get().ended_at,'2027-01-03T15:00:00.000Z');
+console.log('PASS same-day and staggered multi-category reward, one grant per event, final-rank date, immutable prior evidence');

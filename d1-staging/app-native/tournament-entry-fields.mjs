@@ -1,5 +1,5 @@
-// Category-specific input definitions and deterministic fee calculation (#731).
-// No payment/ledger operation; null means unresolved, never zero by assumption.
+// Category-specific input definitions and fee guidance (#731).
+// Legacy fee formats remain readable for existing category data and receipts.
 const invalid=(detail='ENTRY_FIELDS')=>{throw Object.assign(new Error('invalid_input'),{code:'invalid_input',detail});};
 const object=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
 const exact=(o,keys)=>{if(!object(o)||Object.keys(o).length!==keys.length||keys.some(k=>!Object.hasOwn(o,k)))invalid();};
@@ -17,6 +17,11 @@ export function normalizeFields(input){
 }
 export function normalizeFee(fee,fields){
  if(fee===null)return null;
+ if(fee?.mode==='notice'){
+  exact(fee,['mode','text','externalRegistrationYear']);
+  if(typeof fee.text!=='string'||fee.text.trim().length>1000||/[\u0000-\u0008\u000b-\u001f\u007f]/.test(fee.text)||fee.externalRegistrationYear!==null&&(!Number.isSafeInteger(fee.externalRegistrationYear)||fee.externalRegistrationYear<1900||fee.externalRegistrationYear>9999))invalid('ENTRY_FEE');
+  return {mode:'notice',text:fee.text.trim(),externalRegistrationYear:fee.externalRegistrationYear};
+ }
  if(!object(fee)||!['team','person'].includes(fee.unit))invalid('ENTRY_FEE');
  if(fee.mode==='fixed'){
   exact(fee,['unit','mode','amount']);if(!yen(fee.amount))invalid('ENTRY_FEE');return {unit:fee.unit,mode:'fixed',amount:fee.amount};
@@ -46,12 +51,6 @@ export function normalizeAnswers(fields,answers,playerCount){
  exact(answers,['team','players']);if(!Array.isArray(answers.players)||answers.players.length!==playerCount)invalid();
  return {team:values(fields.filter(f=>f.scope==='team'),answers.team),players:answers.players.map(p=>values(fields.filter(f=>f.scope==='player'),p))};
 }
-export function calculateEntryFee(fee,answers,associationStatuses){
- if(!fee)return {amountYen:null,unresolved:true};const count=answers.players.length;
- let amounts;
- if(fee.mode==='fixed')amounts=fee.unit==='team'?[fee.amount]:Array(count).fill(fee.amount);
- else if(fee.mode==='choice')amounts=(fee.unit==='team'?[answers.team]:answers.players).map(p=>typeof p[fee.fieldId]==='string'&&Object.hasOwn(fee.rates,p[fee.fieldId])?fee.rates[p[fee.fieldId]]:null);
- else if(fee.mode==='association')amounts=Array.from({length:count},(_,i)=>associationStatuses[i]==='registered'?fee.registered:associationStatuses[i]==='not_registered'?fee.notRegistered:null);
- else invalid('ENTRY_FEE');
- if(amounts.some(x=>!yen(x)))return {amountYen:null,unresolved:true};return {amountYen:amounts.reduce((a,b)=>a+b,0),unresolved:false};
-}
+// External registration evidence is independent of fee calculation. Legacy
+// association-priced categories retain their original external-year requirement.
+export const externalRegistrationYear=fee=>fee?.mode==='association'?fee.year:fee?.mode==='notice'?fee.externalRegistrationYear:null;

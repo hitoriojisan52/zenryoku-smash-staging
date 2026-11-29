@@ -660,6 +660,7 @@ const {DatabaseSync}=require('node:sqlite');
   try{
    sql.prepare('VACUUM INTO ?').run(file);sql=new DatabaseSync(file);sql.exec('PRAGMA foreign_keys=ON');
    sql.exec(fs.readFileSync(path.join(root,'d1-staging/app-native/tournament-entry-schema-candidate.sql'),'utf8'));
+   sql.exec('BEGIN IMMEDIATE');sql.exec(require('../scripts/tournament-entry-deployment-witness.cjs').migrationSql());sql.exec('COMMIT');
    // D1 includes results:[] for successful mutations; retain all existing fences.
    const entryDb={...db,batch:async ss=>(await db.batch(ss)).map(x=>({...x,results:x.results??[]}))};
    const ee={...me,APP_NATIVE_BFF_DB:entryDb,APP_NATIVE_TOURNAMENT_ENTRY_ENABLED:'true'};

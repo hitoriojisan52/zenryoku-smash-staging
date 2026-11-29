@@ -19,3 +19,13 @@ if(process.argv[3]){r=extractEntryGuidance(execFileSync('pdftotext',['-layout',p
 
 r=extractEntryGuidance('【大会名称】架空冬季大会\n【日時会場】 令和９年１月９日（土）＜架空体育館＞\n【参加費】 １８００円 ２４００円\n【申込締切】12月25日（金）23:59');assert.equal(r.fields.eventDate.value,'2027-01-09');assert.equal(r.fields.venue.value,'架空体育館');assert(!r.fields.associationDeadline);
 if(process.argv[4]){r=extractEntryGuidance(execFileSync('pdftotext',['-layout',process.argv[4],'-'],{encoding:'utf8'}));assert.equal(r.fields.eventDate.value,'2027-01-09');assert.equal(r.fields.venue.value,'塩浜市民体育館');assert.deepEqual(r.prices,[1800,2400,900,1200]);assert(!r.fields.associationDeadline);console.log('PASS supplied winter guidance: era and date/venue, all fees, yearless deadline review');}
+const guidance=(deadline,date='2026年12月20日')=>extractEntryGuidance('【大会名称】架空大会\n【日程】'+date+'\n【申込期間】'+deadline);
+assert.equal(guidance('2026年12月1日 09:00～12月10日(木) 17:00必着').fields.associationDeadline.time,'17:00');
+assert.equal(guidance('令和8年12月1日～12月10日(木) 午後5時30分まで').fields.associationDeadline.time,'17:30');
+assert.equal(guidance('2026年12月1日 09:00～12月10日').fields.associationDeadline.time,undefined);
+assert.equal(guidance('2026年12月1日～12月10日 25:00').fields.associationDeadline.time,undefined);
+assert(!guidance('2026年12月10日～12月1日').fields.associationDeadline);
+assert(!guidance('令和7年12月1日～12月10日').fields.associationDeadline);
+assert(!guidance('2026年12月1日～2027年1月10日').fields.associationDeadline);
+const schedules=guidance('2026年12月1日～12月10日','2026年12月20日 男子ダブルス1部 <架空体育館>\n2026年12月21日 女子ダブルス2部 <別体育館>');assert.equal(schedules.scheduleCandidates.length,2);assert.equal(schedules.scheduleCandidates[1].venue,'別体育館');assert(!schedules.fields.eventDate);
+console.log('PASS explicit end clock, Japanese era, invalid/reversed/cross-year ranges and individual schedule evidence');

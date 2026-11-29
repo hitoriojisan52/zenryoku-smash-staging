@@ -8,9 +8,9 @@ nonce='abcdefghijklmnopqrstuvwxyz123456'
 # Use the actual production nonce/body adapter, not a second copy of its markup contract.
 html=subprocess.check_output(['node','--input-type=module','-e',"import fs from 'node:fs';import {entryPageHtml} from './d1-staging/app-native/tournament-entry-navigation.mjs';process.stdout.write(entryPageHtml(fs.readFileSync('d1-staging/app-native/tournament-entry-candidate.html','utf8'),process.argv[1],'1234567890-Abcd1234'))",nonce],cwd=root,text=True)
 origin='https://tournament-entry.invalid'; path='/d1-app/liff/tournament-entry.html'
-category={'id':'single','name':'シングルス','playerCount':1,'genderRule':'any','ranks':[],'fields':[],'fee':None,'rankKind':'singles'}
+category={'id':'single','name':'シングルス','playerCount':1,'genderRule':'any','ranks':[],'fields':[],'fee':{'mode':'notice','text':'1人800円','externalRegistrationYear':None},'rankKind':'singles'}
 def event(i,name):
-    return {'tournamentId':i,'name':name,'eventDate':'2027-01-10','venue':'架空会場','accepting':True,'recruitmentOpen':True,'recruitmentDeadline':None,'associationDeadline':None,'version':1,'categories':[category],'pendingCount':0,'approved':[],'applications':[]}
+    return {'tournamentId':i,'name':name,'eventDate':'2027-01-10','venue':'架空会場','accepting':True,'recruitmentOpen':True,'recruitmentDeadline':None,'associationDeadline':None,'eligibilityNotice':'市内在住・在勤（架空）','guidanceUrl':'https://ichikawabad.cloudfree.jp/fixture.pdf','version':1,'categories':[category],'pendingCount':0,'approved':[],'applications':[]}
 with sync_playwright() as p:
     browser=p.chromium.launch(executable_path='/usr/bin/chromium',args=['--no-sandbox'])
     for target,admin in [('?tournamentId=alpha',False),('?tournamentId=unknown',False),('?returnTo=smash&tournamentId=alpha',False),('?returnTo=smash&tournamentId=alpha',True),('?tournamentId=alpha',True)]:
@@ -55,9 +55,13 @@ with sync_playwright() as p:
             expect(page.get_by_text('別大会',exact=True)).to_have_count(0)
             if admin:
                 assert page.locator('#app article .entry-actions').first.evaluate("n=>getComputedStyle(n).justifyContent")=='flex-end'
-                page.get_by_role('button',name='募集リンクをコピー').click()
-                expect(page.get_by_role('status')).to_contain_text('募集リンクをコピーしました')
-                assert page.evaluate('window.copied')=='https://liff.line.me/1234567890-Abcd1234?entry=tournamentEntry&tournamentId=alpha'
+                page.get_by_role('button',name='募集案内をコピー').click()
+                expect(page.get_by_role('status')).to_contain_text('募集案内をコピーしました')
+                assert page.evaluate('window.copied').endswith('https://liff.line.me/1234567890-Abcd1234?entry=tournamentEntry&tournamentId=alpha')
+                assert '参加費：1人800円' in page.evaluate('window.copied')
+                assert '参加資格：市内在住・在勤（架空）' in page.evaluate('window.copied')
+                assert '大会要項：https://ichikawabad.cloudfree.jp/fixture.pdf' in page.evaluate('window.copied')
+                assert '対象大会' in page.evaluate('window.copied')
                 page.get_by_role('button',name='募集設定',exact=True).click()
                 assert page.evaluate('document.querySelector(".form .entry-heading").getBoundingClientRect().top>=document.querySelector(".app-header").getBoundingClientRect().bottom')
                 page.evaluate('''()=>{const f=document.querySelector('.form');const d=document.createElement('details');d.open=true;const s=document.createElement('summary');s.textContent='長い要項';d.append(s);for(let i=0;i<100;i++){const p=document.createElement('p');p.textContent='注意事項を必ず確認してください。'.repeat(5);d.append(p)}f.prepend(d)}''')
