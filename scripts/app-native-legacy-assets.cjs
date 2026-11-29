@@ -850,6 +850,8 @@ function legacyAssets(root){
  replaceAsset('live.html','<button id="manageAccess"','<button id="d1TournamentOpen" class="btn-blue" type="button" hidden disabled>🏆 大会当番実績</button><button id="manageAccess"');
  assets['d1-tournament-ui.js']=fs.readFileSync(path.join(root,'d1-staging/app-native/d1-tournament-ui.js'),'utf8');
  assets['tournament-entry.html']=fs.readFileSync(path.join(root,'d1-staging/app-native/tournament-entry-candidate.html'),'utf8');
+ const {lineFriendshipLabel}=require('./line-friendship-ui.cjs');
+ replaceAsset('live-access-v2.js',"   frame.details.append(cardLine('🔤 氏名カナ：'+(m.nameKana||'未登録')));","   frame.details.append(cardLine('🔤 氏名カナ：'+(m.nameKana||'未登録')));\n   if(m.lineFriendship)frame.details.append(cardLine(("+lineFriendshipLabel.toString()+")(m.lineFriendship,window.SMDate?.dateTimeJst)));");
  // Native-only static dialog markup; insert at the same anchor before theme decoration.
  replaceAsset('live.html','<dialog id="d1ArchiveHub"',fs.readFileSync(path.join(root,'d1-staging/app-native/d1-management-dialogs.html'),'utf8')+'<dialog id="d1ArchiveHub"');
  assets['d1-notification-ui.js']=fs.readFileSync(path.join(root,'d1-staging/app-native/d1-notification-ui.js'),'utf8');

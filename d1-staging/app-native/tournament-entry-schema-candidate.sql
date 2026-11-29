@@ -195,7 +195,9 @@ CREATE TABLE app_entry_friendship (
  member_id TEXT PRIMARY KEY NOT NULL,
  subject_hash TEXT NOT NULL CHECK(length(subject_hash)=64),
  observed_ms INTEGER NOT NULL CHECK(observed_ms>=0),
- following INTEGER NOT NULL CHECK(following IN (0,1))
+ following INTEGER CHECK(following IN (0,1)),
+ source TEXT NOT NULL CHECK(source IN ('follow','unfollow','liff','unknown')),
+ CHECK((source='follow' AND following IS 1) OR (source='unfollow' AND following IS 0) OR (source='liff' AND following IS NOT NULL) OR (source='unknown' AND following IS NULL))
 );
 CREATE TRIGGER app_entry_friendship_withdraw AFTER DELETE ON members
 BEGIN
