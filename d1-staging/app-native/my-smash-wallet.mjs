@@ -9,7 +9,7 @@ import {nrCatalogVersionSql,nrExpected,nrCardIdOk} from './my-smash-nr-catalog-s
 export const mySmashViewerKey=(key,id)=>appNativeHashRequest(key,['my-smash.viewer.v1',id]);
 const q=(db,s,...v)=>db.prepare(s).bind(...v);
 const fail=code=>{throw Object.assign(Error(code),{code});};
-const kinds=new Set(['first_card','practice','duty','shuttle','practice_bonus','visitor','tournament','manual','draw','exchange','practice_adjust','duty_adjust','shuttle_adjust','visitor_adjust','practice_bonus_adjust']);
+const kinds=new Set(['first_card','practice','duty','shuttle','practice_bonus','visitor','tournament','tournament_entry','manual','draw','exchange','practice_adjust','duty_adjust','shuttle_adjust','visitor_adjust','practice_bonus_adjust']);
 const rarity=new Set(['N','R','SR','UR','LR']);
 const num=n=>Number.isSafeInteger(n)&&n>=0;
 

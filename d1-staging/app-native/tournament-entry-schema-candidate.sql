@@ -208,3 +208,18 @@ WHEN NEW.line_user_id IS NOT OLD.line_user_id OR NEW.active<>1
 BEGIN
  DELETE FROM app_entry_friendship WHERE member_id=OLD.member_id;
 END;
+
+-- Immutable grant receipt. No names, LINE IDs or external player identifiers.
+CREATE TABLE app_entry_reward_receipts (
+ tournament_id TEXT NOT NULL,
+ member_id TEXT NOT NULL,
+ application_id TEXT NOT NULL,
+ application_version INTEGER NOT NULL CHECK(application_version>=1),
+ ended_at TEXT NOT NULL CHECK(length(ended_at)=24),
+ awarded_at TEXT NOT NULL CHECK(length(awarded_at)=24 AND awarded_at>=ended_at),
+ run_id TEXT NOT NULL,
+ PRIMARY KEY(tournament_id,member_id)
+);
+CREATE INDEX app_entry_reward_run ON app_entry_reward_receipts(run_id);
+CREATE TRIGGER app_entry_reward_no_update BEFORE UPDATE ON app_entry_reward_receipts BEGIN SELECT RAISE(ABORT,'ENTRY_REWARD_IMMUTABLE'); END;
+CREATE TRIGGER app_entry_reward_no_delete BEFORE DELETE ON app_entry_reward_receipts BEGIN SELECT RAISE(ABORT,'ENTRY_REWARD_IMMUTABLE'); END;

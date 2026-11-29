@@ -1,5 +1,6 @@
 /** Dedicated new business validation Worker. Auth-only until separate approval. */
 import {handleAppNativeWorker} from './auth-bff.mjs';
+import {settleEntryRewards} from './tournament-entry-rewards.mjs';
 import {setupEnabled} from './setup-session.mjs';
 import {runAppNativeScheduleAuto,scheduleAutoWindow} from './schedule-auto.mjs';
 import {runAttendanceAutoAbsent} from './attendance-auto-absent.mjs';
@@ -127,8 +128,10 @@ export async function handleBusinessStageScheduled(controller,env,{clock=()=>new
    :{ok:true,window,checked:0,committed:0,already:0,unknown:0,monthlySkipped:true};
  }catch{failed=true;}
  if(env.ZS_APP_STAGE_MEMBER_ENABLED==='true'){try{absence=await runAttendanceAutoAbsent({db,auditHmacKey,now});}catch{failed=true;}}
+ let entryRewards=null;
+ if(controller.cron===BUSINESS_STAGE_CRON&&env.APP_NATIVE_TOURNAMENT_ENTRY_ENABLED==='true'&&env.APP_NATIVE_TOURNAMENT_ENTRY_REWARDS_ENABLED==='true'&&env.ZS_APP_STAGE_MEMBER_ENABLED==='true'&&env.APP_NATIVE_MY_SMASH_ENABLED==='true'&&env.APP_NATIVE_MY_SMASH_STORE_ENABLED==='true'){try{entryRewards=await settleEntryRewards(db,now);}catch{failed=true;}}
  if(failed||schedule?.unknown||absence?.unknown)throw Error('ZS_APP_STAGE_CRON_RESULT_UNKNOWN');
- return {...schedule,...(absence?{attendanceAutoAbsent:absence}:{})};
+ return {...schedule,...(absence?{attendanceAutoAbsent:absence}:{}),...(entryRewards?{entryRewards}:{})};
 }
 export default {fetch:(req,env)=>handleBusinessStage(req,env),
  scheduled:async(controller,env)=>{await handleBusinessStageScheduled(controller,env);}};
