@@ -18,7 +18,7 @@ try:
         page.expose_function('fixtureDispatch',dispatch)
         html=(root/'d1-staging/app-native/tournament-entry-candidate.html').read_text()
         html=html.replace('<!-- FIXTURE TOOLBAR -->','<div class="demo">架空データ・検証専用　<select id="fixture-role" aria-label="検証用役割"><option value="member">一般会員（架空花子）</option><option value="admin">管理者</option><option value="partner">パートナー（架空太郎）</option><option value="other">別の会員</option></select></div>')
-        html,n=re.subn(r'async function call\(route,body\)\{.*?return v.data\}',"async function call(route,body){const v=await window.fixtureDispatch(route,fixture.value,body);if(!v.ok)throw Object.assign(Error(v.code),v);return v.data}",html)
+        html,n=re.subn(r'async function call\(route,body\)\{[^\n]*\}',"async function call(route,body){const v=await window.fixtureDispatch(route,fixture.value,body);if(!v.ok)throw Object.assign(Error(v.code),v);return v.data}",html)
         assert n==1
         # about:blank has no persistent origin storage; supply test-only in-memory storage.
         html=html.replace('<script type="module">','<script>const fixtureStore=new Map();Object.defineProperty(window,"sessionStorage",{value:{getItem:k=>fixtureStore.get(k)??null,setItem:(k,v)=>fixtureStore.set(k,v),removeItem:k=>fixtureStore.delete(k)}});if(!crypto.randomUUID)Object.defineProperty(crypto,"randomUUID",{value:()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,"0")).join("")});</script><script type="module">')
