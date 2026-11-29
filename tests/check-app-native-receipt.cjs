@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),{DatabaseSync}=require('node:sqlite');
 (async()=>{
- const {uploadReceipt,readReceipt,normalizeReceipt,verifyReceiptCustody,lookupReceipt,listReceiptReview,inspectReceiptReview}=await import('../d1-staging/app-native/receipt.mjs');
+ const {uploadReceipt,readReceipt,normalizeReceipt,verifyReceiptCustody,lookupReceipt,listReceiptReview,inspectReceiptReview,trashSupersededReceipt,reconcileReceiptTrash,previewSupersededReceipt,listReceiptManagement}=await import('../d1-staging/app-native/receipt.mjs');
  const s=new DatabaseSync(':memory:');
  s.exec('PRAGMA foreign_keys=ON');
  for(const p of ['d1-staging/migrations/0002_business_skeleton.sql','d1-staging/phase38/app-native-candidate.sql','d1-staging/phase39/initialization-guards-candidate.sql','d1-staging/app-native/schedule-confirm-guards-candidate.sql','d1-staging/app-native/schedule-delete-guards-candidate.sql'])s.exec(fs.readFileSync(path.join(__dirname,'..',p),'utf8'));
@@ -12,7 +12,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
  const db={prepare(q){const bind=(...v)=>({first:async()=>s.prepare(q).get(...v)||null,all:async()=>({success:true,results:s.prepare(q).all(...v)}),exec:()=>/^SELECT /i.test(q)?{success:true,results:s.prepare(q).all(...v)}:{success:true,meta:{changes:Number(s.prepare(q).run(...v).changes)}}});return {...bind(),bind};},async batch(stmts){s.exec('BEGIN IMMEDIATE');try{const out=stmts.map(x=>x.exec());s.exec('COMMIT');return out;}catch(e){s.exec('ROLLBACK');throw e;}}};
  s.exec(fs.readFileSync(path.join(__dirname,'../d1-staging/app-native/receipt-guards-candidate.sql'),'utf8'));
  const files=new Map();let count=0,reads=0,wrong=false,lose=false,advance=false;
- const store={async find({marker}){const matches=[...files.values()].filter(f=>f.marker===marker);return matches.length===1?{status:'found',fileId:matches[0].fileId}:{status:'unknown'};},async create(f){const fileId='FAKE-FILE-'+String(++count).padStart(10,'0');files.set(fileId,{...f,fileId,folderVerified:true});if(advance)s.exec("UPDATE ledger_rows SET version=version+1 WHERE row_id='R-SYN-00000002'");if(lose)throw Error('unknown');return {fileId,verifiedFile:{...files.get(fileId),folderVerified:!wrong}};},async read({marker,fileId}){reads++;const f=files.get(fileId);assert.equal(f.marker,marker);return {...f,folderVerified:!wrong};}};
+ const store={async find({marker}){const matches=[...files.values()].filter(f=>f.marker===marker);return matches.length===1?{status:'found',fileId:matches[0].fileId}:{status:'unknown'};},async create(f){const fileId='FAKE-FILE-'+String(++count).padStart(10,'0');files.set(fileId,{...f,fileId,folderVerified:true});if(advance)s.exec("UPDATE ledger_rows SET version=version+1 WHERE row_id='R-SYN-00000002'");if(lose)throw Error('unknown');return {fileId,verifiedFile:{...files.get(fileId),folderVerified:!wrong}};},async read({marker,fileId}){reads++;const f=files.get(fileId);assert.equal(f.marker,marker);if(f.trashed)throw Error("trashed");return {...f,folderVerified:!wrong};}};
  const args={db,verifiedLineSubject:sub,now:new Date('2026-11-24T00:00:00Z'),auditHmacKey:'b'.repeat(64),store};
  const b={operationId:'OP-RECEIPT-SYN-01',rowId:'R-SYN-00000001',expectedVersion:1,fileName:'receipt.pdf',mimeType:'application/pdf',base64:Buffer.from('%PDF-1.4\nsynthetic').toString('base64')};
  const upl=(body,extra={})=>uploadReceipt({...args,body,...extra});
@@ -91,5 +91,84 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
  const stored=s.prepare("SELECT result_json FROM operation_audit WHERE operation LIKE 'receipt.%'").all();
  assert.ok(stored.every(x=>!x.result_json.includes(b.base64)));
  assert.equal((await normalizeReceipt(b)).size,18);
+ // Actual Worker disposal functions against the existing D1 schema fixture.
+ const oldTarget={rowId:b.rowId,attachmentId:custody.files[0].terminalId},currentTarget={rowId:b.rowId,attachmentId:custody.files[1].terminalId};
+ let trashCalls=0,trashLost=false,precheckFails=false;
+ function observed(p,status){const f=files.get(p.fileId);assert.ok(f);assert.equal(f.marker,p.marker);assert.equal(f.sha256,p.sha256);assert.equal(Boolean(f.trashed),status==='trashed');return {status,fileId:p.fileId,marker:p.marker,folderVerified:true,fileName:p.fileName,mimeType:p.mimeType,size:p.size,sha256:p.sha256};}
+ const cleanupStore={...store,trashCheck:async p=>{if(precheckFails)throw Error('permission');return observed(p,'active');},trash:async p=>{trashCalls++;const f=files.get(p.fileId);assert.ok(!f.trashed);const claim=s.prepare("SELECT target_id FROM operation_audit WHERE operation='receipt.trash.claim' AND json_extract(result_json,'$.fileId')=?").get(p.fileId);assert.ok(claim);assert.throws(()=>s.prepare("DELETE FROM ledger_rows WHERE row_id=?").run(claim.target_id),/RECEIPT_TRASH_PENDING/);f.trashed=true;if(trashLost)throw Error('lost');return observed(p,'trashed');},trashState:async p=>observed(p,'trashed')};
+ const cleanup=(body,extra={})=>trashSupersededReceipt({...args,store:cleanupStore,body,...extra});
+ const reconcile=(body,extra={})=>reconcileReceiptTrash({...args,store:cleanupStore,body,...extra});
+ const previewOld=(body,extra={})=>previewSupersededReceipt({...args,store:cleanupStore,body,...extra});
+ await assert.rejects(()=>cleanup(oldTarget));assert.equal(trashCalls,0); // overlay not present
+ s.exec(fs.readFileSync(path.join(__dirname,'../d1-staging/app-native/receipt-trash-guards-candidate.sql'),'utf8'));
+ const management=(after=null,extra={})=>listReceiptManagement({...args,body:{after},...extra});
+ await assert.rejects(()=>management(null,{verifiedLineSubject:ordinary}));
+ const allManagement=async()=>{let next=null,records=[];do{const p=(await management(next)).data;assert.equal(Object.values(p.counts).reduce((a,b)=>a+b,0),p.records.length);assert.ok(p.records.length<=10);records.push(...p.records);next=p.next;}while(next);assert.equal(new Set(records.map(x=>x.recordId)).size,records.length);return records;};
+ let managementRecords=await allManagement();
+ assert.equal(managementRecords.find(x=>x.recordId===oldTarget.attachmentId).state,'eligible');
+ assert.equal(managementRecords.find(x=>x.recordId===currentTarget.attachmentId).state,'used');
+ assert.ok(managementRecords.some(x=>x.state==='protected'&&x.rowId===practiceRow));
+ assert.ok(managementRecords.some(x=>x.state==='unknown'&&x.mode==='upload'));
+ assert.ok(!JSON.stringify(managementRecords).includes(custody.files[0].fileId));
+ await assert.rejects(()=>cleanup(oldTarget,{verifiedLineSubject:ordinary}));
+ await assert.rejects(()=>cleanup(currentTarget));
+ await assert.rejects(()=>cleanup({rowId:third.rowId,attachmentId:archived.receiptManifest[0].terminalId}));
+ assert.equal(trashCalls,0);
+ assert.equal((await previewOld(oldTarget)).data.base64,b.base64);
+ await assert.rejects(()=>previewOld(currentTarget));
+ precheckFails=true;await assert.rejects(()=>cleanup(oldTarget));precheckFails=false;
+ assert.equal(s.prepare("SELECT COUNT(*) n FROM operation_audit WHERE operation='receipt.trash.claim'").get().n,0);
+ // Cross-references from a different ledger row must be blocked without claiming.
+ s.exec("INSERT INTO ledger_rows(row_id,ledger_date,label,income_yen,expense_yen,balance_yen,kind,status,version,created_by_member_id,receipt_file_id) VALUES('R-SYN-CROSSREF','2026-11-24','架空',0,0,0,'reimbursement','open',1,'M-SYN','"+custody.files[0].fileId+"')");
+ await assert.rejects(()=>cleanup(oldTarget));assert.equal(trashCalls,0);
+ assert.equal((await allManagement()).find(x=>x.recordId===oldTarget.attachmentId).state,'protected');
+ s.exec("DELETE FROM ledger_rows WHERE row_id='R-SYN-CROSSREF'");
+ const unchanged=JSON.stringify(row(b.rowId));
+ assert.equal((await cleanup(oldTarget)).data.status,'trashed');assert.equal(trashCalls,1);
+ assert.equal(JSON.stringify(row(b.rowId)),unchanged);assert.equal((await get({rowId:b.rowId})).data.base64,b.base64);
+ assert.equal((await cleanup(oldTarget)).data.status,'trashed');assert.equal(trashCalls,1);
+ assert.equal((await allManagement()).find(x=>x.recordId===oldTarget.attachmentId).state,'trashed');
+ await assert.rejects(()=>previewOld(oldTarget));
+ const afterCleanup=await verifyReceiptCustody(db,row(b.rowId),{...args,external:true});
+ assert.equal(afterCleanup.files.length,2);assert.equal(afterCleanup.disposals[0].status,'trashed');
+ assert.throws(()=>s.exec("DELETE FROM operation_audit WHERE operation='receipt.trash.done'"),/RECEIPT_TRASH_AUDIT_IMMUTABLE/);
+ // Replacing again keeps the history; a lost trash response is never re-sent.
+ await upl({...b,operationId:'OP-RECEIPT-SYN-06',expectedVersion:row(b.rowId).version});
+ trashLost=true;await assert.rejects(()=>cleanup(currentTarget));trashLost=false;assert.equal(trashCalls,2);
+ await assert.rejects(()=>cleanup(currentTarget));assert.equal(trashCalls,2);
+ assert.equal((await allManagement()).find(x=>x.recordId===currentTarget.attachmentId).mode,'trash');
+ await assert.rejects(()=>upl({...b,operationId:'OP-RECEIPT-SYN-07',expectedVersion:row(b.rowId).version}));
+ assert.throws(()=>s.exec("UPDATE ledger_rows SET receipt_file_id='' WHERE row_id='R-SYN-00000001'"),/RECEIPT_TRASH_PENDING/);
+ await assert.rejects(()=>verifyReceiptCustody(db,row(b.rowId),{...args,external:true}));
+ assert.equal((await get({rowId:b.rowId})).data.base64,b.base64);
+ assert.equal((await reconcile(currentTarget)).data.status,'trashed');assert.equal(trashCalls,2);
+ const finalCustody=await verifyReceiptCustody(db,row(b.rowId),{...args,external:true});assert.equal(finalCustody.disposals.filter(x=>x.status==='trashed').length,2);
+ // Subsequent ordinary finance edits are not blocked by already-disposed historical files.
+ await changeLedger({...args,body:{...edit,operationId:'OP-RECEIPT-EDIT02',expectedVersion:row(b.rowId).version}});
+ assert.equal((await verifyReceiptCustody(db,row(b.rowId),{...args,external:true})).files.length,3);
+ // A subsequent real schedule deletion preserves the current file and its
+ // historical chain even when an older replacement was intentionally trashed.
+ const cleanupPracticeId='PR-SYN-TRASH001',cleanupRow='P-'+cleanupPracticeId;
+ await addAppNativeSchedule({...args,body:{practiceId:cleanupPracticeId,operationId:'OP-TRASH-SCHED-ADD01',date:'2026-12-02',place:'架空会場',startTime:'09:00',endTime:'12:00',hours:3,remark:''}});
+ await confirmAppNativeSchedule({...args,body:{practiceId:cleanupPracticeId,operationId:'OP-TRASH-SCHED-CFM01',expectedVersion:1}});
+ await upl({...b,rowId:cleanupRow,operationId:'OP-TRASH-SCHED-ATT01',expectedVersion:row(cleanupRow).version});
+ await upl({...b,rowId:cleanupRow,operationId:'OP-TRASH-SCHED-ATT02',expectedVersion:row(cleanupRow).version});
+ const practiceCustody=await verifyReceiptCustody(db,row(cleanupRow),{...args,external:true});
+ await cleanup({rowId:cleanupRow,attachmentId:practiceCustody.files[0].terminalId});
+ const cleanupPd={practiceId:cleanupPracticeId,expectedVersion:2},cleanupPreview=(await previewAppNativeScheduleDelete({...args,body:cleanupPd})).data;
+ await deleteAppNativeSchedule({...args,body:{...cleanupPd,operationId:'OP-TRASH-SCHED-DEL01',previewToken:cleanupPreview.previewToken}});
+ assert.equal(row(cleanupRow),undefined);assert.ok(files.get(practiceCustody.files[0].fileId).trashed);assert.ok(!files.get(practiceCustody.files[1].fileId).trashed);
+ await assert.rejects(()=>cleanup({rowId:cleanupRow,attachmentId:practiceCustody.files[1].terminalId}));
+ // The existing deployment witness now validates disposal records, including
+ // retained historical archive references, without treating them as lost files.
+ const {verifyReceiptWitness}=require('../scripts/app-native-receipt-witness.cjs');
+ const witnessInput={ledgers:s.prepare('SELECT row_id,kind,status,version,receipt_file_id FROM ledger_rows').all(),audits:s.prepare("SELECT * FROM operation_audit WHERE operation IN ('receipt.claim','receipt.attach','receipt.trash.claim','receipt.trash.done','ledger.change')").all(),archives:s.prepare('SELECT * FROM practice_delete_archive_chunks ORDER BY operation_id,chunk_index').all(),known:['M-SYN','M-ORD'],auditKey:args.auditHmacKey};
+ // Existing fixture's practice archive stores result metadata in operation_audit.
+ for(const a of witnessInput.archives)a.result_json=s.prepare('SELECT result_json FROM operation_audit WHERE operation_id=?').get(a.operation_id).result_json;
+ const witness=await verifyReceiptWitness({...witnessInput,trashGuardsInstalled:true});assert.equal(witness.trashed,3);assert.equal(witness.trashPending,0);assert.equal(witness.pending,1);
+ await assert.rejects(()=>verifyReceiptWitness(witnessInput));
+ const bad=witnessInput.audits.map(a=>a.operation==='receipt.trash.done'?{...a,result_json:a.result_json.replace('trashed','unknown')}:a);
+ await assert.rejects(()=>verifyReceiptWitness({...witnessInput,audits:bad,trashGuardsInstalled:true}));
+ console.log('Native receipt superseded trash / protected current and archived / cross-reference / unknown-result reconciliation: PASS (SQLite + fictional storage)');
  console.log('Native receipt claim / attach / replacement / authenticated read / unknown result: PASS (SQLite + fictional storage)');
 })().catch(e=>{console.error(e);process.exitCode=1;});

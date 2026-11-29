@@ -10,6 +10,7 @@ on:
       - 'scripts/app-native-messaging-deploy.cjs'
       - 'scripts/app-native-rich-menu-deploy.cjs'
       - 'scripts/app-native-receipt-witness.cjs'
+      - 'scripts/receipt-management-deployment.cjs'
       - 'scripts/native-receipt-deployment-capsule.cjs'
       - 'scripts/native-receipt-helper-discover.sh'
       - 'scripts/native-receipt-pdf-assets.cjs'
@@ -58,6 +59,8 @@ on:
       - 'tests/check-app-native-match-fixture.cjs'
       - 'tests/check-app-native-line-messaging.cjs'
       - 'tests/check-native-receipt-pdf-browser.cjs'
+      - 'tests/check-native-receipt-management-browser.cjs'
+      - 'tests/check-receipt-management-deployment.cjs'
       - 'tests/check-app-native-business-stage.cjs'
       - 'tests/check-app-native-receipt-gas.cjs'
       - 'tests/check-my-smash-webgl-browser.cjs'
@@ -80,6 +83,7 @@ on:
       - 'scripts/app-native-messaging-deploy.cjs'
       - 'scripts/app-native-rich-menu-deploy.cjs'
       - 'scripts/app-native-receipt-witness.cjs'
+      - 'scripts/receipt-management-deployment.cjs'
       - 'scripts/native-receipt-deployment-capsule.cjs'
       - 'scripts/native-receipt-helper-discover.sh'
       - 'scripts/native-receipt-pdf-assets.cjs'
@@ -128,6 +132,8 @@ on:
       - 'tests/check-app-native-match-fixture.cjs'
       - 'tests/check-app-native-line-messaging.cjs'
       - 'tests/check-native-receipt-pdf-browser.cjs'
+      - 'tests/check-native-receipt-management-browser.cjs'
+      - 'tests/check-receipt-management-deployment.cjs'
   workflow_dispatch:
     inputs:
       mode:
@@ -160,6 +166,7 @@ jobs:
       - name: Native PDF canvas browser regression
         run: |
           node tests/check-native-receipt-pdf-browser.cjs
+          node tests/check-native-receipt-management-browser.cjs
           node tests/check-my-smash-webgl-browser.cjs
           node tests/check-my-smash-editor-browser.cjs
           node tests/check-my-smash-movie-browser.cjs
@@ -169,6 +176,7 @@ jobs:
           node tests/check-my-smash-nr-delivery.cjs
           bash -n scripts/native-receipt-helper-discover.sh
           node tests/check-app-native-receipt-witness.cjs
+          node tests/check-receipt-management-deployment.cjs
           node tests/check-app-native-business-stage.cjs
           node tests/check-native-attendance-ui.cjs
           node tests/check-native-error-ui.cjs

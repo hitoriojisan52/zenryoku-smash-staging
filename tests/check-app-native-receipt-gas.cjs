@@ -10,7 +10,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
  const acl=[{id:'link',type:'anyone',role:'reader',allowFileDiscovery:false},{id:'owner',type:'user',role:'owner'},{id:'writer',type:'user',role:'writer'}];
  const childAcl=acl.map(x=>x.type==='user'?{...x,role:x.role==='owner'?'writer':'owner'}:x);
  const out=(obj,bytes)=>({getResponseCode:()=>200,getContentText:()=>JSON.stringify(obj),getContent:()=>Array.from(bytes||[])});
- let driveCalls=0,creates=0,failAfterCreate=false,badAcl=false,redirectBad=false,responseTamper=false,locked=false;
+ let driveCalls=0,creates=0,trashCalls=0,loseTrash=false,canTrash=true,failAfterCreate=false,badAcl=false,redirectBad=false,responseTamper=false,locked=false;
  const contentService={MimeType:{JSON:'json'},createTextOutput:s=>({s,setMimeType(){return this;}})};
  const sandbox={
   PropertiesService:{getScriptProperties:()=>props},ScriptApp:{getOAuthToken:()=> 'fictional-google-token'},ContentService:contentService,
@@ -25,12 +25,13 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
     const bytes=body.subarray(dataStart,dataEnd),id='FICTIONAL_FILE_'+String(creates).padStart(5,'0');files.set(id,{...m,id,size:String(bytes.length),trashed:false,bytes});
     if(failAfterCreate)throw Error('response lost');return out({id});
    }
+   if(options.method==='patch'){const id=u.pathname.split('/').at(-1),f=files.get(id);assert.ok(f);assert.equal(f.trashed,false);assert.deepEqual(JSON.parse(options.payload),{trashed:true});trashCalls++;f.trashed=true;if(loseTrash)throw Error('trash response lost');return out({id,trashed:true});}
    assert.equal(options.method,'get');const m=/^\/drive\/v3\/files\/([^/]+)(\/permissions)?$/.exec(u.pathname);
    if(m){const id=m[1];if(m[2])return out({permissions:badAcl&&id===folder?[...childAcl,{id:'unexpected',type:'anyone',role:'writer'}]:id===folder?childAcl:acl});
     if(id===folder||id===parent)return out({id,mimeType:'application/vnd.google-apps.folder',trashed:false,parents:id===folder?[parent]:[],capabilities:{canAddChildren:true}});
-    const f=files.get(id);assert.ok(f);if(u.searchParams.get('alt')==='media')return out({},f.bytes);const {bytes,...meta}=f;return out(meta);
+    const f=files.get(id);assert.ok(f);if(u.searchParams.get('alt')==='media')return out({},f.bytes);const {bytes,...meta}=f;return out({...meta,capabilities:{canTrash}});
    }
-   if(u.pathname==='/drive/v3/files'){const marker=/value='([a-f0-9]{64})'/.exec(u.searchParams.get('q'))[1];return out({files:[...files.values()].filter(x=>x.appProperties.zs_receipt_marker===marker).map(x=>({id:x.id}))});}
+   if(u.pathname==='/drive/v3/files'){const marker=/value='([a-f0-9]{64})'/.exec(u.searchParams.get('q'))[1];return out({files:[...files.values()].filter(x=>!x.trashed&&x.appProperties.zs_receipt_marker===marker).map(x=>({id:x.id}))});}
    throw Error('unexpected path');
   }}
  };
@@ -49,7 +50,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
  assert.equal(sandbox.doGet().s,'{"ok":false}');assert.equal(sandbox.doPost({postData:{contents:'{}'}}).s,'{"ok":false}');assert.equal(driveCalls,0);
  assert.equal(sandbox.authorizeNativeReceiptStage(),'Receipt storage permission and folder verified');
  values.delete('ZS_RECEIPT_KEY');assert.equal((await store.bootstrap()).ready,true);
- assert.equal(values.get('ZS_RECEIPT_KEY'),key);assert.equal((await store.probe()).ready,true);
+ assert.equal(values.get('ZS_RECEIPT_KEY'),key);assert.deepEqual(await store.probe(),{ready:true,storage:'approved-receipt-folder',revision:'receipt-management-v3',trashSupported:true});
  const initial={fileName:'test.pdf',mimeType:'application/pdf',base64:Buffer.from('%PDF-1.4\nfictional').toString('base64')};
  const payload={marker:'b'.repeat(64),...await normalizeReceipt(initial),base64:initial.base64};
  const a=await store.create(payload);assert.equal(creates,1);assert.equal(a.verifiedFile.base64,initial.base64);assert.equal(a.verifiedFile.folderVerified,true);assert.equal(a.verifiedFile.fileId,a.fileId);
@@ -62,6 +63,21 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
  assert.equal((await store.find({marker:unknown.marker})).status,'found');await assert.rejects(()=>store.create(unknown));assert.equal(creates,2);
  redirectBad=true;const before=http.length;await assert.rejects(()=>store.probe());assert.equal(http.length,before+1);redirectBad=false;
  responseTamper=true;await assert.rejects(()=>store.probe());responseTamper=false;
+ const target={marker:payload.marker,fileId:a.fileId,fileName:payload.fileName,mimeType:payload.mimeType,size:payload.size,sha256:payload.sha256};
+ await assert.rejects(()=>store.trash({...target,marker:'e'.repeat(64)}));assert.equal(trashCalls,0);
+ await assert.rejects(()=>store.trash({...target,sha256:'f'.repeat(64)}));assert.equal(trashCalls,0);
+ canTrash=false;await assert.rejects(()=>store.trash(target));assert.equal(trashCalls,0);canTrash=true;
+ badAcl=true;await assert.rejects(()=>store.trash(target));assert.equal(trashCalls,0);badAcl=false;
+ assert.equal((await store.trash(target)).status,'trashed');assert.equal(trashCalls,1);
+ await assert.rejects(()=>store.read({marker:target.marker,fileId:target.fileId}));
+ assert.equal((await store.trashState(target)).status,'trashed');
+ await assert.rejects(()=>store.trash(target));assert.equal(trashCalls,1);
+ const unknownId=(await store.find({marker:unknown.marker})).fileId,other={...target,marker:unknown.marker,fileId:unknownId};
+ loseTrash=true;await assert.rejects(()=>store.trash(other));loseTrash=false;
+ assert.equal(trashCalls,2);assert.equal((await store.trashState(other)).status,'trashed');
+ await assert.rejects(()=>store.trash(other));assert.equal(trashCalls,2);
+ // Even a manual restore during the request's replay window cannot allow a second PATCH.
+ files.get(target.fileId).trashed=false;await assert.rejects(()=>store.trash(target));assert.equal(trashCalls,2);
  assert.equal(locked,false);
  console.log('Receipt Worker -> signed isolated GAS -> Drive API request/response mock: PASS; no real external I/O');
 })().catch(e=>{console.error(e);process.exitCode=1;});

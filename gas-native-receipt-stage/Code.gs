@@ -102,10 +102,11 @@ function receiptFind_(marker){
  if(!Array.isArray(a.files)||a.nextPageToken||a.files.length>1||a.files.some(function(x){return !receiptId_(x.id);}))receiptFail_();
  return a.files.length?a.files[0].id:null;
 }
-function receiptRead_(p,marker,id){
+function receiptRead_(p,marker,id,trashed){
+ trashed=trashed===true;
  if(!receiptHexOk_(marker)||!receiptId_(id))receiptFail_();
  var a=receiptFolder_(p,false),v1=receiptParallel_(['drive/v3/files/'+id+'?fields=id,name,mimeType,size,parents,trashed,appProperties',receiptAclPath_(id)]),m=v1[0];
- if(m.id!==id||m.trashed!==false||JSON.stringify(m.parents)!==JSON.stringify([ZS_STAGE_RECEIPT_FOLDER_])||m.appProperties?.zs_receipt_marker!==marker||!/^\d{1,7}$/.test(m.size||'')||Number(m.size)>1500000 )receiptFail_('FILE_METADATA');
+ if(m.id!==id||m.trashed!==trashed||JSON.stringify(m.parents)!==JSON.stringify([ZS_STAGE_RECEIPT_FOLDER_])||m.appProperties?.zs_receipt_marker!==marker||!/^\d{1,7}$/.test(m.size||'')||Number(m.size)>1500000 )receiptFail_('FILE_METADATA');
  var fileAcl=receiptAclValue_(v1[1]);
  if(receiptAclPrincipals_(fileAcl)!==a.principals)receiptFail_('FILE_ACL_PRINCIPALS');
  var bytes=receiptDrive_('drive/v3/files/'+id+'?alt=media').getContent(),base64=Utilities.base64Encode(bytes);
@@ -131,7 +132,7 @@ function receiptCreate_(p,v,at){
   var metadata={name:v.fileName,mimeType:v.mimeType,parents:[ZS_STAGE_RECEIPT_FOLDER_],appProperties:{zs_receipt_marker:v.marker}};
   var start='--'+boundary+'\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n'+JSON.stringify(metadata)+'\r\n--'+boundary+'\r\nContent-Type: '+v.mimeType+'\r\n\r\n';
   var bytes=Utilities.newBlob(start).getBytes().concat(m.bytes,Utilities.newBlob('\r\n--'+boundary+'--\r\n').getBytes());
-  // One create only. No retry, ACL update, delete, trash, or replacement.
+  // One create only. No retry, ACL update, deletion or replacement in this route.
   var out=JSON.parse(receiptDrive_('upload/drive/v3/files?uploadType=multipart&fields=id','post',bytes,'multipart/related; boundary='+boundary).getContentText());
   if(!receiptId_(out.id))receiptFail_();
   var check=receiptRead_(p,v.marker,out.id),actual=receiptMeta_(check);
@@ -141,6 +142,41 @@ function receiptCreate_(p,v,at){
   // independently hashes them before its D1 CAS. Older Workers ignore
   // this extra field; no security check is removed.
   return {fileId:out.id,verifiedFile:check};
+ }finally{lock.releaseLock();}
+}
+// The new actions are intentionally separate from normal receipt uploads.
+// Do not deploy until the Worker/D1 disposal evidence has been installed.
+function receiptTrashPayload_(v){
+ receiptExact_(v,['marker','fileId','fileName','mimeType','size','sha256']);
+ if(!receiptHexOk_(v.marker)||!receiptId_(v.fileId)||!receiptHexOk_(v.sha256)||!Number.isSafeInteger(v.size)||v.size<5||v.size>1500000)receiptFail_();
+}
+function receiptTrashObservation_(p,v,trashed){
+ var f=receiptRead_(p,v.marker,v.fileId,trashed),m=receiptMeta_(f);
+ if(m.sha256!==v.sha256||m.size!==v.size||f.fileName!==v.fileName||f.mimeType!==v.mimeType)receiptFail_('TRASH_FILE_MISMATCH');
+ return {status:trashed?'trashed':'active',fileId:f.fileId,marker:f.marker,folderVerified:true,fileName:f.fileName,mimeType:f.mimeType,size:m.size,sha256:m.sha256};
+}
+function receiptTrashCheck_(p,v){
+ receiptTrashPayload_(v);
+ var verified=receiptTrashObservation_(p,v,false),cap=receiptJson_('drive/v3/files/'+v.fileId+'?fields=id,trashed,parents,appProperties,capabilities(canTrash)');
+ if(cap.id!==v.fileId||cap.trashed!==false||cap.appProperties?.zs_receipt_marker!==v.marker||JSON.stringify(cap.parents)!==JSON.stringify([ZS_STAGE_RECEIPT_FOLDER_])||cap.capabilities?.canTrash!==true)receiptFail_('TRASH_PERMISSION');
+ return verified;
+}
+function receiptTrash_(p,v){
+ receiptTrashPayload_(v);
+ var lock=LockService.getScriptLock();if(!lock.tryLock(5000))receiptFail_();
+ try{
+  receiptTrashCheck_(p,v);
+  var id=v.fileId,path='drive/v3/files/'+id;
+  // Durable replay fence before exactly one PATCH. No ACL writes, permanent
+  // deletion, or retry after an ambiguous result. Expire successful fences
+  // only after the signed HTTP request can no longer be accepted.
+  var prefix='receipt-trash-v1:',props=p.getProperties(),now=Math.floor(Date.now()/1000),claim=prefix+v.marker;
+  Object.keys(props).forEach(function(k){if(k.indexOf(prefix)===0&&/^done:\d+$/.test(props[k])&&Number(props[k].slice(5))+300<now)p.deleteProperty(k);});
+  if(p.getProperty(claim)!==null)receiptFail_();p.setProperty(claim,'unknown');
+  var changed=JSON.parse(receiptDrive_(path+'?fields=id,trashed','patch',JSON.stringify({trashed:true}),'application/json').getContentText());
+  if(changed.id!==id||changed.trashed!==true)receiptFail_('TRASH_RESULT');
+  var result=receiptTrashObservation_(p,v,true);
+  p.setProperty(claim,'done:'+Math.floor(Date.now()/1000));return result;
  }finally{lock.releaseLock();}
 }
 function receiptResponse_(key,nonce,action,ok,data){
@@ -158,12 +194,15 @@ function doPost(e){
   c=receiptProps_();receiptExact_(env,['body','mac']);
   if(typeof env.body!=='string'||!receiptHexOk_(env.mac)||!receiptSame_(env.mac,receiptMac_(c.key,'zs-receipt-request-v1',env.body)))receiptFail_();
   b=JSON.parse(env.body);receiptExact_(b,['v','action','at','nonce','payload']);
-  if(b.v!==1||!Number.isSafeInteger(b.at)||Math.abs(Math.floor(Date.now()/1000)-b.at)>60||!receiptHexOk_(b.nonce)||['probe','create','read','find'].indexOf(b.action)<0)receiptFail_();
+  if(b.v!==1||!Number.isSafeInteger(b.at)||Math.abs(Math.floor(Date.now()/1000)-b.at)>60||!receiptHexOk_(b.nonce)||['probe','create','read','find','trash-check','trash','trash-state'].indexOf(b.action)<0)receiptFail_();
  }catch(_){return receiptDenied_();}
  try{
   var out;
-  if(b.action==='probe'){receiptExact_(b.payload,[]);receiptFolder_(c.p,false);out={ready:true,storage:'approved-receipt-folder',revision:'receipt-parallel-v2'};}
+  if(b.action==='probe'){receiptExact_(b.payload,[]);receiptFolder_(c.p,false);out={ready:true,storage:'approved-receipt-folder',revision:'receipt-management-v3',trashSupported:true};}
   else if(b.action==='create')out=receiptCreate_(c.p,b.payload,b.at);
+  else if(b.action==='trash-check')out=receiptTrashCheck_(c.p,b.payload);
+  else if(b.action==='trash')out=receiptTrash_(c.p,b.payload);
+  else if(b.action==='trash-state'){receiptTrashPayload_(b.payload);out=receiptTrashObservation_(c.p,b.payload,true);}
   else if(b.action==='read'){receiptExact_(b.payload,['marker','fileId']);out=receiptRead_(c.p,b.payload.marker,b.payload.fileId);}
   else{receiptExact_(b.payload,['marker']);receiptFolder_(c.p,false);var id=receiptFind_(b.payload.marker);out=id?{status:'found',fileId:id}:{status:'unknown'};}
   return receiptResponse_(c.key,b.nonce,b.action,true,out);

@@ -40,6 +40,7 @@ const row=(db,k)=>q(db,"SELECT row_id,kind,status,version,receipt_file_id FROM l
 const allowedRow=r=>r&&['practice','reimbursement'].includes(r.kind);
 const json=x=>{try{return JSON.parse(x.result_json);}catch{fail('conflict');}};
 export const receiptPendingFree="NOT EXISTS(SELECT 1 FROM operation_audit c WHERE c.operation='receipt.claim' AND c.target_id=? AND NOT EXISTS(SELECT 1 FROM operation_audit a WHERE a.operation_id=json_extract(c.result_json,'$.terminalId') AND a.operation='receipt.attach' AND a.target_id=c.target_id))";
+const trashPendingFree="NOT EXISTS(SELECT 1 FROM operation_audit c WHERE c.operation='receipt.trash.claim' AND c.target_id=? AND NOT EXISTS(SELECT 1 FROM operation_audit a WHERE a.operation_id=json_extract(c.result_json,'$.terminalId') AND a.operation='receipt.trash.done' AND a.target_id=c.target_id AND json_extract(a.result_json,'$.claimId')=c.operation_id AND json_extract(a.result_json,'$.requestHash')=json_extract(c.result_json,'$.requestHash')))";
 const writeAudit=(db,k,kind,member,now,target,value)=>q(db,"INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,?,?,?,?,?)",k,kind,member,now.toISOString(),target,JSON.stringify(value));
 const sameMeta=(a,b)=>a&&a.fileName===b.fileName&&a.mimeType===b.mimeType&&a.size===b.size&&a.sha256===b.sha256;
 function checkClaim(c,member,b,hash,terminal){
@@ -83,7 +84,7 @@ export async function uploadReceipt({db,verifiedLineSubject:sub,body:b,now,audit
  const claim={requestHash:hash,marker,terminalId,meta,version:r.version,oldFileId:r.receipt_file_id};
  // Commit exactly one claim before any external upload. Unknown claim result
  // never authorizes a remote request. A pending row blocks a fresh operation.
- await batch(db,[auth(db,sub,member),guard(db,"EXISTS(SELECT 1 FROM ledger_rows WHERE row_id=? AND kind IN ('practice','reimbursement') AND status='open' AND version=? AND receipt_file_id=?) AND "+receiptPendingFree+" AND NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id IN (?,?))",b.rowId,r.version,r.receipt_file_id,b.rowId,b.operationId,terminalId),
+ await batch(db,[auth(db,sub,member),guard(db,"EXISTS(SELECT 1 FROM ledger_rows WHERE row_id=? AND kind IN ('practice','reimbursement') AND status='open' AND version=? AND receipt_file_id=?) AND "+receiptPendingFree+" AND "+trashPendingFree+" AND NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id IN (?,?))",b.rowId,r.version,r.receipt_file_id,b.rowId,b.rowId,b.operationId,terminalId),
   writeAudit(db,b.operationId,'receipt.claim',member,now,b.rowId,claim),guard(db,'changes()=1')],true);
  let result;try{result=await store.create({marker,...meta,base64:b.base64});}catch{fail('result_unknown');}
  const f=await verifyFile(store,claim,result?.fileId,result?.verifiedFile);
@@ -112,16 +113,16 @@ export async function readReceipt({db,verifiedLineSubject:sub,body:b,store}={}){
 
  // Stable row IDs survive in immutable operation audit even after a physical
  // ledger deletion. All historical file references must form one linear chain.
- export const receiptCustodySql="SELECT json_group_array(json_object('operation_id',operation_id,'operation',operation,'actor_member_id',actor_member_id,'target_id',target_id,'result_json',result_json,'timestamp_raw',timestamp_raw)) AS payload FROM (SELECT operation_id,operation,actor_member_id,target_id,result_json,timestamp_raw FROM operation_audit WHERE target_id=? AND operation IN ('receipt.claim','receipt.attach') ORDER BY operation_id)";
+ export const receiptCustodySql="SELECT json_group_array(json_object('operation_id',operation_id,'operation',operation,'actor_member_id',actor_member_id,'target_id',target_id,'result_json',result_json,'timestamp_raw',timestamp_raw)) AS payload FROM (SELECT operation_id,operation,actor_member_id,target_id,result_json,timestamp_raw FROM operation_audit WHERE target_id=? AND operation IN ('receipt.claim','receipt.attach','receipt.trash.claim','receipt.trash.done') ORDER BY operation_id)";
  export async function verifyReceiptCustody(db,ledger,{store,auditHmacKey,external=false}={}){
   const raw=(await q(db,receiptCustodySql,ledger.row_id).first())?.payload;
-  if(typeof raw!=='string'||raw.length>256000)fail('conflict');
+  if(typeof raw!=='string'||raw.length>512000)fail('conflict');
   let all;try{all=JSON.parse(raw);}catch{fail('conflict');}
-  if(!Array.isArray(all)||all.length>200)fail('conflict');
-  if(!all.length){if(ledger.receipt_file_id)fail('conflict');return {raw,files:[]};}
+  if(!Array.isArray(all)||all.length>400)fail('conflict');
+  if(!all.length){if(ledger.receipt_file_id)fail('conflict');return {raw,files:[],disposals:[]};}
   await requireReceiptGuards(db);
   const claims=all.filter(x=>x.operation==='receipt.claim'),terminals=all.filter(x=>x.operation==='receipt.attach');
-  if(!claims.length||claims.length!==terminals.length||!allowedRow(ledger))fail('conflict');
+  if(!claims.length||claims.length>100||claims.length!==terminals.length||!allowedRow(ledger))fail('conflict');
   const matched=[];
   for(const claim of claims){
    const c=json(claim);
@@ -138,10 +139,16 @@ export async function readReceipt({db,verifiedLineSubject:sub,body:b,store}={}){
   for(const {c,v} of matched){
    if(c.version<=versionBefore||c.oldFileId!==previous||seen.has(v.fileId)||c.version+1>ledger.version)fail('conflict');
    seen.add(v.fileId);previous=v.fileId;versionBefore=c.version;
-   if(external){if(!store?.read)fail('conflict');await verifyFile(store,c,v.fileId);}
   }
   if(previous!==ledger.receipt_file_id||seen.size!==terminals.length)fail('conflict');
-  return {raw,files:matched.map(({claim,c,a,v})=>({claimId:claim.operation_id,terminalId:a.operation_id,fileId:v.fileId,oldFileId:c.oldFileId,sha256:c.meta.sha256,mimeType:c.meta.mimeType,size:c.meta.size,version:c.version+1}))};
+  const disposals=await validateTrashHistory(all,matched,ledger,auditHmacKey);
+  if(disposals.length)await requireTrashGuards(db);
+  if(external){
+   if(disposals.some(x=>x.status==='pending'))fail('conflict','RECEIPT_TRASH_PENDING');
+   const removed=new Set(disposals.filter(x=>x.status==='trashed').map(x=>x.fileId));
+   for(const {c,v} of matched)if(!removed.has(v.fileId)){if(!store?.read)fail('conflict');await verifyFile(store,c,v.fileId);}
+  }
+  return {raw,disposals,files:matched.map(({claim,c,a,v})=>({claimId:claim.operation_id,terminalId:a.operation_id,fileId:v.fileId,oldFileId:c.oldFileId,sha256:c.meta.sha256,mimeType:c.meta.mimeType,size:c.meta.size,version:c.version+1}))};
  }
  export async function lookupReceipt({db,verifiedLineSubject:sub,body:b}={}){
   exact(b,['operationId','rowId','expectedVersion']);if(!op(b.operationId)||!id(b.rowId)||!version(b.expectedVersion))fail('invalid_input');
@@ -206,4 +213,155 @@ export async function inspectReceiptReview({db,verifiedLineSubject:sub,body:b,au
  if(v[1].length!==1||JSON.stringify(v[1][0])!==JSON.stringify(r))fail('conflict');
  if(observed&&v[2]?.[0]?.refs!==0)status='unverifiable';
  return done({readOnly:true,operationId:r.operation_id,status});
+}
+
+/** Explicit administrator-authorized disposal of superseded native receipts.
+ * No route should enable this until the additive guards, adapter and deployment
+ * witness are installed. A claim with an unknown result is never retried. */
+const trashGuardNames=['tr_native_receipt_trash_audit_update','tr_native_receipt_trash_audit_delete','tr_native_receipt_trash_pending_delete','tr_native_receipt_trash_pending_reference'];
+async function requireTrashGuards(db){
+ await requireReceiptGuards(db);
+ const n=await q(db,"SELECT COUNT(*) AS n FROM sqlite_master WHERE type='trigger' AND name IN ("+trashGuardNames.map(x=>"'"+x+"'").join(',')+")").first();
+ if(n?.n!==trashGuardNames.length)fail('unavailable');
+}
+const trashKeys=async(key,rowId,attachmentId,file)=>{
+ const token=await appNativeHashRequest(key,['receipt.trash.identity',rowId,attachmentId,file]);
+ return {claimId:'RT-'+token,terminalId:'RD-'+token};
+};
+const trashHash=(key,member,rowId,c)=>appNativeHashRequest(key,['receipt.trash.claim',member,rowId,c.attachmentId,c.fileId,c.currentFileId,c.version,c.terminalId]);
+const trashDoneHash=(key,member,rowId,c)=>appNativeHashRequest(key,['receipt.trash.done',member,rowId,c.claimId,c.requestHash,c.fileId]);
+async function validateTrashHistory(all,matched,ledger,key){
+ const claims=all.filter(x=>x.operation==='receipt.trash.claim'),terminals=all.filter(x=>x.operation==='receipt.trash.done'),out=[],seen=new Set(),used=new Set();
+ for(const a of claims){
+  const c=json(a),old=matched.find(x=>x.a.operation_id===c.attachmentId),current=matched.filter(x=>x.c.version+1<=c.version).at(-1);
+  if(!old||!current||old.c.version>=current.c.version||!id(a.actor_member_id)||a.target_id!==ledger.row_id||!version(c.version)||c.version>ledger.version||old.v.fileId!==c.fileId||current.v.fileId!==c.currentFileId||seen.has(c.fileId)||!hex(c.requestHash)||!Number.isFinite(Date.parse(a.timestamp_raw))||a.timestamp_raw<current.a.timestamp_raw)fail('conflict');
+  const ids=await trashKeys(key,ledger.row_id,c.attachmentId,c.fileId);
+  if(a.operation_id!==ids.claimId||c.terminalId!==ids.terminalId||c.requestHash!==await trashHash(key,a.actor_member_id,ledger.row_id,c))fail('conflict');
+  seen.add(c.fileId);
+  const ends=terminals.filter(x=>x.operation_id===c.terminalId);
+  if(ends.length>1)fail('conflict');
+  let status='pending';
+  if(ends.length){
+   const t=ends[0],v=json(t);
+   if(!id(t.actor_member_id)||t.target_id!==ledger.row_id||v.claimId!==a.operation_id||v.fileId!==c.fileId||v.requestHash!==c.requestHash||v.status!=='trashed'||v.resultHash!==await trashDoneHash(key,t.actor_member_id,ledger.row_id,v)||!Number.isFinite(Date.parse(t.timestamp_raw))||t.timestamp_raw<a.timestamp_raw)fail('conflict');
+   used.add(t.operation_id);status='trashed';
+  }else if(c.currentFileId!==ledger.receipt_file_id)fail('conflict');
+  out.push({attachmentId:c.attachmentId,fileId:c.fileId,claimId:a.operation_id,status});
+ }
+ if(used.size!==terminals.length||out.filter(x=>x.status==='pending').length>1)fail('conflict');
+ return out;
+}
+const custodyGuard=(db,k,raw)=>guard(db,'('+receiptCustodySql.replace(' AS payload','')+')=?',k,raw);
+async function trashTarget(db,body,key){
+ const r=await row(db,body.rowId).first();if(!allowedRow(r)||!['open','confirmed'].includes(r.status))fail('conflict','RECEIPT_ROW');
+ const custody=await verifyReceiptCustody(db,r,{auditHmacKey:key});
+ const f=custody.files.find(x=>x.terminalId===body.attachmentId);
+ if(!f||f.fileId===r.receipt_file_id||custody.files.at(-1)?.fileId!==r.receipt_file_id)fail('conflict','RECEIPT_TRASH_PROTECTED');
+ const a=await audit(db,f.claimId).first(),c=json(a);
+ const ids=await trashKeys(key,r.row_id,f.terminalId,f.fileId);
+ return {r,custody,f,c,ids,prior:custody.disposals.find(x=>x.attachmentId===f.terminalId)};
+}
+const trashBody=b=>{exact(b,['rowId','attachmentId']);if(!id(b.rowId)||!/^RA-[a-f0-9]{64}$/.test(b.attachmentId))fail('invalid_input');};
+const unreferenced=(db,k,f)=>guard(db,"NOT EXISTS(SELECT 1 FROM ledger_rows WHERE receipt_file_id=?) AND (SELECT COUNT(*) FROM operation_audit WHERE operation='receipt.attach' AND json_extract(result_json,'$.fileId')=?)=1 AND EXISTS(SELECT 1 FROM ledger_rows WHERE row_id=?) AND NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation='ledger.change' AND target_id=? AND json_extract(result_json,'$.response.action')='delete') AND NOT EXISTS(SELECT 1 FROM practice_delete_archive_chunks WHERE practice_id=(SELECT practice_id FROM ledger_rows WHERE row_id=?))",f,f,k,k,k);
+const trashPayload=t=>({marker:t.c.marker,fileId:t.f.fileId,...t.c.meta});
+async function trashFinish({db,sub,member,now,key,t,claim}){
+ const data={claimId:t.ids.claimId,requestHash:claim.requestHash,fileId:t.f.fileId,status:'trashed'};
+ data.resultHash=await trashDoneHash(key,member,t.r.row_id,data);
+ // Only the currently authenticated administrator may record a verified result.
+ // Receipt-reference changes and row deletion are fenced by the pending trigger.
+ await batch(db,[reviewAuth(db,sub,member),unreferenced(db,t.r.row_id,t.f.fileId),
+  guard(db,"EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=? AND operation='receipt.trash.claim' AND target_id=? AND result_json=?) AND NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=?) AND EXISTS(SELECT 1 FROM ledger_rows WHERE row_id=? AND receipt_file_id=?)",t.ids.claimId,t.r.row_id,JSON.stringify(claim),t.ids.terminalId,t.r.row_id,claim.currentFileId),
+  writeAudit(db,t.ids.terminalId,'receipt.trash.done',member,now,t.r.row_id,data),guard(db,'changes()=1')],true);
+ return done({status:'trashed',attachmentId:t.f.terminalId});
+}
+function checkTrashObservation(v,t,status='trashed'){if(v?.status!==status||v.fileId!==t.f.fileId||v.marker!==t.c.marker||v.folderVerified!==true||v.sha256!==t.c.meta.sha256||v.size!==t.c.meta.size||v.fileName!==t.c.meta.fileName||v.mimeType!==t.c.meta.mimeType)fail('result_unknown');}
+export async function trashSupersededReceipt({db,verifiedLineSubject:sub,body:b,now,auditHmacKey:key,store}={}){
+ trashBody(b);if(!store?.trash||!store?.trashCheck)fail('unavailable');
+ const member=await reviewAdmin(db,sub);await requireTrashGuards(db);
+ const t=await trashTarget(db,b,key);
+ if(t.prior?.status==='trashed'){await batch(db,[reviewAuth(db,sub,member)]);return done({status:'trashed',attachmentId:b.attachmentId});}
+ if(t.prior||t.custody.disposals.some(x=>x.status==='pending'))fail('result_unknown');
+ // Detect existing cross-reference and lack of trash permission before creating
+ // an external-write claim. Recheck the same conditions in the transaction.
+ await batch(db,[reviewAuth(db,sub,member),custodyGuard(db,b.rowId,t.custody.raw),unreferenced(db,b.rowId,t.f.fileId)]);
+ let readiness;try{readiness=await store.trashCheck(trashPayload(t));}catch{fail('unavailable','RECEIPT_TRASH_PRECHECK');}
+ checkTrashObservation(readiness,t,'active');
+ const claim={attachmentId:b.attachmentId,fileId:t.f.fileId,currentFileId:t.r.receipt_file_id,version:t.r.version,terminalId:t.ids.terminalId};
+ claim.requestHash=await trashHash(key,member,b.rowId,claim);
+ // Recheck all historical evidence and row identity within the claim transaction.
+ // The archive verifier uses the same custody snapshot, so a concurrent archive
+ // cannot commit across this claim. No Drive write precedes this durable claim.
+ await batch(db,[reviewAuth(db,sub,member),custodyGuard(db,b.rowId,t.custody.raw),unreferenced(db,b.rowId,t.f.fileId),
+  guard(db,"EXISTS(SELECT 1 FROM ledger_rows WHERE row_id=? AND version=? AND receipt_file_id=?) AND "+receiptPendingFree+" AND "+trashPendingFree+" AND NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id IN (?,?))",b.rowId,t.r.version,t.r.receipt_file_id,b.rowId,b.rowId,t.ids.claimId,t.ids.terminalId),
+  writeAudit(db,t.ids.claimId,'receipt.trash.claim',member,now,b.rowId,claim),guard(db,'changes()=1')],true);
+ let result;try{result=await store.trash(trashPayload(t));}catch{fail('result_unknown');}
+ checkTrashObservation(result,t);
+ return trashFinish({db,sub,member,now,key,t,claim});
+}
+// Explicit reconciliation is read-only on Drive. It may finish the local audit
+// only when a signed observation proves the exact previously claimed file is
+// in trash. An absence, purge or uncertain response does not authorize a retry.
+export async function reconcileReceiptTrash({db,verifiedLineSubject:sub,body:b,now,auditHmacKey:key,store}={}){
+ trashBody(b);if(!store?.trashState)fail('unavailable');
+ const member=await reviewAdmin(db,sub);await requireTrashGuards(db);
+ const t=await trashTarget(db,b,key);
+ if(t.prior?.status==='trashed'){await batch(db,[reviewAuth(db,sub,member)]);return done({status:'trashed',attachmentId:b.attachmentId});}
+ if(t.prior?.status!=='pending')fail('not_found');
+ const a=await audit(db,t.ids.claimId).first(),claim=json(a);
+ let v;try{v=await store.trashState(trashPayload(t));}catch{fail('result_unknown');}
+ checkTrashObservation(v,t);
+ return trashFinish({db,sub,member,now,key,t,claim});
+}
+// Read the old receipt only when its authenticated ledger history proves that
+// it is a superseded, not-yet-disposed native file. No direct ID/URL exposure.
+export async function previewSupersededReceipt({db,verifiedLineSubject:sub,body:b,auditHmacKey:key,store}={}){
+ trashBody(b);const member=await reviewAdmin(db,sub);await requireTrashGuards(db);
+ const t=await trashTarget(db,b,key);if(t.prior||t.custody.disposals.some(x=>x.status==='pending'))fail('conflict');
+ const f=await verifyFile(store,t.c,t.f.fileId);
+ await batch(db,[reviewAuth(db,sub,member),custodyGuard(db,b.rowId,t.custody.raw),unreferenced(db,b.rowId,t.f.fileId)]);
+ return done({rowId:b.rowId,fileName:t.c.meta.fileName,mimeType:t.c.meta.mimeType,base64:f.base64});
+}
+
+// Bounded audit-driven listing. No Drive enumeration or file reads. Counts are
+// records in the returned page, not a claim about physical Drive file existence.
+// The write and preview paths independently revalidate the full history.
+const managementListSql=`SELECT a.operation_id,a.operation,a.target_id,a.result_json,a.timestamp_raw,
+ l.row_id,l.ledger_date,l.kind,l.status,l.version,l.receipt_file_id,
+ (SELECT COUNT(*) FROM ledger_rows z WHERE z.receipt_file_id=json_extract(a.result_json,'$.fileId')) AS live_refs,
+ (SELECT COUNT(*) FROM operation_audit z WHERE z.operation='receipt.attach' AND json_extract(z.result_json,'$.fileId')=json_extract(a.result_json,'$.fileId')) AS attach_refs,
+ EXISTS(SELECT 1 FROM operation_audit z WHERE z.operation='ledger.change' AND z.target_id=l.row_id AND json_extract(z.result_json,'$.response.action')='delete') AS deleted_ref,
+ EXISTS(SELECT 1 FROM practice_delete_archive_chunks z WHERE z.practice_id=l.practice_id) AS archive_ref
+ FROM operation_audit a LEFT JOIN ledger_rows l ON l.row_id=a.target_id
+ WHERE a.operation_id>? AND (a.operation='receipt.attach' OR (a.operation='receipt.claim' AND NOT EXISTS(SELECT 1 FROM operation_audit t WHERE t.operation='receipt.attach' AND t.operation_id=json_extract(a.result_json,'$.terminalId') AND t.target_id=a.target_id AND t.actor_member_id=a.actor_member_id AND json_extract(t.result_json,'$.claimId')=a.operation_id AND json_extract(t.result_json,'$.requestHash')=json_extract(a.result_json,'$.requestHash'))))
+ ORDER BY a.operation_id LIMIT 11`;
+export async function listReceiptManagement({db,verifiedLineSubject:sub,body:b,auditHmacKey:key}={}){
+ exact(b,['after']);if(b.after!==null&&!op(b.after))fail('invalid_input');
+ const member=await reviewAdmin(db,sub);await requireTrashGuards(db);
+ const [_,rows]=await batch(db,[reviewAuth(db,sub,member),q(db,managementListSql,b.after??'')]);
+ const records=[],counts={used:0,eligible:0,protected:0,unknown:0,trashed:0},cache=new Map();
+ for(const a of rows.slice(0,10)){
+  if(!op(a.operation_id)||!id(a.target_id))fail('conflict');
+  let state='protected',fileName='',size=null,mode=null;
+  const isLive=allowedRow(a)&&a.row_id===a.target_id&&['open','confirmed'].includes(a.status);
+  if(a.operation==='receipt.claim'){
+   state='unknown';mode='upload';
+  }else if(isLive){
+   // A pending upload or invalid history must not make any old file eligible.
+   if(!cache.has(a.target_id)){
+    try{cache.set(a.target_id,await verifyReceiptCustody(db,a,{auditHmacKey:key}));}catch{cache.set(a.target_id,null);}
+   }
+   const c=cache.get(a.target_id),f=c?.files.find(x=>x.terminalId===a.operation_id),d=c?.disposals.find(x=>x.attachmentId===a.operation_id);
+   if(f){
+    const v=json(a);fileName=typeof v.meta?.fileName==='string'?v.meta.fileName:'';size=f.size;
+    if(d?.status==='trashed')state='trashed';
+    else if(d?.status==='pending'){state='unknown';mode='trash';}
+    else if(f.fileId===a.receipt_file_id)state='used';
+    else if(!c.disposals.some(x=>x.status==='pending')&&a.live_refs===0&&a.attach_refs===1&&!a.deleted_ref&&!a.archive_ref)state='eligible';
+   }
+  }
+  counts[state]++;
+  records.push({recordId:a.operation_id,rowId:a.target_id,date:isLive?a.ledger_date:null,kind:isLive?a.kind:null,recordedAt:a.timestamp_raw,state,fileName,size,mode});
+ }
+ await batch(db,[reviewAuth(db,sub,member)]);
+ return done({records,counts,next:rows.length>10?records.at(-1).recordId:null});
 }
