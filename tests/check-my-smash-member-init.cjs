@@ -32,7 +32,7 @@ module.exports=async function(){
   assert.equal(sql.prepare('SELECT status FROM registration_requests WHERE request_id=?').get('REQ-ONE').status,'pending');assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM members WHERE line_user_id=?').get(member).n,0);
   const approved=await memberChange('decide')({...opt,body:approval});assert.deepEqual(await memberChange('decide')({...opt,body:approval}),approved);
   const id=sql.prepare('SELECT member_id FROM members WHERE line_user_id=?').get(member).member_id;
-  assert.equal(profile(id).display_name,'カクウカイイン');assert.equal(profile(id).sample_id,'S01');assert.equal(profile(id).owner_enabled,1);assert.deepEqual(cards(id).map(c=>c.rarity),['SR']);assert.equal(tickets(id),5);
+  assert.equal(profile(id).display_name,'カクウカイイン');assert.equal(profile(id).sample_id,'S16');assert.equal(profile(id).owner_enabled,1);assert.deepEqual(cards(id).map(c=>c.rarity),['SR']);assert.equal(tickets(id),5);
   const w=await readMySmashWallet(ctx({offset:0},member,id));assert.equal(w.eligible,true);assert.equal(w.balance,5);assert.equal(w.profile.creatorVisible,false);assert.equal(w.profile.effect,'none');
   const initialProfile={...profile(id)};await db.batch(await autoMemberCards(db,{memberId:id,actor:'M-DEV',at,auditHmacKey:key,samples:true}));assert.deepEqual({...profile(id)},initialProfile);assert.equal(tickets(id),5);
   // New SR owner save cannot accidentally create a personal UR.
@@ -41,7 +41,7 @@ module.exports=async function(){
   const role=(to,from)=>memberChange('role')({...opt,body:{memberId:id,role:to,expectedRole:from,operationId:randomUUID()}});
   await role('admin','member');const ur=cards(id).find(c=>c.rarity==='UR');assert.ok(ur);assert.equal(profile(id).display_name,'編集済');assert.equal(profile(id).sample_id,'S02');
   const urContent=()=>sql.prepare('SELECT * FROM app_smash_managed_card_content WHERE card_id=?').get(ur.card_id);
-  assert.equal(urContent().display_name,'カクウカイイン');assert.equal(urContent().art_key,'S01');assert.equal(urContent().effect,'none');assert.ok(pool().some(c=>c.card_id===ur.card_id));assert.equal(sql.prepare(smashManagedWitnessSql()).get().bad,0);
+  assert.equal(urContent().display_name,'カクウカイイン');assert.equal(urContent().art_key,'S16');assert.equal(urContent().effect,'none');assert.ok(pool().some(c=>c.card_id===ur.card_id));assert.equal(sql.prepare(smashManagedWitnessSql()).get().bad,0);
   assert.equal((await readManagedCard(ctx({mode:'ur'},member,id))).version,1);
   await control('urEnabled',{memberId:id,enabled:false});assert.equal(pool().some(c=>c.card_id===ur.card_id),false);
   await saveManagedCard(ctx({mode:'ur',operationId:randomUUID(),expectedVersion:version(),cardVersion:1,name:'UR編集済',artKey:'S02',effect:'glow',imageAction:'sample'},member,id));assert.equal(pool().some(c=>c.card_id===ur.card_id),false);
@@ -51,12 +51,12 @@ module.exports=async function(){
   await control('stop',{memberId:id,enabled:true,profileVersion:2});assert.equal(profile(id).owner_enabled,0);assert.equal(tickets(id),5);assert.equal(pool().some(c=>c.rarity==='SR'&&c.card_id===cards(id)[0].card_id),false);
   await control('stop',{memberId:id,enabled:false,profileVersion:3});assert.equal(profile(id).owner_enabled,1);assert.equal(tickets(id),5);
   await assert.rejects(changeMySmashAdmin(ctx({action:'stop',operationId:randomUUID(),expectedVersion:version(),memberId:id,enabled:true,profileVersion:4},member,id)),/forbidden/);
-  const manualBody={operationId:randomUUID(),lineUserId:manual,displayName:'架空手動',nameKana:'テスト',identityConfirmed:true};const manualResult=await manualRegisterMember(ctx(manualBody));assert.deepEqual(await manualRegisterMember(ctx(manualBody)),manualResult);const mid=manualResult.data.memberId;assert.equal(profile(mid).display_name,'テスト');assert.equal(tickets(mid),5);
+  const manualBody={operationId:randomUUID(),lineUserId:manual,displayName:'架空手動',nameKana:'テスト',identityConfirmed:true};const manualResult=await manualRegisterMember(ctx(manualBody));assert.deepEqual(await manualRegisterMember(ctx(manualBody)),manualResult);const mid=manualResult.data.memberId;assert.equal(profile(mid).display_name,'テスト');assert.equal(profile(mid).sample_id,'S16');assert.equal(tickets(mid),5);
   sql.prepare("INSERT INTO members(member_id,display_name,name_kana,line_user_id,active,is_admin) VALUES('M-OLD','旧会員','キュウ',?,1,0)").run(other);
   const preview=await readMySmashAdmin(ctx({}));assert.ok(preview.initialization.memberIds.includes('M-OLD'));assert.ok(preview.initialization.memberIds.includes('M-DEV'));
   const initBody={operationId:randomUUID(),expectedVersion:version(),action:'initializeMembers',memberIds:preview.initialization.memberIds};
   failAt='INSERT INTO app_smash_ticket_journal';await assert.rejects(changeMySmashAdmin(ctx(initBody)));failAt=null;assert.equal(profile('M-OLD'),undefined);
-  const initResult=await changeMySmashAdmin(ctx(initBody));assert.deepEqual(await changeMySmashAdmin(ctx(initBody)),initResult);assert.equal(tickets('M-OLD'),5);assert.equal(tickets('M-DEV'),5);assert.equal((await readMySmashAdmin(ctx({}))).initialization.remaining,0);
+  const initResult=await changeMySmashAdmin(ctx(initBody));assert.deepEqual(await changeMySmashAdmin(ctx(initBody)),initResult);assert.equal(tickets('M-OLD'),5);assert.equal(profile('M-OLD').sample_id,'S16');assert.equal(profile('M-DEV').sample_id,'S16');assert.equal(tickets('M-DEV'),5);assert.equal((await readMySmashAdmin(ctx({}))).initialization.remaining,0);
   await saveMySmashProfile(ctx({operationId:randomUUID(),expectedVersion:1,consent:'withdrawn',ownerEnabled:false,displayName:'旧カード',sampleId:'S01'},other,'M-OLD'));
   await db.batch(await autoMemberCards(db,{memberId:'M-OLD',actor:'M-DEV',at,auditHmacKey:key,samples:true}));assert.equal(profile('M-OLD').consent,'withdrawn');assert.equal(tickets('M-OLD'),5);await assert.rejects(control('stop',{memberId:'M-OLD',enabled:false,profileVersion:2}),/conflict/);
   assert.equal(sql.prepare(smashManagedWitnessSql()).get().bad,0);assert.equal(sql.prepare(smashLiveWitnessSql(true)).get().bad,0);

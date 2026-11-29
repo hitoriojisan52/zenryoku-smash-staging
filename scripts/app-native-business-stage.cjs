@@ -145,11 +145,11 @@ function expectedSchema(liff=false,deletion=false,memberState=false,receiptState
  const names=(type)=>[...sql.matchAll(new RegExp('\\bCREATE\\s+'+type+'\\s+(?:IF\\s+NOT\\s+EXISTS\\s+)?([a-zA-Z_][a-zA-Z0-9_]*)','gi'))].map(m=>m[1]);
  return {tables:[...new Set(names('TABLE'))].sort(),triggers:[...new Set(names('TRIGGER'))].filter(n=>!pinState||n!=='tr_p39_last_admin_update').filter(n=>!masterState||n!=='tr_developer_pin_last_admin_update').sort()};
 }
-function config(c,dir,assets){
+function config(c,dir,assets,initialOverrides){
  const p=path.join(dir,'wrangler.json');
  const worker=path.join(ROOT,'d1-staging/app-native/business-stage-worker.mjs'),entry=path.join(dir,'entry.mjs');
- const {initialOverrides}=require('./my-smash-nr-art.cjs').loadNrArtworkUpdates(ROOT);
- fs.writeFileSync(entry,'import {handleBusinessStage,handleBusinessStageScheduled} from '+JSON.stringify(worker)+';\nconst legacyAssets='+JSON.stringify(assets)+';\nconst nrInitialAssetOverrides='+JSON.stringify(initialOverrides)+';\nexport default {fetch:(req,env,ctx)=>handleBusinessStage(req,env,{legacyAssets,nrInitialAssetOverrides,waitUntil:ctx.waitUntil.bind(ctx)}),scheduled:async(controller,env)=>{await handleBusinessStageScheduled(controller,env);}};\n');
+ const nrImageEtags=require('./my-smash-nr-delivery.cjs').nrDeliveryEtags(assets);
+ fs.writeFileSync(entry,'import {handleBusinessStage,handleBusinessStageScheduled} from '+JSON.stringify(worker)+';\nconst legacyAssets='+JSON.stringify(assets)+';\nconst nrInitialAssetOverrides='+JSON.stringify(initialOverrides)+';\nconst nrImageEtags='+JSON.stringify(nrImageEtags)+';\nexport default {fetch:(req,env,ctx)=>handleBusinessStage(req,env,{legacyAssets,nrInitialAssetOverrides,nrImageEtags,waitUntil:ctx.waitUntil.bind(ctx)}),scheduled:async(controller,env)=>{await handleBusinessStageScheduled(controller,env);}};\n');
  fs.writeFileSync(p,JSON.stringify({name:NAME,main:entry,
   compatibility_date:'2026-11-24',workers_dev:true,d1_databases:[{binding:'APP_NATIVE_BFF_DB',database_name:DBNAME,database_id:c.id}]}));
  return p;
@@ -1119,8 +1119,10 @@ async function main(){
  try{
   // One immutable generated snapshot for bundling and exact public-byte witnesses.
   // This is scoped to the current checked-out commit and deployment invocation.
-  const deploymentAssets=Object.freeze(require('./app-native-legacy-assets.cjs').legacyAssets(ROOT));
-  const conf=config(c,dir,deploymentAssets);
+  const nrDelivery=require('./my-smash-nr-delivery.cjs').prepareNrDelivery(ROOT,require('./app-native-legacy-assets.cjs').legacyAssets(ROOT));
+  const deploymentAssets=Object.freeze(nrDelivery.assets);
+  if(nrDelivery.optimized)console.log('ZS_APP_STAGE_NR_DELIVERY_OPTIMIZED: '+JSON.stringify({count:80,width:240,height:240,beforeBytes:nrDelivery.beforeBytes,afterBytes:nrDelivery.afterBytes}));
+  const conf=config(c,dir,deploymentAssets,nrDelivery.initialOverrides);
   if(mode==='recover-developer'){
    const liffId=liffIdFromSurface(c,surface),receiptUrl=receiptFromSurface(surface),flag=developerFromSurface(surface);
    if(liffId!=='2012771887-50YzlwL5'||c.messaging?.channel!=='2012782629'||!completeFromSurface(surface)||!memberFromSurface(surface)||!guestFromSurface(surface)||!receiptUrl||!longFromSurface(surface)||surface.cron.length!==1||surface.cron[0]!==CRON||!messaging.fromSurface(c,surface))stop('DEVELOPER_RECOVERY_SCOPE');
@@ -1806,7 +1808,7 @@ async function main(){
       for(const route of ['managed/read','managed/save','managed/image','managed/lookup']){const denied=await fetch(c.origin+'/d1-app/v1/my-smash/'+route,{method:'POST',cache:'no-store',redirect:'manual',headers:{origin:c.origin,'x-zs-request':'1','content-type':'application/json'},body:'{}',signal:AbortSignal.timeout(10000)});if(denied.status!==(schemaMode.smashManagedState?401:404))stop('SMASH_MANAGED_PUBLIC_WITNESS_FAILED');}
       if(schemaMode.smashManagedState)console.log('ZS_APP_STAGE_SMASH_MANAGED_READY: exact schema, immutable card receipt consistency, anonymous route denial; '+(smashMemberPublicAfter?'active member access':'developer validation only'));
       if(smashMemberPublicAfter)console.log('ZS_APP_STAGE_SMASH_MEMBER_PUBLIC_READY: dedicated validation stage, active member gate, frozen legacy publication witness, no anonymous access; authenticated device verification pending');
-      try{const nrCount=await require('./my-smash-nr-art.cjs').verifyNrDelivery(c.origin,assets);if(nrCount===80)console.log('ZS_APP_STAGE_SMASH_NR_ART_READY: all 80 fixed WebP responses match verified build bytes');if(nrRefreshState||nrRefreshRequested){if(nrCount!==80)stop('SMASH_NR_REFRESH_DELIVERY_MISMATCH');console.log('ZS_APP_STAGE_SMASH_NR_REFRESH_READY: dedicated feature binding and exact 80 bytes; developer-confirmed paused update only');}}catch{stop('SMASH_NR_ART_WITNESS_FAILED');}
+      try{const nrCount=await require('./my-smash-nr-art.cjs').verifyNrDelivery(c.origin,assets);if(nrCount===80){console.log('ZS_APP_STAGE_SMASH_NR_ART_READY: all 80 fixed WebP responses match verified build bytes');const name='smash-nr-v2-N-01.webp',tag=require('./my-smash-nr-delivery.cjs').nrDeliveryEtags(assets)[name],res=await fetch(c.origin+'/d1-app/liff/'+name,{method:'GET',cache:'no-store',redirect:'manual',headers:{'if-none-match':tag},signal:AbortSignal.timeout(10000)});if(res.status!==304||res.redirected||res.headers.get('etag')!==tag||(await res.arrayBuffer()).byteLength!==0)stop('SMASH_NR_CACHE_WITNESS_FAILED');console.log('ZS_APP_STAGE_SMASH_NR_CACHE_READY: conditional GET 304, exact current delivery tag, zero body bytes');}if(nrRefreshState||nrRefreshRequested){if(nrCount!==80)stop('SMASH_NR_REFRESH_DELIVERY_MISMATCH');console.log('ZS_APP_STAGE_SMASH_NR_REFRESH_READY: dedicated feature binding and exact 80 bytes; developer-confirmed paused update only');}}catch{stop('SMASH_NR_ART_WITNESS_FAILED');}
       if(schemaMode.smashSamplesState){const denied=await fetch(c.origin+'/d1-app/liff/smash-sample-managed-S-0000000000000000.jpg',{cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(10000)});if(denied.status!==401)stop('SMASH_SAMPLES_ANONYMOUS_WITNESS_FAILED');console.log('ZS_APP_STAGE_SMASH_SAMPLES_READY: exact schema, immutable asset and selection receipt consistency, private image route; device pending');}
       if(schemaMode.smashMutationState){console.log('ZS_APP_STAGE_SMASH_LIVE_READY: exact schema, fixed catalog, aggregate journal/inventory/receipt consistency, anonymous refusal; '+(smashMemberPublicAfter?'active member access':'developer validation only'));if(smashMutationRequested){if(verifySchema(c,conf,{...schemaMode,smashMutationState:false})!=='ready'||validationSnapshot()!==validationBefore)stop('SMASH_VALIDATION_BUSINESS_CHANGED');console.log('ZS_APP_STAGE_SMASH_VALIDATION_READY: write routes enabled, developer-only, program inactive, draw paused, business and personal rows unchanged');}}
       else{if(schemaMode.smashExtraState)console.log('ZS_APP_STAGE_SMASH_EXTRA_PREVIEW_READY: exact empty image/NEW schema, anonymous image refusal, all mutation routes disabled');console.log('ZS_APP_STAGE_SMASH_STORE_PREVIEW_READY: exact assets, anonymous refusal, mutation routes disabled, developer only, program inactive');}

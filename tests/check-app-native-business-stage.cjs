@@ -399,6 +399,19 @@ const d=require('../scripts/app-native-business-stage.cjs');
  const sky=require('../scripts/sky-premium-art.cjs'),skyFile=sky.art(),skyResponse=await handleBusinessStage(req('/d1-app/sky-premium-icons.webp'),setupEnv,{legacyAssets:assets});
  assert.equal(skyResponse.status,200);assert.equal(skyResponse.headers.get('content-type'),'image/webp');assert.deepEqual(Buffer.from(await skyResponse.arrayBuffer()),skyFile);
  assert.equal((await handleBusinessStage(req('/d1-app/sky-premium-icons.webp?unexpected=1'),setupEnv,{legacyAssets:assets})).status,404);
+ // Public fixed N/R delivery revalidates only after all existing route gates.
+ const nrName='smash-nr-v2-N-01.webp',nrPath='/d1-app/liff/'+nrName;
+ const nrTags=require('../scripts/my-smash-nr-delivery.cjs').nrDeliveryEtags(assets),nrTag=nrTags[nrName];
+ assert.equal(Object.keys(nrTags).length,80);assert.equal(nrTag,'"'+require('node:crypto').createHash('sha256').update(Buffer.from(assets[nrName],'base64')).digest('hex')+'"');
+ const nrEnv={...setupEnv,APP_NATIVE_LIFF_ENABLED:'true',APP_NATIVE_LIFF_ID:'1234567890-testABC123',LINE_LOGIN_CHANNEL_ID:'1234567890',ZS_APP_STAGE_MEMBER_ENABLED:'true',APP_NATIVE_MY_SMASH_ENABLED:'true',APP_NATIVE_MY_SMASH_STORE_ENABLED:'true'};
+ const nrOpts={legacyAssets:assets,nrImageEtags:nrTags};
+ const nrReq=(value,p=nrPath)=>new Request(c.origin+p,{headers:value===undefined?{}:{'if-none-match':value}});
+ const nr200=await handleBusinessStage(nrReq(),nrEnv,nrOpts);assert.equal(nr200.status,200);assert.equal(nr200.headers.get('etag'),nrTag);assert.deepEqual(Buffer.from(await nr200.arrayBuffer()),Buffer.from(assets[nrName],'base64'));
+ for(const tag of [nrTag,'W/'+nrTag,'"other", W/'+nrTag,'*']){const r=await handleBusinessStage(nrReq(tag),nrEnv,nrOpts);assert.equal(r.status,304);assert.equal(r.headers.get('etag'),nrTag);assert.equal(r.headers.get('cache-control'),'public, max-age=0, must-revalidate');assert.equal((await r.arrayBuffer()).byteLength,0);}
+ const stale=await handleBusinessStage(nrReq('"stale"'),nrEnv,nrOpts);assert.equal(stale.status,200);assert.equal(stale.headers.get('etag'),nrTag);assert.deepEqual(Buffer.from(await stale.arrayBuffer()),Buffer.from(assets[nrName],'base64'));
+ assert.equal((await handleBusinessStage(nrReq('*'),{...nrEnv,APP_NATIVE_MY_SMASH_ENABLED:'false'},nrOpts)).status,404);
+ assert.equal((await handleBusinessStage(nrReq('*',nrPath+'?v=wrong'),nrEnv,nrOpts)).status,404);
+ assert.equal((await handleBusinessStage(nrReq('*','/d1-app/'+nrName),nrEnv,nrOpts)).status,404);
  for(const [name,key] of Object.entries(sky.screenIcons))assert.match(assets[name],new RegExp('<h1[^>]*data-sky-icon="'+key+'"'));
  assert.equal((await handleBusinessStage(req('/d1-app/runtime-config.js'),setupEnv,{legacyAssets:assets})).status,404);
  // Exercise the real shared-UI transport, not an imitation of its behavior.

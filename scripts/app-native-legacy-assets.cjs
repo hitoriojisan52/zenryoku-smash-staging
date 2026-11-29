@@ -849,6 +849,7 @@ function legacyAssets(root){
  replaceAsset('live-access-v2.js',"   $('memberAccessMembers').textContent='利用者情報を読み込んでいます…';","   $('memberAccessMembers').textContent='利用者情報を読み込んでいます…';if($('d1GroupNoticeSettings'))$('d1GroupNoticeSettings').hidden=true;if($('d1AdminNoticeSettings'))$('d1AdminNoticeSettings').hidden=true;");
  replaceAsset('live.html','<button id="manageAccess"','<button id="d1TournamentOpen" class="btn-blue" type="button" hidden disabled>🏆 大会当番実績</button><button id="manageAccess"');
  assets['d1-tournament-ui.js']=fs.readFileSync(path.join(root,'d1-staging/app-native/d1-tournament-ui.js'),'utf8');
+ assets['tournament-entry.html']=fs.readFileSync(path.join(root,'d1-staging/app-native/tournament-entry-candidate.html'),'utf8');
  // Native-only static dialog markup; insert at the same anchor before theme decoration.
  replaceAsset('live.html','<dialog id="d1ArchiveHub"',fs.readFileSync(path.join(root,'d1-staging/app-native/d1-management-dialogs.html'),'utf8')+'<dialog id="d1ArchiveHub"');
  assets['d1-notification-ui.js']=fs.readFileSync(path.join(root,'d1-staging/app-native/d1-notification-ui.js'),'utf8');
