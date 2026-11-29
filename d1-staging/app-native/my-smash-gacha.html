@@ -36,7 +36,7 @@
   <details id="smashProfileDetails"><summary>マイカード設定</summary>
    <p id="smashOwnerWarning" class="stage-system-message stage-system-message--warning" hidden>排出OFFの間はガチャ・新規チケット獲得ができません。</p>
    <div class="smash-owner-toggle"><span>カード排出</span><button id="smashOwnerOn" type="button" class="btn-outline" aria-pressed="false" disabled>OFF</button></div>
-   <p id="smashProfileIntro" class="smash-note">マイカードは好きな名称と画像で作成できます。初期名称は登録済みの氏名カナです。カードの名称・画像・作成者は獲得した他の会員にも表示されます。排出ONにするとガチャおよび新規チケット獲得が可能になります。排出OFF時も所持品は保持されますが、OFF期間はガチャおよび新規チケットが獲得できません。</p>
+   <p id="smashProfileIntro" class="smash-note"><strong>マイカードとは？</strong><br>自分で名前・イラスト・エフェクトを設定できるオリジナルカードです。排出ONにすると、他の会員もガチャであなたのカードをSR（スーパーレア）として獲得できます。排出OFFの間は自分もガチャ・新規チケット獲得ができませんが、所持カードとチケットは保持されます。</p>
    <label for="smashCardName">カード名称</label><input id="smashCardName" type="text" maxlength="40" class="dialog-input">
    <label for="smashImageMode">イラスト</label><select id="smashImageMode" class="dialog-select"><option value="sample" selected>サンプルから選択する</option><option value="upload">画像をアップロードする</option></select>
    <div id="smashImagePanel" hidden>
@@ -53,7 +53,7 @@
   </details>
   <details><summary id="smashCatalogTitle">N/Rカード図鑑</summary><div id="smashCatalog" class="smash-card-grid"></div></details>
   <details id="smashOwnedDetails"><summary>獲得したメンバーカード等</summary><div id="smashOwned" class="smash-card-grid"></div></details>
-  <details><summary>重複交換（3枚 → チケット1枚）</summary><div id="smashExchangeCards"></div><button id="smashExchange" class="btn-blue" type="button" disabled>交換</button></details>
+  <details><summary>重複交換（3枚 → チケット1枚）</summary><p class="smash-note">同じカードを4枚以上持っている場合、3枚をチケット1枚に交換できます。最後の1枚は残ります。</p><div id="smashExchangeCards"></div></details>
 
   <details class="smash-credits"><summary>素材クレジット</summary><small>Mannequiny — GDQuest, Luciano Munoz and contributors（<a href="https://github.com/gdquest-demos/godot-3d-mannequin" target="_blank" rel="noopener noreferrer">原作品</a>、<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>）。モデルを量子化・再リグし、独自のモーションとユニフォームを適用。</small></details>
  </section>

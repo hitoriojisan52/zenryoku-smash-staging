@@ -60,14 +60,15 @@ module.exports=async function(){
  // Explicit fixture-only restart after eligibility restoration. The real
  // restart must pass the developer admin operation and pool gate.
  sql.exec("UPDATE app_smash_draw_control SET state='running',reason='none'");
- sql.prepare("INSERT INTO app_smash_inventory VALUES('M-A','N-0',4) ON CONFLICT(member_id,card_id) DO UPDATE SET quantity=4").run();
+ sql.prepare("INSERT INTO app_smash_inventory VALUES('M-A','N-0',7) ON CONFLICT(member_id,card_id) DO UPDATE SET quantity=7").run();
  const exchange={operationId:randomUUID(),cards:[{cardId:'N-0',quantity:3}]};
  const exchangeResult=await exchangeMySmash(ctx(exchange));assert.equal(exchangeResult.balance,5);assert.deepEqual(exchangeResult.exchangedCards,exchange.cards);assert.equal(count(),5);
- assert.equal(sql.prepare("SELECT quantity FROM app_smash_inventory WHERE member_id='M-A' AND card_id='N-0'").get().quantity,1);
- assert.equal((await exchangeMySmash(ctx(exchange))).balance,5);assert.equal(count(),5);
+ const quantity=()=>sql.prepare("SELECT quantity FROM app_smash_inventory WHERE member_id='M-A' AND card_id='N-0'").get().quantity;assert.equal(quantity(),4);
+ assert.equal((await exchangeMySmash(ctx(exchange))).balance,5);assert.equal(count(),5);assert.equal(quantity(),4);
+ const second={...exchange,operationId:randomUUID()};assert.equal((await exchangeMySmash(ctx(second))).balance,6);assert.equal(quantity(),1);assert.equal(count(),6);assert.equal((await exchangeMySmash(ctx(second))).balance,6);assert.equal(quantity(),1);
  await assert.rejects(exchangeMySmash(ctx({...exchange,operationId:randomUUID()})),/invalid_input/);
  sql.exec("UPDATE app_smash_cards SET enabled=0 WHERE rarity='UR'");
- const stopped=await drawMySmash(ctx({operationId:randomUUID()}));assert.equal(stopped.reason,'pool_empty');assert.equal(count(),5);
+ const stopped=await drawMySmash(ctx({operationId:randomUUID()}));assert.equal(stopped.reason,'pool_empty');assert.equal(count(),6);
  sql.exec("UPDATE app_smash_cards SET enabled=1 WHERE rarity='UR'");
  await assert.rejects(drawMySmash(ctx({operationId:randomUUID()})),/gacha_stopped/);
  assert.throws(()=>sql.exec("DELETE FROM app_smash_ticket_journal"),/IMMUTABLE/);
@@ -79,7 +80,7 @@ module.exports=async function(){
  failImage=true;await assert.rejects(saveMySmashProfile(ic(upload)),/result_unknown/);failImage=false;
  assert.equal(sql.prepare("SELECT version FROM app_smash_profiles WHERE member_id='M-A'").get().version,5);
  assert.equal(sql.prepare("SELECT COUNT(*) n FROM app_smash_profile_images").get().n,0);
- lostReply=true;const saved=await saveMySmashProfile(ic(upload));assert.equal(saved.version,6);assert.equal(saved.awarded,0);assert.deepEqual(await saveMySmashProfile(ic(upload)),saved);assert.equal(count(),5);
+ lostReply=true;const saved=await saveMySmashProfile(ic(upload));assert.equal(saved.version,6);assert.equal(saved.awarded,0);assert.deepEqual(await saveMySmashProfile(ic(upload)),saved);assert.equal(count(),6);
  const own=await readMySmashImage(ic({own:true}));assert.equal(own.image.width,3);assert.equal(own.image.height,2);
  assert.deepEqual(await readMySmashImage(ic({cardId:sr},otherSess)),own);
  const unowned=sql.prepare("SELECT c.card_id FROM app_smash_cards c WHERE c.owner_member_id='M-A' AND c.rarity IN ('SR','UR') AND NOT EXISTS(SELECT 1 FROM app_smash_inventory i WHERE i.member_id='M-A' AND i.card_id=c.card_id)").get().card_id;
@@ -93,10 +94,10 @@ module.exports=async function(){
  await saveMySmashProfile(ic({...profile,operationId:randomUUID(),expectedVersion:7,imageAction:'sample'}));
  assert.equal(sql.prepare("SELECT COUNT(*) n FROM app_smash_profile_images").get().n,0);
  assert.equal((await readMySmashWallet(ic({offset:0},otherSess))).cards.find(x=>x.cardId===sr).hasImage,false);
- assert.equal(count(),5);
+ assert.equal(count(),6);
  // A legacy profile write after a prior opt-in cannot accidentally expose the member's kana.
  const {effect:oldEffect,creatorVisible:oldVisibility,...legacy}=profile;
- await saveMySmashProfile(ctx({...legacy,operationId:randomUUID(),expectedVersion:8}));const legacyPeer=await readMySmashWallet(ctx({offset:0},otherSess));assert.equal(legacyPeer.cards.find(x=>x.cardId===sr).creatorKana,undefined);assert.equal(legacyPeer.cards.find(x=>x.cardId===sr).effect,'none');assert.equal(count(),5);
+ await saveMySmashProfile(ctx({...legacy,operationId:randomUUID(),expectedVersion:8}));const legacyPeer=await readMySmashWallet(ctx({offset:0},otherSess));assert.equal(legacyPeer.cards.find(x=>x.cardId===sr).creatorKana,undefined);assert.equal(legacyPeer.cards.find(x=>x.cardId===sr).effect,'none');assert.equal(count(),6);
  console.log('My Smash image candidate: atomic profile+image, rollback/replay, own/owned authorization, consent withdrawal, explicit sample replacement PASS (SQLite only)');
  console.log('My Smash atomic profile/initial credit, draw/replay/lost reply/rollback, exchange and sticky pause PASS (SQLite only)');
  }finally{sql.close();}
