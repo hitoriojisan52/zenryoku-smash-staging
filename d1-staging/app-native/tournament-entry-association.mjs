@@ -1,0 +1,91 @@
+// Read-only, bounded discovery for the association's public site. Never forward
+// a member request's headers, cookies or body. Returned text is evidence only.
+const ORIGIN='https://ichikawabad.cloudfree.jp';
+const HTML_LIMIT=1024*1024, PDF_LIMIT=4*1024*1024, XLSX_LIMIT=2*1024*1024;
+const norm=s=>String(s).normalize('NFKC').replace(/\s+/g,' ').trim();
+const decodeEntities=s=>s.replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos|nbsp);/gi,(m,k)=>{const a={amp:'&',lt:'<',gt:'>',quot:'"',apos:"'",nbsp:' '};if(k[0]!=='#')return a[k.toLowerCase()]??m;const n=k[1].toLowerCase()==='x'?parseInt(k.slice(2),16):Number(k.slice(1));return n>0&&n<=0x10ffff&&!(n>=0xd800&&n<=0xdfff)?String.fromCodePoint(n):''});
+const clean=s=>s.replace(/<!--[\s\S]*?-->|<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi,'');
+const plain=s=>norm(decodeEntities(clean(s).replace(/<br\s*\/?\s*>|<\/p\s*>/gi,'\n').replace(/<[^>]*>/g,' ')));
+export function associationUrl(raw,base=ORIGIN+'/'){
+ if(typeof raw!=='string'||raw.length>2048||/[\x00-\x20\\]/.test(raw.trim()))throw Error('参照先URLが不正です。');
+ const u=new URL(decodeEntities(raw.trim()),base);if(u.origin!==ORIGIN||u.username||u.password||u.search||/%(?:2f|5c|00|25)/i.test(u.pathname))throw Error('協会サイト以外は自動取得できません。');u.hash='';return u.href;
+}
+function anchors(html,base){const out=[];for(const m of clean(html).matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a\s*>/gi)){const h=/\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(m[1]);if(!h)continue;try{const url=associationUrl(h[1]??h[2]??h[3],base);out.push({url,label:plain(m[2])});}catch{}}return out;}
+export function decodeAssociationHtml(bytes,contentType=''){
+ if(bytes.byteLength>HTML_LIMIT)throw Error('行事予定ページが大きすぎます。');const hint=(contentType+' '+new TextDecoder().decode(bytes.subarray(0,8192))).match(/charset\s*=\s*["']?([\w-]+)/i)?.[1]?.toLowerCase();
+ const enc=hint&&/^(?:shift[_-]?jis|sjis|windows-31j|cp932|ms932)$/.test(hint)?'shift_jis':hint==='euc-jp'?'euc-jp':null;
+ if(enc)return new TextDecoder(enc,{fatal:true}).decode(bytes);try{return new TextDecoder('utf-8',{fatal:true}).decode(bytes)}catch{ return new TextDecoder('shift_jis',{fatal:true}).decode(bytes); }
+}
+export function discoverScheduleLinks(html,base=ORIGIN+'/index.html'){
+ return [...new Set(anchors(html,base).filter(a=>/大会[・･]?各種行事|行事予定|大会予定/.test(a.label)&&/\.html?$/i.test(new URL(a.url).pathname)).map(a=>a.url))].slice(0,5);
+}
+const validDate=(y,m,d)=>{const x=`${y}-${String(m).padStart(2,'0')}-${String(d).padStart(2,'0')}`;return Number.isFinite(Date.parse(x+'T00:00Z'))&&new Date(x+'T00:00Z').toISOString().slice(0,10)===x?x:null};
+function dates(text,year){const res=[];for(const x of norm(text).matchAll(/(?:(\d{4})年\s*)?(\d{1,2})月\s*(\d{1,2})日/g)){const m=Number(x[2]),d=Number(x[3]),y=x[1]?Number(x[1]):year+(m<4?1:0),v=validDate(y,m,d);if(v)res.push(v);}return [...new Set(res)]}
+function docLinks(html,base){return anchors(html,base).flatMap(a=>{const p=new URL(a.url).pathname;const kind=/\.pdf$/i.test(p)&&/要項|案内|essential/i.test(a.label+' '+p)?'guidance':/\.xlsx?$/i.test(p)&&/申込|申請|entry/i.test(a.label+' '+p)?'template':/\.html?$/i.test(p)&&/特設|要項|案内/.test(a.label)?'detail':null;return kind?[{...a,kind}]:[];});}
+export function parseAssociationSchedule(html,base){
+ if(typeof html!=='string'||html.length>HTML_LIMIT)throw Error('行事予定ページが大きすぎます。');html=clean(html);const headings=[...html.matchAll(/<h[1-4]\b[^>]*>([\s\S]*?)<\/h[1-4]\s*>/gi)].map(m=>plain(m[1])).filter(x=>/20\d{2}\s*年度/.test(x));const heading=headings.length?headings.join(' '):plain(html.slice(0,2000));const years=[...new Set([...heading.matchAll(/(20\d{2})\s*年度/g)].map(m=>Number(m[1])))];if(years.length!==1)throw Error('掲載年度を特定できません。参照先を確認してください。');const fiscalYear=years[0],events=[],warnings=[];
+ // Expand only explicit HTML table spans. Group rows by the same physical
+ // name cell, never by approximate title/date. Unknown table layout fails closed.
+ for(const table of html.matchAll(/<table\b[^>]*>([\s\S]*?)<\/table\s*>/gi)){
+  let dateCol=-1,nameCol=-1,docCol=-1;const carry=new Map(),grouped=new Map();
+  for(const row of table[1].matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr\s*>/gi)){
+   const cells=[];for(const [col,v] of carry){cells[col]=v.cell;if(--v.left===0)carry.delete(col);}
+   let col=0;for(const m of row[1].matchAll(/<(td|th)\b([^>]*)>([\s\S]*?)<\/\1\s*>/gi)){
+    while(cells[col])col++;const span=k=>{const a=new RegExp(`\\b${k}\\s*=\\s*["']?(\\d+)`,'i').exec(m[2]);return a?Number(a[1]):1;},rows=span('rowspan'),cols=span('colspan');if(rows<1||rows>100||cols<1||cols>20||col+cols>40)throw Error('表の結合範囲を確認できません。');const cell={html:m[3],text:plain(m[3])};for(let i=0;i<cols;i++){if(cells[col+i])throw Error('表の結合位置を確認できません。');cells[col+i]=cell;if(rows>1)carry.set(col+i,{cell,left:rows-1});}col+=cols;
+   }
+   const texts=cells.map(c=>c?.text??'');const d=texts.findIndex(x=>/^日\s*付$|^開催日$/.test(x)),n=texts.findIndex(x=>/^大会名$|^行事名$/.test(x));if(d>=0&&n>=0){dateCol=d;nameCol=n;docCol=texts.findIndex(x=>/案内|申込/.test(x));continue;}if(dateCol<0)continue;
+   const dc=cells[dateCol],nc=cells[nameCol],days=dates(dc?.text??'',fiscalYear);if(!days.length||!nc?.text||dc===nc){if(texts.some(x=>/大会|\d+月\d+日/.test(x)))warnings.push('日付・大会名の対応を確認できない行があります。');continue;}
+   const lines=nc.html.split(/<br\s*\/?\s*>/gi).map(plain).filter(Boolean),last=lines.at(-1),hasVenue=lines.length>1&&/体育館|スポーツセンター|アリーナ/.test(last),title=hasVenue?lines.slice(0,-1).join(' '):nc.text,venue=hasVenue?last:null;
+   if(title.length>200){warnings.push('大会名が長すぎる行があります。');continue;}
+   const docs=docLinks(docCol>=0&&cells[docCol]!==nc?cells[docCol]?.html??'':'',base),prev=grouped.get(nc),documents=[...new Map([...(prev?.documents??[]),...docs].map(v=>[v.url,v])).values()];
+   if(prev){prev.dates=[...new Set([...prev.dates,...days])];prev.documents=documents;prev.dateText=norm(prev.dateText+' '+dc.text).slice(0,200);prev.requiresReview=true;continue;}
+   const item={title,dates:days,venue,documents,source:associationUrl(base),dateText:dc.text.slice(0,200),excluded:/[夏冬]季.*団体戦/.test(title),requiresReview:days.length>1||!venue||(dc.text.match(/\d{1,2}日/g)??[]).length>days.length};grouped.set(nc,item);events.push(item);if(events.length>500)throw Error('大会一覧の件数が上限を超えています。');
+  }
+ }
+ if(!events.length)throw Error('大会一覧を解析できません。手動登録を利用してください。');return {fiscalYear,events,warnings:[...new Set(warnings)]};
+}
+async function boundedFetch(raw,{fetcher=fetch,limit,kind,signal}){
+ let url=associationUrl(raw);for(let i=0;i<=3;i++){
+  const res=await fetcher(url,{method:'GET',redirect:'manual',credentials:'omit',headers:{accept:kind==='html'?'text/html':kind==='guidance'?'application/pdf':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'},signal});
+  if([301,302,303,307,308].includes(res.status)){const dest=res.headers.get('location');await res.body?.cancel();if(!dest||i===3)throw Error('参照先の移動を確認できません。');url=associationUrl(dest,url);continue;}
+  if(!res.ok){await res.body?.cancel();throw Error('協会サイトから取得できませんでした。');}const length=res.headers.get('content-length');if(length&&(!/^\d+$/.test(length)||Number(length)>limit)){await res.body?.cancel();throw Error('資料が大きすぎます。');}
+  const reader=res.body?.getReader();if(!reader)throw Error('資料が空です。');let total=0;const chunks=[];try{for(;;){const {done,value}=await reader.read();if(done)break;total+=value.byteLength;if(total>limit)throw Error('資料が大きすぎます。');chunks.push(value);}}finally{await reader.cancel().catch(()=>{});reader.releaseLock();}const bytes=new Uint8Array(total);let offset=0;for(const c of chunks){bytes.set(c,offset);offset+=c.byteLength;}
+  if(kind==='guidance'&&new TextDecoder().decode(bytes.subarray(0,5))!=='%PDF-')throw Error('PDFの形式が不正です。');if(kind==='template'&&(bytes[0]!==80||bytes[1]!==75||bytes[2]!==3||bytes[3]!==4))throw Error('xlsx形式を確認してください。旧xlsは手動変換が必要です。');return {url,bytes,contentType:res.headers.get('content-type')??''};
+ }throw Error('参照先を確認できません。');
+}
+// Stage 1 only: no PDF or workbook downloads. Caller must be authenticated
+// admin and supply a fixed configuration, not arbitrary user-supplied URLs.
+export async function fetchAssociationSchedule({fetcher=fetch,signal=AbortSignal.timeout(12000),fallback=ORIGIN+'/gyouji.html'}={}){
+ const get=async url=>{const r=await boundedFetch(url,{fetcher,limit:HTML_LIMIT,kind:'html',signal});return {url:r.url,html:decodeAssociationHtml(r.bytes,r.contentType)};};let links=[];try{const home=await get(ORIGIN+'/index.html');links=discoverScheduleLinks(home.html,home.url)}catch{}links=[...new Set([...links,associationUrl(fallback)])].slice(0,3);for(const url of links){try{const page=await get(url);return parseAssociationSchedule(page.html,page.url)}catch(e){if(signal.aborted)throw e;}}throw Error('協会の大会一覧を取得できません。参照先または手入力を確認してください。');
+}
+// Stage 2 only: accept links from a freshly verified list, not client supplied
+// arbitrary URLs. Caller must verify selection and enforce administrator role.
+export async function fetchAssociationDocument(document,{fetcher=fetch,signal=AbortSignal.timeout(12000)}={}){
+ const kind=document?.kind;if(!['guidance','template'].includes(kind))throw Error('資料形式を確認してください。');const url=associationUrl(document.url);if(kind==='guidance'&&!/\.pdf$/i.test(new URL(url).pathname)||kind==='template'&&!/\.xlsx$/i.test(new URL(url).pathname))throw Error('資料形式を確認してください。');return boundedFetch(url,{fetcher,signal,kind,limit:kind==='guidance'?PDF_LIMIT:XLSX_LIMIT});
+}
+
+// A short-lived HMAC binds a selection to the authenticated LINE subject.
+// The browser cannot mint new document URLs or turn this into a proxy.
+const encoder=new TextEncoder(),decoder=new TextDecoder('utf-8',{fatal:true});
+const b64=bytes=>{let s='';for(let i=0;i<bytes.length;i+=8192)s+=String.fromCharCode(...bytes.subarray(i,i+8192));return btoa(s);};
+const b64url=bytes=>b64(bytes).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+const from64=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
+const reject=code=>{throw Object.assign(Error(code),{code});};
+async function signingKey(key){if(typeof key!=='string'||key.length<32)reject('unavailable');return crypto.subtle.importKey('raw',encoder.encode(key),{name:'HMAC',hash:'SHA-256'},false,['sign','verify']);}
+async function ticket(event,subject,key,now){const data=encoder.encode(JSON.stringify(['entry-association-v1',now.getTime()+15*60*1000,event]));if(data.length>6500)return null;const payload=b64url(data),signed=encoder.encode('entry-association-v1:'+subject+':'+payload);return payload+'.'+b64url(new Uint8Array(await crypto.subtle.sign('HMAC',key,signed)));}
+async function verifiedTicket(token,subject,key,now){if(typeof token!=='string'||token.length>9000||!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{43}$/.test(token))reject('invalid_input');const [a,b]=token.split('.');try{const data=from64(a);if(!await crypto.subtle.verify('HMAC',key,from64(b),encoder.encode('entry-association-v1:'+subject+':'+a)))reject('forbidden');const [tag,expiry,event]=JSON.parse(decoder.decode(data));if(tag!=='entry-association-v1'||!Number.isFinite(expiry)||expiry<now.getTime()||expiry>now.getTime()+15*60*1000||!Array.isArray(event.documents))reject('forbidden');return event;}catch(e){if(e.code)throw e;reject('invalid_input');}}
+export async function readAssociationList({body,verifiedLineSubject:subject,auditHmacKey,now=new Date(),associationFetcher=fetch}){
+ if(!body||Object.keys(body).length||!/^U[a-f0-9]{32}$/i.test(subject??''))reject('invalid_input');const key=await signingKey(auditHmacKey);let list;try{list=await fetchAssociationSchedule({fetcher:associationFetcher});}catch{reject('unavailable');}
+ const events=[];for(const event of list.events){const token=await ticket(event,subject,key,now);events.push({...event,token});}return {...list,events};
+}
+export async function readAssociationDetail({body,verifiedLineSubject:subject,auditHmacKey,now=new Date(),associationFetcher=fetch}){
+ if(!body||Object.keys(body).length!==1||!Object.hasOwn(body,'token')||!/^U[a-f0-9]{32}$/i.test(subject??''))reject('invalid_input');const event=await verifiedTicket(body.token,subject,await signingKey(auditHmacKey),now),signal=AbortSignal.timeout(12000),warnings=[],files=[];let docs=event.documents;
+ // Follow one explicitly linked same-origin detail page, never a crawler.
+ const detail=docs.filter(d=>d.kind==='detail');if(detail.length===1&&!docs.some(d=>d.kind==='guidance'||d.kind==='template'))try{const p=await boundedFetch(detail[0].url,{fetcher:associationFetcher,limit:HTML_LIMIT,kind:'html',signal});docs=docLinks(decodeAssociationHtml(p.bytes,p.contentType),p.url);}catch{warnings.push('特設ページを取得できませんでした。');}
+ for(const kind of ['guidance','template']){
+  const candidates=[...new Map(docs.filter(d=>d.kind===kind).map(d=>[d.url,d])).values()];let chosen=candidates.length===1?candidates[0]:null;
+  if(kind==='template'&&!chosen){const general=candidates.filter(d=>/一般用|一般申込/.test(d.label));if(general.length===1)chosen=general[0];}
+  const label=kind==='guidance'?'大会要項':'申込用紙';if(!chosen){warnings.push(label+(candidates.length?'の候補が複数あります。原本を選択してください。':'が未公開または取得できません。手動選択が可能です。'));continue;}
+  try{const x=await fetchAssociationDocument(chosen,{fetcher:associationFetcher,signal});const digest=await crypto.subtle.digest('SHA-256',x.bytes);files.push({kind,url:x.url,sha256:Array.from(new Uint8Array(digest),v=>v.toString(16).padStart(2,'0')).join(''),base64:b64(x.bytes)});}catch{warnings.push(label+'を取得できませんでした。ファイルを手動選択してください。');}
+ }return {event,files,warnings};
+}

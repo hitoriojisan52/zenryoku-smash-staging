@@ -181,6 +181,7 @@ jobs:
           node tests/check-tournament-entry-menu-sync.mjs
           node tests/check-tournament-entry-rewards.mjs
           node tests/check-tournament-entry-documents.mjs
+          node tests/check-tournament-entry-association.mjs
           node tests/check-tournament-entry-navigation.mjs
           node tests/check-tournament-entry-deployment.cjs
           node tests/check-tournament-entry-member-transport.cjs
