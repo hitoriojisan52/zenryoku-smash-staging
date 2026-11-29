@@ -8,7 +8,7 @@
  const $=id=>document.getElementById(id),section=$('smashAdmin'),status=(k,m)=>{const e=$('smashAdminStatus');e.className='stage-system-message stage-system-message--'+k;e.textContent=m;e.hidden=!m;};
  const call=(p,b)=>window.SMD1Transport.call('/api/my-smash/admin/'+p,b),el=(tag,s)=>{const e=document.createElement(tag);if(s!==undefined)e.textContent=String(s);return e;};
  const uuid=x=>typeof x==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(x);
- const actions=['publication','start','retire','pause','resume','grant','formal','stop','editProfile','lr','editCard','lrConfigure','sampleManage','nrCatalogRefresh'];
+ const actions=['publication','start','initializeMembers','retire','pause','resume','grant','formal','stop','urEnabled','editProfile','lr','editCard','lrConfigure','sampleManage','nrCatalogRefresh'];
  let viewer=null,state=null,pending=null,storageOK=false,busy=false,serial=0,choices=[],confirmAction=null,lrInputs=[],lrPicture=null,lrReading=false,lrGen=0,samplePicture=null,sampleReading=false,sampleGen=0;
  const key=()=>viewer&&'zs-smash-admin-v1:'+viewer;
  function journal(){if(!key())throw Error();const raw=localStorage.getItem(key());if(raw===null)return null;const p=JSON.parse(raw);if(!p||Object.keys(p).length!==2||!uuid(p.operationId)||!actions.includes(p.action))throw Error();return p;}
@@ -38,7 +38,9 @@
    nrInfo.hidden=!nr;nrInfo.textContent=messages[nr?.reason]||'';nrButton.hidden=!nr||nr.reason==='applied';nrButton.disabled=disabled||nr?.ready!==true||s?.drawState!=='paused';}
   $('smashAdminPublication').hidden=managed;$('smashAdminScopeSave').disabled=managed||validationOnly||disabled||$('smashAdminScope').value==='limited'&&!choices.some(x=>x.checked);
   $('smashAdminFormal').hidden=managed;$('smashAdminFormal').disabled=managed||disabled||!m?.developer;$('smashAdminFormal').textContent=m?.formal?'正式管理者指定を解除':'正式管理者に指定';
-  $('smashAdminStop').disabled=disabled||!m?.profileVersion||managed&&(!m.ownerEnabled||m.consent!=='accepted'||m.developerStopped);$('smashAdminStop').textContent=managed?'マイカード排出OFF':m?.developerStopped?'個別停止を解除':'個別停止';
+  const initialize=$('smashAdminInitialize');if(initialize){const i=state?.initialization;initialize.hidden=!i||i.remaining===0;initialize.disabled=disabled||!i||!Array.isArray(i.memberIds)||i.memberIds.length===0;initialize.textContent=i&&i.remaining>0?'未作成カード等を補完（残り '+i.remaining+' 人）':'未作成の初期カードを補完';}
+  $('smashAdminStop').disabled=disabled||!m?.profileVersion||managed&&(m.consent!=='accepted'||(!m.ownerEnabled&&(document.body.dataset.smashAutoInit!=='true'||s?.program!=='active')));$('smashAdminStop').textContent=managed?'マイカード排出'+(m?.ownerEnabled||document.body.dataset.smashAutoInit!=='true'?'OFF':'ON'):m?.developerStopped?'個別停止を解除':'個別停止';
+  const ur=$('smashAdminUrEnabled');ur.hidden=!managed;ur.disabled=disabled||!managed||!m?.admin||typeof m.urEnabled!=='boolean';ur.textContent=typeof m?.urEnabled==='boolean'?'管理者カード排出'+(m.urEnabled?'OFF':'ON'):'管理者カード排出ON/OFF';
   const n=Number($('smashAdminAmount').value);
   $('smashAdminGrant').disabled=disabled||s?.program!=='active'||!m||m.consent!=='accepted'||!m.ownerEnabled||m.developerStopped||!Number.isSafeInteger(n)||n<1||n>1000||!$('smashAdminReason').value.trim();
   const lrMode=$('smashAdminLRMode').value,removing=lrMode==='remove',adding=lrMode==='add',weights=lrWeights(),total=weights.reduce((n,x)=>n+x.weight,0),upload=managed&&$('smashAdminLRImageMode').value==='upload';
@@ -96,7 +98,9 @@
  if($('smashAdminNrRefresh'))bind('smashAdminNrRefresh','nrCatalogRefresh','N/R図鑑を80種へ更新しますか？ 既存36種の名称・画像を変更し、新規44種を追加します。一部の画像は制作中の仮素材です。所持枚数・チケット・履歴は保持し、ガチャは停止状態を維持します。',()=>({expectedVersion:state.state.version,expectedDrawVersion:state.state.drawVersion}));
  bind('smashAdminScopeSave','publication',b=>'公開範囲を「'+({developer:'開発者のみ',limited:'限定公開',all:'全体公開'}[b.scope])+'」へ変更しますか？',()=>({scope:$('smashAdminScope').value,memberIds:$('smashAdminScope').value==='limited'?choices.filter(x=>x.checked).map(x=>x.value):[]}));
  bind('smashAdminFormal','formal',()=>member().name+'の正式管理者指定を変更しますか？ アプリの業務権限は変更しません。',()=>({memberId:member().memberId,enabled:!member().formal}));
- bind('smashAdminStop','stop',()=>managed?member().name+'のマイカード排出をOFFにしますか？ 本人がONに戻せます。所持カード・チケットは保持されます。':member().name+'の個別停止設定を変更しますか？ 本人の了承や排出ON設定は変更しません。',()=>({memberId:member().memberId,enabled:managed||!member().developerStopped,profileVersion:member().profileVersion}));
+ if($('smashAdminInitialize'))bind('smashAdminInitialize','initializeMembers',b=>'既存会員 '+b.memberIds.length+' 人の未作成カード・初回チケットを補完しますか？ 既存のカード・停止・撤回・付与履歴は保持します。',()=>({memberIds:state.initialization.memberIds}));
+ bind('smashAdminStop','stop',b=>managed?member().name+'のマイカード排出を'+(b.enabled?'OFF':'ON')+'にしますか？ 所持カード・チケットは保持されます。':member().name+'の個別停止設定を変更しますか？ 本人の了承や排出ON設定は変更しません。',()=>({memberId:member().memberId,enabled:managed?member().ownerEnabled:!member().developerStopped,profileVersion:member().profileVersion}));
+ bind('smashAdminUrEnabled','urEnabled',b=>member().name+'の管理者カード排出を'+(b.enabled?'ON':'OFF')+'にしますか？ 所持カード・チケットは保持されます。',()=>({memberId:member().memberId,enabled:!member().urEnabled}));
  bind('smashAdminGrant','grant',b=>member().name+'へ '+b.amount+'枚を付与しますか？ 理由：'+b.reason,()=>({memberId:member().memberId,amount:Number($('smashAdminAmount').value),reason:$('smashAdminReason').value.trim()}));
  bind('smashAdminCardSave','editCard',b=>'カード「'+selectedCard().name+'」を「'+b.name+'」に変更しますか？ 所持枚数・レア度は変わりません。',()=>({cardId:selectedCard().cardId,name:$('smashAdminCardName').value.trim(),artKey:$('smashAdminCardArt').value}));
  $('smashAdminCardSelect').addEventListener('change',()=>{resetCard();controls();});
