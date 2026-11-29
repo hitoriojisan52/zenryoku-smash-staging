@@ -7,6 +7,7 @@
 import {readAppNativeScheduleInquiry} from './schedule-inquiry.mjs';
 import {appNativeNowJst} from './schedule-add.mjs';
 import {menuReady,syncMenu,participantTallId} from './rich-menu.mjs';
+import {entryRecruitmentOpen} from './tournament-entry-notice.mjs';
 import {numberNativeParticipants} from './participation-ledger.mjs';
 import {developerEnabled,developerPinEnabled,handleDeveloperCommand} from './developer-authority.mjs';
 import {mayDiscoverMySmash,mySmashMemberPublicEnabled} from './my-smash-read.mjs';
@@ -86,7 +87,7 @@ export function queueRichMenu(env,sub,{fetchImpl=fetch,waitUntil,preserveTab=fal
  if(!menuReady(env)||!SUBJECT.test(sub||'')||typeof waitUntil!=='function')return;
  const task=(async()=>{try{
   const token=await issueMessagingToken(env.APP_NATIVE_MESSAGING_CHANNEL_ID,env.APP_NATIVE_MESSAGING_SECRET,fetchImpl);
-  await syncMenu(token,env.APP_NATIVE_BFF_DB,sub,fetchImpl,null,developerPinEnabled(env),participantTallId(env),{smashEnabled:env.APP_NATIVE_MY_SMASH_ENABLED==='true',smashMemberPublic:mySmashMemberPublicEnabled(env),preserveTab});
+  await syncMenu(token,env.APP_NATIVE_BFF_DB,sub,fetchImpl,null,developerPinEnabled(env),participantTallId(env),{smashEnabled:env.APP_NATIVE_MY_SMASH_ENABLED==='true',smashMemberPublic:mySmashMemberPublicEnabled(env),preserveTab,entryMenuState:env.APP_NATIVE_TOURNAMENT_ENTRY_ENABLED==='true'&&env.APP_NATIVE_TOURNAMENT_ENTRY_MENU_ENABLED==='true'?()=>entryRecruitmentOpen(env.APP_NATIVE_BFF_DB,new Date()):null});
  }catch{console.warn('ZS_APP_STAGE_RICH_MENU_SYNC_NOT_CONFIRMED');}})();
  try{waitUntil(task);}catch{}
 }
@@ -168,7 +169,7 @@ export async function handleLineWebhook(req,env,{fetchImpl=fetch,clock=()=>new D
    try{await registerApprovedGroupEvent(env,e,now,{getToken:async()=>token||(token=await issueMessagingToken(env.APP_NATIVE_MESSAGING_CHANNEL_ID,env.APP_NATIVE_MESSAGING_SECRET,fetchImpl)),fetchImpl});}catch{}
    continue;
   }
-  if(menuReady(env)&&tabUsers.size<5&&e?.type==='postback'&&e.mode==='active'&&e.source?.type==='user'&&SUBJECT.test(e.source.userId||'')&&e.deliveryContext?.isRedelivery!==true&&Number.isSafeInteger(e.timestamp)&&Math.abs(now.getTime()-e.timestamp)<=120000&&/^zs-v[789]:(?:idle|(?:member|manager|admin)-[hn]-(?:member-[0-4]|manager|admin))$/.test(e.postback?.data||''))tabUsers.add(e.source.userId);
+  if(menuReady(env)&&tabUsers.size<5&&e?.type==='postback'&&e.mode==='active'&&e.source?.type==='user'&&SUBJECT.test(e.source.userId||'')&&e.deliveryContext?.isRedelivery!==true&&Number.isSafeInteger(e.timestamp)&&Math.abs(now.getTime()-e.timestamp)<=120000&&/^zs-v(?:[789]|10|11):(?:idle|(?:member|manager|admin)-[hn]-(?:member-[0-4]|manager|admin))$/.test(e.postback?.data||''))tabUsers.add(e.source.userId);
   if(menuReady(env)&&menuUsers.size<5&&e?.mode==='active'&&e.source?.type==='user'&&SUBJECT.test(e.source.userId||'')&&Number.isSafeInteger(e.timestamp)&&Math.abs(now.getTime()-e.timestamp)<=120000&&(e.type==='follow'||e.type==='message'&&e.message?.type==='text'))menuUsers.add(e.source.userId);
   if(e?.type!=='message'||e.mode!=='active'||e.source?.type!=='user'||!SUBJECT.test(e.source.userId||'')||e.message?.type!=='text'||e.deliveryContext?.isRedelivery===true||!Number.isSafeInteger(e.timestamp)||Math.abs(now.getTime()-e.timestamp)>120000||!(/^[A-Za-z0-9_-]{20,128}$/.test(e.replyToken||''))||used.has(e.replyToken))continue;
   const entry=entryReplyText(env,e.message.text);

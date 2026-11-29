@@ -9,7 +9,7 @@ const sw=(key,label,version)=>({type:'richmenuswitch',label,richMenuAliasId:tabA
 const labels={member:'メンバー',manager:'当番担当',admin:'管理者'};
 function tile(x,y,width,height,label,action,tab=false,selected=false){return {bounds:{x,y,width,height},label,action,tab,selected};}
 export function tabbedTiles(full,tall,version=7){
- if(![7,8,9].includes(version))throw Error('RICH_MENU_NO_GO');
+ if(![7,8,9,10,11].includes(version))throw Error('RICH_MENU_NO_GO');
  const idle={type:'postback',label:'メンバー',data:'zs-v'+version+':idle'};
  if(!/^\d{5,20}-[A-Za-z0-9]{6,40}$/.test(full)||!(/^\d{5,20}-[A-Za-z0-9]{6,40}$/.test(tall))||full===tall||full.split('-')[0]!==tall.split('-')[0])throw Error('RICH_MENU_NO_GO');
  const out={};
@@ -31,6 +31,10 @@ export function tabbedTiles(full,tall,version=7){
    else if(tab==='manager')body=[u(0,150,600,330,'集金管理','management'),u(600,150,600,330,'全体収支管理表','ledger'),u(0,480,400,330,'参加者管理','participantManage'),u(400,480,400,330,'対戦表操作','matchManage'),u(800,480,400,330,'その他管理機能','dutyManagement')];
    else body=[u(0,150,600,330,'練習日程マスタ','scheduleMaster'),u(600,150,600,330,'ビジター管理','visitorAdmin'),u(0,480,600,330,'権限・通知設定','access'),u(600,480,600,330,'その他管理機能','adminManagement')];
   }
+  if(version>=10&&tab==='admin')body=body.map(t=>t.label==='権限・通知設定'?{...t,label:'利用者情報'}:t);
+  // Only the open catalog adds a tournament button. Preserve the two upper
+  // tiles, all other actions and the five-tap My Smash navigation.
+  if(version===11&&tab==='member')body=[body[0],body[1],u(0,480,400,330,'参加者一覧','participants'),u(400,480,400,330,'大会エントリー','tournamentEntry'),body[3]];
   out[key]=[...header,...body];
  }
  return out;

@@ -97,7 +97,8 @@ export async function discoverCatalog(token,fetcher=fetch,{exclusive=false,tallI
  const defs=menuDefinitions(),oldDefs=menuDefinitions(true);
  const tall=tallId?tallDefinitions(tallId):{},expanded=tallId?expandedDefinitions(tallId):{};
  const tabbed=tallId?tabbedDefinitions(STAGE_LIFF,tallId):{},tabbedV8=tallId?tabbedDefinitions(STAGE_LIFF,tallId,8):{},tabbedV9=tallId?tabbedDefinitions(STAGE_LIFF,tallId,9):{};
- const expected=new Map([['registration',registrationSkyDefinition()],...Object.entries(tabbedV9),...Object.entries(tabbedV8),...Object.entries(tabbed),...Object.entries(oldDefs),...Object.entries(defs),['admin',adminDefinition()],...Object.entries(directDefinitions()),...Object.entries(tall),...Object.entries(expanded)].map(([role,d])=>[d.name,{role,d}]));
+ const tabbedV10=tallId?tabbedDefinitions(STAGE_LIFF,tallId,10):{},tabbedV11=tallId?tabbedDefinitions(STAGE_LIFF,tallId,11):{};
+ const expected=new Map([['registration',registrationSkyDefinition()],...Object.entries(tabbedV11),...Object.entries(tabbedV10),...Object.entries(tabbedV9),...Object.entries(tabbedV8),...Object.entries(tabbed),...Object.entries(oldDefs),...Object.entries(defs),['admin',adminDefinition()],...Object.entries(directDefinitions()),...Object.entries(tall),...Object.entries(expanded)].map(([role,d])=>[d.name,{role,d}]));
  const byName={};
  for(const m of v.richmenus){
   const e=expected.get(m?.name);
@@ -107,7 +108,7 @@ export async function discoverCatalog(token,fetcher=fetch,{exclusive=false,tallI
   byName[m.name]=richMenuId;
  }
  const collect=d=>Object.fromEntries(Object.entries(d).filter(([,v])=>Object.hasOwn(byName,v.name)).map(([k,v])=>[k,byName[v.name]]));
- return {legacy:collect(oldDefs),current:collect(defs),admin:byName[adminDefinition().name]||null,direct:collect(directDefinitions()),tall:collect(tall),expanded:collect(expanded),tabbed:collect(tabbed),tabbedV8:collect(tabbedV8),tabbedV9:collect(tabbedV9),registrationSky:byName[registrationSkyDefinition().name]||null,ids:Object.values(byName)};
+ return {legacy:collect(oldDefs),current:collect(defs),admin:byName[adminDefinition().name]||null,direct:collect(directDefinitions()),tall:collect(tall),expanded:collect(expanded),tabbed:collect(tabbed),tabbedV8:collect(tabbedV8),tabbedV9:collect(tabbedV9),tabbedV10:collect(tabbedV10),tabbedV11:collect(tabbedV11),registrationSky:byName[registrationSkyDefinition().name]||null,ids:Object.values(byName)};
 }
 export async function discoverMenus(token,fetcher=fetch,{exclusive=false,allowPartial=false}={}){
  const c=await discoverCatalog(token,fetcher,{exclusive});
@@ -133,22 +134,29 @@ export async function linkedMenu(token,sub,fetcher=fetch){
 // No delete, default, bulk, broadcast, or unrelated menu replacement.
 // Read current role immediately before writing, then verify observed result.
 // An ambiguous write is never retried in the same invocation.
-export async function syncMenu(token,db,sub,fetcher=fetch,known=null,pinAuthorityEnabled=false,tallId=null,{smashEnabled=false,smashMemberPublic=false,preserveTab=false}={}){
+export async function syncMenu(token,db,sub,fetcher=fetch,known=null,pinAuthorityEnabled=false,tallId=null,{smashEnabled=false,smashMemberPublic=false,preserveTab=false,entryMenuState=null,linkedOnly=false}={}){
  const catalog=await discoverCatalog(token,fetcher,{tallId});
  const ids=Object.keys(catalog.current).length===3?catalog.current:catalog.legacy;
  if(Object.keys(ids).length!==3||Object.values(ids).some(x=>!menuId(x))||(known&&!same(known,ids)))fail();
  const current=await linkedMenu(token,sub,fetcher);
  if(current!==null&&!catalog.ids.includes(current))fail();
+ if(linkedOnly&&current===null)return 'unlinked';
  const expectedCount=tallId?Object.keys(tabbedDefinitions(STAGE_LIFF,tallId)).length:0;
  const fullV7=expectedCount>0&&Object.keys(catalog.tabbed).length===expectedCount,fullV8=expectedCount>0&&Object.keys(catalog.tabbedV8).length===expectedCount,fullV9=expectedCount>0&&Object.keys(catalog.tabbedV9).length===expectedCount;
- const aliases=fullV7||fullV8||fullV9||catalog.registrationSky?(await menuApi(token,'/richmenu/alias/list',{fetcher}))?.aliases:null;
- const selectedTabs=fullV9&&tabbedAliasMatches(catalog.tabbedV9,aliases,9)?catalog.tabbedV9:fullV8&&tabbedAliasMatches(catalog.tabbedV8,aliases,8)?catalog.tabbedV8:fullV7&&tabbedAliasMatches(catalog.tabbed,aliases)?catalog.tabbed:null;
+ const fullV10=expectedCount>0&&Object.keys(catalog.tabbedV10).length===expectedCount,fullV11=expectedCount>0&&Object.keys(catalog.tabbedV11).length===expectedCount;
+ const aliases=fullV7||fullV8||fullV9||fullV10||fullV11||catalog.registrationSky?(await menuApi(token,'/richmenu/alias/list',{fetcher}))?.aliases:null;
+ const entryMode=typeof entryMenuState==='function'?await entryMenuState():null;
+ if(entryMode!==null&&typeof entryMode!=='boolean')fail();
+ // Both new catalogs must be complete before activating either. Otherwise
+ // keep the known closed v9/v8/v7 menu, never link a partial open catalog.
+ const entryReady=entryMode!==null&&fullV10&&fullV11&&tabbedAliasMatches(catalog.tabbedV10,aliases,10)&&tabbedAliasMatches(catalog.tabbedV11,aliases,11);
+ const selectedTabs=entryReady?(entryMode?catalog.tabbedV11:catalog.tabbedV10):fullV9&&tabbedAliasMatches(catalog.tabbedV9,aliases,9)?catalog.tabbedV9:fullV8&&tabbedAliasMatches(catalog.tabbedV8,aliases,8)?catalog.tabbedV8:fullV7&&tabbedAliasMatches(catalog.tabbed,aliases)?catalog.tabbed:null;
  const readyTabs=selectedTabs!==null;
  const resolve=role=>role!=='registration'&&Object.keys(catalog.expanded).length===3?catalog.expanded[role]:role!=='registration'&&Object.keys(catalog.tall).length===3?catalog.tall[role]:role!=='registration'&&Object.keys(catalog.direct).length===3?catalog.direct[role]:role==='admin'?(Object.keys(catalog.current).length===3&&catalog.admin?catalog.admin:ids.manager):ids[role];
  const role=await desiredMenu(db,sub,pinAuthorityEnabled);
  const hidden=!!(readyTabs&&role!=='registration'&&smashEnabled&&await mayDiscoverMySmash(db,sub,smashMemberPublic));
- const currentKey=Object.keys(selectedTabs||{}).find(k=>selectedTabs[k]===current);
- let wanted=readyTabs&&role!=='registration'?(preserveTab&&tabbedAllowed(currentKey,role,hidden)?current:selectedTabs[tabKey(role,hidden)]):resolve(role);
+ const currentKey=(entryReady||Object.values(catalog.tabbedV10).includes(current)||Object.values(catalog.tabbedV11).includes(current)?[catalog.tabbedV11,catalog.tabbedV10,catalog.tabbedV9,catalog.tabbedV8,catalog.tabbed]:[selectedTabs||{}]).flatMap(d=>Object.entries(d)).find(([,v])=>v===current)?.[0];
+ let wanted=readyTabs&&role!=='registration'?(preserveTab&&tabbedAllowed(currentKey,role,hidden)?selectedTabs[currentKey]:selectedTabs[tabKey(role,hidden)]):resolve(role);
  // New registration image is selectable only after the dedicated verified alias exists.
  if(role==='registration'&&catalog.registrationSky&&Array.isArray(aliases)&&aliases.filter(a=>a?.richMenuAliasId===registrationSkyAlias).length===1&&aliases.some(a=>a.richMenuAliasId===registrationSkyAlias&&a.richMenuId===catalog.registrationSky)){
   const b=await menuApi(token,'/richmenu/'+catalog.registrationSky+'/content',{fetcher,missing:true});
@@ -157,16 +165,17 @@ export async function syncMenu(token,db,sub,fetcher=fetch,known=null,pinAuthorit
   }
  }
  // A prior partial external activation must not link a definition with no image.
- if(wanted===catalog.admin||Object.values(catalog.direct).includes(wanted)||Object.values(catalog.tall).includes(wanted)||Object.values(catalog.expanded).includes(wanted)||Object.values(catalog.tabbed).includes(wanted)||Object.values(catalog.tabbedV8).includes(wanted)||Object.values(catalog.tabbedV9).includes(wanted)){
+ if(wanted===catalog.admin||Object.values(catalog.direct).includes(wanted)||Object.values(catalog.tall).includes(wanted)||Object.values(catalog.expanded).includes(wanted)||Object.values(catalog.tabbed).includes(wanted)||Object.values(catalog.tabbedV8).includes(wanted)||Object.values(catalog.tabbedV9).includes(wanted)||Object.values(catalog.tabbedV10).includes(wanted)||Object.values(catalog.tabbedV11).includes(wanted)){
   const bytes=await menuApi(token,'/richmenu/'+wanted+'/content',{fetcher,missing:true});
   if(!bytes||bytes.length<100||[137,80,78,71,13,10,26,10].some((v,i)=>bytes[i]!==v))fail();
   const png=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
   if(png.getUint32(16)!==size.width||png.getUint32(20)!==size.height)fail();
  }
  if(!menuId(wanted))fail();
+ if(typeof entryMenuState==='function'&&(await entryMenuState()!==entryMode||await desiredMenu(db,sub,pinAuthorityEnabled)!==role))return 'changed_during_sync';
  if(current===wanted)return 'unchanged';
  await menuApi(token,'/user/'+sub+'/richmenu/'+wanted,{method:'POST',fetcher});
  if(await linkedMenu(token,sub,fetcher)!==wanted)fail();
- if(await desiredMenu(db,sub,pinAuthorityEnabled)!==role||readyTabs&&role!=='registration'&&smashEnabled&&await mayDiscoverMySmash(db,sub,smashMemberPublic)!==hidden)return 'changed_during_sync';
+ if(typeof entryMenuState==='function'&&await entryMenuState()!==entryMode||await desiredMenu(db,sub,pinAuthorityEnabled)!==role||readyTabs&&role!=='registration'&&smashEnabled&&await mayDiscoverMySmash(db,sub,smashMemberPublic)!==hidden)return 'changed_during_sync';
  return 'linked';
 }

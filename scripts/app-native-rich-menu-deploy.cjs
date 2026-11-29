@@ -301,4 +301,31 @@ async function provisionRegistrationSky(c,proof,full,tallId,fetcher=fetch,render
  if(!Array.isArray(actual)||actual.length!==aliases.length+1||!m.same(actual.filter(a=>a.richMenuAliasId!==m.registrationSkyAlias),aliases)||!actual.some(a=>a.richMenuAliasId===m.registrationSkyAlias&&a.richMenuId===id)||await m.menuApi(token,'/user/all/richmenu',{fetcher,missing:true})!==null)noGo();
  return {created:1,images:1,aliases:1,legacyRetained:true,defaultSet:false,linked:0,imageSha:sha(bytes)};
 }
-module.exports={provisionRegistrationSky,renderSky,prepareV9,linkV9,prepareV8,linkV8,prepareV7,linkV7,prepareV6,linkV6,render,provision,prepareV2,linkV2,prepareV3,linkV3,prepareV4,linkV4,prepareV5,linkV5,checkPng};
+// Preparation only, separately approved. Do not relink users or modify old
+// aliases/default. A partial provider write must be inspected, never blindly rerun.
+async function prepareEntryMenus(c,proof,full,tallId,{approved=false,fetcher=fetch,renderMenu=renderSky}={}){
+ const m=await import('../d1-staging/app-native/rich-menu.mjs');
+ if(!approved||c.messaging?.channel!==m.STAGE_CHANNEL||full!==m.STAGE_LIFF||!m.tallIdOk(tallId)||proof?.prior?.active!==true||proof.prior.endpoint!==c.origin+'/d1-app/v1/line/webhook')noGo();
+ const token=proof.token,opts={fetcher},prior=await m.discoverCatalog(token,fetcher,{exclusive:true,tallId});
+ if(Object.keys(prior.tabbedV9).length!==24||Object.keys(prior.tabbedV10).length||Object.keys(prior.tabbedV11).length||await m.menuApi(token,'/user/all/richmenu',{...opts,missing:true})!==null)noGo();
+ const aliases=(await m.menuApi(token,'/richmenu/alias/list',opts))?.aliases;
+ if(!m.tabbedAliasMatches(prior.tabbedV9,aliases,9)||aliases.some(a=>/^zs-v(?:10|11)-/.test(a.richMenuAliasId)))noGo();
+ const images={},defs={},hashes={},created={};
+ for(const version of [10,11]){
+  const tiles=m.tabbedTiles(full,tallId,version);defs[version]=m.tabbedDefinitions(full,tallId,version);created[version]={};
+  for(const key of Object.keys(defs[version])){const k=version+':'+m.tabbedImageKey(key);if(!images[k]){images[k]=renderMenu(tiles[key]);checkPng(images[k]);}hashes[version+':'+key]=sha(images[k]);}
+ }
+ for(const version of [10,11])for(const [key,def] of Object.entries(defs[version])){
+  const v=await m.menuApi(token,'/richmenu',{...opts,method:'POST',body:def});
+  if(!/^richmenu-[0-9a-f]{32}$/.test(v?.richMenuId||'')||prior.ids.includes(v.richMenuId)||Object.values(created).some(d=>Object.values(d).includes(v.richMenuId)))noGo();
+  created[version][key]=v.richMenuId;await m.menuApi(token,'/richmenu/'+v.richMenuId+'/content',{...opts,method:'POST',bytes:images[version+':'+m.tabbedImageKey(key)]});
+  if(sha(await m.menuApi(token,'/richmenu/'+v.richMenuId+'/content',opts))!==hashes[version+':'+key])noGo();
+ }
+ const found=await m.discoverCatalog(token,fetcher,{exclusive:true,tallId});
+ if(!m.same(found.tabbedV10,created[10])||!m.same(found.tabbedV11,created[11])||!m.same({...found,tabbedV10:{},tabbedV11:{},ids:found.ids.filter(id=>prior.ids.includes(id))},prior)||found.ids.length!==prior.ids.length+48)noGo();
+ for(const version of [10,11])for(const [key,id] of Object.entries(created[version]))await m.menuApi(token,'/richmenu/alias',{...opts,method:'POST',body:{richMenuAliasId:m.tabAlias(key,version),richMenuId:id}});
+ const actual=(await m.menuApi(token,'/richmenu/alias/list',opts))?.aliases;
+ if(!Array.isArray(actual)||actual.length!==aliases.length+48||!m.same(actual.filter(a=>!/^zs-v(?:10|11)-/.test(a.richMenuAliasId)),aliases)||![10,11].every(v=>m.tabbedAliasMatches(created[v],actual,v)))noGo();
+ return {created:48,images:Object.keys(images).length,linked:0,defaultSet:false};
+}
+module.exports={prepareEntryMenus,provisionRegistrationSky,renderSky,prepareV9,linkV9,prepareV8,linkV8,prepareV7,linkV7,prepareV6,linkV6,render,provision,prepareV2,linkV2,prepareV3,linkV3,prepareV4,linkV4,prepareV5,linkV5,checkPng};
