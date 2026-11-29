@@ -43,6 +43,8 @@ function notificationValidationFromSurface(surface){
 function notificationCronPair(cron){return Array.isArray(cron)&&cron.length===2&&cron.includes(CRON)&&cron.includes(NOTIFICATION_VALIDATION_CRON);}
 
 const TOURNAMENT_SCHEMA='d1-staging/app-native/my-smash-candidate.sql';
+const ENTRY_SCHEMA='d1-staging/app-native/tournament-entry-schema-candidate.sql';
+const entryDeployment=require('./tournament-entry-deployment-witness.cjs');
 const SMASH_READ_SCHEMA='d1-staging/app-native/my-smash-publication-candidate.sql';
 const SMASH_STORE_SCHEMA='d1-staging/app-native/my-smash-store-candidate.sql';
 const SMASH_MANAGED_SCHEMA='d1-staging/app-native/my-smash-managed-card-candidate.sql';
@@ -127,7 +129,8 @@ async function proveWorker(c,{fresh,fetcher=fetch,allowCron=false}={}){
  return {settings:s,secrets:sec,cron:cron.schedules.map(x=>x.cron).sort((a,b)=>a===CRON?-1:b===CRON?1:a.localeCompare(b))};
 }
 function schemaText(){return SCHEMA.map(p=>fs.readFileSync(path.join(ROOT,p),'utf8')).join('\n');}
-function expectedSchema(liff=false,deletion=false,memberState=false,receiptState=false,longState=false,developerState=false,pinState=false,masterState=false,notificationState=false,tournamentState=false,smashReadState=false,smashStoreState=false,smashExtraState=false,smashManagedState=false,smashSamplesState=false){
+function expectedSchema(liff=false,deletion=false,memberState=false,receiptState=false,longState=false,developerState=false,pinState=false,masterState=false,notificationState=false,tournamentState=false,smashReadState=false,smashStoreState=false,smashExtraState=false,smashManagedState=false,smashSamplesState=false,entryState=false){
+ if(entryState&&!smashSamplesState)stop('ENTRY_SCHEMA_SCOPE');
  if(smashSamplesState&&!smashManagedState)stop('SMASH_SAMPLE_SCHEMA_SCOPE');
  if(smashManagedState&&!smashExtraState)stop('SMASH_MANAGED_SCHEMA_SCOPE');
  if(smashExtraState&&!smashStoreState)stop('SMASH_EXTRA_SCHEMA_SCOPE');
@@ -143,7 +146,8 @@ function expectedSchema(liff=false,deletion=false,memberState=false,receiptState
  if(memberState&&(!liff||!deletion))stop('MEMBER_SCHEMA_SCOPE');
  const sql=schemaText()+(liff?'\n'+fs.readFileSync(path.join(ROOT,LIFF_SCHEMA),'utf8'):'')+(deletion?'\n'+fs.readFileSync(path.join(ROOT,DELETE_SCHEMA),'utf8'):'')+(memberState?'\n'+fs.readFileSync(path.join(ROOT,MEMBER_SCHEMA),'utf8'):'')+(receiptState?'\n'+fs.readFileSync(path.join(ROOT,RECEIPT_SCHEMA),'utf8'):'')+(longState?'\n'+fs.readFileSync(path.join(ROOT,LONG_SCHEMA),'utf8'):'')+(developerState?'\n'+fs.readFileSync(path.join(ROOT,DEVELOPER_SCHEMA),'utf8'):'')+(pinState?'\n'+fs.readFileSync(path.join(ROOT,PIN_SCHEMA),'utf8'):'')+(masterState?'\n'+fs.readFileSync(path.join(ROOT,MASTER_SCHEMA),'utf8'):'')+(notificationState?'\n'+fs.readFileSync(path.join(ROOT,NOTIFICATION_SCHEMA),'utf8'):'')+(tournamentState?'\n'+fs.readFileSync(path.join(ROOT,TOURNAMENT_SCHEMA),'utf8'):'')+(smashReadState?'\n'+fs.readFileSync(path.join(ROOT,SMASH_READ_SCHEMA),'utf8'):'')+(smashStoreState?'\n'+fs.readFileSync(path.join(ROOT,SMASH_STORE_SCHEMA),'utf8'):'')+(smashExtraState?'\n'+smashExtraSql():'')+(smashManagedState?'\n'+smashManagedSql():'')+(smashSamplesState?'\n'+smashSampleSql():'');
  const names=(type)=>[...sql.matchAll(new RegExp('\\bCREATE\\s+'+type+'\\s+(?:IF\\s+NOT\\s+EXISTS\\s+)?([a-zA-Z_][a-zA-Z0-9_]*)','gi'))].map(m=>m[1]);
- return {tables:[...new Set(names('TABLE'))].sort(),triggers:[...new Set(names('TRIGGER'))].filter(n=>!pinState||n!=='tr_p39_last_admin_update').filter(n=>!masterState||n!=='tr_developer_pin_last_admin_update').sort()};
+ const entry=entryState?entryDeployment.expectedEntrySchema():[];
+ return {tables:[...new Set([...names('TABLE'),...entry.filter(x=>x[0]==='table').map(x=>x[1])])].sort(),triggers:[...new Set([...names('TRIGGER'),...entry.filter(x=>x[0]==='trigger').map(x=>x[1])])].filter(n=>!pinState||n!=='tr_p39_last_admin_update').filter(n=>!masterState||n!=='tr_developer_pin_last_admin_update').sort()};
 }
 function config(c,dir,assets,initialOverrides){
  const p=path.join(dir,'wrangler.json');
@@ -182,17 +186,20 @@ function query(c,conf,sql){
  }catch{stop('SQL_READ_FAILED');}
 }
 const objects=(c,conf,type)=>query(c,conf,"SELECT name FROM sqlite_master WHERE type='"+type+"' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' ORDER BY name").map(x=>x.name);
-function verifySchema(c,conf,{initial=false,setupState=false,scheduleState=false,liff=false,deletion=false,memberState=false,guestState=false,receiptState=false,longState=false,developerState=false,pinState=false,masterState=false,notificationState=false,tournamentState=false,smashReadState=false,smashStoreState=false,smashExtraState=false,smashMutationState=false,notificationValidationState=false,notificationFollowState=false,smashManagedState=false,smashSamplesState=false}={}){
+function verifySchema(c,conf,{initial=false,setupState=false,scheduleState=false,liff=false,deletion=false,memberState=false,guestState=false,receiptState=false,longState=false,developerState=false,pinState=false,masterState=false,notificationState=false,tournamentState=false,smashReadState=false,smashStoreState=false,smashExtraState=false,smashMutationState=false,notificationValidationState=false,notificationFollowState=false,smashManagedState=false,smashSamplesState=false,entryState=false}={}){
+ if(entryState&&!smashMutationState)stop('ENTRY_SCHEMA_SCOPE');
  if(smashSamplesState&&!smashManagedState)stop('SMASH_SAMPLE_SCHEMA_SCOPE');
  if(smashManagedState&&!smashMutationState)stop('SMASH_MANAGED_SCHEMA_SCOPE');
  if(smashMutationState&&!smashExtraState)stop('SMASH_MUTATION_SCHEMA_SCOPE');
  if(receiptState&&!guestState)stop('RECEIPT_SCHEMA_SCOPE');
  if(guestState&&!memberState)stop('GUEST_SCHEMA_SCOPE');
- const schema=expectedSchema(liff,deletion,memberState,receiptState,longState,developerState,pinState,masterState,notificationState,tournamentState,smashReadState,smashStoreState,smashExtraState,smashManagedState,smashSamplesState);
+ const schema=expectedSchema(liff,deletion,memberState,receiptState,longState,developerState,pinState,masterState,notificationState,tournamentState,smashReadState,smashStoreState,smashExtraState,smashManagedState,smashSamplesState,entryState);
  for(const type of ['table','trigger']){
   const actual=objects(c,conf,type),expected=type==='table'?schema.tables:schema.triggers;
   if(JSON.stringify(actual)!==JSON.stringify(expected))stop('SCHEMA_'+type.toUpperCase()+'_MISMATCH');
  }
+ if(tournamentState)entryDeployment.inspectEntryDeployment(sql=>query(c,conf,sql),{expect:entryState?'ready':'absent'});
+ else if(query(c,conf,entryDeployment.namespaceSql).length)stop('ENTRY_SCHEMA_WITHOUT_TOURNAMENT');
  if(tournamentState){
   const tournament=fs.readFileSync(path.join(ROOT,TOURNAMENT_SCHEMA),'utf8').match(/CREATE (?:TABLE|(?:UNIQUE )?INDEX) app_(?:smash|tournament)_[\s\S]*?;/g)||[];
   const read=smashReadState?(fs.readFileSync(path.join(ROOT,SMASH_READ_SCHEMA),'utf8').match(/CREATE TABLE app_smash_publication[\s\S]*?;/g)||[]):[];
@@ -259,7 +266,7 @@ function verifySchema(c,conf,{initial=false,setupState=false,scheduleState=false
  }
  const marker=query(c,conf,"SELECT COUNT(*) AS n FROM zs_app_business_stage_guard WHERE marker='"+MARK+"' AND auth_only=1");
  if(marker.length!==1||marker[0].n!==1)stop('GUARD_MISMATCH');
- const tables=schema.tables.filter(n=>n!=='zs_app_business_stage_guard'&&(initial||(!n.startsWith('app_auth_')&&!n.startsWith('app_liff_')&&n!=='app_session_windows'&&!n.startsWith('app_developer_')&&!n.startsWith('app_notification_')&&!n.startsWith('app_smash_')&&!n.startsWith('app_tournament_'))));
+ const tables=schema.tables.filter(n=>n!=='zs_app_business_stage_guard'&&(initial||(!n.startsWith('app_auth_')&&!n.startsWith('app_liff_')&&n!=='app_session_windows'&&!n.startsWith('app_developer_')&&!n.startsWith('app_notification_')&&!n.startsWith('app_smash_')&&!n.startsWith('app_tournament_')&&!n.startsWith('app_entry_'))));
  if(setupState||scheduleState){const rows=query(c,conf,setupWitnessSql(tables,scheduleState,deletion,memberState,guestState,receiptState,developerState,pinState,masterState,notificationState));const state=memberState?verifyMemberSetupWitness(rows,developerState,developerState?query(c,conf,manualMemberWitnessSql()):null):classifySetupWitness(rows);if(memberState){const auto=query(c,conf,attendanceAutoWitnessSql());if(auto.length!==1||auto[0].n!==0)stop('ATTENDANCE_AUTO_AUDIT_WITNESS');matchFixture.inspect(sql=>query(c,conf,sql),c.seed);}return state;}
  const rows=query(c,conf,'SELECT ('+tables.map(n=>'(SELECT COUNT(*) FROM '+n+')').join('+')+') AS n');
  if(rows.length!==1||rows[0].n!==0)stop('BUSINESS_OR_INITIAL_ROWS_NOT_EMPTY');
@@ -623,7 +630,7 @@ function smashReadWitnessSql(){return "SELECT (SELECT COUNT(*) FROM app_smash_pu
 function tournamentBindings(){return [{name:'APP_NATIVE_TOURNAMENT_ENABLED',type:'plain_text',text:'true'}];}
 function tournamentFromSurface(surface){
  const b=surface?.settings?.bindings;if(!Array.isArray(b))stop('TOURNAMENT_SURFACE_INVALID');
- const f=b.filter(x=>typeof x.name==='string'&&x.name.startsWith('APP_NATIVE_TOURNAMENT_'));
+ const f=b.filter(x=>typeof x.name==='string'&&x.name.startsWith('APP_NATIVE_TOURNAMENT_')&&!x.name.startsWith('APP_NATIVE_TOURNAMENT_ENTRY_'));
  if(!f.length)return false;
  if(f.length!==1||f[0].name!=='APP_NATIVE_TOURNAMENT_ENABLED'||f[0].type!=='plain_text'||f[0].text!=='true'||!notificationFromSurface(surface))stop('TOURNAMENT_SURFACE_INVALID');
  return true;
@@ -751,6 +758,7 @@ function assertBindings(c,{settings,secrets,cron},approval=null,liffId=null,comp
  if(smashMemberPublicFromSurface({settings,cron}))expected.push(...smashMemberPublicBindings());
  if(smashSamplesFromSurface({settings,cron}))expected.push(...smashSamplesBindings());
  if(smashNrRefreshFromSurface({settings,cron}))expected.push(...smashNrRefreshBindings());
+ if(entryDeployment.entryCoreFromSurface({settings})){if(!smashSamplesFromSurface({settings,cron})||!masterState||!bot||!complete||!memberState||!receiptUrl||c.channel!=='2012771887'||c.messaging?.channel!=='2012782629')stop('ENTRY_BINDINGS_SCOPE');expected.push(...entryDeployment.entryCoreBindings());}
  const tall=tallFromSurface(c,{settings},liffId);if(tall){if(!masterState||!bot||!complete||!memberState||!receiptUrl)stop('TALL_BINDINGS_SCOPE');expected.push({name:'APP_NATIVE_PARTICIPANT_TALL_LIFF_ID',type:'plain_text',text:tall});}
  if(!Array.isArray(b)||b.length!==expected.length)stop('BINDINGS_MISMATCH');
  for(const e of expected){
@@ -770,7 +778,8 @@ function workerBundleSize(bundle){
  if(bytes>64*1024*1024)stop('WORKER_UNCOMPRESSED_SIZE_LIMIT');
  return {bytes,gzipBytes:require('node:zlib').gzipSync(bundle).length};
 }
-async function upload(c,bundle,fetcher=fetch,{preserve=false,approval=null,liffId=null,complete=false,enableMembers=false,enableGuest=false,receiptUrl=null,pdfAssets=null,messagingBot=null,enableLong=false,enableDeveloper=false,enablePin=false,enableMaster=false,tallLiffId=null,enableNotifications=false,enableTournament=false,enableSmashRead=false,enableSmashStore=false,enableSmashExtra=false,enableSmashMutation=false,enableNotificationValidation=false,enableSmashManaged=false,enableSmashMemberPublic=false,enableSmashSamples=false,enableApplicationNotice=false,enableNotificationFollow=false,enableNrRefresh=false}={}){
+async function upload(c,bundle,fetcher=fetch,{preserve=false,approval=null,liffId=null,complete=false,enableMembers=false,enableGuest=false,receiptUrl=null,pdfAssets=null,messagingBot=null,enableLong=false,enableDeveloper=false,enablePin=false,enableMaster=false,tallLiffId=null,enableNotifications=false,enableTournament=false,enableSmashRead=false,enableSmashStore=false,enableSmashExtra=false,enableSmashMutation=false,enableNotificationValidation=false,enableSmashManaged=false,enableSmashMemberPublic=false,enableSmashSamples=false,enableApplicationNotice=false,enableNotificationFollow=false,enableNrRefresh=false,enableEntryCore=false}={}){
+ if(enableEntryCore&&(!preserve||!pdfAssets||approval||liffId||complete||enableMembers||enableGuest||receiptUrl||messagingBot||enableLong||enableDeveloper||enablePin||enableMaster||tallLiffId||enableNotifications||enableTournament||enableSmashRead||enableSmashStore||enableSmashExtra||enableSmashMutation||enableNotificationValidation||enableSmashManaged||enableSmashMemberPublic||enableSmashSamples||enableApplicationNotice||enableNotificationFollow||enableNrRefresh||c.channel!=='2012771887'||c.messaging?.channel!=='2012782629'))stop('ENTRY_UPLOAD_SCOPE');
  if(enableNrRefresh&&(!preserve||!pdfAssets||approval||liffId||complete||enableMembers||enableGuest||receiptUrl||messagingBot||enableLong||enableDeveloper||enablePin||enableMaster||tallLiffId||enableNotifications||enableTournament||enableSmashRead||enableSmashStore||enableSmashExtra||enableSmashMutation||enableNotificationValidation||enableSmashManaged||enableSmashMemberPublic||enableSmashSamples||enableApplicationNotice||enableNotificationFollow||c.channel!=='2012771887'||c.messaging?.channel!=='2012782629'))stop('SMASH_NR_REFRESH_UPLOAD_SCOPE');
  if(enableNotificationFollow&&(!preserve||!pdfAssets||approval||liffId||complete||enableMembers||enableGuest||receiptUrl||messagingBot||enableLong||enableDeveloper||enablePin||enableMaster||tallLiffId||enableNotifications||enableTournament||enableSmashRead||enableSmashStore||enableSmashExtra||enableSmashMutation||enableNotificationValidation||enableSmashManaged||enableSmashMemberPublic||enableSmashSamples||enableApplicationNotice||enableNrRefresh||c.channel!=='2012771887'||c.messaging?.channel!=='2012782629'))stop('NOTIFICATION_FOLLOW_UPLOAD_SCOPE');
  if(enableApplicationNotice&&(!preserve||!pdfAssets||approval||liffId||complete||enableMembers||enableGuest||receiptUrl||messagingBot||enableLong||enableDeveloper||enablePin||enableMaster||tallLiffId||enableNotifications||enableTournament||enableSmashRead||enableSmashStore||enableSmashExtra||enableSmashMutation||enableNotificationValidation||enableSmashManaged||enableSmashMemberPublic||enableSmashSamples||c.channel!=='2012771887'||c.messaging?.channel!=='2012782629'))stop('APPLICATION_NOTICE_UPLOAD_SCOPE');
@@ -819,6 +828,7 @@ async function upload(c,bundle,fetcher=fetch,{preserve=false,approval=null,liffI
  if(enableApplicationNotice)meta.bindings=notificationApplicationBindings();
  if(enableNotificationFollow)meta.bindings=notificationFollowBindings();
  if(enableNrRefresh)meta.bindings=smashNrRefreshBindings();
+ if(enableEntryCore)meta.bindings=entryDeployment.entryCoreBindings();
  if(tallLiffId)meta.bindings=[{name:'APP_NATIVE_PARTICIPANT_TALL_LIFF_ID',type:'plain_text',text:tallLiffId}];
  form.append('metadata',new Blob([JSON.stringify(meta)],{type:'application/json'}),'metadata.json');
  form.append('worker.mjs',new Blob([bundle],{type:'application/javascript+module'}),'worker.mjs');
@@ -1351,6 +1361,8 @@ async function main(){
   }
   if(mode==='update-schedule'||mode==='enable-messaging'||mode==='enable-rich-menu'||mode==='upgrade-rich-menu'||mode==='upgrade-rich-menu-v3'||mode==='upgrade-rich-menu-v4'||mode==='upgrade-participant-tall'||mode==='enable-long-session'||mode==='enable-developer'||mode==='enable-developer-pin'||mode==='recover-developer-pin'||mode==='enable-developer-master'||mode==='enable-notification-settings'){
    const liffId=liffIdFromSurface(c,surface),complete=completeFromSurface(surface),memberState=memberFromSurface(surface),guestState=guestFromSurface(surface),receiptUrl=receiptFromSurface(surface),longState=longFromSurface(surface),longActivating=mode==='enable-long-session',developerState=developerFromSurface(surface),developerActivating=mode==='enable-developer',pinState=pinFromSurface(surface),pinActivating=mode==='enable-developer-pin',pinRecovering=mode==='recover-developer-pin',pinInspecting=pinRecovering&&pinState,pinResuming=pinRecovering&&!pinState,masterState=masterFromSurface(surface),masterActivating=mode==='enable-developer-master',notificationState=notificationFromSurface(surface),notificationActivating=mode==='enable-notification-settings',tournamentState=tournamentFromSurface(surface),tournamentRequested=process.env.ZS_APP_STAGE_TOURNAMENT_ACTIVATION==='20261126-tournament-approved',tournamentActivating=tournamentRequested&&!tournamentState,schemaMode={scheduleState:true,liff:!!liffId,deletion:complete,memberState,guestState,receiptState:!!receiptUrl,longState,developerState,pinState:pinState||pinRecovering,masterState,notificationState,tournamentState,smashReadState:smashReadFromSurface(surface),smashStoreState:smashStoreFromSurface(surface),smashExtraState:smashExtraFromSurface(surface),smashMutationState:smashMutationFromSurface(surface),smashManagedState:smashManagedFromSurface(surface),smashSamplesState:smashSamplesFromSurface(surface),notificationValidationState:notificationValidationFromSurface(surface),notificationFollowState:notificationFollowFromSurface(surface)};
+   const entryState=entryDeployment.entryCoreFromSurface(surface),entryRequested=entryDeployment.entryCoreRequest(process.env.ZS_APP_STAGE_ENTRY_CORE,process.env.GITHUB_EVENT_NAME,process.env.GITHUB_RUN_ATTEMPT,process.env.GITHUB_REF,mode);
+   schemaMode.entryState=entryState;
    const applicationNoticeState=notificationApplicationFromSurface(surface),applicationNoticeRequested=notificationApplicationRequest(process.env.ZS_APP_STAGE_APPLICATION_NOTICE,process.env.GITHUB_EVENT_NAME,process.env.GITHUB_RUN_ATTEMPT);
    if(applicationNoticeRequested&&(mode!=='update-schedule'||applicationNoticeState||schemaMode.notificationValidationState||!notificationState||!complete||!memberState||!guestState||!receiptUrl||!masterState||liffId!=='2012771887-50YzlwL5'||c.channel!=='2012771887'||c.messaging?.channel!=='2012782629'||surface.cron.length!==1||surface.cron[0]!==CRON||!messaging.fromSurface(c,surface)))stop('APPLICATION_NOTICE_ACTIVATION_SCOPE');
    const notificationFollowState=schemaMode.notificationFollowState,notificationFollowRequested=notificationFollowRequest(process.env.ZS_APP_STAGE_NOTIFICATION_FOLLOW,process.env.GITHUB_EVENT_NAME,process.env.GITHUB_RUN_ATTEMPT);
@@ -1417,6 +1429,8 @@ async function main(){
    const nrRefreshState=smashNrRefreshFromSurface(surface),nrRefreshRequested=smashNrRefreshRequest(process.env.ZS_APP_STAGE_SMASH_NR_REFRESH,process.env.GITHUB_EVENT_NAME,process.env.GITHUB_RUN_ATTEMPT);
    if(nrRefreshRequested&&(mode!=='update-schedule'||nrRefreshState||!smashSamplesState||!smashMemberPublicState||!smashManagedState||!schemaMode.smashMutationState||!notificationState||!complete||!memberState||!guestState||!receiptUrl||!masterState||!pinState||!longState||!oldBot||!priorTall||liffId!=='2012771887-50YzlwL5'||c.channel!=='2012771887'||c.messaging?.channel!=='2012782629'||!(notificationFollowState?notificationCronPair(surface.cron):surface.cron.length===1&&surface.cron[0]===CRON)||notificationRequested||notificationFollowRequested||schemaMode.notificationValidationState||applicationNoticeRequested||tournamentRequested||smashReadRequested||smashStoreRequested||smashExtraRequested||smashMutationRequested||smashManagedRequested||smashMemberPublicRequested||smashSamplesRequested||richActivating||richV6||richV7||richV8||richV9||dailyUpgrade||process.env.ZS_APP_STAGE_SIGNED_COLLECTION))stop('SMASH_NR_REFRESH_ACTIVATION_SCOPE');
    if(richReg&&(process.env.GITHUB_EVENT_NAME!=='push'||process.env.GITHUB_RUN_ATTEMPT!=='1'||mode!=='update-schedule'||!priorTall||!oldBot||!complete||!memberState||!guestState||!receiptUrl||!masterState||!pinState||!longState||!notificationState||!smashSamplesState||liffId!=='2012771887-50YzlwL5'||c.channel!=='2012771887'||c.messaging?.channel!=='2012782629'||!(notificationFollowState?notificationCronPair(surface.cron):surface.cron.length===1&&surface.cron[0]===CRON)||richActivating||richV6||richV7||richV8||richV9||dailyUpgrade||notificationRequested||notificationFollowRequested||applicationNoticeRequested||tournamentRequested||smashReadRequested||smashStoreRequested||smashExtraRequested||smashMutationRequested||smashManagedRequested||smashMemberPublicRequested||smashSamplesRequested||nrRefreshRequested||process.env.ZS_APP_STAGE_SIGNED_COLLECTION))stop('REGISTRATION_SKY_SCOPE');
+   // Core entry validation intentionally keeps sending, rewards and menu changes OFF.
+   if(entryRequested&&(entryState||!complete||!memberState||!guestState||!receiptUrl||!oldBot||!masterState||!priorTall||!smashSamplesState||!smashMemberPublicState||!nrRefreshState||!notificationFollowState||!notificationCronPair(surface.cron)||liffId!=='2012771887-50YzlwL5'||c.channel!=='2012771887'||c.messaging?.channel!=='2012782629'||notificationRequested||notificationFollowRequested||applicationNoticeRequested||tournamentRequested||smashReadRequested||smashStoreRequested||smashExtraRequested||smashMutationRequested||smashManagedRequested||smashMemberPublicRequested||smashSamplesRequested||nrRefreshRequested||richActivating||richV6||richV7||richV8||richV9||richReg||dailyUpgrade||process.env.ZS_APP_STAGE_SIGNED_COLLECTION||process.env.ZS_APP_STAGE_RECEIPT_PERF_CHECK))stop('ENTRY_ACTIVATION_SCOPE');
    // Artwork replacements are only permitted after the original refresh receipt exists.
    // verifySchema continues to match that receipt against the immutable initial bytes.
    const updatedArt=require('./my-smash-nr-art.cjs').loadNrArtworkUpdates(ROOT);
@@ -1701,6 +1715,7 @@ async function main(){
     schemaMode.notificationFollowState=true;
     console.log('ZS_APP_STAGE_NOTIFICATION_FOLLOW_PREFLIGHT: sole existing developer with follow ON, group OFF, no previous runs or fictional fixture; no row changes');
    }
+   if(entryDeployment.entryCoreFromSurface(prior)!==entryState)stop('ENTRY_SURFACE_CHANGED');
    if(notificationApplicationFromSurface(prior)!==applicationNoticeState)stop('APPLICATION_NOTICE_SURFACE_CHANGED');
    if(applicationNoticeRequested){
     // The first activation is limited to one already registered active administrator,
@@ -1711,13 +1726,28 @@ async function main(){
     if(recipients.length!==1||recipients[0].admins!==1||recipients[0].developer!==1||![0,1].includes(recipients[0].recipients)||![0,1].includes(recipients[0].sharedOn))stop('APPLICATION_NOTICE_RECIPIENT_SCOPE');
     console.log('ZS_APP_STAGE_APPLICATION_NOTICE_PREFLIGHT: '+JSON.stringify(recipients[0]));
    }
-   if(!pinInspecting)await upload(c,fs.readFileSync(path.join(out,modules[0].name),'utf8'),fetch,{preserve:true,pdfAssets,messagingBot:messagingProof?.bot||null,enableLong:longActivating,enableDeveloper:developerActivating,enablePin:pinActivating||pinResuming,enableMaster:masterActivating,tallLiffId:richTall?tallId:null,enableNotifications:notificationActivating,enableTournament:tournamentActivating,enableSmashRead:smashReadActivating,enableSmashStore:smashStoreActivating,enableSmashExtra:smashExtraActivating,enableSmashMutation:smashMutationRequested,enableSmashManaged:smashManagedRequested,enableSmashMemberPublic:smashMemberPublicRequested,enableSmashSamples:smashSamplesRequested,enableNotificationValidation:notificationRequested,enableApplicationNotice:applicationNoticeRequested,enableNotificationFollow:notificationFollowRequested,enableNrRefresh:nrRefreshRequested});
-   const after=await proveWorker(c,{fresh:false,allowCron:complete});if(notificationApplicationFromSurface(after)!==(applicationNoticeState||applicationNoticeRequested))stop('APPLICATION_NOTICE_ACTIVATION_WITNESS');if(notificationFollowFromSurface(after)!==(notificationFollowState||notificationFollowRequested))stop('NOTIFICATION_FOLLOW_ACTIVATION_WITNESS');if(smashNrRefreshFromSurface(after)!==(nrRefreshState||nrRefreshRequested))stop('SMASH_NR_REFRESH_ACTIVATION_WITNESS');if(JSON.stringify(after.cron)!==JSON.stringify(prior.cron)||completeFromSurface(after)!==complete||memberFromSurface(after)!==memberState||guestFromSurface(after)!==guestState||receiptFromSurface(after)!==receiptUrl||longFromSurface(after)!==schemaMode.longState||developerFromSurface(after)!==schemaMode.developerState||pinFromSurface(after)!==schemaMode.pinState||masterFromSurface(after)!==schemaMode.masterState||notificationFromSurface(after)!==schemaMode.notificationState||tournamentFromSurface(after)!==schemaMode.tournamentState||smashReadFromSurface(after)!==schemaMode.smashReadState||smashStoreFromSurface(after)!==schemaMode.smashStoreState||smashExtraFromSurface(after)!==schemaMode.smashExtraState||smashMutationFromSurface(after)!==schemaMode.smashMutationState||smashManagedFromSurface(after)!==schemaMode.smashManagedState||smashMemberPublicFromSurface(after)!==smashMemberPublicAfter||smashSamplesFromSurface(after)!==schemaMode.smashSamplesState||notificationValidationFromSurface(after)!==schemaMode.notificationValidationState)stop('SCHEDULE_SURFACE_CHANGED');assertBindings(c,after,approval,liffId,complete,memberState,guestState,receiptUrl,schemaMode.longState,schemaMode.developerState,schemaMode.pinState,schemaMode.masterState);if(messaging.fromSurface(c,after)!==(messagingProof?.bot||oldBot)||tallFromSurface(c,after,liffId)!==tallId)stop('MESSAGING_SURFACE_CHANGED');if(verifySchema(c,conf,schemaMode)!=='ready')stop('SCHEDULE_SETUP_CHANGED');
+   let entryBefore=null;
+   const entrySnapshot=()=>{const tables=objects(c,conf,'table').filter(n=>!n.startsWith('app_entry_')&&!n.startsWith('app_auth_')&&!n.startsWith('app_liff_')&&n!=='app_session_windows');const columns=query(c,conf,"SELECT m.name AS table_name,p.name FROM sqlite_master m JOIN pragma_table_info(m.name) p WHERE m.type='table' AND m.name NOT LIKE 'sqlite_%' AND m.name NOT LIKE '_cf_%' ORDER BY m.name,p.cid");return longBusinessSnapshotDigest(columns,tables,sql=>query(c,conf,sql));};
+   if(entryRequested){
+    await proveDb(c);const current=await proveWorker(c,{fresh:false,allowCron:true});
+    assertBindings(c,current,approval,liffId,complete,memberState,guestState,receiptUrl,longState,developerState,pinState,masterState);
+    if(entryDeployment.entryCoreFromSurface(current)||JSON.stringify(current.cron)!==JSON.stringify(prior.cron)||messaging.fromSurface(c,current)!==oldBot||verifySchema(c,conf,schemaMode)!=='ready')stop('ENTRY_PREFLIGHT_CHANGED');
+    entryBefore=entrySnapshot();if(entrySnapshot()!==entryBefore)stop('ENTRY_BUSINESS_CHANGED_BEFORE');
+    // No automatic recovery of partial or ambiguous DDL; exact absent witness above.
+    cli(c,c.d1Token,['d1','execute','APP_NATIVE_BFF_DB','--remote','--config',conf,'--file',path.join(ROOT,ENTRY_SCHEMA),'--yes']);
+    schemaMode.entryState=true;
+    entryDeployment.inspectEntryDeployment(sql=>query(c,conf,sql),{expect:'fresh'});
+    if(verifySchema(c,conf,schemaMode)!=='ready'||entrySnapshot()!==entryBefore)stop('ENTRY_SCHEMA_OR_BUSINESS_UNKNOWN');
+    console.log('ZS_APP_STAGE_ENTRY_SCHEMA_READY: exact additive schema and prior business snapshot; no real notification, reward, or menu binding');
+   }
+   if(!pinInspecting)await upload(c,fs.readFileSync(path.join(out,modules[0].name),'utf8'),fetch,{preserve:true,pdfAssets,messagingBot:messagingProof?.bot||null,enableLong:longActivating,enableDeveloper:developerActivating,enablePin:pinActivating||pinResuming,enableMaster:masterActivating,tallLiffId:richTall?tallId:null,enableNotifications:notificationActivating,enableTournament:tournamentActivating,enableSmashRead:smashReadActivating,enableSmashStore:smashStoreActivating,enableSmashExtra:smashExtraActivating,enableSmashMutation:smashMutationRequested,enableSmashManaged:smashManagedRequested,enableSmashMemberPublic:smashMemberPublicRequested,enableSmashSamples:smashSamplesRequested,enableNotificationValidation:notificationRequested,enableApplicationNotice:applicationNoticeRequested,enableNotificationFollow:notificationFollowRequested,enableNrRefresh:nrRefreshRequested,enableEntryCore:entryRequested});
+   const after=await proveWorker(c,{fresh:false,allowCron:complete});if(entryDeployment.entryCoreFromSurface(after)!==schemaMode.entryState)stop('ENTRY_ACTIVATION_WITNESS');if(notificationApplicationFromSurface(after)!==(applicationNoticeState||applicationNoticeRequested))stop('APPLICATION_NOTICE_ACTIVATION_WITNESS');if(notificationFollowFromSurface(after)!==(notificationFollowState||notificationFollowRequested))stop('NOTIFICATION_FOLLOW_ACTIVATION_WITNESS');if(smashNrRefreshFromSurface(after)!==(nrRefreshState||nrRefreshRequested))stop('SMASH_NR_REFRESH_ACTIVATION_WITNESS');if(JSON.stringify(after.cron)!==JSON.stringify(prior.cron)||completeFromSurface(after)!==complete||memberFromSurface(after)!==memberState||guestFromSurface(after)!==guestState||receiptFromSurface(after)!==receiptUrl||longFromSurface(after)!==schemaMode.longState||developerFromSurface(after)!==schemaMode.developerState||pinFromSurface(after)!==schemaMode.pinState||masterFromSurface(after)!==schemaMode.masterState||notificationFromSurface(after)!==schemaMode.notificationState||tournamentFromSurface(after)!==schemaMode.tournamentState||smashReadFromSurface(after)!==schemaMode.smashReadState||smashStoreFromSurface(after)!==schemaMode.smashStoreState||smashExtraFromSurface(after)!==schemaMode.smashExtraState||smashMutationFromSurface(after)!==schemaMode.smashMutationState||smashManagedFromSurface(after)!==schemaMode.smashManagedState||smashMemberPublicFromSurface(after)!==smashMemberPublicAfter||smashSamplesFromSurface(after)!==schemaMode.smashSamplesState||notificationValidationFromSurface(after)!==schemaMode.notificationValidationState)stop('SCHEDULE_SURFACE_CHANGED');assertBindings(c,after,approval,liffId,complete,memberState,guestState,receiptUrl,schemaMode.longState,schemaMode.developerState,schemaMode.pinState,schemaMode.masterState);if(messaging.fromSurface(c,after)!==(messagingProof?.bot||oldBot)||tallFromSurface(c,after,liffId)!==tallId)stop('MESSAGING_SURFACE_CHANGED');if(verifySchema(c,conf,schemaMode)!=='ready')stop('SCHEDULE_SETUP_CHANGED');
    if(longActivating&&longBusinessSnapshot(c,conf)!==longBefore)stop('LONG_BUSINESS_CHANGED');
    if(developerActivating&&longBusinessSnapshot(c,conf)!==developerBefore)stop('DEVELOPER_BUSINESS_CHANGED');
    if((pinActivating||pinRecovering)&&longBusinessSnapshot(c,conf,true)!==pinBefore)stop('PIN_BUSINESS_CHANGED');
    if(masterActivating&&longBusinessSnapshot(c,conf,true,true)!==masterBefore)stop('MASTER_BUSINESS_CHANGED');
    if(notificationActivating&&notificationSnapshot()!==notificationBefore)stop('NOTIFICATION_BUSINESS_CHANGED');
+   if(entryRequested&&entrySnapshot()!==entryBefore)stop('ENTRY_BUSINESS_CHANGED_AFTER');
    if(tournamentActivating&&tournamentSnapshot()!==tournamentBefore)stop('TOURNAMENT_BUSINESS_CHANGED');
    if(smashReadActivating&&smashReadSnapshot()!==smashReadBefore)stop('SMASH_READ_BUSINESS_CHANGED');
    if(smashStoreActivating&&smashStoreSnapshot()!==smashStoreBefore)stop('SMASH_STORE_BUSINESS_CHANGED');
@@ -1801,6 +1831,12 @@ async function main(){
       if(script.status!==200||await script.text()!==deploymentAssets['d1-tournament-ui.js'])stop('TOURNAMENT_SCRIPT_WITNESS_FAILED');
       for(const route of ['list','change','lookup']){const denied=await fetch(c.origin+'/d1-app/v1/tournament/'+route,{method:'POST',cache:'no-store',redirect:'manual',headers:{origin:c.origin,'x-zs-request':'1','content-type':'application/json'},body:'{}',signal:AbortSignal.timeout(10000)});if(denied.status!==401)stop('TOURNAMENT_PUBLIC_WITNESS_FAILED');}
       console.log('ZS_APP_STAGE_TOURNAMENT_READY: exact UI and anonymous refusal; actual authenticated operations require device');
+     }
+     if(schemaMode.entryState){
+      for(const name of ['d1-tournament-entry-documents.js','d1-tournament-entry-export.js']){const res=await fetch(c.origin+'/d1-app/liff/'+name,{method:'GET',cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(10000)});if(res.status!==200||res.redirected||await res.text()!==deploymentAssets[name])stop('ENTRY_ASSET_WITNESS_FAILED');}
+      const denied=await fetch(c.origin+'/d1-app/v1/tournament-entry/list',{method:'POST',cache:'no-store',redirect:'manual',headers:{origin:c.origin,'x-zs-request':'1','content-type':'application/json'},body:'{}',signal:AbortSignal.timeout(10000)});if(denied.status!==401)stop('ENTRY_PUBLIC_WITNESS_FAILED');
+      const page=await fetch(c.origin+'/d1-app/liff/tournament-entry.html',{method:'GET',cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(10000)});if(page.status!==303||page.headers.get('location')!=='/d1-app/liff/?entry=tournamentEntry')stop('ENTRY_PAGE_WITNESS_FAILED');
+      console.log('ZS_APP_STAGE_ENTRY_CORE_READY: exact assets, anonymous API refusal and LINE login redirect; actual authenticated operations require device');
      }
      if(schemaMode.smashReadState){
       const assets=deploymentAssets;

@@ -1,0 +1,18 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import {execFileSync} from 'node:child_process';
+const path=new URL('../d1-staging/app-native/d1-tournament-entry-documents.js',import.meta.url);
+const {extractEntryGuidance,readEntryPdf}=await import('data:text/javascript;base64,'+fs.readFileSync(path).toString('base64'));
+const sample=`【大会名称】 架空大会\n【日 時】 ２０２６年１２月２０日\n【会 場】 架空体育館\n【種目ランク】 男子ダブルス\n【参加費】 １人１０００円、学生５００円\n【申込期間】 2026年12月1日(火)～12月10日(木)`;
+let r=extractEntryGuidance(sample);assert.equal(r.fields.name.value,'架空大会');assert.equal(r.fields.eventDate.value,'2026-12-20');assert.equal(r.fields.associationDeadline.value,'2026-12-10');assert.deepEqual(r.prices,[1000,500]);assert(r.warnings.some(x=>x.includes('複数の参加費')));assert(!('recruitmentDeadline' in r.fields));
+r=extractEntryGuidance(sample.replace('2026年12月1日','2023年12月1日'));assert(!r.fields.associationDeadline);assert(r.warnings.some(x=>x.includes('年が一致しません')));
+r=extractEntryGuidance(sample.replace('2026年12月1日','12月1日'));assert(!r.fields.associationDeadline);
+r=extractEntryGuidance(sample.replace('２０日','３２日'));assert(!r.fields.eventDate);
+r=extractEntryGuidance(sample.replace('２０日','２０日、2026年12月21日'));assert(!r.fields.eventDate);
+r=extractEntryGuidance('');assert(!Object.keys(r.fields).length&&r.warnings.some(x=>x.includes('文字を抽出')));
+// Reader integration uses the actual bounded page loop, with a synthetic PDF.js adapter.
+let destroyed=0;const file=new Blob(['%PDF-1.7\n架空データ']);const fake={GlobalWorkerOptions:{},getDocument(o){assert.equal(o.isEvalSupported,false);assert.equal(o.enableXfa,false);return {promise:Promise.resolve({numPages:1,getPage:async()=>({getTextContent:async()=>({items:sample.split('\n').map(str=>({str,hasEOL:true}))})})}),destroy:async()=>{destroyed++}}}};
+assert.equal(extractEntryGuidance(await readEntryPdf(file,{loadLibrary:async()=>fake})).fields.eventDate.value,'2026-12-20');assert.equal(destroyed,1);await assert.rejects(readEntryPdf(new Blob(['bad content']),{loadLibrary:async()=>fake}),/PDF形式/);
+console.log('PASS guidance candidates, invalid/multiple dates, missing or inconsistent years, fee ambiguity, PDF adapter lifecycle');
+if(process.argv[2]){r=extractEntryGuidance(execFileSync('pdftotext',['-layout',process.argv[2],'-'],{encoding:'utf8'}));assert.equal(r.fields.eventDate.value,'2025-09-06');assert.equal(r.fields.venue.value,'市川市塩浜市民体育館');assert.deepEqual(r.prices,[1500,700]);assert(!r.fields.associationDeadline);console.log('PASS real trio guidance text: date/venue, two fees, no inferred year');}
+if(process.argv[3]){r=extractEntryGuidance(execFileSync('pdftotext',['-layout',process.argv[3],'-'],{encoding:'utf8'}));assert.equal(r.fields.eventDate.value,'2026-03-20');assert(!r.fields.associationDeadline);assert(r.warnings.some(x=>x.includes('年が一致しません')));assert.deepEqual(r.prices,[7800]);console.log('PASS real carnival guidance text: year discrepancy prevents deadline suggestion');}

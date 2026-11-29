@@ -176,6 +176,36 @@ const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite')
  dbsql.exec("UPDATE members SET active=0 WHERE member_id='M2'");assert.equal(await m.syncMenu(token,db,other,fake,null,false,tallId),'linked');assert.equal(links.get(other),regId);
  dbsql.exec("UPDATE members SET active=1 WHERE member_id='M2'");assert.equal(await m.syncMenu(token,db,other,fake,null,false,tallId),'linked');assert.equal(links.get(other),v9.catalog.tabbedV9[m.tabKey('member',false)]);
  await assert.rejects(()=>provisionRegistrationSky(c,proof,m.STAGE_LIFF,tallId,fake,regRender));assert.equal(records.length,88);assert.equal(aliases.length,73);assert.equal(defaultMenu,null);
+ // Tournament entry: explicit preparation gate, complete closed/open catalogs,
+ // role-specific actions, preserved hidden tabs, no provider change on stale state.
+ const {prepareEntryMenus}=require('../scripts/app-native-rich-menu-deploy.cjs');
+ const t10=m.tabbedTiles(m.STAGE_LIFF,tallId,10),t11=m.tabbedTiles(m.STAGE_LIFF,tallId,11);
+ assert.equal(Object.keys(t10).length,24);assert.equal(Object.keys(t11).length,24);
+ for(const [key,tiles] of Object.entries(t11)){
+  assert.equal(tiles.reduce((sum,t)=>sum+t.bounds.width*t.bounds.height,0),1200*810);
+  for(let i=0;i<tiles.length;i++)for(let j=0;j<i;j++){const a=tiles[i].bounds,b=tiles[j].bounds;assert.ok(a.x>=b.x+b.width||b.x>=a.x+a.width||a.y>=b.y+b.height||b.y>=a.y+a.height);}
+  assert.equal(tiles.filter(t=>t.label==='大会エントリー').length,key.includes('-member-')?1:0);
+  assert.equal(t10[key].filter(t=>t.label==='大会エントリー').length,0);
+  assert.deepEqual(tiles.filter(t=>t.label!=='大会エントリー').map(t=>t.label),t10[key].map(t=>t.label));
+  if(key.endsWith('-admin'))assert.ok(tiles.some(t=>t.label==='利用者情報'&&t.action.uri.endsWith('?entry=access')));
+  if(key.endsWith('-member-4'))assert.ok(tiles.some(t=>t.action.uri?.endsWith('?entry=mySmash')));
+ }
+ const sky=require('../scripts/sky-premium-art.cjs');assert.match(sky.skyMenuHtml(t11['member-n-member-0']),/大会エントリー/);assert.match(sky.skyMenuHtml(t10['admin-n-admin']),/利用者情報/);
+ const priorEntryLinks=JSON.stringify([...links]),priorEntryWrites=mutations.length;
+ await assert.rejects(()=>prepareEntryMenus(c,proof,m.STAGE_LIFF,tallId,{fetcher:fake,renderMenu:skyFake}));assert.equal(mutations.length,priorEntryWrites);
+ const prep=await prepareEntryMenus(c,proof,m.STAGE_LIFF,tallId,{approved:true,fetcher:fake,renderMenu:skyFake});assert.deepEqual(prep,{created:48,images:12,linked:0,defaultSet:false});assert.equal(JSON.stringify([...links]),priorEntryLinks);
+ const catEntry=await m.discoverCatalog(token,fake,{tallId});let openEntry=false;
+ const entryOptions={entryMenuState:async()=>openEntry,smashEnabled:true,preserveTab:true};
+ assert.equal(await m.syncMenu(token,db,sub,fake,null,false,tallId,entryOptions),'linked');assert.equal(links.get(sub),catEntry.tabbedV10[m.tabKey('admin',false)]);
+ openEntry=true;assert.equal(await m.syncMenu(token,db,sub,fake,null,false,tallId,entryOptions),'linked');assert.equal(links.get(sub),catEntry.tabbedV11[m.tabKey('admin',false)]);
+ links.set(sub,catEntry.tabbedV11['admin-n-admin']);openEntry=false;assert.equal(await m.syncMenu(token,db,sub,fake,null,false,tallId,entryOptions),'linked');assert.equal(links.get(sub),catEntry.tabbedV10['admin-n-admin']);
+ const missingAlias=aliases.pop();openEntry=true;await m.syncMenu(token,db,sub,fake,null,false,tallId,entryOptions);assert.ok(Object.values(catEntry.tabbedV9).includes(links.get(sub)));aliases.push(missingAlias);
+ let checks=0;const writesBeforeRace=mutations.length;assert.equal(await m.syncMenu(token,db,sub,fake,null,false,tallId,{...entryOptions,entryMenuState:async()=>++checks===1}),'changed_during_sync');assert.equal(mutations.length,writesBeforeRace);
+ await m.syncMenu(token,db,sub,fake,null,false,tallId,entryOptions);await m.syncMenu(token,db,sub,fake,null,false,tallId);assert.ok(Object.values(catEntry.tabbedV9).includes(links.get(sub)));
+ assert.equal(await m.syncMenu(token,db,third,fake,null,false,tallId,entryOptions),'unchanged');assert.equal(links.get(third),regId);
+ const unlinked='U'+'e'.repeat(32);assert.equal(await m.syncMenu(token,db,unlinked,fake,null,false,tallId,{...entryOptions,linkedOnly:true}),'unlinked');assert.equal(links.has(unlinked),false);
+ await assert.rejects(()=>prepareEntryMenus(c,proof,m.STAGE_LIFF,tallId,{approved:true,fetcher:fake,renderMenu:skyFake}));
+ console.log('Entry menu: 48 isolated definitions, old images/aliases preserved, open/close, stale state, incomplete fallback, no relink on prepare PASS');
  console.log('Sky registration: one full-size entry, image verified before alias, incomplete fallback, role switching, no default or bulk PASS');
  console.log('Sky V9: identical V8 interactions, six new images, old aliases retained, single validation user, incomplete fallback PASS');
  console.log('V8: six columns exact layout, Full roster, old V7 retained, five-tap gate and fallback PASS');

@@ -1,9 +1,11 @@
 /** Dedicated new business validation Worker. Auth-only until separate approval. */
 import {handleAppNativeWorker} from './auth-bff.mjs';
+import {settleEntryRewards} from './tournament-entry-rewards.mjs';
 import {setupEnabled} from './setup-session.mjs';
 import {runAppNativeScheduleAuto,scheduleAutoWindow} from './schedule-auto.mjs';
 import {runAttendanceAutoAbsent} from './attendance-auto-absent.mjs';
-import {handleLineWebhook,messagingReady,LINE_WEBHOOK_PATH} from './line-messaging.mjs';
+import {handleLineWebhook,messagingReady,LINE_WEBHOOK_PATH,runEntryMenuSync} from './line-messaging.mjs';
+import {ENTRY_MENU_CRON,entryMenuSyncEnabled} from './tournament-entry-menu-sync.mjs';
 import {notificationEnabled,runNotifications,NOTIFICATION_CRON} from './notifications.mjs';
 const NAME='zenryoku-smash-app-native-business-stage';
 const MARK='ZS_APP_NATIVE_BUSINESS_STAGE_20261124';
@@ -75,6 +77,7 @@ export async function handleBusinessStage(req,env,options={}){
      }
      return new Response(Uint8Array.from(atob(assets[name]),x=>x.charCodeAt(0)),{headers});
     }
+    if(['d1-tournament-entry-export.js','d1-tournament-entry-documents.js'].includes(name)&&(!liffOnly||prefix!=='/d1-app/liff/'||env.ZS_APP_STAGE_MEMBER_ENABLED!=='true'||env.APP_NATIVE_TOURNAMENT_ENTRY_ENABLED!=='true'))return reply(404,{ok:false,error:'not_found'});
     const type=name.endsWith('.css')?'text/css':'text/javascript';
     const movieImmutable=name==='d1-my-smash-movie-data.js'&&u.search==='?v=ea0ae220901da8829e15b36a14ba76a0bc060cbd';
     return new Response(assets[name],{headers:{'content-type':type+'; charset=utf-8','cache-control':movieImmutable?'public, max-age=31536000, immutable':'no-store','x-content-type-options':'nosniff','cross-origin-resource-policy':'same-origin'}});
@@ -83,7 +86,7 @@ export async function handleBusinessStage(req,env,options={}){
   const auth=['/d1-app/',P+'auth/start',P+'auth/callback',P+'auth/session',P+'auth/logout'];
   const schedule=['/d1-app/schedule/',UI,P+'schedule/list',P+'schedule/inquiry',P+'member/manage/list',P+'schedule/add',P+'schedule/confirm',P+'schedule/lookup-add',P+'schedule/lookup-confirm',P+'schedule/edit',P+'schedule/lookup-edit',...(env.ZS_APP_STAGE_DELETE_ENABLED==='true'?[P+'schedule/delete-preview',P+'schedule/delete',P+'schedule/lookup-delete',P+'schedule/archive-list']:[])];
   const participationRoutes=['attendance/mine','attendance/submit','attendance/lookup','developer/audit-members','developer/audit-history','developer/line-quota','developer/system-status','developer/group-config','developer/group-config-save',...(notificationEnabled(env)?['notification/settings','notification/history','notification/follow-plan']:[]),'participant/list','participant/view','participant/view-fast','participant/change','participant/lookup','visitor/practices','visitor/mine','visitor/admin-list','visitor/request','visitor/decide','visitor/modify','visitor/lookup'].map(x=>P+x);
-  const liffRoutes=['/d1-app/liff/','/d1-app/liff/live.html',P+'auth/liff/challenge',P+'auth/liff/exchange',...(env.ZS_APP_STAGE_MEMBER_ENABLED==='true'?['/d1-app/liff/registration.html','/d1-app/liff/access.html','/d1-app/liff/match.html','/d1-app/liff/match-view.html','/d1-app/liff/attendance.html','/d1-app/liff/participants.html','/d1-app/liff/participants-tall.html','/d1-app/liff/visitor.html','/d1-app/liff/visitor-admin.html','/d1-app/liff/schedule-master.html',P+'member/status',P+'member/apply',...(devEnabled?[P+'developer/enroll',P+'developer/manual-member-register',P+'developer/manual-member-lookup',...(env.APP_NATIVE_DEVELOPER_PIN_ENABLED==='true'?(masterEnabled?[P+'developer/passphrase-status',P+'developer/passphrase-change']:[P+'developer/pin-change']):[])]:[]),...['lookup','decide','edit','role','withdraw'].map(a=>P+'member/manage/'+a),...participationRoutes,...(env.APP_NATIVE_MY_SMASH_ENABLED==='true'?['/d1-app/liff/my-smash.html',P+'my-smash/activity',P+'my-smash/matches',P+'my-smash/titles',...(env.APP_NATIVE_MY_SMASH_STORE_ENABLED==='true'?['/d1-app/liff/my-smash-gacha.html',...(env.APP_NATIVE_MY_SMASH_IMAGE_ENABLED==='true'?[P+'my-smash/image/read']:[]),...(env.APP_NATIVE_MY_SMASH_MARKS_ENABLED==='true'?[P+'my-smash/mark']:[]),...['wallet','profile','draw','exchange','lookup','cancel','settle','admin/read','admin/inventory','admin/change','admin/lookup',...(env.APP_NATIVE_MY_SMASH_MANAGED_ENABLED==='true'&&env.APP_NATIVE_MY_SMASH_IMAGE_ENABLED==='true'?['managed/read','managed/save','managed/image','managed/lookup']:[])].map(p=>P+'my-smash/'+p)]:[])]:[]),...(env.APP_NATIVE_TOURNAMENT_ENABLED==='true'?['tournament/list','tournament/change','tournament/lookup'].map(x=>P+x):[]),...['overview','payment','category','adjustment','expense','cash/get','cash/save','collection/lookup','ledger','ledger/change','ledger/lookup','match/practices','match/get','match/create','match/change','match/delete','match/operation','match/archive-list','match/restore-preview','match/restore'].map(x=>P+x)]:[])];
+  const liffRoutes=['/d1-app/liff/','/d1-app/liff/live.html',P+'auth/liff/challenge',P+'auth/liff/exchange',...(env.ZS_APP_STAGE_MEMBER_ENABLED==='true'?['/d1-app/liff/registration.html','/d1-app/liff/access.html','/d1-app/liff/match.html','/d1-app/liff/match-view.html','/d1-app/liff/attendance.html','/d1-app/liff/participants.html','/d1-app/liff/participants-tall.html','/d1-app/liff/visitor.html','/d1-app/liff/visitor-admin.html','/d1-app/liff/schedule-master.html',P+'member/status',P+'member/apply',...(devEnabled?[P+'developer/enroll',P+'developer/manual-member-register',P+'developer/manual-member-lookup',...(env.APP_NATIVE_DEVELOPER_PIN_ENABLED==='true'?(masterEnabled?[P+'developer/passphrase-status',P+'developer/passphrase-change']:[P+'developer/pin-change']):[])]:[]),...['lookup','decide','edit','role','withdraw'].map(a=>P+'member/manage/'+a),...participationRoutes,...(env.APP_NATIVE_MY_SMASH_ENABLED==='true'?['/d1-app/liff/my-smash.html',P+'my-smash/activity',P+'my-smash/matches',P+'my-smash/titles',...(env.APP_NATIVE_MY_SMASH_STORE_ENABLED==='true'?['/d1-app/liff/my-smash-gacha.html',...(env.APP_NATIVE_MY_SMASH_IMAGE_ENABLED==='true'?[P+'my-smash/image/read']:[]),...(env.APP_NATIVE_MY_SMASH_MARKS_ENABLED==='true'?[P+'my-smash/mark']:[]),...['wallet','profile','draw','exchange','lookup','cancel','settle','admin/read','admin/inventory','admin/change','admin/lookup',...(env.APP_NATIVE_MY_SMASH_MANAGED_ENABLED==='true'&&env.APP_NATIVE_MY_SMASH_IMAGE_ENABLED==='true'?['managed/read','managed/save','managed/image','managed/lookup']:[])].map(p=>P+'my-smash/'+p)]:[])]:[]),...(env.APP_NATIVE_TOURNAMENT_ENABLED==='true'?['tournament/list','tournament/change','tournament/lookup'].map(x=>P+x):[]),...(env.APP_NATIVE_TOURNAMENT_ENTRY_ENABLED==='true'?['/d1-app/liff/tournament-entry.html',...['list','profiles','profile','rank','notice','tournament','application','lookup','export','history','document-read','document-save'].map(x=>P+'tournament-entry/'+x)]:[]),...['overview','payment','category','adjustment','expense','cash/get','cash/save','collection/lookup','ledger','ledger/change','ledger/lookup','match/practices','match/get','match/create','match/change','match/delete','match/operation','match/archive-list','match/restore-preview','match/restore'].map(x=>P+x)]:[])];
   const receiptEnabled=liffOnly&&env.ZS_APP_STAGE_MEMBER_ENABLED==='true'&&env.ZS_APP_STAGE_RECEIPT_ENABLED==='true';
   const receiptRoutes=[P+'receipt/upload',P+'receipt/get',P+'receipt/lookup',P+'receipt/review-list',P+'receipt/review-inspect'];
   const guestRoutes=['/d1-app/guest.html',P+'match/share',P+'match/share/revoke',P+'match/guest'];
@@ -101,7 +104,7 @@ export async function handleBusinessStageScheduled(controller,env,{clock=()=>new
  if(env?.ZS_APP_STAGE_CRON_ENABLED!=='true')return {ok:true,skipped:true};
  const noGo=()=>{throw Error('ZS_APP_STAGE_CRON_NO_GO');};
  let u;try{u=new URL(env.APP_NATIVE_BFF_ORIGIN);}catch{noGo();}
- if(![BUSINESS_STAGE_CRON,BUSINESS_STAGE_LEGACY_CRON,...(notificationEnabled(env)?[BUSINESS_STAGE_NOTIFICATION_CRON]:[])].includes(controller?.cron)||u.protocol!=='https:'||u.origin!==env.APP_NATIVE_BFF_ORIGIN||
+ if(![BUSINESS_STAGE_CRON,BUSINESS_STAGE_LEGACY_CRON,...(notificationEnabled(env)?[BUSINESS_STAGE_NOTIFICATION_CRON]:[]),...(entryMenuSyncEnabled(env)?[ENTRY_MENU_CRON]:[])].includes(controller?.cron)||u.protocol!=='https:'||u.origin!==env.APP_NATIVE_BFF_ORIGIN||
     !u.hostname.startsWith(NAME+'.')||!u.hostname.endsWith('.workers.dev')||
     env.APP_NATIVE_BFF_ENABLED!=='true'||env.APP_NATIVE_BUSINESS_ENABLED!=='false'||
     env.ZS_APP_STAGE_AUTH_ONLY!=='true'||env.ZS_APP_STAGE_SETUP_ONLY!=='true'||
@@ -111,6 +114,7 @@ export async function handleBusinessStageScheduled(controller,env,{clock=()=>new
  if(marker?.marker!==MARK)noGo();
  const ready=await db.prepare("SELECT generation FROM app_setup_state WHERE singleton_key='app' AND state='ready' AND generation=2").first();
  if(ready?.generation!==2)noGo();
+ if(controller.cron===ENTRY_MENU_CRON){if(env.ZS_APP_STAGE_MEMBER_ENABLED!=='true'||!messagingReady(env)||!entryMenuSyncEnabled(env))noGo();return runEntryMenuSync(env,{clock,fetchImpl});}
  if(controller.cron===BUSINESS_STAGE_NOTIFICATION_CRON){if(env.ZS_APP_STAGE_MEMBER_ENABLED!=='true'||!messagingReady(env))noGo();return runNotifications(controller,env,{clock,fetchImpl});}
  // Use actual JST execution day; a delayed event must not publish past dates.
  const now=clock(),auditHmacKey=env.APP_NATIVE_AUDIT_HMAC_KEY;
@@ -126,8 +130,10 @@ export async function handleBusinessStageScheduled(controller,env,{clock=()=>new
    :{ok:true,window,checked:0,committed:0,already:0,unknown:0,monthlySkipped:true};
  }catch{failed=true;}
  if(env.ZS_APP_STAGE_MEMBER_ENABLED==='true'){try{absence=await runAttendanceAutoAbsent({db,auditHmacKey,now});}catch{failed=true;}}
+ let entryRewards=null;
+ if(controller.cron===BUSINESS_STAGE_CRON&&env.APP_NATIVE_TOURNAMENT_ENTRY_ENABLED==='true'&&env.APP_NATIVE_TOURNAMENT_ENTRY_REWARDS_ENABLED==='true'&&env.ZS_APP_STAGE_MEMBER_ENABLED==='true'&&env.APP_NATIVE_MY_SMASH_ENABLED==='true'&&env.APP_NATIVE_MY_SMASH_STORE_ENABLED==='true'){try{entryRewards=await settleEntryRewards(db,now);}catch{failed=true;}}
  if(failed||schedule?.unknown||absence?.unknown)throw Error('ZS_APP_STAGE_CRON_RESULT_UNKNOWN');
- return {...schedule,...(absence?{attendanceAutoAbsent:absence}:{})};
+ return {...schedule,...(absence?{attendanceAutoAbsent:absence}:{}),...(entryRewards?{entryRewards}:{})};
 }
 export default {fetch:(req,env)=>handleBusinessStage(req,env),
  scheduled:async(controller,env)=>{await handleBusinessStageScheduled(controller,env);}};

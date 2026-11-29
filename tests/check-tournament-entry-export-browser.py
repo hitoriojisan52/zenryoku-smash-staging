@@ -1,0 +1,109 @@
+"""Browser regression for ZIP/XML input-cell preservation. Optional original
+workbook paths are read only; no workbook or personal information is committed.
+"""
+import base64, io, json, sys, zipfile, xml.etree.ElementTree as ET
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+ROOT=Path(__file__).resolve().parents[1]
+SOURCE=(ROOT/'d1-staging/app-native/d1-tournament-entry-export.js').read_text()
+NS={'s':'http://schemas.openxmlformats.org/spreadsheetml/2006/main'}
+S=NS['s']
+def synthetic():
+    files={
+        '[Content_Types].xml':'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>',
+        'xl/workbook.xml':f'<workbook xmlns="{S}" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="入力" sheetId="1" r:id="rId1"/><sheet name="別種目" sheetId="2" r:id="rId2"/></sheets></workbook>',
+        'xl/_rels/workbook.xml.rels':'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/></Relationships>',
+        'xl/worksheets/sheet1.xml':f'<worksheet xmlns="{S}"><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>氏名</t></is></c><c r="B1" s="1"/><c r="C1"><f>1+2</f><v>3</v></c><c r="D1" s="1"/><c r="E1" s="1"/></row><row r="2"><c r="B2" s="1"/></row><row r="3"><c r="B3" s="1"/></row></sheetData><mergeCells count="1"><mergeCell ref="D1:E1"/></mergeCells><pageMargins left="0.5" right="0.5" top="1" bottom="1" header="0" footer="0"/><pageSetup paperSize="9" orientation="portrait"/></worksheet>',
+        'xl/worksheets/sheet2.xml':f'<worksheet xmlns="{S}"><sheetData><row r="1"><c r="A1" s="1"/></row></sheetData></worksheet>',
+        'xl/styles.xml':f'<styleSheet xmlns="{S}"><cellXfs count="2"><xf/><xf numFmtId="0"/></cellXfs></styleSheet>'}
+    out=io.BytesIO()
+    with zipfile.ZipFile(out,'w',compression=zipfile.ZIP_DEFLATED) as z:
+        for k,v in files.items():z.writestr(k,v)
+    return out.getvalue()
+def app(a,cat,n):
+    return {'applicationId':a,'categoryId':cat,'category':cat,'rank':'A','feeYen':1500*n,'teamFields':{},'players':[{'slot':i+1,'name':('=架空式' if i==0 else f'架空選手{i+1}'),'fields':{}} for i in range(n)]}
+def m(sheet,cell,cat,slot,step=1,capacity=1):
+    return {'sheet':sheet,'cell':cell,'categoryId':cat,'source':f'player|{slot}|name','step':step,'capacity':capacity,'required':True}
+def verify(original,result,writes):
+    with zipfile.ZipFile(io.BytesIO(original)) as a,zipfile.ZipFile(io.BytesIO(result)) as b:
+        assert b.testzip() is None and a.namelist()==b.namelist()
+        changed=[]
+        for name in a.namelist():
+            if a.read(name)==b.read(name):continue
+            assert name.startswith('xl/worksheets/sheet') and name.endswith('.xml'),name
+            changed.append(name);old=ET.fromstring(a.read(name));new=ET.fromstring(b.read(name))
+            old_cells={c.get('r'):c for c in old.findall('.//s:c',NS)};new_cells={c.get('r'):c for c in new.findall('.//s:c',NS)}
+            assert old_cells.keys()==new_cells.keys()
+            for ref,c in old_cells.items():
+                after=new_cells[ref]
+                if ET.tostring(c)==ET.tostring(after):continue
+                assert c.find('s:f',NS) is None and c.get('s')==after.get('s'),ref
+                assert after.get('t')=='inlineStr'
+                value=after.find('s:is/s:t',NS).text
+                assert (name,ref,value) in writes,(name,ref,value)
+                # Put the original node back, so all remaining XML can be compared.
+                after.clear();after.attrib.update(c.attrib);after.text=c.text;after.tail=c.tail
+                for child in c:after.append(child)
+            assert ET.tostring(old)==ET.tostring(new),name
+        assert changed and set(changed)=={n for n,_,_ in writes}
+with sync_playwright() as p:
+    browser=p.chromium.launch(executable_path='/usr/bin/chromium',headless=True,args=['--no-sandbox']);page=browser.new_page(viewport={'width':390,'height':844});page.set_content('<main></main>')
+    page.evaluate('''async source=>{const url=URL.createObjectURL(new Blob([source],{type:'text/javascript'}));window.xlsx=await import(url);URL.revokeObjectURL(url)}''',SOURCE)
+    def run(raw,snapshot,maps,extra=False):
+        return page.evaluate('''async ({raw,snapshot,maps,extra})=>{const bytes=Uint8Array.from(atob(raw),c=>c.charCodeAt(0));const t=await xlsx.openTemplate(bytes);const plan=xlsx.planExport(t,snapshot,maps);if(plan.errors.length)throw Error(plan.errors.join(' / '));if(extra){for(const cell of ['A1','C1','E1','Z1'])if(!xlsx.planExport(t,snapshot,[{...maps[0],cell}]).errors.length)throw Error('protected cell accepted '+cell);if(!xlsx.planExport(t,snapshot,[...maps,maps[0]]).errors.length)throw Error('duplicate accepted');if(!xlsx.planExport(t,snapshot,[]).errors.length)throw Error('omission accepted');}const data=await xlsx.createSubmission(t,snapshot,maps);const again=await xlsx.createSubmission(t,snapshot,maps);if(data.length!==again.length||data.some((v,i)=>v!==again[i]))throw Error('nondeterministic');return {base64:btoa(String.fromCharCode(...data)),summary:xlsx.templateSummary(t).map(s=>[s.name,s.blankCount]),writes:plan.writes}}''',{'raw':base64.b64encode(raw).decode(),'snapshot':snapshot,'maps':maps,'extra':extra})
+    raw=synthetic();snap={'applications':[app('a','単',1),app('b','別',1)]};maps=[m('入力','B1','単',1),m('別種目','A1','別',1)]
+    result=run(raw,snap,maps,True);verify(raw,base64.b64decode(result['base64']),[('xl/worksheets/sheet1.xml','B1','=架空式'),('xl/worksheets/sheet2.xml','A1','=架空式')]);print('PASS synthetic: formula injection is literal, protection/collision/coverage, XML and ZIP preservation')
+    # Reuse the mapping against a different tournament's category IDs, without
+    # retaining the old players or manually entered values. All cells rechecked.
+    check=page.evaluate("""async ({raw,snap,maps})=>{const t=await xlsx.openTemplate(Uint8Array.from(atob(raw),c=>c.charCodeAt(0)));const settings=xlsx.reusableMappings(t,snap,[...maps,{source:'manual',sheet:'入力',cell:'D1',value:'PRIVATE_VALUE'}]);if(JSON.stringify(settings).includes('PRIVATE_VALUE')||JSON.stringify(settings).includes('=架空式'))throw Error('PII persisted');const updated=structuredClone(snap);updated.applications[0].categoryId='new-id';const restored=xlsx.restoreMappings(t,updated,settings);if(restored[0].categoryId!=='new-id'||restored.at(-1).value!=='')throw Error('reuse failed');if(!xlsx.planExport(t,updated,restored).errors.length)throw Error('manual value not required');for(const value of [{...settings,identity:'changed'},{...settings,mappings:[{...settings.mappings[0],cell:'C1'}]}]){let failed=false;try{xlsx.restoreMappings(t,updated,value)}catch{failed=true}if(!failed)throw Error('unsafe restore')}return true}""",{'raw':base64.b64encode(raw).decode(),'snap':snap,'maps':maps});assert check;print('PASS layout-only reuse, category ID remap, manual value excluded, changed/protected template refusal')
+    # Optional authentic templates with fictional values only.
+    if len(sys.argv)>1:
+        raw=Path(sys.argv[1]).read_bytes();candidates=page.evaluate("async raw=>xlsx.nameCellCandidates(await xlsx.openTemplate(Uint8Array.from(atob(raw),c=>c.charCodeAt(0))))",base64.b64encode(raw).decode());assert any(c['cell']=='F17' and c['header']=='F14' for c in candidates),candidates;print('PASS real trio name cell candidate F17');snap={'applications':[app('a','トリダブ',3),app('b','トリダブ',3)]};maps=[m('トリダブ大会2026',f'F{17+i}','トリダブ',i+1,3,6) for i in range(3)]
+        result=run(raw,snap,maps);verify(raw,base64.b64decode(result['base64']),[('xl/worksheets/sheet1.xml',w['ref'],w['value']) for w in result['writes']]);print('PASS authentic 3-row/entry template: 6 fictional names, all non-target XML and parts retained')
+    if len(sys.argv)>2:
+        raw=Path(sys.argv[2]).read_bytes();candidates=page.evaluate("async raw=>xlsx.nameCellCandidates(await xlsx.openTemplate(Uint8Array.from(atob(raw),c=>c.charCodeAt(0))))",base64.b64encode(raw).decode());assert any(c['cell']=='I24' and c['header']=='H23' for c in candidates) and any(c['cell']=='B27' for c in candidates),candidates;print('PASS real adjacent/merged name headers and multiple sheets');snap={'applications':[app('a','ダブルス',2),app('b','トリダブ',3),app('c','学生',1)]};maps=[m('申込用紙MSLD・TD-AM一般',f'B{24+i}','ダブルス',i+1,2) for i in range(2)]+[m('申込用紙MSLD・TD-AM一般',f'I{24+i}','トリダブ',i+1,3) for i in range(3)]+[m('申込用紙MSLD・TD-AM小中髙','B27','学生',1)]
+        result=run(raw,snap,maps);verify(raw,base64.b64decode(result['base64']),[('xl/worksheets/sheet'+('2' if w['sheet'].endswith('一般') else '1')+'.xml',w['ref'],w['value']) for w in result['writes']]);print('PASS authentic multi-sheet and adjacent disciplines: 6 fictional names, other XML and parts retained')
+    if len(sys.argv)>3:
+        raw=Path(sys.argv[3]).read_bytes();message=page.evaluate('''async raw=>{try{await xlsx.openTemplate(Uint8Array.from(atob(raw),c=>c.charCodeAt(0)));return 'accepted'}catch(e){return e.message}}''',base64.b64encode(raw).decode());assert '旧形式' in message;print('PASS authentic legacy XLS detected; no unsafe output')
+    # Exercise the actual admin mapping UI, including rejection of stale export data.
+    snap={'tournamentId':'cup','name':'架空大会','version':1,'eventDate':'2026-12-01','associationYear':2026,'generatedAt':'2026-11-29T01:00:00Z','warnings':[],'applications':[app('a','単',1)]}
+    page.evaluate("""s=>{window.fixtureSnapshot=s;xlsx.openEntryExport({parent:document.querySelector('main'),tournament:s,call:async(name,b)=>{if(name!=='export'||b.tournamentId!=='cup')throw Error('invalid route');return structuredClone(window.fixtureSnapshot)}})}""",snap)
+    page.locator('input[type=file]').set_input_files({'name':'fixture.xlsx','mimeType':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','buffer':synthetic()})
+    page.get_by_role('button',name='承認済み情報・原本を読み込む').click();page.get_by_role('button',name='＋ 入力項目追加').click();page.locator('fieldset input[type=text]').fill('B1');page.get_by_role('button',name='入力先・不足項目を確認').click();download=page.get_by_role('button',name='Excelをダウンロード');assert download.is_enabled()
+    page.evaluate("window.fixtureSnapshot.applications[0].players[0].name='更新済み選手'");download.click();page.get_by_text('申請・利用者情報が更新されました。再読み込みしてください。').wait_for();assert download.is_disabled()
+    page.get_by_role('button',name='承認済み情報・原本を読み込む').click();page.get_by_role('button',name='＋ 入力項目追加').click();page.locator('fieldset input[type=text]').fill('B1');page.get_by_role('button',name='入力先・不足項目を確認').click()
+    with page.expect_download() as info:download.click()
+    data=Path(info.value.path()).read_bytes();verify(synthetic(),data,[('xl/worksheets/sheet1.xml','B1','更新済み選手')]);print('PASS admin mapping UI: file selection, preview, stale snapshot refusal and actual browser download')
+    # Explicit browser-local layout persistence. Stub storage only because the
+    # offline browser is about:blank, not a deployed HTTPS origin.
+    page.evaluate("Object.defineProperty(window,'localStorage',{value:{data:new Map(),getItem(k){return this.data.get(k)??null},setItem(k,v){this.data.set(k,v)}}})")
+    page.get_by_role('button',name='入力設定をこの端末に保存').click();page.get_by_text('入力位置だけを保存しました。').wait_for();assert page.evaluate("[...localStorage.data.values()].length") == 1
+    assert '更新済み選手' not in page.evaluate("[...localStorage.data.values()][0]")
+    page.get_by_role('button',name='承認済み情報・原本を読み込む').click();page.get_by_role('button',name='保存した入力設定を読み込む').click();assert page.locator('fieldset input[type=text]').input_value()=='B1';assert download.is_disabled();page.get_by_role('button',name='入力先・不足項目を確認').click();assert download.is_enabled();print('PASS layout save/reload UI, confirmation required again')
+    # Actual SQLite/D1-style API via stdio and real browser-generated workbook.
+    import subprocess
+    proc=subprocess.Popen(['node',str(ROOT/'tests/tournament-entry-browser-fixture.cjs')],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
+    assert proc.stdout.readline().strip()=='fixture ready'
+    def call_api(route,body):
+        proc.stdin.write(json.dumps({'route':route,'role':'admin','body':body},ensure_ascii=False)+'\n');proc.stdin.flush();return json.loads(proc.stdout.readline())
+    try:
+        approved=call_api('application',{'operationId':'archive-fixture-approved','applicationId':'archive-app','tournamentId':'cup1','expectedVersion':0,'ownerMemberId':'member','categoryId':'single','action':'approve','rank':None,'players':[{'memberId':'member'}],'reason':'','memo':'','ackExternalDuplicate':False});assert approved['ok'],approved
+        # about:blank lacks secure-context Web Crypto; SHA256 is bridged to
+        # Python, and independently verified by the real Node service.
+        import hashlib
+        page.set_content('<main></main>');page.expose_function('fixtureDigest',lambda v:list(hashlib.sha256(bytes(v)).digest()));page.evaluate("Object.defineProperty(crypto,'subtle',{value:{digest:async(alg,bytes)=>Uint8Array.from(await fixtureDigest(Array.from(bytes))).buffer}});Object.defineProperty(crypto,'randomUUID',{value:()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,'0')).join('')})")
+        page.expose_function('archiveApi',lambda route,body:call_api(route,body));page.on('dialog',lambda d:d.accept());page.evaluate("""async source=>{const u=URL.createObjectURL(new Blob([source],{type:'text/javascript'}));window.xlsx=await import(u);URL.revokeObjectURL(u);const call=async(route,body)=>{const r=await archiveApi(route,body);if(!r.ok)throw Object.assign(Error(r.code),{code:r.code});return r.data};window.mount=()=>xlsx.openEntryExport({parent:document.querySelector('main'),tournament:{tournamentId:'cup1',eventDate:'2027-01-10'},call,save:async(body,after)=>{await call('document-save',{...body,operationId:'entry-'+crypto.randomUUID()});await after()}});mount()}""",SOURCE)
+        def load_original():
+            page.locator('input[type=file]').set_input_files({'name':'fixture.xlsx','mimeType':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','buffer':synthetic()});page.get_by_role('button',name='承認済み情報・原本を読み込む').click();page.get_by_text('承認済み 1組。',exact=False).wait_for()
+        load_original();page.get_by_role('button',name='＋ 入力項目追加').click();page.locator('fieldset input[type=text]').fill('B1');page.get_by_role('button',name='入力先・不足項目を確認').click();page.get_by_role('button',name='共有設定に保存').click();page.get_by_text('共有設定を保存しました。',exact=False).wait_for();page.get_by_role('button',name='提出用ファイルを保存').click();page.get_by_text('提出用ファイルを保存しました。',exact=False).wait_for();page.get_by_role('button',name='第1版をダウンロード').wait_for()
+        with page.expect_download() as info:page.get_by_role('button',name='第1版をダウンロード').click()
+        saved=Path(info.value.path()).read_bytes();verify(synthetic(),saved,[('xl/worksheets/sheet1.xml','B1','架空花子')]);assert saved==base64.b64decode(call_api('document-read',{'mode':'copy','tournamentId':'cup1','version':1})['data']['fileBase64'])
+        page.get_by_role('button',name='閉じる',exact=True).click();page.evaluate('mount()');load_original();page.get_by_role('button',name='共有設定を読み込む').click();page.get_by_text('共有設定を読み込みました。',exact=False).wait_for();assert page.locator('fieldset input[type=text]').input_value()=='B1';assert page.get_by_role('button',name='提出用ファイルを保存').is_disabled();print('PASS real browser + SQLite fixture: shared settings roundtrip, exact archived XLSX retrieval, fresh preview required')
+    finally:
+        proc.stdin.close();proc.wait(timeout=10)
+    # Mount candidate extraction UI separately: no automatic form or DB writes.
+    page.set_content('<main><input id="name"><input id="date" type="date"><input id="venue"><input id="deadline" type="date"><input id="local" value="preserve"><div id="guide"></div></main>')
+    doc_source=(ROOT/'d1-staging/app-native/d1-tournament-entry-documents.js').read_text()
+    page.evaluate("""async source=>{const url=URL.createObjectURL(new Blob([source],{type:'text/javascript'}));const m=await import(url);URL.revokeObjectURL(url);m.mountEntryGuidance(document.querySelector('#guide'),{name:document.querySelector('#name'),eventDate:document.querySelector('#date'),venue:document.querySelector('#venue'),associationDeadline:document.querySelector('#deadline')})}""",doc_source)
+    page.get_by_text('大会要項から入力候補を抽出').click();page.locator('textarea').fill('【大会名称】 架空大会\n【日程】 2026年12月20日\n【会場】 架空体育館\n【申込期間】 2023年12月1日～12月10日');page.get_by_role('button',name='文字から候補を抽出').click();assert page.locator('#date').input_value()=='';assert page.locator('#deadline').input_value()=='';page.get_by_text('開催年と申込期間の年が一致しません。',exact=False).wait_for();page.get_by_role('button',name='この候補を入力').nth(1).click();assert page.locator('#date').input_value()=='2026-12-20';assert page.locator('#local').input_value()=='preserve';print('PASS guidance review UI: explicit candidate apply, no inferred deadline or local recruitment change')
+    browser.close()

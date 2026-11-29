@@ -1,0 +1,34 @@
+"""Browser test of the exact generated member-card extension, with existing-card DOM fixture."""
+from pathlib import Path
+from playwright.sync_api import sync_playwright, expect
+import subprocess
+root=Path(__file__).resolve().parents[1]
+js=subprocess.check_output(['node','-e',"process.stdout.write(require('./scripts/tournament-entry-member-ui.cjs').createEntryMemberUI.toString())"],cwd=root,text=True)
+with sync_playwright() as p:
+ b=p.chromium.launch(executable_path='/usr/bin/chromium',args=['--no-sandbox'])
+ page=b.new_page(viewport={'width':390,'height':844});errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
+ page.set_default_timeout(3500)
+ page.set_content('''<h2 id="memberAccessTitle">🔐 権限・通知設定</h2><dialog open><div id="members"></div></dialog><script>'''+'''
+ const store=new Map();Object.defineProperty(window,'sessionStorage',{value:{getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)}});
+ Object.defineProperty(window.crypto,'randomUUID',{value:()=> '12345678-1234-1234-1234-123456789abc'});
+ const ui=('''+js+''')();const basis={manualVersion:0,event:null};const rank={rank:null,source:'unset',basis};
+ const profile={gender:null,birthDate:null,age:null,version:0,associationYears:[],ranks:{singles:rank,doubles:rank}};
+ let snapshot={actorMemberId:'admin',readOnly:false,entryNotice:{enabled:true,version:0},members:[{memberId:'alice',name:'架空花子',nameKana:'カクウハナコ',role:'member',active:true,entryProfile:structuredClone(profile)},{memberId:'admin',name:'架空太郎',nameKana:'カクウタロウ',role:'admin',active:true,entryProfile:{...structuredClone(profile),entryNotice:{enabled:false,version:0}}}]};
+ let writes=[],lookups=0;const members=document.getElementById('members');
+ const mutate=async(path,body,title,verify)=>{writes.push({path,body});snapshot=structuredClone(snapshot);const p=snapshot.members.find(x=>x.memberId===body.memberId)?.entryProfile;if(path.endsWith('/profile'))Object.assign(p,{gender:body.gender,birthDate:body.birthDate,associationYears:body.associationYears,version:p.version+1});else if(path.endsWith('/rank'))p.ranks[body.rankKind]={rank:body.rank,source:'manual',reason:body.reason,basis:{manualVersion:body.basis.manualVersion+1,event:null}};else if(path.endsWith('/notice')){if(p)p.entryNotice={enabled:body.enabled,version:body.expectedVersion+1};else snapshot.entryNotice={enabled:body.enabled,version:body.expectedVersion+1}}if(!verify(snapshot))throw Error('verification');render()};
+ const api=async(path,body)=>{lookups++;return {found:false}};
+ function render(){ui.start(snapshot,members,mutate,()=>{render()},api);members.replaceChildren();for(const m of snapshot.members){const card=document.createElement('div'),details=document.createElement('div');card.append(details);const legacy=document.createElement('button');legacy.textContent='既存権限変更';details.append(legacy);members.append(ui.card(m,{card,details}))}ui.finish()}
+ render();</script>''')
+ expect(page.get_by_role('heading',name='🔐 利用者情報')).to_be_visible()
+ expect(page.locator('details[data-entry-member][open]')).to_have_count(0)
+ page.get_by_role('searchbox').fill('ﾊﾅｺ');expect(page.locator('[data-entry-member="admin"]')).to_be_hidden();expect(page.locator('[data-entry-member="alice"]')).to_be_visible()
+ page.locator('[data-entry-member="alice"] > summary').click();expect(page.get_by_role('button',name='既存権限変更').first).to_be_visible()
+ page.get_by_label('性別',exact=True).first.select_option('female');page.get_by_label('生年月日',exact=True).first.fill('2000-01-01');page.get_by_label('協会登録年度').first.fill('2026');page.get_by_label('協会登録状況').first.select_option('registered');page.get_by_role('button',name='大会用情報を保存').first.click()
+ expect(page.get_by_role('searchbox')).to_have_value('ﾊﾅｺ');expect(page.locator('[data-entry-member="alice"]')).to_have_attribute('open','');assert page.evaluate('writes.length')==1
+ page.locator('[data-entry-ranks="alice"] > summary').click();page.get_by_label('個人ランク（空欄で未設定）').first.fill('3部');page.get_by_label('変更理由（必須）').first.fill('架空の理由');page.get_by_role('button',name='シングルスランク保存').first.click();expect(page.locator('[data-entry-ranks="alice"]')).to_have_attribute('open','');assert page.evaluate('writes.length')==2
+ page.evaluate("sessionStorage.setItem('entry-candidate-admin',JSON.stringify({kind:'rank',operationId:'entry-123'}));render()")
+ expect(page.get_by_role('button',name='大会用情報を保存').first).to_be_disabled();page.get_by_role('button',name='大会機能の結果照会').click();assert page.evaluate('lookups')==1;assert page.evaluate('writes.length')==2
+ page.evaluate("delete snapshot.entryNotice;render()")
+ expect(page.locator('details[data-entry-member]')).to_have_count(0);expect(page.get_by_role('button',name='既存権限変更')).to_have_count(2)
+ assert not errors,errors;b.close()
+print('PASS member card fixture: initial collapse, kana search, profile/rank mutation, retained expansion, pending lookup, feature off legacy card')

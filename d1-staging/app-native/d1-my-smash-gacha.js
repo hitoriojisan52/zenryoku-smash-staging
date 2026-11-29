@@ -7,7 +7,7 @@
  const images=window.SMD1MySmashImageUI?.create?.({call,changed:()=>controls()});
  const reveal=window.SMD1MySmashReveal?.create?.({call,changed:()=>controls()});
  const effects=['none','glow','sparkle','warm','mono','cool','vivid','soft','sepia','neon','gold','hologram'];
- const rare=['N','R','SR','UR','LR'],labels={first_card:'初回登録',practice:'練習参加',duty:'当番',shuttle:'シャトル担当',practice_bonus:'5回ボーナス',practice_adjust:'練習参加訂正',duty_adjust:'当番訂正',shuttle_adjust:'シャトル担当訂正',practice_bonus_adjust:'5回ボーナス訂正',visitor_adjust:'ビジター招致訂正',visitor:'ビジター招致',tournament:'大会当番実績',manual:'開発者付与',draw:'ガチャ',exchange:'重複交換'};
+ const rare=['N','R','SR','UR','LR'],labels={first_card:'初回登録',practice:'練習参加',duty:'当番',shuttle:'シャトル担当',practice_bonus:'5回ボーナス',practice_adjust:'練習参加訂正',duty_adjust:'当番訂正',shuttle_adjust:'シャトル担当訂正',practice_bonus_adjust:'5回ボーナス訂正',visitor_adjust:'ビジター招致訂正',visitor:'ビジター招致',tournament:'大会当番実績',tournament_entry:'大会参加実績',manual:'開発者付与',draw:'ガチャ',exchange:'重複交換'};
  // Fixed sample IDs; visual gallery and native selection stay synchronized.
  const sampleIds=Array.from({length:24},(_,i)=>'S'+String(i+1).padStart(2,'0')),sampleButtons=[];
  const uuid=x=>typeof x==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(x);

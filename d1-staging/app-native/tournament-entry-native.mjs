@@ -1,0 +1,251 @@
+// Issue #731: isolated candidate; not mounted. BFF must supply session-bound DB,
+// verified subject, server clock and audit key. Never trust a body role/subject.
+import {normalizeFields,normalizeFee,normalizeAnswers,calculateEntryFee} from './tournament-entry-fields.mjs';
+const q=(db,sql,...v)=>db.prepare(sql).bind(...v);
+const deny=(code,detail)=>{throw Object.assign(new Error(code),{code,detail});};
+const guard=(db,sql,...v)=>q(db,`SELECT CASE WHEN (${sql}) THEN 1 ELSE json_extract('ENTRY_GUARD','$.ok') END AS authorized`,...v);
+const ready="EXISTS(SELECT 1 FROM app_setup_state WHERE singleton_key='app' AND state='ready' AND generation>=2)";
+const id=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(x);
+const op=x=>id(x)&&x.length>=12;
+const version=x=>Number.isSafeInteger(x)&&x>=0&&x<Number.MAX_SAFE_INTEGER;
+const day=x=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x)&&Number.isFinite(Date.parse(x+'T00:00:00Z'))&&new Date(x+'T00:00:00Z').toISOString().slice(0,10)===x;
+const instant=x=>typeof x==='string'&&Number.isFinite(Date.parse(x))&&new Date(x).toISOString()===x;
+const txt=(x,n,required=false)=>{if(typeof x!=='string'||x.trim().length>n||required&&!x.trim())deny('invalid_input');return x.trim();};
+const gender=x=>{if(x!==null&&!['male','female'].includes(x))deny('invalid_input');return x;};
+const exact=(b,k)=>{if(!b||typeof b!=='object'||Array.isArray(b)||Object.keys(b).length!==k.length||k.some(x=>!Object.hasOwn(b,x)))deny('invalid_input');};
+const optional=(b,required,extra)=>{if(!b||typeof b!=='object'||Array.isArray(b)||required.some(k=>!Object.hasOwn(b,k))||Object.keys(b).some(k=>!required.includes(k)&&!extra.includes(k)))deny('invalid_input');};
+const dateJst=now=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Tokyo',year:'numeric',month:'2-digit',day:'2-digit'}).format(now);
+const open=(t,at)=>t.recruitment_open===1&&(!t.recruitment_deadline||at<t.recruitment_deadline);
+const active="EXISTS(SELECT 1 FROM members WHERE member_id=? AND active=1)";
+const auth=(db,sub,a,admin=false)=>guard(db,ready+" AND EXISTS(SELECT 1 FROM members WHERE member_id=? AND line_user_id=? AND active=1"+(admin?' AND is_admin=1':'')+')',a.member_id,sub);
+async function actor(db,sub,admin=false){
+ if(typeof sub!=='string'||!/^U[a-f0-9]{32}$/i.test(sub))deny('forbidden');
+ const a=await q(db,`SELECT member_id,is_admin FROM members WHERE line_user_id=? AND active=1 AND ${ready}`,sub).first();
+ if(!a||admin&&a.is_admin!==1)deny('forbidden');return a;
+}
+async function batch(db,ss){const r=await db.batch(ss);if(!Array.isArray(r)||r.length!==ss.length||r.some(x=>x?.success!==true||!Array.isArray(x.results)))deny('unavailable');return r.map(x=>x.results);}
+async function hash(key,value){if(typeof key!=='string'||key.length<32)deny('unavailable');const e=new TextEncoder(),k=await crypto.subtle.importKey('raw',e.encode(key),{name:'HMAC',hash:'SHA-256'},false,['sign']);return Array.from(new Uint8Array(await crypto.subtle.sign('HMAC',k,e.encode(JSON.stringify(value)))),x=>x.toString(16).padStart(2,'0')).join('');}
+const receipt=(db,table,operationId)=>q(db,`SELECT actor_member_id,request_hash,response_json FROM ${table} WHERE operation_id=?`,operationId);
+function replay(rows,a,h){if(!rows.length)return null;const r=rows[0];if(r.actor_member_id!==a.member_id||r.request_hash!==h)deny('conflict');return JSON.parse(r.response_json);}
+async function write({db,sub,a,admin,table,operationId,h,ss,response,onCommitted}){
+ try{await batch(db,ss);if(onCommitted)try{await onCommitted()}catch{/* notification failure must never reverse or obscure the confirmed write */}return response;}
+ catch{
+  let rows;try{[,rows]=await batch(db,[auth(db,sub,a,admin),receipt(db,table,operationId)]);}catch{deny('result_unknown');}
+  const prior=replay(rows,a,h);if(prior)return prior;
+  // No receipt is not proof of no commit; caller must not auto-resend.
+  deny('result_unknown');
+ }
+}
+export function ageOn(birth,at){if(!day(birth)||!day(at)||birth>at)return null;return Number(at.slice(0,4))-Number(birth.slice(0,4))-(at.slice(5)<birth.slice(5)?1:0);}
+// Reuse the same projection in member.manage.list's existing admin/session-fenced batch.
+export function entryProfileStatements(db,now){return [q(db,`SELECT m.member_id,m.display_name,m.name_kana,m.is_admin,p.gender,p.birth_date,COALESCE(p.version,0) AS version FROM members m LEFT JOIN app_entry_member_profiles p ON p.member_id=m.member_id WHERE m.active=1 ORDER BY m.name_kana,m.member_id LIMIT 1001`),q(db,`SELECT y.* FROM app_entry_association_years y JOIN members m ON m.member_id=y.member_id WHERE m.active=1 ORDER BY y.association_year DESC LIMIT 10001`),q(db,rankEventSql('m.active=1')+' LIMIT 10001',dateJst(now)),q(db,rankManualSql('m.active=1')+' LIMIT 2001'),q(db,"SELECT target,enabled,version FROM app_entry_notice_settings WHERE target='global' OR EXISTS(SELECT 1 FROM members m WHERE m.active=1 AND m.is_admin=1 AND target='admin:'||m.member_id) LIMIT 1002")];}
+export function projectEntryProfiles(rows,now){
+ const [members,years,rankEvents,rankManuals,noticeSettings]=rows; if(members.length>1000||years.length>10000||rankEvents.length>10000||rankManuals.length>2000||noticeSettings.length>1001)deny('unavailable');
+ const map=new Map();for(const y of years){if(!map.has(y.member_id))map.set(y.member_id,[]);map.get(y.member_id).push({year:y.association_year,status:y.registration_status});}
+ const currentRanks=rankMap(rankEvents,rankManuals);
+ const notices=new Map(noticeSettings.map(r=>[r.target,{enabled:r.enabled===1,version:r.version}]));
+ return {entryNotice:notices.get('global')??{enabled:true,version:0},members:members.map(m=>({...(m.is_admin===1?{entryNotice:notices.get('admin:'+m.member_id)??{enabled:false,version:0}}:{}),memberId:m.member_id,name:m.display_name,nameKana:m.name_kana,isAdmin:m.is_admin===1,gender:m.gender??null,birthDate:m.birth_date??null,age:ageOn(m.birth_date,dateJst(now)),version:m.version,associationYears:map.get(m.member_id)??[],ranks:Object.fromEntries(['singles','doubles'].map(k=>[k,currentRanks.get(m.member_id+'|'+k)??rankView(null,null)]))}))};
+}
+export async function readEntryProfiles({db,verifiedLineSubject:sub,body:b,now=new Date()}){
+ exact(b,[]);const a=await actor(db,sub,true);
+ const [, ...rows]=await batch(db,[auth(db,sub,a,true),...entryProfileStatements(db,now)]);
+ return projectEntryProfiles(rows,now);
+}
+export async function saveEntryProfile({db,verifiedLineSubject:sub,body:b,auditHmacKey,now=new Date()}){
+ exact(b,['operationId','memberId','expectedVersion','gender','birthDate','associationYears']);
+ if(!op(b.operationId)||!id(b.memberId)||!version(b.expectedVersion)||b.birthDate!==null&&(!day(b.birthDate)||ageOn(b.birthDate,dateJst(now))===null)||!Array.isArray(b.associationYears)||b.associationYears.length>100)deny('invalid_input');
+ const g=gender(b.gender),years=b.associationYears.map(y=>{exact(y,['year','status']);if(!Number.isSafeInteger(y.year)||y.year<1900||y.year>9999||!['registered','not_registered','unset'].includes(y.status))deny('invalid_input');return {year:y.year,status:y.status};}).sort((x,y)=>x.year-y.year);
+ if(new Set(years.map(y=>y.year)).size!==years.length)deny('invalid_input');
+ const a=await actor(db,sub,true),t='app_entry_profile_operations',m=b.memberId,h=await hash(auditHmacKey,['entry.profile.v1',a.member_id,m,b.expectedVersion,g,b.birthDate,years]);
+ const [,ops,profiles,oldYears,live]=await batch(db,[auth(db,sub,a,true),receipt(db,t,b.operationId),q(db,'SELECT * FROM app_entry_member_profiles WHERE member_id=?',m),q(db,'SELECT association_year,registration_status FROM app_entry_association_years WHERE member_id=? ORDER BY association_year',m),q(db,'SELECT member_id FROM members WHERE member_id=? AND active=1',m)]);
+ const prior=replay(ops,a,h);if(prior)return prior;if(!live.length)deny('forbidden');
+ if((profiles[0]?.version??0)!==b.expectedVersion)deny('conflict','ENTRY_STALE');
+ const response={operationId:b.operationId,memberId:m,version:b.expectedVersion+1};
+ const ss=[auth(db,sub,a,true),guard(db,active,m),guard(db,'COALESCE((SELECT version FROM app_entry_member_profiles WHERE member_id=?),0)=?',m,b.expectedVersion),q(db,'INSERT INTO app_entry_member_profiles(member_id,gender,birth_date,version) VALUES(?,?,?,1) ON CONFLICT(member_id) DO UPDATE SET gender=excluded.gender,birth_date=excluded.birth_date,version=version+1',m,g,b.birthDate),q(db,'DELETE FROM app_entry_association_years WHERE member_id=?',m),q(db,"INSERT INTO app_entry_association_years(member_id,association_year,registration_status) SELECT ?,json_extract(value,'$.year'),json_extract(value,'$.status') FROM json_each(?)",m,JSON.stringify(years)),q(db,`INSERT INTO ${t} VALUES(?,?,?,?,?,?,?,?)`,b.operationId,m,a.member_id,h,now.toISOString(),JSON.stringify({profile:profiles[0]??null,years:oldYears}),JSON.stringify({gender:g,birthDate:b.birthDate,years}),JSON.stringify(response))];
+ return write({db,sub,a,admin:true,table:t,operationId:b.operationId,h,ss,response});
+}
+export async function saveEntryTournament({db,verifiedLineSubject:sub,body:b,auditHmacKey,now=new Date(),onEntryTournamentCommitted}){
+ exact(b,['operationId','tournamentId','expectedVersion','name','eventDate','venue','recruitmentOpen','recruitmentDeadline','associationDeadline','categories']);
+ if(!op(b.operationId)||!id(b.tournamentId)||!version(b.expectedVersion)||!day(b.eventDate)||typeof b.recruitmentOpen!=='boolean'||b.recruitmentDeadline!==null&&!instant(b.recruitmentDeadline)||b.associationDeadline!==null&&!day(b.associationDeadline)||!Array.isArray(b.categories)||b.categories.length<1||b.categories.length>30)deny('invalid_input');
+ const name=txt(b.name,200,true),venue=txt(b.venue,200,true),categories=b.categories.map(c=>{optional(c,['id','name','playerCount','genderRule','ranks'],['fields','fee','rankKind']);if(!id(c.id)||!Number.isSafeInteger(c.playerCount)||c.playerCount<1||c.playerCount>30||!['any','male','female','mixed_pair','trio_2m1f','trio_1m2f'].includes(c.genderRule)||c.genderRule==='mixed_pair'&&c.playerCount!==2||['trio_2m1f','trio_1m2f'].includes(c.genderRule)&&c.playerCount!==3||!Array.isArray(c.ranks)||c.ranks.length>30)deny('invalid_input');const ranks=c.ranks.map(r=>txt(r,50,true));if(new Set(ranks).size!==ranks.length)deny('invalid_input');const fields=normalizeFields(c.fields??[]),fee=normalizeFee(c.fee??null,fields),rankKind=c.rankKind??'none';if(!['none','singles','doubles'].includes(rankKind)||rankKind==='singles'&&c.playerCount!==1||rankKind==='doubles'&&(c.playerCount!==2||!['male','female'].includes(c.genderRule)))deny('invalid_input','ENTRY_RANK_KIND');return {id:c.id,name:txt(c.name,100,true),playerCount:c.playerCount,genderRule:c.genderRule,ranks,fields,fee,rankKind};}).sort((x,y)=>x.id.localeCompare(y.id));
+ if(new Set(categories.map(x=>x.id)).size!==categories.length)deny('invalid_input');
+ const a=await actor(db,sub,true),t='app_entry_tournament_operations',tid=b.tournamentId,h=await hash(auditHmacKey,['entry.tournament.v1',a.member_id,tid,b.expectedVersion,name,b.eventDate,venue,b.recruitmentOpen,b.recruitmentDeadline,b.associationDeadline,categories]);
+ const [,ops,ts,cs,apps]=await batch(db,[auth(db,sub,a,true),receipt(db,t,b.operationId),q(db,'SELECT * FROM app_entry_tournaments WHERE tournament_id=?',tid),q(db,'SELECT * FROM app_entry_categories WHERE tournament_id=? ORDER BY category_id',tid),q(db,'SELECT 1 FROM app_entry_applications WHERE tournament_id=? LIMIT 1',tid)]);
+ const prior=replay(ops,a,h);if(prior)return prior;const old=ts[0];if((old?.version??0)!==b.expectedVersion)deny('conflict','ENTRY_STALE');
+ const oldCats=cs.map(categoryView).sort((x,y)=>x.id.localeCompare(y.id));
+ const sameCats=JSON.stringify(oldCats)===JSON.stringify(categories);
+ // Until versioned category migration is implemented, do not reinterpret existing applications.
+ if(apps.length&&(!sameCats||old.event_date!==b.eventDate))deny('conflict','ENTRY_EXISTING_APPLICATIONS');
+ const response={operationId:b.operationId,tournamentId:tid,version:b.expectedVersion+1};
+ const ss=[auth(db,sub,a,true),guard(db,'COALESCE((SELECT version FROM app_entry_tournaments WHERE tournament_id=?),0)=?',tid,b.expectedVersion)];
+ if(old&&(!sameCats||old.event_date!==b.eventDate))ss.push(guard(db,'NOT EXISTS(SELECT 1 FROM app_entry_applications WHERE tournament_id=?)',tid));
+ ss.push(q(db,`INSERT INTO app_entry_tournaments(tournament_id,name,event_date,venue,recruitment_open,recruitment_deadline,association_deadline,version,published) VALUES(?,?,?,?,?,?,?,1,?) ON CONFLICT(tournament_id) DO UPDATE SET name=excluded.name,event_date=excluded.event_date,venue=excluded.venue,recruitment_open=excluded.recruitment_open,recruitment_deadline=excluded.recruitment_deadline,association_deadline=excluded.association_deadline,published=MAX(published,excluded.published),version=version+1`,tid,name,b.eventDate,venue,Number(b.recruitmentOpen),b.recruitmentDeadline,b.associationDeadline,Number(b.recruitmentOpen)));
+ if(!sameCats){ss.push(q(db,'DELETE FROM app_entry_categories WHERE tournament_id=?',tid),...categories.map(c=>q(db,'INSERT INTO app_entry_categories(tournament_id,category_id,name,player_count,ranks_json,gender_rule,fields_json,fee_json,rank_kind) VALUES(?,?,?,?,?,?,?,?,?)',tid,c.id,c.name,c.playerCount,JSON.stringify(c.ranks),c.genderRule,JSON.stringify(c.fields),JSON.stringify(c.fee),c.rankKind)));}
+ ss.push(q(db,`INSERT INTO ${t} VALUES(?,?,?,?,?,?,?,?)`,b.operationId,tid,a.member_id,h,now.toISOString(),JSON.stringify({tournament:old??null,categories:oldCats}),JSON.stringify({name,eventDate:b.eventDate,venue,recruitmentOpen:b.recruitmentOpen,recruitmentDeadline:b.recruitmentDeadline,associationDeadline:b.associationDeadline,categories}),JSON.stringify(response)));
+ return write({db,sub,a,admin:true,table:t,operationId:b.operationId,h,ss,response,onCommitted:onEntryTournamentCommitted});
+}
+const categoryView=c=>({id:c.category_id,name:c.name,playerCount:c.player_count,genderRule:c.gender_rule,ranks:JSON.parse(c.ranks_json),fields:JSON.parse(c.fields_json),fee:JSON.parse(c.fee_json),rankKind:c.rank_kind});
+const appRow=(db,aid)=>q(db,'SELECT * FROM app_entry_applications WHERE application_id=?',aid);
+const playerRows=(db,aid)=>q(db,'SELECT * FROM app_entry_players WHERE application_id=? ORDER BY slot',aid);
+const normalizePlayer=p=>{if(p?.memberId!==null){exact(p,['memberId']);if(!id(p.memberId))deny('invalid_input');return {memberId:p.memberId};}optional(p,['memberId','name','affiliation','gender','consent'],['registrationStatus','registrationYear']);if(p.consent!==true)deny('invalid_input','ENTRY_EXTERNAL_CONSENT');const registrationStatus=p.registrationStatus??null,registrationYear=p.registrationYear??null;if((registrationStatus===null)!==(registrationYear===null)||registrationStatus!==null&&(!['registered','not_registered','unset'].includes(registrationStatus)||!Number.isSafeInteger(registrationYear)||registrationYear<1900||registrationYear>9999))deny('invalid_input','ENTRY_FEE');return {memberId:null,name:txt(p.name,100,true),affiliation:txt(p.affiliation,100),gender:gender(p.gender),consent:true,registrationStatus,registrationYear};};
+export async function changeEntryApplication({db,verifiedLineSubject:sub,body:b,auditHmacKey,now=new Date(),onEntryCommitted}){
+ optional(b,['operationId','applicationId','tournamentId','expectedVersion','ownerMemberId','categoryId','action','rank','players','reason','memo','ackExternalDuplicate'],['answers']);
+ if(!op(b.operationId)||![b.applicationId,b.tournamentId,b.ownerMemberId,b.categoryId].every(id)||!version(b.expectedVersion)||!['submit','edit','approve','reject','withdraw','association_edit'].includes(b.action)||!Array.isArray(b.players)||b.players.length>30||typeof b.ackExternalDuplicate!=='boolean')deny('invalid_input');
+ const rank=b.rank===null?null:txt(b.rank,50,true),players=b.players.map(normalizePlayer),reason=txt(b.reason,300),memo=txt(b.memo,500);
+ const a=await actor(db,sub),aid=b.applicationId,tid=b.tournamentId,t='app_entry_operations',at=now.toISOString(),isAdmin=a.is_admin===1;
+ const rawAnswers=b.answers??{team:{},players:players.map(()=>({}))};
+ const h=await hash(auditHmacKey,['entry.application.v2',a.member_id,aid,tid,b.expectedVersion,b.ownerMemberId,b.categoryId,b.action,rank,players,reason,memo,b.ackExternalDuplicate,rawAnswers]);
+ const [,ops,apps,oldPlayers,ts,cats,members,claims,external]=await batch(db,[auth(db,sub,a),receipt(db,t,b.operationId),appRow(db,aid),playerRows(db,aid),q(db,'SELECT * FROM app_entry_tournaments WHERE tournament_id=?',tid),q(db,'SELECT * FROM app_entry_categories WHERE tournament_id=? AND category_id=?',tid,b.categoryId),q(db,`SELECT m.member_id,p.gender,COALESCE(p.version,0) AS profile_version FROM members m LEFT JOIN app_entry_member_profiles p ON p.member_id=m.member_id WHERE m.active=1 AND m.member_id IN (SELECT value FROM json_each(?))`,JSON.stringify([...new Set([b.ownerMemberId,...players.filter(p=>p.memberId).map(p=>p.memberId)])])),q(db,'SELECT member_id FROM app_entry_player_claims WHERE tournament_id=? AND application_id<>?',tid,aid),q(db,`SELECT p.external_name,p.external_affiliation FROM app_entry_players p JOIN app_entry_applications a ON a.application_id=p.application_id WHERE p.tournament_id=? AND p.application_id<>? AND p.member_id IS NULL AND a.status IN ('pending','approved')`,tid,aid)]);
+ const prior=replay(ops,a,h);if(prior)return prior;
+ const old=apps[0],event=ts[0],cat=cats[0];if(!event||!cat)deny('not_found');
+ if((old?.version??0)!==b.expectedVersion)deny('conflict','ENTRY_STALE');
+ if(old&&(old.tournament_id!==tid||old.owner_member_id!==b.ownerMemberId))deny('conflict');
+ if(!isAdmin&&b.ownerMemberId!==a.member_id)deny('forbidden');
+ if(old&&['rejected','withdrawn'].includes(old.status))deny('conflict','ENTRY_TERMINAL');
+ if(!old&&!['submit','approve'].includes(b.action)||old&&b.action==='submit')deny('invalid_input');
+ if(!isAdmin&&(!open(event,at)||event.event_date<dateJst(now)||!['submit','edit','withdraw'].includes(b.action)||old&&old.status!=='pending'))deny('forbidden');
+ if(b.action==='withdraw'&&(!old||old.status!=='pending'||a.member_id!==b.ownerMemberId||!open(event,at)||event.event_date<dateJst(now)))deny('forbidden');
+ if(['approve','reject','association_edit'].includes(b.action)&&!isAdmin)deny('forbidden');
+ if(b.action==='reject'&&(!old||!reason))deny('invalid_input','ENTRY_REASON_REQUIRED');
+ if(b.action==='association_edit'&&(!old||old.status!=='approved'||!reason))deny('invalid_input','ENTRY_REASON_REQUIRED');
+ if(old?.status==='approved'&&b.action==='edit'&&!reason)deny('invalid_input','ENTRY_REASON_REQUIRED');
+ if(b.action==='approve'&&old?.status==='approved')deny('conflict');
+ const terminal=['reject','withdraw'].includes(b.action),status=b.action==='reject'?'rejected':b.action==='withdraw'?'withdrawn':b.action==='approve'?'approved':old?.status??'pending';
+ const internal=players.filter(p=>p.memberId).map(p=>p.memberId),byMember=new Map(members.map(m=>[m.member_id,m]));
+ let answers=null,feeYen=null;
+ if(!terminal){
+  if(!byMember.has(b.ownerMemberId)||internal.some(x=>!byMember.has(x)))deny('invalid_input','ENTRY_MEMBER_CHANGED');
+  if(players.length!==cat.player_count||new Set(internal).size!==internal.length||claims.some(c=>internal.includes(c.member_id)))deny('conflict','ENTRY_DUPLICATE_OR_COUNT');
+  answers=normalizeAnswers(JSON.parse(cat.fields_json),rawAnswers,players.length);
+  const fee=JSON.parse(cat.fee_json);let regs=[];if(fee?.mode==='association'){const [,rows]=await batch(db,[auth(db,sub,a,isAdmin),q(db,"SELECT member_id,registration_status FROM app_entry_association_years WHERE association_year=? AND member_id IN (SELECT value FROM json_each(?))",fee.year,JSON.stringify(internal))]);const rmap=new Map(rows.map(x=>[x.member_id,x.registration_status]));regs=players.map(p=>p.memberId?rmap.get(p.memberId)??null:p.registrationYear===fee.year?p.registrationStatus:null);}
+  if(fee?.mode!=='association'&&players.some(p=>p.registrationStatus!==undefined&&p.registrationStatus!==null)||fee?.mode==='association'&&players.some(p=>!p.memberId&&p.registrationYear!==null&&p.registrationYear!==fee.year))deny('invalid_input','ENTRY_FEE');
+  const resultFee=calculateEntryFee(fee,answers,regs);feeYen=resultFee.amountYen;if(fee&&resultFee.unresolved&&status==='approved')deny('invalid_input','ENTRY_FEE_UNRESOLVED');
+  const ranks=JSON.parse(cat.ranks_json);if(ranks.length?!ranks.includes(rank):rank!==null)deny('invalid_input','ENTRY_RANK');
+  const genders=players.map(p=>p.memberId?byMember.get(p.memberId).gender:p.gender);
+  const mixedCounts={mixed_pair:[1,1],trio_2m1f:[2,1],trio_1m2f:[1,2]}[cat.gender_rule];
+  if(mixedCounts&&(genders.filter(x=>x==='male').length!==mixedCounts[0]||genders.filter(x=>x==='female').length!==mixedCounts[1])||['male','female'].includes(cat.gender_rule)&&genders.some(x=>x!==cat.gender_rule))deny('invalid_input','ENTRY_GENDER');
+  const e=players.filter(p=>!p.memberId),duplicate=e.some((p,i)=>e.slice(0,i).some(x=>x.name===p.name&&x.affiliation===p.affiliation)||external.some(x=>x.external_name===p.name&&x.external_affiliation===p.affiliation));
+  if(duplicate&&isAdmin&&status==='approved'&&!b.ackExternalDuplicate)deny('conflict','ENTRY_EXTERNAL_REVIEW');
+ }
+ const response={operationId:b.operationId,applicationId:aid,version:b.expectedVersion+1,status};
+ const ss=[auth(db,sub,a,isAdmin&&b.action!=='withdraw'),guard(db,'EXISTS(SELECT 1 FROM app_entry_tournaments WHERE tournament_id=? AND version=?)',tid,event.version),guard(db,'COALESCE((SELECT version FROM app_entry_applications WHERE application_id=?),0)=?',aid,b.expectedVersion)];
+ if(!isAdmin||b.action==='withdraw')ss.push(guard(db,"EXISTS(SELECT 1 FROM app_entry_tournaments WHERE tournament_id=? AND recruitment_open=1 AND (recruitment_deadline IS NULL OR recruitment_deadline>?) AND event_date>=?)",tid,at,dateJst(now)));
+ if(!terminal){ss.push(guard(db,active,b.ownerMemberId));for(const mid of internal)ss.push(guard(db,active+" AND COALESCE((SELECT version FROM app_entry_member_profiles WHERE member_id=?),0)=?",mid,mid,byMember.get(mid).profile_version));if(status==='approved'&&!b.ackExternalDuplicate){for(const p of players.filter(p=>!p.memberId))ss.push(guard(db,`NOT EXISTS(SELECT 1 FROM app_entry_players p JOIN app_entry_applications a ON a.application_id=p.application_id WHERE p.tournament_id=? AND p.application_id<>? AND p.member_id IS NULL AND a.status IN ('pending','approved') AND p.external_name=? AND COALESCE(p.external_affiliation,'')=?)`,tid,aid,p.name,p.affiliation));}}
+ if(terminal){ss.push(q(db,'UPDATE app_entry_applications SET status=?,version=version+1 WHERE application_id=?',status,aid));}
+ else{
+  const requested=old&&(old.status==='approved'||b.action==='approve')?old.requested_rank:rank,approved=b.action==='approve'?rank:old?.approved_rank??null,final=old?.status==='approved'?rank:b.action==='approve'?rank:null;
+  if(old)ss.push(q(db,'UPDATE app_entry_applications SET category_id=?,status=?,requested_rank=?,approved_rank=?,final_rank=?,memo=?,answers_json=?,fee_yen=?,version=version+1 WHERE application_id=?',b.categoryId,status,requested,approved,final,memo,JSON.stringify(answers),feeYen,aid),q(db,'DELETE FROM app_entry_players WHERE application_id=?',aid));
+  else ss.push(q(db,'INSERT INTO app_entry_applications(application_id,tournament_id,category_id,owner_member_id,status,requested_rank,approved_rank,final_rank,memo,answers_json,fee_yen) VALUES(?,?,?,?,?,?,?,?,?,?,?)',aid,tid,b.categoryId,b.ownerMemberId,status,requested,approved,final,memo,JSON.stringify(answers),feeYen));
+  players.forEach((p,i)=>ss.push(q(db,'INSERT INTO app_entry_players(application_id,tournament_id,slot,member_id,external_name,external_affiliation,external_consent,external_gender,external_registration_status,external_registration_year) VALUES(?,?,?,?,?,?,?,?,?,?)',aid,tid,i+1,p.memberId,p.name??null,p.affiliation??null,Number(p.consent===true),p.gender??null,p.registrationStatus??null,p.registrationYear??null)));
+ }
+ ss.push(q(db,`INSERT INTO ${t}(operation_id,application_id,actor_member_id,request_hash,at_raw,before_json,after_json,response_json,reason) VALUES(?,?,?,?,?,?,?, ?,?)`,b.operationId,aid,a.member_id,h,at,JSON.stringify({application:old??null,players:oldPlayers}),JSON.stringify({action:b.action,status,categoryId:terminal?old.category_id:b.categoryId,rank:terminal?old.final_rank??old.requested_rank:rank,players:terminal?oldPlayers:players,memo:terminal?old.memo:memo,answers:terminal?JSON.parse(old.answers_json):answers,feeYen:terminal?old.fee_yen:feeYen}),JSON.stringify(response),reason||null));
+ return write({db,sub,a,admin:isAdmin&&b.action!=='withdraw',table:t,operationId:b.operationId,h,ss,response,onCommitted:typeof onEntryCommitted==='function'?()=>onEntryCommitted({operationId:b.operationId,applicationId:aid,version:response.version,at}):undefined});
+}
+export async function readEntryTournaments({db,verifiedLineSubject:sub,body:b,now=new Date()}){
+ exact(b,[]);const a=await actor(db,sub),admin=a.is_admin===1,at=now.toISOString(),today=dateJst(now);
+ const [,ts,cs,apps,players,reasons,visibleMembers]=await batch(db,[auth(db,sub,a,admin),q(db,`SELECT * FROM app_entry_tournaments t WHERE ?=1 OR (t.event_date>=? AND t.published=1) OR EXISTS(SELECT 1 FROM app_entry_applications a WHERE a.tournament_id=t.tournament_id AND (a.owner_member_id=? OR EXISTS(SELECT 1 FROM app_entry_players p WHERE p.application_id=a.application_id AND p.member_id=?))) ORDER BY event_date,tournament_id LIMIT 1001`,Number(admin),today,a.member_id,a.member_id),q(db,'SELECT * FROM app_entry_categories LIMIT 10001'),q(db,`SELECT a.* FROM app_entry_applications a LIMIT 10001`),q(db,`SELECT p.*,m.display_name FROM app_entry_players p LEFT JOIN members m ON m.member_id=p.member_id AND m.active=1 LIMIT 30001`),q(db,`SELECT operation_id,application_id,at_raw,reason,json_extract(after_json,'$.action') AS action,json_extract(after_json,'$.status') AS status FROM app_entry_operations WHERE reason IS NOT NULL ORDER BY at_raw,operation_id LIMIT 30001`),q(db,`SELECT member_id,display_name FROM members WHERE active=1 ORDER BY name_kana,member_id LIMIT 1001`)]);
+ if(ts.length>1000||cs.length>10000||apps.length>10000||players.length>30000||reasons.length>30000||visibleMembers.length>1000)deny('unavailable');
+ const byApp=new Map(),byTournament=new Map(),byReason=new Map(),byCat=new Map();for(const p of players){if(!byApp.has(p.application_id))byApp.set(p.application_id,[]);byApp.get(p.application_id).push(p);}for(const app of apps){if(!byTournament.has(app.tournament_id))byTournament.set(app.tournament_id,[]);byTournament.get(app.tournament_id).push(app);}for(const r of reasons){if(!byReason.has(r.application_id))byReason.set(r.application_id,[]);byReason.get(r.application_id).push({at:r.at_raw,reason:r.reason,action:r.action,status:r.status});}for(const c of cs){if(!byCat.has(c.tournament_id))byCat.set(c.tournament_id,[]);byCat.get(c.tournament_id).push(categoryView(c));}
+ const name=p=>p.member_id?p.display_name??'退会済み':p.external_name;
+ return {isAdmin:admin,actorMemberId:a.member_id,availableMembers:visibleMembers.map(m=>({memberId:m.member_id,name:m.display_name})),tournaments:ts.map(t=>{const list=byTournament.get(t.tournament_id)??[];return {tournamentId:t.tournament_id,name:t.name,eventDate:t.event_date,venue:t.venue,version:t.version,recruitmentOpen:t.recruitment_open===1,recruitmentDeadline:t.recruitment_deadline,associationDeadline:t.association_deadline,accepting:open(t,at)&&t.event_date>=today,categories:byCat.get(t.tournament_id)??[],pendingCount:t.event_date>=today?list.filter(x=>x.status==='pending').length:0,approved:t.event_date>=today?list.filter(x=>x.status==='approved').map(x=>({categoryId:x.category_id,rank:x.final_rank??x.approved_rank,names:(byApp.get(x.application_id)??[]).map(name)})):[],applications:list.filter(x=>admin||x.owner_member_id===a.member_id||x.status==='approved'&&(byApp.get(x.application_id)??[]).some(p=>p.member_id===a.member_id)).map(x=>{const full=admin||x.owner_member_id===a.member_id;return {applicationId:x.application_id,categoryId:x.category_id,status:x.status,version:x.version,requestedRank:x.requested_rank,approvedRank:x.approved_rank,finalRank:x.final_rank,...(full?{ownerMemberId:x.owner_member_id,memo:x.memo,answers:JSON.parse(x.answers_json),feeYen:x.fee_yen,reasons:(byReason.get(x.application_id)??[]).map(({at,reason})=>({at,reason})),players:(byApp.get(x.application_id)??[]).map(p=>p.member_id?{memberId:p.member_id,name:name(p)}:{memberId:null,name:p.external_name,affiliation:p.external_affiliation,gender:p.external_gender,consent:p.external_consent===1,registrationStatus:p.external_registration_status,registrationYear:p.external_registration_year})}:{reasons:(byReason.get(x.application_id)??[]).filter(r=>r.status==='approved'&&['association_edit','edit'].includes(r.action)).map(({at,reason})=>({at,reason})),players:(byApp.get(x.application_id)??[]).map(p=>({name:name(p)}))})};})};})};
+}
+export async function lookupEntryOperation({db,verifiedLineSubject:sub,body:b}){
+ exact(b,['operationId','kind']);if(!op(b.operationId)||!['profile','tournament','application','rank','notice','document'].includes(b.kind))deny('invalid_input');const a=await actor(db,sub,b.kind!=='application');const table={profile:'app_entry_profile_operations',tournament:'app_entry_tournament_operations',application:'app_entry_operations',rank:'app_entry_rank_operations',notice:'app_entry_notice_operations',document:'app_entry_document_operations'}[b.kind];const [,rows]=await batch(db,[auth(db,sub,a,b.kind!=='application'),receipt(db,table,b.operationId)]);if(!rows.length)return {found:false};if(rows[0].actor_member_id!==a.member_id)deny('forbidden');return {found:true,result:JSON.parse(rows[0].response_json)};
+}
+
+// A rank is a projection of approved, elapsed tournaments and an append-only
+// manual adjustment history. Corrections to old events never acquire a new
+// event date. A manual adjustment on the same JST date takes precedence.
+const rankKinds=['singles','doubles'];
+const rankJoin=` FROM app_entry_players p JOIN members m ON m.member_id=p.member_id JOIN app_entry_applications a ON a.application_id=p.application_id JOIN app_entry_tournaments t ON t.tournament_id=a.tournament_id JOIN app_entry_categories c ON c.tournament_id=a.tournament_id AND c.category_id=a.category_id`;
+const rankWhere=`a.status='approved' AND t.event_date<? AND COALESCE(a.final_rank,a.approved_rank) IS NOT NULL AND c.rank_kind IN ('singles','doubles')`;
+const rankOrder='t.event_date DESC,t.tournament_id DESC,a.application_id DESC';
+const rankEventSql=where=>`SELECT p.member_id,c.rank_kind,a.application_id,a.version AS app_version,t.version AS tournament_version,t.tournament_id,t.name AS tournament_name,t.event_date,COALESCE(a.final_rank,a.approved_rank) AS rank,a.approved_rank,
+ (SELECT o.reason FROM app_entry_operations o WHERE o.application_id=a.application_id AND json_extract(o.after_json,'$.status')='approved' AND json_extract(o.before_json,'$.application.status')='approved' AND json_extract(o.before_json,'$.application.final_rank') IS NOT json_extract(o.after_json,'$.rank') ORDER BY o.at_raw DESC,o.rowid DESC LIMIT 1) AS reason,
+ (SELECT o.at_raw FROM app_entry_operations o WHERE o.application_id=a.application_id AND json_extract(o.after_json,'$.status')='approved' AND json_extract(o.before_json,'$.application.status')='approved' AND json_extract(o.before_json,'$.application.final_rank') IS NOT json_extract(o.after_json,'$.rank') ORDER BY o.at_raw DESC,o.rowid DESC LIMIT 1) AS corrected_at,
+ (SELECT o.actor_member_id FROM app_entry_operations o WHERE o.application_id=a.application_id AND json_extract(o.after_json,'$.status')='approved' AND json_extract(o.before_json,'$.application.status')='approved' AND json_extract(o.before_json,'$.application.final_rank') IS NOT json_extract(o.after_json,'$.rank') ORDER BY o.at_raw DESC,o.rowid DESC LIMIT 1) AS corrected_by`+rankJoin+` WHERE ${rankWhere} AND ${where} ORDER BY ${rankOrder}`;
+const rankManualSql=where=>`SELECT r.* FROM app_entry_rank_operations r JOIN members m ON m.member_id=r.member_id WHERE ${where} AND r.version=(SELECT MAX(x.version) FROM app_entry_rank_operations x WHERE x.member_id=r.member_id AND x.rank_kind=r.rank_kind)`;
+const rankView=(ev,manual)=>{
+ const basis={manualVersion:manual?.version??0,event:ev?[ev.application_id,ev.app_version,ev.tournament_version]:null};
+ if(manual&&(!ev||manual.manual_day>=ev.event_date))return {rank:manual.rank,source:'manual',reason:manual.reason,at:manual.at_raw,actorMemberId:manual.actor_member_id,basis};
+ if(ev)return {rank:ev.rank,source:'tournament',tournamentId:ev.tournament_id,tournamentName:ev.tournament_name,eventDate:ev.event_date,corrected:ev.corrected_at!==null,reason:ev.reason,at:ev.corrected_at,actorMemberId:ev.corrected_by,basis};
+ return {rank:null,source:'unset',basis};
+};
+function rankMap(events,manuals){const e=new Map(),m=new Map();for(const r of events){const k=r.member_id+'|'+r.rank_kind;if(!e.has(k))e.set(k,r);}for(const r of manuals)m.set(r.member_id+'|'+r.rank_kind,r);return new Map([...new Set([...e.keys(),...m.keys()])].map(k=>[k,rankView(e.get(k),m.get(k))]));}
+export async function saveEntryRank({db,verifiedLineSubject:sub,body:b,auditHmacKey,now=new Date()}={}){
+ exact(b,['operationId','memberId','rankKind','rank','reason','basis']);exact(b.basis,['manualVersion','event']);
+ if(!op(b.operationId)||!id(b.memberId)||!rankKinds.includes(b.rankKind)||!version(b.basis.manualVersion)||b.basis.event!==null&&(!Array.isArray(b.basis.event)||b.basis.event.length!==3||!id(b.basis.event[0])||!version(b.basis.event[1])||!version(b.basis.event[2])))deny('invalid_input');
+ const rank=b.rank===null?null:txt(b.rank,50,true),reason=txt(b.reason,300,true),today=dateJst(now),a=await actor(db,sub,true),m=b.memberId,k=b.rankKind,t='app_entry_rank_operations';
+ const h=await hash(auditHmacKey,['entry.rank.v1',a.member_id,m,k,rank,reason,b.basis.manualVersion,b.basis.event]);
+ const [,ops,events,manuals,live]=await batch(db,[auth(db,sub,a,true),receipt(db,t,b.operationId),q(db,rankEventSql('m.member_id=? AND c.rank_kind=? AND m.active=1')+' LIMIT 1',today,m,k),q(db,rankManualSql('m.member_id=? AND r.rank_kind=? AND m.active=1'),m,k),q(db,'SELECT member_id FROM members WHERE member_id=? AND active=1',m)]);
+ const prior=replay(ops,a,h);if(prior)return prior;if(!live.length)deny('forbidden');const before=rankView(events[0],manuals[0]);
+ if(before.basis.manualVersion!==b.basis.manualVersion||JSON.stringify(before.basis.event)!==JSON.stringify(b.basis.event))deny('conflict','ENTRY_STALE');
+ const next=b.basis.manualVersion+1,response={operationId:b.operationId,memberId:m,rankKind:k,version:next};
+ const ss=[auth(db,sub,a,true),guard(db,active,m),guard(db,'COALESCE((SELECT MAX(version) FROM app_entry_rank_operations WHERE member_id=? AND rank_kind=?),0)=?',m,k,b.basis.manualVersion),guard(db,`COALESCE((SELECT json_array(a.application_id,a.version,t.version)${rankJoin} WHERE ${rankWhere} AND m.member_id=? AND c.rank_kind=? AND m.active=1 ORDER BY ${rankOrder} LIMIT 1),'null')=?`,today,m,k,JSON.stringify(b.basis.event)),q(db,`INSERT INTO ${t}(operation_id,member_id,rank_kind,version,rank,reason,manual_day,at_raw,actor_member_id,request_hash,before_json,response_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,b.operationId,m,k,next,rank,reason,today,now.toISOString(),a.member_id,h,JSON.stringify(before),JSON.stringify(response))];
+ return write({db,sub,a,admin:true,table:t,operationId:b.operationId,h,ss,response});
+}
+
+// Independent global/default ON and admin/default OFF preferences.
+export async function saveEntryNotice({db,verifiedLineSubject:sub,body:b,auditHmacKey,now=new Date()}={}){
+ exact(b,['operationId','memberId','expectedVersion','enabled']);
+ if(!op(b.operationId)||!(b.memberId===null||id(b.memberId))||!version(b.expectedVersion)||typeof b.enabled!=='boolean')deny('invalid_input');
+ const a=await actor(db,sub,true),target=b.memberId===null?'global':'admin:'+b.memberId,t='app_entry_notice_operations';
+ const h=await hash(auditHmacKey,['entry.notice.v1',a.member_id,target,b.expectedVersion,b.enabled]);
+ const [,ops,rows,eligible]=await batch(db,[auth(db,sub,a,true),receipt(db,t,b.operationId),q(db,'SELECT enabled,version FROM app_entry_notice_settings WHERE target=?',target),q(db,'SELECT 1 AS valid WHERE ? IS NULL OR EXISTS(SELECT 1 FROM members WHERE member_id=? AND active=1 AND is_admin=1)',b.memberId,b.memberId)]);
+ const prior=replay(ops,a,h);if(prior)return prior;if(!eligible.length)deny('forbidden');
+ const before=rows[0]??{enabled:Number(b.memberId===null),version:0};if(before.version!==b.expectedVersion)deny('conflict','ENTRY_STALE');
+ const response={operationId:b.operationId,memberId:b.memberId,enabled:b.enabled,version:b.expectedVersion+1};
+ const ss=[auth(db,sub,a,true),guard(db,'? IS NULL OR EXISTS(SELECT 1 FROM members WHERE member_id=? AND active=1 AND is_admin=1)',b.memberId,b.memberId),guard(db,'COALESCE((SELECT version FROM app_entry_notice_settings WHERE target=?),0)=?',target,b.expectedVersion),q(db,'INSERT INTO app_entry_notice_settings VALUES(?,?,1) ON CONFLICT(target) DO UPDATE SET enabled=excluded.enabled,version=version+1',target,Number(b.enabled)),q(db,`INSERT INTO ${t} VALUES(?,?,?,?,?,?,?)`,b.operationId,a.member_id,h,now.toISOString(),target,JSON.stringify(before),JSON.stringify(response))];
+ return write({db,sub,a,admin:true,table:t,operationId:b.operationId,h,ss,response});
+}
+
+// History is an approved/elapsed approximation, not a result or attendance record.
+// Search is admin-only; detail reads are independently scoped and session fenced.
+const historyJoin=` FROM app_entry_applications a JOIN app_entry_tournaments t ON t.tournament_id=a.tournament_id JOIN app_entry_categories c ON c.tournament_id=a.tournament_id AND c.category_id=a.category_id`;
+const historyParticipant=`EXISTS(SELECT 1 FROM app_entry_players p WHERE p.application_id=a.application_id AND p.member_id=person.member_id)`;
+const historyWhere=`a.status='approved' AND t.event_date<(SELECT today FROM params)`;
+const peopleCte=`people AS (SELECT member_id,display_name AS name,name_kana,active,CASE WHEN active=1 THEN 'active' ELSE 'inactive' END AS member_status FROM members UNION ALL SELECT missing.member_id,'退会済み','',0,'withdrawn' FROM (SELECT member_id FROM app_entry_players WHERE member_id IS NOT NULL UNION SELECT owner_member_id FROM app_entry_applications) missing WHERE NOT EXISTS(SELECT 1 FROM members m WHERE m.member_id=missing.member_id))`;
+const historyRankExpr=kind=>`(SELECT rank FROM (SELECT COALESCE(a.final_rank,a.approved_rank) AS rank,t.event_date AS d,0 AS priority,t.tournament_id AS tie,0 AS v${historyJoin} WHERE ${historyWhere} AND ${historyParticipant} AND c.rank_kind='${kind}' AND COALESCE(a.final_rank,a.approved_rank) IS NOT NULL UNION ALL SELECT rank,manual_day,1,'',version FROM app_entry_rank_operations r WHERE r.member_id=person.member_id AND r.rank_kind='${kind}' AND r.version=(SELECT MAX(x.version) FROM app_entry_rank_operations x WHERE x.member_id=r.member_id AND x.rank_kind=r.rank_kind) AND r.manual_day<=(SELECT today FROM params)) ORDER BY d DESC,priority DESC,tie DESC,v DESC LIMIT 1)`;
+const historyStatusExpr=`COALESCE((SELECT a.status FROM app_entry_player_claims pc JOIN app_entry_applications a ON a.application_id=pc.application_id WHERE pc.tournament_id=(SELECT target FROM params) AND pc.member_id=person.member_id),'not_applied')`;
+const historyAge=`CASE WHEN p.birth_date IS NOT NULL AND p.birth_date<=(SELECT age_on FROM params) THEN CAST(substr((SELECT age_on FROM params),1,4) AS INTEGER)-CAST(substr(p.birth_date,1,4) AS INTEGER)-(substr((SELECT age_on FROM params),6,5)<substr(p.birth_date,6,5)) END`;
+export async function readEntryHistory({db,verifiedLineSubject:sub,body:b,now=new Date()}={}){
+ if(!b||typeof b!=='object'||!['mine','search','detail'].includes(b.mode))deny('invalid_input');
+ const a=await actor(db,sub,b.mode!=='mine'),admin=a.is_admin===1,today=dateJst(now);
+ if(b.mode==='search'){
+  optional(b,['mode'],['query','gender','minAge','maxAge','ageOn','associationYear','associationStatus','singlesRank','doublesRank','pastSinglesRank','pastDoublesRank','from','to','tournamentId','discipline','partnerMemberId','targetTournamentId','targetStatus','memberStatus','afterMemberId']);
+  const f=b,ageOnDay=f.ageOn??today,year=f.associationYear??Number(today.slice(0,4)),target=f.targetTournamentId??null;
+  if(!day(ageOnDay)||!Number.isInteger(year)||year<1900||year>9999||['minAge','maxAge'].some(k=>f[k]!==undefined&&(!Number.isInteger(f[k])||f[k]<0||f[k]>150))||f.minAge!==undefined&&f.maxAge!==undefined&&f.minAge>f.maxAge||f.gender!==undefined&&!['male','female','unset'].includes(f.gender)||f.associationStatus!==undefined&&!['registered','not_registered','unset'].includes(f.associationStatus)||f.targetStatus!==undefined&&(!target||!['pending','approved','not_applied'].includes(f.targetStatus))||f.memberStatus!==undefined&&!['active','inactive','withdrawn','all'].includes(f.memberStatus)||['from','to'].some(k=>f[k]!==undefined&&!day(f[k]))||f.from&&f.to&&f.from>f.to||['tournamentId','partnerMemberId','targetTournamentId','afterMemberId'].some(k=>f[k]!==undefined&&!id(f[k])))deny('invalid_input');
+  const params=[today,ageOnDay,year,target],where=[],values=[];
+  const filter=(sql,...v)=>{where.push(sql);values.push(...v)};
+  if((f.memberStatus??'active')!=='all')filter('person.member_status=?',f.memberStatus??'active');
+  if(f.afterMemberId)filter('person.member_id>?',f.afterMemberId);
+  if(f.query!==undefined){const s=txt(f.query,100);if(s)filter('(instr(person.name,?)>0 OR instr(person.name_kana,?)>0)',s,s);}
+  if(f.gender!==undefined)filter("COALESCE(p.gender,'unset')=?",f.gender);
+  if(f.minAge!==undefined)filter(`${historyAge}>=?`,f.minAge);
+  if(f.maxAge!==undefined)filter(`${historyAge}<=?`,f.maxAge);
+  if(f.associationStatus!==undefined)filter("COALESCE(y.registration_status,'unset')=?",f.associationStatus);
+  for(const [k,kind] of [['singlesRank','singles'],['doublesRank','doubles']])if(f[k]!==undefined)filter(`${historyRankExpr(kind)}=?`,txt(f[k],50,true));
+  for(const [k,kind] of [['pastSinglesRank','singles'],['pastDoublesRank','doubles']])if(f[k]!==undefined)filter(`EXISTS(SELECT 1${historyJoin} WHERE ${historyWhere} AND ${historyParticipant} AND c.rank_kind='${kind}' AND COALESCE(a.final_rank,a.approved_rank)=?)`,txt(f[k],50,true));
+  if(f.targetStatus!==undefined)filter(`${historyStatusExpr}=?`,f.targetStatus);
+  const conditions=[],eventValues=[];
+  for(const [k,sql] of [['from','t.event_date>=?'],['to','t.event_date<=?'],['tournamentId','t.tournament_id=?'],['discipline','instr(c.name,?)>0']])if(f[k]!==undefined){conditions.push(sql);eventValues.push(k==='discipline'?txt(f[k],100,true):f[k]);}
+  if(f.partnerMemberId){conditions.push('EXISTS(SELECT 1 FROM app_entry_players pp WHERE pp.application_id=a.application_id AND pp.member_id=? AND pp.member_id<>person.member_id)');eventValues.push(f.partnerMemberId);}
+  if(conditions.length)filter(`EXISTS(SELECT 1${historyJoin} WHERE ${historyWhere} AND ${historyParticipant} AND ${conditions.join(' AND ')})`,...eventValues);
+  // Only active members' current private profile values are used; withdrawn people
+  // are anonymous historical candidates, never reidentified by an old name.
+  const sql=`WITH params(today,age_on,association_year,target) AS (VALUES(?,?,?,?)),${peopleCte} SELECT person.member_id,person.name,person.name_kana,person.member_status,p.gender,${historyAge} AS age,COALESCE(y.registration_status,'unset') AS association_status,${historyRankExpr('singles')} AS singles_rank,${historyRankExpr('doubles')} AS doubles_rank,${historyStatusExpr} AS target_status,(SELECT COUNT(*)${historyJoin} WHERE ${historyWhere} AND ${historyParticipant}) AS past_count FROM people person LEFT JOIN app_entry_member_profiles p ON p.member_id=person.member_id AND person.active=1 LEFT JOIN app_entry_association_years y ON y.member_id=person.member_id AND person.active=1 AND y.association_year=(SELECT association_year FROM params) ${where.length?'WHERE '+where.join(' AND '):''} ORDER BY person.member_id LIMIT 26`;
+  const [,rows,targets]=await batch(db,[auth(db,sub,a,true),q(db,sql,...params,...values),q(db,'SELECT tournament_id FROM app_entry_tournaments WHERE tournament_id=?',target)]);
+  if(target&&!targets.length)deny('not_found');
+  return {mode:'search',members:rows.slice(0,25).map(r=>({memberId:r.member_id,name:r.name,nameKana:r.name_kana,memberStatus:r.member_status,gender:r.gender,age:r.age,associationStatus:r.association_status,singlesRank:r.singles_rank,doublesRank:r.doubles_rank,targetStatus:target?r.target_status:null,pastCount:r.past_count})),next:rows.length>25?rows[24].member_id:null,ageOn:ageOnDay,associationYear:year};
+ }
+ optional(b,['mode',...(b.mode==='detail'?['memberId']:[])],['before']);
+ const mid=b.mode==='mine'?a.member_id:b.memberId;if(!id(mid))deny('invalid_input');
+ if(b.before!==undefined&&(!Array.isArray(b.before)||b.before.length!==2||!day(b.before[0])||!id(b.before[1])))deny('invalid_input');
+ const cursor=b.before??[today,''];
+ const scope=`(a.owner_member_id=? OR EXISTS(SELECT 1 FROM app_entry_players own WHERE own.application_id=a.application_id AND own.member_id=?))`;
+ const sql=`SELECT a.application_id,t.tournament_id,t.name,t.event_date,t.venue,c.name AS category,COALESCE(a.final_rank,a.approved_rank) AS rank,a.requested_rank,a.approved_rank,a.final_rank,EXISTS(SELECT 1 FROM app_entry_players own WHERE own.application_id=a.application_id AND own.member_id=?) AS participant,CASE WHEN ?=1 OR a.owner_member_id=? THEN a.memo ELSE NULL END AS memo,
+ (SELECT json_group_array(json_object('name',x.name,'self',x.self)) FROM (SELECT CASE WHEN p.member_id IS NULL AND p.external_consent=1 THEN p.external_name WHEN p.member_id IS NOT NULL AND m.active=1 THEN m.display_name ELSE '退会済み' END AS name,COALESCE(p.member_id=?,0) AS self FROM app_entry_players p LEFT JOIN members m ON m.member_id=p.member_id WHERE p.application_id=a.application_id ORDER BY p.slot) x) AS players_json,
+ (SELECT json_group_array(json_object('at',r.at_raw,'reason',r.reason)) FROM (SELECT o.at_raw,o.reason FROM app_entry_operations o WHERE o.application_id=a.application_id AND o.reason IS NOT NULL AND json_extract(o.after_json,'$.status')='approved' AND json_extract(o.after_json,'$.action') IN ('edit','association_edit') ORDER BY o.at_raw DESC,o.operation_id DESC LIMIT 50) r) AS reasons_json${historyJoin} WHERE a.status='approved' AND t.event_date<? AND ${scope} AND (t.event_date<? OR (t.event_date=? AND a.application_id<?)) ORDER BY t.event_date DESC,a.application_id DESC LIMIT 51`;
+ const [,rows]=await batch(db,[auth(db,sub,a,b.mode==='detail'),q(db,sql,mid,Number(admin),a.member_id,mid,today,mid,mid,cursor[0],cursor[0],cursor[1])]);
+ return {mode:b.mode,records:rows.slice(0,50).map(r=>({applicationId:r.application_id,tournamentId:r.tournament_id,name:r.name,eventDate:r.event_date,venue:r.venue,category:r.category,rank:r.rank,requestedRank:r.requested_rank,approvedRank:r.approved_rank,finalRank:r.final_rank,participant:r.participant===1,memo:r.memo,players:JSON.parse(r.players_json),reasons:JSON.parse(r.reasons_json)})),next:rows.length>50?[rows[49].event_date,rows[49].application_id]:null};
+}

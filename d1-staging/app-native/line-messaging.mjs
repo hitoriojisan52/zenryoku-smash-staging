@@ -7,6 +7,8 @@
 import {readAppNativeScheduleInquiry} from './schedule-inquiry.mjs';
 import {appNativeNowJst} from './schedule-add.mjs';
 import {menuReady,syncMenu,participantTallId} from './rich-menu.mjs';
+import {entryRecruitmentOpen} from './tournament-entry-notice.mjs';
+import {reconcileEntryMenus,entryMenuSyncEnabled} from './tournament-entry-menu-sync.mjs';
 import {numberNativeParticipants} from './participation-ledger.mjs';
 import {developerEnabled,developerPinEnabled,handleDeveloperCommand} from './developer-authority.mjs';
 import {mayDiscoverMySmash,mySmashMemberPublicEnabled} from './my-smash-read.mjs';
@@ -19,6 +21,7 @@ const weekdays=['日','月','火','水','木','金','土'];
 const clean=(s,max)=>typeof s==='string'&&s.length<=max?s.replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g,' ').trim():null;
 const dateOk=s=>typeof s==='string'&&/^\d{4}-\d\d-\d\d$/.test(s)&&Number.isFinite(Date.parse(s+'T00:00:00Z'))&&new Date(s+'T00:00:00Z').toISOString().slice(0,10)===s;
 const validText=x=>typeof x==='string'&&x.length>0&&x.length<=4900;
+import {observeEntryWebhook,entryReplyText} from './tournament-entry-line.mjs';
 export const LINE_WEBHOOK_PATH='/d1-app/v1/line/webhook';
 const response=status=>new Response(null,{status,headers:{'cache-control':'no-store','x-content-type-options':'nosniff'}});
 export function messagingReady(env){
@@ -85,9 +88,18 @@ export function queueRichMenu(env,sub,{fetchImpl=fetch,waitUntil,preserveTab=fal
  if(!menuReady(env)||!SUBJECT.test(sub||'')||typeof waitUntil!=='function')return;
  const task=(async()=>{try{
   const token=await issueMessagingToken(env.APP_NATIVE_MESSAGING_CHANNEL_ID,env.APP_NATIVE_MESSAGING_SECRET,fetchImpl);
-  await syncMenu(token,env.APP_NATIVE_BFF_DB,sub,fetchImpl,null,developerPinEnabled(env),participantTallId(env),{smashEnabled:env.APP_NATIVE_MY_SMASH_ENABLED==='true',smashMemberPublic:mySmashMemberPublicEnabled(env),preserveTab});
+  await syncMenu(token,env.APP_NATIVE_BFF_DB,sub,fetchImpl,null,developerPinEnabled(env),participantTallId(env),{smashEnabled:env.APP_NATIVE_MY_SMASH_ENABLED==='true',smashMemberPublic:mySmashMemberPublicEnabled(env),preserveTab,entryMenuState:env.APP_NATIVE_TOURNAMENT_ENTRY_ENABLED==='true'&&env.APP_NATIVE_TOURNAMENT_ENTRY_MENU_ENABLED==='true'?()=>entryRecruitmentOpen(env.APP_NATIVE_BFF_DB,new Date()):null});
  }catch{console.warn('ZS_APP_STAGE_RICH_MENU_SYNC_NOT_CONFIRMED');}})();
  try{waitUntil(task);}catch{}
+}
+
+// Bounded reconciliation uses the same validated bot, role and menu definitions.
+export function runEntryMenuSync(env,{fetchImpl=fetch,clock=()=>new Date()}={}){
+ return reconcileEntryMenus({env,fetchImpl,clock,menuReady,issueToken:issueMessagingToken,syncUser:(token,db,sub,fetcher,state)=>syncMenu(token,db,sub,fetcher,null,developerPinEnabled(env),participantTallId(env),{smashEnabled:env.APP_NATIVE_MY_SMASH_ENABLED==='true',smashMemberPublic:mySmashMemberPublicEnabled(env),preserveTab:true,entryMenuState:state,linkedOnly:true,requireEntryReady:true})});
+}
+export function queueEntryMenuSync(env,{fetchImpl=fetch,clock=()=>new Date(),waitUntil}={}){
+ if(!entryMenuSyncEnabled(env)||typeof waitUntil!=='function')return;
+ try{waitUntil(runEntryMenuSync(env,{fetchImpl,clock}).catch(()=>console.warn('ZS_APP_STAGE_ENTRY_MENU_SYNC_NOT_CONFIRMED')));}catch{}
 }
 
 // Called only after the fenced visitor transaction commits. Recipients are
@@ -161,19 +173,22 @@ export async function handleLineWebhook(req,env,{fetchImpl=fetch,clock=()=>new D
  const now=clock();if(!(now instanceof Date)||!Number.isFinite(now.getTime()))return response(503);
  const used=new Set(),menuUsers=new Set(),tabUsers=new Set();let token;
  for(const e of data.events){
+  // Already authenticated by the existing signature and destination checks.
+  if(env.APP_NATIVE_TOURNAMENT_ENTRY_ENABLED==='true')try{await observeEntryWebhook(env,e,now);}catch{/* preserve existing webhook behavior */}
   if(e?.source?.type==='group'&&e?.type==='message'&&e.message?.type==='text'&&e.message.text===GROUP_REGISTER_COMMAND){
    try{await registerApprovedGroupEvent(env,e,now,{getToken:async()=>token||(token=await issueMessagingToken(env.APP_NATIVE_MESSAGING_CHANNEL_ID,env.APP_NATIVE_MESSAGING_SECRET,fetchImpl)),fetchImpl});}catch{}
    continue;
   }
-  if(menuReady(env)&&tabUsers.size<5&&e?.type==='postback'&&e.mode==='active'&&e.source?.type==='user'&&SUBJECT.test(e.source.userId||'')&&e.deliveryContext?.isRedelivery!==true&&Number.isSafeInteger(e.timestamp)&&Math.abs(now.getTime()-e.timestamp)<=120000&&/^zs-v[789]:(?:idle|(?:member|manager|admin)-[hn]-(?:member-[0-4]|manager|admin))$/.test(e.postback?.data||''))tabUsers.add(e.source.userId);
+  if(menuReady(env)&&tabUsers.size<5&&e?.type==='postback'&&e.mode==='active'&&e.source?.type==='user'&&SUBJECT.test(e.source.userId||'')&&e.deliveryContext?.isRedelivery!==true&&Number.isSafeInteger(e.timestamp)&&Math.abs(now.getTime()-e.timestamp)<=120000&&/^zs-v(?:[789]|10|11):(?:idle|(?:member|manager|admin)-[hn]-(?:member-[0-4]|manager|admin))$/.test(e.postback?.data||''))tabUsers.add(e.source.userId);
   if(menuReady(env)&&menuUsers.size<5&&e?.mode==='active'&&e.source?.type==='user'&&SUBJECT.test(e.source.userId||'')&&Number.isSafeInteger(e.timestamp)&&Math.abs(now.getTime()-e.timestamp)<=120000&&(e.type==='follow'||e.type==='message'&&e.message?.type==='text'))menuUsers.add(e.source.userId);
   if(e?.type!=='message'||e.mode!=='active'||e.source?.type!=='user'||!SUBJECT.test(e.source.userId||'')||e.message?.type!=='text'||e.deliveryContext?.isRedelivery===true||!Number.isSafeInteger(e.timestamp)||Math.abs(now.getTime()-e.timestamp)>120000||!(/^[A-Za-z0-9_-]{20,128}$/.test(e.replyToken||''))||used.has(e.replyToken))continue;
+  const entry=entryReplyText(env,e.message.text);
   const normal=['日程確認','参加者一覧','参加予定'].includes(e.message.text);
   const smash=env.APP_NATIVE_MY_SMASH_ENABLED==='true'&&env.APP_NATIVE_LIFF_ID==='2012771887-50YzlwL5'&&typeof e.message.text==='string'&&['マイ☆スマッシュ','マイ★スマッシュ','マイスマッシュ','まいすまっしゅ','ガチャ'].includes(e.message.text.trim());
   if(smash&&!await mayDiscoverMySmash(env.APP_NATIVE_BFF_DB,e.source.userId,mySmashMemberPublicEnabled(env)))continue;
   let dev=null;
-  if(!normal&&!smash&&developerEnabled(env)){try{dev=await handleDeveloperCommand(env,e,now);}catch{}}
-  if(!normal&&!dev&&!smash)continue;
+  if(!normal&&!smash&&!entry&&developerEnabled(env)){try{dev=await handleDeveloperCommand(env,e,now);}catch{}}
+  if(!normal&&!dev&&!smash&&!entry)continue;
   if(dev?.changed)menuUsers.add(e.source.userId);
   used.add(e.replyToken);
   if(!token){try{token=await issueMessagingToken(env.APP_NATIVE_MESSAGING_CHANNEL_ID,env.APP_NATIVE_MESSAGING_SECRET,fetchImpl);}catch{for(const sub of menuUsers)queueRichMenu(env,sub,{fetchImpl,waitUntil});return response(503);}}
@@ -181,6 +196,7 @@ export async function handleLineWebhook(req,env,{fetchImpl=fetch,clock=()=>new D
   try{
    const sub=e.source.userId;
    if(dev)text=dev.text;
+   else if(entry)text=entry;
    else if(smash)text='🏸 マイ☆スマッシュはこちら\nhttps://liff.line.me/2012771887-50YzlwL5?entry=mySmash';
    else if(e.message.text==='日程確認'){
     const r=await readAppNativeScheduleInquiry({db:env.APP_NATIVE_BFF_DB,verifiedLineSubject:sub,body:{},now,legacyLineReply:true});text=r.data.text;

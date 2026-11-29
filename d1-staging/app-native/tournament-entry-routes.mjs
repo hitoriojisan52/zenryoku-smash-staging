@@ -1,0 +1,32 @@
+// Entry routes are separate from the existing tournament-duty feature.
+// The caller must supply the existing verified, session-fenced D1 adapter.
+import {readEntryHistory,readEntryTournaments,readEntryProfiles,saveEntryProfile,saveEntryRank,saveEntryNotice,saveEntryTournament,changeEntryApplication,lookupEntryOperation} from './tournament-entry-native.mjs';
+import {readEntryExport} from './tournament-entry-export.mjs';
+import {readEntryDocument,saveEntryDocument} from './tournament-entry-archive.mjs';
+const handlers=Object.freeze({'document-read':readEntryDocument,'document-save':saveEntryDocument,history:readEntryHistory,export:readEntryExport,list:readEntryTournaments,profiles:readEntryProfiles,profile:saveEntryProfile,rank:saveEntryRank,notice:saveEntryNotice,tournament:saveEntryTournament,application:changeEntryApplication,lookup:lookupEntryOperation});
+const writes=new Set(['document-save','profile','rank','notice','tournament','application']);
+const admins=new Set(['document-read','document-save','export','profiles','profile','rank','notice','tournament']);
+export const entryErrorDetails=Object.freeze(['ENTRY_DOCUMENT_LIMIT','ENTRY_DUPLICATE_OR_COUNT','ENTRY_EXISTING_APPLICATIONS','ENTRY_EXTERNAL_CONSENT','ENTRY_EXTERNAL_REVIEW','ENTRY_FEE','ENTRY_FEE_UNRESOLVED','ENTRY_FIELDS','ENTRY_GENDER','ENTRY_MEMBER_CHANGED','ENTRY_RANK','ENTRY_RANK_KIND','ENTRY_REASON_REQUIRED','ENTRY_STALE','ENTRY_TERMINAL']);
+export const entryEnabled=(env,c)=>env.APP_NATIVE_TOURNAMENT_ENTRY_ENABLED==='true'&&c.membersEnabled===true&&c.participationEnabled===true;
+const fail=code=>{throw Object.assign(new Error(code),{code});};
+export function entryRoutes(prefix){return new Map(Object.entries(handlers).map(([name,handler])=>[prefix+'tournament-entry/'+name,Object.freeze({name,write:writes.has(name),admin:admins.has(name),bodyLimit:name==='document-save'?750000:name==='tournament'?131072:name==='application'?65536:name==='profile'?8192:4096,async run(args){return {ok:true,data:await handler(args)}}})]));}
+const roleSql='SELECT is_admin FROM members WHERE member_id=? AND line_user_id=? AND active=1';
+// Recheck a role snapshot inside each transaction as well as at the response
+// boundary. The underlying adapter still inserts its existing session fence.
+export async function entryRole(db,s,route){
+ if(typeof s?.memberBinding!=='string'||!s.memberBinding||typeof s.sub!=='string'||!/^U[a-f0-9]{32}$/i.test(s.sub))fail('forbidden');
+ const row=await db.prepare(roleSql).bind(s.memberBinding,s.sub).first();
+ if(!row||![0,1].includes(row.is_admin)||route.admin&&row.is_admin!==1)fail('forbidden');return row.is_admin;
+}
+export function entryRoleBoundDb(db,s,role){
+ if(![0,1].includes(role))fail('forbidden');
+ return {prepare:sql=>db.prepare(sql),async batch(statements){
+  const fence=db.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM members WHERE member_id=? AND line_user_id=? AND active=1 AND is_admin=?) THEN 1 ELSE json_extract('ENTRY_ROLE_CHANGED','$.ok') END AS authorized").bind(s.memberBinding,s.sub,role);
+  const res=await db.batch([fence,...statements]);
+  if(!Array.isArray(res)||res.length!==statements.length+1||res[0]?.success!==true||res[0]?.results?.[0]?.authorized!==1)fail('result_unknown');
+  return res.slice(1);
+ }};
+}
+export async function entryRecheck(db,before,after,route,role){
+ if(!after||before.sh!==after.sh||before.bh!==after.bh||before.sub!==after.sub||before.memberBinding!==after.memberBinding||before.source!==after.source||await entryRole(db,after,route)!==role)fail('forbidden');
+}

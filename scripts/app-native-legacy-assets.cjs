@@ -849,6 +849,11 @@ function legacyAssets(root){
  replaceAsset('live-access-v2.js',"   $('memberAccessMembers').textContent='利用者情報を読み込んでいます…';","   $('memberAccessMembers').textContent='利用者情報を読み込んでいます…';if($('d1GroupNoticeSettings'))$('d1GroupNoticeSettings').hidden=true;if($('d1AdminNoticeSettings'))$('d1AdminNoticeSettings').hidden=true;");
  replaceAsset('live.html','<button id="manageAccess"','<button id="d1TournamentOpen" class="btn-blue" type="button" hidden disabled>🏆 大会当番実績</button><button id="manageAccess"');
  assets['d1-tournament-ui.js']=fs.readFileSync(path.join(root,'d1-staging/app-native/d1-tournament-ui.js'),'utf8');
+ assets['tournament-entry.html']=fs.readFileSync(path.join(root,'d1-staging/app-native/tournament-entry-candidate.html'),'utf8');
+ assets['d1-tournament-entry-export.js']=fs.readFileSync(path.join(root,'d1-staging/app-native/d1-tournament-entry-export.js'),'utf8');
+ assets['d1-tournament-entry-documents.js']=fs.readFileSync(path.join(root,'d1-staging/app-native/d1-tournament-entry-documents.js'),'utf8');
+ const {lineFriendshipLabel}=require('./line-friendship-ui.cjs');
+ replaceAsset('live-access-v2.js',"   frame.details.append(cardLine('🔤 氏名カナ：'+(m.nameKana||'未登録')));","   frame.details.append(cardLine('🔤 氏名カナ：'+(m.nameKana||'未登録')));\n   if(m.lineFriendship)frame.details.append(cardLine(("+lineFriendshipLabel.toString()+")(m.lineFriendship,window.SMDate?.dateTimeJst)));");
  // Native-only static dialog markup; insert at the same anchor before theme decoration.
  replaceAsset('live.html','<dialog id="d1ArchiveHub"',fs.readFileSync(path.join(root,'d1-staging/app-native/d1-management-dialogs.html'),'utf8')+'<dialog id="d1ArchiveHub"');
  assets['d1-notification-ui.js']=fs.readFileSync(path.join(root,'d1-staging/app-native/d1-notification-ui.js'),'utf8');
@@ -883,6 +888,14 @@ function legacyAssets(root){
  replaceAsset('live-access-v2.js','frame.actions.append(edit,change,withdraw);','frame.actions.append(change,edit,withdraw);');
  // Uncreated match is passive guidance, neutral gray per ui-system-message-policy-v1693.
  // Apply the approved theme only to generated D1 screens using the existing static CSS asset route.
+ const {createEntryMemberUI}=require('./tournament-entry-member-ui.cjs');
+ const {entryMemberTransportSource}=require('./tournament-entry-member-transport.cjs');
+ replaceAsset('d1-live-transport.js','/* ENTRY_MEMBER_TRANSPORT */',entryMemberTransportSource());
+ replaceAsset('live-access-v2.js',' function render(snapshot){',' const entryMemberUI=('+createEntryMemberUI.toString()+')();\n function render(snapshot){');
+ replaceAsset('live-access-v2.js',"  const pending=$('memberAccessPending'),members=$('memberAccessMembers');","  const pending=$('memberAccessPending'),members=$('memberAccessMembers');\n  entryMemberUI.start(snapshot,members,mutate,refresh,api);");
+ replaceAsset('live-access-v2.js','   members.append(frame.card);','   members.append(entryMemberUI.card(m,frame));');
+ replaceAsset('live-access-v2.js','  renderHistory(snapshot.withdrawn);','  entryMemberUI.finish();\n  renderHistory(snapshot.withdrawn);');
+ assets['stage-ui.css']+='\n.entry-member-fields{display:grid;gap:6px;width:100%;min-width:0}.entry-member-fields fieldset{min-width:0}.entry-member-fields input,.entry-member-fields select{max-width:100%;box-sizing:border-box}';
  const sky=require('./sky-premium-art.cjs');
  assets['sky-premium-icons.webp']=sky.art(root).toString('base64');
  assets['d1-sky-premium.css']=fs.readFileSync(path.join(root,'d1-staging/app-native/d1-sky-premium.css'),'utf8')+'\n'+sky.spriteCss;
