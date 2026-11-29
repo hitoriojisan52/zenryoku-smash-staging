@@ -153,7 +153,9 @@ function config(c,dir,assets,initialOverrides){
  const p=path.join(dir,'wrangler.json');
  const worker=path.join(ROOT,'d1-staging/app-native/business-stage-worker.mjs'),entry=path.join(dir,'entry.mjs');
  const nrImageEtags=require('./my-smash-nr-delivery.cjs').nrDeliveryEtags(assets);
- fs.writeFileSync(entry,'import {handleBusinessStage,handleBusinessStageScheduled} from '+JSON.stringify(worker)+';\nconst legacyAssets='+JSON.stringify(assets)+';\nconst nrInitialAssetOverrides='+JSON.stringify(initialOverrides)+';\nconst nrImageEtags='+JSON.stringify(nrImageEtags)+';\nexport default {fetch:(req,env,ctx)=>handleBusinessStage(req,env,{legacyAssets,nrInitialAssetOverrides,nrImageEtags,waitUntil:ctx.waitUntil.bind(ctx)}),scheduled:async(controller,env)=>{await handleBusinessStageScheduled(controller,env);}};\n');
+ const revision=/^[a-f0-9]{40}$/.test(process.env.GITHUB_SHA||'')?process.env.GITHUB_SHA:null;
+ const buildInfo=revision?{revision,builtAt:new Date().toISOString()}:null;
+ fs.writeFileSync(entry,'import {handleBusinessStage,handleBusinessStageScheduled} from '+JSON.stringify(worker)+';\nconst legacyAssets='+JSON.stringify(assets)+';\nconst nrInitialAssetOverrides='+JSON.stringify(initialOverrides)+';\nconst nrImageEtags='+JSON.stringify(nrImageEtags)+';\nconst buildInfo='+JSON.stringify(buildInfo)+';\nexport default {fetch:(req,env,ctx)=>handleBusinessStage(req,env,{legacyAssets,nrInitialAssetOverrides,nrImageEtags,buildInfo,waitUntil:ctx.waitUntil.bind(ctx)}),scheduled:async(controller,env)=>{await handleBusinessStageScheduled(controller,env);}};\n');
  fs.writeFileSync(p,JSON.stringify({name:NAME,main:entry,
   compatibility_date:'2026-11-24',workers_dev:true,d1_databases:[{binding:'APP_NATIVE_BFF_DB',database_name:DBNAME,database_id:c.id}]}));
  return p;

@@ -409,7 +409,7 @@ export async function provisionApprovedStage(req,env,{clock=()=>new Date()}={}){
  }catch(e){return json([403,404,409].includes(e?.status)?e.status:503,{ok:false,error:[403,404,409].includes(e?.status)?e.code:'result_unknown'});}
 }
 
-export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchImpl=fetch,clock=()=>new Date(),waitUntil,legacyAssets,nrInitialAssetOverrides}={}){
+export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchImpl=fetch,clock=()=>new Date(),waitUntil,legacyAssets,nrInitialAssetOverrides,buildInfo}={}){
  try{
   const c=config(env,req),path=c.url.pathname;
   // Do not open the completed synthetic database even if accidentally rebound.
@@ -499,7 +499,7 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchIm
    const s=await session(req,c,clock,true),body=await readBody(req,512);
    if(Object.keys(body).length)deny(400,'invalid_input');
    if(!await developerAuthorized(c.db,s.sub,s.memberBinding))deny(403,'forbidden');
-   const data=await readSystemStatus({db:sessionBoundDb(c,s,clock,false,true),env,now:clock(),features:{schedule:env.APP_NATIVE_SCHEDULE_UI==='true'||env.ZS_APP_STAGE_SCHEDULE_UI==='true',members:c.membersEnabled,participation:c.participationEnabled,collection:c.collectionEnabled,ledger:c.ledgerEnabled,receipt:c.receiptEnabled,match:c.matchEnabled,guest:c.guestShareEnabled,tournament:tournamentEnabled(env,c),smash:mySmashEnabled(env,c),smashPublic:mySmashMemberPublicEnabled(env),smashStore:env.APP_NATIVE_MY_SMASH_STORE_ENABLED==='true',smashWrites:env.APP_NATIVE_MY_SMASH_MUTATIONS_ENABLED==='true',smashManaged:env.APP_NATIVE_MY_SMASH_MANAGED_ENABLED==='true'&&env.APP_NATIVE_MY_SMASH_IMAGE_ENABLED==='true',smashSamples:mySmashSamplesEnabled(env)}});
+   const data=await readSystemStatus({db:sessionBoundDb(c,s,clock,false,true),env,now:clock(),buildInfo,features:{schedule:env.APP_NATIVE_SCHEDULE_UI==='true'||env.ZS_APP_STAGE_SCHEDULE_UI==='true',members:c.membersEnabled,participation:c.participationEnabled,collection:c.collectionEnabled,ledger:c.ledgerEnabled,receipt:c.receiptEnabled,match:c.matchEnabled,guest:c.guestShareEnabled,tournament:tournamentEnabled(env,c),smash:mySmashEnabled(env,c),smashPublic:mySmashMemberPublicEnabled(env),smashStore:env.APP_NATIVE_MY_SMASH_STORE_ENABLED==='true',smashWrites:env.APP_NATIVE_MY_SMASH_MUTATIONS_ENABLED==='true',smashManaged:env.APP_NATIVE_MY_SMASH_MANAGED_ENABLED==='true'&&env.APP_NATIVE_MY_SMASH_IMAGE_ENABLED==='true',smashSamples:mySmashSamplesEnabled(env)}});
    const after=await session(req,c,clock,true);
    if(after.sub!==s.sub||after.sh!==s.sh||after.memberBinding!==s.memberBinding||!await developerAuthorized(c.db,after.sub,after.memberBinding))deny(403,'forbidden');
    return json(200,{ok:true,data});

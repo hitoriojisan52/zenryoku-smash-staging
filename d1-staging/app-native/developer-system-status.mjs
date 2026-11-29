@@ -13,7 +13,7 @@ function nextSlot(now,hour,monthly=false){
  if(local.getTime()-9*3600000<=now.getTime()){if(monthly)local.setUTCMonth(local.getUTCMonth()+1);else local.setUTCDate(local.getUTCDate()+1);}
  return stamp(new Date(local.getTime()-9*3600000).toISOString())+'（予定）';
 }
-export async function readSystemStatus({db,env,features,now}){
+export async function readSystemStatus({db,env,features,now,buildInfo}){
  const items=[];
  const add=(key,label,state,reason)=>items.push({key,label,state,reason});
  const configured=(key,label,enabled,reason='サーバーの業務機能が有効です。実際の操作結果は別途確認してください。')=>add(key,label,enabled?'configured':'stopped',enabled?reason:'サーバー側の機能が無効です。');
@@ -21,7 +21,8 @@ export async function readSystemStatus({db,env,features,now}){
  add('environment','稼働環境',env.ZS_APP_STAGE_AUTOMATED_PROVISION==='true'&&env.ZS_APP_STAGE_SETUP_ONLY==='true'?'configured':'unknown',env.ZS_APP_STAGE_AUTOMATED_PROVISION==='true'&&env.ZS_APP_STAGE_SETUP_ONLY==='true'?'専用D1検証環境の構成です。':'環境の識別情報がありません。');
  add('worker','Worker応答','healthy','この稼働状況APIが応答しました。他のAPIや外部サービスの正常性は保証しません。');
  try{const r=await first(db,'SELECT 1 AS ok');if(r.ok!==1)throw Error();add('database','D1接続','healthy','読取クエリの応答を確認しました。書込や全テーブルの正常性は未確認です。');}catch{add('database','D1接続','error','読取クエリに失敗しました。');}
- add('version','配備版・配備日時','unknown','稼働版を特定する配備情報は未接続です。');
+ const revision=typeof buildInfo?.revision==='string'&&/^[a-f0-9]{40}$/.test(buildInfo.revision)?buildInfo.revision:null,built=stamp(buildInfo?.builtAt);
+ add('version','稼働版・ビルド日時',revision&&built?'configured':'unknown',revision&&built?'コミット '+revision.slice(0,12)+'。ビルド '+built+'。実際の配備完了時刻は未確認。':'稼働版を特定できるビルド情報がありません。');
  const notify=notificationEnabled(env),messaging=messagingReady(env),scheduled=notificationFollowSendEnabled(env),groupSend=notificationSendEnabled(env),limited=env.APP_NATIVE_NOTIFICATION_VALIDATION_DAY!==undefined;
  for(const [kind,label,send] of [['application','利用申請通知',applicationNotificationSendEnabled(env)],['visitor','ビジター申請通知',messaging]]){
   if(!features.members||(kind==='visitor'&&!features.participation)||!notify||!messaging||!send){add(kind,label,'stopped',!notify?'通知機能が無効です。':!messaging?'LINE配信設定を確認できません。':!features.members?'会員機能が無効です。':kind==='visitor'&&!features.participation?'ビジター管理機能が無効です。':'サーバー側の配信許可が停止中です。');continue;}
@@ -48,9 +49,11 @@ export async function readSystemStatus({db,env,features,now}){
   add('group','毎月25日のグループ受付開始通知',reasons.length?'stopped':'configured',reasons.join(' ')||scheduledReason);
  }catch{add('group','毎月25日のグループ受付開始通知','unknown','グループ設定を確認できません。');}
  if(notify&&scheduled&&cron&&!limited)try{
-  const r=await first(db,"SELECT (SELECT started_at FROM app_notification_runs ORDER BY run_date DESC LIMIT 1) AS at,(SELECT state FROM app_notification_runs ORDER BY run_date DESC LIMIT 1) AS state,(SELECT COUNT(*) FROM json_each((SELECT entries_json FROM app_notification_runs ORDER BY run_date DESC LIMIT 1)) WHERE json_extract(value,'$.status') IN ('failed','unknown','processing','queued')) AS issues");
+  const r=await first(db,"SELECT (SELECT started_at FROM app_notification_runs ORDER BY run_date DESC LIMIT 1) AS at,(SELECT state FROM app_notification_runs ORDER BY run_date DESC LIMIT 1) AS state,(SELECT run_date FROM app_notification_runs ORDER BY run_date DESC LIMIT 1) AS day,(SELECT COUNT(*) FROM json_each((SELECT entries_json FROM app_notification_runs ORDER BY run_date DESC LIMIT 1)) WHERE json_extract(value,'$.status') IN ('failed','unknown','processing','queued')) AS issues");
   const at=stamp(r.at);if(r.at!==null&&(!at||!['running','done'].includes(r.state)||!count(r.issues)))throw Error();
-  add('noticeRun','定時通知の最終実行記録',!at?'unknown':r.state==='done'&&r.issues===0?'healthy':'warning',(at?'最終開始 '+at+'。'+(r.state==='done'?'実行記録完了。':'実行記録未完了。')+'未確定・失敗等 '+r.issues+'件。':'実行記録なし。')+' 次回 '+nextSlot(now,12)+'。LINE到達は未確認。');
+  const expected=new Date(now.getTime()+9*3600000);if(expected.getUTCHours()<12||expected.getUTCHours()===12&&expected.getUTCMinutes()<10)expected.setUTCDate(expected.getUTCDate()-1);
+  const stale=at&&r.day<expected.toISOString().slice(0,10);
+  add('noticeRun','定時通知の最終実行記録',!at?'unknown':stale||r.state!=='done'||r.issues!==0?'warning':'healthy',(at?'最終開始 '+at+'。'+(r.state==='done'?'実行記録完了。':'実行記録未完了。')+'未確定・失敗等 '+r.issues+'件。':'実行記録なし。')+(stale?' 直近予定日の記録なし。':'')+' 次回 '+nextSlot(now,12)+'。LINE到達は未確認。');
  }catch{add('noticeRun','定時通知の最終実行記録','unknown','実行記録を確認できません。');}
  else add('noticeRun','定時通知の最終実行記録','stopped','通常の定時配信設定が無効または限定検証中です。');
  for(const [key,label,hour,monthly] of [['follow','開催3日前の個別フォロー通知',12,false],['group','毎月25日のグループ受付開始通知',12,true]]){const item=items.find(x=>x.key===key);if(item?.state==='configured'){if(!cron){item.state='stopped';item.reason+=' 定時処理設定OFF。';}else item.reason+=' 次回 '+nextSlot(now,hour,monthly)+'。';}}
