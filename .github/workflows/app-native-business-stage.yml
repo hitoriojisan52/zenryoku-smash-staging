@@ -292,6 +292,7 @@ jobs:
       ZS_APP_STAGE_ENTRY_CORE: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-entry-core-20261129:') && '20261129-entry-core-approved' || '' }}
       # One-time signed collection schema change, dedicated validation only; no rerun.
       ZS_APP_STAGE_SIGNED_COLLECTION: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-signed-collection-20261128:') && '20261128-signed-collection-approved' || '' }}
+      ZS_APP_STAGE_RECEIPT_MANAGEMENT: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-receipt-management-20261130:') && '20261130-receipt-management-approved' || '' }}
       ZS_APP_STAGE_APPLICATION_NOTICE: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-application-notice-20261128:') && '20261128-application-send-approved' || '' }}
       # Independent recurring private follow requires a separate, explicitly approved activation commit.
       ZS_APP_STAGE_NOTIFICATION_FOLLOW: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-independent-follow-20261128:') && '20261128-independent-follow-approved' || '' }}
