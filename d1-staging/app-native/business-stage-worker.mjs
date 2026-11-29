@@ -64,7 +64,17 @@ export async function handleBusinessStage(req,env,options={}){
     // restrictions and CSP are unchanged; do not broaden other binary routes.
     if(name==='sky-premium-icons.webp')return new Response(Uint8Array.from(atob(assets[name]),c=>c.charCodeAt(0)),{headers:{'content-type':'image/webp','cache-control':'no-store','x-content-type-options':'nosniff','cross-origin-resource-policy':'same-origin'}});
     if(/^smash-sample-v1-S(?:0[1-9]|1[0-9]|2[0-4])\.webp$/.test(name)){if(!liffOnly||env.APP_NATIVE_MY_SMASH_STORE_ENABLED!=='true')return reply(404,{ok:false,error:'not_found'});return new Response(Uint8Array.from(atob(assets[name]),c=>c.charCodeAt(0)),{headers:{'content-type':'image/webp','cache-control':'public, max-age=31536000, immutable','x-content-type-options':'nosniff','cross-origin-resource-policy':'same-origin'}});}
-    if(/^smash-nr-v2-(?:N-(?:0[1-9]|[1-4][0-9]|50)|R-(?:0[1-9]|[12][0-9]|30))\.webp$/.test(name)){if(prefix!=='/d1-app/liff/'||!liffOnly||env.APP_NATIVE_MY_SMASH_STORE_ENABLED!=='true'||env.APP_NATIVE_MY_SMASH_ENABLED!=='true'||env.ZS_APP_STAGE_MEMBER_ENABLED!=='true'||u.search)return reply(404,{ok:false,error:'not_found'});return new Response(Uint8Array.from(atob(assets[name]),c=>c.charCodeAt(0)),{headers:{'content-type':'image/webp','cache-control':'public, max-age=0, must-revalidate','x-content-type-options':'nosniff','cross-origin-resource-policy':'same-origin'}});}
+    if(/^smash-nr-v2-(?:N-(?:0[1-9]|[1-4][0-9]|50)|R-(?:0[1-9]|[12][0-9]|30))\.webp$/.test(name)){
+     if(prefix!=='/d1-app/liff/'||!liffOnly||env.APP_NATIVE_MY_SMASH_STORE_ENABLED!=='true'||env.APP_NATIVE_MY_SMASH_ENABLED!=='true'||env.ZS_APP_STAGE_MEMBER_ENABLED!=='true'||u.search)return reply(404,{ok:false,error:'not_found'});
+     const headers={'content-type':'image/webp','cache-control':'public, max-age=0, must-revalidate','x-content-type-options':'nosniff','cross-origin-resource-policy':'same-origin'};
+     const tag=options.nrImageEtags?.[name];
+     if(typeof tag==='string'&&/^"[a-f0-9]{64}"$/.test(tag)){
+      headers.etag=tag;
+      const given=req.headers.get('if-none-match');
+      if(given&&(given.trim()==='*'||given.split(',').some(x=>{const v=x.trim();return v===tag||v==='W/'+tag;})))return new Response(null,{status:304,headers});
+     }
+     return new Response(Uint8Array.from(atob(assets[name]),x=>x.charCodeAt(0)),{headers});
+    }
     const type=name.endsWith('.css')?'text/css':'text/javascript';
     const movieImmutable=name==='d1-my-smash-movie-data.js'&&u.search==='?v=ea0ae220901da8829e15b36a14ba76a0bc060cbd';
     return new Response(assets[name],{headers:{'content-type':type+'; charset=utf-8','cache-control':movieImmutable?'public, max-age=31536000, immutable':'no-store','x-content-type-options':'nosniff','cross-origin-resource-policy':'same-origin'}});
