@@ -13,7 +13,7 @@ def event(i,name):
     return {'tournamentId':i,'name':name,'eventDate':'2027-01-10','venue':'架空会場','accepting':True,'recruitmentOpen':True,'recruitmentDeadline':None,'associationDeadline':None,'version':1,'categories':[category],'pendingCount':0,'approved':[],'applications':[]}
 with sync_playwright() as p:
     browser=p.chromium.launch(executable_path='/usr/bin/chromium',args=['--no-sandbox'])
-    for target,admin in [('?tournamentId=alpha',False),('?tournamentId=unknown',False),('?view=profiles',True),('?tournamentId=alpha',True)]:
+    for target,admin in [('?tournamentId=alpha',False),('?tournamentId=unknown',False),('?returnTo=smash&tournamentId=alpha',False),('?returnTo=smash&tournamentId=alpha',True),('?tournamentId=alpha',True)]:
         page=browser.new_page(viewport={'width':390,'height':844},is_mobile=True,has_touch=True)
         calls=[]; errors=[]; page.on('pageerror',lambda e:errors.append(str(e)))
         def respond(u):
@@ -40,12 +40,13 @@ with sync_playwright() as p:
         assert page.evaluate("getComputedStyle(document.body).getPropertyValue('--sky-blue').trim()")=='#1565a8'
         assert page.evaluate("getComputedStyle(document.querySelector('.app-header')).backgroundColor")=='rgb(240, 250, 255)'
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+        assert page.locator('.header-btns').evaluate('n=>[...n.children].map(x=>x.id)')==['entryRegister','entryRefresh','entryClose']
+        expect(page.get_by_role('tab',name='大会一覧')).to_have_attribute('aria-selected','true')
+        assert page.get_by_role('button',name='利用者情報').count()==0
 
-        if target=='?view=profiles':
-            expect(page.get_by_role('heading',name='利用者情報')).to_be_visible()
-            expect(page.get_by_role('link',name='✕ 閉じる')).to_have_attribute('href','/d1-app/liff/live.html#manage')
-            assert any(u.endswith('/profiles') for u in calls)
-        elif target=='?tournamentId=unknown':
+        if 'returnTo=smash' in target:
+            expect(page.get_by_role('link',name='✕ 閉じる')).to_have_attribute('href','/d1-app/liff/my-smash.html')
+        if target=='?tournamentId=unknown':
             expect(page.get_by_text('対象大会は現在閲覧できません。')).to_be_visible()
             expect(page.get_by_text('別大会',exact=True)).to_have_count(0)
         else:
@@ -58,8 +59,10 @@ with sync_playwright() as p:
                 assert page.evaluate('window.copied')=='https://liff.line.me/1234567890-Abcd1234?entry=tournamentEntry&tournamentId=alpha'
                 page.get_by_role('button',name='募集設定',exact=True).click()
                 assert page.evaluate('document.querySelector(".form .entry-heading").getBoundingClientRect().top>=document.querySelector(".app-header").getBoundingClientRect().bottom')
+                page.evaluate('''()=>{const f=document.querySelector('.form');const d=document.createElement('details');d.open=true;const s=document.createElement('summary');s.textContent='長い要項';d.append(s);for(let i=0;i<100;i++){const p=document.createElement('p');p.textContent='注意事項を必ず確認してください。'.repeat(5);d.append(p)}f.prepend(d)}''')
+                bottom=page.locator('.form').get_by_role('button',name='保存',exact=True);bottom.scroll_into_view_if_needed();assert page.evaluate('window.scrollY>0');expect(bottom).to_be_in_viewport();page.evaluate('window.scrollTo(0,0)');expect(page.locator('#entryClose')).to_be_in_viewport()
                 page.locator('.form').get_by_role('button',name='✕ 閉じる',exact=True).click()
-            page.get_by_role('button',name='大会一覧').click();expect(page.get_by_text('別大会',exact=True)).to_be_visible()
+            page.get_by_role('tab',name='大会一覧').click();expect(page.get_by_text('別大会',exact=True)).to_be_visible()
         assert not errors,errors
         assert all(u.startswith('/d1-app/v1/') for u in calls)
         page.close()

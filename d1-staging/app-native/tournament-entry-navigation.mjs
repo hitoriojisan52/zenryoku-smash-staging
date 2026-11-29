@@ -8,14 +8,15 @@ export function entryLaunchTarget(search,enabled){
   q=new URLSearchParams(s.slice(s.indexOf('?')+1));nested=true;
  }else if(entries.length!==1||states.length!==0)return null;
  if(q.getAll('entry').length!==1||q.get('entry')!=='tournamentEntry')return null;
- if(nested&&[...q.keys()].some(k=>!['entry','tournamentId','view'].includes(k)))return null;
- const ids=q.getAll('tournamentId'),views=q.getAll('view');
+ if(nested&&[...q.keys()].some(k=>!['entry','tournamentId','view','returnTo'].includes(k)))return null;
+ const ids=q.getAll('tournamentId'),views=q.getAll('view'),returns=q.getAll('returnTo');
+ if(returns.length>1||returns.length&&returns[0]!=='smash')return null;
  if(ids.length>1||views.length>1||ids.length&&views.length||ids.length&&!/^[A-Za-z0-9_-]{1,100}$/.test(ids[0])||views.length&&!['profiles','history'].includes(views[0]))return null;
- return '/d1-app/liff/tournament-entry.html'+(ids.length?'?tournamentId='+encodeURIComponent(ids[0]):views.length?'?view='+views[0]:'');
+ const args=new URLSearchParams();if(ids.length)args.set('tournamentId',ids[0]);if(views.length)args.set('view',views[0]);if(returns.length)args.set('returnTo','smash');return '/d1-app/liff/tournament-entry.html'+(args.size?'?'+args.toString():'');
 }
 export function entryPageSelection(search){
  const q=new URLSearchParams(search);
- if([...q.keys()].some(k=>!['tournamentId','view'].includes(k)))return null;
+ if([...q.keys()].some(k=>!['tournamentId','view','returnTo'].includes(k)))return null;
  q.set('entry','tournamentEntry');
  const path=entryLaunchTarget(q.toString(),true);
  if(!path)return null;
@@ -43,5 +44,5 @@ export function entryManagementHtml(html){
  return html.replaceAll('権限・通知設定','利用者情報');
 }
 export function entrySmashHtml(html){
- return once(html,'<div id="smashContent" hidden>','<div id="smashContent" hidden><section class="smash-card"><h2>大会エントリー</h2><a class="smash-menu-link" href="/d1-app/liff/tournament-entry.html">大会募集・申請状況</a><a class="smash-menu-link" href="/d1-app/liff/tournament-entry.html?view=history">大会参加履歴</a></section>');
+ return once(html,'<div id="smashContent" hidden>','<div id="smashContent" hidden><section class="smash-card"><h2>大会エントリー</h2><a class="smash-menu-link" href="/d1-app/liff/tournament-entry.html?returnTo=smash">大会募集・申請状況</a><a class="smash-menu-link" href="/d1-app/liff/tournament-entry.html?view=history&amp;returnTo=smash">大会参加履歴</a></section>');
 }
