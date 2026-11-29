@@ -1,8 +1,8 @@
 // Local, deterministic extraction. Suggestions are evidence, never authority.
 const norm=s=>s.normalize('NFKC').replace(/[\u3000\t]+/g,' ').replace(/\r/g,'').replace(/\u000c/g,'\n');
-const labels={大会名称:'name',大会名:'name',日程:'date',日時:'date',開催日:'date',会場:'venue',種目ランク:'categories',種目:'categories',参加資格:'eligibility',参加費:'fees',申込方法:'application',申込期間:'deadline',申込締切:'deadline',申込締切日:'deadline'};
+const labels={大会名称:'name',大会名:'name',日程:'date',日時:'date',開催日:'date',日時会場:'date',会場:'venue',種目ランク:'categories',種目:'categories',参加資格:'eligibility',参加費:'fees',申込方法:'application',申込期間:'deadline',申込締切:'deadline',申込締切日:'deadline'};
 const sectionNames=new Map(Object.entries(labels));
-const allDates=s=>[...s.matchAll(/(\d{4})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日/g)].map(m=>iso(Number(m[1]),Number(m[2]),Number(m[3]))).filter(Boolean);
+const allDates=s=>[...s.matchAll(/(?:(令和|平成)\s*(元|\d{1,2})|(\d{4}))\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日/g)].map(m=>iso(m[1]?(m[1]==='令和'?2018:1988)+(m[2]==='元'?1:Number(m[2])):Number(m[3]),Number(m[4]),Number(m[5]))).filter(Boolean);
 function iso(y,m,d){const v=`${y}-${String(m).padStart(2,'0')}-${String(d).padStart(2,'0')}`;return y>=1900&&y<=9999&&Number.isFinite(Date.parse(v+'T00:00:00Z'))&&new Date(v+'T00:00:00Z').toISOString().slice(0,10)===v?v:null;}
 const unique=a=>[...new Set(a)];
 export function extractEntryGuidance(raw){
@@ -20,7 +20,7 @@ export function extractEntryGuidance(raw){
  if(title)propose('name',title.replace(/\s+/g,' ').trim(),title);else warnings.push('大会名称を特定できません。');
  const date=section('date'),ds=unique(allDates(date));
  if(ds.length===1)propose('eventDate',ds[0],date);else warnings.push(ds.length>1?'複数の開催日が記載されています。登録単位を確認してください。':'開催日を特定できません。');
- const venue=section('venue');if(venue&&venue.length<=200)propose('venue',venue.replace(/\s+/g,' '),venue);else warnings.push('会場を確認してください。');
+ const venues=unique([...date.matchAll(/<([^<>\n]{1,100})>/g)].map(m=>m[1].trim()));const venue=section('venue')||(venues.length===1?venues[0]:'');if(venue&&venue.length<=200)propose('venue',venue.replace(/\s+/g,' '),venue);else warnings.push('会場を確認してください。');
  const deadline=section('deadline')||section('application'), eventYear=fields.eventDate?.value.slice(0,4);
  // Only explicit, valid years are eligible. Cross-year deadlines require review,
  // even when a previous calendar year might be legitimate.

@@ -20,3 +20,7 @@ const reg=entryRegistrationHtml('<main>登録</main>',sel);assert.ok(reg.include
 const management=entryManagementHtml('<div id="memberAccessMembers"></div><section>権限・通知設定</section>');assert.ok(!management.includes('view=profiles'));assert.ok(management.includes('利用者情報'));assert.throws(()=>entryManagementHtml('missing'));
 const smash=entrySmashHtml('<div id="smashContent" hidden><p>既存履歴</p></div>');assert.ok(smash.includes('hidden><section'));assert.ok(smash.includes('既存履歴'));assert.ok(smash.includes('?view=history'));
 console.log('PASS fixed entry launch, duplicate/invalid IDs, LIFF state, registration roundtrip, no arbitrary redirects, nonce, management and history link assets');
+
+assert.equal(launch('?entry=tournamentEntry&returnTo=smash',true),target+'?returnTo=smash');assert.equal(page('?view=history&returnTo=smash').path,target+'?view=history&returnTo=smash');for(const v of ['evil','https://evil.example','smash&returnTo=smash'])assert.equal(page('?returnTo='+v),null);assert(smash.includes('?returnTo=smash'));
+
+assert.match(html,/<button type="button" class="btn-outline" id="entryClose">/);assert.ok(html.includes('https://static.line-scdn.net/liff/edge/2/sdk.js'));assert(!actual.includes("querySelector('#entryClose').href="));
