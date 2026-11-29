@@ -125,3 +125,28 @@ CREATE TABLE app_entry_tournament_operations (
  after_json TEXT NOT NULL CHECK(json_valid(after_json)),
  response_json TEXT NOT NULL CHECK(json_valid(response_json))
 );
+
+-- Category-specific fields and fee snapshots. No payment/ledger coupling.
+ALTER TABLE app_entry_categories ADD COLUMN fields_json TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(fields_json) AND json_type(fields_json)='array');
+ALTER TABLE app_entry_categories ADD COLUMN fee_json TEXT NOT NULL DEFAULT 'null' CHECK(json_valid(fee_json));
+ALTER TABLE app_entry_categories ADD COLUMN rank_kind TEXT NOT NULL DEFAULT 'none' CHECK(rank_kind IN ('none','singles','doubles'));
+ALTER TABLE app_entry_applications ADD COLUMN answers_json TEXT NOT NULL DEFAULT '{"team":{},"players":[]}' CHECK(json_valid(answers_json));
+ALTER TABLE app_entry_applications ADD COLUMN fee_yen INTEGER CHECK(fee_yen IS NULL OR fee_yen>=0);
+ALTER TABLE app_entry_players ADD COLUMN external_registration_status TEXT CHECK(external_registration_status IS NULL OR external_registration_status IN ('registered','not_registered','unset'));
+ALTER TABLE app_entry_players ADD COLUMN external_registration_year INTEGER CHECK(external_registration_year IS NULL OR external_registration_year BETWEEN 1900 AND 9999);
+CREATE TABLE app_entry_rank_operations (
+ operation_id TEXT PRIMARY KEY NOT NULL,
+ member_id TEXT NOT NULL,
+ rank_kind TEXT NOT NULL CHECK(rank_kind IN ('singles','doubles')),
+ version INTEGER NOT NULL CHECK(version>=1),
+ rank TEXT,
+ reason TEXT NOT NULL CHECK(length(trim(reason))>0),
+ manual_day TEXT NOT NULL CHECK(length(manual_day)=10),
+ at_raw TEXT NOT NULL,
+ actor_member_id TEXT NOT NULL,
+ request_hash TEXT NOT NULL,
+ before_json TEXT NOT NULL CHECK(json_valid(before_json)),
+ response_json TEXT NOT NULL CHECK(json_valid(response_json)),
+ UNIQUE(member_id,rank_kind,version)
+);
+CREATE INDEX app_entry_player_history ON app_entry_players(member_id,application_id);
