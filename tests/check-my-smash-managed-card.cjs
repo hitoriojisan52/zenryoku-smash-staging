@@ -133,7 +133,29 @@ module.exports=async function(){
  sql.exec("UPDATE app_smash_profiles SET consent='accepted',owner_enabled=1,version=5 WHERE member_id='M-C'");ownerReceipt(5,'none',false);
  assert.equal(sql.prepare(smashManagedWitnessSql()).get().bad,0);
  sql.exec("UPDATE app_developer_accounts SET elevated=0 WHERE member_id='M-A'");
- await assert.rejects(list(),/forbidden/);await assert.rejects(lookupManagedCardOperation(sampleCtx({mode:'urAll',operationId:editUr.operationId})),/forbidden/);assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM app_developer_accounts WHERE elevated=1').get().n,0);assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM ('+mySmashPoolQuery+') WHERE rarity=\'UR\'').get().n,1);assert.equal(sql.prepare('SELECT '+mySmashPoolReady+' AS ready').get().ready,1);
+ await assert.rejects(list(),/forbidden/);await assert.rejects(lookupManagedCardOperation(sampleCtx({mode:'urAll',operationId:editUr.operationId})),/forbidden/);assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM app_developer_accounts WHERE elevated=1').get().n,0);assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM ('+mySmashPoolQuery+') WHERE rarity=\'UR\'').get().n,0);assert.equal(sql.prepare('SELECT '+mySmashPoolReady+' AS ready').get().ready,0);
+ assert.equal(sql.prepare(smashManagedWitnessSql()).get().bad,0);
+ // Developer owns the managed UR switch; owner edits never re-enable it.
+ sql.exec("UPDATE app_developer_accounts SET elevated=1 WHERE member_id='M-A'; UPDATE members SET active=1 WHERE member_id='M-B'");
+ const controlVersion=()=>sql.prepare("SELECT version FROM app_smash_admin_control WHERE singleton_key='smash'").get().version;
+ const toggle=enabled=>({action:'urEnabled',operationId:randomUUID(),expectedVersion:controlVersion(),memberId:'M-B',enabled});
+ sql.exec("UPDATE app_smash_draw_control SET state='running',reason='none' WHERE singleton_key='smash'");
+ const inventoryBeforeToggle=sql.prepare('SELECT * FROM app_smash_inventory ORDER BY member_id,card_id').all(),ticketsBeforeToggle=sql.prepare('SELECT * FROM app_smash_ticket_journal ORDER BY rowid').all();
+ const off=toggle(false);await assert.rejects(changeMySmashAdmin({...sampleCtx(off,'M-B'),mySmashManagedEnabled:true}),/forbidden/);
+ await assert.rejects(changeMySmashAdmin({...sampleCtx(off),mySmashManagedEnabled:false}),/forbidden/);
+ await assert.rejects(changeMySmashAdmin({...sampleCtx({...off,memberId:'M-C',operationId:randomUUID()}),mySmashManagedEnabled:true}),/conflict/);
+ const offResult=await changeMySmashAdmin({...sampleCtx(off),mySmashManagedEnabled:true});assert.deepEqual(await changeMySmashAdmin({...sampleCtx(off),mySmashManagedEnabled:true}),offResult);
+ assert.equal(sql.prepare('SELECT enabled FROM app_smash_cards WHERE card_id=?').get(saved.cardId).enabled,0);
+ assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM ("+mySmashPoolQuery+") WHERE rarity='UR'").get().n,0);
+ assert.equal(sql.prepare('SELECT '+mySmashPoolReady+' AS ready').get().ready,0);
+ assert.equal(sql.prepare("SELECT state FROM app_smash_draw_control WHERE singleton_key='smash'").get().state,'paused');
+ const ownerEdit=request('ur',controlVersion(),2,{name:'停止中に本人編集',artKey:'S01'});await saveManagedCard(sampleCtx(ownerEdit,'M-B'));
+ assert.equal(sql.prepare('SELECT enabled FROM app_smash_cards WHERE card_id=?').get(saved.cardId).enabled,0);
+ assert.equal((await readMySmashAdmin({...sampleCtx({}),mySmashManagedEnabled:true})).members.find(m=>m.memberId==='M-B').urEnabled,false);
+ const on=toggle(true);await changeMySmashAdmin({...sampleCtx(on),mySmashManagedEnabled:true});assert.equal(sql.prepare('SELECT enabled FROM app_smash_cards WHERE card_id=?').get(saved.cardId).enabled,1);
+ assert.equal(sql.prepare('SELECT '+mySmashPoolReady+' AS ready').get().ready,1);
+ assert.equal(sql.prepare("SELECT state FROM app_smash_draw_control WHERE singleton_key='smash'").get().state,'paused');
+ assert.deepEqual(sql.prepare('SELECT * FROM app_smash_inventory ORDER BY member_id,card_id').all(),inventoryBeforeToggle);assert.deepEqual(sql.prepare('SELECT * FROM app_smash_ticket_journal ORDER BY rowid').all(),ticketsBeforeToggle);
  assert.equal(sql.prepare(smashManagedWitnessSql()).get().bad,0);
  console.log('Managed card candidate: admin UR, developer fixed, sample/upload/keep, immutable replay, stale version, rollback and retained inventory PASS (SQLite only)');
  }finally{sql.close();}

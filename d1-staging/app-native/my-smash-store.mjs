@@ -27,9 +27,9 @@ export const mySmashLrWeight="COALESCE((SELECT json_extract(w.value,'$.weight') 
 // Successful managed-UR receipts distinguish an independent operating card
 // from the old auto-created personal UR. No new table is required to read
 // old deployments, and the receipt is written atomically with the new content.
-const managedUrReceipt="EXISTS(SELECT 1 FROM app_smash_admin_operations u WHERE u.kind='managedUr' AND COALESCE(json_extract(u.response_json,'$.cancelled'),0)=0 AND json_extract(u.response_json,'$.cardId')=c.card_id)";
-export const mySmashManagedUrConfigured="EXISTS(SELECT 1 FROM app_smash_cards c WHERE c.rarity='UR' AND c.enabled=1 AND "+managedUrReceipt+")";
-export const mySmashPoolQuery="SELECT c.card_id,c.rarity,CASE WHEN c.rarity='LR' THEN "+mySmashLrWeight+" ELSE 1 END AS weight FROM app_smash_cards c WHERE c.enabled=1 AND (c.rarity IN ('N','R','LR') AND EXISTS(SELECT 1 FROM app_smash_card_content f WHERE f.card_id=c.card_id) OR c.rarity='UR' AND "+managedUrReceipt+" OR EXISTS(SELECT 1 FROM app_smash_profiles p JOIN members m ON m.member_id=p.member_id WHERE p.member_id=c.owner_member_id AND m.active=1 AND p.consent='accepted' AND p.owner_enabled=1 AND p.developer_stopped=0 AND (c.rarity='SR' OR c.rarity='UR' AND NOT ("+mySmashManagedUrConfigured+") AND "+formal+"))) ORDER BY c.card_id LIMIT 1001";
+export const managedUrReceipt="EXISTS(SELECT 1 FROM app_smash_admin_operations u WHERE u.kind IN ('managedUr','managedUrAuto','managedUrAll') AND COALESCE(json_extract(u.response_json,'$.cancelled'),0)=0 AND json_extract(u.response_json,'$.cardId')=c.card_id)";
+export const mySmashManagedUrConfigured="EXISTS(SELECT 1 FROM app_smash_cards c WHERE c.rarity='UR' AND "+managedUrReceipt+")";
+export const mySmashPoolQuery="SELECT c.card_id,c.rarity,CASE WHEN c.rarity='LR' THEN "+mySmashLrWeight+" ELSE 1 END AS weight FROM app_smash_cards c WHERE c.enabled=1 AND (c.rarity IN ('N','R','LR') AND EXISTS(SELECT 1 FROM app_smash_card_content f WHERE f.card_id=c.card_id) OR c.rarity='UR' AND "+managedUrReceipt+" AND EXISTS(SELECT 1 FROM members m WHERE m.member_id=c.owner_member_id AND m.active=1 AND (m.is_admin=1 OR EXISTS(SELECT 1 FROM app_developer_accounts d WHERE d.member_id=m.member_id))) OR EXISTS(SELECT 1 FROM app_smash_profiles p JOIN members m ON m.member_id=p.member_id WHERE p.member_id=c.owner_member_id AND m.active=1 AND p.consent='accepted' AND p.owner_enabled=1 AND p.developer_stopped=0 AND (c.rarity='SR' OR c.rarity='UR' AND NOT ("+mySmashManagedUrConfigured+") AND "+formal+"))) ORDER BY c.card_id LIMIT 1001";
 const poolQuery=mySmashPoolQuery;
 const poolJSON="(SELECT json_group_array(json_array(card_id,rarity,weight)) FROM ("+poolQuery+"))";
 export const mySmashAdminCount="(SELECT COUNT(*) FROM members WHERE active=1 AND is_admin=1)";
@@ -105,6 +105,7 @@ export async function saveMySmashProfile(args){
  const [profiles,states,history,first]=await batch(db,[q(db,profileSql,id),q(db,'SELECT '+program+' AS state,'+epoch+' AS started',c.at),q(db,'SELECT revision,at_raw,eligible FROM app_smash_eligibility_events WHERE member_id=? ORDER BY revision DESC LIMIT 1',id),q(db,"SELECT COUNT(*) AS n FROM app_smash_ticket_journal WHERE member_id=? AND kind='first_card'",id)]);
  const old=profiles[0],latest=history[0],state=states[0]?.state,stopped=old?.developer_stopped??0;
  if((old?.version??0)!==b.expectedVersion||latest&&latest.at_raw>c.at)fail('conflict','VERSION_CHANGED');
+ if(!old&&args.mySmashAutoInitEnabled===true)fail('conflict','SMASH_STATE_CHANGED');
  if(!old&&b.consent!=='accepted')fail('invalid_input');
  // A legacy developer stop must not be silently reactivated by a stale form.
  if(unified&&stopped===1&&b.ownerEnabled&&!explicitResume)fail('forbidden');
@@ -120,7 +121,7 @@ export async function saveMySmashProfile(args){
  ss.push(changed(db),q(db,'INSERT INTO app_smash_eligibility_events VALUES(?,?,?,?)',id,(latest?.revision??0)+1,c.at,+ok),changed(db));
  // Create both stable IDs once. The UR pool still requires formal admin status.
  // Do not reactivate a disabled card on a profile edit.
- if(b.consent==='accepted')for(const rarity of ['SR','UR'])ss.push(q(db,"INSERT INTO app_smash_cards(card_id,rarity,owner_member_id,enabled) VALUES(?,?,?,1) ON CONFLICT(owner_member_id,rarity) WHERE owner_member_id IS NOT NULL DO NOTHING",rarity+'-'+stable,rarity,id));
+ if(b.consent==='accepted')for(const rarity of args.mySmashAutoInitEnabled===true?['SR']:['SR','UR'])ss.push(q(db,"INSERT INTO app_smash_cards(card_id,rarity,owner_member_id,enabled) VALUES(?,?,?,1) ON CONFLICT(owner_member_id,rarity) WHERE owner_member_id IS NOT NULL DO NOTHING",rarity+'-'+stable,rarity,id));
  if(imageAction==='upload')ss.push(q(db,'INSERT INTO app_smash_profile_images(member_id,jpeg_base64,width,height,bytes,sha256) VALUES(?,?,?,?,?,?) ON CONFLICT(member_id) DO UPDATE SET jpeg_base64=excluded.jpeg_base64,width=excluded.width,height=excluded.height,bytes=excluded.bytes,sha256=excluded.sha256',id,picture.base64,picture.width,picture.height,picture.bytes,imageHash),changed(db));
  if(imageAction==='sample')ss.push(q(db,'DELETE FROM app_smash_profile_images WHERE member_id=?',id));
  // Withdrawing consent or turning OFF never discloses the private stored image;

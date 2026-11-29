@@ -27,7 +27,8 @@ async function roleContext(args,mode){
  return {db,s,id,sql,fence:()=>guard(db,sql,id,s.sub)};
 }
 async function context(args,mode){if(mode==='all')fail('invalid_input');const c=await roleContext(args,mode),{id}=c;const {auditHmacKey}=args;
- const cardId=mode==='ur'?'UR-'+await appNativeHashRequest(auditHmacKey,['my-smash.card.v1',id]):args.body.cardId;
+ let cardId=args.body.cardId;
+ if(mode==='ur'){const [,existing]=await rows(c.db,[c.fence(),q(c.db,"SELECT card_id FROM app_smash_cards WHERE rarity='UR' AND owner_member_id=?",id)]);if(existing.length>1)fail('conflict');cardId=existing[0]?.card_id??'UR-'+await appNativeHashRequest(auditHmacKey,['my-smash.card.v1',id]);}
  if(!idOk(cardId))fail('invalid_input');
  return {...c,cardId};
 }
@@ -112,7 +113,7 @@ export async function saveManagedCard(args){
  const ss=[c.fence(),guard(db,"NOT EXISTS(SELECT 1 FROM app_smash_admin_operations WHERE operation_id=?) AND EXISTS(SELECT 1 FROM app_smash_admin_control WHERE singleton_key='smash' AND version=?)",op,b.expectedVersion),guard(db,"COALESCE((SELECT version FROM app_smash_managed_card_content WHERE card_id=?),0)=?",cardId,b.cardVersion)];
  if(args.mySmashSamplesEnabled===true&&b.imageAction!=='keep')ss.push(sampleSelectionFence(db,b.artKey,old?.art_key??null,upload));
  if(mode==='ur'){
-  ss.push(guard(db,"NOT EXISTS(SELECT 1 FROM app_smash_cards WHERE card_id=? AND (rarity<>'UR' OR owner_member_id IS NOT ?)) AND NOT EXISTS(SELECT 1 FROM app_smash_cards WHERE rarity='UR' AND owner_member_id=? AND card_id<>?)",cardId,id,id,cardId),q(db,"INSERT INTO app_smash_cards VALUES(?,'UR',?,1) ON CONFLICT(card_id) DO UPDATE SET enabled=1",cardId,id),changed(db));
+  ss.push(guard(db,"NOT EXISTS(SELECT 1 FROM app_smash_cards WHERE card_id=? AND (rarity<>'UR' OR owner_member_id IS NOT ?)) AND NOT EXISTS(SELECT 1 FROM app_smash_cards WHERE rarity='UR' AND owner_member_id=? AND card_id<>?)",cardId,id,id,cardId),q(db,"INSERT INTO app_smash_cards VALUES(?,'UR',?,1) ON CONFLICT(card_id) DO UPDATE SET enabled=app_smash_cards.enabled",cardId,id),changed(db));
  }else if(mode==='urAll')ss.push(guard(db,"EXISTS(SELECT 1 FROM app_smash_cards c WHERE c.card_id=? AND c.rarity='UR' AND c.owner_member_id=? AND c.enabled=?)",cardId,old.owner_member_id,old.enabled));
  else ss.push(guard(db,"EXISTS(SELECT 1 FROM app_smash_cards c JOIN app_smash_card_content f USING(card_id) WHERE c.card_id=? AND c.rarity=? AND c.enabled=1 AND c.owner_member_id IS NULL AND f.display_name=? AND f.art_key=?)",cardId,old.rarity,old.fixed_name,old.fixed_art));
  const vals=[cardId,name,art,b.effect,b.cardVersion+1,pic?.base64??null,pic?.width??null,pic?.height??null,pic?.bytes??null,sha];

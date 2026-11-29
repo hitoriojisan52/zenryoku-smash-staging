@@ -15,6 +15,7 @@ const {DatabaseSync}=require('node:sqlite');
  await require('./check-my-smash-live-witness.cjs')();
  await require('./check-my-smash-admin.cjs')();
  await require('./check-my-smash-managed-card.cjs')();
+ await require('./check-my-smash-member-init.cjs')();
  await require('./check-my-smash-image.cjs')();
  await require('./check-my-smash-image-client.cjs')();
  await require('./check-my-smash-marks.cjs')();
