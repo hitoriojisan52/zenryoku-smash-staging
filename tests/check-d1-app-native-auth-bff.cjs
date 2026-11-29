@@ -683,8 +683,9 @@ const {DatabaseSync}=require('node:sqlite');
    assert.equal((await reqEntry('export',bh,{tournamentId:t.tournamentId,associationYear:2026})).status,403);
    assert.equal((await data('export',ah,{tournamentId:t.tournamentId,associationYear:2026})).applications.length,1);
    const page=await worker(new Request(origin+'/d1-app/liff/tournament-entry.html?tournamentId='+t.tournamentId,{headers:bh}),ee,{clock:()=>now,legacyAssets:{'tournament-entry.html':fs.readFileSync(path.join(root,'d1-staging/app-native/tournament-entry-candidate.html'),'utf8')}});
-   assert.equal(page.status,200);assert.match(page.headers.get('content-security-policy'),/script-src 'self' 'nonce-/);assert.match(await page.text(),/大会エントリー/);
+   assert.equal(page.status,200);assert.match(page.headers.get('content-security-policy'),/script-src 'self' 'nonce-/);assert.match(page.headers.get('content-security-policy'),/style-src 'self' 'nonce-/);const entryHtml=await page.text();assert.match(entryHtml,/大会エントリー/);for(const name of ['style.css','stage-ui.css','d1-sky-premium.css'])assert.ok(entryHtml.includes('href="'+name+'"'));assert.match(entryHtml,/data-sky-theme="premium-sport"/);
    const roster=await lc('member/manage/list',ah,{},ee);assert.equal(roster.status,200);assert(JSON.stringify(await roster.json()).includes('1995-04-10'));
+   assert.equal((await lc('member/manage/list',bh,{},ee)).status,403);for(const [route,body] of [['list',{}],['history',{mode:'mine'}]]){const visible=JSON.stringify(await data(route,bh,body));assert(!/birthDate|birth_date|1995-04-10|生年月日/.test(visible));}
    // Actual member withdrawal in a cloned DB: the added privacy triggers must
    // not disturb the existing retirement workflow or historical finance rows.
    assert.equal((await lc('member/manage/withdraw',ah,{memberId:mid,confirmMemberId:mid,operationId:'entry-http-withdraw'},ee)).status,200);
