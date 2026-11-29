@@ -2,11 +2,11 @@
 No LINE/Worker calls or real clipboard contents; fixture supplies API responses and the URL query (browser network is prohibited)."""
 from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
-import json
+import json, subprocess
 root=Path(__file__).resolve().parents[1]
-html=(root/'d1-staging/app-native/tournament-entry-candidate.html').read_text()
 nonce='abcdefghijklmnopqrstuvwxyz123456'
-html=html.replace('<style>','<style nonce="'+nonce+'">').replace('<script type="module">','<script type="module" nonce="'+nonce+'">').replace('<body>','<body data-liff-id="1234567890-Abcd1234">')
+# Use the actual production nonce/body adapter, not a second copy of its markup contract.
+html=subprocess.check_output(['node','--input-type=module','-e',"import fs from 'node:fs';import {entryPageHtml} from './d1-staging/app-native/tournament-entry-navigation.mjs';process.stdout.write(entryPageHtml(fs.readFileSync('d1-staging/app-native/tournament-entry-candidate.html','utf8'),process.argv[1],'1234567890-Abcd1234'))",nonce],cwd=root,text=True)
 origin='https://tournament-entry.invalid'; path='/d1-app/liff/tournament-entry.html'
 category={'id':'single','name':'シングルス','playerCount':1,'genderRule':'any','ranks':[],'fields':[],'fee':None,'rankKind':'singles'}
 def event(i,name):
@@ -25,10 +25,22 @@ with sync_playwright() as p:
             return {'ok':True,'data':data}
         page.expose_function('respond',respond)
         shim='<script nonce="'+nonce+'">Object.defineProperty(navigator,"clipboard",{value:{writeText:async s=>{window.copied=s}}});const store=new Map();Object.defineProperty(window,"sessionStorage",{value:{getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)}});window.fetch=async url=>({ok:true,status:200,redirected:false,json:()=>window.respond(url)});</script>'
-        fixture=html.replace('<style nonce=', f"""<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; connect-src 'self'"> <style nonce=""",1)
+        fixture=html.replace('<style nonce=', f"""<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-{nonce}'; style-src 'self' 'nonce-{nonce}'; connect-src 'self'"> <style nonce=""",1)
         assert fixture.count('new URLSearchParams(location.search)')==1
         fixture=fixture.replace('new URLSearchParams(location.search)','new URLSearchParams('+json.dumps(target)+')').replace('<script type="module" nonce=',shim+'<script type="module" nonce=',1)
+        # The container forbids navigation even to an intercepted origin. Embed the
+        # actual shared stylesheet source under the same nonce for DOM/CSS tests.
+        # Live relative stylesheet serving is separately checked by deployment.
+        for name,file in [('style.css',root/'style.css'),('stage-ui.css',root/'stage-ui.css'),('d1-sky-premium.css',root/'d1-staging/app-native/d1-sky-premium.css')]:
+            anchor='<link rel="stylesheet" href="'+name+'">'
+            assert fixture.count(anchor)==1
+            fixture=fixture.replace(anchor,'<style nonce="'+nonce+'">'+file.read_text()+'</style>')
         page.set_content(fixture)
+        assert page.locator('body').get_attribute('data-sky-theme')=='premium-sport'
+        assert page.evaluate("getComputedStyle(document.body).getPropertyValue('--sky-blue').trim()")=='#1565a8'
+        assert page.evaluate("getComputedStyle(document.querySelector('.app-header')).backgroundColor")=='rgb(240, 250, 255)'
+        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+
         if target=='?view=profiles':
             expect(page.get_by_role('heading',name='利用者情報')).to_be_visible()
             expect(page.get_by_role('link',name='✕ 閉じる')).to_have_attribute('href','/d1-app/liff/live.html#manage')
@@ -40,6 +52,7 @@ with sync_playwright() as p:
             expect(page.get_by_text('対象大会',exact=True)).to_be_visible()
             expect(page.get_by_text('別大会',exact=True)).to_have_count(0)
             if admin:
+                assert page.locator('#app article .entry-actions').first.evaluate("n=>getComputedStyle(n).justifyContent")=='flex-end'
                 page.get_by_role('button',name='募集リンクをコピー').click()
                 expect(page.get_by_role('status')).to_contain_text('募集リンクをコピーしました')
                 assert page.evaluate('window.copied')=='https://liff.line.me/1234567890-Abcd1234?entry=tournamentEntry&tournamentId=alpha'

@@ -238,7 +238,7 @@ body[data-sky-theme] #memberAccessDialog .sky-access-section,body[data-sky-theme
 body[data-sky-theme] #memberAccessDialog :is(.sky-access-section,.access-history-v2)>summary{font-weight:700;color:#174d7a;cursor:pointer;padding:5px 0;}
 body[data-sky-theme] #memberAccessDialog :is(#memberAccessPending,#memberAccessMembers){max-height:none;overflow:visible;}
 body[data-sky-theme] #memberAccessDialog .native-notice-toggle{display:flex;justify-content:space-between;align-items:center;gap:8px;}
-body[data-sky-theme] #memberAccessDialog .native-notice-toggle button[aria-pressed]{position:relative;flex:none;margin-inline-start:auto;width:64px;min-width:64px;height:30px;padding:2px 3px 2px 22px;border-radius:18px;background:#d6dfe7;color:#34495c;font-size:11px;box-shadow:none;}
+body[data-sky-theme] #memberAccessDialog .native-notice-toggle button[aria-pressed]{position:relative;flex:none;margin-inline-start:auto;width:64px;min-width:64px;height:30px;padding:2px 3px 2px 22px;border-radius:18px!important;background:#d6dfe7;background-image:none!important;color:#34495c;font-size:11px;box-shadow:none;}
 body[data-sky-theme] #memberAccessDialog .native-notice-toggle button[aria-pressed]::after{content:"";position:absolute;left:4px;top:5px;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 1px 2px #0003;}
 body[data-sky-theme] #memberAccessDialog .native-notice-toggle button[aria-pressed=true]{background:#237a43;color:#fff;padding:2px 22px 2px 3px;}
 body[data-sky-theme] #memberAccessDialog .native-notice-toggle button[aria-pressed=true]::after{left:auto;right:4px;}

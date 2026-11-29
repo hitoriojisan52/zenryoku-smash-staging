@@ -31,7 +31,7 @@ function once(html,from,to){if(typeof html!=='string'||html.split(from).length!=
 export function entryPageHtml(html,nonce,liffId){
  if(!/^[A-Za-z0-9_-]{16,128}$/.test(nonce))throw Error('ENTRY_NONCE');
  if(!/^\d{5,20}-[A-Za-z0-9]{6,40}$/.test(liffId))throw Error('ENTRY_LIFF_ID');
- return once(once(once(html,'<style>','<style nonce="'+nonce+'">'),'<script type="module">','<script type="module" nonce="'+nonce+'">'),'<body>','<body data-liff-id="'+liffId+'">');
+ return once(once(once(html,'<style>','<style nonce="'+nonce+'">'),'<script type="module">','<script type="module" nonce="'+nonce+'">'),'<body class="stage-ui entry-page" data-sky-theme="premium-sport">','<body class="stage-ui entry-page" data-sky-theme="premium-sport" data-liff-id="'+liffId+'">');
 }
 export function entryRegistrationHtml(html,selection){
  // The validated fixed path and query contain only ASCII ID characters.
