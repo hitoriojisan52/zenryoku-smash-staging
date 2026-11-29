@@ -17,7 +17,7 @@ module.exports=async function(){
  const read=(mode,who,cardId)=>readManagedCard(ctx({mode,...(mode==='fixed'?{cardId}:{})},who));
  const request=(mode,expectedVersion,cardVersion,extra={})=>({mode,expectedVersion,cardVersion,operationId:randomUUID(),name:'架空カード',artKey:'S02',effect:'hologram',imageAction:'sample',...extra});
  await assert.rejects(read('ur','M-C'),/forbidden/);await assert.rejects(read('fixed','M-B','N-01'),/forbidden/);
- const initial=await read('ur','M-B');assert.equal(initial.name,'カンリ');assert.equal(initial.version,0);
+ const initial=await read('ur','M-B');assert.equal(initial.name,'カンリ');assert.equal(initial.version,0);assert.equal(initial.artKey,'S16');
  const ur=request('ur',1,0);await assert.rejects(saveManagedCard(ctx(ur,'M-C')),/forbidden/);
  loss=true;const saved=await saveManagedCard(ctx(ur,'M-B'));assert.deepEqual(await saveManagedCard(ctx(ur,'M-B')),saved);assert.equal(saved.version,2);assert.equal(saved.cardVersion,1);
  assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM app_smash_cards WHERE rarity='UR'").get().n,1);assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM app_smash_profiles").get().n,0);assert.equal((await read('ur','M-B')).name,'架空カード');
@@ -103,7 +103,7 @@ module.exports=async function(){
  assert.deepEqual(sql.prepare(mySmashPoolQuery).all(),beforePool);assert.deepEqual(sql.prepare('SELECT * FROM app_smash_inventory ORDER BY member_id,card_id').all(),beforeQty);assert.deepEqual(sql.prepare('SELECT * FROM app_smash_ticket_journal ORDER BY rowid').all(),beforeTickets);
  // Legacy stopped UR: do not copy old personal name/image, do not turn ON.
  sql.exec("INSERT INTO app_smash_cards VALUES('UR-LEGACY','UR','M-C',0)");
- const legacy=(await readManagedCard(sampleCtx({mode:'urAll',cardId:'UR-LEGACY'})));assert.equal(legacy.legacy,true);assert.equal(legacy.enabled,false);assert.equal(legacy.name,'記念カード');assert.equal(legacy.hasImage,false);
+ const legacy=(await readManagedCard(sampleCtx({mode:'urAll',cardId:'UR-LEGACY'})));assert.equal(legacy.legacy,true);assert.equal(legacy.enabled,false);assert.equal(legacy.name,'記念カード');assert.equal(legacy.hasImage,false);assert.equal(legacy.artKey,'S16');
  const legacyBody=request('urAll',13,0,{cardId:'UR-LEGACY',name:'旧UR編集',artKey:'S01'});
  await assert.rejects(saveManagedCard(sampleCtx({...legacyBody,imageAction:'keep'})),/invalid_input/);
  await saveManagedCard(sampleCtx(legacyBody));assert.equal(sql.prepare("SELECT enabled FROM app_smash_cards WHERE card_id='UR-LEGACY'").get().enabled,0);assert.deepEqual(sql.prepare(mySmashPoolQuery).all(),beforePool);

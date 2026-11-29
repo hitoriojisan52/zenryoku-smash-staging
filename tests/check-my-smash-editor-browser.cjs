@@ -29,6 +29,8 @@ try{
   check(getComputedStyle(card,'::before').content.includes('ZENRYOKU SMASH'),'preview brand '+prefix);
   check(getComputedStyle($(prefix+'Art').querySelector('img')).filter!=='none','preview effect '+prefix);
  }
+ const exchangeRow=document.createElement('div');exchangeRow.className='smash-exchange-row';const exchangeName=document.createElement('span');exchangeName.textContent='SR '+('長いカード名'.repeat(6))+'（7枚）';const exchangeButton=document.createElement('button');exchangeButton.type='button';exchangeButton.className='btn-blue';exchangeButton.textContent='交換する';exchangeRow.append(exchangeName,exchangeButton);$('smashExchangeCards').append(exchangeRow);
+ const exchangeRect=exchangeRow.getBoundingClientRect(),buttonRect=exchangeButton.getBoundingClientRect();check(exchangeRect.width>0&&buttonRect.width>=46&&buttonRect.height>=32&&buttonRect.right<=exchangeRect.right+1&&exchangeName.getBoundingClientRect().right<=buttonRect.left,'exchange button fits long names');check(!$('smashExchange'),'old global exchange removed');
  const unified=$('smashManagedFixedDetails'),ur=$('smashManagedUr'),gacha=$('smashGacha'),other=$('smashAuditDetails');
  check(unified.parentElement===other.parentElement,'editor must be a sibling, not an inset card');
  const su=getComputedStyle(unified.querySelector('summary')),so=getComputedStyle(other.querySelector('summary'));

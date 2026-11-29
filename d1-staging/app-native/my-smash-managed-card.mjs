@@ -47,7 +47,7 @@ function srProjection(x){
  return {cardId:x.card_id,rarity:'SR',version:x.version,name:x.display_name,artKey:x.sample_id,effect:effects.has(m.effect)?m.effect:'none',hasImage:!!x.sha256,enabled:x.enabled===1&&x.owner_enabled===1&&x.developer_stopped===0,creatorKana:m.creatorVisible===true?x.name_kana||'':''};
 }
 function projection(c,mode,defaultName){
- return {cardId:c?.card_id??null,rarity:mode==='ur'||mode==='urAll'?'UR':c.rarity,version:c?.version??0,name:c?.display_name??(mode==='ur'?defaultName:mode==='urAll'?'記念カード':c.fixed_name),artKey:c?.art_key??(mode==='ur'||mode==='urAll'?'S01':c.fixed_art),effect:c?.effect??'none',hasImage:!!c?.sha256};
+ return {cardId:c?.card_id??null,rarity:mode==='ur'||mode==='urAll'?'UR':c.rarity,version:c?.version??0,name:c?.display_name??(mode==='ur'?defaultName:mode==='urAll'?'記念カード':c.fixed_name),artKey:c?.art_key??(mode==='ur'||mode==='urAll'?'S16':c.fixed_art),effect:c?.effect??'none',hasImage:!!c?.sha256};
 }
 function previous(rs,id,hash,kind){
  const r=rs[0];if(!r)return null;if(r.actor_member_id!==id)fail('forbidden');if(r.kind==='cancel'||r.kind!==kind||r.request_hash!==hash)fail('conflict');
@@ -107,7 +107,7 @@ export async function saveManagedCard(args){
  if(state[0]?.version!==b.expectedVersion||(old?.version??0)!==b.cardVersion)fail('conflict','VERSION_CHANGED');
  // A legacy UR can be independently edited, but never copy personal profile data into a permanent UR implicitly.
  if(mode==='urAll'&&old?.version==null&&b.imageAction==='keep')fail('invalid_input');
- const art=b.imageAction==='keep'?(old?.art_key??(mode==='ur'||mode==='urAll'?'S01':old?.fixed_art)):b.artKey;
+ const art=b.imageAction==='keep'?(old?.art_key??(mode==='ur'||mode==='urAll'?'S16':old?.fixed_art)):b.artKey;
  if(b.imageAction==='keep'&&b.artKey!==art)fail('invalid_input');
  const at=(args.now??new Date()).toISOString(),res={operationId:op,action:kind,version:b.expectedVersion+1,cardId,cardVersion:b.cardVersion+1};
  const ss=[c.fence(),guard(db,"NOT EXISTS(SELECT 1 FROM app_smash_admin_operations WHERE operation_id=?) AND EXISTS(SELECT 1 FROM app_smash_admin_control WHERE singleton_key='smash' AND version=?)",op,b.expectedVersion),guard(db,"COALESCE((SELECT version FROM app_smash_managed_card_content WHERE card_id=?),0)=?",cardId,b.cardVersion)];

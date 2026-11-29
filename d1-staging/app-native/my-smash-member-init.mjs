@@ -31,7 +31,7 @@ export async function autoMemberCards(db,{memberId,actor,at,auditHmacKey,admin=f
  const stable=await appNativeHashRequest(auditHmacKey,['my-smash.card.v1',memberId]);
  const hash=await appNativeHashRequest(auditHmacKey,['my-smash.auto-member.v1',memberId,actor,at,admin]);
  const profileOp=crypto.randomUUID(),urOp=crypto.randomUUID();
- const sample=samples?"(SELECT a.sample_id FROM app_smash_sample_catalog a WHERE a.slot_id='S01' AND "+currentSample+")":"'S01'";
+ const sample=samples?"(SELECT a.sample_id FROM app_smash_sample_catalog a WHERE a.slot_id='S16' AND "+currentSample+")":"'S16'";
  const ss=[guard(db,"EXISTS(SELECT 1 FROM members m WHERE m.member_id=? AND m.active=1) AND "+sample+" IS NOT NULL",memberId),
  q(db,"INSERT INTO app_smash_operations SELECT m.member_id,?,'profile',?,?,json_object('operationId',?,'version',1,'eligible',json('true'),'awarded',0,'effect','none','creatorVisible',json('false'),'autoInitialized',json('true')) FROM members m WHERE m.member_id=? AND m.active=1 AND NOT EXISTS(SELECT 1 FROM app_smash_profiles p WHERE p.member_id=m.member_id)",profileOp,hash,at,profileOp,memberId),
  q(db,"INSERT INTO app_smash_profiles SELECT m.member_id,'accepted',1,0,"+memberName+","+sample+",1 FROM members m WHERE m.member_id=? AND EXISTS(SELECT 1 FROM app_smash_operations o WHERE o.member_id=m.member_id AND o.operation_id=?)",memberId,profileOp),

@@ -12,7 +12,7 @@
  const sampleIds=Array.from({length:24},(_,i)=>'S'+String(i+1).padStart(2,'0')),sampleButtons=[];
  const uuid=x=>typeof x==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(x);
  const el=(tag,text)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=String(text);return e;};
- let wallet=null,closed=false,busy=false,storageOK=false,pending=null,selection=[],confirmAction=null,rewardsPending=false,initialOn=true;
+ let wallet=null,closed=false,busy=false,storageOK=false,pending=null,exchangeButtons=[],confirmAction=null,rewardsPending=false,initialOn=true;
  const status=(k,m)=>{notice.className='stage-system-message stage-system-message--'+k;notice.textContent=m;notice.hidden=!m;};
  const key=()=>wallet&&'zs-smash-operation-v1:'+wallet.viewerKey;
  function readPending(){if(!key())throw Error();const v=localStorage.getItem(key());if(v===null)return null;const p=JSON.parse(v);if(!p||Object.keys(p).length!==2||!uuid(p.operationId)||!['profile','draw','exchange'].includes(p.kind))throw Error();return p;}
@@ -21,7 +21,6 @@
   const d=!writes||busy||closed||!wallet||!storageOK||!!pending,p=wallet?.profile,uninitialized=autoInit&&p?.version===0,active=wallet?.program==='active';
   $('smashDraw').disabled=d||rewardsPending||!!reveal?.active()||!active||!wallet?.eligible||wallet?.drawState!=='running'||wallet.balance<1;
   $('smashProfileSave').disabled=d||uninitialized||!active||!$('smashCardName').value.trim()||!$('smashSample').value||!effects.includes($('smashEffect').value)||!!images?.pending()||!!images&&!images.ready();
-  $('smashExchange').disabled=d||!active||!wallet?.eligible||selection.reduce((n,x)=>n+x.quantity,0)!==3;
   $('smashResolve').hidden=!pending;$('smashResolve').disabled=busy||closed||!storageOK;
   $('smashGachaRefresh').disabled=busy||closed;
   for(const id of ['smashCardName','smashEffect'])$(id).disabled=d;
@@ -31,9 +30,9 @@
   $('smashPreviewName').textContent=$('smashCardName').value;$('smashPreviewCreator').textContent=p?.creatorKana?p.creatorKana:'';$('smashImagePreview').setAttribute('data-effect',$('smashEffect').value||'none');
   for(const b of sampleButtons){b.disabled=$('smashSample').disabled;b.setAttribute('aria-pressed',String(b.value===$('smashSample').value));}
   reveal?.controls(busy||closed||!wallet||!!pending);
-  for(const x of selection)x.input.disabled=d||!active||!wallet?.eligible;
+  for(const b of exchangeButtons)b.disabled=d||!active||!wallet?.eligible;
  }
- function clean(){reveal?.clear();images?.clear();for(const id of ['smashCatalog','smashOwned','smashExchangeCards','smashTickets'])$(id).replaceChildren();for(const id of ['smashBalance','smashBonus','smashAvailability','smashRevealText'])$(id).textContent='';$('smashCardName').value='';$('smashOwnerOn').setAttribute('aria-pressed','false');$('smashOwnerOn').textContent='OFF';$('smashImageMode').value='sample';$('smashArena').hidden=$('smashTicketPanel').hidden=true;$('smashEffect').value='none';$('smashPreviewName').textContent='';$('smashPreviewCreator').textContent='';$('smashSample').value='';$('smashRevealCreator').textContent='';$('smashImagePreview').replaceChildren();$('smashReveal').hidden=true;selection=[];}
+ function clean(){reveal?.clear();images?.clear();for(const id of ['smashCatalog','smashOwned','smashExchangeCards','smashTickets'])$(id).replaceChildren();for(const id of ['smashBalance','smashBonus','smashAvailability','smashRevealText'])$(id).textContent='';$('smashCardName').value='';$('smashOwnerOn').setAttribute('aria-pressed','false');$('smashOwnerOn').textContent='OFF';$('smashImageMode').value='sample';$('smashArena').hidden=$('smashTicketPanel').hidden=true;$('smashEffect').value='none';$('smashPreviewName').textContent='';$('smashPreviewCreator').textContent='';$('smashSample').value='';$('smashRevealCreator').textContent='';$('smashImagePreview').replaceChildren();$('smashReveal').hidden=true;exchangeButtons=[];}
  function confirm(message,fn){if(busy||closed||confirmAction)return;$('smashGachaConfirmText').textContent=message;confirmAction=fn;$('smashGachaConfirm').showModal();}
  function dismiss(){confirmAction=null;if($('smashGachaConfirm').open)$('smashGachaConfirm').close();}
  $('smashGachaCancel').addEventListener('click',dismiss);$('smashGachaConfirm').addEventListener('cancel',()=>{confirmAction=null;});
@@ -46,9 +45,14 @@
   try{pending=readPending();storageOK=true;}catch{storageOK=false;pending=null;}
   $('smashBalance').textContent='チケット '+w.balance+'枚';$('smashBonus').textContent='次回の練習参加ボーナスまであと '+w.nextBonus+'回';
   $('smashAvailability').textContent=w.program==='retired'?'ガチャは終了しました。':w.program!=='active'?'ガチャの準備中です。':autoInit&&w.profile.version===0?'初期カードが未作成です。管理者へご連絡ください。':w.profile.consent!=='accepted'?'マイカードの排出設定を確認してください。':!w.eligible?'ガチャにはカード排出ONが必要です。':w.drawState!=='running'?'ガチャは一時停止中です。':'排出確率 N50% / R30% / SR15% / UR4% / LR1%';
-  $('smashArena').hidden=$('smashTicketPanel').hidden=w.profile.consent!=='accepted'||!w.profile.ownerEnabled;$('smashCardName').value=w.profile.name;$('smashSample').value=w.profile.sampleId||(document.body.dataset.smashSamples==='true'?w.samples[0].sampleId:'S01');$('smashEffect').value=effects.includes(w.profile.effect)?w.profile.effect:'none';$('smashImageMode').value=images&&w.profile.hasImage?'upload':'sample';if((!autoInit||w.profile.version!==0)&&(w.profile.consent!=='accepted'||!w.profile.ownerEnabled))$('smashProfileDetails').open=true;$('smashCatalogTitle').textContent='N/Rカード図鑑 '+w.catalogOwned+'/'+(w.catalogTotal??36);
-  $('smashCatalog').replaceChildren();$('smashOwned').replaceChildren();$('smashExchangeCards').replaceChildren();selection=[];
-  for(const c of w.cards){$(['N','R'].includes(c.rarity)?'smashCatalog':'smashOwned').append(card(c));if(c.quantity>1){const label=el('label');label.className='smash-exchange-row';const input=el('input');input.type='number';input.min='0';input.max=String(Math.min(3,c.quantity-1));input.step='1';input.value='0';const item={cardId:c.cardId,quantity:0,input};selection.push(item);input.addEventListener('input',()=>{const n=Number(input.value);item.quantity=Number.isInteger(n)&&n>=0&&n<=Number(input.max)?n:0;controls();});label.append(el('span',c.name+'（'+c.quantity+'枚）'),input);$('smashExchangeCards').append(label);}}
+  $('smashArena').hidden=$('smashTicketPanel').hidden=w.profile.consent!=='accepted'||!w.profile.ownerEnabled;$('smashCardName').value=w.profile.name;$('smashSample').value=w.profile.sampleId||(document.body.dataset.smashSamples==='true'?(w.samples.find(x=>x.slotId==='S16'||x.sampleId==='S16')||w.samples[0]).sampleId:'S16');$('smashEffect').value=effects.includes(w.profile.effect)?w.profile.effect:'none';$('smashImageMode').value=images&&w.profile.hasImage?'upload':'sample';if((!autoInit||w.profile.version!==0)&&(w.profile.consent!=='accepted'||!w.profile.ownerEnabled))$('smashProfileDetails').open=true;$('smashCatalogTitle').textContent='N/Rカード図鑑 '+w.catalogOwned+'/'+(w.catalogTotal??36);
+  $('smashCatalog').replaceChildren();$('smashOwned').replaceChildren();$('smashExchangeCards').replaceChildren();exchangeButtons=[];
+  for(const c of w.cards){
+   $(['N','R'].includes(c.rarity)?'smashCatalog':'smashOwned').append(card(c));
+   if(c.quantity>=4){const row=el('div'),button=el('button','交換する');row.className='smash-exchange-row';button.type='button';button.className='btn-blue';button.disabled=true;button.setAttribute('aria-label',c.name+'3枚をチケット1枚に交換する');
+    exchangeButtons.push(button);button.addEventListener('click',()=>{if(button.disabled||!exchangeButtons.includes(button)||confirmAction||!wallet?.eligible||wallet.program!=='active')return;return mutate('exchange',{cards:[{cardId:c.cardId,quantity:3}]});});row.append(el('span',c.rarity+' '+c.name+'（'+c.quantity+'枚）'),button);$('smashExchangeCards').append(row);}
+  }
+  if(!exchangeButtons.length){const empty=el('p','交換できるカードはありません。');empty.className='smash-note';$('smashExchangeCards').append(empty);}
   images?.render(w);if(!images)samplePreview();history(w);window.SMD1MySmashAdmin?.setup?.(w.viewerKey);if(!storageOK)status('error','端末の保存領域を利用できないため、変更操作を停止しました。');else if(pending)status('warning','前回の操作結果を確認してください。');controls();
  }
  async function fetchWallet(settle=false){let w=await call('wallet',{offset:0});if(closed)return false;if(!valid(w))throw Error();let warning=false;if(writes&&settle&&w.program==='active'&&w.profile.consent==='accepted'){try{const res=await call('settle',{viewerKey:w.viewerKey});rewardsPending=res?.mayHaveMore===true;warning=rewardsPending;w=await call('wallet',{offset:0});}catch{warning=true;rewardsPending=true;}}if(!closed)render(w);return warning;}
@@ -56,7 +60,7 @@
  async function completed(p,r){
   if(!r||r.operationId!==p.operationId)throw Error();
   if(r.cancelled!==true){if(p.kind==='draw'&&r.stopped!==true&&(!rare.includes(r.rarity)||typeof r.cardId!=='string'))throw Error();if(p.kind==='profile'&&!Number.isSafeInteger(r.version))throw Error();if(p.kind==='exchange'&&![3,5].includes(r.exchanged))throw Error();}
-  const identity=wallet.viewerKey;clearPending(p);if(closed)return;await fetchWallet();if(closed||wallet.viewerKey!==identity)return;
+  const identity=wallet.viewerKey;clearPending(p);if(closed)return;try{await fetchWallet();}catch(e){if(p.kind!=='exchange'||r.cancelled===true)throw e;clean();wallet=null;storageOK=false;status('warning','交換は完了しました。最新の所持カードとチケットを読み込めなかったため、更新してください。');return;}if(closed||wallet.viewerKey!==identity)return;
   if(r.cancelled===true){status('success','未完了の操作を取り消しました。');return;}if(r.stopped===true){status('warning','排出条件を満たさないためガチャを停止しました。');return;}
   if(p.kind==='draw'){status('neutral','');const c=wallet.cards.find(x=>x.cardId===r.cardId);if(reveal)reveal.show({rarity:r.rarity,name:c?.name||'カードを獲得しました',artKey:c?.artKey,cardId:r.cardId,hasImage:c?.hasImage,effect:c?.effect,creatorKana:r.rarity==='SR'?c?.creatorKana:'',viewerKey:wallet.viewerKey});else{$('smashReveal').className='smash-reveal '+r.rarity;$('smashRevealText').textContent=r.rarity+' '+(c?.name||'カードを獲得しました');$('smashRevealCreator').textContent=r.rarity==='SR'&&c?.creatorKana?c.creatorKana:'';$('smashReveal').hidden=false;}return;}
   status('success',p.kind==='profile'&&r.awarded===5?'保存しました。初回チケット5枚獲得！':p.kind==='profile'?'設定を保存しました。':'交換しました。');
@@ -77,7 +81,6 @@
  $('smashProfileSave').addEventListener('click',()=>{if($('smashProfileSave').disabled)return;const p=wallet.profile,body={expectedVersion:p.version,consent:'accepted',ownerEnabled:p.consent==='accepted'?p.ownerEnabled:initialOn,displayName:$('smashCardName').value.trim(),sampleId:$('smashSample').value,effect:$('smashEffect').value,creatorVisible:true,...images?.fields()};confirm('マイカード設定を保存しますか？ 名称・画像・作成者カナは獲得した他の会員にも表示されます。',()=>mutate('profile',body));});
  $('smashOwnerOn').addEventListener('click',()=>{if($('smashOwnerOn').disabled)return;const p=wallet.profile;if(p.consent!=='accepted'){initialOn=!initialOn;controls();return;}const on=!p.ownerEnabled;confirm(on?'カード排出をONにしますか？':'カード排出をOFFにしますか？ ガチャ・新規チケット獲得ができなくなります。',()=>mutate('profile',{expectedVersion:p.version,consent:'accepted',ownerEnabled:on,displayName:p.name,sampleId:p.sampleId,effect:p.effect||'none',creatorVisible:p.creatorVisible===true,...(on&&p.developerStopped&&document.body.dataset.smashManaged==='true'?{resumeStopped:true}:{})}));});
  $('smashDraw').addEventListener('click',()=>{if(!$('smashDraw').disabled)confirm('チケット1枚を使ってガチャを引きますか？',()=>mutate('draw',{}));});
- $('smashExchange').addEventListener('click',()=>{if(!$('smashExchange').disabled){const cards=selection.filter(x=>x.quantity>0).map(({cardId,quantity})=>({cardId,quantity}));confirm('重複カード3枚をチケット1枚に交換しますか？',()=>mutate('exchange',{cards}));}});
  if(!reveal)$('smashSkip').addEventListener('click',()=>{$('smashReveal').hidden=true;});$('smashGachaRefresh').addEventListener('click',load);$('smashResolve').addEventListener('click',()=>resolve());
  window.addEventListener?.('pagehide',()=>{reveal?.clear();images?.clear();});window.addEventListener?.('pageshow',e=>{if(e.persisted)window.location.reload();});
  $('smashClose').addEventListener('click',()=>{closed=true;dismiss();clean();section.hidden=true;window.SMD1MySmashAdmin?.close?.();window.location.replace('/d1-app/liff/my-smash.html');});section.hidden=false;load();
