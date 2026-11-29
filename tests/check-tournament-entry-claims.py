@@ -28,7 +28,7 @@ with tempfile.TemporaryDirectory() as tmp:
         for t in ('t1','t2'):
             c.execute('INSERT INTO app_entry_tournaments(tournament_id,name,event_date,venue) VALUES(?,?,?,?)',(t,'架空大会','2027-01-01','架空会場'))
             for k in ('single','double'):
-                c.execute('INSERT INTO app_entry_categories VALUES(?,?,?,?)',(t,k,k,1 if k=='single' else 2))
+                c.execute('INSERT INTO app_entry_categories(tournament_id,category_id,name,player_count) VALUES(?,?,?,?)',(t,k,k,1 if k=='single' else 2))
         add(c,'a1','single','m1')
     reject(c,lambda:add(c,'a2','double','m1'))
     assert not c.execute("SELECT 1 FROM app_entry_applications WHERE application_id='a2'").fetchone()

@@ -98,3 +98,30 @@ CREATE TABLE app_entry_association_years (
  registration_status TEXT NOT NULL CHECK(registration_status IN ('registered','not_registered','unset')),
  PRIMARY KEY(member_id,association_year)
 );
+
+-- Candidate-only extension. Existing membership/notification tables are untouched.
+ALTER TABLE app_entry_tournaments ADD COLUMN published INTEGER NOT NULL DEFAULT 0 CHECK(published IN (0,1));
+ALTER TABLE app_entry_categories ADD COLUMN ranks_json TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(ranks_json) AND json_type(ranks_json)='array');
+ALTER TABLE app_entry_categories ADD COLUMN gender_rule TEXT NOT NULL DEFAULT 'any' CHECK(gender_rule IN ('any','male','female','mixed_pair'));
+ALTER TABLE app_entry_players ADD COLUMN external_gender TEXT CHECK(external_gender IS NULL OR external_gender IN ('male','female'));
+ALTER TABLE app_entry_applications ADD COLUMN memo TEXT NOT NULL DEFAULT '';
+CREATE TABLE app_entry_profile_operations (
+ operation_id TEXT PRIMARY KEY NOT NULL,
+ member_id TEXT NOT NULL,
+ actor_member_id TEXT NOT NULL,
+ request_hash TEXT NOT NULL,
+ at_raw TEXT NOT NULL,
+ before_json TEXT NOT NULL CHECK(json_valid(before_json)),
+ after_json TEXT NOT NULL CHECK(json_valid(after_json)),
+ response_json TEXT NOT NULL CHECK(json_valid(response_json))
+);
+CREATE TABLE app_entry_tournament_operations (
+ operation_id TEXT PRIMARY KEY NOT NULL,
+ tournament_id TEXT NOT NULL REFERENCES app_entry_tournaments(tournament_id),
+ actor_member_id TEXT NOT NULL,
+ request_hash TEXT NOT NULL,
+ at_raw TEXT NOT NULL,
+ before_json TEXT NOT NULL CHECK(json_valid(before_json)),
+ after_json TEXT NOT NULL CHECK(json_valid(after_json)),
+ response_json TEXT NOT NULL CHECK(json_valid(response_json))
+);
