@@ -1,0 +1,42 @@
+"""Real Chromium check of the read-only dashboard using synthetic API responses."""
+from pathlib import Path
+import re
+from playwright.sync_api import sync_playwright
+root=Path(__file__).resolve().parent.parent/'d1-staging/app-native'
+html=re.search(r'<dialog id="d1SystemStatusDialog".*?</dialog>',(root/'d1-management-dialogs.html').read_text(),re.S).group()
+with sync_playwright() as p:
+    browser=p.chromium.launch(executable_path='/usr/bin/chromium',args=['--no-sandbox'])
+    page=browser.new_page(viewport={'width':360,'height':720})
+    page.set_content('<body class="stage-ui"><button id="d1SystemStatusOpen" hidden disabled>open</button>'+html+'</body>')
+    page.add_style_tag(content=(root/'d1-management-extension.css').read_text())
+    page.evaluate('''() => {window.calls=0;window.mode='ok';window.SMDate={dateTimeJst:x=>x};window.SMD1Transport={call:async()=>{calls++;if(mode==='fail')throw Error();if(mode==='pending')return await new Promise(resolve=>window.resolveStatus=resolve);return {checkedAt:'2026-11-30T00:00:00.000Z',items:[{key:'worker',label:'Worker応答',state:'healthy',reason:'応答確認'},{key:'entryMenu',label:'大会自動同期',state:'stopped',reason:'意図的停止'},{key:'gacha',label:'ガチャ',state:'warning',reason:'条件不成立'},{key:'rejoin',label:'退会者の再加入',state:'excluded',reason:'対象外'}]};}}}''')
+    page.add_script_tag(content=(root/'d1-audit-ui.js').read_text())
+    page.evaluate('SMD1SystemStatusUI.setup({developerAvailable:false})')
+    assert not page.locator('#d1SystemStatusOpen').is_visible()
+    page.evaluate('SMD1SystemStatusUI.setup({developerAvailable:true})')
+    page.locator('#d1SystemStatusOpen').click()
+    page.locator('.native-system-overview').wait_for()
+    assert page.locator('#d1SystemStatusList details').count()==3
+    assert page.locator('#d1SystemStatusList').get_by_text('退会者の再加入').count()==0
+    assert page.locator('.native-system-overview').inner_text()=='正常 1・設定有効 0・停止 1・要確認 1'
+    stopped=page.locator('details').filter(has_text='大会エントリー')
+    assert not stopped.evaluate('(x)=>x.open')
+    stopped.locator('summary').click()
+    assert stopped.evaluate('(x)=>x.open') and stopped.get_by_text('意図的停止').is_visible()
+    assert page.evaluate('calls')==1
+    assert page.evaluate('document.querySelector("#d1SystemStatusDialog").scrollWidth<=document.querySelector("#d1SystemStatusDialog").clientWidth+1')
+    page.evaluate("mode='fail'")
+    page.locator('#d1SystemStatusRefresh').click()
+    page.get_by_text('システム稼働状況を取得できませんでした。').wait_for()
+    assert page.locator('#d1SystemStatusList details').count()==0
+    assert page.locator('#d1SystemStatusRefresh').is_enabled()
+    page.evaluate("mode='pending'")
+    page.locator('#d1SystemStatusRefresh').click()
+    assert page.locator('#d1SystemStatusRefresh').is_disabled()
+    page.locator('#d1SystemStatusClose').click()
+    page.evaluate("resolveStatus({checkedAt:'2026-11-30T00:00:00.000Z',items:[{key:'worker',label:'late',state:'healthy',reason:'late'}]})")
+    page.wait_for_timeout(50)
+    assert page.locator('#d1SystemStatusList details').count()==0
+    assert page.evaluate('calls')==3
+    browser.close()
+print('Developer dashboard real Chromium: grouped details, state count, no excluded display, one-shot update, failure/retry, close and stale-response fence PASS')
