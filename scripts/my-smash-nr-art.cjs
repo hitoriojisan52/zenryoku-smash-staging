@@ -36,14 +36,16 @@ function approvedReference(id){
 }
 // Canonical opaque, non-animated 320px WebP, no ancillary chunks/metadata.
 // VP8 and VP8L are accepted; normalize RGB during preparation.
-function webp320(b){
+function webpSquare(b,size){
+ if(size!==320&&size!==240)return false;
  if(!Buffer.isBuffer(b)||b.length<26||b.length>60000||b.toString('ascii',0,4)!=='RIFF'||b.readUInt32LE(4)!==b.length-8||b.toString('ascii',8,12)!=='WEBP')return false;
  const type=b.toString('ascii',12,16),n=b.readUInt32LE(16);
  if(20+n+(n%2)!==b.length)return false;
- if(type==='VP8 ')return n>=10&&(b[20]&1)===0&&b[23]===0x9d&&b[24]===1&&b[25]===0x2a&&(b.readUInt16LE(26)&0x3fff)===320&&(b.readUInt16LE(28)&0x3fff)===320;
- if(type==='VP8L'&&n>=5&&b[20]===0x2f){const x=b.readUInt32LE(21);return (x&0x3fff)===319&&((x>>>14)&0x3fff)===319&&(x>>>28)===0;}
+ if(type==='VP8 ')return n>=10&&(b[20]&1)===0&&b[23]===0x9d&&b[24]===1&&b[25]===0x2a&&(b.readUInt16LE(26)&0x3fff)===size&&(b.readUInt16LE(28)&0x3fff)===size;
+ if(type==='VP8L'&&n>=5&&b[20]===0x2f){const x=b.readUInt32LE(21);return (x&0x3fff)===size-1&&((x>>>14)&0x3fff)===size-1&&(x>>>28)===0;}
  return false;
 }
+const webp320=b=>webpSquare(b,320);
 function loadNrArt(root){
  const base=path.join(root,'d1-staging/app-native'),dir=path.join(base,'art','nr-v2'),manifestPath=path.join(base,'my-smash-nr-catalog-v2-art-manifest.json');
  const m=JSON.parse(fs.readFileSync(manifestPath,'utf8'));
@@ -118,4 +120,4 @@ async function verifyNrDelivery(origin,assets,fetchImpl=fetch){
  }));
  return names.length;
 }
-module.exports={ids,approvedReference,approvedOriginalHashes,webp320,loadNrArt,loadNrArtworkUpdates,verifyNrDelivery};
+module.exports={ids,approvedReference,approvedOriginalHashes,webp320,webpSquare,loadNrArt,loadNrArtworkUpdates,verifyNrDelivery};

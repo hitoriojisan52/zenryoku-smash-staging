@@ -18,6 +18,9 @@ on:
       - 'scripts/app-native-legacy-assets.cjs'
       - 'scripts/sky-premium-art.cjs'
       - 'scripts/my-smash-nr-art.cjs'
+      - 'scripts/my-smash-nr-delivery.cjs'
+      - 'scripts/my-smash-nr-delivery.py'
+      - 'tests/check-my-smash-nr-delivery.cjs'
       - 'scripts/my-smash-nr-witness.cjs'
       - 'scripts/native-signed-collection.cjs'
       - 'style.css'
@@ -85,6 +88,9 @@ on:
       - 'scripts/app-native-legacy-assets.cjs'
       - 'scripts/sky-premium-art.cjs'
       - 'scripts/my-smash-nr-art.cjs'
+      - 'scripts/my-smash-nr-delivery.cjs'
+      - 'scripts/my-smash-nr-delivery.py'
+      - 'tests/check-my-smash-nr-delivery.cjs'
       - 'scripts/my-smash-nr-witness.cjs'
       - 'scripts/native-signed-collection.cjs'
       - 'style.css'
@@ -144,6 +150,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Prepare pinned build-only artwork encoder
+        run: |
+          python3 -m venv "$RUNNER_TEMP/nr-art-venv"
+          "$RUNNER_TEMP/nr-art-venv/bin/python" -m pip install --disable-pip-version-check --only-binary=:all: --no-deps Pillow==12.3.0
+          echo "ZS_NR_ART_PYTHON=$RUNNER_TEMP/nr-art-venv/bin/python" >> "$GITHUB_ENV"
       - name: Fetch exact PDF.js release and verify SHA-256
         run: bash scripts/native-receipt-pdf-fetch.sh
       - name: Native PDF canvas browser regression
@@ -155,6 +166,7 @@ jobs:
       - name: New environment and existing business regression
         run: |
           node --check scripts/app-native-business-stage.cjs
+          node tests/check-my-smash-nr-delivery.cjs
           bash -n scripts/native-receipt-helper-discover.sh
           node tests/check-app-native-receipt-witness.cjs
           node tests/check-app-native-business-stage.cjs
@@ -282,6 +294,11 @@ jobs:
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
+      - name: Prepare pinned build-only artwork encoder
+        run: |
+          python3 -m venv "$RUNNER_TEMP/nr-art-venv"
+          "$RUNNER_TEMP/nr-art-venv/bin/python" -m pip install --disable-pip-version-check --only-binary=:all: --no-deps Pillow==12.3.0
+          echo "ZS_NR_ART_PYTHON=$RUNNER_TEMP/nr-art-venv/bin/python" >> "$GITHUB_ENV"
       - name: Fetch exact PDF.js release and verify SHA-256
         run: bash scripts/native-receipt-pdf-fetch.sh
       - name: Ensure Japanese font for approved menu image rendering
