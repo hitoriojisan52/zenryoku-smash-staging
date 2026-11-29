@@ -661,5 +661,43 @@ const d=require('../scripts/app-native-business-stage.cjs');
  assert.throws(()=>d.setupWitnessSql(guestTables.filter(n=>n!=='guest_links'),true,true,true,true),/SCHEMA_WITNESS_INVALID/);
  assert.throws(()=>d.setupWitnessSql([...guestTables,'unknown_table'],true,true,true,true),/SCHEMA_WITNESS_INVALID/);
  assert.throws(()=>d.setupWitnessSql(guestTables,true,true,false,true),/SCHEMA_WITNESS_INVALID/);
+ {
+ // Exercise the actual direct-registration API, followed by promotion and
+ // withdrawal, against the same SQL deployed as the safety witness.
+ db.exec(require('node:fs').readFileSync(require('node:path').resolve(__dirname,'../d1-staging/app-native/developer-candidate.sql'),'utf8'));
+ const devId=db.prepare('SELECT bootstrap_admin_member_id AS id FROM app_setup_state').get().id;
+ db.prepare('INSERT INTO app_developer_accounts VALUES(?,?,1,1)').run(devId,'a'.repeat(64));
+ const nativeDb={prepare(s){const bind=(...v)=>({s,v,first:async()=>db.prepare(s).get(...v)||null,all:async()=>({success:true,results:db.prepare(s).all(...v)})});return {...bind(),bind};},async batch(ss){db.exec('BEGIN');try{const out=ss.map(({s,v})=>{const st=db.prepare(s);return {success:true,results:st.columns().length?st.all(...v):(st.run(...v),[])};});db.exec('COMMIT');return out;}catch(e){db.exec('ROLLBACK');throw e;}}};
+ const {manualRegisterMember,memberChange,applyMember}=await import('../d1-staging/app-native/member-write.mjs');
+ const now=new Date('2026-11-29T08:00:00Z'),opt={db:nativeDb,verifiedLineSubject:subject,session:{source:'liff',sub:subject,memberBinding:devId},auditHmacKey:'b'.repeat(64),now,developerEnabled:true};
+ const body={operationId:'TEST-MANUAL-REG-12345',lineUserId:'U'+'e'.repeat(32),displayName:'架空直接登録',nameKana:'カクウトウロク',identityConfirmed:true};
+ const witness=d.setupWitnessSql(guestTables,true,true,true,true,true,true),read=()=>db.prepare(witness).all(),manualRead=()=>db.prepare(d.manualMemberWitnessSql()).all();
+ const ready=()=>d.verifyMemberSetupWitness(read(),true,manualRead());
+ assert.equal(ready(),'ready');
+ assert.throws(()=>d.verifyMemberSetupWitness(read(),true,null),/MANUAL_MEMBER_WITNESS_MISMATCH/);
+ const normalSub='U'+'c'.repeat(32);
+ await applyMember({...opt,verifiedLineSubject:normalSub,body:{displayName:'架空通常申請',nameKana:'カクウ'}});
+ const reqId=db.prepare('SELECT request_id FROM registration_requests WHERE line_user_id=?').get(normalSub).request_id;
+ await memberChange('decide')({...opt,body:{requestId:reqId,approve:true,operationId:'TEST-NORMAL-APPROVE-12345'}});assert.equal(ready(),'ready');
+ const result=await manualRegisterMember({...opt,body});const mid=result.data.memberId;
+ assert.deepEqual(await manualRegisterMember({...opt,body}),result);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM registration_requests WHERE member_id=?').get(mid).n,0);
+ assert.equal(ready(),'ready');
+ assert.throws(()=>d.classifySetupWitness(db.prepare(d.setupWitnessSql(guestTables,true,true,true,true)).all(),true),/MEMBER_STATE_INCONSISTENT/);
+ const role=(to,from,op)=>memberChange('role')({...opt,body:{memberId:mid,role:to,expectedRole:from,operationId:op}});
+ await role('admin','member','TEST-MANUAL-ADMIN-12345');assert.equal(ready(),'ready');
+ await role('member','admin','TEST-MANUAL-MEMBER-12345');assert.equal(ready(),'ready');
+ // Invalid or duplicated registration origins fail even when the member exists.
+ const rejected=mutate=>{db.exec('SAVEPOINT invalid');try{mutate();assert.throws(ready,/MEMBER_STATE_INCONSISTENT|MANUAL_MEMBER_WITNESS_MISMATCH/);}finally{db.exec('ROLLBACK TO invalid; RELEASE invalid');}};
+ const insertAudit=(op,target,actor,record)=>db.prepare("INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,'member.manage.manual_register',?,?,?,?)").run(op,actor,now.toISOString(),target,JSON.stringify(record));
+ const record=(op,target)=>({requestHash:'c'.repeat(64),response:{operationId:op,action:'member.manage.manual_register',memberId:target,status:'approved',role:'member'}});
+ rejected(()=>db.prepare("INSERT INTO members(member_id,display_name,name_kana,line_user_id,active,is_admin) VALUES('M-UNPROVED','架空','カクウ',?,1,0)").run('U'+'f'.repeat(32)));
+ rejected(()=>insertAudit('TEST-DUPLICATE-12345',mid,devId,record('TEST-DUPLICATE-12345',mid)));
+ rejected(()=>insertAudit('TEST-ORPHAN-12345','M-MISSING',devId,record('TEST-ORPHAN-12345','M-MISSING')));
+ for(const [actor,field,value] of [[mid,'role','member'],[devId,'memberId','M-OTHER'],[devId,'role','admin'],[devId,'status','pending']])rejected(()=>{const target='M-UNPROVED';db.prepare("INSERT INTO members(member_id,display_name,name_kana,line_user_id,active,is_admin) VALUES(?, '架空','カクウ',?,1,0)").run(target,'U'+'f'.repeat(32));const op='TEST-INVALID-MANUAL-12345',v=record(op,target);v.response[field]=value;insertAudit(op,target,actor,v);});
+ rejected(()=>{const target='M-UNPROVED';db.prepare("INSERT INTO members(member_id,display_name,name_kana,line_user_id,active,is_admin) VALUES(?, '架空','カクウ',?,1,0)").run(target,'U'+'f'.repeat(32));const op='TEST-INVALID-HASH-12345',v=record(op,target);v.requestHash='z'.repeat(64);insertAudit(op,target,devId,v);});
+ await memberChange('withdraw')({...opt,body:{memberId:mid,confirmMemberId:mid,operationId:'TEST-MANUAL-WITHDRAW-12345'}});assert.equal(ready(),'ready');
+ console.log('Manual member registration deployment witness: actual registration, promotion, withdrawal, replay; missing/duplicate/orphan/forged receipt rejection PASS (offline)');
+ }
  db.close();console.log('New app business-stage auth-only deployment: schema, scoped upload, health and closed business routes PASS (offline)');
 })().catch(e=>{console.error(e);process.exitCode=1;});
