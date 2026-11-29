@@ -145,10 +145,9 @@ function expectedSchema(liff=false,deletion=false,memberState=false,receiptState
  const names=(type)=>[...sql.matchAll(new RegExp('\\bCREATE\\s+'+type+'\\s+(?:IF\\s+NOT\\s+EXISTS\\s+)?([a-zA-Z_][a-zA-Z0-9_]*)','gi'))].map(m=>m[1]);
  return {tables:[...new Set(names('TABLE'))].sort(),triggers:[...new Set(names('TRIGGER'))].filter(n=>!pinState||n!=='tr_p39_last_admin_update').filter(n=>!masterState||n!=='tr_developer_pin_last_admin_update').sort()};
 }
-function config(c,dir,assets){
+function config(c,dir,assets,initialOverrides){
  const p=path.join(dir,'wrangler.json');
  const worker=path.join(ROOT,'d1-staging/app-native/business-stage-worker.mjs'),entry=path.join(dir,'entry.mjs');
- const {initialOverrides}=require('./my-smash-nr-art.cjs').loadNrArtworkUpdates(ROOT);
  fs.writeFileSync(entry,'import {handleBusinessStage,handleBusinessStageScheduled} from '+JSON.stringify(worker)+';\nconst legacyAssets='+JSON.stringify(assets)+';\nconst nrInitialAssetOverrides='+JSON.stringify(initialOverrides)+';\nexport default {fetch:(req,env,ctx)=>handleBusinessStage(req,env,{legacyAssets,nrInitialAssetOverrides,waitUntil:ctx.waitUntil.bind(ctx)}),scheduled:async(controller,env)=>{await handleBusinessStageScheduled(controller,env);}};\n');
  fs.writeFileSync(p,JSON.stringify({name:NAME,main:entry,
   compatibility_date:'2026-11-24',workers_dev:true,d1_databases:[{binding:'APP_NATIVE_BFF_DB',database_name:DBNAME,database_id:c.id}]}));
@@ -1119,8 +1118,10 @@ async function main(){
  try{
   // One immutable generated snapshot for bundling and exact public-byte witnesses.
   // This is scoped to the current checked-out commit and deployment invocation.
-  const deploymentAssets=Object.freeze(require('./app-native-legacy-assets.cjs').legacyAssets(ROOT));
-  const conf=config(c,dir,deploymentAssets);
+  const nrDelivery=require('./my-smash-nr-delivery.cjs').prepareNrDelivery(ROOT,require('./app-native-legacy-assets.cjs').legacyAssets(ROOT));
+  const deploymentAssets=Object.freeze(nrDelivery.assets);
+  if(nrDelivery.optimized)console.log('ZS_APP_STAGE_NR_DELIVERY_OPTIMIZED: '+JSON.stringify({count:80,width:240,height:240,beforeBytes:nrDelivery.beforeBytes,afterBytes:nrDelivery.afterBytes}));
+  const conf=config(c,dir,deploymentAssets,nrDelivery.initialOverrides);
   if(mode==='recover-developer'){
    const liffId=liffIdFromSurface(c,surface),receiptUrl=receiptFromSurface(surface),flag=developerFromSurface(surface);
    if(liffId!=='2012771887-50YzlwL5'||c.messaging?.channel!=='2012782629'||!completeFromSurface(surface)||!memberFromSurface(surface)||!guestFromSurface(surface)||!receiptUrl||!longFromSurface(surface)||surface.cron.length!==1||surface.cron[0]!==CRON||!messaging.fromSurface(c,surface))stop('DEVELOPER_RECOVERY_SCOPE');
