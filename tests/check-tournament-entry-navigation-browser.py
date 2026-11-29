@@ -56,6 +56,9 @@ with sync_playwright() as p:
                 page.get_by_role('button',name='募集リンクをコピー').click()
                 expect(page.get_by_role('status')).to_contain_text('募集リンクをコピーしました')
                 assert page.evaluate('window.copied')=='https://liff.line.me/1234567890-Abcd1234?entry=tournamentEntry&tournamentId=alpha'
+                page.get_by_role('button',name='募集設定',exact=True).click()
+                assert page.evaluate('document.querySelector(".form .entry-heading").getBoundingClientRect().top>=document.querySelector(".app-header").getBoundingClientRect().bottom')
+                page.locator('.form').get_by_role('button',name='✕ 閉じる',exact=True).click()
             page.get_by_role('button',name='大会一覧').click();expect(page.get_by_text('別大会',exact=True)).to_be_visible()
         assert not errors,errors
         assert all(u.startswith('/d1-app/v1/') for u in calls)
