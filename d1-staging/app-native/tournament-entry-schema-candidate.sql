@@ -102,7 +102,7 @@ CREATE TABLE app_entry_association_years (
 -- Candidate-only extension. Existing membership/notification tables are untouched.
 ALTER TABLE app_entry_tournaments ADD COLUMN published INTEGER NOT NULL DEFAULT 0 CHECK(published IN (0,1));
 ALTER TABLE app_entry_categories ADD COLUMN ranks_json TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(ranks_json) AND json_type(ranks_json)='array');
-ALTER TABLE app_entry_categories ADD COLUMN gender_rule TEXT NOT NULL DEFAULT 'any' CHECK(gender_rule IN ('any','male','female','mixed_pair'));
+ALTER TABLE app_entry_categories ADD COLUMN gender_rule TEXT NOT NULL DEFAULT 'any' CHECK(gender_rule IN ('any','male','female','mixed_pair','trio_2m1f','trio_1m2f'));
 ALTER TABLE app_entry_players ADD COLUMN external_gender TEXT CHECK(external_gender IS NULL OR external_gender IN ('male','female'));
 ALTER TABLE app_entry_applications ADD COLUMN memo TEXT NOT NULL DEFAULT '';
 CREATE TABLE app_entry_profile_operations (

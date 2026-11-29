@@ -1,9 +1,10 @@
 // Entry routes are separate from the existing tournament-duty feature.
 // The caller must supply the existing verified, session-fenced D1 adapter.
 import {readEntryTournaments,readEntryProfiles,saveEntryProfile,saveEntryRank,saveEntryNotice,saveEntryTournament,changeEntryApplication,lookupEntryOperation} from './tournament-entry-native.mjs';
-const handlers=Object.freeze({list:readEntryTournaments,profiles:readEntryProfiles,profile:saveEntryProfile,rank:saveEntryRank,notice:saveEntryNotice,tournament:saveEntryTournament,application:changeEntryApplication,lookup:lookupEntryOperation});
+import {readEntryExport} from './tournament-entry-export.mjs';
+const handlers=Object.freeze({export:readEntryExport,list:readEntryTournaments,profiles:readEntryProfiles,profile:saveEntryProfile,rank:saveEntryRank,notice:saveEntryNotice,tournament:saveEntryTournament,application:changeEntryApplication,lookup:lookupEntryOperation});
 const writes=new Set(['profile','rank','notice','tournament','application']);
-const admins=new Set(['profiles','profile','rank','notice','tournament']);
+const admins=new Set(['export','profiles','profile','rank','notice','tournament']);
 export const entryErrorDetails=Object.freeze(['ENTRY_DUPLICATE_OR_COUNT','ENTRY_EXISTING_APPLICATIONS','ENTRY_EXTERNAL_CONSENT','ENTRY_EXTERNAL_REVIEW','ENTRY_FEE','ENTRY_FEE_UNRESOLVED','ENTRY_FIELDS','ENTRY_GENDER','ENTRY_MEMBER_CHANGED','ENTRY_RANK','ENTRY_RANK_KIND','ENTRY_REASON_REQUIRED','ENTRY_STALE','ENTRY_TERMINAL']);
 export const entryEnabled=(env,c)=>env.APP_NATIVE_TOURNAMENT_ENTRY_ENABLED==='true'&&c.membersEnabled===true&&c.participationEnabled===true;
 const fail=code=>{throw Object.assign(new Error(code),{code});};

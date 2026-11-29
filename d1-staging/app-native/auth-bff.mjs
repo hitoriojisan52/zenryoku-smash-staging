@@ -861,7 +861,7 @@ export async function handleAppNativeWorker(req,env,options={}){
    if(m.member_id!==s.memberBinding)deny(401,'unauthorized');
    if(selection.profiles&&m.is_admin!==1)deny(403,'forbidden');
    const nonce=random();
-   return new Response(entryPageHtml(options.legacyAssets['tournament-entry.html'],nonce,c.liffId),{headers:{...safe,'content-type':'text/html; charset=utf-8','x-robots-tag':'noindex, nofollow','content-security-policy':"default-src 'none'; script-src 'nonce-"+nonce+"'; style-src 'nonce-"+nonce+"'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"}});
+   return new Response(entryPageHtml(options.legacyAssets['tournament-entry.html'],nonce,c.liffId),{headers:{...safe,'content-type':'text/html; charset=utf-8','x-robots-tag':'noindex, nofollow','content-security-policy':"default-src 'none'; script-src 'self' 'nonce-"+nonce+"'; style-src 'nonce-"+nonce+"'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"}});
   }catch(e){if(e?.status===401&&selection)return redirect(selection.launch);return json(e?.status===403?403:404,{ok:false,error:e?.status===403?'forbidden':'not_found'});}
  }
  if(url.pathname==='/d1-app/liff/registration.html'){

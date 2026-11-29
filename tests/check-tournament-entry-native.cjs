@@ -85,6 +85,28 @@ const freeApply=(b)=>api.changeEntryApplication({db,verifiedLineSubject:subjects
 await freeApply(freeApp);assert.equal(pushes,1);await freeApply(freeApp);assert.equal(pushes,1);
 await makeCup('freeCup2','2027-03-02',{id:'single',name:'個人',playerCount:1,genderRule:'any',ranks:['2部','3部']});
 quotaLimit=5000;await freeApply({...freeApp,operationId:op(),applicationId:'freeApp2',tournamentId:'freeCup2'});assert.equal(pushes,1);
+// Export approved-only data with the latest eligible profile, never internal memo/LINE ID.
+const {readEntryExport}=await import('../d1-staging/app-native/tournament-entry-export.mjs');
+const exportCall=(m,tid,year=2026)=>readEntryExport({db,verifiedLineSubject:subjects[m],body:{tournamentId:tid,associationYear:year},now});
+await assert.rejects(exportCall('bob','assoc1'),e=>e.code==='forbidden');
+let exportData=await exportCall('admin','assoc1');assert.equal(exportData.applications.length,2);
+assert.equal(exportData.applications.find(x=>x.applicationId==='assocapp1').players[0].associationStatus,'registered');
+assert.equal(exportData.applications.find(x=>x.applicationId==='assocapp2').players[0].associationStatus,'not_registered');
+assert(!JSON.stringify(exportData).includes(subjects.alice));assert(!JSON.stringify(exportData).includes('memo'));
+const pv=(await pref()).members.find(m=>m.memberId==='alice');
+await call('saveEntryProfile','admin',{operationId:op(),memberId:'alice',expectedVersion:pv.version,gender:'female',birthDate:'2001-02-03',associationYears:[{year:2026,status:'not_registered'}]});
+exportData=await exportCall('admin','assoc1');assert.equal(exportData.applications.find(x=>x.applicationId==='assocapp1').players[0].birthDate,'2001-02-03');assert.equal(exportData.applications.find(x=>x.applicationId==='assocapp1').players[0].associationStatus,'not_registered');assert.equal((await exportCall('admin','assoc1',2027)).applications[0].players[0].associationStatus,'unset');
+assert.equal((await exportCall('admin','freeCup2')).applications.length,0); // pending only
+// Authentic trio composition, distinct from singles/same-sex doubles rank.
+const trio={id:'trio',name:'トリダブ',playerCount:3,genderRule:'trio_2m1f',ranks:['A','B'],fields:[{id:'team',label:'トリオ名',scope:'team',type:'text',required:true,maxLength:6,choices:[]}]};
+await makeCup('trioCup','2027-03-03',trio);
+const trioPlayers=[{memberId:'alice'},{memberId:'bob'},{memberId:null,name:'架空外部選手',affiliation:'架空',gender:'male',consent:true}];
+const trioApp={...makeApp('trioCup','trioApp','trio',trioPlayers[0],{team:{team:'全力組'},players:[{},{},{}]},'A'),players:trioPlayers};
+await reject('changeEntryApplication','admin',{...trioApp,players:[...trioPlayers.slice(0,2),{...trioPlayers[2],gender:'female'}]},'invalid_input','ENTRY_GENDER');
+await reject('changeEntryApplication','admin',{...trioApp,answers:{team:{team:'七文字以上の名前'},players:[{},{},{}]}},'invalid_input','ENTRY_FIELDS');
+await call('changeEntryApplication','admin',trioApp);
+assert.equal((await exportCall('admin','trioCup')).applications[0].players.length,3);
+console.log('PASS: approved-only export, current profile, registration year, admin authorization, trio gender and name-length constraints');
 console.log('PASS: free LINE adapter actual committed-receipt flow, provider payload, no replay, non-free quota refusal');
 console.log('PASS: recruitment state at date boundary, opt-in recipients, owner-only decision, no-op edits, unknown follower/quota, lost provider reply, disabled/no retroactive, commit receipt replay');
 console.log('PASS: entry notification global and recipient defaults, admin-only update, replay/lookup, stale version, demotion and withdrawal reset');
