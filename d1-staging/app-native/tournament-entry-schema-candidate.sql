@@ -150,3 +150,41 @@ CREATE TABLE app_entry_rank_operations (
  UNIQUE(member_id,rank_kind,version)
 );
 CREATE INDEX app_entry_player_history ON app_entry_players(member_id,application_id);
+
+-- Independent tournament notification preferences. No existing setting is changed.
+CREATE TABLE app_entry_notice_settings (
+ target TEXT PRIMARY KEY NOT NULL,
+ enabled INTEGER NOT NULL CHECK(enabled IN (0,1)),
+ version INTEGER NOT NULL CHECK(version>=1)
+);
+CREATE TABLE app_entry_notice_operations (
+ operation_id TEXT PRIMARY KEY NOT NULL,
+ actor_member_id TEXT NOT NULL,
+ request_hash TEXT NOT NULL,
+ at_raw TEXT NOT NULL,
+ target TEXT NOT NULL,
+ before_json TEXT NOT NULL CHECK(json_valid(before_json)),
+ response_json TEXT NOT NULL CHECK(json_valid(response_json))
+);
+-- Reset an opted-in recipient during the same transaction as demotion or withdrawal.
+-- Retain a version tombstone to prevent stale browser settings from reviving it.
+CREATE TRIGGER app_entry_notice_demote AFTER UPDATE OF is_admin,active ON members
+WHEN OLD.active=1 AND OLD.is_admin=1 AND (NEW.active<>1 OR NEW.is_admin<>1)
+BEGIN
+ UPDATE app_entry_notice_settings SET enabled=0,version=version+1 WHERE target='admin:'||OLD.member_id;
+END;
+CREATE TRIGGER app_entry_notice_withdraw AFTER DELETE ON members
+BEGIN
+ UPDATE app_entry_notice_settings SET enabled=0,version=version+1 WHERE target='admin:'||OLD.member_id;
+END;
+-- Post-commit notification claims. No retry queue and no persisted LINE identity.
+CREATE TABLE app_entry_notice_delivery (
+ operation_id TEXT PRIMARY KEY NOT NULL REFERENCES app_entry_operations(operation_id),
+ claim_id TEXT NOT NULL UNIQUE,
+ kind TEXT NOT NULL CHECK(kind IN ('application','decision')),
+ status TEXT NOT NULL CHECK(status IN ('processing','accepted','failed','unknown','skipped')),
+ reason TEXT NOT NULL,
+ recipient_count INTEGER NOT NULL DEFAULT 0 CHECK(recipient_count>=0),
+ at_raw TEXT NOT NULL,
+ finished_at_raw TEXT
+);

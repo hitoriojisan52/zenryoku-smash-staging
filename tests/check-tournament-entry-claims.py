@@ -23,7 +23,7 @@ def reject(c, fn):
 
 with tempfile.TemporaryDirectory() as tmp:
     p=Path(tmp)/'test.sqlite'
-    c=conn(p); c.executescript(schema.read_text())
+    c=conn(p); c.executescript("CREATE TABLE members(member_id TEXT PRIMARY KEY,active INTEGER,is_admin INTEGER);"); c.executescript(schema.read_text())
     with c:
         for t in ('t1','t2'):
             c.execute('INSERT INTO app_entry_tournaments(tournament_id,name,event_date,venue) VALUES(?,?,?,?)',(t,'架空大会','2027-01-01','架空会場'))
