@@ -13,6 +13,7 @@ module.exports=async function(assets){
  api=start('true','false');api.controls(false);
  for(const rarity of ['N','R','SR','UR','LR']){$('smashRevealDemoRarity').value=rarity;$('smashRevealDemoPlay').handlers.click();assert.equal($('smashRevealPreviewNote').hidden,false);assert.equal($('smashRevealLogo').hidden,true);assert.equal($('smashReveal').className,'smash-reveal smash-reveal-waiting'+({N:'',R:'',SR:' smash-omen-1',UR:' smash-omen-2',LR:' smash-omen-3'}[rarity]));assert.equal(timers.size,0);$('smashRevealTap').handlers.click();assert.doesNotMatch($('smashReveal').className,/smash-omen/);assert.equal(timers.size,1);const {f,ms}=[...timers.values()][0];assert.ok(ms>=1750);f();assert.equal($('smashRevealRarity').textContent,rarity);assert.equal($('smashRevealLogo').hidden,rarity!=='LR');$('smashSkip').handlers.click();}
  assert.equal(calls.length,0);reduced=true;$('smashRevealDemoRarity').value='SR';$('smashRevealDemoPlay').handlers.click();assert.equal($('smashRevealResult').hidden,true);$('smashRevealTap').handlers.click();assert.equal($('smashRevealResult').hidden,false);assert.equal(timers.size,0);api.clear();assert.equal($('smashReveal').hidden,true);assert.equal($('smashRevealArt').children.length,0);
+ await require('./check-my-smash-reveal-image-ui.cjs')(assets);
  await require('./check-my-smash-court-ui.cjs')(assets);
  await require('./check-my-smash-movie-ui.cjs')(assets);
  console.log('My Smash reveal: silent tap gate, no autoplay, 5 rarities, explicit skip only, LR logo, reduced motion, no preview API PASS');
