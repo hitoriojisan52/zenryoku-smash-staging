@@ -26,4 +26,8 @@ function prepareNrDelivery(root,legacy){
  const optimized=encode240(work.assets);
  return {assets:{...legacy,...optimized},initialOverrides:initial,optimized:true,beforeBytes:sum(work.assets),afterBytes:sum(optimized)};
 }
-module.exports={prepareNrDelivery,encode240,webp240};
+// Content tags for the actual public delivery bytes, never the audit snapshot.
+function nrDeliveryEtags(assets){
+ return Object.fromEntries(keys.filter(k=>Object.hasOwn(assets,k)).map(k=>[k,'"'+crypto.createHash('sha256').update(Buffer.from(assets[k],'base64')).digest('hex')+'"']));
+}
+module.exports={prepareNrDelivery,encode240,webp240,nrDeliveryEtags};
