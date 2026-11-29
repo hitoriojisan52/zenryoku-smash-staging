@@ -1,3 +1,5 @@
+import {autoMemberCards} from './my-smash-member-init.mjs';
+import {pauseMySmashIfPoolInvalid} from './my-smash-store.mjs';
 import {effectiveDutySql} from './effective-role.mjs';
 import {revokeAdminNotices} from './admin-notice-role.mjs';
 /** Dedicated app-native membership lifecycle. Default-off until schema/activation approval.
@@ -78,7 +80,7 @@ export async function lookupMemberChange({db,verifiedLineSubject:sub,body}={}){
  const a=parseAudit(await appNativeLookupOperation(db,body.operationId),op,actor,body.targetId);
  return done(a&&a.response.operationId===body.operationId?{status:'committed',result:a.response}:{status:'unknown'});
 }
-export const memberChange=action=>async({db,verifiedLineSubject:sub,body:b,auditHmacKey,now,developerEnabled=false,notificationEnabled=false}={})=>{
+export const memberChange=action=>async({db,verifiedLineSubject:sub,body:b,auditHmacKey,now,developerEnabled=false,notificationEnabled=false,mySmashAutoInitEnabled=false,mySmashSamplesEnabled=false}={})=>{
  exact(b,actions[action]);
  const target=targetFor(action,b),opId=b.operationId,op='member.manage.'+action;
  if(!idOk(target)||!opOk(opId))fail('invalid_input');
@@ -103,6 +105,7 @@ export const memberChange=action=>async({db,verifiedLineSubject:sub,body:b,audit
   if(mid){
    check('NOT EXISTS(SELECT 1 FROM withdrawal_history WHERE member_id=?)',mid);
    add('INSERT INTO members(member_id,display_name,line_user_id,active,is_admin,name_kana) VALUES(?,?,?,1,0,?)',mid,p.display_name,p.line_user_id,p.name_kana);one();
+   if(mySmashAutoInitEnabled)statements.push(...await autoMemberCards(db,{memberId:mid,actor,at,auditHmacKey,samples:mySmashSamplesEnabled}));
   }
   add("UPDATE registration_requests SET status=?,decided_by_member_id=?,decided_at_raw=?,member_id=? WHERE request_id=? AND status='pending'",b.approve?'approved':'rejected',actor,at,mid,target);one();
   response.requestId=target;response.status=b.approve?'approved':'rejected';
@@ -139,6 +142,7 @@ export const memberChange=action=>async({db,verifiedLineSubject:sub,body:b,audit
    }
    add('UPDATE members SET is_admin=? WHERE member_id=? AND active=1',b.role==='admin'?1:0,target);one();
    check('EXISTS(SELECT 1 FROM members m WHERE m.member_id=? AND m.active=1 AND '+roleSql(db)+'=?)',target,b.role);
+   if(mySmashAutoInitEnabled){if(b.role==='admin')statements.push(...await autoMemberCards(db,{memberId:target,actor,at,auditHmacKey,admin:true,samples:mySmashSamplesEnabled}));statements.push(pauseMySmashIfPoolInvalid(db));}
    if(notificationEnabled&&t.is_admin===1&&b.role!=='admin')statements.push(...revokeAdminNotices(db,{actor,memberId:target,at,roleOperationId:opId,requestHash:hash}));
    response.memberId=target;response.role=b.role;
   }else{
@@ -146,6 +150,7 @@ export const memberChange=action=>async({db,verifiedLineSubject:sub,body:b,audit
    check('EXISTS(SELECT 1 FROM members WHERE member_id=? AND active=1 AND is_admin=0 AND display_name=?)',target,t.display_name);
    add("INSERT INTO withdrawal_history(member_id,display_name,withdrawn_at_raw,withdrawn_by_member_id,state,operation_id) VALUES(?,?,?,?,'processing',?)",target,t.display_name,at,actor,opId);one();
    add('UPDATE members SET active=0 WHERE member_id=? AND active=1 AND is_admin=0',target);one();
+   if(mySmashAutoInitEnabled)statements.push(pauseMySmashIfPoolInvalid(db));
    add('DELETE FROM team_memberships WHERE member_id=?',target);
    add('DELETE FROM registration_requests WHERE line_user_id=?',t.line_user_id);
    add('UPDATE guest_links SET revoked_at_raw=? WHERE issued_by_member_id=? AND revoked_at_raw IS NULL',at,target);
@@ -174,7 +179,7 @@ function manualReceipt(a,actor,operationId){
  const x=v?.response;
  return /^[a-f0-9]{64}$/.test(v?.requestHash||'')&&x?.operationId===operationId&&x.action===manualOperation&&x.memberId===a.target_id&&idOk(x.memberId)&&x.status==='approved'&&x.role==='member'?v:null;
 }
-export async function manualRegisterMember({db,session:s,body:b,auditHmacKey,now}={}){
+export async function manualRegisterMember({db,session:s,body:b,auditHmacKey,now,mySmashAutoInitEnabled=false,mySmashSamplesEnabled=false}={}){
  exact(b,['operationId','lineUserId','displayName','nameKana','identityConfirmed']);
  if(!opOk(b.operationId))fail('invalid_input');
  if(typeof b.lineUserId!=='string'||!/^U[0-9a-f]{32}$/.test(b.lineUserId))fail('invalid_input','MANUAL_LINE_ID');
@@ -191,6 +196,7 @@ export async function manualRegisterMember({db,session:s,body:b,auditHmacKey,now
  await batch(db,[
   guard(db,ready+" AND EXISTS(SELECT 1 FROM members m JOIN app_developer_accounts d ON d.member_id=m.member_id WHERE m.member_id=? AND m.line_user_id=? AND m.active=1 AND m.is_admin=1 AND d.elevated=1) AND NOT EXISTS(SELECT 1 FROM members WHERE line_user_id=?) AND NOT EXISTS(SELECT 1 FROM registration_requests WHERE line_user_id=?) AND NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=?)",actor,s.sub,sub,sub,op),
   q(db,'INSERT INTO members(member_id,display_name,line_user_id,active,is_admin,name_kana) VALUES(?,?,?,1,0,?)',mid,name,sub,kana),changed(db),
+  ...(mySmashAutoInitEnabled?await autoMemberCards(db,{memberId:mid,actor,at,auditHmacKey,samples:mySmashSamplesEnabled}):[]),
   q(db,'INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,?,?,?,?,?)',op,manualOperation,actor,at,mid,JSON.stringify({requestHash:hash,response})),changed(db)
  ]);
  return done(response);

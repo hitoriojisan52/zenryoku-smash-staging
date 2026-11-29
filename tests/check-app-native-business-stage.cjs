@@ -347,8 +347,23 @@ const d=require('../scripts/app-native-business-stage.cjs');
  }
  assert.match(assets['attendance.html'],/id="attendanceForm"/);
  assert.match(assets['attendance.html'],/d1-live-transport.js/);
- const scriptSha=require('node:crypto').createHash('sha256').update(assets['live.js']).digest('hex');
- assert.ok(assets['live.html'].includes('src="live.js?v='+scriptSha+'"'));
+ // Every existing content-versioned reference must match the final served JS.
+ const revisionPages={
+  'live.html':['visitor-approval.js','d1-local-ui.js','live.js','date-format.js'],
+  'match.html':['match.js','date-format.js'],
+  'match-view.html':['match.js','date-format.js'],
+  'visitor.html':['date-format.js','cash-reconcile.js','d1-live-transport.js','stage-ui.js','d1-ui-interaction.js','d1-visitor-review.js','d1-visitor.js'],
+  'visitor-admin.html':['date-format.js','d1-live-transport.js','stage-ui.js','d1-ui-interaction.js','d1-visitor-admin-review.js','d1-visitor-admin.js'],
+  'schedule-master.html':['date-format.js','cash-reconcile.js','d1-live-transport.js','stage-ui.js','d1-ui-interaction.js','d1-schedule-master.js','d1-local-ui.js']
+ };
+ for(const [page,names] of Object.entries(revisionPages)){
+  const sources=[...assets[page].matchAll(/<script\b[^>]*\bsrc="([^"]+)"[^>]*>/g)].map(m=>m[1]);
+  for(const name of names){
+   const expected=name+'?v='+require('node:crypto').createHash('sha256').update(assets[name]).digest('hex');
+   assert.deepEqual(sources.filter(src=>src.split('?')[0]===name),[expected],page+' '+name);
+  }
+  assert.deepEqual(sources.filter(src=>/\?v=[0-9a-f]{64}$/.test(src)).map(src=>src.split('?')[0]).sort(),[...names].sort(),page+' revision coverage');
+ }
  assert.match(assets['live.html'],/<form id="ledgerEditForm" novalidate>/);
  assert.match(assets['live.html'],/<span class="sky-legacy-symbol">💴 <\/span>立替精算<\/h2><p class="native-entry-description">/);assert.match(assets['live.html'],/id="ledgerEditTitle">📊 収支を追加<\/h2>/);assert.match(assets['stage-ui.css'],/#reimbursementForm,\.stage-ui #ledgerEditForm\{padding:6px 9px 8px\}/);
  assert.match(assets['live.js'],/収支の内容を修正してください。/);
