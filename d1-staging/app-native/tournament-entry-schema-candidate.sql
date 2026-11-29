@@ -223,3 +223,34 @@ CREATE TABLE app_entry_reward_receipts (
 CREATE INDEX app_entry_reward_run ON app_entry_reward_receipts(run_id);
 CREATE TRIGGER app_entry_reward_no_update BEFORE UPDATE ON app_entry_reward_receipts BEGIN SELECT RAISE(ABORT,'ENTRY_REWARD_IMMUTABLE'); END;
 CREATE TRIGGER app_entry_reward_no_delete BEFORE DELETE ON app_entry_reward_receipts BEGIN SELECT RAISE(ABORT,'ENTRY_REWARD_IMMUTABLE'); END;
+
+-- Shared layout-only versions and exact prepared submission copies. Never
+-- public, never transmitted to the association by this application.
+CREATE TABLE app_entry_document_operations (
+ operation_id TEXT PRIMARY KEY NOT NULL,
+ actor_member_id TEXT NOT NULL,
+ request_hash TEXT NOT NULL CHECK(length(request_hash)=64),
+ response_json TEXT NOT NULL CHECK(json_valid(response_json)),
+ at_raw TEXT NOT NULL
+);
+CREATE TABLE app_entry_shared_layouts (
+ template_hash TEXT NOT NULL CHECK(length(template_hash)=64),
+ version INTEGER NOT NULL CHECK(version>=1),
+ operation_id TEXT NOT NULL UNIQUE REFERENCES app_entry_document_operations(operation_id),
+ settings_json TEXT NOT NULL CHECK(json_valid(settings_json) AND length(settings_json)<=64000),
+ PRIMARY KEY(template_hash,version)
+);
+CREATE TABLE app_entry_submission_copies (
+ tournament_id TEXT NOT NULL REFERENCES app_entry_tournaments(tournament_id),
+ version INTEGER NOT NULL CHECK(version>=1),
+ operation_id TEXT NOT NULL UNIQUE REFERENCES app_entry_document_operations(operation_id),
+ association_year INTEGER NOT NULL CHECK(association_year BETWEEN 1900 AND 9999),
+ snapshot_hash TEXT NOT NULL CHECK(length(snapshot_hash)=64),
+ content_hash TEXT NOT NULL CHECK(length(content_hash)=64),
+ file_base64 TEXT NOT NULL CHECK(length(file_base64) BETWEEN 4 AND 699052),
+ size_bytes INTEGER NOT NULL CHECK(size_bytes BETWEEN 1 AND 524288),
+ application_count INTEGER NOT NULL CHECK(application_count>=1),
+ PRIMARY KEY(tournament_id,version)
+);
+CREATE TRIGGER app_entry_layout_immutable BEFORE UPDATE ON app_entry_shared_layouts BEGIN SELECT RAISE(ABORT,'ENTRY_LAYOUT_IMMUTABLE'); END;
+CREATE TRIGGER app_entry_submission_immutable BEFORE UPDATE ON app_entry_submission_copies BEGIN SELECT RAISE(ABORT,'ENTRY_SUBMISSION_IMMUTABLE'); END;

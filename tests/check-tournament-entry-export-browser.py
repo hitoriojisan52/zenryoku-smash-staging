@@ -80,6 +80,27 @@ with sync_playwright() as p:
     page.get_by_role('button',name='入力設定をこの端末に保存').click();page.get_by_text('入力位置だけを保存しました。').wait_for();assert page.evaluate("[...localStorage.data.values()].length") == 1
     assert '更新済み選手' not in page.evaluate("[...localStorage.data.values()][0]")
     page.get_by_role('button',name='承認済み情報・原本を読み込む').click();page.get_by_role('button',name='保存した入力設定を読み込む').click();assert page.locator('fieldset input[type=text]').input_value()=='B1';assert download.is_disabled();page.get_by_role('button',name='入力先・不足項目を確認').click();assert download.is_enabled();print('PASS layout save/reload UI, confirmation required again')
+    # Actual SQLite/D1-style API via stdio and real browser-generated workbook.
+    import subprocess
+    proc=subprocess.Popen(['node',str(ROOT/'tests/tournament-entry-browser-fixture.cjs')],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
+    assert proc.stdout.readline().strip()=='fixture ready'
+    def call_api(route,body):
+        proc.stdin.write(json.dumps({'route':route,'role':'admin','body':body},ensure_ascii=False)+'\n');proc.stdin.flush();return json.loads(proc.stdout.readline())
+    try:
+        approved=call_api('application',{'operationId':'archive-fixture-approved','applicationId':'archive-app','tournamentId':'cup1','expectedVersion':0,'ownerMemberId':'member','categoryId':'single','action':'approve','rank':None,'players':[{'memberId':'member'}],'reason':'','memo':'','ackExternalDuplicate':False});assert approved['ok'],approved
+        # about:blank lacks secure-context Web Crypto; SHA256 is bridged to
+        # Python, and independently verified by the real Node service.
+        import hashlib
+        page.set_content('<main></main>');page.expose_function('fixtureDigest',lambda v:list(hashlib.sha256(bytes(v)).digest()));page.evaluate("Object.defineProperty(crypto,'subtle',{value:{digest:async(alg,bytes)=>Uint8Array.from(await fixtureDigest(Array.from(bytes))).buffer}});Object.defineProperty(crypto,'randomUUID',{value:()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,'0')).join('')})")
+        page.expose_function('archiveApi',lambda route,body:call_api(route,body));page.on('dialog',lambda d:d.accept());page.evaluate("""async source=>{const u=URL.createObjectURL(new Blob([source],{type:'text/javascript'}));window.xlsx=await import(u);URL.revokeObjectURL(u);const call=async(route,body)=>{const r=await archiveApi(route,body);if(!r.ok)throw Object.assign(Error(r.code),{code:r.code});return r.data};window.mount=()=>xlsx.openEntryExport({parent:document.querySelector('main'),tournament:{tournamentId:'cup1',eventDate:'2027-01-10'},call,save:async(body,after)=>{await call('document-save',{...body,operationId:'entry-'+crypto.randomUUID()});await after()}});mount()}""",SOURCE)
+        def load_original():
+            page.locator('input[type=file]').set_input_files({'name':'fixture.xlsx','mimeType':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','buffer':synthetic()});page.get_by_role('button',name='承認済み情報・原本を読み込む').click();page.get_by_text('承認済み 1組。',exact=False).wait_for()
+        load_original();page.get_by_role('button',name='＋ 入力項目追加').click();page.locator('fieldset input[type=text]').fill('B1');page.get_by_role('button',name='入力先・不足項目を確認').click();page.get_by_role('button',name='共有設定に保存').click();page.get_by_text('共有設定を保存しました。',exact=False).wait_for();page.get_by_role('button',name='提出用ファイルを保存').click();page.get_by_text('提出用ファイルを保存しました。',exact=False).wait_for();page.get_by_role('button',name='第1版をダウンロード').wait_for()
+        with page.expect_download() as info:page.get_by_role('button',name='第1版をダウンロード').click()
+        saved=Path(info.value.path()).read_bytes();verify(synthetic(),saved,[('xl/worksheets/sheet1.xml','B1','架空花子')]);assert saved==base64.b64decode(call_api('document-read',{'mode':'copy','tournamentId':'cup1','version':1})['data']['fileBase64'])
+        page.get_by_role('button',name='閉じる',exact=True).click();page.evaluate('mount()');load_original();page.get_by_role('button',name='共有設定を読み込む').click();page.get_by_text('共有設定を読み込みました。',exact=False).wait_for();assert page.locator('fieldset input[type=text]').input_value()=='B1';assert page.get_by_role('button',name='提出用ファイルを保存').is_disabled();print('PASS real browser + SQLite fixture: shared settings roundtrip, exact archived XLSX retrieval, fresh preview required')
+    finally:
+        proc.stdin.close();proc.wait(timeout=10)
     # Mount candidate extraction UI separately: no automatic form or DB writes.
     page.set_content('<main><input id="name"><input id="date" type="date"><input id="venue"><input id="deadline" type="date"><input id="local" value="preserve"><div id="guide"></div></main>')
     doc_source=(ROOT/'d1-staging/app-native/d1-tournament-entry-documents.js').read_text()
