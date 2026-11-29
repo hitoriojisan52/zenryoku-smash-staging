@@ -9,6 +9,7 @@ import {uploadReceipt,readReceipt,lookupReceipt,listReceiptReview,inspectReceipt
 import {createReceiptGasStore} from './receipt-gas-store.mjs';
 import {changeTournament,lookupTournament,readTournaments,tournamentErrorDetails} from './tournament-native.mjs';
 import {entryRoutes,entryEnabled,entryRole,entryRoleBoundDb,entryRecheck,entryErrorDetails} from './tournament-entry-routes.mjs';
+import {observeEntryLiff,sendFreeEntryNotice} from './tournament-entry-line.mjs';
 import {entryLaunchTarget,entryPageSelection,entryRegistrationSelection,entryPageHtml,entryRegistrationHtml,entryManagementHtml,entrySmashHtml} from './tournament-entry-navigation.mjs';
 import {mySmashRead,assertMySmashAccess,mySmashMemberPublicEnabled} from './my-smash-read.mjs';
 import {readMySmashTitles} from './my-smash-titles.mjs';
@@ -36,7 +37,7 @@ import {addAppNativeSchedule,lookupAppNativeScheduleAdd} from './schedule-add.mj
 import {confirmAppNativeSchedule,lookupAppNativeScheduleConfirm} from './schedule-confirm.mjs';
 import {editAppNativeSchedule,lookupAppNativeScheduleEdit} from './schedule-edit.mjs';
 import {previewAppNativeScheduleDelete,deleteAppNativeSchedule,lookupAppNativeScheduleDelete,readAppNativeDeletedPracticeList} from './schedule-delete.mjs';
-import {queueRichMenu,sendVisitorNotification,messagingReady,readMessageQuota} from './line-messaging.mjs';
+import {queueRichMenu,sendVisitorNotification,messagingReady,readMessageQuota,issueMessagingToken} from './line-messaging.mjs';
 import {menuReady,participantTallId} from './rich-menu.mjs';
 import {directMenuScreens} from './rich-menu-tabs.mjs';
 
@@ -248,7 +249,7 @@ async function startLiff(req,c,clock){
  h.append('set-cookie',cookie(B,browser,row.expires_at-now));h.append('set-cookie',clear(S));
  return new Response(JSON.stringify({ok:true,data:{challenge}}),{status:200,headers:h});
 }
-async function exchangeLiff(req,c,clock,fetchImpl){
+async function exchangeLiff(req,c,clock,fetchImpl,env,waitUntil){
  requireApi(req,c,true);
  const b=await readBody(req,20000);
  if(Object.keys(b).length!==3||!TOKEN.test(b.challenge||'')||typeof b.idToken!=='string'||typeof b.accessToken!=='string')deny(400,'invalid_input');
@@ -278,6 +279,9 @@ async function exchangeLiff(req,c,clock,fetchImpl){
  const h=new Headers({...safe,'content-type':'application/json; charset=utf-8'});
  if(plan)h.append('set-cookie',cookie(B,getCookie(req,B),plan.browserExpiry-at));
  h.append('set-cookie',cookie(S,sessionRaw,(plan?plan.expiry:expiry)-at));
+ // The access token and subject have already been verified and session committed.
+ // Never accept a client-supplied friend flag; notification observation cannot fail login.
+ if(entryEnabled(env,c)){const task=observeEntryLiff(env,proof.subject,b.accessToken,{fetchImpl,clock}).catch(()=>false);try{if(typeof waitUntil==='function')waitUntil(task);else await task;}catch{}}
  return new Response(JSON.stringify({ok:true}),{status:200,headers:h});
 }
 async function session(req,c,clock,requireCsrf,allowApprovedStatus=false){
@@ -416,7 +420,7 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchIm
   if([P+'auth/liff/challenge',P+'auth/liff/exchange'].includes(path)){
    if(!c.liffId||env.APP_NATIVE_BUSINESS_ENABLED!=='true'||env.ZS_APP_STAGE_SCHEDULE_UI!=='true')deny(404,'not_found');
    if(req.method!=='POST')deny(405,'method_not_allowed');
-   return await (path.endsWith('/challenge')?startLiff(req,c,clock):exchangeLiff(req,c,clock,fetchImpl));
+   return await (path.endsWith('/challenge')?startLiff(req,c,clock):exchangeLiff(req,c,clock,fetchImpl,env,waitUntil));
   }
   // Only the Tall roster can reuse a recent verified LIFF access-token binding.
   // Cookie possession alone is insufficient: match the current SDK token and
@@ -647,7 +651,7 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchIm
   // The existing native adapters recheck live D1 membership, and writes include
   // current admin + setup state in their transaction SQL. No client role/subject.
   const groupTarget=path===P+'member/manage/list'&&notificationEnabled(env)?await notificationGroupTarget(env,c.db):null;
-  const value=await action({mySmashAutoInitEnabled:mySmashAutoInitEnabled(env,c),session:smashRoute?{...s,mySmashMemberPublic:memberPublic}:s,mySmashStoreEnabled:env.APP_NATIVE_MY_SMASH_STORE_ENABLED==='true',mySmashMutationsEnabled:mySmashEnabled(env,c)&&env.APP_NATIVE_MY_SMASH_STORE_ENABLED==='true'&&env.APP_NATIVE_MY_SMASH_MUTATIONS_ENABLED==='true',mySmashImageEnabled:env.APP_NATIVE_MY_SMASH_IMAGE_ENABLED==='true',mySmashManagedEnabled:env.APP_NATIVE_MY_SMASH_MANAGED_ENABLED==='true'&&env.APP_NATIVE_MY_SMASH_IMAGE_ENABLED==='true',mySmashNrRefreshAssets:(path===P+'my-smash/admin/read'||path===P+'my-smash/admin/change'&&body?.action==='nrCatalogRefresh')&&c.developerEnabled&&memberPublic&&env.APP_NATIVE_MY_SMASH_NR_REFRESH_ENABLED==='true'?(nrInitialAssetOverrides&&Object.keys(nrInitialAssetOverrides).length?{...legacyAssets,...nrInitialAssetOverrides}:legacyAssets):null,mySmashMarksEnabled:false,mySmashSamplesEnabled:mySmashSamplesEnabled(env),mySmashValidationOnly:env.APP_NATIVE_MY_SMASH_VALIDATION_ONLY==='true',db:entryRoute?entryRoleBoundDb(sessionBoundDb(c,s,clock,allowStatus,developerOnly),s,entryActorRole):sessionBoundDb(c,s,clock,allowStatus,developerOnly),developerEnabled:c.developerEnabled,notificationEnabled:notificationEnabled(env),notificationGroupConfigured:!!groupTarget,notificationSendEnabled:notificationSendEnabled(env)||!!groupTarget&&notificationFollowSendEnabled(env),applicationNotificationSendEnabled:applicationNotificationSendEnabled(env),verifiedLineSubject:s.sub,body,auditHmacKey:c.auditKey,now:clock(),origin:c.origin,membersEnabled:c.membersEnabled,participationEnabled:c.participationEnabled,ledgerEnabled:c.ledgerEnabled,store,onMemberCommitted:path===P+'member/apply'&&notificationEnabled(env)?notice=>{const task=sendMemberApplicationNotification(env,notice,{fetchImpl,clock});if(typeof waitUntil==='function'){waitUntil(task);return;}return task;}:undefined,onVisitorCommitted:[P+'visitor/request',P+'visitor/decide'].includes(path)?notice=>sendVisitorNotification(env,notice,{fetchImpl,deliver:notificationEnabled(env)?delivery=>sendCommittedBusinessNotice(env,{...notice,kind:notice.kind==='request'?'visitor':'decision'},delivery,{fetchImpl,clock}):undefined}):undefined});
+  const value=await action({mySmashAutoInitEnabled:mySmashAutoInitEnabled(env,c),session:smashRoute?{...s,mySmashMemberPublic:memberPublic}:s,mySmashStoreEnabled:env.APP_NATIVE_MY_SMASH_STORE_ENABLED==='true',mySmashMutationsEnabled:mySmashEnabled(env,c)&&env.APP_NATIVE_MY_SMASH_STORE_ENABLED==='true'&&env.APP_NATIVE_MY_SMASH_MUTATIONS_ENABLED==='true',mySmashImageEnabled:env.APP_NATIVE_MY_SMASH_IMAGE_ENABLED==='true',mySmashManagedEnabled:env.APP_NATIVE_MY_SMASH_MANAGED_ENABLED==='true'&&env.APP_NATIVE_MY_SMASH_IMAGE_ENABLED==='true',mySmashNrRefreshAssets:(path===P+'my-smash/admin/read'||path===P+'my-smash/admin/change'&&body?.action==='nrCatalogRefresh')&&c.developerEnabled&&memberPublic&&env.APP_NATIVE_MY_SMASH_NR_REFRESH_ENABLED==='true'?(nrInitialAssetOverrides&&Object.keys(nrInitialAssetOverrides).length?{...legacyAssets,...nrInitialAssetOverrides}:legacyAssets):null,mySmashMarksEnabled:false,mySmashSamplesEnabled:mySmashSamplesEnabled(env),mySmashValidationOnly:env.APP_NATIVE_MY_SMASH_VALIDATION_ONLY==='true',db:entryRoute?entryRoleBoundDb(sessionBoundDb(c,s,clock,allowStatus,developerOnly),s,entryActorRole):sessionBoundDb(c,s,clock,allowStatus,developerOnly),developerEnabled:c.developerEnabled,notificationEnabled:notificationEnabled(env),notificationGroupConfigured:!!groupTarget,notificationSendEnabled:notificationSendEnabled(env)||!!groupTarget&&notificationFollowSendEnabled(env),applicationNotificationSendEnabled:applicationNotificationSendEnabled(env),verifiedLineSubject:s.sub,body,auditHmacKey:c.auditKey,now:clock(),origin:c.origin,membersEnabled:c.membersEnabled,participationEnabled:c.participationEnabled,ledgerEnabled:c.ledgerEnabled,store,onEntryCommitted:entryRoute?.name==='application'&&env.APP_NATIVE_TOURNAMENT_ENTRY_SEND_ENABLED==='true'?event=>{const task=sendFreeEntryNotice(env,event,{messagingReady,readQuota:readMessageQuota,issueToken:issueMessagingToken,fetchImpl,clock});if(typeof waitUntil==='function'){waitUntil(task);return;}return task;}:undefined,onMemberCommitted:path===P+'member/apply'&&notificationEnabled(env)?notice=>{const task=sendMemberApplicationNotification(env,notice,{fetchImpl,clock});if(typeof waitUntil==='function'){waitUntil(task);return;}return task;}:undefined,onVisitorCommitted:[P+'visitor/request',P+'visitor/decide'].includes(path)?notice=>sendVisitorNotification(env,notice,{fetchImpl,deliver:notificationEnabled(env)?delivery=>sendCommittedBusinessNotice(env,{...notice,kind:notice.kind==='request'?'visitor':'decision'},delivery,{fetchImpl,clock}):undefined}):undefined});
   if(menuSubject&&value?.ok===true)queueRichMenu(env,menuSubject,{fetchImpl,waitUntil});
   // Recheck session before returning reads and receipts, including replay results.
   try{const after=await session(req,c,clock,true,allowStatus);if(entryRoute)await entryRecheck(c.db,s,after,entryRoute,entryActorRole);if(developerOnly&&!await developerAuthorized(c.db,s.sub,s.memberBinding))deny(403,'forbidden');if(tournamentRoutes.has(path)&&!await one(c,'SELECT member_id FROM members WHERE member_id=? AND line_user_id=? AND active=1 AND is_admin=1',s.memberBinding,s.sub))deny(403,'forbidden');}catch(e){

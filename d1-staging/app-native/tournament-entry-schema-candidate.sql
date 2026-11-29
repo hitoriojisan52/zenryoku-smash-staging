@@ -188,3 +188,21 @@ CREATE TABLE app_entry_notice_delivery (
  at_raw TEXT NOT NULL,
  finished_at_raw TEXT
 );
+
+-- Friendship evidence from verified provider events or a verified LIFF token.
+-- No LINE ID/token or nonmember record. Old evidence cannot resurrect a block.
+CREATE TABLE app_entry_friendship (
+ member_id TEXT PRIMARY KEY NOT NULL,
+ subject_hash TEXT NOT NULL CHECK(length(subject_hash)=64),
+ observed_ms INTEGER NOT NULL CHECK(observed_ms>=0),
+ following INTEGER NOT NULL CHECK(following IN (0,1))
+);
+CREATE TRIGGER app_entry_friendship_withdraw AFTER DELETE ON members
+BEGIN
+ DELETE FROM app_entry_friendship WHERE member_id=OLD.member_id;
+END;
+CREATE TRIGGER app_entry_friendship_identity_change AFTER UPDATE OF line_user_id,active ON members
+WHEN NEW.line_user_id IS NOT OLD.line_user_id OR NEW.active<>1
+BEGIN
+ DELETE FROM app_entry_friendship WHERE member_id=OLD.member_id;
+END;

@@ -73,6 +73,19 @@ quota={limit:200,used:0};sendStatus='throw';const secondApprove={...second,opera
 gate=false;const end={...secondApprove,operationId:op(),action:'reject',expectedVersion:2,reason:'取り消し'};await apply('admin',end);gate=true;assert.equal(await fire(lastEvent),'skipped');assert.equal(deliveries.length,4);
 // A lost DB reply is recovered by receipt, but must never invoke the notification hook.
 const third={...noticeApp,operationId:op(),applicationId:'noticeApp3'};const oldCallbacks=callbacks;lose=true;assert.equal((await apply('bob',third)).status,'pending');assert.equal(callbacks,oldCallbacks);
+// Actual free adapter uses only the existing quota/token helper and Messaging API; mock transport.
+const free=await import('../d1-staging/app-native/tournament-entry-line.mjs');
+const freeEnv={APP_NATIVE_BFF_DB:db,APP_NATIVE_AUDIT_HMAC_KEY:key,APP_NATIVE_TOURNAMENT_ENTRY_ENABLED:'true',APP_NATIVE_TOURNAMENT_ENTRY_SEND_ENABLED:'true',APP_NATIVE_MESSAGING_BOT_ID:'U'+'f'.repeat(32),APP_NATIVE_LIFF_ID:'1234567890-Abcd1234'};
+await free.observeEntryWebhook(freeEnv,{type:'follow',mode:'active',source:{type:'user',userId:subjects.admin},timestamp:now.getTime()},now);
+await makeCup('freeCup','2027-03-01',{id:'single',name:'個人',playerCount:1,genderRule:'any',ranks:['2部','3部']});
+let pushes=0,quotaLimit=200;
+const freeOptions={messagingReady:()=>true,clock:()=>now,readQuota:async()=>({limit:quotaLimit,used:199}),issueToken:async()=> 'fictional-provider-token',fetchImpl:async(url,opts)=>{pushes++;assert.equal(url,'https://api.line.me/v2/bot/message/push');assert.equal(JSON.parse(opts.body).to,subjects.admin);assert(opts.headers['X-Line-Retry-Key']);return new Response('{}',{status:200});}};
+const freeApp={...makeApp('freeCup','freeApp','single',{memberId:'bob'},empty,'3部'),ownerMemberId:'bob',action:'submit'};
+const freeApply=(b)=>api.changeEntryApplication({db,verifiedLineSubject:subjects.bob,body:b,auditHmacKey:key,now,onEntryCommitted:e=>free.sendFreeEntryNotice(freeEnv,e,freeOptions)});
+await freeApply(freeApp);assert.equal(pushes,1);await freeApply(freeApp);assert.equal(pushes,1);
+await makeCup('freeCup2','2027-03-02',{id:'single',name:'個人',playerCount:1,genderRule:'any',ranks:['2部','3部']});
+quotaLimit=5000;await freeApply({...freeApp,operationId:op(),applicationId:'freeApp2',tournamentId:'freeCup2'});assert.equal(pushes,1);
+console.log('PASS: free LINE adapter actual committed-receipt flow, provider payload, no replay, non-free quota refusal');
 console.log('PASS: recruitment state at date boundary, opt-in recipients, owner-only decision, no-op edits, unknown follower/quota, lost provider reply, disabled/no retroactive, commit receipt replay');
 console.log('PASS: entry notification global and recipient defaults, admin-only update, replay/lookup, stale version, demotion and withdrawal reset');
 console.log('PASS: dynamic fields validation, choice/association fees, no private answer leak, rank elapsed-day/explicit category, manual authority and replay, stale basis, old correction versus manual and later tournament');
