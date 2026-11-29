@@ -11,7 +11,7 @@
   return new Promise(resolve=>{
    const d=document.createElement('dialog'),h=document.createElement('h2'),p=document.createElement('p'),row=document.createElement('div'),cancel=document.createElement('button'),ok=document.createElement('button');
    d.id='d1SharedConfirm';d.dataset.popupKind=danger?'danger':'confirm';d.setAttribute('aria-labelledby','d1SharedConfirmTitle');h.id='d1SharedConfirmTitle';h.textContent=title;p.textContent=message;row.className='modal-actions';
-   cancel.type=ok.type='button';cancel.className='btn-outline';cancel.textContent='キャンセル';ok.className=danger?'btn-danger':'btn-blue';ok.textContent=action;row.append(cancel,ok);d.append(h,p,row);
+   cancel.type=ok.type='button';cancel.className='btn-outline';cancel.textContent='キャンセル';ok.className=danger?'btn-danger':'btn-green';ok.textContent=action;row.append(cancel,ok);d.append(h,p,row);
    let accepted=false,done=false;const dismiss=()=>{accepted=false;if(d.open)d.close();};
    const finish=()=>{if(done)return;done=true;owner.removeEventListener('close',dismiss);d.remove();confirming=false;resolve(accepted&&owner.open&&!owner.inert&&!window.SMStageUX?.isBusy());};
    cancel.addEventListener('click',dismiss);ok.addEventListener('click',()=>{if(!d.open||d.inert)return;accepted=true;d.close();});d.addEventListener('cancel',e=>{e.preventDefault();dismiss();});d.addEventListener('close',finish,{once:true});owner.addEventListener('close',dismiss,{once:true});

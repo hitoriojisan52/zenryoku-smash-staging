@@ -35,7 +35,7 @@ const runner=String.raw`(async()=>{
  const name=$('d1GroupConfigName'),save=$('d1GroupConfigSave');name.value='架空変更';name.dispatchEvent(new Event('input'));check(!save.disabled,'group save enabled');
  save.click();await tick();check($('d1SharedConfirm').open&&groupWrites===0,'group confirmation before save');$('d1SharedConfirm').querySelector('.btn-outline').click();await tick();check(groupWrites===0,'group cancel');
  save.click();await tick();SMD1NotificationUI.setup({...actor,developerAvailable:false});for(let i=0;i<12&&$('d1SharedConfirm');i++)await tick();check(!$('d1SharedConfirm')&&groupWrites===0,'group permission revoked closes confirmation');
- SMD1NotificationUI.setup(actor);$('d1GroupConfigOpen').click();await tick();name.value='架空変更';name.dispatchEvent(new Event('input'));save.click();await tick();$('d1SharedConfirm').querySelector('.btn-blue').click();await tick();check(groupWrites===1&&groupConfig.name==='架空変更'&&groupConfig.enabled===false,'group single confirmed save');
+ SMD1NotificationUI.setup(actor);$('d1GroupConfigOpen').click();await tick();name.value='架空変更';name.dispatchEvent(new Event('input'));save.click();await tick();$('d1SharedConfirm').querySelector('.btn-green').click();await tick();check(groupWrites===1&&groupConfig.name==='架空変更'&&groupConfig.enabled===false,'group single confirmed save');
  return true;};
  $('testResult').textContent='RECEIPT_MANAGEMENT_PASS';
  }catch(e){$('testResult').textContent='RECEIPT_MANAGEMENT_FAIL '+e.message;}

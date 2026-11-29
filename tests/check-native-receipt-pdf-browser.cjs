@@ -387,7 +387,7 @@ throw Error('unexpected path '+path);}};`;
   assert.equal(await evalInPage('attendanceTest.calls.length'),before);
   assert.equal(await evalInPage('document.getElementById("attendanceMaybe").getAttribute("aria-pressed")'),'true');
   assert.equal(await evalInPage('attendanceTest.calls.filter(x=>x[0]==="/api/participant/view").length'),0);
-  assert.equal(await evalInPage('(()=>{const a=document.getElementById("attendanceParticipants"),b=document.getElementById("attendanceClose");return a.nextElementSibling===b&&a.getBoundingClientRect().right<=b.getBoundingClientRect().left})()'),true);
+  assert.equal(await evalInPage('(()=>{const a=document.getElementById("attendanceParticipants"),r=document.getElementById("attendanceReload"),b=document.getElementById("attendanceClose");return a.nextElementSibling===r&&r.nextElementSibling===b&&a.getBoundingClientRect().right<=r.getBoundingClientRect().left+1&&r.getBoundingClientRect().right<=b.getBoundingClientRect().left+1})()'),true);
   await evalInPage('document.getElementById("attendanceParticipants").click()');
   await until(()=>evalInPage('!document.getElementById("participantViewShell").hidden&&document.getElementById("participantViewCards").textContent.includes("架空参加者")'));
   assert.equal(await evalInPage('document.getElementById("attendancePageShell").hidden'),true);
