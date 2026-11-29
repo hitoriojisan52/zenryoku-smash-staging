@@ -11,3 +11,11 @@ CREATE TABLE app_entry_schedule_notice_delivery (
  at_raw TEXT NOT NULL,
  finished_at_raw TEXT
 );
+
+-- Bound the member list, history and correction lookups by their actual keys.
+-- Included in the pending upgrade, never applied to the deployed legacy schema.
+CREATE INDEX app_entry_application_owner ON app_entry_applications(owner_member_id,tournament_id,application_id);
+CREATE INDEX app_entry_application_tournament ON app_entry_applications(tournament_id,application_id);
+CREATE INDEX app_entry_operation_application ON app_entry_operations(application_id,at_raw,operation_id);
+CREATE INDEX app_entry_published_date ON app_entry_tournaments(published,event_date,tournament_id);
+CREATE INDEX app_entry_override_date ON app_entry_schedule_overrides(event_date,tournament_id);

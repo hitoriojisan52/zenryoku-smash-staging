@@ -303,4 +303,26 @@ const edit6={...edit5,operationId:op(),expectedVersion:7,scheduleOverrides:[slot
 const batchFollower=await import('../d1-staging/app-native/line-friendship.mjs');await free.observeEntryWebhook(freeEnv,{type:'follow',mode:'active',source:{type:'user',userId:subjects.alice},timestamp:now.getTime()},now);assert.deepEqual(await batchFollower.entryFollowersConfirmed(freeEnv,[subjects.alice,subjects.bob],now),[subjects.alice]);assert.deepEqual(await batchFollower.entryFollowersConfirmed(freeEnv,[subjects.alice,subjects.alice],now),[]);assert.deepEqual(await batchFollower.entryFollowersConfirmed(freeEnv,[subjects.alice],new Date(now.getTime()+batchFollower.ENTRY_FRIENDSHIP_MAX_AGE+1)),[]);
 let schedulePushes=0;const edit7={...edit6,operationId:op(),expectedVersion:8,scheduleOverrides:[slot('one','',{eventDate:'2027-03-22'}),slot('two','',{venue:'変更会場'})]};await api.saveEntryTournament({db,verifiedLineSubject:subjects.admin,body:edit7,auditHmacKey:key,now,onEntryTournamentCommitted:e=>free.sendFreeEntryNotice(freeEnv,e,{...freeOptions,readQuota:async()=>({limit:200,used:199}),fetchImpl:async(url,o)=>{schedulePushes++;assert.equal(url,'https://api.line.me/v2/bot/message/push');assert.equal(JSON.parse(o.body).to,subjects.alice);assert(o.headers['X-Line-Retry-Key']);return new Response('{}',{status:200})}})});assert.equal(schedulePushes,1);assert.equal(db0.prepare('SELECT status FROM app_entry_schedule_notice_delivery WHERE operation_id=?').get(edit7.operationId).status,'accepted');
 console.log('PASS schedule notice: committed affected applicants only, distinct owner, no-op, follower/quota refusal, unknown nonretry, stale and concurrent application version; validated guidance projection');
+// Scope member list payloads before returning them from D1, not only in JS.
+// A growing set of unrelated closed events must not add rows to the payload.
+const beforeScope=await call('readEntryTournaments','alice',{});
+const oldBatch=db.batch;let captured=[];db.batch=async ss=>{const rows=await oldBatch(ss);captured=rows.map(r=>r.results.length);return rows;};
+await call('readEntryTournaments','alice',{});const beforeCounts=captured.slice();
+const insertCup=db0.prepare("INSERT INTO app_entry_tournaments(tournament_id,name,event_date,venue,published) VALUES(?,?,'2025-01-01','架空会場',1)");
+const insertCat=db0.prepare("INSERT INTO app_entry_categories(tournament_id,category_id,name,player_count) VALUES(?,'s','シングルス',1)");
+const insertApp=db0.prepare("INSERT INTO app_entry_applications(application_id,tournament_id,category_id,owner_member_id,status) VALUES(?,?,'s','bob','approved')");
+const insertPlayer=db0.prepare("INSERT INTO app_entry_players(application_id,tournament_id,slot,member_id) VALUES(?,?,1,'bob')");
+const insertReason=db0.prepare("INSERT INTO app_entry_operations(operation_id,application_id,actor_member_id,request_hash,at_raw,before_json,after_json,response_json,reason) VALUES(?,?,'admin','fixture','2025-01-01T00:00:00.000Z','{}','{\"action\":\"edit\",\"status\":\"approved\"}','{}','他人の非公開理由')");
+db0.exec('BEGIN');for(let i=0;i<200;i++){const tid='scope-old-'+i,aid=tid+'-app';insertCup.run(tid,tid);insertCat.run(tid);insertApp.run(aid,tid);insertPlayer.run(aid,tid);for(let k=0;k<3;k++)insertReason.run(aid+'-'+k,aid);}db0.exec('COMMIT');
+assert.deepEqual(await call('readEntryTournaments','alice',{}),beforeScope);assert.deepEqual(captured,beforeCounts);assert(!JSON.stringify(beforeScope).includes('他人の非公開理由'));
+// An older common date may still have a future rank-specific slot; it must
+// remain visible. Past own applications and approved partner applications
+// likewise must not disappear. The existing admin view retains all rows.
+db0.exec("INSERT INTO app_entry_schedule_overrides(tournament_id,category_id,rank_key,event_date) VALUES('scope-old-0','s','','2027-01-01')");
+const scopeLater=(await call('readEntryTournaments','alice',{})).tournaments.find(t=>t.tournamentId==='scope-old-0');assert(scopeLater);assert.equal(scopeLater.approved.length,1);assert.equal(scopeLater.applications.length,0);assert(!JSON.stringify(scopeLater).includes('他人の非公開理由'));
+const adminScope=(await call('readEntryTournaments','admin',{})).tournaments;assert.equal(adminScope.filter(t=>t.tournamentId.startsWith('scope-old-')).length,200);assert.equal(adminScope.find(t=>t.tournamentId==='scope-old-1').applications[0].reasons.length,3);
+db.batch=oldBatch;
+for(const index of ['app_entry_application_owner','app_entry_application_tournament','app_entry_operation_application','app_entry_published_date','app_entry_override_date'])assert(db0.prepare("SELECT 1 FROM sqlite_master WHERE type='index' AND name=?").get(index));
+assert(db0.prepare('EXPLAIN QUERY PLAN SELECT reason FROM app_entry_operations WHERE application_id=? ORDER BY at_raw,operation_id').all('scope-old-1-app').some(r=>r.detail.includes('app_entry_operation_application')));
+console.log('PASS member list scope: 200 unrelated past applications / 600 reasons excluded before transport, future override visible, admin retained, indexed correction lookup');
 })().catch(e=>{console.error(e);process.exitCode=1});

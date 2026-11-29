@@ -7,9 +7,10 @@ html=re.search(r'<dialog id="d1SystemStatusDialog".*?</dialog>',(root/'d1-manage
 with sync_playwright() as p:
     browser=p.chromium.launch(executable_path='/usr/bin/chromium',args=['--no-sandbox'])
     page=browser.new_page(viewport={'width':360,'height':720})
-    page.set_content('<body class="stage-ui"><button id="d1SystemStatusOpen" hidden disabled>open</button>'+html+'</body>')
+    page.set_content('<body class="stage-ui" data-sky-theme="premium-sport"><button id="d1SystemStatusOpen" hidden disabled>open</button>'+html+'</body>')
     page.add_style_tag(content=(root/'d1-management-extension.css').read_text())
-    page.evaluate('''() => {window.calls=0;window.mode='ok';window.SMDate={dateTimeJst:x=>x};window.SMD1Transport={call:async()=>{calls++;if(mode==='fail')throw Error();if(mode==='pending')return await new Promise(resolve=>window.resolveStatus=resolve);return {checkedAt:'2026-11-30T00:00:00.000Z',items:[{key:'worker',label:'Worker応答',state:'healthy',reason:'応答確認'},{key:'entryMenu',label:'大会自動同期',state:'stopped',reason:'意図的停止'},{key:'gacha',label:'ガチャ',state:'warning',reason:'条件不成立'},{key:'rejoin',label:'退会者の再加入',state:'excluded',reason:'対象外'}]};}}}''')
+    page.add_style_tag(content=(root/'d1-sky-premium.css').read_text())
+    page.evaluate('''() => {window.calls=0;window.mode='ok';window.SMDate={dateTimeJst:x=>x};window.SMD1Transport={call:async()=>{calls++;if(mode==='fail')throw Error();if(mode==='pending')return await new Promise(resolve=>window.resolveStatus=resolve);return {checkedAt:'2026-11-30T00:00:00.000Z',items:[{key:'worker',label:'Worker応答',state:'healthy',reason:'応答確認'},{key:'database',label:'D1設定',state:'configured',reason:'設定確認'},{key:'entryMenu',label:'大会自動同期',state:'stopped',reason:'意図的停止'},{key:'gacha',label:'ガチャ',state:'warning',reason:'条件不成立'},{key:'rejoin',label:'退会者の再加入',state:'excluded',reason:'対象外'}]};}}}''')
     page.add_script_tag(content=(root/'d1-audit-ui.js').read_text())
     page.evaluate('SMD1SystemStatusUI.setup({developerAvailable:false})')
     assert not page.locator('#d1SystemStatusOpen').is_visible()
@@ -18,7 +19,19 @@ with sync_playwright() as p:
     page.locator('.native-system-overview').wait_for()
     assert page.locator('#d1SystemStatusList details').count()==3
     assert page.locator('#d1SystemStatusList').get_by_text('退会者の再加入').count()==0
-    assert page.locator('.native-system-overview').inner_text()=='正常 1・設定有効 0・停止 1・要確認 1'
+    metrics=page.locator('.native-system-overview .native-system-metric')
+    assert metrics.count()==3
+    assert metrics.locator('.native-system-metric-label').all_text_contents()==['有効','停止','要確認']
+    assert metrics.locator('.native-system-metric-value').all_text_contents()==['2','1','1']
+    assert page.locator('.native-system-overview').evaluate('(x)=>getComputedStyle(x).gridTemplateColumns.split(" ").length')==3
+    assert metrics.evaluate_all('(xs)=>xs.every(x=>x.scrollWidth<=x.clientWidth+1)')
+    page.set_viewport_size({'width':320,'height':720})
+    assert page.locator('.native-system-overview').evaluate('(x)=>getComputedStyle(x).gridTemplateColumns.split(" ").length')==3
+    assert metrics.evaluate_all('(xs)=>xs.every(x=>x.scrollWidth<=x.clientWidth+1)')
+    page.set_viewport_size({'width':360,'height':720})
+    base=page.locator('details').filter(has_text='システム基盤')
+    assert base.locator('summary .native-system-state').inner_text()=='有効'
+    assert base.locator('article .native-system-state').all_text_contents()==['正常','設定有効']
     stopped=page.locator('details').filter(has_text='大会エントリー')
     assert not stopped.evaluate('(x)=>x.open')
     stopped.locator('summary').click()
