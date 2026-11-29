@@ -150,6 +150,13 @@ const d=require('../scripts/app-native-business-stage.cjs');
  await d.proveDb(c,good);await d.proveWorker(c,{fresh:true,fetcher:good});
  await assert.rejects(d.proveDb(c,async()=>Response.json({success:true,result:{name:'wrong',uuid:c.id}})),/DB_NAME_UUID_MISMATCH/);
  await assert.rejects(d.proveWorker(c,{fresh:true,fetcher:async(u,o)=>u.endsWith('/settings')?Response.json({success:true,result:settings}):good(u,o)}),/WORKER_NOT_FRESH/);
+ // Check the current provider limit on UTF-8 bytes, not obsolete compressed size.
+ assert.throws(()=>d.workerBundleSize('  '),/BUNDLE_EMPTY/);
+ assert.equal(d.workerBundleSize('日本語').bytes,9);
+ const large=require('node:crypto').randomBytes(4*1024*1024).toString('base64');
+ const sizes=d.workerBundleSize(large);assert.ok(sizes.gzipBytes>3*1024*1024);assert.equal(sizes.bytes,Buffer.byteLength(large));
+ assert.equal(d.workerBundleSize('x'.repeat(64*1024*1024)).bytes,64*1024*1024);
+ assert.throws(()=>d.workerBundleSize('あ'.repeat(Math.floor(64*1024*1024/3)+1)),/WORKER_UNCOMPRESSED_SIZE_LIMIT/);
  let uploads=0;
  await d.upload(c,'export default {}',async(u,o)=>{
   uploads++;assert.equal(u,'https://api.cloudflare.com/client/v4/accounts/'+c.account+'/workers/scripts/'+d.NAME);
