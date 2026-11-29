@@ -61,7 +61,11 @@
    if(!Array.isArray(v?.items)||!Number.isFinite(Date.parse(v.checkedAt))||v.items.some(x=>!Object.hasOwn(labels,x.state)||typeof x.label!=='string'||typeof x.reason!=='string'))throw Error();
    const visible=v.items.filter(x=>x.state!=='excluded');
    const needs=visible.filter(attention).length,stopped=visible.filter(x=>x.state==='stopped').length,healthy=visible.filter(x=>x.state==='healthy').length,configured=visible.filter(x=>x.state==='configured').length;
-   const overview=el('p','正常 '+healthy+'・設定有効 '+configured+'・停止 '+stopped+'・要確認 '+needs,'native-audit-card native-system-overview');list.append(overview);
+   const overview=el('div','','native-system-overview');overview.setAttribute('role','group');overview.setAttribute('aria-label','稼働状況の集計');
+   for(const [label,value,state] of [['正常',healthy,'healthy'],['設定有効',configured,'configured'],['停止',stopped,'stopped'],['要確認',needs,visible.some(x=>x.state==='error')?'error':'warning']]){
+    const tile=el('div','','native-system-metric is-'+state);tile.append(el('span',label,'native-system-metric-label'),el('strong',String(value),'native-system-metric-value'));overview.append(tile);
+   }
+   list.append(overview);
    const known=new Set(groups.flatMap(g=>g[1]));
    for(const [name,keys] of [...groups,['その他',visible.filter(x=>!known.has(x.key)).map(x=>x.key)]]){
     const entries=visible.filter(x=>keys.includes(x.key));if(!entries.length)continue;
