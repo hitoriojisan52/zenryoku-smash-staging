@@ -23,11 +23,17 @@
 .stage-ui #d1SystemStatusList .native-audit-card{box-sizing:border-box;min-width:0}.stage-ui #d1SystemStatusList .native-system-status-row strong{min-width:0;overflow-wrap:anywhere}.stage-ui #d1SystemStatusList .native-system-item{min-width:0}
 /* Compact read-only Sky dashboard metrics; no button or status logic. */
 .stage-ui #d1SystemStatusList .native-system-overview{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;margin:0 0 3px;min-width:0}
-.stage-ui #d1SystemStatusList .native-system-metric{--metric-ink:#667085;--metric-tint:#f4f6f8;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-width:0;box-sizing:border-box;padding:7px 2px 6px;background:linear-gradient(165deg,#fff,var(--metric-tint));border:1px solid var(--sky-border,#cfd8df);border-top:2px solid var(--metric-ink);border-radius:8px;box-shadow:0 1px 3px #1565a80d;color:var(--metric-ink);text-align:center}
-.stage-ui #d1SystemStatusList .native-system-metric.is-healthy{--metric-ink:#21723d;--metric-tint:#edf8f0}
-.stage-ui #d1SystemStatusList .native-system-metric.is-configured{--metric-ink:var(--sky-blue,#1565a8);--metric-tint:#eaf8ff}
-.stage-ui #d1SystemStatusList .native-system-metric.is-warning{--metric-ink:#925c00;--metric-tint:#fff6e2}
-.stage-ui #d1SystemStatusList .native-system-metric.is-error{--metric-ink:#b4242d;--metric-tint:#fff0f1}
-.stage-ui #d1SystemStatusList .native-system-metric-label{font-size:11px;font-weight:700;line-height:1.3;white-space:nowrap}
-.stage-ui #d1SystemStatusList .native-system-metric-value{font-size:25px;font-weight:800;line-height:1.1;font-variant-numeric:tabular-nums;color:inherit}
+.stage-ui :is(#d1SystemStatusList,#d1ReceiptReviewDialog) .native-system-metric{--metric-ink:#667085;--metric-tint:#f4f6f8;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-width:0;box-sizing:border-box;padding:7px 2px 6px;background:linear-gradient(165deg,#fff,var(--metric-tint));border:1px solid var(--sky-border,#cfd8df);border-top:2px solid var(--metric-ink);border-radius:8px;box-shadow:0 1px 3px #1565a80d;color:var(--metric-ink);text-align:center}
+.stage-ui :is(#d1SystemStatusList,#d1ReceiptReviewDialog) .native-system-metric.is-healthy{--metric-ink:#21723d;--metric-tint:#edf8f0}
+.stage-ui :is(#d1SystemStatusList,#d1ReceiptReviewDialog) .native-system-metric.is-configured{--metric-ink:var(--sky-blue,#1565a8);--metric-tint:#eaf8ff}
+.stage-ui :is(#d1SystemStatusList,#d1ReceiptReviewDialog) .native-system-metric.is-warning{--metric-ink:#925c00;--metric-tint:#fff6e2}
+.stage-ui :is(#d1SystemStatusList,#d1ReceiptReviewDialog) .native-system-metric.is-error{--metric-ink:#b4242d;--metric-tint:#fff0f1}
+.stage-ui :is(#d1SystemStatusList,#d1ReceiptReviewDialog) .native-system-metric-label{font-size:11px;font-weight:700;line-height:1.3;white-space:nowrap}
+.stage-ui :is(#d1SystemStatusList,#d1ReceiptReviewDialog) .native-system-metric-value{font-size:25px;font-weight:800;line-height:1.1;font-variant-numeric:tabular-nums;color:inherit}
 @media(max-width:340px){.stage-ui #d1SystemStatusList .native-system-overview{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.stage-ui #d1ReceiptReviewDialog .native-receipt-summary{display:grid;gap:5px;margin:0 0 6px;min-width:0}
+.stage-ui #d1ReceiptReviewDialog .native-receipt-summary-status,.stage-ui #d1ReceiptReviewDialog .native-receipt-summary-detail{margin:0;font-size:11px;line-height:1.4;color:#667085;overflow-wrap:anywhere}
+.stage-ui #d1ReceiptReviewDialog .native-receipt-overview{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:5px;min-width:0;margin:0}
+.stage-ui #d1ReceiptReviewDialog .native-receipt-overview .native-system-metric{grid-column:span 2}
+.stage-ui #d1ReceiptReviewDialog .native-receipt-overview .native-system-metric:nth-child(-n+2){grid-column:span 3}
+@media(max-width:340px){.stage-ui #d1ReceiptReviewDialog .native-receipt-overview{grid-template-columns:repeat(2,minmax(0,1fr))}.stage-ui #d1ReceiptReviewDialog .native-receipt-overview .native-system-metric:nth-child(n){grid-column:span 1}.stage-ui #d1ReceiptReviewDialog .native-receipt-overview .native-system-metric:last-child{grid-column:span 2}}
