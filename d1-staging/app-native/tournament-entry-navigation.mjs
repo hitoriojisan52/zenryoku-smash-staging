@@ -39,7 +39,8 @@ export function entryRegistrationHtml(html,selection){
  return once(html,'</main>','<p><a class="btn-outline" href="'+href+'">大会エントリーへ戻る（承認後）</a></p></main>');
 }
 export function entryManagementHtml(html){
- return once(html,'<div id="memberAccessMembers"></div>','<p><a class="btn-outline" href="/d1-app/liff/tournament-entry.html?view=profiles">大会用利用者情報（性別・生年月日・協会登録・ランク）</a></p><div id="memberAccessMembers"></div>');
+ if(!html.includes('<div id="memberAccessMembers"></div>'))throw Error('ENTRY_ASSET_CONTRACT');
+ return html.replaceAll('権限・通知設定','利用者情報');
 }
 export function entrySmashHtml(html){
  return once(html,'<div id="smashContent" hidden>','<div id="smashContent" hidden><section class="smash-card"><h2>大会エントリー</h2><a class="smash-menu-link" href="/d1-app/liff/tournament-entry.html">大会募集・申請状況</a><a class="smash-menu-link" href="/d1-app/liff/tournament-entry.html?view=history">大会参加履歴</a></section>');

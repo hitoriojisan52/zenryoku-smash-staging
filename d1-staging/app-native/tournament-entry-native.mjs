@@ -37,14 +37,19 @@ async function write({db,sub,a,admin,table,operationId,h,ss,response,onCommitted
  }
 }
 export function ageOn(birth,at){if(!day(birth)||!day(at)||birth>at)return null;return Number(at.slice(0,4))-Number(birth.slice(0,4))-(at.slice(5)<birth.slice(5)?1:0);}
-export async function readEntryProfiles({db,verifiedLineSubject:sub,body:b,now=new Date()}){
- exact(b,[]);const a=await actor(db,sub,true);
- const [,members,years,rankEvents,rankManuals,noticeSettings]=await batch(db,[auth(db,sub,a,true),q(db,`SELECT m.member_id,m.display_name,m.name_kana,m.is_admin,p.gender,p.birth_date,COALESCE(p.version,0) AS version FROM members m LEFT JOIN app_entry_member_profiles p ON p.member_id=m.member_id WHERE m.active=1 ORDER BY m.name_kana,m.member_id LIMIT 1001`),q(db,`SELECT y.* FROM app_entry_association_years y JOIN members m ON m.member_id=y.member_id WHERE m.active=1 ORDER BY y.association_year DESC LIMIT 10001`),q(db,rankEventSql('m.active=1')+' LIMIT 10001',dateJst(now)),q(db,rankManualSql('m.active=1')+' LIMIT 2001'),q(db,"SELECT target,enabled,version FROM app_entry_notice_settings WHERE target='global' OR EXISTS(SELECT 1 FROM members m WHERE m.active=1 AND m.is_admin=1 AND target='admin:'||m.member_id) LIMIT 1002")]);
- if(members.length>1000||years.length>10000||rankEvents.length>10000||rankManuals.length>2000||noticeSettings.length>1001)deny('unavailable');
+// Reuse the same projection in member.manage.list's existing admin/session-fenced batch.
+export function entryProfileStatements(db,now){return [q(db,`SELECT m.member_id,m.display_name,m.name_kana,m.is_admin,p.gender,p.birth_date,COALESCE(p.version,0) AS version FROM members m LEFT JOIN app_entry_member_profiles p ON p.member_id=m.member_id WHERE m.active=1 ORDER BY m.name_kana,m.member_id LIMIT 1001`),q(db,`SELECT y.* FROM app_entry_association_years y JOIN members m ON m.member_id=y.member_id WHERE m.active=1 ORDER BY y.association_year DESC LIMIT 10001`),q(db,rankEventSql('m.active=1')+' LIMIT 10001',dateJst(now)),q(db,rankManualSql('m.active=1')+' LIMIT 2001'),q(db,"SELECT target,enabled,version FROM app_entry_notice_settings WHERE target='global' OR EXISTS(SELECT 1 FROM members m WHERE m.active=1 AND m.is_admin=1 AND target='admin:'||m.member_id) LIMIT 1002")];}
+export function projectEntryProfiles(rows,now){
+ const [members,years,rankEvents,rankManuals,noticeSettings]=rows; if(members.length>1000||years.length>10000||rankEvents.length>10000||rankManuals.length>2000||noticeSettings.length>1001)deny('unavailable');
  const map=new Map();for(const y of years){if(!map.has(y.member_id))map.set(y.member_id,[]);map.get(y.member_id).push({year:y.association_year,status:y.registration_status});}
  const currentRanks=rankMap(rankEvents,rankManuals);
  const notices=new Map(noticeSettings.map(r=>[r.target,{enabled:r.enabled===1,version:r.version}]));
  return {entryNotice:notices.get('global')??{enabled:true,version:0},members:members.map(m=>({...(m.is_admin===1?{entryNotice:notices.get('admin:'+m.member_id)??{enabled:false,version:0}}:{}),memberId:m.member_id,name:m.display_name,nameKana:m.name_kana,isAdmin:m.is_admin===1,gender:m.gender??null,birthDate:m.birth_date??null,age:ageOn(m.birth_date,dateJst(now)),version:m.version,associationYears:map.get(m.member_id)??[],ranks:Object.fromEntries(['singles','doubles'].map(k=>[k,currentRanks.get(m.member_id+'|'+k)??rankView(null,null)]))}))};
+}
+export async function readEntryProfiles({db,verifiedLineSubject:sub,body:b,now=new Date()}){
+ exact(b,[]);const a=await actor(db,sub,true);
+ const [, ...rows]=await batch(db,[auth(db,sub,a,true),...entryProfileStatements(db,now)]);
+ return projectEntryProfiles(rows,now);
 }
 export async function saveEntryProfile({db,verifiedLineSubject:sub,body:b,auditHmacKey,now=new Date()}){
  exact(b,['operationId','memberId','expectedVersion','gender','birthDate','associationYears']);
