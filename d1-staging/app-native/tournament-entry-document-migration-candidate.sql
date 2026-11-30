@@ -46,8 +46,8 @@ CREATE TABLE app_entry_guidance_originals (
  version INTEGER NOT NULL CHECK(version>=1),
  operation_id TEXT NOT NULL UNIQUE REFERENCES app_entry_document_operations(operation_id),
  content_hash TEXT NOT NULL CHECK(length(content_hash)=64),
- file_base64 TEXT NOT NULL CHECK(length(file_base64) BETWEEN 4 AND 699052),
- size_bytes INTEGER NOT NULL CHECK(size_bytes BETWEEN 1 AND 524288),
+ file_base64 TEXT NOT NULL CHECK(length(file_base64) BETWEEN 4 AND 1398104),
+ size_bytes INTEGER NOT NULL CHECK(size_bytes BETWEEN 1 AND 1048576),
  PRIMARY KEY(tournament_id,version)
 );
 CREATE TRIGGER app_entry_guidance_original_no_update BEFORE UPDATE ON app_entry_guidance_originals BEGIN SELECT RAISE(ABORT,'ENTRY_ORIGINAL_IMMUTABLE'); END;

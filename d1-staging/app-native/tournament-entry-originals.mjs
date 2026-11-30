@@ -13,7 +13,7 @@ export function submissionBytes(raw){
 // Preserve PDF bytes; never render/execute active content in the Worker or
 // embed it in a page. Signature/EOF checks are not a malware scan.
 export function guidanceBytes(raw){
- if(typeof raw!=='string'||raw.length>699052||!raw.length||raw.length%4||!/^[A-Za-z0-9+/]+={0,2}$/.test(raw))fail('invalid_input');let bytes;
- try{const b=atob(raw);if(btoa(b)!==raw)fail('invalid_input');bytes=Uint8Array.from(b,c=>c.charCodeAt(0));}catch{fail('invalid_input')}
- const dec=new TextDecoder();if(bytes.length<14||bytes.length>524288||!/^%PDF-(?:1\.[0-7]|2\.0)(?:\r|\n)/.test(dec.decode(bytes.subarray(0,16)))||! /%%EOF[\x00\t\n\f\r ]*$/.test(dec.decode(bytes.subarray(Math.max(0,bytes.length-1024)))))fail('invalid_input');return bytes;
+ if(typeof raw!=='string'||raw.length>1398104||!raw.length||raw.length%4||!/^[A-Za-z0-9+/]+={0,2}$/.test(raw))fail('invalid_input');let bytes;
+ try{const b=atob(raw);if(btoa(b)!==raw)fail('invalid_input');bytes=new Uint8Array(b.length);for(let i=0;i<b.length;i++)bytes[i]=b.charCodeAt(i);}catch{fail('invalid_input')}
+ const dec=new TextDecoder();if(bytes.length<14||bytes.length>1048576||!/^%PDF-(?:1\.[0-7]|2\.0)(?:\r|\n)/.test(dec.decode(bytes.subarray(0,16)))||! /%%EOF[\x00\t\n\f\r ]*$/.test(dec.decode(bytes.subarray(Math.max(0,bytes.length-1024)))))fail('invalid_input');return bytes;
 }

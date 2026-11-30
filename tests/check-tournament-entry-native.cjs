@@ -232,9 +232,10 @@ ls2=await doc('readEntryDocument','admin',{mode:'list',tournamentId:'assoc1'});a
 assert.deepEqual(db0.prepare('SELECT * FROM app_entry_submission_copies ORDER BY version').all(),beforeCorrection);assert.throws(()=>db0.exec("UPDATE app_entry_submission_marks SET reason='changed'"));
 console.log('PASS: append-only submission correction, reason, role, stale version, audit rollback, replay, latest fallback, re-record and immutable copies');
 // The PDF is kept separately from Excel originals, as opaque exact bytes.
-const pdfRaw=Buffer.from('%PDF-1.7\n% fictional guidance\n%%EOF\n').toString('base64'),pdfOriginal={mode:'guidance-original',operationId:op(),expectedVersion:0,tournamentId:'assoc1',fileBase64:pdfRaw};
+const makePdf=size=>{const b=Buffer.alloc(size,65);b.write('%PDF-1.7\n');b.write('\n%%EOF\n',size-7);return b.toString('base64');};
+const pdfRaw=makePdf(1048576),pdfOriginal={mode:'guidance-original',operationId:op(),expectedVersion:0,tournamentId:'assoc1',fileBase64:pdfRaw};
 await assert.rejects(doc('saveEntryDocument','alice',pdfOriginal),e=>e.code==='forbidden');
-for(const invalid of [original.fileBase64,Buffer.from('%PDF-1.7\ntruncated').toString('base64'),Buffer.alloc(524289,65).toString('base64')])await assert.rejects(doc('saveEntryDocument','admin',{...pdfOriginal,operationId:op(),fileBase64:invalid}),e=>e.code==='invalid_input');
+for(const invalid of [original.fileBase64,Buffer.from('%PDF-1.7\ntruncated').toString('base64'),makePdf(1048577)])await assert.rejects(doc('saveEntryDocument','admin',{...pdfOriginal,operationId:op(),fileBase64:invalid}),e=>e.code==='invalid_input');
 failAudit=true;await assert.rejects(doc('saveEntryDocument','admin',pdfOriginal),e=>e.code==='result_unknown');failAudit=false;assert.equal(db0.prepare('SELECT COUNT(*) n FROM app_entry_guidance_originals').get().n,0);
 lose=true;const pdf1=await doc('saveEntryDocument','admin',pdfOriginal);assert.equal(pdf1.version,1);assert.deepEqual(await doc('saveEntryDocument','admin',pdfOriginal),pdf1);
 await assert.rejects(doc('saveEntryDocument','admin',{...pdfOriginal,operationId:op(),expectedVersion:1}),e=>e.detail==='ENTRY_ORIGINAL_EXISTS');
@@ -248,6 +249,7 @@ console.log('PASS PDF original: exact bytes, separate versions, role, signature/
 const withOriginals={...tournament,tournamentId:'register-with-originals',operationId:op(),originals:{guidance:pdfRaw,template:original.fileBase64}};
 await reject('saveEntryTournament','alice',withOriginals,'forbidden');
 await reject('saveEntryTournament','admin',{...withOriginals,originals:{guidance:original.fileBase64}},'invalid_input');
+await reject('saveEntryTournament','admin',{...withOriginals,originals:{guidance:makePdf(1048577)}},'invalid_input');
 failAudit=true;await reject('saveEntryTournament','admin',withOriginals,'result_unknown');failAudit=false;
 assert.equal(db0.prepare('SELECT COUNT(*) n FROM app_entry_tournaments WHERE tournament_id=?').get(withOriginals.tournamentId).n,0);
 for(const table of ['app_entry_originals','app_entry_guidance_originals'])assert.equal(db0.prepare('SELECT COUNT(*) n FROM '+table+' WHERE tournament_id=?').get(withOriginals.tournamentId).n,0);
