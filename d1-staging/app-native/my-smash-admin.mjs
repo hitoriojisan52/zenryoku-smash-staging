@@ -56,12 +56,17 @@ async function readNrRefreshStatus(db,s,assets,current){
  if(fresh.drawState!=='paused')return {ready:false,reason:'pause'};
  return {ready:true,reason:'ready'};
 }
+// Share fixed SELECT statements with the aggregate-only stage diagnosis.
+export function mySmashAdminReadStatements(db,{mySmashImageEnabled=false,mySmashManagedEnabled=false,mySmashSamplesEnabled=false,mySmashAutoInitEnabled=false,now=new Date()}={}){
+ const statements=[q(db,config),q(db,mySmashImageEnabled?memberQuery.replace('p.version AS profile_version,',"p.version AS profile_version,CASE WHEN p.consent='accepted' AND EXISTS(SELECT 1 FROM app_smash_profile_images im WHERE im.member_id=m.member_id) THEN 1 ELSE 0 END AS has_image,"):memberQuery),q(db,"SELECT rarity,COUNT(*) AS n FROM ("+mySmashPoolQuery+") GROUP BY rarity"),q(db,"SELECT c.card_id,f.display_name,f.art_key,"+mySmashLrWeight+" AS weight FROM app_smash_cards c JOIN app_smash_card_content f USING(card_id) WHERE c.rarity='LR' AND c.enabled=1 ORDER BY c.card_id"),q(db,"SELECT c.card_id,c.rarity,f.display_name,f.art_key FROM app_smash_cards c JOIN app_smash_card_content f USING(card_id) WHERE c.rarity IN ('N','R','LR') AND c.enabled=1 ORDER BY c.rarity,c.card_id LIMIT 181"),...(mySmashSamplesEnabled?[q(db,sampleCatalogSql)]:[])];
+ if(mySmashManagedEnabled)statements.push(q(db,"SELECT c.card_id,a.display_name,a.art_key,c.rarity,c.owner_member_id,c.enabled,CASE WHEN c.rarity='UR' AND "+managedUrReceipt+" THEN 1 ELSE 0 END AS configured FROM app_smash_managed_card_content a JOIN app_smash_cards c USING(card_id)"));
+ if(mySmashAutoInitEnabled&&mySmashManagedEnabled)statements.push(q(db,autoMemberPendingSql,now.toISOString()));
+ return statements;
+}
 export async function readMySmashAdmin({db,session:s,body:b,mySmashImageEnabled=false,mySmashManagedEnabled=false,mySmashSamplesEnabled=false,mySmashNrRefreshAssets=null,mySmashAutoInitEnabled=false,now=new Date()}){
  exact(b,[]);await assertAuth(db,s);
  // Keep all related reads in one fenced D1 transaction; no cross-request cache.
- const statements=[auth(db,s,true),q(db,config),q(db,mySmashImageEnabled?memberQuery.replace('p.version AS profile_version,',"p.version AS profile_version,CASE WHEN p.consent='accepted' AND EXISTS(SELECT 1 FROM app_smash_profile_images im WHERE im.member_id=m.member_id) THEN 1 ELSE 0 END AS has_image,"):memberQuery),q(db,"SELECT rarity,COUNT(*) AS n FROM ("+mySmashPoolQuery+") GROUP BY rarity"),q(db,"SELECT c.card_id,f.display_name,f.art_key,"+mySmashLrWeight+" AS weight FROM app_smash_cards c JOIN app_smash_card_content f USING(card_id) WHERE c.rarity='LR' AND c.enabled=1 ORDER BY c.card_id"),q(db,"SELECT c.card_id,c.rarity,f.display_name,f.art_key FROM app_smash_cards c JOIN app_smash_card_content f USING(card_id) WHERE c.rarity IN ('N','R','LR') AND c.enabled=1 ORDER BY c.rarity,c.card_id LIMIT 181"),...(mySmashSamplesEnabled?[q(db,sampleCatalogSql)]:[])];
- if(mySmashManagedEnabled)statements.push(q(db,"SELECT c.card_id,a.display_name,a.art_key,c.rarity,c.owner_member_id,c.enabled,CASE WHEN c.rarity='UR' AND "+managedUrReceipt+" THEN 1 ELSE 0 END AS configured FROM app_smash_managed_card_content a JOIN app_smash_cards c USING(card_id)"));
- if(mySmashAutoInitEnabled&&mySmashManagedEnabled)statements.push(q(db,autoMemberPendingSql,now.toISOString()));
+ const statements=[auth(db,s,true),...mySmashAdminReadStatements(db,{mySmashImageEnabled,mySmashManagedEnabled,mySmashSamplesEnabled,mySmashAutoInitEnabled,now})];
  const [,state,members,pools,lr,cards,...optional]=await batch(db,statements);
  const samples=mySmashSamplesEnabled?optional.shift():undefined,managed=mySmashManagedEnabled?optional.shift():undefined,todo=mySmashAutoInitEnabled&&mySmashManagedEnabled?optional.shift():undefined;
  if(state.length!==1||members.length>1000||lr.length>100||cards.length>180)fail('unavailable');await assertAuth(db,s);
