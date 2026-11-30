@@ -212,6 +212,15 @@ const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite')
  assert.equal(await m.syncMenu(token,db,third,fake,null,false,tallId,entryOptions),'unchanged');assert.equal(links.get(third),regId);
  const unlinked='U'+'e'.repeat(32);assert.equal(await m.syncMenu(token,db,unlinked,fake,null,false,tallId,{...entryOptions,linkedOnly:true}),'unlinked');assert.equal(links.has(unlinked),false);
  await assert.rejects(()=>prepareEntryMenus(c,proof,m.STAGE_LIFF,tallId,{approved:true,fetcher:fake,renderMenu:skyFake}));
+ const {inspectRenameCatalog,inspectRenameMain}=require('../scripts/app-native-rich-menu-deploy.cjs');
+ const readOnly=async(url,o)=>{assert.equal(o.method,'GET');return fake(url,o);};
+ const diagBefore=mutations.length,diag=await inspectRenameCatalog(token,readOnly);
+ assert.equal(diag.totalMenus,136);assert.equal(diag.totalAliases,121);assert.equal(diag.defaultPresent,false);
+ for(const v of [9,10,11]){assert.equal(diag.versions[v].exact,24);assert.equal(diag.versions[v].matchedAliases,24);assert.equal(diag.versions[v].mismatchedKeys.length,0);}
+ assert.equal(diag.versions[10].images,24);assert.equal(diag.versions[11].images,24);assert.equal(diag.imageReadStopped,false);
+ const removed=aliases.pop();const partial=await inspectRenameCatalog(token,readOnly);assert.equal(partial.versions[11].matchedAliases,23);aliases.push(removed);
+ const broken=await inspectRenameCatalog(token,async(url,o)=>url.includes('/content')?new Response(null,{status:429}):readOnly(url,o));assert.equal(broken.imageReadStopped,true);assert.equal(mutations.length,diagBefore);
+ await assert.rejects(()=>inspectRenameMain({},()=>{throw Error('must not contact LINE');}));
  console.log('Entry menu: 48 isolated definitions, old images/aliases preserved, open/close, stale state, incomplete fallback, no relink on prepare PASS');
  console.log('Sky registration: one full-size entry, image verified before alias, incomplete fallback, role switching, no default or bulk PASS');
  console.log('Sky V9: identical V8 interactions, six new images, old aliases retained, single validation user, incomplete fallback PASS');

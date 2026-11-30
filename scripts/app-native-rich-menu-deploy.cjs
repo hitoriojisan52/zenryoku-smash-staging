@@ -335,4 +335,62 @@ async function prepareEntryMenus(c,proof,full,tallId,{approved=false,fetcher=fet
  if(!Array.isArray(actual)||actual.length!==aliases.length+48||!m.same(actual.filter(a=>!/^zs-v(?:10|11)-/.test(a.richMenuAliasId)),aliases)||![10,11].every(v=>m.tabbedAliasMatches(created[v],actual,v)))noGo();
  return {created:48,images:Object.keys(images).length,linked:0,defaultSet:false};
 }
-module.exports={renameRequest,prepareEntryMenus,provisionRegistrationSky,renderSky,prepareV9,linkV9,prepareV8,linkV8,prepareV7,linkV7,prepareV6,linkV6,render,provision,prepareV2,linkV2,prepareV3,linkV3,prepareV4,linkV4,prepareV5,linkV5,checkPng};
+// One-shot read-only inspection after an uncertain menu registration. No user
+// lookups, D1, provider menu writes, or retries. Report fixed keys/counts only.
+async function inspectRenameCatalog(token,fetcher=fetch){
+ const m=await import('../d1-staging/app-native/rich-menu.mjs'),opts={fetcher};
+ // V9-V11 do not use the Tall URI (the V8+ roster opens Full LIFF).
+ const tall='2012771887-InspectOnly',defs=Object.fromEntries([9,10,11].map(v=>[v,m.tabbedDefinitions(m.STAGE_LIFF,tall,v)]));
+ const list=(await m.menuApi(token,'/richmenu/list',opts))?.richmenus;
+ const aliases=(await m.menuApi(token,'/richmenu/alias/list',opts))?.aliases;
+ const defaultMenu=await m.menuApi(token,'/user/all/richmenu',{...opts,missing:true});
+ if(!Array.isArray(list)||list.length>1000||!Array.isArray(aliases)||aliases.length>1000||list.some(x=>!/^richmenu-[0-9a-f]{32}$/.test(x?.richMenuId||''))||new Set(list.map(x=>x.richMenuId)).size!==list.length||aliases.some(x=>typeof x?.richMenuAliasId!=='string')||new Set(aliases.map(x=>x.richMenuAliasId)).size!==aliases.length)noGo();
+ const result={totalMenus:list.length,totalAliases:aliases.length,defaultPresent:defaultMenu!==null,versions:{},imageReadStopped:false},pending=[];
+ for(const v of [9,10,11]){
+  const detail={definitions:0,exact:0,aliases:0,matchedAliases:0,images:0,missingImages:0,invalidImages:0,imageGroupsDiffer:0,mismatchedKeys:[],missingKeys:[],unmatchedAliasKeys:[],unknownNames:0,unknownAliases:0};
+  const expectedNames=new Set(Object.values(defs[v]).map(d=>d.name)),expectedAliases=new Set(Object.keys(defs[v]).map(k=>m.tabAlias(k,v)));
+  detail.unknownNames=list.filter(x=>typeof x.name==='string'&&x.name.startsWith('ZS-D1-STAGE-v'+v+'-')&&!expectedNames.has(x.name)).length;
+  detail.unknownAliases=aliases.filter(x=>x.richMenuAliasId.startsWith('zs-v'+v+'-')&&!expectedAliases.has(x.richMenuAliasId)).length;
+  for(const [key,def] of Object.entries(defs[v])){
+   const matches=list.filter(x=>x.name===def.name),alias=aliases.find(a=>a.richMenuAliasId===m.tabAlias(key,v));
+   if(alias)detail.aliases++;
+   if(matches.length!==1){(matches.length?detail.mismatchedKeys:detail.missingKeys).push(key);if(alias)detail.unmatchedAliasKeys.push(key);continue;}
+   detail.definitions++;
+   const {richMenuId,...actual}=matches[0],exact=m.same(actual,def);
+   if(exact)detail.exact++;else detail.mismatchedKeys.push(key);
+   if(alias?.richMenuId===richMenuId)detail.matchedAliases++;else detail.unmatchedAliasKeys.push(key);
+   if(v!==9&&exact)pending.push({v,key,id:richMenuId});
+  }
+  result.versions[v]=detail;
+ }
+ const groupHashes=new Map(),badGroups=new Set();
+ for(const {v,key,id} of pending){
+  const d=result.versions[v];let bytes;
+  try{bytes=await m.menuApi(token,'/richmenu/'+id+'/content',{...opts,missing:true});}catch{result.imageReadStopped=true;break;}
+  if(bytes===null){d.missingImages++;continue;}
+  try{checkPng(Buffer.from(bytes));}catch{d.invalidImages++;continue;}
+  d.images++;const group=v+':'+m.tabbedImageKey(key),hash=sha(bytes);
+  if(groupHashes.has(group)&&groupHashes.get(group)!==hash&&!badGroups.has(group)){badGroups.add(group);d.imageGroupsDiffer++;}
+  if(!groupHashes.has(group))groupHashes.set(group,hash);
+ }
+ return result;
+}
+async function inspectRenameMain(env,fetcher=fetch){
+ if(env.GITHUB_REPOSITORY!=='hitoriojisan52/zenryoku-smash-staging'||env.GITHUB_REF!=='refs/heads/main'||env.GITHUB_EVENT_NAME!=='push'||env.GITHUB_RUN_ATTEMPT!=='1'||env.ZS_MENU_RENAME_INSPECT!=='approved-menu-rename-inspect-20261130'||env.ZS_APP_STAGE_MESSAGING_CHANNEL_ID!=='2012782629'||!/^https:\/\/zenryoku-smash-app-native-business-stage\.[a-z0-9.-]+\.workers\.dev$/.test(env.ZS_APP_STAGE_ORIGIN||'')||!/^[a-f0-9]{32}$/i.test(env.ZS_APP_STAGE_MESSAGING_SECRET||''))noGo();
+ const c={origin:env.ZS_APP_STAGE_ORIGIN,messaging:{channel:env.ZS_APP_STAGE_MESSAGING_CHANNEL_ID,secret:env.ZS_APP_STAGE_MESSAGING_SECRET}};
+ const deadline=AbortSignal.timeout(150000);let calls=0;
+ const bounded=(url,o)=>{
+  const u=new URL(url);
+  const tokenRequest=url==='https://api.line.me/oauth2/v3/token'&&o.method==='POST';
+  const read=o.method==='GET'&&(u.origin==='https://api.line.me'&&['/v2/bot/info','/v2/bot/channel/webhook/endpoint','/v2/bot/richmenu/list','/v2/bot/richmenu/alias/list','/v2/bot/user/all/richmenu'].includes(u.pathname)||u.origin==='https://api-data.line.me'&&/^\/v2\/bot\/richmenu\/richmenu-[0-9a-f]{32}\/content$/.test(u.pathname))&&!u.search&&!u.hash;
+  if(!tokenRequest&&!read||++calls>54||deadline.aborted)noGo();
+  return fetcher(url,{...o,signal:AbortSignal.any([deadline,o.signal])});
+ };
+ const proof=await require('./app-native-messaging-deploy.cjs').preflight(c,null,bounded);
+ if(proof.prior?.active!==true||proof.prior.endpoint!==c.origin+'/d1-app/v1/line/webhook')noGo();
+ return await inspectRenameCatalog(proof.token,bounded);
+}
+if(require.main===module){
+ inspectRenameMain(process.env).then(r=>console.log('ZS_MENU_RENAME_INSPECT_RESULT: '+JSON.stringify(r))).catch(()=>{console.error('ZS_MENU_RENAME_INSPECT_UNCONFIRMED');process.exitCode=1;});
+}
+module.exports={inspectRenameCatalog,inspectRenameMain,renameRequest,prepareEntryMenus,provisionRegistrationSky,renderSky,prepareV9,linkV9,prepareV8,linkV8,prepareV7,linkV7,prepareV6,linkV6,render,provision,prepareV2,linkV2,prepareV3,linkV3,prepareV4,linkV4,prepareV5,linkV5,checkPng};
