@@ -80,8 +80,12 @@ async function boundedFetch(raw,{fetcher=fetch,limit,kind,signal,budget=requestB
 export async function fetchAssociationSchedule({fetcher=fetch,signal=AbortSignal.timeout(12000),fallback=ORIGIN+'/gyouji.html'}={}){
  const budget=requestBudget(LIST_REQUEST_LIMIT,signal);
  const get=async url=>{const r=await boundedFetch(url,{fetcher,limit:HTML_LIMIT,kind:'html',signal,budget});return {url:r.url,html:decodeAssociationHtml(r.bytes,r.contentType)};};
- let links=[],failure=null;try{const home=await get(ORIGIN+'/index.html');links=discoverScheduleLinks(home.html,home.url)}catch(e){failure=e;}
- links=[...new Set([...links,associationUrl(fallback)])].slice(0,3);
+ // The published schedule is the primary source. Discover a new location
+ // only after an explicit 404/410; never retry on denial, timeout or parse failure.
+ const primary=associationUrl(fallback);let failure;
+ try{const page=await get(primary);return parseAssociationSchedule(page.html,page.url)}catch(e){if(e?.detail!=='ENTRY_ASSOCIATION_NOT_FOUND'||budget.stopped)throw e;failure=e;}
+ let links=[];try{const home=await get(ORIGIN+'/index.html');links=discoverScheduleLinks(home.html,home.url)}catch(e){failure=e;}
+ links=[...new Set(links)].filter(url=>url!==primary&&url!==ORIGIN+'/index.html').slice(0,2);
  for(const url of links){if(budget.stopped)break;try{const page=await get(url);return parseAssociationSchedule(page.html,page.url)}catch(e){
   // Preserve a useful parse/decode diagnosis rather than hiding it behind
   // an absent fallback. A stopped budget always retains the transport cause.
