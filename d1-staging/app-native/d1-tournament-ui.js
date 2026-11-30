@@ -66,10 +66,10 @@
   try{if(pending())return;}catch{return;}
   clearMessage();command=b;$('d1TournamentConfirmTitle').textContent=b.action==='delete'?'削除確認':b.expectedVersion===0?'登録確認':'修正確認';$('d1TournamentConfirmText').textContent=message;
   confirmBox.setAttribute('data-popup-kind',b.action==='delete'?'danger':'confirm');
-  $('d1TournamentConfirmOk').className=b.action==='delete'?'btn-danger':'btn-blue';$('d1TournamentConfirmOk').textContent=b.action==='delete'?'削除する':b.expectedVersion===0?'登録する':'修正する';
+  $('d1TournamentConfirmOk').className=b.action==='delete'?'btn-danger':'btn-green';$('d1TournamentConfirmOk').textContent=b.action==='delete'?'削除する':b.expectedVersion===0?'登録する':'修正する';
   if(!confirmBox.open)confirmBox.showModal();
  }
- function askRecovery(p){if(!allowed||busy)return;command={recovery:p};$('d1TournamentConfirmTitle').textContent='保存結果の確認';$('d1TournamentConfirmText').textContent='登録済みの場合は結果を表示します。未完了の場合はその操作を取り消します。既に登録された大会は削除しません。';confirmBox.setAttribute('data-popup-kind','confirm');$('d1TournamentConfirmOk').className='btn-blue';$('d1TournamentConfirmOk').textContent='確認する';if(!confirmBox.open)confirmBox.showModal();}
+ function askRecovery(p){if(!allowed||busy)return;command={recovery:p};$('d1TournamentConfirmTitle').textContent='保存結果の確認';$('d1TournamentConfirmText').textContent='登録済みの場合は結果を表示します。未完了の場合はその操作を取り消します。既に登録された大会は削除しません。';confirmBox.setAttribute('data-popup-kind','confirm');$('d1TournamentConfirmOk').className='btn-green';$('d1TournamentConfirmOk').textContent='確認する';if(!confirmBox.open)confirmBox.showModal();}
  async function recover(p){if(!allowed||busy)return;const n=epoch;busyState(true);status('processing','保存結果を確認しています…');try{if(!same(p,pending())||p.memberId!==actor.memberId)throw Error('journal');const v=await call('lookup',{operationId:p.operationId,eventId:p.eventId,version:p.version,deleted:p.deleted,cancel:true});if(v?.found!==true||!matches(p,v.result))throw Error('receipt');clear(p);if(n===epoch&&dialog.open){busyState(false);await load();if(data&&dialog.open)status('success',v.result.cancelled===true?'未完了の保存操作を取り消しました。再登録できます。':'保存済みの結果を確認しました。');dialog.scrollTop=0;}}catch{if(n===epoch&&dialog.open)status('warning','保存結果を確認できませんでした。更新して確認してください。');}finally{if(n===epoch)busyState(false);}}
  async function commit(body){
   if(!allowed||busy)return;

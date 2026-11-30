@@ -142,6 +142,8 @@ module.exports=async function(){
  const readyPlan=sql.prepare('EXPLAIN QUERY PLAN SELECT ('+mySmashPoolReady+') AS ready').all().map(r=>r.detail);
  assert.equal(readyPlan.filter(d=>d==='MATERIALIZE zs_ready_pool').length,1);
  const witnessPlan=sql.prepare('EXPLAIN QUERY PLAN '+smashLiveWitnessSql(true)).all().map(r=>r.detail);
+ for(const name of ['zs_lr_snapshot','zs_draw_counts','zs_exchange_counts'])assert.equal(witnessPlan.filter(d=>d==='MATERIALIZE '+name).length,1);
+ assert.ok(Buffer.byteLength(smashLiveWitnessSql(true))<32768);
  assert.ok(witnessPlan.filter(d=>d.includes('SEARCH o USING INDEX sqlite_autoindex_app_smash_operations_1 (member_id=? AND operation_id=?)')).length>=2);
  for(const rarity of RARITIES){
   sql.exec('SAVEPOINT missing_rarity');

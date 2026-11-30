@@ -145,7 +145,8 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: app-native-business-stage
+  # PR checks are read-only; keep the existing shared lock for main deployments.
+  group: ${{ github.event_name == 'pull_request' && format('app-native-business-stage-pr-{0}', github.event.pull_request.number) || 'app-native-business-stage' }}
   cancel-in-progress: false
 jobs:
   offline-safety:
