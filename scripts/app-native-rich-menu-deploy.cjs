@@ -301,6 +301,13 @@ async function provisionRegistrationSky(c,proof,full,tallId,fetcher=fetch,render
  if(!Array.isArray(actual)||actual.length!==aliases.length+1||!m.same(actual.filter(a=>a.richMenuAliasId!==m.registrationSkyAlias),aliases)||!actual.some(a=>a.richMenuAliasId===m.registrationSkyAlias&&a.richMenuId===id)||await m.menuApi(token,'/user/all/richmenu',{fetcher,missing:true})!==null)noGo();
  return {created:1,images:1,aliases:1,legacyRetained:true,defaultSet:false,linked:0,imageSha:sha(bytes)};
 }
+function renameRequest(env,mode){
+ if(!env.ZS_APP_STAGE_RICH_MENU_RENAME)return false;
+ if(env.ZS_APP_STAGE_RICH_MENU_RENAME!=='20261130-menu-rename-approved'||env.GITHUB_REPOSITORY!=='hitoriojisan52/zenryoku-smash-staging'||env.GITHUB_REF!=='refs/heads/main'||env.GITHUB_EVENT_NAME!=='push'||env.GITHUB_RUN_ATTEMPT!=='1'||mode!=='update-schedule'||!/^[0-9a-f]{40}$/.test(env.GITHUB_SHA||'')||!/^\d+$/.test(env.GITHUB_RUN_ID||''))noGo();
+ const config=new Set(['ZS_APP_STAGE_RICH_MENU_RENAME','ZS_APP_STAGE_MODE','ZS_APP_STAGE_ACCOUNT_ID','ZS_APP_STAGE_DB_ID','ZS_APP_STAGE_ORIGIN','ZS_APP_STAGE_LINE_CHANNEL_ID','ZS_APP_STAGE_READY','ZS_APP_STAGE_WORKER_TOKEN','ZS_APP_STAGE_D1_TOKEN','ZS_APP_STAGE_ANALYTICS_TOKEN','ZS_APP_STAGE_LINE_SECRET','ZS_APP_STAGE_KEY_SEED','ZS_APP_STAGE_SETUP_APPROVAL','ZS_APP_STAGE_MESSAGING_CHANNEL_ID','ZS_APP_STAGE_MESSAGING_SECRET']);
+ for(const [k,v] of Object.entries(env))if(k.startsWith('ZS_APP_STAGE_')&&v&&!config.has(k)&&!(k==='ZS_APP_STAGE_SETUP_ACTIVATION'&&v==='20261124-schedule-test-approved'))noGo();
+ return true;
+}
 // Preparation only, separately approved. Do not relink users or modify old
 // aliases/default. A partial provider write must be inspected, never blindly rerun.
 async function prepareEntryMenus(c,proof,full,tallId,{approved=false,fetcher=fetch,renderMenu=renderSky}={}){
@@ -309,7 +316,7 @@ async function prepareEntryMenus(c,proof,full,tallId,{approved=false,fetcher=fet
  const token=proof.token,opts={fetcher},prior=await m.discoverCatalog(token,fetcher,{exclusive:true,tallId});
  if(Object.keys(prior.tabbedV9).length!==24||Object.keys(prior.tabbedV10).length||Object.keys(prior.tabbedV11).length||await m.menuApi(token,'/user/all/richmenu',{...opts,missing:true})!==null)noGo();
  const aliases=(await m.menuApi(token,'/richmenu/alias/list',opts))?.aliases;
- if(!m.tabbedAliasMatches(prior.tabbedV9,aliases,9)||aliases.some(a=>/^zs-v(?:10|11)-/.test(a.richMenuAliasId)))noGo();
+ if(!m.tabbedAliasMatches(prior.tabbedV9,aliases,9)||prior.ids.length+48>1000||aliases.length+48>1000||aliases.some(a=>/^zs-v(?:10|11)-/.test(a.richMenuAliasId)))noGo();
  const images={},defs={},hashes={},created={};
  for(const version of [10,11]){
   const tiles=m.tabbedTiles(full,tallId,version);defs[version]=m.tabbedDefinitions(full,tallId,version);created[version]={};
@@ -328,4 +335,4 @@ async function prepareEntryMenus(c,proof,full,tallId,{approved=false,fetcher=fet
  if(!Array.isArray(actual)||actual.length!==aliases.length+48||!m.same(actual.filter(a=>!/^zs-v(?:10|11)-/.test(a.richMenuAliasId)),aliases)||![10,11].every(v=>m.tabbedAliasMatches(created[v],actual,v)))noGo();
  return {created:48,images:Object.keys(images).length,linked:0,defaultSet:false};
 }
-module.exports={prepareEntryMenus,provisionRegistrationSky,renderSky,prepareV9,linkV9,prepareV8,linkV8,prepareV7,linkV7,prepareV6,linkV6,render,provision,prepareV2,linkV2,prepareV3,linkV3,prepareV4,linkV4,prepareV5,linkV5,checkPng};
+module.exports={renameRequest,prepareEntryMenus,provisionRegistrationSky,renderSky,prepareV9,linkV9,prepareV8,linkV8,prepareV7,linkV7,prepareV6,linkV6,render,provision,prepareV2,linkV2,prepareV3,linkV3,prepareV4,linkV4,prepareV5,linkV5,checkPng};

@@ -178,7 +178,11 @@ const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite')
  await assert.rejects(()=>provisionRegistrationSky(c,proof,m.STAGE_LIFF,tallId,fake,regRender));assert.equal(records.length,88);assert.equal(aliases.length,73);assert.equal(defaultMenu,null);
  // Tournament entry: explicit preparation gate, complete closed/open catalogs,
  // role-specific actions, preserved hidden tabs, no provider change on stale state.
- const {prepareEntryMenus}=require('../scripts/app-native-rich-menu-deploy.cjs');
+ const {prepareEntryMenus,renameRequest}=require('../scripts/app-native-rich-menu-deploy.cjs');
+ const renameEnv={ZS_APP_STAGE_RICH_MENU_RENAME:'20261130-menu-rename-approved',GITHUB_REPOSITORY:'hitoriojisan52/zenryoku-smash-staging',GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'push',GITHUB_RUN_ATTEMPT:'1',GITHUB_SHA:'a'.repeat(40),GITHUB_RUN_ID:'123',ZS_APP_STAGE_SETUP_ACTIVATION:'20261124-schedule-test-approved'};
+ assert.equal(renameRequest({},'update-schedule'),false);assert.equal(renameRequest(renameEnv,'update-schedule'),true);
+ for(const x of [{GITHUB_REPOSITORY:'other/repo'},{GITHUB_REF:'refs/heads/other'},{GITHUB_EVENT_NAME:'workflow_dispatch'},{GITHUB_EVENT_NAME:'pull_request'},{GITHUB_RUN_ATTEMPT:'2'},{GITHUB_SHA:'bad'},{GITHUB_RUN_ID:'bad'},{ZS_APP_STAGE_RICH_MENU_RENAME:'wrong'},{ZS_APP_STAGE_ENTRY_UPGRADE:'approved'},{ZS_APP_STAGE_NOTIFICATION_FOLLOW:'approved'},{ZS_APP_STAGE_RICH_MENU_V9:'approved'},{ZS_APP_STAGE_SETUP_ACTIVATION:'wrong'}])assert.throws(()=>renameRequest({...renameEnv,...x},'update-schedule'));
+ assert.throws(()=>renameRequest(renameEnv,'deploy'));
  const t10=m.tabbedTiles(m.STAGE_LIFF,tallId,10),t11=m.tabbedTiles(m.STAGE_LIFF,tallId,11);
  assert.equal(Object.keys(t10).length,24);assert.equal(Object.keys(t11).length,24);
  for(const [key,tiles] of Object.entries(t11)){
@@ -196,12 +200,15 @@ const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite')
  const prep=await prepareEntryMenus(c,proof,m.STAGE_LIFF,tallId,{approved:true,fetcher:fake,renderMenu:skyFake});assert.deepEqual(prep,{created:48,images:12,linked:0,defaultSet:false});assert.equal(JSON.stringify([...links]),priorEntryLinks);
  const catEntry=await m.discoverCatalog(token,fake,{tallId});let openEntry=false;
  const entryOptions={entryMenuState:async()=>openEntry,smashEnabled:true,preserveTab:true};
+ links.set(sub,catEntry.tabbedV9['admin-n-admin']);
+ assert.equal(await m.syncMenu(token,db,sub,fake,null,false,tallId,{smashEnabled:true,preserveTab:true}),'linked');assert.equal(links.get(sub),catEntry.tabbedV10['admin-n-admin']);
+ links.set(sub,catEntry.tabbedV9[m.tabKey('admin',false)]);
  assert.equal(await m.syncMenu(token,db,sub,fake,null,false,tallId,entryOptions),'linked');assert.equal(links.get(sub),catEntry.tabbedV10[m.tabKey('admin',false)]);
  openEntry=true;assert.equal(await m.syncMenu(token,db,sub,fake,null,false,tallId,entryOptions),'linked');assert.equal(links.get(sub),catEntry.tabbedV11[m.tabKey('admin',false)]);
  links.set(sub,catEntry.tabbedV11['admin-n-admin']);openEntry=false;assert.equal(await m.syncMenu(token,db,sub,fake,null,false,tallId,entryOptions),'linked');assert.equal(links.get(sub),catEntry.tabbedV10['admin-n-admin']);
  const missingAlias=aliases.pop();openEntry=true;await m.syncMenu(token,db,sub,fake,null,false,tallId,entryOptions);assert.ok(Object.values(catEntry.tabbedV9).includes(links.get(sub)));aliases.push(missingAlias);
  let checks=0;const writesBeforeRace=mutations.length;assert.equal(await m.syncMenu(token,db,sub,fake,null,false,tallId,{...entryOptions,entryMenuState:async()=>++checks===1}),'changed_during_sync');assert.equal(mutations.length,writesBeforeRace);
- await m.syncMenu(token,db,sub,fake,null,false,tallId,entryOptions);await m.syncMenu(token,db,sub,fake,null,false,tallId);assert.ok(Object.values(catEntry.tabbedV9).includes(links.get(sub)));
+ await m.syncMenu(token,db,sub,fake,null,false,tallId,entryOptions);await m.syncMenu(token,db,sub,fake,null,false,tallId);assert.ok(Object.values(catEntry.tabbedV10).includes(links.get(sub)));
  assert.equal(await m.syncMenu(token,db,third,fake,null,false,tallId,entryOptions),'unchanged');assert.equal(links.get(third),regId);
  const unlinked='U'+'e'.repeat(32);assert.equal(await m.syncMenu(token,db,unlinked,fake,null,false,tallId,{...entryOptions,linkedOnly:true}),'unlinked');assert.equal(links.has(unlinked),false);
  await assert.rejects(()=>prepareEntryMenus(c,proof,m.STAGE_LIFF,tallId,{approved:true,fetcher:fake,renderMenu:skyFake}));

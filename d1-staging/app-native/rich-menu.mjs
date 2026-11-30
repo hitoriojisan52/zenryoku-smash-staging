@@ -147,16 +147,17 @@ export async function syncMenu(token,db,sub,fetcher=fetch,known=null,pinAuthorit
  const aliases=fullV7||fullV8||fullV9||fullV10||fullV11||catalog.registrationSky?(await menuApi(token,'/richmenu/alias/list',{fetcher}))?.aliases:null;
  const entryMode=typeof entryMenuState==='function'?await entryMenuState():null;
  if(entryMode!==null&&typeof entryMode!=='boolean')fail();
- // Both new catalogs must be complete before activating either. Otherwise
- // keep the known closed v9/v8/v7 menu, never link a partial open catalog.
- const entryReady=entryMode!==null&&fullV10&&fullV11&&tabbedAliasMatches(catalog.tabbedV10,aliases,10)&&tabbedAliasMatches(catalog.tabbedV11,aliases,11);
+ // Complete, verified catalogs allow the renamed closed menu without enabling
+ // recruitment. The open menu still requires the independent entry switch.
+ const catalogReady=fullV10&&fullV11&&tabbedAliasMatches(catalog.tabbedV10,aliases,10)&&tabbedAliasMatches(catalog.tabbedV11,aliases,11);
+ const entryReady=entryMode!==null&&catalogReady;
  if(requireEntryReady&&!entryReady)fail();
- const selectedTabs=entryReady?(entryMode?catalog.tabbedV11:catalog.tabbedV10):fullV9&&tabbedAliasMatches(catalog.tabbedV9,aliases,9)?catalog.tabbedV9:fullV8&&tabbedAliasMatches(catalog.tabbedV8,aliases,8)?catalog.tabbedV8:fullV7&&tabbedAliasMatches(catalog.tabbed,aliases)?catalog.tabbed:null;
+ const selectedTabs=catalogReady?(entryMode===true?catalog.tabbedV11:catalog.tabbedV10):fullV9&&tabbedAliasMatches(catalog.tabbedV9,aliases,9)?catalog.tabbedV9:fullV8&&tabbedAliasMatches(catalog.tabbedV8,aliases,8)?catalog.tabbedV8:fullV7&&tabbedAliasMatches(catalog.tabbed,aliases)?catalog.tabbed:null;
  const readyTabs=selectedTabs!==null;
  const resolve=role=>role!=='registration'&&Object.keys(catalog.expanded).length===3?catalog.expanded[role]:role!=='registration'&&Object.keys(catalog.tall).length===3?catalog.tall[role]:role!=='registration'&&Object.keys(catalog.direct).length===3?catalog.direct[role]:role==='admin'?(Object.keys(catalog.current).length===3&&catalog.admin?catalog.admin:ids.manager):ids[role];
  const role=await desiredMenu(db,sub,pinAuthorityEnabled);
  const hidden=!!(readyTabs&&role!=='registration'&&smashEnabled&&await mayDiscoverMySmash(db,sub,smashMemberPublic));
- const currentKey=(entryReady||Object.values(catalog.tabbedV10).includes(current)||Object.values(catalog.tabbedV11).includes(current)?[catalog.tabbedV11,catalog.tabbedV10,catalog.tabbedV9,catalog.tabbedV8,catalog.tabbed]:[selectedTabs||{}]).flatMap(d=>Object.entries(d)).find(([,v])=>v===current)?.[0];
+ const currentKey=(catalogReady||Object.values(catalog.tabbedV10).includes(current)||Object.values(catalog.tabbedV11).includes(current)?[catalog.tabbedV11,catalog.tabbedV10,catalog.tabbedV9,catalog.tabbedV8,catalog.tabbed]:[selectedTabs||{}]).flatMap(d=>Object.entries(d)).find(([,v])=>v===current)?.[0];
  let wanted=readyTabs&&role!=='registration'?(preserveTab&&tabbedAllowed(currentKey,role,hidden)?selectedTabs[currentKey]:selectedTabs[tabKey(role,hidden)]):resolve(role);
  // New registration image is selectable only after the dedicated verified alias exists.
  if(role==='registration'&&catalog.registrationSky&&Array.isArray(aliases)&&aliases.filter(a=>a?.richMenuAliasId===registrationSkyAlias).length===1&&aliases.some(a=>a.richMenuAliasId===registrationSkyAlias&&a.richMenuId===catalog.registrationSky)){
@@ -175,6 +176,7 @@ export async function syncMenu(token,db,sub,fetcher=fetch,known=null,pinAuthorit
  if(!menuId(wanted))fail();
  if(typeof entryMenuState==='function'&&(await entryMenuState()!==entryMode||await desiredMenu(db,sub,pinAuthorityEnabled)!==role))return 'changed_during_sync';
  if(current===wanted)return 'unchanged';
+ if(catalogReady&&entryMode===null&&(await desiredMenu(db,sub,pinAuthorityEnabled)!==role||role!=='registration'&&smashEnabled&&await mayDiscoverMySmash(db,sub,smashMemberPublic)!==hidden))return 'changed_during_sync';
  await menuApi(token,'/user/'+sub+'/richmenu/'+wanted,{method:'POST',fetcher});
  if(await linkedMenu(token,sub,fetcher)!==wanted)fail();
  if(typeof entryMenuState==='function'&&await entryMenuState()!==entryMode||await desiredMenu(db,sub,pinAuthorityEnabled)!==role||readyTabs&&role!=='registration'&&smashEnabled&&await mayDiscoverMySmash(db,sub,smashMemberPublic)!==hidden)return 'changed_during_sync';
