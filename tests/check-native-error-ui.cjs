@@ -160,3 +160,20 @@ for(const name of ['live.html','registration.html','guest.html','match.html','at
  assert.equal(Object.hasOwn(events,'focusin'),false);assert.doesNotMatch(assets['d1-ui-interaction.js'],/localStorage|fetch\(|setTimeout|setInterval|MutationObserver|\.disabled\s*=/);
 }
 console.log('Native semantic button prefixes and trusted next-operation inline error dismissal PASS');
+
+// Reviewed completed notices only; gacha persistent errors/result fences are not dismissed.
+assert.match(assets['my-smash-gacha.html'],/<body\b[^>]*data-d1-notice-policy="transient-only"/);
+assert.equal([...assets['my-smash-gacha.html'].matchAll(/<script src="d1-ui-interaction.js"><\/script>/g)].length,1);
+{
+ const events={},success={textContent:'保存しました。',children:[],closest:()=>null},persistentError={textContent:'保存結果不明。再実行しないでください。',children:[],closest:()=>null};
+ const doc={body:{dataset:{d1NoticePolicy:'transient-only'}},addEventListener(t,fn){events[t]=fn;},querySelectorAll(s){assert.notEqual(s,'.stage-system-message.stage-system-message--error');for(const id of ['d1TournamentStatus','d1ManualMemberStatus','smashGachaStatus','smashAdminStatus','smashManagedUrStatus','smashManagedFixedStatus'])assert.ok(s.includes('#'+id));assert.doesNotMatch(s,/smashImageStatus|d1GroupConfigStatus|processing/);return [success];}};
+ vm.runInNewContext(assets['d1-ui-interaction.js'],{document:doc,window:{}});
+ const control={closest(s){return s.startsWith('button,')?this:null;}},fire=(type,isTrusted=true)=>events[type]({type,target:control,isTrusted});
+ fire('click',false);fire('pointerdown');assert.equal(success.textContent,'保存しました。');fire('click');assert.equal(success.textContent,'');assert.match(persistentError.textContent,/再実行しない/);
+}
+console.log('Reviewed business and gacha success-only notification dismissal PASS');
+
+// Status is above the related diagnostic or unresolved-write actions.
+for(const [status,action] of [['smashAdminStatus','smashRevealDemo'],['smashManagedUrStatus','smashManagedUrResolve'],['smashManagedFixedStatus','smashManagedFixedResolve']]){
+ const html=assets['my-smash-gacha.html'];assert.ok(html.indexOf('id="'+status+'"')>=0&&html.indexOf('id="'+status+'"')<html.indexOf('id="'+action+'"'),status);
+}

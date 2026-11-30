@@ -23,7 +23,7 @@
  const errorOrBusy='[data-popup-kind="error"],[data-popup-kind="busy"],[role="alertdialog"],#matchBusyOverlay';
  const inline='.stage-system-message.stage-system-message--error';
  // Only reviewed one-shot emitters, never infer transience from color alone.
- const transient=':is(#attendanceStatus,#visitorPageStatus,#schedulePageStatus).stage-system-message--success,#matchCourtWarning.stage-system-message--warning,[data-sky-transient="true"]:is(.stage-system-message--info,.stage-system-message--success,.stage-system-message--warning)';
+ const transient=':is(#attendanceStatus,#visitorPageStatus,#schedulePageStatus,#d1TournamentStatus,#d1ManualMemberStatus,#smashGachaStatus,#smashAdminStatus,#smashManagedUrStatus,#smashManagedFixedStatus).stage-system-message--success,#matchCourtWarning.stage-system-message--warning,[data-sky-transient="true"]:is(.stage-system-message--info,.stage-system-message--success,.stage-system-message--warning)';
  // Kana errors use the same browser-native constraint bubble as required names.
  const kanaFields=new Set(['visitorKana','visitorMineEditKana','participantKana','stageRegistrationKana','registrationKana','memberAccessEditKanaV1657']);
  function clearKanaValidity(event){
@@ -67,7 +67,9 @@
   // Keep existing red banner behavior. Reviewed transient notices use the same
   // presentation-only dismissal; processing, persistent constraints and popup bodies are excluded.
   // Capture phase ensures a new error emitted by this operation survives.
-  for(const node of document.querySelectorAll(inline)){
+  // New gacha integration is success-only: its persistent errors and result
+  // warnings must not disappear just because the member operates another control.
+  if(document.body?.dataset?.d1NoticePolicy!=='transient-only')for(const node of document.querySelectorAll(inline)){
    if(!node.closest(errorOrBusy)&&node.textContent&&node.children.length===0)node.textContent='';
   }
   // A pointerdown may precede a click that emits a new message. For new one-shot
