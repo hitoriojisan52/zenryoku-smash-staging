@@ -121,7 +121,8 @@ export const NOTIFICATION_CRON='0-9 3 * * *';
 export function notificationDay(controller,now){
  if(controller?.cron!==NOTIFICATION_CRON||!Number.isSafeInteger(controller.scheduledTime)||!(now instanceof Date)||!Number.isFinite(now.getTime()))return null;
  const t=new Date(controller.scheduledTime);
- if(t.getUTCHours()!==3||t.getUTCMinutes()>9||t.getUTCSeconds()!==0||t.getUTCMilliseconds()!==0||now<t||now-Date.parse(t.toISOString().slice(0,10)+'T03:00:00Z')>600000||appNativeNowJst(t)!==appNativeNowJst(now))return null;
+ // Cloudflare scheduledTime can include seconds within the configured minute.
+ if(t.getUTCHours()!==3||t.getUTCMinutes()>9||now<t||now-Date.parse(t.toISOString().slice(0,10)+'T03:00:00Z')>600000||appNativeNowJst(t)!==appNativeNowJst(now))return null;
  return appNativeNowJst(t);
 }
 export function thirdDay(day){return new Date(Date.parse(day+'T00:00:00Z')+3*86400000).toISOString().slice(0,10);}

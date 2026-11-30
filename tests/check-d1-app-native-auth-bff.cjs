@@ -1906,7 +1906,13 @@ const {DatabaseSync}=require('node:sqlite');
  sql.exec("UPDATE app_notification_settings SET group_enabled=0");
  const {runNotifications,notificationDay,thirdDay,NOTIFICATION_CRON}=await import('../d1-staging/app-native/notifications.mjs');
  const scheduled=new Date('2026-11-25T03:00:00Z'),controller={cron:NOTIFICATION_CRON,scheduledTime:scheduled.getTime()};
- assert.equal(notificationDay(controller,scheduled),'2026-11-25');assert.equal(notificationDay(controller,new Date(scheduled.getTime()+600001)),null);assert.equal(thirdDay('2026-12-30'),'2027-01-02');assert.equal(thirdDay('2028-02-27'),'2028-03-01');
+ assert.equal(notificationDay(controller,scheduled),'2026-11-25');
+  // All ten actual Cloudflare event offsets from 2026-11-30 must qualify.
+  const noon=Date.parse('2026-11-30T03:00:00Z');
+  for(let minute=0;minute<10;minute++){for(const offset of [0,20000,59999]){const t=noon+minute*60000+offset,e={cron:NOTIFICATION_CRON,scheduledTime:t};assert.equal(notificationDay(e,new Date(t)),'2026-11-30');assert.equal(notificationDay(e,new Date(t-1)),null);assert.equal(notificationDay(e,new Date(noon+600001)),null);}}
+  for(const t of [noon-1,noon+600000,noon+3600000,NaN,Infinity,noon+0.5])assert.equal(notificationDay({cron:NOTIFICATION_CRON,scheduledTime:t},new Date(noon+600000)),null);
+  assert.equal(notificationDay({cron:'wrong',scheduledTime:noon+20000},new Date(noon+20000)),null);
+  assert.equal(notificationDay({cron:NOTIFICATION_CRON,scheduledTime:noon+20000},new Date(noon+600000)),'2026-11-30');assert.equal(notificationDay(controller,new Date(scheduled.getTime()+600001)),null);assert.equal(thirdDay('2026-12-30'),'2027-01-02');assert.equal(thirdDay('2028-02-27'),'2028-03-01');
  // Existing fully constrained fixture remains unchanged. Add only a separate
  // candidate run using an intentionally non-sending environment.
  assert.deepEqual(await runNotifications(controller,ne,{clock:()=>scheduled,fetchImpl:()=>{throw Error('must not call LINE')}}),{ok:true,skipped:true});

@@ -51,9 +51,9 @@ export async function readSystemStatus({db,env,features,now,buildInfo}){
  if(notify&&scheduled&&cron&&!limited)try{
   const r=await first(db,"SELECT (SELECT started_at FROM app_notification_runs ORDER BY run_date DESC LIMIT 1) AS at,(SELECT state FROM app_notification_runs ORDER BY run_date DESC LIMIT 1) AS state,(SELECT run_date FROM app_notification_runs ORDER BY run_date DESC LIMIT 1) AS day,(SELECT COUNT(*) FROM json_each((SELECT entries_json FROM app_notification_runs ORDER BY run_date DESC LIMIT 1)) WHERE json_extract(value,'$.status') IN ('failed','unknown','processing','queued')) AS issues");
   const at=stamp(r.at);if(r.at!==null&&(!at||!['running','done'].includes(r.state)||!count(r.issues)))throw Error();
-  const expected=new Date(now.getTime()+9*3600000);if(expected.getUTCHours()<12||expected.getUTCHours()===12&&expected.getUTCMinutes()<10)expected.setUTCDate(expected.getUTCDate()-1);
-  const stale=at&&r.day<expected.toISOString().slice(0,10);
-  add('noticeRun','定時通知の最終実行記録',!at?'unknown':stale||r.state!=='done'||r.issues!==0?'warning':'healthy',(at?'最終開始 '+at+'。'+(r.state==='done'?'実行記録完了。':'実行記録未完了。')+'未確定・失敗等 '+r.issues+'件。':'実行記録なし。')+(stale?' 直近予定日の記録なし。':'')+' 次回 '+nextSlot(now,12)+'。LINE到達は未確認。');
+  const expected=new Date(now.getTime()+9*3600000),todayDue=expected.getUTCHours()>12||expected.getUTCHours()===12&&expected.getUTCMinutes()>=10;if(!todayDue)expected.setUTCDate(expected.getUTCDate()-1);
+  const stale=!!at&&r.day<expected.toISOString().slice(0,10),missingToday=!at&&todayDue;
+  add('noticeRun','定時通知の最終実行記録',!at?(missingToday?'warning':'unknown'):stale||r.state!=='done'||r.issues!==0?'warning':'healthy',(at?'最終開始 '+at+'。'+(r.state==='done'?'実行記録完了。':'実行記録未完了。')+'未確定・失敗等 '+r.issues+'件。':'実行記録なし。')+(missingToday?' 本日の配信予定時間を過ぎています。定時処理を確認してください。':stale?' 直近予定日の記録なし。':'')+' 次回 '+nextSlot(now,12)+'。LINE到達は未確認。');
  }catch{add('noticeRun','定時通知の最終実行記録','unknown','実行記録を確認できません。');}
  else add('noticeRun','定時通知の最終実行記録','stopped','通常の定時配信設定が無効または限定検証中です。');
  for(const [key,label,hour,monthly] of [['follow','開催3日前の個別フォロー通知',12,false],['group','毎月25日のグループ受付開始通知',12,true]]){const item=items.find(x=>x.key===key);if(item?.state==='configured'){if(!cron){item.state='stopped';item.reason+=' 定時処理設定OFF。';}else item.reason+=' 次回 '+nextSlot(now,hour,monthly)+'。';}}
