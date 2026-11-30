@@ -73,12 +73,23 @@ export function templateSummary(template){return [...template.sheets.values()].m
 // Mappings repeat an explicitly selected source for each approved application
 // of a category. Each player name must be present, never silently omitted.
 const missing=x=>x===null||x===undefined||x==='';
-const valueFor=(a,key)=>{const [scope,slot,field]=key.split('|');if(scope==='entry')return {rank:a.rank,category:a.category,eventDate:a.eventDate,venue:a.venue}[slot];if(scope==='team')return a.teamFields[slot];const p=a.players[Number(slot)-1];if(!p)return null;if(scope==='field')return p.fields[field];if(scope==='player'){const v=p[field];if(field==='gender')return {male:'男',female:'女'}[v]??null;if(field==='associationStatus')return {registered:'登録済',not_registered:'未登録'}[v]??null;return v;}return null};
-export function sourceOptions(snapshot,categoryId){const apps=snapshot.applications.filter(a=>a.categoryId===categoryId),first=apps[0];if(!first)return [];const out=[['entry|category','種目'],['entry|rank','出場ランク'],['entry|eventDate','開催日（種目・ランク別）'],['entry|venue','会場（種目・ランク別）']];for(const k of Object.keys(first.teamFields))out.push(['team|'+k,'チーム項目：'+(first.teamLabels?.[k]??k)]);for(const p of first.players){for(const [key,label] of Object.entries({name:'氏名',kana:'カナ',affiliation:'所属',gender:'性別',birthDate:'生年月日',age:'大会当日年齢',associationStatus:'協会登録'}))out.push(['player|'+p.slot+'|'+key,'選手'+p.slot+' '+label]);for(const k of Object.keys(p.fields))out.push(['field|'+p.slot+'|'+k,'選手'+p.slot+' '+(first.playerLabels?.[k]??k)]);}return out;}
+const tkaId='entry-tka-role',roles=['T','K','A'];
+const hasRoles=a=>a.players.length===3&&roles.every(role=>a.players.filter(p=>p.fields?.[tkaId]===role).length===1);
+const rolePlayer=(a,role)=>hasRoles(a)?a.players.find(p=>p.fields[tkaId]===role):null;
+const playerFor=(a,scope,slot)=>scope==='role'||scope==='role-field'?rolePlayer(a,slot):a.players[Number(slot)-1];
+const roleLabel=text=>{const s=String(text).normalize('NFKC').replace(/\s+/g,'').toUpperCase();return /^(T|K|A)$/.test(s)?s:({'T(TOP)':'T','K(KEEP)':'K','A(ANCHOR)':'A'}[s]??null)};
+const printedRoles=sheet=>{const rows=new Map();for(const [ref,cell] of sheet.cells){const role=cell.kind==='fixed'?roleLabel(cell.text):null;if(role){const a=address(ref);if(!rows.has(a.row))rows.set(a.row,[]);rows.get(a.row).push({role,col:a.col});}}return rows;};
+// A printed role must be uniquely identified on the same row, to the left
+// of the destination. No guessing from row order or writing over fixed text.
+const roleAt=(rows,ref)=>{const a=address(ref);if(!a)return null;const matches=rows.get(a.row)??[];return matches.length===1&&matches[0].col<a.col?matches[0]:null;};
+const roleSource=scope=>scope==='role'||scope==='role-field';
+const valueFor=(a,key)=>{const [scope,slot,field]=key.split('|');if(scope==='entry')return {rank:a.rank,category:a.category,eventDate:a.eventDate,venue:a.venue}[slot];if(scope==='team')return a.teamFields[slot];const p=playerFor(a,scope,slot);if(!p)return null;if(scope==='field'||scope==='role-field')return p.fields[field];if(scope==='player'||scope==='role'){const v=p[field];if(field==='gender')return {male:'男',female:'女'}[v]??null;if(field==='associationStatus')return {registered:'登録済',not_registered:'未登録'}[v]??null;return v;}return null};
+export function sourceOptions(snapshot,categoryId){const apps=snapshot.applications.filter(a=>a.categoryId===categoryId),first=apps[0];if(!first)return [];const out=[['entry|category','種目'],['entry|rank','出場ランク'],['entry|eventDate','開催日（種目・ランク別）'],['entry|venue','会場（種目・ランク別）']];for(const k of Object.keys(first.teamFields))out.push(['team|'+k,'チーム項目：'+(first.teamLabels?.[k]??k)]);for(const p of first.players){for(const [key,label] of Object.entries({name:'氏名',kana:'カナ',affiliation:'所属',gender:'性別',birthDate:'生年月日',age:'大会当日年齢',associationStatus:'協会登録'}))out.push(['player|'+p.slot+'|'+key,'選手'+p.slot+' '+label]);for(const k of Object.keys(p.fields))out.push(['field|'+p.slot+'|'+k,'選手'+p.slot+' '+(first.playerLabels?.[k]??k)]);}if(apps.every(hasRoles))for(const role of roles){const p=rolePlayer(first,role);for(const [key,label] of Object.entries({name:'氏名',kana:'カナ',affiliation:'所属',gender:'性別',birthDate:'生年月日',age:'大会当日年齢',associationStatus:'協会登録'}))out.push(['role|'+role+'|'+key,role+'選手 '+label+'（固定行）']);for(const k of Object.keys(p.fields).filter(k=>k!==tkaId))out.push(['role-field|'+role+'|'+k,role+'選手 '+(first.playerLabels?.[k]??k)+'（固定行）']);}return out;}
 export function planExport(template,snapshot,mappings){
- const writes=[],errors=[],used=new Set(),coverage=new Set();
+ const writes=[],errors=[],used=new Set(),coverage=new Set(),tkaCoverage=new Set(),roleSheets=new Map(),modes=new Map();
  if(!snapshot.applications.length)errors.push('承認済みの申請がありません。');
  if(!Array.isArray(mappings)||mappings.length>300)fail('入力位置の設定数が上限を超えています。');
+ for(const m of mappings){const scope=String(m.source).split('|')[0];if(!['player','field','role','role-field'].includes(scope))continue;const mode=roleSource(scope)?'role':'slot';if(modes.has(m.categoryId)&&modes.get(m.categoryId)!==mode){errors.push('同じ種目の選手番号指定とTKA固定行指定を混在させないでください。');}modes.set(m.categoryId,mode);}
  for(const m of mappings){
   if(m.source==='entry|fee'){errors.push('旧参加費の入力位置設定は廃止されました。協会申込書に必要な場合は手入力してください。');continue;}
   const s=template.sheets.get(m.sheet),start=address(m.cell);
@@ -93,14 +104,17 @@ export function planExport(template,snapshot,mappings){
   apps.forEach((a,i)=>{
    const ref=start.letters+(start.row+i*m.step),target=s.cells.get(ref),key=s.name+'!'+ref,val=valueFor(a,m.source),[scope,slot,field]=m.source.split('|');
    if(!address(ref)||!target||target.kind!=='blank'||mergedInterior(ref,s.merges)){errors.push(key+'：空の入力セルではありません（固定文言・数式・結合セルは保護）。');return}
+   if(roleSource(scope)){if(!roleSheets.has(s))roleSheets.set(s,printedRoles(s));if(roleAt(roleSheets.get(s),ref)?.role!==slot){errors.push(key+'：印刷済みTKAと選手の役割が一致しません。');return}}
    if(used.has(key)){errors.push(key+'：入力先が重複しています。');return}used.add(key);
-   if(missing(val)){if(m.required||scope==='player'&&field==='name')errors.push(key+'：必要な情報がありません。');return}
+   if(missing(val)){if(m.required||['player','role'].includes(scope)&&field==='name')errors.push(key+'：必要な情報がありません。');return}
    if(typeof val!=='string'&&typeof val!=='number'||typeof val==='number'&&!Number.isFinite(val)||typeof val==='string'&&(val.length>32767||/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(val))){errors.push(key+'：入力値を確認してください。');return}
-   if(scope==='player'&&field==='name')coverage.add(a.applicationId+'|'+slot);
+   if(['player','role'].includes(scope)&&field==='name'){const actual=playerFor(a,scope,slot).slot;coverage.add(a.applicationId+'|'+actual);if(scope==='role')tkaCoverage.add(a.applicationId+'|'+actual);}
+   if(scope==='field'&&field==='entry-tka-role'&&['T','K','A'].includes(val))tkaCoverage.add(a.applicationId+'|'+slot);
    writes.push({sheet:s.name,ref,value:val});
   });
  }
  for(const a of snapshot.applications)for(const p of a.players)if(!coverage.has(a.applicationId+'|'+p.slot))errors.push(a.category+'：'+(p.name??'氏名未設定')+' の氏名入力先がありません。');
+ for(const a of snapshot.applications)for(const p of a.players)if(Object.hasOwn(p.fields??{},'entry-tka-role')&&!tkaCoverage.has(a.applicationId+'|'+p.slot))errors.push(a.category+'：選手'+p.slot+'のTKA入力先を確認してください。');
  if(writes.length>10000)fail('出力件数が上限を超えています。');return {writes,errors:[...new Set(errors)]};
 }
 export async function createSubmission(template,snapshot,mappings){
@@ -150,6 +164,18 @@ export function nameCellCandidates(template){
  }return out;
 }
 
+// For a printed role-row form, only auto-propose when one unique name
+// column has contiguous same-style blank T/K/A blocks in a single role column.
+function fixedRoleNameMappings(sheet,needed,categoryId){
+ const candidates=nameCellCandidates({sheets:new Map([[sheet.name,sheet]])}),rowRoles=printedRoles(sheet),results=[];
+ for(const candidate of candidates){const a=address(candidate.cell),first=sheet.cells.get(candidate.cell),style=first?.node.getAttribute('s');if(!style)continue;
+  const block=[];for(let i=0;i<3;i++){const ref=a.letters+(a.row+i),cell=sheet.cells.get(ref),marker=roleAt(rowRoles,ref);if(cell?.kind!=='blank'||cell.node.getAttribute('s')!==style||mergedInterior(ref,sheet.merges)||!marker)break;block.push(marker);}
+  if(block.length!==3||new Set(block.map(m=>m.role)).size!==3||new Set(block.map(m=>m.col)).size!==1)continue;
+  let capacity=0;for(;capacity<1000;capacity++){let valid=true;for(let i=0;i<3;i++){const ref=a.letters+(a.row+capacity*3+i),cell=sheet.cells.get(ref),marker=roleAt(rowRoles,ref);if(cell?.kind!=='blank'||cell.node.getAttribute('s')!==style||mergedInterior(ref,sheet.merges)||marker?.role!==block[i].role||marker.col!==block[i].col){valid=false;break;}}if(!valid)break;}
+  if(capacity>=needed)results.push(block.map((m,i)=>({sheet:sheet.name,cell:a.letters+(a.row+i),categoryId,source:'role|'+m.role+'|name',step:3,capacity,required:true})));
+ }
+ return results.length===1?results[0]:null;
+}
 // Conservative layout proposal: exact sheet/category match, explicit slot labels,
 // consecutive styled blank cells, unique headings and enough capacity. Unknown
 // layouts remain manual; proposals populate editable settings, never generate a file automatically.
@@ -180,16 +206,21 @@ export function suggestEntryMappings(template,snapshot){
    const names=slots===1?['氏名','選手名','選手1氏名','選手1名']:['選手'+slot+'氏名','選手'+slot+'名','氏名'+slot];
    const p=fieldProposal(names,'player|'+slot+'|name');if(!p)break;proposals.push(p);
   }
-  if(proposals.length!==slots){warnings.push(name+'：氏名の入力枠を一意に特定できません。手動で設定してください。');continue;}
+  if(proposals.length!==slots){
+   const fixed=apps.every(hasRoles)?fixedRoleNameMappings(sheet,apps.length,id):null;
+   if(fixed){mappings.push(...fixed);warnings.push(name+'：印刷済みTKA固定行から氏名候補を設定しました。その他の必須欄も原本で確認してください。');continue;}
+   warnings.push(name+'：氏名の入力枠を一意に特定できません。手動で設定してください。');continue;
+  }
   for(let slot=1;slot<=slots;slot++)for(const [field,labels] of Object.entries({kana:['カナ','フリガナ'],affiliation:['所属'],gender:['性別'],birthDate:['生年月日'],age:['大会当日年齢'],associationStatus:['協会登録']})){
    const names=labels.flatMap(label=>slots===1?[label,'選手1'+label]:['選手'+slot+label,label+slot]);
    const proposal=fieldProposal(names,'player|'+slot+'|'+field);if(proposal)proposals.push(proposal);
   }
+  for(let slot=1;slot<=slots;slot++)if(apps.every(a=>Object.hasOwn(a.players[slot-1]?.fields??{},'entry-tka-role'))){const proposal=fieldProposal(['選手'+slot+'TKA','TKA'+slot,'選手'+slot+'出場順'],'field|'+slot+'|entry-tka-role');if(proposal)proposals.push(proposal);else warnings.push(name+'：選手'+slot+'のTKA入力位置を確認してください。');}
   const rank=fieldProposal(['出場ランク'],'entry|rank');if(rank)proposals.push(rank);
   mappings.push(...proposals);
  }
  // Avoid candidate overlap even across categories; still require normal preview.
- const used=new Set();for(const m of mappings){const a=address(m.cell);for(let i=0;i<m.capacity;i++){const key=m.sheet+'!'+a.letters+(a.row+i);if(used.has(key))return {mappings:[],warnings:[...warnings,'入力枠が重複するため自動候補を作成しません。']};used.add(key);}}
+ const used=new Set();for(const m of mappings){const a=address(m.cell);for(let i=0;i<m.capacity;i++){const key=m.sheet+'!'+a.letters+(a.row+i*m.step);if(used.has(key))return {mappings:[],warnings:[...warnings,'入力枠が重複するため自動候補を作成しません。']};used.add(key);}}
  return {mappings,warnings};
 }
 

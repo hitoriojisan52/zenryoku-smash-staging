@@ -8,6 +8,24 @@ const d=require('../scripts/app-native-business-stage.cjs');
  assert.deepEqual(d.d1ReadMetrics([{meta:{rows_read:-1,rows_written:'0'}}]),{rowsRead:null,rowsWritten:null});
  assert.deepEqual(d.d1ReadMetrics([{meta:{rows_read:Number.MAX_SAFE_INTEGER,rows_written:0}},{meta:{rows_read:1,rows_written:0}}]),{rowsRead:null,rowsWritten:0});
  assert.deepEqual(d.d1ReadMetrics([]),{rowsRead:null,rowsWritten:null});
+ {
+  const {checkQuota,ordinaryHeadroomRequested:req,createOrdinaryHeadroomBudget:budget}=require('../scripts/d1-quota-preflight.cjs');
+  const t=Date.parse('2026-11-30T15:06:33.004Z'),clock=()=>t;
+  const q={day:'2026-11-30',observedAt:new Date(t).toISOString(),rowsRead:3489841,rowsWritten:1564};
+  const env={GITHUB_REPOSITORY:'hitoriojisan52/zenryoku-smash-staging',GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'push',GITHUB_RUN_ATTEMPT:'1',ZS_APP_STAGE_ENTRY_HEADROOM:'approved-entry-ordinary-headroom-20261201'};
+  assert.equal(req({},'update-schedule'),false);assert.equal(req(env,'update-schedule'),true);
+  for(const [k,v] of Object.entries({GITHUB_REPOSITORY:'else/repo',GITHUB_REF:'refs/heads/stage',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_RUN_ATTEMPT:'2',ZS_APP_STAGE_ENTRY_HEADROOM:'old'}))assert.throws(()=>req({...env,[k]:v},'update-schedule'),/QUOTA_SCOPE/);
+  assert.throws(()=>req(env,'enable-setup'),/QUOTA_SCOPE/);assert.throws(()=>req(env,'update-schedule',true),/QUOTA_SCOPE/);
+  for(const bad of [{...q,rowsRead:4600000},{...q,rowsWritten:70000}])assert.throws(()=>budget(bad,clock),/QUOTA_RESERVE/);
+  for(const bad of [null,{...q,rowsRead:null},{...q,rowsWritten:-1},{...q,day:'2026-12-01'},{...q,observedAt:'invalid'},{...q,observedAt:new Date(t-300001).toISOString()},{...q,observedAt:new Date(t+1).toISOString()}])assert.throws(()=>budget(bad,clock),/QUOTA_UNKNOWN/);
+  const b=budget(q,clock);b.assertReadOnly(['d1','execute','DB','--remote','--command','SELECT 1','--json']);b.note({rowsRead:144434,rowsWritten:0});b.note({rowsRead:155565,rowsWritten:0});assert.throws(()=>b.note({rowsRead:1,rowsWritten:0}),/QUOTA_RESERVE/);assert.throws(()=>b.assertOpen(),/QUOTA_RESERVE/);
+  const m=budget(q,clock);assert.throws(()=>m.note({rowsRead:null,rowsWritten:0}),/METADATA_UNKNOWN/);assert.throws(()=>m.assertOpen(),/QUOTA_RESERVE/);
+  const w=budget(q,clock);assert.throws(()=>w.note({rowsRead:1,rowsWritten:1}),/UNEXPECTED_WRITE/);assert.throws(()=>w.assertOpen(),/QUOTA_RESERVE/);
+  for(const a of [['d1','execute','--file','old.sql'],['d1','execute','--command','DELETE FROM x','--json'],['d1','execute','--command','SELECT 1; DELETE FROM x','--json']])assert.throws(()=>budget(q,clock).assertReadOnly(a),/WRITE_FORBIDDEN/);
+  let now=t;const day=budget(q,()=>now);now=Date.parse('2026-12-01T00:00:00Z');assert.throws(()=>day.assertOpen(),/QUOTA_RESERVE/);
+  const pre=await checkQuota({account:'a'.repeat(32),token:'x'.repeat(40),now:t,fetcher:async()=>new Response(JSON.stringify({data:{viewer:{accounts:[{d1AnalyticsAdaptiveGroups:[{dimensions:{date:q.day},sum:{rowsRead:3600000,rowsWritten:100}}]}]}}}))});assert.equal(pre.withinReserve,false);assert.doesNotThrow(()=>budget(pre,clock));
+  console.log('PASS ordinary 70% unchanged; scoped 98% guard, projected reserve, metadata, write refusal, day rollover and authorization');
+ }
  {const guardDb=new DatabaseSync(':memory:');const read=q=>guardDb.prepare(q).all();
   assert.throws(()=>d.verifyGuardMetadata(read),/GUARD_METADATA_MISMATCH/);
   guardDb.exec('CREATE TABLE zs_app_business_stage_guard(marker TEXT)');d.verifyGuardMetadata(read);

@@ -45,7 +45,13 @@ const validDate=(y,m,d)=>{const x=`${y}-${String(m).padStart(2,'0')}-${String(d)
 function dates(text,year){const res=[];for(const x of norm(text).matchAll(/(?:(\d{4})年\s*)?(\d{1,2})月\s*(\d{1,2})日/g)){const m=Number(x[2]),d=Number(x[3]),y=x[1]?Number(x[1]):year+(m<4?1:0),v=validDate(y,m,d);if(v)res.push(v);}return [...new Set(res)]}
 function docLinks(html,base){return anchors(html,base).flatMap(a=>{const p=new URL(a.url).pathname;const kind=/\.pdf$/i.test(p)&&/要項|案内|essential/i.test(a.label+' '+p)?'guidance':/\.xlsx?$/i.test(p)&&/申込|申請|entry/i.test(a.label+' '+p)?'template':/\.html?$/i.test(p)&&/特設|要項|案内/.test(a.label)?'detail':null;return kind?[{...a,kind}]:[];});}
 export function parseAssociationSchedule(html,base){
- if(typeof html!=='string'||html.length>HTML_LIMIT)throw issue('SIZE','行事予定ページが大きすぎます。');html=clean(html);const headings=[...html.matchAll(/<h[1-4]\b[^>]*>([\s\S]*?)<\/h[1-4]\s*>/gi)].map(m=>plain(m[1])).filter(x=>/20\d{2}\s*年度/.test(x));const heading=headings.length?headings.join(' '):plain(html.slice(0,2000));const years=[...new Set([...heading.matchAll(/(20\d{2})\s*年度/g)].map(m=>Number(m[1])))];if(years.length!==1)throw issue(badText(html)?'DECODE':'LAYOUT','掲載年度を特定できません。参照先を確認してください。');const fiscalYear=years[0],events=[],warnings=badText(html)?['一部の文字を判読できませんでした。取得候補と原文を確認してください。']:[];
+ if(typeof html!=='string'||html.length>HTML_LIMIT)throw issue('SIZE','行事予定ページが大きすぎます。');html=clean(html);const headings=[...html.matchAll(/<h[1-4]\b[^>]*>([\s\S]*?)<\/h[1-4]\s*>/gi)].map(m=>plain(m[1])).filter(x=>/20\d{2}\s*年度/.test(x));const heading=headings.length?headings.join(' '):plain(html.slice(0,2000));const years=[...new Set([...heading.matchAll(/(20\d{2})\s*年度/g)].map(m=>Number(m[1])))];if(years.length!==1)throw issue(badText(html)?'DECODE':'LAYOUT','掲載年度を特定できません。参照先を確認してください。');// The published site has separate adult, senior-representative, ladies and school sections.
+ // Require an actual section heading (not a table-of-contents link or tournament title).
+ const scopeHeadings=[...html.matchAll(/<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1\s*>/gi)];
+ const adults=scopeHeadings.filter(m=>/^大会予定等\s*\(\s*成年中心\s*\)$/.test(plain(m[2])));
+ if(adults.length!==1)throw issue('LAYOUT','成年中心の大会予定区画を特定できません。手動登録を利用してください。');
+ const adult=adults[0],start=adult.index+adult[0].length,next=scopeHeadings.find(m=>m.index>adult.index&&Number(m[1])<=Number(adult[1]));html=html.slice(start,next?.index??html.length);
+ const fiscalYear=years[0],events=[],warnings=badText(html)?['一部の文字を判読できませんでした。取得候補と原文を確認してください。']:[];
  // Expand only explicit HTML table spans. Group rows by the same physical
  // name cell, never by approximate title/date. Unknown table layout fails closed.
  for(const table of html.matchAll(/<table\b[^>]*>([\s\S]*?)<\/table\s*>/gi)){
@@ -94,9 +100,10 @@ export async function fetchAssociationSchedule({fetcher=fetch,signal=AbortSignal
  let links=[];try{const home=await get(ORIGIN+'/index.html');links=discoverScheduleLinks(home.html,home.url)}catch(e){failure=e;}
  links=[...new Set(links)].filter(url=>url!==primary&&url!==ORIGIN+'/index.html').slice(0,2);
  for(const url of links){if(budget.stopped)break;try{const page=await get(url);return parseAssociationSchedule(page.html,page.url)}catch(e){
-  // Preserve a useful parse/decode diagnosis rather than hiding it behind
-  // an absent fallback. A stopped budget always retains the transport cause.
-  if(budget.stopped||!failure||e?.detail!=='ENTRY_ASSOCIATION_NOT_FOUND')failure=e;
+  // Only an explicitly missing page permits another candidate. Stop on
+  // decode/layout/transport failure even if the request budget has room.
+  if(e?.detail!=='ENTRY_ASSOCIATION_NOT_FOUND'||budget.stopped)throw e;
+  failure=e;
  }}
  if(signal.aborted)throw issue('TIMEOUT','協会サイトの取得が時間内に完了しませんでした。');
  if(associationErrorDetails.includes(failure?.detail))throw failure;
