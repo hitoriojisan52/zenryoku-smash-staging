@@ -105,7 +105,9 @@
   }catch{if(epoch===configEpoch)configMsg('error','配信先設定を取得できませんでした。');}finally{if(epoch===configEpoch){configBusy=false;configControls();}}
  }
  async function saveConfig(){
-  if(!configAllowed||configBusy||!configSnapshot||configSave.disabled)return;const name=configName.value.trim();if(!w.confirm('配信グループ名を変更すると、以前の配信先への通知は停止します。保存しますか？'))return;
+  if(!configAllowed||configBusy||!configSnapshot||configSave.disabled||!configDialog.open)return;const name=configName.value.trim(),snapshot=configSnapshot,startEpoch=configEpoch;
+  if(!await w.SMD1UIConfirm?.ask({owner:configDialog,title:'配信グループ名の変更',message:'配信グループ名を変更すると、以前の配信先への通知は停止します。保存しますか？',action:'保存する'}))return;
+  if(!configAllowed||configBusy||configSnapshot!==snapshot||configEpoch!==startEpoch||configName.value.trim()!==name||configSave.disabled||!configDialog.open)return;
   const epoch=++configEpoch;configBusy=true;configPending={name,expectedVersion:configSnapshot.version,operationId:crypto.randomUUID()};configControls();configMsg('processing','配信先設定を保存しています…');
   try{const v=await w.SMD1Transport.call('/api/developer/group-config-save',configPending);if(epoch!==configEpoch||!configDialog.open)return;if(v.name!==name||v.enabled!==false||v.registered!==false||v.version!==configPending.expectedVersion+1)throw Error();configPending=null;configSnapshot=v;configState.textContent='登録待ち・配信OFF';configMsg('success','保存しました。指定グループで登録してください。');}
   catch(e){if(epoch===configEpoch){configSnapshot=null;const reason=w.SMD1Errors?.rejectedMessage(e);configMsg('error',reason?reason+' 再登録せず更新してください。':'保存結果を確認できません。再登録せず更新してください。');}}finally{if(epoch===configEpoch){configBusy=false;configControls();}}

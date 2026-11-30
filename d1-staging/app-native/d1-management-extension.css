@@ -36,3 +36,8 @@
 .stage-ui #d1ReceiptReviewDialog .native-receipt-overview .native-system-metric{grid-column:span 2}
 .stage-ui #d1ReceiptReviewDialog .native-receipt-overview .native-system-metric:nth-child(-n+2){grid-column:span 3}
 @media(max-width:340px){.stage-ui #d1ReceiptReviewDialog .native-receipt-overview{grid-template-columns:repeat(2,minmax(0,1fr))}.stage-ui #d1ReceiptReviewDialog .native-receipt-overview .native-system-metric:nth-child(n){grid-column:span 1}.stage-ui #d1ReceiptReviewDialog .native-receipt-overview .native-system-metric:last-child{grid-column:span 2}}
+
+/* Receipt records reuse the existing native audit card, with compact grouped actions. */
+.stage-ui #d1ReceiptReviewDialog .native-receipt-records{display:grid;gap:5px;min-width:0}
+.stage-ui #d1ReceiptReviewDialog .native-receipt-record{box-sizing:border-box;min-width:0;overflow-wrap:anywhere}
+.stage-ui #d1ReceiptReviewDialog .native-receipt-record .modal-actions{margin:4px 0 0}

@@ -72,7 +72,6 @@
     const group=el('details','','native-audit-card native-system-group'),summary=el('summary','');
     const level=entries.some(x=>x.state==='error')?'error':entries.some(attention)?'warning':entries.some(x=>x.state==='stopped')?'stopped':'configured';
     summary.append(el('strong',name),el('span',level==='stopped'?'停止あり':level==='configured'?'有効':labels[level],'native-system-state is-'+level));group.append(summary);
-    group.open=level==='error'||level==='warning'||name==='システム基盤';
     for(const x of entries){const card=el('article','','native-system-item'),row=el('div','','native-system-status-row');row.append(el('strong',x.label),el('span',labels[x.state],'native-system-state is-'+x.state));card.append(row,el('p',x.reason));group.append(card);}
     list.append(group);
    }

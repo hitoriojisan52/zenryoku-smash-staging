@@ -145,7 +145,8 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: app-native-business-stage
+  # PR checks are read-only; keep the existing shared lock for main deployments.
+  group: ${{ github.event_name == 'pull_request' && format('app-native-business-stage-pr-{0}', github.event.pull_request.number) || 'app-native-business-stage' }}
   cancel-in-progress: false
 jobs:
   offline-safety:
@@ -192,6 +193,8 @@ jobs:
           node tests/check-tournament-entry-association.mjs
           node tests/check-tournament-entry-category-claims-migration.cjs
           node tests/check-tournament-entry-upgrade.cjs
+          node tests/check-tournament-entry-writer-cutover.mjs
+          python3 tests/check-tournament-entry-migration-batch.py
           node tests/check-tournament-entry-navigation.mjs
           node tests/check-tournament-entry-deployment.cjs
           node tests/check-tournament-entry-member-transport.cjs

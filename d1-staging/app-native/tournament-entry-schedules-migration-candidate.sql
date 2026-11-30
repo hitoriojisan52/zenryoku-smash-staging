@@ -46,3 +46,20 @@ CREATE VIEW app_entry_application_schedule AS
  FROM app_entry_applications a JOIN app_entry_tournaments t USING(tournament_id)
  LEFT JOIN app_entry_schedule_overrides d ON d.tournament_id=a.tournament_id AND d.category_id=a.category_id AND d.rank_key=''
  LEFT JOIN app_entry_schedule_overrides s ON s.tournament_id=a.tournament_id AND s.category_id=a.category_id AND s.rank_key=COALESCE(a.final_rank,a.approved_rank,a.requested_rank,'');
+
+-- A stale Worker can still calculate the common tournament date against the
+-- upgraded schema. Refuse a newly inserted receipt unless it matches the
+-- approved application and its actual effective date/version. Prior receipts
+-- are immutable and are intentionally not revalidated or rewritten.
+CREATE TRIGGER app_entry_reward_effective_date BEFORE INSERT ON app_entry_reward_receipts
+WHEN NOT EXISTS(
+ SELECT 1 FROM app_entry_applications a
+ JOIN app_entry_application_schedule s USING(application_id,tournament_id,category_id)
+ JOIN app_entry_tournaments t ON t.tournament_id=a.tournament_id
+ JOIN app_entry_players p ON p.application_id=a.application_id AND p.tournament_id=a.tournament_id
+ WHERE a.application_id=NEW.application_id AND a.tournament_id=NEW.tournament_id
+ AND a.version=NEW.application_version AND a.status='approved' AND t.published=1
+ AND p.member_id=NEW.member_id
+ AND NEW.ended_at=strftime('%Y-%m-%dT%H:%M:%fZ',s.event_date||' 00:00:00','+1 day','-9 hours')
+)
+BEGIN SELECT RAISE(ABORT,'ENTRY_REWARD_EFFECTIVE_DATE'); END;

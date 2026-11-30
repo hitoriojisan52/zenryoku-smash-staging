@@ -92,6 +92,10 @@ for(const name of ['live.html','registration.html','guest.html','match.html','at
 const button=(page,id)=>[...assets[page].matchAll(/<button\b[^>]*>/g)].find(m=>m[0].includes('id="'+id+'"'))?.[0]||'';
 for(const id of ['receiptBtn','visitorDecisionConfirm','d1MatchRestoreExecute'])assert.match(button('live.html',id),/btn-green/);
 assert.match(button('live.html','cashReset'),/btn-danger/);
+for(const id of ['d1ManualMemberSave','d1GroupConfigSave','d1TournamentSave','d1TournamentConfirmOk'])assert.match(button('live.html',id),/btn-green/,id);
+for(const id of ['smashProfileSave','smashManagedUrSave','smashAdminResume','smashAdminStart','smashAdminScopeSave','smashAdminGrant','smashAdminSampleSave','smashAdminCardSave','smashManagedFixedSave','smashAdminLRSave','smashManagedConfirmOk','smashAdminOk','smashGachaOk'])assert.match(button('my-smash-gacha.html',id),/btn-green/,id);
+for(const id of ['smashGachaRefresh','smashAdminRefresh','smashAuditRefresh','smashManagedUrRefresh','smashManagedFixedRefresh','smashDraw'])assert.match(button('my-smash-gacha.html',id),/btn-blue/,id);
+assert.match(button('my-smash-gacha.html','smashAdminRetire'),/btn-danger/);
 assert.match(button('registration.html','registrationSubmit'),/btn-green/);
 assert.match(button('registration.html','registrationRefresh'),/btn-blue/);
 assert.match(button('attendance.html','attendanceReload'),/btn-blue/);
@@ -159,4 +163,43 @@ for(const name of ['live.html','registration.html','guest.html','match.html','at
  // No focus, timer, observer, API or pending journal is involved.
  assert.equal(Object.hasOwn(events,'focusin'),false);assert.doesNotMatch(assets['d1-ui-interaction.js'],/localStorage|fetch\(|setTimeout|setInterval|MutationObserver|\.disabled\s*=/);
 }
+// Feature icons share the approved sprite. Exact title matching prevents suffix collisions.
+{
+ const sky=require('../scripts/sky-premium-art.cjs');
+ const titles={'📁 領収書管理':'ledger','領収書の保存状況確認':'ledger','🖥️ システム稼働状況':'settings','📨 個別フォロー通知予定':'attendance','📨 配信グループ名設定':'settings','📝 本番環境移行ツール':'visitorAdmin','👥 全ビジター申請':'visitorAdmin','🏸 試合削除履歴':'match','試合の削除履歴':'match','📋 日程削除履歴':'settings','⚙ 運用管理メニュー':'settings','利用者情報':'access','🔐 開発者の初回登録':'access'};
+ for(const [title,key] of Object.entries(titles)){
+  const html='<h2>'+title+'</h2>',decorated=sky.decorate('live.html',html);
+  assert.ok(decorated.includes('data-sky-icon="'+key+'"'),title);
+  assert.equal(decorated.replace(/<[^>]+>/g,''),title);
+  assert.equal(sky.decorate('live.html',decorated),decorated);
+ }
+ assert.equal(sky.decorate('live.html','<h2>確認</h2>'),'<h2>確認</h2>');
+ assert.equal(sky.decorate('other.html','<h2>領収書管理</h2>'),'<h2>領収書管理</h2>');
+ const live=assets['live.html'];
+ for(const [id,key] of Object.entries({d1ReceiptReviewDialog:'ledger',d1SystemStatusDialog:'settings',d1FollowPlanDialog:'attendance',d1GroupConfigDialog:'settings',d1ManualMemberDialog:'visitorAdmin',d1AllVisitorDialog:'visitorAdmin',d1MatchArchiveDialog:'match',d1ArchiveDialog:'settings',manageDialog:'settings'})){
+  const dialog=live.match(new RegExp('<dialog\\b[^>]*id="'+id+'"[\\s\\S]*?<\\/dialog>'))?.[0];
+  assert.ok(dialog&&new RegExp('<h2\\b[^>]*data-sky-icon="'+key+'"').test(dialog),id);
+ }
+ for(const [id,key] of Object.entries({d1ArchiveOpen:'settings',d1SystemStatusOpen:'settings',d1FollowPlanOpen:'attendance',d1GroupConfigOpen:'settings',d1ManualMemberOpen:'visitorAdmin',d1DeveloperEnrollOpen:'access'})){
+  const button=live.match(new RegExp('<button\\b[^>]*id="'+id+'"[^>]*>'))?.[0];
+  assert.ok(button&&button.includes('data-sky-icon="'+key+'"'),id);
+ }
+}
 console.log('Native semantic button prefixes and trusted next-operation inline error dismissal PASS');
+
+// Reviewed completed notices only; gacha persistent errors/result fences are not dismissed.
+assert.match(assets['my-smash-gacha.html'],/<body\b[^>]*data-d1-notice-policy="transient-only"/);
+assert.equal([...assets['my-smash-gacha.html'].matchAll(/<script src="d1-ui-interaction.js"><\/script>/g)].length,1);
+{
+ const events={},success={textContent:'保存しました。',children:[],closest:()=>null},persistentError={textContent:'保存結果不明。再実行しないでください。',children:[],closest:()=>null};
+ const doc={body:{dataset:{d1NoticePolicy:'transient-only'}},addEventListener(t,fn){events[t]=fn;},querySelectorAll(s){assert.notEqual(s,'.stage-system-message.stage-system-message--error');for(const id of ['d1TournamentStatus','d1ManualMemberStatus','smashGachaStatus','smashAdminStatus','smashManagedUrStatus','smashManagedFixedStatus'])assert.ok(s.includes('#'+id));assert.doesNotMatch(s,/smashImageStatus|d1GroupConfigStatus|processing/);return [success];}};
+ vm.runInNewContext(assets['d1-ui-interaction.js'],{document:doc,window:{}});
+ const control={closest(s){return s.startsWith('button,')?this:null;}},fire=(type,isTrusted=true)=>events[type]({type,target:control,isTrusted});
+ fire('click',false);fire('pointerdown');assert.equal(success.textContent,'保存しました。');fire('click');assert.equal(success.textContent,'');assert.match(persistentError.textContent,/再実行しない/);
+}
+console.log('Reviewed business and gacha success-only notification dismissal PASS');
+
+// Status is above the related diagnostic or unresolved-write actions.
+for(const [status,action] of [['smashAdminStatus','smashRevealDemo'],['smashManagedUrStatus','smashManagedUrResolve'],['smashManagedFixedStatus','smashManagedFixedResolve']]){
+ const html=assets['my-smash-gacha.html'];assert.ok(html.indexOf('id="'+status+'"')>=0&&html.indexOf('id="'+status+'"')<html.indexOf('id="'+action+'"'),status);
+}

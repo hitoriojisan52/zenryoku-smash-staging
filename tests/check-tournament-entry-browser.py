@@ -1,5 +1,5 @@
 """Chromium mobile viewport + actual candidate API via synthetic SQLite fixture."""
-import os, subprocess, json, re, base64
+import os, subprocess, json, re, base64, io, zipfile
 from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
 root=Path(__file__).resolve().parents[1]
@@ -25,7 +25,8 @@ try:
         # No external SDK or stylesheet fetch in this offline business regression.
         html=html.replace('<script src="https://static.line-scdn.net/liff/edge/2/sdk.js" async></script>','')
         html=re.sub(r'<link rel="stylesheet" href="[^"]+">','',html)
-        docs=(root/'d1-staging/app-native/d1-tournament-entry-documents.js').read_bytes()
+        excel=(root/'d1-staging/app-native/d1-tournament-entry-export.js').read_bytes()
+        docs=(root/'d1-staging/app-native/d1-tournament-entry-documents.js').read_text().replace("import('./d1-tournament-entry-export.js')","import('data:text/javascript;base64,"+base64.b64encode(excel).decode()+"')").encode()
         html=html.replace("import('./d1-tournament-entry-documents.js')", "import('data:text/javascript;base64,"+base64.b64encode(docs).decode()+"')")
         page.set_content(html)
         expect(page.get_by_text('市民バドミントン大会（架空）')).to_be_visible()
@@ -60,6 +61,15 @@ try:
         if os.environ.get('ENTRY_SCREENSHOTS'):page.screenshot(path='/mnt/data/tournament-entry-fields-preview.png',full_page=True)
         page.get_by_role('tab',name='大会履歴',exact=True).click();expect(page.get_by_text('対象の大会履歴はありません。')).to_be_visible();expect(page.get_by_role('button',name='利用者・大会履歴検索')).to_have_count(0)
         page.locator('#fixture-role').select_option('admin');page.get_by_role('tab',name='大会履歴',exact=True).click();page.get_by_role('button',name='利用者・大会履歴検索').click();assert page.locator('#app input[type=date],#app input[type=number]').count()==0;assert page.locator('#app label').all_text_contents() and len(page.locator('#app label').all())==6;page.get_by_label('氏名・カナ',exact=True).fill('カクウハナコ');page.get_by_role('button',name='検索',exact=True).click();expect(page.get_by_text('架空花子（0大会）')).to_be_visible();page.get_by_text('架空花子（0大会）').click();expect(page.get_by_text('対象の大会履歴はありません。')).to_be_visible()
+        page.get_by_role('tab',name='大会一覧').click();page.get_by_role('button',name='＋ 大会登録').click();form=page.locator('.form');form.get_by_label('大会名').fill('原本同時登録テスト');form.get_by_label('開催日',exact=True).fill('2027-03-01');form.get_by_label('会場',exact=True).fill('架空体育館');form.get_by_label('種目名').fill('男子シングルス');form.get_by_label('選手数').fill('1')
+        pdf=b'%PDF-1.7\n% fictional guidance\n%%EOF\n';form.get_by_label('要項PDFを選択（自動解析）').set_input_files({'name':'fixture.pdf','mimeType':'application/pdf','buffer':pdf});expect(form.get_by_label('要項PDFを登録と同時に保存')).to_be_checked()
+        x=io.BytesIO();ns='http://schemas.openxmlformats.org/spreadsheetml/2006/main'
+        with zipfile.ZipFile(x,'w',compression=zipfile.ZIP_DEFLATED) as z:
+            z.writestr('[Content_Types].xml','<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>');z.writestr('xl/workbook.xml',f'<workbook xmlns="{ns}" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="男子シングルス" sheetId="1" r:id="rId1"/></sheets></workbook>');z.writestr('xl/_rels/workbook.xml.rels','<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>');z.writestr('xl/worksheets/sheet1.xml',f'<worksheet xmlns="{ns}"><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>氏名</t></is></c></row><row r="2"><c r="A2" s="1"/></row></sheetData></worksheet>')
+        excel=x.getvalue();form.locator('input[accept=".xlsx,.xls"]').set_input_files({'name':'fixture.xlsx','mimeType':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','buffer':excel});expect(form.get_by_label('Excel申込書を登録と同時に保存')).to_be_checked();form.get_by_role('button',name='保存',exact=True).click();expect(page.locator('#message')).to_contain_text('保存しました')
+        events=dispatch('list','admin',{})['data']['tournaments'];tid=next(t['tournamentId'] for t in events if t['name']=='原本同時登録テスト');saved=dispatch('document-read','admin',{'mode':'guidance-original','tournamentId':tid,'version':1});assert saved['ok'] and base64.b64decode(saved['data']['fileBase64'])==pdf
+        saved=dispatch('document-read','admin',{'mode':'original','tournamentId':tid,'version':1});assert saved['ok'] and base64.b64decode(saved['data']['fileBase64'])==excel
+        print('PASS browser: selected PDF/XLSX archived together with new tournament and verified exact bytes')
         assert not errors, errors
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
         browser.close()

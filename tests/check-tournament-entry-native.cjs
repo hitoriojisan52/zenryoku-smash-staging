@@ -204,15 +204,62 @@ await assert.rejects(doc('saveEntryDocument','admin',{...mark,contentHash:'1'.re
 failAudit=true;await assert.rejects(doc('saveEntryDocument','admin',mark),e=>e.code==='result_unknown');failAudit=false;assert.equal(db0.prepare('SELECT COUNT(*) n FROM app_entry_submission_marks').get().n,0);
 lose=true;const m2=await doc('saveEntryDocument','admin',mark);assert.equal(m2.version,2);assert.deepEqual(await doc('saveEntryDocument','admin',mark),m2);
 assert.equal((await call('lookupEntryOperation','admin',{kind:'document',operationId:mark.operationId})).found,true);
-await assert.rejects(doc('saveEntryDocument','admin',{...mark,operationId:op()}),e=>e.code==='conflict');await assert.rejects(doc('saveEntryDocument','admin',{...mark,operationId:op(),copyVersion:1,expectedVersion:2,contentHash:c1.contentHash}),e=>e.code==='conflict');
+await assert.rejects(doc('saveEntryDocument','admin',{...mark,operationId:op()}),e=>e.code==='conflict');await assert.rejects(doc('saveEntryDocument','admin',{...mark,operationId:op(),copyVersion:1,expectedVersion:1,contentHash:c1.contentHash}),e=>e.code==='conflict');
 assert.throws(()=>db0.exec('DELETE FROM app_entry_submission_marks'));assert.throws(()=>db0.exec('UPDATE app_entry_copy_originals SET original_version=2'));
 ls2=await doc('readEntryDocument','admin',{mode:'list',tournamentId:'assoc1'});assert.equal(ls2.latestSubmittedVersion,2);assert.equal(ls2.copies[0].submittedAt,now.toISOString());assert.equal(ls2.copies[0].comparison,'current');
 const o2=await doc('saveEntryDocument','admin',{...original,operationId:op(),expectedVersion:1,fileBase64:fixtureZip(['xl/styles.xml'])});assert.equal(o2.version,2);
 ls2=await doc('readEntryDocument','admin',{mode:'list',tournamentId:'assoc1'});assert.equal(ls2.copies[0].comparison,'changed');assert.equal(ls2.latestOriginalVersion,2);assert.deepEqual(await doc('readEntryDocument','admin',{mode:'original',tournamentId:'assoc1',version:1}),oldOriginal);
 const c3=await doc('saveEntryDocument','admin',{...copy2,operationId:op(),expectedVersion:2,originalVersion:2,originalHash:o2.contentHash});
 ls2=await doc('readEntryDocument','admin',{mode:'list',tournamentId:'assoc1'});assert.equal(ls2.copies[0].comparison,'current');assert.equal(ls2.copies[1].comparison,'changed');assert.equal(ls2.latestSubmittedVersion,2);
-await doc('saveEntryDocument','admin',{...mark,operationId:op(),expectedVersion:2,copyVersion:3,contentHash:c3.contentHash});
+await doc('saveEntryDocument','admin',{...mark,operationId:op(),expectedVersion:1,copyVersion:3,contentHash:c3.contentHash});
 db0.exec("UPDATE members SET display_name='更なる架空修正' WHERE member_id='alice'");ls2=await doc('readEntryDocument','admin',{mode:'list',tournamentId:'assoc1'});assert.equal(ls2.latestSubmittedVersion,3);assert.equal(ls2.copies[0].comparison,'changed');assert.equal(ls2.copies[1].submittedAt,now.toISOString());assert.deepEqual(await doc('readEntryDocument','admin',{mode:'copy',tournamentId:'assoc1',version:1}),saved);
+// A correction appends history instead of deleting an existing submission record.
+const correction={mode:'submission-correction',operationId:op(),expectedVersion:2,tournamentId:'assoc1',copyVersion:3,contentHash:c3.contentHash,reason:'提出した版を誤って記録'};
+await assert.rejects(doc('saveEntryDocument','bob',correction),e=>e.code==='forbidden');
+await assert.rejects(doc('saveEntryDocument','admin',{...correction,reason:'  '}),e=>e.detail==='ENTRY_REASON_REQUIRED');
+await assert.rejects(doc('saveEntryDocument','admin',{...correction,expectedVersion:1}),e=>e.detail==='ENTRY_STALE');
+await assert.rejects(doc('saveEntryDocument','admin',{...correction,contentHash:'0'.repeat(64)}),e=>e.detail==='ENTRY_STALE');
+const beforeCorrection=db0.prepare('SELECT * FROM app_entry_submission_copies ORDER BY version').all();
+failAudit=true;await assert.rejects(doc('saveEntryDocument','admin',correction),e=>e.code==='result_unknown');failAudit=false;
+assert.equal(db0.prepare('SELECT COUNT(*) n FROM app_entry_submission_marks').get().n,2);
+lose=true;const corrected=await doc('saveEntryDocument','admin',correction);assert.equal(corrected.submissionRevision,3);assert.deepEqual(await doc('saveEntryDocument','admin',correction),corrected);
+assert.equal((await call('lookupEntryOperation','admin',{kind:'document',operationId:correction.operationId})).found,true);
+ls2=await doc('readEntryDocument','admin',{mode:'list',tournamentId:'assoc1'});assert.equal(ls2.latestSubmittedVersion,2);assert.equal(ls2.submissionRevision,3);assert.equal(ls2.copies[0].submittedAt,null);assert.equal(ls2.copies[0].correctionReason,correction.reason);assert.deepEqual(ls2.submissionHistory.map(x=>x.action),['corrected','submitted','submitted']);
+await assert.rejects(doc('saveEntryDocument','admin',{...correction,operationId:op(),expectedVersion:3}),e=>e.detail==='ENTRY_STALE');
+await assert.rejects(doc('saveEntryDocument','admin',{...mark,operationId:op(),expectedVersion:2,copyVersion:3,contentHash:c3.contentHash}),e=>e.detail==='ENTRY_STALE');
+const remark=await doc('saveEntryDocument','admin',{...mark,operationId:op(),expectedVersion:3,copyVersion:3,contentHash:c3.contentHash});assert.equal(remark.submissionRevision,4);
+ls2=await doc('readEntryDocument','admin',{mode:'list',tournamentId:'assoc1'});assert.equal(ls2.latestSubmittedVersion,3);assert.deepEqual(ls2.submissionHistory.map(x=>x.action),['submitted','corrected','submitted','submitted']);
+assert.deepEqual(db0.prepare('SELECT * FROM app_entry_submission_copies ORDER BY version').all(),beforeCorrection);assert.throws(()=>db0.exec("UPDATE app_entry_submission_marks SET reason='changed'"));
+console.log('PASS: append-only submission correction, reason, role, stale version, audit rollback, replay, latest fallback, re-record and immutable copies');
+// The PDF is kept separately from Excel originals, as opaque exact bytes.
+const pdfRaw=Buffer.from('%PDF-1.7\n% fictional guidance\n%%EOF\n').toString('base64'),pdfOriginal={mode:'guidance-original',operationId:op(),expectedVersion:0,tournamentId:'assoc1',fileBase64:pdfRaw};
+await assert.rejects(doc('saveEntryDocument','alice',pdfOriginal),e=>e.code==='forbidden');
+for(const invalid of [original.fileBase64,Buffer.from('%PDF-1.7\ntruncated').toString('base64'),Buffer.alloc(524289,65).toString('base64')])await assert.rejects(doc('saveEntryDocument','admin',{...pdfOriginal,operationId:op(),fileBase64:invalid}),e=>e.code==='invalid_input');
+failAudit=true;await assert.rejects(doc('saveEntryDocument','admin',pdfOriginal),e=>e.code==='result_unknown');failAudit=false;assert.equal(db0.prepare('SELECT COUNT(*) n FROM app_entry_guidance_originals').get().n,0);
+lose=true;const pdf1=await doc('saveEntryDocument','admin',pdfOriginal);assert.equal(pdf1.version,1);assert.deepEqual(await doc('saveEntryDocument','admin',pdfOriginal),pdf1);
+await assert.rejects(doc('saveEntryDocument','admin',{...pdfOriginal,operationId:op(),expectedVersion:1}),e=>e.detail==='ENTRY_ORIGINAL_EXISTS');
+await assert.rejects(doc('readEntryDocument','bob',{mode:'guidance-original-list',tournamentId:'assoc1'}),e=>e.code==='forbidden');await assert.rejects(doc('readEntryDocument','bob',{mode:'guidance-original',tournamentId:'assoc1',version:1}),e=>e.code==='forbidden');
+const pdfList=await doc('readEntryDocument','admin',{mode:'guidance-original-list',tournamentId:'assoc1'});assert.equal(pdfList.originals.length,1);assert(!JSON.stringify(pdfList).includes(pdfRaw));assert.equal(pdfList.originals[0].contentHash,pdf1.contentHash);
+const pdf2=await doc('saveEntryDocument','admin',{...pdfOriginal,operationId:op(),expectedVersion:1,fileBase64:Buffer.from('%PDF-1.7\n% second fictional guidance\n%%EOF\n').toString('base64')});assert.equal(pdf2.version,2);
+assert.equal((await doc('readEntryDocument','admin',{mode:'guidance-original',tournamentId:'assoc1',version:1})).fileBase64,pdfRaw);assert.equal((await doc('readEntryDocument','admin',{mode:'original',tournamentId:'assoc1',version:1})).fileBase64,original.fileBase64);
+assert.throws(()=>db0.exec('DELETE FROM app_entry_guidance_originals'));assert.throws(()=>db0.exec("UPDATE app_entry_guidance_originals SET file_base64='AAAA'"));
+assert.equal((await call('lookupEntryOperation','admin',{kind:'document',operationId:pdfOriginal.operationId})).found,true);
+console.log('PASS PDF original: exact bytes, separate versions, role, signature/size, stale/duplicate, lost reply, audit rollback and immutable history');
+const withOriginals={...tournament,tournamentId:'register-with-originals',operationId:op(),originals:{guidance:pdfRaw,template:original.fileBase64}};
+await reject('saveEntryTournament','alice',withOriginals,'forbidden');
+await reject('saveEntryTournament','admin',{...withOriginals,originals:{guidance:original.fileBase64}},'invalid_input');
+failAudit=true;await reject('saveEntryTournament','admin',withOriginals,'result_unknown');failAudit=false;
+assert.equal(db0.prepare('SELECT COUNT(*) n FROM app_entry_tournaments WHERE tournament_id=?').get(withOriginals.tournamentId).n,0);
+for(const table of ['app_entry_originals','app_entry_guidance_originals'])assert.equal(db0.prepare('SELECT COUNT(*) n FROM '+table+' WHERE tournament_id=?').get(withOriginals.tournamentId).n,0);
+lose=true;const savedOriginals=await call('saveEntryTournament','admin',withOriginals);assert.equal(savedOriginals.originals.length,2);assert.deepEqual(await call('saveEntryTournament','admin',withOriginals),savedOriginals);
+assert.equal((await call('lookupEntryOperation','admin',{kind:'tournament',operationId:withOriginals.operationId})).found,true);
+assert.equal((await doc('readEntryDocument','admin',{mode:'guidance-original',tournamentId:withOriginals.tournamentId,version:1})).fileBase64,pdfRaw);
+assert.equal((await doc('readEntryDocument','admin',{mode:'original',tournamentId:withOriginals.tournamentId,version:1})).fileBase64,original.fileBase64);
+assert(!JSON.stringify(savedOriginals).includes(pdfRaw));
+await reject('saveEntryTournament','admin',{...withOriginals,originals:{guidance:original.fileBase64}},'invalid_input');
+await reject('saveEntryTournament','admin',{...withOriginals,operationId:op(),expectedVersion:1},'invalid_input');
+console.log('PASS registration: selected original PDFs/XLSX atomic create, exact bytes, rollback, lost reply, admin, no raw bytes in receipt, edit cannot overwrite');
+
 db0.exec("UPDATE members SET display_name='後日の変更' WHERE member_id='alice'");
 console.log('PASS: original exact bytes and provenance, admin-only, lost replies, audit rollback, manual submission marks and stale profile/template comparisons, immutable prior copies');
 
@@ -312,7 +359,7 @@ const insertCup=db0.prepare("INSERT INTO app_entry_tournaments(tournament_id,nam
 const insertCat=db0.prepare("INSERT INTO app_entry_categories(tournament_id,category_id,name,player_count) VALUES(?,'s','シングルス',1)");
 const insertApp=db0.prepare("INSERT INTO app_entry_applications(application_id,tournament_id,category_id,owner_member_id,status) VALUES(?,?,'s','bob','approved')");
 const insertPlayer=db0.prepare("INSERT INTO app_entry_players(application_id,tournament_id,slot,member_id) VALUES(?,?,1,'bob')");
-const insertReason=db0.prepare("INSERT INTO app_entry_operations(operation_id,application_id,actor_member_id,request_hash,at_raw,before_json,after_json,response_json,reason) VALUES(?,?,'admin','fixture','2025-01-01T00:00:00.000Z','{}','{\"action\":\"edit\",\"status\":\"approved\"}','{}','他人の非公開理由')");
+const insertReason=db0.prepare("INSERT INTO app_entry_operations(operation_id,application_id,actor_member_id,request_hash,at_raw,before_json,after_json,response_json,reason) VALUES(?,?,'admin','fixture','2025-01-01T00:00:00.000Z','{}','{\"action\":\"edit\",\"status\":\"approved\"}','{\"_entryWriteVersion\":2}','他人の非公開理由')");
 db0.exec('BEGIN');for(let i=0;i<200;i++){const tid='scope-old-'+i,aid=tid+'-app';insertCup.run(tid,tid);insertCat.run(tid);insertApp.run(aid,tid);insertPlayer.run(aid,tid);for(let k=0;k<3;k++)insertReason.run(aid+'-'+k,aid);}db0.exec('COMMIT');
 assert.deepEqual(await call('readEntryTournaments','alice',{}),beforeScope);assert.deepEqual(captured,beforeCounts);assert(!JSON.stringify(beforeScope).includes('他人の非公開理由'));
 // An older common date may still have a future rank-specific slot; it must

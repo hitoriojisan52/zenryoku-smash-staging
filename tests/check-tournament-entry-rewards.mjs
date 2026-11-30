@@ -41,6 +41,12 @@ for(const tid of ['multi-same','multi-staggered']){
 }
 sql.exec("INSERT INTO app_entry_schedule_overrides(tournament_id,category_id,rank_key,event_date,venue) VALUES('multi-staggered','d','','2027-01-02','第2会場'),('multi-staggered','d','3部','2027-01-03','第3会場')");
 const first=new Date('2027-01-01T15:00:00.000Z'),last=new Date('2027-01-03T15:00:00.000Z');
+// A legacy writer uses the common date, not the actual rank-specific date.
+// A receipt with that stale date must fail in the DB itself, even if a writer
+// bypasses the current application-layer calculation.
+assert.throws(()=>sql.exec("INSERT INTO app_entry_reward_receipts VALUES('multi-staggered','cara','multi-staggered-d',1,'2027-01-01T15:00:00.000Z','2027-01-01T15:00:00.000Z','stale-worker')"),/ENTRY_REWARD_EFFECTIVE_DATE/);
+assert.equal(sql.prepare("SELECT COUNT(*) n FROM app_entry_reward_receipts WHERE run_id='stale-worker'").get().n,0);
+
 // Existing future event is also eligible at this later point. Check exact scoped rows.
 await settleEntryRewards(db,first);
 assert.equal(sql.prepare("SELECT COUNT(*) n FROM app_entry_reward_receipts WHERE tournament_id='multi-same'").get().n,2);

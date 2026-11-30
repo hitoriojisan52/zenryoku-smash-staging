@@ -11,7 +11,8 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),path=require('n
  const themed=(name,markup)=>sky.decorate(name,markup.replace(/<body\b/,'<body data-sky-theme="premium-sport"').replace('</head>','<link rel="stylesheet" href="d1-sky-premium.css"></head>'));
  assert.equal(assets['participants.html'],themed('participants.html',participantMarkup));
  assert.equal(assets['participants-tall.html'],themed('participants-tall.html',participantMarkup.replace('sdk.js" async','sdk.js"').replace('src="d1-live-transport.js"','src="d1-participant-tall.js"')));
- assert.match(assets['live.html'],/id="d1ManualMemberOpen"[^>]*hidden disabled>📝 本番環境移行ツール/);
+ const manualOpen=assets['live.html'].match(/<button\b[^>]*id="d1ManualMemberOpen"[^>]*>[\s\S]*?<\/button>/)?.[0];
+ assert.ok(manualOpen);assert.match(manualOpen,/<button\b[^>]*hidden disabled[^>]*>/);assert.match(manualOpen,/<button\b[^>]*data-sky-icon="visitorAdmin"/);assert.equal(manualOpen.replace(/<[^>]+>/g,''),'📝 本番環境移行ツール');
  assert.match(assets['live.html'],/id="d1ManualMemberLine"[\s\S]*id="d1ManualMemberName"[\s\S]*id="d1ManualMemberKana"[\s\S]*id="d1ManualMemberConfirm"/);
  assert.match(assets['live.js'],/SMD1ManualMember\?\.setup\(S.actor\)/);
  assert.doesNotMatch(assets['registration.html'],/d1ManualMember/);
@@ -103,7 +104,16 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),path=require('n
  assert.match(assets['d1-notification-ui.js'],/configAllowed=actor\?\.developerAvailable===true&&actor\?\.notificationAvailable===true/);
  assert.match(assets['d1-live-transport.js'],/developer\/group-config-save/);
  const planMarkup=assets['live.html'].match(/<dialog id="d1FollowPlanDialog"[\s\S]*?<\/dialog>/)[0];
- assert.equal([...planMarkup.matchAll(/<button\b[^>]*id="([^"]+)"/g)].map(m=>m[1]).join(','),'d1FollowPlanClose,d1FollowPlanRefresh');
+ assert.equal([...planMarkup.matchAll(/<button\b[^>]*id="([^"]+)"/g)].map(m=>m[1]).join(','),'d1FollowPlanRefresh,d1FollowPlanClose');
+ for(const stem of ['d1Archive','d1MatchArchive','d1LineQuota','d1SystemStatus','d1FollowPlan','d1GroupConfig']){
+  assert.match(assets['live.html'],new RegExp('id="'+stem+'Refresh"[^>]*>🔄 更新<\\/button><button[^>]*id="'+stem+'Close"'));
+ }
+ assert.match(assets['registration.html'],/class="app-header d1-registration-header"[\s\S]*id="registrationRefresh"[^>]*>🔄 更新<\/button><button[^>]*id="registrationClose"/);
+ assert.match(assets['attendance.html'],/id="attendanceReload"[^>]*>🔄 更新<\/button><button[^>]*id="attendanceClose"/);
+ assert.doesNotMatch(assets['live.html'],/class="member-pending-heading"/);
+ assert.match(assets['dialog-close.js'],/memberAccessDialog:\['memberAccessRefresh'\]/);
+ assert.match(assets['my-smash.html'],/class="d1-section-actions"><button id="smashTitlesRefresh"/);
+ assert.match(assets['my-smash-gacha.html'],/class="smash-managed-filter-row"><select id="smashAuditTarget"[\s\S]*?<button id="smashAuditRefresh"/);
  assert.match(assets['d1-live-transport.js'],/notification\/follow-plan/);new vm.Script(assets['d1-notification-ui.js']);
  // Shared CSS supplies exactly one warning/error/success icon. No literal prefix.
  for(const name of ['d1-notification-ui.js','d1-audit-ui.js','d1-participant-view.js','d1-schedule-master.js']){

@@ -1,6 +1,7 @@
 // Issue #731: isolated candidate; not mounted. BFF must supply session-bound DB,
 // verified subject, server clock and audit key. Never trust a body role/subject.
 import {normalizeFields,normalizeFee,normalizeAnswers,externalRegistrationYear} from './tournament-entry-fields.mjs';
+import {submissionBytes,guidanceBytes} from './tournament-entry-originals.mjs';
 import {associationUrl} from './tournament-entry-association.mjs';
 function guidanceUrl(value){if(value===null||value==='')return null;try{if(typeof value!=='string'||!value.startsWith('https://'))throw Error();const u=associationUrl(value);if(!/\.pdf$/i.test(new URL(u).pathname))throw Error();return u;}catch{deny('invalid_input','ENTRY_GUIDANCE_URL');}}
 const q=(db,sql,...v)=>db.prepare(sql).bind(...v);
@@ -31,7 +32,10 @@ async function actor(db,sub,admin=false){
 async function batch(db,ss){const r=await db.batch(ss);if(!Array.isArray(r)||r.length!==ss.length||r.some(x=>x?.success!==true||!Array.isArray(x.results)))deny('unavailable');return r.map(x=>x.results);}
 async function hash(key,value){if(typeof key!=='string'||key.length<32)deny('unavailable');const e=new TextEncoder(),k=await crypto.subtle.importKey('raw',e.encode(key),{name:'HMAC',hash:'SHA-256'},false,['sign']);return Array.from(new Uint8Array(await crypto.subtle.sign('HMAC',k,e.encode(JSON.stringify(value)))),x=>x.toString(16).padStart(2,'0')).join('');}
 const receipt=(db,table,operationId)=>q(db,`SELECT actor_member_id,request_hash,response_json FROM ${table} WHERE operation_id=?`,operationId);
-function replay(rows,a,h){if(!rows.length)return null;const r=rows[0];if(r.actor_member_id!==a.member_id||r.request_hash!==h)deny('conflict');return JSON.parse(r.response_json);}
+// Internal writer protocol marker in existing operation receipts. Do not expose it in API results.
+export const encodeEntryReceipt=response=>JSON.stringify({...response,_entryWriteVersion:2});
+export function decodeEntryReceipt(raw){const result=JSON.parse(raw);delete result._entryWriteVersion;return result;}
+function replay(rows,a,h){if(!rows.length)return null;const r=rows[0];if(r.actor_member_id!==a.member_id||r.request_hash!==h)deny('conflict');return decodeEntryReceipt(r.response_json);}
 async function write({db,sub,a,admin,table,operationId,h,ss,response,onCommitted}){
  try{await batch(db,ss);if(onCommitted)try{await onCommitted()}catch{/* notification failure must never reverse or obscure the confirmed write */}return response;}
  catch{
@@ -66,7 +70,7 @@ export async function saveEntryProfile({db,verifiedLineSubject:sub,body:b,auditH
  const prior=replay(ops,a,h);if(prior)return prior;if(!live.length)deny('forbidden');
  if((profiles[0]?.version??0)!==b.expectedVersion)deny('conflict','ENTRY_STALE');
  const response={operationId:b.operationId,memberId:m,version:b.expectedVersion+1};
- const ss=[auth(db,sub,a,true),guard(db,active,m),guard(db,'COALESCE((SELECT version FROM app_entry_member_profiles WHERE member_id=?),0)=?',m,b.expectedVersion),q(db,'INSERT INTO app_entry_member_profiles(member_id,gender,birth_date,version) VALUES(?,?,?,1) ON CONFLICT(member_id) DO UPDATE SET gender=excluded.gender,birth_date=excluded.birth_date,version=version+1',m,g,b.birthDate),...(years===null?[]:[q(db,'DELETE FROM app_entry_association_years WHERE member_id=?',m),q(db,"INSERT INTO app_entry_association_years(member_id,association_year,registration_status) SELECT ?,json_extract(value,'$.year'),json_extract(value,'$.status') FROM json_each(?)",m,JSON.stringify(years))]),q(db,`INSERT INTO ${t} VALUES(?,?,?,?,?,?,?,?)`,b.operationId,m,a.member_id,h,now.toISOString(),JSON.stringify({profile:profiles[0]??null,years:oldYears}),JSON.stringify({gender:g,birthDate:b.birthDate,...(years===null?{}:{years})}),JSON.stringify(response))];
+ const ss=[auth(db,sub,a,true),guard(db,active,m),guard(db,'COALESCE((SELECT version FROM app_entry_member_profiles WHERE member_id=?),0)=?',m,b.expectedVersion),q(db,'INSERT INTO app_entry_member_profiles(member_id,gender,birth_date,version) VALUES(?,?,?,1) ON CONFLICT(member_id) DO UPDATE SET gender=excluded.gender,birth_date=excluded.birth_date,version=version+1',m,g,b.birthDate),...(years===null?[]:[q(db,'DELETE FROM app_entry_association_years WHERE member_id=?',m),q(db,"INSERT INTO app_entry_association_years(member_id,association_year,registration_status) SELECT ?,json_extract(value,'$.year'),json_extract(value,'$.status') FROM json_each(?)",m,JSON.stringify(years))]),q(db,`INSERT INTO ${t} VALUES(?,?,?,?,?,?,?,?)`,b.operationId,m,a.member_id,h,now.toISOString(),JSON.stringify({profile:profiles[0]??null,years:oldYears}),JSON.stringify({gender:g,birthDate:b.birthDate,...(years===null?{}:{years})}),encodeEntryReceipt(response))];
  return write({db,sub,a,admin:true,table:t,operationId:b.operationId,h,ss,response});
 }
 // Identify only unambiguous individual disciplines. A team, mixed or trio
@@ -99,7 +103,7 @@ function effectiveSchedule(t,rows,categoryId,rankKey){
 }
 const applicationScheduleSql=`SELECT a.application_id,a.version,a.status,a.category_id,COALESCE(a.final_rank,a.approved_rank,a.requested_rank,'') AS rank_key,s.event_date,s.venue FROM app_entry_applications a JOIN app_entry_application_schedule s USING(application_id) WHERE a.tournament_id=? ORDER BY a.application_id LIMIT 1001`;
 export async function saveEntryTournament({db,verifiedLineSubject:sub,body:b,auditHmacKey,now=new Date(),onEntryTournamentCommitted}){
- optional(b,['operationId','tournamentId','expectedVersion','name','eventDate','venue','recruitmentOpen','recruitmentDeadline','associationDeadline','categories'],['multipleCategoriesAllowed','scheduleOverrides','associationDeadlineAt','scheduleChangeReason','eligibilityNotice','guidanceUrl']);
+ optional(b,['operationId','tournamentId','expectedVersion','name','eventDate','venue','recruitmentOpen','recruitmentDeadline','associationDeadline','categories'],['multipleCategoriesAllowed','scheduleOverrides','associationDeadlineAt','scheduleChangeReason','eligibilityNotice','guidanceUrl','originals']);
  if(Object.hasOwn(b,'associationDeadlineAt')&&b.associationDeadlineAt!==null&&!instant(b.associationDeadlineAt))deny('invalid_input','ENTRY_SCHEDULE');
  const suppliedEligibility=Object.hasOwn(b,'eligibilityNotice')?txt(b.eligibilityNotice,2000):undefined,suppliedGuidance=Object.hasOwn(b,'guidanceUrl')?guidanceUrl(b.guidanceUrl):undefined;
  const guidanceHash=suppliedEligibility!==undefined||suppliedGuidance!==undefined?[['guidance.v1',suppliedEligibility??null,suppliedGuidance??null,suppliedGuidance!==undefined]]:[];
@@ -110,7 +114,23 @@ export async function saveEntryTournament({db,verifiedLineSubject:sub,body:b,aud
  if(new Set(requestedCategories.map(x=>x.id)).size!==requestedCategories.length)deny('invalid_input');
  const suppliedSchedules=Object.hasOwn(b,'scheduleOverrides')?normalizeScheduleOverrides(b.scheduleOverrides,requestedCategories):null;
  const scheduleHash=Object.hasOwn(b,'scheduleOverrides')||Object.hasOwn(b,'associationDeadlineAt')||Object.hasOwn(b,'scheduleChangeReason')?[['schedule.v1',suppliedSchedules,Object.hasOwn(b,'associationDeadlineAt'),b.associationDeadlineAt??null,scheduleChangeReason]]:[];
- const a=await actor(db,sub,true),t='app_entry_tournament_operations',tid=b.tournamentId,h=await hash(auditHmacKey,['entry.tournament.v1',a.member_id,tid,b.expectedVersion,name,b.eventDate,venue,b.recruitmentOpen,b.recruitmentDeadline,b.associationDeadline,requestedCategories,...(Object.hasOwn(b,'multipleCategoriesAllowed')?[b.multipleCategoriesAllowed]:[]),...scheduleHash,...guidanceHash]);
+ const a=await actor(db,sub,true),t='app_entry_tournament_operations',tid=b.tournamentId;
+ // Registration with selected originals is one transaction: no follow-up upload,
+ // no partial tournament creation, and no new schema or source fetch.
+ const originals=[];
+ if(Object.hasOwn(b,'originals')){
+  optional(b.originals,[],['guidance','template']);
+  if(b.expectedVersion!==0||!Object.keys(b.originals).length)deny('invalid_input');
+  for(const kind of ['guidance','template'])if(Object.hasOwn(b.originals,kind)){
+   const raw=b.originals[kind],bytes=(kind==='guidance'?guidanceBytes:submissionBytes)(raw);
+   const contentHash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),v=>v.toString(16).padStart(2,'0')).join('');
+   // Derived operation identity is deterministic for result reconciliation and
+   // cannot collide across tournament IDs or document types in normal use.
+   const operationId='entry-original-'+await hash(auditHmacKey,['entry.registration.original.v1',tid,b.operationId,kind]);
+   originals.push({kind,raw,contentHash,sizeBytes:bytes.length,operationId});
+  }
+ }
+ const h=await hash(auditHmacKey,['entry.tournament.v1',a.member_id,tid,b.expectedVersion,name,b.eventDate,venue,b.recruitmentOpen,b.recruitmentDeadline,b.associationDeadline,requestedCategories,...(Object.hasOwn(b,'multipleCategoriesAllowed')?[b.multipleCategoriesAllowed]:[]),...scheduleHash,...guidanceHash,...(originals.length?[['registration-originals.v1',originals.map(({kind,contentHash,sizeBytes})=>({kind,contentHash,sizeBytes}))]]:[])]);
  const [,ops,ts,cs,apps,multipleClaims,storedSchedules]=await batch(db,[auth(db,sub,a,true),receipt(db,t,b.operationId),q(db,'SELECT * FROM app_entry_tournaments WHERE tournament_id=?',tid),q(db,'SELECT * FROM app_entry_categories WHERE tournament_id=? ORDER BY category_id',tid),q(db,applicationScheduleSql,tid),q(db,'SELECT member_id FROM app_entry_player_claims WHERE tournament_id=? GROUP BY member_id HAVING COUNT(*)>1 LIMIT 1',tid),q(db,'SELECT * FROM app_entry_schedule_overrides WHERE tournament_id=? ORDER BY category_id,rank_key LIMIT 121',tid)]);
  const prior=replay(ops,a,h);if(prior)return prior;const old=ts[0];if((old?.version??0)!==b.expectedVersion)deny('conflict','ENTRY_STALE');
  const eligibilityNotice=suppliedEligibility??old?.eligibility_notice??'',guidanceLink=suppliedGuidance!==undefined?suppliedGuidance:old?.guidance_url??null;
@@ -159,6 +179,7 @@ export async function saveEntryTournament({db,verifiedLineSubject:sub,body:b,aud
 
  const response={operationId:b.operationId,tournamentId:tid,version:b.expectedVersion+1};
  const ss=[auth(db,sub,a,true),guard(db,'COALESCE((SELECT version FROM app_entry_tournaments WHERE tournament_id=?),0)=?',tid,b.expectedVersion)];
+ if(originals.length){response.originals=originals.map(({kind,contentHash,sizeBytes})=>({kind,version:1,contentHash,sizeBytes}));for(const o of originals){const table=o.kind==='guidance'?'app_entry_guidance_originals':'app_entry_originals';ss.push(guard(db,'(SELECT COUNT(*) FROM '+table+')<100'));}}
  if(old&&!sameCats)ss.push(guard(db,'NOT EXISTS(SELECT 1 FROM app_entry_applications WHERE tournament_id=?)',tid));
  if(old&&scheduleChanged){
   const raw=JSON.stringify(apps.map(a=>[a.application_id,a.version,a.status,a.category_id,a.rank_key,a.event_date,a.venue]));
@@ -169,7 +190,12 @@ export async function saveEntryTournament({db,verifiedLineSubject:sub,body:b,aud
  ss.push(q(db,`INSERT INTO app_entry_tournaments(tournament_id,name,event_date,venue,recruitment_open,recruitment_deadline,association_deadline,version,published,multiple_categories_allowed,association_deadline_at,eligibility_notice,guidance_url) VALUES(?,?,?,?,?,?,?,1,?,?,?,?,?) ON CONFLICT(tournament_id) DO UPDATE SET name=excluded.name,event_date=excluded.event_date,venue=excluded.venue,recruitment_open=excluded.recruitment_open,recruitment_deadline=excluded.recruitment_deadline,association_deadline=excluded.association_deadline,published=MAX(published,excluded.published),multiple_categories_allowed=excluded.multiple_categories_allowed,association_deadline_at=excluded.association_deadline_at,eligibility_notice=excluded.eligibility_notice,guidance_url=excluded.guidance_url,version=version+1`,tid,name,b.eventDate,venue,Number(b.recruitmentOpen),b.recruitmentDeadline,b.associationDeadline,Number(b.recruitmentOpen),Number(multipleCategoriesAllowed),exactDeadline,eligibilityNotice,guidanceLink));
  if(!sameCats){ss.push(q(db,'DELETE FROM app_entry_categories WHERE tournament_id=?',tid),...categories.map(c=>q(db,'INSERT INTO app_entry_categories(tournament_id,category_id,name,player_count,ranks_json,gender_rule,fields_json,fee_json,rank_kind) VALUES(?,?,?,?,?,?,?,?,?)',tid,c.id,c.name,c.playerCount,JSON.stringify(c.ranks),c.genderRule,JSON.stringify(c.fields),JSON.stringify(c.fee),c.rankKind)));}
  if(replaceSchedules&&nextSchedules.length)ss.push(q(db,`INSERT INTO app_entry_schedule_overrides(tournament_id,category_id,rank_key,event_date,venue,recruitment_deadline,association_deadline_at) SELECT ?,json_extract(value,'$.categoryId'),json_extract(value,'$.rankKey'),json_extract(value,'$.eventDate'),json_extract(value,'$.venue'),json_extract(value,'$.recruitmentDeadline'),json_extract(value,'$.associationDeadlineAt') FROM json_each(?)`,tid,JSON.stringify(nextSchedules)));
- ss.push(q(db,`INSERT INTO ${t} VALUES(?,?,?,?,?,?,?,?)`,b.operationId,tid,a.member_id,h,now.toISOString(),JSON.stringify({tournament:old??null,categories:oldCats,scheduleOverrides:oldSchedules}),JSON.stringify({name,eventDate:b.eventDate,venue,recruitmentOpen:b.recruitmentOpen,recruitmentDeadline:b.recruitmentDeadline,associationDeadline:b.associationDeadline,categories,multipleCategoriesAllowed,associationDeadlineAt:exactDeadline,scheduleOverrides:nextSchedules,scheduleChangeReason,eligibilityNotice,guidanceUrl:guidanceLink,affectedScheduleApplications:affected}),JSON.stringify(response)));
+ for(const o of originals){
+  const mode=o.kind==='guidance'?'guidance-original':'original',table=o.kind==='guidance'?'app_entry_guidance_originals':'app_entry_originals';
+  const result={operationId:o.operationId,mode,version:1,tournamentId:tid,contentHash:o.contentHash,sizeBytes:o.sizeBytes};
+  ss.push(q(db,'INSERT INTO app_entry_document_operations VALUES(?,?,?,?,?)',o.operationId,a.member_id,h,encodeEntryReceipt(result),now.toISOString()),q(db,'INSERT INTO '+table+' VALUES(?,?,?,?,?,?)',tid,1,o.operationId,o.contentHash,o.raw,o.sizeBytes));
+ }
+ ss.push(q(db,`INSERT INTO ${t} VALUES(?,?,?,?,?,?,?,?)`,b.operationId,tid,a.member_id,h,now.toISOString(),JSON.stringify({tournament:old??null,categories:oldCats,scheduleOverrides:oldSchedules}),JSON.stringify({name,eventDate:b.eventDate,venue,recruitmentOpen:b.recruitmentOpen,recruitmentDeadline:b.recruitmentDeadline,associationDeadline:b.associationDeadline,categories,multipleCategoriesAllowed,associationDeadlineAt:exactDeadline,scheduleOverrides:nextSchedules,scheduleChangeReason,eligibilityNotice,guidanceUrl:guidanceLink,affectedScheduleApplications:affected}),encodeEntryReceipt(response)));
  return write({db,sub,a,admin:true,table:t,operationId:b.operationId,h,ss,response,onCommitted:typeof onEntryTournamentCommitted==='function'?()=>onEntryTournamentCommitted({kind:'schedule',operationId:b.operationId,tournamentId:tid,version:response.version,at:now.toISOString(),affectedCount:affected.length}):undefined});
 }
 const categoryView=c=>({id:c.category_id,name:c.name,playerCount:c.player_count,genderRule:c.gender_rule,ranks:JSON.parse(c.ranks_json),fields:JSON.parse(c.fields_json),fee:JSON.parse(c.fee_json),rankKind:c.rank_kind});
@@ -229,7 +255,7 @@ export async function changeEntryApplication({db,verifiedLineSubject:sub,body:b,
   else ss.push(q(db,'INSERT INTO app_entry_applications(application_id,tournament_id,category_id,owner_member_id,status,requested_rank,approved_rank,final_rank,memo,answers_json,fee_yen) VALUES(?,?,?,?,?,?,?,?,?,?,?)',aid,tid,b.categoryId,b.ownerMemberId,status,requested,approved,final,memo,JSON.stringify(answers),feeYen));
   players.forEach((p,i)=>ss.push(q(db,'INSERT INTO app_entry_players(application_id,tournament_id,slot,member_id,external_name,external_affiliation,external_consent,external_gender,external_registration_status,external_registration_year) VALUES(?,?,?,?,?,?,?,?,?,?)',aid,tid,i+1,p.memberId,p.name??null,p.affiliation??null,Number(p.consent===true),p.gender??null,p.registrationStatus??null,p.registrationYear??null)));
  }
- ss.push(q(db,`INSERT INTO ${t}(operation_id,application_id,actor_member_id,request_hash,at_raw,before_json,after_json,response_json,reason) VALUES(?,?,?,?,?,?,?, ?,?)`,b.operationId,aid,a.member_id,h,at,JSON.stringify({application:old??null,players:oldPlayers}),JSON.stringify({action:b.action,status,categoryId:terminal?old.category_id:b.categoryId,rank:terminal?old.final_rank??old.requested_rank:rank,players:terminal?oldPlayers:players,memo:terminal?old.memo:memo,answers:terminal?JSON.parse(old.answers_json):answers,feeYen:terminal?old.fee_yen:feeYen}),JSON.stringify(response),reason||null));
+ ss.push(q(db,`INSERT INTO ${t}(operation_id,application_id,actor_member_id,request_hash,at_raw,before_json,after_json,response_json,reason) VALUES(?,?,?,?,?,?,?, ?,?)`,b.operationId,aid,a.member_id,h,at,JSON.stringify({application:old??null,players:oldPlayers}),JSON.stringify({action:b.action,status,categoryId:terminal?old.category_id:b.categoryId,rank:terminal?old.final_rank??old.requested_rank:rank,players:terminal?oldPlayers:players,memo:terminal?old.memo:memo,answers:terminal?JSON.parse(old.answers_json):answers,feeYen:terminal?old.fee_yen:feeYen}),encodeEntryReceipt(response),reason||null));
  return write({db,sub,a,admin:isAdmin&&b.action!=='withdraw',table:t,operationId:b.operationId,h,ss,response,onCommitted:typeof onEntryCommitted==='function'?()=>onEntryCommitted({operationId:b.operationId,applicationId:aid,version:response.version,at}):undefined});
 }
 export async function readEntryTournaments({db,verifiedLineSubject:sub,body:b,now=new Date()}){
@@ -274,7 +300,7 @@ export async function readEntryTournaments({db,verifiedLineSubject:sub,body:b,no
  })};
 }
 export async function lookupEntryOperation({db,verifiedLineSubject:sub,body:b}){
- exact(b,['operationId','kind']);if(!op(b.operationId)||!['profile','tournament','application','rank','notice','document'].includes(b.kind))deny('invalid_input');const a=await actor(db,sub,b.kind!=='application');const table={profile:'app_entry_profile_operations',tournament:'app_entry_tournament_operations',application:'app_entry_operations',rank:'app_entry_rank_operations',notice:'app_entry_notice_operations',document:'app_entry_document_operations'}[b.kind];const [,rows]=await batch(db,[auth(db,sub,a,b.kind!=='application'),receipt(db,table,b.operationId)]);if(!rows.length)return {found:false};if(rows[0].actor_member_id!==a.member_id)deny('forbidden');return {found:true,result:JSON.parse(rows[0].response_json)};
+ exact(b,['operationId','kind']);if(!op(b.operationId)||!['profile','tournament','application','rank','notice','document'].includes(b.kind))deny('invalid_input');const a=await actor(db,sub,b.kind!=='application');const table={profile:'app_entry_profile_operations',tournament:'app_entry_tournament_operations',application:'app_entry_operations',rank:'app_entry_rank_operations',notice:'app_entry_notice_operations',document:'app_entry_document_operations'}[b.kind];const [,rows]=await batch(db,[auth(db,sub,a,b.kind!=='application'),receipt(db,table,b.operationId)]);if(!rows.length)return {found:false};if(rows[0].actor_member_id!==a.member_id)deny('forbidden');return {found:true,result:decodeEntryReceipt(rows[0].response_json)};
 }
 
 // A rank is a projection of approved, elapsed tournaments and an append-only
@@ -305,7 +331,7 @@ export async function saveEntryRank({db,verifiedLineSubject:sub,body:b,auditHmac
  const prior=replay(ops,a,h);if(prior)return prior;if(!live.length)deny('forbidden');const before=rankView(events[0],manuals[0]);
  if(before.basis.manualVersion!==b.basis.manualVersion||JSON.stringify(before.basis.event)!==JSON.stringify(b.basis.event))deny('conflict','ENTRY_STALE');
  const next=b.basis.manualVersion+1,response={operationId:b.operationId,memberId:m,rankKind:k,version:next};
- const ss=[auth(db,sub,a,true),guard(db,active,m),guard(db,'COALESCE((SELECT MAX(version) FROM app_entry_rank_operations WHERE member_id=? AND rank_kind=?),0)=?',m,k,b.basis.manualVersion),guard(db,`COALESCE((SELECT json_array(a.application_id,a.version,t.version)${rankJoin} WHERE ${rankWhere} AND m.member_id=? AND c.rank_kind=? AND m.active=1 ORDER BY ${rankOrder} LIMIT 1),'null')=?`,today,m,k,JSON.stringify(b.basis.event)),q(db,`INSERT INTO ${t}(operation_id,member_id,rank_kind,version,rank,reason,manual_day,at_raw,actor_member_id,request_hash,before_json,response_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,b.operationId,m,k,next,rank,reason,today,now.toISOString(),a.member_id,h,JSON.stringify(before),JSON.stringify(response))];
+ const ss=[auth(db,sub,a,true),guard(db,active,m),guard(db,'COALESCE((SELECT MAX(version) FROM app_entry_rank_operations WHERE member_id=? AND rank_kind=?),0)=?',m,k,b.basis.manualVersion),guard(db,`COALESCE((SELECT json_array(a.application_id,a.version,t.version)${rankJoin} WHERE ${rankWhere} AND m.member_id=? AND c.rank_kind=? AND m.active=1 ORDER BY ${rankOrder} LIMIT 1),'null')=?`,today,m,k,JSON.stringify(b.basis.event)),q(db,`INSERT INTO ${t}(operation_id,member_id,rank_kind,version,rank,reason,manual_day,at_raw,actor_member_id,request_hash,before_json,response_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,b.operationId,m,k,next,rank,reason,today,now.toISOString(),a.member_id,h,JSON.stringify(before),encodeEntryReceipt(response))];
  return write({db,sub,a,admin:true,table:t,operationId:b.operationId,h,ss,response});
 }
 
@@ -319,7 +345,7 @@ export async function saveEntryNotice({db,verifiedLineSubject:sub,body:b,auditHm
  const prior=replay(ops,a,h);if(prior)return prior;if(!eligible.length)deny('forbidden');
  const before=rows[0]??{enabled:Number(b.memberId===null),version:0};if(before.version!==b.expectedVersion)deny('conflict','ENTRY_STALE');
  const response={operationId:b.operationId,memberId:b.memberId,enabled:b.enabled,version:b.expectedVersion+1};
- const ss=[auth(db,sub,a,true),guard(db,'? IS NULL OR EXISTS(SELECT 1 FROM members WHERE member_id=? AND active=1 AND is_admin=1)',b.memberId,b.memberId),guard(db,'COALESCE((SELECT version FROM app_entry_notice_settings WHERE target=?),0)=?',target,b.expectedVersion),q(db,'INSERT INTO app_entry_notice_settings VALUES(?,?,1) ON CONFLICT(target) DO UPDATE SET enabled=excluded.enabled,version=version+1',target,Number(b.enabled)),q(db,`INSERT INTO ${t} VALUES(?,?,?,?,?,?,?)`,b.operationId,a.member_id,h,now.toISOString(),target,JSON.stringify(before),JSON.stringify(response))];
+ const ss=[auth(db,sub,a,true),guard(db,'? IS NULL OR EXISTS(SELECT 1 FROM members WHERE member_id=? AND active=1 AND is_admin=1)',b.memberId,b.memberId),guard(db,'COALESCE((SELECT version FROM app_entry_notice_settings WHERE target=?),0)=?',target,b.expectedVersion),q(db,'INSERT INTO app_entry_notice_settings VALUES(?,?,1) ON CONFLICT(target) DO UPDATE SET enabled=excluded.enabled,version=version+1',target,Number(b.enabled)),q(db,`INSERT INTO ${t} VALUES(?,?,?,?,?,?,?)`,b.operationId,a.member_id,h,now.toISOString(),target,JSON.stringify(before),encodeEntryReceipt(response))];
  return write({db,sub,a,admin:true,table:t,operationId:b.operationId,h,ss,response});
 }
 
