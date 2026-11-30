@@ -1173,6 +1173,7 @@ async function main(){
  const entryUpgradeRequested=entryStageUpgrade.requested(process.env,mode);
  const entryQuotaWitness=entryUpgradeRequested?entryStageUpgrade.parseQuotaWitness(cp.execFileSync('git',['show','-s','--format=%B',process.env.GITHUB_SHA],{cwd:ROOT,encoding:'utf8',timeout:15000,maxBuffer:65536})):null;
  if(entryUpgradeRequested){
+  c.analyticsToken=process.env.ZS_APP_STAGE_ANALYTICS_TOKEN;
   const quota=await entryStageUpgrade.quotaForUpgrade(c,fetch,entryQuotaWitness);
   c.entryUpgradeBudget=entryStageUpgrade.createReadBudget(quota);
   console.log('ZS_APP_STAGE_ENTRY_UPGRADE_QUOTA: '+JSON.stringify(quota));

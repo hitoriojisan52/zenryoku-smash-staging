@@ -1,6 +1,6 @@
 'use strict';
 // Dedicated validation-stage entry upgrade. Existing main-only deployment
-// workflow holds the shared deployment lock. No new tokens or automatic retry.
+// workflow holds the shared deployment lock. No automatic retry.
 const {entryUpgradeBatchPlan,createEntryUpgradeTransport}=require('./tournament-entry-upgrade-batch.cjs');
 const {entryCoreFromSurface,entrySchemaState}=require('./tournament-entry-deployment-witness.cjs');
 const MARKER='20261130-entry-upgrade-approved';
@@ -13,18 +13,19 @@ function requested(env,mode){
  // All stage approval switches are mutually exclusive with this upgrade.
  // SETUP_ACTIVATION is the existing update-schedule workflow constant, not
  // an entry schema approval. Other configured identity/secret inputs are not switches.
- const config=new Set(['ZS_APP_STAGE_ENTRY_UPGRADE','ZS_APP_STAGE_MODE','ZS_APP_STAGE_ACCOUNT_ID','ZS_APP_STAGE_DB_ID','ZS_APP_STAGE_ORIGIN','ZS_APP_STAGE_LINE_CHANNEL_ID','ZS_APP_STAGE_READY','ZS_APP_STAGE_WORKER_TOKEN','ZS_APP_STAGE_D1_TOKEN','ZS_APP_STAGE_LINE_SECRET','ZS_APP_STAGE_KEY_SEED','ZS_APP_STAGE_SETUP_APPROVAL','ZS_APP_STAGE_MESSAGING_CHANNEL_ID','ZS_APP_STAGE_MESSAGING_SECRET']);
+ const config=new Set(['ZS_APP_STAGE_ENTRY_UPGRADE','ZS_APP_STAGE_MODE','ZS_APP_STAGE_ACCOUNT_ID','ZS_APP_STAGE_DB_ID','ZS_APP_STAGE_ORIGIN','ZS_APP_STAGE_LINE_CHANNEL_ID','ZS_APP_STAGE_READY','ZS_APP_STAGE_WORKER_TOKEN','ZS_APP_STAGE_D1_TOKEN','ZS_APP_STAGE_ANALYTICS_TOKEN','ZS_APP_STAGE_LINE_SECRET','ZS_APP_STAGE_KEY_SEED','ZS_APP_STAGE_SETUP_APPROVAL','ZS_APP_STAGE_MESSAGING_CHANNEL_ID','ZS_APP_STAGE_MESSAGING_SECRET']);
  for(const [k,v] of Object.entries(env))if(k.startsWith('ZS_APP_STAGE_')&&v&&!config.has(k)&&!(k==='ZS_APP_STAGE_SETUP_ACTIVATION'&&v==='20261124-schedule-test-approved'))fail('COMBINED_ACTIVATION');
  return true;
 }
-// Account-wide UTC-day aggregate. The existing D1 credential may not have
-// Analytics Read permission; missing/unsupported data is not zero. Adaptive
+// Account-wide UTC-day aggregate. Use the separate account Analytics Read
+// credential only; never fall back to the D1 mutation credential. Adaptive
 // totals can lag or be estimated, so retain a reserve. No D1 SQL here.
 const ANALYTICS=`query EntryQuota($accountTag: string!, $day: Date!) { viewer { accounts(filter:{accountTag:$accountTag}) { d1AnalyticsAdaptiveGroups(limit:1,filter:{date_geq:$day,date_leq:$day},orderBy:[date_DESC]) { dimensions { date } sum { rowsRead rowsWritten } } } } }`;
 async function readDailyQuota(c,fetcher,now=Date.now()){
- if(!/^[a-f0-9]{32}$/i.test(c?.account||'')||!c.d1Token||typeof fetcher!=='function'||!Number.isFinite(now))fail('QUOTA_SCOPE');
+ if(!/^[a-f0-9]{32}$/i.test(c?.account||'')||typeof fetcher!=='function'||!Number.isFinite(now))fail('QUOTA_SCOPE');
+ if(typeof c.analyticsToken!=='string'||!/^\S{20,500}$/.test(c.analyticsToken)||c.analyticsToken===c.d1Token||c.analyticsToken===c.workerToken)fail('QUOTA_CREDENTIAL');
  const day=new Date(now).toISOString().slice(0,10);let r,b;
- try{r=await fetcher('https://api.cloudflare.com/client/v4/graphql',{method:'POST',redirect:'manual',headers:{authorization:'Bearer '+c.d1Token,'content-type':'application/json'},body:JSON.stringify({query:ANALYTICS,variables:{accountTag:c.account,day}}),signal:AbortSignal.timeout(15000)});b=await r.json();}catch{fail('QUOTA_UNKNOWN');}
+ try{r=await fetcher('https://api.cloudflare.com/client/v4/graphql',{method:'POST',redirect:'manual',headers:{authorization:'Bearer '+c.analyticsToken,'content-type':'application/json'},body:JSON.stringify({query:ANALYTICS,variables:{accountTag:c.account,day}}),signal:AbortSignal.timeout(15000)});b=await r.json();}catch{fail('QUOTA_UNKNOWN');}
  const accounts=b?.data?.viewer?.accounts,groups=accounts?.[0]?.d1AnalyticsAdaptiveGroups,g=groups?.[0];
  if(r?.ok!==true||r.redirected!==false||(b?.errors!=null&&(!Array.isArray(b.errors)||b.errors.length))||!Array.isArray(accounts)||accounts.length!==1||!Array.isArray(groups)||groups.length!==1||g?.dimensions?.date!==day)fail('QUOTA_UNKNOWN');
  const rowsRead=g.sum?.rowsRead,rowsWritten=g.sum?.rowsWritten;
