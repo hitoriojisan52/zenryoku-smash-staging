@@ -92,6 +92,10 @@ for(const name of ['live.html','registration.html','guest.html','match.html','at
 const button=(page,id)=>[...assets[page].matchAll(/<button\b[^>]*>/g)].find(m=>m[0].includes('id="'+id+'"'))?.[0]||'';
 for(const id of ['receiptBtn','visitorDecisionConfirm','d1MatchRestoreExecute'])assert.match(button('live.html',id),/btn-green/);
 assert.match(button('live.html','cashReset'),/btn-danger/);
+for(const id of ['d1ManualMemberSave','d1GroupConfigSave','d1TournamentSave','d1TournamentConfirmOk'])assert.match(button('live.html',id),/btn-green/,id);
+for(const id of ['smashProfileSave','smashManagedUrSave','smashAdminResume','smashAdminStart','smashAdminScopeSave','smashAdminGrant','smashAdminSampleSave','smashAdminCardSave','smashManagedFixedSave','smashAdminLRSave','smashManagedConfirmOk','smashAdminOk','smashGachaOk'])assert.match(button('my-smash-gacha.html',id),/btn-green/,id);
+for(const id of ['smashGachaRefresh','smashAdminRefresh','smashAuditRefresh','smashManagedUrRefresh','smashManagedFixedRefresh','smashDraw'])assert.match(button('my-smash-gacha.html',id),/btn-blue/,id);
+assert.match(button('my-smash-gacha.html','smashAdminRetire'),/btn-danger/);
 assert.match(button('registration.html','registrationSubmit'),/btn-green/);
 assert.match(button('registration.html','registrationRefresh'),/btn-blue/);
 assert.match(button('attendance.html','attendanceReload'),/btn-blue/);
