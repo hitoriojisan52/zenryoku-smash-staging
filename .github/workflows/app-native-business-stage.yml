@@ -194,6 +194,7 @@ jobs:
           node tests/check-tournament-entry-category-claims-migration.cjs
           node tests/check-tournament-entry-upgrade.cjs
           node tests/check-tournament-entry-upgrade-transport.cjs
+          node tests/check-tournament-entry-stage-upgrade.cjs
           node tests/check-tournament-entry-writer-cutover.mjs
           python3 tests/check-tournament-entry-migration-batch.py
           node tests/check-tournament-entry-navigation.mjs
@@ -297,6 +298,7 @@ jobs:
       # Only the approved additive tournament schema; no ticket program activation.
       ZS_APP_STAGE_TOURNAMENT_ACTIVATION: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-tournament-20261126:') && '20261126-tournament-approved' || '' }}
       ZS_APP_STAGE_ENTRY_CORE: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-entry-core-20261129:') && '20261129-entry-core-approved' || '' }}
+      ZS_APP_STAGE_ENTRY_UPGRADE: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-entry-upgrade-20261130:') && '20261130-entry-upgrade-approved' || '' }}
       # One-time signed collection schema change, dedicated validation only; no rerun.
       ZS_APP_STAGE_SIGNED_COLLECTION: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-signed-collection-20261128:') && '20261128-signed-collection-approved' || '' }}
       ZS_APP_STAGE_RECEIPT_MANAGEMENT: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-receipt-management-20261130:') && '20261130-receipt-management-approved' || '' }}

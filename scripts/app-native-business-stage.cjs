@@ -45,6 +45,7 @@ function notificationCronPair(cron){return Array.isArray(cron)&&cron.length===2&
 const TOURNAMENT_SCHEMA='d1-staging/app-native/my-smash-candidate.sql';
 const ENTRY_SCHEMA='d1-staging/app-native/tournament-entry-schema-candidate.sql';
 const entryDeployment=require('./tournament-entry-deployment-witness.cjs');
+const entryStageUpgrade=require('./tournament-entry-stage-upgrade.cjs');
 const SMASH_READ_SCHEMA='d1-staging/app-native/my-smash-publication-candidate.sql';
 const SMASH_STORE_SCHEMA='d1-staging/app-native/my-smash-store-candidate.sql';
 const SMASH_MANAGED_SCHEMA='d1-staging/app-native/my-smash-managed-card-candidate.sql';
@@ -131,7 +132,7 @@ async function proveWorker(c,{fresh,fetcher=fetch,allowCron=false}={}){
  return {settings:s,secrets:sec,cron:cron.schedules.map(x=>x.cron).sort((a,b)=>a===CRON?-1:b===CRON?1:a.localeCompare(b))};
 }
 function schemaText(){return SCHEMA.map(p=>fs.readFileSync(path.join(ROOT,p),'utf8')).join('\n');}
-function expectedSchema(liff=false,deletion=false,memberState=false,receiptState=false,longState=false,developerState=false,pinState=false,masterState=false,notificationState=false,tournamentState=false,smashReadState=false,smashStoreState=false,smashExtraState=false,smashManagedState=false,smashSamplesState=false,entryState=false){
+function expectedSchema(liff=false,deletion=false,memberState=false,receiptState=false,longState=false,developerState=false,pinState=false,masterState=false,notificationState=false,tournamentState=false,smashReadState=false,smashStoreState=false,smashExtraState=false,smashManagedState=false,smashSamplesState=false,entryState=false,entryVersion='current'){
  if(entryState&&!smashSamplesState)stop('ENTRY_SCHEMA_SCOPE');
  if(smashSamplesState&&!smashManagedState)stop('SMASH_SAMPLE_SCHEMA_SCOPE');
  if(smashManagedState&&!smashExtraState)stop('SMASH_MANAGED_SCHEMA_SCOPE');
@@ -148,7 +149,7 @@ function expectedSchema(liff=false,deletion=false,memberState=false,receiptState
  if(memberState&&(!liff||!deletion))stop('MEMBER_SCHEMA_SCOPE');
  const sql=schemaText()+(liff?'\n'+fs.readFileSync(path.join(ROOT,LIFF_SCHEMA),'utf8'):'')+(deletion?'\n'+fs.readFileSync(path.join(ROOT,DELETE_SCHEMA),'utf8'):'')+(memberState?'\n'+fs.readFileSync(path.join(ROOT,MEMBER_SCHEMA),'utf8'):'')+(receiptState?'\n'+fs.readFileSync(path.join(ROOT,RECEIPT_SCHEMA),'utf8'):'')+(longState?'\n'+fs.readFileSync(path.join(ROOT,LONG_SCHEMA),'utf8'):'')+(developerState?'\n'+fs.readFileSync(path.join(ROOT,DEVELOPER_SCHEMA),'utf8'):'')+(pinState?'\n'+fs.readFileSync(path.join(ROOT,PIN_SCHEMA),'utf8'):'')+(masterState?'\n'+fs.readFileSync(path.join(ROOT,MASTER_SCHEMA),'utf8'):'')+(notificationState?'\n'+fs.readFileSync(path.join(ROOT,NOTIFICATION_SCHEMA),'utf8'):'')+(tournamentState?'\n'+fs.readFileSync(path.join(ROOT,TOURNAMENT_SCHEMA),'utf8'):'')+(smashReadState?'\n'+fs.readFileSync(path.join(ROOT,SMASH_READ_SCHEMA),'utf8'):'')+(smashStoreState?'\n'+fs.readFileSync(path.join(ROOT,SMASH_STORE_SCHEMA),'utf8'):'')+(smashExtraState?'\n'+smashExtraSql():'')+(smashManagedState?'\n'+smashManagedSql():'')+(smashSamplesState?'\n'+smashSampleSql():'');
  const names=(type)=>[...sql.matchAll(new RegExp('\\bCREATE\\s+'+type+'\\s+(?:IF\\s+NOT\\s+EXISTS\\s+)?([a-zA-Z_][a-zA-Z0-9_]*)','gi'))].map(m=>m[1]);
- const entry=entryState?entryDeployment.expectedEntrySchema('current'):[];
+ const entry=entryState?entryDeployment.expectedEntrySchema(entryVersion):[];
  return {tables:[...new Set([...names('TABLE'),...entry.filter(x=>x[0]==='table').map(x=>x[1])])].sort(),triggers:[...new Set([...names('TRIGGER'),...entry.filter(x=>x[0]==='trigger').map(x=>x[1])])].filter(n=>!pinState||n!=='tr_p39_last_admin_update').filter(n=>!masterState||n!=='tr_developer_pin_last_admin_update').sort()};
 }
 function config(c,dir,assets,initialOverrides){
@@ -194,6 +195,7 @@ function d1ReadMetrics(items){
 }
 function query(c,conf,sql){
  if(!sql.startsWith('SELECT ')||sql.includes(';'))stop('NOT_READ_ONLY');
+ if(c.entryUpgradeBudget)c.entryUpgradeBudget.assertOpen();
  const raw=cli(c,c.d1Token,['d1','execute','APP_NATIVE_BFF_DB','--remote','--config',conf,'--command',sql,'--json']);
  try{
   const data=JSON.parse(raw),items=Array.isArray(data)?data:[data];
@@ -201,7 +203,9 @@ function query(c,conf,sql){
   const rows=items.flatMap(x=>x?.results||x?.result?.results||[]);
   if(!Array.isArray(rows))stop('SQL_READ_SHAPE');
   // No SQL text, parameters, identifiers or result contents in diagnostics.
-  console.log('ZS_APP_STAGE_D1_READ_METRICS: '+JSON.stringify({commandBytes:Buffer.byteLength(sql),returned:rows.length,...d1ReadMetrics(items)}));
+  const metrics=d1ReadMetrics(items);
+  console.log('ZS_APP_STAGE_D1_READ_METRICS: '+JSON.stringify({commandBytes:Buffer.byteLength(sql),returned:rows.length,...metrics}));
+  if(c.entryUpgradeBudget)c.entryUpgradeBudget.note(metrics);
   return rows;
  }catch{stop('SQL_READ_FAILED');}
 }
@@ -211,20 +215,20 @@ function verifyGuardMetadata(read){
  if(!Array.isArray(names)||names.length!==1||names[0]?.name!=='zs_app_business_stage_guard')stop('GUARD_METADATA_MISMATCH');
 }
 const objects=(c,conf,type)=>query(c,conf,"SELECT name FROM sqlite_master WHERE type='"+type+"' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' ORDER BY name").map(x=>x.name);
-function verifySchema(c,conf,{initial=false,setupState=false,scheduleState=false,liff=false,deletion=false,memberState=false,guestState=false,receiptState=false,longState=false,developerState=false,pinState=false,masterState=false,notificationState=false,tournamentState=false,smashReadState=false,smashStoreState=false,smashExtraState=false,smashMutationState=false,notificationValidationState=false,notificationFollowState=false,smashManagedState=false,smashSamplesState=false,entryState=false}={}){
+function verifySchema(c,conf,{initial=false,setupState=false,scheduleState=false,liff=false,deletion=false,memberState=false,guestState=false,receiptState=false,longState=false,developerState=false,pinState=false,masterState=false,notificationState=false,tournamentState=false,smashReadState=false,smashStoreState=false,smashExtraState=false,smashMutationState=false,notificationValidationState=false,notificationFollowState=false,smashManagedState=false,smashSamplesState=false,entryState=false,entryVersion='current'}={}){
  if(entryState&&!smashMutationState)stop('ENTRY_SCHEMA_SCOPE');
  if(smashSamplesState&&!smashManagedState)stop('SMASH_SAMPLE_SCHEMA_SCOPE');
  if(smashManagedState&&!smashMutationState)stop('SMASH_MANAGED_SCHEMA_SCOPE');
  if(smashMutationState&&!smashExtraState)stop('SMASH_MUTATION_SCHEMA_SCOPE');
  if(receiptState&&!guestState)stop('RECEIPT_SCHEMA_SCOPE');
  if(guestState&&!memberState)stop('GUEST_SCHEMA_SCOPE');
- const schema=expectedSchema(liff,deletion,memberState,receiptState,longState,developerState,pinState,masterState,notificationState,tournamentState,smashReadState,smashStoreState,smashExtraState,smashManagedState,smashSamplesState,entryState);
+ const schema=expectedSchema(liff,deletion,memberState,receiptState,longState,developerState,pinState,masterState,notificationState,tournamentState,smashReadState,smashStoreState,smashExtraState,smashManagedState,smashSamplesState,entryState,entryVersion);
  const receiptOverlay=receiptState?receiptGuardState(c,conf):{installed:false,extraNames:[]};
  for(const type of ['table','trigger']){
   const actual=objects(c,conf,type),expected=type==='table'?schema.tables:schema.triggers.concat(receiptOverlay.extraNames).sort();
   if(JSON.stringify(actual)!==JSON.stringify(expected))stop('SCHEMA_'+type.toUpperCase()+'_MISMATCH');
  }
- if(tournamentState)entryDeployment.inspectEntryDeployment(sql=>query(c,conf,sql),{expect:entryState?'ready':'absent',version:'current'});
+ if(tournamentState)entryDeployment.inspectEntryDeployment(sql=>query(c,conf,sql),{expect:entryState?'ready':'absent',version:entryVersion});
  else if(query(c,conf,entryDeployment.namespaceSql).length)stop('ENTRY_SCHEMA_WITHOUT_TOURNAMENT');
  if(tournamentState){
   const tournament=fs.readFileSync(path.join(ROOT,TOURNAMENT_SCHEMA),'utf8').match(/CREATE (?:TABLE|(?:UNIQUE )?INDEX) app_(?:smash|tournament)_[\s\S]*?;/g)||[];
@@ -1166,9 +1170,16 @@ function developerRecoveryMode(flag,actual,old,full){
 }
 async function main(){
  let mode=process.argv[2];manual(process.env,mode);const receiptManagementRequested=activationRequest(process.env,mode);const c=readConfig(process.env);
+ const entryUpgradeRequested=entryStageUpgrade.requested(process.env,mode);
+ if(entryUpgradeRequested){
+  const quota=await entryStageUpgrade.readDailyQuota(c,fetch);
+  c.entryUpgradeBudget=entryStageUpgrade.createReadBudget(quota);
+  console.log('ZS_APP_STAGE_ENTRY_UPGRADE_QUOTA: '+JSON.stringify(quota));
+ }
  const approval=['enable-setup','advance-setup','provision-test','update-schedule','enable-liff','enable-schedule-complete','inspect-schedule-acceptance','enable-members','enable-guest','enable-receipt','enable-messaging','enable-rich-menu','upgrade-rich-menu','upgrade-rich-menu-v3','upgrade-rich-menu-v4','upgrade-participant-tall','enable-long-session','enable-developer','recover-developer','enable-developer-pin','recover-developer-pin','enable-developer-master','enable-notification-settings','provision-match-fixture','inspect-match-fixture'].includes(mode)?parseSetupApproval(process.env.ZS_APP_STAGE_SETUP_APPROVAL):null;
  await proveDb(c);
  const surface=await proveWorker(c,{fresh:mode==='deploy',allowCron:['update-schedule','inspect-schedule-acceptance','enable-members','enable-guest','enable-receipt','enable-messaging','enable-rich-menu','upgrade-rich-menu','upgrade-rich-menu-v3','upgrade-rich-menu-v4','upgrade-participant-tall','enable-long-session','enable-developer','recover-developer','enable-developer-pin','recover-developer-pin','enable-developer-master','enable-notification-settings','provision-match-fixture','inspect-match-fixture'].includes(mode)});
+ const entryUpgradePriorVersion=entryUpgradeRequested?entryStageUpgrade.activeVersion(await cf(c,c.workerToken,prefix+'/deployments')):null;
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'zs-app-business-'));
  try{
   // One immutable generated snapshot for bundling and exact public-byte witnesses.
@@ -1396,6 +1407,7 @@ async function main(){
    const liffId=liffIdFromSurface(c,surface),complete=completeFromSurface(surface),memberState=memberFromSurface(surface),guestState=guestFromSurface(surface),receiptUrl=receiptFromSurface(surface),longState=longFromSurface(surface),longActivating=mode==='enable-long-session',developerState=developerFromSurface(surface),developerActivating=mode==='enable-developer',pinState=pinFromSurface(surface),pinActivating=mode==='enable-developer-pin',pinRecovering=mode==='recover-developer-pin',pinInspecting=pinRecovering&&pinState,pinResuming=pinRecovering&&!pinState,masterState=masterFromSurface(surface),masterActivating=mode==='enable-developer-master',notificationState=notificationFromSurface(surface),notificationActivating=mode==='enable-notification-settings',tournamentState=tournamentFromSurface(surface),tournamentRequested=process.env.ZS_APP_STAGE_TOURNAMENT_ACTIVATION==='20261126-tournament-approved',tournamentActivating=tournamentRequested&&!tournamentState,schemaMode={scheduleState:true,liff:!!liffId,deletion:complete,memberState,guestState,receiptState:!!receiptUrl,longState,developerState,pinState:pinState||pinRecovering,masterState,notificationState,tournamentState,smashReadState:smashReadFromSurface(surface),smashStoreState:smashStoreFromSurface(surface),smashExtraState:smashExtraFromSurface(surface),smashMutationState:smashMutationFromSurface(surface),smashManagedState:smashManagedFromSurface(surface),smashSamplesState:smashSamplesFromSurface(surface),notificationValidationState:notificationValidationFromSurface(surface),notificationFollowState:notificationFollowFromSurface(surface)};
    const entryState=entryDeployment.entryCoreFromSurface(surface),entryRequested=entryDeployment.entryCoreRequest(process.env.ZS_APP_STAGE_ENTRY_CORE,process.env.GITHUB_EVENT_NAME,process.env.GITHUB_RUN_ATTEMPT,process.env.GITHUB_REF,mode);
    schemaMode.entryState=entryState;
+   if(entryUpgradeRequested){if(!entryState)stop('ENTRY_UPGRADE_NOT_INSTALLED');schemaMode.entryVersion='legacy';}
     // The former first-install approval does not authorize the four new migrations.
     if(entryRequested)stop('ENTRY_UPGRADE_REQUIRES_SEPARATE_APPROVAL');
    const applicationNoticeState=notificationApplicationFromSurface(surface),applicationNoticeRequested=notificationApplicationRequest(process.env.ZS_APP_STAGE_APPLICATION_NOTICE,process.env.GITHUB_EVENT_NAME,process.env.GITHUB_RUN_ATTEMPT);
@@ -1778,6 +1790,14 @@ async function main(){
     if(verifySchema(c,conf,schemaMode)!=='ready'||entrySnapshot()!==entryBefore)stop('ENTRY_SCHEMA_OR_BUSINESS_UNKNOWN');
     console.log('ZS_APP_STAGE_ENTRY_SCHEMA_READY: exact additive schema and prior business snapshot; no real notification, reward, or menu binding');
    }
+   if(entryUpgradeRequested){
+    if(!entryState||!complete||!memberState||!guestState||!receiptUrl||!oldBot||!masterState||!priorTall||!smashSamplesState||!smashMemberPublicState||!nrRefreshState||!notificationFollowState||!notificationCronPair(surface.cron)||liffId!=='2012771887-50YzlwL5'||c.channel!=='2012771887'||c.messaging?.channel!=='2012782629')stop('ENTRY_UPGRADE_SCOPE');
+    await entryStageUpgrade.runUpgrade({c,env:process.env,mode,surface:prior,read:sql=>query(c,conf,sql),get:kind=>kind==='deployment'?cf(c,c.workerToken,prefix+'/deployments'):cf(c,c.d1Token,'/d1/database/'+c.id+'/time_travel/bookmark'),fetcher:fetch,expectedVersion:entryUpgradePriorVersion,budget:c.entryUpgradeBudget,assertMain:()=>{const remote=cp.execFileSync('git',['ls-remote','origin','refs/heads/main'],{cwd:ROOT,encoding:'utf8',timeout:15000}).trim().split(/\s+/);if(remote.length!==2||remote[0]!==process.env.GITHUB_SHA||remote[1]!=='refs/heads/main')stop('ENTRY_UPGRADE_MAIN_CHANGED');},record:value=>console.log('ZS_APP_STAGE_ENTRY_UPGRADE: '+JSON.stringify(value))});
+    // The successful batch has already checked the entire current entry namespace
+    // and claims/schedules/rewards within the transaction. Upload the Worker now;
+    // do not delay it with a duplicate full snapshot or automatic rollback.
+    schemaMode.entryVersion='current';
+   }
    let receiptManagementBefore=null;
    const receiptManagementSnapshot=()=>{
     const tables=['attendances','ledger_rows','members','operation_audit','payments','practice_delete_archive_chunks','practices','withdrawal_history'];
@@ -1803,7 +1823,7 @@ async function main(){
     console.log('ZS_APP_STAGE_RECEIPT_MANAGEMENT_SCHEMA_READY: exact ten guards, business snapshot unchanged, signed v3 adapter verified');
    }
    if(!pinInspecting)await upload(c,fs.readFileSync(path.join(out,modules[0].name),'utf8'),fetch,{preserve:true,pdfAssets,messagingBot:messagingProof?.bot||null,enableLong:longActivating,enableDeveloper:developerActivating,enablePin:pinActivating||pinResuming,enableMaster:masterActivating,tallLiffId:richTall?tallId:null,enableNotifications:notificationActivating,enableTournament:tournamentActivating,enableSmashRead:smashReadActivating,enableSmashStore:smashStoreActivating,enableSmashExtra:smashExtraActivating,enableSmashMutation:smashMutationRequested,enableSmashManaged:smashManagedRequested,enableSmashMemberPublic:smashMemberPublicRequested,enableSmashSamples:smashSamplesRequested,enableNotificationValidation:notificationRequested,enableApplicationNotice:applicationNoticeRequested,enableNotificationFollow:notificationFollowRequested,enableNrRefresh:nrRefreshRequested,enableEntryCore:entryRequested,enableReceiptManagement:receiptManagementRequested});
-   const after=await proveWorker(c,{fresh:false,allowCron:complete});if(receiptManagementFromSurface(after)!==(receiptManagementOn||receiptManagementRequested))stop('RECEIPT_MANAGEMENT_ACTIVATION_WITNESS');if(entryDeployment.entryCoreFromSurface(after)!==schemaMode.entryState)stop('ENTRY_ACTIVATION_WITNESS');if(notificationApplicationFromSurface(after)!==(applicationNoticeState||applicationNoticeRequested))stop('APPLICATION_NOTICE_ACTIVATION_WITNESS');if(notificationFollowFromSurface(after)!==(notificationFollowState||notificationFollowRequested))stop('NOTIFICATION_FOLLOW_ACTIVATION_WITNESS');if(smashNrRefreshFromSurface(after)!==(nrRefreshState||nrRefreshRequested))stop('SMASH_NR_REFRESH_ACTIVATION_WITNESS');if(JSON.stringify(after.cron)!==JSON.stringify(prior.cron)||completeFromSurface(after)!==complete||memberFromSurface(after)!==memberState||guestFromSurface(after)!==guestState||receiptFromSurface(after)!==receiptUrl||longFromSurface(after)!==schemaMode.longState||developerFromSurface(after)!==schemaMode.developerState||pinFromSurface(after)!==schemaMode.pinState||masterFromSurface(after)!==schemaMode.masterState||notificationFromSurface(after)!==schemaMode.notificationState||tournamentFromSurface(after)!==schemaMode.tournamentState||smashReadFromSurface(after)!==schemaMode.smashReadState||smashStoreFromSurface(after)!==schemaMode.smashStoreState||smashExtraFromSurface(after)!==schemaMode.smashExtraState||smashMutationFromSurface(after)!==schemaMode.smashMutationState||smashManagedFromSurface(after)!==schemaMode.smashManagedState||smashMemberPublicFromSurface(after)!==smashMemberPublicAfter||smashSamplesFromSurface(after)!==schemaMode.smashSamplesState||notificationValidationFromSurface(after)!==schemaMode.notificationValidationState)stop('SCHEDULE_SURFACE_CHANGED');assertBindings(c,after,approval,liffId,complete,memberState,guestState,receiptUrl,schemaMode.longState,schemaMode.developerState,schemaMode.pinState,schemaMode.masterState);if(messaging.fromSurface(c,after)!==(messagingProof?.bot||oldBot)||tallFromSurface(c,after,liffId)!==tallId)stop('MESSAGING_SURFACE_CHANGED');if(verifySchema(c,conf,schemaMode)!=='ready')stop('SCHEDULE_SETUP_CHANGED');
+   const after=await proveWorker(c,{fresh:false,allowCron:complete});if(entryUpgradeRequested){const deployed=entryStageUpgrade.activeVersion(await cf(c,c.workerToken,prefix+'/deployments'));if(deployed.version===entryUpgradePriorVersion.version||deployed.deployment===entryUpgradePriorVersion.deployment)stop('ENTRY_UPGRADE_WORKER_VERSION_UNCONFIRMED');console.log('ZS_APP_STAGE_ENTRY_UPGRADE_WORKER: '+JSON.stringify(deployed));}if(receiptManagementFromSurface(after)!==(receiptManagementOn||receiptManagementRequested))stop('RECEIPT_MANAGEMENT_ACTIVATION_WITNESS');if(entryDeployment.entryCoreFromSurface(after)!==schemaMode.entryState)stop('ENTRY_ACTIVATION_WITNESS');if(notificationApplicationFromSurface(after)!==(applicationNoticeState||applicationNoticeRequested))stop('APPLICATION_NOTICE_ACTIVATION_WITNESS');if(notificationFollowFromSurface(after)!==(notificationFollowState||notificationFollowRequested))stop('NOTIFICATION_FOLLOW_ACTIVATION_WITNESS');if(smashNrRefreshFromSurface(after)!==(nrRefreshState||nrRefreshRequested))stop('SMASH_NR_REFRESH_ACTIVATION_WITNESS');if(JSON.stringify(after.cron)!==JSON.stringify(prior.cron)||completeFromSurface(after)!==complete||memberFromSurface(after)!==memberState||guestFromSurface(after)!==guestState||receiptFromSurface(after)!==receiptUrl||longFromSurface(after)!==schemaMode.longState||developerFromSurface(after)!==schemaMode.developerState||pinFromSurface(after)!==schemaMode.pinState||masterFromSurface(after)!==schemaMode.masterState||notificationFromSurface(after)!==schemaMode.notificationState||tournamentFromSurface(after)!==schemaMode.tournamentState||smashReadFromSurface(after)!==schemaMode.smashReadState||smashStoreFromSurface(after)!==schemaMode.smashStoreState||smashExtraFromSurface(after)!==schemaMode.smashExtraState||smashMutationFromSurface(after)!==schemaMode.smashMutationState||smashManagedFromSurface(after)!==schemaMode.smashManagedState||smashMemberPublicFromSurface(after)!==smashMemberPublicAfter||smashSamplesFromSurface(after)!==schemaMode.smashSamplesState||notificationValidationFromSurface(after)!==schemaMode.notificationValidationState)stop('SCHEDULE_SURFACE_CHANGED');assertBindings(c,after,approval,liffId,complete,memberState,guestState,receiptUrl,schemaMode.longState,schemaMode.developerState,schemaMode.pinState,schemaMode.masterState);if(messaging.fromSurface(c,after)!==(messagingProof?.bot||oldBot)||tallFromSurface(c,after,liffId)!==tallId)stop('MESSAGING_SURFACE_CHANGED');if(verifySchema(c,conf,schemaMode)!=='ready')stop('SCHEDULE_SETUP_CHANGED');
    if(longActivating&&longBusinessSnapshot(c,conf)!==longBefore)stop('LONG_BUSINESS_CHANGED');
    if(developerActivating&&longBusinessSnapshot(c,conf)!==developerBefore)stop('DEVELOPER_BUSINESS_CHANGED');
    if((pinActivating||pinRecovering)&&longBusinessSnapshot(c,conf,true)!==pinBefore)stop('PIN_BUSINESS_CHANGED');
