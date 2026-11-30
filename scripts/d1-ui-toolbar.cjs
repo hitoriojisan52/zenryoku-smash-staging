@@ -14,7 +14,11 @@ function normalizeToolbars(assets){
   return s.replace(old,'').replace(close,b+close);
  });
  // dialog-close relocates actual screen controls before any network response.
- edit('dialog-close.js',s=>s.replace(once(s,/const topActions=\{\};/,'dialog top actions'),"const topActions={memberAccessDialog:['memberAccessRefresh']};"));
+ edit('dialog-close.js',s=>s.replace(once(s,/const topActions=\{\};/,'dialog top actions'),"const topActions={memberAccessDialog:['memberAccessRefresh'],scheduleDialog:['scheduleReload']};"));
+ edit('schedule-master.html',s=>{
+  const reload=button(s,'scheduleReload'),close=button(s,'schedulePageClose');
+  return s.replace(reload,'').replace(close,'<div class="header-btns">'+reload+close+'</div>');
+ });
  edit('registration.html',s=>{
   const row=once(s,/<div class="registration-actions"><button\b[^>]*\bid="registrationRefresh"[\s\S]*?<\/div>/,'registration actions');
   const title=once(s,/<h1\b[^>]*>[\s\S]*?<\/h1>/,'registration title');
