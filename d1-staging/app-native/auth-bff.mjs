@@ -8,7 +8,7 @@ import {readLedger,changeLedger,lookupLedger,ledgerErrorDetails} from './ledger.
 import {uploadReceipt,readReceipt,lookupReceipt,listReceiptReview,inspectReceiptReview,listReceiptManagement,previewSupersededReceipt,trashSupersededReceipt,reconcileReceiptTrash} from './receipt.mjs';
 import {createReceiptGasStore} from './receipt-gas-store.mjs';
 import {changeTournament,lookupTournament,readTournaments,tournamentErrorDetails} from './tournament-native.mjs';
-import {entryRoutes,entryEnabled,entryRole,entryRoleBoundDb,entryRecheck,entryErrorDetails} from './tournament-entry-routes.mjs';
+import {entryRoutes,entryEnabled,entryRole,entryRoleBoundDb,entryRecheck,entryErrorDetails,entryAssociationErrorDetail} from './tournament-entry-routes.mjs';
 import {observeEntryLiff,sendFreeEntryNotice} from './tournament-entry-line.mjs';
 import {entryLaunchTarget,entryPageSelection,entryRegistrationSelection,entryPageHtml,entryRegistrationHtml,entryManagementHtml,entrySmashHtml} from './tournament-entry-navigation.mjs';
 import {mySmashRead,assertMySmashAccess,mySmashMemberPublicEnabled} from './my-smash-read.mjs';
@@ -690,7 +690,7 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchIm
   };
   const group=errorPath.startsWith(P)?errorPath.slice(P.length).split('/')[0]:'';
   const newReason=['invalid_input','conflict','forbidden'].includes(code)&&Object.hasOwn(reasonByGroup,group)&&reasonByGroup[group].includes(e?.detail);
-  const detail=newReason||['invalid_input','conflict'].includes(code)&&((errorPath.startsWith(P+'ledger')&&ledgerErrorDetails.includes(e?.detail))||(collectionRoutes.has(errorPath)&&collectionErrorDetails.includes(e?.detail))||(matchRoutes.has(errorPath)&&matchErrorDetails.includes(e?.detail))||(tournamentRoutes.has(errorPath)&&tournamentErrorDetails.includes(e?.detail))||(tournamentEntryRoutes.has(errorPath)&&entryErrorDetails.includes(e?.detail)))?e.detail:null;
+  const detail=entryAssociationErrorDetail(tournamentEntryRoutes.get(errorPath),code,e?.detail)??(newReason||['invalid_input','conflict'].includes(code)&&((errorPath.startsWith(P+'ledger')&&ledgerErrorDetails.includes(e?.detail))||(collectionRoutes.has(errorPath)&&collectionErrorDetails.includes(e?.detail))||(matchRoutes.has(errorPath)&&matchErrorDetails.includes(e?.detail))||(tournamentRoutes.has(errorPath)&&tournamentErrorDetails.includes(e?.detail))||(tournamentEntryRoutes.has(errorPath)&&entryErrorDetails.includes(e?.detail)))?e.detail:null);
   return json(status,{ok:false,error:code,...(detail?{detail}:{})});
  }
 }

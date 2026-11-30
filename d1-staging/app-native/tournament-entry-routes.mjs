@@ -3,7 +3,9 @@
 import {readEntryHistory,readEntryTournaments,readEntryProfiles,saveEntryProfile,saveEntryRank,saveEntryNotice,saveEntryTournament,changeEntryApplication,lookupEntryOperation} from './tournament-entry-native.mjs';
 import {readEntryExport} from './tournament-entry-export.mjs';
 import {readEntryDocument,saveEntryDocument} from './tournament-entry-archive.mjs';
-import {readAssociationList,readAssociationDetail} from './tournament-entry-association.mjs';
+import {readAssociationList,readAssociationDetail,associationErrorDetails} from './tournament-entry-association.mjs';
+// Fixed diagnostic enums only, on the read-only administrator list route.
+export function entryAssociationErrorDetail(route,code,detail){return route?.name==='association-list'&&code==='unavailable'&&associationErrorDetails.includes(detail)?detail:null;}
 const handlers=Object.freeze({'association-list':readAssociationList,'association-detail':readAssociationDetail,'document-read':readEntryDocument,'document-save':saveEntryDocument,history:readEntryHistory,export:readEntryExport,list:readEntryTournaments,profiles:readEntryProfiles,profile:saveEntryProfile,rank:saveEntryRank,notice:saveEntryNotice,tournament:saveEntryTournament,application:changeEntryApplication,lookup:lookupEntryOperation});
 const writes=new Set(['document-save','profile','rank','notice','tournament','application']);
 const admins=new Set(['association-list','association-detail','document-read','document-save','export','profiles','profile','rank','notice','tournament']);
