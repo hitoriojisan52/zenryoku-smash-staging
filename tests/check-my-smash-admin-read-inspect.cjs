@@ -1,5 +1,5 @@
 'use strict';
-const assert=require('node:assert/strict'),{inspect,classify}=require('../scripts/my-smash-admin-read-inspect.cjs');
+const assert=require('node:assert/strict'),{inspect,classify,inspectRuntime}=require('../scripts/my-smash-admin-read-inspect.cjs');
 (async()=>{
  const e={GITHUB_REPOSITORY:'hitoriojisan52/zenryoku-smash-staging',GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'push',GITHUB_RUN_ATTEMPT:'1',ZS_SMASH_ADMIN_INSPECT:'approved-smash-admin-read-inspect-20261130',ZS_APP_STAGE_READY:'true',ZS_APP_STAGE_ACCOUNT_ID:'a'.repeat(32),ZS_APP_STAGE_DB_ID:'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',ZS_APP_STAGE_D1_TOKEN:'d'.repeat(32),ZS_APP_STAGE_ANALYTICS_TOKEN:'q'.repeat(32)};
  const {mySmashAdminReadStatements}=await import('../d1-staging/app-native/my-smash-admin.mjs');
@@ -11,5 +11,11 @@ const assert=require('node:assert/strict'),{inspect,classify}=require('../script
  const result=await inspect(e,opts);assert.equal(result.status,'ok');assert.equal(calls.length,10);assert.equal(result.results.length,8);
  calls=[];logs=[];bad=true;await assert.rejects(inspect(e,opts),/REMOTE/);assert.equal(calls.length,3);assert.ok(logs.some(x=>x.includes('DAILY_QUOTA')));assert.ok(!logs.join(' ').includes('PRIVATE VALUE'));
  assert.equal(classify('D1_ERROR: no such column: private_column'),'SQL_ERROR');assert.equal(classify('D1 DB is overloaded'),'RESOURCE_LIMIT');
- console.log('Smash admin read-only diagnostic: scope, quota, fixed queries, safe failure, no raw data PASS');
+ const re={...e,ZS_SMASH_ADMIN_INSPECT:'approved-smash-runtime-inspect-20261130'};
+ let count=0,graphErrors=null,unknown=false;
+ const rt={fetcher:async(url,o)=>{count++;assert.equal(url,'https://api.cloudflare.com/client/v4/graphql');assert.equal(o.headers.authorization,'Bearer '+re.ZS_APP_STAGE_ANALYTICS_TOKEN);const b=JSON.parse(o.body);assert.match(b.query,/workersInvocationsAdaptive/);assert.match(b.query,/2026-11-30T13:58:00Z/);assert.equal(b.variables.accountTag,re.ZS_APP_STAGE_ACCOUNT_ID);return Response.json({errors:graphErrors,data:{viewer:{accounts:[{workersInvocationsAdaptive:[{dimensions:{scriptName:'zenryoku-smash-app-native-business-stage',status:unknown?'PRIVATE_UNKNOWN':'exceededResources'},sum:{requests:1,errors:1,subrequests:0},quantiles:{cpuTimeP50:10000,cpuTimeP99:10000}}]}]}}});}};
+ await assert.rejects(inspectRuntime(e,rt),/SCOPE/);await assert.rejects(inspectRuntime({...re,GITHUB_RUN_ATTEMPT:'2'},rt),/SCOPE/);assert.equal(count,0);
+ const observed=await inspectRuntime(re,rt);assert.equal(observed.outcomes[0].status,'exceededResources');assert.equal(count,1);
+ unknown=true;await assert.rejects(inspectRuntime(re,rt),/RUNTIME_SHAPE/);unknown=false;graphErrors=[{message:'PRIVATE'}];await assert.rejects(inspectRuntime(re,rt),/RUNTIME_SHAPE/);assert.equal(count,3);
+ console.log('Smash admin diagnostics: SQL and Analytics-only scope, quota, fixed queries, safe failure PASS');
 })().catch(e=>{console.error(e);process.exitCode=1;});
