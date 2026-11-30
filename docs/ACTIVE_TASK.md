@@ -1,5 +1,8 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+## 個別フォロー定時通知の未実行調査（2026/11/30、#517）
+- 11/30 12:00の対象2名、定時記録・通知履歴なし、Cron登録済、Cloudflare Logs無効、全体エラー表示0。原因未確定。既存Analytics Read専用tokenで対象Workerの定時イベントだけを読む診断候補。架空18ケース・構文・markerなし実行拒否成功。新規marker `approved-cron-inspect-20261130:` は旧quota markerと分離、既存共有排他・main初回pushのみ、通常Worker配備を除外。実Analytics、結合CI、他workflowの影響・配備調整は未確認。main統合・再送・SQL・DDL・実データ・本番変更なし。独立Library `smash-cron-inspection-20261130.zip` 保存・再取得SHA256一致。#759 main a861e72a の大会差分を維持、Worker 46376405861実行中のためmain更新禁止。#753並行作業を保護。次は安全な限定読取、結果別根因分析、必要な修正・回帰。
+
 ## 大会エントリー・協会HP取得障害（2026/11/30、#731）
 - #743 main `06c797e7` の59文DDL/Worker/Pages成功（run46364116085/46364115134、Issue #731 comment7270480213、CP50）。実機で管理者画面・大会登録フォーム表示を確認、協会一覧取得失敗。ユーザー訂正により右端の見切れは画像切取でありUI変更なし。検索インデックスで現行 `gyouji.html` の掲載内容を確認、直接読取はUnicode decoding error、ローカル直接アクセスはDNS不可。実Workerの原因はまだ特定不可。
 - CP51：宣言済み旧文字コードの無関係な不正byteで全体停止を再現し、限定復号・判読不能候補/URL除外、別会場列対応、一覧取得失敗の9種固定診断を管理者read-only routeに限定。既存の同一origin、4要求上限、重複禁止、通信失敗/制限時停止、署名token、手動補完、既存レイアウト・API権限・保存/DDL/通知/報酬/LINE設定を維持。Node22関連2スイート、Chromium picker、構文成功。最新main `af028943` の対象blob一致。実サイト生HTML/Worker原因・全結合CI・実機再取得未確認。Library `zenryoku-smash-tournament-entry-dev-checkpoint-20261130-51.md` に5実ソース+厳密BFF/doc差分を保存。配備前に最新無料枠と並行配備を確認、旧DDL/marker再実行不可。旧47 GAS_ONLY、旧Sheets非移行、本番/実データ/有料化なし。
