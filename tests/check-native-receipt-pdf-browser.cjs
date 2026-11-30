@@ -353,8 +353,8 @@ throw Error('unexpected path '+path);}};`;
   assert.equal(await evalInPage('document.getElementById("attendanceSummary").textContent'),'回答状況　1/2件回答済み');
   assert.equal(await evalInPage('document.getElementById("attendanceUrgent").hidden'),false);
   assert.match(await evalInPage('document.querySelector(".attendance-time").textContent'),/9:00～13:00\(4h\)/);
-  const refreshLayout=await evalInPage('(()=>{const n=document.getElementById("attendanceName"),b=document.getElementById("attendanceReload"),row=n.parentElement,r=row.getBoundingClientRect(),a=n.getBoundingClientRect(),c=b.getBoundingClientRect();return {sameRow:row===b.parentElement,display:getComputedStyle(row).display,dy:Math.abs((a.top+a.bottom-c.top-c.bottom)/2),right:Math.abs(r.right-c.right),type:b.type,enabled:!b.disabled}})()');
-  assert.equal(refreshLayout.sameRow,true);assert.equal(refreshLayout.display,'flex');assert.ok(refreshLayout.dy<=2);assert.ok(refreshLayout.right<=2);assert.equal(refreshLayout.type,'button');assert.equal(refreshLayout.enabled,true);
+  const refreshLayout=await evalInPage('(()=>{const n=document.getElementById("attendanceClose"),b=document.getElementById("attendanceReload"),row=n.parentElement,r=row.getBoundingClientRect(),a=n.getBoundingClientRect(),c=b.getBoundingClientRect();return {sameRow:row===b.parentElement,display:getComputedStyle(row).display,dy:Math.abs((a.top+a.bottom-c.top-c.bottom)/2),right:Math.abs(r.right-a.right),ordered:c.right<=a.left+1,type:b.type,enabled:!b.disabled}})()');
+  assert.equal(refreshLayout.sameRow,true);assert.equal(refreshLayout.display,'flex');assert.ok(refreshLayout.dy<=2);assert.ok(refreshLayout.right<=2);assert.equal(refreshLayout.ordered,true);assert.equal(refreshLayout.type,'button');assert.equal(refreshLayout.enabled,true);
   await evalInPage('document.getElementById("attendanceReload").click()');
   await until(()=>evalInPage('!document.getElementById("attendanceReload").disabled&&document.querySelectorAll(".attendance-card").length===2'));
   assert.equal(await evalInPage('attendanceTest.calls.filter(x=>x[0]==="/api/attendance/mine").length'),2);
@@ -387,7 +387,7 @@ throw Error('unexpected path '+path);}};`;
   assert.equal(await evalInPage('attendanceTest.calls.length'),before);
   assert.equal(await evalInPage('document.getElementById("attendanceMaybe").getAttribute("aria-pressed")'),'true');
   assert.equal(await evalInPage('attendanceTest.calls.filter(x=>x[0]==="/api/participant/view").length'),0);
-  assert.equal(await evalInPage('(()=>{const a=document.getElementById("attendanceParticipants"),b=document.getElementById("attendanceClose");return a.nextElementSibling===b&&a.getBoundingClientRect().right<=b.getBoundingClientRect().left})()'),true);
+  assert.equal(await evalInPage('(()=>{const a=document.getElementById("attendanceParticipants"),r=document.getElementById("attendanceReload"),b=document.getElementById("attendanceClose");return a.nextElementSibling===r&&r.nextElementSibling===b&&a.getBoundingClientRect().right<=r.getBoundingClientRect().left+1&&r.getBoundingClientRect().right<=b.getBoundingClientRect().left+1})()'),true);
   await evalInPage('document.getElementById("attendanceParticipants").click()');
   await until(()=>evalInPage('!document.getElementById("participantViewShell").hidden&&document.getElementById("participantViewCards").textContent.includes("架空参加者")'));
   assert.equal(await evalInPage('document.getElementById("attendancePageShell").hidden'),true);
@@ -637,6 +637,21 @@ throw Error('unexpected path '+path);}};`;
    }
    assert.ok(checked>=30,checked);console.log('Sky select states: actual generated pages, '+checked+' select controls, active white/disabled gray and restored value/state PASS');
   }
+  // Read-only fixture: actual generated header/selector layout, including initial member dialog before data arrives.
+  for(const width of [360,680]){
+   const id=++seq;const response=await new Promise(resolve=>{pending.set(id,resolve);ws.send(JSON.stringify({id,method:'Emulation.setDeviceMetricsOverride',params:{width,height:800,deviceScaleFactor:1,mobile:false}}));});assert.ok(!response.error);
+   for(const name of ['live.html','registration.html','attendance.html','my-smash.html','my-smash-gacha.html']){
+    const url='/sky-select-state/'+name;await evalInPage('location.href='+JSON.stringify(url)+';true');
+    await until(async()=>{try{return await evalInPage('location.pathname==='+JSON.stringify(url)+'&&document.readyState==="complete"');}catch{return false;}});
+    const result=await evalInPage(`(async()=>{const $=id=>document.getElementById(id),issues=[];function check(a,c){const x=$(a),y=$(c),r=x.getBoundingClientRect(),s=y.getBoundingClientRect();if(x.parentElement!==y.parentElement||r.width<=0||s.width<=0||r.right>s.left+1||r.left< -1||s.right>innerWidth+1||Math.abs(r.top+r.height/2-s.top-s.height/2)>3)issues.push([a,c]);}function expose(id){for(let n=$(id);n;n=n.parentElement){n.hidden=false;if(n.tagName==='DETAILS')n.open=true;}}
+     const name=${JSON.stringify(name)};if(name==='live.html'){const script=document.createElement('script');script.src='/dialog-close.js';await new Promise((ok,no)=>{script.onload=ok;script.onerror=no;document.head.append(script);});for(const key of ['d1Archive','d1MatchArchive','d1LineQuota','d1SystemStatus','d1FollowPlan','d1GroupConfig','memberAccess']){const d=$(key+'Close').closest('dialog');d.showModal();check(key+'Refresh',key+'Close');d.close();}}
+     else if(name==='registration.html')check('registrationRefresh','registrationClose');else if(name==='attendance.html')check('attendanceReload','attendanceClose');else if(name==='my-smash.html'){expose('smashTitlesRefresh');const r=$('smashTitlesRefresh').getBoundingClientRect(),s=$('smashTitlesDetails').getBoundingClientRect();if(r.width<=0||r.right<s.right-2||r.width>=s.width)issues.push(['smashTitlesRefresh']);}
+     else {expose('smashAuditRefresh');check('smashGachaRefresh','smashClose');check('smashAuditTarget','smashAuditRefresh');}
+     if(document.documentElement.scrollWidth>innerWidth)issues.push(['overflow']);return issues;})()`);
+    assert.deepEqual(result,[],JSON.stringify({name,width,result}));
+   }
+  }
+  console.log('D1 toolbar layout: initial screen/header and selector order at 360/680px PASS');
   // Both application sprite delivery and all six distinct V8 image layouts.
   await evalInPage('location.href="/sky-layout-test";true');
   await until(async()=>{try{return await evalInPage('location.pathname==="/sky-layout-test"&&document.readyState==="complete"');}catch{return false;}});

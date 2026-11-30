@@ -2,6 +2,22 @@
  * lock, operation journal or API request. No observers or polling. */
 (function(){
  'use strict';
+ // Shared native confirmation: no writes until explicit acceptance; dismiss/Escape
+ // and lost owner/permission always return false. Callers recheck business state.
+ let confirming=false;
+ window.SMD1UIConfirm=Object.freeze({ask({owner,title,message,action='実行する',danger=false}){
+  if(confirming||!owner?.open||owner.inert||window.SMStageUX?.isBusy())return Promise.resolve(false);
+  confirming=true;
+  return new Promise(resolve=>{
+   const d=document.createElement('dialog'),h=document.createElement('h2'),p=document.createElement('p'),row=document.createElement('div'),cancel=document.createElement('button'),ok=document.createElement('button');
+   d.id='d1SharedConfirm';d.dataset.popupKind=danger?'danger':'confirm';d.setAttribute('aria-labelledby','d1SharedConfirmTitle');h.id='d1SharedConfirmTitle';h.textContent=title;p.textContent=message;row.className='modal-actions';
+   cancel.type=ok.type='button';cancel.className='btn-outline';cancel.textContent='キャンセル';ok.className=danger?'btn-danger':'btn-green';ok.textContent=action;row.append(cancel,ok);d.append(h,p,row);
+   let accepted=false,done=false;const dismiss=()=>{accepted=false;if(d.open)d.close();};
+   const finish=()=>{if(done)return;done=true;owner.removeEventListener('close',dismiss);d.remove();confirming=false;resolve(accepted&&owner.open&&!owner.inert&&!window.SMStageUX?.isBusy());};
+   cancel.addEventListener('click',dismiss);ok.addEventListener('click',()=>{if(!d.open||d.inert)return;accepted=true;d.close();});d.addEventListener('cancel',e=>{e.preventDefault();dismiss();});d.addEventListener('close',finish,{once:true});owner.addEventListener('close',dismiss,{once:true});
+   try{document.body.append(d);d.showModal();cancel.focus({preventScroll:true});}catch{accepted=false;finish();}
+  });
+ }});
  const controls='button,a[href],input,select,textarea,summary,label,[role="button"],[role="checkbox"],[contenteditable="true"]';
  const blocked='[inert],:disabled,[aria-disabled="true"]';
  const errorOrBusy='[data-popup-kind="error"],[data-popup-kind="busy"],[role="alertdialog"],#matchBusyOverlay';
