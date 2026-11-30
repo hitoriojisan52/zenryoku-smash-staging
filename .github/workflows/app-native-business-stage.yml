@@ -358,6 +358,12 @@ jobs:
         if: env.ZS_APP_STAGE_MODE == 'enable-rich-menu' || env.ZS_APP_STAGE_MODE == 'upgrade-rich-menu' || env.ZS_APP_STAGE_MODE == 'upgrade-rich-menu-v3' || env.ZS_APP_STAGE_RICH_MENU_V6 == '20261126-v6-approved' || env.ZS_APP_STAGE_RICH_MENU_V7 == '20261127-v7-approved' || env.ZS_APP_STAGE_RICH_MENU_V8 == '20261127-v8-approved' || env.ZS_APP_STAGE_RICH_MENU_V9 == '20261127-sky-approved' || env.ZS_APP_STAGE_REGISTRATION_SKY == '20261128-registration-sky-approved'
         run: |
           if ! fc-list :lang=ja family | grep -F 'Noto Sans CJK'; then sudo apt-get update -qq && sudo apt-get install -y fonts-noto-cjk; fi
+      - name: Verify current D1 daily reserve before ordinary stage update
+        if: env.ZS_APP_STAGE_MODE == 'update-schedule' && env.ZS_APP_STAGE_ENTRY_UPGRADE == ''
+        env:
+          ZS_APP_STAGE_ANALYTICS_TOKEN: ${{ secrets.ZS_APP_STAGE_ANALYTICS_TOKEN }}
+        run: |
+          node -e 'const {checkQuota}=require("./scripts/d1-quota-preflight.cjs"); checkQuota({account:process.env.ZS_APP_STAGE_ACCOUNT_ID,token:process.env.ZS_APP_STAGE_ANALYTICS_TOKEN}).then(r=>{console.log("ZS_APP_STAGE_ORDINARY_QUOTA: "+JSON.stringify(r));if(!r.withinReserve)throw Error();}).catch(()=>{console.error("ZS_APP_STAGE_ORDINARY_QUOTA_NOT_CONFIRMED");process.exitCode=1;});'
       - name: Dedicated approved stage action
         env:
           ZS_APP_STAGE_ANALYTICS_TOKEN: ${{ env.ZS_APP_STAGE_ENTRY_UPGRADE == '20261130-entry-upgrade-approved' && secrets.ZS_APP_STAGE_ANALYTICS_TOKEN || '' }}
