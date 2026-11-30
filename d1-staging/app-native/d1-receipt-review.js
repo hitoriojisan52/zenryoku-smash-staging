@@ -39,10 +39,11 @@
  const section=el('section',''),summary=el('div',''),manageList=el('div',''),manageStatus=el('p','');
  const button=(label,cls='btn-outline')=>{const b=el('button',label);b.type='button';b.className=cls;return b;};
  const reload=button('🔄 更新','btn-blue'),more=button('次の10件'),bulk=button('削除可能な領収書を一括削除','btn-danger');
- const controls=el('div','');controls.className='modal-actions';controls.append(reload,more,bulk);
+ const heading=el('div','');heading.className='d1-section-heading';heading.append(el('h3','領収書の分類・整理'),reload);
+ const controls=el('div','');controls.className='modal-actions';controls.append(more,bulk);
  summary.className='native-receipt-summary';summary.setAttribute('aria-live','polite');
- section.hidden=true;section.append(el('h3','領収書の分類・整理'),summary,manageStatus,controls,manageList,el('h3','保存結果不明のアップロード照合'));
- dlg.insertBefore(section,list);
+ section.hidden=true;section.append(heading,summary,manageStatus,manageList,controls);
+ dlg.insertBefore(section,$('d1ReceiptReviewSection'));
  let manageEpoch=0,manageRecords=[],manageCursor=null,manageComplete=false,manageWorking=false,manageLoaded=false;
  const states={used:'使用中',eligible:'削除候補',protected:'復旧用・判定不能（保護）',unknown:'保存・削除結果不明',trashed:'整理済み'};
  const target=x=>({rowId:x.rowId,attachmentId:x.recordId});
@@ -93,7 +94,10 @@
  }
  function mark(x){x.state='trashed';x.mode=null;render();}
  async function dispose(items){
-  if(!managementEnabled||!dlg.open||manageWorking||w.SMStageUX.isBusy()||!items.length||items.some(x=>x.state!=='eligible')||!w.confirm(items.length+'件の差し替え前の領収書をゴミ箱に移動します。よろしいですか？'))return;
+  if(!managementEnabled||!dlg.open||manageWorking||w.SMStageUX.isBusy()||!items.length||items.some(x=>x.state!=='eligible'))return;
+  const startEpoch=manageEpoch;
+  if(!await w.SMD1UIConfirm?.ask({owner:dlg,title:'領収書の整理確認',message:items.length+'件の差し替え前の領収書をゴミ箱に移動します。よろしいですか？',action:'ゴミ箱に移動',danger:true}))return;
+  if(!managementEnabled||!dlg.open||manageWorking||w.SMStageUX.isBusy()||manageEpoch!==startEpoch||items.some(x=>x.state!=='eligible'||!manageRecords.includes(x)))return;
   const epoch=manageEpoch;manageWorking=true;controlsState();let completed=0;
   try{
    for(const x of items){
@@ -103,15 +107,15 @@
     if(v?.status!=='trashed'||v.attachmentId!==x.recordId)throw Error('削除結果不明');
     completed++;if(epoch===manageEpoch&&dlg.open)mark(x);
    }
-   if(epoch===manageEpoch)notice('✅ '+completed+'件のゴミ箱移動を確認しました。'+(completed<items.length?' 残りは未実行です。':''),'success');
-  }catch(e){if(epoch===manageEpoch){manageRecords=[];manageCursor=null;manageComplete=false;manageLoaded=false;notice('⚠️ '+completed+'件の完了を確認しました。次の削除は停止しました。結果不明の場合は再削除せず、更新して照合してください。','warning');}}
+   if(epoch===manageEpoch)notice(completed+'件のゴミ箱移動を確認しました。'+(completed<items.length?' 残りは未実行です。':''),'success');
+  }catch(e){if(epoch===manageEpoch){manageRecords=[];manageCursor=null;manageComplete=false;manageLoaded=false;notice(completed+'件の完了を確認しました。次の削除は停止しました。結果不明の場合は再削除せず、更新して照合してください。','warning');}}
   finally{manageWorking=false;if(epoch===manageEpoch&&dlg.open)render();}
  }
  async function reconcileTrash(x){
   if(!managementEnabled||!dlg.open||manageWorking||w.SMStageUX.isBusy()||x.mode!=='trash')return;
   const epoch=manageEpoch;manageWorking=true;controlsState();
-  try{const v=await w.SMD1Transport.call('/api/receipt/manage-reconcile',target(x));if(v?.status!=='trashed'||v.attachmentId!==x.recordId)throw Error('削除結果不明');if(epoch===manageEpoch){mark(x);notice('✅ ゴミ箱移動済みと確認しました。','success');}}
-  catch(e){if(epoch===manageEpoch)notice('⚠️ 削除結果を確定できません。再削除しないでください。','warning');}
+  try{const v=await w.SMD1Transport.call('/api/receipt/manage-reconcile',target(x));if(v?.status!=='trashed'||v.attachmentId!==x.recordId)throw Error('削除結果不明');if(epoch===manageEpoch){mark(x);notice('ゴミ箱移動済みと確認しました。','success');}}
+  catch(e){if(epoch===manageEpoch)notice('削除結果を確定できません。再削除しないでください。','warning');}
   finally{manageWorking=false;if(epoch===manageEpoch&&dlg.open)controlsState();}
  }
  const previewDialog=$('receiptPreviewDialog'),image=$('receiptPreviewImage');let previewUrl='',previewEpoch=0,ownsPreview=false;

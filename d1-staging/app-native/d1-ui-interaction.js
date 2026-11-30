@@ -2,12 +2,28 @@
  * lock, operation journal or API request. No observers or polling. */
 (function(){
  'use strict';
+ // Shared native confirmation: no writes until explicit acceptance; dismiss/Escape
+ // and lost owner/permission always return false. Callers recheck business state.
+ let confirming=false;
+ window.SMD1UIConfirm=Object.freeze({ask({owner,title,message,action='実行する',danger=false}){
+  if(confirming||!owner?.open||owner.inert||window.SMStageUX?.isBusy())return Promise.resolve(false);
+  confirming=true;
+  return new Promise(resolve=>{
+   const d=document.createElement('dialog'),h=document.createElement('h2'),p=document.createElement('p'),row=document.createElement('div'),cancel=document.createElement('button'),ok=document.createElement('button');
+   d.id='d1SharedConfirm';d.dataset.popupKind=danger?'danger':'confirm';d.setAttribute('aria-labelledby','d1SharedConfirmTitle');h.id='d1SharedConfirmTitle';h.textContent=title;p.textContent=message;row.className='modal-actions';
+   cancel.type=ok.type='button';cancel.className='btn-outline';cancel.textContent='キャンセル';ok.className=danger?'btn-danger':'btn-green';ok.textContent=action;row.append(cancel,ok);d.append(h,p,row);
+   let accepted=false,done=false;const dismiss=()=>{accepted=false;if(d.open)d.close();};
+   const finish=()=>{if(done)return;done=true;owner.removeEventListener('close',dismiss);d.remove();confirming=false;resolve(accepted&&owner.open&&!owner.inert&&!window.SMStageUX?.isBusy());};
+   cancel.addEventListener('click',dismiss);ok.addEventListener('click',()=>{if(!d.open||d.inert)return;accepted=true;d.close();});d.addEventListener('cancel',e=>{e.preventDefault();dismiss();});d.addEventListener('close',finish,{once:true});owner.addEventListener('close',dismiss,{once:true});
+   try{document.body.append(d);d.showModal();cancel.focus({preventScroll:true});}catch{accepted=false;finish();}
+  });
+ }});
  const controls='button,a[href],input,select,textarea,summary,label,[role="button"],[role="checkbox"],[contenteditable="true"]';
  const blocked='[inert],:disabled,[aria-disabled="true"]';
  const errorOrBusy='[data-popup-kind="error"],[data-popup-kind="busy"],[role="alertdialog"],#matchBusyOverlay';
  const inline='.stage-system-message.stage-system-message--error';
  // Only reviewed one-shot emitters, never infer transience from color alone.
- const transient=':is(#attendanceStatus,#visitorPageStatus,#schedulePageStatus).stage-system-message--success,#matchCourtWarning.stage-system-message--warning,[data-sky-transient="true"]:is(.stage-system-message--info,.stage-system-message--success,.stage-system-message--warning)';
+ const transient=':is(#attendanceStatus,#visitorPageStatus,#schedulePageStatus,#d1TournamentStatus,#d1ManualMemberStatus,#smashGachaStatus,#smashAdminStatus,#smashManagedUrStatus,#smashManagedFixedStatus).stage-system-message--success,#matchCourtWarning.stage-system-message--warning,[data-sky-transient="true"]:is(.stage-system-message--info,.stage-system-message--success,.stage-system-message--warning)';
  // Kana errors use the same browser-native constraint bubble as required names.
  const kanaFields=new Set(['visitorKana','visitorMineEditKana','participantKana','stageRegistrationKana','registrationKana','memberAccessEditKanaV1657']);
  function clearKanaValidity(event){
@@ -51,7 +67,9 @@
   // Keep existing red banner behavior. Reviewed transient notices use the same
   // presentation-only dismissal; processing, persistent constraints and popup bodies are excluded.
   // Capture phase ensures a new error emitted by this operation survives.
-  for(const node of document.querySelectorAll(inline)){
+  // New gacha integration is success-only: its persistent errors and result
+  // warnings must not disappear just because the member operates another control.
+  if(document.body?.dataset?.d1NoticePolicy!=='transient-only')for(const node of document.querySelectorAll(inline)){
    if(!node.closest(errorOrBusy)&&node.textContent&&node.children.length===0)node.textContent='';
   }
   // A pointerdown may precede a click that emits a new message. For new one-shot
