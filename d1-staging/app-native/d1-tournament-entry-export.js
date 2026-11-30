@@ -82,11 +82,15 @@ const printedRoles=sheet=>{const rows=new Map();for(const [ref,cell] of sheet.ce
 // A printed role must be uniquely identified on the same row, to the left
 // of the destination. No guessing from row order or writing over fixed text.
 const roleAt=(rows,ref)=>{const a=address(ref);if(!a)return null;const matches=rows.get(a.row)??[];return matches.length===1&&matches[0].col<a.col?matches[0]:null;};
+// A complete printed T/K/A column is a fixed-role layout, even when
+// other blank cells could hold explicit slot-role answers. A lone rank A
+// or other isolated role-like label does not identify such a layout.
+const fixedRoleColumns=rows=>{const byColumn=new Map();for(const markers of rows.values())for(const {role,col} of markers){if(!byColumn.has(col))byColumn.set(col,new Set());byColumn.get(col).add(role);}return new Set([...byColumn].filter(([,rs])=>rs.size===3).map(([col])=>col));};
 const roleSource=scope=>scope==='role'||scope==='role-field';
 const valueFor=(a,key)=>{const [scope,slot,field]=key.split('|');if(scope==='entry')return {rank:a.rank,category:a.category,eventDate:a.eventDate,venue:a.venue}[slot];if(scope==='team')return a.teamFields[slot];const p=playerFor(a,scope,slot);if(!p)return null;if(scope==='field'||scope==='role-field')return p.fields[field];if(scope==='player'||scope==='role'){const v=p[field];if(field==='gender')return {male:'男',female:'女'}[v]??null;if(field==='associationStatus')return {registered:'登録済',not_registered:'未登録'}[v]??null;return v;}return null};
 export function sourceOptions(snapshot,categoryId){const apps=snapshot.applications.filter(a=>a.categoryId===categoryId),first=apps[0];if(!first)return [];const out=[['entry|category','種目'],['entry|rank','出場ランク'],['entry|eventDate','開催日（種目・ランク別）'],['entry|venue','会場（種目・ランク別）']];for(const k of Object.keys(first.teamFields))out.push(['team|'+k,'チーム項目：'+(first.teamLabels?.[k]??k)]);for(const p of first.players){for(const [key,label] of Object.entries({name:'氏名',kana:'カナ',affiliation:'所属',gender:'性別',birthDate:'生年月日',age:'大会当日年齢',associationStatus:'協会登録'}))out.push(['player|'+p.slot+'|'+key,'選手'+p.slot+' '+label]);for(const k of Object.keys(p.fields))out.push(['field|'+p.slot+'|'+k,'選手'+p.slot+' '+(first.playerLabels?.[k]??k)]);}if(apps.every(hasRoles))for(const role of roles){const p=rolePlayer(first,role);for(const [key,label] of Object.entries({name:'氏名',kana:'カナ',affiliation:'所属',gender:'性別',birthDate:'生年月日',age:'大会当日年齢',associationStatus:'協会登録'}))out.push(['role|'+role+'|'+key,role+'選手 '+label+'（固定行）']);for(const k of Object.keys(p.fields).filter(k=>k!==tkaId))out.push(['role-field|'+role+'|'+k,role+'選手 '+(first.playerLabels?.[k]??k)+'（固定行）']);}return out;}
 export function planExport(template,snapshot,mappings){
- const writes=[],errors=[],used=new Set(),coverage=new Set(),tkaCoverage=new Set(),roleSheets=new Map(),modes=new Map();
+ const writes=[],errors=[],used=new Set(),coverage=new Set(),tkaCoverage=new Set(),roleSheets=new Map(),fixedColumns=new Map(),modes=new Map();
  if(!snapshot.applications.length)errors.push('承認済みの申請がありません。');
  if(!Array.isArray(mappings)||mappings.length>300)fail('入力位置の設定数が上限を超えています。');
  for(const m of mappings){const scope=String(m.source).split('|')[0];if(!['player','field','role','role-field'].includes(scope))continue;const mode=roleSource(scope)?'role':'slot';if(modes.has(m.categoryId)&&modes.get(m.categoryId)!==mode){errors.push('同じ種目の選手番号指定とTKA固定行指定を混在させないでください。');}modes.set(m.categoryId,mode);}
@@ -104,7 +108,12 @@ export function planExport(template,snapshot,mappings){
   apps.forEach((a,i)=>{
    const ref=start.letters+(start.row+i*m.step),target=s.cells.get(ref),key=s.name+'!'+ref,val=valueFor(a,m.source),[scope,slot,field]=m.source.split('|');
    if(!address(ref)||!target||target.kind!=='blank'||mergedInterior(ref,s.merges)){errors.push(key+'：空の入力セルではありません（固定文言・数式・結合セルは保護）。');return}
-   if(roleSource(scope)){if(!roleSheets.has(s))roleSheets.set(s,printedRoles(s));if(roleAt(roleSheets.get(s),ref)?.role!==slot){errors.push(key+'：印刷済みTKAと選手の役割が一致しません。');return}}
+   if(roleSource(scope)||hasRoles(a)&&['player','field'].includes(scope)){
+    if(!roleSheets.has(s)){const markers=printedRoles(s);roleSheets.set(s,markers);fixedColumns.set(s,fixedRoleColumns(markers));}
+    const markers=roleSheets.get(s);
+    if(roleSource(scope)){if(roleAt(markers,ref)?.role!==slot){errors.push(key+'：印刷済みTKAと選手の役割が一致しません。');return}}
+    else{const pos=address(ref);if((markers.get(pos.row)??[]).some(x=>x.col<pos.col&&fixedColumns.get(s).has(x.col))){errors.push(key+'：印刷済みTKA固定行は選手番号ではなく役割を指定してください。');return}}
+   }
    if(used.has(key)){errors.push(key+'：入力先が重複しています。');return}used.add(key);
    if(missing(val)){if(m.required||['player','role'].includes(scope)&&field==='name')errors.push(key+'：必要な情報がありません。');return}
    if(typeof val!=='string'&&typeof val!=='number'||typeof val==='number'&&!Number.isFinite(val)||typeof val==='string'&&(val.length>32767||/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(val))){errors.push(key+'：入力値を確認してください。');return}
