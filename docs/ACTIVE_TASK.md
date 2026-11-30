@@ -1,5 +1,8 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+## 個別フォロー定時通知の未実行調査（2026/11/30、#517）
+- 11/30 12:00の対象2名、定時記録・通知履歴なし、Cron登録済、Cloudflare Logs無効、全体エラー表示0。原因未確定。既存Analytics Read専用tokenで対象Workerの定時イベントだけを読む診断候補を作成。架空18ケース・構文・markerなし実行拒否成功。新規marker `approved-cron-inspect-20261130:` は旧quota markerと分離、既存共有排他・main初回pushのみ、通常Worker配備を除外。実Analytics、結合CI、他workflowの影響・配備調整は未確認。main統合・再送・SQL・DDL・実データ・本番変更なし。独立Library `smash-cron-inspection-20261130.zip` 保存・再取得SHA256一致。#759/#753並行作業を保護。次は安全な限定読取、結果別根因分析、必要な修正・回帰。
+
 ## 練習日程マスタ・ボタン配置是正（2026/11/30）
 - 初回業務CI 46369224157は旧配置assertで失敗、b8b2955eで是正し業務46373785100/継続性46373785188成功。ユーザーの検証配備指示を受け、既存専用AnalyticsのcheckQuotaを通常update-scheduleの直前に再利用。未知・超過なら停止、entry upgrade固有経路は維持。新規workflow/旧marker再利用/SQL/DDL/本番操作なし。最新結合CI・配備・実機は未確認。独立保存 smash-schedule-deploy-checkpoint-20261130.zip。
 - ユーザー指示：日程追加・テキストコピー・LINE共有は必要幅・右寄せ・狭幅時折返し、更新は閉じる直前。運用管理メニュー経由と単独画面双方。旧専用flex伸長を置換、既存ボタンID・イベント・活性条件・共有内容・認証/権限/API/データ不変。既存Chromium回帰を320/360/680/920px・両導線・模擬LINE共有へ拡張。最新結合CI・実機は未確認。D1無料枠保護と並行配備を優先、未確認のまま検証配備しない。本番・旧47 GAS_ONLY不変。
