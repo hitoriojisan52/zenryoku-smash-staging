@@ -80,6 +80,37 @@ with sync_playwright() as p:
             out.writestr(name,data)
     extra_snap=json.loads(json.dumps(proposed));extra_snap['applications'][0]['players'][0]['kana']='カクウ';extra_snap['applications'][1]['players'][0]['kana']='カクウニ'
     extra=suggest(extra_template.getvalue(),extra_snap);assert [(x['cell'],x['source']) for x in extra['mappings']]==[('A2','player|1|name'),('B2','player|2|name'),('C2','player|1|kana'),('D2','entry|rank')];result=run(extra_template.getvalue(),extra_snap,extra['mappings']);assert any(w['ref']=='C2' and w['value']=='カクウ' for w in result['writes']);print('PASS explicit additional fields and rank auto-mapping')
+    # Canonical TKA must be represented in the output; never silently omit a role.
+    trio_template=io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(named_template())) as src,zipfile.ZipFile(trio_template,'w',compression=zipfile.ZIP_DEFLATED) as out:
+        for name in src.namelist():
+            data=src.read(name)
+            if name=='xl/workbook.xml':data=data.decode().replace('男子ダブルス','男子トリダブ').encode()
+            if name=='xl/worksheets/sheet1.xml':
+                cols='ABCDEF';heads=''.join(f'<c r="{col}1" t="inlineStr"><is><t>選手{i%3+1}{"氏名" if i<3 else "TKA"}</t></is></c>' for i,col in enumerate(cols));blanks=''.join(f'<c r="{col}2" s="1"/>' for col in cols);data=f'<worksheet xmlns="{S}"><sheetData><row r="1">{heads}</row><row r="2">{blanks}</row></sheetData></worksheet>'.encode()
+            out.writestr(name,data)
+    triosnap={'applications':[app('trio','男子トリダブ',3)]}
+    for player,role in zip(triosnap['applications'][0]['players'],'KAT'):player['fields']['entry-tka-role']=role
+    trio_candidate=suggest(trio_template.getvalue(),triosnap);assert len(trio_candidate['mappings'])==6,trio_candidate
+    result=run(trio_template.getvalue(),triosnap,trio_candidate['mappings']);assert {w['ref']:w['value'] for w in result['writes'] if w['ref'][0] in 'DEF'}=={'D2':'K','E2':'A','F2':'T'}
+    assert page.evaluate('''async ({raw,snap,maps})=>xlsx.planExport(await xlsx.openTemplate(Uint8Array.from(atob(raw),c=>c.charCodeAt(0))),snap,maps.filter(m=>!m.source.includes('entry-tka-role'))).errors.some(e=>e.includes('TKA'))''',{'raw':base64.b64encode(trio_template.getvalue()).decode(),'snap':triosnap,'maps':trio_candidate['mappings']});print('PASS explicit TKA mapping and omission refusal')
+    # Fixed TKA labels in the original rows: actual role, not selection order,
+    # determines the name and other mapped fields. Never modify the labels.
+    role_template=io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(trio_template.getvalue())) as src,zipfile.ZipFile(role_template,'w',compression=zipfile.ZIP_DEFLATED) as out:
+        for name in src.namelist():
+            data=src.read(name)
+            if name=='xl/worksheets/sheet1.xml':
+                rows='<row r="1"><c r="A1" t="inlineStr"><is><t>出場順</t></is></c><c r="B1" t="inlineStr"><is><t>氏名</t></is></c></row>'
+                for i,role in enumerate('TKATKA',2):rows+=f'<row r="{i}"><c r="A{i}" t="inlineStr"><is><t>{role}</t></is></c><c r="B{i}" s="1"/><c r="C{i}" s="1"/></row>'
+                data=f'<worksheet xmlns="{S}"><sheetData>{rows}</sheetData></worksheet>'.encode()
+            out.writestr(name,data)
+    rolesnap=json.loads(json.dumps(triosnap));second=app('trio2','男子トリダブ',3)
+    for p,role in zip(second['players'],'ATK'):p['fields']['entry-tka-role']=role;p['name']='2組'+role
+    rolesnap['applications'].append(second)
+    fixed=suggest(role_template.getvalue(),rolesnap);assert [(m['cell'],m['source'],m['step'],m['capacity']) for m in fixed['mappings']]==[('B2','role|T|name',3,2),('B3','role|K|name',3,2),('B4','role|A|name',3,2)],fixed
+    fixed_result=run(role_template.getvalue(),rolesnap,fixed['mappings']);expected={'B2':'架空選手3','B3':'=架空式','B4':'架空選手2','B5':'2組T','B6':'2組K','B7':'2組A'};assert {w['ref']:w['value'] for w in fixed_result['writes']}==expected;verify(role_template.getvalue(),base64.b64decode(fixed_result['base64']),[('xl/worksheets/sheet1.xml',k,v) for k,v in expected.items()])
+    checked=page.evaluate('''async ({raw,snap,maps})=>{const t=await xlsx.openTemplate(Uint8Array.from(atob(raw),c=>c.charCodeAt(0)));const plan=m=>xlsx.planExport(t,snap,m);if(!plan([{...maps[0],cell:'B3'},...maps.slice(1)]).errors.some(e=>e.includes('印刷済みTKA')))throw Error('wrong role accepted');if(!plan([...maps,{...maps[0],cell:'C2',source:'player|1|name'}]).errors.some(e=>e.includes('混在')))throw Error('mixed position and role mapping accepted');if(!plan(maps.slice(0,2)).errors.some(e=>e.includes('TKA')))throw Error('missing role accepted');const saved=xlsx.reusableMappings(t,snap,maps);if(plan(xlsx.restoreMappings(t,snap,saved)).errors.length)throw Error('role layout not reusable');return true}''',{'raw':base64.b64encode(role_template.getvalue()).decode(),'snap':rolesnap,'maps':fixed['mappings']});assert checked;print('PASS fixed TKA role rows: reorder two applications, original roles preserved, mismatch/mixed/missing refusal, layout reuse')
     # Candidate UI must not write automatically or bypass the normal preview.
     page.evaluate("""s=>xlsx.openEntryExport({parent:document.querySelector('main'),tournament:{tournamentId:'test',eventDate:'2027-01-10'},call:async()=>({...s,associationYear:2027,warnings:[]})})""",proposed)
     page.locator('input[type=file]').set_input_files({'name':'named.xlsx','mimeType':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','buffer':named_template()});page.get_by_role('button',name='承認済み情報・原本を読み込む').click();page.get_by_text('入力候補を設定しました。',exact=False).wait_for();assert page.locator('fieldset').count()==2;assert not page.get_by_text('詳細設定・原本の変更・入力位置の補正',exact=True).locator('..').evaluate('(d)=>d.open');assert page.get_by_role('button',name='Excelをダウンロード').is_disabled();page.get_by_role('button',name='入力先・不足項目を確認').click();assert page.get_by_role('button',name='Excelをダウンロード').is_enabled();page.get_by_role('button',name='✕ 閉じる',exact=True).click();print('PASS candidate approval UI, explicit preview gate')

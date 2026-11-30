@@ -130,12 +130,13 @@ exportData=await exportCall('admin','assoc1');assert.equal(exportData.applicatio
 const profileNow=(await pref()).members.find(m=>m.memberId==='alice'),oldYears=db0.prepare('SELECT * FROM app_entry_association_years WHERE member_id=?').all('alice');const profileNoYear={operationId:op(),memberId:'alice',expectedVersion:profileNow.version,gender:'female',birthDate:profileNow.birthDate};assert.equal((await call('saveEntryProfile','admin',profileNoYear)).version,profileNow.version+1);assert.equal((await call('saveEntryProfile','admin',profileNoYear)).version,profileNow.version+1);assert.deepEqual(db0.prepare('SELECT * FROM app_entry_association_years WHERE member_id=?').all('alice'),oldYears);
 assert.equal((await exportCall('admin','freeCup2')).applications.length,0); // pending only
 // Authentic trio composition, distinct from singles/same-sex doubles rank.
-const trio={id:'trio',name:'トリダブ',playerCount:3,genderRule:'trio_2m1f',ranks:['A','B'],fields:[{id:'team',label:'トリオ名',scope:'team',type:'text',required:true,maxLength:6,choices:[]}]};
+const tka={id:'entry-tka-role',label:'出場順（TKA）',scope:'player',type:'choice',required:true,maxLength:1,choices:['T','K','A']};const trio={id:'trio',name:'トリダブ',playerCount:3,genderRule:'trio_2m1f',ranks:['A','B'],fields:[{id:'team',label:'トリオ名',scope:'team',type:'text',required:true,maxLength:6,choices:[]},tka]};
 await makeCup('trioCup','2027-03-03',trio);
 const trioPlayers=[{memberId:'alice'},{memberId:'bob'},{memberId:null,name:'架空外部選手',affiliation:'架空',gender:'male',consent:true}];
-const trioApp={...makeApp('trioCup','trioApp','trio',trioPlayers[0],{team:{team:'全力組'},players:[{},{},{}]},'A'),players:trioPlayers};
+const trioApp={...makeApp('trioCup','trioApp','trio',trioPlayers[0],{team:{team:'全力組'},players:['T','K','A'].map(v=>({'entry-tka-role':v}))},'A'),players:trioPlayers};
 await reject('changeEntryApplication','admin',{...trioApp,players:[...trioPlayers.slice(0,2),{...trioPlayers[2],gender:'female'}]},'invalid_input','ENTRY_GENDER');
-await reject('changeEntryApplication','admin',{...trioApp,answers:{team:{team:'七文字以上の名前'},players:[{},{},{}]}},'invalid_input','ENTRY_FIELDS');
+await reject('changeEntryApplication','admin',{...trioApp,answers:{team:{team:'七文字以上の名前'},players:['T','K','A'].map(v=>({'entry-tka-role':v}))}},'invalid_input','ENTRY_FIELDS');
+await reject('changeEntryApplication','admin',{...trioApp,answers:{...trioApp.answers,players:['T','T','A'].map(v=>({'entry-tka-role':v}))}},'invalid_input','ENTRY_TKA');await reject('changeEntryApplication','admin',{...trioApp,answers:{...trioApp.answers,players:[{}, {}, {}]}},'invalid_input','ENTRY_TKA');
 await call('changeEntryApplication','admin',trioApp);
 assert.equal((await exportCall('admin','trioCup')).applications[0].players.length,3);
 // History: participant/owner scope, current/manual rank, age and registration
@@ -337,7 +338,7 @@ console.log('PASS effective rank date: fallback, final-rank override, exact JST 
 // Schedule notices are derived from a committed tournament receipt, not browser recipients.
 const guidance='https://ichikawabad.cloudfree.jp/fixture.pdf',sc={...tournament,operationId:op(),tournamentId:'noticeScheduleCup',expectedVersion:0,eventDate:'2027-03-15',recruitmentDeadline:null,associationDeadline:null,recruitmentOpen:true,multipleCategoriesAllowed:true,categories:['one','two','three'].map(id=>({id,name:'シングルス'+id,playerCount:1,genderRule:'any',ranks:[]})),eligibilityNotice:'市内在住者・在勤者（架空要項）',guidanceUrl:guidance};
 await reject('saveEntryTournament','admin',{...sc,guidanceUrl:'https://example.com/a.pdf'},'invalid_input','ENTRY_GUIDANCE_URL');await reject('saveEntryTournament','admin',{...sc,guidanceUrl:'https://ichikawabad.cloudfree.jp/a.pdf?token=fixture'},'invalid_input','ENTRY_GUIDANCE_URL');await call('saveEntryTournament','admin',sc);
-const projectedGuidance=(await call('readEntryTournaments','alice',{})).tournaments.find(t=>t.tournamentId===sc.tournamentId);assert.equal(projectedGuidance.eligibilityNotice,sc.eligibilityNotice);assert.equal(projectedGuidance.guidanceUrl,guidance);
+const projectedGuidance=(await call('readEntryTournaments','alice',{})).tournaments.find(t=>t.tournamentId===sc.tournamentId);assert(!('eligibilityNotice' in projectedGuidance));assert.equal(projectedGuidance.guidanceUrl,guidance);
 for(const [cat,owner] of [['one','alice'],['two','alice'],['three','bob']])await call('changeEntryApplication',owner,{...makeApp(sc.tournamentId,'ns-'+cat,cat,{memberId:owner},empty,null),ownerMemberId:owner,action:'submit'});
 const actual=async(b,overrides={})=>api.saveEntryTournament({db,verifiedLineSubject:subjects.admin,body:b,auditHmacKey:key,now,onEntryTournamentCommitted:async e=>{scheduleEvents.push(e);await deliverEntryNotice({db,event:e,enabled:true,liffId:transport.liffId,verifyFollower:async()=>true,readQuota:async()=>({limit:200,used:0}),send:async p=>{scheduleSends.push(p);return 'accepted'},clock:()=>now,...overrides})}});
 const scheduleEvents=[],scheduleSends=[],edit1={...sc,operationId:op(),expectedVersion:1,scheduleOverrides:[slot('one','',{eventDate:'2027-03-16'}),slot('two','',{venue:'変更会場'})],scheduleChangeReason:'会場都合'};
@@ -374,4 +375,27 @@ db.batch=oldBatch;
 for(const index of ['app_entry_application_owner','app_entry_application_tournament','app_entry_operation_application','app_entry_published_date','app_entry_override_date'])assert(db0.prepare("SELECT 1 FROM sqlite_master WHERE type='index' AND name=?").get(index));
 assert(db0.prepare('EXPLAIN QUERY PLAN SELECT reason FROM app_entry_operations WHERE application_id=? ORDER BY at_raw,operation_id').all('scope-old-1-app').some(r=>r.detail.includes('app_entry_operation_application')));
 console.log('PASS member list scope: 200 unrelated past applications / 600 reasons excluded before transport, future override visible, admin retained, indexed correction lookup');
+// Mixed team conditions reuse the category definition; no new database tables.
+const composition={id:'entry-team-composition',label:'男女構成',scope:'team',type:'choice',required:false,maxLength:80,choices:['男子2人・女子2人']};
+const individualRanks={id:'entry-team-singles-rank',label:'個人戦シングルスランク',scope:'player',type:'choice',required:true,maxLength:50,choices:['2部','3部','未設定']};
+const specialTeam={id:'team4',name:'架空混成団体戦',playerCount:4,genderRule:'any',ranks:[],fields:[composition,individualRanks]};
+assert.throws(()=>fieldApi.validateTeamDefinition(fieldApi.normalizeFields(specialTeam.fields),5,'any'),e=>e.detail==='ENTRY_TEAM_COMPOSITION');
+assert.throws(()=>fieldApi.validateTeamDefinition(fieldApi.normalizeFields(specialTeam.fields),4,'male'),e=>e.detail==='ENTRY_TEAM_COMPOSITION');
+assert.throws(()=>fieldApi.normalizeFields([{...composition,choices:['男子0人・女子4人']}]),e=>e.detail==='ENTRY_TEAM_COMPOSITION');
+const tReq={...tournament,operationId:op(),tournamentId:'teamCup',eventDate:'2027-04-03',recruitmentDeadline:null,associationDeadline:null,expectedVersion:0,recruitmentOpen:true,categories:[specialTeam]};
+await reject('saveEntryTournament','admin',{...tReq,categories:[{...specialTeam,playerCount:5}]},'invalid_input','ENTRY_TEAM_COMPOSITION');
+await call('saveEntryTournament','admin',tReq);
+const teamPlayers=[{memberId:'alice'},{memberId:'bob'},{memberId:null,name:'架空チーム外部女',affiliation:'架空',gender:'female',consent:true},{memberId:null,name:'架空チーム外部男',affiliation:'架空',gender:'male',consent:true}];
+const teamAnswers={team:{},players:['2部','3部','未設定','2部'].map(v=>({'entry-team-singles-rank':v}))};
+const teamApp={...makeApp('teamCup','teamApp','team4',teamPlayers[0],teamAnswers,null),players:teamPlayers};
+await reject('changeEntryApplication','admin',{...teamApp,players:[...teamPlayers.slice(0,3),{...teamPlayers[3],gender:'female'}]},'invalid_input','ENTRY_GENDER');
+await reject('changeEntryApplication','admin',{...teamApp,players:[...teamPlayers.slice(0,3),{...teamPlayers[3],gender:null}]},'invalid_input','ENTRY_GENDER');
+await reject('changeEntryApplication','admin',{...teamApp,answers:{...teamAnswers,team:{'entry-team-composition':'男子2人・女子2人'}}},'invalid_input','ENTRY_FIELDS');
+await reject('changeEntryApplication','admin',{...teamApp,answers:{...teamAnswers,players:[{},...teamAnswers.players.slice(1)]}},'invalid_input','ENTRY_FIELDS');
+await reject('changeEntryApplication','admin',{...teamApp,answers:{...teamAnswers,players:[{'entry-team-singles-rank':'1部'},...teamAnswers.players.slice(1)]}},'invalid_input','ENTRY_FIELDS');
+await call('changeEntryApplication','admin',teamApp);
+const teamOutput=(await exportCall('admin','teamCup')).applications[0];assert.deepEqual(teamOutput.players.map(p=>p.fields['entry-team-singles-rank']),['2部','3部','未設定','2部']);assert(!Object.hasOwn(teamOutput.teamFields,'entry-team-composition'));assert.equal(db0.prepare('SELECT rank_kind FROM app_entry_categories WHERE tournament_id=?').get('teamCup').rank_kind,'none');
+const savedTeam=(await call('readEntryTournaments','alice',{})).tournaments.find(t=>t.tournamentId==='teamCup');assert.deepEqual(savedTeam.categories[0].fields,specialTeam.fields);assert(!JSON.stringify(savedTeam.applications[0].answers).includes('entry-team-composition'));
+await reject('saveEntryTournament','admin',{...tReq,operationId:op(),expectedVersion:1,categories:[{...specialTeam,fields:[{...composition,choices:['男子1人・女子3人']},individualRanks]}]},'conflict','ENTRY_EXISTING_APPLICATIONS');
+console.log('PASS custom team: exact verified gender composition, rank declarations, rejection of tampered config and missing ranks, export and existing application guard');
 })().catch(e=>{console.error(e);process.exitCode=1});
