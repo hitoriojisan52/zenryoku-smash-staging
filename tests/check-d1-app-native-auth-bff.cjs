@@ -20,6 +20,7 @@ const {DatabaseSync}=require('node:sqlite');
  await require('./check-my-smash-image-client.cjs')();
  await require('./check-my-smash-marks.cjs')();
  const {handleAppNativeBff:handle,handleAppNativeWorker:worker,provisionApprovedStage}=await import('../d1-staging/app-native/auth-bff.mjs');
+ const {autoMemberPendingSql}=await import('../d1-staging/app-native/my-smash-member-init.mjs');
  let sql=new DatabaseSync(':memory:');sql.exec('PRAGMA foreign_keys=ON');
  const root=path.resolve(__dirname,'..');
  const loadSchema=()=>{for(const p of ['d1-staging/migrations/0002_business_skeleton.sql','d1-staging/phase38/app-native-candidate.sql',
@@ -33,7 +34,8 @@ const {DatabaseSync}=require('node:sqlite');
    if(q.includes('SELECT s.subject_ciphertext,s.csrf_hash,'))sessionLookupCount++;
    if(q.includes('SELECT d.member_id,d.elevated,d.role_version,d.phrase_hash,m.is_admin,'))developerLookupCount++;
    const bound=(...v)=>({
-   isRead:/^SELECT /i.test(q),
+   // Explicitly recognize the actual read-only initialization CTE; keep other writes classified as writes.
+   isRead:/^SELECT /i.test(q)||q===autoMemberPendingSql,
    async first(){return sql.prepare(q).get(...v)||null;},
    async all(){return {success:true,results:sql.prepare(q).all(...v)};},
    async run(){return {success:true,meta:{changes:Number(sql.prepare(q).run(...v).changes)}};}
@@ -1709,6 +1711,7 @@ const {DatabaseSync}=require('node:sqlite');
   sql.exec("UPDATE app_smash_publication SET version=2");assert.equal((await lc('my-smash/activity',head,body,memberPublic)).status,403);sql.exec("UPDATE app_smash_publication SET version=1; UPDATE app_developer_accounts SET elevated=1");
   sql.exec(fs.readFileSync(path.join(root,'d1-staging/app-native/my-smash-sample-candidate.sql'),'utf8'));const sampleEnv={...memberPublic,APP_NATIVE_MY_SMASH_SAMPLES_ENABLED:'true'};const urList=await lc('my-smash/managed/read',head,{viewerKey:wallet.viewerKey,mode:'urAll'},sampleEnv);assert.equal(urList.status,200);assert.deepEqual((await urList.json()).data.cards,[]);
   assert.match(await (await getSmash('my-smash-gacha.html',sampleEnv)).text(),/data-smash-samples="true"/);
+  const fullAdminRead=await lc('my-smash/admin/read',head,{viewerKey:wallet.viewerKey},sampleEnv);assert.equal(fullAdminRead.status,200);const fullAdminData=(await fullAdminRead.json()).data;assert.equal(fullAdminData.state.program,'inactive');assert.equal(fullAdminData.samples.length,24);assert.ok(Array.isArray(fullAdminData.initialization.memberIds));
   const addSample={viewerKey:wallet.viewerKey,operationId:require('node:crypto').randomUUID(),expectedVersion:1,action:'sampleManage',mode:'add',slotId:'',sampleVersion:0,name:'架空画像',selectable:true,imageAction:'upload',jpegBase64:require('./check-my-smash-image.cjs').sample};assert.equal((await lc('my-smash/admin/change',head,addSample,sampleEnv)).status,200);
   const sampleId='S-'+addSample.operationId.replaceAll('-','').slice(0,16),samplePath='smash-sample-managed-'+sampleId+'.jpg';const pic=await getSmash(samplePath,sampleEnv);assert.equal(pic.status,200);assert.equal(pic.headers.get('content-type'),'image/jpeg');assert.match(pic.headers.get('cache-control'),/no-store/);assert.equal((await getSmash(samplePath,sampleEnv,{})).status,401);assert.equal((await getSmash(samplePath,memberPublic)).status,404);assert.equal((await getSmash(samplePath,sampleEnv,headers(oidcDev,oidcInfo.csrfToken))).status,403);
   assert.equal((await (await lc('my-smash/wallet',head,{offset:0},sampleEnv)).json()).data.samples.length,25);
