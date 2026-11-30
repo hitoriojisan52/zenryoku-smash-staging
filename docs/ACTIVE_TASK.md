@@ -1,5 +1,8 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+## 管理設定SQLの実障害切分け（2026/11/30）
+- #774 main `5e10711a` CI2/2成功、run46443958845/job141936198563: read3488752/write1564、98%基準内、対象DBとguard確認後 state集約診断SQL_ERRORで停止、通常Worker配備skipped。業務SQLそのものか診断CTE追加の影響か未確定。次は正確なstate SELECT（非個人情報の設定行、出力は固定数値のみ）を直接実行し、既知のHTTP400 SQL異常時のみpoolReadyなしのstateとpoolReady単独の2本を照合。SQL異常の固定分類（parser stack、expression limit、column/table、syntax、JSON等）を追加。旧markerの再実行は禁止・通常配備にも進めない。新marker初回main、98%停止、2万行累積停止、データ非出力を維持。CI・実診断・復旧未確認、実データ/DDL/本番/LINE/有料化なし。
+
 ## ガチャ管理設定障害・ユーザー承認による無料枠活用（2026/11/30）
 - ユーザー「使用量はギリギリまで使う方針として、後続を進めて下さい。」により今回の限定読取診断を70%自主基準から98%（490万行読取、98000行書込）へ変更。診断予約2万行・事前Analytics・累積停止・環境同定・単回・データ非出力を維持。Analytics遅延・他の利用があるため10万行読取の余裕を設定、上限超過を保証して防げるものではない。共通配備枠・実データ・DDL・本番・LINE・有料化は変更なし。旧診断marker廃止、新marker `approved-smash-admin-read-headroom-20261130:` 初回main限定。#773 main 8e57d12b Worker統計正常実行54/切断1/異常集計行なし（個別API特定不可）。CI/実SQL結果/根因未確認。
 
