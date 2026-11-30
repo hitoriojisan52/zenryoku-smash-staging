@@ -1,5 +1,8 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+## ガチャ管理設定の実SQL障害修正（2026/12/01、#745）
+- #775 main b4d32981、run46446435324/job141944989683: 11/30 15:06Z read3489841/write1564、state_exact SQL_ERROR EXPRESSION_LIMIT、state_without_pool正常 nrVersion2/read141、state_pool_onlyもEXPRESSION_LIMIT。無料枠超過ではない。候補はmySmashPoolReadyの9 scalar subquery→単回条件集計、catalog版1回、CASE判定に整理。poolQuery自体・抽選/原子fence/停止条件/権限は不変。SQLite3.46.1簡略架空schemaで旧新SQL長6205→4836、poolアクセス9→1、plan84→59、20条件同値（旧/新、欠落、LR異常型/重み、管理者/managed UR、重複refresh、不正ID、1001上限）。実ソース回帰にplan確認を追加。実D1互換/CI/実機未確認。初回main限定marker `approved-smash-admin-pool-fix-inspect-20261201:` で修正候補の同一state実SELECT・固定8読取を確認、通常Worker配備なし、98%/2万診断停止とguardを維持。#771/#776の変更維持、#753未統合は変更せず後日このreadiness差分と照合。旧marker再実行禁止、DDL/実データ/LINE/本番/有料化なし。
+
 ## 大会エントリー登録・特殊団体戦・TKA（2026/12/01、#731）
 - #771 main 14cd422d2c3274a01afb1c2073e140d49828bafa、PR CI4/4、Pages46449536292、Worker46449537652/job141956752550成功。成年中心、選択ロック、黄色/理由、曜日、締切2日時、資格/費用案内の撤回（旧値保全）、10種目/TKA、特殊団体4～30人の男女構成・個人戦ランク、固定行Excel、協会HP異常時停止を配備。ENTRY_CORE_READY、既存機能証跡成功。配備前Analytics 2026-11-30T15:23:40.387Z read3489983/write1564、CLI SQL119件 read144251/write0・欠測0。単純加算3634234は現在累積ではない。実LINE・実原本・実申請未確認。
 - CP66/#776: 印刷済みT/K/A列右側の選手番号指定で誤配置できる抜け道を修正。役割指定を強制、従来の明示列・孤立A・原本保全を維持。架空Excel修正前失敗/修正後成功、Chromium独立7群。初回head bd11d82c CI業務/スキーマ3件成功、継続性のみ同PRの文書未更新で失敗（141963868235）。本更新で記録を同期、再CI未確認。Library CP66 SHA256 c5d918189f62efd23e6c842a06eab45013db36f8bafaf5845aea125f6838a388、実ソース2ファイル復元一致。詳細はIssue #731 comment7283208022。
