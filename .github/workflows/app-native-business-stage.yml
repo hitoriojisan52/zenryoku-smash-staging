@@ -378,7 +378,7 @@ jobs:
       ZS_APP_STAGE_ENTRY_CORE: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-entry-core-20261129:') && '20261129-entry-core-approved' || '' }}
       ZS_APP_STAGE_ENTRY_UPGRADE: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-entry-upgrade-20261130:') && '20261130-entry-upgrade-approved' || '' }}
       # Single approved ordinary entry deployment: no DDL or other marker replay.
-      ZS_APP_STAGE_ENTRY_HEADROOM: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-entry-ordinary-headroom-20261201:') && 'approved-entry-ordinary-headroom-20261201' || '' }}
+      ZS_APP_STAGE_ENTRY_HEADROOM: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-entry-tka-row-headroom-20261201:') && 'approved-entry-tka-row-headroom-20261201' || '' }}
       # One-time signed collection schema change, dedicated validation only; no rerun.
       ZS_APP_STAGE_SIGNED_COLLECTION: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-signed-collection-20261128:') && '20261128-signed-collection-approved' || '' }}
       ZS_APP_STAGE_RECEIPT_MANAGEMENT: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-receipt-management-20261130:') && '20261130-receipt-management-approved' || '' }}
@@ -423,7 +423,7 @@ jobs:
           node -e 'const {checkQuota}=require("./scripts/d1-quota-preflight.cjs"); checkQuota({account:process.env.ZS_APP_STAGE_ACCOUNT_ID,token:process.env.ZS_APP_STAGE_ANALYTICS_TOKEN}).then(r=>{console.log("ZS_APP_STAGE_ORDINARY_QUOTA: "+JSON.stringify(r));if(!r.withinReserve)throw Error();}).catch(()=>{console.error("ZS_APP_STAGE_ORDINARY_QUOTA_NOT_CONFIRMED");process.exitCode=1;});'
       - name: Dedicated approved stage action
         env:
-          ZS_APP_STAGE_ANALYTICS_TOKEN: ${{ (env.ZS_APP_STAGE_ENTRY_UPGRADE == '20261130-entry-upgrade-approved' || env.ZS_APP_STAGE_ENTRY_HEADROOM == 'approved-entry-ordinary-headroom-20261201') && secrets.ZS_APP_STAGE_ANALYTICS_TOKEN || '' }}
+          ZS_APP_STAGE_ANALYTICS_TOKEN: ${{ (env.ZS_APP_STAGE_ENTRY_UPGRADE == '20261130-entry-upgrade-approved' || env.ZS_APP_STAGE_ENTRY_HEADROOM == 'approved-entry-tka-row-headroom-20261201') && secrets.ZS_APP_STAGE_ANALYTICS_TOKEN || '' }}
         run: |
           if [ -n "$ZS_APP_STAGE_ENTRY_HEADROOM" ]; then test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"; fi
           node scripts/app-native-business-stage.cjs "$ZS_APP_STAGE_MODE"
