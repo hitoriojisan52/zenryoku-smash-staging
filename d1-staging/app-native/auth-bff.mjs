@@ -415,7 +415,10 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchIm
  try{
   const c=config(env,req),path=c.url.pathname;
   // Do not open the completed synthetic database even if accidentally rebound.
-  if(await one(c,"SELECT name FROM sqlite_master WHERE type='table' AND name='zs_app_native_integration_guard'"))
+  // Named schema metadata lookup avoids scanning all sqlite_master records.
+  // Match main-table, exact-case semantics (including virtual/shadow tables);
+  // lookup errors still fail closed through the existing outer catch.
+  if(await one(c,"SELECT name FROM pragma_table_list('zs_app_native_integration_guard') WHERE schema='main' AND name='zs_app_native_integration_guard' COLLATE BINARY AND type IN ('table','virtual','shadow')"))
    deny(503,'unavailable');
   if(path===P+'auth/start')return await start(req,c,clock);
   if(path===CB)return await callback(req,c,clock,fetchImpl);

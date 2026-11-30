@@ -193,6 +193,7 @@ jobs:
           node tests/check-tournament-entry-association.mjs
           node tests/check-tournament-entry-category-claims-migration.cjs
           node tests/check-tournament-entry-upgrade.cjs
+          node tests/check-tournament-entry-upgrade-transport.cjs
           node tests/check-tournament-entry-writer-cutover.mjs
           python3 tests/check-tournament-entry-migration-batch.py
           node tests/check-tournament-entry-navigation.mjs

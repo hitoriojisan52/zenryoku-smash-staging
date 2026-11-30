@@ -2,6 +2,18 @@
 const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite');
 const d=require('../scripts/app-native-business-stage.cjs');
 (async()=>{
+ assert.deepEqual(d.d1ReadMetrics([{meta:{rows_read:12,rows_written:0}},{result:{meta:{rows_read:5,rows_written:1}}}]),{rowsRead:17,rowsWritten:1});
+ assert.deepEqual(d.d1ReadMetrics([{meta:{rows_read:0,rows_written:0}}]),{rowsRead:0,rowsWritten:0});
+ assert.deepEqual(d.d1ReadMetrics([{meta:{rows_read:5,rows_written:0}},{}]),{rowsRead:null,rowsWritten:null});
+ assert.deepEqual(d.d1ReadMetrics([{meta:{rows_read:-1,rows_written:'0'}}]),{rowsRead:null,rowsWritten:null});
+ assert.deepEqual(d.d1ReadMetrics([{meta:{rows_read:Number.MAX_SAFE_INTEGER,rows_written:0}},{meta:{rows_read:1,rows_written:0}}]),{rowsRead:null,rowsWritten:0});
+ assert.deepEqual(d.d1ReadMetrics([]),{rowsRead:null,rowsWritten:null});
+ {const guardDb=new DatabaseSync(':memory:');const read=q=>guardDb.prepare(q).all();
+  assert.throws(()=>d.verifyGuardMetadata(read),/GUARD_METADATA_MISMATCH/);
+  guardDb.exec('CREATE TABLE zs_app_business_stage_guard(marker TEXT)');d.verifyGuardMetadata(read);
+  guardDb.exec('CREATE TABLE zs_app_native_integration_guard(marker TEXT)');assert.throws(()=>d.verifyGuardMetadata(read),/GUARD_METADATA_MISMATCH/);
+  assert.throws(()=>d.verifyGuardMetadata(()=>{throw Error('unavailable');}),/unavailable/);guardDb.close();
+ }
  const env={ZS_APP_STAGE_ACCOUNT_ID:'a'.repeat(32),ZS_APP_STAGE_DB_ID:'11111111-2222-3333-4444-555555555555',
   ZS_APP_STAGE_ORIGIN:'https://'+d.NAME+'.example.workers.dev',ZS_APP_STAGE_LINE_CHANNEL_ID:'1234567890',
   ZS_APP_STAGE_WORKER_TOKEN:'w'.repeat(43),ZS_APP_STAGE_D1_TOKEN:'d'.repeat(43),

@@ -57,4 +57,33 @@ function verifyEntryUpgradeBatchResponse(plan,response){
  for(const [i,key] of plan.proof){const rows=response.result[i].results;if(rows.length!==1||rows[0]?.[key]!==1)fail('RESULT_UNKNOWN');}
  return {status:'batch_confirmed',statements:plan.batch.length,sha256:plan.sha256};
 }
-module.exports={entryUpgradeBatchPlan,verifyEntryUpgradeBatchResponse};
+// Transport only, deliberately not a standalone command. The existing stage
+// deployment orchestrator must first establish the approved target, exact
+// revision, quota, exclusive cutover and durable recovery point. This module
+// cannot establish any of those facts. No default network implementation.
+function createEntryUpgradeTransport(c,fetcher){
+ if(!/^[a-f0-9]{32}$/i.test(c?.account||'')||!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(c?.id||'')||typeof c.d1Token!=='string'||!/^[^\s]{20,500}$/.test(c.d1Token)||typeof fetcher!=='function')fail('TRANSPORT_SCOPE');
+ const endpoint='https://api.cloudflare.com/client/v4/accounts/'+c.account+'/d1/database/'+c.id+'/query',token=c.d1Token;
+ const canonical=entryUpgradeBatchPlan();let attempted=false;
+ return async function send(plan){
+  if(attempted)fail('ALREADY_ATTEMPTED_NO_RETRY');
+  if(!plan||plan.sha256!==canonical.sha256||JSON.stringify(plan.batch)!==JSON.stringify(canonical.batch)||JSON.stringify(plan.proof)!==JSON.stringify(canonical.proof)||plan.migrationCount!==canonical.migrationCount)fail('PLAN_MISMATCH');
+  // Once a request can have reached the server, even a local timeout must
+  // not be treated as permission to retry. Across processes the caller must
+  // also maintain the existing approval/attempt fence and reconcile state.
+  attempted=true;
+  let response,body;
+  try{
+   response=await fetcher(endpoint,{method:'POST',redirect:'manual',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify({batch:canonical.batch}),signal:AbortSignal.timeout(30000)});
+   if(response?.ok!==true||response.redirected!==false)fail('RESULT_UNKNOWN');
+   body=await response.json();
+  }catch{fail('RESULT_UNKNOWN');}
+  if(body?.errors!==undefined&&(!Array.isArray(body.errors)||body.errors.length))fail('RESULT_UNKNOWN');
+  const proof=verifyEntryUpgradeBatchResponse(canonical,body);
+  // Metadata from this exact response, no extra query, no SQL, values or
+  // credentials in diagnostics. Missing values never count as zero.
+  const sum=key=>{let n=0;for(const r of body.result){const v=r.meta?.[key];if(!Number.isSafeInteger(v)||v<0||!Number.isSafeInteger(n+v))return null;n+=v;}return n;};
+  return {...proof,rowsRead:sum('rows_read'),rowsWritten:sum('rows_written')};
+ };
+}
+module.exports={entryUpgradeBatchPlan,verifyEntryUpgradeBatchResponse,createEntryUpgradeTransport};
