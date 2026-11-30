@@ -16,7 +16,15 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),path=require('n
  assert.match(assets['live.html'],/id="d1ManualMemberLine"[\s\S]*id="d1ManualMemberName"[\s\S]*id="d1ManualMemberKana"[\s\S]*id="d1ManualMemberConfirm"/);
  assert.match(assets['live.js'],/SMD1ManualMember\?\.setup\(S.actor\)/);
  assert.doesNotMatch(assets['registration.html'],/d1ManualMember/);
- for(const html of ['live.html','schedule-master.html'])assert.match(assets[html],/id="scheduleCopy"[^>]*>[\s\S]*?<button id="scheduleLineShare"[^>]*disabled>LINE共有<\/button><button id="scheduleReload"/);
+ for(const html of ['live.html','schedule-master.html']){
+  const toolbar=assets[html].match(/<div class="schedule-list-toolbar">[\s\S]*?<\/div>/)?.[0];
+  assert.ok(toolbar,html);
+  assert.match(toolbar,/<button id="scheduleAdd"[^>]*>[^<]*<\/button><button id="scheduleCopy"[^>]*disabled>[^<]*<\/button><button id="scheduleLineShare"[^>]*disabled>LINE共有<\/button>/);
+  assert.equal((assets[html].match(/id="scheduleReload"/g)||[]).length,1);
+ }
+ assert.match(assets['dialog-close.js'],/scheduleDialog:\['scheduleReload'\]/);
+ assert.match(assets['schedule-master.html'],/<div class="header-btns"><button id="scheduleReload"[^>]*>[^<]*<\/button><button id="schedulePageClose"[^>]*>[^<]*<\/button><\/div><\/header>/);
+ assert.doesNotMatch(assets['schedule-master.html'].match(/<div class="schedule-list-toolbar">[\s\S]*?<\/div>/)[0],/id="scheduleReload"/);
  for(const js of ['live.js','d1-schedule-master.js']){
   assert.match(assets[js],/SMD1LocalUI\.bindScheduleShare\(/);
   assert.match(assets[js],/loadScheduleMaster_\(isCurrent=\(\)=>true\)\{\s*window\.SMD1LocalUI\?\.scheduleShareReady\(false\)/);
