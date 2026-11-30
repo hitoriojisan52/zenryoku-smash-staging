@@ -1919,7 +1919,7 @@ async function main(){
      }
      if(schemaMode.entryState){
       for(const name of ['d1-tournament-entry-documents.js','d1-tournament-entry-export.js']){const res=await fetch(c.origin+'/d1-app/liff/'+name,{method:'GET',cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(10000)});if(res.status!==200||res.redirected||await res.text()!==deploymentAssets[name])stop('ENTRY_ASSET_WITNESS_FAILED');}
-      const denied=await fetch(c.origin+'/d1-app/v1/tournament-entry/list',{method:'POST',cache:'no-store',redirect:'manual',headers:{origin:c.origin,'x-zs-request':'1','content-type':'application/json'},body:'{}',signal:AbortSignal.timeout(10000)});if(denied.status!==401)stop('ENTRY_PUBLIC_WITNESS_FAILED');
+      for(const route of ['list','association-list','association-detail']){const denied=await fetch(c.origin+'/d1-app/v1/tournament-entry/'+route,{method:'POST',cache:'no-store',redirect:'manual',headers:{origin:c.origin,'x-zs-request':'1','content-type':'application/json'},body:'{}',signal:AbortSignal.timeout(10000)});if(denied.status!==401)stop('ENTRY_PUBLIC_WITNESS_FAILED');}
       const page=await fetch(c.origin+'/d1-app/liff/tournament-entry.html',{method:'GET',cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(10000)});if(page.status!==303||page.headers.get('location')!=='/d1-app/liff/?entry=tournamentEntry')stop('ENTRY_PAGE_WITNESS_FAILED');
       console.log('ZS_APP_STAGE_ENTRY_CORE_READY: exact assets, anonymous API refusal and LINE login redirect; actual authenticated operations require device');
      }
