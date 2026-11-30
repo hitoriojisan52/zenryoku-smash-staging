@@ -105,6 +105,28 @@ const {DatabaseSync}=require('node:sqlite');
  };
  assert.equal((await call(req('auth/start'),{...env,APP_NATIVE_BFF_ENABLED:'false'})).status,503);
  assert.equal((await call(req('auth/start'),{...env,ZS_APP_NATIVE_SYNTHETIC_ONLY:'true'})).status,503);
+ // The named metadata lookup preserves the original exact main-table guard.
+ const guardName='zs_app_native_integration_guard';
+ const oldGuard="SELECT name FROM sqlite_master WHERE type='table' AND name='"+guardName+"'";
+ const newGuard="SELECT name FROM pragma_table_list('"+guardName+"') WHERE schema='main' AND name='"+guardName+"' COLLATE BINARY AND type IN ('table','virtual','shadow')";
+ const sameGuard=()=>assert.deepEqual(sql.prepare(newGuard).all(),sql.prepare(oldGuard).all());
+ sameGuard();
+ sql.exec('CREATE TABLE '+guardName+'(marker TEXT)');sameGuard();
+ const beforeGuardCalls=calls, beforeGuardAttempts=sql.prepare('SELECT COUNT(*) AS n FROM app_auth_attempts').get().n;
+ assert.equal((await call(req('auth/start'))).status,503);
+ assert.equal(calls,beforeGuardCalls);
+ assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM app_auth_attempts').get().n,beforeGuardAttempts);
+ sql.exec('DROP TABLE '+guardName+'; CREATE VIEW '+guardName+' AS SELECT 1');sameGuard();
+ sql.exec('DROP VIEW '+guardName+'; CREATE TABLE '+guardName.toUpperCase()+'(marker TEXT)');sameGuard();
+ sql.exec('DROP TABLE '+guardName.toUpperCase()+'; CREATE TEMP TABLE '+guardName+'(marker TEXT)');sameGuard();
+ sql.exec('CREATE TABLE main.'+guardName+'(marker TEXT)');sameGuard();
+ assert.equal((await call(req('auth/start'))).status,503);
+ sql.exec('DROP TABLE main.'+guardName+'; DROP TABLE temp.'+guardName);sameGuard();
+ const badMetadata={...db,prepare(q){if(q.includes('pragma_table_list'))throw Error('metadata unavailable');return db.prepare(q);}};
+ assert.equal((await call(req('auth/start'),{...env,APP_NATIVE_BFF_DB:badMetadata})).status,503);
+ assert.equal(calls,beforeGuardCalls);
+ assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM app_auth_attempts').get().n,beforeGuardAttempts);
+ console.log('Native synthetic database guard: named metadata equivalence, fail closed and no auth attempt PASS');
  const shell=await worker(new Request(origin+'/d1-app/'),env);
  assert.equal(shell.status,200);const html=await shell.text();assert.match(html,/LINEでログイン/);assert.match(html,/auth\/start\?mode=browser/);
  assert.equal((await call(req('auth/start?mode=unknown'))).status,404);
@@ -660,6 +682,7 @@ const {DatabaseSync}=require('node:sqlite');
   try{
    sql.prepare('VACUUM INTO ?').run(file);sql=new DatabaseSync(file);sql.exec('PRAGMA foreign_keys=ON');
    sql.exec(fs.readFileSync(path.join(root,'d1-staging/app-native/tournament-entry-schema-candidate.sql'),'utf8'));
+   sql.exec('BEGIN IMMEDIATE');sql.exec(require('../scripts/tournament-entry-deployment-witness.cjs').migrationSql());sql.exec('COMMIT');
    // D1 includes results:[] for successful mutations; retain all existing fences.
    const entryDb={...db,batch:async ss=>(await db.batch(ss)).map(x=>({...x,results:x.results??[]}))};
    const ee={...me,APP_NATIVE_BFF_DB:entryDb,APP_NATIVE_TOURNAMENT_ENTRY_ENABLED:'true'};

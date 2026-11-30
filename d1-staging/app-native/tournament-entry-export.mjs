@@ -11,7 +11,7 @@ export async function readEntryExport({db,verifiedLineSubject:sub,body:b,now=new
  const tid=b.tournamentId;
  const queries=[
   ['SELECT tournament_id,name,event_date,venue,version FROM app_entry_tournaments WHERE tournament_id=?',tid],
-  [`SELECT a.application_id,a.version,c.name AS category,a.category_id,c.player_count,c.fields_json,COALESCE(a.final_rank,a.approved_rank) AS rank,a.answers_json,a.fee_yen FROM app_entry_applications a JOIN app_entry_categories c ON c.tournament_id=a.tournament_id AND c.category_id=a.category_id WHERE a.tournament_id=? AND a.status='approved' ORDER BY a.category_id,a.application_id LIMIT 1001`,tid],
+  [`SELECT a.application_id,a.version,c.name AS category,a.category_id,c.player_count,c.fields_json,COALESCE(a.final_rank,a.approved_rank) AS rank,a.answers_json,a.fee_yen,sched.event_date,sched.venue FROM app_entry_applications a JOIN app_entry_categories c ON c.tournament_id=a.tournament_id AND c.category_id=a.category_id JOIN app_entry_application_schedule sched ON sched.application_id=a.application_id WHERE a.tournament_id=? AND a.status='approved' ORDER BY a.category_id,a.application_id LIMIT 1001`,tid],
   [`SELECT p.application_id,p.slot,p.member_id,p.external_name,p.external_affiliation,p.external_gender,p.external_consent,p.external_registration_year,p.external_registration_status,m.member_id AS live_member,m.display_name,m.name_kana,mp.gender,mp.birth_date,mp.version AS profile_version FROM app_entry_players p JOIN app_entry_applications a ON a.application_id=p.application_id LEFT JOIN members m ON m.member_id=p.member_id AND m.active=1 LEFT JOIN app_entry_member_profiles mp ON mp.member_id=m.member_id WHERE a.tournament_id=? AND a.status='approved' ORDER BY p.application_id,p.slot LIMIT 10001`,tid]
  ];
  const result=await db.batch([
@@ -28,11 +28,11 @@ export async function readEntryExport({db,verifiedLineSubject:sub,body:b,now=new
  const warnings=[];const applications=apps.map(a=>{
   const rows=byApp.get(a.application_id)??[];if(rows.length!==a.player_count||rows.some((p,i)=>p.slot!==i+1))fail('unavailable');
   const defs=JSON.parse(a.fields_json),answers=JSON.parse(a.answers_json);if(!answers?.team||!Array.isArray(answers.players)||answers.players.length!==rows.length)fail('unavailable');
-  return {applicationId:a.application_id,version:a.version,categoryId:a.category_id,category:a.category,rank:a.rank,feeYen:a.fee_yen,teamFields:answers.team,teamLabels:Object.fromEntries(defs.filter(f=>f.scope==='team').map(f=>[f.id,f.label])),playerLabels:Object.fromEntries(defs.filter(f=>f.scope==='player').map(f=>[f.id,f.label])),players:rows.map((p,i)=>{
+  return {applicationId:a.application_id,version:a.version,categoryId:a.category_id,category:a.category,rank:a.rank,eventDate:a.event_date,venue:a.venue,feeYen:a.fee_yen,teamFields:answers.team,teamLabels:Object.fromEntries(defs.filter(f=>f.scope==='team').map(f=>[f.id,f.label])),playerLabels:Object.fromEntries(defs.filter(f=>f.scope==='player').map(f=>[f.id,f.label])),players:rows.map((p,i)=>{
    const internal=p.member_id!==null;
    if(internal&&!p.live_member)warnings.push({applicationId:a.application_id,slot:p.slot,code:'MEMBER_INACTIVE'});
    if(!internal&&p.external_consent!==1)fail('unavailable');
-   return {slot:p.slot,name:internal?p.display_name??null:p.external_name,kana:internal?p.name_kana??null:null,affiliation:internal?null:p.external_affiliation,gender:internal?p.gender:p.external_gender,birthDate:internal?p.birth_date:null,age:internal?ageOn(p.birth_date,t.event_date):null,associationStatus:internal?(p.live_member?'registered':'unset'):p.external_registration_year===b.associationYear?p.external_registration_status??'unset':'unset',profileVersion:internal?p.profile_version??0:null,fields:answers.players[i]};
+   return {slot:p.slot,name:internal?p.display_name??null:p.external_name,kana:internal?p.name_kana??null:null,affiliation:internal?null:p.external_affiliation,gender:internal?p.gender:p.external_gender,birthDate:internal?p.birth_date:null,age:internal?ageOn(p.birth_date,a.event_date):null,associationStatus:internal?(p.live_member?'registered':'unset'):p.external_registration_year===b.associationYear?p.external_registration_status??'unset':'unset',profileVersion:internal?p.profile_version??0:null,fields:answers.players[i]};
   })};
  });
  return {tournamentId:tid,name:t.name,eventDate:t.event_date,venue:t.venue,version:t.version,associationYear:b.associationYear,generatedAt:now.toISOString(),applications,warnings};

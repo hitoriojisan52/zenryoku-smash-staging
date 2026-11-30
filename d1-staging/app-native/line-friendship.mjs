@@ -62,3 +62,15 @@ export async function lineFriendshipView(row,scope,now=new Date()){
  if(row.friendship_following===0&&source==='liff')return {status:'not_following_or_blocked',checkedAt};
  return {status:'unknown',checkedAt};
 }
+// Bounded server-side batch for schedule-change notices. Same evidence and
+// identity checks as the existing individual projection; no provider calls.
+export async function entryFollowersConfirmed(env,subjects,now=new Date()){
+ if(!enabled(env)||!Array.isArray(subjects)||subjects.length>100||subjects.some(s=>!subjectOk(s))||new Set(subjects).size!==subjects.length||!validMs(now.getTime())||!subjects.length)return [];
+ try{
+  const db=env.APP_NATIVE_BFF_DB,scope={key:env.APP_NATIVE_AUDIT_HMAC_KEY,bot:env.APP_NATIVE_MESSAGING_BOT_ID};
+  const rows=await db.batch([q(db,`SELECT m.active,m.line_user_id${friendshipColumns} FROM members m${friendshipJoin} WHERE m.active=1 AND m.line_user_id IN (SELECT value FROM json_each(?)) AND ${ready} LIMIT 101`,JSON.stringify(subjects))]);
+  if(rows?.length!==1||rows[0]?.success!==true||!Array.isArray(rows[0].results)||rows[0].results.length>subjects.length)return [];
+  const confirmed=[];for(const r of rows[0].results)if(subjects.includes(r.line_user_id)&&(await lineFriendshipView(r,scope,now)).status==='following')confirmed.push(r.line_user_id);
+  return [...new Set(confirmed)];
+ }catch{return [];}
+}
