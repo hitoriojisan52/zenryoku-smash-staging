@@ -649,6 +649,10 @@ throw Error('unexpected path '+path);}};`;
      const name=${JSON.stringify(name)};if(name==='live.html'){const script=document.createElement('script');script.src='/dialog-close.js';await new Promise((ok,no)=>{script.onload=ok;script.onerror=no;document.head.append(script);});for(const key of ['d1Archive','d1MatchArchive','d1LineQuota','d1SystemStatus','d1FollowPlan','d1GroupConfig','memberAccess']){const d=$(key+'Close').closest('dialog');d.showModal();check(key+'Refresh',key+'Close');d.close();}}
      else if(name==='registration.html')check('registrationRefresh','registrationClose');else if(name==='attendance.html')check('attendanceReload','attendanceClose');else if(name==='my-smash.html'){expose('smashTitlesRefresh');const r=$('smashTitlesRefresh').getBoundingClientRect(),s=$('smashTitlesDetails').getBoundingClientRect();if(r.width<=0||r.right<s.right-2||r.width>=s.width)issues.push(['smashTitlesRefresh']);}
      else {expose('smashAuditRefresh');check('smashGachaRefresh','smashClose');check('smashAuditTarget','smashAuditRefresh');}
+     const compact={"attendance.html":["attendanceParticipants","attendanceReload","attendanceClose"],"my-smash.html":["smashClose","smashReload","smashTitlesRefresh"],"my-smash-gacha.html":["smashGachaRefresh","smashClose","smashAuditRefresh"]}[name]||[];
+     for(const id of compact){expose(id);const b=$(id),h=b.getBoundingClientRect().height;if(getComputedStyle(b).minHeight!=='30px'||h<29||h>31)issues.push(['compact',id,h,getComputedStyle(b).minHeight]);}
+     if(name==='attendance.html'){expose('attendanceAttend');if(getComputedStyle($('attendanceAttend')).minHeight!=='76px')issues.push(['attendance-choice']);}
+     if(name==='my-smash-gacha.html'){expose('smashDraw');if($('smashDraw').getBoundingClientRect().height<100)issues.push(['special-gacha-trigger']);}
      if(document.documentElement.scrollWidth>innerWidth)issues.push(['overflow']);return issues;})()`);
     assert.deepEqual(result,[],JSON.stringify({name,width,result}));
    }
