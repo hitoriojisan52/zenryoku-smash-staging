@@ -16,8 +16,8 @@ async function checkQuota({account,token,fetcher=fetch,now=Date.now()}){
 if(require.main===module){
  (async()=>{
   const env=process.env;
-  if(env.GITHUB_REPOSITORY!=='hitoriojisan52/zenryoku-smash-staging'||env.GITHUB_REF!=='refs/heads/main'||env.GITHUB_EVENT_NAME!=='push'||env.GITHUB_RUN_ATTEMPT!=='1'||env.ZS_QUOTA_PREFLIGHT!=='approved-d1-quota-preflight-20261130')fail('SCOPE');
-  const result=await checkQuota({account:env.ZS_APP_STAGE_ACCOUNT_ID,token:env.ZS_APP_STAGE_D1_TOKEN});
+  if(env.GITHUB_REPOSITORY!=='hitoriojisan52/zenryoku-smash-staging'||env.GITHUB_REF!=='refs/heads/main'||env.GITHUB_EVENT_NAME!=='push'||env.GITHUB_RUN_ATTEMPT!=='1'||env.ZS_QUOTA_PREFLIGHT!=='approved-d1-quota-preflight-20261130-analytics')fail('SCOPE');
+  const result=await checkQuota({account:env.ZS_APP_STAGE_ACCOUNT_ID,token:env.ZS_APP_STAGE_ANALYTICS_TOKEN});
   console.log('ZS_APP_STAGE_QUOTA_PREFLIGHT_RESULT: '+JSON.stringify(result));
   if(!result.withinReserve)fail('RESERVE');
  })().catch(e=>{console.error(/^ZS_APP_STAGE_QUOTA_PREFLIGHT_[A-Z_]+$/.test(e?.message||'')?e.message:'ZS_APP_STAGE_QUOTA_PREFLIGHT_UNKNOWN');process.exitCode=1;});

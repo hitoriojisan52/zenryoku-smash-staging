@@ -1,5 +1,8 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+## 大会エントリー・専用Analytics接続（2026/11/30、#743）
+- CP46: 専用Secretを用いる大会移行時の参照処理4ファイルを統合したhead `789262f0` CI4/4成功。対象account限定Account Analytics Readをユーザーが設定済み。CP47: 既存quota-only経路の専用token接続 #757 CI2/2成功、main `591d2230` を結合候補へ反映。実Analytics 46363514903/job141663789682成功、2026-11-30T06:02:01.675Z read1749140/write332、UTC11/30 account-wide、基準内。通常Worker配備/SQL/DDLはスキップ。大会移行直前に再取得。旧marker再使用不可、最新枠・SQLメタ・排他・復旧・個別承認を維持。旧47 GAS_ONLY、旧Sheets非移行、実通知/報酬/本番/有料化なし。
+
 ## 大会エントリー・PDF原本容量の実資料適合（2026/11/30、#743）
 - CP44の保存済み差分10ファイルをDraft head `c65cec09` の対象blobと照合。提供資料PDF11件中6件は512KiB超（最大977724 bytes）。未適用移行候補のPDF原本上限のみ1MiBに拡大、XLSX/提出版512KiB、版数、認証・権限、監査、結果不明非再送、既存データ保護を維持。新規表・移行文の追加なし。Node/SQLite/Chromiumの8系統は保存済みローカル検証成功。実資料の解析精度・実D1・配備・実機は未確認。
 - 独立Library `zenryoku-smash-tournament-entry-dev-checkpoint-20261130-44.md`（SHA256 d007a24920a22c6aef9a32dd49d6c661a2425327ba155f1fab9a2796854f2167）。最新main `327fe312`、#745追加成果は別担当・無断取り込みなし。Draft更新後の結合CIのみ実施、現在のアカウント全体日次read/writeはUNKNOWN（13:17の丸め値は期限切れ）。安全条件・既存承認範囲・排他・復旧点・稼働版の確認前にmain統合/実DDL/配備なし。旧47 GAS_ONLY、旧Sheets非移行、実通知/報酬/LINE設定/本番/有料化なし。
@@ -13,6 +16,7 @@
 - #756の使用量専用経路と既存大会upgrade markerの双方を保持した最新main再結合。#745側の確定候補との照合および日次余裕の確認後のみ承認済み検証DDL/Worker/Pagesを実行する。再承認不要。警告未受領は実測ではない。安全条件を迂回せず、実通知/報酬/LINE設定/本番/有料化なし、旧47 GAS_ONLY。#745原因調査はこのチャットで重複実施しない。
 
 ## D1無料枠の配備前確認（2026/11/30、PR #756）
+- PR #757：ユーザー設定済みの `ZS_APP_STAGE_ANALYTICS_TOKEN`（対象アカウントのAnalytics Readのみ）を既存quota-only jobへ接続。旧markerを退役させ、新marker初回main pushだけで1回のGraphQL読取、両markerで通常配備を除外。既存D1/Worker token不変、SQL・DDL・Worker更新なし、#745の別担当の通常配備改善は対象外。独立Library CP47 `zenryoku-smash-tournament-entry-dev-checkpoint-20261130-47.md`（SHA256 1887434de509f9f0222fe8ff002214918765961d6469d2d99c022e4f653be501）を保存・再取得照合、構文と模擬11件成功。初回継続性CI 46363178552は本記録欠落で失敗、同PRで是正。#743 `789262f0` CI4/4成功。最新使用量・実Analytics・配備は未確認。旧47 GAS_ONLY、本番・実通知/報酬・有料化不可、使用量等安全条件成立後のみ大会DDL/配備。
 - #745/#731。基準main `29bd752d`、#743結合・配備候補 `0432d755` CI4/4成功、#753はDraftのまま。ユーザー承認済みの検証配備に先立ち、日次read/writeのアカウント集計のみを既存credential・共通配備排他で取得する候補（CP40、Library `zenryoku-smash-tournament-entry-dev-checkpoint-20261130-40.md`）。初回main pushの専用marker以外では実行不可、当該pushでは通常配備・実D1 SQL/DDL・LINE/GAS操作なし。8件の模擬HTTP試験成功、実Analyticsの権限・残量は未確認。
 - PR #756 初回業務回帰46348852118成功、継続性46348852241失敗（同PRに進捗文書更新が欠落）。本追記で是正、既存検査は維持。90%警告未受領は実測ではない。実D1移行/配備は現在枠・排他・復旧条件成立後。旧47 GAS_ONLY、実通知/報酬/本番/有料化なし。
 
