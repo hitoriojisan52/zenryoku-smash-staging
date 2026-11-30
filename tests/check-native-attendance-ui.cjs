@@ -11,7 +11,8 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),path=require('n
  const themed=(name,markup)=>sky.decorate(name,markup.replace(/<body\b/,'<body data-sky-theme="premium-sport"').replace('</head>','<link rel="stylesheet" href="d1-sky-premium.css"></head>'));
  assert.equal(assets['participants.html'],themed('participants.html',participantMarkup));
  assert.equal(assets['participants-tall.html'],themed('participants-tall.html',participantMarkup.replace('sdk.js" async','sdk.js"').replace('src="d1-live-transport.js"','src="d1-participant-tall.js"')));
- assert.match(assets['live.html'],/id="d1ManualMemberOpen"[^>]*hidden disabled>📝 本番環境移行ツール/);
+ const manualOpen=assets['live.html'].match(/<button\b[^>]*id="d1ManualMemberOpen"[^>]*>[\s\S]*?<\/button>/)?.[0];
+ assert.ok(manualOpen);assert.match(manualOpen,/<button\b[^>]*hidden disabled[^>]*>/);assert.match(manualOpen,/<button\b[^>]*data-sky-icon="visitorAdmin"/);assert.equal(manualOpen.replace(/<[^>]+>/g,''),'📝 本番環境移行ツール');
  assert.match(assets['live.html'],/id="d1ManualMemberLine"[\s\S]*id="d1ManualMemberName"[\s\S]*id="d1ManualMemberKana"[\s\S]*id="d1ManualMemberConfirm"/);
  assert.match(assets['live.js'],/SMD1ManualMember\?\.setup\(S.actor\)/);
  assert.doesNotMatch(assets['registration.html'],/d1ManualMember/);
