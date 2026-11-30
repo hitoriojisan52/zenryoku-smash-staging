@@ -67,3 +67,9 @@ let keyRequests=0;await assert.rejects(readAssociationList({...args,body:{},audi
 seen=[];const relocated=await fetchAssociationSchedule({fetcher:async u=>{seen.push(u);if(u.endsWith('/gyouji.html'))return new Response(null,{status:410});if(u.endsWith('/index.html'))return new Response(home);if(u.endsWith('/new_2027.html'))return new Response(sjis);throw Error('unexpected request')}});assert.equal(relocated.events.length,2);assert.deepEqual(seen,[origin+'/gyouji.html',origin+'/index.html',origin+'/new_2027.html']);
 seen=[];await assert.rejects(fetchAssociationSchedule({fetcher:async u=>{seen.push(u);return new Response('<h2>2026年度</h2>no table')}}),e=>e.detail==='ENTRY_ASSOCIATION_LAYOUT');assert.deepEqual(seen,[origin+'/gyouji.html']);
 console.log('PASS direct primary schedule, one GET on success, bounded moved-page discovery, no live probe');
+
+const winter=page.replace('架空大会<br>架空体育館','市民体育大会<br>・男子シングルス<br>・女子ダブルス<br>・男子トリダブ 塩浜体育館');
+const w=parseAssociationSchedule(winter,origin+'/gyouji.html').events[0];assert.equal(w.title,'市民体育大会・男子シングルス・女子ダブルス・男子トリダブ');assert.equal(w.venue,'塩浜体育館');
+assert.equal(parseAssociationSchedule(winter.replace('塩浜体育館','塩浜市民体育館'),origin+'/gyouji.html').events[0].venue,'塩浜体育館');
+assert.equal(parseAssociationSchedule(winter.replace('男子トリダブ 塩浜体育館','男子トリダブ塩浜体育館'),origin+'/gyouji.html').events[0].venue,null);
+console.log('PASS same-line category/venue separation and conservative ambiguity handling');

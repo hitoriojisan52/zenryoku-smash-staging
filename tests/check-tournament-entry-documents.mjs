@@ -29,3 +29,11 @@ assert(!guidance('令和7年12月1日～12月10日').fields.associationDeadline)
 assert(!guidance('2026年12月1日～2027年1月10日').fields.associationDeadline);
 const schedules=guidance('2026年12月1日～12月10日','2026年12月20日 男子ダブルス1部 <架空体育館>\n2026年12月21日 女子ダブルス2部 <別体育館>');assert.equal(schedules.scheduleCandidates.length,2);assert.equal(schedules.scheduleCandidates[1].venue,'別体育館');assert(!schedules.fields.eventDate);
 console.log('PASS explicit end clock, Japanese era, invalid/reversed/cross-year ranges and individual schedule evidence');
+
+// Synthetic extraction fixture modeled on the user's January screenshot.
+const winterCategories='○ 男子 シングルス 1～5部 ○ 女子 ダブルス 1～5部\n○ 男子特別種目 TD-AM(トリダブオールメンズ)\n先着約25組 ランク分けは本部一任とし、希望をつけずに申し込んで下さい。\n参加資格年齢35歳以上';
+const parsed=extractEntryGuidance('【種目ランク】'+winterCategories);
+assert.deepEqual(parsed.categoryCandidates.map(({name,playerCount,genderRule,ranks})=>({name,playerCount,genderRule,ranks})),[{name:'男子シングルス',playerCount:1,genderRule:'male',ranks:['1部','2部','3部','4部','5部']},{name:'女子ダブルス',playerCount:2,genderRule:'female',ranks:['1部','2部','3部','4部','5部']},{name:'男子トリダブ',playerCount:3,genderRule:'male',ranks:[]}]);
+assert(parsed.categoryCandidates[2].condition.includes('35歳以上'));
+for(const sample of ['○ 男子シングルス 5～1部','○ 男子シングルス 1部、3部','○ 男子シングルス 1～5部 ○ 男女団体','○ 男子シングルス 1～5部 ○ 男子シングルス 1～3部','○ 男子トリダブ'])assert.deepEqual(extractEntryGuidance('【種目】'+sample).categoryCandidates,[]);
+console.log('PASS explicit winter categories, rank expansion, no-rank trio and ambiguous candidate refusal');

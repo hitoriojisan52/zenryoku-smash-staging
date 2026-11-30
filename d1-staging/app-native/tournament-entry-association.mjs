@@ -57,7 +57,14 @@ export function parseAssociationSchedule(html,base){
    }
    const texts=cells.map(c=>c?.text??'');const d=texts.findIndex(x=>/^日\s*付$|^開催日$/.test(x)),n=texts.findIndex(x=>/^大会名$|^行事名$/.test(x));if(d>=0&&n>=0){dateCol=d;nameCol=n;docCol=texts.findIndex(x=>/案内|申込/.test(x));venueCol=texts.findIndex(x=>/^会\s*場$/.test(x));continue;}if(dateCol<0)continue;
    const dc=cells[dateCol],nc=cells[nameCol],vc=venueCol>=0?cells[venueCol]:null;if([dc,nc,vc].some(c=>c&&badText(c.text))){warnings.push('文字を判読できない大会行を除外しました。原文を確認してください。');continue;}const days=dates(dc?.text??'',fiscalYear);if(!days.length||!nc?.text||dc===nc){if(texts.some(x=>/大会|\d+月\d+日/.test(x)))warnings.push('日付・大会名の対応を確認できない行があります。');continue;}
-   const lines=nc.html.split(/<br\s*\/?\s*>/gi).map(plain).filter(Boolean),last=lines.at(-1),hasVenue=lines.length>1&&/体育館|スポーツセンター|アリーナ/.test(last),title=hasVenue?lines.slice(0,-1).join(' '):nc.text,venue=vc&&vc!==dc&&vc!==nc?vc.text||null:hasVenue?last:null;
+   const lines=nc.html.split(/<br\s*\/?\s*>/gi).map(plain).filter(Boolean),last=lines.at(-1)??'';
+   // A venue can share its line with the last event (e.g. men's trio). Split only an explicit whitespace-delimited venue suffix, or a standalone venue line.
+   const suffix=/(?:^|\s)((?:市川市)?[\p{L}\p{N}ー・]{1,60}(?:体育館|スポーツセンター|アリーナ))$/u.exec(last);
+   const venueLine=suffix&&!/シングルス|ダブルス|トリダブ|大会|団体戦/.test(suffix[1])&&(suffix.index>0||lines.length>1);
+   const remaining=venueLine?[...lines.slice(0,-1),last.slice(0,suffix.index).trim()].filter(Boolean):lines;
+   const title=venueLine?remaining.map(x=>x.replace(/^[・･]+/,'').trim()).filter(Boolean).join('・'):nc.text;
+   const rawVenue=vc&&vc!==dc&&vc!==nc?vc.text||null:venueLine?suffix[1]:null;
+   const venue=/^(?:市川市)?塩浜市民体育館$/.test(rawVenue??'')?'塩浜体育館':rawVenue;
    if(title.length>200){warnings.push('大会名が長すぎる行があります。');continue;}
    const docs=docLinks(docCol>=0&&cells[docCol]!==nc?cells[docCol]?.html??'':'',base),prev=grouped.get(nc),documents=[...new Map([...(prev?.documents??[]),...docs].map(v=>[v.url,v])).values()];
    if(prev){prev.dates=[...new Set([...prev.dates,...days])];prev.documents=documents;prev.dateText=norm(prev.dateText+' '+dc.text).slice(0,200);prev.requiresReview=true;continue;}
