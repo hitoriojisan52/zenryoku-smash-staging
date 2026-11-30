@@ -15,7 +15,7 @@ async function checkQuota({account,token,fetcher=fetch,now=Date.now()}){
 }
 // One user-approved ordinary tournament deployment before the current UTC reset.
 // Default preflight and the DDL-specific quota policy remain unchanged.
-const ENTRY_HEADROOM_MARKER='approved-entry-ordinary-headroom-20261201';
+const ENTRY_HEADROOM_MARKER='approved-entry-tka-row-headroom-20261201';
 const ENTRY_HEADROOM_DAY='2026-11-30', ENTRY_READ_LIMIT=4900000, ENTRY_READ_RESERVE=300000;
 const entryFail=code=>{throw Error('ZS_APP_STAGE_NO_GO_ORDINARY_QUOTA_'+code)};
 function ordinaryHeadroomRequested(env,mode,entryUpgrade=false){
@@ -27,7 +27,7 @@ function ordinaryHeadroomRequested(env,mode,entryUpgrade=false){
 function createOrdinaryHeadroomBudget(q,clock=Date.now){
  const now=clock(),observed=Date.parse(q?.observedAt);
  if(!Number.isFinite(now)||!Number.isFinite(observed)||observed>now||now-observed>300000||q?.day!==ENTRY_HEADROOM_DAY||new Date(now).toISOString().slice(0,10)!==ENTRY_HEADROOM_DAY||new Date(observed).toISOString().slice(0,10)!==ENTRY_HEADROOM_DAY||![q?.rowsRead,q?.rowsWritten].every(v=>Number.isSafeInteger(v)&&v>=0))entryFail('UNKNOWN');
- // The previous ordinary deployment consumed 144434 reads and no writes.
+ // The previous ordinary deployment consumed 144251 reads and no writes.
  // Reserve 300000 reads, not a promise of the actual upper bound of any SELECT.
  if(q.rowsRead>=ENTRY_READ_LIMIT-ENTRY_READ_RESERVE||q.rowsWritten>=70000)entryFail('RESERVE');
  let used=0,closed=false;
