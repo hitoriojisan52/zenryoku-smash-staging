@@ -1170,6 +1170,7 @@ function developerRecoveryMode(flag,actual,old,full){
 }
 async function main(){
  let mode=process.argv[2];manual(process.env,mode);const receiptManagementRequested=activationRequest(process.env,mode);const c=readConfig(process.env);
+ const menuRename=richMenu.renameRequest(process.env,mode);
  const entryUpgradeRequested=entryStageUpgrade.requested(process.env,mode);
  const entryQuotaWitness=entryUpgradeRequested?entryStageUpgrade.parseQuotaWitness(cp.execFileSync('git',['show','-s','--format=%B',process.env.GITHUB_SHA],{cwd:ROOT,encoding:'utf8',timeout:15000,maxBuffer:65536})):null;
  if(entryUpgradeRequested){
@@ -1460,6 +1461,7 @@ async function main(){
    const messagingProof=activating?await messaging.preflight(c):null;
    const richTall=mode==='upgrade-participant-tall',priorTall=tallFromSurface(c,surface,liffId);let tallId=priorTall;
    const richReg=process.env.ZS_APP_STAGE_REGISTRATION_SKY==='20261128-registration-sky-approved';
+   if(menuRename&&(!entryState||!priorTall||!oldBot||!complete||!memberState||!guestState||!receiptUrl||!masterState||!pinState||!longState||!notificationFollowState||!notificationCronPair(surface.cron)||!smashSamplesState||!smashMemberPublicState||liffId!=='2012771887-50YzlwL5'||c.channel!=='2012771887'||c.messaging?.channel!=='2012782629'))stop('RICH_MENU_RENAME_SCOPE');
    const richV9=process.env.ZS_APP_STAGE_RICH_MENU_V9==='20261127-sky-approved';
    if(richV9&&(process.env.GITHUB_RUN_ATTEMPT!=='1'||notificationRequested||tournamentRequested||smashReadRequested||smashStoreRequested||smashExtraRequested||smashMutationRequested||dailyUpgrade||notificationActivating))stop('RICH_MENU_SKY_COMBINED_OR_RETRY');
    const richV8=process.env.ZS_APP_STAGE_RICH_MENU_V8==='20261127-v8-approved';
@@ -1993,6 +1995,12 @@ async function main(){
      const readV7Rows=()=>query(c,conf,"SELECT m.line_user_id AS sub,CASE WHEN m.is_admin=1 THEN 'admin' WHEN "+effectiveDutySql(pinState)+" THEN 'manager' ELSE 'member' END AS role,CASE WHEN EXISTS(SELECT 1 FROM app_smash_publication p WHERE p.singleton_key='smash' AND "+(smashMemberPublicAfter?mySmashMemberScopeSql:mySmashPublicationScopeSql)+") THEN 1 ELSE 0 END AS hidden FROM members m WHERE m.active=1 ORDER BY m.member_id").map(x=>({...x,hidden:x.hidden===1}));
      const current=await messaging.preflight(c,oldBot),prepared=await (richV9?richMenu.prepareV9:richV8?richMenu.prepareV8:richMenu.prepareV7)(c,current,liffId,tallId,readV7Rows());
      const result=await (richV9?richMenu.linkV9:richV8?richMenu.linkV8:richMenu.linkV7)(current,prepared,readV7Rows);console.log('ZS_APP_STAGE_RICH_MENU_'+(richV9?'V9':richV8?'V8':'V7')+'_READY: '+JSON.stringify(result));
+    }
+    if(menuRename){
+     // Reuse the existing provider preparation; no bulk/default assignment.
+     const current=await messaging.preflight(c,oldBot);
+     const result=await richMenu.prepareEntryMenus(c,current,liffId,tallId,{approved:true});
+     console.log('ZS_APP_STAGE_RICH_MENU_RENAME_READY: '+JSON.stringify(result));
     }
     if(richReg){
      if(!await inspectMembers(c))stop('REGISTRATION_SKY_ENTRY_WITNESS');
