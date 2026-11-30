@@ -159,6 +159,28 @@ for(const name of ['live.html','registration.html','guest.html','match.html','at
  // No focus, timer, observer, API or pending journal is involved.
  assert.equal(Object.hasOwn(events,'focusin'),false);assert.doesNotMatch(assets['d1-ui-interaction.js'],/localStorage|fetch\(|setTimeout|setInterval|MutationObserver|\.disabled\s*=/);
 }
+// Feature icons share the approved sprite. Exact title matching prevents suffix collisions.
+{
+ const sky=require('../scripts/sky-premium-art.cjs');
+ const titles={'📁 領収書管理':'ledger','領収書の保存状況確認':'ledger','🖥️ システム稼働状況':'settings','📨 個別フォロー通知予定':'attendance','📨 配信グループ名設定':'settings','📝 本番環境移行ツール':'visitorAdmin','👥 全ビジター申請':'visitorAdmin','🏸 試合削除履歴':'match','試合の削除履歴':'match','📋 日程削除履歴':'settings','⚙ 運用管理メニュー':'settings','利用者情報':'access','🔐 開発者の初回登録':'access'};
+ for(const [title,key] of Object.entries(titles)){
+  const html='<h2>'+title+'</h2>',decorated=sky.decorate('live.html',html);
+  assert.ok(decorated.includes('data-sky-icon="'+key+'"'),title);
+  assert.equal(decorated.replace(/<[^>]+>/g,''),title);
+  assert.equal(sky.decorate('live.html',decorated),decorated);
+ }
+ assert.equal(sky.decorate('live.html','<h2>確認</h2>'),'<h2>確認</h2>');
+ assert.equal(sky.decorate('other.html','<h2>領収書管理</h2>'),'<h2>領収書管理</h2>');
+ const live=assets['live.html'];
+ for(const [id,key] of Object.entries({d1ReceiptReviewDialog:'ledger',d1SystemStatusDialog:'settings',d1FollowPlanDialog:'attendance',d1GroupConfigDialog:'settings',d1ManualMemberDialog:'visitorAdmin',d1AllVisitorDialog:'visitorAdmin',d1MatchArchiveDialog:'match',d1ArchiveDialog:'settings',manageDialog:'settings'})){
+  const dialog=live.match(new RegExp('<dialog\\b[^>]*id="'+id+'"[\\s\\S]*?<\\/dialog>'))?.[0];
+  assert.ok(dialog&&new RegExp('<h2\\b[^>]*data-sky-icon="'+key+'"').test(dialog),id);
+ }
+ for(const [id,key] of Object.entries({d1ArchiveOpen:'settings',d1SystemStatusOpen:'settings',d1FollowPlanOpen:'attendance',d1GroupConfigOpen:'settings',d1ManualMemberOpen:'visitorAdmin',d1DeveloperEnrollOpen:'access'})){
+  const button=live.match(new RegExp('<button\\b[^>]*id="'+id+'"[^>]*>'))?.[0];
+  assert.ok(button&&button.includes('data-sky-icon="'+key+'"'),id);
+ }
+}
 console.log('Native semantic button prefixes and trusted next-operation inline error dismissal PASS');
 
 // Reviewed completed notices only; gacha persistent errors/result fences are not dismissed.
