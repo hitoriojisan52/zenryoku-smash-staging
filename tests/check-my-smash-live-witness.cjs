@@ -138,6 +138,17 @@ module.exports=async function(){
  assert.deepEqual(mySmashTitles(gameAfter),earnedBefore);
  const adminAfter=await readMySmashAdmin({...ctx({}),mySmashManagedEnabled:true});
  assert.equal(adminAfter.pools.N,50);assert.equal(adminAfter.pools.R,30);assert.equal(adminAfter.state.poolReady,1);
+ // A readiness check must generate the bounded card pool once, even as eligibility rules grow.
+ const readyPlan=sql.prepare('EXPLAIN QUERY PLAN SELECT ('+mySmashPoolReady+') AS ready').all().map(r=>r.detail);
+ assert.equal(readyPlan.filter(d=>d==='MATERIALIZE zs_ready_pool').length,1);
+ const witnessPlan=sql.prepare('EXPLAIN QUERY PLAN '+smashLiveWitnessSql(true)).all().map(r=>r.detail);
+ assert.ok(witnessPlan.filter(d=>d.includes('SEARCH o USING INDEX sqlite_autoindex_app_smash_operations_1 (member_id=? AND operation_id=?)')).length>=2);
+ for(const rarity of RARITIES){
+  sql.exec('SAVEPOINT missing_rarity');
+  try{sql.prepare('UPDATE app_smash_cards SET enabled=0 WHERE rarity=?').run(rarity);assert.equal(sql.prepare('SELECT ('+mySmashPoolReady+') AS ready').get().ready,0);}
+  finally{sql.exec('ROLLBACK TO missing_rarity; RELEASE missing_rarity');}
+ }
+ assert.equal(sql.prepare('SELECT ('+mySmashPoolReady+') AS ready').get().ready,1);
  assert.equal(adminAfter.cards.filter(c=>c.rarity==='N'||c.rarity==='R').length,80);
  const {readManagedCard,saveManagedCard}=await import('../d1-staging/app-native/my-smash-managed-card.mjs');
  const managedList=await readManagedCard(ctx({mode:'all'}));
