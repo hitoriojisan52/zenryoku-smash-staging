@@ -1,5 +1,8 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+## LINE管理者タブ改称・実登録中断（2026/11/30、#766）
+- main `e6e5b727` PR CI4/4、Pages46405629250成功。Worker46405630685/job141803688594：無料枠事前確認 read2984097/write1131、ENTRY_CORE_READY等のWorker配備witness成功、LINE新版登録で11:11:25Z `ZS_APP_STAGE_NO_GO_RICH_MENU`。登録段階不明、旧marker再実行禁止。専用読取診断は既存quota-only共有排他で検証LINEのbot/endpoint照合、V9/V10/V11定義・alias・新版画像のみ匿名集計（最大54要求、単回、結果不明停止）。Worker再配備、D1 SQL、通知、ユーザー割当、メニュー書込・削除なし。結果照合後に不足分のみの安全な復旧を判断。旧47 GAS_ONLY、本番・実データ変更なし。
+
 ## 大会エントリー・登録/提出UX改善（2026/11/30）
 - #731 ユーザー実機で協会一覧/要項文字/Excel構造取得成功。CP58/59: 大会名・会場分離、種目・ランク自動候補、登録画面簡素化、共通通知/確認、保存済みExcel原本と厳密一致設定の自動再利用、出力前確認を維持。既存共通部品へインラインownerの明示opt-in、大会画面のみ通知消去をクリック成立後に変更。最新main e6e5b727 の並行変更保持。ローカルNode documents/association/native/routesとChromium association/browser/export全成功、SQL基準一致。Library CP59保存・実機/実資料の全件解析・結合CI・配備未確認。実DDL/実業務データ/実通知/報酬/LINE設定/本番/有料化なし。旧47 GAS_ONLY。
 
