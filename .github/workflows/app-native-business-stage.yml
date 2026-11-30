@@ -154,7 +154,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   offline-safety:
-    if: github.event_name != 'push' || (!startsWith(github.event.head_commit.message, 'approved-d1-quota-preflight-20261130:') && !startsWith(github.event.head_commit.message, 'approved-d1-quota-preflight-20261130-analytics:') && !startsWith(github.event.head_commit.message, 'approved-cron-inspect-20261130:') && !startsWith(github.event.head_commit.message, 'approved-menu-rename-inspect-20261130:'))
+    if: github.event_name != 'push' || (!startsWith(github.event.head_commit.message, 'approved-d1-quota-preflight-20261130:') && !startsWith(github.event.head_commit.message, 'approved-d1-quota-preflight-20261130-analytics:') && !startsWith(github.event.head_commit.message, 'approved-cron-inspect-20261130:') && !startsWith(github.event.head_commit.message, 'approved-menu-rename-inspect-20261130:') && !startsWith(github.event.head_commit.message, 'approved-menu-rename-alias-recovery-20261130:'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -216,10 +216,10 @@ jobs:
           node tests/check-d1-phase38-route-contract.cjs
   # Quota-only diagnostic: same shared lock, no D1 SQL or deployment.
   quota-preflight:
-    if: github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.ref == 'refs/heads/main' && github.event_name == 'push' && github.run_attempt == 1 && (startsWith(github.event.head_commit.message, 'approved-d1-quota-preflight-20261130-analytics:') || startsWith(github.event.head_commit.message, 'approved-cron-inspect-20261130:') || startsWith(github.event.head_commit.message, 'approved-menu-rename-inspect-20261130:'))
+    if: github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.ref == 'refs/heads/main' && github.event_name == 'push' && github.run_attempt == 1 && (startsWith(github.event.head_commit.message, 'approved-d1-quota-preflight-20261130-analytics:') || startsWith(github.event.head_commit.message, 'approved-cron-inspect-20261130:') || startsWith(github.event.head_commit.message, 'approved-menu-rename-inspect-20261130:') || startsWith(github.event.head_commit.message, 'approved-menu-rename-alias-recovery-20261130:'))
     environment: app-native-business-stage
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: ${{ startsWith(github.event.head_commit.message, 'approved-menu-rename-alias-recovery-20261130:') && 6 || 3 }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -249,6 +249,14 @@ jobs:
         if: startsWith(github.event.head_commit.message, 'approved-menu-rename-inspect-20261130:')
         env:
           ZS_MENU_RENAME_INSPECT: approved-menu-rename-inspect-20261130
+          ZS_APP_STAGE_ORIGIN: ${{ vars.ZS_APP_STAGE_ORIGIN }}
+          ZS_APP_STAGE_MESSAGING_CHANNEL_ID: ${{ vars.ZS_APP_STAGE_MESSAGING_CHANNEL_ID }}
+          ZS_APP_STAGE_MESSAGING_SECRET: ${{ secrets.ZS_APP_STAGE_MESSAGING_SECRET }}
+        run: node scripts/app-native-rich-menu-deploy.cjs
+      - name: Recover only missing LINE menu aliases
+        if: startsWith(github.event.head_commit.message, 'approved-menu-rename-alias-recovery-20261130:')
+        env:
+          ZS_MENU_RENAME_RECOVERY: approved-menu-rename-alias-recovery-20261130
           ZS_APP_STAGE_ORIGIN: ${{ vars.ZS_APP_STAGE_ORIGIN }}
           ZS_APP_STAGE_MESSAGING_CHANNEL_ID: ${{ vars.ZS_APP_STAGE_MESSAGING_CHANNEL_ID }}
           ZS_APP_STAGE_MESSAGING_SECRET: ${{ secrets.ZS_APP_STAGE_MESSAGING_SECRET }}
@@ -289,7 +297,7 @@ jobs:
           RECEIPT_PUBLIC_KEY: ${{ needs.receipt-discovery-key.outputs.public_key }}
         run: bash scripts/native-receipt-helper-discover.sh
   manual-new-business-stage-only:
-    if: always() && github.ref == 'refs/heads/main' && github.run_attempt == 1 && (github.event_name == 'workflow_dispatch' || github.event_name == 'push') && !startsWith(github.event.head_commit.message, 'approved-d1-quota-preflight-20261130:') && !startsWith(github.event.head_commit.message, 'approved-d1-quota-preflight-20261130-analytics:') && !startsWith(github.event.head_commit.message, 'approved-cron-inspect-20261130:') && !startsWith(github.event.head_commit.message, 'approved-menu-rename-inspect-20261130:') && needs.offline-safety.result == 'success' && ((startsWith(github.event.head_commit.message, 'approved-receipt-activation-20261124:') && needs.receipt-discovery.result == 'success') || (!startsWith(github.event.head_commit.message, 'approved-receipt-activation-20261124:') && needs.receipt-discovery.result == 'skipped'))
+    if: always() && github.ref == 'refs/heads/main' && github.run_attempt == 1 && (github.event_name == 'workflow_dispatch' || github.event_name == 'push') && !startsWith(github.event.head_commit.message, 'approved-d1-quota-preflight-20261130:') && !startsWith(github.event.head_commit.message, 'approved-d1-quota-preflight-20261130-analytics:') && !startsWith(github.event.head_commit.message, 'approved-cron-inspect-20261130:') && !startsWith(github.event.head_commit.message, 'approved-menu-rename-inspect-20261130:') && !startsWith(github.event.head_commit.message, 'approved-menu-rename-alias-recovery-20261130:') && needs.offline-safety.result == 'success' && ((startsWith(github.event.head_commit.message, 'approved-receipt-activation-20261124:') && needs.receipt-discovery.result == 'success') || (!startsWith(github.event.head_commit.message, 'approved-receipt-activation-20261124:') && needs.receipt-discovery.result == 'skipped'))
     needs: [offline-safety, receipt-discovery]
     runs-on: ubuntu-latest
     timeout-minutes: 30

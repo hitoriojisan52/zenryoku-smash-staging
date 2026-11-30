@@ -337,7 +337,7 @@ async function prepareEntryMenus(c,proof,full,tallId,{approved=false,fetcher=fet
 }
 // One-shot read-only inspection after an uncertain menu registration. No user
 // lookups, D1, provider menu writes, or retries. Report fixed keys/counts only.
-async function inspectRenameCatalog(token,fetcher=fetch){
+async function readRenameCatalog(token,fetcher=fetch){
  const m=await import('../d1-staging/app-native/rich-menu.mjs'),opts={fetcher};
  // V9-V11 do not use the Tall URI (the V8+ roster opens Full LIFF).
  const tall='2012771887-InspectOnly',defs=Object.fromEntries([9,10,11].map(v=>[v,m.tabbedDefinitions(m.STAGE_LIFF,tall,v)]));
@@ -373,24 +373,64 @@ async function inspectRenameCatalog(token,fetcher=fetch){
   if(groupHashes.has(group)&&groupHashes.get(group)!==hash&&!badGroups.has(group)){badGroups.add(group);d.imageGroupsDiffer++;}
   if(!groupHashes.has(group))groupHashes.set(group,hash);
  }
- return result;
+ return {result,list,aliases,pending};
 }
-async function inspectRenameMain(env,fetcher=fetch){
- if(env.GITHUB_REPOSITORY!=='hitoriojisan52/zenryoku-smash-staging'||env.GITHUB_REF!=='refs/heads/main'||env.GITHUB_EVENT_NAME!=='push'||env.GITHUB_RUN_ATTEMPT!=='1'||env.ZS_MENU_RENAME_INSPECT!=='approved-menu-rename-inspect-20261130'||env.ZS_APP_STAGE_MESSAGING_CHANNEL_ID!=='2012782629'||!/^https:\/\/zenryoku-smash-app-native-business-stage\.[a-z0-9.-]+\.workers\.dev$/.test(env.ZS_APP_STAGE_ORIGIN||'')||!/^[a-f0-9]{32}$/i.test(env.ZS_APP_STAGE_MESSAGING_SECRET||''))noGo();
+async function inspectRenameCatalog(token,fetcher=fetch){return (await readRenameCatalog(token,fetcher)).result;}
+// The failed registration left exactly 48 complete definitions/images and no
+// new aliases. Resume only that observed state, never create menus or images.
+async function recoverRenameAliases(token,fetcher=fetch,{approved=false,report=()=>{}}={}){
+ if(!approved)noGo();
+ const m=await import('../d1-staging/app-native/rich-menu.mjs'),opts={fetcher};
+ const before=await readRenameCatalog(token,fetcher),r=before.result;
+ const exact=v=>{const d=r.versions[v];return d.definitions===24&&d.exact===24&&d.unknownNames===0&&d.unknownAliases===0&&d.mismatchedKeys.length===0&&d.missingKeys.length===0;};
+ const newReady=v=>{const d=r.versions[v];return exact(v)&&d.aliases===0&&d.images===24&&d.missingImages===0&&d.invalidImages===0&&d.imageGroupsDiffer===0;};
+ if(r.totalMenus!==136||r.totalAliases!==73||r.defaultPresent||r.imageReadStopped||!exact(9)||r.versions[9].matchedAliases!==24||!newReady(10)||!newReady(11)||before.pending.length!==48)noGo();
+ const aliases=before.pending.map(({v,key,id})=>({richMenuAliasId:m.tabAlias(key,v),richMenuId:id}));
+ if(new Set(aliases.map(a=>a.richMenuAliasId)).size!==48||new Set(aliases.map(a=>a.richMenuId)).size!==48||aliases.some(a=>!/^[a-z0-9_-]{1,32}$/.test(a.richMenuAliasId)))noGo();
+ const ordered=(a,key)=>Array.isArray(a)?a.slice().sort((x,y)=>x[key].localeCompare(y[key])):null;
+ const witness=async expected=>{
+  const current=(await m.menuApi(token,'/richmenu/list',opts))?.richmenus;
+  const actual=(await m.menuApi(token,'/richmenu/alias/list',opts))?.aliases;
+  const defaultMenu=await m.menuApi(token,'/user/all/richmenu',{...opts,missing:true});
+  if(defaultMenu!==null||!m.same(ordered(current,'richMenuId'),ordered(before.list,'richMenuId'))||!m.same(ordered(actual,'richMenuAliasId'),ordered(expected,'richMenuAliasId')))noGo();
+ };
+ // Compare inventories by ID, not provider response order.
+ await witness(before.aliases);report({phase:'preflight',accepted:0});
+ let accepted=0;
+ for(const alias of aliases){
+  // Exactly one attempt per absent alias. On uncertain response stop; don't retry.
+  await m.menuApi(token,'/richmenu/alias',{...opts,method:'POST',body:alias});accepted++;
+  report({phase:'alias',accepted});
+ }
+ await witness([...before.aliases,...aliases]);
+ return {createdAliases:accepted,menusReused:48,imagesReused:48,oldAliasesRetained:73,defaultSet:false,linked:0};
+}
+async function inspectRenameMain(env,fetcher=fetch,report=()=>{}){
+ const recover=env.ZS_MENU_RENAME_RECOVERY==='approved-menu-rename-alias-recovery-20261130';
+ if(recover&&env.ZS_MENU_RENAME_INSPECT||!recover&&env.ZS_MENU_RENAME_RECOVERY)noGo();
+ if(env.GITHUB_REPOSITORY!=='hitoriojisan52/zenryoku-smash-staging'||env.GITHUB_REF!=='refs/heads/main'||env.GITHUB_EVENT_NAME!=='push'||env.GITHUB_RUN_ATTEMPT!=='1'||!recover&&env.ZS_MENU_RENAME_INSPECT!=='approved-menu-rename-inspect-20261130'||env.ZS_APP_STAGE_MESSAGING_CHANNEL_ID!=='2012782629'||!/^https:\/\/zenryoku-smash-app-native-business-stage\.[a-z0-9.-]+\.workers\.dev$/.test(env.ZS_APP_STAGE_ORIGIN||'')||!/^[a-f0-9]{32}$/i.test(env.ZS_APP_STAGE_MESSAGING_SECRET||''))noGo();
  const c={origin:env.ZS_APP_STAGE_ORIGIN,messaging:{channel:env.ZS_APP_STAGE_MESSAGING_CHANNEL_ID,secret:env.ZS_APP_STAGE_MESSAGING_SECRET}};
- const deadline=AbortSignal.timeout(150000);let calls=0;
- const bounded=(url,o)=>{
+ const deadline=AbortSignal.timeout(recover?300000:150000);let calls=0;
+ const bounded=async(url,o)=>{
   const u=new URL(url);
   const tokenRequest=url==='https://api.line.me/oauth2/v3/token'&&o.method==='POST';
   const read=o.method==='GET'&&(u.origin==='https://api.line.me'&&['/v2/bot/info','/v2/bot/channel/webhook/endpoint','/v2/bot/richmenu/list','/v2/bot/richmenu/alias/list','/v2/bot/user/all/richmenu'].includes(u.pathname)||u.origin==='https://api-data.line.me'&&/^\/v2\/bot\/richmenu\/richmenu-[0-9a-f]{32}\/content$/.test(u.pathname))&&!u.search&&!u.hash;
-  if(!tokenRequest&&!read||++calls>54||deadline.aborted)noGo();
-  return fetcher(url,{...o,signal:AbortSignal.any([deadline,o.signal])});
+  let aliasWrite=false;
+  if(recover&&url==='https://api.line.me/v2/bot/richmenu/alias'&&o.method==='POST'){
+   const body=JSON.parse(o.body);
+   aliasWrite=Object.keys(body).length===2&&/^zs-v(?:10|11)-[a-z0-9-]{1,24}$/.test(body.richMenuAliasId||'')&&/^richmenu-[0-9a-f]{32}$/.test(body.richMenuId||'');
+  }
+  if(!tokenRequest&&!read&&!aliasWrite||++calls>(recover?108:54)||deadline.aborted)noGo();
+  const res=await fetcher(url,{...o,signal:AbortSignal.any([deadline,o.signal])});
+  if(aliasWrite&&!res.ok)report({phase:'provider_rejected',status:res.status});
+  return res;
  };
  const proof=await require('./app-native-messaging-deploy.cjs').preflight(c,null,bounded);
  if(proof.prior?.active!==true||proof.prior.endpoint!==c.origin+'/d1-app/v1/line/webhook')noGo();
- return await inspectRenameCatalog(proof.token,bounded);
+ return recover?recoverRenameAliases(proof.token,bounded,{approved:true,report}):inspectRenameCatalog(proof.token,bounded);
 }
 if(require.main===module){
- inspectRenameMain(process.env).then(r=>console.log('ZS_MENU_RENAME_INSPECT_RESULT: '+JSON.stringify(r))).catch(()=>{console.error('ZS_MENU_RENAME_INSPECT_UNCONFIRMED');process.exitCode=1;});
+ const recovery=!!process.env.ZS_MENU_RENAME_RECOVERY,tag=recovery?'ZS_MENU_RENAME_ALIAS_RECOVERY':'ZS_MENU_RENAME_INSPECT';
+ inspectRenameMain(process.env,fetch,p=>console.log(tag+'_PROGRESS: '+JSON.stringify(p))).then(r=>console.log(tag+'_RESULT: '+JSON.stringify(r))).catch(()=>{console.error(tag+'_UNCONFIRMED');process.exitCode=1;});
 }
-module.exports={inspectRenameCatalog,inspectRenameMain,renameRequest,prepareEntryMenus,provisionRegistrationSky,renderSky,prepareV9,linkV9,prepareV8,linkV8,prepareV7,linkV7,prepareV6,linkV6,render,provision,prepareV2,linkV2,prepareV3,linkV3,prepareV4,linkV4,prepareV5,linkV5,checkPng};
+module.exports={recoverRenameAliases,inspectRenameCatalog,inspectRenameMain,renameRequest,prepareEntryMenus,provisionRegistrationSky,renderSky,prepareV9,linkV9,prepareV8,linkV8,prepareV7,linkV7,prepareV6,linkV6,render,provision,prepareV2,linkV2,prepareV3,linkV3,prepareV4,linkV4,prepareV5,linkV5,checkPng};

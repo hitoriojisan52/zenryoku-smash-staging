@@ -221,6 +221,22 @@ const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite')
  const removed=aliases.pop();const partial=await inspectRenameCatalog(token,readOnly);assert.equal(partial.versions[11].matchedAliases,23);aliases.push(removed);
  const broken=await inspectRenameCatalog(token,async(url,o)=>url.includes('/content')?new Response(null,{status:429}):readOnly(url,o));assert.equal(broken.imageReadStopped,true);assert.equal(mutations.length,diagBefore);
  await assert.rejects(()=>inspectRenameMain({},()=>{throw Error('must not contact LINE');}));
+ const {recoverRenameAliases}=require('../scripts/app-native-rich-menu-deploy.cjs');
+ const added=aliases.splice(73),beforeRecovery=mutations.length,progress=[];
+ assert.equal(added.length,48);
+ await assert.rejects(()=>recoverRenameAliases(token,fake));assert.equal(mutations.length,beforeRecovery);
+ // A changed inventory cannot be used as permission to write.
+ aliases.push(added[0]);await assert.rejects(()=>recoverRenameAliases(token,fake,{approved:true}));assert.equal(mutations.length,beforeRecovery);aliases.pop();
+ const interrupted=async(url,o)=>{if(url.endsWith('/richmenu/alias')&&o.method==='POST'){await fake(url,o);throw Error('unknown');}return fake(url,o);};
+ await assert.rejects(()=>recoverRenameAliases(token,interrupted,{approved:true}));assert.equal(mutations.length,beforeRecovery+1);
+ await assert.rejects(()=>recoverRenameAliases(token,fake,{approved:true}));assert.equal(mutations.length,beforeRecovery+1);
+ aliases.pop(); // reset the synthetic fixture only
+ // LINE can return list/alias arrays in a different order between reads.
+ const reads={aliases:0,richmenus:0};
+ const shuffled=async(url,o)=>{const res=await fake(url,o);if(url.endsWith('/richmenu/list')||url.endsWith('/alias/list')){const json=await res.json(),key=url.endsWith('/alias/list')?'aliases':'richmenus';if(++reads[key]%2===0)json[key].reverse();return Response.json(json);}return res;};
+ assert.deepEqual(await recoverRenameAliases(token,shuffled,{approved:true,report:p=>progress.push(p)}),{createdAliases:48,menusReused:48,imagesReused:48,oldAliasesRetained:73,defaultSet:false,linked:0});
+ assert.equal(progress.at(-1).accepted,48);assert.equal(records.length,136);assert.equal(aliases.length,121);assert.deepEqual(aliases.slice(73),added);assert.equal(mutations.slice(beforeRecovery).every(x=>x==='alias'),true);
+ const finalRecoveryWrites=mutations.length;await assert.rejects(()=>recoverRenameAliases(token,fake,{approved:true}));assert.equal(mutations.length,finalRecoveryWrites);
  console.log('Entry menu: 48 isolated definitions, old images/aliases preserved, open/close, stale state, incomplete fallback, no relink on prepare PASS');
  console.log('Sky registration: one full-size entry, image verified before alias, incomplete fallback, role switching, no default or bulk PASS');
  console.log('Sky V9: identical V8 interactions, six new images, old aliases retained, single validation user, incomplete fallback PASS');
