@@ -693,14 +693,30 @@ const {DatabaseSync}=require('node:sqlite');
    assert.equal((await reqEntry('list',{...bh,'x-csrf-token':'wrong'},{})).status,403);
    assert.equal((await session(boundUser,ee)).tournamentEntryAvailable,true);
    assert.equal((await reqEntry('profiles',bh,{})).status,403);
-   // Real authenticated HTTP association routes, bounded mock upstream only.
+   // Use the actual outer deployment Worker, not only the inner BFF. The
+   // fixture's session is unchanged; only the synthetic origin/guard is set.
+   const {handleBusinessStage}=await import('../d1-staging/app-native/business-stage-worker.mjs');
+   const {entryRoutes}=await import('../d1-staging/app-native/tournament-entry-routes.mjs');
+   const stageOrigin='https://zenryoku-smash-app-native-business-stage.fixture.workers.dev';
+   sql.exec("CREATE TABLE IF NOT EXISTS zs_app_business_stage_guard(marker TEXT PRIMARY KEY,auth_only INTEGER NOT NULL); INSERT OR IGNORE INTO zs_app_business_stage_guard(marker,auth_only) VALUES('ZS_APP_NATIVE_BUSINESS_STAGE_20261124',1)");
+   const stageEnv={...ee,APP_NATIVE_BFF_ORIGIN:stageOrigin,APP_NATIVE_BUSINESS_ENABLED:'false',ZS_APP_STAGE_AUTH_ONLY:'true',ZS_APP_STAGE_SETUP_ONLY:'true',APP_NATIVE_SETUP_ENABLED:'true',PHASE39_BOOTSTRAP_KEY:'a'.repeat(64),PHASE39_BOOTSTRAP_SUB_SHA256:'b'.repeat(64),ZS_APP_STAGE_MEMBER_ENABLED:'true'};
    const associationOrigin='https://ichikawabad.cloudfree.jp';let associationCalls=[];
-   const associationHttp=(head,fetcher)=>handle(req('tournament-entry/association-list','POST',head,{}),ee,{clock:()=>now,fetchImpl:fetcher});
+   const stageEntry=(route,head,body,fetcher,env=stageEnv)=>handleBusinessStage(new Request(stageOrigin+P+'tournament-entry/'+route,{method:'POST',headers:{...head,origin:stageOrigin},body:JSON.stringify(body)}),env,{clock:()=>now,fetchImpl:fetcher});
+   const noUpstream=async()=>{throw Error('anonymous or forbidden request must never fetch upstream');};
+   const anonymous={'x-zs-request':'1','content-type':'application/json','sec-fetch-site':'same-origin'};
+   for(const route of entryRoutes(P).values())assert.equal((await stageEntry(route.name,anonymous,{},noUpstream)).status,401,'outer Worker must route '+route.name);
+   for(const route of ['association-list','association-detail'])assert.equal((await stageEntry(route,anonymous,{},noUpstream,{...stageEnv,APP_NATIVE_TOURNAMENT_ENTRY_ENABLED:'false'})).status,404);
+   assert.equal((await stageEntry('unknown',anonymous,{},noUpstream)).status,404);
+   const associationHttp=(head,fetcher)=>stageEntry('association-list',head,{},fetcher);
    const refusal=async(url,opt)=>{associationCalls.push(url);assert.equal(opt.redirect,'manual');assert.equal(opt.credentials,'omit');return new Response(null,{status:429});};
    assert.equal((await associationHttp(bh,refusal)).status,403);assert.equal(associationCalls.length,0);
    const deniedAssociation=await associationHttp(ah,refusal);assert.equal(deniedAssociation.status,503);assert.deepEqual(await deniedAssociation.json(),{ok:false,error:'unavailable',detail:'ENTRY_ASSOCIATION_REFUSED'});assert.deepEqual(associationCalls,[associationOrigin+'/gyouji.html']);
-   associationCalls=[];const listAssociation=await associationHttp(ah,async(url,opt)=>{associationCalls.push(url);assert.equal(opt.redirect,'manual');if(url===associationOrigin+'/index.html')return new Response('<a href="gyouji.html">行事予定</a>');if(url===associationOrigin+'/gyouji.html')return new Response('<h2>2026年度</h2><table><tr><th>日付</th><th>大会名</th></tr><tr><td>1月9日</td><td>架空大会<br>架空体育館</td></tr></table>');throw Error('unexpected fixture URL');});
+   associationCalls=[];const listAssociation=await associationHttp(ah,async(url,opt)=>{associationCalls.push(url);assert.equal(opt.redirect,'manual');if(url===associationOrigin+'/index.html')return new Response('<a href="gyouji.html">行事予定</a>');if(url===associationOrigin+'/gyouji.html')return new Response('<h2>2026年度</h2><table><tr><th>日付</th><th>大会名</th><th>案内・申込</th></tr><tr><td>1月9日</td><td>架空大会<br>架空体育館</td><td><a href="fixture.pdf">要項</a></td></tr></table>');throw Error('unexpected fixture URL');});
    assert.equal(listAssociation.status,200);const listAssociationData=(await listAssociation.json()).data;assert.equal(listAssociationData.events[0].title,'架空大会');assert.equal(listAssociationData.events[0].dates[0],'2027-01-09');assert.match(listAssociationData.events[0].token,/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{43}$/);assert.deepEqual(associationCalls,[associationOrigin+'/gyouji.html']);
+   const signedSelection={token:listAssociationData.events[0].token};associationCalls=[];
+   const documentFetch=async(url,opt)=>{associationCalls.push(url);assert.equal(url,associationOrigin+'/fixture.pdf');assert.equal(opt.redirect,'manual');assert.equal(opt.credentials,'omit');return new Response('%PDF-1.4\nfixture',{headers:{'content-type':'application/pdf'}});};
+   assert.equal((await stageEntry('association-detail',bh,signedSelection,documentFetch)).status,403);assert.equal(associationCalls.length,0);
+   const detailResponse=await stageEntry('association-detail',ah,signedSelection,documentFetch);assert.equal(detailResponse.status,200);const detailData=(await detailResponse.json()).data;assert.equal(detailData.files.length,1);assert.equal(detailData.files[0].kind,'guidance');assert.equal(Buffer.from(detailData.files[0].base64,'base64').toString(),'%PDF-1.4\nfixture');assert.deepEqual(associationCalls,[associationOrigin+'/fixture.pdf']);
    const mid=boundI.memberId,day='2027-01-10';
    await data('profile',ah,{operationId:'entry-http-profile-1',memberId:mid,expectedVersion:0,gender:'female',birthDate:'1995-04-10',associationYears:[{year:2026,status:'registered'}]});
    const t={operationId:'entry-http-cup-1',tournamentId:'entry-http-cup',expectedVersion:0,name:'架空大会',eventDate:day,venue:'架空会場',recruitmentOpen:true,recruitmentDeadline:null,associationDeadline:null,categories:[{id:'single',name:'シングルス',playerCount:1,genderRule:'any',ranks:['3部'],rankKind:'singles'}]};
