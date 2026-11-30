@@ -5,7 +5,7 @@ const MARK='ZS_APP_NATIVE_BUSINESS_STAGE_20261124',DBNAME='zenryoku-smash-app-na
 const LABELS=['state','members','pools','lr','cards','samples','managed','initialization'];
 const fail=x=>{throw Error('SMASH_ADMIN_INSPECT_'+x);};
 function classify(s){s=typeof s==='string'?s:'';return /free tier daily row (read|write) limit/i.test(s)?'DAILY_QUOTA':/overloaded|CPU time limit|memory limit|resources consumed/i.test(s)?'RESOURCE_LIMIT':/no such (column|table)|syntax error|SQLITE_ERROR|parser stack|expression tree|too many terms/i.test(s)?'SQL_ERROR':/timed out|timeout/i.test(s)?'TIMEOUT':/unauthorized|forbidden|permission/i.test(s)?'ACCESS_DENIED':'UNCLASSIFIED';}
-function scope(e){return e.GITHUB_REPOSITORY==='hitoriojisan52/zenryoku-smash-staging'&&e.GITHUB_REF==='refs/heads/main'&&e.GITHUB_EVENT_NAME==='push'&&e.GITHUB_RUN_ATTEMPT==='1'&&e.ZS_SMASH_ADMIN_INSPECT==='approved-smash-admin-read-inspect-20261130'&&e.ZS_APP_STAGE_READY==='true';}
+function scope(e,marker='approved-smash-admin-read-inspect-20261130'){return e.GITHUB_REPOSITORY==='hitoriojisan52/zenryoku-smash-staging'&&e.GITHUB_REF==='refs/heads/main'&&e.GITHUB_EVENT_NAME==='push'&&e.GITHUB_RUN_ATTEMPT==='1'&&e.ZS_SMASH_ADMIN_INSPECT===marker&&e.ZS_APP_STAGE_READY==='true';}
 async function inspect(env,{fetcher=fetch,now=new Date(),log=console.log,quota=checkQuota,statements}={}){
  if(!scope(env))fail('SCOPE');
  const account=env.ZS_APP_STAGE_ACCOUNT_ID,id=env.ZS_APP_STAGE_DB_ID,token=env.ZS_APP_STAGE_D1_TOKEN,analytics=env.ZS_APP_STAGE_ANALYTICS_TOKEN;
@@ -49,5 +49,31 @@ async function inspect(env,{fetcher=fetch,now=new Date(),log=console.log,quota=c
  }
  return {status:'ok',results,used};
 }
-if(require.main===module)inspect(process.env).catch(e=>{console.error(/^SMASH_ADMIN_INSPECT_[A-Z_]+$/.test(e?.message||'')?e.message:'SMASH_ADMIN_INSPECT_UNKNOWN');process.exitCode=1;});
-module.exports={inspect,classify,scope};
+// Fixed incident window around the screenshot timestamp (UTC). Aggregate Worker outcomes,
+// not HTTP status codes or a route-specific trace. Only Analytics read permission is supplied.
+const RUNTIME_MARK='approved-smash-runtime-inspect-20261130',WORKER='zenryoku-smash-app-native-business-stage',START='2026-11-30T13:58:00Z',END='2026-11-30T14:04:00Z';
+async function inspectRuntime(env,{fetcher=fetch}={}){
+ if(!scope(env,RUNTIME_MARK))fail('SCOPE');
+ const account=env.ZS_APP_STAGE_ACCOUNT_ID,token=env.ZS_APP_STAGE_ANALYTICS_TOKEN;
+ if(!/^[a-f0-9]{32}$/i.test(account||'')||!/^\S{20,500}$/.test(token||''))fail('CONFIG');
+ const query='query SmashWorkerIncident($accountTag: string!) { viewer { accounts(filter:{accountTag:$accountTag}) { workersInvocationsAdaptive(limit:20,filter:{scriptName:"'+WORKER+'",datetime_geq:"'+START+'",datetime_lt:"'+END+'"}) { dimensions { scriptName status } sum { requests errors subrequests } quantiles { cpuTimeP50 cpuTimeP99 } } } } }';
+ let r,b;try{r=await fetcher('https://api.cloudflare.com/client/v4/graphql',{method:'POST',redirect:'manual',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify({query,variables:{accountTag:account}}),signal:AbortSignal.timeout(15000)});}catch{fail('RUNTIME_TRANSPORT');}
+ if(r?.status===401||r?.status===403)fail('RUNTIME_ACCESS');
+ if(r?.status===429)fail('RUNTIME_RATE_LIMIT');
+ if(r?.ok!==true||r.redirected!==false)fail('RUNTIME_UNAVAILABLE');
+ try{b=await r.json();}catch{fail('RUNTIME_SHAPE');}
+ const accounts=b?.data?.viewer?.accounts,rows=accounts?.[0]?.workersInvocationsAdaptive;
+ if((b?.errors!=null&&(!Array.isArray(b.errors)||b.errors.length))||!Array.isArray(accounts)||accounts.length!==1||!Array.isArray(rows)||rows.length>=20)fail('RUNTIME_SHAPE');
+ const statuses=new Set(['success','clientDisconnected','scriptThrewException','exceededResources','internalError']),seen=new Set(),out=[];
+ for(const row of rows){
+  const d=row?.dimensions,s=row?.sum,q=row?.quantiles;
+  if(d?.scriptName!==WORKER||!statuses.has(d?.status)||seen.has(d.status)||![s?.requests,s?.errors,s?.subrequests].every(x=>Number.isFinite(x)&&x>=0)||![q?.cpuTimeP50,q?.cpuTimeP99].every(x=>x===null||Number.isFinite(x)&&x>=0))fail('RUNTIME_SHAPE');
+  seen.add(d.status);out.push({status:d.status,requests:s.requests,errors:s.errors,subrequests:s.subrequests,cpuTimeP50Us:q.cpuTimeP50,cpuTimeP99Us:q.cpuTimeP99});
+ }
+ return {start:START,end:END,state:out.length?'observed':'no_data',outcomes:out};
+}
+if(require.main===module){
+ const e=process.env;
+ (e.ZS_SMASH_ADMIN_INSPECT===RUNTIME_MARK?inspectRuntime(e).then(r=>console.log('SMASH_ADMIN_RUNTIME_RESULT '+JSON.stringify(r))):inspect(e)).catch(e=>{console.error(/^SMASH_ADMIN_INSPECT_[A-Z_]+$/.test(e?.message||'')?e.message:'SMASH_ADMIN_INSPECT_UNKNOWN');process.exitCode=1;});
+}
+module.exports={inspect,classify,scope,inspectRuntime};
