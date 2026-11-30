@@ -33,3 +33,29 @@ seen=[];const redirects=await readAssociationDetail({...args,body:{token},associ
 console.log('PASS bounded upstream requests including redirects, no repeat URL, refusal/network stop, partial documents retained');
 seen=[];await assert.rejects(fetchAssociationSchedule({fetcher:async u=>{seen.push(u);return new Response(null,{status:302,headers:{location:'https://evil.example/'}})}}));assert.equal(seen.length,1);
 seen=[];await assert.rejects(fetchAssociationSchedule({fetcher:async u=>{seen.push(u);return new Response('x',{headers:{'content-length':'1048577'}})}}));assert.equal(seen.length,1);
+
+// Legacy markup: declared CP932 with an invalid byte outside the schedule.
+// Preserve good rows; never use a replacement character as a candidate or URL.
+const separate=`<meta charset="Shift_JIS"><h2>2026年度</h2><table><tr><th>日 付</th><th>大会名</th><th>会場</th><th>案内・申込</th></tr><tr><td>1月 9日</td><td>架空大会</td><td>架空体育館</td><td><a href="ok.pdf">要項</a></td></tr></table>`;
+const damaged=Buffer.concat([execFileSync('iconv',['-f','UTF-8','-t','CP932'],{input:separate+'<footer>'}),Buffer.from([0x81,0x20]),Buffer.from('</footer>')]);
+assert.throws(()=>new TextDecoder('shift-jis',{fatal:true}).decode(damaged));
+const recovered=decodeAssociationHtml(damaged,'text/html; charset=ISO-8859-1');assert(recovered.includes('\uFFFD'));const recoveredList=parseAssociationSchedule(recovered,origin+'/gyouji.html');assert.equal(recoveredList.events[0].venue,'架空体育館');assert.equal(recoveredList.events[0].requiresReview,false);assert(recoveredList.warnings.length);
+assert.equal(decodeAssociationHtml(sjis,'text/html; charset=utf-8'),page);
+assert.throws(()=>parseAssociationSchedule(recovered.replace('架空大会','架空\uFFFD大会'),origin+'/gyouji.html'),e=>e.detail==='ENTRY_ASSOCIATION_DECODE');
+assert.throws(()=>parseAssociationSchedule(recovered.replace('1月 9日','1月 \uFFFD日'),origin+'/gyouji.html'),e=>e.detail==='ENTRY_ASSOCIATION_DECODE');
+assert.throws(()=>parseAssociationSchedule(recovered.replace('架空体育館','架空\uFFFD体育館'),origin+'/gyouji.html'),e=>e.detail==='ENTRY_ASSOCIATION_DECODE');
+for(const url of ['/\uFFFD.pdf','/%EF%BF%BD.pdf','/&#65533;.pdf'])assert.throws(()=>associationUrl(url));
+assert.equal(parseAssociationSchedule(recovered.replace('ok.pdf','\uFFFD.pdf'),origin+'/gyouji.html').events[0].documents.length,0);
+assert.equal(parseAssociationSchedule(recovered.replace('>要項<','>要\uFFFD項<'),origin+'/gyouji.html').events[0].documents.length,0);
+for(const [status,detail] of [[403,'REFUSED'],[429,'REFUSED'],[503,'HTTP']]){let n=0;await assert.rejects(readAssociationList({...args,body:{},associationFetcher:async()=>{n++;return new Response(null,{status})}}),e=>e.code==='unavailable'&&e.detail==='ENTRY_ASSOCIATION_'+detail);assert.equal(n,1);}
+for(const [error,detail] of [[new Error('private diagnostic'),'NETWORK'],[new DOMException('timeout','TimeoutError'),'TIMEOUT']]){let n=0;await assert.rejects(readAssociationList({...args,body:{},associationFetcher:async()=>{n++;throw error}}),e=>e.code==='unavailable'&&e.detail==='ENTRY_ASSOCIATION_'+detail&&!e.message.includes('private diagnostic'));assert.equal(n,1);}
+let n=0;await assert.rejects(readAssociationList({...args,body:{},associationFetcher:async()=>{n++;return new Response(n===1?home:'<h2>2026年度</h2>no table')}}),e=>e.detail==='ENTRY_ASSOCIATION_LAYOUT');assert.equal(n,3);
+console.log('PASS legacy charset recovery, separate venue, malformed field/URL exclusion, bounded diagnostics');
+
+const {entryRoutes,entryAssociationErrorDetail}=await import('../d1-staging/app-native/tournament-entry-routes.mjs');
+const routeMap=entryRoutes('/d1-app/v1/'),listRoute=routeMap.get('/d1-app/v1/tournament-entry/association-list');assert.equal(listRoute.admin,true);assert.equal(listRoute.write,false);
+const {associationErrorDetails}=await import('../d1-staging/app-native/tournament-entry-association.mjs');
+for(const detail of associationErrorDetails){assert.equal(entryAssociationErrorDetail(listRoute,'unavailable',detail),detail);assert.equal(entryAssociationErrorDetail(listRoute,'forbidden',detail),null);assert.equal(entryAssociationErrorDetail(routeMap.get('/d1-app/v1/tournament-entry/application'),'unavailable',detail),null);assert.equal(entryAssociationErrorDetail(undefined,'unavailable',detail),null)}
+assert.equal(entryAssociationErrorDetail(listRoute,'unavailable','private exception text'),null);
+await assert.rejects(listRoute.run({...args,body:{},associationFetcher:async()=>new Response(null,{status:403})}),e=>entryAssociationErrorDetail(listRoute,e.code,e.detail)==='ENTRY_ASSOCIATION_REFUSED');
+console.log('PASS scoped route diagnostic allowlist; non-association routes and arbitrary details refused');
