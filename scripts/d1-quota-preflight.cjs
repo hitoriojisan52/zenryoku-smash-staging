@@ -13,9 +13,9 @@ async function checkQuota({account,token,fetcher=fetch,now=Date.now()}){
  if(![rowsRead,rowsWritten].every(v=>Number.isSafeInteger(v)&&v>=0))fail('UNKNOWN');
  return {day,observedAt:new Date(now).toISOString(),rowsRead,rowsWritten,withinReserve:rowsRead<3500000&&rowsWritten<70000};
 }
-// One user-approved ordinary tournament deployment before the current UTC reset.
+// One user-approved ordinary My Smash repair deployment before the current UTC reset.
 // Default preflight and the DDL-specific quota policy remain unchanged.
-const ENTRY_HEADROOM_MARKER='approved-entry-tka-row-headroom-20261201';
+const ENTRY_HEADROOM_MARKER='approved-smash-pool-fix-deploy-20261201';
 const ENTRY_HEADROOM_DAY='2026-11-30', ENTRY_READ_LIMIT=4900000, ENTRY_READ_RESERVE=300000;
 const entryFail=code=>{throw Error('ZS_APP_STAGE_NO_GO_ORDINARY_QUOTA_'+code)};
 function ordinaryHeadroomRequested(env,mode,entryUpgrade=false){

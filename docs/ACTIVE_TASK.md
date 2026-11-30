@@ -1,5 +1,8 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+## ガチャ管理設定SQL修正の実D1成功・検証配備（2026/12/01）
+- #777 CI4/4、main c4bca2cc、run46460509937/job141995128177成功。11/30 16:19:22Z read3787825/write1564。実state SELECT正常 nrVersion2/poolReady1/read772、members175/pools397/lr148/cards336/samples72(invalid0)/managed220/initialization27、8本合計2147 read（guard別）。従来のEXPRESSION_LIMIT解消。Worker未配備。ユーザーの無料枠最大限活用方針を今回の検証配備にも適用、既存の専用初回main 98%・read30万予約・write7万未満・UTC11/30限定・CLI SELECT限定・最新main照合・共有排他を再利用。専用marker `approved-smash-pool-fix-deploy-20261201:` に切替、消費済み大会markerは配備除外。通常70%/DDL保護維持、実データ/設定/LINE/本番/有料化なし。CI・配備・実機未確認。#753未統合は保持。
+
 ## ガチャ管理設定の実SQL障害修正（2026/12/01、#745）
 - #775 main b4d32981、run46446435324/job141944989683: 11/30 15:06Z read3489841/write1564、state_exact SQL_ERROR EXPRESSION_LIMIT、state_without_pool正常 nrVersion2/read141、state_pool_onlyもEXPRESSION_LIMIT。無料枠超過ではない。候補はmySmashPoolReadyの9 scalar subquery→単回条件集計、catalog版1回、CASE判定に整理。poolQuery自体・抽選/原子fence/停止条件/権限は不変。SQLite3.46.1簡略架空schemaで旧新SQL長6205→4836、poolアクセス9→1、plan84→59、20条件同値（旧/新、欠落、LR異常型/重み、管理者/managed UR、重複refresh、不正ID、1001上限）。実ソース回帰にplan確認を追加。実D1互換/CI/実機未確認。初回main限定marker `approved-smash-admin-pool-fix-inspect-20261201:` で修正候補の同一state実SELECT・固定8読取を確認、通常Worker配備なし、98%/2万診断停止とguardを維持。#771/#776の変更維持、#753未統合は変更せず後日このreadiness差分と照合。旧marker再実行禁止、DDL/実データ/LINE/本番/有料化なし。
 
