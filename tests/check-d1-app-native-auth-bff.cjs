@@ -693,6 +693,14 @@ const {DatabaseSync}=require('node:sqlite');
    assert.equal((await reqEntry('list',{...bh,'x-csrf-token':'wrong'},{})).status,403);
    assert.equal((await session(boundUser,ee)).tournamentEntryAvailable,true);
    assert.equal((await reqEntry('profiles',bh,{})).status,403);
+   // Real authenticated HTTP association routes, bounded mock upstream only.
+   const associationOrigin='https://ichikawabad.cloudfree.jp';let associationCalls=[];
+   const associationHttp=(head,fetcher)=>handle(req('tournament-entry/association-list','POST',head,{}),ee,{clock:()=>now,fetchImpl:fetcher});
+   const refusal=async(url,opt)=>{associationCalls.push(url);assert.equal(opt.redirect,'manual');assert.equal(opt.credentials,'omit');return new Response(null,{status:429});};
+   assert.equal((await associationHttp(bh,refusal)).status,403);assert.equal(associationCalls.length,0);
+   const deniedAssociation=await associationHttp(ah,refusal);assert.equal(deniedAssociation.status,503);assert.deepEqual(await deniedAssociation.json(),{ok:false,error:'unavailable',detail:'ENTRY_ASSOCIATION_REFUSED'});assert.deepEqual(associationCalls,[associationOrigin+'/gyouji.html']);
+   associationCalls=[];const listAssociation=await associationHttp(ah,async(url,opt)=>{associationCalls.push(url);assert.equal(opt.redirect,'manual');if(url===associationOrigin+'/index.html')return new Response('<a href="gyouji.html">行事予定</a>');if(url===associationOrigin+'/gyouji.html')return new Response('<h2>2026年度</h2><table><tr><th>日付</th><th>大会名</th></tr><tr><td>1月9日</td><td>架空大会<br>架空体育館</td></tr></table>');throw Error('unexpected fixture URL');});
+   assert.equal(listAssociation.status,200);const listAssociationData=(await listAssociation.json()).data;assert.equal(listAssociationData.events[0].title,'架空大会');assert.equal(listAssociationData.events[0].dates[0],'2027-01-09');assert.match(listAssociationData.events[0].token,/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{43}$/);assert.deepEqual(associationCalls,[associationOrigin+'/gyouji.html']);
    const mid=boundI.memberId,day='2027-01-10';
    await data('profile',ah,{operationId:'entry-http-profile-1',memberId:mid,expectedVersion:0,gender:'female',birthDate:'1995-04-10',associationYears:[{year:2026,status:'registered'}]});
    const t={operationId:'entry-http-cup-1',tournamentId:'entry-http-cup',expectedVersion:0,name:'架空大会',eventDate:day,venue:'架空会場',recruitmentOpen:true,recruitmentDeadline:null,associationDeadline:null,categories:[{id:'single',name:'シングルス',playerCount:1,genderRule:'any',ranks:['3部'],rankKind:'singles'}]};

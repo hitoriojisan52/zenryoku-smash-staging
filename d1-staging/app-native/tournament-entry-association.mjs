@@ -6,7 +6,7 @@ const HTML_LIMIT=1024*1024, PDF_LIMIT=4*1024*1024, XLSX_LIMIT=2*1024*1024;
 // A single administrator operation must not turn into an exploratory crawl.
 const LIST_REQUEST_LIMIT=4, DETAIL_REQUEST_LIMIT=4;
 // Fixed public diagnostics, never remote response text, URL or member data.
-export const associationErrorDetails=Object.freeze(['ENTRY_ASSOCIATION_NETWORK','ENTRY_ASSOCIATION_TIMEOUT','ENTRY_ASSOCIATION_REFUSED','ENTRY_ASSOCIATION_HTTP','ENTRY_ASSOCIATION_NOT_FOUND','ENTRY_ASSOCIATION_REDIRECT','ENTRY_ASSOCIATION_SIZE','ENTRY_ASSOCIATION_DECODE','ENTRY_ASSOCIATION_LAYOUT']);
+export const associationErrorDetails=Object.freeze(['ENTRY_ASSOCIATION_NETWORK','ENTRY_ASSOCIATION_TIMEOUT','ENTRY_ASSOCIATION_REFUSED','ENTRY_ASSOCIATION_HTTP','ENTRY_ASSOCIATION_NOT_FOUND','ENTRY_ASSOCIATION_REDIRECT','ENTRY_ASSOCIATION_SIZE','ENTRY_ASSOCIATION_DECODE','ENTRY_ASSOCIATION_LAYOUT','ENTRY_ASSOCIATION_SIGNATURE','ENTRY_ASSOCIATION_INTERNAL']);
 const issue=(kind,message)=>Object.assign(Error(message),{code:'unavailable',detail:'ENTRY_ASSOCIATION_'+kind});
 const badText=s=>String(s).includes('\uFFFD');
 function requestBudget(limit,signal){
@@ -80,8 +80,12 @@ async function boundedFetch(raw,{fetcher=fetch,limit,kind,signal,budget=requestB
 export async function fetchAssociationSchedule({fetcher=fetch,signal=AbortSignal.timeout(12000),fallback=ORIGIN+'/gyouji.html'}={}){
  const budget=requestBudget(LIST_REQUEST_LIMIT,signal);
  const get=async url=>{const r=await boundedFetch(url,{fetcher,limit:HTML_LIMIT,kind:'html',signal,budget});return {url:r.url,html:decodeAssociationHtml(r.bytes,r.contentType)};};
- let links=[],failure=null;try{const home=await get(ORIGIN+'/index.html');links=discoverScheduleLinks(home.html,home.url)}catch(e){failure=e;}
- links=[...new Set([...links,associationUrl(fallback)])].slice(0,3);
+ // The published schedule is the primary source. Discover a new location
+ // only after an explicit 404/410; never retry on denial, timeout or parse failure.
+ const primary=associationUrl(fallback);let failure;
+ try{const page=await get(primary);return parseAssociationSchedule(page.html,page.url)}catch(e){if(e?.detail!=='ENTRY_ASSOCIATION_NOT_FOUND'||budget.stopped)throw e;failure=e;}
+ let links=[];try{const home=await get(ORIGIN+'/index.html');links=discoverScheduleLinks(home.html,home.url)}catch(e){failure=e;}
+ links=[...new Set(links)].filter(url=>url!==primary&&url!==ORIGIN+'/index.html').slice(0,2);
  for(const url of links){if(budget.stopped)break;try{const page=await get(url);return parseAssociationSchedule(page.html,page.url)}catch(e){
   // Preserve a useful parse/decode diagnosis rather than hiding it behind
   // an absent fallback. A stopped budget always retains the transport cause.
@@ -108,8 +112,9 @@ async function signingKey(key){if(typeof key!=='string'||key.length<32)reject('u
 async function ticket(event,subject,key,now){const data=encoder.encode(JSON.stringify(['entry-association-v1',now.getTime()+15*60*1000,event]));if(data.length>6500)return null;const payload=b64url(data),signed=encoder.encode('entry-association-v1:'+subject+':'+payload);return payload+'.'+b64url(new Uint8Array(await crypto.subtle.sign('HMAC',key,signed)));}
 async function verifiedTicket(token,subject,key,now){if(typeof token!=='string'||token.length>9000||!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{43}$/.test(token))reject('invalid_input');const [a,b]=token.split('.');try{const data=from64(a),signature=from64(b);if(b64url(data)!==a||b64url(signature)!==b)reject('invalid_input');if(!await crypto.subtle.verify('HMAC',key,signature,encoder.encode('entry-association-v1:'+subject+':'+a)))reject('forbidden');const [tag,expiry,event]=JSON.parse(decoder.decode(data));if(tag!=='entry-association-v1'||!Number.isFinite(expiry)||expiry<now.getTime()||expiry>now.getTime()+15*60*1000||!Array.isArray(event.documents))reject('forbidden');return event;}catch(e){if(e.code)throw e;reject('invalid_input');}}
 export async function readAssociationList({body,verifiedLineSubject:subject,auditHmacKey,now=new Date(),associationFetcher=fetch}){
- if(!body||Object.keys(body).length||!/^U[a-f0-9]{32}$/i.test(subject??''))reject('invalid_input');const key=await signingKey(auditHmacKey);let list;try{list=await fetchAssociationSchedule({fetcher:associationFetcher});}catch(e){if(associationErrorDetails.includes(e?.detail))throw e;reject('unavailable');}
- const events=[];for(const event of list.events){const token=await ticket(event,subject,key,now);events.push({...event,token});}return {...list,events};
+ if(!body||Object.keys(body).length||!/^U[a-f0-9]{32}$/i.test(subject??''))reject('invalid_input');let key;try{key=await signingKey(auditHmacKey)}catch{throw issue('SIGNATURE','大会候補の署名を準備できませんでした。');}
+ let list;try{list=await fetchAssociationSchedule({fetcher:associationFetcher});}catch(e){if(associationErrorDetails.includes(e?.detail))throw e;throw issue('INTERNAL','大会一覧の取得処理に失敗しました。');}
+ const events=[];try{for(const event of list.events){const token=await ticket(event,subject,key,now);events.push({...event,token});}}catch{throw issue('SIGNATURE','大会候補の署名を作成できませんでした。');}return {...list,events};
 }
 export async function readAssociationDetail({body,verifiedLineSubject:subject,auditHmacKey,now=new Date(),associationFetcher=fetch}){
  if(!body||Object.keys(body).length!==1||!Object.hasOwn(body,'token')||!/^U[a-f0-9]{32}$/i.test(subject??''))reject('invalid_input');const event=await verifiedTicket(body.token,subject,await signingKey(auditHmacKey),now),signal=AbortSignal.timeout(12000),warnings=[],files=[],budget=requestBudget(DETAIL_REQUEST_LIMIT,signal);let docs=event.documents;
