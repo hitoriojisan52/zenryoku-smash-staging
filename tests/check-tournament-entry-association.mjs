@@ -59,3 +59,25 @@ for(const detail of associationErrorDetails){assert.equal(entryAssociationErrorD
 assert.equal(entryAssociationErrorDetail(listRoute,'unavailable','private exception text'),null);
 await assert.rejects(listRoute.run({...args,body:{},associationFetcher:async()=>new Response(null,{status:403})}),e=>entryAssociationErrorDetail(listRoute,e.code,e.detail)==='ENTRY_ASSOCIATION_REFUSED');
 console.log('PASS scoped route diagnostic allowlist; non-association routes and arbitrary details refused');
+
+// A signing/setup failure cannot masquerade as a website failure or initiate a fetch.
+let keyRequests=0;await assert.rejects(readAssociationList({...args,body:{},auditHmacKey:'bad',associationFetcher:async()=>{keyRequests++;throw Error('unexpected request')}}),e=>e.detail==='ENTRY_ASSOCIATION_SIGNATURE');assert.equal(keyRequests,0);
+// Temporary diagnostic; this block is removed before integration. Only a newly
+// opened PR from our exact diagnostic branch, on its first run, can query the
+// known current public schedule URL once. Never follow redirects or fetch files.
+async function inspectPublicSchedule(fetcher){
+ const result={phase:'request',status:null,bytes:0};let reader;
+ try{const r=await fetcher(origin+'/gyouji.html',{method:'GET',redirect:'manual',credentials:'omit',headers:{accept:'text/html'},signal:AbortSignal.timeout(12000)});result.status=r.status;
+  if(!r.ok||r.redirected){await r.body?.cancel();return {...result,phase:'http'};}
+  const cap=1024*1024,len=r.headers.get('content-length');if(len&&(!/^\d+$/.test(len)||Number(len)>cap)){await r.body?.cancel();return {...result,phase:'size'};}
+  reader=r.body?.getReader();if(!reader)return {...result,phase:'empty'};const chunks=[];
+  for(;;){const {done,value}=await reader.read();if(done)break;result.bytes+=value.byteLength;if(result.bytes>cap)return {...result,phase:'size'};chunks.push(value);}
+  result.phase='decode';const html=decodeAssociationHtml(Buffer.concat(chunks),r.headers.get('content-type')??'');result.tables=(html.match(/<table\b/gi)??[]).length;result.replacement=html.includes('\uFFFD');result.phase='parse';
+  const list=parseAssociationSchedule(html,origin+'/gyouji.html');return {...result,phase:'success',fiscalYear:list.fiscalYear,events:list.events.length,future:list.events.filter(e=>!e.excluded&&e.dates.some(d=>d>='2026-11-30')).length,withGuidance:list.events.filter(e=>e.documents.some(d=>d.kind==='guidance')).length,withTemplate:list.events.filter(e=>e.documents.some(d=>d.kind==='template')).length};
+ }catch(e){return {...result,detail:associationErrorDetails.includes(e?.detail)?e.detail:null};}finally{if(reader){await reader.cancel().catch(()=>{});reader.releaseLock();}}
+}
+let probeCalls=0;const probe=await inspectPublicSchedule(async(url,opt)=>{probeCalls++;assert.equal(url,origin+'/gyouji.html');assert.equal(opt.redirect,'manual');return new Response(sjis)});assert.equal(probeCalls,1);assert.equal(probe.phase,'success');assert.equal(probe.events,2);
+probeCalls=0;assert.equal((await inspectPublicSchedule(async()=>{probeCalls++;return new Response(null,{status:302,headers:{location:'https://else.example/'}})})).phase,'http');assert.equal(probeCalls,1);
+const gh=process.env;if(gh.GITHUB_REPOSITORY==='hitoriojisan52/zenryoku-smash-staging'&&gh.GITHUB_EVENT_NAME==='pull_request'&&gh.GITHUB_HEAD_REF==='fix/tournament-association-runtime-20261130'&&gh.GITHUB_RUN_ATTEMPT==='1'){
+ const ev=JSON.parse((await import('node:fs')).readFileSync(gh.GITHUB_EVENT_PATH,'utf8'));if(ev.action==='opened'&&ev.pull_request?.head?.repo?.full_name===gh.GITHUB_REPOSITORY)console.log('ENTRY_ASSOCIATION_PUBLIC_PROBE: '+JSON.stringify(await inspectPublicSchedule(fetch)));
+}
