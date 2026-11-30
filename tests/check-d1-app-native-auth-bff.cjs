@@ -20,6 +20,7 @@ const {DatabaseSync}=require('node:sqlite');
  await require('./check-my-smash-image-client.cjs')();
  await require('./check-my-smash-marks.cjs')();
  const {handleAppNativeBff:handle,handleAppNativeWorker:worker,provisionApprovedStage}=await import('../d1-staging/app-native/auth-bff.mjs');
+ const {autoMemberPendingSql}=await import('../d1-staging/app-native/my-smash-member-init.mjs');
  let sql=new DatabaseSync(':memory:');sql.exec('PRAGMA foreign_keys=ON');
  const root=path.resolve(__dirname,'..');
  const loadSchema=()=>{for(const p of ['d1-staging/migrations/0002_business_skeleton.sql','d1-staging/phase38/app-native-candidate.sql',
@@ -33,7 +34,8 @@ const {DatabaseSync}=require('node:sqlite');
    if(q.includes('SELECT s.subject_ciphertext,s.csrf_hash,'))sessionLookupCount++;
    if(q.includes('SELECT d.member_id,d.elevated,d.role_version,d.phrase_hash,m.is_admin,'))developerLookupCount++;
    const bound=(...v)=>({
-   isRead:/^SELECT /i.test(q),
+   // Explicitly recognize the actual read-only initialization CTE; keep other writes classified as writes.
+   isRead:/^SELECT /i.test(q)||q===autoMemberPendingSql,
    async first(){return sql.prepare(q).get(...v)||null;},
    async all(){return {success:true,results:sql.prepare(q).all(...v)};},
    async run(){return {success:true,meta:{changes:Number(sql.prepare(q).run(...v).changes)}};}
