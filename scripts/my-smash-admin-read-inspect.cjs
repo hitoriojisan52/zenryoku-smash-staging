@@ -1,18 +1,21 @@
 'use strict';
 // Single-use stage diagnosis. Never output row contents, SQL text or credentials.
 const {checkQuota}=require('./d1-quota-preflight.cjs');
-const MARK='ZS_APP_NATIVE_BUSINESS_STAGE_20261124',DBNAME='zenryoku-smash-app-native-business-stage-d1',BUDGET=20000;
+const MARK='ZS_APP_NATIVE_BUSINESS_STAGE_20261124',DBNAME='zenryoku-smash-app-native-business-stage-d1',BUDGET=20000,READ_STOP=4900000,WRITE_STOP=98000;
 const LABELS=['state','members','pools','lr','cards','samples','managed','initialization'];
 const fail=x=>{throw Error('SMASH_ADMIN_INSPECT_'+x);};
 function classify(s){s=typeof s==='string'?s:'';return /free tier daily row (read|write) limit/i.test(s)?'DAILY_QUOTA':/overloaded|CPU time limit|memory limit|resources consumed/i.test(s)?'RESOURCE_LIMIT':/no such (column|table)|syntax error|SQLITE_ERROR|parser stack|expression tree|too many terms/i.test(s)?'SQL_ERROR':/timed out|timeout/i.test(s)?'TIMEOUT':/unauthorized|forbidden|permission/i.test(s)?'ACCESS_DENIED':'UNCLASSIFIED';}
-function scope(e,marker='approved-smash-admin-read-inspect-20261130'){return e.GITHUB_REPOSITORY==='hitoriojisan52/zenryoku-smash-staging'&&e.GITHUB_REF==='refs/heads/main'&&e.GITHUB_EVENT_NAME==='push'&&e.GITHUB_RUN_ATTEMPT==='1'&&e.ZS_SMASH_ADMIN_INSPECT===marker&&e.ZS_APP_STAGE_READY==='true';}
+function scope(e,marker='approved-smash-admin-read-headroom-20261130'){return e.GITHUB_REPOSITORY==='hitoriojisan52/zenryoku-smash-staging'&&e.GITHUB_REF==='refs/heads/main'&&e.GITHUB_EVENT_NAME==='push'&&e.GITHUB_RUN_ATTEMPT==='1'&&e.ZS_SMASH_ADMIN_INSPECT===marker&&e.ZS_APP_STAGE_READY==='true';}
 async function inspect(env,{fetcher=fetch,now=new Date(),log=console.log,quota=checkQuota,statements}={}){
  if(!scope(env))fail('SCOPE');
  const account=env.ZS_APP_STAGE_ACCOUNT_ID,id=env.ZS_APP_STAGE_DB_ID,token=env.ZS_APP_STAGE_D1_TOKEN,analytics=env.ZS_APP_STAGE_ANALYTICS_TOKEN;
  if(!/^[0-9a-f]{32}$/i.test(account||'')||!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id||'')||!/^\S{20,500}$/.test(token||'')||token===analytics)fail('CONFIG');
  const usage=await quota({account,token:analytics,fetcher,now:now.getTime()});
  log('SMASH_ADMIN_INSPECT_QUOTA '+JSON.stringify(usage));
- if(!usage.withinReserve||usage.rowsRead+BUDGET>=3500000){log('SMASH_ADMIN_INSPECT_STOP RESERVE');return {status:'reserve'};}
+ // User-approved exception for this single read-only incident diagnosis only.
+ // Other deployment/usage checks keep their existing limits. Analytics may lag.
+ if(!Number.isSafeInteger(usage.rowsRead)||usage.rowsRead<0||!Number.isSafeInteger(usage.rowsWritten)||usage.rowsWritten<0)fail('QUOTA_SHAPE');
+ if(usage.rowsRead+BUDGET>=READ_STOP||usage.rowsWritten>=WRITE_STOP){log('SMASH_ADMIN_INSPECT_STOP RESERVE');return {status:'reserve'};}
  const base='https://api.cloudflare.com/client/v4/accounts/'+account+'/d1/database/'+id;
  const request=async(label,sql,params=[])=>{
   let r,b;try{r=await fetcher(base+(sql===null?'':'/query'),{method:sql===null?'GET':'POST',redirect:'manual',headers:{authorization:'Bearer '+token,'content-type':'application/json'},signal:AbortSignal.timeout(15000),...(sql===null?{}:{body:JSON.stringify({sql,params})})});b=await r.json();}catch{log('SMASH_ADMIN_INSPECT_FAILURE '+label+' TRANSPORT');fail('TRANSPORT');}
@@ -27,7 +30,7 @@ async function inspect(env,{fetcher=fetch,now=new Date(),log=console.log,quota=c
   if(!Array.isArray(result)||result.length!==1||result[0]?.success!==true||result[0]?.results?.length!==1||!Number.isSafeInteger(m?.rows_read)||m.rows_read<0||m?.rows_written!==0||!row)fail('RESULT_SHAPE');
   used+=m.rows_read;
   // Cumulative stop after each completed query, not a hard per-query bound.
-  if(used>BUDGET||usage.rowsRead+used>=3500000){log('SMASH_ADMIN_INSPECT_STOP BUDGET '+used);fail('BUDGET');}
+  if(used>BUDGET||usage.rowsRead+used>=READ_STOP){log('SMASH_ADMIN_INSPECT_STOP BUDGET '+used);fail('BUDGET');}
   return {row,read:m.rows_read};
  };
  const guard=await query('guard',"SELECT (SELECT COUNT(*) FROM zs_app_business_stage_guard WHERE marker=? AND auth_only=1) AS stage,(SELECT COUNT(*) FROM pragma_table_list('zs_app_native_integration_guard') WHERE schema='main' AND name='zs_app_native_integration_guard' COLLATE BINARY) AS synthetic",[MARK]);
