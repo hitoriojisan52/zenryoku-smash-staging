@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict'),{inspect,classify,sqlDetail,inspectRuntime}=require('../scripts/my-smash-admin-read-inspect.cjs');
 (async()=>{
- const e={GITHUB_REPOSITORY:'hitoriojisan52/zenryoku-smash-staging',GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'push',GITHUB_RUN_ATTEMPT:'1',ZS_SMASH_ADMIN_INSPECT:'approved-smash-admin-state-exact-20261130',ZS_APP_STAGE_READY:'true',ZS_APP_STAGE_ACCOUNT_ID:'a'.repeat(32),ZS_APP_STAGE_DB_ID:'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',ZS_APP_STAGE_D1_TOKEN:'d'.repeat(32),ZS_APP_STAGE_ANALYTICS_TOKEN:'q'.repeat(32)};
+ const e={GITHUB_REPOSITORY:'hitoriojisan52/zenryoku-smash-staging',GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'push',GITHUB_RUN_ATTEMPT:'1',ZS_SMASH_ADMIN_INSPECT:'approved-smash-admin-pool-fix-inspect-20261201',ZS_APP_STAGE_READY:'true',ZS_APP_STAGE_ACCOUNT_ID:'a'.repeat(32),ZS_APP_STAGE_DB_ID:'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',ZS_APP_STAGE_D1_TOKEN:'d'.repeat(32),ZS_APP_STAGE_ANALYTICS_TOKEN:'q'.repeat(32)};
  const {mySmashAdminReadStatements}=await import('../d1-staging/app-native/my-smash-admin.mjs');
  const {mySmashPoolReady}=await import('../d1-staging/app-native/my-smash-store.mjs');
  const statements=mySmashAdminReadStatements({prepare(sql){return {bind(...params){return {sql,params}}}}},{mySmashImageEnabled:true,mySmashManagedEnabled:true,mySmashSamplesEnabled:true,mySmashAutoInitEnabled:true,now:new Date('2026-11-30T13:00:00Z')});

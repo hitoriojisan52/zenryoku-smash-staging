@@ -141,6 +141,9 @@ module.exports=async function(){
  // A readiness check must generate the bounded card pool once, even as eligibility rules grow.
  const readyPlan=sql.prepare('EXPLAIN QUERY PLAN SELECT ('+mySmashPoolReady+') AS ready').all().map(r=>r.detail);
  assert.equal(readyPlan.filter(d=>d==='MATERIALIZE zs_ready_pool').length,1);
+ assert.equal(readyPlan.filter(d=>/^(SCAN|SEARCH) zs_ready_pool(?: |$)/.test(d)).length,1);
+ assert.equal(readyPlan.filter(d=>d==='MATERIALIZE zs_ready_counts').length,1);
+ assert.equal(readyPlan.filter(d=>d==='MATERIALIZE zs_ready_catalog').length,1);
  const witnessPlan=sql.prepare('EXPLAIN QUERY PLAN '+smashLiveWitnessSql(true)).all().map(r=>r.detail);
  for(const name of ['zs_lr_snapshot','zs_draw_counts','zs_exchange_counts'])assert.equal(witnessPlan.filter(d=>d==='MATERIALIZE '+name).length,1);
  assert.ok(Buffer.byteLength(smashLiveWitnessSql(true))<32768);

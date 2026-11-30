@@ -9,7 +9,7 @@ function classify(s){s=typeof s==='string'?s:'';return /free tier daily row (rea
 function sqlDetail(s){
  return /parser stack overflow/i.test(s)?'PARSER_STACK':/expression tree|too many terms/i.test(s)?'EXPRESSION_LIMIT':/no such column/i.test(s)?'MISSING_COLUMN':/no such table/i.test(s)?'MISSING_TABLE':/syntax error/i.test(s)?'SYNTAX':/malformed JSON|malformed json/i.test(s)?'INVALID_JSON':/SQLITE_ERROR/i.test(s)?'SQLITE_OTHER':'UNCLASSIFIED';
 }
-function scope(e,marker='approved-smash-admin-state-exact-20261130'){return e.GITHUB_REPOSITORY==='hitoriojisan52/zenryoku-smash-staging'&&e.GITHUB_REF==='refs/heads/main'&&e.GITHUB_EVENT_NAME==='push'&&e.GITHUB_RUN_ATTEMPT==='1'&&e.ZS_SMASH_ADMIN_INSPECT===marker&&e.ZS_APP_STAGE_READY==='true';}
+function scope(e,marker='approved-smash-admin-pool-fix-inspect-20261201'){return e.GITHUB_REPOSITORY==='hitoriojisan52/zenryoku-smash-staging'&&e.GITHUB_REF==='refs/heads/main'&&e.GITHUB_EVENT_NAME==='push'&&e.GITHUB_RUN_ATTEMPT==='1'&&e.ZS_SMASH_ADMIN_INSPECT===marker&&e.ZS_APP_STAGE_READY==='true';}
 async function inspect(env,{fetcher=fetch,now=new Date(),log=console.log,quota=checkQuota,statements}={}){
  if(!scope(env))fail('SCOPE');
  const account=env.ZS_APP_STAGE_ACCOUNT_ID,id=env.ZS_APP_STAGE_DB_ID,token=env.ZS_APP_STAGE_D1_TOKEN,analytics=env.ZS_APP_STAGE_ANALYTICS_TOKEN;
