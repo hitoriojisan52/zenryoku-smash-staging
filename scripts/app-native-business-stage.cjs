@@ -164,6 +164,7 @@ function config(c,dir,assets,initialOverrides){
  return p;
 }
 function cli(c,token,args){
+ if(c.entryOrdinaryHeadroomBudget&&args[0]==='d1')c.entryOrdinaryHeadroomBudget.assertReadOnly(args);
  // Only the relevant Cloudflare credential is supplied to the child process.
  const env={PATH:process.env.PATH,HOME:process.env.HOME,
   CLOUDFLARE_API_TOKEN:token,CLOUDFLARE_ACCOUNT_ID:c.account,WRANGLER_SEND_METRICS:'false',CI:'true'};
@@ -206,8 +207,9 @@ function query(c,conf,sql){
   const metrics=d1ReadMetrics(items);
   console.log('ZS_APP_STAGE_D1_READ_METRICS: '+JSON.stringify({commandBytes:Buffer.byteLength(sql),returned:rows.length,...metrics}));
   if(c.entryUpgradeBudget)c.entryUpgradeBudget.note(metrics);
+  if(c.entryOrdinaryHeadroomBudget)c.entryOrdinaryHeadroomBudget.note(metrics);
   return rows;
- }catch{stop('SQL_READ_FAILED');}
+ }catch(e){if(c.entryOrdinaryHeadroomBudget&&/^ZS_APP_STAGE_NO_GO_ORDINARY_QUOTA_[A-Z_]+$/.test(e?.message||''))throw e;stop('SQL_READ_FAILED');}
 }
 // Verify the replacement guard against both a known present and an absent main table before uploading code.
 function verifyGuardMetadata(read){
@@ -1172,6 +1174,12 @@ async function main(){
  let mode=process.argv[2];manual(process.env,mode);const receiptManagementRequested=activationRequest(process.env,mode);const c=readConfig(process.env);
  const menuRename=richMenu.renameRequest(process.env,mode);
  const entryUpgradeRequested=entryStageUpgrade.requested(process.env,mode);
+ const quotaPolicy=require('./d1-quota-preflight.cjs');
+ if(quotaPolicy.ordinaryHeadroomRequested(process.env,mode,entryUpgradeRequested)){
+  let quota;try{quota=await quotaPolicy.checkQuota({account:c.account,token:process.env.ZS_APP_STAGE_ANALYTICS_TOKEN});}catch{stop('ORDINARY_QUOTA_UNKNOWN');}
+  c.entryOrdinaryHeadroomBudget=quotaPolicy.createOrdinaryHeadroomBudget(quota);
+  console.log('ZS_APP_STAGE_ENTRY_ORDINARY_QUOTA: '+JSON.stringify(quota));
+ }
  const entryQuotaWitness=entryUpgradeRequested?entryStageUpgrade.parseQuotaWitness(cp.execFileSync('git',['show','-s','--format=%B',process.env.GITHUB_SHA],{cwd:ROOT,encoding:'utf8',timeout:15000,maxBuffer:65536})):null;
  if(entryUpgradeRequested){
   c.analyticsToken=process.env.ZS_APP_STAGE_ANALYTICS_TOKEN;

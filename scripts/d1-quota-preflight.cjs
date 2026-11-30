@@ -13,6 +13,33 @@ async function checkQuota({account,token,fetcher=fetch,now=Date.now()}){
  if(![rowsRead,rowsWritten].every(v=>Number.isSafeInteger(v)&&v>=0))fail('UNKNOWN');
  return {day,observedAt:new Date(now).toISOString(),rowsRead,rowsWritten,withinReserve:rowsRead<3500000&&rowsWritten<70000};
 }
+// One user-approved ordinary tournament deployment before the current UTC reset.
+// Default preflight and the DDL-specific quota policy remain unchanged.
+const ENTRY_HEADROOM_MARKER='approved-entry-ordinary-headroom-20261201';
+const ENTRY_HEADROOM_DAY='2026-11-30', ENTRY_READ_LIMIT=4900000, ENTRY_READ_RESERVE=300000;
+const entryFail=code=>{throw Error('ZS_APP_STAGE_NO_GO_ORDINARY_QUOTA_'+code)};
+function ordinaryHeadroomRequested(env,mode,entryUpgrade=false){
+ const flag=env.ZS_APP_STAGE_ENTRY_HEADROOM;
+ if(!flag)return false;
+ if(flag!==ENTRY_HEADROOM_MARKER||env.GITHUB_REPOSITORY!=='hitoriojisan52/zenryoku-smash-staging'||env.GITHUB_REF!=='refs/heads/main'||env.GITHUB_EVENT_NAME!=='push'||env.GITHUB_RUN_ATTEMPT!=='1'||mode!=='update-schedule'||entryUpgrade)entryFail('SCOPE');
+ return true;
+}
+function createOrdinaryHeadroomBudget(q,clock=Date.now){
+ const now=clock(),observed=Date.parse(q?.observedAt);
+ if(!Number.isFinite(now)||!Number.isFinite(observed)||observed>now||now-observed>300000||q?.day!==ENTRY_HEADROOM_DAY||new Date(now).toISOString().slice(0,10)!==ENTRY_HEADROOM_DAY||new Date(observed).toISOString().slice(0,10)!==ENTRY_HEADROOM_DAY||![q?.rowsRead,q?.rowsWritten].every(v=>Number.isSafeInteger(v)&&v>=0))entryFail('UNKNOWN');
+ // The previous ordinary deployment consumed 144434 reads and no writes.
+ // Reserve 300000 reads, not a promise of the actual upper bound of any SELECT.
+ if(q.rowsRead>=ENTRY_READ_LIMIT-ENTRY_READ_RESERVE||q.rowsWritten>=70000)entryFail('RESERVE');
+ let used=0,closed=false;
+ const assertOpen=()=>{if(closed||new Date(clock()).toISOString().slice(0,10)!==ENTRY_HEADROOM_DAY||used>=ENTRY_READ_RESERVE||q.rowsRead+used>=ENTRY_READ_LIMIT){closed=true;entryFail('RESERVE');}};
+ const note=metrics=>{
+  if(![metrics?.rowsRead,metrics?.rowsWritten].every(v=>Number.isSafeInteger(v)&&v>=0)||!Number.isSafeInteger(used+metrics.rowsRead)){closed=true;entryFail('METADATA_UNKNOWN');}
+  if(metrics.rowsWritten!==0){closed=true;entryFail('UNEXPECTED_WRITE');}
+  used+=metrics.rowsRead;assertOpen();
+ };
+ const assertReadOnly=args=>{assertOpen();const i=args.indexOf('--command');if(args[0]!=='d1'||args[1]!=='execute'||args.includes('--file')||i<0||typeof args[i+1]!=='string'||!args[i+1].startsWith('SELECT ')||args[i+1].includes(';')||!args.includes('--json')){closed=true;entryFail('WRITE_FORBIDDEN');}};
+ return {assertOpen,note,assertReadOnly};
+}
 if(require.main===module){
  (async()=>{
   const env=process.env;
@@ -22,4 +49,4 @@ if(require.main===module){
   if(!result.withinReserve)fail('RESERVE');
  })().catch(e=>{console.error(/^ZS_APP_STAGE_QUOTA_PREFLIGHT_[A-Z_]+$/.test(e?.message||'')?e.message:'ZS_APP_STAGE_QUOTA_PREFLIGHT_UNKNOWN');process.exitCode=1;});
 }
-module.exports={checkQuota};
+module.exports={checkQuota,ordinaryHeadroomRequested,createOrdinaryHeadroomBudget};

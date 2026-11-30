@@ -158,7 +158,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   offline-safety:
-    if: github.event_name != 'push' || (!startsWith(github.event.head_commit.message, 'approved-d1-quota-preflight-20261130:') && !startsWith(github.event.head_commit.message, 'approved-d1-quota-preflight-20261130-analytics:') && !startsWith(github.event.head_commit.message, 'approved-cron-inspect-20261130:') && !startsWith(github.event.head_commit.message, 'approved-menu-rename-inspect-20261130:') && !startsWith(github.event.head_commit.message, 'approved-menu-rename-alias-recovery-20261130:') && !startsWith(github.event.head_commit.message, 'approved-smash-admin-read-headroom-20261130:') && !startsWith(github.event.head_commit.message, 'approved-smash-runtime-inspect-20261130:'))
+    if: github.event_name != 'push' || (!startsWith(github.event.head_commit.message, 'approved-d1-quota-preflight-20261130:') && !startsWith(github.event.head_commit.message, 'approved-d1-quota-preflight-20261130-analytics:') && !startsWith(github.event.head_commit.message, 'approved-cron-inspect-20261130:') && !startsWith(github.event.head_commit.message, 'approved-menu-rename-inspect-20261130:') && !startsWith(github.event.head_commit.message, 'approved-menu-rename-alias-recovery-20261130:') && !startsWith(github.event.head_commit.message, 'approved-smash-admin-state-exact-20261130:') && !startsWith(github.event.head_commit.message, 'approved-smash-admin-read-headroom-20261130:') && !startsWith(github.event.head_commit.message, 'approved-smash-admin-read-inspect-20261130:') && !startsWith(github.event.head_commit.message, 'approved-smash-runtime-inspect-20261130:'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -221,7 +221,7 @@ jobs:
           node tests/check-d1-phase38-route-contract.cjs
   # Quota-only diagnostic: same shared lock, no D1 SQL or deployment.
   quota-preflight:
-    if: github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.ref == 'refs/heads/main' && github.event_name == 'push' && github.run_attempt == 1 && (startsWith(github.event.head_commit.message, 'approved-d1-quota-preflight-20261130-analytics:') || startsWith(github.event.head_commit.message, 'approved-cron-inspect-20261130:') || startsWith(github.event.head_commit.message, 'approved-menu-rename-inspect-20261130:') || startsWith(github.event.head_commit.message, 'approved-menu-rename-alias-recovery-20261130:') || startsWith(github.event.head_commit.message, 'approved-smash-admin-read-headroom-20261130:') || startsWith(github.event.head_commit.message, 'approved-smash-runtime-inspect-20261130:'))
+    if: github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.ref == 'refs/heads/main' && github.event_name == 'push' && github.run_attempt == 1 && (startsWith(github.event.head_commit.message, 'approved-d1-quota-preflight-20261130-analytics:') || startsWith(github.event.head_commit.message, 'approved-cron-inspect-20261130:') || startsWith(github.event.head_commit.message, 'approved-menu-rename-inspect-20261130:') || startsWith(github.event.head_commit.message, 'approved-menu-rename-alias-recovery-20261130:') || startsWith(github.event.head_commit.message, 'approved-smash-admin-state-exact-20261130:') || startsWith(github.event.head_commit.message, 'approved-smash-runtime-inspect-20261130:'))
     environment: app-native-business-stage
     runs-on: ubuntu-latest
     timeout-minutes: ${{ startsWith(github.event.head_commit.message, 'approved-menu-rename-alias-recovery-20261130:') && 6 || 3 }}
@@ -250,9 +250,9 @@ jobs:
           ZS_APP_STAGE_ANALYTICS_TOKEN: ${{ secrets.ZS_APP_STAGE_ANALYTICS_TOKEN }}
         run: node scripts/my-smash-admin-read-inspect.cjs
       - name: Inspect only aggregate My Smash admin read queries
-        if: startsWith(github.event.head_commit.message, 'approved-smash-admin-read-headroom-20261130:')
+        if: startsWith(github.event.head_commit.message, 'approved-smash-admin-state-exact-20261130:')
         env:
-          ZS_SMASH_ADMIN_INSPECT: approved-smash-admin-read-headroom-20261130
+          ZS_SMASH_ADMIN_INSPECT: approved-smash-admin-state-exact-20261130
           ZS_APP_STAGE_READY: ${{ vars.ZS_APP_STAGE_READY }}
           ZS_APP_STAGE_ACCOUNT_ID: ${{ vars.ZS_APP_STAGE_ACCOUNT_ID }}
           ZS_APP_STAGE_DB_ID: ${{ vars.ZS_APP_STAGE_DB_ID }}
@@ -320,7 +320,7 @@ jobs:
           RECEIPT_PUBLIC_KEY: ${{ needs.receipt-discovery-key.outputs.public_key }}
         run: bash scripts/native-receipt-helper-discover.sh
   manual-new-business-stage-only:
-    if: always() && github.ref == 'refs/heads/main' && github.run_attempt == 1 && (github.event_name == 'workflow_dispatch' || github.event_name == 'push') && !startsWith(github.event.head_commit.message, 'approved-d1-quota-preflight-20261130:') && !startsWith(github.event.head_commit.message, 'approved-d1-quota-preflight-20261130-analytics:') && !startsWith(github.event.head_commit.message, 'approved-cron-inspect-20261130:') && !startsWith(github.event.head_commit.message, 'approved-menu-rename-inspect-20261130:') && !startsWith(github.event.head_commit.message, 'approved-menu-rename-alias-recovery-20261130:') && !startsWith(github.event.head_commit.message, 'approved-smash-admin-read-headroom-20261130:') && !startsWith(github.event.head_commit.message, 'approved-smash-runtime-inspect-20261130:') && needs.offline-safety.result == 'success' && ((startsWith(github.event.head_commit.message, 'approved-receipt-activation-20261124:') && needs.receipt-discovery.result == 'success') || (!startsWith(github.event.head_commit.message, 'approved-receipt-activation-20261124:') && needs.receipt-discovery.result == 'skipped'))
+    if: always() && github.ref == 'refs/heads/main' && github.run_attempt == 1 && (github.event_name == 'workflow_dispatch' || github.event_name == 'push') && !startsWith(github.event.head_commit.message, 'approved-d1-quota-preflight-20261130:') && !startsWith(github.event.head_commit.message, 'approved-d1-quota-preflight-20261130-analytics:') && !startsWith(github.event.head_commit.message, 'approved-cron-inspect-20261130:') && !startsWith(github.event.head_commit.message, 'approved-menu-rename-inspect-20261130:') && !startsWith(github.event.head_commit.message, 'approved-menu-rename-alias-recovery-20261130:') && !startsWith(github.event.head_commit.message, 'approved-smash-admin-state-exact-20261130:') && !startsWith(github.event.head_commit.message, 'approved-smash-admin-read-headroom-20261130:') && !startsWith(github.event.head_commit.message, 'approved-smash-admin-read-inspect-20261130:') && !startsWith(github.event.head_commit.message, 'approved-smash-runtime-inspect-20261130:') && needs.offline-safety.result == 'success' && ((startsWith(github.event.head_commit.message, 'approved-receipt-activation-20261124:') && needs.receipt-discovery.result == 'success') || (!startsWith(github.event.head_commit.message, 'approved-receipt-activation-20261124:') && needs.receipt-discovery.result == 'skipped'))
     needs: [offline-safety, receipt-discovery]
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -377,6 +377,8 @@ jobs:
       ZS_APP_STAGE_TOURNAMENT_ACTIVATION: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-tournament-20261126:') && '20261126-tournament-approved' || '' }}
       ZS_APP_STAGE_ENTRY_CORE: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-entry-core-20261129:') && '20261129-entry-core-approved' || '' }}
       ZS_APP_STAGE_ENTRY_UPGRADE: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-entry-upgrade-20261130:') && '20261130-entry-upgrade-approved' || '' }}
+      # Single approved ordinary entry deployment: no DDL or other marker replay.
+      ZS_APP_STAGE_ENTRY_HEADROOM: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-entry-ordinary-headroom-20261201:') && 'approved-entry-ordinary-headroom-20261201' || '' }}
       # One-time signed collection schema change, dedicated validation only; no rerun.
       ZS_APP_STAGE_SIGNED_COLLECTION: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-signed-collection-20261128:') && '20261128-signed-collection-approved' || '' }}
       ZS_APP_STAGE_RECEIPT_MANAGEMENT: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-receipt-management-20261130:') && '20261130-receipt-management-approved' || '' }}
@@ -414,12 +416,14 @@ jobs:
         run: |
           if ! fc-list :lang=ja family | grep -F 'Noto Sans CJK'; then sudo apt-get update -qq && sudo apt-get install -y fonts-noto-cjk; fi
       - name: Verify current D1 daily reserve before ordinary stage update
-        if: env.ZS_APP_STAGE_MODE == 'update-schedule' && env.ZS_APP_STAGE_ENTRY_UPGRADE == ''
+        if: env.ZS_APP_STAGE_MODE == 'update-schedule' && env.ZS_APP_STAGE_ENTRY_UPGRADE == '' && env.ZS_APP_STAGE_ENTRY_HEADROOM == ''
         env:
           ZS_APP_STAGE_ANALYTICS_TOKEN: ${{ secrets.ZS_APP_STAGE_ANALYTICS_TOKEN }}
         run: |
           node -e 'const {checkQuota}=require("./scripts/d1-quota-preflight.cjs"); checkQuota({account:process.env.ZS_APP_STAGE_ACCOUNT_ID,token:process.env.ZS_APP_STAGE_ANALYTICS_TOKEN}).then(r=>{console.log("ZS_APP_STAGE_ORDINARY_QUOTA: "+JSON.stringify(r));if(!r.withinReserve)throw Error();}).catch(()=>{console.error("ZS_APP_STAGE_ORDINARY_QUOTA_NOT_CONFIRMED");process.exitCode=1;});'
       - name: Dedicated approved stage action
         env:
-          ZS_APP_STAGE_ANALYTICS_TOKEN: ${{ env.ZS_APP_STAGE_ENTRY_UPGRADE == '20261130-entry-upgrade-approved' && secrets.ZS_APP_STAGE_ANALYTICS_TOKEN || '' }}
-        run: node scripts/app-native-business-stage.cjs "$ZS_APP_STAGE_MODE"
+          ZS_APP_STAGE_ANALYTICS_TOKEN: ${{ (env.ZS_APP_STAGE_ENTRY_UPGRADE == '20261130-entry-upgrade-approved' || env.ZS_APP_STAGE_ENTRY_HEADROOM == 'approved-entry-ordinary-headroom-20261201') && secrets.ZS_APP_STAGE_ANALYTICS_TOKEN || '' }}
+        run: |
+          if [ -n "$ZS_APP_STAGE_ENTRY_HEADROOM" ]; then test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"; fi
+          node scripts/app-native-business-stage.cjs "$ZS_APP_STAGE_MODE"
