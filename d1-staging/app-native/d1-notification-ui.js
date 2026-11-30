@@ -66,7 +66,7 @@
  function validDate(v){return typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v+'T00:00:00Z'));}
  async function loadPlan(){
   if(!allowed||!planDlg.open||planLoading)return;
-  planLoading=true;const n=++planEpoch;clearPlan();planRefresh.disabled=true;planMessage('processing','個別フォロー通知予定を読み込んでいます…');
+  planLoading=true;const n=++planEpoch;clearPlan();planRefresh.disabled=true;planMessage('processing','フォロー通知予定を読み込んでいます…');
   try{
    const v=await w.SMD1Transport.call('/api/notification/follow-plan',{});
    if(n!==planEpoch||!allowed||!planDlg.open)return;
@@ -85,7 +85,7 @@
     }
     planList.append(card);
    }
-  }catch{if(n===planEpoch&&planDlg.open){clearPlan();planMessage('error','個別フォロー通知予定を取得できませんでした。');}}
+  }catch{if(n===planEpoch&&planDlg.open){clearPlan();planMessage('error','フォロー通知予定を取得できませんでした。');}}
   finally{if(n===planEpoch){planLoading=false;planRefresh.disabled=false;}}
  }
  if(planOpen&&planDlg){
