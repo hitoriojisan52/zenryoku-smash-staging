@@ -112,6 +112,8 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),path=require('n
  assert.match(assets['d1-notification-ui.js'],/configAllowed=actor\?\.developerAvailable===true&&actor\?\.notificationAvailable===true/);
  assert.match(assets['d1-live-transport.js'],/developer\/group-config-save/);
  const planMarkup=assets['live.html'].match(/<dialog id="d1FollowPlanDialog"[\s\S]*?<\/dialog>/)[0];
+ assert.match(planMarkup,/受付中の練習日程に対する今後の通知予定/);assert.match(planMarkup,/配信期限（12:10）経過後は表示しません/);assert.doesNotMatch(planMarkup,/7日間/);
+ assert.doesNotMatch(assets['d1-notification-ui.js'],/v\.days\.length>7\b/);assert.match(assets['d1-notification-ui.js'],/v\.days\.length>840/);
  assert.equal([...planMarkup.matchAll(/<button\b[^>]*id="([^"]+)"/g)].map(m=>m[1]).join(','),'d1FollowPlanRefresh,d1FollowPlanClose');
  for(const stem of ['d1Archive','d1MatchArchive','d1LineQuota','d1SystemStatus','d1FollowPlan','d1GroupConfig']){
   assert.match(assets['live.html'],new RegExp('id="'+stem+'Refresh"[^>]*>🔄 更新<\\/button><button[^>]*id="'+stem+'Close"'));

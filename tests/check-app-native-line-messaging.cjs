@@ -251,6 +251,16 @@ const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite')
  nd.exec("UPDATE app_notification_preferences SET follow_enabled=0 WHERE member_id='M-N4'; UPDATE members SET active=1 WHERE member_id IN ('M-N4','M-N5'); INSERT INTO participant_action_archive VALUES('M-N1','pending')");
  const exclusions=(await readNotificationFollowPlan(planArgs)).data;
  assert.deepEqual(exclusions.days[0].recipients,[{name:'架空会員0',missing:[0]}]);
+ // All upcoming published dates, beyond seven days, with the same eligibility rules.
+ for(let i=1;i<=8;i++)practice('PR-PLAN-FUTURE'+i,'2027-01-'+String(i+10).padStart(2,'0'));
+ const planAt=async t=>(await readNotificationFollowPlan({...planArgs,now:new Date(t)})).data.days;
+ const beforeDeadline=await planAt('2026-12-25T03:09:59.999Z');
+ assert.equal(beforeDeadline.length,10);assert.equal(beforeDeadline[0].sendDate,'2026-12-25');assert.equal(beforeDeadline.at(-1).practiceDate,'2027-01-18');assert.equal(beforeDeadline.at(-1).sendDate,'2027-01-15');
+ assert.deepEqual(await planAt('2026-12-25T03:10:00.000Z'),beforeDeadline);
+ const afterDeadline=await planAt('2026-12-25T03:10:00.001Z');assert.deepEqual(afterDeadline,beforeDeadline.slice(1));
+ assert.deepEqual(await planAt('2026-12-25T15:00:00Z'),afterDeadline);
+ assert.deepEqual(await planAt('2026-12-26T03:10:00.001Z'),afterDeadline.slice(1));
+ assert.equal((await planAt('2027-01-16T03:10:00.001Z')).length,0);
  nd.exec('ROLLBACK TO plan_extra; RELEASE plan_extra');
  assert.equal(nd.prepare('SELECT COUNT(*) n FROM operation_audit').get().n,auditBeforePlan);assert.equal(nd.prepare('SELECT COUNT(*) n FROM app_notification_runs').get().n,runBeforePlan);
  const beforeFollow=notifications.length,followRun=e=>privateRun(e);

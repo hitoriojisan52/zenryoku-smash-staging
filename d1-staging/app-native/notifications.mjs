@@ -158,23 +158,24 @@ function missingGroups(ps,ms,answers){
  for(const m of ms){const missing=ps.filter(p=>!keys.has(m.member_id+'|'+p.practice_id));if(!missing.length)continue;const k=JSON.stringify(missing.map(p=>p.practice_id));if(!groups.has(k))groups.set(k,{ps:missing,ms:[]});groups.get(k).ms.push(m);}
  return [...groups.values()];
 }
-// Seven-day preview uses the scheduler's practice/member predicates and missing
+// Upcoming preview uses the scheduler's practice/member predicates and missing
 // answer grouping. One fenced read snapshot; no provider, no claims or writes.
 export async function readNotificationFollowPlan({db,verifiedLineSubject:subject,body:b,env,now=new Date()}){
  if(!notificationEnabled(env))fail('not_found');
  if(!b||typeof b!=='object'||Array.isArray(b)||Object.keys(b).length)fail('invalid_input');
- const actor=await appNativeCurrentAdmin(db,subject),day=appNativeNowJst(now),from=thirdDay(day),to=thirdDay(thirdDay(from));
+ const actor=await appNativeCurrentAdmin(db,subject),day=appNativeNowJst(now);
+ // The scheduler accepts events through 12:10:00 JST, inclusive.
+ const from=thirdDay(now.getTime()>Date.parse(day+'T03:10:00Z')?new Date(Date.parse(day+'T00:00:00Z')+86400000).toISOString().slice(0,10):day);
  const limited=validationMode(env),sendEnabled=notificationFollowSendEnabled(env)&&!limited;
  // A dated fixture is not a general schedule; never present it as one.
  if(limited)return {ok:true,data:{checkedAt:now.toISOString(),sendEnabled:false,limited:true,days:[]}};
  const result=await db.batch([adminGuard(db,actor,subject),
-  q(db,practiceSql+' AND p.practice_date BETWEEN ? AND ? ORDER BY p.practice_date,p.start_time,p.practice_id LIMIT 841',from,to),
+  q(db,practiceSql+' AND p.practice_date>=? ORDER BY p.practice_date,p.start_time,p.practice_id LIMIT 841',from),
   q(db,eligibleMembers),
-  q(db,"SELECT a.participant_id,a.practice_id FROM attendances a JOIN practices p ON p.practice_id=a.practice_id WHERE p.practice_date BETWEEN ? AND ? AND "+eligible,from,to)]);
+  q(db,"SELECT a.participant_id,a.practice_id FROM attendances a JOIN practices p ON p.practice_id=a.practice_id WHERE p.practice_date>=? AND "+eligible,from)]);
  const ps=rows(result[1]),ms=rows(result[2]),answers=rows(result[3]);
  if(ps.length>840||ms.length>500||ms.some(m=>!id(m.member_id)||!sub(m.line_user_id)||!clean(m.display_name,100)))fail('unavailable');
  const dates=[...new Set(ps.map(p=>p.practice_date))],days=[];
- if(dates.length>7)fail('unavailable');
  for(const date of dates){
   const practices=ps.filter(p=>p.practice_date===date);
   if(practices.length>120)fail('unavailable');

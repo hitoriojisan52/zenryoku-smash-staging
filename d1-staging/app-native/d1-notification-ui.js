@@ -70,10 +70,10 @@
   try{
    const v=await w.SMD1Transport.call('/api/notification/follow-plan',{});
    if(n!==planEpoch||!allowed||!planDlg.open)return;
-   if(!Number.isFinite(Date.parse(v?.checkedAt))||typeof v.sendEnabled!=='boolean'||typeof v.limited!=='boolean'||!Array.isArray(v.days)||v.days.length>7||v.days.some(d=>!validDate(d.sendDate)||!validDate(d.practiceDate)||!Array.isArray(d.practices)||!d.practices.length||d.practices.some(p=>typeof p!=='string')||!Array.isArray(d.recipients)||d.recipients.length>500||d.recipients.some(m=>typeof m.name!=='string'||!Array.isArray(m.missing)||!m.missing.length||m.missing.some(i=>!Number.isInteger(i)||i<0||i>=d.practices.length))))throw Error();
+   if(!Number.isFinite(Date.parse(v?.checkedAt))||typeof v.sendEnabled!=='boolean'||typeof v.limited!=='boolean'||!Array.isArray(v.days)||v.days.length>840||v.days.some(d=>!validDate(d.sendDate)||!validDate(d.practiceDate)||!Array.isArray(d.practices)||!d.practices.length||d.practices.some(p=>typeof p!=='string')||!Array.isArray(d.recipients)||d.recipients.length>500||d.recipients.some(m=>typeof m.name!=='string'||!Array.isArray(m.missing)||!m.missing.length||m.missing.some(i=>!Number.isInteger(i)||i<0||i>=d.practices.length))))throw Error();
    planChecked.textContent='確認日時：'+w.SMDate.dateTimeJst(v.checkedAt);
    planMessage(v.sendEnabled?'neutral':'warning',v.limited?'限定検証中のため通常の配信予定は表示できません。':v.sendEnabled?'':'自動配信停止中（対象見込み）');
-   if(!v.days.length&&!v.limited)planList.append(el('p','対象期間の受付中日程はありません。'));
+   if(!v.days.length&&!v.limited)planList.append(el('p','今後の通知対象となる受付中日程はありません。'));
    for(const d of v.days){
     const card=el('article','','native-notice-card'),header=el('div','','native-follow-plan-heading');
     header.append(el('strong',w.SMDate.date(d.sendDate)+' 12:00'),el('strong',d.recipients.length+'名'));card.append(header);
