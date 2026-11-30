@@ -1171,8 +1171,9 @@ function developerRecoveryMode(flag,actual,old,full){
 async function main(){
  let mode=process.argv[2];manual(process.env,mode);const receiptManagementRequested=activationRequest(process.env,mode);const c=readConfig(process.env);
  const entryUpgradeRequested=entryStageUpgrade.requested(process.env,mode);
+ const entryQuotaWitness=entryUpgradeRequested?entryStageUpgrade.parseQuotaWitness(cp.execFileSync('git',['show','-s','--format=%B',process.env.GITHUB_SHA],{cwd:ROOT,encoding:'utf8',timeout:15000,maxBuffer:65536})):null;
  if(entryUpgradeRequested){
-  const quota=await entryStageUpgrade.readDailyQuota(c,fetch);
+  const quota=await entryStageUpgrade.quotaForUpgrade(c,fetch,entryQuotaWitness);
   c.entryUpgradeBudget=entryStageUpgrade.createReadBudget(quota);
   console.log('ZS_APP_STAGE_ENTRY_UPGRADE_QUOTA: '+JSON.stringify(quota));
  }
@@ -1792,7 +1793,7 @@ async function main(){
    }
    if(entryUpgradeRequested){
     if(!entryState||!complete||!memberState||!guestState||!receiptUrl||!oldBot||!masterState||!priorTall||!smashSamplesState||!smashMemberPublicState||!nrRefreshState||!notificationFollowState||!notificationCronPair(surface.cron)||liffId!=='2012771887-50YzlwL5'||c.channel!=='2012771887'||c.messaging?.channel!=='2012782629')stop('ENTRY_UPGRADE_SCOPE');
-    await entryStageUpgrade.runUpgrade({c,env:process.env,mode,surface:prior,read:sql=>query(c,conf,sql),get:kind=>kind==='deployment'?cf(c,c.workerToken,prefix+'/deployments'):cf(c,c.d1Token,'/d1/database/'+c.id+'/time_travel/bookmark'),fetcher:fetch,expectedVersion:entryUpgradePriorVersion,budget:c.entryUpgradeBudget,assertMain:()=>{const remote=cp.execFileSync('git',['ls-remote','origin','refs/heads/main'],{cwd:ROOT,encoding:'utf8',timeout:15000}).trim().split(/\s+/);if(remote.length!==2||remote[0]!==process.env.GITHUB_SHA||remote[1]!=='refs/heads/main')stop('ENTRY_UPGRADE_MAIN_CHANGED');},record:value=>console.log('ZS_APP_STAGE_ENTRY_UPGRADE: '+JSON.stringify(value))});
+    await entryStageUpgrade.runUpgrade({c,env:process.env,mode,surface:prior,read:sql=>query(c,conf,sql),get:kind=>kind==='deployment'?cf(c,c.workerToken,prefix+'/deployments'):cf(c,c.d1Token,'/d1/database/'+c.id+'/time_travel/bookmark'),fetcher:fetch,expectedVersion:entryUpgradePriorVersion,budget:c.entryUpgradeBudget,quotaWitness:entryQuotaWitness,assertMain:()=>{const remote=cp.execFileSync('git',['ls-remote','origin','refs/heads/main'],{cwd:ROOT,encoding:'utf8',timeout:15000}).trim().split(/\s+/);if(remote.length!==2||remote[0]!==process.env.GITHUB_SHA||remote[1]!=='refs/heads/main')stop('ENTRY_UPGRADE_MAIN_CHANGED');},record:value=>console.log('ZS_APP_STAGE_ENTRY_UPGRADE: '+JSON.stringify(value))});
     // The successful batch has already checked the entire current entry namespace
     // and claims/schedules/rewards within the transaction. Upload the Worker now;
     // do not delay it with a duplicate full snapshot or automatic rollback.

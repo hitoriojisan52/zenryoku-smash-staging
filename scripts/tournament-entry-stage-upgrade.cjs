@@ -40,6 +40,24 @@ function requireQuota(q,now=Date.now()){
  if(q.rowsRead>=3500000||q.rowsWritten>=70000)fail('QUOTA_RESERVE');
  return true;
 }
+// Alternative to Analytics: an operator records a fresh account-wide UTC-day
+// dashboard reading in the explicitly approved main commit. Never infer zero,
+// accept a warning status alone, or silently fall back from a failed API.
+function parseQuotaWitness(message){
+ if(typeof message!=='string')fail('QUOTA_WITNESS');
+ const lines=message.split(/\r?\n/).filter(x=>x.startsWith('entry-quota-witness:'));
+ if(!lines.length)return null;
+ if(lines.length!==1)fail('QUOTA_WITNESS');
+ const m=/^entry-quota-witness: (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z) read=(0|[1-9]\d*) written=(0|[1-9]\d*)$/.exec(lines[0]);
+ if(!m||!Number.isFinite(Date.parse(m[1]))||new Date(m[1]).toISOString()!==m[1])fail('QUOTA_WITNESS');
+ const q={day:m[1].slice(0,10),observedAt:m[1],rowsRead:Number(m[2]),rowsWritten:Number(m[3]),source:'operator-dashboard'};
+ if(![q.rowsRead,q.rowsWritten].every(v=>Number.isSafeInteger(v)&&v>=0))fail('QUOTA_WITNESS');
+ return Object.freeze(q);
+}
+async function quotaForUpgrade(c,fetcher,witness=null,now=Date.now()){
+ const q=witness===null?await readDailyQuota(c,fetcher,now):witness;
+ requireQuota(q,now);return q;
+}
 // Count the existing Wrangler query metadata as it arrives. It is not a
 // second query. Once the cap is reached or metadata is missing, do not start
 // another D1 query. After confirmed DDL, Worker upload must not be skipped
@@ -76,12 +94,13 @@ function recoveryPoint(result){
 // No default HTTP, no standalone CLI. Caller is the existing guarded stage
 // action after full legacy-schema/target checks, before the Worker upload.
 // No automatic database restore (would erase unrelated subsequent writes).
-async function runUpgrade({c,env,mode,surface,read,get,fetcher,assertMain,record,expectedVersion,budget,now=Date.now}){
+async function runUpgrade({c,env,mode,surface,read,get,fetcher,assertMain,record,expectedVersion,budget,quotaWitness=null,now=Date.now}){
  if(!requested(env,mode)||!entryCoreFromSurface(surface)||typeof read!=='function'||typeof get!=='function'||typeof assertMain!=='function'||typeof record!=='function')fail('CUTOVER_SCOPE');
+ if(quotaWitness!==null)requireQuota(quotaWitness,now());
  if(entrySchemaState(read)!=='legacy')fail('SCHEMA_NOT_LEGACY_NO_RETRY');
  const size=boundedSize(read(countSql));
  if(budget)budget.assertWriteReserve(size.estimatedWrites);
- const quota=await readDailyQuota(c,fetcher,now());requireQuota(quota,now());
+ const quota=await quotaForUpgrade(c,fetcher,quotaWitness,now());
  if(quota.rowsWritten+size.estimatedWrites>=70000)fail('QUOTA_RESERVE');
  const before=activeVersion(await get('deployment'));
  if(!expectedVersion||before.deployment!==expectedVersion.deployment||before.version!==expectedVersion.version)fail('DEPLOYMENT_CHANGED');
@@ -89,6 +108,8 @@ async function runUpgrade({c,env,mode,surface,read,get,fetcher,assertMain,record
  await assertMain();
  const after=activeVersion(await get('deployment'));
  if(before.deployment!==after.deployment||before.version!==after.version)fail('DEPLOYMENT_CHANGED');
+ if(quotaWitness!==null)requireQuota(quotaWitness,now());
+ if(budget)budget.assertWriteReserve(size.estimatedWrites);
  const plan=entryUpgradeBatchPlan();
  // Record the exact revision, recovery bookmark and active Worker version
  // before any mutation. Only identifiers/aggregate values; no secrets.
@@ -99,4 +120,4 @@ async function runUpgrade({c,env,mode,surface,read,get,fetcher,assertMain,record
  record({phase:'ddl_confirmed',revision:env.GITHUB_SHA,...result});
  return result;
 }
-module.exports={requested,readDailyQuota,requireQuota,createReadBudget,activeVersion,countSql,boundedSize,recoveryPoint,runUpgrade};
+module.exports={requested,readDailyQuota,requireQuota,parseQuotaWitness,quotaForUpgrade,createReadBudget,activeVersion,countSql,boundedSize,recoveryPoint,runUpgrade};
