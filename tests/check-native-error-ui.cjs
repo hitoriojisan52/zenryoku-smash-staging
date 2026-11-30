@@ -166,7 +166,7 @@ for(const name of ['live.html','registration.html','guest.html','match.html','at
 // Feature icons share the approved sprite. Exact title matching prevents suffix collisions.
 {
  const sky=require('../scripts/sky-premium-art.cjs');
- const titles={'📁 領収書管理':'ledger','領収書の保存状況確認':'ledger','🖥️ システム稼働状況':'settings','📨 個別フォロー通知予定':'attendance','📨 配信グループ名設定':'settings','📝 本番環境移行ツール':'visitorAdmin','👥 全ビジター申請':'visitorAdmin','🏸 試合削除履歴':'match','試合の削除履歴':'match','📋 日程削除履歴':'settings','⚙ 運用管理メニュー':'settings','利用者情報':'access','🔐 開発者の初回登録':'access'};
+ const titles={'📁 領収書管理':'ledger','領収書の保存状況確認':'ledger','🖥️ システム稼働状況':'settings','📨 フォロー通知予定':'attendance','📨 配信グループ名':'settings','📝 手動利用者登録':'visitorAdmin','👥 全ビジター申請':'visitorAdmin','🏸 試合削除履歴':'match','試合の削除履歴':'match','📋 日程削除履歴':'settings','⚙ 運用管理メニュー':'settings','利用者情報':'access','🔐 開発者の初回登録':'access'};
  for(const [title,key] of Object.entries(titles)){
   const html='<h2>'+title+'</h2>',decorated=sky.decorate('live.html',html);
   assert.ok(decorated.includes('data-sky-icon="'+key+'"'),title);

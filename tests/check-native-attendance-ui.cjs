@@ -12,7 +12,11 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),path=require('n
  assert.equal(assets['participants.html'],themed('participants.html',participantMarkup));
  assert.equal(assets['participants-tall.html'],themed('participants-tall.html',participantMarkup.replace('sdk.js" async','sdk.js"').replace('src="d1-live-transport.js"','src="d1-participant-tall.js"')));
  const manualOpen=assets['live.html'].match(/<button\b[^>]*id="d1ManualMemberOpen"[^>]*>[\s\S]*?<\/button>/)?.[0];
- assert.ok(manualOpen);assert.match(manualOpen,/<button\b[^>]*hidden disabled[^>]*>/);assert.match(manualOpen,/<button\b[^>]*data-sky-icon="visitorAdmin"/);assert.equal(manualOpen.replace(/<[^>]+>/g,''),'📝 本番環境移行ツール');
+ assert.ok(manualOpen);assert.match(manualOpen,/<button\b[^>]*hidden disabled[^>]*>/);assert.match(manualOpen,/<button\b[^>]*data-sky-icon="visitorAdmin"/);assert.equal(manualOpen.replace(/<[^>]+>/g,''),'📝 手動利用者登録');
+ for(const [prefix,label] of [['d1FollowPlan','📨 フォロー通知予定'],['d1GroupConfig','📨 配信グループ名'],['d1ManualMember','📝 手動利用者登録']]){
+  const live=assets['live.html'],open=live.match(new RegExp('<button[^>]*id="'+prefix+'Open"[^>]*>[\\s\\S]*?</button>'))?.[0],dialog=live.match(new RegExp('<dialog[^>]*id="'+prefix+'Dialog"[^>]*>[\\s\\S]*?</dialog>'))?.[0];
+  assert.ok(open&&dialog,prefix);assert.match(open,/<button\b[^>]*hidden disabled/);assert.equal(open.replace(/<[^>]+>/g,'').trim(),label,prefix);const title=dialog.match(/<h2[^>]*>[\s\S]*?<\/h2>/)?.[0];assert.ok(title,prefix);assert.equal(title.replace(/<[^>]+>/g,'').trim(),label,prefix);
+ }
  assert.match(assets['live.html'],/id="d1ManualMemberLine"[\s\S]*id="d1ManualMemberName"[\s\S]*id="d1ManualMemberKana"[\s\S]*id="d1ManualMemberConfirm"/);
  assert.match(assets['live.js'],/SMD1ManualMember\?\.setup\(S.actor\)/);
  assert.doesNotMatch(assets['registration.html'],/d1ManualMember/);
@@ -127,7 +131,7 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),path=require('n
  assert.match(assets['d1-live-transport.js'],/notification\/follow-plan/);new vm.Script(assets['d1-notification-ui.js']);
  // Shared CSS supplies exactly one warning/error/success icon. No literal prefix.
  for(const name of ['d1-notification-ui.js','d1-audit-ui.js','d1-participant-view.js','d1-schedule-master.js']){
-  assert.doesNotMatch(assets[name],/['"](?:⚠️|❌|✅) (?:限定検証中|自動配信停止中|個別フォロー通知予定|LINE通知履歴|API受付失敗|結果不明|操作ログ|操作履歴|月間上限|LINE利用状況|一部の状態|システム稼働状況|参加者一覧)/);
+  assert.doesNotMatch(assets[name],/['"](?:⚠️|❌|✅) (?:限定検証中|自動配信停止中|フォロー通知予定|LINE通知履歴|API受付失敗|結果不明|操作ログ|操作履歴|月間上限|LINE利用状況|一部の状態|システム稼働状況|参加者一覧)/);
  }
  assert.match(assets['stage-ui.css'],/stage-system-message--warning:not\(:empty\)::before\{content:"⚠️"/);
  assert.match(assets['stage-ui.css'],/stage-system-message--error:not\(:empty\)::before\{[\s\S]*?content:"❌"/);
