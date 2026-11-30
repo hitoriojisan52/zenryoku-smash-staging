@@ -100,9 +100,10 @@ export async function fetchAssociationSchedule({fetcher=fetch,signal=AbortSignal
  let links=[];try{const home=await get(ORIGIN+'/index.html');links=discoverScheduleLinks(home.html,home.url)}catch(e){failure=e;}
  links=[...new Set(links)].filter(url=>url!==primary&&url!==ORIGIN+'/index.html').slice(0,2);
  for(const url of links){if(budget.stopped)break;try{const page=await get(url);return parseAssociationSchedule(page.html,page.url)}catch(e){
-  // Preserve a useful parse/decode diagnosis rather than hiding it behind
-  // an absent fallback. A stopped budget always retains the transport cause.
-  if(budget.stopped||!failure||e?.detail!=='ENTRY_ASSOCIATION_NOT_FOUND')failure=e;
+  // Only an explicitly missing page permits another candidate. Stop on
+  // decode/layout/transport failure even if the request budget has room.
+  if(e?.detail!=='ENTRY_ASSOCIATION_NOT_FOUND'||budget.stopped)throw e;
+  failure=e;
  }}
  if(signal.aborted)throw issue('TIMEOUT','協会サイトの取得が時間内に完了しませんでした。');
  if(associationErrorDetails.includes(failure?.detail))throw failure;

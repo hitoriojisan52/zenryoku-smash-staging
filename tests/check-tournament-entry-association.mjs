@@ -68,6 +68,25 @@ seen=[];const relocated=await fetchAssociationSchedule({fetcher:async u=>{seen.p
 seen=[];await assert.rejects(fetchAssociationSchedule({fetcher:async u=>{seen.push(u);return new Response('<h2>2026年度</h2>no table')}}),e=>e.detail==='ENTRY_ASSOCIATION_LAYOUT');assert.deepEqual(seen,[origin+'/gyouji.html']);
 console.log('PASS direct primary schedule, one GET on success, bounded moved-page discovery, no live probe');
 
+// After a moved schedule URL, only an explicit missing page permits another candidate.
+// A reachable but unparseable page, decoding failure or transport failure must stop.
+const twoCandidates='<a href="a.html">行事予定</a><a href="b.html">行事予定</a>';
+for(const [label,first,expected] of [
+ ['layout',()=>new Response('<h2>2026年度</h2>no table'),'ENTRY_ASSOCIATION_LAYOUT'],
+ ['decode',()=>new Response(Uint8Array.of(239,187,191,255)),'ENTRY_ASSOCIATION_DECODE'],
+ ['refused',()=>new Response(null,{status:429}),'ENTRY_ASSOCIATION_REFUSED'],
+ ['network',()=>{throw Error('fixture network down')},'ENTRY_ASSOCIATION_NETWORK']
+]){
+ const requested=[];
+ await assert.rejects(fetchAssociationSchedule({fetcher:async u=>{requested.push(u);if(u.endsWith('/gyouji.html'))return new Response(null,{status:404});if(u.endsWith('/index.html'))return new Response(twoCandidates);if(u.endsWith('/a.html'))return first();if(u.endsWith('/b.html'))return new Response(sjis);throw Error('unexpected URL');}}),e=>e.detail===expected,label);
+ assert.deepEqual(requested,[origin+'/gyouji.html',origin+'/index.html',origin+'/a.html'],label);
+}
+for(const status of [404,410]){
+ const requested=[];const moved=await fetchAssociationSchedule({fetcher:async u=>{requested.push(u);if(u.endsWith('/gyouji.html')||u.endsWith('/a.html'))return new Response(null,{status});if(u.endsWith('/index.html'))return new Response(twoCandidates);if(u.endsWith('/b.html'))return new Response(sjis);throw Error('unexpected URL');}});
+ assert.equal(moved.events.length,2);assert.deepEqual(requested,[origin+'/gyouji.html',origin+'/index.html',origin+'/a.html',origin+'/b.html']);
+}
+console.log('PASS moved-page discovery stops on layout/decode/transport failure; only explicit 404/410 allows second candidate');
+
 const winter=page.replace('架空大会<br>架空体育館','市民体育大会<br>・男子シングルス<br>・女子ダブルス<br>・男子トリダブ 塩浜体育館');
 const w=parseAssociationSchedule(winter,origin+'/gyouji.html').events[0];assert.equal(w.title,'市民体育大会・男子シングルス・女子ダブルス・男子トリダブ');assert.equal(w.venue,'塩浜体育館');
 assert.equal(parseAssociationSchedule(winter.replace('塩浜体育館','塩浜市民体育館'),origin+'/gyouji.html').events[0].venue,'塩浜体育館');
