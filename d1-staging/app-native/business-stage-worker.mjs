@@ -125,7 +125,8 @@ export async function handleBusinessStageScheduled(controller,env,{clock=()=>new
   const window=scheduleAutoWindow(now),slot=Date.parse(window.start+'T00:00:00+09:00');
   // Only the daily trigger for JST 25th 00:00 may execute monthly publication.
   // A delayed prior-day event or obsolete 15-minute event must not publish.
-  schedule=controller.cron===BUSINESS_STAGE_CRON&&controller.scheduledTime===slot&&window.start.endsWith('-25')
+  // Accept the scheduled midnight minute, not only its first millisecond.
+  schedule=controller.cron===BUSINESS_STAGE_CRON&&Number.isSafeInteger(controller.scheduledTime)&&controller.scheduledTime>=slot&&controller.scheduledTime<slot+60000&&now.getTime()>=controller.scheduledTime&&window.start.endsWith('-25')
    ?await runAppNativeScheduleAuto({db,auditHmacKey,now})
    :{ok:true,window,checked:0,committed:0,already:0,unknown:0,monthlySkipped:true};
  }catch{failed=true;}

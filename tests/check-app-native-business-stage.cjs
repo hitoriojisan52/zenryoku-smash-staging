@@ -510,7 +510,11 @@ const d=require('../scripts/app-native-business-stage.cjs');
  await assert.rejects(()=>handleBusinessStageScheduled({cron:'0 0 * * *'},autoEnv,{clock:at25}),/CRON_NO_GO/);
  await assert.rejects(()=>handleBusinessStageScheduled(event,{...autoEnv,APP_NATIVE_DB:{}},{clock:at25}),/CRON_NO_GO/);
  assert.equal((await handleBusinessStageScheduled(event,autoEnv,{clock:before25})).committed,0);
- assert.equal((await handleBusinessStageScheduled(event,autoEnv,{clock:at25})).committed,1);
+ const offsetEvent={...event,scheduledTime:event.scheduledTime+20000},at25Offset=()=>new Date(event.scheduledTime+20000);
+ assert.equal((await handleBusinessStageScheduled(offsetEvent,autoEnv,{clock:at25})).committed,0);
+ assert.equal((await handleBusinessStageScheduled({...event,scheduledTime:event.scheduledTime+60000},autoEnv,{clock:()=>new Date(event.scheduledTime+60000)})).committed,0);
+ assert.equal((await handleBusinessStageScheduled(offsetEvent,autoEnv,{clock:at25Offset})).committed,1);
+ assert.equal((await handleBusinessStageScheduled(offsetEvent,autoEnv,{clock:at25Offset})).committed,0);
  assert.equal((await handleBusinessStageScheduled(event,autoEnv,{clock:at25})).committed,0);
  // A new practice registered after the monthly midnight must remain pending,
  // even if the original event is replayed on day 25 or daily cron runs on 26.

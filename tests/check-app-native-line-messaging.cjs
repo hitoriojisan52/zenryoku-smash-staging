@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite'),{createHmac}=require('node:crypto');
 (async()=>{
  const {handleLineWebhook,readLineParticipants,LINE_WEBHOOK_PATH,sendVisitorNotification}=await import('../d1-staging/app-native/line-messaging.mjs');
- const {handleBusinessStage}=await import('../d1-staging/app-native/business-stage-worker.mjs');
+ const {handleBusinessStage,handleBusinessStageScheduled}=await import('../d1-staging/app-native/business-stage-worker.mjs');
  const sql=new DatabaseSync(':memory:');
  sql.exec("CREATE TABLE members(member_id TEXT,line_user_id TEXT,active INT,display_name TEXT,name_kana TEXT); CREATE TABLE practices(practice_id TEXT,practice_date TEXT,place TEXT,start_time TEXT,end_time TEXT,hours INT,enabled INT,remark TEXT,version INT); CREATE TABLE attendances(practice_id TEXT,participant_id TEXT,display_name TEXT,name_kana TEXT,category TEXT,attending INT,remark TEXT);");
  const sub='U'+'a'.repeat(32),unknown='U'+'b'.repeat(32),bot='U'+'c'.repeat(32),now=new Date('2026-11-24T15:30:00Z');
@@ -126,7 +126,7 @@ const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite')
  practice('PR-FOLLOW1','2026-11-28');practice('PR-CLOSED1','2026-11-28',1,'confirmed');practice('PR-FUTURE1','2026-12-05');practice('PR-HIDDEN1','2026-12-06',0);practice('PR-PAST000','2026-11-24');
  nd.exec("INSERT INTO attendances VALUES('PR-FOLLOW1','M-N1',1),('PR-FOLLOW1','M-N2',0);");
  const group=bot.replace(/^U/,'C'),ne={...env,APP_NATIVE_BFF_DB:ndb,APP_NATIVE_NOTIFICATION_ENABLED:'true',APP_NATIVE_NOTIFICATION_SEND_ENABLED:'true',APP_NATIVE_NOTIFICATION_GROUP_ID:group,APP_NATIVE_LIFF_ID:'1234567890-fixtureid'};
- let ntime=new Date('2026-11-25T03:00:00Z'),used=100,failSend=false;const notifications=[];
+ let ntime=new Date('2026-11-25T03:00:20Z'),used=100,failSend=false;const notifications=[];
  const nfetch=async(u,o)=>{
   if(u.endsWith('/oauth2/v3/token'))return fetchImpl(u,o);
   assert.equal(o.redirect,'manual');
@@ -146,26 +146,26 @@ const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite')
  const record=day=>JSON.parse(nd.prepare('SELECT entries_json FROM app_notification_runs WHERE run_date=?').get(day).entries_json);
  assert.deepEqual(record('2026-11-25').map(x=>[x.kind,x.status,x.estimated]),[['group','accepted',30],['follow','accepted',1]]);
  assert.equal(JSON.stringify(record('2026-11-25')).includes(sub),false);
- ntime=new Date('2026-12-02T03:00:00Z');used=170;await runN();assert.equal(record('2026-12-02')[0].reason,'無料枠不足');assert.equal(notifications.length,2);
- practice('PR-UNKNOWN1','2026-12-06');ntime=new Date('2026-12-03T03:00:00Z');used=0;failSend=true;await runN();assert.ok(record('2026-12-03').every(x=>x.status==='unknown'));assert.equal(notifications.length,5);assert.deepEqual(notifications.slice(2).map(x=>x.body.to),[sub,admin1,admin2]);assert.deepEqual(notifications.slice(2).map(x=>x.body.messages[0].text.match(/架空会員\dさん/)?.[0]),['架空会員0さん','架空会員1さん','架空会員2さん']);await runN();assert.equal(notifications.length,5);
+ ntime=new Date('2026-12-02T03:00:20Z');used=170;await runN();assert.equal(record('2026-12-02')[0].reason,'無料枠不足');assert.equal(notifications.length,2);
+ practice('PR-UNKNOWN1','2026-12-06');ntime=new Date('2026-12-03T03:00:20Z');used=0;failSend=true;await runN();assert.ok(record('2026-12-03').every(x=>x.status==='unknown'));assert.equal(notifications.length,5);assert.deepEqual(notifications.slice(2).map(x=>x.body.to),[sub,admin1,admin2]);assert.deepEqual(notifications.slice(2).map(x=>x.body.messages[0].text.match(/架空会員\dさん/)?.[0]),['架空会員0さん','架空会員1さん','架空会員2さん']);await runN();assert.equal(notifications.length,5);
  assert.equal(nd.prepare('SELECT COUNT(*) n FROM attendances').get().n,2);
  // 76 eligible targets: two or more slots, late duplicate and revalidation.
- practice('PR-BATCH001','2026-12-10');ntime=new Date('2026-12-07T03:00:00Z');used=0;failSend=false;
+ practice('PR-BATCH001','2026-12-10');ntime=new Date('2026-12-07T03:00:20Z');used=0;failSend=false;
  for(let i=0;i<73;i++)nd.prepare('INSERT INTO members VALUES(?,?,?,?)').run('M-B'+String(i).padStart(3,'0'),'U'+String(i+100).padStart(32,'0'),1,'架空追加'+i);
  const beforeBatch=notifications.length;await runN();
  assert.equal(notifications.length-beforeBatch,35);assert.equal(record('2026-12-07').filter(x=>x.status==='queued').length,41);
  assert.equal((await runN()).skipped,true);assert.equal(notifications.length-beforeBatch,35);
  const excluded=record('2026-12-07').find(x=>x.status==='queued').memberId;
  nd.prepare("INSERT INTO attendances VALUES('PR-BATCH001',?,1)").run(excluded);
- ntime=new Date('2026-12-07T03:01:00Z');await Promise.all([runN(),runN()]);
+ ntime=new Date('2026-12-07T03:01:20Z');await Promise.all([runN(),runN()]);
  assert.equal(notifications.length-beforeBatch,69);
- ntime=new Date('2026-12-07T03:02:00Z');await runN();
+ ntime=new Date('2026-12-07T03:02:20Z');await runN();
  assert.equal(notifications.length-beforeBatch,75);
  assert.equal(new Set(notifications.slice(beforeBatch).map(x=>x.body.to)).size,75);
  const batchHistory=record('2026-12-07');assert.equal(batchHistory.filter(x=>x.status==='accepted').length,75);assert.equal(batchHistory.filter(x=>x.reason==='回答済み・通知対象外').length,1);
  assert.ok(batchHistory.every(x=>!Object.hasOwn(x,'memberId')&&!Object.hasOwn(x,'practiceIds')));
  assert.deepEqual([0,1,2].map(slot=>batchHistory.filter(x=>x.slot===slot).length),[35,35,6]);
- assert.ok(batchHistory.every(x=>x.at===new Date(Date.UTC(2026,11,7,3,x.slot)).toISOString()));
+ assert.ok(batchHistory.every(x=>x.at===new Date(Date.UTC(2026,11,7,3,x.slot,20)).toISOString()));
  assert.equal(nd.prepare("SELECT state FROM app_notification_runs WHERE run_date='2026-12-07'").get().state,'done');
  console.log('Scheduled addressed follow-up: 76 targets, 3 bounded slots, concurrent duplicate, changed answer and no retained IDs PASS');
  // Committed event notifications, entirely fictional and no real LINE calls.
@@ -230,7 +230,7 @@ const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite')
  assert.equal(notificationFollowSendEnabled(followEnv),true);assert.equal(notificationFollowSendEnabled(followUi),true);
  assert.equal(notificationSendEnabled(followEnv),false);assert.equal(applicationNotificationSendEnabled(followUi),true);
  assert.equal(notificationFollowSendEnabled({...followEnv,APP_NATIVE_NOTIFICATION_FOLLOW_SEND_ENABLED:undefined}),false);
- practice('PR-FOLLOW-INDEPENDENT','2026-12-28');ntime=new Date('2026-12-25T03:00:00Z');used=0;failSend=false;
+ practice('PR-FOLLOW-INDEPENDENT','2026-12-28');ntime=new Date('2026-12-25T03:00:20Z');used=0;failSend=false;
  nd.exec("UPDATE app_notification_settings SET group_enabled=1; UPDATE members SET active=1 WHERE member_id='M-N1'; INSERT INTO attendances VALUES('PR-FOLLOW-INDEPENDENT','M-N1',1)");
  const readinessQuery=notificationFollowReadinessSql('2026-12-25');assert.ok(readinessQuery.startsWith('SELECT ')&&!readinessQuery.includes(';'));const readiness=nd.prepare(readinessQuery).all();assert.deepEqual(readiness.map(x=>[x.practiceDate,x.sendDate,x.practices,x.recipients,x.eligibleRecipients]),[['2026-12-28','2026-12-25',1,1,2]]);assert.throws(()=>notificationFollowReadinessSql('2026-02-30'),/invalid_input/);
  // Actual SQLite recipient preview, with identical scheduler predicates and a
@@ -258,12 +258,16 @@ const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite')
   assert.equal(notificationFollowSendEnabled(e),false);assert.equal((await followRun(e)).skipped,true);
  }
  assert.equal(notifications.length,beforeFollow);assert.equal(nd.prepare("SELECT COUNT(*) n FROM app_notification_runs WHERE run_date='2026-12-25'").get().n,0);
- const resultFollow=await followRun(followEnv);assert.equal(resultFollow.entries,1);
+ nd.exec("CREATE TABLE zs_app_business_stage_guard(marker TEXT,auth_only INT); INSERT INTO zs_app_business_stage_guard VALUES('ZS_APP_NATIVE_BUSINESS_STAGE_20261124',1)");
+ const stageFollowDb={...ndb,prepare(s){const p=ndb.prepare(s);return {...p,...p.bind()};}};
+ const stageFollowEnv={...followEnv,APP_NATIVE_BFF_DB:stageFollowDb,APP_NATIVE_BFF_ORIGIN:'https://zenryoku-smash-app-native-business-stage.fixture.workers.dev',APP_NATIVE_BFF_ENABLED:'true',APP_NATIVE_SETUP_ENABLED:'true',PHASE39_BOOTSTRAP_KEY:'b'.repeat(32),PHASE39_BOOTSTRAP_SUB_SHA256:'a'.repeat(64),APP_NATIVE_AUDIT_HMAC_KEY:'c'.repeat(32)};
+ const stageFollowRun=()=>handleBusinessStageScheduled({cron:NOTIFICATION_CRON,scheduledTime:ntime.getTime()},stageFollowEnv,{clock:()=>ntime,fetchImpl:privateFetch});
+ const resultFollow=await stageFollowRun();assert.equal(resultFollow.entries,1);
  assert.deepEqual(notifications.slice(beforeFollow).map(x=>x.body.to),[sub]);
  assert.deepEqual(record('2026-12-25').map(x=>[x.kind,x.status,x.estimated]),[['follow','accepted',1]]);
  assert.equal(nd.prepare(stageDeploy.notificationFollowRunSql()).get().bad,1); // historical mock group entry must be rejected by follow-only witness
  nd.exec("SAVEPOINT follow_only_history; DELETE FROM app_notification_runs WHERE run_date<>'2026-12-25'");assert.equal(nd.prepare(stageDeploy.notificationFollowRunSql()).get().bad,0);nd.exec('ROLLBACK TO follow_only_history; RELEASE follow_only_history');
- assert.equal((await followRun(followEnv)).skipped,true);assert.equal(notifications.length,beforeFollow+1);
+ assert.equal((await stageFollowRun()).skipped,true);assert.equal(notifications.length,beforeFollow+1);
  console.log('Independent private follow: no group on 25th, application gate preserved, answered member excluded, conflicting flags refused, no replay PASS (mock LINE)');
  // Signed administrator-only registration of the explicitly approved group.
  // The registration command must never send a message. It is atomic and one-time.
