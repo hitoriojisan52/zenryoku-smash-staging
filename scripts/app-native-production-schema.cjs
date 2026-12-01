@@ -9,6 +9,8 @@ const {checkQuota,ordinaryQuotaFailureCode}=require('./d1-quota-preflight.cjs');
 const root=path.resolve(__dirname,'..'),read=p=>fs.readFileSync(path.join(root,p),'utf8');
 const fail=c=>{throw Error('PRODUCTION_SCHEMA_NO_GO_'+c)};
 const repo='hitoriojisan52/zenryoku-smash-staging',approval='20261202-prd-schema-only';
+// CP108 approval: only the next run of this existing workflow, never a rerun.
+const probeApproval='20261202-prd-probe-then-schema',probeRunNumber='2';
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const ident=s=>{if(typeof s!=='string'||!/^[A-Za-z_][A-Za-z0-9_]*$/.test(s))fail('IDENTIFIER');return '"'+s+'"'};
 const q=(sql,...params)=>({sql,params});
@@ -69,9 +71,10 @@ function buildPlan(){
  }finally{db.close();replay.close()}
 }
 function validate(env,mode){
- if(!['inspect','apply'].includes(mode)||env.GITHUB_REPOSITORY!==repo||env.GITHUB_REF!=='refs/heads/main'||env.GITHUB_EVENT_NAME!=='workflow_dispatch'||env.GITHUB_RUN_ATTEMPT!=='1'||!/^[a-f0-9]{40}$/.test(env.GITHUB_SHA||'')||env.GITHUB_SHA!==env.ZS_APP_PROD_EXPECTED_SHA)fail('EXACT_MAIN_ONLY');
+ if(!['inspect','apply','probe-apply'].includes(mode)||env.GITHUB_REPOSITORY!==repo||env.GITHUB_REF!=='refs/heads/main'||env.GITHUB_EVENT_NAME!=='workflow_dispatch'||env.GITHUB_RUN_ATTEMPT!=='1'||!/^[a-f0-9]{40}$/.test(env.GITHUB_SHA||'')||env.GITHUB_SHA!==env.ZS_APP_PROD_EXPECTED_SHA)fail('EXACT_MAIN_ONLY');
  if(env.ZS_APP_PROD_FREE_CONFIRMED!=='true'||env.ZS_APP_PROD_SCOPE_CONFIRMED!=='true'||!/^[a-f0-9]{32}$/.test(env.ZS_APP_PROD_ACCOUNT_ID||'')||env.ZS_APP_PROD_ACCOUNT_ID==='5817f07a73dbb56011012074ce1b11c5'||!/^\S{20,500}$/.test(env.ZS_APP_PROD_BOOTSTRAP_TOKEN||''))fail('TARGET_CONFIG');
  if(mode==='apply'&&env.ZS_APP_PROD_SCHEMA_APPROVAL!==approval)fail('APPROVAL');
+ if(mode==='probe-apply'&&(env.ZS_APP_PROD_SCHEMA_APPROVAL!==probeApproval||env.GITHUB_RUN_NUMBER!==probeRunNumber||!/^\S{20,500}$/.test(env.ZS_APP_PROD_ANALYTICS_TOKEN||'')))fail('PROBE_SCOPE');
  return {account:env.ZS_APP_PROD_ACCOUNT_ID,token:env.ZS_APP_PROD_BOOTSTRAP_TOKEN};
 }
 async function run(env,mode,{fetcher=fetch,proveMain,quotaCheck=checkQuota,plan=buildPlan(),report=()=>{},now=Date.now}={}){
@@ -91,10 +94,34 @@ async function run(env,mode,{fetcher=fetch,proveMain,quotaCheck=checkQuota,plan=
  const meta=(await api('GET',dbPath)).result;
  if(meta?.name!==spec.database||meta.uuid!==d.uuid||!Number.isSafeInteger(meta.num_tables)||meta.num_tables<0)fail('TARGET');
  report('TARGET',{closedWorker:true,brandReady:true,numTables:meta.num_tables});
- let quota;try{quota=await quotaCheck({account:c.account,token:env.ZS_APP_PROD_ANALYTICS_TOKEN||c.token,fetcher,now:now()})}catch(e){report('QUOTA_STOP',{code:ordinaryQuotaFailureCode(e)});fail('QUOTA_UNAVAILABLE')}
+ const used={reads:0,writes:0};
+ const probeMode=mode==='probe-apply',applyMode=mode==='apply'||probeMode;
+ const getQuota=()=>quotaCheck({account:c.account,token:env.ZS_APP_PROD_ANALYTICS_TOKEN||c.token,fetcher,now:now()});
+ const quotaStop=e=>{report('QUOTA_STOP',{code:ordinaryQuotaFailureCode(e)});fail('QUOTA_UNAVAILABLE')};
+ let quota;
+ try{quota=await getQuota();if(probeMode)report('PROBE_SKIPPED_DATA_AVAILABLE')}catch(e){
+  // The approval authorizes exactly one fixed, table-free SELECT on an empty,
+  // closed production target, only after a genuine NO_DATA from Analytics.
+  // It never authorizes treating missing data as zero or any mutation.
+  if(!probeMode||ordinaryQuotaFailureCode(e)!=='ZS_APP_STAGE_QUOTA_PREFLIGHT_NO_DATA')quotaStop(e);
+  if(meta.num_tables!==0)fail('EXISTING_SCHEMA_INSPECT_ONLY');
+  const probeDay=new Date(now()).toISOString().slice(0,10);
+  if(!await proveMain(env.GITHUB_SHA)||probeDay!==new Date(now()).toISOString().slice(0,10))fail('STALE_PREFLIGHT');
+  report('PROBE_INTENT',{runNumber:probeRunNumber,day:probeDay});
+  let response;
+  try{response=await api('POST',dbPath+'/query',{batch:[q('SELECT 1 AS quota_probe')]})}catch{fail('PROBE_RESULT_UNKNOWN')}
+  const result=response.result;
+  if(!Array.isArray(result)||result.length!==1||result[0]?.success!==true||stable(result[0].results)!=='[{"quota_probe":1}]')fail('PROBE_RESULT_UNKNOWN');
+  const reads=result[0].meta?.rows_read,writes=result[0].meta?.rows_written;
+  if(!Number.isSafeInteger(reads)||reads<0||reads>1||writes!==0)fail('PROBE_METRICS_UNKNOWN');
+  used.reads=reads;report('PROBE_OK',{rowsRead:reads,rowsWritten:writes});
+  if(probeDay!==new Date(now()).toISOString().slice(0,10))fail('STALE_PREFLIGHT');
+  // One recheck only: eventual consistency may require a later normal apply.
+  // A failed/unknown probe is never sent again, even in another dispatch.
+  try{quota=await getQuota()}catch(e2){quotaStop(e2)}
+ }
  if(!quota?.withinReserve||![quota.rowsRead,quota.rowsWritten].every(x=>Number.isSafeInteger(x)&&x>=0)||quota.rowsRead+budget.reads>=3500000||quota.rowsWritten+budget.writes>=70000||quota.day!==new Date(now()).toISOString().slice(0,10))fail('QUOTA_RESERVE');
  report('QUOTA',{day:quota.day,observedAt:quota.observedAt,rowsRead:quota.rowsRead,rowsWritten:quota.rowsWritten,budget});
- const used={reads:0,writes:0};
  async function query(batch,write=false){
   const b=await api('POST',dbPath+'/query',{batch},{write}),r=b.result;
   if(!Array.isArray(r)||r.length!==batch.length||r.some(x=>x?.success!==true||!Array.isArray(x.results)))fail(write?'RESULT_UNKNOWN':'READ_UNAVAILABLE');
@@ -106,7 +133,7 @@ async function run(env,mode,{fetcher=fetch,proveMain,quotaCheck=checkQuota,plan=
   return r.map(x=>x.results)
  }
  const before=(await query([q(schemaSql)]))[0];
- if(mode==='apply'){
+ if(applyMode){
   if(meta.num_tables!==0||before.length!==0)fail('EXISTING_SCHEMA_INSPECT_ONLY');
   if(!await proveMain(env.GITHUB_SHA)||quota.day!==new Date(now()).toISOString().slice(0,10)||now()-Date.parse(quota.observedAt)>300000)fail('STALE_PREFLIGHT');
   report('DDL_INTENT',{digest:plan.digest});
@@ -130,4 +157,4 @@ if(require.main===module){
  if(process.argv[2]==='offline'){try{const p=buildPlan();report('OFFLINE_PASS',{digest:p.digest,tables:p.expected.tables.length,objects:p.expected.objects.length,statements:p.batch.length,bytes:Buffer.byteLength(stable({batch:p.batch})),budget})}catch(e){console.error('PRODUCTION_SCHEMA_OFFLINE_FAILURE',e.message);process.exitCode=1}}
  else run(process.env,process.argv[2],{proveMain,report}).catch(e=>{console.error(/^PRODUCTION_SCHEMA_NO_GO_[A-Z_]+$/.test(e?.message||'')?e.message:'PRODUCTION_SCHEMA_NO_GO_UNKNOWN');process.exitCode=1});
 }
-module.exports={buildPlan,validate,run,approval,seedCounts,budget,schemaSql};
+module.exports={buildPlan,validate,run,approval,probeApproval,probeRunNumber,seedCounts,budget,schemaSql};

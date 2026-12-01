@@ -4,7 +4,7 @@ on:
     inputs:
       mode:
         type: choice
-        options: [inspect, apply]
+        options: [inspect, apply, probe-apply]
         default: inspect
         required: true
       expected_sha:
@@ -12,7 +12,7 @@ on:
         type: string
         required: true
       approval:
-        description: 'Apply only: 20261202-prd-schema-only; inspect blank'
+        description: 'Apply: 20261202-prd-schema-only; probe-apply (run 2 only): 20261202-prd-probe-then-schema; inspect blank'
         type: string
         required: false
 permissions:
@@ -37,7 +37,7 @@ jobs:
         run: |
           node scripts/app-native-production-schema.cjs offline
           node tests/check-app-native-production-schema.cjs
-      - name: Exact target schema only
+      - name: Exact target schema only (optional one-shot read probe)
         env:
           ZS_APP_PROD_EXPECTED_SHA: ${{ inputs.expected_sha }}
           ZS_APP_PROD_SCHEMA_APPROVAL: ${{ inputs.approval }}

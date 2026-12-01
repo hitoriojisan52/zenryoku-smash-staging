@@ -44,3 +44,9 @@
 - manual-only schema workflow、専用Environment、最新main、初回、共有排他、既知stageアカウント拒否、全件1/1、閉鎖WorkerとbrandとDB個別照合、実0表、実sqlite_master空確認。既存quota preflightを本番アカウントだけで実行、既存70%厳格枠・50k reads/2k writes保守予約（推定）・欠測停止。Analytics専用secretが未設定ならbootstrap tokenで試行（権限不足/NO_DATAなら停止、無断拡権なし）。結果不明時apply再実行禁止、inspectのみ。実行はユーザー手動dispatch。実D1適用未実施。
 
 - CP106自己レビュー：REST JSONオブジェクトのキー順差を正規化して照合し、実応答のrows_read/written累積を保守予約内で検査。超過時は追加操作停止し読取復旧へ。欠測や結果不明を成功扱いしない。
+
+## CP108/109 — 新設本番D1のAnalytics欠測・一回限り読取試験
+
+- [CP108](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7318838854)：本番schema初回run46699289935（workflow ID437261375/run_number=1/attempt1）はoffline成功、閉鎖Worker、brand、0表確認後、NO_DATAで停止。DDL_INTENTなし、D1 queryなし。専用Analytics Secret登録済み。Pages同SHA成功。
+- [個別承認](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7318933457)：同一workflowの次回run_number=2/attempt1限定 `probe-apply`、承認コード `20261202-prd-probe-then-schema`。既存Environment/権限・共通排他・最新main・全件/個別対象/閉鎖Worker/0表の条件を維持。Analytics実測がある場合は試験を省略。厳密なNO_DATAの場合だけ `SELECT 1 AS quota_probe` 1回、固定結果・rows_read 0〜1・rows_written=0を確認し、Analyticsを1回だけ再取得。欠測を0扱いせず、結果不明・権限拒否・予算超過・UTC日変更・版違い等はDDL前停止。実測と既存70%・保守予約・空schema・最新mainの全条件を満たす場合のみ既承認DDLを適用。再試験・旧run再実行禁止。run 2が消費済みならprobe-applyは不可。後日の通常applyは実測成立・非書込/対象状態の照合後に限る。結果不明のDDLはinspectのみ。
+- 本変更は本番専用の一度限りの回復経路であり、検証や通常apply/inspectのNO_DATA停止・旧47 API GAS_ONLY・既存環境・実データ・管理者/残高・公開・配備・LINE・課金には変更なし。実行はCI/独立保存/main照合後。Cloudflare公式 https://developers.cloudflare.com/d1/observability/metrics-analytics/ （SQL到達時の集計）。
