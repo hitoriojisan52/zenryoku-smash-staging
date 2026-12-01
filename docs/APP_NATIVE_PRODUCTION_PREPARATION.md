@@ -26,3 +26,8 @@
 
 - #517 comment-7317550142：本番Worker `zenryoku-smash-app-prd`、候補origin `https://zenryoku-smash-app-prd.zensuma.workers.dev` のみ許容。旧 app origin、stg origin、旧承認コードは拒否。作成承認コード `20261202-prd-empty-only`。D1名/Environment/Secrets/Variablesは従来どおり。サブドメイン取得可否・実作成は未確認。公開無効・既存資源変更なし。
 - 検証Worker `zenryoku-smash-app-stg` への将来改名は #797 に保留。現行検証URLと既存の固定ガードは維持し、無料枠/全導線/復旧/切替承認を別途確認する。
+
+## CP103 初回作成の安全停止と未登録分岐
+
+- run46692312399/job142802767724 は最新main・模擬検査・空一覧（各0）成功後、初回subdomain GETで METADATA_UNAVAILABLE。BRAND_SET_INTENT/WORKER_CREATE_INTENT/D1_CREATE_INTENT なし、書込未実行。実際のHTTP status/codeは旧診断では不明。
+- 公式 https://developers.cloudflare.com/workers/observability/errors/ の10007（Workerまたはworkers.dev subdomainが未登録）に限り、アカウントsubdomain GETの400/404・success=false・単独code10007を明示未登録扱いとする。作成前の全件0/承認/最新main、PUT一回、GET完全一致、再一覧の条件は維持。403/5xx/通信不明/他code/混在/PUT後の欠測は停止。診断にはmethod/operation/status/数値codeのみを出し秘密/生応答/URL/IDは出さない。旧実行は書込前停止のため新mainの初回dispatch可、未知の書込結果の再送は禁止。既存stage変更なし。
