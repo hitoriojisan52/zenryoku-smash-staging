@@ -1,0 +1,122 @@
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+const {DatabaseSync}=require('node:sqlite');
+const {spec,validateProductionTarget,prepareProductionSources,prepareProductionSchema}=require('../scripts/app-native-production-target.cjs');
+const paths={
+  "worker": "d1-staging/app-native/business-stage-worker.mjs",
+  "auth": "d1-staging/app-native/auth-bff.mjs",
+  "live": "d1-staging/app-native/d1-live-transport.js",
+  "registration": "d1-staging/app-native/d1-registration-transport.js",
+  "marker": "d1-staging/app-native/business-stage-marker.sql"
+};
+const root=path.resolve(__dirname,'..'),sources=Object.fromEntries(Object.entries(paths).map(([k,p])=>[k,fs.readFileSync(path.join(root,p),'utf8')]));
+async function runTests(assert,sources){
+ let n=0;const check=(cond,label)=>{assert(cond,label);n++};const rejects=(f,label)=>{let threw=false;try{f()}catch(e){threw=String(e.message).startsWith("PRODUCTION_PREPARATION_NO_GO_")}check(threw,label)};
+ const x={revision:"a".repeat(40),accountId:"b".repeat(32),databaseId:"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",origin:"https://zenryoku-smash-app-native-production.fictional.workers.dev",loginChannelId:"9000000001",messagingChannelId:"9000000002",fullLiffId:"9000000001-AbCd1234",tallLiffId:"9000000001-EfGh5678",receiptDeploymentId:"fixture-production-gas-deployment",receiptFolderId:"fixture-production-folder",protected:{accountIds:["c".repeat(32)],databaseIds:["bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"],origins:["https://zenryoku-smash-app-native-business-stage.fictional.workers.dev"],channelIds:["2012602642","2012771887","2012782629","9000000003"],liffIds:["2012771887-50YzlwL5"],receiptDeploymentIds:["fixture-protected-gas-deployment"],receiptFolderIds:["fixture-protected-folder"]}};
+ const target=validateProductionTarget(x);check(target.releaseAllowed===false&&target.openingYen===0&&target.initialAdminCount===1&&!target.copyExistingData&&!target.entryEnabled&&!target.cronEnabled&&!target.notificationSendEnabled,"closed initial plan");
+ check(target.callback===x.origin+"/d1-app/v1/auth/callback"&&target.tallEndpoint.endsWith("/participants-tall.html"),"exact endpoints");
+ for(const [k,v] of Object.entries({revision:"main",origin:"https://zenryoku-smash-app-native-business-stage.fictional.workers.dev",accountId:x.protected.accountIds[0],databaseId:x.protected.databaseIds[0],loginChannelId:"2012771887",messagingChannelId:"2012602642",fullLiffId:"2012771887-50YzlwL5",tallLiffId:x.fullLiffId,receiptDeploymentId:x.protected.receiptDeploymentIds[0],receiptFolderId:x.protected.receiptFolderIds[0]}))rejects(()=>validateProductionTarget({...x,[k]:v}),"reject "+k);
+ rejects(()=>validateProductionTarget({...x,origin:x.origin+"/"}),"origin path");
+ rejects(()=>validateProductionTarget({...x,origin:x.origin+".evil.example"}),"suffix attack");
+ rejects(()=>validateProductionTarget({...x,secret:"not accepted"}),"unknown fields");
+ rejects(()=>validateProductionTarget({...x,protected:{...x.protected,accountIds:[]}}),"missing inventory");
+ rejects(()=>validateProductionTarget({...x,protected:{...x.protected,channelIds:["9000000003"]}}),"missing known old channel");
+ rejects(()=>validateProductionTarget({...x,protected:{...x.protected,channelIds:[...x.protected.channelIds,x.messagingChannelId]}}),"protected messaging channel");
+ const c=prepareProductionSources(x,sources);
+ check(c.worker.includes("u.origin!==PRODUCTION_ORIGIN||env.ZS_APP_PRODUCTION_REVISION!==PRODUCTION_REVISION")&&c.worker.split("u.origin!==PRODUCTION_ORIGIN").length===3,"http and cron both fenced");
+ check(c.worker.includes("production_not_approved")&&c.worker.includes("PRODUCTION_NOT_APPROVED")&&!c.worker.includes("export async function handleBusinessStage"),"entry points disabled");
+ const entry=c.worker.slice(c.worker.lastIndexOf("export default ")).replace("export default ","");
+ const closed=vm.runInNewContext("("+entry.trim().replace(/;$/,"")+")",{reply:(status,data)=>({status,data})});
+ check(closed.fetch().status===503,"actual closed fetch");
+ let scheduledBlocked=false;try{closed.scheduled()}catch(e){scheduledBlocked=e.message==="PRODUCTION_NOT_APPROVED"}
+ check(scheduledBlocked,"actual closed cron");
+ const db=new DatabaseSync(':memory:');try{
+  db.exec(c.marker);
+  check(db.prepare("SELECT marker FROM "+spec.markerTable+" WHERE marker=? AND auth_only=1").get(spec.marker)?.marker===spec.marker,"production marker");
+  check(!db.prepare("SELECT marker FROM "+spec.markerTable+" WHERE marker=? AND auth_only=1").get(spec.stageMarker),"stage marker rejected");
+  let rejected=false;try{db.prepare("INSERT INTO "+spec.markerTable+" VALUES(?,1)").run(spec.stageMarker)}catch{rejected=true}check(rejected,"stage marker constraint");
+ }finally{db.close();}
+ const stage=new DatabaseSync(':memory:');try{stage.exec(sources.marker);check(!stage.prepare("SELECT marker FROM "+spec.stageTable+" WHERE marker=? AND auth_only=1").get(spec.marker),"production marker rejected by stage");}finally{stage.close();}
+ check(c.marker.includes(spec.marker)&&!c.marker.includes(spec.stageMarker),"separate marker");
+ check([c.live,c.registration].every(s=>s.includes("location.origin!=="+JSON.stringify(x.origin))),"exact client origin");
+ check(!c.auth.includes("STAGE-PROVISION-ADMIN-V1")&&!c.auth.includes("amountYen:1000"),"fictional initializer removed");
+ check(c.worker.includes("env=entryReleaseEnvironment(env);")&&c.worker.includes("ENTRY_PAUSED_HTML"),"entry pause retained");
+ // Actual empty SQLite database, never remote. Reuse the existing signed
+ // collection migration on zero ledger rows; do not import the stage catalog.
+ const empty=new DatabaseSync(':memory:');
+ try{
+  empty.exec('PRAGMA foreign_keys=ON');
+  for(const sql of prepareProductionSchema(x,sources,p=>fs.readFileSync(path.join(root,p),'utf8')))empty.exec(sql);
+  const signed=require('../scripts/native-signed-collection.cjs');
+  const steps=signed.plan(empty.prepare(signed.schemaSql).all(),empty.prepare(signed.triggerSql).all(),empty.prepare(signed.snapshotSql).get().payload);
+  empty.exec('BEGIN IMMEDIATE');try{for(const step of steps)empty.prepare(step.sql).all(...step.params);empty.exec('COMMIT');}catch(e){empty.exec('ROLLBACK');throw e;}
+  check(signed.schemaState(empty.prepare(signed.schemaSql).all())==='signed',"signed practice-income schema");
+  const stage=require('../scripts/app-native-business-stage.cjs');
+  const expected=stage.expectedSchema(...Array(15).fill(true));
+  const inventory=type=>empty.prepare("SELECT name FROM sqlite_master WHERE type=? AND name NOT LIKE 'sqlite_%' ORDER BY name").all(type).map(r=>r.name);
+  const tables=inventory('table');
+  assert.deepEqual(tables,expected.tables.map(n=>n===spec.stageTable?spec.markerTable:n).sort());n++;
+  const additionalTriggers=['tr_native_receipt_trash_audit_update','tr_native_receipt_trash_audit_delete','tr_native_receipt_trash_pending_delete','tr_native_receipt_trash_pending_reference'];
+  assert.deepEqual(inventory('trigger'),[...new Set([...expected.triggers,...additionalTriggers])].sort());n++;
+  const allowed=new Set([spec.markerTable,'app_notification_settings','app_smash_ticket_program','app_smash_publication','app_smash_draw_control','app_smash_program_epoch','app_smash_admin_control','app_smash_sample_catalog']);
+  for(const table of tables){if(!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(table))throw Error('unexpected table name');const count=empty.prepare('SELECT COUNT(*) AS n FROM '+table).get().n;if(!allowed.has(table))check(count===0,'empty '+table);else check(count>=1,'static seed '+table);}
+  check(empty.prepare('PRAGMA foreign_key_check').all().length===0,"foreign keys");
+  check(empty.prepare('PRAGMA integrity_check').get().integrity_check==='ok',"integrity");
+  check(empty.prepare("SELECT state FROM app_smash_ticket_program").get().state==='inactive',"reward program disabled");
+  check(empty.prepare("SELECT state FROM app_smash_draw_control").get().state==='paused',"draw disabled until catalog");
+  console.log('Production empty database rehearsal: '+tables.length+' tables; no business rows; signed collection and guard inventory PASS');
+  // Use the actual generated BFF, real SQLite guards, and a mocked LINE issuer.
+  // The temporary module is not a deployed asset and is removed in finally.
+  const generated=path.join(root,'d1-staging/app-native/.production-fixture-'+process.pid+'-'+crypto.randomUUID()+'.mjs');
+  fs.writeFileSync(generated,c.auth,{flag:'wx'});
+  try{
+   const {handleAppNativeBff:handle}=await import(require('node:url').pathToFileURL(generated).href);
+   let revokeAfterWrite=false,subject='U'+'a'.repeat(32),nonce,challenge;
+   const owner=subject,now=new Date('2026-12-01T12:00:00Z'),origin=x.origin;
+   const db={prepare(q){const bound=(...v)=>({isRead:/^SELECT /i.test(q),async first(){return empty.prepare(q).get(...v)||null},async all(){return {success:true,results:empty.prepare(q).all(...v)}},async run(){return {success:true,meta:{changes:Number(empty.prepare(q).run(...v).changes)}}}});return {...bound(),bind:bound}},async batch(items){empty.exec('BEGIN IMMEDIATE');try{const out=[];for(const s of items)out.push(s.isRead?await s.all():await s.run());empty.exec('COMMIT');if(revokeAfterWrite){revokeAfterWrite=false;empty.exec('UPDATE app_auth_sessions SET revoked_at=1 WHERE revoked_at IS NULL')}return out}catch(e){empty.exec('ROLLBACK');throw e}}};
+   const sha=async v=>Buffer.from(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(v))).toString('hex');
+   const key='k'.repeat(48);
+   const env={APP_NATIVE_BFF_ENABLED:'true',APP_NATIVE_BUSINESS_ENABLED:'false',APP_NATIVE_BFF_DB:db,APP_NATIVE_BFF_ORIGIN:origin,LINE_LOGIN_CHANNEL_ID:x.loginChannelId,APP_NATIVE_LINE_CHANNEL_SECRET:'fictional-secret-only',APP_NATIVE_AUTH_KEY_HEX:'a'.repeat(64),APP_NATIVE_AUDIT_HMAC_KEY:'b'.repeat(64),APP_NATIVE_SETUP_ENABLED:'true',PHASE39_BOOTSTRAP_KEY:key,PHASE39_BOOTSTRAP_SUB_SHA256:await sha(owner),ZS_APP_PRODUCTION_REVISION:x.revision,ZS_APP_PRODUCTION_SETUP_MODE:'active'};
+   const fetchImpl=async(url,o)=>{const v=new URLSearchParams(o.body);if(url.endsWith('/token')){assert.equal(v.get('redirect_uri'),origin+'/d1-app/v1/auth/callback');assert.equal(Buffer.from(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(v.get('code_verifier')))).toString('base64url'),challenge);return Response.json({id_token:'fictional.provider.id_token.123456'})}assert.equal(url,'https://api.line.me/oauth2/v2.1/verify');assert.equal(v.get('nonce'),nonce);assert.equal(v.get('client_id'),x.loginChannelId);return Response.json({iss:'https://access.line.me',aud:x.loginChannelId,sub:subject,iat:Math.floor(now.getTime()/1000)-1,exp:Math.floor(now.getTime()/1000)+600,nonce})};
+   const req=(p,method='GET',headers={},body)=>new Request(origin+'/d1-app/v1/'+p,{method,headers,...(body===undefined?{}:{body:JSON.stringify(body)})});
+   const call=(p,method='GET',headers={},body,e=env)=>handle(req(p,method,headers,body),e,{clock:()=>now,fetchImpl});
+   const cookie=(r,name)=>r.headers.getSetCookie().find(x=>x.startsWith(name+'=')).split(';')[0];
+   async function login(who){subject=who;const start=await call('auth/start');assert.equal(start.status,303);const u=new URL(start.headers.get('location'));nonce=u.searchParams.get('nonce');challenge=u.searchParams.get('code_challenge');const browser=cookie(start,'__Host-zs_app_browser');const end=await call('auth/callback?code=fictional-code-123456&state='+u.searchParams.get('state'),'GET',{cookie:browser});assert.equal(end.status,303);const h={cookie:browser+'; '+cookie(end,'__Host-zs_app_session'),'x-zs-request':'1','sec-fetch-site':'same-origin',origin,'content-type':'application/json'};const s=await call('auth/session','GET',h);assert.equal(s.status,200);return {...h,'x-csrf-token':(await s.json()).data.csrfToken,'x-setup-authorization':key}}
+   const outsider=await login('U'+'b'.repeat(32)),h=await login(owner);
+   const admin={operationId:'PROD-FIXTURE-ADMIN-01',expectedGeneration:0,displayName:'架空管理者',nameKana:'カクウ'};
+   const opening={operationId:'PROD-FIXTURE-OPENING-01',expectedGeneration:1,openingDate:'2026-12-01',amountYen:0};
+   check((await call('setup/admin','POST',h,admin,{...env,ZS_APP_PRODUCTION_SETUP_MODE:undefined})).status===404,'default-off setup');
+   check((await call('setup/admin','POST',outsider,admin)).status===403,'outsider refused');
+   check((await call('setup/admin','POST',{...h,'x-setup-authorization':'x'.repeat(48)},admin)).status===403,'wrong bootstrap key');
+   check((await call('setup/admin','POST',h,admin,{...env,LINE_LOGIN_CHANNEL_ID:'2012771887'})).status===503,'stage channel refused');
+   check((await call('setup/admin','POST',h,admin,{...env,ZS_APP_PRODUCTION_REVISION:'f'.repeat(40)})).status===503,'wrong revision refused');
+   check(empty.prepare('SELECT COUNT(*) AS n FROM members').get().n===0,'no writes on rejection');
+   check((await call('setup/admin','POST',h,admin)).status===201,'owner initial registration');
+   check((await call('setup/admin','POST',h,admin)).status===200,'idempotent admin receipt');
+   check((await call('setup/admin','POST',h,{...admin,operationId:'PROD-FIXTURE-ADMIN-02'})).status===409,'second admin refused');
+   for(const amountYen of [1000,1,-1,null,'0'])check((await call('setup/opening','POST',h,{...opening,amountYen})).status===400,'nonzero or invalid amount rejected');
+   check((await call('setup/opening','POST',outsider,opening)).status===403,'outsider opening refused');
+   check(empty.prepare('SELECT COUNT(*) AS n FROM ledger_rows').get().n===0,'no opening on rejection');
+   revokeAfterWrite=true;
+   const unknown=await call('setup/opening','POST',h,opening);check(unknown.status===503&&(await unknown.json()).error==='result_unknown','lost session after commit');
+   const recovered=await login(owner),recovery={...env,ZS_APP_PRODUCTION_SETUP_MODE:'recovery'};
+   const lookup=await call('setup/lookup','POST',recovered,{operation:'setup.opening',operationId:opening.operationId},recovery);
+   check(lookup.status===200&&(await lookup.json()).data.response.amountYen===0,'read-only recovery');
+   check((await call('setup/opening','POST',recovered,opening,recovery)).status===404,'recovery forbids writes');
+   const outsiderRelogin=await login('U'+'b'.repeat(32));
+   check((await call('setup/lookup','POST',outsiderRelogin,{operation:'setup.opening',operationId:opening.operationId},recovery)).status===403,'foreign receipt denied');
+   check(empty.prepare('SELECT COUNT(*) AS n FROM members WHERE active=1 AND is_admin=1').get().n===1,'one admin');
+   check(empty.prepare('SELECT COUNT(*) AS n FROM ledger_rows WHERE kind=\'opening\' AND balance_yen=0 AND status=\'confirmed\'').get().n===1,'one zero opening');
+   check(empty.prepare('SELECT COUNT(*) AS n FROM ledger_rows').get().n===1&&empty.prepare('SELECT COUNT(*) AS n FROM practices').get().n===0,'empty practice master');
+   check(empty.prepare("SELECT COUNT(*) AS n FROM operation_audit WHERE operation IN ('setup.admin','setup.opening')").get().n===2,'two setup audit receipts');
+   check(empty.prepare('PRAGMA foreign_key_check').all().length===0,'post-setup foreign keys');
+   console.log('Production initial setup rehearsal: mocked OIDC, one admin, explicit zero, denied stage/stranger/nonzero, unknown receipt recovery, PASS');
+  }finally{fs.unlinkSync(generated);}
+ }finally{empty.close();}
+ rejects(()=>prepareProductionSources(x,{...sources,worker:sources.worker.replace("const MARK=","const OTHER=")}),"changed marker anchor");
+ rejects(()=>prepareProductionSources(x,{...sources,live:sources.live.replace("location.hostname.startsWith","location.hostname.includes")}),"changed client anchor");
+ rejects(()=>prepareProductionSources(x,{...sources,auth:sources.auth.replace("amountYen:1000","amountYen:999")}),"changed fixture");
+ rejects(()=>prepareProductionSources(x,{...sources,marker:sources.marker+"\n"+spec.stageMarker}),"extra stage marker");
+ return n;
+}
+runTests(assert.ok,sources).then(n=>console.log('Production offline target/source preparation: '+n+' checks PASS')).catch(e=>{console.error(e);process.exitCode=1});

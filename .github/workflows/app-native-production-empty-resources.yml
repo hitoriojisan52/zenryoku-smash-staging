@@ -1,0 +1,47 @@
+name: Production empty resources (manual only)
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        options: [inspect, create]
+        default: inspect
+        required: true
+      expected_sha:
+        description: 'Exact current main SHA'
+        required: true
+        type: string
+      approval:
+        description: 'Create only: 20261201-empty-only; inspect: leave blank'
+        type: string
+        required: false
+permissions:
+  contents: read
+concurrency:
+  group: app-native-business-production
+  cancel-in-progress: false
+jobs:
+  empty-resources:
+    if: github.ref == 'refs/heads/main' && github.run_attempt == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: app-native-business-production
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify offline contract
+        run: node tests/check-app-native-production-empty-resources.cjs
+      - name: Empty resource metadata or creation only
+        env:
+          ZS_APP_PROD_MODE: ${{ inputs.mode }}
+          ZS_APP_PROD_EXPECTED_SHA: ${{ inputs.expected_sha }}
+          ZS_APP_PROD_EMPTY_APPROVAL: ${{ inputs.approval }}
+          ZS_APP_PROD_FREE_CONFIRMED: ${{ vars.ZS_APP_PROD_FREE_CONFIRMED }}
+          ZS_APP_PROD_SCOPE_CONFIRMED: ${{ vars.ZS_APP_PROD_SCOPE_CONFIRMED }}
+          ZS_APP_PROD_ACCOUNT_ID: ${{ secrets.ZS_APP_PROD_ACCOUNT_ID }}
+          ZS_APP_PROD_BOOTSTRAP_TOKEN: ${{ secrets.ZS_APP_PROD_BOOTSTRAP_TOKEN }}
+        run: node scripts/app-native-production-empty-resources.cjs "$ZS_APP_PROD_MODE"
