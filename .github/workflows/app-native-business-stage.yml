@@ -439,7 +439,7 @@ jobs:
         env:
           ZS_APP_STAGE_ANALYTICS_TOKEN: ${{ secrets.ZS_APP_STAGE_ANALYTICS_TOKEN }}
         run: |
-          node -e 'const {requireOrdinaryQuota,ordinaryQuotaFailureCode}=require("./scripts/d1-quota-preflight.cjs"); requireOrdinaryQuota({account:process.env.ZS_APP_STAGE_ACCOUNT_ID,token:process.env.ZS_APP_STAGE_ANALYTICS_TOKEN}).catch(e=>{console.error(ordinaryQuotaFailureCode(e));process.exitCode=1;});'
+          node -e 'const {requireOrdinaryQuota,ordinaryQuotaFailureCode}=require("./scripts/d1-quota-preflight.cjs"); requireOrdinaryQuota({account:process.env.ZS_APP_STAGE_ACCOUNT_ID,token:process.env.ZS_APP_STAGE_ANALYTICS_TOKEN,env:process.env}).catch(e=>{console.error(ordinaryQuotaFailureCode(e));process.exitCode=1;});'
       - name: Dedicated approved stage action
         env:
           ZS_APP_STAGE_ANALYTICS_TOKEN: ${{ (env.ZS_APP_STAGE_ENTRY_UPGRADE == '20261130-entry-upgrade-approved' || env.ZS_APP_STAGE_ENTRY_HEADROOM == 'approved-smash-pool-fix-deploy-20261201') && secrets.ZS_APP_STAGE_ANALYTICS_TOKEN || '' }}

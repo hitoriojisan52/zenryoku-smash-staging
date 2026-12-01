@@ -17,8 +17,14 @@ const response=(rowsRead=10,rowsWritten=0)=>new Response(JSON.stringify({data:{v
  await bad(async()=>new Response(JSON.stringify({errors:[{message:'private upstream error'}]})),'GRAPHQL_ERROR');
  await bad(async()=>new Response(JSON.stringify({data:{viewer:{accounts:[{d1AnalyticsAdaptiveGroups:[]}]}}})),'NO_DATA');
  await bad(async()=>response(-1),'UNKNOWN');await bad(async()=>response(3500000),'RESERVE');await bad(async()=>response(0,70000),'RESERVE');
+ const ordinaryEnv={GITHUB_REPOSITORY:'hitoriojisan52/zenryoku-smash-staging',GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'push',GITHUB_RUN_ATTEMPT:'1',GITHUB_WORKFLOW_REF:'hitoriojisan52/zenryoku-smash-staging/.github/workflows/app-native-business-stage.yml@refs/heads/main',GITHUB_RUN_ID:'123',GITHUB_SHA:'a'.repeat(40),ZS_APP_STAGE_MODE:'update-schedule',ZS_APP_STAGE_SETUP_ACTIVATION:'20261124-schedule-test-approved',ZS_APP_STAGE_ANALYTICS_TOKEN:opts.token};
+ assert.equal((await check(async()=>response(4499999,89999),{env:ordinaryEnv})).withinReserve,true);
+ assert(logs.at(-1).includes('ordinary-code-90'));
+ await bad(async()=>response(4500000),'RESERVE',{env:ordinaryEnv});await bad(async()=>response(0,90000),'RESERVE',{env:ordinaryEnv});
+ for(const key of ['ENTRY_UPGRADE','ENTRY_CORE','ENTRY_HEADROOM','SIGNED_COLLECTION','NEW_ACTIVATION'])await bad(async()=>response(3500000), 'RESERVE',{env:{...ordinaryEnv,['ZS_APP_STAGE_'+key]:'marker'}});
+ await bad(async()=>Response.json({data:{viewer:{accounts:[{d1AnalyticsAdaptiveGroups:[]}]}}}),'NO_DATA',{env:ordinaryEnv});
  await bad(async()=>{throw Error('must not call')},'CONFIG',{token:''});
  assert.equal(ordinaryQuotaFailureCode(Error('fictional-secret-token-123456789')),'ZS_APP_STAGE_QUOTA_PREFLIGHT_UNKNOWN');
  assert(!logs.join('\n').includes(opts.token));assert(!logs.join('\n').includes(opts.account));
- console.log('PASS ordinary quota: fixed diagnostic codes, no secret/body logging, no blind retries, empty data not zero, unchanged reserve thresholds');
+ console.log('PASS ordinary quota: fixed diagnostic codes, no secret/body logging, no blind retries, empty data not zero, scoped 90% threshold, existing 70% otherwise');
 })().catch(e=>{console.error(e);process.exitCode=1});
