@@ -6,7 +6,7 @@
 
 | タスク | 最新の引継ぎ・次の作業 |
 | --- | --- |
-| 大会エントリー [#731](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/731) | #787 / `61b741c` でSTEP4自動検証、非活性理由、失敗時再検証を統合。検証 [Worker](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/46607898325)・[Pages](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/46607894725) 成功。実機STEP4 4/4確認済み（Issue #731）。2026-12-01ユーザー指示で大会機能は一時休止。今回の公開停止候補を検証し、残開発は本番移行後に再開。[確定仕様](TOURNAMENT_ENTRY_SPEC.md)・前版履歴のCP84/85/88を参照。 |
+| 大会エントリー [#731](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/731) | #787 / `61b741c` でSTEP4自動検証、非活性理由、失敗時再検証を統合。検証 [Worker](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/46607898325)・[Pages](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/46607894725) 成功。実機STEP4 4/4確認済み（Issue #731）。2026-12-01ユーザー指示で大会機能は一時休止。#790 / `a3e71b8` で公開停止を統合し、[Worker](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/46653709070)・[Pages](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/46653705849) 成功。CP91に差分保全。#791 は休止中の利用者情報名称維持の回帰修正候補。実機確認未実施。残開発は本番移行後に再開。[確定仕様](TOURNAMENT_ENTRY_SPEC.md)・前版履歴のCP84/85/88を参照。 |
 | D1無料枠 [#745](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/745) | #783 / CP82 の通常配備90%と既存の復旧・特例保護を使用。Draft #753 は現在のmainに反映済みの変更と照合して残りを評価。最新の消費量・削減実測は別途確認。 |
 | 日程・個別フォロー [#517](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517) | #782 の個別フォロー履歴集約を維持。12/1の対象2名のAPI受付と本人受信を確認済み。他1名の到達、グループ、月次は未確認。日程25日自動確定・各未確認実機項目はIssueと前版履歴を参照。 |
 | マイ☆スマッシュ [#663](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/663) | A案採用。N/R素材は別作業 Draft #685 で継続。#700 は差分検証専用。既存カードID・所持/履歴・確率を維持し、本人による初回80種更新の実施状況を確認してから結合。 [確定仕様](MY_SMASH_SPEC.md) |
