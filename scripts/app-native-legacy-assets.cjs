@@ -866,8 +866,8 @@ function legacyAssets(root){
  // View uses the same generated rendering, with server-selected read-only mode.
  assets['match-view.html']=assets['match.html'].replace('data-match-mode="management"','data-match-mode="view"');
  // Native-only notification navigation; legacy Pages/GAS contract stays unchanged.
- assets['live.html']=assets['live.html'].replaceAll('メンバー権限管理','権限・通知設定');
- replaceAsset('live-access-v2.js',"$('memberAccessTitle').textContent='🔐 メンバー権限管理';","$('memberAccessTitle').textContent='🔐 権限・通知設定';if($('memberAccessTitle').dataset.skyIcon){const title=$('memberAccessTitle'),symbol=document.createElement('span');symbol.className='sky-legacy-symbol';symbol.textContent='🔐 ';title.replaceChildren(symbol,document.createTextNode('権限・通知設定'));}");
+ assets['live.html']=assets['live.html'].replaceAll('メンバー権限管理','利用者情報');
+ replaceAsset('live-access-v2.js',"$('memberAccessTitle').textContent='🔐 メンバー権限管理';","$('memberAccessTitle').textContent='🔐 利用者情報';if($('memberAccessTitle').dataset.skyIcon){const title=$('memberAccessTitle'),symbol=document.createElement('span');symbol.className='sky-legacy-symbol';symbol.textContent='🔐 ';title.replaceChildren(symbol,document.createTextNode('利用者情報'));}");
  replaceAsset('live-access-v2.js','   async openFromCheckLink(){','   async openFromNoticeLink(){if(document.body.dataset.noticeAccess!=="true"||actorRole!=="admin")return false;await open();if(dialog.open)$("memberAccessPending").scrollIntoView?.({block:"start"});return true;},\n   async openFromCheckLink(){');
  // Latest D1-only collection feedback; the legacy source and GAS contract remain unchanged.
  replaceAsset("live.html","<p id=\"stageInlineError\" class=\"stage-system-message stage-system-message--error\" role=\"alert\" hidden></p>","<p id=\"stageInlineError\" class=\"stage-system-message stage-system-message--error\" role=\"alert\" hidden></p><p id=\"d1AmountNotice\" class=\"stage-system-message stage-system-message--warning\" role=\"alert\" hidden></p>");
