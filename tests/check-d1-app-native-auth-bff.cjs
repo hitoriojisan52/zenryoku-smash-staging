@@ -1087,6 +1087,30 @@ const {DatabaseSync}=require('node:sqlite');
   assert.equal(data.ledger.canConfirm,expected);assert.equal(data.ledger.balance,rows[pos].balance_yen);assert.equal(data.ledger.rowId,rowId);return data;
  }
  await compactOverviewParity();
+ // Verify the selected-day predecessor independently for every fixture day,
+ // including explicit/default/fallback selection. No write paths changed.
+ async function checkOverviewPredecessor(body,now=day.now){
+  const data=(await readCollection({...day,now,body})).data;
+  const today=new Date(now.getTime()+9*3600000).toISOString().slice(0,10);
+  const all=sql.prepare("SELECT p.practice_id,p.practice_date,p.start_time,l.status FROM practices p JOIN ledger_rows l ON l.row_id='P-'||p.practice_id AND l.practice_id=p.practice_id AND l.kind='practice' AND l.ledger_date=p.practice_date AND l.publish_operation_id=p.confirm_operation_id WHERE p.enabled=1 ORDER BY p.practice_date,p.start_time,p.practice_id").all();
+  const eligible=all.filter(p=>p.status!=='confirmed'||p.practice_date===today);
+  const selected=body.selectEligible?(eligible.find(p=>p.practice_id===body.practiceId)||eligible.find(p=>p.practice_date>=today)):(body.practiceId?all.find(p=>p.practice_id===body.practiceId):all.at(-1));
+  assert.equal(data.practice?.practiceId,selected?.practice_id);
+  if(!selected)return;
+  const prev=sql.prepare("SELECT practice_id,practice_date,confirm_operation_id FROM practices WHERE enabled=1 AND practice_date<? ORDER BY practice_date DESC,practice_id DESC LIMIT 1").get(selected.practice_date);
+  const ok=!prev||!!sql.prepare("SELECT 1 FROM ledger_rows WHERE practice_id=? AND row_id=? AND kind='practice' AND ledger_date=? AND publish_operation_id=? AND status='confirmed'").get(prev.practice_id,'P-'+prev.practice_id,prev.practice_date,prev.confirm_operation_id);
+  assert.equal(data.collectionAccess.previousPracticeId,prev?.practice_id||'');
+  assert.equal(data.collectionAccess.previousUnconfirmed,!ok);
+  assert.equal(data.collectionAccess.canCollect,selected.practice_date<=today&&selected.status==='open'&&ok);
+ }
+ for(const p of sql.prepare('SELECT practice_id FROM practices WHERE enabled=1').all()){
+  await checkOverviewPredecessor({practiceId:p.practice_id});
+  await checkOverviewPredecessor({practiceId:p.practice_id,selectEligible:true});
+ }
+ await checkOverviewPredecessor({});
+ await checkOverviewPredecessor({practiceId:'PR-missing-fixture',selectEligible:true});
+ await checkOverviewPredecessor({selectEligible:true},new Date('2099-12-31T00:00:00Z'));
+ await assert.rejects(()=>readCollection({...day,body:{practiceId:'PR-missing-fixture'}}),e=>e.code==='not_found');
  // The SQLite-backed D1 adapter opens its own transaction per batch.
  try{
   const add=sql.prepare("INSERT INTO ledger_rows(row_id,ledger_date,label,kind,status,version,income_yen,expense_yen,balance_yen) VALUES(?,?,'架空','other','open',1,0,0,1000)");
