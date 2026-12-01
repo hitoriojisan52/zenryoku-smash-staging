@@ -70,3 +70,9 @@
 - 対象manifestの明示legacyLine（旧GAS公式アカウントとして確認したMessaging channel/provider/basic bot ID、限定承認コード）と保護一覧の一致時のみMessaging例外。既知検証/旧Login IDsは拒否、他資源の分離を維持。LINE本人照合は指定旧providerのみ許容。実対象ID/metadata未確認のため稼働不可。既定worker閉鎖・送信/cron/大会停止を維持。
 - 切替候補は旧Webhook・新Webhook・旧新menu・対象botの実照合、旧新の書込/送信停止、復旧スナップショット、無料枠、個別承認を要求する純粋なオフライン計画。実切替/告知/復旧の実行器は未実装。新側書込があれば無条件の旧運用復帰は禁止、照合後に判断。実メニュー切替API/個別メニュー割当・旧GAS停止方法の実調査は残る。
 - 指定本人の初期管理者→ready→本人LIFF→開発者候補1件を登録。parameterized SQL候補は本人hash・初期管理者member_id・active単一admin・新鮮なLIFF/session/browser・退会履歴なし・既存開発者0を検査し、1行追加を原子的に確認。pendingのみ（elevated=0/phrase=NULL/version=0）。本人の既存phrase/PIN登録・既存監査は維持。実登録は承認済みだが本番接続・配備・実本人認証・開始情報・実行ゲート未成立、実SQL未実施。他の初期登録は本人が新アプリから行う。旧47 GAS_ONLY、無料枠、CP111構造、既存環境保護を維持。
+
+## CP115 — 旧公式アカウント実画面照合・対象固定
+
+- [実画面報告](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7321067414)：旧「全力☆スマッシュ 練習連絡」Messaging API channel 2012596717、provider 2005805063、bot basic ID @983lkprz。ユーザー提示画面の照合であり、実API再取得ではない。旧GAS webhook有効・再送OFF・エラー統計OFF・グループ参加OFF・応答メッセージON・あいさつOFF・privacy policy URLなし。旧Webhook完全URL・メール・個人ID・秘密は公開記録へ複製しない。
+- 上記3識別子を固定した限定例外のみ許可。旧Messagingは保護一覧必須、Loginの再利用は禁止、stage ID/その他保護資源は維持。旧providerを保護一覧に含める。切替計画は応答メッセージ停止確認（重複防止）と復旧時の元設定読戻しを追加。旧運用の実設定変更なし。実APIの独立照合、正確な元設定・menu/個別割当・送信停止、最新main/排他/無料枠・個別切替承認は別途必要。
+- 次のユーザー作業は同一providerの既存チャネル一覧で新本番Loginの有無を確認し、不足時のみ新規Web app Login作成・LIFF準備。既存Login/LIFF・Webhook・応答設定を変更しない。配備・初期管理者/開発者の実登録は未実施、承認済みの指定本人1件を維持。実IDは公開しない。CP111構造再適用禁止。

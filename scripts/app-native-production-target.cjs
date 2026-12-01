@@ -12,6 +12,9 @@ const spec=Object.freeze({
   "stageMarker": "ZS_APP_NATIVE_BUSINESS_STAGE_20261124",
   "stageTable": "zs_app_business_stage_guard"
 });
+// CP115: exact non-secret identifiers confirmed in the owner's console.
+// No old webhook URL, credentials, or individual LINE identifier is stored.
+const confirmedLegacy=Object.freeze({messagingChannelId:'2012596717',providerId:'2005805063',botBasicId:'@983lkprz'});
 function fail(code){throw new Error("PRODUCTION_PREPARATION_NO_GO_"+code)}
 
 function exact(x,keys){return x!==null&&typeof x==="object"&&!Array.isArray(x)&&Object.keys(x).length===keys.length&&keys.every(k=>Object.hasOwn(x,k))}
@@ -22,7 +25,7 @@ function validateProductionTarget(input){
  if(!exact(input,reuse?[...keys,'legacyLine']:keys))fail("FIELDS");
  const legacy=input.legacyLine;
  if(reuse&&(!exact(legacy,['messagingChannelId','providerId','botBasicId','source','approval'])||
-   legacy.messagingChannelId!==input.messagingChannelId||!/^\d{5,20}$/.test(legacy.providerId||'')||
+   legacy.messagingChannelId!==input.messagingChannelId||Object.entries(confirmedLegacy).some(([k,v])=>legacy[k]!==v)||!/^\d{5,20}$/.test(legacy.providerId||'')||
    typeof legacy.botBasicId!=='string'||!/^@[A-Za-z0-9._-]{1,80}$/.test(legacy.botBasicId)||
    legacy.source!=='confirmed-old-gas-official-account'||legacy.approval!=='20261202-legacy-official-account-only'))fail('LEGACY_LINE');
  const patterns={revision:/^[0-9a-f]{40}$/,accountId:/^[0-9a-f]{32}$/,databaseId:/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/,origin:/^https:\/\/zenryoku-smash-app-prd\.zensuma\.workers\.dev$/,loginChannelId:/^\d{5,20}$/,messagingChannelId:/^\d{5,20}$/,fullLiffId:/^\d{5,20}-[A-Za-z0-9]{6,40}$/,tallLiffId:/^\d{5,20}-[A-Za-z0-9]{6,40}$/,receiptDeploymentId:/^[A-Za-z0-9_-]{20,200}$/,receiptFolderId:/^[A-Za-z0-9_-]{10,200}$/};
@@ -36,7 +39,9 @@ function validateProductionTarget(input){
   for(const f of fields)if(a.some(v=>v.toLowerCase()===input[f].toLowerCase())&&!(reuse&&k==='channelIds'&&f==='messagingChannelId'&&legacy.messagingChannelId===input[f]))fail("REUSED_"+f);
   if(reuse&&k==='channelIds'&&!a.includes(legacy.messagingChannelId))fail('LEGACY_NOT_IN_INVENTORY');
  }
- if(!["2012602642","2012771887","2012782629"].every(id=>input.protected.channelIds.includes(id))||["2012602642","2012771887","2012782629"].some(id=>id===input.loginChannelId||id===input.messagingChannelId))fail("KNOWN_LINE");
+ const protectedLine=["2012602642","2012771887","2012782629",confirmedLegacy.messagingChannelId];
+ if(!protectedLine.every(id=>input.protected.channelIds.includes(id))||protectedLine.includes(input.loginChannelId)||
+   protectedLine.includes(input.messagingChannelId)&&!(reuse&&input.messagingChannelId===confirmedLegacy.messagingChannelId))fail("KNOWN_LINE");
  const {protected:inventory,...ids}=input;
  return Object.freeze({...ids,...(reuse?{legacyLine:Object.freeze({...legacy})}:{}),workerName:spec.worker,databaseName:spec.database,marker:spec.marker,markerTable:spec.markerTable,environment:spec.environment,callback:input.origin+"/d1-app/v1/auth/callback",fullEndpoint:input.origin+"/d1-app/liff/",tallEndpoint:input.origin+"/d1-app/liff/participants-tall.html",receiptUrl:"https://script.google.com/macros/s/"+input.receiptDeploymentId+"/exec",openingYen:0,initialAdminCount:1,copyExistingData:false,entryEnabled:false,cronEnabled:false,notificationSendEnabled:false,releaseAllowed:false});
 }
@@ -91,7 +96,7 @@ function prepareInitialIdentity(input,line,secret){
     typeof line.loginProviderId!=='string'||!/^\d{5,20}$/.test(line.loginProviderId)||line.loginProviderId!==line.messagingProviderId||
     !Array.isArray(line.protectedProviderIds)||line.protectedProviderIds.length<1||line.protectedProviderIds.length>100||
     line.protectedProviderIds.some(v=>typeof v!=='string'||!/^\d{5,20}$/.test(v))||
-    new Set(line.protectedProviderIds).size!==line.protectedProviderIds.length||
+    new Set(line.protectedProviderIds).size!==line.protectedProviderIds.length||!line.protectedProviderIds.includes(confirmedLegacy.providerId)||
     (target.legacyLine?line.loginProviderId!==target.legacyLine.providerId||!line.protectedProviderIds.includes(target.legacyLine.providerId):line.protectedProviderIds.includes(line.loginProviderId))||
     line.loginAppType!=='web' ||line.callback!==target.callback||line.ownerIdSource!=='production-login-channel-basic-settings')fail('LINE_TARGET');
  if(!exact(secret,['ownerLineUserId','accessEmail'])||typeof secret.ownerLineUserId!=='string'||!/^U[0-9a-f]{32}$/i.test(secret.ownerLineUserId)||
@@ -173,13 +178,13 @@ function prepareProductionInitializationSources(input,sources,screenSource){
 // under a future authorized executor; this function never contacts LINE.
 function assessLegacyCutover(input,observed){
  const target=validateProductionTarget(input),legacy=target.legacyLine;
- if(!legacy||!exact(observed,['messagingChannelId','providerId','botBasicId','oldWebhook','currentWebhook','nextWebhook','oldMenuId','newMenuId','oldSendersStopped','newSendersStopped','oldWritesStopped','newWritesStopped','rollbackSnapshotVerified','freeQuotaVerified','approval']))fail('CUTOVER_FIELDS');
+ if(!legacy||!exact(observed,['messagingChannelId','providerId','botBasicId','oldWebhook','currentWebhook','nextWebhook','oldMenuId','newMenuId','oldSendersStopped','newSendersStopped','oldWritesStopped','newWritesStopped','officialAutoReplyStopped','rollbackSnapshotVerified','freeQuotaVerified','approval']))fail('CUTOVER_FIELDS');
  if(observed.messagingChannelId!==legacy.messagingChannelId||observed.providerId!==legacy.providerId||observed.botBasicId!==legacy.botBasicId||
    typeof observed.oldWebhook!=='string'||!/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]{20,200}\/exec$/.test(observed.oldWebhook)||
    observed.currentWebhook!==observed.oldWebhook||observed.nextWebhook!==target.origin+'/d1-app/v1/line/webhook'||
    ![observed.oldMenuId,observed.newMenuId].every(v=>typeof v==='string'&&/^richmenu-[a-f0-9]{32}$/.test(v))||observed.oldMenuId===observed.newMenuId)fail('CUTOVER_TARGET');
- if(!['oldSendersStopped','newSendersStopped','oldWritesStopped','newWritesStopped','rollbackSnapshotVerified','freeQuotaVerified'].every(k=>observed[k]===true)||observed.approval!=='20261202-cutover-exact-target')fail('CUTOVER_GATE');
- return Object.freeze({state:'offline_preflight_only',executeAllowed:false,steps:Object.freeze(['verify_latest_revision_and_exclusive_lease','switch_webhook_once','readback_webhook','switch_menu_once','readback_menu','verify_signed_event_and_old_sender_fence','separate_release_approval']),rollback:Object.freeze(['close_new_writes_and_senders','restore_old_menu_and_verify','restore_old_webhook_and_verify','reconcile_any_new_commits_before_old_writes','resume_old_only_after_verification']),automaticRollback:false});
+ if(!['oldSendersStopped','newSendersStopped','oldWritesStopped','newWritesStopped','officialAutoReplyStopped','rollbackSnapshotVerified','freeQuotaVerified'].every(k=>observed[k]===true)||observed.approval!=='20261202-cutover-exact-target')fail('CUTOVER_GATE');
+ return Object.freeze({state:'offline_preflight_only',executeAllowed:false,steps:Object.freeze(['verify_latest_revision_and_exclusive_lease','switch_webhook_once','readback_webhook','switch_menu_once','readback_menu','verify_signed_event_and_old_sender_fence','separate_release_approval']),rollback:Object.freeze(['close_new_writes_and_senders','restore_old_menu_and_verify','restore_old_webhook_and_verify','reconcile_any_new_commits_before_old_writes','restore_old_auto_reply_setting_and_verify','resume_old_only_after_verification']),automaticRollback:false});
 }
 // Parameterized, offline plan for reserving the single developer account.
 // The subject and session come only from a verified LIFF session at runtime;
