@@ -1506,7 +1506,10 @@ async function main(){
    if(richProof&&richProof.prior?.active!==true)stop('RICH_MENU_WEBHOOK_NOT_ACTIVE');
    if(messagingProof)console.log('ZS_APP_STAGE_MESSAGING_PREFLIGHT: dedicated bot name/identity and endpoint verified; channel='+c.messaging.channel+'; basicId='+(messagingProof.basicId||'unavailable')+'; chatMode='+messagingProof.chatMode);
    assertBindings(c,surface,approval,liffId,complete,memberState,guestState,receiptUrl,longState,developerState,pinState,masterState);
-   if(verifySchema(c,conf,schemaMode)!=='ready')stop('SCHEDULE_SETUP_NOT_READY');
+   // For ordinary code-only updates, the unchanged full check after the local
+   // dry-run is the pre-upload witness. No remote mutation occurs in between.
+   if(require('./ordinary-stage-recovery.cjs').ordinaryUpdateScopeAllowed(process.env,mode))console.log('ZS_APP_STAGE_ORDINARY_PREFLIGHT_DEFERRED: full pre-upload and post-upload witnesses retained');
+   else if(verifySchema(c,conf,schemaMode)!=='ready')stop('SCHEDULE_SETUP_NOT_READY');
    // Recovery is permitted only from the complete new schema. The failed
    // activation already proved DDL success. Never run it a second time.
    if(pinRecovering){const p=query(c,conf,"SELECT (SELECT COUNT(*) FROM app_developer_pin_state)+(SELECT COUNT(*) FROM app_developer_pin_events) AS n");if(p.length!==1||p[0].n!==0)stop('PIN_RECOVERY_ALREADY_CONFIGURED');console.log('ZS_APP_STAGE_PIN_RECOVERY_MODE: '+(pinInspecting?'complete schema and flag, read-only verification':'complete schema and absent flag, upload only'));}

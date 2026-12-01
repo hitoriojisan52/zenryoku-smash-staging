@@ -5,8 +5,18 @@ const fail=()=>{throw Error('ZS_APP_STAGE_RECOVERY_NOT_PROVEN')};
 const id=v=>typeof v==='string'&&/^[1-9][0-9]{0,14}$/.test(v);
 const sha=v=>typeof v==='string'&&/^[0-9a-f]{40}$/.test(v);
 const allowed=new Set(['ACCOUNT_ID','DB_ID','ORIGIN','LINE_CHANNEL_ID','READY','WORKER_TOKEN','D1_TOKEN','LINE_SECRET','KEY_SEED','SETUP_APPROVAL','SETUP_ACTIVATION','MESSAGING_CHANNEL_ID','MESSAGING_SECRET','MODE','ORDINARY_RECOVERY_PROOF'].map(x=>'ZS_APP_STAGE_'+x));
+function ordinaryScopeCommon(env){
+ return env.GITHUB_REPOSITORY===repo&&env.GITHUB_REF==='refs/heads/main'&&env.GITHUB_RUN_ATTEMPT==='1'&&env.GITHUB_WORKFLOW_REF===`${repo}/${path}@refs/heads/main`&&id(env.GITHUB_RUN_ID)&&sha(env.GITHUB_SHA)&&env.ZS_APP_STAGE_MODE==='update-schedule'&&env.ZS_APP_STAGE_SETUP_ACTIVATION==='20261124-schedule-test-approved'&&!Object.entries(env).some(([k,v])=>k.startsWith('ZS_APP_STAGE_')&&v&&!allowed.has(k));
+}
 function recoveryScopeAllowed(env,proofRequired=true){
- return env.GITHUB_REPOSITORY===repo&&env.GITHUB_REF==='refs/heads/main'&&env.GITHUB_EVENT_NAME==='workflow_dispatch'&&env.GITHUB_RUN_ATTEMPT==='1'&&env.GITHUB_WORKFLOW_REF===`${repo}/${path}@refs/heads/main`&&id(env.GITHUB_RUN_ID)&&sha(env.GITHUB_SHA)&&env.ZS_APP_STAGE_MODE==='update-schedule'&&env.ZS_APP_STAGE_SETUP_ACTIVATION==='20261124-schedule-test-approved'&&(!proofRequired||env.ZS_APP_STAGE_ORDINARY_RECOVERY_PROOF===env.GITHUB_SHA)&&!Object.entries(env).some(([k,v])=>k.startsWith('ZS_APP_STAGE_')&&v&&!allowed.has(k));
+ return ordinaryScopeCommon(env)&&env.GITHUB_EVENT_NAME==='workflow_dispatch'&&(!proofRequired||env.ZS_APP_STAGE_ORDINARY_RECOVERY_PROOF===env.GITHUB_SHA);
+}
+// A normal code-only push or already-proven recovery, never a special activation.
+// The quota-check step alone receives the Analytics token; it does not change scope.
+function ordinaryUpdateScopeAllowed(env,mode=env.ZS_APP_STAGE_MODE){
+ const scope={...env};delete scope.ZS_APP_STAGE_ANALYTICS_TOKEN;
+ if(mode!=='update-schedule'||!ordinaryScopeCommon(scope))return false;
+ return scope.GITHUB_EVENT_NAME==='push'?!scope.ZS_APP_STAGE_ORDINARY_RECOVERY_PROOF:recoveryScopeAllowed(scope);
 }
 async function verifyStoppedRuns(env,{fetcher=fetch,token=env.GH_TOKEN,sourceId=env.ZS_RECOVERY_RUN_ID}={}){
  if(!recoveryScopeAllowed(env,false)||env.ZS_APP_STAGE_ORDINARY_RECOVERY_PROOF||!id(sourceId)||sourceId===env.GITHUB_RUN_ID||typeof token!=='string'||!/^\S{20,500}$/.test(token))fail();
@@ -35,4 +45,4 @@ async function verifyStoppedRuns(env,{fetcher=fetch,token=env.GH_TOKEN,sourceId=
 if(require.main===module){
  (async()=>{const proof=await verifyStoppedRuns(process.env);const file=process.env.GITHUB_ENV;if(typeof file!=='string'||!file)fail();require('node:fs').appendFileSync(file,'ZS_APP_STAGE_ORDINARY_RECOVERY_PROOF='+proof+'\n');console.log('ZS_APP_STAGE_RECOVERY_PROVEN');})().catch(()=>{console.error('ZS_APP_STAGE_RECOVERY_NOT_PROVEN');process.exitCode=1});
 }
-module.exports={recoveryScopeAllowed,verifyStoppedRuns};
+module.exports={ordinaryUpdateScopeAllowed,recoveryScopeAllowed,verifyStoppedRuns};

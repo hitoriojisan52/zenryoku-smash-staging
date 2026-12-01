@@ -28,7 +28,11 @@ function ordinaryQuotaFailureCode(error){
 }
 async function requireOrdinaryQuota(options,log=console.log){
  const result=await checkQuota(options);
- log('ZS_APP_STAGE_ORDINARY_QUOTA: '+JSON.stringify(result));
+ // 2026-12-01 approved: ordinary code-only updates reserve 500k reads / 10k writes.
+ // Keep the old 70% policy for every special/unknown scope and checkQuota callers.
+ const ordinary=require('./ordinary-stage-recovery.cjs').ordinaryUpdateScopeAllowed(options.env||{});
+ if(ordinary)result.withinReserve=result.rowsRead<4500000&&result.rowsWritten<90000;
+ log('ZS_APP_STAGE_ORDINARY_QUOTA: '+JSON.stringify({...result,policy:ordinary?'ordinary-code-90':'existing-70'}));
  if(!result.withinReserve)fail('RESERVE');
  return result;
 }
