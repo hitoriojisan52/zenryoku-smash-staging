@@ -63,4 +63,15 @@ console.log('registration layout re-edit: admin, review, stale version, fixed ce
 const oldBody={...legacy,tournamentId:'legacy-cup',operationId:op()};const oldResult=await call('saveEntryTournament','admin',oldBody);assert.deepEqual((await publicSave(oldBody)).data,oldResult);await assert.rejects(publicSave({...oldBody,name:'changed'}),e=>e.code==='conflict');
 const manual={...base,tournamentId:'manual-cup',operationId:op(),registration:{reviewed:true,layout:null}};delete manual.originals;const manualResult=(await publicSave(manual)).data;assert.equal(manualResult.version,1);assert.equal(db0.prepare("SELECT recruitment_open FROM app_entry_tournaments WHERE tournament_id='manual-cup'").get().recruitment_open,0);
 console.log('registration transaction: permission, deadline, review, overlap, template hash, rollback, lost reply, replay, closed status, admin-only layout OK');
+const rankedCategories=[{...base.categories[0],ranks:['2部','3部']}],sheet=layout.rows[0].sheet;
+const blocks=[{id:'b2a',categoryId:'single',rankKey:'2部',sheet,first:'O24',last:'Q26',step:1},{id:'b2b',categoryId:'single',rankKey:'2部',sheet,first:'O27',last:'Q29',step:1},{id:'b3',categoryId:'single',rankKey:'3部',sheet,first:'O30',last:'Q35',step:1}];
+const blockRows=blocks.map((b,i)=>({...layout.rows[0],blockId:b.id,cell:b.first,capacity:i===2?6:3}));
+const v2={version:2,templateHash:hash,blocks,rows:blockRows,common:[]};
+const multiBody={...base,tournamentId:'ranked-cup',operationId:op(),categories:rankedCategories,registration:{reviewed:true,layout:v2}};
+for(const bad of [{...v2,blocks:blocks.slice(0,2),rows:blockRows.slice(0,2)},{...v2,blocks:blocks.map((b,i)=>i===1?{...b,first:'O25',last:'Q27'}:b)},{...v2,blocks:blocks.map((b,i)=>i===1?{...b,rankKey:''}:b)},{...v2,rows:blockRows.map((r,i)=>i===1?{...r,cell:'O24'}:r)},{...v2,common:[{sheet,cell:'P25',key:'clubName'}]}])await assert.rejects(publicSave({...multiBody,registration:{reviewed:true,layout:bad}}),e=>e.detail==='ENTRY_REGISTRATION_LAYOUT');
+const multiSaved=(await publicSave(multiBody)).data;assert.equal(multiSaved.registrationLayout.version,1);const multiRead=await archive.readEntryDocument({db,body:{mode:'registration-layout',tournamentId:'ranked-cup'},auditHmacKey:key,now,verifiedLineSubject:subjects.admin});assert.equal(multiRead.settings.version,2);assert.deepEqual(multiRead.settings.blocks,blocks);
+const skipBody={...base,tournamentId:'explicit-skip-cup',operationId:op(),registration:{reviewed:true,layout:null,skipExcel:true}};assert.equal((await publicSave(skipBody)).data.excelNotConfigured,true);assert.deepEqual((await publicSave(skipBody)).data,(await publicSave(skipBody)).data);await assert.rejects(publicSave({...skipBody,registration:{reviewed:true,layout,skipExcel:true}}),e=>e.detail==='ENTRY_REGISTRATION_LAYOUT');
+assert.equal(db0.prepare('SELECT count(*) n FROM app_entry_originals WHERE tournament_id=?').get('explicit-skip-cup').n,1);
+console.log('registration v2: multi-block/rank coverage, overlap/bounds rejection, explicit skip with original retained OK');
+
 })().catch(e=>{console.error(e);process.exitCode=1;});
