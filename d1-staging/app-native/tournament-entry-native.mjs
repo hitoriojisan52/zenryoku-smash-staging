@@ -165,7 +165,7 @@ export async function saveEntryTournament({db,verifiedLineSubject:sub,body:b,aud
  const scheduleHash=Object.hasOwn(b,'scheduleOverrides')||Object.hasOwn(b,'associationDeadlineAt')||Object.hasOwn(b,'scheduleChangeReason')?[['schedule.v1',suppliedSchedules,Object.hasOwn(b,'associationDeadlineAt'),b.associationDeadlineAt??null,scheduleChangeReason]]:[];
  const a=await actor(db,sub,true),t='app_entry_tournament_operations',tid=b.tournamentId;
  const wizard=Object.hasOwn(b,'registration');let registration=null;
- if(wizard){optional(b.registration,['reviewed','layout'],['templateBase64','skipExcel']);if(b.expectedVersion!==0||b.registration.reviewed!==true||b.recruitmentOpen||!b.associationDeadline||!b.recruitmentDeadline||dateJst(new Date(b.recruitmentDeadline))>=b.associationDeadline)deny('invalid_input','ENTRY_REGISTRATION_REVIEW');registration=normalizeEntryRegistrationLayout(b.registration.layout,requestedCategories);if(Object.hasOwn(b.registration,'skipExcel')&&(b.registration.skipExcel!==true||registration))deny('invalid_input','ENTRY_REGISTRATION_LAYOUT');if(!registration&&Object.hasOwn(b.registration,'templateBase64'))deny('invalid_input','ENTRY_REGISTRATION_LAYOUT');}
+ if(wizard){optional(b.registration,['reviewed','layout'],['templateBase64','skipExcel']);if(b.expectedVersion!==0||b.registration.reviewed!==true||b.recruitmentOpen||!b.associationDeadline||!b.recruitmentDeadline||!withinAssociationDay(b.recruitmentDeadline,b.associationDeadline)||b.associationDeadlineAt!=null&&b.recruitmentDeadline>b.associationDeadlineAt)deny('invalid_input','ENTRY_REGISTRATION_REVIEW');registration=normalizeEntryRegistrationLayout(b.registration.layout,requestedCategories);if(Object.hasOwn(b.registration,'skipExcel')&&(b.registration.skipExcel!==true||registration))deny('invalid_input','ENTRY_REGISTRATION_LAYOUT');if(!registration&&Object.hasOwn(b.registration,'templateBase64'))deny('invalid_input','ENTRY_REGISTRATION_LAYOUT');}
 
  // Registration with selected originals is one transaction: no follow-up upload,
  // no partial tournament creation, and no new schema or source fetch.
@@ -223,7 +223,7 @@ export async function saveEntryTournament({db,verifiedLineSubject:sub,body:b,aud
  if(scheduleChanged||b.recruitmentOpen||!old||old.recruitment_deadline!==b.recruitmentDeadline||old.association_deadline!==b.associationDeadline){
   for(const c of categories)for(const rank of c.ranks.length?c.ranks:['']){
    const slot=effectiveSchedule(proposed,nextSchedules,c.id,rank);
-   if(wizard&&(!slot.associationDeadlineAt||!slot.recruitmentDeadline||dateJst(new Date(slot.recruitmentDeadline))>=dateJst(new Date(slot.associationDeadlineAt)))||slot.associationDeadlineAt!==null&&(slot.recruitmentDeadline===null||slot.recruitmentDeadline>slot.associationDeadlineAt))deny('invalid_input','ENTRY_ASSOCIATION_DEADLINE');
+   if(wizard&&(!slot.associationDeadlineAt||!slot.recruitmentDeadline||slot.recruitmentDeadline>slot.associationDeadlineAt)||slot.associationDeadlineAt!==null&&(slot.recruitmentDeadline===null||slot.recruitmentDeadline>slot.associationDeadlineAt))deny('invalid_input','ENTRY_ASSOCIATION_DEADLINE');
   }
  }
  const affected=[];
