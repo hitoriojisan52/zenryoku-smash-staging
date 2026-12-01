@@ -1,6 +1,6 @@
 // Admin-only, read-only submission snapshot. No LINE identifiers or unrelated
 // member profiles leave the DB. The browser selects cells in its local template.
-import {ageOn} from './tournament-entry-native.mjs';
+import {ageOn,entryNotDeletedSql} from './tournament-entry-native.mjs';
 const fail=code=>{throw Object.assign(Error(code),{code});};
 const q=(db,sql,...v)=>db.prepare(sql).bind(...v);
 const id=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(x);
@@ -10,8 +10,8 @@ export async function readEntryExport({db,verifiedLineSubject:sub,body:b,now=new
  const actor=await q(db,'SELECT member_id FROM members WHERE line_user_id=? AND active=1 AND is_admin=1',sub).first();if(!actor)fail('forbidden');
  const tid=b.tournamentId;
  const queries=[
-  ['SELECT tournament_id,name,event_date,venue,version FROM app_entry_tournaments WHERE tournament_id=?',tid],
-  [`SELECT a.application_id,a.version,c.name AS category,a.category_id,c.player_count,c.fields_json,COALESCE(a.final_rank,a.approved_rank) AS rank,a.answers_json,a.fee_yen,sched.event_date,sched.venue FROM app_entry_applications a JOIN app_entry_categories c ON c.tournament_id=a.tournament_id AND c.category_id=a.category_id JOIN app_entry_application_schedule sched ON sched.application_id=a.application_id WHERE a.tournament_id=? AND a.status='approved' ORDER BY a.category_id,a.application_id LIMIT 1001`,tid],
+  ['SELECT tournament_id,name,event_date,venue,version FROM app_entry_tournaments WHERE tournament_id=? AND '+entryNotDeletedSql,tid,tid],
+  [`SELECT a.application_id,a.version,a.rowid AS submission_order,c.name AS category,a.category_id,c.player_count,c.fields_json,COALESCE(a.final_rank,a.approved_rank) AS rank,a.answers_json,a.fee_yen,sched.event_date,sched.venue FROM app_entry_applications a JOIN app_entry_categories c ON c.tournament_id=a.tournament_id AND c.category_id=a.category_id JOIN app_entry_application_schedule sched ON sched.application_id=a.application_id WHERE a.tournament_id=? AND a.status='approved' ORDER BY a.category_id,a.application_id LIMIT 1001`,tid],
   [`SELECT p.application_id,p.slot,p.member_id,p.external_name,p.external_affiliation,p.external_gender,p.external_consent,p.external_registration_year,p.external_registration_status,m.member_id AS live_member,m.display_name,m.name_kana,mp.gender,mp.birth_date,mp.version AS profile_version FROM app_entry_players p JOIN app_entry_applications a ON a.application_id=p.application_id LEFT JOIN members m ON m.member_id=p.member_id AND m.active=1 LEFT JOIN app_entry_member_profiles mp ON mp.member_id=m.member_id WHERE a.tournament_id=? AND a.status='approved' ORDER BY p.application_id,p.slot LIMIT 10001`,tid]
  ];
  const result=await db.batch([
@@ -35,5 +35,5 @@ export async function readEntryExport({db,verifiedLineSubject:sub,body:b,now=new
    return {slot:p.slot,name:internal?p.display_name??null:p.external_name,kana:internal?p.name_kana??null:null,affiliation:internal?null:p.external_affiliation,gender:internal?p.gender:p.external_gender,birthDate:internal?p.birth_date:null,age:internal?ageOn(p.birth_date,a.event_date):null,associationStatus:internal?(p.live_member?'registered':'unset'):p.external_registration_year===b.associationYear?p.external_registration_status??'unset':'unset',profileVersion:internal?p.profile_version??0:null,fields:answers.players[i]};
   })};
  });
- return {tournamentId:tid,name:t.name,eventDate:t.event_date,venue:t.venue,version:t.version,associationYear:b.associationYear,generatedAt:now.toISOString(),applications,warnings};
+ return {tournamentId:tid,name:t.name,eventDate:t.event_date,venue:t.venue,version:t.version,associationYear:b.associationYear,generatedAt:now.toISOString(),applications,warnings,applicationOrder:Object.fromEntries(apps.map(a=>[a.application_id,a.submission_order]))};
 }
