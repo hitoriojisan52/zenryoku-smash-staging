@@ -5,13 +5,32 @@ async function checkQuota({account,token,fetcher=fetch,now=Date.now()}){
  const day=new Date(now).toISOString().slice(0,10);
  const query='query EntryQuota($accountTag: string!, $day: Date!) { viewer { accounts(filter:{accountTag:$accountTag}) { d1AnalyticsAdaptiveGroups(limit:1,filter:{date_geq:$day,date_leq:$day},orderBy:[date_DESC]) { dimensions { date } sum { rowsRead rowsWritten } } } } }';
  let r,b;
- try {r=await fetcher('https://api.cloudflare.com/client/v4/graphql',{method:'POST',redirect:'manual',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify({query,variables:{accountTag:account,day}}),signal:AbortSignal.timeout(15000)});b=await r.json();} catch {fail('UNAVAILABLE');}
+ try {r=await fetcher('https://api.cloudflare.com/client/v4/graphql',{method:'POST',redirect:'manual',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify({query,variables:{accountTag:account,day}}),signal:AbortSignal.timeout(15000)});} catch {fail('UNAVAILABLE');}
  if(r?.status===401||r?.status===403)fail('ACCESS_DENIED');
+ if(r?.status===429)fail('RATE_LIMIT');
+ if(r?.redirected!==false)fail('UNKNOWN');
+ if(r?.ok!==true)fail('HTTP_ERROR');
+ try {b=await r.json();} catch {fail('INVALID_RESPONSE');}
+ if(b?.errors!=null&&(!Array.isArray(b.errors)||b.errors.length))fail('GRAPHQL_ERROR');
  const accounts=b?.data?.viewer?.accounts, groups=accounts?.[0]?.d1AnalyticsAdaptiveGroups,g=groups?.[0];
- if(r?.ok!==true||r.redirected!==false||(b?.errors!=null&&(!Array.isArray(b.errors)||b.errors.length))||!Array.isArray(accounts)||accounts.length!==1||!Array.isArray(groups)||groups.length!==1||g?.dimensions?.date!==day)fail('UNKNOWN');
+ if(!Array.isArray(accounts)||accounts.length!==1||!Array.isArray(groups))fail('UNKNOWN');
+ // An empty analytics group is NOT proof of zero usage.
+ if(groups.length===0)fail('NO_DATA');
+ if(groups.length!==1||g?.dimensions?.date!==day)fail('UNKNOWN');
  const rowsRead=g.sum?.rowsRead,rowsWritten=g.sum?.rowsWritten;
  if(![rowsRead,rowsWritten].every(v=>Number.isSafeInteger(v)&&v>=0))fail('UNKNOWN');
  return {day,observedAt:new Date(now).toISOString(),rowsRead,rowsWritten,withinReserve:rowsRead<3500000&&rowsWritten<70000};
+}
+// Emit only fixed diagnostic codes; never log upstream body, token, or account.
+function ordinaryQuotaFailureCode(error){
+ const code=error?.message;
+ return ['CONFIG','UNAVAILABLE','ACCESS_DENIED','RATE_LIMIT','HTTP_ERROR','INVALID_RESPONSE','GRAPHQL_ERROR','NO_DATA','UNKNOWN','RESERVE'].map(x=>'ZS_APP_STAGE_QUOTA_PREFLIGHT_'+x).includes(code)?code:'ZS_APP_STAGE_QUOTA_PREFLIGHT_UNKNOWN';
+}
+async function requireOrdinaryQuota(options,log=console.log){
+ const result=await checkQuota(options);
+ log('ZS_APP_STAGE_ORDINARY_QUOTA: '+JSON.stringify(result));
+ if(!result.withinReserve)fail('RESERVE');
+ return result;
 }
 // One user-approved ordinary My Smash repair deployment before the current UTC reset.
 // Default preflight and the DDL-specific quota policy remain unchanged.
@@ -49,4 +68,4 @@ if(require.main===module){
   if(!result.withinReserve)fail('RESERVE');
  })().catch(e=>{console.error(/^ZS_APP_STAGE_QUOTA_PREFLIGHT_[A-Z_]+$/.test(e?.message||'')?e.message:'ZS_APP_STAGE_QUOTA_PREFLIGHT_UNKNOWN');process.exitCode=1;});
 }
-module.exports={checkQuota,ordinaryHeadroomRequested,createOrdinaryHeadroomBudget};
+module.exports={checkQuota,requireOrdinaryQuota,ordinaryQuotaFailureCode,ordinaryHeadroomRequested,createOrdinaryHeadroomBudget};

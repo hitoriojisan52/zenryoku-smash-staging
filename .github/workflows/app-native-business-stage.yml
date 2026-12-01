@@ -184,6 +184,7 @@ jobs:
         run: |
           node --check scripts/app-native-business-stage.cjs
           node --check scripts/d1-quota-preflight.cjs
+          node tests/check-d1-quota-diagnostic.cjs
           node tests/check-cron-invocation-inspect.cjs
           node tests/check-my-smash-admin-read-inspect.cjs
           node tests/check-my-smash-nr-delivery.cjs
@@ -421,7 +422,7 @@ jobs:
         env:
           ZS_APP_STAGE_ANALYTICS_TOKEN: ${{ secrets.ZS_APP_STAGE_ANALYTICS_TOKEN }}
         run: |
-          node -e 'const {checkQuota}=require("./scripts/d1-quota-preflight.cjs"); checkQuota({account:process.env.ZS_APP_STAGE_ACCOUNT_ID,token:process.env.ZS_APP_STAGE_ANALYTICS_TOKEN}).then(r=>{console.log("ZS_APP_STAGE_ORDINARY_QUOTA: "+JSON.stringify(r));if(!r.withinReserve)throw Error();}).catch(()=>{console.error("ZS_APP_STAGE_ORDINARY_QUOTA_NOT_CONFIRMED");process.exitCode=1;});'
+          node -e 'const {requireOrdinaryQuota,ordinaryQuotaFailureCode}=require("./scripts/d1-quota-preflight.cjs"); requireOrdinaryQuota({account:process.env.ZS_APP_STAGE_ACCOUNT_ID,token:process.env.ZS_APP_STAGE_ANALYTICS_TOKEN}).catch(e=>{console.error(ordinaryQuotaFailureCode(e));process.exitCode=1;});'
       - name: Dedicated approved stage action
         env:
           ZS_APP_STAGE_ANALYTICS_TOKEN: ${{ (env.ZS_APP_STAGE_ENTRY_UPGRADE == '20261130-entry-upgrade-approved' || env.ZS_APP_STAGE_ENTRY_HEADROOM == 'approved-smash-pool-fix-deploy-20261201') && secrets.ZS_APP_STAGE_ANALYTICS_TOKEN || '' }}
