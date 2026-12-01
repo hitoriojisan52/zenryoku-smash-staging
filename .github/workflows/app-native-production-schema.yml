@@ -1,0 +1,50 @@
+name: Production D1 schema only (manual)
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        options: [inspect, apply]
+        default: inspect
+        required: true
+      expected_sha:
+        description: Exact current main SHA
+        type: string
+        required: true
+      approval:
+        description: 'Apply only: 20261202-prd-schema-only; inspect blank'
+        type: string
+        required: false
+permissions:
+  contents: read
+concurrency:
+  group: app-native-business-production
+  cancel-in-progress: false
+jobs:
+  schema:
+    if: github.ref == 'refs/heads/main' && github.run_attempt == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    environment: app-native-business-production
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Offline plan and safety tests
+        run: |
+          node scripts/app-native-production-schema.cjs offline
+          node tests/check-app-native-production-schema.cjs
+      - name: Exact target schema only
+        env:
+          ZS_APP_PROD_EXPECTED_SHA: ${{ inputs.expected_sha }}
+          ZS_APP_PROD_SCHEMA_APPROVAL: ${{ inputs.approval }}
+          ZS_APP_PROD_MODE: ${{ inputs.mode }}
+          ZS_APP_PROD_FREE_CONFIRMED: ${{ vars.ZS_APP_PROD_FREE_CONFIRMED }}
+          ZS_APP_PROD_SCOPE_CONFIRMED: ${{ vars.ZS_APP_PROD_SCOPE_CONFIRMED }}
+          ZS_APP_PROD_ACCOUNT_ID: ${{ secrets.ZS_APP_PROD_ACCOUNT_ID }}
+          ZS_APP_PROD_BOOTSTRAP_TOKEN: ${{ secrets.ZS_APP_PROD_BOOTSTRAP_TOKEN }}
+          ZS_APP_PROD_ANALYTICS_TOKEN: ${{ secrets.ZS_APP_PROD_ANALYTICS_TOKEN }}
+        run: node scripts/app-native-production-schema.cjs "$ZS_APP_PROD_MODE"
