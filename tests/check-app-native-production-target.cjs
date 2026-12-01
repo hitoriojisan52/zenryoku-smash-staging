@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const {DatabaseSync}=require('node:sqlite');
-const {spec,validateProductionTarget,prepareProductionSources,prepareProductionInitializationSources,prepareProductionSchema}=require('../scripts/app-native-production-target.cjs');
+const {spec,validateProductionTarget,prepareProductionSources,prepareInitialIdentity,prepareProductionInitializationSources,prepareProductionSchema}=require('../scripts/app-native-production-target.cjs');
 const paths={
   "worker": "d1-staging/app-native/business-stage-worker.mjs",
   "auth": "d1-staging/app-native/auth-bff.mjs",
@@ -24,6 +24,12 @@ async function runTests(assert,sources){
  rejects(()=>validateProductionTarget({...x,protected:{...x.protected,accountIds:[]}}),"missing inventory");
  rejects(()=>validateProductionTarget({...x,protected:{...x.protected,channelIds:["9000000003"]}}),"missing known old channel");
  rejects(()=>validateProductionTarget({...x,protected:{...x.protected,channelIds:[...x.protected.channelIds,x.messagingChannelId]}}),"protected messaging channel");
+ const line={loginChannelId:x.loginChannelId,messagingChannelId:x.messagingChannelId,loginProviderId:'9000000010',messagingProviderId:'9000000010',loginAppType:'web',callback:target.callback,ownerIdSource:'production-login-channel-basic-settings',protectedProviderIds:['9000000020']};
+ const identityInput={ownerLineUserId:'U'+'a'.repeat(32),accessEmail:'owner@example.test'};
+ const fingerprints=prepareInitialIdentity(x,line,identityInput);
+ check(Object.keys(fingerprints).length===2&&Object.values(fingerprints).every(v=>/^[a-f0-9]{64}$/.test(v))&&!JSON.stringify(fingerprints).includes(identityInput.ownerLineUserId)&&!JSON.stringify(fingerprints).includes(identityInput.accessEmail),'private identity derived without raw output');
+ for(const patch of [{loginChannelId:'2012771887'},{messagingProviderId:'9000000021'},{protectedProviderIds:[line.loginProviderId]},{protectedProviderIds:[]},{callback:target.origin+'/wrong'},{ownerIdSource:'old-provider'},{loginAppType:'native'}])rejects(()=>prepareInitialIdentity(x,{...line,...patch},identityInput),'invalid LINE metadata');
+ for(const patch of [{ownerLineUserId:'invalid'},{accessEmail:'invalid'},{extra:'forbidden'}])rejects(()=>prepareInitialIdentity(x,line,{...identityInput,...patch}),'invalid private identity');
  const c=prepareProductionSources(x,sources);
  const init=prepareProductionInitializationSources(x,sources,fs.readFileSync(path.join(root,'d1-staging/app-native/setup-screen.mjs'),'utf8'));
  check(init.screen.includes('data-recovery')&&init.screen.includes('初期残高は0円のみ')&&init.auth.includes('productionOwnerHash'),'dedicated initialization candidate');
@@ -87,9 +93,23 @@ async function runTests(assert,sources){
    const fetchImpl=async(url,o)=>{const v=new URLSearchParams(o.body);if(url.endsWith('/token')){assert.equal(v.get('redirect_uri'),origin+'/d1-app/v1/auth/callback');assert.equal(Buffer.from(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(v.get('code_verifier')))).toString('base64url'),challenge);return Response.json({id_token:'fictional.provider.id_token.123456'})}assert.equal(url,'https://api.line.me/oauth2/v2.1/verify');assert.equal(v.get('nonce'),nonce);assert.equal(v.get('client_id'),x.loginChannelId);return Response.json({iss:'https://access.line.me',aud:x.loginChannelId,sub:subject,iat:Math.floor(now.getTime()/1000)-1,exp:Math.floor(now.getTime()/1000)+600,nonce})};
    const req=(p,method='GET',headers={},body)=>new Request(origin+'/d1-app/v1/'+p,{method,headers,...(body===undefined?{}:{body:JSON.stringify(body)})});
    const call=(p,method='GET',headers={},body,e=env)=>handle(req(p,method,headers,body),e,{clock:()=>now,fetchImpl});
-   const initEnv={...env,ZS_APP_PRODUCTION_INITIALIZATION_ENABLED:'true'};
-   const gatewayCall=(p,method='GET',headers={},body,e=initEnv)=>gateway(req(p,method,headers,body),e,{clock:()=>now,fetchImpl});
-   const pageCall=(p,e=initEnv)=>gateway(new Request(origin+p),e,{clock:()=>now,fetchImpl});
+   let throttleCalls=0;
+   const ctx={access:{getIdentity:async()=>({email:'Owner@example.test'})}};
+   const epoch=Math.floor(now.getTime()/1000);
+   const initEnv={...env,...fingerprints,ZS_APP_PRODUCTION_INITIALIZATION_ENABLED:'true',ZS_APP_PROD_INIT_FROM:String(epoch-60),ZS_APP_PROD_INIT_UNTIL:String(epoch+600),ZS_APP_PROD_INIT_RATE:{limit:async({key})=>{check(key==='production-initialization','fixed throttle key');throttleCalls++;return {success:true}}}};
+   check(initEnv.PHASE39_BOOTSTRAP_SUB_SHA256===await sha(owner)&&initEnv.ZS_APP_PROD_ACCESS_EMAIL_SHA256===await sha('owner@example.test'),'exact owner fingerprints');
+   const options={clock:()=>now,fetchImpl,ctx};
+   const gatewayCall=(p,method='GET',headers={},body,e=initEnv)=>gateway(req(p,method,headers,body),e,options);
+   const pageCall=(p,e=initEnv,opts=options)=>gateway(new Request(origin+p),e,opts);
+   let forbiddenDbCalls=0;
+   const blockedDb={prepare(){forbiddenDbCalls++;throw Error('DB must not be touched')},batch(){forbiddenDbCalls++;throw Error('DB must not be touched')}};
+   const deniedEnv={...initEnv,APP_NATIVE_BFF_DB:blockedDb};
+   for(const patch of [{ZS_APP_PROD_INIT_FROM:undefined},{ZS_APP_PROD_INIT_FROM:String(epoch+1)},{ZS_APP_PROD_INIT_UNTIL:String(epoch)},{ZS_APP_PROD_INIT_UNTIL:String(epoch+1801)},{ZS_APP_PROD_ACCESS_EMAIL_SHA256:''},{ZS_APP_PROD_INIT_RATE:undefined}])check((await pageCall('/d1-app/v1/auth/start',{...deniedEnv,...patch})).status===503,'invalid perimeter fails closed');
+   check((await gateway(new Request(origin+'/d1-app/v1/auth/start',{headers:{'cf-access-jwt-assertion':'fake','cf-access-authenticated-user-email':'owner@example.test'}}),deniedEnv,{clock:()=>now,fetchImpl})).status===503,'spoofed headers cannot authenticate');
+   for(const access of [{getIdentity:async()=>({email:'outsider@example.test'})},{getIdentity:async()=>null},{getIdentity:async()=>{throw Error('unavailable')}}])check((await pageCall('/d1-app/v1/auth/start',deniedEnv,{...options,ctx:{access}})).status===403,'Access owner required');
+   check((await pageCall('/d1-app/v1/auth/start',{...deniedEnv,ZS_APP_PROD_INIT_RATE:{limit:async()=>({success:false})}})).status===429,'local rate limit before D1');
+   for(const rate of [{limit:async()=>({})},{limit:async()=>{throw Error('unknown')}}])check((await pageCall('/d1-app/v1/auth/start',{...deniedEnv,ZS_APP_PROD_INIT_RATE:rate})).status===503,'rate unavailable before D1');
+   check(forbiddenDbCalls===0&&throttleCalls===0,'no D1 or normal throttle on denied access');
    check((await pageCall('/d1-app/',env)).status===503,'initialization default closed');
    check((await pageCall('/d1-app/')).status===200,'dedicated landing');
    const setupPage=await pageCall('/d1-app/setup/',{...initEnv,ZS_APP_PRODUCTION_SETUP_MODE:'recovery'});
@@ -100,6 +120,7 @@ async function runTests(assert,sources){
    check((await pageCall('/d1-app/',{...initEnv,APP_NATIVE_BFF_DB:{prepare:()=>({bind:()=>({first:async()=>({marker:spec.stageMarker})})}),batch:async()=>[]}})).status===503,'stage marker refused');
    check((await pageCall('/d1-app/',{...initEnv,ZS_APP_PRODUCTION_REVISION:'f'.repeat(40)})).status===503,'wrong revision refused');
    check((await gateway(new Request('https://wrong.example/d1-app/'),initEnv,{clock:()=>now,fetchImpl})).status===503,'wrong origin refused');
+   check(throttleCalls>0,'allowed requests use throttle');
    assert.throws(()=>gatewayExport.scheduled(),/NO_CRON/);n++;
    const cookie=(r,name)=>r.headers.getSetCookie().find(x=>x.startsWith(name+'=')).split(';')[0];
    async function login(who,doCall=call,expectedCallback=303){subject=who;const start=await doCall('auth/start');assert.equal(start.status,303);const u=new URL(start.headers.get('location'));nonce=u.searchParams.get('nonce');challenge=u.searchParams.get('code_challenge');const browser=cookie(start,'__Host-zs_app_browser');const end=await doCall('auth/callback?code=fictional-code-123456&state='+u.searchParams.get('state'),'GET',{cookie:browser});assert.equal(end.status,expectedCallback);if(expectedCallback!==303)return;const h={cookie:browser+'; '+cookie(end,'__Host-zs_app_session'),'x-zs-request':'1','sec-fetch-site':'same-origin',origin,'content-type':'application/json'};const s=await doCall('auth/session','GET',h);assert.equal(s.status,200);return {...h,'x-csrf-token':(await s.json()).data.csrfToken,'x-setup-authorization':key}}

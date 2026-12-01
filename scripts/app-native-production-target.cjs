@@ -72,6 +72,26 @@ function prepareProductionSources(input,sources){
  return Object.freeze({worker,auth,live,registration,marker,target});
 }
 
+
+/** Only operator-confirmed LINE Developers metadata and private input; no live
+ * LINE/API calls. Return only the two runtime fingerprints, never raw identity.
+ * Metadata provenance and actual environment are separately checked at deploy.
+ */
+function prepareInitialIdentity(input,line,secret){
+ const target=validateProductionTarget(input);
+ if(!exact(line,['loginChannelId','messagingChannelId','loginProviderId','messagingProviderId','loginAppType','callback','ownerIdSource','protectedProviderIds']))fail('LINE_METADATA');
+ if(line.loginChannelId!==target.loginChannelId||line.messagingChannelId!==target.messagingChannelId||
+    typeof line.loginProviderId!=='string'||!/^\d{5,20}$/.test(line.loginProviderId)||line.loginProviderId!==line.messagingProviderId||
+    !Array.isArray(line.protectedProviderIds)||line.protectedProviderIds.length<1||line.protectedProviderIds.length>100||
+    line.protectedProviderIds.some(v=>typeof v!=='string'||!/^\d{5,20}$/.test(v))||
+    new Set(line.protectedProviderIds).size!==line.protectedProviderIds.length||line.protectedProviderIds.includes(line.loginProviderId)||
+    line.loginAppType!=='web' ||line.callback!==target.callback||line.ownerIdSource!=='production-login-channel-basic-settings')fail('LINE_TARGET');
+ if(!exact(secret,['ownerLineUserId','accessEmail'])||typeof secret.ownerLineUserId!=='string'||!/^U[0-9a-f]{32}$/i.test(secret.ownerLineUserId)||
+    typeof secret.accessEmail!=='string'||secret.accessEmail.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(secret.accessEmail))fail('PRIVATE_IDENTITY');
+ const hash=v=>require('node:crypto').createHash('sha256').update(v,'utf8').digest('hex');
+ return Object.freeze({PHASE39_BOOTSTRAP_SUB_SHA256:hash(secret.ownerLineUserId),ZS_APP_PROD_ACCESS_EMAIL_SHA256:hash(secret.accessEmail.toLowerCase())});
+}
+
 /** Separate OFFLINE initial-setup candidate; never change the closed default
  * production worker. Real identity enrollment, access perimeter, deployment
  * and exposure are separately approved and not implemented by this builder.
@@ -111,6 +131,19 @@ function prepareProductionInitializationSources(input,sources,screenSource){
  "  if(!/^[a-f0-9]{64}$/.test(env.PHASE39_BOOTSTRAP_SUB_SHA256||'')||typeof env.PHASE39_BOOTSTRAP_KEY!=='string'||env.PHASE39_BOOTSTRAP_KEY.length<32||env.PHASE39_BOOTSTRAP_KEY.length>256||typeof env.APP_NATIVE_LINE_CHANNEL_SECRET!=='string'||env.APP_NATIVE_LINE_CHANNEL_SECRET.length<16||!/^[a-f0-9]{64}$/i.test(env.APP_NATIVE_AUTH_KEY_HEX||'')||typeof env.APP_NATIVE_AUDIT_HMAC_KEY!=='string'||env.APP_NATIVE_AUDIT_HMAC_KEY.length<32)return reply(503,'unavailable');",
  "  if(allowed.get(u.pathname)!==req.method||u.search&&u.pathname!==P+'auth/callback'&&!(u.pathname===P+'auth/start'&&u.search==='?mode=browser'))return reply(404,'not_found');",
  "  if(mode==='recovery'&&(u.pathname===P+'setup/admin'||u.pathname===P+'setup/opening'))return reply(404,'not_found');",
+ "  // The platform-provided Access identity, never a client header, is required before any D1 or LINE request.",
+ "  const now=Math.floor((options.clock?options.clock():new Date()).getTime()/1000);",
+ "  const from=env.ZS_APP_PROD_INIT_FROM,until=env.ZS_APP_PROD_INIT_UNTIL;",
+ "  if(!/^\\d{10}$/.test(from||'')||!/^\\d{10}$/.test(until||'')||!Number.isSafeInteger(now)||Number(until)<=Number(from)||Number(until)-Number(from)>1800||now<Number(from)||now>=Number(until))return reply(503,'production_not_approved');",
+ "  if(!/^[a-f0-9]{64}$/.test(env.ZS_APP_PROD_ACCESS_EMAIL_SHA256||'')||typeof options.ctx?.access?.getIdentity!=='function'||typeof env.ZS_APP_PROD_INIT_RATE?.limit!=='function')return reply(503,'unavailable');",
+ "  let identity;try{identity=await options.ctx.access.getIdentity()}catch{return reply(403,'forbidden')}",
+ "  const email=identity?.email;",
+ "  if(typeof email!=='string'||email.length>254||!email||email!==email.trim())return reply(403,'forbidden');",
+ "  const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(email.toLowerCase()))),b=>b.toString(16).padStart(2,'0')).join('');",
+ "  if(hash!==env.ZS_APP_PROD_ACCESS_EMAIL_SHA256)return reply(403,'forbidden');",
+ "  // Rate Limiting binding is a local/per-location throttle, not a global quota guarantee.",
+ "  let rate;try{rate=await env.ZS_APP_PROD_INIT_RATE.limit({key:'production-initialization'})}catch{return reply(503,'unavailable')}",
+ "  if(rate?.success===false)return reply(429,'rate_limited');if(rate?.success!==true)return reply(503,'unavailable');",
  "  const db=env.APP_NATIVE_BFF_DB;",
  "  if(!db||typeof db.prepare!=='function'||typeof db.batch!=='function')return reply(503,'unavailable');",
  "  const marker=await db.prepare('SELECT marker FROM '+TARGET.markerTable+' WHERE marker=? AND auth_only=1').bind(TARGET.marker).first();",
@@ -122,7 +155,7 @@ function prepareProductionInitializationSources(input,sources,screenSource){
  "  return await handleAppNativeWorker(req,clean,{fetchImpl:options.fetchImpl,clock:options.clock});",
  " }catch{return reply(503,'unavailable');}",
  "}",
- "export default {fetch:(req,env)=>handleProductionInitialization(req,env),scheduled:()=>{throw Error('PRODUCTION_INITIALIZATION_NO_CRON');}};"
+ "export default {fetch:(req,env,ctx)=>handleProductionInitialization(req,env,{ctx}),scheduled:()=>{throw Error('PRODUCTION_INITIALIZATION_NO_CRON');}};"
  ].join('\n')+'\n';
  return Object.freeze({worker,auth,screen,target});
 }
@@ -163,4 +196,4 @@ function productionSchemaParts(marker,readSource){
  return Object.freeze([...productionBaseSchemas.map(read),marker,...productionAdditionalSchemas.map(read)]);
 }
 function prepareProductionSchema(input,sources,readSource){const c=prepareProductionSources(input,sources);return productionSchemaParts(c.marker,readSource)}
-module.exports={spec,validateProductionTarget,prepareProductionSources,prepareProductionInitializationSources,prepareProductionSchema,prepareProductionMarker,productionSchemaParts,productionBaseSchemas,productionAdditionalSchemas};
+module.exports={spec,validateProductionTarget,prepareProductionSources,prepareInitialIdentity,prepareProductionInitializationSources,prepareProductionSchema,prepareProductionMarker,productionSchemaParts,productionBaseSchemas,productionAdditionalSchemas};
