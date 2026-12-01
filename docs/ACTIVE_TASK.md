@@ -1,5 +1,10 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+## 大会登録4STEP刷新・統合候補（2026/12/01、#731）
+- CP74: #779初回CI continuity/schema成功、phase38/businessは同じ旧HTTP登録fixture（ENTRY_REGISTRATION_REVIEW）で失敗。旧要求拒否→募集停止登録→別操作募集開始の回帰に更新。Worker側TKA固定役割意味照合（共有/inline文字列、入替・番号迂回拒否）、単一領域の反復整合を追加。架空/実原本Node、既存native、実原本25件Chromium正式出力・再編集成功。CP74 Library `libfile_04582e4d26cc8191adaa90ca96d5a58d` SHA256 `e89dd0d44ea65d893150b07ee86e9b9c213e31ccec2cac4fae429829edf5f37f`、4実ソース＋厳密HTTP差分保全、再取得照合済。全CI再確認・未認識/複数領域・分割出力・実Worker未完。main/配備なし。
+- CP73（Library `libfile_81c9fb79924c81919a58e80fc1bba4f8`、SHA256 `865af6b1156f920ce583327a6d5e189895b9a3b2656b475f8d492a276e555953`、16実ファイル照合済）を基準main `c157dc14` へ適用するDraft候補。4STEP・募集分離・実原本位置解析/枠拡張・一括登録・登録設定による正式出力・転記設定版管理をローカルで結合検証。Worker用の限定OOXML空欄/結合/非表示/保護/CRC/展開量検査を追加。実原本25件出力と架空SQLite・ブラウザ・既存業務回帰成功。既存CIに架空登録/再設定回帰を接続。原本はGitHubに含めない。
+- 未完：未認識領域の手動設定、ランク別/複数ブロック、分割出力、Worker側の種目境界/TKA意味判定、実Worker展開互換/性能、全体CI/配備/実機。未完成のままmainへ統合しない。通常無料枠・共有排他・旧47 GAS_ONLY、旧Sheets非移行、実DDL/実データ/LINE/通知/報酬/本番/有料化なし。旧専用marker再利用不可。#753/#685/#700等を維持。
+
 ## ガチャ管理設定SQL修正の実D1成功・検証配備（2026/12/01）
 - #777 CI4/4、main c4bca2cc、run46460509937/job141995128177成功。11/30 16:19:22Z read3787825/write1564。実state SELECT正常 nrVersion2/poolReady1/read772、members175/pools397/lr148/cards336/samples72(invalid0)/managed220/initialization27、8本合計2147 read（guard別）。従来のEXPRESSION_LIMIT解消。Worker未配備。ユーザーの無料枠最大限活用方針を今回の検証配備にも適用、既存の専用初回main 98%・read30万予約・write7万未満・UTC11/30限定・CLI SELECT限定・最新main照合・共有排他を再利用。専用marker `approved-smash-pool-fix-deploy-20261201:` に切替、消費済み大会markerは配備除外。通常70%/DDL保護維持、実データ/設定/LINE/本番/有料化なし。CI・配備・実機未確認。#753未統合は保持。
 
@@ -221,3 +226,13 @@
 - [権限・LINEメニュー](roles-and-rich-menu-v161.md)、[マイ☆スマッシュ](MY_SMASH_SPEC.md)、[正式稼働前改修](D1_RELEASE_REFINEMENTS_20261125.md)、[機能完成計画](FEATURE_DELIVERY_PLAN.md)、[通知](D1_LINE_NOTIFICATION_SPEC.md)。未確認を成功扱いしない。旧環境・実データ・秘密値を保護。
 
 - PR #721 追加Chromium回帰で直接起動版の生成順序に起因する未反映を検出。共通ルールの変換を独立画面の複製前へ移動し両導線の静的検査を追加。修正後CI待ち。
+
+## 大会登録4STEP 続行 CP75（2026-12-01）
+- PR #779 CP74再CI 4/4成功。CP75でv2複数シート/ランク別/同種目複数領域・手動セル補正・原本保存付き明示的Excel不使用・正式出力/再編集・超過時の確認付き分割ZIPを追加。v1自動拡張・既存版保護維持。
+- ローカル: Node架空/実原本、実原本5シナリオ/25件正式出力/再編集、モバイル回帰、架空11件分割ZIP/固定値数式保持成功。今回差分CIは要確認。複雑なv2は安全優先で自動拡張せず、分割一式の版管理は未実装（部分誤記録防止で保存・提出済み記録を無効化）。実Worker/D1/LINE/印刷未確認。
+- 独立チェックポイントCP75: libfile_b1cf561a7bc081918783c3e92e2b9a81、SHA256 2e386df2accedb55e86e6af037caf58d9f3a958c6dfad1d823a650c1165dbb35、再取得・7blob照合済み。実D1/実業務データ/DDL/通知/報酬/LINE設定/本番/有料化なし。旧47 GAS_ONLY。配備保護、並行PR維持。
+
+## 大会登録4STEP 続行 CP76（2026-12-01）
+- PR #779 CP75再CI 4/4成功。CP76で分割ZIP一式を既存不変コピー領域に1版・1操作で保存、再取得、全ファイル提出確認/訂正。原本ハッシュ・登録設定版・承認情報・必要分割数、ZIP連続名/CRC/内部XLSX/総展開量、v2不足枠の単一XLSX迂回拒否。512KiB上限、旧版・原本保存任意を維持。局所xmlns:rに対応。実DB構造変更なし。
+- ローカル: 架空/実原本Node登録・分割保全/ロールバック/replay、架空複数シート11件のChromium+SQLite正式出力/一括保存/再取得/全提出確認、実原本25件の拡張/再編集、native/documents/export-browser/mobile-browser回帰成功。CP76新差分CI・通常配備・実Worker/D1/LINE・Excel実印刷は未確認。全セルの内容をサーバーで証明する処理ではない。
+- 独立CP76: libfile_3b0a204747b0819199e7cba2ee7d5490、SHA256 3a078709327c2a375846d965183e19117e51e4abce377e9beabff253fc71cbf6、6実ファイル再取得完全一致。通常無料枠事前確認・共有排他・現行main照合を守ってCI成功後に検証配備判断。旧47 GAS_ONLY、実DDL/実業務データ/LINE設定/通知/報酬/本番/有料化なし。並行PR保護。
