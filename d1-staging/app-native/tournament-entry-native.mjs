@@ -109,10 +109,11 @@ const registrationCell=v=>{const m=typeof v==='string'&&/^([A-Z]{1,3})([1-9]\d{0
 export function normalizeEntryRegistrationLayout(layout,categories){
  if(layout===null)return null;
  exact(layout,['version','templateHash','rows','common']);if(layout.version!==1||!hash64(layout.templateHash)||!Array.isArray(layout.rows)||layout.rows.length<1||layout.rows.length>300||!Array.isArray(layout.common)||layout.common.length>50)deny('invalid_input','ENTRY_REGISTRATION_LAYOUT');
- const used=new Set(),coverage=new Set(),tkaCoverage=new Set(),rules=new Map();const reserve=(sheet,ref)=>{const k=JSON.stringify([sheet,ref]);if(used.has(k)||used.size>=10000)deny('invalid_input','ENTRY_REGISTRATION_LAYOUT');used.add(k);};
+ const used=new Set(),coverage=new Set(),tkaCoverage=new Set(),rules=new Map(),regions=new Map();const reserve=(sheet,ref)=>{const k=JSON.stringify([sheet,ref]);if(used.has(k)||used.size>=10000)deny('invalid_input','ENTRY_REGISTRATION_LAYOUT');used.add(k);};
  const validSheet=v=>typeof v==='string'&&v.trim().length>0&&v.length<=100&&!/[\u0000-\u001f]/.test(v);
  for(const m of layout.rows){
   exact(m,['sheet','cell','categoryId','source','step','capacity','required']);const c=categories.find(c=>c.id===m.categoryId),a=registrationCell(m.cell);if(!c||!validSheet(m.sheet)||!a||typeof m.source!=='string'||m.source.length>180||!Number.isSafeInteger(m.step)||m.step<1||m.step>200||!Number.isSafeInteger(m.capacity)||m.capacity<1||m.capacity>1000||typeof m.required!=='boolean'||a.row+(m.capacity-1)*m.step>1048576)deny('invalid_input','ENTRY_REGISTRATION_LAYOUT');
+  const region=regions.get(c.id);if(region){if(region.sheet!==m.sheet||region.step!==m.step||region.capacity!==m.capacity)deny('invalid_input','ENTRY_REGISTRATION_LAYOUT');region.first=Math.min(region.first,a.row);region.last=Math.max(region.last,a.row);if(region.last-region.first>=m.step)deny('invalid_input','ENTRY_REGISTRATION_LAYOUT');}else regions.set(c.id,{sheet:m.sheet,step:m.step,capacity:m.capacity,first:a.row,last:a.row});
   const [scope,slot,field,...extra]=m.source.split('|'),builtin=['name','kana','affiliation','gender','birthDate','age','associationStatus'];let good=false;
   if(scope==='entry')good=field===undefined&&['category','rank','eventDate','venue'].includes(slot);
   if(scope==='team')good=field===undefined&&c.fields.some(f=>f.id===slot&&f.scope==='team');

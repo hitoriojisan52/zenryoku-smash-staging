@@ -14,11 +14,27 @@ with zipfile.ZipFile(b,'w',compression=zipfile.ZIP_DEFLATED) as z:
  z.writestr('[Content_Types].xml','<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>')
  z.writestr('xl/workbook.xml',f'<workbook xmlns="{ns}" xmlns:r="{rel}"><sheets><sheet name="架空一般" sheetId="1" r:id="rId1"/></sheets></workbook>')
  z.writestr('xl/_rels/workbook.xml.rels',f'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{rel}/worksheet" Target="worksheets/sheet1.xml"/></Relationships>')
- rows='<row r="1"><c r="P1"><f>1+1</f><v>2</v></c></row><row r="23"><c r="O23" t="inlineStr"><is><t>氏名</t></is></c></row>'+''.join(f'<row r="{i}"><c r="O{i}" s="1"/><c r="P{i}" s="1"/><c r="Q{i}" s="1"/></row>' for i in range(24,36))
+ z.writestr('xl/sharedStrings.xml',f'<sst xmlns="{ns}"><si><t>T(TOP)</t></si><si><r><t>K</t></r><r><t>(KEEP)</t></r></si></sst>')
+ def role(i):
+  return f'<c r="H{i}" t="s"><v>{(i-24)%3}</v></c>' if (i-24)%3<2 else f'<c r="H{i}" t="inlineStr"><is><t>A(ANCHOR)</t></is></c>'
+ rows='<row r="1"><c r="P1"><f>1+1</f><v>2</v></c></row><row r="23"><c r="O23" t="inlineStr"><is><t>氏名</t></is></c></row>'+''.join(f'<row r="{i}">{role(i)}<c r="I{i}" s="1"/><c r="L{i}" s="1"/><c r="O{i}" s="1"/><c r="P{i}" s="1"/><c r="Q{i}" s="1"/></row>' for i in range(24,36))
  z.writestr('xl/worksheets/sheet1.xml',f'<worksheet xmlns="{ns}"><sheetData>{rows}</sheetData><mergeCells count="1"><mergeCell ref="P24:Q24"/></mergeCells></worksheet>')
 sys.stdout.buffer.write(b.getvalue())`]);if(r.status!==0)throw Error(String(r.stderr));return r.stdout;};
 const bytes=process.argv[2]?fs.readFileSync(process.argv[2]):synthetic();const hash=require('node:crypto').createHash('sha256').update(bytes).digest('hex');
 const layout={version:1,templateHash:hash,rows:[{sheet:process.argv[2]?'申込用紙MSLD・TD-AM一般':'架空一般',cell:'O24',categoryId:'single',source:'player|1|name',step:1,capacity:12,required:true}],common:[]};
+// Independent Worker role checks: shared/rich strings and inline strings in
+// synthetic and actual workbooks. Correct roles survive, slot bypass does not.
+const tka={id:'entry-tka-role',label:'出場順（TKA）',scope:'player',type:'choice',required:true,maxLength:1,choices:['T','K','A']};
+const trio={id:'td',name:'男子トリダブ',playerCount:3,genderRule:'male',ranks:[],fields:[tka]};
+const fixedRows=['T','K','A'].map((role,i)=>({sheet:layout.rows[0].sheet,cell:'I'+(24+i),categoryId:trio.id,source:'role|'+role+'|name',step:3,capacity:4,required:true}));
+const fixed={version:1,templateHash:hash,rows:fixedRows,common:[]};
+const {validateRegistrationWorkbook}=await import('../d1-staging/app-native/tournament-entry-originals.mjs');
+const checkLayout=l=>validateRegistrationWorkbook(bytes.toString('base64'),api.normalizeEntryRegistrationLayout(l,[trio]));
+await checkLayout(fixed);
+await assert.rejects(checkLayout({...fixed,rows:fixedRows.map((m,i)=>({...m,source:'role|'+['K','T','A'][i]+'|name'}))}),e=>e.detail==='ENTRY_REGISTRATION_LAYOUT');
+await assert.rejects(checkLayout({...fixed,rows:[...fixedRows.map((m,i)=>({...m,source:'player|'+(i+1)+'|name'})),...fixedRows.map((m,i)=>({...m,cell:'L'+(24+i),source:'field|'+(i+1)+'|entry-tka-role'}))]}),e=>e.detail==='ENTRY_REGISTRATION_LAYOUT');
+for(const change of [{capacity:3},{step:4},{cell:'I28'}])assert.throws(()=>api.normalizeEntryRegistrationLayout({...fixed,rows:fixedRows.map((m,i)=>i?m:{...m,...change})},[trio]),e=>e.detail==='ENTRY_REGISTRATION_LAYOUT');
+console.log('registration role anchors: printed TKA match, swapped roles, slot bypass and inconsistent block refusal OK');
 const base={operationId:op(),tournamentId:'wizard-test',expectedVersion:0,name:'架空大会',eventDate:'2027-01-10',venue:'架空会場',recruitmentOpen:false,recruitmentDeadline:'2026-12-01T14:59:00.000Z',associationDeadline:'2026-12-10',categories:[{id:'single',name:'男子シングルス',playerCount:1,genderRule:'male',ranks:[]}],originals:{template:bytes.toString('base64')},registration:{reviewed:true,layout}};
 await reject('saveEntryTournament','alice',base,'forbidden');
 const {registration:unused,...legacy}=base;await assert.rejects(publicSave(legacy),e=>e.detail==='ENTRY_REGISTRATION_REVIEW');await assert.rejects(publicSave({...base,registration:{reviewed:true,layout:null}}),e=>e.detail==='ENTRY_REGISTRATION_LAYOUT');await assert.rejects(publicSave(base,'alice'),e=>e.code==='forbidden');

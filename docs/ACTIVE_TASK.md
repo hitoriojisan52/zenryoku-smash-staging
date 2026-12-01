@@ -1,6 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
 ## 大会登録4STEP刷新・統合候補（2026/12/01、#731）
+- CP74: #779初回CI continuity/schema成功、phase38/businessは同じ旧HTTP登録fixture（ENTRY_REGISTRATION_REVIEW）で失敗。旧要求拒否→募集停止登録→別操作募集開始の回帰に更新。Worker側TKA固定役割意味照合（共有/inline文字列、入替・番号迂回拒否）、単一領域の反復整合を追加。架空/実原本Node、既存native、実原本25件Chromium正式出力・再編集成功。CP74 Library `libfile_04582e4d26cc8191adaa90ca96d5a58d` SHA256 `e89dd0d44ea65d893150b07ee86e9b9c213e31ccec2cac4fae429829edf5f37f`、4実ソース＋厳密HTTP差分保全、再取得照合済。全CI再確認・未認識/複数領域・分割出力・実Worker未完。main/配備なし。
 - CP73（Library `libfile_81c9fb79924c81919a58e80fc1bba4f8`、SHA256 `865af6b1156f920ce583327a6d5e189895b9a3b2656b475f8d492a276e555953`、16実ファイル照合済）を基準main `c157dc14` へ適用するDraft候補。4STEP・募集分離・実原本位置解析/枠拡張・一括登録・登録設定による正式出力・転記設定版管理をローカルで結合検証。Worker用の限定OOXML空欄/結合/非表示/保護/CRC/展開量検査を追加。実原本25件出力と架空SQLite・ブラウザ・既存業務回帰成功。既存CIに架空登録/再設定回帰を接続。原本はGitHubに含めない。
 - 未完：未認識領域の手動設定、ランク別/複数ブロック、分割出力、Worker側の種目境界/TKA意味判定、実Worker展開互換/性能、全体CI/配備/実機。未完成のままmainへ統合しない。通常無料枠・共有排他・旧47 GAS_ONLY、旧Sheets非移行、実DDL/実データ/LINE/通知/報酬/本番/有料化なし。旧専用marker再利用不可。#753/#685/#700等を維持。
 

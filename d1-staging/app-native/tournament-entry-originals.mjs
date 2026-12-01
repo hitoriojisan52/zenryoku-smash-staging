@@ -47,23 +47,42 @@ function scanXml(xml,root,ns,visit){
  }if(!seen||stack.length)layoutFail();
 }
 const coordinate=s=>{const m=/^([A-Z]{1,3})([1-9]\d{0,6})$/.exec(s??'');if(!m)layoutFail();let col=0;for(const c of m[1])col=col*26+c.charCodeAt(0)-64;const row=Number(m[2]);if(col>16384||row>1048576)layoutFail();return {col,row,letters:m[1]};};
+const roleLabel=text=>{const s=String(text).normalize('NFKC').replace(/\s+/g,'').toUpperCase();return /^(T|K|A)$/.test(s)?s:({'T(TOP)':'T','K(KEEP)':'K','A(ANCHOR)':'A'}[s]??null);};
+async function readRoleStrings(entries,budget){
+ const roles=new Map();if(!entries.has('xl/sharedStrings.xml'))return roles;
+ let index=-1,value=null;scanXml(await readXml(entries,'xl/sharedStrings.xml',budget),'sst',spreadsheetNs,(event,tag,a,stack,text)=>{
+  if(event==='start'&&tag==='si'){if(stack.length!==2||value!==null)layoutFail();index++;value='';}
+  if(event==='text'&&value!==null&&tag==='t'&&!stack.includes('rPh'))value+=text;
+  if(event==='end'&&tag==='si'){const role=roleLabel(value);if(role)roles.set(index,role);value=null;}
+ });return roles;
+}
 export async function validateRegistrationWorkbook(raw,layout){
  try{
   const {entries}=submissionPackage(raw),budget={left:4*1024*1024},sheets=new Map(),rels=new Map(),targets=new Map();
-  for(const m of [...layout.rows,...layout.common]){if(!targets.has(m.sheet))targets.set(m.sheet,new Map());const cells=targets.get(m.sheet),a=coordinate(m.cell);for(let i=0;i<(m.capacity??1);i++){const ref=a.letters+(a.row+i*(m.step??1));if(cells.has(ref))layoutFail();cells.set(ref,coordinate(ref));}}
+  for(const m of [...layout.rows,...layout.common]){if(!targets.has(m.sheet))targets.set(m.sheet,new Map());const cells=targets.get(m.sheet),a=coordinate(m.cell);for(let i=0;i<(m.capacity??1);i++){const ref=a.letters+(a.row+i*(m.step??1));if(cells.has(ref))layoutFail();cells.set(ref,{...coordinate(ref),mapping:m});}}
   scanXml(await readXml(entries,'xl/workbook.xml',budget),'workbook',spreadsheetNs,(event,name,a,stack)=>{if(event==='start'&&name==='sheet'){if(stack.join('/')!=='workbook/sheets/sheet'||!a.name||!a['r:id']||sheets.has(a.name)||sheets.size>=100)layoutFail();sheets.set(a.name,{id:a['r:id'],visible:!a.state||a.state==='visible'});}if(event==='start'&&stack.length===1&&a['xmlns:r']!==officeRel)layoutFail();});
   scanXml(await readXml(entries,'xl/_rels/workbook.xml.rels',budget),'Relationships',relationshipNs,(event,name,a,stack)=>{if(event==='start'&&name==='Relationship'){if(stack.length!==2||!a.Id||rels.has(a.Id))layoutFail();rels.set(a.Id,a);}});
-  const paths=new Set();for(const [name,targetsInSheet] of targets){const sheet=sheets.get(name),rel=rels.get(sheet?.id);if(!sheet?.visible||rel?.Type!==officeRel+'/worksheet'||rel.TargetMode&&rel.TargetMode!=='Internal')layoutFail();const path=rel.Target?.startsWith('/')?rel.Target.slice(1):'xl/'+rel.Target;if(!/^xl\/worksheets\/[A-Za-z0-9_.-]+\.xml$/.test(path)||paths.has(path))layoutFail();paths.add(path);
-   const seen=new Set(),blank=new Set();let current=null,empty=false;
+  const sharedRoles=await readRoleStrings(entries,budget),paths=new Set();for(const [name,targetsInSheet] of targets){const sheet=sheets.get(name),rel=rels.get(sheet?.id);if(!sheet?.visible||rel?.Type!==officeRel+'/worksheet'||rel.TargetMode&&rel.TargetMode!=='Internal')layoutFail();const path=rel.Target?.startsWith('/')?rel.Target.slice(1):'xl/'+rel.Target;if(!/^xl\/worksheets\/[A-Za-z0-9_.-]+\.xml$/.test(path)||paths.has(path))layoutFail();paths.add(path);
+   const seen=new Set(),blank=new Set(),markers=new Map(),roleColumns=new Map();let current=null,empty=false,type='',cellText='',formula=false;
    scanXml(await readXml(entries,path,budget),'worksheet',spreadsheetNs,(event,tag,a,stack,value)=>{
     const local=tag.split(':').at(-1);if(tag!==local&&['c','row','sheetData','mergeCell','sheetProtection','v','f','is'].includes(local))layoutFail();
     if(event==='start'&&tag==='sheetProtection')layoutFail();
     if(event==='start'&&tag==='mergeCell'){const range=a.ref?.split(':');if(range?.length!==2)layoutFail();const [lo,hi]=range.map(coordinate);if(lo.col>hi.col||lo.row>hi.row)layoutFail();for(const c of targetsInSheet.values())if(c.col>=lo.col&&c.col<=hi.col&&c.row>=lo.row&&c.row<=hi.row&&(c.col!==lo.col||c.row!==lo.row))layoutFail();}
-    if(event==='start'&&tag==='c'){if(stack.join('/')!=='worksheet/sheetData/row/c'||current!==null||!a.r||seen.has(a.r))layoutFail();coordinate(a.r);seen.add(a.r);current=a.r;empty=!a.t||a.t==='n'||a.t==='s'||a.t==='inlineStr'||a.t==='str';}
-    else if(current!==null&&event==='start'){if(tag!=='v')empty=false;}
-    if(current!==null&&event==='text'&&value!=='')empty=false;
-    if(event==='end'&&tag==='c'){if(empty)blank.add(current);current=null;}
-   });for(const ref of targetsInSheet.keys())if(!blank.has(ref))layoutFail();
+    if(event==='start'&&tag==='c'){if(stack.join('/')!=='worksheet/sheetData/row/c'||current!==null||!a.r||seen.has(a.r))layoutFail();coordinate(a.r);seen.add(a.r);current=a.r;type=a.t??'';cellText='';formula=false;empty=!a.t||a.t==='n'||a.t==='s'||a.t==='inlineStr'||a.t==='str';}
+    else if(current!==null&&event==='start'){if(tag!=='v')empty=false;if(tag==='f')formula=true;}
+    if(current!==null&&event==='text'&&value!==''){empty=false;if(tag==='v'||type==='inlineStr'&&tag==='t'&&!stack.includes('rPh'))cellText+=value;}
+    if(event==='end'&&tag==='c'){
+     if(empty)blank.add(current);
+     if(!formula){const role=type==='s'&&/^\d+$/.test(cellText)?sharedRoles.get(Number(cellText)):roleLabel(cellText);if(role){const a=coordinate(current);if(!markers.has(a.row))markers.set(a.row,[]);markers.get(a.row).push({role,col:a.col});if(!roleColumns.has(a.col))roleColumns.set(a.col,new Set());roleColumns.get(a.col).add(role);}}
+     current=null;
+    }
+   });
+   for(const [ref,c] of targetsInSheet){
+    if(!blank.has(ref))layoutFail();const m=c.mapping;if(!m.categoryId)continue;
+    const [scope,slot]=m.source.split('|'),tka=layout.categories.find(x=>x.id===m.categoryId)?.fields.some(f=>f.id==='entry-tka-role'),rowRoles=markers.get(c.row)??[];
+    if(scope==='role'||scope==='role-field'){if(rowRoles.length!==1||rowRoles[0].col>=c.col||rowRoles[0].role!==slot)layoutFail();}
+    else if(tka&&['player','field'].includes(scope)&&rowRoles.some(r=>r.col<c.col&&roleColumns.get(r.col)?.size===3))layoutFail();
+   }
   }
  }catch{layoutFail();}
 }
