@@ -1,7 +1,9 @@
 'use strict';
 // Offline only. No I/O, credentials, deployment or production activation.
 const spec=Object.freeze({
-  "worker": "zenryoku-smash-app-native-production",
+  "worker": "app",
+  "subdomain": "zensuma",
+  "origin": "https://app.zensuma.workers.dev",
   "database": "zenryoku-smash-app-native-production-d1",
   "marker": "ZS_APP_NATIVE_BUSINESS_PRODUCTION_V1",
   "markerTable": "zs_app_business_production_guard",
@@ -17,7 +19,7 @@ function exact(x,keys){return x!==null&&typeof x==="object"&&!Array.isArray(x)&&
 function validateProductionTarget(input){
  const keys=["revision","accountId","databaseId","origin","loginChannelId","messagingChannelId","fullLiffId","tallLiffId","receiptDeploymentId","receiptFolderId","protected"];
  if(!exact(input,keys))fail("FIELDS");
- const patterns={revision:/^[0-9a-f]{40}$/,accountId:/^[0-9a-f]{32}$/,databaseId:/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/,origin:/^https:\/\/zenryoku-smash-app-native-production\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.workers\.dev$/,loginChannelId:/^\d{5,20}$/,messagingChannelId:/^\d{5,20}$/,fullLiffId:/^\d{5,20}-[A-Za-z0-9]{6,40}$/,tallLiffId:/^\d{5,20}-[A-Za-z0-9]{6,40}$/,receiptDeploymentId:/^[A-Za-z0-9_-]{20,200}$/,receiptFolderId:/^[A-Za-z0-9_-]{10,200}$/};
+ const patterns={revision:/^[0-9a-f]{40}$/,accountId:/^[0-9a-f]{32}$/,databaseId:/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/,origin:/^https:\/\/app\.zensuma\.workers\.dev$/,loginChannelId:/^\d{5,20}$/,messagingChannelId:/^\d{5,20}$/,fullLiffId:/^\d{5,20}-[A-Za-z0-9]{6,40}$/,tallLiffId:/^\d{5,20}-[A-Za-z0-9]{6,40}$/,receiptDeploymentId:/^[A-Za-z0-9_-]{20,200}$/,receiptFolderId:/^[A-Za-z0-9_-]{10,200}$/};
  for(const [k,re] of Object.entries(patterns))if(typeof input[k]!=="string"||!re.test(input[k]))fail("FORMAT_"+k);
  if(input.loginChannelId===input.messagingChannelId||input.fullLiffId===input.tallLiffId||![input.fullLiffId,input.tallLiffId].every(id=>id.startsWith(input.loginChannelId+"-")))fail("LINE_BINDING");
  const categories={accountIds:["accountId"],databaseIds:["databaseId"],origins:["origin"],channelIds:["loginChannelId","messagingChannelId"],liffIds:["fullLiffId","tallLiffId"],receiptDeploymentIds:["receiptDeploymentId"],receiptFolderIds:["receiptFolderId"]};

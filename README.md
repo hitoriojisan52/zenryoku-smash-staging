@@ -202,9 +202,9 @@
 
 ## 本番構築開始時の最優先チェック（ユーザーから明示依頼・2026-11-17）
 
-**検証中はURLを変更しない。** 本番移行着手時には、まず GitHub Organization `zensuma`（または利用可能な類似名）の取得を案内し、アカウント名を含まないブランドURL（例：`https://zensuma.github.io/` または `https://zensuma.github.io/<repository>/`）への公開移行を提案する。取得可能性は未確認であり、文字列だけの変更は不可。
+**検証中はURLを変更しない。** 2026-12-02 ユーザー承認（#517 comment-7317170293）：個人名を含まない本番リンクを必須とし、現行のWorker同一origin方式に合わせて `https://app.zensuma.workers.dev` を第一候補とする。取得可否は未確認。旧GitHub Organization/Pagesブランド案は履歴として保持し、現在は組織新設や独自ドメイン購入を行わない。正本リポジトリ・検証URLを維持する。
 
-本番用のGitHub組織を決めてから、公開リポジトリ、LIFFの各エンドポイント、GASの`SMA16.site`（ビジターQR発行先）、`runtime-config.js`の`guestViewUrl`、Cloudflare Workerの`FRONTEND_ORIGIN`とCORS、CSPや必要なアクセス権を一斉に見直す。検証版のトークン/データを本番へ持ち込まない。変更後はLINE認証、操作権限、QRの閲覧と失効を再検証する。
+LINE/LIFF、QR・共有URL、認証callback、GAS・領収書連携、CORS/CSP/権限を本番候補の完全一致originに整合し、全利用導線を回帰する。検証版トークン/データを本番へ持ち込まない。実公開・実データ・LINE切替は個別承認。[本番構築準備](docs/APP_NATIVE_PRODUCTION_PREPARATION.md) 参照。
 
 現行の運用管理LIFF：`2012602642-XBSkXduO`（設定済み、実機動作は未検証）。
 エンドポイント：`https://hitoriojisan52.github.io/zenryoku-smash-staging/live.html`
