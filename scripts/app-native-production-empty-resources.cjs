@@ -1,8 +1,9 @@
 'use strict';
 // Provision only empty, unpublished resources. No deployment, SQL, binding,
-// domain, token management, or mutation of an existing resource.
-const WORKER='zenryoku-smash-app-native-production';
-const DB='zenryoku-smash-app-native-production-d1';
+// existing resource mutation, or token management. The one approved account
+// setting is the brand subdomain on a verified empty dedicated account.
+const {spec}=require('./app-native-production-target.cjs');
+const WORKER=spec.worker,DB=spec.database,SUBDOMAIN=spec.subdomain;
 const REPO='hitoriojisan52/zenryoku-smash-staging';
 const stop=code=>{throw Error('PRODUCTION_EMPTY_NO_GO_'+code)};
 function validate(env,mode){
@@ -12,7 +13,7 @@ function validate(env,mode){
     env.ZS_APP_PROD_EXPECTED_SHA!==env.GITHUB_SHA)stop('MANUAL_EXACT_MAIN_ONLY');
  if(env.ZS_APP_PROD_FREE_CONFIRMED!=='true'||env.ZS_APP_PROD_SCOPE_CONFIRMED!=='true')stop('FREE_ACCOUNT_ATTESTATION_REQUIRED');
  if(!/^[a-f0-9]{32}$/.test(env.ZS_APP_PROD_ACCOUNT_ID||'')||!/^\S{20,500}$/.test(env.ZS_APP_PROD_BOOTSTRAP_TOKEN||''))stop('CONFIG');
- if(mode==='create'&&env.ZS_APP_PROD_EMPTY_APPROVAL!=='20261201-empty-only')stop('APPROVAL');
+ if(mode==='create'&&env.ZS_APP_PROD_EMPTY_APPROVAL!=='20261202-brand-empty-only')stop('APPROVAL');
  return {account:env.ZS_APP_PROD_ACCOUNT_ID,token:env.ZS_APP_PROD_BOOTSTRAP_TOKEN};
 }
 const isWorker=w=>w?.name===WORKER&&/^[a-f0-9]{32}$/.test(w.id||'')&&w.deployed_on===null&&w.subdomain?.enabled===false&&w.subdomain?.previews_enabled===false;
@@ -22,8 +23,8 @@ async function run(env,mode,{fetcher=fetch,proveMain,report=()=>{},signalFactory
  if(typeof proveMain!=='function'||!await proveMain(env.GITHUB_SHA))stop('MAIN_CHANGED');
  async function cf(method,path,data){
   let res,body;try{res=await fetcher('https://api.cloudflare.com/client/v4/accounts/'+c.account+path,{method,redirect:'manual',headers:{authorization:'Bearer '+c.token,accept:'application/json',...(data?{'content-type':'application/json'}:{})},...(data?{body:JSON.stringify(data)}:{}),signal:signalFactory()});body=await res.json();}
-  catch{stop(method==='POST'?'RESULT_UNKNOWN':'METADATA_UNAVAILABLE')}
-  if(!res.ok||res.redirected||body?.success!==true)stop(method==='POST'?'RESULT_UNKNOWN':'METADATA_UNAVAILABLE');
+  catch{stop(method!=='GET'?'RESULT_UNKNOWN':'METADATA_UNAVAILABLE')}
+  if(!res.ok||res.redirected||body?.success!==true)stop(method!=='GET'?'RESULT_UNKNOWN':'METADATA_UNAVAILABLE');
   return body;
  }
  const workers='/workers/workers',dbs='/d1/database';
@@ -34,12 +35,28 @@ async function run(env,mode,{fetcher=fetch,proveMain,report=()=>{},signalFactory
  }
  async function inventory(){return {workers:await list(workers),databases:await list(dbs)}}
  const before=await inventory();
+ const subpath='/workers/subdomain';
+ async function readSubdomain(){const v=(await cf('GET',subpath)).result?.subdomain;if(typeof v!=='string'||(v!==''&&!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(v)))stop('SUBDOMAIN_METADATA_UNAVAILABLE');return v;}
  const summarize=x=>({workers:x.workers.length,databases:x.databases.length,targetWorker:x.workers.filter(w=>w.name===WORKER).length,targetDatabase:x.databases.filter(d=>d.name===DB).length,closedWorker:x.workers.some(isWorker)});
  report('INVENTORY',summarize(before));
- if(mode==='inspect')return summarize(before);
+ if(mode==='inspect'){const brandReady=(await readSubdomain())===SUBDOMAIN;report('BRAND_STATUS',{brandReady});return {...summarize(before),brandReady};}
  // Fresh dedicated account only. Even an exact existing name means stop
  // and reconcile previous result; no upsert and no automatic retry.
  if(before.workers.length||before.databases.length)stop('EXISTING_RESOURCES_INSPECT_ONLY');
+ if(!await proveMain(env.GITHUB_SHA))stop('MAIN_CHANGED');
+ // No fallback/name guessing or repeat PUT after an unknown result. A
+ // missing/unreadable provider response is a stop, not proof of absence.
+ const current=await readSubdomain();
+ if(current!==SUBDOMAIN){
+  if(!await proveMain(env.GITHUB_SHA))stop('MAIN_CHANGED');
+  report('BRAND_SET_INTENT');
+  const updated=(await cf('PUT',subpath,{subdomain:SUBDOMAIN})).result;
+  if(updated?.subdomain!==SUBDOMAIN)stop('SUBDOMAIN_RESULT_UNKNOWN');
+ }
+ if(await readSubdomain()!==SUBDOMAIN)stop('SUBDOMAIN_RESULT_UNKNOWN');
+ report('BRAND_READY',{origin:spec.origin});
+ const brandInventory=await inventory();
+ if(brandInventory.workers.length||brandInventory.databases.length)stop('INVENTORY_CHANGED');
  if(!await proveMain(env.GITHUB_SHA))stop('MAIN_CHANGED');
  report('WORKER_CREATE_INTENT');
  const w=(await cf('POST',workers,{name:WORKER,subdomain:{enabled:false,previews_enabled:false},logpush:false,observability:{enabled:false}})).result;
@@ -57,6 +74,7 @@ async function run(env,mode,{fetcher=fetch,proveMain,report=()=>{},signalFactory
  const after=await inventory();
  if(after.workers.length!==1||!isWorker(after.workers[0])||after.workers[0].id!==w.id||
     after.databases.length!==1||!isDb(after.databases[0])||after.databases[0].uuid!==d.uuid)stop('FINAL_INVENTORY_UNKNOWN');
+ if(await readSubdomain()!==SUBDOMAIN)stop('SUBDOMAIN_RESULT_UNKNOWN');
  report('EMPTY_RESOURCES_CREATED',summarize(after));
  // No database query: business emptiness is not claimed solely from metadata.
  return summarize(after);

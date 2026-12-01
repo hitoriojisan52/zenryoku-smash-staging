@@ -12,7 +12,7 @@ on:
         required: true
         type: string
       approval:
-        description: 'Create only: 20261201-empty-only; inspect: leave blank'
+        description: 'Create only: 20261202-brand-empty-only; inspect: leave blank'
         type: string
         required: false
 permissions:

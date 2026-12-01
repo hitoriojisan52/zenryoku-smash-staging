@@ -20,7 +20,7 @@
 
 ## 本番構築準備（2026-12-01 承認）
 
-- #517 comment-7313803413：休止・名称・集金の実機4/4成功、構築準備承認。空Worker/D1とGitHub連携準備は追加承認済み（#517 comment-7314791237）。実DDL/実初期登録/配備/切替は別承認。候補 [本番専用構成](APP_NATIVE_PRODUCTION_PREPARATION.md) とオフライン回帰、CP96独立保存済み。CP97/CI2件成功（空DB59表・100 checks）。CP98/CI2件成功（125 checks、初期本人/0円/結果不明照会）。CP98の5ファイル復元一致。空資源専用manual-only workflow候補と模擬回帰を追加。実環境操作なし。初期化公開経路・個別環境承認ゲートは未完了。#793実Worker未反映、QUOTA_GUARD維持。
+- #517 comment-7313803413：休止・名称・集金の実機4/4成功、構築準備承認。空Worker/D1とGitHub連携準備は追加承認済み（#517 comment-7314791237）。実DDL/実初期登録/配備/切替は別承認。候補 [本番専用構成](APP_NATIVE_PRODUCTION_PREPARATION.md) とオフライン回帰、CP96独立保存済み。CP97/CI2件成功（空DB59表・100 checks）。CP98/CI2件成功（125 checks、初期本人/0円/結果不明照会）。CP98の5ファイル復元一致。CP99/100 #795統合、inspect run46685497610 成功（Worker/D1各0、作成未実施）。#517 comment-7317170293 本番ブランドURL app.zensuma.workers.dev承認、空資源構築候補を変更。取得可否・実作成未確認。初期化公開経路・個別環境承認ゲートは未完了。#793実Worker未反映、QUOTA_GUARD維持。
 
 ## 未完了・次の作業
 

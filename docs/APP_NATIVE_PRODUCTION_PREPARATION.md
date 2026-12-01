@@ -15,3 +15,9 @@
 - 公式Worker管理API（Beta）で未配備Workerを作成し、workers.dev / previewをfalse指定。D1は名称だけの新規作成。実APIの可用性は未検証。アカウントのWorker/D1全件一覧を欠測なしで照合し、どちらか既存ならinspectのみ。POSTの応答不明時は停止し再送しない。SQL、コード配備、既存資源変更、課金APIは実行しない。作成成功時も実DB空状態は後続の別途許可済み読取確認が必要。
 - Environment: app-native-business-production（main限定。既存Environmentは変更しない）。Secrets: ZS_APP_PROD_ACCOUNT_ID、ZS_APP_PROD_BOOTSTRAP_TOKEN（団体アカウント限定、Workers Scripts Edit + D1 Edit、短期の空資源作成用。後続はWorker個別権限へ移し期限切れ/失効）。Variables: ZS_APP_PROD_FREE_CONFIRMED=true、ZS_APP_PROD_SCOPE_CONFIRMED=true（本人確認後のみ）。値をチャット/公開記録に貼らない。無料プラン実確認、アカウントの一致、既存資源なしを本人と照合する。
 - manual-only workflow候補はmainに統合しCI成功、Environment設定と対象確認後のみ利用可。初回はinspect、既存/欠測/結果不明なしを照合してcreateを一度だけ。main SHA照合、再実行拒否、排他、公開なし。実稼働・実スキーマは別承認。既存ステージへの配備はQUOTA_GUARD維持。
+
+## 2026-12-02 本番ブランドURL（ユーザー承認済み）
+
+- #517 comment-7317170293：利用者向け本番リンクに個人名を含めない。第一候補 `https://app.zensuma.workers.dev`（取得可否未確認）。現行同一origin Workerを採用し、本番GitHub Pages組織新設・独自ドメイン購入は不要。既存リポジトリ/Pages/検証環境は維持。D1名は従来どおり。旧本番候補originは使用しない。
+- 公式 https://developers.cloudflare.com/api/resources/workers/subresources/subdomains/methods/get/ と update/ のGET/PUTを既存bootstrap tokenで利用。新規団体アカウントのWorker/D1全件0・最新main・個別承認を確認した場合だけ、指定subdomainが異なれば1回PUTし、結果とGET一致を確認する。欠測・取得不可・結果不明は停止、他名自動取得・再送なし。Worker app の公開/previewはfalse。既存資源は変更しない。旧承認コードは拒否。実行前のinspect成功証跡 run46685497610 を保全。新しいコードで実作成の直前にも全件と対象版を再確認する。
+- 本番候補のoriginは完全一致で制限し、旧URL/他ホスト/個人名のURL拒否を回帰。LINE/LIFF・QR/共有URL・領収書等の全導線は本番接続時に同一originと既存仕様を照合する。実公開、実DDL、実データ、実LINE設定は別承認。Cloudflareのworkers.devは個人・趣味用途向け（公式 https://developers.cloudflare.com/workers/configuration/routing/workers-dev/ ）。本サークルは無料優先で採用、業務重要度が変われば別途検討。
