@@ -18,7 +18,13 @@ function exact(x,keys){return x!==null&&typeof x==="object"&&!Array.isArray(x)&&
 
 function validateProductionTarget(input){
  const keys=["revision","accountId","databaseId","origin","loginChannelId","messagingChannelId","fullLiffId","tallLiffId","receiptDeploymentId","receiptFolderId","protected"];
- if(!exact(input,keys))fail("FIELDS");
+ const reuse=Object.hasOwn(input||{},'legacyLine');
+ if(!exact(input,reuse?[...keys,'legacyLine']:keys))fail("FIELDS");
+ const legacy=input.legacyLine;
+ if(reuse&&(!exact(legacy,['messagingChannelId','providerId','botBasicId','source','approval'])||
+   legacy.messagingChannelId!==input.messagingChannelId||!/^\d{5,20}$/.test(legacy.providerId||'')||
+   typeof legacy.botBasicId!=='string'||!/^@[A-Za-z0-9._-]{1,80}$/.test(legacy.botBasicId)||
+   legacy.source!=='confirmed-old-gas-official-account'||legacy.approval!=='20261202-legacy-official-account-only'))fail('LEGACY_LINE');
  const patterns={revision:/^[0-9a-f]{40}$/,accountId:/^[0-9a-f]{32}$/,databaseId:/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/,origin:/^https:\/\/zenryoku-smash-app-prd\.zensuma\.workers\.dev$/,loginChannelId:/^\d{5,20}$/,messagingChannelId:/^\d{5,20}$/,fullLiffId:/^\d{5,20}-[A-Za-z0-9]{6,40}$/,tallLiffId:/^\d{5,20}-[A-Za-z0-9]{6,40}$/,receiptDeploymentId:/^[A-Za-z0-9_-]{20,200}$/,receiptFolderId:/^[A-Za-z0-9_-]{10,200}$/};
  for(const [k,re] of Object.entries(patterns))if(typeof input[k]!=="string"||!re.test(input[k]))fail("FORMAT_"+k);
  if(input.loginChannelId===input.messagingChannelId||input.fullLiffId===input.tallLiffId||![input.fullLiffId,input.tallLiffId].every(id=>id.startsWith(input.loginChannelId+"-")))fail("LINE_BINDING");
@@ -27,11 +33,12 @@ function validateProductionTarget(input){
  for(const [k,fields] of Object.entries(categories)){
   const a=input.protected[k];
   if(!Array.isArray(a)||a.length<1||a.length>100||a.some(v=>typeof v!=="string"||!v||v!==v.trim())||new Set(a).size!==a.length)fail("PROTECTED_"+k);
-  for(const f of fields)if(a.some(v=>v.toLowerCase()===input[f].toLowerCase()))fail("REUSED_"+f);
+  for(const f of fields)if(a.some(v=>v.toLowerCase()===input[f].toLowerCase())&&!(reuse&&k==='channelIds'&&f==='messagingChannelId'&&legacy.messagingChannelId===input[f]))fail("REUSED_"+f);
+  if(reuse&&k==='channelIds'&&!a.includes(legacy.messagingChannelId))fail('LEGACY_NOT_IN_INVENTORY');
  }
  if(!["2012602642","2012771887","2012782629"].every(id=>input.protected.channelIds.includes(id))||["2012602642","2012771887","2012782629"].some(id=>id===input.loginChannelId||id===input.messagingChannelId))fail("KNOWN_LINE");
  const {protected:inventory,...ids}=input;
- return Object.freeze({...ids,workerName:spec.worker,databaseName:spec.database,marker:spec.marker,markerTable:spec.markerTable,environment:spec.environment,callback:input.origin+"/d1-app/v1/auth/callback",fullEndpoint:input.origin+"/d1-app/liff/",tallEndpoint:input.origin+"/d1-app/liff/participants-tall.html",receiptUrl:"https://script.google.com/macros/s/"+input.receiptDeploymentId+"/exec",openingYen:0,initialAdminCount:1,copyExistingData:false,entryEnabled:false,cronEnabled:false,notificationSendEnabled:false,releaseAllowed:false});
+ return Object.freeze({...ids,...(reuse?{legacyLine:Object.freeze({...legacy})}:{}),workerName:spec.worker,databaseName:spec.database,marker:spec.marker,markerTable:spec.markerTable,environment:spec.environment,callback:input.origin+"/d1-app/v1/auth/callback",fullEndpoint:input.origin+"/d1-app/liff/",tallEndpoint:input.origin+"/d1-app/liff/participants-tall.html",receiptUrl:"https://script.google.com/macros/s/"+input.receiptDeploymentId+"/exec",openingYen:0,initialAdminCount:1,copyExistingData:false,entryEnabled:false,cronEnabled:false,notificationSendEnabled:false,releaseAllowed:false});
 }
 
 function replaceExact(s,old,next,expected=1){if(typeof s!=="string"||s.split(old).length!==expected+1)fail("SOURCE_DRIFT");return s.split(old).join(next)}
@@ -84,7 +91,8 @@ function prepareInitialIdentity(input,line,secret){
     typeof line.loginProviderId!=='string'||!/^\d{5,20}$/.test(line.loginProviderId)||line.loginProviderId!==line.messagingProviderId||
     !Array.isArray(line.protectedProviderIds)||line.protectedProviderIds.length<1||line.protectedProviderIds.length>100||
     line.protectedProviderIds.some(v=>typeof v!=='string'||!/^\d{5,20}$/.test(v))||
-    new Set(line.protectedProviderIds).size!==line.protectedProviderIds.length||line.protectedProviderIds.includes(line.loginProviderId)||
+    new Set(line.protectedProviderIds).size!==line.protectedProviderIds.length||
+    (target.legacyLine?line.loginProviderId!==target.legacyLine.providerId||!line.protectedProviderIds.includes(target.legacyLine.providerId):line.protectedProviderIds.includes(line.loginProviderId))||
     line.loginAppType!=='web' ||line.callback!==target.callback||line.ownerIdSource!=='production-login-channel-basic-settings')fail('LINE_TARGET');
  if(!exact(secret,['ownerLineUserId','accessEmail'])||typeof secret.ownerLineUserId!=='string'||!/^U[0-9a-f]{32}$/i.test(secret.ownerLineUserId)||
     typeof secret.accessEmail!=='string'||secret.accessEmail.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(secret.accessEmail))fail('PRIVATE_IDENTITY');
@@ -160,6 +168,32 @@ function prepareProductionInitializationSources(input,sources,screenSource){
  return Object.freeze({worker,auth,screen,target});
 }
 
+
+// Offline cutover preflight. Observations must be independently acquired
+// under a future authorized executor; this function never contacts LINE.
+function assessLegacyCutover(input,observed){
+ const target=validateProductionTarget(input),legacy=target.legacyLine;
+ if(!legacy||!exact(observed,['messagingChannelId','providerId','botBasicId','oldWebhook','currentWebhook','nextWebhook','oldMenuId','newMenuId','oldSendersStopped','newSendersStopped','oldWritesStopped','newWritesStopped','rollbackSnapshotVerified','freeQuotaVerified','approval']))fail('CUTOVER_FIELDS');
+ if(observed.messagingChannelId!==legacy.messagingChannelId||observed.providerId!==legacy.providerId||observed.botBasicId!==legacy.botBasicId||
+   typeof observed.oldWebhook!=='string'||!/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]{20,200}\/exec$/.test(observed.oldWebhook)||
+   observed.currentWebhook!==observed.oldWebhook||observed.nextWebhook!==target.origin+'/d1-app/v1/line/webhook'||
+   ![observed.oldMenuId,observed.newMenuId].every(v=>typeof v==='string'&&/^richmenu-[a-f0-9]{32}$/.test(v))||observed.oldMenuId===observed.newMenuId)fail('CUTOVER_TARGET');
+ if(!['oldSendersStopped','newSendersStopped','oldWritesStopped','newWritesStopped','rollbackSnapshotVerified','freeQuotaVerified'].every(k=>observed[k]===true)||observed.approval!=='20261202-cutover-exact-target')fail('CUTOVER_GATE');
+ return Object.freeze({state:'offline_preflight_only',executeAllowed:false,steps:Object.freeze(['verify_latest_revision_and_exclusive_lease','switch_webhook_once','readback_webhook','switch_menu_once','readback_menu','verify_signed_event_and_old_sender_fence','separate_release_approval']),rollback:Object.freeze(['close_new_writes_and_senders','restore_old_menu_and_verify','restore_old_webhook_and_verify','reconcile_any_new_commits_before_old_writes','resume_old_only_after_verification']),automaticRollback:false});
+}
+// Parameterized, offline plan for reserving the single developer account.
+// The subject and session come only from a verified LIFF session at runtime;
+// the future executor must validate target, approval, quota and batch result.
+function initialDeveloperPlan({subject,ownerHash,memberId,sessionHash,browserHash,now}){
+ if(typeof subject!=='string'||!/^U[0-9a-f]{32}$/i.test(subject)||typeof ownerHash!=='string'||!/^[a-f0-9]{64}$/.test(ownerHash)||
+  require('node:crypto').createHash('sha256').update(subject,'utf8').digest('hex')!==ownerHash||
+  typeof memberId!=='string'||!/^M-[a-f0-9-]{36}$/i.test(memberId)||
+  ![sessionHash,browserHash].every(v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v))||
+  !Number.isSafeInteger(now)||now<=300)fail('DEVELOPER_IDENTITY');
+ const sql="INSERT INTO app_developer_accounts(member_id,phrase_hash,elevated,role_version) SELECT m.member_id,NULL,0,0 FROM members m JOIN app_setup_state z ON z.bootstrap_admin_member_id=m.member_id WHERE z.singleton_key='app' AND z.state='ready' AND z.generation=2 AND m.member_id=? AND m.line_user_id=? AND m.active=1 AND m.is_admin=1 AND (SELECT COUNT(*) FROM members WHERE active=1 AND is_admin=1)=1 AND NOT EXISTS(SELECT 1 FROM app_developer_accounts) AND NOT EXISTS(SELECT 1 FROM withdrawal_history w WHERE w.member_id=m.member_id) AND EXISTS(SELECT 1 FROM app_liff_sessions s JOIN app_liff_challenges h ON h.challenge_hash=s.challenge_hash AND h.browser_hash=s.browser_hash JOIN app_auth_browsers b ON b.browser_hash=s.browser_hash WHERE s.member_binding=m.member_id AND s.session_hash=? AND s.browser_hash=? AND s.revoked_at IS NULL AND b.revoked_at IS NULL AND s.expires_at>? AND b.expires_at>? AND h.completed_at BETWEEN ? AND ?)";
+ return Object.freeze([{sql,params:[memberId,subject,sessionHash,browserHash,now,now,now-300,now]},{sql:"SELECT CASE WHEN changes()=1 THEN 1 ELSE json_extract('DEVELOPER_RESERVATION_DENIED','$.ok') END AS authorized",params:[]}]);
+}
+
 // Ordered, empty database rehearsal only. Reuse the real schema files; no
 // fixture, historical business data, or optional tournament-entry schema.
 const productionBaseSchemas=Object.freeze([
@@ -196,4 +230,4 @@ function productionSchemaParts(marker,readSource){
  return Object.freeze([...productionBaseSchemas.map(read),marker,...productionAdditionalSchemas.map(read)]);
 }
 function prepareProductionSchema(input,sources,readSource){const c=prepareProductionSources(input,sources);return productionSchemaParts(c.marker,readSource)}
-module.exports={spec,validateProductionTarget,prepareProductionSources,prepareInitialIdentity,prepareProductionInitializationSources,prepareProductionSchema,prepareProductionMarker,productionSchemaParts,productionBaseSchemas,productionAdditionalSchemas};
+module.exports={spec,validateProductionTarget,prepareProductionSources,prepareInitialIdentity,prepareProductionInitializationSources,assessLegacyCutover,initialDeveloperPlan,prepareProductionSchema,prepareProductionMarker,productionSchemaParts,productionBaseSchemas,productionAdditionalSchemas};
