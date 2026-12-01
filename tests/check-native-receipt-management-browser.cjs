@@ -10,33 +10,103 @@ window.SMReceiptPdf={clear(){},status(t){document.getElementById('receiptPdfStat
 let a=(n,state,mode=null)=>({recordId:'RA-'+String(n).repeat(64),rowId:'R-fixture-'+n,date:'2026-11-24',kind:'reimbursement',recordedAt:'2026-11-24T00:00:00Z',state,fileName:'test.pdf',size:24,mode});
 window.items=[a(1,'eligible'),a(2,'eligible'),a(3,'used'),a(4,'protected'),a(5,'unknown','trash')];
 window.groupConfig={name:'架空グループ',version:1,registered:true,enabled:true};window.groupWrites=0; if(!crypto.randomUUID)Object.defineProperty(crypto,'randomUUID',{value:()=> '00000000-0000-4000-8000-000000000001'});
-window.SMD1Transport={call:async(path,b)=>{calls.push([path,b]);if(path.endsWith('group-config-save')){groupWrites++;if(b.expectedVersion!==groupConfig.version)throw Error('version');return groupConfig={name:b.name,version:groupConfig.version+1,registered:false,enabled:false};}if(path.endsWith('group-config'))return {...groupConfig};if(path.endsWith('review-list'))return {readOnly:true,records:[],next:null};if(path.endsWith('manage-list')){if(window.listFail)throw Error('read failed');let records=b.after?items.slice(2):items.slice(0,2);return {records:JSON.parse(JSON.stringify(records)),next:b.after?null:items[1].recordId};}if(path.endsWith('manage-preview'))return {rowId:b.rowId,fileName:'test.pdf',mimeType:'application/pdf',base64:btoa('%PDF-1.4 fictional')};if(path.endsWith('manage-trash')){trashCount++;let x=items.find(x=>x.recordId===b.attachmentId);if(trashCount===failAt){x.state='unknown';x.mode='trash';throw Error('lost');}x.state='trashed';return {status:'trashed',attachmentId:b.attachmentId};}if(path.endsWith('manage-reconcile')){let x=items.find(x=>x.recordId===b.attachmentId);x.state='trashed';x.mode=null;return {status:'trashed',attachmentId:b.attachmentId};}throw Error('unexpected route');}};
+window.SMD1Transport={call:async(path,b)=>{calls.push([path,b]);if(path.endsWith('group-config-save')){groupWrites++;if(b.expectedVersion!==groupConfig.version)throw Error('version');return groupConfig={name:b.name,version:groupConfig.version+1,registered:false,enabled:false};}if(path.endsWith('group-config'))return {...groupConfig};if(path.endsWith('review-list')){if(window.delayReview)return new Promise(resolve=>window.releaseReview=resolve);return {readOnly:true,records:[],next:null};}if(path.endsWith('manage-list')){if(window.listFail)throw Error('read failed');let records=b.after?items.slice(2):items.slice(0,2);return {records:JSON.parse(JSON.stringify(records)),next:b.after?null:items[1].recordId};}if(path.endsWith('manage-preview'))return {rowId:b.rowId,fileName:'test.pdf',mimeType:'application/pdf',base64:btoa('%PDF-1.4 fictional')};if(path.endsWith('manage-trash')){trashCount++;if(window.delayTrash)await new Promise(resolve=>window.releaseTrash=resolve);let x=items.find(x=>x.recordId===b.attachmentId);if(trashCount===failAt){x.state='unknown';x.mode='trash';throw Error('lost');}x.state='trashed';return {status:'trashed',attachmentId:b.attachmentId};}if(path.endsWith('manage-reconcile')){let x=items.find(x=>x.recordId===b.attachmentId);x.state='trashed';x.mode=null;return {status:'trashed',attachmentId:b.attachmentId};}throw Error('unexpected route');}};
 `;
 const runner=String.raw`(async()=>{
  const $=id=>document.getElementById(id),check=(v,m)=>{if(!v)throw Error(m);},btn=(t)=>[...document.querySelectorAll('#d1ReceiptReviewDialog button')].find(b=>b.textContent===t),tick=()=>new Promise(r=>setTimeout(r,30)),has=t=>$('d1ReceiptReviewDialog').textContent.includes(t);
+ const waitFor=async(condition,label)=>{
+  for(let attempt=0;attempt<100;attempt++){
+   if(condition())return;
+   await tick();
+  }
+  throw Error('Timed out: '+label);
+ };
+ const status=$('d1ReceiptManagementStatus');
+ const waitForLastPage=()=>waitFor(()=>has('全取得済み')&&!btn('🔄 更新').disabled,'final receipt page rendered');
+ const waitForFirstPage=()=>waitFor(()=>has('読み込み済みの記録（未完了）')&&!btn('次の10件').disabled,'first receipt page rendered');
  const count=k=>document.querySelector('[data-receipt-state='+k+'] .native-system-metric-value')?.textContent,tile=k=>document.querySelector('[data-receipt-state='+k+']');
  try{
  SMD1ReceiptReview.setup({role:'duty',receiptAvailable:true,receiptManagementAvailable:true});check($('d1ReceiptReviewOpen').hidden,'duty');
- SMD1ReceiptReview.setup({role:'admin',receiptAvailable:true,receiptManagementAvailable:false});$('d1ReceiptReviewOpen').click();await tick();check(btn('削除可能な領収書を一括削除').closest('section').hidden,'disabled flag');$('d1ReceiptReviewClose').click();await tick();
+ SMD1ReceiptReview.setup({role:'admin',receiptAvailable:true,receiptManagementAvailable:false});$('d1ReceiptReviewOpen').click();await waitFor(()=>has('保存結果が不明な領収書はありません。'),'review-only screen rendered');check(btn('削除可能な領収書を一括削除').closest('section').hidden,'disabled flag');$('d1ReceiptReviewClose').click();
  SMD1ReceiptReview.setup({role:'admin',receiptAvailable:true,receiptManagementAvailable:true,developerFeaturesEnabled:true,developerAvailable:false});check($('d1ReceiptReviewOpen').hidden,'developer required');
- SMD1ReceiptReview.setup({role:'admin',receiptAvailable:true,receiptManagementAvailable:true});$('d1ReceiptReviewOpen').click();await tick();check($('d1ReceiptManagementStatus').parentElement.classList.contains('stage-message-region')&&$('d1ReceiptManagementStatus').parentElement.previousElementSibling.classList.contains('stage-dialog-toolbar')&&$('d1ReceiptManagementStatus').getAttribute('role')==='status','single upper message region');check(document.querySelectorAll('#d1ReceiptReviewDialog .stage-message-region').length===1,'no duplicate region');check(btn('🔄 更新').parentElement.classList.contains('d1-section-heading')&&$('d1ReceiptReviewRefresh').parentElement.classList.contains('d1-section-heading'),'section update placement');check(document.querySelector('#d1ReceiptReviewDialog .native-receipt-record .btn-blue').textContent==='領収書表示','shared card and view button');check(has('読み込み済みの記録（未完了）')&&count('eligible')==='2'&&count('used')==='0'&&tile('eligible').classList.contains('is-warning'),'initial page metrics');
- check(btn('削除可能な領収書を一括削除').disabled,'partial bulk');btn('領収書表示').click();await tick();check(window.pdfOpened,'PDF handoff');$('receiptPreviewDialog').close();await tick();
- btn('次の10件').click();await tick();check(!btn('削除可能な領収書を一括削除').disabled&&has('全取得済み')&&['used','eligible','protected','unknown','trashed'].map(count).join(',')==='1,2,1,1,0'&&tile('protected').getAttribute('aria-label').includes('復旧用・判定不能')&&tile('unknown').classList.contains('is-error'),'complete paging');
- btn('削除可能な領収書を一括削除').click();await tick();check($('d1SharedConfirm').open&&trashCount===0,'no delete before confirmation');$('d1SharedConfirm').querySelector('.btn-outline').click();await tick();check(trashCount===0&&!$('d1SharedConfirm'),'cancel');
- failAt=2;btn('削除可能な領収書を一括削除').click();await tick();$('d1SharedConfirm').querySelector('.btn-danger').click();await tick();check(has('1件の完了を確認しました')&&btn('削除可能な領収書を一括削除').disabled&&trashCount===2&&count('eligible')==='—'&&$('d1ReceiptManagementStatus').classList.contains('stage-system-message--warning')&&!$('d1ReceiptManagementStatus').dataset.skyTransient&&!$('d1ReceiptManagementStatus').textContent.startsWith('⚠'),'bulk stopped, persistent warning');
- btn('🔄 更新').click();await tick();btn('次の10件').click();await tick();check([...document.querySelectorAll('button')].filter(b=>b.textContent==='削除結果を照合').length===2,'unknown listing');btn('削除結果を照合').click();await tick();check(has('ゴミ箱移動済みと確認しました')&&trashCount===2&&$('d1ReceiptManagementStatus').dataset.skyTransient==='true'&&!$('d1ReceiptManagementStatus').textContent.startsWith('✅'),'reconcile only, shared success icon');
- window.listFail=true;btn('🔄 更新').click();await tick();check(has('集計未取得')&&count('used')==='—'&&count('eligible')==='—'&&btn('削除可能な領収書を一括削除').disabled,'failed read not zero');
- window.listFail=false;btn('🔄 更新').click();await tick();btn('次の10件').click();await tick();check(count('trashed')==='2'&&count('unknown')==='1','refreshed counts');
+ SMD1ReceiptReview.setup({role:'admin',receiptAvailable:true,receiptManagementAvailable:true});$('d1ReceiptReviewOpen').click();await waitForFirstPage();check($('d1ReceiptManagementStatus').parentElement.classList.contains('stage-message-region')&&$('d1ReceiptManagementStatus').parentElement.previousElementSibling.classList.contains('stage-dialog-toolbar')&&$('d1ReceiptManagementStatus').getAttribute('role')==='status','single upper message region');check(document.querySelectorAll('#d1ReceiptReviewDialog .stage-message-region').length===1,'no duplicate region');check(btn('🔄 更新').parentElement.classList.contains('d1-section-heading')&&$('d1ReceiptReviewRefresh').parentElement.classList.contains('d1-section-heading'),'section update placement');check(document.querySelector('#d1ReceiptReviewDialog .native-receipt-record .btn-blue').textContent==='領収書表示','shared card and view button');check(has('読み込み済みの記録（未完了）')&&count('eligible')==='2'&&count('used')==='0'&&tile('eligible').classList.contains('is-warning'),'initial page metrics');
+ check(btn('削除可能な領収書を一括削除').disabled,'partial bulk');btn('領収書表示').click();await waitFor(()=>window.pdfOpened,'PDF handoff');$('receiptPreviewDialog').close();await waitFor(()=>!$('receiptPreviewInfo').textContent,'preview cleared');
+ btn('次の10件').focus();btn('次の10件').click();await waitForLastPage();check(document.activeElement.textContent==='全取得済み','last page focuses the non-destructive status');check(!btn('削除可能な領収書を一括削除').disabled&&has('全取得済み')&&['used','eligible','protected','unknown','trashed'].map(count).join(',')==='1,2,1,1,0'&&tile('protected').getAttribute('aria-label').includes('復旧用・判定不能')&&tile('unknown').classList.contains('is-error'),'complete paging');
+ btn('削除可能な領収書を一括削除').click();await waitFor(()=>$('d1SharedConfirm')?.open,'confirmation shown');check(trashCount===0,'no delete before confirmation');$('d1SharedConfirm').querySelector('.btn-outline').click();await waitFor(()=>!$('d1SharedConfirm'),'confirmation cancelled');check(trashCount===0&&!$('d1SharedConfirm'),'cancel');
+ failAt=2;btn('削除可能な領収書を一括削除').focus();btn('削除可能な領収書を一括削除').click();await waitFor(()=>$('d1SharedConfirm')?.open,'confirmation shown again');$('d1SharedConfirm').querySelector('.btn-danger').click();await waitFor(()=>status.classList.contains('stage-system-message--warning'),'bulk warning shown');check(has('1件の完了を確認しました')&&btn('削除可能な領収書を一括削除').disabled&&trashCount===2&&count('eligible')==='—'&&$('d1ReceiptManagementStatus').classList.contains('stage-system-message--warning')&&!$('d1ReceiptManagementStatus').dataset.skyTransient&&!$('d1ReceiptManagementStatus').textContent.startsWith('⚠'),'bulk stopped, persistent warning');check(document.activeElement===btn('🔄 更新')&&document.activeElement.getAttribute('aria-label')!==$('d1ReceiptReviewRefresh').getAttribute('aria-label'),'partial failure focuses the classification refresh');
+ btn('🔄 更新').click();await waitForFirstPage();btn('次の10件').click();await waitForLastPage();check([...document.querySelectorAll('button')].filter(b=>b.textContent==='削除結果を照合').length===2,'unknown listing');btn('削除結果を照合').focus();btn('削除結果を照合').click();await waitFor(()=>has('ゴミ箱移動済みと確認しました'),'trash reconciliation');check(document.activeElement===btn('🔄 更新'),'successful reconciliation restores classification focus');check(has('ゴミ箱移動済みと確認しました')&&trashCount===2&&$('d1ReceiptManagementStatus').dataset.skyTransient==='true'&&!$('d1ReceiptManagementStatus').textContent.startsWith('✅'),'reconcile only, shared success icon');
+ window.listFail=true;btn('🔄 更新').click();await waitFor(()=>status.classList.contains('stage-system-message--error'),'list failure shown');check(has('集計未取得')&&count('used')==='—'&&count('eligible')==='—'&&btn('削除可能な領収書を一括削除').disabled,'failed read not zero');
+ window.listFail=false;btn('🔄 更新').click();await waitForFirstPage();btn('次の10件').click();await waitForLastPage();check(count('trashed')==='2'&&count('unknown')==='1','refreshed counts');
  const overview=document.querySelector('.native-receipt-overview'),style=getComputedStyle(tile('used'));check(style.fontSize&&style.borderTopWidth==='2px'&&getComputedStyle(overview).display==='grid','shared metric style');
  const bounds=overview.getBoundingClientRect();check([...overview.children].every(t=>{const b=t.getBoundingClientRect();return b.left>=bounds.left-1&&b.right<=bounds.right+1;}),'metrics fit');
- window.runReceiptNoticeCheck=async()=>{btn('削除結果を照合').click();await tick();check($('d1ReceiptManagementStatus').dataset.skyTransient==='true','completed notice');const b=document.createElement('button');b.id='receiptNoticeTestAction';b.type='button';b.textContent='テスト操作';$('d1ReceiptManagementStatus').parentElement.append(b);b.click();check($('d1ReceiptManagementStatus').textContent!=='','synthetic action preserves success');b.focus();return true;};
+ window.runReceiptNoticeCheck=async()=>{btn('削除結果を照合').click();await waitFor(()=>status.dataset.skyTransient==='true','completed notice');const b=document.createElement('button');b.id='receiptNoticeTestAction';b.type='button';b.textContent='テスト操作';$('d1ReceiptManagementStatus').parentElement.append(b);b.click();check($('d1ReceiptManagementStatus').textContent!=='','synthetic action preserves success');b.focus();return true;};
+ window.runRevocationChecks=async()=>{
+  const admin={role:'admin',receiptAvailable:true,receiptManagementAvailable:true};
+  const duty={...admin,role:'duty'},reviewOnly={...admin,receiptManagementAvailable:false};
+  const openReceipt=async(actor=admin)=>{
+   const previousReads=calls.filter(([route])=>route.endsWith('review-list')).length;
+   SMD1ReceiptReview.setup(actor);$('d1ReceiptReviewOpen').click();
+   await waitFor(()=>$('d1ReceiptReviewDialog').open&&calls.filter(([route])=>route.endsWith('review-list')).length>previousReads,'receipt review opened');
+   await waitFor(()=>$('d1ReceiptReviewRecords').children.length>0,'receipt review rendered');
+  };
+  $('d1ReceiptReviewClose').click();await tick();
+  items[0].state=items[1].state='eligible';items[0].mode=items[1].mode=null;
+  await openReceipt();
+  window.pdfOpened=false;btn('領収書表示').click();
+  await waitFor(()=>window.pdfOpened,'receipt preview loaded');
+  SMD1ReceiptReview.setup(duty);
+  check(!$('d1ReceiptReviewDialog').open&&!$('receiptPreviewDialog').open&&!$('receiptPreviewInfo').textContent,'revocation hides and clears the preview');
+  await tick();await openReceipt();
+  btn('削除').click();
+  await waitFor(()=>$('d1SharedConfirm')?.open,'delete confirmation opened');
+  SMD1ReceiptReview.setup(reviewOnly);
+  await waitFor(()=>!$('d1SharedConfirm'),'delete confirmation dismissed');
+  check(!$('d1SharedConfirm')&&trashCount===2,'management flag withdrawal cancels confirmation');
+  await openReceipt(reviewOnly);
+  check($('d1ReceiptReviewDialog').open&&has('保存結果が不明な領収書はありません。')&&btn('削除可能な領収書を一括削除').closest('section').hidden,'read-only review remains available');
+  delayReview=true;$('d1ReceiptReviewRefresh').click();
+  await waitFor(()=>typeof window.releaseReview==='function','review request in flight');
+  SMD1ReceiptReview.setup(duty);delayReview=false;
+  releaseReview({readOnly:true,records:[{operationId:'old',status:'pending',kind:'practice',date:'2026-12-01',startedAt:'2026-12-01'}],next:null});await tick();
+  check(!$('d1ReceiptReviewRecords').children.length,'late response cannot restore revoked review data');
+  await openReceipt();
+  btn('次の10件').click();
+  await waitFor(()=>has('全取得済み')&&!btn('削除可能な領収書を一括削除').disabled,'all receipt pages loaded');
+  delayTrash=true;
+  btn('削除可能な領収書を一括削除').click();
+  await waitFor(()=>$('d1SharedConfirm')?.open,'bulk confirmation opened');
+  $('d1SharedConfirm').querySelector('.btn-danger').click();
+  await waitFor(()=>typeof window.releaseTrash==='function','bulk request in flight');
+  check(trashCount===3,'first bulk request is in flight');
+  SMD1ReceiptReview.setup(duty);delayTrash=false;releaseTrash();await tick();
+  check(trashCount===3&&!$('d1ReceiptReviewDialog').open,'no additional bulk request after revocation');
+  return true;
+ };
  window.runGroupChecks=async()=>{
- $('d1ReceiptReviewClose').click();await tick();
- const actor={role:'admin',developerAvailable:true,notificationAvailable:true};SMD1NotificationUI.setup(actor);$('d1GroupConfigOpen').click();await tick();
- const name=$('d1GroupConfigName'),save=$('d1GroupConfigSave');name.value='架空変更';name.dispatchEvent(new Event('input'));check(!save.disabled,'group save enabled');
- save.click();await tick();check($('d1SharedConfirm').open&&groupWrites===0,'group confirmation before save');$('d1SharedConfirm').querySelector('.btn-outline').click();await tick();check(groupWrites===0,'group cancel');
- save.click();await tick();SMD1NotificationUI.setup({...actor,developerAvailable:false});for(let i=0;i<12&&$('d1SharedConfirm');i++)await tick();check(!$('d1SharedConfirm')&&groupWrites===0,'group permission revoked closes confirmation');
- SMD1NotificationUI.setup(actor);$('d1GroupConfigOpen').click();await tick();name.value='架空変更';name.dispatchEvent(new Event('input'));save.click();await tick();$('d1SharedConfirm').querySelector('.btn-green').click();await tick();check(groupWrites===1&&groupConfig.name==='架空変更'&&groupConfig.enabled===false,'group single confirmed save');
+ $('d1ReceiptReviewClose').click();
+ const actor={role:'admin',developerAvailable:true,notificationAvailable:true};
+ const confirmation=()=>$('d1SharedConfirm');
+ const name=$('d1GroupConfigName'),save=$('d1GroupConfigSave');
+ const openSettings=async()=>{
+  SMD1NotificationUI.setup(actor);$('d1GroupConfigOpen').click();
+  await waitFor(()=>name.value===groupConfig.name,'group configuration loaded');
+  name.value='架空変更';name.dispatchEvent(new Event('input'));
+  check(!save.disabled,'group save enabled');
+ };
+ const confirmSave=async()=>{
+  save.click();
+  await waitFor(()=>confirmation()?.open,'group confirmation opened');
+ };
+ await openSettings();await confirmSave();check(groupWrites===0,'group confirmation before save');
+ confirmation().querySelector('.btn-outline').click();
+ await waitFor(()=>!confirmation(),'group confirmation cancelled');check(groupWrites===0,'group cancel');
+ await confirmSave();SMD1NotificationUI.setup({...actor,developerAvailable:false});
+ await waitFor(()=>!confirmation(),'group confirmation dismissed after access loss');
+ check(groupWrites===0,'group permission revoked prevents a write');
+ await openSettings();await confirmSave();
+ confirmation().querySelector('.btn-green').click();
+ await waitFor(()=>groupWrites===1&&!confirmation(),'single confirmed group save');
+ check(groupConfig.name==='架空変更'&&groupConfig.enabled===false,'updated group state');
  return true;};
  $('testResult').textContent='RECEIPT_MANAGEMENT_PASS';
  }catch(e){$('testResult').textContent='RECEIPT_MANAGEMENT_FAIL '+e.message;}
@@ -56,7 +126,7 @@ const html='<!doctype html><meta charset="utf-8"><style>'+assets['stage-ui.css']
  ws=new WebSocket(targets.find(x=>x.type==='page').webSocketDebuggerUrl);
  await new Promise((r,j)=>{ws.onopen=r;ws.onerror=j;});
  let seq=0;const pending=new Map();ws.onmessage=e=>{const x=JSON.parse(e.data);if(pending.has(x.id)){pending.get(x.id)(x);pending.delete(x.id);}};
- async function command(method,params){const id=++seq,r=await new Promise(resolve=>{pending.set(id,resolve);ws.send(JSON.stringify({id,method,params}));});if(r.error||r.result?.exceptionDetails)throw Error('BROWSER_EVALUATION');return r.result;}
+ async function command(method,params){const id=++seq,r=await new Promise(resolve=>{pending.set(id,resolve);ws.send(JSON.stringify({id,method,params}));});if(r.error||r.result?.exceptionDetails){const detail=r.result?.exceptionDetails;throw Error(detail?.exception?.description||detail?.text||r.error.message);}return r.result;}
  async function evaluate(expression){return (await command('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true}))?.result?.value;}
  await evaluate('document.open();document.write('+JSON.stringify(html)+');document.close();true');
  let result;for(let i=0;i<100;i++){result=await evaluate('document.getElementById("testResult")?.textContent');if(result&&result!=='PENDING')break;await sleep(100);}
@@ -65,7 +135,8 @@ const html='<!doctype html><meta charset="utf-8"><style>'+assets['stage-ui.css']
  assert.equal(await evaluate('window.runReceiptNoticeCheck()'),true);
  await command('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});await command('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
  assert.equal(await evaluate('document.getElementById("d1ReceiptManagementStatus").textContent'),'', 'trusted operation clears success');
+ assert.equal(await evaluate('window.runRevocationChecks()'),true);
  assert.equal(await evaluate('window.runGroupChecks()'),true);
- console.log('Receipt management Chromium: role/flag, paging, PDF viewer handoff, bulk stop, reconciliation without retry, group confirmation PASS');
+ console.log('Receipt management Chromium: role/flag, paging, PDF viewer handoff, bulk stop, reconciliation without retry, permission loss, focus recovery, group confirmation PASS');
  }finally{if(ws)ws.close();if(chrome)chrome.kill('SIGKILL');await sleep(300);fs.rmSync(dir,{recursive:true,force:true});}
 })().catch(e=>{console.error(e);process.exitCode=1;});
