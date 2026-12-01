@@ -27,7 +27,7 @@ function validateProductionTarget(input){
   if(!Array.isArray(a)||a.length<1||a.length>100||a.some(v=>typeof v!=="string"||!v||v!==v.trim())||new Set(a).size!==a.length)fail("PROTECTED_"+k);
   for(const f of fields)if(a.some(v=>v.toLowerCase()===input[f].toLowerCase()))fail("REUSED_"+f);
  }
- if(!["2012602642","2012771887"].every(id=>input.protected.channelIds.includes(id))||["2012602642","2012771887"].some(id=>id===input.loginChannelId||id===input.messagingChannelId))fail("KNOWN_LINE");
+ if(!["2012602642","2012771887","2012782629"].every(id=>input.protected.channelIds.includes(id))||["2012602642","2012771887","2012782629"].some(id=>id===input.loginChannelId||id===input.messagingChannelId))fail("KNOWN_LINE");
  const {protected:inventory,...ids}=input;
  return Object.freeze({...ids,workerName:spec.worker,databaseName:spec.database,marker:spec.marker,markerTable:spec.markerTable,environment:spec.environment,callback:input.origin+"/d1-app/v1/auth/callback",fullEndpoint:input.origin+"/d1-app/liff/",tallEndpoint:input.origin+"/d1-app/liff/participants-tall.html",receiptUrl:"https://script.google.com/macros/s/"+input.receiptDeploymentId+"/exec",openingYen:0,initialAdminCount:1,copyExistingData:false,entryEnabled:false,cronEnabled:false,notificationSendEnabled:false,releaseAllowed:false});
 }
@@ -62,4 +62,38 @@ function prepareProductionSources(input,sources){
  if([worker,live,registration,marker].some(s=>s.includes(spec.stageWorker)||s.includes(spec.stageMarker)||s.includes(spec.stageTable))||auth.includes("STAGE-PROVISION-OPENING-V1"))fail("STAGE_RESIDUE");
  return Object.freeze({worker,auth,live,registration,marker,target});
 }
-module.exports={spec,validateProductionTarget,prepareProductionSources};
+// Ordered, empty database rehearsal only. Reuse the real schema files; no
+// fixture, historical business data, or optional tournament-entry schema.
+const productionBaseSchemas=Object.freeze([
+  "d1-staging/migrations/0002_business_skeleton.sql",
+  "d1-staging/phase38/app-native-candidate.sql",
+  "d1-staging/phase39/initialization-guards-candidate.sql",
+  "d1-staging/app-native/schedule-confirm-guards-candidate.sql",
+  "d1-staging/app-native/schedule-auto-guards-candidate.sql",
+  "d1-staging/app-native/auth-schema-candidate.sql"
+]);
+const productionAdditionalSchemas=Object.freeze([
+  "d1-staging/app-native/liff-auth-schema-candidate.sql",
+  "d1-staging/app-native/schedule-delete-guards-candidate.sql",
+  "d1-staging/app-native/member-guards-candidate.sql",
+  "d1-staging/app-native/receipt-guards-candidate.sql",
+  "d1-staging/app-native/long-session-candidate.sql",
+  "d1-staging/app-native/developer-candidate.sql",
+  "d1-staging/app-native/developer-pin-candidate.sql",
+  "d1-staging/app-native/developer-master-candidate.sql",
+  "d1-staging/app-native/notification-candidate.sql",
+  "d1-staging/app-native/my-smash-candidate.sql",
+  "d1-staging/app-native/my-smash-publication-candidate.sql",
+  "d1-staging/app-native/my-smash-store-candidate.sql",
+  "d1-staging/app-native/my-smash-image-candidate.sql",
+  "d1-staging/app-native/my-smash-marks-candidate.sql",
+  "d1-staging/app-native/my-smash-managed-card-candidate.sql",
+  "d1-staging/app-native/my-smash-sample-candidate.sql",
+  "d1-staging/app-native/receipt-trash-guards-candidate.sql"
+]);
+function prepareProductionSchema(input,sources,readSource){
+ const c=prepareProductionSources(input,sources);
+ const read=p=>{const sql=readSource(p);if(typeof sql!=="string"||!sql.trim()||sql.includes(spec.stageMarker))fail("SCHEMA_SOURCE");return sql;};
+ return Object.freeze([...productionBaseSchemas.map(read),c.marker,...productionAdditionalSchemas.map(read)]);
+}
+module.exports={spec,validateProductionTarget,prepareProductionSources,prepareProductionSchema,productionBaseSchemas,productionAdditionalSchemas};
