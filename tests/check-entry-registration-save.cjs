@@ -109,5 +109,24 @@ await assert.rejects(editCall({...copy,expectedVersion:1,operationId:op()}),e=>e
 const {originalVersion:unusedVersion,originalHash:unusedHash,...unlinked}=copy;
 const c2=await editCall({...unlinked,registrationVersion:2,expectedVersion:1,operationId:op()});assert.equal(c2.version,2);assert.equal(c2.splitCount,2);assert.equal((await read({mode:'list',tournamentId:'ranked-cup'})).copies[0].originalVersion,null);
 console.log('split archive: exact count, invalid ZIP, partial-copy refusal, authorization, rollback/replay, atomic bytes, all-part mark/correction, stale layout, unlinked original OK');
+// Erroneous registration deletion: keep original, audit and receipt, hide the
+// tombstone from lists, forbid edits/recreation/applications/document writes.
+const deletion={operationId:op(),tournamentId:base.tournamentId,expectedVersion:1,action:'delete'};
+await assert.rejects(publicSave(deletion,'alice'),e=>e.code==='forbidden');
+await assert.rejects(publicSave({...deletion,expectedVersion:2}),e=>e.detail==='ENTRY_STALE');
+await assert.rejects(publicSave({...deletion,tournamentId:'ranked-cup'}),e=>e.detail==='ENTRY_DELETE_PROTECTED');
+const openBody={...manual,tournamentId:'open-delete-test',operationId:op()};await publicSave(openBody);const {registration:oldReview,...openLegacy}=openBody;await publicSave({...openLegacy,operationId:op(),expectedVersion:1,recruitmentOpen:true});await assert.rejects(publicSave({...deletion,tournamentId:openBody.tournamentId,expectedVersion:2}),e=>e.detail==='ENTRY_DELETE_PROTECTED');
+assert((await call('readEntryTournaments','admin',{})).tournaments.find(t=>t.tournamentId===base.tournamentId).canDelete);
+failAudit=true;await assert.rejects(publicSave(deletion),e=>e.code==='result_unknown');failAudit=false;assert.equal(db0.prepare('SELECT version FROM app_entry_tournaments WHERE tournament_id=?').get(base.tournamentId).version,1);
+lose=true;const deleted=(await publicSave(deletion)).data;assert.equal(deleted.deleted,true);assert.deepEqual((await publicSave(deletion)).data,deleted);assert.equal((await call('lookupEntryOperation','admin',{kind:'tournament',operationId:deletion.operationId})).result.deleted,true);
+assert(!(await call('readEntryTournaments','admin',{})).tournaments.some(t=>t.tournamentId===base.tournamentId));assert(!(await call('readEntryTournaments','alice',{})).tournaments.some(t=>t.tournamentId===base.tournamentId));
+assert.equal(db0.prepare('SELECT count(*) n FROM app_entry_originals WHERE tournament_id=?').get(base.tournamentId).n,1);assert.equal((await read({mode:'original',tournamentId:base.tournamentId,version:1})).fileBase64,base.originals.template);
+await assert.rejects(publicSave({...base,operationId:op()}),e=>e.detail==='ENTRY_DELETE_PROTECTED');
+const {registration:dropReview,originals:dropOriginal,...editDeleted}=base;await assert.rejects(publicSave({...editDeleted,operationId:op(),expectedVersion:2}),e=>e.detail==='ENTRY_DELETE_PROTECTED');
+await assert.rejects(editCall({...edit,operationId:op(),expectedVersion:2,tournamentVersion:2}),e=>e.detail==='ENTRY_DELETE_PROTECTED');
+await assert.rejects(readEntryExport({db,verifiedLineSubject:subjects.admin,body:{tournamentId:base.tournamentId,associationYear:2027},now}),e=>e.code==='not_found');
+await reject('changeEntryApplication','admin',{operationId:op(),applicationId:'deleted-app',tournamentId:base.tournamentId,expectedVersion:0,ownerMemberId:'alice',categoryId:'single',action:'approve',rank:null,players:[{memberId:null,name:'架空選手',affiliation:'架空',gender:'male',consent:true}],reason:'',memo:'',ackExternalDuplicate:false},'not_found');
+console.log('deletion: administrator only, protected open/applications, stale version, rollback, lost reply/replay, audit/original retention and resurrection/write refusal OK');
+
 
 })().catch(e=>{console.error(e);process.exitCode=1;});

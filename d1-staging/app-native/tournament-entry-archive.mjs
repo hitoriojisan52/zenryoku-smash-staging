@@ -1,7 +1,7 @@
 // Shared layout metadata and administrator-confirmed prepared XLSX copies.
 // No public object URL, arbitrary filename, external upload or submission.
 import {readEntryExport} from './tournament-entry-export.mjs';
-import {encodeEntryReceipt,decodeEntryReceipt,entryRegistrationLayoutKey,normalizeEntryRegistrationLayout} from './tournament-entry-native.mjs';
+import {encodeEntryReceipt,decodeEntryReceipt,entryRegistrationLayoutKey,normalizeEntryRegistrationLayout,entryNotDeletedSql} from './tournament-entry-native.mjs';
 import {submissionBytes,guidanceBytes,validateRegistrationWorkbook,preparedSubmissionBytes} from './tournament-entry-originals.mjs';
 const fail=(code,detail)=>{throw Object.assign(Error(code),{code,detail})};
 const q=(db,s,...v)=>db.prepare(s).bind(...v),enc=new TextEncoder();
@@ -16,7 +16,8 @@ const auth=(db,sub,a)=>guard(db,ready+' AND EXISTS(SELECT 1 FROM members WHERE a
 async function batch(db,statements){const r=await db.batch(statements);if(!Array.isArray(r)||r.length!==statements.length||r.some(x=>x?.success!==true||!Array.isArray(x.results))||r[0].results[0]?.authorized!==1)fail('unavailable');return r.map(x=>x.results);}
 const hex=b=>Array.from(new Uint8Array(b),x=>x.toString(16).padStart(2,'0')).join('');
 const digest=async b=>hex(await crypto.subtle.digest('SHA-256',b));
-export const entrySnapshotHash=async s=>digest(enc.encode(JSON.stringify({...s,generatedAt:null})));
+// Order metadata is presentation-only; preserve the previous immutable snapshot hash.
+export const entrySnapshotHash=async ({applicationOrder,...s})=>digest(enc.encode(JSON.stringify({...s,generatedAt:null}))); 
 async function requestHash(key,b){if(typeof key!=='string'||key.length<32)fail('unavailable');const k=await crypto.subtle.importKey('raw',enc.encode(key),{name:'HMAC',hash:'SHA-256'},false,['sign']);return hex(await crypto.subtle.sign('HMAC',k,enc.encode(JSON.stringify(b))));}
 function layoutSettings(settings){
  if(!shape(settings,['version','identity','mappings'])||settings.version!==1||!text(settings.identity,50000)||!Array.isArray(settings.mappings)||settings.mappings.length<1||settings.mappings.length>300)fail('invalid_input');
@@ -69,6 +70,7 @@ export async function readEntryDocument({db,verifiedLineSubject:sub,body:b,now=n
 export async function saveEntryDocument({db,verifiedLineSubject:sub,body:b,auditHmacKey,now=new Date()}){
  const actor=await admin(db,sub);if(!id(b?.operationId)||b.operationId.length<12||!ver(b.expectedVersion))fail('invalid_input');const h=await requestHash(auditHmacKey,b),check=await batch(db,[auth(db,sub,actor),receipt(db,b.operationId)]),replay=prior(check[1],actor,h);if(replay)return replay;
  const at=now.toISOString(),version=b.expectedVersion+1,ss=[auth(db,sub,actor)],response={operationId:b.operationId,mode:b.mode,version};let insert,link=null;
+ if(id(b.tournamentId)){const [,live]=await batch(db,[auth(db,sub,actor),q(db,'SELECT CASE WHEN '+entryNotDeletedSql+' THEN 1 ELSE 0 END AS live',b.tournamentId)]);if(live[0]?.live!==1)fail('conflict','ENTRY_DELETE_PROTECTED');ss.push(guard(db,entryNotDeletedSql,b.tournamentId));}
  if(shape(b,['mode','operationId','expectedVersion','settings'])&&b.mode==='layout'){
   const raw=layoutSettings(b.settings),key=await digest(enc.encode(b.settings.identity));if(version>20)fail('conflict','ENTRY_DOCUMENT_LIMIT');const [,rows]=await batch(db,[auth(db,sub,actor),q(db,'SELECT COALESCE(MAX(version),0) AS version FROM app_entry_shared_layouts WHERE template_hash=?',key)]);if(rows[0]?.version!==b.expectedVersion)fail('conflict','ENTRY_STALE');ss.push(guard(db,'(SELECT COALESCE(MAX(version),0) FROM app_entry_shared_layouts WHERE template_hash=?)=? AND (SELECT COUNT(*) FROM app_entry_shared_layouts)<500',key,b.expectedVersion));insert=q(db,'INSERT INTO app_entry_shared_layouts VALUES(?,?,?,?)',key,version,b.operationId,raw);response.templateHash=key;
  }else if(shape(b,['mode','operationId','expectedVersion','tournamentId','tournamentVersion','reviewed','layout','templateBase64'])&&b.mode==='registration-layout'&&id(b.tournamentId)){
