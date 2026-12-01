@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const {DatabaseSync}=require('node:sqlite');
-const {spec,validateProductionTarget,prepareProductionSources,prepareProductionSchema}=require('../scripts/app-native-production-target.cjs');
+const {spec,validateProductionTarget,prepareProductionSources,prepareProductionInitializationSources,prepareProductionSchema}=require('../scripts/app-native-production-target.cjs');
 const paths={
   "worker": "d1-staging/app-native/business-stage-worker.mjs",
   "auth": "d1-staging/app-native/auth-bff.mjs",
@@ -25,6 +25,8 @@ async function runTests(assert,sources){
  rejects(()=>validateProductionTarget({...x,protected:{...x.protected,channelIds:["9000000003"]}}),"missing known old channel");
  rejects(()=>validateProductionTarget({...x,protected:{...x.protected,channelIds:[...x.protected.channelIds,x.messagingChannelId]}}),"protected messaging channel");
  const c=prepareProductionSources(x,sources);
+ const init=prepareProductionInitializationSources(x,sources,fs.readFileSync(path.join(root,'d1-staging/app-native/setup-screen.mjs'),'utf8'));
+ check(init.screen.includes('data-recovery')&&init.screen.includes('初期残高は0円のみ')&&init.auth.includes('productionOwnerHash'),'dedicated initialization candidate');
  check(c.worker.includes("u.origin!==PRODUCTION_ORIGIN||env.ZS_APP_PRODUCTION_REVISION!==PRODUCTION_REVISION")&&c.worker.split("u.origin!==PRODUCTION_ORIGIN").length===3,"http and cron both fenced");
  check(c.worker.includes("production_not_approved")&&c.worker.includes("PRODUCTION_NOT_APPROVED")&&!c.worker.includes("export async function handleBusinessStage"),"entry points disabled");
  const entry=c.worker.slice(c.worker.lastIndexOf("export default ")).replace("export default ","");
@@ -70,8 +72,11 @@ async function runTests(assert,sources){
   // Use the actual generated BFF, real SQLite guards, and a mocked LINE issuer.
   // The temporary module is not a deployed asset and is removed in finally.
   const generated=path.join(root,'d1-staging/app-native/.production-fixture-'+process.pid+'-'+crypto.randomUUID()+'.mjs');
-  fs.writeFileSync(generated,c.auth,{flag:'wx'});
+  const generatedFiles=[generated,generated.replace('.mjs','-init-auth.mjs'),generated.replace('.mjs','-init-screen.mjs'),generated.replace('.mjs','-init-worker.mjs')];
+  const written=[];
   try{
+   for(const [p,source] of [[generated,c.auth],[generatedFiles[1],init.auth],[generatedFiles[2],init.screen],[generatedFiles[3],init.worker.replace('production-initialization-auth.generated.mjs',path.basename(generatedFiles[1])).replace('production-initialization-screen.generated.mjs',path.basename(generatedFiles[2]))]]){fs.writeFileSync(p,source,{flag:'wx'});written.push(p)}
+   const {handleProductionInitialization:gateway,default:gatewayExport}=await import(require('node:url').pathToFileURL(generatedFiles[3]).href);
    const {handleAppNativeBff:handle}=await import(require('node:url').pathToFileURL(generated).href);
    let revokeAfterWrite=false,subject='U'+'a'.repeat(32),nonce,challenge;
    const owner=subject,now=new Date('2026-12-01T12:00:00Z'),origin=x.origin;
@@ -82,9 +87,26 @@ async function runTests(assert,sources){
    const fetchImpl=async(url,o)=>{const v=new URLSearchParams(o.body);if(url.endsWith('/token')){assert.equal(v.get('redirect_uri'),origin+'/d1-app/v1/auth/callback');assert.equal(Buffer.from(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(v.get('code_verifier')))).toString('base64url'),challenge);return Response.json({id_token:'fictional.provider.id_token.123456'})}assert.equal(url,'https://api.line.me/oauth2/v2.1/verify');assert.equal(v.get('nonce'),nonce);assert.equal(v.get('client_id'),x.loginChannelId);return Response.json({iss:'https://access.line.me',aud:x.loginChannelId,sub:subject,iat:Math.floor(now.getTime()/1000)-1,exp:Math.floor(now.getTime()/1000)+600,nonce})};
    const req=(p,method='GET',headers={},body)=>new Request(origin+'/d1-app/v1/'+p,{method,headers,...(body===undefined?{}:{body:JSON.stringify(body)})});
    const call=(p,method='GET',headers={},body,e=env)=>handle(req(p,method,headers,body),e,{clock:()=>now,fetchImpl});
+   const initEnv={...env,ZS_APP_PRODUCTION_INITIALIZATION_ENABLED:'true'};
+   const gatewayCall=(p,method='GET',headers={},body,e=initEnv)=>gateway(req(p,method,headers,body),e,{clock:()=>now,fetchImpl});
+   const pageCall=(p,e=initEnv)=>gateway(new Request(origin+p),e,{clock:()=>now,fetchImpl});
+   check((await pageCall('/d1-app/',env)).status===503,'initialization default closed');
+   check((await pageCall('/d1-app/')).status===200,'dedicated landing');
+   const setupPage=await pageCall('/d1-app/setup/',{...initEnv,ZS_APP_PRODUCTION_SETUP_MODE:'recovery'});
+   const recoveryHtml=await setupPage.text();check(setupPage.status===200&&recoveryHtml.includes('data-recovery="true"')&&recoveryHtml.includes('初期残高は0円のみ'),'recovery screen and explicit zero');
+   for(const p of ['/d1-app/liff/','/d1-app/live.html','/d1-app/v1/schedule/list','/d1-app/v1/auth/liff/challenge','/d1-app/v1/tournament-entry/lookup','/d1-app/v1/line/webhook','/d1-app/setup/?x=1'])check((await pageCall(p)).status===404,'route refused '+p);
+   check((await pageCall('/d1-app/',{...initEnv,APP_NATIVE_MEMBER_ENABLED:'true'})).status===503,'business flag refused');
+   check((await pageCall('/d1-app/',{...initEnv,ZS_APP_STAGE_AUTH_ONLY:'true'})).status===503,'stage flag refused');
+   check((await pageCall('/d1-app/',{...initEnv,APP_NATIVE_BFF_DB:{prepare:()=>({bind:()=>({first:async()=>({marker:spec.stageMarker})})}),batch:async()=>[]}})).status===503,'stage marker refused');
+   check((await pageCall('/d1-app/',{...initEnv,ZS_APP_PRODUCTION_REVISION:'f'.repeat(40)})).status===503,'wrong revision refused');
+   check((await gateway(new Request('https://wrong.example/d1-app/'),initEnv,{clock:()=>now,fetchImpl})).status===503,'wrong origin refused');
+   assert.throws(()=>gatewayExport.scheduled(),/NO_CRON/);n++;
    const cookie=(r,name)=>r.headers.getSetCookie().find(x=>x.startsWith(name+'=')).split(';')[0];
-   async function login(who){subject=who;const start=await call('auth/start');assert.equal(start.status,303);const u=new URL(start.headers.get('location'));nonce=u.searchParams.get('nonce');challenge=u.searchParams.get('code_challenge');const browser=cookie(start,'__Host-zs_app_browser');const end=await call('auth/callback?code=fictional-code-123456&state='+u.searchParams.get('state'),'GET',{cookie:browser});assert.equal(end.status,303);const h={cookie:browser+'; '+cookie(end,'__Host-zs_app_session'),'x-zs-request':'1','sec-fetch-site':'same-origin',origin,'content-type':'application/json'};const s=await call('auth/session','GET',h);assert.equal(s.status,200);return {...h,'x-csrf-token':(await s.json()).data.csrfToken,'x-setup-authorization':key}}
-   const outsider=await login('U'+'b'.repeat(32)),h=await login(owner);
+   async function login(who,doCall=call,expectedCallback=303){subject=who;const start=await doCall('auth/start');assert.equal(start.status,303);const u=new URL(start.headers.get('location'));nonce=u.searchParams.get('nonce');challenge=u.searchParams.get('code_challenge');const browser=cookie(start,'__Host-zs_app_browser');const end=await doCall('auth/callback?code=fictional-code-123456&state='+u.searchParams.get('state'),'GET',{cookie:browser});assert.equal(end.status,expectedCallback);if(expectedCallback!==303)return;const h={cookie:browser+'; '+cookie(end,'__Host-zs_app_session'),'x-zs-request':'1','sec-fetch-site':'same-origin',origin,'content-type':'application/json'};const s=await doCall('auth/session','GET',h);assert.equal(s.status,200);return {...h,'x-csrf-token':(await s.json()).data.csrfToken,'x-setup-authorization':key}}
+   const outsider=await login('U'+'b'.repeat(32));
+   await login('U'+'b'.repeat(32),gatewayCall,403);n++;
+   check((await gatewayCall('auth/session','GET',outsider)).status===403,'existing nonowner session refused');
+   const h=await login(owner,gatewayCall);
    const admin={operationId:'PROD-FIXTURE-ADMIN-01',expectedGeneration:0,displayName:'架空管理者',nameKana:'カクウ'};
    const opening={operationId:'PROD-FIXTURE-OPENING-01',expectedGeneration:1,openingDate:'2026-12-01',amountYen:0};
    check((await call('setup/admin','POST',h,admin,{...env,ZS_APP_PRODUCTION_SETUP_MODE:undefined})).status===404,'default-off setup');
@@ -93,18 +115,18 @@ async function runTests(assert,sources){
    check((await call('setup/admin','POST',h,admin,{...env,LINE_LOGIN_CHANNEL_ID:'2012771887'})).status===503,'stage channel refused');
    check((await call('setup/admin','POST',h,admin,{...env,ZS_APP_PRODUCTION_REVISION:'f'.repeat(40)})).status===503,'wrong revision refused');
    check(empty.prepare('SELECT COUNT(*) AS n FROM members').get().n===0,'no writes on rejection');
-   check((await call('setup/admin','POST',h,admin)).status===201,'owner initial registration');
+   check((await gatewayCall('setup/admin','POST',h,admin)).status===201,'owner initial registration through limited gateway');
    check((await call('setup/admin','POST',h,admin)).status===200,'idempotent admin receipt');
    check((await call('setup/admin','POST',h,{...admin,operationId:'PROD-FIXTURE-ADMIN-02'})).status===409,'second admin refused');
    for(const amountYen of [1000,1,-1,null,'0'])check((await call('setup/opening','POST',h,{...opening,amountYen})).status===400,'nonzero or invalid amount rejected');
    check((await call('setup/opening','POST',outsider,opening)).status===403,'outsider opening refused');
    check(empty.prepare('SELECT COUNT(*) AS n FROM ledger_rows').get().n===0,'no opening on rejection');
    revokeAfterWrite=true;
-   const unknown=await call('setup/opening','POST',h,opening);check(unknown.status===503&&(await unknown.json()).error==='result_unknown','lost session after commit');
-   const recovered=await login(owner),recovery={...env,ZS_APP_PRODUCTION_SETUP_MODE:'recovery'};
-   const lookup=await call('setup/lookup','POST',recovered,{operation:'setup.opening',operationId:opening.operationId},recovery);
+   const unknown=await gatewayCall('setup/opening','POST',h,opening);check(unknown.status===503&&(await unknown.json()).error==='result_unknown','lost session after commit');
+   const recovered=await login(owner,gatewayCall),recovery={...initEnv,ZS_APP_PRODUCTION_SETUP_MODE:'recovery'};
+   const lookup=await gatewayCall('setup/lookup','POST',recovered,{operation:'setup.opening',operationId:opening.operationId},recovery);
    check(lookup.status===200&&(await lookup.json()).data.response.amountYen===0,'read-only recovery');
-   check((await call('setup/opening','POST',recovered,opening,recovery)).status===404,'recovery forbids writes');
+   check((await gatewayCall('setup/opening','POST',recovered,opening,recovery)).status===404,'gateway recovery forbids writes');
    const outsiderRelogin=await login('U'+'b'.repeat(32));
    check((await call('setup/lookup','POST',outsiderRelogin,{operation:'setup.opening',operationId:opening.operationId},recovery)).status===403,'foreign receipt denied');
    check(empty.prepare('SELECT COUNT(*) AS n FROM members WHERE active=1 AND is_admin=1').get().n===1,'one admin');
@@ -113,7 +135,7 @@ async function runTests(assert,sources){
    check(empty.prepare("SELECT COUNT(*) AS n FROM operation_audit WHERE operation IN ('setup.admin','setup.opening')").get().n===2,'two setup audit receipts');
    check(empty.prepare('PRAGMA foreign_key_check').all().length===0,'post-setup foreign keys');
    console.log('Production initial setup rehearsal: mocked OIDC, one admin, explicit zero, denied stage/stranger/nonzero, unknown receipt recovery, PASS');
-  }finally{fs.unlinkSync(generated);}
+  }finally{for(const p of written.reverse())fs.unlinkSync(p);}
  }finally{empty.close();}
  rejects(()=>prepareProductionSources(x,{...sources,worker:sources.worker.replace("const MARK=","const OTHER=")}),"changed marker anchor");
  rejects(()=>prepareProductionSources(x,{...sources,live:sources.live.replace("location.hostname.startsWith","location.hostname.includes")}),"changed client anchor");
