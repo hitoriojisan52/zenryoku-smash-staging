@@ -233,6 +233,154 @@ export function suggestEntryMappings(template,snapshot){
  return {mappings,warnings};
 }
 
+// Registration-time structural proposals, independent of approved applications.
+// No writes, no implicit adoption; STEP 2/3 must confirm scope, source and position.
+export function inspectEntryRegistrationLayout(template,categories){
+ const norm=v=>String(v??'').normalize('NFKC').replace(/\s+/g,'').toUpperCase();
+ const inside=(a,x,y)=>a.col>=x.col&&a.col<=y.col&&a.row>=x.row&&a.row<=y.row;
+ const span=(s,ref)=>{const a=address(ref);return s.merges.find(([x,y])=>inside(a,x,y))??[a,a];};
+ const blank=(s,ref)=>s.cells.get(ref)?.kind==='blank'&&!mergedInterior(ref,s.merges)&&s.cells.get(ref).node.hasAttribute('s');
+ const aliases={rank:['ランク','参加ランク','出場ランク','希望ランク'],name:['氏名','正確フルネーム','フルネーム','選手名'],age:['大会当日年齢','大会当日年令','年齢','年令'],kana:['カナ','フリガナ','読み仮名'],affiliation:['所属','所属名'],birthDate:['生年月日'],note:['備考'],teamName:['トリオ名','チーム名','ペア名']};
+ const keyFor=label=>Object.keys(aliases).find(k=>aliases[k].some(v=>norm(v)===norm(label)))??'unknown';
+ const eligible=[...template.sheets.values()].filter(s=>!s.hidden&&!s.protected);
+ const sheetCandidates=eligible.map(s=>({sheet:s.name,adultHint:/一般/.test(norm(s.name)),studentHint:/小中高|小中髙|学生|生徒/.test(norm(s.name))}));
+ const results=[],warnings=[];
+ for(const cat of categories){
+  const slots=cat.playerCount;if(!Number.isSafeInteger(slots)||slots<1||slots>30){warnings.push(cat.name+'：選手数を確認してください。');continue;}
+  const names=new Set([cat.name,...(cat.aliases??[])].map(norm));const hits=[];
+  for(const s of eligible)for(const [ref,c] of s.cells){if(c.kind!=='fixed'||!names.has(norm(c.text)))continue;const [a,b]=span(s,ref);if(a.col!==address(ref).col||a.row!==address(ref).row||a.row!==b.row||b.col-a.col>80||b.col===a.col)continue;hits.push({s,a,b,ref});}
+  const adult=hits.filter(h=>sheetCandidates.find(x=>x.sheet===h.s.name)?.adultHint&&!sheetCandidates.find(x=>x.sheet===h.s.name)?.studentHint);
+  const choices=adult.length?adult:hits.filter(h=>!sheetCandidates.find(x=>x.sheet===h.s.name)?.studentHint);
+  if(choices.length!==1){warnings.push(cat.name+'：種目の入力領域を一意に特定できません。');continue;}
+  const {s,a,b,ref}=choices[0],headerRow=a.row+1,firstRow=a.row+2,heads=[];
+  for(let col=a.col;col<=b.col;col++){const h=letters(col)+headerRow,c=s.cells.get(h);if(c?.kind!=='fixed')continue;const [x,y]=span(s,h);if(x.col!==col||x.row!==headerRow||y.row!==headerRow||y.col>b.col)continue;heads.push({ref:h,label:c.text,key:keyFor(c.text),left:col,right:y.col});}
+  const rolesOn=printedRoles(s),firstRoles=Array.from({length:slots},(_,i)=>(rolesOn.get(firstRow+i)??[]).filter(m=>m.col>=a.col&&m.col<=b.col));
+  const fixedTka=slots===3&&firstRoles.every(x=>x.length===1)&&new Set(firstRoles.map(x=>x[0].role)).size===3&&new Set(firstRoles.map(x=>x[0].col)).size===1;
+  const fields=[],issues=[];
+  for(const h of heads){
+   const group=h.key==='rank'||h.key==='teamName',positions=[];
+   for(let i=0;i<(group?1:slots);i++){
+    const row=firstRow+i,possible=[];for(let col=h.left;col<=h.right;col++){
+     const cell=letters(col)+row;if(!blank(s,cell))continue;const [x,y]=span(s,cell);
+     if(y.col>h.right||y.row!==row+(group?slots-1:0))continue;
+     if(fixedTka&&!group&&col<=firstRoles[i][0].col)continue;
+     possible.push({cell,mergeWidth:y.col-x.col+1,mergeHeight:y.row-x.row+1,offset:i,role:fixedTka&&!group?firstRoles[i][0].role:null});
+    }
+    if(possible.length!==1){issues.push(h.label+'：入力先が一意ではありません。');break;}positions.push(possible[0]);
+   }
+   if(positions.length===(group?1:slots))fields.push({key:h.key,label:h.label,header:h.ref,scope:group?'team':'player',positions,requiresReview:['unknown','note','teamName'].includes(h.key)});
+  }
+  // At least the name column must be identified. Ambiguous fields prevent a
+  // structural certification; candidates remain available for manual review.
+  const complete=fields.length===heads.length&&fields.filter(f=>f.key==='name').length===1;
+  const fixedByRow=new Map();for(const [r,c] of s.cells){if(c.kind==='blank')continue;const p=address(r);if(!fixedByRow.has(p.row))fixedByRow.set(p.row,[]);fixedByRow.get(p.row).push([p,c]);}
+  let capacity=0;
+  if(complete)for(let block=0;block<1000;block++){
+   const top=firstRow+block*slots,bottom=top+slots-1;
+   // A fixed footer or unrelated annotation beginning on this row outside
+   // the region stops automatic scanning; printed roles are permitted.
+   let valid=true;
+   for(let row=top;row<=bottom&&valid;row++)for(const [p,c] of fixedByRow.get(row)??[]){if(p.col>=a.col&&p.col<=b.col){if(!fixedTka||c.kind!=='fixed'||p.col!==firstRoles[0][0].col||roleLabel(c.text)!==firstRoles[p.row-top][0].role){valid=false;break;}}else if(c.kind==='fixed'&&p.col<a.col&&!roleLabel(c.text)){valid=false;break;}}
+   if(!valid)break;
+   for(const f of fields)for(const p of f.positions){const x=address(p.cell),r=x.letters+(x.row+block*slots);if(!blank(s,r)){valid=false;break;}const [lo,hi]=span(s,r);if(hi.col-lo.col+1!==p.mergeWidth||hi.row-lo.row+1!==p.mergeHeight){valid=false;break;}}
+   if(!valid)break;capacity++;
+  }
+  if(!capacity)issues.push('入力枠の繰り返し構造を確認してください。');
+  results.push({categoryId:cat.id,name:cat.name,sheet:s.name,header:ref,left:a.col,right:b.col,firstRow,step:slots,capacity,finalRow:capacity?firstRow+capacity*slots-1:null,fixedTka,fields,issues,requiresConfirmation:true});
+ }
+ // Common labels can occupy a merged label or visually overflow into
+ // unmerged cells. Prefer a structurally distinct destination; when there
+ // is only a continuous styled band, use column widths solely as a tentative
+ // candidate and retain all alternatives for explicit human confirmation.
+ const commonKeys=new Map([['本協会加盟済クラブ名','clubName'],['クラブ名','clubName'],['連絡責任者名','contactName'],['連絡責任者','contactName'],['電話','phone'],['電話番号','phone']]);
+ const common=[];
+ for(const sheet of eligible.filter(s=>results.some(r=>r.sheet===s.name))){
+  const top=Math.min(...results.filter(r=>r.sheet===sheet.name).map(r=>r.firstRow)),columns=nodes(sheet.doc,'col').map(c=>({min:Number(c.getAttribute('min')),max:Number(c.getAttribute('max')),width:Number(c.getAttribute('width')),hidden:c.getAttribute('hidden')==='1'}));
+  const width=col=>{const match=columns.filter(c=>col>=c.min&&col<=c.max);return match.length===1&&!match[0].hidden&&Number.isFinite(match[0].width)&&match[0].width>0?match[0].width:null;};
+  for(const [ref,c] of sheet.cells){const a=address(ref),key=commonKeys.get(norm(c.text));if(a.row>=top||c.kind!=='fixed'||!key||mergedInterior(ref,sheet.merges))continue;
+   const [lo,hi]=span(sheet,ref),candidates=[];
+   // Never look beyond a fixed/unknown cell or past a bounded adjacent band.
+   for(let col=hi.col+1;col<=hi.col+12;col++){const r=letters(col)+a.row,cell=sheet.cells.get(r);if(!cell||cell.kind!=='blank')break;if(blank(sheet,r))candidates.push(r);}
+   let preferred=null,reason='入力先を一意に特定できません。';
+   if(candidates.length===1){preferred=candidates[0];reason='隣接する入力可能セルが1か所です。';}
+   else if(candidates.length>1){
+    const first=candidates[0],firstSpan=span(sheet,first);if(firstSpan[1].col>firstSpan[0].col&&address(first).col===hi.col+1){preferred=first;reason='見出し直後の独立した結合セル候補です。';}
+    else if(lo.col!==hi.col&&address(first).col===hi.col+1){preferred=first;reason='結合見出しの直後の空欄候補です。';}
+    else if(lo.col===hi.col&&lo.row===hi.row){
+     const required=[...String(c.text).trim()].reduce((n,ch)=>n+(/[^\u0020-\u007e\uff61-\uff9f]/.test(ch)?2:1),0);
+     let available=width(a.col);if(available!==null)for(const r of candidates){const col=address(r).col;if(col!==a.col+1+candidates.indexOf(r))break;if(available>=required){preferred=r;reason='列幅から見出しの表示範囲を推定した候補です。実際の表示を確認してください。';break;}const w=width(col);if(w===null)break;available+=w;}
+    }
+   }
+   common.push({sheet:sheet.name,key,label:c.text,header:ref,candidates,preferred,reason,requiresReview:true});
+  }
+ }
+ // Repeated labels and competing destinations must not be auto-selected.
+ const conflicts=common.filter(c=>common.some(x=>x!==c&&x.sheet===c.sheet&&(x.key===c.key||c.preferred&&x.preferred===c.preferred)));for(const c of conflicts){c.preferred=null;c.reason='同一項目または入力候補が重複しています。';}
+
+ return {sheetCandidates,regions:results,common,warnings};
+}
+
+// Expand only a structurally certified band of independent adjacent regions.
+// Re-derive regions from the original, not from untrusted saved cell bounds.
+// A new ZIP/worksheet is returned; the input template and its bytes are untouched.
+// Unsupported references/row styles must be reviewed for split export instead.
+export async function expandEntryRegistrationTemplate(template,categories,counts){
+ const refuse=reason=>fail('申込枠を安全に拡張できません：'+reason+'。分割出力等を確認してください。');
+ if(!Array.isArray(categories)||categories.length<1||categories.length>30||new Set(categories.map(c=>c.id)).size!==categories.length||!counts||typeof counts!=='object'||Array.isArray(counts)||Object.keys(counts).some(k=>!categories.some(c=>c.id===k)))refuse('種目・件数が不正です');
+ for(const c of categories)if(!Object.hasOwn(counts,c.id)||!Number.isSafeInteger(counts[c.id])||counts[c.id]<0||counts[c.id]>1000)refuse('件数が範囲外です');
+ const layout=inspectEntryRegistrationLayout(template,categories),regions=layout.regions;
+ if(regions.length!==categories.length||regions.some(r=>!r.capacity||r.issues.length))refuse('入力領域が未確定です');
+ const growth=new Map(regions.map(r=>[r.categoryId,Math.max(0,counts[r.categoryId]-r.capacity)*r.step]));
+ if(![...growth.values()].some(Boolean))return {template,layout,expanded:false,capacities:Object.fromEntries(regions.map(r=>[r.categoryId,r.capacity]))};
+ // No reference rewriting yet: refuse any potentially affected formula,
+ // defined name (including print area), table, drawing, or unsupported XML.
+ const book=await xml(template.zip,'xl/workbook.xml');
+ if(nodes(book,'definedName').length||[...template.sheets.values()].some(s=>nodes(s.doc,'f').length)||[...template.zip.entries.keys()].some(p=>/^xl\/(?:tables|drawings|charts|pivotTables|pivotCache|comments|threadedComments|calcChain|externalLinks)\b/i.test(p)))refuse('数式・名前付き範囲・関連オブジェクトの参照を維持できません');
+ const changes=new Map();
+ for(const sheetName of new Set(regions.filter(r=>growth.get(r.categoryId)).map(r=>r.sheet))){
+  const rs=regions.filter(r=>r.sheet===sheetName).sort((a,b)=>a.left-b.left),start=rs[0].firstRow,end=rs[0].finalRow,extra=Math.max(...rs.map(r=>growth.get(r.categoryId)));
+  if(rs.some((r,i)=>r.firstRow!==start||r.finalRow!==end||i&&r.left<=rs[i-1].right||growth.get(r.categoryId)&&r.capacity<3)||extra>3000||end+extra>1048576)refuse('独立した連続枠または中間枠を確認できません');
+  const source=template.sheets.get(sheetName),doc=await xml(template.zip,source.path),allowed=new Set(['sheetPr','dimension','sheetViews','sheetFormatPr','cols','sheetData','mergeCells','printOptions','pageMargins','pageSetup','headerFooter']);
+  if([...doc.documentElement.children].some(n=>n.namespaceURI!==NS||!allowed.has(n.localName))||nodes(doc,'pageSetup').some(n=>n.hasAttributeNS(REL,'id')))refuse('シート固有の設定を維持できません');
+  const data=nodes(doc,'sheetData')[0],rowNodes=kids(data,'row'),byRow=new Map();
+  for(const row of rowNodes){const no=Number(row.getAttribute('r'));if(!Number.isSafeInteger(no)||no<1||no+extra>1048576||byRow.has(no)||[...row.children].some(n=>n.namespaceURI!==NS||n.localName!=='c'))refuse('行構造が未対応です');byRow.set(no,row);}
+  const rowStyle=row=>JSON.stringify([...row.attributes].filter(a=>!['r','spans'].includes(a.name)).map(a=>[a.name,a.value]).sort((a,b)=>a[0].localeCompare(b[0])));
+  const exemplar=byRow.get(start);if(!exemplar||Array.from({length:end-start+1},(_,i)=>byRow.get(start+i)).some(row=>!row||rowStyle(row)!==rowStyle(exemplar)))refuse('横並び種目で行高・行書式が異なります');
+  const owner=(left,right)=>rs.find(r=>r.left<=left&&right<=r.right);
+  const cellRef=(c)=>address(c.getAttribute('r'));
+  const allowedRole=(r,ref,c)=>r.fixedTka&&c.kind==='fixed'&&roleLabel(c.text)!==null&&r.fields.some(f=>f.positions.some(p=>p.role===roleLabel(c.text)&&address(p.cell).col>address(ref).col));
+  for(const [ref,c] of source.cells){const a=address(ref);if(a.row<start||a.row>end)continue;const r=owner(a.col,a.col);if(!r||c.kind!=='blank'&&!allowedRole(r,ref,c)||[...c.node.attributes].some(x=>!['r','s','t'].includes(x.name))||[...c.node.children].some(n=>n.namespaceURI!==NS||!['v','is'].includes(n.localName)))refuse('種目外のセル・固定情報・セル属性を保護できません');}
+  const mergeNode=nodes(doc,'mergeCells')[0],mergeList=mergeNode?kids(mergeNode,'mergeCell'):[];
+  const pairs=mergeList.map(n=>({n,range:n.getAttribute('ref').split(':').map(address)}));
+  for(const {range:[a,b]} of pairs){if(!a||!b)refuse('結合セルが不正です');if(b.row<start||a.row>end)continue;const r=owner(a.col,b.col);if(a.row<start||b.row>end||!r||Math.floor((a.row-start)/r.step)!==Math.floor((b.row-start)/r.step))refuse('種目・枠をまたぐ結合セルがあります');}
+  const rows=new Map(),addRow=(n,original)=>{if(rows.has(n))refuse('行が重複しています');const row=original.cloneNode(false);row.setAttribute('r',String(n));rows.set(n,row);return row;};
+  const cloneCell=(c,n)=>{const a=cellRef(c),cl=c.cloneNode(true);cl.setAttribute('r',a.letters+n);rows.get(n).append(cl);};
+  for(const [n,row] of byRow)if(n<start||n>end){const to=n>end?n+extra:n;addRow(to,row);for(const c of kids(row,'c'))cloneCell(c,to);}
+  for(let n=start;n<=end+extra;n++)addRow(n,exemplar);
+  const move=(r,n)=>n>=end-r.step+1?n+growth.get(r.categoryId):n;
+  for(let n=start;n<=end;n++)for(const c of kids(byRow.get(n),'c')){const r=owner(cellRef(c).col,cellRef(c).col);cloneCell(c,move(r,n));}
+  // Copy the immediately preceding complete middle block, not the first or
+  // last block; its bottom border is an internal divider, not a table edge.
+  for(const r of rs){const delta=growth.get(r.categoryId),middle=end-2*r.step+1,last=end-r.step+1;
+   for(let d=0;d<delta;d++){const from=middle+d%r.step,to=last+d;for(const c of kids(byRow.get(from),'c')){const a=cellRef(c);if(a.col>=r.left&&a.col<=r.right)cloneCell(c,to);}}
+  }
+  for(const row of rows.values()){const cells=kids(row,'c').sort((a,b)=>cellRef(a).col-cellRef(b).col);if(new Set(cells.map(c=>c.getAttribute('r'))).size!==cells.length)refuse('入力セルが重複しています');row.replaceChildren(...cells);}
+  data.replaceChildren(...[...rows.entries()].sort((a,b)=>a[0]-b[0]).map(([,row])=>row));
+  if(mergeNode){const next=[],cloneMerge=(n,a,b,offset)=>{const m=n.cloneNode(true);m.setAttribute('ref',a.letters+(a.row+offset)+':'+b.letters+(b.row+offset));next.push(m);};
+   for(const {n,range:[a,b]} of pairs){if(b.row<start){next.push(n.cloneNode(true));continue;}if(a.row>end){cloneMerge(n,a,b,extra);continue;}const r=owner(a.col,b.col),delta=growth.get(r.categoryId),middle=end-2*r.step+1,last=end-r.step+1;cloneMerge(n,a,b,a.row>=last?delta:0);if(a.row>=middle&&b.row<last)for(let d=0;d<delta;d+=r.step)cloneMerge(n,a,b,r.step+d);}
+   if(new Set(next.map(n=>n.getAttribute('ref'))).size!==next.length)refuse('結合セルが重複しています');mergeNode.replaceChildren(...next);mergeNode.setAttribute('count',String(next.length));
+  }
+  const dimension=nodes(doc,'dimension')[0];if(dimension){const range=dimension.getAttribute('ref').split(':').map(address);if(range.length!==2||range.some(a=>!a)||range[1].row<end||range[1].row+extra>1048576)refuse('印刷対象のシート範囲を確認できません');const [a,b]=range;dimension.setAttribute('ref',a.letters+a.row+':'+b.letters+(b.row+extra));}
+  changes.set(source.path,enc.encode(new XMLSerializer().serializeToString(doc)));
+ }
+ const expanded=await openTemplate(zipWrite(template.zip,changes));
+ // Check every original field anchor (including merged interiors/printed TKA)
+ // over the exact effective capacity; no writes are made during expansion.
+ const capacities=Object.fromEntries(regions.map(r=>[r.categoryId,r.capacity+growth.get(r.categoryId)/r.step]));
+ for(const r of regions){const s=expanded.sheets.get(r.sheet),markers=r.fixedTka?printedRoles(s):null;for(const f of r.fields)for(const p of f.positions)for(let i=0;i<capacities[r.categoryId];i++){const a=address(p.cell),ref=a.letters+(a.row+i*r.step);if(s.cells.get(ref)?.kind!=='blank'||mergedInterior(ref,s.merges)||p.role&&roleAt(markers,ref)?.role!==p.role)refuse('拡張後の入力位置を照合できません');}}
+ return {template:expanded,layout,expanded:true,capacities};
+}
+
 // The explicit reusable settings contain layout only; no player, manual or
 // submission values are retained. Browser storage is not a server backup.
 // Application values and preview stay in the current page only. No PII
@@ -244,37 +392,48 @@ export function openEntryExport({parent,tournament,call,save=null,canWrite=()=>t
  const L=(label,n)=>{const l=E('label',label);l.append(n);return l};
  const S=(choices)=>{const s=E('select');for(const [value,label] of choices){const o=E('option',label);o.value=value;s.append(o)}return s};
  const root=E('section');root.className='form';const title=E('h2','Excel申込書作成'),status=E('p'),year=I('number',Number(tournament.eventDate.slice(0,4))),file=I('file'),mapping=E('div'),preview=E('div');file.accept='.xlsx,.xls';year.min='1900';year.max='9999';status.setAttribute('role','status');status.setAttribute('aria-live','polite');
- let snapshot=null,template=null,rows=[],closed=false,loadEpoch=0,approvedPlan=null,exporting=false,originalBytes=null,originalRef=null,selectedOriginal=null,loadingOriginals=false;
+ let snapshot=null,template=null,rows=[],closed=false,loadEpoch=0,approvedPlan=null,exporting=false,originalBytes=null,originalRef=null,selectedOriginal=null,loadingOriginals=false,registeredPlan=null,registrationVersion=null;
  function say(text,error=false){status.className='stage-system-message stage-system-message--'+(error?'error':text.includes('読み込んでいます')?'processing':/保存しました|作成しました|読み込みました|訂正しました/.test(text)?'success':'neutral');status.textContent=text;status.dataset.skyTransient=status.classList.contains('stage-system-message--success')?'true':'false';}
  const ask=(title,message,action='実行する')=>window.SMD1UIConfirm?.ask({owner:root,inlineOwner:true,title,message,action})??Promise.resolve(false);
  function resetPreview(){approvedPlan=null;preview.replaceChildren();download.disabled=true;saveMapping.disabled=true;if(save){sharedSave.disabled=true;archiveSave.disabled=true;}}
  const close=B('✕ 閉じる',()=>{closed=true;loadEpoch++;root.remove();});
  const refresh=B('承認済み情報・原本を読み込む',async()=>{
-  const epoch=++loadEpoch;refresh.disabled=true;sharedLoad.disabled=true;resetPreview();mapping.replaceChildren();rows=[];addMapping.disabled=addManual.disabled=review.disabled=restoreMapping.disabled=true;snapshot=template=originalBytes=originalRef=null;if(save)originalSave.disabled=true;
+  const epoch=++loadEpoch;refresh.disabled=true;sharedLoad.disabled=true;resetPreview();mapping.replaceChildren();rows=[];addMapping.disabled=addManual.disabled=review.disabled=restoreMapping.disabled=true;snapshot=template=originalBytes=originalRef=null;registeredPlan=null;registrationVersion=null;if(save)originalSave.disabled=true;
   try{if(!file.files?.[0]&&!selectedOriginal&&save){say('保存済み原本を読み込んでいます…');const r=await call('document-read',{mode:'original-list',tournamentId:tournament.tournamentId});if(closed||epoch!==loadEpoch||!root.isConnected)return;const c=r.originals?.[0];if(c){const x=await call('document-read',{mode:'original',tournamentId:tournament.tournamentId,version:c.version});const bytes=Uint8Array.from(atob(x.fileBase64),v=>v.charCodeAt(0));if(bytes.length!==x.sizeBytes||x.contentHash!==c.contentHash||await sha(bytes)!==c.contentHash)throw Error('保存済み原本を照合できませんでした。');if(closed||epoch!==loadEpoch||!root.isConnected)return;selectedOriginal={bytes,version:c.version,contentHash:c.contentHash};originalState.textContent='保存原本 第'+c.version+'版を選択中';}}if(!file.files?.[0]&&!selectedOriginal){advanced.open=true;throw Error('協会のExcel申込書を選択してください。');}const y=Number(year.value);if(!Number.isSafeInteger(y)||y<1900||y>9999)throw Error('協会登録年度を確認してください。');say('申込書を読み込んでいます…');const picked=selectedOriginal,bytes=picked?picked.bytes:new Uint8Array(await file.files[0].arrayBuffer()),t=await openTemplate(bytes),s=await call('export',{tournamentId:tournament.tournamentId,associationYear:y});if(closed||!root.isConnected||epoch!==loadEpoch)return;
    template=t;snapshot=s;originalBytes=bytes;originalRef=picked?{version:picked.version,contentHash:picked.contentHash}:null;if(save)originalSave.disabled=!!originalRef;const d=E('details'),sum=E('summary','原本のシート・セル位置を確認');d.append(sum);for(const sh of templateSummary(t)){d.append(E('h3',sh.name+(sh.hidden?'（非表示）':sh.protected?'（保護）':'')),E('p','空欄の候補：'+sh.blankCount+'セル'));for(const c of sh.cells)d.append(E('p',c.ref+'：'+c.text));}mapping.append(d);
    let restored=null,warning='';
-   if(save){try{const x=await call('document-read',{mode:'layout',templateHash:await sha(enc.encode(templateIdentity(t)))});if(closed||epoch!==loadEpoch||!root.isConnected)return;if(x.settings)restored=restoreMappings(t,s,x.settings);}catch{warning='共有設定を照合できません。手動で確認してください。';}}
+   if(save){const registration=await call('document-read',{mode:'registration-layout',tournamentId:tournament.tournamentId});if(closed||epoch!==loadEpoch||!root.isConnected)return;if(registration.settings){if(tournament.version!==undefined&&s.version!==tournament.version)throw Error('大会設定が更新されました。大会一覧を更新してから再読み込みしてください。');registrationVersion=registration.version;mapping.append(B('大会の転記設定を修正',()=>editRegistered(t,bytes,registration,s.version)));const prepared=await prepareRegisteredEntryExport(t,bytes,tournament.categories,s,registration.settings);if(closed||epoch!==loadEpoch||!root.isConnected)return;registeredPlan=prepared;template=prepared.template;restored=[...prepared.mappings,...prepared.common];mapping.append(E('p',prepared.expanded?'登録済みの転記設定に基づいて不足枠を拡張しました。':'大会登録時の転記設定を読み込みました。'));}}
+   if(save&&!registeredPlan){try{const x=await call('document-read',{mode:'layout',templateHash:await sha(enc.encode(templateIdentity(t)))});if(closed||epoch!==loadEpoch||!root.isConnected)return;if(x.settings)restored=restoreMappings(t,s,x.settings);}catch{warning='共有設定を照合できません。手動で確認してください。';}}
    if(!restored&&!warning){try{const raw=localStorage.getItem(mappingKey(t));if(raw){if(raw.length>64000)throw Error();restored=restoreMappings(t,s,JSON.parse(raw));}}catch{ /* local storage may be unavailable; do not require it */ }}
    if(closed||epoch!==loadEpoch||!root.isConnected)return;
    const suggested=restored?null:suggestEntryMappings(t,s);const chosen=restored??suggested.mappings;
    for(const m of chosen)addRow(m.source==='manual',m);
-   const candidates=nameCellCandidates(t);if(candidates.length){const detail=E('details');detail.append(E('summary','氏名入力先の候補（確認が必要）'));for(const c of candidates)detail.append(E('p',c.sheet+' '+c.header+'（'+c.label+'） → '+c.cell));mapping.append(detail);}
+   const candidates=registeredPlan?[]:nameCellCandidates(t);if(candidates.length){const detail=E('details');detail.append(E('summary','氏名入力先の候補（確認が必要）'));for(const c of candidates)detail.append(E('p',c.sheet+' '+c.header+'（'+c.label+'） → '+c.cell));mapping.append(detail);}
    if(suggested?.warnings.length)for(const w of suggested.warnings)mapping.append(E('p','⚠️ '+w));
-   const check=planExport(t,s,rows.map(r=>r.read()));advanced.open=!!(warning||check.errors.length||suggested?.warnings.length);if(warning)mapping.append(E('p',warning));
-   restoreMapping.disabled=false;if(save)sharedLoad.disabled=false;addMapping.disabled=addManual.disabled=review.disabled=false;
-   say('承認済み '+s.applications.length+'組。'+(restored?'保存した入力設定を読み込みました。':chosen.length?'入力候補を設定しました。':'入力先を確認してください。')+' 出力前に内容・不足項目を確認してください。');if(s.warnings.length)mapping.append(E('p','⚠️ 退会済み・情報不足の選手がいます。申請内容を確認してください。'));
+   const check=planExport(template,s,rows.map(r=>r.read()));advanced.open=!!(warning||check.errors.length||suggested?.warnings.length);if(warning)mapping.append(E('p',warning));
+   restoreMapping.disabled=!!registeredPlan;if(save)sharedLoad.disabled=!!registeredPlan;addMapping.disabled=addManual.disabled=!!registeredPlan;review.disabled=false;
+   say('承認済み '+s.applications.length+'組。'+(registeredPlan?(registeredPlan.expanded?'登録済み設定で入力枠を拡張しました。':'登録済み転記設定を読み込みました。'):restored?'保存した入力設定を読み込みました。':chosen.length?'入力候補を設定しました。':'入力先を確認してください。')+' 出力前に内容・不足項目を確認してください。');if(s.warnings.length)mapping.append(E('p','⚠️ 退会済み・情報不足の選手がいます。申請内容を確認してください。'));
   }catch(e){if(!closed&&root.isConnected&&epoch===loadEpoch)say(e.code?'申請情報を取得できませんでした。':e.message||'原本を読み込めませんでした。',true)}finally{if(!closed&&root.isConnected&&epoch===loadEpoch)refresh.disabled=false;}
  });
+ // Use the original, not the expanded export copy, and re-confirm all anchors.
+ async function editRegistered(t,bytes,registration,tournamentVersion){
+  if(!save||!canWrite()||closed||exporting||loadingOriginals||!bytes||!Number.isSafeInteger(tournamentVersion))return;
+  const epoch=++loadEpoch;resetPreview();rows=[];registeredPlan=null;registrationVersion=null;mapping.replaceChildren();addMapping.disabled=addManual.disabled=review.disabled=restoreMapping.disabled=sharedLoad.disabled=true;advanced.open=true;
+  const edit=E('section');edit.append(E('h3','大会の転記設定を修正'),E('p','過去版は保持します。現在の原本・種目の入力位置を確認してください。'));mapping.append(edit);
+  const hash=await sha(bytes);if(closed||epoch!==loadEpoch||!edit.isConnected)return;const settings=registration.settings,seed=settings.templateHash===hash?settings:null;
+  const editor=mountRegistrationMappingEditor(edit,t,tournament.categories,seed),note=E('p');note.setAttribute('role','status');const check=B('架空Excelを検証',async()=>{try{const v=editor.read();if(v.errors.length||!v.confirmed)throw Error('転記設定を確認してください。');const sig=JSON.stringify([v.rows,v.common]);const counts=Object.fromEntries(tournament.categories.map(c=>[c.id,1]));await previewRegistrationExport(t,tournament.categories,v.rows,v.common,counts);if(closed||epoch!==loadEpoch||!edit.isConnected)return;confirmed=sig;note.textContent='架空Excelの転記を検証しました。';}catch(e){confirmed=null;note.textContent=e.message;}});let confirmed=null;
+  const apply=B('転記設定を保存',async()=>{if(exporting||!canWrite()||closed||epoch!==loadEpoch||!edit.isConnected)return;const v=editor.read(),sig=JSON.stringify([v.rows,v.common]);if(v.errors.length||!v.confirmed||confirmed!==sig){note.textContent='変更後の転記設定を確認し、架空Excelを検証してください。';return;}if(!await ask('大会の転記設定を保存','大会の転記設定を新しい版として保存しますか？ 過去の提出用ファイルは変更しません。','保存')||closed||epoch!==loadEpoch||!canWrite())return;const after=editor.read();if(!after.confirmed||after.errors.length||JSON.stringify([after.rows,after.common])!==sig)return;exporting=true;apply.disabled=true;try{await save({mode:'registration-layout',expectedVersion:registration.version,tournamentId:tournament.tournamentId,tournamentVersion,reviewed:true,layout:{version:1,templateHash:hash,rows:v.rows,common:v.common},templateBase64:encode(bytes)},async()=>{if(closed||epoch!==loadEpoch)return;await refresh.onclick();});}catch(e){if(!closed)note.textContent='転記設定を保存できませんでした。大会一覧・原本・設定版を更新して確認してください。';}finally{exporting=false;apply.disabled=false;}});edit.append(note,A(check,apply));
+ }
  function addRow(manual,initial=null){if(!template||!snapshot)return;resetPreview();const box=E('fieldset'),sheet=S([...template.sheets.values()].filter(s=>!s.hidden&&!s.protected).map(s=>[s.name,s.name])),cell=I('text',''),cat=S([...new Map(snapshot.applications.map(a=>[a.categoryId,a.category]))]),source=S([]),step=I('number',1),capacity=I('number',1),required=I('checkbox'),value=I('text','');required.checked=true;cell.placeholder='例：F17';cell.maxLength=10;step.min=capacity.min='1';capacity.value=String(snapshot.applications.filter(a=>a.categoryId===cat.value).length||1);
   function setSources(){source.replaceChildren(...sourceOptions(snapshot,cat.value).map(([k,label])=>{const o=E('option',label);o.value=k;return o}));const name=sourceOptions(snapshot,cat.value).find(([k])=>k==='player|1|name');if(name)source.value=name[0];resetPreview()}
   cat.onchange=setSources;if(initial?.categoryId)cat.value=initial.categoryId;setSources();if(initial){sheet.value=initial.sheet;cell.value=initial.cell;if(manual)value.value='';else{source.value=initial.source;step.value=initial.step;capacity.value=initial.capacity;required.checked=initial.required;}}const row={box,read:()=>manual?{sheet:sheet.value,cell:cell.value.trim().toUpperCase(),source:'manual',value:value.value}:{categoryId:cat.value,source:source.value,sheet:sheet.value,cell:cell.value.trim().toUpperCase(),step:Number(step.value),capacity:Number(capacity.value),required:required.checked}};rows.push(row);
-  box.append(E('legend',manual?'共通・手入力項目':'繰り返し入力項目'),...(manual?[L('入力する値（例：クラブ名・連絡先）',value)]:[L('種目',cat),L('入力する情報',source)]),L('入力先シート',sheet),L('最初のセル',cell),...(manual?[]:[L('1組ごとの行間隔（トリダブは例：3）',step),L('用紙の入力枠数',capacity),L('必須項目',required)]),B('この設定を削除',()=>{rows=rows.filter(r=>r!==row);box.remove();resetPreview()}));box.addEventListener('input',resetPreview);box.addEventListener('change',resetPreview);mapping.append(box);
+  box.append(E('legend',manual?'共通・手入力項目':'繰り返し入力項目'),...(manual?[L('入力する値（例：クラブ名・連絡先）',value)]:[L('種目',cat),L('入力する情報',source)]),L('入力先シート',sheet),L('最初のセル',cell),...(manual?[]:[L('1組ごとの行間隔（トリダブは例：3）',step),L('用紙の入力枠数',capacity),L('必須項目',required)]),B('この設定を削除',()=>{rows=rows.filter(r=>r!==row);box.remove();resetPreview()}));if(registeredPlan){for(const control of box.querySelectorAll('input,select,button'))if(!manual||control!==value)control.disabled=true;if(manual)value.placeholder={clubName:'クラブ名',contactName:'連絡責任者名',phone:'電話番号'}[initial?.key]??'入力値';}box.addEventListener('input',resetPreview);box.addEventListener('change',resetPreview);mapping.append(box);
  }
- const addMapping=B('＋ 入力項目追加',()=>addRow(false)),addManual=B('＋ 共通項目追加',()=>addRow(true)),review=B('入力先・不足項目を確認',()=>{resetPreview();try{const settings=rows.map(r=>r.read()),p=planExport(template,snapshot,settings);preview.append(E('h3',p.errors.length?'確認が必要な項目':'出力プレビュー'));for(const error of p.errors.slice(0,100))preview.append(E('p','⚠️ '+error));if(!p.errors.length){for(const a of snapshot.applications){const row=E('article');row.append(E('h3',a.category+(a.rank?'・'+a.rank:'')),E('p',a.players.map(x=>x.name??'氏名未設定').join('、')));preview.append(row);}preview.append(E('p','Excelを開いて必要項目・印刷内容を確認してください。'));}const cells=E('details');cells.append(E('summary','入力位置と入力値の詳細（'+p.writes.length+'セル）'));for(const w of p.writes.slice(0,300))cells.append(E('p',w.sheet+'!'+w.ref+'：'+w.value));if(p.writes.length>300)cells.append(E('p','全'+p.writes.length+'セル（先頭300セルを表示）'));preview.append(cells);if(!p.errors.length){approvedPlan=settings;download.disabled=saveMapping.disabled=false;if(save)sharedSave.disabled=archiveSave.disabled=false;say('入力位置と値を確認し、原本コピーを作成してください。');}else say('不足や重複を修正してください。',true);}catch(e){say(e.message,true)}});
- const saveMapping=B('入力設定をこの端末に保存',()=>{if(!approvedPlan||!template||!snapshot)return;try{const settings=reusableMappings(template,snapshot,approvedPlan),raw=JSON.stringify(settings);if(raw.length>64000)throw Error('保存設定が大きすぎます。');localStorage.setItem(mappingKey(template),raw);say('入力位置だけを保存しました。選手・手入力の値は保存していません。')}catch(e){say(e.message||'設定を保存できませんでした。',true)}});
- const restoreMapping=B('保存した入力設定を読み込む',async()=>{if(!template||!snapshot)return;try{const raw=localStorage.getItem(mappingKey(template));if(!raw||raw.length>64000)throw Error('この原本の保存設定がありません。');const t=template,s=snapshot,epoch=loadEpoch,settings=restoreMappings(t,s,JSON.parse(raw));if(rows.length&&!await ask('入力設定の置き換え','現在の入力設定を置き換えますか？','置き換える'))return;if(closed||!root.isConnected||t!==template||s!==snapshot||epoch!==loadEpoch)return;for(const r of rows)r.box.remove();rows=[];resetPreview();for(const m of settings)addRow(m.source==='manual',m);say('設定を読み込みました。共通項目は再入力し、入力先・年度を確認してください。')}catch(e){say(e.message||'設定を読み込めませんでした。',true)}});
+ const addMapping=B('＋ 入力項目追加',()=>addRow(false)),addManual=B('＋ 共通項目追加',()=>addRow(true)),review=B('入力先・不足項目を確認',()=>{resetPreview();try{const settings=rows.map(r=>r.read()),p=planExport(template,snapshot,settings);preview.append(E('h3',p.errors.length?'確認が必要な項目':'出力プレビュー'));for(const error of p.errors.slice(0,100))preview.append(E('p','⚠️ '+error));if(!p.errors.length){for(const a of snapshot.applications){const row=E('article');row.append(E('h3',a.category+(a.rank?'・'+a.rank:'')),E('p',a.players.map(x=>x.name??'氏名未設定').join('、')));preview.append(row);}preview.append(E('p','Excelを開いて必要項目・印刷内容を確認してください。'));}const cells=E('details');cells.append(E('summary','入力位置と入力値の詳細（'+p.writes.length+'セル）'));for(const w of p.writes.slice(0,300))cells.append(E('p',w.sheet+'!'+w.ref+'：'+w.value));if(p.writes.length>300)cells.append(E('p','全'+p.writes.length+'セル（先頭300セルを表示）'));preview.append(cells);if(!p.errors.length){approvedPlan=settings;download.disabled=false;saveMapping.disabled=!!registeredPlan;if(save){sharedSave.disabled=!!registeredPlan;archiveSave.disabled=false;}say('入力位置と値を確認し、原本コピーを作成してください。');}else say('不足や重複を修正してください。',true);}catch(e){say(e.message,true)}});
+ const saveMapping=B('入力設定をこの端末に保存',()=>{if(registeredPlan||!approvedPlan||!template||!snapshot)return;try{const settings=reusableMappings(template,snapshot,approvedPlan),raw=JSON.stringify(settings);if(raw.length>64000)throw Error('保存設定が大きすぎます。');localStorage.setItem(mappingKey(template),raw);say('入力位置だけを保存しました。選手・手入力の値は保存していません。')}catch(e){say(e.message||'設定を保存できませんでした。',true)}});
+ const restoreMapping=B('保存した入力設定を読み込む',async()=>{if(registeredPlan||!template||!snapshot)return;try{const raw=localStorage.getItem(mappingKey(template));if(!raw||raw.length>64000)throw Error('この原本の保存設定がありません。');const t=template,s=snapshot,epoch=loadEpoch,settings=restoreMappings(t,s,JSON.parse(raw));if(rows.length&&!await ask('入力設定の置き換え','現在の入力設定を置き換えますか？','置き換える'))return;if(closed||!root.isConnected||t!==template||s!==snapshot||epoch!==loadEpoch)return;for(const r of rows)r.box.remove();rows=[];resetPreview();for(const m of settings)addRow(m.source==='manual',m);say('設定を読み込みました。共通項目は再入力し、入力先・年度を確認してください。')}catch(e){say(e.message||'設定を読み込めませんでした。',true)}});
  const stable=s=>JSON.stringify({...s,generatedAt:null});
+ const checkRegistrationVersion=async()=>{if(registrationVersion===null)return;const r=await call('document-read',{mode:'registration-layout',tournamentId:tournament.tournamentId});if(r.version!==registrationVersion){resetPreview();throw Error('大会の転記設定が更新されました。再読み込みしてください。');}};
  const sha=async bytes=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),x=>x.toString(16).padStart(2,'0')).join('');
  const encode=bytes=>{let s='';for(let i=0;i<bytes.length;i+=8192)s+=String.fromCharCode(...bytes.subarray(i,i+8192));return btoa(s)};
  const retrieve=(bytes,name)=>{const url=URL.createObjectURL(new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})),a=E('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);};
@@ -306,12 +465,86 @@ export function openEntryExport({parent,tournament,call,save=null,canWrite=()=>t
 
  }catch{say('保存済みファイルの一覧を取得できませんでした。',true)}finally{loadingCopies=false;archiveList.disabled=false;}}
  const archiveList=B('保存済み提出用ファイル',refreshCopies);
- const sharedLoad=B('共有設定を読み込む',async()=>{if(!template||!snapshot||exporting)return;const t=template,s=snapshot,epoch=loadEpoch;sharedLoad.disabled=true;try{const x=await call('document-read',{mode:'layout',templateHash:await sha(enc.encode(templateIdentity(t)))});if(closed||epoch!==loadEpoch||t!==template||s!==snapshot)return;if(!x.settings)throw Error('この原本の共有設定はありません。');const settings=restoreMappings(t,s,x.settings);if(rows.length&&!await ask('入力設定の置き換え','現在の入力設定を置き換えますか？','置き換える'))return;if(closed||epoch!==loadEpoch||t!==template||s!==snapshot)return;for(const r of rows)r.box.remove();rows=[];resetPreview();for(const m of settings)addRow(m.source==='manual',m);say('共有設定を読み込みました。共通項目は再入力し、入力先・年度を確認してください。')}catch(e){say(e.code?'共有設定を取得できませんでした。':e.message,true)}finally{sharedLoad.disabled=!template;}});
- const sharedSave=B('共有設定に保存',async()=>{if(!save||!canWrite()||!approvedPlan||exporting)return;const t=template,s=snapshot,plan=approvedPlan;exporting=true;sharedSave.disabled=true;try{const settings=reusableMappings(t,s,plan),key=await sha(enc.encode(settings.identity)),prior=await call('document-read',{mode:'layout',templateHash:key});if(closed||!root.isConnected||plan!==approvedPlan||!canWrite())return;if(!await ask('入力設定の共有','入力位置のみを共有設定の第'+(prior.version+1)+'版として保存しますか？','保存')||closed||!root.isConnected||plan!==approvedPlan||!canWrite())return;await save({mode:'layout',expectedVersion:prior.version,settings},()=>{say('共有設定を保存しました。選手・手入力値は保存していません。')});}catch{say('共有設定を保存できませんでした。',true)}finally{exporting=false;sharedSave.disabled=!approvedPlan;}});
- const archiveSave=B('提出用ファイルを保存',async()=>{if(!save||!canWrite()||!approvedPlan||exporting)return;const t=template,s=snapshot,plan=approvedPlan,ref=originalRef,valid=()=>!closed&&root.isConnected&&plan===approvedPlan&&t===template&&s===snapshot&&canWrite();exporting=true;archiveSave.disabled=true;try{const fresh=await call('export',{tournamentId:tournament.tournamentId,associationYear:s.associationYear});if(!valid())return;if(stable(fresh)!==stable(s)){resetPreview();throw Error('申請・利用者情報が更新されました。再読み込みしてください。')}const bytes=await createSubmission(t,s,plan);if(bytes.length>524288)throw Error('保存上限512KBを超えました。端末へのダウンロードは可能です。');const prior=await call('document-read',{mode:'list',tournamentId:tournament.tournamentId}),version=prior.copies[0]?.version??0,snapshotHash=await sha(enc.encode(stable(s)));if(!valid())return;if(!await ask('提出用ファイルの保存','個人情報を含む提出用ファイルを第'+(version+1)+'版として管理者専用領域に保存しますか？'+(ref?'':' 原本の保存版は未記録です。')+' 協会には送信しません。','保存')||!valid())return;await save({mode:'copy',expectedVersion:version,tournamentId:tournament.tournamentId,associationYear:s.associationYear,snapshotHash,fileBase64:encode(bytes),...(ref?{originalVersion:ref.version,originalHash:ref.contentHash}:{})},async()=>{say('提出用ファイルを保存しました。協会への提出は管理者が行ってください。');await refreshCopies();});}catch(e){if(!closed)say(e.code?'保存用の情報を確認できませんでした。':e.message,true)}finally{exporting=false;archiveSave.disabled=!approvedPlan;}});
+ const sharedLoad=B('共有設定を読み込む',async()=>{if(registeredPlan||!template||!snapshot||exporting)return;const t=template,s=snapshot,epoch=loadEpoch;sharedLoad.disabled=true;try{const x=await call('document-read',{mode:'layout',templateHash:await sha(enc.encode(templateIdentity(t)))});if(closed||epoch!==loadEpoch||t!==template||s!==snapshot)return;if(!x.settings)throw Error('この原本の共有設定はありません。');const settings=restoreMappings(t,s,x.settings);if(rows.length&&!await ask('入力設定の置き換え','現在の入力設定を置き換えますか？','置き換える'))return;if(closed||epoch!==loadEpoch||t!==template||s!==snapshot)return;for(const r of rows)r.box.remove();rows=[];resetPreview();for(const m of settings)addRow(m.source==='manual',m);say('共有設定を読み込みました。共通項目は再入力し、入力先・年度を確認してください。')}catch(e){say(e.code?'共有設定を取得できませんでした。':e.message,true)}finally{sharedLoad.disabled=!template;}});
+ const sharedSave=B('共有設定に保存',async()=>{if(registeredPlan||!save||!canWrite()||!approvedPlan||exporting)return;const t=template,s=snapshot,plan=approvedPlan;exporting=true;sharedSave.disabled=true;try{const settings=reusableMappings(t,s,plan),key=await sha(enc.encode(settings.identity)),prior=await call('document-read',{mode:'layout',templateHash:key});if(closed||!root.isConnected||plan!==approvedPlan||!canWrite())return;if(!await ask('入力設定の共有','入力位置のみを共有設定の第'+(prior.version+1)+'版として保存しますか？','保存')||closed||!root.isConnected||plan!==approvedPlan||!canWrite())return;await save({mode:'layout',expectedVersion:prior.version,settings},()=>{say('共有設定を保存しました。選手・手入力値は保存していません。')});}catch{say('共有設定を保存できませんでした。',true)}finally{exporting=false;sharedSave.disabled=!approvedPlan;}});
+ const archiveSave=B('提出用ファイルを保存',async()=>{if(!save||!canWrite()||!approvedPlan||exporting)return;const t=template,s=snapshot,plan=approvedPlan,ref=originalRef,valid=()=>!closed&&root.isConnected&&plan===approvedPlan&&t===template&&s===snapshot&&canWrite();exporting=true;archiveSave.disabled=true;try{const fresh=await call('export',{tournamentId:tournament.tournamentId,associationYear:s.associationYear});if(!valid())return;if(stable(fresh)!==stable(s)){resetPreview();throw Error('申請・利用者情報が更新されました。再読み込みしてください。')}await checkRegistrationVersion();if(!valid())return;const bytes=await createSubmission(t,s,plan);if(bytes.length>524288)throw Error('保存上限512KBを超えました。端末へのダウンロードは可能です。');const prior=await call('document-read',{mode:'list',tournamentId:tournament.tournamentId}),version=prior.copies[0]?.version??0,snapshotHash=await sha(enc.encode(stable(s)));if(!valid())return;if(!await ask('提出用ファイルの保存','個人情報を含む提出用ファイルを第'+(version+1)+'版として管理者専用領域に保存しますか？'+(ref?'':' 原本の保存版は未記録です。')+' 協会には送信しません。','保存')||!valid())return;await save({mode:'copy',expectedVersion:version,tournamentId:tournament.tournamentId,associationYear:s.associationYear,snapshotHash,fileBase64:encode(bytes),...(registrationVersion!==null?{registrationVersion}:{}),...(ref?{originalVersion:ref.version,originalHash:ref.contentHash}:{})},async()=>{say('提出用ファイルを保存しました。協会への提出は管理者が行ってください。');await refreshCopies();});}catch(e){if(!closed)say(e.code?'保存用の情報を確認できませんでした。':e.message,true)}finally{exporting=false;archiveSave.disabled=!approvedPlan;}});
  sharedLoad.disabled=sharedSave.disabled=archiveSave.disabled=true;
 
- const download=B('Excelをダウンロード',async()=>{if(!approvedPlan||exporting)return;const plan=approvedPlan,original=template,source=snapshot,valid=()=>!closed&&root.isConnected&&plan===approvedPlan&&original===template&&source===snapshot;exporting=true;download.disabled=true;try{const fresh=await call('export',{tournamentId:tournament.tournamentId,associationYear:source.associationYear});if(!valid())return;if(stable(fresh)!==stable(source)){resetPreview();throw Error('申請・利用者情報が更新されました。再読み込みしてください。')}const bytes=await createSubmission(original,source,plan);if(!valid())return;const blob=new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),url=URL.createObjectURL(blob),a=E('a');a.href=url;a.download='大会申込書-'+tournament.eventDate+'.xlsx';a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);say('原本コピーを作成しました。Excelで内容・印刷を確認後、管理者が提出してください。');}catch(e){if(!closed)say(e.code?'最新の申請情報を確認できませんでした。':e.message,true)}finally{exporting=false;download.disabled=!approvedPlan;}});
- const invalidateOriginal=()=>{sharedLoad.disabled=true;loadEpoch++;snapshot=template=originalBytes=originalRef=null;originalSave.disabled=true;rows=[];mapping.replaceChildren();resetPreview();refresh.disabled=false;addMapping.disabled=addManual.disabled=review.disabled=restoreMapping.disabled=true;say('変更した原本・年度を読み込んでください。');};year.oninput=invalidateOriginal;file.onchange=()=>{selectedOriginal=null;originalState.textContent='端末の原本を選択中';invalidateOriginal();};
+ const download=B('Excelをダウンロード',async()=>{if(!approvedPlan||exporting)return;const plan=approvedPlan,original=template,source=snapshot,valid=()=>!closed&&root.isConnected&&plan===approvedPlan&&original===template&&source===snapshot;exporting=true;download.disabled=true;try{const fresh=await call('export',{tournamentId:tournament.tournamentId,associationYear:source.associationYear});if(!valid())return;if(stable(fresh)!==stable(source)){resetPreview();throw Error('申請・利用者情報が更新されました。再読み込みしてください。')}await checkRegistrationVersion();if(!valid())return;const bytes=await createSubmission(original,source,plan);if(!valid())return;const blob=new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),url=URL.createObjectURL(blob),a=E('a');a.href=url;a.download='大会申込書-'+tournament.eventDate+'.xlsx';a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);say('原本コピーを作成しました。Excelで内容・印刷を確認後、管理者が提出してください。');}catch(e){if(!closed)say(e.code?'最新の申請情報を確認できませんでした。':e.message,true)}finally{exporting=false;download.disabled=!approvedPlan;}});
+ const invalidateOriginal=()=>{sharedLoad.disabled=true;loadEpoch++;snapshot=template=originalBytes=originalRef=null;registeredPlan=null;registrationVersion=null;originalSave.disabled=true;rows=[];mapping.replaceChildren();resetPreview();refresh.disabled=false;addMapping.disabled=addManual.disabled=review.disabled=restoreMapping.disabled=true;say('変更した原本・年度を読み込んでください。');};year.oninput=invalidateOriginal;file.onchange=()=>{selectedOriginal=null;originalState.textContent='端末の原本を選択中';invalidateOriginal();};
  addMapping.disabled=addManual.disabled=review.disabled=download.disabled=saveMapping.disabled=restoreMapping.disabled=true;const header=E('div');header.className='entry-heading';header.append(title,close);const advanced=E('details');advanced.open=!save;advanced.append(E('summary','詳細設定・原本の変更・入力位置の補正'),L('協会登録年度',year),L('Excel原本',file),...(save?[originalState,A(originalList,originalSave),originals]:[]),mapping,A(addMapping,addManual),A(restoreMapping,...(save?[sharedLoad]:[])),A(saveMapping,...(save?[sharedSave]:[])));const region=E('div');region.className='stage-message-region';region.append(status);root.append(header,region,E('p','承認済みの選手情報を申込書に入力します。内容を確認してダウンロードしてください。協会への提出は自動で行いません。'),A(refresh),advanced,A(review),preview,A(download,...(save?[archiveSave]:[])),...(save?[A(archiveList),copies]:[]));parent.querySelectorAll(':scope > .form').forEach(n=>n.remove());parent.append(root);root.scrollIntoView({block:'start'});
+}
+// Registration uses category definitions, not actual approved applicants. The
+// synthetic data below is never sent to an API or used in the live export.
+export function registrationSample(categories,counts={}){
+ const sample=f=>f.type==='choice'?f.choices?.[0]??null:f.type==='number'?30:f.type==='date'?'2000-01-01':'架空';
+ return {applications:categories.flatMap(c=>Array.from({length:counts[c.id]??1},(_,i)=>({applicationId:`sample-${c.id}-${i}`,categoryId:c.id,category:c.name,rank:c.ranks?.[0]??null,eventDate:'2027-01-01',venue:'架空会場',teamFields:Object.fromEntries((c.fields??[]).filter(f=>f.scope==='team').map(f=>[f.id,sample(f)])),teamLabels:Object.fromEntries((c.fields??[]).filter(f=>f.scope==='team').map(f=>[f.id,f.label])),playerLabels:Object.fromEntries((c.fields??[]).filter(f=>f.scope==='player').map(f=>[f.id,f.label])),players:Array.from({length:c.playerCount},(_,j)=>({slot:j+1,name:`架空選手${i+1}-${j+1}`,kana:'カクウ',affiliation:'架空クラブ',age:30+j,birthDate:'2000-01-01',gender:'male',associationStatus:'registered',fields:Object.fromEntries((c.fields??[]).filter(f=>f.scope==='player').map(f=>[f.id,f.id===tkaId?['A','T','K'][j]:sample(f)]))}))})))};
+}
+export function registrationMappingCandidates(template,categories){
+ const layout=inspectEntryRegistrationLayout(template,categories),snapshot=registrationSample(categories),norm=v=>String(v??'').normalize('NFKC').replace(/\s+/g,'');
+ const rows=layout.regions.flatMap(r=>{const c=categories.find(c=>c.id===r.categoryId),available=sourceOptions(snapshot,c.id);return r.fields.flatMap(f=>f.positions.map(p=>{
+  let source=null,required=false;const builtin=['name','kana','age','affiliation','birthDate'].includes(f.key);
+  if(f.key==='rank'){source='entry|rank';required=true;}else if(builtin){source=(p.role?'role|'+p.role:'player|'+(p.offset+1))+'|'+f.key;required=f.key==='name';}
+  else{const matching=(c.fields??[]).filter(d=>norm(d.label)===norm(f.label)&&d.scope===f.scope);if(matching.length===1){const d=matching[0];source=f.scope==='team'?'team|'+d.id:(p.role?'role-field|'+p.role:'field|'+(p.offset+1))+'|'+d.id;required=d.required;}}
+  if(!available.some(([key])=>key===source))source=null;
+  return {sheet:r.sheet,cell:p.cell,categoryId:c.id,source:source??'',step:r.step,capacity:r.capacity,required,label:f.label,needsReview:f.requiresReview||!source};
+ }));});return {layout,rows,snapshot};
+}
+// Validate every repeated destination, even with zero actual applications. A
+// cell correction must be within the same recognized category region. No
+// unrecognized/fixed/formula/merged-interior destination is accepted.
+export function validateRegistrationMappings(template,categories,rows,common=[]){
+ const layout=inspectEntryRegistrationLayout(template,categories),sample=registrationSample(categories),errors=[],used=new Set();
+ const reserve=(sheet,ref)=>{const s=template.sheets.get(sheet),key=sheet+'!'+ref;if(!address(ref)||!s||s.hidden||s.protected||s.cells.get(ref)?.kind!=='blank'||mergedInterior(ref,s.merges)||used.has(key)){errors.push(key+'：入力先の重複または保護セルです。');return false;}used.add(key);return true;};
+ if(layout.regions.length!==categories.length||layout.regions.some(r=>!r.capacity||r.issues.length))errors.push('種目の入力領域・繰り返し規則を確認してください。');
+ if(!Array.isArray(rows)||rows.length>300||!Array.isArray(common)||common.length>50)return ['入力設定数を確認してください。'];
+ for(const m of rows){const r=layout.regions.find(r=>r.categoryId===m.categoryId),a=address(m.cell);if(!r||!a||m.sheet!==r.sheet||m.step!==r.step||m.capacity!==r.capacity||a.col<r.left||a.col>r.right||a.row<r.firstRow||a.row>=r.firstRow+r.step||!sourceOptions(sample,m.categoryId).some(([k])=>k===m.source)||typeof m.required!=='boolean'){errors.push('転記項目・入力先・繰り返し設定を確認してください。');continue;}for(let i=0;i<m.capacity;i++)reserve(m.sheet,a.letters+(a.row+i*m.step));}
+ for(const m of common){if(!layout.common.some(c=>c.key===m.key&&c.sheet===m.sheet&&c.candidates.includes(m.cell))){errors.push('共通項目の入力位置を確認してください。');continue;}reserve(m.sheet,m.cell);}
+ const plan=planExport(template,sample,rows.map(({sheet,cell,categoryId,source,step,capacity,required})=>({sheet,cell,categoryId,source,step,capacity,required})));return [...new Set([...errors,...plan.errors])];
+}
+export async function previewRegistrationExport(template,categories,rows,common,counts){
+ const errors=validateRegistrationMappings(template,categories,rows,common);if(errors.length)fail(errors.join(' ／ '));
+ const expanded=await expandEntryRegistrationTemplate(template,categories,counts),snapshot=registrationSample(categories,counts),maps=rows.filter(m=>counts[m.categoryId]>0).map(m=>({...m,capacity:expanded.capacities[m.categoryId]}));
+ const commonMaps=common.map(m=>({sheet:m.sheet,cell:m.cell,source:'manual',value:{clubName:'架空クラブ',contactName:'架空責任者',phone:'000-0000-0000'}[m.key]}));
+ if(!snapshot.applications.length)return {count:0,writes:[],expanded:false,bytes:null};
+ const all=[...maps,...commonMaps],plan=planExport(expanded.template,snapshot,all);if(plan.errors.length)fail(plan.errors.join(' ／ '));return {count:snapshot.applications.length,writes:plan.writes,expanded:expanded.expanded,bytes:await createSubmission(expanded.template,snapshot,all)};
+}
+
+// Registered layout is authoritative for the exact original and category
+// definitions. Revalidate all repeated anchors before using approved data.
+export async function prepareRegisteredEntryExport(template,originalBytes,categories,snapshot,settings){
+ const refusal=reason=>fail('大会登録時の転記設定を使用できません：'+reason+'。管理者が設定を確認してください。');
+ if(!settings||settings.version!==1||!Array.isArray(settings.categories)||!Array.isArray(categories)||!Array.isArray(snapshot?.applications))refusal('設定形式が不明です');
+ const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',originalBytes)),x=>x.toString(16).padStart(2,'0')).join('');
+ if(digest!==settings.templateHash)refusal('登録時のExcel原本と一致しません');
+ const canonical=v=>Array.isArray(v)?v.map(canonical):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,canonical(v[k])])):v;
+ const signature=cs=>JSON.stringify(canonical(cs.map(({id,name,playerCount,genderRule,ranks,fields})=>({id,name,playerCount,genderRule,ranks,fields})).sort((a,b)=>a.id.localeCompare(b.id))));
+ if(signature(categories)!==signature(settings.categories))refusal('種目または申請項目が登録時から変更されています');
+ const errors=validateRegistrationMappings(template,categories,settings.rows,settings.common);if(errors.length)refusal(errors[0]);
+ const counts=Object.fromEntries(categories.map(c=>[c.id,0]));
+ for(const a of snapshot.applications){if(!Object.hasOwn(counts,a.categoryId)||a.players.length!==categories.find(c=>c.id===a.categoryId).playerCount)refusal('承認済み申請と種目が一致しません');counts[a.categoryId]++;}
+ const expanded=await expandEntryRegistrationTemplate(template,categories,counts);
+ const mappings=settings.rows.filter(m=>counts[m.categoryId]>0).map(m=>({...m,capacity:expanded.capacities[m.categoryId]}));
+ const common=settings.common.map(m=>({...m,source:'manual',value:''}));
+ return {template:expanded.template,mappings,common,expanded:expanded.expanded,capacities:expanded.capacities};
+}
+
+// Select a mapping row and tap a real worksheet cell. Only known blank anchors
+// in the first group can be selected; invalid corrections never become ready.
+export function mountRegistrationMappingEditor(parent,template,categories,seed=null){
+ const {layout,rows,snapshot}=registrationMappingCandidates(template,categories),E=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n;},B=(label,fn)=>{const b=E('button',label);b.type='button';b.className='btn-outline';b.onclick=fn;return b;},S=(choices,value)=>{const s=E('select');for(const [v,l] of choices){const o=E('option',l);o.value=v;s.append(o);}s.value=value;return s;};
+ const common=layout.common.map(c=>({key:c.key,sheet:c.sheet,cell:c.preferred??'',label:c.label,reason:c.reason})),controls=[],status=E('p'),confirm=E('input'),check=E('label','転記位置・入力枠・共通項目を確認しました');confirm.type='checkbox';check.className='check';check.prepend(confirm);status.setAttribute('role','status');status.className='stage-system-message stage-system-message--warning';
+ if(seed&&Array.isArray(seed.rows)&&Array.isArray(seed.common)){if(!validateRegistrationMappings(template,categories,seed.rows,seed.common).length){rows.splice(0,rows.length,...seed.rows.map(m=>({...m,label:sourceOptions(snapshot,m.categoryId).find(([k])=>k===m.source)?.[1]??m.source,needsReview:true})));common.splice(0,common.length,...seed.common.map(m=>({...m,label:layout.common.find(c=>c.key===m.key&&c.sheet===m.sheet)?.label??m.key,reason:'登録済みの位置を再確認してください。'})));}else{for(const m of rows){const prior=seed.rows.filter(r=>r.categoryId===m.categoryId&&r.source===m.source&&r.sheet===m.sheet&&r.step===m.step&&r.capacity===m.capacity);if(prior.length===1)m.cell=prior[0].cell;}for(const m of common){const prior=seed.common.find(r=>r.key===m.key&&r.sheet===m.sheet);if(prior)m.cell=prior.cell;}}}
+ let chosen=null;const grid=E('div');grid.style.overflowX='auto';const pickHint=E('p','入力位置の補正ボタンを押し、シート上の空欄を選択してください。');pickHint.className='muted';
+ function invalidate(){confirm.checked=false;status.textContent='入力位置を変更しました。確認し直してください。';}
+ function selectCell(m,button){chosen=m;button.textContent=m.cell||'未設定';pickHint.textContent=m.sheet+'：'+m.label+' の入力位置を選択してください。';renderGrid(m.sheet);}
+ function renderGrid(name){grid.replaceChildren();const s=template.sheets.get(name);if(!s||s.hidden||s.protected)return;const relevant=layout.regions.filter(r=>r.sheet===name),commons=layout.common.filter(c=>c.sheet===name);const minRow=Math.max(1,Math.min(...relevant.map(r=>r.firstRow-2),...commons.map(c=>address(c.header).row))),maxRow=Math.min(minRow+60,Math.max(...relevant.map(r=>r.firstRow+r.step-1),...commons.map(c=>address(c.header).row))),left=Math.max(1,Math.min(...relevant.map(r=>r.left),...commons.map(c=>address(c.header).col))),right=Math.min(left+60,Math.max(...relevant.map(r=>r.right),...commons.flatMap(c=>[address(c.header).col,...c.candidates.map(v=>address(v).col)])));
+  if(!Number.isFinite(minRow)||!Number.isFinite(maxRow)||!Number.isFinite(left)||!Number.isFinite(right))return;
+  const table=E('table');table.style.cssText='border-collapse:collapse;min-width:max-content;font-size:12px';const top=E('tr');top.append(E('th','行'));for(let col=left;col<=right;col++)top.append(E('th',letters(col)));table.append(top);
+  for(let row=minRow;row<=maxRow;row++){const tr=E('tr');tr.append(E('th',String(row)));for(let col=left;col<=right;col++){const ref=letters(col)+row,c=s.cells.get(ref);if(mergedInterior(ref,s.merges))continue;const td=E('td');td.style.cssText='border:1px solid #b8c8d8;padding:3px;min-width:28px';const merge=s.merges.find(([a])=>a.col===col&&a.row===row);if(merge){td.colSpan=Math.min(merge[1].col,right)-col+1;td.rowSpan=Math.min(merge[1].row,maxRow)-row+1;}const r=chosen?.categoryId?relevant.find(r=>r.categoryId===chosen.categoryId):null,allowed=!!chosen&&chosen.sheet===name&&c?.kind==='blank'&&(r?col>=r.left&&col<=r.right&&row>=r.firstRow&&row<r.firstRow+r.step:commons.some(m=>m.key===chosen.key&&m.candidates.includes(ref)));if(allowed){const button=B(ref,()=>{chosen.cell=ref;controls.find(x=>x.row===chosen).button.textContent=ref;invalidate();renderGrid(name);});button.setAttribute('aria-label',name+' '+ref);td.append(button);}else td.textContent=c?.text||ref;tr.append(td);}table.append(tr);}grid.append(table);
+ }
+ for(const w of layout.warnings)parent.append(E('p','⚠️ '+w));for(const r of layout.regions){const section=E('fieldset');section.append(E('legend',r.name+'（'+r.sheet+'）'),E('p',r.step+'行ごと ／ '+r.capacity+'枠'));for(const w of r.issues)section.append(E('p','⚠️ '+w));for(const m of rows.filter(m=>m.categoryId===r.categoryId)){const label=E('label',m.label+' '+m.cell),select=S([['','項目を選択'],...sourceOptions(snapshot,m.categoryId)],m.source),button=B(m.cell,()=>selectCell(m,button));select.onchange=()=>{m.source=select.value;invalidate();};label.append(select,button);if(m.needsReview)label.append(E('span','⚠️ 項目と転記位置を確認してください。'));section.append(label);controls.push({row:m,button});}parent.append(section);}
+ if(common.length){const section=E('fieldset');section.append(E('legend','共通項目'));for(const m of common){const l=E('label',m.label),button=B(m.cell||'未設定',()=>selectCell(m,button));l.append(button,E('span','⚠️ '+m.reason));section.append(l);controls.push({row:m,button});}parent.append(section);}
+ parent.append(pickHint,grid,status,check);const read=()=>({rows:rows.map(({sheet,cell,categoryId,source,step,capacity,required})=>({sheet,cell,categoryId,source,step,capacity,required})),common:common.map(({sheet,cell,key})=>({sheet,cell,key})),errors:validateRegistrationMappings(template,categories,rows,common),confirmed:confirm.checked});
+ confirm.onchange=()=>{const r=read();if(r.errors.length){confirm.checked=false;status.textContent=r.errors.join(' ／ ');}else status.textContent=confirm.checked?'転記設定を確認しました。':'転記設定を確認してください。';};return {read};
 }

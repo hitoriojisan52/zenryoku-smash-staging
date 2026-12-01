@@ -1,5 +1,9 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+## 大会登録4STEP刷新・統合候補（2026/12/01、#731）
+- CP73（Library `libfile_81c9fb79924c81919a58e80fc1bba4f8`、SHA256 `865af6b1156f920ce583327a6d5e189895b9a3b2656b475f8d492a276e555953`、16実ファイル照合済）を基準main `c157dc14` へ適用するDraft候補。4STEP・募集分離・実原本位置解析/枠拡張・一括登録・登録設定による正式出力・転記設定版管理をローカルで結合検証。Worker用の限定OOXML空欄/結合/非表示/保護/CRC/展開量検査を追加。実原本25件出力と架空SQLite・ブラウザ・既存業務回帰成功。既存CIに架空登録/再設定回帰を接続。原本はGitHubに含めない。
+- 未完：未認識領域の手動設定、ランク別/複数ブロック、分割出力、Worker側の種目境界/TKA意味判定、実Worker展開互換/性能、全体CI/配備/実機。未完成のままmainへ統合しない。通常無料枠・共有排他・旧47 GAS_ONLY、旧Sheets非移行、実DDL/実データ/LINE/通知/報酬/本番/有料化なし。旧専用marker再利用不可。#753/#685/#700等を維持。
+
 ## ガチャ管理設定SQL修正の実D1成功・検証配備（2026/12/01）
 - #777 CI4/4、main c4bca2cc、run46460509937/job141995128177成功。11/30 16:19:22Z read3787825/write1564。実state SELECT正常 nrVersion2/poolReady1/read772、members175/pools397/lr148/cards336/samples72(invalid0)/managed220/initialization27、8本合計2147 read（guard別）。従来のEXPRESSION_LIMIT解消。Worker未配備。ユーザーの無料枠最大限活用方針を今回の検証配備にも適用、既存の専用初回main 98%・read30万予約・write7万未満・UTC11/30限定・CLI SELECT限定・最新main照合・共有排他を再利用。専用marker `approved-smash-pool-fix-deploy-20261201:` に切替、消費済み大会markerは配備除外。通常70%/DDL保護維持、実データ/設定/LINE/本番/有料化なし。CI・配備・実機未確認。#753未統合は保持。
 

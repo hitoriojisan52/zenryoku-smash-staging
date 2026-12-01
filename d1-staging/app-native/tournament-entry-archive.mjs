@@ -1,8 +1,8 @@
 // Shared layout metadata and administrator-confirmed prepared XLSX copies.
 // No public object URL, arbitrary filename, external upload or submission.
 import {readEntryExport} from './tournament-entry-export.mjs';
-import {encodeEntryReceipt,decodeEntryReceipt} from './tournament-entry-native.mjs';
-import {submissionBytes,guidanceBytes} from './tournament-entry-originals.mjs';
+import {encodeEntryReceipt,decodeEntryReceipt,entryRegistrationLayoutKey,normalizeEntryRegistrationLayout} from './tournament-entry-native.mjs';
+import {submissionBytes,guidanceBytes,validateRegistrationWorkbook} from './tournament-entry-originals.mjs';
 const fail=(code,detail)=>{throw Object.assign(Error(code),{code,detail})};
 const q=(db,s,...v)=>db.prepare(s).bind(...v),enc=new TextEncoder();
 const id=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(x),hashOk=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
@@ -30,6 +30,7 @@ const prior=(rows,actor,h)=>{if(!rows.length)return null;if(rows[0].actor_member
 const receipt=(db,op)=>q(db,'SELECT actor_member_id,request_hash,response_json FROM app_entry_document_operations WHERE operation_id=?',op);
 export async function readEntryDocument({db,verifiedLineSubject:sub,body:b,now=new Date()}){
  const actor=await admin(db,sub);let query;
+ if(shape(b,['mode','tournamentId'])&&b.mode==='registration-layout'&&id(b.tournamentId)){const key=await entryRegistrationLayoutKey(b.tournamentId);const [,rows]=await batch(db,[auth(db,sub,actor),q(db,'SELECT version,settings_json FROM app_entry_shared_layouts WHERE template_hash=? ORDER BY version DESC LIMIT 1',key)]);return rows.length?{version:rows[0].version,settings:JSON.parse(rows[0].settings_json)}:{version:0,settings:null};}
  if(shape(b,['mode','templateHash'])&&b.mode==='layout'&&hashOk(b.templateHash)){
   query=q(db,'SELECT version,settings_json FROM app_entry_shared_layouts WHERE template_hash=? ORDER BY version DESC LIMIT 1',b.templateHash);const [,rows]=await batch(db,[auth(db,sub,actor),query]);return rows.length?{version:rows[0].version,settings:JSON.parse(rows[0].settings_json)}:{version:0,settings:null};
  }
@@ -59,6 +60,15 @@ export async function saveEntryDocument({db,verifiedLineSubject:sub,body:b,audit
  const at=now.toISOString(),version=b.expectedVersion+1,ss=[auth(db,sub,actor)],response={operationId:b.operationId,mode:b.mode,version};let insert,link=null;
  if(shape(b,['mode','operationId','expectedVersion','settings'])&&b.mode==='layout'){
   const raw=layoutSettings(b.settings),key=await digest(enc.encode(b.settings.identity));if(version>20)fail('conflict','ENTRY_DOCUMENT_LIMIT');const [,rows]=await batch(db,[auth(db,sub,actor),q(db,'SELECT COALESCE(MAX(version),0) AS version FROM app_entry_shared_layouts WHERE template_hash=?',key)]);if(rows[0]?.version!==b.expectedVersion)fail('conflict','ENTRY_STALE');ss.push(guard(db,'(SELECT COALESCE(MAX(version),0) FROM app_entry_shared_layouts WHERE template_hash=?)=? AND (SELECT COUNT(*) FROM app_entry_shared_layouts)<500',key,b.expectedVersion));insert=q(db,'INSERT INTO app_entry_shared_layouts VALUES(?,?,?,?)',key,version,b.operationId,raw);response.templateHash=key;
+ }else if(shape(b,['mode','operationId','expectedVersion','tournamentId','tournamentVersion','reviewed','layout','templateBase64'])&&b.mode==='registration-layout'&&id(b.tournamentId)){
+  if(b.reviewed!==true||!ver(b.tournamentVersion)||b.tournamentVersion<1||version>20)fail('invalid_input','ENTRY_REGISTRATION_REVIEW');
+  const key=await entryRegistrationLayoutKey(b.tournamentId),bytes=submissionBytes(b.templateBase64),contentHash=await digest(bytes);
+  const [,ts,cs,ls,os]=await batch(db,[auth(db,sub,actor),q(db,'SELECT version FROM app_entry_tournaments WHERE tournament_id=?',b.tournamentId),q(db,'SELECT category_id,name,player_count,gender_rule,ranks_json,fields_json FROM app_entry_categories WHERE tournament_id=? ORDER BY category_id',b.tournamentId),q(db,'SELECT COALESCE(MAX(version),0) AS version FROM app_entry_shared_layouts WHERE template_hash=?',key),q(db,'SELECT version,content_hash FROM app_entry_originals WHERE tournament_id=? ORDER BY version DESC LIMIT 1',b.tournamentId)]);
+  if(ts[0]?.version!==b.tournamentVersion||ls[0]?.version!==b.expectedVersion||os[0]&&os[0].content_hash!==contentHash)fail('conflict','ENTRY_STALE');
+  const cats=cs.map(c=>({id:c.category_id,name:c.name,playerCount:c.player_count,genderRule:c.gender_rule,ranks:JSON.parse(c.ranks_json),fields:JSON.parse(c.fields_json)}));
+  const normalized=normalizeEntryRegistrationLayout(b.layout,cats);if(!normalized||normalized.templateHash!==contentHash||!cats.length)fail('invalid_input','ENTRY_REGISTRATION_LAYOUT');await validateRegistrationWorkbook(b.templateBase64,normalized);
+  ss.push(guard(db,'EXISTS(SELECT 1 FROM app_entry_tournaments WHERE tournament_id=? AND version=?) AND (SELECT COALESCE(MAX(version),0) FROM app_entry_shared_layouts WHERE template_hash=?)=? AND (SELECT COALESCE(MAX(version),0) FROM app_entry_originals WHERE tournament_id=?)=? AND (SELECT COUNT(*) FROM app_entry_shared_layouts)<500',b.tournamentId,b.tournamentVersion,key,b.expectedVersion,b.tournamentId,os[0]?.version??0));
+  insert=q(db,'INSERT INTO app_entry_shared_layouts VALUES(?,?,?,?)',key,version,b.operationId,JSON.stringify(normalized));Object.assign(response,{tournamentId:b.tournamentId,templateHash:contentHash});
  }else if(shape(b,['mode','operationId','expectedVersion','tournamentId','fileBase64'])&&['original','guidance-original'].includes(b.mode)&&id(b.tournamentId)){
   const guidance=b.mode==='guidance-original',table=originalTable(guidance),bytes=(guidance?guidanceBytes:submissionBytes)(b.fileBase64),contentHash=await digest(bytes);if(version>10)fail('conflict','ENTRY_DOCUMENT_LIMIT');
   const [,rows]=await batch(db,[auth(db,sub,actor),q(db,'SELECT version,content_hash FROM '+table+' WHERE tournament_id=? ORDER BY version DESC LIMIT 1',b.tournamentId)]);if((rows[0]?.version??0)!==b.expectedVersion)fail('conflict','ENTRY_STALE');if(rows[0]?.content_hash===contentHash)fail('conflict','ENTRY_ORIGINAL_EXISTS');
@@ -78,7 +88,8 @@ export async function saveEntryDocument({db,verifiedLineSubject:sub,body:b,audit
   if(!correction){const bytes=submissionBytes(copies[0].file_base64);if(bytes.length!==copies[0].size_bytes||await digest(bytes)!==b.contentHash)fail('unavailable');}
   ss.push(guard(db,'('+stateSql+')=? AND EXISTS(SELECT 1 FROM app_entry_submission_copies WHERE tournament_id=? AND version=? AND content_hash=?) AND ('+actionSql+')=?',b.tournamentId,b.expectedVersion,b.tournamentId,b.copyVersion,b.contentHash,b.tournamentId,b.copyVersion,latestAction));
   insert=q(db,'INSERT INTO app_entry_submission_marks(tournament_id,copy_version,revision,action,reason,operation_id) VALUES(?,?,?,?,?,?)',b.tournamentId,b.copyVersion,version,action,reason,b.operationId);Object.assign(response,{version:b.copyVersion,submissionRevision:version,tournamentId:b.tournamentId,contentHash:b.contentHash,...(correction?{correctedAt:at}:{submittedAt:at})});
- }else if((shape(b,['mode','operationId','expectedVersion','tournamentId','associationYear','snapshotHash','fileBase64'])||shape(b,['mode','operationId','expectedVersion','tournamentId','associationYear','snapshotHash','fileBase64','originalVersion','originalHash']))&&b.mode==='copy'&&id(b.tournamentId)&&hashOk(b.snapshotHash)){
+ }else if((shape(b,['mode','operationId','expectedVersion','tournamentId','associationYear','snapshotHash','fileBase64',...(Object.hasOwn(b,'registrationVersion')?['registrationVersion']:[])])||shape(b,['mode','operationId','expectedVersion','tournamentId','associationYear','snapshotHash','fileBase64','originalVersion','originalHash',...(Object.hasOwn(b,'registrationVersion')?['registrationVersion']:[])]))&&b.mode==='copy'&&id(b.tournamentId)&&hashOk(b.snapshotHash)){
+  const key=await entryRegistrationLayoutKey(b.tournamentId);const [,ls]=await batch(db,[auth(db,sub,actor),q(db,'SELECT COALESCE(MAX(version),0) AS version FROM app_entry_shared_layouts WHERE template_hash=?',key)]);const current=ls[0]?.version;if(current!==(b.registrationVersion??0)||!ver(current))fail('conflict','ENTRY_STALE');ss.push(guard(db,'(SELECT COALESCE(MAX(version),0) FROM app_entry_shared_layouts WHERE template_hash=?)=?',key,current));
   if(Object.hasOwn(b,'originalVersion')){
    if(!ver(b.originalVersion)||b.originalVersion<1||!hashOk(b.originalHash))fail('invalid_input');
    const [,original]=await batch(db,[auth(db,sub,actor),q(db,'SELECT content_hash FROM app_entry_originals WHERE tournament_id=? AND version=?',b.tournamentId,b.originalVersion)]);if(original[0]?.content_hash!==b.originalHash)fail('conflict','ENTRY_STALE');

@@ -197,6 +197,7 @@ jobs:
           node tests/check-app-native-line-messaging.cjs
           node tests/check-app-native-rich-menu.cjs
           node tests/check-tournament-entry-native.cjs
+          node tests/check-entry-registration-save.cjs
           node tests/check-tournament-entry-routes.cjs
           node tests/check-tournament-entry-line.mjs
           node tests/check-tournament-entry-menu-sync.mjs
