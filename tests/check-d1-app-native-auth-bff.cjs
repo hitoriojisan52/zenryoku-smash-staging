@@ -1484,6 +1484,23 @@ const {DatabaseSync}=require('node:sqlite');
  assert.deepEqual(await mData('attendance/submit',jh,undecidedInput),u);
  const uMine=await mData('attendance/mine',jh,{});assert.equal(uMine.answers.find(a=>a.practiceId===undecidedPractice.practiceId).attendanceStatus,'undecided');assert.equal(uMine.answers.find(a=>a.practiceId===undecidedPractice.practiceId).category,'student');assert.equal(uMine.answers.find(a=>a.practiceId===undecidedPractice.practiceId).categoryLocked,false);
  const maybeList=await mData('participant/list',ah,{practiceId:undecidedPractice.practiceId});assert.equal(maybeList.participants.find(a=>a.participantId===rejoined.memberId).attendanceStatus,'undecided');assert.equal(maybeList.participants.find(a=>a.participantId===rejoined.memberId).number,undefined);
+ // Compare the optimized history projection with the original per-row audit
+ // definitions, including self-report timestamps and latest admin receipt.
+ async function assertAuditReadParity(){
+  const id=undecidedPractice.practiceId,personId=rejoined.memberId;
+  const target=id+'|'+personId;
+  const stamps=sql.prepare("SELECT MIN(timestamp_raw) AS first_report,MAX(timestamp_raw) AS last_report FROM operation_audit WHERE operation='attendance.submit' AND target_id=? AND actor_member_id=?").get(target,personId);
+  const latest=sql.prepare("SELECT result_json FROM operation_audit WHERE operation IN ('attendance.submit','participant.change') AND target_id=? ORDER BY rowid DESC LIMIT 1").get(target);
+  const saved=sql.prepare("SELECT attending,category,version FROM attendances WHERE practice_id=? AND participant_id=?").get(id,personId);
+  const r=latest?JSON.parse(latest.result_json).response:null;
+  const expected=saved.attending===1?'attend':saved.category!=='visitor'&&r?.attendanceStatus==='undecided'&&r.version===saved.version&&r.autoAbsentOn===undecidedPractice.date?'undecided':'absent';
+  const mine=(await mData('attendance/mine',jh,{})).answers.find(a=>a.practiceId===id);
+  const list=(await mData('participant/list',ah,{practiceId:id})).participants.find(a=>a.participantId===personId);
+  assert.equal(mine.reportedAt,stamps.first_report);assert.equal(mine.lastReportedAt,stamps.last_report);
+  assert.equal(list.registeredAt,stamps.first_report);assert.equal(list.lastReportedAt,stamps.last_report);
+  assert.equal(mine.attendanceStatus,expected);assert.equal(list.attendanceStatus,expected);
+ }
+ await assertAuditReadParity();
  const {compareNativeRoster,numberNativeParticipants}=await import('../d1-staging/app-native/participation-ledger.mjs');
  const rosterRows=[['U','undecided','member','ア'],['D','absent','duty','ア'],['V','attend','visitor','ア'],['S','attend','student','ア'],['M2','attend','member','イ'],['M1','attend','member','ア'],['A','absent','member','イ'],['H','attend','shuttle','ア']].map(([participantId,attendanceStatus,category,nameKana])=>({participantId,attendanceStatus,category,nameKana,attending:attendanceStatus==='attend'}));
  assert.deepEqual(rosterRows.slice().sort(compareNativeRoster).map(x=>x.participantId),['M1','M2','S','V','H','A','D','U']);assert.deepEqual(numberNativeParticipants(rosterRows).map(x=>[x.participantId,x.number]),[['M1',1],['M2',2],['S',3],['V',4],['H',5]]);
@@ -1496,8 +1513,10 @@ const {DatabaseSync}=require('node:sqlite');
  const subjectRow=maybeList.participants.find(a=>a.participantId===rejoined.memberId);
  const editMaybe={operationId:'OP-SYN-ADMIN-MAYBE-EDIT',practiceId:undecidedPractice.practiceId,participantId:subjectRow.participantId,action:'edit',expectedVersion:0,name:subjectRow.name,nameKana:subjectRow.nameKana,category:subjectRow.category,attending:false,attendanceStatus:'undecided',memo:'管理者修正'};
  const adminEditMaybe=await mData('participant/change',ah,editMaybe);assert.equal(adminEditMaybe.attendanceStatus,'undecided');assert.equal(adminEditMaybe.version,1);assert.equal((await mData('attendance/mine',jh,{})).answers.find(a=>a.practiceId===undecidedPractice.practiceId).memo,'管理者修正');
+ await assertAuditReadParity();
  await assert.rejects(()=>changeParticipant({...adminCtx,now:beforeMidnight,body:{...editMaybe,expectedVersion:1,operationId:'OP-SYN-MAYBE-DAY'}}),e=>e.code==='invalid_input');
  const u2=await mData('attendance/submit',jh,{...attempt,practiceId:undecidedPractice.practiceId,operationId:'OP-SYN-ATTEND-MAYBE3',attendanceStatus:'attend',expectedVersion:1});assert.equal(u2.attendanceStatus,'attend');
+ await assertAuditReadParity();
  assert.equal((await mData('attendance/mine',jh,{})).answers.find(a=>a.practiceId===undecidedPractice.practiceId).attendanceStatus,'attend');
  assert.equal(JSON.stringify(sql.prepare('SELECT * FROM ledger_rows ORDER BY row_id').all()),undecidedFinance);
  const {runAttendanceAutoAbsent}=await import('../d1-staging/app-native/attendance-auto-absent.mjs');
