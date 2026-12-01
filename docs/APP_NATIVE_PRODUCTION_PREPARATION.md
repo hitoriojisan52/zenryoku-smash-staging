@@ -8,3 +8,10 @@
 - 空DB候補は既存の実SQLを順に適用し、本番marker、通常業務の表/trigger一覧、符号付き集金migration、外部キー、整合性、業務行0、非個人初期設定のみを架空SQLiteで照合する。大会entry schemaと旧カードcatalog seedは含めない（採用済みN/R更新・本番公開状態は別判定）。既存オフラインCIで実行し、実環境には接続しない。
 - 本番初期化候補: 生成BFFも本番origin・revision・Login channel完全一致を要求。setup mode未指定は拒否、activeのみ既存OIDC本人/CSRF/単回登録・明示0円、recoveryは本人の読取照会のみ。実SQL・mock LINEで拒否/登録/結果不明を検証。既定Worker exportは閉鎖のまま。
 - 次: 初期化候補CI確認・初期化専用Worker公開経路、非個人カタログ、LINE/LIFF・GAS/Driveの本番接続、検証専用権限や通知の境界、既存全導線/復旧、独立GitHub Environmentの明示承認・最新SHA・排他・無料枠と対象の実メタデータ照合を実装する。実本番を承認するまでは配備workflowを追加/起動しない。検証用資源への配備は#745 QUOTA_GUARD維持。
+
+## 2026-12-02 空資源の構築承認と安全再開
+
+- #517 comment-7314791237 は独立本番アカウントの空Worker/D1作成・GitHub連携準備に限る。実DDL、実初期登録、配備・公開、LINE、費用追加は対象外。#789 comment-7315694150 即時適用。CP98から再開。既存main/旧環境変更なし。#745の共有枠停止を維持。
+- 公式Worker管理API（Beta）で未配備Workerを作成し、workers.dev / previewをfalse指定。D1は名称だけの新規作成。実APIの可用性は未検証。アカウントのWorker/D1全件一覧を欠測なしで照合し、どちらか既存ならinspectのみ。POSTの応答不明時は停止し再送しない。SQL、コード配備、既存資源変更、課金APIは実行しない。作成成功時も実DB空状態は後続の別途許可済み読取確認が必要。
+- Environment: app-native-business-production（main限定。既存Environmentは変更しない）。Secrets: ZS_APP_PROD_ACCOUNT_ID、ZS_APP_PROD_BOOTSTRAP_TOKEN（団体アカウント限定、Workers Scripts Edit + D1 Edit、短期の空資源作成用。後続はWorker個別権限へ移し期限切れ/失効）。Variables: ZS_APP_PROD_FREE_CONFIRMED=true、ZS_APP_PROD_SCOPE_CONFIRMED=true（本人確認後のみ）。値をチャット/公開記録に貼らない。無料プラン実確認、アカウントの一致、既存資源なしを本人と照合する。
+- manual-only workflow候補はmainに統合しCI成功、Environment設定と対象確認後のみ利用可。初回はinspect、既存/欠測/結果不明なしを照合してcreateを一度だけ。main SHA照合、再実行拒否、排他、公開なし。実稼働・実スキーマは別承認。既存ステージへの配備はQUOTA_GUARD維持。

@@ -1,0 +1,39 @@
+'use strict';
+const assert=require('node:assert/strict');
+const {run,WORKER,DB}=require('../scripts/app-native-production-empty-resources.cjs');
+async function exercise(assert,run,WORKER,DB){
+ const env={GITHUB_REPOSITORY:'hitoriojisan52/zenryoku-smash-staging',GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_RUN_ATTEMPT:'1',GITHUB_SHA:'a'.repeat(40),ZS_APP_PROD_EXPECTED_SHA:'a'.repeat(40),ZS_APP_PROD_FREE_CONFIRMED:'true',ZS_APP_PROD_SCOPE_CONFIRMED:'true',ZS_APP_PROD_ACCOUNT_ID:'b'.repeat(32),ZS_APP_PROD_BOOTSTRAP_TOKEN:'fixture-only-not-a-secret',ZS_APP_PROD_EMPTY_APPROVAL:'20261201-empty-only'};
+ const w={name:WORKER,id:'c'.repeat(32),deployed_on:null,subdomain:{enabled:false,previews_enabled:false}},d={name:DB,uuid:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'};
+ function fixture({initialWorkers=[],initialDbs=[],incomplete=false,unknown=false,publicWorker=false,stale=false}={}){
+  let workers=[...initialWorkers],databases=[...initialDbs],calls=[],proofs=0;
+  const fetcher=async(url,o)=>{
+   const path=url.split('/accounts/'+env.ZS_APP_PROD_ACCOUNT_ID)[1];calls.push([o.method,path,o.body?JSON.parse(o.body):null]);
+   let result;
+   if(o.method==='GET'&&path.startsWith('/workers/workers?'))result=workers;
+   else if(o.method==='GET'&&path.startsWith('/d1/database?'))result=databases;
+   else if(o.method==='GET'&&path==='/workers/workers/'+w.id)result=workers[0];
+   else if(o.method==='POST'&&path==='/workers/workers'){workers.push(publicWorker?{...w,subdomain:{enabled:true,previews_enabled:false}}:w);if(unknown)throw Error('fixture lost response');result=workers[0];}
+   else if(o.method==='POST'&&path==='/d1/database'){databases.push(d);result=d;}
+   else throw Error('unexpected request');
+   return {ok:true,redirected:false,json:async()=>({success:true,result,...(Array.isArray(result)?{result_info:{page:1,count:result.length,total_count:incomplete?101:result.length}}:{})})};
+  };
+  return {calls,options:{fetcher,proveMain:async()=>!stale||++proofs<2,signalFactory:()=>null}};
+ }
+ const rejects=async(f,code)=>assert.rejects(f,new RegExp(code));
+ const a=fixture();assert.deepEqual(await run(env,'create',a.options),{workers:1,databases:1,targetWorker:1,targetDatabase:1,closedWorker:true});
+ assert.equal(a.calls.filter(x=>x[0]==='POST').length,2);
+ assert.deepEqual(a.calls.find(x=>x[0]==='POST')[2].subdomain,{enabled:false,previews_enabled:false});
+ assert(a.calls.every(x=>!x[1].includes('/query')&&!x[1].includes('/deployments')&&!x[1].includes('/scripts')));
+ const b=fixture({initialWorkers:[w]});await rejects(()=>run(env,'create',b.options),'EXISTING_RESOURCES');assert.equal(b.calls.filter(x=>x[0]==='POST').length,0);
+ const c=fixture({initialDbs:[d]});await rejects(()=>run(env,'create',c.options),'EXISTING_RESOURCES');assert.equal(c.calls.filter(x=>x[0]==='POST').length,0);
+ const i=fixture({initialWorkers:[w],initialDbs:[d]});assert.equal((await run(env,'inspect',i.options)).closedWorker,true);assert(i.calls.every(x=>x[0]==='GET'));
+ const u=fixture({unknown:true});await rejects(()=>run(env,'create',u.options),'RESULT_UNKNOWN');assert.equal(u.calls.filter(x=>x[0]==='POST').length,1);assert.equal((await run(env,'inspect',u.options)).targetWorker,1);
+ const z=fixture({publicWorker:true});await rejects(()=>run(env,'create',z.options),'WORKER_RESULT_UNKNOWN');assert.equal(z.calls.filter(x=>x[0]==='POST').length,1);
+ const p=fixture({incomplete:true});await rejects(()=>run(env,'create',p.options),'INVENTORY_INCOMPLETE');assert(p.calls.every(x=>x[0]==='GET'));
+ const s=fixture({stale:true});await rejects(()=>run(env,'create',s.options),'MAIN_CHANGED');assert(s.calls.every(x=>x[0]==='GET'));
+ for(const [key,value] of Object.entries({GITHUB_RUN_ATTEMPT:'2',GITHUB_REF:'refs/heads/stale',GITHUB_EVENT_NAME:'push',ZS_APP_PROD_EXPECTED_SHA:'f'.repeat(40),ZS_APP_PROD_FREE_CONFIRMED:'false',ZS_APP_PROD_SCOPE_CONFIRMED:'false',ZS_APP_PROD_EMPTY_APPROVAL:'',ZS_APP_PROD_ACCOUNT_ID:'wrong'})){
+  const t=fixture();await assert.rejects(()=>run({...env,[key]:value},'create',t.options),/PRODUCTION_EMPTY_NO_GO/);assert.equal(t.calls.length,0,key);
+ }
+}
+if(require.main===module)exercise(assert,run,WORKER,DB).then(()=>console.log('Production empty resources: mock create/inspect, no overwrite, unknown result, closed routes, stale main and approval gates PASS')).catch(e=>{console.error(e);process.exitCode=1});
+module.exports=exercise;
