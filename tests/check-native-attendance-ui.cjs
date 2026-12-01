@@ -129,6 +129,25 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),path=require('n
  assert.match(assets['my-smash.html'],/class="d1-section-actions"><button id="smashTitlesRefresh"/);
  assert.match(assets['my-smash-gacha.html'],/class="smash-managed-filter-row"><select id="smashAuditTarget"[\s\S]*?<button id="smashAuditRefresh"/);
  assert.match(assets['d1-live-transport.js'],/notification\/follow-plan/);new vm.Script(assets['d1-notification-ui.js']);
+ // Group only equivalent follow records in the actual generated history UI.
+ {
+  const hn={};for(const id of ['d1NoticeOpen','d1NoticeHistory','d1NoticeClose','d1NoticeRefresh','d1NoticeMonth','d1NoticeFilters','d1NoticeRecords','d1NoticeSummary','d1NoticeStatus','d1GroupNoticeSettings'])hn[id]=element();
+  const h=id=>hn['d1Notice'+id],dlg=h('History');dlg.open=false;dlg.showModal=()=>{dlg.open=true;};dlg.close=()=>{dlg.open=false;dlg.handlers.close();};
+  Object.defineProperty(h('Records'),'childNodes',{get(){return this.children;}});
+  const filters=['all','follow','application'].map(kind=>Object.assign(element(),{dataset:{kind}}));h('Filters').querySelectorAll=()=>filters;
+  const a={kind:'follow',at:'2026-12-01T03:00:20.000Z',dates:['架空日程'],names:['架空A'],count:1,estimated:1,status:'accepted',reason:'API受付成功'};
+  const b={...a,at:'2026-12-01T03:00:59.999Z',names:['架空B']};
+  const source=[b,a,{...a,status:'failed',reason:'API受付失敗',estimated:0},{...a,status:'unknown',reason:'結果不明'},{...a,dates:['別日程']},{...a,at:'2026-12-01T03:01:00Z'},{...a,reason:'別理由'},{...a,kind:'application',subjectName:'架空申請者'}];
+  const saved=JSON.stringify(source);for(const x of source){Object.freeze(x.names);Object.freeze(x.dates);Object.freeze(x);}Object.freeze(source);
+  let calls=0;const hw={SMDate:{dateTimeJst:x=>x.slice(0,16)},SMD1Transport:{call:async(p,b)=>{assert.equal(p,'/api/notification/history');assert.match(b.month,/^\d{4}-\d{2}$/);calls++;return {entries:source};}}};
+  vm.runInNewContext(assets['d1-notification-ui.js'],{window:hw,document:{getElementById:id=>hn[id],createElement:element}});
+  hw.SMD1NotificationUI.setup({role:'member',notificationAvailable:true});h('Open').handlers.click();assert.equal(calls,0);
+  hw.SMD1NotificationUI.setup({role:'admin',notificationAvailable:true});h('Open').handlers.click();await flush();assert.equal(calls,1);assert.equal(h('Records').children.length,7);
+  const first=h('Records').children[0];assert.ok(first.children.some(x=>x.textContent==='配信対象：2人　消費目安：2通'));assert.deepEqual(first.children.at(-1).children.map(x=>x.textContent),['配信対象者を確認','架空B','架空A']);
+  const totals=()=>h('Summary').children.map(x=>x.children[0].textContent);assert.deepEqual(totals(),['0件','5通','7通']);
+  filters[1].handlers.click();assert.equal(h('Records').children.length,6);assert.deepEqual(totals(),['0件','5通','7通']);filters[2].handlers.click();assert.equal(h('Records').children.length,1);
+  filters[0].handlers.click();h('Refresh').handlers.click();await flush();assert.equal(calls,2);assert.equal(h('Records').children.length,7);assert.equal(JSON.stringify(source),saved);h('Close').handlers.click();assert.equal(dlg.open,false);
+ }
  // Shared CSS supplies exactly one warning/error/success icon. No literal prefix.
  for(const name of ['d1-notification-ui.js','d1-audit-ui.js','d1-participant-view.js','d1-schedule-master.js']){
   assert.doesNotMatch(assets[name],/['"](?:⚠️|❌|✅) (?:限定検証中|自動配信停止中|フォロー通知予定|LINE通知履歴|API受付失敗|結果不明|操作ログ|操作履歴|月間上限|LINE利用状況|一部の状態|システム稼働状況|参加者一覧)/);
