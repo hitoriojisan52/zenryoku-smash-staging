@@ -94,12 +94,16 @@ async function run(env,mode,{fetcher=fetch,proveMain,quotaCheck=checkQuota,plan=
  let quota;try{quota=await quotaCheck({account:c.account,token:env.ZS_APP_PROD_ANALYTICS_TOKEN||c.token,fetcher,now:now()})}catch(e){report('QUOTA_STOP',{code:ordinaryQuotaFailureCode(e)});fail('QUOTA_UNAVAILABLE')}
  if(!quota?.withinReserve||![quota.rowsRead,quota.rowsWritten].every(x=>Number.isSafeInteger(x)&&x>=0)||quota.rowsRead+budget.reads>=3500000||quota.rowsWritten+budget.writes>=70000||quota.day!==new Date(now()).toISOString().slice(0,10))fail('QUOTA_RESERVE');
  report('QUOTA',{day:quota.day,observedAt:quota.observedAt,rowsRead:quota.rowsRead,rowsWritten:quota.rowsWritten,budget});
+ const used={reads:0,writes:0};
  async function query(batch,write=false){
   const b=await api('POST',dbPath+'/query',{batch},{write}),r=b.result;
   if(!Array.isArray(r)||r.length!==batch.length||r.some(x=>x?.success!==true||!Array.isArray(x.results)))fail(write?'RESULT_UNKNOWN':'READ_UNAVAILABLE');
   const metrics={reads:0,writes:0};for(const x of r){if(![x.meta?.rows_read,x.meta?.rows_written].every(v=>Number.isSafeInteger(v)&&v>=0))fail(write?'RESULT_UNKNOWN':'METRICS_UNKNOWN');metrics.reads+=x.meta.rows_read;metrics.writes+=x.meta.rows_written}
   if(!write&&metrics.writes!==0)fail('UNEXPECTED_WRITE');
-  report(write?'WRITE_METRICS':'READ_METRICS',metrics);return r.map(x=>x.results)
+  used.reads+=metrics.reads;used.writes+=metrics.writes;
+  report(write?'WRITE_METRICS':'READ_METRICS',{...metrics,cumulative:{...used}});
+  if(used.reads>=budget.reads||used.writes>=budget.writes)fail('RESERVATION_REACHED_INSPECT_ONLY');
+  return r.map(x=>x.results)
  }
  const before=(await query([q(schemaSql)]))[0];
  if(mode==='apply'){
@@ -109,12 +113,14 @@ async function run(env,mode,{fetcher=fetch,proveMain,quotaCheck=checkQuota,plan=
   await query(plan.batch,true);report('DDL_RESPONSE_OK');
  }
  const actual=(await query([q(schemaSql)]))[0];
- if(actual.length===0&&mode==='inspect'){report('EMPTY');return {state:'empty'}}
- if(stable(actual)!==stable(plan.expected.objects))fail('SCHEMA_MISMATCH_INSPECT_ONLY');
+ if(actual.length===0&&mode==='inspect'){if(meta.num_tables!==0)fail('SCHEMA_METADATA_MISMATCH');report('EMPTY');return {state:'empty'}}
+ const canonical=rows=>rows.map(o=>({type:o.type,name:o.name,tbl_name:o.tbl_name,sql:o.sql}));
+ if(stable(canonical(actual))!==stable(canonical(plan.expected.objects)))fail('SCHEMA_MISMATCH_INSPECT_ONLY');
  const checks=await query(plan.expected.tables.map(n=>q('SELECT COUNT(*) AS n FROM '+ident(n))));
  if(checks.some((r,i)=>r.length!==1||r[0].n!==(seedCounts[plan.expected.tables[i]]||0)))fail('ROW_COUNT_MISMATCH');
  const seedTables=Object.keys(seedCounts).sort(),seeds=await query(seedTables.map(n=>q('SELECT * FROM '+ident(n)+' ORDER BY rowid')));
- if(seeds.some((r,i)=>stable(r)!==stable(plan.expected.rows[seedTables[i]])))fail('SEED_MISMATCH');
+ const canonicalRows=rows=>rows.map(r=>Object.fromEntries(Object.keys(r).sort().map(k=>[k,r[k]])));
+ if(seeds.some((r,i)=>stable(canonicalRows(r))!==stable(canonicalRows(plan.expected.rows[seedTables[i]]))))fail('SEED_MISMATCH');
  report('VERIFIED',{tables:plan.expected.tables.length,objects:actual.length,businessRows:0,seedRows:Object.values(seedCounts).reduce((a,b)=>a+b,0),digest:plan.digest});
  return {state:'verified'};
 }
