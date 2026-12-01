@@ -113,7 +113,7 @@
    if(x.state==='eligible'){
     const view=button('領収書表示','btn-blue'),del=button('削除','btn-danger');view.addEventListener('click',()=>void preview(x));del.addEventListener('click',()=>void dispose([x],del));actions.append(view,del);
    }else if(x.mode==='trash'){
-    const check=button('削除結果を照合','btn-blue');check.addEventListener('click',()=>void reconcileTrash(x));actions.append(check);
+    const check=button('削除結果を照合','btn-blue');check.addEventListener('click',()=>void reconcileTrash(x,check));actions.append(check);
    }
    card.append(actions);manageList.append(card);
   }
@@ -163,12 +163,19 @@
    }
   }
  }
- async function reconcileTrash(x){
+ async function reconcileTrash(x,trigger){
   if(!managementEnabled||!dlg.open||manageWorking||w.SMStageUX.isBusy()||x.mode!=='trash')return;
-  const epoch=manageEpoch;manageWorking=true;controlsState();
+  const epoch=manageEpoch,origin=document.activeElement===trigger?trigger:null;
+  manageWorking=true;controlsState();
   try{const v=await w.SMD1Transport.call('/api/receipt/manage-reconcile',target(x));if(v?.status!=='trashed'||v.attachmentId!==x.recordId)throw Error('削除結果不明');if(epoch===manageEpoch){mark(x);notice('ゴミ箱移動済みと確認しました。','success',true);}}
   catch(e){if(epoch===manageEpoch)notice('削除結果を確定できません。再削除しないでください。','warning');}
-  finally{manageWorking=false;if(epoch===manageEpoch&&dlg.open)controlsState();}
+  finally{
+   manageWorking=false;
+   if(epoch===manageEpoch&&dlg.open){
+    controlsState();
+    restoreFocusAfterAction(origin,trigger.isConnected?trigger:reload);
+   }
+  }
  }
  const previewDialog=$('receiptPreviewDialog'),image=$('receiptPreviewImage');let previewUrl='',previewEpoch=0,ownsPreview=false;
  function clearPreview(){previewEpoch++;if(previewUrl){URL.revokeObjectURL(previewUrl);previewUrl='';}image.removeAttribute('src');image.hidden=true;$('receiptPreviewInfo').textContent='';w.SMReceiptPdf.clear();}
