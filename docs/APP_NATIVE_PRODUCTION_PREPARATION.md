@@ -31,3 +31,8 @@
 
 - run46692312399/job142802767724 は最新main・模擬検査・空一覧（各0）成功後、初回subdomain GETで METADATA_UNAVAILABLE。BRAND_SET_INTENT/WORKER_CREATE_INTENT/D1_CREATE_INTENT なし、書込未実行。実際のHTTP status/codeは旧診断では不明。
 - 公式 https://developers.cloudflare.com/workers/observability/errors/ の10007（Workerまたはworkers.dev subdomainが未登録）に限り、アカウントsubdomain GETの400/404・success=false・単独code10007を明示未登録扱いとする。作成前の全件0/承認/最新main、PUT一回、GET完全一致、再一覧の条件は維持。403/5xx/通信不明/他code/混在/PUT後の欠測は停止。診断にはmethod/operation/status/数値codeのみを出し秘密/生応答/URL/IDは出さない。旧実行は書込前停止のため新mainの初回dispatch可、未知の書込結果の再送は禁止。既存stage変更なし。
+
+## CP104 作成結果の読取照合（再作成禁止）
+
+- run46693414024/job142806737944: subdomain GET 404/10007、PUT成功・GET一致、BRAND_READY（確定origin）、Worker POST/GET一致・未配備/公開無効、D1 POST正常応答・形式検査成功後に最終一覧 IN​​VENTORY_INCOMPLETE。D1の再作成禁止。実SQL/公開/配備なし。Pages run46693149508成功。
+- 公式一覧APIでは result_info 各項目は任意。完全性が確認できない一覧は全件数と扱わず、読取専用inspectに限り候補の個別GETを照合する。名前/ID/Worker未配備・公開無効、brand、D1 num_tables（欠測null）を確認。実SQLなし。ページの数値診断のみ公開、ID/秘密を出力しない。createの厳格条件は維持し、Actionsからcreateを除外・job条件で拒否する。確認済み対象の個別存在と全件完全性を区別する。

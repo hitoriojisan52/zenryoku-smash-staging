@@ -4,7 +4,7 @@ on:
     inputs:
       mode:
         type: choice
-        options: [inspect, create]
+        options: [inspect]
         default: inspect
         required: true
       expected_sha:
@@ -12,7 +12,7 @@ on:
         required: true
         type: string
       approval:
-        description: 'Create only: 20261202-prd-empty-only; inspect: leave blank'
+        description: 'Read-only recovery: leave blank. Creation is disabled.'
         type: string
         required: false
 permissions:
@@ -22,7 +22,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   empty-resources:
-    if: github.ref == 'refs/heads/main' && github.run_attempt == '1'
+    if: github.ref == 'refs/heads/main' && github.run_attempt == '1' && inputs.mode == 'inspect'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     environment: app-native-business-production
