@@ -54,7 +54,14 @@ function prepareProductionSources(input,sources){
  const start="export async function provisionApprovedStage(req,env,{clock=()=>new Date()}={}){",end="\nexport async function handleAppNativeBff(";
  const a=sources.auth.indexOf(start),b=sources.auth.indexOf(end,a);
  if(a<0||b<=a||sources.auth.split(start).length!==2||sources.auth.split(end).length!==2||!sources.auth.slice(a,b).includes("amountYen:1000"))fail("BOOTSTRAP_SOURCE_DRIFT");
- const auth=sources.auth.slice(0,a)+"export async function provisionApprovedStage(){return json(404,{ok:false,error:'not_found'});}\n"+sources.auth.slice(b);
+ let auth=sources.auth.slice(0,a)+"export async function provisionApprovedStage(){return json(404,{ok:false,error:'not_found'});}\n"+sources.auth.slice(b);
+ // Bind the candidate BFF to the same exact origin, revision and new LINE
+ // login channel, not just the outer Worker. Initial setup remains opt-in.
+ auth=replaceExact(auth,"function config(env,request){","function config(env,request){\n if(env?.APP_NATIVE_BFF_ORIGIN!=="+JSON.stringify(target.origin)+"||env.ZS_APP_PRODUCTION_REVISION!=="+JSON.stringify(target.revision)+"||env.LINE_LOGIN_CHANNEL_ID!=="+JSON.stringify(target.loginChannelId)+")deny(503,'unavailable');");
+ const setupAnchor="  if([P+'setup/status',P+'setup/admin',P+'setup/opening',P+'setup/lookup'].includes(path)){";
+ auth=replaceExact(auth,setupAnchor,setupAnchor+"\n   const setupWrite=path===P+'setup/admin'||path===P+'setup/opening';\n   if(!['active','recovery'].includes(env.ZS_APP_PRODUCTION_SETUP_MODE)||setupWrite&&env.ZS_APP_PRODUCTION_SETUP_MODE!=='active')deny(404,'not_found');");
+ auth=replaceExact(auth,"if(s.source==='liff')deny(403,'forbidden'); // no LIFF bootstrap or OIDC impersonation","if(s.source!=='oidc'||!eq(await digest(s.sub),env.PHASE39_BOOTSTRAP_SUB_SHA256))deny(403,'forbidden'); // production initial subject only");
+ auth=replaceExact(auth,"   const result=await writeSetup({...args,body,action:path.endsWith('/admin')?'admin':'opening'});","   if(path===P+'setup/opening'&&body?.amountYen!==0)deny(400,'invalid_input');\n   const result=await writeSetup({...args,body,action:path.endsWith('/admin')?'admin':'opening'});");
  const old="!location.hostname.startsWith('"+spec.stageWorker+".')||!location.hostname.endsWith('.workers.dev')";
  const replacement="location.origin!=="+JSON.stringify(target.origin);
  const live=replaceExact(sources.live,old,replacement),registration=replaceExact(sources.registration,old,replacement);
