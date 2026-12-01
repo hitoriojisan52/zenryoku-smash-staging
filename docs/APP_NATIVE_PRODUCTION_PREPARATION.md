@@ -50,3 +50,9 @@
 - [CP108](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7318838854)：本番schema初回run46699289935（workflow ID437261375/run_number=1/attempt1）はoffline成功、閉鎖Worker、brand、0表確認後、NO_DATAで停止。DDL_INTENTなし、D1 queryなし。専用Analytics Secret登録済み。Pages同SHA成功。
 - [個別承認](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7318933457)：同一workflowの次回run_number=2/attempt1限定 `probe-apply`、承認コード `20261202-prd-probe-then-schema`。既存Environment/権限・共通排他・最新main・全件/個別対象/閉鎖Worker/0表の条件を維持。Analytics実測がある場合は試験を省略。厳密なNO_DATAの場合だけ `SELECT 1 AS quota_probe` 1回、固定結果・rows_read 0〜1・rows_written=0を確認し、Analyticsを1回だけ再取得。欠測を0扱いせず、結果不明・権限拒否・予算超過・UTC日変更・版違い等はDDL前停止。実測と既存70%・保守予約・空schema・最新mainの全条件を満たす場合のみ既承認DDLを適用。再試験・旧run再実行禁止。run 2が消費済みならprobe-applyは不可。後日の通常applyは実測成立・非書込/対象状態の照合後に限る。結果不明のDDLはinspectのみ。
 - 本変更は本番専用の一度限りの回復経路であり、検証や通常apply/inspectのNO_DATA停止・旧47 API GAS_ONLY・既存環境・実データ・管理者/残高・公開・配備・LINE・課金には変更なし。実行はCI/独立保存/main照合後。Cloudflare公式 https://developers.cloudflare.com/d1/observability/metrics-analytics/ （SQL到達時の集計）。
+
+## CP111/112 — 本番構造の実照合成功と初期化限定経路の候補
+
+- [CP111](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7319351753)：run46703211178/job142842153247 成功（2026-12-02 02:26 JST）、実集計0/0取得後、59表・162構造・31非個人seed・業務行0を照合。実852 reads/378 writes、予約内。構造再適用・probe再試験・資源再作成禁止。Worker未配備・公開なし。
+- CP112オフライン候補：既存閉鎖workerを変更せず、初期設定に必要な10 path/methodの専用生成worker・BFF・画面を準備。完全一致origin/revision/Login channel/production marker、明示setupフラグ、active/recovery、既存の本人認証・CSRF・原子的初期化/監査/結果照合を再利用。生成BFFは許可済み本人のfingerprint以外のOIDC session発行・利用も拒否。通常業務、LIFF、通知、定時処理、大会、旧環境、未知flag/routeは拒否、recoveryは初期設定書込を拒否。0円を明示する本番初期設定UIを生成し、検証画面は変更しない。実SQLite・mock LINEで候補を検証。実接続/配備/公開を可能にするworkflowは未追加。
+- 残：本番専用LINEチャネル・本人fingerprintの安全な取得方法とアクセス制限/認証開始の負荷対策、実接続情報・個別承認・最新SHA・無料枠・配備/閉鎖復旧ゲート、非個人カタログ。これらが成立するまで候補の配備禁止。実本人/残高登録、実LINE設定、一般公開・切替は別承認。旧47 GAS_ONLY・旧Sheets非移行・#745停止維持。
