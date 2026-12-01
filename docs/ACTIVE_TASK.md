@@ -1,5 +1,11 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+## 通常検証配備の安全な再開経路（CP80、2026-12-01）
+- #779/#780 main `fcc381ca` 時点のWorker run 46558107819 は D1 当日使用量 `NO_DATA` で配備前停止、Pages 46558105784成功。CP79の状態・実機保留を維持。
+- CP80は既存 workflow_dispatch に通常配備専用 update-schedule と recovery_run_id を追加。GitHub読み取りで同一main/初回実行/最新停止runと全先行runのquota gate failure・配備step skipped・他外部操作skipを確認、異版・成功済み・不明・並行・特例markerを拒否。通常閾値・排他・新鮮なAnalytics・main再照合・環境保護は不変。新規実行のみ、既存失敗jobの再実行やダミーcommitを使用しない。ローカル架空GitHub応答テスト成功、CIと実配備未確認。
+- 手動起動は既存連携からdispatchできない場合のみ。mainで通常配備が成功した場合は不要。未成功なら最新の同一版の停止run IDを指定して通常の新規実行を開始。結果不明の配備は対象外。実DDL/実データ/LINE設定/本番/有料化なし。
+- 独立保存 CP80 `libfile_def1b032305881918f44d2f3672d4e74` SHA256 `d439d72e74d0ea314426c03acb325369cb7010ea1a17ec144a3f8c7ea1bdb567` 再取得一致。新規2ファイルと厳密差分4ファイルを保全。
+
 ## 大会エントリー通常検証配備復旧（2026-12-01、CP77–78）
 - #779 main `3ca5484e` 統合済み。PR CI 4/4成功、Pages run 46556324722成功。Worker run 46556326203 / job 142332586907は通常D1使用量確認で `ZS_APP_STAGE_ORDINARY_QUOTA_NOT_CONFIRMED`、配備step skipped。実使用量・原因未確定。詳細は [#731のCP77記録](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/731#issuecomment-7297999409)。実機確認はWorker/Pages同版成功後。
 - CP78: [PR #780](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/780) 通常D1事前確認の固定診断コード、空データ拒否、秘密・生応答非表示、架空応答回帰を既存CIに追加。閾値350万read/7万write、UTC当日、単一照会・排他・旧特例期限は不変。CP78 `libfile_7765530342b48191adc4b2944ac13c3b` SHA256 `1a89cd9f07892d9eda8cb1a2d1549ef67a0bd0eb8673d1b80b86770145cd4974` 復元一致。初回continuity CIは本記録の漏れで失敗、同PRで修正。新CI・次の使用量確認・Worker配備結果は未確認。実DDL/実データ/本番/有料化/旧例外再使用なし。
