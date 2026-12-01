@@ -6,7 +6,7 @@
 
 | タスク | 最新の引継ぎ・次の作業 |
 | --- | --- |
-| 大会エントリー [#731](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/731) | #787 / `61b741c` でSTEP4自動検証、非活性理由、失敗時再検証を統合。検証 [Worker](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/46607898325)・[Pages](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/46607894725) 成功。実LINEでSTEP4を確認する。[確定仕様](TOURNAMENT_ENTRY_SPEC.md)・前版履歴のCP84/85/88を参照。 |
+| 大会エントリー [#731](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/731) | #787 / `61b741c` でSTEP4自動検証、非活性理由、失敗時再検証を統合。検証 [Worker](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/46607898325)・[Pages](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/46607894725) 成功。実機STEP4 4/4確認済み（Issue #731）。2026-12-01ユーザー指示で大会機能は一時休止。今回の公開停止候補を検証し、残開発は本番移行後に再開。[確定仕様](TOURNAMENT_ENTRY_SPEC.md)・前版履歴のCP84/85/88を参照。 |
 | D1無料枠 [#745](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/745) | #783 / CP82 の通常配備90%と既存の復旧・特例保護を使用。Draft #753 は現在のmainに反映済みの変更と照合して残りを評価。最新の消費量・削減実測は別途確認。 |
 | 日程・個別フォロー [#517](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517) | #782 の個別フォロー履歴集約を維持。12/1の対象2名のAPI受付と本人受信を確認済み。他1名の到達、グループ、月次は未確認。日程25日自動確定・各未確認実機項目はIssueと前版履歴を参照。 |
 | マイ☆スマッシュ [#663](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/663) | A案採用。N/R素材は別作業 Draft #685 で継続。#700 は差分検証専用。既存カードID・所持/履歴・確率を維持し、本人による初回80種更新の実施状況を確認してから結合。 [確定仕様](MY_SMASH_SPEC.md) |
@@ -20,7 +20,7 @@
 
 ## 未完了・次の作業
 
-- 大会登録の実LINE、総合テスターの準備と承認範囲内の受入、通知到達・認証期限・性能の未確認点を、対応するIssueから再開。配備待ち時は[操作案内](DEPLOYMENT_AND_USER_ACTIONS.md)に従う。
+- 大会エントリーの公開停止を優先。次に #745 の未統合成果との照合・性能改善、全体最適化、通常業務の総合受入、本番環境構築・本番移行準備。大会の正式保存/募集/申請/通知/報酬/印刷は再開まで保留。実本番・実データ・LINE設定/切替は個別承認。配備待ち時は[操作案内](DEPLOYMENT_AND_USER_ACTIONS.md)に従う。
 - Draft #753/#685/#700/#662/#624/#42/#96/#100/#102 は関連差分を照合し、所有者の並行成果を保護する。
 
 ## 懸念（No-Go）・履歴・仕様

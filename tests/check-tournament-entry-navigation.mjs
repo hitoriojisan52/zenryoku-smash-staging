@@ -24,3 +24,9 @@ console.log('PASS fixed entry launch, duplicate/invalid IDs, LIFF state, registr
 assert.equal(launch('?entry=tournamentEntry&returnTo=smash',true),target+'?returnTo=smash');assert.equal(page('?view=history&returnTo=smash').path,target+'?view=history&returnTo=smash');for(const v of ['evil','https://evil.example','smash&returnTo=smash'])assert.equal(page('?returnTo='+v),null);assert(smash.includes('?returnTo=smash'));
 
 assert.match(html,/<button type="button" class="btn-outline" id="entryClose">/);assert.ok(html.includes('https://static.line-scdn.net/liff/edge/2/sdk.js'));assert(!actual.includes("querySelector('#entryClose').href="));
+
+// Release pause keeps the original navigation test and renders inert placeholders.
+const paused=entrySmashHtml('<div id="smashContent" hidden><p>既存履歴</p></div>',false);
+assert.match(paused,/<button type="button" class="smash-menu-link" disabled>大会募集・申請状況<\/button>/);
+assert.match(paused,/<button type="button" class="smash-menu-link" disabled>大会参加履歴<\/button>/);
+assert(!paused.includes('href='));assert(paused.includes('既存履歴'));

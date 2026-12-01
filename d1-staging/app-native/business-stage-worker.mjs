@@ -1,5 +1,8 @@
 /** Dedicated new business validation Worker. Auth-only until separate approval. */
 import {handleAppNativeWorker} from './auth-bff.mjs';
+import releasePolicy from './tournament-entry-release-policy.cjs';
+import {entryLaunchTarget,entryPageSelection,entryRegistrationSelection} from './tournament-entry-navigation.mjs';
+const {entryReleasePaused,entryReleaseEnvironment,ENTRY_PAUSED_HTML}=releasePolicy;
 import {settleEntryRewards} from './tournament-entry-rewards.mjs';
 import {setupEnabled} from './setup-session.mjs';
 import {runAppNativeScheduleAuto,scheduleAutoWindow} from './schedule-auto.mjs';
@@ -53,6 +56,17 @@ export async function handleBusinessStage(req,env,options={}){
   if(req.method==='GET'&&(u.pathname==='/d1-app/'||(scheduleOnly&&u.pathname==='/d1-app/schedule/'))&&u.search==='?utm_source=chatgpt.com')
    return new Response(null,{status:303,headers:{location:u.pathname,'cache-control':'no-store','referrer-policy':'no-referrer'}});
   const liffOnly=scheduleOnly&&env.APP_NATIVE_LIFF_ENABLED==='true'&&typeof env.APP_NATIVE_LIFF_ID==='string'&&/^\d{5,20}-[A-Za-z0-9]{6,40}$/.test(env.APP_NATIVE_LIFF_ID)&&env.APP_NATIVE_LIFF_ID.startsWith(env.LINE_LOGIN_CHANNEL_ID+'-');
+  // Check the publication fence before exposing entry assets/routes or LINE hooks.
+  // An existing, authenticated operation receipt remains read-only and available.
+  if(entryReleasePaused(env,options)){
+   if(liffOnly&&env.ZS_APP_STAGE_MEMBER_ENABLED==='true'&&req.method==='GET'&&(
+      u.pathname==='/d1-app/liff/'&&entryLaunchTarget(u.search,true)||
+      u.pathname==='/d1-app/liff/tournament-entry.html'&&entryPageSelection(u.search)||
+      u.pathname==='/d1-app/liff/registration.html'&&entryRegistrationSelection(u.search))){
+    return new Response(ENTRY_PAUSED_HTML,{status:200,headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer','x-robots-tag':'noindex, nofollow','content-security-policy':"default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"}});
+   }
+   if(!(req.method==='POST'&&u.pathname===P+'tournament-entry/lookup'&&!u.search))env=entryReleaseEnvironment(env);
+  }
   if(u.pathname===LINE_WEBHOOK_PATH){
    if(!liffOnly||env.ZS_APP_STAGE_MEMBER_ENABLED!=='true'||!messagingReady(env))return reply(404,{ok:false,error:'not_found'});
    return await handleLineWebhook(req,env,options);
@@ -100,7 +114,9 @@ export async function handleBusinessStage(req,env,options={}){
 export const BUSINESS_STAGE_CRON='0 15 * * *';
 export const BUSINESS_STAGE_LEGACY_CRON='*/15 * * * *';
 export const BUSINESS_STAGE_NOTIFICATION_CRON=NOTIFICATION_CRON;
-export async function handleBusinessStageScheduled(controller,env,{clock=()=>new Date(),fetchImpl=fetch}={}){
+export async function handleBusinessStageScheduled(controller,env,options={}){
+ const {clock=()=>new Date(),fetchImpl=fetch}=options;
+ if(entryReleasePaused(env,options))env=entryReleaseEnvironment(env);
  if(env?.ZS_APP_STAGE_CRON_ENABLED!=='true')return {ok:true,skipped:true};
  const noGo=()=>{throw Error('ZS_APP_STAGE_CRON_NO_GO');};
  let u;try{u=new URL(env.APP_NATIVE_BFF_ORIGIN);}catch{noGo();}
