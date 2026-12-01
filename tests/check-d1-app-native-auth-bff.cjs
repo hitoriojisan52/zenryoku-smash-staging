@@ -703,12 +703,26 @@ const {DatabaseSync}=require('node:sqlite');
    sql.exec("CREATE TABLE IF NOT EXISTS zs_app_business_stage_guard(marker TEXT PRIMARY KEY,auth_only INTEGER NOT NULL); INSERT OR IGNORE INTO zs_app_business_stage_guard(marker,auth_only) VALUES('ZS_APP_NATIVE_BUSINESS_STAGE_20261124',1)");
    const stageEnv={...ee,APP_NATIVE_BFF_ORIGIN:stageOrigin,APP_NATIVE_BUSINESS_ENABLED:'false',ZS_APP_STAGE_AUTH_ONLY:'true',ZS_APP_STAGE_SETUP_ONLY:'true',APP_NATIVE_SETUP_ENABLED:'true',PHASE39_BOOTSTRAP_KEY:'a'.repeat(64),PHASE39_BOOTSTRAP_SUB_SHA256:'b'.repeat(64),ZS_APP_STAGE_MEMBER_ENABLED:'true'};
    const associationOrigin='https://ichikawabad.cloudfree.jp';let associationCalls=[];
-   const stageEntry=(route,head,body,fetcher,env=stageEnv)=>handleBusinessStage(new Request(stageOrigin+P+'tournament-entry/'+route,{method:'POST',headers:{...head,origin:stageOrigin},body:JSON.stringify(body)}),env,{clock:()=>now,fetchImpl:fetcher});
+   const stageEntry=(route,head,body,fetcher,env=stageEnv)=>handleBusinessStage(new Request(stageOrigin+P+'tournament-entry/'+route,{method:'POST',headers:{...head,origin:stageOrigin},body:JSON.stringify(body)}),env,{clock:()=>now,fetchImpl:fetcher,entryReleasePaused:false});
    const noUpstream=async()=>{throw Error('anonymous or forbidden request must never fetch upstream');};
    const anonymous={'x-zs-request':'1','content-type':'application/json','sec-fetch-site':'same-origin'};
    for(const route of entryRoutes(P).values())assert.equal((await stageEntry(route.name,anonymous,{},noUpstream)).status,401,'outer Worker must route '+route.name);
    for(const route of ['association-list','association-detail'])assert.equal((await stageEntry(route,anonymous,{},noUpstream,{...stageEnv,APP_NATIVE_TOURNAMENT_ENTRY_ENABLED:'false'})).status,404);
    assert.equal((await stageEntry('unknown',anonymous,{},noUpstream)).status,404);
+   // Real release policy (no override): stale clients and ordinary users
+   // cannot invoke entry business routes or upstream association requests.
+   const pausedRequest=(url,method='GET',head={},body=null)=>handleBusinessStage(new Request(stageOrigin+url,{method,headers:{...head,origin:stageOrigin},...(body===null?{}:{body:JSON.stringify(body)})}),stageEnv,{clock:()=>now,fetchImpl:noUpstream,legacyAssets:{'d1-tournament-entry-documents.js':'fixture','d1-tournament-entry-export.js':'fixture'}});
+   for(const route of entryRoutes(P).values()){
+    const expected=route.name==='lookup'?401:404;
+    assert.equal((await pausedRequest(P+'tournament-entry/'+route.name,'POST',anonymous,{})).status,expected,route.name);
+    if(route.name!=='lookup')assert.equal((await pausedRequest(P+'tournament-entry/'+route.name,'POST',ah,{})).status,404,route.name);
+   }
+   for(const path of ['/d1-app/liff/tournament-entry.html','/d1-app/liff/tournament-entry.html?view=history&returnTo=smash','/d1-app/liff/?entry=tournamentEntry','/d1-app/liff/?liff.state='+encodeURIComponent('/?entry=tournamentEntry'),' /d1-app/liff/registration.html?entry=tournamentEntry'.trim()]){
+    const response=await pausedRequest(path);assert.equal(response.status,200,path);assert.match(await response.text(),/大会エントリー機能は準備中です/);
+   }
+   for(const name of ['d1-tournament-entry-documents.js','d1-tournament-entry-export.js'])assert.equal((await pausedRequest('/d1-app/liff/'+name)).status,404);
+   assert.equal((await pausedRequest(P+'tournament-entry/lookup','POST',ah,{operationId:'entry-pause-lookup-fixture',kind:'tournament'})).status,200);
+   assert.equal(associationCalls.length,0);
    const associationHttp=(head,fetcher)=>stageEntry('association-list',head,{},fetcher);
    const refusal=async(url,opt)=>{associationCalls.push(url);assert.equal(opt.redirect,'manual');assert.equal(opt.credentials,'omit');return new Response(null,{status:429});};
    assert.equal((await associationHttp(bh,refusal)).status,403);assert.equal(associationCalls.length,0);

@@ -45,6 +45,7 @@ function notificationCronPair(cron){return Array.isArray(cron)&&cron.length===2&
 const TOURNAMENT_SCHEMA='d1-staging/app-native/my-smash-candidate.sql';
 const ENTRY_SCHEMA='d1-staging/app-native/tournament-entry-schema-candidate.sql';
 const entryDeployment=require('./tournament-entry-deployment-witness.cjs');
+const {ENTRY_RELEASE_PAUSED,ENTRY_PAUSED_HTML}=require('../d1-staging/app-native/tournament-entry-release-policy.cjs');
 const entryStageUpgrade=require('./tournament-entry-stage-upgrade.cjs');
 const SMASH_READ_SCHEMA='d1-staging/app-native/my-smash-publication-candidate.sql';
 const SMASH_STORE_SCHEMA='d1-staging/app-native/my-smash-store-candidate.sql';
@@ -1930,7 +1931,13 @@ async function main(){
       for(const route of ['list','change','lookup']){const denied=await fetch(c.origin+'/d1-app/v1/tournament/'+route,{method:'POST',cache:'no-store',redirect:'manual',headers:{origin:c.origin,'x-zs-request':'1','content-type':'application/json'},body:'{}',signal:AbortSignal.timeout(10000)});if(denied.status!==401)stop('TOURNAMENT_PUBLIC_WITNESS_FAILED');}
       console.log('ZS_APP_STAGE_TOURNAMENT_READY: exact UI and anonymous refusal; actual authenticated operations require device');
      }
-     if(schemaMode.entryState){
+     if(schemaMode.entryState&&ENTRY_RELEASE_PAUSED){
+      for(const name of ['d1-tournament-entry-documents.js','d1-tournament-entry-export.js']){const res=await fetch(c.origin+'/d1-app/liff/'+name,{method:'GET',cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(10000)});if(res.status!==404)stop('ENTRY_PAUSED_ASSET_WITNESS_FAILED');}
+      for(const route of ['list','association-list','association-detail','tournament','application']){const denied=await fetch(c.origin+'/d1-app/v1/tournament-entry/'+route,{method:'POST',cache:'no-store',redirect:'manual',headers:{origin:c.origin,'x-zs-request':'1','content-type':'application/json'},body:'{}',signal:AbortSignal.timeout(10000)});if(denied.status!==404)stop('ENTRY_PAUSED_PUBLIC_WITNESS_FAILED');}
+      const lookup=await fetch(c.origin+'/d1-app/v1/tournament-entry/lookup',{method:'POST',cache:'no-store',redirect:'manual',headers:{origin:c.origin,'x-zs-request':'1','content-type':'application/json'},body:'{}',signal:AbortSignal.timeout(10000)});if(lookup.status!==401)stop('ENTRY_PAUSED_LOOKUP_WITNESS_FAILED');
+      for(const path of ['/d1-app/liff/tournament-entry.html','/d1-app/liff/?entry=tournamentEntry']){const page=await fetch(c.origin+path,{method:'GET',cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(10000)});if(page.status!==200||page.redirected||await page.text()!==ENTRY_PAUSED_HTML)stop('ENTRY_PAUSED_PAGE_WITNESS_FAILED');}
+      console.log('ZS_APP_STAGE_ENTRY_PAUSED_READY: exact disabled page, entry routes/assets blocked, authenticated receipt lookup retained');
+     }else if(schemaMode.entryState){
       for(const name of ['d1-tournament-entry-documents.js','d1-tournament-entry-export.js']){const res=await fetch(c.origin+'/d1-app/liff/'+name,{method:'GET',cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(10000)});if(res.status!==200||res.redirected||await res.text()!==deploymentAssets[name])stop('ENTRY_ASSET_WITNESS_FAILED');}
       for(const route of ['list','association-list','association-detail']){const denied=await fetch(c.origin+'/d1-app/v1/tournament-entry/'+route,{method:'POST',cache:'no-store',redirect:'manual',headers:{origin:c.origin,'x-zs-request':'1','content-type':'application/json'},body:'{}',signal:AbortSignal.timeout(10000)});if(denied.status!==401)stop('ENTRY_PUBLIC_WITNESS_FAILED');}
       const page=await fetch(c.origin+'/d1-app/liff/tournament-entry.html',{method:'GET',cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(10000)});if(page.status!==303||page.headers.get('location')!=='/d1-app/liff/?entry=tournamentEntry')stop('ENTRY_PAGE_WITNESS_FAILED');
