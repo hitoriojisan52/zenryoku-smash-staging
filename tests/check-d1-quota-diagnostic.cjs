@@ -1,0 +1,24 @@
+'use strict';
+const assert=require('node:assert/strict');
+const {requireOrdinaryQuota,ordinaryQuotaFailureCode}=require('../scripts/d1-quota-preflight.cjs');
+const now=Date.parse('2026-12-01T01:50:00Z'),day='2026-12-01';
+const opts={account:'a'.repeat(32),token:'fictional-secret-token-123456789',now};
+const response=(rowsRead=10,rowsWritten=0)=>new Response(JSON.stringify({data:{viewer:{accounts:[{d1AnalyticsAdaptiveGroups:[{dimensions:{date:day},sum:{rowsRead,rowsWritten}}]}]}}}));
+(async()=>{
+ const logs=[];
+ const check=async(fetcher,options={})=>requireOrdinaryQuota({...opts,...options,fetcher},s=>logs.push(s));
+ const bad=async(fetcher,code,options={})=>{const before=logs.length;let n=0;await assert.rejects(()=>check(async(...a)=>{n++;return fetcher(...a)},options),e=>ordinaryQuotaFailureCode(e)==='ZS_APP_STAGE_QUOTA_PREFLIGHT_'+code);assert(n<=1);if(code!=='RESERVE')assert.equal(logs.length,before);};
+ const ok=await check(async(url,opt)=>{assert.equal(url,'https://api.cloudflare.com/client/v4/graphql');assert.equal(opt.redirect,'manual');assert.equal(opt.method,'POST');assert.equal(JSON.parse(opt.body).variables.day,day);return response()});assert.equal(ok.withinReserve,true);
+ await bad(async()=>{throw Error('fictional-secret-token-123456789')},'UNAVAILABLE');
+ for(const status of [401,403])await bad(async()=>new Response('not JSON',{status}),'ACCESS_DENIED');
+ await bad(async()=>new Response('private rate response',{status:429}),'RATE_LIMIT');
+ await bad(async()=>new Response('private upstream response',{status:503}),'HTTP_ERROR');
+ await bad(async()=>new Response('not JSON'),'INVALID_RESPONSE');
+ await bad(async()=>new Response(JSON.stringify({errors:[{message:'private upstream error'}]})),'GRAPHQL_ERROR');
+ await bad(async()=>new Response(JSON.stringify({data:{viewer:{accounts:[{d1AnalyticsAdaptiveGroups:[]}]}}})),'NO_DATA');
+ await bad(async()=>response(-1),'UNKNOWN');await bad(async()=>response(3500000),'RESERVE');await bad(async()=>response(0,70000),'RESERVE');
+ await bad(async()=>{throw Error('must not call')},'CONFIG',{token:''});
+ assert.equal(ordinaryQuotaFailureCode(Error('fictional-secret-token-123456789')),'ZS_APP_STAGE_QUOTA_PREFLIGHT_UNKNOWN');
+ assert(!logs.join('\n').includes(opts.token));assert(!logs.join('\n').includes(opts.account));
+ console.log('PASS ordinary quota: fixed diagnostic codes, no secret/body logging, no blind retries, empty data not zero, unchanged reserve thresholds');
+})().catch(e=>{console.error(e);process.exitCode=1});
