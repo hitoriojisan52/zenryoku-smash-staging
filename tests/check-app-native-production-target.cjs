@@ -103,7 +103,8 @@ async function runTests(assert,sources){
    const lookup=await call('setup/lookup','POST',recovered,{operation:'setup.opening',operationId:opening.operationId},recovery);
    check(lookup.status===200&&(await lookup.json()).data.response.amountYen===0,'read-only recovery');
    check((await call('setup/opening','POST',recovered,opening,recovery)).status===404,'recovery forbids writes');
-   check((await call('setup/lookup','POST',outsider,{operation:'setup.opening',operationId:opening.operationId},recovery)).status===403,'foreign receipt denied');
+   const outsiderRelogin=await login('U'+'b'.repeat(32));
+   check((await call('setup/lookup','POST',outsiderRelogin,{operation:'setup.opening',operationId:opening.operationId},recovery)).status===403,'foreign receipt denied');
    check(empty.prepare('SELECT COUNT(*) AS n FROM members WHERE active=1 AND is_admin=1').get().n===1,'one admin');
    check(empty.prepare('SELECT COUNT(*) AS n FROM ledger_rows WHERE kind=\'opening\' AND balance_yen=0 AND status=\'confirmed\'').get().n===1,'one zero opening');
    check(empty.prepare('SELECT COUNT(*) AS n FROM ledger_rows').get().n===1&&empty.prepare('SELECT COUNT(*) AS n FROM practices').get().n===0,'empty practice master');
