@@ -1,5 +1,9 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+## 大会エントリー通常検証配備復旧（2026-12-01、CP77–78）
+- #779 main `3ca5484e` 統合済み。PR CI 4/4成功、Pages run 46556324722成功。Worker run 46556326203 / job 142332586907は通常D1使用量確認で `ZS_APP_STAGE_ORDINARY_QUOTA_NOT_CONFIRMED`、配備step skipped。実使用量・原因未確定。詳細は [#731のCP77記録](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/731#issuecomment-7297999409)。実機確認はWorker/Pages同版成功後。
+- CP78: [PR #780](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/780) 通常D1事前確認の固定診断コード、空データ拒否、秘密・生応答非表示、架空応答回帰を既存CIに追加。閾値350万read/7万write、UTC当日、単一照会・排他・旧特例期限は不変。CP78 `libfile_7765530342b48191adc4b2944ac13c3b` SHA256 `1a89cd9f07892d9eda8cb1a2d1549ef67a0bd0eb8673d1b80b86770145cd4974` 復元一致。初回continuity CIは本記録の漏れで失敗、同PRで修正。新CI・次の使用量確認・Worker配備結果は未確認。実DDL/実データ/本番/有料化/旧例外再使用なし。
+
 ## 大会登録4STEP刷新・統合候補（2026/12/01、#731）
 - CP74: #779初回CI continuity/schema成功、phase38/businessは同じ旧HTTP登録fixture（ENTRY_REGISTRATION_REVIEW）で失敗。旧要求拒否→募集停止登録→別操作募集開始の回帰に更新。Worker側TKA固定役割意味照合（共有/inline文字列、入替・番号迂回拒否）、単一領域の反復整合を追加。架空/実原本Node、既存native、実原本25件Chromium正式出力・再編集成功。CP74 Library `libfile_04582e4d26cc8191adaa90ca96d5a58d` SHA256 `e89dd0d44ea65d893150b07ee86e9b9c213e31ccec2cac4fae429829edf5f37f`、4実ソース＋厳密HTTP差分保全、再取得照合済。全CI再確認・未認識/複数領域・分割出力・実Worker未完。main/配備なし。
 - CP73（Library `libfile_81c9fb79924c81919a58e80fc1bba4f8`、SHA256 `865af6b1156f920ce583327a6d5e189895b9a3b2656b475f8d492a276e555953`、16実ファイル照合済）を基準main `c157dc14` へ適用するDraft候補。4STEP・募集分離・実原本位置解析/枠拡張・一括登録・登録設定による正式出力・転記設定版管理をローカルで結合検証。Worker用の限定OOXML空欄/結合/非表示/保護/CRC/展開量検査を追加。実原本25件出力と架空SQLite・ブラウザ・既存業務回帰成功。既存CIに架空登録/再設定回帰を接続。原本はGitHubに含めない。
