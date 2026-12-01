@@ -74,4 +74,40 @@ const skipBody={...base,tournamentId:'explicit-skip-cup',operationId:op(),regist
 assert.equal(db0.prepare('SELECT count(*) n FROM app_entry_originals WHERE tournament_id=?').get('explicit-skip-cup').n,1);
 console.log('registration v2: multi-block/rank coverage, overlap/bounds rejection, explicit skip with original retained OK');
 
+
+// A divided export is one immutable archive version, never a sequence of
+// partial saves. The server verifies current required part count, ZIP envelope
+// and each XLSX structure, but (like single XLSX) not the values of every cell.
+const {spawnSync}=require('node:child_process');
+function splitFixture(names=['entry-1.xlsx','entry-2.xlsx'],content=bytes){const r=spawnSync('python3',['-c',`import io,zipfile,sys,json
+buf=io.BytesIO(); raw=sys.stdin.buffer.read()
+with zipfile.ZipFile(buf,'w',compression=zipfile.ZIP_STORED) as z:
+ for name in json.loads(sys.argv[1]): z.writestr(name,raw)
+sys.stdout.buffer.write(buf.getvalue())`,JSON.stringify(names)],{input:content,maxBuffer:1048576});assert.equal(r.status,0,String(r.stderr));return r.stdout;}
+for(let i=0;i<7;i++){await call('changeEntryApplication','admin',{operationId:op(),applicationId:'split-app-'+i,tournamentId:'ranked-cup',expectedVersion:0,ownerMemberId:'alice',categoryId:'single',action:'approve',rank:'2部',players:[{memberId:null,name:'架空選手'+i,affiliation:'架空所属',gender:'male',consent:true}],reason:'',memo:'',ackExternalDuplicate:false});}
+const {readEntryExport}=await import('../d1-staging/app-native/tournament-entry-export.mjs');
+const snap=await readEntryExport({db,verifiedLineSubject:subjects.admin,body:{tournamentId:'ranked-cup',associationYear:2027},now});assert.equal(snap.applications.length,7);
+const split=splitFixture(),copy={mode:'copy',operationId:op(),expectedVersion:0,tournamentId:'ranked-cup',associationYear:2027,snapshotHash:await archive.entrySnapshotHash(snap),fileBase64:split.toString('base64'),originalVersion:1,originalHash:hash,registrationVersion:1,splitCount:2,splitTemplateHash:hash};
+const {preparedSubmissionBytes,submissionBytes}=await import('../d1-staging/app-native/tournament-entry-originals.mjs');assert.deepEqual(Buffer.from(preparedSubmissionBytes(copy.fileBase64,2)),split);assert.throws(()=>submissionBytes(copy.fileBase64));
+const badCRC=Buffer.from(split);badCRC[30+badCRC.readUInt16LE(26)+badCRC.readUInt16LE(28)+10]^=1;
+for(const bad of [splitFixture(['entry-1.xlsx','entry-3.xlsx']),splitFixture(['entry-1.xlsx','entry-2.xlsx','entry-3.xlsx']),splitFixture(['entry-1.xlsx','../entry-2.xlsx']),splitFixture(undefined,Buffer.from('not xlsx')),badCRC])assert.throws(()=>preparedSubmissionBytes(bad.toString('base64'),2));
+await assert.rejects(editCall(copy,'alice'),e=>e.code==='forbidden');
+for(const bad of [{splitCount:3,fileBase64:splitFixture(['entry-1.xlsx','entry-2.xlsx','entry-3.xlsx']).toString('base64')},{splitTemplateHash:'0'.repeat(64)},{registrationVersion:0},{snapshotHash:'0'.repeat(64)}])await assert.rejects(editCall({...copy,...bad}),e=>['invalid_input','conflict'].includes(e.code));
+const {splitCount:omitted,splitTemplateHash:omittedHash,...partial}=copy;await assert.rejects(editCall({...partial,fileBase64:bytes.toString('base64')}),e=>e.detail==='ENTRY_REGISTRATION_REVIEW');
+failAudit=true;await assert.rejects(editCall(copy),e=>e.code==='result_unknown');failAudit=false;assert.equal(db0.prepare('SELECT count(*) n FROM app_entry_submission_copies').get().n,0);
+lose=true;const c=await editCall(copy);assert.equal(c.splitCount,2);assert.equal(c.version,1);assert.deepEqual(await editCall(copy),c);assert.equal(db0.prepare('SELECT count(*) n FROM app_entry_submission_copies').get().n,1);
+const read=(body,role='admin')=>archive.readEntryDocument({db,verifiedLineSubject:subjects[role],body,now});
+const copyRead=await read({mode:'copy',tournamentId:'ranked-cup',version:1});assert.equal(copyRead.splitCount,2);assert.equal(copyRead.fileBase64,copy.fileBase64);await assert.rejects(read({mode:'copy',tournamentId:'ranked-cup',version:1},'alice'),e=>e.code==='forbidden');
+const list=await read({mode:'list',tournamentId:'ranked-cup'});assert.equal(list.copies[0].splitCount,2);assert.equal(list.copies[0].applicationCount,7);assert.equal(list.copies[0].comparison,'current');assert(!JSON.stringify(list).includes(copy.fileBase64));
+const mark={mode:'submitted',operationId:op(),expectedVersion:0,tournamentId:'ranked-cup',copyVersion:1,contentHash:c.contentHash};await assert.rejects(editCall(mark),e=>e.detail==='ENTRY_REGISTRATION_REVIEW');await assert.rejects(editCall({...mark,allPartsSubmitted:1}),e=>e.detail==='ENTRY_REGISTRATION_REVIEW');await assert.rejects(editCall({...mark,allPartsSubmitted:2},'alice'),e=>e.code==='forbidden');
+const submitted=await editCall({...mark,allPartsSubmitted:2});assert.equal(submitted.submissionRevision,1);assert.deepEqual(await editCall({...mark,allPartsSubmitted:2}),submitted);
+await editCall({mode:'submission-correction',operationId:op(),expectedVersion:1,tournamentId:'ranked-cup',copyVersion:1,contentHash:c.contentHash,reason:'架空の訂正'});assert.equal((await read({mode:'list',tournamentId:'ranked-cup'})).latestSubmittedVersion,0);
+await editCall({mode:'registration-layout',operationId:op(),expectedVersion:1,tournamentId:'ranked-cup',tournamentVersion:1,reviewed:true,layout:v2,templateBase64:bytes.toString('base64')});assert.equal((await read({mode:'list',tournamentId:'ranked-cup'})).copies[0].comparison,'changed');assert.deepEqual(await read({mode:'copy',tournamentId:'ranked-cup',version:1}),copyRead);
+await assert.rejects(editCall({...copy,expectedVersion:1,operationId:op()}),e=>e.detail==='ENTRY_STALE');
+// Preserve optional original archiving: the exact template hash is still
+// matched to the registered layout even when no original version is linked.
+const {originalVersion:unusedVersion,originalHash:unusedHash,...unlinked}=copy;
+const c2=await editCall({...unlinked,registrationVersion:2,expectedVersion:1,operationId:op()});assert.equal(c2.version,2);assert.equal(c2.splitCount,2);assert.equal((await read({mode:'list',tournamentId:'ranked-cup'})).copies[0].originalVersion,null);
+console.log('split archive: exact count, invalid ZIP, partial-copy refusal, authorization, rollback/replay, atomic bytes, all-part mark/correction, stale layout, unlinked original OK');
+
 })().catch(e=>{console.error(e);process.exitCode=1;});

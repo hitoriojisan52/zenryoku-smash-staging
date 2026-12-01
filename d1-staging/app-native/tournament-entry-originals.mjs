@@ -3,14 +3,31 @@ const fail=code=>{throw Object.assign(Error(code),{code});};
 // The actual template parser runs in the administrator browser. For storage,
 // additionally bound ZIP32 directory structure; forbid known active/external
 // content paths. This is not a malware scan or proof of the workbook contents.
-function submissionPackage(raw){
+function archiveBytes(raw){
  if(typeof raw!=='string'||raw.length>699052||!raw.length||raw.length%4||!/^[A-Za-z0-9+/]+={0,2}$/.test(raw))fail('invalid_input');let bytes;try{const b=atob(raw);if(btoa(b)!==raw)fail('invalid_input');bytes=Uint8Array.from(b,c=>c.charCodeAt(0));}catch{fail('invalid_input')}
- if(bytes.length<22||bytes.length>524288)fail('invalid_input');const d=new DataView(bytes.buffer),u16=p=>d.getUint16(p,true),u32=p=>d.getUint32(p,true);let end=bytes.length-22;for(;end>=Math.max(0,bytes.length-65557);end--)if(u32(end)===0x06054b50&&end+22+u16(end+20)===bytes.length)break;
+ if(bytes.length<22||bytes.length>524288)fail('invalid_input');return bytes;
+}
+function zipPackage(bytes,strict=false){
+ const d=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength),u16=p=>d.getUint16(p,true),u32=p=>d.getUint32(p,true);let end=bytes.length-22;for(;end>=Math.max(0,bytes.length-65557);end--)if(u32(end)===0x06054b50&&end+22+u16(end+20)===bytes.length)break;
  if(end<Math.max(0,bytes.length-65557)||u16(end+4)||u16(end+6)||u16(end+8)!==u16(end+10))fail('invalid_input');const count=u16(end+10),start=u32(end+16);if(!count||count>500||start+u32(end+12)!==end)fail('invalid_input');let pos=start,total=0;const names=new Set(),ranges=[],entries=new Map();
- for(let i=0;i<count;i++){if(pos+46>end||u32(pos)!==0x02014b50)fail('invalid_input');const flags=u16(pos+8),method=u16(pos+10),size=u32(pos+24),compressed=u32(pos+20),nl=u16(pos+28),next=pos+46+nl+u16(pos+30)+u16(pos+32),offset=u32(pos+42);if(next>end||flags&~0x80e||![0,8].includes(method)||u16(pos+34)||(total+=size)>33554432||offset+30>start||u32(offset)!==0x04034b50||u16(offset+6)!==flags||u16(offset+8)!==method)fail('invalid_input');const decode=x=>new TextDecoder('utf-8',{fatal:true}).decode(x);let name;try{name=decode(bytes.subarray(pos+46,pos+46+nl));if(decode(bytes.subarray(offset+30,offset+30+u16(offset+26)))!==name)fail('invalid_input')}catch{fail('invalid_input')};const last=offset+30+u16(offset+26)+u16(offset+28)+compressed;if(last>start||!name||name.startsWith('/')||name.includes('\\')||name.split('/').some(x=>x==='..'||x==='.')||names.has(name)||/vbaProject|(?:externalLinks|embeddings|activeX|customUI)\/|connections\.xml|_xmlsignatures/i.test(name))fail('invalid_input');names.add(name);entries.set(name,{method,size,checksum:u32(pos+16),data:bytes.subarray(last-compressed,last)});ranges.push([offset,last]);pos=next;}
- ranges.sort((a,b)=>a[0]-b[0]);if(pos!==end||ranges.some((r,i)=>i&&r[0]<ranges[i-1][1])||!names.has('[Content_Types].xml')||!names.has('xl/workbook.xml')||!names.has('xl/_rels/workbook.xml.rels')||![...names].some(n=>/^xl\/worksheets\/[^/]+\.xml$/.test(n)))fail('invalid_input');return {bytes,entries};
+ for(let i=0;i<count;i++){if(pos+46>end||u32(pos)!==0x02014b50)fail('invalid_input');const flags=u16(pos+8),method=u16(pos+10),size=u32(pos+24),compressed=u32(pos+20),nl=u16(pos+28),next=pos+46+nl+u16(pos+30)+u16(pos+32),offset=u32(pos+42);if(next>end||flags&~0x80e||![0,8].includes(method)||u16(pos+34)||(total+=size)>33554432||offset+30>start||u32(offset)!==0x04034b50||u16(offset+6)!==flags||u16(offset+8)!==method)fail('invalid_input');const decode=x=>new TextDecoder('utf-8',{fatal:true}).decode(x);let name;try{name=decode(bytes.subarray(pos+46,pos+46+nl));if(decode(bytes.subarray(offset+30,offset+30+u16(offset+26)))!==name)fail('invalid_input')}catch{fail('invalid_input')};const last=offset+30+u16(offset+26)+u16(offset+28)+compressed;if(last>start||!name||name.startsWith('/')||name.includes('\\')||name.split('/').some(x=>x==='..'||x==='.')||names.has(name)||/vbaProject|(?:externalLinks|embeddings|activeX|customUI)\/|connections\.xml|_xmlsignatures/i.test(name))fail('invalid_input');if(strict&&(flags!==0||method!==0||size!==compressed||u16(offset+28)||u16(pos+30)||u16(pos+32)||u32(offset+14)!==u32(pos+16)||u32(offset+18)!==compressed||u32(offset+22)!==size))fail('invalid_input');names.add(name);entries.set(name,{method,size,checksum:u32(pos+16),data:bytes.subarray(last-compressed,last)});ranges.push([offset,last]);pos=next;}
+ ranges.sort((a,b)=>a[0]-b[0]);if(pos!==end||ranges.some((r,i)=>i&&r[0]<ranges[i-1][1]))fail('invalid_input');if(strict&&(u16(end+20)||ranges[0][0]!==0||ranges.at(-1)[1]!==start||ranges.some((r,i)=>i&&r[0]!==ranges[i-1][1])))fail('invalid_input');return {bytes,entries,total};
+}
+function workbookPackage(bytes){const z=zipPackage(bytes),n=z.entries;if(!n.has('[Content_Types].xml')||!n.has('xl/workbook.xml')||!n.has('xl/_rels/workbook.xml.rels')||![...n.keys()].some(k=>/^xl\/worksheets\/[^/]+\.xml$/.test(k)))fail('invalid_input');return z;}
+function submissionPackage(raw){return workbookPackage(archiveBytes(raw));
 }
 export function submissionBytes(raw){return submissionPackage(raw).bytes;}
+// A split is a single immutable ZIP of 2–20 ordinary XLSX copies. Never
+// accept it as an original. Enforce contiguous filenames, exact CRC and
+// global expansion bounds; no recursive archives or decompression here.
+export function preparedSubmissionBytes(raw,splitCount=null){
+ if(splitCount===null)return submissionBytes(raw);
+ if(!Number.isSafeInteger(splitCount)||splitCount<2||splitCount>20)fail('invalid_input');
+ const z=zipPackage(archiveBytes(raw),true);if(z.entries.size!==splitCount)fail('invalid_input');let total=0;
+ for(let i=1;i<=splitCount;i++){const part=z.entries.get('entry-'+i+'.xlsx');if(!part||part.size<22)fail('invalid_input');let crc=0xffffffff;for(const b of part.data)crc=(crc>>>8)^crcTable[(crc^b)&255];if(((crc^0xffffffff)>>>0)!==part.checksum)fail('invalid_input');const w=workbookPackage(part.data);if((total+=w.total)>33554432)fail('invalid_input');}
+ return z.bytes;
+}
+
 // Preserve PDF bytes; never render/execute active content in the Worker or
 // embed it in a page. Signature/EOF checks are not a malware scan.
 export function guidanceBytes(raw){
@@ -38,12 +55,13 @@ function scanXml(xml,root,ns,visit){
  // namespace prefixes or markup compatibility in cell structures fail closed.
  const src=xml.replace(/^\uFEFF?\s*<\?xml\s+[^?]*\?>/,'').replace(/^\uFEFF/,'');
  const token=/<\!--[\s\S]*?-->|<\/?[A-Za-z_][\w.:-]*(?:\s+(?:[^<>"']|"[^"]*"|'[^']*')*?)?\s*\/?>|[^<]+/gy;
- const stack=[];let pos=0,seen=false,count=0;while(pos<src.length){token.lastIndex=pos;const hit=token.exec(src);if(!hit||++count>180000)layoutFail();pos=token.lastIndex;const t=hit[0];if(t.startsWith('<!--'))continue;if(!t.startsWith('<')){if(!stack.length&&t.trim())layoutFail();if(stack.length)visit('text',stack.at(-1),null,stack,xmlDecode(t));continue;}
-  if(t.startsWith('</')){const name=t.slice(2,-1).trim();if(stack.at(-1)!==name)layoutFail();visit('end',name,null,stack);stack.pop();continue;}
+ const stack=[],relationshipScope=[];let pos=0,seen=false,count=0;while(pos<src.length){token.lastIndex=pos;const hit=token.exec(src);if(!hit||++count>180000)layoutFail();pos=token.lastIndex;const t=hit[0];if(t.startsWith('<!--'))continue;if(!t.startsWith('<')){if(!stack.length&&t.trim())layoutFail();if(stack.length)visit('text',stack.at(-1),null,stack,xmlDecode(t));continue;}
+  if(t.startsWith('</')){const name=t.slice(2,-1).trim();if(stack.at(-1)!==name)layoutFail();visit('end',name,null,stack);stack.pop();relationshipScope.pop();continue;}
   const open=/^<([A-Za-z_][\w.:-]*)/.exec(t),name=open[1],single=/\/\s*>$/.test(t),attrs=Object.create(null),rest=t.slice(open[0].length,single?t.lastIndexOf('/'):-1),attr=/\s+([A-Za-z_][\w.:-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/gy;let p=0;
   while(rest.slice(p).trim()){attr.lastIndex=p;const a=attr.exec(rest);if(!a||Object.hasOwn(attrs,a[1]))layoutFail();attrs[a[1]]=xmlDecode(a[2]??a[3]);p=attr.lastIndex;}
-  if(!stack.length){if(seen||name!==root||attrs.xmlns!==ns)layoutFail();seen=true;}else if(Object.hasOwn(attrs,'xmlns')&&attrs.xmlns!==ns||Object.hasOwn(attrs,'xmlns:r')&&attrs['xmlns:r']!==officeRel)layoutFail();
-  if(stack.length>=64)layoutFail();stack.push(name);visit('start',name,attrs,stack);if(single){visit('end',name,null,stack);stack.pop();}
+  if(!stack.length){if(seen||name!==root||attrs.xmlns!==ns)layoutFail();seen=true;}else if(Object.hasOwn(attrs,'xmlns')&&attrs.xmlns!==ns)layoutFail();
+  if(Object.hasOwn(attrs,'xmlns:r')&&attrs['xmlns:r']!==officeRel)layoutFail();const bound=attrs['xmlns:r']===officeRel||relationshipScope.at(-1)===true;if(!bound&&Object.keys(attrs).some(k=>k.startsWith('r:')))layoutFail();
+  if(stack.length>=64)layoutFail();stack.push(name);relationshipScope.push(bound);visit('start',name,attrs,stack);if(single){visit('end',name,null,stack);stack.pop();relationshipScope.pop();}
  }if(!seen||stack.length)layoutFail();
 }
 const coordinate=s=>{const m=/^([A-Z]{1,3})([1-9]\d{0,6})$/.exec(s??'');if(!m)layoutFail();let col=0;for(const c of m[1])col=col*26+c.charCodeAt(0)-64;const row=Number(m[2]);if(col>16384||row>1048576)layoutFail();return {col,row,letters:m[1]};};
@@ -60,7 +78,7 @@ export async function validateRegistrationWorkbook(raw,layout){
  try{
   const {entries}=submissionPackage(raw),budget={left:4*1024*1024},sheets=new Map(),rels=new Map(),targets=new Map();
   for(const m of [...layout.rows,...layout.common]){if(!targets.has(m.sheet))targets.set(m.sheet,new Map());const cells=targets.get(m.sheet),a=coordinate(m.cell);for(let i=0;i<(m.capacity??1);i++){const ref=a.letters+(a.row+i*(m.step??1));if(cells.has(ref))layoutFail();cells.set(ref,{...coordinate(ref),mapping:m});}}
-  scanXml(await readXml(entries,'xl/workbook.xml',budget),'workbook',spreadsheetNs,(event,name,a,stack)=>{if(event==='start'&&name==='sheet'){if(stack.join('/')!=='workbook/sheets/sheet'||!a.name||!a['r:id']||sheets.has(a.name)||sheets.size>=100)layoutFail();sheets.set(a.name,{id:a['r:id'],visible:!a.state||a.state==='visible'});}if(event==='start'&&stack.length===1&&a['xmlns:r']!==officeRel)layoutFail();});
+  scanXml(await readXml(entries,'xl/workbook.xml',budget),'workbook',spreadsheetNs,(event,name,a,stack)=>{if(event==='start'&&name==='sheet'){if(stack.join('/')!=='workbook/sheets/sheet'||!a.name||!a['r:id']||sheets.has(a.name)||sheets.size>=100)layoutFail();sheets.set(a.name,{id:a['r:id'],visible:!a.state||a.state==='visible'});}});
   scanXml(await readXml(entries,'xl/_rels/workbook.xml.rels',budget),'Relationships',relationshipNs,(event,name,a,stack)=>{if(event==='start'&&name==='Relationship'){if(stack.length!==2||!a.Id||rels.has(a.Id))layoutFail();rels.set(a.Id,a);}});
   const sharedRoles=await readRoleStrings(entries,budget),paths=new Set();for(const [name,targetsInSheet] of targets){const sheet=sheets.get(name),rel=rels.get(sheet?.id);if(!sheet?.visible||rel?.Type!==officeRel+'/worksheet'||rel.TargetMode&&rel.TargetMode!=='Internal')layoutFail();const path=rel.Target?.startsWith('/')?rel.Target.slice(1):'xl/'+rel.Target;if(!/^xl\/worksheets\/[A-Za-z0-9_.-]+\.xml$/.test(path)||paths.has(path))layoutFail();paths.add(path);
    const seen=new Set(),blank=new Set(),markers=new Map(),roleColumns=new Map();let current=null,empty=false,type='',cellText='',formula=false;
