@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict');
 const {run,WORKER,DB}=require('../scripts/app-native-production-empty-resources.cjs');
 async function exercise(assert,run,WORKER,DB){
- const env={GITHUB_REPOSITORY:'hitoriojisan52/zenryoku-smash-staging',GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_RUN_ATTEMPT:'1',GITHUB_SHA:'a'.repeat(40),ZS_APP_PROD_EXPECTED_SHA:'a'.repeat(40),ZS_APP_PROD_FREE_CONFIRMED:'true',ZS_APP_PROD_SCOPE_CONFIRMED:'true',ZS_APP_PROD_ACCOUNT_ID:'b'.repeat(32),ZS_APP_PROD_BOOTSTRAP_TOKEN:'fixture-only-not-a-secret',ZS_APP_PROD_EMPTY_APPROVAL:'20261202-brand-empty-only'};
+ const env={GITHUB_REPOSITORY:'hitoriojisan52/zenryoku-smash-staging',GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_RUN_ATTEMPT:'1',GITHUB_SHA:'a'.repeat(40),ZS_APP_PROD_EXPECTED_SHA:'a'.repeat(40),ZS_APP_PROD_FREE_CONFIRMED:'true',ZS_APP_PROD_SCOPE_CONFIRMED:'true',ZS_APP_PROD_ACCOUNT_ID:'b'.repeat(32),ZS_APP_PROD_BOOTSTRAP_TOKEN:'fixture-only-not-a-secret',ZS_APP_PROD_EMPTY_APPROVAL:'20261202-prd-empty-only'};
  const w={name:WORKER,id:'c'.repeat(32),deployed_on:null,subdomain:{enabled:false,previews_enabled:false}},d={name:DB,uuid:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'};
  function fixture({initialWorkers=[],initialDbs=[],incomplete=false,unknown=false,publicWorker=false,stale=false,initialSubdomain='fixture',brandReadError=false,brandUnknown=false,brandMismatch=false}={}){
   let workers=[...initialWorkers],databases=[...initialDbs],calls=[],proofs=0,subdomain=initialSubdomain;
@@ -31,7 +31,9 @@ async function exercise(assert,run,WORKER,DB){
  const wrong=fixture({brandMismatch:true});await rejects(()=>run(env,'create',wrong.options),'SUBDOMAIN_RESULT_UNKNOWN');assert.equal(wrong.calls.filter(x=>x[0]==='POST').length,0);
  const unavailable=fixture({brandReadError:true});await rejects(()=>run(env,'create',unavailable.options),'METADATA_UNAVAILABLE');assert(unavailable.calls.every(x=>x[0]==='GET'));
  const old=fixture();await rejects(()=>run({...env,ZS_APP_PROD_EMPTY_APPROVAL:'20261201-empty-only'},'create',old.options),'APPROVAL');assert.equal(old.calls.length,0);
- assert.equal(WORKER,'app');
+ const obsolete=fixture();await rejects(()=>run({...env,ZS_APP_PROD_EMPTY_APPROVAL:'20261202-brand-empty-only'},'create',obsolete.options),'APPROVAL');assert.equal(obsolete.calls.length,0);
+ assert.equal(WORKER,'zenryoku-smash-app-prd');
+ assert.equal(a.calls.find(x=>x[0]==='POST')[2].name,'zenryoku-smash-app-prd');
  assert.deepEqual(a.calls.find(x=>x[0]==='POST')[2].subdomain,{enabled:false,previews_enabled:false});
  assert(a.calls.every(x=>!x[1].includes('/query')&&!x[1].includes('/deployments')&&!x[1].includes('/scripts')));
  const b=fixture({initialWorkers:[w]});await rejects(()=>run(env,'create',b.options),'EXISTING_RESOURCES');assert.equal(b.calls.filter(x=>x[0]==='POST').length,0);

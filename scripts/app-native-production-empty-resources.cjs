@@ -13,7 +13,7 @@ function validate(env,mode){
     env.ZS_APP_PROD_EXPECTED_SHA!==env.GITHUB_SHA)stop('MANUAL_EXACT_MAIN_ONLY');
  if(env.ZS_APP_PROD_FREE_CONFIRMED!=='true'||env.ZS_APP_PROD_SCOPE_CONFIRMED!=='true')stop('FREE_ACCOUNT_ATTESTATION_REQUIRED');
  if(!/^[a-f0-9]{32}$/.test(env.ZS_APP_PROD_ACCOUNT_ID||'')||!/^\S{20,500}$/.test(env.ZS_APP_PROD_BOOTSTRAP_TOKEN||''))stop('CONFIG');
- if(mode==='create'&&env.ZS_APP_PROD_EMPTY_APPROVAL!=='20261202-brand-empty-only')stop('APPROVAL');
+ if(mode==='create'&&env.ZS_APP_PROD_EMPTY_APPROVAL!=='20261202-prd-empty-only')stop('APPROVAL');
  return {account:env.ZS_APP_PROD_ACCOUNT_ID,token:env.ZS_APP_PROD_BOOTSTRAP_TOKEN};
 }
 const isWorker=w=>w?.name===WORKER&&/^[a-f0-9]{32}$/.test(w.id||'')&&w.deployed_on===null&&w.subdomain?.enabled===false&&w.subdomain?.previews_enabled===false;
