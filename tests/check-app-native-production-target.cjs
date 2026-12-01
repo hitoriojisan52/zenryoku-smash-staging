@@ -1,5 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+const {DatabaseSync}=require('node:sqlite');
 const {spec,validateProductionTarget,prepareProductionSources}=require('../scripts/app-native-production-target.cjs');
 const paths={
   "worker": "d1-staging/app-native/business-stage-worker.mjs",
@@ -23,7 +24,19 @@ function runTests(assert,sources){
  rejects(()=>validateProductionTarget({...x,protected:{...x.protected,channelIds:[...x.protected.channelIds,x.messagingChannelId]}}),"protected messaging channel");
  const c=prepareProductionSources(x,sources);
  check(c.worker.includes("u.origin!==PRODUCTION_ORIGIN||env.ZS_APP_PRODUCTION_REVISION!==PRODUCTION_REVISION")&&c.worker.split("u.origin!==PRODUCTION_ORIGIN").length===3,"http and cron both fenced");
- check(c.worker.includes("production_not_approved")&&c.worker.includes("PRODUCTION_NOT_APPROVED"),"entry points disabled");
+ check(c.worker.includes("production_not_approved")&&c.worker.includes("PRODUCTION_NOT_APPROVED")&&!c.worker.includes("export async function handleBusinessStage"),"entry points disabled");
+ const entry=c.worker.slice(c.worker.lastIndexOf("export default ")).replace("export default ","");
+ const closed=vm.runInNewContext("("+entry.replace(/;$/,"")+")",{reply:(status,data)=>({status,data})});
+ check(closed.fetch().status===503,"actual closed fetch");
+ let scheduledBlocked=false;try{closed.scheduled()}catch(e){scheduledBlocked=e.message==="PRODUCTION_NOT_APPROVED"}
+ check(scheduledBlocked,"actual closed cron");
+ const db=new DatabaseSync(':memory:');try{
+  db.exec(c.marker);
+  check(db.prepare("SELECT marker FROM "+spec.markerTable+" WHERE marker=? AND auth_only=1").get(spec.marker)?.marker===spec.marker,"production marker");
+  check(!db.prepare("SELECT marker FROM "+spec.markerTable+" WHERE marker=? AND auth_only=1").get(spec.stageMarker),"stage marker rejected");
+  let rejected=false;try{db.prepare("INSERT INTO "+spec.markerTable+" VALUES(?,1)").run(spec.stageMarker)}catch{rejected=true}check(rejected,"stage marker constraint");
+ }finally{db.close();}
+ const stage=new DatabaseSync(':memory:');try{stage.exec(sources.marker);check(!stage.prepare("SELECT marker FROM "+spec.stageTable+" WHERE marker=? AND auth_only=1").get(spec.marker),"production marker rejected by stage");}finally{stage.close();}
  check(c.marker.includes(spec.marker)&&!c.marker.includes(spec.stageMarker),"separate marker");
  check([c.live,c.registration].every(s=>s.includes("location.origin!=="+JSON.stringify(x.origin))),"exact client origin");
  check(!c.auth.includes("STAGE-PROVISION-ADMIN-V1")&&!c.auth.includes("amountYen:1000"),"fictional initializer removed");
