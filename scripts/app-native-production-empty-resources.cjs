@@ -38,16 +38,43 @@ async function run(env,mode,{fetcher=fetch,proveMain,report=()=>{},signalFactory
  const workers='/workers/workers',dbs='/d1/database';
  async function list(path){
   const b=await cf('GET',path+'?page=1&per_page=100'),a=b.result,i=b.result_info;
-  if(!Array.isArray(a)||i?.page!==1||i?.total_count!==a.length||i?.count!==a.length||a.length>100)stop('INVENTORY_INCOMPLETE');
-  return a;
+  if(!Array.isArray(a)||a.length>100)stop('INVENTORY_INCOMPLETE');
+  const complete=i?.page===1&&i?.total_count===a.length&&i?.count===a.length;
+  if(!complete){
+   const count=v=>Number.isSafeInteger(v)&&v>=0?v:null;
+   report('INVENTORY_PAGE_INCOMPLETE',{resource:path===workers?'workers':'d1',returned:a.length,page:count(i?.page),count:count(i?.count),totalCount:count(i?.total_count)});
+   if(mode!=='inspect')stop('INVENTORY_INCOMPLETE');
+  }
+  return {items:a,complete};
  }
- async function inventory(){return {workers:await list(workers),databases:await list(dbs)}}
+ async function inventory(){
+  const w=await list(workers),d=await list(dbs);
+  return {workers:w.items,databases:d.items,complete:w.complete&&d.complete};
+ }
  const before=await inventory();
  const subpath='/workers/subdomain';
  async function readSubdomain(allowUnregistered=false){const v=(await cf('GET',subpath,undefined,{allowUnregistered})).result?.subdomain;if(typeof v!=='string'||(v!==''&&!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(v)))stop('SUBDOMAIN_METADATA_UNAVAILABLE');return v;}
  const summarize=x=>({workers:x.workers.length,databases:x.databases.length,targetWorker:x.workers.filter(w=>w.name===WORKER).length,targetDatabase:x.databases.filter(d=>d.name===DB).length,closedWorker:x.workers.some(isWorker)});
  report('INVENTORY',summarize(before));
- if(mode==='inspect'){const brandReady=(await readSubdomain(true))===SUBDOMAIN;report('BRAND_STATUS',{brandReady});return {...summarize(before),brandReady};}
+ if(mode==='inspect'){
+  const brandReady=(await readSubdomain(true))===SUBDOMAIN;
+  report('BRAND_STATUS',{brandReady});
+  const summary=summarize(before);
+  const ws=before.workers.filter(w=>w?.name===WORKER),ds=before.databases.filter(d=>d?.name===DB);
+  let workerVerified=false,databaseVerified=false,numTables=null;
+  if(ws.length===1&&isWorker(ws[0])){
+   const w=(await cf('GET',workers+'/'+ws[0].id)).result;
+   workerVerified=isWorker(w)&&w.id===ws[0].id;
+  }
+  if(ds.length===1&&isDb(ds[0])){
+   const d=(await cf('GET',dbs+'/'+ds[0].uuid)).result;
+   databaseVerified=isDb(d)&&d.uuid===ds[0].uuid;
+   if(databaseVerified&&Number.isSafeInteger(d.num_tables)&&d.num_tables>=0)numTables=d.num_tables;
+  }
+  const result={...summary,inventoryComplete:before.complete,brandReady,workerVerified,databaseVerified,numTables};
+  report('READONLY_RECONCILIATION',result);
+  return result;
+ }
  // Fresh dedicated account only. Even an exact existing name means stop
  // and reconcile previous result; no upsert and no automatic retry.
  if(before.workers.length||before.databases.length)stop('EXISTING_RESOURCES_INSPECT_ONLY');
