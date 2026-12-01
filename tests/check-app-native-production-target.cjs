@@ -26,7 +26,7 @@ function runTests(assert,sources){
  check(c.worker.includes("u.origin!==PRODUCTION_ORIGIN||env.ZS_APP_PRODUCTION_REVISION!==PRODUCTION_REVISION")&&c.worker.split("u.origin!==PRODUCTION_ORIGIN").length===3,"http and cron both fenced");
  check(c.worker.includes("production_not_approved")&&c.worker.includes("PRODUCTION_NOT_APPROVED")&&!c.worker.includes("export async function handleBusinessStage"),"entry points disabled");
  const entry=c.worker.slice(c.worker.lastIndexOf("export default ")).replace("export default ","");
- const closed=vm.runInNewContext("("+entry.replace(/;$/,"")+")",{reply:(status,data)=>({status,data})});
+ const closed=vm.runInNewContext("("+entry.trim().replace(/;$/,"")+")",{reply:(status,data)=>({status,data})});
  check(closed.fetch().status===503,"actual closed fetch");
  let scheduledBlocked=false;try{closed.scheduled()}catch(e){scheduledBlocked=e.message==="PRODUCTION_NOT_APPROVED"}
  check(scheduledBlocked,"actual closed cron");
