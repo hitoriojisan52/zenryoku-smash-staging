@@ -167,7 +167,13 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),path=require('n
  for(const args of [['cash','admin',true],['cash','admin',false,true],['__proto__','admin']]){const d=direct(...args);await assert.rejects(()=>d.result,/利用権限/);assert.deepEqual(d.clicked,[]);}
  const legacyDirect=direct('cash','admin',false,false,false);await legacyDirect.result;assert.deepEqual(legacyDirect.clicked,[]);
  console.log('V8 direct entry UI: seven allowlisted screens, admin/duty, member denial, disabled/hidden and legacy gate PASS');
- assert.ok(assets['live-access-v2.js'].includes("$('memberAccessTitle').textContent='🔐 権限・通知設定'"));
+ // The native member-management name is independent of the optional entry module.
+ assert.ok(assets['live-access-v2.js'].includes("$('memberAccessTitle').textContent='🔐 利用者情報'"));
+ assert.ok(assets['live-access-v2.js'].includes("document.createTextNode('利用者情報')"));
+ for(const id of ['manageAccess','memberAccessTitle']){
+  const element=assets['live.html'].match(new RegExp('<(?:button|h2)\\b[^>]*id="'+id+'"[^>]*>[\\s\\S]*?</(?:button|h2)>'))?.[0];
+  assert.ok(element,id);assert.match(element,/利用者情報/,id);assert.doesNotMatch(element,/権限・通知設定/,id);
+ }
  console.log('Direct authority entry: native transport, native boot and auto-open continuation PASS');
  // Exercise actual generated D1 collection controls, without touching a live ledger.
  const home=assets['live.js'],homeHtml=assets['live.html'];
