@@ -36,3 +36,11 @@
 
 - run46693414024/job142806737944: subdomain GET 404/10007、PUT成功・GET一致、BRAND_READY（確定origin）、Worker POST/GET一致・未配備/公開無効、D1 POST正常応答・形式検査成功後に最終一覧 IN​​VENTORY_INCOMPLETE。D1の再作成禁止。実SQL/公開/配備なし。Pages run46693149508成功。
 - 公式一覧APIでは result_info 各項目は任意。完全性が確認できない一覧は全件数と扱わず、読取専用inspectに限り候補の個別GETを照合する。名前/ID/Worker未配備・公開無効、brand、D1 num_tables（欠測null）を確認。実SQLなし。ページの数値診断のみ公開、ID/秘密を出力しない。createの厳格条件は維持し、Actionsからcreateを除外・job条件で拒否する。確認済み対象の個別存在と全件完全性を区別する。
+
+## CP105/106 本番構造のみ承認・適用候補
+
+- CP105 run46694379686/job142810203960 成功、全件照合/brand/closed Worker/DB個別確認 true、D1 num_tables=0。作成禁止継続。ユーザー承認 #517 comment-7318158607 は本番D1構造と必須非個人seedのみ。
+- CP106: 実ソースSQLと既存符号付き集金移行を架空SQLiteで適用し完成した59表/既存trigger/indexと許容8表の31静的seedを抽出。完成DDLを空SQLiteへ再生し完全一致・FK/整合性、再適用拒否、中途失敗rollbackを検証。実DBは単一REST batchで空前提を同一取引内で検査、業務行なし。D1公式query/batch/transactions/limits仕様準拠。既存47 GAS_ONLY、大会entry休止、実管理者/残高/日程/旧データ/catalog登録、Worker配備/公開/LINE変更なし。
+- manual-only schema workflow、専用Environment、最新main、初回、共有排他、既知stageアカウント拒否、全件1/1、閉鎖WorkerとbrandとDB個別照合、実0表、実sqlite_master空確認。既存quota preflightを本番アカウントだけで実行、既存70%厳格枠・50k reads/2k writes保守予約（推定）・欠測停止。Analytics専用secretが未設定ならbootstrap tokenで試行（権限不足/NO_DATAなら停止、無断拡権なし）。結果不明時apply再実行禁止、inspectのみ。実行はユーザー手動dispatch。実D1適用未実施。
+
+- CP106自己レビュー：REST JSONオブジェクトのキー順差を正規化して照合し、実応答のrows_read/written累積を保守予約内で検査。超過時は追加操作停止し読取復旧へ。欠測や結果不明を成功扱いしない。

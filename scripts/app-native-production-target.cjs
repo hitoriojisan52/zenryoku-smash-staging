@@ -67,7 +67,7 @@ function prepareProductionSources(input,sources){
  const old="!location.hostname.startsWith('"+spec.stageWorker+".')||!location.hostname.endsWith('.workers.dev')";
  const replacement="location.origin!=="+JSON.stringify(target.origin);
  const live=replaceExact(sources.live,old,replacement),registration=replaceExact(sources.registration,old,replacement);
- const marker=replaceExact(replaceExact(sources.marker,spec.stageTable,spec.markerTable,2),spec.stageMarker,spec.marker,2);
+ const marker=prepareProductionMarker(sources.marker);
  if([worker,live,registration,marker].some(s=>s.includes(spec.stageWorker)||s.includes(spec.stageMarker)||s.includes(spec.stageTable))||auth.includes("STAGE-PROVISION-OPENING-V1"))fail("STAGE_RESIDUE");
  return Object.freeze({worker,auth,live,registration,marker,target});
 }
@@ -100,9 +100,11 @@ const productionAdditionalSchemas=Object.freeze([
   "d1-staging/app-native/my-smash-sample-candidate.sql",
   "d1-staging/app-native/receipt-trash-guards-candidate.sql"
 ]);
-function prepareProductionSchema(input,sources,readSource){
- const c=prepareProductionSources(input,sources);
+function prepareProductionMarker(sql){return replaceExact(replaceExact(sql,spec.stageTable,spec.markerTable,2),spec.stageMarker,spec.marker,2)}
+function productionSchemaParts(marker,readSource){
+ if(marker!==prepareProductionMarker(readSource("d1-staging/app-native/business-stage-marker.sql")))fail("MARKER_SOURCE");
  const read=p=>{const sql=readSource(p);if(typeof sql!=="string"||!sql.trim()||sql.includes(spec.stageMarker))fail("SCHEMA_SOURCE");return sql;};
- return Object.freeze([...productionBaseSchemas.map(read),c.marker,...productionAdditionalSchemas.map(read)]);
+ return Object.freeze([...productionBaseSchemas.map(read),marker,...productionAdditionalSchemas.map(read)]);
 }
-module.exports={spec,validateProductionTarget,prepareProductionSources,prepareProductionSchema,productionBaseSchemas,productionAdditionalSchemas};
+function prepareProductionSchema(input,sources,readSource){const c=prepareProductionSources(input,sources);return productionSchemaParts(c.marker,readSource)}
+module.exports={spec,validateProductionTarget,prepareProductionSources,prepareProductionSchema,prepareProductionMarker,productionSchemaParts,productionBaseSchemas,productionAdditionalSchemas};

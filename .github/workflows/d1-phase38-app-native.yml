@@ -12,6 +12,9 @@ on:
       - 'tests/check-app-native-production-target.cjs'
       - 'scripts/app-native-production-empty-resources.cjs'
       - 'tests/check-app-native-production-empty-resources.cjs'
+      - 'scripts/app-native-production-schema.cjs'
+      - 'tests/check-app-native-production-schema.cjs'
+      - '.github/workflows/app-native-production-schema.yml'
       - '.github/workflows/d1-phase38-app-native.yml'
   workflow_dispatch:
 permissions:
@@ -47,6 +50,7 @@ jobs:
         run: |
           node tests/check-app-native-production-target.cjs
           node tests/check-app-native-production-empty-resources.cjs
+          node tests/check-app-native-production-schema.cjs
       - name: Guard existing 47-route GAS_ONLY contract
         run: node tests/check-d1-phase5-route-parity.cjs
       - name: Guard ledger strict confirmation order and balance
