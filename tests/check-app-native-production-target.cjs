@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const {DatabaseSync}=require('node:sqlite');
-const {spec,validateProductionTarget,prepareProductionSources,prepareInitialIdentity,prepareProductionInitializationSources,prepareProductionSchema}=require('../scripts/app-native-production-target.cjs');
+const {spec,validateProductionTarget,prepareProductionSources,prepareInitialIdentity,prepareProductionInitializationSources,assessLegacyCutover,initialDeveloperPlan,prepareProductionSchema}=require('../scripts/app-native-production-target.cjs');
 const paths={
   "worker": "d1-staging/app-native/business-stage-worker.mjs",
   "auth": "d1-staging/app-native/auth-bff.mjs",
@@ -30,6 +30,17 @@ async function runTests(assert,sources){
  check(Object.keys(fingerprints).length===2&&Object.values(fingerprints).every(v=>/^[a-f0-9]{64}$/.test(v))&&!JSON.stringify(fingerprints).includes(identityInput.ownerLineUserId)&&!JSON.stringify(fingerprints).includes(identityInput.accessEmail),'private identity derived without raw output');
  for(const patch of [{loginChannelId:'2012771887'},{messagingProviderId:'9000000021'},{protectedProviderIds:[line.loginProviderId]},{protectedProviderIds:[]},{callback:target.origin+'/wrong'},{ownerIdSource:'old-provider'},{loginAppType:'native'}])rejects(()=>prepareInitialIdentity(x,{...line,...patch},identityInput),'invalid LINE metadata');
  for(const patch of [{ownerLineUserId:'invalid'},{accessEmail:'invalid'},{extra:'forbidden'}])rejects(()=>prepareInitialIdentity(x,line,{...identityInput,...patch}),'invalid private identity');
+ const legacy={messagingChannelId:'9000000003',providerId:'9000000020',botBasicId:'@fixture-old-bot',source:'confirmed-old-gas-official-account',approval:'20261202-legacy-official-account-only'};
+ const reuse={...x,messagingChannelId:legacy.messagingChannelId,legacyLine:legacy};
+ const reused=validateProductionTarget(reuse);
+ check(reused.legacyLine.messagingChannelId===legacy.messagingChannelId&&!reused.releaseAllowed&&!reused.notificationSendEnabled&&!reused.cronEnabled,'exact old bot exception remains closed');
+ for(const patch of [{messagingChannelId:'2012782629',legacyLine:{...legacy,messagingChannelId:'2012782629'}},{loginChannelId:'2012602642',fullLiffId:'2012602642-AbCd1234',tallLiffId:'2012602642-EfGh5678'},{legacyLine:{...legacy,approval:'wrong'}},{legacyLine:{...legacy,messagingChannelId:x.messagingChannelId}},{protected:{...x.protected,channelIds:x.protected.channelIds.filter(v=>v!==legacy.messagingChannelId)}}])rejects(()=>validateProductionTarget({...reuse,...patch}),'legacy exception narrowly bounded');
+ const reusedLine={...line,messagingChannelId:legacy.messagingChannelId,loginProviderId:legacy.providerId,messagingProviderId:legacy.providerId};
+ check(prepareInitialIdentity(reuse,reusedLine,identityInput).PHASE39_BOOTSTRAP_SUB_SHA256===fingerprints.PHASE39_BOOTSTRAP_SUB_SHA256,'same-provider identity');
+ for(const patch of [{loginProviderId:'9000000010',messagingProviderId:'9000000010'},{protectedProviderIds:['9000000021']},{messagingChannelId:'2012782629'}])rejects(()=>prepareInitialIdentity(reuse,{...reusedLine,...patch},identityInput),'legacy provider mismatch');
+ const cut={messagingChannelId:legacy.messagingChannelId,providerId:legacy.providerId,botBasicId:legacy.botBasicId,oldWebhook:'https://script.google.com/macros/s/fixture-old-gas-deployment/exec',currentWebhook:'https://script.google.com/macros/s/fixture-old-gas-deployment/exec',nextWebhook:target.origin+'/d1-app/v1/line/webhook',oldMenuId:'richmenu-'+'a'.repeat(32),newMenuId:'richmenu-'+'b'.repeat(32),oldSendersStopped:true,newSendersStopped:true,oldWritesStopped:true,newWritesStopped:true,rollbackSnapshotVerified:true,freeQuotaVerified:true,approval:'20261202-cutover-exact-target'};
+ check(assessLegacyCutover(reuse,cut).executeAllowed===false&&!assessLegacyCutover(reuse,cut).automaticRollback,'offline cutover plan only');
+ for(const patch of [{botBasicId:'@wrong'},{currentWebhook:cut.nextWebhook},{nextWebhook:'https://wrong.example/'},{newMenuId:cut.oldMenuId},{oldSendersStopped:false},{newSendersStopped:false},{oldWritesStopped:false},{newWritesStopped:false},{rollbackSnapshotVerified:false},{freeQuotaVerified:false},{approval:'wrong'}])rejects(()=>assessLegacyCutover(reuse,{...cut,...patch}),'cutover rejects ambiguous or unsafe state');
  const c=prepareProductionSources(x,sources);
  const init=prepareProductionInitializationSources(x,sources,fs.readFileSync(path.join(root,'d1-staging/app-native/setup-screen.mjs'),'utf8'));
  check(init.screen.includes('data-recovery')&&init.screen.includes('初期残高は0円のみ')&&init.auth.includes('productionOwnerHash'),'dedicated initialization candidate');
@@ -154,6 +165,23 @@ async function runTests(assert,sources){
    check(empty.prepare('SELECT COUNT(*) AS n FROM ledger_rows WHERE kind=\'opening\' AND balance_yen=0 AND status=\'confirmed\'').get().n===1,'one zero opening');
    check(empty.prepare('SELECT COUNT(*) AS n FROM ledger_rows').get().n===1&&empty.prepare('SELECT COUNT(*) AS n FROM practices').get().n===0,'empty practice master');
    check(empty.prepare("SELECT COUNT(*) AS n FROM operation_audit WHERE operation IN ('setup.admin','setup.opening')").get().n===2,'two setup audit receipts');
+   // Reserve, never elevate, only the confirmed initial owner with a recent
+   // LIFF proof. Synthetic rows here are not production authentication.
+   const memberId=empty.prepare('SELECT member_id FROM members WHERE active=1 AND is_admin=1').get().member_id;
+   const proof={subject:owner,ownerHash:await sha(owner),memberId,sessionHash:'c'.repeat(64),browserHash:'d'.repeat(64),now:Math.floor(now.getTime()/1000)};
+   const reserve=initialDeveloperPlan(proof);
+   function reserveTx(plan){empty.exec('BEGIN IMMEDIATE');try{for(const p of plan)empty.prepare(p.sql).all(...p.params);empty.exec('COMMIT')}catch(e){empty.exec('ROLLBACK');throw e}}
+   assert.throws(()=>reserveTx(reserve));n++;
+   rejects(()=>initialDeveloperPlan({...proof,subject:'U'+'b'.repeat(32)}),'other owner refused');
+   empty.prepare('INSERT INTO app_auth_browsers(browser_hash,expires_at) VALUES(?,?)').run(proof.browserHash,proof.now+600);
+   empty.prepare('INSERT INTO app_liff_challenges(challenge_hash,browser_hash,expires_at,claimed_at,completed_at) VALUES(?,?,?,?,?)').run('e'.repeat(64),proof.browserHash,proof.now+600,proof.now-400,proof.now-399);
+   empty.prepare('INSERT INTO app_liff_sessions(session_hash,challenge_hash,browser_hash,access_hash,subject_ciphertext,csrf_hash,expires_at,member_binding) VALUES(?,?,?,?,?,?,?,?)').run(proof.sessionHash,'e'.repeat(64),proof.browserHash,'f'.repeat(64),'fixture-only','a'.repeat(64),proof.now+600,memberId);
+   assert.throws(()=>reserveTx(reserve));n++;
+   empty.prepare('UPDATE app_liff_challenges SET completed_at=? WHERE challenge_hash=?').run(proof.now-1,'e'.repeat(64));
+   reserveTx(reserve);
+   const pending=empty.prepare('SELECT member_id,phrase_hash,elevated,role_version FROM app_developer_accounts').all();
+   check(pending.length===1&&pending[0].member_id===memberId&&pending[0].phrase_hash===null&&pending[0].elevated===0&&pending[0].role_version===0,'one pending developer without privilege elevation');
+   assert.throws(()=>reserveTx(reserve));n++;
    check(empty.prepare('PRAGMA foreign_key_check').all().length===0,'post-setup foreign keys');
    console.log('Production initial setup rehearsal: mocked OIDC, one admin, explicit zero, denied stage/stranger/nonzero, unknown receipt recovery, PASS');
   }finally{for(const p of written.reverse())fs.unlinkSync(p);}
