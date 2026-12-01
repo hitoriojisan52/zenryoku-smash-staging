@@ -202,7 +202,7 @@
 
 ## 本番構築開始時の最優先チェック（ユーザーから明示依頼・2026-11-17）
 
-**検証中はURLを変更しない。** 2026-12-02 ユーザー承認（#517 comment-7317170293）：個人名を含まない本番リンクを必須とし、現行のWorker同一origin方式に合わせて `https://app.zensuma.workers.dev` を第一候補とする。取得可否は未確認。旧GitHub Organization/Pagesブランド案は履歴として保持し、現在は組織新設や独自ドメイン購入を行わない。正本リポジトリ・検証URLを維持する。
+**検証中はURLを変更しない。** 2026-12-02 ユーザー承認（#517 comment-7317170293）：個人名を含まない本番リンクを必須とし、現行のWorker同一origin方式に合わせて `https://zenryoku-smash-app-prd.zensuma.workers.dev` を第一候補とする（#517 comment-7317550142 で名称確定、旧app候補廃止）。検証名の将来変更は #797 で保留する。取得可否は未確認。旧GitHub Organization/Pagesブランド案は履歴として保持し、現在は組織新設や独自ドメイン購入を行わない。正本リポジトリ・検証URLを維持する。
 
 LINE/LIFF、QR・共有URL、認証callback、GAS・領収書連携、CORS/CSP/権限を本番候補の完全一致originに整合し、全利用導線を回帰する。検証版トークン/データを本番へ持ち込まない。実公開・実データ・LINE切替は個別承認。[本番構築準備](docs/APP_NATIVE_PRODUCTION_PREPARATION.md) 参照。
 

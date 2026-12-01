@@ -18,6 +18,11 @@
 
 ## 2026-12-02 本番ブランドURL（ユーザー承認済み）
 
-- #517 comment-7317170293：利用者向け本番リンクに個人名を含めない。第一候補 `https://app.zensuma.workers.dev`（取得可否未確認）。現行同一origin Workerを採用し、本番GitHub Pages組織新設・独自ドメイン購入は不要。既存リポジトリ/Pages/検証環境は維持。D1名は従来どおり。旧本番候補originは使用しない。
-- 公式 https://developers.cloudflare.com/api/resources/workers/subresources/subdomains/methods/get/ と update/ のGET/PUTを既存bootstrap tokenで利用。新規団体アカウントのWorker/D1全件0・最新main・個別承認を確認した場合だけ、指定subdomainが異なれば1回PUTし、結果とGET一致を確認する。欠測・取得不可・結果不明は停止、他名自動取得・再送なし。Worker app の公開/previewはfalse。既存資源は変更しない。旧承認コードは拒否。実行前のinspect成功証跡 run46685497610 を保全。新しいコードで実作成の直前にも全件と対象版を再確認する。
+- #517 comment-7317170293：利用者向け本番リンクに個人名を含めない。当初候補 `https://app.zensuma.workers.dev`（後続で廃止）（取得可否未確認）。現行同一origin Workerを採用し、本番GitHub Pages組織新設・独自ドメイン購入は不要。既存リポジトリ/Pages/検証環境は維持。D1名は従来どおり。旧本番候補originは使用しない。
+- 公式 https://developers.cloudflare.com/api/resources/workers/subresources/subdomains/methods/get/ と update/ のGET/PUTを既存bootstrap tokenで利用。新規団体アカウントのWorker/D1全件0・最新main・個別承認を確認した場合だけ、指定subdomainが異なれば1回PUTし、結果とGET一致を確認する。欠測・取得不可・結果不明は停止、他名自動取得・再送なし。当初候補Worker app（後続で廃止）の公開/previewはfalse。既存資源は変更しない。旧承認コードは拒否。実行前のinspect成功証跡 run46685497610 を保全。新しいコードで実作成の直前にも全件と対象版を再確認する。
 - 本番候補のoriginは完全一致で制限し、旧URL/他ホスト/個人名のURL拒否を回帰。LINE/LIFF・QR/共有URL・領収書等の全導線は本番接続時に同一originと既存仕様を照合する。実公開、実DDL、実データ、実LINE設定は別承認。Cloudflareのworkers.devは個人・趣味用途向け（公式 https://developers.cloudflare.com/workers/configuration/routing/workers-dev/ ）。本サークルは無料優先で採用、業務重要度が変われば別途検討。
+
+## 2026-12-02 環境名の確定
+
+- #517 comment-7317550142：本番Worker `zenryoku-smash-app-prd`、候補origin `https://zenryoku-smash-app-prd.zensuma.workers.dev` のみ許容。旧 app origin、stg origin、旧承認コードは拒否。作成承認コード `20261202-prd-empty-only`。D1名/Environment/Secrets/Variablesは従来どおり。サブドメイン取得可否・実作成は未確認。公開無効・既存資源変更なし。
+- 検証Worker `zenryoku-smash-app-stg` への将来改名は #797 に保留。現行検証URLと既存の固定ガードは維持し、無料枠/全導線/復旧/切替承認を別途確認する。
