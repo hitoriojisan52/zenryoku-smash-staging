@@ -43,6 +43,8 @@ const d=require('../scripts/app-native-business-stage.cjs');
  const dispatch={GITHUB_REPOSITORY:'hitoriojisan52/zenryoku-smash-staging',GITHUB_REF:'refs/heads/main',
   GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_RUN_ATTEMPT:'1'};
  d.manual(dispatch,'update-auth');d.manual(dispatch,'enable-setup');assert.throws(()=>d.manual(dispatch,'deploy'));assert.throws(()=>d.manual({...dispatch,GITHUB_RUN_ATTEMPT:'2'},'update-auth'));
+ const recovery={...dispatch,GITHUB_SHA:'a'.repeat(40),GITHUB_RUN_ID:'123',GITHUB_WORKFLOW_REF:'hitoriojisan52/zenryoku-smash-staging/.github/workflows/app-native-business-stage.yml@refs/heads/main',ZS_APP_STAGE_MODE:'update-schedule',ZS_APP_STAGE_SETUP_ACTIVATION:'20261124-schedule-test-approved',ZS_APP_STAGE_ORDINARY_RECOVERY_PROOF:'a'.repeat(40)};
+ d.manual(recovery,'update-schedule');for(const bad of [dispatch,{...recovery,ZS_APP_STAGE_ORDINARY_RECOVERY_PROOF:''},{...recovery,GITHUB_RUN_ATTEMPT:'2'},{...recovery,ZS_APP_STAGE_ENTRY_HEADROOM:'old'}])assert.throws(()=>d.manual(bad,'update-schedule'),/MANUAL_MAIN_ONLY/);
  const push={...dispatch,GITHUB_EVENT_NAME:'push'};
  d.manual({...push,ZS_APP_STAGE_RICH_MENU_UPGRADE:'20261125-v2-approved'},'upgrade-rich-menu');assert.throws(()=>d.manual(push,'upgrade-rich-menu'));assert.throws(()=>d.manual({...dispatch,ZS_APP_STAGE_RICH_MENU_UPGRADE:'20261125-v2-approved'},'upgrade-rich-menu'));
  d.manual({...push,ZS_APP_STAGE_RICH_MENU_V3:'20261125-v3-approved'},'upgrade-rich-menu-v3');assert.throws(()=>d.manual(push,'upgrade-rich-menu-v3'));assert.throws(()=>d.manual({...dispatch,ZS_APP_STAGE_RICH_MENU_V3:'20261125-v3-approved'},'upgrade-rich-menu-v3'));

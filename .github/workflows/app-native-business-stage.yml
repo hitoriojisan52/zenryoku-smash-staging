@@ -4,6 +4,8 @@ on:
   pull_request:
     branches: [main]
     paths:
+      - 'scripts/ordinary-stage-recovery.cjs'
+      - 'tests/check-ordinary-stage-recovery.cjs'
       - 'd1-staging/app-native/**'
       - 'scripts/app-native-business-stage.cjs'
       - 'scripts/cron-invocation-inspect.cjs'
@@ -145,11 +147,16 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'update-auth: auth code only; inspect: read only; enable-setup: approved one-time transition'
+        description: 'update-schedule: ordinary recovery only; update-auth: auth code only; inspect: read only; enable-setup: approved one-time transition'
         required: true
         type: choice
         default: inspect
-        options: [inspect, update-auth, enable-setup]
+        options: [inspect, update-auth, enable-setup, update-schedule]
+      recovery_run_id:
+        description: 'Required only for update-schedule: latest stopped ordinary deployment run ID for current main'
+        required: false
+        type: string
+        default: ''
 permissions:
   contents: read
 concurrency:
@@ -185,6 +192,7 @@ jobs:
           node --check scripts/app-native-business-stage.cjs
           node --check scripts/d1-quota-preflight.cjs
           node tests/check-d1-quota-diagnostic.cjs
+          node tests/check-ordinary-stage-recovery.cjs
           node tests/check-cron-invocation-inspect.cjs
           node tests/check-my-smash-admin-read-inspect.cjs
           node tests/check-my-smash-nr-delivery.cjs
@@ -327,6 +335,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: app-native-business-stage
+    permissions:
+      contents: read
+      actions: read
     env:
       ZS_APP_STAGE_ACCOUNT_ID: ${{ vars.ZS_APP_STAGE_ACCOUNT_ID }}
       ZS_APP_STAGE_DB_ID: ${{ vars.ZS_APP_STAGE_DB_ID }}
@@ -406,6 +417,12 @@ jobs:
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
+      - name: Verify prior stopped ordinary deployments
+        if: github.event_name == 'workflow_dispatch' && inputs.mode == 'update-schedule'
+        env:
+          ZS_RECOVERY_RUN_ID: ${{ inputs.recovery_run_id }}
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/ordinary-stage-recovery.cjs
       - name: Prepare pinned build-only artwork encoder
         run: |
           python3 -m venv "$RUNNER_TEMP/nr-art-venv"
@@ -427,5 +444,5 @@ jobs:
         env:
           ZS_APP_STAGE_ANALYTICS_TOKEN: ${{ (env.ZS_APP_STAGE_ENTRY_UPGRADE == '20261130-entry-upgrade-approved' || env.ZS_APP_STAGE_ENTRY_HEADROOM == 'approved-smash-pool-fix-deploy-20261201') && secrets.ZS_APP_STAGE_ANALYTICS_TOKEN || '' }}
         run: |
-          if [ -n "$ZS_APP_STAGE_ENTRY_HEADROOM" ]; then test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"; fi
+          if [ -n "$ZS_APP_STAGE_ENTRY_HEADROOM" ] || { [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ "$ZS_APP_STAGE_MODE" = update-schedule ]; }; then test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"; fi
           node scripts/app-native-business-stage.cjs "$ZS_APP_STAGE_MODE"
