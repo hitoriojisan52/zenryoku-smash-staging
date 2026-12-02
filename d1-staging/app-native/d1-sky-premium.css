@@ -357,3 +357,22 @@ body.stage-ui[data-sky-theme] #participantCards .participant-card-content{displa
 body.stage-ui[data-sky-theme] #participantCards .participant-card-info{padding-inline-start:calc(2rem + 5px);min-width:0;}
 body.stage-ui[data-sky-theme] #participantCards .participant-card-buttons{justify-content:flex-end;}
 body.stage-ui[data-sky-theme] #participantCards .participant-btn-edit:not(:disabled){background-image:var(--sky-action);color:#fff;}
+
+/* Member roster navigation: confined to the existing user information section. */
+body[data-sky-theme] #memberAccessDialog .member-roster-tools{position:sticky;top:var(--member-roster-top,0px);z-index:10;align-self:start;display:grid;gap:5px;padding:6px 0;background:#fff;border-bottom:1px solid var(--sky-border);min-width:0;}
+body[data-sky-theme] #memberAccessDialog .member-roster-search{display:flex;gap:5px;align-items:center;}
+body[data-sky-theme] #memberAccessDialog .member-roster-search input{flex:1;min-width:0;width:100%;margin:0;font-size:16px;box-sizing:border-box;}
+body[data-sky-theme] #memberAccessDialog .member-roster-search button{flex:none;min-height:40px;padding:3px 8px;}
+body[data-sky-theme] #memberAccessDialog .member-roster-kana{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px;}
+body[data-sky-theme] #memberAccessDialog .member-roster-kana button{min-width:0;min-height:40px;padding:3px 0;font-size:14px;line-height:1.2;}
+body[data-sky-theme] #memberAccessDialog .member-roster-kana button[aria-pressed=true]{background:#1765a0;background-image:none;color:#fff;border-color:#1765a0;font-weight:700;}
+body[data-sky-theme] #memberAccessDialog .member-roster-count{font-size:12px;color:#526779;text-align:right;}
+body[data-sky-theme] #memberAccessDialog details[data-entry-member]{margin:0;padding:3px 7px;}
+body[data-sky-theme] #memberAccessDialog .entry-member-summary{display:flex;align-items:center;gap:6px;min-height:42px;list-style:none;}
+body[data-sky-theme] #memberAccessDialog .entry-member-summary::-webkit-details-marker{display:none;}
+body[data-sky-theme] #memberAccessDialog .entry-member-summary::after{content:'▾';flex:none;margin-inline-start:auto;color:#174d7a;}
+body[data-sky-theme] #memberAccessDialog details[open]>.entry-member-summary::after{content:'▴';}
+body[data-sky-theme] #memberAccessDialog .entry-member-name{flex:1;display:grid;min-width:0;overflow-wrap:anywhere;line-height:1.25;}
+body[data-sky-theme] #memberAccessDialog .entry-member-kana{font-size:11px;font-weight:400;color:#526779;}
+body[data-sky-theme] #memberAccessDialog .entry-member-role{font-size:12px;font-weight:500;flex:none;}
+body[data-sky-theme] #memberAccessDialog details[data-entry-member][hidden],body[data-sky-theme] #memberAccessDialog .member-roster-empty[hidden]{display:none!important;}
