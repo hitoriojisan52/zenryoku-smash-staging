@@ -6,10 +6,10 @@
  const labels={first_card:'初回登録',practice:'練習参加',duty:'当番',shuttle:'シャトル担当',practice_bonus:'5回ボーナス',practice_adjust:'練習参加訂正',duty_adjust:'当番訂正',shuttle_adjust:'シャトル担当訂正',practice_bonus_adjust:'5回ボーナス訂正',visitor_adjust:'ビジター招致訂正',visitor:'ビジター招致',tournament:'大会当番実績',manual:'開発者付与',draw:'ガチャ',exchange:'重複交換'};
  const el=(tag,text)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;return e;};
  let viewer=null,generation=0,busy=false,next=null,loaded=false,choices=[];
- const search=$('smashAuditSearch'),norm=s=>String(s??'').normalize('NFKC').replace(/\s/gu,'').toLocaleLowerCase('ja');
+ const search=$('smashAuditSearch'),norm=s=>String(s??'').normalize('NFKC').replace(/\s/gu,'').replace(/[ァ-ヶ]/g,c=>String.fromCharCode(c.charCodeAt(0)-96)).toLocaleLowerCase('ja');
  const status=(k,m)=>{notice.className='stage-system-message stage-system-message--'+k;notice.textContent=m;notice.hidden=!m;};
  function controls(){mode.disabled=target.disabled=refresh.disabled=busy||!viewer;search.disabled=busy||!viewer||!choices.length;more.hidden=next===null;more.disabled=busy||!viewer;}
- function fillOptions(selected){const term=norm(search.value);target.replaceChildren();const o=el('option','すべて');o.value='';target.append(o);for(const c of choices){if(c.id!==selected&&!norm((c.rarity?c.rarity+' ':'')+c.name).includes(term))continue;const opt=el('option',(c.rarity?c.rarity+' ':'')+c.name);opt.value=c.id;target.append(opt);}target.value=choices.some(c=>c.id===selected)?selected:'';}
+ function fillOptions(selected){const term=norm(search.value);target.replaceChildren();const o=el('option','すべて');o.value='';target.append(o);for(const c of choices){if(c.id!==selected&&![(c.rarity?c.rarity+' ':'')+c.name,c.nameKana].some(v=>norm(v).includes(term)))continue;const opt=el('option',(c.rarity?c.rarity+' ':'')+c.name);opt.value=c.id;target.append(opt);}target.value=choices.some(c=>c.id===selected)?selected:'';}
  function resetOptions(){choices=[];search.value='';fillOptions('');}
  function close(){generation++;viewer=null;busy=false;next=null;loaded=false;rows.replaceChildren();resetOptions();status('neutral','');controls();}
  function setup(k){if(!/^[a-f0-9]{64}$/.test(k||''))return;if(k!==viewer){close();viewer=k;mode.value='member';}controls();if(details.open&&!loaded)load();}

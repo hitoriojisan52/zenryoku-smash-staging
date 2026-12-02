@@ -14,13 +14,13 @@
  const rosterStates={attend:['参加','attending'],undecided:['未定','undecided'],absent:['欠席','absent']};
  const rosterOptions=[['all','全件'],['attend','参加'],['undecided','未定'],['absent','欠席']];
  function participantSearch(el){return el?.id?$(el.id+'Search'):null;}
- function normalizeRosterSearch(value){return String(value??'').normalize('NFKC').replace(/\s/gu,'').toLocaleLowerCase('ja');}
+ function normalizeRosterSearch(value){return String(value??'').normalize('NFKC').replace(/\s/gu,'').replace(/[ァ-ヶ]/g,c=>String.fromCharCode(c.charCodeAt(0)-96)).toLocaleLowerCase('ja');}
  function participantFilter(el,rows,rerender){
   const visible=filter(el,rows,'attendanceStatus',rosterOptions,rerender,'attend'),search=participantSearch(el);
   if(!search)return visible;
   search.disabled=false;search.oninput=rerender;
   const term=normalizeRosterSearch(search.value);
-  return term?visible.filter(p=>normalizeRosterSearch(p.name).includes(term)):visible;
+  return term?visible.filter(p=>[p.name,p.nameKana].some(v=>normalizeRosterSearch(v).includes(term))):visible;
  }
  function suspendParticipantFilter(el){const search=participantSearch(el);if(search){search.disabled=true;search.oninput=null;}}
  function resetParticipantFilter(el){if(el){suspendParticipantFilter(el);const search=participantSearch(el);if(search)search.value='';el.dataset.filter='attend';el.replaceChildren();}}
@@ -33,7 +33,7 @@
    const current=Array.from(target.children);
    if(cards.length!==rows.length||current.length!==cards.length||cards.some((card,j)=>current[j]!==card)){count.textContent='';return;}
    const term=normalizeRosterSearch(search.value);let shown=0;
-   cards.forEach((card,j)=>{const r=rows[j];card.hidden=!!term&&!normalizeRosterSearch(r.name).includes(term)&&!normalizeRosterSearch(r.requestedByName).includes(term);if(!card.hidden)shown++;});
+   cards.forEach((card,j)=>{const r=rows[j];card.hidden=!!term&&![r.name,r.nameKana,r.requestedByName,r.requestedByNameKana].some(v=>normalizeRosterSearch(v).includes(term));if(!card.hidden)shown++;});
    count.textContent=term?shown+' / '+rows.length+'件'+(shown?'':'（該当なし）'):'';
   };
   search.oninput=rows.length?apply:null;apply();
@@ -51,7 +51,7 @@
   const card=node('article','','participant-card-item'),head=node('div','','participant-card-title');
   const who=node('span','','participant-card-person'),group=node('span','','participant-card-name-group');
   const state=rosterStates[p.attendanceStatus]||rosterStates[p.attending?'attend':'absent'];
-  group.append(node('span',p.name,'participant-card-name'),node('span',categoryLabel,'participant-card-category'));
+  group.append(node('span',p.name,'participant-card-name'),node('span',categoryLabel,'participant-card-category'),node('small',p.nameKana||'カナ未登録','participant-card-kana'));
   who.append(node('span',p.attendanceStatus==='attend'&&p.number?p.number+'.':'','participant-card-number'),group);
   head.append(who,node('span',state[0],'participant-card-attendance is-'+state[1]));card.append(head);return card;
  }

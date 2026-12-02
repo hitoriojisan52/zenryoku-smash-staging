@@ -26,9 +26,9 @@ async function authority(db,sub){
 async function read(db,sub,stmt){const id=await authority(db,sub);let b;try{b=await db.batch([developerFence(db,sub,id),stmt]);}catch{fail('unavailable');}if(!Array.isArray(b)||b.length!==2||b.some(v=>v?.success!==true)||!Array.isArray(b[1].results))fail('unavailable');return b[1].results;}
 export async function readAuditMembers({db,verifiedLineSubject:sub,body,developerEnabled}={}){
  if(!developerEnabled||!body||Object.keys(body).length)fail(developerEnabled?'invalid_input':'forbidden');
- const members=await read(db,sub,q(db,"SELECT u.member_id,u.display_name,u.role,u.active,(SELECT MAX(o.timestamp_raw) FROM operation_audit o WHERE o.actor_member_id=u.member_id) AS last_at FROM (" +memberSource(db)+") u ORDER BY u.active DESC,u.name_kana,u.display_name,u.member_id LIMIT 1001"));
+ const members=await read(db,sub,q(db,"SELECT u.member_id,u.display_name,u.name_kana,u.role,u.active,(SELECT MAX(o.timestamp_raw) FROM operation_audit o WHERE o.actor_member_id=u.member_id) AS last_at FROM (" +memberSource(db)+") u ORDER BY u.active DESC,u.name_kana,u.display_name,u.member_id LIMIT 1001"));
  if(members.length>1000||members.some(x=>!idOk(x.member_id)||!text(x.display_name)))fail('unavailable');
- return {ok:true,data:{members:members.map(x=>({memberId:x.member_id,name:x.display_name,role:x.role,active:x.active===1,lastAt:time(x.last_at)||null}))}};
+ return {ok:true,data:{members:members.map(x=>({memberId:x.member_id,name:x.display_name,nameKana:x.name_kana||'',role:x.role,active:x.active===1,lastAt:time(x.last_at)||null}))}};
 }
 function describe(x){
  let v;try{v=JSON.parse(x.result_json);}catch{v={};}

@@ -71,5 +71,19 @@ const d=require('../scripts/app-native-business-stage.cjs'),f=require('../script
  const state=await m.readMatch({db,verifiedLineSubject:subject,body:{practiceId:f.ID}});assert.equal(state.data.participants.length,4);
  // Original ledger remains unchanged, new P row carries zero cash movement.
  const ledger=read('SELECT * FROM ledger_rows ORDER BY ledger_date');assert.equal(JSON.stringify([ledger[0]]),beforeLedger);assert.equal(ledger[1].income_yen,0);assert.equal(ledger[1].expense_yen,0);assert.equal(ledger[1].balance_yen,1000);
+ // Isolated 30-person synthetic operation timings. Real native engine, authorization,
+ // revision digest, SQLite batch, audit and response projection; no network/D1.
+ const adminId=read("SELECT member_id FROM members WHERE is_admin=1")[0].member_id;
+ for(let i=0;i<26;i++)sql.prepare("INSERT INTO attendances(practice_id,participant_id,display_name,name_kana,category,attending,remark,version,registered_by_member_id) VALUES(?,?,?,?,'member',1,'',0,?)").run(f.ID,'M-PERF-FICTIONAL-'+String(i).padStart(2,'0'),'架空性能'+i,'カクウ',adminId);
+ let metrics=null;
+ const measuredDb={prepare(query){const s=db.prepare(query),decorate=x=>({...x,async first(){const t=performance.now();try{return await x.first();}finally{if(metrics){metrics.firstCalls++;metrics.firstMs+=performance.now()-t;}}}});return {...decorate(s),bind:(...args)=>decorate(s.bind(...args))};},async batch(items){const t=performance.now();try{return await db.batch(items);}finally{if(metrics){metrics.batchCalls++;metrics.statements+=items.length;metrics.batchMs+=performance.now()-t;}}}};
+ const perfCtx={db:measuredDb,verifiedLineSubject:subject,auditHmacKey:key,now};
+ let perfState=(await m.createMatch({...perfCtx,body:{practiceId:f.ID,operationId:'TEST-PERF-CREATE-001',enabledCourts:[1,2,3,4],lookaheadCount:5,excludedIds:[],fixedGroups:[]}})).data;
+ assert.equal(perfState.participants.length,30);
+ let seq=0,lastOp='';
+ const perform=async(action,payload={},measure=false)=>{const operationId='TEST-PERF-OP-'+String(++seq).padStart(8,'0');metrics=measure?{firstCalls:0,firstMs:0,batchCalls:0,batchMs:0,statements:0}:null;const t=performance.now();const v=(await m.updateMatch({...perfCtx,body:{practiceId:f.ID,action,operationId,expectedSessionVersion:perfState.session.sessionVersion,expectedSettingsVersion:perfState.session.settingsVersion,...payload}})).data;const ms=performance.now()-t;assert.equal(v.practiceId,f.ID);assert.equal((await m.lookupMatch({...perfCtx,db,body:{practiceId:f.ID,operationId}})).data.applied,true);if(measure)console.log('MATCH_PERF_OFFLINE '+JSON.stringify({action,people:30,rounds:v.session.rounds.length,totalMs:Math.round(ms*10)/10,firstCalls:metrics.firstCalls,firstMs:Math.round(metrics.firstMs*10)/10,batchCalls:metrics.batchCalls,batchMs:Math.round(metrics.batchMs*10)/10,statements:metrics.statements}));metrics=null;perfState=v;lastOp=operationId;};
+ await perform('start');for(let i=0;i<15;i++)await perform('advance');
+ const beforeRound=perfState.session.currentRound;await perform('advance',{},true);assert.equal(perfState.session.currentRound,beforeRound+1);await perform('undo',{targetOperationId:lastOp},true);assert.equal(perfState.session.currentRound,beforeRound);await perform('regenerate',{},true);await perform('finish',{},true);assert.equal(perfState.session.sessionState,'finished');
+ assert.equal(JSON.stringify(read('SELECT * FROM ledger_rows ORDER BY ledger_date')),JSON.stringify(ledger),'match operations do not change accounts');
  sql.close();console.log('Dedicated match fixture: atomic pending seed, exact marker, normal Cron and four actual admin approvals PASS (offline only)');
 })().catch(e=>{console.error(e);process.exitCode=1;});

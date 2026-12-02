@@ -537,7 +537,7 @@ const {DatabaseSync}=require('node:sqlite');
  sql.exec(fs.readFileSync(path.join(root,'d1-staging/app-native/member-guards-candidate.sql'),'utf8'));
  const me={...le,APP_NATIVE_MEMBER_ENABLED:'true',APP_NATIVE_PARTICIPATION_ENABLED:'true',APP_NATIVE_COLLECTION_ENABLED:'true',APP_NATIVE_LEDGER_ENABLED:'true',APP_NATIVE_MATCH_ENABLED:'true'};
  assert.equal(await runEntry(me,'?entry=registration'),'/d1-app/liff/registration.html');
- assert.equal(await runEntry(me,'?entry=match'),'/d1-app/liff/match-view.html');assert.equal(await runEntry(me,'?entry=matchManage'),'/d1-app/liff/match.html');
+ assert.equal(await runEntry(me,'?entry=match'),'/d1-app/liff/match-view.html');assert.equal(await runEntry(me,'?entry=matchManage'),'/d1-app/liff/match.html?from=line');assert.equal(await runEntry(me,'?liff.state='+encodeURIComponent('?entry=matchManage')),'/d1-app/liff/match.html?from=line');assert.equal(await runEntry(me,'?entry=matchManageMenu'),'/d1-app/liff/match.html');
  assert.equal(await runEntry(me,'?entry=attendance'),'/d1-app/liff/attendance.html');
  for(const key of ['cash','ledger','participantManage','reimbursement','tournament','adminManagement','dutyManagement'])assert.equal(await runEntry(me,'?entry='+key),'/d1-app/liff/live.html?screen='+key);
  assert.equal(await runEntry(me,'?entry=visitor'),'/d1-app/liff/visitor.html');
@@ -1238,7 +1238,9 @@ const {DatabaseSync}=require('node:sqlite');
  const fixture=(await import('../d1-staging/app-native/match-engine.mjs')).default;
  const gas=require('node:fs').readFileSync(require('node:path').resolve(__dirname,'../gas-staging/コード.gs'),'utf8'),sandbox={};
  require('node:vm').runInNewContext(gas.slice(0,gas.indexOf('// ==================== Code.gs')),sandbox);
- assert.equal(fixture.create.toString(),sandbox.SMMatchCore.create.toString());assert.equal(fixture.generateOne.toString(),sandbox.SMMatchCore.generateOne.toString());
+ assert.equal(fixture.create.toString(),sandbox.SMMatchCore.create.toString());
+ // Native history-stat reuse must give identical seeded outputs to unchanged GAS.
+ for(const n of [20,30]){const people=Array.from({length:n},(_,i)=>({participationId:'P'+i,name:'架空'+i,nameKana:'カクウ'+i,attending:true,category:'member',memo:''}));const settings={enabledCourts:[1,2,3,4],excludedIds:['P'+(n-1)],fixedGroups:[{groupId:'G1',participationIds:['P0','P1']}]},history=[];for(let k=1;k<=20;k++){const seed=17+k*7919,a=fixture.generateOne(people,settings,history,k,seed,120),b=sandbox.SMMatchCore.generateOne(people,settings,history,k,seed,120);assert.equal(JSON.stringify(a),JSON.stringify(b),'seeded GAS parity '+n+'/'+k);history.push(a);}}
  // A newly configured group containing an excluded person cannot implicitly
  // invalidate another member of a previously generated team.
  const storedRound={courts:[{courtNumber:1,teamA:['P1','P2'],teamB:['P3','P4']}]};
@@ -1268,8 +1270,8 @@ const {DatabaseSync}=require('node:sqlite');
  await assert.rejects(()=>visitorBrowser(jh,'/d1-app/liff/schedule-master.html').api.call('/api/schedule/list',{month:'2026-12'}),e=>e.code==='forbidden');
  assert.equal(await (await matchPage('match-view.html',matchAdminHead)).text(),'view');
  const ordinaryManager=await matchPage('match.html',jh);assert.equal(ordinaryManager.status,303);assert.equal(ordinaryManager.headers.get('location'),'/d1-app/liff/match-view.html');
- assert.equal(await (await matchPage('match.html',matchAdminHead)).text(),'management');
- const unauthManage=await matchPage('match.html',{});assert.equal(unauthManage.status,303);assert.equal(unauthManage.headers.get('location'),'/d1-app/liff/?entry=matchManage');
+ assert.equal(await (await matchPage('match.html',matchAdminHead)).text(),'management');assert.equal(await (await matchPage('match.html?from=line',matchAdminHead)).text(),'management');assert.equal((await matchPage('match.html?from=line',jh)).headers.get('location'),'/d1-app/liff/match-view.html');assert.equal((await matchPage('match.html?from=line',{})).headers.get('location'),'/d1-app/liff/?entry=matchManage');for(const bad of ['match.html?from=other','match.html?from=line&from=line','match-view.html?from=line'])assert.equal((await matchPage(bad,matchAdminHead)).status,404);
+ const unauthManage=await matchPage('match.html',{});assert.equal(unauthManage.status,303);assert.equal(unauthManage.headers.get('location'),'/d1-app/liff/?entry=matchManageMenu');
  const unauthView=await matchPage('match-view.html',{});assert.equal(unauthView.status,303);assert.equal(unauthView.headers.get('location'),'/d1-app/liff/?entry=match');
  const create={operationId:'OP-SYN-MATCH-CREATE',practiceId,enabledCourts:[1,2],lookaheadCount:5,excludedIds:[],fixedGroups:[]};
  await assert.rejects(()=>createMatch({...mc,body:create}),e=>e.code==='conflict');
@@ -1504,7 +1506,7 @@ const {DatabaseSync}=require('node:sqlite');
  const {compareNativeRoster,numberNativeParticipants}=await import('../d1-staging/app-native/participation-ledger.mjs');
  const rosterRows=[['U','undecided','member','ア'],['D','absent','duty','ア'],['V','attend','visitor','ア'],['S','attend','student','ア'],['M2','attend','member','イ'],['M1','attend','member','ア'],['A','absent','member','イ'],['H','attend','shuttle','ア']].map(([participantId,attendanceStatus,category,nameKana])=>({participantId,attendanceStatus,category,nameKana,attending:attendanceStatus==='attend'}));
  assert.deepEqual(rosterRows.slice().sort(compareNativeRoster).map(x=>x.participantId),['M1','M2','S','V','H','A','D','U']);assert.deepEqual(numberNativeParticipants(rosterRows).map(x=>[x.participantId,x.number]),[['M1',1],['M2',2],['S',3],['V',4],['H',5]]);
- const {readParticipantView}=await import('../d1-staging/app-native/participation.mjs');const safeView=(await readParticipantView({...ctx,body:{practiceId:undecidedPractice.practiceId}})).data;assert.equal(safeView.readOnly,true);assert.equal(safeView.participants[0].attendanceStatus,'undecided');assert.deepEqual(Object.keys(safeView.participants[0]).sort(),['attendanceStatus','attending','category','memo','name']);
+ const {readParticipantView}=await import('../d1-staging/app-native/participation.mjs');const safeView=(await readParticipantView({...ctx,body:{practiceId:undecidedPractice.practiceId}})).data;assert.equal(safeView.readOnly,true);assert.equal(safeView.participants[0].attendanceStatus,'undecided');assert.deepEqual(Object.keys(safeView.participants[0]).sort(),['attendanceStatus','attending','category','memo','name','nameKana']);assert.equal(safeView.participants[0].nameKana,maybeList.participants.find(a=>a.participantId===rejoined.memberId).nameKana);
  assert.equal(sql.prepare('SELECT attending FROM attendances WHERE practice_id=? AND participant_id=?').get(undecidedPractice.practiceId,rejoined.memberId).attending,0);
  const beforeMidnight=new Date(undecidedPractice.date+'T00:00:00+09:00');const midnightCtx={...ctx,now:beforeMidnight};
  const atMidnight=(await readAttendanceMine({...midnightCtx,body:{}})).data.answers.find(a=>a.practiceId===undecidedPractice.practiceId);assert.equal(atMidnight.attendanceStatus,'absent');assert.equal(atMidnight.canChooseUndecided,false);assert.equal(atMidnight.memo,'予定確認中');
