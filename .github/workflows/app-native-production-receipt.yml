@@ -1,4 +1,4 @@
-name: Production receipt helper - organization ownership (manual)
+name: Production receipt helper - signed connection (manual)
 on:
   workflow_dispatch:
     inputs:
@@ -7,7 +7,7 @@ on:
         type: string
         required: true
       approval:
-        description: 20261202-prd-receipt-org-only
+        description: 20261203-prd-receipt-connect or 20261203-prd-receipt-inspect
         type: string
         required: true
 permissions:
@@ -17,7 +17,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   commitment:
-    if: github.ref == 'refs/heads/main' && github.run_attempt == 1 && inputs.expected_sha == github.sha && inputs.approval == '20261202-prd-receipt-org-only'
+    if: github.ref == 'refs/heads/main' && github.run_attempt == 1 && inputs.expected_sha == github.sha && (inputs.approval == '20261203-prd-receipt-connect' || inputs.approval == '20261203-prd-receipt-inspect')
     environment: app-native-business-production
     runs-on: ubuntu-latest
     outputs:
@@ -30,14 +30,15 @@ jobs:
       - run: |
           node tests/check-native-receipt-helper-bootstrap.cjs
           node tests/check-app-native-production-receipt.cjs
-          bash -n scripts/app-native-production-receipt-provision.sh
+          node tests/check-app-native-production-receipt-connect.cjs
+          bash -n scripts/app-native-production-receipt-discover.sh
       - id: commitment
         env:
           ZS_APP_PROD_KEY_SEED: ${{ secrets.ZS_APP_PROD_KEY_SEED }}
         run: node scripts/app-native-production-receipt.cjs commitment
-  create-locked:
+  connect-existing:
     needs: commitment
-    if: github.ref == 'refs/heads/main' && github.run_attempt == 1 && inputs.expected_sha == github.sha && inputs.approval == '20261202-prd-receipt-org-only'
+    if: github.ref == 'refs/heads/main' && github.run_attempt == 1 && inputs.expected_sha == github.sha && (inputs.approval == '20261203-prd-receipt-connect' || inputs.approval == '20261203-prd-receipt-inspect')
     environment: app-native-business-production
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -47,11 +48,12 @@ jobs:
         with:
           node-version: '22'
       - run: npm install --global --no-fund --no-audit --ignore-scripts @google/clasp@3.4.1
-      - name: Create only new locked production receipt helper
+      - name: Verify existing organization deployment and signed capability
         env:
           ZS_APP_PROD_GAS_CLASPRC_JSON: ${{ secrets.ZS_APP_PROD_GAS_CLASPRC_JSON }}
           RECEIPT_BOOTSTRAP_COMMITMENT: ${{ needs.commitment.outputs.public_commitment }}
-          RECEIPT_HELPER_ACTION: create-locked
+          ZS_APP_PROD_KEY_SEED: ${{ secrets.ZS_APP_PROD_KEY_SEED }}
+          RECEIPT_HELPER_ACTION: ${{ inputs.approval == '20261203-prd-receipt-connect' && 'connect' || 'inspect' }}
           RECEIPT_HELPER_APPROVAL: ${{ inputs.approval }}
           RECEIPT_EXPECTED_SHA: ${{ inputs.expected_sha }}
-        run: bash scripts/app-native-production-receipt-provision.sh
+        run: bash scripts/app-native-production-receipt-discover.sh

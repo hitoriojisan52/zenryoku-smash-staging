@@ -110,3 +110,9 @@
 
 - ユーザー操作後にDrive実metadataで新本番子の団体owner、元全力IT直下、link-only reader・既存2 user writer、空、同名shortcutなしを確認。親には団体writerが増え、検証子にも継承（旧リンク/既存roleは維持）。AIによる旧親/検証の権限操作なし。旧検証GASは厳密3 principal/旧fingerprintを要求するため、継承ACL変更により領収書関連が拒否される可能性がある（実通信未実施）。旧検証への変更は別管理。親ACLを無断で戻さない。
 - 本番生成のみ4 principal（link reader、owner1、writer2）、親子principal一致・独立role pin・団体所有者照合へ適応。ファイル閲覧/廃棄も団体owner照合を既存ACL応答内で行う。API追加アクセスなし。実フォルダ確認による生成停止条件解消、実団体OAuth/API/新規閉鎖GAS配備は次工程。旧個人名義GAS不採用、旧v1承認/キー流用禁止。既存検証ソースは不変。
+
+
+### GEN5 団体GAS作成・初回本人承認報告／署名接続候補（2026-12-03）
+
+- run46921466279（exact main 1094cab、attempt1）団体認証者・新規専用GAS・ソース/配備版一致成功。ユーザーは団体GAS `authorizeNativeReceiptProduction` 完了を報告。本人操作報告であり実署名probe未確認。既存個人名義GASは不採用・閉鎖保留。
+- 作成専用workflowを接続専用に置換、旧作成承認を廃止。既存団体OAuthで対象唯一・v2配備・HEAD/実配備版を再取得して照合後のみ、既存Worker側 receipt-gas-store.mjs を再利用して本番seed v2からの署名キーを1回bootstrapし能力probe。Drive領収書書込/削除・Worker/D1操作なし。結果不明は再送禁止、inspect承認コードは署名probeのみ。実接続は手動、最新SHA/初回/共有排他維持、URL/秘密をログ出力しない。今後のWorker配備実行器も同じv2鍵/専用対象照合を再利用。旧47 GAS_ONLY、CP111、Full1、無料枠、個別配備承認維持。

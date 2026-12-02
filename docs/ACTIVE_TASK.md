@@ -31,6 +31,9 @@
 
 ## 本番構築準備（2026-12-01 承認）
 
+- **GEN5 団体GAS作成・本人承認報告**：run46921466279で団体認証者・新規閉鎖配備確認。本人OAuth完了報告。作成workflowを署名接続専用に置換（旧作成承認廃止）、既存client/本番v2キー、exact部署照合・bootstrap一回・probeのみ、未知結果再送なし。実接続は未実施、次：CI・保全→手動接続→本番配備/復旧実行器・非個人catalog・無料枠・個別承認。検証ACL継承問題は別承認、既存環境無変更。
+
+
 - **GEN5 所有権移管確認（2026-12-03）**：団体owner・全力IT直下・空・同名shortcutなし・link共有をDrive実metadata確認。ユーザー移動後に親/検証のACLへ団体writerが継承、旧検証の厳密ACL guardが領収書を拒否する懸念（未実測、旧変更は別承認）。本番だけ3 user＋link reader、既存principal/role pinと団体owner確認へ適応。実団体OAuth・新規GAS配備は未実施。次は最終CI・保全→団体API/OAuth設定。旧個人GAS不採用、CP111/Full1/47 GAS_ONLY維持。
 
 
