@@ -1,4 +1,5 @@
 'use strict';
+const {prepareFullMenu}=require('./app-native-production-full-menu.cjs');
 // Offline only. No I/O, credentials, deployment or production activation.
 const spec=Object.freeze({
   "worker": "zenryoku-smash-app-prd",
@@ -20,7 +21,7 @@ function fail(code){throw new Error("PRODUCTION_PREPARATION_NO_GO_"+code)}
 function exact(x,keys){return x!==null&&typeof x==="object"&&!Array.isArray(x)&&Object.keys(x).length===keys.length&&keys.every(k=>Object.hasOwn(x,k))}
 
 function validateProductionTarget(input){
- const keys=["revision","accountId","databaseId","origin","loginChannelId","messagingChannelId","fullLiffId","tallLiffId","receiptDeploymentId","receiptFolderId","protected"];
+ const keys=["revision","accountId","databaseId","origin","loginChannelId","messagingChannelId","fullLiffId","receiptDeploymentId","receiptFolderId","protected"];
  const reuse=Object.hasOwn(input||{},'legacyLine');
  if(!exact(input,reuse?[...keys,'legacyLine']:keys))fail("FIELDS");
  const legacy=input.legacyLine;
@@ -28,10 +29,10 @@ function validateProductionTarget(input){
    legacy.messagingChannelId!==input.messagingChannelId||Object.entries(confirmedLegacy).some(([k,v])=>legacy[k]!==v)||!/^\d{5,20}$/.test(legacy.providerId||'')||
    typeof legacy.botBasicId!=='string'||!/^@[A-Za-z0-9._-]{1,80}$/.test(legacy.botBasicId)||
    legacy.source!=='confirmed-old-gas-official-account'||legacy.approval!=='20261202-legacy-official-account-only'))fail('LEGACY_LINE');
- const patterns={revision:/^[0-9a-f]{40}$/,accountId:/^[0-9a-f]{32}$/,databaseId:/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/,origin:/^https:\/\/zenryoku-smash-app-prd\.zensuma\.workers\.dev$/,loginChannelId:/^\d{5,20}$/,messagingChannelId:/^\d{5,20}$/,fullLiffId:/^\d{5,20}-[A-Za-z0-9]{6,40}$/,tallLiffId:/^\d{5,20}-[A-Za-z0-9]{6,40}$/,receiptDeploymentId:/^[A-Za-z0-9_-]{20,200}$/,receiptFolderId:/^[A-Za-z0-9_-]{10,200}$/};
+ const patterns={revision:/^[0-9a-f]{40}$/,accountId:/^[0-9a-f]{32}$/,databaseId:/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/,origin:/^https:\/\/zenryoku-smash-app-prd\.zensuma\.workers\.dev$/,loginChannelId:/^\d{5,20}$/,messagingChannelId:/^\d{5,20}$/,fullLiffId:/^\d{5,20}-[A-Za-z0-9]{6,40}$/,receiptDeploymentId:/^[A-Za-z0-9_-]{20,200}$/,receiptFolderId:/^[A-Za-z0-9_-]{10,200}$/};
  for(const [k,re] of Object.entries(patterns))if(typeof input[k]!=="string"||!re.test(input[k]))fail("FORMAT_"+k);
- if(input.loginChannelId===input.messagingChannelId||input.fullLiffId===input.tallLiffId||![input.fullLiffId,input.tallLiffId].every(id=>id.startsWith(input.loginChannelId+"-")))fail("LINE_BINDING");
- const categories={accountIds:["accountId"],databaseIds:["databaseId"],origins:["origin"],channelIds:["loginChannelId","messagingChannelId"],liffIds:["fullLiffId","tallLiffId"],receiptDeploymentIds:["receiptDeploymentId"],receiptFolderIds:["receiptFolderId"]};
+ if(input.loginChannelId===input.messagingChannelId||!input.fullLiffId.startsWith(input.loginChannelId+"-"))fail("LINE_BINDING");
+ const categories={accountIds:["accountId"],databaseIds:["databaseId"],origins:["origin"],channelIds:["loginChannelId","messagingChannelId"],liffIds:["fullLiffId"],receiptDeploymentIds:["receiptDeploymentId"],receiptFolderIds:["receiptFolderId"]};
  if(!exact(input.protected,Object.keys(categories)))fail("PROTECTED_INVENTORY");
  for(const [k,fields] of Object.entries(categories)){
   const a=input.protected[k];
@@ -43,14 +44,14 @@ function validateProductionTarget(input){
  if(!protectedLine.every(id=>input.protected.channelIds.includes(id))||protectedLine.includes(input.loginChannelId)||
    protectedLine.includes(input.messagingChannelId)&&!(reuse&&input.messagingChannelId===confirmedLegacy.messagingChannelId))fail("KNOWN_LINE");
  const {protected:inventory,...ids}=input;
- return Object.freeze({...ids,...(reuse?{legacyLine:Object.freeze({...legacy})}:{}),workerName:spec.worker,databaseName:spec.database,marker:spec.marker,markerTable:spec.markerTable,environment:spec.environment,callback:input.origin+"/d1-app/v1/auth/callback",fullEndpoint:input.origin+"/d1-app/liff/",tallEndpoint:input.origin+"/d1-app/liff/participants-tall.html",receiptUrl:"https://script.google.com/macros/s/"+input.receiptDeploymentId+"/exec",openingYen:0,initialAdminCount:1,copyExistingData:false,entryEnabled:false,cronEnabled:false,notificationSendEnabled:false,releaseAllowed:false});
+ return Object.freeze({...ids,...(reuse?{legacyLine:Object.freeze({...legacy})}:{}),workerName:spec.worker,databaseName:spec.database,marker:spec.marker,markerTable:spec.markerTable,environment:spec.environment,callback:input.origin+"/d1-app/v1/auth/callback",fullEndpoint:input.origin+"/d1-app/liff/",receiptUrl:"https://script.google.com/macros/s/"+input.receiptDeploymentId+"/exec",openingYen:0,initialAdminCount:1,copyExistingData:false,entryEnabled:false,cronEnabled:false,notificationSendEnabled:false,releaseAllowed:false});
 }
 
 function replaceExact(s,old,next,expected=1){if(typeof s!=="string"||s.split(old).length!==expected+1)fail("SOURCE_DRIFT");return s.split(old).join(next)}
 
 function prepareProductionSources(input,sources){
  const target=validateProductionTarget(input);
- if(!exact(sources,["worker","auth","live","registration","marker"])||Object.values(sources).some(s=>typeof s!=="string"||s.length<20))fail("SOURCE_FIELDS");
+ if(!exact(sources,["worker","auth","live","registration","marker","tabs","messaging"])||Object.values(sources).some(s=>typeof s!=="string"||s.length<20))fail("SOURCE_FIELDS");
  let worker=replaceExact(sources.worker,"const NAME='"+spec.stageWorker+"';","const PRODUCTION_ORIGIN="+JSON.stringify(target.origin)+";\nconst PRODUCTION_REVISION="+JSON.stringify(target.revision)+";");
  worker=replaceExact(worker,"const MARK='"+spec.stageMarker+"';","const MARK='"+spec.marker+"';");
  worker=replaceExact(worker,"!u.hostname.startsWith(NAME+'.')||","u.origin!==PRODUCTION_ORIGIN||env.ZS_APP_PRODUCTION_REVISION!==PRODUCTION_REVISION||",2);
@@ -80,8 +81,15 @@ function prepareProductionSources(input,sources){
  const replacement="location.origin!=="+JSON.stringify(target.origin);
  const live=replaceExact(sources.live,old,replacement),registration=replaceExact(sources.registration,old,replacement);
  const marker=prepareProductionMarker(sources.marker);
+ const menu=prepareFullMenu(target,sources.tabs,sources.messaging);
+ worker=replaceExact(worker,"from './auth-bff.mjs'","from './production-auth.generated.mjs'");
+ worker=replaceExact(worker,"from './line-messaging.mjs'","from './production-line-messaging.generated.mjs'");
+ auth=replaceExact(auth,"from './line-messaging.mjs'","from './production-line-messaging.generated.mjs'");
+ auth=replaceExact(auth,"from './rich-menu.mjs'","from './production-rich-menu.generated.mjs'");
+ auth=replaceExact(auth,"from './rich-menu-tabs.mjs'","from './production-rich-menu-tabs.generated.mjs'");
+ auth=replaceExact(auth,"function config(env,request){","function config(env,request){\n if(env?.APP_NATIVE_PARTICIPANT_TALL_LIFF_ID!==undefined||env?.APP_NATIVE_LIFF_ID!==undefined&&env.APP_NATIVE_LIFF_ID!=="+JSON.stringify(target.fullLiffId)+"||env?.APP_NATIVE_LIFF_ENABLED==='true'&&env.APP_NATIVE_LIFF_ID!=="+JSON.stringify(target.fullLiffId)+")deny(503,'unavailable');");
  if([worker,live,registration,marker].some(s=>s.includes(spec.stageWorker)||s.includes(spec.stageMarker)||s.includes(spec.stageTable))||auth.includes("STAGE-PROVISION-OPENING-V1"))fail("STAGE_RESIDUE");
- return Object.freeze({worker,auth,live,registration,marker,target});
+ return Object.freeze({worker,auth,live,registration,marker,...menu,target});
 }
 
 
@@ -170,7 +178,7 @@ function prepareProductionInitializationSources(input,sources,screenSource){
  "}",
  "export default {fetch:(req,env,ctx)=>handleProductionInitialization(req,env,{ctx}),scheduled:()=>{throw Error('PRODUCTION_INITIALIZATION_NO_CRON');}};"
  ].join('\n')+'\n';
- return Object.freeze({worker,auth,screen,target});
+ return Object.freeze({worker,auth,screen,tabs:c.tabs,menus:c.menus,messaging:c.messaging,target});
 }
 
 
