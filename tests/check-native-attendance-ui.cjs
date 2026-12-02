@@ -66,6 +66,21 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),path=require('n
   for(let k=1;k<=12;k++){const round=engine.generateOne(people,settings,history,k,1234+k*7919,120),ids=round.courts.flatMap(c=>[...c.teamA,...c.teamB]);assert.equal(ids.length,16);assert.equal(new Set(ids).size,16);assert.equal(ids.includes('P0'),ids.includes('P1'));if(ids.includes('P0'))assert.ok(round.courts.some(c=>[c.teamA,c.teamB].some(x=>x.includes('P0')&&x.includes('P1'))));for(const id of ids)counts[id]++;history.push(round);}
   const vals=Object.values(counts),min=Math.min(...vals),max=Math.max(...vals);assert.ok(min>=1);assert.ok(max-min<=(n===100?2:1));console.log('Multiuser match engine: '+n+' people, 12 rounds, min/max='+min+'/'+max);
  }
+ {
+  for(const page of ['live.html','visitor-admin.html'])assert.match(assets[page],/id="visitorAdminSearch"[^>]*type="search"/);
+  assert.match(assets['live.html'],/id="d1AllVisitorSearch"/);
+  for(const js of ['visitor-approval.js','d1-visitor-admin-review.js'])assert.match(assets[js],/SMD1LocalUI\?\.visitorSearch\(target,rows\)/);
+  const w={},search={value:'',dataset:{},disabled:true},count={textContent:''},practice={value:'PR1'};
+  const doc={readyState:'loading',addEventListener(){},getElementById(id){return {visitorAdminSearch:search,visitorAdminSearchCount:count,visitorAdminPractice:practice}[id]}};
+  vm.runInNewContext(assets['d1-local-ui.js'],{window:w,document:doc});
+  const rows=Array.from({length:100},(_,i)=>({name:'架空ビジター'+i,requestedByName:'架空申請者'+(i%5)}));
+  const target={id:'visitorAdminCards',children:rows.map(()=>({hidden:false}))};
+  w.SMD1LocalUI.visitorSearch(target,rows);search.value='架空 ビジター９９';search.oninput();assert.equal(target.children.filter(c=>!c.hidden).length,1);assert.equal(count.textContent,'1 / 100件');
+  search.value='架空申請者４';search.oninput();assert.equal(target.children.filter(c=>!c.hidden).length,20);
+  const stale=search.oninput;target.children=[];stale();assert.equal(target.children.length,0);assert.equal(count.textContent,'');
+  practice.value='PR2';target.children=rows.map(()=>({hidden:false}));w.SMD1LocalUI.visitorSearch(target,rows);assert.equal(search.value,'');assert.equal(target.children.filter(c=>!c.hidden).length,100);
+  w.SMD1LocalUI.suspendVisitorSearch('visitorAdmin',true);assert.equal(search.disabled,true);assert.equal(search.oninput,null);
+ }
  console.log('Multiuser local controls: collection stable visibility and unknown progress; match/registration search PASS');
  console.log('Unified native roster: shared header/filter, order, selection, refresh, reset, zero rows PASS');
  const manualOpen=assets['live.html'].match(/<button\b[^>]*id="d1ManualMemberOpen"[^>]*>[\s\S]*?<\/button>/)?.[0];
