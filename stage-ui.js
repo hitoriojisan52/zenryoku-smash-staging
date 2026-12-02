@@ -38,6 +38,12 @@
  // All errors use concise Japanese messages. Never display native browser
  // "Failed to fetch", upstream URLs, token values or stack traces.
  function errorDetails(e){
+  // Receipt diagnostics are fixed enums from the authenticated API. Never render upstream exception text.
+  const receiptMessages={RECEIPT_SHARING:'領収書保存先の共有設定を確認してください。',RECEIPT_TARGET:'領収書保存先を確認できません。',RECEIPT_PERMISSION:'領収書保存先への必要なアクセス権限がありません。',RECEIPT_CHECK:'領収書保存先の確認に失敗しました。'};
+  if(typeof e?.apiPath==='string'&&e.apiPath.startsWith('/api/receipt/')&&typeof e.detail==='string'&&Object.hasOwn(receiptMessages,e.detail)){
+   const writing=['/api/receipt/upload','/api/receipt/manage-trash','/api/receipt/manage-reconcile'].includes(e.apiPath);
+   return {title:'領収書を確認できませんでした',message:receiptMessages[e.detail]+(writing?'結果が不明な場合は再操作せず、更新して照合してください。':'')};
+  }
   if(e?.status===409)return {title:'内容が変わりました',message:'最新の内容を確認してください。'};
   if(e?.code==='OPERATION_UNCONFIRMED')
    return {title:'通信エラー',message:'通信がタイムアウトしました（15秒）。保存結果を更新で確認してください。'};

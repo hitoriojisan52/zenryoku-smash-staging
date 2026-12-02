@@ -5,10 +5,10 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
  const {normalizeReceipt}=await import('../d1-staging/app-native/receipt.mjs');
  const code=fs.readFileSync(path.join(__dirname,'../gas-native-receipt-stage/Code.gs'),'utf8').replace('__RECEIPT_BOOTSTRAP_COMMITMENT__',crypto.createHash('sha256').update('zs-receipt-bootstrap-v1\n'+'a'.repeat(64)).digest('hex'));
  const key='a'.repeat(64),parent='1Tmbwpyh94jTdq2xnVe2Qd8hDZk94fkI0',folder='1iYG1uPyYp5MbZ5Ju4kuszFH-gDDBJy-s';
- const values=new Map([['ZS_RECEIPT_STAGE','native-stage-receipt-v1'],['ZS_RECEIPT_KEY',key]]),files=new Map();
+ const values=new Map(),files=new Map();
  const props={getProperty:k=>values.get(k)??null,setProperty:(k,v)=>values.set(k,v),deleteProperty:k=>values.delete(k),getProperties:()=>Object.fromEntries(values)};
- const acl=[{id:'link',type:'anyone',role:'reader',allowFileDiscovery:false},{id:'owner',type:'user',role:'owner'},{id:'writer',type:'user',role:'writer'}];
- const childAcl=acl.map(x=>x.type==='user'?{...x,role:x.role==='owner'?'writer':'owner'}:x);
+ let acl=[{id:'link',type:'anyone',role:'reader',allowFileDiscovery:false},{id:'owner',type:'user',role:'owner'},{id:'writer',type:'user',role:'writer'}];
+ let childAcl=acl.map(x=>x.type==='user'?{...x,role:x.role==='owner'?'writer':'owner'}:x);
  const out=(obj,bytes)=>({getResponseCode:()=>200,getContentText:()=>JSON.stringify(obj),getContent:()=>Array.from(bytes||[])});
  let driveCalls=0,creates=0,trashCalls=0,loseTrash=false,canTrash=true,failAfterCreate=false,badAcl=false,redirectBad=false,responseTamper=false,locked=false;
  const contentService={MimeType:{JSON:'json'},createTextOutput:s=>({s,setMimeType(){return this;}})};
@@ -29,7 +29,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
    assert.equal(options.method,'get');const m=/^\/drive\/v3\/files\/([^/]+)(\/permissions)?$/.exec(u.pathname);
    if(m){const id=m[1];if(m[2])return out({permissions:badAcl&&id===folder?[...childAcl,{id:'unexpected',type:'anyone',role:'writer'}]:id===folder?childAcl:acl});
     if(id===folder||id===parent)return out({id,mimeType:'application/vnd.google-apps.folder',trashed:false,parents:id===folder?[parent]:[],capabilities:{canAddChildren:true}});
-    const f=files.get(id);assert.ok(f);if(u.searchParams.get('alt')==='media')return out({},f.bytes);const {bytes,...meta}=f;return out({...meta,capabilities:{canTrash}});
+    const f=files.get(id);assert.ok(f);if(u.searchParams.get('alt')==='media')return out({},f.bytes);const {bytes,...meta}=f;return out({...meta,capabilities:{canTrash,canDownload:true}});
    }
    if(u.pathname==='/drive/v3/files'){const marker=/value='([a-f0-9]{64})'/.exec(u.searchParams.get('q'))[1];return out({files:[...files.values()].filter(x=>!x.trashed&&x.appProperties.zs_receipt_marker===marker).map(x=>({id:x.id}))});}
    throw Error('unexpected path');
@@ -51,6 +51,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
  assert.equal(sandbox.authorizeNativeReceiptStage(),'Receipt storage permission and folder verified');
  values.delete('ZS_RECEIPT_KEY');assert.equal((await store.bootstrap()).ready,true);
  assert.equal(values.get('ZS_RECEIPT_KEY'),key);assert.deepEqual(await store.probe(),{ready:true,storage:'approved-receipt-folder',revision:'receipt-management-v3',trashSupported:true});
+ acl=[...acl,{id:'new-editor',type:'user',role:'writer'}];childAcl=[...childAcl,{id:'new-editor',type:'user',role:'writer'}];assert.equal((await store.probe()).ready,true);
  const initial={fileName:'test.pdf',mimeType:'application/pdf',base64:Buffer.from('%PDF-1.4\nfictional').toString('base64')};
  const payload={marker:'b'.repeat(64),...await normalizeReceipt(initial),base64:initial.base64};
  const a=await store.create(payload);assert.equal(creates,1);assert.equal(a.verifiedFile.base64,initial.base64);assert.equal(a.verifiedFile.folderVerified,true);assert.equal(a.verifiedFile.fileId,a.fileId);
@@ -58,7 +59,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
  assert.equal((await store.find({marker:payload.marker})).fileId,a.fileId);
  await assert.rejects(()=>store.create(payload));assert.equal(creates,1);
  await assert.rejects(()=>store.read({marker:'c'.repeat(64),fileId:a.fileId}));
- badAcl=true;await assert.rejects(()=>store.probe());await assert.rejects(()=>store.create({...payload,marker:'c'.repeat(64)}));assert.equal(creates,1);badAcl=false;
+ badAcl=true;await assert.rejects(()=>store.probe(),e=>e.receiptReason==='RECEIPT_SHARING');await assert.rejects(()=>store.create({...payload,marker:'c'.repeat(64)}));assert.equal(creates,1);badAcl=false;
  failAfterCreate=true;const unknown={...payload,marker:'d'.repeat(64)};await assert.rejects(()=>store.create(unknown));assert.equal(creates,2);failAfterCreate=false;
  assert.equal((await store.find({marker:unknown.marker})).status,'found');await assert.rejects(()=>store.create(unknown));assert.equal(creates,2);
  redirectBad=true;const before=http.length;await assert.rejects(()=>store.probe());assert.equal(http.length,before+1);redirectBad=false;

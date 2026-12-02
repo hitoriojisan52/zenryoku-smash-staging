@@ -2,7 +2,15 @@
 'use strict';
 // Actual generated markup and Chromium with fictional APIs; no external dependencies.
 const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cp=require('node:child_process');
+const vm=require('node:vm');
 const root=path.resolve(__dirname,'..'),assets=require('../scripts/app-native-legacy-assets.cjs').legacyAssets(root),h=assets['live.html'];
+const node={addEventListener(){}};const uiContext={window:{},document:{getElementById:()=>node,querySelector:()=>null}};
+vm.runInNewContext(fs.readFileSync(path.join(root,'stage-ui.js'),'utf8'),uiContext);
+const err=uiContext.window.SMStageUX.errorDetails;
+assert.match(err({apiPath:'/api/receipt/upload',status:503,detail:'RECEIPT_SHARING',message:'raw secret'}).message,/共有設定.*再操作せず/);
+assert.match(err({apiPath:'/api/receipt/get',status:503,detail:'RECEIPT_PERMISSION',message:'raw secret'}).message,/アクセス権限/);
+assert.doesNotMatch(err({apiPath:'/api/receipt/get',status:503,detail:'__proto__',message:'raw secret'}).message,/secret/);
+assert.match(err({apiPath:'/api/schedule/add',status:503,detail:'RECEIPT_SHARING',message:'raw secret'}).message,/通信/);
 const dialog=id=>h.match(new RegExp('<dialog id="'+id+'"[\\s\\S]*?<\\/dialog>'))[0];
 const fixture=String.raw`window.calls=[];window.failAt=0;window.listFail=false;window.trashCount=0;window.confirm=()=>{throw Error("browser confirm forbidden");};
 window.SMDate={date:x=>x,dateTimeJst:x=>x};window.SMStageUX={isBusy:()=>false,run:async(_,fn)=>fn(),showError:async()=>{}};
