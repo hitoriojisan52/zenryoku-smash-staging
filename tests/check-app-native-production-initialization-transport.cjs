@@ -50,14 +50,16 @@ function mock({publicEnabled=false,previewEnabled=false,installed=null,routeUnkn
  eq(verifyBindings(pack.metadata.bindings,pack.metadata.bindings,[{name:'KEY',type:'secret_text'}]),true);
  throws(()=>verifyBindings(pack.metadata.bindings,pack.metadata.bindings,[]));throws(()=>verifyBindings(pack.metadata.bindings,[...pack.metadata.bindings,{name:'other',type:'plain_text'}],[{name:'KEY',type:'secret_text'}]));
  const multipart=new FormData();for(const [name,src] of Object.entries({...pack.modules,'d1-staging/app-native/test.mjs':'export const x=1;'}))multipart.append(name,new Blob([src]),name.split('/').at(-1));eq(await verifyContent(new Response(multipart),{modules:{...pack.modules,'d1-staging/app-native/test.mjs':'export const x=1;'}}),true);
- const setup=(mode,opts={},extra={})=>{const m=mock(opts);return {...m,t:createTransport({...env,...extra},mode,{fetcher:m.fetcher,proveMain:async()=>true,now:()=>now})}};
+ const setup=(mode,opts={},extra={},permit)=>{const m=mock(opts),authorizations=[];const make=(kind=mode,allow=permit)=>createTransport({...env,...extra},kind,{fetcher:m.fetcher,proveMain:async()=>true,now:()=>now,authorizeMutation:async a=>{authorizations.push(a);assert.deepEqual(a.target,{accountId:account,workerId,databaseId});return allow?allow(a):true}});return {...m,authorizations,make,t:make()}};
+ throws(()=>createTransport(env,'deploy',{proveMain:async()=>true}));
+ throws(()=>createTransport(env,'close',{proveMain:async()=>true}));
  const a={pack,observed,quota,approval:'production-initialization-deploy'};
- let m=setup('deploy');eq(await m.t.uploadClosed(a),true);eq(m.calls.filter(([method])=>method!=='GET').map(x=>x[0]),['PUT']);
- m=setup('deploy',{loseUpload:true});await reject(()=>m.t.uploadClosed(a),/RESULT_UNKNOWN_NO_RETRY/);eq(m.calls.filter(([method])=>method!=='GET').map(x=>x[0]),['PUT']);
+ let m=setup('deploy');eq(await m.t.uploadClosed(a),true);eq(m.calls.filter(([method])=>method!=='GET').map(x=>x[0]),['PUT']);eq(m.authorizations.map(x=>x.operation),['closed-upload']);
+ m=setup('deploy',{loseUpload:true});await reject(()=>m.t.uploadClosed(a),/RESULT_UNKNOWN_NO_RETRY/);eq(m.calls.filter(([method])=>method!=='GET').map(x=>x[0]),['PUT']);eq(m.authorizations.length,1);
  for(const opts of [{routeUnknown:true},{publicEnabled:true},{installed:pack}]){m=setup('deploy',opts);await reject(()=>m.t.uploadClosed(a),/ROUTES_UNKNOWN|TARGET_CHANGED/);eq(m.calls.filter(([method])=>method!=='GET').length,0)}
  m=setup('deploy',{wrongContent:true});await reject(()=>m.t.uploadClosed(a),/CONTENT/);eq(m.calls.filter(([method])=>method!=='GET').length,1);
  const close={approval:'production-initialization-close',expectedPack:pack,expectedTarget:{accountId:account,workerId,databaseId}};
- m=setup('close',{installed:pack,publicEnabled:true});eq(await m.t.closePublic(close),true);eq(m.calls.filter(([method])=>method!=='GET').map(x=>x[0]),['PATCH']);eq(await m.t.replaceClosed(close),true);eq(m.calls.filter(([method])=>method!=='GET').map(x=>x[0]),['PATCH','PUT']);
+ m=setup('close',{installed:pack,publicEnabled:true});eq(await m.t.closePublic(close),true);eq(m.calls.filter(([method])=>method!=='GET').map(x=>x[0]),['PATCH']);await reject(()=>m.t.replaceClosed(close),/MUTATION_REPEAT_NO_RETRY/);eq(m.calls.filter(([method])=>method!=='GET').map(x=>x[0]),['PATCH']);eq(await m.make('close').replaceClosed(close),true);eq(m.calls.filter(([method])=>method!=='GET').map(x=>x[0]),['PATCH','PUT']);eq(m.authorizations.map(x=>x.operation),['close-route','replace-closed']);
  m=setup('close',{installed:pack,publicEnabled:true,loseClose:true});await reject(()=>m.t.closePublic(close),/RESULT_UNKNOWN_NO_RETRY/);eq(m.calls.filter(([method])=>method!=='GET').length,1);
  m=setup('close',{installed:pack,publicEnabled:true});await reject(()=>m.t.replaceClosed(close),/CLOSE_ROUTE_FIRST/);eq(m.calls.filter(([method])=>method!=='GET').length,0);
  m=setup('deploy');await reject(()=>m.t.uploadClosed({...a,quota:{...quota,rowsRead:3450000}}),/QUOTA/);eq(m.calls.length,0);
@@ -77,5 +79,8 @@ function mock({publicEnabled=false,previewEnabled=false,installed=null,routeUnkn
  m=setup('close',{installed:pack,publicEnabled:true,loseClose:true});await reject(()=>m.t.closePublicRouteOnly(close),/RESULT_UNKNOWN_NO_RETRY/);await reject(()=>m.t.closePublicRouteOnly(close),/CLOSE_REPEAT_NO_RETRY/);eq(m.calls.filter(x=>x[0]!=='GET').length,1);
  m=setup('close',{installed:pack,publicEnabled:true});await reject(()=>m.t.closePublicRouteOnly({...close,expectedTarget:{...close.expectedTarget,workerId:'d'.repeat(32)}}),/TARGET_CHANGED/);eq(m.calls.filter(x=>x[0]!=='GET').length,0);
  m=setup('close',{installed:pack,publicEnabled:true});await reject(()=>m.t.closePublicRouteOnly({...close,approval:'wrong'}),/CLOSE_SCOPE/);eq(m.calls.length,0);
+ m=setup('deploy',{}, {},()=>false);await reject(()=>m.t.uploadClosed(a),/EXECUTION_PROOF_REQUIRED/);await reject(()=>m.t.uploadClosed(a),/MUTATION_REPEAT_NO_RETRY/);eq(m.authorizations.length,1);eq(m.calls.filter(x=>x[0]!=='GET').length,0);
+ m=setup('close',{installed:pack,publicEnabled:true},{},()=>{throw Error('permit unavailable')});await reject(()=>m.t.closePublicRouteOnly(close),/permit unavailable/);eq(m.calls.filter(x=>x[0]!=='GET').length,0);
+ m=setup('close',{installed:pack},{},a=>a.operation==='close-route');await reject(()=>m.t.replaceClosed(close),/EXECUTION_PROOF_REQUIRED/);eq(m.calls.filter(x=>x[0]!=='GET').length,0);
  console.log('Production initialization transport: '+n+' checks PASS (mock Cloudflare only)');
 })().catch(e=>{console.error(e);process.exitCode=1});
