@@ -141,3 +141,9 @@
 - #828修正head b35c085のPR CI [offline](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/46995496761) / [continuity](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/46995496822) 2/2成功、main 15759e5へ統合。CI未起動は既存PR同headを一度だけ閉じて再オープンすることで回復。起動目的のコミット、旧head再試行なし。
 - preflightは既存CP111の実SQLite計画を1回構築し、59表件数/8非個人seedとschema SQLの完全一致・固定順序3 batch、同一UTC日の正確な2 Analyticsを1回ずつ許可する。任意テーブルの行読取、任意GraphQL/GET、probe、DDL、外部変更を遮断。D1 quota観測以前のWorker quota証拠は拒否。実環境での応答・無料枠は未確認。
 - 新しい実行許可adapter候補はユーザー個別承認後に#517へ記録する非秘密の厳密JSON（revision/workflowId/runNumber/operation/approval/targetHash/validUntil）と専用GitHub Actions手動run・attempt1・exact main/runner/Environment・GitHub REST run metadataを照合する。targetHashはaccount/Worker immutable ID/DB UUIDのみのSHA-256で個人情報なし。期限・run番号・操作固定・同run内単回consume、結果不明時に同許可を再使用できない構成。実際のWorkflow/共有排他/許可発行・consumeをtransport直前へ結線するまでは本番操作禁止。現時点で許可発行・権限追加・配備Workflow追加なし。コメント所有者属性は人間の承認そのものを証明しないため、実許可記録は最新の明示ユーザー承認に基づく。一般利用者への追加キー入力なし。
+
+
+### GEN10 — 実読取の準備・変異直前の許可必須化
+
+- #831 [offline](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/46996475732) / [continuity](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/46996475737) exact head 4e80586 CI2/2成功、main b4d0803統合。既存read-only workflowで設定名ごとの存在/形式（present/missing/invalid）だけを記録、Secret値/個人ID/receipt URL等は非出力。LINE secret/owner ID/private manifest名は後続候補で、未設定判明時も必要性を精査してまとめて案内。Zone tokenは経路欠測時のみ別承認候補。設定presenceは認証成功・権限実証・本人確認の代替ではない。
+- 実対象照合成功後のaccount/Worker ID/DB UUIDの非秘密commitmentを記録し、後続の個別承認に結び付ける。transportのdeploy/closeはauthorizeMutation必須、実変異直前にoperation/実対象を渡す。同一transportでは変異1回限り、失敗/不明でも再送禁止。公開停止と閉鎖artifact置換は別操作/別許可。将来の実行器でGEN9 createExecutionGuard.consumeと結線するまで実行禁止。実配備・公開・LINE/GAS・実D1書込・許可発行なし。

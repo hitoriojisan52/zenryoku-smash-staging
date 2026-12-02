@@ -1,0 +1,12 @@
+'use strict';
+const assert=require('node:assert/strict');
+const {configurationStatus}=require('../scripts/app-native-production-initialization-config.cjs');
+const missing=configurationStatus({}),owner='U'+'a'.repeat(32),secret='private-channel-secret-fixture',token='t'.repeat(48),seed='s'.repeat(64);
+assert.equal(Object.keys(missing).length,12);assert.ok(Object.values(missing).every(x=>x==='missing'));
+const env={ZS_APP_PROD_ACCOUNT_ID:'b'.repeat(32),ZS_APP_PROD_BOOTSTRAP_TOKEN:token,ZS_APP_PROD_ANALYTICS_TOKEN:token,ZS_APP_PROD_KEY_SEED:seed,ZS_APP_PROD_GAS_CLASPRC_JSON:'{"fixture":"private-clasp"}',ZS_APP_PROD_LINE_LOGIN_CHANNEL_SECRET:secret,ZS_APP_PROD_OWNER_LINE_USER_ID:owner,ZS_APP_PROD_TARGET_MANIFEST:'{"fixture":"private-manifest"}',ZS_APP_PROD_FREE_CONFIRMED:'true',ZS_APP_PROD_SCOPE_CONFIRMED:'true',ZS_APP_PROD_ZONE_SCOPE_CONFIRMED:'true',ZS_APP_PROD_ZONE_READ_TOKEN:token};
+const ok=configurationStatus(env);assert.ok(Object.values(ok).every(x=>x==='present'));
+const out=JSON.stringify(ok);for(const v of Object.values(env).filter(x=>x!=='true'))assert.ok(!out.includes(v));
+const bad=configurationStatus({...env,ZS_APP_PROD_ACCOUNT_ID:'5817f07a73dbb56011012074ce1b11c5',ZS_APP_PROD_OWNER_LINE_USER_ID:'wrong',ZS_APP_PROD_LINE_LOGIN_CHANNEL_SECRET:'short',ZS_APP_PROD_GAS_CLASPRC_JSON:'[]',ZS_APP_PROD_TARGET_MANIFEST:'not json',ZS_APP_PROD_FREE_CONFIRMED:'false',ZS_APP_PROD_ZONE_READ_TOKEN:''});
+for(const k of ['ZS_APP_PROD_ACCOUNT_ID','ZS_APP_PROD_OWNER_LINE_USER_ID','ZS_APP_PROD_LINE_LOGIN_CHANNEL_SECRET','ZS_APP_PROD_GAS_CLASPRC_JSON','ZS_APP_PROD_TARGET_MANIFEST','ZS_APP_PROD_FREE_CONFIRMED'])assert.equal(bad[k],'invalid');
+assert.equal(bad.ZS_APP_PROD_ZONE_READ_TOKEN,'missing');
+console.log('Production initialization config: fixed names/status only; presence, missing, invalid and redaction PASS');
