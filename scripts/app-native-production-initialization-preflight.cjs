@@ -1,0 +1,63 @@
+'use strict';
+// Account-wide Workers + D1 preflight. Read-only; never create traffic to
+// manufacture analytics. A missing group is not zero usage.
+const {checkQuota}=require('./d1-quota-preflight.cjs');
+const {verifyQuota}=require('./app-native-production-initialization-package.cjs');
+const fail=c=>{throw Error('PRODUCTION_INIT_PREFLIGHT_NO_GO_'+c)};
+const requestReserve=1000,workerCeiling=70000; // conservative initial-setup candidate
+async function checkWorkerQuota({account,token,fetcher=fetch,now=Date.now()}={}){
+ if(!/^[a-f0-9]{32}$/.test(account||'')||!/^\S{20,500}$/.test(token||'')||!Number.isFinite(now))fail('CONFIG');
+ const day=new Date(now).toISOString().slice(0,10),start=day+'T00:00:00.000Z',end=new Date(now).toISOString();
+ const query='query ProductionWorkerQuota($accountTag: string, $start: string, $end: string) { viewer { accounts(filter:{accountTag:$accountTag}) { workersInvocationsAdaptive(limit:2,filter:{datetime_geq:$start,datetime_leq:$end}) { sum { requests } } } } }';
+ let r,b;try{r=await fetcher('https://api.cloudflare.com/client/v4/graphql',{method:'POST',redirect:'manual',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify({query,variables:{accountTag:account,start,end}}),signal:AbortSignal.timeout(15000)});if(!r.ok||r.redirected!==false)fail('WORKER_ANALYTICS_HTTP');b=await r.json()}catch(e){if(e?.message==='PRODUCTION_INIT_PREFLIGHT_NO_GO_WORKER_ANALYTICS_HTTP')throw e;fail('WORKER_ANALYTICS_UNAVAILABLE')}
+ if(b?.errors!=null&&(!Array.isArray(b.errors)||b.errors.length))fail('WORKER_ANALYTICS_ERROR');
+ const a=b?.data?.viewer?.accounts,g=a?.[0]?.workersInvocationsAdaptive;
+ if(!Array.isArray(a)||a.length!==1||!Array.isArray(g))fail('WORKER_ANALYTICS_UNKNOWN');
+ if(g.length===0)fail('WORKER_NO_DATA');
+ const requests=g[0]?.sum?.requests;
+ if(g.length!==1||!Number.isSafeInteger(requests)||requests<0)fail('WORKER_ANALYTICS_UNKNOWN');
+ return {day,observedAt:end,requests,withinReserve:requests+requestReserve<workerCeiling};
+}
+function verifyCombinedQuota(q,now=Date.now()){
+ verifyQuota(q?.d1,now);
+ const w=q?.worker,at=Date.parse(w?.observedAt);
+ if(w?.withinReserve!==true||w.day!==new Date(now).toISOString().slice(0,10)||!Number.isFinite(at)||at>now||now-at>300000||!Number.isSafeInteger(w.requests)||w.requests<0||w.requests+requestReserve>=workerCeiling)fail('WORKER_RESERVE');
+ return true;
+}
+async function collectQuota({account,token,fetcher=fetch,clock=Date.now,readD1=checkQuota,readWorker=checkWorkerQuota}={}){
+ const d1=await readD1({account,token,fetcher,now:clock()});
+ verifyQuota(d1,clock()); // never issue the second query after failed D1 gate
+ const worker=await readWorker({account,token,fetcher,now:clock()});
+ const q={d1,worker};verifyCombinedQuota(q,clock());return q;
+}
+// One-shot closed deployment orchestration. This library has no command-line
+// entrypoint: a separately reviewed manual Environment workflow must supply
+// authenticated live witnesses and explicit user approval. No release route.
+async function prepareClosedDeployment({env,privateTarget,ownerLineUserId,lineSecret,seed,read,proveMain,transport,inspectSchema,readQuota,verifyReceipt,verifyLine,clock=Date.now,report=()=>{}}={}){
+ if(env?.ZS_APP_PROD_INITIALIZATION_APPROVAL!=='production-initialization-deploy'||env.GITHUB_EVENT_NAME!=='workflow_dispatch'||env.GITHUB_RUN_ATTEMPT!=='1'||env.GITHUB_REF!=='refs/heads/main'||env.GITHUB_SHA!==env.ZS_APP_PROD_EXPECTED_SHA)fail('APPROVAL');
+ if([proveMain,inspectSchema,readQuota,verifyReceipt,verifyLine,read].some(f=>typeof f!=='function')||typeof transport?.surface!=='function'||typeof transport?.uploadClosed!=='function')fail('DEPENDENCIES');
+ const revision=env.GITHUB_SHA;
+ if(!await proveMain(revision))fail('MAIN_CHANGED');
+ const s=await transport.surface();
+ if(!s.empty||s.publicEnabled!==false||s.previewEnabled!==false||s.routesEmpty!==true||s.cronEmpty!==true||privateTarget?.accountId!==env.ZS_APP_PROD_ACCOUNT_ID||privateTarget?.databaseId!==s.databaseId||privateTarget?.revision!==revision)fail('TARGET');
+ // Check private inputs before any D1 reads, not after a partial deployment.
+ const {prepareInitializationPackage}=require('./app-native-production-initialization-package.cjs');
+ const line=await verifyLine({target:privateTarget});
+ const receipt=await verifyReceipt({target:privateTarget});
+ if(!line||receipt!==true)fail('DEPENDENCY_PROOF');
+ const q=await readQuota();verifyCombinedQuota(q,clock());
+ const schema=await inspectSchema({quota:q.d1,databaseId:s.databaseId});
+ if(schema?.state!=='verified')fail('SCHEMA');
+ if(!await proveMain(revision))fail('MAIN_CHANGED');
+ const now=clock();verifyCombinedQuota(q,now);
+ const from=Math.floor(now/1000);
+ const pack=prepareInitializationPackage({input:privateTarget,line,ownerLineUserId,seed,lineSecret,mode:'active',from,until:from+1800,now,read});
+ report('PREFLIGHT_VERIFIED',{revision,d1Reads:q.d1.rowsRead,d1Writes:q.d1.rowsWritten,workerRequests:q.worker.requests});
+ const observed={revision,workerId:s.workerId,databaseId:s.databaseId,targetVerified:true,exclusive:true,previewEnabled:false,routesEmpty:true,cronEmpty:true,freePlan:true,publicEnabled:false,codeState:'empty',schemaVerified:true,ownerVerified:true,lineTargetVerified:true,receiptVerified:true};
+ // Caller must prove Environment/lease and free-plan attestation before
+ // constructing the transport. Never infer those proofs from JSON input.
+ if(env.ZS_APP_PROD_FREE_CONFIRMED!=='true'||env.ZS_APP_PROD_SCOPE_CONFIRMED!=='true')fail('ATTESTATION');
+ await transport.uploadClosed({pack,observed,quota:q.d1,approval:'production-initialization-deploy'});
+ return {state:'closed-upload-verified',revision,packageDigest:pack.digest,window:pack.window};
+}
+module.exports={checkWorkerQuota,verifyCombinedQuota,collectQuota,prepareClosedDeployment};

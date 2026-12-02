@@ -128,3 +128,9 @@
 
 - 公式 https://developers.cloudflare.com/api/resources/workers/subresources/scripts/methods/update/ （multipart PUT）、https://developers.cloudflare.com/api/resources/workers/subresources/scripts/subresources/content/methods/get/ （content/v2）、https://developers.cloudflare.com/api/resources/workers/subresources/scripts/subresources/subdomain/methods/create/ （公開停止POST）に従い専用transport候補を追加。既存prod account/worker/DB名/brand/59表metadata、一覧完全性、route/cron/preview、最新main、実D1 quota、承認済み状態を再確認。route metadata欠測は停止。初期限定uploadは公開offのみ、設定・秘密名・実コード読戻し、結果不明は非再送。閉鎖は既知版の公開停止→完全閉鎖artifactの順。実秘密値の読戻しはできないため本人認証実機で別確認。旧stage/LINE/D1書込なし。
 - **このmoduleは未接続で実行禁止。** 実APIの応答形、token権限、Worker利用量、実schema/owner/LINE/receipt証拠からの状態生成、アップロード時の公開off保証、配備版/公開経路、承認済み環境workflowは未完成。依存#827 CI合格/統合後に差分を最新mainに適用、模擬API回帰を実行。新たなdispatch/本番実操作なし。
+
+
+### GEN6 初期限定配備preflight（オフライン候補）
+
+- Cloudflare公式 https://developers.cloudflare.com/workers/platform/limits/ と https://developers.cloudflare.com/analytics/graphql-api/tutorials/querying-workers-metrics/ ：Free Worker 100,000 requests/day UTC、GraphQL workersInvocationsAdaptive sum.requests。account全体/日付内を集計し、script絞込みなし・1 aggregate厳密・空group/不明/エラー停止。初期化候補は既存70%厳格方針と1000 requests保守予約（推定）を用いる。新たな実通信で欠測を埋めない。Analyticsは遅延/推定があり実請求値・厳密上限を保証しない。rate制限もlocation単位。
+- 閉鎖配備の結線候補：既存target/transport・CP111 schema readback・本番seed/本人/LINE/領収書証拠・実quota・exact main/承認/共有排他を一度ずつ使用。依存callbackは実証拠/Environment排他を構成するadapterが必要（架空booleanを実証拠と扱わない）。初期設定時間窓は30分。実workflow/entrypoint・公開/閉鎖の運用結線、実metadata/API形/無料枠は未検証。実配備不可。本番LINE秘密/本人IDの値は直接秘密設定、既存OAuthとseed再利用、個人依存/旧環境変更なし。

@@ -11,6 +11,8 @@ on:
       - 'scripts/app-native-production-target.cjs'
       - 'scripts/app-native-production-initialization-package.cjs'
       - 'scripts/app-native-production-initialization-transport.cjs'
+      - 'scripts/app-native-production-initialization-preflight.cjs'
+      - 'tests/check-app-native-production-initialization-preflight.cjs'
       - 'tests/check-app-native-production-initialization-transport.cjs'
       - 'tests/check-app-native-production-initialization-package.cjs'
       - 'scripts/app-native-production-receipt.cjs'
@@ -62,6 +64,7 @@ jobs:
           node tests/check-app-native-production-target.cjs
           node tests/check-app-native-production-initialization-package.cjs
           node tests/check-app-native-production-initialization-transport.cjs
+          node tests/check-app-native-production-initialization-preflight.cjs
           node tests/check-app-native-production-empty-resources.cjs
           node tests/check-app-native-production-schema.cjs
           node tests/check-native-receipt-helper-bootstrap.cjs
