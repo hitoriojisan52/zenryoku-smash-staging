@@ -122,3 +122,9 @@
 
 - #826 main d34bbe5、団体GAS署名接続 run46925184659 成功。既存生成BFF/画面/Full専用moduleを相対パスを保持して結線する package builder。実コードgraphを一時フォルダでimportする回帰、既存初期化テストを再利用。初期限定bindingのみ、D1/本番Login/同一origin/版/本人hash、独立seedから内部鍵導出、Accessやユーザー入力追加鍵なし、30分窓、rate候補20/60秒・namespace51701、通常業務/LIFF/通知/領収書/大会/cron無効。閉鎖artifactは全HTTP503・cron拒否・binding0。Cloudflare公式 https://developers.cloudflare.com/workers/configuration/multipart-upload-metadata/ 、 https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/ 。Free実適用・namespace衝突・API応答未確認。
 - 純粋状態判定：最新版・対象/排他・Free・preview/route/cron・CP111実schema・本人/LINE/領収書照合・実quota 70%/50k reads/2k writes予約・5分以内/UTC日一致で未配備→公開route閉鎖のまま限定版upload候補。閉鎖は公開停止を優先、実書込の取り消しではない。未知状態はinspect、再送禁止。**API実行器/配備版照合/route公開と閉鎖実行・秘密設定/実quota/実環境承認は未完成。現時点で配備不可。** 旧47 GAS_ONLY、CP111再適用禁止、Full1、旧LINE/検証/実データ保護を維持。カードcatalogは採用済80の実bytes検証と正規監査経路を再利用、テスト会員/偽監査を持ち込まない。
+
+
+### GEN6 配備transport候補（#827依存、オフラインのみ）
+
+- 公式 https://developers.cloudflare.com/api/resources/workers/subresources/scripts/methods/update/ （multipart PUT）、https://developers.cloudflare.com/api/resources/workers/subresources/scripts/subresources/content/methods/get/ （content/v2）、https://developers.cloudflare.com/api/resources/workers/subresources/scripts/subresources/subdomain/methods/create/ （公開停止POST）に従い専用transport候補を追加。既存prod account/worker/DB名/brand/59表metadata、一覧完全性、route/cron/preview、最新main、実D1 quota、承認済み状態を再確認。route metadata欠測は停止。初期限定uploadは公開offのみ、設定・秘密名・実コード読戻し、結果不明は非再送。閉鎖は既知版の公開停止→完全閉鎖artifactの順。実秘密値の読戻しはできないため本人認証実機で別確認。旧stage/LINE/D1書込なし。
+- **このmoduleは未接続で実行禁止。** 実APIの応答形、token権限、Worker利用量、実schema/owner/LINE/receipt証拠からの状態生成、アップロード時の公開off保証、配備版/公開経路、承認済み環境workflowは未完成。依存#827 CI合格/統合後に差分を最新mainに適用、模擬API回帰を実行。新たなdispatch/本番実操作なし。
