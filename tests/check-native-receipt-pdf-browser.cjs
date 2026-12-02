@@ -112,7 +112,7 @@ window.SMD1Transport={call:async(path,body)=>{
  const rosterDialog=generated['live.html'].match(/<dialog id="participantDialog"[^>]*>[\s\S]*?<\/dialog>/)?.[0];
  const rosterStart=source.indexOf('function participantDates_(){'),rosterEnd=source.indexOf('function openParticipantEditor_(p){',rosterStart);
  assert.ok(rosterDialog&&rosterStart>=0&&rosterEnd>rosterStart);
- const rosterAdminHtml='<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/stage-ui.css"><link rel="stylesheet" href="/d1-sky-premium.css"><body class="stage-ui" data-sky-theme="premium-sport">'+rosterDialog+'<script src="/date-format.js"></script><script src="/d1-local-ui.js"></script><script src="/roster-admin-test.js"></script></body>';
+ const rosterAdminHtml='<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/stage-ui.css"><link rel="stylesheet" href="/d1-sky-premium.css"><body class="stage-ui" data-sky-theme="premium-sport">'+rosterDialog+'<script src="/date-format.js"></script><script src="/d1-local-ui.js"></script><script src="/roster-admin-test.js"></script></body>';
  const rosterAdminRunner=`
  const $=id=>document.getElementById(id),today=()=> '2099-12-25',PM={},PM_CATEGORIES={member:'メンバー',visitor:'ビジター'};
  const practices=[{practiceId:'PR-roster-one',date:'2099-12-28',place:'架空体育館',startTime:'09:00',endTime:'13:00'},{practiceId:'PR-roster-two',date:'2099-12-31',place:'架空体育館',startTime:'09:00',endTime:'13:00'}];
