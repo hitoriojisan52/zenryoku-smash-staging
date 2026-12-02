@@ -11,6 +11,9 @@ on:
       - 'scripts/app-native-production-target.cjs'
       - 'scripts/app-native-production-receipt.cjs'
       - 'scripts/app-native-production-receipt-provision.sh'
+      - 'scripts/app-native-production-receipt-discover.sh'
+      - 'scripts/app-native-production-receipt-connect.cjs'
+      - 'tests/check-app-native-production-receipt-connect.cjs'
       - 'tests/check-app-native-production-receipt.cjs'
       - '.github/workflows/app-native-production-receipt.yml'
       - 'tests/check-app-native-production-target.cjs'
@@ -58,6 +61,8 @@ jobs:
           node tests/check-native-receipt-helper-bootstrap.cjs
           node tests/check-app-native-production-receipt.cjs
           bash -n scripts/app-native-production-receipt-provision.sh
+          bash -n scripts/app-native-production-receipt-discover.sh
+          node tests/check-app-native-production-receipt-connect.cjs
       - name: Guard existing 47-route GAS_ONLY contract
         run: node tests/check-d1-phase5-route-parity.cjs
       - name: Guard ledger strict confirmation order and balance
