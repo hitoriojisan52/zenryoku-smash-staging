@@ -10,26 +10,34 @@ const main='d1-staging/app-native/production-initialization-worker.generated.mjs
 const observed={revision,workerId,databaseId,targetVerified:true,exclusive:true,previewEnabled:false,routesEmpty:true,cronEmpty:true,freePlan:true,publicEnabled:false,codeState:'empty',schemaVerified:true,ownerVerified:true,lineTargetVerified:true,receiptVerified:true};
 const json=(result,result_info)=>new Response(JSON.stringify({success:true,result,...(result_info?{result_info}:{})}),{headers:{'content-type':'application/json'}});
 const page={page:1,count:1,total_count:1};
-function mock({publicEnabled=false,installed=null,routeUnknown=false,loseUpload=false,wrongContent=false,loseClose=false}={}){
- const calls=[];let current=installed,on=publicEnabled;
+function mock({publicEnabled=false,previewEnabled=false,installed=null,routeUnknown=false,missingScript=false,zoneCount=0,zoneBadPage=false,zoneDenied=false,versionCount=0,loseUpload=false,wrongContent=false,loseClose=false}={}){
+ const calls=[];let current=installed,on=publicEnabled,preview=previewEnabled;
  const fetcher=async(url,init)=>{
+  if(url.startsWith('https://api.cloudflare.com/client/v4/zones?')){
+   calls.push([init.method,'/zones']);assert.equal(init.headers.authorization,'Bearer '+token);assert.equal(init.redirect,'manual');assert.equal(url,'https://api.cloudflare.com/client/v4/zones?account.id='+account+'&page=1&per_page=50&type=full,partial,secondary,internal');
+   if(zoneDenied)return new Response('',{status:403});
+   return json(Array.from({length:zoneCount},()=>({id:'d'.repeat(32)})),{page:zoneBadPage?2:1,count:zoneCount,total_count:zoneCount,total_pages:zoneCount?1:0});
+  }
   assert.ok(url.startsWith('https://api.cloudflare.com/client/v4/accounts/'+account));assert.equal(init.headers.authorization,'Bearer '+token);assert.equal(init.redirect,'manual');
-  const p=url.split('/accounts/'+account)[1];calls.push([init.method,p]);const w={id:workerId,name:spec.worker,deployed_on:current?'date':null,subdomain:{enabled:on,previews_enabled:false}};
+  const p=url.split('/accounts/'+account)[1];calls.push([init.method,p]);const w={id:workerId,name:spec.worker,deployed_on:current?'date':null,subdomain:{enabled:on,previews_enabled:preview}};
   if(p==='/workers/workers?page=1&per_page=100')return json([w],page);
-  if(p==='/workers/workers/'+workerId)return json(w);
+  if(p==='/workers/workers/'+workerId){
+   if(init.method==='PATCH'){assert.deepEqual(JSON.parse(init.body),{subdomain:{enabled:false,previews_enabled:false}});on=false;preview=false;if(loseClose)throw Error('lost');return json({...w,subdomain:{enabled:false,previews_enabled:false}})}
+   return json(w);
+  }
+  if(p==='/workers/workers/'+workerId+'/versions?page=1&per_page=100')return json(Array.from({length:versionCount},()=>({id:'d'.repeat(32)})),{page:1,count:versionCount,total_count:versionCount,total_pages:versionCount?1:0});
   if(p==='/d1/database?page=1&per_page=100')return json([{uuid:databaseId,name:spec.database}],page);
   if(p==='/d1/database/'+databaseId)return json({uuid:databaseId,name:spec.database,num_tables:59});
   if(p==='/workers/subdomain')return json({subdomain:spec.subdomain});
   if(p.startsWith('/workers/domains?'))return json([]);
-  if(p==='/workers/scripts')return json([{id:spec.worker,...(!routeUnknown?{routes:[]}: {})}]);
+  if(p==='/workers/scripts')return json(missingScript&&!current?[]:[{id:spec.worker,...(!routeUnknown?{routes:[]}: {})}]);
   const tail=p.split('/workers/scripts/'+spec.worker)[1];
   if(tail==='/schedules')return json({schedules:[]});
   if(tail==='/settings')return json({bindings:(current?.metadata.bindings??[]).map(({text,...b})=>b.type==='secret_text'?b:{...b,...(text!==undefined?{text}:{})}),compatibility_date:current?.metadata.compatibility_date});
   if(tail==='/secrets')return json((current?.metadata.bindings??[]).filter(b=>b.type==='secret_text').map(b=>({name:b.name,type:b.type})));
-  if(tail==='/subdomain'&&init.method==='GET')return json({enabled:on,previews_enabled:false});
+  if(tail==='/subdomain'&&init.method==='GET')return json({enabled:on,previews_enabled:preview});
   if(tail==='/content/v2')return new Response(wrongContent?'wrong':Object.values(current.modules)[0],{headers:{'content-type':'application/javascript'}});
   if(tail===''&&init.method==='PUT'){const m=JSON.parse(await init.body.get('metadata').text());current={metadata:m,main:m.main_module,modules:{[m.main_module]:await init.body.get(m.main_module).text()}};if(loseUpload)throw Error('lost');return json({id:spec.worker})}
-  if(tail==='/subdomain'&&init.method==='POST'){assert.deepEqual(JSON.parse(init.body),{enabled:false,previews_enabled:false});on=false;if(loseClose)throw Error('lost');return json({enabled:false,previews_enabled:false})}
   throw Error('unexpected API');
  };
  return {fetcher,calls};
@@ -42,16 +50,32 @@ function mock({publicEnabled=false,installed=null,routeUnknown=false,loseUpload=
  eq(verifyBindings(pack.metadata.bindings,pack.metadata.bindings,[{name:'KEY',type:'secret_text'}]),true);
  throws(()=>verifyBindings(pack.metadata.bindings,pack.metadata.bindings,[]));throws(()=>verifyBindings(pack.metadata.bindings,[...pack.metadata.bindings,{name:'other',type:'plain_text'}],[{name:'KEY',type:'secret_text'}]));
  const multipart=new FormData();for(const [name,src] of Object.entries({...pack.modules,'d1-staging/app-native/test.mjs':'export const x=1;'}))multipart.append(name,new Blob([src]),name.split('/').at(-1));eq(await verifyContent(new Response(multipart),{modules:{...pack.modules,'d1-staging/app-native/test.mjs':'export const x=1;'}}),true);
- const setup=(mode,opts={})=>{const m=mock(opts);return {...m,t:createTransport(env,mode,{fetcher:m.fetcher,proveMain:async()=>true,now:()=>now})}};
+ const setup=(mode,opts={},extra={})=>{const m=mock(opts);return {...m,t:createTransport({...env,...extra},mode,{fetcher:m.fetcher,proveMain:async()=>true,now:()=>now})}};
  const a={pack,observed,quota,approval:'production-initialization-deploy'};
  let m=setup('deploy');eq(await m.t.uploadClosed(a),true);eq(m.calls.filter(([method])=>method!=='GET').map(x=>x[0]),['PUT']);
  m=setup('deploy',{loseUpload:true});await reject(()=>m.t.uploadClosed(a),/RESULT_UNKNOWN_NO_RETRY/);eq(m.calls.filter(([method])=>method!=='GET').map(x=>x[0]),['PUT']);
  for(const opts of [{routeUnknown:true},{publicEnabled:true},{installed:pack}]){m=setup('deploy',opts);await reject(()=>m.t.uploadClosed(a),/ROUTES_UNKNOWN|TARGET_CHANGED/);eq(m.calls.filter(([method])=>method!=='GET').length,0)}
  m=setup('deploy',{wrongContent:true});await reject(()=>m.t.uploadClosed(a),/CONTENT/);eq(m.calls.filter(([method])=>method!=='GET').length,1);
- const close={approval:'production-initialization-close',expectedPack:pack};
- m=setup('close',{installed:pack,publicEnabled:true});eq(await m.t.closePublic(close),true);eq(m.calls.filter(([method])=>method!=='GET').map(x=>x[0]),['POST']);eq(await m.t.replaceClosed(close),true);eq(m.calls.filter(([method])=>method!=='GET').map(x=>x[0]),['POST','PUT']);
+ const close={approval:'production-initialization-close',expectedPack:pack,expectedTarget:{accountId:account,workerId,databaseId}};
+ m=setup('close',{installed:pack,publicEnabled:true});eq(await m.t.closePublic(close),true);eq(m.calls.filter(([method])=>method!=='GET').map(x=>x[0]),['PATCH']);eq(await m.t.replaceClosed(close),true);eq(m.calls.filter(([method])=>method!=='GET').map(x=>x[0]),['PATCH','PUT']);
  m=setup('close',{installed:pack,publicEnabled:true,loseClose:true});await reject(()=>m.t.closePublic(close),/RESULT_UNKNOWN_NO_RETRY/);eq(m.calls.filter(([method])=>method!=='GET').length,1);
  m=setup('close',{installed:pack,publicEnabled:true});await reject(()=>m.t.replaceClosed(close),/CLOSE_ROUTE_FIRST/);eq(m.calls.filter(([method])=>method!=='GET').length,0);
  m=setup('deploy');await reject(()=>m.t.uploadClosed({...a,quota:{...quota,rowsRead:3450000}}),/QUOTA/);eq(m.calls.length,0);
+ const zoneScope={ZS_APP_PROD_ZONE_SCOPE_CONFIRMED:'true',ZS_APP_PROD_ZONE_READ_TOKEN:token};
+ m=setup('deploy',{missingScript:true},zoneScope);eq(await m.t.uploadClosed(a),true);eq(m.calls.filter(x=>x[0]!=='GET').map(x=>x[0]),['PUT']);
+ m=setup('inspect',{routeUnknown:true},zoneScope);eq((await m.t.surface()).routesEmpty,true);
+ m=setup('inspect',{missingScript:true});await reject(()=>m.t.surface(),/ROUTES_UNKNOWN/);eq(m.calls.some(x=>x[1]==='/zones'),false);
+ for(const opts of [{zoneCount:1},{zoneBadPage:true},{zoneDenied:true},{versionCount:1}]){
+  m=setup('deploy',{missingScript:true,...opts},zoneScope);await reject(()=>m.t.uploadClosed(a),/ZONE_INVENTORY|VERSIONS_UNVERIFIED/);eq(m.calls.filter(x=>x[0]!=='GET').length,0);
+ }
+ m=setup('close',{installed:pack,publicEnabled:true,wrongContent:true});
+ await reject(()=>m.t.closePublic(close),/CONTENT/);eq(m.calls.filter(x=>x[0]!=='GET').map(x=>x[0]),['PATCH']);
+ eq((await m.t.surface()).publicEnabled,false);await reject(()=>m.t.replaceClosed(close),/CONTENT/);eq(m.calls.filter(x=>x[0]!=='GET').map(x=>x[0]),['PATCH']);
+ m=setup('close',{installed:pack,publicEnabled:true,previewEnabled:true,routeUnknown:true});
+ eq((await m.t.closePublicRouteOnly(close)).state,'workers-dev-closed');eq(m.calls.filter(x=>x[0]!=='GET').map(x=>x[0]),['PATCH']);
+ await reject(()=>m.t.closePublicRouteOnly(close),/CLOSE_REPEAT_NO_RETRY/);
+ m=setup('close',{installed:pack,publicEnabled:true,loseClose:true});await reject(()=>m.t.closePublicRouteOnly(close),/RESULT_UNKNOWN_NO_RETRY/);await reject(()=>m.t.closePublicRouteOnly(close),/CLOSE_REPEAT_NO_RETRY/);eq(m.calls.filter(x=>x[0]!=='GET').length,1);
+ m=setup('close',{installed:pack,publicEnabled:true});await reject(()=>m.t.closePublicRouteOnly({...close,expectedTarget:{...close.expectedTarget,workerId:'d'.repeat(32)}}),/TARGET_CHANGED/);eq(m.calls.filter(x=>x[0]!=='GET').length,0);
+ m=setup('close',{installed:pack,publicEnabled:true});await reject(()=>m.t.closePublicRouteOnly({...close,approval:'wrong'}),/CLOSE_SCOPE/);eq(m.calls.length,0);
  console.log('Production initialization transport: '+n+' checks PASS (mock Cloudflare only)');
 })().catch(e=>{console.error(e);process.exitCode=1});
