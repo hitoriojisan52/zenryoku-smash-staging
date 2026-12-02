@@ -29,8 +29,8 @@
  function resetSample(){if(!samplesEnabled)return;sampleGen++;sampleReading=false;samplePicture=null;$('smashAdminSampleFile').value='';$('smashAdminSampleStatus').textContent='';const x=selectedSample();$('smashAdminSampleName').value=x?.name||'';samplePreview();}
  function renderSample(){if(!samplesEnabled)return;if(!Array.isArray(state.samples))throw Error();const sel=$('smashAdminSampleSlot'),prior=sel.value;sel.replaceChildren();const n=el('option','＋ 新しいサンプルを追加');n.value='';sel.append(n);for(const x of state.samples){const o=el('option',x.name+(x.selectable?'':'（選択停止）'));o.value=x.slotId;sel.append(o);}sel.value=state.samples.some(x=>x.slotId===prior)?prior:'';resetSample();}
  function filterAdminMembers(term,selected){
-  const sel=$('smashAdminMember'),norm=s=>String(s??'').normalize('NFKC').replace(/\s/gu,'').toLocaleLowerCase('ja'),q=norm(term);
-  sel.replaceChildren();for(const m of state?.members||[]){if(m.memberId!==selected&&!norm(m.name).includes(q))continue;const option=el('option',m.name);option.value=m.memberId;sel.append(option);}sel.value=selected;
+  const sel=$('smashAdminMember'),norm=s=>String(s??'').normalize('NFKC').replace(/\s/gu,'').replace(/[ァ-ヶ]/g,c=>String.fromCharCode(c.charCodeAt(0)-96)).toLocaleLowerCase('ja'),q=norm(term);
+  sel.replaceChildren();for(const m of state?.members||[]){if(m.memberId!==selected&&![m.name,m.nameKana].some(v=>norm(v).includes(q)))continue;const option=el('option',m.name);option.value=m.memberId;sel.append(option);}sel.value=selected;
  }
  function controls(){
   const m=member(),s=state?.state,disabled=!writes||busy||!state||!storageOK||!!pending||!viewer;

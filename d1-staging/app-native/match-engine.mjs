@@ -81,8 +81,8 @@ const engineScope={};
     });
     return {plays:plays,pairs:pairs,opponents:opponents,pastRounds:pastRounds};
   }
-  function scoreCandidate(round, history, eligible) {
-    var h=opponentPairCounts(history), after=Object.assign({},h.plays), current=new Set(roundPeople(round));
+  function scoreCandidate(round, history, eligible, prepared) {
+    var h=prepared||opponentPairCounts(history), after=Object.assign({},h.plays), current=new Set(roundPeople(round));
     eligible.forEach(function(x){after[x]=(after[x]||0)+(current.has(x)?1:0);});
     var nums=eligible.map(function(p){return after[p]||0;});
     var min=nums.length?Math.min.apply(null,nums):0,max=nums.length?Math.max.apply(null,nums):0;
@@ -111,7 +111,8 @@ const engineScope={};
     var courtCount=Math.min(validCourts(settings.enabledCourts).length,Math.floor(numTeams/2));
     if(courtCount<1) return null;
     var best=null,bestScore=Infinity;
-    var previousPlayCount=opponentPairCounts(history).plays;
+    // History is immutable within this candidate loop; calculate its statistics once.
+    var prepared=opponentPairCounts(history),previousPlayCount=prepared.plays;
     tries=Math.min(400,Math.max(1,Number(tries)||90));
     for(var iter=0;iter<tries;iter++){
       var loose=shuffle(context.singles,random),teams=fixedTeams.map(function(t){return {members:t.members.slice(),fixed:t.fixed};});
@@ -131,7 +132,7 @@ const engineScope={};
           fixedPairIds:[a,b].filter(function(t){return t.fixed;}).map(function(t){return pairKey(t.members[0],t.members[1]);})});
       }
       var round={roundNumber:roundNumber,state:'planned',courts:courts};
-      var sc=scoreCandidate(round,history,context.eligible);
+      var sc=scoreCandidate(round,history,context.eligible,prepared);
       if(sc<bestScore){best=round;bestScore=sc;}
     }
     return best;
