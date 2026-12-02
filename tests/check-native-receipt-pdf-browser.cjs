@@ -224,6 +224,7 @@ throw Error('unexpected path '+path);}};`;
   const b=await state();assert.ok(b.pixel[2]>240&&b.pixel[0]<20);
   await evalInPage('SMReceiptPdf.clear()');assert.equal((await state()).pixel,null);
   console.log('Actual Chromium PDF.js two-page canvas, colors, navigation and close: PASS');
+  {const id=++seq;const response=await new Promise(resolve=>{pending.set(id,resolve);ws.send(JSON.stringify({id,method:'Emulation.setDeviceMetricsOverride',params:{width:400,height:800,deviceScaleFactor:1,mobile:false}}));});assert.ok(!response.error);assert.equal(await evalInPage('innerWidth'),400);console.log('Release QA: functional ledger/visitor/attendance/roster/match fixtures start at exact 400 CSS px');}
   await evalInPage('ledgerTest.openOther()');
   assert.equal(await evalInPage('document.getElementById("ledgerEditTitle").textContent'),'📊 収支を修正');assert.equal(await evalInPage('document.getElementById("ledgerEditDescription").textContent'),'収支の内容を修正してください。');
   const old=await evalInPage('(()=>{const a=document.getElementById("ledgerReimbursementAmount"),f=document.getElementById("ledgerEditForm");f.noValidate=false;a.value="0";a.disabled=false;const invalid=ledgerTest.inspect();ledgerTest.click();a.disabled=true;a.value="";f.noValidate=true;return invalid;})()');
@@ -713,13 +714,15 @@ throw Error('unexpected path '+path);}};`;
   console.log('Manual member registration: generated 360px developer form, role visibility, identity confirmation, success/reset, unknown/lookup and close PASS');
   // Shared select availability colors, actual generated markup/styles across all
   // entry routes (including management dialog and standalone pages, and dark gacha).
-  {
+  for(const width of [360,400]){
+   const id=++seq;const response=await new Promise(resolve=>{pending.set(id,resolve);ws.send(JSON.stringify({id,method:'Emulation.setDeviceMetricsOverride',params:{width,height:800,deviceScaleFactor:1,mobile:false}}));});assert.ok(!response.error);
    const pages=['live.html','registration.html','attendance.html','visitor.html','visitor-admin.html','schedule-master.html','participants.html','participants-tall.html','match.html','match-view.html','guest.html','my-smash.html','my-smash-gacha.html'];
    let checked=0;
    for(const name of pages){
     const url='/sky-select-state/'+name;
     await evalInPage('location.href='+JSON.stringify(url)+';true');
     await until(async()=>{try{return await evalInPage('location.pathname==='+JSON.stringify(url)+'&&document.readyState==="complete"');}catch{return false;}});
+    assert.equal(await evalInPage("innerWidth"),width);
     const result=await evalInPage(`(()=>{const controls=[...document.querySelectorAll("select")],errors=[];for(const e of controls){
       const before=e.disabled,aria=e.getAttribute("aria-disabled"),value=e.value,options=e.options.length;
       const read=()=>{const s=getComputedStyle(e);return {bg:s.backgroundColor,fg:s.color,scheme:s.colorScheme};};
@@ -733,7 +736,7 @@ throw Error('unexpected path '+path);}};`;
     assert.deepEqual(result.errors,[],JSON.stringify({name,result}));checked+=result.count;
     if(['live.html','schedule-master.html','visitor.html','visitor-admin.html','match.html','my-smash-gacha.html'].includes(name))assert.ok(result.count>0,name);
    }
-   assert.ok(checked>=30,checked);console.log('Sky select states: actual generated pages, '+checked+' select controls, active white/disabled gray and restored value/state PASS');
+   assert.ok(checked>=30,checked);console.log('Sky select states: exact '+width+' CSS px, actual generated pages, '+checked+' select controls, active white/disabled gray and restored value/state PASS');
   }
   // Read-only fixture: actual generated header/selector layout, including initial member dialog before data arrives.
   for(const width of [360,400,680]){
@@ -753,7 +756,7 @@ throw Error('unexpected path '+path);}};`;
     assert.deepEqual(result,[],JSON.stringify({name,width,result}));
    }
   }
-  console.log('D1 toolbar layout: initial screen/header and selector order at 360/680px PASS');
+  console.log('D1 toolbar layout: initial screen/header and selector order at 360/400/680px PASS');
   // Both application sprite delivery and all six distinct V8 image layouts.
   await evalInPage('location.href="/sky-layout-test";true');
   await until(async()=>{try{return await evalInPage('location.pathname==="/sky-layout-test"&&document.readyState==="complete"');}catch{return false;}});

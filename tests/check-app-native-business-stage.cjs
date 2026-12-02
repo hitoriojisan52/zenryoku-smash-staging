@@ -2,6 +2,7 @@
 const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite');
 const d=require('../scripts/app-native-business-stage.cjs');
 (async()=>{
+ require('./check-release-qa-history.cjs')();
  assert.deepEqual(d.d1ReadMetrics([{meta:{rows_read:12,rows_written:0}},{result:{meta:{rows_read:5,rows_written:1}}}]),{rowsRead:17,rowsWritten:1});
  assert.deepEqual(d.d1ReadMetrics([{meta:{rows_read:0,rows_written:0}}]),{rowsRead:0,rowsWritten:0});
  assert.deepEqual(d.d1ReadMetrics([{meta:{rows_read:5,rows_written:0}},{}]),{rowsRead:null,rowsWritten:null});
