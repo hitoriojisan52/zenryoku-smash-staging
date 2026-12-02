@@ -78,6 +78,5 @@
 .attendance-shell .attendance-calendar-card{display:grid;gap:6px;padding:13px 14px;color:#263746}
 .attendance-shell .attendance-calendar-card.is-ended{background:#e9eef2;color:#586b79;border-color:#d3dce4;box-shadow:none}
 .attendance-badge.ended{background:#dce4eb;color:#4b5f6d;border:1px solid #c4d0da}
-body.stage-ui.attendance-page[data-sky-theme] .attendance-shell button#attendanceClose:not(:disabled){background:#fff;background-image:none;color:#173452;border:1px solid #668ca9;box-shadow:0 2px 4px #17345226;opacity:1}
 body[data-sky-theme] .attendance-header .attendance-header-actions{flex-wrap:nowrap}
 @media(max-width:380px){.attendance-summary-heading{gap:5px}.attendance-summary-heading #attendanceSummary{font-size:14px}.attendance-summary-heading #attendanceCalendarToggle{font-size:13px;padding-inline:7px}.attendance-calendar-months button{font-size:12px;padding-inline:5px}}
