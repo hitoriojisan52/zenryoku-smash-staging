@@ -51,7 +51,7 @@
 /* Keep the intentionally larger attendance choices/form controls and special
  * gacha interactions. Shared headers and ordinary My Smash controls inherit
  * the common compact stage-ui minimum, not the attendance form override. */
-.stage-ui .attendance-shell:where(:not(.smash-shell)) button:where(:not(.attendance-header button)),
+.stage-ui .attendance-shell:where(:not(.smash-shell)) button:where(:not(.attendance-header button,.attendance-name-row button,.attendance-summary-heading button,.attendance-calendar-months button)),
 .stage-ui .smash-shell :is(#smashDraw,#smashOwnerOn,.smash-reveal button,.smash-exchange-row button){min-height:44px!important}
 .stage-ui .attendance-shell button.attendance-choice{min-height:76px!important}
 .stage-ui .attendance-shell #attendanceMemo{height:46px!important;min-height:46px!important}
