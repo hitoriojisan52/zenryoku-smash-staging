@@ -116,3 +116,9 @@
 
 - run46921466279（exact main 1094cab、attempt1）団体認証者・新規専用GAS・ソース/配備版一致成功。ユーザーは団体GAS `authorizeNativeReceiptProduction` 完了を報告。本人操作報告であり実署名probe未確認。既存個人名義GASは不採用・閉鎖保留。
 - 作成専用workflowを接続専用に置換、旧作成承認を廃止。既存団体OAuthで対象唯一・v2配備・HEAD/実配備版を再取得して照合後のみ、既存Worker側 receipt-gas-store.mjs を再利用して本番seed v2からの署名キーを1回bootstrapし能力probe。Drive領収書書込/削除・Worker/D1操作なし。結果不明は再送禁止、inspect承認コードは署名probeのみ。実接続は手動、最新SHA/初回/共有排他維持、URL/秘密をログ出力しない。今後のWorker配備実行器も同じv2鍵/専用対象照合を再利用。旧47 GAS_ONLY、CP111、Full1、無料枠、個別配備承認維持。
+
+
+## GEN6 初期限定Workerの配備パッケージ（オフライン）
+
+- #826 main d34bbe5、団体GAS署名接続 run46925184659 成功。既存生成BFF/画面/Full専用moduleを相対パスを保持して結線する package builder。実コードgraphを一時フォルダでimportする回帰、既存初期化テストを再利用。初期限定bindingのみ、D1/本番Login/同一origin/版/本人hash、独立seedから内部鍵導出、Accessやユーザー入力追加鍵なし、30分窓、rate候補20/60秒・namespace51701、通常業務/LIFF/通知/領収書/大会/cron無効。閉鎖artifactは全HTTP503・cron拒否・binding0。Cloudflare公式 https://developers.cloudflare.com/workers/configuration/multipart-upload-metadata/ 、 https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/ 。Free実適用・namespace衝突・API応答未確認。
+- 純粋状態判定：最新版・対象/排他・Free・preview/route/cron・CP111実schema・本人/LINE/領収書照合・実quota 70%/50k reads/2k writes予約・5分以内/UTC日一致で未配備→公開route閉鎖のまま限定版upload候補。閉鎖は公開停止を優先、実書込の取り消しではない。未知状態はinspect、再送禁止。**API実行器/配備版照合/route公開と閉鎖実行・秘密設定/実quota/実環境承認は未完成。現時点で配備不可。** 旧47 GAS_ONLY、CP111再適用禁止、Full1、旧LINE/検証/実データ保護を維持。カードcatalogは採用済80の実bytes検証と正規監査経路を再利用、テスト会員/偽監査を持ち込まない。
