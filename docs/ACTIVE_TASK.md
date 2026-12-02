@@ -14,14 +14,15 @@
 | AI自律開発 [#785](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/785) | 開発と独立評価、担当交代、並行作業の方針と実績はPRと[継続ポリシー](DEVELOPMENT_CONTINUITY_POLICY.md)を参照。 |
 | 参加連絡・日程確認（2026-12-02承認） | [仕様・候補](ATTENDANCE_CALENDAR_20261202.md)。基準 `7a0966e8`、独立ブランチ `feat/attendance-calendar-20261202`。PR #807 / `a53c7f8` 統合済み、候補CI4/4、統合後offline/Worker [46783087897](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/46783087897)・Pages [46783085794](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/46783085794) 成功。配備前57475 read/344 write、配備ログ106392 read/0 write、通常90%・NO_DATA保護維持。独立AI評価なし、自己レビュー・Chromium回帰。ユーザー実機8項目問題なし。追加修正 [#809](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/809) / `bbaac27f` CI4/4、Worker/Pages配備成功、ユーザー実機4/4 OK。DONE（検証環境）。[確認・完了記録](ATTENDANCE_CALENDAR_20261202.md)。本番は別承認。 |
 
-| 参加者一覧統一（2026-12-02承認） | 基準 `71b63bac`、独立ブランチ `feat/participant-roster-unified-20261202`。全導線のタブ順・初期/日程変更時参加・更新時維持・選択強調・カード共通化を実装候補化。承認用プレビュー標準を継続ポリシーへ集約。既存権限/API/DB不変。本番別承認。候補CI・独立保全・無料枠ゲート・検証配備・実機確認を別判定。 |
-| 利用者情報一覧 | #812 | 承認済み：氏名・カナ検索、五十音、折りたたみ、固定検索、検索時通信ゼロ。初回CI 4/4、独立保存・復元照合6/6。#811統合後の再CI・検証配備・実機確認待ち。 |
 
 | 多人数対応・横断UI改善（2026-12-02承認） | [PR #813](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/813)・[作業記録](MULTIUSER_UI_20261202.md)。基準 `db281d11`、独立ブランチ `feat/multiuser-follow-plan-20261202`。第1段階フォロー通知予定：人数強調、対象者折り畳み・開閉通信なし、0名/同姓同名/同日複数保持。50/100名Chromium候補、CI・独立保全・無料枠・配備・実機は別判定。#811/#812再利用、他画面は後続差分。既存権限/通知処理/本番保護不変。 |
-
 | 多人数対応 第2段階候補 | #813成功版を基準に `feat/multiuser-daily-ui-20261202`。参加者検索・管理詳細折り畳み・集金進捗/状態絞り込み・対戦表参加者検索・利用申請検索の候補（CI/実機未実施）。#813とは依存関係を照合して統合、実配備は無料枠保護を維持。 |
 
 ## 完了済み（実機済みは再試験不要）
+
+- **利用者情報一覧 DONE（検証環境、2026-12-02）**：[PR #812 実機受入記録](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/812#issuecomment-7334350554)／統合 `db281d11`、候補CI4/4、[Worker](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/46803805851)・[Pages](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/46803804635) 成功、ユーザー実機7/7 OK。独立保存6/6・競合解消差分3/3照合済み。自己レビュー・自動回帰（独立AI未実施）。検索・五十音・折りたたみ・固定検索、追加通信ゼロ。再試験不要。本番別承認。
+
+- **参加者一覧統一 DONE（検証環境、2026-12-02 12:50 JST）**：[PR #811 実機受入記録](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/811#issuecomment-7334309360)／統合 `9ac10a72`、候補CI4/4、[Worker](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/46791286896)・[Pages](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/46791285855) 成功、ユーザー実機6/6 OK。独立保存8/8一致、プレビュー標準は継続ポリシーに統合済み。再試験不要。本番別承認。
 
 - 初期管理者、日程、本人出欠、参加者、対戦表、会計、領収書PNG/PDF、権限通知、LINEリッチメニュー等の個別実機は業務Issue #517 の済証跡を参照。画面確認、書込、定時処理、本番の完成判定は別。
 - 完了済みの基盤・既存ブラウザ回帰・復旧ゲートを再利用し、現行業務の具体的な未確認点を優先する。[機能完成計画](FEATURE_DELIVERY_PLAN.md)
