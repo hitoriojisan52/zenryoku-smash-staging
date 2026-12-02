@@ -1,0 +1,49 @@
+name: Production initialization infrastructure preflight (read-only)
+on:
+  workflow_dispatch:
+    inputs:
+      expected_sha:
+        description: Exact current main SHA
+        type: string
+        required: true
+      approval:
+        description: production-initialization-preflight (read-only; no deploy)
+        type: string
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: app-native-business-production
+  cancel-in-progress: false
+jobs:
+  preflight:
+    if: github.ref == 'refs/heads/main' && github.run_attempt == '1' && inputs.expected_sha == github.sha && inputs.approval == 'production-initialization-preflight'
+    environment: app-native-business-production
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Offline safety regressions
+        run: |
+          node tests/check-app-native-production-initialization-transport.cjs
+          node tests/check-app-native-production-initialization-preflight.cjs
+          node tests/check-app-native-production-initialization-inspect.cjs
+          node tests/check-app-native-production-schema.cjs
+      - name: Read-only target, quota and existing schema evidence
+        env:
+          ZS_APP_PROD_EXECUTION_ENVIRONMENT: app-native-business-production
+          ZS_APP_PROD_EXPECTED_SHA: ${{ inputs.expected_sha }}
+          ZS_APP_PROD_INITIALIZATION_APPROVAL: ${{ inputs.approval }}
+          ZS_APP_PROD_FREE_CONFIRMED: ${{ vars.ZS_APP_PROD_FREE_CONFIRMED }}
+          ZS_APP_PROD_SCOPE_CONFIRMED: ${{ vars.ZS_APP_PROD_SCOPE_CONFIRMED }}
+          ZS_APP_PROD_ACCOUNT_ID: ${{ secrets.ZS_APP_PROD_ACCOUNT_ID }}
+          ZS_APP_PROD_BOOTSTRAP_TOKEN: ${{ secrets.ZS_APP_PROD_BOOTSTRAP_TOKEN }}
+          ZS_APP_PROD_ANALYTICS_TOKEN: ${{ secrets.ZS_APP_PROD_ANALYTICS_TOKEN }}
+          ZS_APP_PROD_ZONE_SCOPE_CONFIRMED: ${{ vars.ZS_APP_PROD_ZONE_SCOPE_CONFIRMED }}
+          ZS_APP_PROD_ZONE_READ_TOKEN: ${{ secrets.ZS_APP_PROD_ZONE_READ_TOKEN }}
+        run: node scripts/app-native-production-initialization-inspect.cjs
