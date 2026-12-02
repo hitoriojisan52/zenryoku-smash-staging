@@ -1,0 +1,59 @@
+name: Production receipt helper - locked creation (manual)
+on:
+  workflow_dispatch:
+    inputs:
+      expected_sha:
+        description: Exact current main SHA
+        type: string
+        required: true
+      approval:
+        description: 20261202-prd-receipt-locked-only
+        type: string
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: app-native-business-production
+  cancel-in-progress: false
+jobs:
+  commitment:
+    if: github.ref == 'refs/heads/main' && github.run_attempt == 1 && inputs.expected_sha == github.sha && inputs.approval == '20261202-prd-receipt-locked-only'
+    environment: app-native-business-production
+    runs-on: ubuntu-latest
+    outputs:
+      public_commitment: ${{ steps.commitment.outputs.public_commitment }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          node tests/check-native-receipt-helper-bootstrap.cjs
+          node tests/check-app-native-production-receipt.cjs
+          bash -n scripts/app-native-production-receipt-provision.sh
+      - id: commitment
+        env:
+          ZS_APP_PROD_KEY_SEED: ${{ secrets.ZS_APP_PROD_KEY_SEED }}
+        run: node scripts/app-native-production-receipt.cjs commitment
+  create-locked:
+    needs: commitment
+    if: github.ref == 'refs/heads/main' && github.run_attempt == 1 && inputs.expected_sha == github.sha && inputs.approval == '20261202-prd-receipt-locked-only'
+    environment: staging-gas
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --global --no-fund --no-audit --ignore-scripts @google/clasp@3.4.1
+      - name: Create only new locked production receipt helper
+        env:
+          GAS_STAGE_CLASPRC_JSON: ${{ secrets.GAS_STAGE_CLASPRC_JSON }}
+          GAS_STAGE_SCRIPT_ID: ${{ secrets.GAS_STAGE_SCRIPT_ID }}
+          GAS_STAGE_DEPLOYMENT_ID: ${{ secrets.GAS_STAGE_DEPLOYMENT_ID }}
+          RECEIPT_BOOTSTRAP_COMMITMENT: ${{ needs.commitment.outputs.public_commitment }}
+          RECEIPT_HELPER_ACTION: create-locked
+          RECEIPT_HELPER_APPROVAL: ${{ inputs.approval }}
+          RECEIPT_EXPECTED_SHA: ${{ inputs.expected_sha }}
+        run: bash scripts/app-native-production-receipt-provision.sh

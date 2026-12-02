@@ -31,6 +31,9 @@
 
 ## 本番構築準備（2026-12-01 承認）
 
+- **GEN4（2026-12-02 最新ユーザー承認）**：本番領収書保存先を全力IT直下の専用フォルダへ。既存共有設定/検証フォルダ不変、リンク限定共有のACL role一致を実照合済み。初回本人承認時だけ名前/固定fingerprintで専用フォルダpin、既存GAS機能/ACL/署名維持。独立production seed/既存Google OAuthによる新規standalone閉鎖GAS専用手動workflow準備。実GAS作成・OAuth/接続・実配備は未実施、次：CI・保全→不足Secretのみ→本人手動dispatch。CP111再適用禁止、Full1件、Access/追加認証なし、旧47 GAS_ONLY維持。
+
+
 - **GEN3（2026-12-02 ユーザー承認）**：検証と同等の操作性/認証・安全、支払情報なし、Cloudflare Access/追加認証なしへ変更。旧CP113のAccess/メールfingerprintおよび専用キー案は置換。既存LINE本人hash・CSRF・内部Secret・時間窓・rate/無料枠・閉鎖/復旧を維持。初期化専用生成候補/回帰更新、通常検証runtime・本番資源未変更。最終CI・独立保全・配備ゲート確認後に不足設定のみ案内。
 
 
