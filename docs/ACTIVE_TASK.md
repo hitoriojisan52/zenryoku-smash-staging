@@ -14,9 +14,10 @@
 | AI自律開発 [#785](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/785) | 開発と独立評価、担当交代、並行作業の方針と実績はPRと[継続ポリシー](DEVELOPMENT_CONTINUITY_POLICY.md)を参照。 |
 | 参加連絡・日程確認（2026-12-02承認） | [仕様・候補](ATTENDANCE_CALENDAR_20261202.md)。基準 `7a0966e8`、独立ブランチ `feat/attendance-calendar-20261202`。PR #807 / `a53c7f8` 統合済み、候補CI4/4、統合後offline/Worker [46783087897](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/46783087897)・Pages [46783085794](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/46783085794) 成功。配備前57475 read/344 write、配備ログ106392 read/0 write、通常90%・NO_DATA保護維持。独立AI評価なし、自己レビュー・Chromium回帰。ユーザー実機8項目問題なし。追加修正 [#809](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/809) / `bbaac27f` CI4/4、Worker/Pages配備成功、ユーザー実機4/4 OK。DONE（検証環境）。[確認・完了記録](ATTENDANCE_CALENDAR_20261202.md)。本番は別承認。 |
 
-| 利用者情報一覧 | #812 | 承認済み：氏名・カナ検索、五十音、折りたたみ、固定検索、検索時通信ゼロ。初回CI 4/4、独立保存・復元照合6/6。#811統合後の再CI・検証配備・実機確認待ち。 |
 
 ## 完了済み（実機済みは再試験不要）
+
+- **利用者情報一覧 DONE（検証環境、2026-12-02）**：[PR #812 実機受入記録](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/812#issuecomment-7334350554)／統合 `db281d11`、候補CI4/4、[Worker](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/46803805851)・[Pages](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/46803804635) 成功、ユーザー実機7/7 OK。独立保存6/6・競合解消差分3/3照合済み。自己レビュー・自動回帰（独立AI未実施）。検索・五十音・折りたたみ・固定検索、追加通信ゼロ。再試験不要。本番別承認。
 
 - **参加者一覧統一 DONE（検証環境、2026-12-02 12:50 JST）**：[PR #811 実機受入記録](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/811#issuecomment-7334309360)／統合 `9ac10a72`、候補CI4/4、[Worker](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/46791286896)・[Pages](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/46791285855) 成功、ユーザー実機6/6 OK。独立保存8/8一致、プレビュー標準は継続ポリシーに統合済み。再試験不要。本番別承認。
 
