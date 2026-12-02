@@ -865,6 +865,20 @@ function legacyAssets(root){
  replaceAsset(vr,"   await loadMine();\n  });\n }\n function bind(){","   if(current.all)await loadAdmin(()=>true,true);else await loadMine();\n  });\n }\n function bind(){");
  replaceAsset(vr," function bind(){"," function bind(){\n  $('d1AllVisitorOpen')?.addEventListener('click',()=>{if(actor?.developerAvailable!==true)return;$('d1AllVisitorPractice').replaceChildren(node('option','',''));$('d1AllVisitorTabs').dataset.filter='all';$('d1AllVisitorCards').replaceChildren();$('d1AllVisitorPractice').disabled=true;w.SMStageRead.open('d1AllVisitorDialog','ビジター申請を読み込んでいます…',current=>loadAdmin(current,true));});\n  $('d1AllVisitorClose')?.addEventListener('click',()=>$('d1AllVisitorDialog').close());\n  $('d1AllVisitorRefresh')?.addEventListener('click',()=>w.SMStageRead.open('d1AllVisitorDialog','ビジター申請を更新しています…',current=>loadAdmin(current,true)));\n  $('d1AllVisitorPractice')?.addEventListener('change',renderAll);");
  replaceAsset(vr,"$('visitorAdminMenu').hidden=actor?.role!=='admin';","$('visitorAdminMenu').hidden=actor?.role!=='admin';if($('d1AllVisitorOpen')){$('d1AllVisitorOpen').hidden=actor?.developerAvailable!==true;$('d1AllVisitorOpen').disabled=$('d1AllVisitorOpen').hidden;}");
+ // Search already rendered, authorized selected-day visitor cards on all admin routes.
+ const visitorSearchMarkup=id=>'<input id="'+id+'Search" type="search" class="native-roster-search" placeholder="ビジター・申請者の氏名で検索" aria-label="ビジター・申請者の氏名で検索" autocomplete="off" disabled><p id="'+id+'SearchCount" role="status" class="schedule-note"></p>';
+ for(const page of ['live.html','visitor-admin.html'])replaceAsset(page,'<div id="visitorAdminTabs"',visitorSearchMarkup('visitorAdmin')+'<div id="visitorAdminTabs"');
+ replaceAsset('live.html','<div id="d1AllVisitorTabs"',visitorSearchMarkup('d1AllVisitor')+'<div id="d1AllVisitorTabs"');
+ for(const name of ['visitor-approval.js','d1-visitor-admin-review.js']){
+  replaceAsset(name,"  if(!rows.length){\n   target.append(empty","  if(!rows.length){\n   if(admin)w.SMD1LocalUI?.visitorSearch(target,rows);\n   target.append(empty");
+  const append=name==='visitor-approval.js'?'rows.forEach(r=>target.append(card(r,admin,all)));':'rows.forEach(r=>target.append(card(r,admin)));';
+  replaceAsset(name,append,append+'\n  if(admin)w.SMD1LocalUI?.visitorSearch(target,rows);');
+  const start=name==='visitor-approval.js'?'async function loadAdmin(isCurrent=()=>true,all=false){':'async function loadAdmin(isCurrent=()=>true){';
+  replaceAsset(name,start,start+'\n  w.SMD1LocalUI?.suspendVisitorSearch('+(name==='visitor-approval.js'?"all?'d1AllVisitor':'visitorAdmin'":"'visitorAdmin'")+');');
+ }
+ replaceAsset('visitor-approval.js',' function bind(){',' function bind(){\n  for(const prefix of ["visitorAdmin","d1AllVisitor"])$(prefix+"Dialog")?.addEventListener("close",()=>w.SMD1LocalUI?.suspendVisitorSearch(prefix,true));');
+ assets['stage-ui.css']+='\n.stage-ui .visitor-review-card[hidden]{display:none!important}.stage-ui :is(#visitorAdminSearchCount,#d1AllVisitorSearchCount):empty{display:none}';
+
  // Dedicated read-only LINE participant view and audit UI.
  assets['d1-participant-view.js']=fs.readFileSync(path.join(root,'d1-staging/app-native/d1-participant-view.js'),'utf8');
  assets['participants.html']=fs.readFileSync(path.join(root,'d1-staging/app-native/participants.html'),'utf8');

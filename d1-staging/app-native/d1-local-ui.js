@@ -24,6 +24,24 @@
  }
  function suspendParticipantFilter(el){const search=participantSearch(el);if(search){search.disabled=true;search.oninput=null;}}
  function resetParticipantFilter(el){if(el){suspendParticipantFilter(el);const search=participantSearch(el);if(search)search.value='';el.dataset.filter='attend';el.replaceChildren();}}
+ function visitorSearch(target,rows){
+  const prefix=target.id==='d1AllVisitorCards'?'d1AllVisitor':'visitorAdmin',search=$(prefix+'Search'),count=$(prefix+'SearchCount'),practice=$(prefix+'Practice');
+  if(!search||!count)return;
+  if(search.dataset.practice!==practice?.value){search.dataset.practice=practice?.value||'';search.value='';}
+  const cards=Array.from(target.children);search.disabled=!rows.length;
+  const apply=()=>{
+   const current=Array.from(target.children);
+   if(cards.length!==rows.length||current.length!==cards.length||cards.some((card,j)=>current[j]!==card)){count.textContent='';return;}
+   const term=normalizeRosterSearch(search.value);let shown=0;
+   cards.forEach((card,j)=>{const r=rows[j];card.hidden=!!term&&!normalizeRosterSearch(r.name).includes(term)&&!normalizeRosterSearch(r.requestedByName).includes(term);if(!card.hidden)shown++;});
+   count.textContent=term?shown+' / '+rows.length+'件'+(shown?'':'（該当なし）'):'';
+  };
+  search.oninput=rows.length?apply:null;apply();
+ }
+ function suspendVisitorSearch(prefix,reset=false){
+  const search=$(prefix+'Search'),count=$(prefix+'SearchCount');
+  if(search){search.disabled=true;search.oninput=null;if(reset)search.value='';}if(count)count.textContent='';
+ }
  function participantManagementDetails(card,content){
   const detail=document.createElement('details'),summary=document.createElement('summary');
   detail.className='native-participant-management-details';const head=card.firstElementChild;summary.className=head.className;summary.append(...head.childNodes);head.remove();detail.append(summary,content);card.append(detail);return card;
@@ -106,6 +124,6 @@
   $('d1ArchiveHubOpen')?.addEventListener('click',()=>$('d1ArchiveHub').showModal());
   $('d1ArchiveHubClose')?.addEventListener('click',()=>$('d1ArchiveHub').close());
  }
- w.SMD1LocalUI=Object.freeze({filter,participantFilter,suspendParticipantFilter,resetParticipantFilter,participantCard,participantManagementDetails,schedule,scheduleText,setup,scheduleShareReady,bindScheduleShare});
+ w.SMD1LocalUI=Object.freeze({filter,participantFilter,suspendParticipantFilter,resetParticipantFilter,participantCard,participantManagementDetails,visitorSearch,suspendVisitorSearch,schedule,scheduleText,setup,scheduleShareReady,bindScheduleShare});
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',bind);else bind();
 })(window);
