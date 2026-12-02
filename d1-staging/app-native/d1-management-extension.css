@@ -41,3 +41,6 @@
 .stage-ui #d1ReceiptReviewDialog .native-receipt-records{display:grid;gap:5px;min-width:0}
 .stage-ui #d1ReceiptReviewDialog .native-receipt-record{box-sizing:border-box;min-width:0;overflow-wrap:anywhere}
 .stage-ui #d1ReceiptReviewDialog .native-receipt-record .modal-actions{margin:4px 0 0}
+
+/* Follow plan: compact schedule summary, native keyboard-accessible disclosure. */
+.stage-ui #d1FollowPlanDialog .native-follow-plan-count{font-size:20px;line-height:1.25;color:#1768a6;white-space:nowrap;flex-shrink:0}.stage-ui #d1FollowPlanDialog .native-follow-plan-detail>summary{cursor:pointer;font-weight:600;color:#1768a6;padding:8px 0;min-height:32px;box-sizing:border-box;border-top:1px solid #cfd8df}.stage-ui #d1FollowPlanDialog .native-follow-plan-detail>summary:focus-visible{outline:2px solid currentColor;outline-offset:2px}
