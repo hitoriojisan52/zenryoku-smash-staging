@@ -37,7 +37,7 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),path=require('n
   for(const p of rows){const c=ui.participantCard(p,'メンバー'),h=c.children[0];assert.equal(h.children[0].children[0].textContent,p.number?'1.':'');assert.equal(h.children[0].children[1].children[0].textContent,p.name);assert.equal(h.children[1].textContent,({attend:'参加',undecided:'未定',absent:'欠席'})[p.attendanceStatus]);}
  }
  assert.match(assets['live.html'],/id="participantTabsSearch"[^>]*type="search"/);assert.match(assets['live.js'],/SMD1LocalUI\.participantManagementDetails\(card,content\)/);
- assert.match(assets['live.html'],/id="d1CollectionProgress"[^>]*max="1"/);assert.match(assets['live.js'],/progress\.max=Math\.max\(1,rows\.length\)/);
+ assert.match(assets['live.html'],/id="d1CollectionProgress"[^>]*max="1"/);assert.match(assets['live.js'],/progress\.max=Math\.max\(1,rows\.length\)/);assert.match(assets['live.html'],/id="d1CollectionFilter"/);assert.match(assets['live.js'],/function collectionFilter_/);assert.match(assets['match.html'],/id="matchPeopleSearch"/);assert.match(assets['match.js'],/function filterMatchPeople_/);
  console.log('Unified native roster: shared header/filter, order, selection, refresh, reset, zero rows PASS');
  const manualOpen=assets['live.html'].match(/<button\b[^>]*id="d1ManualMemberOpen"[^>]*>[\s\S]*?<\/button>/)?.[0];
  assert.ok(manualOpen);assert.match(manualOpen,/<button\b[^>]*hidden disabled[^>]*>/);assert.match(manualOpen,/<button\b[^>]*data-sky-icon="visitorAdmin"/);assert.equal(manualOpen.replace(/<[^>]+>/g,''),'📝 手動利用者登録');

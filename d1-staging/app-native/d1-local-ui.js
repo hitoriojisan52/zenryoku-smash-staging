@@ -26,7 +26,7 @@
  function resetParticipantFilter(el){if(el){suspendParticipantFilter(el);const search=participantSearch(el);if(search)search.value='';el.dataset.filter='attend';el.replaceChildren();}}
  function participantManagementDetails(card,content){
   const detail=document.createElement('details'),summary=document.createElement('summary');
-  detail.className='native-participant-management-details';summary.append(card.firstElementChild);detail.append(summary,content);card.append(detail);return card;
+  detail.className='native-participant-management-details';const head=card.firstElementChild;summary.className=head.className;summary.append(...head.childNodes);head.remove();detail.append(summary,content);card.append(detail);return card;
  }
  function participantCard(p,categoryLabel){
   const node=(tag,value,cls)=>{const n=document.createElement(tag);n.textContent=value;if(cls)n.className=cls;return n;};
