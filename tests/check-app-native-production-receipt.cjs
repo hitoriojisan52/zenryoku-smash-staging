@@ -1,12 +1,16 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),crypto=require('node:crypto');
-const {target,prepareProductionReceipt,receiptKey,commitment}=require('../scripts/app-native-production-receipt.cjs');
+const {target,prepareProductionReceipt,receiptKey,commitment,assertProductionGoogleAccount}=require('../scripts/app-native-production-receipt.cjs');
 const root=path.join(__dirname,'..'),src=fs.readFileSync(path.join(root,'gas-native-receipt-stage/Code.gs'),'utf8'),manifest=fs.readFileSync(path.join(root,'gas-native-receipt-stage/appsscript.json'),'utf8');
 const seed='s'.repeat(64),key=receiptKey(seed),nonce='b'.repeat(64),commit=commitment(seed);
 let n=0;const eq=(a,b)=>{assert.deepEqual(a,b);n++},ok=a=>{assert.ok(a);n++},reject=f=>{assert.throws(f);n++};
 ok(key!==require('../scripts/native-receipt-deployment-capsule.cjs').receiptKey(seed));
 eq(commit,crypto.createHash('sha256').update('zs-receipt-bootstrap-v1\n'+key).digest('hex'));
 reject(()=>receiptKey('short'));reject(()=>prepareProductionReceipt(src.replace('native-stage-receipt-v1','drift'),manifest));reject(()=>prepareProductionReceipt(src,manifest.replace('ANYONE_ANONYMOUS','ANYONE')));
+reject(()=>assertProductionGoogleAccount({loggedIn:false}));reject(()=>assertProductionGoogleAccount({loggedIn:true,email:'other@example.test'}));reject(()=>assertProductionGoogleAccount({loggedIn:true}));ok(/^[a-f0-9]{64}$/.test(target.accountHash));
+const oldKey=crypto.createHmac('sha256',seed).update('zs-app-production-receipt-gas-v1').digest('hex');ok(key!==oldKey);
+const wf=fs.readFileSync(path.join(root,'.github/workflows/app-native-production-receipt.yml'),'utf8'),sh=fs.readFileSync(path.join(root,'scripts/app-native-production-receipt-provision.sh'),'utf8'),generator=fs.readFileSync(path.join(root,'scripts/app-native-production-receipt.cjs'),'utf8');
+ok(!/staging-gas|GAS_STAGE_|20261202-prd-receipt-locked-only/.test(wf));ok(!/GAS_STAGE_|20261202-prd-receipt-locked-only/.test(sh));ok(wf.includes('secrets.ZS_APP_PROD_GAS_CLASPRC_JSON'));ok(sh.indexOf('verify-account')<sh.indexOf('clasp --json create-script'));ok(generator.includes("if(!organizationAclReady)fail('OWNER_TRANSFER_PENDING')"));
 const g=prepareProductionReceipt(src,manifest);eq(g.manifest,manifest);ok(!g.code.includes('1iYG1uPyYp5MbZ5Ju4kuszFH-gDDBJy-s'));ok(!g.code.includes('authorizeNativeReceiptStage'));ok(g.code.includes(target.folderHash));
 const fixture='fictional-production-folder',hash=crypto.createHash('sha256').update(fixture).digest('hex');
 const props=new Map(),p={getProperty:k=>props.get(k)??null,setProperty:(k,v)=>props.set(k,v)};

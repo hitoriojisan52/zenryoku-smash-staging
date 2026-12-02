@@ -97,3 +97,10 @@
 
 - ユーザーは非公開別置き案を撤回し、既存「全力IT」配下の検証同等共有条件を明示承認。新規作成した空の本番専用フォルダのみマイドライブ直下から移動、親/旧/検証共有設定不変。実metadataで親・検証・本番のACL role構成（リンク限定 anyone:reader＋owner/writer）一致。新本番フォルダのリンクIDを公開GitHubに追加しない。初回本人OAuth承認時だけ親直下の名前と固定SHA-256で対象を照合・pin、以後追加探索なし。既存署名・ACL pin・結果照合・データ保護・画面仕様を再利用。追加認証なし。
 - 専用生成 `scripts/app-native-production-receipt.cjs` と手動限定 `app-native-production-receipt.yml` を準備。既存Google OAuthを既存staging-gas Environmentから新規standalone専用GAS作成にのみ使用、旧script/deploymentを保護。production Environmentの独立 `ZS_APP_PROD_KEY_SEED` から本番領収書キーを導出、公開commitmentだけ渡す。既存Secret値を移送・表示しない。新規script/deployment作成は個別の手動承認、対象タイトル重複・不明結果・最新版不一致時停止。未認可・未bootstrapの補助GASは閉鎖。本人OAuth実行・本番Worker接続・署名probeは後続。新規課金なし。
+
+
+## GEN5 — 本番の個人アカウント依存排除（最新ユーザー承認）
+
+- GEN4 run46906546712で個人名義に新規作成した閉鎖GASは本番不採用。既存の配備所有者は移管不可（Google公式 https://developers.google.com/apps-script/concepts/deployments ）。本人OAuth/接続/seed bootstrapは行わず、再作成・旧承認実行禁止。廃止処理は別途対象を照合して実施。本番団体アカウントで新規専用GAS/配備を作成。既存検証GAS・親フォルダ共有・旧データ不変。
+- 新本番領収書フォルダは全力IT直下、空・個人owner確認済み。団体専用アカウントへ新フォルダのみ所有権移管、親の既存共有条件は維持。移管先の承諾が不可欠（Google公式 https://support.google.com/drive/answer/2494892 ）。連携APIはfolder共有/所有権移管非対応。移管後の実metadataで継承principal/役割を確認して既存ACL guardを最小適応するまでは生成・作成を停止。個人の継承アクセスと本番実行依存を区別。
+- 新workflowは本番Environmentの `ZS_APP_PROD_GAS_CLASPRC_JSON` と既存production seedのみ。旧staging-gas Secretを利用しない。認証済みGoogleアカウントのfingerprintをclasp show-authorized-userで検査し、旧タイトル/既存IDに書込まず、新規団体専用名で作成。内部領収書キーの導出domainをv2に分離、旧閉鎖endpointへの鍵投入禁止。追加ユーザー認証なし。現段階は所有権移管・実ACL確認待ちで実作成禁止。既存無料枠/配備ゲート・CP111・Full1・47 GAS_ONLY維持。
