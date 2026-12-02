@@ -77,7 +77,9 @@ function validate(env,mode){
  if(mode==='probe-apply'&&(env.ZS_APP_PROD_SCHEMA_APPROVAL!==probeApproval||env.GITHUB_RUN_NUMBER!==probeRunNumber||!/^\S{20,500}$/.test(env.ZS_APP_PROD_ANALYTICS_TOKEN||'')))fail('PROBE_SCOPE');
  return {account:env.ZS_APP_PROD_ACCOUNT_ID,token:env.ZS_APP_PROD_BOOTSTRAP_TOKEN};
 }
-async function run(env,mode,{fetcher=fetch,proveMain,quotaCheck=checkQuota,plan=buildPlan(),report=()=>{},now=Date.now}={}){
+async function run(env,mode,{fetcher=fetch,proveMain,quotaCheck=checkQuota,plan=buildPlan(),report=()=>{},now=Date.now,expectedDatabaseId}={}){
+ // Initialization-only binding: never authorize apply/probe through this adapter.
+ if(expectedDatabaseId!==undefined&&(mode!=='inspect'||!uuid.test(expectedDatabaseId||'')))fail('INSPECT_TARGET_SCOPE');
  const c=validate(env,mode);if(typeof proveMain!=='function'||!await proveMain(env.GITHUB_SHA))fail('MAIN_CHANGED');
  report('PLAN',{digest:plan.digest,tables:plan.expected.tables.length,objects:plan.expected.objects.length,statements:plan.batch.length,budget});
  async function api(method,p,body,{write=false}={}){
@@ -88,7 +90,7 @@ async function run(env,mode,{fetcher=fetch,proveMain,quotaCheck=checkQuota,plan=
  async function list(p){const b=await api('GET',p+'?page=1&per_page=100'),r=b.result,i=b.result_info;if(!Array.isArray(r)||i?.page!==1||i?.count!==r.length||i?.total_count!==r.length||r.length!==1)fail('INVENTORY');return r[0]}
  const w=await list('/workers/workers'),d=await list('/d1/database');
  const closed=x=>x?.name===spec.worker&&/^[a-f0-9]{32}$/.test(x.id||'')&&x.deployed_on===null&&x.subdomain?.enabled===false&&x.subdomain?.previews_enabled===false;
- if(!closed(w)||d?.name!==spec.database||!uuid.test(d.uuid||''))fail('TARGET');
+ if(!closed(w)||d?.name!==spec.database||!uuid.test(d.uuid||'')||expectedDatabaseId!==undefined&&d.uuid!==expectedDatabaseId)fail('TARGET');
  const observed=(await api('GET','/workers/workers/'+w.id)).result,dbPath='/d1/database/'+d.uuid;
  if(!closed(observed)||observed.id!==w.id||(await api('GET','/workers/subdomain')).result?.subdomain!==spec.subdomain)fail('TARGET');
  const meta=(await api('GET',dbPath)).result;
@@ -139,7 +141,8 @@ async function run(env,mode,{fetcher=fetch,proveMain,quotaCheck=checkQuota,plan=
   report('DDL_INTENT',{digest:plan.digest});
   await query(plan.batch,true);report('DDL_RESPONSE_OK');
  }
- const actual=(await query([q(schemaSql)]))[0];
+ // Bound initialization reuses the first schema read, not a second identical query.
+ const actual=expectedDatabaseId===undefined?(await query([q(schemaSql)]))[0]:before;
  if(actual.length===0&&mode==='inspect'){if(meta.num_tables!==0)fail('SCHEMA_METADATA_MISMATCH');report('EMPTY');return {state:'empty'}}
  const canonical=rows=>rows.map(o=>({type:o.type,name:o.name,tbl_name:o.tbl_name,sql:o.sql}));
  if(stable(canonical(actual))!==stable(canonical(plan.expected.objects)))fail('SCHEMA_MISMATCH_INSPECT_ONLY');
@@ -149,7 +152,7 @@ async function run(env,mode,{fetcher=fetch,proveMain,quotaCheck=checkQuota,plan=
  const canonicalRows=rows=>rows.map(r=>Object.fromEntries(Object.keys(r).sort().map(k=>[k,r[k]])));
  if(seeds.some((r,i)=>stable(canonicalRows(r))!==stable(canonicalRows(plan.expected.rows[seedTables[i]]))))fail('SEED_MISMATCH');
  report('VERIFIED',{tables:plan.expected.tables.length,objects:actual.length,businessRows:0,seedRows:Object.values(seedCounts).reduce((a,b)=>a+b,0),digest:plan.digest});
- return {state:'verified'};
+ return expectedDatabaseId===undefined?{state:'verified'}:{state:'verified',databaseId:d.uuid};
 }
 if(require.main===module){
  const {execFileSync}=require('node:child_process'),proveMain=sha=>{try{return execFileSync('git',['ls-remote','origin','refs/heads/main'],{encoding:'utf8',timeout:10000,stdio:['ignore','pipe','ignore']}).trim()===sha+'\trefs/heads/main'}catch{return false}};
