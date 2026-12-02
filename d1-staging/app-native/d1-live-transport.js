@@ -6,6 +6,7 @@
  // Optional local diagnostic; never inspect bodies, identity, headers or journal.
  function observePerformance(fn){performanceObserver=typeof fn==='function'?fn:null;}
  const error=(message,code,status)=>Object.assign(new Error(message),{code,status});
+ const receiptStorageMessage=detail=>({RECEIPT_SHARING:'領収書保存先の共有設定を確認してください。',RECEIPT_TARGET:'領収書保存先を確認できません。',RECEIPT_PERMISSION:'領収書保存先への必要なアクセス権限がありません。',RECEIPT_CHECK:'領収書保存先の確認に失敗しました。'})[detail]||'';
  const unknown=()=>error('保存結果が不明です。再登録せず「更新」で同じ操作を照合してください。','D1_OPERATION_UNKNOWN');
  const validId=x=>typeof x==='string'&&/^PR-[A-Za-z0-9_-]{8,96}$/.test(x);
  const validOp=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{12,80}$/.test(x);
@@ -24,7 +25,7 @@
   const headers={'x-zs-request':'1'};if(body!==undefined){headers['content-type']='application/json';headers['x-csrf-token']=csrf;}
   const res=await fetch('/d1-app/v1/'+path,{method:body===undefined?'GET':'POST',credentials:'same-origin',cache:'no-store',redirect:'error',headers,signal:AbortSignal.timeout(path==='receipt/upload'?50000:path==='receipt/get'?30000:['receipt/review-inspect','receipt/manage-preview','receipt/manage-trash','receipt/manage-reconcile'].includes(path)?50000:['visitor/request','visitor/decide'].includes(path)?22000:15000),...(body===undefined?{}:{body:JSON.stringify(body)})});
   let v;try{v=await res.json();}catch{throw unknown();}
-  if(!res.ok||v?.ok!==true)throw Object.assign(error(res.status===401?'LINE本人認証の有効期限を確認してください。認証画面に戻ってください。':'操作を完了できませんでした。最新の状態を確認してください。',v?.error,res.status),{detail:v?.detail,apiPath:'/api/'+path});
+  if(!res.ok||v?.ok!==true)throw Object.assign(error(path.startsWith('receipt/')&&receiptStorageMessage(v?.detail)?receiptStorageMessage(v.detail):res.status===401?'LINE本人認証の有効期限を確認してください。認証画面に戻ってください。':'操作を完了できませんでした。最新の状態を確認してください。',v?.error,res.status),{detail:v?.detail,apiPath:'/api/'+path});
   success=true;return v.data;
   }finally{if(observer&&observer===performanceObserver){try{observer({path,ms:Math.max(0,Math.round(performance.now()-started)),ok:success});}catch{}}}
  }
@@ -94,7 +95,7 @@
  }
  const receiptKey='zs-receipt-pending-v1';
  const validRow=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{3,110}$/.test(x);
- const receiptUnknown=()=>error('領収書の保存結果が不明です。再送せず更新で確認してください。確認できない場合は管理者へ連絡してください。','D1_OPERATION_UNKNOWN');
+ const receiptUnknown=detail=>error((receiptStorageMessage(detail)||'')+'領収書の保存結果が不明です。再送せず更新で確認してください。確認できない場合は管理者へ連絡してください。','D1_OPERATION_UNKNOWN');
  function receiptJournal(){
   const raw=localStorage.getItem(receiptKey);if(raw===null)return null;
   try{const p=JSON.parse(raw);if(Object.keys(p).length!==4||!validRow(p.rowId)||!validRow(p.memberId)||!validOp(p.operationId)||!Number.isSafeInteger(p.expectedVersion)||p.expectedVersion<0)throw Error();return p;}catch{throw receiptUnknown();}
@@ -120,7 +121,7 @@
   if(!validRow(p.rowId)||!validOp(p.operationId)||!Number.isSafeInteger(p.expectedVersion)||p.expectedVersion<0)throw error('収支行を確認してください。','invalid_input',400);
   localStorage.setItem(receiptKey,JSON.stringify(p));
   try{const v=await request(path,body);if(!validReceipt(v,p))throw receiptUnknown();clearReceipt(p);return v;}
-  catch(e){if([400,401,403,404,409].includes(e?.status)&&['invalid_input','unauthorized','forbidden','forbidden_csrf','forbidden_origin','not_found','conflict'].includes(e?.code)){clearReceipt(p);throw e;}throw receiptUnknown();}
+  catch(e){if([400,401,403,404,409].includes(e?.status)&&['invalid_input','unauthorized','forbidden','forbidden_csrf','forbidden_origin','not_found','conflict'].includes(e?.code)){clearReceipt(p);throw e;}throw receiptUnknown(e?.detail);}
  }
  const financeKey='zs-collection-pending-v1',financeWrites=new Set(['payment','category','adjustment','expense','cash/save','ledger/change']);
  let financeTail=Promise.resolve();

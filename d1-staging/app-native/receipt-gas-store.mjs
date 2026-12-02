@@ -34,7 +34,9 @@ export function createReceiptGasStore({url,key,fetcher=fetch,clock=()=>Date.now(
   }
   if(res.status!==200||res.redirected)fail();
   let envelope,v;try{envelope=JSON.parse(await boundedText(res,4200000));if(!HEX.test(envelope.mac||'')||typeof envelope.body!=='string'||!same(envelope.mac,await sign('zs-receipt-response-v1',envelope.body)))fail();v=JSON.parse(envelope.body);}catch{fail();}
-  if(v?.v!==1||v.nonce!==nonce||v.action!==action||v.ok!==true||!v.data||typeof v.data!=='object')fail();
+  if(v?.v!==1||v.nonce!==nonce||v.action!==action||!v.data||typeof v.data!=='object'||Array.isArray(v.data))fail();
+   if(v.ok===false&&['RECEIPT_SHARING','RECEIPT_TARGET','RECEIPT_PERMISSION','RECEIPT_CHECK'].includes(v.data.reason)){const e=Error('receipt_store_unavailable');e.receiptReason=v.data.reason;throw e;}
+   if(v.ok!==true)fail();
   return v.data;
  }
  return Object.freeze({bootstrap:()=>call('bootstrap',{}),probe:()=>call('probe',{}),create:p=>call('create',p),read:p=>call('read',p),find:p=>call('find',p),trashCheck:p=>call('trash-check',p),trash:p=>call('trash',p),trashState:p=>call('trash-state',p)});

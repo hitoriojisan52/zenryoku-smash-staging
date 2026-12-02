@@ -4,6 +4,7 @@ import {effectiveDutySql} from './effective-role.mjs';
  */
 import {ScheduleWriteError,appNativeHashRequest} from './schedule-add.mjs';
 const fail=(c,detail)=>{throw new ScheduleWriteError(c,detail);};
+const receiptReason=e=>['RECEIPT_SHARING','RECEIPT_TARGET','RECEIPT_PERMISSION','RECEIPT_CHECK'].includes(e?.receiptReason)?e.receiptReason:undefined;
 const q=(db,s,...v)=>db.prepare(s).bind(...v);
 const guard=(db,s,...v)=>q(db,"SELECT CASE WHEN ("+s+") THEN 1 ELSE json_extract('RECEIPT_GUARD_FAILED','$.ok') END AS authorized",...v);
 const roles=db=>"(m.is_admin=1 OR "+effectiveDutySql(db.pinAuthorityEnabled===true)+")";
@@ -54,7 +55,7 @@ function checkTerminal(a,c,member,b){
 }
 async function verifyFile(store,claim,fid,verifiedFile){
  if(!fileId(fid))fail('result_unknown');
- let f,meta;try{f=verifiedFile===undefined?await store.read({marker:claim.marker,fileId:fid}):verifiedFile;meta=await normalizeReceipt(f);}catch{fail('result_unknown');}
+ let f,meta;try{f=verifiedFile===undefined?await store.read({marker:claim.marker,fileId:fid}):verifiedFile;meta=await normalizeReceipt(f);}catch(e){fail('result_unknown',receiptReason(e));}
  if(f.fileId!==fid||f.marker!==claim.marker||f.folderVerified!==true||!sameMeta(meta,claim.meta))fail('result_unknown');
  return f;
 }
@@ -86,7 +87,7 @@ export async function uploadReceipt({db,verifiedLineSubject:sub,body:b,now,audit
  // never authorizes a remote request. A pending row blocks a fresh operation.
  await batch(db,[auth(db,sub,member),guard(db,"EXISTS(SELECT 1 FROM ledger_rows WHERE row_id=? AND kind IN ('practice','reimbursement') AND status='open' AND version=? AND receipt_file_id=?) AND "+receiptPendingFree+" AND "+trashPendingFree+" AND NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id IN (?,?))",b.rowId,r.version,r.receipt_file_id,b.rowId,b.rowId,b.operationId,terminalId),
   writeAudit(db,b.operationId,'receipt.claim',member,now,b.rowId,claim),guard(db,'changes()=1')],true);
- let result;try{result=await store.create({marker,...meta,base64:b.base64});}catch{fail('result_unknown');}
+ let result;try{result=await store.create({marker,...meta,base64:b.base64});}catch(e){fail('result_unknown',receiptReason(e));}
  const f=await verifyFile(store,claim,result?.fileId,result?.verifiedFile);
  if(f.fileId===r.receipt_file_id)fail('result_unknown');
  const response={rowId:b.rowId,version:r.version+1,receiptAttached:true,replaced:!!r.receipt_file_id};
@@ -284,7 +285,7 @@ export async function trashSupersededReceipt({db,verifiedLineSubject:sub,body:b,
  // Detect existing cross-reference and lack of trash permission before creating
  // an external-write claim. Recheck the same conditions in the transaction.
  await batch(db,[reviewAuth(db,sub,member),custodyGuard(db,b.rowId,t.custody.raw),unreferenced(db,b.rowId,t.f.fileId)]);
- let readiness;try{readiness=await store.trashCheck(trashPayload(t));}catch{fail('unavailable','RECEIPT_TRASH_PRECHECK');}
+ let readiness;try{readiness=await store.trashCheck(trashPayload(t));}catch(e){fail('unavailable',receiptReason(e)||'RECEIPT_TRASH_PRECHECK');}
  checkTrashObservation(readiness,t,'active');
  const claim={attachmentId:b.attachmentId,fileId:t.f.fileId,currentFileId:t.r.receipt_file_id,version:t.r.version,terminalId:t.ids.terminalId};
  claim.requestHash=await trashHash(key,member,b.rowId,claim);
@@ -294,7 +295,7 @@ export async function trashSupersededReceipt({db,verifiedLineSubject:sub,body:b,
  await batch(db,[reviewAuth(db,sub,member),custodyGuard(db,b.rowId,t.custody.raw),unreferenced(db,b.rowId,t.f.fileId),
   guard(db,"EXISTS(SELECT 1 FROM ledger_rows WHERE row_id=? AND version=? AND receipt_file_id=?) AND "+receiptPendingFree+" AND "+trashPendingFree+" AND NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id IN (?,?))",b.rowId,t.r.version,t.r.receipt_file_id,b.rowId,b.rowId,t.ids.claimId,t.ids.terminalId),
   writeAudit(db,t.ids.claimId,'receipt.trash.claim',member,now,b.rowId,claim),guard(db,'changes()=1')],true);
- let result;try{result=await store.trash(trashPayload(t));}catch{fail('result_unknown');}
+ let result;try{result=await store.trash(trashPayload(t));}catch(e){fail('result_unknown',receiptReason(e));}
  checkTrashObservation(result,t);
  return trashFinish({db,sub,member,now,key,t,claim});
 }
@@ -308,7 +309,7 @@ export async function reconcileReceiptTrash({db,verifiedLineSubject:sub,body:b,n
  if(t.prior?.status==='trashed'){await batch(db,[reviewAuth(db,sub,member)]);return done({status:'trashed',attachmentId:b.attachmentId});}
  if(t.prior?.status!=='pending')fail('not_found');
  const a=await audit(db,t.ids.claimId).first(),claim=json(a);
- let v;try{v=await store.trashState(trashPayload(t));}catch{fail('result_unknown');}
+ let v;try{v=await store.trashState(trashPayload(t));}catch(e){fail('result_unknown',receiptReason(e));}
  checkTrashObservation(v,t);
  return trashFinish({db,sub,member,now,key,t,claim});
 }

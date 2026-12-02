@@ -30,36 +30,83 @@ function receiptParallel_(paths){
  if(!Array.isArray(responses)||responses.length!==paths.length||responses.some(function(r){return r.getResponseCode()!==200;}))receiptFail_('PARALLEL_READ');
  return responses.map(function(r){return JSON.parse(r.getContentText());});
 }
-function receiptAclPath_(id){return 'drive/v3/files/'+id+'/permissions?fields=nextPageToken,permissions(id,type,role,allowFileDiscovery,deleted)&pageSize=100';}
-function receiptAcl_(id){
- return receiptAclValue_(receiptJson_(receiptAclPath_(id)));
+// BEGIN STAGE ACL
+// Current ACL policy: no historical membership/count pin; only custody owners are pinned.
+// The one-time migration proves the old owner pair from the existing immutable ACL digest.
+function receiptAclPath_(id,token){return 'drive/v3/files/'+id+'/permissions?fields=nextPageToken,permissions(id,type,role,allowFileDiscovery,deleted,pendingOwner)&pageSize=100'+(token?'&pageToken='+encodeURIComponent(token):'');}
+function receiptAcl_(id){return receiptAclPages_(id,receiptJson_(receiptAclPath_(id)));}
+function receiptAclPages_(id,a){
+ var all=[],seen=new Set();
+ for(var n=0;n<10;n++){
+  if(!a||!Array.isArray(a.permissions)||a.permissions.length>100)receiptFail_('ACL_UNVERIFIED');
+  all=all.concat(a.permissions);
+  if(a.nextPageToken===undefined||a.nextPageToken===null||a.nextPageToken==='')return receiptAclValue_({permissions:all});
+  var t=a.nextPageToken;if(typeof t!=='string'||t.length>2048||seen.has(t)||n===9)receiptFail_('ACL_UNVERIFIED');
+  seen.add(t);a=receiptJson_(receiptAclPath_(id,t));
+ }
+ receiptFail_('ACL_UNVERIFIED');
 }
 function receiptAclValue_(a){
- if(a.nextPageToken||!Array.isArray(a.permissions)||a.permissions.length!==3)receiptFail_('ACL_COUNT');
- var p=a.permissions;if(p.some(function(x){return typeof x.id!=='string'||!x.id||x.deleted===true;})||new Set(p.map(function(x){return x.id;})).size!==3)receiptFail_('ACL_ID');
- if(p.filter(function(x){return x.type==='anyone'&&x.role==='reader'&&x.allowFileDiscovery===false;}).length!==1||
- p.filter(function(x){return x.type==='user'&&x.role==='owner';}).length!==1||
- p.filter(function(x){return x.type==='user'&&x.role==='writer';}).length!==1)receiptFail_('ACL_ROLE');
+ if(!a||a.nextPageToken||!Array.isArray(a.permissions))receiptFail_('ACL_UNVERIFIED');
+ var p=a.permissions,ids=new Set(),owners=0,links=0;
+ p.forEach(function(x){
+  if(!x||typeof x.id!=='string'||!x.id||ids.has(x.id)||x.deleted===true||x.pendingOwner===true)receiptFail_('ACL_POLICY');
+  ids.add(x.id);
+  if(x.type==='user'&&['owner','writer','reader'].indexOf(x.role)>=0&&x.allowFileDiscovery!==true){if(x.role==='owner')owners++;}
+  else if(x.type==='anyone'&&x.role==='reader'&&x.allowFileDiscovery===false)links++;
+  else receiptFail_('ACL_POLICY');
+ });
+ if(owners!==1||links>1)receiptFail_('ACL_POLICY');
  return JSON.stringify(p.map(function(x){return [x.id,x.type,x.role,x.allowFileDiscovery===true];}).sort(function(a,b){return a[0].localeCompare(b[0]);}));
 }
-// Compare principals separately from ownership. My Drive allows a child
-// folder or new file to be owned by the other already-authorized account.
-// Every resource still requires exactly one owner, one writer and one
-// non-discoverable anyone-reader, with no extra principal.
-function receiptAclPrincipals_(acl){return JSON.stringify(JSON.parse(acl).map(function(x){return [x[0],x[1]];}));}
-function receiptFolder_(p,initialize){
- var v=receiptParallel_(['drive/v3/files/'+ZS_STAGE_RECEIPT_FOLDER_+'?fields=id,mimeType,parents,trashed,capabilities(canAddChildren)','drive/v3/files/'+ZS_STAGE_RECEIPT_PARENT_+'?fields=id,mimeType,trashed',receiptAclPath_(ZS_STAGE_RECEIPT_FOLDER_),receiptAclPath_(ZS_STAGE_RECEIPT_PARENT_)]),f=v[0];
- if(f.id!==ZS_STAGE_RECEIPT_FOLDER_||f.mimeType!=='application/vnd.google-apps.folder'||f.trashed!==false||JSON.stringify(f.parents)!==JSON.stringify([ZS_STAGE_RECEIPT_PARENT_])||f.capabilities?.canAddChildren!==true)receiptFail_();
- var parent=v[1];
- if(parent.id!==ZS_STAGE_RECEIPT_PARENT_||parent.mimeType!=='application/vnd.google-apps.folder'||parent.trashed!==false)receiptFail_();
- var a=receiptAclValue_(v[2]),b=receiptAclValue_(v[3]);
- if(receiptAclPrincipals_(a)!==receiptAclPrincipals_(b))receiptFail_('ACL_PRINCIPALS');
- // Pin both full role assignments independently; no silent re-baselining.
- var fingerprint=receiptSha_(Utilities.newBlob(JSON.stringify([b,a])).getBytes()),old=p.getProperty('ZS_RECEIPT_ACL_SHA256');
- if(initialize&&old===null)p.setProperty('ZS_RECEIPT_ACL_SHA256',fingerprint);
- else if(!receiptSame_(old,fingerprint))receiptFail_('ACL_CHANGED');
- return {acl:a,principals:receiptAclPrincipals_(a),fingerprint:fingerprint};
+function receiptOwner_(acl){return JSON.parse(acl).find(function(x){return x[1]==='user'&&x[2]==='owner';})[0];}
+function receiptAclFingerprint_(parent,child){return receiptSha_(Utilities.newBlob(JSON.stringify([parent,child])).getBytes());}
+function receiptLegacyAcl_(owner,writer,link){return JSON.stringify([[owner,'user','owner',false],[writer,'user','writer',false],[link,'anyone','reader',false]].sort(function(a,b){return a[0].localeCompare(b[0]);}));}
+function receiptOwnerPin_(p,parent,child,initialize){
+ var parentOwner=receiptOwner_(parent),folderOwner=receiptOwner_(child),raw=p.getProperty('ZS_RECEIPT_OWNER_PIN_V2'),pin;
+ if(raw===null){
+  var old=p.getProperty('ZS_RECEIPT_ACL_SHA256'),members=JSON.parse(parent).concat(JSON.parse(child)),users=[...new Set(members.filter(function(x){return x[1]==='user';}).map(function(x){return x[0];}))],links=[...new Set(members.filter(function(x){return x[1]==='anyone';}).map(function(x){return x[0];}))],matches=[];
+  if(receiptHexOk_(old)){
+   // Reconstruct only the historic two-user/one-link shape; never accept an arbitrary new baseline.
+   var peers=parentOwner===folderOwner?users.filter(function(x){return x!==parentOwner;}):[folderOwner];
+   if(peers.length>200)receiptFail_('ACL_UNVERIFIED');
+   peers.forEach(function(peer){links.forEach(function(link){
+    var other=parentOwner===folderOwner?peer:parentOwner;
+    if(receiptSame_(old,receiptAclFingerprint_(receiptLegacyAcl_(parentOwner,peer,link),receiptLegacyAcl_(folderOwner,other,link))))matches.push([...new Set([parentOwner,peer])].sort());
+   });});
+   if(matches.length!==1)receiptFail_('OWNER_ACCOUNT');
+   pin={parent:parentOwner,folder:folderOwner,fileOwners:matches[0]};
+  }else if(initialize&&old===null&&p.getProperty('ZS_RECEIPT_STAGE')===null&&p.getProperty('ZS_RECEIPT_KEY')===null){
+   pin={parent:parentOwner,folder:folderOwner,fileOwners:[...new Set([parentOwner,folderOwner])].sort()};
+  }else receiptFail_('OWNER_ACCOUNT');
+  // Deterministic migration from the old digest, not from the newly added writers.
+  p.setProperty('ZS_RECEIPT_OWNER_PIN_V2',JSON.stringify(pin));
+ }else{try{pin=JSON.parse(raw);}catch(_){receiptFail_('OWNER_ACCOUNT');}}
+ if(!pin||pin.parent!==parentOwner||pin.folder!==folderOwner||!Array.isArray(pin.fileOwners)||pin.fileOwners.length<1||pin.fileOwners.length>2||new Set(pin.fileOwners).size!==pin.fileOwners.length||pin.fileOwners.some(function(x){return typeof x!=='string'||!x;})||pin.fileOwners.indexOf(parentOwner)<0||pin.fileOwners.indexOf(folderOwner)<0)receiptFail_('OWNER_ACCOUNT');
+ return pin.fileOwners;
 }
+function receiptFolder_(p,initialize,writeRequired){
+ var v=receiptParallel_(['drive/v3/files/'+ZS_STAGE_RECEIPT_FOLDER_+'?fields=id,mimeType,parents,trashed,capabilities(canAddChildren)','drive/v3/files/'+ZS_STAGE_RECEIPT_PARENT_+'?fields=id,mimeType,trashed',receiptAclPath_(ZS_STAGE_RECEIPT_FOLDER_),receiptAclPath_(ZS_STAGE_RECEIPT_PARENT_)]),f=v[0],parent=v[1];
+ if(!f||f.id!==ZS_STAGE_RECEIPT_FOLDER_||f.mimeType!=='application/vnd.google-apps.folder'||f.trashed!==false||JSON.stringify(f.parents)!==JSON.stringify([ZS_STAGE_RECEIPT_PARENT_])||!parent||parent.id!==ZS_STAGE_RECEIPT_PARENT_||parent.mimeType!=='application/vnd.google-apps.folder'||parent.trashed!==false)receiptFail_('FOLDER_TARGET');
+ if(writeRequired!==false&&f.capabilities?.canAddChildren!==true)receiptFail_('FOLDER_PERMISSION');
+ var a=receiptAclPages_(ZS_STAGE_RECEIPT_FOLDER_,v[2]),b=receiptAclPages_(ZS_STAGE_RECEIPT_PARENT_,v[3]),owners=receiptOwnerPin_(p,b,a,initialize);
+ return {acl:a,owners:owners,fingerprint:receiptAclFingerprint_(b,a)};
+}
+function receiptFilePolicy_(folder,fileAcl){
+ var f=JSON.parse(fileAcl),allowed=new Map(JSON.parse(folder.acl).map(function(x){return [x[0],x];}));
+ if(folder.owners.indexOf(receiptOwner_(fileAcl))<0)receiptFail_('OWNER_ACCOUNT');
+ // A file may be more restricted, but must not expose a new principal or
+ // elevate a reader. Owner/writer permutation for the two historic custodians is permitted.
+ f.forEach(function(x){
+  var a=allowed.get(x[0]);if(!a||a[1]!==x[1]||(a[2]==='reader'&&x[2]!=='reader'))receiptFail_('ACL_POLICY');
+ });
+}
+function receiptFailureData_(e){
+ var reasons={'ACL_POLICY':'RECEIPT_SHARING','OWNER_ACCOUNT':'RECEIPT_SHARING','FOLDER_TARGET':'RECEIPT_TARGET','FILE_METADATA':'RECEIPT_TARGET','FOLDER_PERMISSION':'RECEIPT_PERMISSION','TRASH_PERMISSION':'RECEIPT_PERMISSION','FILE_PERMISSION':'RECEIPT_PERMISSION','ACL_UNVERIFIED':'RECEIPT_CHECK','PARALLEL_READ':'RECEIPT_CHECK','FILE_OR_FOLDER_CHANGED':'RECEIPT_CHECK'};
+ var m=/^receipt_store_unavailable: ([A-Z_]+)$/.exec(e?.message||'');
+ return m&&Object.prototype.hasOwnProperty.call(reasons,m[1])?{reason:reasons[m[1]]}:{};
+}
+// END STAGE ACL
 // Run once as owner after the isolated project is created. This is not an HTTP
 // route and cannot change any Drive file or sharing setting.
 function authorizeNativeReceiptStage(){
@@ -102,18 +149,20 @@ function receiptFind_(marker){
  if(!Array.isArray(a.files)||a.nextPageToken||a.files.length>1||a.files.some(function(x){return !receiptId_(x.id);}))receiptFail_();
  return a.files.length?a.files[0].id:null;
 }
+// BEGIN STAGE READ
 function receiptRead_(p,marker,id,trashed){
  trashed=trashed===true;
  if(!receiptHexOk_(marker)||!receiptId_(id))receiptFail_();
- var a=receiptFolder_(p,false),v1=receiptParallel_(['drive/v3/files/'+id+'?fields=id,name,mimeType,size,parents,trashed,appProperties',receiptAclPath_(id)]),m=v1[0];
- if(m.id!==id||m.trashed!==trashed||JSON.stringify(m.parents)!==JSON.stringify([ZS_STAGE_RECEIPT_FOLDER_])||m.appProperties?.zs_receipt_marker!==marker||!/^\d{1,7}$/.test(m.size||'')||Number(m.size)>1500000 )receiptFail_('FILE_METADATA');
- var fileAcl=receiptAclValue_(v1[1]);
- if(receiptAclPrincipals_(fileAcl)!==a.principals)receiptFail_('FILE_ACL_PRINCIPALS');
+ var a=receiptFolder_(p,false,false),v1=receiptParallel_(['drive/v3/files/'+id+'?fields=id,name,mimeType,size,parents,trashed,appProperties,capabilities(canDownload)',receiptAclPath_(id)]),m=v1[0];
+ if(!m||m.id!==id||m.trashed!==trashed||JSON.stringify(m.parents)!==JSON.stringify([ZS_STAGE_RECEIPT_FOLDER_])||m.appProperties?.zs_receipt_marker!==marker||!/^\d{1,7}$/.test(m.size||'')||Number(m.size)>1500000)receiptFail_('FILE_METADATA');
+ if(m.capabilities?.canDownload!==true)receiptFail_('FILE_PERMISSION');
+ var fileAcl=receiptAclPages_(id,v1[1]);receiptFilePolicy_(a,fileAcl);
  var bytes=receiptDrive_('drive/v3/files/'+id+'?alt=media').getContent(),base64=Utilities.base64Encode(bytes);
  var result={fileId:id,marker:marker,folderVerified:true,fileName:m.name,mimeType:m.mimeType,base64:base64};
- var v=receiptMeta_(result);if(v.size!==Number(m.size)||receiptAcl_(id)!==fileAcl||receiptFolder_(p,false).fingerprint!==a.fingerprint)receiptFail_('FILE_OR_FOLDER_CHANGED');
+ var v=receiptMeta_(result);if(v.size!==Number(m.size)||receiptAcl_(id)!==fileAcl||receiptFolder_(p,false,false).fingerprint!==a.fingerprint)receiptFail_('FILE_OR_FOLDER_CHANGED');
  return result;
 }
+// END STAGE READ
 function receiptCreate_(p,v,at){
  receiptExact_(v,['marker','fileName','mimeType','size','sha256','base64']);
  if(!receiptHexOk_(v.marker)||!receiptHexOk_(v.sha256))receiptFail_();
@@ -204,7 +253,7 @@ function doPost(e){
   else if(b.action==='trash')out=receiptTrash_(c.p,b.payload);
   else if(b.action==='trash-state'){receiptTrashPayload_(b.payload);out=receiptTrashObservation_(c.p,b.payload,true);}
   else if(b.action==='read'){receiptExact_(b.payload,['marker','fileId']);out=receiptRead_(c.p,b.payload.marker,b.payload.fileId);}
-  else{receiptExact_(b.payload,['marker']);receiptFolder_(c.p,false);var id=receiptFind_(b.payload.marker);out=id?{status:'found',fileId:id}:{status:'unknown'};}
+  /* STAGE FIND */else{receiptExact_(b.payload,['marker']);receiptFolder_(c.p,false,false);var id=receiptFind_(b.payload.marker);out=id?{status:'found',fileId:id}:{status:'unknown'};}/* END STAGE FIND */
   return receiptResponse_(c.key,b.nonce,b.action,true,out);
- }catch(_){return receiptResponse_(c.key,b.nonce,b.action,false,{});}
+ /* STAGE ERROR */}catch(e){return receiptResponse_(c.key,b.nonce,b.action,false,receiptFailureData_(e));}/* END STAGE ERROR */
 }
