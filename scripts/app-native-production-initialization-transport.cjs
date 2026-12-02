@@ -53,9 +53,17 @@ async function verifyContent(response,pack){
  }
  return true;
 }
-function createTransport(env,mode,{fetcher=fetch,proveMain,report=()=>{},now=Date.now}={}){
+function createTransport(env,mode,{fetcher=fetch,proveMain,authorizeMutation,report=()=>{},now=Date.now}={}){
  const c=validateContext(env,mode);
  if(typeof proveMain!=='function')fail('MAIN_PROOF');
+ if(mode!=='inspect'&&typeof authorizeMutation!=='function')fail('EXECUTION_PROOF_REQUIRED');
+ let mutationAttempted=false;
+ const authorize=async(operation,observed)=>{
+  if(mode==='inspect'||mutationAttempted)fail('MUTATION_REPEAT_NO_RETRY');
+  mutationAttempted=true;
+  const target={accountId:c.account,workerId:observed.workerId,databaseId:observed.databaseId};
+  if(await authorizeMutation({operation,target})!==true)fail('EXECUTION_PROOF_REQUIRED');
+ };
  const url='https://api.cloudflare.com/client/v4/accounts/'+c.account;
  const assertMain=async()=>{if(!await proveMain(c.revision))fail('MAIN_CHANGED')};
  async function request(method,p,body,form=false){
@@ -139,8 +147,11 @@ function createTransport(env,mode,{fetcher=fetch,proveMain,report=()=>{},now=Dat
   if(!prior.empty||prior.publicEnabled||prior.databaseId!==observed.databaseId||prior.workerId!==observed.workerId)fail('TARGET_CHANGED');
   if(!pack?.metadata?.bindings?.some(b=>b.type==='d1'&&b.name==='APP_NATIVE_BFF_DB'&&b.id===prior.databaseId)||pack.metadata.bindings.some(b=>b.name==='APP_NATIVE_BUSINESS_ENABLED'&&b.text!=='false'))fail('PACKAGE_TARGET');
   await assertMain();verifyQuota(quota,now());
+  const form=uploadForm(pack);
+  await authorize('closed-upload',prior);
+  await assertMain();verifyQuota(quota,now());
   report('UPLOAD_INTENT');
-  await json('PUT',script,uploadForm(pack),true);
+  await json('PUT',script,form,true);
   report('UPLOAD_ACK');
   const after=await exactPackage(pack);
   if(after.publicEnabled||after.workerId!==prior.workerId||after.databaseId!==prior.databaseId)fail('POST_UPLOAD_NO_GO');
@@ -161,6 +172,7 @@ function createTransport(env,mode,{fetcher=fetch,proveMain,report=()=>{},now=Dat
   const sub=before.actual.subdomain;
   await assertMain();
   if(sub.enabled||sub.previews_enabled){
+   await authorize('close-route',before);await assertMain();
    report('CLOSE_ROUTE_INTENT');
    const r=await json('PATCH','/workers/workers/'+before.workerId,{subdomain:{enabled:false,previews_enabled:false}});
    if(r.result?.id!==before.workerId||r.result.name!==spec.worker||r.result.subdomain?.enabled!==false||r.result.subdomain.previews_enabled!==false)fail('RESULT_UNKNOWN_NO_RETRY');
@@ -184,8 +196,10 @@ function createTransport(env,mode,{fetcher=fetch,proveMain,report=()=>{},now=Dat
   if(mode!=='close'||approval!=='production-initialization-close')fail('CLOSE_SCOPE');
   const before=await exactPackage(expectedPack);
   if(before.publicEnabled)fail('CLOSE_ROUTE_FIRST');
-  await assertMain();report('CLOSED_REPLACEMENT_INTENT');
-  const pack=closedPackage();await json('PUT',script,uploadForm(pack),true);
+  await assertMain();
+  const pack=closedPackage(),form=uploadForm(pack);
+  await authorize('replace-closed',before);await assertMain();report('CLOSED_REPLACEMENT_INTENT');
+  await json('PUT',script,form,true);
   const after=await exactPackage(pack);
   if(after.publicEnabled||after.workerId!==before.workerId||after.databaseId!==before.databaseId)fail('CLOSE_NOT_VERIFIED');
   report('CLOSED_REPLACEMENT_VERIFIED');return true;

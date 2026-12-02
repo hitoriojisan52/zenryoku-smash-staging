@@ -5,6 +5,7 @@ const {validateContext,createTransport}=require('./app-native-production-initial
 const {collectQuota,verifyCombinedQuota,createSchemaInspector}=require('./app-native-production-initialization-preflight.cjs');
 const {schemaSql,seedCounts,buildPlan}=require('./app-native-production-schema.cjs');
 const {spec}=require('./app-native-production-target.cjs');
+const {targetCommitment}=require('./app-native-production-initialization-execution.cjs');
 const repo='hitoriojisan52/zenryoku-smash-staging',workflow='.github/workflows/app-native-production-initialization-preflight.yml';
 const approval='production-initialization-preflight',environment='app-native-business-production';
 const fail=c=>{throw Error('PRODUCTION_INIT_INSPECT_NO_GO_'+c)};
@@ -86,7 +87,8 @@ async function runInfrastructurePreflight({env,event,proveMain,fetcher=fetch,clo
  const surface=await transport.surface();
  if(!hex32(surface?.workerId)||!uuid(surface.databaseId)||surface.empty!==true||surface.publicEnabled!==false||surface.previewEnabled!==false||surface.routesEmpty!==true||surface.cronEmpty!==true)fail('TARGET');
  gate.bindDatabase(surface.databaseId);
- report('TARGET_VERIFIED');
+ const targetHash=targetCommitment({accountId:context.account,workerId:surface.workerId,databaseId:surface.databaseId});
+ report('TARGET_VERIFIED',{targetHash});
  const quota=await quotaCollector({account:context.account,token:env.ZS_APP_PROD_ANALYTICS_TOKEN,fetcher:gate.read,clock});
  verifyCombinedQuota(quota,clock());
  report('QUOTA_VERIFIED',{day:quota.d1.day,rowsRead:quota.d1.rowsRead,rowsWritten:quota.d1.rowsWritten,workerRequests:quota.worker.requests});
@@ -95,7 +97,7 @@ async function runInfrastructurePreflight({env,event,proveMain,fetcher=fetch,clo
  verifyCombinedQuota(quota,clock());
  if(!await proveMain(context.revision))fail('MAIN_CHANGED');
  // This is not a release receipt and never authorizes mutation.
- const result={state:'infrastructure-verified-only',revision:context.revision,deploymentAllowed:false};
+ const result={state:'infrastructure-verified-only',revision:context.revision,targetHash,deploymentAllowed:false};
  report('INFRASTRUCTURE_VERIFIED_ONLY',result);
  return result;
 }

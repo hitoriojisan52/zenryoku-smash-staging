@@ -2,6 +2,7 @@
 const assert=require('node:assert/strict');
 const {validateExecution,createMainProof,createReadOnlyFetch,runInfrastructurePreflight,approval,environment,workflow}=require('../scripts/app-native-production-initialization-inspect.cjs');
 const {schemaSql,seedCounts}=require('../scripts/app-native-production-schema.cjs');
+const {targetCommitment}=require('../scripts/app-native-production-initialization-execution.cjs');
 const seedTables=Object.keys(seedCounts).sort(),tables=[...seedTables,...Array.from({length:59-seedTables.length},(_,i)=>'fixture_table_'+i)],plan={expected:{tables}};
 const d1Query="query EntryQuota($accountTag: string!, $day: Date!) { viewer { accounts(filter:{accountTag:$accountTag}) { d1AnalyticsAdaptiveGroups(limit:1,filter:{date_geq:$day,date_leq:$day},orderBy:[date_DESC]) { dimensions { date } sum { rowsRead rowsWritten } } } } }",workerQuery="query ProductionWorkerQuota($accountTag: string, $start: string, $end: string) { viewer { accounts(filter:{accountTag:$accountTag}) { workersInvocationsAdaptive(limit:2,filter:{datetime_geq:$start,datetime_leq:$end}) { sum { requests } } } } }";
 const repo='hitoriojisan52/zenryoku-smash-staging',revision='a'.repeat(40),account='b'.repeat(32),workerId='c'.repeat(32),databaseId='aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',token='t'.repeat(48);
@@ -51,7 +52,7 @@ const surface={workerId,databaseId,empty:true,publicEnabled:false,previewEnabled
  await reject(()=>loss.read(q,batch([schemaSql])),/SQL_SCOPE/);
  let order=[];
  const opts={env,event,clock:()=>now,planFactory:()=>plan,fetcher:async()=>{throw Error('unexpected network')},proveMain:async()=>{order.push('main');return true},transportFactory:(e,mode)=>{assert.equal(mode,'inspect');return {surface:async()=>{order.push('surface');return surface},uploadClosed:()=>{throw Error('unexpected mutation')}}},quotaCollector:async a=>{order.push('quota');assert.equal(a.token,token);return quota},schemaFactory:o=>{assert.equal(o.plan,plan);return async a=>{order.push('schema');assert.equal(a.databaseId,databaseId);return {state:'verified'}}}};
- eq(await runInfrastructurePreflight(opts),{state:'infrastructure-verified-only',revision,deploymentAllowed:false});eq(order,['main','surface','quota','schema','main']);
+ eq(await runInfrastructurePreflight(opts),{state:'infrastructure-verified-only',revision,targetHash:targetCommitment({accountId:account,workerId,databaseId}),deploymentAllowed:false});eq(order,['main','surface','quota','schema','main']);
  order=[];await reject(()=>runInfrastructurePreflight({...opts,event:{...event,ref:'other'}}),/EVENT/);eq(order,[]);
  order=[];await reject(()=>runInfrastructurePreflight({...opts,transportFactory:()=>({surface:async()=>({...surface,publicEnabled:true})})}),/TARGET/);eq(order,['main']);
  order=[];await reject(()=>runInfrastructurePreflight({...opts,quotaCollector:async()=>{throw Error('NO_DATA')}}),/NO_DATA/);eq(order,['main','surface']);
