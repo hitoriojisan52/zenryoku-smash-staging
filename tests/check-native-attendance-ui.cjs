@@ -11,6 +11,31 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),path=require('n
  const themed=(name,markup)=>sky.decorate(name,markup.replace(/<body\b/,'<body data-sky-theme="premium-sport"').replace('</head>','<link rel="stylesheet" href="d1-sky-premium.css"></head>'));
  assert.equal(assets['participants.html'],themed('participants.html',participantMarkup));
  assert.equal(assets['participants-tall.html'],themed('participants-tall.html',participantMarkup.replace('sdk.js" async','sdk.js"').replace('src="d1-live-transport.js"','src="d1-participant-tall.js"')));
+ // Native roster: both renderers share filter and card header.
+ for(const js of ['live.js','d1-participant-view.js']){
+  assert.match(assets[js],/SMD1LocalUI\.participantFilter\(/);
+  assert.match(assets[js],/SMD1LocalUI\.participantCard\(/);
+  assert.match(assets[js],/SMD1LocalUI\.resetParticipantFilter\(/);
+ }
+ assert.match(assets['live.js'],/function switchParticipantDate_\(\)\{\s*window\.SMD1LocalUI\.resetParticipantFilter/);
+ assert.match(assets['live.js'],/function openParticipantManager_\(\)\{\s*window\.SMD1LocalUI\.resetParticipantFilter/);
+ for(const page of ['participants.html','participants-tall.html','attendance.html']){
+  assert.match(assets[page],/id="participantViewTabs"/);assert.match(assets[page],/d1-participant-view\.js/);
+ }
+ {
+  function node(){return {children:[],dataset:{},attributes:{},textContent:'',append(...x){this.children.push(...x)},replaceChildren(...x){this.children=x},setAttribute(k,v){this.attributes[k]=v},addEventListener(k,f){this[k]=f}};}
+  const window={},document={readyState:'loading',addEventListener(){},createElement:node,getElementById(){return null}};
+  vm.runInNewContext(assets['d1-local-ui.js'],{window,document});
+  const ui=window.SMD1LocalUI,el=node(),rows=[{name:'架空参加',category:'member',attendanceStatus:'attend',number:1},{name:'架空未定',category:'member',attendanceStatus:'undecided'},{name:'架空欠席',category:'member',attendanceStatus:'absent'}];let filtered;
+  const render=()=>{filtered=ui.participantFilter(el,rows,render)};
+  render();assert.equal(filtered[0].name,'架空参加');assert.equal(el.children.map(b=>b.textContent).join(','),'全件,参加,未定,欠席');
+  assert.equal(el.children.map(b=>b.attributes['aria-pressed']).join(','),'false,true,false,false');
+  el.children[2].click();assert.equal(filtered[0].name,'架空未定');render();assert.equal(el.children[2].attributes['aria-pressed'],'true');
+  ui.resetParticipantFilter(el);render();assert.equal(el.children[1].attributes['aria-pressed'],'true');
+  assert.equal(ui.participantFilter(el,[],render).length,0);assert.equal(el.children[1].attributes['aria-pressed'],'true');
+  for(const p of rows){const c=ui.participantCard(p,'メンバー'),h=c.children[0];assert.equal(h.children[0].children[0].textContent,p.number?'1.':'');assert.equal(h.children[0].children[1].children[0].textContent,p.name);assert.equal(h.children[1].textContent,({attend:'参加',undecided:'未定',absent:'欠席'})[p.attendanceStatus]);}
+ }
+ console.log('Unified native roster: shared header/filter, order, selection, refresh, reset, zero rows PASS');
  const manualOpen=assets['live.html'].match(/<button\b[^>]*id="d1ManualMemberOpen"[^>]*>[\s\S]*?<\/button>/)?.[0];
  assert.ok(manualOpen);assert.match(manualOpen,/<button\b[^>]*hidden disabled[^>]*>/);assert.match(manualOpen,/<button\b[^>]*data-sky-icon="visitorAdmin"/);assert.equal(manualOpen.replace(/<[^>]+>/g,''),'📝 手動利用者登録');
  for(const [prefix,label] of [['d1FollowPlan','📨 フォロー通知予定'],['d1GroupConfig','📨 配信グループ名'],['d1ManualMember','📝 手動利用者登録']]){

@@ -2,12 +2,27 @@
 (function(w){
  'use strict';
  const $=id=>document.getElementById(id);
- function filter(el,rows,key,options,rerender){
+ function filter(el,rows,key,options,rerender,initial='all'){
   if(!el)return rows;
-  const selected=options.some(([id])=>id===el.dataset.filter)?el.dataset.filter:'all';
+  const selected=options.some(([id])=>id===el.dataset.filter)?el.dataset.filter:initial;
+  el.dataset.filter=selected;
   el.replaceChildren();
-  for(const [id,label] of options){const b=document.createElement('button');b.type='button';b.className='btn-outline';b.setAttribute('aria-pressed',String(id===selected));b.textContent=label;const n=document.createElement('span');n.textContent=String(id==='all'?rows.length:rows.filter(x=>x[key]===id).length);b.append(n);b.addEventListener('click',()=>{el.dataset.filter=id;rerender();});el.append(b);}
+  for(const [id,label] of options){const b=document.createElement('button');b.type='button';b.className='btn-outline';b.setAttribute('aria-pressed',String(id===selected));b.textContent=label;const n=document.createElement('span');n.textContent=String(id==='all'?rows.length:rows.filter(x=>x[key]===id).length);b.append(n);b.addEventListener('click',()=>{const focused=initial==='attend'&&document.activeElement===b;el.dataset.filter=id;rerender();if(focused)el.querySelector('button[aria-pressed="true"]')?.focus({preventScroll:true});});el.append(b);}
   return selected==='all'?rows:rows.filter(x=>x[key]===selected);
+ }
+ // Shared roster controls. Other filters retain their existing all default.
+ const rosterStates={attend:['参加','attending'],undecided:['未定','undecided'],absent:['欠席','absent']};
+ const rosterOptions=[['all','全件'],['attend','参加'],['undecided','未定'],['absent','欠席']];
+ function participantFilter(el,rows,rerender){return filter(el,rows,'attendanceStatus',rosterOptions,rerender,'attend');}
+ function resetParticipantFilter(el){if(el){el.dataset.filter='attend';el.replaceChildren();}}
+ function participantCard(p,categoryLabel){
+  const node=(tag,value,cls)=>{const n=document.createElement(tag);n.textContent=value;if(cls)n.className=cls;return n;};
+  const card=node('article','','participant-card-item'),head=node('div','','participant-card-title');
+  const who=node('span','','participant-card-person'),group=node('span','','participant-card-name-group');
+  const state=rosterStates[p.attendanceStatus]||rosterStates[p.attending?'attend':'absent'];
+  group.append(node('span',p.name,'participant-card-name'),node('span',categoryLabel,'participant-card-category'));
+  who.append(node('span',p.attendanceStatus==='attend'&&p.number?p.number+'.':'','participant-card-number'),group);
+  head.append(who,node('span',state[0],'participant-card-attendance is-'+state[1]));card.append(head);return card;
  }
  function scheduleText(rows,month){
   if(!/^\d{4}-\d{2}$/.test(month)||!Array.isArray(rows)||!rows.length)return '';
@@ -78,6 +93,6 @@
   $('d1ArchiveHubOpen')?.addEventListener('click',()=>$('d1ArchiveHub').showModal());
   $('d1ArchiveHubClose')?.addEventListener('click',()=>$('d1ArchiveHub').close());
  }
- w.SMD1LocalUI=Object.freeze({filter,schedule,scheduleText,setup,scheduleShareReady,bindScheduleShare});
+ w.SMD1LocalUI=Object.freeze({filter,participantFilter,resetParticipantFilter,participantCard,schedule,scheduleText,setup,scheduleShareReady,bindScheduleShare});
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',bind);else bind();
 })(window);

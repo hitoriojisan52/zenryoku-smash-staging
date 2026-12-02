@@ -91,7 +91,7 @@ const answers=dates.map((p,i)=>({practiceId:p.practiceId,attending:i===0,registe
 window.SMD1Transport={call:async(path,body)=>{
  attendanceTest.calls.push([path,body]);
  if(path==='/api/session')return {role:'member',memberId:'M-fictional',participationAvailable:true};
- if(path==='/api/participant/view'){if(attendanceTest.holdRoster)await new Promise(r=>{attendanceTest.releaseRoster=r;});return {readOnly:true,practices:dates,practiceId:body.practiceId||dates[0].practiceId,participants:[{name:'架空参加者',category:'member',attendanceStatus:'attend',number:1,memo:'架空備考'}]};}
+ if(path==='/api/participant/view'){if(attendanceTest.holdRoster)await new Promise(r=>{attendanceTest.releaseRoster=r;});return {readOnly:true,practices:dates,practiceId:body.practiceId||dates[0].practiceId,participants:[{name:'架空参加者',category:'member',attendanceStatus:'attend',number:1,memo:'架空備考'},{name:'架空未定者',category:'member',attendanceStatus:'undecided'},{name:'架空欠席者',category:'member',attendanceStatus:'absent'}]};}
  if(path==='/api/attendance/schedule'){
   if(attendanceTest.holdCalendar)await new Promise(r=>{attendanceTest.releaseCalendar=r;});
   if(attendanceTest.failCalendar)throw Object.assign(Error('fictional calendar failure'),{code:'unavailable',status:503});
@@ -418,8 +418,20 @@ throw Error('unexpected path '+path);}};`;
   await until(()=>evalInPage('!document.getElementById("participantViewShell").hidden&&document.getElementById("participantViewCards").textContent.includes("架空参加者")'));
   assert.equal(await evalInPage('document.getElementById("attendancePageShell").hidden'),true);
   assert.equal(await evalInPage('(()=>{const a=getComputedStyle(document.getElementById("attendanceClose")),b=getComputedStyle(document.getElementById("participantViewClose"));return ["color","backgroundImage","borderTopColor","borderRadius","boxShadow"].every(k=>a[k]===b[k])})()'),true,'attendance close must use the same visual style as participant close');
+   assert.equal(await evalInPage('Array.from(document.querySelectorAll("#participantViewTabs button")).map(b=>b.firstChild.textContent).join(",")'),'全件,参加,未定,欠席');
+   assert.equal(await evalInPage('document.querySelector("#participantViewTabs button[aria-pressed=true]").firstChild.textContent'),'参加');
+   assert.equal(await evalInPage('document.querySelectorAll("#participantViewCards .participant-card-item").length'),1);
+   assert.equal(await evalInPage('(()=>{const bs=document.querySelectorAll("#participantViewTabs button");return getComputedStyle(bs[1]).color==="rgb(255, 255, 255)"&&getComputedStyle(bs[1]).backgroundImage!==getComputedStyle(bs[0]).backgroundImage})()'),true);
+   const rosterCalls=await evalInPage('attendanceTest.calls.length');
+   await evalInPage('document.querySelectorAll("#participantViewTabs button")[2].click()');
+   assert.equal(await evalInPage('document.getElementById("participantViewCards").textContent.includes("架空未定者")'),true);
+   assert.equal(await evalInPage('attendanceTest.calls.length'),rosterCalls);
   await evalInPage('document.getElementById("participantViewPractice").value="PR-fictional-two";document.getElementById("participantViewPractice").dispatchEvent(new Event("change"))');
   await until(()=>evalInPage('!document.getElementById("participantViewRefresh").disabled&&attendanceTest.calls.filter(x=>x[0]==="/api/participant/view").length===2'));
+   assert.equal(await evalInPage('document.querySelector("#participantViewTabs button[aria-pressed=true]").firstChild.textContent'),'参加');
+   await evalInPage('document.querySelectorAll("#participantViewTabs button")[3].click();document.getElementById("participantViewRefresh").click()');
+   await until(()=>evalInPage('!document.getElementById("participantViewRefresh").disabled&&document.getElementById("participantViewCards").textContent.includes("架空欠席者")'));
+   assert.equal(await evalInPage('document.querySelector("#participantViewTabs button[aria-pressed=true]").firstChild.textContent'),'欠席');
   await evalInPage('document.getElementById("participantViewClose").click()');
   assert.equal(await evalInPage('!document.getElementById("attendancePageShell").hidden&&document.getElementById("participantViewShell").hidden&&!attendanceTest.closed&&document.getElementById("participantViewCards").textContent===""'),true);
   assert.equal(await evalInPage('document.getElementById("attendanceMemo").value'),'予定確認中');
