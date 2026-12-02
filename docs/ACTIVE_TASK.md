@@ -18,7 +18,7 @@
 | 多人数対応・横断UI改善（2026-12-02承認） | #813を包含した [PR #815](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/815) / `f932fd22` main統合、候補CI4/4、独立保全11+2ファイル照合。Worker/Pages配備は別確認。自主的D1開発消費10%停止目安の解除は本チャットのみ、通常90%/NO_DATA/排他/本番保護維持。[作業記録](MULTIUSER_UI_20261202.md)。 |
 | 多人数対応 第3段階 | #816 / `0d057afe` main統合、候補CI4/4、Worker 46812678075・Pages 46812675861成功。独立保全10/10。実機FBに基づく後続改修は次行。 |
 
-| 多人数対応 第4段階・実機FB（承認済） | #817 / `f65d23a` main統合、候補CI4/4、統合後offline・Pages 46819715307成功、Worker 46819717315は新JS配信一致後に旧起動元witnessで停止（MATCH_MANAGE_PUBLIC_WITNESS_FAILED）。#818でLINE直起動・内部管理の双方の公開照合を厳密化。元の権限・DB・無料枠通常90%/NO_DATA・排他・本番保護不変。追加3ファイル独立保全済み。候補CI/新配備/実機は別判定。 [記録](MULTIUSER_UI_20261202.md) |
+| 多人数対応 第4段階・実機FB | #817/#818 / `416b3718` 統合、最終候補CI4/4・補正CI2/2、[Worker](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/46820624412)・[Pages](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/46820621754) 成功。2026-12-02 16:37 JST ユーザー実機「修正点は問題ない」受領。最後の軽微修正：集金管理フッターの集金額・支出額を既存残金/当日支出ラベルと同じ14pxに統一、当日補正10.5px維持。CSSのみ、追加実データ操作なし。候補CI/配備は別判定。[記録](MULTIUSER_UI_20261202.md)。 |
 
 ## 完了済み（実機済みは再試験不要）
 
