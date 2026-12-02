@@ -36,6 +36,9 @@ const openLedger="EXISTS(SELECT 1 FROM ledger_rows l WHERE l.practice_id=p.pract
 const ledgerValid="(SELECT COUNT(*) FROM ledger_rows l WHERE l.practice_id=p.practice_id AND l.kind='practice')=1 AND EXISTS(SELECT 1 FROM ledger_rows l WHERE l.practice_id=p.practice_id AND l.row_id='P-'||p.practice_id AND l.kind='practice' AND l.ledger_date=p.practice_date AND l.publish_operation_id=p.confirm_operation_id)";
 const dates="SELECT p.*,CASE WHEN "+match+" THEN 1 ELSE 0 END AS match_locked,CASE WHEN "+openLedger+" AND "+ledgerValid+" THEN 0 ELSE 1 END AS finance_locked,CASE WHEN "+ledgerValid+" THEN 1 ELSE 0 END AS finance_valid,(SELECT l.status FROM ledger_rows l WHERE l.row_id='P-'||p.practice_id) AS finance_status FROM practices p WHERE p.enabled=1";
 
+// The read-only viewer never returns confirmed dates other than today. Keep missing ledger rows and past open rows exactly as before.
+const viewDates=dates+" AND (p.practice_date=? OR NOT EXISTS(SELECT 1 FROM ledger_rows l WHERE l.row_id='P-'||p.practice_id AND l.status='confirmed'))";
+
 // A confirmed ledger is only an exception for rejection of a pending request.
 // No attendance/payment is permitted even on another date; the write batch
 // checks that absence again. Invalid accounting links remain fail-closed.
@@ -54,7 +57,8 @@ function checkAttendance(a){
 // attendance keys. The latest receipt still uses rowid, not the report clock.
 // CROSS JOIN keeps the audit scan outside the scoped key lookup; no new index,
 // persistent cache, schema change or relaxed authorization is required.
-const historyJoin=scope=>" LEFT JOIN (WITH scoped AS MATERIALIZED (SELECT a.practice_id||'|'||a.participant_id AS target_id,a.participant_id FROM attendances a JOIN practices p ON p.practice_id=a.practice_id WHERE "+scope+"), grouped AS MATERIALIZED (SELECT s.target_id,s.participant_id,MIN(o.timestamp_raw) FILTER (WHERE o.operation='attendance.submit' AND o.actor_member_id=s.participant_id) AS first_report,MAX(o.timestamp_raw) FILTER (WHERE o.operation='attendance.submit' AND o.actor_member_id=s.participant_id) AS last_report,MAX(o.rowid) AS latest_id FROM operation_audit o CROSS JOIN scoped s ON s.target_id=o.target_id WHERE o.operation IN ('attendance.submit','participant.change') GROUP BY s.target_id,s.participant_id) SELECT g.*,o.result_json FROM grouped g JOIN operation_audit o ON o.rowid=g.latest_id) hist ON hist.target_id=a.practice_id||'|'||a.participant_id AND hist.participant_id=a.participant_id";
+// Membership prefilter avoids joining every historical audit to every scoped key; the audit scan itself remains.
+const historyJoin=scope=>" LEFT JOIN (WITH scoped AS MATERIALIZED (SELECT a.practice_id||'|'||a.participant_id AS target_id,a.participant_id FROM attendances a JOIN practices p ON p.practice_id=a.practice_id WHERE "+scope+"), grouped AS MATERIALIZED (SELECT s.target_id,s.participant_id,MIN(o.timestamp_raw) FILTER (WHERE o.operation='attendance.submit' AND o.actor_member_id=s.participant_id) AS first_report,MAX(o.timestamp_raw) FILTER (WHERE o.operation='attendance.submit' AND o.actor_member_id=s.participant_id) AS last_report,MAX(o.rowid) AS latest_id FROM operation_audit o CROSS JOIN scoped s ON s.target_id=o.target_id WHERE o.operation IN ('attendance.submit','participant.change') AND o.target_id IN (SELECT target_id FROM scoped) GROUP BY s.target_id,s.participant_id) SELECT g.*,o.result_json FROM grouped g JOIN operation_audit o ON o.rowid=g.latest_id) hist ON hist.target_id=a.practice_id||'|'||a.participant_id AND hist.participant_id=a.participant_id";
 const historyStamps="hist.first_report,hist.last_report";
 const historyUndecided="(CASE WHEN json_extract(hist.result_json,'$.response.attendanceStatus')='undecided' AND json_extract(hist.result_json,'$.response.version')=a.version AND json_extract(hist.result_json,'$.response.autoAbsentOn')=p.practice_date THEN 1 ELSE 0 END)=1 AND a.attending=0 AND a.category<>'visitor'";
 // Undecided is an explicit, version-bound decision in the atomic attendance receipt.
@@ -74,9 +78,9 @@ export async function readAttendanceMine({db,verifiedLineSubject:sub,body,now}={
  q(db,"SELECT COUNT(*) AS n FROM participant_action_archive WHERE participant_id=? AND status<>'completed'",m.member_id)]);
  const practices=rows(b[1]), answers=rows(b[2]),blocked=rows(b[3])[0]?.n;
  if(!Number.isSafeInteger(blocked))fail('unavailable');
- for(const a of answers){checkAttendance(a);if(a.category==='visitor')fail('unavailable');}
+ const byPractice=new Map();for(const a of answers){checkAttendance(a);if(a.category==='visitor')fail('unavailable');if(!byPractice.has(a.practice_id))byPractice.set(a.practice_id,a);}
  return done({memberName:m.display_name,today,practices:practices.map(dateRow),answers:practices.map(p=>{
- const a=answers.find(x=>x.practice_id===p.practice_id);
+ const a=byPractice.get(p.practice_id);
  return {practiceId:p.practice_id,registered:!!a,attending:a?a.attending===1:true,attendanceStatus:a?(a.undecided===1?'undecided':a.attending===1?'attend':'absent'):'unanswered',canChooseUndecided:p.practice_date>today,category:a?.category||'member',categoryLocked:!!(a&&(a.paid===1||a.category==='duty'&&m.can_manage!==1)),memo:a?.remark||'',version:a?.version??null,reportedAt:a?.first_report??null,lastReportedAt:a?.last_report??null,locked:!!(p.match_locked||p.finance_locked||blocked||a?.blocked)};
  })});
 }
@@ -85,7 +89,7 @@ export async function readParticipantList({db,verifiedLineSubject:sub,body,parti
  const m=await actor(db,sub,!viewOnly),today=appNativeNowJst(now);
  const selected=viewOnly?"COALESCE(NULLIF(?,''),(SELECT p.practice_id FROM practices p JOIN ledger_rows l ON l.row_id='P-'||p.practice_id WHERE p.enabled=1 AND p.practice_date>=? AND (l.status<>'confirmed' OR p.practice_date=?) ORDER BY p.practice_date,p.start_time,p.practice_id LIMIT 1),'')":"COALESCE(NULLIF(?,''),(SELECT practice_id FROM practices WHERE enabled=1 ORDER BY practice_date DESC,practice_id DESC LIMIT 1))";
  const scope="p.enabled=1 AND a.practice_id="+selected,args=[body.practiceId,...(viewOnly?[today,today]:[])];
- const b=await batch(db,[identity(db,sub,m.member_id,!viewOnly),q(db,dates+' ORDER BY p.practice_date,p.practice_id'),
+ const b=await batch(db,[identity(db,sub,m.member_id,!viewOnly),q(db,(viewOnly?viewDates:dates)+' ORDER BY p.practice_date,p.practice_id',...(viewOnly?[today]:[])),
  q(db,"SELECT a.*,"+historyStamps+",CASE WHEN ("+historyUndecided+") AND p.practice_date>? THEN 1 ELSE 0 END AS undecided,CASE WHEN "+paid+" THEN 1 ELSE 0 END AS paid,CASE WHEN a.category<>'visitor' THEN m.display_name ELSE NULL END AS current_name,CASE WHEN a.category<>'visitor' THEN m.name_kana ELSE NULL END AS current_kana,CASE WHEN a.category<>'visitor' THEN m.line_user_id ELSE NULL END AS line_id,(SELECT CASE WHEN COUNT(*)=1 THEN MAX(reviewed_at_raw) ELSE NULL END FROM visitor_requests v WHERE v.practice_id=a.practice_id AND v.participant_id=a.participant_id AND v.status='approved') AS visitor_registered,(SELECT MAX(created_at_raw) FROM participant_action_archive x WHERE x.practice_id=a.practice_id AND x.participant_id=a.participant_id AND x.action='edit' AND x.status='completed') AS last_edit FROM attendances a JOIN practices p ON p.practice_id=a.practice_id LEFT JOIN members m ON m.member_id=a.participant_id AND m.active=1"+historyJoin(scope)+" WHERE "+scope,today,...args,...args)]);
  const practices=rows(b[1]),eligible=practices.filter(p=>p.finance_status!=='confirmed'||p.practice_date===today),id=body.practiceId||(viewOnly?eligible.filter(p=>p.practice_date>=today).sort((a,b)=>a.practice_date.localeCompare(b.practice_date)||a.start_time.localeCompare(b.start_time)||a.practice_id.localeCompare(b.practice_id))[0]?.practice_id:practices.at(-1)?.practice_id)||'',p=practices.find(x=>x.practice_id===id);
  if(viewOnly&&id&&!eligible.some(x=>x.practice_id===id))fail('not_found');

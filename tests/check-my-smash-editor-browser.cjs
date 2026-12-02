@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cp=require('node:child_process');
 const root=path.resolve(__dirname,'..'),assets=require('../scripts/app-native-legacy-assets.cjs').legacyAssets(root);
 const dir=fs.mkdtempSync(path.join(os.tmpdir(),'smash-editor-style-'));
-try{
+(async()=>{try{
  const html=assets['my-smash-gacha.html'].replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,'');
  for(const [,name] of html.matchAll(/href="([^"]+\.css)"/g)){assert.equal(typeof assets[name],'string');fs.writeFileSync(path.join(dir,name),assets[name]);}
  const js=String.raw`(()=>{const $=id=>document.getElementById(id),check=(v,m)=>{if(!v)throw Error(m);};try{
@@ -42,9 +42,9 @@ try{
  $('editorTest').textContent='EDITOR_STYLE_PASS';
  }catch(e){$('editorTest').textContent='EDITOR_STYLE_FAIL '+e.message;}})();`;
  fs.writeFileSync(path.join(dir,'index.html'),html.replace('</body>','<pre id="editorTest">PENDING</pre><script>'+js+'</script></body>'));
- for(const width of [390,900]){
-  let res;for(const bin of [process.env.CHROME_BIN,'google-chrome','chromium','chromium-browser'].filter(Boolean)){res=cp.spawnSync(bin,['--headless','--no-sandbox','--disable-dev-shm-usage','--disable-background-networking','--window-size='+width+',1000','--user-data-dir='+path.join(dir,'profile-'+width),'--dump-dom','file://'+path.join(dir,'index.html')],{encoding:'utf8',timeout:45000,maxBuffer:4*1024*1024});if(!res.error||res.error.code!=='ENOENT')break;}
-  assert.equal(res?.status,0,res?.error?.message||res?.stderr?.slice(-2000));const status=/<pre id="editorTest">([^<]*)<\/pre>/.exec(res.stdout)?.[1];assert.equal(status,'EDITOR_STYLE_PASS','width '+width+' '+status);
+ for(const width of [390,400,900]){
+  const bin=[process.env.CHROME_PATH,process.env.CHROME_BIN,'google-chrome','chromium','chromium-browser'].filter(Boolean).find(x=>cp.spawnSync('which',[x]).status===0);assert.ok(bin,'Chromium required');
+  await require('./exact-browser-fixture.cjs')({bin,file:path.join(dir,'index.html'),width,height:1000,profile:path.join(dir,'profile-'+width),resultId:'editorTest',expected:'EDITOR_STYLE_PASS'});
  }
- console.log('My Smash Chromium actual generated editor CSS: text contrast, compact thumbnails, touch targets, rarity preview/effects and 390/900px layout PASS');
-}finally{fs.rmSync(dir,{recursive:true,force:true});}
+ console.log('My Smash Chromium actual generated editor CSS: text contrast, compact thumbnails, touch targets, rarity preview/effects and exact CSS viewport 390/400/900px layout PASS');
+}finally{fs.rmSync(dir,{recursive:true,force:true});}})().catch(e=>{console.error(e);process.exitCode=1;});

@@ -42,3 +42,5 @@
 
 - [仕様優先順位](SPEC_PRIORITY_POLICY.md)・[承認境界](DEVELOPMENT_CONTINUITY_POLICY.md)・[配備とユーザー作業](DEPLOYMENT_AND_USER_ACTIONS.md)が優先。GitHubを正本とし、独立保全、旧47 API GAS_ONLY、旧Sheets/Form非移行、認証/権限/監査、結果不明時の非再送、無料枠・排他・最新main照合を維持。実データ・本番・旧環境・切替の個別承認を維持。
 - [2026-12-01 CP88までの索引と履歴の全文](https://github.com/hitoriojisan52/zenryoku-smash-staging/blob/61b741cda25fce2957e991190723054cb14e261a/docs/ACTIVE_TASK.md)にはCP参照、配備結果、未確認点をそのまま保存。ローカルでは `git show 61b741c:docs/ACTIVE_TASK.md` で参照。[SESSION_HANDOFF.md](SESSION_HANDOFF.md)の該当節、[第1〜124工程の保存版](archive/ACTIVE_TASK_through_phase124_20261123.md)も利用できる。
+
+- **リリース前品質改善 RELEASE-QA-20261202**：最小400dp必須・ユーザー承認済み。第1候補/残作業は [点検記録](RELEASE_QA_20261202.md)。統合/CI/検証配備は別確認。画像完成済み・大会休止・本番個別承認維持。

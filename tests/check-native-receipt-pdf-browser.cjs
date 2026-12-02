@@ -224,6 +224,7 @@ throw Error('unexpected path '+path);}};`;
   const b=await state();assert.ok(b.pixel[2]>240&&b.pixel[0]<20);
   await evalInPage('SMReceiptPdf.clear()');assert.equal((await state()).pixel,null);
   console.log('Actual Chromium PDF.js two-page canvas, colors, navigation and close: PASS');
+  {const id=++seq;const response=await new Promise(resolve=>{pending.set(id,resolve);ws.send(JSON.stringify({id,method:'Emulation.setDeviceMetricsOverride',params:{width:400,height:800,deviceScaleFactor:1,mobile:false}}));});assert.ok(!response.error);assert.equal(await evalInPage('innerWidth'),400);console.log('Release QA: functional ledger/visitor/attendance/roster/match fixtures start at exact 400 CSS px');}
   await evalInPage('ledgerTest.openOther()');
   assert.equal(await evalInPage('document.getElementById("ledgerEditTitle").textContent'),'📊 収支を修正');assert.equal(await evalInPage('document.getElementById("ledgerEditDescription").textContent'),'収支の内容を修正してください。');
   const old=await evalInPage('(()=>{const a=document.getElementById("ledgerReimbursementAmount"),f=document.getElementById("ledgerEditForm");f.noValidate=false;a.value="0";a.disabled=false;const invalid=ledgerTest.inspect();ledgerTest.click();a.disabled=true;a.value="";f.noValidate=true;return invalid;})()');
@@ -611,7 +612,7 @@ throw Error('unexpected path '+path);}};`;
   await evalInPage('monthTest.show([],"2026-11")');assert.deepEqual(await evalInPage('monthTest.snapshot()'),{month:'2026-11',options:['2026-11'],prev:true,next:true});
   console.log('Actual Chromium populated month navigation skips gaps, bounds, empty initial and select options PASS');
   // Render the exact generated markup and styles at mobile widths.
-  for(const width of [360,420,800]){
+  for(const width of [360,400,420,800]){
    const id=++seq;const response=await new Promise(resolve=>{pending.set(id,resolve);ws.send(JSON.stringify({id,method:'Emulation.setDeviceMetricsOverride',params:{width,height:740,deviceScaleFactor:1,mobile:false}}));});assert.ok(!response.error);
    for(const [route,root,select,refresh] of [['visitor','d1AllVisitorDialog','d1AllVisitorPractice','d1AllVisitorRefresh'],['participant','participantViewShell','participantViewPractice','participantViewRefresh'],['notice','d1NoticeHistory','d1NoticeMonth','d1NoticeRefresh']]){
     await evalInPage('location.href="/native-layout-'+route+'-test";true');
@@ -620,8 +621,8 @@ throw Error('unexpected path '+path);}};`;
     assert.equal(geometry.width,width);assert.ok(geometry.root>=Math.min(width-12,route==='participant'?680:500)-1,JSON.stringify(geometry));assert.ok(geometry.left>=0&&geometry.right<=width+1&&geometry.select>150,JSON.stringify(geometry));assert.ok(geometry.ordered&&geometry.sameLine&&geometry.rightAligned&&!geometry.overflow,JSON.stringify(geometry));
    }
   }
-  console.log('Actual Chromium roster and notification history layouts: 360/420/800px, widened shell, adjacent right refresh, no overflow PASS');
-  for(const width of [420,800,1100]){
+  console.log('Actual Chromium roster and notification history layouts: 360/400/420/800px, widened shell, adjacent right refresh, no overflow PASS');
+  for(const width of [400,420,800,1100]){
    const id=++seq;const response=await new Promise(resolve=>{pending.set(id,resolve);ws.send(JSON.stringify({id,method:'Emulation.setDeviceMetricsOverride',params:{width,height:740,deviceScaleFactor:1,mobile:false}}));});assert.ok(!response.error);
    await evalInPage('location.href="/sky-layout-test";true');
    await until(async()=>{try{return await evalInPage('location.pathname==="/sky-layout-test"&&document.readyState==="complete"');}catch{return false;}});
@@ -636,10 +637,10 @@ throw Error('unexpected path '+path);}};`;
 
 
   }
-  console.log('Sky responsive information density: real generated home/cash DOM at 420/800/1100px, single-column roster and two-column cash, no page overflow PASS');
+  console.log('Sky responsive information density: real generated home/cash DOM at 400/420/800/1100px, single-column roster and two-column cash, no page overflow PASS');
   // Verify actual painted pixels in the top gutter, not merely CSS declarations.
   // Exercise the real generated dialogs, including narrow phones.
-  for(const width of [360,420,800,1100]){
+  for(const width of [360,400,420,800,1100]){
    const id=++seq;const response=await new Promise(resolve=>{pending.set(id,resolve);ws.send(JSON.stringify({id,method:'Emulation.setDeviceMetricsOverride',params:{width,height:740,deviceScaleFactor:1,mobile:false}}));});assert.ok(!response.error);
    await evalInPage('location.href="/sky-layout-test";true');
    await until(async()=>{try{return await evalInPage('location.pathname==="/sky-layout-test"&&document.readyState==="complete"');}catch{return false;}});
@@ -653,11 +654,11 @@ throw Error('unexpected path '+path);}};`;
     await evalInPage('document.getElementById('+JSON.stringify(dialogId)+').close();document.getElementById("stickyMaskFixture").remove();true');
    }
   }
-  console.log('Sky sticky dialog top gutter: real Chromium painted white, fixed header and Close hit target at 360/420/800/1100px PASS');
+  console.log('Sky sticky dialog top gutter: real Chromium painted white, fixed header and Close hit target at 360/400/420/800/1100px PASS');
   // Actual standalone visitor cards with three admin actions. Test both fold
   // width and wide tablet, not just the outer shell or a fabricated button.
   // Preserve the existing compact 30px stage-ui button-height contract.
-  for(const width of [420,680,800,1100]){
+  for(const width of [400,420,680,800,1100]){
    const id=++seq;const response=await new Promise(resolve=>{pending.set(id,resolve);ws.send(JSON.stringify({id,method:'Emulation.setDeviceMetricsOverride',params:{width,height:740,deviceScaleFactor:1,mobile:false}}));});assert.ok(!response.error);
    await evalInPage('location.href="/standalone-admin-test";true');
    await until(async()=>{try{return await evalInPage('location.pathname==="/standalone-admin-test"&&document.querySelectorAll("#visitorAdminCards article").length===14&&!document.getElementById("visitorAdminRefresh").disabled');}catch{return false;}});
@@ -676,7 +677,7 @@ throw Error('unexpected path '+path);}};`;
   // Actual management-dialog and standalone HTML: compact right-aligned actions,
   // shared refresh/close header and mocked SDK call, no real LINE message.
   {
-   for(const width of [320,360,680,920]){
+   for(const width of [320,360,400,680,920]){
    const id=++seq;const response=await new Promise(resolve=>{pending.set(id,resolve);ws.send(JSON.stringify({id,method:'Emulation.setDeviceMetricsOverride',params:{width,height:740,deviceScaleFactor:1,mobile:false}}));});assert.ok(!response.error);
    for(const url of ['/sky-layout-test','/sky-schedule-layout-test']){
     await evalInPage('location.href='+JSON.stringify(url)+';true');
@@ -713,13 +714,15 @@ throw Error('unexpected path '+path);}};`;
   console.log('Manual member registration: generated 360px developer form, role visibility, identity confirmation, success/reset, unknown/lookup and close PASS');
   // Shared select availability colors, actual generated markup/styles across all
   // entry routes (including management dialog and standalone pages, and dark gacha).
-  {
+  for(const width of [360,400]){
+   const id=++seq;const response=await new Promise(resolve=>{pending.set(id,resolve);ws.send(JSON.stringify({id,method:'Emulation.setDeviceMetricsOverride',params:{width,height:800,deviceScaleFactor:1,mobile:false}}));});assert.ok(!response.error);
    const pages=['live.html','registration.html','attendance.html','visitor.html','visitor-admin.html','schedule-master.html','participants.html','participants-tall.html','match.html','match-view.html','guest.html','my-smash.html','my-smash-gacha.html'];
    let checked=0;
    for(const name of pages){
     const url='/sky-select-state/'+name;
     await evalInPage('location.href='+JSON.stringify(url)+';true');
     await until(async()=>{try{return await evalInPage('location.pathname==='+JSON.stringify(url)+'&&document.readyState==="complete"');}catch{return false;}});
+    assert.equal(await evalInPage("innerWidth"),width);
     const result=await evalInPage(`(()=>{const controls=[...document.querySelectorAll("select")],errors=[];for(const e of controls){
       const before=e.disabled,aria=e.getAttribute("aria-disabled"),value=e.value,options=e.options.length;
       const read=()=>{const s=getComputedStyle(e);return {bg:s.backgroundColor,fg:s.color,scheme:s.colorScheme};};
@@ -733,10 +736,10 @@ throw Error('unexpected path '+path);}};`;
     assert.deepEqual(result.errors,[],JSON.stringify({name,result}));checked+=result.count;
     if(['live.html','schedule-master.html','visitor.html','visitor-admin.html','match.html','my-smash-gacha.html'].includes(name))assert.ok(result.count>0,name);
    }
-   assert.ok(checked>=30,checked);console.log('Sky select states: actual generated pages, '+checked+' select controls, active white/disabled gray and restored value/state PASS');
+   assert.ok(checked>=30,checked);console.log('Sky select states: exact '+width+' CSS px, actual generated pages, '+checked+' select controls, active white/disabled gray and restored value/state PASS');
   }
   // Read-only fixture: actual generated header/selector layout, including initial member dialog before data arrives.
-  for(const width of [360,680]){
+  for(const width of [360,400,680]){
    const id=++seq;const response=await new Promise(resolve=>{pending.set(id,resolve);ws.send(JSON.stringify({id,method:'Emulation.setDeviceMetricsOverride',params:{width,height:800,deviceScaleFactor:1,mobile:false}}));});assert.ok(!response.error);
    for(const name of ['live.html','registration.html','attendance.html','my-smash.html','my-smash-gacha.html']){
     const url='/sky-select-state/'+name;await evalInPage('location.href='+JSON.stringify(url)+';true');
@@ -753,7 +756,36 @@ throw Error('unexpected path '+path);}};`;
     assert.deepEqual(result,[],JSON.stringify({name,width,result}));
    }
   }
-  console.log('D1 toolbar layout: initial screen/header and selector order at 360/680px PASS');
+  console.log('D1 toolbar layout: initial screen/header and selector order at 360/400/680px PASS');
+  // Read-only layout smoke for the complete generated release-page inventory.
+  // Script-free markup intentionally tests layout shells, not real auth or workflow.
+  // A shortened viewport models reduced usable height, not an actual IME.
+  for(const height of [800,480]){
+   const id=++seq;const response=await new Promise(resolve=>{pending.set(id,resolve);ws.send(JSON.stringify({id,method:'Emulation.setDeviceMetricsOverride',params:{width:400,height,deviceScaleFactor:1,mobile:false}}));});assert.ok(!response.error);
+   const pages=['live.html','registration.html','attendance.html','visitor.html','visitor-admin.html','schedule-master.html','participants.html','participants-tall.html','match.html','match-view.html','guest.html','my-smash.html','my-smash-gacha.html'];
+   let count=0,skipped=[];
+   for(const name of pages){
+    const url='/sky-select-state/'+name;await evalInPage('location.href='+JSON.stringify(url)+';true');
+    await until(async()=>{try{return await evalInPage('location.pathname==='+JSON.stringify(url)+'&&document.readyState==="complete"');}catch{return false;}});
+    assert.equal(await evalInPage('innerWidth'),400);assert.equal(await evalInPage('innerHeight'),height);
+    const result=await evalInPage('(()=>{const issues=[],skipped=[],seen=[];const fit=r=>r.left>=-1&&r.right<=innerWidth+1;const inspect=(root,label)=>{const r=root.getBoundingClientRect();if(!fit(r))issues.push([label,"bounds",r.left,r.right]);if(root.tagName==="DIALOG"&&(r.top< -1||r.bottom>innerHeight+1))issues.push([label,"height",r.top,r.bottom]);};if(document.documentElement.scrollWidth>innerWidth+1)issues.push(["page","overflow",document.documentElement.scrollWidth]);for(const d of document.querySelectorAll("dialog[id]")){if(d.hidden||d.closest("[hidden]")||["d1TournamentDialog","d1TournamentConfirm"].includes(d.id)){skipped.push(d.id);continue;}if(d.open)d.close();d.showModal();const r=d.getBoundingClientRect();if(!r.width||!r.height){skipped.push(d.id);d.close();continue;}seen.push(d.id);inspect(d,d.id);for(const b of d.querySelectorAll("button,input:not([type=hidden]),select,textarea,summary")){const v=b.getBoundingClientRect();if(v.width&&v.height&&!fit(v))issues.push([d.id,b.id||b.tagName,"control bounds",v.left,v.right]);}d.close();}return {issues,skipped,seen};})()');
+    assert.deepEqual(result.issues,[],JSON.stringify({name,height,result}));count+=result.seen.length;skipped.push(...result.skipped.map(x=>name+':'+x));
+   }
+   assert.ok(count>0);console.log('Release QA exact 400x'+height+' CSS px: 13 generated page shells, '+count+' rendered dialog shells; hidden/paused/zero geometry skipped '+JSON.stringify(skipped)+' PASS');
+  }
+  // The initially hidden gacha dialog must be tested through its actual
+  // controller, not counted as a visible static shell. No real draw or art I/O.
+  for(const height of [800,480]){
+   const command=async(method,params)=>{const id=++seq;const response=await new Promise(resolve=>{pending.set(id,resolve);ws.send(JSON.stringify({id,method,params}));});assert.ok(!response.error,JSON.stringify(response.error));};
+   await command('Emulation.setDeviceMetricsOverride',{width:400,height,deviceScaleFactor:1,mobile:false});
+   await command('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
+   const url='/sky-select-state/my-smash-gacha.html';await evalInPage('location.href='+JSON.stringify(url)+';true');
+   await until(async()=>{try{return await evalInPage('location.pathname==='+JSON.stringify(url)+'&&document.readyState==="complete"');}catch{return false;}});
+   const result=await evalInPage('(async()=>{const $=id=>document.getElementById(id),load=src=>new Promise((ok,no)=>{const s=document.createElement("script");s.src="/"+src;s.onload=ok;s.onerror=no;document.head.append(s);}),wait=async f=>{for(let i=0;i<80;i++){if(f())return true;await new Promise(r=>setTimeout(r,25));}return false;};const issues=[];const check=(v,m)=>{if(!v)issues.push(m);};$("smashGacha").hidden=false;const d=$("smashReveal"),tap=$("smashRevealTap"),skip=$("smashSkip"),art=$("smashRevealArt"),card=d.querySelector(".smash-reveal-card");const fit=e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0&&r.left>=-1&&r.right<=innerWidth+1;};const reach=e=>{e.scrollIntoView({block:"nearest"});const r=e.getBoundingClientRect(),x=(r.left+r.right)/2,y=Math.max(1,Math.min(innerHeight-1,(r.top+r.bottom)/2)),hit=document.elementFromPoint(x,y);return fit(e)&&r.top<innerHeight&&r.bottom>0&&(hit===e||e.contains(hit));};const canvas=document.createElement("canvas");canvas.width=canvas.height=320;const ctx=canvas.getContext("2d");ctx.fillStyle="#2577ba";ctx.fillRect(0,0,320,320);const uri=canvas.toDataURL("image/jpeg"),base64=uri.split(",")[1];let calls=0;window.SMD1MySmashArt={image(){const im=new Image();im.src=uri;return im;}};await load("d1-my-smash-uniform-logo.js");await load("d1-my-smash-court.js");await load("d1-my-smash-reveal.js");const reveal=SMD1MySmashReveal.create({changed(){},call:async(path,body)=>{calls++;if(path!=="image/read"||body.cardId!=="QA-PRIVATE"||body.viewerKey!=="fixture")throw Error("unexpected request");if(calls===1)throw Error("fixture image unavailable");return {image:{base64,bytes:atob(base64).length}};}});reveal.controls(false);check(innerWidth===400&&matchMedia("(prefers-reduced-motion: reduce)").matches,"viewport/motion");for(const rarity of ["N","R","SR","UR","LR"]){const name="架空カード名称".repeat(5);reveal.show({rarity,name,artKey:"fixture",creatorKana:"カクウソウサクシャ"});check(d.open&&!tap.hidden&&fit(d)&&reach(tap),rarity+" waiting");tap.click();check(!$("smashRevealResult").hidden&&$("smashRevealRarity").textContent===rarity&&$("smashRevealText").textContent===name&&fit(card),rarity+" result");check(reach(skip)&&skip.textContent==="閉じる",rarity+" close reach");skip.click();check(!d.open&&d.hidden&&!reveal.active()&&!art.childNodes.length,rarity+" close cleanup");}check(calls===0,"fixed art no API");reveal.show({rarity:"UR",name:"架空登録画像",cardId:"QA-PRIVATE",viewerKey:"fixture",hasImage:true});skip.click();check(await wait(()=>!!art.querySelector("button")),"image failure/retry");check(!art.querySelector("img")&&art.textContent.includes("画像を取得できませんでした"),"never substitute default art");art.querySelector("button")?.click();check(await wait(()=>!!art.querySelector("img")),"retry recovered");check(calls===2&&fit(card)&&reach(skip),"private image result and close");skip.click();check(!d.open&&!reveal.active()&&!art.childNodes.length,"private close cleanup");return {issues,calls,width:innerWidth,height:innerHeight};})()');
+   assert.deepEqual(result,{issues:[],calls:2,width:400,height},JSON.stringify(result));
+   await command('Emulation.setEmulatedMedia',{features:[]});
+   console.log('Release QA gacha reveal actual controller at 400x'+height+' CSS px: five rarities waiting/result/close, long names, private image fail/retry, no draw or fallback art PASS');
+  }
   // Both application sprite delivery and all six distinct V8 image layouts.
   await evalInPage('location.href="/sky-layout-test";true');
   await until(async()=>{try{return await evalInPage('location.pathname==="/sky-layout-test"&&document.readyState==="complete"');}catch{return false;}});
