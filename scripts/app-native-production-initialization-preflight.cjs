@@ -33,30 +33,35 @@ async function collectQuota({account,token,fetcher=fetch,clock=Date.now,readD1=c
 // One-shot closed deployment orchestration. This library has no command-line
 // entrypoint: a separately reviewed manual Environment workflow must supply
 // authenticated live witnesses and explicit user approval. No release route.
-async function prepareClosedDeployment({env,privateTarget,ownerLineUserId,lineSecret,seed,read,proveMain,transport,inspectSchema,readQuota,verifyReceipt,verifyLine,clock=Date.now,report=()=>{}}={}){
+async function prepareClosedDeployment({env,privateTarget,ownerLineUserId,lineSecret,seed,read,proveMain,transport,inspectSchema,readQuota,verifyReceipt,verifyLine,verifyExecution,clock=Date.now,report=()=>{}}={}){
  if(env?.ZS_APP_PROD_INITIALIZATION_APPROVAL!=='production-initialization-deploy'||env.GITHUB_EVENT_NAME!=='workflow_dispatch'||env.GITHUB_RUN_ATTEMPT!=='1'||env.GITHUB_REF!=='refs/heads/main'||env.GITHUB_SHA!==env.ZS_APP_PROD_EXPECTED_SHA)fail('APPROVAL');
- if([proveMain,inspectSchema,readQuota,verifyReceipt,verifyLine,read].some(f=>typeof f!=='function')||typeof transport?.surface!=='function'||typeof transport?.uploadClosed!=='function')fail('DEPENDENCIES');
+ if([proveMain,inspectSchema,readQuota,verifyReceipt,verifyLine,verifyExecution,read].some(f=>typeof f!=='function')||typeof transport?.surface!=='function'||typeof transport?.uploadClosed!=='function')fail('DEPENDENCIES');
  const revision=env.GITHUB_SHA;
+ if(env.ZS_APP_PROD_FREE_CONFIRMED!=='true'||env.ZS_APP_PROD_SCOPE_CONFIRMED!=='true'||!await verifyExecution({revision,environment:'app-native-business-production',mode:'deploy'}))fail('ATTESTATION');
  if(!await proveMain(revision))fail('MAIN_CHANGED');
  const s=await transport.surface();
  if(!s.empty||s.publicEnabled!==false||s.previewEnabled!==false||s.routesEmpty!==true||s.cronEmpty!==true||privateTarget?.accountId!==env.ZS_APP_PROD_ACCOUNT_ID||privateTarget?.databaseId!==s.databaseId||privateTarget?.revision!==revision)fail('TARGET');
- // Check private inputs before any D1 reads, not after a partial deployment.
+ // Validate private inputs before D1 reads or a partial deployment.
  const {prepareInitializationPackage}=require('./app-native-production-initialization-package.cjs');
  const line=await verifyLine({target:privateTarget});
  const receipt=await verifyReceipt({target:privateTarget});
  if(!line||receipt!==true)fail('DEPENDENCY_PROOF');
+ const plannedAt=clock(),plannedFrom=Math.floor(plannedAt/1000);
+ const packInput={input:privateTarget,line,ownerLineUserId,seed,lineSecret,mode:'active',read};
+ // First build verifies the real module graph and private input before SQL reads.
+ const candidate=prepareInitializationPackage({...packInput,from:plannedFrom,until:plannedFrom+1800,now:plannedAt});
  const q=await readQuota();verifyCombinedQuota(q,clock());
  const schema=await inspectSchema({quota:q.d1,databaseId:s.databaseId});
  if(schema?.state!=='verified')fail('SCHEMA');
  if(!await proveMain(revision))fail('MAIN_CHANGED');
  const now=clock();verifyCombinedQuota(q,now);
  const from=Math.floor(now/1000);
- const pack=prepareInitializationPackage({input:privateTarget,line,ownerLineUserId,seed,lineSecret,mode:'active',from,until:from+1800,now,read});
+ const pack=prepareInitializationPackage({...packInput,from,until:from+1800,now});
+ if(pack.digest!==candidate.digest)fail('PACKAGE_CHANGED');
  report('PREFLIGHT_VERIFIED',{revision,d1Reads:q.d1.rowsRead,d1Writes:q.d1.rowsWritten,workerRequests:q.worker.requests});
  const observed={revision,workerId:s.workerId,databaseId:s.databaseId,targetVerified:true,exclusive:true,previewEnabled:false,routesEmpty:true,cronEmpty:true,freePlan:true,publicEnabled:false,codeState:'empty',schemaVerified:true,ownerVerified:true,lineTargetVerified:true,receiptVerified:true};
- // Caller must prove Environment/lease and free-plan attestation before
- // constructing the transport. Never infer those proofs from JSON input.
- if(env.ZS_APP_PROD_FREE_CONFIRMED!=='true'||env.ZS_APP_PROD_SCOPE_CONFIRMED!=='true')fail('ATTESTATION');
+ // Recheck the execution witness immediately before the one mutation.
+ if(!await verifyExecution({revision,environment:'app-native-business-production',mode:'deploy'}))fail('ATTESTATION');
  await transport.uploadClosed({pack,observed,quota:q.d1,approval:'production-initialization-deploy'});
  return {state:'closed-upload-verified',revision,packageDigest:pack.digest,window:pack.window};
 }
