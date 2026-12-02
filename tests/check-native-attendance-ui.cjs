@@ -51,6 +51,7 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),path=require('n
   document.body.dataset.liffId='';ui.scheduleShareReady(true);assert.equal(button.disabled,true);
  }
  console.log('Schedule LINE share: both actual markup and bindings, shared handler, public URI, success/cancel/unknown/unavailable/admin gate PASS');
+ await require('./check-member-roster-browser.cjs')(assets);
  await require('./check-tournament-device-ui.cjs')(assets);
  await require('./check-my-smash-device-ui.cjs')(assets);
  await require('./check-my-smash-gacha-ui.cjs')(assets);
