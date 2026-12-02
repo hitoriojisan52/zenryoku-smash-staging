@@ -31,6 +31,9 @@
 
 ## 本番構築準備（2026-12-01 承認）
 
+- **GEN5 所有権移管確認（2026-12-03）**：団体owner・全力IT直下・空・同名shortcutなし・link共有をDrive実metadata確認。ユーザー移動後に親/検証のACLへ団体writerが継承、旧検証の厳密ACL guardが領収書を拒否する懸念（未実測、旧変更は別承認）。本番だけ3 user＋link reader、既存principal/role pinと団体owner確認へ適応。実団体OAuth・新規GAS配備は未実施。次は最終CI・保全→団体API/OAuth設定。旧個人GAS不採用、CP111/Full1/47 GAS_ONLY維持。
+
+
 - **GEN5（最新ユーザー承認）**：本番から個人依存排除。GEN4個人名義の閉鎖補助GASは不採用・未認可/未接続のまま保留。旧作成承認/個人OAuth経路廃止、団体専用GAS OAuthと本番Environment・別内部キーv2・認証者照合へ変更。全力IT配下の空本番子フォルダだけ団体へ所有権移管、親/旧/検証共有不変。実ACL確認まで生成/配備停止。次の本人操作は移管承諾と団体GAS API/OAuth初回設定。CP111再適用禁止、Full1、追加認証なし、47 GAS_ONLY維持。
 
 

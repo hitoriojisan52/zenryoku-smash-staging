@@ -10,15 +10,15 @@ reject(()=>receiptKey('short'));reject(()=>prepareProductionReceipt(src.replace(
 reject(()=>assertProductionGoogleAccount({loggedIn:false}));reject(()=>assertProductionGoogleAccount({loggedIn:true,email:'other@example.test'}));reject(()=>assertProductionGoogleAccount({loggedIn:true}));ok(/^[a-f0-9]{64}$/.test(target.accountHash));
 const oldKey=crypto.createHmac('sha256',seed).update('zs-app-production-receipt-gas-v1').digest('hex');ok(key!==oldKey);
 const wf=fs.readFileSync(path.join(root,'.github/workflows/app-native-production-receipt.yml'),'utf8'),sh=fs.readFileSync(path.join(root,'scripts/app-native-production-receipt-provision.sh'),'utf8'),generator=fs.readFileSync(path.join(root,'scripts/app-native-production-receipt.cjs'),'utf8');
-ok(!/staging-gas|GAS_STAGE_|20261202-prd-receipt-locked-only/.test(wf));ok(!/GAS_STAGE_|20261202-prd-receipt-locked-only/.test(sh));ok(wf.includes('secrets.ZS_APP_PROD_GAS_CLASPRC_JSON'));ok(sh.indexOf('verify-account')<sh.indexOf('clasp --json create-script'));ok(generator.includes("if(!organizationAclReady)fail('OWNER_TRANSFER_PENDING')"));
+ok(!/staging-gas|GAS_STAGE_|20261202-prd-receipt-locked-only/.test(wf));ok(!/GAS_STAGE_|20261202-prd-receipt-locked-only/.test(sh));ok(wf.includes('secrets.ZS_APP_PROD_GAS_CLASPRC_JSON'));ok(sh.indexOf('verify-account')<sh.indexOf('clasp --json create-script'));ok(!generator.includes("OWNER_TRANSFER_PENDING"));
 const g=prepareProductionReceipt(src,manifest);eq(g.manifest,manifest);ok(!g.code.includes('1iYG1uPyYp5MbZ5Ju4kuszFH-gDDBJy-s'));ok(!g.code.includes('authorizeNativeReceiptStage'));ok(g.code.includes(target.folderHash));
-const fixture='fictional-production-folder',hash=crypto.createHash('sha256').update(fixture).digest('hex');
+const fixture='fictional-production-folder',hash=crypto.createHash('sha256').update(fixture).digest('hex'),ownerEmail='org@example.test',ownerHash=crypto.createHash('sha256').update(ownerEmail).digest('hex');
 const props=new Map(),p={getProperty:k=>props.get(k)??null,setProperty:(k,v)=>props.set(k,v)};
 let locked=false,reads=0,lists=0,found=[{id:fixture}],nextPageToken,folderParent=target.parent,canAdd=true;
-const acl=()=>[{id:'anyone',type:'anyone',role:'reader',allowFileDiscovery:false},{id:'a',type:'user',role:'owner'},{id:'b',type:'user',role:'writer'}];
-let parentAcl=acl(),folderAcl=acl();
+const acl=(parent=false)=>[{id:'anyone',type:'anyone',role:'reader',allowFileDiscovery:false},{id:'a',type:'user',role:parent?'writer':'owner',emailAddress:ownerEmail},{id:'b',type:'user',role:parent?'owner':'writer',emailAddress:'parent@example.test'},{id:'c',type:'user',role:'writer',emailAddress:'editor@example.test'}];
+let parentAcl=acl(true),folderAcl=acl();
 const context=vm.createContext({PropertiesService:{getScriptProperties:()=>p},LockService:{getScriptLock:()=>({tryLock(){if(locked)return false;locked=true;return true;},releaseLock(){locked=false;}})},ContentService:{MimeType:{JSON:'json'},createTextOutput:s=>({s,setMimeType(){return this;}})},Utilities:{DigestAlgorithm:{SHA_256:'SHA_256'},Charset:{UTF_8:'UTF-8'},newBlob:s=>({getBytes:()=>Array.from(Buffer.from(s))}),computeDigest:(_,b)=>Array.from(crypto.createHash('sha256').update(Buffer.from(b)).digest()),computeHmacSha256Signature:(s,k)=>Array.from(crypto.createHmac('sha256',k).update(s).digest())}});
-vm.runInContext(g.code.replace('__RECEIPT_BOOTSTRAP_COMMITMENT__',commit).replace(target.folderHash,hash),context);
+vm.runInContext(g.code.replace('__RECEIPT_BOOTSTRAP_COMMITMENT__',commit).replace(target.folderHash,hash).split(target.accountHash).join(ownerHash),context);
 const meta=q=>{reads++;if(q.startsWith('drive/v3/files?')){lists++;assert.equal(new URL('https://fixture/'+q).searchParams.get('q'),"'"+target.parent+"' in parents and trashed=false and mimeType='application/vnd.google-apps.folder' and name='"+target.name+"'");return {files:found,nextPageToken};}
 const id=q.split('/')[3].split('?')[0];assert.ok([target.parent,fixture].includes(id));if(q.includes('/permissions?'))return {permissions:id===target.parent?parentAcl:folderAcl};return {id,mimeType:'application/vnd.google-apps.folder',trashed:false,parents:[folderParent],capabilities:{canAddChildren:canAdd}}};
 context.receiptJson_=meta;context.receiptParallel_=paths=>paths.map(meta);
@@ -28,6 +28,9 @@ for(const bad of [[],[{id:'fictional-wrong-folder'}],[{id:fixture},{id:'duplicat
 found=[{id:fixture}];nextPageToken='more';reject(()=>context.authorizeNativeReceiptProduction());nextPageToken=undefined;
 folderParent='wrong';reject(()=>context.authorizeNativeReceiptProduction());folderParent=target.parent;
 canAdd=false;reject(()=>context.authorizeNativeReceiptProduction());canAdd=true;
+folderAcl=acl().filter(x=>x.id!=='c');reject(()=>context.authorizeNativeReceiptProduction());eq(props.size,0);
+folderAcl=acl(true);reject(()=>context.authorizeNativeReceiptProduction());eq(props.size,0);
+folderAcl=acl().map(x=>x.id==='a'?{...x,emailAddress:undefined}:x);reject(()=>context.authorizeNativeReceiptProduction());eq(props.size,0);
 folderAcl=[...acl(),{id:'extra',type:'user',role:'reader'}];reject(()=>context.authorizeNativeReceiptProduction());eq(props.size,0);folderAcl=acl();
 eq(context.authorizeNativeReceiptProduction(),'Receipt storage permission and folder verified');eq(props.get('ZS_RECEIPT_STAGE'),target.marker);eq(props.get('ZS_PROD_RECEIPT_FOLDER_ID'),fixture);eq(props.has('ZS_RECEIPT_KEY'),false);
 const before=reads,listed=lists;eq(post({bootstrapKey:'f'.repeat(64),nonce}),{ok:false});eq(reads,before);
@@ -36,5 +39,8 @@ function signed(action,payload={},k=key){const body=JSON.stringify({v:1,action,a
 const probe=post(signed('probe'));eq(JSON.parse(probe.body).data,{ready:true,storage:'approved-receipt-folder',revision:'receipt-management-v3',trashSupported:true});eq(lists,listed);
 const blockedReads=reads;eq(post(signed('probe',{},'f'.repeat(64))),{ok:false});eq(reads,blockedReads);
 folderAcl=acl().map(x=>x.id==='b'?{...x,id:'unknown'}:x);eq(JSON.parse(post(signed('probe')).body).ok,false);folderAcl=acl();eq(JSON.parse(post(signed('probe')).body).ok,true);
+folderAcl=acl(true);eq(JSON.parse(post(signed('probe')).body).ok,false);folderAcl=acl();
+parentAcl=acl();eq(JSON.parse(post(signed('probe')).body).ok,false);parentAcl=acl(true);
+eq(JSON.parse(post(signed('probe')).body).ok,true);
 props.set('ZS_PROD_RECEIPT_FOLDER_ID','wrong-folder-identifier');const b=reads;eq(JSON.parse(post(signed('probe')).body).ok,false);eq(reads,b);eq(lists,listed);
 console.log('Production receipt: shared ACL, exact folder pin, no repeated discovery, isolated key and locked bootstrap: '+n+' checks PASS');

@@ -2,8 +2,8 @@
 // Render production-only helper from the reviewed stage source.
 // The public source contains a fingerprint, not a link-sharing folder ID.
 const target=Object.freeze({parent:'1Tmbwpyh94jTdq2xnVe2Qd8hDZk94fkI0',name:'全力☆スマッシュ_本番用領収書',folderHash:'3062e3ee2788a690f9acbba6673c745c4af135e81f4b0b9a7d167e6a015b9321',title:'全力☆スマッシュ 領収書専用補助GAS（本番・団体）',retiredTitle:'全力☆スマッシュ 領収書専用補助GAS（本番）',accountHash:'ae3c9bc8008a58d0cc747a327960d4408d7cbd8218067ea1cd41bf9990e49a55',marker:'native-production-receipt-v2'});
-// Remove only after the real folder ownership and inherited ACL have been reviewed.
-const organizationAclReady=false;
+// GEN5: real metadata confirms organization owner, original parent and
+// three user principals + non-discoverable link reader.
 const fail=c=>{throw Error('PRODUCTION_RECEIPT_NO_GO_'+c)};
 function prepareProductionReceipt(source,manifest){
  const replace=(s,a,b,n=1)=>{if(typeof s!=='string'||s.split(a).length!==n+1)fail('SOURCE_DRIFT');return s.split(a).join(b)};
@@ -17,6 +17,23 @@ function prepareProductionReceipt(source,manifest){
  code=replace(code,'ZS_STAGE_RECEIPT_FOLDER_','ZS_PROD_RECEIPT_FOLDER_',8);
  code=replace(code,'native-stage-receipt-v1',target.marker,4);
  code=replace(code,'authorizeNativeReceiptStage','authorizeNativeReceiptProduction');
+ // Preserve principal comparison and immutable ACL pins, adapting the actual
+ // shared parent/child to three named users rather than two.
+ code=replace(code,'a.permissions.length!==3','a.permissions.length!==4');
+ code=replace(code,'})).size!==3','})).size!==4');
+ code=replace(code,"x.type==='user'&&x.role==='writer';}).length!==1","x.type==='user'&&x.role==='writer';}).length!==2");
+ code=replace(code,'permissions(id,type,role,allowFileDiscovery,deleted)','permissions(id,type,role,allowFileDiscovery,deleted,emailAddress)');
+ code=replace(code,"// Every resource still requires exactly one owner, one writer and one","// Every resource requires exactly one owner, two writers and one");
+ // Reuse the existing ACL response to check actual folder/file owner.
+ code=replace(code,'function receiptAcl_(id){',[
+  'function receiptOrganizationOwner_(a){',
+  " var owner=a.permissions.filter(function(x){return x.type==='user'&&x.role==='owner';})[0];",
+  " if(typeof owner?.emailAddress!=='string'||!receiptSame_(receiptSha_(Utilities.newBlob(owner.emailAddress.trim().toLowerCase()).getBytes()),"+JSON.stringify(target.accountHash)+"))receiptFail_('OWNER_ACCOUNT');",
+  '}',
+  'function receiptAcl_(id){'
+ ].join('\n'));
+ code=replace(code," if(receiptAclPrincipals_(a)!==receiptAclPrincipals_(b))"," receiptOrganizationOwner_(v[2]);\n if(receiptAclPrincipals_(a)!==receiptAclPrincipals_(b))");
+ code=replace(code," var fileAcl=receiptAclValue_(v1[1]);"," var fileAcl=receiptAclValue_(v1[1]);\n receiptOrganizationOwner_(v1[1]);");
  code=replace(code,'function receiptFolder_(p,initialize){',[
   '// Discover the unique approved folder once during owner authorization.',
   'function receiptTargetFolder_(p,initialize){',
@@ -57,7 +74,6 @@ if(require.main===module){try{
  }else if(mode==='commitment'){
   fs.appendFileSync(process.env.GITHUB_OUTPUT,'public_commitment='+commitment(process.env.ZS_APP_PROD_KEY_SEED)+'\n');
  }else if(mode==='generate'){
-  if(!organizationAclReady)fail('OWNER_TRANSFER_PENDING');
   const out=process.argv[3],c=process.env.RECEIPT_BOOTSTRAP_COMMITMENT;if(!out||fs.existsSync(out)||!/^[a-f0-9]{64}$/.test(c||''))fail('DESTINATION');
   const p=prepareProductionReceipt(fs.readFileSync(path.join(root,'gas-native-receipt-stage/Code.gs'),'utf8'),fs.readFileSync(path.join(root,'gas-native-receipt-stage/appsscript.json'),'utf8'));
   fs.mkdirSync(out,{mode:0o700});fs.writeFileSync(path.join(out,'Code.js'),p.code.replace('__RECEIPT_BOOTSTRAP_COMMITMENT__',c),{flag:'wx',mode:0o600});fs.writeFileSync(path.join(out,'appsscript.json'),p.manifest,{flag:'wx',mode:0o600});
