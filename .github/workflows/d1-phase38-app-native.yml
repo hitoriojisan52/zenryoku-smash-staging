@@ -9,6 +9,8 @@ on:
       - 'tests/check-d1-app-native-schedule-*'
       - 'tests/check-d1-app-native-auth-bff.cjs'
       - 'scripts/app-native-production-target.cjs'
+      - 'scripts/app-native-production-initialization-package.cjs'
+      - 'tests/check-app-native-production-initialization-package.cjs'
       - 'scripts/app-native-production-receipt.cjs'
       - 'scripts/app-native-production-receipt-provision.sh'
       - 'scripts/app-native-production-receipt-discover.sh'
@@ -56,6 +58,7 @@ jobs:
       - name: Rehearse isolated production target and empty database (offline only)
         run: |
           node tests/check-app-native-production-target.cjs
+          node tests/check-app-native-production-initialization-package.cjs
           node tests/check-app-native-production-empty-resources.cjs
           node tests/check-app-native-production-schema.cjs
           node tests/check-native-receipt-helper-bootstrap.cjs
