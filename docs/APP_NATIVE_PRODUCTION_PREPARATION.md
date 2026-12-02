@@ -76,3 +76,11 @@
 - [実画面報告](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7321067414)：旧「全力☆スマッシュ 練習連絡」Messaging API channel 2012596717、provider 2005805063、bot basic ID @983lkprz。ユーザー提示画面の照合であり、実API再取得ではない。旧GAS webhook有効・再送OFF・エラー統計OFF・グループ参加OFF・応答メッセージON・あいさつOFF・privacy policy URLなし。旧Webhook完全URL・メール・個人ID・秘密は公開記録へ複製しない。
 - 上記3識別子を固定した限定例外のみ許可。旧Messagingは保護一覧必須、Loginの再利用は禁止、stage ID/その他保護資源は維持。旧providerを保護一覧に含める。切替計画は応答メッセージ停止確認（重複防止）と復旧時の元設定読戻しを追加。旧運用の実設定変更なし。実APIの独立照合、正確な元設定・menu/個別割当・送信停止、最新main/排他/無料枠・個別切替承認は別途必要。
 - 次のユーザー作業は同一providerの既存チャネル一覧で新本番Loginの有無を確認し、不足時のみ新規Web app Login作成・LIFF準備。既存Login/LIFF・Webhook・応答設定を変更しない。配備・初期管理者/開発者の実登録は未実施、承認済みの指定本人1件を維持。実IDは公開しない。CP111構造再適用禁止。
+
+
+## 2026-12-02 本番 Full LIFF 1件統一（ユーザー承認）
+
+- 最新確定V8以降（通常V10）の参加者一覧は共通Full `entry=participants`。旧CPのTall必須記述を置換。新本番Login 2012934945 / Full LIFF `2012934945-MPGHJQwN` はユーザー提示画面確認済み（ID prefixからLogin識別）。旧検証Tallは保持。新本番Tallを作成しない。
+- 本番対象manifestは `fullLiffId` 1件のみ、旧Tall項目・不一致・保護対象再利用を拒否。本番候補生成時だけ共通V10レイアウトを再利用し `ZS-D1-PRD` / `zs-prd-v10` の分離カタログ24件＋登録1件を生成。生成worker/BFF/LINE Messagingは専用moduleへ結線。実配備は引き続き禁止。Tall高速閲覧は本番で無効、LINE文字入力の参加者一覧も本番Fullへ。大会休止維持。
+- 同期は完全一致25定義・alias、選択画像、現行権限と隠し導線の再照合を要求。旧/未知リンク、部分カタログ、結果不明を自動上書き/再送しない。旧公式アカウントの個別割当移行は切替時の別承認・復旧スナップショットを要する。検証コード、既存CI/配備、DB構造・47 GAS_ONLY・既存資源保護は維持。
+- 生成候補の実行に必要な本番配備/閉鎖復旧実行器・本番Access等の確認・秘密設定・領収書/GAS・非個人catalog・正式切替は未完。生成した `production-auth.generated.mjs` / `production-line-messaging.generated.mjs` / `production-rich-menu.generated.mjs` / `production-rich-menu-tabs.generated.mjs` は専用実行器で結線を検証し、未承認実行禁止。試験は架空manifest、既存Node/SQLite回帰内の実生成moduleと模擬LINEで行う。

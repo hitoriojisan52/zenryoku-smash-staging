@@ -7,20 +7,24 @@ const paths={
   "auth": "d1-staging/app-native/auth-bff.mjs",
   "live": "d1-staging/app-native/d1-live-transport.js",
   "registration": "d1-staging/app-native/d1-registration-transport.js",
-  "marker": "d1-staging/app-native/business-stage-marker.sql"
+  "marker": "d1-staging/app-native/business-stage-marker.sql",
+  "tabs": "d1-staging/app-native/rich-menu-tabs.mjs",
+  "messaging": "d1-staging/app-native/line-messaging.mjs"
 };
 const root=path.resolve(__dirname,'..'),sources=Object.fromEntries(Object.entries(paths).map(([k,p])=>[k,fs.readFileSync(path.join(root,p),'utf8')]));
 async function runTests(assert,sources){
  let n=0;const check=(cond,label)=>{assert(cond,label);n++};const rejects=(f,label)=>{let threw=false;try{f()}catch(e){threw=String(e.message).startsWith("PRODUCTION_PREPARATION_NO_GO_")}check(threw,label)};
- const x={revision:"a".repeat(40),accountId:"b".repeat(32),databaseId:"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",origin:spec.origin,loginChannelId:"9000000001",messagingChannelId:"9000000002",fullLiffId:"9000000001-AbCd1234",tallLiffId:"9000000001-EfGh5678",receiptDeploymentId:"fixture-production-gas-deployment",receiptFolderId:"fixture-production-folder",protected:{accountIds:["c".repeat(32)],databaseIds:["bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"],origins:["https://zenryoku-smash-app-native-business-stage.fictional.workers.dev"],channelIds:["2012602642","2012771887","2012782629","2012596717","9000000003"],liffIds:["2012771887-50YzlwL5"],receiptDeploymentIds:["fixture-protected-gas-deployment"],receiptFolderIds:["fixture-protected-folder"]}};
+ const x={revision:"a".repeat(40),accountId:"b".repeat(32),databaseId:"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",origin:spec.origin,loginChannelId:"9000000001",messagingChannelId:"9000000002",fullLiffId:"9000000001-AbCd1234",receiptDeploymentId:"fixture-production-gas-deployment",receiptFolderId:"fixture-production-folder",protected:{accountIds:["c".repeat(32)],databaseIds:["bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"],origins:["https://zenryoku-smash-app-native-business-stage.fictional.workers.dev"],channelIds:["2012602642","2012771887","2012782629","2012596717","9000000003"],liffIds:["2012771887-50YzlwL5"],receiptDeploymentIds:["fixture-protected-gas-deployment"],receiptFolderIds:["fixture-protected-folder"]}};
  const target=validateProductionTarget(x);check(target.releaseAllowed===false&&target.openingYen===0&&target.initialAdminCount===1&&!target.copyExistingData&&!target.entryEnabled&&!target.cronEnabled&&!target.notificationSendEnabled,"closed initial plan");
- check(target.callback===x.origin+"/d1-app/v1/auth/callback"&&target.tallEndpoint.endsWith("/participants-tall.html"),"exact endpoints");
- for(const [k,v] of Object.entries({revision:"main",origin:"https://zenryoku-smash-app-native-business-stage.fictional.workers.dev",accountId:x.protected.accountIds[0],databaseId:x.protected.databaseIds[0],loginChannelId:"2012771887",messagingChannelId:"2012602642",fullLiffId:"2012771887-50YzlwL5",tallLiffId:x.fullLiffId,receiptDeploymentId:x.protected.receiptDeploymentIds[0],receiptFolderId:x.protected.receiptFolderIds[0]}))rejects(()=>validateProductionTarget({...x,[k]:v}),"reject "+k);
+ check(target.callback===x.origin+"/d1-app/v1/auth/callback"&&target.fullEndpoint===x.origin+"/d1-app/liff/"&&!Object.hasOwn(target,"tallEndpoint"),"exact endpoints");
+ for(const [k,v] of Object.entries({revision:"main",origin:"https://zenryoku-smash-app-native-business-stage.fictional.workers.dev",accountId:x.protected.accountIds[0],databaseId:x.protected.databaseIds[0],loginChannelId:"2012771887",messagingChannelId:"2012602642",fullLiffId:"2012771887-50YzlwL5",receiptDeploymentId:x.protected.receiptDeploymentIds[0],receiptFolderId:x.protected.receiptFolderIds[0]}))rejects(()=>validateProductionTarget({...x,[k]:v}),"reject "+k);
  check(validateProductionTarget(x).workerName==='zenryoku-smash-app-prd'&&validateProductionTarget(x).origin===spec.origin,"brand target");
  for(const origin of ['https://app.zensuma.workers.dev','https://zenryoku-smash-app-stg.zensuma.workers.dev','https://zenryoku-smash-app-prd.hitori-ojisan-52.workers.dev','https://app.hitoriojisan52.workers.dev','https://app.hitori-ojisan-52.workers.dev','https://zenryoku-smash-app-native-production.zensuma.workers.dev','https://hitoriojisan52.github.io','https://app.other.workers.dev'])rejects(()=>validateProductionTarget({...x,origin}),"nonbrand origin");
  rejects(()=>validateProductionTarget({...x,origin:x.origin+"/"}),"origin path");
  rejects(()=>validateProductionTarget({...x,origin:x.origin+".evil.example"}),"suffix attack");
  rejects(()=>validateProductionTarget({...x,secret:"not accepted"}),"unknown fields");
+ rejects(()=>validateProductionTarget({...x,tallLiffId:x.loginChannelId+"-OldFixture123"}),"obsolete Tall field rejected");
+ rejects(()=>validateProductionTarget({...x,fullLiffId:"9000000003-OtherFixture123"}),"LIFF and Login mismatch rejected");
  rejects(()=>validateProductionTarget({...x,protected:{...x.protected,accountIds:[]}}),"missing inventory");
  rejects(()=>validateProductionTarget({...x,protected:{...x.protected,channelIds:["9000000003"]}}),"missing known old channel");
  rejects(()=>validateProductionTarget({...x,protected:{...x.protected,channelIds:[...x.protected.channelIds,x.messagingChannelId]}}),"protected messaging channel");
@@ -35,7 +39,7 @@ async function runTests(assert,sources){
  rejects(()=>validateProductionTarget({...x,messagingChannelId:legacy.messagingChannelId}),'confirmed old bot without explicit exception');
  const reused=validateProductionTarget(reuse);
  check(reused.legacyLine.messagingChannelId===legacy.messagingChannelId&&!reused.releaseAllowed&&!reused.notificationSendEnabled&&!reused.cronEnabled,'exact old bot exception remains closed');
- for(const patch of [{messagingChannelId:'2012782629',legacyLine:{...legacy,messagingChannelId:'2012782629'}},{loginChannelId:'2012602642',fullLiffId:'2012602642-AbCd1234',tallLiffId:'2012602642-EfGh5678'},{legacyLine:{...legacy,approval:'wrong'}},{legacyLine:{...legacy,providerId:'9000000020'}},{legacyLine:{...legacy,botBasicId:'@other-bot'}},{messagingChannelId:'9000000003',legacyLine:{...legacy,messagingChannelId:'9000000003'}},{legacyLine:{...legacy,messagingChannelId:x.messagingChannelId}},{protected:{...x.protected,channelIds:x.protected.channelIds.filter(v=>v!==legacy.messagingChannelId)}}])rejects(()=>validateProductionTarget({...reuse,...patch}),'legacy exception narrowly bounded');
+ for(const patch of [{messagingChannelId:'2012782629',legacyLine:{...legacy,messagingChannelId:'2012782629'}},{loginChannelId:'2012602642',fullLiffId:'2012602642-AbCd1234'},{legacyLine:{...legacy,approval:'wrong'}},{legacyLine:{...legacy,providerId:'9000000020'}},{legacyLine:{...legacy,botBasicId:'@other-bot'}},{messagingChannelId:'9000000003',legacyLine:{...legacy,messagingChannelId:'9000000003'}},{legacyLine:{...legacy,messagingChannelId:x.messagingChannelId}},{protected:{...x.protected,channelIds:x.protected.channelIds.filter(v=>v!==legacy.messagingChannelId)}}])rejects(()=>validateProductionTarget({...reuse,...patch}),'legacy exception narrowly bounded');
  const reusedLine={...line,messagingChannelId:legacy.messagingChannelId,loginProviderId:legacy.providerId,messagingProviderId:legacy.providerId};
  check(prepareInitialIdentity(reuse,reusedLine,identityInput).PHASE39_BOOTSTRAP_SUB_SHA256===fingerprints.PHASE39_BOOTSTRAP_SUB_SHA256,'same-provider identity');
  for(const patch of [{loginProviderId:'9000000010',messagingProviderId:'9000000010'},{protectedProviderIds:['9000000021']},{messagingChannelId:'2012782629'}])rejects(()=>prepareInitialIdentity(reuse,{...reusedLine,...patch},identityInput),'legacy provider mismatch');
@@ -90,10 +94,13 @@ async function runTests(assert,sources){
   // Use the actual generated BFF, real SQLite guards, and a mocked LINE issuer.
   // The temporary module is not a deployed asset and is removed in finally.
   const generated=path.join(root,'d1-staging/app-native/.production-fixture-'+process.pid+'-'+crypto.randomUUID()+'.mjs');
-  const generatedFiles=[generated,generated.replace('.mjs','-init-auth.mjs'),generated.replace('.mjs','-init-screen.mjs'),generated.replace('.mjs','-init-worker.mjs')];
+  const generatedFiles=[generated,generated.replace('.mjs','-init-auth.mjs'),generated.replace('.mjs','-init-screen.mjs'),generated.replace('.mjs','-init-worker.mjs'),generated.replace('.mjs','-tabs.mjs'),generated.replace('.mjs','-menus.mjs'),generated.replace('.mjs','-messaging.mjs')];
+  const localize=s=>s.replaceAll('production-rich-menu-tabs.generated.mjs',path.basename(generatedFiles[4])).replaceAll('production-rich-menu.generated.mjs',path.basename(generatedFiles[5])).replaceAll('production-line-messaging.generated.mjs',path.basename(generatedFiles[6]));
   const written=[];
   try{
-   for(const [p,source] of [[generated,c.auth],[generatedFiles[1],init.auth],[generatedFiles[2],init.screen],[generatedFiles[3],init.worker.replace('production-initialization-auth.generated.mjs',path.basename(generatedFiles[1])).replace('production-initialization-screen.generated.mjs',path.basename(generatedFiles[2]))]]){fs.writeFileSync(p,source,{flag:'wx'});written.push(p)}
+   for(const [p,source] of [[generated,localize(c.auth)],[generatedFiles[1],localize(init.auth)],[generatedFiles[2],init.screen],[generatedFiles[4],c.tabs],[generatedFiles[5],localize(c.menus)],[generatedFiles[6],localize(c.messaging)],[generatedFiles[3],init.worker.replace('production-initialization-auth.generated.mjs',path.basename(generatedFiles[1])).replace('production-initialization-screen.generated.mjs',path.basename(generatedFiles[2]))]]){fs.writeFileSync(p,source,{flag:'wx'});written.push(p)}
+   const moduleUrl=p=>require('node:url').pathToFileURL(p).href;
+   n+=await require('./check-app-native-production-full-menu.cjs').verifyFullMenu(x,await import(moduleUrl(generatedFiles[4])),await import(moduleUrl(generatedFiles[5])),await import(moduleUrl(generatedFiles[6])),await import('../d1-staging/app-native/rich-menu-tabs.mjs'));
    const {handleProductionInitialization:gateway,default:gatewayExport}=await import(require('node:url').pathToFileURL(generatedFiles[3]).href);
    const {handleAppNativeBff:handle}=await import(require('node:url').pathToFileURL(generated).href);
    let revokeAfterWrite=false,subject='U'+'a'.repeat(32),nonce,challenge;
@@ -191,6 +198,8 @@ async function runTests(assert,sources){
  rejects(()=>prepareProductionSources(x,{...sources,live:sources.live.replace("location.hostname.startsWith","location.hostname.includes")}),"changed client anchor");
  rejects(()=>prepareProductionSources(x,{...sources,auth:sources.auth.replace("amountYen:1000","amountYen:999")}),"changed fixture");
  rejects(()=>prepareProductionSources(x,{...sources,marker:sources.marker+"\n"+spec.stageMarker}),"extra stage marker");
+ rejects(()=>prepareProductionSources(x,{...sources,tabs:sources.tabs.replace("version=7","version=9")}),"menu source drift rejected");
+ rejects(()=>prepareProductionSources(x,{...sources,messaging:sources.messaging.replace("2012771887-50YzlwL5","unexpected")}),"messaging source drift rejected");
  return n;
 }
 runTests(assert.ok,sources).then(n=>console.log('Production offline target/source preparation: '+n+' checks PASS')).catch(e=>{console.error(e);process.exitCode=1});
