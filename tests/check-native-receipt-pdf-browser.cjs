@@ -757,6 +757,22 @@ throw Error('unexpected path '+path);}};`;
    }
   }
   console.log('D1 toolbar layout: initial screen/header and selector order at 360/400/680px PASS');
+  // Read-only layout smoke for the complete generated release-page inventory.
+  // Script-free markup intentionally tests layout shells, not real auth or workflow.
+  // A shortened viewport models reduced usable height, not an actual IME.
+  for(const height of [800,480]){
+   const id=++seq;const response=await new Promise(resolve=>{pending.set(id,resolve);ws.send(JSON.stringify({id,method:'Emulation.setDeviceMetricsOverride',params:{width:400,height,deviceScaleFactor:1,mobile:false}}));});assert.ok(!response.error);
+   const pages=['live.html','registration.html','attendance.html','visitor.html','visitor-admin.html','schedule-master.html','participants.html','participants-tall.html','match.html','match-view.html','guest.html','my-smash.html','my-smash-gacha.html'];
+   let count=0,skipped=[];
+   for(const name of pages){
+    const url='/sky-select-state/'+name;await evalInPage('location.href='+JSON.stringify(url)+';true');
+    await until(async()=>{try{return await evalInPage('location.pathname==='+JSON.stringify(url)+'&&document.readyState==="complete"');}catch{return false;}});
+    assert.equal(await evalInPage('innerWidth'),400);assert.equal(await evalInPage('innerHeight'),height);
+    const result=await evalInPage('(()=>{const issues=[],skipped=[],seen=[];const fit=r=>r.left>=-1&&r.right<=innerWidth+1;const inspect=(root,label)=>{const r=root.getBoundingClientRect();if(!fit(r))issues.push([label,"bounds",r.left,r.right]);if(root.tagName==="DIALOG"&&(r.top< -1||r.bottom>innerHeight+1))issues.push([label,"height",r.top,r.bottom]);};if(document.documentElement.scrollWidth>innerWidth+1)issues.push(["page","overflow",document.documentElement.scrollWidth]);for(const d of document.querySelectorAll("dialog[id]")){if(d.hidden||d.closest("[hidden]")||["d1TournamentDialog","d1TournamentConfirm"].includes(d.id)){skipped.push(d.id);continue;}if(d.open)d.close();d.showModal();const r=d.getBoundingClientRect();if(!r.width||!r.height){skipped.push(d.id);d.close();continue;}seen.push(d.id);inspect(d,d.id);for(const b of d.querySelectorAll("button,input:not([type=hidden]),select,textarea,summary")){const v=b.getBoundingClientRect();if(v.width&&v.height&&!fit(v))issues.push([d.id,b.id||b.tagName,"control bounds",v.left,v.right]);}d.close();}return {issues,skipped,seen};})()');
+    assert.deepEqual(result.issues,[],JSON.stringify({name,height,result}));count+=result.seen.length;skipped.push(...result.skipped.map(x=>name+':'+x));
+   }
+   assert.ok(count>0);console.log('Release QA exact 400x'+height+' CSS px: 13 generated page shells, '+count+' rendered dialog shells; hidden/paused/zero geometry skipped '+JSON.stringify(skipped)+' PASS');
+  }
   // Both application sprite delivery and all six distinct V8 image layouts.
   await evalInPage('location.href="/sky-layout-test";true');
   await until(async()=>{try{return await evalInPage('location.pathname==="/sky-layout-test"&&document.readyState==="complete"');}catch{return false;}});
