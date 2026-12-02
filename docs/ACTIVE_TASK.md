@@ -12,7 +12,7 @@
 | マイ☆スマッシュ [#663](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/663) | A案採用。N/R素材は別作業 Draft #685 で継続。#700 は差分検証専用。既存カードID・所持/履歴・確率を維持し、本人による初回80種更新の実施状況を確認してから結合。 [確定仕様](MY_SMASH_SPEC.md) |
 | 領収書管理 | #741/#742 検証有効化、画面確認済み。実ファイル整理は個別承認。自律開発の初回試行で、権限失効通知時に領収書管理を閉じ、一括整理の後続送信を止め、ページ追加・一括整理・照合後のキーボードフォーカスを改善。評価・検証証跡は[試行PR #788](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/788)を参照。分類・結果不明時の照合・一括停止を保持。[確定仕様](RECEIPT_MANAGEMENT_SPEC.md) |
 | AI自律開発 [#785](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/785) | 開発と独立評価、担当交代、並行作業の方針と実績はPRと[継続ポリシー](DEVELOPMENT_CONTINUITY_POLICY.md)を参照。 |
-| 参加連絡・日程確認（2026-12-02承認） | [仕様・候補](ATTENDANCE_CALENDAR_20261202.md)。基準 `7a0966e8`、独立ブランチ `feat/attendance-calendar-20261202`。実装候補・架空回帰追加、未統合。CI・独立評価・実配備未確認。#745/#793のQUOTA_GUARD維持、main統合・実配備は現行ゲートと競合照合後。 |
+| 参加連絡・日程確認（2026-12-02承認） | [仕様・候補](ATTENDANCE_CALENDAR_20261202.md)。基準 `7a0966e8`、独立ブランチ `feat/attendance-calendar-20261202`。PR #807 / `a53c7f8` 統合済み、候補CI4/4、統合後offline/Worker [46783087897](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/46783087897)・Pages [46783085794](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/46783085794) 成功。配備前57475 read/344 write、配備ログ106392 read/0 write、通常90%・NO_DATA保護維持。独立AI評価なし、自己レビュー・Chromium回帰。実機未確認、次は[確認項目](ATTENDANCE_CALENDAR_20261202.md)のユーザー実機確認。 |
 
 ## 完了済み（実機済みは再試験不要）
 
