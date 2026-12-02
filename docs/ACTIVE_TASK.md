@@ -31,6 +31,9 @@
 
 ## 本番構築準備（2026-12-01 承認）
 
+- **GEN5（最新ユーザー承認）**：本番から個人依存排除。GEN4個人名義の閉鎖補助GASは不採用・未認可/未接続のまま保留。旧作成承認/個人OAuth経路廃止、団体専用GAS OAuthと本番Environment・別内部キーv2・認証者照合へ変更。全力IT配下の空本番子フォルダだけ団体へ所有権移管、親/旧/検証共有不変。実ACL確認まで生成/配備停止。次の本人操作は移管承諾と団体GAS API/OAuth初回設定。CP111再適用禁止、Full1、追加認証なし、47 GAS_ONLY維持。
+
+
 - **GEN4（2026-12-02 最新ユーザー承認）**：本番領収書保存先を全力IT直下の専用フォルダへ。既存共有設定/検証フォルダ不変、リンク限定共有のACL role一致を実照合済み。初回本人承認時だけ名前/固定fingerprintで専用フォルダpin、既存GAS機能/ACL/署名維持。独立production seed/既存Google OAuthによる新規standalone閉鎖GAS専用手動workflow準備。実GAS作成・OAuth/接続・実配備は未実施、次：CI・保全→不足Secretのみ→本人手動dispatch。CP111再適用禁止、Full1件、Access/追加認証なし、旧47 GAS_ONLY維持。
 
 

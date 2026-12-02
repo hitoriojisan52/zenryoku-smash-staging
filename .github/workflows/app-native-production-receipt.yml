@@ -1,4 +1,4 @@
-name: Production receipt helper - locked creation (manual)
+name: Production receipt helper - organization ownership (manual)
 on:
   workflow_dispatch:
     inputs:
@@ -7,7 +7,7 @@ on:
         type: string
         required: true
       approval:
-        description: 20261202-prd-receipt-locked-only
+        description: 20261202-prd-receipt-org-only
         type: string
         required: true
 permissions:
@@ -17,7 +17,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   commitment:
-    if: github.ref == 'refs/heads/main' && github.run_attempt == 1 && inputs.expected_sha == github.sha && inputs.approval == '20261202-prd-receipt-locked-only'
+    if: github.ref == 'refs/heads/main' && github.run_attempt == 1 && inputs.expected_sha == github.sha && inputs.approval == '20261202-prd-receipt-org-only'
     environment: app-native-business-production
     runs-on: ubuntu-latest
     outputs:
@@ -37,8 +37,8 @@ jobs:
         run: node scripts/app-native-production-receipt.cjs commitment
   create-locked:
     needs: commitment
-    if: github.ref == 'refs/heads/main' && github.run_attempt == 1 && inputs.expected_sha == github.sha && inputs.approval == '20261202-prd-receipt-locked-only'
-    environment: staging-gas
+    if: github.ref == 'refs/heads/main' && github.run_attempt == 1 && inputs.expected_sha == github.sha && inputs.approval == '20261202-prd-receipt-org-only'
+    environment: app-native-business-production
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -49,9 +49,7 @@ jobs:
       - run: npm install --global --no-fund --no-audit --ignore-scripts @google/clasp@3.4.1
       - name: Create only new locked production receipt helper
         env:
-          GAS_STAGE_CLASPRC_JSON: ${{ secrets.GAS_STAGE_CLASPRC_JSON }}
-          GAS_STAGE_SCRIPT_ID: ${{ secrets.GAS_STAGE_SCRIPT_ID }}
-          GAS_STAGE_DEPLOYMENT_ID: ${{ secrets.GAS_STAGE_DEPLOYMENT_ID }}
+          ZS_APP_PROD_GAS_CLASPRC_JSON: ${{ secrets.ZS_APP_PROD_GAS_CLASPRC_JSON }}
           RECEIPT_BOOTSTRAP_COMMITMENT: ${{ needs.commitment.outputs.public_commitment }}
           RECEIPT_HELPER_ACTION: create-locked
           RECEIPT_HELPER_APPROVAL: ${{ inputs.approval }}
