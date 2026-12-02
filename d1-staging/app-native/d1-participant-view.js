@@ -17,7 +17,7 @@
   }
  }
  async function load(){
-  if(busy||!active())return;busy=true;const epoch=++generation;refresh.disabled=select.disabled=true;cards.replaceChildren();tabs.replaceChildren();message('processing','参加者一覧を読み込んでいます…');
+  if(busy||!active())return;busy=true;const epoch=++generation;window.SMD1LocalUI.suspendParticipantFilter(tabs);refresh.disabled=select.disabled=true;cards.replaceChildren();tabs.replaceChildren();message('processing','参加者一覧を読み込んでいます…');
   try{const v=await window.SMD1Transport.call('/api/participant/view',{practiceId:select.value||''});
    if(!active()||generation!==epoch)return;
    if(v?.readOnly!==true||!Array.isArray(v.practices)||!Array.isArray(v.participants)||v.participants.some(p=>!states[p.attendanceStatus]||!categories[p.category]||typeof p.name!=='string'))throw Error('invalid');
@@ -34,7 +34,7 @@
  }
  $('participantViewClose').addEventListener('click',()=>{
   if(!active())return;
-  generation++;people=[];cards.replaceChildren();tabs.replaceChildren();select.disabled=refresh.disabled=true;busy=false;
+  generation++;window.SMD1LocalUI.suspendParticipantFilter(tabs);people=[];cards.replaceChildren();tabs.replaceChildren();select.disabled=refresh.disabled=true;busy=false;
   if(embedded){opened=false;select.replaceChildren();message('neutral','');shell.hidden=true;attendance.hidden=false;$('attendanceParticipants').focus({preventScroll:true});window.scrollTo(0,scrollTop);return;}
   closed=true;message('neutral','画面を閉じました。LINEから開き直してください。');try{if(window.liff?.isInClient?.())window.liff.closeWindow();else window.close();}catch{}
  });

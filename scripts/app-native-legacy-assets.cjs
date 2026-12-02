@@ -361,9 +361,9 @@ const usabilityUiEdits=[
  ["empty.textContent='この開催日の回答データはありません。';","empty.textContent='該当する回答はありません。';"],
  // Reuse the LIFF roster header and keep management-only details/actions.
  ["  const card=document.createElement('div');card.className='participant-card-item';\n  const head=document.createElement('div');head.className='participant-card-title';\n  const person=document.createElement('span');person.className='participant-card-person';\n  const name=document.createElement('span');name.className='participant-card-name';\n  name.textContent=(p.number?p.number+'. ':'👤 ')+p.name;\n  const category=document.createElement('span');category.className='participant-card-category';\n  category.textContent=PM_CATEGORIES[p.category]||p.category;\n  person.append(name,category);\n  const attending=document.createElement('span');\n  attending.className='participant-card-attendance '+(p.attending?'is-attending':'is-absent');\n  attending.textContent=p.attending?'参加':'欠席';\n  head.append(person,attending);","  const card=window.SMD1LocalUI.participantCard(p,PM_CATEGORIES[p.category]||p.category);"],
- ["content.append(info,actions);card.append(head,content);list.append(card);","content.append(info,actions);card.append(content);list.append(card);"],
+ ["content.append(info,actions);card.append(head,content);list.append(card);","content.append(info,actions);window.SMD1LocalUI.participantManagementDetails(card,content);list.append(card);"],
  ["function switchParticipantDate_(){","function switchParticipantDate_(){\n window.SMD1LocalUI.resetParticipantFilter($(\"participantTabs\"));"],
- ["async function loadParticipants_(isCurrent=()=>true){","async function loadParticipants_(isCurrent=()=>true){\n $(\"participantTabs\")?.replaceChildren();"],
+ ["async function loadParticipants_(isCurrent=()=>true){","async function loadParticipants_(isCurrent=()=>true){\n window.SMD1LocalUI.suspendParticipantFilter($(\"participantTabs\"));$(\"participantTabs\")?.replaceChildren();"],
  ['PM.people=target?answer.participants:[];','PM.people=target?answer.participants.map(p=>({...p,attendanceStatus:p.attendanceStatus||(p.attending?"attend":"absent")})):[];'],
  ['function openParticipantManager_(){','function openParticipantManager_(){\n window.SMD1LocalUI.resetParticipantFilter($("participantTabs"));'],
  ['window.SMD1DeveloperMaster?.setup(S.actor);','window.SMD1DeveloperMaster?.setup(S.actor);window.SMD1LocalUI?.setup(S.actor);'],
@@ -803,9 +803,14 @@ function legacyAssets(root){
   if(!x.includes('function renderScheduleMaster_(){'))throw Error('schedule rendering contract');
   assets[name]=x.replace('function renderScheduleMaster_(){','function renderScheduleMaster_(){\n window.SMD1LocalUI?.schedule(SC.rows,$("scheduleMonth").value);');
  }
+ // Read-only collection progress, calculated by the existing footer from the same attending rows.
+ replaceAsset('live.html','<span id="completedCount">集金完了：0名</span></div>','<span id="completedCount">集金完了：0名</span></div><div class="native-collection-progress"><progress id="d1CollectionProgress" max="1" value="0" aria-label="集金処理の進捗"></progress><span id="d1CollectionRemaining" aria-live="polite">残り0名</span></div>');
+ replaceAsset('live.js'," $('completedCount').textContent='集金完了：'+complete.length+'名';"," $('completedCount').textContent='集金完了：'+complete.length+'名';\n const progress=$('d1CollectionProgress'),remaining=$('d1CollectionRemaining');if(progress&&remaining){progress.max=Math.max(1,rows.length);progress.value=complete.length;remaining.textContent='残り'+(rows.length-complete.length)+'名';}");
+ assets['stage-ui.css']+='\n.stage-ui .native-collection-progress{display:flex;gap:8px;align-items:center;font-size:12px;padding:3px 0}.stage-ui .native-collection-progress progress{flex:1;min-width:0;height:10px;accent-color:#168454}.stage-ui .native-collection-progress span{white-space:nowrap;font-weight:600}';
  // Local read-only filter requires no API or storage; later status changes
  // reuse the same helper.
- replaceAsset('live.html','<div id="participantCards"','<div id="participantTabs" class="native-filter-tabs" aria-label="出欠状態"></div><div id="participantCards"');
+ replaceAsset('live.html','<div id="participantCards"','<input id="participantTabsSearch" class="native-roster-search" type="search" placeholder="氏名で検索" aria-label="氏名で検索" autocomplete="off" disabled><div id="participantTabs" class="native-filter-tabs" aria-label="出欠状態"></div><div id="participantCards"');
+ assets['stage-ui.css']+='\n.stage-ui .native-roster-search{width:100%;min-width:0;box-sizing:border-box;min-height:40px;margin:4px 0;padding:6px 10px}.stage-ui .native-participant-management-details>summary{display:flex;align-items:center;cursor:pointer;gap:5px;min-height:40px}.stage-ui .native-participant-management-details>summary>.participant-card-title{flex:1;min-width:0}.stage-ui .native-participant-management-details>summary::after{content:"▾";flex:none;color:#1768a6}.stage-ui .native-participant-management-details[open]>summary::after{transform:rotate(180deg)}.stage-ui .native-participant-management-details>summary:focus-visible{outline:2px solid currentColor;outline-offset:2px}';
  // Initialize only the dedicated controls, keeping former handlers and
  // state for the existing archive screens.
  // Manage undecided with the same three-state contract used by self attendance.
