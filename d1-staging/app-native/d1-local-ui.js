@@ -13,8 +13,21 @@
  // Shared roster controls. Other filters retain their existing all default.
  const rosterStates={attend:['参加','attending'],undecided:['未定','undecided'],absent:['欠席','absent']};
  const rosterOptions=[['all','全件'],['attend','参加'],['undecided','未定'],['absent','欠席']];
- function participantFilter(el,rows,rerender){return filter(el,rows,'attendanceStatus',rosterOptions,rerender,'attend');}
- function resetParticipantFilter(el){if(el){el.dataset.filter='attend';el.replaceChildren();}}
+ function participantSearch(el){return el?.id?$(el.id+'Search'):null;}
+ function normalizeRosterSearch(value){return String(value??'').normalize('NFKC').replace(/\s/gu,'').toLocaleLowerCase('ja');}
+ function participantFilter(el,rows,rerender){
+  const visible=filter(el,rows,'attendanceStatus',rosterOptions,rerender,'attend'),search=participantSearch(el);
+  if(!search)return visible;
+  search.disabled=false;search.oninput=rerender;
+  const term=normalizeRosterSearch(search.value);
+  return term?visible.filter(p=>normalizeRosterSearch(p.name).includes(term)):visible;
+ }
+ function suspendParticipantFilter(el){const search=participantSearch(el);if(search){search.disabled=true;search.oninput=null;}}
+ function resetParticipantFilter(el){if(el){suspendParticipantFilter(el);const search=participantSearch(el);if(search)search.value='';el.dataset.filter='attend';el.replaceChildren();}}
+ function participantManagementDetails(card,content){
+  const detail=document.createElement('details'),summary=document.createElement('summary');
+  detail.className='native-participant-management-details';const head=card.firstElementChild;summary.className=head.className;summary.append(...head.childNodes);head.remove();detail.append(summary,content);card.append(detail);return card;
+ }
  function participantCard(p,categoryLabel){
   const node=(tag,value,cls)=>{const n=document.createElement(tag);n.textContent=value;if(cls)n.className=cls;return n;};
   const card=node('article','','participant-card-item'),head=node('div','','participant-card-title');
@@ -93,6 +106,6 @@
   $('d1ArchiveHubOpen')?.addEventListener('click',()=>$('d1ArchiveHub').showModal());
   $('d1ArchiveHubClose')?.addEventListener('click',()=>$('d1ArchiveHub').close());
  }
- w.SMD1LocalUI=Object.freeze({filter,participantFilter,resetParticipantFilter,participantCard,schedule,scheduleText,setup,scheduleShareReady,bindScheduleShare});
+ w.SMD1LocalUI=Object.freeze({filter,participantFilter,suspendParticipantFilter,resetParticipantFilter,participantCard,participantManagementDetails,schedule,scheduleText,setup,scheduleShareReady,bindScheduleShare});
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',bind);else bind();
 })(window);

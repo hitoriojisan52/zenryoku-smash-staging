@@ -20,21 +20,53 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),path=require('n
  assert.match(assets['live.js'],/function switchParticipantDate_\(\)\{\s*window\.SMD1LocalUI\.resetParticipantFilter/);
  assert.match(assets['live.js'],/function openParticipantManager_\(\)\{\s*window\.SMD1LocalUI\.resetParticipantFilter/);
  for(const page of ['participants.html','participants-tall.html','attendance.html']){
-  assert.match(assets[page],/id="participantViewTabs"/);assert.match(assets[page],/d1-participant-view\.js/);
+  assert.match(assets[page],/id="participantViewTabsSearch"[^>]*type="search"/);assert.match(assets[page],/id="participantViewTabs"/);assert.match(assets[page],/d1-participant-view\.js/);
  }
  {
   function node(){return {children:[],dataset:{},attributes:{},textContent:'',append(...x){this.children.push(...x)},replaceChildren(...x){this.children=x},setAttribute(k,v){this.attributes[k]=v},addEventListener(k,f){this[k]=f}};}
-  const window={},document={readyState:'loading',addEventListener(){},createElement:node,getElementById(){return null}};
+  const search={value:'',disabled:true,oninput:null},window={},document={readyState:'loading',addEventListener(){},createElement:node,getElementById(id){return id==='participantViewTabsSearch'?search:null}};
   vm.runInNewContext(assets['d1-local-ui.js'],{window,document});
-  const ui=window.SMD1LocalUI,el=node(),rows=[{name:'架空参加',category:'member',attendanceStatus:'attend',number:1},{name:'架空未定',category:'member',attendanceStatus:'undecided'},{name:'架空欠席',category:'member',attendanceStatus:'absent'}];let filtered;
+  const ui=window.SMD1LocalUI,el=Object.assign(node(),{id:'participantViewTabs'}),rows=[{name:'架空参加',category:'member',attendanceStatus:'attend',number:1},{name:'架空未定',category:'member',attendanceStatus:'undecided'},{name:'架空欠席',category:'member',attendanceStatus:'absent'}];let filtered;
   const render=()=>{filtered=ui.participantFilter(el,rows,render)};
   render();assert.equal(filtered[0].name,'架空参加');assert.equal(el.children.map(b=>b.textContent).join(','),'全件,参加,未定,欠席');
   assert.equal(el.children.map(b=>b.attributes['aria-pressed']).join(','),'false,true,false,false');
   el.children[2].click();assert.equal(filtered[0].name,'架空未定');render();assert.equal(el.children[2].attributes['aria-pressed'],'true');
   ui.resetParticipantFilter(el);render();assert.equal(el.children[1].attributes['aria-pressed'],'true');
   assert.equal(ui.participantFilter(el,[],render).length,0);assert.equal(el.children[1].attributes['aria-pressed'],'true');
+  const many=Array.from({length:100},(_,i)=>({name:'架空利用者'+i,attendanceStatus:i%2?'attend':'absent'}));let found;const find=()=>{found=ui.participantFilter(el,many,find)};find();assert.equal(found.length,50);search.value='架空 利用者９９';search.oninput();assert.equal(found.length,1);assert.equal(found[0].name,'架空利用者99');assert.equal(el.children[1].children[0].textContent,'50');search.value='架空利用者98';search.oninput();assert.equal(found.length,0);el.children[0].click();assert.equal(found[0].name,'架空利用者98');ui.suspendParticipantFilter(el);assert.equal(search.disabled,true);assert.equal(search.oninput,null);ui.resetParticipantFilter(el);assert.equal(search.value,'');
   for(const p of rows){const c=ui.participantCard(p,'メンバー'),h=c.children[0];assert.equal(h.children[0].children[0].textContent,p.number?'1.':'');assert.equal(h.children[0].children[1].children[0].textContent,p.name);assert.equal(h.children[1].textContent,({attend:'参加',undecided:'未定',absent:'欠席'})[p.attendanceStatus]);}
  }
+ assert.match(assets['live.html'],/id="participantTabsSearch"[^>]*type="search"/);assert.match(assets['live.js'],/SMD1LocalUI\.participantManagementDetails\(card,content\)/);
+ assert.match(assets['live.html'],/id="d1CollectionProgress"[^>]*max="1"/);assert.match(assets['live.js'],/progress\.max=Math\.max\(1,rows\.length\)/);assert.match(assets['live.html'],/id="d1CollectionFilter"/);assert.match(assets['live.js'],/function collectionFilter_/);assert.match(assets['match.html'],/id="matchPeopleSearch"/);assert.match(assets['match.js'],/function filterMatchPeople_/);
+ // Exercise the exact generated local visibility functions without any API requests.
+ {
+  const home=assets['live.js'],match=assets['match.js'],access=assets['live-access-v2.js'];
+  const extract=(src,name,next)=>{const a=src.indexOf('function '+name+'('),b=src.indexOf('function '+next+'(',a);assert.ok(a>=0&&b>a,name);return src.slice(a,b)};
+  const cashRows=Array.from({length:50},(_,i)=>({checked:i%2===0,hidden:false,classList:{contains(k){return k==='checked'&&cashRows[i].checked}}}));
+  const buttons=['all','uncollected','complete'].map(filter=>({dataset:{filter},setAttribute(k,v){this[k]=v}})),group={dataset:{},querySelectorAll:()=>buttons},list={scrollTop:300,querySelectorAll:()=>cashRows};
+  const cash={ $:id=>id==='list'?list:group };vm.createContext(cash);vm.runInContext(extract(home,'collectionFilter_','renderHome'),cash);
+  cash.collectionFilter_('uncollected',true);assert.equal(cashRows.filter(r=>!r.hidden).length,25);assert.equal(list.scrollTop,0);assert.equal(buttons[1]['aria-pressed'],'true');
+  cashRows[1].checked=true;assert.equal(cashRows[1].hidden,false);cash.collectionFilter_('complete');assert.equal(cashRows.filter(r=>!r.hidden).length,26);cash.collectionFilter_('all');assert.ok(cashRows.every(r=>!r.hidden));
+  assert.doesNotMatch(home.slice(home.indexOf('async function setPayment('),home.indexOf('function setupLongPress(')),/collectionFilter_\(/);
+  const footerNodes=Object.fromEntries(['adjustment','adjustmentDirection','expense','income','adjustmentDisplay','expenseDisplay','balance','completedCount','d1CollectionProgress','d1CollectionRemaining'].map(id=>[id,{value:0,removeAttribute(k){delete this[k]}}]));
+  const state={overview:{participants:Array.from({length:50},(_,i)=>({attending:true,collectionCompleted:i<25,fee:500})),ledger:{balance:0,income:0,expense:0}},paymentNeedsRefresh:false};
+  const footer={$:id=>footerNodes[id],S:state,yen:x=>String(x)};vm.createContext(footer);const adjust=home.split('\n').find(line=>line.startsWith('function adjustmentValue_(){'));assert.ok(adjust);vm.runInContext(adjust+'\n'+home.slice(home.indexOf('function updateFooter('),home.indexOf('async function setPayment(')),footer);footer.updateFooter();assert.equal(footerNodes.d1CollectionProgress.max,50);assert.equal(footerNodes.d1CollectionProgress.value,25);assert.equal(footerNodes.d1CollectionRemaining.textContent,'残り25名');state.paymentNeedsRefresh=true;footer.updateFooter();assert.equal(footerNodes.d1CollectionRemaining.textContent,'残人数未確認（更新）');assert.equal(footerNodes.d1CollectionProgress.value,undefined);
+  const matchRows=Array.from({length:100},(_,i)=>({dataset:{searchName:'架空'+i,status:i%2?'include':'exclude'}}));const mn={matchPeopleSearch:{value:'架空 ９９'},matchPeopleState:{value:'all'},matchPeople:{querySelectorAll:()=>matchRows},matchPeopleCount:{textContent:''}};
+  const mc={$:id=>mn[id]};vm.createContext(mc);vm.runInContext(extract(match,'filterMatchPeople_','selectOptions'),mc);mc.filterMatchPeople_();assert.equal(mn.matchPeopleCount.textContent,'1 / 100名');assert.equal(matchRows[99].hidden,false);mn.matchPeopleState.value='exclude';mc.filterMatchPeople_();assert.equal(mn.matchPeopleCount.textContent,'0 / 100名');mn.matchPeopleSearch.value='';mc.filterMatchPeople_();assert.equal(mn.matchPeopleCount.textContent,'50 / 100名');
+  const selection={value:'',disabled:false,options:[],replaceChildren(...a){this.options=a;this.value='';},add(o){this.options.push(o);}};
+  const fixed={$:()=>selection,Option:function(text,value){this.text=text;this.value=value;}};vm.createContext(fixed);vm.runInContext(extract(match,'selectOptions','render'),fixed);
+  const roster=Array.from({length:50},(_,i)=>({number:i+1,displayName:'架空'+i,participationId:'P'+i}));fixed.selectOptions('groupMember1',roster,'選択',false);assert.equal(selection.options.length,51);selection.value='P0';fixed.selectOptions('groupMember1',roster,'選択',false,'架空 ４９',true);assert.equal(selection.value,'P0');assert.deepEqual(selection.options.map(o=>o.value),['','P0','P49']);fixed.selectOptions('groupMember1',roster,'選択',true,'',false);assert.equal(selection.value,'');assert.equal(selection.disabled,true);assert.equal(selection.options.length,51);
+  const applicants=Array.from({length:50},(_,i)=>({dataset:{pendingName:'架空'+i,pendingKana:'サトウ'+i}}));const pn={memberAccessPendingSearch:{value:'さとう４９'},memberAccessPending:{querySelectorAll:()=>applicants},memberAccessPendingCount:{textContent:''}};
+  const pc={$:id=>pn[id]},ps=access.split('\n').find(line=>line.includes('function filterPendingApplications_(){'));assert.ok(ps);vm.createContext(pc);vm.runInContext(ps,pc);pc.filterPendingApplications_();assert.equal(pn.memberAccessPendingCount.textContent,'1 / 50件');assert.equal(applicants[49].hidden,false);pn.memberAccessPendingSearch.value='不存在';pc.filterPendingApplications_();assert.equal(pn.memberAccessPendingCount.textContent,'0 / 50件（該当なし）');pn.memberAccessPendingSearch.value='';pc.filterPendingApplications_();assert.equal(pn.memberAccessPendingCount.textContent,'50 / 50件');
+ }
+ // Fixed roster fairness: exact existing engine, deterministic fictional 40/50/100 people, four courts.
+ const engine=(await import('../d1-staging/app-native/match-engine.mjs')).default;
+ for(const n of [40,50,100]){
+  const people=Array.from({length:n},(_,i)=>({participationId:'P'+i,displayName:'架空'+i,attending:true,category:'member'})),settings={enabledCourts:[1,2,3,4],excludedIds:[],fixedGroups:[{groupId:'G1',participationIds:['P0','P1']}]},history=[],counts=Object.fromEntries(people.map(p=>[p.participationId,0]));
+  for(let k=1;k<=12;k++){const round=engine.generateOne(people,settings,history,k,1234+k*7919,120),ids=round.courts.flatMap(c=>[...c.teamA,...c.teamB]);assert.equal(ids.length,16);assert.equal(new Set(ids).size,16);assert.equal(ids.includes('P0'),ids.includes('P1'));if(ids.includes('P0'))assert.ok(round.courts.some(c=>[c.teamA,c.teamB].some(x=>x.includes('P0')&&x.includes('P1'))));for(const id of ids)counts[id]++;history.push(round);}
+  const vals=Object.values(counts),min=Math.min(...vals),max=Math.max(...vals);assert.ok(min>=1);assert.ok(max-min<=(n===100?2:1));console.log('Multiuser match engine: '+n+' people, 12 rounds, min/max='+min+'/'+max);
+ }
+ console.log('Multiuser local controls: collection stable visibility and unknown progress; match/registration search PASS');
  console.log('Unified native roster: shared header/filter, order, selection, refresh, reset, zero rows PASS');
  const manualOpen=assets['live.html'].match(/<button\b[^>]*id="d1ManualMemberOpen"[^>]*>[\s\S]*?<\/button>/)?.[0];
  assert.ok(manualOpen);assert.match(manualOpen,/<button\b[^>]*hidden disabled[^>]*>/);assert.match(manualOpen,/<button\b[^>]*data-sky-icon="visitorAdmin"/);assert.equal(manualOpen.replace(/<[^>]+>/g,''),'📝 手動利用者登録');
@@ -77,6 +109,7 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),path=require('n
  }
  console.log('Schedule LINE share: both actual markup and bindings, shared handler, public URI, success/cancel/unknown/unavailable/admin gate PASS');
  await require('./check-member-roster-browser.cjs')(assets);
+ await require('./check-follow-plan-browser.cjs')(assets);
  await require('./check-tournament-device-ui.cjs')(assets);
  await require('./check-my-smash-device-ui.cjs')(assets);
  await require('./check-my-smash-gacha-ui.cjs')(assets);

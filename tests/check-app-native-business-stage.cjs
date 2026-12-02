@@ -237,13 +237,13 @@ const d=require('../scripts/app-native-business-stage.cjs');
  const assets=require('../scripts/app-native-legacy-assets.cjs').legacyAssets(require('node:path').resolve(__dirname,'..'));
  assert.match(assets['live.html'],/id="manageDialog"/);assert.match(assets['live.html'],/id="scheduleEditDialog"/);assert.doesNotMatch(assets['live.html'],/static.line-scdn|src="runtime-config/);const originalLive=require('node:fs').readFileSync(require('node:path').resolve(__dirname,'../live.js'),'utf8');
  assert.doesNotMatch(assets['live.html'],/<a[^>]*>認証画面<\/a>/);assert.match(assets['live.html'],/収支の確定は、古い日付から順に行ってください。/);assert.match(assets['live.html'],/id="cashDisabledReason"/);assert.match(assets['live.html'],/id="d1ArchiveOpen"/);assert.match(assets['live.html'],/d1-archive-review.js/);assert.match(assets['d1-archive-review.js'],/SMD1ArchiveReview/);
- const {receiptUiEdits,navigationUiEdits,ledgerInputUiEdits,formValidationUiEdits,releaseUiEdits,usabilityUiEdits,scheduleShareUiEdits,collectionUiEdits}=require('../scripts/app-native-legacy-assets.cjs');
+ const {receiptUiEdits,navigationUiEdits,ledgerInputUiEdits,formValidationUiEdits,releaseUiEdits,usabilityUiEdits,scheduleShareUiEdits,multiuserUiEdits,collectionUiEdits}=require('../scripts/app-native-legacy-assets.cjs');
  const popupEdits=[
   ["     button.className='btn-green';button.textContent='確定解除';","     button.className='btn-outline';button.textContent='確定解除';"],
   [" $('doConfirmAction').className=act==='delete'?'btn-danger':'btn-green';"," $('doConfirmAction').className=act==='delete'?'btn-danger':act==='unlock'?'btn-outline':'btn-green';\n $('confirmActionDialog').setAttribute('data-popup-kind',act==='delete'?'danger':'confirm');"],
   [" $('scheduleActionSubmit').className=action==='delete'?'btn-danger':'btn-green';"," $('scheduleActionSubmit').className=action==='delete'?'btn-danger':'btn-green';\n $('scheduleActionDialog').setAttribute('data-popup-kind',action==='delete'?'danger':'confirm');"]
  ];
- const nativeReceiptEdits=[...receiptUiEdits,...navigationUiEdits,...popupEdits,...ledgerInputUiEdits,...formValidationUiEdits,...releaseUiEdits,...usabilityUiEdits,...scheduleShareUiEdits,...collectionUiEdits];
+ const nativeReceiptEdits=[...receiptUiEdits,...navigationUiEdits,...popupEdits,...ledgerInputUiEdits,...formValidationUiEdits,...releaseUiEdits,...usabilityUiEdits,...scheduleShareUiEdits,...multiuserUiEdits,...collectionUiEdits];
  assert.match(assets['live.js'],/S.actor\?\.receiptAvailable/);assert.match(assets['live.js'],/RECEIPT_AFTER_LEDGER_UNKNOWN/);assert.match(assets['stage-ui.js'],/収支・領収書を再登録せず更新で確認/);
  let priorLive=assets['live.js'];for(const [from,to] of [...nativeReceiptEdits].reverse()){assert.ok(priorLive.includes(to),'reverse native edit: '+to.slice(0,120));priorLive=priorLive.replace(to,from);}
  assert.equal(priorLive.replace("\n window.SMD1ArchiveReview?.setup(S.actor);\n window.SMD1ReceiptReview?.setup(S.actor);\n window.SMD1MatchArchive?.setup(S.actor);","").replace("notice.textContent=S.actor.guestShareAvailable?'D1移行中：集金・会計・対戦表・閲覧QRが利用できます。領収書は未接続です。':'D1移行中：集金・会計・対戦表が利用できます。領収書・閲覧QRは未接続です。';","notice.textContent='D1移行中：集金・会計・対戦表が利用できます。領収書・閲覧QR等は未接続です。';"),originalLive);
@@ -251,7 +251,7 @@ const d=require('../scripts/app-native-business-stage.cjs');
  // Exercise the actual generated home-control sync and event bindings.
  {
   const vm=require('node:vm'),nodes=new Map(),calls=[],messages=[],file={name:'fictional.png'};
-  const $=id=>{if(!nodes.has(id))nodes.set(id,{disabled:true,value:'',options:[{value:'PR-test'}],files:[],listeners:{},addEventListener(k,fn){this.listeners[k]=fn;},click(){if(!this.disabled)calls.push(['picker']);}});return nodes.get(id);};
+  const $=id=>{if(!nodes.has(id))nodes.set(id,{disabled:true,value:'',options:[{value:'PR-test'}],files:[],listeners:{},querySelectorAll(){return [];},addEventListener(k,fn){this.listeners[k]=fn;},click(){if(!this.disabled)calls.push(['picker']);}});return nodes.get(id);};
   const S={actor:{role:'admin',collectionAvailable:true,ledgerAvailable:true,receiptAvailable:true},pending:new Set(),overview:{ledger:{rowId:'P-PR-test',version:1,status:'open',receiptFileId:''},practice:{date:'2026-11-28'},collectionAccess:{canCollect:false}}};
   const ctx=vm.createContext({$,S,today:()=> '2026-11-25',window:{SMStageUX:{isBusy:()=>false}},toast:x=>messages.push(x),guard:async fn=>fn(),gateEdit:()=>{},uploadReceipt_:async(f,r)=>calls.push(['upload',f.name,r.rowId,r.version]),reload:async()=>calls.push(['reload']),viewReceipt_:id=>calls.push(['view',id])});
   const src=assets['live.js'];

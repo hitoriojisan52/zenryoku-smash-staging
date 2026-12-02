@@ -89,12 +89,13 @@
    if(!v.days.length&&!v.limited)planList.append(el('p','今後の通知対象となる受付中日程はありません。'));
    for(const d of v.days){
     const card=el('article','','native-notice-card'),header=el('div','','native-follow-plan-heading');
-    header.append(el('strong',w.SMDate.date(d.sendDate)+' 12:00'),el('strong',d.recipients.length+'名'));card.append(header);
+    header.append(el('strong',w.SMDate.date(d.sendDate)+' 12:00'),el('strong',d.recipients.length+'名','native-follow-plan-count'));card.append(header);
     for(const p of d.practices)card.append(el('p','開催：'+p));
     if(!d.recipients.length)card.append(el('p','通知対象者はいません。'));
     else{
-     const list=el('ol','','native-follow-plan-names');
-     for(const m of d.recipients){const item=el('li',m.name);if(d.practices.length>1&&m.missing.length!==d.practices.length)item.append(el('small','未回答：'+m.missing.map(i=>d.practices[i]).join('、')));list.append(item);}card.append(list);
+     const detail=el('details','','native-follow-plan-detail'),summary=el('summary','通知対象者を確認');
+     detail.append(summary);const list=el('ol','','native-follow-plan-names');
+     for(const m of d.recipients){const item=el('li',m.name);if(d.practices.length>1&&m.missing.length!==d.practices.length)item.append(el('small','未回答：'+m.missing.map(i=>d.practices[i]).join('、')));list.append(item);}detail.append(list);card.append(detail);
     }
     planList.append(card);
    }
