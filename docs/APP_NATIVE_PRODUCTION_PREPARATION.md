@@ -84,3 +84,10 @@
 - 本番対象manifestは `fullLiffId` 1件のみ、旧Tall項目・不一致・保護対象再利用を拒否。本番候補生成時だけ共通V10レイアウトを再利用し `ZS-D1-PRD` / `zs-prd-v10` の分離カタログ24件＋登録1件を生成。生成worker/BFF/LINE Messagingは専用moduleへ結線。実配備は引き続き禁止。Tall高速閲覧は本番で無効、LINE文字入力の参加者一覧も本番Fullへ。大会休止維持。
 - 同期は完全一致25定義・alias、選択画像、現行権限と隠し導線の再照合を要求。旧/未知リンク、部分カタログ、結果不明を自動上書き/再送しない。旧公式アカウントの個別割当移行は切替時の別承認・復旧スナップショットを要する。検証コード、既存CI/配備、DB構造・47 GAS_ONLY・既存資源保護は維持。
 - 生成候補の実行に必要な本番配備/閉鎖復旧実行器・本番Access等の確認・秘密設定・領収書/GAS・非個人catalog・正式切替は未完。生成した `production-auth.generated.mjs` / `production-line-messaging.generated.mjs` / `production-rich-menu.generated.mjs` / `production-rich-menu-tabs.generated.mjs` は専用実行器で結線を検証し、未承認実行禁止。試験は架空manifest、既存Node/SQLite回帰内の実生成moduleと模擬LINEで行う。
+
+
+## 2026-12-02 本番操作性維持・Access/追加認証不要（GEN3承認）
+
+- ユーザー明示承認：検証受入済み操作性/認証/安全を踏襲、支払い情報登録・Zero Trust/Access・利用者入力の追加認証/許可コードは導入しない。CP113のAccess依存・メールfingerprint要件および代替専用キー案を本節で置換。通常検証runtime不変。
+- 本番初期化生成候補は既存LINE OIDC/本人hash/CSRF/認証session/原子的登録/監査/0円/結果照会・recoveryを維持。旧未配備画面の許可コード欄も除去し、認証済み本人・CSRF確認後のみ既存内部bootstrap Secretをサーバー内で利用。ブラウザからのbootstrap headerを拒否。秘密・メール・個人IDを露出させない。
+- 最大30分の明示時間窓、限定route/method、対象origin/revision/marker、rate binding、既定closed/cron拒否は維持。Accessの前段防御はなく、未認証auth/start等はD1消費があり得る。既存70%・実測・予約・NO_DATA停止・排他、Freeでのrate binding確認を配備前ゲートで維持。初期化終了後の閉鎖/回復、実配備・公開・切替は別承認。CP111再適用なし、旧47 GAS_ONLY、実データ非移行、大会休止、既存Full LIFF1件維持。

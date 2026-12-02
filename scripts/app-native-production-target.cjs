@@ -107,10 +107,9 @@ function prepareInitialIdentity(input,line,secret){
     new Set(line.protectedProviderIds).size!==line.protectedProviderIds.length||!line.protectedProviderIds.includes(confirmedLegacy.providerId)||
     (target.legacyLine?line.loginProviderId!==target.legacyLine.providerId||!line.protectedProviderIds.includes(target.legacyLine.providerId):line.protectedProviderIds.includes(line.loginProviderId))||
     line.loginAppType!=='web' ||line.callback!==target.callback||line.ownerIdSource!=='production-login-channel-basic-settings')fail('LINE_TARGET');
- if(!exact(secret,['ownerLineUserId','accessEmail'])||typeof secret.ownerLineUserId!=='string'||!/^U[0-9a-f]{32}$/i.test(secret.ownerLineUserId)||
-    typeof secret.accessEmail!=='string'||secret.accessEmail.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(secret.accessEmail))fail('PRIVATE_IDENTITY');
+ if(!exact(secret,['ownerLineUserId'])||typeof secret.ownerLineUserId!=='string'||!/^U[0-9a-f]{32}$/i.test(secret.ownerLineUserId))fail('PRIVATE_IDENTITY');
  const hash=v=>require('node:crypto').createHash('sha256').update(v,'utf8').digest('hex');
- return Object.freeze({PHASE39_BOOTSTRAP_SUB_SHA256:hash(secret.ownerLineUserId),ZS_APP_PROD_ACCESS_EMAIL_SHA256:hash(secret.accessEmail.toLowerCase())});
+ return Object.freeze({PHASE39_BOOTSTRAP_SUB_SHA256:hash(secret.ownerLineUserId)});
 }
 
 /** Separate OFFLINE initial-setup candidate; never change the closed default
@@ -124,6 +123,9 @@ function prepareProductionInitializationSources(input,sources,screenSource){
  const issue=" const session=random(),sessionHash=await digest(session),csrf=await csrfFor(session);";
  auth=replaceExact(auth,issue," if(!eq(await digest(claims.sub),c.productionOwnerHash))deny(403,'forbidden');\n"+issue);
  auth=replaceExact(auth," if(!SUB.test(sub))deny(401,'unauthorized');"," if(!SUB.test(sub))deny(401,'unauthorized');\n if(source!=='oidc'||!eq(await digest(sub),c.productionOwnerHash))deny(403,'forbidden');");
+ // Only after the existing OIDC owner session and CSRF checks, pass the
+ // server-only bootstrap credential to the existing setup helper.
+ auth=replaceExact(auth,"   const args={db:sessionBoundDb(c,s,clock),env,request:req,subject:s.sub};","   if(req.headers.has('x-setup-authorization'))deny(403,'forbidden');\n   const authorized=new Request(c.origin,{headers:{'x-setup-authorization':env.PHASE39_BOOTSTRAP_KEY}});\n   const args={db:sessionBoundDb(c,s,clock),env,request:authorized,subject:s.sub};");
  let screen=replaceExact(screenSource,"export function renderSetupPage(nonce){","export function renderSetupPage(nonce,mode){\n if(!['active','recovery'].includes(mode))throw Error('INITIALIZATION_MODE');");
  screen=replaceExact(screen,"<body><main><h1>全力☆スマッシュ 初期設定</h1>","<body data-recovery=\"'+(mode==='recovery'?'true':'false')+'\"><main><h1>全力☆スマッシュ 初期設定</h1>");
  screen=replaceExact(screen,"const editing=!!state","const editing=document.body.dataset.recovery!=='true'&&!!state");
@@ -134,6 +136,17 @@ function prepareProductionInitializationSources(input,sources,screenSource){
  screen=replaceExact(screen,"開始日と0以上の整数円を明示入力してください。","開始日と0円を明示入力してください。");
  screen=replaceExact(screen,"Number.isSafeInteger(v.amountYen)&&v.amountYen>=0","v.amountYen===0");
  screen=replaceExact(screen,'<input id="amountYen" inputmode="numeric" autocomplete="off">','<input id="amountYen" inputmode="numeric" pattern="0" autocomplete="off">');
+ // Preserve the setup workflow, without a user-entered key.
+ screen=replaceExact(screen,",key=by('key')","");
+ screen=replaceExact(screen,"fields.disabled=!editing;key.disabled=busy||!!intent||review||!!acknowledged||ticket?.operation==='setup.opening';","fields.disabled=!editing;");
+ screen=replaceExact(screen,"async function api(path,body,secret=''){","async function api(path,body){");
+ screen=replaceExact(screen,"  if(secret)headers['x-setup-authorization']=secret;\n","");
+ screen=replaceExact(screen,",key.value","",3);
+ screen=replaceExact(screen,"初期設定の許可を確認できません。登録済みの初期設定許可コードを貼り付けて「状態確認」を押してください。","初期設定の許可を確認できません。LINE本人認証と設定状態を確認してください。");
+ screen=replaceExact(screen,"state=v;key.hidden=v.state!=='uninitialized';by('keyLabel').hidden=key.hidden;\n   if(key.hidden)key.value='';","state=v;");
+ screen=replaceExact(screen,"ticket=null;intent=null;key.value='';","ticket=null;intent=null;");
+ screen=replaceExact(screen,'<label id="keyLabel">初期設定許可コード（一時セットアップ鍵）<input id="key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="256"></label>',"");
+ if(/keyLabel|key\.value|x-setup-authorization|初期設定許可コード/.test(screen))fail("SETUP_UI_SECRET_RESIDUE");
  // A separate candidate module with a positive path/method list, no asset,
  // webhook, schedule or business handler. Do not deploy this offline artifact.
  const constants=JSON.stringify({origin:target.origin,revision:target.revision,loginChannelId:target.loginChannelId,marker:target.marker,markerTable:target.markerTable});
@@ -152,16 +165,12 @@ function prepareProductionInitializationSources(input,sources,screenSource){
  "  if(!/^[a-f0-9]{64}$/.test(env.PHASE39_BOOTSTRAP_SUB_SHA256||'')||typeof env.PHASE39_BOOTSTRAP_KEY!=='string'||env.PHASE39_BOOTSTRAP_KEY.length<32||env.PHASE39_BOOTSTRAP_KEY.length>256||typeof env.APP_NATIVE_LINE_CHANNEL_SECRET!=='string'||env.APP_NATIVE_LINE_CHANNEL_SECRET.length<16||!/^[a-f0-9]{64}$/i.test(env.APP_NATIVE_AUTH_KEY_HEX||'')||typeof env.APP_NATIVE_AUDIT_HMAC_KEY!=='string'||env.APP_NATIVE_AUDIT_HMAC_KEY.length<32)return reply(503,'unavailable');",
  "  if(allowed.get(u.pathname)!==req.method||u.search&&u.pathname!==P+'auth/callback'&&!(u.pathname===P+'auth/start'&&u.search==='?mode=browser'))return reply(404,'not_found');",
  "  if(mode==='recovery'&&(u.pathname===P+'setup/admin'||u.pathname===P+'setup/opening'))return reply(404,'not_found');",
- "  // The platform-provided Access identity, never a client header, is required before any D1 or LINE request.",
+ "  // No extra user authentication: short approved window and mandatory rate limit before D1/LINE.",
  "  const now=Math.floor((options.clock?options.clock():new Date()).getTime()/1000);",
  "  const from=env.ZS_APP_PROD_INIT_FROM,until=env.ZS_APP_PROD_INIT_UNTIL;",
  "  if(!/^\\d{10}$/.test(from||'')||!/^\\d{10}$/.test(until||'')||!Number.isSafeInteger(now)||Number(until)<=Number(from)||Number(until)-Number(from)>1800||now<Number(from)||now>=Number(until))return reply(503,'production_not_approved');",
- "  if(!/^[a-f0-9]{64}$/.test(env.ZS_APP_PROD_ACCESS_EMAIL_SHA256||'')||typeof options.ctx?.access?.getIdentity!=='function'||typeof env.ZS_APP_PROD_INIT_RATE?.limit!=='function')return reply(503,'unavailable');",
- "  let identity;try{identity=await options.ctx.access.getIdentity()}catch{return reply(403,'forbidden')}",
- "  const email=identity?.email;",
- "  if(typeof email!=='string'||email.length>254||!email||email!==email.trim())return reply(403,'forbidden');",
- "  const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(email.toLowerCase()))),b=>b.toString(16).padStart(2,'0')).join('');",
- "  if(hash!==env.ZS_APP_PROD_ACCESS_EMAIL_SHA256)return reply(403,'forbidden');",
+ "  if(typeof env.ZS_APP_PROD_INIT_RATE?.limit!=='function')return reply(503,'unavailable');",
+ "  if(req.headers.has('x-setup-authorization'))return reply(403,'forbidden');",
  "  // Rate Limiting binding is a local/per-location throttle, not a global quota guarantee.",
  "  let rate;try{rate=await env.ZS_APP_PROD_INIT_RATE.limit({key:'production-initialization'})}catch{return reply(503,'unavailable')}",
  "  if(rate?.success===false)return reply(429,'rate_limited');if(rate?.success!==true)return reply(503,'unavailable');",
@@ -176,7 +185,7 @@ function prepareProductionInitializationSources(input,sources,screenSource){
  "  return await handleAppNativeWorker(req,clean,{fetchImpl:options.fetchImpl,clock:options.clock});",
  " }catch{return reply(503,'unavailable');}",
  "}",
- "export default {fetch:(req,env,ctx)=>handleProductionInitialization(req,env,{ctx}),scheduled:()=>{throw Error('PRODUCTION_INITIALIZATION_NO_CRON');}};"
+ "export default {fetch:(req,env)=>handleProductionInitialization(req,env),scheduled:()=>{throw Error('PRODUCTION_INITIALIZATION_NO_CRON');}};"
  ].join('\n')+'\n';
  return Object.freeze({worker,auth,screen,tabs:c.tabs,menus:c.menus,messaging:c.messaging,target});
 }

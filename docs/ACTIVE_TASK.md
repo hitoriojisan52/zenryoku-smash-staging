@@ -31,6 +31,9 @@
 
 ## 本番構築準備（2026-12-01 承認）
 
+- **GEN3（2026-12-02 ユーザー承認）**：検証と同等の操作性/認証・安全、支払情報なし、Cloudflare Access/追加認証なしへ変更。旧CP113のAccess/メールfingerprintおよび専用キー案は置換。既存LINE本人hash・CSRF・内部Secret・時間窓・rate/無料枠・閉鎖/復旧を維持。初期化専用生成候補/回帰更新、通常検証runtime・本番資源未変更。最終CI・独立保全・配備ゲート確認後に不足設定のみ案内。
+
+
 - **PROD-RESUME-20261202 GEN2（2026-12-02、ユーザー承認）**：新本番Login `2012934945`、Full LIFF `2012934945-MPGHJQwN` の登録画面確認済み。現行V10はFull `entry=participants`。旧Tall必須の本番候補をFull1件へ修正（[PR #821](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/821)、基準 `35d5082`）。本番専用25メニュー/独立alias、旧・未知リンク保護、署名付きトーク返信を架空回帰。初回本番固有CI [46890810323](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/46890810323) 396 checks PASS、継続性CIは本索引の同時更新不足につき追記・再判定。独立実ソース[GEN2](https://docs.google.com/document/d/1YWVsJVnTPw10Y23w_Agala_ZnHwFhbQ0XPLuZgFqyR0/edit)。新本番Tall不要、検証既存Tall保持。実配備/公開/LINE・D1変更なし。次：最終CI・最新main照合、Access/領収書/非個人catalog・配備/閉鎖復旧実行器。CP111構造再適用禁止、初期開発者承認維持、本番実操作個別承認。
 
 
