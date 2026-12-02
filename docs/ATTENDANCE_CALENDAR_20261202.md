@@ -33,3 +33,9 @@
 - ユーザー報告：従来の8項目は問題なし。閉じるボタンの他画面との不一致と3文言の修正を直接指示。参加連絡固有の閉じる配色上書きを削除し、既存の共通 btn-outline を再利用。読込中の活性・配置・閉じる動作は不変。
 - 文言は両モード共通「日程を選択をして、参加予定を連絡してください。」、警告「開催日まで3日以内の未回答がX件あります。」、「未定がX件あります。開催日当日に欠席に変更されます。」。Xは実件数。自動欠席時刻、期限判定、認証・API・DB・書込処理は変更しない。
 - 確認：既存の架空回帰・Chromiumで全文と共通閉じるボタンの算出スタイル比較、閉じる活性・日程切替/回答の回帰。配備後は上記4点のみ再確認。
+
+
+## 2026-12-02 完成判定（検証環境）
+- #809候補 `47cde98` CI4/4、main `bbaac27f`、Worker [46786079114](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/46786079114) job143136716848・Pages [46786077175](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/46786077175) 成功。通常90%ゲート通過。UTC01:19:09.591 read190224/write551、配備ログ109216 read/0 write、当日2配備計215608 read（記録済み開発分、総使用量ではない）。
+- ユーザー実機追加4/4 OK、前回8項目も問題なし。DONE、再試験不要。[受入証跡](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/809#issuecomment-7331722647)。自己レビュー・Chromium、独立AI評価未実施。業務・認証・権限・DB・本番・旧47 GAS_ONLY変更なし。
+- 独立差分 [PR809 checkpoint](https://chatgpt.com/space/page_f8c413c12eb081919bcf6c055aa64bc8) 7ファイル読み戻し一致。
