@@ -92,6 +92,11 @@ window.SMD1Transport={call:async(path,body)=>{
  attendanceTest.calls.push([path,body]);
  if(path==='/api/session')return {role:'member',memberId:'M-fictional',participationAvailable:true};
  if(path==='/api/participant/view'){if(attendanceTest.holdRoster)await new Promise(r=>{attendanceTest.releaseRoster=r;});return {readOnly:true,practices:dates,practiceId:body.practiceId||dates[0].practiceId,participants:[{name:'架空参加者',category:'member',attendanceStatus:'attend',number:1,memo:'架空備考'}]};}
+ if(path==='/api/attendance/schedule'){
+  if(attendanceTest.holdCalendar)await new Promise(r=>{attendanceTest.releaseCalendar=r;});
+  if(attendanceTest.failCalendar)throw Object.assign(Error('fictional calendar failure'),{code:'unavailable',status:503});
+  return {readOnly:true,currentMonth:'2099-12',asOf:'2099-12-25T04:00:00Z',schedules:[{date:'2099-12-20',place:'架空終了会場',startTime:'09:00',endTime:'13:00',hours:4,remark:'終了済み日程'},...dates.map(({date,place,startTime,endTime,hours,remark})=>({date,place,startTime,endTime,hours,remark:remark||''})),{date:'2100-02-01',place:'架空将来会場',startTime:'09:00',endTime:'12:00',hours:3,remark:''}]};
+ }
  if(path==='/api/attendance/mine'&&attendanceTest.failRead)throw Object.assign(Error('fictional read failure'),{code:'unavailable',status:503});
  if(path==='/api/attendance/mine')return {memberName:'架空本人',today:'2099-12-25',practices:dates.map(p=>({...p})),answers:answers.map(a=>({...a}))};
  if(path==='/api/attendance/submit'){
@@ -387,7 +392,28 @@ throw Error('unexpected path '+path);}};`;
   assert.equal(await evalInPage('attendanceTest.calls.length'),before);
   assert.equal(await evalInPage('document.getElementById("attendanceMaybe").getAttribute("aria-pressed")'),'true');
   assert.equal(await evalInPage('attendanceTest.calls.filter(x=>x[0]==="/api/participant/view").length'),0);
-  assert.equal(await evalInPage('(()=>{const a=document.getElementById("attendanceParticipants"),r=document.getElementById("attendanceReload"),b=document.getElementById("attendanceClose");return a.nextElementSibling===r&&r.nextElementSibling===b&&a.getBoundingClientRect().right<=r.getBoundingClientRect().left+1&&r.getBoundingClientRect().right<=b.getBoundingClientRect().left+1})()'),true);
+  const nameRowLayout=await evalInPage('(()=>{const a=document.getElementById("attendanceParticipants"),n=document.getElementById("attendanceName"),r=n.parentElement,b=document.getElementById("attendanceClose"),ar=a.getBoundingClientRect(),nr=n.getBoundingClientRect(),rr=r.getBoundingClientRect(),s=getComputedStyle(b);return {sameRow:a.parentElement===r,ordered:n.nextElementSibling===a&&nr.right<=ar.left+1,right:Math.abs(ar.right-rr.right),dy:Math.abs((ar.top+ar.bottom-nr.top-nr.bottom)/2),closeEnabled:!b.disabled,closeOpacity:s.opacity,closeBorder:s.borderTopColor}})()');
+  assert.equal(nameRowLayout.sameRow,true);assert.equal(nameRowLayout.ordered,true);assert.ok(nameRowLayout.right<=2,JSON.stringify(nameRowLayout));assert.ok(nameRowLayout.dy<=2,JSON.stringify(nameRowLayout));assert.equal(nameRowLayout.closeEnabled,true);assert.equal(nameRowLayout.closeOpacity,'1');assert.equal(nameRowLayout.closeBorder,'rgb(102, 140, 169)');
+  const calendarStart=await evalInPage('attendanceTest.calls.length');
+  await evalInPage('document.getElementById("attendanceCalendarToggle").click()');
+  await until(()=>evalInPage('!document.getElementById("attendanceReload").disabled&&document.querySelectorAll(".attendance-calendar-card").length===3'));
+  assert.equal(await evalInPage('document.getElementById("attendanceSummary").textContent'),'日程確認');
+  assert.equal(await evalInPage('document.querySelector(".registration-description").textContent'),'日程カードをタップして、参加予定を連絡してください。');
+  assert.equal(await evalInPage('(()=>{const p=document.getElementById("attendanceProgress"),u=document.getElementById("attendanceUrgent"),m=document.getElementById("attendanceUndecided"),c=document.querySelector(".attendance-calendar-card.is-ended");return p.hidden&&u.hidden&&m.hidden&&c.textContent.includes("終了")&&getComputedStyle(c).backgroundColor==="rgb(233, 238, 242)"&&!document.querySelector(".attendance-calendar-card button")&&document.getElementById("attendanceEditor").hidden})()'),true);
+  assert.equal(await evalInPage('document.getElementById("attendanceCalendarMonth").value'),'2099-12');assert.equal(await evalInPage('document.getElementById("attendanceCalendarPrev").disabled'),true);
+  await evalInPage('document.getElementById("attendanceCalendarNext").click()');assert.equal(await evalInPage('document.getElementById("attendanceCalendarMonth").value'),'2100-01');assert.match(await evalInPage('document.getElementById("attendanceCards").textContent'),/ありません/);
+  await evalInPage('document.getElementById("attendanceCalendarNext").click()');assert.equal(await evalInPage('document.getElementById("attendanceCalendarMonth").value'),'2100-02');assert.equal(await evalInPage('document.getElementById("attendanceCalendarNext").disabled'),true);
+  await evalInPage('document.getElementById("attendanceCalendarMonth").value="2099-12";document.getElementById("attendanceCalendarMonth").dispatchEvent(new Event("change"))');assert.equal(await evalInPage('document.querySelectorAll(".attendance-calendar-card").length'),3);
+  assert.equal(await evalInPage('attendanceTest.calls.length'),calendarStart+1);
+  await evalInPage('document.getElementById("attendanceCalendarMonth").value="2100-02";document.getElementById("attendanceCalendarMonth").dispatchEvent(new Event("change"));document.getElementById("attendanceReload").click()');
+  await until(()=>evalInPage('!document.getElementById("attendanceReload").disabled'));assert.equal(await evalInPage('document.getElementById("attendanceCalendarMonth").value'),'2100-02');
+  await evalInPage('attendanceTest.failCalendar=true;document.getElementById("attendanceReload").click()');await until(()=>evalInPage('!document.getElementById("attendanceReload").disabled&&document.getElementById("attendanceStatus").textContent.includes("取得できませんでした")'));
+  assert.equal(await evalInPage('document.getElementById("attendanceCards").children.length'),0);assert.equal(await evalInPage('document.getElementById("attendanceCalendarToggle").disabled'),false);
+  await evalInPage('attendanceTest.failCalendar=false;document.getElementById("attendanceReload").click()');await until(()=>evalInPage('!document.getElementById("attendanceReload").disabled&&document.querySelectorAll(".attendance-calendar-card").length===1'));
+  await evalInPage('document.getElementById("attendanceCalendarToggle").click()');
+  assert.equal(await evalInPage('document.getElementById("attendanceSummary").textContent'),'回答状況　1/2件回答済み');assert.equal(await evalInPage('document.getElementById("attendanceMemo").value'),'予定確認中');assert.equal(await evalInPage('document.getElementById("attendanceMaybe").getAttribute("aria-pressed")'),'true');
+  assert.equal(await evalInPage('attendanceTest.calls.filter(x=>x[0]==="/api/attendance/submit").length'),0);
+  console.log('Actual Chromium attendance calendar: name row, close contrast, month edges, empty month, read-only ended card, local navigation, refresh error, preserved draft PASS');
   await evalInPage('document.getElementById("attendanceParticipants").click()');
   await until(()=>evalInPage('!document.getElementById("participantViewShell").hidden&&document.getElementById("participantViewCards").textContent.includes("架空参加者")'));
   assert.equal(await evalInPage('document.getElementById("attendancePageShell").hidden'),true);
@@ -444,6 +470,12 @@ throw Error('unexpected path '+path);}};`;
   assert.equal(await evalInPage('attendanceTest.closed&&document.getElementById("attendanceForm").hidden'),true);
   assert.equal(await evalInPage('document.getElementById("attendanceUrgent").hidden'),true);
   console.log('Actual Chromium attendance cards: local selection, touch-sized choices, explicit save, undecided progress, reopen and LINE close PASS');
+  await evalInPage('location.href="/attendance-test";true');
+  await until(async()=>{try{return await evalInPage('!!window.attendanceTest&&!document.getElementById("attendanceReload").disabled&&!document.getElementById("attendanceForm").hidden');}catch{return false;}});
+  await evalInPage('attendanceTest.holdCalendar=true;document.getElementById("attendanceCalendarToggle").click()');await until(()=>evalInPage('typeof attendanceTest.releaseCalendar==="function"'));
+  assert.equal(await evalInPage('document.getElementById("attendanceReload").disabled&&!document.getElementById("attendanceClose").disabled'),true);
+  await evalInPage('document.getElementById("attendanceClose").click();attendanceTest.releaseCalendar()');await until(()=>evalInPage('attendanceTest.closed&&document.getElementById("attendanceForm").hidden'));
+  assert.equal(await evalInPage('document.querySelectorAll(".attendance-calendar-card").length'),0);console.log('Actual Chromium close while calendar reads: delayed result ignored PASS');
   await evalInPage('location.href="/participant-standalone-test";true');
   await until(async()=>{try{return await evalInPage('!!window.attendanceTest&&!!document.getElementById("participantViewCards")&&document.getElementById("participantViewCards").textContent.includes("架空参加者")');}catch{return false;}});
   await evalInPage('document.getElementById("participantViewClose").click()');

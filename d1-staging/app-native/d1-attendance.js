@@ -25,7 +25,7 @@
  const node=(tag,cls,text)=>{const n=document.createElement(tag);n.className=cls;if(text!==undefined)n.textContent=text;return n;};
  function controls(){
   const a=answer(),blocked=busy||closed||uncertain||calendarMode||!a||a.locked;
-  form.hidden=closed||!actor;
+  form.hidden=closed||!actor;$('attendanceNameRow').hidden=closed||!actor;
   for(const h of headers)h.disabled=busy||closed||uncertain;
   for(const [v,b] of Object.entries(choices)){b.disabled=blocked||(v==='undecided'&&!a?.canChooseUndecided);b.setAttribute('aria-pressed',String(v===choice));}
   if(openCard)openCard.className='attendance-card is-open'+(Object.hasOwn(choices,choice)?' choice-'+choice:'');
@@ -83,12 +83,13 @@
   $('attendanceSummary').textContent='日程確認';calendarToggle.textContent='↩ 戻る';$('attendanceCalendarMonths').hidden=false;
   $('attendanceProgress').hidden=$('attendanceUrgent').hidden=$('attendanceUndecided').hidden=true;
   if(!calendar){calendarMonths=[];calendarSelect.replaceChildren();controls();return;}
-  const last=calendar.schedules.at(-1)?.date.slice(0,7)||calendar.currentMonth;
+  const now=Date.parse(calendar.asOf)+Math.max(0,Date.now()-calendarReceivedAt),currentMonth=new Date(now+9*3600000).toISOString().slice(0,7);
+  const last=[calendar.schedules.at(-1)?.date.slice(0,7)||calendar.currentMonth,currentMonth].sort().at(-1);
   const monthNumber=v=>Number(v.slice(0,4))*12+Number(v.slice(5))-1;
-  calendarMonths=[];for(let n=monthNumber(calendar.currentMonth);n<=monthNumber(last);n++)calendarMonths.push(String(Math.floor(n/12)).padStart(4,'0')+'-'+String(n%12+1).padStart(2,'0'));
+  calendarMonths=[];for(let n=monthNumber(currentMonth);n<=monthNumber(last);n++)calendarMonths.push(String(Math.floor(n/12)).padStart(4,'0')+'-'+String(n%12+1).padStart(2,'0'));
   if(!calendarMonths.includes(calendarMonth))calendarMonth=calendarMonths[0];
   calendarSelect.replaceChildren(...calendarMonths.map(v=>{const o=node('option','',v.slice(0,4)+'年'+Number(v.slice(5))+'月');o.value=v;return o;}));calendarSelect.value=calendarMonth;
-  const rows=calendar.schedules.filter(p=>p.date.slice(0,7)===calendarMonth),now=Date.parse(calendar.asOf)+Math.max(0,Date.now()-calendarReceivedAt);
+  const rows=calendar.schedules.filter(p=>p.date.slice(0,7)===calendarMonth);
   for(const p of rows){
    const ended=Date.parse(p.date+'T'+p.endTime+':00+09:00')<=now;
    const card=node('section','attendance-card attendance-calendar-card'+(ended?' is-ended':''));
@@ -113,7 +114,7 @@
  }
  function toggleCalendar(){
   if(busy||closed||!actor||(!calendarMode&&uncertain))return;
-  if(calendarMode){calendarMode=false;render();if(!uncertain)readyStatus();return;}
+  if(calendarMode){calendarMode=false;render();if(!uncertain)readyStatus();else setStatus('warning','参加連絡の状態を確認するため「更新」を押してください。');return;}
   remember();calendarMode=true;calendarMonth='';if(calendar){renderCalendar();setStatus('neutral','');}else return loadCalendar();
  }
  function moveCalendar(step){
