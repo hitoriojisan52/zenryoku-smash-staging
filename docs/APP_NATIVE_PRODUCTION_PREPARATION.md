@@ -104,3 +104,9 @@
 - GEN4 run46906546712で個人名義に新規作成した閉鎖GASは本番不採用。既存の配備所有者は移管不可（Google公式 https://developers.google.com/apps-script/concepts/deployments ）。本人OAuth/接続/seed bootstrapは行わず、再作成・旧承認実行禁止。廃止処理は別途対象を照合して実施。本番団体アカウントで新規専用GAS/配備を作成。既存検証GAS・親フォルダ共有・旧データ不変。
 - 新本番領収書フォルダは全力IT直下、空・個人owner確認済み。団体専用アカウントへ新フォルダのみ所有権移管、親の既存共有条件は維持。移管先の承諾が不可欠（Google公式 https://support.google.com/drive/answer/2494892 ）。連携APIはfolder共有/所有権移管非対応。移管後の実metadataで継承principal/役割を確認して既存ACL guardを最小適応するまでは生成・作成を停止。個人の継承アクセスと本番実行依存を区別。
 - 新workflowは本番Environmentの `ZS_APP_PROD_GAS_CLASPRC_JSON` と既存production seedのみ。旧staging-gas Secretを利用しない。認証済みGoogleアカウントのfingerprintをclasp show-authorized-userで検査し、旧タイトル/既存IDに書込まず、新規団体専用名で作成。内部領収書キーの導出domainをv2に分離、旧閉鎖endpointへの鍵投入禁止。追加ユーザー認証なし。現段階は所有権移管・実ACL確認待ちで実作成禁止。既存無料枠/配備ゲート・CP111・Full1・47 GAS_ONLY維持。
+
+
+### GEN5 所有権移管・実配置確認（2026-12-03）
+
+- ユーザー操作後にDrive実metadataで新本番子の団体owner、元全力IT直下、link-only reader・既存2 user writer、空、同名shortcutなしを確認。親には団体writerが増え、検証子にも継承（旧リンク/既存roleは維持）。AIによる旧親/検証の権限操作なし。旧検証GASは厳密3 principal/旧fingerprintを要求するため、継承ACL変更により領収書関連が拒否される可能性がある（実通信未実施）。旧検証への変更は別管理。親ACLを無断で戻さない。
+- 本番生成のみ4 principal（link reader、owner1、writer2）、親子principal一致・独立role pin・団体所有者照合へ適応。ファイル閲覧/廃棄も団体owner照合を既存ACL応答内で行う。API追加アクセスなし。実フォルダ確認による生成停止条件解消、実団体OAuth/API/新規閉鎖GAS配備は次工程。旧個人名義GAS不採用、旧v1承認/キー流用禁止。既存検証ソースは不変。
