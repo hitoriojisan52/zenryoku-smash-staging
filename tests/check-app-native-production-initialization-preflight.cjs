@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const {spec}=require('../scripts/app-native-production-target.cjs');
-const {checkWorkerQuota,verifyCombinedQuota,collectQuota,prepareClosedDeployment}=require('../scripts/app-native-production-initialization-preflight.cjs');
+const {checkWorkerQuota,verifyCombinedQuota,collectQuota,createSchemaInspector,prepareClosedDeployment}=require('../scripts/app-native-production-initialization-preflight.cjs');
 const now=Date.parse('2026-12-03T01:02:03Z'),account='b'.repeat(32),token='t'.repeat(48),day='2026-12-03',observedAt=new Date(now).toISOString(),d1={day,observedAt,rowsRead:10,rowsWritten:2,withinReserve:true},worker={day,observedAt,requests:10,withinReserve:true};
 const root=path.resolve(__dirname,'..'),read=p=>fs.readFileSync(path.join(root,p),'utf8');
 const input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',origin:spec.origin,loginChannelId:'9000000001',messagingChannelId:'9000000002',fullLiffId:'9000000001-AbCd1234',receiptDeploymentId:'fixture-production-gas-deployment',receiptFolderId:'fixture-production-folder',protected:{accountIds:['c'.repeat(32)],databaseIds:['bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'],origins:['https://zenryoku-smash-app-native-business-stage.fictional.workers.dev'],channelIds:['2012602642','2012771887','2012782629','2012596717'],liffIds:['2012771887-50YzlwL5'],receiptDeploymentIds:['fixture-protected-gas-deployment'],receiptFolderIds:['fixture-protected-folder']}};
@@ -40,5 +40,26 @@ const fetcher=(body,status=200)=>async(url,init)=>{
  events=[];await reject(()=>prepareClosedDeployment({...deps,readQuota:async()=>{throw Error('NO_DATA')}}),/NO_DATA/);eq(events,['execution','surface','line','receipt']);
  events=[];await reject(()=>prepareClosedDeployment({...deps,inspectSchema:async()=>({state:'unknown'})}),/SCHEMA/);eq(events.includes('upload'),false);
  events=[];await reject(()=>prepareClosedDeployment({...deps,transport:{...deps.transport,uploadClosed:async()=>false}}),/UPLOAD_UNCONFIRMED/);
+ let schemaInvocations=0;
+ const bound={env,fetcher:async()=>{throw Error('unexpected external request')},proveMain:async()=>true,clock:()=>now,runSchema:async(e,mode,opts)=>{
+  schemaInvocations++;assert.equal(e,env);assert.equal(mode,'inspect');assert.equal(opts.expectedDatabaseId,input.databaseId);
+  assert.deepEqual(await opts.quotaCheck({account:input.accountId,now}),d1);
+  return {state:'verified',databaseId:input.databaseId};
+ }};
+ const schemaArgs={quota:d1,databaseId:input.databaseId},inspector=createSchemaInspector(bound);
+ eq(await inspector(schemaArgs),{state:'verified'});eq(schemaInvocations,1);
+ await reject(()=>inspector(schemaArgs),/SCHEMA_REPEAT_NO_RETRY/);eq(schemaInvocations,1);
+ await reject(()=>createSchemaInspector(bound)({...schemaArgs,databaseId:'wrong'}),/SCHEMA_TARGET/);
+ await reject(()=>createSchemaInspector(bound)({...schemaArgs,quota:{...d1,observedAt:new Date(now-300001).toISOString()}}),/QUOTA/);
+ for(const variant of ['wrong-db','no-quota','wrong-account','double-quota','unknown']){
+  const fn=createSchemaInspector({...bound,runSchema:async(e,mode,o)=>{
+   if(variant==='unknown')throw Error('READ_UNKNOWN');
+   if(variant!=='no-quota')await o.quotaCheck({account:variant==='wrong-account'?'c'.repeat(32):input.accountId,now});
+   if(variant==='double-quota')await o.quotaCheck({account:input.accountId,now});
+   return {state:'verified',databaseId:variant==='wrong-db'?'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb':input.databaseId};
+  }});
+  await reject(()=>fn(schemaArgs),/SCHEMA_|READ_UNKNOWN/);
+  await reject(()=>fn(schemaArgs),/SCHEMA_REPEAT_NO_RETRY/);
+ }
  console.log('Production initialization quota preflight: '+n+' checks PASS');
 })().catch(e=>{console.error(e);process.exitCode=1});

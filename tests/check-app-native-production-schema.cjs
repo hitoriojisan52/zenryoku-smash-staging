@@ -41,5 +41,19 @@ function fixture({quotaMissing=false,quotaHigh=false,unknown=false,wrongTarget=f
  await use({},async x=>{assert.equal((await run(probeEnv,'probe-apply',x.opts)).state,'verified');assert.equal(probes(x),0);assert.equal(x.quotaCalls(),1)});
  for(const [cfg,code,count,quotaCount] of [[{quotaSequence:['missing','missing']},'QUOTA_UNAVAILABLE',1,2],[{quotaSequence:['missing','high']},'QUOTA_RESERVE',1,2],[{quotaSequence:['denied']},'QUOTA_UNAVAILABLE',0,1],[{quotaMissing:true,existing:true},'EXISTING_SCHEMA',0,1],[{quotaMissing:true,wrongTarget:true},'TARGET',0,0],[{quotaMissing:true,stale:true},'STALE_PREFLIGHT',0,1],[{quotaMissing:true,probeFault:true},'PROBE_RESULT_UNKNOWN',1,1],[{quotaMissing:true,probeBadMetrics:true},'PROBE_METRICS_UNKNOWN',1,1]])await use(cfg,async x=>{await assert.rejects(()=>run(probeEnv,'probe-apply',x.opts),new RegExp(code));assert.equal(probes(x),count);assert.equal(x.quotaCalls(),quotaCount);assert.equal(x.writes(),0);assert.ok(!x.events.some(e=>e[0]==='DDL_INTENT'))});
  await use({quotaMissing:true},async x=>{await assert.rejects(()=>run(env,'apply',x.opts),/QUOTA_UNAVAILABLE/);assert.equal(x.batches.length,0);for(const [k,v] of Object.entries({GITHUB_RUN_NUMBER:'3',GITHUB_RUN_ATTEMPT:'2',ZS_APP_PROD_SCHEMA_APPROVAL:approval,ZS_APP_PROD_ANALYTICS_TOKEN:''}))await assert.rejects(()=>run({...probeEnv,[k]:v},'probe-apply',x.opts),/PRODUCTION_SCHEMA_NO_GO/);assert.equal(x.batches.length,0);assert.equal(x.quotaCalls(),1)});
+ // Initialization inspection is read-only, uses the observed UUID and one schema read.
+ await use({},async x=>{
+  await run(env,'apply',x.opts);const before=x.batches.length;
+  await assert.rejects(()=>run(env,'inspect',{...x.opts,expectedDatabaseId:'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'}),/TARGET/);
+  assert.equal(x.batches.length,before);
+  const calls=x.calls.length;
+  await assert.rejects(()=>run(env,'apply',{...x.opts,expectedDatabaseId:id}),/INSPECT_TARGET_SCOPE/);
+  await assert.rejects(()=>run(probeEnv,'probe-apply',{...x.opts,expectedDatabaseId:id}),/INSPECT_TARGET_SCOPE/);
+  assert.equal(x.calls.length,calls);
+  assert.deepEqual(await run(env,'inspect',{...x.opts,expectedDatabaseId:id}),{state:'verified',databaseId:id});
+  assert.equal(x.batches.slice(before).flat().filter(b=>b.sql===schemaSql).length,1);
+  assert.equal(x.batches.slice(before).flat().filter(b=>b.sql===probeSql).length,0);
+  assert.equal(x.writes(),1);
+ });
  console.log('Production D1 schema: actual SQLite replay and rollback, closed target, quota, one-shot probe, result-unknown recovery and no replay PASS');
 })().catch(e=>{console.error(e);process.exitCode=1});
