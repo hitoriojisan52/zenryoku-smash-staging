@@ -16,7 +16,7 @@
  function urgentWarning(){
   const warning=$('attendanceUrgent'),last=new Date(today+'T00:00:00Z');last.setUTCDate(last.getUTCDate()+3);
   const end=last.toISOString().slice(0,10),pending=practices.filter(p=>p.date>=today&&p.date<=end&&answers.some(a=>a.practiceId===p.practiceId&&!a.registered));
-  warning.textContent=pending.length?'開催日まで3日以内の未回答が'+pending.length+'件あります。参加予定を回答してください。':'';
+  warning.textContent=pending.length?'開催日まで3日以内の未回答が'+pending.length+'件あります。':'';
   warning.hidden=pending.length===0;
  }
  const allowedCategories=()=>actor?.role==='duty'||actor?.role==='admin'?['member','student','duty','shuttle']:['member','student','shuttle'];
@@ -50,7 +50,7 @@
   const count=answers.filter(a=>a.registered).length,maybe=answers.filter(a=>a.attendanceStatus==='undecided').length;
   $('attendanceSummary').textContent='回答状況　'+count+'/'+practices.length+'件回答済み';
   $('attendanceProgress').max=Math.max(1,practices.length);$('attendanceProgress').value=count;
-  $('attendanceUndecided').textContent=maybe?'未定 '+maybe+'件（開催日当日の0時に欠席へ変更されます）':'';
+  $('attendanceUndecided').textContent=maybe?'未定が'+maybe+'件あります。開催日当日に欠席に変更されます。':'';
   $('attendanceUndecided').hidden=!maybe;
   $('attendanceName').textContent=actor?.name?actor.name+' さん':'';
   urgentWarning();
