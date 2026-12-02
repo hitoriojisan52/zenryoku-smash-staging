@@ -33,6 +33,7 @@ jobs:
           node tests/check-app-native-production-initialization-transport.cjs
           node tests/check-app-native-production-initialization-preflight.cjs
           node tests/check-app-native-production-initialization-inspect.cjs
+          node tests/check-app-native-production-initialization-execution.cjs
           node tests/check-app-native-production-schema.cjs
       - name: Read-only target, quota and existing schema evidence
         env:

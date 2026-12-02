@@ -21,7 +21,7 @@ async function checkWorkerQuota({account,token,fetcher=fetch,now=Date.now()}={})
 function verifyCombinedQuota(q,now=Date.now()){
  verifyQuota(q?.d1,now);
  const w=q?.worker,at=Date.parse(w?.observedAt);
- if(w?.withinReserve!==true||w.day!==new Date(now).toISOString().slice(0,10)||!Number.isFinite(at)||at>now||now-at>300000||!Number.isSafeInteger(w.requests)||w.requests<0||w.requests+requestReserve>=workerCeiling)fail('WORKER_RESERVE');
+ if(w?.withinReserve!==true||at<Date.parse(q.d1.observedAt)||w.day!==new Date(now).toISOString().slice(0,10)||!Number.isFinite(at)||at>now||now-at>300000||!Number.isSafeInteger(w.requests)||w.requests<0||w.requests+requestReserve>=workerCeiling)fail('WORKER_RESERVE');
  return true;
 }
 async function collectQuota({account,token,fetcher=fetch,clock=Date.now,readD1=checkQuota,readWorker=checkWorkerQuota}={}){
@@ -33,7 +33,7 @@ async function collectQuota({account,token,fetcher=fetch,clock=Date.now,readD1=c
 // Reuse CP111's read-only schema verifier, not its one-shot probe or DDL.
 // Bind the immutable DB UUID, reuse the existing quota snapshot, and stop on
 // an unknown result instead of issuing a second attempt.
-function createSchemaInspector({env,fetcher=fetch,proveMain,report=()=>{},clock=Date.now,runSchema}={}){
+function createSchemaInspector({env,fetcher=fetch,proveMain,report=()=>{},clock=Date.now,runSchema,plan}={}){
  if(!env||typeof proveMain!=='function'||typeof fetcher!=='function'||typeof clock!=='function'||typeof report!=='function')fail('SCHEMA_DEPENDENCIES');
  const runner=runSchema??require('./app-native-production-schema.cjs').run;
  if(typeof runner!=='function')fail('SCHEMA_DEPENDENCIES');
@@ -48,7 +48,7 @@ function createSchemaInspector({env,fetcher=fetch,proveMain,report=()=>{},clock=
    if(quotaUsed||account!==env.ZS_APP_PROD_ACCOUNT_ID||!Number.isFinite(now))fail('SCHEMA_QUOTA_SCOPE');
    quotaUsed=true;verifyQuota(snapshot,now);return snapshot;
   };
-  const r=await runner(env,'inspect',{fetcher,proveMain,report,now:clock,expectedDatabaseId:databaseId,quotaCheck});
+  const r=await runner(env,'inspect',{fetcher,proveMain,report,now:clock,expectedDatabaseId:databaseId,quotaCheck,...(plan===undefined?{}:{plan})});
   if(!quotaUsed||r?.state!=='verified'||r.databaseId!==databaseId)fail('SCHEMA_TARGET_UNVERIFIED');
   verifyQuota(snapshot,clock());
   return {state:'verified'};

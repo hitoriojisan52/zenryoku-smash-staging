@@ -3,7 +3,8 @@
 // The remaining LINE, receipt target and production approval are separate gates.
 const {validateContext,createTransport}=require('./app-native-production-initialization-transport.cjs');
 const {collectQuota,verifyCombinedQuota,createSchemaInspector}=require('./app-native-production-initialization-preflight.cjs');
-const {schemaSql}=require('./app-native-production-schema.cjs');
+const {schemaSql,seedCounts,buildPlan}=require('./app-native-production-schema.cjs');
+const {spec}=require('./app-native-production-target.cjs');
 const repo='hitoriojisan52/zenryoku-smash-staging',workflow='.github/workflows/app-native-production-initialization-preflight.yml';
 const approval='production-initialization-preflight',environment='app-native-business-production';
 const fail=c=>{throw Error('PRODUCTION_INIT_INSPECT_NO_GO_'+c)};
@@ -30,34 +31,57 @@ function createMainProof(execFileSync){
 }
 // Defense in depth: read-only Cloudflare operations only. Even a downstream
 // regression cannot send PUT/PATCH/DELETE, a probe or arbitrary SQL here.
-function createReadOnlyFetch(account,fetcher=fetch){
+function createReadOnlyFetch(account,fetcher=fetch,plan){
  if(!hex32(account)||typeof fetcher!=='function')fail('FETCH_CONFIG');
+ const tables=plan?.expected?.tables,seeds=Object.keys(seedCounts).sort();
+ if(!Array.isArray(tables)||tables.length!==59||new Set(tables).size!==59||tables.some(x=>typeof x!=='string'||!/^[A-Za-z_][A-Za-z0-9_]*$/.test(x))||seeds.length!==8||seeds.some(x=>!tables.includes(x)))fail('SCHEMA_PLAN');
  const root='https://api.cloudflare.com/client/v4/',accountRoot=root+'accounts/'+account+'/';
- let databaseId=null;
+ const script='workers/scripts/'+spec.worker;
+ const fixedReads=new Set(['workers/workers?page=1&per_page=100','d1/database?page=1&per_page=100','workers/subdomain','workers/domains?service='+encodeURIComponent(spec.worker),'workers/scripts',...['schedules','settings','secrets','subdomain'].map(x=>script+'/'+x)]);
+ const queries=[[schemaSql],tables.map(x=>'SELECT COUNT(*) AS n FROM "'+x+'"'),seeds.map(x=>'SELECT * FROM "'+x+'" ORDER BY rowid')];
+ const d1Query='query EntryQuota($accountTag: string!, $day: Date!) { viewer { accounts(filter:{accountTag:$accountTag}) { d1AnalyticsAdaptiveGroups(limit:1,filter:{date_geq:$day,date_leq:$day},orderBy:[date_DESC]) { dimensions { date } sum { rowsRead rowsWritten } } } } }';
+ const workerQuery='query ProductionWorkerQuota($accountTag: string, $start: string, $end: string) { viewer { accounts(filter:{accountTag:$accountTag}) { workersInvocationsAdaptive(limit:2,filter:{datetime_geq:$start,datetime_leq:$end}) { sum { requests } } } } }';
+ const exactKeys=(v,keys)=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
+ const day=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(Date.parse(v)).toISOString().slice(0,10)===v;
+ const iso=v=>typeof v==='string'&&Number.isFinite(Date.parse(v))&&new Date(Date.parse(v)).toISOString()===v;
+ let databaseId=null,sqlPhase=0,analyticsPhase=0,analyticsDay=null;
  const bindDatabase=id=>{if(!uuid(id)||databaseId!==null)fail('DB_SCOPE');databaseId=id};
  const read=async(url,o={})=>{
   if(typeof url!=='string'||o.redirect!=='manual')fail('FETCH_SCOPE');
   const method=o.method,zone=root+'zones?account.id='+account+'&page=1&per_page=50&type=full,partial,secondary,internal';
-  if(method==='GET'&&(url.startsWith(accountRoot)||url===zone)&&o.body===undefined)return fetcher(url,o);
+  if(method==='GET'&&o.body===undefined){
+   const path=url.startsWith(accountRoot)?url.slice(accountRoot.length):null;
+   if(url===zone||path!==null&&(fixedReads.has(path)||/^workers\/workers\/[a-f0-9]{32}(?:\/versions\?page=1&per_page=100)?$/.test(path)||/^d1\/database\/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(path)))return fetcher(url,o);
+   fail('FETCH_SCOPE');
+  }
   if(method!=='POST'||typeof o.body!=='string')fail('MUTATION_FORBIDDEN');
   let b;try{b=JSON.parse(o.body)}catch{fail('READ_BODY')}
   if(url===root+'graphql'){
-   const q=b?.query;
-   if(typeof q!=='string'||!/^query (EntryQuota|ProductionWorkerQuota)\(/.test(q)||/\bmutation\b/i.test(q)||b.variables?.accountTag!==account)fail('GRAPHQL_SCOPE');
-   return fetcher(url,o);
+   const v=b?.variables;
+   if(!exactKeys(b,['query','variables'])||v?.accountTag!==account)fail('GRAPHQL_SCOPE');
+   if(analyticsPhase===0&&b.query===d1Query&&exactKeys(v,['accountTag','day'])&&day(v.day)){
+    analyticsPhase=1;analyticsDay=v.day;return fetcher(url,o);
+   }
+   if(analyticsPhase===1&&b.query===workerQuery&&exactKeys(v,['accountTag','start','end'])&&v.start===analyticsDay+'T00:00:00.000Z'&&iso(v.end)&&v.end.slice(0,10)===analyticsDay&&v.end>=v.start){
+    analyticsPhase=2;return fetcher(url,o);
+   }
+   fail('GRAPHQL_SCOPE');
   }
   if(databaseId!==null&&url===accountRoot+'d1/database/'+databaseId+'/query'){
-   if(!Array.isArray(b?.batch)||b.batch.length<1||b.batch.length>59||b.batch.some(x=>!Array.isArray(x?.params)||x.params.length!==0||typeof x.sql!=='string'||!(x.sql===schemaSql||/^SELECT COUNT\(\*\) AS n FROM "[A-Za-z_][A-Za-z0-9_]*"$/.test(x.sql)||/^SELECT \* FROM "[A-Za-z_][A-Za-z0-9_]*" ORDER BY rowid$/.test(x.sql))))fail('SQL_SCOPE');
-   return fetcher(url,o);
+   const expected=queries[sqlPhase];
+   if(analyticsPhase!==2||!expected||!exactKeys(b,['batch'])||!Array.isArray(b.batch)||b.batch.length!==expected.length||b.batch.some((x,i)=>!exactKeys(x,['sql','params'])||!Array.isArray(x.params)||x.params.length!==0||x.sql!==expected[i]))fail('SQL_SCOPE');
+   // Advance before I/O: an unknown response cannot replay a read batch.
+   sqlPhase++;return fetcher(url,o);
   }
   fail('FETCH_SCOPE');
  };
  return {read,bindDatabase};
 }
-async function runInfrastructurePreflight({env,event,proveMain,fetcher=fetch,clock=Date.now,report=()=>{},transportFactory=createTransport,quotaCollector=collectQuota,schemaFactory=createSchemaInspector}={}){
+async function runInfrastructurePreflight({env,event,proveMain,fetcher=fetch,clock=Date.now,report=()=>{},transportFactory=createTransport,quotaCollector=collectQuota,schemaFactory=createSchemaInspector,planFactory=buildPlan}={}){
  const context=validateExecution(env,event);
  if(typeof proveMain!=='function'||!await proveMain(context.revision))fail('MAIN_CHANGED');
- const gate=createReadOnlyFetch(context.account,fetcher);
+ const plan=planFactory();
+ const gate=createReadOnlyFetch(context.account,fetcher,plan);
  const transport=transportFactory(env,'inspect',{fetcher:gate.read,proveMain,now:clock,report});
  const surface=await transport.surface();
  if(!hex32(surface?.workerId)||!uuid(surface.databaseId)||surface.empty!==true||surface.publicEnabled!==false||surface.previewEnabled!==false||surface.routesEmpty!==true||surface.cronEmpty!==true)fail('TARGET');
@@ -66,7 +90,7 @@ async function runInfrastructurePreflight({env,event,proveMain,fetcher=fetch,clo
  const quota=await quotaCollector({account:context.account,token:env.ZS_APP_PROD_ANALYTICS_TOKEN,fetcher:gate.read,clock});
  verifyCombinedQuota(quota,clock());
  report('QUOTA_VERIFIED',{day:quota.d1.day,rowsRead:quota.d1.rowsRead,rowsWritten:quota.d1.rowsWritten,workerRequests:quota.worker.requests});
- const inspect=schemaFactory({env,fetcher:gate.read,proveMain,clock,report});
+ const inspect=schemaFactory({env,fetcher:gate.read,proveMain,clock,report,plan});
  if((await inspect({quota:quota.d1,databaseId:surface.databaseId}))?.state!=='verified')fail('SCHEMA_UNVERIFIED');
  verifyCombinedQuota(quota,clock());
  if(!await proveMain(context.revision))fail('MAIN_CHANGED');

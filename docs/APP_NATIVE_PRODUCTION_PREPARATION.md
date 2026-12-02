@@ -134,3 +134,10 @@
 
 - Cloudflare公式 https://developers.cloudflare.com/workers/platform/limits/ と https://developers.cloudflare.com/analytics/graphql-api/tutorials/querying-workers-metrics/ ：Free Worker 100,000 requests/day UTC、GraphQL workersInvocationsAdaptive sum.requests。account全体/日付内を集計し、script絞込みなし・1 aggregate厳密・空group/不明/エラー停止。初期化候補は既存70%厳格方針と1000 requests保守予約（推定）を用いる。新たな実通信で欠測を埋めない。Analyticsは遅延/推定があり実請求値・厳密上限を保証しない。rate制限もlocation単位。
 - 閉鎖配備の結線候補：既存target/transport・CP111 schema readback・本番seed/本人/LINE/領収書証拠・実quota・exact main/承認/共有排他を一度ずつ使用。依存callbackは実証拠/Environment排他を構成するadapterが必要（架空booleanを実証拠と扱わない）。初期設定時間窓は30分。実workflow/entrypoint・公開/閉鎖の運用結線、実metadata/API形/無料枠は未検証。実配備不可。本番LINE秘密/本人IDの値は直接秘密設定、既存OAuthとseed再利用、個人依存/旧環境変更なし。
+
+
+### GEN9 — 本番配備前の読取限定・単回実行許可（候補）
+
+- #828修正head b35c085のPR CI [offline](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/46995496761) / [continuity](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/46995496822) 2/2成功、main 15759e5へ統合。CI未起動は既存PR同headを一度だけ閉じて再オープンすることで回復。起動目的のコミット、旧head再試行なし。
+- preflightは既存CP111の実SQLite計画を1回構築し、59表件数/8非個人seedとschema SQLの完全一致・固定順序3 batch、同一UTC日の正確な2 Analyticsを1回ずつ許可する。任意テーブルの行読取、任意GraphQL/GET、probe、DDL、外部変更を遮断。D1 quota観測以前のWorker quota証拠は拒否。実環境での応答・無料枠は未確認。
+- 新しい実行許可adapter候補はユーザー個別承認後に#517へ記録する非秘密の厳密JSON（revision/workflowId/runNumber/operation/approval/targetHash/validUntil）と専用GitHub Actions手動run・attempt1・exact main/runner/Environment・GitHub REST run metadataを照合する。targetHashはaccount/Worker immutable ID/DB UUIDのみのSHA-256で個人情報なし。期限・run番号・操作固定・同run内単回consume、結果不明時に同許可を再使用できない構成。実際のWorkflow/共有排他/許可発行・consumeをtransport直前へ結線するまでは本番操作禁止。現時点で許可発行・権限追加・配備Workflow追加なし。コメント所有者属性は人間の承認そのものを証明しないため、実許可記録は最新の明示ユーザー承認に基づく。一般利用者への追加キー入力なし。
