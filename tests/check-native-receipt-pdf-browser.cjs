@@ -91,7 +91,7 @@ const answers=dates.map((p,i)=>({practiceId:p.practiceId,attending:i===0,registe
 window.SMD1Transport={call:async(path,body)=>{
  attendanceTest.calls.push([path,body]);
  if(path==='/api/session')return {role:'member',memberId:'M-fictional',participationAvailable:true};
- if(path==='/api/participant/view'){if(attendanceTest.holdRoster)await new Promise(r=>{attendanceTest.releaseRoster=r;});return {readOnly:true,practices:dates,practiceId:body.practiceId||dates[0].practiceId,participants:[{name:'架空参加者',category:'member',attendanceStatus:'attend',number:1,memo:'架空備考'}]};}
+ if(path==='/api/participant/view'){if(attendanceTest.holdRoster)await new Promise(r=>{attendanceTest.releaseRoster=r;});return {readOnly:true,practices:dates,practiceId:body.practiceId||dates[0].practiceId,participants:[{name:'架空参加者',category:'member',attendanceStatus:'attend',number:1,memo:'架空備考'},{name:'架空未定者',category:'member',attendanceStatus:'undecided'},{name:'架空欠席者',category:'member',attendanceStatus:'absent'}]};}
  if(path==='/api/attendance/schedule'){
   if(attendanceTest.holdCalendar)await new Promise(r=>{attendanceTest.releaseCalendar=r;});
   if(attendanceTest.failCalendar)throw Object.assign(Error('fictional calendar failure'),{code:'unavailable',status:503});
@@ -109,6 +109,25 @@ window.SMD1Transport={call:async(path,body)=>{
  throw Error('unexpected API');
 }};`;
  const attendanceHtml=generated['attendance.html'].replace(/<script src="https:\/\/static\.line-scdn\.net\/liff\/edge\/2\/sdk\.js" async><\/script>/,'').replace(/src="d1-live-transport\.js(?:\?v=[^"]+)?"/,'src="/attendance-mock.js"');
+ const rosterDialog=generated['live.html'].match(/<dialog id="participantDialog"[^>]*>[\s\S]*?<\/dialog>/)?.[0];
+ const rosterStart=source.indexOf('function participantDates_(){'),rosterEnd=source.indexOf('function openParticipantEditor_(p){',rosterStart);
+ assert.ok(rosterDialog&&rosterStart>=0&&rosterEnd>rosterStart);
+ const rosterAdminHtml='<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/stage-ui.css"><link rel="stylesheet" href="/d1-sky-premium.css"><body class="stage-ui" data-sky-theme="premium-sport">'+rosterDialog+'<script src="/date-format.js"></script><script src="/d1-local-ui.js"></script><script src="/roster-admin-test.js"></script></body>';
+ const rosterAdminRunner=`
+ const $=id=>document.getElementById(id),today=()=> '2099-12-25',PM={},PM_CATEGORIES={member:'メンバー',visitor:'ビジター'};
+ const practices=[{practiceId:'PR-roster-one',date:'2099-12-28',place:'架空体育館',startTime:'09:00',endTime:'13:00'},{practiceId:'PR-roster-two',date:'2099-12-31',place:'架空体育館',startTime:'09:00',endTime:'13:00'}];
+ const S={overview:{practices,confirmedPracticeIds:[]}},gateEdit=()=>{},close=()=>{};
+ const rosterTest=window.rosterTest={calls:[],busy:false,locked:false};
+ const rows=[{participantId:'P1',name:'架空参加者',category:'member',attendanceStatus:'attend',attending:true,number:1,memo:'架空備考',registeredAt:'2026-11-25T00:00:00Z',updatedAt:'2026-11-26T00:00:00Z',version:0},{participantId:'PV-2',name:'架空ビジター',category:'visitor',attendanceStatus:'attend',attending:true,number:2,version:0},{participantId:'P3',name:'架空未定者',category:'member',attendanceStatus:'undecided',attending:false,version:0},{participantId:'P4',name:'架空欠席者',category:'member',attendanceStatus:'absent',attending:false,version:0}];
+ const call=async(path,body)=>{rosterTest.calls.push([path,body]);if(path!=='/api/participant/list')throw Error('unexpected path');return {practices,practiceId:body.practiceId||practices[0].practiceId,confirmedPracticeIds:[],participants:body.practiceId===practices[1].practiceId?rows.slice(2):rows,financeLocked:rosterTest.locked,matchLocked:false,readOnly:false};};
+ async function readScreen_(id,label,load,done){rosterTest.busy=true;const dialog=$(id);if(!dialog.open)dialog.showModal();try{await load(()=>true);if(done)done();}finally{rosterTest.busy=false;}}
+ const openParticipantEditor_=p=>{rosterTest.edit=p.participantId;},confirmParticipantDelete_=p=>{rosterTest.del=p.participantId;};
+`+source.slice(rosterStart,rosterEnd)+`
+ $('participantPractice').addEventListener('change',switchParticipantDate_);
+ $('participantReload').addEventListener('click',()=>readScreen_('participantDialog','',isCurrent=>loadParticipants_(isCurrent)));
+ $('participantClose').addEventListener('click',()=>$('participantDialog').close());
+ rosterTest.open=()=>openParticipantManager_();rosterTest.open();
+`;
  const matchMock=`window.matchTest={calls:[],closed:false};
 window.liff={isInClient:()=>true,closeWindow:()=>{matchTest.closed=true}};
 let people=Array.from({length:4},(_,i)=>({participationId:'P'+(i+1),number:i+1,displayName:'架空'+(i+1)}));matchTest.setCount=n=>{people=Array.from({length:n},(_,i)=>({participationId:'P'+(i+1),number:i+1,displayName:'架空'+(i+1)}));};
@@ -158,6 +177,9 @@ throw Error('unexpected path '+path);}};`;
   if(req.url==='/match-mock.js'){res.setHeader('content-type','text/javascript');return res.end(matchMock);}
   if(req.url==='/d1-app/liff/live.html'){res.setHeader('content-type','text/html');return res.end('<!doctype html><title>management return destination</title>');}
   if(req.url==='/participant-standalone-test'){res.setHeader('content-type','text/html');return res.end(generated['participants.html'].replace(/<script src="https:\/\/static\.line-scdn\.net\/liff\/edge\/2\/sdk\.js" async><\/script>/,'').replace(/src="d1-live-transport\.js(?:\?v=[^"]+)?"/,'src="/attendance-mock.js"'));}
+   if(req.url==='/participant-tall-test'){res.setHeader('content-type','text/html');return res.end(generated['participants-tall.html'].replace(/<script src="https:\/\/static\.line-scdn\.net\/liff\/edge\/2\/sdk\.js"><\/script>/,'').replace(/src="d1-participant-tall\.js(?:\?v=[^"]+)?"/,'src="/attendance-mock.js"'));}
+   if(req.url==='/roster-admin-test'){res.setHeader('content-type','text/html');return res.end(rosterAdminHtml);}
+   if(req.url==='/roster-admin-test.js'){res.setHeader('content-type','text/javascript');return res.end(rosterAdminRunner);}
   if(req.url==='/attendance-test'){res.setHeader('content-type','text/html');return res.end(attendanceHtml);}
   if(req.url==='/attendance-mock.js'){res.setHeader('content-type','text/javascript');return res.end(attendanceMock);}
   if(req.url==='/visitor-test'){res.setHeader('content-type','text/html');return res.end(visitorHtml);}
@@ -418,8 +440,20 @@ throw Error('unexpected path '+path);}};`;
   await until(()=>evalInPage('!document.getElementById("participantViewShell").hidden&&document.getElementById("participantViewCards").textContent.includes("架空参加者")'));
   assert.equal(await evalInPage('document.getElementById("attendancePageShell").hidden'),true);
   assert.equal(await evalInPage('(()=>{const a=getComputedStyle(document.getElementById("attendanceClose")),b=getComputedStyle(document.getElementById("participantViewClose"));return ["color","backgroundImage","borderTopColor","borderRadius","boxShadow"].every(k=>a[k]===b[k])})()'),true,'attendance close must use the same visual style as participant close');
+   assert.equal(await evalInPage('Array.from(document.querySelectorAll("#participantViewTabs button")).map(b=>b.firstChild.textContent).join(",")'),'全件,参加,未定,欠席');
+   assert.equal(await evalInPage('document.querySelector("#participantViewTabs button[aria-pressed=true]").firstChild.textContent'),'参加');
+   assert.equal(await evalInPage('document.querySelectorAll("#participantViewCards .participant-card-item").length'),1);
+   assert.equal(await evalInPage('(()=>{const bs=document.querySelectorAll("#participantViewTabs button");return getComputedStyle(bs[1]).color==="rgb(255, 255, 255)"&&getComputedStyle(bs[1]).backgroundImage!==getComputedStyle(bs[0]).backgroundImage})()'),true);
+   const rosterCalls=await evalInPage('attendanceTest.calls.length');
+   await evalInPage('document.querySelectorAll("#participantViewTabs button")[2].click()');
+   assert.equal(await evalInPage('document.getElementById("participantViewCards").textContent.includes("架空未定者")'),true);
+   assert.equal(await evalInPage('attendanceTest.calls.length'),rosterCalls);
   await evalInPage('document.getElementById("participantViewPractice").value="PR-fictional-two";document.getElementById("participantViewPractice").dispatchEvent(new Event("change"))');
   await until(()=>evalInPage('!document.getElementById("participantViewRefresh").disabled&&attendanceTest.calls.filter(x=>x[0]==="/api/participant/view").length===2'));
+   assert.equal(await evalInPage('document.querySelector("#participantViewTabs button[aria-pressed=true]").firstChild.textContent'),'参加');
+   await evalInPage('document.querySelectorAll("#participantViewTabs button")[3].click();document.getElementById("participantViewRefresh").click()');
+   await until(()=>evalInPage('!document.getElementById("participantViewRefresh").disabled&&document.getElementById("participantViewCards").textContent.includes("架空欠席者")'));
+   assert.equal(await evalInPage('document.querySelector("#participantViewTabs button[aria-pressed=true]").firstChild.textContent'),'欠席');
   await evalInPage('document.getElementById("participantViewClose").click()');
   assert.equal(await evalInPage('!document.getElementById("attendancePageShell").hidden&&document.getElementById("participantViewShell").hidden&&!attendanceTest.closed&&document.getElementById("participantViewCards").textContent===""'),true);
   assert.equal(await evalInPage('document.getElementById("attendanceMemo").value'),'予定確認中');
@@ -482,6 +516,30 @@ throw Error('unexpected path '+path);}};`;
   await evalInPage('document.getElementById("participantViewClose").click()');
   assert.equal(await evalInPage('attendanceTest.closed&&document.getElementById("participantViewCards").textContent===""'),true);
   console.log('Standalone roster still closes LINE window PASS');
+   await evalInPage('location.href="/participant-tall-test";true');
+   await until(async()=>{try{return await evalInPage('location.pathname==="/participant-tall-test"&&!!window.attendanceTest&&document.getElementById("participantViewCards").textContent.includes("架空参加者")');}catch{return false;}});
+   assert.equal(await evalInPage('document.querySelector("#participantViewTabs button[aria-pressed=true]").firstChild.textContent'),'参加');
+   await evalInPage('document.querySelectorAll("#participantViewTabs button")[2].click()');
+   assert.equal(await evalInPage('document.getElementById("participantViewCards").textContent.includes("架空未定者")'),true);
+   await evalInPage('document.getElementById("participantViewClose").click()');assert.equal(await evalInPage('attendanceTest.closed'),true);
+   await evalInPage('location.href="/roster-admin-test";true');
+   await until(async()=>{try{return await evalInPage('location.pathname==="/roster-admin-test"&&!!window.rosterTest&&!rosterTest.busy&&document.querySelectorAll("#participantCards .participant-card-item").length===2');}catch{return false;}});
+   assert.equal(await evalInPage('Array.from(document.querySelectorAll("#participantTabs button")).map(b=>b.firstChild.textContent).join(",")'),'全件,参加,未定,欠席');
+   assert.equal(await evalInPage('document.querySelector("#participantTabs button[aria-pressed=true]").firstChild.textContent'),'参加');
+   assert.equal(await evalInPage('document.querySelector("#participantCards .participant-card-number").textContent'),'1.');
+   assert.equal(await evalInPage('document.querySelectorAll("#participantCards .participant-btn-delete")[1].disabled'),true);
+   assert.equal(await evalInPage('getComputedStyle(document.querySelector("#participantTabs button[aria-pressed=true]")).color'),'rgb(255, 255, 255)');
+   await evalInPage('document.querySelector("#participantCards .participant-btn-edit").click()');assert.equal(await evalInPage('rosterTest.edit'),'P1');
+   const adminRosterCalls=await evalInPage('rosterTest.calls.length');
+   await evalInPage('document.querySelectorAll("#participantTabs button")[2].click()');assert.equal(await evalInPage('document.getElementById("participantCards").textContent.includes("架空未定者")'),true);assert.equal(await evalInPage('rosterTest.calls.length'),adminRosterCalls);
+   await evalInPage('document.getElementById("participantReload").click()');await until(()=>evalInPage('!rosterTest.busy'));assert.equal(await evalInPage('document.querySelector("#participantTabs button[aria-pressed=true]").firstChild.textContent'),'未定');
+   await evalInPage('document.getElementById("participantPractice").value="PR-roster-two";document.getElementById("participantPractice").dispatchEvent(new Event("change"))');
+   await until(()=>evalInPage('!rosterTest.busy&&document.querySelector("#participantTabs button[aria-pressed=true]")?.firstChild.textContent==="参加"'));
+   assert.equal(await evalInPage('document.getElementById("participantCards").textContent'),'該当する回答はありません。');
+   await evalInPage('document.querySelectorAll("#participantTabs button")[3].click();rosterTest.locked=true;document.getElementById("participantReload").click()');await until(()=>evalInPage('!rosterTest.busy'));
+   assert.equal(await evalInPage('document.querySelector("#participantTabs button[aria-pressed=true]").firstChild.textContent'),'欠席');assert.equal(await evalInPage('Array.from(document.querySelectorAll("#participantCards .participant-card-buttons button")).every(b=>b.disabled)'),true);
+   await evalInPage('document.getElementById("participantClose").click();rosterTest.open()');await until(()=>evalInPage('!rosterTest.busy&&document.querySelector("#participantTabs button[aria-pressed=true]")?.firstChild.textContent==="参加"'));
+   console.log('Unified roster actual Chromium: embedded/standalone/Tall/management, default/filter/no fetch/refresh/date/zero/locked edit/visitor delete/reopen PASS');
   await evalInPage('location.href="/match-view-test";true');
   await until(async()=>{try{return await evalInPage('!!window.matchTest&&document.getElementById("matchHeader").textContent==="対戦表未作成"&&!document.querySelector("main").inert');}catch{return false;}});
   assert.equal(await evalInPage('document.body.dataset.matchMode'),'view');assert.equal(await evalInPage('document.getElementById("matchAvailabilityMessage").classList.contains("stage-system-message--neutral")'),true);

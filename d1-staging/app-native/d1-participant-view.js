@@ -10,15 +10,10 @@
  const states={attend:'参加',undecided:'未定',absent:'欠席'},categories={member:'メンバー',student:'学生',visitor:'ビジター',duty:'当番担当',shuttle:'シャトル担当'};
  function render(){
   if(!active())return;cards.replaceChildren();
-  const rows=window.SMD1LocalUI.filter(tabs,people,'attendanceStatus',[['all','全件'],['attend','参加'],['absent','欠席'],['undecided','未定']],render);
+  const rows=window.SMD1LocalUI.participantFilter(tabs,people,render);
   if(!rows.length){cards.append(text('p','該当する回答はありません。'));return;}
   for(const p of rows){
-   const card=text('article','','participant-card-item'),head=text('div','','participant-card-title');
-   const who=text('span','','participant-card-person');
-   const number=text('span',p.number?p.number+'.':'','participant-card-number'),nameGroup=text('span','','participant-card-name-group');
-   nameGroup.append(text('span',p.name,'participant-card-name'),text('span',categories[p.category],'participant-card-category'));who.append(number,nameGroup);
-   head.append(who,text('span',states[p.attendanceStatus],'participant-card-attendance is-'+({attend:'attending',undecided:'undecided',absent:'absent'}[p.attendanceStatus])));
-   card.append(head);if(p.memo)card.append(text('div','📝 '+p.memo,'participant-card-memo'));cards.append(card);
+   const card=window.SMD1LocalUI.participantCard(p,categories[p.category]);if(p.memo)card.append(text('div','📝 '+p.memo,'participant-card-memo'));cards.append(card);
   }
  }
  async function load(){
@@ -31,11 +26,11 @@
   }catch(e){if(active()&&epoch===generation){people=[];cards.replaceChildren();tabs.replaceChildren();message('error','参加者一覧を取得できませんでした。更新してください。');}}
   finally{if(active()&&epoch===generation){busy=false;refresh.disabled=false;select.disabled=select.options.length===0;}}
  }
- refresh.addEventListener('click',load);select.addEventListener('change',load);
+ refresh.addEventListener('click',load);select.addEventListener('change',()=>{window.SMD1LocalUI.resetParticipantFilter(tabs);load();});
  function openEmbedded(){
   if(!embedded||opened||$('attendanceParticipants').disabled)return;
   opened=true;scrollTop=window.scrollY;attendance.hidden=true;shell.hidden=false;
-  select.replaceChildren();tabs.dataset.filter='all';window.scrollTo(0,0);$('participantViewClose').focus({preventScroll:true});load();
+  select.replaceChildren();window.SMD1LocalUI.resetParticipantFilter(tabs);window.scrollTo(0,0);$('participantViewClose').focus({preventScroll:true});load();
  }
  $('participantViewClose').addEventListener('click',()=>{
   if(!active())return;
@@ -43,5 +38,5 @@
   if(embedded){opened=false;select.replaceChildren();message('neutral','');shell.hidden=true;attendance.hidden=false;$('attendanceParticipants').focus({preventScroll:true});window.scrollTo(0,scrollTop);return;}
   closed=true;message('neutral','画面を閉じました。LINEから開き直してください。');try{if(window.liff?.isInClient?.())window.liff.closeWindow();else window.close();}catch{}
  });
- if(embedded)window.SMD1ParticipantView=Object.freeze({open:openEmbedded});else load();
+ if(embedded)window.SMD1ParticipantView=Object.freeze({open:openEmbedded});else {window.SMD1LocalUI.resetParticipantFilter(tabs);load();}
 })();
