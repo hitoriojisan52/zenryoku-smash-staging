@@ -30,7 +30,7 @@ const fetcher=(body,status=200)=>async(url,init)=>{
  eq(await collectQuota(args),{d1,worker});eq(calls,['d1','worker']);
  calls=[];await reject(()=>collectQuota({...args,readD1:async()=>{calls.push('d1');throw Error('NO_DATA')}}),/NO_DATA/);eq(calls,['d1']);
  calls=[];await reject(()=>collectQuota({...args,readWorker:async()=>{calls.push('worker');throw Error('NO_DATA')}}),/NO_DATA/);eq(calls,['d1','worker']);
- const env={ZS_APP_PROD_INITIALIZATION_APPROVAL:'production-initialization-deploy',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_RUN_ATTEMPT:'1',GITHUB_REF:'refs/heads/main',GITHUB_SHA:input.revision,ZS_APP_PROD_EXPECTED_SHA:input.revision,ZS_APP_PROD_ACCOUNT_ID:input.accountId,ZS_APP_PROD_FREE_CONFIRMED:'true',ZS_APP_PROD_SCOPE_CONFIRMED:'true'};
+ const env={GITHUB_REPOSITORY:'hitoriojisan52/zenryoku-smash-staging',ZS_APP_PROD_INITIALIZATION_APPROVAL:'production-initialization-deploy',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_RUN_ATTEMPT:'1',GITHUB_REF:'refs/heads/main',GITHUB_SHA:input.revision,ZS_APP_PROD_EXPECTED_SHA:input.revision,ZS_APP_PROD_ACCOUNT_ID:input.accountId,ZS_APP_PROD_FREE_CONFIRMED:'true',ZS_APP_PROD_SCOPE_CONFIRMED:'true'};
  let events=[];
  const deps={env,privateTarget:input,ownerLineUserId,lineSecret,seed,read,clock:()=>now,proveMain:async()=>true,verifyExecution:async()=>{events.push('execution');return true},transport:{surface:async()=>{events.push('surface');return {empty:true,publicEnabled:false,previewEnabled:false,routesEmpty:true,cronEmpty:true,databaseId:input.databaseId,workerId:'c'.repeat(32)}},uploadClosed:async({pack,observed})=>{events.push('upload');assert.equal(pack.metadata.bindings.find(b=>b.name==='APP_NATIVE_BUSINESS_ENABLED').text,'false');assert.equal(observed.databaseId,input.databaseId);return true}},verifyLine:async()=>{events.push('line');return line},verifyReceipt:async()=>{events.push('receipt');return true},readQuota:async()=>{events.push('quota');return {d1,worker}},inspectSchema:async()=>{events.push('schema');return {state:'verified'}}};
  eq((await prepareClosedDeployment(deps)).state,'closed-upload-verified');
@@ -39,5 +39,6 @@ const fetcher=(body,status=200)=>async(url,init)=>{
  events=[];await reject(()=>prepareClosedDeployment({...deps,env:{...env,ZS_APP_PROD_INITIALIZATION_APPROVAL:'wrong'}}),/APPROVAL/);eq(events,[]);
  events=[];await reject(()=>prepareClosedDeployment({...deps,readQuota:async()=>{throw Error('NO_DATA')}}),/NO_DATA/);eq(events,['execution','surface','line','receipt']);
  events=[];await reject(()=>prepareClosedDeployment({...deps,inspectSchema:async()=>({state:'unknown'})}),/SCHEMA/);eq(events.includes('upload'),false);
+ events=[];await reject(()=>prepareClosedDeployment({...deps,transport:{...deps.transport,uploadClosed:async()=>false}}),/UPLOAD_UNCONFIRMED/);
  console.log('Production initialization quota preflight: '+n+' checks PASS');
 })().catch(e=>{console.error(e);process.exitCode=1});

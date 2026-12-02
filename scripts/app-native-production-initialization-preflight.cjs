@@ -34,10 +34,10 @@ async function collectQuota({account,token,fetcher=fetch,clock=Date.now,readD1=c
 // entrypoint: a separately reviewed manual Environment workflow must supply
 // authenticated live witnesses and explicit user approval. No release route.
 async function prepareClosedDeployment({env,privateTarget,ownerLineUserId,lineSecret,seed,read,proveMain,transport,inspectSchema,readQuota,verifyReceipt,verifyLine,verifyExecution,clock=Date.now,report=()=>{}}={}){
- if(env?.ZS_APP_PROD_INITIALIZATION_APPROVAL!=='production-initialization-deploy'||env.GITHUB_EVENT_NAME!=='workflow_dispatch'||env.GITHUB_RUN_ATTEMPT!=='1'||env.GITHUB_REF!=='refs/heads/main'||env.GITHUB_SHA!==env.ZS_APP_PROD_EXPECTED_SHA)fail('APPROVAL');
+ if(env?.ZS_APP_PROD_INITIALIZATION_APPROVAL!=='production-initialization-deploy'||env.GITHUB_REPOSITORY!=='hitoriojisan52/zenryoku-smash-staging'||env.GITHUB_EVENT_NAME!=='workflow_dispatch'||env.GITHUB_RUN_ATTEMPT!=='1'||env.GITHUB_REF!=='refs/heads/main'||env.GITHUB_SHA!==env.ZS_APP_PROD_EXPECTED_SHA)fail('APPROVAL');
  if([proveMain,inspectSchema,readQuota,verifyReceipt,verifyLine,verifyExecution,read].some(f=>typeof f!=='function')||typeof transport?.surface!=='function'||typeof transport?.uploadClosed!=='function')fail('DEPENDENCIES');
  const revision=env.GITHUB_SHA;
- if(env.ZS_APP_PROD_FREE_CONFIRMED!=='true'||env.ZS_APP_PROD_SCOPE_CONFIRMED!=='true'||!await verifyExecution({revision,environment:'app-native-business-production',mode:'deploy'}))fail('ATTESTATION');
+ if(env.ZS_APP_PROD_FREE_CONFIRMED!=='true'||env.ZS_APP_PROD_SCOPE_CONFIRMED!=='true'||(await verifyExecution({revision,environment:'app-native-business-production',mode:'deploy'}))!==true)fail('ATTESTATION');
  if(!await proveMain(revision))fail('MAIN_CHANGED');
  const s=await transport.surface();
  if(!s.empty||s.publicEnabled!==false||s.previewEnabled!==false||s.routesEmpty!==true||s.cronEmpty!==true||privateTarget?.accountId!==env.ZS_APP_PROD_ACCOUNT_ID||privateTarget?.databaseId!==s.databaseId||privateTarget?.revision!==revision)fail('TARGET');
@@ -61,8 +61,8 @@ async function prepareClosedDeployment({env,privateTarget,ownerLineUserId,lineSe
  report('PREFLIGHT_VERIFIED',{revision,d1Reads:q.d1.rowsRead,d1Writes:q.d1.rowsWritten,workerRequests:q.worker.requests});
  const observed={revision,workerId:s.workerId,databaseId:s.databaseId,targetVerified:true,exclusive:true,previewEnabled:false,routesEmpty:true,cronEmpty:true,freePlan:true,publicEnabled:false,codeState:'empty',schemaVerified:true,ownerVerified:true,lineTargetVerified:true,receiptVerified:true};
  // Recheck the execution witness immediately before the one mutation.
- if(!await verifyExecution({revision,environment:'app-native-business-production',mode:'deploy'}))fail('ATTESTATION');
- await transport.uploadClosed({pack,observed,quota:q.d1,approval:'production-initialization-deploy'});
+ if((await verifyExecution({revision,environment:'app-native-business-production',mode:'deploy'}))!==true)fail('ATTESTATION');
+ if(await transport.uploadClosed({pack,observed,quota:q.d1,approval:'production-initialization-deploy'})!==true)fail('UPLOAD_UNCONFIRMED');
  return {state:'closed-upload-verified',revision,packageDigest:pack.digest,window:pack.window};
 }
 module.exports={checkWorkerQuota,verifyCombinedQuota,collectQuota,prepareClosedDeployment};
