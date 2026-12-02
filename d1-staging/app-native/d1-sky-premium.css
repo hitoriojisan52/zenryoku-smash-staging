@@ -289,6 +289,9 @@ body.stage-ui[data-sky-theme] #attendanceCards .attendance-category-token{justif
 body.stage-ui[data-sky-theme] #attendanceCategory:not(:disabled){background:#fff;color:#243b53;border-color:#8ca6ba;opacity:1;}
 body.stage-ui[data-sky-theme] #attendanceCategory:disabled{background:#e8edf2;color:#667583;border-color:#d8e2e9;}
 
+/* Collection summary uses the same 14px amount size as the existing balance and daily money labels. Keep the secondary adjustment text unchanged. */
+body.stage-ui[data-sky-theme] > main.container .home-footer-row :is(#income,#expenseDisplay){font-size:14px;}
+
 /* Collection card surface remains a single native checkbox action; long-press category stays independent. */
 body[data-sky-theme] #list .collection-tappable{cursor:pointer;}
 body[data-sky-theme] #list .collection-tappable .long-press-type{cursor:context-menu;}
