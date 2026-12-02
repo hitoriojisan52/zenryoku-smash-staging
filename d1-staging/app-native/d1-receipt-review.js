@@ -188,7 +188,7 @@
    const bytes=Uint8Array.from(atob(v.base64),c=>c.charCodeAt(0));if(bytes.length<5||bytes.length>1500000)throw Error('領収書');
    $('receiptPreviewInfo').textContent=v.fileName||'';
    if(v.mimeType==='application/pdf')await w.SMReceiptPdf.open(bytes);else{previewUrl=URL.createObjectURL(new Blob([bytes],{type:v.mimeType}));image.src=previewUrl;image.hidden=false;w.SMReceiptPdf.status('','neutral');}
-  }catch(e){if(epoch===previewEpoch&&previewDialog.open)w.SMReceiptPdf.status('領収書を表示できませんでした。','error');}
+  }catch(e){if(epoch===previewEpoch&&previewDialog.open)w.SMReceiptPdf.status(['RECEIPT_SHARING','RECEIPT_TARGET','RECEIPT_PERMISSION','RECEIPT_CHECK'].includes(e?.detail)&&e?.apiPath==='/api/receipt/manage-preview'?w.SMStageUX.errorDetails(e).message:'領収書を表示できませんでした。','error');}
   finally{manageWorking=false;if(dlg.open)controlsState();}
  }
  reload.addEventListener('click',()=>void manageLoad());more.addEventListener('click',()=>void manageLoad(true));bulk.addEventListener('click',()=>void dispose(manageRecords.filter(x=>x.state==='eligible'),bulk));

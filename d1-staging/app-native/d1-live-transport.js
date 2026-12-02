@@ -6,7 +6,8 @@
  // Optional local diagnostic; never inspect bodies, identity, headers or journal.
  function observePerformance(fn){performanceObserver=typeof fn==='function'?fn:null;}
  const error=(message,code,status)=>Object.assign(new Error(message),{code,status});
- const receiptStorageMessage=detail=>({RECEIPT_SHARING:'領収書保存先の共有設定を確認してください。',RECEIPT_TARGET:'領収書保存先を確認できません。',RECEIPT_PERMISSION:'領収書保存先への必要なアクセス権限がありません。',RECEIPT_CHECK:'領収書保存先の確認に失敗しました。'})[detail]||'';
+ const receiptStorageMessages=Object.freeze({RECEIPT_SHARING:'領収書保存先の共有設定を確認してください。',RECEIPT_TARGET:'領収書保存先を確認できません。',RECEIPT_PERMISSION:'領収書保存先への必要なアクセス権限がありません。',RECEIPT_CHECK:'領収書保存先の確認に失敗しました。'});
+ const receiptStorageMessage=detail=>typeof detail==='string'&&Object.hasOwn(receiptStorageMessages,detail)?receiptStorageMessages[detail]:'';
  const unknown=()=>error('保存結果が不明です。再登録せず「更新」で同じ操作を照合してください。','D1_OPERATION_UNKNOWN');
  const validId=x=>typeof x==='string'&&/^PR-[A-Za-z0-9_-]{8,96}$/.test(x);
  const validOp=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{12,80}$/.test(x);
@@ -95,7 +96,7 @@
  }
  const receiptKey='zs-receipt-pending-v1';
  const validRow=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{3,110}$/.test(x);
- const receiptUnknown=detail=>error((receiptStorageMessage(detail)||'')+'領収書の保存結果が不明です。再送せず更新で確認してください。確認できない場合は管理者へ連絡してください。','D1_OPERATION_UNKNOWN');
+ const receiptUnknown=detail=>Object.assign(error((receiptStorageMessage(detail)||'')+'領収書の保存結果が不明です。再送せず更新で確認してください。確認できない場合は管理者へ連絡してください。','D1_OPERATION_UNKNOWN'),{apiPath:'/api/receipt/upload',detail:receiptStorageMessage(detail)?detail:undefined});
  function receiptJournal(){
   const raw=localStorage.getItem(receiptKey);if(raw===null)return null;
   try{const p=JSON.parse(raw);if(Object.keys(p).length!==4||!validRow(p.rowId)||!validRow(p.memberId)||!validOp(p.operationId)||!Number.isSafeInteger(p.expectedVersion)||p.expectedVersion<0)throw Error();return p;}catch{throw receiptUnknown();}
