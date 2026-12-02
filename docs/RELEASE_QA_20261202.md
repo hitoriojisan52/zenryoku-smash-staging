@@ -24,3 +24,6 @@ Task RELEASE-QA-20261202 / generation 1 / base fd7773a2f60ad3d4c28fc57f3d7faf708
 - Gen3 48f1109a CI4/4成功（46845571747/71817/71763/71871）、business job 143336853473。400x800/480 CSS pxそれぞれ13生成画面/68ダイアログshell合格、休止大会2件および初期hiddenガチャ結果1件除外。71 select・実機能fixture、利用者/通知/ガチャ編集のCDP実幅・高さ、領収書、WebGL/動画既存回帰合格。50名・312過去＋現在=313回・15650出欠の実スキーマ/業務API結合、2当番競合1件確定、commit応答消失、本人照会と再送冪等、支払済区分保護、確定/解除権限/残高一致合格。独立保全Gen3 1Y0bYYgUkMPJoTa9Sj0LW04UHXSdP5773GALtRY-6ens 9/9一致。
 - Gen4: 初期hiddenだったガチャ結果を実コントローラ/生成済みHTML/CSS/実コートコードで確認する候補を追加。400x800/480・減動作設定・N/R/SR/UR/LR、長名、画像エラーと再取得・既定画像への誤代替防止。架空画像・mock読取、抽選/実画像・演出・確率変更なし。候補CI未判定。
 - 共通toolbar正規化とUI操作ソース再照合。既存UI仕様/認証/権限/メッセージ/画像保持。対象差分のみの重複削減採用。全ソースの未使用コードの証明、全業務・全状態の全組合せ、実IME/実LINE、独立AI評価、実D1計測、実機は未完/別判定。QUOTA_GUARD継続。main統合/検証配備は当日開発消費と最新使用量・通常ゲート確認後のみ。
+
+## 第5候補：ガチャ試験fixture修正（2026-12-02）
+- Gen4 CI3/4成功、business run 46846140196/job 143338791829 failure。400pxガチャ結果の全レア度のgeometry/操作領域失敗。実HTMLではsmashRevealが初期hiddenのsmashGachaの子で、通常のd1-my-smash-gacha.jsはsection.hidden=falseにする。script-free fixtureで初期化を省略したため親が非表示のままだった。fixtureのみ通常状態を復元し、同一判定を保持。アプリ不具合と断定しない。再CI未判定。Gen4独立保全1h_ywn52qcr9QC6AezvQlp76r4Tc__dFOBbnpCk1Ofh0 2/2一致。無料枠停止維持。
