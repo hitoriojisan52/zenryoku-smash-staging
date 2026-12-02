@@ -91,3 +91,9 @@
 - ユーザー明示承認：検証受入済み操作性/認証/安全を踏襲、支払い情報登録・Zero Trust/Access・利用者入力の追加認証/許可コードは導入しない。CP113のAccess依存・メールfingerprint要件および代替専用キー案を本節で置換。通常検証runtime不変。
 - 本番初期化生成候補は既存LINE OIDC/本人hash/CSRF/認証session/原子的登録/監査/0円/結果照会・recoveryを維持。旧未配備画面の許可コード欄も除去し、認証済み本人・CSRF確認後のみ既存内部bootstrap Secretをサーバー内で利用。ブラウザからのbootstrap headerを拒否。秘密・メール・個人IDを露出させない。
 - 最大30分の明示時間窓、限定route/method、対象origin/revision/marker、rate binding、既定closed/cron拒否は維持。Accessの前段防御はなく、未認証auth/start等はD1消費があり得る。既存70%・実測・予約・NO_DATA停止・排他、Freeでのrate binding確認を配備前ゲートで維持。初期化終了後の閉鎖/回復、実配備・公開・切替は別承認。CP111再適用なし、旧47 GAS_ONLY、実データ非移行、大会休止、既存Full LIFF1件維持。
+
+
+## 2026-12-02 GEN4 本番領収書保存先（最新承認）
+
+- ユーザーは非公開別置き案を撤回し、既存「全力IT」配下の検証同等共有条件を明示承認。新規作成した空の本番専用フォルダのみマイドライブ直下から移動、親/旧/検証共有設定不変。実metadataで親・検証・本番のACL role構成（リンク限定 anyone:reader＋owner/writer）一致。新本番フォルダのリンクIDを公開GitHubに追加しない。初回本人OAuth承認時だけ親直下の名前と固定SHA-256で対象を照合・pin、以後追加探索なし。既存署名・ACL pin・結果照合・データ保護・画面仕様を再利用。追加認証なし。
+- 専用生成 `scripts/app-native-production-receipt.cjs` と手動限定 `app-native-production-receipt.yml` を準備。既存Google OAuthを既存staging-gas Environmentから新規standalone専用GAS作成にのみ使用、旧script/deploymentを保護。production Environmentの独立 `ZS_APP_PROD_KEY_SEED` から本番領収書キーを導出、公開commitmentだけ渡す。既存Secret値を移送・表示しない。新規script/deployment作成は個別の手動承認、対象タイトル重複・不明結果・最新版不一致時停止。未認可・未bootstrapの補助GASは閉鎖。本人OAuth実行・本番Worker接続・署名probeは後続。新規課金なし。
