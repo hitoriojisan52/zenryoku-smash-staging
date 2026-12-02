@@ -77,22 +77,53 @@ function createTransport(env,mode,{fetcher=fetch,proveMain,report=()=>{},now=Dat
   if(!Array.isArray(b.result)||b.result.length!==1||i?.page!==1||i?.count!==1||i?.total_count!==1)fail('INVENTORY');
   return b.result[0];
  }
- async function surface(){
+ // The uploaded-script list is not an inventory of never-deployed Workers.
+ // A missing routes property is not an empty list. Fallback is permitted only
+ // for the independently confirmed all-zone read scope of this exact account.
+ // This deliberately supports a zone-free account, not arbitrary zone scans.
+ async function proveZeroZones(){
+  const token=env.ZS_APP_PROD_ZONE_READ_TOKEN;
+  if(env.ZS_APP_PROD_ZONE_SCOPE_CONFIRMED!=='true'||!/^\S{20,500}$/.test(token||''))fail('ROUTES_UNKNOWN');
+  const endpoint='https://api.cloudflare.com/client/v4/zones?account.id='+c.account+'&page=1&per_page=50&type=full,partial,secondary,internal';
+  let r,b;try{
+   r=await fetcher(endpoint,{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+token,accept:'application/json'},signal:AbortSignal.timeout(15000)});
+   if(!r.ok||r.redirected!==false)fail('ZONE_INVENTORY_UNAVAILABLE');b=await r.json();
+  }catch{fail('ZONE_INVENTORY_UNAVAILABLE')}
+  const i=b?.result_info;
+  if(b?.success!==true||!Array.isArray(b.result)||b.result.length!==0||i?.page!==1||i.count!==0||i.total_count!==0||![0,1].includes(i.total_pages))fail('ZONE_INVENTORY_UNVERIFIED');
+  return true;
+ }
+ async function targetIdentity(){
   await assertMain();
   const w=await listOne('/workers/workers'),d=await listOne('/d1/database');
   if(w?.name!==spec.worker||!hex32(w.id)||d?.name!==spec.database||!uuid(d.uuid))fail('TARGET');
   const actual=await read('/workers/workers/'+w.id),db=await read('/d1/database/'+d.uuid),brand=await read('/workers/subdomain');
   if(actual?.id!==w.id||actual.name!==spec.worker||db?.uuid!==d.uuid||db.name!==spec.database||db.num_tables!==59||brand?.subdomain!==spec.subdomain)fail('TARGET');
-  if(!isObject(actual.subdomain)||typeof actual.subdomain.enabled!=='boolean'||actual.subdomain.previews_enabled!==false)fail('SUBDOMAIN');
+  if(!isObject(actual.subdomain)||typeof actual.subdomain.enabled!=='boolean'||typeof actual.subdomain.previews_enabled!=='boolean')fail('SUBDOMAIN');
+  return {workerId:w.id,databaseId:d.uuid,actual};
+ }
+ async function surface(){
+  const {workerId,databaseId,actual}=await targetIdentity();
+  if(actual.subdomain.previews_enabled!==false)fail('SUBDOMAIN');
   // This read-only endpoint and existing account-wide list prove separate
   // routing conditions. Unknown route metadata cannot be treated as empty.
   const domains=await read('/workers/domains?service='+encodeURIComponent(spec.worker)),cron=await read(script+'/schedules'),scripts=await read('/workers/scripts');
   if(!Array.isArray(domains)||domains.length!==0||!Array.isArray(cron?.schedules)||cron.schedules.length!==0||!Array.isArray(scripts))fail('ROUTES_CRON');
   const matching=scripts.filter(s=>s.id===spec.worker);
-  if(matching.length!==1||!Array.isArray(matching[0].routes)||matching[0].routes.length!==0)fail('ROUTES_UNKNOWN');
+  if(matching.length>1||scripts.length!==matching.length||matching.length===0&&actual.deployed_on!==null)fail('ROUTES_UNKNOWN');
+  if(matching.length===1&&Array.isArray(matching[0].routes)){
+   if(matching[0].routes.length!==0)fail('ROUTES_PRESENT');
+  }else{
+   if(matching.length===1&&matching[0].routes!=null)fail('ROUTES_UNKNOWN');
+   await proveZeroZones(); // independent complete account inventory, never infer [] from null
+  }
+  if(matching.length===0){
+   const v=await json('GET','/workers/workers/'+workerId+'/versions?page=1&per_page=100'),i=v.result_info;
+   if(!Array.isArray(v.result)||v.result.length!==0||i?.page!==1||i.count!==0||i.total_count!==0||![0,1].includes(i.total_pages))fail('VERSIONS_UNVERIFIED');
+  }
   const settings=await read(script+'/settings'),secrets=await read(script+'/secrets'),sub=await read(script+'/subdomain');
   if(!Array.isArray(settings?.bindings)||!Array.isArray(secrets)||sub?.enabled!==actual.subdomain.enabled||sub?.previews_enabled!==false)fail('SURFACE');
-  return {workerId:w.id,databaseId:d.uuid,publicEnabled:sub.enabled,previewEnabled:false,routesEmpty:true,cronEmpty:true,empty:actual.deployed_on===null&&settings.bindings.length===0&&secrets.length===0,settings,secrets};
+  return {workerId,databaseId,publicEnabled:sub.enabled,previewEnabled:false,routesEmpty:true,cronEmpty:true,empty:actual.deployed_on===null&&settings.bindings.length===0&&secrets.length===0,settings,secrets};
  }
  async function exactPackage(pack){
   const s=await surface();verifyBindings(pack.metadata.bindings,s.settings.bindings,s.secrets);
@@ -116,17 +147,36 @@ function createTransport(env,mode,{fetcher=fetch,proveMain,report=()=>{},now=Dat
   report('CLOSED_UPLOAD_VERIFIED');
   return true;
  }
- async function closePublic({approval,expectedPack}){
-  if(mode!=='close'||approval!=='production-initialization-close')fail('CLOSE_SCOPE');
-  const before=await exactPackage(expectedPack);
+ // Stop only workers.dev and previews by immutable Worker ID. Code, bindings,
+ // D1 and other routes are untouched; no assertion of complete closure here.
+ // expectedTarget must be supplied from the approved durable deployment record,
+ // not fabricated from the current response. Full closure is separate.
+ let routeCloseAttempted=false;
+ async function closePublicRouteOnly({approval,expectedTarget}={}){
+  if(mode!=='close'||approval!=='production-initialization-close'||expectedTarget?.accountId!==c.account||!hex32(expectedTarget?.workerId)||!uuid(expectedTarget?.databaseId))fail('CLOSE_SCOPE');
+  if(routeCloseAttempted)fail('CLOSE_REPEAT_NO_RETRY');
+  routeCloseAttempted=true;
+  const before=await targetIdentity();
+  if(before.workerId!==expectedTarget.workerId||before.databaseId!==expectedTarget.databaseId)fail('TARGET_CHANGED');
+  const sub=before.actual.subdomain;
   await assertMain();
-  if(before.publicEnabled){
+  if(sub.enabled||sub.previews_enabled){
    report('CLOSE_ROUTE_INTENT');
-   const r=await json('POST',script+'/subdomain',{enabled:false,previews_enabled:false});
-   if(r.result?.enabled!==false||r.result.previews_enabled!==false)fail('RESULT_UNKNOWN_NO_RETRY');
+   const r=await json('PATCH','/workers/workers/'+before.workerId,{subdomain:{enabled:false,previews_enabled:false}});
+   if(r.result?.id!==before.workerId||r.result.name!==spec.worker||r.result.subdomain?.enabled!==false||r.result.subdomain.previews_enabled!==false)fail('RESULT_UNKNOWN_NO_RETRY');
   }
-  const stopped=await exactPackage(expectedPack);
-  if(stopped.publicEnabled||stopped.workerId!==before.workerId||stopped.databaseId!==before.databaseId)fail('CLOSE_NOT_VERIFIED');
+  const after=await targetIdentity();
+  const legacy=await read(script+'/subdomain');
+  if(after.workerId!==before.workerId||after.databaseId!==before.databaseId||after.actual.subdomain.enabled!==false||after.actual.subdomain.previews_enabled!==false||legacy?.enabled!==false||legacy.previews_enabled!==false)fail('CLOSE_NOT_VERIFIED');
+  report('WORKERS_DEV_ROUTE_CLOSED');
+  return {state:'workers-dev-closed',workerId:after.workerId,databaseId:after.databaseId};
+ }
+ async function closePublic({approval,expectedPack,expectedTarget}={}){
+  const stopped=await closePublicRouteOnly({approval,expectedTarget});
+  // Any remaining unknown code/route/settings is a separate recovery blocker.
+  // Never undo the successful route closure, and never blindly replace code.
+  const verified=await exactPackage(expectedPack);
+  if(verified.publicEnabled||verified.workerId!==stopped.workerId||verified.databaseId!==stopped.databaseId)fail('CLOSE_NOT_VERIFIED');
   report('PUBLIC_ROUTE_CLOSED');
   return true;
  }
@@ -140,6 +190,6 @@ function createTransport(env,mode,{fetcher=fetch,proveMain,report=()=>{},now=Dat
   if(after.publicEnabled||after.workerId!==before.workerId||after.databaseId!==before.databaseId)fail('CLOSE_NOT_VERIFIED');
   report('CLOSED_REPLACEMENT_VERIFIED');return true;
  }
- return {surface,exactPackage,uploadClosed,closePublic,replaceClosed};
+ return {surface,exactPackage,uploadClosed,closePublicRouteOnly,closePublic,replaceClosed};
 }
 module.exports={validateContext,uploadForm,verifyBindings,verifyContent,createTransport};
