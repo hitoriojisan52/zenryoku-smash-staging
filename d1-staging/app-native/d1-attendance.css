@@ -51,7 +51,7 @@
 /* Keep the intentionally larger attendance choices/form controls and special
  * gacha interactions. Shared headers and ordinary My Smash controls inherit
  * the common compact stage-ui minimum, not the attendance form override. */
-.stage-ui .attendance-shell:where(:not(.smash-shell)) button:where(:not(.attendance-header button)),
+.stage-ui .attendance-shell:where(:not(.smash-shell)) button:where(:not(.attendance-header button,.attendance-name-row button,.attendance-summary-heading button,.attendance-calendar-months button)),
 .stage-ui .smash-shell :is(#smashDraw,#smashOwnerOn,.smash-reveal button,.smash-exchange-row button){min-height:44px!important}
 .stage-ui .attendance-shell button.attendance-choice{min-height:76px!important}
 .stage-ui .attendance-shell #attendanceMemo{height:46px!important;min-height:46px!important}
@@ -65,3 +65,19 @@
 .stage-ui.attendance-page > main#participantViewShell{width:100%;max-width:920px;padding-inline:8px;margin-inline:auto;box-sizing:border-box}
 .stage-ui.attendance-page > main[hidden]{display:none!important}
 @media(max-width:380px){.attendance-header{gap:4px}.attendance-header h1{font-size:16px}.attendance-header .attendance-header-actions button{font-size:12px;padding-inline:6px}}
+
+
+.attendance-shell .attendance-name-row #attendanceParticipants{flex:none;width:auto;margin:0;white-space:nowrap;padding:7px 11px}
+.attendance-summary-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:9px}
+.attendance-summary-heading #attendanceSummary{margin:0;min-width:0;overflow-wrap:anywhere}
+.attendance-summary-heading #attendanceCalendarToggle{flex:none;width:auto;margin:0;white-space:nowrap;padding:7px 10px}
+.attendance-calendar-months{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:5px;align-items:center}
+.attendance-calendar-months>*{min-width:0;width:auto!important;margin:0!important}
+.attendance-calendar-months button{white-space:nowrap;padding-inline:7px}
+.attendance-shell :is(.attendance-calendar-months,#attendanceProgress,#attendanceUrgent,#attendanceUndecided)[hidden]{display:none!important}
+.attendance-shell .attendance-calendar-card{display:grid;gap:6px;padding:13px 14px;color:#263746}
+.attendance-shell .attendance-calendar-card.is-ended{background:#e9eef2;color:#586b79;border-color:#d3dce4;box-shadow:none}
+.attendance-badge.ended{background:#dce4eb;color:#4b5f6d;border:1px solid #c4d0da}
+body.stage-ui.attendance-page[data-sky-theme] .attendance-shell button#attendanceClose:not(:disabled){background:#fff;background-image:none;color:#173452;border:1px solid #668ca9;box-shadow:0 2px 4px #17345226;opacity:1}
+body[data-sky-theme] .attendance-header .attendance-header-actions{flex-wrap:nowrap}
+@media(max-width:380px){.attendance-summary-heading{gap:5px}.attendance-summary-heading #attendanceSummary{font-size:14px}.attendance-summary-heading #attendanceCalendarToggle{font-size:13px;padding-inline:7px}.attendance-calendar-months button{font-size:12px;padding-inline:5px}}

@@ -27,7 +27,7 @@ import {readCollection,setPayment,setCategory,setAdjustment,setExpense,readCash,
  * Separate APP_NATIVE_BFF_DB and origin; never mount in the 47 GAS_ONLY Worker
  * or the completed synthetic integration Worker. No bootstrap self-promotion.
  */
-import {readAppNativeScheduleList} from './schedule-read.mjs';
+import {readAppNativeScheduleList,readAppNativeAttendanceCalendar} from './schedule-read.mjs';
 import {readAppNativeScheduleInquiry} from './schedule-inquiry.mjs';
 import {readAppNativeMemberManagement} from './member-read.mjs';
 import {developerEnabled,developerAuthorized,developerFence,developerCapabilities,developerEnrollmentPending,enrollDeveloper,developerPinEnabled,rotateDeveloperPin,developerMasterEnabled,readDeveloperPassphrase,changeDeveloperPassphrase} from './developer-authority.mjs';
@@ -355,7 +355,7 @@ const tournamentEntryRoutes=entryRoutes(P);
 const tournamentRoutes=new Map([[P+'tournament/list',readTournaments],[P+'tournament/change',changeTournament],[P+'tournament/lookup',lookupTournament]].map(([p,f])=>[p,async args=>({ok:true,data:await f(args)})]));
 const collectionRoutes=new Map([[P+'overview',readCollection],[P+'payment',setPayment],[P+'category',setCategory],[P+'adjustment',setAdjustment],[P+'expense',setExpense],[P+'cash/get',readCash],[P+'cash/save',saveCash],[P+'collection/lookup',lookupCollection]]);
 const collectionWrites=new Set(['payment','category','adjustment','expense','cash/save'].map(x=>P+x));
-const participationRoutes=new Map([[P+'developer/audit-members',readAuditMembers],[P+'developer/audit-history',readAuditHistory],[P+'attendance/mine',readAttendanceMine],[P+'attendance/submit',submitAttendance],[P+'attendance/lookup',lookupAttendance],[P+'participant/list',readParticipantList],[P+'participant/view',readParticipantView],[P+'participant/change',changeParticipant],[P+'participant/lookup',lookupParticipantChange],[P+'visitor/practices',readVisitorPractices],[P+'visitor/mine',readVisitorMine],[P+'visitor/admin-list',readVisitorAdmin],[P+'visitor/request',requestVisitor],[P+'visitor/decide',decideVisitor],[P+'visitor/modify',modifyVisitor],[P+'visitor/lookup',lookupVisitorChange]]);
+const participationRoutes=new Map([[P+'developer/audit-members',readAuditMembers],[P+'developer/audit-history',readAuditHistory],[P+'attendance/mine',readAttendanceMine],[P+'attendance/schedule',readAppNativeAttendanceCalendar],[P+'attendance/submit',submitAttendance],[P+'attendance/lookup',lookupAttendance],[P+'participant/list',readParticipantList],[P+'participant/view',readParticipantView],[P+'participant/change',changeParticipant],[P+'participant/lookup',lookupParticipantChange],[P+'visitor/practices',readVisitorPractices],[P+'visitor/mine',readVisitorMine],[P+'visitor/admin-list',readVisitorAdmin],[P+'visitor/request',requestVisitor],[P+'visitor/decide',decideVisitor],[P+'visitor/modify',modifyVisitor],[P+'visitor/lookup',lookupVisitorChange]]);
 const participationWrites=new Set(['attendance/submit','participant/change','visitor/request','visitor/decide','visitor/modify'].map(x=>P+x));
 const routes=new Map([
  [P+'schedule/list',readAppNativeScheduleList],
@@ -623,7 +623,7 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchIm
   if(path===P+'my-smash/mark')deny(404,'not_found');
   const smashRoute=mySmashRoutes.has(path)||mySmashStoreRoutes.has(path),memberPublic=smashRoute&&mySmashMemberPublicEnabled(env);
   let developerOnly=c.developerEnabled&&(developerPaths.has(path)||receiptManagementRoutes.has(path)||mySmashAdminPaths.has(path)||env.APP_NATIVE_MY_SMASH_VALIDATION_ONLY==='true'&&!memberPublic&&smashRoute);
-  if((path===P+'participant/view'||mySmashRoutes.has(path)||mySmashStoreRoutes.has(path))&&s.source!=='liff')deny(403,'forbidden');
+  if((path===P+'participant/view'||path===P+'attendance/schedule'||mySmashRoutes.has(path)||mySmashStoreRoutes.has(path))&&s.source!=='liff')deny(403,'forbidden');
   if(developerOnly&&!await developerAuthorized(c.db,s.sub,s.memberBinding))deny(403,'forbidden');
   // Authenticate and check the current role before accepting a large receipt.
   if(receiptRoutes.has(path)){

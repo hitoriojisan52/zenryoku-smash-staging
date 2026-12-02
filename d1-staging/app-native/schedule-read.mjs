@@ -117,3 +117,25 @@ export async function readAppNativeScheduleList({db, verifiedLineSubject, now = 
     deny('schedule_read_unavailable');
   }
 }
+
+/** LIFF attendance calendar, read-only, current JST month and later.
+ * The admin monthly-history route remains unchanged. */
+export async function readAppNativeAttendanceCalendar({db,verifiedLineSubject,now=new Date(),body={},participationEnabled=false}={}){
+ if(participationEnabled!==true||!db||typeof db.prepare!=='function'||typeof db.batch!=='function')deny('schedule_read_unavailable');
+ if(!lineSub(verifiedLineSubject))deny('schedule_read_unauthenticated');
+ if(!body||typeof body!=='object'||Array.isArray(body)||Object.keys(body).length)deny('invalid_input');
+ if(!(now instanceof Date)||!Number.isFinite(now.getTime()))deny('schedule_read_clock_invalid');
+ const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Tokyo',year:'numeric',month:'2-digit',day:'2-digit'}).format(now);
+ if(!dateOk(today))deny('schedule_read_clock_invalid');
+ const currentMonth=today.slice(0,7),lower=currentMonth+'-01';
+ try{
+  const both=await db.batch([db.prepare(MEMBER_SQL).bind(verifiedLineSubject),db.prepare(SCHEDULE_SQL).bind(lower,verifiedLineSubject)]);
+  if(!Array.isArray(both)||both.length!==2||both.some(x=>x?.success!==true||!Array.isArray(x.results)))deny('schedule_read_unavailable');
+  if(both[0].results.length!==1||typeof both[0].results[0].member_id!=='string'||!both[0].results[0].member_id)deny('schedule_read_forbidden');
+  const seen=new Set(),schedules=both[1].results.map(row=>{
+   const p=mapRow(row);if(p.date<lower||seen.has(p.date))deny('schedule_read_data_invalid');seen.add(p.date);
+   return {date:p.date,place:p.place,startTime:p.startTime,endTime:p.endTime,hours:p.hours,remark:p.remark};
+  }).sort((a,b)=>a.date.localeCompare(b.date)||a.startTime.localeCompare(b.startTime));
+  return {ok:true,data:{readOnly:true,currentMonth,asOf:now.toISOString(),schedules}};
+ }catch(e){if(e instanceof AppNativeScheduleReadError)throw e;deny('schedule_read_unavailable');}
+}
