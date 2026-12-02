@@ -31,6 +31,9 @@
 
 ## 本番構築準備（2026-12-01 承認）
 
+- **GEN6 配備transport候補**：#827依存の別作業領域。Cloudflare公式APIの未配備対象/route/cron/設定/秘密名照合、multipart upload、設定/実ソース読戻し、未知結果非再送、公開停止→閉鎖artifact候補を追加。実行entrypoint/実承認・実環境照合・Worker使用量/公開経路は未接続、実操作禁止。既存GAS署名接続/CP111/Full1/47 GAS_ONLY/旧環境保護維持。
+
+
 - **GEN6 初期限定配備パッケージ**：#826 main d34bbe5・run46925184659署名接続実成功、GAS再作成/再認証不要。N/R採用metadata80/80。初期設定専用の既存生成候補を実module graphへ結線・本番専用bindings/30分/20回60秒/閉鎖artifact・quota/状態判定をオフライン実装。実API runner/実metadata/実quota/個別配備承認は別工程。CP111再適用禁止・Full1・47 GAS_ONLY維持、旧環境無変更。
 
 
