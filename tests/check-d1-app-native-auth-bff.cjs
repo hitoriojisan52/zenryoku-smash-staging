@@ -1238,7 +1238,9 @@ const {DatabaseSync}=require('node:sqlite');
  const fixture=(await import('../d1-staging/app-native/match-engine.mjs')).default;
  const gas=require('node:fs').readFileSync(require('node:path').resolve(__dirname,'../gas-staging/コード.gs'),'utf8'),sandbox={};
  require('node:vm').runInNewContext(gas.slice(0,gas.indexOf('// ==================== Code.gs')),sandbox);
- assert.equal(fixture.create.toString(),sandbox.SMMatchCore.create.toString());assert.equal(fixture.generateOne.toString(),sandbox.SMMatchCore.generateOne.toString());
+ assert.equal(fixture.create.toString(),sandbox.SMMatchCore.create.toString());
+ // Native history-stat reuse must give identical seeded outputs to unchanged GAS.
+ for(const n of [20,30]){const people=Array.from({length:n},(_,i)=>({participationId:'P'+i,name:'架空'+i,nameKana:'カクウ'+i,attending:true,category:'member',memo:''}));const settings={enabledCourts:[1,2,3,4],excludedIds:['P'+(n-1)],fixedGroups:[{groupId:'G1',participationIds:['P0','P1']}]},history=[];for(let k=1;k<=20;k++){const seed=17+k*7919,a=fixture.generateOne(people,settings,history,k,seed,120),b=sandbox.SMMatchCore.generateOne(people,settings,history,k,seed,120);assert.equal(JSON.stringify(a),JSON.stringify(b),'seeded GAS parity '+n+'/'+k);history.push(a);}}
  // A newly configured group containing an excluded person cannot implicitly
  // invalidate another member of a previously generated team.
  const storedRound={courts:[{courtNumber:1,teamA:['P1','P2'],teamB:['P3','P4']}]};
@@ -1268,7 +1270,7 @@ const {DatabaseSync}=require('node:sqlite');
  await assert.rejects(()=>visitorBrowser(jh,'/d1-app/liff/schedule-master.html').api.call('/api/schedule/list',{month:'2026-12'}),e=>e.code==='forbidden');
  assert.equal(await (await matchPage('match-view.html',matchAdminHead)).text(),'view');
  const ordinaryManager=await matchPage('match.html',jh);assert.equal(ordinaryManager.status,303);assert.equal(ordinaryManager.headers.get('location'),'/d1-app/liff/match-view.html');
- assert.equal(await (await matchPage('match.html',matchAdminHead)).text(),'management');
+ assert.equal(await (await matchPage('match.html',matchAdminHead)).text(),'management');assert.equal(await (await matchPage('match.html?from=line',matchAdminHead)).text(),'management');assert.equal((await matchPage('match.html?from=line',jh)).headers.get('location'),'/d1-app/liff/match-view.html');assert.equal((await matchPage('match.html?from=line',{})).headers.get('location'),'/d1-app/liff/?entry=matchManage');for(const bad of ['match.html?from=other','match.html?from=line&from=line','match-view.html?from=line'])assert.equal((await matchPage(bad,matchAdminHead)).status,404);
  const unauthManage=await matchPage('match.html',{});assert.equal(unauthManage.status,303);assert.equal(unauthManage.headers.get('location'),'/d1-app/liff/?entry=matchManageMenu');
  const unauthView=await matchPage('match-view.html',{});assert.equal(unauthView.status,303);assert.equal(unauthView.headers.get('location'),'/d1-app/liff/?entry=match');
  const create={operationId:'OP-SYN-MATCH-CREATE',practiceId,enabledCourts:[1,2],lookaheadCount:5,excludedIds:[],fixedGroups:[]};
