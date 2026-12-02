@@ -94,8 +94,14 @@
     if(!d.recipients.length)card.append(el('p','通知対象者はいません。'));
     else{
      const detail=el('details','','native-follow-plan-detail'),summary=el('summary','通知対象者を確認');
-     detail.append(summary);const list=el('ol','','native-follow-plan-names');
-     for(const m of d.recipients){const item=el('li',m.name);if(d.practices.length>1&&m.missing.length!==d.practices.length)item.append(el('small','未回答：'+m.missing.map(i=>d.practices[i]).join('、')));list.append(item);}detail.append(list);card.append(detail);
+     detail.append(summary);card.append(detail);
+     // Render names only when opened. Keep the validated snapshot; no extra request.
+     detail.addEventListener('toggle',()=>{
+      if(!allowed||n!==planEpoch||!planDlg.open||!detail.isConnected||!detail.open||detail.querySelector('ol'))return;
+      const list=el('ol','','native-follow-plan-names');
+      for(const m of d.recipients){const item=el('li',m.name);if(d.practices.length>1&&m.missing.length!==d.practices.length)item.append(el('small','未回答：'+m.missing.map(i=>d.practices[i]).join('、')));list.append(item);}
+      detail.append(list);
+     });
     }
     planList.append(card);
    }

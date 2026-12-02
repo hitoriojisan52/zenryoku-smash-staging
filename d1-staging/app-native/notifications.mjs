@@ -151,10 +151,11 @@ async function targetGroups(db,day,validationMember=undefined){
  if(ps.length>120)fail('unavailable');if(!ps.length)return [];
  const ms=rows(await (validationMember===undefined?q(db,eligibleMembers):q(db,eligibleMembers.replace(' ORDER BY m.member_id',' AND m.member_id=? ORDER BY m.member_id'),validationMember)).all());if(ms.length>500||ms.some(m=>!id(m.member_id)||!sub(m.line_user_id)||!clean(m.display_name,100)))fail('unavailable');
  const answers=rows(await q(db,"SELECT a.participant_id,a.practice_id FROM attendances a JOIN practices p ON p.practice_id=a.practice_id WHERE p.practice_date=? AND p.enabled=1",thirdDay(day)).all());
- return missingGroups(ps,ms,answers);
+ return missingGroups(ps,ms,answerKeys(answers));
 }
-function missingGroups(ps,ms,answers){
- const keys=new Set(answers.map(a=>a.participant_id+'|'+a.practice_id)),groups=new Map();
+function answerKeys(answers){return new Set(answers.map(a=>a.participant_id+'|'+a.practice_id));}
+function missingGroups(ps,ms,keys){
+ const groups=new Map();
  for(const m of ms){const missing=ps.filter(p=>!keys.has(m.member_id+'|'+p.practice_id));if(!missing.length)continue;const k=JSON.stringify(missing.map(p=>p.practice_id));if(!groups.has(k))groups.set(k,{ps:missing,ms:[]});groups.get(k).ms.push(m);}
  return [...groups.values()];
 }
@@ -175,11 +176,11 @@ export async function readNotificationFollowPlan({db,verifiedLineSubject:subject
   q(db,"SELECT a.participant_id,a.practice_id FROM attendances a JOIN practices p ON p.practice_id=a.practice_id WHERE p.practice_date>=? AND "+eligible,from)]);
  const ps=rows(result[1]),ms=rows(result[2]),answers=rows(result[3]);
  if(ps.length>840||ms.length>500||ms.some(m=>!id(m.member_id)||!sub(m.line_user_id)||!clean(m.display_name,100)))fail('unavailable');
- const dates=[...new Set(ps.map(p=>p.practice_date))],days=[];
+ const dates=[...new Set(ps.map(p=>p.practice_date))],days=[],keys=answerKeys(answers);
  for(const date of dates){
   const practices=ps.filter(p=>p.practice_date===date);
   if(practices.length>120)fail('unavailable');
-  const labels=practices.map(line),groups=missingGroups(practices,ms,answers);
+  const labels=practices.map(line),groups=missingGroups(practices,ms,keys);
   const names=groups.flatMap(g=>g.ms.map(m=>({name:m.display_name,missing:g.ps.map(p=>practices.indexOf(p))}))).sort((x,y)=>x.name.localeCompare(y.name,'ja'));
   days.push({sendDate:new Date(Date.parse(date+'T00:00:00Z')-3*86400000).toISOString().slice(0,10),practiceDate:date,practices:labels,recipients:names});
  }

@@ -42,9 +42,9 @@ try{
  $('editorTest').textContent='EDITOR_STYLE_PASS';
  }catch(e){$('editorTest').textContent='EDITOR_STYLE_FAIL '+e.message;}})();`;
  fs.writeFileSync(path.join(dir,'index.html'),html.replace('</body>','<pre id="editorTest">PENDING</pre><script>'+js+'</script></body>'));
- for(const width of [390,900]){
+ for(const width of [390,400,900]){
   let res;for(const bin of [process.env.CHROME_BIN,'google-chrome','chromium','chromium-browser'].filter(Boolean)){res=cp.spawnSync(bin,['--headless','--no-sandbox','--disable-dev-shm-usage','--disable-background-networking','--window-size='+width+',1000','--user-data-dir='+path.join(dir,'profile-'+width),'--dump-dom','file://'+path.join(dir,'index.html')],{encoding:'utf8',timeout:45000,maxBuffer:4*1024*1024});if(!res.error||res.error.code!=='ENOENT')break;}
   assert.equal(res?.status,0,res?.error?.message||res?.stderr?.slice(-2000));const status=/<pre id="editorTest">([^<]*)<\/pre>/.exec(res.stdout)?.[1];assert.equal(status,'EDITOR_STYLE_PASS','width '+width+' '+status);
  }
- console.log('My Smash Chromium actual generated editor CSS: text contrast, compact thumbnails, touch targets, rarity preview/effects and 390/900px layout PASS');
+ console.log('My Smash Chromium actual generated editor CSS: text contrast, compact thumbnails, touch targets, rarity preview/effects and 390/400/900px layout PASS');
 }finally{fs.rmSync(dir,{recursive:true,force:true});}

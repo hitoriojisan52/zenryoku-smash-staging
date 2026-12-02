@@ -611,7 +611,7 @@ throw Error('unexpected path '+path);}};`;
   await evalInPage('monthTest.show([],"2026-11")');assert.deepEqual(await evalInPage('monthTest.snapshot()'),{month:'2026-11',options:['2026-11'],prev:true,next:true});
   console.log('Actual Chromium populated month navigation skips gaps, bounds, empty initial and select options PASS');
   // Render the exact generated markup and styles at mobile widths.
-  for(const width of [360,420,800]){
+  for(const width of [360,400,420,800]){
    const id=++seq;const response=await new Promise(resolve=>{pending.set(id,resolve);ws.send(JSON.stringify({id,method:'Emulation.setDeviceMetricsOverride',params:{width,height:740,deviceScaleFactor:1,mobile:false}}));});assert.ok(!response.error);
    for(const [route,root,select,refresh] of [['visitor','d1AllVisitorDialog','d1AllVisitorPractice','d1AllVisitorRefresh'],['participant','participantViewShell','participantViewPractice','participantViewRefresh'],['notice','d1NoticeHistory','d1NoticeMonth','d1NoticeRefresh']]){
     await evalInPage('location.href="/native-layout-'+route+'-test";true');
@@ -620,8 +620,8 @@ throw Error('unexpected path '+path);}};`;
     assert.equal(geometry.width,width);assert.ok(geometry.root>=Math.min(width-12,route==='participant'?680:500)-1,JSON.stringify(geometry));assert.ok(geometry.left>=0&&geometry.right<=width+1&&geometry.select>150,JSON.stringify(geometry));assert.ok(geometry.ordered&&geometry.sameLine&&geometry.rightAligned&&!geometry.overflow,JSON.stringify(geometry));
    }
   }
-  console.log('Actual Chromium roster and notification history layouts: 360/420/800px, widened shell, adjacent right refresh, no overflow PASS');
-  for(const width of [420,800,1100]){
+  console.log('Actual Chromium roster and notification history layouts: 360/400/420/800px, widened shell, adjacent right refresh, no overflow PASS');
+  for(const width of [400,420,800,1100]){
    const id=++seq;const response=await new Promise(resolve=>{pending.set(id,resolve);ws.send(JSON.stringify({id,method:'Emulation.setDeviceMetricsOverride',params:{width,height:740,deviceScaleFactor:1,mobile:false}}));});assert.ok(!response.error);
    await evalInPage('location.href="/sky-layout-test";true');
    await until(async()=>{try{return await evalInPage('location.pathname==="/sky-layout-test"&&document.readyState==="complete"');}catch{return false;}});
@@ -636,10 +636,10 @@ throw Error('unexpected path '+path);}};`;
 
 
   }
-  console.log('Sky responsive information density: real generated home/cash DOM at 420/800/1100px, single-column roster and two-column cash, no page overflow PASS');
+  console.log('Sky responsive information density: real generated home/cash DOM at 400/420/800/1100px, single-column roster and two-column cash, no page overflow PASS');
   // Verify actual painted pixels in the top gutter, not merely CSS declarations.
   // Exercise the real generated dialogs, including narrow phones.
-  for(const width of [360,420,800,1100]){
+  for(const width of [360,400,420,800,1100]){
    const id=++seq;const response=await new Promise(resolve=>{pending.set(id,resolve);ws.send(JSON.stringify({id,method:'Emulation.setDeviceMetricsOverride',params:{width,height:740,deviceScaleFactor:1,mobile:false}}));});assert.ok(!response.error);
    await evalInPage('location.href="/sky-layout-test";true');
    await until(async()=>{try{return await evalInPage('location.pathname==="/sky-layout-test"&&document.readyState==="complete"');}catch{return false;}});
@@ -653,11 +653,11 @@ throw Error('unexpected path '+path);}};`;
     await evalInPage('document.getElementById('+JSON.stringify(dialogId)+').close();document.getElementById("stickyMaskFixture").remove();true');
    }
   }
-  console.log('Sky sticky dialog top gutter: real Chromium painted white, fixed header and Close hit target at 360/420/800/1100px PASS');
+  console.log('Sky sticky dialog top gutter: real Chromium painted white, fixed header and Close hit target at 360/400/420/800/1100px PASS');
   // Actual standalone visitor cards with three admin actions. Test both fold
   // width and wide tablet, not just the outer shell or a fabricated button.
   // Preserve the existing compact 30px stage-ui button-height contract.
-  for(const width of [420,680,800,1100]){
+  for(const width of [400,420,680,800,1100]){
    const id=++seq;const response=await new Promise(resolve=>{pending.set(id,resolve);ws.send(JSON.stringify({id,method:'Emulation.setDeviceMetricsOverride',params:{width,height:740,deviceScaleFactor:1,mobile:false}}));});assert.ok(!response.error);
    await evalInPage('location.href="/standalone-admin-test";true');
    await until(async()=>{try{return await evalInPage('location.pathname==="/standalone-admin-test"&&document.querySelectorAll("#visitorAdminCards article").length===14&&!document.getElementById("visitorAdminRefresh").disabled');}catch{return false;}});
@@ -676,7 +676,7 @@ throw Error('unexpected path '+path);}};`;
   // Actual management-dialog and standalone HTML: compact right-aligned actions,
   // shared refresh/close header and mocked SDK call, no real LINE message.
   {
-   for(const width of [320,360,680,920]){
+   for(const width of [320,360,400,680,920]){
    const id=++seq;const response=await new Promise(resolve=>{pending.set(id,resolve);ws.send(JSON.stringify({id,method:'Emulation.setDeviceMetricsOverride',params:{width,height:740,deviceScaleFactor:1,mobile:false}}));});assert.ok(!response.error);
    for(const url of ['/sky-layout-test','/sky-schedule-layout-test']){
     await evalInPage('location.href='+JSON.stringify(url)+';true');
@@ -736,7 +736,7 @@ throw Error('unexpected path '+path);}};`;
    assert.ok(checked>=30,checked);console.log('Sky select states: actual generated pages, '+checked+' select controls, active white/disabled gray and restored value/state PASS');
   }
   // Read-only fixture: actual generated header/selector layout, including initial member dialog before data arrives.
-  for(const width of [360,680]){
+  for(const width of [360,400,680]){
    const id=++seq;const response=await new Promise(resolve=>{pending.set(id,resolve);ws.send(JSON.stringify({id,method:'Emulation.setDeviceMetricsOverride',params:{width,height:800,deviceScaleFactor:1,mobile:false}}));});assert.ok(!response.error);
    for(const name of ['live.html','registration.html','attendance.html','my-smash.html','my-smash-gacha.html']){
     const url='/sky-select-state/'+name;await evalInPage('location.href='+JSON.stringify(url)+';true');

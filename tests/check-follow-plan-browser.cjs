@@ -18,17 +18,18 @@ module.exports=async function(assets){
  SMD1NotificationUI.setup({role:'member',notificationAvailable:true});open.click();check(calls===0&&!dialog.open,'member denial');
  SMD1NotificationUI.setup({role:'admin',notificationAvailable:true});open.click();await flush();
  check(calls===1&&cards().length===6&&details().length===5&&details().every(d=>!d.open),'50 / six schedules / initial collapse');
- check(names().length===250,'all retained');const collapsedHeight=cards()[0].getBoundingClientRect().height;check(collapsedHeight<250,'compact initial card');
+ check(names().length===0,'no initial recipient DOM');const collapsedHeight=cards()[0].getBoundingClientRect().height;check(collapsedHeight<250,'compact initial card');
  check(cards()[5].textContent.includes('0名')&&cards()[5].textContent.includes('通知対象者はいません')&&!cards()[5].querySelector('details'),'zero');
  check(cards()[0].querySelector('.native-follow-plan-count').textContent==='50名','count');
- const first=details()[0],summary=first.querySelector('summary');summary.focus();summary.click();
+ const first=details()[0],summary=first.querySelector('summary');summary.focus();const opened=new Promise(r=>first.addEventListener('toggle',r,{once:true}));summary.click();await opened;
  check(first.open&&first.querySelectorAll('li').length===50,'expanded all');
  check(first.querySelectorAll('li')[0].textContent.includes('未回答：架空開催B')&&first.querySelectorAll('li')[1].textContent==='架空同姓同名','partial and duplicate name');
  check(cards()[0].getBoundingClientRect().height>collapsedHeight+400&&calls===1,'expanded height, no API');
  summary.click();check(!first.open&&calls===1&&Math.abs(cards()[0].getBoundingClientRect().height-collapsedHeight)<2,'close local');
- check(dialog.scrollWidth<=dialog.clientWidth+1,'no horizontal overflow');
- details()[1].querySelector('summary').click();size=100;refresh.click();await flush();
- check(calls===2&&details().every(d=>!d.open)&&names().length===500&&cards()[0].querySelector('.native-follow-plan-count').textContent==='100名','refresh collapsed 100');
+ check(dialog.scrollWidth<=dialog.clientWidth+1&&document.documentElement.scrollWidth<=innerWidth+1,'no horizontal overflow');
+ check(names().length===50,'only opened day rendered');const reopened=new Promise(r=>first.addEventListener('toggle',r,{once:true}));summary.click();await reopened;check(first.open&&names().length===50&&calls===1,'reopen retains exactly one list');details()[1].querySelector('summary').click();size=100;refresh.click();await flush();
+ check(calls===2&&details().every(d=>!d.open)&&names().length===0&&cards()[0].querySelector('.native-follow-plan-count').textContent==='100名','refresh collapsed 100');
+ const big=details()[0],bigOpened=new Promise(r=>big.addEventListener('toggle',r,{once:true}));big.querySelector('summary').click();await bigOpened;check(big.querySelectorAll('li').length===100&&names().length===100&&calls===2,'100 expanded only once');
  fail=true;refresh.click();await flush();check(!list.querySelector('article')&&!refresh.disabled&&q('#d1FollowPlanStatus').className.includes('error'),'error clears');
  fail=false;limited=true;refresh.click();await flush();check(!cards().length&&q('#d1FollowPlanStatus').textContent.includes('限定検証中'),'limited state');
  limited=false;let release;gate=new Promise(r=>release=r);refresh.click();check(refresh.disabled,'pending');
@@ -40,6 +41,6 @@ module.exports=async function(assets){
  const html='<!doctype html><meta charset="utf-8"><style>'+css+'</style><body class="stage-ui" data-sky-theme="premium-sport"><button id="d1NoticeOpen"></button><dialog id="d1NoticeHistory"></dialog><button id="d1NoticeClose"></button><button id="d1NoticeRefresh"></button><input id="d1NoticeMonth"><div id="d1NoticeFilters"></div><div id="d1GroupNoticeSettings"></div><button id="d1FollowPlanOpen"></button>'+markup+'<pre id="testResult">PENDING</pre><script>'+fixture+'\n'+assets['d1-notification-ui.js']+'\n'+checks+'</script>';
  const bin=[process.env.CHROME_PATH,process.env.CHROME_BIN,'google-chrome','chromium','chromium-browser'].filter(Boolean).find(x=>cp.spawnSync('which',[x]).status===0);assert.ok(bin,'Chromium required');
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'follow-plan-'));
- try{const file=path.join(dir,'fixture.html');fs.writeFileSync(file,html);for(const width of [360,600]){const run=cp.spawnSync(bin,['--headless=new','--no-sandbox','--disable-dev-shm-usage','--disable-background-networking','--disable-gpu','--window-size='+width+',800','--user-data-dir='+path.join(dir,'chrome-'+width),'--dump-dom','--virtual-time-budget=2000','file://'+file],{encoding:'utf8',timeout:30000,maxBuffer:8*1024*1024});assert.equal(run.status,0,run.error?.message||run.stderr?.slice(-800));assert.match(run.stdout,/<pre id="testResult">FOLLOW_PLAN_PASS<\/pre>/,run.stdout.match(/<pre id="testResult">[^<]*<\/pre>/)?.[0]||'missing result');}}finally{fs.rmSync(dir,{recursive:true,force:true})}
- console.log('Follow plan Chromium: 50/100, six schedules, duplicate/partial/zero, expand/collapse, no API, refresh/error/limited/role loss PASS');
+ try{const file=path.join(dir,'fixture.html');fs.writeFileSync(file,html);for(const width of [360,400,600]){const run=cp.spawnSync(bin,['--headless=new','--no-sandbox','--disable-dev-shm-usage','--disable-background-networking','--disable-gpu','--window-size='+width+',800','--user-data-dir='+path.join(dir,'chrome-'+width),'--dump-dom','--virtual-time-budget=2000','file://'+file],{encoding:'utf8',timeout:30000,maxBuffer:8*1024*1024});assert.equal(run.status,0,run.error?.message||run.stderr?.slice(-800));assert.match(run.stdout,/<pre id="testResult">FOLLOW_PLAN_PASS<\/pre>/,run.stdout.match(/<pre id="testResult">[^<]*<\/pre>/)?.[0]||'missing result');}}finally{fs.rmSync(dir,{recursive:true,force:true})}
+ console.log('Follow plan Chromium: 50/100, six schedules, lazy DOM, 360/400/600px, duplicate/partial/zero, expand/collapse, no API, refresh/error/limited/role loss PASS');
 };
