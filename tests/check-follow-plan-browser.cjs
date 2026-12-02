@@ -18,14 +18,14 @@ module.exports=async function(assets){
  SMD1NotificationUI.setup({role:'member',notificationAvailable:true});open.click();check(calls===0&&!dialog.open,'member denial');
  SMD1NotificationUI.setup({role:'admin',notificationAvailable:true});open.click();await flush();
  check(calls===1&&cards().length===6&&details().length===5&&details().every(d=>!d.open),'50 / six schedules / initial collapse');
- check(names().length===250&&names().every(n=>n.getClientRects().length===0),'all retained, hidden');
+ check(names().length===250,'all retained');const collapsedHeight=cards()[0].getBoundingClientRect().height;check(collapsedHeight<250,'compact initial card');
  check(cards()[5].textContent.includes('0名')&&cards()[5].textContent.includes('通知対象者はいません')&&!cards()[5].querySelector('details'),'zero');
  check(cards()[0].querySelector('.native-follow-plan-count').textContent==='50名','count');
  const first=details()[0],summary=first.querySelector('summary');summary.focus();summary.click();
  check(first.open&&first.querySelectorAll('li').length===50,'expanded all');
  check(first.querySelectorAll('li')[0].textContent.includes('未回答：架空開催B')&&first.querySelectorAll('li')[1].textContent==='架空同姓同名','partial and duplicate name');
- check(first.querySelectorAll('li')[0].getClientRects().length>0&&calls===1,'visible, no API');
- summary.click();check(!first.open&&calls===1,'close local');
+ check(cards()[0].getBoundingClientRect().height>collapsedHeight+400&&calls===1,'expanded height, no API');
+ summary.click();check(!first.open&&calls===1&&Math.abs(cards()[0].getBoundingClientRect().height-collapsedHeight)<2,'close local');
  check(dialog.scrollWidth<=dialog.clientWidth+1,'no horizontal overflow');
  details()[1].querySelector('summary').click();size=100;refresh.click();await flush();
  check(calls===2&&details().every(d=>!d.open)&&names().length===500&&cards()[0].querySelector('.native-follow-plan-count').textContent==='100名','refresh collapsed 100');
