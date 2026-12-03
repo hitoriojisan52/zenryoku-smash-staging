@@ -4,6 +4,8 @@
 
 ## 作業再開
 
+- **RECEIPT-OPTIONAL GEN18**：#872 Worker/Pages実配備成功（47080391411/47080387597）。GEN17 CI3/4、job144167615968は混在起動拒否の期待コード相違のみ。先行finance guardの正確な拒否を独立assert、実装/保護不変。再CI成功後にflag OFF配備。新規実有効化は別工程。
+
 - **RECEIPT-OPTIONAL-20261203 GEN17 (#874)**：GEN16 CI4/4、保存済み14操作の合成復元一致、最新main `e6ff405e` の会計復旧変更を保持。#872実配備結果の照合後にのみ通常flag OFF配備へ進む。実pin・有効化・実機は別工程。#881実測中心方針、既存特例reserve/排他・NO_DATA/本番・実データ保護維持。[詳細](OPTIONAL_RECEIPT_20261203.md)、[GEN16固定版](https://github.com/hitoriojisan52/zenryoku-smash-staging/blob/6b6655a9b9c4a9ec494d97062b67b2c0c3811b7a/docs/ACTIVE_TASK.md)。
 
 - **FINANCE-RECOVERY-20261203 GEN31 (#872)**: GEN30 CI2/2成功。実有効化前レビューでcash_auditsを末尾に追加していたためstrict snapshot順序エラーが必ず発生する不具合を発見。共通inventory helperで正順・既存8表保持、9表finance digest/cash変更のSQLite回帰追加。#874 GEN12 CI4/4、共通script統合時に本修正を維持。実配備なし。最新CI別確認。

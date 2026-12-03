@@ -90,7 +90,9 @@ const readReduction=require('./check-stage-witness-read-reduction.cjs');
  let optionalUploads=0;
  const optionalUpload=async(u,o)=>{optionalUploads++;const m=JSON.parse(await o.body.get('metadata').text());assert.deepEqual(m.keep_bindings,['d1','plain_text','secret_text']);assert.deepEqual(m.bindings,[{name:'APP_NATIVE_RECEIPT_OPTIONAL_ENABLED',type:'plain_text',text:'true'}]);return Response.json({success:true,result:{}});};
  await d.upload(optionalCtx,'export default {}',optionalUpload,{preserve:true,pdfAssets:optionalPdf,enableOptionalReceipt:true});assert.equal(optionalUploads,1);
- for(const opts of [{preserve:false,pdfAssets:optionalPdf},{preserve:true},{preserve:true,pdfAssets:optionalPdf,enableReceiptClose:true},{preserve:true,pdfAssets:optionalPdf,enableFinanceRecovery:true},{preserve:true,pdfAssets:optionalPdf,tallLiffId:'fictional'}])await assert.rejects(()=>d.upload(optionalCtx,'export default {}',optionalUpload,{...opts,enableOptionalReceipt:true}),/OPTIONAL_RECEIPT_UPLOAD_SCOPE/);
+ for(const opts of [{preserve:false,pdfAssets:optionalPdf},{preserve:true},{preserve:true,pdfAssets:optionalPdf,enableReceiptClose:true},{preserve:true,pdfAssets:optionalPdf,tallLiffId:'fictional'}])await assert.rejects(()=>d.upload(optionalCtx,'export default {}',optionalUpload,{...opts,enableOptionalReceipt:true}),/OPTIONAL_RECEIPT_UPLOAD_SCOPE/);
+ // Combined activation fails at the earlier finance guard, before any upload.
+ await assert.rejects(()=>d.upload(optionalCtx,'export default {}',optionalUpload,{preserve:true,pdfAssets:optionalPdf,enableFinanceRecovery:true,enableOptionalReceipt:true}),/FINANCE_RECOVERY_UPLOAD_SCOPE/);
  await assert.rejects(()=>d.upload({...optionalCtx,channel:'wrong'},'export default {}',optionalUpload,{preserve:true,pdfAssets:optionalPdf,enableOptionalReceipt:true}),/OPTIONAL_RECEIPT_UPLOAD_SCOPE/);
  assert.equal(optionalUploads,1);
  const optionalPriorSurface={settings:{bindings:[{name:'base',type:'plain_text',text:'v'}]},secrets:[{name:'key',type:'secret_text'}],cron:['x']};
