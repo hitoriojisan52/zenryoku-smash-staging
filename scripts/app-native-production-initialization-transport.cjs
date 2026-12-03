@@ -54,6 +54,31 @@ async function verifyContent(response,pack){
  }
  return true;
 }
+// Beta Workers versions returns a paginated array. Cloudflare documents each
+// result_info field as optional. Explicit total_count=0, or an empty first and
+// only page with a consistent page total, proves the same empty inventory;
+// absence of both complete-inventory witnesses is never treated as zero.
+// Report only fixed categories, never raw metadata, code, IDs or bindings.
+function inspectVersionInventory(v){
+ const i=v?.result_info,validInfo=isObject(i),array=Array.isArray(v?.result);
+ const field=(k,ok)=>!validInfo||!Object.hasOwn(i,k)?'absent':ok(i[k])?'consistent':'contradictory';
+ const state={
+  result:array?(v.result.length===0?'empty':'nonempty'):'invalid',
+  metadata:validInfo?'object':i===undefined?'absent':'invalid',
+  page:field('page',n=>n===1),
+  count:field('count',n=>n===0),
+  totalCount:field('total_count',n=>n===0),
+  totalPages:field('total_pages',n=>n===0||n===1),
+  perPage:field('per_page',n=>Number.isSafeInteger(n)&&n>=1&&n<=100)
+ };
+ let decision='unverified';
+ if(v?.success!==true||!array)decision='invalid';
+ else if(v.result.length>0)decision='present';
+ else if(!validInfo)decision='unverified';
+ else if(Object.values(state).includes('contradictory'))decision='contradictory';
+ else if(state.totalCount==='consistent'||state.totalPages==='consistent'&&state.page==='consistent')decision='verified-empty';
+ return Object.freeze({...state,decision});
+}
 function createTransport(env,mode,{fetcher=fetch,proveMain,authorizeMutation,readOnlyAuthorization,report=()=>{},now=Date.now}={}){
  const c=validateContext(env,mode,readOnlyAuthorization);
  if(typeof proveMain!=='function')fail('MAIN_PROOF');
@@ -127,8 +152,11 @@ function createTransport(env,mode,{fetcher=fetch,proveMain,authorizeMutation,rea
    await proveZeroZones(); // independent complete account inventory, never infer [] from null
   }
   if(matching.length===0){
-   const v=await json('GET','/workers/workers/'+workerId+'/versions?page=1&per_page=100'),i=v.result_info;
-   if(!Array.isArray(v.result)||v.result.length!==0||i?.page!==1||i.count!==0||i.total_count!==0||![0,1].includes(i.total_pages))fail('VERSIONS_UNVERIFIED');
+   const v=await json('GET','/workers/workers/'+workerId+'/versions?page=1&per_page=100');
+   const evidence=inspectVersionInventory(v);
+   report('VERSION_INVENTORY_STATUS',evidence);
+   if(evidence.decision==='present')fail('VERSIONS_PRESENT');
+   if(evidence.decision!=='verified-empty')fail('VERSIONS_UNVERIFIED');
   }
   const settings=await read(script+'/settings'),secrets=await read(script+'/secrets'),sub=await read(script+'/subdomain');
   if(!Array.isArray(settings?.bindings)||!Array.isArray(secrets)||sub?.enabled!==actual.subdomain.enabled||sub?.previews_enabled!==false)fail('SURFACE');
@@ -207,4 +235,4 @@ function createTransport(env,mode,{fetcher=fetch,proveMain,authorizeMutation,rea
  }
  return {surface,exactPackage,uploadClosed,closePublicRouteOnly,closePublic,replaceClosed};
 }
-module.exports={validateContext,uploadForm,verifyBindings,verifyContent,createTransport};
+module.exports={validateContext,uploadForm,verifyBindings,verifyContent,createTransport,inspectVersionInventory};

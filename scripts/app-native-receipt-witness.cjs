@@ -11,7 +11,7 @@ const mime={'application/pdf':/\.pdf$/i,'image/png':/\.png$/i,'image/jpeg':/\.jp
 function parse(s){try{return JSON.parse(s);}catch{fail();}}
 async function verifyReceiptWitness({ledgers,audits,archives,known,auditKey,trashGuardsInstalled=false}){
  if(![ledgers,audits,archives,known].every(Array.isArray)||!hex(auditKey))fail();
- const {verifyReceiptCustody,receiptCustodySql}=await import('../d1-staging/app-native/receipt.mjs');
+ const {verifyReceiptCustody,receiptCustodySql,receiptClaimIdentity}=await import('../d1-staging/app-native/receipt.mjs');
  const {appNativeHashRequest:hmac}=await import('../d1-staging/app-native/schedule-add.mjs');
  const rows=new Map(),groups=new Map(),files=new Set(),ops=new Set(),actors=new Set(known);
  const add=(row,archived,manifest)=>{
@@ -33,7 +33,7 @@ async function verifyReceiptWitness({ledgers,audits,archives,known,auditKey,tras
    add(v.before,true,v.receiptManifest??[]);
   }
  }
- const receiptAudits=audits.filter(x=>['receipt.claim','receipt.attach','receipt.trash.claim','receipt.trash.done'].includes(x.operation));
+ const receiptAudits=audits.filter(x=>['receipt.claim','receipt.attach','receipt.abort','receipt.trash.claim','receipt.trash.done'].includes(x.operation));
  const byRow=new Map();
  for(const a of receiptAudits){
   if(!rows.has(a.target_id)||!actors.has(a.actor_member_id)||!op(a.operation_id)||ops.has(a.operation_id)||!Number.isFinite(Date.parse(a.timestamp_raw)))fail();
@@ -43,13 +43,13 @@ async function verifyReceiptWitness({ledgers,audits,archives,known,auditKey,tras
  const counts={live:0,archived:0,files:0,pending:0,trashed:0,trashPending:0};
  for(const {row,archived,manifest} of rows.values()){
   const all=byRow.get(row.row_id)??[];
-  const pending=all.filter(a=>a.operation==='receipt.claim'&&!all.some(b=>b.operation==='receipt.attach'&&b.operation_id===parse(a.result_json).terminalId));
+  const pending=all.filter(a=>a.operation==='receipt.claim'&&!all.some(b=>['receipt.attach','receipt.abort'].includes(b.operation)&&b.operation_id===parse(a.result_json).terminalId));
   if(pending.length>1||pending.length&&(archived||row.status!=='open'))fail();
   if(pending.length){
    const a=pending[0],c=parse(a.result_json),m=c.meta;
-   if(!['practice','reimbursement'].includes(row.kind)||!hex(c.requestHash)||!hex(c.marker)||c.terminalId!=='RA-'+c.marker||c.version!==row.version||c.oldFileId!==row.receipt_file_id||
+   if(!['practice','reimbursement'].includes(row.kind)||!hex(c.requestHash)||c.version!==row.version||c.oldFileId!==row.receipt_file_id||
       !m||Object.keys(m).length!==4||typeof m.fileName!=='string'||m.fileName.length>90||!Object.hasOwn(mime,m.mimeType)||!mime[m.mimeType].test(m.fileName)||!Number.isSafeInteger(m.size)||m.size<5||m.size>1500000||!hex(m.sha256))fail();
-   if(await hmac(auditKey,['receipt.claim',a.actor_member_id,row.row_id,c.version,m])!==c.requestHash||await hmac(auditKey,['receipt.drive',a.operation_id,c.requestHash])!==c.marker)fail();
+   if(!await receiptClaimIdentity(auditKey,a,c))fail();
    counts.pending++;
   }
   const complete=all.filter(a=>!pending.includes(a)).sort((a,b)=>a.operation_id<b.operation_id?-1:a.operation_id>b.operation_id?1:0);
@@ -74,7 +74,7 @@ async function verifyReceiptWitness({ledgers,audits,archives,known,auditKey,tras
 async function diagnosePendingReceipt({audits,counts,store}={}){
  if(counts?.pending!==1)return {state:'skipped_count'};
  try{
-  const pending=audits.filter(a=>a.operation==='receipt.claim'&&!audits.some(t=>t.operation==='receipt.attach'&&t.operation_id===parse(a.result_json).terminalId));
+  const pending=audits.filter(a=>a.operation==='receipt.claim'&&!audits.some(t=>['receipt.attach','receipt.abort'].includes(t.operation)&&t.operation_id===parse(a.result_json).terminalId));
   if(pending.length!==1)return {state:'skipped_count'};
   const a=pending[0],c=parse(a.result_json),time=Date.parse(a.timestamp_raw);
   // Restrict to the incident between last known zero and first known one.

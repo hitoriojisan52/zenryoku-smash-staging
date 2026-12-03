@@ -146,22 +146,23 @@ function receiptMeta_(v){
 // Read only, exact marker and approved folder. A missing/expired fence or an
 // empty search is NOT evidence that an external write never occurred.
 function receiptDiagnostic_(p,marker){
- if(!receiptHexOk_(marker))receiptFail_();
+ if(!receiptMarkerOk_(marker))receiptFail_();
  var lock=LockService.getScriptLock();if(!lock.tryLock(5000))receiptFail_();
  try{
-  var before=receiptFolder_(p,false,false),raw=p.getProperty(ZS_RECEIPT_PREFIX_+marker);
+  var before=receiptFolder_(p,false,false),k=receiptV2Marker_(marker)?receiptV2Key_(marker):ZS_RECEIPT_PREFIX_+marker,raw=p.getProperty(k);
   var fence=raw===null?'none':raw==='unknown'?'unknown':/^done:\d+$/.test(raw)?'done':'unrecognized';
+  if(receiptV2Marker_(marker)&&raw!==null){try{var state=JSON.parse(raw).state;fence=state==='done'?'done':['reserved','started','rejected'].indexOf(state)>=0?'unknown':'unrecognized';}catch(_){}}
   var filter="'"+ZS_STAGE_RECEIPT_FOLDER_+"' in parents and appProperties has { key='zs_receipt_marker' and value='"+marker+"' }";
   var a=receiptJson_('drive/v3/files?fields=nextPageToken,incompleteSearch,files(id,trashed,parents,appProperties)&pageSize=2&q='+encodeURIComponent(filter));
   if(!Array.isArray(a.files)||a.files.length>2||a.incompleteSearch===true||a.incompleteSearch!==undefined&&a.incompleteSearch!==false||a.files.some(function(x){return !receiptId_(x.id)||typeof x.trashed!=='boolean'||JSON.stringify(x.parents)!==JSON.stringify([ZS_STAGE_RECEIPT_FOLDER_])||x.appProperties?.zs_receipt_marker!==marker;}))receiptFail_('FILE_METADATA');
-  if(p.getProperty(ZS_RECEIPT_PREFIX_+marker)!==raw||receiptFolder_(p,false,false).fingerprint!==before.fingerprint)receiptFail_('FILE_OR_FOLDER_CHANGED');
+  if(p.getProperty(k)!==raw||receiptFolder_(p,false,false).fingerprint!==before.fingerprint)receiptFail_('FILE_OR_FOLDER_CHANGED');
   var observation=a.nextPageToken||a.files.length>1?'ambiguous':a.files.length===0?'none':a.files[0].trashed?'trashed':'active';
   return {status:observation==='active'?'found':'unknown',diagnostic:{fence:fence,observation:observation},...(observation==='active'?{fileId:a.files[0].id}:{})};
  }finally{lock.releaseLock();}
 }
 // END STAGE RECOVERY DIAGNOSTIC
 function receiptFind_(marker){
- if(!receiptHexOk_(marker))receiptFail_();
+ if(!receiptMarkerOk_(marker))receiptFail_();
  var filter="'"+ZS_STAGE_RECEIPT_FOLDER_+"' in parents and trashed=false and appProperties has { key='zs_receipt_marker' and value='"+marker+"' }";
  var a=receiptJson_('drive/v3/files?fields=nextPageToken,files(id)&pageSize=2&q='+encodeURIComponent(filter));
  if(!Array.isArray(a.files)||a.nextPageToken||a.files.length>1||a.files.some(function(x){return !receiptId_(x.id);}))receiptFail_();
@@ -170,7 +171,7 @@ function receiptFind_(marker){
 // BEGIN STAGE READ
 function receiptRead_(p,marker,id,trashed){
  trashed=trashed===true;
- if(!receiptHexOk_(marker)||!receiptId_(id))receiptFail_();
+ if(!receiptMarkerOk_(marker)||!receiptId_(id))receiptFail_();
  var a=receiptFolder_(p,false,false),v1=receiptParallel_(['drive/v3/files/'+id+'?fields=id,name,mimeType,size,parents,trashed,appProperties,capabilities(canDownload)',receiptAclPath_(id)]),m=v1[0];
  if(!m||m.id!==id||m.trashed!==trashed||JSON.stringify(m.parents)!==JSON.stringify([ZS_STAGE_RECEIPT_FOLDER_])||m.appProperties?.zs_receipt_marker!==marker||!/^\d{1,7}$/.test(m.size||'')||Number(m.size)>1500000)receiptFail_('FILE_METADATA');
  if(m.capabilities?.canDownload!==true)receiptFail_('FILE_PERMISSION');
@@ -181,6 +182,19 @@ function receiptRead_(p,marker,id,trashed){
  return result;
 }
 // END STAGE READ
+// BEGIN STAGE RECOVERY V2
+function receiptWriteStage_(p,v,m){
+  var boundary='zs_receipt_'+Utilities.getUuid().replace(/-/g,'');
+  var metadata={name:v.fileName,mimeType:v.mimeType,parents:[ZS_STAGE_RECEIPT_FOLDER_],appProperties:{zs_receipt_marker:v.marker}};
+  var start='--'+boundary+'\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n'+JSON.stringify(metadata)+'\r\n--'+boundary+'\r\nContent-Type: '+v.mimeType+'\r\n\r\n';
+  var bytes=Utilities.newBlob(start).getBytes().concat(m.bytes,Utilities.newBlob('\r\n--'+boundary+'--\r\n').getBytes());
+  // One create only. No retry, ACL update, deletion or replacement in this route.
+  var out=JSON.parse(receiptDrive_('upload/drive/v3/files?uploadType=multipart&fields=id','post',bytes,'multipart/related; boundary='+boundary).getContentText());
+  if(!receiptId_(out.id))receiptFail_();
+  var check=receiptRead_(p,v.marker,out.id),actual=receiptMeta_(check);
+  if(actual.sha256!==v.sha256||actual.size!==v.size||check.fileName!==v.fileName||check.mimeType!==v.mimeType)receiptFail_();
+  return {fileId:out.id,verifiedFile:check};
+}
 function receiptCreate_(p,v,at){
  receiptExact_(v,['marker','fileName','mimeType','size','sha256','base64']);
  if(!receiptHexOk_(v.marker)||!receiptHexOk_(v.sha256))receiptFail_();
@@ -195,27 +209,72 @@ function receiptCreate_(p,v,at){
   var claim=ZS_RECEIPT_PREFIX_+v.marker;
   if(p.getProperty(claim)!==null||receiptFind_(v.marker)!==null)receiptFail_();
   p.setProperty(claim,'unknown');
-  var boundary='zs_receipt_'+Utilities.getUuid().replace(/-/g,'');
-  var metadata={name:v.fileName,mimeType:v.mimeType,parents:[ZS_STAGE_RECEIPT_FOLDER_],appProperties:{zs_receipt_marker:v.marker}};
-  var start='--'+boundary+'\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n'+JSON.stringify(metadata)+'\r\n--'+boundary+'\r\nContent-Type: '+v.mimeType+'\r\n\r\n';
-  var bytes=Utilities.newBlob(start).getBytes().concat(m.bytes,Utilities.newBlob('\r\n--'+boundary+'--\r\n').getBytes());
-  // One create only. No retry, ACL update, deletion or replacement in this route.
-  var out=JSON.parse(receiptDrive_('upload/drive/v3/files?uploadType=multipart&fields=id','post',bytes,'multipart/related; boundary='+boundary).getContentText());
-  if(!receiptId_(out.id))receiptFail_();
-  var check=receiptRead_(p,v.marker,out.id),actual=receiptMeta_(check);
-  if(actual.sha256!==v.sha256||actual.size!==v.size||check.fileName!==v.fileName||check.mimeType!==v.mimeType)receiptFail_();
+  var result=receiptWriteStage_(p,v,m);
   p.setProperty(claim,'done:'+Math.floor(Date.now()/1000));
-  // Return the actual re-read bytes in the signed response. The Worker
-  // independently hashes them before its D1 CAS. Older Workers ignore
-  // this extra field; no security check is removed.
-  return {fileId:out.id,verifiedFile:check};
+  return result;
  }finally{lock.releaseLock();}
 }
+// V2 only; do not infer no-write from a missing/expired fence. The trusted
+// Worker issues each create once after a committed claim, never replays it.
+function receiptV2Marker_(x){return typeof x==='string'&&/^RV2-[a-f0-9]{64}$/.test(x);}
+function receiptMarkerOk_(x){return receiptHexOk_(x)||receiptV2Marker_(x);}
+function receiptV2Key_(marker){return 'receipt-claim-v2:'+marker;}
+function receiptV2State_(p,v){
+ var raw=p.getProperty(receiptV2Key_(v.marker));if(raw===null)return null;
+ var x=JSON.parse(raw);receiptExact_(x,['protocol','requestHash','state','reason']);
+ if(x.protocol!==2||x.requestHash!==v.requestHash||['reserved','started','done','rejected'].indexOf(x.state)<0||(x.state==='rejected'?['RECEIPT_SHARING','RECEIPT_TARGET','RECEIPT_PERMISSION','RECEIPT_CHECK'].indexOf(x.reason)<0:x.reason!==null))receiptFail_();
+ return x;
+}
+function receiptV2Set_(p,v,state,reason){
+ var raw=JSON.stringify({protocol:2,requestHash:v.requestHash,state:state,reason:reason||null}),k=receiptV2Key_(v.marker);
+ p.setProperty(k,raw);if(p.getProperty(k)!==raw)receiptFail_();
+}
+function receiptV2Proof_(key,v,reason){
+ return {protocol:2,status:'not_saved',marker:v.marker,requestHash:v.requestHash,reason:reason,proofMac:receiptMac_(key,'zs-receipt-no-save-v2',JSON.stringify([2,v.marker,v.requestHash,reason]))};
+}
+function receiptV2Observe_(p,key,v){
+ receiptExact_(v,['marker','requestHash']);if(!receiptV2Marker_(v.marker)||!receiptHexOk_(v.requestHash))receiptFail_();
+ var lock=LockService.getScriptLock();if(!lock.tryLock(5000))receiptFail_();
+ try{var x=receiptV2State_(p,v);return x?.state==='rejected'?receiptV2Proof_(key,v,x.reason):{status:'unknown'};}finally{lock.releaseLock();}
+}
+function receiptV2Capacity_(p){
+ // Reserve headroom for existing keys and the largest next transition.
+ // No automatic deletion of uncertain or rejection fences.
+ var props=p.getProperties(),total=0;
+ Object.keys(props).forEach(function(k){total+=Utilities.newBlob(k+props[k]).getBytes().length;});
+ if(total>300000)receiptFail_('V2_CAPACITY');
+}
+function receiptCreateV2_(p,key,v,at){
+ receiptExact_(v,['marker','requestHash','fileName','mimeType','size','sha256','base64']);
+ if(!receiptV2Marker_(v.marker)||!receiptHexOk_(v.requestHash)||!receiptHexOk_(v.sha256))receiptFail_();
+ var m=receiptMeta_(v);if(m.size!==v.size||m.sha256!==v.sha256)receiptFail_();
+ var lock=LockService.getScriptLock();if(!lock.tryLock(5000))receiptFail_();
+ try{
+  if(Math.abs(Math.floor(Date.now()/1000)-at)>60)receiptFail_();
+  var prior=receiptV2State_(p,v);
+  if(prior){if(prior.state==='rejected')return receiptV2Proof_(key,v,prior.reason);receiptFail_();}
+  receiptV2Capacity_(p);
+  receiptV2Set_(p,v,'reserved');
+  // Only a typed rejection from this read-only pre-POST check is eligible.
+  // A prior marker, unknown transport, partial read or any later failure
+  // stays unknown. Do not turn absence of a file into evidence.
+  try{receiptFolder_(p,false);}catch(e){
+   var reason=receiptFailureData_(e).reason;
+   if(['RECEIPT_SHARING','RECEIPT_TARGET','RECEIPT_PERMISSION'].indexOf(reason)<0)throw e;
+   receiptV2Set_(p,v,'rejected',reason);return receiptV2Proof_(key,v,reason);
+  }
+  if(receiptFind_(v.marker)!==null)receiptFail_();
+  receiptV2Set_(p,v,'started');
+  var result=receiptWriteStage_(p,v,m);
+  receiptV2Set_(p,v,'done');return result;
+ }finally{lock.releaseLock();}
+}
+// END STAGE RECOVERY V2
 // The new actions are intentionally separate from normal receipt uploads.
 // Do not deploy until the Worker/D1 disposal evidence has been installed.
 function receiptTrashPayload_(v){
  receiptExact_(v,['marker','fileId','fileName','mimeType','size','sha256']);
- if(!receiptHexOk_(v.marker)||!receiptId_(v.fileId)||!receiptHexOk_(v.sha256)||!Number.isSafeInteger(v.size)||v.size<5||v.size>1500000)receiptFail_();
+ if(!receiptMarkerOk_(v.marker)||!receiptId_(v.fileId)||!receiptHexOk_(v.sha256)||!Number.isSafeInteger(v.size)||v.size<5||v.size>1500000)receiptFail_();
 }
 function receiptTrashObservation_(p,v,trashed){
  var f=receiptRead_(p,v.marker,v.fileId,trashed),m=receiptMeta_(f);
@@ -261,12 +320,15 @@ function doPost(e){
   c=receiptProps_();receiptExact_(env,['body','mac']);
   if(typeof env.body!=='string'||!receiptHexOk_(env.mac)||!receiptSame_(env.mac,receiptMac_(c.key,'zs-receipt-request-v1',env.body)))receiptFail_();
   b=JSON.parse(env.body);receiptExact_(b,['v','action','at','nonce','payload']);
-  if(b.v!==1||!Number.isSafeInteger(b.at)||Math.abs(Math.floor(Date.now()/1000)-b.at)>60||!receiptHexOk_(b.nonce)||['probe','create','read','find','trash-check','trash','trash-state'].indexOf(b.action)<0)receiptFail_();
+  if(b.v!==1||!Number.isSafeInteger(b.at)||Math.abs(Math.floor(Date.now()/1000)-b.at)>60||!receiptHexOk_(b.nonce)||/* STAGE V2 ACTIONS */['probe','create','read','find','trash-check','trash','trash-state','probe-v2','create-v2','recovery-proof-v2']/* END STAGE V2 ACTIONS */.indexOf(b.action)<0)receiptFail_();
  }catch(_){return receiptDenied_();}
  try{
   var out;
   if(b.action==='probe'){receiptExact_(b.payload,[]);receiptFolder_(c.p,false);out={ready:true,storage:'approved-receipt-folder',revision:'receipt-management-v3',trashSupported:true};}
-  else if(b.action==='create')out=receiptCreate_(c.p,b.payload,b.at);
+  /* STAGE V2 ROUTES */else if(b.action==='probe-v2'){receiptExact_(b.payload,[]);receiptFolder_(c.p,false);receiptV2Capacity_(c.p);out={ready:true,protocol:2};}
+  else if(b.action==='create-v2')out=receiptCreateV2_(c.p,c.key,b.payload,b.at);
+  else if(b.action==='recovery-proof-v2')out=receiptV2Observe_(c.p,c.key,b.payload);
+  /* END STAGE V2 ROUTES */else if(b.action==='create')out=receiptCreate_(c.p,b.payload,b.at);
   else if(b.action==='trash-check')out=receiptTrashCheck_(c.p,b.payload);
   else if(b.action==='trash')out=receiptTrash_(c.p,b.payload);
   else if(b.action==='trash-state'){receiptTrashPayload_(b.payload);out=receiptTrashObservation_(c.p,b.payload,true);}
