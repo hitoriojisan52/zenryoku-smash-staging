@@ -20,3 +20,7 @@ GEN5 4/4 CI成功（47059731188/31213/31356/31190）。最新main a3fc42f99736e1
 
 ## GEN7 独立指摘の取込
 GEN6 CI4/4成功。独立評価 #838 comment-7371371272 / 846f5244の旧Worker locking claim競合・OR REPLACE防止を採用。overlay導入後は旧Workerの別ID新規claimも拒否し、既存claimを変更しない。新規claimは同じbatchの先行terminalと対応ready/有効期限を要求。既存trigger・署名stage/ready witness・exact activation維持。旧版稼働中にoverlayを先に入れると旧upload拒否となるため、drain・配備順序・復旧手順の証明は残。実データ・本番・実DDLなし。追加回帰/CI確認待ち。
+
+## GEN8 配備読取検証・移行手順（候補）
+GEN7 CI4/4 (47061002645/02557/02665/02672)。最新main39422c38との変更はquota/索引のみ、先行#872は同一script改修中。基準a3fc42f9を保持して#874へ独立候補保存、統合直前に最新mainと#872の差分照合必須。既存通常配備のexact schema/監査許可分類/署名witness/binding保持/匿名gateへ任意添付overlayを接続。flag/DDL不一致時は通常配備停止。実行workflow・有効化なし。
+移行案：#872実有効化・配備成功、共有枠/排他/最新main/回復点→新版flag OFF配備→optional flag ONで旧upload拒否（guard未導入の間は添付だけ停止）→旧receipt/trash pendingゼロをatomic DDLで再確認→exact16+3 guard追加→DB/版/binding/監査/匿名gate/業務readback。途中失敗・結果不明は再送禁止。旧pendingは無断解除せず個別対応。既存GAS永久fence上限で添付だけ停止、実容量未計測・削除なし。残：初回限定実行器、#872競合解消、全導線UX、最新CI・配備・実機。

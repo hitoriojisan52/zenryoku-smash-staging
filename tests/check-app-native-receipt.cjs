@@ -352,14 +352,22 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
   const attach=(r,extra={})=>attachOptionalReceipt({...opt,body:{operationId:r.operationId,rowId:r.rowId,ticket:r.ticket},...extra});
   await assert.rejects(()=>stage(body('OP-OPTIONAL-NO-GUARD')));
   const {optionalInventorySql,optionalSchemaState,optionalActivationPlan}=require('../scripts/optional-receipt-deployment.cjs'),optInventory=()=>s.prepare(optionalInventorySql).all();
-  const beforeOptional=inventory(),activationArgs={receipt:beforeOptional,optional:optInventory(),probeV2:{ready:true,protocol:2},probeClose:{ready:true,protocol:1,permanentFence:true}};
+  const beforeOptional=inventory(),activationArgs={receipt:beforeOptional,optional:optInventory(),flagOn:true,probeV2:{ready:true,protocol:2},probeClose:{ready:true,protocol:1,permanentFence:true}};
   assert.deepEqual(await optionalSchemaState(beforeOptional,optInventory()),{installed:false});
   await assert.rejects(()=>optionalActivationPlan({...activationArgs,receipt:beforeOptional.slice(1)}));
+  await assert.rejects(()=>optionalActivationPlan({...activationArgs,flagOn:false}));
   await assert.rejects(()=>optionalActivationPlan({...activationArgs,probeV2:{ready:false,protocol:2}}));
   const activation=await optionalActivationPlan(activationArgs);
   const execute=items=>{s.exec('BEGIN');try{for(const x of items){const st=s.prepare(x.sql);if(x.sql.startsWith('SELECT '))assert.equal(st.get(...x.params).authorized,1);else st.run(...x.params);}s.exec('COMMIT');}catch(e){s.exec('ROLLBACK');throw e;}};
   const broken=activation.slice();broken.splice(broken.findIndex(x=>x.sql.startsWith('CREATE TRIGGER'))+1,0,{sql:"SELECT json_extract('broken','$.x')",params:[]});
   assert.throws(()=>execute(broken));assert.equal(optInventory().length,0);
+  // A prior Worker may insert a legacy claim between observation and DDL.
+  s.exec('SAVEPOINT optional_race');
+  try{
+   s.prepare("INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,'receipt.claim',?,?,?,?)").run('OP-OPTIONAL-RACED-LEGACY','M-SYN',new Date(fixed).toISOString(),recoveryRow,JSON.stringify({terminalId:'OP-OPTIONAL-RACED-TERM'}));
+   const first=activation[0];assert.throws(()=>s.prepare(first.sql).get(...first.params));
+  }finally{s.exec('ROLLBACK TO optional_race; RELEASE optional_race');}
+  assert.equal(optInventory().length,0);
   execute(activation);assert.deepEqual(inventory(),beforeOptional);assert.equal(optInventory().length,3);
   assert.deepEqual(await optionalSchemaState(inventory(),optInventory()),{installed:true});
   await assert.rejects(()=>optionalActivationPlan({...activationArgs,optional:optInventory()}));
@@ -433,6 +441,27 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
    const forged=optionalAudits.map(a=>a.operation_id===target.operation_id?{...a,result_json:JSON.stringify({...JSON.parse(a.result_json),[kind.endsWith('stage')?'seal':'ticket']:'0'.repeat(64)})}:a);
    await assert.rejects(()=>verifyReceiptWitness({...input,audits:forged}));
   }
+  const deployment=require('../scripts/optional-receipt-deployment.cjs'),stageDeploy=require('../scripts/app-native-business-stage.cjs');
+  const f=name=>({name,type:'plain_text',text:'true'}),bindings=[f('APP_NATIVE_RECEIPT_MANAGEMENT_ENABLED'),f('APP_NATIVE_RECEIPT_RECOVERY_V2'),f('APP_NATIVE_RECEIPT_LEGACY_CLOSE_ENABLED'),f(deployment.flag)];
+  assert.equal(deployment.optionalFromSurface({settings:{bindings:[]}}),false);
+  assert.equal(deployment.optionalFromSurface({settings:{bindings}}),true);
+  assert.throws(()=>deployment.optionalFromSurface({settings:{bindings:[f(deployment.flag)]}}));
+  assert.throws(()=>deployment.optionalFromSurface({settings:{bindings:[...bindings,f(deployment.flag)]}}));
+  assert.throws(()=>deployment.optionalOverlayState(false,optInventory()));
+  assert.throws(()=>deployment.optionalOverlayState(true,optInventory().slice(1)));
+  deployment.requireOptionalReady(false,false);deployment.requireOptionalReady(true,true);
+  assert.throws(()=>deployment.requireOptionalReady(true,false));assert.throws(()=>deployment.requireOptionalReady(false,true));
+  const tables=stageDeploy.expectedSchema(true,true,true).tables.filter(n=>n!=='zs_app_business_stage_guard'&&!n.startsWith('app_auth_')&&!n.startsWith('app_liff_'));
+  const wargs=[tables,true,true,true,true,true,true,true,true,true,true,true,true,true];
+  assert.ok(!stageDeploy.setupWitnessSql(...wargs).includes("'receipt.optional.stage'"));
+  assert.ok(stageDeploy.setupWitnessSql(...wargs,true).includes("'receipt.optional.stage','receipt.optional.ready'"));
+  assert.throws(()=>stageDeploy.setupWitnessSql(...wargs.slice(0,-1),false,true),/OPTIONAL_RECEIPT_WITNESS_SCOPE/);
+  const fixture={origin:'https://fictional.workers.dev'},requests=[];
+  const fetcher=async(url,opts)=>{const route=url.split('/').at(-1);requests.push(route);return {redirected:false,status:route==='upload'?404:opts.headers.origin!==fixture.origin?403:401};};
+  assert.equal(await stageDeploy.inspectReceipt(fixture,fetcher,true,true,true,true),true);
+  assert.ok(requests.includes('optional-stage')&&requests.includes('optional-attach')&&requests.includes('upload'));
+  assert.equal(await stageDeploy.inspectReceipt(fixture,async(url,opts)=>url.endsWith('/upload')?{redirected:false,status:401}:fetcher(url,opts),true,true,true,true),false);
+  console.log('Optional receipt deployment inventory, transitional stop, audit allowlist and anonymous gate PASS');
   console.log('Optional receipt activation exact guards, rollback, no replay, DB deadline, retained stage custody and signed witness PASS');
   console.log('Optional receipt candidate: nonblocking stage, no replay, finance edit, expiry, CAS, immutable stage and atomic attach PASS');
  }
