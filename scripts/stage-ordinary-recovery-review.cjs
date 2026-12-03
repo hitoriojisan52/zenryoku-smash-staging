@@ -82,6 +82,7 @@ async function review({env,event,proveMain,fetcher=fetch,clock=Date.now}={}){
 // The caller must supply actual trusted API metadata/logs and a verified reservation
 // provider; the current live review does not implement that provider or call this.
 function prepareDispatch({failed,latestStageRun,observation,currentMain,now,verifiedForecast}={}){
+ if(!preActionStop(failed?.run,failed?.jobs))return result('NOT_PROVEN_ORDINARY_STOP');
  const review=recoveryReview({failed,latestStageRun,observation,currentMain,now});
  if(review.state!=='OBSERVATION_RECOVERED')return result(review.state);
  const b=verifyObservationBundle(observation);
@@ -107,6 +108,31 @@ function fixedDispatchSpec(candidate){
  if(candidate?.state!=='DISPATCH_CANDIDATE'||candidate.remoteAuthorized!==false||candidate.dispatchAllowed!==false||!sha(candidate.revision)||typeof candidate.sourceRunId!=='string'||!/^[1-9]\d{0,14}$/.test(candidate.sourceRunId))return null;
  return {method:'POST',url:api+'/actions/workflows/app-native-business-stage.yml/dispatches',body:{ref:'main',inputs:{mode:'update-schedule',recovery_run_id:candidate.sourceRunId}},expectedHead:candidate.revision,remoteAuthorized:false};
 }
+// Transport candidate, not connected to a live job. A future isolated caller
+// must atomically claim a durable attempt by stopped source run across retries,
+// and reread the real inventory under the shared lock. No default claim or fetch.
+async function sendFixedDispatch({evidence,claimAttempt,recheck,fetcher,token}={}){
+ const candidate=prepareDispatch(evidence);
+ if(candidate.state!=='DISPATCH_CANDIDATE')return result(candidate.state);
+ const spec=fixedDispatchSpec(candidate);
+ if(!spec||typeof claimAttempt!=='function'||typeof recheck!=='function'||typeof fetcher!=='function'||typeof token!=='string'||!/^\S{20,500}$/.test(token))return result('TRANSPORT_NOT_CONFIGURED');
+ const key='stage-ordinary-recovery:'+candidate.sourceRunId;
+ let claim;
+ try{claim=await claimAttempt({key,sourceRunId:candidate.sourceRunId,revision:candidate.revision,observationRunId:candidate.observationRunId});}catch{return result('CLAIM_UNKNOWN_NO_SEND')}
+ if(!claim||claim.key!==key||claim.revision!==candidate.revision||claim.state!=='CLAIMED'||claim.durable!==true||claim.atomic!==true)return result('CLAIM_NOT_PROVEN_NO_SEND');
+ let latest;
+ try{latest=await recheck(candidate);}catch{return result('RECHECK_UNKNOWN_NO_SEND')}
+ const confirmed=prepareDispatch(latest);
+ if(confirmed.state!=='DISPATCH_CANDIDATE'||confirmed.revision!==candidate.revision||confirmed.sourceRunId!==candidate.sourceRunId||confirmed.observationRunId!==candidate.observationRunId)return result('RECHECK_FAILED_NO_SEND');
+ // The claim is consumed even if the response is lost or the request fails.
+ // A later caller must reconcile the actual run; never release/retry here.
+ try{
+  const r=await fetcher(spec.url,{method:spec.method,redirect:'manual',headers:{authorization:'Bearer '+token,accept:'application/vnd.github+json','content-type':'application/json','x-github-api-version':'2022-11-28'},body:JSON.stringify(spec.body),signal:AbortSignal.timeout(15000)});
+  if(r?.status===204&&r.redirected===false)return result('DISPATCH_ACCEPTED_VERIFY_ACTUAL_RUN',{sourceRunId:candidate.sourceRunId,revision:candidate.revision,attemptKey:key});
+ }catch{}
+ return result('DISPATCH_RESULT_UNKNOWN_NO_RESEND',{sourceRunId:candidate.sourceRunId,revision:candidate.revision,attemptKey:key});
+}
+
 async function main(){
  const fs=require('node:fs'),{execFileSync}=require('node:child_process'),env=process.env,p=env.GITHUB_EVENT_PATH;
  if(!p||fs.statSync(p).size>1024*1024)failure('EVENT');
@@ -115,4 +141,4 @@ async function main(){
  if(!['NO_RECOVERY_REQUIRED','PRE_ACTION_STOP_PROVEN'].includes(q.state))process.exitCode=1;
 }
 if(require.main===module)main().catch(e=>{console.error(/^ZS_STAGE_RECOVERY_REVIEW_[A-Z_]+$/.test(e?.message||'')?e.message:'ZS_STAGE_RECOVERY_REVIEW_UNKNOWN');process.exitCode=1});
-module.exports={command,validateEvent,verifyRequestInventory,preActionStop,review,prepareDispatch,fixedDispatchSpec};
+module.exports={command,validateEvent,verifyRequestInventory,preActionStop,review,prepareDispatch,fixedDispatchSpec,sendFixedDispatch};

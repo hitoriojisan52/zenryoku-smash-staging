@@ -1,6 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict');
-const {command,validateEvent,preActionStop,review,prepareDispatch,fixedDispatchSpec}=require('../scripts/stage-ordinary-recovery-review.cjs');
+const {command,validateEvent,preActionStop,review,prepareDispatch,fixedDispatchSpec,sendFixedDispatch}=require('../scripts/stage-ordinary-recovery-review.cjs');
 const repo='hitoriojisan52/zenryoku-smash-staging',repository={id:1459765623,full_name:repo},owner={id:357278270,login:'hitoriojisan52'},rev='a'.repeat(40),created='2026-12-03T08:00:00Z',now=Date.parse(created)+1000;
 const workflow='.github/workflows/ai-stage-recovery-review.yml',stage='.github/workflows/app-native-business-stage.yml';
 const env={GITHUB_SHA:rev,GITHUB_RUN_ID:'300',GITHUB_ACTIONS:'true',RUNNER_ENVIRONMENT:'github-hosted',GITHUB_REPOSITORY:repo,GITHUB_REPOSITORY_ID:String(repository.id),GITHUB_ACTOR:owner.login,GITHUB_ACTOR_ID:String(owner.id),GITHUB_EVENT_NAME:'issue_comment',GITHUB_REF:'refs/heads/main',GITHUB_RUN_ATTEMPT:'1',GITHUB_JOB:'review',GITHUB_WORKFLOW_REF:repo+'/'+workflow+'@refs/heads/main',GITHUB_WORKFLOW_SHA:rev,GITHUB_TOKEN:'x'.repeat(40)};
@@ -43,5 +43,40 @@ function mock({s=src,latest=[s],prior=[s],j=jobs,comments=[comment],runs=[review
  const spec=fixedDispatchSpec({state:'DISPATCH_CANDIDATE',remoteAuthorized:false,dispatchAllowed:false,sourceRunId:'100',revision:rev});
  ck(spec?.url.endsWith('/actions/workflows/app-native-business-stage.yml/dispatches')&&spec.body.ref==='main'&&spec.body.inputs.mode==='update-schedule'&&spec.body.inputs.recovery_run_id==='100'&&!spec.remoteAuthorized);
  ck(fixedDispatchSpec({state:'DISPATCH_CANDIDATE',remoteAuthorized:false,dispatchAllowed:false,sourceRunId:'100/evil',revision:rev})===null);
+
+ // Real evidence shapes, synthetic IDs/data. No remote calls. A successful
+ // forecast below is a fixture only, not a provider or authorization in production.
+ const now2=Date.parse('2026-12-03T08:00:05Z'),t='2026-12-03T08:00:04.000Z',qt='2026-12-03T08:00:03.000Z',accountKey='b'.repeat(64),day='2026-12-03';
+ const fJobs=structuredClone(jobs);Object.assign(fJobs.jobs[4].steps[2],{started_at:'2026-12-03T07:30:04Z',completed_at:'2026-12-03T07:30:05Z'});
+ const failed={run:src,jobs:fJobs,jobId:404,log:'2026-12-03T07:30:04.500Z ZS_APP_STAGE_QUOTA_PREFLIGHT_NO_DATA'};
+ const obsRun={...common,id:200,path:'.github/workflows/ai-approved-actions.yml',event:'issue_comment',actor:owner,status:'completed',conclusion:'success',created_at:created,display_title:'ZS stage quota request 800 ZS_STAGE_D1_QUOTA_V1 '+rev+' 2026-12-03T08:00Z'};
+ const obsJob={name:'quota',id:201,run_id:200,head_sha:rev,status:'completed',conclusion:'success',steps:[{...step('Verify exact request and observe only account D1 Analytics',4,'success'),started_at:created,completed_at:'2026-12-03T08:00:05Z'}]};
+ const obs={scope:'stage',accountKey,day,observedAt:t,revision:rev,requestId:800,runId:200,remoteAuthorized:false,state:'MEASURED',rowsRead:2400945,rowsWritten:760};
+ const queue={scope:'stage',group:'app-native-business-stage',runId:200,observedAt:qt,remoteAuthorized:false,state:'OBSERVED',activeRunId:200,pendingCount:0,pending:[],forecast:'UNKNOWN'};
+ const observation={run:obsRun,jobs:{total_count:1,jobs:[obsJob]},jobId:201,log:qt+' ZS_STAGE_D1_QUOTA_QUEUE '+JSON.stringify(queue)+'\n'+t+' ZS_STAGE_D1_QUOTA_OBSERVATION '+JSON.stringify(obs)};
+ const forecastMetric=(metric,amount)=>({scope:'stage',metric,accountKey,day,observedAt:now2,verified:true,evidenceRef:'SYNTHETIC_ONLY',amount});
+ const plan={complete:true,scope:'stage',accountKey,day,runId:'200',head:rev,observedAt:now2,remoteAuthorized:false,d1RowsRead:{estimates:[],unreflected:forecastMetric('d1RowsRead',500000),normalReserve:forecastMetric('d1RowsRead',500000),operationEstimate:500000},d1RowsWritten:{estimates:[],unreflected:forecastMetric('d1RowsWritten',10000),normalReserve:forecastMetric('d1RowsWritten',10000),operationEstimate:10000}};
+ const proof={failed,latestStageRun:src,observation,currentMain:rev,now:now2};
+ ck(prepareDispatch(proof).state==='FORECAST_UNKNOWN');
+ const full={...proof,verifiedForecast:()=>plan};
+ ck(prepareDispatch(full).state==='DISPATCH_CANDIDATE');
+ ck(prepareDispatch({...full,verifiedForecast:()=>({...plan,accountKey:'c'.repeat(64)})}).state==='FORECAST_UNKNOWN');
+ ck(prepareDispatch({...full,verifiedForecast:()=>({...plan,d1RowsRead:{...plan.d1RowsRead,operationEstimate:5000000}})}).state==='RESERVE_STOP');
+ ck(prepareDispatch({...full,observation:{...observation,log:observation.log.replace('"pendingCount":0','"pendingCount":1')}}).state==='QUEUE_UNKNOWN_OR_BUSY');
+ let sent=0;const attempts=new Set();
+ const claimAttempt=async x=>{if(attempts.has(x.key))return {state:'ALREADY_CLAIMED'};attempts.add(x.key);return {...x,state:'CLAIMED',durable:true,atomic:true};};
+ const transport={evidence:full,claimAttempt,recheck:async()=>full,token:'t'.repeat(40),fetcher:async(u,o)=>{
+  sent++;assert.equal(u,'https://api.github.com/repos/'+repo+'/actions/workflows/app-native-business-stage.yml/dispatches');assert.equal(o.method,'POST');assert.equal(o.redirect,'manual');assert.deepEqual(JSON.parse(o.body),{ref:'main',inputs:{mode:'update-schedule',recovery_run_id:'100'}});return new Response(null,{status:204});
+ }};
+ ck((await sendFixedDispatch({...transport,evidence:proof})).state==='FORECAST_UNKNOWN'&&sent===0);
+ ck((await sendFixedDispatch({...transport,claimAttempt:undefined})).state==='TRANSPORT_NOT_CONFIGURED'&&sent===0);
+ ck((await sendFixedDispatch(transport)).state==='DISPATCH_ACCEPTED_VERIFY_ACTUAL_RUN'&&sent===1);
+ ck((await sendFixedDispatch(transport)).state==='CLAIM_NOT_PROVEN_NO_SEND'&&sent===1);
+ attempts.clear();
+ ck((await sendFixedDispatch({...transport,fetcher:async()=>{sent++;throw Error('response lost')}})).state==='DISPATCH_RESULT_UNKNOWN_NO_RESEND'&&sent===2);
+ ck((await sendFixedDispatch(transport)).state==='CLAIM_NOT_PROVEN_NO_SEND'&&sent===2);
+ attempts.clear();
+ ck((await sendFixedDispatch({...transport,recheck:async()=>({...full,currentMain:'c'.repeat(40)})})).state==='RECHECK_FAILED_NO_SEND'&&sent===2);
+
  console.log('PASS stage ordinary recovery review and fixed dispatch spec: '+n+' cases');
 })().catch(e=>{console.error(e);process.exitCode=1});
