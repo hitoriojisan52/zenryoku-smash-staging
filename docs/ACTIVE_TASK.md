@@ -4,7 +4,7 @@
 
 ## 作業再開
 
-- **RECEIPT-REGISTRATION-RECOVERY-20261203 GEN2** — Issue #838、承認済。基準 `ddd37d10be0032708f66b6df6c7b8087da59b1a9`、作業 `fix/receipt-registration-recovery-20261203`。任意添付の通信期限不整合修正候補（stage 50秒 / attach 30秒、60秒証跡期限不変）、失敗理由の許可リスト伝達、共通警告→通知、収支ダイアログ内通知。未検証・未配備、実障害原因の確証なし。CI・独立評価・実環境ログ照合・安全条件確認後にのみ統合。#882有効化再実行禁止。GEN1 CI 4系統成功、GEN2追加回帰：共通実警告UI・通信期限・原因伝達・outer Worker正経路。GEN2 CI未確認。
+- **RECEIPT-REGISTRATION-RECOVERY-20261203 GEN3** — Issue #838、承認済。基準 `ddd37d10be0032708f66b6df6c7b8087da59b1a9`、作業 `fix/receipt-registration-recovery-20261203`。任意添付の通信期限不整合修正候補（stage 50秒 / attach 30秒、60秒証跡期限不変）、失敗理由の許可リスト伝達、共通警告→通知、収支ダイアログ内通知。未検証・未配備、実障害原因の確証なし。CI・独立評価・実環境ログ照合・安全条件確認後にのみ統合。#882有効化再実行禁止。GEN1 CI 4系統成功、GEN2追加回帰：共通実警告UI・通信期限・原因伝達・outer Worker正経路。GEN2正経路成功・テスト分離/元スタイルの期待値不備でCI失敗、GEN3修正済・CI未確認。
 
 - **RECEIPT-OPTIONAL GEN20**：#872/#874実配備成功、#882 CI2/2、main `ebe851d8` 初回有効化起動済（結果別判定）。[固定履歴](https://github.com/hitoriojisan52/zenryoku-smash-staging/blob/ebe851d8c5dd61b619f3812d50ad003137fb6bf4/docs/ACTIVE_TASK.md)、Issue #838、独立Drive 1VZRL5s5bTy2dkSbzN8F4jFfhN4vo8fy6GVLNM_0moR0。実機は有効化成功後。
 - **QUOTA-OBSERVATION-ON-DEMAND**：#745 最新承認7375198736、独立観測30分/15分制限廃止、5分は参考、要求ID単回・排他・配備内実測ゲート維持。CI/統合は別判定。

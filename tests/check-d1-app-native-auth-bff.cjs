@@ -1793,6 +1793,8 @@ const {DatabaseSync}=require('node:sqlite');
     assert.equal((await stageCall('receipt/review-close',closeBody)).status,404);
     // Direct receipt tests cover wall-clock expiry. Here only SQLite's
     // now is pinned to the frozen authenticated session clock.
+    const optionalCopy=path.join(tmp,'optional-only.sqlite'),legacyDb=sql;legacyDb.prepare('VACUUM INTO ?').run(optionalCopy);sql=new DatabaseSync(optionalCopy);sql.exec('PRAGMA foreign_keys=ON');
+    try{
     const {optionalReceiptDefinitions}=await import('../d1-staging/app-native/receipt.mjs');
     for(const d of optionalReceiptDefinitions)sql.exec(d.sql);
     const optDb={...stageDb,prepare(q){return db.prepare(q.replace("julianday('now')","julianday('"+now.toISOString()+"')"));}};
@@ -1808,6 +1810,7 @@ const {DatabaseSync}=require('node:sqlite');
     assert.equal(sql.prepare('SELECT version FROM ledger_rows WHERE row_id=?').get(optionalBody.rowId).version,2);
     assert.equal(remoteCalls,beforeOptionalRemote+3);remoteCalls=beforeOptionalRemote;
     console.log('Optional receipt authenticated OUTER Worker HTTP: signed storage mock, exact guards, real session and SQLite atomic attachment PASS');
+    }finally{sql.close();sql=legacyDb;}
     const {uploadReceipt}=await import('../d1-staging/app-native/receipt.mjs');
     const prepareLegacy=async suffix=>{
      const rowId='R-SYN-HTTP-LEGACY-'+suffix,operationId='OP-SYN-HTTP-LEGACY-'+suffix;

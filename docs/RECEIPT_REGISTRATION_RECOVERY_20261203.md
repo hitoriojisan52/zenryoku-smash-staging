@@ -8,3 +8,6 @@
 
 ## GEN2 自己レビュー
 GEN1の4系統CIは成功。警告実UI（模擬ではない）・通信期限と理由許可リスト・実outer Worker+架空署名GAS+SQLiteの正経路を回帰対象に追加。実DB/Driveの操作はなし。GEN2 CI結果未確認。
+
+## GEN3 改善ループ2
+GEN2でouter Worker正経路の添付成功（架空署名GAS/SQLite）、理由許可リスト・通信期限・警告先行は成功。既存legacyテストへのoptionalトリガー残留および共通ポップアップの元body classを誤って赤背景とした期待値により2 CI失敗。GEN3ではoptional用SQLiteを分離、元classとの厳密一致を検証、通知を共通ツールバー後へ配置、古いWebView向けfindLast依存を除去。GEN3 CI未確認。実機原因確証なし。
