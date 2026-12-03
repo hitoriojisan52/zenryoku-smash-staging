@@ -826,7 +826,8 @@ function workerBundleSize(bundle){
  if(bytes>64*1024*1024)stop('WORKER_UNCOMPRESSED_SIZE_LIMIT');
  return {bytes,gzipBytes:require('node:zlib').gzipSync(bundle).length};
 }
-async function upload(c,bundle,fetcher=fetch,{preserve=false,approval=null,liffId=null,complete=false,enableMembers=false,enableGuest=false,receiptUrl=null,pdfAssets=null,messagingBot=null,enableLong=false,enableDeveloper=false,enablePin=false,enableMaster=false,tallLiffId=null,enableNotifications=false,enableTournament=false,enableSmashRead=false,enableSmashStore=false,enableSmashExtra=false,enableSmashMutation=false,enableNotificationValidation=false,enableSmashManaged=false,enableSmashMemberPublic=false,enableSmashSamples=false,enableApplicationNotice=false,enableNotificationFollow=false,enableNrRefresh=false,enableEntryCore=false,enableReceiptManagement=false,enableReceiptRecovery=false,enableReceiptClose=false}={}){
+async function upload(c,bundle,fetcher=fetch,{preserve=false,approval=null,liffId=null,complete=false,enableMembers=false,enableGuest=false,receiptUrl=null,pdfAssets=null,messagingBot=null,enableLong=false,enableDeveloper=false,enablePin=false,enableMaster=false,tallLiffId=null,enableNotifications=false,enableTournament=false,enableSmashRead=false,enableSmashStore=false,enableSmashExtra=false,enableSmashMutation=false,enableNotificationValidation=false,enableSmashManaged=false,enableSmashMemberPublic=false,enableSmashSamples=false,enableApplicationNotice=false,enableNotificationFollow=false,enableNrRefresh=false,enableEntryCore=false,enableReceiptManagement=false,enableReceiptRecovery=false,enableReceiptClose=false,enableOptionalReceipt=false}={}){
+ if(enableOptionalReceipt&&(!preserve||!pdfAssets||Object.entries(arguments[3]||{}).some(([k,v])=>v&&!['preserve','pdfAssets','enableOptionalReceipt'].includes(k))||c.channel!=='2012771887'||c.messaging?.channel!=='2012782629'))stop('OPTIONAL_RECEIPT_UPLOAD_SCOPE');
  if(enableReceiptClose&&(!preserve||!pdfAssets||approval||liffId||complete||enableMembers||enableGuest||receiptUrl||messagingBot||enableLong||enableDeveloper||enablePin||enableMaster||tallLiffId||enableNotifications||enableTournament||enableSmashRead||enableSmashStore||enableSmashExtra||enableSmashMutation||enableNotificationValidation||enableSmashManaged||enableSmashMemberPublic||enableSmashSamples||enableApplicationNotice||enableNotificationFollow||enableNrRefresh||enableEntryCore||enableReceiptManagement||enableReceiptRecovery||c.channel!=='2012771887'||c.messaging?.channel!=='2012782629'))stop('RECEIPT_CLOSE_UPLOAD_SCOPE');
  if(enableReceiptRecovery&&(!preserve||!pdfAssets||approval||liffId||complete||enableMembers||enableGuest||receiptUrl||messagingBot||enableLong||enableDeveloper||enablePin||enableMaster||tallLiffId||enableNotifications||enableTournament||enableSmashRead||enableSmashStore||enableSmashExtra||enableSmashMutation||enableNotificationValidation||enableSmashManaged||enableSmashMemberPublic||enableSmashSamples||enableApplicationNotice||enableNotificationFollow||enableNrRefresh||enableEntryCore||enableReceiptManagement||c.channel!=='2012771887'||c.messaging?.channel!=='2012782629'))stop('RECEIPT_RECOVERY_UPLOAD_SCOPE');
  if(enableReceiptManagement&&(!preserve||!pdfAssets||approval||liffId||complete||enableMembers||enableGuest||receiptUrl||messagingBot||enableLong||enableDeveloper||enablePin||enableMaster||tallLiffId||enableNotifications||enableTournament||enableSmashRead||enableSmashStore||enableSmashExtra||enableSmashMutation||enableNotificationValidation||enableSmashManaged||enableSmashMemberPublic||enableSmashSamples||enableApplicationNotice||enableNotificationFollow||enableNrRefresh||enableEntryCore||c.channel!=='2012771887'||c.messaging?.channel!=='2012782629'))stop('RECEIPT_MANAGEMENT_UPLOAD_SCOPE');
@@ -883,6 +884,7 @@ async function upload(c,bundle,fetcher=fetch,{preserve=false,approval=null,liffI
  if(enableReceiptManagement)meta.bindings=[{name:'APP_NATIVE_RECEIPT_MANAGEMENT_ENABLED',type:'plain_text',text:'true'}];
  if(enableReceiptRecovery)meta.bindings=[{name:'APP_NATIVE_RECEIPT_RECOVERY_V2',type:'plain_text',text:'true'}];
  if(enableReceiptClose)meta.bindings=[{name:'APP_NATIVE_RECEIPT_LEGACY_CLOSE_ENABLED',type:'plain_text',text:'true'}];
+ if(enableOptionalReceipt)meta.bindings=[{name:optionalDeployment.flag,type:'plain_text',text:'true'}];
  if(tallLiffId)meta.bindings=[{name:'APP_NATIVE_PARTICIPANT_TALL_LIFF_ID',type:'plain_text',text:tallLiffId}];
  form.append('metadata',new Blob([JSON.stringify(meta)],{type:'application/json'}),'metadata.json');
  form.append('worker.mjs',new Blob([bundle],{type:'application/javascript+module'}),'worker.mjs');
@@ -1040,6 +1042,56 @@ async function verifyReceiptState(c,conf,diagnosticStore=null){
  if(optionalGuardsInstalled)console.log('ZS_APP_STAGE_OPTIONAL_RECEIPT_CUSTODY: '+JSON.stringify({stages:v.optionalStages,storageUnverified:v.optionalStorageUnverified,unattached:v.optionalUnattached,attached:v.optionalAttached}));
  if(diagnosticStore)console.log('ZS_APP_STAGE_RECEIPT_RECOVERY_OBSERVATION: '+JSON.stringify(await diagnosePendingReceipt({audits:receiptAudits,counts:v,store:diagnosticStore})));
  return v;
+}
+// Bridge the isolated activation sequencer to the existing stage-only
+// adapters. Deliberately not dispatched by main until the actual preceding
+// flag-off run is proven and the shared quota admission is available.
+// No generic CLI, no alternate secrets or workflow, no automatic retry.
+function optionalSurfaceDigest(surface){
+ const bindings=surface?.settings?.bindings,secrets=surface?.secrets,cron=surface?.cron;
+ if(!Array.isArray(bindings)||!Array.isArray(secrets)||!Array.isArray(cron))stop('OPTIONAL_RECEIPT_SURFACE_UNKNOWN');
+ const stable=x=>x.map(v=>Object.fromEntries(Object.entries(v).sort(([a],[b])=>a.localeCompare(b)))).sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b)));
+ return crypto.createHash('sha256').update(JSON.stringify([stable(bindings.filter(v=>v.name!==optionalDeployment.flag)),stable(secrets),cron])).digest('hex');
+}
+async function runOptionalReceiptStage({c,conf,bundle,pdfAssets,prior,bindingArgs,schemaMode,assets,verifyRollout,verifyQuota,env=process.env,fetcher=fetch}={}){
+ // Only called from the existing serialized approved stage activation job.
+ // The caller must provide the real verified predecessor proof and complete
+ // shared-budget admission, including every additional query in this bridge.
+ if(typeof verifyRollout!=='function'||typeof verifyQuota!=='function'||!Array.isArray(bindingArgs)||bindingArgs.length!==11||!schemaMode||!pdfAssets||typeof assets?.['live.js']!=='string'||typeof assets?.['d1-live-transport.js']!=='string')stop('OPTIONAL_RECEIPT_BRIDGE_SCOPE');
+ const [approval,liffId,complete,memberState,guestState,receiptUrl,longState,developerState,pinState,masterState,expectedBot]=bindingArgs;
+ if(!complete||!memberState||!guestState||!receiptUrl||!longState||!developerState||!pinState||!masterState||!expectedBot||liffId!=='2012771887-50YzlwL5'||!financeDeployment.financeRecoveryFromSurface(prior)||optionalDeployment.optionalFromSurface(prior))stop('OPTIONAL_RECEIPT_BRIDGE_SCOPE');
+ const surfaceHash=optionalSurfaceDigest(prior);
+ const snapshot=()=>{
+  const tables=['attendances','cash_audits','ledger_rows','members','operation_audit','payments','practice_delete_archive_chunks','practices','withdrawal_history'];
+  const columns=query(c,conf,"SELECT m.name AS table_name,p.name FROM sqlite_master m JOIN pragma_table_info(m.name) p WHERE m.type='table' AND m.name NOT LIKE 'sqlite_%' AND m.name NOT LIKE '_cf_%' ORDER BY m.name,p.cid");
+  return longBusinessSnapshotDigest(columns,tables,sql=>query(c,conf,sql));
+ };
+ const observe=async()=>{
+  await proveDb(c,fetcher);
+  const surface=await proveWorker(c,{fresh:false,allowCron:complete,fetcher});
+  assertBindings(c,surface,approval,liffId,complete,memberState,guestState,receiptUrl,longState,developerState,pinState,masterState);
+  if(optionalSurfaceDigest(surface)!==surfaceHash||messaging.fromSurface(c,surface)!==expectedBot||receiptFromSurface(surface)!==receiptUrl||!financeDeployment.financeRecoveryFromSurface(surface))stop('OPTIONAL_RECEIPT_SURFACE_CHANGED');
+  const version=entryStageUpgrade.activeVersion(await cf(c,c.workerToken,prefix+'/deployments',fetcher)).version;
+  return {surface,targetVerified:true,bindingsVerified:true,schema:verifySchema(c,conf,schemaMode),version,snapshot:snapshot(),receipt:query(c,conf,optionalDeployment.receiptInventorySql),finance:query(c,conf,financeDeployment.namespaceSql),optional:query(c,conf,optionalDeployment.optionalInventorySql),custody:await verifyReceiptState(c,conf)};
+ };
+ const assertMain=()=>{
+  const latest=cp.execFileSync('git',['ls-remote','origin','refs/heads/main'],{cwd:ROOT,encoding:'utf8',timeout:15000}).trim().split(/\s+/);
+  if(latest.length!==2||latest[0]!==env.GITHUB_SHA||latest[1]!=='refs/heads/main')stop('OPTIONAL_RECEIPT_MAIN_CHANGED');
+ };
+ const gate=async()=>{
+  if(!await inspectReceipt(c,fetcher,true,true,true,true)||!await financeDeployment.inspectFinanceRecoveryGate(c,fetcher,true))return false;
+  for(const name of ['live.js','d1-live-transport.js']){
+   const expected=assets[name],hash=crypto.createHash('sha256').update(expected).digest('hex');
+   const r=await fetcher(c.origin+'/d1-app/liff/'+name+'?v='+hash,{method:'GET',cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(10000)});
+   if(r.status!==200||r.redirected||await r.text()!==expected)return false;
+  }
+  return true;
+ };
+ return optionalDeployment.runOptionalActivation({c,env,verifyRollout,verifyQuota,assertMain,observe,
+  bookmark:()=>cf(c,c.d1Token,'/d1/database/'+c.id+'/time_travel/bookmark',fetcher),
+  probe:async()=>{const store=await receiptStore(c,receiptUrl);return {v2:await store.probeV2(),close:await store.probeClose()};},
+  enableFlag:()=>upload(c,bundle,fetcher,{preserve:true,pdfAssets,enableOptionalReceipt:true}),
+  verifyGate:gate,record:phase=>console.log('ZS_APP_STAGE_OPTIONAL_RECEIPT_ACTIVATION: '+phase),fetcher});
 }
 async function inspectReceiptSample(c,conf,url){
  // Only the user's explicitly identified fictional test reimbursement.
@@ -2219,4 +2271,4 @@ if(require.main===module)main().catch(e=>{
  console.error(typeof e?.message==='string'&&/^ZS_(?:APP_STAGE|MATCH_FIXTURE)_NO_GO_[A-Z0-9_]+$/.test(e.message)?e.message:'ZS_APP_STAGE_NO_GO_UNCLASSIFIED');
  process.exitCode=1;
 });
-module.exports={verifyGuardMetadata,d1ReadMetrics,manualMemberWitnessSql,verifyMemberSetupWitness,workerBundleSize,smashNrRefreshRequest,smashNrRefreshBindings,smashNrRefreshFromSurface,verifyNrRefreshDelivery,notificationFollowRequest,notificationFollowBindings,notificationFollowFromSurface,notificationFollowRunSql,notificationApplicationRequest,notificationApplicationBindings,notificationApplicationFromSurface,smashSamplesRequest,smashSamplesBindings,smashSamplesFromSurface,smashSampleDefinitions,smashSampleWitnessSql,smashMemberPublicRequest,smashMemberPublicBindings,smashMemberPublicFromSurface,smashManagedRequest,smashManagedBindings,smashManagedFromSurface,smashManagedDefinition,smashManagedWitnessSql,notificationValidationRequest,notificationValidationBindings,notificationValidationFromSurface,notificationCronPair,notificationValidationRunSql,notificationFixturePlan,notificationFixtureInspect,registerNotificationValidationCron,NOTIFICATION_VALIDATION_CRON,smashMutationRequest,smashLiveWitnessSql,smashMutationBindings,smashMutationFromSurface,smashExtraBindings,smashExtraFromSurface,smashExtraSql,smashExtraDefinitions,smashExtraEmptySql,smashStoreBindings,smashStoreFromSurface,smashStoreDefinitions,smashStorePreviewWitnessSql,smashCatalogExpected,smashCatalogWitnessSql,smashFixedCatalogEditSql,smashFixedCatalogMatches,smashReadBindings,smashReadFromSurface,smashReadWitnessSql,tournamentBindings,tournamentFromSurface,tournamentWitnessSql,tournamentEmptySql,notificationBindings,notificationFromSurface,notificationWitnessSql,developerMasterWitnessSql,masterBindings,masterFromSurface,inspectDeveloperMaster,developerPinWitnessSql,pinBindings,pinFromSurface,inspectDeveloperPin,developerZeroAdminProofSql,developerRecoveryMode,developerCandidateSql,developerEnrollmentSql,developerWitnessSql,developerBindings,developerFromSurface,inspectDeveloper,longBindings,longFromSurface,longBusinessSnapshotSql,longBusinessSnapshotDigest,inspectLong,attendanceAutoWitnessSql,receiptBindings,receiptFromSurface,inspectReceipt,guestWitnessClauses,guestBindings,guestFromSurface,inspectGuest,matchWitnessClauses,ledgerWitnessClauses,collectionWitnessClauses,participationWitnessClauses,memberBindings,memberFromSurface,inspectMembers,inspectMatchManagementEntry,classifyArchivedPublication,verifyScheduleArchiveRows,registerCron,scheduleBindings,completeFromSurface,CRON,LEGACY_CRON,liffBindings,liffIdFromSurface,inspectLiff,readConfig,manual,expectedSchema,schemaText,metadata,provisionTest,inspectSchedule,setupWitnessSql,classifySetupWitness,parseSetupApproval,setupBindings,assertBindings,proveDb,proveWorker,upload,health,inspectPublicAuth,updateMetadata,NAME,DBNAME};
+module.exports={runOptionalReceiptStage,optionalSurfaceDigest,verifyGuardMetadata,d1ReadMetrics,manualMemberWitnessSql,verifyMemberSetupWitness,workerBundleSize,smashNrRefreshRequest,smashNrRefreshBindings,smashNrRefreshFromSurface,verifyNrRefreshDelivery,notificationFollowRequest,notificationFollowBindings,notificationFollowFromSurface,notificationFollowRunSql,notificationApplicationRequest,notificationApplicationBindings,notificationApplicationFromSurface,smashSamplesRequest,smashSamplesBindings,smashSamplesFromSurface,smashSampleDefinitions,smashSampleWitnessSql,smashMemberPublicRequest,smashMemberPublicBindings,smashMemberPublicFromSurface,smashManagedRequest,smashManagedBindings,smashManagedFromSurface,smashManagedDefinition,smashManagedWitnessSql,notificationValidationRequest,notificationValidationBindings,notificationValidationFromSurface,notificationCronPair,notificationValidationRunSql,notificationFixturePlan,notificationFixtureInspect,registerNotificationValidationCron,NOTIFICATION_VALIDATION_CRON,smashMutationRequest,smashLiveWitnessSql,smashMutationBindings,smashMutationFromSurface,smashExtraBindings,smashExtraFromSurface,smashExtraSql,smashExtraDefinitions,smashExtraEmptySql,smashStoreBindings,smashStoreFromSurface,smashStoreDefinitions,smashStorePreviewWitnessSql,smashCatalogExpected,smashCatalogWitnessSql,smashFixedCatalogEditSql,smashFixedCatalogMatches,smashReadBindings,smashReadFromSurface,smashReadWitnessSql,tournamentBindings,tournamentFromSurface,tournamentWitnessSql,tournamentEmptySql,notificationBindings,notificationFromSurface,notificationWitnessSql,developerMasterWitnessSql,masterBindings,masterFromSurface,inspectDeveloperMaster,developerPinWitnessSql,pinBindings,pinFromSurface,inspectDeveloperPin,developerZeroAdminProofSql,developerRecoveryMode,developerCandidateSql,developerEnrollmentSql,developerWitnessSql,developerBindings,developerFromSurface,inspectDeveloper,longBindings,longFromSurface,longBusinessSnapshotSql,longBusinessSnapshotDigest,inspectLong,attendanceAutoWitnessSql,receiptBindings,receiptFromSurface,inspectReceipt,guestWitnessClauses,guestBindings,guestFromSurface,inspectGuest,matchWitnessClauses,ledgerWitnessClauses,collectionWitnessClauses,participationWitnessClauses,memberBindings,memberFromSurface,inspectMembers,inspectMatchManagementEntry,classifyArchivedPublication,verifyScheduleArchiveRows,registerCron,scheduleBindings,completeFromSurface,CRON,LEGACY_CRON,liffBindings,liffIdFromSurface,inspectLiff,readConfig,manual,expectedSchema,schemaText,metadata,provisionTest,inspectSchedule,setupWitnessSql,classifySetupWitness,parseSetupApproval,setupBindings,assertBindings,proveDb,proveWorker,upload,health,inspectPublicAuth,updateMetadata,NAME,DBNAME};

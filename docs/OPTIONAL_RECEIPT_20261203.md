@@ -34,3 +34,6 @@ GEN10 CI3/4、業務47064577015/job144108172372は架空画面で初期表示の
 
 ## GEN12 初回切替実行器（独立候補）
 GEN11 CI4/4、job144109229363で生成画面3導線・exact guard/rollback/witness PASS。先行#872 GEN30 CI2/2も成功、未統合。実行器runOptionalActivationは既存stage runnerの検証済adapterのみ利用する候補。main/push/初回/対象channel/origin/既存ordinary scope、先行版証明、共有枠/排他、回復点、既存16+finance3の厳密定義・業務snapshot・旧pendingゼロ→flag単回→旧upload拒否/版確認→atomic DDL単回→exact 3追加・前後照合。結果不明時自動再送なし。実SQLite+架空外部adapterで中断/正常/再実行拒否回帰追加。先行#872の配備実績が未確定のため実workflowからの起動・固定先行run証明・実adapter接続は未実施。実配備・DDL・本番なし。共有予測欠測では起動しない。GEN12 CI別判定。
+
+## GEN13 既存配備adapter接続候補
+GEN12 CI4/4、job144114117263 実SQLite単回切替・結果不明非再送・全登録導線Chromium PASS。ユーザー「Githubエラーは無視してください。後続を進めて下さい。」＝エラー調査を本タスクの全工程停止理由にしない。実枠欠測を0扱いする承認ではない。既存stage scriptのrunOptionalReceiptStageでGEN12実行器を既存DB/Worker/bindings/schema/署名witness/Time Travel/実版/匿名gate・正本asset byte照合へ具体接続。既存16+finance3保持、cash含む業務snapshot、旧upload拒否、単一flag PUTとatomic DDLのみ。uploadの他activation混在拒否、surface digest（optional flag以外不変）と架空upload回帰追加。実先行#872未完了のためmainからの呼び出し、固定先行run証明・完全quota admission/workflow結線なし。実行許可は作らない。#872/#745の変更を上書きせず再照合して後続。実環境操作・実データ・本番なし。GEN13 CI未判定。
