@@ -23,4 +23,6 @@ jobs:
       - name: Verify durable checkpoint contract
         env:
           CHANGE_LIST_FILE: ${{ runner.temp }}/changed-files.txt
-        run: node tests/check-development-continuity.cjs
+        run: |
+          node tests/check-development-continuity.cjs
+          node tests/check-ai-approved-actions.cjs
