@@ -8,7 +8,8 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),path=require('n
  const participantMarkup=fs.readFileSync(path.resolve(__dirname,'../d1-staging/app-native/participants.html'),'utf8');
  assert.ok(assets['live.html'].includes(sky.decorate('live.html',dialogMarkup)));
  assert.equal(Object.hasOwn(assets,'d1-management-dialogs.html'),false);
- const themed=(name,markup)=>sky.decorate(name,markup.replace(/<body\b/,'<body data-sky-theme="premium-sport"').replace('</head>','<link rel="stylesheet" href="d1-sky-premium.css"></head>'));
+ const fitRevision=require('node:crypto').createHash('sha256').update(assets['d1-sky-header-fit.js']).digest('hex');
+ const themed=(name,markup)=>sky.decorate(name,markup.replace(/<body\b/,'<body data-sky-theme="premium-sport"').replace('</head>','<link rel="stylesheet" href="d1-sky-premium.css"></head>')).replace('</body>','<script defer src="d1-sky-header-fit.js?v='+fitRevision+'"></script></body>');
  assert.equal(assets['participants.html'],themed('participants.html',participantMarkup));
  assert.equal(assets['participants-tall.html'],themed('participants-tall.html',participantMarkup.replace('sdk.js" async','sdk.js"').replace('src="d1-live-transport.js"','src="d1-participant-tall.js"')));
  // Native roster: both renderers share filter and card header.
