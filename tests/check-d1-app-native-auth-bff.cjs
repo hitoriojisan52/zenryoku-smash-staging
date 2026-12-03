@@ -2215,6 +2215,58 @@ const {DatabaseSync}=require('node:sqlite');
  assert.equal((await lc('developer/manual-member-register',th,{...noKana,nameKana:'ひらがな'},devEnv)).status,400);
  assert.equal((await lc('developer/manual-member-register',th,noKana,devEnv)).status,200);
  assert.deepEqual({...sql.prepare('SELECT name_kana,active,is_admin FROM members WHERE line_user_id=?').get(noKanaTarget)},{name_kana:'',active:1,is_admin:0});
+
+ // Proxy registration: create-only, separate actor/target, guarded transaction and history.
+ {
+ const proxyId='PR-SYN-PROXY-ATTENDANCE',newOp='OP-SYN-PROXY-ATTEND-1';
+ let date;for(let n=15;n<45;n++){const d=new Date(now.getTime()+n*86400000+9*3600000).toISOString().slice(0,10);if(!sql.prepare('SELECT 1 FROM practices WHERE practice_date=?').get(d)){date=d;break;}}
+ assert.ok(date);
+ const result=await lc('schedule/add',th,{operationId:'OP-SYN-PROXY-SCHEDULE',practiceId:proxyId,date,place:'架空代理回答会場',startTime:'09:00',endTime:'13:00',hours:4,remark:''},devEnv);assert.equal(result.status,200,await result.clone().text());
+ assert.equal((await lc('schedule/confirm',th,{operationId:'OP-SYN-PROXY-CONFIRM',practiceId:proxyId,expectedVersion:1},devEnv)).status,200);
+ const read=async(id='')=>{const res=await lc('developer/attendance-candidates',th,{practiceId:id},devEnv);assert.equal(res.status,200,await res.clone().text());return (await res.json()).data;};
+ const initial=await read(),p=initial.practices.find(x=>x.practiceId===proxyId);assert.ok(p);assert.deepEqual(initial.members,[]);assert.equal(initial.practiceId,'');
+ assert.equal((await lc('developer/attendance-candidates',otherHead,{practiceId:proxyId},devEnv)).status,403);
+ assert.equal((await lc('developer/attendance-candidates',th,{practiceId:proxyId},{...devEnv,APP_NATIVE_DEVELOPER_ENABLED:'false'})).status,404);
+ const members=(await read(proxyId)).members;assert.ok(members.some(x=>x.memberId===receipt.memberId&&x.nameKana==='カクウトウロク'&&!x.canChooseDuty));assert.ok(members.every(x=>!Object.hasOwn(x,'lineUserId')));
+ const member2=sql.prepare('SELECT member_id FROM members WHERE line_user_id=?').get(noKanaTarget).member_id;
+ const request={operationId:newOp,practiceId:proxyId,practiceVersion:p.version,participantId:receipt.memberId,attendanceStatus:'undecided',category:'member',memo:'架空備考'};
+ const add=(x=request,h=th)=>lc('developer/attendance-add',h,x,devEnv);
+ assert.equal((await add(request,otherHead)).status,403);
+ assert.equal((await add({...request,actorMemberId:dev})).status,400);
+ assert.equal((await add({...request,practiceVersion:p.version+1})).status,409);
+ assert.equal((await add({...request,attendanceStatus:'attend',category:'duty'})).status,409);
+ const beforeLedger=sql.prepare('SELECT * FROM ledger_rows WHERE practice_id=?').all(proxyId);
+ const created=await add();assert.equal(created.status,200,await created.clone().text());const proof=(await created.json()).data;
+ assert.equal(proof.actorMemberId,dev);assert.equal(proof.participantId,receipt.memberId);assert.equal(proof.version,0);assert.equal(proof.autoAbsentOn,date);
+ assert.deepEqual((await (await add()).json()).data,proof);
+ assert.equal((await add({...request,memo:'違う内容'})).status,409);
+ assert.equal((await add({...request,operationId:'OP-SYN-PROXY-DUPLICATE'})).status,409);
+ assert.ok(!(await read(proxyId)).members.some(m=>m.memberId===receipt.memberId));
+ assert.deepEqual({...sql.prepare('SELECT attending,category,version,registered_by_member_id FROM attendances WHERE practice_id=? AND participant_id=?').get(proxyId,receipt.memberId)},{attending:0,category:'member',version:0,registered_by_member_id:dev});
+ assert.deepEqual(sql.prepare('SELECT * FROM ledger_rows WHERE practice_id=?').all(proxyId),beforeLedger);
+ assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM payments WHERE practice_id=?').get(proxyId).n,0);
+ const stored=sql.prepare('SELECT operation,actor_member_id,target_id FROM operation_audit WHERE operation_id=?').get(newOp);assert.deepEqual({...stored},{operation:'attendance.proxy',actor_member_id:dev,target_id:proxyId+'|'+receipt.memberId});
+ const lookup=await lc('developer/attendance-lookup',th,{operationId:newOp},devEnv);assert.equal(lookup.status,200);assert.deepEqual((await lookup.json()).data,{status:'committed',result:proof});assert.equal((await lc('developer/attendance-lookup',otherHead,{operationId:newOp},devEnv)).status,403);
+ const {readAttendanceMine,submitAttendance,addProxyAttendance}=await import('../d1-staging/app-native/participation.mjs');
+ const context={db:devEnv.APP_NATIVE_BFF_DB,verifiedLineSubject:target,body:{},now,auditHmacKey:devEnv.APP_NATIVE_AUDIT_HMAC_KEY};
+ const answer=(await readAttendanceMine(context)).data.answers.find(a=>a.practiceId===proxyId);assert.equal(answer.attendanceStatus,'undecided');assert.equal(answer.reportedAt,proof.reportedAt);assert.equal(answer.version,0);assert.equal(answer.registered,true);
+ const late={...context,verifiedLineSubject:sql.prepare('SELECT line_user_id FROM members WHERE member_id=?').get(dev).line_user_id,developerEnabled:true,now:new Date(date+'T00:00:00+09:00'),body:{...request,participantId:member2,operationId:'OP-SYN-PROXY-TODAY'}};
+ await assert.rejects(()=>addProxyAttendance(late),e=>e.code==='invalid_input');
+ const other={...request,participantId:member2,operationId:'OP-SYN-PROXY-ROLLBACK',attendanceStatus:'attend'};
+ sql.exec("CREATE TRIGGER test_proxy_audit_fail BEFORE INSERT ON operation_audit WHEN NEW.operation='attendance.proxy' BEGIN SELECT RAISE(ABORT,'TEST'); END");
+ try{assert.equal((await add(other)).status,503);assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM attendances WHERE practice_id=? AND participant_id=?').get(proxyId,member2).n,0);}finally{sql.exec('DROP TRIGGER test_proxy_audit_fail');}
+ // A self answer and a new proxy answer contend for the same previously empty row.
+ const race=await Promise.allSettled([add({...other,operationId:'OP-SYN-PROXY-RACE'}),submitAttendance({...context,verifiedLineSubject:noKanaTarget,body:{operationId:'OP-SYN-PROXY-SELF-RACE',practiceId:proxyId,attending:true,attendanceStatus:'attend',category:'student',memo:'本人回答',expectedVersion:null}})]);
+ const successes=(race[0].status==='fulfilled'&&race[0].value.status===200?1:0)+(race[1].status==='fulfilled'&&race[1].value.ok===true?1:0);
+ assert.equal(successes,1);assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM attendances WHERE practice_id=? AND participant_id=?').get(proxyId,member2).n,1);
+ assert.deepEqual(sql.prepare('SELECT * FROM ledger_rows WHERE practice_id=?').all(proxyId),beforeLedger);
+ const {runAttendanceAutoAbsent}=await import('../d1-staging/app-native/attendance-auto-absent.mjs');
+ await runAttendanceAutoAbsent({db:devEnv.APP_NATIVE_BFF_DB,auditHmacKey:devEnv.APP_NATIVE_AUDIT_HMAC_KEY,now:new Date(date+'T00:00:01+09:00')});
+ assert.ok(sql.prepare("SELECT 1 FROM operation_audit WHERE operation='attendance.auto_absent' AND json_extract(result_json,'$.sourceOperationId')=?").get(newOp));
+ const onDate=(await readAttendanceMine({...context,now:new Date(date+'T00:00:01+09:00')})).data.answers.find(a=>a.practiceId===proxyId);assert.equal(onDate.attendanceStatus,'absent');
+ const revised=await submitAttendance({...context,body:{operationId:'OP-SYN-PROXY-SELF-EDIT',practiceId:proxyId,attending:true,attendanceStatus:'attend',category:'member',memo:'本人修正',expectedVersion:0}});assert.equal(revised.data.version,1);
+ console.log('Developer proxy attendance HTTP/SQLite: auth, eligible practice/kana, actor/target, create-only, replay, rollback/race, no finance mutation, undecided conversion and self edit PASS');
+ }
  console.log('Developer manual member registration: role/identity/input, optional kana, no approval row, HMAC audit, duplicate/replay, rollback and lookup PASS');
  }
  const deniedVisitor=await lc('visitor/modify',otherHead,{operationId:'OP-SYN-DEV-DENIED',requestId:'VR-TEST-12345678',expectedVersion:0,action:'adminDelete'},devEnv);assert.equal(deniedVisitor.status,403);
