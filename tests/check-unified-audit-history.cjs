@@ -3,7 +3,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const {DatabaseSync}=require('node:sqlite');
 (async()=>{
- const {buildAuditV2Query,projectAuditV2,auditEntrySchemaQuery,auditEntrySchemaState,auditReadWitnessSql,readAuditHistory,mergeAuditV2Rows}=await import('../d1-staging/app-native/developer-audit.mjs');
+ const {buildAuditV2Query,projectAuditV2,auditEntrySchemaQuery,auditEntrySchemaState,auditReadWitnessSql,readAuditHistory,mergeAuditV2Rows,readAuditMembers,buildAuditLastOperationQueries,mergeAuditLastOperations,auditLastOperationWitnessSql}=await import('../d1-staging/app-native/developer-audit.mjs');
  const db=new DatabaseSync(':memory:');
  const sql=[
  'CREATE TABLE members(member_id TEXT PRIMARY KEY,display_name TEXT,name_kana TEXT,active INTEGER,is_admin INTEGER,line_user_id TEXT)',
@@ -81,6 +81,7 @@ const {DatabaseSync}=require('node:sqlite');
  real.exec('BEGIN');real.exec(require('../scripts/tournament-entry-deployment-witness.cjs').migrationSql());real.exec('COMMIT');
  assert.equal(auditEntrySchemaState(real.prepare(auditEntrySchemaQuery()).all()),true);
  for(const scope of ['member','all','system']){const q=buildAuditV2Query({}, {...request,scope,memberId:scope==='member'?'MEM-1':null},now,true);assert.equal(runPlan(real,q).length,0);}
+ for(const w of auditLastOperationWitnessSql(true)){const x=real.prepare(w.sql).get();assert.equal(x.n,0);assert.equal(x.invalid_n,0);}
  const witnesses=auditReadWitnessSql(now,true);assert.equal(witnesses.length,16);
  for(const w of witnesses){const empty=real.prepare(w.sql).get();assert.equal(empty.n,0);assert.equal(empty.invalid_n,0);}
  real.close();
@@ -112,6 +113,44 @@ const {DatabaseSync}=require('node:sqlite');
  await assert.rejects(()=>readAuditHistory({...args,db:revoked}),{code:'unavailable',detail:'AUDIT_HISTORY_READ'});
  db.exec('DROP TABLE app_entry_schedule_notice_delivery');const legacyApi=await readAuditHistory(args);assert.equal(legacyApi.data.entryHistoryPartial,true);assert.equal(legacyApi.data.entries.length,50);
  db.exec('CREATE TABLE app_entry_schedule_notice_delivery(at_raw TEXT,status TEXT,recipient_count INTEGER)');
+ // Exact 24h / 168h / 30d boundary, across actor and automatic sources.
+ for(const days of [1,7,30]){
+  const boundary=new Date(now.getTime()-days*86400000).toISOString(),older=new Date(Date.parse(boundary)-1).toISOString();
+  const add=db.prepare('INSERT INTO app_smash_operations VALUES(?,?,?,?)');
+  add.run('MEM-2','draw',boundary,'{}');add.run('MEM-2','draw',older,'{}');
+  const req={...request,scope:'member',memberId:'MEM-2',period:String(days),group:'smash'};
+  const rr=await readAuditHistory({...args,body:req});assert(rr.data.entries.some(x=>x.at===boundary));assert(!rr.data.entries.some(x=>x.at===older));
+  const allRows=await readAuditHistory({...args,body:{...req,period:'all'}});assert(allRows.data.entries.some(x=>x.at===older));
+  const jr=db.prepare('INSERT INTO app_notification_runs VALUES(?,?,?)');jr.run(boundary,'done','[]');jr.run(older,'done','[]');
+  const sysRows=run({...req,scope:'system',memberId:null,group:'notification'});assert(sysRows.some(x=>x.timestamp_raw===boundary));assert(!sysRows.some(x=>x.timestamp_raw===older));
+  db.prepare('DELETE FROM app_smash_operations WHERE member_id=? AND at_raw IN (?,?)').run('MEM-2',boundary,older);db.prepare('DELETE FROM app_notification_runs WHERE started_at IN (?,?)').run(boundary,older);
+ }
+ await assert.rejects(()=>readAuditHistory({...args,body:{...args.body,period:'2'}}),{code:'invalid_input'});
+ // Latest operation uses only actor receipts, including inactive/withdrawn
+ // identities; automatic initialization/grants/notifications do not count.
+ const earlier='2026-12-03T01:00:00.000Z',later='2026-12-03T02:00:00.000Z',automatic='2026-12-03T03:00:00.000Z';
+ db.prepare('INSERT INTO members VALUES(?,?,?,?,?,?)').run('MEM-3','架空三郎','カクウサブロウ',1,0,'secret-third');
+ db.prepare('INSERT INTO withdrawal_history VALUES(?,?,?)').run('MEM-4','架空退会者','completed');
+ db.prepare('INSERT INTO app_smash_operations VALUES(?,?,?,?)').run('MEM-1','draw',earlier,'{}');
+ db.prepare('INSERT INTO app_smash_operations VALUES(?,?,?,?)').run('MEM-1','profile',automatic,'{"autoInitialized":true}');
+ db.prepare('INSERT INTO app_smash_operations VALUES(?,?,?,?)').run('MEM-3','profile',automatic,'{"automaticFirstCard":true}');
+ db.prepare('INSERT INTO app_smash_ticket_journal VALUES(?,?,?,?,?)').run('MEM-3',automatic,'practice',3,'PR-1');
+ db.prepare('INSERT INTO app_smash_admin_operations VALUES(?,?,?,?,?)').run('MEM-2','managedSr',later,'{}','{"detail":{"memberId":"MEM-3"}}');
+ db.prepare('INSERT INTO app_entry_rank_operations VALUES(?,?,?)').run('MEM-1',later,'MEM-3');
+ db.prepare('INSERT INTO app_tournament_operations VALUES(?,?,?)').run('MEM-4',earlier,'{}');
+ const memArgs={...args,body:{}};
+ const latest=(await readAuditMembers(memArgs)).data.members;
+ const get=id=>latest.find(x=>x.memberId===id);
+ assert.equal(get('MEM-1').lastAt,later);assert.equal(get('MEM-2').lastAt,later);assert.equal(get('MEM-3').lastAt,null);assert.equal(get('MEM-4').lastAt,earlier);assert.equal(get('MEM-4').role,'withdrawn');
+ assert(!JSON.stringify(latest).includes('secret-'));
+ const planLast=buildAuditLastOperationQueries(true);assert.equal(planLast.length,10);assert.equal(buildAuditLastOperationQueries(false).length,4);assert.equal(buildAuditLastOperationQueries('legacy').length,10);
+ for(const w of auditLastOperationWitnessSql(true)){const x=db.prepare(w.sql).get();assert.equal(x.unique_n,x.n);assert.equal(x.invalid_n,0);assert(!w.sql.includes(' UNION ALL '));}
+ await assert.rejects(()=>readAuditMembers({...memArgs,db:partial}),{code:'unavailable',detail:'AUDIT_HISTORY_READ'});await assert.rejects(()=>readAuditMembers({...memArgs,db:revoked}),{code:'unavailable',detail:'AUDIT_HISTORY_READ'});await assert.rejects(()=>readAuditMembers({...memArgs,verifiedLineSubject:'U'+'c'.repeat(32)}),{code:'forbidden'});
+ assert.throws(()=>mergeAuditLastOperations([{source:'core'}],[[{member_id:'MEM-1',last_at:'bad'}]]),{detail:'AUDIT_ROW_SHAPE'});
+ db.exec('DROP TABLE app_entry_schedule_notice_delivery');assert.equal((await readAuditMembers(memArgs)).data.members.find(x=>x.memberId==='MEM-1').lastAt,later);
+ db.exec('CREATE TABLE app_entry_schedule_notice_delivery(at_raw TEXT,status TEXT,recipient_count INTEGER)');
+ db.prepare('DELETE FROM app_entry_rank_operations').run();db.prepare('DELETE FROM app_smash_admin_operations').run();db.prepare('DELETE FROM app_tournament_operations').run();db.prepare('DELETE FROM app_smash_operations WHERE at_raw IN (?,?)').run(earlier,automatic);db.prepare('DELETE FROM app_smash_ticket_journal WHERE at_raw=?').run(automatic);db.prepare("DELETE FROM members WHERE member_id='MEM-3'").run();db.prepare('DELETE FROM withdrawal_history').run();
+ console.log('audit latest operation (all actor sources), 1/7/30-day boundaries, authorized batch and witnesses PASS');
  console.log('audit authenticated fictional handler, legacy catalog, safe diagnostic and aggregate witness PASS');
  // All source projections and claims: fabricated data only; raw IDs/hash/file contents never returned.
  const project=(source,operation,result_json,actor_member_id='MEM-1',extra={})=>projectAuditV2({source,operation,result_json:JSON.stringify(result_json),actor_member_id,actor_name:'架空太郎',timestamp_raw:at,...extra});

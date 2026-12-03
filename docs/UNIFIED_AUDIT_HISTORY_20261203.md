@@ -46,3 +46,8 @@
 - #848 main ac325c6f、実配備47028459525はupload前に停止。catalog 8件正常、続く9,324byte統合SELECTでD1 EXPRESSION_LIMIT（CLI診断分類はexpression tree/too many terms/parser stack）。当日890606 read/277 write、既存読取49件59037/0、配備なし。巨大SQLは実環境で成立しないことを確認、ただし元の実機エラー詳細未取得のため同一根因は有力と区別。
 - 1source/1SELECT・必要JOINのみ、各51件、全sourceを単一認証fence batchで取得。SQLite BINARYと同じ時刻/source/rowid降順のWorker mergeで厳密global top51。全10・自動6、空scopeも権限確認、失敗/権限失効時にpartial pageなし。既存カーソル、集約、履歴/機密投影、会計/領収書V2/DDL不変。別sourceのSQLをUNIONしない。
 - 架空SQLiteで120件追加・時刻同値・複数ページを独立UNION oracleと比較、旧/現/空schema、個別失敗/権限失効、全source statement長とクエリ数、実配備前の16以下source別aggregate witnessを追加。実データ行のログ出力なし。既存fresh quota/共有排他/最新mainでのみ配備、旧run再送禁止。本人認証後の実機受入は別。
+
+## GEN6 最終操作・期間追加（2026-12-03 承認済）
+- #852 7a161bbd、Worker47030905491/Pages47030903922成功、実D1 16 source witness、ユーザー実機「実装機能に問題はありません」で既存機能受入。追加2点の提案をユーザー承認。
+- 利用者一覧の「最終操作」は本人操作履歴の全10 source（大会記録領域なし時4）の全期間MAXを個別SQLで一括fence読取し、Workerで利用者ごとに統合。自動初期化・付与・通知受信・管理者操作の対象者は本人の操作としない。退会者含む既存一覧・未記録表記維持。DB書込/DDLなし、追加の集計読取は実配備で計測。1/7/30日間=24/168/720h、初期30日、全期間維持、選択変更時カーソル初期化。旧v1は不変。
+- 既存実SQLite/Chromium回帰へ境界・全source集計・未操作/自動/退会/失権/部分失敗、期間選択を追加。通常配備の既存fresh quota/対象/排他内でMAX source別aggregate witness追加。実機・独立評価は別判定、本番別承認。

@@ -105,8 +105,8 @@ function receiptCloseFromSurface(surface){
 }
 function closeActivationRequest(env,mode){
  const flag=env.ZS_APP_STAGE_RECEIPT_LEGACY_CLOSE;if(!flag)return false;
- const scope={...env};delete scope.ZS_APP_STAGE_RECEIPT_LEGACY_CLOSE;
- if(flag!=='20261203-receipt-legacy-close-approved'||env.GITHUB_EVENT_NAME!=='push'||!require('./ordinary-stage-recovery.cjs').ordinaryUpdateScopeAllowed(scope,mode)||env.ZS_RECEIPT_RECOVERY_DIAGNOSE)fail('RECEIPT_CLOSE_ACTIVATION_SCOPE');
+ const scope={...env};delete scope.ZS_APP_STAGE_RECEIPT_LEGACY_CLOSE;delete scope.ZS_APP_STAGE_RECEIPT_CLOSE_ROLLOUT_PROOF;
+ if(flag!=='20261203-receipt-legacy-close-approved'||!require('./receipt-legacy-close-rollout.cjs').hasCloseRolloutProof(env)||env.GITHUB_EVENT_NAME!=='push'||!require('./ordinary-stage-recovery.cjs').ordinaryUpdateScopeAllowed(scope,mode)||env.ZS_RECEIPT_RECOVERY_DIAGNOSE)fail('RECEIPT_CLOSE_ACTIVATION_SCOPE');
  return true;
 }
 function requireCloseReady({enabled,state,probe}){

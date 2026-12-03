@@ -26,9 +26,16 @@ async function authority(db,sub){
 async function read(db,sub,stmt,detail){const id=await authority(db,sub);let b;try{b=await db.batch([developerFence(db,sub,id),stmt]);}catch(e){if(e?.code==='forbidden'||e?.code==='unauthorized')throw e;fail('unavailable',detail);}if(!Array.isArray(b)||b.length!==2||b.some(v=>v?.success!==true)||!Array.isArray(b[1].results))fail('unavailable',detail);return b[1].results;}
 export async function readAuditMembers({db,verifiedLineSubject:sub,body,developerEnabled}={}){
  if(!developerEnabled||!body||Object.keys(body).length)fail(developerEnabled?'invalid_input':'forbidden');
- const members=await read(db,sub,q(db,"SELECT u.member_id,u.display_name,u.name_kana,u.role,u.active,last.last_at FROM (" +memberSource(db)+") u LEFT JOIN (SELECT actor_member_id,MAX(timestamp_raw) AS last_at FROM operation_audit WHERE actor_member_id IS NOT NULL GROUP BY actor_member_id) last ON last.actor_member_id=u.member_id ORDER BY u.active DESC,u.name_kana,u.display_name,u.member_id LIMIT 1001"));
- if(members.length>1000||members.some(x=>!idOk(x.member_id)||!text(x.display_name)))fail('unavailable');
- return {ok:true,data:{members:members.map(x=>({memberId:x.member_id,name:x.display_name,nameKana:x.name_kana||'',role:x.role,active:x.active===1,lastAt:time(x.last_at)||null}))}};
+ const entryPresent=auditEntrySchemaState(await read(db,sub,q(db,auditEntrySchemaQuery()),'AUDIT_SCHEMA_READ'));
+ const sources=buildAuditLastOperationQueries(entryPresent);
+ const memberSql="SELECT u.member_id,u.display_name,u.name_kana,u.role,u.active FROM ("+memberSource(db)+") u ORDER BY u.active DESC,u.name_kana,u.display_name,u.member_id LIMIT 1001";
+ const id=await authority(db,sub);let batch;
+ try{batch=await db.batch([developerFence(db,sub,id),q(db,memberSql),...sources.map(s=>q(db,s.sql))]);}catch(e){if(e?.code==='forbidden'||e?.code==='unauthorized')throw e;fail('unavailable','AUDIT_HISTORY_READ');}
+ if(!Array.isArray(batch)||batch.length!==sources.length+2||batch.some(x=>x?.success!==true||!Array.isArray(x.results))||batch[0].results[0]?.authorized!==1)fail('unavailable','AUDIT_HISTORY_READ');
+ const members=batch[1].results;
+ if(members.length>1000||members.some(x=>!idOk(x.member_id)||!text(x.display_name))||new Set(members.map(x=>x.member_id)).size!==members.length)fail('unavailable','AUDIT_ROW_SHAPE');
+ const latest=mergeAuditLastOperations(sources,batch.slice(2).map(x=>x.results));
+ return {ok:true,data:{members:members.map(x=>({memberId:x.member_id,name:x.display_name,nameKana:x.name_kana||'',role:x.role,active:x.active===1,lastAt:latest.get(x.member_id)||null}))}};
 }
 function describe(x){
  let v;try{v=JSON.parse(x.result_json);}catch{v={};}
@@ -108,7 +115,7 @@ const sourcesV2=Object.freeze([
 const v2Groups=['all',...Object.keys(coreGroupsV2),'smash','tournament','other'];
 function validV2(b){
  return b&&Object.keys(b).length===6&&b.version===2&&['member','all','system'].includes(b.scope)&&
- (b.scope==='member'?idOk(b.memberId):b.memberId===null)&&['30','all'].includes(b.period)&&v2Groups.includes(b.group)&&
+ (b.scope==='member'?idOk(b.memberId):b.memberId===null)&&['1','7','30','all'].includes(b.period)&&v2Groups.includes(b.group)&&
  (b.before===null||b.before&&Object.keys(b.before).length===3&&time(b.before.at)===b.before.at&&b.before.at!==''&&sourcesV2.some(s=>s.id===b.before.source)&&Number.isSafeInteger(b.before.cursor)&&b.before.cursor>0);
 }
 const optionalEntrySourcesV2=sourcesV2.filter(s=>s.table.startsWith('app_entry_'));
@@ -118,9 +125,28 @@ export function auditEntrySchemaQuery(){return "SELECT name FROM sqlite_master W
 export function auditEntrySchemaState(rows){const names=new Set(rows.map(r=>r.name));if(rows.length!==names.size||[...names].some(n=>!entryTableNamesV2.includes(n)))fail('unavailable','AUDIT_SCHEMA_STATE');if(names.size===0)return false;if(names.size===entryTableNamesV2.length)return true;
  if(names.size===entryTableNamesV2.length-1&&!names.has('app_entry_schedule_notice_delivery')&&entryTableNamesV2.filter(n=>n!=='app_entry_schedule_notice_delivery').every(n=>names.has(n)))return 'legacy';
  fail('unavailable','AUDIT_SCHEMA_STATE');}
+// Use the same actor sources and automatic/duplicate exclusions as personal
+// history. No per-member queries, UNION, writes or additional DB structures.
+export function buildAuditLastOperationQueries(entryPresent){
+ return sourcesV2.filter(s=>s.actor!=='NULL'&&(entryPresent||!s.table.startsWith('app_entry_'))).map(s=>({
+  source:s.id,sql:"SELECT "+s.actor+" AS member_id,MAX("+s.at+") AS last_at FROM "+s.table+" o WHERE "+s.actor+" IS NOT NULL AND ("+s.extra+") GROUP BY "+s.actor+" LIMIT 1001"
+ }));
+}
+export function mergeAuditLastOperations(queries,parts){
+ if(!Array.isArray(parts)||parts.length!==queries.length)fail('unavailable','AUDIT_ROW_SHAPE');
+ const latest=new Map();
+ for(const part of parts){
+  if(!Array.isArray(part)||part.length>1000||part.some(x=>!idOk(x.member_id)||!time(x.last_at))||new Set(part.map(x=>x.member_id)).size!==part.length)fail('unavailable','AUDIT_ROW_SHAPE');
+  for(const x of part){const prev=latest.get(x.member_id);if(!prev||Date.parse(x.last_at)>Date.parse(prev))latest.set(x.member_id,x.last_at);}
+ }
+ return latest;
+}
+export function auditLastOperationWitnessSql(entryPresent){
+ return buildAuditLastOperationQueries(entryPresent).map(q=>({source:q.source,sql:"SELECT COUNT(*) AS n,COUNT(DISTINCT member_id) AS unique_n,COALESCE(SUM(CASE WHEN member_id IS NULL OR last_at IS NULL OR strftime('%Y-%m-%dT%H:%M:%S',last_at) IS NULL THEN 1 ELSE 0 END),0) AS invalid_n FROM ("+q.sql+")"}));
+}
 export function buildAuditV2Query(db,b,now=new Date(),entryPresent=true){
  if(!validV2(b))fail('invalid_input');
- const cutoff=b.period==='30'?new Date(now.getTime()-30*86400000).toISOString():'';
+ const cutoff=b.period==='all'?'':new Date(now.getTime()-Number(b.period)*86400000).toISOString();
  const before=b.before||{at:null,source:null,cursor:null};
  const ops=coreGroupsV2[b.group]||[],allCore=Object.values(coreGroupsV2).flat();
  const chosen=sourcesV2.filter(s=>(entryPresent||!s.table.startsWith('app_entry_'))&&(entryPresent!=='legacy'||s.id!=='entryScheduleDelivery')&&(s.id==='core'?(b.group==='all'||b.group==='other'||ops.length>0):(b.group==='all'||s.group===b.group))&&
