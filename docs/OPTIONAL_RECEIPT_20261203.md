@@ -17,3 +17,6 @@ GEN4 CI: 3/4 success、業務run47059202287/job144090122664は新2経路の操�
 
 ## GEN6 保護・有効化候補
 GEN5 4/4 CI成功（47059731188/31213/31356/31190）。最新main a3fc42f99736e1ceb0b39df25fc64fabd8995fc8 に非競合追従。添付予約の全項目にHMAC seal、ready ticket照合共通化、D1実transaction時刻の期限guard、独立のexact 16+3 trigger・atomic migration plan（実行経路なし）、read-only witnessに準備未確認/未添付/添付済の区別と改竄拒否を追加。旧pending/旧会計journal・既存trigger・GAS/本番維持。永久V2 fence容量は既存probe/createで上限超過時に添付だけ停止、勝手に削除しない。未知ファイルは自動添付/削除/探索禁止、readyのみ証跡に分類。残：先行#872の配備完了・最新main/共有quota/排他、既存配備scriptへの安全な別段階接続・全体witness・実機、旧pendingの個別承認付き終端処理。GEN6はoffline候補。実データ操作なし。
+
+## GEN7 独立指摘の取込
+GEN6 CI4/4成功。独立評価 #838 comment-7371371272 / 846f5244の旧Worker locking claim競合・OR REPLACE防止を採用。overlay導入後は旧Workerの別ID新規claimも拒否し、既存claimを変更しない。新規claimは同じbatchの先行terminalと対応ready/有効期限を要求。既存trigger・署名stage/ready witness・exact activation維持。旧版稼働中にoverlayを先に入れると旧upload拒否となるため、drain・配備順序・復旧手順の証明は残。実データ・本番・実DDLなし。追加回帰/CI確認待ち。

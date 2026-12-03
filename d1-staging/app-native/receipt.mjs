@@ -525,9 +525,16 @@ export async function listReceiptManagement({db,verifiedLineSubject:sub,body:b,a
 // with receipt.attach and the ledger pointer. A storage outage cannot leave
 // a new legacy pending claim. Old claims and all existing guards stay intact.
 const optionalStageKinds="'receipt.optional.stage','receipt.optional.ready'";
+const optionalImmutableKinds=optionalStageKinds+",'receipt.claim','receipt.attach'";
+// A legacy Worker must not insert a locking claim for an optional reservation.
+// Only the exact terminal inserted in this same atomic attach transaction
+// can authorize its matching claim. The finance row is never locked by stage.
+// Block all new legacy claims after overlay installation. Historical claims remain intact.
+const optionalClaimCollision="NEW.operation='receipt.claim' AND NOT EXISTS(SELECT 1 FROM operation_audit s JOIN operation_audit a ON a.operation_id=json_extract(s.result_json,'$.claim.terminalId') JOIN operation_audit r ON r.operation='receipt.optional.ready' AND r.actor_member_id=s.actor_member_id AND r.target_id=s.target_id AND json_extract(r.result_json,'$.stageId')=s.operation_id WHERE s.operation='receipt.optional.stage' AND s.target_id=NEW.target_id AND s.actor_member_id=NEW.actor_member_id AND json_extract(s.result_json,'$.operationId')=NEW.operation_id AND julianday('now') < json_extract(s.result_json,'$.expiresAt')/86400000.0+2440587.5 AND json_extract(s.result_json,'$.claim')=NEW.result_json AND a.operation='receipt.attach' AND a.actor_member_id=s.actor_member_id AND a.target_id=s.target_id AND json_extract(a.result_json,'$.claimId')=NEW.operation_id AND json_extract(a.result_json,'$.requestHash')=json_extract(s.result_json,'$.claim.requestHash') AND json_extract(a.result_json,'$.fileId')=json_extract(r.result_json,'$.fileId'))";
+
 export const optionalReceiptDefinitions=Object.freeze([
- {name:'tr_native_optional_receipt_insert',sql:"CREATE TRIGGER tr_native_optional_receipt_insert BEFORE INSERT ON operation_audit WHEN EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=NEW.operation_id AND (operation IN ("+optionalStageKinds+") OR NEW.operation IN ("+optionalStageKinds+"))) BEGIN SELECT RAISE(ABORT,'OPTIONAL_RECEIPT_IMMUTABLE'); END"},
- {name:'tr_native_optional_receipt_update',sql:"CREATE TRIGGER tr_native_optional_receipt_update BEFORE UPDATE ON operation_audit WHEN OLD.operation IN ("+optionalStageKinds+") OR NEW.operation IN ("+optionalStageKinds+") OR EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=NEW.operation_id AND operation IN ("+optionalStageKinds+")) BEGIN SELECT RAISE(ABORT,'OPTIONAL_RECEIPT_IMMUTABLE'); END"},
+ {name:'tr_native_optional_receipt_insert',sql:"CREATE TRIGGER tr_native_optional_receipt_insert BEFORE INSERT ON operation_audit WHEN EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=NEW.operation_id AND (operation IN ("+optionalImmutableKinds+") OR NEW.operation IN ("+optionalStageKinds+"))) OR ("+optionalClaimCollision+") BEGIN SELECT RAISE(ABORT,'OPTIONAL_RECEIPT_IMMUTABLE'); END"},
+ {name:'tr_native_optional_receipt_update',sql:"CREATE TRIGGER tr_native_optional_receipt_update BEFORE UPDATE ON operation_audit WHEN OLD.operation IN ("+optionalStageKinds+") OR NEW.operation IN ("+optionalStageKinds+") OR EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=NEW.operation_id AND operation IN ("+optionalImmutableKinds+")) OR NEW.operation='receipt.claim' BEGIN SELECT RAISE(ABORT,'OPTIONAL_RECEIPT_IMMUTABLE'); END"},
  {name:'tr_native_optional_receipt_delete',sql:"CREATE TRIGGER tr_native_optional_receipt_delete BEFORE DELETE ON operation_audit WHEN OLD.operation IN ("+optionalStageKinds+") BEGIN SELECT RAISE(ABORT,'OPTIONAL_RECEIPT_IMMUTABLE'); END"}
 ].map(Object.freeze));
 async function requireOptionalGuards(db,enabled){
@@ -620,8 +627,9 @@ export async function attachOptionalReceipt({db,verifiedLineSubject:sub,body:b,a
   await batch(db,[auth(db,sub,member),optionalRowGuard(db,r),custodyGuard(db,r.row_id,history.raw),
    optionalExactAudit(db,ids.stage,a.operation,member,r.row_id,a.result_json),optionalExactAudit(db,ids.ready,v.operation,member,r.row_id,v.result_json),optionalDeadline(db,stage),
    guard(db,"NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id IN (?,?) OR (operation='receipt.attach' AND json_extract(result_json,'$.fileId')=?)) AND NOT EXISTS(SELECT 1 FROM ledger_rows WHERE receipt_file_id=?)",b.operationId,c.terminalId,ready.fileId,ready.fileId),
-   writeAudit(db,b.operationId,'receipt.claim',member,now,r.row_id,c),guard(db,'changes()=1'),
+   // Terminal-first; both records and pointer still commit in one batch.
    writeAudit(db,c.terminalId,'receipt.attach',member,now,r.row_id,{claimId:b.operationId,requestHash:c.requestHash,meta:c.meta,fileId:ready.fileId,oldFileId:c.oldFileId,response}),guard(db,'changes()=1'),
+   writeAudit(db,b.operationId,'receipt.claim',member,now,r.row_id,c),guard(db,'changes()=1'),
    q(db,"UPDATE ledger_rows SET receipt_file_id=?,version=version+1 WHERE row_id=? AND kind IN ('practice','reimbursement') AND status='open' AND version=? AND receipt_file_id=?",ready.fileId,r.row_id,r.version,r.receipt_file_id),guard(db,'changes()=1')],true);
  }catch{
   // The final database response can be lost after commit. Never assert
