@@ -32,6 +32,9 @@ function validateProductionTarget(input){
  const patterns={revision:/^[0-9a-f]{40}$/,accountId:/^[0-9a-f]{32}$/,databaseId:/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/,origin:/^https:\/\/zenryoku-smash-app-prd\.zensuma\.workers\.dev$/,loginChannelId:/^\d{5,20}$/,messagingChannelId:/^\d{5,20}$/,fullLiffId:/^\d{5,20}-[A-Za-z0-9]{6,40}$/,receiptDeploymentId:/^[A-Za-z0-9_-]{20,200}$/,receiptFolderId:/^[A-Za-z0-9_-]{10,200}$/};
  for(const [k,re] of Object.entries(patterns))if(typeof input[k]!=="string"||!re.test(input[k]))fail("FORMAT_"+k);
  if(input.loginChannelId===input.messagingChannelId||!input.fullLiffId.startsWith(input.loginChannelId+"-"))fail("LINE_BINDING");
+ if(input.protected?.kind==='zs-protected-sha256-v1'){
+  require('./app-native-production-protected.cjs').assertNoProtectedReuse(input,reuse?legacy:null);
+ }else{
  const categories={accountIds:["accountId"],databaseIds:["databaseId"],origins:["origin"],channelIds:["loginChannelId","messagingChannelId"],liffIds:["fullLiffId"],receiptDeploymentIds:["receiptDeploymentId"],receiptFolderIds:["receiptFolderId"]};
  if(!exact(input.protected,Object.keys(categories)))fail("PROTECTED_INVENTORY");
  for(const [k,fields] of Object.entries(categories)){
@@ -40,8 +43,9 @@ function validateProductionTarget(input){
   for(const f of fields)if(a.some(v=>v.toLowerCase()===input[f].toLowerCase())&&!(reuse&&k==='channelIds'&&f==='messagingChannelId'&&legacy.messagingChannelId===input[f]))fail("REUSED_"+f);
   if(reuse&&k==='channelIds'&&!a.includes(legacy.messagingChannelId))fail('LEGACY_NOT_IN_INVENTORY');
  }
+ }
  const protectedLine=["2012602642","2012771887","2012782629",confirmedLegacy.messagingChannelId];
- if(!protectedLine.every(id=>input.protected.channelIds.includes(id))||protectedLine.includes(input.loginChannelId)||
+ if((input.protected?.kind!=='zs-protected-sha256-v1'&&!protectedLine.every(id=>input.protected.channelIds.includes(id)))||protectedLine.includes(input.loginChannelId)||
    protectedLine.includes(input.messagingChannelId)&&!(reuse&&input.messagingChannelId===confirmedLegacy.messagingChannelId))fail("KNOWN_LINE");
  const {protected:inventory,...ids}=input;
  return Object.freeze({...ids,...(reuse?{legacyLine:Object.freeze({...legacy})}:{}),workerName:spec.worker,databaseName:spec.database,marker:spec.marker,markerTable:spec.markerTable,environment:spec.environment,callback:input.origin+"/d1-app/v1/auth/callback",fullEndpoint:input.origin+"/d1-app/liff/",receiptUrl:"https://script.google.com/macros/s/"+input.receiptDeploymentId+"/exec",openingYen:0,initialAdminCount:1,copyExistingData:false,entryEnabled:false,cronEnabled:false,notificationSendEnabled:false,releaseAllowed:false});
