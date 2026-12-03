@@ -41,6 +41,13 @@ async function preflightClient(){
  const before=calls.filter(x=>x==='receipt/upload').length;await assert.rejects(()=>call('/api/receipt/upload',{...b,rowId:legacy.rowId,operationId:'OP-SYN-RECEIPT-07'}));assert.equal(calls.filter(x=>x==='receipt/upload').length,before);assert.equal(values.get('zs-receipt-pending-v1'),JSON.stringify(legacy));
  uploadFails=true;await assert.rejects(()=>call('/api/receipt/upload',{...b,rowId:'R-NEW-002',operationId:'OP-SYN-RECEIPT-08'}));assert.equal(values.size,2);uploadFails=false;
  await call('/api/receipt/upload',{...b,rowId:'R-NEW-003',operationId:'OP-SYN-RECEIPT-09'});assert.equal(values.size,2);
+ const uploadsBeforeClose=calls.filter(x=>x==='receipt/upload').length;
+ knownNoSave={status:'closed_unknown',operationId:legacy.operationId,rowId:'R-WRONG',expectedVersion:1};
+ await assert.rejects(()=>call('/api/receipt/upload',{...b,rowId:legacy.rowId,operationId:'OP-SYN-RECEIPT-10'}));assert.equal(values.size,2);
+ knownNoSave={...knownNoSave,rowId:legacy.rowId};
+ await assert.rejects(()=>call('/api/receipt/upload',{...b,rowId:legacy.rowId,operationId:'OP-SYN-RECEIPT-11'}),e=>e.code==='RECEIPT_CLOSED_UNKNOWN');
+ assert.equal(values.has('zs-receipt-pending-v1'),false);assert.equal(values.size,1);assert.equal(calls.filter(x=>x==='receipt/upload').length,uploadsBeforeClose);
+ console.log('Receipt legacy close: exact terminal clears only matching journal; no resend PASS');
  console.log('Receipt scoped journal: legacy remains, different row succeeds, same row refuses, two unknowns preserved PASS');
  console.log('Receipt preflight client: safe refusal/no journal, success, unknown and old journal no-resend PASS');
 }

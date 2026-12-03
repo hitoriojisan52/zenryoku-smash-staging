@@ -2,25 +2,51 @@
 (function(w){
  'use strict';
  const $=id=>document.getElementById(id),open=$('d1ReceiptReviewOpen'),dlg=$('d1ReceiptReviewDialog'),list=$('d1ReceiptReviewRecords'),refresh=$('d1ReceiptReviewRefresh'),next=$('d1ReceiptReviewNext');
- let authorized=false,cursor=null,managementEnabled=false,reviewEpoch=0;
+ let authorized=false,cursor=null,managementEnabled=false,closureEnabled=false,closeWorking=false,reviewEpoch=0;
  const currentReview=epoch=>authorized&&dlg.open&&epoch===reviewEpoch;
  const el=(tag,text)=>{const n=document.createElement(tag);n.textContent=text;return n;};
- async function inspect(item,note,button){
-  if(!authorized||!dlg.open||w.SMStageUX.isBusy())return;
+ async function inspect(item,note,button,closeButton){
+  if(!authorized||!dlg.open||closeWorking||w.SMStageUX.isBusy())return;
   const epoch=reviewEpoch;
-  button.disabled=true;
+  button.disabled=true;closeButton.hidden=true;
   try{await w.SMStageUX.run('領収書の保存状況を照合しています…',async()=>{
    const v=await w.SMD1Transport.call('/api/receipt/review-inspect',{operationId:item.operationId});
    if(!currentReview(epoch))return;
    const messages={verified_unattached:'保存されたファイルを照合できました。収支への添付は未確定です。再登録しないでください。',unknown:'ファイルを確認できません。保存されていないとは断定できません。再登録しないでください。',unverifiable:'ファイルの整合性を確認できません。再登録・削除しないでください。'};
    if(v?.readOnly!==true||v.operationId!==item.operationId||!Object.hasOwn(messages,v.status))throw Error('照合結果を確認できません。');
-   const d=v.diagnostic,observations={none:'保存先に該当ファイルなし',active:'保存先に該当ファイルあり',trashed:'ゴミ箱に該当ファイルあり',ambiguous:'該当ファイルが複数または検索未完了'},fences={none:'保存処理の記録なし（期限切れの場合を含む）',unknown:'保存処理の結果不明記録あり',done:'保存完了記録あり',unrecognized:'保存処理の記録を判定できません'};
+   const d=v.diagnostic,observations={none:'保存先に該当ファイルなし',active:'保存先に該当ファイルあり',trashed:'ゴミ箱に該当ファイルあり',ambiguous:'該当ファイルが複数または検索未完了'},fences={none:'保存処理の記録なし（期限切れの場合を含む）',unknown:'保存処理の結果不明記録あり',done:'保存完了記録あり',closed:'元の保存操作は再送禁止',unrecognized:'保存処理の記録を判定できません'};
    const evidence=d&&Object.keys(d).length===2&&Object.hasOwn(observations,d.observation)&&Object.hasOwn(fences,d.fence)?'／ '+observations[d.observation]+'／ '+fences[d.fence]+'。':'';
-   note.textContent=messages[v.status]+evidence;
+   const eligible=closureEnabled&&v.closeEligible===true&&v.status==='unknown'&&d?.observation==='none'&&['none','unknown','closed'].includes(d.fence);
+   note.textContent=eligible?'保存先に該当ファイルが見つかりませんでした。⚠️ 管理者による確認が必要です。':messages[v.status]+evidence;
+   closeButton.hidden=!eligible;
   });}catch(e){if(currentReview(epoch))await w.SMStageUX.showError(e);}finally{button.disabled=false;}
  }
+ async function closeLegacy(item,note,inspectButton,closeButton){
+  const epoch=reviewEpoch;
+  if(!closureEnabled||!currentReview(epoch)||closeWorking||manageWorking||w.SMStageUX.isBusy()||closeButton.hidden||!closeButton.isConnected)return;
+  closeWorking=true;inspectButton.disabled=true;closeButton.disabled=true;
+  let sent=false,confirmed=false;
+  try{
+   if(!await w.SMD1UIConfirm?.ask({owner:dlg,title:'復旧処理の終了確認',message:'保存されていないと確定する操作ではありません。元のアップロードを永久に再送禁止とし、保存結果不明の記録を終了します。収支・既存の領収書は変更しません。終了しますか？',action:'復旧処理を終了',danger:true}))return;
+   if(!closureEnabled||!currentReview(epoch)||manageWorking||w.SMStageUX.isBusy()||!closeButton.isConnected)return;
+   closeButton.hidden=true;
+   await w.SMStageUX.run('領収書の復旧処理を終了しています…',async()=>{
+    sent=true;
+    const v=await w.SMD1Transport.call('/api/receipt/review-close',{operationId:item.operationId,confirm:'close_legacy_unknown'});
+    if(v?.status!=='closed_unknown'||Object.keys(v).length!==4||v.operationId!==item.operationId||typeof v.rowId!=='string'||!v.rowId||!Number.isSafeInteger(v.expectedVersion)||v.expectedVersion<0)throw Error('終了結果不明');
+    confirmed=true;
+   });
+  }catch(e){if(currentReview(epoch)&&sent){note.textContent='終了結果を確認できません。元のアップロードは再送せず、更新して照合してください。';notice(note.textContent,'warning');}}
+  finally{closeWorking=false;inspectButton.disabled=false;closeButton.disabled=false;}
+  if(confirmed&&currentReview(epoch)){
+   closeButton.closest('section')?.remove();
+   await load();
+   if(currentReview(epoch))await manageLoad();
+   if(currentReview(epoch)){notice('保存結果不明のまま復旧処理を終了しました。元の操作は再送できません。','success');refresh.focus();}
+  }
+ }
  async function load(after=null,append=false){
-  if(!authorized||!dlg.open||w.SMStageUX.isBusy())return;
+  if(!authorized||!dlg.open||closeWorking||w.SMStageUX.isBusy())return;
   const epoch=reviewEpoch;
   refresh.disabled=true;next.disabled=true;
   try{await w.SMStageUX.run('領収書の保存状況を読み込んでいます…',async()=>{
@@ -32,8 +58,10 @@
    for(const x of v.records){
     const card=el('section','');card.className='native-audit-card native-receipt-record';
     const note=el('p','未照合'),button=el('button','保存先を照合');button.type='button';button.className='btn-blue';
-    button.addEventListener('click',()=>void inspect(x,note,button));
-    const actions=el('div','');actions.className='modal-actions';actions.append(button);
+    const closeButton=el('button','復旧処理を終了');closeButton.type='button';closeButton.className='btn-danger';closeButton.hidden=true;
+    button.addEventListener('click',()=>void inspect(x,note,button,closeButton));
+    closeButton.addEventListener('click',()=>void closeLegacy(x,note,button,closeButton));
+    const actions=el('div','');actions.className='modal-actions';actions.append(button,closeButton);
     card.append(el('strong',w.SMDate.date(x.date)+' '+(x.kind==='practice'?'練習日':'立替精算')),el('p','操作日時：'+w.SMDate.dateTimeJst(x.startedAt)),el('p',x.replacement?'差し替え':'新規添付'),note,actions);list.append(card);
    }
    cursor=v.next;
@@ -195,11 +223,12 @@
  }
  reload.addEventListener('click',()=>void manageLoad());more.addEventListener('click',()=>void manageLoad(true));bulk.addEventListener('click',()=>void dispose(manageRecords.filter(x=>x.state==='eligible'),bulk));
  w.SMD1ReceiptReview=Object.freeze({setup(actor){
-  const wasAuthorized=authorized,wasManagementEnabled=managementEnabled;
+  const wasAuthorized=authorized,wasManagementEnabled=managementEnabled,wasClosureEnabled=closureEnabled;
   authorized=actor?.role==='admin'&&(actor?.developerFeaturesEnabled!==true||actor?.developerAvailable===true)&&actor?.receiptAvailable===true;
   managementEnabled=authorized&&actor?.receiptManagementAvailable===true;
+  closureEnabled=managementEnabled&&actor?.receiptLegacyCloseAvailable===true;
   section.hidden=!managementEnabled;open.hidden=!authorized;open.disabled=!authorized;
-  if((wasAuthorized&&!authorized)||(wasManagementEnabled&&!managementEnabled)){
+  if((wasAuthorized&&!authorized)||(wasManagementEnabled&&!managementEnabled)||(wasClosureEnabled&&!closureEnabled)){
    resetReview();
    if(dlg.open)dlg.close(); // The shared confirmation dismisses when its owner closes.
   }
