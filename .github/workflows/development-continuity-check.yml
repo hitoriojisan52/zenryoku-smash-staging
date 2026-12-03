@@ -26,3 +26,9 @@ jobs:
         run: |
           node tests/check-development-continuity.cjs
           node tests/check-ai-approved-actions.cjs
+      - name: Verify quota diagnostics for relevant changes (offline)
+        if: github.event_name == 'pull_request'
+        run: |
+          if grep -Eq '^(scripts/(d1-quota-preflight|ordinary-stage-recovery)\.cjs|tests/check-d1-quota-diagnostic\.cjs)$' "$RUNNER_TEMP/changed-files.txt"; then
+            node tests/check-d1-quota-diagnostic.cjs
+          fi
