@@ -4,8 +4,9 @@ import {effectiveDutySql} from './effective-role.mjs';
 import {ScheduleWriteError,appNativeNowJst,appNativeHashRequest,appNativeLookupOperation} from './schedule-add.mjs';
 import {ledgerColumns,ledgerSnapshotSql} from './participation-ledger.mjs';
 import {verifyReceiptCustody,receiptCustodySql} from './receipt.mjs';
+import {receiptRecoveryTerminalSql} from './receipt-recovery-policy.mjs';
 import {practiceRewardEventStatements} from './my-smash-rewards.mjs';
-export const ledgerErrorDetails=Object.freeze(['LEDGER_FIELDS','LEDGER_DATE_FORMAT','LEDGER_DATE_FUTURE','LEDGER_LABEL','LEDGER_AMOUNT','LEDGER_KIND','LEDGER_ID','LEDGER_VERSION','LEDGER_OPENING_DATE','LEDGER_CONFIRMED_BALANCE','LEDGER_CONFIRM_ORDER','LEDGER_UNLOCK_ORDER','LEDGER_LOCKED','LEDGER_STATE']);
+export const ledgerErrorDetails=Object.freeze(['LEDGER_FIELDS','LEDGER_DATE_FORMAT','LEDGER_DATE_FUTURE','LEDGER_LABEL','LEDGER_AMOUNT','LEDGER_KIND','LEDGER_ID','LEDGER_VERSION','LEDGER_OPENING_DATE','LEDGER_CONFIRMED_BALANCE','LEDGER_CONFIRM_ORDER','LEDGER_UNLOCK_ORDER','LEDGER_LOCKED','LEDGER_STATE','LEDGER_RECEIPT_PENDING']);
 const fail=(c,detail)=>{const e=new ScheduleWriteError(c);if(ledgerErrorDetails.includes(detail))e.detail=detail;throw e;};
 const q=(db,s,...v)=>db.prepare(s).bind(...v);
 const guard=(db,s,...v)=>q(db,"SELECT CASE WHEN ("+s+") THEN 1 ELSE json_extract('LEDGER_GUARD_FAILED','$.ok') END AS authorized",...v);
@@ -71,7 +72,7 @@ export async function lookupLedger({db,verifiedLineSubject:sub,body:b}={}){
  exact(b,['operationId','rowId']);if(!opOk(b.operationId)||!rowOk(b.rowId))fail('invalid_input');const m=await actor(db,sub),a=receipt(await appNativeLookupOperation(db,b.operationId),m,b);
  return done(a?{status:'committed',result:a.response}:{status:'unknown'});
 }
-export async function changeLedger({db,verifiedLineSubject:sub,body:b,now,auditHmacKey,store,mySmashMutationsEnabled=false}={}){
+export async function changeLedger({db,verifiedLineSubject:sub,body:b,now,auditHmacKey,store,mySmashMutationsEnabled=false,receiptRecoveryV2=false}={}){
  if(!b||!['add','edit','delete','confirm','unlock'].includes(b.action))fail('invalid_input');
  const adding=b.action==='add',editing=b.action==='edit',fieldsNeeded=adding||editing;
  exact(b,['operationId','action','rowId',...(!adding?['expectedVersion']:[]),...(fieldsNeeded?['kind','date',...(b.kind==='reimbursement'?['item','payee','amount']:['label','income','expense'])]:[])]);
@@ -81,6 +82,12 @@ export async function changeLedger({db,verifiedLineSubject:sub,body:b,now,auditH
  const prior=await appNativeLookupOperation(db,b.operationId);
  if(prior){const a=receipt(prior,m,b);if(!a||a.requestHash!==hash)fail('conflict','LEDGER_STATE');return done(a.response);}
  const raw=(await q(db,ledgerSnapshotSql).first())?.payload,old=parseSnapshot(raw),original=old.find(x=>x.row_id===b.rowId),rows=old.map(x=>({...x}));
+ // Classify known refusal before writing. Existing triggers and CAS remain.
+ const checkPending=async ids=>{
+  if(!receiptRecoveryV2||!ids.length)return;
+  const x=await q(db,"SELECT c.target_id FROM operation_audit c WHERE c.operation='receipt.claim' AND c.target_id IN (SELECT value FROM json_each(?)) AND NOT EXISTS(SELECT 1 FROM operation_audit a WHERE "+receiptRecoveryTerminalSql+") LIMIT 1",JSON.stringify(ids)).first();
+  if(x)fail('conflict','LEDGER_RECEIPT_PENDING');
+ };
  let custody=null;
  if(adding){
   if(original||!new RegExp('^'+(b.kind==='reimbursement'?'R':'O')+'-[A-Za-z0-9_-]{8,96}$').test(b.rowId))fail('conflict','LEDGER_STATE');
@@ -90,6 +97,7 @@ export async function changeLedger({db,verifiedLineSubject:sub,body:b,now,auditH
  }else{
   if(!original)fail('not_found');
   if(original.kind==='opening')fail('conflict','LEDGER_LOCKED');if(original.version!==b.expectedVersion)fail('conflict','LEDGER_VERSION');if(original.ledger_date>today)fail('conflict','LEDGER_DATE_FUTURE');
+  await checkPending([b.rowId]);
   if(b.action==='delete'||original.receipt_file_id)custody=await verifyReceiptCustody(db,original,{store,auditHmacKey,external:b.action==='delete'});
   const x=rows.find(x=>x.row_id===b.rowId);
   if(b.action==='unlock'){if(x.status!=='confirmed'||old.some(y=>y.status==='confirmed'&&cmp(y,x)>0))fail('conflict','LEDGER_UNLOCK_ORDER');x.status='open';x.confirmed_by='';x.version++;}
@@ -114,6 +122,7 @@ export async function changeLedger({db,verifiedLineSubject:sub,body:b,now,auditH
  }
  validate(rows);
  const target=rows.find(x=>x.row_id===b.rowId),changed=rows.filter(x=>{const y=old.find(z=>z.row_id===x.row_id);return y&&JSON.stringify(y)!==JSON.stringify(x);});
+ await checkPending(changed.map(x=>x.row_id).filter(x=>x!==b.rowId));
  const stmts=[auth(db,sub,m,b.action==='unlock'),guard(db,"("+ledgerSnapshotSql.replace(" AS payload","")+")=? AND NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=?)",raw,b.operationId)];
  if(custody)stmts.push(guard(db,'('+receiptCustodySql.replace(' AS payload','')+')=?',b.rowId,custody.raw));
  const one=()=>stmts.push(guard(db,'changes()=1'));

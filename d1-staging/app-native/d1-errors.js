@@ -22,6 +22,8 @@
   OPERATION_UNKNOWN:['UNKNOWN','保存結果不明エラー','再送せず「更新」で結果を確認してください。'],
   OPERATION_UNCONFIRMED:['UNKNOWN','保存結果不明エラー','再送せず「更新」で結果を確認してください。'],
   APPLIED_REFRESH_FAILED:['REFRESH','保存後読込エラー','保存済みの可能性があります。再送せず更新してください。'],
+  RECEIPT_PREFLIGHT_STOP:['PREFLIGHT','領収書の保存前確認エラー','今回の領収書保存は開始していません。保存先または未確定の領収書を確認してください。'],
+  RECEIPT_NOT_SAVED:['NOT-SAVED','領収書未保存確定','領収書は保存されていません。保存先を確認してから再登録できます。'],
   RECEIPT_AFTER_LEDGER_TARGET:['PARTIAL','収支保存済み・領収書未確認','収支は保存済みですが領収書の登録先を確認できません。収支を再登録せず収支表を更新してください。'],
   RECEIPT_AFTER_LEDGER_UNKNOWN:['PARTIAL','収支保存済み・領収書結果不明','収支は保存済みですが領収書の保存結果が不明です。収支・領収書を再登録せず更新で確認してください。'],
   RECEIPT_AFTER_LEDGER_FAILED:['PARTIAL','収支保存済み・領収書添付不可','収支は保存済みですが領収書の添付が拒否されました。収支を再登録せず、収支表を更新してから対象行の修正で添付してください。'],
@@ -36,6 +38,7 @@
   method_not_allowed:['METHOD','操作経路エラー','画面を開き直してください。']
  });
  const ledger=Object.freeze({
+  LEDGER_RECEIPT_PENDING:['RECEIPT-PENDING','領収書の未確定記録による収支変更停止','この操作は未確定領収書のある収支行またはその残高に影響するため、収支の保存を開始していません。領収書管理で照合してください。'],
   LEDGER_FIELDS:['FIELDS','収支入力形式エラー','収支の入力項目を確認してください。'],
   LEDGER_DATE_FORMAT:['DATE','収支日付エラー','日付を正しく入力してください。'],
   LEDGER_DATE_FUTURE:['FUTURE','収支日付エラー（未来日）','未来日の収支は登録・変更できません。日本時間の本日以前を指定してください。'],
@@ -98,7 +101,7 @@
   const path=typeof e?.apiPath==='string'?/^\/api\/([a-z-]+)(?:\/[a-z/-]+)?$/.exec(e.apiPath):null;
   const g=path&&own(groups,path[1])?groups[path[1]]:own(scopes,scope)?scopes[scope]:scopes.MANAGEMENT;
   const action=path?.[1]==='ledger'&&own(actions,e?.apiAction)?'-'+actions[e.apiAction]:'';
-  const special=['invalid_input','conflict','forbidden'].includes(e?.code)&&own(businessReasons,e?.detail)?businessReasons[e.detail]:['PAY','HOME','CASH'].includes(g[0])&&own(collection,e?.detail)&&['invalid_input','conflict'].includes(e.code)?collection[e.detail]:g[0]==='FIN'&&own(ledger,e?.detail)&&['invalid_input','conflict'].includes(e.code)?ledger[e.detail]:g[0]==='MATCH'&&own(match,e?.detail)&&['invalid_input','conflict'].includes(e.code)?match[e.detail]:g[0]==='MATCH'&&own(match,e?.code)?match[e.code]:null;
+  const special=e?.code==='RECEIPT_PREFLIGHT_STOP'&&e?.detail==='RECEIPT_PENDING'?['RECEIPT-PENDING','領収書の確認が必要','今回の保存は開始していません。対象行の未確定領収書を管理者が照合してください。']:['invalid_input','conflict','forbidden'].includes(e?.code)&&own(businessReasons,e?.detail)?businessReasons[e.detail]:['PAY','HOME','CASH'].includes(g[0])&&own(collection,e?.detail)&&['invalid_input','conflict'].includes(e.code)?collection[e.detail]:g[0]==='FIN'&&own(ledger,e?.detail)&&['invalid_input','conflict'].includes(e.code)?ledger[e.detail]:g[0]==='MATCH'&&own(match,e?.detail)&&['invalid_input','conflict'].includes(e.code)?match[e.detail]:g[0]==='MATCH'&&own(match,e?.code)?match[e.code]:null;
   const status=Number(e?.status),raw=String(e?.message||'');
   const fallback=status===400?categories.invalid_input:status===401?categories.unauthorized:status===403?categories.forbidden:status===404?categories.not_found:status===409?categories.conflict:status>=500?categories.unavailable:/Failed to fetch|NetworkError|Load failed|fetch failed|通信に失敗|ネットワーク/i.test(raw)?categories.NETWORK_ERROR:e?.name==='TimeoutError'||e?.name==='AbortError'?categories.REQUEST_TIMEOUT:['GENERAL','処理エラー','操作を完了できませんでした。管理者に連絡してください。'];
   const row=e?.appliedButRefreshFailed===true?categories.APPLIED_REFRESH_FAILED:special||(own(categories,e?.code)?categories[e.code]:fallback);

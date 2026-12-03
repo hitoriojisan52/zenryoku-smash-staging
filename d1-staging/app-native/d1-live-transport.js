@@ -96,51 +96,63 @@
  }
  const receiptKey='zs-receipt-pending-v1';
  const validRow=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{3,110}$/.test(x);
- const receiptUnknown=detail=>Object.assign(error((receiptStorageMessage(detail)||'')+'領収書の保存結果が不明です。再送せず更新で確認してください。確認できない場合は管理者へ連絡してください。','D1_OPERATION_UNKNOWN'),{apiPath:'/api/receipt/upload',detail:receiptStorageMessage(detail)?detail:undefined});
- function receiptJournal(){
-  const raw=localStorage.getItem(receiptKey);if(raw===null)return null;
-  try{const p=JSON.parse(raw);if(Object.keys(p).length!==4||!validRow(p.rowId)||!validRow(p.memberId)||!validOp(p.operationId)||!Number.isSafeInteger(p.expectedVersion)||p.expectedVersion<0)throw Error();return p;}catch{throw receiptUnknown();}
+ const receiptUnknown=detail=>Object.assign(error((receiptStorageMessage(detail)||'')+'領収書の保存結果が不明です。再送せず更新で確認してください。','D1_OPERATION_UNKNOWN'),{apiPath:'/api/receipt/upload',detail:receiptStorageMessage(detail)?detail:undefined});
+ const scopedReceiptKey=rowId=>receiptKey+':row:'+rowId;
+ function receiptJournal(k=receiptKey){
+  const raw=localStorage.getItem(k);if(raw===null)return null;
+  try{const p=JSON.parse(raw);if(Object.keys(p).length!==4||!validRow(p.rowId)||!validRow(p.memberId)||!validOp(p.operationId)||!Number.isSafeInteger(p.expectedVersion)||p.expectedVersion<0||(k!==receiptKey&&k!==scopedReceiptKey(p.rowId)))throw Error();return p;}catch{throw receiptUnknown();}
+ }
+ // Preserve legacy evidence. New staging operations are row-local; server
+ // guards still serialize against every pending claim and current row version.
+ function receiptForRow(a,rowId){
+  const legacy=receiptJournal();
+  const k=scopedReceiptKey(rowId),p=receiptJournal(k);
+  if(!a.receiptPreflightAvailable){if(legacy&&p)throw receiptUnknown();return legacy?{key:receiptKey,p:legacy}:p?{key:k,p}:null;}
+  if(legacy?.rowId===rowId&&p)throw receiptUnknown();
+  return legacy?.rowId===rowId?{key:receiptKey,p:legacy}:p?{key:k,p}:null;
  }
  function validReceipt(v,p){return v?.rowId===p.rowId&&v.version===p.expectedVersion+1&&v.receiptAttached===true&&typeof v.replaced==='boolean';}
  function validNoSave(v,p){return v?.status==='not_saved'&&Object.keys(v).length===5&&v.operationId===p.operationId&&v.rowId===p.rowId&&v.expectedVersion===p.expectedVersion&&['RECEIPT_SHARING','RECEIPT_TARGET','RECEIPT_PERMISSION'].includes(v.reason);}
  function receiptNotSaved(reason){return Object.assign(error('領収書は保存されていません。保存先を確認して再登録できます。','RECEIPT_NOT_SAVED'),{apiPath:'/api/receipt/upload',detail:reason});}
- function clearReceipt(p){if(JSON.stringify(receiptJournal())!==JSON.stringify(p))throw receiptUnknown();localStorage.removeItem(receiptKey);}
- async function reconcileReceipt(a){
-  const p=receiptJournal();if(!p||p.memberId!==a.memberId||!a.receiptAvailable)return null;
+ function clearReceipt(p,k=receiptKey){if(JSON.stringify(receiptJournal(k))!==JSON.stringify(p))throw receiptUnknown();localStorage.removeItem(k);}
+ async function reconcileReceipt(a,entry){
+  if(entry===undefined){const p=receiptJournal();entry=p?{key:receiptKey,p}:null;}
+  const p=entry?.p;if(!p||p.memberId!==a.memberId||!a.receiptAvailable)return null;
   const x=await request('receipt/lookup',{rowId:p.rowId,operationId:p.operationId,expectedVersion:p.expectedVersion});
-  if(x?.status==='committed'&&validReceipt(x.result,p)){clearReceipt(p);return x.result;}if(validNoSave(x,p)){clearReceipt(p);return x;}return null;
+  if(x?.status==='committed'&&validReceipt(x.result,p)){clearReceipt(p,entry.key);return x.result;}
+  if(validNoSave(x,p)){clearReceipt(p,entry.key);return x;}return null;
  }
  async function receiptCall(path,body){
   await financeTail;const a=await actor(false);
   if(!a.receiptAvailable||!['admin','duty'].includes(a.role)||!a.memberId)throw error('領収書の利用権限を確認できません。','forbidden',403);
   if(path==='receipt/get')return request(path,body);
   if(financeJournal())throw unknown();
-  if(receiptJournal()){
-   const v=await reconcileReceipt(a).catch(()=>null);
+  const p={memberId:a.memberId,rowId:body.rowId,operationId:body.operationId,expectedVersion:body.expectedVersion};
+  if(!validRow(p.rowId)||!validOp(p.operationId)||!Number.isSafeInteger(p.expectedVersion)||p.expectedVersion<0)throw error('収支行を確認してください。','invalid_input',400);
+  const existing=receiptForRow(a,p.rowId);
+  if(existing){
+   const v=await reconcileReceipt(a,existing).catch(()=>null);
    if(v?.status==='not_saved')throw receiptNotSaved(v.reason);
    if(v)throw error('前回の領収書登録は完了しています。収支表を更新してください。','conflict',409);
    throw receiptUnknown();
   }
-  const p={memberId:a.memberId,rowId:body.rowId,operationId:body.operationId,expectedVersion:body.expectedVersion};
-  if(!validRow(p.rowId)||!validOp(p.operationId)||!Number.isSafeInteger(p.expectedVersion)||p.expectedVersion<0)throw error('収支行を確認してください。','invalid_input',400);
-  // Read-only preflight runs before a local journal or an upload exists.
-  // Network loss in this route cannot start an upload. Never clear an older journal.
+  const k=a.receiptPreflightAvailable?scopedReceiptKey(p.rowId):receiptKey;
   if(a.receiptPreflightAvailable){
    try{
     const v=await request('receipt/preflight',{rowId:p.rowId,expectedVersion:p.expectedVersion});
     if(v?.readOnly!==true||v.ready!==true||v.rowId!==p.rowId||v.version!==p.expectedVersion)throw Error('preflight');
     const current=await actor(false);
     if(current.memberId!==a.memberId||!current.receiptAvailable||!current.receiptPreflightAvailable||!['admin','duty'].includes(current.role))throw Error('authorization');
-   }catch(e){throw Object.assign(error('今回の領収書保存は開始していません。保存先と前回の保存状況を確認してください。','RECEIPT_PREFLIGHT_STOP'),{apiPath:'/api/receipt/preflight',detail:receiptStorageMessage(e?.detail)?e.detail:undefined});}
+   }catch(e){throw Object.assign(error('今回の領収書保存は開始していません。保存先と前回の保存状況を確認してください。','RECEIPT_PREFLIGHT_STOP'),{apiPath:'/api/receipt/preflight',detail:(receiptStorageMessage(e?.detail)||e?.detail==='RECEIPT_PENDING')?e.detail:undefined});}
    await financeTail;
    if(financeJournal())throw unknown();
-   if(receiptJournal())throw receiptUnknown();
+   if(receiptForRow(a,p.rowId))throw receiptUnknown();
   }
-  localStorage.setItem(receiptKey,JSON.stringify(p));
+  localStorage.setItem(k,JSON.stringify(p));
   let v;
   try{v=await request(path,body);if(!validReceipt(v,p)&&!validNoSave(v,p))throw receiptUnknown();}
-  catch(e){if([400,401,403,404,409].includes(e?.status)&&['invalid_input','unauthorized','forbidden','forbidden_csrf','forbidden_origin','not_found','conflict'].includes(e?.code)){clearReceipt(p);throw e;}throw receiptUnknown(e?.detail);}
-  clearReceipt(p);if(validNoSave(v,p))throw receiptNotSaved(v.reason);return v;
+  catch(e){if([400,401,403,404,409].includes(e?.status)&&['invalid_input','unauthorized','forbidden','forbidden_csrf','forbidden_origin','not_found','conflict'].includes(e?.code)){clearReceipt(p,k);throw e;}throw receiptUnknown(e?.detail);}
+  clearReceipt(p,k);if(validNoSave(v,p))throw receiptNotSaved(v.reason);return v;
  }
  const financeKey='zs-collection-pending-v1',financeWrites=new Set(['payment','category','adjustment','expense','cash/save','ledger/change']);
  let financeTail=Promise.resolve();
@@ -155,8 +167,21 @@
   const p=financeJournal();
   if(p){const x=p.path==='ledger/change'?await request('ledger/lookup',{operationId:p.operationId,rowId:p.rowId}):await request('collection/lookup',{operationId:p.operationId,mode:p.path==='cash/save'?'cash.save':p.path,targetId:p.practiceId+(p.participantId?'|'+p.participantId:'')});if(x?.status!=='committed'||!financeReceipt(x.result,p))throw unknown();}
   if(path==='ledger'&&!a.ledgerAvailable)throw error('全体収支はD1移行中です。','D1_UNSUPPORTED',403);
-  if(a.receiptAvailable)await reconcileReceipt(a).catch(()=>null);
-  const v=await request(path,body);if(!v||path==='ledger'&&(v.month!==body.month||!Array.isArray(v.rows)||!Number.isSafeInteger(v.carried)||!Number.isSafeInteger(v.closingBalance))||path==='overview'&&!Array.isArray(v.practices)||path==='cash/get'&&v.practiceId!==body.practiceId)throw unknown();if(p)clearFinance(p);return v;
+  if(a.receiptAvailable&&!a.receiptPreflightAvailable)await reconcileReceipt(a).catch(()=>null);
+  const v=await request(path,body);if(!v||path==='ledger'&&(v.month!==body.month||!Array.isArray(v.rows)||!Number.isSafeInteger(v.carried)||!Number.isSafeInteger(v.closingBalance))||path==='overview'&&!Array.isArray(v.practices)||path==='cash/get'&&v.practiceId!==body.practiceId)throw unknown();if(p)clearFinance(p);
+  if(a.receiptAvailable&&a.receiptPreflightAvailable&&path==='ledger'){
+   let pending=[];try{pending=v.rows.map(row=>receiptForRow(a,row.rowId)).filter(x=>x?.p.memberId===a.memberId);}catch{/* preserve invalid evidence; allow read */}
+   const entry=pending.find(x=>x.key!==receiptKey)??pending[0];
+   if(entry){
+    const result=await reconcileReceipt(a,entry).catch(()=>null);
+    if(result&&result.status!=='not_saved'){
+     const fresh=await request(path,body);
+     if(!fresh||fresh.month!==body.month||!Array.isArray(fresh.rows)||!Number.isSafeInteger(fresh.carried)||!Number.isSafeInteger(fresh.closingBalance))throw unknown();
+     return fresh;
+    }
+   }
+  }
+  return v;
  }
  function financeWrite(path,body){
   const run=financeTail.then(async()=>{
