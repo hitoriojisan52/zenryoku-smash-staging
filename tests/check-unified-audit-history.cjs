@@ -1,0 +1,75 @@
+// Candidate regression. Run with Node 22; no network, credentials or real D1.
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const {DatabaseSync}=require('node:sqlite');
+(async()=>{
+ const {buildAuditV2Query,projectAuditV2}=await import('../d1-staging/app-native/developer-audit.mjs');
+ const db=new DatabaseSync(':memory:');
+ const sql=[
+ 'CREATE TABLE members(member_id TEXT PRIMARY KEY,display_name TEXT,name_kana TEXT,active INTEGER,is_admin INTEGER,line_user_id TEXT)',
+ 'CREATE TABLE app_developer_accounts(member_id TEXT,elevated INTEGER)',
+ 'CREATE TABLE duty_teams(team_id TEXT,active INTEGER)',
+ 'CREATE TABLE team_memberships(team_id TEXT,member_id TEXT,active INTEGER)',
+ 'CREATE TABLE withdrawal_history(member_id TEXT,display_name TEXT,state TEXT)',
+ 'CREATE TABLE practices(practice_id TEXT,practice_date TEXT,place TEXT)',
+ 'CREATE TABLE visitor_requests(request_id TEXT,name TEXT)',
+ 'CREATE TABLE attendances(practice_id TEXT,participant_id TEXT,display_name TEXT)',
+ 'CREATE TABLE ledger_rows(row_id TEXT,label TEXT)',
+ 'CREATE TABLE operation_audit(operation TEXT,actor_member_id TEXT,timestamp_raw TEXT,target_id TEXT,result_json TEXT)',
+ 'CREATE TABLE app_smash_operations(member_id TEXT,kind TEXT,at_raw TEXT,response_json TEXT)',
+ 'CREATE TABLE app_smash_admin_operations(actor_member_id TEXT,kind TEXT,at_raw TEXT,response_json TEXT,after_json TEXT)',
+ 'CREATE TABLE app_tournament_operations(actor_member_id TEXT,at_raw TEXT,response_json TEXT)',
+ 'CREATE TABLE app_entry_operations(actor_member_id TEXT,at_raw TEXT,response_json TEXT,after_json TEXT)',
+ 'CREATE TABLE app_entry_profile_operations(actor_member_id TEXT,at_raw TEXT,member_id TEXT)',
+ 'CREATE TABLE app_entry_tournament_operations(actor_member_id TEXT,at_raw TEXT,response_json TEXT)',
+ 'CREATE TABLE app_entry_rank_operations(actor_member_id TEXT,at_raw TEXT,member_id TEXT)',
+ 'CREATE TABLE app_entry_notice_operations(actor_member_id TEXT,at_raw TEXT,response_json TEXT)',
+ 'CREATE TABLE app_entry_document_operations(actor_member_id TEXT,at_raw TEXT,response_json TEXT)',
+ 'CREATE TABLE app_smash_ticket_journal(member_id TEXT,at_raw TEXT,kind TEXT,delta INTEGER)',
+ 'CREATE TABLE app_notification_runs(started_at TEXT,state TEXT,entries_json TEXT)',
+ 'CREATE TABLE app_entry_notice_delivery(at_raw TEXT,status TEXT,recipient_count INTEGER)',
+ 'CREATE TABLE app_entry_schedule_notice_delivery(at_raw TEXT,status TEXT,recipient_count INTEGER)'
+ ];for(const s of sql)db.exec(s);
+ const at='2026-12-03T00:00:00.000Z',now=new Date('2026-12-03T08:00:00Z');
+ db.prepare('INSERT INTO members VALUES(?,?,?,?,?,?)').run('MEM-1','架空太郎','カクウタロウ',1,1,'secret-line-id');
+ db.prepare('INSERT INTO members VALUES(?,?,?,?,?,?)').run('MEM-2','架空次郎','カクウジロウ',1,1,'secret-other-line-id');
+ db.prepare('INSERT INTO practices VALUES(?,?,?)').run('PR-1','2026-12-03','架空会場');
+ const insert=db.prepare('INSERT INTO operation_audit VALUES(?,?,?,?,?)');
+ for(let i=0;i<52;i++)insert.run('payment','MEM-1',at,'P-'+i,JSON.stringify({requestHash:'secret-hash',response:{practiceId:'PR-1',completed:i%2===0}}));
+ insert.run('attendance.auto_absent',null,at,'P-1','{}');
+ db.prepare('INSERT INTO app_smash_operations VALUES(?,?,?,?)').run('MEM-1','draw',at,JSON.stringify({rarity:'UR',cardId:'secret-card-id',balance:4}));
+ db.prepare('INSERT INTO app_smash_operations VALUES(?,?,?,?)').run('MEM-1','draw',at,JSON.stringify({stopped:true}));
+ db.prepare('INSERT INTO app_smash_operations VALUES(?,?,?,?)').run('MEM-2','exchange',at,JSON.stringify({exchanged:3}));
+ db.prepare('INSERT INTO app_smash_operations VALUES(?,?,?,?)').run('MEM-1','draw',at,JSON.stringify({cancelled:true}));
+ db.prepare('INSERT INTO app_smash_ticket_journal VALUES(?,?,?,?)').run('MEM-1',at,'draw',-1);
+ db.prepare('INSERT INTO app_smash_ticket_journal VALUES(?,?,?,?)').run('MEM-1',at,'practice',3);
+ db.prepare('INSERT INTO app_notification_runs VALUES(?,?,?)').run(at,'done',JSON.stringify([{status:'accepted',names:['secret-name']},{status:'unknown'}]));
+ const request={version:2,scope:'member',memberId:'MEM-1',period:'30',group:'all',before:null};
+ const run=b=>{const query=buildAuditV2Query({},b,now);return db.prepare(query.sql).all(...query.args);};
+ const page1=run(request);assert.equal(page1.length,51);
+ const last=page1[49],page2=run({...request,before:{at:last.timestamp_raw,source:last.source,cursor:last.cursor}});
+ assert.equal(page2.length,5);assert.equal(new Set([...page1.slice(0,50),...page2].map(x=>x.source+':'+x.cursor)).size,55);
+ const projected=[...page1.slice(0,50),...page2].map(projectAuditV2);
+ assert.equal(projected.filter(x=>x.label==='集金チェック変更').length,52);
+ assert.equal(projected.filter(x=>x.label==='ガチャ実行').length,1);
+ assert.equal(projected.filter(x=>x.label.includes('停止')).length,1);
+ assert.equal(projected.filter(x=>x.label.includes('取消')).length,1);
+ assert(!JSON.stringify(projected).includes('secret-'));
+ assert.equal(run({...request,group:'smash'}).length,3);
+ assert.equal(run({...request,scope:'all',memberId:null,group:'smash'}).length,4);
+ const system=run({...request,scope:'system',memberId:null}).map(projectAuditV2);
+ assert.equal(system.length,3);assert(system.every(x=>x.actor==='自動処理'));assert(!JSON.stringify(system).includes('secret-name'));
+ assert.throws(()=>buildAuditV2Query({}, {...request,before:{at:'',source:'core',cursor:1}},now));
+ assert.throws(()=>buildAuditV2Query({}, {...request,group:'x'},now));
+ const ui=fs.readFileSync('d1-staging/app-native/d1-audit-ui.js','utf8');
+ const body=ui.slice(ui.indexOf(' function jstDay('),ui.indexOf(' function renderHistory('));
+ const group=new Function(body+';return groupRecords;')();
+ const payment=(at,key='MEM-1|payment|PR-1')=>({at,groupKey:key,label:'集金チェック変更'});
+ assert.equal(group([payment(at),payment(at)]).length,1);
+ assert.equal(group([payment(at),{at,label:'収支確定'},payment(at)]).length,3);
+ assert.equal(group([payment(at),payment(at,'MEM-2|payment|PR-1')]).length,2);
+ assert.equal(group([payment(at),payment(at,'MEM-1|payment|PR-2')]).length,2);
+ assert.equal(group([payment(at),payment('2026-12-02T23:54:59.000Z')]).length,2);
+ assert.equal(group([payment('2026-12-03T15:00:00.000Z'),payment('2026-12-03T14:59:59.000Z')]).length,2);
+ console.log('unified audit candidate regression PASS');
+})().catch(e=>{console.error(e);process.exitCode=1;});

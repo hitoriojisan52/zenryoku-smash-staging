@@ -55,10 +55,144 @@ function describe(x){
 }
 export async function readAuditHistory({db,verifiedLineSubject:sub,body:b,developerEnabled,now=new Date()}={}){
  if(!developerEnabled)fail('forbidden');
+ if(b?.version===2)return readAuditHistoryV2({db,sub,b,now});
  if(!b||Object.keys(b).length!==4||!idOk(b.memberId)||!['30','all'].includes(b.period)||!['all','attendance','visitor','finance','schedule','match','member','developer'].includes(b.group)||!(b.before===null||Number.isSafeInteger(b.before)&&b.before>0))fail('invalid_input');
  const groups={attendance:['attendance.submit','participant.change'],visitor:['visitor.request','visitor.decide','visitor.modify'],finance:['payment','category','adjustment','expense','cash.save','ledger.change','receipt.claim','receipt.attach','receipt.trash.claim','receipt.trash.done'],schedule:['schedule.add','schedule.edit','schedule.confirm','schedule.delete','schedule.auto'],match:['match.change','match.share.issue','match.share.revoke'],member:['member.apply','member.manage.manual_register','member.manage.decide','member.manage.edit','member.manage.role','member.manage.withdraw','notification.setting'],developer:['developer.enroll','developer.self_role','developer.pin_change']};
  const ops=groups[b.group]||[],cutoff=b.period==='30'?new Date(now.getTime()-30*86400000).toISOString():'';
  const rows=await read(db,sub,q(db,"SELECT o.rowid AS cursor,o.operation,o.timestamp_raw,o.result_json,p.practice_date,p.place,COALESCE(v.name,t.display_name,att.display_name) AS target_name,l.label AS ledger_label FROM operation_audit o LEFT JOIN practices p ON p.practice_id=json_extract(o.result_json,'$.response.practiceId') OR (o.operation LIKE 'schedule.%' AND p.practice_id=o.target_id) LEFT JOIN visitor_requests v ON o.operation LIKE 'visitor.%' AND v.request_id=o.target_id LEFT JOIN members t ON t.member_id=json_extract(o.result_json,'$.response.participantId') OR (o.operation LIKE 'member.manage.%' AND t.member_id=o.target_id) LEFT JOIN attendances att ON att.practice_id=json_extract(o.result_json,'$.response.practiceId') AND att.participant_id=json_extract(o.result_json,'$.response.participantId') LEFT JOIN ledger_rows l ON o.operation='ledger.change' AND l.row_id=o.target_id WHERE o.actor_member_id=? AND EXISTS(SELECT 1 FROM (" +memberSource(db)+") u WHERE u.member_id=o.actor_member_id) AND o.timestamp_raw>=? AND (? IS NULL OR o.rowid<?)"+(ops.length?" AND o.operation IN ("+ops.map(()=>'?').join(',')+")":"")+" ORDER BY o.rowid DESC LIMIT 51",b.memberId,cutoff,b.before,b.before,...ops));
  const page=rows.slice(0,50);if(page.some(x=>!Number.isSafeInteger(x.cursor)||!time(x.timestamp_raw)))fail('unavailable');
  return {ok:true,data:{entries:page.map(describe),next:rows.length>50?page.at(-1).cursor:null}};
+}
+
+
+/* AUDIT-UNIFIED-20261203 #834: v2 read-only candidate. Each source has a
+ * stable namespace/cursor, and a narrow display projection. No new writes.
+ * v1 remains available for an already-open old Pages client. */
+const coreGroupsV2=Object.freeze({
+ attendance:['attendance.submit','participant.change','attendance.auto_absent'],
+ visitor:['visitor.request','visitor.decide','visitor.modify'],
+ finance:['payment','category','adjustment','expense','cash.save','ledger.change','receipt.claim','receipt.attach','receipt.trash.claim','receipt.trash.done','setup.opening'],
+ schedule:['schedule.add','schedule.edit','schedule.confirm','schedule.delete','schedule.auto'],
+ match:['match.change','match.share.issue','match.share.revoke','match.restore'],
+ member:['member.apply','member.manage.manual_register','member.manage.decide','member.manage.edit','member.manage.role','member.manage.withdraw','setup.admin'],
+ developer:['developer.enroll','developer.self_role','developer.pin_change'],
+ notification:['notification.setting','notification.business.claim','notification.business.result']
+});
+const extraLabelsV2=Object.freeze({
+ 'attendance.auto_absent':'自動欠席処理','match.restore':'対戦表復旧',
+ 'notification.business.claim':'通知送信準備','notification.business.result':'通知送信結果'
+});
+const statusV2=Object.freeze({accepted:'LINE API受付済み',failed:'失敗',unknown:'結果不明',processing:'処理中・結果未確認',queued:'送信待ち',skipped:'対象外・未送信',running:'処理中',done:'処理完了'});
+const smashAdminLabelsV2=Object.freeze({grant:'チケット手動付与',publication:'公開範囲設定',initializeMembers:'カード初期化',start:'チケット運用開始',retire:'チケット運用廃止',pause:'ガチャ停止',resume:'ガチャ再開',formal:'開発者管理設定',stop:'利用停止設定',urEnabled:'UR排出設定',editProfile:'マイカード管理',editCard:'カード編集',lrConfigure:'LR排出設定',lr:'LR追加',sampleManage:'サンプル管理',managedSr:'SRカード設定',managedUr:'URカード設定',nrCatalogRefresh:'N/Rカタログ更新'});
+const ticketLabelsV2=Object.freeze({first_card:'初回チケット付与',practice:'練習参加チケット',duty:'当番チケット',shuttle:'シャトル担当チケット',practice_bonus:'参加ボーナス',visitor:'ビジター紹介チケット',tournament:'大会当番チケット',tournament_entry:'大会参加チケット',practice_adjust:'練習実績訂正',duty_adjust:'当番実績訂正',shuttle_adjust:'シャトル実績訂正',visitor_adjust:'ビジター実績訂正',practice_bonus_adjust:'参加ボーナス訂正'});
+const fromResponseV2=(...keys)=>"json_object("+keys.flatMap(k=>["'"+k+"'","json_extract(o.response_json,'$."+k+"')"]).join(',')+")";
+const sourceV2=(id,table,group,actor,at,operation,target,json,extra='1')=>({id,table,group,actor,at,operation,target,json,extra});
+const sourcesV2=Object.freeze([
+ sourceV2('core','operation_audit',null,'o.actor_member_id','o.timestamp_raw','o.operation','o.target_id','o.result_json'),
+ sourceV2('smash','app_smash_operations','smash','o.member_id','o.at_raw','o.kind','NULL',fromResponseV2('rarity','stopped','cancelled','exchanged','awarded')),
+ sourceV2('smashAdmin','app_smash_admin_operations','smash','o.actor_member_id','o.at_raw','o.kind',"json_extract(o.after_json,'$.detail.memberId')","json_object('cancelled',json_extract(o.response_json,'$.cancelled'),'amount',json_extract(o.after_json,'$.detail.amount'))"),
+ sourceV2('tournament','app_tournament_operations','tournament','o.actor_member_id','o.at_raw',"'tournament'",'NULL',fromResponseV2('deleted','cancelled','version')),
+ sourceV2('entryApplication','app_entry_operations','tournament','o.actor_member_id','o.at_raw',"'entry.application'",'NULL',"json_object('status',json_extract(o.response_json,'$.status'),'action',json_extract(o.after_json,'$.action'))"),
+ sourceV2('entryProfile','app_entry_profile_operations','tournament','o.actor_member_id','o.at_raw',"'entry.profile'",'o.member_id',"'{}'"),
+ sourceV2('entryTournament','app_entry_tournament_operations','tournament','o.actor_member_id','o.at_raw',"'entry.tournament'",'NULL',fromResponseV2('deleted','version')),
+ sourceV2('entryRank','app_entry_rank_operations','tournament','o.actor_member_id','o.at_raw',"'entry.rank'",'o.member_id',"'{}'"),
+ sourceV2('entryNotice','app_entry_notice_operations','notification','o.actor_member_id','o.at_raw',"'entry.notice'",'NULL',fromResponseV2('enabled')),
+ sourceV2('entryDocument','app_entry_document_operations','tournament','o.actor_member_id','o.at_raw',"'entry.document'",'NULL',fromResponseV2('mode')),
+ sourceV2('ticket','app_smash_ticket_journal','smash','NULL','o.at_raw','o.kind','o.member_id',"json_object('delta',o.delta)","o.kind NOT IN ('draw','exchange','manual')"),
+ sourceV2('noticeRun','app_notification_runs','notification','NULL','o.started_at',"'notification.run'",'NULL',"json_object('state',o.state,'entries',json(o.entries_json))"),
+ sourceV2('entryDelivery','app_entry_notice_delivery','notification','NULL','o.at_raw',"'entry.delivery'",'NULL',"json_object('status',o.status,'count',o.recipient_count)"),
+ sourceV2('entryScheduleDelivery','app_entry_schedule_notice_delivery','notification','NULL','o.at_raw',"'entry.schedule.delivery'",'NULL',"json_object('status',o.status,'count',o.recipient_count)")
+]);
+const v2Groups=['all',...Object.keys(coreGroupsV2),'smash','tournament','other'];
+function validV2(b){
+ return b&&Object.keys(b).length===6&&b.version===2&&['member','all','system'].includes(b.scope)&&
+ (b.scope==='member'?idOk(b.memberId):b.memberId===null)&&['30','all'].includes(b.period)&&v2Groups.includes(b.group)&&
+ (b.before===null||b.before&&Object.keys(b.before).length===3&&time(b.before.at)===b.before.at&&b.before.at!==''&&sourcesV2.some(s=>s.id===b.before.source)&&Number.isSafeInteger(b.before.cursor)&&b.before.cursor>0);
+}
+export function buildAuditV2Query(db,b,now=new Date()){
+ if(!validV2(b))fail('invalid_input');
+ const cutoff=b.period==='30'?new Date(now.getTime()-30*86400000).toISOString():'';
+ const before=b.before||{at:null,source:null,cursor:null};
+ const chosen=sourcesV2.filter(s=>(s.group===null||b.group==='all'||s.group===b.group)&&
+ (s.actor!=='NULL'||b.scope==='system')&&(s.actor==='NULL'||s.id==='core'||b.scope!=='system'));
+ const ops=coreGroupsV2[b.group]||[],allCore=Object.values(coreGroupsV2).flat();
+ const quoted=a=>a.map(x=>"'"+x+"'").join(',');
+ const select=chosen.map(s=>{
+  const actorCondition=b.scope==='system'?s.actor+' IS NULL':b.scope==='member'?s.actor+'=a.member_id':s.actor+' IS NOT NULL';
+  const groupCondition=s.id!=='core'||b.group==='all'?'1':b.group==='other'?'o.operation NOT IN ('+quoted(allCore)+')':ops.length?'o.operation IN ('+quoted(ops)+')':'0';
+  const cursorCondition="(a.before_at IS NULL OR "+s.at+"<a.before_at OR ("+s.at+"=a.before_at AND ('"+s.id+"'<a.before_source OR ('"+s.id+"'=a.before_source AND o.rowid<a.before_cursor))))";
+  return "SELECT * FROM (SELECT '"+s.id+"' AS source,o.rowid AS cursor,"+s.at+" AS timestamp_raw,"+s.actor+" AS actor_member_id,"+s.operation+" AS operation,"+s.target+" AS target_id,"+s.json+" AS result_json FROM args a CROSS JOIN "+s.table+" o WHERE "+actorCondition+" AND "+s.at+">=a.cutoff AND "+cursorCondition+" AND ("+s.extra+") AND ("+groupCondition+") ORDER BY "+s.at+" DESC,o.rowid DESC LIMIT 51)";
+ });
+ const sql="WITH args AS (SELECT ? AS member_id,? AS cutoff,? AS before_at,? AS before_source,? AS before_cursor), feed AS ("+select.join(' UNION ALL ')+"), page AS (SELECT * FROM feed ORDER BY timestamp_raw DESC,source DESC,cursor DESC LIMIT 51) "+
+ "SELECT o.*,u.display_name AS actor_name,p.practice_date,p.place,COALESCE(v.name,t.display_name,att.display_name,target.display_name) AS target_name,l.label AS ledger_label FROM page o "+
+ "LEFT JOIN ("+memberSource(db)+") u ON u.member_id=o.actor_member_id "+
+ "LEFT JOIN practices p ON o.source='core' AND (p.practice_id=json_extract(o.result_json,'$.response.practiceId') OR (o.operation LIKE 'schedule.%' AND p.practice_id=o.target_id)) "+
+ "LEFT JOIN visitor_requests v ON o.source='core' AND o.operation LIKE 'visitor.%' AND v.request_id=o.target_id "+
+ "LEFT JOIN members t ON o.source='core' AND (t.member_id=json_extract(o.result_json,'$.response.participantId') OR (o.operation LIKE 'member.manage.%' AND t.member_id=o.target_id)) "+
+ "LEFT JOIN attendances att ON o.source='core' AND att.practice_id=json_extract(o.result_json,'$.response.practiceId') AND att.participant_id=json_extract(o.result_json,'$.response.participantId') "+
+ "LEFT JOIN ("+memberSource(db)+") target ON o.source IN ('ticket','smashAdmin','entryProfile','entryRank') AND target.member_id=o.target_id "+
+ "LEFT JOIN ledger_rows l ON o.source='core' AND o.operation='ledger.change' AND l.row_id=o.target_id ORDER BY o.timestamp_raw DESC,o.source DESC,o.cursor DESC";
+ return {sql,args:[b.memberId,cutoff,before.at,before.source,before.cursor]};
+}
+export function projectAuditV2(x){
+ let v;try{v=JSON.parse(x.result_json);}catch{fail('unavailable');}
+ const actor=x.actor_member_id===null?'自動処理':text(x.actor_name)||'履歴上の利用者';
+ const source=x.source,op=x.operation,a=v?.response||{},details=[];
+ const push=(k,val)=>{if(val!==''&&val!==undefined&&val!==null)details.push(k+'：'+val);};
+ const status=k=>Object.hasOwn(statusV2,k)?statusV2[k]:'状態未確認';
+ let label,groupKey=null,counts=null;
+ const actorKey=idOk(x.actor_member_id)?x.actor_member_id:null;
+ const grouping=(key)=>{if(actorKey)groupKey=actorKey+'|'+key;};
+ if(source==='core'){
+  const base=describe(x);label=extraLabelsV2[op]||base.label;details.push(...base.details);
+  if(v?.cancelled===true||a.cancelled===true){label+='（取消）';}
+  else if(op==='payment'&&idOk(a.practiceId)){grouping('payment|'+a.practiceId);counts=a.completed===true?'完了':a.completed===false?'解除':null;}
+  else if(op==='attendance.submit')grouping('attendance.submit');
+  else if(op==='participant.change'&&a.action==='edit'&&idOk(a.practiceId))grouping('participant.change|'+a.practiceId);
+  else if(op==='match.change'&&a.action==='next'&&idOk(a.practiceId))grouping('match.next|'+a.practiceId);
+  if(op==='notification.business.claim'||op==='notification.business.result')push('送信状態',status(v?.entry?.status));
+ }else if(source==='smash'){
+  label=op==='draw'?'ガチャ実行':op==='exchange'?'カード交換':op==='profile'?'マイカード設定':'マイ☆スマッシュ操作';
+  if(v?.cancelled===1||v?.cancelled===true)label+='（取消）';
+  else if(op==='draw'&&(v?.stopped===1||v?.stopped===true))label='ガチャ停止（抽選なし）';
+  else if(op==='draw'&&['N','R','SR','UR','LR'].includes(v?.rarity)){push('獲得',v.rarity+'カード');push('チケット','−1枚');grouping('smash.draw');counts=v.rarity;}
+  else if(op==='exchange'&&v?.exchanged===3){push('交換','カード3枚 → チケット1枚');}
+ }else if(source==='smashAdmin'){
+  label=Object.hasOwn(smashAdminLabelsV2,op)?smashAdminLabelsV2[op]:'マイ☆スマッシュ管理';
+  if(op==='cancel'||v?.cancelled===1||v?.cancelled===true)label+='（取消）';
+  else if(op==='grant'&&Number.isSafeInteger(v?.amount))push('付与',v.amount+'枚');
+  push('対象',text(x.target_name));
+ }else if(source==='tournament'||source==='entryTournament'){
+  label=source==='tournament'?'大会当番実績':'大会情報';
+  label+=v?.cancelled===1?'（取消）':v?.deleted===1?'削除':v?.version===1?'登録':'修正';
+ }else if(source==='entryApplication'){
+  label='大会エントリー';push('状態',category(v?.status));push('操作',category(v?.action));
+ }else if(source==='entryProfile'||source==='entryRank'){
+  label=source==='entryProfile'?'大会利用者情報変更':'大会ランク設定';push('対象',text(x.target_name));
+ }else if(source==='entryNotice'){
+  label='大会通知設定';if(v?.enabled===0||v?.enabled===1)push('設定',v.enabled?'ON':'OFF');
+ }else if(source==='entryDocument'){
+  label='大会書類管理';
+ }else if(source==='ticket'){
+  label=Object.hasOwn(ticketLabelsV2,op)?ticketLabelsV2[op]:'チケット自動調整';push('対象',text(x.target_name));
+  if(Number.isSafeInteger(v?.delta))push('増減',(v.delta>0?'+':'')+v.delta+'枚');
+ }else if(source==='noticeRun'){
+  label='定時LINE通知';push('処理状態',status(v?.state));
+  if(Array.isArray(v?.entries)){
+   const countsByState={};for(const entry of v.entries){const k=status(entry?.status);countsByState[k]=(countsByState[k]||0)+1;}
+   for(const [k,n] of Object.entries(countsByState))push(k,n+'件');
+  }
+ }else if(source==='entryDelivery'||source==='entryScheduleDelivery'){
+  label=source==='entryDelivery'?'大会申請・審査通知':'大会日程変更通知';push('送信状態',status(v?.status));
+  if(Number.isSafeInteger(v?.count)&&v.count>=0)push('対象',v.count+'名');
+ }else fail('unavailable');
+ return {at:time(x.timestamp_raw),actor,label,details,groupKey,counts};
+}
+async function readAuditHistoryV2({db,sub,b,now}){
+ const query=buildAuditV2Query(db,b,now);
+ const rows=await read(db,sub,q(db,query.sql,...query.args));
+ if(rows.length>51||rows.some(x=>!Number.isSafeInteger(x.cursor)||x.cursor<=0||!time(x.timestamp_raw)||!sourcesV2.some(s=>s.id===x.source)))fail('unavailable');
+ if(new Set(rows.map(x=>x.source+':'+x.cursor)).size!==rows.length)fail('unavailable');
+ const page=rows.slice(0,50),last=page.at(-1);
+ return {ok:true,data:{version:2,entries:page.map(projectAuditV2),next:rows.length>50?{at:last.timestamp_raw,source:last.source,cursor:last.cursor}:null}};
 }

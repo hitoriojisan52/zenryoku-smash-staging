@@ -6,13 +6,73 @@
  const roles={admin:'管理者',developer:'開発者',duty:'当番担当',member:'メンバー',withdrawn:'退会済み'};
  const status=(id,kind,value)=>{const n=$(id);n.className='stage-system-message stage-system-message--'+kind;n.textContent=value;};
  const fmt=v=>v?w.SMDate.dateTimeJst(v):'操作記録なし';
- function renderMembers(){const list=$('d1AuditMembers'),norm=value=>String(value??'').normalize('NFKC').replace(/\s/gu,'').replace(/[ァ-ヶ]/g,c=>String.fromCharCode(c.charCodeAt(0)-96)).toLocaleLowerCase('ja');const term=norm($('d1AuditSearch').value);list.replaceChildren();for(const m of members.filter(m=>[m.name,m.nameKana].some(v=>norm(v).includes(term)))){const b=el('button','','native-audit-card');b.type='button';b.append(el('strong',m.name),el('p',(roles[m.role]||'利用者')+'　最終操作：'+fmt(m.lastAt)));b.addEventListener('click',()=>{member=m;cursor=null;$('d1AuditName').textContent=m.name;$('d1AuditPeriod').value='30';$('d1AuditGroup').value='all';detail.showModal();void history(false);});list.append(b);}if(!list.childNodes.length)list.append(el('p','該当する利用者はいません。'));}
+ let records=[],expandedGroups=new Set();
+ function pick(m){
+  member=m;cursor=null;records=[];expandedGroups.clear();$('d1AuditName').textContent=m.name;$('d1AuditPeriod').value='30';
+  const group=$('d1AuditGroup');group.replaceChildren();
+  for(const [value,label] of [['all','すべての操作'],['attendance','参加連絡・参加者'],['visitor','ビジター'],['finance','集金・会計・領収書'],['schedule','練習日程'],['match','対戦表'],['tournament','大会関連'],['smash','マイ☆スマッシュ'],['member','利用者・権限'],['notification','LINE通知'],['developer','開発者'],['other','その他']]){
+   const option=el('option',label);option.value=value;group.append(option);
+  }
+  group.value='all';detail.showModal();void history(false);
+ }
+ function renderMembers(){
+  const list=$('d1AuditMembers'),norm=value=>String(value??'').normalize('NFKC').replace(/\s/gu,'').replace(/[ァ-ヶ]/g,c=>String.fromCharCode(c.charCodeAt(0)-96)).toLocaleLowerCase('ja');const term=norm($('d1AuditSearch').value);list.replaceChildren();
+  const add=(m,description)=>{const b=el('button','','native-audit-card');b.type='button';b.append(el('strong',m.name),el('p',description));b.addEventListener('click',()=>pick(m));list.append(b);};
+  if(!term){add({scope:'all',name:'全利用者'},'利用者の操作を横断して確認');add({scope:'system',name:'自動処理'},'定時処理・通知・自動付与');}
+  for(const m of members.filter(m=>[m.name,m.nameKana].some(v=>norm(v).includes(term))))add({...m,scope:'member'},(roles[m.role]||'利用者')+'　基本業務の最終操作：'+fmt(m.lastAt));
+  if(!list.childNodes.length)list.append(el('p','該当する利用者はいません。'));
+ }
+ function jstDay(at){return new Date(Date.parse(at)+9*3600000).toISOString().slice(0,10);}
+ // Only consecutive records are collapsed. Never merge across an intervening
+ // important operation, a different actor/practice, JST day or five-minute gap.
+ function groupRecords(items){
+  const groups=[];
+  for(const x of items){
+   const last=groups.at(-1),previous=last?.at(-1);
+   if(previous&&x.groupKey&&previous.groupKey===x.groupKey&&previous.label===x.label&&jstDay(previous.at)===jstDay(x.at)&&Date.parse(previous.at)-Date.parse(x.at)>=0&&Date.parse(previous.at)-Date.parse(x.at)<=300000)last.push(x);
+   else groups.push([x]);
+  }
+  return groups;
+ }
+ function renderHistory(){
+  const list=$('d1AuditRecords');list.replaceChildren();
+  const addRecord=(parent,x,showActor)=>{const card=el('article','','native-audit-card');card.append(el('p',fmt(x.at)+(showActor?'　'+x.actor:'')),el('strong',x.label));for(const d of x.details||[])card.append(el('p',d));parent.append(card);};
+  for(const group of groupRecords(records)){
+   const first=group[0],last=group.at(-1),showActor=member.scope!=='member';
+   if(group.length===1){addRecord(list,first,showActor);continue;}
+   const card=el('details','','native-audit-card'),summary=el('summary',''),key=first.at+'|'+first.groupKey;
+   summary.append(el('strong',first.label+'　'+group.length+'件'),el('p',fmt(last.at)+' ～ '+fmt(first.at)+(showActor?'　'+first.actor:'')));
+   const counts=new Map();for(const x of group)if(x.counts)counts.set(x.counts,(counts.get(x.counts)||0)+1);
+   if(counts.size)summary.append(el('p',[...counts].map(([k,n])=>k+' '+n+'件').join(' ／ ')));
+   card.append(summary);card.open=expandedGroups.has(key);
+   const body=el('div','');
+   const populate=()=>{if(card.open&&!body.childNodes.length)for(const x of group)addRecord(body,x,false);};
+   card.append(body);populate();
+   card.addEventListener('toggle',()=>{if(card.open){expandedGroups.add(key);populate();}else expandedGroups.delete(key);});
+   list.append(card);
+  }
+  if(!list.childNodes.length)list.append(el('p','該当する操作履歴はありません。'));
+  if(cursor)list.append(el('p','続きがあります。集約件数は読み込み済みの操作分です。'));
+ }
  async function load(){const n=++epoch;members=[];renderMembers();status('d1AuditStatus','processing','利用者一覧を読み込んでいます…');try{const v=await w.SMD1Transport.call('/api/developer/audit-members',{});if(n!==epoch||!dlg.open)return;if(!Array.isArray(v?.members))throw Error();members=v.members;renderMembers();status('d1AuditStatus','neutral','');}catch{if(n===epoch&&dlg.open)status('d1AuditStatus','error','操作ログを取得できませんでした。');}}
- async function history(append){if(!member||!detail.open||loading)return;loading=true;const n=++epoch,selected=member.memberId,list=$('d1AuditRecords');if(!append){list.replaceChildren();cursor=null;}$('d1AuditNext').disabled=true;$('d1AuditPeriod').disabled=$('d1AuditGroup').disabled=true;status('d1AuditHistoryStatus','processing','操作履歴を読み込んでいます…');try{const v=await w.SMD1Transport.call('/api/developer/audit-history',{memberId:selected,period:$('d1AuditPeriod').value,group:$('d1AuditGroup').value,before:cursor});if(n!==epoch||!detail.open)return;if(!Array.isArray(v?.entries))throw Error();for(const x of v.entries){const card=el('article','','native-audit-card');card.append(el('p',fmt(x.at)),el('strong',x.label));for(const d of x.details||[])card.append(el('p',d));list.append(card);}if(!list.childNodes.length)list.append(el('p','該当する操作履歴はありません。'));cursor=v.next;status('d1AuditHistoryStatus','neutral','');}catch{if(n===epoch&&detail.open){cursor=null;status('d1AuditHistoryStatus','error','操作履歴を取得できませんでした。');}}finally{if(n===epoch){loading=false;if(detail.open){$('d1AuditPeriod').disabled=$('d1AuditGroup').disabled=false;$('d1AuditNext').disabled=!cursor;}}}}
+ async function history(append){
+  if(!member||!detail.open||loading)return;
+  loading=true;const n=++epoch,selected=member;
+  if(!append){records=[];expandedGroups.clear();cursor=null;$('d1AuditRecords').replaceChildren();}
+  $('d1AuditNext').disabled=true;$('d1AuditPeriod').disabled=$('d1AuditGroup').disabled=true;
+  status('d1AuditHistoryStatus','processing','操作履歴を読み込んでいます…');
+  try{
+   const v=await w.SMD1Transport.call('/api/developer/audit-history',{version:2,scope:selected.scope,memberId:selected.scope==='member'?selected.memberId:null,period:$('d1AuditPeriod').value,group:$('d1AuditGroup').value,before:cursor});
+   if(n!==epoch||!detail.open||!allowed||member!==selected)return;
+   if(v?.version!==2||!Array.isArray(v.entries)||v.entries.some(x=>!x||!Number.isFinite(Date.parse(x.at))||typeof x.label!=='string'||typeof x.actor!=='string'||!Array.isArray(x.details)))throw Error();
+   records.push(...v.entries);cursor=v.next;renderHistory();status('d1AuditHistoryStatus','neutral','');
+  }catch{if(n===epoch&&detail.open){status('d1AuditHistoryStatus','error','操作履歴を取得できませんでした。更新後に再度お試しください。');}}
+  finally{if(n===epoch){loading=false;if(detail.open){$('d1AuditPeriod').disabled=$('d1AuditGroup').disabled=false;$('d1AuditNext').disabled=!cursor;}}}
+ }
  open.addEventListener('click',()=>{if(!allowed)return;$('d1AuditSearch').value='';dlg.showModal();void load();});$('d1AuditClose').addEventListener('click',()=>dlg.close());$('d1AuditSearch').addEventListener('input',renderMembers);
  $('d1AuditHistoryClose').addEventListener('click',()=>detail.close());$('d1AuditPeriod').addEventListener('change',()=>history(false));$('d1AuditGroup').addEventListener('change',()=>history(false));$('d1AuditNext').addEventListener('click',()=>history(true));
- detail.addEventListener('close',()=>{epoch++;loading=false;member=null;cursor=null;$('d1AuditRecords').replaceChildren();});dlg.addEventListener('close',()=>{epoch++;members=[];$('d1AuditMembers').replaceChildren();});
- w.SMD1AuditUI=Object.freeze({setup(actor){allowed=actor?.developerAvailable===true;open.hidden=!allowed;open.disabled=!allowed;}});
+ detail.addEventListener('close',()=>{epoch++;loading=false;member=null;cursor=null;records=[];expandedGroups.clear();$('d1AuditRecords').replaceChildren();});dlg.addEventListener('close',()=>{epoch++;members=[];$('d1AuditMembers').replaceChildren();});
+ w.SMD1AuditUI=Object.freeze({setup(actor){allowed=actor?.developerAvailable===true;open.hidden=!allowed;open.disabled=!allowed;if(!allowed){if(detail.open)detail.close();if(dlg.open)dlg.close();records=[];expandedGroups.clear();}}});
 })(window);
 
 (function(w){
