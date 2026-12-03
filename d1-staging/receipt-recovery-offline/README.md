@@ -19,3 +19,6 @@ GEN6 `2b4bc90425ee1e62fa4ce3bfb327887ffd68f125` CI6/6成功、実ソース架空
 
 ## GEN9 pre-DDL stop recovery
 #842 integrated 1aec7dad; GAS/Pages success; Worker run47009166072/job143922905300 failed at RECEIPT_RECOVERY_MAIN_CHANGED before DDL, quota 352793 reads/231 writes within reserve. Retire original activation marker; new resume marker requires exact original run/job/log positive evidence bound to fresh run/SHA before any remote action. Fresh exact 10 triggers, no V2 history, flag absent, signed v2, latest main, quota and transactional checks unchanged. No old-run rerun, actual data repair, or prod. #840 ordinary recovery remains separate.
+
+## GEN10 positive recovery isolated candidate
+Stage V2 only, original actor lookup completes same original intended upload with signed positive file evidence, script lock, complete trash-inclusive search twice, current ACL, independent content digest, exact prior custody and pending claim CAS. No external write, no new authority, no V1 resolution. Actual data changes separately approved; no merge/deploy while #845 result unknown. Normal production GAS bytes identical. Capacity warning/retention remain separate; no expiry of uncertain fences.
