@@ -315,6 +315,7 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),path=require('n
    const x=scenario(role,e);await x.result;assert.equal(x.get('manageBtn').disabled,false);assert.equal(x.get('refresh').disabled,false);
    for(const id of ['date','receiptBtn','homeReceipt','confirm','adjustment','expense','cashCounter','reimbursementBtn'])assert.equal(x.get(id).disabled,true,id);
    assert.equal(x.get('d1HomeUnavailableNotice').hidden,false);assert.equal(x.state.homeReadFailed,true);
+   assert.equal(x.get('balance').textContent,'残金：--');assert.equal(x.get('adjustment').value,'');assert.equal(x.get('d1CollectionRemaining').textContent,'残人数未確認（更新）');
    assert.equal(x.get('d1ReceiptReviewOpen').disabled,false);
    if(e.code==='D1_OPERATION_UNKNOWN')assert.match(x.get('stageInlineError').textContent,/再送せず/);
   }
