@@ -387,8 +387,8 @@ const usabilityUiEdits=[
  ["visitorAdminDialog:'visitorAdminRefresh',attendanceDialog:","visitorAdminDialog:'visitorAdminRefresh',d1AllVisitorDialog:'d1AllVisitorRefresh',attendanceDialog:"],
  ["$('participantAttendance').value=p.attending?'attend':'absent';","const undecidedOption=$('participantAttendance').querySelector('[value=undecided]');const allowUndecided=!isVisitor&&PM.practices.find(r=>r.practiceId===p.practiceId)?.date>today();undecidedOption.disabled=!allowUndecided;undecidedOption.hidden=isVisitor;$('participantAttendance').value=p.attendanceStatus||(p.attending?'attend':'absent');"],
  ["category,attending:$('participantAttendance').value==='attend',memo};","category,attending:$('participantAttendance').value==='attend',attendanceStatus:$('participantAttendance').value,memo};"],
- ['window.SMD1LocalUI?.setup(S.actor);','window.SMD1LocalUI?.setup(S.actor);window.SMD1AuditUI?.setup(S.actor);window.SMD1LineQuotaUI?.setup(S.actor);window.SMD1SystemStatusUI?.setup(S.actor);window.SMD1NotificationUI?.setup(S.actor);window.SMD1TournamentUI?.setup(S.actor);window.SMD1ManualMember?.setup(S.actor);'],
- ['.then(()=>{if(!D1_STANDARD_PATH)return window.SMLiveAccess?.openFromCheckLink?.();})','.then(()=>{if(D1_STANDARD_PATH&&document.body.dataset.nativeMenuScreen){const targets={cash:"cashCounter",ledger:"openLedger",participantManage:"managePeople",reimbursement:"reimbursementBtn",tournament:"d1TournamentOpen",adminManagement:"manageBtn",dutyManagement:"manageBtn"};const key=document.body.dataset.nativeMenuScreen,button=Object.hasOwn(targets,key)?$(targets[key]):null;if(!["admin","duty"].includes(S.actor?.role)||["tournament","adminManagement"].includes(key)&&S.actor?.role!=="admin"||!button||button.disabled||button.hidden)throw Error("利用権限を確認できません");if(key==="dutyManagement"||key==="adminManagement"){const shortcut=$("d1MenuReimbursement"),source=$("reimbursementBtn");if(shortcut&&source){shortcut.hidden=!S.actor.ledgerAvailable;shortcut.disabled=shortcut.hidden||source.disabled;shortcut.onclick=()=>{if(!source.disabled&&!shortcut.disabled&&!window.SMStageUX.isBusy())source.click();};}}button.click();return;}if(D1_STANDARD_PATH&&document.body.dataset.noticeAccess==="true")return window.SMLiveAccess?.openFromNoticeLink?.();if(!D1_STANDARD_PATH)return window.SMLiveAccess?.openFromCheckLink?.();})']
+ ['window.SMD1LocalUI?.setup(S.actor);','window.SMD1LocalUI?.setup(S.actor);window.SMD1AuditUI?.setup(S.actor);window.SMD1LineQuotaUI?.setup(S.actor);window.SMD1SystemStatusUI?.setup(S.actor);window.SMD1NotificationUI?.setup(S.actor);window.SMD1TournamentUI?.setup(S.actor);window.SMD1ManualMember?.setup(S.actor);window.SMD1ProxyAttendance?.setup(S.actor);'],
+ ['.then(()=>{if(!D1_STANDARD_PATH)return window.SMLiveAccess?.openFromCheckLink?.();})','.then(()=>{if(D1_STANDARD_PATH&&document.body.dataset.nativeMenuScreen){const targets={cash:"cashCounter",ledger:"openLedger",participantManage:"managePeople",reimbursement:"reimbursementBtn",tournament:"d1TournamentOpen",adminManagement:"manageBtn",dutyManagement:"manageBtn"};const key=document.body.dataset.nativeMenuScreen,button=Object.hasOwn(targets,key)?$(targets[key]):null;if(!["admin","duty"].includes(S.actor?.role)||["tournament","adminManagement"].includes(key)&&S.actor?.role!=="admin"||!button||button.disabled||button.hidden)throw Error("利用権限を確認できません");button.click();return;}if(D1_STANDARD_PATH&&document.body.dataset.noticeAccess==="true")return window.SMLiveAccess?.openFromNoticeLink?.();if(!D1_STANDARD_PATH)return window.SMLiveAccess?.openFromCheckLink?.();})']
 ];
 const faultIsolationUiEdits=[
   [
@@ -428,8 +428,8 @@ const faultIsolationUiEdits=[
     " $('manageBtn').addEventListener('click',()=>{if(nativeHomeMenuAllowed_()&&!$('manageBtn').disabled)dialog('manageDialog');});"
   ],
   [
-    "||!button||button.disabled||button.hidden)throw Error(\"利用権限を確認できません\");if(key===\"dutyManagement\"",
-    "||S.homeAccessDenied===true||!button||button.hidden)throw Error(\"利用権限を確認できません\");if(button.disabled){if(S.homeReadFailed&&[\"cash\",\"reimbursement\"].includes(key)){const menu=$(\"manageBtn\");if(menu&&!menu.disabled&&!menu.hidden){menu.click();return;}}throw Error(\"利用権限を確認できません\");}if(key===\"dutyManagement\""
+    "||!button||button.disabled||button.hidden)throw Error(\"利用権限を確認できません\");button.click();return;",
+    "||S.homeAccessDenied===true||!button||button.hidden)throw Error(\"利用権限を確認できません\");if(button.disabled){if(S.homeReadFailed&&[\"cash\",\"reimbursement\"].includes(key)){const menu=$(\"manageBtn\");if(menu&&!menu.disabled&&!menu.hidden){menu.click();return;}}throw Error(\"利用権限を確認できません\");}button.click();return;"
   ]
 ];
 const finalScreenUiEdits=[
@@ -848,12 +848,12 @@ function legacyAssets(root){
  replaceAsset('live.html','<h2>📊 全体収支管理表</h2>','<h2>📊 全体収支管理表</h2><p class="registration-description">収支の確定は、古い日付から順に行ってください。</p>');
  replaceAsset('live.html','<div class="cash-summary">','<p id="cashDisabledReason" class="stage-system-message stage-system-message--warning" role="status" aria-live="polite" hidden></p><div class="cash-summary">');
  const takeButton=id=>{const rx=new RegExp('<button\\b[^>]*\\bid="'+id+'"[^>]*>[^<]*<\\/button>','g'),hits=assets['live.html'].match(rx);if(hits?.length!==1)throw Error('native menu tile '+id);assets['live.html']=assets['live.html'].replace(hits[0],'');return hits[0];};
- const dutyTiles=['cashCounter','openLedger','managePeople','matchManage'].map(takeButton).join('')+'<button id="d1MenuReimbursement" type="button" class="btn-blue" hidden disabled>💴 立替精算</button>';
+ const dutyTiles=['cashCounter','openLedger','managePeople','matchManage'].map(takeButton).join('');
  const legacyVisitor=takeButton('visitorRegisterMenu');
  replaceAsset('live.html','<span class="manage-section-heading" role="heading" aria-level="3">当番担当メニュー</span>','<span class="manage-section-heading" role="heading" aria-level="3">当番担当メニュー</span>'+dutyTiles+'<div hidden style="display:none">'+legacyVisitor+'</div>');
  const pinTiles=['d1DeveloperPinOpen','d1DeveloperMasterOpen'].map(takeButton).join('').replaceAll('>パスフレーズ設定<','>🔑 パスフレーズ設定<');
  const perfTile=takeButton('d1PerfOpen').replace('>通信時間の計測<','>⏱️ 通信時間の計測<'),receiptTile=takeButton('d1ReceiptReviewOpen').replace(/>[^<]*<\/button>/,'>📁 領収書管理</button>'),archiveTiles=['d1ArchiveOpen','d1MatchArchiveOpen'].map(takeButton).join('');
- const devButtons='<button id="d1AuditOpen" class="btn-blue" type="button" hidden disabled>📋 操作ログの確認</button><button id="d1AllVisitorOpen" class="btn-blue" type="button" hidden disabled>👥 全ビジター申請</button>'+pinTiles+perfTile+receiptTile+'<button id="d1ArchiveHubOpen" class="btn-blue" type="button" hidden disabled>🗑️ 削除履歴</button><button id="d1LineQuotaOpen" class="btn-blue" type="button" hidden disabled>📊 LINE利用状況</button><button id="d1SystemStatusOpen" class="btn-blue" type="button" hidden disabled>🖥️ システム稼働状況</button><button id="d1GroupConfigOpen" class="btn-blue" type="button" hidden disabled>📨 配信グループ名</button><button id="d1ManualMemberOpen" class="btn-blue" type="button" hidden disabled>📝 手動利用者登録</button>';
+ const devButtons='<button id="d1AuditOpen" class="btn-blue" type="button" hidden disabled>📋 操作ログの確認</button><button id="d1AllVisitorOpen" class="btn-blue" type="button" hidden disabled>👥 全ビジター申請</button>'+pinTiles+perfTile+receiptTile+'<button id="d1ProxyAttendanceOpen" class="btn-blue" type="button" hidden disabled>👥 参加者追加</button><button id="d1LineQuotaOpen" class="btn-blue" type="button" hidden disabled>📊 LINE利用状況</button><button id="d1SystemStatusOpen" class="btn-blue" type="button" hidden disabled>🖥️ システム稼働状況</button><button id="d1GroupConfigOpen" class="btn-blue" type="button" hidden disabled>📨 配信グループ名</button><button id="d1ManualMemberOpen" class="btn-blue" type="button" hidden disabled>📝 手動利用者登録</button>';
  replaceAsset('live.html','>開発者メニュー</span>','>🛠️ 開発者メニュー</span>'+devButtons);
  const toolbar=(title,id)=>'<div class="stage-dialog-toolbar"><h2>'+title+'</h2><div class="stage-dialog-toolbar-actions"><button id="'+id+'" class="btn-outline stage-dialog-top-close" type="button">✕ 閉じる</button></div></div>';
  const hub='<dialog id="d1ArchiveHub" class="stage-has-toolbar" data-popup-kind="screen">'+toolbar('🗑️ 削除履歴','d1ArchiveHubClose')+'<div class="manage-grid">'+archiveTiles+'</div></dialog>';
@@ -960,6 +960,7 @@ function legacyAssets(root){
  assets['attendance.html']=assets['attendance.html'].replace('</main>','</main>'+attendanceRoster.replace('id="participantViewShell"','id="participantViewShell" hidden')).replace('</head>','<link rel="stylesheet" href="d1-visitor.css"></head>').replace('<script src="d1-attendance.js" defer>','<script src="d1-local-ui.js" defer></script><script src="d1-participant-view.js" defer></script><script src="d1-attendance.js" defer>');
  assets['participants-tall.html']=assets['participants.html'].replace('sdk.js" async','sdk.js"').replace('src="d1-live-transport.js"','src="d1-participant-tall.js"');
  assets['d1-manual-member.js']=fs.readFileSync(path.join(root,'d1-staging/app-native/d1-manual-member.js'),'utf8');
+ assets['d1-proxy-attendance.js']=fs.readFileSync(path.join(root,'d1-staging/app-native/d1-proxy-attendance.js'),'utf8');
  replaceAsset('live.html','<button id="manageAccess"','<button id="d1NoticeOpen" class="btn-blue" type="button" hidden disabled>📨 LINE通知履歴</button><button id="d1FollowPlanOpen" class="btn-blue" type="button" hidden disabled>📨 フォロー通知予定</button><button id="manageAccess"');
  replaceAsset('live.html','<div id="memberAccessMembers"></div>','<div id="memberAccessMembers"></div><section id="d1AdminNoticeSettings" hidden><h3>管理者通知設定</h3><div id="d1AdminNoticeControl"></div><p class="native-entry-description">通知種類と利用者一覧の個別設定が両方ONの場合に通知します。</p></section><section id="d1GroupNoticeSettings" hidden><h3>グループ通知設定</h3><div id="d1GroupNoticeControl"></div><p id="d1GroupNoticeState" class="native-entry-description"></p></section>');
  replaceAsset('live-access-v2.js','   frame.actions.append(edit,change,withdraw);','   if(snapshot.notification)window.SMD1NotificationUI?.member(frame.details,m,snapshot,mutate);\n   frame.actions.append(edit,change,withdraw);');
@@ -976,7 +977,7 @@ function legacyAssets(root){
  replaceAsset('live.html','<dialog id="d1ArchiveHub"',fs.readFileSync(path.join(root,'d1-staging/app-native/d1-management-dialogs.html'),'utf8')+'<dialog id="d1ArchiveHub"');
  assets['d1-notification-ui.js']=fs.readFileSync(path.join(root,'d1-staging/app-native/d1-notification-ui.js'),'utf8');
  assets['d1-audit-ui.js']=fs.readFileSync(path.join(root,'d1-staging/app-native/d1-audit-ui.js'),'utf8');
- replaceAsset('live.html','<script src="d1-local-ui.js"></script>','<script src="d1-local-ui.js"></script><script src="d1-audit-ui.js"></script><script src="d1-notification-ui.js"></script><script src="d1-tournament-ui.js"></script><script src="d1-manual-member.js"></script>');
+ replaceAsset('live.html','<script src="d1-local-ui.js"></script>','<script src="d1-local-ui.js"></script><script src="d1-audit-ui.js"></script><script src="d1-notification-ui.js"></script><script src="d1-tournament-ui.js"></script><script src="d1-manual-member.js"></script><script src="d1-proxy-attendance.js"></script>');
  // Preserve the original D1-only CSS bytes and cascade order; this is a build input, not a new public route.
  assets['stage-ui.css']+=fs.readFileSync(path.join(root,'d1-staging/app-native/d1-management-extension.css'),'utf8');
  for(const [from,to] of usabilityUiEdits)replaceAsset('live.js',from,to);
@@ -1053,7 +1054,7 @@ function legacyAssets(root){
  // Stamp only the existing content-versioned references, using final asset bytes.
  // No change to script order, unversioned references, or immutable movie URLs.
  const versionedPages={
-  'live.html':['visitor-approval.js','d1-local-ui.js','live.js','date-format.js'],
+  'live.html':['visitor-approval.js','d1-local-ui.js','d1-proxy-attendance.js','live.js','date-format.js'],
   'match.html':['match.js','date-format.js'],
   'match-view.html':['match.js','date-format.js'],
   'visitor.html':visitorScripts,
