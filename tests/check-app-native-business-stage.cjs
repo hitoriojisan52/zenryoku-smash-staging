@@ -102,8 +102,8 @@ const readReduction=require('./check-stage-witness-read-reduction.cjs');
  assert.notEqual(d.optionalSurfaceDigest({...optionalPriorSurface,settings:{bindings:[{name:'base',type:'plain_text',text:'changed'}]}}),optionalSurfaceHash);
  assert.notEqual(d.optionalSurfaceDigest({...optionalPriorSurface,secrets:[]}),optionalSurfaceHash);
  await assert.rejects(()=>d.runOptionalReceiptStage({}),/OPTIONAL_RECEIPT_BRIDGE_SCOPE/);
- // The real bridge, not just the proof helper, must reject an absent
- // predecessor pin before GitHub, quota, D1, Worker or GAS access. An extra
+ // The real bridge, not just the proof helper, must reject a replayed
+ // activation before GitHub, quota, D1, Worker or GAS access. An extra
  // caller-supplied fake proof must have no authority.
  {
   const flag=n=>({name:n,type:'plain_text',text:'true'});
@@ -111,7 +111,7 @@ const readReduction=require('./check-stage-witness-read-reduction.cjs');
   const repo='hitoriojisan52/zenryoku-smash-staging',revision='a'.repeat(40),runId='200';
   const stageEnv={GITHUB_REPOSITORY:repo,GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'push',GITHUB_RUN_ATTEMPT:'1',GITHUB_WORKFLOW_REF:repo+'/.github/workflows/app-native-business-stage.yml@refs/heads/main',GITHUB_RUN_ID:runId,GITHUB_SHA:revision,ZS_APP_STAGE_MODE:'update-schedule',ZS_APP_STAGE_SETUP_ACTIVATION:'20261124-schedule-test-approved',ZS_APP_STAGE_OPTIONAL_RECEIPT:'20261203-optional-receipt-approved',GH_TOKEN:'t'.repeat(40)};
   let calls=0;
-  await assert.rejects(()=>d.runOptionalReceiptStage({c:optionalCtx,prior,pdfAssets:optionalPdf,bindingArgs:[null,'2012771887-50YzlwL5',true,true,true,'https://fictional.example',true,true,true,true,{}],schemaMode:{},assets:{'live.js':'fixture','d1-live-transport.js':'fixture'},env:stageEnv,verifyRollout:async()=>{calls++;return revision+':'+runId;},verifyQuota:async()=>{calls++;return true;},fetcher:async()=>{calls++;throw Error('unexpected external call');}}),/OPTIONAL_RECEIPT_ROLLOUT_NOT_PROVEN/);
+  await assert.rejects(()=>d.runOptionalReceiptStage({c:optionalCtx,prior,pdfAssets:optionalPdf,bindingArgs:[null,'2012771887-50YzlwL5',true,true,true,'https://fictional.example',true,true,true,true,{}],schemaMode:{},assets:{'live.js':'fixture','d1-live-transport.js':'fixture'},env:{...stageEnv,GITHUB_RUN_ATTEMPT:'2'},verifyRollout:async()=>{calls++;return revision+':'+runId;},verifyQuota:async()=>{calls++;return true;},fetcher:async()=>{calls++;throw Error('unexpected external call');}}),/OPTIONAL_RECEIPT_ROLLOUT_NOT_PROVEN/);
   assert.equal(calls,0);
  }
  console.log('Optional receipt stage bridge: exact single binding, exclusive upload scope, unrelated surface preservation, fail-closed missing admission PASS');
