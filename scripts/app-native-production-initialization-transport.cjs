@@ -11,8 +11,9 @@ const uuid=v=>typeof v==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}
 const repo='hitoriojisan52/zenryoku-smash-staging';
 const script='/workers/scripts/'+spec.worker;
 const isObject=x=>x&&typeof x==='object'&&!Array.isArray(x);
-function validateContext(env,mode){
- if(!['inspect','deploy','close'].includes(mode)||env.GITHUB_REPOSITORY!==repo||env.GITHUB_REF!=='refs/heads/main'||env.GITHUB_EVENT_NAME!=='workflow_dispatch'||env.GITHUB_RUN_ATTEMPT!=='1'||!sha(env.GITHUB_SHA)||env.GITHUB_SHA!==env.ZS_APP_PROD_EXPECTED_SHA)fail('EXACT_MAIN');
+const {isReadOnlyAuthorized}=require('./app-native-production-initialization-auto.cjs');
+function validateContext(env,mode,readOnlyAuthorization){
+ if(!['inspect','deploy','close'].includes(mode)||env.GITHUB_REPOSITORY!==repo||env.GITHUB_REF!=='refs/heads/main'||(env.GITHUB_EVENT_NAME!=='workflow_dispatch'&&!(mode==='inspect'&&isReadOnlyAuthorized(env,readOnlyAuthorization)))||env.GITHUB_RUN_ATTEMPT!=='1'||!sha(env.GITHUB_SHA)||env.GITHUB_SHA!==env.ZS_APP_PROD_EXPECTED_SHA)fail('EXACT_MAIN');
  if(env.ZS_APP_PROD_FREE_CONFIRMED!=='true'||env.ZS_APP_PROD_SCOPE_CONFIRMED!=='true'||!hex32(env.ZS_APP_PROD_ACCOUNT_ID)||env.ZS_APP_PROD_ACCOUNT_ID==='5817f07a73dbb56011012074ce1b11c5'||!/^\S{20,500}$/.test(env.ZS_APP_PROD_BOOTSTRAP_TOKEN||''))fail('TARGET_CONFIG');
  return {account:env.ZS_APP_PROD_ACCOUNT_ID,token:env.ZS_APP_PROD_BOOTSTRAP_TOKEN,revision:env.GITHUB_SHA};
 }
@@ -53,8 +54,8 @@ async function verifyContent(response,pack){
  }
  return true;
 }
-function createTransport(env,mode,{fetcher=fetch,proveMain,authorizeMutation,report=()=>{},now=Date.now}={}){
- const c=validateContext(env,mode);
+function createTransport(env,mode,{fetcher=fetch,proveMain,authorizeMutation,readOnlyAuthorization,report=()=>{},now=Date.now}={}){
+ const c=validateContext(env,mode,readOnlyAuthorization);
  if(typeof proveMain!=='function')fail('MAIN_PROOF');
  if(mode!=='inspect'&&typeof authorizeMutation!=='function')fail('EXECUTION_PROOF_REQUIRED');
  let mutationAttempted=false;

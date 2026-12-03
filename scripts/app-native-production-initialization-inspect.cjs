@@ -6,15 +6,18 @@ const {collectQuota,verifyCombinedQuota,createSchemaInspector}=require('./app-na
 const {schemaSql,seedCounts,buildPlan}=require('./app-native-production-schema.cjs');
 const {spec}=require('./app-native-production-target.cjs');
 const {targetCommitment}=require('./app-native-production-initialization-execution.cjs');
+const {authorizeAutomatic,isReadOnlyAuthorized,operations}=require('./app-native-production-initialization-auto.cjs');
 const repo='hitoriojisan52/zenryoku-smash-staging',workflow='.github/workflows/app-native-production-initialization-preflight.yml';
 const approval='production-initialization-preflight',environment='app-native-business-production';
 const fail=c=>{throw Error('PRODUCTION_INIT_INSPECT_NO_GO_'+c)};
 const uuid=v=>typeof v==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(v);
 const hex32=v=>typeof v==='string'&&/^[a-f0-9]{32}$/.test(v);
-function validateExecution(env,event){
- const context=validateContext(env,'inspect');
+function validateExecution(env,event,readOnlyAuthorization){
+ const context=validateContext(env,'inspect',readOnlyAuthorization);
  if(env.GITHUB_ACTIONS!=='true'||env.RUNNER_ENVIRONMENT!=='github-hosted'||env.GITHUB_JOB!=='preflight'||env.GITHUB_WORKFLOW_REF!==repo+'/'+workflow+'@refs/heads/main'||env.GITHUB_WORKFLOW_SHA!==context.revision||!/^[1-9][0-9]*$/.test(env.GITHUB_RUN_ID||'')||env.ZS_APP_PROD_EXECUTION_ENVIRONMENT!==environment||env.ZS_APP_PROD_INITIALIZATION_APPROVAL!==approval)fail('EXECUTION');
- if(event?.repository?.full_name!==repo||!['main','refs/heads/main'].includes(event?.ref)||event?.inputs?.expected_sha!==context.revision||event?.inputs?.approval!==approval)fail('EVENT');
+ if(env.GITHUB_EVENT_NAME==='issue_comment'){
+  if(!isReadOnlyAuthorized(env,readOnlyAuthorization)||event?.comment?.id!==readOnlyAuthorization.requestId)fail('EVENT');
+ }else if(event?.repository?.full_name!==repo||!['main','refs/heads/main'].includes(event?.ref)||event?.inputs?.expected_sha!==context.revision||event?.inputs?.approval!==approval)fail('EVENT');
  if(!/^\S{20,500}$/.test(env.ZS_APP_PROD_ANALYTICS_TOKEN||''))fail('ANALYTICS_CONFIG');
  return context;
 }
@@ -78,12 +81,16 @@ function createReadOnlyFetch(account,fetcher=fetch,plan){
  };
  return {read,bindDatabase};
 }
-async function runInfrastructurePreflight({env,event,proveMain,fetcher=fetch,clock=Date.now,report=()=>{},transportFactory=createTransport,quotaCollector=collectQuota,schemaFactory=createSchemaInspector,planFactory=buildPlan}={}){
- const context=validateExecution(env,event);
+async function runInfrastructurePreflight({env,event,proveMain,fetcher=fetch,clock=Date.now,report=()=>{},transportFactory=createTransport,quotaCollector=collectQuota,schemaFactory=createSchemaInspector,planFactory=buildPlan,githubFetcher=fetch}={}){
+ const readOnlyAuthorization=env?.GITHUB_EVENT_NAME==='issue_comment'?await authorizeAutomatic({env,event,operation:operations.read,proveMain,fetcher:githubFetcher,clock}):undefined;
+ const context=validateExecution(env,event,readOnlyAuthorization);
+ // The previous live run stopped at ROUTES_UNKNOWN. Do not repeat remote
+ // calls until its missing read scope is configured. Manual path unchanged.
+ if(readOnlyAuthorization&&(env.ZS_APP_PROD_ZONE_SCOPE_CONFIRMED!=='true'||!/^\S{20,500}$/.test(env.ZS_APP_PROD_ZONE_READ_TOKEN||'')))fail('AUTO_ROUTE_SCOPE_MISSING');
  if(typeof proveMain!=='function'||!await proveMain(context.revision))fail('MAIN_CHANGED');
  const plan=planFactory();
  const gate=createReadOnlyFetch(context.account,fetcher,plan);
- const transport=transportFactory(env,'inspect',{fetcher:gate.read,proveMain,now:clock,report});
+ const transport=transportFactory(env,'inspect',{fetcher:gate.read,proveMain,now:clock,report,readOnlyAuthorization});
  const surface=await transport.surface();
  if(!hex32(surface?.workerId)||!uuid(surface.databaseId)||surface.empty!==true||surface.publicEnabled!==false||surface.previewEnabled!==false||surface.routesEmpty!==true||surface.cronEmpty!==true)fail('TARGET');
  gate.bindDatabase(surface.databaseId);
@@ -92,7 +99,7 @@ async function runInfrastructurePreflight({env,event,proveMain,fetcher=fetch,clo
  const quota=await quotaCollector({account:context.account,token:env.ZS_APP_PROD_ANALYTICS_TOKEN,fetcher:gate.read,clock});
  verifyCombinedQuota(quota,clock());
  report('QUOTA_VERIFIED',{day:quota.d1.day,rowsRead:quota.d1.rowsRead,rowsWritten:quota.d1.rowsWritten,workerRequests:quota.worker.requests});
- const inspect=schemaFactory({env,fetcher:gate.read,proveMain,clock,report,plan});
+ const inspect=schemaFactory({env,fetcher:gate.read,proveMain,clock,report,plan,readOnlyAuthorization});
  if((await inspect({quota:quota.d1,databaseId:surface.databaseId}))?.state!=='verified')fail('SCHEMA_UNVERIFIED');
  verifyCombinedQuota(quota,clock());
  if(!await proveMain(context.revision))fail('MAIN_CHANGED');
@@ -108,5 +115,5 @@ async function main(){
  let event;try{event=JSON.parse(fs.readFileSync(p,'utf8'))}catch{fail('EVENT')}
  await runInfrastructurePreflight({env,event,proveMain:createMainProof(execFileSync),report:(name,value)=>console.log('PRODUCTION_INIT_INSPECT_'+name+(value?' '+JSON.stringify(value):''))});
 }
-if(require.main===module)main().catch(e=>{const code=e?.message;console.error(/^(PRODUCTION_INIT_(INSPECT|TRANSPORT|PREFLIGHT|PACKAGE)_NO_GO_|PRODUCTION_SCHEMA_NO_GO_|ZS_APP_STAGE_QUOTA_PREFLIGHT_)[A-Z_]+$/.test(code||'')?code:'PRODUCTION_INIT_INSPECT_NO_GO_UNKNOWN');process.exitCode=1});
+if(require.main===module)main().catch(e=>{const code=e?.message;console.error(/^(PRODUCTION_INIT_(INSPECT|TRANSPORT|PREFLIGHT|PACKAGE|AUTO)_NO_GO_|PRODUCTION_SCHEMA_NO_GO_|ZS_APP_STAGE_QUOTA_PREFLIGHT_)[A-Z_]+$/.test(code||'')?code:'PRODUCTION_INIT_INSPECT_NO_GO_UNKNOWN');process.exitCode=1});
 module.exports={validateExecution,createMainProof,createReadOnlyFetch,runInfrastructurePreflight,approval,environment,workflow};
