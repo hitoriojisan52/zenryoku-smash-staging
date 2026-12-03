@@ -11,6 +11,45 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
  s.prepare("INSERT INTO members(member_id,display_name,line_user_id,active,is_admin) VALUES('M-ORD','一般',?,1,0)").run(ordinary);
  const db={prepare(q){const bind=(...v)=>({first:async()=>s.prepare(q).get(...v)||null,all:async()=>({success:true,results:s.prepare(q).all(...v)}),exec:()=>/^SELECT /i.test(q)?{success:true,results:s.prepare(q).all(...v)}:{success:true,meta:{changes:Number(s.prepare(q).run(...v).changes)}}});return {...bind(),bind};},async batch(stmts){s.exec('BEGIN IMMEDIATE');try{const out=stmts.map(x=>x.exec());s.exec('COMMIT');return out;}catch(e){s.exec('ROLLBACK');throw e;}}};
  s.exec(fs.readFileSync(path.join(__dirname,'../d1-staging/app-native/receipt-guards-candidate.sql'),'utf8'));
+ // Isolated candidate finance fence test: actual ledger/collection adapters,
+ // current schema and exact triggers, no shared fixture modification.
+ {
+  const {financeRecoveryDefinitions,financeRecoverySchemaMatches,inspectFinanceRecovery,closeFinanceRecovery}=await import('../d1-staging/app-native/finance-recovery.mjs');
+  const {changeLedger}=await import('../d1-staging/app-native/ledger.mjs');
+  const {setPayment,setCategory,setAdjustment,setExpense,saveCash}=await import('../d1-staging/app-native/collection.mjs');
+  const snap=()=>JSON.stringify(s.prepare('SELECT * FROM ledger_rows ORDER BY row_id').all()),before=snap();
+  const now=new Date('2026-12-03T00:00:00Z'),args={db,verifiedLineSubject:sub,now,auditHmacKey:'b'.repeat(64),financeRecoveryEnabled:true};
+  const journal={path:'ledger/change',operationId:'OP-SYN-FIN-CLOSE-01',rowId:'R-SYN-FIN-NEW',action:'add'};
+  const inspect=j=>inspectFinanceRecovery({...args,body:{journal:j}});
+  await assert.rejects(()=>inspect(journal)); // no immutable guards
+  for(const d of financeRecoveryDefinitions)s.exec(d.sql);
+  assert.equal(financeRecoverySchemaMatches(s.prepare("SELECT name,sql FROM sqlite_master WHERE type='trigger' AND name LIKE 'tr_native_finance_close_%'").all()),true);
+  const p=(await inspect(journal)).data;assert.equal(p.status,'no_matching_record');
+  const b={journal,observedAt:p.observedAt,proof:p.proof,confirm:'close_finance_unknown'};
+  await assert.rejects(()=>closeFinanceRecovery({...args,verifiedLineSubject:ordinary,body:b}));
+  await assert.rejects(()=>closeFinanceRecovery({...args,financeRecoveryEnabled:false,body:b}));
+  await assert.rejects(()=>closeFinanceRecovery({...args,body:{...b,journal:{...journal,rowId:'R-WRONG'}}}));
+  await assert.rejects(()=>closeFinanceRecovery({...args,now:new Date(now.getTime()+300001),body:b}));
+  assert.equal((await closeFinanceRecovery({...args,body:b})).data.status,'closed_unknown');
+  assert.equal((await closeFinanceRecovery({...args,body:b})).data.status,'closed_unknown');
+  assert.equal((await inspect(journal)).data.status,'closed_unknown');
+  assert.equal(snap(),before);
+  assert.throws(()=>s.prepare("DELETE FROM operation_audit WHERE operation_id=?").run(journal.operationId));
+  assert.throws(()=>s.prepare("UPDATE operation_audit SET operation='ledger.change' WHERE operation_id=?").run(journal.operationId));
+  await assert.rejects(()=>changeLedger({...args,body:{operationId:journal.operationId,rowId:journal.rowId,action:'add',kind:'other',date:'2026-12-03',label:'架空',income:1,expense:0}}));
+  assert.equal(snap(),before);
+  const j2={...journal,operationId:'OP-SYN-FIN-CLOSE-02',rowId:'R-SYN-FIN-NEW2'},p2=(await inspect(j2)).data;
+  const v=await changeLedger({...args,body:{operationId:j2.operationId,rowId:j2.rowId,action:'add',kind:'other',date:'2026-12-03',label:'架空',income:1,expense:0}});
+  assert.equal(v.ok,true);const committed=snap();
+  assert.equal((await closeFinanceRecovery({...args,body:{journal:j2,observedAt:p2.observedAt,proof:p2.proof,confirm:'close_finance_unknown'}})).data.status,'committed');
+  assert.equal(snap(),committed);
+  // Test cleanup ONLY in this isolated fictional fixture.
+  for(const d of financeRecoveryDefinitions)s.exec('DROP TRIGGER '+d.name);
+  s.prepare("DELETE FROM operation_audit WHERE operation_id IN (?,?)").run(journal.operationId,j2.operationId);
+  s.prepare("DELETE FROM ledger_rows WHERE row_id=?").run(j2.rowId);
+  assert.equal(snap(),before);
+  console.log('Finance recovery candidate: exact immutable fence, admin/proof/expiry, same-ID replay refusal, commit wins, unchanged ledger PASS');
+ }
  const files=new Map();let count=0,reads=0,wrong=false,lose=false,advance=false;
  const store={async find({marker}){const matches=[...files.values()].filter(f=>f.marker===marker);return matches.length===1?{status:'found',fileId:matches[0].fileId}:{status:'unknown'};},async create(f){const fileId='FAKE-FILE-'+String(++count).padStart(10,'0');files.set(fileId,{...f,fileId,folderVerified:true});if(advance)s.exec("UPDATE ledger_rows SET version=version+1 WHERE row_id='R-SYN-00000002'");if(lose)throw Error('unknown');return {fileId,verifiedFile:{...files.get(fileId),folderVerified:!wrong}};},async read({marker,fileId}){reads++;const f=files.get(fileId);assert.equal(f.marker,marker);if(f.trashed)throw Error("trashed");return {...f,folderVerified:!wrong};}};
  const args={db,verifiedLineSubject:sub,now:new Date('2026-11-24T00:00:00Z'),auditHmacKey:'b'.repeat(64),store};
