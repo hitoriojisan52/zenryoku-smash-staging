@@ -284,7 +284,7 @@ body[data-sky-theme] .expense-actions .stage-money-save-pair{flex:0 0 auto;margi
 body.stage-ui[data-sky-theme].access-v2-active #memberAccessDialog .member-access-card-v1656 .participant-card-content{display:flex;flex-direction:column;align-items:stretch;gap:5px;}
 body.stage-ui[data-sky-theme].access-v2-active #memberAccessDialog .member-access-card-v1656 .participant-card-info{width:100%;max-width:none;min-width:0;flex:auto;}
 body.stage-ui[data-sky-theme].access-v2-active #memberAccessDialog .member-access-card-v1656 .member-role-actions{width:100%;max-width:none;align-self:stretch;margin:0;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:4px;}
-body.stage-ui[data-sky-theme].access-v2-active #memberAccessDialog .member-role-actions select{margin:0 auto 0 0;min-width:0;max-width:40%;width:auto;min-height:30px;padding:3px;font-size:12px;}
+body.stage-ui[data-sky-theme].access-v2-active #memberAccessDialog .member-role-actions select{margin:0;flex:1 1 90px;min-width:0;max-width:none;width:0;min-height:30px;padding:3px;font-size:12px;}
 body.stage-ui[data-sky-theme].access-v2-active #memberAccessDialog .member-role-actions button{min-width:0;min-height:30px;padding:3px 5px;white-space:nowrap;}
 body[data-sky-theme] #memberAccessDialog .native-notice-toggle{width:100%;box-sizing:border-box;}
 body[data-sky-theme] #skyPendingSummary{overflow-wrap:anywhere;}
@@ -402,3 +402,34 @@ body[data-sky-theme] #memberAccessDialog details[data-entry-member][hidden],body
 /* Consistent small reading under the name; no change to roster order or numbers. */
 body.stage-ui[data-sky-theme] :is(#participantCards,#participantViewCards) .participant-card-kana{flex:0 0 100%;font-size:11px;line-height:1.2;font-weight:400;color:#526779;overflow-wrap:anywhere;}
 body.stage-ui[data-sky-theme] :is(#participantTabs,#participantViewTabs,#d1CollectionFilter,#visitorAdminTabs,#d1AllVisitorTabs) button.btn-outline[aria-pressed="true"]:not(:disabled):not([aria-disabled=true]){background:#1769aa;background-image:none!important;color:#fff;}
+
+/* #892: ordinary selector rows use the remaining content width. Preserve the
+ * money/status pair, special gacha layout, existing disabled state and buttons. */
+body.stage-ui[data-sky-theme] :is(#scheduleDialog,#ledgerDialog) .ledger-controls{
+ display:flex;align-items:center;flex-wrap:nowrap;gap:4px;min-width:0;width:100%;box-sizing:border-box;
+}
+body.stage-ui[data-sky-theme] :is(#scheduleDialog,#ledgerDialog) .ledger-controls > select{
+ flex:1 1 0;min-width:0!important;max-width:none!important;width:0;box-sizing:border-box;margin:0;text-overflow:ellipsis;
+}
+body.stage-ui[data-sky-theme] :is(#scheduleDialog,#ledgerDialog) .ledger-controls > :is(label,button){
+ flex:0 0 auto;margin:0;white-space:nowrap;
+}
+body.stage-ui[data-sky-theme] #ledgerDialog .ledger-controls > #newLedgerRow{margin:0;}
+body.stage-ui[data-sky-theme] #d1AuditHistoryDialog .stage-date-refresh-row{
+ display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:center;gap:4px;width:100%;min-width:0;
+}
+body.stage-ui[data-sky-theme] #d1AuditHistoryDialog .stage-date-refresh-row > select{
+ width:100%;min-width:0;max-width:none;margin:0;box-sizing:border-box;
+}
+body.stage-ui[data-sky-theme] #d1NoticeHistory .stage-date-refresh-row > input[type=month]{
+ flex:1 1 0;min-width:0;width:0;max-width:none;margin:0;box-sizing:border-box;
+}
+body.stage-ui[data-sky-theme] #d1NoticeHistory .stage-date-refresh-row > button{flex:0 0 auto;margin:0;white-space:nowrap;}
+body.stage-ui[data-sky-theme] .native-match-person-tools > select{
+ flex:1 1 0;width:0;min-width:0;max-width:none;box-sizing:border-box;margin:0;
+}
+body.stage-ui[data-sky-theme] .settings-row > :is(#groupMember1,#groupMember2,#groupMember3){
+ flex:1 1 90px;min-width:0;max-width:none;width:0;margin:0;box-sizing:border-box;
+}
+body.stage-ui[data-sky-theme] .settings-row > #addFixedGroup{flex:0 0 auto;margin:0;white-space:nowrap;}
+body.stage-ui[data-sky-theme].access-v2-active #memberAccessDialog .member-role-actions > button{flex:0 0 auto;margin:0;}

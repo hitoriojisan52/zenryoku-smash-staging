@@ -48,7 +48,7 @@
   form.append(editor);editor.hidden=true;cards.replaceChildren();headers.length=0;openCard=null;
   if(!practices.some(p=>p.practiceId===selected))selected='';
   const count=answers.filter(a=>a.registered).length,maybe=answers.filter(a=>a.attendanceStatus==='undecided').length;
-  $('attendanceSummary').textContent='回答状況　'+count+'/'+practices.length+'件回答済み';
+  $('attendanceSummary').textContent='📊 回答状況　'+count+'/'+practices.length+'件回答済み';
   $('attendanceProgress').max=Math.max(1,practices.length);$('attendanceProgress').value=count;
   $('attendanceUndecided').textContent=maybe?'未定が'+maybe+'件あります。開催日当日に欠席に変更されます。':'';
   $('attendanceUndecided').hidden=!maybe;
@@ -80,7 +80,7 @@
  }
  function renderCalendar(){
   form.append(editor);editor.hidden=true;cards.replaceChildren();headers.length=0;openCard=null;
-  $('attendanceSummary').textContent='日程確認';calendarToggle.textContent='↩ 戻る';$('attendanceCalendarMonths').hidden=false;
+  $('attendanceSummary').textContent='📅 日程確認';calendarToggle.textContent='↩ 戻る';$('attendanceCalendarMonths').hidden=false;
   $('attendanceProgress').hidden=$('attendanceUrgent').hidden=$('attendanceUndecided').hidden=true;
   if(!calendar){calendarMonths=[];calendarSelect.replaceChildren();controls();return;}
   const now=Date.parse(calendar.asOf)+Math.max(0,Date.now()-calendarReceivedAt),currentMonth=new Date(now+9*3600000).toISOString().slice(0,7);

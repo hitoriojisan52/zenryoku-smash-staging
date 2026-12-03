@@ -378,7 +378,7 @@ throw Error('unexpected path '+path);}};`;
   console.log('Actual Chromium independent visitor admin: no dialog height cap, document scrolling to last card, refresh and close PASS');
   await evalInPage('location.href="/attendance-test";true');
   await until(async()=>{try{return await evalInPage('!!window.attendanceTest&&document.querySelectorAll(".attendance-card").length===2&&!document.getElementById("attendanceForm").hidden');}catch{return false;}});
-  assert.equal(await evalInPage('document.getElementById("attendanceSummary").textContent'),'回答状況　1/2件回答済み');
+  assert.equal(await evalInPage('document.getElementById("attendanceSummary").textContent'),'📊 回答状況　1/2件回答済み');
   assert.equal(await evalInPage('document.getElementById("attendanceUrgent").hidden'),false);assert.equal(await evalInPage('document.getElementById("attendanceUrgent").textContent'),'開催日まで3日以内の未回答が1件あります。');
   assert.match(await evalInPage('document.querySelector(".attendance-time").textContent'),/9:00～13:00\(4h\)/);
   const refreshLayout=await evalInPage('(()=>{const n=document.getElementById("attendanceClose"),b=document.getElementById("attendanceReload"),row=n.parentElement,r=row.getBoundingClientRect(),a=n.getBoundingClientRect(),c=b.getBoundingClientRect();return {sameRow:row===b.parentElement,display:getComputedStyle(row).display,dy:Math.abs((a.top+a.bottom-c.top-c.bottom)/2),right:Math.abs(r.right-a.right),ordered:c.right<=a.left+1,type:b.type,enabled:!b.disabled}})()');
@@ -420,7 +420,7 @@ throw Error('unexpected path '+path);}};`;
   const calendarStart=await evalInPage('attendanceTest.calls.length');
   await evalInPage('document.getElementById("attendanceCalendarToggle").click()');
   await until(()=>evalInPage('!document.getElementById("attendanceReload").disabled&&document.querySelectorAll(".attendance-calendar-card").length===3'));
-  assert.equal(await evalInPage('document.getElementById("attendanceSummary").textContent'),'日程確認');
+  assert.equal(await evalInPage('document.getElementById("attendanceSummary").textContent'),'📅 日程確認');
   assert.equal(await evalInPage('document.querySelector(".registration-description").textContent'),'日程を選択をして、参加予定を連絡してください。');
   assert.equal(await evalInPage('(()=>{const p=document.getElementById("attendanceProgress"),u=document.getElementById("attendanceUrgent"),m=document.getElementById("attendanceUndecided"),c=document.querySelector(".attendance-calendar-card.is-ended");return p.hidden&&u.hidden&&m.hidden&&c.textContent.includes("終了")&&getComputedStyle(c).backgroundColor==="rgb(233, 238, 242)"&&!document.querySelector(".attendance-calendar-card button")&&document.getElementById("attendanceEditor").hidden})()'),true);
   assert.equal(await evalInPage('document.getElementById("attendanceCalendarMonth").value'),'2099-12');assert.equal(await evalInPage('document.getElementById("attendanceCalendarPrev").disabled'),true);
@@ -434,7 +434,7 @@ throw Error('unexpected path '+path);}};`;
   assert.equal(await evalInPage('document.getElementById("attendanceCards").children.length'),0);assert.equal(await evalInPage('document.getElementById("attendanceCalendarToggle").disabled'),false);
   await evalInPage('attendanceTest.failCalendar=false;document.getElementById("attendanceReload").click()');await until(()=>evalInPage('!document.getElementById("attendanceReload").disabled&&document.querySelectorAll(".attendance-calendar-card").length===1'));
   await evalInPage('document.getElementById("attendanceCalendarToggle").click()');
-  assert.equal(await evalInPage('document.getElementById("attendanceSummary").textContent'),'回答状況　1/2件回答済み');assert.equal(await evalInPage('document.getElementById("attendanceMemo").value'),'予定確認中');assert.equal(await evalInPage('document.getElementById("attendanceMaybe").getAttribute("aria-pressed")'),'true');
+  assert.equal(await evalInPage('document.getElementById("attendanceSummary").textContent'),'📊 回答状況　1/2件回答済み');assert.equal(await evalInPage('document.getElementById("attendanceMemo").value'),'予定確認中');assert.equal(await evalInPage('document.getElementById("attendanceMaybe").getAttribute("aria-pressed")'),'true');
   assert.equal(await evalInPage('attendanceTest.calls.filter(x=>x[0]==="/api/attendance/submit").length'),0);
   console.log('Actual Chromium attendance calendar: name row, close contrast, month edges, empty month, read-only ended card, local navigation, refresh error, preserved draft PASS');
   await evalInPage('document.getElementById("attendanceParticipants").click()');
@@ -756,6 +756,20 @@ throw Error('unexpected path '+path);}};`;
       if(active.bg!==(effective?"rgb(232, 237, 242)":"rgb(255, 255, 255)")||disabled.bg!=="rgb(232, 237, 242)"||ariaDisabled.bg!=="rgb(232, 237, 242)"||restored.bg!==(wasDisabled?"rgb(232, 237, 242)":"rgb(255, 255, 255)")||active.scheme!=="light"||disabled.scheme!=="light"||e.value!==value||e.options.length!==options)errors.push({id:e.id,active,disabled,ariaDisabled,restored,wasDisabled});
      }return {count:controls.length,errors};})()`);
     assert.deepEqual(result.errors,[],JSON.stringify({name,result}));checked+=result.count;
+    const widths=await evalInPage(`(()=>{const $=id=>document.getElementById(id),errors=[],seen=[];function reveal(e){for(let n=e;n;n=n.parentElement){n.hidden=false;if(n.tagName==='DETAILS')n.open=true;}}function check(ids,labels){const first=$(ids[0]);if(!first){errors.push(['missing',ids[0]]);return;}const row=first.parentElement,d=first.closest('dialog');reveal(first);if(d&&!d.open)d.showModal();const r=row.getBoundingClientRect(),st=getComputedStyle(row),left=r.left+parseFloat(st.borderLeftWidth)+parseFloat(st.paddingLeft),right=r.right-parseFloat(st.borderRightWidth)-parseFloat(st.paddingRight);const cells=ids.map(id=>$(id)),rects=cells.map(e=>e.getBoundingClientRect());if(cells.some(e=>e.parentElement!==row)||rects.some(x=>x.width<=0||x.left<left-2||x.right>right+2))errors.push(['bounds',ids,rects.map(x=>[x.left,x.right]),left,right]);if(Math.abs(Math.max(...rects.map(x=>x.right))-right)>2)errors.push(['unused width',ids,right,rects.map(x=>x.right)]);for(let i=1;i<rects.length;i++)if(rects[i].top<rects[i-1].bottom-2&&rects[i].left<rects[i-1].right-1)errors.push(['overlap',ids]);if(labels&&labels.some(([id,label])=>$(id).textContent.trim()!==label))errors.push(['month label',ids]);seen.push(ids[0]);if(d&&d.open)d.close();}
+     const page=${JSON.stringify(name)};
+     if(page==='live.html'){check(['scheduleMonth','schedulePrevMonth','scheduleNextMonth'],[['schedulePrevMonth','‹ 前月'],['scheduleNextMonth','翌月 ›']]);check(['ledgerMonth','prevMonth','nextMonth','newLedgerRow'],[['prevMonth','‹ 前月'],['nextMonth','翌月 ›']]);check(['d1AuditPeriod','d1AuditGroup']);check(['d1NoticeMonth','d1NoticeRefresh']);check(['d1TournamentYear','d1TournamentRefresh']);check(['d1AllVisitorPractice','d1AllVisitorRefresh']);check(['participantPractice','participantReload']);}
+     if(page==='schedule-master.html')check(['scheduleMonth','schedulePrevMonth','scheduleNextMonth'],[['schedulePrevMonth','‹ 前月'],['scheduleNextMonth','翌月 ›']]);
+     if(page==='attendance.html')check(['attendanceCalendarMonth','attendanceCalendarPrev','attendanceCalendarNext'],[['attendanceCalendarPrev','‹ 前月'],['attendanceCalendarNext','次月 ›']]);
+     if(page==='visitor.html')check(['visitorMinePractice','visitorMineRefresh']);
+     if(page==='visitor-admin.html')check(['visitorAdminPractice','visitorAdminRefresh']);
+     if(page==='participants.html'||page==='participants-tall.html')check(['participantViewPractice','participantViewRefresh']);
+     if(page==='match.html'){check(['matchPeopleState']);check(['groupMember1','groupMember2','groupMember3','addFixedGroup']);}
+     if(page==='my-smash.html')check(['smashYear','smashReload']);
+     if(page==='my-smash-gacha.html'){check(['smashAuditTarget','smashAuditRefresh']);check(['smashManagedFixedFilter','smashManagedFixedRefresh']);}
+     return {seen,errors};})()`);
+    assert.deepEqual(widths.errors,[],JSON.stringify({name,width,widths}));if(widths.seen.length)console.log('Sky selector remaining width '+name+' '+width+'px '+widths.seen.join(',')+' PASS');
+
     if(['live.html','schedule-master.html','visitor.html','visitor-admin.html','match.html','my-smash-gacha.html'].includes(name))assert.ok(result.count>0,name);
    }
    assert.ok(checked>=30,checked);console.log('Sky select states: exact '+width+' CSS px, actual generated pages, '+checked+' select controls, active white/disabled gray and restored value/state PASS');
