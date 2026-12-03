@@ -4,6 +4,8 @@
 
 ## 作業再開
 
+- **RECEIPT-OPTIONAL-20261203 GEN6 独立レビュー候補（#838/#874）**：GEN5 `4c454e718b442a9f23a5b00a07f9f54c42ec7281` CI4/4（実配備なし）を基準。旧Workerの同一操作ID claim競合と双方向OR REPLACEを架空最小SQLiteで再現、GEN5逆方向保護と先行GEN3 reviewを結合した候補・回帰を `review/receipt-optional-gen6-combined-fence-20261203` に保存。新規候補の統合CI未実行、#874本体は変更せず。旧pending・孤立ファイル・容量・有効化/配備・独立評価は残。旧担当/共有排他と最新main確認後、既存PRへ取り込み。実D1/本番/実データ変更なし。
+
 - **TITLE-UNIFY-20261203 DONE（検証）**：[#833 実機7/7](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/833#issuecomment-7363623167)、CI4/4、#839 Worker/Pages配備成功、2026/12/03 09:48受入。20px/26px・ガチャ/確認popup除外。本番別承認。
 - **ORDINARY-RECOVERY-20261203 GEN9（承認済）**：基準 `51107b52`、[#840](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/840)。祖先版・限定差分・全先行未変異証明。通常90%/NO_DATA/排他/特例保護維持。GEN8 CI3/3、最新版CI・実復旧別判定。#833は受入済み。
 
