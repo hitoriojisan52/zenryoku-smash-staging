@@ -1,0 +1,41 @@
+name: AI approved offline Actions gateway
+run-name: "${{ github.event.issue.number == 789 && github.event.comment.user.id == 357278270 && github.event.comment.body == format('ZS_ACTIONS_OFFLINE_V1 continuity {0}', github.sha) && format('ZS approved offline request {0}', github.event.comment.id) || 'ZS ignored event' }}"
+on:
+  issue_comment:
+    types: [created]
+permissions:
+  contents: read
+  issues: read
+  actions: read
+jobs:
+  offline:
+    if: >-
+      github.repository == 'hitoriojisan52/zenryoku-smash-staging' &&
+      github.event.repository.id == 1459765623 &&
+      github.actor_id == '357278270' &&
+      github.event.sender.id == 357278270 &&
+      github.event.issue.number == 789 &&
+      github.event.issue.state == 'open' &&
+      !github.event.issue.pull_request &&
+      github.event.comment.user.id == 357278270 &&
+      github.event.comment.author_association == 'OWNER' &&
+      github.event.comment.body == format('ZS_ACTIONS_OFFLINE_V1 continuity {0}', github.sha) &&
+      github.run_attempt == '1' &&
+      github.ref == 'refs/heads/main'
+    concurrency:
+      group: ai-approved-offline-actions
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Authorize exact request and execute fixed offline test
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/ai-approved-actions.cjs

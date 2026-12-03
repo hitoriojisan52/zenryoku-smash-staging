@@ -27,7 +27,19 @@ function ordinaryQuotaFailureCode(error){
  return ['CONFIG','UNAVAILABLE','ACCESS_DENIED','RATE_LIMIT','HTTP_ERROR','INVALID_RESPONSE','GRAPHQL_ERROR','NO_DATA','UNKNOWN','RESERVE'].map(x=>'ZS_APP_STAGE_QUOTA_PREFLIGHT_'+x).includes(code)?code:'ZS_APP_STAGE_QUOTA_PREFLIGHT_UNKNOWN';
 }
 async function requireOrdinaryQuota(options,log=console.log){
- const result=await checkQuota(options);
+ // Keep the actual quota gate and one-request behavior unchanged. A missing group
+ // is not zero, including immediately after UTC reset; emit context, not a cause.
+ const now=options.now===undefined?Date.now():options.now;
+ let result;
+ try {result=await checkQuota({...options,now});}
+ catch(error){
+  if(ordinaryQuotaFailureCode(error)==='ZS_APP_STAGE_QUOTA_PREFLIGHT_NO_DATA'){
+   const observedAt=new Date(now).toISOString(),day=observedAt.slice(0,10);
+   const minutesSinceUtcReset=Math.floor((now-Date.parse(day+'T00:00:00Z'))/60000);
+   log('ZS_APP_STAGE_ORDINARY_QUOTA_MISSING: '+JSON.stringify({day,observedAt,minutesSinceUtcReset,state:'NO_DATA',decision:'STOP_REMOTE_CONTINUE_INDEPENDENT'}));
+  }
+  throw error;
+ }
  // 2026-12-01 approved: ordinary code-only updates reserve 500k reads / 10k writes.
  // Keep the old 70% policy for every special/unknown scope and checkQuota callers.
  const ordinary=require('./ordinary-stage-recovery.cjs').ordinaryUpdateScopeAllowed(options.env||{});

@@ -1,6 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict'),crypto=require('node:crypto');
-const c=require('../scripts/native-receipt-deployment-capsule.cjs'),{verifyReceiptWitness}=require('../scripts/app-native-receipt-witness.cjs');
+const c=require('../scripts/native-receipt-deployment-capsule.cjs'),{verifyReceiptWitness,diagnosePendingReceipt}=require('../scripts/app-native-receipt-witness.cjs');
 (async()=>{
  const seed='a'.repeat(43),auditKey='b'.repeat(64),url='https://script.google.com/macros/s/'+'c'.repeat(60)+'/exec';
  const sealed=c.seal(c.keypair(seed).getPublicKey('hex'),url);assert.equal(c.open(seed,sealed),url);assert.ok(!sealed.includes(url));assert.throws(()=>c.open('d'.repeat(43),sealed));assert.throws(()=>c.open(seed,sealed.slice(0,-1)+(sealed.endsWith('0')?'1':'0')));assert.throws(()=>c.seal(c.keypair(seed).getPublicKey('hex'),'https://wrong.invalid'));
@@ -27,6 +27,14 @@ const c=require('../scripts/native-receipt-deployment-capsule.cjs'),{verifyRecei
  const archive={operation_id:'OP-SYN-ARCHIVE-01',practice_id:'PR-SYN-12345678',chunk_index:1,chunk_count:1,status:'completed',snapshot_chunk:raw,result_json:JSON.stringify({archiveSha256:crypto.createHash('sha256').update(raw).digest('hex')})};
  assert.deepEqual(await verifyReceiptWitness({...input,ledgers:[],archives:[archive]}),{live:0,archived:1,files:1,pending:0,trashed:0,trashPending:0});
  await assert.rejects(()=>verifyReceiptWitness({...input,ledgers:[],archives:[{...archive,snapshot_chunk:raw+' '}]}));
+ const incident={...next,timestamp_raw:'2026-12-02T12:00:00Z'},incidentAudits=[a,b,incident],counts=await verifyReceiptWitness({...input,audits:incidentAudits});
+ let observations=0;const diag={find:async p=>{observations++;assert.equal(p.marker,JSON.parse(incident.result_json).marker);assert.equal(p.diagnose,true);return {status:'unknown',diagnostic:{fence:'none',observation:'none'}}}};
+ assert.deepEqual(await diagnosePendingReceipt({audits:incidentAudits,counts,store:diag}),{state:'unknown',fence:'none',observation:'none'});
+ assert.equal((await diagnosePendingReceipt({audits:incidentAudits,counts:{pending:0},store:diag})).state,'skipped_count');
+ assert.equal((await diagnosePendingReceipt({audits:[a,b,next],counts,store:diag})).state,'skipped_scope');assert.equal(observations,1);
+ assert.deepEqual(await diagnosePendingReceipt({audits:incidentAudits,counts,store:{find:async()=>{throw Error('secret')}}}),{state:'unavailable'});
+ const malformed={find:async()=>({status:'unknown',diagnostic:{fence:'none',observation:'none',secret:'x'}})};
+ assert.deepEqual(await diagnosePendingReceipt({audits:incidentAudits,counts,store:malformed}),{state:'unavailable'});
  const d=require('../scripts/app-native-business-stage.cjs');
  assert.equal(d.expectedSchema(true,true,true,true).triggers.length,d.expectedSchema(true,true,true).triggers.length+6);
  assert.throws(()=>d.expectedSchema(true,true,false,true));

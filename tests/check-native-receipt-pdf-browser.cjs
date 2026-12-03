@@ -723,6 +723,20 @@ throw Error('unexpected path '+path);}};`;
     await evalInPage('location.href='+JSON.stringify(url)+';true');
     await until(async()=>{try{return await evalInPage('location.pathname==='+JSON.stringify(url)+'&&document.readyState==="complete"');}catch{return false;}});
     assert.equal(await evalInPage("innerWidth"),width);
+    // Use the actual generated styles, including the legacy cascade and the
+    // screen toolbar constructed from original heading/control nodes.
+    if(generated[name].includes('dialog-close.js')){
+     await evalInPage(`new Promise((ok,no)=>{const s=document.createElement('script');s.src='/dialog-close.js';s.onload=ok;s.onerror=no;document.head.append(s);})`);
+    }
+    const titles=await evalInPage(`(()=>[...document.querySelectorAll('h1,.stage-dialog-toolbar>h2')].map(e=>{const s=getComputedStyle(e);return {tag:e.tagName,label:e.textContent.trim(),font:s.fontSize,line:s.lineHeight};}))()`);
+    assert.ok(titles.some(t=>t.tag==='H1'),name+' primary title missing');
+    if(name==='my-smash-gacha.html'){
+     assert.ok(titles.some(t=>t.tag==='H1'&&Math.abs(parseFloat(t.font)-Math.min(21,Math.max(10,width*.031)))<.1),JSON.stringify({name,width,titles}));
+    }else{
+     assert.ok(titles.every(t=>t.font==='20px'&&t.line==='26px'),JSON.stringify({name,width,titles}));
+     if(name==='live.html')assert.ok(titles.filter(t=>t.tag==='H2').length>=9,JSON.stringify(titles));
+    }
+    console.log('Sky actual title styles: '+name+' '+width+'px '+JSON.stringify(titles));
     const result=await evalInPage(`(()=>{const controls=[...document.querySelectorAll("select")],errors=[];for(const e of controls){
       const before=e.disabled,aria=e.getAttribute("aria-disabled"),value=e.value,options=e.options.length;
       const read=()=>{const s=getComputedStyle(e);return {bg:s.backgroundColor,fg:s.color,scheme:s.colorScheme};};
