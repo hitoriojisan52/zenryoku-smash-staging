@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict');
 const {spec}=require('../scripts/app-native-production-target.cjs');
 const {closedPackage}=require('../scripts/app-native-production-initialization-package.cjs');
-const {validateContext,uploadForm,verifyBindings,verifyContent,createTransport}=require('../scripts/app-native-production-initialization-transport.cjs');
+const {validateContext,uploadForm,verifyBindings,verifyContent,createTransport,inspectVersionInventory}=require('../scripts/app-native-production-initialization-transport.cjs');
 const revision='a'.repeat(40),account='b'.repeat(32),workerId='c'.repeat(32),databaseId='aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',token='t'.repeat(48);
 const env={GITHUB_REPOSITORY:'hitoriojisan52/zenryoku-smash-staging',GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_RUN_ATTEMPT:'1',GITHUB_SHA:revision,ZS_APP_PROD_EXPECTED_SHA:revision,ZS_APP_PROD_FREE_CONFIRMED:'true',ZS_APP_PROD_SCOPE_CONFIRMED:'true',ZS_APP_PROD_ACCOUNT_ID:account,ZS_APP_PROD_BOOTSTRAP_TOKEN:token};
 const now=Date.parse('2026-12-03T00:00:00Z'),quota={withinReserve:true,day:'2026-12-03',observedAt:new Date(now).toISOString(),rowsRead:0,rowsWritten:0};
@@ -10,7 +10,7 @@ const main='d1-staging/app-native/production-initialization-worker.generated.mjs
 const observed={revision,workerId,databaseId,targetVerified:true,exclusive:true,previewEnabled:false,routesEmpty:true,cronEmpty:true,freePlan:true,publicEnabled:false,codeState:'empty',schemaVerified:true,ownerVerified:true,lineTargetVerified:true,receiptVerified:true};
 const json=(result,result_info)=>new Response(JSON.stringify({success:true,result,...(result_info?{result_info}:{})}),{headers:{'content-type':'application/json'}});
 const page={page:1,count:1,total_count:1};
-function mock({publicEnabled=false,previewEnabled=false,installed=null,routeUnknown=false,missingScript=false,zoneCount=0,zoneBadPage=false,zoneDenied=false,versionCount=0,loseUpload=false,wrongContent=false,loseClose=false}={}){
+function mock({publicEnabled=false,previewEnabled=false,installed=null,routeUnknown=false,missingScript=false,zoneCount=0,zoneBadPage=false,zoneDenied=false,versionCount=0,versionInfo,loseUpload=false,wrongContent=false,loseClose=false}={}){
  const calls=[];let current=installed,on=publicEnabled,preview=previewEnabled;
  const fetcher=async(url,init)=>{
   if(url.startsWith('https://api.cloudflare.com/client/v4/zones?')){
@@ -25,7 +25,7 @@ function mock({publicEnabled=false,previewEnabled=false,installed=null,routeUnkn
    if(init.method==='PATCH'){assert.deepEqual(JSON.parse(init.body),{subdomain:{enabled:false,previews_enabled:false}});on=false;preview=false;if(loseClose)throw Error('lost');return json({...w,subdomain:{enabled:false,previews_enabled:false}})}
    return json(w);
   }
-  if(p==='/workers/workers/'+workerId+'/versions?page=1&per_page=100')return json(Array.from({length:versionCount},()=>({id:'d'.repeat(32)})),{page:1,count:versionCount,total_count:versionCount,total_pages:versionCount?1:0});
+  if(p==='/workers/workers/'+workerId+'/versions?page=1&per_page=100')return json(Array.from({length:versionCount},()=>({id:'d'.repeat(32)})),versionInfo===undefined?{page:1,count:versionCount,total_count:versionCount,total_pages:versionCount?1:0}:versionInfo);
   if(p==='/d1/database?page=1&per_page=100')return json([{uuid:databaseId,name:spec.database}],page);
   if(p==='/d1/database/'+databaseId)return json({uuid:databaseId,name:spec.database,num_tables:59});
   if(p==='/workers/subdomain')return json({subdomain:spec.subdomain});
@@ -68,8 +68,27 @@ function mock({publicEnabled=false,previewEnabled=false,installed=null,routeUnkn
  m=setup('inspect',{routeUnknown:true},zoneScope);eq((await m.t.surface()).routesEmpty,true);
  m=setup('inspect',{missingScript:true});await reject(()=>m.t.surface(),/ROUTES_UNKNOWN/);eq(m.calls.some(x=>x[1]==='/zones'),false);
  for(const opts of [{zoneCount:1},{zoneBadPage:true},{zoneDenied:true},{versionCount:1}]){
-  m=setup('deploy',{missingScript:true,...opts},zoneScope);await reject(()=>m.t.uploadClosed(a),/ZONE_INVENTORY|VERSIONS_UNVERIFIED/);eq(m.calls.filter(x=>x[0]!=='GET').length,0);
+  m=setup('deploy',{missingScript:true,...opts},zoneScope);await reject(()=>m.t.uploadClosed(a),/ZONE_INVENTORY|VERSIONS_PRESENT|VERSIONS_UNVERIFIED/);eq(m.calls.filter(x=>x[0]!=='GET').length,0);
  }
+ // Official optional pagination metadata: never infer a missing total as zero.
+ const inventory=i=>({success:true,result:[],...(i===undefined?{}:{result_info:i})});
+ for(const i of [{page:1,count:0,total_count:0},{total_count:0},{page:1,total_pages:0},{page:1,total_pages:1,count:0},{page:1,count:0,total_count:0,total_pages:0,per_page:100}]){
+  eq(inspectVersionInventory(inventory(i)).decision,'verified-empty');
+  m=setup('inspect',{missingScript:true,versionInfo:i},zoneScope);
+  eq((await m.t.surface()).empty,true);eq(m.calls.filter(x=>x[0]!=='GET').length,0);
+ }
+ for(const i of [undefined,null,{},[],{page:1,count:0},{total_pages:0},{page:1,total_count:1},{page:2,total_count:0},{page:1,total_count:0,total_pages:2},{page:1,total_count:0,count:1},{total_count:'0'},{total_count:0,per_page:0}]){
+  eq(inspectVersionInventory(inventory(i)).decision==='verified-empty',false);
+  if(i!==undefined){
+   m=setup('deploy',{missingScript:true,versionInfo:i},zoneScope);
+   await reject(()=>m.t.uploadClosed(a),/VERSIONS_UNVERIFIED/);eq(m.calls.filter(x=>x[0]!=='GET').length,0);
+  }
+ }
+ eq(inspectVersionInventory({success:true,result:[{id:'must-not-log'}],result_info:{total_count:0}}).decision,'present');
+ eq(inspectVersionInventory({success:true,result:{items:[]},result_info:{total_count:0}}).decision,'invalid');
+ eq(inspectVersionInventory({success:false,result:[],result_info:{total_count:0}}).decision,'invalid');
+ const diagnostic=inspectVersionInventory({success:true,result:[{id:'must-not-log',bindings:[{text:'must-not-log'}]}],result_info:{total_count:'must-not-log'}});
+ eq(JSON.stringify(diagnostic).includes('must-not-log'),false);
  m=setup('close',{installed:pack,publicEnabled:true,wrongContent:true});
  await reject(()=>m.t.closePublic(close),/CONTENT/);eq(m.calls.filter(x=>x[0]!=='GET').map(x=>x[0]),['PATCH']);
  eq((await m.t.surface()).publicEnabled,false);await reject(()=>m.t.replaceClosed(close),/CONTENT/);eq(m.calls.filter(x=>x[0]!=='GET').map(x=>x[0]),['PATCH']);
