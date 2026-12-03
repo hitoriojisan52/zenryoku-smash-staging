@@ -152,3 +152,9 @@ ChatGPTのプロジェクト指示は安定した共通原則・固有保護条�
 - ユーザーの承認とGitHubでの起動操作を分離する。通常チャットから既存GitHub連携を用い、まずIssue #789の固定コマンドによるオフライン継続性検証の起動を実証する。追加課金・PAT/Secrets・Actions書込権限・環境権限の追加は行わない。[公式イベント](https://docs.github.com/ja/actions/reference/workflows-and-actions/events-that-trigger-workflows#issue_comment)。
 - 起動候補は `.github/workflows/ai-approved-actions.yml` の固定 `ZS_ACTIONS_OFFLINE_V1 continuity <最新main SHA>` のみ。GitHubのjob条件とNodeでrepo/ownerの固定ID、Issue番号、createdイベント、main/checkout/現main、初回attempt、正確なコメント、同版先行要求・実行、結果不明の非再送を照合。第三者/PR/編集/任意コマンドを拒否し、外部環境・業務データ・Secrets・任意workflow起動は行わない。公開コメントに機密値を含めない。GitHub API読み取り限定・runner標準・3分上限・共有排他・常時監視なし。イベントの重複/削除/遅延やrun一覧整合性には限界があるため、これは無害なオフライン検証の実証であり本番の厳密な永続単回実行を保証しない。
 - 実起動・対象版・ログの証拠を得るまでは自動化成功と扱わない。将来の検証環境読取/配備、本番用read-only、変異は各既存安全ゲートと個別承認を維持し、専用許可リスト・実行証拠・重複防止を実装/検証した範囲でのみ拡張する。既存手動workflowの条件を緩めたり、廃止済みworkflowを起動しない。起動結果不明は再送せず、既存実行を照合する。人間の承認はコメントのOWNER属性だけでは証明されないため、最新の会話上の明示承認と永続記録を維持する。
+
+
+### GEN2 — 本番事前確認への限定適用（2026/12/03ユーザー承認）
+
+- #837の固定offline実起動 [run47001193991](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/47001193991) と通常コメントskipを再利用する。既存の本番read-only preflightに `ZS_ACTIONS_READONLY_V1 authorization-check <SHA>`（Secret/Environmentなし認可実証）と `ZS_ACTIONS_READONLY_V1 production-initialization-preflight <SHA>`（既存本番Environment/読取のみ）を追加。通常コメント・第三者・旧版・期限10分超過・rerun拒否。実行前に正確なGitHub run/コメント一覧とmainを照合。同版の先行実読取（手動含む）を拒否。欠測/不明/失敗の無条件再送禁止。通常コメントにより共有本番排他を取得しないよう実preflight jobに同じgroupを設定。認可専用jobは外部環境に触れない。
+- issue_commentをworkflow_dispatchに偽装しない。実イベント照合済みのprocess内capabilityだけをinspectに渡し、deploy/close/DDL/probeには無効。従来手動経路・対象版/Environment・NO_DATA・本番70%等の厳格枠・read-only fetch/SQL制限・CP111・旧47 GAS_ONLY維持。今回run46999407862のROUTES_UNKNOWN解消まで自動readはZone scope/token欠測で外部通信前停止。追加権限は別承認。GitHub読取token以外の追加資格情報を導入せず、本番配備/実データ/公開/任意workflow起動は対象外。環境Secretは認可専用jobには渡さない。人間の承認はChatGPT上の記録で管理し、owner属性だけを個別承認と扱わない。GitHubのイベント遅延/履歴削除・整合性に伴う限界は残るため本番変異に転用しない。
