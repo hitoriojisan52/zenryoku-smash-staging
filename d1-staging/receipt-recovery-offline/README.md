@@ -10,3 +10,6 @@
 
 ## GEN5 runtime wiring candidate
 実Worker upload/lookup・端末journal・監査HMAC・receipt custody・review/management・配備witnessに接続。実行は検証固有の APP_NATIVE_RECEIPT_RECOVERY_V2=true と10→13の正確なschema確認が前提。binding未設定。実DDL/実データ操作なし。配備script migration/activation/allowlist・異常終了時保護・実配備順・並行監査#835の最終整合は残る。統合禁止。
+
+## GEN6 deployment and parallel audit candidate
+現行10 trigger完全一致・署名v2 readiness・旧V1履歴保持・Time Travel point・既存厳格70%/NO_DATAと追加予約・最新main照合・一回の原子DDL・13 trigger/業務snapshot照合・専用bindingの候補。#835監査表示へ未保存終了記録の区分追加（UIは署名証明そのものではない）。実操作未実施。配備は全CI・自己レビュー・最新main/排他/予算確認後のみ。旧pending解除なし。保存済未添付の実データ復旧は別承認。

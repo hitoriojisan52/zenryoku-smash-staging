@@ -43,3 +43,27 @@ const good=make(),plan=activationPlan(inv(good),newProbe);const results=run(good
 const conflict=make(),stale=activationPlan(inv(conflict),newProbe);conflict.exec("INSERT INTO operation_audit VALUES('x','receipt.trash.claim','r','m','{}')");assert.throws(()=>run(conflict,stale));assert.equal(inv(conflict).length,6);
 const rollback=make(),broken=activationPlan(inv(rollback),newProbe);broken.splice(9,0,{sql:'SELECT json_extract(\'broken\',\'$.ok\')',params:[]});assert.throws(()=>run(rollback,broken));assert.equal(inv(rollback).length,6);
 (async()=>{const c={account:'a'.repeat(32),id:'12345678-1234-1234-1234-123456789abc',d1Token:'fictional'};let calls=0;const fake=async(url,opts)=>{calls++;assert.ok(url.endsWith('/d1/database/'+c.id+'/query'));assert.equal(opts.method,'POST');assert.deepEqual(JSON.parse(opts.body),{batch:plan});return {ok:true,redirected:false,json:async()=>({success:true,result:results})};};await executeActivation(c,plan,fake);assert.equal(calls,1);calls=0;await assert.rejects(executeActivation(c,plan,async()=>{calls++;throw Error('lost response');}),/DDL_RESULT_UNKNOWN/);assert.equal(calls,1);await assert.rejects(executeActivation(c,plan,async()=>({ok:true,redirected:false,json:async()=>({success:true,result:results.slice(1)})})),/DDL_RESULT_UNKNOWN/);console.log('Receipt activation: scoped marker, exact atomic DDL, rollback, no retry, flag validation PASS');})().catch(e=>{console.error(e);process.exitCode=1;});
+
+// Recovery activation shares the exact 10-trigger witness and existing atomic DDL API.
+(async()=>{
+ const {receiptRecoveryFromSurface,recoveryActivationRequest,requireRecoveryReady,recoveryActivationPlan}=require('../scripts/receipt-management-deployment.cjs');
+ const recovery=require('../d1-staging/receipt-recovery-offline/migration.cjs'),{receiptRecoverySchemaMatches}=await import('../d1-staging/app-native/receipt-recovery-policy.mjs');
+ const c=make();c.exec(read('d1-staging/app-native/receipt-trash-guards-candidate.sql'));
+ const initial=inv(c),probe={ready:true,protocol:2};
+ const p=recoveryActivationPlan(initial,probe);
+ assert.throws(()=>recoveryActivationPlan(initial,{ready:true,protocol:1}));
+ const expected={GITHUB_REPOSITORY:'hitoriojisan52/zenryoku-smash-staging',GITHUB_REF:'refs/heads/main',GITHUB_RUN_ATTEMPT:'1',GITHUB_EVENT_NAME:'push',GITHUB_WORKFLOW_REF:'hitoriojisan52/zenryoku-smash-staging/.github/workflows/app-native-business-stage.yml@refs/heads/main',GITHUB_RUN_ID:'123',GITHUB_SHA:'a'.repeat(40),ZS_APP_STAGE_MODE:'update-schedule',ZS_APP_STAGE_SETUP_ACTIVATION:'20261124-schedule-test-approved',ZS_APP_STAGE_RECEIPT_RECOVERY_V2:'20261203-receipt-recovery-v2-approved'};
+ assert.equal(recoveryActivationRequest(expected,'update-schedule'),true);for(const v of [{GITHUB_RUN_ATTEMPT:'2'},{GITHUB_REF:'refs/heads/other'},{ZS_APP_STAGE_RECEIPT_MANAGEMENT:'other'}])assert.throws(()=>recoveryActivationRequest({...expected,...v},'update-schedule'));
+ assert.equal(receiptRecoveryFromSurface({settings:{bindings:[binding]}}),false);
+ const recoveryBinding={name:'APP_NATIVE_RECEIPT_RECOVERY_V2',type:'plain_text',text:'true'};
+ assert.throws(()=>receiptRecoveryFromSurface({settings:{bindings:[recoveryBinding]}}));
+ assert.equal(receiptRecoveryFromSurface({settings:{bindings:[binding,recoveryBinding]}}),true);
+ const rollback=make();rollback.exec(read('d1-staging/app-native/receipt-trash-guards-candidate.sql'));const bad=recoveryActivationPlan(inv(rollback),probe);bad.splice(bad.length-1,0,{sql:"SELECT json_extract('bad','$.x')",params:[]});assert.throws(()=>run(rollback,bad));assert.deepEqual(inv(rollback),initial);
+ // Old pending data survives exact DDL; no terminal is manufactured.
+ c.exec("INSERT INTO ledger_rows VALUES('legacy','');INSERT INTO operation_audit VALUES('old-claim','receipt.claim','legacy','member','{}')");
+ const before=c.prepare("SELECT * FROM operation_audit").all();
+ run(c,p);const next=inv(c),state=receiptSchemaState(next);assert.equal(next.length,13);assert.equal(state.recoveryInstalled,true);assert.ok(receiptRecoverySchemaMatches(next));assert.equal(state.extraNames.length,7);assert.deepEqual(c.prepare("SELECT * FROM operation_audit").all(),before);assert.throws(()=>recoveryActivationPlan(next,probe));
+ assert.throws(()=>requireRecoveryReady({enabled:true,state,probe:{ready:true,protocol:1}}));requireRecoveryReady({enabled:true,state,probe});
+ assert.ok(d.setupWitnessSql(tables,true,true,true,true,true,true,true,true,true,true,true).includes("'receipt.abort'"));
+ console.log('Receipt recovery activation: scoped one-time request, exact 10->13, legacy data unchanged, rollback, binding and witness PASS');
+})().catch(e=>{console.error(e);process.exitCode=1;});
