@@ -518,3 +518,95 @@ export async function listReceiptManagement({db,verifiedLineSubject:sub,body:b,a
  await batch(db,[reviewAuth(db,sub,member)]);
  return done({records,counts,next:rows.length>10?records.at(-1).recordId:null});
 }
+
+
+// Optional attachment candidate: no route or activation is wired here.
+// The only receipt.claim written by this protocol is committed atomically
+// with receipt.attach and the ledger pointer. A storage outage cannot leave
+// a new legacy pending claim. Old claims and all existing guards stay intact.
+const optionalStageKinds="'receipt.optional.stage','receipt.optional.ready'";
+export const optionalReceiptDefinitions=Object.freeze([
+ {name:'tr_native_optional_receipt_insert',sql:"CREATE TRIGGER tr_native_optional_receipt_insert BEFORE INSERT ON operation_audit WHEN EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=NEW.operation_id AND operation IN ("+optionalStageKinds+")) BEGIN SELECT RAISE(ABORT,'OPTIONAL_RECEIPT_IMMUTABLE'); END"},
+ {name:'tr_native_optional_receipt_update',sql:"CREATE TRIGGER tr_native_optional_receipt_update BEFORE UPDATE ON operation_audit WHEN OLD.operation IN ("+optionalStageKinds+") OR NEW.operation IN ("+optionalStageKinds+") OR EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=NEW.operation_id AND operation IN ("+optionalStageKinds+")) BEGIN SELECT RAISE(ABORT,'OPTIONAL_RECEIPT_IMMUTABLE'); END"},
+ {name:'tr_native_optional_receipt_delete',sql:"CREATE TRIGGER tr_native_optional_receipt_delete BEFORE DELETE ON operation_audit WHEN OLD.operation IN ("+optionalStageKinds+") BEGIN SELECT RAISE(ABORT,'OPTIONAL_RECEIPT_IMMUTABLE'); END"}
+].map(Object.freeze));
+async function requireOptionalGuards(db,enabled){
+ if(enabled!==true)fail('unavailable');
+ await requireCloseGuards(db);
+ const x=await q(db,"SELECT name,sql FROM sqlite_master WHERE type='trigger' AND name LIKE 'tr_native_optional_receipt_%'").all();
+ if(x?.success!==true||x.results?.length!==optionalReceiptDefinitions.length||!optionalReceiptDefinitions.every(d=>x.results.some(a=>a.name===d.name&&a.sql===d.sql)))fail('unavailable');
+}
+const optionalIds=async(key,operationId)=>({
+ stage:'RS-'+await appNativeHashRequest(key,['receipt.optional.stage.v1',operationId]),
+ ready:'RR-'+await appNativeHashRequest(key,['receipt.optional.ready.v1',operationId])
+});
+const optionalTicket=(key,member,rowId,stageRaw,file)=>appNativeHashRequest(key,['receipt.optional.ticket.v1',member,rowId,stageRaw,file]);
+const optionalRowGuard=(db,r)=>guard(db,"EXISTS(SELECT 1 FROM ledger_rows WHERE row_id=? AND kind IN ('practice','reimbursement') AND status='open' AND version=? AND receipt_file_id=?) AND "+receiptPendingFree+" AND "+trashPendingFree,r.row_id,r.version,r.receipt_file_id,r.row_id,r.row_id);
+const optionalFree=(db,keys)=>guard(db,"NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id IN (?,?,?,?))",...keys);
+const optionalExactAudit=(db,k,kind,member,rowId,raw)=>guard(db,"EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=? AND operation=? AND actor_member_id=? AND target_id=? AND result_json=?)",k,kind,member,rowId,raw);
+const optionalClock=clock=>{const n=clock();if(!Number.isSafeInteger(n)||n<0||n>8640000000000000-60000)fail('unavailable');return n;};
+const optionalSkipped=()=>done({status:'skipped'});
+export async function stageOptionalReceipt({db,verifiedLineSubject:sub,body:b,auditHmacKey:key,store,receiptOptionalEnabled=false,clock=Date.now}={}){
+ exact(b,['operationId','rowId','expectedVersion','fileName','mimeType','base64']);
+ if(!op(b.operationId)||!id(b.rowId)||!version(b.expectedVersion)||!store?.createV2||!store?.probeV2)fail('invalid_input');
+ const member=await actor(db,sub),meta=await normalizeReceipt(b);
+ await requireOptionalGuards(db,receiptOptionalEnabled);
+ const r=await row(db,b.rowId).first();
+ if(!allowedRow(r)||r.status!=='open'||r.version!==b.expectedVersion)fail('conflict');
+ const history=await verifyReceiptCustody(db,r,{auditHmacKey:key});
+ const requestHash=await appNativeHashRequest(key,['receipt.claim',member,b.rowId,r.version,meta]);
+ const marker=await makeMarker(key,b.operationId,requestHash,true),terminalId='RA-'+marker.slice(4);
+ const ids=await optionalIds(key,b.operationId),keys=[b.operationId,terminalId,ids.stage,ids.ready];
+ const claim={protocol:2,requestHash,marker,terminalId,meta,version:r.version,oldFileId:r.receipt_file_id};
+ const start=optionalClock(clock),stage={protocol:1,operationId:b.operationId,expiresAt:start+60000,claim};
+ const raw=JSON.stringify(stage);
+ try{
+  const p=await store.probeV2();if(p?.ready!==true||p.protocol!==2)return optionalSkipped();
+  if(optionalClock(clock)>=stage.expiresAt)return optionalSkipped();
+  // No external create unless the non-locking reservation was acknowledged.
+  // An uncertain reservation remains inert, never replayed.
+  await batch(db,[auth(db,sub,member),optionalRowGuard(db,r),custodyGuard(db,r.row_id,history.raw),optionalFree(db,keys),writeAudit(db,ids.stage,'receipt.optional.stage',member,new Date(start),r.row_id,stage),guard(db,'changes()=1')],true);
+ }catch{return optionalSkipped();}
+ if(optionalClock(clock)>=stage.expiresAt)return optionalSkipped();
+ try{
+  const result=await store.createV2({marker,requestHash,...meta,base64:b.base64});
+  if(result?.status==='not_saved')return optionalSkipped();
+  const f=await verifyFile(store,claim,result?.fileId,result?.verifiedFile);
+  if(f.fileId===r.receipt_file_id||optionalClock(clock)>=stage.expiresAt)return optionalSkipped();
+  const ticket=await optionalTicket(key,member,r.row_id,raw,f.fileId),ready={protocol:1,stageId:ids.stage,fileId:f.fileId,ticket};
+  const at=optionalClock(clock);if(at>=stage.expiresAt)return optionalSkipped();
+  await batch(db,[auth(db,sub,member),optionalRowGuard(db,r),custodyGuard(db,r.row_id,history.raw),optionalExactAudit(db,ids.stage,'receipt.optional.stage',member,r.row_id,raw),guard(db,"NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id IN (?,?,?))",b.operationId,terminalId,ids.ready),writeAudit(db,ids.ready,'receipt.optional.ready',member,new Date(at),r.row_id,ready),guard(db,'changes()=1')],true);
+  // Never return a file ID or an attachment on the upload step.
+  return done({status:'ready',operationId:b.operationId,rowId:r.row_id,ticket});
+ }catch{return optionalSkipped();}
+}
+export async function attachOptionalReceipt({db,verifiedLineSubject:sub,body:b,auditHmacKey:key,store,receiptOptionalEnabled=false,clock=Date.now}={}){
+ exact(b,['operationId','rowId','ticket']);
+ if(!op(b.operationId)||!id(b.rowId)||!hex(b.ticket)||!store?.read)fail('invalid_input');
+ const member=await actor(db,sub);await requireOptionalGuards(db,receiptOptionalEnabled);
+ const ids=await optionalIds(key,b.operationId),a=await audit(db,ids.stage).first(),v=await audit(db,ids.ready).first();
+ if(a?.operation!=='receipt.optional.stage'||v?.operation!=='receipt.optional.ready'||a.actor_member_id!==member||v.actor_member_id!==member||a.target_id!==b.rowId||v.target_id!==b.rowId)fail('conflict');
+ const stage=json(a),ready=json(v),c=stage.claim;
+ exact(stage,['protocol','operationId','expiresAt','claim']);exact(ready,['protocol','stageId','fileId','ticket']);
+ if(stage.protocol!==1||stage.operationId!==b.operationId||ready.protocol!==1||ready.stageId!==ids.stage||!fileId(ready.fileId)||!Number.isSafeInteger(stage.expiresAt)||stage.expiresAt!==Date.parse(a.timestamp_raw)+60000||Date.parse(v.timestamp_raw)<Date.parse(a.timestamp_raw)||Date.parse(v.timestamp_raw)>=stage.expiresAt||optionalClock(clock)>=stage.expiresAt||!await receiptClaimIdentity(key,{operation_id:b.operationId,actor_member_id:member,target_id:b.rowId},c)||ready.ticket!==b.ticket||await optionalTicket(key,member,b.rowId,a.result_json,ready.fileId)!==b.ticket)fail('conflict');
+ const r=await row(db,b.rowId).first();
+ if(!allowedRow(r)||r.status!=='open'||r.version!==c.version||r.receipt_file_id!==c.oldFileId||ready.fileId===r.receipt_file_id)fail('conflict');
+ const history=await verifyReceiptCustody(db,r,{auditHmacKey:key});
+ // One normal final verification, never a recovery or retry after failure.
+ try{await verifyFile(store,c,ready.fileId);}catch{return optionalSkipped();}
+ const at=optionalClock(clock);if(at>=stage.expiresAt)return optionalSkipped();
+ const now=new Date(at),response={rowId:b.rowId,version:r.version+1,receiptAttached:true,replaced:!!r.receipt_file_id};
+ try{
+  await batch(db,[auth(db,sub,member),optionalRowGuard(db,r),custodyGuard(db,r.row_id,history.raw),
+   optionalExactAudit(db,ids.stage,a.operation,member,r.row_id,a.result_json),optionalExactAudit(db,ids.ready,v.operation,member,r.row_id,v.result_json),
+   guard(db,"NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id IN (?,?) OR (operation='receipt.attach' AND json_extract(result_json,'$.fileId')=?)) AND NOT EXISTS(SELECT 1 FROM ledger_rows WHERE receipt_file_id=?)",b.operationId,c.terminalId,ready.fileId,ready.fileId),
+   writeAudit(db,b.operationId,'receipt.claim',member,now,r.row_id,c),guard(db,'changes()=1'),
+   writeAudit(db,c.terminalId,'receipt.attach',member,now,r.row_id,{claimId:b.operationId,requestHash:c.requestHash,meta:c.meta,fileId:ready.fileId,oldFileId:c.oldFileId,response}),guard(db,'changes()=1'),
+   q(db,"UPDATE ledger_rows SET receipt_file_id=?,version=version+1 WHERE row_id=? AND kind IN ('practice','reimbursement') AND status='open' AND version=? AND receipt_file_id=?",ready.fileId,r.row_id,r.version,r.receipt_file_id),guard(db,'changes()=1')],true);
+ }catch{
+  // The final database response can be lost after commit. Never assert
+  // "not attached", never retry. The ordinary ledger read shows actual state.
+  return done({status:'not_confirmed'});
+ }
+ return done({status:'attached',...response});
+}

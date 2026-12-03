@@ -340,5 +340,60 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
  await assert.rejects(()=>verifyReceiptWitness({...witnessInput,ledgers:finalRows,audits:forgedClose,trashGuardsInstalled:true,closeGuardsInstalled:true}));
  console.log('Receipt legacy close: exact 13->16, admin permission, signed freeze, immutable terminal, no finance mutation, retry with new marker PASS');
  console.log('Native receipt superseded trash / protected current and archived / cross-reference / unknown-result reconciliation: PASS (SQLite + fictional storage)');
+
+ // Optional receipt candidate uses the real adapter + existing 16 guards.
+ // All fixtures here are fictional. No route or deployment is activated.
+ {
+  const {stageOptionalReceipt,attachOptionalReceipt,optionalReceiptDefinitions}=await import('../d1-staging/app-native/receipt.mjs');
+  const fixed=Date.parse('2026-12-03T02:00:00Z');let tick=fixed;
+  const opt={...v2args,receiptOptionalEnabled:true,clock:()=>tick};
+  const body=op=>({...b,rowId:recoveryRow,expectedVersion:row(recoveryRow).version,operationId:op});
+  const stage=(b,extra={})=>stageOptionalReceipt({...opt,body:b,...extra});
+  const attach=(r,extra={})=>attachOptionalReceipt({...opt,body:{operationId:r.operationId,rowId:r.rowId,ticket:r.ticket},...extra});
+  await assert.rejects(()=>stage(body('OP-OPTIONAL-NO-GUARD')));
+  for(const d of optionalReceiptDefinitions)s.exec(d.sql);
+  assert.equal(inventory().length,16);
+  await assert.rejects(()=>stage(body('OP-OPTIONAL-DISABLED'),{receiptOptionalEnabled:false}));
+  await assert.rejects(()=>stage(body('OP-OPTIONAL-UNAUTH'),{verifiedLineSubject:ordinary}));
+  const pending=()=>s.prepare("SELECT COUNT(*) n FROM operation_audit c WHERE c.operation='receipt.claim' AND NOT EXISTS(SELECT 1 FROM operation_audit a WHERE a.operation_id=json_extract(c.result_json,'$.terminalId'))").get().n;
+  assert.equal(pending(),0);
+  const old=row(recoveryRow),lost=body('OP-OPTIONAL-LOST-01'),startCalls=v2Calls;
+  mode='lost-after-write';
+  assert.deepEqual((await stage(lost)).data,{status:'skipped'});
+  assert.equal(v2Calls,startCalls+1);assert.equal(pending(),0);
+  assert.deepEqual(row(recoveryRow),old);
+  // Same request never invokes Drive twice, even if its first response vanished.
+  assert.deepEqual((await stage(lost)).data,{status:'skipped'});assert.equal(v2Calls,startCalls+1);
+  await changeLedger({...args,now:new Date(tick),body:{action:'edit',kind:'reimbursement',rowId:recoveryRow,expectedVersion:old.version,operationId:'OP-OPTIONAL-FIN-EDIT',date:'2026-12-03',item:'架空復旧',payee:'架空',amount:51}});
+  assert.equal(row(recoveryRow).expense_yen,51);assert.equal(row(recoveryRow).receipt_file_id,old.receipt_file_id);assert.equal(pending(),0);
+  mode='reject';assert.deepEqual((await stage(body('OP-OPTIONAL-ACL-01'))).data,{status:'skipped'});assert.equal(pending(),0);
+  mode='success';const stale=(await stage(body('OP-OPTIONAL-STALE-01'))).data;
+  assert.equal(stale.status,'ready');assert.equal(Object.hasOwn(stale,'fileId'),false);assert.equal(pending(),0);
+  assert.throws(()=>s.exec("UPDATE operation_audit SET result_json='{}' WHERE operation='receipt.optional.stage'"),/OPTIONAL_RECEIPT_IMMUTABLE/);
+  assert.throws(()=>s.exec("DELETE FROM operation_audit WHERE operation='receipt.optional.ready'"),/OPTIONAL_RECEIPT_IMMUTABLE/);
+  const stageRecord=s.prepare("SELECT * FROM operation_audit WHERE operation='receipt.optional.stage' LIMIT 1").get();
+  assert.throws(()=>s.prepare("INSERT OR REPLACE INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,'ledger.change','M-SYN',?,?,'{}')").run(stageRecord.operation_id,stageRecord.timestamp_raw,recoveryRow),/OPTIONAL_RECEIPT_IMMUTABLE/);
+  // Finance can change during a staged upload. Old ticket cannot attach.
+  s.prepare("UPDATE ledger_rows SET version=version+1 WHERE row_id=?").run(recoveryRow);
+  await assert.rejects(()=>attach(stale));assert.equal(pending(),0);
+  const expired=(await stage(body('OP-OPTIONAL-EXPIRY-01'))).data;tick+=60000;
+  await assert.rejects(()=>attach(expired));assert.equal(pending(),0);
+  const fresh=(await stage(body('OP-OPTIONAL-SUCCESS-01'))).data,preAttach=row(recoveryRow);
+  assert.equal(fresh.status,'ready');await assert.rejects(()=>attach(fresh,{verifiedLineSubject:ordinary}));
+  await assert.rejects(()=>attach({...fresh,ticket:'0'.repeat(64)}));
+  const result=(await attach(fresh)).data;assert.equal(result.status,'attached');assert.equal(result.replaced,true);
+  assert.equal(row(recoveryRow).version,preAttach.version+1);assert.equal(row(recoveryRow).expense_yen,preAttach.expense_yen);assert.equal(row(recoveryRow).balance_yen,preAttach.balance_yen);
+  assert.equal(pending(),0);await assert.rejects(()=>attach(fresh));
+  await verifyReceiptCustody(db,row(recoveryRow),{...args,external:true});
+  // Simulate a response lost after the actual atomic DB transaction.
+  const last=(await stage(body('OP-OPTIONAL-DB-LOSS-01'))).data;
+  const losingDb={...db,batch:async stmts=>{const out=await db.batch(stmts);if(stmts.length>=8)throw Error('response lost after commit');return out;}};
+  const beforeLoss=row(recoveryRow);
+  assert.deepEqual((await attach(last,{db:losingDb})).data,{status:'not_confirmed'});
+  assert.equal(row(recoveryRow).version,beforeLoss.version+1);assert.equal(pending(),0);
+  await verifyReceiptCustody(db,row(recoveryRow),{...args,external:true});
+  console.log('Optional receipt candidate: nonblocking stage, no replay, finance edit, expiry, CAS, immutable stage and atomic attach PASS');
+ }
+
  console.log('Native receipt claim / attach / replacement / authenticated read / unknown result: PASS (SQLite + fictional storage)');
 })().catch(e=>{console.error(e);process.exitCode=1;});
