@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict');
 const {spec}=require('../scripts/app-native-production-target.cjs');
 const {closedPackage}=require('../scripts/app-native-production-initialization-package.cjs');
-const {validateContext,uploadForm,verifyBindings,verifyContent,createTransport,inspectVersionInventory}=require('../scripts/app-native-production-initialization-transport.cjs');
+const {validateContext,uploadForm,verifyBindings,verifyContent,createTransport,inspectVersionInventory,buildClosedVersionRequest,verifyClosedVersionReadback}=require('../scripts/app-native-production-initialization-transport.cjs');
 const revision='a'.repeat(40),account='b'.repeat(32),workerId='c'.repeat(32),databaseId='aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',token='t'.repeat(48);
 const env={GITHUB_REPOSITORY:'hitoriojisan52/zenryoku-smash-staging',GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_RUN_ATTEMPT:'1',GITHUB_SHA:revision,ZS_APP_PROD_EXPECTED_SHA:revision,ZS_APP_PROD_FREE_CONFIRMED:'true',ZS_APP_PROD_SCOPE_CONFIRMED:'true',ZS_APP_PROD_ACCOUNT_ID:account,ZS_APP_PROD_BOOTSTRAP_TOKEN:token};
 const now=Date.parse('2026-12-03T00:00:00Z'),quota={withinReserve:true,day:'2026-12-03',observedAt:new Date(now).toISOString(),rowsRead:0,rowsWritten:0};
@@ -74,6 +74,23 @@ function mock({publicEnabled=false,previewEnabled=false,installed=null,routeUnkn
  const lateTransport=createTransport(env,'deploy',{fetcher:late.fetcher,proveMain:async()=>true,now:()=>time,authorizeMutation:async()=>{permitCalls++;time=now+300001;return true}});
  await reject(()=>lateTransport.uploadClosed(a),/QUOTA/);eq(permitCalls,1);eq(late.calls.filter(x=>x[0]!=='GET').length,0);
  time=now;await reject(()=>lateTransport.uploadClosed(a),/MUTATION_REPEAT_NO_RETRY/);eq(permitCalls,1);eq(late.calls.filter(x=>x[0]!=='GET').length,0);
+
+ // Version-first representation is independent of the legacy PUT. No live
+ // call, deployment or permission is created by this test or helper.
+ const candidate={...pack,metadata:{...pack.metadata,observability:{enabled:false}}};
+ const versionRequest=buildClosedVersionRequest(candidate,workerId);
+ eq(versionRequest.path,'/workers/workers/'+workerId+'/versions?deploy=false');
+ eq(versionRequest.body.main_module,main);eq(versionRequest.body.cache_options,{enabled:false});
+ eq(Buffer.from(versionRequest.body.modules[0].content_base64,'base64').toString('utf8'),pack.modules[main]);
+ eq(Object.hasOwn(versionRequest.body,'observability'),false);
+ throws(()=>buildClosedVersionRequest({...candidate,metadata:{...candidate.metadata,assets:{}}},workerId));
+ throws(()=>buildClosedVersionRequest({...candidate,metadata:{...candidate.metadata,bindings:candidate.metadata.bindings.map(b=>b.name==='APP_NATIVE_BUSINESS_ENABLED'?{...b,text:'true'}:b)}},workerId));
+ const versionId='aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',version={id:versionId,number:1,urls:[],...versionRequest.body,bindings:versionRequest.body.bindings.map(({text,...b})=>b.type==='secret_text'?b:{...b,...(text!==undefined?{text}:{})})},worker={id:workerId,name:spec.worker,deployed_on:null,subdomain:{enabled:false,previews_enabled:false}};
+ const vr={version,versionId,worker,workerId,pack:candidate};
+ eq(verifyClosedVersionReadback(vr),{state:'closed-version-verified',deploymentAllowed:false,publicationAllowed:false});
+ for(const v of [{...version,urls:['https://example.invalid']},{...version,urls:undefined},{...version,number:2},{...version,modules:[]},{...version,cache_options:{enabled:true}},{...version,bindings:version.bindings.slice(1)}])throws(()=>verifyClosedVersionReadback({...vr,version:v}));
+ for(const w of [{...worker,deployed_on:'now'},{...worker,subdomain:{enabled:true,previews_enabled:false}},{...worker,subdomain:{enabled:false,previews_enabled:true}}])throws(()=>verifyClosedVersionReadback({...vr,worker:w}));
+
  const zoneScope={ZS_APP_PROD_ZONE_SCOPE_CONFIRMED:'true',ZS_APP_PROD_ZONE_READ_TOKEN:token};
  m=setup('deploy',{missingScript:true},zoneScope);eq(await m.t.uploadClosed(a),true);eq(m.calls.filter(x=>x[0]!=='GET').map(x=>x[0]),['PUT']);
  m=setup('inspect',{routeUnknown:true},zoneScope);eq((await m.t.surface()).routesEmpty,true);

@@ -1723,6 +1723,62 @@ const {DatabaseSync}=require('node:sqlite');
    for(const p of ['receipt-guards-candidate.sql','receipt-trash-guards-candidate.sql'])sql.exec(fs.readFileSync(path.join(root,'d1-staging/app-native',p),'utf8'));
    const list=await invoke('manage-list',head,on);assert.equal(list.status,200);assert.deepEqual((await list.json()).data.records,[]);
    for(const route of routes.slice(1))assert.equal((await invoke(route,head,on,{rowId:'R-fictional',attachmentId:'RA-'+'f'.repeat(64)})).status,409);
+   // Real HTTP handler, isolated SQLite clone, signed fictional GAS.
+   // Keep the original shared fixture untouched, including sessions/audits.
+   const tmp=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'zs-receipt-close-http-')),copy=path.join(tmp,'fixture.sqlite'),original=sql;
+   original.prepare('VACUUM INTO ?').run(copy);
+   sql=new DatabaseSync(copy);sql.exec('PRAGMA foreign_keys=ON');
+   try{
+    const {recoveryActivationPlan,closeActivationPlan}=require('../scripts/receipt-management-deployment.cjs');
+    const inv=()=>sql.prepare("SELECT name,sql FROM sqlite_master WHERE type='trigger' AND name LIKE 'tr_native_receipt_%'").all();
+    const activate=plan=>{sql.exec('BEGIN');try{for(const x of plan){const st=sql.prepare(x.sql);if(x.sql.startsWith('SELECT '))assert.equal(st.get(...x.params).authorized,1);else st.run(...x.params);}sql.exec('COMMIT');}catch(e){sql.exec('ROLLBACK');throw e;}};
+    activate(recoveryActivationPlan(inv(),{ready:true,protocol:2}));
+    const stageOrigin=stageContext.origin,stageHeaders={...head,origin:stageOrigin};
+    let remoteCalls=0,revokeAfterClose=false;
+    const closeCount=()=>sql.prepare("SELECT COUNT(*) n FROM operation_audit WHERE operation='receipt.close'").get().n;
+    const stageDb={...db,async batch(stmts){const before=closeCount(),result=await db.batch(stmts);if(revokeAfterClose&&closeCount()>before){revokeAfterClose=false;sql.exec('UPDATE app_liff_sessions SET revoked_at=1 WHERE revoked_at IS NULL');}return result;}};
+    const stageEnv={...closeFlags,APP_NATIVE_BFF_DB:stageDb,APP_NATIVE_BFF_ORIGIN:stageOrigin,LINE_LOGIN_CHANNEL_ID:stageContext.clientId,APP_NATIVE_LIFF_ID:stageContext.clientId+'-TestApp123'};
+    const sign=(domain,body)=>createHmac('sha256',stageEnv.APP_NATIVE_RECEIPT_GAS_KEY).update(domain+'\n'+body).digest('hex');
+    const fakeReceipt=async(url,opts)=>{
+     remoteCalls++;assert.equal(url,stageEnv.APP_NATIVE_RECEIPT_GAS_URL);assert.equal(opts.method,'POST');
+     const e=JSON.parse(opts.body);assert.equal(e.mac,sign('zs-receipt-request-v1',e.body));const request=JSON.parse(e.body);
+     const {marker,requestHash}=request.payload;let data;
+     if(request.action==='find'){assert.equal(request.payload.diagnose,true);data={status:'unknown',diagnostic:{fence:'unknown',observation:'none'}};}
+     else if(request.action==='close-legacy'){const reason='ADMIN_CLOSE_NO_FILE_OBSERVED';data={protocol:1,status:'closed_unknown',marker,requestHash,reason,proofMac:sign('zs-receipt-legacy-close-v1',JSON.stringify([1,marker,requestHash,reason]))};}
+     else throw Error('unexpected fictional GAS operation');
+     const body=JSON.stringify({v:1,nonce:request.nonce,action:request.action,ok:true,data});return Response.json({body,mac:sign('zs-receipt-response-v1',body)});
+    };
+    const stageCall=(route,b,h=stageHeaders,e=stageEnv,method='POST')=>handle(new Request(stageOrigin+P+route,{method,headers:h,...(b===undefined?{}:{body:JSON.stringify(b)})}),e,{clock:()=>now,fetchImpl:async()=>{throw Error('external LINE request forbidden');},receiptFetchImpl:fakeReceipt});
+    const stageSession=await stageCall('auth/session',undefined,stageHeaders,stageEnv,'GET');assert.equal(stageSession.status,200);assert.equal((await stageSession.json()).data.receiptLegacyCloseAvailable,true);
+    assert.equal((await stageCall('receipt/review-close',closeBody,{...lh,origin:stageOrigin})).status,401);
+    assert.equal((await stageCall('receipt/review-close',closeBody,{...stageHeaders,'x-csrf-token':'wrong'})).status,403);
+    assert.equal((await stageCall('receipt/review-close',closeBody,{...stageHeaders,origin:'https://foreign.invalid'})).status,403);
+    assert.equal((await stageCall('receipt/review-close',closeBody,stageHeaders,{...stageEnv,APP_NATIVE_RECEIPT_LEGACY_CLOSE_ENABLED:'false'})).status,404);
+    assert.equal((await stageCall('receipt/review-close',closeBody)).status,503,'missing exact 16 triggers');
+    assert.equal(remoteCalls,0);
+    activate(closeActivationPlan(inv(),{ready:true,protocol:1,permanentFence:true}));assert.equal(inv().length,16);
+    assert.equal((await stageCall('receipt/review-close',{...closeBody,confirm:'wrong'})).status,400);
+    assert.equal((await stageCall('receipt/review-close',closeBody)).status,404);
+    const {uploadReceipt}=await import('../d1-staging/app-native/receipt.mjs');
+    const prepareLegacy=async suffix=>{
+     const rowId='R-SYN-HTTP-LEGACY-'+suffix,operationId='OP-SYN-HTTP-LEGACY-'+suffix;
+     sql.prepare("INSERT INTO ledger_rows(row_id,ledger_date,label,income_yen,expense_yen,balance_yen,kind,status,version,created_by_member_id) VALUES(?,'2026-11-24','架空支出',0,100,900,'reimbursement','open',1,?)").run(rowId,dev);
+     await assert.rejects(()=>uploadReceipt({db,verifiedLineSubject:sub,now,auditHmacKey:stageEnv.APP_NATIVE_AUDIT_HMAC_KEY,store:{create:async()=>{throw Error('fictional unknown');},read:async()=>{throw Error('no file');}},body:{rowId,operationId,expectedVersion:1,fileName:'fictional.pdf',mimeType:'application/pdf',base64:Buffer.from('%PDF-1.4\nfictional').toString('base64')}}),e=>e.code==='result_unknown');
+     assert.equal(sql.prepare("SELECT COUNT(*) n FROM operation_audit WHERE operation_id=? AND operation='receipt.claim'").get(operationId).n,1);
+     return {rowId,operationId,expectedVersion:1};
+    };
+    const legacy=await prepareLegacy('01'),ledgerSnapshot=()=>JSON.stringify(sql.prepare('SELECT * FROM ledger_rows ORDER BY row_id').all()),before=ledgerSnapshot();
+    const inspected=await stageCall('receipt/review-inspect',{operationId:legacy.operationId});assert.equal(inspected.status,200);assert.equal((await inspected.json()).data.closeEligible,true);
+    const body={operationId:legacy.operationId,confirm:'close_legacy_unknown'},closed=await stageCall('receipt/review-close',body);assert.equal(closed.status,200);assert.deepEqual((await closed.json()).data,{status:'closed_unknown',...legacy});
+    assert.equal(ledgerSnapshot(),before);assert.equal(closeCount(),1);assert.equal(remoteCalls,2);
+    const replay=await stageCall('receipt/review-close',body);assert.equal(replay.status,200);assert.deepEqual((await replay.json()).data,{status:'closed_unknown',...legacy});assert.equal(remoteCalls,2);
+    const lookup=await stageCall('receipt/lookup',legacy);assert.equal(lookup.status,200);assert.deepEqual((await lookup.json()).data,{status:'closed_unknown',...legacy});
+    const second=await prepareLegacy('02'),beforeSecond=ledgerSnapshot();revokeAfterClose=true;
+    const unknown=await stageCall('receipt/review-close',{operationId:second.operationId,confirm:'close_legacy_unknown'});
+    assert.equal(unknown.status,503);assert.equal((await unknown.json()).error,'result_unknown');assert.equal(closeCount(),2);assert.equal(ledgerSnapshot(),beforeSecond);assert.equal(remoteCalls,3);
+    assert.equal((await stageCall('receipt/review-close',{operationId:second.operationId,confirm:'close_legacy_unknown'})).status,401);assert.equal(remoteCalls,3);
+    console.log('Legacy receipt closure authenticated stage HTTP: flag, session/CSRF/origin, exact schema, signed close, replay lookup, post-commit revocation and unchanged ledger PASS');
+   }finally{sql.close();sql=original;fs.rmSync(tmp,{recursive:true,force:true});}
   }finally{for(const x of sql.prepare("SELECT name FROM sqlite_master WHERE type='trigger' AND name LIKE 'tr_native_receipt_%'").all())sql.exec('DROP TRIGGER '+x.name);}
   console.log('Receipt management HTTP gate: disabled, anonymous, CSRF, developer, missing guards and authenticated list PASS');
  }

@@ -31,3 +31,6 @@ Explicit legacy unknown closure, permanent old GAS marker freeze under script lo
 
 ## GEN16 stage activation candidate
 GEN15 CI5/5. Exact 13→16 deployment witness/allowlist, strict reserve and latest-main check, signed permanent fence readiness, immutable custody and original existing data snapshot, explicit dedicated marker (not used yet), no implicit activation or actual closure. Browser regressions cover disabled/ineligible/cancel/revocation/lost response and explicit fresh confirmation. CI and deployment remain separate; do not use the activation marker until tested and GAS capability observed. No production/actual claim mutation.
+
+## GEN17 integrated candidate
+GEN16 CI5/5; merge latest main without overwriting #858 fault isolation or production preparation. Added real authenticated BFF HTTP test with isolated SQLite clone and signed fictional GAS, exact 16-trigger migration, matching terminal lookup, commit-then-session-revocation returns unknown without duplicate remote call. No actual data, DDL, activation or production change. Final CI and staged deployment remain separate.

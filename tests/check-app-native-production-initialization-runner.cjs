@@ -1,6 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),{DatabaseSync}=require('node:sqlite');
-const {createClosedUploadExecutor,verifyPrivateInputs}=require('../scripts/app-native-production-initialization-runner.cjs');
+const {createClosedUploadExecutor,verifyPrivateInputs,buildPrivateManifest,prepareConfirmedPrivateManifest,verifyReceiptSource,verifyRecordedEvidence,readRecordedEvidence}=require('../scripts/app-native-production-initialization-runner.cjs');
 const {targetCommitment,workflow,environment,job}=require('../scripts/app-native-production-initialization-execution.cjs');
 const {buildPlan}=require('../scripts/app-native-production-schema.cjs');
 const {spec}=require('../scripts/app-native-production-target.cjs');
@@ -19,7 +19,51 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
 (async()=>{
  let n=0;const eq=(a,b)=>{assert.deepEqual(a,b);n++},reject=async(f,r)=>{await assert.rejects(f,r);n++},throws=(f,r)=>{assert.throws(f,r);n++};
  eq(verifyPrivateInputs(inputs),permit.targetHash);
+
+ // Fictional IDs only; the real entry point never accepts these test pins.
+ const {createHash}=require('node:crypto');
+ const manifestInputs={revision,target,receipt:{deploymentId:privateTarget.receiptDeploymentId,folderId:privateTarget.receiptFolderId},protectedInventory:privateTarget.protected,line,ownerLineUserId:inputs.ownerLineUserId};
+ const pins={targetHash:permit.targetHash,receiptFolderHash:createHash('sha256').update(manifestInputs.receipt.folderId,'utf8').digest('hex')};
+ const assembled=buildPrivateManifest(manifestInputs,pins);
+ eq(assembled,privateTarget);
+ eq(verifyPrivateInputs({...inputs,privateTarget:assembled}),permit.targetHash);
+ eq(Object.hasOwn(assembled,'ownerLineUserId'),false);
+ eq(Object.hasOwn(assembled,'lineSecret'),false);
+ eq(assembled.protected===privateTarget.protected,false);
+ throws(()=>prepareConfirmedPrivateManifest(manifestInputs),/MANIFEST_INFRASTRUCTURE/);
+ throws(()=>buildPrivateManifest({...manifestInputs,target:{...target,workerId:'e'.repeat(32)}},pins),/MANIFEST_INFRASTRUCTURE/);
+ throws(()=>buildPrivateManifest({...manifestInputs,receipt:{...manifestInputs.receipt,folderId:'wrong-folder'}},pins),/MANIFEST_RECEIPT/);
+ throws(()=>buildPrivateManifest({...manifestInputs,receipt:{...manifestInputs.receipt,deploymentId:privateTarget.protected.receiptDeploymentIds[0]}},pins),/REUSED_receiptDeploymentId/);
+ throws(()=>buildPrivateManifest({...manifestInputs,protectedInventory:{...privateTarget.protected,accountIds:[account]}},pins),/REUSED_accountId/);
+ throws(()=>buildPrivateManifest({...manifestInputs,line:{...line,loginProviderId:'9000000000'}},pins),/LINE_TARGET/);
+ throws(()=>buildPrivateManifest({...manifestInputs,ownerLineUserId:'invalid'},pins),/PRIVATE_IDENTITY/);
+ throws(()=>buildPrivateManifest({...manifestInputs,revision:'wrong'},pins),/FORMAT_revision/);
+
  for(const x of [{privateTarget:{...privateTarget,loginChannelId:'9000000001',fullLiffId:'9000000001-abcdef'}},{expectedTarget:{...target,databaseId:'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'}},{ownerLineUserId:'invalid'},{seed:'short'}])throws(()=>verifyPrivateInputs({...inputs,...x}),/PRIVATE_/);
+
+ const historicalSha='d34bbe51a4d2bb2c48bbdf0fae3ccfbdb49738d1',historicalRun={id:46925184659,workflow_id:438450477,head_sha:historicalSha,path:'.github/workflows/app-native-production-receipt.yml',head_branch:'main',event:'workflow_dispatch',run_attempt:1,status:'completed',conclusion:'success',repository:{id:repoId},head_repository:{id:repoId}};
+ const historicalJobs={total_count:2,jobs:[{id:143617815313,name:'commitment',run_id:historicalRun.id,head_sha:historicalSha,status:'completed',conclusion:'success'},{id:143617978604,name:'connect-existing',run_id:historicalRun.id,head_sha:historicalSha,status:'completed',conclusion:'success',steps:[{name:'Verify existing organization deployment and signed capability',status:'completed',conclusion:'success'}]}]};
+ const historyComments=[{id:7321067414,at:'2026-12-01T18:30:52Z',body:'Messaging API channel=2012596717、provider「全力☆スマッシュ」=2005805063、bot basic ID=@983lkprz。実画面報告でありAPI読戻しではない。'},{id:7346180242,at:'2026-12-02T12:59:12Z',body:'本番Full LIFF 2012934945-MPGHJQwN、endpoint https://zenryoku-smash-app-prd.zensuma.workers.dev/d1-app/liff/。Web app ON、callback一致、旧公式@983lkprz連携'}].map(x=>({id:x.id,issue_url:'https://api.github.com/repos/'+repo+'/issues/517',author_association:'OWNER',user,created_at:x.at,updated_at:x.at,body:x.body}));
+ const history={run:historicalRun,jobs:historicalJobs,comments:historyComments,read};
+ eq(verifyReceiptSource(read),true);
+ const proof=verifyRecordedEvidence(history);
+ eq(proof,{receiptHistoryVerified:true,receiptCurrentDeploymentVerified:false,lineConsoleEvidenceVerified:true,lineAuthenticationVerified:false,deploymentAllowed:false});
+ throws(()=>verifyRecordedEvidence({...history,run:{...historicalRun,run_attempt:2}}),/RECEIPT_HISTORY/);
+ throws(()=>verifyRecordedEvidence({...history,run:{...historicalRun,head_sha:revision}}),/RECEIPT_HISTORY/);
+ throws(()=>verifyRecordedEvidence({...history,jobs:{...historicalJobs,total_count:3}}),/RECEIPT_HISTORY/);
+ throws(()=>verifyRecordedEvidence({...history,jobs:{...historicalJobs,jobs:historicalJobs.jobs.map(j=>({...j,steps:[]}))}}),/RECEIPT_HISTORY/);
+ throws(()=>verifyRecordedEvidence({...history,comments:historyComments.map(c=>({...c,updated_at:'2026-12-03T00:00:00Z'}))}),/LINE_HISTORY/);
+ throws(()=>verifyRecordedEvidence({...history,comments:historyComments.map(c=>({...c,body:'unknown'}))}),/LINE_HISTORY/);
+ throws(()=>verifyReceiptSource(p=>p.endsWith('Code.gs')?read(p)+'\n// drift\n':read(p)),/RECEIPT_SOURCE_DRIFT/);
+ let historicalReads=[];const historicalFetcher=async(url,o)=>{
+  eq(o.method,'GET');eq(o.redirect,'manual');eq(o.headers.authorization,'Bearer '+token);historicalReads.push(url);
+  if(url.endsWith('/actions/runs/46925184659'))return new Response(JSON.stringify(historicalRun));
+  if(url.endsWith('/actions/runs/46925184659/jobs?per_page=100'))return new Response(JSON.stringify(historicalJobs));
+  const c=historyComments.find(c=>url.endsWith('/issues/comments/'+c.id));if(!c)throw Error('unexpected');return new Response(JSON.stringify(c));
+ };
+ eq(await readRecordedEvidence({token,read,fetcher:historicalFetcher}),proof);eq(historicalReads.length,4);
+ await reject(()=>readRecordedEvidence({token,read,fetcher:async()=>new Response('',{status:403})}),/EVIDENCE_READ/);
+
  const exercise=async variant=>{
   const db=new DatabaseSync(':memory:');let current=null,puts=0,sql=0,analytics=0,permitReads=0,receipts=0,lines=0;
   try{
