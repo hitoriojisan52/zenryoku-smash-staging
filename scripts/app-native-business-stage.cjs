@@ -58,6 +58,7 @@ const {verifyReceiptWitness,diagnosePendingReceipt}=require('./app-native-receip
 const {receiptSchemaState,requireReceiptManagementReady,receiptManagementFromSurface,activationRequest,activationPlan,executeActivation,receiptRecoveryFromSurface,recoveryActivationRequest,requireRecoveryReady,recoveryActivationPlan,receiptCloseFromSurface,closeActivationRequest,requireCloseReady,closeActivationPlan}=require('./receipt-management-deployment.cjs');
 const financeDeployment=require('./finance-recovery-deployment.cjs');
 const optionalDeployment=require('./optional-receipt-deployment.cjs');
+const {verifyOptionalRollout}=require('./optional-receipt-rollout.cjs');
 const receiptGuardState=(c,conf)=>receiptSchemaState(query(c,conf,"SELECT name,sql FROM sqlite_master WHERE type='trigger' AND name LIKE 'tr_native_receipt_%'"));
 const {ensureLiff,idOk,ensureTallLiff}=require('./app-native-liff-provision.cjs');
 const matchFixture=require('./app-native-match-fixture.cjs');
@@ -1053,11 +1054,12 @@ function optionalSurfaceDigest(surface){
  const stable=x=>x.map(v=>Object.fromEntries(Object.entries(v).sort(([a],[b])=>a.localeCompare(b)))).sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b)));
  return crypto.createHash('sha256').update(JSON.stringify([stable(bindings.filter(v=>v.name!==optionalDeployment.flag)),stable(secrets),cron])).digest('hex');
 }
-async function runOptionalReceiptStage({c,conf,bundle,pdfAssets,prior,bindingArgs,schemaMode,assets,verifyRollout,verifyQuota,env=process.env,fetcher=fetch}={}){
+async function runOptionalReceiptStage({c,conf,bundle,pdfAssets,prior,bindingArgs,schemaMode,assets,verifyQuota,env=process.env,fetcher=fetch}={}){
  // Only called from the existing serialized approved stage activation job.
- // The caller must provide the real verified predecessor proof and complete
- // shared-budget admission, including every additional query in this bridge.
- if(typeof verifyRollout!=='function'||typeof verifyQuota!=='function'||!Array.isArray(bindingArgs)||bindingArgs.length!==11||!schemaMode||!pdfAssets||typeof assets?.['live.js']!=='string'||typeof assets?.['d1-live-transport.js']!=='string')stop('OPTIONAL_RECEIPT_BRIDGE_SCOPE');
+ // The real predecessor is verified here from its immutable pin, never
+ // accepted from the caller. The serialized job must supply complete shared
+ // budget admission, including every additional query in this bridge.
+ if(typeof verifyQuota!=='function'||!Array.isArray(bindingArgs)||bindingArgs.length!==11||!schemaMode||!pdfAssets||typeof assets?.['live.js']!=='string'||typeof assets?.['d1-live-transport.js']!=='string')stop('OPTIONAL_RECEIPT_BRIDGE_SCOPE');
  const [approval,liffId,complete,memberState,guestState,receiptUrl,longState,developerState,pinState,masterState,expectedBot]=bindingArgs;
  if(!complete||!memberState||!guestState||!receiptUrl||!longState||!developerState||!pinState||!masterState||!expectedBot||liffId!=='2012771887-50YzlwL5'||!financeDeployment.financeRecoveryFromSurface(prior)||optionalDeployment.optionalFromSurface(prior))stop('OPTIONAL_RECEIPT_BRIDGE_SCOPE');
  const surfaceHash=optionalSurfaceDigest(prior);
@@ -1087,7 +1089,7 @@ async function runOptionalReceiptStage({c,conf,bundle,pdfAssets,prior,bindingArg
   }
   return true;
  };
- return optionalDeployment.runOptionalActivation({c,env,verifyRollout,verifyQuota,assertMain,observe,
+ return optionalDeployment.runOptionalActivation({c,env,verifyRollout:()=>verifyOptionalRollout(env,{fetcher}),verifyQuota,assertMain,observe,
   bookmark:()=>cf(c,c.d1Token,'/d1/database/'+c.id+'/time_travel/bookmark',fetcher),
   probe:async()=>{const store=await receiptStore(c,receiptUrl);return {v2:await store.probeV2(),close:await store.probeClose()};},
   enableFlag:()=>upload(c,bundle,fetcher,{preserve:true,pdfAssets,enableOptionalReceipt:true}),
