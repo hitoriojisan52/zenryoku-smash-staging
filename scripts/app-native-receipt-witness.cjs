@@ -9,7 +9,7 @@ const op=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{12,80}$/.test(x);
 const version=x=>Number.isSafeInteger(x)&&x>=0&&x<Number.MAX_SAFE_INTEGER;
 const mime={'application/pdf':/\.pdf$/i,'image/png':/\.png$/i,'image/jpeg':/\.jpe?g$/i,'image/webp':/\.webp$/i};
 function parse(s){try{return JSON.parse(s);}catch{fail();}}
-async function verifyReceiptWitness({ledgers,audits,archives,known,auditKey,trashGuardsInstalled=false}){
+async function verifyReceiptWitness({ledgers,audits,archives,known,auditKey,trashGuardsInstalled=false,closeGuardsInstalled=false}){
  if(![ledgers,audits,archives,known].every(Array.isArray)||!hex(auditKey))fail();
  const {verifyReceiptCustody,receiptCustodySql,receiptClaimIdentity}=await import('../d1-staging/app-native/receipt.mjs');
  const {appNativeHashRequest:hmac}=await import('../d1-staging/app-native/schedule-add.mjs');
@@ -34,6 +34,7 @@ async function verifyReceiptWitness({ledgers,audits,archives,known,auditKey,tras
   }
  }
  const receiptAudits=audits.filter(x=>['receipt.claim','receipt.attach','receipt.abort','receipt.close','receipt.trash.claim','receipt.trash.done'].includes(x.operation));
+ if(receiptAudits.some(a=>a.operation==='receipt.close')&&(!trashGuardsInstalled||closeGuardsInstalled!==true))fail();
  const byRow=new Map();
  for(const a of receiptAudits){
   if(!rows.has(a.target_id)||!actors.has(a.actor_member_id)||!op(a.operation_id)||ops.has(a.operation_id)||!Number.isFinite(Date.parse(a.timestamp_raw)))fail();

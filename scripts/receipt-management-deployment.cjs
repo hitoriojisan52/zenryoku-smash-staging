@@ -95,6 +95,23 @@ function recoveryActivationPlan(actual,probe){
  const after=recoveryDefinitions(actual);
  return [guard(inventory+'=10 AND '+pristine),...actual.map(exact),...plan(actual).map(sql=>q(sql)),guard(inventory+'=13 AND '+pristine),...after.map(exact)];
 }
+const closeFlag='APP_NATIVE_RECEIPT_LEGACY_CLOSE_ENABLED';
+function receiptCloseFromSurface(surface){
+ const b=surface?.settings?.bindings;if(!Array.isArray(b))fail('RECEIPT_CLOSE_SURFACE_UNKNOWN');
+ const v=b.filter(x=>x.name===closeFlag);
+ if(!v.length)return false;
+ if(v.length!==1||v[0].type!=='plain_text'||v[0].text!=='true'||!receiptRecoveryFromSurface(surface))fail('RECEIPT_CLOSE_BINDING_INVALID');
+ return true;
+}
+function closeActivationRequest(env,mode){
+ const flag=env.ZS_APP_STAGE_RECEIPT_LEGACY_CLOSE;if(!flag)return false;
+ const scope={...env};delete scope.ZS_APP_STAGE_RECEIPT_LEGACY_CLOSE;
+ if(flag!=='20261203-receipt-legacy-close-approved'||env.GITHUB_EVENT_NAME!=='push'||!require('./ordinary-stage-recovery.cjs').ordinaryUpdateScopeAllowed(scope,mode)||env.ZS_RECEIPT_RECOVERY_DIAGNOSE)fail('RECEIPT_CLOSE_ACTIVATION_SCOPE');
+ return true;
+}
+function requireCloseReady({enabled,state,probe}){
+ if(enabled&&(!state?.recoveryInstalled||!state.closeInstalled||probe?.ready!==true||probe.protocol!==1||probe.permanentFence!==true||Object.keys(probe).length!==3))fail('RECEIPT_CLOSE_NOT_READY');
+}
 function closeDefinitions(recovery){
  const extra=definitions('receipt-close-guards-candidate.sql',5),names=new Set(extra.map(x=>x.name));
  return recovery.filter(x=>!names.has(x.name)).concat(extra);
@@ -102,11 +119,11 @@ function closeDefinitions(recovery){
 function closeActivationPlan(actual,probe){
  const state=receiptSchemaState(actual);
  if(!state.recoveryInstalled||state.closeInstalled)fail('RECEIPT_CLOSE_SCHEMA_NOT_PRISTINE_NO_RETRY');
- if(probe?.ready!==true||probe.protocol!==1||probe.permanentFence!==true)fail('RECEIPT_CLOSE_PROBE_FAILED');
+ if(probe?.ready!==true||probe.protocol!==1||probe.permanentFence!==true||Object.keys(probe).length!==3)fail('RECEIPT_CLOSE_PROBE_FAILED');
  const q=(sql,...params)=>({sql,params}),guard=(sql,...params)=>q("SELECT CASE WHEN ("+sql+") THEN 1 ELSE json_extract('RECEIPT_CLOSE_MIGRATION_GUARD','$.ok') END AS authorized",...params);
  const inv="(SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND name LIKE 'tr_native_receipt_%')",pristine="NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation='receipt.close')";
  const exact=t=>guard("EXISTS(SELECT 1 FROM sqlite_master WHERE type='trigger' AND name=? AND sql=?)",t.name,t.sql.replace(/;$/,''));
  const extra=definitions('receipt-close-guards-candidate.sql',5),next=closeDefinitions(actual);
  return [guard(inv+'=13 AND '+pristine),...actual.map(exact),q('DROP TRIGGER tr_native_receipt_pending_update'),q('DROP TRIGGER tr_native_receipt_pending_delete'),...extra.map(t=>q(t.sql)),guard(inv+'=16 AND '+pristine),...next.map(exact)];
 }
-module.exports={closeActivationPlan,receiptSchemaState,requireReceiptManagementReady,receiptManagementFromSurface,activationRequest,activationPlan,executeActivation,receiptRecoveryFromSurface,recoveryActivationRequest,requireRecoveryReady,recoveryActivationPlan};
+module.exports={receiptCloseFromSurface,closeActivationRequest,requireCloseReady,closeActivationPlan,receiptSchemaState,requireReceiptManagementReady,receiptManagementFromSurface,activationRequest,activationPlan,executeActivation,receiptRecoveryFromSurface,recoveryActivationRequest,requireRecoveryReady,recoveryActivationPlan};

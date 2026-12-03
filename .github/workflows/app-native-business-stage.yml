@@ -400,6 +400,8 @@ jobs:
       ZS_APP_STAGE_SIGNED_COLLECTION: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-signed-collection-20261128:') && '20261128-signed-collection-approved' || '' }}
       # Explicit one-time schema-only receipt recovery activation, not data repair.
       ZS_APP_STAGE_RECEIPT_RECOVERY_V2: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-receipt-recovery-v2-resume-20261203:') && '20261203-receipt-recovery-v2-approved' || '' }}
+      # One-time legacy closure schema activation, not execution against any claim.
+      ZS_APP_STAGE_RECEIPT_LEGACY_CLOSE: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-receipt-legacy-close-20261203:') && '20261203-receipt-legacy-close-approved' || '' }}
       ZS_APP_STAGE_RECEIPT_MANAGEMENT: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-receipt-management-20261130:') && '20261130-receipt-management-approved' || '' }}
       ZS_APP_STAGE_APPLICATION_NOTICE: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-application-notice-20261128:') && '20261128-application-send-approved' || '' }}
       # Independent recurring private follow requires a separate, explicitly approved activation commit.
@@ -455,7 +457,7 @@ jobs:
         env:
           # One read-only observation, within the existing ordinary quota/target gate.
           ZS_RECEIPT_RECOVERY_DIAGNOSE: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'receipt-safe-recovery-20261203:') && 'receipt-safe-recovery-20261203' || '' }}
-          ZS_APP_STAGE_ANALYTICS_TOKEN: ${{ (env.ZS_APP_STAGE_ENTRY_UPGRADE == '20261130-entry-upgrade-approved' || env.ZS_APP_STAGE_ENTRY_HEADROOM == 'approved-smash-pool-fix-deploy-20261201' || env.ZS_APP_STAGE_RECEIPT_RECOVERY_V2 == '20261203-receipt-recovery-v2-approved') && secrets.ZS_APP_STAGE_ANALYTICS_TOKEN || '' }}
+          ZS_APP_STAGE_ANALYTICS_TOKEN: ${{ (env.ZS_APP_STAGE_ENTRY_UPGRADE == '20261130-entry-upgrade-approved' || env.ZS_APP_STAGE_ENTRY_HEADROOM == 'approved-smash-pool-fix-deploy-20261201' || env.ZS_APP_STAGE_RECEIPT_RECOVERY_V2 == '20261203-receipt-recovery-v2-approved' || env.ZS_APP_STAGE_RECEIPT_LEGACY_CLOSE == '20261203-receipt-legacy-close-approved') && secrets.ZS_APP_STAGE_ANALYTICS_TOKEN || '' }}
         run: |
           if [ -n "$ZS_APP_STAGE_ENTRY_HEADROOM" ] || { [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ "$ZS_APP_STAGE_MODE" = update-schedule ]; }; then test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"; fi
           node scripts/app-native-business-stage.cjs "$ZS_APP_STAGE_MODE"

@@ -263,7 +263,10 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
  const countBeforeRetry=count,redo={...other,operationId:'OP-LEGACY-CLOSE-RETRY',expectedVersion:row(other.rowId).version};mode='success';assert.equal((await uploadReceipt({...v2args,body:redo})).data.receiptAttached,true);assert.equal(count,countBeforeRetry+1);
  assert.equal((await verifyReceiptCustody(db,row(other.rowId),{...args,external:true})).files.length,1);
  const finalAudits=s.prepare("SELECT * FROM operation_audit WHERE operation IN ('receipt.claim','receipt.attach','receipt.abort','receipt.close','receipt.trash.claim','receipt.trash.done','ledger.change')").all(),finalRows=s.prepare("SELECT row_id,kind,status,version,receipt_file_id FROM ledger_rows").all();
- assert.equal((await verifyReceiptWitness({...witnessInput,ledgers:finalRows,audits:finalAudits,trashGuardsInstalled:true})).pending,0);
+ assert.equal((await verifyReceiptWitness({...witnessInput,ledgers:finalRows,audits:finalAudits,trashGuardsInstalled:true,closeGuardsInstalled:true})).pending,0);
+ await assert.rejects(()=>verifyReceiptWitness({...witnessInput,ledgers:finalRows,audits:finalAudits,trashGuardsInstalled:true}));
+ const forgedClose=finalAudits.map(a=>a.operation==='receipt.close'?{...a,result_json:JSON.stringify({...JSON.parse(a.result_json),resultHash:'0'.repeat(64)})}:a);
+ await assert.rejects(()=>verifyReceiptWitness({...witnessInput,ledgers:finalRows,audits:forgedClose,trashGuardsInstalled:true,closeGuardsInstalled:true}));
  console.log('Receipt legacy close: exact 13->16, admin permission, signed freeze, immutable terminal, no finance mutation, retry with new marker PASS');
  console.log('Native receipt superseded trash / protected current and archived / cross-reference / unknown-result reconciliation: PASS (SQLite + fictional storage)');
  console.log('Native receipt claim / attach / replacement / authenticated read / unknown result: PASS (SQLite + fictional storage)');
