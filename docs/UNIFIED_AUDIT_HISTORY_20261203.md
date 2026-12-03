@@ -36,3 +36,8 @@
 - 追加投影：managedUrAll/managedFixed、管理取消対象、実際の大会書類mode、エントリー申請、ガチャ停止理由、収支確定等の明示。領収書claimと完了を返却page内で既存rowid/terminalId/claimId/target/typeにより照合し、未完了・照合不一致を成功扱いしない（領収書復旧の書込は別タスク）。自動付与は既存journalの同一付与契機・同一時刻・kindのみ表示集約、正本/残高不変。生ID/ハッシュ/理由自由記述は返さない。全専用source投影・秘匿・領収書claim3状態・自動付与集約回帰を追加。
 - 現行native業務操作を棚卸し: member apply/decide/edit/role/withdraw/manual registration→core、schedule add/edit/confirm/delete/auto→core、attendance/participant/visitor→core、payment/category/adjustment/expense/cash/ledger→core、receipt upload/trash/reconcile→core claim/terminal、match create/change/delete/restore/share/revoke→core、developer enrollment/PIN/passphrase/self role→core、notification settings/group config/bind/business claim/result→core、定時通知→runs、smash profile/draw/exchange/cancel→operations、admin change/lookup cancel/managed save/lookup cancel→admin operations、settle/entry rewards→journal、tournament change/lookup cancel→tournament operations、entry document/profile/rank/notice/tournament/application→専用operations、entry delivery→専用delivery。初期設定→core。read/検索/表示/認証セッション/未稼働mark/取消指定なしlookupは監査追加対象外。実操作確定前の入力拒否や通信断は記録が存在しない場合に履歴を捏造しない。既存claim/result_unknownを優先。旧47 GAS_ONLYおよび休止機能を変更しない。
 - 実ソースの明示writer set 6+entry 1、route literal 109種類を固定レビュー基準として既存回帰に追加。新規経路やwrite set変更時に分類・記録方針の見直しを要求する静的検査であり、全実行時操作の証明ではない。動的追加や新しいwriterは別途レビュー。実際の失敗/結果不明の未記録操作は遡及不能。独立AI評価/実機/実D1実測は未実施。
+
+## GEN4 実機NG復旧（2026-12-03）
+- 全利用者／直近30日／すべての操作の取得失敗。配信成功と実機成功を区別、実エラー詳細なしで根因断定しない。
+- catalog単回sqlite_master、正規空/legacy/currentのみ許容、曖昧JOIN解消、履歴専用氏名参照、固定理由だけを公開。従来権限、会計、receipt.abort、DB/本番維持。
+- 架空SQLiteのhandler/権限/legacy/集約回帰。既存通常配備の対象/排他/当日quota後・upload前に全利用者SELECTの集約検査を追加、名前・ID・生JSON返さず、匿名v2拒否も追加。実LINE本人確認とは別判定。
