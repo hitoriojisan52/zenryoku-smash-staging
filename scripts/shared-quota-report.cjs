@@ -2,7 +2,7 @@
 // Evidence-bound, offline usage/recovery report. Inputs are fixed GitHub API
 // responses already fetched by the caller, not free-form claims or user data.
 // This module has no network or mutation permission.
-const {verifyStageRun,verifyQuotaRequestRun}=require('./shared-quota-evidence.cjs');
+const {verifyStageRun,verifyQuotaRequestRun,verifyObservationBundle}=require('./shared-quota-evidence.cjs');
 const repo='hitoriojisan52/zenryoku-smash-staging',repoId=1459765623;
 const count=x=>Number.isSafeInteger(x)&&x>=0;
 const id=x=>Number.isSafeInteger(x)&&x>0;
@@ -61,4 +61,35 @@ function compareDeploymentReads(before,after){
  if(!a||!b||a.missing||b.missing||a.runId===b.runId||a.head===b.head||a.records!==b.records||Date.parse(before.run.created_at)>=Date.parse(after.run.created_at)||!Number.isFinite(Date.parse(before.run.created_at))||!Number.isFinite(Date.parse(after.run.created_at)))return {state:"NOT_COMPARABLE",remoteAuthorized:false};
  return {state:"OBSERVED_COMPARISON",coverage:"DIRECT_SQL_ONLY_NOT_CAUSAL_PROOF",before:a,after:b,savedReads:a.rowsRead-b.rowsRead,savedPercent:a.rowsRead>0?(a.rowsRead-b.rowsRead)*100/a.rowsRead:null,remoteAuthorized:false};
 }
-module.exports={directReadMetrics,historicalDirectEstimate,recoveryReview,compareDeploymentReads};
+function planningReview({observations=[],deployments=[],now,currentMain}={}){
+ const result=(state,extra={})=>({state,remoteAuthorized:false,forecast:"UNKNOWN",...extra});
+ if(!sha(currentMain)||!count(now)||now>8640000000000000||!Array.isArray(observations)||observations.length>10||!Array.isArray(deployments)||deployments.length>10)return result("INVALID_INPUT");
+ const day=new Date(now).toISOString().slice(0,10);
+ const bundles=observations.map(verifyObservationBundle);
+ if(bundles.some(x=>!x)||new Set(bundles.map(x=>x.observation.runId)).size!==bundles.length||bundles.some(x=>x.observation.observedAt>now))return result("UNVERIFIED_INVENTORY");
+ if(new Set(bundles.map(x=>x.observation.accountKey)).size>1)return result("ACCOUNT_MISMATCH");
+ const latest=(metric)=>bundles.filter(x=>x.observation.metric===metric).sort((a,b)=>b.observation.observedAt-a.observation.observedAt);
+ const d1=latest("d1RowsRead"),workers=latest("workerRequests");
+ if([d1,workers].some(x=>x.length>1&&x[0].observation.observedAt===x[1].observation.observedAt))return result("AMBIGUOUS_EVIDENCE");
+ const describe=b=>{
+  if(!b)return {state:"NOT_CHECKED"};
+  const e=b.observation,age=now-e.observedAt;
+  const fresh=e.day===day&&age<=300000;
+  return {state:fresh?e.state:"STALE_EVIDENCE",observedAt:e.observedAt,runId:e.runId,head:e.head,currentRevision:e.head===currentMain,ageMs:age,...(count(e.used)?{used:e.used}:{}),...(b.write&&count(b.write.used)?{written:b.write.used}:{}),...(e.metric==="workerRequests"?{billingExact:false}:{}),queue:b.queue?.state==="OBSERVED"?{state:"OBSERVED",pendingCount:b.queue.pendingCount,observedAt:b.queue.observedAt}: {state:b.queue?.state||"UNKNOWN_INVENTORY"}};
+ };
+ const d=describe(d1[0]),w=describe(workers[0]);
+ // A later missing/failed observation is not replaced by older success.
+ // Delta across two same-day measurements describes past account movement only.
+ let growth=null;
+ if(d1.length>=2){
+  const [b,a]=d1, x=a.observation,y=b.observation;
+  if(x.day===y.day&&x.state==="MEASURED"&&y.state==="MEASURED"&&a.write?.state==="MEASURED"&&b.write?.state==="MEASURED"&&y.observedAt>x.observedAt&&y.used>=x.used&&b.write.used>=a.write.used)growth={coverage:"OBSERVED_ACCOUNT_DELTA_NOT_LAG_BOUND",fromRun:x.runId,toRun:y.runId,from:x.observedAt,to:y.observedAt,rowsRead:y.used-x.used,rowsWritten:b.write.used-a.write.used};
+ }
+ const reports=deployments.map(directReadMetrics);
+ const history=reports.some(x=>!x)?{state:"FORECAST_UNKNOWN",reason:"UNVERIFIED_HISTORY",remoteAuthorized:false}:historicalDirectEstimate(reports);
+ const unresolved=["UNREFLECTED_ACCOUNT_USAGE","NORMAL_USAGE_RESERVE","COMPLETE_ACCOUNT_PARALLEL_FORECAST","FULL_OPERATION_ESTIMATE"];
+ // Even an empty shared workflow queue does not prove the absence of external account activity.
+ const next=d.state==="NOT_CHECKED"||d.state==="STALE_EVIDENCE"?"CHECK_APPROVED_READ_ONLY_IF_DUE":d.state!=="MEASURED"?"DIAGNOSE_EXISTING_OBSERVATION":!d.currentRevision?"VERIFY_CURRENT_REVISION":"RECONCILE_FORECAST";
+ return result("ADVISORY_REVIEW",{d1:d,worker:w,growth,history,unresolved,next});
+}
+module.exports={directReadMetrics,historicalDirectEstimate,recoveryReview,compareDeploymentReads,planningReview};
