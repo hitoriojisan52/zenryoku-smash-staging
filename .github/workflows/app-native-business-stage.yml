@@ -200,6 +200,7 @@ jobs:
           node tests/check-app-native-receipt-witness.cjs
           node tests/check-receipt-management-deployment.cjs
           node tests/check-app-native-business-stage.cjs
+          node tests/check-unified-audit-history.cjs
           node tests/check-native-attendance-ui.cjs
           node tests/check-native-error-ui.cjs
           node tests/check-app-native-match-fixture.cjs

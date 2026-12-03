@@ -83,14 +83,15 @@ const extraLabelsV2=Object.freeze({
  'notification.business.claim':'通知送信準備','notification.business.result':'通知送信結果'
 });
 const statusV2=Object.freeze({accepted:'LINE API受付済み',failed:'失敗',unknown:'結果不明',processing:'処理中・結果未確認',queued:'送信待ち',skipped:'対象外・未送信',running:'処理中',done:'処理完了'});
-const smashAdminLabelsV2=Object.freeze({grant:'チケット手動付与',publication:'公開範囲設定',initializeMembers:'カード初期化',start:'チケット運用開始',retire:'チケット運用廃止',pause:'ガチャ停止',resume:'ガチャ再開',formal:'開発者管理設定',stop:'利用停止設定',urEnabled:'UR排出設定',editProfile:'マイカード管理',editCard:'カード編集',lrConfigure:'LR排出設定',lr:'LR追加',sampleManage:'サンプル管理',managedSr:'SRカード設定',managedUr:'URカード設定',nrCatalogRefresh:'N/Rカタログ更新'});
+const smashAdminLabelsV2=Object.freeze({grant:'チケット手動付与',publication:'公開範囲設定',initializeMembers:'カード初期化',start:'チケット運用開始',retire:'チケット運用廃止',pause:'ガチャ停止',resume:'ガチャ再開',formal:'開発者管理設定',stop:'利用停止設定',urEnabled:'UR排出設定',editProfile:'マイカード管理',editCard:'カード編集',lrConfigure:'LR排出設定',lr:'LR追加',sampleManage:'サンプル管理',managedSr:'SRカード設定',managedUr:'URカード設定',managedUrAuto:'URカード自動作成',nrCatalogRefresh:'N/Rカタログ更新'});
 const ticketLabelsV2=Object.freeze({first_card:'初回チケット付与',practice:'練習参加チケット',duty:'当番チケット',shuttle:'シャトル担当チケット',practice_bonus:'参加ボーナス',visitor:'ビジター紹介チケット',tournament:'大会当番チケット',tournament_entry:'大会参加チケット',practice_adjust:'練習実績訂正',duty_adjust:'当番実績訂正',shuttle_adjust:'シャトル実績訂正',visitor_adjust:'ビジター実績訂正',practice_bonus_adjust:'参加ボーナス訂正'});
 const fromResponseV2=(...keys)=>"json_object("+keys.flatMap(k=>["'"+k+"'","json_extract(o.response_json,'$."+k+"')"]).join(',')+")";
 const sourceV2=(id,table,group,actor,at,operation,target,json,extra='1')=>({id,table,group,actor,at,operation,target,json,extra});
 const sourcesV2=Object.freeze([
  sourceV2('core','operation_audit',null,'o.actor_member_id','o.timestamp_raw','o.operation','o.target_id','o.result_json'),
- sourceV2('smash','app_smash_operations','smash','o.member_id','o.at_raw','o.kind','NULL',fromResponseV2('rarity','stopped','cancelled','exchanged','awarded')),
- sourceV2('smashAdmin','app_smash_admin_operations','smash','o.actor_member_id','o.at_raw','o.kind',"json_extract(o.after_json,'$.detail.memberId')","json_object('cancelled',json_extract(o.response_json,'$.cancelled'),'amount',json_extract(o.after_json,'$.detail.amount'))"),
+ sourceV2('smash','app_smash_operations','smash','o.member_id','o.at_raw','o.kind','NULL',fromResponseV2('rarity','stopped','cancelled','exchanged','awarded'),"COALESCE(json_extract(o.response_json,'$.automaticFirstCard'),0)=0 AND COALESCE(json_extract(o.response_json,'$.autoInitialized'),0)=0"),
+ sourceV2('smashInit','app_smash_operations','smash','NULL','o.at_raw',"'profile.init'",'o.member_id',"'{}'","json_extract(o.response_json,'$.autoInitialized')=1"),
+ sourceV2('smashAdmin','app_smash_admin_operations','smash','o.actor_member_id','o.at_raw','o.kind',"COALESCE(json_extract(o.after_json,'$.detail.memberId'),json_extract(o.after_json,'$.detail.ownerMemberId'))","json_object('cancelled',json_extract(o.response_json,'$.cancelled'),'amount',json_extract(o.after_json,'$.detail.amount'))"),
  sourceV2('tournament','app_tournament_operations','tournament','o.actor_member_id','o.at_raw',"'tournament'",'NULL',fromResponseV2('deleted','cancelled','version')),
  sourceV2('entryApplication','app_entry_operations','tournament','o.actor_member_id','o.at_raw',"'entry.application'",'NULL',"json_object('status',json_extract(o.response_json,'$.status'),'action',json_extract(o.after_json,'$.action'))"),
  sourceV2('entryProfile','app_entry_profile_operations','tournament','o.actor_member_id','o.at_raw',"'entry.profile'",'o.member_id',"'{}'"),
@@ -118,7 +119,7 @@ export function buildAuditV2Query(db,b,now=new Date()){
  const ops=coreGroupsV2[b.group]||[],allCore=Object.values(coreGroupsV2).flat();
  const quoted=a=>a.map(x=>"'"+x+"'").join(',');
  const select=chosen.map(s=>{
-  const actorCondition=b.scope==='system'?s.actor+' IS NULL':b.scope==='member'?s.actor+'=a.member_id':s.actor+' IS NOT NULL';
+  const actorCondition=s.id==='core'?(b.scope==='system'?"o.actor_member_id IS NULL AND o.operation<>'member.apply'":b.scope==='all'?"(o.actor_member_id IS NOT NULL OR o.operation='member.apply')":"o.actor_member_id=a.member_id"):(b.scope==='system'?s.actor+' IS NULL':b.scope==='member'?s.actor+'=a.member_id':s.actor+' IS NOT NULL');
   const groupCondition=s.id!=='core'||b.group==='all'?'1':b.group==='other'?'o.operation NOT IN ('+quoted(allCore)+')':ops.length?'o.operation IN ('+quoted(ops)+')':'0';
   const cursorCondition="(a.before_at IS NULL OR "+s.at+"<a.before_at OR ("+s.at+"=a.before_at AND ('"+s.id+"'<a.before_source OR ('"+s.id+"'=a.before_source AND o.rowid<a.before_cursor))))";
   return "SELECT * FROM (SELECT '"+s.id+"' AS source,o.rowid AS cursor,"+s.at+" AS timestamp_raw,"+s.actor+" AS actor_member_id,"+s.operation+" AS operation,"+s.target+" AS target_id,"+s.json+" AS result_json FROM args a CROSS JOIN "+s.table+" o WHERE "+actorCondition+" AND "+s.at+">=a.cutoff AND "+cursorCondition+" AND ("+s.extra+") AND ("+groupCondition+") ORDER BY "+s.at+" DESC,o.rowid DESC LIMIT 51)";
@@ -130,13 +131,14 @@ export function buildAuditV2Query(db,b,now=new Date()){
  "LEFT JOIN visitor_requests v ON o.source='core' AND o.operation LIKE 'visitor.%' AND v.request_id=o.target_id "+
  "LEFT JOIN members t ON o.source='core' AND (t.member_id=json_extract(o.result_json,'$.response.participantId') OR (o.operation LIKE 'member.manage.%' AND t.member_id=o.target_id)) "+
  "LEFT JOIN attendances att ON o.source='core' AND att.practice_id=json_extract(o.result_json,'$.response.practiceId') AND att.participant_id=json_extract(o.result_json,'$.response.participantId') "+
- "LEFT JOIN ("+memberSource(db)+") target ON o.source IN ('ticket','smashAdmin','entryProfile','entryRank') AND target.member_id=o.target_id "+
+ "LEFT JOIN ("+memberSource(db)+") target ON o.source IN ('ticket','smashInit','smashAdmin','entryProfile','entryRank') AND target.member_id=o.target_id "+
  "LEFT JOIN ledger_rows l ON o.source='core' AND o.operation='ledger.change' AND l.row_id=o.target_id ORDER BY o.timestamp_raw DESC,o.source DESC,o.cursor DESC";
  return {sql,args:[b.memberId,cutoff,before.at,before.source,before.cursor]};
 }
 export function projectAuditV2(x){
  let v;try{v=JSON.parse(x.result_json);}catch{fail('unavailable');}
- const actor=x.actor_member_id===null?'自動処理':text(x.actor_name)||'履歴上の利用者';
+ if(!v||typeof v!=='object'||Array.isArray(v))fail('unavailable');
+ const actor=x.actor_member_id===null?(x.source==='core'&&x.operation==='member.apply'?'登録前の申請者':'自動処理'):text(x.actor_name)||'履歴上の利用者';
  const source=x.source,op=x.operation,a=v?.response||{},details=[];
  const push=(k,val)=>{if(val!==''&&val!==undefined&&val!==null)details.push(k+'：'+val);};
  const status=k=>Object.hasOwn(statusV2,k)?statusV2[k]:'状態未確認';
@@ -150,6 +152,7 @@ export function projectAuditV2(x){
   else if(op==='attendance.submit')grouping('attendance.submit');
   else if(op==='participant.change'&&a.action==='edit'&&idOk(a.practiceId))grouping('participant.change|'+a.practiceId);
   else if(op==='match.change'&&a.action==='next'&&idOk(a.practiceId))grouping('match.next|'+a.practiceId);
+  if(op==='match.change'&&a.action==='restore')label='対戦表復旧';
   if(op==='notification.business.claim'||op==='notification.business.result')push('送信状態',status(v?.entry?.status));
  }else if(source==='smash'){
   label=op==='draw'?'ガチャ実行':op==='exchange'?'カード交換':op==='profile'?'マイカード設定':'マイ☆スマッシュ操作';
@@ -157,6 +160,9 @@ export function projectAuditV2(x){
   else if(op==='draw'&&(v?.stopped===1||v?.stopped===true))label='ガチャ停止（抽選なし）';
   else if(op==='draw'&&['N','R','SR','UR','LR'].includes(v?.rarity)){push('獲得',v.rarity+'カード');push('チケット','−1枚');grouping('smash.draw');counts=v.rarity;}
   else if(op==='exchange'&&v?.exchanged===3){push('交換','カード3枚 → チケット1枚');}
+  else if(op==='draw'||op==='exchange'){label+='（結果未確認）';}
+ }else if(source==='smashInit'){
+  label='マイカード自動作成';push('対象',text(x.target_name));
  }else if(source==='smashAdmin'){
   label=Object.hasOwn(smashAdminLabelsV2,op)?smashAdminLabelsV2[op]:'マイ☆スマッシュ管理';
   if(op==='cancel'||v?.cancelled===1||v?.cancelled===true)label+='（取消）';

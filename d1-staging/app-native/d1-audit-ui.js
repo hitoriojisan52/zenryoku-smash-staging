@@ -18,7 +18,7 @@
  function renderMembers(){
   const list=$('d1AuditMembers'),norm=value=>String(value??'').normalize('NFKC').replace(/\s/gu,'').replace(/[ァ-ヶ]/g,c=>String.fromCharCode(c.charCodeAt(0)-96)).toLocaleLowerCase('ja');const term=norm($('d1AuditSearch').value);list.replaceChildren();
   const add=(m,description)=>{const b=el('button','','native-audit-card');b.type='button';b.append(el('strong',m.name),el('p',description));b.addEventListener('click',()=>pick(m));list.append(b);};
-  if(!term){add({scope:'all',name:'全利用者'},'利用者の操作を横断して確認');add({scope:'system',name:'自動処理'},'定時処理・通知・自動付与');}
+  if(!term){add({scope:'all',name:'全利用者'},'利用者・登録前の申請者の操作');add({scope:'system',name:'自動処理'},'定時処理・通知・自動付与');}
   for(const m of members.filter(m=>[m.name,m.nameKana].some(v=>norm(v).includes(term))))add({...m,scope:'member'},(roles[m.role]||'利用者')+'　基本業務の最終操作：'+fmt(m.lastAt));
   if(!list.childNodes.length)list.append(el('p','該当する利用者はいません。'));
  }
@@ -54,7 +54,7 @@
   if(!list.childNodes.length)list.append(el('p','該当する操作履歴はありません。'));
   if(cursor)list.append(el('p','続きがあります。集約件数は読み込み済みの操作分です。'));
  }
- async function load(){const n=++epoch;members=[];renderMembers();status('d1AuditStatus','processing','利用者一覧を読み込んでいます…');try{const v=await w.SMD1Transport.call('/api/developer/audit-members',{});if(n!==epoch||!dlg.open)return;if(!Array.isArray(v?.members))throw Error();members=v.members;renderMembers();status('d1AuditStatus','neutral','');}catch{if(n===epoch&&dlg.open)status('d1AuditStatus','error','操作ログを取得できませんでした。');}}
+ async function load(){const n=++epoch;members=[];renderMembers();status('d1AuditStatus','processing','利用者一覧を読み込んでいます…');try{const v=await w.SMD1Transport.call('/api/developer/audit-members',{});if(n!==epoch||!dlg.open||!allowed)return;if(!Array.isArray(v?.members))throw Error();members=v.members;renderMembers();status('d1AuditStatus','neutral','');}catch{if(n===epoch&&dlg.open)status('d1AuditStatus','error','操作ログを取得できませんでした。');}}
  async function history(append){
   if(!member||!detail.open||loading)return;
   loading=true;const n=++epoch,selected=member;
