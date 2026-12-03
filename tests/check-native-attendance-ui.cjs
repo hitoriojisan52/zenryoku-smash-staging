@@ -298,6 +298,43 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),path=require('n
  let tap,clicked=0;const checkbox={disabled:false,click:()=>clicked++};vm.runInNewContext(clickLine,{card:{addEventListener:(name,fn)=>{tap=fn;}},cb:checkbox});
  const tapAt=(interactive=false,prevented=false)=>tap({defaultPrevented:prevented,target:{closest:()=>interactive?{}:null}});
  tapAt();assert.equal(clicked,1);tapAt(true);tapAt(false,true);assert.equal(clicked,1);checkbox.disabled=true;tapAt();assert.equal(clicked,1);
+ // Actual generated functions: a failed home read never unlocks stale finance,
+ // but must not prevent an authenticated manager reaching an independent screen.
+ const section=(from,to)=>{const a=home.indexOf(from),b=home.indexOf(to,a+1);assert.ok(a>=0&&b>a,from);return home.slice(a,b);};
+ const unavailableSource=section('function nativeHomeMenuAllowed_(){','async function reload(refreshDates)')+section('function syncPaymentControls(){','function drainPaymentQueue_(){');
+ const scenario=(role,error,alreadyDenied=false)=>{
+  const fields=new Map(),get=id=>{if(!fields.has(id))fields.set(id,{disabled:false,hidden:false,options:[{value:'PR-fixture'}],querySelectorAll:()=>[],replaceChildren:()=>{},open:false});return fields.get(id);};
+  const state={actor:{role,receiptAvailable:true,collectionAvailable:true,ledgerAvailable:true},pending:new Set(),overview:{ledger:{status:'open',canConfirm:true,receiptFileId:'file-fixture'},collectionAccess:{canCollect:true}},homeReadFailed:false,homeAccessDenied:alreadyDenied};
+  const c={S:state,$:get,today:()=> '2026-12-03',close:id=>{get(id).open=false;}};
+  c.reload=async()=>{state.homeReadFailed=true;c.showHomeReadError_(error);c.syncPaymentControls();throw error;};
+  vm.createContext(c);vm.runInContext(unavailableSource,c);
+  return {c,state,get,result:c.nativeInitialHomeRead_()};
+ };
+ for(const role of ['admin','duty']){
+  for(const e of [{code:'D1_OPERATION_UNKNOWN'},{name:'TimeoutError'},{code:'unavailable',status:503}]){
+   const x=scenario(role,e);await x.result;assert.equal(x.get('manageBtn').disabled,false);assert.equal(x.get('refresh').disabled,false);
+   for(const id of ['date','receiptBtn','homeReceipt','confirm','adjustment','expense','cashCounter','reimbursementBtn'])assert.equal(x.get(id).disabled,true,id);
+   assert.equal(x.get('d1HomeUnavailableNotice').hidden,false);assert.equal(x.state.homeReadFailed,true);
+   assert.equal(x.get('d1ReceiptReviewOpen').disabled,false);
+   if(e.code==='D1_OPERATION_UNKNOWN')assert.match(x.get('stageInlineError').textContent,/再送せず/);
+  }
+ }
+ for(const [role,e,denied] of [['admin',{status:401},false],['duty',{code:'forbidden_csrf'},false],['admin',{status:503},true],['member',{status:503},false]]){
+  const x=scenario(role,e,denied);await assert.rejects(()=>x.result);assert.equal(x.get('manageBtn').disabled,true);assert.equal(x.get('d1HomeUnavailableNotice').hidden,true);
+ }
+ assert.match(home,/await nativeInitialHomeRead_\(\)/);
+ assert.match(home,/S\.homeReadFailed=false;S\.homeAccessDenied=false/);
+ assert.match(homeHtml,/id="d1HomeUnavailableNotice"[^>]*hidden/);
+ assert.match(home,/window\.SMD1ReceiptReview\?\.setup\(S.actor\)/);
+ // Exercise real generated LIFF continuation, including dependent-route fallback.
+ const faultDirect=(key,role,disabled=false,denied=false)=>{
+  const clicked=[],ctx={D1_STANDARD_PATH:true,document:{body:{dataset:{nativeMenuScreen:key}}},window:{},S:{actor:{role,ledgerAvailable:true},homeReadFailed:true,homeAccessDenied:denied},$:id=>id==='d1MenuReimbursement'?null:({disabled:id==='manageBtn'?denied:disabled,hidden:false,click:()=>clicked.push(id)})};
+  return {clicked,result:vm.runInNewContext('Promise.resolve()'+navigation,ctx)};
+ };
+ for(const [key,id] of Object.entries(directTargets).filter(([k])=>!['cash','reimbursement'].includes(k))){const x=faultDirect(key,'admin');await x.result;assert.deepEqual(x.clicked,[id]);}
+ for(const key of ['cash','reimbursement']){const x=faultDirect(key,'duty',true);await x.result;assert.deepEqual(x.clicked,['manageBtn']);}
+ for(const [role,denied] of [['member',false],['admin',true]]){const x=faultDirect('adminManagement',role,false,denied);await assert.rejects(()=>x.result,/利用権限/);assert.deepEqual(x.clicked,[]);}
+ console.log('D1 home fault isolation: unknown/timeout/read failure, authenticated management and LIFF fallback, finance/auth fences PASS');
  console.log('D1 collection generated UI: single card click, interactive exclusions, signed amount, no success messages, top warnings and unknown fence PASS');
  console.log('Native attendance cards: chronological cards, local choices/drafts, undecided count, explicit save, lock, unknown/reload and LIFF close PASS');
 })().catch(e=>{console.error(e);process.exitCode=1;});
