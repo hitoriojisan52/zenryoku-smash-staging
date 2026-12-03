@@ -31,7 +31,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
     if(id===folder||id===parent)return out({id,mimeType:'application/vnd.google-apps.folder',trashed:false,parents:id===folder?[parent]:[],capabilities:{canAddChildren:true}});
     const f=files.get(id);assert.ok(f);if(u.searchParams.get('alt')==='media')return out({},f.bytes);const {bytes,...meta}=f;return out({...meta,capabilities:{canTrash,canDownload:true}});
    }
-   if(u.pathname==='/drive/v3/files'){const marker=/value='([a-f0-9]{64})'/.exec(u.searchParams.get('q'))[1];const q=u.searchParams.get('q'),diagnostic=u.searchParams.get('fields').includes('incompleteSearch');assert.ok(q.includes("'"+folder+"' in parents"));return out({files:[...files.values()].filter(x=>(!q.includes('trashed=false')||!x.trashed)&&x.appProperties.zs_receipt_marker===marker).slice(0,2).map(x=>diagnostic?{id:x.id,trashed:x.trashed,parents:x.parents,appProperties:x.appProperties}:{id:x.id})});}
+   if(u.pathname==='/drive/v3/files'){const marker=/value='((?:RV2-)?[a-f0-9]{64})'/.exec(u.searchParams.get('q'))[1];const q=u.searchParams.get('q'),diagnostic=u.searchParams.get('fields').includes('incompleteSearch');assert.ok(q.includes("'"+folder+"' in parents"));return out({files:[...files.values()].filter(x=>(!q.includes('trashed=false')||!x.trashed)&&x.appProperties.zs_receipt_marker===marker).slice(0,2).map(x=>diagnostic?{id:x.id,trashed:x.trashed,parents:x.parents,appProperties:x.appProperties}:{id:x.id})});}
    throw Error('unexpected path');
   }}
  };
@@ -84,6 +84,32 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
  files.get(target.fileId).trashed=false;await assert.rejects(()=>store.trash(target));assert.equal(trashCalls,2);
  const duplicate={...files.get(target.fileId),id:'FICTIONAL_DUPLICATE_00001'};files.set(duplicate.id,duplicate);assert.equal((await store.find({marker:target.marker,diagnose:true})).diagnostic.observation,'ambiguous');files.delete(duplicate.id);
  badAcl=true;await assert.rejects(()=>store.find({marker:target.marker,diagnose:true}));badAcl=false;
+ // Real signed V2 route, using the same mocked Drive and actual GAS source.
+ const legacyCount=creates,requestHash='9'.repeat(64),v2={...payload,marker:'RV2-'+'1'.repeat(64),requestHash},proofReq={marker:v2.marker,requestHash};
+ assert.deepEqual(await store.probeV2(),{ready:true,protocol:2});
+ assert.deepEqual(await store.observeV2(proofReq),{status:'unknown'});
+ badAcl=true;const proof=await store.createV2(v2);badAcl=false;
+ assert.equal(creates,legacyCount);assert.equal(proof.status,'not_saved');assert.equal(proof.reason,'RECEIPT_SHARING');
+ assert.ok(await store.verifyNoSaveProof(proofReq,proof));assert.deepEqual(await store.observeV2(proofReq),proof);
+ assert.equal(await store.verifyNoSaveProof(proofReq,{...proof,reason:'RECEIPT_TARGET'}),false);
+ assert.equal(await store.verifyNoSaveProof({...proofReq,requestHash:'0'.repeat(64)},proof),false);
+ assert.deepEqual(await store.createV2(v2),proof);assert.equal(creates,legacyCount);
+ await assert.rejects(()=>store.create({...payload,marker:v2.marker}));
+ await assert.rejects(()=>store.createV2({...v2,marker:payload.marker}));
+ const successful={...v2,marker:'RV2-'+'2'.repeat(64)},success=await store.createV2(successful);
+ assert.equal(creates,legacyCount+1);assert.equal(success.verifiedFile.marker,successful.marker);
+ assert.equal((await store.read({marker:successful.marker,fileId:success.fileId})).base64,initial.base64);
+ assert.equal((await store.find({marker:successful.marker,diagnose:true})).diagnostic.fence,'done');
+ assert.deepEqual(await store.observeV2({marker:successful.marker,requestHash}),{status:'unknown'});
+ await assert.rejects(()=>store.createV2(successful));
+ const lost={...v2,marker:'RV2-'+'3'.repeat(64)};failAfterCreate=true;await assert.rejects(()=>store.createV2(lost));failAfterCreate=false;
+ assert.equal(creates,legacyCount+2);assert.deepEqual(await store.observeV2({marker:lost.marker,requestHash}),{status:'unknown'});
+ badAcl=true;await assert.rejects(()=>store.createV2(lost));badAcl=false;assert.equal(creates,legacyCount+2);
+ const v2Trash={marker:successful.marker,fileId:success.fileId,fileName:successful.fileName,mimeType:successful.mimeType,size:successful.size,sha256:successful.sha256};
+ assert.equal((await store.trash(v2Trash)).status,'trashed');assert.equal((await store.trashState(v2Trash)).status,'trashed');
+ responseTamper=true;await assert.rejects(()=>store.observeV2(proofReq));responseTamper=false;
+ values.set('fictional-capacity','x'.repeat(300001));await assert.rejects(()=>store.createV2({...v2,marker:'RV2-'+'4'.repeat(64)}));values.delete('fictional-capacity');assert.equal(creates,legacyCount+2);
  assert.equal(locked,false);
+ console.log('Receipt V2 signed GAS: pre-POST rejection, proof re-observe, legacy exclusion, success/read/trash, unknown no replay, capacity guard PASS');
  console.log('Receipt Worker -> signed isolated GAS -> Drive API request/response mock: PASS; no real external I/O');
 })().catch(e=>{console.error(e);process.exitCode=1;});

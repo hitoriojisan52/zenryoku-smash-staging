@@ -1,4 +1,5 @@
 import {effectiveDutySql} from './effective-role.mjs';
+import {receiptRecoveryPendingFree,receiptRecoveryTerminalSql,receiptRecoverySchemaMatches} from './receipt-recovery-policy.mjs';
 /** Candidate only: native D1 + separately authenticated approved Drive adapter.
  * No routes mounted; no external write until D1 claim commits.
  */
@@ -36,11 +37,11 @@ async function batch(db,stmts,write=false){
  let a;try{a=await db.batch(stmts);}catch{fail(write?'result_unknown':'unavailable');}
  if(!Array.isArray(a)||a.length!==stmts.length||a.some(x=>x?.success!==true||x.results?.some(y=>Object.hasOwn(y,'authorized')&&y.authorized!==1)))fail(write?'result_unknown':'unavailable');return a.map(x=>x.results);
 }
-const audit=(db,k)=>q(db,"SELECT operation_id,operation,actor_member_id,target_id,result_json FROM operation_audit WHERE operation_id=?",k);
+const audit=(db,k)=>q(db,"SELECT operation_id,operation,actor_member_id,target_id,result_json,timestamp_raw FROM operation_audit WHERE operation_id=?",k);
 const row=(db,k)=>q(db,"SELECT row_id,kind,status,version,receipt_file_id FROM ledger_rows WHERE row_id=?",k);
 const allowedRow=r=>r&&['practice','reimbursement'].includes(r.kind);
 const json=x=>{try{return JSON.parse(x.result_json);}catch{fail('conflict');}};
-export const receiptPendingFree="NOT EXISTS(SELECT 1 FROM operation_audit c WHERE c.operation='receipt.claim' AND c.target_id=? AND NOT EXISTS(SELECT 1 FROM operation_audit a WHERE a.operation_id=json_extract(c.result_json,'$.terminalId') AND a.operation='receipt.attach' AND a.target_id=c.target_id))";
+export const receiptPendingFree=receiptRecoveryPendingFree;
 const trashPendingFree="NOT EXISTS(SELECT 1 FROM operation_audit c WHERE c.operation='receipt.trash.claim' AND c.target_id=? AND NOT EXISTS(SELECT 1 FROM operation_audit a WHERE a.operation_id=json_extract(c.result_json,'$.terminalId') AND a.operation='receipt.trash.done' AND a.target_id=c.target_id AND json_extract(a.result_json,'$.claimId')=c.operation_id AND json_extract(a.result_json,'$.requestHash')=json_extract(c.result_json,'$.requestHash')))";
 const writeAudit=(db,k,kind,member,now,target,value)=>q(db,"INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,?,?,?,?,?)",k,kind,member,now.toISOString(),target,JSON.stringify(value));
 const sameMeta=(a,b)=>a&&a.fileName===b.fileName&&a.mimeType===b.mimeType&&a.size===b.size&&a.sha256===b.sha256;
@@ -66,10 +67,39 @@ async function requireReceiptGuards(db){
  const x=await q(db,'SELECT ('+schemaGuard+') AS ok').first();
  if(x?.ok!==1)fail('unavailable');
 }
+// V1 remains supported. V2 marker cannot be submitted to the legacy GAS create.
+const noSaveReasons=['RECEIPT_SHARING','RECEIPT_TARGET','RECEIPT_PERMISSION'];
+const validClaimMarker=c=>c.protocol===2?/^RV2-[a-f0-9]{64}$/.test(c.marker||'')&&c.terminalId==='RA-'+c.marker.slice(4):c.protocol===undefined&&hex(c.marker)&&c.terminalId==='RA-'+c.marker;
+const makeMarker=async(key,operationId,hash,v2)=>v2?'RV2-'+await appNativeHashRequest(key,['receipt.drive.v2',operationId,hash]):await appNativeHashRequest(key,['receipt.drive',operationId,hash]);
+export async function receiptClaimIdentity(key,a,c){
+ return validClaimMarker(c)&&await appNativeHashRequest(key,['receipt.claim',a.actor_member_id,a.target_id,c.version,c.meta])===c.requestHash&&await makeMarker(key,a.operation_id,c.requestHash,c.protocol===2)===c.marker;
+}
+const abortHash=(key,a,c,v)=>appNativeHashRequest(key,['receipt.abort.v2',a.operation_id,a.actor_member_id,a.target_id,c.terminalId,c.version,c.oldFileId,c.requestHash,c.marker,v.reason,v.proofMac]);
+const notSaved=(a,c,v)=>({status:'not_saved',operationId:a.operation_id,rowId:a.target_id,expectedVersion:c.version,reason:v.reason});
+async function checkAbort(a,c,t,key){
+ if(c.protocol!==2||!t||t.operation!=='receipt.abort'||t.operation_id!==c.terminalId||t.actor_member_id!==a.actor_member_id||t.target_id!==a.target_id||!Number.isFinite(Date.parse(t.timestamp_raw))||!Number.isFinite(Date.parse(a.timestamp_raw))||Date.parse(t.timestamp_raw)<Date.parse(a.timestamp_raw))fail('result_unknown');
+ let v;try{v=json(t);exact(v,['protocol','status','claimId','requestHash','marker','version','oldFileId','reason','proofMac','resultHash']);}catch{fail('result_unknown');}
+ if(v.protocol!==2||v.status!=='not_saved'||v.claimId!==a.operation_id||v.requestHash!==c.requestHash||v.marker!==c.marker||v.version!==c.version||v.oldFileId!==c.oldFileId||!noSaveReasons.includes(v.reason)||!hex(v.proofMac)||!hex(v.resultHash)||!await receiptClaimIdentity(key,a,c)||await abortHash(key,a,c,v)!==v.resultHash)fail('result_unknown');
+ return notSaved(a,c,v);
+}
+async function requireRecoveryGuards(db){
+ const v=await q(db,"SELECT name,sql FROM sqlite_master WHERE type='trigger' AND name LIKE 'tr_native_receipt_%'").all();
+ if(v?.success!==true||!receiptRecoverySchemaMatches(v.results))fail('unavailable');
+}
+async function finishNoSave({db,sub,member,now,key,store,a,c,proof}){
+ if(a.actor_member_id!==member||c.protocol!==2||!await receiptClaimIdentity(key,a,c)||!store?.verifyNoSaveProof||!await store.verifyNoSaveProof({marker:c.marker,requestHash:c.requestHash},proof)||!noSaveReasons.includes(proof.reason))fail('result_unknown');
+ await requireRecoveryGuards(db);
+ const v={protocol:2,status:'not_saved',claimId:a.operation_id,requestHash:c.requestHash,marker:c.marker,version:c.version,oldFileId:c.oldFileId,reason:proof.reason,proofMac:proof.proofMac};
+ v.resultHash=await abortHash(key,a,c,v);
+ // Same actor, current session and immutable claim; no update to ledger,
+ // no file operation, no auto-resend. Unknown audit commit stays unknown.
+ await batch(db,[auth(db,sub,member),guard(db,"EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=? AND operation='receipt.claim' AND actor_member_id=? AND target_id=? AND result_json=?) AND NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=?) AND EXISTS(SELECT 1 FROM ledger_rows WHERE row_id=? AND kind IN ('practice','reimbursement') AND status='open' AND version=? AND receipt_file_id=?) AND "+trashPendingFree,a.operation_id,member,a.target_id,a.result_json,c.terminalId,a.target_id,c.version,c.oldFileId,a.target_id),writeAudit(db,c.terminalId,'receipt.abort',member,now,a.target_id,v),guard(db,'changes()=1')],true);
+ return notSaved(a,c,v);
+}
 // Stage-only read route, called before the browser creates its local upload
 // journal. A successful precheck is not permission to bypass upload's CAS,
 // role check, immutable claim, or fresh GAS ACL validation.
-export async function preflightReceipt({db,verifiedLineSubject:sub,body:b,store}={}){
+export async function preflightReceipt({db,verifiedLineSubject:sub,body:b,store,receiptRecoveryV2=false}={}){
  exact(b,['rowId','expectedVersion']);
  if(!id(b.rowId)||!version(b.expectedVersion)||!store?.probe)fail('invalid_input');
  const member=await actor(db,sub);await requireReceiptGuards(db);
@@ -79,33 +109,43 @@ export async function preflightReceipt({db,verifiedLineSubject:sub,body:b,store}
  if(r.version!==b.expectedVersion)fail('conflict','VERSION_CHANGED');
  const unchanged=()=>guard(db,"EXISTS(SELECT 1 FROM ledger_rows WHERE row_id=? AND kind IN ('practice','reimbursement') AND status='open' AND version=? AND receipt_file_id=?) AND "+receiptPendingFree+" AND "+trashPendingFree,b.rowId,r.version,r.receipt_file_id,b.rowId,b.rowId);
  await batch(db,[auth(db,sub,member),unchanged()]);
- let proof;try{proof=await store.probe();}catch(e){fail('unavailable',receiptReason(e));}
- if(proof?.ready!==true||proof.storage!=='approved-receipt-folder'||proof.revision!=='receipt-management-v3'||proof.trashSupported!==true)fail('unavailable','RECEIPT_CHECK');
+ let proof;
+ if(receiptRecoveryV2){await requireRecoveryGuards(db);try{proof=await store.probeV2();}catch(e){fail('unavailable',receiptReason(e));}if(proof?.ready!==true||proof.protocol!==2)fail('unavailable','RECEIPT_CHECK');}
+ else{try{proof=await store.probe();}catch(e){fail('unavailable',receiptReason(e));}if(proof?.ready!==true||proof.storage!=='approved-receipt-folder'||proof.revision!=='receipt-management-v3'||proof.trashSupported!==true)fail('unavailable','RECEIPT_CHECK');}
  await batch(db,[auth(db,sub,member),unchanged()]);
  return done({readOnly:true,ready:true,rowId:b.rowId,version:r.version});
 }
-export async function uploadReceipt({db,verifiedLineSubject:sub,body:b,now,auditHmacKey,store}={}){
+export async function uploadReceipt({db,verifiedLineSubject:sub,body:b,now,auditHmacKey,store,receiptRecoveryV2=false}={}){
  exact(b,['operationId','rowId','expectedVersion','fileName','mimeType','base64']);
  if(!op(b.operationId)||!id(b.rowId)||!version(b.expectedVersion)||!store?.create||!store?.read)fail('invalid_input');
  const member=await actor(db,sub),meta=await normalizeReceipt(b);await requireReceiptGuards(db);
  const hash=await appNativeHashRequest(auditHmacKey,['receipt.claim',member,b.rowId,b.expectedVersion,meta]);
- const marker=await appNativeHashRequest(auditHmacKey,['receipt.drive',b.operationId,hash]),terminalId='RA-'+marker;
- const prior=await audit(db,b.operationId).first();
+ const prior=await audit(db,b.operationId).first(),v2=prior?json(prior).protocol===2:receiptRecoveryV2;
+ const marker=await makeMarker(auditHmacKey,b.operationId,hash,v2),terminalId='RA-'+(v2?marker.slice(4):marker);
  if(prior){
-  const c=checkClaim(prior,member,b,hash,terminalId);
-  const replay=checkTerminal(await audit(db,terminalId).first(),c,member,b);
+  const c=checkClaim(prior,member,b,hash,terminalId),t=await audit(db,terminalId).first();
+  if(!await receiptClaimIdentity(auditHmacKey,prior,c))fail('result_unknown');
+  const replay=t?.operation==='receipt.abort'?await checkAbort(prior,c,t,auditHmacKey):checkTerminal(t,c,member,b);
   await batch(db,[auth(db,sub,member)]);return done(replay);
  }
  const r=await row(db,b.rowId).first();
  if(!allowedRow(r))fail('conflict','RECEIPT_ROW');
  if(r.status!=='open')fail('conflict','FINANCE_CONFIRMED');
  if(r.version!==b.expectedVersion)fail('conflict','VERSION_CHANGED');
- const claim={requestHash:hash,marker,terminalId,meta,version:r.version,oldFileId:r.receipt_file_id};
+ const claim={...(v2?{protocol:2}:{}),requestHash:hash,marker,terminalId,meta,version:r.version,oldFileId:r.receipt_file_id};
+ let history=null;
+ if(v2){
+  await requireRecoveryGuards(db);
+  if(!store?.createV2||!store?.probeV2||!store?.verifyNoSaveProof)fail('unavailable');
+  history=await verifyReceiptCustody(db,r,{auditHmacKey});
+  let ready;try{ready=await store.probeV2();}catch(e){fail('unavailable',receiptReason(e));}if(ready?.ready!==true||ready.protocol!==2)fail('unavailable','RECEIPT_CHECK');
+ }
  // Commit exactly one claim before any external upload. Unknown claim result
  // never authorizes a remote request. A pending row blocks a fresh operation.
  await batch(db,[auth(db,sub,member),guard(db,"EXISTS(SELECT 1 FROM ledger_rows WHERE row_id=? AND kind IN ('practice','reimbursement') AND status='open' AND version=? AND receipt_file_id=?) AND "+receiptPendingFree+" AND "+trashPendingFree+" AND NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id IN (?,?))",b.rowId,r.version,r.receipt_file_id,b.rowId,b.rowId,b.operationId,terminalId),
-  writeAudit(db,b.operationId,'receipt.claim',member,now,b.rowId,claim),guard(db,'changes()=1')],true);
- let result;try{result=await store.create({marker,...meta,base64:b.base64});}catch(e){fail('result_unknown',receiptReason(e));}
+  ...(history?[custodyGuard(db,b.rowId,history.raw)]:[]),writeAudit(db,b.operationId,'receipt.claim',member,now,b.rowId,claim),guard(db,'changes()=1')],true);
+ let result;try{result=v2?await store.createV2({marker,requestHash:hash,...meta,base64:b.base64}):await store.create({marker,...meta,base64:b.base64});}catch(e){fail('result_unknown',receiptReason(e));}
+ if(v2&&result?.status==='not_saved')return done(await finishNoSave({db,sub,member,now,key:auditHmacKey,store,a:{operation_id:b.operationId,operation:'receipt.claim',actor_member_id:member,target_id:b.rowId,result_json:JSON.stringify(claim),timestamp_raw:now.toISOString()},c:claim,proof:result}));
  const f=await verifyFile(store,claim,result?.fileId,result?.verifiedFile);
  if(f.fileId===r.receipt_file_id)fail('result_unknown');
  const response={rowId:b.rowId,version:r.version+1,receiptAttached:true,replaced:!!r.receipt_file_id};
@@ -124,7 +164,7 @@ export async function readReceipt({db,verifiedLineSubject:sub,body:b,store}={}){
  const a=await q(db,"SELECT operation_id,actor_member_id,target_id,result_json FROM operation_audit WHERE operation='receipt.attach' AND target_id=? AND json_extract(result_json,'$.fileId')=?",b.rowId,r.receipt_file_id).all();
  if(a?.success!==true||a.results?.length!==1)fail('conflict');
  const t=a.results[0],v=json(t),claim=await audit(db,v.claimId).first(),c=json(claim||{});
- if(!claim||claim.operation!=='receipt.claim'||claim.actor_member_id!==t.actor_member_id||claim.target_id!==b.rowId||c.terminalId!==t.operation_id||c.requestHash!==v.requestHash||!hex(c.marker)||!sameMeta(c.meta,v.meta)||v.response?.receiptAttached!==true)fail('conflict');
+ if(!claim||claim.operation!=='receipt.claim'||claim.actor_member_id!==t.actor_member_id||claim.target_id!==b.rowId||c.terminalId!==t.operation_id||c.requestHash!==v.requestHash||!validClaimMarker(c)||!sameMeta(c.meta,v.meta)||v.response?.receiptAttached!==true)fail('conflict');
  const f=await verifyFile(store,c,r.receipt_file_id);
  await batch(db,[auth(db,sub,member),guard(db,"EXISTS(SELECT 1 FROM ledger_rows WHERE row_id=? AND receipt_file_id=?)",b.rowId,r.receipt_file_id)]);
  return done({rowId:b.rowId,fileName:c.meta.fileName,mimeType:c.meta.mimeType,base64:f.base64});
@@ -132,7 +172,7 @@ export async function readReceipt({db,verifiedLineSubject:sub,body:b,store}={}){
 
  // Stable row IDs survive in immutable operation audit even after a physical
  // ledger deletion. All historical file references must form one linear chain.
- export const receiptCustodySql="SELECT json_group_array(json_object('operation_id',operation_id,'operation',operation,'actor_member_id',actor_member_id,'target_id',target_id,'result_json',result_json,'timestamp_raw',timestamp_raw)) AS payload FROM (SELECT operation_id,operation,actor_member_id,target_id,result_json,timestamp_raw FROM operation_audit WHERE target_id=? AND operation IN ('receipt.claim','receipt.attach','receipt.trash.claim','receipt.trash.done') ORDER BY operation_id)";
+ export const receiptCustodySql="SELECT json_group_array(json_object('operation_id',operation_id,'operation',operation,'actor_member_id',actor_member_id,'target_id',target_id,'result_json',result_json,'timestamp_raw',timestamp_raw)) AS payload FROM (SELECT operation_id,operation,actor_member_id,target_id,result_json,timestamp_raw FROM operation_audit WHERE target_id=? AND operation IN ('receipt.claim','receipt.attach','receipt.abort','receipt.trash.claim','receipt.trash.done') ORDER BY operation_id)";
  export async function verifyReceiptCustody(db,ledger,{store,auditHmacKey,external=false}={}){
   const raw=(await q(db,receiptCustodySql,ledger.row_id).first())?.payload;
   if(typeof raw!=='string'||raw.length>512000)fail('conflict');
@@ -140,14 +180,15 @@ export async function readReceipt({db,verifiedLineSubject:sub,body:b,store}={}){
   if(!Array.isArray(all)||all.length>400)fail('conflict');
   if(!all.length){if(ledger.receipt_file_id)fail('conflict');return {raw,files:[],disposals:[]};}
   await requireReceiptGuards(db);
-  const claims=all.filter(x=>x.operation==='receipt.claim'),terminals=all.filter(x=>x.operation==='receipt.attach');
-  if(!claims.length||claims.length>100||claims.length!==terminals.length||!allowedRow(ledger))fail('conflict');
-  const matched=[];
+  const claims=all.filter(x=>x.operation==='receipt.claim'),terminals=all.filter(x=>x.operation==='receipt.attach'),aborts=all.filter(x=>x.operation==='receipt.abort');
+  if(!claims.length||claims.length>100||claims.length!==terminals.length+aborts.length||!allowedRow(ledger))fail('conflict');
+  const matched=[],rejected=[];
   for(const claim of claims){
    const c=json(claim);
-   if(!op(claim.operation_id)||!id(claim.actor_member_id)||claim.target_id!==ledger.row_id||!version(c.version)||!hex(c.requestHash)||!hex(c.marker)||c.terminalId!=='RA-'+c.marker||!c.meta||typeof c.meta.fileName!=='string'||!Object.hasOwn(extensions,c.meta.mimeType)||!Number.isSafeInteger(c.meta.size)||c.meta.size<5||c.meta.size>1500000||!hex(c.meta.sha256)||!(c.oldFileId===''||fileId(c.oldFileId)))fail('conflict');
-   if(await appNativeHashRequest(auditHmacKey,['receipt.claim',claim.actor_member_id,ledger.row_id,c.version,c.meta])!==c.requestHash||await appNativeHashRequest(auditHmacKey,['receipt.drive',claim.operation_id,c.requestHash])!==c.marker)fail('conflict');
-   const terminalsFor=terminals.filter(x=>x.operation_id===c.terminalId);if(terminalsFor.length!==1)fail('conflict');
+   if(!op(claim.operation_id)||!id(claim.actor_member_id)||claim.target_id!==ledger.row_id||!version(c.version)||!hex(c.requestHash)||!validClaimMarker(c)||!c.meta||typeof c.meta.fileName!=='string'||!Object.hasOwn(extensions,c.meta.mimeType)||!Number.isSafeInteger(c.meta.size)||c.meta.size<5||c.meta.size>1500000||!hex(c.meta.sha256)||!(c.oldFileId===''||fileId(c.oldFileId)))fail('conflict');
+   if(!await receiptClaimIdentity(auditHmacKey,claim,c))fail('conflict');
+   const terminalsFor=[...terminals,...aborts].filter(x=>x.operation_id===c.terminalId);if(terminalsFor.length!==1)fail('conflict');
+   if(terminalsFor[0].operation==='receipt.abort'){await checkAbort(claim,c,terminalsFor[0],auditHmacKey);rejected.push({claim,c,a:terminalsFor[0]});continue;}
    const a=terminalsFor[0],v=json(a);
    checkTerminal(a,c,claim.actor_member_id,{operationId:claim.operation_id,rowId:ledger.row_id,expectedVersion:c.version});
    if(v.fileId===c.oldFileId||a.timestamp_raw<claim.timestamp_raw)fail('conflict');
@@ -159,7 +200,8 @@ export async function readReceipt({db,verifiedLineSubject:sub,body:b,store}={}){
    if(c.version<=versionBefore||c.oldFileId!==previous||seen.has(v.fileId)||c.version+1>ledger.version)fail('conflict');
    seen.add(v.fileId);previous=v.fileId;versionBefore=c.version;
   }
-  if(previous!==ledger.receipt_file_id||seen.size!==terminals.length)fail('conflict');
+  if(previous!==ledger.receipt_file_id||seen.size!==terminals.length||rejected.length!==aborts.length||new Set(rejected.map(x=>x.a.operation_id)).size!==aborts.length)fail('conflict');
+  for(const {c,a} of rejected){const preceding=matched.filter(x=>x.c.version<c.version).at(-1),sameOrLater=matched.find(x=>x.c.version>=c.version);if(c.version>ledger.version||c.oldFileId!==(preceding?.v.fileId??'')||preceding&&Date.parse(a.timestamp_raw)<Date.parse(preceding.a.timestamp_raw)||sameOrLater&&Date.parse(a.timestamp_raw)>Date.parse(sameOrLater.claim.timestamp_raw))fail('conflict');}
   const disposals=await validateTrashHistory(all,matched,ledger,auditHmacKey);
   if(disposals.length)await requireTrashGuards(db);
   if(external){
@@ -169,13 +211,21 @@ export async function readReceipt({db,verifiedLineSubject:sub,body:b,store}={}){
   }
   return {raw,disposals,files:matched.map(({claim,c,a,v})=>({claimId:claim.operation_id,terminalId:a.operation_id,fileId:v.fileId,oldFileId:c.oldFileId,sha256:c.meta.sha256,mimeType:c.meta.mimeType,size:c.meta.size,version:c.version+1}))};
  }
- export async function lookupReceipt({db,verifiedLineSubject:sub,body:b}={}){
+ export async function lookupReceipt({db,verifiedLineSubject:sub,body:b,auditHmacKey,store,now,receiptRecoveryV2=false}={}){
   exact(b,['operationId','rowId','expectedVersion']);if(!op(b.operationId)||!id(b.rowId)||!version(b.expectedVersion))fail('invalid_input');
   const member=await actor(db,sub);await requireReceiptGuards(db);
   const c=await audit(db,b.operationId).first();
   if(!c||c.operation!=='receipt.claim'||c.actor_member_id!==member||c.target_id!==b.rowId)return done({status:'unknown'});
-  const v=json(c);if(v.version!==b.expectedVersion||!hex(v.marker)||v.terminalId!=='RA-'+v.marker)return done({status:'unknown'});
-  const a=await audit(db,v.terminalId).first();if(!a)return done({status:'unknown'});
+  const v=json(c);if(v.version!==b.expectedVersion||!validClaimMarker(v))return done({status:'unknown'});
+  const a=await audit(db,v.terminalId).first();
+  if(!a){
+   if(!receiptRecoveryV2||v.protocol!==2||!store?.observeV2||!now||!await receiptClaimIdentity(auditHmacKey,c,v))return done({status:'unknown'});
+   await requireRecoveryGuards(db);
+   let proof;try{proof=await store.observeV2({marker:v.marker,requestHash:v.requestHash});}catch{return done({status:'unknown'});}
+   if(proof?.status!=='not_saved')return done({status:'unknown'});
+   return done(await finishNoSave({db,sub,member,now,key:auditHmacKey,store,a:c,c:v,proof}));
+  }
+  if(a.operation==='receipt.abort'){const result=await checkAbort(c,v,a,auditHmacKey);await batch(db,[auth(db,sub,member)]);return done(result);}
   const result=checkTerminal(a,v,member,b);
   await batch(db,[auth(db,sub,member)]);
   return done({status:'committed',result});
@@ -190,11 +240,11 @@ async function reviewAdmin(db,sub){
  if(!m?.member_id)fail('forbidden');return m.member_id;
 }
 const reviewAuth=(db,sub,member)=>guard(db,"EXISTS(SELECT 1 FROM members WHERE member_id=? AND line_user_id=? AND active=1 AND is_admin=1) AND EXISTS(SELECT 1 FROM app_setup_state WHERE singleton_key='app' AND state='ready' AND generation>=2)",member,sub);
-const pendingReviewSql="SELECT c.operation_id,c.actor_member_id,c.target_id,c.result_json,c.timestamp_raw,l.row_id,l.ledger_date,l.kind,l.status,l.version,l.receipt_file_id FROM operation_audit c LEFT JOIN ledger_rows l ON l.row_id=c.target_id WHERE c.operation='receipt.claim' AND NOT EXISTS(SELECT 1 FROM operation_audit a WHERE a.operation='receipt.attach' AND a.target_id=c.target_id AND a.operation_id=json_extract(c.result_json,'$.terminalId') AND a.actor_member_id=c.actor_member_id AND json_extract(a.result_json,'$.claimId')=c.operation_id AND json_extract(a.result_json,'$.requestHash')=json_extract(c.result_json,'$.requestHash'))";
+const pendingReviewSql="SELECT c.operation_id,c.actor_member_id,c.target_id,c.result_json,c.timestamp_raw,l.row_id,l.ledger_date,l.kind,l.status,l.version,l.receipt_file_id FROM operation_audit c LEFT JOIN ledger_rows l ON l.row_id=c.target_id WHERE c.operation='receipt.claim' AND NOT EXISTS(SELECT 1 FROM operation_audit a WHERE "+receiptRecoveryTerminalSql+")";
 async function reviewClaim(r,key){
  const c=json(r),m=c.meta;
- if(!op(r.operation_id)||!id(r.actor_member_id)||!id(r.target_id)||r.row_id!==r.target_id||!allowedRow(r)||r.status!=='open'||!version(r.version)||r.version!==c.version||c.oldFileId!==r.receipt_file_id||!(c.oldFileId===''||fileId(c.oldFileId))||!hex(c.requestHash)||!hex(c.marker)||c.terminalId!=='RA-'+c.marker||!m||Object.keys(m).length!==4||typeof m.fileName!=='string'||m.fileName.length>90||!Object.hasOwn(extensions,m.mimeType)||!extensions[m.mimeType].test(m.fileName)||!Number.isSafeInteger(m.size)||m.size<5||m.size>1500000||!hex(m.sha256)||!/^\d{4}-\d{2}-\d{2}$/.test(r.ledger_date)||!Number.isFinite(Date.parse(r.timestamp_raw)))fail('conflict');
- if(await appNativeHashRequest(key,['receipt.claim',r.actor_member_id,r.target_id,c.version,m])!==c.requestHash||await appNativeHashRequest(key,['receipt.drive',r.operation_id,c.requestHash])!==c.marker)fail('conflict');
+ if(!op(r.operation_id)||!id(r.actor_member_id)||!id(r.target_id)||r.row_id!==r.target_id||!allowedRow(r)||r.status!=='open'||!version(r.version)||r.version!==c.version||c.oldFileId!==r.receipt_file_id||!(c.oldFileId===''||fileId(c.oldFileId))||!hex(c.requestHash)||!validClaimMarker(c)||!m||Object.keys(m).length!==4||typeof m.fileName!=='string'||m.fileName.length>90||!Object.hasOwn(extensions,m.mimeType)||!extensions[m.mimeType].test(m.fileName)||!Number.isSafeInteger(m.size)||m.size<5||m.size>1500000||!hex(m.sha256)||!/^\d{4}-\d{2}-\d{2}$/.test(r.ledger_date)||!Number.isFinite(Date.parse(r.timestamp_raw)))fail('conflict');
+ if(!await receiptClaimIdentity(key,r,c))fail('conflict');
  return c;
 }
 export async function listReceiptReview({db,verifiedLineSubject:sub,body:b,auditHmacKey}={}){
@@ -356,7 +406,7 @@ const managementListSql=`SELECT a.operation_id,a.operation,a.target_id,a.result_
  EXISTS(SELECT 1 FROM operation_audit z WHERE z.operation='ledger.change' AND z.target_id=l.row_id AND json_extract(z.result_json,'$.response.action')='delete') AS deleted_ref,
  EXISTS(SELECT 1 FROM practice_delete_archive_chunks z WHERE z.practice_id=l.practice_id) AS archive_ref
  FROM operation_audit a LEFT JOIN ledger_rows l ON l.row_id=a.target_id
- WHERE a.operation_id>? AND (a.operation='receipt.attach' OR (a.operation='receipt.claim' AND NOT EXISTS(SELECT 1 FROM operation_audit t WHERE t.operation='receipt.attach' AND t.operation_id=json_extract(a.result_json,'$.terminalId') AND t.target_id=a.target_id AND t.actor_member_id=a.actor_member_id AND json_extract(t.result_json,'$.claimId')=a.operation_id AND json_extract(t.result_json,'$.requestHash')=json_extract(a.result_json,'$.requestHash'))))
+ WHERE a.operation_id>? AND (a.operation='receipt.attach' OR (a.operation='receipt.claim' AND NOT EXISTS(SELECT 1 FROM operation_audit t WHERE ${receiptRecoveryTerminalSql.replace(/\ba\./g,'t.').replace(/\bc\./g,'a.')})))
  ORDER BY a.operation_id LIMIT 11`;
 export async function listReceiptManagement({db,verifiedLineSubject:sub,body:b,auditHmacKey:key}={}){
  exact(b,['after']);if(b.after!==null&&!op(b.after))fail('invalid_input');

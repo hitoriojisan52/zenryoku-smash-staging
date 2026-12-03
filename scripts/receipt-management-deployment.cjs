@@ -15,6 +15,8 @@ function receiptSchemaState(actual){
  const matches=expected=>actual.length===expected.length&&expected.every(e=>actual.some(a=>a.name===e.name&&norm(a.sql)===norm(e.sql)));
  if(matches(old))return {installed:false,extraNames:[]};
  if(matches(old.concat(added)))return {installed:true,extraNames:added.map(x=>x.name)};
+ const recovery=recoveryDefinitions(old.concat(added));
+ if(matches(recovery))return {installed:true,recoveryInstalled:true,extraNames:recovery.filter(x=>!old.some(y=>y.name===x.name)).map(x=>x.name)};
  fail('RECEIPT_TRIGGER_DEFINITION_MISMATCH');
 }
 function requireReceiptManagementReady({enabled,installed,probe}){
@@ -55,4 +57,41 @@ async function executeActivation(c,batch,fetcher=fetch){
  try{response=await fetcher('https://api.cloudflare.com/client/v4/accounts/'+c.account+'/d1/database/'+c.id+'/query',{method:'POST',redirect:'manual',headers:{authorization:'Bearer '+c.d1Token,'content-type':'application/json'},body:JSON.stringify({batch}),signal:AbortSignal.timeout(30000)});body=await response.json();}catch{fail('RECEIPT_MANAGEMENT_DDL_RESULT_UNKNOWN');}
  if(!response.ok||response.redirected||body?.success!==true||!Array.isArray(body.result)||body.result.length!==batch.length||body.result.some((x,i)=>x?.success!==true||batch[i].sql.startsWith('SELECT ')&&(x.results?.length!==1||x.results[0]?.authorized!==1)))fail('RECEIPT_MANAGEMENT_DDL_RESULT_UNKNOWN');
 }
-module.exports={receiptSchemaState,requireReceiptManagementReady,receiptManagementFromSurface,activationRequest,activationPlan,executeActivation};
+// Recovery overlay is compatible with every existing V1 claim and file.
+// The original definitions remain the only source for initial/prod schema.
+function recoveryDefinitions(original){
+ const {plan}=require('../d1-staging/receipt-recovery-offline/migration.cjs');
+ const pending=['tr_native_receipt_pending_update','tr_native_receipt_pending_delete'];
+ const sql=plan(original);
+ return original.filter(t=>!pending.includes(t.name)).concat(sql.slice(2).map(sql=>({name:sql.match(/^CREATE TRIGGER (\w+)/)[1],sql})));
+}
+const recoveryFlag='APP_NATIVE_RECEIPT_RECOVERY_V2';
+function receiptRecoveryFromSurface(surface){
+ const b=surface?.settings?.bindings;if(!Array.isArray(b))fail('RECEIPT_RECOVERY_SURFACE_UNKNOWN');
+ const v=b.filter(x=>x.name===recoveryFlag);
+ if(!v.length)return false;
+ if(v.length!==1||v[0].type!=='plain_text'||v[0].text!=='true'||!receiptManagementFromSurface(surface))fail('RECEIPT_RECOVERY_BINDING_INVALID');
+ return true;
+}
+function recoveryActivationRequest(env,mode){
+ const flag=env.ZS_APP_STAGE_RECEIPT_RECOVERY_V2;if(!flag)return false;
+ const scope={...env};delete scope.ZS_APP_STAGE_RECEIPT_RECOVERY_V2;
+ if(flag!=='20261203-receipt-recovery-v2-approved'||env.GITHUB_EVENT_NAME!=='push'||!require('./ordinary-stage-recovery.cjs').ordinaryUpdateScopeAllowed(scope,mode)||env.ZS_RECEIPT_RECOVERY_DIAGNOSE)fail('RECEIPT_RECOVERY_ACTIVATION_SCOPE');
+ return true;
+}
+function requireRecoveryReady({enabled,state,probe}){
+ if(enabled&&(!state?.recoveryInstalled||probe?.ready!==true||probe.protocol!==2))fail('RECEIPT_RECOVERY_NOT_READY');
+}
+function recoveryActivationPlan(actual,probe){
+ const state=receiptSchemaState(actual);
+ if(!state.installed||state.recoveryInstalled)fail('RECEIPT_RECOVERY_SCHEMA_NOT_PRISTINE_NO_RETRY');
+ if(probe?.ready!==true||probe.protocol!==2)fail('RECEIPT_RECOVERY_NOT_READY');
+ const {plan}=require('../d1-staging/receipt-recovery-offline/migration.cjs');
+ const q=(sql,...params)=>({sql,params}),guard=(sql,...params)=>q("SELECT CASE WHEN ("+sql+") THEN 1 ELSE json_extract('RECEIPT_RECOVERY_MIGRATION_GUARD','$.ok') END AS authorized",...params);
+ const inventory="(SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND name LIKE 'tr_native_receipt_%')";
+ const pristine="NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation='receipt.abort' OR (operation='receipt.claim' AND json_type(result_json,'$.protocol') IS NOT NULL))";
+ const exact=t=>guard("EXISTS(SELECT 1 FROM sqlite_master WHERE type='trigger' AND name=? AND sql=?)",t.name,t.sql.replace(/;$/,''));
+ const after=recoveryDefinitions(actual);
+ return [guard(inventory+'=10 AND '+pristine),...actual.map(exact),...plan(actual).map(sql=>q(sql)),guard(inventory+'=13 AND '+pristine),...after.map(exact)];
+}
+module.exports={receiptSchemaState,requireReceiptManagementReady,receiptManagementFromSurface,activationRequest,activationPlan,executeActivation,receiptRecoveryFromSurface,recoveryActivationRequest,requireRecoveryReady,recoveryActivationPlan};

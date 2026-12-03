@@ -109,7 +109,10 @@ const {DatabaseSync}=require('node:sqlite');
  claim.run('receipt.attach','MEM-1',at,'ROW-2',JSON.stringify({claimId:'CLAIM-2',response:{receiptAttached:true},fileId:'secret-file'}),'RA-TEST-2');
  claim.run('receipt.claim','MEM-1',at,'ROW-3',JSON.stringify({terminalId:'RA-TEST-3'}),'CLAIM-3');
  claim.run('receipt.attach','MEM-2',at,'ROW-3',JSON.stringify({claimId:'CLAIM-3',response:{receiptAttached:true}}),'RA-TEST-3');
+ claim.run('receipt.claim','MEM-1',at,'ROW-4',JSON.stringify({protocol:2,terminalId:'RA-TEST-4',requestHash:'fictional-hash',marker:'fictional-marker'}),'CLAIM-4');
+ claim.run('receipt.abort','MEM-1',at,'ROW-4',JSON.stringify({protocol:2,status:'not_saved',claimId:'CLAIM-4',requestHash:'fictional-hash',marker:'fictional-marker',proofMac:'secret-proof'}),'RA-TEST-4');
  const claimRows=run({...request,group:'finance',before:null});const claimStates=claimRows.filter(x=>x.operation==='receipt.claim').map(projectAuditV2).flatMap(x=>x.details);
+ assert.ok(JSON.stringify(claimStates).includes('未保存終了記録あり'));assert.ok(claimRows.some(x=>x.operation==='receipt.abort'));assert.ok(!JSON.stringify(claimRows.map(projectAuditV2)).includes('secret-proof'));
  // Claims use later rowids at the same time, so all 3 are on the first page.
  assert(claimStates.includes('状態：完了記録なし・結果未確定'));assert(claimStates.includes('状態：完了記録あり'));assert(claimStates.includes('状態：完了記録の照合が必要'));assert(!JSON.stringify(claimRows.map(projectAuditV2)).includes('secret-'));
  const ui=fs.readFileSync('d1-staging/app-native/d1-audit-ui.js','utf8');
