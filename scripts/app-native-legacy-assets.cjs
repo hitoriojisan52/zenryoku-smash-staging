@@ -432,6 +432,16 @@ const faultIsolationUiEdits=[
     "||S.homeAccessDenied===true||!button||button.hidden)throw Error(\"利用権限を確認できません\");if(button.disabled){if(S.homeReadFailed&&[\"cash\",\"reimbursement\"].includes(key)){const menu=$(\"manageBtn\");if(menu&&!menu.disabled&&!menu.hidden){menu.click();return;}}throw Error(\"利用権限を確認できません\");}if(key===\"dutyManagement\""
   ]
 ];
+const receiptProgressUiEdits=[
+  [
+    "async function call(path,payload={}){\n if(D1_STANDARD_PATH){if(!D1_TRANSPORT)throw new Error('D1接続機能を読み込めません。');return D1_TRANSPORT.call(path,payload);}",
+    "async function call(path,payload={},onReceiptProgress){\n if(D1_STANDARD_PATH){if(!D1_TRANSPORT)throw new Error('D1接続機能を読み込めません。');return D1_TRANSPORT.call(path,payload,onReceiptProgress);}"
+  ],
+  [
+    "async function uploadReceipt_(file,row){\n const prepared=await prepareReceiptFile_(file);\n if(!prepared)throw new Error('領収書を選択してください');\n if(!row?.rowId||!Number.isSafeInteger(row.version))throw new Error('収支行を確認できません。更新してください');\n return call('/api/receipt/upload',{operationId:uuid(),rowId:row.rowId,\n  expectedVersion:row.version,fileName:prepared.name,mimeType:prepared.type,\n  base64:await receiptBase64_(prepared)});\n}",
+    "async function uploadReceipt_(file,row){\n // UI-only callback. A display failure must never change the write outcome.\n const phase=n=>{try{window.SMStageUX?.receiptProgress?.(n);}catch{}};\n phase(0);\n try{\n  const prepared=await prepareReceiptFile_(file);\n  if(!prepared)throw new Error('領収書を選択してください');\n  if(!row?.rowId||!Number.isSafeInteger(row.version))throw new Error('収支行を確認できません。更新してください');\n  const base64=await receiptBase64_(prepared);\n  phase(1);\n  const result=await call('/api/receipt/upload',{operationId:uuid(),rowId:row.rowId,\n   expectedVersion:row.version,fileName:prepared.name,mimeType:prepared.type,base64},phase);\n  if(['skipped','not_confirmed'].includes(result?.status))phase(null);\n  else phase(3);\n  return result;\n }catch(e){phase(null);throw e;}\n}"
+  ]
+];
 function legacyAssets(root){
  const assets=Object.fromEntries(files.map(name=>[name,fs.readFileSync(path.join(root,name),'utf8')]));
  const errorCatalog=fs.readFileSync(path.join(root,'d1-staging/app-native/d1-errors.js'),'utf8');
@@ -1020,6 +1030,11 @@ function legacyAssets(root){
   assets[name]=sky.decorate(name,assets[name].replace(/<body\b/,'<body data-sky-theme="premium-sport"').replace('</head>','<link rel="stylesheet" href="d1-sky-premium.css"></head>'));
  }
  require('./d1-ui-toolbar.cjs').normalizeToolbars(assets);
+ for(const [from,to] of receiptProgressUiEdits)replaceAsset('live.js',from,to);
+ replaceAsset('stage-ui.js',"   } else {\n     if(busyDialog.open)busyDialog.close();","   } else {\n     receiptProgress(null);\n     if(busyDialog.open)busyDialog.close();");
+ replaceAsset('stage-ui.js'," w.SMStageUX=Object.freeze({run,showError,showWarning,showWarningNotice,errorDetails,clearInlineError,isBusy:()=>processing});"," let receiptProgressNode=null;\n const receiptProgressLabels=['領収書ファイルを準備しています…','領収書の保存先を確認・保存しています…','収支行への添付を確認しています…','画面に反映しています…'];\n function receiptProgress(phase){\n  const label=$('stageBusyLabel');\n  if(phase===null){\n   if(receiptProgressNode){receiptProgressNode.remove();receiptProgressNode=null;label?.removeAttribute('aria-live');if(processing&&label)label.textContent='画面を更新しています…';}\n   return;\n  }\n  if(!processing||!busyDialog.open||!label||!Number.isInteger(phase)||phase<0||phase>3)return;\n  if(!receiptProgressNode){\n   receiptProgressNode=document.createElement('div');\n   receiptProgressNode.className='stage-receipt-progress stage-system-message stage-system-message--info';\n   receiptProgressNode.setAttribute('aria-hidden','true');\n   for(const title of ['準備','保存','添付確認','画面反映']){\n    const step=document.createElement('div'),bar=document.createElement('span'),text=document.createElement('small');\n    step.className='stage-receipt-step';bar.className='stage-receipt-step-bar';text.textContent=title;step.append(bar,text);receiptProgressNode.append(step);\n   }\n   label.insertAdjacentElement('afterend',receiptProgressNode);label.setAttribute('aria-live','polite');\n  }\n  label.textContent=receiptProgressLabels[phase];\n  [...receiptProgressNode.children].forEach((step,i)=>{step.dataset.state=i<phase?'done':i===phase?'active':'waiting';});\n }\n w.SMStageUX=Object.freeze({run,showError,showWarning,showWarningNotice,errorDetails,clearInlineError,isBusy:()=>processing,receiptProgress});");
+ assets['stage-ui.css']+="\n.stage-ui #stageBusyDialog .stage-receipt-progress{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;box-sizing:border-box;width:100%;padding:8px 6px;margin:0;text-align:center}\n.stage-ui #stageBusyDialog .stage-receipt-step{min-width:0;display:grid;gap:4px}\n.stage-ui #stageBusyDialog .stage-receipt-step-bar{display:block;height:8px;border-radius:4px;background:#dbe6ef}\n.stage-ui #stageBusyDialog .stage-receipt-step small{font-size:11px;line-height:1.35;white-space:nowrap;color:#637382}\n.stage-ui #stageBusyDialog .stage-receipt-step[data-state=done] .stage-receipt-step-bar{background:#1976d2}\n.stage-ui #stageBusyDialog .stage-receipt-step[data-state=active] .stage-receipt-step-bar{background:repeating-linear-gradient(120deg,#1976d2 0 8px,#8ec5ee 8px 16px);background-size:32px 100%;animation:stage-receipt-wave .9s linear infinite}\n.stage-ui #stageBusyDialog .stage-receipt-step[data-state=active] small{color:#0d47a1;font-weight:700}\n@keyframes stage-receipt-wave{to{background-position:32px 0}}\n@media(prefers-reduced-motion:reduce){.stage-ui #stageBusyDialog .stage-receipt-step[data-state=active] .stage-receipt-step-bar{animation:none}}\n";
+
  // Stamp only the existing content-versioned references, using final asset bytes.
  // No change to script order, unversioned references, or immutable movie URLs.
  const versionedPages={
@@ -1046,4 +1061,4 @@ function legacyAssets(root){
  for(const m of html.matchAll(/(?:src|href)="([^"]+)"/g)){const v=m[1].split('?')[0];if(v.startsWith('/d1-app/'))continue;if(!Object.hasOwn(assets,v))throw Error('unexpected UI asset: '+v);}
  return assets;
 }
-module.exports={legacyAssets,receiptUiEdits,navigationUiEdits,ledgerInputUiEdits,formValidationUiEdits,releaseUiEdits,usabilityUiEdits,scheduleShareUiEdits,multiuserUiEdits,collectionUiEdits,faultIsolationUiEdits};
+module.exports={legacyAssets,receiptUiEdits,navigationUiEdits,ledgerInputUiEdits,formValidationUiEdits,releaseUiEdits,usabilityUiEdits,scheduleShareUiEdits,multiuserUiEdits,collectionUiEdits,faultIsolationUiEdits,receiptProgressUiEdits};
