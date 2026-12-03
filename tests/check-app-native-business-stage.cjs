@@ -439,7 +439,7 @@ const readReduction=require('./check-stage-witness-read-reduction.cjs');
  assert.match(assets['attendance.html'],/d1-live-transport.js/);
  // Every existing content-versioned reference must match the final served JS.
  const revisionPages={
-  'live.html':['visitor-approval.js','d1-local-ui.js','live.js','date-format.js'],
+  'live.html':['visitor-approval.js','d1-local-ui.js','live.js','date-format.js','d1-proxy-attendance.js'],
   'match.html':['match.js','date-format.js'],
   'match-view.html':['match.js','date-format.js'],
   'visitor.html':['date-format.js','cash-reconcile.js','d1-live-transport.js','stage-ui.js','d1-ui-interaction.js','d1-visitor-review.js','d1-visitor.js'],
