@@ -526,7 +526,7 @@ export async function listReceiptManagement({db,verifiedLineSubject:sub,body:b,a
 // a new legacy pending claim. Old claims and all existing guards stay intact.
 const optionalStageKinds="'receipt.optional.stage','receipt.optional.ready'";
 export const optionalReceiptDefinitions=Object.freeze([
- {name:'tr_native_optional_receipt_insert',sql:"CREATE TRIGGER tr_native_optional_receipt_insert BEFORE INSERT ON operation_audit WHEN EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=NEW.operation_id AND operation IN ("+optionalStageKinds+")) BEGIN SELECT RAISE(ABORT,'OPTIONAL_RECEIPT_IMMUTABLE'); END"},
+ {name:'tr_native_optional_receipt_insert',sql:"CREATE TRIGGER tr_native_optional_receipt_insert BEFORE INSERT ON operation_audit WHEN EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=NEW.operation_id AND (operation IN ("+optionalStageKinds+") OR NEW.operation IN ("+optionalStageKinds+"))) BEGIN SELECT RAISE(ABORT,'OPTIONAL_RECEIPT_IMMUTABLE'); END"},
  {name:'tr_native_optional_receipt_update',sql:"CREATE TRIGGER tr_native_optional_receipt_update BEFORE UPDATE ON operation_audit WHEN OLD.operation IN ("+optionalStageKinds+") OR NEW.operation IN ("+optionalStageKinds+") OR EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=NEW.operation_id AND operation IN ("+optionalStageKinds+")) BEGIN SELECT RAISE(ABORT,'OPTIONAL_RECEIPT_IMMUTABLE'); END"},
  {name:'tr_native_optional_receipt_delete',sql:"CREATE TRIGGER tr_native_optional_receipt_delete BEFORE DELETE ON operation_audit WHEN OLD.operation IN ("+optionalStageKinds+") BEGIN SELECT RAISE(ABORT,'OPTIONAL_RECEIPT_IMMUTABLE'); END"}
 ].map(Object.freeze));

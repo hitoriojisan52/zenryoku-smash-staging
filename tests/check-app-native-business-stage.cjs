@@ -1,7 +1,9 @@
 'use strict';
 const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite');
 const d=require('../scripts/app-native-business-stage.cjs');
+const readReduction=require('./check-stage-witness-read-reduction.cjs');
 (async()=>{
+ readReduction.run(d);
  require('./check-release-qa-history.cjs')();
  await require('./check-release-qa-integrated.cjs')();
  assert.deepEqual(d.d1ReadMetrics([{meta:{rows_read:12,rows_written:0}},{result:{meta:{rows_read:5,rows_written:1}}}]),{rowsRead:17,rowsWritten:1});
@@ -701,7 +703,7 @@ const d=require('../scripts/app-native-business-stage.cjs');
  db.exec(require('node:fs').readFileSync(require('node:path').resolve(__dirname,'../d1-staging/app-native/member-guards-candidate.sql'),'utf8'));
  assert.equal(d.classifySetupWitness(db.prepare(d.setupWitnessSql(postTables,true,true,true)).all(),true),'ready');
  const guestTables=d.expectedSchema(true,true,true).tables.filter(n=>n!=='zs_app_business_stage_guard'&&!n.startsWith('app_auth_')&&!n.startsWith('app_liff_'));
- assert.equal(d.classifySetupWitness(db.prepare(d.setupWitnessSql(guestTables,true,true,true,true)).all(),true),'ready');
+ assert.equal(d.classifySetupWitness(readReduction.compareWitness(db,d.setupWitnessSql(guestTables,true,true,true,true)),true),'ready');
  assert.throws(()=>d.setupWitnessSql(guestTables.filter(n=>n!=='guest_links'),true,true,true,true),/SCHEMA_WITNESS_INVALID/);
  assert.throws(()=>d.setupWitnessSql([...guestTables,'unknown_table'],true,true,true,true),/SCHEMA_WITNESS_INVALID/);
  assert.throws(()=>d.setupWitnessSql(guestTables,true,true,false,true),/SCHEMA_WITNESS_INVALID/);
@@ -715,7 +717,7 @@ const d=require('../scripts/app-native-business-stage.cjs');
  const {manualRegisterMember,memberChange,applyMember}=await import('../d1-staging/app-native/member-write.mjs');
  const now=new Date('2026-11-29T08:00:00Z'),opt={db:nativeDb,verifiedLineSubject:subject,session:{source:'liff',sub:subject,memberBinding:devId},auditHmacKey:'b'.repeat(64),now,developerEnabled:true};
  const body={operationId:'TEST-MANUAL-REG-12345',lineUserId:'U'+'e'.repeat(32),displayName:'架空直接登録',nameKana:'カクウトウロク',identityConfirmed:true};
- const witness=d.setupWitnessSql(guestTables,true,true,true,true,true,true),read=()=>db.prepare(witness).all(),manualRead=()=>db.prepare(d.manualMemberWitnessSql()).all();
+ const witness=d.setupWitnessSql(guestTables,true,true,true,true,true,true),read=()=>readReduction.compareWitness(db,witness),manualRead=()=>db.prepare(d.manualMemberWitnessSql()).all();
  const ready=()=>d.verifyMemberSetupWitness(read(),true,manualRead());
  assert.equal(ready(),'ready');
  assert.throws(()=>d.verifyMemberSetupWitness(read(),true,null),/MANUAL_MEMBER_WITNESS_MISMATCH/);

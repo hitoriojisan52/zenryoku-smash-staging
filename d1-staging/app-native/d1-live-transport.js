@@ -38,7 +38,7 @@
   const pending=request('auth/session');sessionInFlight=pending;
   try{return await pending;}finally{if(sessionInFlight===pending)sessionInFlight=null;}
  }
- async function actor(adminOnly=true){const v=await freshSession();if(v?.authenticated!==true||v.active!==true||(adminOnly&&v.admin!==true)||typeof v.csrfToken!=='string'||!v.csrfToken)throw error('現在有効なLINE本人認証・権限が必要です。','forbidden',403);csrf=v.csrfToken;const enabled=v.participationAvailable===true;if(!enabled&&v.admin!==true)throw error('利用権限を確認できません。','forbidden',403);if(enabled&&(!['admin','duty','member'].includes(v.role)||typeof v.memberId!=='string'||!v.memberId))throw error('会員権限を確認できません。','D1_READ_INVALID',503);return {role:enabled?v.role:'admin',...(v.developerFeaturesEnabled===true?{developerFeaturesEnabled:true,developerAvailable:v.developerAvailable===true,developerEnrollmentAvailable:v.developerEnrollmentAvailable===true,developerPinAvailable:v.developerPinAvailable===true,developerMasterAvailable:v.developerMasterAvailable===true}:{}),...(enabled?{memberId:v.memberId}:{}),participationAvailable:enabled,collectionAvailable:v.collectionAvailable===true,ledgerAvailable:v.ledgerAvailable===true,receiptAvailable:v.receiptAvailable===true,receiptPreflightAvailable:v.receiptPreflightAvailable===true,...(v.receiptManagementAvailable===true?{receiptManagementAvailable:true}:{}),...(v.receiptLegacyCloseAvailable===true?{receiptLegacyCloseAvailable:true}:{}),...(v.financeRecoveryAvailable===true?{financeRecoveryAvailable:true}:{}),matchAvailable:v.matchAvailable===true,guestShareAvailable:v.guestShareAvailable===true,scheduleDeleteAvailable:v.scheduleDeleteAvailable===true,memberManagementAvailable:v.memberManagementAvailable===true,notificationAvailable:v.notificationAvailable===true,tournamentAvailable:v.tournamentAvailable===true,...(v.tournamentEntryAvailable===true?{tournamentEntryAvailable:true}:{})};}
+ async function actor(adminOnly=true){const v=await freshSession();if(v?.authenticated!==true||v.active!==true||(adminOnly&&v.admin!==true)||typeof v.csrfToken!=='string'||!v.csrfToken)throw error('現在有効なLINE本人認証・権限が必要です。','forbidden',403);csrf=v.csrfToken;const enabled=v.participationAvailable===true;if(!enabled&&v.admin!==true)throw error('利用権限を確認できません。','forbidden',403);if(enabled&&(!['admin','duty','member'].includes(v.role)||typeof v.memberId!=='string'||!v.memberId))throw error('会員権限を確認できません。','D1_READ_INVALID',503);return {role:enabled?v.role:'admin',...(v.developerFeaturesEnabled===true?{developerFeaturesEnabled:true,developerAvailable:v.developerAvailable===true,developerEnrollmentAvailable:v.developerEnrollmentAvailable===true,developerPinAvailable:v.developerPinAvailable===true,developerMasterAvailable:v.developerMasterAvailable===true}:{}),...(enabled?{memberId:v.memberId}:{}),participationAvailable:enabled,collectionAvailable:v.collectionAvailable===true,ledgerAvailable:v.ledgerAvailable===true,receiptAvailable:v.receiptAvailable===true,receiptPreflightAvailable:v.receiptPreflightAvailable===true,...(v.receiptOptionalAvailable===true?{receiptOptionalAvailable:true}:{}),...(v.receiptManagementAvailable===true?{receiptManagementAvailable:true}:{}),...(v.receiptLegacyCloseAvailable===true?{receiptLegacyCloseAvailable:true}:{}),...(v.financeRecoveryAvailable===true?{financeRecoveryAvailable:true}:{}),matchAvailable:v.matchAvailable===true,guestShareAvailable:v.guestShareAvailable===true,scheduleDeleteAvailable:v.scheduleDeleteAvailable===true,memberManagementAvailable:v.memberManagementAvailable===true,notificationAvailable:v.notificationAvailable===true,tournamentAvailable:v.tournamentAvailable===true,...(v.tournamentEntryAvailable===true?{tournamentEntryAvailable:true}:{})};}
  async function list(body={}){
   await actor();const p=journal();
   if(p){const {action,...body}=p;const q=await request('schedule/lookup-'+action,body);if(q?.status!=='committed'||!receipt(q.result,p))throw unknown();}
@@ -161,6 +161,16 @@
   if(financeJournal())throw unknown();
   const p={memberId:a.memberId,rowId:body.rowId,operationId:body.operationId,expectedVersion:body.expectedVersion};
   if(!validRow(p.rowId)||!validOp(p.operationId)||!Number.isSafeInteger(p.expectedVersion)||p.expectedVersion<0)throw error('収支行を確認してください。','invalid_input',400);
+  if(a.receiptOptionalAvailable){
+   // No receipt journal, lookup or automatic retry for new optional attempts.
+   let staged;try{staged=await request('receipt/optional-stage',body);}catch{return {status:'skipped'};}
+   if(staged?.status!=='ready'||staged.operationId!==p.operationId||staged.rowId!==p.rowId||typeof staged.ticket!=='string'||!/^[a-f0-9]{64}$/.test(staged.ticket))return {status:'skipped'};
+   await financeTail;
+   if(financeJournal())return {status:'skipped'};
+   let result;try{result=await request('receipt/optional-attach',{operationId:p.operationId,rowId:p.rowId,ticket:staged.ticket});}catch{return {status:'not_confirmed'};}
+   if(result?.status==='attached'&&validReceipt(result,p))return result;
+   return {status:result?.status==='skipped'?'skipped':'not_confirmed'};
+  }
   const existing=receiptForRow(a,p.rowId);
   if(existing){
    const v=await reconcileReceipt(a,existing).catch(()=>null);
@@ -214,10 +224,10 @@
   let p;try{p=financeJournal();}catch(e){if(!a.receiptPreflightAvailable)throw e;throw error('端末の会計操作記録を判定できません。','FINANCE_PENDING_INVALID');}
   if(p){const x=p.path==='ledger/change'?await request('ledger/lookup',{operationId:p.operationId,rowId:p.rowId}):await request('collection/lookup',{operationId:p.operationId,mode:p.path==='cash/save'?'cash.save':p.path,targetId:p.practiceId+(p.participantId?'|'+p.participantId:'')});if(x?.status!=='committed'||!financeReceipt(x.result,p)){let recovered=false;if(a.financeRecoveryAvailable&&a.role==='admin'){const v=await request('finance/recovery-inspect',{journal:p});recovered=v?.status==='closed_unknown'&&financeRecoveryMatches(v,p);}if(!recovered)throw a.receiptPreflightAvailable?error('前回の会計操作の保存結果を確認できません。','FINANCE_PENDING_UNKNOWN'):unknown();}}
   if(path==='ledger'&&!a.ledgerAvailable)throw error('全体収支はD1移行中です。','D1_UNSUPPORTED',403);
-  if(a.receiptAvailable&&!a.receiptPreflightAvailable)await reconcileReceipt(a).catch(()=>null);
+  if(a.receiptAvailable&&!a.receiptOptionalAvailable&&!a.receiptPreflightAvailable)await reconcileReceipt(a).catch(()=>null);
   let v;try{v=await request(path,body);}catch(e){if(a.receiptPreflightAvailable&&e?.code==='D1_OPERATION_UNKNOWN')throw error('会計データの取得結果を確認できません。','D1_READ_INVALID');throw e;}
   if(!v||path==='ledger'&&(v.month!==body.month||!Array.isArray(v.rows)||!Number.isSafeInteger(v.carried)||!Number.isSafeInteger(v.closingBalance))||path==='overview'&&!Array.isArray(v.practices)||path==='cash/get'&&v.practiceId!==body.practiceId)throw a.receiptPreflightAvailable?error('会計データの取得結果を確認できません。','D1_READ_INVALID'):unknown();if(p)clearFinance(p);
-  if(a.receiptAvailable&&a.receiptPreflightAvailable&&path==='ledger'){
+  if(a.receiptAvailable&&!a.receiptOptionalAvailable&&a.receiptPreflightAvailable&&path==='ledger'){
    let pending=[];try{pending=v.rows.map(row=>receiptForRow(a,row.rowId)).filter(x=>x?.p.memberId===a.memberId);}catch{/* preserve invalid evidence; allow read */}
    const entry=pending.find(x=>x.key!==receiptKey)??pending[0];
    if(entry){

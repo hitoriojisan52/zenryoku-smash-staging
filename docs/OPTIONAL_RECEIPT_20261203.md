@@ -7,3 +7,6 @@
 未完: 現行 receipt/upload の新規呼出との競合防止（旧クライアントを含む）、stage audit の管理・保存先孤立ファイル分類、GAS V2永久fence容量、BFF/Worker/端末/各会計UIの接続、旧pending安全分離、監査・配備witness・本番生成物互換、実guard配備計画。新規guardの完全性・異常系・実SQLite/Chromium/CIを確認するまで本候補を公開・有効化しない。通常配備・無料枠・排他・既存会計復旧gateは変更禁止。
 
 追加回帰を既存 check-app-native-receipt.cjs に記載。実行結果は別記録。次は固定版実SQLite試験、指摘修正、上記結線と全導線回帰。実データの終了・ファイル削除・本番は別承認。
+
+## GEN3 API/UI候補
+基準 main 57105a6f8cf3838ea16642ef2e54d4f9302d97ac、GEN2のbusiness offline CI 47057673901/job144085031292で追加SQLite PASS。schema2件成功、continuityは索引更新漏れNG→修正。Stage-only明示flagがない限り新経路404、旧動作維持。flag時旧upload拒否、lookup read-only、任意添付の端末journal/自動照合なし。ファイル整形失敗でも会計保存を先行、注意トースト・既存添付保持。実機/有効化なし。旧pending非阻害化・新stage監査/孤立ファイル/永久fence容量・正確なDB guard配備/実環境witness・総合品質は未完。#872の先行会計復旧を上書きしない。
