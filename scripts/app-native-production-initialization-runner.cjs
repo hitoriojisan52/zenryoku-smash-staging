@@ -2,15 +2,16 @@
 // Prepared executor library only. No CLI, workflow, permit issuance, public
 // enable, D1 mutation or fallback around missing analytics. A future reviewed
 // caller must acquire the private target and independent LINE/receipt evidence.
-const {createExecutionGuard,targetCommitment}=require('./app-native-production-initialization-execution.cjs');
+const {createExecutionGuard,targetCommitment,readVersionWitnessRecord,readActivationWitnessRecord}=require('./app-native-production-initialization-execution.cjs');
 const {validateProductionTarget,spec,prepareInitialIdentity}=require('./app-native-production-target.cjs');
-const {createTransport}=require('./app-native-production-initialization-transport.cjs');
+const {createTransport,buildClosedVersionRequest,verifySingleVersionInventory}=require('./app-native-production-initialization-transport.cjs');
 const {createReadOnlyFetch}=require('./app-native-production-initialization-inspect.cjs');
 const {collectQuota,verifyCombinedQuota,createSchemaInspector,prepareClosedDeployment}=require('./app-native-production-initialization-preflight.cjs');
 const {buildPlan}=require('./app-native-production-schema.cjs');
+const {buildVersionWitness,verifyVersionWitness,assertInitializationWindow,prepareInitializationPackage,buildActivationWitness,verifyActivationWitness,deploymentCommitment,closedPackage}=require('./app-native-production-initialization-package.cjs');
 const fail=c=>{throw Error('PRODUCTION_INIT_RUNNER_NO_GO_'+c)};
 const ownerId='357278270',owner='hitoriojisan52';
-const operation='closed-upload',approval='production-initialization-deploy';
+const approval='production-initialization-deploy';
 
  // The private manifest is assembled only in memory. No CLI, credential
  // discovery, network request, permit issuance or actual evidence is implied.
@@ -91,35 +92,77 @@ function verifyPrivateInputs({env,privateTarget,expectedTarget,ownerLineUserId,l
  if(!/^U[0-9a-f]{32}$/i.test(ownerLineUserId||'')||!/^\S{16,128}$/.test(lineSecret||'')||!/^[A-Za-z0-9_-]{43,128}$/.test(seed||'')||seed===lineSecret||!/^\S{20,500}$/.test(env.ZS_APP_PROD_ANALYTICS_TOKEN||''))fail('PRIVATE_CONFIG');
  return commitment;
 }
-function createClosedUploadExecutor({env,event,privateTarget,expectedTarget,ownerLineUserId,lineSecret,seed,read,proveMain,verifyLine,verifyReceipt,fetcher=fetch,githubFetcher=fetch,clock=Date.now,report=()=>{}}={}){
- if([read,proveMain,verifyLine,verifyReceipt,fetcher,githubFetcher,clock,report].some(v=>typeof v!=='function'))fail('DEPENDENCIES');
+function createExecutor(operation,{env,event,privateTarget,expectedTarget,ownerLineUserId,lineSecret,seed,read,proveMain,verifyLine,verifyReceipt,fetcher=fetch,githubFetcher=fetch,clock=Date.now,report=()=>{}}={},confirmed=false){
+ const versionOnly=operation==='closed-version-create';
+ if(!versionOnly&&operation!=='closed-upload')fail('OPERATION');
+ if([read,proveMain,fetcher,githubFetcher,clock,report].some(v=>typeof v!=='function')||(!confirmed&&[verifyLine,verifyReceipt].some(v=>typeof v!=='function')))fail('DEPENDENCIES');
+ if(confirmed&&(!versionOnly||[privateTarget,expectedTarget,verifyLine,verifyReceipt].some(v=>v!==undefined)))fail('CONFIRMED_SCOPE');
  if(env?.GITHUB_ACTOR_ID!==ownerId||env.GITHUB_ACTOR!==owner||event?.sender?.id!==Number(ownerId)||event.sender.login!==owner||event?.inputs?.operation!==operation||env.ZS_APP_PROD_INITIALIZATION_APPROVAL!==approval)fail('APPROVAL');
- const targetHash=verifyPrivateInputs({env,privateTarget,expectedTarget,ownerLineUserId,lineSecret,seed});
- // Private parameters are captured; no changes by the caller after creation.
- const target=Object.freeze({...expectedTarget}),input=JSON.parse(JSON.stringify(privateTarget));
+ let targetHash=null,target=null,input=null;
+ const capture=(privateTarget,expectedTarget)=>{
+  targetHash=verifyPrivateInputs({env,privateTarget,expectedTarget,ownerLineUserId,lineSecret,seed});
+  target=Object.freeze({...expectedTarget});input=JSON.parse(JSON.stringify(privateTarget));
+ };
+ if(!confirmed)capture(privateTarget,expectedTarget);
+ else{
+  const status=require('./app-native-production-initialization-config.cjs').configurationStatus(env);
+  // The former manifest Secret is not needed; every other existing
+  // production input must pass its format check before external access.
+  if(Object.entries(status).some(([k,v])=>k!=='ZS_APP_PROD_TARGET_MANIFEST'&&v!=='present')||ownerLineUserId!==env.ZS_APP_PROD_OWNER_LINE_USER_ID||lineSecret!==env.ZS_APP_PROD_LINE_LOGIN_CHANNEL_SECRET||seed!==env.ZS_APP_PROD_KEY_SEED)fail('CONFIRMED_CONFIG');
+ }
  let attempted=false;
  return async()=>{
   if(attempted)fail('REPEAT_NO_RETRY');attempted=true;
   const guard=await createExecutionGuard({env,event,proveMain,fetcher:githubFetcher,clock});
+  if(confirmed){
+   const prepared=await require('./app-native-production-metadata.cjs').supplyVersionInputs({env,read,proveMain,fetcher,githubFetcher,
+    verifyPreparation:()=>guard.verifyPreparation({operation,targetHash:confirmedInfrastructureHash})});
+   if(prepared?.receiptMetadataVerified!==true||prepared.receiptHistoryVerified!==true||prepared.receiptLiveProbePerformed!==false||prepared.lineConsoleEvidenceVerified!==true||prepared.lineAuthenticationVerified!==false)fail('CONFIRMED_METADATA');
+   capture(prepared.privateTarget,prepared.expectedTarget);
+   if(targetHash!==confirmedInfrastructureHash)fail('CONFIRMED_TARGET');
+   const same=t=>JSON.stringify(t)===JSON.stringify(input);
+   const line=structuredClone(prepared.line);
+   verifyLine=async({target:t})=>{if(!same(t))fail('CONFIRMED_TARGET');return structuredClone(line)};
+   verifyReceipt=async({target:t})=>same(t);
+   report('CONFIRMED_METADATA_VERIFIED',{lineAuthenticationVerified:false,receiptLiveProbePerformed:false});
+  }
   const witness={operation,target};
   await guard.verify(witness);
   const plan=buildPlan(),gate=createReadOnlyFetch(input.accountId,fetcher,plan);
   gate.bindDatabase(target.databaseId);
-  let authorized=false,putAttempted=false;
-  const endpoint='https://api.cloudflare.com/client/v4/accounts/'+target.accountId+'/workers/scripts/'+spec.worker;
-  // Only transport GETs and one exact PUT after the actual permit is consumed.
-  // The schema and analytics adapters have their own strict SELECT allowlist.
+  let authorized=false,putAttempted=false,versionAttempted=false,expectedVersionBody=null,acknowledgedId=null,versionRead=false,versionPack=null;
+  const accountRoot='https://api.cloudflare.com/client/v4/accounts/'+target.accountId;
+  const endpoint=accountRoot+'/workers/scripts/'+spec.worker;
+  const versions=accountRoot+'/workers/workers/'+target.workerId+'/versions';
+  // Version POST and legacy PUT have disjoint transport scopes. Only the
+  // exact bytes generated from the checked package are accepted for POST.
+  // No deployment endpoint or fallback is admitted by the version executor.
   const scopedFetch=async(url,o)=>{
    if(o?.redirect!=='manual')fail('HTTP_SCOPE');
    if(o.method==='GET'){
-    if(url===endpoint+'/content/v2'&&putAttempted)return fetcher(url,o);
+    if(!versionOnly&&url===endpoint+'/content/v2'&&putAttempted)return fetcher(url,o);
+    if(versionOnly&&acknowledgedId!==null&&url===versions+'/'+acknowledgedId){
+     if(versionRead||o.body!==undefined)fail('HTTP_SCOPE');versionRead=true;
+     return fetcher(url,o);
+    }
     return gate.read(url,o);
    }
+   if(versionOnly&&url===versions+'?deploy=false'){
+    if(o.method!=='POST'||!authorized||versionAttempted||expectedVersionBody===null||o.body!==expectedVersionBody)fail('HTTP_SCOPE');
+    versionAttempted=true;expectedVersionBody=null;
+    const response=await fetcher(url,o);
+    return {ok:response.ok,redirected:response.redirected,json:async()=>{
+     const body=await response.json(),id=body?.result?.id;
+     if(body?.success===true&&typeof id==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id))acknowledgedId=id;
+     return body;
+    }};
+   }
+   if(versionOnly)return gate.read(url,o);
    if(o.method!=='PUT'||url!==endpoint||!authorized||putAttempted||!(o.body instanceof FormData))fail('HTTP_SCOPE');
    putAttempted=true;
    return fetcher(url,o);
   };
-  const transport=createTransport(env,'deploy',{fetcher:scopedFetch,proveMain,now:clock,report,authorizeMutation:async a=>{
+  const transport=createTransport(env,versionOnly?'version':'deploy',{fetcher:scopedFetch,proveMain,now:clock,report,authorizeMutation:async a=>{
    if(a.operation!==operation||targetCommitment(a.target)!==targetHash)fail('MUTATION_SCOPE');
    await guard.consume(witness);authorized=true;return true;
   }});
@@ -129,8 +172,13 @@ function createClosedUploadExecutor({env,event,privateTarget,expectedTarget,owne
    return s;
   };
   const inspector=createSchemaInspector({env,fetcher:gate.read,proveMain,clock,report,plan});
-  const result=await prepareClosedDeployment({env,privateTarget:input,ownerLineUserId,lineSecret,seed,read,proveMain,clock,report,
-   transport:{surface:checkedSurface,uploadClosed:transport.uploadClosed},
+  const result=await prepareClosedDeployment({operation,env,privateTarget:input,ownerLineUserId,lineSecret,seed,read,proveMain,clock,report,
+   transport:versionOnly?{surface:checkedSurface,createClosedVersion:async args=>{
+    if(expectedVersionBody!==null||versionAttempted)fail('VERSION_REPEAT_NO_RETRY');
+    versionPack=args.pack;
+    expectedVersionBody=JSON.stringify(buildClosedVersionRequest(args.pack,target.workerId).body);
+    return transport.createClosedVersion(args);
+   }}:{surface:checkedSurface,uploadClosed:transport.uploadClosed},
    verifyExecution:async()=>guard.verify(witness),
    verifyLine:async({target:t})=>{
     const line=await verifyLine({target:t});
@@ -141,8 +189,192 @@ function createClosedUploadExecutor({env,event,privateTarget,expectedTarget,owne
    readQuota:()=>collectQuota({account:target.accountId,token:env.ZS_APP_PROD_ANALYTICS_TOKEN,fetcher:gate.read,clock}),
    inspectSchema:inspector
   });
-  if(!putAttempted||!authorized||result?.state!=='closed-upload-verified')fail('UPLOAD_UNCONFIRMED');
+  if(versionOnly){
+   if(!versionAttempted||putAttempted||!authorized||acknowledgedId===null||!versionRead||result?.state!=='closed-version-verified')fail('VERSION_UNCONFIRMED');
+   const witness=buildVersionWitness({pack:versionPack,revision:env.GITHUB_SHA,targetHash,versionId:acknowledgedId,seed,runId:Number(env.GITHUB_RUN_ID)});
+   return {...result,targetHash,versionWitness:witness,deploymentAllowed:false,publicationAllowed:false};
+  }else if(!putAttempted||!authorized||result?.state!=='closed-upload-verified')fail('UPLOAD_UNCONFIRMED');
   return {...result,targetHash,deploymentAllowed:false,publicationAllowed:false};
  };
 }
-module.exports={verifyPrivateInputs,createClosedUploadExecutor,buildPrivateManifest,prepareConfirmedPrivateManifest,verifyReceiptSource,verifyRecordedEvidence,readRecordedEvidence};
+function createClosedUploadExecutor(args){return createExecutor('closed-upload',args)}
+function createClosedVersionExecutor(args){return createExecutor('closed-version-create',args)}
+// Production-only adapter: callers cannot inject target, LINE or receipt
+// proof callbacks. A future reviewed workflow must provide its own exact
+// run permit. No CLI and no workflow trigger are introduced in GEN16.
+function createConfirmedClosedVersionExecutor({env,event,read,proveMain,fetcher,githubFetcher,clock,report}={}){
+ return createExecutor('closed-version-create',{env,event,read,proveMain,fetcher,githubFetcher,clock,report,ownerLineUserId:env?.ZS_APP_PROD_OWNER_LINE_USER_ID,lineSecret:env?.ZS_APP_PROD_LINE_LOGIN_CHANNEL_SECRET,seed:env?.ZS_APP_PROD_KEY_SEED},true);
+}
+// Closed activation uses a different one-shot permit and only a previously
+// verified first version. The production wrapper reconstructs its private
+// manifest and authenticates the durable witness; injected inputs are offline.
+function createLaterExecutor(operation,{env,event,read,proveMain,fetcher=fetch,githubFetcher=fetch,clock=Date.now,report=()=>{},privateTarget,expectedTarget,line,witness,activationWitness,ownerLineUserId,lineSecret,seed}={},confirmed=false){
+ const pub=operation==='publish-initialization',replace=operation==='replace-closed';
+ if(!pub&&!replace&&operation!=='closed-version-deploy')fail('OPERATION');
+ const operationApproval=pub?'production-initialization-publish':replace?'production-initialization-close':approval;
+ const closureRecord=Number(event?.inputs?.closure_record);
+ if(env?.GITHUB_ACTOR_ID!==ownerId||env.GITHUB_ACTOR!==owner||event?.sender?.id!==Number(ownerId)||event.sender.login!==owner||event?.inputs?.operation!==operation||env.ZS_APP_PROD_INITIALIZATION_APPROVAL!==operationApproval||pub&&(event.inputs.owner_ready!=='true'||!/^[1-9][0-9]*$/.test(event.inputs.closure_record||'')||!Number.isSafeInteger(closureRecord)))fail('APPROVAL');
+ if([read,proveMain,fetcher,githubFetcher,clock,report].some(v=>typeof v!=='function'))fail('DEPENDENCIES');
+ if(confirmed){
+  if([privateTarget,expectedTarget,line,witness,activationWitness].some(v=>v!==undefined))fail('CONFIRMED_SCOPE');
+  const status=require('./app-native-production-initialization-config.cjs').configurationStatus(env);
+  if(Object.entries(status).some(([k,v])=>k!=='ZS_APP_PROD_TARGET_MANIFEST'&&v!=='present')||ownerLineUserId!==env.ZS_APP_PROD_OWNER_LINE_USER_ID||lineSecret!==env.ZS_APP_PROD_LINE_LOGIN_CHANNEL_SECRET||seed!==env.ZS_APP_PROD_KEY_SEED)fail('CONFIRMED_CONFIG');
+ }else{
+  verifyPrivateInputs({env,privateTarget,expectedTarget,ownerLineUserId,lineSecret,seed});
+  privateTarget=structuredClone(privateTarget);expectedTarget=structuredClone(expectedTarget);line=structuredClone(line);witness=structuredClone(witness);activationWitness=structuredClone(activationWitness);
+ }
+ let attempted=false;
+ return async()=>{
+  if(attempted)fail('REPEAT_NO_RETRY');attempted=true;
+  const guard=await createExecutionGuard({env,event,proveMain,fetcher:githubFetcher,clock});
+  if(confirmed){
+   await guard.verifyPreparation({operation,targetHash:confirmedInfrastructureHash});
+   const args={env,event,targetHash:confirmedInfrastructureHash,fetcher:githubFetcher,clock};
+   if(pub||replace){activationWitness=await readActivationWitnessRecord(args);witness=activationWitness.versionWitness}
+   else witness=await readVersionWitnessRecord(args);
+   const remaining=witness.window.until-Math.floor(clock()/1000);
+   if(!replace&&(remaining<(pub?900:1200)||Math.floor(clock()/1000)<witness.window.from))fail('WINDOW_TOO_SHORT');
+   const prepared=await require('./app-native-production-metadata.cjs').supplyVersionInputs({env,read,proveMain,fetcher,githubFetcher,state:pub||replace?'closed-deployed':'undeployed',
+    verifyPreparation:()=>guard.verifyPreparation({operation,targetHash:confirmedInfrastructureHash})});
+   if(prepared?.receiptMetadataVerified!==true||prepared.receiptHistoryVerified!==true||prepared.receiptLiveProbePerformed!==false||prepared.lineConsoleEvidenceVerified!==true||prepared.lineAuthenticationVerified!==false)fail('CONFIRMED_METADATA');
+   privateTarget=prepared.privateTarget;expectedTarget=prepared.expectedTarget;line=prepared.line;
+  }
+  const target=Object.freeze({...expectedTarget}),targetHash=verifyPrivateInputs({env,privateTarget,expectedTarget,ownerLineUserId,lineSecret,seed});
+  if(confirmed&&targetHash!==confirmedInfrastructureHash)fail('CONFIRMED_TARGET');
+  const scope={operation,target};await guard.verify(scope);
+  // Reconstruct the original binding window exactly; never restart it.
+  const from=witness?.window?.from,until=witness?.window?.until;
+  if(!Number.isSafeInteger(from)||!Number.isSafeInteger(until)||from>=until||until-from!==1800)fail('VERSION_RECORD');
+  const pack=prepareInitializationPackage({input:privateTarget,line,ownerLineUserId,lineSecret,seed,mode:'active',from,until,now:from*1000,read});
+  if(!replace)assertInitializationWindow(pack,clock(),pub?'publish':'activate');
+  if(pub)await guard.verifyClosureReadiness({recordId:closureRecord,target,until});
+  const plan=buildPlan(),gate=createReadOnlyFetch(target.accountId,fetcher,plan);gate.bindDatabase(target.databaseId);
+  const prefix='https://api.cloudflare.com/client/v4/accounts/'+target.accountId,versions=prefix+'/workers/workers/'+target.workerId+'/versions',script=prefix+'/workers/scripts/'+spec.worker;
+  // Resolve the version only from the complete live inventory and match
+  // the authenticated witness. Never accept a raw version ID from user input.
+  let response,inventory;
+  try{response=await gate.read(versions+'?page=1&per_page=100',{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+env.ZS_APP_PROD_BOOTSTRAP_TOKEN,accept:'application/json'},signal:AbortSignal.timeout(15000)});
+   if(!response?.ok||response.redirected!==false)fail('VERSION_INVENTORY');inventory=await response.json()}catch{fail('VERSION_INVENTORY')}
+  const versionId=inventory?.result?.[0]?.id;
+  verifySingleVersionInventory(inventory,versionId);
+  verifyVersionWitness(witness,{pack,revision:env.GITHUB_SHA,targetHash,versionId,seed,runId:witness.runId});
+  if(!await proveMain(env.GITHUB_SHA))fail('MAIN_CHANGED');
+  let q;
+  if(!replace){
+   q=await collectQuota({account:target.accountId,token:env.ZS_APP_PROD_ANALYTICS_TOKEN,fetcher:gate.read,clock});
+   verifyCombinedQuota(q,clock());
+   const publicationAuthorization=pub?await guard.verifyPublicationSchema({target}):undefined;
+   const inspector=createSchemaInspector({env,fetcher:gate.read,proveMain,clock,report,plan,publicationAuthorization});
+   if((await inspector({quota:q.d1,databaseId:target.databaseId}))?.state!=='verified')fail('SCHEMA');
+   report('PREFLIGHT_VERIFIED',{d1Reads:q.d1.rowsRead,d1Writes:q.d1.rowsWritten,workerRequests:q.worker.requests});
+  }
+  let authorized=false,mutationAttempted=false,versionRead=false,contentReads=0,deploymentReads=0;
+  const exactBody=JSON.stringify({strategy:'percentage',versions:[{version_id:versionId,percentage:100}]}),patchBody=JSON.stringify({subdomain:{enabled:true,previews_enabled:false}});
+  const workerEndpoint=prefix+'/workers/workers/'+target.workerId;
+  const scopedFetch=async(url,o)=>{
+   if(o?.redirect!=='manual')fail('HTTP_SCOPE');
+   if(o.method==='GET'&&url===versions+'/'+versionId){
+    if(pub||replace||versionRead||mutationAttempted||o.body!==undefined)fail('HTTP_SCOPE');versionRead=true;return fetcher(url,o);
+   }
+   if(o.method==='GET'&&(url===script+'/content/v2'||url===script+'/deployments')){
+    if(!pub&&!replace&&!mutationAttempted||o.body!==undefined)fail('HTTP_SCOPE');
+    if(url.endsWith('/content/v2')){
+     if(contentReads>=(pub||replace?2:1)||!mutationAttempted&&contentReads!==0)fail('HTTP_SCOPE');contentReads++;
+    }else{
+     if(deploymentReads>=(pub?2:1)||!mutationAttempted&&deploymentReads!==0)fail('HTTP_SCOPE');deploymentReads++;
+    }
+    return fetcher(url,o);
+   }
+   if(!pub&&!replace&&url===script+'/deployments'&&o.method==='POST'){
+    if(!authorized||mutationAttempted||!versionRead||o.body!==exactBody)fail('HTTP_SCOPE');
+    mutationAttempted=true;return fetcher(url,o);
+   }
+   if(pub&&url===workerEndpoint&&o.method==='PATCH'){
+    if(!authorized||mutationAttempted||contentReads!==1||deploymentReads!==1||o.body!==patchBody)fail('HTTP_SCOPE');
+    mutationAttempted=true;return fetcher(url,o);
+   }
+   if(replace&&url===script&&o.method==='PUT'){
+    if(!authorized||mutationAttempted||contentReads!==1||deploymentReads!==1||!(o.body instanceof FormData))fail('HTTP_SCOPE');
+    const closed=closedPackage(),names=[...o.body.keys()];
+    if(names.length!==2||new Set(names).size!==2||!names.includes('metadata')||!names.includes(closed.main)||JSON.stringify(JSON.parse(await o.body.get('metadata').text()))!==JSON.stringify(closed.metadata)||await o.body.get(closed.main).text()!==closed.modules[closed.main])fail('HTTP_SCOPE');
+    mutationAttempted=true;return fetcher(url,o);
+   }
+   return gate.read(url,o);
+  };
+  const transport=createTransport(env,pub?'publish':replace?'close':'activate',{fetcher:scopedFetch,proveMain,now:clock,report,authorizeMutation:async a=>{
+   if(a.operation!==operation||targetCommitment(a.target)!==targetHash)fail('MUTATION_SCOPE');
+   if(pub)await guard.verifyClosureReadiness({recordId:closureRecord,target,until});
+   await guard.consume(scope);authorized=true;return true;
+  }});
+  if(pub){
+   const result=await transport.publishInitialization({pack,expectedTarget:target,versionId,versionWitness:witness,activationWitness,seed,quota:q,approval:operationApproval,observed:{schemaVerified:true,exclusive:true,revision:env.GITHUB_SHA,ownerReady:true,closureReady:true}});
+   if(!mutationAttempted||!authorized||contentReads!==2||deploymentReads!==2||result?.state!=='initialization-route-verified'||result.generalReleaseAllowed!==false||result.registrationVerified!==false)fail('PUBLICATION_UNCONFIRMED');
+   return {...result,targetHash};
+  }
+  if(replace){
+   // Only replace the exact, previously activated artifact. A failed
+   // reconstruction leaves the already closed route unchanged.
+   let deployments;
+   try{
+    const resp=await scopedFetch(script+'/deployments',{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+env.ZS_APP_PROD_BOOTSTRAP_TOKEN,accept:'application/json'},signal:AbortSignal.timeout(15000)});
+    if(resp?.ok!==true||resp.redirected!==false)fail('DEPLOYMENT_PROOF');const b=await resp.json();if(b?.success!==true)fail('DEPLOYMENT_PROOF');deployments=b.result?.deployments;
+   }catch{fail('DEPLOYMENT_PROOF')}
+   const d=deployments?.[0];
+   if(!Array.isArray(deployments)||deployments.length!==1||d?.strategy!=='percentage'||!Array.isArray(d.versions)||d.versions.length!==1||d.versions[0]?.version_id!==versionId||d.versions[0].percentage!==100)fail('DEPLOYMENT_PROOF');
+   verifyActivationWitness(activationWitness,{versionWitness:witness,deploymentHash:deploymentCommitment(d.id),seed,runId:activationWitness?.runId});
+   if(await transport.replaceClosed({approval:operationApproval,expectedPack:pack})!==true||!mutationAttempted||!authorized||contentReads!==2||deploymentReads!==1)fail('CLOSURE_UNCONFIRMED');
+   return {state:'closed-artifact-verified',targetHash,publicationAllowed:false};
+  }
+  const result=await transport.activateClosedVersion({pack,expectedTarget:target,versionId,witness,seed,quota:q,approval:operationApproval});
+  if(!mutationAttempted||!authorized||!versionRead||contentReads!==1||deploymentReads!==1||result?.state!=='closed-deployment-verified'||result.publicationAllowed!==false)fail('ACTIVATION_UNCONFIRMED');
+  const activeWitness=buildActivationWitness({versionWitness:witness,deploymentHash:result.deploymentHash,seed,runId:Number(env.GITHUB_RUN_ID)});
+  return {...result,targetHash,versionWitness:witness,activationWitness:activeWitness,publicationAllowed:false};
+ };
+}
+function createClosedActivationExecutor(args){return createLaterExecutor('closed-version-deploy',args)}
+function createPublicationExecutor(args){return createLaterExecutor('publish-initialization',args)}
+function createReplacementExecutor(args){return createLaterExecutor('replace-closed',args)}
+function createConfirmedLaterExecutor(operation,{env,event,read,proveMain,fetcher,githubFetcher,clock,report}={}){
+ return createLaterExecutor(operation,{env,event,read,proveMain,fetcher,githubFetcher,clock,report,ownerLineUserId:env?.ZS_APP_PROD_OWNER_LINE_USER_ID,lineSecret:env?.ZS_APP_PROD_LINE_LOGIN_CHANNEL_SECRET,seed:env?.ZS_APP_PROD_KEY_SEED},true);
+}
+function createConfirmedClosedActivationExecutor(args){return createConfirmedLaterExecutor('closed-version-deploy',args)}
+function createConfirmedPublicationExecutor(args){return createConfirmedLaterExecutor('publish-initialization',args)}
+function createConfirmedReplacementExecutor(args){return createConfirmedLaterExecutor('replace-closed',args)}
+// Route closure is protective and independent of the private manifest,
+// receipt service, LINE secret, schema rows, quota and initialization window.
+function createRouteCloseExecutor({env,event,proveMain,fetcher=fetch,githubFetcher=fetch,clock=Date.now,report=()=>{},expectedTarget}={},confirmed=false){
+ const operation='close-route',approval='production-initialization-close';
+ if(env?.GITHUB_ACTOR_ID!==ownerId||env.GITHUB_ACTOR!==owner||event?.sender?.id!==Number(ownerId)||event.sender.login!==owner||event?.inputs?.operation!==operation||env.ZS_APP_PROD_INITIALIZATION_APPROVAL!==approval||[proveMain,fetcher,githubFetcher,clock,report].some(v=>typeof v!=='function')||confirmed&&expectedTarget!==undefined)fail('APPROVAL');
+ let attempted=false;
+ return async()=>{
+  if(attempted)fail('REPEAT_NO_RETRY');attempted=true;
+  const guard=await createExecutionGuard({env,event,proveMain,fetcher:githubFetcher,clock});
+  if(confirmed){
+   await guard.verifyPreparation({operation,targetHash:confirmedInfrastructureHash});
+   expectedTarget=await require('./app-native-production-metadata.cjs').readProductionIdentityForClose({env,fetcher});
+  }
+  const target=Object.freeze({...expectedTarget}),targetHash=targetCommitment(target);
+  if(confirmed&&targetHash!==confirmedInfrastructureHash)fail('CONFIRMED_TARGET');
+  const scope={operation,target};await guard.verify(scope);
+  const root='https://api.cloudflare.com/client/v4/accounts/'+target.accountId,endpoint=root+'/workers/workers/'+target.workerId;
+  const reads=new Set([root+'/workers/workers?page=1&per_page=100',root+'/d1/database?page=1&per_page=100',endpoint,root+'/d1/database/'+target.databaseId,root+'/workers/subdomain',root+'/workers/scripts/'+spec.worker+'/subdomain']);
+  let authorized=false,patchAttempted=false;
+  const scopedFetch=async(url,o)=>{
+   if(o?.redirect!=='manual')fail('HTTP_SCOPE');
+   if(o.method==='GET'&&o.body===undefined&&reads.has(url))return fetcher(url,o);
+   if(o.method!=='PATCH'||url!==endpoint||!authorized||patchAttempted||o.body!==JSON.stringify({subdomain:{enabled:false,previews_enabled:false}}))fail('HTTP_SCOPE');
+   patchAttempted=true;return fetcher(url,o);
+  };
+  const transport=createTransport(env,'close',{fetcher:scopedFetch,proveMain,now:clock,report,authorizeMutation:async a=>{
+   if(a.operation!==operation||targetCommitment(a.target)!==targetHash)fail('MUTATION_SCOPE');
+   await guard.consume(scope);authorized=true;return true;
+  }});
+  const result=await transport.closePublicRouteOnly({approval,expectedTarget:target});
+  if(result?.state!=='workers-dev-closed'||result.workerId!==target.workerId||result.databaseId!==target.databaseId||patchAttempted!==authorized)fail('CLOSURE_UNCONFIRMED');
+  return {state:'workers-dev-closed',targetHash,publicationAllowed:false,routeMutationPerformed:patchAttempted};
+ };
+}
+function createConfirmedRouteCloseExecutor({env,event,proveMain,fetcher,githubFetcher,clock,report}={}){
+ return createRouteCloseExecutor({env,event,proveMain,fetcher,githubFetcher,clock,report},true);
+}
+module.exports={verifyPrivateInputs,createClosedUploadExecutor,createClosedVersionExecutor,createConfirmedClosedVersionExecutor,createClosedActivationExecutor,createConfirmedClosedActivationExecutor,createPublicationExecutor,createConfirmedPublicationExecutor,createReplacementExecutor,createConfirmedReplacementExecutor,createRouteCloseExecutor,createConfirmedRouteCloseExecutor,buildPrivateManifest,prepareConfirmedPrivateManifest,verifyReceiptSource,verifyRecordedEvidence,readRecordedEvidence};

@@ -1,6 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict');
-const {targetCommitment,parsePermit,validateDispatch,verifyRun,createExecutionGuard,workflow,environment,job}=require('../scripts/app-native-production-initialization-execution.cjs');
+const {targetCommitment,parsePermit,validateDispatch,verifyRun,createExecutionGuard,parseVersionWitnessRecord,verifyVersionRunEvidence,readVersionWitnessRecord,readActivationWitnessRecord,publicationSchemaTarget,workflow,environment,job}=require('../scripts/app-native-production-initialization-execution.cjs');
 const repo='hitoriojisan52/zenryoku-smash-staging',repoId=1459765623,revision='a'.repeat(40),id=123456789,runId=234567890,workflowId=345678901,runNumber=12,now=Date.parse('2026-12-03T01:00:00Z');
 const target={accountId:'b'.repeat(32),workerId:'c'.repeat(32),databaseId:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'};
 const operation='closed-upload',approval='production-initialization-deploy';
@@ -12,6 +12,19 @@ const run={id:runId,workflow_id:workflowId,run_number:runNumber,run_attempt:1,ev
 (async()=>{
  let n=0;const eq=(a,b)=>{assert.deepEqual(a,b);n++},throws=(f,re)=>{assert.throws(f,re);n++},reject=async(f,re)=>{await assert.rejects(f,re);n++};
  const parsed=parsePermit(comment,id,now);
+ const versionOperation='closed-version-create';
+ const versionComment={...comment,body:JSON.stringify({...permit,operation:versionOperation})};
+ const versionEvent={...event,inputs:{...event.inputs,operation:versionOperation}};
+ const versionPermit=parsePermit(versionComment,id,now);
+ const activationOperation='closed-version-deploy',activationEvent={...event,inputs:{...event.inputs,operation:activationOperation}};
+ const activationPermit=parsePermit({...comment,body:JSON.stringify({...permit,operation:activationOperation})},id,now);
+ eq(validateDispatch(env,activationEvent,activationPermit,now),runId);
+ throws(()=>validateDispatch(env,activationEvent,versionPermit,now),/EVENT/);
+ throws(()=>validateDispatch(env,versionEvent,activationPermit,now),/EVENT/);
+ eq(validateDispatch(env,versionEvent,versionPermit,now),runId);
+ throws(()=>validateDispatch(env,event,versionPermit,now),/EVENT/);
+ throws(()=>validateDispatch(env,versionEvent,parsed,now),/EVENT/);
+ throws(()=>parsePermit({...versionComment,body:JSON.stringify({...permit,operation:versionOperation,approval:'production-initialization-publish'})},id,now),/PERMIT/);
  eq(parsed.recordId,id);eq(validateDispatch(env,event,parsed,now),runId);eq(verifyRun(run,runId,parsed),true);
  eq(targetCommitment(target).length,64);eq(targetCommitment({...target,workerId:'d'.repeat(32)})!==permit.targetHash,true);
  throws(()=>targetCommitment({...target,accountId:'5817f07a73dbb56011012074ce1b11c5'}),/TARGET/);
@@ -26,14 +39,24 @@ const run={id:runId,workflow_id:workflowId,run_number:runNumber,run_attempt:1,ev
   const fetcher=async(url,o)=>{
    assert.equal(o.method,'GET');assert.equal(o.redirect,'manual');assert.equal(o.headers.authorization,'Bearer '+env.GITHUB_TOKEN);calls.push(url);
    const prefix='https://api.github.com/repos/'+repo;
-   if(url===prefix+'/issues/comments/'+id){reads++;if(options.deleted&&reads>1)return {ok:false,redirected:false};return {ok:true,redirected:false,json:async()=>options.edited&&reads>1?{...comment,updated_at:new Date(now).toISOString()}:comment}}
+   if(url===prefix+'/issues/comments/'+id){reads++;if(options.deleted&&reads>1)return {ok:false,redirected:false};return {ok:true,redirected:false,json:async()=>options.edited&&reads>1?{...(options.comment??comment),updated_at:new Date(now).toISOString()}:options.comment??comment}}
+   if(url===prefix+'/issues/comments/'+(id+2)&&options.closeRecord)return {ok:true,redirected:false,json:async()=>options.closeRecord};
    if(url===prefix+'/actions/runs/'+runId){if(options.lost)throw Error('private upstream failure');if(options.expire)clock=now+3600000;return {ok:true,redirected:false,json:async()=>options.run??run}}
    throw Error('unexpected network');
   };
-  const deps={env,event,fetcher,clock:()=>clock,proveMain:async()=>!options.stale||++proofs<2};
+  const deps={env:options.env??env,event:options.event??event,fetcher,clock:()=>clock,proveMain:async()=>!options.stale||++proofs<2};
   return {deps,calls};
  };
  let f=fixture(),g=await createExecutionGuard(f.deps);
+ await reject(()=>g.verify({target,operation:versionOperation}),/TARGET_SCOPE/);
+ await reject(()=>g.verifyPreparation({operation:versionOperation,targetHash:permit.targetHash}),/TARGET_SCOPE/);
+ f=fixture({comment:versionComment,event:versionEvent});g=await createExecutionGuard(f.deps);
+ await reject(()=>g.verifyPreparation({operation:versionOperation,targetHash:'d'.repeat(64)}),/TARGET_SCOPE/);
+ eq(await g.verifyPreparation({operation:versionOperation,targetHash:permit.targetHash}),true);
+ eq(await g.verify({target,operation:versionOperation}),true);
+ eq(await g.consume({target,operation:versionOperation}),true);
+ await reject(()=>g.verifyPreparation({operation:versionOperation,targetHash:permit.targetHash}),/PERMIT_CONSUMED/);
+ f=fixture();g=await createExecutionGuard(f.deps);
  eq(await g.verify({target,operation}),true);eq(await g.consume({target,operation}),true);
  await reject(()=>g.consume({target,operation}),/PERMIT_CONSUMED/);await reject(()=>g.verify({target,operation}),/PERMIT_CONSUMED/);eq(f.calls.length,4);
  f=fixture();g=await createExecutionGuard(f.deps);
@@ -45,5 +68,38 @@ const run={id:runId,workflow_id:workflowId,run_number:runNumber,run_attempt:1,ev
  }
  f=fixture();await reject(()=>createExecutionGuard({...f.deps,env:{...env,GITHUB_RUN_NUMBER:String(runNumber+1)}}),/EXECUTION/);
  f=fixture();g=await createExecutionGuard(f.deps);const pair=await Promise.allSettled([g.consume({target,operation}),g.consume({target,operation})]);eq(pair.map(x=>x.status),['fulfilled','rejected']);eq(f.calls.length,3);
+ const versionWitness={kind:'zs-prod-closed-version-witness-v1',revision,targetHash:permit.targetHash,runId:runId-1,versionHash:'b'.repeat(64),packageDigest:'c'.repeat(64),window:{from:now/1000-60,until:now/1000+1740},commitment:'d'.repeat(64)};
+ const witnessComment={...comment,id:id+1,user:{...comment.user,id:357278270},body:JSON.stringify(versionWitness)};
+ const versionRun={...run,id:runId-1,status:'completed',conclusion:'success',display_title:'ZS production closed-version-create',updated_at:new Date(now-2000).toISOString(),actor:{id:357278270,login:repo.split('/')[0]}};
+ const versionJobs={total_count:1,jobs:[{id:987,run_id:versionWitness.runId,name:'execute',head_sha:revision,status:'completed',conclusion:'success',steps:[{name:'Execute exact approved production operation',status:'completed',conclusion:'success'}]}]};
+ eq(parseVersionWitnessRecord(witnessComment,id+1,revision,permit.targetHash,now),versionWitness);
+ eq(verifyVersionRunEvidence(versionWitness,versionRun,versionJobs,runId,now),true);
+ for(const patch of [{user:{...witnessComment.user,id:1}},{updated_at:new Date(now).toISOString()},{body:JSON.stringify({...versionWitness,extra:true})},{body:JSON.stringify({...versionWitness,targetHash:'a'.repeat(64)})}])throws(()=>parseVersionWitnessRecord({...witnessComment,...patch},id+1,revision,permit.targetHash,now),/VERSION_RECORD/);
+ for(const patch of [{run_attempt:2},{head_sha:'b'.repeat(40)},{conclusion:'failure'},{display_title:'ZS production closed-version-deploy'},{actor:{id:1}}])throws(()=>verifyVersionRunEvidence(versionWitness,{...versionRun,...patch},versionJobs,runId,now),/VERSION_RUN/);
+ throws(()=>verifyVersionRunEvidence(versionWitness,versionRun,{total_count:1,jobs:[{...versionJobs.jobs[0],steps:[]}]},runId,now),/VERSION_JOB/);
+ let evidenceReads=[];
+ const evidenceFetch=async(url,o)=>{assert.equal(o.method,'GET');assert.equal(o.redirect,'manual');evidenceReads.push(url);return new Response(JSON.stringify(url.includes('/issues/comments/')?witnessComment:url.includes('/jobs?')?versionJobs:versionRun))};
+ const evidenceArgs={env,event:{...activationEvent,inputs:{...activationEvent.inputs,witness_record:String(id+1)}},targetHash:permit.targetHash,clock:()=>now,fetcher:evidenceFetch};
+ eq(await readVersionWitnessRecord(evidenceArgs),versionWitness);eq(evidenceReads.length,3);
+ await reject(()=>readVersionWitnessRecord({...evidenceArgs,env:{...env,GITHUB_RUN_ID:String(runId-1)}}),/VERSION_RUN/);
+ const pubApproval='production-initialization-publish',pubOperation='publish-initialization';
+ const pubEnv={...env,ZS_APP_PROD_INITIALIZATION_APPROVAL:pubApproval},pubEvent={...event,inputs:{...event.inputs,operation:pubOperation,approval:pubApproval}};
+ const pubComment={...comment,body:JSON.stringify({...permit,operation:pubOperation,approval:pubApproval})};
+ const closeRecord={...comment,id:id+2,body:JSON.stringify({...permit,runNumber:runNumber+1,operation:'close-route',approval:'production-initialization-close',validUntil:new Date(now+3600000).toISOString()})};
+ f=fixture({comment:pubComment,event:pubEvent,env:pubEnv,closeRecord});g=await createExecutionGuard(f.deps);
+ const schemaProof=await g.verifyPublicationSchema({target});
+ eq(publicationSchemaTarget(pubEnv,schemaProof,target.databaseId),target.workerId);
+ eq(publicationSchemaTarget(pubEnv,{},target.databaseId),null);
+ eq(publicationSchemaTarget({...pubEnv},schemaProof,target.databaseId),null);
+ eq(publicationSchemaTarget(pubEnv,schemaProof,'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'),null);
+ eq(await g.verifyClosureReadiness({recordId:id+2,target,until:now/1000+1800}),true);
+ await reject(()=>g.verifyClosureReadiness({recordId:id+2,target,until:now/1000+3600}),/CLOSURE_READINESS/);
+ f=fixture();g=await createExecutionGuard(f.deps);await reject(()=>g.verifyPublicationSchema({target}),/TARGET_SCOPE/);
+ const activationEvidence={kind:'zs-prod-closed-activation-witness-v1',versionWitness:{...versionWitness,runId:runId-2},deploymentHash:'e'.repeat(64),runId:runId-1,commitment:'f'.repeat(64)};
+ const actComment={...witnessComment,body:JSON.stringify(activationEvidence)};
+ const vRun={...versionRun,id:runId-2,updated_at:new Date(now-3000).toISOString()},aRun={...versionRun,display_title:'ZS production closed-version-deploy'};
+ const jobFor=rid=>({total_count:1,jobs:[{...versionJobs.jobs[0],run_id:rid}]});
+ let actReads=0;const actFetcher=async(url,o)=>{actReads++;assert.equal(o.method,'GET');if(url.includes('/issues/comments/'))return new Response(JSON.stringify(actComment));const prior=url.includes('/'+(runId-2));return new Response(JSON.stringify(url.includes('/jobs?')?jobFor(prior?runId-2:runId-1):prior?vRun:aRun))};
+ eq(await readActivationWitnessRecord({...evidenceArgs,fetcher:actFetcher}),activationEvidence);eq(actReads,5);
  console.log('Production initialization execution permit: '+n+' checks PASS (mock GitHub only)');
 })().catch(e=>{console.error(e);process.exitCode=1});
