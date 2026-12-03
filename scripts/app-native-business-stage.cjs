@@ -143,13 +143,33 @@ async function cf(c,token,endpoint,fetcher=fetch){
  return body.result;
 }
 // #899: prove bytes of the actual active 100% version, not latest draft content.
+// Retain an immutable digest of the actual uploaded bytes; a rebuilt bundle is
+// not equivalent evidence (revision, build time and potentially toolchain vary).
+function workerBundleDigest(bundle){
+ if(typeof bundle!=='string'||!bundle.trim())stop('BUNDLE_EMPTY');
+ return crypto.createHash('sha256').update(bundle,'utf8').digest('hex');
+}
+// Fixed classifications only: no upstream response, module content or secrets.
+function verifyVersionModuleDigest(result,version,expectedDigest,{earliest,latest}){
+ if(result?.id!==version)stop('POST_UPLOAD_VERSION_NOT_PROVEN_ID');
+ const at=Date.parse(result?.created_on);
+ if(!Number.isFinite(at)||!Number.isFinite(earliest)||!Number.isFinite(latest)||at<earliest||at>latest)stop('POST_UPLOAD_VERSION_NOT_PROVEN_TIME');
+ if(result.main_module!=='worker.mjs')stop('POST_UPLOAD_VERSION_NOT_PROVEN_MAIN');
+ if(!Array.isArray(result.modules)||result.modules.length!==1)stop('POST_UPLOAD_VERSION_NOT_PROVEN_MODULE_COUNT');
+ const m=result.modules[0];
+ if(m?.name!=='worker.mjs'||m.content_type!=='application/javascript+module')stop('POST_UPLOAD_VERSION_NOT_PROVEN_MODULE_METADATA');
+ if(typeof m.content_base64!=='string'||!m.content_base64||m.content_base64.length>Math.ceil(64*1024*1024/3)*4)stop('POST_UPLOAD_VERSION_NOT_PROVEN_CONTENT');
+ const bytes=Buffer.from(m.content_base64,'base64');
+ if(bytes.toString('base64')!==m.content_base64)stop('POST_UPLOAD_VERSION_NOT_PROVEN_ENCODING');
+ if(typeof expectedDigest!=='string'||!/^[a-f0-9]{64}$/.test(expectedDigest)||crypto.createHash('sha256').update(bytes).digest('hex')!==expectedDigest)stop('POST_UPLOAD_VERSION_NOT_PROVEN_DIGEST');
+}
+// Historical single-use #899 recovery remains fail-closed and expired.
+// A future recovery should use the original upload ACK digest, never a guessed
+// build timestamp or a comparison with a newly generated bundle.
 async function provePostUploadRecoveryVersion(c,bundle,fetcher=fetch){
  const before=entryStageUpgrade.activeVersion(await cf(c,c.workerToken,prefix+'/deployments',fetcher));
  const result=await cf(c,c.workerToken,'/workers/workers/'+encodeURIComponent(NAME)+'/versions/'+before.version+'?include=modules',fetcher);
- const at=Date.parse(result?.created_on),m=result?.modules?.[0];
- if(result?.id!==before.version||!Number.isFinite(at)||at<Date.parse('2026-12-03T17:31:14Z')||at>Date.parse('2026-12-03T17:32:46.999Z')||result.main_module!=='worker.mjs'||!Array.isArray(result.modules)||result.modules.length!==1||m?.name!=='worker.mjs'||m.content_type!=='application/javascript+module'||typeof m.content_base64!=='string'||!m.content_base64||typeof bundle!=='string')stop('POST_UPLOAD_VERSION_NOT_PROVEN');
- const bytes=Buffer.from(m.content_base64,'base64');
- if(bytes.toString('base64')!==m.content_base64||!bytes.equals(Buffer.from(bundle,'utf8')))stop('POST_UPLOAD_VERSION_NOT_PROVEN');
+ verifyVersionModuleDigest(result,before.version,workerBundleDigest(bundle),{earliest:Date.parse('2026-12-03T17:31:14Z'),latest:Date.parse('2026-12-03T17:32:46.999Z')});
  await assertPostUploadRecoveryVersion(c,before,fetcher);
  return before;
 }
@@ -936,8 +956,9 @@ async function upload(c,bundle,fetcher=fetch,{preserve=false,approval=null,liffI
  if(messagingBot&&(!preserve||!pdfAssets||approval||liffId||complete||enableMembers||enableGuest||receiptUrl))stop('MESSAGING_UPLOAD_SCOPE');
  if(pdfAssets&&(!preserve||approval||liffId||complete||enableMembers||enableGuest||!pdfAssets.jwt||!pdfAssets.config))stop('PDF_UPLOAD_SCOPE');
  if(receiptUrl&&(!preserve||approval||liffId||complete||enableMembers||enableGuest))stop('RECEIPT_UPLOAD_SCOPE');
- const size=workerBundleSize(bundle);
+ const size=workerBundleSize(bundle),bundleDigest=workerBundleDigest(bundle);
  console.log('ZS_APP_STAGE_WORKER_BUNDLE_SIZE: '+JSON.stringify({...size,limitBytes:64*1024*1024}));
+ console.log('ZS_APP_STAGE_WORKER_UPLOAD_DIGEST_REQUEST: '+bundleDigest);
  const form=new FormData();
  if(liffId&&(!preserve||approval||complete||enableMembers||enableGuest))stop('LIFF_UPLOAD_SCOPE');
  if(complete&&(!preserve||approval||liffId||enableMembers||enableGuest))stop('SCHEDULE_UPLOAD_SCOPE');
@@ -980,6 +1001,8 @@ async function upload(c,bundle,fetcher=fetch,{preserve=false,approval=null,liffI
   console.error('ZS_APP_STAGE_UPLOAD_HTTP='+response.status);
   stop('UPLOAD_REJECTED_OR_UNKNOWN');
  }
+ // This is transport acknowledgment, not public readiness or a deployment proof.
+ console.log('ZS_APP_STAGE_WORKER_UPLOAD_DIGEST_ACK: '+bundleDigest);
 }
 async function health(c,fetcher=fetch,setup=false){
  let res,body;
@@ -2411,4 +2434,4 @@ if(require.main===module)main().catch(e=>{
  console.error(typeof e?.message==='string'&&/^ZS_(?:APP_STAGE|MATCH_FIXTURE)_NO_GO_[A-Z0-9_]+$/.test(e.message)?e.message:'ZS_APP_STAGE_NO_GO_UNCLASSIFIED');
  process.exitCode=1;
 });
-module.exports={stageWitnessErrorKind,createStagePublicWitnessFetch,provePostUploadRecoveryVersion,assertPostUploadRecoveryVersion,runOptionalReceiptStage,optionalSurfaceDigest,verifyGuardMetadata,d1ReadMetrics,manualMemberWitnessSql,proxyAttendanceWitnessSql,developerRegistrationWitnessSql,verifyMemberSetupWitness,workerBundleSize,smashNrRefreshRequest,smashNrRefreshBindings,smashNrRefreshFromSurface,verifyNrRefreshDelivery,notificationFollowRequest,notificationFollowBindings,notificationFollowFromSurface,notificationFollowRunSql,notificationApplicationRequest,notificationApplicationBindings,notificationApplicationFromSurface,smashSamplesRequest,smashSamplesBindings,smashSamplesFromSurface,smashSampleDefinitions,smashSampleWitnessSql,smashMemberPublicRequest,smashMemberPublicBindings,smashMemberPublicFromSurface,smashManagedRequest,smashManagedBindings,smashManagedFromSurface,smashManagedDefinition,smashManagedWitnessSql,notificationValidationRequest,notificationValidationBindings,notificationValidationFromSurface,notificationCronPair,notificationValidationRunSql,notificationFixturePlan,notificationFixtureInspect,registerNotificationValidationCron,NOTIFICATION_VALIDATION_CRON,smashMutationRequest,smashLiveWitnessSql,smashMutationBindings,smashMutationFromSurface,smashExtraBindings,smashExtraFromSurface,smashExtraSql,smashExtraDefinitions,smashExtraEmptySql,smashStoreBindings,smashStoreFromSurface,smashStoreDefinitions,smashStorePreviewWitnessSql,smashCatalogExpected,smashCatalogWitnessSql,smashFixedCatalogEditSql,smashFixedCatalogMatches,smashReadBindings,smashReadFromSurface,smashReadWitnessSql,tournamentBindings,tournamentFromSurface,tournamentWitnessSql,tournamentEmptySql,notificationBindings,notificationFromSurface,notificationWitnessSql,developerMasterWitnessSql,masterBindings,masterFromSurface,inspectDeveloperMaster,developerPinWitnessSql,pinBindings,pinFromSurface,inspectDeveloperPin,developerZeroAdminProofSql,developerRecoveryMode,developerCandidateSql,developerEnrollmentSql,developerWitnessSql,developerBindings,developerFromSurface,inspectDeveloper,longBindings,longFromSurface,longBusinessSnapshotSql,longBusinessSnapshotDigest,receiptManagementSnapshotTables,inspectLong,attendanceAutoWitnessSql,receiptBindings,receiptFromSurface,inspectReceipt,guestWitnessClauses,guestBindings,guestFromSurface,inspectGuest,matchWitnessClauses,ledgerWitnessClauses,collectionWitnessClauses,participationWitnessClauses,memberBindings,memberFromSurface,inspectMembers,inspectMatchManagementEntry,classifyArchivedPublication,verifyScheduleArchiveRows,registerCron,scheduleBindings,completeFromSurface,CRON,LEGACY_CRON,liffBindings,liffIdFromSurface,inspectLiff,readConfig,manual,expectedSchema,schemaText,metadata,provisionTest,inspectSchedule,setupWitnessSql,classifySetupWitness,parseSetupApproval,setupBindings,assertBindings,proveDb,proveWorker,upload,health,inspectPublicAuth,updateMetadata,NAME,DBNAME};
+module.exports={stageWitnessErrorKind,createStagePublicWitnessFetch,workerBundleDigest,verifyVersionModuleDigest,provePostUploadRecoveryVersion,assertPostUploadRecoveryVersion,runOptionalReceiptStage,optionalSurfaceDigest,verifyGuardMetadata,d1ReadMetrics,manualMemberWitnessSql,proxyAttendanceWitnessSql,developerRegistrationWitnessSql,verifyMemberSetupWitness,workerBundleSize,smashNrRefreshRequest,smashNrRefreshBindings,smashNrRefreshFromSurface,verifyNrRefreshDelivery,notificationFollowRequest,notificationFollowBindings,notificationFollowFromSurface,notificationFollowRunSql,notificationApplicationRequest,notificationApplicationBindings,notificationApplicationFromSurface,smashSamplesRequest,smashSamplesBindings,smashSamplesFromSurface,smashSampleDefinitions,smashSampleWitnessSql,smashMemberPublicRequest,smashMemberPublicBindings,smashMemberPublicFromSurface,smashManagedRequest,smashManagedBindings,smashManagedFromSurface,smashManagedDefinition,smashManagedWitnessSql,notificationValidationRequest,notificationValidationBindings,notificationValidationFromSurface,notificationCronPair,notificationValidationRunSql,notificationFixturePlan,notificationFixtureInspect,registerNotificationValidationCron,NOTIFICATION_VALIDATION_CRON,smashMutationRequest,smashLiveWitnessSql,smashMutationBindings,smashMutationFromSurface,smashExtraBindings,smashExtraFromSurface,smashExtraSql,smashExtraDefinitions,smashExtraEmptySql,smashStoreBindings,smashStoreFromSurface,smashStoreDefinitions,smashStorePreviewWitnessSql,smashCatalogExpected,smashCatalogWitnessSql,smashFixedCatalogEditSql,smashFixedCatalogMatches,smashReadBindings,smashReadFromSurface,smashReadWitnessSql,tournamentBindings,tournamentFromSurface,tournamentWitnessSql,tournamentEmptySql,notificationBindings,notificationFromSurface,notificationWitnessSql,developerMasterWitnessSql,masterBindings,masterFromSurface,inspectDeveloperMaster,developerPinWitnessSql,pinBindings,pinFromSurface,inspectDeveloperPin,developerZeroAdminProofSql,developerRecoveryMode,developerCandidateSql,developerEnrollmentSql,developerWitnessSql,developerBindings,developerFromSurface,inspectDeveloper,longBindings,longFromSurface,longBusinessSnapshotSql,longBusinessSnapshotDigest,receiptManagementSnapshotTables,inspectLong,attendanceAutoWitnessSql,receiptBindings,receiptFromSurface,inspectReceipt,guestWitnessClauses,guestBindings,guestFromSurface,inspectGuest,matchWitnessClauses,ledgerWitnessClauses,collectionWitnessClauses,participationWitnessClauses,memberBindings,memberFromSurface,inspectMembers,inspectMatchManagementEntry,classifyArchivedPublication,verifyScheduleArchiveRows,registerCron,scheduleBindings,completeFromSurface,CRON,LEGACY_CRON,liffBindings,liffIdFromSurface,inspectLiff,readConfig,manual,expectedSchema,schemaText,metadata,provisionTest,inspectSchedule,setupWitnessSql,classifySetupWitness,parseSetupApproval,setupBindings,assertBindings,proveDb,proveWorker,upload,health,inspectPublicAuth,updateMetadata,NAME,DBNAME};
