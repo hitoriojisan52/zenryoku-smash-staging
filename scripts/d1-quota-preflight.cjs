@@ -59,21 +59,37 @@ function ordinaryHeadroomRequested(env,mode,entryUpgrade=false){
  if(flag!==ENTRY_HEADROOM_MARKER||env.GITHUB_REPOSITORY!=='hitoriojisan52/zenryoku-smash-staging'||env.GITHUB_REF!=='refs/heads/main'||env.GITHUB_EVENT_NAME!=='push'||env.GITHUB_RUN_ATTEMPT!=='1'||mode!=='update-schedule'||entryUpgrade)entryFail('SCOPE');
  return true;
 }
-function createOrdinaryHeadroomBudget(q,clock=Date.now){
+// #899: user-approved one-time >90% observation only. Same official ceiling,
+// old activation and ordinary policy unchanged; no permit for Worker PUT.
+const POST_UPLOAD_RECOVERY_MARKER='approved-post-upload-witness-recovery-20261204';
+const POST_UPLOAD_RECOVERY_PARENT='91100d2ab8dc47d3511cac2c3c3c2a69b81df57c';
+const POST_UPLOAD_RECOVERY_DAY='2026-12-03';
+const POST_UPLOAD_RECOVERY_SUBJECT='approved-post-upload-witness-recovery-20261204: #899 read-only recovery';
+function postUploadRecoveryRequested(env,mode,commitObject,now=Date.now()){
+ if(env.ZS_APP_STAGE_ENTRY_HEADROOM!==POST_UPLOAD_RECOVERY_MARKER)return false;
+ const clean={...env};delete clean.ZS_APP_STAGE_ENTRY_HEADROOM;delete clean.ZS_APP_STAGE_ANALYTICS_TOKEN;
+ const [headers,body]=String(commitObject||'').split(/\n\n(?=[\s\S]*$)/,2);
+ const parents=(headers||'').split('\n').filter(x=>x.startsWith('parent '));
+ if(!require('./ordinary-stage-recovery.cjs').ordinaryUpdateScopeAllowed(clean,mode)||env.GITHUB_EVENT_NAME!=='push'||env.ZS_RECEIPT_RECOVERY_DIAGNOSE||parents.length!==1||parents[0]!=='parent '+POST_UPLOAD_RECOVERY_PARENT||body?.split('\n')[0]!==POST_UPLOAD_RECOVERY_SUBJECT||!Number.isFinite(now)||new Date(now).toISOString().slice(0,10)!==POST_UPLOAD_RECOVERY_DAY)entryFail('SCOPE');
+ return true;
+}
+function createOrdinaryHeadroomBudget(q,clock=Date.now){return createScopedReadBudget(q,clock,ENTRY_HEADROOM_DAY,ENTRY_READ_RESERVE,0);}
+function createPostUploadRecoveryBudget(q,clock=Date.now){return createScopedReadBudget(q,clock,POST_UPLOAD_RECOVERY_DAY,200000,30000);}
+function createScopedReadBudget(q,clock,day,readReserve,queryMargin){
  const now=clock(),observed=Date.parse(q?.observedAt);
- if(!Number.isFinite(now)||!Number.isFinite(observed)||observed>now||now-observed>300000||q?.day!==ENTRY_HEADROOM_DAY||new Date(now).toISOString().slice(0,10)!==ENTRY_HEADROOM_DAY||new Date(observed).toISOString().slice(0,10)!==ENTRY_HEADROOM_DAY||![q?.rowsRead,q?.rowsWritten].every(v=>Number.isSafeInteger(v)&&v>=0))entryFail('UNKNOWN');
+ if(!Number.isFinite(now)||!Number.isFinite(observed)||observed>now||now-observed>300000||q?.day!==day||new Date(now).toISOString().slice(0,10)!==day||new Date(observed).toISOString().slice(0,10)!==day||![q?.rowsRead,q?.rowsWritten].every(v=>Number.isSafeInteger(v)&&v>=0))entryFail('UNKNOWN');
  // The previous ordinary deployment consumed 144251 reads and no writes.
  // Reserve 300000 reads, not a promise of the actual upper bound of any SELECT.
- if(q.rowsRead>=ENTRY_READ_LIMIT-ENTRY_READ_RESERVE||q.rowsWritten>=70000)entryFail('RESERVE');
+ if(q.rowsRead>=ENTRY_READ_LIMIT-readReserve||q.rowsWritten>=70000)entryFail('RESERVE');
  let used=0,closed=false;
- const assertOpen=()=>{if(closed||new Date(clock()).toISOString().slice(0,10)!==ENTRY_HEADROOM_DAY||used>=ENTRY_READ_RESERVE||q.rowsRead+used>=ENTRY_READ_LIMIT){closed=true;entryFail('RESERVE');}};
+ const assertOpen=()=>{if(closed||new Date(clock()).toISOString().slice(0,10)!==day||used>=readReserve||q.rowsRead+used>=ENTRY_READ_LIMIT){closed=true;entryFail('RESERVE');}};
  const note=metrics=>{
   if(![metrics?.rowsRead,metrics?.rowsWritten].every(v=>Number.isSafeInteger(v)&&v>=0)||!Number.isSafeInteger(used+metrics.rowsRead)){closed=true;entryFail('METADATA_UNKNOWN');}
   if(metrics.rowsWritten!==0){closed=true;entryFail('UNEXPECTED_WRITE');}
   used+=metrics.rowsRead;assertOpen();
  };
- const assertReadOnly=args=>{assertOpen();const i=args.indexOf('--command');if(args[0]!=='d1'||args[1]!=='execute'||args.includes('--file')||i<0||typeof args[i+1]!=='string'||!args[i+1].startsWith('SELECT ')||args[i+1].includes(';')||!args.includes('--json')){closed=true;entryFail('WRITE_FORBIDDEN');}};
- return {assertOpen,note,assertReadOnly};
+ const assertReadOnly=args=>{assertOpen();if(queryMargin&&used+queryMargin>=readReserve){closed=true;entryFail('RESERVE');}const i=args.indexOf('--command');if(args[0]!=='d1'||args[1]!=='execute'||args.includes('--file')||i<0||typeof args[i+1]!=='string'||!args[i+1].startsWith('SELECT ')||args[i+1].includes(';')||!args.includes('--json')){closed=true;entryFail('WRITE_FORBIDDEN');}};
+ return {assertOpen,note,assertReadOnly,rowsRead:()=>used};
 }
 if(require.main===module){
  (async()=>{
@@ -84,4 +100,4 @@ if(require.main===module){
   if(!result.withinReserve)fail('RESERVE');
  })().catch(e=>{console.error(/^ZS_APP_STAGE_QUOTA_PREFLIGHT_[A-Z_]+$/.test(e?.message||'')?e.message:'ZS_APP_STAGE_QUOTA_PREFLIGHT_UNKNOWN');process.exitCode=1;});
 }
-module.exports={checkQuota,requireOrdinaryQuota,ordinaryQuotaFailureCode,ordinaryHeadroomRequested,createOrdinaryHeadroomBudget};
+module.exports={checkQuota,requireOrdinaryQuota,ordinaryQuotaFailureCode,ordinaryHeadroomRequested,createOrdinaryHeadroomBudget,postUploadRecoveryRequested,createPostUploadRecoveryBudget,POST_UPLOAD_RECOVERY_MARKER};
