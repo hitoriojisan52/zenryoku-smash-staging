@@ -33,7 +33,7 @@ import {readAppNativeScheduleInquiry} from './schedule-inquiry.mjs';
 import {readAppNativeMemberManagement} from './member-read.mjs';
 import {developerEnabled,developerAuthorized,developerFence,developerCapabilities,developerEnrollmentPending,enrollDeveloper,developerPinEnabled,rotateDeveloperPin,developerMasterEnabled,readDeveloperPassphrase,changeDeveloperPassphrase} from './developer-authority.mjs';
 import {readMemberStatus,applyMember,memberChange,lookupMemberChange,manualRegisterMember,lookupManualRegistration} from './member-write.mjs';
-import {readAttendanceMine,submitAttendance,lookupAttendance,readParticipantList,readParticipantView,changeParticipant,lookupParticipantChange,readVisitorPractices,readVisitorMine,readVisitorAdmin,requestVisitor,decideVisitor,modifyVisitor,lookupVisitorChange} from './participation.mjs';
+import {readProxyAttendanceCandidates,addProxyAttendance,lookupProxyAttendance,readAttendanceMine,submitAttendance,lookupAttendance,readParticipantList,readParticipantView,changeParticipant,lookupParticipantChange,readVisitorPractices,readVisitorMine,readVisitorAdmin,requestVisitor,decideVisitor,modifyVisitor,lookupVisitorChange} from './participation.mjs';
 import {addAppNativeSchedule,lookupAppNativeScheduleAdd} from './schedule-add.mjs';
 import {confirmAppNativeSchedule,lookupAppNativeScheduleConfirm} from './schedule-confirm.mjs';
 import {editAppNativeSchedule,lookupAppNativeScheduleEdit} from './schedule-edit.mjs';
@@ -484,6 +484,17 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchIm
    const v=await (writing?changeNotificationSetting:plan?readNotificationFollowPlan:readNotificationHistory)({db:sessionBoundDb(c,s,clock),verifiedLineSubject:s.sub,body,auditHmacKey:c.auditKey,now:clock(),env});
    try{const after=await session(req,c,clock,true);if(after.memberBinding!==s.memberBinding||!await one(c,'SELECT member_id FROM members WHERE member_id=? AND line_user_id=? AND active=1 AND is_admin=1',s.memberBinding,s.sub))deny(403,'forbidden');}catch{deny(writing?503:403,writing?'result_unknown':'forbidden');}
    return json(200,v);
+  }
+  if([P+'developer/attendance-candidates',P+'developer/attendance-add',P+'developer/attendance-lookup'].includes(path)){
+   if(!c.developerEnabled||!c.membersEnabled||!c.participationEnabled||env.APP_NATIVE_BUSINESS_ENABLED!=='true')deny(404,'not_found');
+   if(req.method!=='POST')deny(405,'method_not_allowed');requireApi(req,c,true);
+   const s=await session(req,c,clock,true),writing=path.endsWith('-add');
+   if(s.source!=='liff'||!await developerAuthorized(c.db,s.sub,s.memberBinding))deny(403,'forbidden');
+   const body=await readBody(req,2048),db=sessionBoundDb(c,s,clock,false,true);
+   const action=writing?addProxyAttendance:path.endsWith('-lookup')?lookupProxyAttendance:readProxyAttendanceCandidates;
+   const value=await action({db,verifiedLineSubject:s.sub,body,developerEnabled:c.developerEnabled,auditHmacKey:c.auditKey,now:clock()});
+   try{const after=await session(req,c,clock,true);if(after.sh!==s.sh||after.sub!==s.sub||after.memberBinding!==s.memberBinding||!await developerAuthorized(c.db,after.sub,after.memberBinding))deny(403,'forbidden');}catch{deny(writing?503:403,writing?'result_unknown':'forbidden');}
+   return json(200,value);
   }
   if([P+'developer/manual-member-register',P+'developer/manual-member-lookup'].includes(path)){
    if(!c.developerEnabled||!c.membersEnabled||env.APP_NATIVE_BUSINESS_ENABLED!=='true')deny(404,'not_found');
