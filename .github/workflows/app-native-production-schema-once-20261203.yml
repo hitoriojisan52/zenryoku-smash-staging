@@ -1,0 +1,55 @@
+name: Production schema metadata once (2026-12-03)
+run-name: Production schema metadata once approval 7364430650
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/app-native-production-schema-once-20261203.yml'
+permissions:
+  contents: read
+  issues: read
+  actions: read
+jobs:
+  schema_once:
+    if: >-
+      github.repository == 'hitoriojisan52/zenryoku-smash-staging' &&
+      github.event.repository.id == 1459765623 &&
+      github.actor_id == '357278270' &&
+      github.event.sender.id == 357278270 &&
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/main' &&
+      github.run_number == '1' &&
+      github.run_attempt == '1' &&
+      github.event.before == '96a97d618e5c99dc9510071ea23e6c22687a1437' &&
+      github.event.after == github.sha &&
+      !github.event.forced && !github.event.created && !github.event.deleted
+    concurrency:
+      group: app-native-business-production
+      cancel-in-progress: false
+    environment: app-native-business-production
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Offline safety
+        run: node tests/check-app-native-production-schema-once.cjs
+      - name: One fixed read-only schema catalog, no deployment
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ZS_APP_PROD_EXPECTED_SHA: ${{ github.sha }}
+          ZS_APP_PROD_EXECUTION_ENVIRONMENT: app-native-business-production
+          ZS_APP_PROD_INITIALIZATION_APPROVAL: user-approved-20261203-schema-metadata-only
+          ZS_APP_PROD_FREE_CONFIRMED: ${{ vars.ZS_APP_PROD_FREE_CONFIRMED }}
+          ZS_APP_PROD_SCOPE_CONFIRMED: ${{ vars.ZS_APP_PROD_SCOPE_CONFIRMED }}
+          ZS_APP_PROD_ACCOUNT_ID: ${{ secrets.ZS_APP_PROD_ACCOUNT_ID }}
+          ZS_APP_PROD_BOOTSTRAP_TOKEN: ${{ secrets.ZS_APP_PROD_BOOTSTRAP_TOKEN }}
+          ZS_APP_PROD_ANALYTICS_TOKEN: ${{ secrets.ZS_APP_PROD_ANALYTICS_TOKEN }}
+          ZS_APP_PROD_ZONE_SCOPE_CONFIRMED: ${{ vars.ZS_APP_PROD_ZONE_SCOPE_CONFIRMED }}
+          ZS_APP_PROD_ZONE_READ_TOKEN: ${{ secrets.ZS_APP_PROD_ZONE_READ_TOKEN }}
+        run: node scripts/app-native-production-schema-once.cjs
