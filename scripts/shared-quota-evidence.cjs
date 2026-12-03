@@ -48,6 +48,61 @@ function verifyQuotaRequestRun({run,jobs,jobId,log,metric}={}){
  if(measured&&![q.rowsRead,q.rowsWritten].every(v=>Number.isSafeInteger(v)&&v>=0))return null;
  return {scope:"stage",metric,day:q.day,observedAt:at,runId:String(run.id),head:run.head_sha,state:q.state,...(measured?{used:metric==="d1RowsRead"?q.rowsRead:q.rowsWritten}:{}),jobId:String(j.id),gateConclusion:gates[0].conclusion,source:"quota-request-github-run",accountKey:q.accountKey,accountMapping:"configured-stage-account-fingerprint",remoteAuthorized:false};
 }
+function readExactObservationLine(log,marker){
+ if(typeof log!=="string"||log.length>20000000)return null;
+ const lines=log.split(/\r?\n/).filter(l=>/^\S+ /.test(l)&&l.slice(l.indexOf(" ")+1).startsWith(marker+" "));
+ if(lines.length!==1)return null;
+ const line=lines[0],i=line.indexOf(" "),t=line.slice(0,i);
+ if(!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?Z$/.test(t))return null;
+ const loggedAt=Date.parse(t);if(!Number.isFinite(loggedAt))return null;
+ let data;try{data=JSON.parse(line.slice(i+1+marker.length+1))}catch{return null}
+ return data&&typeof data==="object"&&!Array.isArray(data)?{data,loggedAt}:null;
+}
+function verifyWorkerRequestRun({run,jobs,jobId,log}={}){
+ const id=v=>Number.isSafeInteger(v)&&v>0;
+ if(!run||run.repository?.id!==repoId||run.repository?.full_name!==repo||run.head_repository?.id!==repoId||run.head_branch!=="main"||run.path!==".github/workflows/ai-approved-actions.yml"||!(/^[a-f0-9]{40}$/.test(run.head_sha||""))||!id(run.id)||run.actor?.id!==357278270||run.event!=="issue_comment"||run.run_attempt!==1||run.status!=="completed"||!["success","failure"].includes(run.conclusion)||!id(jobId))return null;
+ const match=/^ZS stage quota request ([1-9][0-9]*) ZS_STAGE_WORKER_USAGE_V1 ([a-f0-9]{40}) (\d{4}-\d\d-\d\dT\d\d:(?:00|30)Z)$/.exec(run.display_title||"");
+ if(!match||match[2]!==run.head_sha||!id(Number(match[1])))return null;
+ if(!jobs||!Array.isArray(jobs.jobs)||jobs.total_count!==jobs.jobs.length||jobs.jobs.length>100||new Set(jobs.jobs.map(j=>j.id)).size!==jobs.jobs.length)return null;
+ const found=jobs.jobs.filter(j=>j.name==="quota");if(found.length!==1)return null;
+ const j=found[0];if(j.id!==jobId||j.run_id!==run.id||j.head_sha!==run.head_sha||j.status!=="completed"||!["success","failure"].includes(j.conclusion)||!Array.isArray(j.steps))return null;
+ const gate=j.steps.filter(s=>s.name==="Verify exact request and observe only account Worker Analytics"),other=j.steps.filter(s=>s.name==="Verify exact request and observe only account D1 Analytics");
+ if(gate.length!==1||other.length!==1||other[0].conclusion!=="skipped"||!["success","failure"].includes(gate[0].conclusion))return null;
+ const o=readExactObservationLine(log,"ZS_STAGE_WORKER_USAGE_OBSERVATION");
+ if(!o)return null;
+ const q=o.data,at=Date.parse(q.observedAt),start=Date.parse(gate[0].started_at),end=Date.parse(gate[0].completed_at),created=Date.parse(run.created_at);
+ if(![at,start,end,created].every(Number.isFinite)||at<start||at>end+999||o.loggedAt<at||o.loggedAt-at>16000||at<created-1000||at-created>601000||q.scope!=="stage"||q.revision!==run.head_sha||q.runId!==run.id||q.requestId!==Number(match[1])||typeof q.accountKey!=="string"||!/^[a-f0-9]{64}$/.test(q.accountKey)||q.day!==new Date(at).toISOString().slice(0,10)||q.day!==match[3].slice(0,10)||q.remoteAuthorized!==false||q.billingExact!==false||q.source!=="workersInvocationsAdaptive")return null;
+ const measured=q.state==="MEASURED_ESTIMATE";
+ if(!measured&&!["CONFIG","UNAVAILABLE","ACCESS_DENIED","RATE_LIMIT","HTTP_ERROR","INVALID_RESPONSE","GRAPHQL_ERROR","NO_DATA","UNKNOWN"].includes(q.state))return null;
+ if(measured!==(gate[0].conclusion==="success")||measured!==(j.conclusion==="success")||measured!==(run.conclusion==="success"))return null;
+ const keys=["scope","accountKey","day","observedAt","revision","requestId","runId","remoteAuthorized","state","source","billingExact",...(measured?["requests","periodStart","periodEnd"]:[])];
+ if(Object.keys(q).length!==keys.length||Object.keys(q).some(k=>!keys.includes(k)))return null;
+ if(measured&&(!Number.isSafeInteger(q.requests)||q.requests<0||q.periodStart!==q.day+"T00:00:00.000Z"||q.periodEnd!==new Date(at).toISOString()))return null;
+ return {scope:"stage",metric:"workerRequests",day:q.day,observedAt:at,runId:String(run.id),head:run.head_sha,jobId:String(jobId),accountKey:q.accountKey,state:q.state,...(measured?{used:q.requests}:{}),source:"worker-adaptive-github-run",billingExact:false,remoteAuthorized:false};
+}
+function verifyObservationBundle(args={}){
+ const worker=/ ZS_STAGE_WORKER_USAGE_V1 /.test(args.run?.display_title||"");
+ const read=worker?verifyWorkerRequestRun(args):verifyQuotaRequestRun({...args,metric:"d1RowsRead"});
+ const write=worker?null:verifyQuotaRequestRun({...args,metric:"d1RowsWritten"});
+ if(!read||(!worker&&(!write||write.accountKey!==read.accountKey||write.observedAt!==read.observedAt||write.state!==read.state)))return null;
+ const result={state:read.state,observation:read,...(write?{write}:{}),queue:null,forecast:"UNKNOWN",remoteAuthorized:false};
+ const prefix=worker?"ZS_STAGE_WORKER_USAGE":"ZS_STAGE_D1_QUOTA";
+ const q=readExactObservationLine(args.log,prefix+"_QUEUE");if(!q)return result;
+ const j=args.jobs.jobs.find(x=>x.id===args.jobId);
+ const gate=j.steps.find(s=>s.name==="Verify exact request and observe only account "+(worker?"Worker":"D1")+" Analytics");
+ const at=Date.parse(q.data.observedAt),start=Date.parse(gate.started_at);
+ const b=q.data;
+ if(!Number.isFinite(at)||!Number.isFinite(start)||at<start||at>read.observedAt||q.loggedAt<at||q.loggedAt>read.observedAt||q.loggedAt-at>16000||b.scope!=="stage"||b.group!=="app-native-business-stage"||String(b.runId)!==read.runId||b.remoteAuthorized!==false||b.forecast!=="UNKNOWN")return result;
+ const baseKeys=["scope","group","runId","observedAt","remoteAuthorized","state","forecast"];
+ const known=b.state==="OBSERVED";
+ const keys=[...baseKeys,...(known?["activeRunId","pendingCount","pending"]:[])];
+ if(Object.keys(b).length!==keys.length||Object.keys(b).some(k=>!keys.includes(k)))return result;
+ if(!known){if(["UNAVAILABLE","UNKNOWN_INVENTORY"].includes(b.state))result.queue=b;return result}
+ if(b.activeRunId!==b.runId||!Array.isArray(b.pending)||b.pendingCount!==b.pending.length||b.pending.length>100)return result;
+ const validId=x=>Number.isSafeInteger(x)&&x>0;
+ if(b.pending.some(x=>!x||!validId(x.runId)||x.runId===b.runId||(x.jobId!=null&&!validId(x.jobId))||Object.keys(x).some(k=>!["runId","jobId"].includes(k)))||new Set(b.pending.map(x=>x.runId+":"+(x.jobId??"run"))).size!==b.pending.length)return result;
+ result.queue=b;return result;
+}
 function selectAdvisory({observations=[],metric,now,accountKey}={}){
  if(!Array.isArray(observations)||!Number.isSafeInteger(now)||now<0||now>8640000000000000||(accountKey!=null&&(typeof accountKey!=="string"||!/^[a-f0-9]{64}$/.test(accountKey))))return {state:"UNKNOWN_INVENTORY",remoteAuthorized:false};
  const valid=observations.filter(x=>x?.metric===metric&&x.scope==="stage"&&["ordinary-stage-github-run","quota-request-github-run"].includes(x.source)&&x.remoteAuthorized===false&&Number.isSafeInteger(x.observedAt)&&x.observedAt<=now&&(x.source!=="quota-request-github-run"||(typeof x.accountKey==="string"&&/^[a-f0-9]{64}$/.test(x.accountKey))));
@@ -108,5 +163,5 @@ function selfTest(){
 
  console.log('PASS shared quota verified evidence: '+count+' cases');
 }
-module.exports={verifyStageRun,verifyQuotaRequestRun,selectAdvisory};
+module.exports={verifyStageRun,verifyQuotaRequestRun,verifyWorkerRequestRun,verifyObservationBundle,selectAdvisory};
 if(require.main===module)selfTest();

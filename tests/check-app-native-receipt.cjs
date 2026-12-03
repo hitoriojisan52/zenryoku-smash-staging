@@ -345,13 +345,26 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
  // All fixtures here are fictional. No route or deployment is activated.
  {
   const {stageOptionalReceipt,attachOptionalReceipt,optionalReceiptDefinitions}=await import('../d1-staging/app-native/receipt.mjs');
-  const fixed=Date.parse('2026-12-03T02:00:00Z');let tick=fixed;
+  const fixed=Date.now();let tick=fixed;
   const opt={...v2args,receiptOptionalEnabled:true,clock:()=>tick};
   const body=op=>({...b,rowId:recoveryRow,expectedVersion:row(recoveryRow).version,operationId:op});
   const stage=(b,extra={})=>stageOptionalReceipt({...opt,body:b,...extra});
   const attach=(r,extra={})=>attachOptionalReceipt({...opt,body:{operationId:r.operationId,rowId:r.rowId,ticket:r.ticket},...extra});
   await assert.rejects(()=>stage(body('OP-OPTIONAL-NO-GUARD')));
-  for(const d of optionalReceiptDefinitions)s.exec(d.sql);
+  const {optionalInventorySql,optionalSchemaState,optionalActivationPlan}=require('../scripts/optional-receipt-deployment.cjs'),optInventory=()=>s.prepare(optionalInventorySql).all();
+  const beforeOptional=inventory(),activationArgs={receipt:beforeOptional,optional:optInventory(),probeV2:{ready:true,protocol:2},probeClose:{ready:true,protocol:1,permanentFence:true}};
+  assert.deepEqual(await optionalSchemaState(beforeOptional,optInventory()),{installed:false});
+  await assert.rejects(()=>optionalActivationPlan({...activationArgs,receipt:beforeOptional.slice(1)}));
+  await assert.rejects(()=>optionalActivationPlan({...activationArgs,probeV2:{ready:false,protocol:2}}));
+  const activation=await optionalActivationPlan(activationArgs);
+  const execute=items=>{s.exec('BEGIN');try{for(const x of items){const st=s.prepare(x.sql);if(x.sql.startsWith('SELECT '))assert.equal(st.get(...x.params).authorized,1);else st.run(...x.params);}s.exec('COMMIT');}catch(e){s.exec('ROLLBACK');throw e;}};
+  const broken=activation.slice();broken.splice(broken.findIndex(x=>x.sql.startsWith('CREATE TRIGGER'))+1,0,{sql:"SELECT json_extract('broken','$.x')",params:[]});
+  assert.throws(()=>execute(broken));assert.equal(optInventory().length,0);
+  execute(activation);assert.deepEqual(inventory(),beforeOptional);assert.equal(optInventory().length,3);
+  assert.deepEqual(await optionalSchemaState(inventory(),optInventory()),{installed:true});
+  await assert.rejects(()=>optionalActivationPlan({...activationArgs,optional:optInventory()}));
+  await assert.rejects(()=>optionalSchemaState(inventory(),optInventory().slice(1)));
+  assert.throws(()=>execute(activation));assert.equal(optInventory().length,3);
   assert.equal(inventory().length,16);
   await assert.rejects(()=>stage(body('OP-OPTIONAL-DISABLED'),{receiptOptionalEnabled:false}));
   await assert.rejects(()=>stage(body('OP-OPTIONAL-UNAUTH'),{verifiedLineSubject:ordinary}));
@@ -377,7 +390,11 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
   s.prepare("UPDATE ledger_rows SET version=version+1 WHERE row_id=?").run(recoveryRow);
   await assert.rejects(()=>attach(stale));assert.equal(pending(),0);
   const expired=(await stage(body('OP-OPTIONAL-EXPIRY-01'))).data;tick+=60000;
-  await assert.rejects(()=>attach(expired));assert.equal(pending(),0);
+  await assert.rejects(()=>attach(expired));assert.equal(pending(),0);tick=fixed;
+  const delayed=(await stage(body('OP-OPTIONAL-LATE-DB-01'))).data,beforeDelayed=row(recoveryRow);
+  const lateDb={...db,prepare:q=>db.prepare(q.replaceAll("julianday('now')","julianday('2099-01-01')"))};
+  assert.deepEqual((await attach(delayed,{db:lateDb})).data,{status:'not_confirmed'});
+  assert.deepEqual(row(recoveryRow),beforeDelayed);assert.equal(pending(),0);
   const fresh=(await stage(body('OP-OPTIONAL-SUCCESS-01'))).data,preAttach=row(recoveryRow);
   assert.equal(fresh.status,'ready');await assert.rejects(()=>attach(fresh,{verifiedLineSubject:ordinary}));
   await assert.rejects(()=>attach({...fresh,ticket:'0'.repeat(64)}));
@@ -392,6 +409,18 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
   assert.deepEqual((await attach(last,{db:losingDb})).data,{status:'not_confirmed'});
   assert.equal(row(recoveryRow).version,beforeLoss.version+1);assert.equal(pending(),0);
   await verifyReceiptCustody(db,row(recoveryRow),{...args,external:true});
+  const optionalAudits=s.prepare("SELECT * FROM operation_audit WHERE operation IN ('receipt.claim','receipt.attach','receipt.abort','receipt.close','receipt.trash.claim','receipt.trash.done','ledger.change','receipt.optional.stage','receipt.optional.ready')").all();
+  const allRows=s.prepare("SELECT row_id,kind,status,version,receipt_file_id FROM ledger_rows").all();
+  const input={...witnessInput,ledgers:allRows,audits:optionalAudits,trashGuardsInstalled:true,closeGuardsInstalled:true,optionalGuardsInstalled:true};
+  const witness=await verifyReceiptWitness(input);
+  assert.equal(witness.pending,0);assert.equal(witness.optionalStages,7);assert.equal(witness.optionalStorageUnverified,2);assert.equal(witness.optionalUnattached,3);assert.equal(witness.optionalAttached,2);
+  await assert.rejects(()=>verifyReceiptWitness({...input,optionalGuardsInstalled:false}));
+  for(const kind of ['receipt.optional.stage','receipt.optional.ready']){
+   const target=optionalAudits.find(a=>a.operation===kind);
+   const forged=optionalAudits.map(a=>a.operation_id===target.operation_id?{...a,result_json:JSON.stringify({...JSON.parse(a.result_json),[kind.endsWith('stage')?'seal':'ticket']:'0'.repeat(64)})}:a);
+   await assert.rejects(()=>verifyReceiptWitness({...input,audits:forged}));
+  }
+  console.log('Optional receipt activation exact guards, rollback, no replay, DB deadline, retained stage custody and signed witness PASS');
   console.log('Optional receipt candidate: nonblocking stage, no replay, finance edit, expiry, CAS, immutable stage and atomic attach PASS');
  }
 

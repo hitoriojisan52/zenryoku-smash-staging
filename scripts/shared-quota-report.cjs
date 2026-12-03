@@ -56,4 +56,9 @@ function recoveryReview({failed,latestStageRun,observation,now,currentMain}={}){
  // Latest verified reading is not a complete forecast or recovery approval.
  return result('OBSERVATION_RECOVERED','RECONCILE_FORECAST_THEN_EXISTING_RECOVERY_GATE',{sourceRunId:f.runId,observationRunId:read.runId});
 }
-module.exports={directReadMetrics,historicalDirectEstimate,recoveryReview};
+function compareDeploymentReads(before,after){
+ const a=directReadMetrics(before),b=directReadMetrics(after);
+ if(!a||!b||a.missing||b.missing||a.runId===b.runId||a.head===b.head||a.records!==b.records||Date.parse(before.run.created_at)>=Date.parse(after.run.created_at)||!Number.isFinite(Date.parse(before.run.created_at))||!Number.isFinite(Date.parse(after.run.created_at)))return {state:"NOT_COMPARABLE",remoteAuthorized:false};
+ return {state:"OBSERVED_COMPARISON",coverage:"DIRECT_SQL_ONLY_NOT_CAUSAL_PROOF",before:a,after:b,savedReads:a.rowsRead-b.rowsRead,savedPercent:a.rowsRead>0?(a.rowsRead-b.rowsRead)*100/a.rowsRead:null,remoteAuthorized:false};
+}
+module.exports={directReadMetrics,historicalDirectEstimate,recoveryReview,compareDeploymentReads};

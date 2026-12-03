@@ -14,3 +14,6 @@
 GEN3 CI: continuity/schema成功、business/phase38 は既存生成の一意置換文字列重複でNG（job144089213725/144089213230）。GEN4で新規warning branchのerror処理を構文同値のブロックに変え重複解消。既存変換・安全基準は保持。最新CIは別確認。
 
 GEN4 CI: 3/4 success、業務run47059202287/job144090122664は新2経路の操作履歴棚卸しガードで停止。GEN5は監査分類・準備未添付表示・秘匿回帰・ルート棚卸しを追加。実配備なし。最新CIは別記録。
+
+## GEN6 保護・有効化候補
+GEN5 4/4 CI成功（47059731188/31213/31356/31190）。最新main a3fc42f99736e1ceb0b39df25fc64fabd8995fc8 に非競合追従。添付予約の全項目にHMAC seal、ready ticket照合共通化、D1実transaction時刻の期限guard、独立のexact 16+3 trigger・atomic migration plan（実行経路なし）、read-only witnessに準備未確認/未添付/添付済の区別と改竄拒否を追加。旧pending/旧会計journal・既存trigger・GAS/本番維持。永久V2 fence容量は既存probe/createで上限超過時に添付だけ停止、勝手に削除しない。未知ファイルは自動添付/削除/探索禁止、readyのみ証跡に分類。残：先行#872の配備完了・最新main/共有quota/排他、既存配備scriptへの安全な別段階接続・全体witness・実機、旧pendingの個別承認付き終端処理。GEN6はoffline候補。実データ操作なし。

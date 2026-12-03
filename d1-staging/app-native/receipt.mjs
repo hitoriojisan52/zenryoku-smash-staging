@@ -540,6 +540,26 @@ const optionalIds=async(key,operationId)=>({
  stage:'RS-'+await appNativeHashRequest(key,['receipt.optional.stage.v1',operationId]),
  ready:'RR-'+await appNativeHashRequest(key,['receipt.optional.ready.v1',operationId])
 });
+const optionalStageSeal=(key,member,rowId,s)=>appNativeHashRequest(key,['receipt.optional.stage.seal.v1',member,rowId,s.operationId,s.expiresAt,s.claim]);
+export async function verifyOptionalStageEvidence(key,a){
+ if(a?.operation!=='receipt.optional.stage'||!id(a.actor_member_id)||!id(a.target_id))fail('conflict');
+ const s=json(a),c=s?.claim,m=c?.meta;
+ exact(s,['protocol','operationId','expiresAt','claim','seal']);
+ exact(c,['protocol','requestHash','marker','terminalId','meta','version','oldFileId']);
+ exact(m,['fileName','mimeType','size','sha256']);
+ if(s.protocol!==1||!op(s.operationId)||!Number.isSafeInteger(s.expiresAt)||s.expiresAt!==Date.parse(a.timestamp_raw)+60000||c.protocol!==2||!version(c.version)||!(c.oldFileId===''||fileId(c.oldFileId))||!hex(s.seal)||typeof m.fileName!=='string'||m.fileName.length>90||!Object.hasOwn(extensions,m.mimeType)||!extensions[m.mimeType].test(m.fileName)||!Number.isSafeInteger(m.size)||m.size<5||m.size>1500000||!hex(m.sha256)||a.operation_id!==(await optionalIds(key,s.operationId)).stage||!await receiptClaimIdentity(key,{operation_id:s.operationId,actor_member_id:a.actor_member_id,target_id:a.target_id},c)||s.seal!==await optionalStageSeal(key,a.actor_member_id,a.target_id,s))fail('conflict');
+ return s;
+}
+export async function verifyOptionalReadyEvidence(key,a,s,v){
+ if(v?.operation!=='receipt.optional.ready'||v.actor_member_id!==a.actor_member_id||v.target_id!==a.target_id||v.operation_id!==(await optionalIds(key,s.operationId)).ready)fail('conflict');
+ const b=json(v);exact(b,['protocol','stageId','fileId','ticket']);
+ const at=Date.parse(v.timestamp_raw);
+ if(b.protocol!==1||b.stageId!==a.operation_id||!fileId(b.fileId)||b.fileId===s.claim.oldFileId||!hex(b.ticket)||!Number.isFinite(at)||at<Date.parse(a.timestamp_raw)||at>=s.expiresAt||b.ticket!==await optionalTicket(key,a.actor_member_id,a.target_id,a.result_json,b.fileId))fail('conflict');
+ return b;
+}
+// Check the actual transaction clock as well as the Worker clock. A queued
+// transaction may never commit a late attachment after the ticket expired.
+const optionalDeadline=(db,s)=>guard(db,"julianday('now') < julianday(?)",new Date(s.expiresAt).toISOString());
 const optionalTicket=(key,member,rowId,stageRaw,file)=>appNativeHashRequest(key,['receipt.optional.ticket.v1',member,rowId,stageRaw,file]);
 const optionalRowGuard=(db,r)=>guard(db,"EXISTS(SELECT 1 FROM ledger_rows WHERE row_id=? AND kind IN ('practice','reimbursement') AND status='open' AND version=? AND receipt_file_id=?) AND "+receiptPendingFree+" AND "+trashPendingFree,r.row_id,r.version,r.receipt_file_id,r.row_id,r.row_id);
 const optionalFree=(db,keys)=>guard(db,"NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id IN (?,?,?,?))",...keys);
@@ -559,13 +579,14 @@ export async function stageOptionalReceipt({db,verifiedLineSubject:sub,body:b,au
  const ids=await optionalIds(key,b.operationId),keys=[b.operationId,terminalId,ids.stage,ids.ready];
  const claim={protocol:2,requestHash,marker,terminalId,meta,version:r.version,oldFileId:r.receipt_file_id};
  const start=optionalClock(clock),stage={protocol:1,operationId:b.operationId,expiresAt:start+60000,claim};
+ stage.seal=await optionalStageSeal(key,member,r.row_id,stage);
  const raw=JSON.stringify(stage);
  try{
   const p=await store.probeV2();if(p?.ready!==true||p.protocol!==2)return optionalSkipped();
   if(optionalClock(clock)>=stage.expiresAt)return optionalSkipped();
   // No external create unless the non-locking reservation was acknowledged.
   // An uncertain reservation remains inert, never replayed.
-  await batch(db,[auth(db,sub,member),optionalRowGuard(db,r),custodyGuard(db,r.row_id,history.raw),optionalFree(db,keys),writeAudit(db,ids.stage,'receipt.optional.stage',member,new Date(start),r.row_id,stage),guard(db,'changes()=1')],true);
+  await batch(db,[auth(db,sub,member),optionalRowGuard(db,r),custodyGuard(db,r.row_id,history.raw),optionalFree(db,keys),optionalDeadline(db,stage),writeAudit(db,ids.stage,'receipt.optional.stage',member,new Date(start),r.row_id,stage),guard(db,'changes()=1')],true);
  }catch{return optionalSkipped();}
  if(optionalClock(clock)>=stage.expiresAt)return optionalSkipped();
  try{
@@ -575,7 +596,7 @@ export async function stageOptionalReceipt({db,verifiedLineSubject:sub,body:b,au
   if(f.fileId===r.receipt_file_id||optionalClock(clock)>=stage.expiresAt)return optionalSkipped();
   const ticket=await optionalTicket(key,member,r.row_id,raw,f.fileId),ready={protocol:1,stageId:ids.stage,fileId:f.fileId,ticket};
   const at=optionalClock(clock);if(at>=stage.expiresAt)return optionalSkipped();
-  await batch(db,[auth(db,sub,member),optionalRowGuard(db,r),custodyGuard(db,r.row_id,history.raw),optionalExactAudit(db,ids.stage,'receipt.optional.stage',member,r.row_id,raw),guard(db,"NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id IN (?,?,?))",b.operationId,terminalId,ids.ready),writeAudit(db,ids.ready,'receipt.optional.ready',member,new Date(at),r.row_id,ready),guard(db,'changes()=1')],true);
+  await batch(db,[auth(db,sub,member),optionalRowGuard(db,r),custodyGuard(db,r.row_id,history.raw),optionalExactAudit(db,ids.stage,'receipt.optional.stage',member,r.row_id,raw),guard(db,"NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id IN (?,?,?))",b.operationId,terminalId,ids.ready),optionalDeadline(db,stage),writeAudit(db,ids.ready,'receipt.optional.ready',member,new Date(at),r.row_id,ready),guard(db,'changes()=1')],true);
   // Never return a file ID or an attachment on the upload step.
   return done({status:'ready',operationId:b.operationId,rowId:r.row_id,ticket});
  }catch{return optionalSkipped();}
@@ -586,9 +607,8 @@ export async function attachOptionalReceipt({db,verifiedLineSubject:sub,body:b,a
  const member=await actor(db,sub);await requireOptionalGuards(db,receiptOptionalEnabled);
  const ids=await optionalIds(key,b.operationId),a=await audit(db,ids.stage).first(),v=await audit(db,ids.ready).first();
  if(a?.operation!=='receipt.optional.stage'||v?.operation!=='receipt.optional.ready'||a.actor_member_id!==member||v.actor_member_id!==member||a.target_id!==b.rowId||v.target_id!==b.rowId)fail('conflict');
- const stage=json(a),ready=json(v),c=stage.claim;
- exact(stage,['protocol','operationId','expiresAt','claim']);exact(ready,['protocol','stageId','fileId','ticket']);
- if(stage.protocol!==1||stage.operationId!==b.operationId||ready.protocol!==1||ready.stageId!==ids.stage||!fileId(ready.fileId)||!Number.isSafeInteger(stage.expiresAt)||stage.expiresAt!==Date.parse(a.timestamp_raw)+60000||Date.parse(v.timestamp_raw)<Date.parse(a.timestamp_raw)||Date.parse(v.timestamp_raw)>=stage.expiresAt||optionalClock(clock)>=stage.expiresAt||!await receiptClaimIdentity(key,{operation_id:b.operationId,actor_member_id:member,target_id:b.rowId},c)||ready.ticket!==b.ticket||await optionalTicket(key,member,b.rowId,a.result_json,ready.fileId)!==b.ticket)fail('conflict');
+ const stage=await verifyOptionalStageEvidence(key,a),ready=await verifyOptionalReadyEvidence(key,a,stage,v),c=stage.claim;
+ if(stage.operationId!==b.operationId||ready.ticket!==b.ticket||optionalClock(clock)>=stage.expiresAt)fail('conflict');
  const r=await row(db,b.rowId).first();
  if(!allowedRow(r)||r.status!=='open'||r.version!==c.version||r.receipt_file_id!==c.oldFileId||ready.fileId===r.receipt_file_id)fail('conflict');
  const history=await verifyReceiptCustody(db,r,{auditHmacKey:key});
@@ -598,7 +618,7 @@ export async function attachOptionalReceipt({db,verifiedLineSubject:sub,body:b,a
  const now=new Date(at),response={rowId:b.rowId,version:r.version+1,receiptAttached:true,replaced:!!r.receipt_file_id};
  try{
   await batch(db,[auth(db,sub,member),optionalRowGuard(db,r),custodyGuard(db,r.row_id,history.raw),
-   optionalExactAudit(db,ids.stage,a.operation,member,r.row_id,a.result_json),optionalExactAudit(db,ids.ready,v.operation,member,r.row_id,v.result_json),
+   optionalExactAudit(db,ids.stage,a.operation,member,r.row_id,a.result_json),optionalExactAudit(db,ids.ready,v.operation,member,r.row_id,v.result_json),optionalDeadline(db,stage),
    guard(db,"NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id IN (?,?) OR (operation='receipt.attach' AND json_extract(result_json,'$.fileId')=?)) AND NOT EXISTS(SELECT 1 FROM ledger_rows WHERE receipt_file_id=?)",b.operationId,c.terminalId,ready.fileId,ready.fileId),
    writeAudit(db,b.operationId,'receipt.claim',member,now,r.row_id,c),guard(db,'changes()=1'),
    writeAudit(db,c.terminalId,'receipt.attach',member,now,r.row_id,{claimId:b.operationId,requestHash:c.requestHash,meta:c.meta,fileId:ready.fileId,oldFileId:c.oldFileId,response}),guard(db,'changes()=1'),
