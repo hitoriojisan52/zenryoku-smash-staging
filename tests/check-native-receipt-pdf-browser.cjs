@@ -730,6 +730,13 @@ throw Error('unexpected path '+path);}};`;
     }
     const titles=await evalInPage(`(()=>[...document.querySelectorAll('h1,.stage-dialog-toolbar>h2')].map(e=>{const s=getComputedStyle(e);return {tag:e.tagName,label:e.textContent.trim(),font:s.fontSize,line:s.lineHeight};}))()`);
     assert.ok(titles.some(t=>t.tag==='H1'),name+' primary title missing');
+    if(['match.html','match-view.html','guest.html'].includes(name)){
+     assert.equal(await evalInPage('document.title'),'全スマ対戦表');
+     const matchHeading=await evalInPage(`(()=>{const h=document.querySelector('h1'),copy=h.cloneNode(true);copy.querySelectorAll('.sky-legacy-symbol').forEach(n=>n.remove());const qr=document.getElementById('accessQrHeader');if(qr)qr.hidden=false;const box=h.getBoundingClientRect(),buttons=[...h.parentElement.querySelectorAll('button')].map(b=>{const r=b.getBoundingClientRect();return {id:b.id,left:r.left,right:r.right,top:r.top,bottom:r.bottom};});return {label:copy.textContent.trim(),icon:h.dataset.skyIcon,box:{left:box.left,right:box.right,top:box.top,bottom:box.bottom},buttons};})()`);
+     assert.equal(matchHeading.label,'全スマ対戦表');assert.equal(matchHeading.icon,'match');
+     assert.deepEqual(matchHeading.buttons.map(b=>b.id),name==='guest.html'?['guestRefresh']:['accessQrButton','matchClose']);
+     assert.ok(matchHeading.buttons.every(b=>b.left>=matchHeading.box.right-1&&b.right<=width+1&&b.top<matchHeading.box.bottom&&b.bottom>matchHeading.box.top),JSON.stringify({name,width,matchHeading}));
+    }
     if(name==='my-smash-gacha.html'){
      assert.ok(titles.some(t=>t.tag==='H1'&&Math.abs(parseFloat(t.font)-Math.min(21,Math.max(10,width*.031)))<.1),JSON.stringify({name,width,titles}));
     }else{

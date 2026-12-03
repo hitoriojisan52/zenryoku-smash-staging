@@ -433,3 +433,8 @@ body.stage-ui[data-sky-theme] .settings-row > :is(#groupMember1,#groupMember2,#g
 }
 body.stage-ui[data-sky-theme] .settings-row > #addFixedGroup{flex:0 0 auto;margin:0;white-space:nowrap;}
 body.stage-ui[data-sky-theme].access-v2-active #memberAccessDialog .member-role-actions > button{flex:0 0 auto;margin:0;}
+
+/* #894: keep the short match title and original right action group on one line
+ * when space permits; narrower devices wrap the group together to the right. */
+body[data-sky-theme] .match-app-titlebar > h1{flex:1 0 auto;white-space:nowrap;}
+body[data-sky-theme] .match-app-titlebar > .native-match-header-actions{margin-inline-start:auto;max-width:100%;justify-content:flex-end;}
