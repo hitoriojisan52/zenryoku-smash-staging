@@ -85,11 +85,32 @@ function createReader(token,req,fetcher=fetch){
   return {total_count:total,workflow_runs:runs};
  };
 }
+// Explicitly approved, one known pre-Analytics failure (job 144133435347).
+// Expires with the original UTC slot; no general retry or deployment permission.
+const knownPreAnalyticsFailure=Object.freeze({
+ requestId:7373070970,runId:47071978893,revision:'01079caee764b9283c03bdd2fefa765b287e5365',
+ created:'2026-12-03T09:01:40Z',runCreated:'2026-12-03T09:01:43Z',
+ slot:'2026-12-03T09:00Z',failedAt:Date.parse('2026-12-03T09:01:55Z')
+});
+function knownRecoveryWindow(req){
+ const f=knownPreAnalyticsFailure;
+ return req.kind==='d1'&&req.slot===f.slot&&req.revision!==f.revision&&req.requestId>f.requestId&&req.runId>f.runId&&req.at>=f.failedAt;
+}
+function knownFailedComment(x,req){
+ const f=knownPreAnalyticsFailure;
+ return knownRecoveryWindow(req)&&x.id===f.requestId&&x.user?.id===ownerId&&x.user?.login===owner&&x.author_association==='OWNER'&&x.issue_url==='https://api.github.com/repos/'+repo+'/issues/'+issue&&x.body===command(f.revision,Date.parse(f.created))&&x.created_at===f.created&&x.updated_at===f.created&&x.minimized!==true;
+}
+function knownFailedRun(x,req){
+ const f=knownPreAnalyticsFailure;
+ return knownRecoveryWindow(req)&&x.id===f.runId&&x.head_sha===f.revision&&x.display_title===title(f.requestId,command(f.revision,Date.parse(f.created)))&&x.created_at===f.runCreated&&x.event==='issue_comment'&&x.head_branch==='main'&&x.run_attempt===1&&x.status==='completed'&&x.conclusion==='failure'&&x.actor?.id===ownerId&&x.repository?.id===repoId&&x.head_repository?.id===repoId&&[workflow,workflow+'@main',workflow+'@refs/heads/main'].includes(x.path);
+}
 function verifyRequests(comments,req){
  if(!Array.isArray(comments)||comments.length>100||comments.some(x=>!id(x?.id))||new Set(comments.map(x=>x.id)).size!==comments.length)fail('REQUEST_INVENTORY');
  const c=comments.find(x=>x.id===req.requestId);
  if(!c||c.issue_url!=='https://api.github.com/repos/'+repo+'/issues/'+issue||c.user?.id!==ownerId||c.user?.login!==owner||c.author_association!=='OWNER'||c.body!==req.body||c.created_at!==req.created||c.updated_at!==req.created||c.minimized===true)fail('REQUEST_CHANGED');
+ if(knownRecoveryWindow(req)&&!comments.some(x=>knownFailedComment(x,req)))fail('REQUEST_INVENTORY');
  for(const x of comments){
+  if(knownFailedComment(x,req))continue;
   if(x.id>=req.requestId||x.user?.id!==ownerId||!cmdPattern.test(x.body||''))continue;
   const at=Date.parse(x.created_at);
   if(!Number.isFinite(at)||x.body.endsWith(' '+req.slot)||req.at-at<900000)fail('REQUEST_REPEAT');
@@ -101,7 +122,9 @@ function verifyRuns(b,req){
  if(!Array.isArray(runs)||b.total_count!==runs.length||runs.length<1||runs.length>runInventoryLimit||runs.some(x=>!id(x?.id))||new Set(runs.map(x=>x.id)).size!==runs.length)fail('RUN_INVENTORY');
  const r=runs.find(x=>x.id===req.runId);
  if(!r||r.display_title!==title(req.requestId,req.body)||r.head_sha!==req.revision||r.event!=='issue_comment'||r.head_branch!=='main'||r.run_attempt!==1||r.status!=='in_progress'||r.conclusion!==null||r.actor?.id!==ownerId||r.repository?.id!==repoId||r.head_repository?.id!==repoId||![workflow,workflow+'@main',workflow+'@refs/heads/main'].includes(r.path))fail('RUN_PROOF');
+ if(knownRecoveryWindow(req)&&!runs.some(x=>knownFailedRun(x,req)))fail('RUN_INVENTORY');
  for(const x of runs){
+  if(knownFailedRun(x,req))continue;
   if(x.id>=req.runId||!runPattern.test(x.display_title||''))continue;
   const at=Date.parse(x.created_at);
   if(x.status!=='completed'||!Number.isFinite(at)||x.display_title.endsWith(' '+req.slot)||req.at-at<900000)fail('RUN_REPEAT');
