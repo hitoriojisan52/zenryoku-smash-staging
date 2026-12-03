@@ -11,6 +11,37 @@ const {buildPlan}=require('./app-native-production-schema.cjs');
 const fail=c=>{throw Error('PRODUCTION_INIT_RUNNER_NO_GO_'+c)};
 const ownerId='357278270',owner='hitoriojisan52';
 const operation='closed-upload',approval='production-initialization-deploy';
+
+ // The private manifest is assembled only in memory. No CLI, credential
+ // discovery, network request, permit issuance or actual evidence is implied.
+ // The caller still must acquire independent, authenticated source records.
+const {createHash}=require('node:crypto');
+const {target:receiptTarget}=require('./app-native-production-receipt.cjs');
+const confirmedInfrastructureHash='de151acae789e817d8b40f764a45d36bd12142b61b1a1e8f2269c69f9d755667';
+const exactKeys=(o,keys)=>o!==null&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).length===keys.length&&keys.every(k=>Object.hasOwn(o,k));
+function buildPrivateManifest({revision,target,receipt,protectedInventory,line,ownerLineUserId}={},pins={}){
+ if(!exactKeys(pins,['targetHash','receiptFolderHash'])||![pins.targetHash,pins.receiptFolderHash].every(v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v))||
+    !target||targetCommitment(target)!==pins.targetHash)fail('MANIFEST_INFRASTRUCTURE');
+ if(!exactKeys(receipt,['deploymentId','folderId'])||typeof receipt.folderId!=='string'||receipt.folderId.length>200||
+    createHash('sha256').update(receipt.folderId,'utf8').digest('hex')!==pins.receiptFolderHash)fail('MANIFEST_RECEIPT');
+ const privateTarget={
+  revision,accountId:target.accountId,databaseId:target.databaseId,origin:spec.origin,
+  loginChannelId:'2012934945',messagingChannelId:'2012596717',fullLiffId:'2012934945-MPGHJQwN',
+  receiptDeploymentId:receipt.deploymentId,receiptFolderId:receipt.folderId,
+  legacyLine:{messagingChannelId:'2012596717',providerId:'2005805063',botBasicId:'@983lkprz',source:'confirmed-old-gas-official-account',approval:'20261202-legacy-official-account-only'},
+  protected:structuredClone(protectedInventory)
+ };
+ validateProductionTarget(privateTarget);
+ prepareInitialIdentity(privateTarget,line,{ownerLineUserId});
+ return privateTarget;
+}
+// The real preparation entry point fixes the previously verified production
+// target commitment and existing receipt-folder pin, never caller-supplied pins.
+// Successful construction does not authenticate LINE or verify a GAS deployment.
+function prepareConfirmedPrivateManifest(input){
+ return buildPrivateManifest(input,{targetHash:confirmedInfrastructureHash,receiptFolderHash:receiptTarget.folderHash});
+}
+
 // Exact previously confirmed production identifiers. Never accept a different
 // login, LIFF or legacy Messaging API channel as an initialization target.
 function verifyPrivateInputs({env,privateTarget,expectedTarget,ownerLineUserId,lineSecret,seed}){
@@ -74,4 +105,4 @@ function createClosedUploadExecutor({env,event,privateTarget,expectedTarget,owne
   return {...result,targetHash,deploymentAllowed:false,publicationAllowed:false};
  };
 }
-module.exports={verifyPrivateInputs,createClosedUploadExecutor};
+module.exports={verifyPrivateInputs,createClosedUploadExecutor,buildPrivateManifest,prepareConfirmedPrivateManifest};
