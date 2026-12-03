@@ -283,9 +283,9 @@ const html='<!doctype html><meta charset="utf-8"><style>'+assets['stage-ui.css']
  const formFixture=String.raw`
  const $=id=>document.getElementById(id),S={actor:{role:'admin',receiptAvailable:true,receiptOptionalAvailable:true,receiptPreflightAvailable:true},pending:new Set(),mode:'add',ledgerRow:null,receiptPartialWarning:'',overview:{ledger:{rowId:'P-FIXTURE',version:3,status:'open',receiptFileId:'old-receipt'}}};
  const PERF_MODE=false,D1_STANDARD_PATH=true,D1_TRANSPORT={pending:()=>false},M={normalizeName:x=>x},uuid=()=>crypto.randomUUID();
- let calls=[],errors=[],mode='attached',busy=false,finFail=false,readFail=false,decodeFail=false,missingRow=false,oldFile='old-receipt';
+ let calls=[],errors=[],warnings=[],mode='attached',busy=false,finFail=false,readFail=false,decodeFail=false,missingRow=false,oldFile='old-receipt';
  const check=(v,m)=>{if(!v)throw Error(m)};
- window.SMStageUX={isBusy:()=>busy,run:async(_,fn)=>{busy=true;try{return await fn()}finally{busy=false}},showError:async e=>errors.push(e.code||e.message)};
+ window.SMStageUX={isBusy:()=>busy,run:async(_,fn)=>{busy=true;try{return await fn()}finally{busy=false}},showError:async e=>errors.push(e.code||e.message),showWarning:async e=>{check(!busy,'warning after busy');check(!$('toast').textContent,'warning before notice');warnings.push(e.code)},showWarningNotice:()=>false};
  window.SMD1Errors={rejectedMessage:()=>false};
  function gateEdit(){if(!['admin','duty'].includes(S.actor.role))throw Error('forbidden')}
  function close(id){$(id).close()}
@@ -298,12 +298,12 @@ const html='<!doctype html><meta charset="utf-8"><style>'+assets['stage-ui.css']
   if(path==='/api/receipt/upload'){if(mode==='throw')throw Error('fictional upload failure');if(mode==='attached'){oldFile='new-receipt';return {receiptAttached:true,status:'attached'}}return {status:mode};}
   throw Error('unexpected route');
  }
- function clear(){calls=[];errors=[];mode='attached';finFail=false;readFail=false;decodeFail=false;missingRow=false;oldFile='old-receipt';S.receiptPartialWarning='';S.actor.receiptOptionalAvailable=true;S.mode='add';S.ledgerRow=null;$('toast').textContent='';$('toast').className='toast';for(const id of ['ledgerEditDialog','reimbursementDialog'])if($(id).open)$(id).close();for(const id of ['ledgerReimbursementReceipt','reimbursementReceipt','homeReceipt'])$(id).value='';}
+ function clear(){calls=[];errors=[];warnings=[];mode='attached';finFail=false;readFail=false;decodeFail=false;missingRow=false;oldFile='old-receipt';S.receiptPartialWarning='';S.receiptPartialReason='';S.actor.receiptOptionalAvailable=true;S.mode='add';S.ledgerRow=null;$('toast').textContent='';$('toast').className='toast';for(const id of ['ledgerEditDialog','reimbursementDialog'])if($(id).open)$(id).close();for(const id of ['ledgerReimbursementReceipt','reimbursementReceipt','homeReceipt'])$(id).value='';}
  function file(id){const data=new DataTransfer();data.items.add(new File(['%PDF-1.4 fictional'],'fixture.pdf',{type:'application/pdf'}));$(id).files=data.files}
  function fill(prefix){const ledger=prefix==='ledger';$(ledger?'ledgerPayoutDate':'payoutDate').value='2026-12-03';$(ledger?'ledgerReimbursementItem':'reimbursementItem').value='架空費目';$(ledger?'ledgerReimbursementPayee':'reimbursementPayee').value='架空担当';$(ledger?'ledgerReimbursementAmount':'reimbursementAmount').value='100';if(ledger)$('ledgerKind').value='reimbursement';}
  const event={preventDefault(){}},count=p=>calls.filter(x=>x===p).length,first=p=>calls.indexOf(p),warning=()=>$('toast').textContent;
  const yellow=()=>getComputedStyle($('toast')).backgroundColor==='rgb(255, 243, 205)'&&$('toast').classList.contains('receipt-optional-warning')&&$('toast').getAttribute('role')==='status';
- const checkSkip=label=>{check(yellow(),label+' yellow warning');check(warning().includes('添付せず')||warning().includes('添付できません'),label+' accurate skip warning');check(!errors.length,label+' no blocking dialog');check(oldFile==='old-receipt',label+' old receipt retained');};
+ const checkSkip=label=>{check(yellow(),label+' yellow warning');check(warning().includes('添付せず')||warning().includes('添付できません'),label+' accurate skip warning');check(!errors.length&&warnings.length===1,label+' one warning dialog');check(oldFile==='old-receipt',label+' old receipt retained');};
  window.runOptionalFormChecks=async()=>{
   // Header reimbursement: no attachment, successful attachment, conversion error, storage error and final response lost.
   for(const scenario of ['none','attached','decode','skipped','throw','not_confirmed','missing-row','finance-error','refresh-error']){

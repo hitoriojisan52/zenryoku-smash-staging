@@ -572,7 +572,8 @@ const optionalRowGuard=(db,r)=>guard(db,"EXISTS(SELECT 1 FROM ledger_rows WHERE 
 const optionalFree=(db,keys)=>guard(db,"NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id IN (?,?,?,?))",...keys);
 const optionalExactAudit=(db,k,kind,member,rowId,raw)=>guard(db,"EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=? AND operation=? AND actor_member_id=? AND target_id=? AND result_json=?)",k,kind,member,rowId,raw);
 const optionalClock=clock=>{const n=clock();if(!Number.isSafeInteger(n)||n<0||n>8640000000000000-60000)fail('unavailable');return n;};
-const optionalSkipped=()=>done({status:'skipped'});
+const optionalSkipped=reason=>done({status:'skipped',reason});
+const optionalReason=(e,fallback)=>receiptReason(e)||(['RECEIPT_SHARING','RECEIPT_TARGET','RECEIPT_PERMISSION','RECEIPT_CHECK'].includes(e?.detail)?e.detail:fallback);
 export async function stageOptionalReceipt({db,verifiedLineSubject:sub,body:b,auditHmacKey:key,store,receiptOptionalEnabled=false,clock=Date.now}={}){
  exact(b,['operationId','rowId','expectedVersion','fileName','mimeType','base64']);
  if(!op(b.operationId)||!id(b.rowId)||!version(b.expectedVersion)||!store?.createV2||!store?.probeV2)fail('invalid_input');
@@ -589,24 +590,25 @@ export async function stageOptionalReceipt({db,verifiedLineSubject:sub,body:b,au
  stage.seal=await optionalStageSeal(key,member,r.row_id,stage);
  const raw=JSON.stringify(stage);
  try{
-  const p=await store.probeV2();if(p?.ready!==true||p.protocol!==2)return optionalSkipped();
-  if(optionalClock(clock)>=stage.expiresAt)return optionalSkipped();
+  const p=await store.probeV2();if(p?.ready!==true||p.protocol!==2)return optionalSkipped('RECEIPT_CHECK');
+  if(optionalClock(clock)>=stage.expiresAt)return optionalSkipped('RECEIPT_OPTIONAL_EXPIRED');
   // No external create unless the non-locking reservation was acknowledged.
   // An uncertain reservation remains inert, never replayed.
   await batch(db,[auth(db,sub,member),optionalRowGuard(db,r),custodyGuard(db,r.row_id,history.raw),optionalFree(db,keys),optionalDeadline(db,stage),writeAudit(db,ids.stage,'receipt.optional.stage',member,new Date(start),r.row_id,stage),guard(db,'changes()=1')],true);
- }catch{return optionalSkipped();}
- if(optionalClock(clock)>=stage.expiresAt)return optionalSkipped();
+ }catch(e){return optionalSkipped(optionalReason(e,'RECEIPT_OPTIONAL_RESERVATION'));}
+ if(optionalClock(clock)>=stage.expiresAt)return optionalSkipped('RECEIPT_OPTIONAL_EXPIRED');
  try{
   const result=await store.createV2({marker,requestHash,...meta,base64:b.base64});
-  if(result?.status==='not_saved')return optionalSkipped();
+  if(result?.status==='not_saved')return optionalSkipped(store?.verifyNoSaveProof&&noSaveReasons.includes(result.reason)&&await store.verifyNoSaveProof({marker,requestHash},result)?result.reason:'RECEIPT_OPTIONAL_STORE');
   const f=await verifyFile(store,claim,result?.fileId,result?.verifiedFile);
-  if(f.fileId===r.receipt_file_id||optionalClock(clock)>=stage.expiresAt)return optionalSkipped();
+  if(f.fileId===r.receipt_file_id)return optionalSkipped('RECEIPT_OPTIONAL_VERIFY');
+  if(optionalClock(clock)>=stage.expiresAt)return optionalSkipped('RECEIPT_OPTIONAL_EXPIRED');
   const ticket=await optionalTicket(key,member,r.row_id,raw,f.fileId),ready={protocol:1,stageId:ids.stage,fileId:f.fileId,ticket};
-  const at=optionalClock(clock);if(at>=stage.expiresAt)return optionalSkipped();
+  const at=optionalClock(clock);if(at>=stage.expiresAt)return optionalSkipped('RECEIPT_OPTIONAL_EXPIRED');
   await batch(db,[auth(db,sub,member),optionalRowGuard(db,r),custodyGuard(db,r.row_id,history.raw),optionalExactAudit(db,ids.stage,'receipt.optional.stage',member,r.row_id,raw),guard(db,"NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id IN (?,?,?))",b.operationId,terminalId,ids.ready),optionalDeadline(db,stage),writeAudit(db,ids.ready,'receipt.optional.ready',member,new Date(at),r.row_id,ready),guard(db,'changes()=1')],true);
   // Never return a file ID or an attachment on the upload step.
   return done({status:'ready',operationId:b.operationId,rowId:r.row_id,ticket});
- }catch{return optionalSkipped();}
+ }catch(e){return optionalSkipped(optionalReason(e,'RECEIPT_OPTIONAL_STORE'));}
 }
 export async function attachOptionalReceipt({db,verifiedLineSubject:sub,body:b,auditHmacKey:key,store,receiptOptionalEnabled=false,clock=Date.now}={}){
  exact(b,['operationId','rowId','ticket']);
@@ -620,8 +622,8 @@ export async function attachOptionalReceipt({db,verifiedLineSubject:sub,body:b,a
  if(!allowedRow(r)||r.status!=='open'||r.version!==c.version||r.receipt_file_id!==c.oldFileId||ready.fileId===r.receipt_file_id)fail('conflict');
  const history=await verifyReceiptCustody(db,r,{auditHmacKey:key});
  // One normal final verification, never a recovery or retry after failure.
- try{await verifyFile(store,c,ready.fileId);}catch{return optionalSkipped();}
- const at=optionalClock(clock);if(at>=stage.expiresAt)return optionalSkipped();
+ try{await verifyFile(store,c,ready.fileId);}catch(e){return optionalSkipped(optionalReason(e,'RECEIPT_OPTIONAL_VERIFY'));}
+ const at=optionalClock(clock);if(at>=stage.expiresAt)return optionalSkipped('RECEIPT_OPTIONAL_EXPIRED');
  const now=new Date(at),response={rowId:b.rowId,version:r.version+1,receiptAttached:true,replaced:!!r.receipt_file_id};
  try{
   await batch(db,[auth(db,sub,member),optionalRowGuard(db,r),custodyGuard(db,r.row_id,history.raw),
@@ -634,7 +636,7 @@ export async function attachOptionalReceipt({db,verifiedLineSubject:sub,body:b,a
  }catch{
   // The final database response can be lost after commit. Never assert
   // "not attached", never retry. The ordinary ledger read shows actual state.
-  return done({status:'not_confirmed'});
+  return done({status:'not_confirmed',reason:'RECEIPT_OPTIONAL_ACK'});
  }
  return done({status:'attached',...response});
 }
