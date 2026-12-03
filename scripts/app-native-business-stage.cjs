@@ -1059,9 +1059,9 @@ function optionalSurfaceDigest(surface){
 async function runOptionalReceiptStage({c,conf,bundle,pdfAssets,prior,bindingArgs,schemaMode,assets,verifyQuota,env=process.env,fetcher=fetch}={}){
  // Only called from the existing serialized approved stage activation job.
  // The real predecessor is verified here from its immutable pin, never
- // accepted from the caller. The serialized job must supply complete shared
- // budget admission, including every additional query in this bridge.
- if(typeof verifyQuota!=='function'||!Array.isArray(bindingArgs)||bindingArgs.length!==11||!schemaMode||!pdfAssets||typeof assets?.['live.js']!=='string'||typeof assets?.['d1-live-transport.js']!=='string')stop('OPTIONAL_RECEIPT_BRIDGE_SCOPE');
+ // accepted from the caller. The serialized job supplies the existing fresh
+ // special-stage quota check at each sequencer checkpoint.
+ if(typeof verifyQuota!=='function'||!Array.isArray(bindingArgs)||bindingArgs.length!==11||!schemaMode||typeof assets?.['live.js']!=='string'||typeof assets?.['d1-live-transport.js']!=='string')stop('OPTIONAL_RECEIPT_BRIDGE_SCOPE');
  const [approval,liffId,complete,memberState,guestState,receiptUrl,longState,developerState,pinState,masterState,expectedBot]=bindingArgs;
  if(!complete||!memberState||!guestState||!receiptUrl||!longState||!developerState||!pinState||!masterState||!expectedBot||liffId!=='2012771887-50YzlwL5'||!financeDeployment.financeRecoveryFromSurface(prior)||optionalDeployment.optionalFromSurface(prior))stop('OPTIONAL_RECEIPT_BRIDGE_SCOPE');
  const surfaceHash=optionalSurfaceDigest(prior);
@@ -1094,7 +1094,7 @@ async function runOptionalReceiptStage({c,conf,bundle,pdfAssets,prior,bindingArg
  return optionalDeployment.runOptionalActivation({c,env,verifyRollout:()=>verifyOptionalRollout(env,{fetcher}),verifyQuota,assertMain,observe,
   bookmark:()=>cf(c,c.d1Token,'/d1/database/'+c.id+'/time_travel/bookmark',fetcher),
   probe:async()=>{const store=await receiptStore(c,receiptUrl);return {v2:await store.probeV2(),close:await store.probeClose()};},
-  enableFlag:()=>upload(c,bundle,fetcher,{preserve:true,pdfAssets,enableOptionalReceipt:true}),
+  enableFlag:async()=>upload(c,bundle,fetcher,{preserve:true,pdfAssets:pdfAssets||await require('./native-receipt-pdf-assets.cjs').stagePdfAssets(c,NAME,fetcher),enableOptionalReceipt:true}),
   verifyGate:gate,record:phase=>console.log('ZS_APP_STAGE_OPTIONAL_RECEIPT_ACTIVATION: '+phase),fetcher});
 }
 async function inspectReceiptSample(c,conf,url){
@@ -1268,7 +1268,7 @@ function developerRecoveryMode(flag,actual,old,full){
  stop('DEVELOPER_RECOVERY_PARTIAL_OR_UNKNOWN');
 }
 async function main(){
- let mode=process.argv[2];manual(process.env,mode);const receiptManagementRequested=activationRequest(process.env,mode),receiptRecoveryRequested=recoveryActivationRequest(process.env,mode),receiptCloseRequested=closeActivationRequest(process.env,mode),financeRecoveryRequested=financeDeployment.financeActivationRequest(process.env,mode);const c=readConfig(process.env);
+ let mode=process.argv[2];manual(process.env,mode);const receiptManagementRequested=activationRequest(process.env,mode),receiptRecoveryRequested=recoveryActivationRequest(process.env,mode),receiptCloseRequested=closeActivationRequest(process.env,mode),financeRecoveryRequested=financeDeployment.financeActivationRequest(process.env,mode),optionalReceiptRequested=optionalDeployment.optionalActivationRequest(process.env,mode);const c=readConfig(process.env);
  const menuRename=richMenu.renameRequest(process.env,mode);
  const entryUpgradeRequested=entryStageUpgrade.requested(process.env,mode);
  const quotaPolicy=require('./d1-quota-preflight.cjs');
@@ -1617,6 +1617,15 @@ async function main(){
    const modules=fs.readdirSync(out,{withFileTypes:true}).filter(x=>/\.(m?js)$/.test(x.name));if(modules.length!==1||!modules[0].isFile())stop('BUNDLE_NOT_SINGLE_MODULE');
    await proveDb(c);const prior=await proveWorker(c,{fresh:false,allowCron:complete});if(JSON.stringify(prior.cron)!==JSON.stringify(surface.cron)||completeFromSurface(prior)!==complete||memberFromSurface(prior)!==memberState||guestFromSurface(prior)!==guestState||receiptFromSurface(prior)!==receiptUrl||receiptManagementFromSurface(prior)!==receiptManagementOn||receiptRecoveryFromSurface(prior)!==receiptRecoveryOn||receiptCloseFromSurface(prior)!==receiptCloseOn||financeDeployment.financeRecoveryFromSurface(prior)!==financeRecoveryOn||optionalDeployment.optionalFromSurface(prior)!==optionalReceiptOn||longFromSurface(prior)!==longState||developerFromSurface(prior)!==developerState||pinFromSurface(prior)!==pinState||masterFromSurface(prior)!==masterState||notificationFromSurface(prior)!==notificationState||tournamentFromSurface(prior)!==tournamentState||smashReadFromSurface(prior)!==smashReadState||smashStoreFromSurface(prior)!==smashStoreState||smashExtraFromSurface(prior)!==smashExtraState||smashMutationFromSurface(prior)!==schemaMode.smashMutationState||smashManagedFromSurface(prior)!==smashManagedState||smashMemberPublicFromSurface(prior)!==smashMemberPublicState||smashSamplesFromSurface(prior)!==smashSamplesState||notificationFollowFromSurface(prior)!==notificationFollowState||smashNrRefreshFromSurface(prior)!==nrRefreshState)stop('SCHEDULE_SURFACE_CHANGED');assertBindings(c,prior,approval,liffId,complete,memberState,guestState,receiptUrl,longState,developerState,pinState,masterState);if(verifySchema(c,conf,schemaMode)!=='ready')stop('SCHEDULE_SETUP_CHANGED');
    if(complete)verifyScheduleArchive(c,conf);
+   if(optionalReceiptRequested){
+    // Exclusive, first-time receipt activation: do not enter any other
+    // DDL/upload paths. Asset staging is deferred until verified admission.
+    if(!receiptManagementOn||!receiptRecoveryOn||!receiptCloseOn||!financeRecoveryOn||optionalReceiptOn||!notificationState||!oldBot||!priorTall||!(notificationFollowState?notificationCronPair(prior.cron):prior.cron.length===1&&prior.cron[0]===CRON))stop('OPTIONAL_RECEIPT_ACTIVATION_SCOPE');
+    const result=await runOptionalReceiptStage({c,conf,bundle:fs.readFileSync(path.join(out,modules[0].name),'utf8'),prior,bindingArgs:[approval,liffId,complete,memberState,guestState,receiptUrl,longState,developerState,pinState,masterState,oldBot],schemaMode,assets:deploymentAssets,verifyQuota:()=>optionalDeployment.requireOptionalQuota({account:c.account,token:process.env.ZS_APP_STAGE_ANALYTICS_TOKEN})});
+    if(result?.ready!==true||!await require('./native-receipt-pdf-assets.cjs').inspectPdfAssets(c.origin))stop('OPTIONAL_RECEIPT_FINAL_WITNESS_UNKNOWN');
+    console.log('ZS_APP_STAGE_OPTIONAL_RECEIPT_READY: exact 16 receipt + 3 finance + 3 optional guards, unchanged business snapshot, isolated flag and public asset/anonymous witness');
+    return;
+   }
    // Signed practice income is a separately reviewed schema change. Until the
    // exact schema is installed, do not upload code which can write negatives.
    if(complete&&memberState){

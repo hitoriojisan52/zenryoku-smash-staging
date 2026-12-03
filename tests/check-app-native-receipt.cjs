@@ -497,8 +497,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
  }
 
 
- // Predecessor proof is read-only and the real pin is absent until actual
- // flag-off deployment. Fixtures cannot populate the production pin.
+ // Predecessor proof is read-only. Fixtures cannot replace the actual pin.
  {
   const {verifyOptionalRollout,verifyOptionalRolloutAgainstPin}=require('../scripts/optional-receipt-rollout.cjs');
   const repo='hitoriojisan52/zenryoku-smash-staging',wf='.github/workflows/app-native-business-stage.yml',pin={id:100,sha:'a'.repeat(40)},rev='b'.repeat(40),repoObj={full_name:repo};
@@ -511,7 +510,15 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
   const endpoints={'pulls/874':pr(874,'feat/optional-receipt-20261203',pin.sha,'2026-12-03T08:00:00Z'),'pulls?state=closed&head=hitoriojisan52:fix/optional-receipt-activation-20261203&base=main&per_page=10':[pr(999,'fix/optional-receipt-activation-20261203',rev,'2026-12-03T09:00:00Z')],'actions/runs/100':prior,'actions/runs/100/jobs?filter=latest&per_page=100':{total_count:5,jobs},['compare/'+pin.sha+'...'+rev]:{status:'ahead',base_commit:{sha:pin.sha},merge_base_commit:{sha:pin.sha},behind_by:0,ahead_by:1,total_commits:1,commits:[{sha:rev}]},['actions/workflows/428600337/runs?branch=main&created='+encodeURIComponent('>='+prior.created_at)+'&per_page=100']:{total_count:2,workflow_runs:[current,prior]}};
   const copy=()=>JSON.parse(JSON.stringify(endpoints));let calls=0;
   const mock=(data=copy(),link=false)=>async(url,opts)=>{calls++;assert.equal(opts.method,'GET');assert.equal(opts.redirect,'manual');const key=url.slice(('https://api.github.com/repos/'+repo+'/').length);assert.ok(Object.hasOwn(data,key));return {ok:true,redirected:false,headers:{get:()=>link?'next':null},json:async()=>data[key]};};
-  await assert.rejects(()=>verifyOptionalRollout(env,{fetcher:mock()}),/ROLLOUT_NOT_PROVEN/);assert.equal(calls,0);
+  await assert.rejects(()=>verifyOptionalRolloutAgainstPin(env,null,{fetcher:mock()}),/ROLLOUT_NOT_PROVEN/);assert.equal(calls,0);
+  await assert.rejects(()=>verifyOptionalRollout({...env,GITHUB_RUN_ATTEMPT:'2'},{fetcher:mock()}),/ROLLOUT_NOT_PROVEN/);assert.equal(calls,0);
+  const deploy=require('../scripts/optional-receipt-deployment.cjs');
+  assert.equal(deploy.optionalActivationRequest(env,'update-schedule'),true);
+  assert.equal(deploy.optionalActivationRequest({...env,ZS_APP_STAGE_OPTIONAL_RECEIPT:''},'update-schedule'),false);
+  for(const e of [{...env,GITHUB_RUN_ATTEMPT:'2'},{...env,ZS_APP_STAGE_FINANCE_RECOVERY:'other'},{...env,GITHUB_EVENT_NAME:'workflow_dispatch'},{...env,ZS_APP_STAGE_OPTIONAL_RECEIPT:'wrong'}])assert.throws(()=>deploy.optionalActivationRequest(e,'update-schedule'));
+  const now=Date.parse('2026-12-03T09:00:00Z'),q=(r,w)=>({account:'a'.repeat(32),token:'t'.repeat(40),now,fetcher:async()=>({ok:true,redirected:false,json:async()=>({data:{viewer:{accounts:[{d1AnalyticsAdaptiveGroups:r===null?[]:[{dimensions:{date:'2026-12-03'},sum:{rowsRead:r,rowsWritten:w}}]}]}}})})});
+  assert.equal(await deploy.requireOptionalQuota(q(3499999,69999),()=>{}),true);
+  for(const [r,w] of [[3500000,1],[1,70000],[null,null]])await assert.rejects(()=>deploy.requireOptionalQuota(q(r,w),()=>{}));
   assert.equal(await verifyOptionalRolloutAgainstPin(env,pin,{fetcher:mock()}),rev+':200');assert.equal(calls,6);
   const k=Object.keys(endpoints);
   for(const mutate of [d=>{d[k[0]].merge_commit_sha=rev;},d=>{d[k[1]][0].head.ref='other';},d=>{d[k[2]].head_commit.message='approved-other: wrong';},d=>{d[k[2]].run_attempt=2;},d=>{d[k[3]].jobs[4].steps[1].conclusion='skipped';},d=>{d[k[3]].jobs[4].steps[2].number=1;},d=>{d[k[4]].behind_by=1;},d=>{d[k[5]].total_count=3;},d=>{d[k[5]].workflow_runs[0].head_commit.message='Merge PR #999';},d=>{d[k[5]].workflow_runs[1].created_at='2026-12-03T08:01:01Z';}]){

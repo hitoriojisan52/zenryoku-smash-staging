@@ -6,6 +6,20 @@ const {optionalReceiptDefinitions}=require('../d1-staging/app-native/receipt.mjs
 const {receiptCloseFromSurface}=require('./receipt-management-deployment.cjs');
 const flag='APP_NATIVE_RECEIPT_OPTIONAL_ENABLED';
 const financeDeployment=require('./finance-recovery-deployment.cjs');
+// The activation uses the existing special-stage measured 70% gate. No
+// forecast is required; NO_DATA and other Analytics failures still stop.
+function optionalActivationRequest(env,mode){
+ const value=env.ZS_APP_STAGE_OPTIONAL_RECEIPT;if(!value)return false;
+ const scope={...env};delete scope.ZS_APP_STAGE_OPTIONAL_RECEIPT;
+ if(value!=='20261203-optional-receipt-approved'||env.GITHUB_EVENT_NAME!=='push'||env.ZS_RECEIPT_RECOVERY_DIAGNOSE||!require('./ordinary-stage-recovery.cjs').ordinaryUpdateScopeAllowed(scope,mode))fail();
+ return true;
+}
+async function requireOptionalQuota({account,token,fetcher=fetch,now=Date.now()},log=console.log){
+ const q=await require('./d1-quota-preflight.cjs').checkQuota({account,token,fetcher,now});
+ log('ZS_APP_STAGE_OPTIONAL_RECEIPT_QUOTA: '+JSON.stringify(q));
+ if(!q.withinReserve)throw Error('ZS_APP_STAGE_OPTIONAL_RECEIPT_QUOTA_RESERVE');
+ return true;
+}
 const {executeActivation}=require('./receipt-management-deployment.cjs');
 function optionalFromSurface(surface){const b=surface?.settings?.bindings;if(!Array.isArray(b))fail();const f=b.filter(x=>x.name===flag);if(!f.length)return false;if(f.length!==1||f[0].type!=='plain_text'||f[0].text!=='true'||!receiptCloseFromSurface(surface))fail();return true;}
 function optionalOverlayState(closeInstalled,rows){if(!Array.isArray(rows))fail();if(!rows.length)return {installed:false,extraNames:[]};if(closeInstalled!==true||rows.length!==optionalReceiptDefinitions.length||!optionalReceiptDefinitions.every(d=>rows.some(x=>x?.name===d.name&&x.sql===d.sql)))fail();return {installed:true,extraNames:optionalReceiptDefinitions.map(x=>x.name)};}
@@ -70,4 +84,4 @@ async function runOptionalActivation({c,env,verifyRollout,assertMain,verifyQuota
  record('READY');
  return {ready:true,version:after.version};
 }
-module.exports={flag,optionalFromSurface,optionalOverlayState,requireOptionalReady,legacyPendingFreeSql,trashPendingFreeSql,optionalInventorySql,receiptInventorySql,optionalSchemaState,optionalActivationPlan,runOptionalActivation};
+module.exports={optionalActivationRequest,requireOptionalQuota,flag,optionalFromSurface,optionalOverlayState,requireOptionalReady,legacyPendingFreeSql,trashPendingFreeSql,optionalInventorySql,receiptInventorySql,optionalSchemaState,optionalActivationPlan,runOptionalActivation};
