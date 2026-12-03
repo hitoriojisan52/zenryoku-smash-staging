@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **MANAGEMENT-HEADER-ROSTER-20261204 GEN4（承認済・配備後検査復旧）** — [Issue #899](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/899)、基準 `91100d2a`、専用 `fix/stage-post-upload-witness-899`。#901 Worker47162621048/job144454964226 は upload後の通知確認まで成功し未分類例外で停止。Pages成功、旧整合性エラー解消。固定段階・安全な例外種別・upload ACK/全witness完了分離と固定公開静的GETの通信例外限定1回再試行候補（POST/書込/HTTP不一致再送禁止）。実行前4,483,682 reads、追加読み取りで90%超過懸念。現在枠/実配信版未確認、旧run再実行禁止。#877は更新前停止用で流用不可。次は候補CI・独立差分保全、既存更新済みWorkerの読取専用照合設計と実行時fresh quota/排他。全witness成功/対象版一致後のみ実機。実データ/本番不変。
+
 - **MANAGEMENT-HEADER-ROSTER-20261204 GEN1（承認済）** — [Issue #899](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/899)、基準 `7533e2d5`、専用 `fix/management-header-roster-899`。運用管理配下タイトル同行・出欠右端、既存寸法/業務維持、実Chromium回帰、独立保存・通常安全ゲート・検証配備・実機は別判定。承認と次の一手はIssue最新証跡。
 
 - **MENU-PROXY-ATTENDANCE-20261204 GEN1（承認済）** — [Issue #896](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/896)、基準 `5d9f1da9`、専用 `feat/menu-proxy-attendance-896`。メニュー導線統一・開発者限定未回答代理登録・参加連絡名称・管理参加者一覧の共通化。候補バックエンド/画面/回帰/独立保全/安全ゲート/検証配備は別判定。旧原本・実データ・本番不変。承認と次の一手はIssue最新コメント。

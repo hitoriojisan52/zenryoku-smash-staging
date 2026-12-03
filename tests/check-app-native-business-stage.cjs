@@ -3,6 +3,30 @@ const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite')
 const d=require('../scripts/app-native-business-stage.cjs');
 const readReduction=require('./check-stage-witness-read-reduction.cjs');
 (async()=>{
+ // #899: fixed public GET retry only; error classification is deliberately redacted.
+ {
+  const origin='https://example.invalid',asset=origin+'/d1-app/liff/d1-tournament-ui.js';
+  const options={method:'GET',cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(10000)};
+  const timeout=new DOMException('SENSITIVE URL MUST NOT BE LOGGED','TimeoutError');
+  const transient=new TypeError('SENSITIVE',{cause:{code:'ECONNRESET'}});
+  const unknown=new TypeError('SENSITIVE',{cause:{code:'PRIVATE_DATA'}});
+  assert.equal(d.stageWitnessErrorKind(timeout),'TIMEOUT');
+  assert.equal(d.stageWitnessErrorKind(transient),'ECONNRESET');
+  assert.equal(d.stageWitnessErrorKind(unknown),'TYPE_ERROR');
+  assert.equal(d.stageWitnessErrorKind(new ReferenceError('SENSITIVE')),'REFERENCE_ERROR');
+  let calls=0,log=[],signals=[];
+  const wrap=d.createStagePublicWitnessFetch(origin,async(url,opt)=>{signals.push(opt.signal);if(++calls===1)throw timeout;if(calls===2)return {status:200};throw transient;},x=>log.push(x),async()=>{});
+  assert.equal((await wrap(asset,options)).status,200);assert.equal(calls,2);assert.notEqual(signals[0],signals[1]);
+  await assert.rejects(wrap(asset,options),e=>e===transient);assert.equal(calls,3);
+  assert.deepEqual(log,['ZS_APP_STAGE_PUBLIC_WITNESS_STATIC_RETRY: TIMEOUT']);
+  for(const [url,opt,error] of [[asset,{...options,method:'POST'},timeout],[origin+'/d1-app/v1/tournament/change',options,timeout],['https://other.invalid/d1-app/liff/x.js',options,timeout],[asset,{...options,headers:{authorization:'SENSITIVE'}},timeout],[asset,options,unknown],[asset,options,new DOMException('cancel','AbortError')]]){
+   let n=0;const noRetry=d.createStagePublicWitnessFetch(origin,async()=>{n++;throw error;},()=>assert.fail('unexpected retry log'),async()=>assert.fail('unexpected retry wait'));
+   await assert.rejects(noRetry(url,opt),e=>e===error);assert.equal(n,1);
+  }
+  let n=0;const statusOnly=d.createStagePublicWitnessFetch(origin,async()=>{n++;return {status:503};},()=>assert.fail('unexpected retry log'));
+  assert.equal((await statusOnly(asset,options)).status,503);assert.equal(n,1);
+  console.log('Post-upload witness redacted diagnostics / single static GET transport retry / no POST or HTTP mismatch retry PASS');
+ }
  readReduction.run(d);
  require('./check-release-qa-history.cjs')();
  await require('./check-release-qa-integrated.cjs')();
