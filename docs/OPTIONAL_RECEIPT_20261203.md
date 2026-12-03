@@ -12,3 +12,5 @@
 基準 main 57105a6f8cf3838ea16642ef2e54d4f9302d97ac、GEN2のbusiness offline CI 47057673901/job144085031292で追加SQLite PASS。schema2件成功、continuityは索引更新漏れNG→修正。Stage-only明示flagがない限り新経路404、旧動作維持。flag時旧upload拒否、lookup read-only、任意添付の端末journal/自動照合なし。ファイル整形失敗でも会計保存を先行、注意トースト・既存添付保持。実機/有効化なし。旧pending非阻害化・新stage監査/孤立ファイル/永久fence容量・正確なDB guard配備/実環境witness・総合品質は未完。#872の先行会計復旧を上書きしない。
 
 GEN3 CI: continuity/schema成功、business/phase38 は既存生成の一意置換文字列重複でNG（job144089213725/144089213230）。GEN4で新規warning branchのerror処理を構文同値のブロックに変え重複解消。既存変換・安全基準は保持。最新CIは別確認。
+
+GEN4 CI: 3/4 success、業務run47059202287/job144090122664は新2経路の操作履歴棚卸しガードで停止。GEN5は監査分類・準備未添付表示・秘匿回帰・ルート棚卸しを追加。実配備なし。最新CIは別記録。

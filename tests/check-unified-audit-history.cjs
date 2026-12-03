@@ -155,6 +155,8 @@ const {DatabaseSync}=require('node:sqlite');
  // All source projections and claims: fabricated data only; raw IDs/hash/file contents never returned.
  const project=(source,operation,result_json,actor_member_id='MEM-1',extra={})=>projectAuditV2({source,operation,result_json:JSON.stringify(result_json),actor_member_id,actor_name:'架空太郎',timestamp_raw:at,...extra});
  const projections=[
+ ['core','receipt.optional.stage',{fileId:'secret-optional-file',ticket:'secret-ticket'},'任意領収書の保存準備'],
+ ['core','receipt.optional.ready',{fileId:'secret-optional-file',ticket:'secret-ticket'},'任意領収書の保存準備完了（未添付）'],
  ['smashAdmin','managedUrAll',{},'URカード一括設定'],
  ['smashAdmin','managedFixed',{},'固定カード編集'],
  ['smashAdmin','cancel',{cancelKind:'managedUr'},'URカード設定（取消）'],
@@ -171,7 +173,7 @@ const {DatabaseSync}=require('node:sqlite');
  ['noticeRun','notification.run',{state:'done',entries:[{kind:'follow',status:'unknown'}]},'定時LINE通知'],
  ['entryDelivery','entry.delivery',{status:'failed',count:2},'大会申請・審査通知'],
  ['entryScheduleDelivery','entry.schedule.delivery',{status:'accepted',count:3},'大会日程変更通知']
- ];for(const [source,op,body,label] of projections){const p=project(source,op,{...body,secret:'secret-projection'});assert.equal(p.label,label);assert(!JSON.stringify(p).includes('secret-projection'));}
+ ];for(const [source,op,body,label] of projections){const p=project(source,op,{...body,secret:'secret-projection'});assert.equal(p.label,label);assert(!JSON.stringify(p).includes('secret-projection'));assert(!JSON.stringify(p).includes('secret-optional-file'));assert(!JSON.stringify(p).includes('secret-ticket'));}
  assert(project('entryDocument','entry.document',{mode:'registration-layout'}).details.includes('操作：大会レイアウト設定'));
  assert(project('entryApplication','entry.application',{status:'pending',action:'submit'}).details.includes('操作：申請'));
  assert(project('smash','draw',{stopped:true,reason:'pool_empty'}).details.includes('理由：排出対象なし'));
@@ -304,6 +306,8 @@ const {DatabaseSync}=require('node:sqlite');
     "receipt/manage-preview",
     "receipt/manage-reconcile",
     "receipt/manage-trash",
+    "receipt/optional-attach",
+    "receipt/optional-stage",
     "receipt/preflight",
     "receipt/review-close",
     "receipt/review-inspect",
