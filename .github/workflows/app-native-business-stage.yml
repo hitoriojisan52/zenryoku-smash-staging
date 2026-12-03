@@ -4,6 +4,8 @@ on:
   pull_request:
     branches: [main]
     paths:
+      - 'tests/exact-browser-fixture.cjs'
+      - 'tests/check-follow-plan-browser.cjs'
       - 'scripts/ordinary-stage-recovery.cjs'
       - 'tests/check-ordinary-stage-recovery.cjs'
       - 'd1-staging/app-native/**'

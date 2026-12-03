@@ -21,5 +21,13 @@ module.exports=async function({bin,file,width,height,profile,resultId,expected})
   const expression='(()=>{const e=document.getElementById('+JSON.stringify(resultId)+');return {url:location.href,width:innerWidth,height:innerHeight,status:e?.textContent};})()';
   const result=await until(async()=>{const v=await command('Runtime.evaluate',{expression,returnByValue:true});if(v.exceptionDetails)throw Error('fixture evaluation');const x=v.result.value;return x?.url===url&&x.status&&x.status!=='PENDING'?x:false;});
   assert.equal(result.width,width,'actual fixture viewport');assert.equal(result.height,height,'actual fixture height');assert.equal(result.status,expected,JSON.stringify(result));return result;
- }finally{if(ws)ws.close();chrome.kill('SIGKILL');server.close();await Promise.race([new Promise(r=>chrome.once('exit',r)),sleep(500)]);}
+ }finally{
+  // Ask the dedicated fictional browser to flush its profile before removing it.
+  // A dead/failed browser must not delay teardown; retain a bounded hard-stop.
+  const exited=()=>chrome.exitCode!==null||chrome.signalCode!==null||!!spawnError;
+  if(!exited()&&ws?.readyState===WebSocket.OPEN){try{ws.send(JSON.stringify({id:++seq,method:'Browser.close'}));}catch{}}
+  if(!exited())try{await until(exited,1500);}catch{}
+  if(!exited()){chrome.kill('SIGKILL');await until(exited,2000).catch(()=>{});}
+  if(ws)ws.close();server.close();
+ }
 };
