@@ -24,7 +24,7 @@
   const observer=path.startsWith('developer/')?null:performanceObserver,started=observer?performance.now():0;let success=false;
   try{
   const headers={'x-zs-request':'1'};if(body!==undefined){headers['content-type']='application/json';headers['x-csrf-token']=csrf;}
-  const res=await fetch('/d1-app/v1/'+path,{method:body===undefined?'GET':'POST',credentials:'same-origin',cache:'no-store',redirect:'error',headers,signal:AbortSignal.timeout(path==='receipt/upload'?50000:['receipt/get','receipt/preflight'].includes(path)?30000:['receipt/review-inspect','receipt/review-close','receipt/manage-preview','receipt/manage-trash','receipt/manage-reconcile'].includes(path)?50000:['visitor/request','visitor/decide'].includes(path)?22000:15000),...(body===undefined?{}:{body:JSON.stringify(body)})});
+  const res=await fetch('/d1-app/v1/'+path,{method:body===undefined?'GET':'POST',credentials:'same-origin',cache:'no-store',redirect:'error',headers,signal:AbortSignal.timeout(['receipt/upload','receipt/optional-stage'].includes(path)?50000:['receipt/get','receipt/preflight','receipt/optional-attach'].includes(path)?30000:['receipt/review-inspect','receipt/review-close','receipt/manage-preview','receipt/manage-trash','receipt/manage-reconcile'].includes(path)?50000:['visitor/request','visitor/decide'].includes(path)?22000:15000),...(body===undefined?{}:{body:JSON.stringify(body)})});
   let v;try{v=await res.json();}catch{throw unknown();}
   if(!res.ok||v?.ok!==true)throw Object.assign(error(path.startsWith('receipt/')&&receiptStorageMessage(v?.detail)?receiptStorageMessage(v.detail):res.status===401?'LINE本人認証の有効期限を確認してください。認証画面に戻ってください。':'操作を完了できませんでした。最新の状態を確認してください。',v?.error,res.status),{detail:v?.detail,apiPath:'/api/'+path});
   success=true;return v.data;
@@ -154,6 +154,9 @@
   }
   return result;
  }
+ const optionalReasons=new Set(['RECEIPT_SHARING','RECEIPT_TARGET','RECEIPT_PERMISSION','RECEIPT_CHECK','RECEIPT_OPTIONAL_RESERVATION','RECEIPT_OPTIONAL_EXPIRED','RECEIPT_OPTIONAL_STORE','RECEIPT_OPTIONAL_VERIFY','RECEIPT_OPTIONAL_ACK','RECEIPT_OPTIONAL_RESPONSE','RECEIPT_OPTIONAL_FINANCE','REQUEST_TIMEOUT','NETWORK_ERROR','invalid_input','unauthorized','forbidden','conflict','not_found','unavailable']);
+ const optionalSafe=(v,fallback)=>optionalReasons.has(v)?v:fallback;
+ const optionalError=(e,fallback)=>optionalSafe(e?.detail,optionalSafe(e?.code,e?.name==='TimeoutError'||e?.name==='AbortError'?'REQUEST_TIMEOUT':e?.name==='TypeError'?'NETWORK_ERROR':fallback));
  async function receiptCall(path,body){
   await financeTail;const a=await actor(false);
   if(!a.receiptAvailable||!['admin','duty'].includes(a.role)||!a.memberId)throw error('領収書の利用権限を確認できません。','forbidden',403);
@@ -163,13 +166,14 @@
   if(!validRow(p.rowId)||!validOp(p.operationId)||!Number.isSafeInteger(p.expectedVersion)||p.expectedVersion<0)throw error('収支行を確認してください。','invalid_input',400);
   if(a.receiptOptionalAvailable){
    // No receipt journal, lookup or automatic retry for new optional attempts.
-   let staged;try{staged=await request('receipt/optional-stage',body);}catch{return {status:'skipped'};}
-   if(staged?.status!=='ready'||staged.operationId!==p.operationId||staged.rowId!==p.rowId||typeof staged.ticket!=='string'||!/^[a-f0-9]{64}$/.test(staged.ticket))return {status:'skipped'};
+   let staged;try{staged=await request('receipt/optional-stage',body);}catch(e){return {status:'skipped',reason:optionalError(e,'RECEIPT_OPTIONAL_RESPONSE')};}
+   if(staged?.status==='skipped')return {status:'skipped',reason:optionalSafe(staged.reason,'RECEIPT_OPTIONAL_RESPONSE')};
+   if(staged?.status!=='ready'||staged.operationId!==p.operationId||staged.rowId!==p.rowId||typeof staged.ticket!=='string'||!/^[a-f0-9]{64}$/.test(staged.ticket))return {status:'skipped',reason:'RECEIPT_OPTIONAL_RESPONSE'};
    await financeTail;
-   if(financeJournal())return {status:'skipped'};
-   let result;try{result=await request('receipt/optional-attach',{operationId:p.operationId,rowId:p.rowId,ticket:staged.ticket});}catch{return {status:'not_confirmed'};}
+   if(financeJournal())return {status:'skipped',reason:'RECEIPT_OPTIONAL_FINANCE'};
+   let result;try{result=await request('receipt/optional-attach',{operationId:p.operationId,rowId:p.rowId,ticket:staged.ticket});}catch(e){return {status:'not_confirmed',reason:optionalError(e,'RECEIPT_OPTIONAL_ACK')};}
    if(result?.status==='attached'&&validReceipt(result,p))return result;
-   return {status:result?.status==='skipped'?'skipped':'not_confirmed'};
+   return result?.status==='skipped'?{status:'skipped',reason:optionalSafe(result.reason,'RECEIPT_OPTIONAL_RESPONSE')}:{status:'not_confirmed',reason:optionalSafe(result?.reason,'RECEIPT_OPTIONAL_ACK')};
   }
   const existing=receiptForRow(a,p.rowId);
   if(existing){

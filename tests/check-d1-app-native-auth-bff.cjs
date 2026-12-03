@@ -1734,7 +1734,7 @@ const {DatabaseSync}=require('node:sqlite');
     const activate=plan=>{sql.exec('BEGIN');try{for(const x of plan){const st=sql.prepare(x.sql);if(x.sql.startsWith('SELECT '))assert.equal(st.get(...x.params).authorized,1);else st.run(...x.params);}sql.exec('COMMIT');}catch(e){sql.exec('ROLLBACK');throw e;}};
     activate(recoveryActivationPlan(inv(),{ready:true,protocol:2}));
     const stageOrigin=stageContext.origin,stageHeaders={...head,origin:stageOrigin};
-    let remoteCalls=0,revokeAfterClose=false;
+    let remoteCalls=0,revokeAfterClose=false,optionalFile=null,optionalCreates=0,optionalReads=0;
     const closeCount=()=>sql.prepare("SELECT COUNT(*) n FROM operation_audit WHERE operation='receipt.close'").get().n;
     const stageDb={...db,async batch(stmts){const before=closeCount(),result=await db.batch(stmts);if(revokeAfterClose&&closeCount()>before){revokeAfterClose=false;sql.exec('UPDATE app_liff_sessions SET revoked_at=1 WHERE revoked_at IS NULL');}return result;}};
     // Route through the actual outer Worker as well as the BFF. A missing outer
@@ -1749,6 +1749,9 @@ const {DatabaseSync}=require('node:sqlite');
      const {marker,requestHash}=request.payload;let data;
      if(request.action==='find'){assert.equal(request.payload.diagnose,true);data={status:'unknown',diagnostic:{fence:'unknown',observation:'none'}};}
      else if(request.action==='close-legacy'){const reason='ADMIN_CLOSE_NO_FILE_OBSERVED';data={protocol:1,status:'closed_unknown',marker,requestHash,reason,proofMac:sign('zs-receipt-legacy-close-v1',JSON.stringify([1,marker,requestHash,reason]))};}
+     else if(request.action==='probe-v2'){data={ready:true,protocol:2};}
+     else if(request.action==='create-v2'){optionalCreates++;assert.equal(optionalCreates,1);const p=request.payload;optionalFile={fileId:'FICTIONAL-RECEIPT-0001',marker:p.marker,fileName:p.fileName,mimeType:p.mimeType,base64:p.base64,folderVerified:true};data={fileId:optionalFile.fileId,verifiedFile:optionalFile};}
+     else if(request.action==='read'){optionalReads++;assert.equal(request.payload.fileId,optionalFile.fileId);assert.equal(marker,optionalFile.marker);data=optionalFile;}
      else throw Error('unexpected fictional GAS operation');
      const body=JSON.stringify({v:1,nonce:request.nonce,action:request.action,ok:true,data});return Response.json({body,mac:sign('zs-receipt-response-v1',body)});
     };
@@ -1788,6 +1791,26 @@ const {DatabaseSync}=require('node:sqlite');
     activate(closeActivationPlan(inv(),{ready:true,protocol:1,permanentFence:true}));assert.equal(inv().length,16);
     assert.equal((await stageCall('receipt/review-close',{...closeBody,confirm:'wrong'})).status,400);
     assert.equal((await stageCall('receipt/review-close',closeBody)).status,404);
+    // Direct receipt tests cover wall-clock expiry. Here only SQLite's
+    // now is pinned to the frozen authenticated session clock.
+    const optionalCopy=path.join(tmp,'optional-only.sqlite'),legacyDb=sql;legacyDb.prepare('VACUUM INTO ?').run(optionalCopy);sql=new DatabaseSync(optionalCopy);sql.exec('PRAGMA foreign_keys=ON');
+    try{
+    const {optionalReceiptDefinitions}=await import('../d1-staging/app-native/receipt.mjs');
+    for(const d of optionalReceiptDefinitions)sql.exec(d.sql);
+    const optDb={...stageDb,prepare(q){return db.prepare(q.replace("julianday('now')","julianday('"+now.toISOString()+"')"));}};
+    const optEnv={...optionalEnv,APP_NATIVE_BFF_DB:optDb};
+    sql.prepare("INSERT INTO ledger_rows(row_id,ledger_date,label,income_yen,expense_yen,balance_yen,kind,status,version,created_by_member_id) VALUES(?,'2026-11-24','架空支出',0,100,900,'reimbursement','open',1,?)").run(optionalBody.rowId,dev);
+    const beforeOptionalRemote=remoteCalls,stagedResponse=await stageCall('receipt/optional-stage',optionalBody,stageHeaders,optEnv);
+    assert.equal(stagedResponse.status,200);const staged=(await stagedResponse.json()).data;
+    assert.equal(staged.status,'ready',JSON.stringify(staged));assert.equal(optionalCreates,1);assert.equal(remoteCalls,beforeOptionalRemote+2);
+    assert.equal(sql.prepare('SELECT receipt_file_id FROM ledger_rows WHERE row_id=?').get(optionalBody.rowId).receipt_file_id,'');
+    const attachedResponse=await stageCall('receipt/optional-attach',{rowId:optionalBody.rowId,operationId:optionalBody.operationId,ticket:staged.ticket},stageHeaders,optEnv);
+    assert.equal(attachedResponse.status,200);const attached=(await attachedResponse.json()).data;assert.equal(attached.status,'attached',JSON.stringify(attached));assert.equal(attached.receiptAttached,true);assert.equal(optionalReads,1);
+    assert.equal(sql.prepare('SELECT receipt_file_id,version FROM ledger_rows WHERE row_id=?').get(optionalBody.rowId).receipt_file_id,optionalFile.fileId);
+    assert.equal(sql.prepare('SELECT version FROM ledger_rows WHERE row_id=?').get(optionalBody.rowId).version,2);
+    assert.equal(remoteCalls,beforeOptionalRemote+3);remoteCalls=beforeOptionalRemote;
+    console.log('Optional receipt authenticated OUTER Worker HTTP: signed storage mock, exact guards, real session and SQLite atomic attachment PASS');
+    }finally{sql.close();sql=legacyDb;}
     const {uploadReceipt}=await import('../d1-staging/app-native/receipt.mjs');
     const prepareLegacy=async suffix=>{
      const rowId='R-SYN-HTTP-LEGACY-'+suffix,operationId='OP-SYN-HTTP-LEGACY-'+suffix;

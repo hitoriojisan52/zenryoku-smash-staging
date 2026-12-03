@@ -410,11 +410,11 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
   assert.equal(pending(),0);
   const old=row(recoveryRow),lost=body('OP-OPTIONAL-LOST-01'),startCalls=v2Calls;
   mode='lost-after-write';
-  assert.deepEqual((await stage(lost)).data,{status:'skipped'});
+  assert.deepEqual((await stage(lost)).data,{status:'skipped',reason:'RECEIPT_OPTIONAL_STORE'});
   assert.equal(v2Calls,startCalls+1);assert.equal(pending(),0);
   assert.deepEqual(row(recoveryRow),old);
   // Same request never invokes Drive twice, even if its first response vanished.
-  assert.deepEqual((await stage(lost)).data,{status:'skipped'});assert.equal(v2Calls,startCalls+1);
+  assert.deepEqual((await stage(lost)).data,{status:'skipped',reason:'RECEIPT_OPTIONAL_RESERVATION'});assert.equal(v2Calls,startCalls+1);
   // Simulate an old worker whose upload request crossed the flag transition.
   await assert.rejects(()=>upl(lost,{...opt,now:new Date(tick)}),e=>e.code==='result_unknown');
   assert.equal(v2Calls,startCalls+1);assert.equal(pending(),0);assert.deepEqual(row(recoveryRow),old);
@@ -426,7 +426,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
   assert.throws(()=>s.prepare("INSERT OR REPLACE INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,'receipt.optional.stage','M-SYN',?,?,'{}')").run(unrelated.operation_id,unrelated.timestamp_raw,recoveryRow),/OPTIONAL_RECEIPT_IMMUTABLE/);
   assert.deepEqual(s.prepare("SELECT * FROM operation_audit WHERE operation_id=?").get(unrelated.operation_id),unrelated);
   assert.throws(()=>s.prepare("UPDATE operation_audit SET operation_id=?,operation='receipt.claim',result_json='{}' WHERE operation_id=?").run(lost.operationId,unrelated.operation_id),/OPTIONAL_RECEIPT_IMMUTABLE/);
-  mode='reject';assert.deepEqual((await stage(body('OP-OPTIONAL-ACL-01'))).data,{status:'skipped'});assert.equal(pending(),0);
+  mode='reject';assert.deepEqual((await stage(body('OP-OPTIONAL-ACL-01'))).data,{status:'skipped',reason:'RECEIPT_SHARING'});assert.equal(pending(),0);
   mode='success';const stale=(await stage(body('OP-OPTIONAL-STALE-01'))).data;
   assert.equal(stale.status,'ready');assert.equal(Object.hasOwn(stale,'fileId'),false);assert.equal(pending(),0);
   assert.throws(()=>s.exec("UPDATE operation_audit SET result_json='{}' WHERE operation='receipt.optional.stage'"),/OPTIONAL_RECEIPT_IMMUTABLE/);
@@ -440,7 +440,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
   await assert.rejects(()=>attach(expired));assert.equal(pending(),0);tick=fixed;
   const delayed=(await stage(body('OP-OPTIONAL-LATE-DB-01'))).data,beforeDelayed=row(recoveryRow);
   const lateDb={...db,prepare:q=>db.prepare(q.replaceAll("julianday('now')","julianday('2099-01-01')"))};
-  assert.deepEqual((await attach(delayed,{db:lateDb})).data,{status:'not_confirmed'});
+  assert.deepEqual((await attach(delayed,{db:lateDb})).data,{status:'not_confirmed',reason:'RECEIPT_OPTIONAL_ACK'});
   assert.deepEqual(row(recoveryRow),beforeDelayed);assert.equal(pending(),0);
   const fresh=(await stage(body('OP-OPTIONAL-SUCCESS-01'))).data,preAttach=row(recoveryRow);
   assert.equal(fresh.status,'ready');await assert.rejects(()=>attach(fresh,{verifiedLineSubject:ordinary}));
@@ -457,7 +457,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
   const last=(await stage(body('OP-OPTIONAL-DB-LOSS-01'))).data;
   const losingDb={...db,batch:async stmts=>{const out=await db.batch(stmts);if(stmts.length>=8)throw Error('response lost after commit');return out;}};
   const beforeLoss=row(recoveryRow);
-  assert.deepEqual((await attach(last,{db:losingDb})).data,{status:'not_confirmed'});
+  assert.deepEqual((await attach(last,{db:losingDb})).data,{status:'not_confirmed',reason:'RECEIPT_OPTIONAL_ACK'});
   assert.equal(row(recoveryRow).version,beforeLoss.version+1);assert.equal(pending(),0);
   await verifyReceiptCustody(db,row(recoveryRow),{...args,external:true});
   const optionalAudits=s.prepare("SELECT * FROM operation_audit WHERE operation IN ('receipt.claim','receipt.attach','receipt.abort','receipt.close','receipt.trash.claim','receipt.trash.done','ledger.change','receipt.optional.stage','receipt.optional.ready')").all();
