@@ -4,7 +4,7 @@
 
 ## 作業再開
 
-- **RECEIPT-OPTIONAL GEN19 初回有効化準備**：#874 GEN18 CI4/4、main `d22be35f`、通常flag OFF配備47082973543。既存stage排他・実測70%/NO_DATA、実行器を専用markerに結線、他の変異経路に入らない。先行Worker/Pages実配備成功（47082973543/47082971179）、実pin確定。候補CI・初回有効化・実機は別判定。
+- **RECEIPT-OPTIONAL GEN19 初回有効化準備**：#874 GEN18 CI4/4、main `d22be35f`、通常flag OFF配備47082973543。既存stage排他・実測70%/NO_DATA、実行器を専用markerに結線、他の変異経路に入らない。先行Worker/Pages実配備成功（47082973543/47082971179）、実pin確定。GEN19 CI1/2、再実行は先行scope guardで拒否されるためGEN20で期待コード修正（製品変更なし）。初回有効化・実機は別判定。
 
 - **RECEIPT-OPTIONAL GEN18**：#872 Worker/Pages実配備成功（47080391411/47080387597）。GEN17 CI3/4、job144167615968は混在起動拒否の期待コード相違のみ。先行finance guardの正確な拒否を独立assert、実装/保護不変。再CI成功後にflag OFF配備。新規実有効化は別工程。
 
