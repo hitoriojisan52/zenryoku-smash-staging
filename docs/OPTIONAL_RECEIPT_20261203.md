@@ -39,3 +39,6 @@ GEN11 CI4/4、job144109229363で生成画面3導線・exact guard/rollback/witne
 GEN12 CI4/4、job144114117263 実SQLite単回切替・結果不明非再送・全登録導線Chromium PASS。ユーザー「Githubエラーは無視してください。後続を進めて下さい。」＝エラー調査を本タスクの全工程停止理由にしない。実枠欠測を0扱いする承認ではない。既存stage scriptのrunOptionalReceiptStageでGEN12実行器を既存DB/Worker/bindings/schema/署名witness/Time Travel/実版/匿名gate・正本asset byte照合へ具体接続。既存16+finance3保持、cash含む業務snapshot、旧upload拒否、単一flag PUTとatomic DDLのみ。uploadの他activation混在拒否、surface digest（optional flag以外不変）と架空upload回帰追加。実先行#872未完了のためmainからの呼び出し、固定先行run証明・完全quota admission/workflow結線なし。実行許可は作らない。#872/#745の変更を上書きせず再照合して後続。実環境操作・実データ・本番なし。GEN13 CI未判定。
 
 GEN13初回CI3/4、業務47067624558/job144118593596は追加試験の既存変数digestとの重複によるSyntaxError。GEN14で追加試験の変数名を独立化。本体差分なし、再検証。
+
+## GEN15 先行配備証明の事前実装
+GEN14 CI4/4、#872 GEN31 CI2/2成功。独立可能なread-only証明器を実装。#874の実mergeと通常flag OFFの成功Worker（固定run ID/SHA）、後続専用初回activation PRのmerge、main ancestry、同一workflowの厳密な2run区間、実remote job/手順成功を照合。混在marker、再実行、介入run、ページング欠測を拒否。実先行runが存在しないため正本のpinはnull、実起動なし。架空pinは試験専用、実proofには使わない。#872の先行有効化とflag OFF配備後、正当なpinを確定し、既存workflow/main/complete quota admissionに結線する。実配備・実データ・本番なし。最新CI別判定。
