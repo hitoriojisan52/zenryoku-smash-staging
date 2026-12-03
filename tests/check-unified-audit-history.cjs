@@ -1,0 +1,264 @@
+// Candidate regression. Run with Node 22; no network, credentials or real D1.
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const {DatabaseSync}=require('node:sqlite');
+(async()=>{
+ const {buildAuditV2Query,projectAuditV2,auditEntrySchemaQuery,auditEntrySchemaState}=await import('../d1-staging/app-native/developer-audit.mjs');
+ const db=new DatabaseSync(':memory:');
+ const sql=[
+ 'CREATE TABLE members(member_id TEXT PRIMARY KEY,display_name TEXT,name_kana TEXT,active INTEGER,is_admin INTEGER,line_user_id TEXT)',
+ 'CREATE TABLE app_developer_accounts(member_id TEXT,elevated INTEGER)',
+ 'CREATE TABLE duty_teams(team_id TEXT,active INTEGER)',
+ 'CREATE TABLE team_memberships(team_id TEXT,member_id TEXT,active INTEGER)',
+ 'CREATE TABLE withdrawal_history(member_id TEXT,display_name TEXT,state TEXT)',
+ 'CREATE TABLE practices(practice_id TEXT,practice_date TEXT,place TEXT)',
+ 'CREATE TABLE visitor_requests(request_id TEXT,name TEXT)',
+ 'CREATE TABLE attendances(practice_id TEXT,participant_id TEXT,display_name TEXT)',
+ 'CREATE TABLE ledger_rows(row_id TEXT,label TEXT)',
+ 'CREATE TABLE operation_audit(operation TEXT,actor_member_id TEXT,timestamp_raw TEXT,target_id TEXT,result_json TEXT,operation_id TEXT UNIQUE)',
+ 'CREATE TABLE app_smash_operations(member_id TEXT,kind TEXT,at_raw TEXT,response_json TEXT)',
+ 'CREATE TABLE app_smash_admin_operations(actor_member_id TEXT,kind TEXT,at_raw TEXT,response_json TEXT,after_json TEXT)',
+ 'CREATE TABLE app_tournament_operations(actor_member_id TEXT,at_raw TEXT,response_json TEXT)',
+ 'CREATE TABLE app_entry_operations(actor_member_id TEXT,at_raw TEXT,response_json TEXT,after_json TEXT)',
+ 'CREATE TABLE app_entry_profile_operations(actor_member_id TEXT,at_raw TEXT,member_id TEXT)',
+ 'CREATE TABLE app_entry_tournament_operations(actor_member_id TEXT,at_raw TEXT,response_json TEXT)',
+ 'CREATE TABLE app_entry_rank_operations(actor_member_id TEXT,at_raw TEXT,member_id TEXT)',
+ 'CREATE TABLE app_entry_notice_operations(actor_member_id TEXT,at_raw TEXT,response_json TEXT)',
+ 'CREATE TABLE app_entry_document_operations(actor_member_id TEXT,at_raw TEXT,response_json TEXT)',
+ 'CREATE TABLE app_smash_ticket_journal(member_id TEXT,at_raw TEXT,kind TEXT,delta INTEGER,source_id TEXT)',
+ 'CREATE TABLE app_notification_runs(started_at TEXT,state TEXT,entries_json TEXT)',
+ 'CREATE TABLE app_entry_notice_delivery(at_raw TEXT,status TEXT,recipient_count INTEGER)',
+ 'CREATE TABLE app_entry_schedule_notice_delivery(at_raw TEXT,status TEXT,recipient_count INTEGER)'
+ ];for(const s of sql)db.exec(s);
+ const at='2026-12-03T00:00:00.000Z',now=new Date('2026-12-03T08:00:00Z');
+ db.prepare('INSERT INTO members VALUES(?,?,?,?,?,?)').run('MEM-1','架空太郎','カクウタロウ',1,1,'secret-line-id');
+ db.prepare('INSERT INTO members VALUES(?,?,?,?,?,?)').run('MEM-2','架空次郎','カクウジロウ',1,1,'secret-other-line-id');
+ db.prepare('INSERT INTO practices VALUES(?,?,?)').run('PR-1','2026-12-03','架空会場');
+ const insert=db.prepare('INSERT INTO operation_audit(operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,?,?,?,?)');
+ for(let i=0;i<52;i++)insert.run('payment','MEM-1',at,'P-'+i,JSON.stringify({requestHash:'secret-hash',response:{practiceId:'PR-1',completed:i%2===0}}));
+ insert.run('attendance.auto_absent',null,at,'P-1','{}');
+ insert.run('member.apply',null,at,'REQ-1','{}');
+ db.prepare('INSERT INTO app_smash_operations VALUES(?,?,?,?)').run('MEM-1','draw',at,JSON.stringify({rarity:'UR',cardId:'secret-card-id',balance:4}));
+ db.prepare('INSERT INTO app_smash_operations VALUES(?,?,?,?)').run('MEM-1','draw',at,JSON.stringify({stopped:true}));
+ db.prepare('INSERT INTO app_smash_operations VALUES(?,?,?,?)').run('MEM-2','exchange',at,JSON.stringify({exchanged:3}));
+ db.prepare('INSERT INTO app_smash_operations VALUES(?,?,?,?)').run('MEM-1','draw',at,JSON.stringify({cancelled:true}));
+ db.prepare('INSERT INTO app_smash_operations VALUES(?,?,?,?)').run('MEM-1','profile',at,JSON.stringify({autoInitialized:true,version:1}));
+ db.prepare('INSERT INTO app_smash_operations VALUES(?,?,?,?)').run('MEM-1','profile',at,JSON.stringify({automaticFirstCard:true,awarded:5}));
+ db.prepare('INSERT INTO app_smash_ticket_journal VALUES(?,?,?,?,?)').run('MEM-1',at,'draw',-1,'CARD-1');
+ db.prepare('INSERT INTO app_smash_ticket_journal VALUES(?,?,?,?,?)').run('MEM-1',at,'practice',3,'PR-1');
+ db.prepare('INSERT INTO app_notification_runs VALUES(?,?,?)').run(at,'done',JSON.stringify([{status:'accepted',names:['secret-name']},{status:'unknown'}]));
+ const request={version:2,scope:'member',memberId:'MEM-1',period:'30',group:'all',before:null};
+ const run=b=>{const query=buildAuditV2Query({},b,now);return db.prepare(query.sql).all(...query.args);};
+ const page1=run(request);assert.equal(page1.length,51);
+ const last=page1[49],page2=run({...request,before:{at:last.timestamp_raw,source:last.source,cursor:last.cursor}});
+ assert.equal(page2.length,5);assert.equal(new Set([...page1.slice(0,50),...page2].map(x=>x.source+':'+x.cursor)).size,55);
+ const projected=[...page1.slice(0,50),...page2].map(projectAuditV2);
+ assert.equal(projected.filter(x=>x.label==='集金チェック変更').length,52);
+ assert.equal(projected.filter(x=>x.label==='ガチャ実行').length,1);
+ assert.equal(projected.filter(x=>x.label.includes('停止')).length,1);
+ assert.equal(projected.filter(x=>x.label.includes('取消')).length,1);
+ assert(!JSON.stringify(projected).includes('secret-'));
+ assert.equal(run({...request,group:'smash'}).length,3);
+ assert.equal(run({...request,scope:'all',memberId:null,group:'smash'}).length,4);
+ const system=run({...request,scope:'system',memberId:null}).map(projectAuditV2);
+ assert.equal(system.length,4);assert(system.every(x=>x.actor==='自動処理'));assert(system.some(x=>x.label==='マイカード自動作成'));assert(!JSON.stringify(system).includes('secret-name'));
+ const registration=run({...request,scope:'all',memberId:null,group:'member'}).map(projectAuditV2);assert.equal(registration.length,1);assert.equal(registration[0].actor,'登録前の申請者');
+ assert.throws(()=>buildAuditV2Query({}, {...request,before:{at:'',source:'core',cursor:1}},now));
+ assert.throws(()=>buildAuditV2Query({}, {...request,group:'x'},now));
+ const entryTables=db.prepare(auditEntrySchemaQuery()).all();assert.equal(auditEntrySchemaState(entryTables),true);assert.equal(auditEntrySchemaState([]),false);assert.throws(()=>auditEntrySchemaState(entryTables.slice(1)));
+ const smashOnly=buildAuditV2Query({}, {...request,group:'smash'},now);assert(!smashOnly.tables.includes('operation_audit'));assert(!smashOnly.tables.some(x=>x.startsWith('app_entry_')));
+ const sysTournament=buildAuditV2Query({}, {...request,scope:'system',memberId:null,group:'tournament'},now);assert.equal(sysTournament.sql,null);
+ // Use the exact approved empty production definitions offline; no live DB or write credentials.
+ const plan=require('../scripts/app-native-production-schema.cjs').buildPlan(),real=new DatabaseSync(':memory:');
+ for(const type of ['table','index','trigger'])for(const obj of plan.expected.objects.filter(x=>x.type===type))real.exec(obj.sql);
+ assert.equal(auditEntrySchemaState(real.prepare(auditEntrySchemaQuery()).all()),false);
+ for(const scope of ['member','all','system'])for(const group of ['all','smash','tournament','notification','other']){const req={...request,scope,memberId:scope==='member'?'MEM-1':null,group};const query=buildAuditV2Query({},req,now,false);if(query.sql){assert(!query.tables.some(x=>x.startsWith('app_entry_')));assert.equal(real.prepare(query.sql).all(...query.args).length,0);}}
+ // Adding the real entry schema to the same offline DB proves optional stage compatibility.
+ real.exec(fs.readFileSync('d1-staging/app-native/tournament-entry-schema-candidate.sql','utf8'));
+ real.exec('BEGIN');real.exec(require('../scripts/tournament-entry-deployment-witness.cjs').migrationSql());real.exec('COMMIT');
+ assert.equal(auditEntrySchemaState(real.prepare(auditEntrySchemaQuery()).all()),true);
+ for(const scope of ['member','all','system']){const q=buildAuditV2Query({}, {...request,scope,memberId:scope==='member'?'MEM-1':null},now,true);assert.equal(real.prepare(q.sql).all(...q.args).length,0);}
+ real.close();
+ // All source projections and claims: fabricated data only; raw IDs/hash/file contents never returned.
+ const project=(source,operation,result_json,actor_member_id='MEM-1',extra={})=>projectAuditV2({source,operation,result_json:JSON.stringify(result_json),actor_member_id,actor_name:'架空太郎',timestamp_raw:at,...extra});
+ const projections=[
+ ['smashAdmin','managedUrAll',{},'URカード一括設定'],
+ ['smashAdmin','managedFixed',{},'固定カード編集'],
+ ['smashAdmin','cancel',{cancelKind:'managedUr'},'URカード設定（取消）'],
+ ['smash','draw',{stopped:true,reason:'pool_empty'},'ガチャ停止（抽選なし）'],
+ ['smashInit','profile.init',{},'マイカード自動作成'],
+ ['tournament','tournament',{deleted:true},'大会当番実績削除'],
+ ['entryApplication','entry.application',{status:'pending',action:'submit'},'大会エントリー'],
+ ['entryProfile','entry.profile',{},'大会利用者情報変更'],
+ ['entryTournament','entry.tournament',{version:1},'大会情報登録'],
+ ['entryRank','entry.rank',{},'大会ランク設定'],
+ ['entryNotice','entry.notice',{enabled:1},'大会通知設定'],
+ ['entryDocument','entry.document',{mode:'guidance-original'},'大会書類管理'],
+ ['ticket','practice',{delta:3,source:'PR-1'},'練習参加チケット'],
+ ['noticeRun','notification.run',{state:'done',entries:[{kind:'follow',status:'unknown'}]},'定時LINE通知'],
+ ['entryDelivery','entry.delivery',{status:'failed',count:2},'大会申請・審査通知'],
+ ['entryScheduleDelivery','entry.schedule.delivery',{status:'accepted',count:3},'大会日程変更通知']
+ ];for(const [source,op,body,label] of projections){const p=project(source,op,{...body,secret:'secret-projection'});assert.equal(p.label,label);assert(!JSON.stringify(p).includes('secret-projection'));}
+ assert(project('entryDocument','entry.document',{mode:'registration-layout'}).details.includes('操作：大会レイアウト設定'));
+ assert(project('entryApplication','entry.application',{status:'pending',action:'submit'}).details.includes('操作：申請'));
+ assert(project('smash','draw',{stopped:true,reason:'pool_empty'}).details.includes('理由：排出対象なし'));
+ const grant=project('ticket','practice',{delta:3,source:'PR-1'},null);assert(grant.groupKey&&grant.counts==='付与');assert.notEqual(grant.groupKey,project('ticket','practice',{delta:3,source:'PR-2'},null).groupKey);
+ const claim=db.prepare('INSERT INTO operation_audit(operation,actor_member_id,timestamp_raw,target_id,result_json,operation_id) VALUES(?,?,?,?,?,?)');
+ claim.run('receipt.claim','MEM-1',at,'ROW-1',JSON.stringify({terminalId:'RA-TEST-1',requestHash:'secret-claim'}),'CLAIM-1');
+ claim.run('receipt.claim','MEM-1',at,'ROW-2',JSON.stringify({terminalId:'RA-TEST-2'}),'CLAIM-2');
+ claim.run('receipt.attach','MEM-1',at,'ROW-2',JSON.stringify({claimId:'CLAIM-2',response:{receiptAttached:true},fileId:'secret-file'}),'RA-TEST-2');
+ claim.run('receipt.claim','MEM-1',at,'ROW-3',JSON.stringify({terminalId:'RA-TEST-3'}),'CLAIM-3');
+ claim.run('receipt.attach','MEM-2',at,'ROW-3',JSON.stringify({claimId:'CLAIM-3',response:{receiptAttached:true}}),'RA-TEST-3');
+ const claimRows=run({...request,group:'finance',before:null});const claimStates=claimRows.filter(x=>x.operation==='receipt.claim').map(projectAuditV2).flatMap(x=>x.details);
+ // Claims use later rowids at the same time, so all 3 are on the first page.
+ assert(claimStates.includes('状態：完了記録なし・結果未確定'));assert(claimStates.includes('状態：完了記録あり'));assert(claimStates.includes('状態：完了記録の照合が必要'));assert(!JSON.stringify(claimRows.map(projectAuditV2)).includes('secret-'));
+ const ui=fs.readFileSync('d1-staging/app-native/d1-audit-ui.js','utf8');
+ const body=ui.slice(ui.indexOf(' function jstDay('),ui.indexOf(' function renderHistory('));
+ const group=new Function(body+';return groupRecords;')();
+ const payment=(at,key='MEM-1|payment|PR-1')=>({at,groupKey:key,label:'集金チェック変更'});
+ assert.equal(group([payment(at),payment(at)]).length,1);
+ assert.equal(group([payment(at),{at,label:'収支確定'},payment(at)]).length,3);
+ assert.equal(group([payment(at),payment(at,'MEM-2|payment|PR-1')]).length,2);
+ assert.equal(group([payment(at),payment(at,'MEM-1|payment|PR-2')]).length,2);
+ assert.equal(group([payment(at),payment('2026-12-02T23:54:59.000Z')]).length,2);
+ assert.equal(group([payment('2026-12-03T15:00:00.000Z'),payment('2026-12-03T14:59:59.000Z')]).length,2);
+ console.log('unified audit candidate regression PASS');
+})().catch(e=>{console.error(e);process.exitCode=1;});
+
+// Fixed review baseline for all native route literals / explicit writer sets.
+// A new or altered API must be classified in the audit specification before this
+// test is updated. This is a static tripwire, not a proof of runtime coverage.
+{
+ const fs=require('node:fs'),assert=require('node:assert/strict');
+ const auth=fs.readFileSync('d1-staging/app-native/auth-bff.mjs','utf8'),entry=fs.readFileSync('d1-staging/app-native/tournament-entry-routes.mjs','utf8');
+ const routeLiterals=s=>[...new Set([...s.matchAll(/\bP\+'([^']+)'/g)].map(m=>m[1]))].sort();
+ const writes=s=>s.split('\n').filter(l=>/^const \w*Writes=new Set\(/.test(l)||/^const writes=new Set\(/.test(l)).map(l=>l.trim()).sort();
+ const expected={
+  "routes": [
+    "adjustment",
+    "attendance/lookup",
+    "attendance/mine",
+    "attendance/schedule",
+    "attendance/submit",
+    "auth/callback",
+    "auth/liff/challenge",
+    "auth/liff/exchange",
+    "auth/logout",
+    "auth/session",
+    "auth/start",
+    "cash/get",
+    "cash/save",
+    "category",
+    "collection/lookup",
+    "developer/audit-history",
+    "developer/audit-members",
+    "developer/enroll",
+    "developer/group-config",
+    "developer/group-config-save",
+    "developer/line-quota",
+    "developer/manual-member-lookup",
+    "developer/manual-member-register",
+    "developer/passphrase-change",
+    "developer/passphrase-status",
+    "developer/pin-change",
+    "developer/system-status",
+    "expense",
+    "internal/provision-test",
+    "ledger",
+    "ledger/change",
+    "ledger/lookup",
+    "match/archive-list",
+    "match/change",
+    "match/create",
+    "match/delete",
+    "match/get",
+    "match/guest",
+    "match/operation",
+    "match/practices",
+    "match/restore",
+    "match/restore-preview",
+    "match/share",
+    "match/share/revoke",
+    "member/apply",
+    "member/manage/",
+    "member/manage/decide",
+    "member/manage/list",
+    "member/manage/lookup",
+    "member/manage/role",
+    "member/manage/withdraw",
+    "member/status",
+    "my-smash/",
+    "my-smash/activity",
+    "my-smash/admin/change",
+    "my-smash/admin/read",
+    "my-smash/image/read",
+    "my-smash/managed/",
+    "my-smash/managed/save",
+    "my-smash/mark",
+    "my-smash/matches",
+    "my-smash/profile",
+    "my-smash/titles",
+    "notification/follow-plan",
+    "notification/history",
+    "notification/settings",
+    "overview",
+    "participant/change",
+    "participant/list",
+    "participant/lookup",
+    "participant/view",
+    "participant/view-fast",
+    "payment",
+    "receipt/get",
+    "receipt/lookup",
+    "receipt/manage-list",
+    "receipt/manage-preview",
+    "receipt/manage-reconcile",
+    "receipt/manage-trash",
+    "receipt/preflight",
+    "receipt/review-inspect",
+    "receipt/review-list",
+    "receipt/upload",
+    "schedule/add",
+    "schedule/archive-list",
+    "schedule/confirm",
+    "schedule/delete",
+    "schedule/delete-preview",
+    "schedule/edit",
+    "schedule/inquiry",
+    "schedule/list",
+    "schedule/lookup-add",
+    "schedule/lookup-confirm",
+    "schedule/lookup-delete",
+    "schedule/lookup-edit",
+    "setup/admin",
+    "setup/lookup",
+    "setup/opening",
+    "setup/status",
+    "tournament/change",
+    "tournament/list",
+    "tournament/lookup",
+    "visitor/admin-list",
+    "visitor/decide",
+    "visitor/lookup",
+    "visitor/mine",
+    "visitor/modify",
+    "visitor/practices",
+    "visitor/request"
+  ],
+  "writeSets": [
+    "const collectionWrites=new Set(['payment','category','adjustment','expense','cash/save'].map(x=>P+x));",
+    "const matchWrites=new Set(['match/create','match/change','match/delete','match/restore','match/share','match/share/revoke'].map(x=>P+x));",
+    "const memberWrites=new Set([P+'member/apply',...['decide','edit','role','withdraw'].map(a=>P+'member/manage/'+a)]);",
+    "const mySmashWrites=new Set(['profile','draw','exchange','cancel','settle','admin/change','admin/lookup','managed/save','managed/lookup','mark'].map(p=>P+'my-smash/'+p));",
+    "const participationWrites=new Set(['attendance/submit','participant/change','visitor/request','visitor/decide','visitor/modify'].map(x=>P+x));",
+    "const receiptManagementWrites=new Set([P+'receipt/manage-trash',P+'receipt/manage-reconcile']);"
+  ],
+  "entryWriteSets": [
+    "const writes=new Set(['document-save','profile','rank','notice','tournament','application']);"
+  ]
+};
+ assert.deepEqual(routeLiterals(auth),expected.routes,'Native route changed: verify audit projection or documented exclusion');
+ assert.deepEqual(writes(auth),expected.writeSets,'Native writer set changed: review audit coverage');
+ assert.deepEqual(writes(entry),expected.entryWriteSets,'Entry writer set changed: review audit coverage');
+ console.log('audit route inventory guard PASS: '+expected.routes.length+' route literals / '+expected.writeSets.length+' native writer sets / '+expected.entryWriteSets.length+' entry writer set');
+}
