@@ -12,6 +12,14 @@ const run={id:runId,workflow_id:workflowId,run_number:runNumber,run_attempt:1,ev
 (async()=>{
  let n=0;const eq=(a,b)=>{assert.deepEqual(a,b);n++},throws=(f,re)=>{assert.throws(f,re);n++},reject=async(f,re)=>{await assert.rejects(f,re);n++};
  const parsed=parsePermit(comment,id,now);
+ const versionOperation='closed-version-create';
+ const versionComment={...comment,body:JSON.stringify({...permit,operation:versionOperation})};
+ const versionEvent={...event,inputs:{...event.inputs,operation:versionOperation}};
+ const versionPermit=parsePermit(versionComment,id,now);
+ eq(validateDispatch(env,versionEvent,versionPermit,now),runId);
+ throws(()=>validateDispatch(env,event,versionPermit,now),/EVENT/);
+ throws(()=>validateDispatch(env,versionEvent,parsed,now),/EVENT/);
+ throws(()=>parsePermit({...versionComment,body:JSON.stringify({...permit,operation:versionOperation,approval:'production-initialization-publish'})},id,now),/PERMIT/);
  eq(parsed.recordId,id);eq(validateDispatch(env,event,parsed,now),runId);eq(verifyRun(run,runId,parsed),true);
  eq(targetCommitment(target).length,64);eq(targetCommitment({...target,workerId:'d'.repeat(32)})!==permit.targetHash,true);
  throws(()=>targetCommitment({...target,accountId:'5817f07a73dbb56011012074ce1b11c5'}),/TARGET/);
@@ -34,6 +42,8 @@ const run={id:runId,workflow_id:workflowId,run_number:runNumber,run_attempt:1,ev
   return {deps,calls};
  };
  let f=fixture(),g=await createExecutionGuard(f.deps);
+ await reject(()=>g.verify({target,operation:versionOperation}),/TARGET_SCOPE/);
+ f=fixture();g=await createExecutionGuard(f.deps);
  eq(await g.verify({target,operation}),true);eq(await g.consume({target,operation}),true);
  await reject(()=>g.consume({target,operation}),/PERMIT_CONSUMED/);await reject(()=>g.verify({target,operation}),/PERMIT_CONSUMED/);eq(f.calls.length,4);
  f=fixture();g=await createExecutionGuard(f.deps);
