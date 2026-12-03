@@ -54,7 +54,7 @@ const SMASH_SAMPLE_SCHEMA='d1-staging/app-native/my-smash-sample-candidate.sql';
 const SMASH_EXTRA_SCHEMAS=['d1-staging/app-native/my-smash-image-candidate.sql','d1-staging/app-native/my-smash-marks-candidate.sql'];
 const SMASH_CATALOG_SEED='d1-staging/app-native/my-smash-catalog-candidate.sql';
 const {open:openReceiptCapsule,receiptKey,validUrl}=require('./native-receipt-deployment-capsule.cjs');
-const {verifyReceiptWitness}=require('./app-native-receipt-witness.cjs');
+const {verifyReceiptWitness,diagnosePendingReceipt}=require('./app-native-receipt-witness.cjs');
 const {receiptSchemaState,requireReceiptManagementReady,receiptManagementFromSurface,activationRequest,activationPlan,executeActivation}=require('./receipt-management-deployment.cjs');
 const receiptGuardState=(c,conf)=>receiptSchemaState(query(c,conf,"SELECT name,sql FROM sqlite_master WHERE type='trigger' AND name LIKE 'tr_native_receipt_%'"));
 const {ensureLiff,idOk,ensureTallLiff}=require('./app-native-liff-provision.cjs');
@@ -992,7 +992,7 @@ async function inspectGuest(c,fetcher=fetch,enabled=false){
 async function inspectReceipt(c,fetcher=fetch,enabled=false,management=false){
  try{
   const post=(p,origin=c.origin)=>fetcher(c.origin+'/d1-app/v1/receipt/'+p,{method:'POST',redirect:'manual',cache:'no-store',headers:{origin,'sec-fetch-site':'same-origin','x-zs-request':'1','content-type':'application/json'},body:'{}',signal:AbortSignal.timeout(10000)});
-  const reads=await Promise.all(['upload','get','lookup','review-list','review-inspect'].map(p=>post(p))),e=await post('upload','https://invalid.example');
+  const reads=await Promise.all(['preflight','upload','get','lookup','review-list','review-inspect'].map(p=>post(p))),e=await post('upload','https://invalid.example');
   const managed=await Promise.all(['manage-list','manage-preview','manage-trash','manage-reconcile'].map(p=>post(p)));
   return [...reads,e,...managed].every(x=>!x.redirected)&&(!enabled?[...reads,e].every(x=>x.status===404):reads.every(x=>x.status===401)&&e.status===403)&&managed.every(x=>x.status===(enabled&&management?401:404));
  }catch{return false;}
@@ -1001,7 +1001,7 @@ async function receiptStore(c,url){
  const {createReceiptGasStore}=await import('../d1-staging/app-native/receipt-gas-store.mjs');
  return createReceiptGasStore({url,key:receiptKey(c.seed)});
 }
-async function verifyReceiptState(c,conf){
+async function verifyReceiptState(c,conf,diagnosticStore=null){
  const ledgers=query(c,conf,"SELECT row_id,kind,status,version,receipt_file_id FROM ledger_rows ORDER BY row_id");
  const audits=query(c,conf,"SELECT operation_id,operation,actor_member_id,target_id,result_json,timestamp_raw FROM operation_audit WHERE operation IN ('receipt.claim','receipt.attach','receipt.trash.claim','receipt.trash.done','ledger.change') ORDER BY operation_id");
  const archives=query(c,conf,"SELECT a.*,o.actor_member_id,o.target_id,o.result_json,u.operation_id AS auto_operation_id,u.actor_member_id AS auto_actor,u.result_json AS auto_result_json,(SELECT COUNT(*) FROM practices p WHERE p.practice_id=a.practice_id)+(SELECT COUNT(*) FROM ledger_rows l WHERE l.practice_id=a.practice_id OR l.row_id='P-'||a.practice_id) AS remains FROM practice_delete_archive_chunks a JOIN operation_audit o ON o.operation_id=a.operation_id AND o.operation='schedule.delete' LEFT JOIN operation_audit u ON u.target_id=a.practice_id AND u.operation='schedule.auto' ORDER BY a.operation_id,a.chunk_index");
@@ -1010,6 +1010,7 @@ async function verifyReceiptState(c,conf){
  const {installed:trashGuardsInstalled}=receiptGuardState(c,conf);
  const v=await verifyReceiptWitness({ledgers,audits,archives,known,trashGuardsInstalled,auditKey:crypto.createHmac('sha256',c.seed).update('zs-app-stage-audit-v1').digest('hex')});
  console.log('ZS_APP_STAGE_RECEIPT_CUSTODY: live='+v.live+' archived='+v.archived+' files='+v.files+' pending='+v.pending+' trashed='+v.trashed+' trashPending='+v.trashPending);
+ if(diagnosticStore)console.log('ZS_APP_STAGE_RECEIPT_RECOVERY_OBSERVATION: '+JSON.stringify(await diagnosePendingReceipt({audits,counts:v,store:diagnosticStore})));
  return v;
 }
 async function inspectReceiptSample(c,conf,url){
@@ -1549,8 +1550,11 @@ async function main(){
    }
    let pdfAssets=null;
    if(receiptUrl){
-    await verifyReceiptState(c,conf);
-    requireReceiptManagementReady({enabled:receiptManagementOn,installed:receiptGuardState(c,conf).installed,probe:await (await receiptStore(c,receiptUrl)).probe()});
+    const recoveryDiagnostic=process.env.ZS_RECEIPT_RECOVERY_DIAGNOSE;
+    if(recoveryDiagnostic&&(recoveryDiagnostic!=='receipt-safe-recovery-20261203'||mode!=='update-schedule'||process.env.GITHUB_REPOSITORY!=='hitoriojisan52/zenryoku-smash-staging'||process.env.GITHUB_REF!=='refs/heads/main'||process.env.GITHUB_EVENT_NAME!=='push'||process.env.GITHUB_RUN_ATTEMPT!=='1'||c.channel!=='2012771887'||!receiptManagementOn))stop('RECEIPT_RECOVERY_DIAGNOSTIC_SCOPE');
+    const receiptAdapter=await receiptStore(c,receiptUrl);
+    await verifyReceiptState(c,conf,recoveryDiagnostic?receiptAdapter:null);
+    requireReceiptManagementReady({enabled:receiptManagementOn,installed:receiptGuardState(c,conf).installed,probe:await receiptAdapter.probe()});
     if(!pinInspecting){pdfAssets=await require('./native-receipt-pdf-assets.cjs').stagePdfAssets(c,NAME);
     console.log('ZS_APP_STAGE_PDF_STATIC_READY: only verified public PDF.js library files; no receipt data');}
    }

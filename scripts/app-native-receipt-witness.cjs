@@ -69,4 +69,30 @@ async function verifyReceiptWitness({ledgers,audits,archives,known,auditKey,tras
  }
  counts.files=files.size;return counts;
 }
-module.exports={verifyReceiptWitness};
+// One-time read-only incident observation after verified custody and quota.
+// Never expose marker, row, actor, file ID, bytes or exception text.
+async function diagnosePendingReceipt({audits,counts,store}={}){
+ if(counts?.pending!==1)return {state:'skipped_count'};
+ try{
+  const pending=audits.filter(a=>a.operation==='receipt.claim'&&!audits.some(t=>t.operation==='receipt.attach'&&t.operation_id===parse(a.result_json).terminalId));
+  if(pending.length!==1)return {state:'skipped_count'};
+  const a=pending[0],c=parse(a.result_json),time=Date.parse(a.timestamp_raw);
+  // Restrict to the incident between last known zero and first known one.
+  if(!Number.isFinite(time)||time<Date.parse('2026-12-02T09:29:56Z')||time>Date.parse('2026-12-02T23:45:43Z'))return {state:'skipped_scope'};
+  if(!hex(c.marker)||!store?.find)return {state:'unavailable'};
+  const v=await store.find({marker:c.marker,diagnose:true}),d=v?.diagnostic;
+  if(!d||Object.keys(d).length!==2||!['none','unknown','done','unrecognized'].includes(d.fence)||!['none','active','trashed','ambiguous'].includes(d.observation)||v.status!==(d.observation==='active'?'found':'unknown')||Object.keys(v).length!==(d.observation==='active'?3:2))return {state:'unavailable'};
+  let state='unknown';
+  if(d.observation==='active'){
+   if(!fid(v.fileId)||v.fileId===c.oldFileId||audits.some(t=>t.operation==='receipt.attach'&&parse(t.result_json).fileId===v.fileId))state='unverifiable';
+   else{
+    try{
+     const f=await store.read({marker:c.marker,fileId:v.fileId}),{normalizeReceipt}=await import('../d1-staging/app-native/receipt.mjs'),m=await normalizeReceipt(f);
+     state=f.fileId===v.fileId&&f.marker===c.marker&&f.folderVerified===true&&['fileName','mimeType','size','sha256'].every(k=>m[k]===c.meta[k])?'verified_unattached':'unverifiable';
+    }catch{state='unverifiable';}
+   }
+  }
+  return {state,fence:d.fence,observation:d.observation};
+ }catch{return {state:'unavailable'};}
+}
+module.exports={verifyReceiptWitness,diagnosePendingReceipt};
