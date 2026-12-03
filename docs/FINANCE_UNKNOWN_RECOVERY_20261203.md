@@ -5,6 +5,8 @@
 GEN26 CI 3/4：架空その他収支ID形式不一致（R-ではなくO-）。既存入力制限保持。全6writerの再送拒否、INSERT/UPDATE OR REPLACE保護、stage限定外側Worker/BFF、端末証跡保持と明示確認UI、監査表示の候補を追加。専用flagは未設定。D1構造と配備ゲートの結合、現行CI/実環境/実機は別判定。
 ## GEN28
 GEN27 CI3/4: audit route inventory ordering only. GEN28 sorted inventory, exact 0→3 schema plan/rollback/no-retry, setup/audit HMAC witness, outer anonymous gate, client exact target+terminal+fresh snapshot, Chromium confirm/cancel. First rollout keeps flag off; no DDL execution path yet. Separate first-attempt stage activation after successful code-only rollout.
+## GEN29
+GEN28 CI4/4, #871 merge 68c98902, flag-off Worker 47055372957 / Pages 47055371087. Dedicated one-time activation branch, proven prior successful Worker job, no intervening stage run, explicit fresh-main and strict quota with conservative additional 500000 reads/1000 writes, Time Travel, snapshot including cash, exact 0→3 finance guards and 16 existing receipt guards retained, binding and anonymous 401. Do not merge activation until latest CI and prior deployment success. No actual closure or production.
 ## 不変条件
 - 既存6種の会計writerは操作IDを原子的な監査INSERTとNOT EXISTSで保護。元IDを新規finance.close監査で占有する。先行commitを優先、他人/別操作/不整合は拒否。元操作を再送しない。終了は未保存証明ではない。
 - 旧finance journalにmemberIdが無いため元操作者はnull、終了者のみ実認証管理者。本人・開発者制御はBFFとDB batchで再確認する。照合proofは対象・終了者・時刻をHMAC結合、5分。画面に生IDやproofを表示しない。
