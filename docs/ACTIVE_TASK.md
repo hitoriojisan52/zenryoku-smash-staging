@@ -4,13 +4,13 @@
 
 ## 作業再開
 
-- **通常配備の祖先版復旧 ORDINARY-RECOVERY-20261203 / GEN1**：2026/12/03ユーザー承認、基準 `c6bbdad7cdbe4d61fec611dd1395594de6992ea3`、専用 `fix/ordinary-recovery-ancestor-20261203`。#833 run47000747739 はquota NO_DATA・実配備skip。後続 #837/#836 は非runtime。既存同版証明維持、祖先版は最新の停止run・途中runなし・完全な限定比較・全先行同版未変異を証明できた場合のみ。通常90%/NO_DATA/排他/最新main/特例・本番保護維持。CI・独立保全・実復旧は別判定。引継ぎ [#833](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/833)。
+- **ORDINARY-RECOVERY-20261203 GEN3（承認済）**：基準 `c6bbdad7`、`fix/ordinary-recovery-ancestor-20261203`、[#840](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/840)。#833 run47000747739 quota NO_DATA・実配備skip。祖先版/限定差分/最新停止run/全先行未変異を証明し、通常90%/NO_DATA/排他/特例保護維持。CI・独立保全・実復旧は別判定。
 
-- **通常画面タイトル共通化 TITLE-UNIFY-20261203 / GEN1**：2026/12/03ユーザー承認、基準 `d7dbf3edb07cf64e4ededeb16cec3136bb65f915`、専用 `fix/shared-screen-title-20261203`。通常タイトル20px・26px行高、ガチャ/確認ポップアップ除外、旧原本不変。集金14px→20pxをCSS抜粋のローカルChromiumで確認（生成全アプリ試験ではない）。既存生成13画面＋大会候補の実効値回帰を追加。自己レビュー、独立評価未実施、改善0回。完了条件：必要CI、全対象の狭幅/操作導線、独立保全、通常配備無料枠/排他/latest main確認、検証配備と実機受入。現時点の候補CI/配備/実機未確認、並行領収書・本番作業保護。次：候補のブラウザCI結果、差分修正・独立保全、配備ゲート照合。仕様 [SKY_PREMIUM_SPORT_UI.md](SKY_PREMIUM_SPORT_UI.md)。
+- **TITLE-UNIFY-20261203**：[#833](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/833) `13af54b3` 統合、候補CI4/4、Pages成功、Worker NO_DATA停止。20px/26px・ガチャ/確認popup除外。復旧後の実機受入待ち。[仕様](SKY_PREMIUM_SPORT_UI.md)。
 
 | タスク | 最新の引継ぎ・次の作業 |
 | --- | --- |
-| 大会エントリー [#731](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/731) | #787 / `61b741c` でSTEP4自動検証、非活性理由、失敗時再検証を統合。検証 [Worker](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/46607898325)・[Pages](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/46607894725) 成功。実機STEP4 4/4確認済み（Issue #731）。2026-12-01ユーザー指示で大会機能は一時休止。#790 / `a3e71b8` で公開停止を統合し、[Worker](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/46653709070)・[Pages](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/46653705849) 成功。CP91に差分保全。#791 / `128bc8c` は休止中の利用者情報名称維持をCI2/2で統合、Pages成功、Workerは後続確認。実機確認未実施。残開発は本番移行後に再開。[確定仕様](TOURNAMENT_ENTRY_SPEC.md)・前版履歴のCP84/85/88を参照。 |
+| 大会エントリー [#731](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/731) | #787 STEP4実機4/4、#790 `a3e71b8` 公開停止配備成功、#791 `128bc8c` 名称維持Pages成功・Worker後続確認。ユーザー12/1指示で休止、本番移行後再開。CP91/旧索引、[確定仕様](TOURNAMENT_ENTRY_SPEC.md)。 |
 | D1無料枠 [#745](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/745) | #783 / CP82 の通常配備90%と既存の復旧・特例保護を使用。Draft #753 の主要改善は後続mainに反映済み、古い差分は自動統合しない。集金管理の初期読取で全日程の前日程照合を選択日程1件だけに限定する候補を作成。既存の会計整合性・認証・前日程確定・保存側フェンスは維持。集金改善 #792 / `168802b` はCI4/4で統合、CP93保存・読戻し済、実配備は別確認。後続候補：本人出欠・参加者一覧の監査照会を同一読取内の対象キー集約に変更、自己報告MIN/MAX・最新rowid/版/開催日・権限・書込保護不変。架空回帰、CI・配備・計測は別判定。 |
 | 開発無料枠ルール改善 [#745](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/745) / [#789](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/789) | QUOTA-CONTINUITY-20261203 GEN2、2026/12/03ユーザー承認。[PR #836](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/836)。10%自主停止→30%注意（単独停止なし）、全体70/80/90、操作別停止・独立作業継続。通常90%/特例・本番70%/NO_DATA/排他維持。GEN1 42eac78は継続CIで索引不足のため失敗（run47000932872）、本索引と既存CIへの対象回帰追加で修正。GEN2基準5d8a03b、既存mainの変更を保持。CI・統合・実測は別確認。実環境操作/本番/課金なし。 |
 | 日程・個別フォロー [#517](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517) | #782 の個別フォロー履歴集約を維持。12/1の対象2名のAPI受付と本人受信を確認済み。他1名の到達、グループ、月次は未確認。日程25日自動確定・各未確認実機項目はIssueと前版履歴を参照。 |
@@ -19,7 +19,7 @@
 | 検証領収書ACL恒久対策 [#829](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/829) | STAGE-RECEIPT-ACL-FIX-20261203、GEN3、基準 `15759e5`（#828統合追従）、専用 `fix/stage-receipt-acl-20261203`。ユーザー2026/12/03承認。既存ACL digestから保管所有者のみ移行、現ACLの安全条件と実効権限、ファイル共有の逸脱拒否、署名済み限定理由。既存本番生成物の完全一致を維持。本番/実データ/共有操作禁止。候補CI・無料枠・排他・配備は別判定。詳細Issue #829。 |
 | Actions自動起動 [#789](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/789) | AI-ACTIONS-AUTO-20261203 GEN1、2026-12-03ユーザー承認。既存Issueコメント→固定offline continuity実行、最新main/本人所有者イベント/対象版/単回/読取権限のみ。外部環境・任意workflow・実データ・Secrets・権限変更禁止。候補CI→統合→一回の実起動/ログ照合、実配備経路は別承認・別ゲート。 |
 | AI自律開発 [#785](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/785) | 開発と独立評価、担当交代、並行作業の方針と実績はPRと[継続ポリシー](DEVELOPMENT_CONTINUITY_POLICY.md)を参照。 |
-| 参加連絡・日程確認（2026-12-02承認） | [仕様・候補](ATTENDANCE_CALENDAR_20261202.md)。基準 `7a0966e8`、独立ブランチ `feat/attendance-calendar-20261202`。PR #807 / `a53c7f8` 統合済み、候補CI4/4、統合後offline/Worker [46783087897](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/46783087897)・Pages [46783085794](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/46783085794) 成功。配備前57475 read/344 write、配備ログ106392 read/0 write、通常90%・NO_DATA保護維持。独立AI評価なし、自己レビュー・Chromium回帰。ユーザー実機8項目問題なし。追加修正 [#809](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/809) / `bbaac27f` CI4/4、Worker/Pages配備成功、ユーザー実機4/4 OK。DONE（検証環境）。[確認・完了記録](ATTENDANCE_CALENDAR_20261202.md)。本番は別承認。 |
+| 参加連絡・日程確認 | #807 `a53c7f8` CI4/4・Worker/Pages成功・実機8/8、#809 `bbaac27f` CI4/4・配備成功・実機4/4。DONE（検証）。[確認・完了記録](ATTENDANCE_CALENDAR_20261202.md)。本番別承認。 |
 
 
 | 多人数対応・横断UI改善（2026-12-02承認） | #813を包含した [PR #815](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/815) / `f932fd22` main統合、候補CI4/4、独立保全11+2ファイル照合。Worker/Pages配備は別確認。自主的D1開発消費10%停止目安の解除は本チャットのみ、通常90%/NO_DATA/排他/本番保護維持。[作業記録](MULTIUSER_UI_20261202.md)。 |
@@ -29,9 +29,9 @@
 
 ## 完了済み（実機済みは再試験不要）
 
-- **利用者情報一覧 DONE（検証環境、2026-12-02）**：[PR #812 実機受入記録](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/812#issuecomment-7334350554)／統合 `db281d11`、候補CI4/4、[Worker](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/46803805851)・[Pages](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/46803804635) 成功、ユーザー実機7/7 OK。独立保存6/6・競合解消差分3/3照合済み。自己レビュー・自動回帰（独立AI未実施）。検索・五十音・折りたたみ・固定検索、追加通信ゼロ。再試験不要。本番別承認。
+- **利用者情報一覧 DONE（検証）**：#812 `db281d11` CI4/4・配備・実機受入済。[証跡](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/812#issuecomment-7334350554)。
 
-- **参加者一覧統一 DONE（検証環境、2026-12-02 12:50 JST）**：[PR #811 実機受入記録](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/811#issuecomment-7334309360)／統合 `9ac10a72`、候補CI4/4、[Worker](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/46791286896)・[Pages](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/46791285855) 成功、ユーザー実機6/6 OK。独立保存8/8一致、プレビュー標準は継続ポリシーに統合済み。再試験不要。本番別承認。
+- **参加者一覧統一 DONE（検証）**：#811 `9ac10a72` CI4/4・配備・実機受入済。[証跡](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/811#issuecomment-7334309360)。
 
 - 初期管理者、日程、本人出欠、参加者、対戦表、会計、領収書PNG/PDF、権限通知、LINEリッチメニュー等の個別実機は業務Issue #517 の済証跡を参照。画面確認、書込、定時処理、本番の完成判定は別。
 - 完了済みの基盤・既存ブラウザ回帰・復旧ゲートを再利用し、現行業務の具体的な未確認点を優先する。[機能完成計画](FEATURE_DELIVERY_PLAN.md)
@@ -71,7 +71,7 @@
 - **PROD-RESUME-20261202 GEN2（2026-12-02、ユーザー承認）**：新本番Login `2012934945`、Full LIFF `2012934945-MPGHJQwN` の登録画面確認済み。現行V10はFull `entry=participants`。旧Tall必須の本番候補をFull1件へ修正（[PR #821](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/821)、基準 `35d5082`）。本番専用25メニュー/独立alias、旧・未知リンク保護、署名付きトーク返信を架空回帰。初回本番固有CI [46890810323](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/46890810323) 396 checks PASS、継続性CIは本索引の同時更新不足につき追記・再判定。独立実ソース[GEN2](https://docs.google.com/document/d/1YWVsJVnTPw10Y23w_Agala_ZnHwFhbQ0XPLuZgFqyR0/edit)。新本番Tall不要、検証既存Tall保持。実配備/公開/LINE・D1変更なし。次：最終CI・最新main照合、Access/領収書/非個人catalog・配備/閉鎖復旧実行器。CP111構造再適用禁止、初期開発者承認維持、本番実操作個別承認。
 
 
-- #517 comment-7313803413：休止・名称・集金の実機4/4成功、構築準備承認。空Worker/D1とGitHub連携準備は追加承認済み（#517 comment-7314791237）。実DDL/実初期登録/配備/切替は別承認。候補 [本番専用構成](APP_NATIVE_PRODUCTION_PREPARATION.md) とオフライン回帰、CP96独立保存済み。CP97/CI2件成功（空DB59表・100 checks）。CP98/CI2件成功（125 checks、初期本人/0円/結果不明照会）。CP98の5ファイル復元一致。CP99/100 #795統合、inspect run46685497610 成功（Worker/D1各0、作成未実施）。#517 comment-7317170293 本番ブランドURL app.zensuma.workers.dev承認、空資源構築候補を変更。本番名は後続 #517 comment-7317550142 により zenryoku-smash-app-prd に確定、旧app候補廃止。検証名変更は #797 保留、現行URL維持。初回create run46692312399 は各0確認後subdomain GETで安全停止、書込なし。CP103で明示未登録と障害の区別・安全診断を改善。CP104 run46693414024でbrand/Worker成功、D1作成応答成功後最終一覧不完全で停止。create再実行禁止、CP105 run46694379686で全件/個別/閉鎖/brand/0表確認成功。#517 comment-7318158607 本番D1構造承認、CP106構造専用候補・無料枠/原子性ゲートを整備中。初期化公開経路・個別環境承認ゲートは未完了。CP107 #801最終CI2/2・main 68f8717、7ファイル独立保存一致。CP108 run46699289935 はoffline・閉鎖Worker・0表成功後NO_DATAでDDL前停止、Analytics Secret登録済み。CP109 [一回限りの読取試験承認](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7318933457) に基づく候補：同一workflow run2/attempt1のprobe-apply限定、実測成功時のみ既承認DDL。CP110 run2固定読取0/0成功・直後NO_DATA停止。CP111 [実構造照合成功](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7319351753) run46703211178、59表/162構造/31非個人seed/業務行0、852 read/378 write。再適用・再試験・再作成禁止。CP112初期化限定経路オフライン候補：閉鎖既定workerを維持し、本人限定OIDC・0円・recovery・経路許可リスト・通常機能拒否を準備。CP113 LINE本番同一provider/対象・callback確認と本人ID/Accessメールの秘密内hash変換、Access runtime本人/最大30分/固定key rateのD1前拒否候補を整備。CP114 最新指示 #517 comment-7320493496/7320670924：旧公式アカウント流用、移行告知の一定の影響許容、指定初期開発者1件登録承認済み。限定Messaging/provider例外・切替前提/復旧計画・本人LIFF付きpending登録のオフライン候補、CP115 [旧公式アカウント実画面照合](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7321067414) 2012596717/provider2005805063/@983lkprz に例外固定、応答メッセージ重複防止/復旧前提追加。実API照合・新Login/LIFF・Access・実行器/配備/閉鎖復旧・非個人catalog未完了。実登録未実施、実配備・切替・告知は別承認。#793実Worker未反映、QUOTA_GUARD維持。
+- 本番CP96〜115の全履歴は下記固定版索引・[#517](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517)・[本番専用構成](APP_NATIVE_PRODUCTION_PREPARATION.md)を参照。空資源/実構造は既承認済。CP111 run46703211178 は59表/162構造/31非個人seed/業務行0、再適用/再試験/再作成禁止。旧公式アカウント流用・指定初期開発者1件登録承認済、旧47 GAS_ONLY・旧運用保護。旧Access案はGEN3で廃止、Full1、実登録/公開/切替/告知は別承認。#793の旧停止記録は履歴として扱う。
 
 ## 未完了・次の作業
 
@@ -79,6 +79,8 @@
 - Draft #753/#685/#700/#662/#624/#42/#96/#100/#102 は関連差分を照合し、所有者の並行成果を保護する。
 
 ## 懸念（No-Go）・履歴・仕様
+
+- [2026-12-03 #836統合時の詳細索引（固定版）](https://github.com/hitoriojisan52/zenryoku-smash-staging/blob/c6bbdad7cdbe4d61fec611dd1395594de6992ea3/docs/ACTIVE_TASK.md)。上の短縮済み項目の旧詳細・CP96〜115・完了証跡は原文を維持。
 
 - [仕様優先順位](SPEC_PRIORITY_POLICY.md)・[承認境界](DEVELOPMENT_CONTINUITY_POLICY.md)・[配備とユーザー作業](DEPLOYMENT_AND_USER_ACTIONS.md)が優先。GitHubを正本とし、独立保全、旧47 API GAS_ONLY、旧Sheets/Form非移行、認証/権限/監査、結果不明時の非再送、無料枠・排他・最新main照合を維持。実データ・本番・旧環境・切替の個別承認を維持。
 - [2026-12-01 CP88までの索引と履歴の全文](https://github.com/hitoriojisan52/zenryoku-smash-staging/blob/61b741cda25fce2957e991190723054cb14e261a/docs/ACTIVE_TASK.md)にはCP参照、配備結果、未確認点をそのまま保存。ローカルでは `git show 61b741c:docs/ACTIVE_TASK.md` で参照。[SESSION_HANDOFF.md](SESSION_HANDOFF.md)の該当節、[第1〜124工程の保存版](archive/ACTIVE_TASK_through_phase124_20261123.md)も利用できる。
