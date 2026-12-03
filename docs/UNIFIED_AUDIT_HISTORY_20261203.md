@@ -13,3 +13,9 @@
 - 2026/12/03: auth-bff実ルートと主要writerを照合。member.apply は登録前の本人で actor NULL。全利用者に表示し、自動処理に混ぜない。自動初回チケットreceiptはjournalを優先、autoInitializedは自動カード作成として独立、managedUrAutoは自動作成と明示。match.changeのrestoreを復旧表示。未知抽選結果を成功とみなさない。
 - Node相当のV8で実候補からimport以外を評価（認証/DBはstub）、ガチャ成功・停止・取消、秘密非表示、system、連続/重要操作挟み/JST境界8/8。SQLite・実権限・ブラウザは別。新規回帰を既存offline CIに追加（main push/実環境は未実施）。
 - 未対応確認: my-smash/mark は既読UI状態のため業務監査対象外候補、認証/閲覧/検索も除外候補。失敗や結果不明の記録は元ソースのcommit/claim/cancel有無を確認、存在しない履歴を捏造しない。会員登録前と退会後の照合、通知詳細、集約のページ/フィルター境界、既存全テスト、D1 query plan/索引と無料枠を確認する。
+
+## 初回CIとUX改善
+- head b22ffa01: PR #835、SQLite/純JSの unified audit candidate regression PASS（run47000685435）。D1 schema 2件成功、continuity run47000685286はACTIVE_TASK/SESSION_HANDOFF同時変更不足で失敗。本索引追記で修正。
+- 更新ボタンをタイトル右の閉じる左に配置、検索は読み込み済みと明示、日付区切り、折畳みサマリの対象日程、ページ追加時の開閉状態、エラー再試行、権限解除の画面消去を改善。新規Chromium回帰を既存CIへ結線。
+- 索引確認: baseline migrations/0002とphase38、Smash/entry schemaを照合。多くの専用履歴に時刻＋actor索引がない。LIMITは返却件数制限で読取行数上限の証明ではない。D1 rows_read/rows_written、必要索引と既存本番スキーマの影響を別途評価し、無断DDL・大量計測は禁止。
+- 業務操作棚卸し: auth-bff の memberWrites/collectionWrites/participationWrites/matchWrites/receiptManagementWrites/mySmashWrites、個別 schedule add/edit/confirm/delete、ledger/change、receipt/upload、tournament/change/cancel照合、entry writes document-save/profile/rank/notice/tournament/application、developer enrollment/PIN/passphrase/group config、setup、cron/notifications を確認。read-only・mark・認証セッションは対象外候補。追加調査の残: 自動申請/初期化の帰属、個別の失敗/結果不明・通知明細、未知新規API検出の機械化。旧47 GAS_ONLY・大会休止・本番不変。

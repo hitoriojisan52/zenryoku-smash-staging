@@ -44,3 +44,14 @@
 
 /* Follow plan: compact schedule summary, native keyboard-accessible disclosure. */
 .stage-ui #d1FollowPlanDialog .native-follow-plan-count{font-size:20px;line-height:1.25;color:#1768a6;white-space:nowrap;flex-shrink:0}.stage-ui #d1FollowPlanDialog .native-follow-plan-detail>summary{cursor:pointer;font-weight:600;color:#1768a6;padding:8px 0;min-height:32px;box-sizing:border-box;border-top:1px solid #cfd8df}.stage-ui #d1FollowPlanDialog .native-follow-plan-detail>summary:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+
+/* Unified audit: keep compact cards, keyboard-operable native summaries and mobile fit. */
+.stage-ui #d1AuditRecords{display:grid;gap:5px;min-width:0}
+.stage-ui #d1AuditRecords .native-audit-card,.stage-ui #d1AuditMembers .native-audit-card{box-sizing:border-box;min-width:0;overflow-wrap:anywhere}
+.stage-ui #d1AuditMembers{display:grid;gap:5px;min-width:0}
+.stage-ui #d1AuditRecords .native-audit-day{margin:5px 0 1px;font-size:13px;font-weight:700}
+.stage-ui #d1AuditRecords .native-audit-group>summary{cursor:pointer;overflow-wrap:anywhere}
+.stage-ui #d1AuditRecords .native-audit-group>summary strong{font-size:14px}
+.stage-ui #d1AuditRecords .native-audit-group[open]>div{display:grid;gap:4px;margin-top:6px}
+.stage-ui #d1AuditRecords .native-audit-group[open]>div .native-audit-card{padding:6px}
+.stage-ui #d1AuditRecordSearch{box-sizing:border-box;width:100%;margin:3px 0 6px}
