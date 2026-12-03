@@ -4,6 +4,8 @@
 
 ## 作業再開
 
+- **RECEIPT-OPTIONAL-20261203 GEN15 (#874)**: GEN14 CI4/4、#872 GEN31 CI2/2。先行flag OFF runの固定証明器を事前実装、実run pinなしでは拒否。実merge・実job・main ancestry・介入/混在/再実行拒否のfixture追加。#745障害調査を反復せず、先行#872有効化と#874実flag OFF配備後のpin・実workflow/complete quota admission結線は未完。実配備なし、CI別確認。
+
 - **TITLE-UNIFY-20261203 DONE（検証）**：[#833 実機7/7](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/833#issuecomment-7363623167)、CI4/4、#839 Worker/Pages配備成功、2026/12/03 09:48受入。20px/26px・ガチャ/確認popup除外。本番別承認。
 - **ORDINARY-RECOVERY-20261203 GEN9（承認済）**：基準 `51107b52`、[#840](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/840)。祖先版・限定差分・全先行未変異証明。通常90%/NO_DATA/排他/特例保護維持。GEN8 CI3/3、最新版CI・実復旧別判定。#833は受入済み。
 
