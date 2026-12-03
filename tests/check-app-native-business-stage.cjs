@@ -55,6 +55,59 @@ const readReduction=require('./check-stage-witness-read-reduction.cjs');
   await assert.rejects(d.upload({...c,postUploadRecovery:true},bundle,async()=>assert.fail('no upload')),/POST_UPLOAD_WRITE_FORBIDDEN/);
   console.log('PASS #899 exact one-shot scope/date/read budget and version-specific module bytes, drift/unknown/mutation denied');
  }
+ // #899 GEN6: immutable original bytes, not a regenerated build.
+ {
+  const crypto=require('node:crypto'),original='export const buildInfo={revision:"original",builtAt:"2026-12-03T17:31:00Z"};',rebuilt=original.replace('original','new').replace('17:31','17:59');
+  const hash=crypto.createHash('sha256').update(original,'utf8').digest('hex');
+  assert.equal(d.workerBundleDigest(original),hash);assert.notEqual(d.workerBundleDigest(rebuilt),hash);
+  const version='11111111-2222-4333-8444-555555555555',at='2026-12-03T17:31:17Z',bounds={earliest:Date.parse(at)-1000,latest:Date.parse(at)+1000};
+  const module={name:'worker.mjs',content_type:'application/javascript+module',content_base64:Buffer.from(original).toString('base64')};
+  const v={id:version,created_on:at,main_module:'worker.mjs',modules:[module]};
+  assert.doesNotThrow(()=>d.verifyVersionModuleDigest(v,version,hash,bounds));
+  for(const [bad,code] of [[{...v,id:'other'},'ID'],[{...v,created_on:'invalid'},'TIME'],[{...v,main_module:'wrong'},'MAIN'],[{...v,modules:[]},'MODULE_COUNT'],[{...v,modules:[{...module,name:'wrong'}]},'MODULE_METADATA'],[{...v,modules:[{...module,content_base64:''}]},'CONTENT'],[{...v,modules:[{...module,content_base64:module.content_base64+'!'}]},'ENCODING'],[{...v,modules:[{...module,content_base64:Buffer.from(rebuilt).toString('base64')}]},'DIGEST']]){
+   assert.throws(()=>d.verifyVersionModuleDigest(bad,version,hash,bounds),e=>e.message==='ZS_APP_STAGE_NO_GO_POST_UPLOAD_VERSION_NOT_PROVEN_'+code);
+  }
+  assert.throws(()=>d.verifyVersionModuleDigest(v,version,d.workerBundleDigest(rebuilt),bounds),/POST_UPLOAD_VERSION_NOT_PROVEN_DIGEST/);
+  const cfg={account:'a'.repeat(32),workerToken:'t'.repeat(43)},logs=[],log=console.log;
+  try{
+   console.log=x=>logs.push(x);
+   await d.upload(cfg,original,async(u,o)=>{assert.equal(await o.body.get('worker.mjs').text(),original);return Response.json({success:true,result:{}});},{preserve:true});
+   assert.equal(logs.filter(x=>x==='ZS_APP_STAGE_WORKER_UPLOAD_DIGEST_REQUEST: '+hash).length,1);
+   assert.equal(logs.filter(x=>x==='ZS_APP_STAGE_WORKER_UPLOAD_DIGEST_ACK: '+hash).length,1);
+   logs.length=0;
+   await assert.rejects(d.upload(cfg,original,async()=>{throw Error('private transport failure');},{preserve:true}),/UPLOAD_RESULT_UNKNOWN/);
+   assert.equal(logs.some(x=>x.startsWith('ZS_APP_STAGE_WORKER_UPLOAD_DIGEST_ACK:')),false);
+  }finally{console.log=log;}
+  console.log('PASS original upload digest acknowledgment / redacted version mismatch classification (offline)');
+ }
+ // #899 GEN7: new permit is single-parent, fixed-title, first-run and day bound.
+ {
+  const p=require('../scripts/d1-quota-preflight.cjs'),tm=Date.parse('2026-12-03T18:10:00Z'),clock=()=>tm;
+  const env={GITHUB_REPOSITORY:'hitoriojisan52/zenryoku-smash-staging',GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'push',GITHUB_RUN_ATTEMPT:'1',GITHUB_RUN_ID:'1234',GITHUB_SHA:'a'.repeat(40),GITHUB_WORKFLOW_REF:'hitoriojisan52/zenryoku-smash-staging/.github/workflows/app-native-business-stage.yml@refs/heads/main',ZS_APP_STAGE_MODE:'update-schedule',ZS_APP_STAGE_SETUP_ACTIVATION:'20261124-schedule-test-approved',ZS_APP_STAGE_ENTRY_HEADROOM:p.REPAIR_DEPLOY_MARKER};
+  const commit='tree '+'b'.repeat(40)+'\nparent fb52c36172725d3a0318a0ec1d77b4df7af7b0be\n\napproved-899-repair-deploy-20261204: #899 ordinary code-only repair\n';
+  assert.equal(p.repairDeployRequested(env,'update-schedule',commit,tm),true);
+  assert.equal(p.repairDeployRequested({...env,ZS_APP_STAGE_ENTRY_HEADROOM:p.POST_UPLOAD_RECOVERY_MARKER},'update-schedule',commit,tm),false);
+  for(const bad of [{...env,GITHUB_RUN_ATTEMPT:'2'},{...env,GITHUB_REF:'refs/heads/staging'},{...env,GITHUB_EVENT_NAME:'workflow_dispatch'},{...env,ZS_APP_STAGE_FINANCE_RECOVERY:'approved'},{...env,ZS_RECEIPT_RECOVERY_DIAGNOSE:'anything'}])assert.throws(()=>p.repairDeployRequested(bad,'update-schedule',commit,tm),/QUOTA_SCOPE/);
+  for(const bad of [commit.replace('fb52c36172725d3a0318a0ec1d77b4df7af7b0be','c'.repeat(40)),commit.replace('\n\n','\nparent '+'c'.repeat(40)+'\n\n'),commit.replace('#899','#900')])assert.throws(()=>p.repairDeployRequested(env,'update-schedule',bad,tm),/QUOTA_SCOPE/);
+  assert.throws(()=>p.repairDeployRequested(env,'update-schedule',commit,Date.parse('2026-12-04T00:00:00Z')),/QUOTA_SCOPE/);
+  const q={day:'2026-12-03',observedAt:new Date(tm).toISOString(),rowsRead:4630042,rowsWritten:3238};
+  const b=p.createRepairDeployBudget(q,clock);
+  b.note({rowsRead:130701,rowsWritten:0});assert.equal(b.rowsRead(),130701);
+  b.assertReadOnly(['d1','execute','DB','--remote','--command','SELECT 1','--json']);
+  b.note({rowsRead:40000,rowsWritten:0});assert.throws(()=>b.assertReadOnly(['d1','execute','DB','--remote','--command','SELECT 1','--json']),/QUOTA_RESERVE/);
+  assert.throws(()=>p.createRepairDeployBudget({...q,rowsRead:4700000},clock),/QUOTA_RESERVE/);
+  assert.throws(()=>p.createRepairDeployBudget({...q,rowsRead:null},clock),/QUOTA_UNKNOWN/);
+  assert.throws(()=>p.createRepairDeployBudget(q,clock).note({rowsRead:1,rowsWritten:1}),/UNEXPECTED_WRITE/);
+  let puts=0,checks=0;
+  const c={account:'a'.repeat(32),workerToken:'t'.repeat(43),repairDeploy:true,entryOrdinaryHeadroomBudget:p.createRepairDeployBudget(q,clock),assertRepairMain:async()=>{checks++;}};
+  const pdfAssets={jwt:'test',config:{}},bundle='export default {};';
+  const send=async(url,opt)=>{puts++;assert.equal(opt.method,'PUT');return Response.json({success:true,result:{}});};
+  await assert.rejects(d.upload(c,bundle,send,{preserve:true,pdfAssets,enableOptionalReceipt:true}),/REPAIR_DEPLOY_UPLOAD_SCOPE/);
+  await d.upload(c,bundle,send,{preserve:true,pdfAssets});
+  await assert.rejects(d.upload(c,bundle,send,{preserve:true,pdfAssets}),/REPAIR_DEPLOY_UPLOAD_SCOPE/);
+  assert.equal(puts,1);assert.equal(checks,1);
+  console.log('PASS #899 GEN7 exact one-time code-only permit / bounded reads / single scoped PUT');
+ }
  readReduction.run(d);
  require('./check-release-qa-history.cjs')();
  await require('./check-release-qa-integrated.cjs')();
