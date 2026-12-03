@@ -66,7 +66,7 @@ async function createExecutionGuard({env,event,proveMain,fetcher=fetch,clock=Dat
  // again before any quota/schema query and at consumption.
  const verifyPreparation=async({operation,targetHash}={})=>{
   if(consumed)fail('PERMIT_CONSUMED');
-  if(operation!=='closed-version-create'||permit.operation!==operation||!hex(targetHash,64)||targetHash!==permit.targetHash)fail('TARGET_SCOPE');
+  if(!['closed-version-create','closed-version-deploy'].includes(operation)||permit.operation!==operation||!hex(targetHash,64)||targetHash!==permit.targetHash)fail('TARGET_SCOPE');
   return proof();
  };
  const verify=async({operation,target}={})=>{
@@ -86,4 +86,35 @@ async function createExecutionGuard({env,event,proveMain,fetcher=fetch,clock=Dat
  };
  return Object.freeze({verifyPreparation,verify,consume});
 }
-module.exports={targetCommitment,parsePermit,validateDispatch,verifyRun,createExecutionGuard,workflow,environment,job};
+// The HMAC is verified against the reconstructed live package separately.
+// Bind the non-secret witness to the successful prior exact-main creation run.
+function parseVersionWitnessRecord(comment,id,revision,targetHash,now){
+ if(!pos(id)||comment?.id!==id||comment.issue_url!=='https://api.github.com/repos/'+repo+'/issues/'+issue||comment.author_association!=='OWNER'||comment.user?.login!==repo.split('/')[0]||comment.user?.id!==357278270||comment.user?.type!=='User'||comment.created_at!==comment.updated_at||comment.minimized===true||typeof comment.body!=='string'||comment.body.length>2048)fail('VERSION_RECORD');
+ const at=Date.parse(comment.created_at);if(!Number.isFinite(at)||at>now)fail('VERSION_RECORD');
+ let w;try{w=JSON.parse(comment.body)}catch{fail('VERSION_RECORD')}
+ if(!exact(w,['kind','revision','targetHash','runId','versionHash','packageDigest','window','commitment'])||w.kind!=='zs-prod-closed-version-witness-v1'||!hex(revision,40)||w.revision!==revision||!hex(targetHash,64)||w.targetHash!==targetHash||!pos(w.runId)||![w.versionHash,w.packageDigest,w.commitment].every(v=>hex(v,64))||!exact(w.window,['from','until'])||!pos(w.window.from)||!pos(w.window.until)||w.window.from<1000000000||w.window.until>9999999999||w.window.until-w.window.from!==1800||at<w.window.from*1000||at>=w.window.until*1000)fail('VERSION_RECORD');
+ return w;
+}
+function verifyVersionRunEvidence(w,run,jobs,currentRunId,now){
+ if(!pos(currentRunId)||!w||w.runId>=currentRunId||run?.id!==w.runId||!pos(run.workflow_id)||run.event!=='workflow_dispatch'||run.head_branch!=='main'||run.head_sha!==w.revision||![workflow,workflow+'@main',workflow+'@refs/heads/main'].includes(run.path)||run.status!=='completed'||run.conclusion!=='success'||run.run_attempt!==1||run.actor?.id!==357278270||run.actor?.login!==repo.split('/')[0]||run.repository?.id!==repoId||run.repository?.full_name!==repo||run.head_repository?.id!==repoId||run.head_repository?.full_name!==repo||run.display_title!=='ZS production closed-version-create'||!Number.isFinite(Date.parse(run.updated_at))||Date.parse(run.updated_at)>now||Date.parse(run.updated_at)<w.window.from*1000||Date.parse(run.updated_at)>=w.window.until*1000)fail('VERSION_RUN');
+ if(jobs?.total_count!==1||!Array.isArray(jobs.jobs)||jobs.jobs.length!==1)fail('VERSION_JOB');
+ const j=jobs.jobs[0];
+ if(j?.name!=='execute'||!pos(j.id)||j.run_id!==w.runId||j.head_sha!==w.revision||j.status!=='completed'||j.conclusion!=='success'||!Array.isArray(j.steps)||j.steps.filter(s=>s.name==='Execute exact approved production operation'&&s.status==='completed'&&s.conclusion==='success').length!==1)fail('VERSION_JOB');
+ return true;
+}
+async function readVersionWitnessRecord({env,event,targetHash,fetcher=fetch,clock=Date.now}={}){
+ const id=number(event?.inputs?.witness_record),currentRunId=number(env?.GITHUB_RUN_ID);
+ if(!id||!currentRunId||!hex(env?.GITHUB_SHA,40)||!hex(targetHash,64)||typeof fetcher!=='function'||typeof clock!=='function'||typeof env.GITHUB_TOKEN!=='string'||!/^\S{20,500}$/.test(env.GITHUB_TOKEN))fail('VERSION_RECORD');
+ const get=async p=>{
+  let r;try{r=await fetcher('https://api.github.com/repos/'+repo+p,{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+env.GITHUB_TOKEN,accept:'application/vnd.github+json','x-github-api-version':'2022-11-28'},signal:AbortSignal.timeout(15000)});
+  if(r?.ok!==true||r.redirected!==false||r.headers?.get('link'))fail('VERSION_EVIDENCE');return await r.json()}catch{fail('VERSION_EVIDENCE')}
+ };
+ const comment=await get('/issues/comments/'+id);
+ const witness=parseVersionWitnessRecord(comment,id,env.GITHUB_SHA,targetHash,clock());
+ if(witness.runId>=currentRunId)fail('VERSION_RUN');
+ const run=await get('/actions/runs/'+witness.runId),jobs=await get('/actions/runs/'+witness.runId+'/jobs?per_page=100');
+ verifyVersionRunEvidence(witness,run,jobs,currentRunId,clock());
+ if(Date.parse(comment.created_at)<Date.parse(run.updated_at))fail('VERSION_RECORD');
+ return witness;
+}
+module.exports={targetCommitment,parsePermit,validateDispatch,verifyRun,createExecutionGuard,parseVersionWitnessRecord,verifyVersionRunEvidence,readVersionWitnessRecord,workflow,environment,job};

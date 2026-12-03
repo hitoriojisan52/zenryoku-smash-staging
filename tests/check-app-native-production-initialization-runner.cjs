@@ -1,6 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),{DatabaseSync}=require('node:sqlite');
-const {createClosedUploadExecutor,createClosedVersionExecutor,createConfirmedClosedVersionExecutor,verifyPrivateInputs,buildPrivateManifest,prepareConfirmedPrivateManifest,verifyReceiptSource,verifyRecordedEvidence,readRecordedEvidence}=require('../scripts/app-native-production-initialization-runner.cjs');
+const {createClosedUploadExecutor,createClosedVersionExecutor,createConfirmedClosedVersionExecutor,createClosedActivationExecutor,createConfirmedClosedActivationExecutor,verifyPrivateInputs,buildPrivateManifest,prepareConfirmedPrivateManifest,verifyReceiptSource,verifyRecordedEvidence,readRecordedEvidence}=require('../scripts/app-native-production-initialization-runner.cjs');
 const {targetCommitment,workflow,environment,job}=require('../scripts/app-native-production-initialization-execution.cjs');
 const {buildPlan}=require('../scripts/app-native-production-schema.cjs');
 const {spec}=require('../scripts/app-native-production-target.cjs');
@@ -22,6 +22,7 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
  const confirmedEvent={...event,inputs:{...event.inputs,operation:'closed-version-create'}};
  throws(()=>createConfirmedClosedVersionExecutor({env,event:confirmedEvent,read,proveMain:()=>true}),/CONFIRMED_CONFIG/);
  throws(()=>createConfirmedClosedVersionExecutor({env,event,read,proveMain:()=>true}),/APPROVAL/);
+ throws(()=>createConfirmedClosedActivationExecutor({env,event:{...event,inputs:{...event.inputs,operation:'closed-version-deploy'}},read,proveMain:()=>true}),/CONFIRMED_CONFIG/);
 
  // Fictional IDs only; the real entry point never accepts these test pins.
  const {createHash}=require('node:crypto');
@@ -69,10 +70,11 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
 
  const exercise=async (variant,versionOnly=false)=>{
   const db=new DatabaseSync(':memory:');let current=null,puts=0,versionPosts=0,versionReads=0,sql=0,analytics=0,permitReads=0,receipts=0,lines=0;
+  let activation=false,activationPosts=0,activeDeployment=null,activePack=null;
   const versionId='bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',versionOperation='closed-version-create';
   const selectedOperation=versionOnly?versionOperation:operation;
   const selectedEvent={...event,inputs:{...event.inputs,operation:selectedOperation}};
-  const selectedComment=versionOnly&&variant!=='wrong-permit'?{...comment,body:JSON.stringify({...permit,operation:versionOperation})}:comment;
+  let selectedComment=versionOnly&&variant!=='wrong-permit'?{...comment,body:JSON.stringify({...permit,operation:versionOperation})}:comment;
   try{
    db.exec('PRAGMA foreign_keys=ON');for(const q of plan.batch)db.prepare(q.sql).all(...q.params);
    if(variant==='schema')db.exec('CREATE TABLE runner_unexpected(x)');
@@ -92,7 +94,7 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
     }
     if(url.startsWith(root+'zones?'))return reply([],{page:1,count:0,total_count:0,total_pages:0});
     const p=url.slice(prefix.length),wid=variant==='target'?'e'.repeat(32):workerId;
-    const w={name:spec.worker,id:wid,deployed_on:current&&!versionOnly?'deployed':null,subdomain:{enabled:variant==='public',previews_enabled:false},observability:{enabled:variant==='observability'},logpush:false},d={name:spec.database,uuid:databaseId,num_tables:59},page={page:1,count:1,total_count:1};
+    const w={name:spec.worker,id:wid,deployed_on:activeDeployment?new Date(now).toISOString():current&&!versionOnly?'deployed':null,subdomain:{enabled:variant==='public',previews_enabled:false},observability:{enabled:variant==='observability'},logpush:false},d={name:spec.database,uuid:databaseId,num_tables:59},page={page:1,count:1,total_count:1};
     if(method==='POST'&&p==='/workers/workers/'+wid+'/versions?deploy=false'){
      assert.equal(versionOnly,true);versionPosts++;assert.equal(permitReads,2);
      const body=JSON.parse(o.body);assert.equal(body.cache_options.enabled,false);assert.equal(body.bindings.find(b=>b.name==='APP_NATIVE_BUSINESS_ENABLED').text,'false');
@@ -106,6 +108,13 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
      assert.equal(metadata.bindings.find(x=>x.name==='APP_NATIVE_BUSINESS_ENABLED').text,'false');
      current={metadata,modules};if(variant==='lost')throw Error('unknown');return reply({id:spec.worker});
     }
+    if(method==='POST'&&p==='/workers/scripts/'+spec.worker+'/deployments'){
+     assert.equal(activation,true);activationPosts++;assert.equal(permitReads,2);
+     assert.deepEqual(JSON.parse(o.body),{strategy:'percentage',versions:[{version_id:versionId,percentage:100}]});
+     activeDeployment={id:'cccccccc-cccc-cccc-cccc-cccccccccccc',strategy:'percentage',versions:[{version_id:versionId,percentage:100}],created_on:new Date(now).toISOString()};
+     activePack={metadata:{main_module:current.main_module,compatibility_date:current.compatibility_date,bindings:current.bindings},modules:Object.fromEntries(current.modules.map(m=>[m.name,Buffer.from(m.content_base64,'base64').toString('utf8')]))};
+     if(variant==='activation-lost')throw Error('unknown');return reply(activeDeployment);
+    }
     if(method==='POST'){
      sql++;assert.equal(p,'/d1/database/'+databaseId+'/query');const {batch}=JSON.parse(o.body);
      assert.ok(batch.every(x=>x.sql.startsWith('SELECT ')&&!x.sql.includes('quota_probe')));
@@ -118,7 +127,7 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
     if(p==='/d1/database?page=1&per_page=100')return reply([d],page);
     if(p==='/d1/database/'+databaseId)return reply(d);
     if(p==='/workers/domains?service='+spec.worker)return reply([]);
-    if(p==='/workers/scripts')return reply(versionOnly?[]:[{id:spec.worker,routes:[]}]);
+    if(p==='/workers/scripts')return reply(versionOnly&&!activeDeployment?[]:[{id:spec.worker,routes:[]}]);
     if(p==='/workers/workers/'+wid+'/versions?page=1&per_page=100'){
      assert.equal(versionOnly,true);
      const entries=current?[{id:variant==='wrong-inventory'?'dddddddd-dddd-dddd-dddd-dddddddddddd':versionId}]:[];
@@ -131,16 +140,25 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
     }
     const tail=p.split('/workers/scripts/'+spec.worker)[1];
     if(tail==='/schedules')return reply({schedules:[]});
-    if(tail==='/settings')return reply({bindings:(current?.metadata.bindings??[]).map(({text,...b})=>b.type==='secret_text'?b:{...b,...(text!==undefined?{text}:{})}),compatibility_date:current?.metadata.compatibility_date});
-    if(tail==='/secrets')return reply((current?.metadata.bindings??[]).filter(b=>b.type==='secret_text').map(b=>({name:b.name,type:b.type})));
+    if(tail==='/deployments')return reply({deployments:activeDeployment?[activeDeployment]:[]});
+    if(tail==='/settings')return reply({bindings:((activePack??current)?.metadata?.bindings??[]).map(({text,...b})=>b.type==='secret_text'?b:{...b,...(text!==undefined?{text}:{})}),compatibility_date:(activePack??current)?.metadata?.compatibility_date});
+    if(tail==='/secrets')return reply(((activePack??current)?.metadata?.bindings??[]).filter(b=>b.type==='secret_text').map(b=>({name:b.name,type:b.type})));
     if(tail==='/subdomain')return reply(w.subdomain);
-    if(tail==='/content/v2'){const f=new FormData();for(const [k,v] of Object.entries(current.modules))f.append(k,new Blob([v]),k.split('/').at(-1));return new Response(f)}
+    if(tail==='/content/v2'){const f=new FormData();for(const [k,v] of Object.entries((activePack??current).modules))f.append(k,new Blob([v]),k.split('/').at(-1));return new Response(f)}
     throw Error('unexpected path');
    };
    const execute=(versionOnly?createClosedVersionExecutor:createClosedUploadExecutor)({...inputs,event:selectedEvent,read,clock:()=>now,proveMain:async()=>true,githubFetcher,fetcher,verifyLine:async()=>{lines++;return variant==='line'?{...line,loginProviderId:'9000000000'}:line},verifyReceipt:async()=>{receipts++;return variant!=='receipt'}});
-   if(variant==='ok'){
+   if(['ok','activation-lost','activation-wrong-witness'].includes(variant)){
     const r=await execute();eq(r.state,versionOnly?'closed-version-verified':'closed-upload-verified');eq(r.targetHash,permit.targetHash);eq(r.publicationAllowed,false);eq(r.deploymentAllowed,false);eq(puts,versionOnly?0:1);eq(versionPosts,versionOnly?1:0);eq(versionReads,versionOnly?1:0);eq(sql,3);eq(analytics,2);eq(lines,1);eq(receipts,1);
-    if(versionOnly){eq(r.versionWitness.runId,runId);eq(r.versionWitness.targetHash,permit.targetHash);eq(r.versionWitness.commitment.length,64);eq(JSON.stringify(r.versionWitness).includes(versionId),false);}
+    if(versionOnly){eq(r.versionWitness.runId,runId);eq(r.versionWitness.targetHash,permit.targetHash);eq(r.versionWitness.commitment.length,64);eq(JSON.stringify(r.versionWitness).includes(versionId),false);
+     activation=true;permitReads=0;selectedComment={...comment,body:JSON.stringify({...permit,operation:'closed-version-deploy'})};
+     const actEvent={...event,inputs:{...event.inputs,operation:'closed-version-deploy'}};
+     const act=createClosedActivationExecutor({...inputs,event:actEvent,line,witness:variant==='activation-wrong-witness'?{...r.versionWitness,commitment:'a'.repeat(64)}:r.versionWitness,read,clock:()=>now,proveMain:()=>true,githubFetcher,fetcher});
+     if(variant==='activation-lost'){await reject(act,/RESULT_UNKNOWN_NO_RETRY/);eq(activationPosts,1)}
+     else if(variant==='activation-wrong-witness'){await reject(act,/VERSION_WITNESS/);eq(activationPosts,0)}
+     else{const result=await act();eq(result.state,'closed-deployment-verified');eq(result.publicationAllowed,false);eq(activationPosts,1);eq(sql,6);eq(analytics,4)}
+     const count=activationPosts;await reject(act,/REPEAT_NO_RETRY/);eq(activationPosts,count);
+    }
    }else{
     const code={target:/TARGET_CHANGED/,public:/TARGET|SUBDOMAIN/,line:/LINE_TARGET/,receipt:/DEPENDENCY_PROOF/,noData:/NO_DATA/,worker:/WORKER_NO_DATA/,schema:/SCHEMA_MISMATCH/,revoked:/APPROVAL_RECORD/,lost:/RESULT_UNKNOWN_NO_RETRY/,observability:/VERSION_CLOSURE/,'bad-ack':/RESULT_UNKNOWN_NO_RETRY/,'wrong-inventory':/VERSION_INVENTORY_AFTER/,'version-url':/VERSION_CLOSURE/,'wrong-permit':/EVENT/};
     const key=variant==='no-data'?'noData':variant==='worker-missing'?'worker':variant;
@@ -151,6 +169,6 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
   }finally{db.close()}
  };
  for(const v of ['ok','target','public','line','receipt','no-data','worker-missing','schema','revoked','lost'])await exercise(v);
- for(const v of ['ok','target','public','line','receipt','no-data','worker-missing','schema','revoked','lost','observability','bad-ack','wrong-inventory','version-url','wrong-permit'])await exercise(v,true);
+ for(const v of ['ok','target','public','line','receipt','no-data','worker-missing','schema','revoked','lost','observability','bad-ack','wrong-inventory','version-url','wrong-permit','activation-lost','activation-wrong-witness'])await exercise(v,true);
  console.log('Production closed upload and version executors: '+n+' checks PASS (real adapters + SQLite, simulated HTTP; no live operation)');
 })().catch(e=>{console.error(e);process.exitCode=1});

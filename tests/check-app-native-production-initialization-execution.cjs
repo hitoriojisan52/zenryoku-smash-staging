@@ -1,6 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict');
-const {targetCommitment,parsePermit,validateDispatch,verifyRun,createExecutionGuard,workflow,environment,job}=require('../scripts/app-native-production-initialization-execution.cjs');
+const {targetCommitment,parsePermit,validateDispatch,verifyRun,createExecutionGuard,parseVersionWitnessRecord,verifyVersionRunEvidence,readVersionWitnessRecord,workflow,environment,job}=require('../scripts/app-native-production-initialization-execution.cjs');
 const repo='hitoriojisan52/zenryoku-smash-staging',repoId=1459765623,revision='a'.repeat(40),id=123456789,runId=234567890,workflowId=345678901,runNumber=12,now=Date.parse('2026-12-03T01:00:00Z');
 const target={accountId:'b'.repeat(32),workerId:'c'.repeat(32),databaseId:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'};
 const operation='closed-upload',approval='production-initialization-deploy';
@@ -67,5 +67,19 @@ const run={id:runId,workflow_id:workflowId,run_number:runNumber,run_attempt:1,ev
  }
  f=fixture();await reject(()=>createExecutionGuard({...f.deps,env:{...env,GITHUB_RUN_NUMBER:String(runNumber+1)}}),/EXECUTION/);
  f=fixture();g=await createExecutionGuard(f.deps);const pair=await Promise.allSettled([g.consume({target,operation}),g.consume({target,operation})]);eq(pair.map(x=>x.status),['fulfilled','rejected']);eq(f.calls.length,3);
+ const versionWitness={kind:'zs-prod-closed-version-witness-v1',revision,targetHash:permit.targetHash,runId:runId-1,versionHash:'b'.repeat(64),packageDigest:'c'.repeat(64),window:{from:now/1000-60,until:now/1000+1740},commitment:'d'.repeat(64)};
+ const witnessComment={...comment,id:id+1,user:{...comment.user,id:357278270},body:JSON.stringify(versionWitness)};
+ const versionRun={...run,id:runId-1,status:'completed',conclusion:'success',display_title:'ZS production closed-version-create',updated_at:new Date(now-2000).toISOString(),actor:{id:357278270,login:repo.split('/')[0]}};
+ const versionJobs={total_count:1,jobs:[{id:987,run_id:versionWitness.runId,name:'execute',head_sha:revision,status:'completed',conclusion:'success',steps:[{name:'Execute exact approved production operation',status:'completed',conclusion:'success'}]}]};
+ eq(parseVersionWitnessRecord(witnessComment,id+1,revision,permit.targetHash,now),versionWitness);
+ eq(verifyVersionRunEvidence(versionWitness,versionRun,versionJobs,runId,now),true);
+ for(const patch of [{user:{...witnessComment.user,id:1}},{updated_at:new Date(now).toISOString()},{body:JSON.stringify({...versionWitness,extra:true})},{body:JSON.stringify({...versionWitness,targetHash:'a'.repeat(64)})}])throws(()=>parseVersionWitnessRecord({...witnessComment,...patch},id+1,revision,permit.targetHash,now),/VERSION_RECORD/);
+ for(const patch of [{run_attempt:2},{head_sha:'b'.repeat(40)},{conclusion:'failure'},{display_title:'ZS production closed-version-deploy'},{actor:{id:1}}])throws(()=>verifyVersionRunEvidence(versionWitness,{...versionRun,...patch},versionJobs,runId,now),/VERSION_RUN/);
+ throws(()=>verifyVersionRunEvidence(versionWitness,versionRun,{total_count:1,jobs:[{...versionJobs.jobs[0],steps:[]}]},runId,now),/VERSION_JOB/);
+ let evidenceReads=[];
+ const evidenceFetch=async(url,o)=>{assert.equal(o.method,'GET');assert.equal(o.redirect,'manual');evidenceReads.push(url);return new Response(JSON.stringify(url.includes('/issues/comments/')?witnessComment:url.includes('/jobs?')?versionJobs:versionRun))};
+ const evidenceArgs={env,event:{...activationEvent,inputs:{...activationEvent.inputs,witness_record:String(id+1)}},targetHash:permit.targetHash,clock:()=>now,fetcher:evidenceFetch};
+ eq(await readVersionWitnessRecord(evidenceArgs),versionWitness);eq(evidenceReads.length,3);
+ await reject(()=>readVersionWitnessRecord({...evidenceArgs,env:{...env,GITHUB_RUN_ID:String(runId-1)}}),/VERSION_RUN/);
  console.log('Production initialization execution permit: '+n+' checks PASS (mock GitHub only)');
 })().catch(e=>{console.error(e);process.exitCode=1});
