@@ -47,5 +47,16 @@ function selfTest(){
  ck(next.includes("needs.offline-safety.outputs.quota_queue_only == 'false'"));
  console.log('PASS exact stage queue config-only proof: '+n+' cases');
 }
+function verifyPr(){
+ const assert=require('node:assert/strict'),{execFileSync}=require('node:child_process');
+ const git=args=>execFileSync('git',args,{encoding:'utf8',timeout:10000,maxBuffer:2*1024*1024});
+ const base=git(['merge-base','origin/main','HEAD']).trim(),file='.github/workflows/app-native-business-stage.yml';
+ const paths=git(['diff','--name-only','--no-renames','-z',base,'HEAD']).split('\0').filter(Boolean);
+ if(!paths.includes(file)||!paths.includes('scripts/stage-quota-queue-only.cjs'))return;
+ assert.ok(provesQueueOnly({paths,oldWorkflow:git(['show',base+':'+file]),newWorkflow:git(['show','HEAD:'+file])}),'exact current PR delta must prove configuration-only');
+ const gateway=git(['show','HEAD:.github/workflows/ai-approved-actions.yml']);
+ assert.ok(gateway.includes('group: app-native-business-stage\n      cancel-in-progress: false\n      queue: max\n'));
+ console.log('PASS exact actual PR delta and shared queue alignment');
+}
 module.exports={provesQueueOnly,transformWorkflow};
-if(require.main===module){if(process.argv[2]==='--self-test')selfTest();else main();}
+if(require.main===module){if(process.argv[2]==='--self-test')selfTest();else if(process.argv[2]==='--verify-pr')verifyPr();else main();}

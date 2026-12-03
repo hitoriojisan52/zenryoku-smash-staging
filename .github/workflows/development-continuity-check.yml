@@ -38,4 +38,5 @@ jobs:
             node tests/check-shared-quota-request.cjs
             node scripts/shared-quota-reservations.cjs
             node scripts/stage-quota-queue-only.cjs --self-test
+            node scripts/stage-quota-queue-only.cjs --verify-pr
           fi
