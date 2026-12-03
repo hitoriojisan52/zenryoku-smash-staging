@@ -433,4 +433,42 @@ if(require.main===module){
  const recovery=!!process.env.ZS_MENU_RENAME_RECOVERY,tag=recovery?'ZS_MENU_RENAME_ALIAS_RECOVERY':'ZS_MENU_RENAME_INSPECT';
  inspectRenameMain(process.env,fetch,p=>console.log(tag+'_PROGRESS: '+JSON.stringify(p))).then(r=>console.log(tag+'_RESULT: '+JSON.stringify(r))).catch(()=>{console.error(tag+'_UNCONFIRMED');process.exitCode=1;});
 }
-module.exports={recoverRenameAliases,inspectRenameCatalog,inspectRenameMain,renameRequest,prepareEntryMenus,provisionRegistrationSky,renderSky,prepareV9,linkV9,prepareV8,linkV8,prepareV7,linkV7,prepareV6,linkV6,render,provision,prepareV2,linkV2,prepareV3,linkV3,prepareV4,linkV4,prepareV5,linkV5,checkPng};
+// #898: closed catalog only. No CLI/workflow entrypoint until a fresh
+// validation inventory, bounded permit, and shared deployment gate are reviewed.
+async function prepareAttendanceMenus(c,proof,full,tallId,{approved=false,fetcher=fetch,renderMenu=renderSky}={}){
+ const m=await import('../d1-staging/app-native/rich-menu.mjs');
+ if(!approved||c.messaging?.channel!==m.STAGE_CHANNEL||full!==m.STAGE_LIFF||!m.tallIdOk(tallId)||!/^https:\/\/zenryoku-smash-app-native-business-stage\.[a-z0-9.-]+\.workers\.dev$/.test(c.origin||'')||proof?.prior?.active!==true||proof.prior.endpoint!==c.origin+'/d1-app/v1/line/webhook')noGo();
+ const token=proof.token,opts={fetcher},prior=await m.discoverCatalog(token,fetcher,{exclusive:true,tallId});
+ const aliases=(await m.menuApi(token,'/richmenu/alias/list',opts))?.aliases;
+ const ordered=(rows,key)=>rows.slice().sort((a,b)=>a[key].localeCompare(b[key]));
+ if(Object.keys(prior.tabbedV10).length!==24||Object.keys(prior.tabbedV11).length!==24||Object.keys(prior.tabbedV12).length||!m.tabbedAliasMatches(prior.tabbedV10,aliases,10)||!m.tabbedAliasMatches(prior.tabbedV11,aliases,11)||prior.ids.length+24>1000||aliases.length+24>1000||aliases.some(a=>a.richMenuAliasId.startsWith('zs-v12-'))||await m.menuApi(token,'/user/all/richmenu',{...opts,missing:true})!==null)noGo();
+ const tiles=m.tabbedTiles(full,tallId,12),defs=m.tabbedDefinitions(full,tallId,12),images={},created={};
+ if(Object.keys(defs).length!==24)noGo();
+ for(const key of Object.keys(defs)){
+  const group=m.tabbedImageKey(key);
+  if(!images[group]){images[group]=renderMenu(tiles[key]);checkPng(images[group]);}
+ }
+ if(Object.keys(images).length!==6)noGo();
+ // Verify the unchanged provider inventory again immediately before any write.
+ const sameCatalog=(a,b)=>m.same({...a,ids:a.ids.slice().sort()},{...b,ids:b.ids.slice().sort()});
+ const readAliases=async()=>{const rows=(await m.menuApi(token,'/richmenu/alias/list',opts))?.aliases;if(!Array.isArray(rows)||rows.some(a=>typeof a?.richMenuAliasId!=='string')||new Set(rows.map(a=>a.richMenuAliasId)).size!==rows.length)noGo();return rows;};
+ if(!sameCatalog(await m.discoverCatalog(token,fetcher,{exclusive:true,tallId}),prior)||!m.same(ordered(await readAliases(),'richMenuAliasId'),ordered(aliases,'richMenuAliasId'))||await m.menuApi(token,'/user/all/richmenu',{...opts,missing:true})!==null)noGo();
+ for(const [key,def] of Object.entries(defs)){
+  const v=await m.menuApi(token,'/richmenu',{...opts,method:'POST',body:def});
+  if(!/^richmenu-[0-9a-f]{32}$/.test(v?.richMenuId||'')||prior.ids.includes(v.richMenuId)||Object.values(created).includes(v.richMenuId))noGo();
+  created[key]=v.richMenuId;
+  const bytes=images[m.tabbedImageKey(key)];
+  await m.menuApi(token,'/richmenu/'+v.richMenuId+'/content',{...opts,method:'POST',bytes});
+  if(sha(await m.menuApi(token,'/richmenu/'+v.richMenuId+'/content',opts))!==sha(bytes))noGo();
+ }
+ const found=await m.discoverCatalog(token,fetcher,{exclusive:true,tallId});
+ if(!m.same(found.tabbedV12,created)||found.ids.length!==prior.ids.length+24||!sameCatalog({...found,tabbedV12:{},ids:found.ids.filter(id=>prior.ids.includes(id))},prior)||!m.same(ordered(await readAliases(),'richMenuAliasId'),ordered(aliases,'richMenuAliasId'))||await m.menuApi(token,'/user/all/richmenu',{...opts,missing:true})!==null)noGo();
+ // Only create absent aliases, one attempt each. No retry, default or user links.
+ const added=Object.entries(created).map(([key,id])=>({richMenuAliasId:m.tabAlias(key,12),richMenuId:id}));
+ if(added.some(a=>!/^[a-z0-9_-]{1,32}$/.test(a.richMenuAliasId)))noGo();
+ for(const alias of added)await m.menuApi(token,'/richmenu/alias',{...opts,method:'POST',body:alias});
+ const actual=await readAliases();
+ if(!m.same(ordered(actual,'richMenuAliasId'),ordered([...aliases,...added],'richMenuAliasId'))||!m.tabbedAliasMatches(created,actual,12)||await m.menuApi(token,'/user/all/richmenu',{...opts,missing:true})!==null)noGo();
+ return {created:24,images:6,aliases:24,linked:0,defaultSet:false};
+}
+module.exports={prepareAttendanceMenus,recoverRenameAliases,inspectRenameCatalog,inspectRenameMain,renameRequest,prepareEntryMenus,provisionRegistrationSky,renderSky,prepareV9,linkV9,prepareV8,linkV8,prepareV7,linkV7,prepareV6,linkV6,render,provision,prepareV2,linkV2,prepareV3,linkV3,prepareV4,linkV4,prepareV5,linkV5,checkPng};
