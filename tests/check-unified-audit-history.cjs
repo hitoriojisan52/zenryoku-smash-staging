@@ -3,11 +3,11 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const {DatabaseSync}=require('node:sqlite');
 (async()=>{
- const {buildAuditV2Query,projectAuditV2,auditEntrySchemaQuery,auditEntrySchemaState}=await import('../d1-staging/app-native/developer-audit.mjs');
+ const {buildAuditV2Query,projectAuditV2,auditEntrySchemaQuery,auditEntrySchemaState,auditReadWitnessSql,readAuditHistory}=await import('../d1-staging/app-native/developer-audit.mjs');
  const db=new DatabaseSync(':memory:');
  const sql=[
  'CREATE TABLE members(member_id TEXT PRIMARY KEY,display_name TEXT,name_kana TEXT,active INTEGER,is_admin INTEGER,line_user_id TEXT)',
- 'CREATE TABLE app_developer_accounts(member_id TEXT,elevated INTEGER)',
+ 'CREATE TABLE app_developer_accounts(member_id TEXT,elevated INTEGER,role_version INTEGER,phrase_hash TEXT)',
  'CREATE TABLE duty_teams(team_id TEXT,active INTEGER)',
  'CREATE TABLE team_memberships(team_id TEXT,member_id TEXT,active INTEGER)',
  'CREATE TABLE withdrawal_history(member_id TEXT,display_name TEXT,state TEXT)',
@@ -65,7 +65,7 @@ const {DatabaseSync}=require('node:sqlite');
  const registration=run({...request,scope:'all',memberId:null,group:'member'}).map(projectAuditV2);assert.equal(registration.length,1);assert.equal(registration[0].actor,'登録前の申請者');
  assert.throws(()=>buildAuditV2Query({}, {...request,before:{at:'',source:'core',cursor:1}},now));
  assert.throws(()=>buildAuditV2Query({}, {...request,group:'x'},now));
- const entryTables=db.prepare(auditEntrySchemaQuery()).all();assert.equal(auditEntrySchemaState(entryTables),true);assert.equal(auditEntrySchemaState([]),false);assert.throws(()=>auditEntrySchemaState(entryTables.slice(1)));
+ const entryTables=db.prepare(auditEntrySchemaQuery()).all();assert(!auditEntrySchemaQuery().includes('pragma_'));assert.equal(auditEntrySchemaState(entryTables.filter(x=>x.name!=='app_entry_schedule_notice_delivery')),'legacy');assert.equal(auditEntrySchemaState(entryTables),true);assert.equal(auditEntrySchemaState([]),false);assert.throws(()=>auditEntrySchemaState(entryTables.filter(x=>x.name!=='app_entry_operations')));
  const smashOnly=buildAuditV2Query({}, {...request,group:'smash'},now);assert(!smashOnly.tables.includes('operation_audit'));assert(!smashOnly.tables.some(x=>x.startsWith('app_entry_')));
  const sysTournament=buildAuditV2Query({}, {...request,scope:'system',memberId:null,group:'tournament'},now);assert.equal(sysTournament.sql,null);
  // Use the exact approved empty production definitions offline; no live DB or write credentials.
@@ -75,10 +75,24 @@ const {DatabaseSync}=require('node:sqlite');
  for(const scope of ['member','all','system'])for(const group of ['all','smash','tournament','notification','other']){const req={...request,scope,memberId:scope==='member'?'MEM-1':null,group};const query=buildAuditV2Query({},req,now,false);if(query.sql){assert(!query.tables.some(x=>x.startsWith('app_entry_')));assert.equal(real.prepare(query.sql).all(...query.args).length,0);}}
  // Adding the real entry schema to the same offline DB proves optional stage compatibility.
  real.exec(fs.readFileSync('d1-staging/app-native/tournament-entry-schema-candidate.sql','utf8'));
+ assert.equal(auditEntrySchemaState(real.prepare(auditEntrySchemaQuery()).all()),'legacy');
+ const legacyQ=buildAuditV2Query({}, {...request,scope:'all',memberId:null},now,'legacy');assert(!legacyQ.tables.includes('app_entry_schedule_notice_delivery'));assert.equal(real.prepare(legacyQ.sql).all(...legacyQ.args).length,0);
  real.exec('BEGIN');real.exec(require('../scripts/tournament-entry-deployment-witness.cjs').migrationSql());real.exec('COMMIT');
  assert.equal(auditEntrySchemaState(real.prepare(auditEntrySchemaQuery()).all()),true);
  for(const scope of ['member','all','system']){const q=buildAuditV2Query({}, {...request,scope,memberId:scope==='member'?'MEM-1':null},now,true);assert.equal(real.prepare(q.sql).all(...q.args).length,0);}
- real.close();
+ const emptyWitness=real.prepare(auditReadWitnessSql(now,true)).get();assert.equal(emptyWitness.n,0);assert.equal(emptyWitness.invalid_n,0);real.close();
+ const witness=db.prepare(auditReadWitnessSql(now,true)).get();assert.equal(witness.n,51);assert.equal(witness.unique_n,51);assert.equal(witness.invalid_n,0);
+ const sub='U'+'a'.repeat(32);db.prepare('UPDATE members SET line_user_id=? WHERE member_id=?').run(sub,'MEM-1');
+ db.prepare('INSERT INTO app_developer_accounts VALUES(?,?,?,?)').run('MEM-1',1,1,'b'.repeat(64));
+ const adapter={prepare(sql){return {bind(...args){return {sql,args,first:async()=>db.prepare(sql).get(...args)||null};}};},async batch(stmts){return stmts.map(({sql,args})=>({success:true,results:db.prepare(sql).all(...args)}));}};
+ const args={db:adapter,verifiedLineSubject:sub,body:{...request,scope:'all',memberId:null},developerEnabled:true,now};
+ const api=await readAuditHistory(args);assert.equal(api.data.version,2);assert.equal(api.data.entries.length,50);assert.equal(api.data.entryHistoryAvailable,true);assert(!JSON.stringify(api).includes(sub));
+ await assert.rejects(()=>readAuditHistory({...args,verifiedLineSubject:'U'+'c'.repeat(32)}),{code:'forbidden'});
+ const denied={...adapter,async batch(){throw Error('raw secret error');}};
+ await assert.rejects(()=>readAuditHistory({...args,db:denied}),{code:'unavailable',detail:'AUDIT_SCHEMA_READ'});
+ db.exec('DROP TABLE app_entry_schedule_notice_delivery');const legacyApi=await readAuditHistory(args);assert.equal(legacyApi.data.entryHistoryPartial,true);assert.equal(legacyApi.data.entries.length,50);
+ db.exec('CREATE TABLE app_entry_schedule_notice_delivery(at_raw TEXT,status TEXT,recipient_count INTEGER)');
+ console.log('audit authenticated fictional handler, legacy catalog, safe diagnostic and aggregate witness PASS');
  // All source projections and claims: fabricated data only; raw IDs/hash/file contents never returned.
  const project=(source,operation,result_json,actor_member_id='MEM-1',extra={})=>projectAuditV2({source,operation,result_json:JSON.stringify(result_json),actor_member_id,actor_name:'架空太郎',timestamp_raw:at,...extra});
  const projections=[
