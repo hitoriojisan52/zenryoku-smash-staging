@@ -4,6 +4,8 @@
 
 ## 作業再開
 
+- **RECEIPT-OPTIONAL-20261203 GEN16 (#874)**: GEN15 CI4/4。実stage bridgeの固定先行証明器への直接接続、未pin時はfake callback/外部通信を拒否する実bridge回帰追加。実起動・実pin・complete quota admission/先行#872配備は未完、CI別判定。#745調査は反復しない。
+
 - **RECEIPT-OPTIONAL-20261203 GEN15 (#874)**: GEN14 CI4/4、#872 GEN31 CI2/2。先行flag OFF runの固定証明器を事前実装、実run pinなしでは拒否。実merge・実job・main ancestry・介入/混在/再実行拒否のfixture追加。#745障害調査を反復せず、先行#872有効化と#874実flag OFF配備後のpin・実workflow/complete quota admission結線は未完。実配備なし、CI別確認。
 
 - **TITLE-UNIFY-20261203 DONE（検証）**：[#833 実機7/7](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/833#issuecomment-7363623167)、CI4/4、#839 Worker/Pages配備成功、2026/12/03 09:48受入。20px/26px・ガチャ/確認popup除外。本番別承認。
