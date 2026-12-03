@@ -14,7 +14,9 @@
    if(!currentReview(epoch))return;
    const messages={verified_unattached:'保存されたファイルを照合できました。収支への添付は未確定です。再登録しないでください。',unknown:'ファイルを確認できません。保存されていないとは断定できません。再登録しないでください。',unverifiable:'ファイルの整合性を確認できません。再登録・削除しないでください。'};
    if(v?.readOnly!==true||v.operationId!==item.operationId||!Object.hasOwn(messages,v.status))throw Error('照合結果を確認できません。');
-   note.textContent=messages[v.status];
+   const d=v.diagnostic,observations={none:'保存先に該当ファイルなし',active:'保存先に該当ファイルあり',trashed:'ゴミ箱に該当ファイルあり',ambiguous:'該当ファイルが複数または検索未完了'},fences={none:'保存処理の記録なし（期限切れの場合を含む）',unknown:'保存処理の結果不明記録あり',done:'保存完了記録あり',unrecognized:'保存処理の記録を判定できません'};
+   const evidence=d&&Object.keys(d).length===2&&Object.hasOwn(observations,d.observation)&&Object.hasOwn(fences,d.fence)?'／ '+observations[d.observation]+'／ '+fences[d.fence]+'。':'';
+   note.textContent=messages[v.status]+evidence;
   });}catch(e){if(currentReview(epoch))await w.SMStageUX.showError(e);}finally{button.disabled=false;}
  }
  async function load(after=null,append=false){

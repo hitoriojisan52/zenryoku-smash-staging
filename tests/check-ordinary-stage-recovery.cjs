@@ -43,7 +43,7 @@ const fixture=(runs=[current,prior],js=jobs)=>{const calls=[];return {calls,fetc
  await assert.rejects(()=>verifyStoppedRuns(env,cross({interval:{total_count:3,workflow_runs:[current,oldPrior]}})),/RECOVERY_NOT_PROVEN/);
  await assert.rejects(()=>verifyStoppedRuns(env,cross({prior:[oldPrior,{...oldPrior,id:100,run_number:99,conclusion:'success'}]})),/RECOVERY_NOT_PROVEN/);
  await assert.rejects(()=>verifyStoppedRuns(env,cross({jobs:jobs.map(j=>j.name==='manual-new-business-stage-only'?{...j,steps:[mainGate,proofGate,gate,{...action,conclusion:'success'}]}:j)})),/RECOVERY_NOT_PROVEN/);
- for(const marker of ['approved-receipt-activation-20261124:','APPROVED-ENTRY-CORE-20261129:','recover-developer-20261126:','inspect-match-fixture-20261125:','receipt-pdf-performance-20261124:']){
+ for(const marker of ['approved-receipt-activation-20261124:','APPROVED-ENTRY-CORE-20261129:','recover-developer-20261126:','inspect-match-fixture-20261125:','receipt-pdf-performance-20261124:','receipt-safe-recovery-20261203:','unknown-future-activation:']){
   await assert.rejects(()=>verifyStoppedRuns(env,fixture([current,{...prior,head_commit:{message:marker}}])),/RECOVERY_NOT_PROVEN/);
  }
  for(const f of [{filename:'scripts/d1-quota-preflight.cjs',status:'modified',sha:'c'.repeat(40)},{filename:'.github/workflows/ai-approved-actions.yml',status:'modified',sha:'c'.repeat(40)}])await assert.rejects(()=>verifyStoppedRuns(env,cross({diff:{...comparison,files:[f]}})),/RECOVERY_NOT_PROVEN/);

@@ -4,7 +4,7 @@
 
 ## 作業再開
 
-- **ORDINARY-RECOVERY-20261203 GEN3（承認済）**：基準 `c6bbdad7`、`fix/ordinary-recovery-ancestor-20261203`、[#840](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/840)。#833 run47000747739 quota NO_DATA・実配備skip。祖先版/限定差分/最新停止run/全先行未変異を証明し、通常90%/NO_DATA/排他/特例保護維持。CI・独立保全・実復旧は別判定。
+- **ORDINARY-RECOVERY-20261203 GEN4（承認済）**：基準 `c6bbdad7`、`fix/ordinary-recovery-ancestor-20261203`、[#840](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/840)。#833 run47000747739 quota NO_DATA・実配備skip。祖先版/限定差分/最新停止run/全先行未変異を証明し、通常90%/NO_DATA/排他/特例保護維持。CI・独立保全・実復旧は別判定。
 
 - **TITLE-UNIFY-20261203**：[#833](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/833) `13af54b3` 統合、候補CI4/4、Pages成功、Worker NO_DATA停止。20px/26px・ガチャ/確認popup除外。復旧後の実機受入待ち。[仕様](SKY_PREMIUM_SPORT_UI.md)。
 
@@ -17,6 +17,7 @@
 | マイ☆スマッシュ [#663](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/663) | A案採用。N/R素材は別作業 Draft #685 で継続。#700 は差分検証専用。既存カードID・所持/履歴・確率を維持し、本人による初回80種更新の実施状況を確認してから結合。 [確定仕様](MY_SMASH_SPEC.md) |
 | 領収書管理 | #741/#742 検証有効化、画面確認済み。実ファイル整理は個別承認。自律開発の初回試行で、権限失効通知時に領収書管理を閉じ、一括整理の後続送信を止め、ページ追加・一括整理・照合後のキーボードフォーカスを改善。評価・検証証跡は[試行PR #788](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/788)を参照。分類・結果不明時の照合・一括停止を保持。[確定仕様](RECEIPT_MANAGEMENT_SPEC.md) |
 | 検証領収書ACL恒久対策 [#829](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/829) | STAGE-RECEIPT-ACL-FIX-20261203、GEN3、基準 `15759e5`（#828統合追従）、専用 `fix/stage-receipt-acl-20261203`。ユーザー2026/12/03承認。既存ACL digestから保管所有者のみ移行、現ACLの安全条件と実効権限、ファイル共有の逸脱拒否、署名済み限定理由。既存本番生成物の完全一致を維持。本番/実データ/共有操作禁止。候補CI・無料枠・排他・配備は別判定。詳細Issue #829。 |
+| 領収書保存失敗復旧 [#838](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/838) | RECEIPT-SAFE-RECOVERY-20261203 / GEN2、基準 `c6bbdad7`、専用 `fix/receipt-safe-recovery-20261203`、PR #839。第1候補CI6/6、保存前読取preflight・対象限定診断・通常配備内で一回だけ既存incidentの限定読取照合。結果不明保護、現行監査/トリガー、会計・本番維持。第2段階の非保存終端・保存済未添付復旧は未完了。実データ変更別承認。 |
 | Actions自動起動 [#789](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/789) | AI-ACTIONS-AUTO-20261203 GEN1、2026-12-03ユーザー承認。既存Issueコメント→固定offline continuity実行、最新main/本人所有者イベント/対象版/単回/読取権限のみ。外部環境・任意workflow・実データ・Secrets・権限変更禁止。候補CI→統合→一回の実起動/ログ照合、実配備経路は別承認・別ゲート。 |
 | AI自律開発 [#785](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/785) | 開発と独立評価、担当交代、並行作業の方針と実績はPRと[継続ポリシー](DEVELOPMENT_CONTINUITY_POLICY.md)を参照。 |
 | 参加連絡・日程確認 | #807 `a53c7f8` CI4/4・Worker/Pages成功・実機8/8、#809 `bbaac27f` CI4/4・配備成功・実機4/4。DONE（検証）。[確認・完了記録](ATTENDANCE_CALENDAR_20261202.md)。本番別承認。 |

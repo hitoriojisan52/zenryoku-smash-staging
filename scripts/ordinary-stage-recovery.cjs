@@ -65,9 +65,10 @@ async function verifyStoppedRuns(env,{fetcher=fetch,token=env.GH_TOKEN,sourceId=
  }
  if(!prior.length||String(prior[0].id)!==sourceId||prior.some(r=>r.workflow_id!==current.workflow_id||r.run_number>=current.run_number||r.status!=='completed'||r.conclusion!=='failure'))fail();
  // Do not treat a failed special activation as an ordinary deployment.
- // Push markers in the stage workflow are case-insensitive. A prior
+ // Only conventional merge titles are accepted for prior pushes; reserved
+ // or future custom activation markers cannot be replayed. A prior
  // dispatch must itself have passed the ordinary recovery proof.
- const ordinaryPush=r=>typeof r?.head_commit?.message==='string'&&r.head_commit.message.length>0&&!/^(approved-|recover-|inspect-|receipt-pdf-)/i.test(r.head_commit.message);
+ const ordinaryPush=r=>typeof r?.head_commit?.message==='string'&&/^Merge (?:PR|pull request) #[1-9][0-9]*(?:[: \n]|$)/.test(r.head_commit.message);
  if(prior.some(r=>r.event==='push'&&!ordinaryPush(r)))fail();
  const expectedJobs=new Set(['offline-safety','quota-preflight','receipt-discovery-key','receipt-discovery','manual-new-business-stage-only']);
  for(const r of prior){

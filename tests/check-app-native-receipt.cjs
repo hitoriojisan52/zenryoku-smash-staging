@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),{DatabaseSync}=require('node:sqlite');
 (async()=>{
- const {uploadReceipt,readReceipt,normalizeReceipt,verifyReceiptCustody,lookupReceipt,listReceiptReview,inspectReceiptReview,trashSupersededReceipt,reconcileReceiptTrash,previewSupersededReceipt,listReceiptManagement}=await import('../d1-staging/app-native/receipt.mjs');
+ const {preflightReceipt,uploadReceipt,readReceipt,normalizeReceipt,verifyReceiptCustody,lookupReceipt,listReceiptReview,inspectReceiptReview,trashSupersededReceipt,reconcileReceiptTrash,previewSupersededReceipt,listReceiptManagement}=await import('../d1-staging/app-native/receipt.mjs');
  const s=new DatabaseSync(':memory:');
  s.exec('PRAGMA foreign_keys=ON');
  for(const p of ['d1-staging/migrations/0002_business_skeleton.sql','d1-staging/phase38/app-native-candidate.sql','d1-staging/phase39/initialization-guards-candidate.sql','d1-staging/app-native/schedule-confirm-guards-candidate.sql','d1-staging/app-native/schedule-delete-guards-candidate.sql'])s.exec(fs.readFileSync(path.join(__dirname,'..',p),'utf8'));
@@ -21,7 +21,14 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
  await assert.rejects(()=>upl(b,{verifiedLineSubject:ordinary}));
  await assert.rejects(()=>upl({...b,mimeType:'image/png'}));
  assert.equal(count,0);
- const before=row(b.rowId);
+ const before=row(b.rowId);const auditBefore=s.prepare('SELECT COUNT(*) n FROM operation_audit').get().n;
+ let probes=0;const probe=async()=>{probes++;return {ready:true,storage:'approved-receipt-folder',revision:'receipt-management-v3',trashSupported:true}};
+ const preflight=(body,extra={})=>preflightReceipt({...args,body,store:{...store,probe},...extra});
+ const preflightBody={rowId:b.rowId,expectedVersion:1};
+ assert.deepEqual((await preflight(preflightBody)).data,{readOnly:true,ready:true,rowId:b.rowId,version:1});
+ await assert.rejects(()=>preflight(preflightBody,{verifiedLineSubject:ordinary}));await assert.rejects(()=>preflight({...preflightBody,expectedVersion:2}));assert.equal(probes,1);
+ await assert.rejects(()=>preflight(preflightBody,{store:{probe:async()=>{throw Object.assign(Error('fictional'),{receiptReason:'RECEIPT_SHARING'})}}}),e=>e.code==='unavailable'&&e.detail==='RECEIPT_SHARING');
+ await assert.rejects(()=>preflight(preflightBody,{store:{probe:async()=>({ready:true})}}));assert.deepEqual(row(b.rowId),before);assert.equal(s.prepare('SELECT COUNT(*) n FROM operation_audit').get().n,auditBefore);assert.equal(count,0);
  const first=await upl(b);assert.deepEqual(first.data,{rowId:b.rowId,version:2,receiptAttached:true,replaced:false});
  const after=row(b.rowId);assert.equal(after.version,2);assert.equal(after.balance_yen,before.balance_yen);assert.equal(after.expense_yen,before.expense_yen);
  assert.deepEqual(await upl(b),first);assert.equal(count,1);assert.equal(reads,0);
@@ -55,6 +62,10 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
  await assert.rejects(()=>listReceiptReview({...args,verifiedLineSubject:ordinary,body:{after:null}}));
  await assert.rejects(()=>inspectReceiptReview({...args,verifiedLineSubject:ordinary,body:{operationId:other.operationId}}));
  await assert.rejects(()=>inspectReceiptReview({...args,body:{operationId:second.operationId}}));
+ const detailed=await inspectReceiptReview({...args,receiptRecoveryDiagnostics:true,store:{...store,find:async p=>{assert.equal(p.diagnose,true);return {status:'unknown',diagnostic:{fence:'none',observation:'none'}}}},body:{operationId:other.operationId}});
+ assert.deepEqual(detailed.data,{readOnly:true,operationId:other.operationId,status:'unknown',diagnostic:{fence:'none',observation:'none'}});
+ const invalid=await inspectReceiptReview({...args,receiptRecoveryDiagnostics:true,store:{...store,find:async()=>({status:'unknown',diagnostic:{fence:'none',observation:'none',secret:'private'}})},body:{operationId:other.operationId}});assert.equal(invalid.data.status,'unverifiable');assert.equal(invalid.data.diagnostic,undefined);
+ await assert.rejects(()=>preflight({rowId:other.rowId,expectedVersion:1}));assert.equal(probes,1);
  assert.equal(snapshot(),pre);assert.equal(count,3);
  const {changeLedger}=await import('../d1-staging/app-native/ledger.mjs');
  const del={operationId:'OP-RECEIPT-DEL001',action:'delete',rowId:b.rowId,expectedVersion:3};

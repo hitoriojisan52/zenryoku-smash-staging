@@ -442,6 +442,8 @@ jobs:
           node -e 'const {requireOrdinaryQuota,ordinaryQuotaFailureCode}=require("./scripts/d1-quota-preflight.cjs"); requireOrdinaryQuota({account:process.env.ZS_APP_STAGE_ACCOUNT_ID,token:process.env.ZS_APP_STAGE_ANALYTICS_TOKEN,env:process.env}).catch(e=>{console.error(ordinaryQuotaFailureCode(e));process.exitCode=1;});'
       - name: Dedicated approved stage action
         env:
+          # One read-only observation, within the existing ordinary quota/target gate.
+          ZS_RECEIPT_RECOVERY_DIAGNOSE: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'receipt-safe-recovery-20261203:') && 'receipt-safe-recovery-20261203' || '' }}
           ZS_APP_STAGE_ANALYTICS_TOKEN: ${{ (env.ZS_APP_STAGE_ENTRY_UPGRADE == '20261130-entry-upgrade-approved' || env.ZS_APP_STAGE_ENTRY_HEADROOM == 'approved-smash-pool-fix-deploy-20261201') && secrets.ZS_APP_STAGE_ANALYTICS_TOKEN || '' }}
         run: |
           if [ -n "$ZS_APP_STAGE_ENTRY_HEADROOM" ] || { [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ "$ZS_APP_STAGE_MODE" = update-schedule ]; }; then test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"; fi
