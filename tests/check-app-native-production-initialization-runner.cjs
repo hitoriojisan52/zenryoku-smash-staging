@@ -1,6 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),{DatabaseSync}=require('node:sqlite');
-const {createClosedUploadExecutor,createClosedVersionExecutor,createConfirmedClosedVersionExecutor,createClosedActivationExecutor,createConfirmedClosedActivationExecutor,verifyPrivateInputs,buildPrivateManifest,prepareConfirmedPrivateManifest,verifyReceiptSource,verifyRecordedEvidence,readRecordedEvidence}=require('../scripts/app-native-production-initialization-runner.cjs');
+const {createClosedUploadExecutor,createClosedVersionExecutor,createConfirmedClosedVersionExecutor,createClosedActivationExecutor,createConfirmedClosedActivationExecutor,createPublicationExecutor,createReplacementExecutor,createRouteCloseExecutor,verifyPrivateInputs,buildPrivateManifest,prepareConfirmedPrivateManifest,verifyReceiptSource,verifyRecordedEvidence,readRecordedEvidence}=require('../scripts/app-native-production-initialization-runner.cjs');
 const {targetCommitment,workflow,environment,job}=require('../scripts/app-native-production-initialization-execution.cjs');
 const {buildPlan}=require('../scripts/app-native-production-schema.cjs');
 const {spec}=require('../scripts/app-native-production-target.cjs');
@@ -70,7 +70,7 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
 
  const exercise=async (variant,versionOnly=false)=>{
   const db=new DatabaseSync(':memory:');let current=null,puts=0,versionPosts=0,versionReads=0,sql=0,analytics=0,permitReads=0,receipts=0,lines=0;
-  let activation=false,activationPosts=0,activeDeployment=null,activePack=null;
+  let activation=false,activationPosts=0,activeDeployment=null,activePack=null,phase=0,routeOn=false,publicationPosts=0,closurePosts=0,replacementPosts=0,closeRecord=null;
   const activationRunId=runId+1,activationRunNumber=runNumber+1;
   const versionId='bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',versionOperation='closed-version-create';
   const selectedOperation=versionOnly?versionOperation:operation;
@@ -83,7 +83,8 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
    const githubFetcher=async(url,o)=>{
     assert.equal(o.method,'GET');
     if(url.endsWith('/issues/comments/'+id)){permitReads++;return new Response(JSON.stringify(variant==='revoked'&&permitReads>1?{...selectedComment,body:'revoked'}:selectedComment))}
-    assert.ok(url.endsWith('/actions/runs/'+(activation?activationRunId:runId)));return new Response(JSON.stringify(activation?{...run,id:activationRunId,run_number:activationRunNumber}:run));
+    if(closeRecord&&url.endsWith('/issues/comments/'+(id+1)))return new Response(JSON.stringify(closeRecord));
+    assert.ok(url.endsWith('/actions/runs/'+(runId+phase)));return new Response(JSON.stringify({...run,id:runId+phase,run_number:runNumber+phase}));
    };
    const fetcher=async(url,o)=>{
     const method=o.method;assert.equal(o.redirect,'manual');assert.equal(o.headers.authorization,'Bearer '+token);
@@ -95,11 +96,25 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
     }
     if(url.startsWith(root+'zones?'))return reply([],{page:1,count:0,total_count:0,total_pages:0});
     const p=url.slice(prefix.length),wid=variant==='target'?'e'.repeat(32):workerId;
-    const w={name:spec.worker,id:wid,deployed_on:activeDeployment?new Date(now).toISOString():current&&!versionOnly?'deployed':null,subdomain:{enabled:variant==='public',previews_enabled:false},observability:{enabled:variant==='observability'},logpush:false},d={name:spec.database,uuid:databaseId,num_tables:59},page={page:1,count:1,total_count:1};
+    const w={name:spec.worker,id:wid,deployed_on:activeDeployment?new Date(now).toISOString():current&&!versionOnly?'deployed':null,subdomain:{enabled:variant==='public'||routeOn,previews_enabled:false},observability:{enabled:variant==='observability'},logpush:false},d={name:spec.database,uuid:databaseId,num_tables:59},page={page:1,count:1,total_count:1};
     if(method==='POST'&&p==='/workers/workers/'+wid+'/versions?deploy=false'){
      assert.equal(versionOnly,true);versionPosts++;assert.equal(permitReads,2);
      const body=JSON.parse(o.body);assert.equal(body.cache_options.enabled,false);assert.equal(body.bindings.find(b=>b.name==='APP_NATIVE_BUSINESS_ENABLED').text,'false');
      current=body;if(variant==='lost')throw Error('unknown');return reply({id:variant==='bad-ack'?'invalid':versionId});
+    }
+    if(method==='PATCH'){
+     assert.equal(p,'/workers/workers/'+wid);assert.equal(permitReads,2);
+     const body=JSON.parse(o.body);assert.deepEqual(body,{subdomain:{enabled:phase===2,previews_enabled:false}});
+     assert.ok(phase===2||phase===3);if(phase===2)publicationPosts++;else closurePosts++;
+     routeOn=body.subdomain.enabled;
+     return reply({...w,subdomain:{enabled:routeOn,previews_enabled:false}});
+    }
+    if(method==='PUT'&&phase===4){
+     replacementPosts++;assert.equal(p,'/workers/scripts/'+spec.worker);assert.equal(permitReads,2);assert.equal(routeOn,false);
+     const metadata=JSON.parse(await o.body.get('metadata').text());
+     assert.deepEqual(metadata.bindings,[]);
+     activePack={metadata,modules:{[metadata.main_module]:await o.body.get(metadata.main_module).text()}};
+     return reply({id:spec.worker});
     }
     if(method==='PUT'){
      assert.equal(versionOnly,false);
@@ -152,12 +167,32 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
    if(['ok','activation-lost','activation-wrong-witness'].includes(variant)){
     const r=await execute();eq(r.state,versionOnly?'closed-version-verified':'closed-upload-verified');eq(r.targetHash,permit.targetHash);eq(r.publicationAllowed,false);eq(r.deploymentAllowed,false);eq(puts,versionOnly?0:1);eq(versionPosts,versionOnly?1:0);eq(versionReads,versionOnly?1:0);eq(sql,3);eq(analytics,2);eq(lines,1);eq(receipts,1);
     if(versionOnly){eq(r.versionWitness.runId,runId);eq(r.versionWitness.targetHash,permit.targetHash);eq(r.versionWitness.commitment.length,64);eq(JSON.stringify(r.versionWitness).includes(versionId),false);
-     activation=true;permitReads=0;selectedComment={...comment,body:JSON.stringify({...permit,runNumber:activationRunNumber,operation:'closed-version-deploy'})};
+     activation=true;phase=1;permitReads=0;selectedComment={...comment,body:JSON.stringify({...permit,runNumber:activationRunNumber,operation:'closed-version-deploy'})};
      const actEvent={...event,inputs:{...event.inputs,operation:'closed-version-deploy'}};
      const act=createClosedActivationExecutor({...inputs,env:{...env,GITHUB_RUN_ID:String(activationRunId),GITHUB_RUN_NUMBER:String(activationRunNumber)},event:actEvent,line,witness:variant==='activation-wrong-witness'?{...r.versionWitness,commitment:'a'.repeat(64)}:r.versionWitness,read,clock:()=>now,proveMain:()=>true,githubFetcher,fetcher});
      if(variant==='activation-lost'){await reject(act,/RESULT_UNKNOWN_NO_RETRY/);eq(activationPosts,1)}
      else if(variant==='activation-wrong-witness'){await reject(act,/VERSION_WITNESS/);eq(activationPosts,0)}
-     else{const result=await act();eq(result.state,'closed-deployment-verified');eq(result.publicationAllowed,false);eq(result.activationWitness.runId,activationRunId);eq(result.activationWitness.versionWitness,r.versionWitness);eq(activationPosts,1);eq(sql,6);eq(analytics,4)}
+     else{const result=await act();eq(result.state,'closed-deployment-verified');eq(result.publicationAllowed,false);eq(result.activationWitness.runId,activationRunId);eq(result.activationWitness.versionWitness,r.versionWitness);eq(activationPosts,1);eq(sql,6);eq(analytics,4);
+      if(variant==='ok'){
+       const runEnv=(p,a)=>({...env,GITHUB_RUN_ID:String(runId+p),GITHUB_RUN_NUMBER:String(runNumber+p),ZS_APP_PROD_INITIALIZATION_APPROVAL:a});
+       const runEvent=(operation,approval,extra={})=>({...event,inputs:{...event.inputs,operation,approval,...extra}});
+       const select=(p,operation,approval)=>{phase=p;permitReads=0;selectedComment={...comment,body:JSON.stringify({...permit,runNumber:runNumber+p,operation,approval})}};
+       const closeApproval='production-initialization-close',pubApproval='production-initialization-publish';
+       closeRecord={...comment,id:id+1,body:JSON.stringify({...permit,runNumber:runNumber+3,operation:'close-route',approval:closeApproval})};
+       select(2,'publish-initialization',pubApproval);
+       const pub=createPublicationExecutor({...inputs,env:runEnv(2,pubApproval),event:runEvent('publish-initialization',pubApproval,{owner_ready:'true',closure_record:String(id+1)}),line,witness:r.versionWitness,activationWitness:result.activationWitness,read,clock:()=>now,proveMain:()=>true,githubFetcher,fetcher});
+       eq((await pub()).state,'initialization-route-verified');eq(publicationPosts,1);eq(routeOn,true);eq(sql,9);eq(analytics,6);
+       await reject(pub,/REPEAT_NO_RETRY/);eq(publicationPosts,1);
+       select(3,'close-route',closeApproval);
+       const close=createRouteCloseExecutor({env:runEnv(3,closeApproval),event:runEvent('close-route',closeApproval),expectedTarget:target,clock:()=>now,proveMain:()=>true,githubFetcher,fetcher});
+       eq((await close()).state,'workers-dev-closed');eq(routeOn,false);eq(closurePosts,1);eq(sql,9);eq(analytics,6);
+       await reject(close,/REPEAT_NO_RETRY/);
+       select(4,'replace-closed',closeApproval);
+       const replace=createReplacementExecutor({...inputs,env:runEnv(4,closeApproval),event:runEvent('replace-closed',closeApproval),line,witness:r.versionWitness,activationWitness:result.activationWitness,read,clock:()=>now,proveMain:()=>true,githubFetcher,fetcher});
+       eq((await replace()).state,'closed-artifact-verified');eq(replacementPosts,1);eq(activePack.metadata.bindings,[]);eq(sql,9);eq(analytics,6);
+       await reject(replace,/REPEAT_NO_RETRY/);
+      }
+     }
      const count=activationPosts;await reject(act,/REPEAT_NO_RETRY/);eq(activationPosts,count);
     }
    }else{

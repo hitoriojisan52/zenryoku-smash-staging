@@ -1,0 +1,78 @@
+name: Production initialization (manual exact operation)
+run-name: "ZS production ${{ inputs.operation }}"
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        type: choice
+        options:
+          - closed-version-create
+          - closed-version-deploy
+          - publish-initialization
+          - close-route
+          - replace-closed
+        required: true
+      expected_sha:
+        type: string
+        required: true
+      approval:
+        type: string
+        required: true
+      approval_record:
+        type: string
+        required: true
+      witness_record:
+        type: string
+        required: false
+      closure_record:
+        type: string
+        required: false
+      owner_ready:
+        type: boolean
+        default: false
+        required: false
+permissions:
+  contents: read
+  actions: read
+  issues: read
+concurrency:
+  group: app-native-business-production
+  cancel-in-progress: false
+jobs:
+  execute:
+    if: >-
+      github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.event.repository.id == 1459765623 && github.actor_id == '357278270' && github.event.sender.id == 357278270 && github.ref == 'refs/heads/main' && github.run_attempt == '1' && inputs.expected_sha == github.sha && ((inputs.operation == 'closed-version-create' || inputs.operation == 'closed-version-deploy') && inputs.approval == 'production-initialization-deploy' || inputs.operation == 'publish-initialization' && inputs.approval == 'production-initialization-publish' && inputs.owner_ready || (inputs.operation == 'close-route' || inputs.operation == 'replace-closed') && inputs.approval == 'production-initialization-close')
+    environment: app-native-business-production
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Syntax check exact entrypoint
+        run: node --check scripts/app-native-production-initialization-workflow.cjs
+      - name: Install existing pinned metadata client
+        if: inputs.operation != 'close-route'
+        run: npm install --global --no-fund --no-audit --ignore-scripts @google/clasp@3.4.1
+      - name: Execute exact approved production operation
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ZS_APP_PROD_EXECUTION_ENVIRONMENT: app-native-business-production
+          ZS_APP_PROD_EXPECTED_SHA: ${{ inputs.expected_sha }}
+          ZS_APP_PROD_INITIALIZATION_APPROVAL: ${{ inputs.approval }}
+          ZS_APP_PROD_ACCOUNT_ID: ${{ secrets.ZS_APP_PROD_ACCOUNT_ID }}
+          ZS_APP_PROD_BOOTSTRAP_TOKEN: ${{ secrets.ZS_APP_PROD_BOOTSTRAP_TOKEN }}
+          ZS_APP_PROD_FREE_CONFIRMED: ${{ vars.ZS_APP_PROD_FREE_CONFIRMED }}
+          ZS_APP_PROD_SCOPE_CONFIRMED: ${{ vars.ZS_APP_PROD_SCOPE_CONFIRMED }}
+          ZS_APP_PROD_ZONE_SCOPE_CONFIRMED: ${{ inputs.operation != 'close-route' && vars.ZS_APP_PROD_ZONE_SCOPE_CONFIRMED || '' }}
+          ZS_APP_PROD_ZONE_READ_TOKEN: ${{ inputs.operation != 'close-route' && secrets.ZS_APP_PROD_ZONE_READ_TOKEN || '' }}
+          ZS_APP_PROD_ANALYTICS_TOKEN: ${{ inputs.operation != 'close-route' && secrets.ZS_APP_PROD_ANALYTICS_TOKEN || '' }}
+          ZS_APP_PROD_KEY_SEED: ${{ inputs.operation != 'close-route' && secrets.ZS_APP_PROD_KEY_SEED || '' }}
+          ZS_APP_PROD_GAS_CLASPRC_JSON: ${{ inputs.operation != 'close-route' && secrets.ZS_APP_PROD_GAS_CLASPRC_JSON || '' }}
+          ZS_APP_PROD_LINE_LOGIN_CHANNEL_SECRET: ${{ inputs.operation != 'close-route' && secrets.ZS_APP_PROD_LINE_LOGIN_CHANNEL_SECRET || '' }}
+          ZS_APP_PROD_OWNER_LINE_USER_ID: ${{ inputs.operation != 'close-route' && secrets.ZS_APP_PROD_OWNER_LINE_USER_ID || '' }}
+        run: node scripts/app-native-production-initialization-workflow.cjs
