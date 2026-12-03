@@ -26,6 +26,14 @@ function normalizeToolbars(assets){
   for(const id of ids){const b=button(s,id),prev=/prevmonth$/i.test(id),label=prev?'前月':'翌月';if(!b.endsWith('>'+label+'</button>'))throw Error('month label contract: '+id);s=s.replace(b,b.replace('>'+label+'</button>','>'+(prev?'‹ '+label:label+' ›')+'</button>'));}
   return s;
  });
+ // Short shared match title, including the guest QR route; preserve Sky art.
+ for(const page of ['match.html','match-view.html','guest.html'])edit(page,s=>{
+  const oldTitle='全力☆スマッシュ 対戦表',newTitle='全スマ対戦表';
+  const title=once(s,/<title>全力☆スマッシュ 対戦表<\/title>/,'match document title '+page);
+  const heading=once(s,/<h1\b[^>]*>[\s\S]*?<\/h1>/,'match heading '+page);
+  if(!heading.includes(oldTitle))throw Error('match heading label contract: '+page);
+  return s.replace(title,title.replace(oldTitle,newTitle)).replace(heading,heading.replace(oldTitle,newTitle));
+ });
  edit('registration.html',s=>{
   const row=once(s,/<div class="registration-actions"><button\b[^>]*\bid="registrationRefresh"[\s\S]*?<\/div>/,'registration actions');
   const title=once(s,/<h1\b[^>]*>[\s\S]*?<\/h1>/,'registration title');
