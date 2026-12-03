@@ -82,3 +82,5 @@
 - **リリース前品質改善 RELEASE-QA-20261202**：最小400dp必須・ユーザー承認済み。第1候補/残作業は [点検記録](RELEASE_QA_20261202.md)。統合/CI/検証配備は別確認。画像完成済み・大会休止・本番個別承認維持。
 
 - **QUOTA-GITHUB-READ-DIAGNOSTIC-20261203 GEN3 DONE**：#878〜880、main `47e6b3d5`、18:13 JST実測成功 run47073805687/job144139685095。旧slot例外終了、再送禁止。[実証記録](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/745#issuecomment-7373379154)、[GEN1〜3固定履歴](https://github.com/hitoriojisan52/zenryoku-smash-staging/blob/47e6b3d5937e69e9fc4a88c43f33552bbbd0c833/docs/ACTIVE_TASK.md)、独立Drive `1jm2dGeE4qzKd04Bm8TgumyywhJZn22q6Ndeo1ka6KRI`。後続#872/#874配備優先。
+
+- **MANAGEMENT-HEADER-ROSTER-20261204 GEN3（承認済・配備復旧）** — [#899](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/899) #900 main `f710a941`、Worker47159151290 前置MEMBER_STATE_INCONSISTENT（4集計違反）、Pages成功。代理登録の正当な起源・監査種別・自動欠席整合性検査修正、架空実API/SQLite回帰、独立保全後に通常配備。専用 `fix/proxy-attendance-witness-899`、本番・実データ・権限・安全ゲート不変。最新証跡はIssue参照。
