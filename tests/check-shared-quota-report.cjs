@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict');
 const {checkWorkerAnalytics}=require('../scripts/shared-worker-analytics.cjs');
-const {directReadMetrics,historicalDirectEstimate,recoveryReview,compareDeploymentReads}=require('../scripts/shared-quota-report.cjs');
+const {directReadMetrics,historicalDirectEstimate,recoveryReview,compareDeploymentReads,planningReview}=require('../scripts/shared-quota-report.cjs');
 const {verifyObservationBundle}=require('../scripts/shared-quota-evidence.cjs');
 const now=Date.parse('2026-12-03T06:27:35Z'),head='a'.repeat(40),repo='hitoriojisan52/zenryoku-smash-staging',repository={id:1459765623,full_name:repo};
 let n=0;const ck=x=>{assert.ok(x);n++};
@@ -70,6 +70,26 @@ function bundle(){
  const diff=compareDeploymentReads(before,after);ck(diff.state==='OBSERVED_COMPARISON'&&diff.savedReads===4313&&diff.coverage==='DIRECT_SQL_ONLY_NOT_CAUSAL_PROOF'&&!diff.remoteAuthorized);
  ck(compareDeploymentReads(before,before).state==='NOT_COMPARABLE');
  ck(compareDeploymentReads(before,{...after,log:after.log+'\n'+metrics}).state==='NOT_COMPARABLE');
+ const dargs={...input,run:d1run,jobs:{total_count:1,jobs:[d1job]},log:log(d1,queue,'ZS_STAGE_D1_QUOTA')};
+ const olderAt='2026-12-03T06:20:02.000Z',olderQueueAt='2026-12-03T06:20:01.000Z';
+ const olderRun={...d1run,id:788,display_title:d1run.display_title.replace('112 ','111 ')};
+ const olderJob={...d1job,run_id:788,id:900};
+ const older={...dargs,run:olderRun,jobs:{total_count:1,jobs:[olderJob]},jobId:900,log:row({...queue,runId:788,activeRunId:788,observedAt:olderQueueAt},'ZS_STAGE_D1_QUOTA_QUEUE',olderQueueAt)+'\n'+row({...d1,runId:788,requestId:111,observedAt:olderAt,rowsRead:2135241,rowsWritten:704},'ZS_STAGE_D1_QUOTA_OBSERVATION',olderAt)};
+ const p={observations:[dargs,older],deployments:[before,after],now:Date.parse(t)+1000,currentMain:head};
+ const v=planningReview(p);ck(v.state==='ADVISORY_REVIEW'&&v.d1.used===2400945&&v.d1.queue.pendingCount===0&&v.growth.rowsRead===265704&&v.growth.rowsWritten===56&&v.forecast==='UNKNOWN'&&v.unresolved.length===4&&!v.remoteAuthorized);
+ ck(v.history.state==='DIRECT_SQL_PLANNING_ESTIMATE'&&v.history.coverage==='PARTIAL_NOT_RESERVATION');
+ ck(planningReview({...p,now:Date.parse(t)+300001}).d1.state==='STALE_EVIDENCE');
+ ck(planningReview({...p,observations:[]}).d1.state==='NOT_CHECKED');
+ ck(planningReview({...p,observations:[dargs,dargs]}).state==='UNVERIFIED_INVENTORY');
+ ck(planningReview({...p,observations:[dargs,{...older,log:older.log.replace(fingerprint,'c'.repeat(64))}]}).state==='ACCOUNT_MISMATCH');
+ ck(planningReview({...p,currentMain:'d'.repeat(40)}).next==='VERIFY_CURRENT_REVISION');
+ const otherRun={...qr,id:790,display_title:qr.display_title.replace('112 ','113 ')},otherJob={...j,run_id:790,id:902};
+ const workerArgs={...input,run:otherRun,jobs:{total_count:1,jobs:[otherJob]},jobId:902,log:log({...observation,requestId:113,runId:790},{...queue,runId:790,activeRunId:790})};
+ const combined=planningReview({...p,observations:[dargs,older,workerArgs]});ck(combined.worker.used===4475&&combined.worker.billingExact===false&&combined.forecast==='UNKNOWN');
+ const failedD1={...d1, state:'NO_DATA'};delete failedD1.rowsRead;delete failedD1.rowsWritten;
+ const failedArgs={...dargs,run:{...d1run,conclusion:'failure'},jobs:{total_count:1,jobs:[{...d1job,conclusion:'failure',steps:d1job.steps.map(s=>s.number===4?{...s,conclusion:'failure'}:s)}]},log:log(failedD1,queue,'ZS_STAGE_D1_QUOTA')};
+ const stopped=planningReview({...p,observations:[older,failedArgs]});ck(stopped.d1.state==='NO_DATA'&&!('used'in stopped.d1)&&stopped.growth===null&&stopped.next==='DIAGNOSE_EXISTING_OBSERVATION');
+
 }
 
 (async()=>{await worker();report();bundle();console.log('PASS shared quota historical report and Worker observation: '+n+' cases')})().catch(e=>{console.error(e);process.exitCode=1});
