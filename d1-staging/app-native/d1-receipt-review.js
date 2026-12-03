@@ -2,7 +2,7 @@
 (function(w){
  'use strict';
  const $=id=>document.getElementById(id),open=$('d1ReceiptReviewOpen'),dlg=$('d1ReceiptReviewDialog'),list=$('d1ReceiptReviewRecords'),refresh=$('d1ReceiptReviewRefresh'),next=$('d1ReceiptReviewNext');
- let authorized=false,cursor=null,managementEnabled=false,closureEnabled=false,closeWorking=false,reviewEpoch=0;
+ let authorized=false,cursor=null,managementEnabled=false,closureEnabled=false,financeRecoveryEnabled=false,closeWorking=false,reviewEpoch=0;
  const currentReview=epoch=>authorized&&dlg.open&&epoch===reviewEpoch;
  const el=(tag,text)=>{const n=document.createElement(tag);n.textContent=text;return n;};
  async function inspect(item,note,button,closeButton){
@@ -45,6 +45,30 @@
    if(currentReview(epoch)){notice('保存結果不明のまま復旧処理を終了しました。元の操作は再送できません。','success');refresh.focus();}
   }
  }
+ function appendFinanceControls(card,kind){
+  if(!financeRecoveryEnabled)return;
+  const note=el('p',typeof kind==='string'?'操作：'+kind:'会計操作'),inspectButton=el('button','保存結果を照合'),closeButton=el('button','会計操作の復旧を終了');
+  inspectButton.type=closeButton.type='button';inspectButton.className='btn-blue';closeButton.className='btn-danger';closeButton.hidden=true;
+  const controls=el('div','');controls.className='modal-actions';controls.append(inspectButton,closeButton);card.append(note,controls);
+  async function act(close){
+   const epoch=reviewEpoch;if(!financeRecoveryEnabled||!currentReview(epoch)||closeWorking||manageWorking||w.SMStageUX.isBusy()||!card.isConnected||close&&closeButton.hidden)return;
+   closeWorking=true;inspectButton.disabled=closeButton.disabled=true;let sent=false;
+   try{
+    if(close&&!await w.SMD1UIConfirm?.ask({owner:dlg,title:'会計操作の復旧終了確認',message:'元の操作を永久に再実行できなくします。収支・集金・現金記録は変更しません。保存済みの場合はその結果を優先します。終了しますか？',action:'復旧処理を終了',danger:true}))return;
+    if(!currentReview(epoch)||!financeRecoveryEnabled||!card.isConnected)return;
+    closeButton.hidden=true;
+    await w.SMStageUX.run('会計操作を照合しています…',async()=>{
+     sent=true;const v=await w.SMD1Transport.call(close?'/api/finance/local-close':'/api/finance/local-inspect',{});
+     if(!currentReview(epoch))return;
+     const messages={committed:'保存済みです。集金管理に戻り、更新してください。',closed_unknown:'復旧処理を終了しました。元の操作は再送できません。集金管理に戻り、更新してください。',no_matching_record:'一致する保存記録がありません。管理者が確認して復旧を終了できます。',unverifiable:'保存記録を確認できません。再登録せず管理者に連絡してください。'};
+     if(!Object.hasOwn(messages,v?.status))throw Error('照合結果不明');
+     note.textContent=messages[v.status];closeButton.hidden=close||v.status!=='no_matching_record';if(['committed','closed_unknown'].includes(v.status))notice(messages[v.status],'success');
+    });
+   }catch(e){if(currentReview(epoch)&&sent){closeButton.hidden=true;note.textContent='結果を確認できません。再送せず、保存結果を照合してください。';}}
+   finally{closeWorking=false;inspectButton.disabled=closeButton.disabled=false;}
+  }
+  inspectButton.addEventListener('click',()=>void act(false));closeButton.addEventListener('click',()=>void act(true));
+ }
  async function load(after=null,append=false){
   if(!authorized||!dlg.open||closeWorking||w.SMStageUX.isBusy())return;
   const epoch=reviewEpoch;
@@ -80,6 +104,7 @@
      if(d.finance!=='none')card.append(el('p',d.finance==='pending'?'領収書とは別の会計操作記録が残っています。':'会計操作記録を判定できません。'));
      if(d.pending||d.noClaim||d.unknown||d.other||d.invalid||d.incomplete||d.finance!=='none')card.append(el('p','再登録・端末データ消去をせず、管理者に連絡してください。'));
      else card.append(el('p','未確認の端末記録はありません。'));
+     if(d.finance==='pending')appendFinanceControls(card,d.financeKind);
      list.append(card);
     }catch{if(currentReview(epoch))list.append(el('p','端末の保存状況を確認できませんでした。更新してください。'));}
    }
@@ -241,12 +266,13 @@
  }
  reload.addEventListener('click',()=>void manageLoad());more.addEventListener('click',()=>void manageLoad(true));bulk.addEventListener('click',()=>void dispose(manageRecords.filter(x=>x.state==='eligible'),bulk));
  w.SMD1ReceiptReview=Object.freeze({setup(actor){
-  const wasAuthorized=authorized,wasManagementEnabled=managementEnabled,wasClosureEnabled=closureEnabled;
+  const wasAuthorized=authorized,wasManagementEnabled=managementEnabled,wasClosureEnabled=closureEnabled,wasFinanceRecoveryEnabled=financeRecoveryEnabled;
   authorized=actor?.role==='admin'&&(actor?.developerFeaturesEnabled!==true||actor?.developerAvailable===true)&&actor?.receiptAvailable===true;
   managementEnabled=authorized&&actor?.receiptManagementAvailable===true;
   closureEnabled=managementEnabled&&actor?.receiptLegacyCloseAvailable===true;
+  financeRecoveryEnabled=closureEnabled&&actor?.financeRecoveryAvailable===true;
   section.hidden=!managementEnabled;open.hidden=!authorized;open.disabled=!authorized;
-  if((wasAuthorized&&!authorized)||(wasManagementEnabled&&!managementEnabled)||(wasClosureEnabled&&!closureEnabled)){
+  if((wasAuthorized&&!authorized)||(wasManagementEnabled&&!managementEnabled)||(wasClosureEnabled&&!closureEnabled)||(wasFinanceRecoveryEnabled&&!financeRecoveryEnabled)){
    resetReview();
    if(dlg.open)dlg.close(); // The shared confirmation dismisses when its owner closes.
   }
