@@ -1,0 +1,87 @@
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),{DatabaseSync}=require('node:sqlite');
+const {createClosedUploadExecutor,verifyPrivateInputs}=require('../scripts/app-native-production-initialization-runner.cjs');
+const {targetCommitment,workflow,environment,job}=require('../scripts/app-native-production-initialization-execution.cjs');
+const {buildPlan}=require('../scripts/app-native-production-schema.cjs');
+const {spec}=require('../scripts/app-native-production-target.cjs');
+const root=path.resolve(__dirname,'..'),read=p=>fs.readFileSync(path.join(root,p),'utf8');
+const repo='hitoriojisan52/zenryoku-smash-staging',repoId=1459765623,owner='hitoriojisan52',ownerId=357278270,revision='a'.repeat(40),account='b'.repeat(32),workerId='c'.repeat(32),databaseId='aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',token='t'.repeat(48),now=Date.parse('2026-12-03T01:00:00Z'),id=12345,runId=23456,workflowId=34567,runNumber=8;
+const target={accountId:account,workerId,databaseId},operation='closed-upload',approval='production-initialization-deploy';
+const privateTarget={revision,accountId:account,databaseId,origin:spec.origin,loginChannelId:'2012934945',messagingChannelId:'2012596717',fullLiffId:'2012934945-MPGHJQwN',receiptDeploymentId:'fixture-production-gas-deployment',receiptFolderId:'fixture-production-folder',legacyLine:{messagingChannelId:'2012596717',providerId:'2005805063',botBasicId:'@983lkprz',source:'confirmed-old-gas-official-account',approval:'20261202-legacy-official-account-only'},protected:{accountIds:['d'.repeat(32)],databaseIds:['bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'],origins:['https://stage.fictional.workers.dev'],channelIds:['2012602642','2012771887','2012782629','2012596717'],liffIds:['2012771887-50YzlwL5'],receiptDeploymentIds:['fixture-protected-gas-deployment'],receiptFolderIds:['fixture-protected-folder']}};
+const line={loginChannelId:privateTarget.loginChannelId,messagingChannelId:privateTarget.messagingChannelId,loginProviderId:'2005805063',messagingProviderId:'2005805063',loginAppType:'web',callback:spec.origin+'/d1-app/v1/auth/callback',ownerIdSource:'production-login-channel-basic-settings',protectedProviderIds:['2005805063']};
+const env={GITHUB_TOKEN:token,GITHUB_ACTIONS:'true',RUNNER_ENVIRONMENT:'github-hosted',GITHUB_REPOSITORY:repo,GITHUB_REPOSITORY_ID:String(repoId),GITHUB_ACTOR:owner,GITHUB_ACTOR_ID:String(ownerId),GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_RUN_ATTEMPT:'1',GITHUB_JOB:job,GITHUB_RUN_ID:String(runId),GITHUB_RUN_NUMBER:String(runNumber),GITHUB_WORKFLOW_REF:repo+'/'+workflow+'@refs/heads/main',GITHUB_SHA:revision,GITHUB_WORKFLOW_SHA:revision,ZS_APP_PROD_EXPECTED_SHA:revision,ZS_APP_PROD_EXECUTION_ENVIRONMENT:environment,ZS_APP_PROD_FREE_CONFIRMED:'true',ZS_APP_PROD_SCOPE_CONFIRMED:'true',ZS_APP_PROD_INITIALIZATION_APPROVAL:approval,ZS_APP_PROD_ACCOUNT_ID:account,ZS_APP_PROD_BOOTSTRAP_TOKEN:token,ZS_APP_PROD_ANALYTICS_TOKEN:token,ZS_APP_PROD_ZONE_READ_TOKEN:token,ZS_APP_PROD_ZONE_SCOPE_CONFIRMED:'true'};
+const user={id:ownerId,login:owner,type:'User'},repository={id:repoId,full_name:repo};
+const event={repository,sender:user,ref:'main',inputs:{approval_record:String(id),expected_sha:revision,operation,approval}};
+const permit={kind:'zs-production-initialization-permit-v1',revision,workflowId,runNumber,operation,approval,targetHash:targetCommitment(target),validUntil:new Date(now+3600000).toISOString()};
+const comment={id,issue_url:'https://api.github.com/repos/'+repo+'/issues/517',author_association:'OWNER',user,created_at:new Date(now-1000).toISOString(),updated_at:new Date(now-1000).toISOString(),body:JSON.stringify(permit)};
+const run={id:runId,workflow_id:workflowId,run_number:runNumber,run_attempt:1,event:'workflow_dispatch',head_branch:'main',head_sha:revision,path:workflow+'@main',status:'in_progress',conclusion:null,repository,head_repository:repository};
+const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLineUserId:'U'+'1'.repeat(32),lineSecret:'l'.repeat(32),seed:'s'.repeat(64)};
+(async()=>{
+ let n=0;const eq=(a,b)=>{assert.deepEqual(a,b);n++},reject=async(f,r)=>{await assert.rejects(f,r);n++},throws=(f,r)=>{assert.throws(f,r);n++};
+ eq(verifyPrivateInputs(inputs),permit.targetHash);
+ for(const x of [{privateTarget:{...privateTarget,loginChannelId:'9000000001',fullLiffId:'9000000001-abcdef'}},{expectedTarget:{...target,databaseId:'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'}},{ownerLineUserId:'invalid'},{seed:'short'}])throws(()=>verifyPrivateInputs({...inputs,...x}),/PRIVATE_/);
+ const exercise=async variant=>{
+  const db=new DatabaseSync(':memory:');let current=null,puts=0,sql=0,analytics=0,permitReads=0,receipts=0,lines=0;
+  try{
+   db.exec('PRAGMA foreign_keys=ON');for(const q of plan.batch)db.prepare(q.sql).all(...q.params);
+   if(variant==='schema')db.exec('CREATE TABLE runner_unexpected(x)');
+   const reply=(result,result_info)=>new Response(JSON.stringify({success:true,result,...(result_info?{result_info}:{})}));
+   const githubFetcher=async(url,o)=>{
+    assert.equal(o.method,'GET');
+    if(url.endsWith('/issues/comments/'+id)){permitReads++;return new Response(JSON.stringify(variant==='revoked'&&permitReads>1?{...comment,body:'revoked'}:comment))}
+    assert.ok(url.endsWith('/actions/runs/'+runId));return new Response(JSON.stringify(run));
+   };
+   const fetcher=async(url,o)=>{
+    const method=o.method;assert.equal(o.redirect,'manual');assert.equal(o.headers.authorization,'Bearer '+token);
+    const root='https://api.cloudflare.com/client/v4/',prefix=root+'accounts/'+account;
+    if(url===root+'graphql'){
+     analytics++;const q=JSON.parse(o.body);
+     if(q.query.includes('d1AnalyticsAdaptiveGroups'))return new Response(JSON.stringify({data:{viewer:{accounts:[{d1AnalyticsAdaptiveGroups:variant==='no-data'?[]:[{dimensions:{date:'2026-12-03'},sum:{rowsRead:10,rowsWritten:0}}]}]}}}));
+     return new Response(JSON.stringify({data:{viewer:{accounts:[{workersInvocationsAdaptive:variant==='worker-missing'?[]:[{sum:{requests:10}}]}]}}}));
+    }
+    if(url.startsWith(root+'zones?'))return reply([],{page:1,count:0,total_count:0,total_pages:0});
+    const p=url.slice(prefix.length),wid=variant==='target'?'e'.repeat(32):workerId;
+    const w={name:spec.worker,id:wid,deployed_on:current?'deployed':null,subdomain:{enabled:variant==='public',previews_enabled:false}},d={name:spec.database,uuid:databaseId,num_tables:59},page={page:1,count:1,total_count:1};
+    if(method==='PUT'){
+     puts++;assert.equal(p,'/workers/scripts/'+spec.worker);assert.equal(permitReads,2);
+     const metadata=JSON.parse(await o.body.get('metadata').text()),modules={};
+     for(const [k,v] of o.body.entries())if(k!=='metadata')modules[k]=await v.text();
+     assert.equal(metadata.bindings.find(x=>x.name==='APP_NATIVE_BUSINESS_ENABLED').text,'false');
+     current={metadata,modules};if(variant==='lost')throw Error('unknown');return reply({id:spec.worker});
+    }
+    if(method==='POST'){
+     sql++;assert.equal(p,'/d1/database/'+databaseId+'/query');const {batch}=JSON.parse(o.body);
+     assert.ok(batch.every(x=>x.sql.startsWith('SELECT ')&&!x.sql.includes('quota_probe')));
+     return reply(batch.map(x=>({success:true,results:db.prepare(x.sql).all(...x.params),meta:{rows_read:1,rows_written:0}})));
+    }
+    assert.equal(method,'GET');
+    if(p==='/workers/workers?page=1&per_page=100')return reply([w],page);
+    if(p==='/workers/workers/'+wid)return reply(w);
+    if(p==='/workers/subdomain')return reply({subdomain:spec.subdomain});
+    if(p==='/d1/database?page=1&per_page=100')return reply([d],page);
+    if(p==='/d1/database/'+databaseId)return reply(d);
+    if(p==='/workers/domains?service='+spec.worker)return reply([]);
+    if(p==='/workers/scripts')return reply([{id:spec.worker,routes:[]}]);
+    const tail=p.split('/workers/scripts/'+spec.worker)[1];
+    if(tail==='/schedules')return reply({schedules:[]});
+    if(tail==='/settings')return reply({bindings:(current?.metadata.bindings??[]).map(({text,...b})=>b.type==='secret_text'?b:{...b,...(text!==undefined?{text}:{})}),compatibility_date:current?.metadata.compatibility_date});
+    if(tail==='/secrets')return reply((current?.metadata.bindings??[]).filter(b=>b.type==='secret_text').map(b=>({name:b.name,type:b.type})));
+    if(tail==='/subdomain')return reply(w.subdomain);
+    if(tail==='/content/v2'){const f=new FormData();for(const [k,v] of Object.entries(current.modules))f.append(k,new Blob([v]),k.split('/').at(-1));return new Response(f)}
+    throw Error('unexpected path');
+   };
+   const execute=createClosedUploadExecutor({...inputs,event,read,clock:()=>now,proveMain:async()=>true,githubFetcher,fetcher,verifyLine:async()=>{lines++;return variant==='line'?{...line,loginProviderId:'9000000000'}:line},verifyReceipt:async()=>{receipts++;return variant!=='receipt'}});
+   if(variant==='ok'){
+    const r=await execute();eq(r.state,'closed-upload-verified');eq(r.targetHash,permit.targetHash);eq(r.publicationAllowed,false);eq(puts,1);eq(sql,3);eq(analytics,2);eq(lines,1);eq(receipts,1);
+   }else{
+    const code={target:/TARGET_CHANGED/,public:/TARGET|SUBDOMAIN/,line:/LINE_TARGET/,receipt:/DEPENDENCY_PROOF/,noData:/NO_DATA/,worker:/WORKER_NO_DATA/,schema:/SCHEMA_MISMATCH/,revoked:/APPROVAL_RECORD/,lost:/RESULT_UNKNOWN_NO_RETRY/};
+    const key=variant==='no-data'?'noData':variant==='worker-missing'?'worker':variant;
+    await reject(execute,code[key]);eq(puts,variant==='lost'?1:0);
+    if(['target','public','line','receipt','no-data','worker-missing'].includes(variant))eq(sql,0);
+   }
+   const old=puts;await reject(execute,/REPEAT_NO_RETRY/);eq(puts,old);
+  }finally{db.close()}
+ };
+ for(const v of ['ok','target','public','line','receipt','no-data','worker-missing','schema','revoked','lost'])await exercise(v);
+ console.log('Production closed upload executor: '+n+' checks PASS (real adapters + SQLite, simulated HTTP; no live operation)');
+})().catch(e=>{console.error(e);process.exitCode=1});
