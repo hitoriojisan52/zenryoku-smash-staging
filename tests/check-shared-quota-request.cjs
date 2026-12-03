@@ -25,6 +25,7 @@ function mock(opts={}){
   throw Error('wrong endpoint');
  },analyticsFetcher:async(url,o)=>{
   analyticsCalls++;assert.equal(url,'https://api.cloudflare.com/client/v4/graphql');assert.equal(o.method,'POST');assert.equal(o.redirect,'manual');
+  if(opts.worker){const b=JSON.parse(o.body);assert.equal(b.variables.start,'2026-12-03T00:00:00.000Z');assert.equal(b.variables.end,new Date(now).toISOString());assert.ok(!b.query.includes('scriptName'));return Response.json({data:{viewer:{accounts:[{workersInvocationsAdaptive:opts.noData?[]:[{sum:{requests:7654}}]}]}}});}
   assert.equal(JSON.parse(o.body).variables.day,'2026-12-03');
   return Response.json({data:{viewer:{accounts:[{d1AnalyticsAdaptiveGroups:opts.noData?[]:[{dimensions:{date:'2026-12-03'},sum:{rowsRead:1525970,rowsWritten:577}}]}]}}});
  }};
@@ -50,5 +51,15 @@ function mock(opts={}){
  ck(!JSON.stringify(q).includes(env.ZS_APP_STAGE_ACCOUNT_ID)&&!JSON.stringify(q).includes(env.ZS_APP_STAGE_ANALYTICS_TOKEN)&&!JSON.stringify(q).includes(env.GITHUB_TOKEN));
  f=mock({noData:true});q=await observe(f.args);ck(q.state==='NO_DATA'&&!('rowsRead'in q)&&q.remoteAuthorized===false);assert.deepEqual(f.counts(),[3,1,3]);n++;
  for(const opt of [{main:false},{link:true},{comments:[]},{runs:{total_count:0,workflow_runs:[]}},{env:{ZS_APP_STAGE_ANALYTICS_TOKEN:''}}]){f=mock(opt);await reject(observe(f.args),'ZS_STAGE_QUOTA_REQUEST_');ck(f.counts()[1]===0);}
+ const workerComment={...comment,body:command(head,at,'worker')},workerEvent={...event,comment:workerComment},workerRun={...run,display_title:title(comment.id,workerComment.body)};
+ ck(validateEvent(env,workerEvent,now).kind==='worker');
+ bad(()=>validateEvent(env,{...event,comment:{...workerComment,body:workerComment.body+' arbitrary'}},now),'EVENT');
+ const workerReq=validateEvent(env,workerEvent,now);
+ bad(()=>verifyRequests([{...comment,id:122},workerComment],workerReq),'REQUEST_REPEAT');
+ bad(()=>verifyRuns({total_count:2,workflow_runs:[{...run,id:455,status:'completed'},workerRun]},workerReq),'RUN_REPEAT');
+ f=mock({worker:true,event:workerEvent,comments:[workerComment],runs:{total_count:1,workflow_runs:[workerRun]}});
+ q=await observe(f.args);ck(q.state==='MEASURED_ESTIMATE'&&q.requests===7654&&q.billingExact===false&&q.remoteAuthorized===false&&!('rowsRead'in q));assert.deepEqual(f.counts(),[3,1,3]);n++;
+ f=mock({worker:true,noData:true,event:workerEvent,comments:[workerComment],runs:{total_count:1,workflow_runs:[workerRun]}});
+ q=await observe(f.args);ck(q.state==='NO_DATA'&&!('requests'in q)&&q.billingExact===false);assert.deepEqual(f.counts(),[3,1,3]);n++;
  console.log('PASS shared quota fixed read-only request: '+n+' cases');
 })().catch(e=>{console.error(e);process.exitCode=1});

@@ -1,0 +1,46 @@
+'use strict';
+const assert=require('node:assert/strict');
+const {checkWorkerAnalytics}=require('../scripts/shared-worker-analytics.cjs');
+const {directReadMetrics,historicalDirectEstimate,recoveryReview}=require('../scripts/shared-quota-report.cjs');
+const now=Date.parse('2026-12-03T06:27:35Z'),head='a'.repeat(40),repo='hitoriojisan52/zenryoku-smash-staging',repository={id:1459765623,full_name:repo};
+let n=0;const ck=x=>{assert.ok(x);n++};
+async function worker(){
+ let calls=0;const account='b'.repeat(32),token='s'.repeat(48);
+ const run=async(response,options={})=>{calls=0;return checkWorkerAnalytics({account,token,now,...options,fetcher:async(u,o)=>{calls++;assert.equal(u,'https://api.cloudflare.com/client/v4/graphql');assert.equal(o.method,'POST');assert.equal(o.redirect,'manual');const b=JSON.parse(o.body);assert.equal(b.variables.accountTag,account);assert.equal(b.variables.start,'2026-12-03T00:00:00.000Z');assert.ok(!b.query.includes('scriptName'));if(response instanceof Error)throw response;return response;}})};
+ const data=rows=>({data:{viewer:{accounts:[{workersInvocationsAdaptive:rows}]}}});
+ let r=await run(Response.json(data([{sum:{requests:1234}}])));ck(r.requests===1234&&r.state==='MEASURED_ESTIMATE'&&!r.billingExact&&!r.remoteAuthorized&&calls===1);
+ r=await run(Response.json(data([{sum:{requests:0}}])));ck(r.requests===0&&r.state==='MEASURED_ESTIMATE');
+ for(const [response,state] of [[Response.json(data([])),'NO_DATA'],[Response.json(data([{sum:{requests:null}}])),'UNKNOWN'],[Response.json(data([{sum:{requests:1}},{sum:{requests:2}}])),'UNKNOWN'],[Response.json({errors:[{message:'secret'}]}),'GRAPHQL_ERROR'],[new Response('',{status:429}),'RATE_LIMIT'],[new Response('',{status:403}),'ACCESS_DENIED'],[new Response('invalid'),'INVALID_RESPONSE'],[new Error('secret'),'UNAVAILABLE']]){
+  r=await run(response);ck(r.state===state&&!('requests'in r)&&!JSON.stringify(r).includes('secret')&&calls===1);
+ }
+ r=await run(null,{token:''});ck(r.state==='CONFIG'&&calls===0);
+}
+const run={id:123,head_sha:head,path:'.github/workflows/app-native-business-stage.yml',repository,head_repository:repository,head_branch:'main',event:'push',run_attempt:1,status:'completed',conclusion:'success',head_commit:{message:'Merge PR #123: ordinary'}};
+const step=(name,number,conclusion='success',started_at='2026-12-03T06:20:00Z',completed_at='2026-12-03T06:20:05Z')=>({name,number,conclusion,status:'completed',started_at,completed_at});
+const steps=[step('Verify current main before any remote action',4),step('Verify prior stopped ordinary deployments',5,'skipped'),step('Verify current D1 daily reserve before ordinary stage update',9),step('Dedicated approved stage action',10,'success','2026-12-03T06:20:05Z','2026-12-03T06:21:00Z')];
+const job={id:456,name:'manual-new-business-stage-only',run_id:123,head_sha:head,status:'completed',conclusion:'success',steps};
+const gate='2026-12-03T06:20:04.500Z ZS_APP_STAGE_ORDINARY_QUOTA: {"day":"2026-12-03","observedAt":"2026-12-03T06:20:04.000Z","rowsRead":2135241,"rowsWritten":704,"withinReserve":true,"policy":"ordinary-code-90"}';
+const metrics='2026-12-03T06:20:10Z ZS_APP_STAGE_D1_READ_METRICS: {"commandBytes":32474,"returned":1,"rowsRead":23717,"rowsWritten":0}';
+const args={run,jobs:{total_count:1,jobs:[job]},jobId:456,log:gate+'\n'+metrics};
+function report(){
+ const r=directReadMetrics(args);ck(r?.rowsRead===23717&&r.records===1&&r.coverage==='LOWER_BOUND');
+ ck(directReadMetrics({...args,log:gate+'\n'+metrics.replace('06:20:10','06:19:59')})===null);
+ const missing=directReadMetrics({...args,log:args.log+'\n'+metrics.replace('23717','null')});ck(missing?.missing===1&&missing.rowsRead===23717);
+ ck(directReadMetrics({...args,run:{...run,conclusion:'failure'}})===null);
+ ck(historicalDirectEstimate([r]).state==='FORECAST_UNKNOWN');
+ ck(historicalDirectEstimate([r,r]).state==='FORECAST_UNKNOWN');
+ ck(historicalDirectEstimate([r,{...missing,runId:'124'}]).state==='FORECAST_UNKNOWN');
+ const e=historicalDirectEstimate([r,{...r,runId:'124',rowsRead:119866}]);ck(e.estimatedDirectRead===240000&&e.coverage==='PARTIAL_NOT_RESERVATION'&&!e.remoteAuthorized);
+ const failedRun={...run,conclusion:'failure'};
+ const failedJob={...job,conclusion:'failure',steps:steps.map(x=>x.number===9?{...x,conclusion:'failure'}:x.number===10?{...x,conclusion:'skipped'}:x)};
+ const jobs=[failedJob,...['offline-safety','quota-preflight','receipt-discovery-key','receipt-discovery'].map((name,i)=>({id:500+i,name,status:'completed',conclusion:i===0?'success':'skipped'}))];
+ const failed={run:failedRun,jobId:456,jobs:{total_count:5,jobs},log:'2026-12-03T06:20:04.500Z ZS_APP_STAGE_QUOTA_PREFLIGHT_NO_DATA'};
+ const input={failed,latestStageRun:failedRun,now,currentMain:head};
+ ck(recoveryReview(input).state==='COOLDOWN');
+ ck(recoveryReview({...input,now:Date.parse('2026-12-03T07:00:00Z')}).state==='RECHECK_DUE');
+ ck(recoveryReview({...input,currentMain:'b'.repeat(40)}).state==='ANCESTOR_PROOF_REQUIRED');
+ ck(recoveryReview({...input,latestStageRun:{...failedRun,id:999}}).state==='SUPERSEDED_OR_INVENTORY_UNKNOWN');
+ ck(recoveryReview({...input,failed:{...failed,run:{...failedRun,head_commit:{message:'approved-special: action'}}}}).state==='NOT_PROVEN_ORDINARY_STOP');
+ ck(recoveryReview({...input,failed:{...failed,log:failed.log.replace('NO_DATA','ACCESS_DENIED')}}).state==='DIAGNOSE_CAUSE');
+}
+(async()=>{await worker();report();console.log('PASS shared quota historical report and Worker observation: '+n+' cases')})().catch(e=>{console.error(e);process.exitCode=1});
