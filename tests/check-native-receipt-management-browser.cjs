@@ -8,9 +8,29 @@ const node={addEventListener(){}};const uiContext={window:{},document:{getElemen
 vm.runInNewContext(fs.readFileSync(path.join(root,'stage-ui.js'),'utf8'),uiContext);
 const err=uiContext.window.SMStageUX.errorDetails;
 assert.match(err({apiPath:'/api/receipt/upload',status:503,detail:'RECEIPT_SHARING',message:'raw secret'}).message,/共有設定.*再操作せず/);
+assert.match(err({apiPath:'/api/receipt/preflight',code:'RECEIPT_PREFLIGHT_STOP',detail:'RECEIPT_SHARING',message:'raw secret'}).message,/今回の保存は開始していません.*共有設定/);
 assert.match(err({apiPath:'/api/receipt/get',status:503,detail:'RECEIPT_PERMISSION',message:'raw secret'}).message,/アクセス権限/);
 assert.doesNotMatch(err({apiPath:'/api/receipt/get',status:503,detail:'__proto__',message:'raw secret'}).message,/secret/);
 assert.match(err({apiPath:'/api/schedule/add',status:503,detail:'RECEIPT_SHARING',message:'raw secret'}).message,/通信/);
+
+async function preflightClient(){
+ const values=new Map(),calls=[];let ready=false,uploadFails=false,flag=true;
+ const env={window:{},location:{protocol:'https:',hostname:'zenryoku-smash-app-native-business-stage.example.workers.dev',pathname:'/d1-app/liff/live.html'},localStorage:{getItem:k=>values.get(k)??null,setItem:(k,v)=>values.set(k,v),removeItem:k=>values.delete(k)},AbortSignal,fetch:async(url,opts)=>{
+  const route=url.split('/v1/')[1],b=opts.body?JSON.parse(opts.body):null;calls.push(route);
+  const data=route==='auth/session'?{authenticated:true,active:true,admin:true,role:'admin',memberId:'M-SYN',csrfToken:'fictional',participationAvailable:true,receiptAvailable:true,receiptPreflightAvailable:flag}:route==='receipt/preflight'?{readOnly:true,ready:true,rowId:b.rowId,version:b.expectedVersion}:route==='receipt/upload'?{rowId:b.rowId,version:b.expectedVersion+1,receiptAttached:true,replaced:false}:route==='receipt/lookup'?{status:'unknown'}:null;
+  if(route==='receipt/preflight'&&!ready)return {ok:false,status:503,json:async()=>({ok:false,error:'unavailable',detail:'RECEIPT_SHARING'})};
+  if(route==='receipt/upload'&&uploadFails)throw Error('lost');
+  return {ok:true,status:200,json:async()=>({ok:true,data})};
+ }};
+ vm.runInNewContext(fs.readFileSync(path.join(root,'d1-staging/app-native/d1-live-transport.js'),'utf8'),env);
+ const call=env.window.SMD1Transport.call,b={rowId:'R-SYN-001',operationId:'OP-SYN-RECEIPT-01',expectedVersion:1,fileName:'fictional.pdf',mimeType:'application/pdf',base64:'unused'};
+ await assert.rejects(()=>call('/api/receipt/upload',b),e=>e.code==='RECEIPT_PREFLIGHT_STOP');assert.equal(values.size,0);assert.ok(!calls.includes('receipt/upload'));
+ ready=true;await call('/api/receipt/upload',b);assert.equal(values.size,0);assert.equal(calls.filter(x=>x==='receipt/upload').length,1);
+ uploadFails=true;await assert.rejects(()=>call('/api/receipt/upload',{...b,operationId:'OP-SYN-RECEIPT-02'}));assert.ok(values.has('zs-receipt-pending-v1'));const n=calls.filter(x=>x==='receipt/preflight').length;
+ await assert.rejects(()=>call('/api/receipt/upload',{...b,operationId:'OP-SYN-RECEIPT-03'}));assert.equal(calls.filter(x=>x==='receipt/preflight').length,n);assert.equal(calls.filter(x=>x==='receipt/upload').length,2);
+ console.log('Receipt preflight client: safe refusal/no journal, success, unknown and old journal no-resend PASS');
+}
+
 const dialog=id=>h.match(new RegExp('<dialog id="'+id+'"[\\s\\S]*?<\\/dialog>'))[0];
 const fixture=String.raw`window.calls=[];window.failAt=0;window.listFail=false;window.trashCount=0;window.confirm=()=>{throw Error("browser confirm forbidden");};
 window.SMDate={date:x=>x,dateTimeJst:x=>x};window.SMStageUX={isBusy:()=>false,run:async(_,fn)=>fn(),showError:async()=>{}};
@@ -125,6 +145,7 @@ const source=fs.readFileSync(path.join(root,'d1-staging/app-native/d1-receipt-re
 const html='<!doctype html><meta charset="utf-8"><style>'+assets['stage-ui.css']+'</style><body class="stage-ui"><button id="d1ReceiptReviewOpen" hidden disabled>領収書管理</button>'+dialog('d1ReceiptReviewDialog')+dialog('receiptPreviewDialog')+'<button id="d1NoticeOpen" hidden disabled>通知履歴</button><button id="d1GroupConfigOpen" hidden disabled>配信設定</button><div id="d1GroupNoticeSettings" hidden></div>'+dialog('d1NoticeHistory')+dialog('d1GroupConfigDialog')+'<pre id="testResult">PENDING</pre><script>'+fixture+'</script><script>'+assets['d1-ui-interaction.js']+'</script><script>'+assets['d1-notification-ui.js']+'</script><script>'+source+'</script><script>'+runner+'</script>';
 (async()=>{
  let chrome,ws;try{
+ await preflightClient();
  const bin=[process.env.CHROME_PATH,process.env.CHROME_BIN,'google-chrome','chromium','chromium-browser'].filter(Boolean).find(x=>cp.spawnSync('which',[x]).status===0);
  assert.ok(bin,'Chromium unavailable');
  chrome=cp.spawn(bin,['--headless=new','--no-sandbox','--disable-dev-shm-usage','--disable-background-networking','--remote-debugging-port=0','--user-data-dir='+dir,'about:blank'],{stdio:['ignore','ignore','ignore']});

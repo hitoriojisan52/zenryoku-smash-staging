@@ -31,7 +31,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
     if(id===folder||id===parent)return out({id,mimeType:'application/vnd.google-apps.folder',trashed:false,parents:id===folder?[parent]:[],capabilities:{canAddChildren:true}});
     const f=files.get(id);assert.ok(f);if(u.searchParams.get('alt')==='media')return out({},f.bytes);const {bytes,...meta}=f;return out({...meta,capabilities:{canTrash,canDownload:true}});
    }
-   if(u.pathname==='/drive/v3/files'){const marker=/value='([a-f0-9]{64})'/.exec(u.searchParams.get('q'))[1];return out({files:[...files.values()].filter(x=>!x.trashed&&x.appProperties.zs_receipt_marker===marker).map(x=>({id:x.id}))});}
+   if(u.pathname==='/drive/v3/files'){const marker=/value='([a-f0-9]{64})'/.exec(u.searchParams.get('q'))[1];const q=u.searchParams.get('q'),diagnostic=u.searchParams.get('fields').includes('incompleteSearch');assert.ok(q.includes("'"+folder+"' in parents"));return out({files:[...files.values()].filter(x=>(!q.includes('trashed=false')||!x.trashed)&&x.appProperties.zs_receipt_marker===marker).slice(0,2).map(x=>diagnostic?{id:x.id,trashed:x.trashed,parents:x.parents,appProperties:x.appProperties}:{id:x.id})});}
    throw Error('unexpected path');
   }}
  };
@@ -57,11 +57,13 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
  const a=await store.create(payload);assert.equal(creates,1);assert.equal(a.verifiedFile.base64,initial.base64);assert.equal(a.verifiedFile.folderVerified,true);assert.equal(a.verifiedFile.fileId,a.fileId);
  const f=await store.read({marker:payload.marker,fileId:a.fileId});assert.equal(f.base64,initial.base64);assert.equal(f.folderVerified,true);
  assert.equal((await store.find({marker:payload.marker})).fileId,a.fileId);
+ const propsBefore=JSON.stringify([...values]);const d=await store.find({marker:payload.marker,diagnose:true});assert.deepEqual(d,{status:'found',fileId:a.fileId,diagnostic:{fence:'done',observation:'active'}});
+ assert.deepEqual(await store.find({marker:'e'.repeat(64),diagnose:true}),{status:'unknown',diagnostic:{fence:'none',observation:'none'}});assert.equal(JSON.stringify([...values]),propsBefore);
  await assert.rejects(()=>store.create(payload));assert.equal(creates,1);
  await assert.rejects(()=>store.read({marker:'c'.repeat(64),fileId:a.fileId}));
  badAcl=true;await assert.rejects(()=>store.probe(),e=>e.receiptReason==='RECEIPT_SHARING');await assert.rejects(()=>store.create({...payload,marker:'c'.repeat(64)}));assert.equal(creates,1);badAcl=false;
  failAfterCreate=true;const unknown={...payload,marker:'d'.repeat(64)};await assert.rejects(()=>store.create(unknown));assert.equal(creates,2);failAfterCreate=false;
- assert.equal((await store.find({marker:unknown.marker})).status,'found');await assert.rejects(()=>store.create(unknown));assert.equal(creates,2);
+ assert.equal((await store.find({marker:unknown.marker})).status,'found');assert.equal((await store.find({marker:unknown.marker,diagnose:true})).diagnostic.fence,'unknown');await assert.rejects(()=>store.create(unknown));assert.equal(creates,2);
  redirectBad=true;const before=http.length;await assert.rejects(()=>store.probe());assert.equal(http.length,before+1);redirectBad=false;
  responseTamper=true;await assert.rejects(()=>store.probe());responseTamper=false;
  const target={marker:payload.marker,fileId:a.fileId,fileName:payload.fileName,mimeType:payload.mimeType,size:payload.size,sha256:payload.sha256};
@@ -72,6 +74,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
  assert.equal((await store.trash(target)).status,'trashed');assert.equal(trashCalls,1);
  await assert.rejects(()=>store.read({marker:target.marker,fileId:target.fileId}));
  assert.equal((await store.trashState(target)).status,'trashed');
+ const diagTrash=await store.find({marker:target.marker,diagnose:true});assert.equal(diagTrash.status,'unknown');assert.equal(diagTrash.diagnostic.observation,'trashed');assert.equal(diagTrash.fileId,undefined);
  await assert.rejects(()=>store.trash(target));assert.equal(trashCalls,1);
  const unknownId=(await store.find({marker:unknown.marker})).fileId,other={...target,marker:unknown.marker,fileId:unknownId};
  loseTrash=true;await assert.rejects(()=>store.trash(other));loseTrash=false;
@@ -79,6 +82,8 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
  await assert.rejects(()=>store.trash(other));assert.equal(trashCalls,2);
  // Even a manual restore during the request's replay window cannot allow a second PATCH.
  files.get(target.fileId).trashed=false;await assert.rejects(()=>store.trash(target));assert.equal(trashCalls,2);
+ const duplicate={...files.get(target.fileId),id:'FICTIONAL_DUPLICATE_00001'};files.set(duplicate.id,duplicate);assert.equal((await store.find({marker:target.marker,diagnose:true})).diagnostic.observation,'ambiguous');files.delete(duplicate.id);
+ badAcl=true;await assert.rejects(()=>store.find({marker:target.marker,diagnose:true}));badAcl=false;
  assert.equal(locked,false);
  console.log('Receipt Worker -> signed isolated GAS -> Drive API request/response mock: PASS; no real external I/O');
 })().catch(e=>{console.error(e);process.exitCode=1;});

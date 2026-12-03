@@ -142,6 +142,24 @@ function receiptMeta_(v){
  if(bytes.length<5||bytes.length>1500000||Utilities.base64Encode(bytes)!==v.base64||!((v.mimeType==='application/pdf'&&h.slice(0,5).join(',')==='37,80,68,70,45')||(v.mimeType==='image/png'&&h.slice(0,4).join(',')==='137,80,78,71')||(v.mimeType==='image/jpeg'&&h.slice(0,3).join(',')==='255,216,255')||(v.mimeType==='image/webp'&&h.slice(0,4).join(',')==='82,73,70,70'&&h.slice(8,12).join(',')==='87,69,66,80')))receiptFail_();
  return {bytes:bytes,size:bytes.length,sha256:receiptSha_(bytes)};
 }
+// BEGIN STAGE RECOVERY DIAGNOSTIC
+// Read only, exact marker and approved folder. A missing/expired fence or an
+// empty search is NOT evidence that an external write never occurred.
+function receiptDiagnostic_(p,marker){
+ if(!receiptHexOk_(marker))receiptFail_();
+ var lock=LockService.getScriptLock();if(!lock.tryLock(5000))receiptFail_();
+ try{
+  var before=receiptFolder_(p,false,false),raw=p.getProperty(ZS_RECEIPT_PREFIX_+marker);
+  var fence=raw===null?'none':raw==='unknown'?'unknown':/^done:\d+$/.test(raw)?'done':'unrecognized';
+  var filter="'"+ZS_STAGE_RECEIPT_FOLDER_+"' in parents and appProperties has { key='zs_receipt_marker' and value='"+marker+"' }";
+  var a=receiptJson_('drive/v3/files?fields=nextPageToken,incompleteSearch,files(id,trashed,parents,appProperties)&pageSize=2&q='+encodeURIComponent(filter));
+  if(!Array.isArray(a.files)||a.files.length>2||a.incompleteSearch===true||a.incompleteSearch!==undefined&&a.incompleteSearch!==false||a.files.some(function(x){return !receiptId_(x.id)||typeof x.trashed!=='boolean'||JSON.stringify(x.parents)!==JSON.stringify([ZS_STAGE_RECEIPT_FOLDER_])||x.appProperties?.zs_receipt_marker!==marker;}))receiptFail_('FILE_METADATA');
+  if(p.getProperty(ZS_RECEIPT_PREFIX_+marker)!==raw||receiptFolder_(p,false,false).fingerprint!==before.fingerprint)receiptFail_('FILE_OR_FOLDER_CHANGED');
+  var observation=a.nextPageToken||a.files.length>1?'ambiguous':a.files.length===0?'none':a.files[0].trashed?'trashed':'active';
+  return {status:observation==='active'?'found':'unknown',diagnostic:{fence:fence,observation:observation},...(observation==='active'?{fileId:a.files[0].id}:{})};
+ }finally{lock.releaseLock();}
+}
+// END STAGE RECOVERY DIAGNOSTIC
 function receiptFind_(marker){
  if(!receiptHexOk_(marker))receiptFail_();
  var filter="'"+ZS_STAGE_RECEIPT_FOLDER_+"' in parents and trashed=false and appProperties has { key='zs_receipt_marker' and value='"+marker+"' }";
@@ -253,7 +271,7 @@ function doPost(e){
   else if(b.action==='trash')out=receiptTrash_(c.p,b.payload);
   else if(b.action==='trash-state'){receiptTrashPayload_(b.payload);out=receiptTrashObservation_(c.p,b.payload,true);}
   else if(b.action==='read'){receiptExact_(b.payload,['marker','fileId']);out=receiptRead_(c.p,b.payload.marker,b.payload.fileId);}
-  /* STAGE FIND */else{receiptExact_(b.payload,['marker']);receiptFolder_(c.p,false,false);var id=receiptFind_(b.payload.marker);out=id?{status:'found',fileId:id}:{status:'unknown'};}/* END STAGE FIND */
+  /* STAGE FIND */else if(b.payload?.diagnose===true){receiptExact_(b.payload,['marker','diagnose']);out=receiptDiagnostic_(c.p,b.payload.marker);}else{receiptExact_(b.payload,['marker']);receiptFolder_(c.p,false,false);var id=receiptFind_(b.payload.marker);out=id?{status:'found',fileId:id}:{status:'unknown'};}/* END STAGE FIND */
   return receiptResponse_(c.key,b.nonce,b.action,true,out);
  /* STAGE ERROR */}catch(e){return receiptResponse_(c.key,b.nonce,b.action,false,receiptFailureData_(e));}/* END STAGE ERROR */
 }

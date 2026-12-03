@@ -66,6 +66,24 @@ async function requireReceiptGuards(db){
  const x=await q(db,'SELECT ('+schemaGuard+') AS ok').first();
  if(x?.ok!==1)fail('unavailable');
 }
+// Stage-only read route, called before the browser creates its local upload
+// journal. A successful precheck is not permission to bypass upload's CAS,
+// role check, immutable claim, or fresh GAS ACL validation.
+export async function preflightReceipt({db,verifiedLineSubject:sub,body:b,store}={}){
+ exact(b,['rowId','expectedVersion']);
+ if(!id(b.rowId)||!version(b.expectedVersion)||!store?.probe)fail('invalid_input');
+ const member=await actor(db,sub);await requireReceiptGuards(db);
+ const r=await row(db,b.rowId).first();
+ if(!allowedRow(r))fail('conflict','RECEIPT_ROW');
+ if(r.status!=='open')fail('conflict','FINANCE_CONFIRMED');
+ if(r.version!==b.expectedVersion)fail('conflict','VERSION_CHANGED');
+ const unchanged=()=>guard(db,"EXISTS(SELECT 1 FROM ledger_rows WHERE row_id=? AND kind IN ('practice','reimbursement') AND status='open' AND version=? AND receipt_file_id=?) AND "+receiptPendingFree+" AND "+trashPendingFree,b.rowId,r.version,r.receipt_file_id,b.rowId,b.rowId);
+ await batch(db,[auth(db,sub,member),unchanged()]);
+ let proof;try{proof=await store.probe();}catch(e){fail('unavailable',receiptReason(e));}
+ if(proof?.ready!==true||proof.storage!=='approved-receipt-folder'||proof.revision!=='receipt-management-v3'||proof.trashSupported!==true)fail('unavailable','RECEIPT_CHECK');
+ await batch(db,[auth(db,sub,member),unchanged()]);
+ return done({readOnly:true,ready:true,rowId:b.rowId,version:r.version});
+}
 export async function uploadReceipt({db,verifiedLineSubject:sub,body:b,now,auditHmacKey,store}={}){
  exact(b,['operationId','rowId','expectedVersion','fileName','mimeType','base64']);
  if(!op(b.operationId)||!id(b.rowId)||!version(b.expectedVersion)||!store?.create||!store?.read)fail('invalid_input');
@@ -191,15 +209,20 @@ export async function listReceiptReview({db,verifiedLineSubject:sub,body:b,audit
  await batch(db,[reviewAuth(db,sub,member)]);
  return done({readOnly:true,records,next:rows.length>5?records.at(-1).operationId:null});
 }
-export async function inspectReceiptReview({db,verifiedLineSubject:sub,body:b,auditHmacKey,store}={}){
+export async function inspectReceiptReview({db,verifiedLineSubject:sub,body:b,auditHmacKey,store,receiptRecoveryDiagnostics=false}={}){
  exact(b,['operationId']);if(!op(b.operationId)||!store?.find||!store?.read)fail('invalid_input');
  const member=await reviewAdmin(db,sub);await requireReceiptGuards(db);
  const [_,rows]=await batch(db,[reviewAuth(db,sub,member),q(db,pendingReviewSql+" AND c.operation_id=?",b.operationId)]);
  if(rows.length!==1)fail('not_found');
  const r=rows[0],c=await reviewClaim(r,auditHmacKey);
- let status='unknown',observed=null;
+ let status='unknown',observed=null,diagnostic=null;
  try{
-  const found=await store.find({marker:c.marker});
+  const found=await store.find({marker:c.marker,...(receiptRecoveryDiagnostics?{diagnose:true}:{})});
+  if(receiptRecoveryDiagnostics){
+   const d=found?.diagnostic;
+   if(!d||Object.keys(d).length!==2||!['none','unknown','done','unrecognized'].includes(d.fence)||!['none','active','trashed','ambiguous'].includes(d.observation)||found.status!==(d.observation==='active'?'found':'unknown')||Object.keys(found).length!==(d.observation==='active'?3:2)||d.observation==='active'&&!fileId(found.fileId))fail('result_unknown');
+   diagnostic={fence:d.fence,observation:d.observation};
+  }
   if(found?.status==='found'&&fileId(found.fileId)&&found.fileId!==c.oldFileId){
    observed=found.fileId;
    await verifyFile(store,c,observed);
@@ -213,7 +236,7 @@ export async function inspectReceiptReview({db,verifiedLineSubject:sub,body:b,au
  const v=await batch(db,checks);
  if(v[1].length!==1||JSON.stringify(v[1][0])!==JSON.stringify(r))fail('conflict');
  if(observed&&v[2]?.[0]?.refs!==0)status='unverifiable';
- return done({readOnly:true,operationId:r.operation_id,status});
+ return done({readOnly:true,operationId:r.operation_id,status,...(diagnostic?{diagnostic}:{})});
 }
 
 /** Explicit administrator-authorized disposal of superseded native receipts.
