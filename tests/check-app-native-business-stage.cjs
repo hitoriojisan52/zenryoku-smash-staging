@@ -27,6 +27,34 @@ const readReduction=require('./check-stage-witness-read-reduction.cjs');
   assert.equal((await statusOnly(asset,options)).status,503);assert.equal(n,1);
   console.log('Post-upload witness redacted diagnostics / single static GET transport retry / no POST or HTTP mismatch retry PASS');
  }
+ // #899 one-time read-only recovery: exact day/parent/scope and active bytes.
+ {
+  const p=require('../scripts/d1-quota-preflight.cjs'),tm=Date.parse('2026-12-03T17:50:12Z'),clock=()=>tm;
+  const env={GITHUB_REPOSITORY:'hitoriojisan52/zenryoku-smash-staging',GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'push',GITHUB_RUN_ATTEMPT:'1',GITHUB_RUN_ID:'1234',GITHUB_SHA:'a'.repeat(40),GITHUB_WORKFLOW_REF:'hitoriojisan52/zenryoku-smash-staging/.github/workflows/app-native-business-stage.yml@refs/heads/main',ZS_APP_STAGE_MODE:'update-schedule',ZS_APP_STAGE_SETUP_ACTIVATION:'20261124-schedule-test-approved',ZS_APP_STAGE_ENTRY_HEADROOM:p.POST_UPLOAD_RECOVERY_MARKER};
+  const commit='tree '+'b'.repeat(40)+'\nparent 91100d2ab8dc47d3511cac2c3c3c2a69b81df57c\n\napproved-post-upload-witness-recovery-20261204: #899 read-only recovery\n';
+  assert.equal(p.postUploadRecoveryRequested(env,'update-schedule',commit,tm),true);
+  for(const bad of [{...env,GITHUB_RUN_ATTEMPT:'2'},{...env,GITHUB_REF:'refs/heads/staging'},{...env,GITHUB_EVENT_NAME:'workflow_dispatch'},{...env,ZS_APP_STAGE_FINANCE_RECOVERY:'approved'},{...env,ZS_RECEIPT_RECOVERY_DIAGNOSE:'anything'}])assert.throws(()=>p.postUploadRecoveryRequested(bad,'update-schedule',commit,tm),/QUOTA_SCOPE/);
+  for(const bad of [commit.replace('91100d2ab8dc47d3511cac2c3c3c2a69b81df57c','c'.repeat(40)),commit.replace('\n\n','\nparent '+'c'.repeat(40)+'\n\n'),commit.replace('#899','#900')])assert.throws(()=>p.postUploadRecoveryRequested(env,'update-schedule',bad,tm),/QUOTA_SCOPE/);
+  assert.throws(()=>p.postUploadRecoveryRequested(env,'update-schedule',commit,Date.parse('2026-12-04T00:00:00Z')),/QUOTA_SCOPE/);
+  const q={day:'2026-12-03',observedAt:new Date(tm).toISOString(),rowsRead:4629809,rowsWritten:3238};
+  const b=p.createPostUploadRecoveryBudget(q,clock);
+  b.note({rowsRead:130701,rowsWritten:0});assert.equal(b.rowsRead(),130701);
+  b.assertReadOnly(['d1','execute','DB','--remote','--command','SELECT 1','--json']);
+  b.note({rowsRead:40000,rowsWritten:0});assert.throws(()=>b.assertReadOnly(['d1','execute','DB','--remote','--command','SELECT 1','--json']),/QUOTA_RESERVE/);
+  assert.throws(()=>p.createPostUploadRecoveryBudget({...q,rowsRead:4700000},clock),/QUOTA_RESERVE/);
+  assert.throws(()=>p.createPostUploadRecoveryBudget({...q,rowsRead:null},clock),/QUOTA_UNKNOWN/);
+  assert.throws(()=>p.createPostUploadRecoveryBudget(q,clock).note({rowsRead:1,rowsWritten:1}),/UNEXPECTED_WRITE/);
+  const active='11111111-2222-4333-8444-555555555555',deployment='aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee',bundle='export default {};';
+  const a={deployments:[{id:deployment,versions:[{percentage:100,version_id:active}]}]};
+  const version={id:active,created_on:'2026-12-03T17:31:17Z',main_module:'worker.mjs',modules:[{name:'worker.mjs',content_type:'application/javascript+module',content_base64:Buffer.from(bundle).toString('base64')}]};
+  const c={account:'a'.repeat(32),workerToken:'s'.repeat(43)};
+  const fetcher=(v=version,last=a)=>{let n=0;return async(url,opt)=>{assert.equal(opt.method,'GET');assert.equal(opt.redirect,'manual');n++;assert.equal(n===2,url.endsWith('/versions/'+active+'?include=modules'));return new Response(JSON.stringify({success:true,result:n===1?a:n===2?v:last}));};};
+  assert.deepEqual(await d.provePostUploadRecoveryVersion(c,bundle,fetcher()),{deployment,version:active});
+  for(const bad of [{...version,id:'wrong'},{...version,created_on:'2026-12-03T16:00:00Z'},{...version,modules:[]},{...version,modules:[{...version.modules[0],content_base64:Buffer.from('different').toString('base64')}]},{...version,modules:[...version.modules,...version.modules]}])await assert.rejects(d.provePostUploadRecoveryVersion(c,bundle,fetcher(bad)),/POST_UPLOAD_VERSION_NOT_PROVEN/);
+  await assert.rejects(d.provePostUploadRecoveryVersion(c,bundle,fetcher(version,{deployments:[{id:'bbbbbbbb-cccc-4ddd-8eee-ffffffffffff',versions:[{percentage:100,version_id:active}]}]})),/POST_UPLOAD_VERSION_CHANGED/);
+  await assert.rejects(d.upload({...c,postUploadRecovery:true},bundle,async()=>assert.fail('no upload')),/POST_UPLOAD_WRITE_FORBIDDEN/);
+  console.log('PASS #899 exact one-shot scope/date/read budget and version-specific module bytes, drift/unknown/mutation denied');
+ }
  readReduction.run(d);
  require('./check-release-qa-history.cjs')();
  await require('./check-release-qa-integrated.cjs')();

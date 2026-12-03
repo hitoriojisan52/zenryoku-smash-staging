@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **#899 GEN5（今回限り90%超過承認）** — #902基準`fc3f83d0`、main `91100d2a`、#745実測run47166877642/job144469286267 2026/12/04 02:50 JST read4,629,809/write3,238、pending0。旧実配備追加130,701 reads。UTC12/03限定、#901基準親・固定squash題・初回main push・通常範囲・fresh Analytics・共有排他、200k読取予備枠・4.9M安全上限・70k書込基準維持、D1 SELECTのみ/metadata欠測停止。Cloudflare versions?include=modulesの100% active版・旧run作成時刻・単一module完全バイト一致、前後active版固定、既存全witnessを使用。PDF upload session/Worker PUTは禁止、結果不明・不一致・期限切れ時は停止。候補CI・独立保全・実版照合別判定。再送・本番・業務データ・通常90%/他特例変更なし。完了条件は全witness成功・対象版一致、実機4項目は別。旧09:10予約は並行禁止。
+
 - **MANAGEMENT-HEADER-ROSTER-20261204 GEN4（承認済・配備後検査復旧）** — [Issue #899](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/899)、基準 `91100d2a`、専用 `fix/stage-post-upload-witness-899`。#901 Worker47162621048/job144454964226 は upload後の通知確認まで成功し未分類例外で停止。Pages成功、旧整合性エラー解消。固定段階・安全な例外種別・upload ACK/全witness完了分離と固定公開静的GETの通信例外限定1回再試行候補（POST/書込/HTTP不一致再送禁止）。実行前4,483,682 reads、追加読み取りで90%超過懸念。現在枠/実配信版未確認、旧run再実行禁止。#877は更新前停止用で流用不可。次は候補CI・独立差分保全、既存更新済みWorkerの読取専用照合設計と実行時fresh quota/排他。全witness成功/対象版一致後のみ実機。実データ/本番不変。
 
 - **MANAGEMENT-HEADER-ROSTER-20261204 GEN1（承認済）** — [Issue #899](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/899)、基準 `7533e2d5`、専用 `fix/management-header-roster-899`。運用管理配下タイトル同行・出欠右端、既存寸法/業務維持、実Chromium回帰、独立保存・通常安全ゲート・検証配備・実機は別判定。承認と次の一手はIssue最新証跡。
