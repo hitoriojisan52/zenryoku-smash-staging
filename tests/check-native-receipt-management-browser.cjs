@@ -276,6 +276,7 @@ const html='<!doctype html><meta charset="utf-8"><style>'+assets['stage-ui.css']
   slice('async function guard(action,','// v0.16.76:'),
   slice('async function receiptBase64_(file){','/* Do not auto-click'),
   slice('async function attachAfterLedgerSave_(','function syncPayoutWeekday_('),
+  slice('function updateLedgerAmountValidity_(){','function updateEditorKind(){'),
   slice('function getReimbursementPayload(prefix)','// v0.16.37b:'),
   slice(' let homeReceiptTarget=null;', " $('homeReceiptView').addEventListener")
  ].join('\n');
