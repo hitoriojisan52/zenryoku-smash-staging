@@ -1,0 +1,101 @@
+name: Production target metadata (GEN12 read-only once)
+run-name: "${{ (github.event_name == 'issue_comment' && github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.event.repository.id == 1459765623 && github.actor_id == '357278270' && github.event.sender.id == 357278270 && github.event.issue.number == 789 && github.event.issue.state == 'open' && !github.event.issue.pull_request && github.event.comment.user.id == 357278270 && github.event.comment.author_association == 'OWNER' && github.run_attempt == '1' && github.ref == 'refs/heads/main' && github.event.comment.body == format('ZS_PROD_METADATA_V1 7367792584 {0}', github.sha)) && format('ZS production metadata 7367792584 request {0}', github.event.comment.id) || 'ZS metadata ignored event' }}"
+on:
+  issue_comment:
+    types: [created]
+permissions:
+  contents: read
+  actions: read
+  issues: read
+concurrency:
+  group: ${{ (github.event_name == 'issue_comment' && github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.event.repository.id == 1459765623 && github.actor_id == '357278270' && github.event.sender.id == 357278270 && github.event.issue.number == 789 && github.event.issue.state == 'open' && !github.event.issue.pull_request && github.event.comment.user.id == 357278270 && github.event.comment.author_association == 'OWNER' && github.run_attempt == '1' && github.ref == 'refs/heads/main' && github.event.comment.body == format('ZS_PROD_METADATA_V1 7367792584 {0}', github.sha)) && 'app-native-business-production' || format('zs-production-metadata-ignored-{0}', github.run_id) }}
+  cancel-in-progress: false
+jobs:
+  stage:
+    if: >-
+      github.event_name == 'issue_comment' && github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.event.repository.id == 1459765623 && github.actor_id == '357278270' && github.event.sender.id == 357278270 && github.event.issue.number == 789 && github.event.issue.state == 'open' && !github.event.issue.pull_request && github.event.comment.user.id == 357278270 && github.event.comment.author_association == 'OWNER' && github.run_attempt == '1' && github.ref == 'refs/heads/main' && github.event.comment.body == format('ZS_PROD_METADATA_V1 7367792584 {0}', github.sha)
+    environment: app-native-business-stage
+    concurrency:
+      group: app-native-business-stage
+      cancel-in-progress: false
+    outputs:
+      stage_inventory: ${{ steps.metadata.outputs.stage_inventory }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node tests/check-app-native-production-metadata.cjs
+      - id: metadata
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ZS_META_APPROVAL: '7367792584'
+          ZS_APP_STAGE_ACCOUNT_ID: ${{ vars.ZS_APP_STAGE_ACCOUNT_ID }}
+          ZS_APP_STAGE_DB_ID: ${{ vars.ZS_APP_STAGE_DB_ID }}
+          ZS_APP_STAGE_ORIGIN: ${{ vars.ZS_APP_STAGE_ORIGIN }}
+          ZS_APP_STAGE_LINE_CHANNEL_ID: ${{ vars.ZS_APP_STAGE_LINE_CHANNEL_ID }}
+          ZS_APP_STAGE_MESSAGING_CHANNEL_ID: ${{ vars.ZS_APP_STAGE_MESSAGING_CHANNEL_ID }}
+          ZS_APP_STAGE_WORKER_TOKEN: ${{ secrets.ZS_APP_STAGE_WORKER_TOKEN }}
+        run: node scripts/app-native-production-metadata.cjs
+  legacy_gas:
+    needs: stage
+    if: needs.stage.result == 'success' && github.run_attempt == '1'
+    environment: staging-gas
+    concurrency:
+      group: connected-staging-gas-deploy
+      cancel-in-progress: false
+    outputs:
+      legacy_inventory: ${{ steps.metadata.outputs.legacy_inventory }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node tests/check-app-native-production-metadata.cjs
+      - run: npm install --global --no-fund --no-audit --ignore-scripts @google/clasp@3.4.1
+      - id: metadata
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ZS_META_APPROVAL: '7367792584'
+          GAS_STAGE_CLASPRC_JSON: ${{ secrets.GAS_STAGE_CLASPRC_JSON }}
+          GAS_STAGE_SCRIPT_ID: ${{ secrets.GAS_STAGE_SCRIPT_ID }}
+          GAS_STAGE_DEPLOYMENT_ID: ${{ secrets.GAS_STAGE_DEPLOYMENT_ID }}
+        run: node scripts/app-native-production-metadata.cjs
+  production:
+    needs: [stage, legacy_gas]
+    if: needs.stage.result == 'success' && needs.legacy_gas.result == 'success' && github.run_attempt == '1'
+    environment: app-native-business-production
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node tests/check-app-native-production-metadata.cjs
+      - run: npm install --global --no-fund --no-audit --ignore-scripts @google/clasp@3.4.1
+      - name: Compare production metadata and protected hashes (no deploy)
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ZS_META_APPROVAL: '7367792584'
+          ZS_META_STAGE_INVENTORY: ${{ needs.stage.outputs.stage_inventory }}
+          ZS_META_LEGACY_INVENTORY: ${{ needs.legacy_gas.outputs.legacy_inventory }}
+          ZS_APP_PROD_ACCOUNT_ID: ${{ secrets.ZS_APP_PROD_ACCOUNT_ID }}
+          ZS_APP_PROD_BOOTSTRAP_TOKEN: ${{ secrets.ZS_APP_PROD_BOOTSTRAP_TOKEN }}
+          ZS_APP_PROD_FREE_CONFIRMED: ${{ vars.ZS_APP_PROD_FREE_CONFIRMED }}
+          ZS_APP_PROD_SCOPE_CONFIRMED: ${{ vars.ZS_APP_PROD_SCOPE_CONFIRMED }}
+          ZS_APP_PROD_GAS_CLASPRC_JSON: ${{ secrets.ZS_APP_PROD_GAS_CLASPRC_JSON }}
+        run: node scripts/app-native-production-metadata.cjs
