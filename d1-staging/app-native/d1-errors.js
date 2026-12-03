@@ -23,6 +23,7 @@
   OPERATION_UNCONFIRMED:['UNKNOWN','保存結果不明エラー','再送せず「更新」で結果を確認してください。'],
   APPLIED_REFRESH_FAILED:['REFRESH','保存後読込エラー','保存済みの可能性があります。再送せず更新してください。'],
   RECEIPT_PREFLIGHT_STOP:['PREFLIGHT','領収書の保存前確認エラー','今回の領収書保存は開始していません。保存先または未確定の領収書を確認してください。'],
+  RECEIPT_CLOSED_UNKNOWN:['CLOSED-UNKNOWN','復旧処理終了','保存結果不明のまま復旧処理を終了しました。元の操作は再送せず、更新して収支と領収書の状態を確認してください。'],
   RECEIPT_NOT_SAVED:['NOT-SAVED','領収書未保存確定','領収書は保存されていません。保存先を確認してから再登録できます。'],
   RECEIPT_AFTER_LEDGER_TARGET:['PARTIAL','収支保存済み・領収書未確認','収支は保存済みですが領収書の登録先を確認できません。収支を再登録せず収支表を更新してください。'],
   RECEIPT_AFTER_LEDGER_UNKNOWN:['PARTIAL','収支保存済み・領収書結果不明','収支は保存済みですが領収書の保存結果が不明です。収支・領収書を再登録せず更新で確認してください。'],

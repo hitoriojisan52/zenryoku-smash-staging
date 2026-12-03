@@ -9,7 +9,7 @@ const op=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{12,80}$/.test(x);
 const version=x=>Number.isSafeInteger(x)&&x>=0&&x<Number.MAX_SAFE_INTEGER;
 const mime={'application/pdf':/\.pdf$/i,'image/png':/\.png$/i,'image/jpeg':/\.jpe?g$/i,'image/webp':/\.webp$/i};
 function parse(s){try{return JSON.parse(s);}catch{fail();}}
-async function verifyReceiptWitness({ledgers,audits,archives,known,auditKey,trashGuardsInstalled=false}){
+async function verifyReceiptWitness({ledgers,audits,archives,known,auditKey,trashGuardsInstalled=false,closeGuardsInstalled=false}){
  if(![ledgers,audits,archives,known].every(Array.isArray)||!hex(auditKey))fail();
  const {verifyReceiptCustody,receiptCustodySql,receiptClaimIdentity}=await import('../d1-staging/app-native/receipt.mjs');
  const {appNativeHashRequest:hmac}=await import('../d1-staging/app-native/schedule-add.mjs');
@@ -33,7 +33,8 @@ async function verifyReceiptWitness({ledgers,audits,archives,known,auditKey,tras
    add(v.before,true,v.receiptManifest??[]);
   }
  }
- const receiptAudits=audits.filter(x=>['receipt.claim','receipt.attach','receipt.abort','receipt.trash.claim','receipt.trash.done'].includes(x.operation));
+ const receiptAudits=audits.filter(x=>['receipt.claim','receipt.attach','receipt.abort','receipt.close','receipt.trash.claim','receipt.trash.done'].includes(x.operation));
+ if(receiptAudits.some(a=>a.operation==='receipt.close')&&(!trashGuardsInstalled||closeGuardsInstalled!==true))fail();
  const byRow=new Map();
  for(const a of receiptAudits){
   if(!rows.has(a.target_id)||!actors.has(a.actor_member_id)||!op(a.operation_id)||ops.has(a.operation_id)||!Number.isFinite(Date.parse(a.timestamp_raw)))fail();
@@ -43,7 +44,7 @@ async function verifyReceiptWitness({ledgers,audits,archives,known,auditKey,tras
  const counts={live:0,archived:0,files:0,pending:0,trashed:0,trashPending:0};
  for(const {row,archived,manifest} of rows.values()){
   const all=byRow.get(row.row_id)??[];
-  const pending=all.filter(a=>a.operation==='receipt.claim'&&!all.some(b=>['receipt.attach','receipt.abort'].includes(b.operation)&&b.operation_id===parse(a.result_json).terminalId));
+  const pending=all.filter(a=>a.operation==='receipt.claim'&&!all.some(b=>['receipt.attach','receipt.abort','receipt.close'].includes(b.operation)&&b.operation_id===parse(a.result_json).terminalId));
   if(pending.length>1||pending.length&&(archived||row.status!=='open'))fail();
   if(pending.length){
    const a=pending[0],c=parse(a.result_json),m=c.meta;
@@ -74,14 +75,14 @@ async function verifyReceiptWitness({ledgers,audits,archives,known,auditKey,tras
 async function diagnosePendingReceipt({audits,counts,store}={}){
  if(counts?.pending!==1)return {state:'skipped_count'};
  try{
-  const pending=audits.filter(a=>a.operation==='receipt.claim'&&!audits.some(t=>['receipt.attach','receipt.abort'].includes(t.operation)&&t.operation_id===parse(a.result_json).terminalId));
+  const pending=audits.filter(a=>a.operation==='receipt.claim'&&!audits.some(t=>['receipt.attach','receipt.abort','receipt.close'].includes(t.operation)&&t.operation_id===parse(a.result_json).terminalId));
   if(pending.length!==1)return {state:'skipped_count'};
   const a=pending[0],c=parse(a.result_json),time=Date.parse(a.timestamp_raw);
   // Restrict to the incident between last known zero and first known one.
   if(!Number.isFinite(time)||time<Date.parse('2026-12-02T09:29:56Z')||time>Date.parse('2026-12-02T23:45:43Z'))return {state:'skipped_scope'};
   if(!hex(c.marker)||!store?.find)return {state:'unavailable'};
   const v=await store.find({marker:c.marker,diagnose:true}),d=v?.diagnostic;
-  if(!d||Object.keys(d).length!==2||!['none','unknown','done','unrecognized'].includes(d.fence)||!['none','active','trashed','ambiguous'].includes(d.observation)||v.status!==(d.observation==='active'?'found':'unknown')||Object.keys(v).length!==(d.observation==='active'?3:2))return {state:'unavailable'};
+  if(!d||Object.keys(d).length!==2||!['none','unknown','done','closed','unrecognized'].includes(d.fence)||!['none','active','trashed','ambiguous'].includes(d.observation)||v.status!==(d.observation==='active'?'found':'unknown')||Object.keys(v).length!==(d.observation==='active'?3:2))return {state:'unavailable'};
   let state='unknown';
   if(d.observation==='active'){
    if(!fid(v.fileId)||v.fileId===c.oldFileId||audits.some(t=>t.operation==='receipt.attach'&&parse(t.result_json).fileId===v.fileId))state='unverifiable';

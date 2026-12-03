@@ -1,5 +1,5 @@
 import {effectiveDutySql} from './effective-role.mjs';
-import {receiptRecoveryPendingFree,receiptRecoveryTerminalSql,receiptRecoverySchemaMatches} from './receipt-recovery-policy.mjs';
+import {receiptRecoveryPendingFree,receiptRecoveryTerminalSql,receiptRecoverySchemaMatches,receiptCloseSchemaMatches} from './receipt-recovery-policy.mjs';
 /** Candidate only: native D1 + separately authenticated approved Drive adapter.
  * No routes mounted; no external write until D1 claim commits.
  */
@@ -82,6 +82,19 @@ async function checkAbort(a,c,t,key){
  if(v.protocol!==2||v.status!=='not_saved'||v.claimId!==a.operation_id||v.requestHash!==c.requestHash||v.marker!==c.marker||v.version!==c.version||v.oldFileId!==c.oldFileId||!noSaveReasons.includes(v.reason)||!hex(v.proofMac)||!hex(v.resultHash)||!await receiptClaimIdentity(key,a,c)||await abortHash(key,a,c,v)!==v.resultHash)fail('result_unknown');
  return notSaved(a,c,v);
 }
+const closeReason='ADMIN_CLOSE_NO_FILE_OBSERVED';
+const closeHash=(key,a,c,admin,v)=>appNativeHashRequest(key,['receipt.close.v1',a.operation_id,a.actor_member_id,a.target_id,c.terminalId,c.version,c.oldFileId,c.requestHash,c.marker,admin,v.reason,v.proofMac]);
+const closed=(a,c)=>({status:'closed_unknown',operationId:a.operation_id,rowId:a.target_id,expectedVersion:c.version});
+async function checkClose(a,c,t,key){
+ if(c.protocol!==undefined||!t||t.operation!=='receipt.close'||t.operation_id!==c.terminalId||!id(t.actor_member_id)||t.target_id!==a.target_id||!Number.isFinite(Date.parse(t.timestamp_raw))||!Number.isFinite(Date.parse(a.timestamp_raw))||Date.parse(t.timestamp_raw)<Date.parse(a.timestamp_raw))fail('result_unknown');
+ let v;try{v=json(t);exact(v,['protocol','status','claimId','originalActor','requestHash','marker','version','oldFileId','reason','proofMac','resultHash']);}catch{fail('result_unknown');}
+ if(v.protocol!==1||v.status!=='closed_unknown'||v.claimId!==a.operation_id||v.originalActor!==a.actor_member_id||v.requestHash!==c.requestHash||v.marker!==c.marker||v.version!==c.version||v.oldFileId!==c.oldFileId||v.reason!==closeReason||!hex(v.proofMac)||!hex(v.resultHash)||!await receiptClaimIdentity(key,a,c)||await closeHash(key,a,c,t.actor_member_id,v)!==v.resultHash)fail('result_unknown');
+ return closed(a,c);
+}
+async function requireCloseGuards(db){
+ const v=await q(db,"SELECT name,sql FROM sqlite_master WHERE type='trigger' AND name LIKE 'tr_native_receipt_%'").all();
+ if(v?.success!==true||!receiptCloseSchemaMatches(v.results))fail('unavailable');
+}
 async function requireRecoveryGuards(db){
  const v=await q(db,"SELECT name,sql FROM sqlite_master WHERE type='trigger' AND name LIKE 'tr_native_receipt_%'").all();
  if(v?.success!==true||!receiptRecoverySchemaMatches(v.results))fail('unavailable');
@@ -126,7 +139,7 @@ export async function uploadReceipt({db,verifiedLineSubject:sub,body:b,now,audit
  if(prior){
   const c=checkClaim(prior,member,b,hash,terminalId),t=await audit(db,terminalId).first();
   if(!await receiptClaimIdentity(auditHmacKey,prior,c))fail('result_unknown');
-  const replay=t?.operation==='receipt.abort'?await checkAbort(prior,c,t,auditHmacKey):checkTerminal(t,c,member,b);
+  const replay=t?.operation==='receipt.abort'?await checkAbort(prior,c,t,auditHmacKey):t?.operation==='receipt.close'?await checkClose(prior,c,t,auditHmacKey):checkTerminal(t,c,member,b);
   await batch(db,[auth(db,sub,member)]);return done(replay);
  }
  const r=await row(db,b.rowId).first();
@@ -173,8 +186,8 @@ export async function readReceipt({db,verifiedLineSubject:sub,body:b,store}={}){
 
  // Stable row IDs survive in immutable operation audit even after a physical
  // ledger deletion. All historical file references must form one linear chain.
- export const receiptCustodySql="SELECT json_group_array(json_object('operation_id',operation_id,'operation',operation,'actor_member_id',actor_member_id,'target_id',target_id,'result_json',result_json,'timestamp_raw',timestamp_raw)) AS payload FROM (SELECT operation_id,operation,actor_member_id,target_id,result_json,timestamp_raw FROM operation_audit WHERE target_id=? AND operation IN ('receipt.claim','receipt.attach','receipt.abort','receipt.trash.claim','receipt.trash.done') ORDER BY operation_id)";
- export async function verifyReceiptCustody(db,ledger,{store,auditHmacKey,external=false,pendingClaim=null}={}){
+ export const receiptCustodySql="SELECT json_group_array(json_object('operation_id',operation_id,'operation',operation,'actor_member_id',actor_member_id,'target_id',target_id,'result_json',result_json,'timestamp_raw',timestamp_raw)) AS payload FROM (SELECT operation_id,operation,actor_member_id,target_id,result_json,timestamp_raw FROM operation_audit WHERE target_id=? AND operation IN ('receipt.claim','receipt.attach','receipt.abort','receipt.close','receipt.trash.claim','receipt.trash.done') ORDER BY operation_id)";
+ export async function verifyReceiptCustody(db,ledger,{store,auditHmacKey,external=false,pendingClaim=null,legacyClosing=false}={}){
   const raw=(await q(db,receiptCustodySql,ledger.row_id).first())?.payload;
   if(typeof raw!=='string'||raw.length>512000)fail('conflict');
   let all;try{all=JSON.parse(raw);}catch{fail('conflict');}
@@ -185,12 +198,12 @@ export async function readReceipt({db,verifiedLineSubject:sub,body:b,store}={}){
   if(pendingClaim){
    if(external||pendingClaim.operation!=='receipt.claim'||pendingClaim.target_id!==ledger.row_id||!Number.isFinite(Date.parse(pendingClaim.timestamp_raw)))fail('conflict');
    const p=json(pendingClaim),same=all.filter(x=>x.operation_id===pendingClaim.operation_id);
-   if(p.protocol!==2||!allowedRow(ledger)||ledger.status!=='open'||p.version!==ledger.version||p.oldFileId!==ledger.receipt_file_id||!await receiptClaimIdentity(auditHmacKey,pendingClaim,p)||same.length!==1||['operation','actor_member_id','target_id','result_json','timestamp_raw'].some(k=>same[0][k]!==pendingClaim[k])||all.some(x=>x.operation_id===p.terminalId||!Number.isFinite(Date.parse(x.timestamp_raw))||Date.parse(x.timestamp_raw)>Date.parse(pendingClaim.timestamp_raw)))fail('conflict');
+   if((legacyClosing?p.protocol!==undefined:p.protocol!==2)||!allowedRow(ledger)||ledger.status!=='open'||p.version!==ledger.version||p.oldFileId!==ledger.receipt_file_id||!await receiptClaimIdentity(auditHmacKey,pendingClaim,p)||same.length!==1||['operation','actor_member_id','target_id','result_json','timestamp_raw'].some(k=>same[0][k]!==pendingClaim[k])||all.some(x=>x.operation_id===p.terminalId||!Number.isFinite(Date.parse(x.timestamp_raw))||Date.parse(x.timestamp_raw)>Date.parse(pendingClaim.timestamp_raw)))fail('conflict');
    all=all.filter(x=>x.operation_id!==pendingClaim.operation_id);
   }
   if(!all.length){if(ledger.receipt_file_id)fail('conflict');return {raw,files:[],disposals:[]};}
   await requireReceiptGuards(db);
-  const claims=all.filter(x=>x.operation==='receipt.claim'),terminals=all.filter(x=>x.operation==='receipt.attach'),aborts=all.filter(x=>x.operation==='receipt.abort');
+  const claims=all.filter(x=>x.operation==='receipt.claim'),terminals=all.filter(x=>x.operation==='receipt.attach'),aborts=all.filter(x=>x.operation==='receipt.abort'||x.operation==='receipt.close');
   if(!claims.length||claims.length>100||claims.length!==terminals.length+aborts.length||!allowedRow(ledger))fail('conflict');
   const matched=[],rejected=[];
   for(const claim of claims){
@@ -198,7 +211,7 @@ export async function readReceipt({db,verifiedLineSubject:sub,body:b,store}={}){
    if(!op(claim.operation_id)||!id(claim.actor_member_id)||claim.target_id!==ledger.row_id||!version(c.version)||!hex(c.requestHash)||!validClaimMarker(c)||!c.meta||typeof c.meta.fileName!=='string'||!Object.hasOwn(extensions,c.meta.mimeType)||!Number.isSafeInteger(c.meta.size)||c.meta.size<5||c.meta.size>1500000||!hex(c.meta.sha256)||!(c.oldFileId===''||fileId(c.oldFileId)))fail('conflict');
    if(!await receiptClaimIdentity(auditHmacKey,claim,c))fail('conflict');
    const terminalsFor=[...terminals,...aborts].filter(x=>x.operation_id===c.terminalId);if(terminalsFor.length!==1)fail('conflict');
-   if(terminalsFor[0].operation==='receipt.abort'){await checkAbort(claim,c,terminalsFor[0],auditHmacKey);rejected.push({claim,c,a:terminalsFor[0]});continue;}
+   if(terminalsFor[0].operation==='receipt.abort'||terminalsFor[0].operation==='receipt.close'){if(terminalsFor[0].operation==='receipt.close')await checkClose(claim,c,terminalsFor[0],auditHmacKey);else await checkAbort(claim,c,terminalsFor[0],auditHmacKey);rejected.push({claim,c,a:terminalsFor[0]});continue;}
    const a=terminalsFor[0],v=json(a);
    checkTerminal(a,c,claim.actor_member_id,{operationId:claim.operation_id,rowId:ledger.row_id,expectedVersion:c.version});
    if(v.fileId===c.oldFileId||a.timestamp_raw<claim.timestamp_raw)fail('conflict');
@@ -251,6 +264,7 @@ async function finishStored({db,sub,member,now,key,store,a,c,proof}){
    if(proof?.status!=='not_saved')return done({status:'unknown'});
    return done(await finishNoSave({db,sub,member,now,key:auditHmacKey,store,a:c,c:v,proof}));
   }
+  if(a.operation==='receipt.close'){const result=await checkClose(c,v,a,auditHmacKey);await batch(db,[auth(db,sub,member)]);return done(result);}
   if(a.operation==='receipt.abort'){const result=await checkAbort(c,v,a,auditHmacKey);await batch(db,[auth(db,sub,member)]);return done(result);}
   const result=checkTerminal(a,v,member,b);
   await batch(db,[auth(db,sub,member)]);
@@ -285,7 +299,7 @@ export async function listReceiptReview({db,verifiedLineSubject:sub,body:b,audit
  await batch(db,[reviewAuth(db,sub,member)]);
  return done({readOnly:true,records,next:rows.length>5?records.at(-1).operationId:null});
 }
-export async function inspectReceiptReview({db,verifiedLineSubject:sub,body:b,auditHmacKey,store,receiptRecoveryDiagnostics=false}={}){
+export async function inspectReceiptReview({db,verifiedLineSubject:sub,body:b,auditHmacKey,store,receiptRecoveryDiagnostics=false,receiptLegacyCloseEnabled=false}={}){
  exact(b,['operationId']);if(!op(b.operationId)||!store?.find||!store?.read)fail('invalid_input');
  const member=await reviewAdmin(db,sub);await requireReceiptGuards(db);
  const [_,rows]=await batch(db,[reviewAuth(db,sub,member),q(db,pendingReviewSql+" AND c.operation_id=?",b.operationId)]);
@@ -296,7 +310,7 @@ export async function inspectReceiptReview({db,verifiedLineSubject:sub,body:b,au
   const found=await store.find({marker:c.marker,...(receiptRecoveryDiagnostics?{diagnose:true}:{})});
   if(receiptRecoveryDiagnostics){
    const d=found?.diagnostic;
-   if(!d||Object.keys(d).length!==2||!['none','unknown','done','unrecognized'].includes(d.fence)||!['none','active','trashed','ambiguous'].includes(d.observation)||found.status!==(d.observation==='active'?'found':'unknown')||Object.keys(found).length!==(d.observation==='active'?3:2)||d.observation==='active'&&!fileId(found.fileId))fail('result_unknown');
+   if(!d||Object.keys(d).length!==2||!['none','unknown','done','closed','unrecognized'].includes(d.fence)||!['none','active','trashed','ambiguous'].includes(d.observation)||found.status!==(d.observation==='active'?'found':'unknown')||Object.keys(found).length!==(d.observation==='active'?3:2)||d.observation==='active'&&!fileId(found.fileId))fail('result_unknown');
    diagnostic={fence:d.fence,observation:d.observation};
   }
   if(found?.status==='found'&&fileId(found.fileId)&&found.fileId!==c.oldFileId){
@@ -312,7 +326,35 @@ export async function inspectReceiptReview({db,verifiedLineSubject:sub,body:b,au
  const v=await batch(db,checks);
  if(v[1].length!==1||JSON.stringify(v[1][0])!==JSON.stringify(r))fail('conflict');
  if(observed&&v[2]?.[0]?.refs!==0)status='unverifiable';
- return done({readOnly:true,operationId:r.operation_id,status,...(diagnostic?{diagnostic}:{})});
+ return done({readOnly:true,operationId:r.operation_id,status,...(diagnostic?{diagnostic}:{}),...(receiptLegacyCloseEnabled&&c.protocol===undefined&&status==='unknown'&&diagnostic?.observation==='none'&&['none','unknown','closed'].includes(diagnostic.fence)?{closeEligible:true}:{})});
+}
+
+/** Admin closure preserves the original uncertainty and actual administrator
+ * attribution. It is not a receipt.abort (not-saved certificate). */
+export async function closeLegacyReceipt({db,verifiedLineSubject:sub,body:b,auditHmacKey:key,store,now,receiptLegacyCloseEnabled=false}={}){
+ if(!receiptLegacyCloseEnabled)fail('forbidden');
+ exact(b,['operationId','confirm']);if(!op(b.operationId)||b.confirm!=='close_legacy_unknown'||!store?.closeLegacy||!store?.verifyLegacyCloseProof||!now)fail('invalid_input');
+ const admin=await reviewAdmin(db,sub);await requireCloseGuards(db);
+ const claim=await audit(db,b.operationId).first();
+ if(!claim||claim.operation!=='receipt.claim')fail('not_found');
+ const c=json(claim);
+ if(c.protocol!==undefined||!await receiptClaimIdentity(key,claim,c))fail('conflict');
+ const prior=await audit(db,c.terminalId).first();
+ if(prior){const result=await checkClose(claim,c,prior,key);await batch(db,[reviewAuth(db,sub,admin)]);return done(result);}
+ const [_,rows]=await batch(db,[reviewAuth(db,sub,admin),q(db,pendingReviewSql+" AND c.operation_id=?",b.operationId)]);
+ if(rows.length!==1)fail('conflict');const r=rows[0];await reviewClaim(r,key);
+ if(r.result_json!==claim.result_json||now.getTime()<Date.parse(claim.timestamp_raw))fail('conflict');
+ const history=await verifyReceiptCustody(db,r,{auditHmacKey:key,pendingClaim:claim,legacyClosing:true});
+ if(history.disposals.some(x=>x.status==='pending'))fail('conflict');
+ // No remote file writes. A lost freeze response is unknown; never resend
+ // the original create. Only an explicit close with the same claim may
+ // re-observe the permanent fence.
+ let proof;try{proof=await store.closeLegacy({marker:c.marker,requestHash:c.requestHash});}catch(e){fail('result_unknown',receiptReason(e));}
+ if(!await store.verifyLegacyCloseProof({marker:c.marker,requestHash:c.requestHash},proof)||proof.reason!==closeReason)fail('result_unknown');
+ const v={protocol:1,status:'closed_unknown',claimId:claim.operation_id,originalActor:claim.actor_member_id,requestHash:c.requestHash,marker:c.marker,version:c.version,oldFileId:c.oldFileId,reason:proof.reason,proofMac:proof.proofMac};
+ v.resultHash=await closeHash(key,claim,c,admin,v);
+ await batch(db,[reviewAuth(db,sub,admin),custodyGuard(db,claim.target_id,history.raw),guard(db,"EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=? AND operation='receipt.claim' AND actor_member_id=? AND target_id=? AND result_json=?) AND NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=?) AND EXISTS(SELECT 1 FROM ledger_rows WHERE row_id=? AND kind IN ('practice','reimbursement') AND status='open' AND version=? AND receipt_file_id=?) AND "+trashPendingFree,claim.operation_id,claim.actor_member_id,claim.target_id,claim.result_json,c.terminalId,claim.target_id,c.version,c.oldFileId,claim.target_id),writeAudit(db,c.terminalId,'receipt.close',admin,now,claim.target_id,v),guard(db,'changes()=1')],true);
+ return done(closed(claim,c));
 }
 
 /** Explicit administrator-authorized disposal of superseded native receipts.
@@ -432,7 +474,7 @@ const managementListSql=`SELECT a.operation_id,a.operation,a.target_id,a.result_
  EXISTS(SELECT 1 FROM operation_audit z WHERE z.operation='ledger.change' AND z.target_id=l.row_id AND json_extract(z.result_json,'$.response.action')='delete') AS deleted_ref,
  EXISTS(SELECT 1 FROM practice_delete_archive_chunks z WHERE z.practice_id=l.practice_id) AS archive_ref
  FROM operation_audit a LEFT JOIN ledger_rows l ON l.row_id=a.target_id
- WHERE a.operation_id>? AND (a.operation='receipt.attach' OR (a.operation='receipt.claim' AND NOT EXISTS(SELECT 1 FROM operation_audit t WHERE ${receiptRecoveryTerminalSql.replace(/\ba\./g,'t.').replace(/\bc\./g,'a.')})))
+ WHERE a.operation_id>? AND (a.operation IN ('receipt.attach','receipt.close') OR (a.operation='receipt.claim' AND NOT EXISTS(SELECT 1 FROM operation_audit t WHERE ${receiptRecoveryTerminalSql.replace(/\ba\./g,'t.').replace(/\bc\./g,'a.')})))
  ORDER BY a.operation_id LIMIT 11`;
 export async function listReceiptManagement({db,verifiedLineSubject:sub,body:b,auditHmacKey:key}={}){
  exact(b,['after']);if(b.after!==null&&!op(b.after))fail('invalid_input');
@@ -445,6 +487,9 @@ export async function listReceiptManagement({db,verifiedLineSubject:sub,body:b,a
   const isLive=allowedRow(a)&&a.row_id===a.target_id&&['open','confirmed'].includes(a.status);
   if(a.operation==='receipt.claim'){
    state='unknown';mode='upload';
+  }else if(a.operation==='receipt.close'){
+   // Historical marker remains quarantined; never a deletion candidate.
+   state='protected';mode='closed';
   }else if(isLive){
    // A pending upload or invalid history must not make any old file eligible.
    if(!cache.has(a.target_id)){

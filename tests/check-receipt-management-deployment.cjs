@@ -46,7 +46,7 @@ const rollback=make(),broken=activationPlan(inv(rollback),newProbe);broken.splic
 
 // Recovery activation shares the exact 10-trigger witness and existing atomic DDL API.
 (async()=>{
- const {receiptRecoveryFromSurface,recoveryActivationRequest,requireRecoveryReady,recoveryActivationPlan}=require('../scripts/receipt-management-deployment.cjs');
+ const {receiptRecoveryFromSurface,recoveryActivationRequest,requireRecoveryReady,recoveryActivationPlan,receiptCloseFromSurface,closeActivationRequest,requireCloseReady,closeActivationPlan}=require('../scripts/receipt-management-deployment.cjs');
  const recovery=require('../d1-staging/receipt-recovery-offline/migration.cjs'),{receiptRecoverySchemaMatches}=await import('../d1-staging/app-native/receipt-recovery-policy.mjs');
  const c=make();c.exec(read('d1-staging/app-native/receipt-trash-guards-candidate.sql'));
  const initial=inv(c),probe={ready:true,protocol:2};
@@ -67,6 +67,25 @@ const rollback=make(),broken=activationPlan(inv(rollback),newProbe);broken.splic
  run(c,p);const next=inv(c),state=receiptSchemaState(next);assert.equal(next.length,13);assert.equal(state.recoveryInstalled,true);assert.ok(receiptRecoverySchemaMatches(next));assert.equal(state.extraNames.length,7);assert.deepEqual(c.prepare("SELECT * FROM operation_audit").all(),before);assert.throws(()=>recoveryActivationPlan(next,probe));
  assert.throws(()=>requireRecoveryReady({enabled:true,state,probe:{ready:true,protocol:1}}));requireRecoveryReady({enabled:true,state,probe});
  assert.ok(d.setupWitnessSql(tables,true,true,true,true,true,true,true,true,true,true,true).includes("'receipt.abort'"));
+ // Exact 13->16 retains the legacy claim and existing recovery path.
+ const closeProbe={ready:true,protocol:1,permanentFence:true},closeBinding={name:'APP_NATIVE_RECEIPT_LEGACY_CLOSE_ENABLED',type:'plain_text',text:'true'};
+ const closeEnv={...expected};delete closeEnv.ZS_APP_STAGE_RECEIPT_RECOVERY_V2;delete closeEnv.ZS_APP_STAGE_RECEIPT_RESUME_PROOF;
+ closeEnv.ZS_APP_STAGE_RECEIPT_LEGACY_CLOSE='20261203-receipt-legacy-close-approved';
+ assert.equal(closeActivationRequest({},'update-schedule'),false);assert.equal(closeActivationRequest(closeEnv,'update-schedule'),true);
+ for(const v of [{GITHUB_RUN_ATTEMPT:'2'},{GITHUB_REF:'refs/heads/other'},{GITHUB_EVENT_NAME:'workflow_dispatch'},{ZS_APP_STAGE_RECEIPT_MANAGEMENT:'other'},{ZS_APP_STAGE_RECEIPT_RECOVERY_V2:'other'},{ZS_RECEIPT_RECOVERY_DIAGNOSE:'other'}])assert.throws(()=>closeActivationRequest({...closeEnv,...v},'update-schedule'));
+ assert.equal(receiptCloseFromSurface({settings:{bindings:[binding,recoveryBinding]}}),false);
+ assert.equal(receiptCloseFromSurface({settings:{bindings:[binding,recoveryBinding,closeBinding]}}),true);
+ for(const bindings of [[closeBinding],[binding,closeBinding],[binding,recoveryBinding,closeBinding,closeBinding],[binding,recoveryBinding,{...closeBinding,text:'false'}]])assert.throws(()=>receiptCloseFromSurface({settings:{bindings}}));
+ assert.throws(()=>requireCloseReady({enabled:true,state,probe:closeProbe}));assert.throws(()=>closeActivationPlan(initial,closeProbe));assert.throws(()=>closeActivationPlan(next,{...closeProbe,extra:true}));
+ const closePlan=closeActivationPlan(next,closeProbe),badClose=closePlan.slice();badClose.splice(badClose.length-1,0,{sql:"SELECT json_extract('bad','$.x')",params:[]});
+ assert.throws(()=>run(c,badClose));assert.deepEqual(inv(c),next);assert.deepEqual(c.prepare("SELECT * FROM operation_audit").all(),before);
+ run(c,closePlan);const installedClose=receiptSchemaState(inv(c));assert.equal(inv(c).length,16);assert.equal(installedClose.closeInstalled,true);assert.equal(installedClose.recoveryInstalled,true);assert.equal(installedClose.extraNames.length,10);
+ assert.deepEqual(c.prepare("SELECT * FROM operation_audit").all(),before);assert.throws(()=>closeActivationPlan(inv(c),closeProbe),/NOT_PRISTINE_NO_RETRY/);
+ requireCloseReady({enabled:true,state:installedClose,probe:closeProbe});assert.throws(()=>requireCloseReady({enabled:true,state:installedClose,probe:{...closeProbe,permanentFence:false}}));
+ assert.ok(!d.setupWitnessSql(tables,true,true,true,true,true,true,true,true,true,true,true).includes("'receipt.close'"));
+ assert.ok(d.setupWitnessSql(tables,true,true,true,true,true,true,true,true,true,true,true,true).includes("'receipt.close'"));
+ assert.throws(()=>d.setupWitnessSql(tables,true,true,true,true,true,true,true,true,true,true,false,true),/CLOSE_WITNESS_SCOPE/);
+ console.log('Receipt legacy closure activation: scoped marker, exact 13->16, rollback, no replay, existing data unchanged and setup witness PASS');
  console.log('Receipt recovery activation: scoped one-time request, exact 10->13, legacy data unchanged, rollback, binding and witness PASS');
 })().catch(e=>{console.error(e);process.exitCode=1;});
 

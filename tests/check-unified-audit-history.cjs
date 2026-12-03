@@ -145,8 +145,20 @@ const {DatabaseSync}=require('node:sqlite');
  claim.run('receipt.attach','MEM-2',at,'ROW-3',JSON.stringify({claimId:'CLAIM-3',response:{receiptAttached:true}}),'RA-TEST-3');
  claim.run('receipt.claim','MEM-1',at,'ROW-4',JSON.stringify({protocol:2,terminalId:'RA-TEST-4',requestHash:'fictional-hash',marker:'fictional-marker'}),'CLAIM-4');
  claim.run('receipt.abort','MEM-1',at,'ROW-4',JSON.stringify({protocol:2,status:'not_saved',claimId:'CLAIM-4',requestHash:'fictional-hash',marker:'fictional-marker',proofMac:'secret-proof'}),'RA-TEST-4');
+ for(const [i,originalActor] of [[5,'MEM-1'],[6,'MEM-2']]){
+  const c={terminalId:'RA-TEST-'+i,requestHash:'legacy-hash',marker:'legacy-marker',version:1,oldFileId:null};
+  claim.run('receipt.claim','MEM-1',at,'ROW-'+i,JSON.stringify(c),'CLAIM-'+i);
+  claim.run('receipt.close','MEM-2',at,'ROW-'+i,JSON.stringify({protocol:1,status:'closed_unknown',claimId:'CLAIM-'+i,originalActor,requestHash:c.requestHash,marker:c.marker,version:c.version,oldFileId:null,reason:'ADMIN_CLOSE_NO_FILE_OBSERVED',proofMac:'a'.repeat(64),resultHash:'b'.repeat(64)}),c.terminalId);
+ }
  const claimRows=run({...request,group:'finance',before:null});const claimStates=claimRows.filter(x=>x.operation==='receipt.claim').map(projectAuditV2).flatMap(x=>x.details);
  assert.ok(JSON.stringify(claimStates).includes('未保存終了記録あり'));assert.ok(claimRows.some(x=>x.operation==='receipt.abort'));assert.ok(!JSON.stringify(claimRows.map(projectAuditV2)).includes('secret-proof'));
+ const closureState=i=>projectAuditV2(claimRows.find(x=>x.operation==='receipt.claim'&&x.target_id==='ROW-'+i)).details;
+ assert.ok(closureState(5).includes('状態：保存結果不明のまま復旧終了記録あり'));
+ assert.ok(closureState(6).includes('状態：完了記録の照合が必要'));
+ const closeRows=run({...request,scope:'all',memberId:null,group:'finance',before:null}).filter(x=>x.operation==='receipt.close');
+ assert.equal(closeRows.length,2);
+ const closeDisplay=closeRows.map(projectAuditV2);assert.ok(closeDisplay.every(x=>x.actor==='架空次郎'&&x.label==='領収書復旧処理終了'));
+ assert.ok(!JSON.stringify(closeDisplay).includes('a'.repeat(64)));
  // Claims use later rowids at the same time, so all 3 are on the first page.
  assert(claimStates.includes('状態：完了記録なし・結果未確定'));assert(claimStates.includes('状態：完了記録あり'));assert(claimStates.includes('状態：完了記録の照合が必要'));assert(!JSON.stringify(claimRows.map(projectAuditV2)).includes('secret-'));
  const ui=fs.readFileSync('d1-staging/app-native/d1-audit-ui.js','utf8');
@@ -252,6 +264,7 @@ const {DatabaseSync}=require('node:sqlite');
     "receipt/manage-reconcile",
     "receipt/manage-trash",
     "receipt/preflight",
+    "receipt/review-close",
     "receipt/review-inspect",
     "receipt/review-list",
     "receipt/upload",
