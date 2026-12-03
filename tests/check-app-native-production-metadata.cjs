@@ -25,27 +25,57 @@ const scripts=[{id:'A'.repeat(40),name:'全力☆スマッシュ 領収書専用
 const a=m.legacyInventory(legacy);eq(a.hashes.length,3);eq(a.stageHash,p.digest('receiptDeploymentIds',stageId));eq(JSON.stringify(a).includes(legacyId),false);
 throws(()=>m.legacyInventory({...legacy,retired:[]}),/GAS_DEPLOYMENTS/);
 throws(()=>m.legacyInventory({...legacy,stage:[...legacy.stage,{deploymentId:'D'.repeat(40),versionNumber:2}]}),/GAS_DEPLOYMENT_TARGET/);
-throws(()=>m.legacyInventory({...legacy,scripts:scripts.slice(0,1)}),/GAS_PROJECT/);
+throws(()=>m.legacyInventory({...legacy,scripts:scripts.slice(0,1)}),/GAS_RETIRED_PROJECT_MISSING/);
+eq(m.legacyInventory({...legacy,scripts:scripts.slice(0,2)}),a); // exact bound script ID can be absent from standalone list
+throws(()=>m.legacyInventory({...legacy,scripts:[...scripts,{id:'Z'.repeat(40),name:target.retiredTitle}]}),/GAS_RETIRED_PROJECT_AMBIGUOUS/);
 throws(()=>m.legacyInventory({...legacy,legacyId:'X'.repeat(40)}),/LEGACY_DEPLOYMENT/);
 const fixtureTarget={accountId:input.accountId,databaseId:input.databaseId,workerId:'c'.repeat(32)},pins={targetHash:targetCommitment(fixtureTarget),folderCollisionHash:p.digest('receiptFolderIds',input.receiptFolderId)},proofMeta={stage:inv,legacy:a,production:{target:fixtureTarget},receiptId:input.receiptDeploymentId,historical:{receiptHistoryVerified:true,receiptCurrentDeploymentVerified:false,lineConsoleEvidenceVerified:true,lineAuthenticationVerified:false,deploymentAllowed:false}};
 const merged=m.compareWithPins(proofMeta,pins);eq(merged.protectedInventory.hashes.receiptDeploymentIds.length,3);eq(validateProductionTarget({...input,protected:merged.protectedInventory}).releaseAllowed,false);
 throws(()=>m.compareWithPins({...proofMeta,receiptId:retiredId},pins),/TARGET_COLLISION/);
 throws(()=>m.compareWithPins(proofMeta,{...pins,folderCollisionHash:inv.hashes.receiptFolderIds[0]}),/TARGET_COLLISION/);
 throws(()=>m.compareWithPins({...proofMeta,legacy:{...a,stageHash:a.hashes.find(x=>x!==a.stageHash)}},pins),/RECEIPT_STAGE/);
-throws(()=>m.compareMetadata(proofMeta),/PROD_EVIDENCE/);
+throws(()=>m.compareMetadata(proofMeta),/DRIVE_FOLDER_TARGET/);
+
+const fakeFolder='FAKE_FOLDER_PRIVATE_1234',folderPins={exactHash:require('node:crypto').createHash('sha256').update(fakeFolder).digest('hex'),collisionHash:p.digest('receiptFolderIds',fakeFolder)};
+const folderResponse={files:[{id:fakeFolder,name:target.name,mimeType:'application/vnd.google-apps.folder',parents:[target.parent],trashed:false}]};
+eq(m.verifyFolderMetadataWithPins(folderResponse,folderPins),fakeFolder);
+for(const f of [{...folderResponse,nextPageToken:'next'},{...folderResponse,incompleteSearch:true},{files:[]},{files:[...folderResponse.files,...folderResponse.files]},{files:[{...folderResponse.files[0],mimeType:'application/vnd.google-apps.shortcut'}]},{files:[{...folderResponse.files[0],parents:[]}]},{files:[{...folderResponse.files[0],id:'DIFFERENT_FOLDER_1234'}]}])throws(()=>m.verifyFolderMetadataWithPins(f,folderPins),/DRIVE_FOLDER/);
+eq(m.readClaspAccessToken({tokens:{default:{access_token:token,token_type:'Bearer'}}}),token);
+eq(m.readClaspAccessToken({token:{access_token:token},oauth2ClientSettings:{}}),token);
+eq(m.readClaspAccessToken({access_token:token}),token);
+throws(()=>m.readClaspAccessToken({tokens:{other:{access_token:token}}}),/DRIVE_AUTH_UNAVAILABLE/);
+
 const revision='a'.repeat(40),repo='hitoriojisan52/zenryoku-smash-staging',repoId=1459765623,owner={id:357278270,login:'hitoriojisan52'},id=123,now=Date.parse('2026-12-03T05:00:00Z'),created=new Date(now-1000).toISOString(),runId=42,workflow='.github/workflows/app-native-production-metadata.yml';
-const e={GITHUB_SHA:revision,GITHUB_RUN_ID:String(runId),GITHUB_ACTIONS:'true',RUNNER_ENVIRONMENT:'github-hosted',GITHUB_REPOSITORY:repo,GITHUB_REPOSITORY_ID:String(repoId),GITHUB_ACTOR:owner.login,GITHUB_ACTOR_ID:String(owner.id),GITHUB_EVENT_NAME:'issue_comment',GITHUB_REF:'refs/heads/main',GITHUB_RUN_ATTEMPT:'1',GITHUB_JOB:'stage',GITHUB_WORKFLOW_REF:repo+'/'+workflow+'@refs/heads/main',GITHUB_WORKFLOW_SHA:revision,ZS_META_APPROVAL:'7367792584',GITHUB_TOKEN:token};
+const e={GITHUB_SHA:revision,GITHUB_RUN_ID:String(runId),GITHUB_ACTIONS:'true',RUNNER_ENVIRONMENT:'github-hosted',GITHUB_REPOSITORY:repo,GITHUB_REPOSITORY_ID:String(repoId),GITHUB_ACTOR:owner.login,GITHUB_ACTOR_ID:String(owner.id),GITHUB_EVENT_NAME:'issue_comment',GITHUB_REF:'refs/heads/main',GITHUB_RUN_ATTEMPT:'1',GITHUB_JOB:'production',GITHUB_WORKFLOW_REF:repo+'/'+workflow+'@refs/heads/main',GITHUB_WORKFLOW_SHA:revision,ZS_META_APPROVAL:'7368353279',GITHUB_TOKEN:token};
 const comment={id,user:owner,author_association:'OWNER',body:m.command(revision),created_at:created,updated_at:created,issue_url:'https://api.github.com/repos/'+repo+'/issues/789'};
 const event={action:'created',repository:{id:repoId,full_name:repo},sender:owner,issue:{number:789,state:'open'},comment};
-const req=m.validateEvent(e,event,now),approval={id:7367792584,issue_url:'https://api.github.com/repos/'+repo+'/issues/517',author_association:'OWNER',user:owner,created_at:m.approvalAt,updated_at:m.approvalAt,body:m.approvalBody};
+const req=m.validateEvent(e,event,now),approval={id:7368353279,issue_url:'https://api.github.com/repos/'+repo+'/issues/517',author_association:'OWNER',user:owner,created_at:m.approvalAt,updated_at:m.approvalAt,body:m.approvalBody};
 const run={id:runId,display_title:m.title(id),head_sha:revision,event:'issue_comment',head_branch:'main',run_attempt:1,status:'in_progress',conclusion:null,actor:owner,repository:{id:repoId},head_repository:{id:repoId},path:workflow};
-const proof={approval,comments:[comment],runs:{total_count:1,workflow_runs:[run]},req};
+const previous={...run,id:47038285534,display_title:'ZS production metadata 7367792584 request 7368112501',head_sha:'7260cbf37f99a40df07ae01344d90fd4600c6a73',status:'completed',conclusion:'failure'};
+const recovery={...previous,id:47039594576,display_title:'ZS production metadata 7368244004 request 7368300433',head_sha:'794dce557e31fa923293b77e8e0c3497a3d69a31'};
+const proof={approval,comments:[comment],runs:{total_count:3,workflow_runs:[run,previous,recovery]},req};
 eq(m.verifyAuthorization(proof),true);
 throws(()=>m.verifyAuthorization({...proof,approval:{...approval,body:'changed'}}),/APPROVAL/);
 throws(()=>m.verifyAuthorization({...proof,comments:[{...comment,id:1,body:m.command('b'.repeat(40))},comment]}),/REQUEST_REPEAT/);
-throws(()=>m.verifyAuthorization({...proof,runs:{total_count:2,workflow_runs:[run,{...run,id:1,display_title:m.title(1)}]}}),/RUN_REPEAT/);
+throws(()=>m.verifyAuthorization({...proof,runs:{total_count:4,workflow_runs:[run,previous,recovery,{...run,id:1,display_title:m.title(1)}]}}),/RUN_REPEAT/);
+throws(()=>m.verifyAuthorization({...proof,runs:{total_count:1,workflow_runs:[run]}}),/PREVIOUS_RUN/);
+throws(()=>m.verifyAuthorization({...proof,runs:{total_count:2,workflow_runs:[run,{...previous,conclusion:'success'}]}}),/PREVIOUS_RUN/);
+throws(()=>m.validateEvent({...e,ZS_META_APPROVAL:'7367792584'},event,now),/EXECUTION/);
+throws(()=>m.validateEvent({...e,ZS_META_APPROVAL:'7368244004'},event,now),/EXECUTION/);
+throws(()=>m.verifyAuthorization({...proof,runs:{total_count:2,workflow_runs:[run,previous]}}),/PREVIOUS_RECOVERY/);
 for(const patch of [{GITHUB_RUN_ATTEMPT:'2'},{GITHUB_REF:'refs/heads/feature'},{GITHUB_JOB:'other'},{ZS_META_APPROVAL:'wrong'}])throws(()=>m.validateEvent({...e,...patch},event,now),/EXECUTION/);
 throws(()=>m.validateEvent(e,event,now+900001),/EVENT/);
+
+const priorJobs={total_count:3,jobs:[[144024278451,'legacy_gas','success'],[144024474800,'stage','success'],[144024596027,'production','failure']].map(([id,name,conclusion])=>({id,name,conclusion,status:'completed',run_id:47039594576,head_sha:'794dce557e31fa923293b77e8e0c3497a3d69a31'}))};
+const prior=m.verifyPriorSnapshot(priorJobs);
+eq(p.inventoryCommitment(prior.stage),'d720bd68f80a0e3f4c41a181f551c8b27b67ba104e317d60e6762136b37860f8');
+eq(prior.legacy.hashes.length,6);
+eq(m.mergeProtectedEvidence(prior.stage,prior.legacy).hashes.receiptDeploymentIds.length,6);
+throws(()=>m.mergeProtectedEvidence(prior.stage,null),/RECEIPT_STAGE_COLLISION_PROOF/);
+throws(()=>m.verifyPriorSnapshot({...priorJobs,jobs:priorJobs.jobs.slice(1)}),/PRIOR_JOB_PROOF/);
+throws(()=>m.verifyPriorSnapshot({...priorJobs,jobs:priorJobs.jobs.map(j=>({...j,run_id:1}))}),/PRIOR_JOB_PROOF/);
+throws(()=>m.preparePrivateMetadata({}),/MANIFEST_EVIDENCE/);
+
 (async()=>{
  let calls=[];
  const f=async(url,o)=>{calls.push(url);eq(o.method,'GET');eq(o.redirect,'manual');eq(o.body,undefined);eq(url,'https://api.cloudflare.com/client/v4/accounts/'+account+'/workers/scripts/'+spec.stageWorker+'/settings');return new Response(JSON.stringify({success:true,result:settings}))};
@@ -55,10 +85,14 @@ throws(()=>m.validateEvent(e,event,now+900001),/EVENT/);
  await reject(()=>m.readProductionMetadata({env:{ZS_APP_PROD_ACCOUNT_ID:account},fetcher:f}),/PROD_CONFIG/);eq(calls.length,1);
  const fakeProd={ZS_APP_PROD_ACCOUNT_ID:'b'.repeat(32),ZS_APP_PROD_BOOTSTRAP_TOKEN:token,ZS_APP_PROD_FREE_CONFIRMED:'true',ZS_APP_PROD_SCOPE_CONFIRMED:'true'};
  let paths=[];await reject(()=>m.readProductionMetadata({env:fakeProd,fetcher:async(url,o)=>{paths.push(url);eq(o.method,'GET');const result=url.includes('/workers/workers')?[{name:spec.worker,id:'c'.repeat(32)}]:[{name:spec.database,uuid:db}];return new Response(JSON.stringify({success:true,result,result_info:{page:1,count:1,total_count:1}}))}}),/PROD_TARGET/);eq(paths.length,2);eq(paths.every(x=>!x.includes('/query')&&!x.includes('graphql')),true);
- let gh=[];const fetcher=async(url,o)=>{eq(o.method,'GET');eq(o.redirect,'manual');gh.push(url);return new Response(JSON.stringify(url.endsWith('/7367792584')?approval:url.includes('/comments?')?[comment]:proof.runs))};
+ let gh=[];const fetcher=async(url,o)=>{eq(o.method,'GET');eq(o.redirect,'manual');gh.push(url);return new Response(JSON.stringify(url.endsWith('/7368353279')?approval:url.includes('/comments?')?[comment]:proof.runs))};
  eq(await m.authorize({env:e,event,proveMain:()=>true,fetcher,clock:()=>now}),req);eq(gh.length,3);
  await reject(()=>m.authorize({env:e,event,proveMain:()=>false,fetcher,clock:()=>now}),/MAIN_OR_TOKEN/);eq(gh.length,3);
+ let driveReads=0;
+ await reject(()=>m.readFolderMetadata({store:{tokens:{default:{access_token:token}}},fetcher:async(url,o)=>{
+  driveReads++;const u=new URL(url);eq(u.origin,'https://www.googleapis.com');eq(u.pathname,'/drive/v3/files');eq(u.searchParams.get('pageSize'),'2');eq(u.searchParams.get('fields'),'nextPageToken,incompleteSearch,files(id,name,mimeType,parents,trashed)');eq(u.searchParams.get('q').includes("'"+target.parent+"' in parents"),true);eq(o.method,'GET');eq(o.redirect,'manual');eq(o.body,undefined);return new Response(JSON.stringify(folderResponse));
+ }}),/DRIVE_FOLDER_TARGET/);eq(driveReads,1);
  const wf=fs.readFileSync('.github/workflows/app-native-production-metadata.yml','utf8');
- eq(wf.includes('workflow_dispatch:'),false);eq(wf.includes("&& 'app-native-business-production' || format('zs-production-metadata-ignored-{0}'"),true);eq(wf.includes('group: app-native-business-stage'),true);eq(wf.includes('group: connected-staging-gas-deploy'),true);eq(wf.includes('GAS_STAGE_CLASPRC_JSON:')&&wf.includes('ZS_APP_PROD_GAS_CLASPRC_JSON:'),true);eq(wf.includes('ZS_APP_PROD_ANALYTICS_TOKEN'),false);eq(wf.includes('ZS_APP_PROD_KEY_SEED'),false);
+ eq(wf.includes('workflow_dispatch:'),false);eq(wf.includes('ZS_PROD_METADATA_V1 7367792584'),false);eq(wf.includes('ZS_PROD_METADATA_V1 7368244004'),false);eq(wf.includes('  legacy_gas:'),false);eq(wf.includes('  stage:'),false);eq(wf.includes('ZS_META_LEGACY_INVENTORY'),false);eq(wf.includes('GAS_STAGE_CLASPRC_JSON:'),false);eq(wf.includes('ZS_APP_PROD_GAS_CLASPRC_JSON:'),true);eq(wf.includes('ZS_APP_PROD_OWNER_LINE_USER_ID:'),true);eq(wf.includes('ZS_APP_PROD_ANALYTICS_TOKEN'),false);eq(wf.includes('ZS_APP_PROD_KEY_SEED'),false);eq(wf.includes("&& 'app-native-business-production' || format('zs-production-metadata-ignored-{0}'"),true);
  console.log('Production metadata only: '+n+' checks PASS (mock HTTP; no live operation)');
 })().catch(e=>{console.error(e);process.exitCode=1});

@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict');
 const {spec}=require('../scripts/app-native-production-target.cjs');
 const {closedPackage}=require('../scripts/app-native-production-initialization-package.cjs');
-const {validateContext,uploadForm,verifyBindings,verifyContent,createTransport,inspectVersionInventory,buildClosedVersionRequest,verifyClosedVersionReadback}=require('../scripts/app-native-production-initialization-transport.cjs');
+const {validateContext,uploadForm,verifyBindings,verifyContent,createTransport,inspectVersionInventory,verifySingleVersionInventory,buildClosedVersionRequest,verifyClosedVersionReadback}=require('../scripts/app-native-production-initialization-transport.cjs');
 const revision='a'.repeat(40),account='b'.repeat(32),workerId='c'.repeat(32),databaseId='aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',token='t'.repeat(48);
 const env={GITHUB_REPOSITORY:'hitoriojisan52/zenryoku-smash-staging',GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_RUN_ATTEMPT:'1',GITHUB_SHA:revision,ZS_APP_PROD_EXPECTED_SHA:revision,ZS_APP_PROD_FREE_CONFIRMED:'true',ZS_APP_PROD_SCOPE_CONFIRMED:'true',ZS_APP_PROD_ACCOUNT_ID:account,ZS_APP_PROD_BOOTSTRAP_TOKEN:token};
 const now=Date.parse('2026-12-03T00:00:00Z'),quota={withinReserve:true,day:'2026-12-03',observedAt:new Date(now).toISOString(),rowsRead:0,rowsWritten:0};
@@ -10,8 +10,9 @@ const main='d1-staging/app-native/production-initialization-worker.generated.mjs
 const observed={revision,workerId,databaseId,targetVerified:true,exclusive:true,previewEnabled:false,routesEmpty:true,cronEmpty:true,freePlan:true,publicEnabled:false,codeState:'empty',schemaVerified:true,ownerVerified:true,lineTargetVerified:true,receiptVerified:true};
 const json=(result,result_info)=>new Response(JSON.stringify({success:true,result,...(result_info?{result_info}:{})}),{headers:{'content-type':'application/json'}});
 const page={page:1,count:1,total_count:1};
-function mock({publicEnabled=false,previewEnabled=false,installed=null,routeUnknown=false,missingScript=false,zoneCount=0,zoneBadPage=false,zoneDenied=false,versionCount=0,versionInfo,unavailableLegacy=false,loseUpload=false,wrongContent=false,loseClose=false}={}){
- const calls=[];let current=installed,on=publicEnabled,preview=previewEnabled;
+function mock({publicEnabled=false,previewEnabled=false,installed=null,routeUnknown=false,missingScript=false,zoneCount=0,zoneBadPage=false,zoneDenied=false,versionCount=0,versionInfo,unavailableLegacy=false,loseUpload=false,wrongContent=false,loseClose=false,observability=false,logpush=false,versionAfterPublic=false,versionAfterPreview=false,versionBadInventory=false,versionUnknownId=false}={}){
+ const calls=[];let current=installed,on=publicEnabled,preview=previewEnabled,createdVersion=null;
+ const createdId='aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
  const fetcher=async(url,init)=>{
   if(url.startsWith('https://api.cloudflare.com/client/v4/zones?')){
    calls.push([init.method,'/zones']);assert.equal(init.headers.authorization,'Bearer '+token);assert.equal(init.redirect,'manual');assert.equal(url,'https://api.cloudflare.com/client/v4/zones?account.id='+account+'&page=1&per_page=50&type=full,partial,secondary,internal');
@@ -19,13 +20,25 @@ function mock({publicEnabled=false,previewEnabled=false,installed=null,routeUnkn
    return json(Array.from({length:zoneCount},()=>({id:'d'.repeat(32)})),{page:zoneBadPage?2:1,count:zoneCount,total_count:zoneCount,total_pages:zoneCount?1:0});
   }
   assert.ok(url.startsWith('https://api.cloudflare.com/client/v4/accounts/'+account));assert.equal(init.headers.authorization,'Bearer '+token);assert.equal(init.redirect,'manual');
-  const p=url.split('/accounts/'+account)[1];calls.push([init.method,p]);const w={id:workerId,name:spec.worker,deployed_on:current?'date':null,subdomain:{enabled:on,previews_enabled:preview}};
+  const p=url.split('/accounts/'+account)[1];calls.push([init.method,p]);const w={id:workerId,name:spec.worker,deployed_on:current?'date':null,subdomain:{enabled:on,previews_enabled:preview},observability:{enabled:observability},logpush};
   if(p==='/workers/workers?page=1&per_page=100')return json([w],page);
   if(p==='/workers/workers/'+workerId){
    if(init.method==='PATCH'){assert.deepEqual(JSON.parse(init.body),{subdomain:{enabled:false,previews_enabled:false}});on=false;preview=false;if(loseClose)throw Error('lost');return json({...w,subdomain:{enabled:false,previews_enabled:false}})}
    return json(w);
   }
-  if(p==='/workers/workers/'+workerId+'/versions?page=1&per_page=100')return json(Array.from({length:versionCount},()=>({id:'d'.repeat(32)})),versionInfo===undefined?{page:1,count:versionCount,total_count:versionCount,total_pages:versionCount?1:0}:versionInfo);
+  if(p==='/workers/workers/'+workerId+'/versions?page=1&per_page=100'){
+   if(createdVersion)return json([{id:createdId}],versionBadInventory?{page:1,count:1}:{page:1,count:1,total_count:1,total_pages:1});
+   return json(Array.from({length:versionCount},()=>({id:'d'.repeat(32)})),versionInfo===undefined?{page:1,count:versionCount,total_count:versionCount,total_pages:versionCount?1:0}:versionInfo);
+  }
+  if(p==='/workers/workers/'+workerId+'/versions?deploy=false'&&init.method==='POST'){
+   assert.equal(init.headers['content-type'],'application/json');
+   const v=JSON.parse(init.body);assert.deepEqual(v.cache_options,{enabled:false});
+   createdVersion={...v,id:createdId,number:1,urls:[],bindings:v.bindings.map(({text,...b})=>b.type==='secret_text'?b:{...b,...(text!==undefined?{text}:{})})};
+   if(versionAfterPublic)on=true;if(versionAfterPreview)preview=true;
+   if(loseUpload)throw Error('lost');
+   return json({id:versionUnknownId?'wrong':createdId});
+  }
+  if(p==='/workers/workers/'+workerId+'/versions/'+createdId&&init.method==='GET')return json(wrongContent?{...createdVersion,modules:[]}:createdVersion);
   if(p==='/d1/database?page=1&per_page=100')return json([{uuid:databaseId,name:spec.database}],page);
   if(p==='/d1/database/'+databaseId)return json({uuid:databaseId,name:spec.database,num_tables:59});
   if(p==='/workers/subdomain')return json({subdomain:spec.subdomain});
@@ -140,5 +153,34 @@ function mock({publicEnabled=false,previewEnabled=false,installed=null,routeUnkn
  m=setup('deploy',{}, {},()=>false);await reject(()=>m.t.uploadClosed(a),/EXECUTION_PROOF_REQUIRED/);await reject(()=>m.t.uploadClosed(a),/MUTATION_REPEAT_NO_RETRY/);eq(m.authorizations.length,1);eq(m.calls.filter(x=>x[0]!=='GET').length,0);
  m=setup('close',{installed:pack,publicEnabled:true},{},()=>{throw Error('permit unavailable')});await reject(()=>m.t.closePublicRouteOnly(close),/permit unavailable/);eq(m.calls.filter(x=>x[0]!=='GET').length,0);
  m=setup('close',{installed:pack},{},a=>a.operation==='close-route');await reject(()=>m.t.replaceClosed(close),/EXECUTION_PROOF_REQUIRED/);eq(m.calls.filter(x=>x[0]!=='GET').length,0);
+
+ // The never-deployed version path never falls back to legacy PUT and does
+ // not deploy/enable a route. Actual mutation permit wiring is separate.
+ const versionArgs={...a,pack:candidate};
+ const versionOptions={missingScript:true,unavailableLegacy:true};
+ const onlyWrites=m=>m.calls.filter(x=>x[0]!=='GET').map(x=>x[0]+':'+x[1]);
+ const expectedWrite=['POST:/workers/workers/'+workerId+'/versions?deploy=false'];
+ m=setup('version',versionOptions,zoneScope);
+ eq((await m.t.createClosedVersion(versionArgs)),{state:'closed-version-verified',deploymentAllowed:false,publicationAllowed:false});
+ eq(onlyWrites(m),expectedWrite);eq(m.authorizations.map(x=>x.operation),['closed-version-create']);
+ eq(m.calls.filter(x=>x[1].startsWith('/workers/scripts/')&&/\/(settings|secrets|subdomain)$/.test(x[1])).length,0);
+ await reject(()=>m.t.createClosedVersion(versionArgs),/VERSION_REPEAT_NO_RETRY/);eq(onlyWrites(m),expectedWrite);
+ m=setup('version',versionOptions,zoneScope);await reject(()=>m.t.uploadClosed(versionArgs),/DEPLOY_SCOPE/);eq(onlyWrites(m),[]);
+ for(const opts of [{publicEnabled:true},{previewEnabled:true},{observability:true},{logpush:true},{zoneCount:1},{versionCount:1},{versionInfo:{page:1,count:0}}]){
+  m=setup('version',{...versionOptions,...opts},zoneScope);await reject(()=>m.t.createClosedVersion(versionArgs),/VERSION_CLOSURE|ZONE_INVENTORY|VERSIONS_PRESENT|VERSIONS_UNVERIFIED/);eq(onlyWrites(m),[]);eq(m.authorizations.length,0);
+ }
+ m=setup('version',{missingScript:false},zoneScope);await reject(()=>m.t.createClosedVersion(versionArgs),/VERSION_LEGACY_PRESENT/);eq(onlyWrites(m),[]);
+ for(const opts of [{loseUpload:true},{wrongContent:true},{versionAfterPublic:true},{versionAfterPreview:true},{versionBadInventory:true},{versionUnknownId:true}]){
+  m=setup('version',{...versionOptions,...opts},zoneScope);
+  await reject(()=>m.t.createClosedVersion(versionArgs),/RESULT_UNKNOWN_NO_RETRY|VERSION_CONTENT|VERSION_CLOSURE|VERSION_INVENTORY_AFTER/);
+  eq(onlyWrites(m),expectedWrite);await reject(()=>m.t.createClosedVersion(versionArgs),/VERSION_REPEAT_NO_RETRY/);eq(onlyWrites(m),expectedWrite);
+ }
+ m=setup('version',versionOptions,zoneScope,()=>false);await reject(()=>m.t.createClosedVersion(versionArgs),/EXECUTION_PROOF_REQUIRED/);eq(onlyWrites(m),[]);
+ m=setup('version',versionOptions,zoneScope);await reject(()=>m.t.createClosedVersion({...versionArgs,quota:{...combined,d1:{...quota,rowsRead:3450000}}}),/QUOTA/);eq(m.calls.length,0);
+ m=setup('version',versionOptions,zoneScope);await reject(()=>m.t.createClosedVersion({...versionArgs,pack:{...candidate,metadata:{...candidate.metadata,bindings:[...candidate.metadata.bindings,{name:'OTHER',type:'d1',id:databaseId}]}}}),/PACKAGE_TARGET/);eq(onlyWrites(m),[]);
+ const firstId='aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
+ for(const i of [{total_count:1},{page:1,count:1,total_pages:1},{page:1,count:1,total_count:1,total_pages:1,per_page:100}])eq(verifySingleVersionInventory({success:true,result:[{id:firstId}],result_info:i},firstId),true);
+ for(const i of [undefined,{}, {page:1,count:1},{total_count:1,page:2},{total_count:1,total_pages:2},{total_count:1,count:0}])throws(()=>verifySingleVersionInventory({success:true,result:[{id:firstId}],result_info:i},firstId));
+
  console.log('Production initialization transport: '+n+' checks PASS (mock Cloudflare only)');
 })().catch(e=>{console.error(e);process.exitCode=1});
