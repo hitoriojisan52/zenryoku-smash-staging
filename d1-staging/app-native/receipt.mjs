@@ -129,7 +129,7 @@ export async function preflightReceipt({db,verifiedLineSubject:sub,body:b,store,
  await batch(db,[auth(db,sub,member),unchanged()]);
  return done({readOnly:true,ready:true,rowId:b.rowId,version:r.version});
 }
-export async function uploadReceipt({db,verifiedLineSubject:sub,body:b,now,auditHmacKey,store,receiptRecoveryV2=false}={}){
+export async function uploadReceipt({db,verifiedLineSubject:sub,body:b,now,auditHmacKey,store,receiptRecoveryV2=false,receiptOptionalEnabled=false}={}){
  exact(b,['operationId','rowId','expectedVersion','fileName','mimeType','base64']);
  if(!op(b.operationId)||!id(b.rowId)||!version(b.expectedVersion)||!store?.create||!store?.read)fail('invalid_input');
  const member=await actor(db,sub),meta=await normalizeReceipt(b);await requireReceiptGuards(db);
@@ -142,6 +142,9 @@ export async function uploadReceipt({db,verifiedLineSubject:sub,body:b,now,audit
   const replay=t?.operation==='receipt.abort'?await checkAbort(prior,c,t,auditHmacKey):t?.operation==='receipt.close'?await checkClose(prior,c,t,auditHmacKey):checkTerminal(t,c,member,b);
   await batch(db,[auth(db,sub,member)]);return done(replay);
  }
+ // When the optional protocol is active, old clients cannot create new
+ // locking claims. Existing immutable terminal lookups remain available.
+ if(receiptOptionalEnabled)fail('conflict','RECEIPT_OPTIONAL_REQUIRED');
  const r=await row(db,b.rowId).first();
  if(!allowedRow(r))fail('conflict','RECEIPT_ROW');
  if(r.status!=='open')fail('conflict','FINANCE_CONFIRMED');
@@ -525,9 +528,16 @@ export async function listReceiptManagement({db,verifiedLineSubject:sub,body:b,a
 // with receipt.attach and the ledger pointer. A storage outage cannot leave
 // a new legacy pending claim. Old claims and all existing guards stay intact.
 const optionalStageKinds="'receipt.optional.stage','receipt.optional.ready'";
+const optionalImmutableKinds=optionalStageKinds+",'receipt.claim','receipt.attach'";
+// A legacy Worker must not insert a locking claim for an optional reservation.
+// Only the exact terminal inserted in this same atomic attach transaction
+// can authorize its matching claim. The finance row is never locked by stage.
+const optionalClaimExists="EXISTS(SELECT 1 FROM operation_audit s WHERE s.operation='receipt.optional.stage' AND json_extract(s.result_json,'$.operationId')=NEW.operation_id)";
+const optionalClaimCollision="NEW.operation='receipt.claim' AND EXISTS(SELECT 1 FROM operation_audit s WHERE s.operation='receipt.optional.stage' AND json_extract(s.result_json,'$.operationId')=NEW.operation_id AND NOT EXISTS(SELECT 1 FROM operation_audit a JOIN operation_audit r ON r.operation='receipt.optional.ready' AND r.actor_member_id=s.actor_member_id AND r.target_id=s.target_id AND json_extract(r.result_json,'$.stageId')=s.operation_id WHERE s.actor_member_id=NEW.actor_member_id AND s.target_id=NEW.target_id AND json_extract(s.result_json,'$.claim')=NEW.result_json AND a.operation_id=json_extract(s.result_json,'$.claim.terminalId') AND a.operation='receipt.attach' AND a.actor_member_id=s.actor_member_id AND a.target_id=s.target_id AND json_extract(a.result_json,'$.claimId')=NEW.operation_id AND json_extract(a.result_json,'$.requestHash')=json_extract(s.result_json,'$.claim.requestHash') AND json_extract(a.result_json,'$.fileId')=json_extract(r.result_json,'$.fileId')))";
+
 export const optionalReceiptDefinitions=Object.freeze([
- {name:'tr_native_optional_receipt_insert',sql:"CREATE TRIGGER tr_native_optional_receipt_insert BEFORE INSERT ON operation_audit WHEN EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=NEW.operation_id AND operation IN ("+optionalStageKinds+")) BEGIN SELECT RAISE(ABORT,'OPTIONAL_RECEIPT_IMMUTABLE'); END"},
- {name:'tr_native_optional_receipt_update',sql:"CREATE TRIGGER tr_native_optional_receipt_update BEFORE UPDATE ON operation_audit WHEN OLD.operation IN ("+optionalStageKinds+") OR NEW.operation IN ("+optionalStageKinds+") OR EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=NEW.operation_id AND operation IN ("+optionalStageKinds+")) BEGIN SELECT RAISE(ABORT,'OPTIONAL_RECEIPT_IMMUTABLE'); END"},
+ {name:'tr_native_optional_receipt_insert',sql:"CREATE TRIGGER tr_native_optional_receipt_insert BEFORE INSERT ON operation_audit WHEN EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=NEW.operation_id AND operation IN ("+optionalImmutableKinds+")) OR ("+optionalClaimCollision+") BEGIN SELECT RAISE(ABORT,'OPTIONAL_RECEIPT_IMMUTABLE'); END"},
+ {name:'tr_native_optional_receipt_update',sql:"CREATE TRIGGER tr_native_optional_receipt_update BEFORE UPDATE ON operation_audit WHEN OLD.operation IN ("+optionalStageKinds+") OR NEW.operation IN ("+optionalStageKinds+") OR EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=NEW.operation_id AND operation IN ("+optionalImmutableKinds+")) OR (NEW.operation='receipt.claim' AND "+optionalClaimExists+") BEGIN SELECT RAISE(ABORT,'OPTIONAL_RECEIPT_IMMUTABLE'); END"},
  {name:'tr_native_optional_receipt_delete',sql:"CREATE TRIGGER tr_native_optional_receipt_delete BEFORE DELETE ON operation_audit WHEN OLD.operation IN ("+optionalStageKinds+") BEGIN SELECT RAISE(ABORT,'OPTIONAL_RECEIPT_IMMUTABLE'); END"}
 ].map(Object.freeze));
 async function requireOptionalGuards(db,enabled){
@@ -600,8 +610,10 @@ export async function attachOptionalReceipt({db,verifiedLineSubject:sub,body:b,a
   await batch(db,[auth(db,sub,member),optionalRowGuard(db,r),custodyGuard(db,r.row_id,history.raw),
    optionalExactAudit(db,ids.stage,a.operation,member,r.row_id,a.result_json),optionalExactAudit(db,ids.ready,v.operation,member,r.row_id,v.result_json),
    guard(db,"NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id IN (?,?) OR (operation='receipt.attach' AND json_extract(result_json,'$.fileId')=?)) AND NOT EXISTS(SELECT 1 FROM ledger_rows WHERE receipt_file_id=?)",b.operationId,c.terminalId,ready.fileId,ready.fileId),
-   writeAudit(db,b.operationId,'receipt.claim',member,now,r.row_id,c),guard(db,'changes()=1'),
+   // Terminal precedes claim inside the same atomic batch. No observer
+   // can see a lone terminal; a legacy claim cannot pass the new fence.
    writeAudit(db,c.terminalId,'receipt.attach',member,now,r.row_id,{claimId:b.operationId,requestHash:c.requestHash,meta:c.meta,fileId:ready.fileId,oldFileId:c.oldFileId,response}),guard(db,'changes()=1'),
+   writeAudit(db,b.operationId,'receipt.claim',member,now,r.row_id,c),guard(db,'changes()=1'),
    q(db,"UPDATE ledger_rows SET receipt_file_id=?,version=version+1 WHERE row_id=? AND kind IN ('practice','reimbursement') AND status='open' AND version=? AND receipt_file_id=?",ready.fileId,r.row_id,r.version,r.receipt_file_id),guard(db,'changes()=1')],true);
  }catch{
   // The final database response can be lost after commit. Never assert
