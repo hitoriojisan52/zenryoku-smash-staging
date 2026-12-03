@@ -734,7 +734,15 @@ throw Error('unexpected path '+path);}};`;
      assert.ok(titles.some(t=>t.tag==='H1'&&Math.abs(parseFloat(t.font)-Math.min(21,Math.max(10,width*.031)))<.1),JSON.stringify({name,width,titles}));
     }else{
      assert.ok(titles.every(t=>t.font==='20px'&&t.line==='26px'),JSON.stringify({name,width,titles}));
-     if(name==='live.html')assert.ok(titles.filter(t=>t.tag==='H2').length>=9,JSON.stringify(titles));
+     if(name==='live.html'){
+     assert.ok(titles.filter(t=>t.tag==='H2').length>=11,JSON.stringify(titles));
+     const report=await evalInPage(`(()=>{const out=[];for(const d of document.querySelectorAll('dialog[data-popup-kind="screen"]')){const h=d.querySelector('h2'),s=getComputedStyle(h),before=getComputedStyle(h,'::before'),after=getComputedStyle(h,'::after');out.push({id:d.id,icon:h.dataset.skyIcon||'',color:s.color,style:s.fontStyle,weight:s.fontWeight,speed:after.content!=='none'&&after.backgroundImage!=='none',sprite:before.backgroundImage!=='none',toolbar:!!h.closest('.stage-dialog-toolbar')});}return out;})()`);
+     assert.ok(report.length>=20,JSON.stringify(report));
+     assert.ok(report.every(t=>t.icon&&t.color==='rgb(18, 84, 132)'&&t.style==='italic'&&Number(t.weight)>=700&&t.speed&&t.sprite&&t.toolbar),JSON.stringify(report));
+     await evalInPage(`new Promise((ok,no)=>{const s=document.createElement('script');s.src='/stage-ui.js';s.onload=ok;s.onerror=no;document.head.append(s);})`);
+     const placement=await evalInPage(`(async()=>{const d=document.getElementById('participantDialog'),home=document.getElementById('stageHomeMessageRegion'),h=d.querySelector('.stage-dialog-toolbar'),status=document.getElementById('participantNotice');d.showModal();const region=SMStageUX.messageRegion(d);SMStageUX.showWarningNotice('架空警告');const p=SMStageUX.showError(Error('架空エラー'));document.getElementById('stageErrorOkay').click();await p;const result={same:region===SMStageUX.messageRegion(d),status:status.parentElement===region,warn:!!region.querySelector('.stage-inline-warning'),red:!!region.querySelector('.stage-inline-error'),outside:!h.contains(region)&&h.compareDocumentPosition(region)&Node.DOCUMENT_POSITION_FOLLOWING,buttons:[...h.querySelectorAll('button')].at(-1)?.id==='participantClose'};d.close();SMStageUX.showWarningNotice('架空ホーム警告');result.home=!!home.querySelector('.stage-inline-warning');return result;})()`);
+     assert.deepEqual(placement,{same:true,status:true,warn:true,red:true,outside:4,buttons:true,home:true});
+    }
     }
     console.log('Sky actual title styles: '+name+' '+width+'px '+JSON.stringify(titles));
     const result=await evalInPage(`(()=>{const controls=[...document.querySelectorAll("select")],errors=[];for(const e of controls){
