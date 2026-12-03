@@ -9,7 +9,7 @@
 
 | タスク | 最新の引継ぎ・次の作業 |
 | --- | --- |
-| 操作履歴統合 [#834](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/834) | AUDIT-UNIFIED-20261203 GEN4、基準 7c58e3b5（96a97d61から追従）。#835統合1684db82、配備47006142204成功、実機全利用者取得NG。既存承認内復旧：catalog単回SELECT、legacy/current/absent限定対応、氏名JOIN簡素化、固定理由、実SELECT集約witness/匿名拒否。#842/#845領収書保護維持。本番/業務データ/DDL変更なし。CI・独立保全・fresh quota/共有排他・再配備/本人受入は別判定。[詳細](UNIFIED_AUDIT_HISTORY_20261203.md)。 |
+| 操作履歴統合 [#834](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/834) | AUDIT-UNIFIED-20261203 GEN5 基準 8cd65656（#840統合追従）。#835実機NG、#848 ac325c6f 配備47028459525は実DB catalog成功後、統合SQL EXPRESSION_LIMITでupload前停止。原因対策：source別51件/認証fence batch/厳密global merge、既存UI・カーソル維持。全source aggregate witness・複数ページoracle回帰、部分失敗/権限失効拒否。本番/業務データ/DDL不変。CI・独立保全・fresh quota/共有排他・再配備/本人受入は別判定。[詳細](UNIFIED_AUDIT_HISTORY_20261203.md)。 |
 | 大会エントリー [#731](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/731) | #787 STEP4実機4/4、#790 `a3e71b8` 公開停止配備成功、#791 `128bc8c` 名称維持Pages成功・Worker後続確認。12/1指示で休止、本番移行後再開。CP91・[確定仕様](TOURNAMENT_ENTRY_SPEC.md)。 |
 | D1無料枠 [#745](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/745) | #783 / CP82 の通常配備90%と既存の復旧・特例保護を使用。Draft #753 の主要改善は後続mainに反映済み、古い差分は自動統合しない。集金管理の初期読取で全日程の前日程照合を選択日程1件だけに限定する候補を作成。既存の会計整合性・認証・前日程確定・保存側フェンスは維持。集金改善 #792 / `168802b` はCI4/4で統合、CP93保存・読戻し済、実配備は別確認。後続候補：本人出欠・参加者一覧の監査照会を同一読取内の対象キー集約に変更、自己報告MIN/MAX・最新rowid/版/開催日・権限・書込保護不変。架空回帰、CI・配備・計測は別判定。 |
 | 開発無料枠ルール改善 [#745](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/745) / [#789](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/789) | #836 `c6bbdad7` 統合。10%停止廃止・30%注意、全体70/80/90、操作別停止。通常90%/特例・本番70%/NO_DATA/排他維持。詳細PR・固定版索引。 |

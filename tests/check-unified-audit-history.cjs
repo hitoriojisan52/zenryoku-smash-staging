@@ -3,7 +3,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const {DatabaseSync}=require('node:sqlite');
 (async()=>{
- const {buildAuditV2Query,projectAuditV2,auditEntrySchemaQuery,auditEntrySchemaState,auditReadWitnessSql,readAuditHistory}=await import('../d1-staging/app-native/developer-audit.mjs');
+ const {buildAuditV2Query,projectAuditV2,auditEntrySchemaQuery,auditEntrySchemaState,auditReadWitnessSql,readAuditHistory,mergeAuditV2Rows}=await import('../d1-staging/app-native/developer-audit.mjs');
  const db=new DatabaseSync(':memory:');
  const sql=[
  'CREATE TABLE members(member_id TEXT PRIMARY KEY,display_name TEXT,name_kana TEXT,active INTEGER,is_admin INTEGER,line_user_id TEXT)',
@@ -48,7 +48,8 @@ const {DatabaseSync}=require('node:sqlite');
  db.prepare('INSERT INTO app_smash_ticket_journal VALUES(?,?,?,?,?)').run('MEM-1',at,'practice',3,'PR-1');
  db.prepare('INSERT INTO app_notification_runs VALUES(?,?,?)').run(at,'done',JSON.stringify([{status:'accepted',names:['secret-name']},{status:'unknown'}]));
  const request={version:2,scope:'member',memberId:'MEM-1',period:'30',group:'all',before:null};
- const run=b=>{const query=buildAuditV2Query({},b,now);return db.prepare(query.sql).all(...query.args);};
+ const runPlan=(database,plan)=>mergeAuditV2Rows(plan.queries,plan.queries.map(q=>database.prepare(q.sql).all(...q.args)));
+ const run=b=>runPlan(db,buildAuditV2Query({},b,now));
  const page1=run(request);assert.equal(page1.length,51);
  const last=page1[49],page2=run({...request,before:{at:last.timestamp_raw,source:last.source,cursor:last.cursor}});
  assert.equal(page2.length,5);assert.equal(new Set([...page1.slice(0,50),...page2].map(x=>x.source+':'+x.cursor)).size,55);
@@ -67,21 +68,36 @@ const {DatabaseSync}=require('node:sqlite');
  assert.throws(()=>buildAuditV2Query({}, {...request,group:'x'},now));
  const entryTables=db.prepare(auditEntrySchemaQuery()).all();assert(!auditEntrySchemaQuery().includes('pragma_'));assert.equal(auditEntrySchemaState(entryTables.filter(x=>x.name!=='app_entry_schedule_notice_delivery')),'legacy');assert.equal(auditEntrySchemaState(entryTables),true);assert.equal(auditEntrySchemaState([]),false);assert.throws(()=>auditEntrySchemaState(entryTables.filter(x=>x.name!=='app_entry_operations')));
  const smashOnly=buildAuditV2Query({}, {...request,group:'smash'},now);assert(!smashOnly.tables.includes('operation_audit'));assert(!smashOnly.tables.some(x=>x.startsWith('app_entry_')));
- const sysTournament=buildAuditV2Query({}, {...request,scope:'system',memberId:null,group:'tournament'},now);assert.equal(sysTournament.sql,null);
+ const sysTournament=buildAuditV2Query({}, {...request,scope:'system',memberId:null,group:'tournament'},now);assert.deepEqual(sysTournament.queries,[]);
  // Use the exact approved empty production definitions offline; no live DB or write credentials.
  const plan=require('../scripts/app-native-production-schema.cjs').buildPlan(),real=new DatabaseSync(':memory:');
  for(const type of ['table','index','trigger'])for(const obj of plan.expected.objects.filter(x=>x.type===type))real.exec(obj.sql);
  assert.equal(auditEntrySchemaState(real.prepare(auditEntrySchemaQuery()).all()),false);
- for(const scope of ['member','all','system'])for(const group of ['all','smash','tournament','notification','other']){const req={...request,scope,memberId:scope==='member'?'MEM-1':null,group};const query=buildAuditV2Query({},req,now,false);if(query.sql){assert(!query.tables.some(x=>x.startsWith('app_entry_')));assert.equal(real.prepare(query.sql).all(...query.args).length,0);}}
+ for(const scope of ['member','all','system'])for(const group of ['all','smash','tournament','notification','other']){const req={...request,scope,memberId:scope==='member'?'MEM-1':null,group};const query=buildAuditV2Query({},req,now,false);assert(!query.tables.some(x=>x.startsWith('app_entry_')));assert.equal(runPlan(real,query).length,0);}
  // Adding the real entry schema to the same offline DB proves optional stage compatibility.
  real.exec(fs.readFileSync('d1-staging/app-native/tournament-entry-schema-candidate.sql','utf8'));
  assert.equal(auditEntrySchemaState(real.prepare(auditEntrySchemaQuery()).all()),'legacy');
- const legacyQ=buildAuditV2Query({}, {...request,scope:'all',memberId:null},now,'legacy');assert(!legacyQ.tables.includes('app_entry_schedule_notice_delivery'));assert.equal(real.prepare(legacyQ.sql).all(...legacyQ.args).length,0);
+ const legacyQ=buildAuditV2Query({}, {...request,scope:'all',memberId:null},now,'legacy');assert(!legacyQ.tables.includes('app_entry_schedule_notice_delivery'));assert.equal(runPlan(real,legacyQ).length,0);
  real.exec('BEGIN');real.exec(require('../scripts/tournament-entry-deployment-witness.cjs').migrationSql());real.exec('COMMIT');
  assert.equal(auditEntrySchemaState(real.prepare(auditEntrySchemaQuery()).all()),true);
- for(const scope of ['member','all','system']){const q=buildAuditV2Query({}, {...request,scope,memberId:scope==='member'?'MEM-1':null},now,true);assert.equal(real.prepare(q.sql).all(...q.args).length,0);}
- const emptyWitness=real.prepare(auditReadWitnessSql(now,true)).get();assert.equal(emptyWitness.n,0);assert.equal(emptyWitness.invalid_n,0);real.close();
- const witness=db.prepare(auditReadWitnessSql(now,true)).get();assert.equal(witness.n,51);assert.equal(witness.unique_n,51);assert.equal(witness.invalid_n,0);
+ for(const scope of ['member','all','system']){const q=buildAuditV2Query({}, {...request,scope,memberId:scope==='member'?'MEM-1':null},now,true);assert.equal(runPlan(real,q).length,0);}
+ const witnesses=auditReadWitnessSql(now,true);assert.equal(witnesses.length,16);
+ for(const w of witnesses){const empty=real.prepare(w.sql).get();assert.equal(empty.n,0);assert.equal(empty.invalid_n,0);}
+ real.close();
+ for(const w of witnesses){const value=db.prepare(w.sql).get();assert(value.n<=51);assert.equal(value.unique_n,value.n);assert.equal(value.invalid_n,0);assert(w.sql.length<5000);assert(!w.sql.includes(' UNION ALL '));}
+ // Verify merge against an independent full UNION ordering oracle and ensure
+ // source-local limits/cursors across different source IDs and timestamps.
+ const all={...request,scope:'all',memberId:null};
+ const p=buildAuditV2Query({},all,now);assert.equal(p.queries.length,10);assert(p.queries.every(x=>x.sql.length<4500&&x.args.length===5&&!x.sql.includes(' UNION ALL ')));
+ const extra=db.prepare('INSERT INTO app_smash_operations VALUES(?,?,?,?)');
+ for(let i=0;i<120;i++)extra.run('MEM-1','draw',i%3===0?'2026-12-03T00:00:00.001Z':at,JSON.stringify({rarity:'R'}));
+ const oracleSql="SELECT 'core' AS source,rowid AS cursor,timestamp_raw FROM operation_audit WHERE actor_member_id IS NOT NULL OR operation='member.apply' UNION ALL SELECT 'smash',rowid,at_raw FROM app_smash_operations WHERE COALESCE(json_extract(response_json,'$.automaticFirstCard'),0)=0 AND COALESCE(json_extract(response_json,'$.autoInitialized'),0)=0 ORDER BY timestamp_raw DESC,source DESC,cursor DESC";
+ const expected=db.prepare(oracleSql).all(),actual=[];let before=null;
+ for(let n=0;n<10;n++){const rows=run({...all,before});actual.push(...rows.slice(0,50).map(({source,cursor,timestamp_raw})=>({source,cursor,timestamp_raw})));if(rows.length<=50)break;const last=rows[49];before={at:last.timestamp_raw,source:last.source,cursor:last.cursor};}
+ assert.deepEqual(actual,expected.map(({source,cursor,timestamp_raw})=>({source,cursor,timestamp_raw})));
+ db.prepare("DELETE FROM app_smash_operations WHERE json_extract(response_json,'$.rarity')='R'").run();
+ assert.throws(()=>mergeAuditV2Rows([{source:'core'}],[[{source:'smash',cursor:1,timestamp_raw:at}]]),{detail:'AUDIT_ROW_SHAPE'});
+ assert.throws(()=>mergeAuditV2Rows([{source:'core'}],[[{source:'core',cursor:1,timestamp_raw:at},{source:'core',cursor:1,timestamp_raw:at}]]),{detail:'AUDIT_ROW_SHAPE'});
  const sub='U'+'a'.repeat(32);db.prepare('UPDATE members SET line_user_id=? WHERE member_id=?').run(sub,'MEM-1');
  db.prepare('INSERT INTO app_developer_accounts VALUES(?,?,?,?)').run('MEM-1',1,1,'b'.repeat(64));
  const adapter={prepare(sql){return {bind(...args){return {sql,args,first:async()=>db.prepare(sql).get(...args)||null};}};},async batch(stmts){return stmts.map(({sql,args})=>({success:true,results:db.prepare(sql).all(...args)}));}};
@@ -90,6 +106,10 @@ const {DatabaseSync}=require('node:sqlite');
  await assert.rejects(()=>readAuditHistory({...args,verifiedLineSubject:'U'+'c'.repeat(32)}),{code:'forbidden'});
  const denied={...adapter,async batch(){throw Error('raw secret error');}};
  await assert.rejects(()=>readAuditHistory({...args,db:denied}),{code:'unavailable',detail:'AUDIT_SCHEMA_READ'});
+ const partial={...adapter,async batch(stmts){const res=await adapter.batch(stmts);if(stmts.length>2)res[2]={success:false,results:[]};return res;}};
+ await assert.rejects(()=>readAuditHistory({...args,db:partial}),{code:'unavailable',detail:'AUDIT_HISTORY_READ'});
+ const revoked={...adapter,async batch(stmts){const res=await adapter.batch(stmts);if(stmts.length>2)res[0]={success:true,results:[{authorized:0}]};return res;}};
+ await assert.rejects(()=>readAuditHistory({...args,db:revoked}),{code:'unavailable',detail:'AUDIT_HISTORY_READ'});
  db.exec('DROP TABLE app_entry_schedule_notice_delivery');const legacyApi=await readAuditHistory(args);assert.equal(legacyApi.data.entryHistoryPartial,true);assert.equal(legacyApi.data.entries.length,50);
  db.exec('CREATE TABLE app_entry_schedule_notice_delivery(at_raw TEXT,status TEXT,recipient_count INTEGER)');
  console.log('audit authenticated fictional handler, legacy catalog, safe diagnostic and aggregate witness PASS');

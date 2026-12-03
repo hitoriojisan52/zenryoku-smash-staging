@@ -117,7 +117,6 @@ export function auditEntrySchemaQuery(){return "SELECT name FROM sqlite_master W
 export function auditEntrySchemaState(rows){const names=new Set(rows.map(r=>r.name));if(rows.length!==names.size||[...names].some(n=>!entryTableNamesV2.includes(n)))fail('unavailable','AUDIT_SCHEMA_STATE');if(names.size===0)return false;if(names.size===entryTableNamesV2.length)return true;
  if(names.size===entryTableNamesV2.length-1&&!names.has('app_entry_schedule_notice_delivery')&&entryTableNamesV2.filter(n=>n!=='app_entry_schedule_notice_delivery').every(n=>names.has(n)))return 'legacy';
  fail('unavailable','AUDIT_SCHEMA_STATE');}
-const auditNames=()=> "SELECT member_id,display_name FROM members UNION ALL SELECT h.member_id,h.display_name FROM withdrawal_history h WHERE h.state='completed' AND NOT EXISTS(SELECT 1 FROM members m WHERE m.member_id=h.member_id) AND h.rowid=(SELECT MAX(x.rowid) FROM withdrawal_history x WHERE x.member_id=h.member_id AND x.state='completed')";
 export function buildAuditV2Query(db,b,now=new Date(),entryPresent=true){
  if(!validV2(b))fail('invalid_input');
  const cutoff=b.period==='30'?new Date(now.getTime()-30*86400000).toISOString():'';
@@ -126,27 +125,45 @@ export function buildAuditV2Query(db,b,now=new Date(),entryPresent=true){
  const chosen=sourcesV2.filter(s=>(entryPresent||!s.table.startsWith('app_entry_'))&&(entryPresent!=='legacy'||s.id!=='entryScheduleDelivery')&&(s.id==='core'?(b.group==='all'||b.group==='other'||ops.length>0):(b.group==='all'||s.group===b.group))&&
  (s.actor!=='NULL'||b.scope==='system')&&(s.actor==='NULL'||s.id==='core'||b.scope!=='system'));
  // A legitimate empty scope (e.g. system+tournament with no auto writer) is not a SQL error.
- if(!chosen.length)return {sql:null,args:[],tables:[]};
+ if(!chosen.length)return {queries:[],tables:[]};
  const quoted=a=>a.map(x=>"'"+x+"'").join(',');
- const select=chosen.map(s=>{
+ // D1 applies expression/parser limits per statement. Do not reintroduce
+ // a multi-source UNION just because unrestricted SQLite accepts it.
+ const queries=chosen.map(s=>{
   const actorCondition=s.id==='core'?(b.scope==='system'?"o.actor_member_id IS NULL AND o.operation<>'member.apply'":b.scope==='all'?"(o.actor_member_id IS NOT NULL OR o.operation='member.apply')":"o.actor_member_id=a.member_id"):(b.scope==='system'?s.actor+' IS NULL':b.scope==='member'?s.actor+'=a.member_id':s.actor+' IS NOT NULL');
   const groupCondition=s.id!=='core'||b.group==='all'?'1':b.group==='other'?'o.operation NOT IN ('+quoted(allCore)+')':ops.length?'o.operation IN ('+quoted(ops)+')':'0';
   const cursorCondition=!b.before?'1':s.id===before.source?"("+s.at+",o.rowid)<(a.before_at,a.before_cursor)":s.id<before.source?s.at+"<=a.before_at":s.at+"<a.before_at";
-  return "SELECT * FROM (SELECT '"+s.id+"' AS source,o.rowid AS cursor,"+s.at+" AS timestamp_raw,"+s.actor+" AS actor_member_id,"+s.operation+" AS operation,"+s.target+" AS target_id,"+s.json+" AS result_json FROM args a CROSS JOIN "+s.table+" o WHERE "+actorCondition+" AND "+s.at+">=a.cutoff AND "+cursorCondition+" AND ("+s.extra+") AND ("+groupCondition+") ORDER BY "+s.at+" DESC,o.rowid DESC LIMIT 51)";
+  const core=s.id==='core',target=['ticket','smashInit','smashAdmin','entryProfile','entryRank'].includes(s.id);
+  const select="SELECT '"+s.id+"' AS source,o.rowid AS cursor,"+s.at+" AS timestamp_raw,"+s.actor+" AS actor_member_id,"+s.operation+" AS operation,"+s.target+" AS target_id,"+s.json+" AS result_json FROM args a CROSS JOIN "+s.table+" o WHERE "+actorCondition+" AND "+s.at+">=a.cutoff AND "+cursorCondition+" AND ("+s.extra+") AND ("+groupCondition+") ORDER BY "+s.at+" DESC,o.rowid DESC LIMIT 51";
+  const actorName="COALESCE((SELECT m.display_name FROM members m WHERE m.member_id=o.actor_member_id),(SELECT h.display_name FROM withdrawal_history h WHERE h.member_id=o.actor_member_id AND h.state='completed' ORDER BY h.rowid DESC LIMIT 1))";
+  const targetName="COALESCE((SELECT m.display_name FROM members m WHERE m.member_id=o.target_id),(SELECT h.display_name FROM withdrawal_history h WHERE h.member_id=o.target_id AND h.state='completed' ORDER BY h.rowid DESC LIMIT 1))";
+  const projection=core?"p.practice_date,p.place,COALESCE(v.name,t.display_name,att.display_name) AS target_name,l.label AS ledger_label,"+
+  "CASE WHEN receipt_start.operation_id IS NULL THEN NULL WHEN receipt_end.operation_id IS NULL THEN 'unknown' WHEN receipt_end.target_id=receipt_start.target_id AND json_extract(receipt_end.result_json,'$.claimId')=receipt_start.operation_id AND ((o.operation='receipt.claim' AND receipt_end.operation='receipt.attach' AND receipt_end.actor_member_id=receipt_start.actor_member_id AND json_extract(receipt_end.result_json,'$.response.receiptAttached')=1) OR (o.operation='receipt.trash.claim' AND receipt_end.operation='receipt.trash.done' AND json_extract(receipt_end.result_json,'$.status')='trashed')) THEN 'recorded' WHEN o.operation='receipt.claim' AND receipt_end.operation='receipt.abort' AND receipt_end.target_id=receipt_start.target_id AND receipt_end.actor_member_id=receipt_start.actor_member_id AND json_extract(receipt_start.result_json,'$.protocol')=2 AND json_extract(receipt_end.result_json,'$.protocol')=2 AND json_extract(receipt_end.result_json,'$.status')='not_saved' AND json_extract(receipt_end.result_json,'$.claimId')=receipt_start.operation_id AND json_extract(receipt_end.result_json,'$.requestHash')=json_extract(receipt_start.result_json,'$.requestHash') AND json_extract(receipt_end.result_json,'$.marker')=json_extract(receipt_start.result_json,'$.marker') THEN 'not_saved' ELSE 'inconsistent' END AS receipt_state":"NULL AS practice_date,NULL AS place,"+(target?targetName:"NULL")+" AS target_name,NULL AS ledger_label,NULL AS receipt_state";
+  const joins=core?(
+  "LEFT JOIN operation_audit receipt_start ON o.source='core' AND o.operation IN ('receipt.claim','receipt.trash.claim') AND receipt_start.rowid=o.cursor "+
+  "LEFT JOIN operation_audit receipt_end ON receipt_end.operation_id=json_extract(receipt_start.result_json,'$.terminalId') "+
+  "LEFT JOIN practices p ON o.source='core' AND p.practice_id=COALESCE(json_extract(o.result_json,'$.response.practiceId'),CASE WHEN o.operation LIKE 'schedule.%' THEN o.target_id END) "+
+  "LEFT JOIN visitor_requests v ON o.source='core' AND o.operation LIKE 'visitor.%' AND v.request_id=o.target_id "+
+  "LEFT JOIN members t ON o.source='core' AND t.member_id=COALESCE(CASE WHEN o.operation LIKE 'member.manage.%' THEN o.target_id END,json_extract(o.result_json,'$.response.participantId')) "+
+  "LEFT JOIN attendances att ON o.source='core' AND att.practice_id=json_extract(o.result_json,'$.response.practiceId') AND att.participant_id=json_extract(o.result_json,'$.response.participantId') "+
+  "LEFT JOIN ledger_rows l ON o.source='core' AND o.operation='ledger.change' AND l.row_id=o.target_id ") : "";
+  const sql="WITH args AS (SELECT ? AS member_id,? AS cutoff,? AS before_at,? AS before_source,? AS before_cursor), page AS ("+select+") SELECT o.*,"+actorName+" AS actor_name,"+projection+" FROM page o "+joins+" ORDER BY o.timestamp_raw DESC,o.cursor DESC LIMIT 51";
+  return {source:s.id,sql,args:[b.memberId,cutoff,before.at,before.source,before.cursor]};
  });
- const sql="WITH args AS (SELECT ? AS member_id,? AS cutoff,? AS before_at,? AS before_source,? AS before_cursor), feed AS ("+select.join(' UNION ALL ')+"), page AS (SELECT * FROM feed ORDER BY timestamp_raw DESC,source DESC,cursor DESC LIMIT 51) "+
- "SELECT o.*,u.display_name AS actor_name,p.practice_date,p.place,COALESCE(v.name,t.display_name,att.display_name,target.display_name) AS target_name,l.label AS ledger_label,"+
- "CASE WHEN receipt_start.operation_id IS NULL THEN NULL WHEN receipt_end.operation_id IS NULL THEN 'unknown' WHEN receipt_end.target_id=receipt_start.target_id AND json_extract(receipt_end.result_json,'$.claimId')=receipt_start.operation_id AND ((o.operation='receipt.claim' AND receipt_end.operation='receipt.attach' AND receipt_end.actor_member_id=receipt_start.actor_member_id AND json_extract(receipt_end.result_json,'$.response.receiptAttached')=1) OR (o.operation='receipt.trash.claim' AND receipt_end.operation='receipt.trash.done' AND json_extract(receipt_end.result_json,'$.status')='trashed')) THEN 'recorded' WHEN o.operation='receipt.claim' AND receipt_end.operation='receipt.abort' AND receipt_end.target_id=receipt_start.target_id AND receipt_end.actor_member_id=receipt_start.actor_member_id AND json_extract(receipt_start.result_json,'$.protocol')=2 AND json_extract(receipt_end.result_json,'$.protocol')=2 AND json_extract(receipt_end.result_json,'$.status')='not_saved' AND json_extract(receipt_end.result_json,'$.claimId')=receipt_start.operation_id AND json_extract(receipt_end.result_json,'$.requestHash')=json_extract(receipt_start.result_json,'$.requestHash') AND json_extract(receipt_end.result_json,'$.marker')=json_extract(receipt_start.result_json,'$.marker') THEN 'not_saved' ELSE 'inconsistent' END AS receipt_state FROM page o "+
- "LEFT JOIN operation_audit receipt_start ON o.source='core' AND o.operation IN ('receipt.claim','receipt.trash.claim') AND receipt_start.rowid=o.cursor "+
- "LEFT JOIN operation_audit receipt_end ON receipt_end.operation_id=json_extract(receipt_start.result_json,'$.terminalId') "+
- "LEFT JOIN ("+auditNames()+") u ON u.member_id=o.actor_member_id "+
- "LEFT JOIN practices p ON o.source='core' AND p.practice_id=COALESCE(json_extract(o.result_json,'$.response.practiceId'),CASE WHEN o.operation LIKE 'schedule.%' THEN o.target_id END) "+
- "LEFT JOIN visitor_requests v ON o.source='core' AND o.operation LIKE 'visitor.%' AND v.request_id=o.target_id "+
- "LEFT JOIN members t ON o.source='core' AND t.member_id=COALESCE(CASE WHEN o.operation LIKE 'member.manage.%' THEN o.target_id END,json_extract(o.result_json,'$.response.participantId')) "+
- "LEFT JOIN attendances att ON o.source='core' AND att.practice_id=json_extract(o.result_json,'$.response.practiceId') AND att.participant_id=json_extract(o.result_json,'$.response.participantId') "+
- "LEFT JOIN ("+auditNames()+") target ON o.source IN ('ticket','smashInit','smashAdmin','entryProfile','entryRank') AND target.member_id=o.target_id "+
- "LEFT JOIN ledger_rows l ON o.source='core' AND o.operation='ledger.change' AND l.row_id=o.target_id ORDER BY o.timestamp_raw DESC,o.source DESC,o.cursor DESC";
- return {sql,args:[b.memberId,cutoff,before.at,before.source,before.cursor],tables:[...new Set(chosen.map(s=>s.table))]};
+ return {queries,tables:[...new Set(chosen.map(s=>s.table))]};
+}
+// Source-local top 51 suffices for exact global top 51. Match SQLite BINARY
+// order, not localeCompare or Date.parse (fractional timestamps).
+export function mergeAuditV2Rows(queries,parts){
+ if(!Array.isArray(parts)||parts.length!==queries.length)fail('unavailable','AUDIT_ROW_SHAPE');
+ const rows=[];
+ for(let i=0;i<queries.length;i++){
+  const part=parts[i];if(!Array.isArray(part)||part.length>51||part.some(x=>x.source!==queries[i].source||!Number.isSafeInteger(x.cursor)||x.cursor<=0||!time(x.timestamp_raw)))fail('unavailable','AUDIT_ROW_SHAPE');
+  if(new Set(part.map(x=>x.cursor)).size!==part.length)fail('unavailable','AUDIT_ROW_SHAPE');
+  rows.push(...part);
+ }
+ const desc=(x,y)=>x===y?0:x>y?-1:1;
+ return rows.sort((x,y)=>desc(x.timestamp_raw,y.timestamp_raw)||desc(x.source,y.source)||desc(x.cursor,y.cursor)).slice(0,51);
 }
 export function projectAuditV2(x){
  let v;try{v=JSON.parse(x.result_json);}catch{fail('unavailable');}
@@ -216,18 +233,24 @@ async function readAuditHistoryV2({db,sub,b,now}){
  // A production initialization schema can intentionally omit every entry table. A paused feature with existing tables still exposes its existing audit records.
  const needEntry=['all','tournament','notification'].includes(b.group);
  const entryPresent=needEntry?auditEntrySchemaState(await read(db,sub,q(db,auditEntrySchemaQuery()),'AUDIT_SCHEMA_READ')):true;
- const query=buildAuditV2Query(db,b,now,entryPresent);
- const rows=query.sql?await read(db,sub,q(db,query.sql,...query.args),'AUDIT_HISTORY_READ'):await read(db,sub,q(db,'SELECT 1 WHERE 0'),'AUDIT_HISTORY_READ');
- if(rows.length>51||rows.some(x=>!Number.isSafeInteger(x.cursor)||x.cursor<=0||!time(x.timestamp_raw)||!sourcesV2.some(s=>s.id===x.source)))fail('unavailable','AUDIT_ROW_SHAPE');
- if(new Set(rows.map(x=>x.source+':'+x.cursor)).size!==rows.length)fail('unavailable','AUDIT_ROW_SHAPE');
+ const {queries}=buildAuditV2Query(db,b,now,entryPresent);
+ // One fenced batch. No partial page or cursor after any source failure.
+ // At most 10 actor or 6 automatic sources, below Free query budget.
+ const id=await authority(db,sub);let batch;
+ try{batch=await db.batch([developerFence(db,sub,id),...queries.map(x=>q(db,x.sql,...x.args))]);}catch(e){if(e?.code==='forbidden'||e?.code==='unauthorized')throw e;fail('unavailable','AUDIT_HISTORY_READ');}
+ if(!Array.isArray(batch)||batch.length!==queries.length+1||batch.some(x=>x?.success!==true||!Array.isArray(x.results))||batch[0].results[0]?.authorized!==1)fail('unavailable','AUDIT_HISTORY_READ');
+ const rows=mergeAuditV2Rows(queries,batch.slice(1).map(x=>x.results));
  const page=rows.slice(0,50),last=page.at(-1);let entries;try{entries=page.map(projectAuditV2);}catch{fail('unavailable','AUDIT_ROW_PROJECTION');}
  return {ok:true,data:{version:2,entryHistoryAvailable:needEntry?entryPresent!==false:null,entryHistoryPartial:needEntry&&entryPresent==='legacy',entries,next:rows.length>50?{at:last.timestamp_raw,source:last.source,cursor:last.cursor}:null}};
 }
 
 // Exact first-page SELECT wrapped in an aggregate: no raw row data leaves D1.
 export function auditReadWitnessSql(now=new Date(),entryPresent=false){
- const query=buildAuditV2Query({}, {version:2,scope:'all',memberId:null,period:'30',group:'all',before:null},now,entryPresent);
- let index=0;const sql=query.sql.replace(/\?/g,()=>{const value=query.args[index++];if(value===null)return 'NULL';if(typeof value==='string'&&time(value))return "'"+value+"'";fail('unavailable','AUDIT_WITNESS_ARGUMENT');});
- if(index!==query.args.length)fail('unavailable','AUDIT_WITNESS_ARGUMENT');
- return "SELECT COUNT(*) AS n,COUNT(DISTINCT source||':'||cursor) AS unique_n,COALESCE(SUM(CASE WHEN cursor<=0 OR timestamp_raw IS NULL OR strftime('%Y-%m-%dT%H:%M:%S',timestamp_raw) IS NULL OR CASE WHEN json_valid(result_json) THEN json_type(result_json)<>'object' ELSE 1 END THEN 1 ELSE 0 END),0) AS invalid_n,COALESCE(SUM(LENGTH(COALESCE(actor_name,''))+LENGTH(COALESCE(target_name,''))+LENGTH(COALESCE(place,''))+LENGTH(COALESCE(practice_date,''))+LENGTH(COALESCE(ledger_label,''))+LENGTH(COALESCE(receipt_state,''))),0) AS projection_shape FROM ("+sql+")";
+ const actor=buildAuditV2Query({}, {version:2,scope:'all',memberId:null,period:'30',group:'all',before:null},now,entryPresent);
+ const system=buildAuditV2Query({}, {version:2,scope:'system',memberId:null,period:'30',group:'all',before:null},now,entryPresent);
+ return [...actor.queries,...system.queries].map(query=>{
+  let index=0;const sql=query.sql.replace(/\?/g,()=>{const value=query.args[index++];if(value===null)return 'NULL';if(typeof value==='string'&&time(value))return "'"+value+"'";fail('unavailable','AUDIT_WITNESS_ARGUMENT');});
+  if(index!==query.args.length)fail('unavailable','AUDIT_WITNESS_ARGUMENT');
+  return {source:query.source,sql:"SELECT COUNT(*) AS n,COUNT(DISTINCT cursor) AS unique_n,COALESCE(SUM(CASE WHEN cursor<=0 OR timestamp_raw IS NULL OR strftime('%Y-%m-%dT%H:%M:%S',timestamp_raw) IS NULL OR CASE WHEN json_valid(result_json) THEN json_type(result_json)<>'object' ELSE 1 END THEN 1 ELSE 0 END),0) AS invalid_n,COALESCE(SUM(LENGTH(COALESCE(actor_name,''))+LENGTH(COALESCE(target_name,''))+LENGTH(COALESCE(place,''))+LENGTH(COALESCE(practice_date,''))+LENGTH(COALESCE(ledger_label,''))+LENGTH(COALESCE(receipt_state,''))),0) AS projection_shape FROM ("+sql+")"};
+ });
 }
