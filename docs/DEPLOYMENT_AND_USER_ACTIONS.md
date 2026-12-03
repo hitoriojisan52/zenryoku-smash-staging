@@ -199,6 +199,7 @@ https://liff.line.me/2012771887-50YzlwL5?entry=attendance
 - 先行pushは通常のMerge PR / Merge pull requestタイトルに限定し、既存・将来の個別起動markerは除外して、先行runのmain照合・復旧証明step・quota停止・実配備skipの順序を確認する。追加の実行可能ファイル例外（#837/#836 のoffline/診断）は承認済みblobに固定し、将来の未審査変更では復旧を拒否する。
 
 ## 共有無料枠確認の排他整合（2026/12/03 承認範囲・#745 #789）
-- 検証D1の読取専用観測は既存 `app-native-business-stage` の共有排他を用い、配備と同じ `queue: max` に統一。待機中の仕事を意図せず取り消さない。最新main、固定Issue/時刻・単回・既存Environmentと既存の実配備ゲートを維持する。
+- 検証D1の読取専用観測は既存 `app-native-business-stage` の共有排他を用い、配備と同じ `queue: max` に統一。待機中の仕事を意図せず取り消さない。最新main、固定Issue/要求ID・単回・既存Environmentと既存の実配備ゲートを維持する。時刻ラベルは要求の正当性確認用で頻度制限ではない。
+- 2026/12/03 [最新承認](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/745#issuecomment-7375198736)：独立事前観測の30分枠/15分待機を廃止。5分鮮度は参考表示のみ。実配備は既存の実行時fresh Analytics・70/90/固定reserve・NO_DATA・共有排他を必須とし、別の事前観測を要求しない。必要な読取は明示要求ID単回、未完先行/同一要求再実行を拒否し不要な連続観測・無条件再試行を避ける。
 - 今回の共有queue構成のみの変更は、pushの正確なfirst-parent差分・許可ファイル・既存workflowからの限定変換の全一致をCIで証明した場合だけWorker実配備をスキップする。それ以外は従来の配備条件、証明エラーは実配備停止。対象となる最新先行配備の成功を統合前に確認する。実runtime・DB・権限・本番・旧特例を変更しない。
 - 予測は参考情報。予約量・未反映分・通常利用余裕を完全には証明できない場合はUNKNOWNを保持するが、それ単独では検証配備を停止しない（[2026/12/03 最新ユーザー承認](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/745#issuecomment-7374182090)）。最新実測、既存実行器の固定reserve・70/90/NO_DATA、共有排他、先行証明、最新main、非再送、対象環境・承認を必須とする。観測結果・待機数・架空試験を単独の配備許可にしない。残10%以下では実行可否と根拠を報告し、既存ゲートで不可なら枠リセット後へ延期する。追加ユーザー確認は不要。本番/実データ/実行器の閾値変更は別承認。

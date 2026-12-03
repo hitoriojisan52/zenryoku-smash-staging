@@ -42,11 +42,12 @@ function mock(opts={}){
  for(const change of [{action:'edited'},{sender:{id:2}},{issue:{number:789,state:'open'}},{issue:{number:745,state:'closed'}},{comment:{...comment,body:comment.body+' x'}},{comment:{...comment,updated_at:new Date(now).toISOString()}}])bad(()=>validateEvent(env,{...event,...change},now),'EVENT');
  bad(()=>validateEvent(env,event,at+600001),'EVENT');bad(()=>validateEvent(env,event,at-1),'EVENT');
  ck(verifyRequests([comment],req));bad(()=>verifyRequests([],req),'REQUEST_CHANGED');bad(()=>verifyRequests([comment,comment],req),'REQUEST_INVENTORY');
- bad(()=>verifyRequests([{...comment,id:122},comment],req),'REQUEST_REPEAT');
- bad(()=>verifyRequests([{...comment,id:122,body:command('c'.repeat(40),at-1000),created_at:new Date(at-1000).toISOString()},comment],req),'REQUEST_REPEAT');
+ ck(verifyRequests([{...comment,id:122},comment],req));
+ ck(verifyRequests([{...comment,id:122,body:command('c'.repeat(40),at-1000),created_at:new Date(at-1000).toISOString()},comment],req));
  ck(verifyRuns({total_count:1,workflow_runs:[run]},req));bad(()=>verifyRuns({total_count:2,workflow_runs:[run]},req),'RUN_INVENTORY');
  for(const change of [{run_attempt:2},{status:'completed'},{head_sha:'c'.repeat(40)},{display_title:'not current'},{head_repository:{id:2}},{path:'other.yml'}])bad(()=>verifyRuns({total_count:1,workflow_runs:[{...run,...change}]},req),'RUN_PROOF');
- bad(()=>verifyRuns({total_count:2,workflow_runs:[{...run,id:455,display_title:title(122,comment.body),status:'completed'},run]},req),'RUN_REPEAT');
+ ck(verifyRuns({total_count:2,workflow_runs:[{...run,id:455,display_title:title(122,comment.body),status:'completed'},run]},req));
+ for(const other of [{...run,id:455,status:'completed'},{...run,id:457,status:'completed'},{...run,id:455,display_title:title(122,comment.body),status:'in_progress'},{...run,id:455,display_title:title(122,comment.body),status:'pending'}])bad(()=>verifyRuns({total_count:2,workflow_runs:[other,run]},req),'RUN_REPEAT');
  let f=mock(),q=await observe(f.args);ck(q.state==='MEASURED'&&q.rowsRead===1525970&&q.rowsWritten===577&&q.remoteAuthorized===false);assert.deepEqual(f.counts(),[3,1,3]);n++;
  ck(f.queues[0]?.pendingCount===1&&f.queues[0]?.forecast==='UNKNOWN');
  f=mock({queueUnavailable:true});q=await observe(f.args);ck(q.state==='MEASURED'&&f.queues[0]?.state==='UNAVAILABLE'&&f.queues[0]?.forecast==='UNKNOWN');
@@ -72,7 +73,7 @@ function mock(opts={}){
   [page1,{...page2,link:nextLink},'PAGINATION'],
   [{...page1,link:'<https://evil.invalid/next>; rel="next"'},page2,'PAGINATION'],
   [{...page1,data:{...page1.data,total_count:301}},page2,'RUN_INVENTORY'],
-  [page1,{...page2,data:{total_count:101,workflow_runs:[{...run,id:111,status:'completed',display_title:title(111,comment.body)}]}},'RUN_REPEAT']
+  [page1,{...page2,data:{total_count:101,workflow_runs:[{...run,id:111,status:'completed',display_title:title(comment.id,comment.body)}]}},'RUN_REPEAT']
  ]){
   f=mock({runPages:[a,b]});await reject(observe(f.args),reason);ck(f.counts()[1]===0);
  }
@@ -84,26 +85,14 @@ function mock(opts={}){
  q=await observe(f.args);ck(q.state==='MEASURED');assert.deepEqual(f.counts(),[5,1,3]);n++;
  f=mock({runPages:[page1,page2],readFailure:{path:runsPath(req,2),response:()=>new Response('',{status:503})}});
  await reject(observe(f.args),'READ_UNAVAILABLE_RUNS_SERVER_ERROR');ck(f.counts()[1]===0);
- // Exactly one fresh observation may follow the known pre-Analytics failure.
- const retryAt=Date.parse('2026-12-03T09:12:00Z'),retryHead='d'.repeat(40),retryId=7373070971,retryRunId=47071978894;
- const failedHead='01079caee764b9283c03bdd2fefa765b287e5365',failedAt='2026-12-03T09:01:40Z';
- const failedComment={...comment,id:7373070970,body:command(failedHead,Date.parse(failedAt)),created_at:failedAt,updated_at:failedAt};
- const failedRun={...run,id:47071978893,head_sha:failedHead,display_title:title(failedComment.id,failedComment.body),status:'completed',conclusion:'failure',created_at:'2026-12-03T09:01:43Z'};
- const newComment={...comment,id:retryId,body:command(retryHead,retryAt),created_at:new Date(retryAt).toISOString(),updated_at:new Date(retryAt).toISOString()};
- const newRun={...run,id:retryRunId,head_sha:retryHead,display_title:title(retryId,newComment.body),created_at:newComment.created_at};
- const retryReq=validateEvent({...env,GITHUB_SHA:retryHead,GITHUB_WORKFLOW_SHA:retryHead,GITHUB_RUN_ID:String(retryRunId)},{...event,comment:newComment},retryAt+1000);
- ck(verifyRequests([failedComment,newComment],retryReq));ck(verifyRuns({total_count:2,workflow_runs:[newRun,failedRun]},retryReq));
- for(const changed of [{...failedComment,updated_at:newComment.created_at},{...failedComment,id:7373070969},{...failedComment,body:command(head,Date.parse(failedAt))}])bad(()=>verifyRequests([changed,newComment],retryReq),'REQUEST_INVENTORY');
- bad(()=>verifyRequests([newComment],retryReq),'REQUEST_INVENTORY');
- for(const changed of [{...failedRun,conclusion:'success'},{...failedRun,status:'in_progress'},{...failedRun,head_sha:head},{...failedRun,run_attempt:2}])bad(()=>verifyRuns({total_count:2,workflow_runs:[newRun,changed]},retryReq),'RUN_INVENTORY');
- bad(()=>verifyRuns({total_count:1,workflow_runs:[newRun]},retryReq),'RUN_INVENTORY');
- const anotherComment={...failedComment,id:7373070969,body:command(head,Date.parse(failedAt))};
- bad(()=>verifyRequests([anotherComment,failedComment,newComment],retryReq),'REQUEST_REPEAT');
- const anotherRun={...failedRun,id:47071978892,display_title:title(anotherComment.id,anotherComment.body)};
- bad(()=>verifyRuns({total_count:3,workflow_runs:[newRun,failedRun,anotherRun]},retryReq),'RUN_REPEAT');
- bad(()=>verifyRequests([failedComment,newComment],{...retryReq,kind:'worker'}),'REQUEST_REPEAT');
- bad(()=>verifyRequests([failedComment,newComment],{...retryReq,revision:failedHead}),'REQUEST_REPEAT');
- bad(()=>verifyRequests([failedComment,newComment],{...retryReq,at:Date.parse('2026-12-03T09:01:54Z')}),'REQUEST_REPEAT');
+ // Two explicit, distinct requests in the same 30-minute label and less
+ // than 15 minutes apart are allowed after the prior run is complete.
+ const prevAt=at-1000,prevComment={...comment,id:122,created_at:new Date(prevAt).toISOString(),updated_at:new Date(prevAt).toISOString()},prevRun={...run,id:455,display_title:title(122,prevComment.body),created_at:prevComment.created_at,status:'completed',conclusion:'success'};
+ f=mock({comments:[prevComment,comment],runs:{total_count:2,workflow_runs:[prevRun,run]}});q=await observe(f.args);ck(q.state==='MEASURED');ck(f.counts()[1]===1);
+ // A new explicit read-only request may follow a completed failure; there
+ // is no automatic retry and no permission to repeat the same event.
+ f=mock({comments:[prevComment,comment],runs:{total_count:2,workflow_runs:[{...prevRun,conclusion:'failure'},run]}});q=await observe(f.args);ck(q.state==='MEASURED');ck(f.counts()[1]===1);
+ for(const other of [{...prevRun,display_title:title(comment.id,comment.body)},{...prevRun,status:'in_progress'}]){f=mock({comments:[prevComment,comment],runs:{total_count:2,workflow_runs:[other,run]}});await reject(observe(f.args),'RUN_REPEAT');ck(f.counts()[1]===0);}
  // Classification must never admit Analytics, retry a request, or expose response bodies.
  for(const [path,scope] of [[commentsPath(req),'COMMENTS'],[runsPath(req),'RUNS']]){
   const cases=[
@@ -132,7 +121,8 @@ function mock(opts={}){
  ck(validateEvent(env,workerEvent,now).kind==='worker');
  bad(()=>validateEvent(env,{...event,comment:{...workerComment,body:workerComment.body+' arbitrary'}},now),'EVENT');
  const workerReq=validateEvent(env,workerEvent,now);
- bad(()=>verifyRequests([{...comment,id:122},workerComment],workerReq),'REQUEST_REPEAT');
+ ck(verifyRequests([{...comment,id:122},workerComment],workerReq));
+ ck(verifyRuns({total_count:2,workflow_runs:[{...run,id:455,display_title:title(122,comment.body),status:'completed'},workerRun]},workerReq));
  bad(()=>verifyRuns({total_count:2,workflow_runs:[{...run,id:455,status:'completed'},workerRun]},workerReq),'RUN_REPEAT');
  f=mock({worker:true,event:workerEvent,comments:[workerComment],runs:{total_count:1,workflow_runs:[workerRun]}});
  q=await observe(f.args);ck(q.state==='MEASURED_ESTIMATE'&&q.requests===7654&&q.billingExact===false&&q.remoteAuthorized===false&&!('rowsRead'in q));assert.deepEqual(f.counts(),[3,1,3]);n++;
