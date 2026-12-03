@@ -1,6 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),{DatabaseSync}=require('node:sqlite');
-const {createClosedUploadExecutor,verifyPrivateInputs}=require('../scripts/app-native-production-initialization-runner.cjs');
+const {createClosedUploadExecutor,verifyPrivateInputs,buildPrivateManifest,prepareConfirmedPrivateManifest}=require('../scripts/app-native-production-initialization-runner.cjs');
 const {targetCommitment,workflow,environment,job}=require('../scripts/app-native-production-initialization-execution.cjs');
 const {buildPlan}=require('../scripts/app-native-production-schema.cjs');
 const {spec}=require('../scripts/app-native-production-target.cjs');
@@ -19,6 +19,26 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
 (async()=>{
  let n=0;const eq=(a,b)=>{assert.deepEqual(a,b);n++},reject=async(f,r)=>{await assert.rejects(f,r);n++},throws=(f,r)=>{assert.throws(f,r);n++};
  eq(verifyPrivateInputs(inputs),permit.targetHash);
+
+ // Fictional IDs only; the real entry point never accepts these test pins.
+ const {createHash}=require('node:crypto');
+ const manifestInputs={revision,target,receipt:{deploymentId:privateTarget.receiptDeploymentId,folderId:privateTarget.receiptFolderId},protectedInventory:privateTarget.protected,line,ownerLineUserId:inputs.ownerLineUserId};
+ const pins={targetHash:permit.targetHash,receiptFolderHash:createHash('sha256').update(manifestInputs.receipt.folderId,'utf8').digest('hex')};
+ const assembled=buildPrivateManifest(manifestInputs,pins);
+ eq(assembled,privateTarget);
+ eq(verifyPrivateInputs({...inputs,privateTarget:assembled}),permit.targetHash);
+ eq(Object.hasOwn(assembled,'ownerLineUserId'),false);
+ eq(Object.hasOwn(assembled,'lineSecret'),false);
+ eq(assembled.protected===privateTarget.protected,false);
+ throws(()=>prepareConfirmedPrivateManifest(manifestInputs),/MANIFEST_INFRASTRUCTURE/);
+ throws(()=>buildPrivateManifest({...manifestInputs,target:{...target,workerId:'e'.repeat(32)}},pins),/MANIFEST_INFRASTRUCTURE/);
+ throws(()=>buildPrivateManifest({...manifestInputs,receipt:{...manifestInputs.receipt,folderId:'wrong-folder'}},pins),/MANIFEST_RECEIPT/);
+ throws(()=>buildPrivateManifest({...manifestInputs,receipt:{...manifestInputs.receipt,deploymentId:privateTarget.protected.receiptDeploymentIds[0]}},pins),/REUSED_receiptDeploymentId/);
+ throws(()=>buildPrivateManifest({...manifestInputs,protectedInventory:{...privateTarget.protected,accountIds:[account]}},pins),/REUSED_accountId/);
+ throws(()=>buildPrivateManifest({...manifestInputs,line:{...line,loginProviderId:'9000000000'}},pins),/LINE_TARGET/);
+ throws(()=>buildPrivateManifest({...manifestInputs,ownerLineUserId:'invalid'},pins),/PRIVATE_IDENTITY/);
+ throws(()=>buildPrivateManifest({...manifestInputs,revision:'wrong'},pins),/FORMAT_revision/);
+
  for(const x of [{privateTarget:{...privateTarget,loginChannelId:'9000000001',fullLiffId:'9000000001-abcdef'}},{expectedTarget:{...target,databaseId:'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'}},{ownerLineUserId:'invalid'},{seed:'short'}])throws(()=>verifyPrivateInputs({...inputs,...x}),/PRIVATE_/);
  const exercise=async variant=>{
   const db=new DatabaseSync(':memory:');let current=null,puts=0,sql=0,analytics=0,permitReads=0,receipts=0,lines=0;
