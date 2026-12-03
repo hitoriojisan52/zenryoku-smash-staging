@@ -18,6 +18,24 @@ const run={id:runId,workflow_id:workflowId,run_number:runNumber,run_attempt:1,ev
 const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLineUserId:'U'+'1'.repeat(32),lineSecret:'l'.repeat(32),seed:'s'.repeat(64)};
 (async()=>{
  let n=0;const eq=(a,b)=>{assert.deepEqual(a,b);n++},reject=async(f,r)=>{await assert.rejects(f,r);n++},throws=(f,r)=>{assert.throws(f,r);n++};
+ const {choose,safePhase}=require('../scripts/app-native-production-initialization-workflow.cjs');
+ for(const op of ['closed-version-create','closed-version-deploy','publish-initialization','close-route','replace-closed']){
+  const a=op==='publish-initialization'?'production-initialization-publish':(['close-route','replace-closed'].includes(op)?'production-initialization-close':approval);
+  const e={...event,inputs:{...event.inputs,operation:op,approval:a,witness_record:'9',closure_record:'10',owner_ready:'true'}},en={...env,ZS_APP_PROD_INITIALIZATION_APPROVAL:a};
+  eq(typeof choose(en,e),'function');
+  for(const bad of [{...en,GITHUB_RUN_ATTEMPT:'2'},{...en,GITHUB_ACTOR_ID:'1'},{...en,GITHUB_SHA:'bad'},{...en,GITHUB_EVENT_NAME:'issue_comment'}])throws(()=>choose(bad,e),/WORKFLOW_NO_GO_SCOPE/);
+  throws(()=>choose(en,{...e,inputs:{...e.inputs,expected_sha:'bad'}}),/WORKFLOW_NO_GO_SCOPE/);
+  throws(()=>choose({...en,ZS_APP_PROD_INITIALIZATION_APPROVAL:'wrong'},{...e,inputs:{...e.inputs,approval:'wrong'}}),/WORKFLOW_NO_GO_SCOPE/);
+  if(op==='publish-initialization')throws(()=>choose(en,{...e,inputs:{...e.inputs,owner_ready:'false'}}),/WORKFLOW_NO_GO_SCOPE/);
+ }
+ eq(safePhase('PREFLIGHT_VERIFIED',{d1Reads:234,d1Writes:0,workerRequests:8,secret:'private'}),'PRODUCTION_INIT_PHASE PREFLIGHT_VERIFIED {"d1Reads":234,"d1Writes":0,"workerRequests":8}');
+ eq(safePhase('READ_METRICS',{reads:3,writes:-1,cumulative:{reads:9,writes:0},token:'private'}),'PRODUCTION_INIT_PHASE READ_METRICS {"reads":3,"cumulative_reads":9,"cumulative_writes":0}');
+ eq(safePhase('UNKNOWN',{secret:'private'}),null);
+ const candidateWorkflow=read('.github/workflows/app-native-production-initialization.yml');
+ eq(candidateWorkflow.includes('  workflow_dispatch:'),true);
+ eq(/^  (push|issue_comment|workflow_run|schedule):/m.test(candidateWorkflow),false);
+ eq(candidateWorkflow.includes('group: app-native-business-production'),true);
+ eq(candidateWorkflow.includes('cancel-in-progress: false'),true);
  eq(verifyPrivateInputs(inputs),permit.targetHash);
  const confirmedEvent={...event,inputs:{...event.inputs,operation:'closed-version-create'}};
  throws(()=>createConfirmedClosedVersionExecutor({env,event:confirmedEvent,read,proveMain:()=>true}),/CONFIRMED_CONFIG/);

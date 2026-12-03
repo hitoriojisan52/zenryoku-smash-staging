@@ -266,6 +266,7 @@ function createLaterExecutor(operation,{env,event,read,proveMain,fetcher=fetch,g
    const publicationAuthorization=pub?await guard.verifyPublicationSchema({target}):undefined;
    const inspector=createSchemaInspector({env,fetcher:gate.read,proveMain,clock,report,plan,publicationAuthorization});
    if((await inspector({quota:q.d1,databaseId:target.databaseId}))?.state!=='verified')fail('SCHEMA');
+   report('PREFLIGHT_VERIFIED',{d1Reads:q.d1.rowsRead,d1Writes:q.d1.rowsWritten,workerRequests:q.worker.requests});
   }
   let authorized=false,mutationAttempted=false,versionRead=false,contentReads=0,deploymentReads=0;
   const exactBody=JSON.stringify({strategy:'percentage',versions:[{version_id:versionId,percentage:100}]}),patchBody=JSON.stringify({subdomain:{enabled:true,previews_enabled:false}});
