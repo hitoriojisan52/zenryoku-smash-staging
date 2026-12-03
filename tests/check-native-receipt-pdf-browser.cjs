@@ -827,6 +827,63 @@ throw Error('unexpected path '+path);}};`;
    }
   }
   console.log('D1 toolbar layout: initial screen/header and selector order at 360/400/680px PASS');
+  // #899 actual generated management header and roster geometry.
+  for(const width of [360,400,680]){
+   const id=++seq;const response=await new Promise(resolve=>{pending.set(id,resolve);ws.send(JSON.stringify({id,method:'Emulation.setDeviceMetricsOverride',params:{width,height:800,deviceScaleFactor:1,mobile:false}}));});assert.ok(!response.error);
+   for(const name of ['live.html','visitor.html','visitor-admin.html','schedule-master.html','participants.html','participants-tall.html','match.html','match-view.html']){
+    const url='/sky-select-state/'+name;await evalInPage('location.href='+JSON.stringify(url)+';true');
+    await until(async()=>{try{return await evalInPage('location.pathname==='+JSON.stringify(url)+'&&document.readyState==="complete"');}catch{return false;}});
+    const result=await evalInPage(`(async()=>{
+     const load=src=>new Promise((ok,no)=>{const s=document.createElement('script');s.src='/'+src;s.onload=ok;s.onerror=no;document.head.append(s);});
+     const next=()=>new Promise(ok=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(ok))));
+     const page=${JSON.stringify(name)};
+     if(page==='live.html')await load('dialog-close.js');
+     await load('d1-sky-header-fit.js');
+     const issues=[],seen=[];
+     function inspect(bar){
+      const h=bar.querySelector(':scope > h1,:scope > h2'),buttons=[...bar.querySelectorAll('button')].filter(b=>b.getBoundingClientRect().width>0&&b.getBoundingClientRect().height>0);
+      const r=h.getBoundingClientRect(),p=bar.getBoundingClientRect(),key=bar.closest('dialog')?.id||page;
+      if(!buttons.length)return;
+      const f=parseFloat(getComputedStyle(h).fontSize);
+      const metrics={key,mode:bar.dataset.skyFitHeader,font:f,titleWidth:h.clientWidth,scrollWidth:h.scrollWidth,barWidth:bar.clientWidth,buttons:buttons.map(b=>({id:b.id,w:b.offsetWidth,h:b.offsetHeight}))};
+      if(bar.dataset.skyFitHeader!=='line'||f<12||f>20||h.scrollWidth>h.clientWidth+1||getComputedStyle(h).whiteSpace!=='nowrap'||buttons.some(b=>{const x=b.getBoundingClientRect();return x.left<r.right-1||x.right>p.right+1||Math.abs((x.top+x.bottom-r.top-r.bottom)/2)>4;}))issues.push(metrics);
+      seen.push(metrics);
+     }
+     if(page==='live.html'){
+      for(const d of document.querySelectorAll('dialog[data-popup-kind="screen"]')){
+       const bar=d.querySelector(':scope > .stage-dialog-toolbar');if(!bar||d.hidden)continue;
+       if(!d.open)d.showModal();await next();inspect(bar);d.close();
+      }
+     }else{
+      const qr=document.getElementById('accessQrHeader');if(qr)qr.hidden=false;
+      await next();inspect(document.querySelector('[data-sky-fit-header]'));
+     }
+     return {issues,seen};
+    })()`);
+    assert.ok(result.seen.length>0,name);assert.deepEqual(result.issues,[],JSON.stringify({width,name,result}));
+    console.log('Management title one-row '+width+' '+name+' '+result.seen.map(x=>x.key+':'+x.font).join(',')+' PASS');
+   }
+  }
+  for(const width of [360,400,680]){
+   const id=++seq;const response=await new Promise(resolve=>{pending.set(id,resolve);ws.send(JSON.stringify({id,method:'Emulation.setDeviceMetricsOverride',params:{width,height:800,deviceScaleFactor:1,mobile:false}}));});assert.ok(!response.error);
+   await evalInPage('location.href="/roster-admin-test";true');
+   await until(async()=>{try{return await evalInPage('location.pathname==="/roster-admin-test"&&!!window.rosterTest&&!rosterTest.busy&&document.querySelectorAll("#participantCards .participant-card-item").length===2');}catch{return false;}});
+   const result=await evalInPage(`(()=>{
+    document.querySelector('#participantTabs button').click();
+    const list=document.getElementById('participantCards'),names=['架','架空非常に長い氏名の参加者','架空未定','架空欠席者'];
+    const cards=[...list.querySelectorAll('.participant-card-item')];cards.forEach((card,i)=>{card.querySelector('.participant-card-name').textContent=names[i];card.querySelector('.participant-card-kana').textContent='カクウテストカナ';});
+    function measures(){return cards.map(c=>{const chip=c.querySelector('.participant-card-attendance'),r=chip.getBoundingClientRect(),card=c.getBoundingClientRect();return {right:Math.round(card.right-r.right),label:chip.textContent,inside:r.left>=card.left&&r.right<=card.right};});}
+    const closed=measures();for(const d of list.querySelectorAll('details'))d.open=true;const opened=measures();
+    const viewer=document.createElement('div');viewer.id='participantViewCards';list.parentElement.append(viewer);
+    for(const [i,state] of ['attend','undecided','absent'].entries())viewer.append(window.SMD1LocalUI.participantCard({name:names[i],nameKana:'カクウカナ',attendanceStatus:state,number:i+1},'メンバー'));
+    const view=[...viewer.children].map(c=>Math.round(c.getBoundingClientRect().right-c.querySelector('.participant-card-attendance').getBoundingClientRect().right));
+    return {closed,opened,view};
+   })()`);
+   assert.equal(result.closed.length,4);assert.deepEqual(new Set(result.closed.map(x=>x.label)),new Set(['参加','未定','欠席']));
+   for(const rows of [result.closed,result.opened]){assert.ok(rows.every(x=>x.inside));assert.ok(Math.max(...rows.map(x=>x.right))-Math.min(...rows.map(x=>x.right))<=1,JSON.stringify(result));}
+   assert.ok(Math.max(...result.view)-Math.min(...result.view)<=1,JSON.stringify(result));console.log('Participant card right-edge '+width+'px actual management/opened/shared viewer PASS');
+  }
+
   // Read-only layout smoke for the complete generated release-page inventory.
   // Script-free markup intentionally tests layout shells, not real auth or workflow.
   // A shortened viewport models reduced usable height, not an actual IME.
