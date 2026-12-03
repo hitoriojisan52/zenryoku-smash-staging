@@ -42,3 +42,6 @@ GEN13初回CI3/4、業務47067624558/job144118593596は追加試験の既存変�
 
 ## GEN15 先行配備証明の事前実装
 GEN14 CI4/4、#872 GEN31 CI2/2成功。独立可能なread-only証明器を実装。#874の実mergeと通常flag OFFの成功Worker（固定run ID/SHA）、後続専用初回activation PRのmerge、main ancestry、同一workflowの厳密な2run区間、実remote job/手順成功を照合。混在marker、再実行、介入run、ページング欠測を拒否。実先行runが存在しないため正本のpinはnull、実起動なし。架空pinは試験専用、実proofには使わない。#872の先行有効化とflag OFF配備後、正当なpinを確定し、既存workflow/main/complete quota admissionに結線する。実配備・実データ・本番なし。最新CI別判定。
+
+## GEN16 実adapterへの証明器直接接続
+GEN15 CI4/4成功。runOptionalReceiptStageは呼出側からverifyRolloutを受け取らず、固定pinのverifyOptionalRolloutを内部で実行する。pin未確定では偽の成功callbackを与えても外部通信・quota確認前に停止する実bridge回帰を追加。main/workflow起動と実complete quota admission、実pinは先行実配備後の残工程。安全機構の調査は別担当、変更なし。実環境操作なし、CI別判定。
