@@ -108,6 +108,7 @@ const receiptUiEdits=[
     "kind==='reimbursement'&&!S.actor?.ledgerAvailable?await prepareReceiptFile_",
     "kind==='reimbursement'&&S.actor?.receiptAvailable===true?await prepareReceiptFile_"
   ],
+  ["  const saved=await call('/api/ledger/change',payload);close('ledgerEditDialog');","  const prior=S.ledgerRow,receiptOnly=S.actor?.receiptPreflightAvailable===true&&S.mode==='edit'&&kind==='reimbursement'&&!!file&&prior&&payload.date===prior.date&&payload.item===prior.item&&payload.payee===prior.payee&&payload.amount===prior.expense;\n  if(receiptOnly){await uploadReceipt_(file,prior);close('ledgerEditDialog');toast('領収書を登録しました');await loadLedger();await reload(true);return;}\n  const saved=await call('/api/ledger/change',payload);close('ledgerEditDialog');"],
   [
     "const file=S.actor?.ledgerAvailable?null:await prepareReceiptFile_",
     "const file=S.actor?.receiptAvailable!==true?null:await prepareReceiptFile_"
@@ -122,7 +123,7 @@ const receiptUiEdits=[
   ],
   [
     "S.receiptPartialWarning='収支は保存済みですが領収書の添付だけ失敗しました。収支を再登録せず、収支表の「修正」から再添付してください。'+e.message;",
-    "S.receiptPartialWarning=window.SMD1Errors?.rejectedMessage(e)?'RECEIPT_AFTER_LEDGER_FAILED':'RECEIPT_AFTER_LEDGER_UNKNOWN';"
+    "S.receiptPartialWarning=['RECEIPT_PREFLIGHT_STOP','RECEIPT_NOT_SAVED'].includes(e?.code)||window.SMD1Errors?.rejectedMessage(e)?'RECEIPT_AFTER_LEDGER_FAILED':'RECEIPT_AFTER_LEDGER_UNKNOWN';"
   ],
   [
     "notice.textContent=S.actor.guestShareAvailable?'D1移行中：集金・会計・対戦表・閲覧QRが利用できます。領収書は未接続です。':'D1移行中：集金・会計・対戦表が利用できます。領収書・閲覧QRは未接続です。';",

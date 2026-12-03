@@ -107,6 +107,7 @@ export async function preflightReceipt({db,verifiedLineSubject:sub,body:b,store,
  if(!allowedRow(r))fail('conflict','RECEIPT_ROW');
  if(r.status!=='open')fail('conflict','FINANCE_CONFIRMED');
  if(r.version!==b.expectedVersion)fail('conflict','VERSION_CHANGED');
+ if(receiptRecoveryV2){const pending=await q(db,'SELECT ('+receiptPendingFree+') AS free',b.rowId).first();if(pending?.free===0)fail('conflict','RECEIPT_PENDING');if(pending?.free!==1)fail('unavailable');}
  const unchanged=()=>guard(db,"EXISTS(SELECT 1 FROM ledger_rows WHERE row_id=? AND kind IN ('practice','reimbursement') AND status='open' AND version=? AND receipt_file_id=?) AND "+receiptPendingFree+" AND "+trashPendingFree,b.rowId,r.version,r.receipt_file_id,b.rowId,b.rowId);
  await batch(db,[auth(db,sub,member),unchanged()]);
  let proof;

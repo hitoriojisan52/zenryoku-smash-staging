@@ -13,6 +13,11 @@ assert.match(err({apiPath:'/api/receipt/get',status:503,detail:'RECEIPT_PERMISSI
 assert.doesNotMatch(err({apiPath:'/api/receipt/get',status:503,detail:'__proto__',message:'raw secret'}).message,/secret/);
 assert.match(err({apiPath:'/api/schedule/add',status:503,detail:'RECEIPT_SHARING',message:'raw secret'}).message,/通信/);
 
+const d1ctx={window:{}};vm.runInNewContext(fs.readFileSync(path.join(root,'d1-staging/app-native/d1-errors.js'),'utf8'),d1ctx);const d1err=d1ctx.window.SMD1Errors.details;
+assert.match(d1err({apiPath:'/api/receipt/preflight',code:'RECEIPT_PREFLIGHT_STOP',detail:'RECEIPT_PENDING'}).message,/今回の保存は開始していません/);
+assert.match(d1err({apiPath:'/api/ledger/change',code:'conflict',detail:'LEDGER_RECEIPT_PENDING'}).message,/収支の保存を開始していません/);
+assert.match(d1err({apiPath:'/api/receipt/upload',code:'RECEIPT_NOT_SAVED'}).message,/再登録できます/);
+assert.ok(assets['live.js'].includes('if(receiptOnly){await uploadReceipt_(file,prior)'));
 async function preflightClient(){
  const values=new Map(),calls=[];let ready=false,uploadFails=false,flag=true,knownNoSave=null;
  const env={window:{},location:{protocol:'https:',hostname:'zenryoku-smash-app-native-business-stage.example.workers.dev',pathname:'/d1-app/liff/live.html'},localStorage:{getItem:k=>values.get(k)??null,setItem:(k,v)=>values.set(k,v),removeItem:k=>values.delete(k)},AbortSignal,fetch:async(url,opts)=>{
@@ -26,11 +31,17 @@ async function preflightClient(){
  const call=env.window.SMD1Transport.call,b={rowId:'R-SYN-001',operationId:'OP-SYN-RECEIPT-01',expectedVersion:1,fileName:'fictional.pdf',mimeType:'application/pdf',base64:'unused'};
  await assert.rejects(()=>call('/api/receipt/upload',b),e=>e.code==='RECEIPT_PREFLIGHT_STOP');assert.equal(values.size,0);assert.ok(!calls.includes('receipt/upload'));
  ready=true;await call('/api/receipt/upload',b);assert.equal(values.size,0);assert.equal(calls.filter(x=>x==='receipt/upload').length,1);
- uploadFails=true;await assert.rejects(()=>call('/api/receipt/upload',{...b,operationId:'OP-SYN-RECEIPT-02'}));assert.ok(values.has('zs-receipt-pending-v1'));const n=calls.filter(x=>x==='receipt/preflight').length;
+ uploadFails=true;await assert.rejects(()=>call('/api/receipt/upload',{...b,operationId:'OP-SYN-RECEIPT-02'}));assert.ok(values.has('zs-receipt-pending-v1:row:'+b.rowId));const n=calls.filter(x=>x==='receipt/preflight').length;
  await assert.rejects(()=>call('/api/receipt/upload',{...b,operationId:'OP-SYN-RECEIPT-03'}));assert.equal(calls.filter(x=>x==='receipt/preflight').length,n);assert.equal(calls.filter(x=>x==='receipt/upload').length,2);
  knownNoSave={status:'not_saved',operationId:'OP-SYN-RECEIPT-02',rowId:b.rowId,expectedVersion:1,reason:'RECEIPT_SHARING'};
  await assert.rejects(()=>call('/api/receipt/upload',{...b,operationId:'OP-SYN-RECEIPT-04'}),e=>e.code==='RECEIPT_NOT_SAVED');assert.equal(values.size,0);assert.equal(calls.filter(x=>x==='receipt/upload').length,2);
  uploadFails=false;await call('/api/receipt/upload',{...b,operationId:'OP-SYN-RECEIPT-05'});assert.equal(values.size,0);assert.equal(calls.filter(x=>x==='receipt/upload').length,3);
+ const legacy={memberId:'M-SYN',rowId:'R-OLD-001',operationId:'OP-OLD-RECEIPT-01',expectedVersion:1};values.set('zs-receipt-pending-v1',JSON.stringify(legacy));knownNoSave=null;
+ await call('/api/receipt/upload',{...b,rowId:'R-NEW-001',operationId:'OP-SYN-RECEIPT-06'});assert.equal(values.get('zs-receipt-pending-v1'),JSON.stringify(legacy));assert.equal(values.size,1);
+ const before=calls.filter(x=>x==='receipt/upload').length;await assert.rejects(()=>call('/api/receipt/upload',{...b,rowId:legacy.rowId,operationId:'OP-SYN-RECEIPT-07'}));assert.equal(calls.filter(x=>x==='receipt/upload').length,before);assert.equal(values.get('zs-receipt-pending-v1'),JSON.stringify(legacy));
+ uploadFails=true;await assert.rejects(()=>call('/api/receipt/upload',{...b,rowId:'R-NEW-002',operationId:'OP-SYN-RECEIPT-08'}));assert.equal(values.size,2);uploadFails=false;
+ await call('/api/receipt/upload',{...b,rowId:'R-NEW-003',operationId:'OP-SYN-RECEIPT-09'});assert.equal(values.size,2);
+ console.log('Receipt scoped journal: legacy remains, different row succeeds, same row refuses, two unknowns preserved PASS');
  console.log('Receipt preflight client: safe refusal/no journal, success, unknown and old journal no-resend PASS');
 }
 
