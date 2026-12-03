@@ -69,12 +69,37 @@ async function authorize({env,event,proveMain,fetcher=fetch,clock=Date.now}={}){
  validateEvent(env,event,clock());
  return req;
 }
-async function observe({env,event,proveMain,fetcher=fetch,analyticsFetcher=fetch,clock=Date.now}={}){
+
+const queuePath='/actions/concurrency_groups/app-native-business-stage';
+function classifyQueue(b,req,at){
+ const base={scope:'stage',group:'app-native-business-stage',runId:req.runId,observedAt:new Date(at).toISOString(),remoteAuthorized:false};
+ const unknown=()=>({...base,state:'UNKNOWN_INVENTORY',forecast:'UNKNOWN'});
+ if(!b||b.group_name!==base.group||b.group_url!=='https://api.github.com/repos/'+repo+queuePath||!Array.isArray(b.group_members)||!Number.isSafeInteger(b.total_count)||b.total_count!==b.group_members.length||b.total_count<1||b.total_count>101)return unknown();
+ const m=b.group_members;
+ if(m.some(x=>!id(x?.run_id)||(x.job_id!=null&&!id(x.job_id))||!['in_progress','pending'].includes(x.status))||new Set(m.map(x=>x.run_id+':'+(x.job_id??'run'))).size!==m.length)return unknown();
+ const active=m.filter(x=>x.status==='in_progress');
+ if(active.length!==1||active[0].run_id!==req.runId||!id(active[0].job_id)||active[0].job_name!=='quota')return unknown();
+ const pending=m.filter(x=>x.status==='pending').map(x=>({runId:x.run_id,...(x.job_id!=null?{jobId:x.job_id}:{})}));
+ return {...base,state:'OBSERVED',activeRunId:req.runId,pendingCount:pending.length,pending,forecast:'UNKNOWN'};
+}
+async function readQueueSnapshot({token,req,at,fetcher=fetch}){
+ const base={scope:'stage',group:'app-native-business-stage',runId:req.runId,observedAt:new Date(at).toISOString(),remoteAuthorized:false};
+ try{
+  const r=await fetcher('https://api.github.com/repos/'+repo+queuePath,{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+token,accept:'application/vnd.github+json','x-github-api-version':'2026-03-10'},signal:AbortSignal.timeout(15000)});
+  if(r?.ok!==true||r.redirected!==false||r.headers.get('link'))return {...base,state:'UNAVAILABLE',forecast:'UNKNOWN'};
+  return classifyQueue(await r.json(),req,at);
+ }catch{return {...base,state:'UNAVAILABLE',forecast:'UNKNOWN'}}
+}
+
+async function observe({env,event,proveMain,fetcher=fetch,analyticsFetcher=fetch,clock=Date.now,emitQueue=()=>{}}={}){
  const req=await authorize({env,event,proveMain,fetcher,clock});
  const account=env.ZS_APP_STAGE_ACCOUNT_ID,token=env.ZS_APP_STAGE_ANALYTICS_TOKEN;
+ if(typeof account!=='string'||!/^[a-f0-9]{32}$/i.test(account)||typeof token!=='string'||!/^\S{20,500}$/.test(token))fail('ANALYTICS_CONFIG');
+ const queue=await readQueueSnapshot({token:env.GITHUB_TOKEN,req,at:clock(),fetcher});
+ emitQueue(queue);
  const at=clock();
  validateEvent(env,event,at);
- if(typeof account!=='string'||!/^[a-f0-9]{32}$/i.test(account)||typeof token!=='string'||!/^\S{20,500}$/.test(token))fail('ANALYTICS_CONFIG');
+ if(await proveMain(req.revision)!==true)fail('MAIN_CHANGED');
  const identity={scope:'stage',accountKey:createHash('sha256').update('ZS-stage-quota-v1:'+account.toLowerCase()).digest('hex'),day:req.day,observedAt:new Date(at).toISOString(),revision:req.revision,requestId:req.requestId,runId:req.runId,remoteAuthorized:false};
  try{
   const q=await checkQuota({account,token,fetcher:analyticsFetcher,now:at});
@@ -86,9 +111,9 @@ async function main(){
  const p=env.GITHUB_EVENT_PATH;
  if(!p||fs.statSync(p).size>1024*1024)fail('EVENT');
  let event;try{event=JSON.parse(fs.readFileSync(p,'utf8'))}catch{fail('EVENT')}
- const q=await observe({env,event,proveMain:createMainProof(execFileSync)});
+ const q=await observe({env,event,proveMain:createMainProof(execFileSync),emitQueue:q=>console.log('ZS_STAGE_D1_QUOTA_QUEUE '+JSON.stringify(q))});
  console.log('ZS_STAGE_D1_QUOTA_OBSERVATION '+JSON.stringify(q));
  if(q.state!=='MEASURED')process.exitCode=1;
 }
 if(require.main===module)main().catch(e=>{console.error(/^ZS_STAGE_QUOTA_REQUEST_[A-Z_]+$/.test(e?.message||'')?e.message:'ZS_STAGE_QUOTA_REQUEST_UNKNOWN');process.exitCode=1});
-module.exports={validateEvent,verifyRequests,verifyRuns,authorize,observe,command,title,commentsPath,runsPath};
+module.exports={validateEvent,verifyRequests,verifyRuns,authorize,observe,command,title,commentsPath,runsPath,classifyQueue,readQueueSnapshot};
