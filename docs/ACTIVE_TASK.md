@@ -4,6 +4,8 @@
 
 ## 作業再開
 
+- **通常配備の祖先版復旧 ORDINARY-RECOVERY-20261203 / GEN1**：2026/12/03ユーザー承認、基準 `c6bbdad7cdbe4d61fec611dd1395594de6992ea3`、専用 `fix/ordinary-recovery-ancestor-20261203`。#833 run47000747739 はquota NO_DATA・実配備skip。後続 #837/#836 は非runtime。既存同版証明維持、祖先版は最新の停止run・途中runなし・完全な限定比較・全先行同版未変異を証明できた場合のみ。通常90%/NO_DATA/排他/最新main/特例・本番保護維持。CI・独立保全・実復旧は別判定。引継ぎ [#833](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/833)。
+
 - **通常画面タイトル共通化 TITLE-UNIFY-20261203 / GEN1**：2026/12/03ユーザー承認、基準 `d7dbf3edb07cf64e4ededeb16cec3136bb65f915`、専用 `fix/shared-screen-title-20261203`。通常タイトル20px・26px行高、ガチャ/確認ポップアップ除外、旧原本不変。集金14px→20pxをCSS抜粋のローカルChromiumで確認（生成全アプリ試験ではない）。既存生成13画面＋大会候補の実効値回帰を追加。自己レビュー、独立評価未実施、改善0回。完了条件：必要CI、全対象の狭幅/操作導線、独立保全、通常配備無料枠/排他/latest main確認、検証配備と実機受入。現時点の候補CI/配備/実機未確認、並行領収書・本番作業保護。次：候補のブラウザCI結果、差分修正・独立保全、配備ゲート照合。仕様 [SKY_PREMIUM_SPORT_UI.md](SKY_PREMIUM_SPORT_UI.md)。
 
 | タスク | 最新の引継ぎ・次の作業 |

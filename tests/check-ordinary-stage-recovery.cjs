@@ -22,5 +22,26 @@ const fixture=(runs=[current,prior],js=jobs)=>{const calls=[];return {calls,fetc
  for(const js of [jobs.slice(1),jobs.map(j=>j.name==='receipt-discovery'?{...j,conclusion:'success'}:j),jobs.map(j=>j.name==='manual-new-business-stage-only'?{...j,steps:[gate,{...action,conclusion:'failure'}]}:j),jobs.map(j=>j.name==='manual-new-business-stage-only'?{...j,steps:[{...gate,conclusion:'success'},action]}:j)])await assert.rejects(()=>verifyStoppedRuns(env,fixture([current,prior],js)),/RECOVERY_NOT_PROVEN/);
  await assert.rejects(()=>verifyStoppedRuns({...env,ZS_RECOVERY_RUN_ID:'99'},fixture()),/RECOVERY_NOT_PROVEN/);
  await assert.rejects(()=>verifyStoppedRuns(env,{fetcher:async()=>Response.json({total_count:3,workflow_runs:[current,prior]})}),/RECOVERY_NOT_PROVEN/);
+ // Cross-version fixtures exercise the real query contract without remote I/O.
+ const ancestor='b'.repeat(40),oldPrior={...prior,head_sha:ancestor,created_at:'2026-12-03T00:08:20Z'};
+ const comparison={status:'ahead',base_commit:{sha:ancestor},merge_base_commit:{sha:ancestor},behind_by:0,ahead_by:1,total_commits:1,commits:[{sha}],files:[{filename:'docs/ACTIVE_TASK.md',status:'modified'},{filename:'scripts/d1-quota-preflight.cjs',status:'modified'}]};
+ const cross=(opts={})=>{const calls=[];return {calls,fetcher:async(url,o)=>{calls.push(url);assert.equal(o.method,'GET');assert.equal(o.redirect,'manual');
+  const inv=workflow_runs=>({total_count:workflow_runs.length,workflow_runs});
+  if(url.endsWith('/runs/101'))return Response.json(opts.source??oldPrior);
+  if(url.includes('/workflows/1/runs?')){assert(url.includes('branch=main&created=%3E%3D2026-12-03T00%3A08%3A20Z'));return Response.json(opts.interval??inv([current,oldPrior]));}
+  if(url.includes('/compare/'))return Response.json(opts.diff??comparison);
+  if(url.includes('/jobs?'))return Response.json({total_count:(opts.jobs??jobs).length,jobs:opts.jobs??jobs});
+  if(url.includes('head_sha='+sha))return Response.json(inv(opts.current??[current]));
+  if(url.includes('head_sha='+ancestor))return Response.json(inv(opts.prior??[oldPrior]));
+  throw Error('unexpected route');
+ }}};
+ const accepted=cross();assert.equal(await verifyStoppedRuns(env,accepted),sha);assert.equal(accepted.calls.length,6);
+ for(const diff of [{...comparison,status:'diverged'},{...comparison,behind_by:1},{...comparison,merge_base_commit:{sha}},{...comparison,commits:[]},{...comparison,commits:[{sha:ancestor}]},{...comparison,ahead_by:51,total_commits:51},{...comparison,files:null},{...comparison,files:Array.from({length:300},(_,i)=>({filename:'docs/'+i+'.md',status:'modified'}))},...['d1-staging/app-native/index.mjs','d1-staging/phase38/app-native-candidate.sql','.github/workflows/app-native-business-stage.yml','scripts/app-native-business-stage.cjs','style.css','docs/../style.css','unknown.js'].map(filename=>({...comparison,files:[{filename,status:'modified'}]})),{...comparison,files:[{filename:'docs/a.md',status:'renamed',previous_filename:'style.css'}]}])await assert.rejects(()=>verifyStoppedRuns(env,cross({diff})),/RECOVERY_NOT_PROVEN/);
+ for(const other of [{...oldPrior,id:103,run_number:101,status:'completed',conclusion:'success'},{...oldPrior,id:103,run_number:101,status:'queued'},{...oldPrior,id:103,run_number:101,status:'completed',conclusion:'failure'},{...oldPrior,id:103,run_number:101,event:'schedule'}])await assert.rejects(()=>verifyStoppedRuns(env,cross({interval:{total_count:3,workflow_runs:[current,oldPrior,other]}})),/RECOVERY_NOT_PROVEN/);
+ for(const source of [{...oldPrior,run_attempt:2},{...oldPrior,conclusion:'success'},{...oldPrior,workflow_id:2},{...oldPrior,created_at:'invalid'},{...oldPrior,head_branch:'other'},{...oldPrior,id:99}])await assert.rejects(()=>verifyStoppedRuns(env,cross({source})),/RECOVERY_NOT_PROVEN/);
+ await assert.rejects(()=>verifyStoppedRuns(env,cross({interval:{total_count:3,workflow_runs:[current,oldPrior]}})),/RECOVERY_NOT_PROVEN/);
+ await assert.rejects(()=>verifyStoppedRuns(env,cross({prior:[oldPrior,{...oldPrior,id:100,run_number:99,conclusion:'success'}]})),/RECOVERY_NOT_PROVEN/);
+ await assert.rejects(()=>verifyStoppedRuns(env,cross({jobs:jobs.map(j=>j.name==='manual-new-business-stage-only'?{...j,steps:[gate,{...action,conclusion:'success'}]}:j)})),/RECOVERY_NOT_PROVEN/);
+ console.log('PASS ancestor recovery: bounded ancestor and allowlisted non-runtime diff; reject later runs, runtime changes, missing evidence, unsafe attempts');
  console.log('PASS ordinary recovery: fresh exact-main dispatch, all prior attempts stopped at quota, no other side effects, no stale or unknown retry');
 })().catch(e=>{console.error(e);process.exitCode=1});
