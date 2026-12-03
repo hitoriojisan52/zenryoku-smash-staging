@@ -5,7 +5,7 @@ const dir=path.resolve(__dirname,'../d1-staging/app-native');
 const fail=code=>{throw Error('ZS_APP_STAGE_NO_GO_'+code);};
 const norm=s=>s.trim().replace(/\s+/g,' ').replace(/;$/,'');
 function definitions(name,n){
- const sql=fs.readFileSync(path.join(dir,name),'utf8'),defs=sql.match(/CREATE TRIGGER[\s\S]*?END;/g)||[];
+ const sql=fs.readFileSync(path.join(dir,name),'utf8'),defs=sql.match(/^CREATE TRIGGER[\s\S]*?END;(?=\r?\nCREATE TRIGGER|\s*$)/gm)||[];
  if(defs.length!==n)fail('RECEIPT_TRIGGER_SOURCE');
  return defs.map(sql=>({name:sql.match(/^CREATE TRIGGER (\w+)/)[1],sql}));
 }
