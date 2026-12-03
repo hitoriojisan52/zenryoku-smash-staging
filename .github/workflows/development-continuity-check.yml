@@ -32,7 +32,8 @@ jobs:
           if grep -Eq '^(scripts/(d1-quota-preflight|ordinary-stage-recovery)\.cjs|tests/check-d1-quota-diagnostic\.cjs)$' "$RUNNER_TEMP/changed-files.txt"; then
             node tests/check-d1-quota-diagnostic.cjs
           fi
-          if grep -Eq '^(scripts/shared-quota-(continuity|evidence)\.cjs|\.github/workflows/development-continuity-check\.yml)$' "$RUNNER_TEMP/changed-files.txt"; then
+          if grep -Eq '^(scripts/shared-quota-(continuity|evidence|request)\.cjs|tests/check-shared-quota-request\.cjs|\.github/workflows/(development-continuity-check|ai-approved-actions)\.yml)$' "$RUNNER_TEMP/changed-files.txt"; then
             node scripts/shared-quota-continuity.cjs --self-test
             node scripts/shared-quota-evidence.cjs
+            node tests/check-shared-quota-request.cjs
           fi
