@@ -12,3 +12,6 @@ GEN28 CI4/4, #871 merge 68c98902, flag-off Worker 47055372957 / Pages 4705537108
 - 旧finance journalにmemberIdが無いため元操作者はnull、終了者のみ実認証管理者。本人・開発者制御はBFFとDB batchで再確認する。照合proofは対象・終了者・時刻をHMAC結合、5分。画面に生IDやproofを表示しない。
 - immutable INSERT/UPDATE/DELETE guardsの完全一致必須。結果不明時は照合のみ、無条件再送禁止。会計・現金・収支・領収書・残高の行を変更しない。
 - GEN26はオフライン候補。実schema変更・route公開・flag有効化なし。続き：実6writerの競合/原子性回帰、outer/BFF stage-only権限、audit projection/全体schema witness、端末exact照合・UI、配備計画/strict quota/Time Travel、fresh main/排他、実機。実データ終了は個別承認。
+
+## GEN30 — successor flag-off deployment proof
+The previous source 47055372957 is superseded by actual stage Worker run 47057218094 / job144084100845, source main 57105a6f8cf3838ea16642ef2e54d4f9302d97ac (#873), workflow428600337. Exact five job outcomes and required successful steps 4/11/12 observed. Main 39422c386ddc47ec1c29ee6c6120f60ab0f4977c is 4 commits ahead, only quota evidence/report/tests and ACTIVE_TASK changes. Updated fixed proof and rejection fixtures; local Node 12/12 mocked GitHub metadata checks on exact candidate module (length5991 checksum598705436). CI pending; runtime metadata, no intervening run, actual current-main, fresh strict quota and exclusion remain mandatory. No merge, activation, real record closure or production.
