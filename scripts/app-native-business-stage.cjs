@@ -237,7 +237,7 @@ function config(c,dir,assets,initialOverrides){
  return p;
 }
 function cli(c,token,args){
- if(c.postUploadRecovery&&args[0]!=='d1'&&!(args[0]==='deploy'&&args[1]==='--dry-run'))stop('POST_UPLOAD_WRITE_FORBIDDEN');
+ if((c.postUploadRecovery||c.repairDeploy)&&args[0]!=='d1'&&!(args[0]==='deploy'&&args[1]==='--dry-run'))stop('POST_UPLOAD_WRITE_FORBIDDEN');
  if(c.entryOrdinaryHeadroomBudget&&args[0]==='d1')c.entryOrdinaryHeadroomBudget.assertReadOnly(args);
  // Only the relevant Cloudflare credential is supplied to the child process.
  const env={PATH:process.env.PATH,HOME:process.env.HOME,
@@ -929,6 +929,12 @@ function workerBundleSize(bundle){
 }
 async function upload(c,bundle,fetcher=fetch,{preserve=false,approval=null,liffId=null,complete=false,enableMembers=false,enableGuest=false,receiptUrl=null,pdfAssets=null,messagingBot=null,enableLong=false,enableDeveloper=false,enablePin=false,enableMaster=false,tallLiffId=null,enableNotifications=false,enableTournament=false,enableSmashRead=false,enableSmashStore=false,enableSmashExtra=false,enableSmashMutation=false,enableNotificationValidation=false,enableSmashManaged=false,enableSmashMemberPublic=false,enableSmashSamples=false,enableApplicationNotice=false,enableNotificationFollow=false,enableNrRefresh=false,enableEntryCore=false,enableReceiptManagement=false,enableReceiptRecovery=false,enableReceiptClose=false,enableFinanceRecovery=false,enableOptionalReceipt=false}={}){
  if(c.postUploadRecovery)stop('POST_UPLOAD_WRITE_FORBIDDEN');
+ if(c.repairDeploy){
+  if(c.repairUploadAttempted||!preserve||!pdfAssets||Object.entries(arguments[3]||{}).some(([k,v])=>v&&!['preserve','pdfAssets'].includes(k)))stop('REPAIR_DEPLOY_UPLOAD_SCOPE');
+  c.entryOrdinaryHeadroomBudget.assertOpen();
+  await c.assertRepairMain();
+  c.repairUploadAttempted=true;
+ }
  if(enableFinanceRecovery&&(!preserve||!pdfAssets||approval||liffId||complete||enableMembers||enableGuest||receiptUrl||messagingBot||enableLong||enableDeveloper||enablePin||enableMaster||tallLiffId||enableNotifications||enableTournament||enableSmashRead||enableSmashStore||enableSmashExtra||enableSmashMutation||enableNotificationValidation||enableSmashManaged||enableSmashMemberPublic||enableSmashSamples||enableApplicationNotice||enableNotificationFollow||enableNrRefresh||enableEntryCore||enableReceiptManagement||enableReceiptRecovery||enableReceiptClose||enableOptionalReceipt||c.channel!=='2012771887'||c.messaging?.channel!=='2012782629'))stop('FINANCE_RECOVERY_UPLOAD_SCOPE');
  if(enableOptionalReceipt&&(!preserve||!pdfAssets||Object.entries(arguments[3]||{}).some(([k,v])=>v&&!['preserve','pdfAssets','enableOptionalReceipt'].includes(k))||c.channel!=='2012771887'||c.messaging?.channel!=='2012782629'))stop('OPTIONAL_RECEIPT_UPLOAD_SCOPE');
  if(enableReceiptClose&&(!preserve||!pdfAssets||approval||liffId||complete||enableMembers||enableGuest||receiptUrl||messagingBot||enableLong||enableDeveloper||enablePin||enableMaster||tallLiffId||enableNotifications||enableTournament||enableSmashRead||enableSmashStore||enableSmashExtra||enableSmashMutation||enableNotificationValidation||enableSmashManaged||enableSmashMemberPublic||enableSmashSamples||enableApplicationNotice||enableNotificationFollow||enableNrRefresh||enableEntryCore||enableReceiptManagement||enableReceiptRecovery||c.channel!=='2012771887'||c.messaging?.channel!=='2012782629'))stop('RECEIPT_CLOSE_UPLOAD_SCOPE');
@@ -1377,11 +1383,17 @@ async function main(){
  const entryUpgradeRequested=entryStageUpgrade.requested(process.env,mode);
  const quotaPolicy=require('./d1-quota-preflight.cjs');
  const postRecovery=process.env.ZS_APP_STAGE_ENTRY_HEADROOM===quotaPolicy.POST_UPLOAD_RECOVERY_MARKER&&quotaPolicy.postUploadRecoveryRequested(process.env,mode,cp.execFileSync('git',['cat-file','-p',process.env.GITHUB_SHA],{cwd:ROOT,encoding:'utf8',timeout:15000,maxBuffer:65536}));
+ const repairDeploy=process.env.ZS_APP_STAGE_ENTRY_HEADROOM===quotaPolicy.REPAIR_DEPLOY_MARKER&&quotaPolicy.repairDeployRequested(process.env,mode,cp.execFileSync('git',['cat-file','-p',process.env.GITHUB_SHA],{cwd:ROOT,encoding:'utf8',timeout:15000,maxBuffer:65536}));
+ if(repairDeploy){
+  if(entryUpgradeRequested||receiptManagementRequested||receiptRecoveryRequested||receiptCloseRequested||financeRecoveryRequested||optionalReceiptRequested||menuRename)stop('REPAIR_DEPLOY_SCOPE');
+  c.repairDeploy=true;
+  c.assertRepairMain=async()=>{const latest=cp.execFileSync('git',['ls-remote','origin','refs/heads/main'],{cwd:ROOT,encoding:'utf8',timeout:15000,maxBuffer:65536}).trim().split(/\s+/);if(latest.length!==2||latest[0]!==process.env.GITHUB_SHA||latest[1]!=='refs/heads/main')stop('REPAIR_DEPLOY_MAIN_CHANGED');};
+ }
  if(postRecovery){if(entryUpgradeRequested||receiptManagementRequested||receiptRecoveryRequested||receiptCloseRequested||financeRecoveryRequested||optionalReceiptRequested||menuRename)stop('POST_UPLOAD_RECOVERY_SCOPE');c.postUploadRecovery=true;}
- if(postRecovery||quotaPolicy.ordinaryHeadroomRequested(process.env,mode,entryUpgradeRequested)){
+ if(postRecovery||repairDeploy||quotaPolicy.ordinaryHeadroomRequested(process.env,mode,entryUpgradeRequested)){
   let quota;try{quota=await quotaPolicy.checkQuota({account:c.account,token:process.env.ZS_APP_STAGE_ANALYTICS_TOKEN});}catch{stop('ORDINARY_QUOTA_UNKNOWN');}
-  c.entryOrdinaryHeadroomBudget=postRecovery?quotaPolicy.createPostUploadRecoveryBudget(quota):quotaPolicy.createOrdinaryHeadroomBudget(quota);
-  console.log((postRecovery?'ZS_APP_STAGE_POST_UPLOAD_RECOVERY_QUOTA: ':'ZS_APP_STAGE_ENTRY_ORDINARY_QUOTA: ')+JSON.stringify(quota));
+  c.entryOrdinaryHeadroomBudget=repairDeploy?quotaPolicy.createRepairDeployBudget(quota):postRecovery?quotaPolicy.createPostUploadRecoveryBudget(quota):quotaPolicy.createOrdinaryHeadroomBudget(quota);
+  console.log((repairDeploy?'ZS_APP_STAGE_REPAIR_DEPLOY_QUOTA: ':postRecovery?'ZS_APP_STAGE_POST_UPLOAD_RECOVERY_QUOTA: ':'ZS_APP_STAGE_ENTRY_ORDINARY_QUOTA: ')+JSON.stringify(quota));
  }
  const entryQuotaWitness=entryUpgradeRequested?entryStageUpgrade.parseQuotaWitness(cp.execFileSync('git',['show','-s','--format=%B',process.env.GITHUB_SHA],{cwd:ROOT,encoding:'utf8',timeout:15000,maxBuffer:65536})):null;
  if(entryUpgradeRequested){
@@ -1714,7 +1726,7 @@ async function main(){
    assertBindings(c,surface,approval,liffId,complete,memberState,guestState,receiptUrl,longState,developerState,pinState,masterState);
    // For ordinary code-only updates, the unchanged full check after the local
    // dry-run is the pre-upload witness. No remote mutation occurs in between.
-   if(postRecovery||require('./ordinary-stage-recovery.cjs').ordinaryUpdateScopeAllowed(process.env,mode))console.log('ZS_APP_STAGE_ORDINARY_PREFLIGHT_DEFERRED: full pre-upload and post-upload witnesses retained');
+   if(postRecovery||repairDeploy||require('./ordinary-stage-recovery.cjs').ordinaryUpdateScopeAllowed(process.env,mode))console.log('ZS_APP_STAGE_ORDINARY_PREFLIGHT_DEFERRED: full pre-upload and post-upload witnesses retained');
    else if(verifySchema(c,conf,schemaMode)!=='ready')stop('SCHEDULE_SETUP_NOT_READY');
    // Recovery is permitted only from the complete new schema. The failed
    // activation already proved DDL success. Never run it a second time.
@@ -1767,7 +1779,7 @@ async function main(){
     if(receiptRecoveryOn)requireRecoveryReady({enabled:true,state:receiptSchema,probe:await receiptAdapter.probeV2()});
     if(receiptCloseOn)requireCloseReady({enabled:true,state:receiptSchema,probe:await receiptAdapter.probeClose()});
     if(financeRecoveryOn!==financeDeployment.financeSchemaState(query(c,conf,financeDeployment.namespaceSql)).installed)stop('FINANCE_RECOVERY_PARTIAL_STATE_NO_REPLAY');
-    if(!pinInspecting&&!postRecovery){pdfAssets=await require('./native-receipt-pdf-assets.cjs').stagePdfAssets(c,NAME);
+    if(!pinInspecting&&!postRecovery){if(repairDeploy){c.entryOrdinaryHeadroomBudget.assertOpen();await c.assertRepairMain();}pdfAssets=await require('./native-receipt-pdf-assets.cjs').stagePdfAssets(c,NAME);
     console.log('ZS_APP_STAGE_PDF_STATIC_READY: only verified public PDF.js library files; no receipt data');}
    }
    if(messaging.fromSurface(c,prior)!==oldBot||tallFromSurface(c,prior,liffId)!==priorTall)stop('MESSAGING_SURFACE_CHANGED');
@@ -2141,7 +2153,7 @@ async function main(){
     console.log('ZS_APP_STAGE_FINANCE_RECOVERY_SCHEMA_READY: exact 3 additional guards, 16 receipt guards retained, no business changes');
    }
    // Actual all-user SELECT before ordinary stage upload; aggregate only.
-   if((postRecovery||require('./ordinary-stage-recovery.cjs').ordinaryUpdateScopeAllowed(process.env,mode))&&developerState&&smashStoreState&&tournamentState&&notificationState){
+   if((postRecovery||repairDeploy||require('./ordinary-stage-recovery.cjs').ordinaryUpdateScopeAllowed(process.env,mode))&&developerState&&smashStoreState&&tournamentState&&notificationState){
     const audit=await import('../d1-staging/app-native/developer-audit.mjs');
     const entry=audit.auditEntrySchemaState(query(c,conf,audit.auditEntrySchemaQuery()));
     const witnesses=audit.auditReadWitnessSql(new Date(),entry);
@@ -2365,7 +2377,7 @@ async function main(){
      const result=await richMenu.provisionRegistrationSky(c,current,liffId,tallId);
      console.log('ZS_APP_STAGE_REGISTRATION_SKY_READY: '+JSON.stringify(result));
     }
-    console.log('ZS_APP_STAGE_SCHEDULE_READY: master menu, unauthenticated page/API refusal, setup closed, initial ledger and members unchanged; '+(notificationRequested?'only approved fictional notification practice added':'no schedule write performed'));if(postRecovery){c.entryOrdinaryHeadroomBudget.assertOpen();await assertPostUploadRecoveryVersion(c,postVersion);c.entryOrdinaryHeadroomBudget.assertOpen();console.log('ZS_APP_STAGE_POST_UPLOAD_RECOVERY_READY: '+JSON.stringify({upload:false,rowsRead:c.entryOrdinaryHeadroomBudget.rowsRead(),versionMatch:true}));}if(stageUploadAcknowledged)console.log('ZS_APP_STAGE_WORKER_WITNESS_COMPLETE');return;}}
+    console.log('ZS_APP_STAGE_SCHEDULE_READY: master menu, unauthenticated page/API refusal, setup closed, initial ledger and members unchanged; '+(notificationRequested?'only approved fictional notification practice added':'no schedule write performed'));if(postRecovery){c.entryOrdinaryHeadroomBudget.assertOpen();await assertPostUploadRecoveryVersion(c,postVersion);c.entryOrdinaryHeadroomBudget.assertOpen();console.log('ZS_APP_STAGE_POST_UPLOAD_RECOVERY_READY: '+JSON.stringify({upload:false,rowsRead:c.entryOrdinaryHeadroomBudget.rowsRead(),versionMatch:true}));}if(repairDeploy){c.entryOrdinaryHeadroomBudget.assertOpen();await c.assertRepairMain();if(!stageUploadAcknowledged||!c.repairUploadAttempted)stop('REPAIR_DEPLOY_ACK_UNKNOWN');console.log('ZS_APP_STAGE_REPAIR_DEPLOY_READY: '+JSON.stringify({rowsRead:c.entryOrdinaryHeadroomBudget.rowsRead(),rowsWritten:0}));}if(stageUploadAcknowledged)console.log('ZS_APP_STAGE_WORKER_WITNESS_COMPLETE');return;}}
    stop('SCHEDULE_PUBLIC_WITNESS_FAILED');
   }
   if(mode==='provision-test'){

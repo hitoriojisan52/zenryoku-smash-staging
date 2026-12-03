@@ -73,6 +73,19 @@ function postUploadRecoveryRequested(env,mode,commitObject,now=Date.now()){
  if(!require('./ordinary-stage-recovery.cjs').ordinaryUpdateScopeAllowed(clean,mode)||env.GITHUB_EVENT_NAME!=='push'||env.ZS_RECEIPT_RECOVERY_DIAGNOSE||parents.length!==1||parents[0]!=='parent '+POST_UPLOAD_RECOVERY_PARENT||body?.split('\n')[0]!==POST_UPLOAD_RECOVERY_SUBJECT||!Number.isFinite(now)||new Date(now).toISOString().slice(0,10)!==POST_UPLOAD_RECOVERY_DAY)entryFail('SCOPE');
  return true;
 }
+// #899 GEN7: separately approved fresh code-only deployment, not a replay of GEN5.
+const REPAIR_DEPLOY_MARKER='approved-899-repair-deploy-20261204';
+const REPAIR_DEPLOY_PARENT='fb52c36172725d3a0318a0ec1d77b4df7af7b0be';
+const REPAIR_DEPLOY_SUBJECT='approved-899-repair-deploy-20261204: #899 ordinary code-only repair';
+function repairDeployRequested(env,mode,commitObject,now=Date.now()){
+ if(env.ZS_APP_STAGE_ENTRY_HEADROOM!==REPAIR_DEPLOY_MARKER)return false;
+ const clean={...env};delete clean.ZS_APP_STAGE_ENTRY_HEADROOM;delete clean.ZS_APP_STAGE_ANALYTICS_TOKEN;
+ const [headers,body]=String(commitObject||'').split(/\n\n(?=[\s\S]*$)/,2);
+ const parents=(headers||'').split('\n').filter(x=>x.startsWith('parent '));
+ if(!require('./ordinary-stage-recovery.cjs').ordinaryUpdateScopeAllowed(clean,mode)||env.GITHUB_EVENT_NAME!=='push'||env.ZS_RECEIPT_RECOVERY_DIAGNOSE||parents.length!==1||parents[0]!=='parent '+REPAIR_DEPLOY_PARENT||body?.split('\n')[0]!==REPAIR_DEPLOY_SUBJECT||!Number.isFinite(now)||new Date(now).toISOString().slice(0,10)!==POST_UPLOAD_RECOVERY_DAY)entryFail('SCOPE');
+ return true;
+}
+function createRepairDeployBudget(q,clock=Date.now){return createScopedReadBudget(q,clock,POST_UPLOAD_RECOVERY_DAY,200000,30000);}
 function createOrdinaryHeadroomBudget(q,clock=Date.now){return createScopedReadBudget(q,clock,ENTRY_HEADROOM_DAY,ENTRY_READ_RESERVE,0);}
 function createPostUploadRecoveryBudget(q,clock=Date.now){return createScopedReadBudget(q,clock,POST_UPLOAD_RECOVERY_DAY,200000,30000);}
 function createScopedReadBudget(q,clock,day,readReserve,queryMargin){
@@ -100,4 +113,4 @@ if(require.main===module){
   if(!result.withinReserve)fail('RESERVE');
  })().catch(e=>{console.error(/^ZS_APP_STAGE_QUOTA_PREFLIGHT_[A-Z_]+$/.test(e?.message||'')?e.message:'ZS_APP_STAGE_QUOTA_PREFLIGHT_UNKNOWN');process.exitCode=1;});
 }
-module.exports={checkQuota,requireOrdinaryQuota,ordinaryQuotaFailureCode,ordinaryHeadroomRequested,createOrdinaryHeadroomBudget,postUploadRecoveryRequested,createPostUploadRecoveryBudget,POST_UPLOAD_RECOVERY_MARKER};
+module.exports={checkQuota,requireOrdinaryQuota,ordinaryQuotaFailureCode,ordinaryHeadroomRequested,createOrdinaryHeadroomBudget,postUploadRecoveryRequested,createPostUploadRecoveryBudget,POST_UPLOAD_RECOVERY_MARKER,repairDeployRequested,createRepairDeployBudget,REPAIR_DEPLOY_MARKER};
