@@ -41,3 +41,8 @@
 - 全利用者／直近30日／すべての操作の取得失敗。配信成功と実機成功を区別、実エラー詳細なしで根因断定しない。
 - catalog単回sqlite_master、正規空/legacy/currentのみ許容、曖昧JOIN解消、履歴専用氏名参照、固定理由だけを公開。従来権限、会計、receipt.abort、DB/本番維持。
 - 架空SQLiteのhandler/権限/legacy/集約回帰。既存通常配備の対象/排他/当日quota後・upload前に全利用者SELECTの集約検査を追加、名前・ID・生JSON返さず、匿名v2拒否も追加。実LINE本人確認とは別判定。
+
+## GEN5 D1式制限の恒久対策（2026-12-03）
+- #848 main ac325c6f、実配備47028459525はupload前に停止。catalog 8件正常、続く9,324byte統合SELECTでD1 EXPRESSION_LIMIT（CLI診断分類はexpression tree/too many terms/parser stack）。当日890606 read/277 write、既存読取49件59037/0、配備なし。巨大SQLは実環境で成立しないことを確認、ただし元の実機エラー詳細未取得のため同一根因は有力と区別。
+- 1source/1SELECT・必要JOINのみ、各51件、全sourceを単一認証fence batchで取得。SQLite BINARYと同じ時刻/source/rowid降順のWorker mergeで厳密global top51。全10・自動6、空scopeも権限確認、失敗/権限失効時にpartial pageなし。既存カーソル、集約、履歴/機密投影、会計/領収書V2/DDL不変。別sourceのSQLをUNIONしない。
+- 架空SQLiteで120件追加・時刻同値・複数ページを独立UNION oracleと比較、旧/現/空schema、個別失敗/権限失効、全source statement長とクエリ数、実配備前の16以下source別aggregate witnessを追加。実データ行のログ出力なし。既存fresh quota/共有排他/最新mainでのみ配備、旧run再送禁止。本人認証後の実機受入は別。
