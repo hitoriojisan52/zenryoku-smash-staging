@@ -78,10 +78,16 @@ function validate(env,mode,readOnlyAuthorization){
  if(mode==='probe-apply'&&(env.ZS_APP_PROD_SCHEMA_APPROVAL!==probeApproval||env.GITHUB_RUN_NUMBER!==probeRunNumber||!/^\S{20,500}$/.test(env.ZS_APP_PROD_ANALYTICS_TOKEN||'')))fail('PROBE_SCOPE');
  return {account:env.ZS_APP_PROD_ACCOUNT_ID,token:env.ZS_APP_PROD_BOOTSTRAP_TOKEN};
 }
-async function run(env,mode,{fetcher=fetch,proveMain,quotaCheck=checkQuota,plan=buildPlan(),report=()=>{},now=Date.now,expectedDatabaseId,readOnlyAuthorization}={}){
+async function run(env,mode,{fetcher=fetch,proveMain,quotaCheck=checkQuota,plan=buildPlan(),report=()=>{},now=Date.now,expectedDatabaseId,readOnlyAuthorization,publicationAuthorization}={}){
  // Initialization-only binding: never authorize apply/probe through this adapter.
  if(expectedDatabaseId!==undefined&&(mode!=='inspect'||!uuid.test(expectedDatabaseId||'')))fail('INSPECT_TARGET_SCOPE');
  if(readOnlyAuthorization!==undefined&&(mode!=='inspect'||!uuid.test(expectedDatabaseId||'')||!isReadOnlyAuthorized(env,readOnlyAuthorization)))fail('INSPECT_TARGET_SCOPE');
+ let publishedWorker=null;
+ if(publicationAuthorization!==undefined){
+  if(mode!=='inspect'||!uuid.test(expectedDatabaseId||'')||readOnlyAuthorization!==undefined)fail('INSPECT_TARGET_SCOPE');
+  publishedWorker=require('./app-native-production-initialization-execution.cjs').publicationSchemaTarget(env,publicationAuthorization,expectedDatabaseId);
+  if(!publishedWorker)fail('INSPECT_TARGET_SCOPE');
+ }
  const c=validate(env,mode,readOnlyAuthorization);if(typeof proveMain!=='function'||!await proveMain(env.GITHUB_SHA))fail('MAIN_CHANGED');
  report('PLAN',{digest:plan.digest,tables:plan.expected.tables.length,objects:plan.expected.objects.length,statements:plan.batch.length,budget});
  async function api(method,p,body,{write=false}={}){
@@ -91,7 +97,7 @@ async function run(env,mode,{fetcher=fetch,proveMain,quotaCheck=checkQuota,plan=
  }
  async function list(p){const b=await api('GET',p+'?page=1&per_page=100'),r=b.result,i=b.result_info;if(!Array.isArray(r)||i?.page!==1||i?.count!==r.length||i?.total_count!==r.length||r.length!==1)fail('INVENTORY');return r[0]}
  const w=await list('/workers/workers'),d=await list('/d1/database');
- const closed=x=>x?.name===spec.worker&&/^[a-f0-9]{32}$/.test(x.id||'')&&x.deployed_on===null&&x.subdomain?.enabled===false&&x.subdomain?.previews_enabled===false;
+ const closed=x=>x?.name===spec.worker&&/^[a-f0-9]{32}$/.test(x.id||'')&&x.subdomain?.enabled===false&&x.subdomain?.previews_enabled===false&&(publishedWorker===null?x.deployed_on===null:x.id===publishedWorker&&typeof x.deployed_on==='string'&&Number.isFinite(Date.parse(x.deployed_on))&&x.observability?.enabled===false&&x.logpush===false);
  if(!closed(w)||d?.name!==spec.database||!uuid.test(d.uuid||'')||expectedDatabaseId!==undefined&&d.uuid!==expectedDatabaseId)fail('TARGET');
  const observed=(await api('GET','/workers/workers/'+w.id)).result,dbPath='/d1/database/'+d.uuid;
  if(!closed(observed)||observed.id!==w.id||(await api('GET','/workers/subdomain')).result?.subdomain!==spec.subdomain)fail('TARGET');

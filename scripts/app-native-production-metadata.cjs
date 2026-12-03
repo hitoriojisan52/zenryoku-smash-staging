@@ -84,7 +84,8 @@ async function readStageMetadata({env,read,fetcher=fetch}){
  return stageInventory(env,(await cfGet(stageAccount,env.ZS_APP_STAGE_WORKER_TOKEN,'/workers/scripts/'+spec.stageWorker+'/settings',fetcher)).result,read('gas-native-receipt-stage/Code.gs'));
 }
 function one(b){if(!Array.isArray(b.result)||b.result.length!==1||b.result_info?.page!==1||b.result_info.count!==1||b.result_info.total_count!==1)fail('PROD_INVENTORY');return b.result[0]}
-async function readProductionMetadata({env,fetcher=fetch}){
+async function readProductionMetadata({env,fetcher=fetch,state='undeployed'}){
+ if(!['undeployed','closed-deployed'].includes(state))fail('PROD_CONFIG');
  const a=env.ZS_APP_PROD_ACCOUNT_ID,t=env.ZS_APP_PROD_BOOTSTRAP_TOKEN;
  if(!hex32(a)||a===stageAccount||env.ZS_APP_PROD_FREE_CONFIRMED!=='true'||env.ZS_APP_PROD_SCOPE_CONFIRMED!=='true')fail('PROD_CONFIG');
  const w=one(await cfGet(a,t,'/workers/workers?page=1&per_page=100',fetcher)),d=one(await cfGet(a,t,'/d1/database?page=1&per_page=100',fetcher));
@@ -92,7 +93,8 @@ async function readProductionMetadata({env,fetcher=fetch}){
  const target={accountId:a,workerId:w.id,databaseId:d.uuid};
  if(targetCommitment(target)!==targetHash)fail('PROD_TARGET');
  const actual=(await cfGet(a,t,'/workers/workers/'+w.id,fetcher)).result;
- if(actual?.id!==w.id||actual.name!==spec.worker||actual.deployed_on!==null||actual.subdomain?.enabled!==false||actual.subdomain?.previews_enabled!==false)fail('PROD_CLOSURE');
+ const deploymentOk=state==='undeployed'?actual?.deployed_on===null:typeof actual?.deployed_on==='string'&&Number.isFinite(Date.parse(actual.deployed_on))&&actual.observability?.enabled===false&&actual.logpush===false;
+ if(actual?.id!==w.id||actual.name!==spec.worker||!deploymentOk||actual.subdomain?.enabled!==false||actual.subdomain?.previews_enabled!==false)fail('PROD_CLOSURE');
  const status=v=>v===false?'disabled':v===true?'enabled':'unknown';
  return {target,observability:status(actual.observability?.enabled),logpush:status(actual.logpush)};
 }
@@ -146,10 +148,16 @@ async function readPriorSnapshot({token,fetcher=fetch}){
  }catch{fail('PRIOR_JOB_READ')}
  return verifyPriorSnapshot(value);
 }
-function preparePrivateMetadata({revision,production,receipt,result,ownerLineUserId,historical}){
+function assemblePrivateMetadata({revision,production,receipt,result,ownerLineUserId,historical}){
  if(result?.deploymentAllowed!==false||result.receiptMetadataVerified!==true||result.receiptFolderMetadataVerified!==true||historical?.lineConsoleEvidenceVerified!==true||historical.lineAuthenticationVerified!==false)fail('MANIFEST_EVIDENCE');
- const manifest=prepareConfirmedPrivateManifest({revision,target:production.target,receipt:{deploymentId:receipt.receiptId,folderId:receipt.folderId},protectedInventory:result.protectedInventory,line:{loginChannelId:'2012934945',messagingChannelId:'2012596717',loginProviderId:'2005805063',messagingProviderId:'2005805063',loginAppType:'web',callback:spec.origin+'/d1-app/v1/auth/callback',ownerIdSource:'production-login-channel-basic-settings',protectedProviderIds:['2005805063']},ownerLineUserId});
- return {privateManifestPrepared:true,privateManifestPersisted:false,manifestHash:createHash('sha256').update(JSON.stringify(manifest),'utf8').digest('hex')};
+ const line={loginChannelId:'2012934945',messagingChannelId:'2012596717',loginProviderId:'2005805063',messagingProviderId:'2005805063',loginAppType:'web',callback:spec.origin+'/d1-app/v1/auth/callback',ownerIdSource:'production-login-channel-basic-settings',protectedProviderIds:['2005805063']};
+ const privateTarget=prepareConfirmedPrivateManifest({revision,target:production.target,receipt:{deploymentId:receipt.receiptId,folderId:receipt.folderId},protectedInventory:result.protectedInventory,line,ownerLineUserId});
+ return {privateTarget,line};
+}
+function preparePrivateMetadata(input){
+ const {privateTarget}=assemblePrivateMetadata(input);
+ return {privateManifestPrepared:true,privateManifestPersisted:false,manifestHash:createHash('sha256').update(JSON.stringify(privateTarget),'utf8').digest('hex')};
+
 }
 
 function compareWithPins({stage,legacy,production,receiptId,historical},pins){
@@ -234,6 +242,46 @@ function readProductionGas(env){return withClasp(env,env.ZS_APP_PROD_GAS_CLASPRC
  const folderId=await readFolderMetadata({store:refreshedCredential()});
  return {receiptId,folderId};
 })}
+// GEN14 successful metadata commitment. Rebuild only from the independently
+// pinned production identity, current dedicated GAS and folder metadata,
+// and the historical stage/legacy job witnesses. Never load a manifest Secret.
+const confirmedVersionEvidence=Object.freeze({
+ inventoryHash:'7dc1951627bff750e14a52b4925dbadc19a9b4b9b460a03e467448b23786a280',
+ receiptDeploymentHash:'ae007da9b6e5fa1f25b384b851f4d330e47707e657866f6361e6b0e4f7da7433',
+ targetHash,receiptFolderHash:receiptTarget.folderHash,folderCollisionHash
+});
+function verifyVersionMetadata(result){
+ if(!result||Object.entries(confirmedVersionEvidence).some(([k,v])=>result[k]!==v)||inventoryCommitment(validateHashInventory(result.protectedInventory))!==confirmedVersionEvidence.inventoryHash||
+ result.observability!=='disabled'||result.logpush!=='disabled'||result.recordedLineEvidence!==true||result.lineAuthenticationVerified!==false||result.receiptMetadataVerified!==true||result.receiptFolderMetadataVerified!==true||result.receiptLiveProbePerformed!==false||result.deploymentAllowed!==false||result.externalWrites!==0||result.d1SqlOperations!==0||result.analyticsOperations!==0)fail('VERSION_METADATA_CHANGED');
+ return true;
+}
+async function supplyVersionInputs({env,read,proveMain,verifyPreparation,fetcher=fetch,githubFetcher=fetch,state='undeployed'}={}){
+ if(!env||!sha(env.GITHUB_SHA)||env.GITHUB_SHA!==env.ZS_APP_PROD_EXPECTED_SHA||typeof read!=='function'||typeof proveMain!=='function'||typeof verifyPreparation!=='function'||typeof fetcher!=='function'||typeof githubFetcher!=='function'||!/^U[0-9a-f]{32}$/i.test(env.ZS_APP_PROD_OWNER_LINE_USER_ID||''))fail('VERSION_CONFIG');
+ if(await verifyPreparation()!==true||await proveMain(env.GITHUB_SHA)!==true)fail('VERSION_PREPARATION');
+ const {stage,legacy}=await readPriorSnapshot({token:env.GITHUB_TOKEN,fetcher:githubFetcher});
+ const historical=await readRecordedEvidence({token:env.GITHUB_TOKEN,read,fetcher:githubFetcher});
+ if(await proveMain(env.GITHUB_SHA)!==true)fail('MAIN_CHANGED');
+ const production=await readProductionMetadata({env,fetcher,state});
+ const receipt=await readProductionGas(env);
+ const result=compareMetadata({stage,legacy,production,...receipt,historical});
+ verifyVersionMetadata(result);
+ const {privateTarget,line}=assemblePrivateMetadata({revision:env.GITHUB_SHA,production,receipt,result,ownerLineUserId:env.ZS_APP_PROD_OWNER_LINE_USER_ID,historical});
+ if(await proveMain(env.GITHUB_SHA)!==true)fail('MAIN_CHANGED');
+ // Never persist or log this object. Historical signed capability and
+ // present metadata are not a live GAS probe or LINE user authentication.
+ return {privateTarget,expectedTarget:production.target,line,receiptMetadataVerified:true,receiptHistoryVerified:true,receiptLiveProbePerformed:false,lineConsoleEvidenceVerified:true,lineAuthenticationVerified:false};
+}
+// Protective route closure must not depend on LINE, GAS, analytics or D1 SQL.
+// Resolve only the pinned infrastructure identity; transport rechecks it.
+async function readProductionIdentityForClose({env,fetcher=fetch}={}){
+ const a=env?.ZS_APP_PROD_ACCOUNT_ID,t=env?.ZS_APP_PROD_BOOTSTRAP_TOKEN;
+ if(!hex32(a)||a===stageAccount||env.ZS_APP_PROD_FREE_CONFIRMED!=='true'||env.ZS_APP_PROD_SCOPE_CONFIRMED!=='true')fail('PROD_CONFIG');
+ const w=one(await cfGet(a,t,'/workers/workers?page=1&per_page=100',fetcher)),d=one(await cfGet(a,t,'/d1/database?page=1&per_page=100',fetcher));
+ if(w?.name!==spec.worker||!hex32(w.id)||d?.name!==spec.database||!uuid(d.uuid))fail('PROD_TARGET');
+ const target={accountId:a,workerId:w.id,databaseId:d.uuid};
+ if(targetCommitment(target)!==targetHash)fail('PROD_TARGET');
+ return target;
+}
 async function main(){
  const fs=require('node:fs'),{execFileSync}=require('node:child_process'),env=process.env;
  if(!env.GITHUB_EVENT_PATH||fs.statSync(env.GITHUB_EVENT_PATH).size>1024*1024)fail('EVENT');
@@ -250,4 +298,4 @@ async function main(){
  console.log('PRODUCTION_METADATA_VERIFIED '+JSON.stringify({revision:req.revision,requestId:req.requestId,runId:req.runId,priorRunId:47039594576,stageMetadataReused:true,legacyMetadataReused:true,...result,...manifest}));
 }
 if(require.main===module)main().catch(e=>{console.error(/^PRODUCTION_(?:METADATA|PROTECTED|INIT_RUNNER|RECEIPT)_NO_GO_[A-Za-z0-9_]+$/.test(e?.message||'')?e.message:'PRODUCTION_METADATA_NO_GO_UNKNOWN');process.exitCode=1});
-module.exports={validateEvent,verifyAuthorization,authorize,stageInventory,readStageMetadata,readProductionMetadata,findScript,deploymentIds,dedicatedDeployment,legacyInventory,compareWithPins,compareMetadata,readClaspAccessToken,verifyFolderMetadataWithPins,readFolderMetadata,readProductionGas,mergeProtectedEvidence,verifyPriorSnapshot,readPriorSnapshot,preparePrivateMetadata,command,title,approvalAt,approvalBody};
+module.exports={validateEvent,verifyAuthorization,authorize,stageInventory,readStageMetadata,readProductionMetadata,findScript,deploymentIds,dedicatedDeployment,legacyInventory,compareWithPins,compareMetadata,readClaspAccessToken,verifyFolderMetadataWithPins,readFolderMetadata,readProductionGas,mergeProtectedEvidence,verifyPriorSnapshot,readPriorSnapshot,preparePrivateMetadata,verifyVersionMetadata,supplyVersionInputs,readProductionIdentityForClose,command,title,approvalAt,approvalBody};

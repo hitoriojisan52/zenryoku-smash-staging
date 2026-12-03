@@ -4,8 +4,9 @@
 const crypto=require('node:crypto');
 const repo='hitoriojisan52/zenryoku-smash-staging',repoId=1459765623,issue=517;
 const workflow='.github/workflows/app-native-production-initialization.yml',environment='app-native-business-production',job='execute';
-const approvals=Object.freeze({'closed-upload':'production-initialization-deploy','publish-initialization':'production-initialization-publish','close-route':'production-initialization-close','replace-closed':'production-initialization-close'});
+const approvals=Object.freeze({'closed-upload':'production-initialization-deploy','closed-version-create':'production-initialization-deploy','closed-version-deploy':'production-initialization-deploy','publish-initialization':'production-initialization-publish','close-route':'production-initialization-close','replace-closed':'production-initialization-close'});
 const fail=c=>{throw Error('PRODUCTION_INIT_EXECUTION_NO_GO_'+c)};
+const publicationSchemaProofs=new WeakMap();
 const hex=(v,n)=>typeof v==='string'&&v.length===n&&/^[a-f0-9]+$/.test(v);
 const pos=v=>Number.isSafeInteger(v)&&v>0;
 const number=v=>typeof v==='string'&&/^[1-9][0-9]*$/.test(v)&&pos(Number(v))?Number(v):null;
@@ -60,6 +61,15 @@ async function createExecutionGuard({env,event,proveMain,fetcher=fetch,clock=Dat
   validateDispatch(env,event,permit,clock());
   return true;
  };
+ // Pre-reads for the confirmed version executor need a real run permit
+ // before the private target can be reconstructed. This does not consume
+ // the permit or authorize an external mutation. The full target is checked
+ // again before any quota/schema query and at consumption.
+ const verifyPreparation=async({operation,targetHash}={})=>{
+  if(consumed)fail('PERMIT_CONSUMED');
+  if(!['closed-version-create','closed-version-deploy','publish-initialization','close-route','replace-closed'].includes(operation)||permit.operation!==operation||!hex(targetHash,64)||targetHash!==permit.targetHash)fail('TARGET_SCOPE');
+  return proof();
+ };
  const verify=async({operation,target}={})=>{
   if(consumed)fail('PERMIT_CONSUMED');
   if(operation!==permit.operation||targetCommitment(target)!==permit.targetHash||target.accountId!==env.ZS_APP_PROD_ACCOUNT_ID)fail('TARGET_SCOPE');
@@ -75,6 +85,79 @@ async function createExecutionGuard({env,event,proveMain,fetcher=fetch,clock=Dat
   if(JSON.stringify(current)!==JSON.stringify(permit))fail('PERMIT_CHANGED');
   return proof();
  };
- return Object.freeze({verify,consume});
+ // Only the actual publish permit can authorize the existing read-only
+ // schema checker on a deployed-but-closed, immutable target. This
+ // unforgeable in-process proof is not a new DDL or write authority.
+ const verifyPublicationSchema=async({target}={})=>{
+  await verify({operation:'publish-initialization',target});
+  const proof=Object.freeze({});
+  publicationSchemaProofs.set(proof,{env,revision:permit.revision,target:Object.freeze({...target})});
+  return proof;
+ };
+ // A separate, already approved closure operation must be ready before
+ // the route can open; it may be used even after the initialization window.
+ const verifyClosureReadiness=async({recordId,target,until}={})=>{
+  if(consumed||permit.operation!=='publish-initialization'||targetCommitment(target)!==permit.targetHash||!pos(recordId)||recordId===permit.recordId||!pos(until))fail('CLOSURE_READINESS');
+  const close=parsePermit(await read('/issues/comments/'+recordId),recordId,clock());
+  if(close.operation!=='close-route'||close.targetHash!==permit.targetHash||close.revision!==permit.revision||close.workflowId!==permit.workflowId||close.runNumber!==permit.runNumber+1||close.expires<until*1000+300000)fail('CLOSURE_READINESS');
+  return proof();
+ };
+ return Object.freeze({verifyPreparation,verify,consume,verifyPublicationSchema,verifyClosureReadiness});
 }
-module.exports={targetCommitment,parsePermit,validateDispatch,verifyRun,createExecutionGuard,workflow,environment,job};
+// The HMAC is verified against the reconstructed live package separately.
+// Bind the non-secret witness to the successful prior exact-main creation run.
+function parseVersionWitnessRecord(comment,id,revision,targetHash,now){
+ if(!pos(id)||comment?.id!==id||comment.issue_url!=='https://api.github.com/repos/'+repo+'/issues/'+issue||comment.author_association!=='OWNER'||comment.user?.login!==repo.split('/')[0]||comment.user?.id!==357278270||comment.user?.type!=='User'||comment.created_at!==comment.updated_at||comment.minimized===true||typeof comment.body!=='string'||comment.body.length>2048)fail('VERSION_RECORD');
+ const at=Date.parse(comment.created_at);if(!Number.isFinite(at)||at>now)fail('VERSION_RECORD');
+ let w;try{w=JSON.parse(comment.body)}catch{fail('VERSION_RECORD')}
+ if(!exact(w,['kind','revision','targetHash','runId','versionHash','packageDigest','window','commitment'])||w.kind!=='zs-prod-closed-version-witness-v1'||!hex(revision,40)||w.revision!==revision||!hex(targetHash,64)||w.targetHash!==targetHash||!pos(w.runId)||![w.versionHash,w.packageDigest,w.commitment].every(v=>hex(v,64))||!exact(w.window,['from','until'])||!pos(w.window.from)||!pos(w.window.until)||w.window.from<1000000000||w.window.until>9999999999||w.window.until-w.window.from!==1800||at<w.window.from*1000||at>=w.window.until*1000)fail('VERSION_RECORD');
+ return w;
+}
+function verifyVersionRunEvidence(w,run,jobs,currentRunId,now,expectedOperation='closed-version-create'){
+ if(!['closed-version-create','closed-version-deploy'].includes(expectedOperation))fail('VERSION_RUN');
+ if(!pos(currentRunId)||!w||w.runId>=currentRunId||run?.id!==w.runId||!pos(run.workflow_id)||run.event!=='workflow_dispatch'||run.head_branch!=='main'||run.head_sha!==w.revision||![workflow,workflow+'@main',workflow+'@refs/heads/main'].includes(run.path)||run.status!=='completed'||run.conclusion!=='success'||run.run_attempt!==1||run.actor?.id!==357278270||run.actor?.login!==repo.split('/')[0]||run.repository?.id!==repoId||run.repository?.full_name!==repo||run.head_repository?.id!==repoId||run.head_repository?.full_name!==repo||run.display_title!=='ZS production '+expectedOperation||!Number.isFinite(Date.parse(run.updated_at))||Date.parse(run.updated_at)>now||Date.parse(run.updated_at)<w.window.from*1000||Date.parse(run.updated_at)>=w.window.until*1000)fail('VERSION_RUN');
+ if(jobs?.total_count!==1||!Array.isArray(jobs.jobs)||jobs.jobs.length!==1)fail('VERSION_JOB');
+ const j=jobs.jobs[0];
+ if(j?.name!=='execute'||!pos(j.id)||j.run_id!==w.runId||j.head_sha!==w.revision||j.status!=='completed'||j.conclusion!=='success'||!Array.isArray(j.steps)||j.steps.filter(s=>s.name==='Execute exact approved production operation'&&s.status==='completed'&&s.conclusion==='success').length!==1)fail('VERSION_JOB');
+ return true;
+}
+async function readVersionWitnessRecord({env,event,targetHash,fetcher=fetch,clock=Date.now}={}){
+ const id=number(event?.inputs?.witness_record),currentRunId=number(env?.GITHUB_RUN_ID);
+ if(!id||!currentRunId||!hex(env?.GITHUB_SHA,40)||!hex(targetHash,64)||typeof fetcher!=='function'||typeof clock!=='function'||typeof env.GITHUB_TOKEN!=='string'||!/^\S{20,500}$/.test(env.GITHUB_TOKEN))fail('VERSION_RECORD');
+ const get=async p=>{
+  let r;try{r=await fetcher('https://api.github.com/repos/'+repo+p,{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+env.GITHUB_TOKEN,accept:'application/vnd.github+json','x-github-api-version':'2022-11-28'},signal:AbortSignal.timeout(15000)});
+  if(r?.ok!==true||r.redirected!==false||r.headers?.get('link'))fail('VERSION_EVIDENCE');return await r.json()}catch{fail('VERSION_EVIDENCE')}
+ };
+ const comment=await get('/issues/comments/'+id);
+ const witness=parseVersionWitnessRecord(comment,id,env.GITHUB_SHA,targetHash,clock());
+ if(witness.runId>=currentRunId)fail('VERSION_RUN');
+ const run=await get('/actions/runs/'+witness.runId),jobs=await get('/actions/runs/'+witness.runId+'/jobs?per_page=100');
+ verifyVersionRunEvidence(witness,run,jobs,currentRunId,clock());
+ if(Date.parse(comment.created_at)<Date.parse(run.updated_at))fail('VERSION_RECORD');
+ return witness;
+}
+function publicationSchemaTarget(env,authorization,expectedDatabaseId){
+ const p=authorization&&publicationSchemaProofs.get(authorization);
+ if(!p||p.env!==env||p.revision!==env.GITHUB_SHA||p.target.accountId!==env.ZS_APP_PROD_ACCOUNT_ID||p.target.databaseId!==expectedDatabaseId||env.ZS_APP_PROD_INITIALIZATION_APPROVAL!=='production-initialization-publish')return null;
+ return p.target.workerId;
+}
+async function readActivationWitnessRecord({env,event,targetHash,fetcher=fetch,clock=Date.now}={}){
+ const id=number(event?.inputs?.witness_record),currentRunId=number(env?.GITHUB_RUN_ID);
+ if(!id||!currentRunId||!hex(env?.GITHUB_SHA,40)||!hex(targetHash,64)||typeof fetcher!=='function'||typeof clock!=='function'||typeof env.GITHUB_TOKEN!=='string'||!/^\S{20,500}$/.test(env.GITHUB_TOKEN))fail('ACTIVATION_RECORD');
+ const get=async p=>{try{
+  const r=await fetcher('https://api.github.com/repos/'+repo+p,{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+env.GITHUB_TOKEN,accept:'application/vnd.github+json','x-github-api-version':'2022-11-28'},signal:AbortSignal.timeout(15000)});
+  if(r?.ok!==true||r.redirected!==false||r.headers?.get('link'))fail('ACTIVATION_EVIDENCE');return await r.json();
+ }catch{fail('ACTIVATION_EVIDENCE')}};
+ const comment=await get('/issues/comments/'+id);
+ let a;try{if(typeof comment?.body!=='string'||comment.body.length>4096)fail('ACTIVATION_RECORD');a=JSON.parse(comment.body)}catch{fail('ACTIVATION_RECORD')}
+ if(!exact(a,['kind','versionWitness','deploymentHash','runId','commitment'])||a.kind!=='zs-prod-closed-activation-witness-v1'||!hex(a.deploymentHash,64)||!hex(a.commitment,64)||!pos(a.runId)||a.runId>=currentRunId)fail('ACTIVATION_RECORD');
+ const w=parseVersionWitnessRecord({...comment,body:JSON.stringify(a.versionWitness)},id,env.GITHUB_SHA,targetHash,clock());
+ if(w.runId>=a.runId)fail('ACTIVATION_RECORD');
+ const vr=await get('/actions/runs/'+w.runId),vj=await get('/actions/runs/'+w.runId+'/jobs?per_page=100');
+ verifyVersionRunEvidence(w,vr,vj,a.runId,clock());
+ const ar=await get('/actions/runs/'+a.runId),aj=await get('/actions/runs/'+a.runId+'/jobs?per_page=100');
+ verifyVersionRunEvidence({...w,runId:a.runId},ar,aj,currentRunId,clock(),'closed-version-deploy');
+ if(ar.workflow_id!==vr.workflow_id||Date.parse(ar.updated_at)<Date.parse(vr.updated_at)||Date.parse(comment.created_at)<Date.parse(ar.updated_at))fail('ACTIVATION_RECORD');
+ return a;
+}
+module.exports={targetCommitment,parsePermit,validateDispatch,verifyRun,createExecutionGuard,parseVersionWitnessRecord,verifyVersionRunEvidence,readVersionWitnessRecord,readActivationWitnessRecord,publicationSchemaTarget,workflow,environment,job};

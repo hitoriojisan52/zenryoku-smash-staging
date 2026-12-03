@@ -75,9 +75,14 @@ throws(()=>m.mergeProtectedEvidence(prior.stage,null),/RECEIPT_STAGE_COLLISION_P
 throws(()=>m.verifyPriorSnapshot({...priorJobs,jobs:priorJobs.jobs.slice(1)}),/PRIOR_JOB_PROOF/);
 throws(()=>m.verifyPriorSnapshot({...priorJobs,jobs:priorJobs.jobs.map(j=>({...j,run_id:1}))}),/PRIOR_JOB_PROOF/);
 throws(()=>m.preparePrivateMetadata({}),/MANIFEST_EVIDENCE/);
+const versionEvidence={protectedInventory:m.mergeProtectedEvidence(prior.stage,prior.legacy),inventoryHash:'7dc1951627bff750e14a52b4925dbadc19a9b4b9b460a03e467448b23786a280',receiptDeploymentHash:'ae007da9b6e5fa1f25b384b851f4d330e47707e657866f6361e6b0e4f7da7433',targetHash:'de151acae789e817d8b40f764a45d36bd12142b61b1a1e8f2269c69f9d755667',receiptFolderHash:target.folderHash,folderCollisionHash:'88a397115cb7f9db650f732075bbed8fa4d5b1c21aabfdb04fae5416b4e68153',observability:'disabled',logpush:'disabled',recordedLineEvidence:true,lineAuthenticationVerified:false,receiptMetadataVerified:true,receiptFolderMetadataVerified:true,receiptLiveProbePerformed:false,deploymentAllowed:false,externalWrites:0,d1SqlOperations:0,analyticsOperations:0};
+eq(m.verifyVersionMetadata(versionEvidence),true);
+for(const patch of [{inventoryHash:'a'.repeat(64)},{receiptDeploymentHash:'a'.repeat(64)},{targetHash:'a'.repeat(64)},{receiptFolderHash:'a'.repeat(64)},{protectedInventory:inv},{observability:'unknown'},{logpush:'enabled'},{lineAuthenticationVerified:true},{receiptLiveProbePerformed:true},{externalWrites:1},{deploymentAllowed:true}])throws(()=>m.verifyVersionMetadata({...versionEvidence,...patch}),/VERSION_METADATA_CHANGED/);
 
 (async()=>{
  let calls=[];
+ const noExternal=async()=>{throw Error('unexpected external I/O')};
+ await reject(()=>m.supplyVersionInputs({env:{...e,ZS_APP_PROD_EXPECTED_SHA:revision,ZS_APP_PROD_OWNER_LINE_USER_ID:'U'+'1'.repeat(32)},read:()=>source,proveMain:()=>true,verifyPreparation:()=>false,fetcher:noExternal,githubFetcher:noExternal}),/VERSION_PREPARATION/);
  const f=async(url,o)=>{calls.push(url);eq(o.method,'GET');eq(o.redirect,'manual');eq(o.body,undefined);eq(url,'https://api.cloudflare.com/client/v4/accounts/'+account+'/workers/scripts/'+spec.stageWorker+'/settings');return new Response(JSON.stringify({success:true,result:settings}))};
  eq(await m.readStageMetadata({env,read:()=>source,fetcher:f}),inv);eq(calls.length,1);
  await reject(()=>m.readStageMetadata({env:{...env,ZS_APP_STAGE_ORIGIN:'wrong'},read:()=>source,fetcher:f}),/STAGE_TARGET/);eq(calls.length,1);

@@ -33,7 +33,7 @@ async function collectQuota({account,token,fetcher=fetch,clock=Date.now,readD1=c
 // Reuse CP111's read-only schema verifier, not its one-shot probe or DDL.
 // Bind the immutable DB UUID, reuse the existing quota snapshot, and stop on
 // an unknown result instead of issuing a second attempt.
-function createSchemaInspector({env,fetcher=fetch,proveMain,report=()=>{},clock=Date.now,runSchema,plan,readOnlyAuthorization}={}){
+function createSchemaInspector({env,fetcher=fetch,proveMain,report=()=>{},clock=Date.now,runSchema,plan,readOnlyAuthorization,publicationAuthorization}={}){
  if(!env||typeof proveMain!=='function'||typeof fetcher!=='function'||typeof clock!=='function'||typeof report!=='function')fail('SCHEMA_DEPENDENCIES');
  const runner=runSchema??require('./app-native-production-schema.cjs').run;
  if(typeof runner!=='function')fail('SCHEMA_DEPENDENCIES');
@@ -48,7 +48,7 @@ function createSchemaInspector({env,fetcher=fetch,proveMain,report=()=>{},clock=
    if(quotaUsed||account!==env.ZS_APP_PROD_ACCOUNT_ID||!Number.isFinite(now))fail('SCHEMA_QUOTA_SCOPE');
    quotaUsed=true;verifyQuota(snapshot,now);return snapshot;
   };
-  const r=await runner(env,'inspect',{fetcher,proveMain,report,now:clock,expectedDatabaseId:databaseId,quotaCheck,...(plan===undefined?{}:{plan}),...(readOnlyAuthorization===undefined?{}:{readOnlyAuthorization})});
+  const r=await runner(env,'inspect',{fetcher,proveMain,report,now:clock,expectedDatabaseId:databaseId,quotaCheck,...(plan===undefined?{}:{plan}),...(readOnlyAuthorization===undefined?{}:{readOnlyAuthorization}),...(publicationAuthorization===undefined?{}:{publicationAuthorization})});
   if(!quotaUsed||r?.state!=='verified'||r.databaseId!==databaseId)fail('SCHEMA_TARGET_UNVERIFIED');
   verifyQuota(snapshot,clock());
   return {state:'verified'};
@@ -58,9 +58,11 @@ function createSchemaInspector({env,fetcher=fetch,proveMain,report=()=>{},clock=
 // One-shot closed deployment orchestration. This library has no command-line
 // entrypoint: a separately reviewed manual Environment workflow must supply
 // authenticated live witnesses and explicit user approval. No release route.
-async function prepareClosedDeployment({env,privateTarget,ownerLineUserId,lineSecret,seed,read,proveMain,transport,inspectSchema,readQuota,verifyReceipt,verifyLine,verifyExecution,clock=Date.now,report=()=>{}}={}){
+async function prepareClosedDeployment({operation='closed-upload',env,privateTarget,ownerLineUserId,lineSecret,seed,read,proveMain,transport,inspectSchema,readQuota,verifyReceipt,verifyLine,verifyExecution,clock=Date.now,report=()=>{}}={}){
  if(env?.ZS_APP_PROD_INITIALIZATION_APPROVAL!=='production-initialization-deploy'||env.GITHUB_REPOSITORY!=='hitoriojisan52/zenryoku-smash-staging'||env.GITHUB_EVENT_NAME!=='workflow_dispatch'||env.GITHUB_RUN_ATTEMPT!=='1'||env.GITHUB_REF!=='refs/heads/main'||env.GITHUB_SHA!==env.ZS_APP_PROD_EXPECTED_SHA)fail('APPROVAL');
- if([proveMain,inspectSchema,readQuota,verifyReceipt,verifyLine,verifyExecution,read].some(f=>typeof f!=='function')||typeof transport?.surface!=='function'||typeof transport?.uploadClosed!=='function')fail('DEPENDENCIES');
+ const versionOnly=operation==='closed-version-create';
+ if(!versionOnly&&operation!=='closed-upload')fail('OPERATION');
+ if([proveMain,inspectSchema,readQuota,verifyReceipt,verifyLine,verifyExecution,read].some(f=>typeof f!=='function')||typeof transport?.surface!=='function'||typeof transport?.[versionOnly?'createClosedVersion':'uploadClosed']!=='function')fail('DEPENDENCIES');
  const revision=env.GITHUB_SHA;
  if(env.ZS_APP_PROD_FREE_CONFIRMED!=='true'||env.ZS_APP_PROD_SCOPE_CONFIRMED!=='true'||(await verifyExecution({revision,environment:'app-native-business-production',mode:'deploy'}))!==true)fail('ATTESTATION');
  if(!await proveMain(revision))fail('MAIN_CHANGED');
@@ -87,6 +89,11 @@ async function prepareClosedDeployment({env,privateTarget,ownerLineUserId,lineSe
  const observed={revision,workerId:s.workerId,databaseId:s.databaseId,targetVerified:true,exclusive:true,previewEnabled:false,routesEmpty:true,cronEmpty:true,freePlan:true,publicEnabled:false,codeState:'empty',schemaVerified:true,ownerVerified:true,lineTargetVerified:true,receiptVerified:true};
  // Recheck the execution witness immediately before the one mutation.
  if((await verifyExecution({revision,environment:'app-native-business-production',mode:'deploy'}))!==true)fail('ATTESTATION');
+ if(versionOnly){
+  const result=await transport.createClosedVersion({pack,observed,quota:q,approval:'production-initialization-deploy'});
+  if(result?.state!=='closed-version-verified'||result.deploymentAllowed!==false||result.publicationAllowed!==false)fail('VERSION_UNCONFIRMED');
+  return {state:'closed-version-verified',revision,packageDigest:pack.digest,window:pack.window,deploymentAllowed:false,publicationAllowed:false};
+ }
  if(await transport.uploadClosed({pack,observed,quota:q,approval:'production-initialization-deploy'})!==true)fail('UPLOAD_UNCONFIRMED');
  return {state:'closed-upload-verified',revision,packageDigest:pack.digest,window:pack.window};
 }

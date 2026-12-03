@@ -19,6 +19,8 @@ on:
       - 'scripts/app-native-production-initialization-transport.cjs'
       - 'scripts/app-native-production-initialization-preflight.cjs'
       - 'scripts/app-native-production-initialization-runner.cjs'
+      - 'scripts/app-native-production-initialization-workflow.cjs'
+      - '.github/workflows/app-native-production-initialization.yml'
       - 'tests/check-app-native-production-initialization-runner.cjs'
       - 'tests/check-app-native-production-initialization-preflight.cjs'
       - 'scripts/app-native-production-initialization-inspect.cjs'
