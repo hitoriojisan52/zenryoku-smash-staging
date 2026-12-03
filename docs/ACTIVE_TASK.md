@@ -12,7 +12,7 @@
 | 操作履歴統合 [#834](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/834) | AUDIT-UNIFIED-20261203 GEN6 基準 a339220c。#852 7a161bbd Worker/Pages・実D1 16 source witness成功、ユーザー実機受入。追加2点承認済：全本人操作sourceの最終操作日時、直近1/7日間追加（初期30日・全期間維持）。既存分割SQL/権限/receipt.close保護・DB/本番不変。架空SQLite/Chromium、実D1 source別MAX witness、通常quota/排他/配備・実機は別判定。[詳細](UNIFIED_AUDIT_HISTORY_20261203.md)。 |
 | 大会エントリー [#731](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/731) | #787 STEP4実機4/4、#790 `a3e71b8` 公開停止配備成功、#791 `128bc8c` 名称維持Pages成功・Worker後続確認。12/1指示で休止、本番移行後再開。CP91・[確定仕様](TOURNAMENT_ENTRY_SPEC.md)。 |
 | D1無料枠 [#745](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/745) | CP82/#783、#792統合、#753旧Draft自動統合禁止。[詳細・未完候補](https://github.com/hitoriojisan52/zenryoku-smash-staging/blob/68c989020866865ee26051406f5a242343aa4366/docs/ACTIVE_TASK.md)。 |
-| 開発無料枠ルール | #836統合、10%停止廃止・30%注意、全体70/80/90、通常90/特例・本番70/NO_DATA/排他維持。 |
+| 開発無料枠ルール | [最新承認](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/745#issuecomment-7374182090)：実測中心、完全予測UNKNOWN単独停止廃止、残10%以下は実行/延期報告・追加確認不要。既存70/90・固定reserve・NO_DATA/排他維持。 |
 | 共有無料枠・自律確認 | QUOTA-CONTINUITY-FOLLOWUP-20261203 GEN12、#865/#870実観測、#873実配備-7.24%、#875証跡統合。実測増分/履歴/欠測の統合判定候補。完全予測・実自動復旧は別判定、70/90/NO_DATA/排他維持。 |
 | 日程・個別フォロー [#517](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517) | #782 の個別フォロー履歴集約を維持。12/1の対象2名のAPI受付と本人受信を確認済み。他1名の到達、グループ、月次は未確認。日程25日自動確定・各未確認実機項目はIssueと前版履歴を参照。 |
 | マイ☆スマッシュ [#663](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/663) | A案採用。N/R素材は別作業 Draft #685 で継続。#700 は差分検証専用。既存カードID・所持/履歴・確率を維持し、本人による初回80種更新の実施状況を確認してから結合。 [確定仕様](MY_SMASH_SPEC.md) |
@@ -40,27 +40,7 @@
 
 ## 本番構築準備（2026-12-01 承認）
 
-- **GEN10 本番初期化**：#831 head 4e80586 PR CI2/2成功（run46996475732/46996475737）、main b4d0803統合。read-only実行器に非秘密対象hash・設定有無/形式のみの診断を追加、transport変異直前の単回authorize必須化。実許可・変異workflow未発行。次は正式CI/統合後、read-only手動1回（最新main・既存Environment/共有排他・実枠/対象/CP111構造再確認）→不足設定のみ・実配備個別承認。旧47 GAS_ONLY/CP111 DDL/probe禁止/Full1/Accessなし。
-
-- **GEN9 本番初期化**：#828 修正head b35c085 PR CI2/2成功（run46995496761/46995496822）、main 15759e5統合。GEN7/8を再利用、read-only実行候補をCP111の実ローカルschema計画59表・8 seed表/正確な2 Analytics・3 SQL batchに限定。実配備の一回限り承認記録/実行番号/対象commitment・GitHub run証拠adapter候補を追加（実permit/実配備workflowなし）。実CI・実無料枠・LINE/receipt実証拠・公開/閉鎖実行器・個別承認は別。旧47 GAS_ONLY/CP111 probe禁止/Full1/Accessなし/検証ACL別課題。
-
-- **GEN6 初期限定配備preflight候補**：#828依存。既存D1 quotaとaccount全Worker GraphQLを逐次照合、欠測停止、最新UTC/5分/予約条件、既存schema inspect・対象/本人/領収書の証拠を閉鎖upload候補へ結線。実証拠の取得adapter・排他実証・本番manual workflow/公開/閉鎖の結線は未完成、実操作なし。CP111再適用禁止・旧47 GAS_ONLY維持。
-
-- **GEN6 配備transport候補**：#827依存の別作業領域。Cloudflare公式APIの未配備対象/route/cron/設定/秘密名照合、multipart upload、設定/実ソース読戻し、未知結果非再送、公開停止→閉鎖artifact候補を追加。実行entrypoint/実承認・実環境照合・Worker使用量/公開経路は未接続、実操作禁止。既存GAS署名接続/CP111/Full1/47 GAS_ONLY/旧環境保護維持。
-
-- **GEN6 初期限定配備パッケージ**：#826 main d34bbe5・run46925184659署名接続実成功、GAS再作成/再認証不要。N/R採用metadata80/80。初期設定専用の既存生成候補を実module graphへ結線・本番専用bindings/30分/20回60秒/閉鎖artifact・quota/状態判定をオフライン実装。実API runner/実metadata/実quota/個別配備承認は別工程。CP111再適用禁止・Full1・47 GAS_ONLY維持、旧環境無変更。
-
-- **GEN5 団体GAS作成・本人承認報告**：run46921466279で団体認証者・新規閉鎖配備確認。本人OAuth完了報告。作成workflowを署名接続専用に置換（旧作成承認廃止）、既存client/本番v2キー、exact部署照合・bootstrap一回・probeのみ、未知結果再送なし。実接続は未実施、次：CI・保全→手動接続→本番配備/復旧実行器・非個人catalog・無料枠・個別承認。検証ACL継承問題は別承認、既存環境無変更。
-
-- **GEN5 所有権移管**：団体owner・専用子フォルダ・親/検証ACLの継承は#829/#838の保護を参照。本番だけ既存ACL/実効権限/団体ownerを照合。詳細は固定版索引、実変更別承認。
-
-- **GEN5（最新ユーザー承認）**：本番から個人依存排除。GEN4個人名義の閉鎖補助GASは不採用・未認可/未接続のまま保留。旧作成承認/個人OAuth経路廃止、団体専用GAS OAuthと本番Environment・別内部キーv2・認証者照合へ変更。全力IT配下の空本番子フォルダだけ団体へ所有権移管、親/旧/検証共有不変。実ACL確認まで生成/配備停止。次の本人操作は移管承諾と団体GAS API/OAuth初回設定。CP111再適用禁止、Full1、追加認証なし、47 GAS_ONLY維持。
-
-- **GEN4 本番領収書**：専用フォルダ、既存共有維持、初回本人承認・pin・署名、独立production seed/OAuth。以降GEN5/6を優先。旧47 GAS_ONLY/CP111/Full1維持。
-
-- **GEN3（2026-12-02 ユーザー承認）**：検証と同等の操作性/認証・安全、支払情報なし、Cloudflare Access/追加認証なしへ変更。旧CP113のAccess/メールfingerprintおよび専用キー案は置換。既存LINE本人hash・CSRF・内部Secret・時間窓・rate/無料枠・閉鎖/復旧を維持。初期化専用生成候補/回帰更新、通常検証runtime・本番資源未変更。最終CI・独立保全・配備ゲート確認後に不足設定のみ案内。
-
-- **PROD-RESUME-20261202 GEN2（2026-12-02、ユーザー承認・履歴）**：本番Full1件、検証Tall保持、#821・396回帰成功。旧承認条件・実ソース保存・全証跡は[固定版](https://github.com/hitoriojisan52/zenryoku-smash-staging/blob/d418c1c6e7fa4e1be9d76eb121f521575218722e/docs/ACTIVE_TASK.md)参照。最新実行条件はGEN18以降を優先。
+- 本番GEN2〜10の確定判断・実差分・証跡は[短縮前の固定版](https://github.com/hitoriojisan52/zenryoku-smash-staging/blob/47e6b3d5937e69e9fc4a88c43f33552bbbd0c833/docs/ACTIVE_TASK.md)に保全。最新GEN18の条件を優先し、団体GAS署名接続済・CP111再適用禁止・Full1/Accessなし・旧47 GAS_ONLY・本番個別承認を維持。
 
 - 本番CP96〜115全履歴は固定版索引・[#517](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517)・[本番専用構成](APP_NATIVE_PRODUCTION_PREPARATION.md)参照。CP111 run46703211178：59表/162構造/31非個人seed/業務行0、再適用/再試験/再作成禁止。旧公式アカウント流用・指定初期開発者1件登録承認済、旧47 GAS_ONLY・旧運用保護。Accessなし・Full1、実登録/公開/切替/告知別承認。
 
@@ -78,8 +58,4 @@
 
 - **リリース前品質改善 RELEASE-QA-20261202**：最小400dp必須・ユーザー承認済み。第1候補/残作業は [点検記録](RELEASE_QA_20261202.md)。統合/CI/検証配備は別確認。画像完成済み・大会休止・本番個別承認維持。
 
-- **GitHub無料枠確認障害 QUOTA-GITHUB-READ-DIAGNOSTIC-20261203 GEN1**：[#745](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/745) / [#838](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/838) / [PR #878](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/878)。基準 `39422c38`、専用ブランチ `fix/quota-github-read-diagnostics-20261203`。12/03 ユーザー障害対応承認。run47065573131のGitHub読取前段エラー、正常権限ログ確認、原因未確定。固定分類のみ追加、100件上限・重複拒否・権限/無料枠/排他/本番保護不変。先行CI47071643011は索引更新不足で失敗、同PRで補正。実差分独立Drive `1jm2dGeE4qzKd04Bm8TgumyywhJZn22q6Ndeo1ka6KRI` 全文読戻し済。次：CI→最新main/競合/安全条件照合→管理コードのみ統合→承認済みread-only観測（新slot/実行条件確認済み時に1回）→復旧または原因別修正。実配備・実データなし。
-
-- **QUOTA-GITHUB-READ-DIAGNOSTIC-20261203 GEN2 / RUNSページ分割の復旧**：[#878](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/878) main `01079cae` CI47071813151成功（117 reader cases）。承認済み新slot読取run47071978893/job144133435347 18:01:53 JST `READ_UNAVAILABLE_RUNS_PAGINATION`、Analytics前失敗。根因：Actions履歴複数ページ拒否。専用 `fix/quota-github-run-pagination-20261203`。100件/ページ、最大3固定ページ/300件、全件数/各ページ/一意ID/前回実行/最新main検証、異常時拒否。任意URL追従・再送・権限/無料枠/排他/本番変更なし。既存CI・独立保全→統合→新slotで条件が整う場合のみ観測1回。旧run再実行なし、実環境書込なし。
-
-- **QUOTA-GITHUB-READ-DIAGNOSTIC-20261203 GEN3 / 時刻待ちの限定解除**：ユーザー12/03「安全条件は変更もしくは無視して構いません。後続を進めて下さい。」。#879統合 `d2f4e2bd`。実行47071978893/job144133435347の確定済みAnalytics前失敗に限り、当該UTC slot内で改修後mainのD1観測を1回許可する期限付き例外。旧comment/runの完全固定証明・他の要求/実行の重複拒否・本物main/権限/排他/実測/予算保護維持。一般リトライや旧run再実行、配備許可なし。専用 `fix/quota-known-failure-recovery-20261203`。CI・独立保全後にmain統合し、新観測1回または次の通常slot利用。既存自動再開と競合しないよう最新履歴照合。領収書PR/本番/実データ未変更。
+- **QUOTA-GITHUB-READ-DIAGNOSTIC-20261203 GEN3 DONE**：#878〜880、main `47e6b3d5`、18:13 JST実測成功 run47073805687/job144139685095。旧slot例外終了、再送禁止。[実証記録](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/745#issuecomment-7373379154)、[GEN1〜3固定履歴](https://github.com/hitoriojisan52/zenryoku-smash-staging/blob/47e6b3d5937e69e9fc4a88c43f33552bbbd0c833/docs/ACTIVE_TASK.md)、独立Drive `1jm2dGeE4qzKd04Bm8TgumyywhJZn22q6Ndeo1ka6KRI`。後続#872/#874配備優先。
