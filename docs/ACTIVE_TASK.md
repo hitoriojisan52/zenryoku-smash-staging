@@ -4,6 +4,8 @@
 
 ## 作業再開
 
+- **FINANCE-RECOVERY-20261203 GEN31 (#872)**: GEN30 CI2/2成功。実有効化前レビューでcash_auditsを末尾に追加していたためstrict snapshot順序エラーが必ず発生する不具合を発見。共通inventory helperで正順・既存8表保持、9表finance digest/cash変更のSQLite回帰追加。#874 GEN12 CI4/4、共通script統合時に本修正を維持。実配備なし。最新CI別確認。
+
 - **FINANCE-RECOVERY-20261203 GEN30 (#872)**: source proof update to successful actual flag-off Worker 47057218094/job144084100845 (#873, SHA57105a6f), current main 39422c386, old 47055372957 no longer eligible. Exact fixed proof module local Node mocked 12/12; candidate CI and latest main/strict quota/forecast/exclusion pending. Keep #874 separate; no remote execution or real closure. See FINANCE_UNKNOWN_RECOVERY_20261203.md and Issue #838.
 
 - **TITLE-UNIFY-20261203 DONE（検証）**：[#833 実機7/7](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/833#issuecomment-7363623167)、CI4/4、#839 Worker/Pages配備成功、2026/12/03 09:48受入。20px/26px・ガチャ/確認popup除外。本番別承認。
