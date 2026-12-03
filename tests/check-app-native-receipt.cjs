@@ -183,15 +183,15 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
  // V2 runtime gate and exact migration in this fictional DB only.
  const {plan}=require('../d1-staging/receipt-recovery-offline/migration.cjs'),{receiptRecoverySchemaMatches}=await import('../d1-staging/app-native/receipt-recovery-policy.mjs');
  const inventory=()=>s.prepare("SELECT name,sql FROM sqlite_master WHERE type='trigger' AND name LIKE 'tr_native_receipt_%'").all();
- const recoveryRow='R-SYN-RECOVERY-01';
- await changeLedger({...args,body:{action:'add',kind:'reimbursement',rowId:recoveryRow,operationId:'OP-RECOVERY-ADD-01',date:'2026-12-03',item:'架空復旧',payee:'架空',amount:50}});
+ const recoveryRow='R-SYN-RECOVERY-01',recoveryNow=new Date('2026-12-03T01:00:00Z');
+ await changeLedger({...args,now:recoveryNow,body:{action:'add',kind:'reimbursement',rowId:recoveryRow,operationId:'OP-RECOVERY-ADD-01',date:'2026-12-03',item:'架空復旧',payee:'架空',amount:50}});
  const rejectedBody={...b,rowId:recoveryRow,expectedVersion:row(recoveryRow).version,operationId:'OP-RECOVERY-V2-01'};
  const {createReceiptGasStore}=await import('../d1-staging/app-native/receipt-gas-store.mjs'),crypto=require('node:crypto'),testKey='f'.repeat(64);
  const verify=createReceiptGasStore({url:'https://script.google.com/macros/s/'+'x'.repeat(40)+'/exec',key:testKey,fetcher:()=>{throw Error('network forbidden');}}).verifyNoSaveProof;
  const makeProof=p=>{const reason='RECEIPT_SHARING';return {protocol:2,status:'not_saved',marker:p.marker,requestHash:p.requestHash,reason,proofMac:crypto.createHmac('sha256',testKey).update('zs-receipt-no-save-v2\n'+JSON.stringify([2,p.marker,p.requestHash,reason])).digest('hex')};};
  let mode='reject',lastProof=null,v2Calls=0;
  const v2store={...store,probeV2:async()=>({ready:true,protocol:2}),verifyNoSaveProof:verify,createV2:async p=>{v2Calls++;lastProof=makeProof(p);if(mode==='lost')throw Error('response lost');if(mode==='success')return store.create(p);return lastProof;},observeV2:async()=>mode==='unknown'?{status:'unknown'}:lastProof};
- const v2args={...args,receiptRecoveryV2:true,store:v2store},beforeV2=row(recoveryRow);
+ const v2args={...args,now:recoveryNow,receiptRecoveryV2:true,store:v2store},beforeV2=row(recoveryRow);
  await assert.rejects(()=>uploadReceipt({...v2args,body:rejectedBody}));assert.equal(v2Calls,0);
  const beforeDDL=inventory();assert.equal(beforeDDL.length,10);s.exec('BEGIN');try{for(const sql of plan(beforeDDL))s.exec(sql);s.exec('COMMIT');}catch(e){s.exec('ROLLBACK');throw e;}
  assert.ok(receiptRecoverySchemaMatches(inventory()));assert.ok(!receiptRecoverySchemaMatches(inventory().slice(1)));
