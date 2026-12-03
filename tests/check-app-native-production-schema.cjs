@@ -28,6 +28,82 @@ function fixture({quotaMissing=false,quotaHigh=false,unknown=false,wrongTarget=f
  return {db,calls,events,batches,quotaCalls:()=>quotaCalls,writes:()=>writes,opts:{fetcher,quotaCheck,plan,proveMain:async()=>!stale||++proofs<2,report:(e,v)=>events.push([e,v]),now:()=>date}};
 }
 (async()=>{
+ // Exercise the actual production read-only entrypoint, transport, quota
+ // collectors, read-only fetch gate and schema verifier together. Only the
+ // Cloudflare HTTP boundary is mocked. Build the expected DB in local SQLite;
+ // never generate a real D1 query or workflow dispatch.
+ const {runInfrastructurePreflight,approval:inspectApproval,environment,workflow}=require('../scripts/app-native-production-initialization-inspect.cjs');
+ const {seedCounts}=require('../scripts/app-native-production-schema.cjs');
+ const {targetCommitment}=require('../scripts/app-native-production-initialization-execution.cjs');
+ const revision=env.GITHUB_SHA,account=env.ZS_APP_PROD_ACCOUNT_ID,repo=env.GITHUB_REPOSITORY,day=new Date(date).toISOString().slice(0,10);
+ const inspectEnv={...env,GITHUB_ACTIONS:'true',RUNNER_ENVIRONMENT:'github-hosted',GITHUB_JOB:'preflight',GITHUB_WORKFLOW_REF:repo+'/'+workflow+'@refs/heads/main',GITHUB_WORKFLOW_SHA:revision,GITHUB_RUN_ID:'123',ZS_APP_PROD_EXECUTION_ENVIRONMENT:environment,ZS_APP_PROD_INITIALIZATION_APPROVAL:inspectApproval,ZS_APP_PROD_ANALYTICS_TOKEN:'fixture-analytics-token',ZS_APP_PROD_ZONE_SCOPE_CONFIRMED:'true',ZS_APP_PROD_ZONE_READ_TOKEN:'fixture-zone-read-token'};
+ const event={repository:{full_name:repo},ref:'main',inputs:{expected_sha:revision,approval:inspectApproval}};
+ const runIntegrated=async variant=>{
+  const db=new DatabaseSync(':memory:'),calls=[],batches=[],events=[],analytics=[];
+  try{
+   db.exec('PRAGMA foreign_keys=ON');
+   for(const q of plan.batch)db.prepare(q.sql).all(...q.params);
+   if(variant==='schema')db.exec('CREATE INDEX unexpected_index ON '+Object.keys(seedCounts)[0]+'(marker)');
+   const root='https://api.cloudflare.com/client/v4/',accountRoot=root+'accounts/'+account,worker={name:spec.worker,id:wid,deployed_on:null,subdomain:{enabled:false,previews_enabled:false}},meta={name:spec.database,uuid:id,num_tables:59};
+   const ok=(result,result_info)=>new Response(JSON.stringify({success:true,result,...(result_info?{result_info}:{})}),{headers:{'content-type':'application/json'}});
+   const page={page:1,count:1,total_count:1};
+   const f=async(url,o)=>{
+    calls.push([o.method,url]);assert.equal(o.redirect,'manual');
+    if(url===root+'graphql'){
+     assert.equal(o.method,'POST');assert.equal(o.headers.authorization,'Bearer '+inspectEnv.ZS_APP_PROD_ANALYTICS_TOKEN);
+     const v=JSON.parse(o.body);assert.equal(v.variables.accountTag,account);
+     if(v.query.includes('d1AnalyticsAdaptiveGroups')){
+      analytics.push('d1');assert.equal(v.variables.day,day);
+      return new Response(JSON.stringify({data:{viewer:{accounts:[{d1AnalyticsAdaptiveGroups:variant==='d1-missing'?[]:[{dimensions:{date:day},sum:{rowsRead:variant==='d1-high'?3450000:0,rowsWritten:0}}]}]}}}));
+     }
+     if(v.query.includes('workersInvocationsAdaptive')){
+      analytics.push('worker');assert.equal(v.variables.start,day+'T00:00:00.000Z');assert.equal(v.variables.end,new Date(date).toISOString());
+      return new Response(JSON.stringify({data:{viewer:{accounts:[{workersInvocationsAdaptive:variant==='worker-missing'?[]:[{sum:{requests:variant==='worker-high'?69000:0}}]}]}}}));
+     }
+     throw Error('unexpected GraphQL');
+    }
+    if(url===root+'zones?account.id='+account+'&page=1&per_page=50&type=full,partial,secondary,internal'){
+     assert.equal(o.method,'GET');assert.equal(o.headers.authorization,'Bearer '+inspectEnv.ZS_APP_PROD_ZONE_READ_TOKEN);return ok([],{page:1,count:0,total_count:0,total_pages:0});
+    }
+    assert.ok(url.startsWith(accountRoot+'/'));assert.equal(o.headers.authorization,'Bearer '+inspectEnv.ZS_APP_PROD_BOOTSTRAP_TOKEN);
+    const path=url.slice(accountRoot.length);
+    if(o.method==='GET'){
+     if(path==='/workers/workers?page=1&per_page=100')return ok([worker],page);
+     if(path==='/workers/workers/'+wid)return ok(worker);
+     if(path==='/workers/subdomain')return ok({subdomain:spec.subdomain});
+     if(path==='/d1/database?page=1&per_page=100')return ok([meta],page);
+     if(path==='/d1/database/'+id)return ok(meta);
+     if(path==='/workers/domains?service='+spec.worker||path==='/workers/scripts')return ok([]);
+     if(path==='/workers/scripts/'+spec.worker+'/schedules')return ok({schedules:[]});
+     if(path==='/workers/workers/'+wid+'/versions?page=1&per_page=100')return ok([],{page:1,count:0,total_count:0,per_page:100});
+     throw Error('unexpected legacy or unapproved read');
+    }
+    assert.equal(o.method,'POST');assert.equal(path,'/d1/database/'+id+'/query');
+    assert.deepEqual(analytics,['d1','worker']);
+    const {batch}=JSON.parse(o.body);assert.ok(batch.every(x=>/^SELECT /.test(x.sql)&&!x.sql.includes('quota_probe')&&x.params.length===0));
+    batches.push(batch);
+    if(variant==='lost')throw Error('unknown read');
+    return ok(batch.map(x=>({success:true,results:db.prepare(x.sql).all(...x.params),meta:{rows_read:1,rows_written:0}})));
+   };
+   const opts={env:inspectEnv,event,fetcher:f,clock:()=>date,proveMain:async()=>true,report:(e,v)=>events.push([e,v])};
+   const run=()=>runInfrastructurePreflight(opts);
+   if(variant==='ok'){
+    assert.deepEqual(await run(),{state:'infrastructure-verified-only',revision,targetHash:targetCommitment({accountId:account,workerId:wid,databaseId:id}),deploymentAllowed:false});
+    assert.deepEqual(analytics,['d1','worker']);assert.deepEqual(batches.map(b=>b.length),[1,59,8]);
+    assert.ok(events.some(([e])=>e==='NEVER_DEPLOYED_SURFACE_VERIFIED'));assert.ok(events.some(([e,v])=>e==='VERIFIED'&&v.businessRows===0&&v.seedRows===31));
+   }else{
+    const code={'d1-missing':/NO_DATA/,'d1-high':/QUOTA/,'worker-missing':/WORKER_NO_DATA/,'worker-high':/WORKER_RESERVE/,schema:/SCHEMA_MISMATCH/,lost:/READ_UNAVAILABLE/}[variant];
+    await assert.rejects(run(),code);
+    assert.deepEqual(analytics,variant.startsWith('d1')?['d1']:['d1','worker']);
+    assert.equal(batches.length,['schema','lost'].includes(variant)?1:0);
+    assert.ok(!events.some(([e])=>e==='INFRASTRUCTURE_VERIFIED_ONLY'));
+   }
+   assert.ok(calls.every(([m])=>['GET','POST'].includes(m)));assert.equal(batches.flat().filter(x=>!x.sql.startsWith('SELECT ')).length,0);
+   assert.ok(!calls.some(([,u])=>/\/workers\/scripts\/[^/]+\/(?:settings|secrets|subdomain)$/.test(u)));
+  }finally{db.close()}
+ };
+ for(const variant of ['ok','d1-missing','d1-high','worker-missing','worker-high','schema','lost'])await runIntegrated(variant);
+ console.log('Production infrastructure integrated regression: 7 scenarios, actual modules + SQLite, mock HTTP only PASS');
  const use=async(opts,fn)=>{const x=fixture(opts);try{await fn(x)}finally{x.db.close()}};
  await use({},async x=>{assert.equal((await run(env,'apply',x.opts)).state,'verified');assert.equal(x.writes(),1);assert.equal((await run(env,'inspect',x.opts)).state,'verified');assert.equal(x.writes(),1);await assert.rejects(()=>run(env,'apply',x.opts),/EXISTING_SCHEMA/);assert.equal(x.writes(),1)});
  await use({reorder:true},async x=>{assert.equal((await run(env,'apply',x.opts)).state,'verified');assert.equal(x.writes(),1)});

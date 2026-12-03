@@ -3,7 +3,8 @@
 // The caller must establish the live target, exact current main and exclusive
 // approved execution. Upload leaves workers.dev closed; publication is separate.
 const {spec}=require('./app-native-production-target.cjs');
-const {closedPackage,nextDeploymentAction,verifyQuota}=require('./app-native-production-initialization-package.cjs');
+const {closedPackage,nextDeploymentAction}=require('./app-native-production-initialization-package.cjs');
+const {verifyCombinedQuota}=require('./app-native-production-initialization-preflight.cjs');
 const fail=c=>{throw Error('PRODUCTION_INIT_TRANSPORT_NO_GO_'+c)};
 const hex32=v=>typeof v==='string'&&/^[a-f0-9]{32}$/.test(v);
 const sha=v=>typeof v==='string'&&/^[a-f0-9]{40}$/.test(v);
@@ -184,14 +185,15 @@ function createTransport(env,mode,{fetcher=fetch,proveMain,authorizeMutation,rea
  // No public-enable method is exposed. Caller must separately implement and
  // approve the initial setup publication after closed upload is read back.
  async function uploadClosed({pack,observed,quota,approval}){
-  if(mode!=='deploy'||nextDeploymentAction({mode,revision:c.revision,observed,approval,quota,now:now()})!=='upload-initialization-closed-route')fail('DEPLOY_SCOPE');
+  if(mode!=='deploy'||nextDeploymentAction({mode,revision:c.revision,observed,approval,quota:quota?.d1,now:now()})!=='upload-initialization-closed-route')fail('DEPLOY_SCOPE');
+  verifyCombinedQuota(quota,now());
   const prior=await surface();
   if(!prior.empty||prior.publicEnabled||prior.databaseId!==observed.databaseId||prior.workerId!==observed.workerId)fail('TARGET_CHANGED');
   if(!pack?.metadata?.bindings?.some(b=>b.type==='d1'&&b.name==='APP_NATIVE_BFF_DB'&&b.id===prior.databaseId)||pack.metadata.bindings.some(b=>b.name==='APP_NATIVE_BUSINESS_ENABLED'&&b.text!=='false'))fail('PACKAGE_TARGET');
-  await assertMain();verifyQuota(quota,now());
+  await assertMain();verifyCombinedQuota(quota,now());
   const form=uploadForm(pack);
   await authorize('closed-upload',prior);
-  await assertMain();verifyQuota(quota,now());
+  await assertMain();verifyCombinedQuota(quota,now());
   report('UPLOAD_INTENT');
   await json('PUT',script,form,true);
   report('UPLOAD_ACK');
