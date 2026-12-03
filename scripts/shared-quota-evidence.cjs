@@ -17,7 +17,7 @@ function verifyStageRun({run,jobs,jobId,log,metric}={}){
  if(main?.conclusion!=="success"||!gate||!action||!(main.number<gate.number&&gate.number<action.number)||!["success","failure"].includes(gate.conclusion))return null;
  const e=parseOrdinaryQuotaLog(log,{scope:"stage",runId:String(run.id),head:run.head_sha},metric);
  const begin=Date.parse(gate.started_at),end=Date.parse(gate.completed_at);
- if(!e||!Number.isFinite(begin)||!Number.isFinite(end)||e.observedAt<begin||e.observedAt>end)return null;
+ if(!e||!Number.isFinite(begin)||!Number.isFinite(end)||e.observedAt<begin||e.observedAt>end+999)return null;
  if(gate.conclusion==="success"&&e.state!=="MEASURED")return null;
  if(gate.conclusion==="failure"&&action.conclusion!=="skipped")return null;
  return {...e,jobId:String(j.id),gateConclusion:gate.conclusion,source:"ordinary-stage-github-run",accountMapping:"configured-stage-account-only",remoteAuthorized:false};
@@ -37,7 +37,7 @@ function selectAdvisory({observations=[],metric,now}={}){
 function selfTest(){
  const assert=require('node:assert/strict');
  const head='a'.repeat(40),run={id:123,repository:{id:repoId,full_name:repo},head_repository:{id:repoId},head_branch:'main',path:workflow,head_sha:head,event:'push',run_attempt:1,status:'completed',conclusion:'success'};
- const gate={name:'Verify current D1 daily reserve before ordinary stage update',number:9,conclusion:'success',started_at:'2026-12-03T05:23:20Z',completed_at:'2026-12-03T05:23:22Z'};
+ const gate={name:'Verify current D1 daily reserve before ordinary stage update',number:9,conclusion:'success',started_at:'2026-12-03T05:23:21Z',completed_at:'2026-12-03T05:23:21Z'};
  const job={id:456,run_id:123,head_sha:head,status:'completed',conclusion:'success',name:'manual-new-business-stage-only',steps:[{name:'Verify current main before any remote action',number:4,conclusion:'success'},gate,{name:'Dedicated approved stage action',number:10,conclusion:'success'}]};
  const log='2026-12-03T05:23:21.9224115Z ZS_APP_STAGE_ORDINARY_QUOTA: {"day":"2026-12-03","observedAt":"2026-12-03T05:23:21.357Z","rowsRead":1525970,"rowsWritten":577,"withinReserve":true,"policy":"ordinary-code-90"}';
  const arg={run,jobs:{total_count:1,jobs:[job]},jobId:456,log,metric:'d1RowsRead'};
