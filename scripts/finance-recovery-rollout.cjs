@@ -6,7 +6,7 @@ const repo='hitoriojisan52/zenryoku-smash-staging';
 const path='.github/workflows/app-native-business-stage.yml';
 const branch='fix/finance-recovery-activation-20261203';
 const flag='20261203-finance-recovery-approved';
-const worker={id:47055372957,sha:'68c989020866865ee26051406f5a242343aa4366',workflow:428600337,path,jobs:{'offline-safety':'success','quota-preflight':'skipped','receipt-discovery-key':'skipped','receipt-discovery':'skipped','manual-new-business-stage-only':'success'},action:'manual-new-business-stage-only',steps:['Verify current main before any remote action','Verify current D1 daily reserve before ordinary stage update','Dedicated approved stage action']};
+const worker={id:47057218094,sha:'57105a6f8cf3838ea16642ef2e54d4f9302d97ac',workflow:428600337,path,jobs:{'offline-safety':'success','quota-preflight':'skipped','receipt-discovery-key':'skipped','receipt-discovery':'skipped','manual-new-business-stage-only':'success'},action:'manual-new-business-stage-only',steps:['Verify current main before any remote action','Verify current D1 daily reserve before ordinary stage update','Dedicated approved stage action']};
 const fail=()=>{throw Error('ZS_APP_STAGE_FINANCE_ROLLOUT_NOT_PROVEN');};
 const id=x=>typeof x==='string'&&/^[1-9][0-9]{0,14}$/.test(x);
 const sha=x=>typeof x==='string'&&/^[0-9a-f]{40}$/.test(x);
