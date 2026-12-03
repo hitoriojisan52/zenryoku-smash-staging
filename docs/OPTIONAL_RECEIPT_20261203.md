@@ -29,3 +29,5 @@ GEN7 CI4/4 (47061002645/02557/02665/02672)。最新main39422c38との変更はqu
 GEN8 CI4/4（47062401181/01338/01234/01191）成功。実際の生成UIのform/guard/toast/upload/home eventをChromiumの実DOMで動作させる架空API試験を追加。ヘッダ立替精算・収支追加/修正・領収書だけの差替え・当日支出添付、ファイル未選択/変換失敗/保存失敗/最終応答喪失/旧flag OFF・真の会計失敗/読込失敗、黄色注意と再送防止を確認する。実バックエンドは既存SQLite/transport回帰を再利用。#872未統合、最新main39422c38、共有quota forecast欠測・先行証明未解消。新たな実配備/DDLなし。検証結果はCIで判定。
 
 GEN9初回CI3/4、業務47064157665/job144106731637は追加ブラウザfixtureに実関数updateLedgerAmountValidity_の読込漏れ（header立替ループ通過後のledger submitでReferenceError）。GEN10で生成済み実入力検証関数をfixtureに組み込み再検証。本体変更なし。
+
+GEN10 CI3/4、業務47064577015/job144108172372は架空画面で初期表示のupdateEditorKindを呼ばず、非表示一般収支入力のvalidityが残りaddのフォーム送信が止まった。GEN11で実関数をfixtureに組込み、必須項目と非表示入力の状態も検証。アプリ本体変更なし。GEN9/10ともヘッダの立替精算9ケース完走後に停止。最新CI別記録。先行#872へ最新配備証跡の依存連絡 comment-7371963693。

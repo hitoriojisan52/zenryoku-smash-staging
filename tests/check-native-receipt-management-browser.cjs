@@ -276,7 +276,7 @@ const html='<!doctype html><meta charset="utf-8"><style>'+assets['stage-ui.css']
   slice('async function guard(action,','// v0.16.76:'),
   slice('async function receiptBase64_(file){','/* Do not auto-click'),
   slice('async function attachAfterLedgerSave_(','function syncPayoutWeekday_('),
-  slice('function updateLedgerAmountValidity_(){','function updateEditorKind(){'),
+  slice('function updateLedgerAmountValidity_(){','function getReimbursementPayload(prefix)'),
   slice('function getReimbursementPayload(prefix)','// v0.16.37b:'),
   slice(' let homeReceiptTarget=null;', " $('homeReceiptView').addEventListener")
  ].join('\n');
@@ -327,7 +327,8 @@ const html='<!doctype html><meta charset="utf-8"><style>'+assets['stage-ui.css']
   for(const scenario of ['add','edit','receipt-only','receipt-only-ack-loss']){
    clear();fill('ledger');$('ledgerEditDialog').showModal();file('ledgerReimbursementReceipt');mode=scenario.endsWith('ack-loss')?'not_confirmed':'skipped';
    if(scenario!=='add'){S.mode='edit';S.ledgerRow={rowId:'R-FIXTURE',version:3,date:'2026-12-03',item:'架空費目',payee:'架空担当',expense:scenario==='edit'?99:100}}
-   await submitEditor(event);check(!$('ledgerEditDialog').open,'ledger closed '+scenario);
+   updateEditorKind();check($('ledgerEditForm').checkValidity(),'fixture validity '+scenario+' '+[...$('ledgerEditForm').elements].filter(e=>e.willValidate&&!e.validity.valid).map(e=>e.id).join(','));
+   await submitEditor(event);check(!$('ledgerEditDialog').open,'ledger closed '+scenario+' errors='+errors.join(','));
    const only=scenario.startsWith('receipt-only');check(count('/api/ledger/change')===(only?0:1),'ledger finance count '+scenario);
    if(!only)check(first('/api/ledger/change')<first('prepare'),'ledger finance first '+scenario);
    check(count('/api/receipt/upload')===1,'single attach '+scenario);
