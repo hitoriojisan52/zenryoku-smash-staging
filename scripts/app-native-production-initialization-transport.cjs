@@ -81,6 +81,31 @@ function inspectVersionInventory(v){
  else if(state.totalCount==='consistent'||state.totalPages==='consistent'&&state.page==='consistent')decision='verified-empty';
  return Object.freeze({...state,decision});
 }
+
+// Beta version creation has a separate JSON representation. Never copy
+// undocumented legacy upload fields into it or make a deployment implicitly.
+// This helper is deliberately pure; there is no live POST caller here.
+function buildClosedVersionRequest(pack,workerId){
+ if(!hex32(workerId)||!isObject(pack?.metadata)||!isObject(pack.modules)||pack.main!==pack.metadata.main_module||!Object.hasOwn(pack.modules,pack.main)||pack.metadata.observability?.enabled!==false||!Array.isArray(pack.metadata.bindings))fail('VERSION_PACKAGE');
+ const allowed=['main_module','compatibility_date','observability','bindings'];
+ if(Object.keys(pack.metadata).some(k=>!allowed.includes(k))||!/^\d{4}-\d{2}-\d{2}$/.test(pack.metadata.compatibility_date)||new Set(pack.metadata.bindings.map(b=>b.name)).size!==pack.metadata.bindings.length)fail('VERSION_PACKAGE');
+ const business=pack.metadata.bindings.find(b=>b.name==='APP_NATIVE_BUSINESS_ENABLED');
+ if(!business||business.type!=='plain_text'||business.text!=='false'||pack.metadata.bindings.some(b=>!['plain_text','secret_text','d1','ratelimit'].includes(b.type)))fail('VERSION_PACKAGE');
+ const modules=Object.entries(pack.modules).map(([name,source])=>{
+  if(!/^d1-staging\/[A-Za-z0-9_./-]+\.mjs$/.test(name)||name.includes('..')||typeof source!=='string'||!source.length)fail('MODULE');
+  return {name,content_type:'application/javascript+module',content_base64:Buffer.from(source,'utf8').toString('base64')};
+ });
+ return {path:'/workers/workers/'+workerId+'/versions?deploy=false',body:{main_module:pack.main,compatibility_date:pack.metadata.compatibility_date,bindings:structuredClone(pack.metadata.bindings),cache_options:{enabled:false},modules}};
+}
+function verifyClosedVersionReadback({version,versionId,pack,worker,workerId}={}){
+ if(!uuid(versionId)||version?.id!==versionId||version.number!==1||!Array.isArray(version.urls)||version.urls.length!==0||worker?.id!==workerId||worker.name!==spec.worker||worker.deployed_on!==null||worker.subdomain?.enabled!==false||worker.subdomain?.previews_enabled!==false)fail('VERSION_CLOSURE');
+ const req=buildClosedVersionRequest(pack,workerId).body;
+ if(version.main_module!==req.main_module||version.compatibility_date!==req.compatibility_date||version.cache_options?.enabled!==false||!Array.isArray(version.modules)||version.modules.length!==req.modules.length||new Set(version.modules.map(m=>m.name)).size!==version.modules.length||version.modules.some(m=>!req.modules.some(e=>e.name===m.name&&e.content_type===m.content_type&&e.content_base64===m.content_base64)))fail('VERSION_CONTENT');
+ if(!Array.isArray(version.bindings))fail('VERSION_BINDINGS');
+ verifyBindings(req.bindings,version.bindings,version.bindings.filter(b=>b.type==='secret_text').map(({name,type})=>({name,type})));
+ return Object.freeze({state:'closed-version-verified',deploymentAllowed:false,publicationAllowed:false});
+}
+
 function createTransport(env,mode,{fetcher=fetch,proveMain,authorizeMutation,readOnlyAuthorization,report=()=>{},now=Date.now}={}){
  const c=validateContext(env,mode,readOnlyAuthorization);
  if(typeof proveMain!=='function')fail('MAIN_PROOF');
@@ -251,4 +276,4 @@ function createTransport(env,mode,{fetcher=fetch,proveMain,authorizeMutation,rea
  }
  return {surface,exactPackage,uploadClosed,closePublicRouteOnly,closePublic,replaceClosed};
 }
-module.exports={validateContext,uploadForm,verifyBindings,verifyContent,createTransport,inspectVersionInventory};
+module.exports={validateContext,uploadForm,verifyBindings,verifyContent,createTransport,inspectVersionInventory,buildClosedVersionRequest,verifyClosedVersionReadback};
