@@ -51,3 +51,6 @@
 - #852 7a161bbd、Worker47030905491/Pages47030903922成功、実D1 16 source witness、ユーザー実機「実装機能に問題はありません」で既存機能受入。追加2点の提案をユーザー承認。
 - 利用者一覧の「最終操作」は本人操作履歴の全10 source（大会記録領域なし時4）の全期間MAXを個別SQLで一括fence読取し、Workerで利用者ごとに統合。自動初期化・付与・通知受信・管理者操作の対象者は本人の操作としない。退会者含む既存一覧・未記録表記維持。DB書込/DDLなし、追加の集計読取は実配備で計測。1/7/30日間=24/168/720h、初期30日、全期間維持、選択変更時カーソル初期化。旧v1は不変。
 - 既存実SQLite/Chromium回帰へ境界・全source集計・未操作/自動/退会/失権/部分失敗、期間選択を追加。通常配備の既存fresh quota/対象/排他内でMAX source別aggregate witness追加。実機・独立評価は別判定、本番別承認。
+
+## #838 任意領収書の監査分類（候補・未配備）
+新規 receipt/optional-stage は receipt.optional.stage と receipt.optional.ready を core/finance へ投影する。準備・保存済み準備を添付完了とみなさない。receipt/optional-attach の確定は既存 receipt.claim + receipt.attach を同一batchに記録する。準備失敗・期限切れ・応答消失を成功と表示しない。ファイルID、ticket、hash、原本JSONは返さない。ルート棚卸しと架空投影回帰を更新。実配備witnessと旧pending整理は別判定。

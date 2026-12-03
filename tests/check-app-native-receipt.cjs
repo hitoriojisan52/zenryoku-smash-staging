@@ -340,5 +340,188 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
  await assert.rejects(()=>verifyReceiptWitness({...witnessInput,ledgers:finalRows,audits:forgedClose,trashGuardsInstalled:true,closeGuardsInstalled:true}));
  console.log('Receipt legacy close: exact 13->16, admin permission, signed freeze, immutable terminal, no finance mutation, retry with new marker PASS');
  console.log('Native receipt superseded trash / protected current and archived / cross-reference / unknown-result reconciliation: PASS (SQLite + fictional storage)');
+
+ // Optional receipt candidate uses the real adapter + existing 16 guards.
+ // All fixtures here are fictional. No route or deployment is activated.
+ {
+  const {stageOptionalReceipt,attachOptionalReceipt,optionalReceiptDefinitions}=await import('../d1-staging/app-native/receipt.mjs');
+  const fixed=Date.now();let tick=fixed;
+  const opt={...v2args,receiptOptionalEnabled:true,clock:()=>tick};
+  const body=op=>({...b,rowId:recoveryRow,expectedVersion:row(recoveryRow).version,operationId:op});
+  const stage=(b,extra={})=>stageOptionalReceipt({...opt,body:b,...extra});
+  const attach=(r,extra={})=>attachOptionalReceipt({...opt,body:{operationId:r.operationId,rowId:r.rowId,ticket:r.ticket},...extra});
+  await assert.rejects(()=>stage(body('OP-OPTIONAL-NO-GUARD')));
+  const {optionalInventorySql,optionalSchemaState,optionalActivationPlan}=require('../scripts/optional-receipt-deployment.cjs'),optInventory=()=>s.prepare(optionalInventorySql).all();
+  const {financeRecoveryDefinitions}=await import('../d1-staging/app-native/finance-recovery.mjs');
+  for(const d of financeRecoveryDefinitions)s.exec(d.sql);
+  const finInventory=()=>s.prepare("SELECT name,sql FROM sqlite_master WHERE type='trigger' AND name LIKE 'tr_native_finance_close_%'").all();
+  const beforeOptional=inventory(),activationArgs={receipt:beforeOptional,finance:finInventory(),optional:optInventory(),flagOn:true,probeV2:{ready:true,protocol:2},probeClose:{ready:true,protocol:1,permanentFence:true}};
+  assert.deepEqual(await optionalSchemaState(beforeOptional,optInventory()),{installed:false});
+  await assert.rejects(()=>optionalActivationPlan({...activationArgs,receipt:beforeOptional.slice(1)}));
+  await assert.rejects(()=>optionalActivationPlan({...activationArgs,flagOn:false}));
+  await assert.rejects(()=>optionalActivationPlan({...activationArgs,finance:[]}));
+  await assert.rejects(()=>optionalActivationPlan({...activationArgs,probeV2:{ready:false,protocol:2}}));
+  const activation=await optionalActivationPlan(activationArgs);
+  const execute=items=>{s.exec('BEGIN');try{for(const x of items){const st=s.prepare(x.sql);if(x.sql.startsWith('SELECT '))assert.equal(st.get(...x.params).authorized,1);else st.run(...x.params);}s.exec('COMMIT');}catch(e){s.exec('ROLLBACK');throw e;}};
+  const broken=activation.slice();broken.splice(broken.findIndex(x=>x.sql.startsWith('CREATE TRIGGER'))+1,0,{sql:"SELECT json_extract('broken','$.x')",params:[]});
+  assert.throws(()=>execute(broken));assert.equal(optInventory().length,0);
+  // A prior Worker may insert a legacy claim between observation and DDL.
+  s.exec('SAVEPOINT optional_race');
+  try{
+   s.prepare("INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,'receipt.claim',?,?,?,?)").run('OP-OPTIONAL-RACED-LEGACY','M-SYN',new Date(fixed).toISOString(),recoveryRow,JSON.stringify({terminalId:'OP-OPTIONAL-RACED-TERM'}));
+   const first=activation[0];assert.throws(()=>s.prepare(first.sql).get(...first.params));
+  }finally{s.exec('ROLLBACK TO optional_race; RELEASE optional_race');}
+  assert.equal(optInventory().length,0);
+  // Real SQLite plus mocked external actions exercises the one-attempt sequencer.
+  const deployment0=require('../scripts/optional-receipt-deployment.cjs');
+  const env={GITHUB_REPOSITORY:'hitoriojisan52/zenryoku-smash-staging',GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'push',GITHUB_RUN_ATTEMPT:'1',GITHUB_WORKFLOW_REF:'hitoriojisan52/zenryoku-smash-staging/.github/workflows/app-native-business-stage.yml@refs/heads/main',GITHUB_RUN_ID:'123',GITHUB_SHA:'a'.repeat(40),ZS_APP_STAGE_MODE:'update-schedule',ZS_APP_STAGE_SETUP_ACTIVATION:'20261124-schedule-test-approved',ZS_APP_STAGE_OPTIONAL_RECEIPT:'20261203-optional-receipt-approved'};
+  const ctx={account:'a'.repeat(32),id:'12345678-1234-1234-1234-123456789abc',d1Token:'fictional',channel:'2012771887',messaging:{channel:'2012782629'},origin:'https://zenryoku-smash-app-native-business-stage.fictional.workers.dev'};
+  const version0='12345678-1234-1234-1234-123456789abc',version1='12345678-1234-1234-1234-123456789abd';
+  const bflag=name=>({name,type:'plain_text',text:'true'}),priorBindings=['APP_NATIVE_RECEIPT_MANAGEMENT_ENABLED','APP_NATIVE_RECEIPT_RECOVERY_V2','APP_NATIVE_RECEIPT_LEGACY_CLOSE_ENABLED','APP_NATIVE_FINANCE_RECOVERY_ENABLED'].map(bflag);
+  let enabled=false,ddlCalls=0,flagCalls=0,events=[],fault='',quotaChecks=0;
+  const adapters={c:ctx,env,verifyRollout:async()=>env.GITHUB_SHA+':'+env.GITHUB_RUN_ID,assertMain:async()=>{},verifyQuota:async()=>{quotaChecks++;return fault!=='quota'&&!(fault==='late-quota'&&enabled)},observe:async()=>({schema:'ready',targetVerified:true,bindingsVerified:true,surface:{settings:{bindings:enabled?[...priorBindings,bflag(deployment0.flag)]:priorBindings}},receipt:inventory(),finance:finInventory(),optional:optInventory(),custody:{pending:fault==='old-pending'?1:0,trashPending:0},snapshot:fault==='changed'&&enabled?'b'.repeat(64):'a'.repeat(64),version:enabled?version1:version0}),bookmark:async()=>({bookmark:'fictional-bookmark'}),enableFlag:async()=>{flagCalls++;enabled=true;if(fault==='flag-lost')throw Error('flag result lost')},verifyGate:async()=>fault!=='gate',probe:async()=>({v2:activationArgs.probeV2,close:activationArgs.probeClose}),record:x=>events.push(x),fetcher:async(url,options)=>{ddlCalls++;assert.ok(url.endsWith('/d1/database/'+ctx.id+'/query'));const {batch}=JSON.parse(options.body);execute(batch);if(fault==='ddl-lost')throw Error('response lost');return {ok:true,redirected:false,json:async()=>({success:true,result:batch.map(x=>({success:true,results:x.sql.startsWith('SELECT ')?[{authorized:1}]:[]}))})}}};
+  for(const [f,flags] of [['quota',0],['old-pending',0],['flag-lost',1],['changed',1],['gate',1],['late-quota',1]]){
+   enabled=false;flagCalls=ddlCalls=quotaChecks=0;events=[];fault=f;
+   await assert.rejects(()=>deployment0.runOptionalActivation(adapters));assert.equal(flagCalls,flags,f);assert.equal(ddlCalls,0,f);assert.equal(optInventory().length,0,f);
+  }
+  enabled=false;flagCalls=ddlCalls=0;events=[];fault='';
+  await assert.rejects(()=>deployment0.runOptionalActivation({...adapters,env:{...env,GITHUB_RUN_ATTEMPT:'2'}}));
+  await assert.rejects(()=>deployment0.runOptionalActivation({...adapters,verifyRollout:async()=>''}));
+  assert.equal(flagCalls,0);assert.equal(ddlCalls,0);
+  // Commit then lose DDL response: no second dispatch, no blind rollback.
+  fault='ddl-lost';await assert.rejects(()=>deployment0.runOptionalActivation(adapters));
+  assert.equal(flagCalls,1);assert.equal(ddlCalls,1);assert.equal(optInventory().length,3);assert.deepEqual(events,['FLAG_DISPATCH','DDL_DISPATCH']);
+  await assert.rejects(()=>deployment0.runOptionalActivation(adapters));assert.equal(flagCalls,1);assert.equal(ddlCalls,1);
+  // Fixture-only reset to prove a complete normal attempt. Production never drops guards.
+  for(const d of optionalReceiptDefinitions)s.exec('DROP TRIGGER '+d.name);
+  enabled=false;flagCalls=ddlCalls=quotaChecks=0;events=[];fault='';
+  assert.deepEqual(await deployment0.runOptionalActivation(adapters),{ready:true,version:version1});
+  assert.equal(flagCalls,1);assert.equal(ddlCalls,1);assert.deepEqual(events,['FLAG_DISPATCH','DDL_DISPATCH','READY']);
+  assert.deepEqual(inventory(),beforeOptional);assert.deepEqual(finInventory(),activationArgs.finance);assert.equal(optInventory().length,3);
+  console.log('Optional activation sequencer: verified prior rollout, quota, pending, flag-first, atomic DDL, lost response no resend, exact readback PASS');
+  assert.deepEqual(await optionalSchemaState(inventory(),optInventory()),{installed:true});
+  await assert.rejects(()=>optionalActivationPlan({...activationArgs,optional:optInventory()}));
+  await assert.rejects(()=>optionalSchemaState(inventory(),optInventory().slice(1)));
+  assert.throws(()=>execute(activation));assert.equal(optInventory().length,3);
+  assert.equal(inventory().length,16);
+  await assert.rejects(()=>stage(body('OP-OPTIONAL-DISABLED'),{receiptOptionalEnabled:false}));
+  await assert.rejects(()=>stage(body('OP-OPTIONAL-UNAUTH'),{verifiedLineSubject:ordinary}));
+  const pending=()=>s.prepare("SELECT COUNT(*) n FROM operation_audit c WHERE c.operation='receipt.claim' AND NOT EXISTS(SELECT 1 FROM operation_audit a WHERE a.operation_id=json_extract(c.result_json,'$.terminalId'))").get().n;
+  assert.equal(pending(),0);
+  const old=row(recoveryRow),lost=body('OP-OPTIONAL-LOST-01'),startCalls=v2Calls;
+  mode='lost-after-write';
+  assert.deepEqual((await stage(lost)).data,{status:'skipped'});
+  assert.equal(v2Calls,startCalls+1);assert.equal(pending(),0);
+  assert.deepEqual(row(recoveryRow),old);
+  // Same request never invokes Drive twice, even if its first response vanished.
+  assert.deepEqual((await stage(lost)).data,{status:'skipped'});assert.equal(v2Calls,startCalls+1);
+  // Simulate an old worker whose upload request crossed the flag transition.
+  await assert.rejects(()=>upl(lost,{...opt,now:new Date(tick)}),e=>e.code==='result_unknown');
+  assert.equal(v2Calls,startCalls+1);assert.equal(pending(),0);assert.deepEqual(row(recoveryRow),old);
+  await assert.rejects(()=>upl({...lost,operationId:'OP-OLD-WORKER-NEW-ID'},{...opt,now:new Date(tick)}),e=>e.code==='result_unknown');
+  assert.equal(v2Calls,startCalls+1);assert.equal(pending(),0);assert.deepEqual(row(recoveryRow),old);
+  await changeLedger({...args,now:new Date(tick),body:{action:'edit',kind:'reimbursement',rowId:recoveryRow,expectedVersion:old.version,operationId:'OP-OPTIONAL-FIN-EDIT',date:'2026-12-03',item:'架空復旧',payee:'架空',amount:51}});
+  assert.equal(row(recoveryRow).expense_yen,51);assert.equal(row(recoveryRow).receipt_file_id,old.receipt_file_id);assert.equal(pending(),0);
+  const unrelated=s.prepare("SELECT * FROM operation_audit WHERE operation_id='OP-OPTIONAL-FIN-EDIT'").get();
+  assert.throws(()=>s.prepare("INSERT OR REPLACE INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,'receipt.optional.stage','M-SYN',?,?,'{}')").run(unrelated.operation_id,unrelated.timestamp_raw,recoveryRow),/OPTIONAL_RECEIPT_IMMUTABLE/);
+  assert.deepEqual(s.prepare("SELECT * FROM operation_audit WHERE operation_id=?").get(unrelated.operation_id),unrelated);
+  assert.throws(()=>s.prepare("UPDATE operation_audit SET operation_id=?,operation='receipt.claim',result_json='{}' WHERE operation_id=?").run(lost.operationId,unrelated.operation_id),/OPTIONAL_RECEIPT_IMMUTABLE/);
+  mode='reject';assert.deepEqual((await stage(body('OP-OPTIONAL-ACL-01'))).data,{status:'skipped'});assert.equal(pending(),0);
+  mode='success';const stale=(await stage(body('OP-OPTIONAL-STALE-01'))).data;
+  assert.equal(stale.status,'ready');assert.equal(Object.hasOwn(stale,'fileId'),false);assert.equal(pending(),0);
+  assert.throws(()=>s.exec("UPDATE operation_audit SET result_json='{}' WHERE operation='receipt.optional.stage'"),/OPTIONAL_RECEIPT_IMMUTABLE/);
+  assert.throws(()=>s.exec("DELETE FROM operation_audit WHERE operation='receipt.optional.ready'"),/OPTIONAL_RECEIPT_IMMUTABLE/);
+  const stageRecord=s.prepare("SELECT * FROM operation_audit WHERE operation='receipt.optional.stage' LIMIT 1").get();
+  assert.throws(()=>s.prepare("INSERT OR REPLACE INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,'ledger.change','M-SYN',?,?,'{}')").run(stageRecord.operation_id,stageRecord.timestamp_raw,recoveryRow),/OPTIONAL_RECEIPT_IMMUTABLE/);
+  // Finance can change during a staged upload. Old ticket cannot attach.
+  s.prepare("UPDATE ledger_rows SET version=version+1 WHERE row_id=?").run(recoveryRow);
+  await assert.rejects(()=>attach(stale));assert.equal(pending(),0);
+  const expired=(await stage(body('OP-OPTIONAL-EXPIRY-01'))).data;tick+=60000;
+  await assert.rejects(()=>attach(expired));assert.equal(pending(),0);tick=fixed;
+  const delayed=(await stage(body('OP-OPTIONAL-LATE-DB-01'))).data,beforeDelayed=row(recoveryRow);
+  const lateDb={...db,prepare:q=>db.prepare(q.replaceAll("julianday('now')","julianday('2099-01-01')"))};
+  assert.deepEqual((await attach(delayed,{db:lateDb})).data,{status:'not_confirmed'});
+  assert.deepEqual(row(recoveryRow),beforeDelayed);assert.equal(pending(),0);
+  const fresh=(await stage(body('OP-OPTIONAL-SUCCESS-01'))).data,preAttach=row(recoveryRow);
+  assert.equal(fresh.status,'ready');await assert.rejects(()=>attach(fresh,{verifiedLineSubject:ordinary}));
+  await assert.rejects(()=>attach({...fresh,ticket:'0'.repeat(64)}));
+  const result=(await attach(fresh)).data;assert.equal(result.status,'attached');assert.equal(result.replaced,true);
+  assert.equal(row(recoveryRow).version,preAttach.version+1);assert.equal(row(recoveryRow).expense_yen,preAttach.expense_yen);assert.equal(row(recoveryRow).balance_yen,preAttach.balance_yen);
+  assert.equal(pending(),0);await assert.rejects(()=>attach(fresh));
+  const committedClaim=s.prepare("SELECT * FROM operation_audit WHERE operation_id=?").get(fresh.operationId);
+  for(const key of [fresh.operationId,JSON.parse(committedClaim.result_json).terminalId]){
+   assert.throws(()=>s.prepare("INSERT OR REPLACE INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,'ledger.change','M-SYN',?,?,'{}')").run(key,new Date(tick).toISOString(),recoveryRow),/OPTIONAL_RECEIPT_IMMUTABLE/);
+  }
+  await verifyReceiptCustody(db,row(recoveryRow),{...args,external:true});
+  // Simulate a response lost after the actual atomic DB transaction.
+  const last=(await stage(body('OP-OPTIONAL-DB-LOSS-01'))).data;
+  const losingDb={...db,batch:async stmts=>{const out=await db.batch(stmts);if(stmts.length>=8)throw Error('response lost after commit');return out;}};
+  const beforeLoss=row(recoveryRow);
+  assert.deepEqual((await attach(last,{db:losingDb})).data,{status:'not_confirmed'});
+  assert.equal(row(recoveryRow).version,beforeLoss.version+1);assert.equal(pending(),0);
+  await verifyReceiptCustody(db,row(recoveryRow),{...args,external:true});
+  const optionalAudits=s.prepare("SELECT * FROM operation_audit WHERE operation IN ('receipt.claim','receipt.attach','receipt.abort','receipt.close','receipt.trash.claim','receipt.trash.done','ledger.change','receipt.optional.stage','receipt.optional.ready')").all();
+  const allRows=s.prepare("SELECT row_id,kind,status,version,receipt_file_id FROM ledger_rows").all();
+  const input={...witnessInput,ledgers:allRows,audits:optionalAudits,trashGuardsInstalled:true,closeGuardsInstalled:true,optionalGuardsInstalled:true};
+  const witness=await verifyReceiptWitness(input);
+  assert.equal(witness.pending,0);assert.equal(witness.optionalStages,7);assert.equal(witness.optionalStorageUnverified,2);assert.equal(witness.optionalUnattached,3);assert.equal(witness.optionalAttached,2);
+  await assert.rejects(()=>verifyReceiptWitness({...input,optionalGuardsInstalled:false}));
+  for(const kind of ['receipt.optional.stage','receipt.optional.ready']){
+   const target=optionalAudits.find(a=>a.operation===kind);
+   const forged=optionalAudits.map(a=>a.operation_id===target.operation_id?{...a,result_json:JSON.stringify({...JSON.parse(a.result_json),[kind.endsWith('stage')?'seal':'ticket']:'0'.repeat(64)})}:a);
+   await assert.rejects(()=>verifyReceiptWitness({...input,audits:forged}));
+  }
+  const deployment=require('../scripts/optional-receipt-deployment.cjs'),stageDeploy=require('../scripts/app-native-business-stage.cjs');
+  const f=name=>({name,type:'plain_text',text:'true'}),bindings=[f('APP_NATIVE_RECEIPT_MANAGEMENT_ENABLED'),f('APP_NATIVE_RECEIPT_RECOVERY_V2'),f('APP_NATIVE_RECEIPT_LEGACY_CLOSE_ENABLED'),f(deployment.flag)];
+  assert.equal(deployment.optionalFromSurface({settings:{bindings:[]}}),false);
+  assert.equal(deployment.optionalFromSurface({settings:{bindings}}),true);
+  assert.throws(()=>deployment.optionalFromSurface({settings:{bindings:[f(deployment.flag)]}}));
+  assert.throws(()=>deployment.optionalFromSurface({settings:{bindings:[...bindings,f(deployment.flag)]}}));
+  assert.throws(()=>deployment.optionalOverlayState(false,optInventory()));
+  assert.throws(()=>deployment.optionalOverlayState(true,optInventory().slice(1)));
+  deployment.requireOptionalReady(false,false);deployment.requireOptionalReady(true,true);
+  assert.throws(()=>deployment.requireOptionalReady(true,false));assert.throws(()=>deployment.requireOptionalReady(false,true));
+  const tables=stageDeploy.expectedSchema(true,true,true).tables.filter(n=>n!=='zs_app_business_stage_guard'&&!n.startsWith('app_auth_')&&!n.startsWith('app_liff_'));
+  const wargs=[tables,true,true,true,true,true,true,true,true,true,true,true,true,true];
+  assert.ok(!stageDeploy.setupWitnessSql(...wargs).includes("'receipt.optional.stage'"));
+  assert.ok(stageDeploy.setupWitnessSql(...wargs,true).includes("'receipt.optional.stage','receipt.optional.ready'"));
+  assert.throws(()=>stageDeploy.setupWitnessSql(...wargs.slice(0,-1),false,true),/OPTIONAL_RECEIPT_WITNESS_SCOPE/);
+  const fixture={origin:'https://fictional.workers.dev'},requests=[];
+  const fetcher=async(url,opts)=>{const route=url.split('/').at(-1);requests.push(route);return {redirected:false,status:route==='upload'?404:opts.headers.origin!==fixture.origin?403:401};};
+  assert.equal(await stageDeploy.inspectReceipt(fixture,fetcher,true,true,true,true),true);
+  assert.ok(requests.includes('optional-stage')&&requests.includes('optional-attach')&&requests.includes('upload'));
+  assert.equal(await stageDeploy.inspectReceipt(fixture,async(url,opts)=>url.endsWith('/upload')?{redirected:false,status:401}:fetcher(url,opts),true,true,true,true),false);
+  console.log('Optional receipt deployment inventory, transitional stop, audit allowlist and anonymous gate PASS');
+  console.log('Optional receipt activation exact guards, rollback, no replay, DB deadline, retained stage custody and signed witness PASS');
+  console.log('Optional receipt candidate: nonblocking stage, no replay, finance edit, expiry, CAS, immutable stage and atomic attach PASS');
+ }
+
+
+ // Predecessor proof is read-only and the real pin is absent until actual
+ // flag-off deployment. Fixtures cannot populate the production pin.
+ {
+  const {verifyOptionalRollout,verifyOptionalRolloutAgainstPin}=require('../scripts/optional-receipt-rollout.cjs');
+  const repo='hitoriojisan52/zenryoku-smash-staging',wf='.github/workflows/app-native-business-stage.yml',pin={id:100,sha:'a'.repeat(40)},rev='b'.repeat(40),repoObj={full_name:repo};
+  const env={GITHUB_REPOSITORY:repo,GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'push',GITHUB_RUN_ATTEMPT:'1',GITHUB_WORKFLOW_REF:repo+'/'+wf+'@refs/heads/main',GITHUB_RUN_ID:'200',GITHUB_SHA:rev,ZS_APP_STAGE_MODE:'update-schedule',ZS_APP_STAGE_SETUP_ACTIVATION:'20261124-schedule-test-approved',ZS_APP_STAGE_OPTIONAL_RECEIPT:'20261203-optional-receipt-approved',GH_TOKEN:'t'.repeat(40)};
+  const pr=(number,branch,sha,at)=>({number,state:'closed',merged_at:at,merge_commit_sha:sha,base:{ref:'main',repo:repoObj},head:{ref:branch,repo:repoObj}});
+  const prior={id:100,head_sha:pin.sha,workflow_id:428600337,path:wf,repository:repoObj,head_branch:'main',event:'push',run_attempt:1,status:'completed',conclusion:'success',created_at:'2026-12-03T08:00:01Z',head_commit:{message:'Merge PR #874: fixture'}};
+  const current={...prior,id:200,head_sha:rev,status:'in_progress',conclusion:null,created_at:'2026-12-03T09:00:01Z',head_commit:{message:'approved-optional-receipt-20261203: fixture'}};
+  const steps=['Verify current main before any remote action','Verify current D1 daily reserve before ordinary stage update','Dedicated approved stage action'].map((name,i)=>({name,number:i+1,status:'completed',conclusion:'success'}));
+  const jobs=Object.entries({'offline-safety':'success','quota-preflight':'skipped','receipt-discovery-key':'skipped','receipt-discovery':'skipped','manual-new-business-stage-only':'success'}).map(([name,conclusion])=>({name,conclusion,run_id:100,status:'completed',...(name==='manual-new-business-stage-only'?{steps}:{})}));
+  const endpoints={'pulls/874':pr(874,'feat/optional-receipt-20261203',pin.sha,'2026-12-03T08:00:00Z'),'pulls?state=closed&head=hitoriojisan52:fix/optional-receipt-activation-20261203&base=main&per_page=10':[pr(999,'fix/optional-receipt-activation-20261203',rev,'2026-12-03T09:00:00Z')],'actions/runs/100':prior,'actions/runs/100/jobs?filter=latest&per_page=100':{total_count:5,jobs},['compare/'+pin.sha+'...'+rev]:{status:'ahead',base_commit:{sha:pin.sha},merge_base_commit:{sha:pin.sha},behind_by:0,ahead_by:1,total_commits:1,commits:[{sha:rev}]},['actions/workflows/428600337/runs?branch=main&created='+encodeURIComponent('>='+prior.created_at)+'&per_page=100']:{total_count:2,workflow_runs:[current,prior]}};
+  const copy=()=>JSON.parse(JSON.stringify(endpoints));let calls=0;
+  const mock=(data=copy(),link=false)=>async(url,opts)=>{calls++;assert.equal(opts.method,'GET');assert.equal(opts.redirect,'manual');const key=url.slice(('https://api.github.com/repos/'+repo+'/').length);assert.ok(Object.hasOwn(data,key));return {ok:true,redirected:false,headers:{get:()=>link?'next':null},json:async()=>data[key]};};
+  await assert.rejects(()=>verifyOptionalRollout(env,{fetcher:mock()}),/ROLLOUT_NOT_PROVEN/);assert.equal(calls,0);
+  assert.equal(await verifyOptionalRolloutAgainstPin(env,pin,{fetcher:mock()}),rev+':200');assert.equal(calls,6);
+  const k=Object.keys(endpoints);
+  for(const mutate of [d=>{d[k[0]].merge_commit_sha=rev;},d=>{d[k[1]][0].head.ref='other';},d=>{d[k[2]].head_commit.message='approved-other: wrong';},d=>{d[k[2]].run_attempt=2;},d=>{d[k[3]].jobs[4].steps[1].conclusion='skipped';},d=>{d[k[3]].jobs[4].steps[2].number=1;},d=>{d[k[4]].behind_by=1;},d=>{d[k[5]].total_count=3;},d=>{d[k[5]].workflow_runs[0].head_commit.message='Merge PR #999';},d=>{d[k[5]].workflow_runs[1].created_at='2026-12-03T08:01:01Z';}]){
+   const d=copy();mutate(d);await assert.rejects(()=>verifyOptionalRolloutAgainstPin(env,pin,{fetcher:mock(d)}),/ROLLOUT_NOT_PROVEN/);
+  }
+  const count=calls;
+  for(const e of [{...env,GITHUB_RUN_ATTEMPT:'2'},{...env,ZS_APP_STAGE_FINANCE_RECOVERY:'other'},{...env,GITHUB_REF:'refs/heads/test'},{...env,GH_TOKEN:''}])await assert.rejects(()=>verifyOptionalRolloutAgainstPin(e,pin,{fetcher:mock()}),/ROLLOUT_NOT_PROVEN/);
+  assert.equal(calls,count);await assert.rejects(()=>verifyOptionalRolloutAgainstPin(env,pin,{fetcher:mock(copy(),true)}),/ROLLOUT_NOT_PROVEN/);
+  console.log('Optional receipt rollout: unpinned refusal, exact prior ordinary run, merge, ancestry, no intervening run, mixed scope and pagination refusal PASS');
+ }
+
  console.log('Native receipt claim / attach / replacement / authenticated read / unknown result: PASS (SQLite + fictional storage)');
 })().catch(e=>{console.error(e);process.exitCode=1;});

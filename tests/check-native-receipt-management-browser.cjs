@@ -17,14 +17,14 @@ const d1ctx={window:{}};vm.runInNewContext(fs.readFileSync(path.join(root,'d1-st
 assert.match(d1err({apiPath:'/api/receipt/preflight',code:'RECEIPT_PREFLIGHT_STOP',detail:'RECEIPT_PENDING'}).message,/今回の保存は開始していません/);
 assert.match(d1err({apiPath:'/api/ledger/change',code:'conflict',detail:'LEDGER_RECEIPT_PENDING'}).message,/収支の保存を開始していません/);
 assert.match(d1err({apiPath:'/api/receipt/upload',code:'RECEIPT_NOT_SAVED'}).message,/再登録できます/);
-assert.ok(assets['live.js'].includes('if(receiptOnly){await uploadReceipt_(file,prior)'));
+assert.ok(assets['live.js'].includes('if(receiptOnly){let result;try{result=await uploadReceipt_(file,prior)'));
 async function preflightClient(){
- const values=new Map(),calls=[];let ready=false,uploadFails=false,flag=true,knownNoSave=null,financeEnabled=false,financeState='no_matching_record',overviewFail=false;
+ const values=new Map(),calls=[];let ready=false,uploadFails=false,flag=true,knownNoSave=null,financeEnabled=false,financeState='no_matching_record',overviewFail=false,optional=false,stageMode='ready',attachMode='attached';
  const env={window:{},location:{protocol:'https:',hostname:'zenryoku-smash-app-native-business-stage.example.workers.dev',pathname:'/d1-app/liff/live.html'},localStorage:{get length(){return values.size;},key:i=>[...values.keys()][i]??null,getItem:k=>values.get(k)??null,setItem:(k,v)=>values.set(k,v),removeItem:k=>values.delete(k)},AbortSignal,fetch:async(url,opts)=>{
   const route=url.split('/v1/')[1],b=opts.body?JSON.parse(opts.body):null;calls.push(route);
-  const data=route==='auth/session'?{authenticated:true,active:true,admin:true,role:'admin',memberId:'M-SYN',csrfToken:'fictional',participationAvailable:true,receiptAvailable:true,receiptPreflightAvailable:flag,receiptLegacyCloseAvailable:flag,financeRecoveryAvailable:financeEnabled,collectionAvailable:true,ledgerAvailable:true}:route==='receipt/preflight'?{readOnly:true,ready:true,rowId:b.rowId,version:b.expectedVersion}:route==='receipt/upload'?{rowId:b.rowId,version:b.expectedVersion+1,receiptAttached:true,replaced:false}:route==='receipt/lookup'?(typeof knownNoSave==='function'?knownNoSave(b):knownNoSave??{status:'unknown'}):route==='overview'?(overviewFail?{}:{practices:[]}):route==='ledger/lookup'?{status:'unknown'}:route==='finance/recovery-inspect'?{status:financeState,operationId:b.journal.operationId,mode:'ledger.change',target:b.journal.rowId,action:b.journal.action,...(financeState==='no_matching_record'?{observedAt:'2026-12-03T00:00:00Z',proof:'a'.repeat(64)}:{})}:route==='finance/recovery-close'?(financeState='closed_unknown',{status:financeState,operationId:b.journal.operationId,mode:'ledger.change',target:b.journal.rowId,action:b.journal.action}):null;
+  const data=route==='auth/session'?{authenticated:true,active:true,admin:true,role:'admin',memberId:'M-SYN',csrfToken:'fictional',participationAvailable:true,receiptAvailable:true,receiptPreflightAvailable:flag,receiptLegacyCloseAvailable:flag,financeRecoveryAvailable:financeEnabled,receiptOptionalAvailable:optional,collectionAvailable:true,ledgerAvailable:true}:route==='receipt/optional-stage'?(stageMode==='ready'?{status:'ready',operationId:b.operationId,rowId:b.rowId,ticket:'a'.repeat(64)}:{status:'skipped'}):route==='receipt/optional-attach'?(attachMode==='attached'?{status:'attached',rowId:b.rowId,version:2,receiptAttached:true,replaced:false}:{status:'not_confirmed'}):route==='receipt/preflight'?{readOnly:true,ready:true,rowId:b.rowId,version:b.expectedVersion}:route==='receipt/upload'?{rowId:b.rowId,version:b.expectedVersion+1,receiptAttached:true,replaced:false}:route==='receipt/lookup'?(typeof knownNoSave==='function'?knownNoSave(b):knownNoSave??{status:'unknown'}):route==='overview'?(overviewFail?{}:{practices:[]}):route==='ledger/lookup'?{status:'unknown'}:route==='finance/recovery-inspect'?{status:financeState,operationId:b.journal.operationId,mode:'ledger.change',target:b.journal.rowId,action:b.journal.action,...(financeState==='no_matching_record'?{observedAt:'2026-12-03T00:00:00Z',proof:'a'.repeat(64)}:{})}:route==='finance/recovery-close'?(financeState='closed_unknown',{status:financeState,operationId:b.journal.operationId,mode:'ledger.change',target:b.journal.rowId,action:b.journal.action}):null;
   if(route==='receipt/preflight'&&!ready)return {ok:false,status:503,json:async()=>({ok:false,error:'unavailable',detail:'RECEIPT_SHARING'})};
-  if(route==='receipt/upload'&&uploadFails)throw Error('lost');
+  if(route==='receipt/upload'&&uploadFails||route==='receipt/optional-stage'&&stageMode==='lost'||route==='receipt/optional-attach'&&attachMode==='lost')throw Error('lost');
   return {ok:true,status:200,json:async()=>({ok:true,data})};
  }};
  vm.runInNewContext(fs.readFileSync(path.join(root,'d1-staging/app-native/d1-live-transport.js'),'utf8'),env);
@@ -71,6 +71,20 @@ async function preflightClient(){
  await assert.rejects(()=>call('/api/finance/local-close',{}));assert.equal(calls.filter(x=>x==='finance/recovery-close').length,1);
  overviewFail=true;await assert.rejects(()=>call('/api/overview',{}));assert.equal(values.get('zs-collection-pending-v1'),JSON.stringify(finance));
  overviewFail=false;assert.equal((await call('/api/overview',{})).practices.length,0);assert.equal(values.has('zs-collection-pending-v1'),false);assert.equal(values.size,2);
+ // Optional stage must never create a new local journal or start a recovery.
+ optional=true;const snapshot=[...values.entries()],lookupCount=calls.filter(x=>x==='receipt/lookup').length;
+ const beforeAttach=calls.filter(x=>x==='receipt/optional-attach').length;
+ stageMode='lost';assert.equal((await call('/api/receipt/upload',b)).status,'skipped');
+ stageMode='skipped';assert.equal((await call('/api/receipt/upload',b)).status,'skipped');
+ assert.equal(calls.filter(x=>x==='receipt/optional-attach').length,beforeAttach);
+ stageMode='ready';attachMode='lost';assert.equal((await call('/api/receipt/upload',b)).status,'not_confirmed');
+ attachMode='attached';assert.equal((await call('/api/receipt/upload',b)).receiptAttached,true);
+ assert.equal(calls.filter(x=>x==='receipt/optional-attach').length,beforeAttach+2);assert.equal(calls.filter(x=>x==='receipt/lookup').length,lookupCount);
+ assert.deepEqual([...values.entries()],snapshot);
+ values.set('zs-collection-pending-v1',JSON.stringify(finance));const beforeStage=calls.filter(x=>x==='receipt/optional-stage').length;
+ await assert.rejects(()=>call('/api/receipt/upload',b));assert.equal(calls.filter(x=>x==='receipt/optional-stage').length,beforeStage);
+ values.delete('zs-collection-pending-v1');
+ console.log('Optional receipt client: no new journal or lookup; stage timeout skips attach, final response loss not claimed absent, finance journal protected PASS');
  console.log('Finance recovery client: no premature release, no duplicate close, changed journal rejected, exact terminal plus fresh snapshot PASS');
  console.log('Two receipt attempts, exact terminal, no matching claim, foreign owner and independent finance journal diagnosis PASS');
  console.log('Receipt legacy close: exact terminal clears only matching journal; no resend PASS');
@@ -252,5 +266,97 @@ const html='<!doctype html><meta charset="utf-8"><style>'+assets['stage-ui.css']
  assert.equal(await evaluate('window.runFinanceRecoveryChecks()'),true);
  assert.equal(await evaluate('window.runGroupChecks()'),true);
  console.log('Receipt management Chromium: role/flag, paging, PDF viewer handoff, bulk stop, reconciliation without retry, permission loss, focus recovery, group confirmation PASS');
+
+ // Use the actual generated form handlers and actual dialog markup in Chromium.
+ // Only backend, image decoder and application-wide refresh are fictional.
+ const generated=assets['live.js'];
+ const slice=(start,end)=>{const a=generated.indexOf(start),b=generated.indexOf(end,a+start.length);assert.ok(a>=0&&b>a,'optional form source: '+start);return generated.slice(a,b);};
+ const handlers=[
+  slice('function toast(message){','function renderGasProfile_('),
+  slice('async function guard(action,','// v0.16.76:'),
+  slice('async function receiptBase64_(file){','/* Do not auto-click'),
+  slice('async function attachAfterLedgerSave_(','function syncPayoutWeekday_('),
+  slice('function updateLedgerAmountValidity_(){','function getReimbursementPayload(prefix)'),
+  slice('function getReimbursementPayload(prefix)','// v0.16.37b:'),
+  slice(' let homeReceiptTarget=null;', " $('homeReceiptView').addEventListener")
+ ].join('\n');
+ const formFixture=String.raw`
+ const $=id=>document.getElementById(id),S={actor:{role:'admin',receiptAvailable:true,receiptOptionalAvailable:true,receiptPreflightAvailable:true},pending:new Set(),mode:'add',ledgerRow:null,receiptPartialWarning:'',overview:{ledger:{rowId:'P-FIXTURE',version:3,status:'open',receiptFileId:'old-receipt'}}};
+ const PERF_MODE=false,D1_STANDARD_PATH=true,D1_TRANSPORT={pending:()=>false},M={normalizeName:x=>x},uuid=()=>crypto.randomUUID();
+ let calls=[],errors=[],mode='attached',busy=false,finFail=false,readFail=false,decodeFail=false,missingRow=false,oldFile='old-receipt';
+ const check=(v,m)=>{if(!v)throw Error(m)};
+ window.SMStageUX={isBusy:()=>busy,run:async(_,fn)=>{busy=true;try{return await fn()}finally{busy=false}},showError:async e=>errors.push(e.code||e.message)};
+ window.SMD1Errors={rejectedMessage:()=>false};
+ function gateEdit(){if(!['admin','duty'].includes(S.actor.role))throw Error('forbidden')}
+ function close(id){$(id).close()}
+ async function reload(){calls.push('reload');if(readFail)throw Error('actual refresh failure')}
+ async function loadLedger(){calls.push('ledger-read')}
+ async function prepareReceiptFile_(file){calls.push('prepare');if(decodeFail)throw Error('fictional image failure');return file}
+ async function call(path,p){
+  calls.push(path);
+  if(path==='/api/ledger/change'){if(finFail)throw Object.assign(Error('actual finance failure'),{code:'finance_error'});return missingRow?{}:{rowId:p.rowId,version:(p.expectedVersion||0)+1};}
+  if(path==='/api/receipt/upload'){if(mode==='throw')throw Error('fictional upload failure');if(mode==='attached'){oldFile='new-receipt';return {receiptAttached:true,status:'attached'}}return {status:mode};}
+  throw Error('unexpected route');
+ }
+ function clear(){calls=[];errors=[];mode='attached';finFail=false;readFail=false;decodeFail=false;missingRow=false;oldFile='old-receipt';S.receiptPartialWarning='';S.actor.receiptOptionalAvailable=true;S.mode='add';S.ledgerRow=null;$('toast').textContent='';$('toast').className='toast';for(const id of ['ledgerEditDialog','reimbursementDialog'])if($(id).open)$(id).close();for(const id of ['ledgerReimbursementReceipt','reimbursementReceipt','homeReceipt'])$(id).value='';}
+ function file(id){const data=new DataTransfer();data.items.add(new File(['%PDF-1.4 fictional'],'fixture.pdf',{type:'application/pdf'}));$(id).files=data.files}
+ function fill(prefix){const ledger=prefix==='ledger';$(ledger?'ledgerPayoutDate':'payoutDate').value='2026-12-03';$(ledger?'ledgerReimbursementItem':'reimbursementItem').value='架空費目';$(ledger?'ledgerReimbursementPayee':'reimbursementPayee').value='架空担当';$(ledger?'ledgerReimbursementAmount':'reimbursementAmount').value='100';if(ledger)$('ledgerKind').value='reimbursement';}
+ const event={preventDefault(){}},count=p=>calls.filter(x=>x===p).length,first=p=>calls.indexOf(p),warning=()=>$('toast').textContent;
+ const yellow=()=>getComputedStyle($('toast')).backgroundColor==='rgb(255, 243, 205)'&&$('toast').classList.contains('receipt-optional-warning')&&$('toast').getAttribute('role')==='status';
+ const checkSkip=label=>{check(yellow(),label+' yellow warning');check(warning().includes('添付せず')||warning().includes('添付できません'),label+' accurate skip warning');check(!errors.length,label+' no blocking dialog');check(oldFile==='old-receipt',label+' old receipt retained');};
+ window.runOptionalFormChecks=async()=>{
+  // Header reimbursement: no attachment, successful attachment, conversion error, storage error and final response lost.
+  for(const scenario of ['none','attached','decode','skipped','throw','not_confirmed','missing-row','finance-error','refresh-error']){
+   clear();fill('header');$('reimbursementDialog').showModal();if(scenario!=='none')file('reimbursementReceipt');
+   if(scenario==='decode')decodeFail=true;else if(scenario==='finance-error')finFail=true;else if(scenario==='refresh-error'){mode='skipped';readFail=true}else if(scenario==='missing-row')missingRow=true;else if(scenario!=='none')mode=scenario;
+   await submitReimbursement(event);
+   check(count('/api/ledger/change')===1,'header finance once '+scenario);
+   if(scenario==='finance-error'){check(count('/api/receipt/upload')===0&&errors.includes('finance_error')&&$('reimbursementDialog').open,'finance failure protected');continue}
+   check(!$('reimbursementDialog').open,'header closed after confirmed finance '+scenario);
+   if(scenario==='none'){check(!count('prepare')&&!count('/api/receipt/upload')&&!errors.length,'no file normal');continue}
+   if(scenario==='missing-row'){check(!count('/api/receipt/upload'),'missing row never attach');checkSkip(scenario);continue}
+   check(first('/api/ledger/change')<first('prepare'),'finance precedes conversion '+scenario);
+   if(scenario==='decode'){check(!count('/api/receipt/upload'),'decode never sent');checkSkip(scenario)}
+   else if(scenario==='attached'){check(oldFile==='new-receipt'&&!errors.length&&!yellow(),'normal attach')}
+   else if(scenario==='not_confirmed'){check(yellow()&&warning().includes('収支は登録済み')&&!warning().includes('添付せず')&&!errors.length,'final ack loss truthful')}
+   else if(scenario==='refresh-error'){check(errors.includes('actual refresh failure')&&yellow(),'real refresh failure preserved')}
+   else checkSkip(scenario);
+   check(count('/api/receipt/upload')<=1,'no UI retry '+scenario);
+  }
+  // Ledger add/edit, and receipt-only replacement: finance is not repeated.
+  for(const scenario of ['add','edit','receipt-only','receipt-only-ack-loss']){
+   clear();fill('ledger');$('ledgerEditDialog').showModal();file('ledgerReimbursementReceipt');mode=scenario.endsWith('ack-loss')?'not_confirmed':'skipped';
+   if(scenario!=='add'){S.mode='edit';S.ledgerRow={rowId:'R-FIXTURE',version:3,date:'2026-12-03',item:'架空費目',payee:'架空担当',expense:scenario==='edit'?99:100}}
+   updateEditorKind();check($('ledgerEditForm').checkValidity(),'fixture validity '+scenario+' '+[...$('ledgerEditForm').elements].filter(e=>e.willValidate&&!e.validity.valid).map(e=>e.id).join(','));
+   await submitEditor(event);check(!$('ledgerEditDialog').open,'ledger closed '+scenario+' errors='+errors.join(','));
+   const only=scenario.startsWith('receipt-only');check(count('/api/ledger/change')===(only?0:1),'ledger finance count '+scenario);
+   if(!only)check(first('/api/ledger/change')<first('prepare'),'ledger finance first '+scenario);
+   check(count('/api/receipt/upload')===1,'single attach '+scenario);
+   if(scenario.endsWith('ack-loss'))check(yellow()&&warning().includes('収支表で確認')&&!errors.length,'standalone final ack truthful');
+   else checkSkip(scenario);
+  }
+  // Existing header expense attachment is separate from money edits. Real event
+  // handlers must never announce success when optional storage fails.
+  for(const scenario of ['skipped','not_confirmed','attached']){
+   clear();mode=scenario;S.overview.ledger.status='open';$('homeReceipt').disabled=false;$('receiptBtn').disabled=false;
+   $('receiptBtn').click();file('homeReceipt');$('homeReceipt').dispatchEvent(new Event('change'));
+   for(let i=0;i<100&&(busy||!count('reload'));i++)await new Promise(r=>setTimeout(r,10));
+   check(count('/api/ledger/change')===0&&count('/api/receipt/upload')===1&&!busy,'home single attachment '+scenario);
+   check($('homeReceipt').value==='','home file cleared '+scenario);
+   if(scenario==='skipped')checkSkip(scenario);
+   else if(scenario==='not_confirmed')check(yellow()&&!errors.length&&warning().includes('収支表で確認'),'home final ack truthful');
+   else check(oldFile==='new-receipt'&&!yellow()&&!errors.length,'home normal attach');
+  }
+  // Existing flag-off behavior remains: a failed pre-save conversion is not silently ignored.
+  clear();S.actor.receiptOptionalAvailable=false;fill('header');$('reimbursementDialog').showModal();file('reimbursementReceipt');decodeFail=true;
+  await submitReimbursement(event);check(!count('/api/ledger/change')&&errors.length===1&&$('reimbursementDialog').open,'flag-off preserved');
+  clear();return true;
+ };
+`;
+ const formHtml='<!doctype html><meta charset="utf-8"><style>'+assets['style.css']+'</style><body class="stage-ui"><div id="toast" class="toast" role="status" aria-live="polite"></div>'+dialog('ledgerEditDialog')+dialog('reimbursementDialog')+'<button id="receiptBtn" type="button">領収書登録</button><input id="homeReceipt" type="file" hidden><script>'+formFixture+'</script><script>'+handlers+'</script>';
+ await evaluate('document.open();document.write('+JSON.stringify(formHtml)+');document.close();true');
+ assert.equal(await evaluate('window.runOptionalFormChecks()'),true);
+ console.log('Optional receipt generated forms in Chromium: all 3 routes, finance-before-prepare, no file, conversion/storage/response loss, receipt-only, existing flag-off and true finance/read failure PASS');
+
  }finally{if(ws)ws.close();if(chrome)chrome.kill('SIGKILL');await sleep(300);fs.rmSync(dir,{recursive:true,force:true});}
 })().catch(e=>{console.error(e);process.exitCode=1;});
