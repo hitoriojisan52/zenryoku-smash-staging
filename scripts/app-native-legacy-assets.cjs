@@ -381,6 +381,48 @@ const usabilityUiEdits=[
  ['window.SMD1LocalUI?.setup(S.actor);','window.SMD1LocalUI?.setup(S.actor);window.SMD1AuditUI?.setup(S.actor);window.SMD1LineQuotaUI?.setup(S.actor);window.SMD1SystemStatusUI?.setup(S.actor);window.SMD1NotificationUI?.setup(S.actor);window.SMD1TournamentUI?.setup(S.actor);window.SMD1ManualMember?.setup(S.actor);'],
  ['.then(()=>{if(!D1_STANDARD_PATH)return window.SMLiveAccess?.openFromCheckLink?.();})','.then(()=>{if(D1_STANDARD_PATH&&document.body.dataset.nativeMenuScreen){const targets={cash:"cashCounter",ledger:"openLedger",participantManage:"managePeople",reimbursement:"reimbursementBtn",tournament:"d1TournamentOpen",adminManagement:"manageBtn",dutyManagement:"manageBtn"};const key=document.body.dataset.nativeMenuScreen,button=Object.hasOwn(targets,key)?$(targets[key]):null;if(!["admin","duty"].includes(S.actor?.role)||["tournament","adminManagement"].includes(key)&&S.actor?.role!=="admin"||!button||button.disabled||button.hidden)throw Error("利用権限を確認できません");if(key==="dutyManagement"||key==="adminManagement"){const shortcut=$("d1MenuReimbursement"),source=$("reimbursementBtn");if(shortcut&&source){shortcut.hidden=!S.actor.ledgerAvailable;shortcut.disabled=shortcut.hidden||source.disabled;shortcut.onclick=()=>{if(!source.disabled&&!shortcut.disabled&&!window.SMStageUX.isBusy())source.click();};}}button.click();return;}if(D1_STANDARD_PATH&&document.body.dataset.noticeAccess==="true")return window.SMLiveAccess?.openFromNoticeLink?.();if(!D1_STANDARD_PATH)return window.SMLiveAccess?.openFromCheckLink?.();})']
 ];
+const faultIsolationUiEdits=[
+  [
+    "function showHomeReadError_(e){",
+    "function nativeHomeMenuAllowed_(){\n return ['admin','duty'].includes(S.actor?.role)&&S.homeAccessDenied!==true;\n}\nfunction nativeHomeAuthorityError_(e){\n return [401,403].includes(e?.status)||['unauthorized','LINE_TOKEN_INVALID','forbidden','forbidden_csrf','forbidden_origin','authentication_state_changed','D1_UNSUPPORTED'].includes(e?.code);\n}\nasync function nativeInitialHomeRead_(){\n try{await reload(true);}catch(e){\n  // A failed finance snapshot is not a failed authenticated application boot.\n  // Do not absorb errors before the read has been invalidated, or auth denials.\n  if(!S.homeReadFailed||!nativeHomeMenuAllowed_())throw e;\n }\n}\nfunction showHomeReadError_(e){"
+  ],
+  [
+    " const list=$('list');if(!list)return;\n // All red/yellow/blue/green system banners",
+    " if(nativeHomeAuthorityError_(e))S.homeAccessDenied=true;\n const allowed=nativeHomeMenuAllowed_();\n const notice=$('d1HomeUnavailableNotice');\n if(notice)notice.hidden=!allowed;\n if(!allowed&&$('manageDialog')?.open)close('manageDialog');\n const list=$('list');if(!list)return;\n // All red/yellow/blue/green system banners"
+  ],
+  [
+    "  error.textContent=e?.code==='REQUEST_TIMEOUT'?\n   '通信がタイムアウトしました（15秒）。更新してください。':\n   '集金データを読み込めませんでした。更新してください。';",
+    "  const auth=S.homeAccessDenied===true;\n  const unknown=['D1_OPERATION_UNKNOWN','result_unknown','OPERATION_UNKNOWN','OPERATION_UNCONFIRMED'].includes(e?.code);\n  error.textContent=auth?'本人認証または権限を確認できません。LINEから開き直してください。':\n   unknown?'集金データを確認できません。結果不明の操作は再送せず、更新または運用管理で確認してください。':\n   e?.code==='REQUEST_TIMEOUT'||e?.name==='TimeoutError'?'集金データの読込がタイムアウトしました。更新してください。':\n   '集金データを読み込めませんでした。更新してください。';\n  if(!auth&&!unknown&&nativeHomeMenuAllowed_())error.textContent+=' 運用管理は利用できます。';"
+  ],
+  [
+    " if($('refresh')&&S.pending.size===0)$('refresh').disabled=false;\n}\nasync function reload",
+    " // Do not present stale totals as a current snapshot.\n for(const [id,label] of Object.entries({place:'場所',hours:'時間区分',count:'参加者',completedCount:'集金完了',income:'集金額',adjustmentDisplay:'当日補正',expenseDisplay:'支出',balance:'残金'})){\n  if($(id))$(id).textContent=label+'：--';\n }\n for(const id of ['adjustment','expense'])if($(id))$(id).value='';\n $('d1CollectionProgress')?.removeAttribute?.('value');\n if($('d1CollectionRemaining'))$('d1CollectionRemaining').textContent='残人数未確認（更新）';\n if($('manageBtn'))$('manageBtn').disabled=!allowed||S.pending.size>0;\n if($('refresh')&&S.pending.size===0)$('refresh').disabled=false;\n}\nasync function reload"
+  ],
+  [
+    "el.disabled=pending||(S.homeReadFailed&&id!=='refresh')||",
+    "el.disabled=id==='manageBtn'?(pending||!nativeHomeMenuAllowed_()):pending||(S.homeReadFailed&&id!=='refresh')||"
+  ],
+  [
+    " const locked=!ledger||ledger.status==='confirmed'||access?.canCollect===false;",
+    " const locked=S.homeReadFailed||!ledger||ledger.status==='confirmed'||access?.canCollect===false;"
+  ],
+  [
+    "if(S.actor.collectionAvailable){await reload(true);$('refresh').disabled=false;S.timer=",
+    "if(S.actor.collectionAvailable){await nativeInitialHomeRead_();$('refresh').disabled=false;S.timer="
+  ],
+  [
+    "   S.paymentNeedsRefresh=false;S.homeReadFailed=false;",
+    "   S.paymentNeedsRefresh=false;S.homeReadFailed=false;S.homeAccessDenied=false;\n   if($('d1HomeUnavailableNotice'))$('d1HomeUnavailableNotice').hidden=true;"
+  ],
+  [
+    " $('manageBtn').addEventListener('click',()=>dialog('manageDialog'));",
+    " $('manageBtn').addEventListener('click',()=>{if(nativeHomeMenuAllowed_()&&!$('manageBtn').disabled)dialog('manageDialog');});"
+  ],
+  [
+    "||!button||button.disabled||button.hidden)throw Error(\"利用権限を確認できません\");if(key===\"dutyManagement\"",
+    "||S.homeAccessDenied===true||!button||button.hidden)throw Error(\"利用権限を確認できません\");if(button.disabled){if(S.homeReadFailed&&[\"cash\",\"reimbursement\"].includes(key)){const menu=$(\"manageBtn\");if(menu&&!menu.disabled&&!menu.hidden){menu.click();return;}}throw Error(\"利用権限を確認できません\");}if(key===\"dutyManagement\""
+  ]
+];
 function legacyAssets(root){
  const assets=Object.fromEntries(files.map(name=>[name,fs.readFileSync(path.join(root,name),'utf8')]));
  const errorCatalog=fs.readFileSync(path.join(root,'d1-staging/app-native/d1-errors.js'),'utf8');
@@ -951,6 +993,13 @@ function legacyAssets(root){
  replaceAsset('live-access-v2.js','   members.append(frame.card);','   members.append(entryMemberUI.card(m,frame));');
  replaceAsset('live-access-v2.js','  renderHistory(snapshot.withdrawn);','  entryMemberUI.finish();\n  renderHistory(snapshot.withdrawn);');
  assets['stage-ui.css']+='\n.entry-member-fields{display:grid;gap:6px;width:100%;min-width:0}.entry-member-fields fieldset{min-width:0}.entry-member-fields input,.entry-member-fields select{max-width:100%;box-sizing:border-box}';
+ // Finance snapshot failures must not strand authenticated users in the home shell.
+ // Native-only: preserve old GAS assets, write journals and server fences.
+ for(const [from,to] of faultIsolationUiEdits)replaceAsset('live.js',from,to);
+ const manageGrid=/<dialog\b[^>]*\bid="manageDialog"[^>]*>[\s\S]*?<div class="manage-grid">/g;
+ const manageMatches=assets['live.html'].match(manageGrid);
+ if(manageMatches?.length!==1)throw Error('native management fallback notice contract changed');
+ assets['live.html']=assets['live.html'].replace(manageGrid,m=>m.replace('<div class="manage-grid">',"<p id=\"d1HomeUnavailableNotice\" class=\"stage-system-message stage-system-message--warning\" role=\"status\" hidden>集金データを確認できません。現金確認など一部の会計操作は停止しています。未確認の保存は再送しないでください。</p>"+'<div class="manage-grid">'));
  const sky=require('./sky-premium-art.cjs');
  assets['sky-premium-icons.webp']=sky.art(root).toString('base64');
  assets['d1-sky-premium.css']=fs.readFileSync(path.join(root,'d1-staging/app-native/d1-sky-premium.css'),'utf8')+'\n'+sky.spriteCss;
@@ -985,4 +1034,4 @@ function legacyAssets(root){
  for(const m of html.matchAll(/(?:src|href)="([^"]+)"/g)){const v=m[1].split('?')[0];if(v.startsWith('/d1-app/'))continue;if(!Object.hasOwn(assets,v))throw Error('unexpected UI asset: '+v);}
  return assets;
 }
-module.exports={legacyAssets,receiptUiEdits,navigationUiEdits,ledgerInputUiEdits,formValidationUiEdits,releaseUiEdits,usabilityUiEdits,scheduleShareUiEdits,multiuserUiEdits,collectionUiEdits};
+module.exports={legacyAssets,receiptUiEdits,navigationUiEdits,ledgerInputUiEdits,formValidationUiEdits,releaseUiEdits,usabilityUiEdits,scheduleShareUiEdits,multiuserUiEdits,collectionUiEdits,faultIsolationUiEdits};
