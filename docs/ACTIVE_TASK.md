@@ -4,6 +4,8 @@
 
 ## 作業再開
 
+- **RECEIPT-OPTIONAL-20261203 GEN8 independent activation interlock (#838/#874)**: GEN7 `8e41feb9daf196650753d36281bee5b734f1519b` CI4/4 (47061002672/645/557/665). Latest main `39422c386ddc47ec1c29ee6c6120f60ab0f4977c`; #872 not activated, quota forecast/queue fresh proof missing. Candidate guards the same atomic optional schema plan against unresolved legacy receipt claims using the existing exact terminal SQL, exposes only a read-only boolean, no automatic closure or real data edits. Minimal fictional SQLite 7/7 (late claim, incorrect hash/actor, exact attach/close, malformed, clean), terminal and pending SQL checksum matched. Full candidate CI and integration not yet done. Branch `review/receipt-optional-gen8-activation-interlock-20261203` kept separate from active #874 owner. Remaining: integrate after owner/head verification; bridge/drain and actual deployment/witness, finance #872 prerequisite, capacity and old pending individual handling. No real DDL/production/user action.
+
 - **TITLE-UNIFY-20261203 DONE（検証）**：[#833 実機7/7](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/833#issuecomment-7363623167)、CI4/4、#839 Worker/Pages配備成功、2026/12/03 09:48受入。20px/26px・ガチャ/確認popup除外。本番別承認。
 - **ORDINARY-RECOVERY-20261203 GEN9（承認済）**：基準 `51107b52`、[#840](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/840)。祖先版・限定差分・全先行未変異証明。通常90%/NO_DATA/排他/特例保護維持。GEN8 CI3/3、最新版CI・実復旧別判定。#833は受入済み。
 
