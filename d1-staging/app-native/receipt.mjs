@@ -250,13 +250,21 @@ async function finishStored({db,sub,member,now,key,store,a,c,proof}){
  return response;
 }
  export async function lookupReceipt({db,verifiedLineSubject:sub,body:b,auditHmacKey,store,now,receiptRecoveryV2=false}={}){
-  exact(b,['operationId','rowId','expectedVersion']);if(!op(b.operationId)||!id(b.rowId)||!version(b.expectedVersion))fail('invalid_input');
+  const readOnly=b?.readOnly===true;
+  exact(b,['operationId','rowId','expectedVersion',...(readOnly?['readOnly']:[])]);if(!op(b.operationId)||!id(b.rowId)||!version(b.expectedVersion)||readOnly&&!receiptRecoveryV2)fail('invalid_input');
   const member=await actor(db,sub);await requireReceiptGuards(db);
+  if(readOnly)await requireRecoveryGuards(db);
   const c=await audit(db,b.operationId).first();
-  if(!c||c.operation!=='receipt.claim'||c.actor_member_id!==member||c.target_id!==b.rowId)return done({status:'unknown'});
-  const v=json(c);if(v.version!==b.expectedVersion||!validClaimMarker(v))return done({status:'unknown'});
+  // Do not disclose whether another actor's operation exists.
+  // Absence of a matching claim is not proof of no save.
+  if(!c||c.operation!=='receipt.claim'||c.actor_member_id!==member||c.target_id!==b.rowId){
+   if(readOnly){await batch(db,[auth(db,sub,member)]);return done({status:'no_matching_claim'});}
+   return done({status:'unknown'});
+  }
+  const v=json(c);if(v.version!==b.expectedVersion||!validClaimMarker(v)||readOnly&&!await receiptClaimIdentity(auditHmacKey,c,v))return done({status:'unknown'});
   const a=await audit(db,v.terminalId).first();
   if(!a){
+   if(readOnly){await batch(db,[auth(db,sub,member)]);return done({status:'pending'});}
    if(!receiptRecoveryV2||v.protocol!==2||!store?.observeV2||!now||!await receiptClaimIdentity(auditHmacKey,c,v))return done({status:'unknown'});
    await requireRecoveryGuards(db);
    let proof;try{proof=await store.observeV2({marker:v.marker,requestHash:v.requestHash});}catch{return done({status:'unknown'});}
