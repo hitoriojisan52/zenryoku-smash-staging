@@ -331,6 +331,25 @@
   try{const v=await request('developer/manual-member-register',body);if(!manualReceipt(v,body.operationId))throw unknown();clearManual(body.operationId);return v;}
   catch(e){if([400,401,403,404,409].includes(e?.status)&&['invalid_input','unauthorized','forbidden','forbidden_csrf','forbidden_origin','not_found','conflict'].includes(e?.code)){clearManual(body.operationId);throw e;}throw unknown();}
  }
+
+ const proxyKey='zs-developer-attendance-pending-v1';
+ function proxyPending(){const op=localStorage.getItem(proxyKey);if(op!==null&&!validOp(op))throw unknown();return op;}
+ function proxyReceipt(v,op){return v?.operationId===op&&v.action==='create'&&v.version===0&&validId(v.practiceId)&&typeof v.participantId==='string'&&['attend','undecided','absent'].includes(v.attendanceStatus);}
+ function clearProxy(op){if(proxyPending()!==op)throw unknown();localStorage.removeItem(proxyKey);}
+ async function proxyAttendance(path,body){
+  const a=await actor(false);if(!a.developerAvailable||!a.participationAvailable)throw error('利用権限がありません。','forbidden',403);
+  const pending=proxyPending();
+  if(path.endsWith('-candidates')){
+   if(pending){const v=await request('developer/attendance-lookup',{operationId:pending});if(v?.status!=='committed'||!proxyReceipt(v.result,pending)||v.result.actorMemberId!==a.memberId)throw unknown();clearProxy(pending);}
+   const value=await request('developer/attendance-candidates',body);return {...value,recovered:!!pending};
+  }
+  if(pending)throw unknown();
+  if(!validOp(body.operationId))throw error('入力を確認してください。','invalid_input',400);
+  localStorage.setItem(proxyKey,body.operationId);
+  try{const v=await request('developer/attendance-add',body);if(!proxyReceipt(v,body.operationId)||v.actorMemberId!==a.memberId||v.practiceId!==body.practiceId||v.participantId!==body.participantId||v.attendanceStatus!==body.attendanceStatus||v.category!==body.category)throw unknown();clearProxy(body.operationId);return v;}
+  catch(e){if([400,401,403,404,409].includes(e?.status)&&['invalid_input','unauthorized','forbidden','forbidden_csrf','forbidden_origin','not_found','conflict'].includes(e?.code)){clearProxy(body.operationId);throw e;}throw unknown();}
+ }
+
  /* ENTRY_MEMBER_TRANSPORT */
  async function dispatch(path,body={},onReceiptProgress){
   const smashRead=['/api/my-smash/activity','/api/my-smash/matches','/api/my-smash/titles'],smashStore=['wallet','profile','draw','exchange','lookup','cancel','settle','admin/read','admin/inventory','admin/change','admin/lookup',...(typeof document!=='undefined'&&document.body?.dataset?.smashManaged==='true'?['managed/read','managed/save','managed/image','managed/lookup']:[]),...(typeof document!=='undefined'&&document.body?.dataset?.smashImage==='true'?['image/read']:[]),...(typeof document!=='undefined'&&document.body?.dataset?.smashMarks==='true'?['mark']:[])].map(x=>'/api/my-smash/'+x),smashPage=location.pathname==='/d1-app/liff/my-smash.html',gachaPage=location.pathname==='/d1-app/liff/my-smash-gacha.html';
@@ -344,6 +363,7 @@
   if(location.pathname==='/d1-app/liff/visitor-admin.html'&&(!['/api/session','/api/visitor/admin-list','/api/visitor/decide','/api/visitor/modify'].includes(path)||(path==='/api/visitor/modify'&&body?.action!=='adminEdit')))throw error('この画面では利用できない操作です。','D1_UNSUPPORTED',403);
   if(location.pathname==='/d1-app/liff/schedule-master.html'&&!['/api/session','/api/schedule/list','/api/schedule/change','/api/schedule/delete-preview'].includes(path))throw error('この画面では利用できない操作です。','D1_UNSUPPORTED',403);
   if(location.pathname==='/d1-app/liff/match-view.html'&&!['/api/session','/api/match/practices','/api/match/get','/api/match/share'].includes(path))throw error('閲覧専用画面では利用できない操作です。','D1_UNSUPPORTED',403);
+  if(['/api/developer/attendance-candidates','/api/developer/attendance-add'].includes(path))return proxyAttendance(path,body);
   if(['/api/developer/manual-member-register','/api/developer/manual-member-lookup'].includes(path))return manualRegister(path,body);
   if(path==='/api/match/share')return shareCall(body);
   if(path==='/api/match/archive-list'||path==='/api/match/restore-preview'){const a=await actor();if(!a.matchAvailable||a.role!=='admin'||a.developerFeaturesEnabled===true&&!a.developerAvailable)throw error('利用権限がありません。','forbidden',403);const p=matchJournal();if(p&&p.path==='match/restore'){const v=await request('match/operation',{practiceId:p.practiceId,operationId:p.operationId});if(v?.applied!==true||v.practiceId!==p.practiceId||v.operationId!==p.operationId)throw unknown();clearMatch(p);}else if(p&&path==='/api/match/restore-preview')throw unknown();return request(path.slice(5),body);}
