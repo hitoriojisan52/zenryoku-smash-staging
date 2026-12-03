@@ -4,6 +4,8 @@
 
 ## 作業再開
 
+- **通常画面タイトル共通化 TITLE-UNIFY-20261203 / GEN1**：2026/12/03ユーザー承認、基準 `d7dbf3edb07cf64e4ededeb16cec3136bb65f915`、専用 `fix/shared-screen-title-20261203`。通常タイトル20px・26px行高、ガチャ/確認ポップアップ除外、旧原本不変。集金14px→20pxをCSS抜粋のローカルChromiumで確認（生成全アプリ試験ではない）。既存生成13画面＋大会候補の実効値回帰を追加。自己レビュー、独立評価未実施、改善0回。完了条件：必要CI、全対象の狭幅/操作導線、独立保全、通常配備無料枠/排他/latest main確認、検証配備と実機受入。現時点の候補CI/配備/実機未確認、並行領収書・本番作業保護。次：候補のブラウザCI結果、差分修正・独立保全、配備ゲート照合。仕様 [SKY_PREMIUM_SPORT_UI.md](SKY_PREMIUM_SPORT_UI.md)。
+
 | タスク | 最新の引継ぎ・次の作業 |
 | --- | --- |
 | 大会エントリー [#731](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/731) | #787 / `61b741c` でSTEP4自動検証、非活性理由、失敗時再検証を統合。検証 [Worker](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/46607898325)・[Pages](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/46607894725) 成功。実機STEP4 4/4確認済み（Issue #731）。2026-12-01ユーザー指示で大会機能は一時休止。#790 / `a3e71b8` で公開停止を統合し、[Worker](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/46653709070)・[Pages](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/46653705849) 成功。CP91に差分保全。#791 / `128bc8c` は休止中の利用者情報名称維持をCI2/2で統合、Pages成功、Workerは後続確認。実機確認未実施。残開発は本番移行後に再開。[確定仕様](TOURNAMENT_ENTRY_SPEC.md)・前版履歴のCP84/85/88を参照。 |

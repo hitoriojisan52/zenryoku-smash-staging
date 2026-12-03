@@ -39,6 +39,7 @@ with sync_playwright() as p:
         page.set_content(fixture)
         assert page.locator('body').get_attribute('data-sky-theme')=='premium-sport'
         assert page.evaluate("getComputedStyle(document.body).getPropertyValue('--sky-blue').trim()")=='#1565a8'
+        assert page.locator('.app-header h1').evaluate("(e)=>[getComputedStyle(e).fontSize,getComputedStyle(e).lineHeight]")==['20px','26px']
         assert page.evaluate("getComputedStyle(document.querySelector('.app-header')).backgroundColor")=='rgb(240, 250, 255)'
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
         assert page.locator('.header-btns').evaluate('n=>[...n.children].map(x=>x.id)')==['entryRegister','entryRefresh','entryClose']
