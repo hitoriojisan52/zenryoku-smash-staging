@@ -2,14 +2,14 @@
  'use strict';
  const $=id=>document.getElementById(id),open=$('d1AuditOpen'),dlg=$('d1AuditDialog'),detail=$('d1AuditHistoryDialog');if(!open||!dlg||!detail)return;
  const refresh=$('d1AuditRefresh'),historyRefresh=$('d1AuditHistoryRefresh');let membersLoading=false;
- let allowed=false,members=[],member=null,cursor=null,epoch=0,loading=false;
+ let allowed=false,members=[],member=null,cursor=null,membersEpoch=0,historyEpoch=0,loading=false;
  const el=(tag,v,cls)=>{const n=document.createElement(tag);n.textContent=v;if(cls)n.className=cls;return n;};
  const roles={admin:'管理者',developer:'開発者',duty:'当番担当',member:'メンバー',withdrawn:'退会済み'};
  const status=(id,kind,value)=>{const n=$(id);n.className='stage-system-message stage-system-message--'+kind;n.textContent=value;};
  const fmt=v=>v?w.SMDate.dateTimeJst(v):'操作記録なし';
  let records=[],expandedGroups=new Set();
  function pick(m){
-  member=m;cursor=null;records=[];expandedGroups.clear();$('d1AuditName').textContent=m.name;$('d1AuditPeriod').value='30';$('d1AuditRecordSearch').value='';
+  if(!allowed||!dlg.open||detail.open||membersLoading)return;clearHistory();member=m;cursor=null;records=[];expandedGroups.clear();$('d1AuditName').textContent=m.name;$('d1AuditPeriod').value='30';$('d1AuditRecordSearch').value='';
   const group=$('d1AuditGroup');group.replaceChildren();
   for(const [value,label] of [['all','すべての操作'],['attendance','参加連絡・参加者'],['visitor','ビジター'],['finance','集金・会計・領収書'],['schedule','練習日程'],['match','対戦表'],['tournament','大会関連'],['smash','マイ☆スマッシュ'],['member','利用者・権限'],['notification','LINE通知'],['developer','開発者'],['other','その他']]){
    const option=el('option',label);option.value=value;group.append(option);
@@ -55,36 +55,40 @@
    const body=el('div','');
    const populate=()=>{if(card.open&&!body.childNodes.length)for(const x of group)addRecord(body,x,false);};
    card.append(body);populate();
-   card.addEventListener('toggle',()=>{if(card.open){expandedGroups.add(key);populate();}else expandedGroups.delete(key);});
+   card.addEventListener('toggle',()=>{if(!card.isConnected)return;if(card.open){expandedGroups.add(key);populate();}else expandedGroups.delete(key);});
    list.append(card);
   }
   if(!list.childNodes.length)list.append(el('p',term?'読み込み済みの履歴に該当する操作はありません。':'該当する操作履歴はありません。'));
   if(cursor)list.append(el('p','続きがあります。集約件数・検索対象は読み込み済みの操作分です。'));
  }
  async function load(){
-  if(!allowed||!dlg.open||membersLoading)return;membersLoading=true;refresh.disabled=true;const n=++epoch;members=[];renderMembers();status('d1AuditStatus','processing','利用者一覧を読み込んでいます…');
-  try{const v=await w.SMD1Transport.call('/api/developer/audit-members',{});if(n!==epoch||!dlg.open||!allowed)return;if(!Array.isArray(v?.members))throw Error();members=v.members;membersLoading=false;renderMembers();status('d1AuditStatus','neutral','');}
-  catch{if(n===epoch&&dlg.open)status('d1AuditStatus','error','操作履歴の利用者一覧を取得できませんでした。');}
-  finally{if(n===epoch){membersLoading=false;refresh.disabled=false;}}
+  if(!allowed||!dlg.open||membersLoading)return;membersLoading=true;refresh.disabled=true;const n=++membersEpoch;members=[];renderMembers();status('d1AuditStatus','processing','利用者一覧を読み込んでいます…');
+  try{const v=await w.SMD1Transport.call('/api/developer/audit-members',{});if(n!==membersEpoch||!dlg.open||!allowed)return;if(!Array.isArray(v?.members))throw Error();members=v.members;membersLoading=false;renderMembers();status('d1AuditStatus','neutral','');}
+  catch{if(n===membersEpoch&&dlg.open)status('d1AuditStatus','error','操作履歴の利用者一覧を取得できませんでした。');}
+  finally{if(n===membersEpoch){membersLoading=false;refresh.disabled=false;}}
  }
  async function history(append){
   if(!allowed||!member||!detail.open||loading)return;
-  loading=true;const n=++epoch,selected=member;
+  loading=true;const n=++historyEpoch,selected=member;
   if(!append){records=[];expandedGroups.clear();cursor=null;$('d1AuditRecords').replaceChildren();}
   $('d1AuditNext').disabled=true;historyRefresh.disabled=true;$('d1AuditPeriod').disabled=$('d1AuditGroup').disabled=true;
   status('d1AuditHistoryStatus','processing','操作履歴を読み込んでいます…');
   try{
    const v=await w.SMD1Transport.call('/api/developer/audit-history',{version:2,scope:selected.scope,memberId:selected.scope==='member'?selected.memberId:null,period:$('d1AuditPeriod').value,group:$('d1AuditGroup').value,before:cursor});
-   if(n!==epoch||!detail.open||!allowed||member!==selected)return;
+   if(n!==historyEpoch||!detail.open||!allowed||member!==selected)return;
    if(v?.version!==2||!Array.isArray(v.entries)||v.entries.length>50||v.entries.some(x=>!x||!Number.isFinite(Date.parse(x.at))||typeof x.label!=='string'||typeof x.actor!=='string'||!Array.isArray(x.details)||x.details.some(d=>typeof d!=='string'))||!(v.next===null||v.next&&Number.isSafeInteger(v.next.cursor)&&v.next.cursor>0&&typeof v.next.source==='string'&&Number.isFinite(Date.parse(v.next.at)))||v.next&&JSON.stringify(v.next)===JSON.stringify(cursor))throw Error();
    records.push(...v.entries);cursor=v.next;renderHistory();status('d1AuditHistoryStatus','neutral','');
-  }catch{if(n===epoch&&detail.open){status('d1AuditHistoryStatus','error','操作履歴を取得できませんでした。更新後に再度お試しください。');}}
-  finally{if(n===epoch){loading=false;if(detail.open){historyRefresh.disabled=false;$('d1AuditPeriod').disabled=$('d1AuditGroup').disabled=false;$('d1AuditNext').disabled=!cursor;}}}
+  }catch{if(n===historyEpoch&&detail.open){status('d1AuditHistoryStatus','error','操作履歴を取得できませんでした。更新後に再度お試しください。');}}
+  finally{if(n===historyEpoch){loading=false;if(detail.open){historyRefresh.disabled=false;$('d1AuditPeriod').disabled=$('d1AuditGroup').disabled=false;$('d1AuditNext').disabled=!cursor;}}}
  }
- open.addEventListener('click',()=>{if(!allowed)return;$('d1AuditSearch').value='';dlg.showModal();void load();});$('d1AuditClose').addEventListener('click',()=>dlg.close());$('d1AuditSearch').addEventListener('input',renderMembers);refresh.addEventListener('click',()=>void load());
- $('d1AuditHistoryClose').addEventListener('click',()=>detail.close());$('d1AuditPeriod').addEventListener('change',()=>history(false));$('d1AuditGroup').addEventListener('change',()=>history(false));$('d1AuditNext').addEventListener('click',()=>history(true));historyRefresh.addEventListener('click',()=>history(false));$('d1AuditRecordSearch').addEventListener('input',()=>{if(member&&detail.open&&allowed)renderHistory();});
- detail.addEventListener('close',()=>{epoch++;loading=false;historyRefresh.disabled=false;member=null;cursor=null;records=[];expandedGroups.clear();$('d1AuditRecords').replaceChildren();});dlg.addEventListener('close',()=>{epoch++;membersLoading=false;refresh.disabled=false;members=[];$('d1AuditMembers').replaceChildren();});
- w.SMD1AuditUI=Object.freeze({setup(actor){allowed=actor?.developerAvailable===true;open.hidden=!allowed;open.disabled=!allowed;if(!allowed){if(detail.open)detail.close();if(dlg.open)dlg.close();records=[];expandedGroups.clear();}}});
+ function clearHistory(){historyEpoch++;loading=false;historyRefresh.disabled=false;member=null;cursor=null;records=[];expandedGroups.clear();$('d1AuditRecords').replaceChildren();}
+ function closeHistory(){clearHistory();if(detail.open)detail.close();}
+ function clearMembers(){membersEpoch++;membersLoading=false;refresh.disabled=false;members=[];$('d1AuditMembers').replaceChildren();}
+ function closeMembers(){closeHistory();clearMembers();if(dlg.open)dlg.close();}
+ open.addEventListener('click',()=>{if(!allowed)return;$('d1AuditSearch').value='';dlg.showModal();void load();});$('d1AuditClose').addEventListener('click',closeMembers);$('d1AuditSearch').addEventListener('input',renderMembers);refresh.addEventListener('click',()=>void load());
+ $('d1AuditHistoryClose').addEventListener('click',closeHistory);$('d1AuditPeriod').addEventListener('change',()=>history(false));$('d1AuditGroup').addEventListener('change',()=>history(false));$('d1AuditNext').addEventListener('click',()=>history(true));historyRefresh.addEventListener('click',()=>history(false));$('d1AuditRecordSearch').addEventListener('input',()=>{if(member&&detail.open&&allowed)renderHistory();});
+ detail.addEventListener('close',()=>{if(!detail.open)clearHistory();});dlg.addEventListener('close',()=>{if(!dlg.open){closeHistory();clearMembers();}});
+ w.SMD1AuditUI=Object.freeze({setup(actor){allowed=actor?.developerAvailable===true;open.hidden=!allowed;open.disabled=!allowed;if(!allowed)closeMembers();}});
 })(window);
 
 (function(w){

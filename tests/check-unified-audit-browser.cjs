@@ -14,7 +14,7 @@ window.SMD1Transport={call:async(path,b)=>{calls.push([path,b]);if(path.endsWith
 `;
 const runner=String.raw`(async()=>{
  const $=id=>document.getElementById(id),check=(v,m)=>{if(!v)throw Error(m)},tick=()=>new Promise(r=>setTimeout(r,25)),list=$('d1AuditRecords'),dlg=$('d1AuditHistoryDialog');
- const wait=async(fn)=>{for(let i=0;i<120;i++){if(fn())return;await tick()}throw Error('timeout')};
+ let step=0;const wait=async(fn)=>{const current=++step;for(let i=0;i<120;i++){if(fn())return;await tick()}throw Error('timeout stage '+current)};
  const pick=t=>[...$('d1AuditMembers').querySelectorAll('button')].find(b=>b.querySelector('strong').textContent===t).click();
  try{
  SMD1AuditUI.setup({developerAvailable:false});check($('d1AuditOpen').hidden,'hidden without developer');

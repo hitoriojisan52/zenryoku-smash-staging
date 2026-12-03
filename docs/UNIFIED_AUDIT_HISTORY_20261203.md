@@ -19,3 +19,7 @@
 - 更新ボタンをタイトル右の閉じる左に配置、検索は読み込み済みと明示、日付区切り、折畳みサマリの対象日程、ページ追加時の開閉状態、エラー再試行、権限解除の画面消去を改善。新規Chromium回帰を既存CIへ結線。
 - 索引確認: baseline migrations/0002とphase38、Smash/entry schemaを照合。多くの専用履歴に時刻＋actor索引がない。LIMITは返却件数制限で読取行数上限の証明ではない。D1 rows_read/rows_written、必要索引と既存本番スキーマの影響を別途評価し、無断DDL・大量計測は禁止。
 - 業務操作棚卸し: auth-bff の memberWrites/collectionWrites/participationWrites/matchWrites/receiptManagementWrites/mySmashWrites、個別 schedule add/edit/confirm/delete、ledger/change、receipt/upload、tournament/change/cancel照合、entry writes document-save/profile/rank/notice/tournament/application、developer enrollment/PIN/passphrase/group config、setup、cron/notifications を確認。read-only・mark・認証セッションは対象外候補。追加調査の残: 自動申請/初期化の帰属、個別の失敗/結果不明・通知明細、未知新規API検出の機械化。旧47 GAS_ONLY・大会休止・本番不変。
+
+### 第3改善：画面終了競合（2026-12-03）
+- 2回目head 22401a76: schema/継続性3/4成功、業務CI 47001445736のChromium timeout。ローカルChromiumの架空データ・最小DOMで同じシナリオを再現（stage 11）。前の詳細dialogの遅延closeイベントが次の詳細をクリアする競合。修正: 一覧と詳細の読取世代分離、明示的終了時の同期クリア、再表示時の遅延close無視、切断されたdetailsのtoggle無視。架空データのローカルChromium14段階成功。CI本体・実機とは区別。
+- 最新main c6bbdad7 (#836) の新30%注意・既存NO_DATA/通常配備90%/排他等を維持。未統合。UTC日次境界後の現枠・読取量の予測未確認、追加配備/実DB操作なし。3回目CIと対象版・並行作業の照合、実枠、読取計画が統合/配備前の条件。ユーザー再承認不要（本番は別承認）。
