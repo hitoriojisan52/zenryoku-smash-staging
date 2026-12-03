@@ -234,7 +234,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
  const lockedRow=row(other.rowId),ledgerCount=s.prepare('SELECT COUNT(*) n FROM operation_audit').get().n;
  await assert.rejects(()=>changeLedger({...v2args,body:{action:'edit',kind:'reimbursement',rowId:other.rowId,expectedVersion:lockedRow.version,operationId:'OP-PENDING-EDIT-01',date:'2026-11-24',item:'架空支出',payee:'架空',amount:200}}),e=>e.code==='conflict'&&e.detail==='LEDGER_RECEIPT_PENDING');
  assert.deepEqual(row(other.rowId),lockedRow);assert.equal(s.prepare('SELECT COUNT(*) n FROM operation_audit').get().n,ledgerCount);
- await assert.rejects(()=>preflightReceipt({...v2args,body:{rowId:other.rowId,expectedVersion:lockedRow.version}}),e=>e.code==='conflict'&&e.detail==='RECEIPT_PENDING');
+ await assert.rejects(()=>preflightReceipt({...v2args,store:{...v2store,probe},body:{rowId:other.rowId,expectedVersion:lockedRow.version}}),e=>e.code==='conflict'&&e.detail==='RECEIPT_PENDING');
  console.log('Receipt pending pre-write classification: ledger and upload reject without audit or finance mutation PASS');
  const afterAudit=s.prepare("SELECT * FROM operation_audit WHERE operation IN ('receipt.claim','receipt.attach','receipt.abort','receipt.trash.claim','receipt.trash.done','ledger.change')").all(),afterRows=s.prepare('SELECT row_id,kind,status,version,receipt_file_id FROM ledger_rows').all();
  assert.equal((await verifyReceiptWitness({...witnessInput,ledgers:afterRows,audits:afterAudit,trashGuardsInstalled:true})).pending,1);

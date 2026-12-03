@@ -106,8 +106,8 @@
  // guards still serialize against every pending claim and current row version.
  function receiptForRow(a,rowId){
   const legacy=receiptJournal();
-  if(!a.receiptPreflightAvailable)return legacy?{key:receiptKey,p:legacy}:null;
   const k=scopedReceiptKey(rowId),p=receiptJournal(k);
+  if(!a.receiptPreflightAvailable){if(legacy&&p)throw receiptUnknown();return legacy?{key:receiptKey,p:legacy}:p?{key:k,p}:null;}
   if(legacy?.rowId===rowId&&p)throw receiptUnknown();
   return legacy?.rowId===rowId?{key:receiptKey,p:legacy}:p?{key:k,p}:null;
  }
