@@ -19,7 +19,7 @@ const {DatabaseSync}=require('node:sqlite');
  await require('./check-my-smash-image.cjs')();
  await require('./check-my-smash-image-client.cjs')();
  await require('./check-my-smash-marks.cjs')();
- const {handleAppNativeBff:handle,handleAppNativeWorker:worker,provisionApprovedStage}=await import('../d1-staging/app-native/auth-bff.mjs');
+ const {handleAppNativeBff:handle,handleAppNativeWorker:worker,provisionApprovedStage,receiptLegacyCloseStage}=await import('../d1-staging/app-native/auth-bff.mjs');
  const {autoMemberPendingSql}=await import('../d1-staging/app-native/my-smash-member-init.mjs');
  let sql=new DatabaseSync(':memory:');sql.exec('PRAGMA foreign_keys=ON');
  const root=path.resolve(__dirname,'..');
@@ -1705,6 +1705,17 @@ const {DatabaseSync}=require('node:sqlite');
   for(const route of routes){assert.equal((await invoke(route,head,receiptEnv)).status,404);assert.equal((await invoke(route,lh,on)).status,401);assert.equal((await invoke(route,{...head,origin:'https://foreign.invalid'},on)).status,403);assert.equal((await invoke(route,headers(devLogin),on)).status,403);}
   assert.equal((await session(devLogin,receiptEnv)).receiptManagementAvailable,undefined);
   assert.equal((await session(devLogin,on)).receiptManagementAvailable,true);
+  // Even a mistaken enable flag must never expose the closure outside the exact staging context.
+  const closeFlags={...on,ZS_APP_STAGE_RECEIPT_ENABLED:'true',APP_NATIVE_RECEIPT_RECOVERY_V2:'true',APP_NATIVE_RECEIPT_LEGACY_CLOSE_ENABLED:'true'};
+  const closeBody={operationId:'OP-SYN-LEGACY-CLOSE',confirm:'close_legacy_unknown'};
+  assert.equal((await invoke('review-close',head,on,closeBody)).status,404);
+  assert.equal((await invoke('review-close',head,closeFlags,closeBody)).status,404);
+  assert.equal((await invoke('review-close',lh,closeFlags,closeBody)).status,404);
+  const stageContext={receiptEnabled:true,clientId:'2012771887',origin:'https://zenryoku-smash-app-native-business-stage.fictional.workers.dev'};
+  assert.equal(receiptLegacyCloseStage(closeFlags,stageContext),true);
+  for(const flag of ['ZS_APP_STAGE_RECEIPT_ENABLED','APP_NATIVE_RECEIPT_RECOVERY_V2','APP_NATIVE_RECEIPT_MANAGEMENT_ENABLED','APP_NATIVE_RECEIPT_LEGACY_CLOSE_ENABLED'])for(const value of [undefined,'false','TRUE'])assert.equal(receiptLegacyCloseStage({...closeFlags,[flag]:value},stageContext),false,flag);
+  for(const candidate of [{...stageContext,receiptEnabled:false},{...stageContext,clientId:'2012934945'},{...stageContext,origin:origin},{...stageContext,origin:stageContext.origin+'.evil.invalid'}])assert.equal(receiptLegacyCloseStage(closeFlags,candidate),false);
+  console.log('Legacy receipt closure BFF candidate: default off, wrong environment and incomplete gate refused PASS');
   // OIDC and LIFF sessions of the same enrolled member share live authority.
   assert.equal((await session(oidcDev,on)).developerAvailable,true);
   try{
