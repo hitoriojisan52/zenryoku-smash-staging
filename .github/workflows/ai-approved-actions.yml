@@ -1,5 +1,5 @@
 name: AI approved offline Actions gateway
-run-name: "${{ github.event.issue.number == 745 && github.event.comment.user.id == 357278270 && startsWith(github.event.comment.body, format('ZS_STAGE_D1_QUOTA_V1 {0} ', github.sha)) && format('ZS stage quota request {0} {1}', github.event.comment.id, github.event.comment.body) || (github.event.issue.number == 789 && github.event.comment.user.id == 357278270 && github.event.comment.body == format('ZS_ACTIONS_OFFLINE_V1 continuity {0}', github.sha) && format('ZS approved offline request {0}', github.event.comment.id) || 'ZS ignored event') }}"
+run-name: "${{ github.event.issue.number == 745 && github.event.comment.user.id == 357278270 && (startsWith(github.event.comment.body, format('ZS_STAGE_D1_QUOTA_V1 {0} ', github.sha)) || startsWith(github.event.comment.body, format('ZS_STAGE_WORKER_USAGE_V1 {0} ', github.sha))) && format('ZS stage quota request {0} {1}', github.event.comment.id, github.event.comment.body) || (github.event.issue.number == 789 && github.event.comment.user.id == 357278270 && github.event.comment.body == format('ZS_ACTIONS_OFFLINE_V1 continuity {0}', github.sha) && format('ZS approved offline request {0}', github.event.comment.id) || 'ZS ignored event') }}"
 on:
   issue_comment:
     types: [created]
@@ -51,7 +51,7 @@ jobs:
       !github.event.issue.pull_request &&
       github.event.comment.user.id == 357278270 &&
       github.event.comment.author_association == 'OWNER' &&
-      startsWith(github.event.comment.body, format('ZS_STAGE_D1_QUOTA_V1 {0} ', github.sha)) &&
+      (startsWith(github.event.comment.body, format('ZS_STAGE_D1_QUOTA_V1 {0} ', github.sha)) || startsWith(github.event.comment.body, format('ZS_STAGE_WORKER_USAGE_V1 {0} ', github.sha))) &&
       github.run_attempt == '1' &&
       github.ref == 'refs/heads/main'
     concurrency:
@@ -70,6 +70,14 @@ jobs:
         with:
           node-version: '22'
       - name: Verify exact request and observe only account D1 Analytics
+        if: startsWith(github.event.comment.body, 'ZS_STAGE_D1_QUOTA_V1 ')
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ZS_APP_STAGE_ACCOUNT_ID: ${{ vars.ZS_APP_STAGE_ACCOUNT_ID }}
+          ZS_APP_STAGE_ANALYTICS_TOKEN: ${{ secrets.ZS_APP_STAGE_ANALYTICS_TOKEN }}
+        run: node scripts/shared-quota-request.cjs
+      - name: Verify exact request and observe only account Worker Analytics
+        if: startsWith(github.event.comment.body, 'ZS_STAGE_WORKER_USAGE_V1 ')
         env:
           GITHUB_TOKEN: ${{ github.token }}
           ZS_APP_STAGE_ACCOUNT_ID: ${{ vars.ZS_APP_STAGE_ACCOUNT_ID }}

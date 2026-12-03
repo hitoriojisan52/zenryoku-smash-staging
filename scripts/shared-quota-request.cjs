@@ -1,27 +1,28 @@
 'use strict';
-// Fixed stage D1 Analytics observation only. No SQL, deployment, recovery,
-// Worker request usage inference, new credentials, or authority to pass a live gate.
+// Fixed stage D1 or Worker Analytics observation only. One explicit operation per request.
+// Worker adaptive counts are advisory, never exact billing or deployment permission.
 const {createHash}=require('node:crypto');
 const {checkQuota,ordinaryQuotaFailureCode}=require('./d1-quota-preflight.cjs');
 const {createMainProof}=require('./ai-approved-actions.cjs');
+const {checkWorkerAnalytics}=require('./shared-worker-analytics.cjs');
 const repo='hitoriojisan52/zenryoku-smash-staging',repoId=1459765623,owner='hitoriojisan52',ownerId=357278270,issue=745;
 const workflow='.github/workflows/ai-approved-actions.yml';
-const prefix='ZS_STAGE_D1_QUOTA_V1';
+const prefix='ZS_STAGE_D1_QUOTA_V1',workerPrefix='ZS_STAGE_WORKER_USAGE_V1';
 const fail=code=>{throw Error('ZS_STAGE_QUOTA_REQUEST_'+code)};
 const sha=v=>typeof v==='string'&&/^[a-f0-9]{40}$/.test(v);
 const id=v=>Number.isSafeInteger(v)&&v>0;
 const integer=v=>typeof v==='string'&&/^[1-9][0-9]*$/.test(v)&&id(Number(v))?Number(v):null;
 const slot=at=>new Date(Math.floor(at/1800000)*1800000).toISOString().slice(0,16)+'Z';
-const command=(revision,at)=>prefix+' '+revision+' '+slot(at);
+const command=(revision,at,kind='d1')=>{if(!['d1','worker'].includes(kind))fail('KIND');return (kind==='d1'?prefix:workerPrefix)+' '+revision+' '+slot(at);};
 const title=(requestId,body)=>'ZS stage quota request '+requestId+' '+body;
-const cmdPattern=/^ZS_STAGE_D1_QUOTA_V1 [a-f0-9]{40} \d{4}-\d\d-\d\dT\d\d:(?:00|30)Z$/;
-const runPattern=/^ZS stage quota request [1-9][0-9]* ZS_STAGE_D1_QUOTA_V1 [a-f0-9]{40} \d{4}-\d\d-\d\dT\d\d:(?:00|30)Z$/;
+const cmdPattern=/^(?:ZS_STAGE_D1_QUOTA_V1|ZS_STAGE_WORKER_USAGE_V1) [a-f0-9]{40} \d{4}-\d\d-\d\dT\d\d:(?:00|30)Z$/;
+const runPattern=/^ZS stage quota request [1-9][0-9]* (?:ZS_STAGE_D1_QUOTA_V1|ZS_STAGE_WORKER_USAGE_V1) [a-f0-9]{40} \d{4}-\d\d-\d\dT\d\d:(?:00|30)Z$/;
 function validateEvent(env,event,now=Date.now()){
  const rev=env?.GITHUB_SHA,run=integer(env?.GITHUB_RUN_ID),c=event?.comment,i=event?.issue;
  if(!sha(rev)||!run||env.GITHUB_ACTIONS!=='true'||env.RUNNER_ENVIRONMENT!=='github-hosted'||env.GITHUB_REPOSITORY!==repo||env.GITHUB_REPOSITORY_ID!==String(repoId)||env.GITHUB_ACTOR!==owner||env.GITHUB_ACTOR_ID!==String(ownerId)||env.GITHUB_EVENT_NAME!=='issue_comment'||env.GITHUB_REF!=='refs/heads/main'||env.GITHUB_RUN_ATTEMPT!=='1'||env.GITHUB_JOB!=='quota'||env.GITHUB_WORKFLOW_REF!==repo+'/'+workflow+'@refs/heads/main'||env.GITHUB_WORKFLOW_SHA!==rev)fail('EXECUTION');
- const at=Date.parse(c?.created_at);
- if(event?.action!=='created'||event.repository?.id!==repoId||event.repository?.full_name!==repo||event.sender?.id!==ownerId||event.sender?.login!==owner||i?.number!==issue||i.state!=='open'||i.pull_request!=null||!id(c?.id)||c.user?.id!==ownerId||c.user?.login!==owner||c.author_association!=='OWNER'||!Number.isFinite(at)||!Number.isFinite(now)||at>now||now-at>600000||new Date(at).toISOString().slice(0,10)!==new Date(now).toISOString().slice(0,10)||c.created_at!==c.updated_at||c.body!==command(rev,at))fail('EVENT');
- return Object.freeze({revision:rev,runId:run,requestId:c.id,body:c.body,created:c.created_at,at,day:new Date(at).toISOString().slice(0,10),slot:slot(at)});
+ const at=Date.parse(c?.created_at),kind=typeof c?.body==='string'&&c.body.startsWith(workerPrefix+' ')?'worker':'d1';
+ if(event?.action!=='created'||event.repository?.id!==repoId||event.repository?.full_name!==repo||event.sender?.id!==ownerId||event.sender?.login!==owner||i?.number!==issue||i.state!=='open'||i.pull_request!=null||!id(c?.id)||c.user?.id!==ownerId||c.user?.login!==owner||c.author_association!=='OWNER'||!Number.isFinite(at)||!Number.isFinite(now)||at>now||now-at>600000||new Date(at).toISOString().slice(0,10)!==new Date(now).toISOString().slice(0,10)||c.created_at!==c.updated_at||c.body!==command(rev,at,kind))fail('EVENT');
+ return Object.freeze({kind,revision:rev,runId:run,requestId:c.id,body:c.body,created:c.created_at,at,day:new Date(at).toISOString().slice(0,10),slot:slot(at)});
 }
 const commentsPath=req=>'/issues/745/comments?since='+encodeURIComponent(req.day+'T00:00:00Z')+'&per_page=100&page=1';
 const runsPath=req=>'/actions/workflows/ai-approved-actions.yml/runs?event=issue_comment&actor='+owner+'&created='+req.day+'&per_page=100&page=1';
@@ -97,10 +98,11 @@ async function observe({env,event,proveMain,fetcher=fetch,analyticsFetcher=fetch
  if(typeof account!=='string'||!/^[a-f0-9]{32}$/i.test(account)||typeof token!=='string'||!/^\S{20,500}$/.test(token))fail('ANALYTICS_CONFIG');
  const queue=await readQueueSnapshot({token:env.GITHUB_TOKEN,req,at:clock(),fetcher});
  emitQueue(queue);
+ if(await proveMain(req.revision)!==true)fail('MAIN_CHANGED');
  const at=clock();
  validateEvent(env,event,at);
- if(await proveMain(req.revision)!==true)fail('MAIN_CHANGED');
  const identity={scope:'stage',accountKey:createHash('sha256').update('ZS-stage-quota-v1:'+account.toLowerCase()).digest('hex'),day:req.day,observedAt:new Date(at).toISOString(),revision:req.revision,requestId:req.requestId,runId:req.runId,remoteAuthorized:false};
+ if(req.kind==='worker')return {...identity,...await checkWorkerAnalytics({account,token,fetcher:analyticsFetcher,now:at})};
  try{
   const q=await checkQuota({account,token,fetcher:analyticsFetcher,now:at});
   return {...identity,state:'MEASURED',rowsRead:q.rowsRead,rowsWritten:q.rowsWritten};
@@ -111,9 +113,10 @@ async function main(){
  const p=env.GITHUB_EVENT_PATH;
  if(!p||fs.statSync(p).size>1024*1024)fail('EVENT');
  let event;try{event=JSON.parse(fs.readFileSync(p,'utf8'))}catch{fail('EVENT')}
- const q=await observe({env,event,proveMain:createMainProof(execFileSync),emitQueue:q=>console.log('ZS_STAGE_D1_QUOTA_QUEUE '+JSON.stringify(q))});
- console.log('ZS_STAGE_D1_QUOTA_OBSERVATION '+JSON.stringify(q));
- if(q.state!=='MEASURED')process.exitCode=1;
+ const kind=validateEvent(env,event).kind,marker=kind==='d1'?'ZS_STAGE_D1_QUOTA':'ZS_STAGE_WORKER_USAGE';
+ const q=await observe({env,event,proveMain:createMainProof(execFileSync),emitQueue:q=>console.log(marker+'_QUEUE '+JSON.stringify(q))});
+ console.log(marker+'_OBSERVATION '+JSON.stringify(q));
+ if(q.state!==(kind==='d1'?'MEASURED':'MEASURED_ESTIMATE'))process.exitCode=1;
 }
 if(require.main===module)main().catch(e=>{console.error(/^ZS_STAGE_QUOTA_REQUEST_[A-Z_]+$/.test(e?.message||'')?e.message:'ZS_STAGE_QUOTA_REQUEST_UNKNOWN');process.exitCode=1});
 module.exports={validateEvent,verifyRequests,verifyRuns,authorize,observe,command,title,commentsPath,runsPath,classifyQueue,readQueueSnapshot};
