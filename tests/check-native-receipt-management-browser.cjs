@@ -41,6 +41,13 @@ async function preflightClient(){
  const before=calls.filter(x=>x==='receipt/upload').length;await assert.rejects(()=>call('/api/receipt/upload',{...b,rowId:legacy.rowId,operationId:'OP-SYN-RECEIPT-07'}));assert.equal(calls.filter(x=>x==='receipt/upload').length,before);assert.equal(values.get('zs-receipt-pending-v1'),JSON.stringify(legacy));
  uploadFails=true;await assert.rejects(()=>call('/api/receipt/upload',{...b,rowId:'R-NEW-002',operationId:'OP-SYN-RECEIPT-08'}));assert.equal(values.size,2);uploadFails=false;
  await call('/api/receipt/upload',{...b,rowId:'R-NEW-003',operationId:'OP-SYN-RECEIPT-09'});assert.equal(values.size,2);
+ const uploadsBeforeClose=calls.filter(x=>x==='receipt/upload').length;
+ knownNoSave={status:'closed_unknown',operationId:legacy.operationId,rowId:'R-WRONG',expectedVersion:1};
+ await assert.rejects(()=>call('/api/receipt/upload',{...b,rowId:legacy.rowId,operationId:'OP-SYN-RECEIPT-10'}));assert.equal(values.size,2);
+ knownNoSave={...knownNoSave,rowId:legacy.rowId};
+ await assert.rejects(()=>call('/api/receipt/upload',{...b,rowId:legacy.rowId,operationId:'OP-SYN-RECEIPT-11'}),e=>e.code==='RECEIPT_CLOSED_UNKNOWN');
+ assert.equal(values.has('zs-receipt-pending-v1'),false);assert.equal(values.size,1);assert.equal(calls.filter(x=>x==='receipt/upload').length,uploadsBeforeClose);
+ console.log('Receipt legacy close: exact terminal clears only matching journal; no resend PASS');
  console.log('Receipt scoped journal: legacy remains, different row succeeds, same row refuses, two unknowns preserved PASS');
  console.log('Receipt preflight client: safe refusal/no journal, success, unknown and old journal no-resend PASS');
 }
@@ -51,8 +58,9 @@ window.SMDate={date:x=>x,dateTimeJst:x=>x};window.SMStageUX={isBusy:()=>false,ru
 window.SMReceiptPdf={clear(){},status(t){document.getElementById('receiptPdfStatus').textContent=t;},open:async()=>{window.pdfOpened=true;}};
 let a=(n,state,mode=null)=>({recordId:'RA-'+String(n).repeat(64),rowId:'R-fixture-'+n,date:'2026-11-24',kind:'reimbursement',recordedAt:'2026-11-24T00:00:00Z',state,fileName:'test.pdf',size:24,mode});
 window.items=[a(1,'eligible'),a(2,'eligible'),a(3,'used'),a(4,'protected'),a(5,'unknown','trash')];
+window.legacyPending=false;window.closeWrites=0;window.closeMode='eligible';window.closeLost=false;
 window.groupConfig={name:'架空グループ',version:1,registered:true,enabled:true};window.groupWrites=0; if(!crypto.randomUUID)Object.defineProperty(crypto,'randomUUID',{value:()=> '00000000-0000-4000-8000-000000000001'});
-window.SMD1Transport={call:async(path,b)=>{calls.push([path,b]);if(path.endsWith('group-config-save')){groupWrites++;if(b.expectedVersion!==groupConfig.version)throw Error('version');return groupConfig={name:b.name,version:groupConfig.version+1,registered:false,enabled:false};}if(path.endsWith('group-config'))return {...groupConfig};if(path.endsWith('review-list')){if(window.delayReview)return new Promise(resolve=>window.releaseReview=resolve);return {readOnly:true,records:[],next:null};}if(path.endsWith('manage-list')){if(window.listFail)throw Error('read failed');let records=b.after?items.slice(2):items.slice(0,2);return {records:JSON.parse(JSON.stringify(records)),next:b.after?null:items[1].recordId};}if(path.endsWith('manage-preview'))return {rowId:b.rowId,fileName:'test.pdf',mimeType:'application/pdf',base64:btoa('%PDF-1.4 fictional')};if(path.endsWith('manage-trash')){trashCount++;if(window.delayTrash)await new Promise(resolve=>window.releaseTrash=resolve);let x=items.find(x=>x.recordId===b.attachmentId);if(trashCount===failAt){x.state='unknown';x.mode='trash';throw Error('lost');}x.state='trashed';return {status:'trashed',attachmentId:b.attachmentId};}if(path.endsWith('manage-reconcile')){let x=items.find(x=>x.recordId===b.attachmentId);x.state='trashed';x.mode=null;return {status:'trashed',attachmentId:b.attachmentId};}throw Error('unexpected route');}};
+window.SMD1Transport={call:async(path,b)=>{calls.push([path,b]);if(path.endsWith('group-config-save')){groupWrites++;if(b.expectedVersion!==groupConfig.version)throw Error('version');return groupConfig={name:b.name,version:groupConfig.version+1,registered:false,enabled:false};}if(path.endsWith('group-config'))return {...groupConfig};if(path.endsWith('review-list')){if(window.delayReview)return new Promise(resolve=>window.releaseReview=resolve);return {readOnly:true,records:legacyPending?[{operationId:'OP-SYN-LEGACY-CLOSE',status:'pending',kind:'reimbursement',date:'2026-11-24',startedAt:'2026-11-24T00:00:00Z',replacement:false}]:[],next:null};}if(path.endsWith('review-inspect')){return {readOnly:true,operationId:b.operationId,status:closeMode==='eligible'?'unknown':'unverifiable',diagnostic:{observation:closeMode==='eligible'?'none':'ambiguous',fence:'unknown'},closeEligible:closeMode==='eligible'};}if(path.endsWith('review-close')){closeWrites++;if(b.operationId!=='OP-SYN-LEGACY-CLOSE'||b.confirm!=='close_legacy_unknown')throw Error('wrong body');if(closeLost)throw Error('lost');legacyPending=false;return {status:'closed_unknown',operationId:b.operationId,rowId:'R-fixture-close',expectedVersion:2};}if(path.endsWith('manage-list')){if(window.listFail)throw Error('read failed');let records=b.after?items.slice(2):items.slice(0,2);return {records:JSON.parse(JSON.stringify(records)),next:b.after?null:items[1].recordId};}if(path.endsWith('manage-preview'))return {rowId:b.rowId,fileName:'test.pdf',mimeType:'application/pdf',base64:btoa('%PDF-1.4 fictional')};if(path.endsWith('manage-trash')){trashCount++;if(window.delayTrash)await new Promise(resolve=>window.releaseTrash=resolve);let x=items.find(x=>x.recordId===b.attachmentId);if(trashCount===failAt){x.state='unknown';x.mode='trash';throw Error('lost');}x.state='trashed';return {status:'trashed',attachmentId:b.attachmentId};}if(path.endsWith('manage-reconcile')){let x=items.find(x=>x.recordId===b.attachmentId);x.state='trashed';x.mode=null;return {status:'trashed',attachmentId:b.attachmentId};}throw Error('unexpected route');}};
 `;
 const runner=String.raw`(async()=>{
  const $=id=>document.getElementById(id),check=(v,m)=>{if(!v)throw Error(m);},btn=(t)=>[...document.querySelectorAll('#d1ReceiptReviewDialog button')].find(b=>b.textContent===t),tick=()=>new Promise(r=>setTimeout(r,30)),has=t=>$('d1ReceiptReviewDialog').textContent.includes(t);
@@ -124,6 +132,28 @@ const runner=String.raw`(async()=>{
   check(trashCount===3&&!$('d1ReceiptReviewDialog').open,'no additional bulk request after revocation');
   return true;
  };
+ window.runLegacyCloseChecks=async()=>{
+  const enabled={role:'admin',receiptAvailable:true,receiptManagementAvailable:true,receiptLegacyCloseAvailable:true};
+  const inspectButton=()=>btn('保存先を照合'),closeButton=()=>btn('復旧処理を終了');
+  legacyPending=true;closeMode='eligible';
+  const reopen=async(actor=enabled)=>{
+   if($('d1ReceiptReviewDialog').open)$('d1ReceiptReviewClose').click();
+   await tick();SMD1ReceiptReview.setup(actor);$('d1ReceiptReviewOpen').click();
+   await waitFor(()=>inspectButton()&&closeButton(),'legacy review card');
+   check(closeButton().hidden,'closure not exposed before inspection');
+  };
+  await reopen({...enabled,receiptLegacyCloseAvailable:false});inspectButton().click();await waitFor(()=>has('保存されていないとは断定できません'),'default-off inspection');check(closeButton().hidden&&closeWrites===0,'flag off');
+  await reopen();closeMode='ambiguous';inspectButton().click();await waitFor(()=>has('整合性を確認できません'),'ambiguous inspection');check(closeButton().hidden,'ambiguous refused');
+  closeMode='eligible';inspectButton().click();await waitFor(()=>!closeButton().hidden,'eligible only');
+  closeButton().click();await waitFor(()=>$('d1SharedConfirm')?.open,'closure confirmation');check(closeWrites===0,'no write before explicit confirm');
+  $('d1SharedConfirm').querySelector('.btn-outline').click();await waitFor(()=>!$('d1SharedConfirm')&&!closeButton().disabled,'closure cancelled');check(closeWrites===0,'cancel no write');
+  closeButton().click();await waitFor(()=>$('d1SharedConfirm')?.open,'closure confirmation again');SMD1ReceiptReview.setup({...enabled,receiptLegacyCloseAvailable:false});await waitFor(()=>!$('d1SharedConfirm'),'revoked close dismissed');check(closeWrites===0&&!$('d1ReceiptReviewDialog').open,'revocation before confirmation');
+  await reopen();inspectButton().click();await waitFor(()=>!closeButton().hidden,'eligible after reopen');closeLost=true;closeButton().click();await waitFor(()=>$('d1SharedConfirm')?.open,'lost confirmation');$('d1SharedConfirm').querySelector('.btn-danger').click();
+  await waitFor(()=>has('終了結果を確認できません'),'lost response warning');check(closeWrites===1&&closeButton().hidden,'unknown cannot retry directly');await tick();check(closeWrites===1,'no automatic resend');
+  closeLost=false;await reopen();inspectButton().click();await waitFor(()=>!closeButton().hidden,'fresh explicit inspection');closeButton().click();await waitFor(()=>$('d1SharedConfirm')?.open,'fresh explicit confirmation');$('d1SharedConfirm').querySelector('.btn-danger').click();
+  await waitFor(()=>has('保存結果不明のまま復旧処理を終了しました')&&has('保存結果が不明な領収書はありません。'),'closure terminal and refreshed review');
+  check(closeWrites===2&&!legacyPending,'one explicit close after fresh observation');check(calls.filter(([route])=>route.endsWith('review-close')).length===2,'no duplicate close');return true;
+ };
  window.runGroupChecks=async()=>{
  $('d1ReceiptReviewClose').click();
  const actor={role:'admin',developerAvailable:true,notificationAvailable:true};
@@ -179,6 +209,7 @@ const html='<!doctype html><meta charset="utf-8"><style>'+assets['stage-ui.css']
  await command('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});await command('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
  assert.equal(await evaluate('document.getElementById("d1ReceiptManagementStatus").textContent'),'', 'trusted operation clears success');
  assert.equal(await evaluate('window.runRevocationChecks()'),true);
+ assert.equal(await evaluate('window.runLegacyCloseChecks()'),true);
  assert.equal(await evaluate('window.runGroupChecks()'),true);
  console.log('Receipt management Chromium: role/flag, paging, PDF viewer handoff, bulk stop, reconciliation without retry, permission loss, focus recovery, group confirmation PASS');
  }finally{if(ws)ws.close();if(chrome)chrome.kill('SIGKILL');await sleep(300);fs.rmSync(dir,{recursive:true,force:true});}

@@ -49,5 +49,9 @@ export function createReceiptGasStore({url,key,fetcher=fetch,clock=()=>Date.now(
   if(!m||Object.keys(m).length!==4||typeof m.fileName!=='string'||typeof m.mimeType!=='string'||!Number.isSafeInteger(m.size)||m.size<5||m.size>1500000||!HEX.test(m.sha256||'')||!f||typeof f.fileId!=='string'||!/^[A-Za-z0-9_-]{10,180}$/.test(f.fileId)||f.marker!==request.marker||f.folderVerified!==true||f.fileName!==m.fileName||f.mimeType!==m.mimeType||typeof f.base64!=='string')return false;
   return same(proof.proofMac,await sign('zs-receipt-stored-v2',JSON.stringify([2,request.marker,request.requestHash,f.fileId,m])));
  }
- return Object.freeze({verifyStoredProof,probeV2:()=>call('probe-v2',{}),createV2:p=>call('create-v2',p),observeV2:p=>call('recovery-proof-v2',p),verifyNoSaveProof,bootstrap:()=>call('bootstrap',{}),probe:()=>call('probe',{}),create:p=>call('create',p),read:p=>call('read',p),find:p=>call('find',p),trashCheck:p=>call('trash-check',p),trash:p=>call('trash',p),trashState:p=>call('trash-state',p)});
+ async function verifyLegacyCloseProof(request,proof){
+  if(!request||!HEX.test(request.marker||'')||!HEX.test(request.requestHash||'')||!proof||Object.keys(proof).length!==6||proof.protocol!==1||proof.status!=='closed_unknown'||proof.marker!==request.marker||proof.requestHash!==request.requestHash||proof.reason!=='ADMIN_CLOSE_NO_FILE_OBSERVED'||!HEX.test(proof.proofMac||''))return false;
+  return same(proof.proofMac,await sign('zs-receipt-legacy-close-v1',JSON.stringify([1,request.marker,request.requestHash,proof.reason])));
+ }
+ return Object.freeze({verifyLegacyCloseProof,closeLegacy:p=>call('close-legacy',p),probeClose:()=>call('probe-close',{}),verifyStoredProof,probeV2:()=>call('probe-v2',{}),createV2:p=>call('create-v2',p),observeV2:p=>call('recovery-proof-v2',p),verifyNoSaveProof,bootstrap:()=>call('bootstrap',{}),probe:()=>call('probe',{}),create:p=>call('create',p),read:p=>call('read',p),find:p=>call('find',p),trashCheck:p=>call('trash-check',p),trash:p=>call('trash',p),trashState:p=>call('trash-state',p)});
 }

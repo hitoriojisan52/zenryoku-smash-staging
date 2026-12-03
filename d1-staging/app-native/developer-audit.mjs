@@ -9,7 +9,7 @@ const idOk=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{3,100}$/.test(x);
 const labels=Object.freeze({
  'setup.admin':'初期管理者登録','setup.opening':'初期残高登録','schedule.add':'練習日程追加','schedule.edit':'練習日程修正','schedule.confirm':'練習日程確定','schedule.delete':'練習日程削除','schedule.auto':'日程自動確定',
  'attendance.submit':'参加連絡','participant.change':'参加者管理','visitor.request':'ビジター申請','visitor.decide':'ビジター審査','visitor.modify':'ビジター申請変更',
- 'payment':'集金チェック変更','category':'集金区分変更','adjustment':'当日補正','expense':'当日支出','cash.save':'現金確認保存','ledger.change':'全体収支管理','receipt.claim':'領収書登録準備','receipt.attach':'領収書添付','receipt.abort':'領収書未保存確定','receipt.trash.claim':'旧領収書の削除準備','receipt.trash.done':'旧領収書の削除確認','match.change':'対戦表操作','match.share.issue':'閲覧リンク発行','match.share.revoke':'閲覧リンク解除',
+ 'payment':'集金チェック変更','category':'集金区分変更','adjustment':'当日補正','expense':'当日支出','cash.save':'現金確認保存','ledger.change':'全体収支管理','receipt.claim':'領収書登録準備','receipt.attach':'領収書添付','receipt.abort':'領収書未保存確定','receipt.close':'領収書復旧処理終了','receipt.trash.claim':'旧領収書の削除準備','receipt.trash.done':'旧領収書の削除確認','match.change':'対戦表操作','match.share.issue':'閲覧リンク発行','match.share.revoke':'閲覧リンク解除',
  'member.apply':'利用申請','member.manage.decide':'利用申請審査','member.manage.manual_register':'本番環境移行ツール・利用者登録','member.manage.edit':'利用者修正','member.manage.role':'利用者権限変更','member.manage.withdraw':'退会処理','developer.enroll':'開発者初回登録','developer.self_role':'自身の権限切替','developer.pin_change':'パスフレーズ変更','notification.setting':'LINE通知設定変更'
 });
 const actionLabels=Object.freeze({add:'追加',create:'作成',edit:'修正',delete:'削除',confirm:'確定',unlock:'確定解除',approve:'承認',reject:'却下',restore:'復旧',start:'試合開始',next:'次の試合',undo:'取り消し',finish:'終了',groups:'固定グループ変更',courts:'コート変更',regenerate:'再作成',pending:'承認待ち',approved:'承認済み',rejected:'却下済み',withdrawn:'申請取消',attend:'参加',undecided:'未定',absent:'欠席',member:'メンバー',student:'学生',visitor:'ビジター',shuttle:'シャトル担当',duty:'当番担当',admin:'管理者',developer:'開発者'});
@@ -35,6 +35,7 @@ function describe(x){
  const a=v?.response||{},before=v?.before||{},after=v?.after||{};
  let label=labels[x.operation]||'記録済み業務操作',details=[];
  const push=(k,val)=>{if(val)details.push(k+'：'+val);};
+ if(x.operation==='receipt.close')push('状態',v?.protocol===1&&v?.status==='closed_unknown'?'保存結果不明のまま終了':'終了記録の照合が必要');
  if(x.operation==='developer.pin_change'||x.operation==='developer.enroll')return {at:time(x.timestamp_raw),label,details:[]};
  if(x.operation==='notification.setting'){push('通知区分',a.kind==='group'?'グループ':a.kind==='follow'?'個別フォロー':a.kind==='application'?'利用申請':a.kind==='visitor'?'ビジター申請':'');push('設定',typeof a.enabled==='boolean'?(a.enabled?'ON':'OFF'):'');}
  if(x.operation==='developer.self_role'){const from=category(a.from),to=category(a.to);if(from&&to)details.push(from+' → '+to);}
@@ -57,7 +58,7 @@ export async function readAuditHistory({db,verifiedLineSubject:sub,body:b,develo
  if(!developerEnabled)fail('forbidden');
  if(b?.version===2)return readAuditHistoryV2({db,sub,b,now});
  if(!b||Object.keys(b).length!==4||!idOk(b.memberId)||!['30','all'].includes(b.period)||!['all','attendance','visitor','finance','schedule','match','member','developer'].includes(b.group)||!(b.before===null||Number.isSafeInteger(b.before)&&b.before>0))fail('invalid_input');
- const groups={attendance:['attendance.submit','participant.change'],visitor:['visitor.request','visitor.decide','visitor.modify'],finance:['payment','category','adjustment','expense','cash.save','ledger.change','receipt.claim','receipt.attach','receipt.abort','receipt.trash.claim','receipt.trash.done'],schedule:['schedule.add','schedule.edit','schedule.confirm','schedule.delete','schedule.auto'],match:['match.change','match.share.issue','match.share.revoke'],member:['member.apply','member.manage.manual_register','member.manage.decide','member.manage.edit','member.manage.role','member.manage.withdraw','notification.setting'],developer:['developer.enroll','developer.self_role','developer.pin_change']};
+ const groups={attendance:['attendance.submit','participant.change'],visitor:['visitor.request','visitor.decide','visitor.modify'],finance:['payment','category','adjustment','expense','cash.save','ledger.change','receipt.claim','receipt.attach','receipt.abort','receipt.close','receipt.trash.claim','receipt.trash.done'],schedule:['schedule.add','schedule.edit','schedule.confirm','schedule.delete','schedule.auto'],match:['match.change','match.share.issue','match.share.revoke'],member:['member.apply','member.manage.manual_register','member.manage.decide','member.manage.edit','member.manage.role','member.manage.withdraw','notification.setting'],developer:['developer.enroll','developer.self_role','developer.pin_change']};
  const ops=groups[b.group]||[],cutoff=b.period==='30'?new Date(now.getTime()-30*86400000).toISOString():'';
  const rows=await read(db,sub,q(db,"SELECT o.rowid AS cursor,o.operation,o.timestamp_raw,o.result_json,p.practice_date,p.place,COALESCE(v.name,t.display_name,att.display_name) AS target_name,l.label AS ledger_label FROM operation_audit o LEFT JOIN practices p ON p.practice_id=json_extract(o.result_json,'$.response.practiceId') OR (o.operation LIKE 'schedule.%' AND p.practice_id=o.target_id) LEFT JOIN visitor_requests v ON o.operation LIKE 'visitor.%' AND v.request_id=o.target_id LEFT JOIN members t ON t.member_id=json_extract(o.result_json,'$.response.participantId') OR (o.operation LIKE 'member.manage.%' AND t.member_id=o.target_id) LEFT JOIN attendances att ON att.practice_id=json_extract(o.result_json,'$.response.practiceId') AND att.participant_id=json_extract(o.result_json,'$.response.participantId') LEFT JOIN ledger_rows l ON o.operation='ledger.change' AND l.row_id=o.target_id WHERE o.actor_member_id=? AND EXISTS(SELECT 1 FROM (" +memberSource(db)+") u WHERE u.member_id=o.actor_member_id) AND o.timestamp_raw>=? AND (? IS NULL OR o.rowid<?)"+(ops.length?" AND o.operation IN ("+ops.map(()=>'?').join(',')+")":"")+" ORDER BY o.rowid DESC LIMIT 51",b.memberId,cutoff,b.before,b.before,...ops));
  const page=rows.slice(0,50);if(page.some(x=>!Number.isSafeInteger(x.cursor)||!time(x.timestamp_raw)))fail('unavailable');
@@ -71,7 +72,7 @@ export async function readAuditHistory({db,verifiedLineSubject:sub,body:b,develo
 const coreGroupsV2=Object.freeze({
  attendance:['attendance.submit','participant.change','attendance.auto_absent'],
  visitor:['visitor.request','visitor.decide','visitor.modify'],
- finance:['payment','category','adjustment','expense','cash.save','ledger.change','receipt.claim','receipt.attach','receipt.abort','receipt.trash.claim','receipt.trash.done','setup.opening'],
+ finance:['payment','category','adjustment','expense','cash.save','ledger.change','receipt.claim','receipt.attach','receipt.abort','receipt.close','receipt.trash.claim','receipt.trash.done','setup.opening'],
  schedule:['schedule.add','schedule.edit','schedule.confirm','schedule.delete','schedule.auto'],
  match:['match.change','match.share.issue','match.share.revoke','match.restore'],
  member:['member.apply','member.manage.manual_register','member.manage.decide','member.manage.edit','member.manage.role','member.manage.withdraw','setup.admin'],
@@ -138,7 +139,7 @@ export function buildAuditV2Query(db,b,now=new Date(),entryPresent=true){
   const actorName="COALESCE((SELECT m.display_name FROM members m WHERE m.member_id=o.actor_member_id),(SELECT h.display_name FROM withdrawal_history h WHERE h.member_id=o.actor_member_id AND h.state='completed' ORDER BY h.rowid DESC LIMIT 1))";
   const targetName="COALESCE((SELECT m.display_name FROM members m WHERE m.member_id=o.target_id),(SELECT h.display_name FROM withdrawal_history h WHERE h.member_id=o.target_id AND h.state='completed' ORDER BY h.rowid DESC LIMIT 1))";
   const projection=core?"p.practice_date,p.place,COALESCE(v.name,t.display_name,att.display_name) AS target_name,l.label AS ledger_label,"+
-  "CASE WHEN receipt_start.operation_id IS NULL THEN NULL WHEN receipt_end.operation_id IS NULL THEN 'unknown' WHEN receipt_end.target_id=receipt_start.target_id AND json_extract(receipt_end.result_json,'$.claimId')=receipt_start.operation_id AND ((o.operation='receipt.claim' AND receipt_end.operation='receipt.attach' AND receipt_end.actor_member_id=receipt_start.actor_member_id AND json_extract(receipt_end.result_json,'$.response.receiptAttached')=1) OR (o.operation='receipt.trash.claim' AND receipt_end.operation='receipt.trash.done' AND json_extract(receipt_end.result_json,'$.status')='trashed')) THEN 'recorded' WHEN o.operation='receipt.claim' AND receipt_end.operation='receipt.abort' AND receipt_end.target_id=receipt_start.target_id AND receipt_end.actor_member_id=receipt_start.actor_member_id AND json_extract(receipt_start.result_json,'$.protocol')=2 AND json_extract(receipt_end.result_json,'$.protocol')=2 AND json_extract(receipt_end.result_json,'$.status')='not_saved' AND json_extract(receipt_end.result_json,'$.claimId')=receipt_start.operation_id AND json_extract(receipt_end.result_json,'$.requestHash')=json_extract(receipt_start.result_json,'$.requestHash') AND json_extract(receipt_end.result_json,'$.marker')=json_extract(receipt_start.result_json,'$.marker') THEN 'not_saved' ELSE 'inconsistent' END AS receipt_state":"NULL AS practice_date,NULL AS place,"+(target?targetName:"NULL")+" AS target_name,NULL AS ledger_label,NULL AS receipt_state";
+  "receipt_start.operation_id AS receipt_start_id,receipt_end.operation_id AS receipt_end_id,receipt_end.operation AS receipt_end_operation,receipt_end.target_id AS receipt_end_target,receipt_end.actor_member_id AS receipt_end_actor,receipt_end.timestamp_raw AS receipt_end_at,receipt_end.result_json AS receipt_end_json":"NULL AS practice_date,NULL AS place,"+(target?targetName:"NULL")+" AS target_name,NULL AS ledger_label,NULL AS receipt_start_id,NULL AS receipt_end_id,NULL AS receipt_end_operation,NULL AS receipt_end_target,NULL AS receipt_end_actor,NULL AS receipt_end_at,NULL AS receipt_end_json";
   const joins=core?(
   "LEFT JOIN operation_audit receipt_start ON o.source='core' AND o.operation IN ('receipt.claim','receipt.trash.claim') AND receipt_start.rowid=o.cursor "+
   "LEFT JOIN operation_audit receipt_end ON receipt_end.operation_id=json_extract(receipt_start.result_json,'$.terminalId') "+
@@ -165,6 +166,21 @@ export function mergeAuditV2Rows(queries,parts){
  const desc=(x,y)=>x===y?0:x>y?-1:1;
  return rows.sort((x,y)=>desc(x.timestamp_raw,y.timestamp_raw)||desc(x.source,y.source)||desc(x.cursor,y.cursor)).slice(0,51);
 }
+// Display-only matching of immutable history; never authorizes a recovery.
+function receiptAuditState(x,c){
+ if(!x.receipt_start_id)return null;
+ if(!x.receipt_end_id)return 'unknown';
+ let t;try{t=JSON.parse(x.receipt_end_json);}catch{return 'inconsistent';}
+ if(!t||typeof t!=='object'||Array.isArray(t)||x.receipt_end_target!==x.target_id||t.claimId!==x.receipt_start_id)return 'inconsistent';
+ const sameActor=x.actor_member_id!==null&&x.receipt_end_actor===x.actor_member_id;
+ if(x.operation==='receipt.trash.claim')return x.receipt_end_operation==='receipt.trash.done'&&t.status==='trashed'?'recorded':'inconsistent';
+ if(x.receipt_end_operation==='receipt.attach'&&sameActor&&(t.response?.receiptAttached===true||t.response?.receiptAttached===1))return 'recorded';
+ const sameRequest=c.requestHash!=null&&c.marker!=null&&t.requestHash===c.requestHash&&t.marker===c.marker;
+ if(x.receipt_end_operation==='receipt.abort'&&sameActor&&c.protocol===2&&t.protocol===2&&t.status==='not_saved'&&sameRequest)return 'not_saved';
+ const hex=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
+ if(x.receipt_end_operation==='receipt.close'&&c.protocol===undefined&&t.protocol===1&&t.status==='closed_unknown'&&t.originalActor===x.actor_member_id&&typeof x.receipt_end_actor==='string'&&x.receipt_end_actor.length>0&&sameRequest&&x.receipt_end_id===c.terminalId&&t.version===c.version&&t.oldFileId===c.oldFileId&&t.reason==='ADMIN_CLOSE_NO_FILE_OBSERVED'&&hex(t.proofMac)&&hex(t.resultHash)&&Number.isFinite(Date.parse(x.receipt_end_at))&&Date.parse(x.receipt_end_at)>=Date.parse(x.timestamp_raw))return 'closed_unknown';
+ return 'inconsistent';
+}
 export function projectAuditV2(x){
  let v;try{v=JSON.parse(x.result_json);}catch{fail('unavailable');}
  if(!v||typeof v!=='object'||Array.isArray(v))fail('unavailable');
@@ -184,7 +200,7 @@ export function projectAuditV2(x){
   else if(op==='match.change'&&a.action==='next'&&idOk(a.practiceId))grouping('match.next|'+a.practiceId);
   if(op==='match.change'&&a.action==='restore')label='対戦表復旧';
   if(op==='attendance.auto_absent')push('出欠','欠席');
-  if(op==='receipt.claim'||op==='receipt.trash.claim'){const states={unknown:'完了記録なし・結果未確定',recorded:'完了記録あり',not_saved:'未保存終了記録あり',inconsistent:'完了記録の照合が必要'};push('状態',Object.hasOwn(states,x.receipt_state)?states[x.receipt_state]:'完了状態未確認');}
+  if(op==='receipt.claim'||op==='receipt.trash.claim'){const states={unknown:'完了記録なし・結果未確定',recorded:'完了記録あり',not_saved:'未保存終了記録あり',closed_unknown:'保存結果不明のまま復旧終了記録あり',inconsistent:'完了記録の照合が必要'};const state=receiptAuditState(x,v);push('状態',Object.hasOwn(states,state)?states[state]:'完了状態未確認');}
   if(op==='ledger.change'){const ledgerLabels={confirm:'全体収支確定',unlock:'全体収支確定解除',add:'全体収支追加',edit:'全体収支修正',delete:'全体収支削除'};if(Object.hasOwn(ledgerLabels,a.action))label=ledgerLabels[a.action];}
   if(op==='notification.business.claim'||op==='notification.business.result'){push('送信状態',status(v?.entry?.status));const k=v?.entry?.kind,kinds={application:'利用申請',visitor:'ビジター申請',decision:'ビジター審査結果'};push('通知区分',Object.hasOwn(kinds,k)?kinds[k]:'');if(Number.isSafeInteger(v?.entry?.count)&&v.entry.count>=0)push('対象',v.entry.count+'名');}
  }else if(source==='smash'){
@@ -251,6 +267,6 @@ export function auditReadWitnessSql(now=new Date(),entryPresent=false){
  return [...actor.queries,...system.queries].map(query=>{
   let index=0;const sql=query.sql.replace(/\?/g,()=>{const value=query.args[index++];if(value===null)return 'NULL';if(typeof value==='string'&&time(value))return "'"+value+"'";fail('unavailable','AUDIT_WITNESS_ARGUMENT');});
   if(index!==query.args.length)fail('unavailable','AUDIT_WITNESS_ARGUMENT');
-  return {source:query.source,sql:"SELECT COUNT(*) AS n,COUNT(DISTINCT cursor) AS unique_n,COALESCE(SUM(CASE WHEN cursor<=0 OR timestamp_raw IS NULL OR strftime('%Y-%m-%dT%H:%M:%S',timestamp_raw) IS NULL OR CASE WHEN json_valid(result_json) THEN json_type(result_json)<>'object' ELSE 1 END THEN 1 ELSE 0 END),0) AS invalid_n,COALESCE(SUM(LENGTH(COALESCE(actor_name,''))+LENGTH(COALESCE(target_name,''))+LENGTH(COALESCE(place,''))+LENGTH(COALESCE(practice_date,''))+LENGTH(COALESCE(ledger_label,''))+LENGTH(COALESCE(receipt_state,''))),0) AS projection_shape FROM ("+sql+")"};
+  return {source:query.source,sql:"SELECT COUNT(*) AS n,COUNT(DISTINCT cursor) AS unique_n,COALESCE(SUM(CASE WHEN cursor<=0 OR timestamp_raw IS NULL OR strftime('%Y-%m-%dT%H:%M:%S',timestamp_raw) IS NULL OR CASE WHEN json_valid(result_json) THEN json_type(result_json)<>'object' ELSE 1 END THEN 1 ELSE 0 END),0) AS invalid_n,COALESCE(SUM(LENGTH(COALESCE(actor_name,''))+LENGTH(COALESCE(target_name,''))+LENGTH(COALESCE(place,''))+LENGTH(COALESCE(practice_date,''))+LENGTH(COALESCE(ledger_label,''))+LENGTH(COALESCE(receipt_end_id,''))+LENGTH(COALESCE(receipt_end_json,''))),0) AS projection_shape FROM ("+sql+")"};
  });
 }

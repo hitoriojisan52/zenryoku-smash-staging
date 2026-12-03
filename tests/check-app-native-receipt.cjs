@@ -239,6 +239,35 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
  const afterAudit=s.prepare("SELECT * FROM operation_audit WHERE operation IN ('receipt.claim','receipt.attach','receipt.abort','receipt.trash.claim','receipt.trash.done','ledger.change')").all(),afterRows=s.prepare('SELECT row_id,kind,status,version,receipt_file_id FROM ledger_rows').all();
  assert.equal((await verifyReceiptWitness({...witnessInput,ledgers:afterRows,audits:afterAudit,trashGuardsInstalled:true})).pending,1);
  console.log('Receipt V2 runtime: exact schema gate, signed abort, lost response lookup, no replay, same-version retry, custody and legacy pending PASS');
+ // Legacy closure candidate on a separate fictional migration. It cannot
+ // operate on the 13-trigger live-compatible schema or a V2 claim.
+ const {closeLegacyReceipt}=await import('../d1-staging/app-native/receipt.mjs'),{closeActivationPlan}=require('../scripts/receipt-management-deployment.cjs'),{receiptCloseSchemaMatches}=await import('../d1-staging/app-native/receipt-recovery-policy.mjs');
+ const closeReason='ADMIN_CLOSE_NO_FILE_OBSERVED';
+ const closureProof=p=>({protocol:1,status:'closed_unknown',...p,reason:closeReason,proofMac:crypto.createHmac('sha256',testKey).update('zs-receipt-legacy-close-v1\n'+JSON.stringify([1,p.marker,p.requestHash,closeReason])).digest('hex')});
+ let closeCalls=0,closeMode='valid';
+ const closureStore={...v2store,verifyLegacyCloseProof:verifier.verifyLegacyCloseProof,closeLegacy:async p=>{closeCalls++;return closeMode==='bad'?{...closureProof(p),proofMac:'0'.repeat(64)}:closureProof(p);}};
+ const closureArgs={...v2args,store:closureStore,receiptLegacyCloseEnabled:true,body:{operationId:other.operationId,confirm:'close_legacy_unknown'}};
+ await assert.rejects(()=>closeLegacyReceipt(closureArgs));assert.equal(closeCalls,0);
+ const cplan=closeActivationPlan(inventory(),{ready:true,protocol:1,permanentFence:true});
+ const beforeSchema=inventory(),beforeCloseRow=row(other.rowId),beforeCloseAudit=s.prepare("SELECT COUNT(*) n FROM operation_audit").get().n;
+ s.exec('BEGIN');try{for(const sql of cplan){const q=s.prepare(sql.sql);if(sql.sql.startsWith('SELECT '))assert.equal(q.get(...sql.params).authorized,1);else q.run(...sql.params);}s.exec('COMMIT');}catch(e){s.exec('ROLLBACK');throw e;}
+ assert.equal(inventory().length,16);assert.ok(receiptCloseSchemaMatches(inventory()));assert.ok(receiptRecoverySchemaMatches(inventory()));assert.equal(beforeSchema.length,13);
+ assert.throws(()=>s.exec("UPDATE ledger_rows SET version=version+1 WHERE row_id='R-SYN-00000002'"),/RECEIPT_PENDING/);
+ await assert.rejects(()=>closeLegacyReceipt({...closureArgs,receiptLegacyCloseEnabled:false}));await assert.rejects(()=>closeLegacyReceipt({...closureArgs,verifiedLineSubject:ordinary}));assert.equal(closeCalls,0);
+ closeMode='bad';await assert.rejects(()=>closeLegacyReceipt(closureArgs));assert.deepEqual(row(other.rowId),beforeCloseRow);assert.equal(s.prepare("SELECT COUNT(*) n FROM operation_audit").get().n,beforeCloseAudit);
+ closeMode='valid';const closed=await closeLegacyReceipt(closureArgs);assert.equal(closed.data.status,'closed_unknown');assert.deepEqual(row(other.rowId),beforeCloseRow);assert.equal(closeCalls,2);
+ assert.deepEqual(await closeLegacyReceipt(closureArgs),closed);assert.equal(closeCalls,2);
+ assert.deepEqual((await lookupReceipt({...v2args,body:{operationId:other.operationId,rowId:other.rowId,expectedVersion:other.expectedVersion}})).data,closed.data);
+ assert.throws(()=>s.exec("DELETE FROM operation_audit WHERE operation='receipt.close'"),/RECEIPT_CLOSE_IMMUTABLE/);
+ assert.equal((await verifyReceiptCustody(db,row(other.rowId),{...args})).files.length,0);
+ const countBeforeRetry=count,redo={...other,operationId:'OP-LEGACY-CLOSE-RETRY',expectedVersion:row(other.rowId).version};mode='success';assert.equal((await uploadReceipt({...v2args,body:redo})).data.receiptAttached,true);assert.equal(count,countBeforeRetry+1);
+ assert.equal((await verifyReceiptCustody(db,row(other.rowId),{...args,external:true})).files.length,1);
+ const finalAudits=s.prepare("SELECT * FROM operation_audit WHERE operation IN ('receipt.claim','receipt.attach','receipt.abort','receipt.close','receipt.trash.claim','receipt.trash.done','ledger.change')").all(),finalRows=s.prepare("SELECT row_id,kind,status,version,receipt_file_id FROM ledger_rows").all();
+ assert.equal((await verifyReceiptWitness({...witnessInput,ledgers:finalRows,audits:finalAudits,trashGuardsInstalled:true,closeGuardsInstalled:true})).pending,0);
+ await assert.rejects(()=>verifyReceiptWitness({...witnessInput,ledgers:finalRows,audits:finalAudits,trashGuardsInstalled:true}));
+ const forgedClose=finalAudits.map(a=>a.operation==='receipt.close'?{...a,result_json:JSON.stringify({...JSON.parse(a.result_json),resultHash:'0'.repeat(64)})}:a);
+ await assert.rejects(()=>verifyReceiptWitness({...witnessInput,ledgers:finalRows,audits:forgedClose,trashGuardsInstalled:true,closeGuardsInstalled:true}));
+ console.log('Receipt legacy close: exact 13->16, admin permission, signed freeze, immutable terminal, no finance mutation, retry with new marker PASS');
  console.log('Native receipt superseded trash / protected current and archived / cross-reference / unknown-result reconciliation: PASS (SQLite + fictional storage)');
  console.log('Native receipt claim / attach / replacement / authenticated read / unknown result: PASS (SQLite + fictional storage)');
 })().catch(e=>{console.error(e);process.exitCode=1;});

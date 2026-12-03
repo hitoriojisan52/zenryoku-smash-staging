@@ -116,6 +116,16 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
  assert.equal((await store.trash(v2Trash)).status,'trashed');assert.equal((await store.trashState(v2Trash)).status,'trashed');assert.deepEqual(await store.observeV2(storedReq),{status:'unknown'});
  responseTamper=true;await assert.rejects(()=>store.observeV2(proofReq));responseTamper=false;
  values.set('fictional-capacity','x'.repeat(300001));await assert.rejects(()=>store.createV2({...v2,marker:'RV2-'+'4'.repeat(64)}));values.delete('fictional-capacity');assert.equal(creates,legacyCount+2);
+ const legacyClose={marker:'5'.repeat(64),requestHash:'6'.repeat(64)},beforeClose=creates;
+ assert.deepEqual(await store.probeClose(),{ready:true,protocol:1,permanentFence:true});
+ const closure=await store.closeLegacy(legacyClose);assert.equal(closure.status,'closed_unknown');assert.ok(await store.verifyLegacyCloseProof(legacyClose,closure));assert.equal(await store.verifyLegacyCloseProof({...legacyClose,requestHash:'7'.repeat(64)},closure),false);
+ assert.deepEqual(await store.closeLegacy(legacyClose),closure);assert.equal((await store.find({marker:legacyClose.marker,diagnose:true})).diagnostic.fence,'closed');
+ await assert.rejects(()=>store.create({...payload,marker:legacyClose.marker}));await assert.rejects(()=>store.closeLegacy({...legacyClose,requestHash:'7'.repeat(64)}));
+ await assert.rejects(()=>store.closeLegacy({marker:successful.marker,requestHash}));await assert.rejects(()=>store.closeLegacy({marker:target.marker,requestHash}));
+ const late={...files.get(success.fileId),id:'FICTIONAL_LATE_LEGACY_001',marker:legacyClose.marker,appProperties:{zs_receipt_marker:legacyClose.marker},trashed:false};files.set(late.id,late);
+ await assert.rejects(()=>store.closeLegacy(legacyClose));await assert.rejects(()=>store.create({...payload,marker:legacyClose.marker}));files.delete(late.id);
+ assert.equal(creates,beforeClose);
+ console.log('Receipt legacy explicit close: permanent replay fence, signed distinct terminal, late file remains protected PASS');
  assert.equal(locked,false);
  console.log('Receipt V2 positive stored proof: completed/lost create, signature, duplicate including trash, ACL, reserved/missing/trashed, zero replay PASS');
  console.log('Receipt V2 signed GAS: pre-POST rejection, proof re-observe, legacy exclusion, success/read/trash, unknown no replay, capacity guard PASS');

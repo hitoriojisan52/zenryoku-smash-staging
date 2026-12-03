@@ -158,7 +158,7 @@ function receiptDiagnostic_(p,marker){
  var lock=LockService.getScriptLock();if(!lock.tryLock(5000))receiptFail_();
  try{
   var before=receiptFolder_(p,false,false),k=receiptV2Marker_(marker)?receiptV2Key_(marker):ZS_RECEIPT_PREFIX_+marker,raw=p.getProperty(k);
-  var fence=raw===null?'none':raw==='unknown'?'unknown':/^done:\d+$/.test(raw)?'done':'unrecognized';
+  var fence=raw===null?'none':raw==='unknown'?'unknown':/^done:\d+$/.test(raw)?'done':/^closed:[a-f0-9]{64}$/.test(raw)?'closed':'unrecognized';
   if(receiptV2Marker_(marker)&&raw!==null){try{var state=JSON.parse(raw).state;fence=state==='done'?'done':['reserved','started','rejected'].indexOf(state)>=0?'unknown':'unrecognized';}catch(_){}}
   var observed=receiptMarkerInventory_(marker);
   if(p.getProperty(k)!==raw||receiptFolder_(p,false,false).fingerprint!==before.fingerprint)receiptFail_('FILE_OR_FOLDER_CHANGED');
@@ -286,6 +286,29 @@ function receiptCreateV2_(p,key,v,at){
   receiptV2Set_(p,v,'done');return result;
  }finally{lock.releaseLock();}
 }
+// Legacy closure is explicitly NOT a proof of non-save. The permanent
+// fence is written in the exact namespace checked by the old create route.
+// No Drive create, move, trash or delete in this action.
+function receiptCloseLegacy_(p,key,v,at){
+ receiptExact_(v,['marker','requestHash']);
+ if(!receiptHexOk_(v.marker)||!receiptHexOk_(v.requestHash))receiptFail_();
+ var lock=LockService.getScriptLock();if(!lock.tryLock(5000))receiptFail_();
+ try{
+  if(Math.abs(Math.floor(Date.now()/1000)-at)>60)receiptFail_();
+  var k=ZS_RECEIPT_PREFIX_+v.marker,raw=p.getProperty(k),frozen='closed:'+v.requestHash;
+  // Refuse positive prior completion or unrecognized state. Only the exact
+  // same already-frozen request may be observed again.
+  if(raw!==null&&raw!=='unknown'&&raw!==frozen)receiptFail_();
+  var folder=receiptFolder_(p,false,false),first=receiptMarkerInventory_(v.marker);
+  if(first.observation!=='none'||p.getProperty(k)!==raw)receiptFail_();
+  if(raw!==frozen){receiptV2Capacity_(p);p.setProperty(k,frozen);}
+  if(p.getProperty(k)!==frozen||receiptMarkerInventory_(v.marker).observation!=='none'||receiptFolder_(p,false,false).fingerprint!==folder.fingerprint)receiptFail_();
+  // Even a later-arriving external file is quarantined by this immutable
+  // original marker. Never infer that no external write ever happened.
+  var reason='ADMIN_CLOSE_NO_FILE_OBSERVED';
+  return {protocol:1,status:'closed_unknown',marker:v.marker,requestHash:v.requestHash,reason:reason,proofMac:receiptMac_(key,'zs-receipt-legacy-close-v1',JSON.stringify([1,v.marker,v.requestHash,reason]))};
+ }finally{lock.releaseLock();}
+}
 // END STAGE RECOVERY V2
 // The new actions are intentionally separate from normal receipt uploads.
 // Do not deploy until the Worker/D1 disposal evidence has been installed.
@@ -337,7 +360,7 @@ function doPost(e){
   c=receiptProps_();receiptExact_(env,['body','mac']);
   if(typeof env.body!=='string'||!receiptHexOk_(env.mac)||!receiptSame_(env.mac,receiptMac_(c.key,'zs-receipt-request-v1',env.body)))receiptFail_();
   b=JSON.parse(env.body);receiptExact_(b,['v','action','at','nonce','payload']);
-  if(b.v!==1||!Number.isSafeInteger(b.at)||Math.abs(Math.floor(Date.now()/1000)-b.at)>60||!receiptHexOk_(b.nonce)||/* STAGE V2 ACTIONS */['probe','create','read','find','trash-check','trash','trash-state','probe-v2','create-v2','recovery-proof-v2']/* END STAGE V2 ACTIONS */.indexOf(b.action)<0)receiptFail_();
+  if(b.v!==1||!Number.isSafeInteger(b.at)||Math.abs(Math.floor(Date.now()/1000)-b.at)>60||!receiptHexOk_(b.nonce)||/* STAGE V2 ACTIONS */['probe','create','read','find','trash-check','trash','trash-state','probe-v2','create-v2','recovery-proof-v2','probe-close','close-legacy']/* END STAGE V2 ACTIONS */.indexOf(b.action)<0)receiptFail_();
  }catch(_){return receiptDenied_();}
  try{
   var out;
@@ -345,6 +368,8 @@ function doPost(e){
   /* STAGE V2 ROUTES */else if(b.action==='probe-v2'){receiptExact_(b.payload,[]);receiptFolder_(c.p,false);receiptV2Capacity_(c.p);out={ready:true,protocol:2};}
   else if(b.action==='create-v2')out=receiptCreateV2_(c.p,c.key,b.payload,b.at);
   else if(b.action==='recovery-proof-v2')out=receiptV2Observe_(c.p,c.key,b.payload);
+  else if(b.action==='probe-close'){receiptExact_(b.payload,[]);receiptFolder_(c.p,false,false);receiptV2Capacity_(c.p);out={ready:true,protocol:1,permanentFence:true};}
+  else if(b.action==='close-legacy')out=receiptCloseLegacy_(c.p,c.key,b.payload,b.at);
   /* END STAGE V2 ROUTES */else if(b.action==='create')out=receiptCreate_(c.p,b.payload,b.at);
   else if(b.action==='trash-check')out=receiptTrashCheck_(c.p,b.payload);
   else if(b.action==='trash')out=receiptTrash_(c.p,b.payload);

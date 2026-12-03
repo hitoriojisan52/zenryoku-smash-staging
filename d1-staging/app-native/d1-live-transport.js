@@ -24,7 +24,7 @@
   const observer=path.startsWith('developer/')?null:performanceObserver,started=observer?performance.now():0;let success=false;
   try{
   const headers={'x-zs-request':'1'};if(body!==undefined){headers['content-type']='application/json';headers['x-csrf-token']=csrf;}
-  const res=await fetch('/d1-app/v1/'+path,{method:body===undefined?'GET':'POST',credentials:'same-origin',cache:'no-store',redirect:'error',headers,signal:AbortSignal.timeout(path==='receipt/upload'?50000:['receipt/get','receipt/preflight'].includes(path)?30000:['receipt/review-inspect','receipt/manage-preview','receipt/manage-trash','receipt/manage-reconcile'].includes(path)?50000:['visitor/request','visitor/decide'].includes(path)?22000:15000),...(body===undefined?{}:{body:JSON.stringify(body)})});
+  const res=await fetch('/d1-app/v1/'+path,{method:body===undefined?'GET':'POST',credentials:'same-origin',cache:'no-store',redirect:'error',headers,signal:AbortSignal.timeout(path==='receipt/upload'?50000:['receipt/get','receipt/preflight'].includes(path)?30000:['receipt/review-inspect','receipt/review-close','receipt/manage-preview','receipt/manage-trash','receipt/manage-reconcile'].includes(path)?50000:['visitor/request','visitor/decide'].includes(path)?22000:15000),...(body===undefined?{}:{body:JSON.stringify(body)})});
   let v;try{v=await res.json();}catch{throw unknown();}
   if(!res.ok||v?.ok!==true)throw Object.assign(error(path.startsWith('receipt/')&&receiptStorageMessage(v?.detail)?receiptStorageMessage(v.detail):res.status===401?'LINE本人認証の有効期限を確認してください。認証画面に戻ってください。':'操作を完了できませんでした。最新の状態を確認してください。',v?.error,res.status),{detail:v?.detail,apiPath:'/api/'+path});
   success=true;return v.data;
@@ -38,7 +38,7 @@
   const pending=request('auth/session');sessionInFlight=pending;
   try{return await pending;}finally{if(sessionInFlight===pending)sessionInFlight=null;}
  }
- async function actor(adminOnly=true){const v=await freshSession();if(v?.authenticated!==true||v.active!==true||(adminOnly&&v.admin!==true)||typeof v.csrfToken!=='string'||!v.csrfToken)throw error('現在有効なLINE本人認証・権限が必要です。','forbidden',403);csrf=v.csrfToken;const enabled=v.participationAvailable===true;if(!enabled&&v.admin!==true)throw error('利用権限を確認できません。','forbidden',403);if(enabled&&(!['admin','duty','member'].includes(v.role)||typeof v.memberId!=='string'||!v.memberId))throw error('会員権限を確認できません。','D1_READ_INVALID',503);return {role:enabled?v.role:'admin',...(v.developerFeaturesEnabled===true?{developerFeaturesEnabled:true,developerAvailable:v.developerAvailable===true,developerEnrollmentAvailable:v.developerEnrollmentAvailable===true,developerPinAvailable:v.developerPinAvailable===true,developerMasterAvailable:v.developerMasterAvailable===true}:{}),...(enabled?{memberId:v.memberId}:{}),participationAvailable:enabled,collectionAvailable:v.collectionAvailable===true,ledgerAvailable:v.ledgerAvailable===true,receiptAvailable:v.receiptAvailable===true,receiptPreflightAvailable:v.receiptPreflightAvailable===true,...(v.receiptManagementAvailable===true?{receiptManagementAvailable:true}:{}),matchAvailable:v.matchAvailable===true,guestShareAvailable:v.guestShareAvailable===true,scheduleDeleteAvailable:v.scheduleDeleteAvailable===true,memberManagementAvailable:v.memberManagementAvailable===true,notificationAvailable:v.notificationAvailable===true,tournamentAvailable:v.tournamentAvailable===true,...(v.tournamentEntryAvailable===true?{tournamentEntryAvailable:true}:{})};}
+ async function actor(adminOnly=true){const v=await freshSession();if(v?.authenticated!==true||v.active!==true||(adminOnly&&v.admin!==true)||typeof v.csrfToken!=='string'||!v.csrfToken)throw error('現在有効なLINE本人認証・権限が必要です。','forbidden',403);csrf=v.csrfToken;const enabled=v.participationAvailable===true;if(!enabled&&v.admin!==true)throw error('利用権限を確認できません。','forbidden',403);if(enabled&&(!['admin','duty','member'].includes(v.role)||typeof v.memberId!=='string'||!v.memberId))throw error('会員権限を確認できません。','D1_READ_INVALID',503);return {role:enabled?v.role:'admin',...(v.developerFeaturesEnabled===true?{developerFeaturesEnabled:true,developerAvailable:v.developerAvailable===true,developerEnrollmentAvailable:v.developerEnrollmentAvailable===true,developerPinAvailable:v.developerPinAvailable===true,developerMasterAvailable:v.developerMasterAvailable===true}:{}),...(enabled?{memberId:v.memberId}:{}),participationAvailable:enabled,collectionAvailable:v.collectionAvailable===true,ledgerAvailable:v.ledgerAvailable===true,receiptAvailable:v.receiptAvailable===true,receiptPreflightAvailable:v.receiptPreflightAvailable===true,...(v.receiptManagementAvailable===true?{receiptManagementAvailable:true}:{}),...(v.receiptLegacyCloseAvailable===true?{receiptLegacyCloseAvailable:true}:{}),matchAvailable:v.matchAvailable===true,guestShareAvailable:v.guestShareAvailable===true,scheduleDeleteAvailable:v.scheduleDeleteAvailable===true,memberManagementAvailable:v.memberManagementAvailable===true,notificationAvailable:v.notificationAvailable===true,tournamentAvailable:v.tournamentAvailable===true,...(v.tournamentEntryAvailable===true?{tournamentEntryAvailable:true}:{})};}
  async function list(body={}){
   await actor();const p=journal();
   if(p){const {action,...body}=p;const q=await request('schedule/lookup-'+action,body);if(q?.status!=='committed'||!receipt(q.result,p))throw unknown();}
@@ -113,6 +113,8 @@
  }
  function validReceipt(v,p){return v?.rowId===p.rowId&&v.version===p.expectedVersion+1&&v.receiptAttached===true&&typeof v.replaced==='boolean';}
  function validNoSave(v,p){return v?.status==='not_saved'&&Object.keys(v).length===5&&v.operationId===p.operationId&&v.rowId===p.rowId&&v.expectedVersion===p.expectedVersion&&['RECEIPT_SHARING','RECEIPT_TARGET','RECEIPT_PERMISSION'].includes(v.reason);}
+ function validClosed(v,p){return v?.status==='closed_unknown'&&Object.keys(v).length===4&&v.operationId===p.operationId&&v.rowId===p.rowId&&v.expectedVersion===p.expectedVersion;}
+ function receiptClosed(){return Object.assign(error('保存結果不明のまま復旧処理を終了しました。元の操作は再送せず、更新して確認してください。','RECEIPT_CLOSED_UNKNOWN'),{apiPath:'/api/receipt/upload'});}
  function receiptNotSaved(reason){return Object.assign(error('領収書は保存されていません。保存先を確認して再登録できます。','RECEIPT_NOT_SAVED'),{apiPath:'/api/receipt/upload',detail:reason});}
  function clearReceipt(p,k=receiptKey){if(JSON.stringify(receiptJournal(k))!==JSON.stringify(p))throw receiptUnknown();localStorage.removeItem(k);}
  async function reconcileReceipt(a,entry){
@@ -120,7 +122,7 @@
   const p=entry?.p;if(!p||p.memberId!==a.memberId||!a.receiptAvailable)return null;
   const x=await request('receipt/lookup',{rowId:p.rowId,operationId:p.operationId,expectedVersion:p.expectedVersion});
   if(x?.status==='committed'&&validReceipt(x.result,p)){clearReceipt(p,entry.key);return x.result;}
-  if(validNoSave(x,p)){clearReceipt(p,entry.key);return x;}return null;
+  if(validNoSave(x,p)||a.receiptPreflightAvailable&&validClosed(x,p)){clearReceipt(p,entry.key);return x;}return null;
  }
  async function receiptCall(path,body){
   await financeTail;const a=await actor(false);
@@ -133,6 +135,7 @@
   if(existing){
    const v=await reconcileReceipt(a,existing).catch(()=>null);
    if(v?.status==='not_saved')throw receiptNotSaved(v.reason);
+   if(v?.status==='closed_unknown')throw receiptClosed();
    if(v)throw error('前回の領収書登録は完了しています。収支表を更新してください。','conflict',409);
    throw receiptUnknown();
   }
@@ -150,9 +153,9 @@
   }
   localStorage.setItem(k,JSON.stringify(p));
   let v;
-  try{v=await request(path,body);if(!validReceipt(v,p)&&!validNoSave(v,p))throw receiptUnknown();}
+  try{v=await request(path,body);if(!validReceipt(v,p)&&!validNoSave(v,p)&&!(a.receiptPreflightAvailable&&validClosed(v,p)))throw receiptUnknown();}
   catch(e){if([400,401,403,404,409].includes(e?.status)&&['invalid_input','unauthorized','forbidden','forbidden_csrf','forbidden_origin','not_found','conflict'].includes(e?.code)){clearReceipt(p,k);throw e;}throw receiptUnknown(e?.detail);}
-  clearReceipt(p,k);if(validNoSave(v,p))throw receiptNotSaved(v.reason);return v;
+  clearReceipt(p,k);if(validNoSave(v,p))throw receiptNotSaved(v.reason);if(validClosed(v,p))throw receiptClosed();return v;
  }
  const financeKey='zs-collection-pending-v1',financeWrites=new Set(['payment','category','adjustment','expense','cash/save','ledger/change']);
  let financeTail=Promise.resolve();
@@ -174,7 +177,7 @@
    const entry=pending.find(x=>x.key!==receiptKey)??pending[0];
    if(entry){
     const result=await reconcileReceipt(a,entry).catch(()=>null);
-    if(result&&result.status!=='not_saved'){
+    if(result&&result.status!=='not_saved'&&result.status!=='closed_unknown'){
      const fresh=await request(path,body);
      if(!fresh||fresh.month!==body.month||!Array.isArray(fresh.rows)||!Number.isSafeInteger(fresh.carried)||!Number.isSafeInteger(fresh.closingBalance))throw unknown();
      return fresh;
@@ -285,6 +288,7 @@
   if(path==='/api/match/archive-list'||path==='/api/match/restore-preview'){const a=await actor();if(!a.matchAvailable||a.role!=='admin'||a.developerFeaturesEnabled===true&&!a.developerAvailable)throw error('利用権限がありません。','forbidden',403);const p=matchJournal();if(p&&p.path==='match/restore'){const v=await request('match/operation',{practiceId:p.practiceId,operationId:p.operationId});if(v?.applied!==true||v.practiceId!==p.practiceId||v.operationId!==p.operationId)throw unknown();clearMatch(p);}else if(p&&path==='/api/match/restore-preview')throw unknown();return request(path.slice(5),body);}
   if(path==='/api/receipt/upload'||path==='/api/receipt/get')return receiptCall(path.slice(5),body);
   if(['/api/receipt/manage-list','/api/receipt/manage-preview','/api/receipt/manage-trash','/api/receipt/manage-reconcile'].includes(path)){const a=await actor();if(!a.receiptManagementAvailable||a.role!=='admin'||a.developerFeaturesEnabled===true&&!a.developerAvailable)throw error('利用権限がありません。','forbidden',403);return request(path.slice(5),body);}
+  if(path==='/api/receipt/review-close'){const a=await actor();if(!a.receiptLegacyCloseAvailable||!a.receiptManagementAvailable||a.role!=='admin'||a.developerFeaturesEnabled===true&&!a.developerAvailable)throw error('利用権限がありません。','forbidden',403);if(typeof body?.operationId!=='string'||body.confirm!=='close_legacy_unknown'||Object.keys(body).length!==2)throw error('終了対象を確認してください。','bad_request',400);return request(path.slice(5),body);}
   if(path==='/api/receipt/review-list'||path==='/api/receipt/review-inspect'){const a=await actor();if(!a.receiptAvailable||a.role!=='admin'||a.developerFeaturesEnabled===true&&!a.developerAvailable)throw error('利用権限がありません。','forbidden',403);return request(path.slice(5),body);}
   if(path==='/api/developer/passphrase-status'||path==='/api/developer/passphrase-change'){const a=await actor();if(a.developerMasterAvailable!==true)throw error('利用権限がありません。','forbidden',403);return request(path.slice(5),body);}
   if(path==='/api/developer/pin-change'){const a=await actor();if(a.developerPinAvailable!==true)throw error('利用権限がありません。','forbidden',403);return request('developer/pin-change',body);}
