@@ -98,7 +98,8 @@ export async function discoverCatalog(token,fetcher=fetch,{exclusive=false,tallI
  const tall=tallId?tallDefinitions(tallId):{},expanded=tallId?expandedDefinitions(tallId):{};
  const tabbed=tallId?tabbedDefinitions(STAGE_LIFF,tallId):{},tabbedV8=tallId?tabbedDefinitions(STAGE_LIFF,tallId,8):{},tabbedV9=tallId?tabbedDefinitions(STAGE_LIFF,tallId,9):{};
  const tabbedV10=tallId?tabbedDefinitions(STAGE_LIFF,tallId,10):{},tabbedV11=tallId?tabbedDefinitions(STAGE_LIFF,tallId,11):{};
- const expected=new Map([['registration',registrationSkyDefinition()],...Object.entries(tabbedV11),...Object.entries(tabbedV10),...Object.entries(tabbedV9),...Object.entries(tabbedV8),...Object.entries(tabbed),...Object.entries(oldDefs),...Object.entries(defs),['admin',adminDefinition()],...Object.entries(directDefinitions()),...Object.entries(tall),...Object.entries(expanded)].map(([role,d])=>[d.name,{role,d}]));
+ const tabbedV12=tallId?tabbedDefinitions(STAGE_LIFF,tallId,12):{};
+ const expected=new Map([['registration',registrationSkyDefinition()],...Object.entries(tabbedV12),...Object.entries(tabbedV11),...Object.entries(tabbedV10),...Object.entries(tabbedV9),...Object.entries(tabbedV8),...Object.entries(tabbed),...Object.entries(oldDefs),...Object.entries(defs),['admin',adminDefinition()],...Object.entries(directDefinitions()),...Object.entries(tall),...Object.entries(expanded)].map(([role,d])=>[d.name,{role,d}]));
  const byName={};
  for(const m of v.richmenus){
   const e=expected.get(m?.name);
@@ -108,7 +109,7 @@ export async function discoverCatalog(token,fetcher=fetch,{exclusive=false,tallI
   byName[m.name]=richMenuId;
  }
  const collect=d=>Object.fromEntries(Object.entries(d).filter(([,v])=>Object.hasOwn(byName,v.name)).map(([k,v])=>[k,byName[v.name]]));
- return {legacy:collect(oldDefs),current:collect(defs),admin:byName[adminDefinition().name]||null,direct:collect(directDefinitions()),tall:collect(tall),expanded:collect(expanded),tabbed:collect(tabbed),tabbedV8:collect(tabbedV8),tabbedV9:collect(tabbedV9),tabbedV10:collect(tabbedV10),tabbedV11:collect(tabbedV11),registrationSky:byName[registrationSkyDefinition().name]||null,ids:Object.values(byName)};
+ return {legacy:collect(oldDefs),current:collect(defs),admin:byName[adminDefinition().name]||null,direct:collect(directDefinitions()),tall:collect(tall),expanded:collect(expanded),tabbed:collect(tabbed),tabbedV8:collect(tabbedV8),tabbedV9:collect(tabbedV9),tabbedV10:collect(tabbedV10),tabbedV11:collect(tabbedV11),tabbedV12:collect(tabbedV12),registrationSky:byName[registrationSkyDefinition().name]||null,ids:Object.values(byName)};
 }
 export async function discoverMenus(token,fetcher=fetch,{exclusive=false,allowPartial=false}={}){
  const c=await discoverCatalog(token,fetcher,{exclusive});
@@ -144,7 +145,8 @@ export async function syncMenu(token,db,sub,fetcher=fetch,known=null,pinAuthorit
  const expectedCount=tallId?Object.keys(tabbedDefinitions(STAGE_LIFF,tallId)).length:0;
  const fullV7=expectedCount>0&&Object.keys(catalog.tabbed).length===expectedCount,fullV8=expectedCount>0&&Object.keys(catalog.tabbedV8).length===expectedCount,fullV9=expectedCount>0&&Object.keys(catalog.tabbedV9).length===expectedCount;
  const fullV10=expectedCount>0&&Object.keys(catalog.tabbedV10).length===expectedCount,fullV11=expectedCount>0&&Object.keys(catalog.tabbedV11).length===expectedCount;
- const aliases=fullV7||fullV8||fullV9||fullV10||fullV11||catalog.registrationSky?(await menuApi(token,'/richmenu/alias/list',{fetcher}))?.aliases:null;
+ const fullV12=expectedCount>0&&Object.keys(catalog.tabbedV12).length===expectedCount;
+ const aliases=fullV7||fullV8||fullV9||fullV10||fullV11||fullV12||catalog.registrationSky?(await menuApi(token,'/richmenu/alias/list',{fetcher}))?.aliases:null;
  const entryMode=typeof entryMenuState==='function'?await entryMenuState():null;
  if(entryMode!==null&&typeof entryMode!=='boolean')fail();
  // Complete, verified catalogs allow the renamed closed menu without enabling
@@ -152,12 +154,14 @@ export async function syncMenu(token,db,sub,fetcher=fetch,known=null,pinAuthorit
  const catalogReady=fullV10&&fullV11&&tabbedAliasMatches(catalog.tabbedV10,aliases,10)&&tabbedAliasMatches(catalog.tabbedV11,aliases,11);
  const entryReady=entryMode!==null&&catalogReady;
  if(requireEntryReady&&!entryReady)fail();
- const selectedTabs=catalogReady?(entryMode===true?catalog.tabbedV11:catalog.tabbedV10):fullV9&&tabbedAliasMatches(catalog.tabbedV9,aliases,9)?catalog.tabbedV9:fullV8&&tabbedAliasMatches(catalog.tabbedV8,aliases,8)?catalog.tabbedV8:fullV7&&tabbedAliasMatches(catalog.tabbed,aliases)?catalog.tabbed:null;
+ // V12 only refreshes the closed catalog. Never enable tournament entry here.
+ const attendanceReady=catalogReady&&fullV12&&tabbedAliasMatches(catalog.tabbedV12,aliases,12);
+ const selectedTabs=catalogReady?(entryMode===true?catalog.tabbedV11:attendanceReady?catalog.tabbedV12:catalog.tabbedV10):fullV9&&tabbedAliasMatches(catalog.tabbedV9,aliases,9)?catalog.tabbedV9:fullV8&&tabbedAliasMatches(catalog.tabbedV8,aliases,8)?catalog.tabbedV8:fullV7&&tabbedAliasMatches(catalog.tabbed,aliases)?catalog.tabbed:null;
  const readyTabs=selectedTabs!==null;
  const resolve=role=>role!=='registration'&&Object.keys(catalog.expanded).length===3?catalog.expanded[role]:role!=='registration'&&Object.keys(catalog.tall).length===3?catalog.tall[role]:role!=='registration'&&Object.keys(catalog.direct).length===3?catalog.direct[role]:role==='admin'?(Object.keys(catalog.current).length===3&&catalog.admin?catalog.admin:ids.manager):ids[role];
  const role=await desiredMenu(db,sub,pinAuthorityEnabled);
  const hidden=!!(readyTabs&&role!=='registration'&&smashEnabled&&await mayDiscoverMySmash(db,sub,smashMemberPublic));
- const currentKey=(catalogReady||Object.values(catalog.tabbedV10).includes(current)||Object.values(catalog.tabbedV11).includes(current)?[catalog.tabbedV11,catalog.tabbedV10,catalog.tabbedV9,catalog.tabbedV8,catalog.tabbed]:[selectedTabs||{}]).flatMap(d=>Object.entries(d)).find(([,v])=>v===current)?.[0];
+ const currentKey=(catalogReady||Object.values(catalog.tabbedV10).includes(current)||Object.values(catalog.tabbedV11).includes(current)||Object.values(catalog.tabbedV12).includes(current)?[catalog.tabbedV12,catalog.tabbedV11,catalog.tabbedV10,catalog.tabbedV9,catalog.tabbedV8,catalog.tabbed]:[selectedTabs||{}]).flatMap(d=>Object.entries(d)).find(([,v])=>v===current)?.[0];
  let wanted=readyTabs&&role!=='registration'?(preserveTab&&tabbedAllowed(currentKey,role,hidden)?selectedTabs[currentKey]:selectedTabs[tabKey(role,hidden)]):resolve(role);
  // New registration image is selectable only after the dedicated verified alias exists.
  if(role==='registration'&&catalog.registrationSky&&Array.isArray(aliases)&&aliases.filter(a=>a?.richMenuAliasId===registrationSkyAlias).length===1&&aliases.some(a=>a.richMenuAliasId===registrationSkyAlias&&a.richMenuId===catalog.registrationSky)){
@@ -167,7 +171,7 @@ export async function syncMenu(token,db,sub,fetcher=fetch,known=null,pinAuthorit
   }
  }
  // A prior partial external activation must not link a definition with no image.
- if(wanted===catalog.admin||Object.values(catalog.direct).includes(wanted)||Object.values(catalog.tall).includes(wanted)||Object.values(catalog.expanded).includes(wanted)||Object.values(catalog.tabbed).includes(wanted)||Object.values(catalog.tabbedV8).includes(wanted)||Object.values(catalog.tabbedV9).includes(wanted)||Object.values(catalog.tabbedV10).includes(wanted)||Object.values(catalog.tabbedV11).includes(wanted)){
+ if(wanted===catalog.admin||Object.values(catalog.direct).includes(wanted)||Object.values(catalog.tall).includes(wanted)||Object.values(catalog.expanded).includes(wanted)||Object.values(catalog.tabbed).includes(wanted)||Object.values(catalog.tabbedV8).includes(wanted)||Object.values(catalog.tabbedV9).includes(wanted)||Object.values(catalog.tabbedV10).includes(wanted)||Object.values(catalog.tabbedV11).includes(wanted)||Object.values(catalog.tabbedV12).includes(wanted)){
   const bytes=await menuApi(token,'/richmenu/'+wanted+'/content',{fetcher,missing:true});
   if(!bytes||bytes.length<100||[137,80,78,71,13,10,26,10].some((v,i)=>bytes[i]!==v))fail();
   const png=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
