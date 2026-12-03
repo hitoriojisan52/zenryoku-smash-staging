@@ -712,6 +712,33 @@ throw Error('unexpected path '+path);}};`;
   })()`);
   assert.deepEqual(manualUI,{denied:true,invalid:true,fits:true,adjacent:true,confirmationRequired:true,enabled:true,success:true,uncertain:true,recovered:true,returns:true,optionalKana:true,normalized:true,registerCalls:2});
   console.log('Manual member registration: generated 360px developer form, role visibility, identity confirmation, success/reset, unknown/lookup and close PASS');
+
+  const proxyUI=await evalInPage(`(async()=>{
+   const $=id=>document.getElementById(id),prefix='d1ProxyAttendance',open=$(prefix+'Open'),d=$(prefix+'Dialog'),pick=$(prefix+'Practice'),list=$(prefix+'Cards'),save=$(prefix+'Save'),status=$(prefix+'Status'),search=$(prefix+'Search'),form=$(prefix+'Form'),calls=[];
+   const day={practiceId:'PR-proxy-fictional',date:'2099-12-25',startTime:'09:00',endTime:'13:00',place:'架空体育館',version:2};
+   let members=[{memberId:'M-proxy-one',name:'架空太郎',nameKana:'カクウタロウ',canChooseDuty:false},{memberId:'M-proxy-two',name:'架空花子',nameKana:'カクウハナコ',canChooseDuty:true}],mode='success';
+   window.SMStageUX={isBusy:()=>false};
+   window.SMD1Transport={call:async(path,body)=>{calls.push([path,body]);if(path.endsWith('-candidates'))return {practiceId:body.practiceId,practices:[day],members:body.practiceId?members:[],canChooseUndecided:!!body.practiceId,recovered:mode==='recovered'};if(mode==='unknown')throw Error();members=members.filter(m=>m.memberId!==body.participantId);return {...body,version:0};}};
+   const load=src=>new Promise((ok,no)=>{const s=document.createElement('script');s.src='/'+src;s.onload=ok;s.onerror=no;document.head.append(s);});
+   await load('date-format.js');await load('d1-proxy-attendance.js');const ui=window.SMD1ProxyAttendance;
+   ui.setup({developerAvailable:false,participationAvailable:true});const denied=open.hidden&&open.disabled;
+   ui.setup({developerAvailable:true,participationAvailable:true});open.click();await new Promise(r=>setTimeout(r,0));
+   const blank=pick.value===''&&list.children.length===0&&d.open&&!d.querySelector('label[for="d1ProxyAttendancePractice"]');
+   pick.value=day.practiceId;pick.dispatchEvent(new Event('change'));await new Promise(r=>setTimeout(r,0));
+   const kana=list.textContent.includes('カクウタロウ')&&list.textContent.includes('カクウハナコ');
+   search.value='かくうたろう';search.dispatchEvent(new Event('input'));const filtered=list.querySelectorAll('article').length===1&&list.textContent.includes('架空太郎');
+   list.querySelector('button').click();const explicit=save.disabled&&!form.hidden;
+   form.querySelector('[data-proxy-choice="attend"]').click();const noDuty=!Array.from($(prefix+'Category').options).some(o=>o.value==='duty');
+   form.querySelector('[data-proxy-choice="undecided"]').click();save.click();const confirmation=$(prefix+'Confirm').open;$(prefix+'ConfirmOk').click();await new Promise(r=>setTimeout(r,0));
+   const registered=status.className.includes('success')&&!list.textContent.includes('架空太郎')&&list.textContent.includes('架空花子')&&$(prefix+'Count').textContent==='1名';
+   const sent=calls.find(x=>x[0].endsWith('-add'))?.[1];list.querySelector('button').click();form.querySelector('[data-proxy-choice="attend"]').click();const duty=Array.from($(prefix+'Category').options).some(o=>o.value==='duty');
+   mode='unknown';save.click();$(prefix+'ConfirmOk').click();await new Promise(r=>setTimeout(r,0));const uncertain=save.disabled&&status.className.includes('error')&&list.children.length===0;
+   mode='recovered';members=[];$(prefix+'Refresh').click();await new Promise(r=>setTimeout(r,0));const recovered=status.className.includes('success')&&$(prefix+'Count').textContent==='0名';
+   $(prefix+'Close').click();const returns=!d.open&&$('manageDialog').open;
+   return {denied,blank,kana,filtered,explicit,noDuty,duty,confirmation,registered,uncertain,recovered,returns,sent:sent?.attendanceStatus==='undecided'&&sent?.participantId==='M-proxy-one'&&sent?.practiceVersion===2,adds:calls.filter(x=>x[0].endsWith('-add')).length};
+  })()`);
+  assert.deepEqual(proxyUI,{denied:true,blank:true,kana:true,filtered:true,explicit:true,noDuty:true,duty:true,confirmation:true,registered:true,uncertain:true,recovered:true,returns:true,sent:true,adds:2});
+  console.log('Developer proxy attendance: actual generated browser, blank date, kana/search, explicit answer/category, confirm, success/removal, unknown/lookup, role visibility PASS');
   // Shared select availability colors, actual generated markup/styles across all
   // entry routes (including management dialog and standalone pages, and dark gacha).
   for(const width of [360,400]){
@@ -765,7 +792,7 @@ throw Error('unexpected path '+path);}};`;
     assert.deepEqual(result.errors,[],JSON.stringify({name,result}));checked+=result.count;
     const widths=await evalInPage(`(()=>{const $=id=>document.getElementById(id),errors=[],seen=[];function reveal(e){for(let n=e;n;n=n.parentElement){n.hidden=false;if(n.tagName==='DETAILS')n.open=true;}}function check(ids,labels){const first=$(ids[0]);if(!first){errors.push(['missing',ids[0]]);return;}const row=first.parentElement,d=first.closest('dialog');reveal(first);if(d&&!d.open)d.showModal();const r=row.getBoundingClientRect(),st=getComputedStyle(row),left=r.left+parseFloat(st.borderLeftWidth)+parseFloat(st.paddingLeft),right=r.right-parseFloat(st.borderRightWidth)-parseFloat(st.paddingRight);const cells=ids.map(id=>$(id)),rects=cells.map(e=>e.getBoundingClientRect());if(cells.some(e=>e.parentElement!==row)||rects.some(x=>x.width<=0||x.left<left-2||x.right>right+2))errors.push(['bounds',ids,rects.map(x=>[x.left,x.right]),left,right]);if(Math.abs(Math.max(...rects.map(x=>x.right))-right)>2)errors.push(['unused width',ids,right,rects.map(x=>x.right)]);for(let i=1;i<rects.length;i++)if(rects[i].top<rects[i-1].bottom-2&&rects[i].left<rects[i-1].right-1)errors.push(['overlap',ids]);if(labels&&labels.some(([id,label])=>$(id).textContent.trim()!==label))errors.push(['month label',ids]);seen.push(ids[0]);if(d&&d.open)d.close();}
      const page=${JSON.stringify(name)};
-     if(page==='live.html'){check(['scheduleMonth','schedulePrevMonth','scheduleNextMonth'],[['schedulePrevMonth','‹ 前月'],['scheduleNextMonth','翌月 ›']]);check(['ledgerMonth','prevMonth','nextMonth','newLedgerRow'],[['prevMonth','‹ 前月'],['nextMonth','翌月 ›']]);check(['d1AuditPeriod','d1AuditGroup']);check(['d1NoticeMonth','d1NoticeRefresh']);check(['d1TournamentYear','d1TournamentRefresh']);check(['d1AllVisitorPractice','d1AllVisitorRefresh']);check(['participantPractice','participantReload']);}
+     if(page==='live.html'){check(['scheduleMonth','schedulePrevMonth','scheduleNextMonth'],[['schedulePrevMonth','‹ 前月'],['scheduleNextMonth','翌月 ›']]);check(['ledgerMonth','prevMonth','nextMonth','newLedgerRow'],[['prevMonth','‹ 前月'],['nextMonth','翌月 ›']]);check(['d1AuditPeriod','d1AuditGroup']);check(['d1NoticeMonth','d1NoticeRefresh']);check(['d1TournamentYear','d1TournamentRefresh']);check(['d1AllVisitorPractice','d1AllVisitorRefresh']);check(['participantPractice']);check(['d1ProxyAttendancePractice']);}
      if(page==='schedule-master.html')check(['scheduleMonth','schedulePrevMonth','scheduleNextMonth'],[['schedulePrevMonth','‹ 前月'],['scheduleNextMonth','翌月 ›']]);
      if(page==='attendance.html')check(['attendanceCalendarMonth','attendanceCalendarPrev','attendanceCalendarNext'],[['attendanceCalendarPrev','‹ 前月'],['attendanceCalendarNext','次月 ›']]);
      if(page==='visitor.html')check(['visitorMinePractice','visitorMineRefresh']);
@@ -788,7 +815,7 @@ throw Error('unexpected path '+path);}};`;
     const url='/sky-select-state/'+name;await evalInPage('location.href='+JSON.stringify(url)+';true');
     await until(async()=>{try{return await evalInPage('location.pathname==='+JSON.stringify(url)+'&&document.readyState==="complete"');}catch{return false;}});
     const result=await evalInPage(`(async()=>{const $=id=>document.getElementById(id),issues=[];function check(a,c){const x=$(a),y=$(c),r=x.getBoundingClientRect(),s=y.getBoundingClientRect();if(x.parentElement!==y.parentElement||r.width<=0||s.width<=0||r.right>s.left+1||r.left< -1||s.right>innerWidth+1||Math.abs(r.top+r.height/2-s.top-s.height/2)>3)issues.push([a,c]);}function expose(id){for(let n=$(id);n;n=n.parentElement){n.hidden=false;if(n.tagName==='DETAILS')n.open=true;}}
-     const name=${JSON.stringify(name)};if(name==='live.html'){const script=document.createElement('script');script.src='/dialog-close.js';await new Promise((ok,no)=>{script.onload=ok;script.onerror=no;document.head.append(script);});for(const key of ['d1Archive','d1MatchArchive','d1LineQuota','d1SystemStatus','d1FollowPlan','d1GroupConfig','memberAccess']){const d=$(key+'Close').closest('dialog');d.showModal();check(key+'Refresh',key+'Close');d.close();}}
+     const name=${JSON.stringify(name)};if(name==='live.html'){const script=document.createElement('script');script.src='/dialog-close.js';await new Promise((ok,no)=>{script.onload=ok;script.onerror=no;document.head.append(script);});for(const key of ['d1Archive','d1MatchArchive','d1LineQuota','d1SystemStatus','d1FollowPlan','d1GroupConfig','memberAccess']){const d=$(key+'Close').closest('dialog');d.showModal();check(key+'Refresh',key+'Close');d.close();}const roster=$('participantClose').closest('dialog');roster.showModal();check('participantReload','participantClose');roster.close();const proxy=$('d1ProxyAttendanceClose').closest('dialog');proxy.showModal();check('d1ProxyAttendanceRefresh','d1ProxyAttendanceClose');proxy.close();}
      else if(name==='registration.html')check('registrationRefresh','registrationClose');else if(name==='attendance.html')check('attendanceReload','attendanceClose');else if(name==='my-smash.html'){expose('smashTitlesRefresh');const r=$('smashTitlesRefresh').getBoundingClientRect(),s=$('smashTitlesDetails').getBoundingClientRect();if(r.width<=0||r.right<s.right-2||r.width>=s.width)issues.push(['smashTitlesRefresh']);}
      else {expose('smashAuditRefresh');check('smashGachaRefresh','smashClose');check('smashAuditTarget','smashAuditRefresh');}
      const compact={"attendance.html":["attendanceParticipants","attendanceReload","attendanceClose"],"my-smash.html":["smashClose","smashReload","smashTitlesRefresh"],"my-smash-gacha.html":["smashGachaRefresh","smashClose","smashAuditRefresh"]}[name]||[];

@@ -70,9 +70,9 @@
   if(!/^\d{5,20}-[A-Za-z0-9]{6,40}$/.test(liffId||''))throw Error('invalid LIFF');
   const uri='https://liff.line.me/'+liffId+'?entry=attendance';
   const label='参加予定を回答する';
-  return {type:'flex',altText:'全力☆スマッシュ 参加連絡・予定修正',contents:{type:'bubble',size:'mega',
+  return {type:'flex',altText:'全力☆スマッシュ 参加連絡',contents:{type:'bubble',size:'mega',
    header:{type:'box',layout:'vertical',backgroundColor:'#102B49',paddingAll:'16px',contents:[{type:'text',text:'ZENRYOKU SMASH',size:'xs',weight:'bold',color:'#BCE7FF'},{type:'text',text:'🏸 全力☆スマッシュ',size:'xl',weight:'bold',color:'#FFFFFF',wrap:true}]},
-   body:{type:'box',layout:'vertical',spacing:'md',contents:[{type:'text',text:'参加連絡・予定修正',size:'lg',weight:'bold',color:'#20374B',wrap:true},{type:'text',text:'練習への参加予定をご回答ください。',size:'sm',color:'#526475',wrap:true}]},
+   body:{type:'box',layout:'vertical',spacing:'md',contents:[{type:'text',text:'参加連絡',size:'lg',weight:'bold',color:'#20374B',wrap:true},{type:'text',text:'練習への参加予定をご回答ください。',size:'sm',color:'#526475',wrap:true}]},
    footer:{type:'box',layout:'vertical',spacing:'sm',contents:[{type:'button',style:'primary',color:'#087AB8',action:{type:'uri',label,uri}},{type:'text',text:'公式アカウントの友だち追加は不要です',size:'xs',color:'#667583',wrap:true,align:'center'}]}}};
  }
  let shareReady=false,sharing=false,shareEpoch=0,sdkPromise=null;

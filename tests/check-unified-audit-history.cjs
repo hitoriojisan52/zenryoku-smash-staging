@@ -212,6 +212,12 @@ const {DatabaseSync}=require('node:sqlite');
  assert.equal(group([payment(at),payment(at,'MEM-1|payment|PR-2')]).length,2);
  assert.equal(group([payment(at),payment('2026-12-02T23:54:59.000Z')]).length,2);
  assert.equal(group([payment('2026-12-03T15:00:00.000Z'),payment('2026-12-03T14:59:59.000Z')]).length,2);
+ // #896: candidate list/receipt lookup are reads; add writes attendance.proxy
+ // atomically with the actual developer actor and practice|participant target.
+ insert.run('attendance.proxy','MEM-1',at,'PR-1|MEM-2',JSON.stringify({requestHash:'secret-hash',response:{practiceId:'PR-1',participantId:'MEM-2',actorMemberId:'MEM-1',attendanceStatus:'attend',attending:true,version:0,category:'member'}}));
+ const proxy=run({...request,group:'attendance',before:null}).filter(x=>x.operation==='attendance.proxy').map(projectAuditV2);
+ assert.equal(proxy.length,1);assert.equal(proxy[0].actor,'架空太郎');assert.equal(proxy[0].label,'参加者追加（代理回答）');assert(!JSON.stringify(proxy).includes('secret-hash'));
+ assert.equal(run({...request,memberId:'MEM-2',group:'attendance',before:null}).filter(x=>x.operation==='attendance.proxy').length,0);
  console.log('unified audit candidate regression PASS');
 })().catch(e=>{console.error(e);process.exitCode=1;});
 
@@ -240,6 +246,9 @@ const {DatabaseSync}=require('node:sqlite');
     "cash/save",
     "category",
     "collection/lookup",
+    "developer/attendance-add",
+    "developer/attendance-candidates",
+    "developer/attendance-lookup",
     "developer/audit-history",
     "developer/audit-members",
     "developer/enroll",

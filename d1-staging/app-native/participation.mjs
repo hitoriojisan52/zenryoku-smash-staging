@@ -1,5 +1,5 @@
 import {effectiveDutySql} from './effective-role.mjs';
-import {developerAuthorized} from './developer-authority.mjs';
+import {developerAuthorized,developerFence} from './developer-authority.mjs';
 /** Native participation candidate, deliberately NOT mounted until full
  * accounting coupling and standard UI are ready. No schema or live writes.
  * db must be the BFF session-fenced binding, not a public caller's identity. */
@@ -58,7 +58,7 @@ function checkAttendance(a){
 // CROSS JOIN keeps the audit scan outside the scoped key lookup; no new index,
 // persistent cache, schema change or relaxed authorization is required.
 // Membership prefilter avoids joining every historical audit to every scoped key; the audit scan itself remains.
-const historyJoin=scope=>" LEFT JOIN (WITH scoped AS MATERIALIZED (SELECT a.practice_id||'|'||a.participant_id AS target_id,a.participant_id FROM attendances a JOIN practices p ON p.practice_id=a.practice_id WHERE "+scope+"), grouped AS MATERIALIZED (SELECT s.target_id,s.participant_id,MIN(o.timestamp_raw) FILTER (WHERE o.operation='attendance.submit' AND o.actor_member_id=s.participant_id) AS first_report,MAX(o.timestamp_raw) FILTER (WHERE o.operation='attendance.submit' AND o.actor_member_id=s.participant_id) AS last_report,MAX(o.rowid) AS latest_id FROM operation_audit o CROSS JOIN scoped s ON s.target_id=o.target_id WHERE o.operation IN ('attendance.submit','participant.change') AND o.target_id IN (SELECT target_id FROM scoped) GROUP BY s.target_id,s.participant_id) SELECT g.*,o.result_json FROM grouped g JOIN operation_audit o ON o.rowid=g.latest_id) hist ON hist.target_id=a.practice_id||'|'||a.participant_id AND hist.participant_id=a.participant_id";
+const historyJoin=scope=>" LEFT JOIN (WITH scoped AS MATERIALIZED (SELECT a.practice_id||'|'||a.participant_id AS target_id,a.participant_id FROM attendances a JOIN practices p ON p.practice_id=a.practice_id WHERE "+scope+"), grouped AS MATERIALIZED (SELECT s.target_id,s.participant_id,MIN(o.timestamp_raw) FILTER (WHERE (o.operation='attendance.submit' AND o.actor_member_id=s.participant_id OR o.operation='attendance.proxy')) AS first_report,MAX(o.timestamp_raw) FILTER (WHERE (o.operation='attendance.submit' AND o.actor_member_id=s.participant_id OR o.operation='attendance.proxy')) AS last_report,MAX(o.rowid) AS latest_id FROM operation_audit o CROSS JOIN scoped s ON s.target_id=o.target_id WHERE o.operation IN ('attendance.submit','attendance.proxy','participant.change') AND o.target_id IN (SELECT target_id FROM scoped) GROUP BY s.target_id,s.participant_id) SELECT g.*,o.result_json FROM grouped g JOIN operation_audit o ON o.rowid=g.latest_id) hist ON hist.target_id=a.practice_id||'|'||a.participant_id AND hist.participant_id=a.participant_id";
 const historyStamps="hist.first_report,hist.last_report";
 const historyUndecided="(CASE WHEN json_extract(hist.result_json,'$.response.attendanceStatus')='undecided' AND json_extract(hist.result_json,'$.response.version')=a.version AND json_extract(hist.result_json,'$.response.autoAbsentOn')=p.practice_date THEN 1 ELSE 0 END)=1 AND a.attending=0 AND a.category<>'visitor'";
 // Undecided is an explicit, version-bound decision in the atomic attendance receipt.
@@ -66,10 +66,67 @@ const historyUndecided="(CASE WHEN json_extract(hist.result_json,'$.response.att
  // effective state absent from midnight even if a scheduled event is delayed.
  // Latest self-submission + exact row version prevents an older decision from
  // resurfacing after an edit or a deletion and re-registration.
-const undecided="COALESCE((SELECT CASE WHEN json_extract(o.result_json,'$.response.attendanceStatus')='undecided' AND json_extract(o.result_json,'$.response.version')=a.version AND json_extract(o.result_json,'$.response.autoAbsentOn')=p.practice_date THEN 1 ELSE 0 END FROM operation_audit o WHERE o.operation IN ('attendance.submit','participant.change') AND o.target_id=a.practice_id||'|'||a.participant_id ORDER BY o.rowid DESC LIMIT 1),0)=1 AND a.attending=0 AND a.category<>'visitor'";
+const undecided="COALESCE((SELECT CASE WHEN json_extract(o.result_json,'$.response.attendanceStatus')='undecided' AND json_extract(o.result_json,'$.response.version')=a.version AND json_extract(o.result_json,'$.response.autoAbsentOn')=p.practice_date THEN 1 ELSE 0 END FROM operation_audit o WHERE o.operation IN ('attendance.submit','attendance.proxy','participant.change') AND o.target_id=a.practice_id||'|'||a.participant_id ORDER BY o.rowid DESC LIMIT 1),0)=1 AND a.attending=0 AND a.category<>'visitor'";
 const paid="EXISTS(SELECT 1 FROM payments y WHERE y.practice_id=a.practice_id AND y.participant_id=a.participant_id AND y.completed=1)";
 const pending="EXISTS(SELECT 1 FROM participant_action_archive x WHERE x.participant_id=a.participant_id AND x.status<>'completed')";
 const done=data=>({ok:true,data});
+
+// Developer-only create, never impersonate the target or mutate existing answers.
+const proxyOp='attendance.proxy';
+async function proxyActor(db,sub,developerEnabled){
+ if(developerEnabled!==true)fail('forbidden');
+ const m=await actor(db,sub,true);
+ if(!await developerAuthorized(db,sub,m.member_id))fail('forbidden');
+ return m;
+}
+const proxyDates=dates+" AND p.practice_date>=? AND NOT "+match+" AND "+openLedger+" AND "+ledgerValid;
+const proxyMemberSql=db=>"SELECT m.member_id,m.display_name,m.name_kana,"+duty(db)+" AS can_manage FROM members m WHERE m.active=1 AND NOT EXISTS(SELECT 1 FROM attendances a WHERE a.practice_id=? AND a.participant_id=m.member_id) AND NOT EXISTS(SELECT 1 FROM payments y WHERE y.practice_id=? AND y.participant_id=m.member_id) AND NOT EXISTS(SELECT 1 FROM participant_action_archive x WHERE x.participant_id=m.member_id AND x.status<>'completed')";
+function proxyReceipt(a,actorId,opId){
+ if(a?.operation!==proxyOp||a.actor_member_id!==actorId)return null;
+ let v;try{v=JSON.parse(a.result_json);}catch{return null;}
+ const s=v?.response;
+ return /^[a-f0-9]{64}$/.test(v?.requestHash||'')&&s?.operationId===opId&&s.actorMemberId===actorId&&idOk(s.practiceId)&&personOk(s.participantId)&&s.version===0&&s.action==='create'&&a.target_id===s.practiceId+'|'+s.participantId?v:null;
+}
+export async function readProxyAttendanceCandidates({db,verifiedLineSubject:sub,body:b,developerEnabled,now}={}){
+ exact(b,['practiceId']);if(b.practiceId!==''&&!idOk(b.practiceId))fail('invalid_input');
+ const a=await proxyActor(db,sub,developerEnabled),today=appNativeNowJst(now);
+ const stmts=[developerFence(db,sub,a.member_id),q(db,proxyDates+' ORDER BY p.practice_date,p.start_time,p.practice_id',today)];
+ if(b.practiceId)stmts.push(q(db,proxyMemberSql(db)+' ORDER BY m.name_kana,m.display_name,m.member_id LIMIT 1001',b.practiceId,b.practiceId));
+ const out=await batch(db,stmts),practices=rows(out[1]),selected=practices.find(x=>x.practice_id===b.practiceId);
+ if(b.practiceId&&!selected)fail('not_found');
+ const candidates=b.practiceId?rows(out[2]):[];
+ if(candidates.length>1000||candidates.some(m=>!personOk(m.member_id)||typeof m.display_name!=='string'||![0,1].includes(m.can_manage)))fail('unavailable');
+ return done({today,practiceId:b.practiceId,practices:practices.map(dateRow),members:candidates.map(m=>({memberId:m.member_id,name:m.display_name,nameKana:m.name_kana||'',canChooseDuty:m.can_manage===1})),canChooseUndecided:!!selected&&selected.practice_date>today});
+}
+export async function addProxyAttendance({db,verifiedLineSubject:sub,body:b,developerEnabled,auditHmacKey,now}={}){
+ exact(b,['operationId','practiceId','practiceVersion','participantId','attendanceStatus','category','memo']);
+ if(!opOk(b.operationId)||!idOk(b.practiceId)||!personOk(b.participantId)||!Number.isSafeInteger(b.practiceVersion)||b.practiceVersion<0||!['attend','undecided','absent'].includes(b.attendanceStatus)||!['member','student','duty','shuttle'].includes(b.category)||b.attendanceStatus!=='attend'&&b.category!=='member'||typeof b.memo!=='string'||b.memo.length>200||/[\u0000-\u001f]/.test(b.memo))fail('invalid_input');
+ const a=await proxyActor(db,sub,developerEnabled),today=appNativeNowJst(now),target=b.practiceId+'|'+b.participantId,at=now.toISOString(),status=b.attendanceStatus;
+ const hash=await appNativeHashRequest(auditHmacKey,[proxyOp,a.member_id,target,b.practiceVersion,status,b.category,b.memo]);
+ const prior=await appNativeLookupOperation(db,b.operationId);
+ if(prior){const v=proxyReceipt(prior,a.member_id,b.operationId);if(!v||v.requestHash!==hash)fail('conflict','OPERATION_MISMATCH');return done(v.response);}
+ const p=await q(db,dates+' AND p.practice_id=? AND p.practice_date>=?',b.practiceId,today).first();
+ if(!p)fail('not_found');checkFinance(p);if(p.match_locked)fail('conflict','ARCHIVE_IN_PROGRESS');if(p.version!==b.practiceVersion)fail('conflict','VERSION_CHANGED');
+ if(status==='undecided'&&p.practice_date<=today)fail('invalid_input','UNDECIDED_TODAY');
+ const m=await q(db,proxyMemberSql(db)+' AND m.member_id=?',b.practiceId,b.practiceId,b.participantId).first();
+ if(!m)fail('conflict','VERSION_CHANGED');
+ if(b.category==='duty'&&m.can_manage!==1)fail('conflict','DUTY_CATEGORY');
+ const response={operationId:b.operationId,practiceId:b.practiceId,participantId:b.participantId,actorMemberId:a.member_id,version:0,action:'create',attending:status==='attend',attendanceStatus:status,category:b.category,reportedAt:at,...(status==='undecided'?{autoAbsentOn:p.practice_date}:{})};
+ const stmts=[developerFence(db,sub,a.member_id),
+ guard(db,"EXISTS(SELECT 1 FROM app_setup_state WHERE singleton_key='app' AND state='ready' AND generation>=2) AND EXISTS(SELECT 1 FROM practices p WHERE p.practice_id=? AND p.enabled=1 AND p.practice_date>=? AND (?<>'undecided' OR p.practice_date>?) AND p.version=? AND NOT "+match+" AND "+openLedger+" AND "+ledgerValid+") AND NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=?)",b.practiceId,today,status,today,b.practiceVersion,b.operationId),
+ guard(db,"EXISTS(SELECT 1 FROM ("+proxyMemberSql(db)+") candidate WHERE candidate.member_id=? AND candidate.display_name=? AND candidate.name_kana IS ? AND (?<>'duty' OR candidate.can_manage=1))",b.practiceId,b.practiceId,b.participantId,m.display_name,m.name_kana,b.category),
+ q(db,"INSERT INTO attendances(practice_id,participant_id,display_name,name_kana,category,attending,remark,version,registered_by_member_id) VALUES(?,?,?,?,?,?,?,0,?)",b.practiceId,b.participantId,m.display_name,m.name_kana||'',b.category,status==='attend'?1:0,b.memo,a.member_id),
+ guard(db,'changes()=1'),
+ q(db,"INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,'attendance.proxy',?,?,?,?)",b.operationId,a.member_id,at,target,JSON.stringify({requestHash:hash,response})),
+ guard(db,'changes()=1')];
+ await batch(db,stmts,true);return done(response);
+}
+export async function lookupProxyAttendance({db,verifiedLineSubject:sub,body:b,developerEnabled}={}){
+ exact(b,['operationId']);if(!opOk(b.operationId))fail('invalid_input');
+ const a=await proxyActor(db,sub,developerEnabled),v=proxyReceipt(await appNativeLookupOperation(db,b.operationId),a.member_id,b.operationId);
+ return done(v?{status:'committed',result:v.response}:{status:'unknown'});
+}
+
 export async function readAttendanceMine({db,verifiedLineSubject:sub,body,now}={}){
  exact(body,[]);const m=await actor(db,sub),today=appNativeNowJst(now);
  const scope="a.participant_id=? AND p.enabled=1 AND p.practice_date>=?",args=[m.member_id,today];

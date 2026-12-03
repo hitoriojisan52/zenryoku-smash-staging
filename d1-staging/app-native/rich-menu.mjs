@@ -13,7 +13,7 @@ const uri=entry=>({type:'uri',uri:'https://liff.line.me/'+STAGE_LIFF+'?entry='+e
 const message=text=>({type:'message',text});
 const entry=(x,y,width,height,label,action)=>({bounds:{x,y,width,height},label,action});
 const common=(h)=>[
- entry(0,0,600,h,'参加連絡・予定修正',uri('attendance')),
+ entry(0,0,600,h,'参加連絡',uri('attendance')),
  entry(600,0,600,h,'日程確認',message('日程確認')),
  entry(0,h,600,h,'参加者一覧',message('参加者一覧')),
  entry(600,h,600,h,'対戦表',uri('match'))];
@@ -23,7 +23,7 @@ export const legacyTiles={
  manager:[...common(270),entry(0,540,1200,270,'運用管理ツール',uri('management'))]
 };
 const revised=h=>[
- entry(0,0,800,h,'参加連絡・予定修正',uri('attendance')),
+ entry(0,0,800,h,'参加連絡',uri('attendance')),
  entry(800,0,400,h,'ビジター申請',uri('visitor')),
  entry(0,h,400,h,'参加者一覧',message('参加者一覧')),
  entry(400,h,400,h,'日程確認',message('日程確認')),
@@ -42,7 +42,7 @@ export const registrationSkyAlias='zs-sky-registration';
 export const registrationSkyDefinition=()=>({...menuDefinitions(true).registration,name:'ZS-D1-STAGE-sky-registration'});
 // V3 adds one administrator-only menu; v1/v2 definitions stay byte-for-byte unchanged.
 export const adminTiles=[
- entry(0,0,800,202,'参加連絡・予定修正',uri('attendance')),
+ entry(0,0,800,202,'参加連絡',uri('attendance')),
  entry(800,0,400,202,'ビジター申請',uri('visitor')),
  entry(0,202,400,203,'参加者一覧',message('参加者一覧')),
  entry(400,202,400,203,'日程確認',message('日程確認')),

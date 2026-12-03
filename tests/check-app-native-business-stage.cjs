@@ -334,7 +334,10 @@ const readReduction=require('./check-stage-witness-read-reduction.cjs');
  assert.match(assets['live.html'],/id="d1DeveloperMasterCurrent" type="text" readonly/);assert.match(assets['live.html'],/id="d1DeveloperMasterOpen"[^>]*hidden disabled[^>]*><span class="sky-legacy-symbol">🔑 <\/span>パスフレーズ設定/);
  assert.match(assets['d1-developer-enroll.js'],/developerMasterAvailable!==true/);
  const menuHtml=assets['live.html'].match(/<dialog id="manageDialog"[\s\S]*?<\/dialog>/)[0];
- const order=['cashCounter','openLedger','managePeople','matchManage','d1AuditOpen','d1AllVisitorOpen','d1DeveloperMasterOpen','d1PerfOpen','d1ReceiptReviewOpen','d1ArchiveHubOpen'];assert.deepEqual(order.map(id=>menuHtml.indexOf('id="'+id+'"')).slice().sort((a,b)=>a-b),order.map(id=>menuHtml.indexOf('id="'+id+'"')));assert.ok(order.every(id=>menuHtml.includes('id="'+id+'"')));
+ const order=['cashCounter','openLedger','managePeople','matchManage','d1AuditOpen','d1AllVisitorOpen','d1DeveloperMasterOpen','d1PerfOpen','d1ReceiptReviewOpen','d1ProxyAttendanceOpen'];assert.deepEqual(order.map(id=>menuHtml.indexOf('id="'+id+'"')).slice().sort((a,b)=>a-b),order.map(id=>menuHtml.indexOf('id="'+id+'"')));assert.ok(order.every(id=>menuHtml.includes('id="'+id+'"')));
+ assert.doesNotMatch(menuHtml,/id="(?:d1MenuReimbursement|d1ArchiveHubOpen)"/);
+ assert.match(assets['live.html'],/id="reimbursementBtn"/);assert.match(assets['live.html'],/id="d1ArchiveHub"/);
+ assert.match(assets['live.html'],/id="d1ProxyAttendanceDialog"/);assert.match(assets['live.js'],/SMD1ProxyAttendance\?\.setup\(S.actor\)/);assert.doesNotMatch(assets['live.html'],/参加連絡・予定修正/);assert.doesNotMatch(assets['attendance.html'],/参加連絡・予定修正/);
  assert.match(assets['live.js'],/return '練習開催：'\+p.place\+'\('/);assert.match(assets['live.js'],/i===5&&r.receiptFileId/);
  assert.match(assets['live.html'],/id="participantTabs"/);assert.match(assets['live.html'],/id="participantAttendance"[^>]*><option value="attend">参加<\/option><option value="undecided">未定<\/option><option value="absent">欠席/);
  assert.match(assets['visitor-admin.html'],/id="visitorAdminTabs"/);assert.match(assets['live.html'],/id="visitorAdminTabs"/);
@@ -436,7 +439,7 @@ const readReduction=require('./check-stage-witness-read-reduction.cjs');
  assert.match(assets['attendance.html'],/d1-live-transport.js/);
  // Every existing content-versioned reference must match the final served JS.
  const revisionPages={
-  'live.html':['visitor-approval.js','d1-local-ui.js','live.js','date-format.js'],
+  'live.html':['visitor-approval.js','d1-local-ui.js','live.js','date-format.js','d1-proxy-attendance.js'],
   'match.html':['match.js','date-format.js'],
   'match-view.html':['match.js','date-format.js'],
   'visitor.html':['date-format.js','cash-reconcile.js','d1-live-transport.js','stage-ui.js','d1-ui-interaction.js','d1-visitor-review.js','d1-visitor.js'],

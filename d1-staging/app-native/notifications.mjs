@@ -133,7 +133,7 @@ function line(p){
 }
 function list(ps){let last='',out=[];for(const p of ps){const m=p.practice_date.slice(0,7);if(last!==m){last=m;out.push('■'+m.replace('-','年')+'月');}out.push(line(p));}return out.join('\n');}
 const attendanceLink=env=>{if(!/^\d{10}-[A-Za-z0-9]{8,20}$/.test(env.APP_NATIVE_LIFF_ID||''))fail('unavailable');return 'https://liff.line.me/'+env.APP_NATIVE_LIFF_ID+'?entry=attendance';};
-const button=env=>({type:'template',altText:'参加連絡・予定修正',template:{type:'buttons',text:'出欠登録はこちらから',actions:[{type:'uri',label:'参加連絡・予定修正',uri:attendanceLink(env)}]}});
+const button=env=>({type:'template',altText:'参加連絡',template:{type:'buttons',text:'出欠登録はこちらから',actions:[{type:'uri',label:'参加連絡',uri:attendanceLink(env)}]}});
 const brace=s=>s.replaceAll('{','{{').replaceAll('}','}}');
 export function groupMessages(ps,env){const text='{all}\n'+brace('🏸 練習参加受付開始のお知らせ\n受付中の練習日程をお知らせします。\n\n'+list(ps));if(text.length>4800)fail('unavailable');return [{type:'textV2',text,substitution:{all:{type:'mention',mentionee:{type:'all'}}}},button(env)];}
 export function followMessages(ps,env,name){if(!clean(name,100))fail('unavailable');const text='🏸 出欠登録のお願い\n\n'+name+'さん\n\n開催3日前です。以下の練習日程は未回答です。\n\n'+list(ps)+'\n\n参加・未定・欠席のいずれかを登録してください。';if(text.length>4800)fail('unavailable');return [{type:'text',text},button(env)];}
