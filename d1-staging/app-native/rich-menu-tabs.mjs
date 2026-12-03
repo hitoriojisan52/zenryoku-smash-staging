@@ -23,7 +23,7 @@ export function tabbedTiles(full,tall,version=7){
   });
   const u=(x,y,w,h,label,entry)=>tile(x,y,w,h,label,uri(full,entry));
   let body;
-  if(tab==='member')body=[u(0,150,800,330,'参加連絡・予定修正','attendance'),u(800,150,400,330,'ビジター申請','visitor'),tile(0,480,800,330,'参加者一覧',{type:'uri',uri:'https://liff.line.me/'+tall}),u(800,480,400,330,'対戦表閲覧','match')];
+  if(tab==='member')body=[u(0,150,800,330,'参加連絡','attendance'),u(800,150,400,330,'ビジター申請','visitor'),tile(0,480,800,330,'参加者一覧',{type:'uri',uri:'https://liff.line.me/'+tall}),u(800,480,400,330,'対戦表閲覧','match')];
   else if(tab==='manager')body=[u(0,150,400,330,'集金管理','management'),u(400,150,400,330,'現金確認','cash'),u(800,150,400,330,'参加者管理','participantManage'),u(0,480,400,330,'立替精算','reimbursement'),u(400,480,400,330,'全体収支管理表','ledger'),u(800,480,400,330,'対戦表操作','matchManage')];
   else body=[u(0,150,400,330,'練習日程マスタ','scheduleMaster'),u(400,150,400,330,'ビジター管理','visitorAdmin'),u(800,150,400,330,'権限・通知設定','access'),u(0,480,600,330,'大会当番実績','tournament'),u(600,480,600,330,'その他管理機能','adminManagement')];
   if(version>=8){ // V9 is the V8 interaction contract with a new image catalog.
