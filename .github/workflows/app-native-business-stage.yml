@@ -20,6 +20,7 @@ on:
       - 'scripts/app-native-receipt-witness.cjs'
       - 'scripts/receipt-management-deployment.cjs'
       - 'scripts/receipt-recovery-resume.cjs'
+      - 'scripts/receipt-legacy-close-rollout.cjs'
       - 'scripts/native-receipt-deployment-capsule.cjs'
       - 'scripts/native-receipt-helper-discover.sh'
       - 'scripts/native-receipt-pdf-assets.cjs'
@@ -98,6 +99,7 @@ on:
       - 'scripts/app-native-receipt-witness.cjs'
       - 'scripts/receipt-management-deployment.cjs'
       - 'scripts/receipt-recovery-resume.cjs'
+      - 'scripts/receipt-legacy-close-rollout.cjs'
       - 'scripts/native-receipt-deployment-capsule.cjs'
       - 'scripts/native-receipt-helper-discover.sh'
       - 'scripts/native-receipt-pdf-assets.cjs'
@@ -438,6 +440,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/receipt-recovery-resume.cjs
+      - name: Verify prior flag-off GAS and Worker rollout before legacy closure activation
+        if: env.ZS_APP_STAGE_RECEIPT_LEGACY_CLOSE == '20261203-receipt-legacy-close-approved'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/receipt-legacy-close-rollout.cjs
       - name: Prepare pinned build-only artwork encoder
         run: |
           python3 -m venv "$RUNNER_TEMP/nr-art-venv"

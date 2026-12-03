@@ -71,7 +71,9 @@ const rollback=make(),broken=activationPlan(inv(rollback),newProbe);broken.splic
  const closeProbe={ready:true,protocol:1,permanentFence:true},closeBinding={name:'APP_NATIVE_RECEIPT_LEGACY_CLOSE_ENABLED',type:'plain_text',text:'true'};
  const closeEnv={...expected};delete closeEnv.ZS_APP_STAGE_RECEIPT_RECOVERY_V2;delete closeEnv.ZS_APP_STAGE_RECEIPT_RESUME_PROOF;
  closeEnv.ZS_APP_STAGE_RECEIPT_LEGACY_CLOSE='20261203-receipt-legacy-close-approved';
- assert.equal(closeActivationRequest({},'update-schedule'),false);assert.equal(closeActivationRequest(closeEnv,'update-schedule'),true);
+ assert.equal(closeActivationRequest({},'update-schedule'),false);assert.throws(()=>closeActivationRequest(closeEnv,'update-schedule'),/ACTIVATION_SCOPE/);
+ closeEnv.ZS_APP_STAGE_RECEIPT_CLOSE_ROLLOUT_PROOF=closeEnv.GITHUB_SHA+':'+closeEnv.GITHUB_RUN_ID;
+ assert.equal(closeActivationRequest(closeEnv,'update-schedule'),true);assert.throws(()=>closeActivationRequest({...closeEnv,ZS_APP_STAGE_RECEIPT_CLOSE_ROLLOUT_PROOF:'wrong'},'update-schedule'),/ACTIVATION_SCOPE/);
  for(const v of [{GITHUB_RUN_ATTEMPT:'2'},{GITHUB_REF:'refs/heads/other'},{GITHUB_EVENT_NAME:'workflow_dispatch'},{ZS_APP_STAGE_RECEIPT_MANAGEMENT:'other'},{ZS_APP_STAGE_RECEIPT_RECOVERY_V2:'other'},{ZS_RECEIPT_RECOVERY_DIAGNOSE:'other'}])assert.throws(()=>closeActivationRequest({...closeEnv,...v},'update-schedule'));
  assert.equal(receiptCloseFromSurface({settings:{bindings:[binding,recoveryBinding]}}),false);
  assert.equal(receiptCloseFromSurface({settings:{bindings:[binding,recoveryBinding,closeBinding]}}),true);
@@ -113,4 +115,33 @@ const rollback=make(),broken=activationPlan(inv(rollback),newProbe);broken.splic
  assert.equal(count,5);
  list.workflow_runs.push({...fresh,id:124,status:'completed'});list.total_count=2;await assert.rejects(()=>verifyResume(env,{fetcher,token:'fictional-token-for-test-only'}),/NOT_PROVEN/);list.workflow_runs.pop();list.total_count=1;pr.merge_commit_sha='c'.repeat(40);await assert.rejects(()=>verifyResume(env,{fetcher,token:'fictional-token-for-test-only'}),/NOT_PROVEN/);
  console.log('Receipt activation resume: exact prior run/log, pre-DDL stop, new run proof, fail closed PASS');
+})().catch(e=>{console.error(e);process.exitCode=1;});
+
+(async()=>{
+ const {verifyCloseRollout,hasCloseRolloutProof}=require('../scripts/receipt-legacy-close-rollout.cjs');
+ const repo='hitoriojisan52/zenryoku-smash-staging',path='.github/workflows/app-native-business-stage.yml',branch='fix/receipt-legacy-close-activation-20261203';
+ const env={GITHUB_REPOSITORY:repo,GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'push',GITHUB_RUN_ATTEMPT:'1',GITHUB_WORKFLOW_REF:repo+'/'+path+'@refs/heads/main',GITHUB_SHA:'a'.repeat(40),GITHUB_RUN_ID:'123',ZS_APP_STAGE_MODE:'update-schedule',ZS_APP_STAGE_RECEIPT_LEGACY_CLOSE:'20261203-receipt-legacy-close-approved'};
+ const common={repository:{full_name:repo},head_branch:'main',event:'push',run_attempt:1,status:'completed',conclusion:'success',created_at:'2026-12-03T04:53:00Z'};
+ const gas={...common,id:47037902148,head_sha:'626e227f68ae1a1cdc2f8a7702f57670230c9e7a',workflow_id:429095272,path:'.github/workflows/native-receipt-helper.yml'};
+ const worker={...common,id:47041979657,head_sha:'fddfbfbecba519544498da022c77b60d458e2d9e',workflow_id:428600337,path};
+ const current={...common,id:123,head_sha:env.GITHUB_SHA,workflow_id:worker.workflow_id,path,status:'in_progress',conclusion:null};
+ const makeJobs=(r,names,action,steps)=>({total_count:Object.keys(names).length,jobs:Object.entries(names).map(([name,conclusion])=>({name,conclusion,run_id:r.id,status:'completed',steps:name===action?steps.map((name,i)=>({name,status:'completed',conclusion:'success',number:i+1})):[]}))});
+ const gj=makeJobs(gas,{check:'success',commitment:'success','provision-or-update':'success'},'provision-or-update',['Create only the approved standalone receipt helper']);
+ const wj=makeJobs(worker,{'offline-safety':'success','quota-preflight':'skipped','receipt-discovery-key':'skipped','receipt-discovery':'skipped','manual-new-business-stage-only':'success'},'manual-new-business-stage-only',['Verify current main before any remote action','Verify current D1 daily reserve before ordinary stage update','Dedicated approved stage action']);
+ const prs=[{state:'closed',merged_at:'2026-12-03T05:00:00Z',merge_commit_sha:env.GITHUB_SHA,base:{ref:'main',repo:{full_name:repo}},head:{ref:branch,repo:{full_name:repo}}}];
+ const diff={status:'ahead',base_commit:{sha:worker.head_sha},merge_base_commit:{sha:worker.head_sha},behind_by:0,ahead_by:1,total_commits:1,commits:[{sha:env.GITHUB_SHA}]};
+ const interval={total_count:2,workflow_runs:[current,worker]};
+ const fetcher=async(url,opts)=>{assert.equal(opts.method,'GET');let value;if(url.includes('/pulls?'))value=prs;else if(url.includes('/compare/'))value=diff;else if(url.includes('/actions/workflows/'))value=interval;else if(url.includes('/'+gas.id+'/jobs?'))value=gj;else if(url.includes('/'+worker.id+'/jobs?'))value=wj;else if(url.endsWith('/'+gas.id))value=gas;else if(url.endsWith('/'+worker.id))value=worker;else throw Error('unexpected request');return {ok:true,redirected:false,headers:{get:()=>null},json:async()=>value};};
+ const options={fetcher,token:'fictional-token-for-test-only'};
+ const proof=await verifyCloseRollout(env,options);assert.equal(proof,env.GITHUB_SHA+':123');assert.ok(hasCloseRolloutProof({...env,ZS_APP_STAGE_RECEIPT_CLOSE_ROLLOUT_PROOF:proof}));assert.equal(hasCloseRolloutProof({...env,GITHUB_RUN_ID:'124',ZS_APP_STAGE_RECEIPT_CLOSE_ROLLOUT_PROOF:proof}),false);
+ for(const bad of [{GITHUB_RUN_ATTEMPT:'2'},{GITHUB_EVENT_NAME:'workflow_dispatch'},{GITHUB_REF:'refs/heads/other'}])await assert.rejects(()=>verifyCloseRollout({...env,...bad},options),/NOT_PROVEN/);
+ async function rejectsChange(obj,key,value){const old=obj[key];obj[key]=value;try{await assert.rejects(()=>verifyCloseRollout(env,options),/NOT_PROVEN/);}finally{obj[key]=old;}}
+ await rejectsChange(prs[0],'merge_commit_sha','b'.repeat(40));
+ await rejectsChange(gas,'conclusion','failure');await rejectsChange(worker,'run_attempt',2);
+ await rejectsChange(wj.jobs.find(x=>x.name==='manual-new-business-stage-only'),'conclusion','skipped');
+ await rejectsChange(wj.jobs.find(x=>x.name==='manual-new-business-stage-only').steps.at(-1),'conclusion','skipped');
+ await rejectsChange(gj.jobs.find(x=>x.name==='provision-or-update'),'conclusion','skipped');
+ await rejectsChange(diff,'status','diverged');await rejectsChange(interval,'total_count',3);
+ await rejectsChange(current,'run_attempt',2);await rejectsChange(current,'head_sha','b'.repeat(40));
+ console.log('Legacy close rollout proof: exact GAS/Worker deploy, unique approved merge and run, scope and intervening attempts fail closed PASS');
 })().catch(e=>{console.error(e);process.exitCode=1;});
