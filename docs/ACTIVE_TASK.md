@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **MATCH-TITLE-20261204 GEN1（承認済・実機不要）** — [Issue #894](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/894)、基準 `a865a052`、専用 `fix/match-title-894-20261204`。対戦表閲覧/操作/QR閲覧「全スマ対戦表」、同行操作群の実ブラウザ検証、通常検証配備成功後クローズ。#892実機5/5受入済み、旧原本/業務/本番不変。
+
 - **FINAL-UI-WIDTH-20261203 GEN1（承認済）** — [Issue #892](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/892)、基準 `65bf2199`、専用 `fix/final-ui-width-892-20261203`。残余幅/月ナビ/回答見出し追加。#886実機5/5維持、承認・CI・独立差分保全・配備・実機はIssue最新証跡、次は候補回帰と通常安全ゲート。旧原本/業務/本番不変。
 
 - **FINAL-UI-20261203 GEN1（承認済）** — [Issue #886](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/886)、基準 `cf9b067b`、専用 `fix/final-ui-886-20261203`。共通通知領域・Sky画面ID対応・利用申請/検証権限画面の更新/閉じる配置の候補。#890進捗・既存安全条件を保持。静的確認/候補CI/ブラウザ/独立評価/保全/実配備・実機を別判定。次は候補回帰、全画面残差の確認・修正。実データ/本番不変。
