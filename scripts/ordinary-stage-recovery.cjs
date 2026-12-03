@@ -49,12 +49,26 @@ async function verifyStoppedRuns(env,{fetcher=fetch,token=env.GH_TOKEN,sourceId=
   prior=(await exact(source.head_sha)).sort((a,b)=>b.run_number-a.run_number);
   if(prior.some(r=>!same(r,source.head_sha))||!prior.length||prior[0].id!==source.id||prior[0].run_number!==source.run_number)fail();
   const diff=await get(`https://api.github.com/repos/${repo}/compare/${source.head_sha}...${env.GITHUB_SHA}`);
-  const safePath=p=>typeof p==='string'&&(/^(?:AGENTS|README)\.md$/.test(p)||/^docs\/[A-Za-z0-9_./-]+\.md$/.test(p)&&!p.split('/').includes('..')||new Set(['.github/workflows/ai-approved-actions.yml','.github/workflows/development-continuity-check.yml','scripts/ai-approved-actions.cjs','tests/check-ai-approved-actions.cjs','scripts/d1-quota-preflight.cjs','tests/check-d1-quota-diagnostic.cjs','scripts/ordinary-stage-recovery.cjs','tests/check-ordinary-stage-recovery.cjs']).has(p));
+  // Executable offline/diagnostic exceptions are pinned to the already
+  // reviewed versions from #837/#836. A future change to those entry points
+  // needs a fresh ordinary push or an explicitly reviewed pin update.
+  const pinned=new Map([['.github/workflows/ai-approved-actions.yml','366266d64d36076096727e70018088a4c7a5003c'],['.github/workflows/development-continuity-check.yml','608fe7201814e45c4ba98a116f56846068f1182f'],['scripts/ai-approved-actions.cjs','843caf0525bb26218168f886feb86c0846af2899'],['scripts/d1-quota-preflight.cjs','fe357af72531ba3c366ce42ffee1c86aa2d12f2f']]);
+  const safeFile=f=>{
+   const p=f?.filename;
+   if(typeof p!=='string'||!['added','modified','removed'].includes(f.status)||f.previous_filename!=null)return false;
+   if(pinned.has(p))return f.status!=='removed'&&f.sha===pinned.get(p);
+   return /^(?:AGENTS|README)\.md$/.test(p)||/^docs\/[A-Za-z0-9_./-]+\.md$/.test(p)&&!p.split('/').includes('..')||['tests/check-ai-approved-actions.cjs','tests/check-d1-quota-diagnostic.cjs','scripts/ordinary-stage-recovery.cjs','tests/check-ordinary-stage-recovery.cjs'].includes(p);
+  };
   // A full, bounded forward comparison is required; no runtime, schema,
   // stage deployment workflow, asset, rename or unknown path may pass.
-  if(diff?.status!=='ahead'||diff.base_commit?.sha!==source.head_sha||diff.merge_base_commit?.sha!==source.head_sha||diff.behind_by!==0||!Number.isSafeInteger(diff.ahead_by)||diff.ahead_by<1||diff.ahead_by>50||diff.total_commits!==diff.ahead_by||!Array.isArray(diff.commits)||diff.commits.length!==diff.ahead_by||diff.commits.at(-1)?.sha!==env.GITHUB_SHA||!Array.isArray(diff.files)||diff.files.length>=300||diff.files.some(f=>!safePath(f?.filename)||!['added','modified','removed'].includes(f.status)||f.previous_filename!=null)||new Set(diff.files.map(f=>f.filename)).size!==diff.files.length)fail();
+  if(diff?.status!=='ahead'||diff.base_commit?.sha!==source.head_sha||diff.merge_base_commit?.sha!==source.head_sha||diff.behind_by!==0||!Number.isSafeInteger(diff.ahead_by)||diff.ahead_by<1||diff.ahead_by>50||diff.total_commits!==diff.ahead_by||!Array.isArray(diff.commits)||diff.commits.length!==diff.ahead_by||diff.commits.at(-1)?.sha!==env.GITHUB_SHA||!Array.isArray(diff.files)||diff.files.length>=300||diff.files.some(f=>!safeFile(f))||new Set(diff.files.map(f=>f.filename)).size!==diff.files.length)fail();
  }
  if(!prior.length||String(prior[0].id)!==sourceId||prior.some(r=>r.workflow_id!==current.workflow_id||r.run_number>=current.run_number||r.status!=='completed'||r.conclusion!=='failure'))fail();
+ // Do not treat a failed special activation as an ordinary deployment.
+ // Push markers in the stage workflow are case-insensitive. A prior
+ // dispatch must itself have passed the ordinary recovery proof.
+ const ordinaryPush=r=>typeof r?.head_commit?.message==='string'&&r.head_commit.message.length>0&&!/^(approved-|recover-|inspect-|receipt-pdf-)/i.test(r.head_commit.message);
+ if(prior.some(r=>r.event==='push'&&!ordinaryPush(r)))fail();
  const expectedJobs=new Set(['offline-safety','quota-preflight','receipt-discovery-key','receipt-discovery','manual-new-business-stage-only']);
  for(const r of prior){
   const b=await get(base+'/'+r.id+'/jobs?filter=latest&per_page=100');
@@ -62,6 +76,8 @@ async function verifyStoppedRuns(env,{fetcher=fetch,token=env.GH_TOKEN,sourceId=
   const ordinary=b.jobs.find(j=>j.name==='manual-new-business-stage-only'),offline=b.jobs.find(j=>j.name==='offline-safety');
   if(offline.conclusion!=='success'||ordinary.conclusion!=='failure'||b.jobs.some(j=>j!==ordinary&&j!==offline&&j.conclusion!=='skipped')||!Array.isArray(ordinary.steps))fail();
   const gate=ordinary.steps.filter(s=>s.name==='Verify current D1 daily reserve before ordinary stage update'),action=ordinary.steps.filter(s=>s.name==='Dedicated approved stage action');
+  const mainGate=ordinary.steps.filter(s=>s.name==='Verify current main before any remote action'),proofGate=ordinary.steps.filter(s=>s.name==='Verify prior stopped ordinary deployments');
+  if(mainGate.length!==1||proofGate.length!==1||mainGate[0].status!=='completed'||mainGate[0].conclusion!=='success'||proofGate[0].status!=='completed'||proofGate[0].conclusion!==(r.event==='push'?'skipped':'success')||!(mainGate[0].number<proofGate[0].number&&proofGate[0].number<gate[0]?.number))fail();
   if(gate.length!==1||action.length!==1||gate[0].status!=='completed'||gate[0].conclusion!=='failure'||action[0].status!=='completed'||action[0].conclusion!=='skipped'||!(gate[0].number<action[0].number))fail();
  }
  return env.GITHUB_SHA;

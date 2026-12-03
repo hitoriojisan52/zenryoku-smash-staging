@@ -195,3 +195,5 @@ https://liff.line.me/2012771887-50YzlwL5?entry=attendance
 
 - 既存 `app-native-business-stage.yml` の `workflow_dispatch` / `update-schedule` / `recovery_run_id` を使用する。旧run再実行、特例、起動専用commitは禁止。同版の全先行runがquotaで停止・実配備skipした証明を維持する。
 - 最新mainに非runtime変更だけが追加された場合、旧停止runを指定できる。対象workflowの停止run作成時以降の完全な一覧で現在の初回dispatchと指定停止run以外が存在せず、指定版の全先行runも既存停止証明に合格し、50 commit以内の完全な祖先比較で限定文書・既存offline gateway/継続検証・quota診断・復旧証明のファイルだけが変更された場合に限定する。変更ファイル上限・rename・欠測・未知パス・業務runtime/DDL/通常配備workflow変更は拒否。最新mainの再照合、通常90%/NO_DATA、排他、実配備権限/本番保護を変更しない。古いrunを指定して後続実行を飛ばさない。復旧の実行証拠とCIは別に確認する。
+
+- 特例起動markerの先行pushは除外し、先行runのmain照合・復旧証明step・quota停止・実配備skipの順序を確認する。追加の実行可能ファイル例外（#837/#836 のoffline/診断）は承認済みblobに固定し、将来の未審査変更では復旧を拒否する。
