@@ -165,6 +165,20 @@ const readReduction=require('./check-stage-witness-read-reduction.cjs');
  sample.exec("INSERT INTO i VALUES('new')");assert.notEqual(d.longBusinessSnapshotDigest(cols,tables,read),digest);
  assert.throws(()=>d.longBusinessSnapshotDigest(cols,tables,()=>[]),/LONG_SNAPSHOT_RESULT/);
  assert.throws(()=>d.longBusinessSnapshotSql(cols,tables),/LONG_SNAPSHOT_INVENTORY/);sample.close();
+ // Exercise the actual finance activation table inventory with the strict
+ // sorted snapshot digest, including a cash-only change.
+ const receiptTables=d.receiptManagementSnapshotTables(),financeTables=d.receiptManagementSnapshotTables(true);
+ assert.deepEqual(receiptTables,['attendances','ledger_rows','members','operation_audit','payments','practice_delete_archive_chunks','practices','withdrawal_history']);
+ assert.deepEqual(financeTables,['attendances','cash_audits',...receiptTables.slice(1)]);
+ const snapshotFixture=new DatabaseSync(':memory:');const snapshotCols=financeTables.map(table_name=>({table_name,name:'value'}));
+ for(const name of financeTables)snapshotFixture.exec('CREATE TABLE '+name+'(value TEXT)');
+ const readSnapshot=sql=>snapshotFixture.prepare(sql).all();
+ assert.throws(()=>d.longBusinessSnapshotDigest(snapshotCols,[...receiptTables,'cash_audits'],readSnapshot),/LONG_SNAPSHOT_INVENTORY/);
+ const receiptBefore=d.longBusinessSnapshotDigest(snapshotCols,receiptTables,readSnapshot),financeBefore=d.longBusinessSnapshotDigest(snapshotCols,financeTables,readSnapshot);
+ snapshotFixture.exec("INSERT INTO cash_audits VALUES('fictional change')");
+ assert.equal(d.longBusinessSnapshotDigest(snapshotCols,receiptTables,readSnapshot),receiptBefore);
+ assert.notEqual(d.longBusinessSnapshotDigest(snapshotCols,financeTables,readSnapshot),financeBefore);
+ snapshotFixture.close();
  assert.throws(()=>d.longBusinessSnapshotSql(cols,['a; DROP TABLE a']));
  assert.equal(await d.inspectLong(c,true,async()=>Response.json({service:'business-stage-schedule',longSessionEnabled:true})),true);
  assert.equal(await d.inspectLong(c,true,async()=>Response.json({service:'business-stage-schedule'})),false);

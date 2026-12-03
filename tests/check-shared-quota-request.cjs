@@ -19,6 +19,8 @@ function mock(opts={}){
  const args={env:{...env,...opts.env},event:opts.event??event,clock,emitQueue:q=>queues.push(q),proveMain:async()=>{proofCalls++;return opts.main!==false},fetcher:async(url,o)=>{
   githubCalls++;assert.equal(o.method,'GET');assert.equal(o.redirect,'manual');
   const path=url.slice(('https://api.github.com/repos/'+repo).length);
+  if(opts.readFailure?.path===path)return opts.readFailure.response();
+  if(opts.runPages){const p=opts.runPages.find(x=>x.path===path);if(p)return Response.json(p.data,p.link?{headers:{link:p.link}}:undefined);}
   if(path===commentsPath(req))return Response.json(opts.comments??[comment],opts.link?{headers:{link:'next'}}:undefined);
   if(path===runsPath(req))return Response.json(opts.runs??{total_count:1,workflow_runs:[run]});
   if(path==='/actions/concurrency_groups/app-native-business-stage'){assert.equal(o.headers['x-github-api-version'],'2026-03-10');return opts.queueUnavailable?new Response('',{status:403}):Response.json(opts.queue??queue);}
@@ -51,6 +53,81 @@ function mock(opts={}){
  ck(!JSON.stringify(q).includes(env.ZS_APP_STAGE_ACCOUNT_ID)&&!JSON.stringify(q).includes(env.ZS_APP_STAGE_ANALYTICS_TOKEN)&&!JSON.stringify(q).includes(env.GITHUB_TOKEN));
  f=mock({noData:true});q=await observe(f.args);ck(q.state==='NO_DATA'&&!('rowsRead'in q)&&q.remoteAuthorized===false);assert.deepEqual(f.counts(),[3,1,3]);n++;
  for(const opt of [{main:false},{link:true},{comments:[]},{runs:{total_count:0,workflow_runs:[]}},{env:{ZS_APP_STAGE_ANALYTICS_TOKEN:''}}]){f=mock(opt);await reject(observe(f.args),'ZS_STAGE_QUOTA_REQUEST_');ck(f.counts()[1]===0);}
+ // Real pagination shape: preserve the current request and all earlier quota runs.
+ const filler=Array.from({length:99},(_,i)=>({id:1000+i,display_title:'ZS ignored event'}));
+ const nextLink='<https://api.github.com/repositories/'+repoId+'/actions/workflows/438972933/runs?page=2>; rel="next"';
+ const prevLink='<https://api.github.com/repositories/'+repoId+'/actions/workflows/438972933/runs?page=1>; rel="prev"';
+ const oldRun={id:111,display_title:'ZS ignored event'};
+ const page1={path:runsPath(req),data:{total_count:101,workflow_runs:[run,...filler]},link:nextLink};
+ const page2={path:runsPath(req,2),data:{total_count:101,workflow_runs:[oldRun]},link:prevLink};
+ f=mock({runPages:[page1,page2]});q=await observe(f.args);ck(q.state==='MEASURED'&&q.remoteAuthorized===false);assert.deepEqual(f.counts(),[4,1,3]);n++;
+ // Current request may also be on the second page.
+ f=mock({runPages:[{...page1,data:{total_count:101,workflow_runs:[oldRun,...filler]}},{...page2,data:{total_count:101,workflow_runs:[run]}}]});
+ q=await observe(f.args);ck(q.state==='MEASURED');
+ for(const [a,b,reason] of [
+  [page1,{...page2,data:{total_count:102,workflow_runs:[oldRun]}},'RUN_INVENTORY'],
+  [page1,{...page2,data:{total_count:101,workflow_runs:[run]}},'RUN_INVENTORY'],
+  [page1,{...page2,data:{total_count:101,workflow_runs:[]}},'RUN_INVENTORY'],
+  [{...page1,link:null},page2,'PAGINATION'],
+  [page1,{...page2,link:nextLink},'PAGINATION'],
+  [{...page1,link:'<https://evil.invalid/next>; rel="next"'},page2,'PAGINATION'],
+  [{...page1,data:{...page1.data,total_count:301}},page2,'RUN_INVENTORY'],
+  [page1,{...page2,data:{total_count:101,workflow_runs:[{...run,id:111,status:'completed',display_title:title(111,comment.body)}]}},'RUN_REPEAT']
+ ]){
+  f=mock({runPages:[a,b]});await reject(observe(f.args),reason);ck(f.counts()[1]===0);
+ }
+ // A 200+ inventory uses a third fixed page, never an arbitrary link.
+ const middle=Array.from({length:100},(_,i)=>({id:2000+i,display_title:'ignored event'}));
+ const next3='<https://api.github.com/repositories/'+repoId+'/actions/workflows/438972933/runs?page=3>; rel="next"';
+ const final3={path:runsPath(req,3),data:{total_count:201,workflow_runs:[oldRun]},link:prevLink};
+ f=mock({runPages:[{...page1,data:{...page1.data,total_count:201}},{...page2,link:prevLink+', '+next3,data:{total_count:201,workflow_runs:middle}},final3]});
+ q=await observe(f.args);ck(q.state==='MEASURED');assert.deepEqual(f.counts(),[5,1,3]);n++;
+ f=mock({runPages:[page1,page2],readFailure:{path:runsPath(req,2),response:()=>new Response('',{status:503})}});
+ await reject(observe(f.args),'READ_UNAVAILABLE_RUNS_SERVER_ERROR');ck(f.counts()[1]===0);
+ // Exactly one fresh observation may follow the known pre-Analytics failure.
+ const retryAt=Date.parse('2026-12-03T09:12:00Z'),retryHead='d'.repeat(40),retryId=7373070971,retryRunId=47071978894;
+ const failedHead='01079caee764b9283c03bdd2fefa765b287e5365',failedAt='2026-12-03T09:01:40Z';
+ const failedComment={...comment,id:7373070970,body:command(failedHead,Date.parse(failedAt)),created_at:failedAt,updated_at:failedAt};
+ const failedRun={...run,id:47071978893,head_sha:failedHead,display_title:title(failedComment.id,failedComment.body),status:'completed',conclusion:'failure',created_at:'2026-12-03T09:01:43Z'};
+ const newComment={...comment,id:retryId,body:command(retryHead,retryAt),created_at:new Date(retryAt).toISOString(),updated_at:new Date(retryAt).toISOString()};
+ const newRun={...run,id:retryRunId,head_sha:retryHead,display_title:title(retryId,newComment.body),created_at:newComment.created_at};
+ const retryReq=validateEvent({...env,GITHUB_SHA:retryHead,GITHUB_WORKFLOW_SHA:retryHead,GITHUB_RUN_ID:String(retryRunId)},{...event,comment:newComment},retryAt+1000);
+ ck(verifyRequests([failedComment,newComment],retryReq));ck(verifyRuns({total_count:2,workflow_runs:[newRun,failedRun]},retryReq));
+ for(const changed of [{...failedComment,updated_at:newComment.created_at},{...failedComment,id:7373070969},{...failedComment,body:command(head,Date.parse(failedAt))}])bad(()=>verifyRequests([changed,newComment],retryReq),'REQUEST_INVENTORY');
+ bad(()=>verifyRequests([newComment],retryReq),'REQUEST_INVENTORY');
+ for(const changed of [{...failedRun,conclusion:'success'},{...failedRun,status:'in_progress'},{...failedRun,head_sha:head},{...failedRun,run_attempt:2}])bad(()=>verifyRuns({total_count:2,workflow_runs:[newRun,changed]},retryReq),'RUN_INVENTORY');
+ bad(()=>verifyRuns({total_count:1,workflow_runs:[newRun]},retryReq),'RUN_INVENTORY');
+ const anotherComment={...failedComment,id:7373070969,body:command(head,Date.parse(failedAt))};
+ bad(()=>verifyRequests([anotherComment,failedComment,newComment],retryReq),'REQUEST_REPEAT');
+ const anotherRun={...failedRun,id:47071978892,display_title:title(anotherComment.id,anotherComment.body)};
+ bad(()=>verifyRuns({total_count:3,workflow_runs:[newRun,failedRun,anotherRun]},retryReq),'RUN_REPEAT');
+ bad(()=>verifyRequests([failedComment,newComment],{...retryReq,kind:'worker'}),'REQUEST_REPEAT');
+ bad(()=>verifyRequests([failedComment,newComment],{...retryReq,revision:failedHead}),'REQUEST_REPEAT');
+ bad(()=>verifyRequests([failedComment,newComment],{...retryReq,at:Date.parse('2026-12-03T09:01:54Z')}),'REQUEST_REPEAT');
+ // Classification must never admit Analytics, retry a request, or expose response bodies.
+ for(const [path,scope] of [[commentsPath(req),'COMMENTS'],[runsPath(req),'RUNS']]){
+  const cases=[
+   ['RATE_LIMIT',()=>new Response('sensitive test body',{status:429})],
+   ['RATE_LIMIT',()=>new Response('',{status:403,headers:{'x-ratelimit-remaining':'0'}})],
+   ['RATE_LIMIT',()=>new Response('',{status:403,headers:{'retry-after':'30'}})],
+   ['UNAUTHORIZED',()=>new Response('',{status:401})],
+   ['FORBIDDEN',()=>new Response('',{status:403})],
+   ['NOT_FOUND',()=>new Response('',{status:404})],
+   ['SERVER_ERROR',()=>new Response('',{status:503})],
+   ['HTTP_ERROR',()=>new Response('',{status:422})],
+   ['REDIRECT',()=>new Response('',{status:302,headers:{location:'https://example.invalid'}})],
+   ['PAGINATION',()=>Response.json([],{headers:{link:'<https://example.invalid>; rel="next"'}})],
+   ['INVALID_JSON',()=>new Response('sensitive invalid JSON')],
+   ['INVALID_RESPONSE',()=>null],
+   ['TIMEOUT',()=>{throw new DOMException('sensitive timeout','TimeoutError')}],
+   ['TRANSPORT',()=>{throw new Error('sensitive transport detail')}]
+  ];
+  for(const [reason,response] of cases){
+   f=mock({readFailure:{path,response}});
+   await assert.rejects(observe(f.args),e=>e.message==='ZS_STAGE_QUOTA_REQUEST_READ_UNAVAILABLE_'+scope+'_'+reason);n++;
+   assert.deepEqual(f.counts(),[scope==='COMMENTS'?1:2,0,1]);n++;
+  }
+ }
  const workerComment={...comment,body:command(head,at,'worker')},workerEvent={...event,comment:workerComment},workerRun={...run,display_title:title(comment.id,workerComment.body)};
  ck(validateEvent(env,workerEvent,now).kind==='worker');
  bad(()=>validateEvent(env,{...event,comment:{...workerComment,body:workerComment.body+' arbitrary'}},now),'EVENT');

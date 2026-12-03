@@ -6,6 +6,12 @@ const {financeRecoveryDefinitions,financeRecoverySchemaMatches}=require('../d1-s
 const {receiptCloseFromSurface}=require('./receipt-management-deployment.cjs');
 const fail=()=>{throw Error('FINANCE_RECOVERY_SCHEMA_OR_SCOPE_UNKNOWN');};
 const flag='APP_NATIVE_FINANCE_RECOVERY_ENABLED';
+function financeActivationRequest(env,mode){
+ const value=env.ZS_APP_STAGE_FINANCE_RECOVERY;if(!value)return false;
+ const scope={...env};delete scope.ZS_APP_STAGE_FINANCE_RECOVERY;delete scope.ZS_APP_STAGE_FINANCE_ROLLOUT_PROOF;
+ if(value!=='20261203-finance-recovery-approved'||!require('./finance-recovery-rollout.cjs').hasFinanceRolloutProof(env)||env.GITHUB_EVENT_NAME!=='push'||!require('./ordinary-stage-recovery.cjs').ordinaryUpdateScopeAllowed(scope,mode)||env.ZS_RECEIPT_RECOVERY_DIAGNOSE)fail();
+ return true;
+}
 const namespaceSql="SELECT name,sql FROM sqlite_master WHERE type='trigger' AND name LIKE 'tr_native_finance_close_%'";
 function financeSchemaState(rows){
  if(!Array.isArray(rows))fail();
@@ -34,4 +40,4 @@ async function inspectFinanceRecoveryGate(c,fetcher=fetch,enabled=false){
   return true;
  }catch{return false;}
 }
-module.exports={financeSchemaState,financeRecoveryFromSurface,financeActivationPlan,inspectFinanceRecoveryGate,namespaceSql,flag};
+module.exports={financeActivationRequest,financeSchemaState,financeRecoveryFromSurface,financeActivationPlan,inspectFinanceRecoveryGate,namespaceSql,flag};

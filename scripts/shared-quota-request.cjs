@@ -25,23 +25,92 @@ function validateEvent(env,event,now=Date.now()){
  return Object.freeze({kind,revision:rev,runId:run,requestId:c.id,body:c.body,created:c.created_at,at,day:new Date(at).toISOString().slice(0,10),slot:slot(at)});
 }
 const commentsPath=req=>'/issues/745/comments?since='+encodeURIComponent(req.day+'T00:00:00Z')+'&per_page=100&page=1';
-const runsPath=req=>'/actions/workflows/ai-approved-actions.yml/runs?event=issue_comment&actor='+owner+'&created='+req.day+'&per_page=100&page=1';
+const runPageSize=100,runPageLimit=3,runInventoryLimit=runPageSize*runPageLimit;
+const runsPath=(req,page=1)=>'/actions/workflows/ai-approved-actions.yml/runs?event=issue_comment&actor='+owner+'&created='+req.day+'&per_page='+runPageSize+'&page='+page;
 function createReader(token,req,fetcher=fetch){
  if(typeof token!=='string'||!/^\S{20,500}$/.test(token))fail('TOKEN');
- return async path=>{
-  if(path!==commentsPath(req)&&path!==runsPath(req))fail('API_SCOPE');
+ const readPage=async(path,scope)=>{
+  const unavailable=reason=>fail('READ_UNAVAILABLE_'+scope+'_'+reason);
+  let r;
   try{
-   const r=await fetcher('https://api.github.com/repos/'+repo+path,{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+token,accept:'application/vnd.github+json','x-github-api-version':'2022-11-28'},signal:AbortSignal.timeout(15000)});
-   if(r?.ok!==true||r.redirected!==false||r.headers.get('link'))fail('INVENTORY');
-   return await r.json();
-  }catch{fail('READ_UNAVAILABLE')}
+   r=await fetcher('https://api.github.com/repos/'+repo+path,{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+token,accept:'application/vnd.github+json','x-github-api-version':'2022-11-28'},signal:AbortSignal.timeout(15000)});
+  }catch(e){unavailable(e?.name==='TimeoutError'||e?.name==='AbortError'?'TIMEOUT':'TRANSPORT')}
+  if(!r||typeof r.headers?.get!=='function'||typeof r.json!=='function')unavailable('INVALID_RESPONSE');
+  if(r.redirected!==false||(r.status>=300&&r.status<400))unavailable('REDIRECT');
+  if(r.ok!==true){
+   const status=r.status;
+   if(status===429||(status===403&&(r.headers.get('x-ratelimit-remaining')==='0'||r.headers.has('retry-after'))))unavailable('RATE_LIMIT');
+   if(status===401)unavailable('UNAUTHORIZED');
+   if(status===403)unavailable('FORBIDDEN');
+   if(status===404)unavailable('NOT_FOUND');
+   if(status>=500&&status<600)unavailable('SERVER_ERROR');
+   unavailable('HTTP_ERROR');
+  }
+  const link=r.headers.get('link');
+  // Comments retain their existing single-page boundary.
+  if(scope==='COMMENTS'&&link)unavailable('PAGINATION');
+  let data;
+  try{data=await r.json()}catch{unavailable('INVALID_JSON')}
+  return {data,link};
  };
+ // Never follow a response-provided URL. The link is only a completeness hint;
+ // all actual requests use the fixed repository/workflow/day/actor/event path.
+ const links=header=>{
+  const result=new Set();
+  if(!header)return result;
+  for(const part of header.split(',')){
+   const m=part.trim().match(/^<https:\/\/api\.github\.com\/[^>]+>;\s*rel="(next|prev|first|last)"$/);
+   if(!m||result.has(m[1]))fail('READ_UNAVAILABLE_RUNS_PAGINATION');
+   result.add(m[1]);
+  }
+  return result;
+ };
+ return async path=>{
+  if(path===commentsPath(req))return (await readPage(path,'COMMENTS')).data;
+  if(path!==runsPath(req))fail('API_SCOPE');
+  const first=await readPage(path,'RUNS'),firstLinks=links(first.link);
+  const total=first.data?.total_count;
+  if(!Number.isSafeInteger(total)||total<1||total>runInventoryLimit)fail('RUN_INVENTORY');
+  const pages=Math.ceil(total/runPageSize),runs=[];
+  for(let page=1;page<=pages;page++){
+   const p=page===1?first:await readPage(runsPath(req,page),'RUNS');
+   const rel=page===1?firstLinks:links(p.link);
+   const expected=Math.min(runPageSize,total-(page-1)*runPageSize);
+   if(rel.has('next')!==(page<pages)||(page===1&&pages===1&&rel.size))fail('READ_UNAVAILABLE_RUNS_PAGINATION');
+   if(p.data?.total_count!==total||!Array.isArray(p.data?.workflow_runs)||p.data.workflow_runs.length!==expected)fail('RUN_INVENTORY');
+   runs.push(...p.data.workflow_runs);
+  }
+  // verifyRuns checks the complete combined inventory, unique IDs, request proof,
+  // and every earlier matching request (including those on later pages).
+  return {total_count:total,workflow_runs:runs};
+ };
+}
+// Explicitly approved, one known pre-Analytics failure (job 144133435347).
+// Expires with the original UTC slot; no general retry or deployment permission.
+const knownPreAnalyticsFailure=Object.freeze({
+ requestId:7373070970,runId:47071978893,revision:'01079caee764b9283c03bdd2fefa765b287e5365',
+ created:'2026-12-03T09:01:40Z',runCreated:'2026-12-03T09:01:43Z',
+ slot:'2026-12-03T09:00Z',failedAt:Date.parse('2026-12-03T09:01:55Z')
+});
+function knownRecoveryWindow(req){
+ const f=knownPreAnalyticsFailure;
+ return req.kind==='d1'&&req.slot===f.slot&&req.revision!==f.revision&&req.requestId>f.requestId&&req.runId>f.runId&&req.at>=f.failedAt;
+}
+function knownFailedComment(x,req){
+ const f=knownPreAnalyticsFailure;
+ return knownRecoveryWindow(req)&&x.id===f.requestId&&x.user?.id===ownerId&&x.user?.login===owner&&x.author_association==='OWNER'&&x.issue_url==='https://api.github.com/repos/'+repo+'/issues/'+issue&&x.body===command(f.revision,Date.parse(f.created))&&x.created_at===f.created&&x.updated_at===f.created&&x.minimized!==true;
+}
+function knownFailedRun(x,req){
+ const f=knownPreAnalyticsFailure;
+ return knownRecoveryWindow(req)&&x.id===f.runId&&x.head_sha===f.revision&&x.display_title===title(f.requestId,command(f.revision,Date.parse(f.created)))&&x.created_at===f.runCreated&&x.event==='issue_comment'&&x.head_branch==='main'&&x.run_attempt===1&&x.status==='completed'&&x.conclusion==='failure'&&x.actor?.id===ownerId&&x.repository?.id===repoId&&x.head_repository?.id===repoId&&[workflow,workflow+'@main',workflow+'@refs/heads/main'].includes(x.path);
 }
 function verifyRequests(comments,req){
  if(!Array.isArray(comments)||comments.length>100||comments.some(x=>!id(x?.id))||new Set(comments.map(x=>x.id)).size!==comments.length)fail('REQUEST_INVENTORY');
  const c=comments.find(x=>x.id===req.requestId);
  if(!c||c.issue_url!=='https://api.github.com/repos/'+repo+'/issues/'+issue||c.user?.id!==ownerId||c.user?.login!==owner||c.author_association!=='OWNER'||c.body!==req.body||c.created_at!==req.created||c.updated_at!==req.created||c.minimized===true)fail('REQUEST_CHANGED');
+ if(knownRecoveryWindow(req)&&!comments.some(x=>knownFailedComment(x,req)))fail('REQUEST_INVENTORY');
  for(const x of comments){
+  if(knownFailedComment(x,req))continue;
   if(x.id>=req.requestId||x.user?.id!==ownerId||!cmdPattern.test(x.body||''))continue;
   const at=Date.parse(x.created_at);
   if(!Number.isFinite(at)||x.body.endsWith(' '+req.slot)||req.at-at<900000)fail('REQUEST_REPEAT');
@@ -50,10 +119,12 @@ function verifyRequests(comments,req){
 }
 function verifyRuns(b,req){
  const runs=b?.workflow_runs;
- if(!Array.isArray(runs)||b.total_count!==runs.length||runs.length<1||runs.length>100||runs.some(x=>!id(x?.id))||new Set(runs.map(x=>x.id)).size!==runs.length)fail('RUN_INVENTORY');
+ if(!Array.isArray(runs)||b.total_count!==runs.length||runs.length<1||runs.length>runInventoryLimit||runs.some(x=>!id(x?.id))||new Set(runs.map(x=>x.id)).size!==runs.length)fail('RUN_INVENTORY');
  const r=runs.find(x=>x.id===req.runId);
  if(!r||r.display_title!==title(req.requestId,req.body)||r.head_sha!==req.revision||r.event!=='issue_comment'||r.head_branch!=='main'||r.run_attempt!==1||r.status!=='in_progress'||r.conclusion!==null||r.actor?.id!==ownerId||r.repository?.id!==repoId||r.head_repository?.id!==repoId||![workflow,workflow+'@main',workflow+'@refs/heads/main'].includes(r.path))fail('RUN_PROOF');
+ if(knownRecoveryWindow(req)&&!runs.some(x=>knownFailedRun(x,req)))fail('RUN_INVENTORY');
  for(const x of runs){
+  if(knownFailedRun(x,req))continue;
   if(x.id>=req.runId||!runPattern.test(x.display_title||''))continue;
   const at=Date.parse(x.created_at);
   if(x.status!=='completed'||!Number.isFinite(at)||x.display_title.endsWith(' '+req.slot)||req.at-at<900000)fail('RUN_REPEAT');

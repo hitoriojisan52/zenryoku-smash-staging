@@ -144,4 +144,23 @@ const rollback=make(),broken=activationPlan(inv(rollback),newProbe);broken.splic
  await rejectsChange(diff,'status','diverged');await rejectsChange(interval,'total_count',3);
  await rejectsChange(current,'run_attempt',2);await rejectsChange(current,'head_sha','b'.repeat(40));
  console.log('Legacy close rollout proof: exact GAS/Worker deploy, unique approved merge and run, scope and intervening attempts fail closed PASS');
+ const finDeploy=require('../scripts/finance-recovery-deployment.cjs'),{verifyFinanceRollout,hasFinanceRolloutProof}=require('../scripts/finance-recovery-rollout.cjs');
+ const fbranch='fix/finance-recovery-activation-20261203',fenv={...env,ZS_APP_STAGE_FINANCE_RECOVERY:'20261203-finance-recovery-approved',ZS_APP_STAGE_SETUP_ACTIVATION:'20261124-schedule-test-approved'};delete fenv.ZS_APP_STAGE_RECEIPT_LEGACY_CLOSE;
+ const fw={...worker,id:47057218094,head_sha:'57105a6f8cf3838ea16642ef2e54d4f9302d97ac'},fc={...current},fprs=[{...prs[0],head:{...prs[0].head,ref:fbranch}}],fdiff={...diff,base_commit:{sha:fw.head_sha},merge_base_commit:{sha:fw.head_sha}},finterval={...interval,workflow_runs:[fc,fw]};
+ const fj=makeJobs(fw,{'offline-safety':'success','quota-preflight':'skipped','receipt-discovery-key':'skipped','receipt-discovery':'skipped','manual-new-business-stage-only':'success'},'manual-new-business-stage-only',['Verify current main before any remote action','Verify current D1 daily reserve before ordinary stage update','Dedicated approved stage action']);
+ const ffetch=async(url,opts)=>{assert.equal(opts.method,'GET');let value;if(url.includes('/pulls?'))value=fprs;else if(url.includes('/compare/'))value=fdiff;else if(url.includes('/actions/workflows/'))value=finterval;else if(url.includes('/'+fw.id+'/jobs?'))value=fj;else if(url.endsWith('/'+fw.id))value=fw;else throw Error('unexpected request');return {ok:true,redirected:false,headers:{get:()=>null},json:async()=>value};};
+ const foptions={fetcher:ffetch,token:'fictional-token-for-test-only'};
+ const fproof=await verifyFinanceRollout(fenv,foptions);assert.equal(fproof,fenv.GITHUB_SHA+':123');
+ const fapproved={...fenv,ZS_APP_STAGE_FINANCE_ROLLOUT_PROOF:fproof};
+ assert.equal(hasFinanceRolloutProof(fapproved),true);assert.equal(finDeploy.financeActivationRequest(fapproved,'update-schedule'),true);
+ assert.equal(finDeploy.financeActivationRequest({},'update-schedule'),false);
+ assert.throws(()=>finDeploy.financeActivationRequest(fenv,'update-schedule'));
+ for(const bad of [{GITHUB_RUN_ATTEMPT:'2'},{GITHUB_EVENT_NAME:'workflow_dispatch'},{ZS_APP_STAGE_RECEIPT_LEGACY_CLOSE:'other'},{ZS_APP_STAGE_FINANCE_ROLLOUT_PROOF:'wrong'}])assert.throws(()=>finDeploy.financeActivationRequest({...fapproved,...bad},'update-schedule'));
+ async function financeReject(obj,key,value){const old=obj[key];obj[key]=value;try{await assert.rejects(()=>verifyFinanceRollout(fenv,foptions),/NOT_PROVEN/);}finally{obj[key]=old;}}
+ await financeReject(fw,'id',47055372957);await financeReject(fw,'head_sha','68c989020866865ee26051406f5a242343aa4366');await financeReject(fj.jobs.find(x=>x.name==='manual-new-business-stage-only').steps[1],'conclusion','skipped');await financeReject(fw,'conclusion','failure');await financeReject(fw,'run_attempt',2);await financeReject(finterval,'total_count',3);await financeReject(fc,'head_sha','b'.repeat(40));await financeReject(fj.jobs.find(x=>x.name==='manual-new-business-stage-only'),'conclusion','skipped');
+ await financeReject(fprs[0],'merge_commit_sha','b'.repeat(40));
+ assert.equal(await finDeploy.inspectFinanceRecoveryGate({origin:'https://fixture.invalid'},async()=>({redirected:false,status:404}),false),true);
+ assert.equal(await finDeploy.inspectFinanceRecoveryGate({origin:'https://fixture.invalid'},async()=>({redirected:false,status:401}),true),true);
+ assert.equal(await finDeploy.inspectFinanceRecoveryGate({origin:'https://fixture.invalid'},async()=>({redirected:false,status:200}),true),false);
+ console.log('Finance activation proof: dedicated first merge/run, prior actual Worker job success, intervening run refused, anonymous gate and scope PASS');
 })().catch(e=>{console.error(e);process.exitCode=1;});
