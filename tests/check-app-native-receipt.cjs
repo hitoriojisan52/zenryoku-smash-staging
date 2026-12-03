@@ -216,7 +216,15 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
  mode='stored';await assert.rejects(()=>lookupReceipt({...v2args,verifiedLineSubject:ordinary,body:{operationId:pendingStored.operationId,rowId:recoveryRow,expectedVersion:pendingStored.expectedVersion}}));assert.deepEqual(row(recoveryRow),previous);
  assert.equal((await lookup({...pendingStored,expectedVersion:pendingStored.expectedVersion+1})).data.status,'unknown');
  const realProof=lastStored;lastStored=storedProof({...realProof.meta,marker:realProof.marker,requestHash:realProof.requestHash},{...realProof.verifiedFile,fileId:previous.receipt_file_id});await assert.rejects(()=>lookup(pendingStored));lastStored=realProof;
+ // A validly signed proof with wrong bytes or another row's attached ID
+ // must not release the pending claim even if the filename matches.
+ lastStored={...realProof,verifiedFile:{...realProof.verifiedFile,base64:Buffer.from('%PDF-1.4\\nwrong bytes').toString('base64')}};await assert.rejects(()=>lookup(pendingStored));lastStored=realProof;
+ lastStored=storedProof({...realProof.meta,marker:realProof.marker,requestHash:realProof.requestHash},{...realProof.verifiedFile,fileId:custody.files[1].fileId});await assert.rejects(()=>lookup(pendingStored));lastStored=realProof;
  assert.deepEqual(row(recoveryRow),previous);
+ let lostCommit=false;
+ const lostCommitDb={...db,async batch(stmts){const v=await db.batch(stmts);if(!lostCommit&&row(recoveryRow).version===previous.version+1){lostCommit=true;throw Error('fictional D1 commit response lost');}return v;}};
+ await assert.rejects(()=>lookupReceipt({...v2args,db:lostCommitDb,body:{operationId:pendingStored.operationId,rowId:recoveryRow,expectedVersion:pendingStored.expectedVersion}}));assert.ok(lostCommit);
+ assert.equal(row(recoveryRow).version,previous.version+1);assert.equal(count,oldCount+1);
  const recovered=await lookup(pendingStored);assert.equal(recovered.data.status,'committed');assert.equal(recovered.data.result.replaced,true);assert.equal(row(recoveryRow).version,previous.version+1);assert.equal(row(recoveryRow).balance_yen,previous.balance_yen);assert.equal(row(recoveryRow).expense_yen,previous.expense_yen);assert.equal(count,oldCount+1);
  assert.deepEqual(await lookup(pendingStored),recovered);assert.deepEqual((await uploadReceipt({...v2args,body:pendingStored})).data,recovered.data.result);assert.equal(v2Calls,4);assert.equal(count,oldCount+1);
  assert.equal((await verifyReceiptCustody(db,row(recoveryRow),{...args,external:true})).files.length,2);
