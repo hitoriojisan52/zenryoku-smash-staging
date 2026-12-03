@@ -85,9 +85,13 @@ const rollback=make(),broken=activationPlan(inv(rollback),newProbe);broken.splic
  for(const altered of [{...run,run_attempt:2},{...run,head_sha:'b'.repeat(40)},{...run,conclusion:'success'}])assert.throws(()=>verifiedStop(altered,jobs,log),/NOT_PROVEN/);
  assert.throws(()=>verifiedStop(run,{...jobs,total_count:6},log),/NOT_PROVEN/);
  const env={GITHUB_REPOSITORY:repo,GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'push',GITHUB_RUN_ATTEMPT:'1',GITHUB_WORKFLOW_REF:repo+'/'+path+'@refs/heads/main',GITHUB_SHA:'a'.repeat(40),GITHUB_RUN_ID:'123',ZS_APP_STAGE_MODE:'update-schedule',ZS_APP_STAGE_RECEIPT_RECOVERY_V2:'20261203-receipt-recovery-v2-approved'};
- let count=0;const fetcher=async(url,opts)=>{assert.equal(opts.method,'GET');count++;return {ok:true,redirected:false,url:'https://api.github.com/',headers:{get:()=>null},json:async()=>count===1?run:jobs,text:async()=>log};};
- const proof=await verifyResume(env,{fetcher,token:'fictional-token-for-test-only'});assert.equal(count,3);assert.ok(hasResumeProof({...env,ZS_APP_STAGE_RECEIPT_RESUME_PROOF:proof}));assert.equal(hasResumeProof({...env,GITHUB_RUN_ID:'124',ZS_APP_STAGE_RECEIPT_RESUME_PROOF:proof}),false);
+ const pr={number:845,merged:true,state:'closed',merge_commit_sha:env.GITHUB_SHA,base:{ref:'main',repo:{full_name:repo}},head:{ref:'fix/receipt-v2-activation-resume-20261203',repo:{full_name:repo}}};
+ const fresh={id:123,path,event:'push',workflow_id:run.workflow_id,run_attempt:1,head_sha:env.GITHUB_SHA,repository:{full_name:repo},head_branch:'main',status:'in_progress'};
+ const list={total_count:1,workflow_runs:[fresh]};
+ let count=0;const fetcher=async(url,opts)=>{assert.equal(opts.method,'GET');count++;const value=url.includes('/pulls/')?pr:url.includes('head_sha=')?list:url.includes('/jobs?')?jobs:run;return {ok:true,redirected:false,url:'https://api.github.com/',headers:{get:()=>null},json:async()=>value,text:async()=>log};};
+ const proof=await verifyResume(env,{fetcher,token:'fictional-token-for-test-only'});assert.equal(count,5);assert.ok(hasResumeProof({...env,ZS_APP_STAGE_RECEIPT_RESUME_PROOF:proof}));assert.equal(hasResumeProof({...env,GITHUB_RUN_ID:'124',ZS_APP_STAGE_RECEIPT_RESUME_PROOF:proof}),false);
  for(const altered of [{...env,GITHUB_RUN_ATTEMPT:'2'},{...env,GITHUB_SHA:run.head_sha},{...env,GITHUB_EVENT_NAME:'workflow_dispatch'},{...env,GITHUB_REF:'refs/heads/other'}])await assert.rejects(()=>verifyResume(altered,{fetcher,token:'fictional-token-for-test-only'}),/NOT_PROVEN/);
- assert.equal(count,3);
+ assert.equal(count,5);
+ list.workflow_runs.push({...fresh,id:124,status:'completed'});list.total_count=2;await assert.rejects(()=>verifyResume(env,{fetcher,token:'fictional-token-for-test-only'}),/NOT_PROVEN/);list.workflow_runs.pop();list.total_count=1;pr.merge_commit_sha='c'.repeat(40);await assert.rejects(()=>verifyResume(env,{fetcher,token:'fictional-token-for-test-only'}),/NOT_PROVEN/);
  console.log('Receipt activation resume: exact prior run/log, pre-DDL stop, new run proof, fail closed PASS');
 })().catch(e=>{console.error(e);process.exitCode=1;});

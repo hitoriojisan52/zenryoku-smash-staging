@@ -30,11 +30,19 @@ function verifiedStop(run,jobs,log){
 }
 async function verifyResume(env,{fetcher=fetch,token=env.GH_TOKEN}={}){
  if(!scopeAllowed(env)||env.ZS_APP_STAGE_RECEIPT_RESUME_PROOF||typeof token!=='string'||!(/^\S{20,500}$/).test(token))fail();
- const base='https://api.github.com/repos/'+repo+'/actions/';
+ const base='https://api.github.com/repos/'+repo+'/';
  async function get(url,log=false){
   let res;try{res=await fetcher(base+url,{method:'GET',redirect:log?'follow':'error',headers:{authorization:'Bearer '+token,accept:'application/vnd.github+json','x-github-api-version':'2022-11-28'},signal:AbortSignal.timeout(15000)});if(!res?.ok||(!log&&res.redirected))fail();if(log){if(!res.url||new URL(res.url).protocol!=='https:'||Number(res.headers?.get('content-length')||0)>2000000)fail();return await res.text();}return await res.json();}catch{fail();}
  }
- const run=await get('runs/'+source.run),jobs=await get('runs/'+source.run+'/jobs?filter=latest&per_page=100'),log=await get('jobs/'+source.job+'/logs',true);
+ // Tie this exception to the single authorized merge, not merely a reusable
+ // commit-message prefix. A duplicate push or missing history fails closed.
+ const pr=await get('pulls/845');
+ if(pr?.number!==845||pr.merged!==true||pr.state!=='closed'||pr.merge_commit_sha!==env.GITHUB_SHA||pr.base?.ref!=='main'||pr.base?.repo?.full_name!==repo||pr.head?.ref!=='fix/receipt-v2-activation-resume-20261203'||pr.head?.repo?.full_name!==repo)fail();
+ const list=await get('actions/runs?branch=main&head_sha='+env.GITHUB_SHA+'&per_page=100');
+ if(!Array.isArray(list?.workflow_runs)||list.total_count!==list.workflow_runs.length)fail();
+ const same=list.workflow_runs.filter(x=>x?.path===path&&x.event==='push');
+ if(same.length!==1||String(same[0].id)!==env.GITHUB_RUN_ID||same[0].workflow_id!==source.workflow||same[0].run_attempt!==1||same[0].head_sha!==env.GITHUB_SHA||same[0].repository?.full_name!==repo||same[0].head_branch!=='main'||same[0].status!=='in_progress')fail();
+ const run=await get('actions/runs/'+source.run),jobs=await get('actions/runs/'+source.run+'/jobs?filter=latest&per_page=100'),log=await get('actions/jobs/'+source.job+'/logs',true);
  verifiedStop(run,jobs,log);
  return proofValue(env);
 }
