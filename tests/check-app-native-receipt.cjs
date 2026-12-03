@@ -358,6 +358,23 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
   await assert.rejects(()=>optionalActivationPlan({...activationArgs,probeV2:{ready:false,protocol:2}}));
   const activation=await optionalActivationPlan(activationArgs);
   const execute=items=>{s.exec('BEGIN');try{for(const x of items){const st=s.prepare(x.sql);if(x.sql.startsWith('SELECT '))assert.equal(st.get(...x.params).authorized,1);else st.run(...x.params);}s.exec('COMMIT');}catch(e){s.exec('ROLLBACK');throw e;}};
+  // A legacy request may commit its locking claim after the read-only
+  // preflight. The same atomic DDL batch must still refuse the transition.
+  const {optionalLegacyPendingSql}=require('../scripts/optional-receipt-deployment.cjs');
+  const pendingSql=await optionalLegacyPendingSql();
+  assert.equal(s.prepare(pendingSql).get().pending,0);
+  const example=s.prepare("SELECT * FROM operation_audit WHERE operation='receipt.claim' LIMIT 1").get();
+  const pendingId='OP-OPTIONAL-PREFLIGHT-PENDING',terminalId='RA-'+'e'.repeat(64);
+  const claim={...JSON.parse(example.result_json),terminalId};
+  const auditInsert=(id,kind,payload)=>({sql:"INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,?,?,?,?,?)",params:[id,kind,example.actor_member_id,example.timestamp_raw,example.target_id,JSON.stringify(payload)]});
+  const injected=auditInsert(pendingId,'receipt.claim',claim);
+  const wrongTerminal=auditInsert(terminalId,'receipt.attach',{claimId:pendingId,requestHash:'f'.repeat(64)});
+  assert.throws(()=>execute([injected,...activation]),/malformed JSON/i);
+  assert.equal(optInventory().length,0);
+  assert.throws(()=>execute([injected,wrongTerminal,...activation]),/malformed JSON/i);
+  assert.equal(optInventory().length,0);
+  assert.equal(s.prepare(pendingSql).get().pending,0);
+  assert.equal(s.prepare("SELECT COUNT(*) n FROM operation_audit WHERE operation_id IN (?,?)").get(pendingId,terminalId).n,0);
   const broken=activation.slice();broken.splice(broken.findIndex(x=>x.sql.startsWith('CREATE TRIGGER'))+1,0,{sql:"SELECT json_extract('broken','$.x')",params:[]});
   assert.throws(()=>execute(broken));assert.equal(optInventory().length,0);
   execute(activation);assert.deepEqual(inventory(),beforeOptional);assert.equal(optInventory().length,3);
