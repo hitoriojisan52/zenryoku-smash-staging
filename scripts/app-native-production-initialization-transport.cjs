@@ -157,13 +157,26 @@ function createTransport(env,mode,{fetcher=fetch,proveMain,authorizeMutation,rea
    report('VERSION_INVENTORY_STATUS',evidence);
    if(evidence.decision==='present')fail('VERSIONS_PRESENT');
    if(evidence.decision!=='verified-empty')fail('VERSIONS_UNVERIFIED');
+   // A never-deployed Worker is a Beta resource, not an uploaded legacy
+   // script. Cloudflare's Worker API defines deployed_on=null as never
+   // deployed, and its versions docs state that code, bindings, settings
+   // and secret changes create versions. Here the immutable Worker,
+   // absent uploaded script, complete empty version inventory, empty
+   // zone/domain/cron inventory and closed preview have all been checked.
+   // This is sufficient for READ-ONLY infrastructure evidence. Do not
+   // invent legacy settings or secret results or relax the upload gate.
+   if(mode==='inspect'){
+    if(actual.subdomain.enabled!==false)fail('SUBDOMAIN');
+    report('NEVER_DEPLOYED_SURFACE_VERIFIED',{legacyScriptPresent:false,versionInventory:'verified-empty',publicEnabled:false,previewEnabled:false,legacySettingsVerified:false,deploymentAllowed:false});
+    return {workerId,databaseId,publicEnabled:false,previewEnabled:false,routesEmpty:true,cronEmpty:true,empty:true,settings:null,secrets:null,evidence:'never-deployed-version-inventory'};
+   }
   }
   const settings=await read(script+'/settings'),secrets=await read(script+'/secrets'),sub=await read(script+'/subdomain');
   if(!Array.isArray(settings?.bindings)||!Array.isArray(secrets)||sub?.enabled!==actual.subdomain.enabled||sub?.previews_enabled!==false)fail('SURFACE');
   return {workerId,databaseId,publicEnabled:sub.enabled,previewEnabled:false,routesEmpty:true,cronEmpty:true,empty:actual.deployed_on===null&&settings.bindings.length===0&&secrets.length===0,settings,secrets};
  }
  async function exactPackage(pack){
-  const s=await surface();verifyBindings(pack.metadata.bindings,s.settings.bindings,s.secrets);
+  const s=await surface();if(!isObject(s.settings)||!Array.isArray(s.secrets))fail('PACKAGE_NOT_INSTALLED');verifyBindings(pack.metadata.bindings,s.settings.bindings,s.secrets);
   await verifyContent(await request('GET',script+'/content/v2'),pack);
   if(s.settings.compatibility_date!==pack.metadata.compatibility_date)fail('COMPATIBILITY');
   return s;
