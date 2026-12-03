@@ -11,6 +11,11 @@ async function optionalSchemaState(receipt,optional){
  if(optional.length!==optionalReceiptDefinitions.length||!optionalReceiptDefinitions.every(d=>optional.some(x=>x.name===d.name&&x.sql===d.sql)))fail();
  return {installed:true};
 }
+// Reuse the exact existing terminal predicate, not terminal-ID existence alone.
+async function optionalLegacyPendingSql(){
+ const {receiptRecoveryTerminalSql}=await import('../d1-staging/app-native/receipt-recovery-policy.mjs');
+ return "SELECT EXISTS(SELECT 1 FROM operation_audit c WHERE c.operation='receipt.claim' AND NOT EXISTS(SELECT 1 FROM operation_audit a WHERE "+receiptRecoveryTerminalSql+")) AS pending";
+}
 async function optionalActivationPlan({receipt,optional,probeV2,probeClose}={}){
  if((await optionalSchemaState(receipt,optional)).installed||probeV2?.ready!==true||probeV2.protocol!==2||Object.keys(probeV2).length!==2||probeClose?.ready!==true||probeClose.protocol!==1||probeClose.permanentFence!==true||Object.keys(probeClose).length!==3)fail();
  const {optionalReceiptDefinitions}=await import('../d1-staging/app-native/receipt.mjs');
@@ -18,6 +23,7 @@ async function optionalActivationPlan({receipt,optional,probeV2,probeClose}={}){
  const n="(SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND name LIKE 'tr_native_optional_receipt_%')",old="(SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND name LIKE 'tr_native_receipt_%')=16";
  const pristine="NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation IN ('receipt.optional.stage','receipt.optional.ready'))";
  const exact=t=>guard("EXISTS(SELECT 1 FROM sqlite_master WHERE type='trigger' AND name=? AND sql=?)",t.name,t.sql);
- return [guard(old+' AND '+n+'=0 AND '+pristine),...receipt.map(exact),...optionalReceiptDefinitions.map(t=>q(t.sql)),guard(old+' AND '+n+'=3 AND '+pristine),...receipt.map(exact),...optionalReceiptDefinitions.map(exact)];
+ const noLegacyPending='('+await optionalLegacyPendingSql()+')=0';
+ return [guard(old+' AND '+n+'=0 AND '+pristine+' AND '+noLegacyPending),...receipt.map(exact),...optionalReceiptDefinitions.map(t=>q(t.sql)),guard(old+' AND '+n+'=3 AND '+pristine),...receipt.map(exact),...optionalReceiptDefinitions.map(exact)];
 }
-module.exports={optionalInventorySql,receiptInventorySql,optionalSchemaState,optionalActivationPlan};
+module.exports={optionalInventorySql,receiptInventorySql,optionalSchemaState,optionalActivationPlan,optionalLegacyPendingSql};
