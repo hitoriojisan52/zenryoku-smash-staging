@@ -8,13 +8,14 @@ function normalizeToolbars(assets){
  function blue(b){return b.replace(/class="([^\"]*)"/,(_,c)=>'class="'+c.replace(/\bbtn-outline\b/,'btn-blue')+'"').replace(/>更新<\/button>/,'>🔄 更新</button>');}
  function move(s,id,before){const b=button(s,id),anchor=button(s,before);return s.replace(b,'').replace(anchor,blue(b)+anchor);}
  edit('live.html',s=>{
-  for(const [id,close] of [['d1ArchiveRefresh','d1ArchiveClose'],['d1MatchArchiveRefresh','d1MatchArchiveClose']])s=move(s,id,close);
+  for(const [id,close] of [['d1ArchiveRefresh','d1ArchiveClose'],['d1MatchArchiveRefresh','d1MatchArchiveClose'],['participantReload','participantClose']])s=move(s,id,close);
+  s=s.replaceAll('参加連絡・予定修正','参加連絡');
   const old=once(s,/<div class="member-pending-heading"><button\b[^>]*\bid="memberAccessRefresh"[^>]*>[^<]*<\/button><\/div>/,'member refresh row');
   const b=button(s,'memberAccessRefresh'),close=button(s,'memberAccessClose');
   return s.replace(old,'').replace(close,b+close);
  });
  // dialog-close relocates actual screen controls before any network response.
- edit('dialog-close.js',s=>s.replace(once(s,/const topActions=\{\};/,'dialog top actions'),"const topActions={memberAccessDialog:['memberAccessRefresh'],scheduleDialog:['scheduleReload'],stageRegistrationDialog:['stageRegistrationRefresh']};"));
+ edit('dialog-close.js',s=>s.replace(once(s,/const topActions=\{\};/,'dialog top actions'),"const topActions={memberAccessDialog:['memberAccessRefresh'],scheduleDialog:['scheduleReload'],stageRegistrationDialog:['stageRegistrationRefresh'],participantDialog:['participantReload']};"));
  edit('dialog-close.js',s=>s.replace(once(s,/ 'receiptPreviewDialog'/,'dialog screen list')," 'receiptPreviewDialog','stageRegistrationDialog','stageRolePreviewDialog'"));
  edit('schedule-master.html',s=>{
   const reload=button(s,'scheduleReload'),close=button(s,'schedulePageClose');
