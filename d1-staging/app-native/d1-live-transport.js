@@ -156,7 +156,7 @@
  }
  const optionalReasons=new Set(['RECEIPT_SHARING','RECEIPT_TARGET','RECEIPT_PERMISSION','RECEIPT_CHECK','RECEIPT_OPTIONAL_RESERVATION','RECEIPT_OPTIONAL_EXPIRED','RECEIPT_OPTIONAL_STORE','RECEIPT_OPTIONAL_VERIFY','RECEIPT_OPTIONAL_ACK','RECEIPT_OPTIONAL_RESPONSE','RECEIPT_OPTIONAL_FINANCE','REQUEST_TIMEOUT','NETWORK_ERROR','invalid_input','unauthorized','forbidden','conflict','not_found','unavailable']);
  const optionalSafe=(v,fallback)=>optionalReasons.has(v)?v:fallback;
- const optionalError=(e,fallback)=>optionalSafe(e?.detail,optionalSafe(e?.code,e?.name==='TimeoutError'||e?.name==='AbortError'?'REQUEST_TIMEOUT':e instanceof TypeError?'NETWORK_ERROR':fallback));
+ const optionalError=(e,fallback)=>optionalSafe(e?.detail,optionalSafe(e?.code,e?.name==='TimeoutError'||e?.name==='AbortError'?'REQUEST_TIMEOUT':e?.name==='TypeError'?'NETWORK_ERROR':fallback));
  async function receiptCall(path,body){
   await financeTail;const a=await actor(false);
   if(!a.receiptAvailable||!['admin','duty'].includes(a.role)||!a.memberId)throw error('領収書の利用権限を確認できません。','forbidden',403);
