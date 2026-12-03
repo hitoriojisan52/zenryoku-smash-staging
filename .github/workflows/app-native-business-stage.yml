@@ -169,16 +169,25 @@ concurrency:
   # PR checks are read-only; keep the existing shared lock for main deployments.
   group: ${{ github.event_name == 'pull_request' && format('app-native-business-stage-pr-{0}', github.event.pull_request.number) || 'app-native-business-stage' }}
   cancel-in-progress: false
+  queue: max
 jobs:
   offline-safety:
+    outputs:
+      quota_queue_only: ${{ steps.quota_queue_only.outputs.queue_only }}
     if: github.event_name != 'push' || (!startsWith(github.event.head_commit.message, 'approved-d1-quota-preflight-20261130:') && !startsWith(github.event.head_commit.message, 'approved-d1-quota-preflight-20261130-analytics:') && !startsWith(github.event.head_commit.message, 'approved-cron-inspect-20261130:') && !startsWith(github.event.head_commit.message, 'approved-menu-rename-inspect-20261130:') && !startsWith(github.event.head_commit.message, 'approved-menu-rename-alias-recovery-20261130:') && !startsWith(github.event.head_commit.message, 'approved-smash-admin-pool-fix-inspect-20261201:') && !startsWith(github.event.head_commit.message, 'approved-entry-tka-row-headroom-20261201:') && !startsWith(github.event.head_commit.message, 'approved-smash-admin-state-exact-20261130:') && !startsWith(github.event.head_commit.message, 'approved-smash-admin-read-headroom-20261130:') && !startsWith(github.event.head_commit.message, 'approved-smash-admin-read-inspect-20261130:') && !startsWith(github.event.head_commit.message, 'approved-smash-runtime-inspect-20261130:'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Prove exact quota queue configuration-only change
+        id: quota_queue_only
+        if: github.event_name == 'push'
+        run: node scripts/stage-quota-queue-only.cjs
       - name: Prepare pinned build-only artwork encoder
         run: |
           python3 -m venv "$RUNNER_TEMP/nr-art-venv"
@@ -338,7 +347,7 @@ jobs:
           RECEIPT_PUBLIC_KEY: ${{ needs.receipt-discovery-key.outputs.public_key }}
         run: bash scripts/native-receipt-helper-discover.sh
   manual-new-business-stage-only:
-    if: always() && github.ref == 'refs/heads/main' && github.run_attempt == 1 && (github.event_name == 'workflow_dispatch' || github.event_name == 'push') && !startsWith(github.event.head_commit.message, 'approved-d1-quota-preflight-20261130:') && !startsWith(github.event.head_commit.message, 'approved-d1-quota-preflight-20261130-analytics:') && !startsWith(github.event.head_commit.message, 'approved-cron-inspect-20261130:') && !startsWith(github.event.head_commit.message, 'approved-menu-rename-inspect-20261130:') && !startsWith(github.event.head_commit.message, 'approved-menu-rename-alias-recovery-20261130:') && !startsWith(github.event.head_commit.message, 'approved-smash-admin-pool-fix-inspect-20261201:') && !startsWith(github.event.head_commit.message, 'approved-entry-tka-row-headroom-20261201:') && !startsWith(github.event.head_commit.message, 'approved-smash-admin-state-exact-20261130:') && !startsWith(github.event.head_commit.message, 'approved-smash-admin-read-headroom-20261130:') && !startsWith(github.event.head_commit.message, 'approved-smash-admin-read-inspect-20261130:') && !startsWith(github.event.head_commit.message, 'approved-smash-runtime-inspect-20261130:') && needs.offline-safety.result == 'success' && ((startsWith(github.event.head_commit.message, 'approved-receipt-activation-20261124:') && needs.receipt-discovery.result == 'success') || (!startsWith(github.event.head_commit.message, 'approved-receipt-activation-20261124:') && needs.receipt-discovery.result == 'skipped'))
+    if: always() && github.ref == 'refs/heads/main' && github.run_attempt == 1 && (github.event_name == 'workflow_dispatch' || github.event_name == 'push') && !startsWith(github.event.head_commit.message, 'approved-d1-quota-preflight-20261130:') && !startsWith(github.event.head_commit.message, 'approved-d1-quota-preflight-20261130-analytics:') && !startsWith(github.event.head_commit.message, 'approved-cron-inspect-20261130:') && !startsWith(github.event.head_commit.message, 'approved-menu-rename-inspect-20261130:') && !startsWith(github.event.head_commit.message, 'approved-menu-rename-alias-recovery-20261130:') && !startsWith(github.event.head_commit.message, 'approved-smash-admin-pool-fix-inspect-20261201:') && !startsWith(github.event.head_commit.message, 'approved-entry-tka-row-headroom-20261201:') && !startsWith(github.event.head_commit.message, 'approved-smash-admin-state-exact-20261130:') && !startsWith(github.event.head_commit.message, 'approved-smash-admin-read-headroom-20261130:') && !startsWith(github.event.head_commit.message, 'approved-smash-admin-read-inspect-20261130:') && !startsWith(github.event.head_commit.message, 'approved-smash-runtime-inspect-20261130:') && needs.offline-safety.result == 'success' && (github.event_name != 'push' || needs.offline-safety.outputs.quota_queue_only == 'false') && ((startsWith(github.event.head_commit.message, 'approved-receipt-activation-20261124:') && needs.receipt-discovery.result == 'success') || (!startsWith(github.event.head_commit.message, 'approved-receipt-activation-20261124:') && needs.receipt-discovery.result == 'skipped'))
     needs: [offline-safety, receipt-discovery]
     runs-on: ubuntu-latest
     timeout-minutes: 30
