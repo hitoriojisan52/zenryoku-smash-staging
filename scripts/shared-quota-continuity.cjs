@@ -74,8 +74,65 @@ function selfTest(){
  check({metric:"constructor"},"INVALID_INPUT");
  return count;
 }
-module.exports={planQuota};
+function parseOrdinaryQuotaLog(log,run,metric){
+ // Caller must bind the GitHub API's run/job/step identity and fixed account mapping
+ // before presenting this as evidence. Never use it as a fresh deployment gate.
+ if(typeof log!=="string"||log.length>20000000||!run||run.scope!=="stage"||
+    !/^[1-9]\d{0,19}$/.test(run.runId??"")||!/^[a-f0-9]{40}$/.test(run.head??"")||
+    !["d1RowsRead","d1RowsWritten"].includes(metric))return null;
+ const rows=log.split(/\r?\n/);
+ const matches=[];
+ const codes=["CONFIG","UNAVAILABLE","ACCESS_DENIED","RATE_LIMIT","HTTP_ERROR","INVALID_RESPONSE","GRAPHQL_ERROR","NO_DATA","UNKNOWN","RESERVE"];
+ for(const line of rows){
+  const m=/^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?Z) (ZS_APP_STAGE_ORDINARY_QUOTA: (.+)|ZS_APP_STAGE_QUOTA_PREFLIGHT_([A-Z_]+))$/.exec(line);
+  if(!m)continue;
+  const loggedAt=Date.parse(m[1]);
+  if(!Number.isFinite(loggedAt))return null;
+  if(m[4]){
+   if(!codes.includes(m[4]))return null;
+   matches.push({state:m[4],observedAt:loggedAt,day:new Date(loggedAt).toISOString().slice(0,10)});
+   continue;
+  }
+  let q;try{q=JSON.parse(m[3]);}catch{return null;}
+  if(!q||!["ordinary-code-90","existing-70"].includes(q.policy)||typeof q.withinReserve!=="boolean"||![q.rowsRead,q.rowsWritten].every(v=>Number.isSafeInteger(v)&&v>=0))return null;
+  const at=Date.parse(q.observedAt);
+  if(!Number.isFinite(at)||at>loggedAt||loggedAt-at>300000||q.day!==new Date(at).toISOString().slice(0,10)||q.day!==new Date(loggedAt).toISOString().slice(0,10))return null;
+  matches.push({state:"MEASURED",observedAt:at,day:q.day,used:metric==="d1RowsRead"?q.rowsRead:q.rowsWritten,withinReserve:q.withinReserve});
+ }
+ const measured=matches.filter(x=>x.state==="MEASURED");
+ const failures=matches.filter(x=>x.state!=="MEASURED");
+ if(measured.length>1||failures.length>1||matches.length===0)return null;
+ if(measured.length&&failures.length){
+  if(failures[0].state!=="RESERVE"||measured[0].withinReserve!==false||measured[0].day!==failures[0].day||failures[0].observedAt<measured[0].observedAt||failures[0].observedAt-measured[0].observedAt>300000)return null;
+ }
+ const e=measured[0]??failures[0];
+ if(e.state==="RESERVE")return null;
+ const {withinReserve,...safe}=e;
+ return {...safe,scope:run.scope,metric,runId:run.runId,head:run.head};
+}
+function logSelfTest(){
+ const run={scope:"stage",runId:"123",head:"a".repeat(40)};
+ const missing="2026-12-03T00:09:48.6194490Z ZS_APP_STAGE_QUOTA_PREFLIGHT_NO_DATA";
+ const valid='2026-12-03T00:25:12.6269174Z ZS_APP_STAGE_ORDINARY_QUOTA: {"day":"2026-12-03","observedAt":"2026-12-03T00:25:11.083Z","rowsRead":2931,"rowsWritten":34,"withinReserve":true,"policy":"ordinary-code-90"}';
+ let n=0;const check=(condition)=>{if(!condition)throw Error("log test "+n);n++;};
+ check(parseOrdinaryQuotaLog(missing,run,"d1RowsRead")?.state==="NO_DATA");
+ check(parseOrdinaryQuotaLog(valid,run,"d1RowsRead")?.used===2931);
+ check(parseOrdinaryQuotaLog(valid,run,"d1RowsWritten")?.used===34);
+ check(parseOrdinaryQuotaLog(valid,run,"workerRequests")===null);
+ check(parseOrdinaryQuotaLog(valid,{...run,scope:"production"},"d1RowsRead")===null);
+ check(parseOrdinaryQuotaLog(valid,{...run,head:"bad"},"d1RowsRead")===null);
+ check(parseOrdinaryQuotaLog(valid+"\n"+valid,run,"d1RowsRead")===null);
+ check(parseOrdinaryQuotaLog(valid+"\n"+missing,run,"d1RowsRead")===null);
+ check(parseOrdinaryQuotaLog(valid.replace("2931","-1"),run,"d1RowsRead")===null);
+ check(parseOrdinaryQuotaLog(valid.replace("2026-12-03T00:25:11.083Z","2026-12-02T23:59:59.000Z"),run,"d1RowsRead")===null);
+ check(parseOrdinaryQuotaLog("no quota log",run,"d1RowsRead")===null);
+ check(parseOrdinaryQuotaLog(valid.replace("2931","0"),run,"d1RowsRead")?.used===0);
+ check(parseOrdinaryQuotaLog(valid.replace("withinReserve\":true","withinReserve\":false")+"\n2026-12-03T00:25:13.000Z ZS_APP_STAGE_QUOTA_PREFLIGHT_RESERVE",run,"d1RowsRead")?.used===2931);
+ check(parseOrdinaryQuotaLog(valid+"\n2026-12-03T00:25:13.000Z ZS_APP_STAGE_QUOTA_PREFLIGHT_RESERVE",run,"d1RowsRead")===null);
+ return n;
+}
+module.exports={planQuota,parseOrdinaryQuotaLog};
 if(require.main===module){
- if(process.argv[2]==='--self-test'){console.log('PASS quota continuity advisory: '+selfTest()+' cases');}
+ if(process.argv[2]==='--self-test'){console.log('PASS quota continuity advisory: '+(selfTest()+logSelfTest())+' cases');}
  else {console.error('Import planQuota from a verified evidence adapter; no remote operation is implemented.');process.exitCode=1;}
 }
