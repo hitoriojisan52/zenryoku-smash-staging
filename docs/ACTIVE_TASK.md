@@ -4,6 +4,8 @@
 
 ## 作業再開
 
+- **RECEIPT-PROGRESS-20261203 GEN1（承認済）** — [Issue #889](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/889)、基準 `7ffb0472`、専用 `feat/receipt-progress-20261203`。#887実機所感を受け、既存処理中dialogの準備/保存/検証済ticket後添付/応答後画面反映を可視化。新規popup/通信/DB/GAS/会計変更なし。UI表示例外は業務に影響させず、失敗/不明時にバー消去→既存警告、操作排他・reduced motion保持。3導線と実ブラウザ回帰追加。#886共通UI担当と競合連絡済。CI/独立保全/最新main/共有枠・排他/統合/配備・実機は別判定。次は候補CIと指摘修正、最終UIとの合流確認。#887 GAS高速化は7ffb0472実配備成功・体感差小、実秒未計測。
+
 - **RECEIPT-PERF-20261203 GEN2（承認済・移行前最終確認と分離）** — [Issue #887](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/887)、[Draft PR #888](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/888)、基準 `d4cd497f`（#885統合）、専用 `perf/receipt-upload-20261203`。GEN1 `570509a9` GAS/業務CI成功、継続CIは索引追記漏れで失敗。GEN2で索引修正・同一読戻しの重複SHA省略（3→2）・同サイズ破損拒否/非再送回帰。Drive読戻し12リクエスト維持・5→4波、任意添付全体は34回維持・14→12波（単ページ・コード算出）。#886 UI最終点検と本番担当に競合注意を伝達、共通UI/会計/DB/権限/本番生成物変更なし。候補CI・実時間効果・独立評価・最新main照合・配備排他は別判定。最終確認の対象版を無断変更せず、Draftのままオフライン検証。次はCI結果と独立保全・最終点検との合流確認、安全条件のもと検証GAS反映。実機は成功後。
 
 - **RECEIPT-REGISTRATION-RECOVERY-20261203 GEN3** — Issue #838、承認済。基準 `ddd37d10be0032708f66b6df6c7b8087da59b1a9`、作業 `fix/receipt-registration-recovery-20261203`。任意添付の通信期限不整合修正候補（stage 50秒 / attach 30秒、60秒証跡期限不変）、失敗理由の許可リスト伝達、共通警告→通知、収支ダイアログ内通知。未検証・未配備、実障害原因の確証なし。CI・独立評価・実環境ログ照合・安全条件確認後にのみ統合。#882有効化再実行禁止。GEN1 CI 4系統成功、GEN2追加回帰：共通実警告UI・通信期限・原因伝達・outer Worker正経路。GEN2正経路成功・テスト分離/元スタイルの期待値不備でCI失敗、GEN3修正済・CI未確認。

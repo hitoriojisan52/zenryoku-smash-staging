@@ -74,12 +74,13 @@ async function preflightClient(){
  // Optional stage must never create a new local journal or start a recovery.
  optional=true;const snapshot=[...values.entries()],lookupCount=calls.filter(x=>x==='receipt/lookup').length;
  const beforeAttach=calls.filter(x=>x==='receipt/optional-attach').length;
- stageMode='lost';assert.equal((await call('/api/receipt/upload',b)).reason,'RECEIPT_OPTIONAL_RESPONSE');
+ const phases=[];const progress=n=>phases.push(n);
+ stageMode='lost';assert.equal((await call('/api/receipt/upload',b,progress)).reason,'RECEIPT_OPTIONAL_RESPONSE');
  stageMode='skipped';assert.equal((await call('/api/receipt/upload',b)).reason,'RECEIPT_SHARING');
- stageMode='unsafe';assert.equal((await call('/api/receipt/upload',b)).reason,'RECEIPT_OPTIONAL_RESPONSE');
+ stageMode='unsafe';assert.equal((await call('/api/receipt/upload',b,progress)).reason,'RECEIPT_OPTIONAL_RESPONSE');assert.deepEqual(phases,[]);
  assert.equal(calls.filter(x=>x==='receipt/optional-attach').length,beforeAttach);
- stageMode='ready';attachMode='lost';const lostAttach=await call('/api/receipt/upload',b);assert.equal(lostAttach.status,'not_confirmed');assert.equal(lostAttach.reason,'RECEIPT_OPTIONAL_ACK');
- attachMode='attached';assert.equal((await call('/api/receipt/upload',b)).receiptAttached,true);
+ stageMode='ready';attachMode='lost';const lostAttach=await call('/api/receipt/upload',b,progress);assert.equal(lostAttach.status,'not_confirmed');assert.equal(lostAttach.reason,'RECEIPT_OPTIONAL_ACK');
+ attachMode='attached';assert.equal((await call('/api/receipt/upload',b,n=>{progress(n);throw Error('display only')})).receiptAttached,true);assert.deepEqual(phases,[2,2]);
  assert.equal(calls.filter(x=>x==='receipt/optional-attach').length,beforeAttach+2);assert.equal(calls.filter(x=>x==='receipt/lookup').length,lookupCount);
  assert.deepEqual([...values.entries()],snapshot);
  assert.equal(timeouts.length,calls.length);for(let i=0;i<calls.length;i++){if(calls[i]==='receipt/optional-stage')assert.equal(timeouts[i],50000);if(calls[i]==='receipt/optional-attach')assert.equal(timeouts[i],30000);}
@@ -285,22 +286,22 @@ const html='<!doctype html><meta charset="utf-8"><style>'+assets['stage-ui.css']
  const formFixture=String.raw`
  const $=id=>document.getElementById(id),S={actor:{role:'admin',receiptAvailable:true,receiptOptionalAvailable:true,receiptPreflightAvailable:true},pending:new Set(),mode:'add',ledgerRow:null,receiptPartialWarning:'',overview:{ledger:{rowId:'P-FIXTURE',version:3,status:'open',receiptFileId:'old-receipt'}}};
  const PERF_MODE=false,D1_STANDARD_PATH=true,D1_TRANSPORT={pending:()=>false},M={normalizeName:x=>x},uuid=()=>crypto.randomUUID();
- let calls=[],errors=[],warnings=[],mode='attached',busy=false,finFail=false,readFail=false,decodeFail=false,missingRow=false,oldFile='old-receipt';
+ let calls=[],errors=[],warnings=[],progress=[],mode='attached',busy=false,finFail=false,readFail=false,decodeFail=false,missingRow=false,oldFile='old-receipt';
  const check=(v,m)=>{if(!v)throw Error(m)};
- window.SMStageUX={isBusy:()=>busy,run:async(_,fn)=>{busy=true;try{return await fn()}finally{busy=false}},showError:async e=>errors.push(e.code||e.message),showWarning:async e=>{check(!busy,'warning after busy');check(!$('toast').textContent,'warning before notice');warnings.push(e.code)},showWarningNotice:()=>false};
+ window.SMStageUX={isBusy:()=>busy,receiptProgress:n=>{check(busy,'progress outside guard');progress.push(n)},run:async(_,fn)=>{busy=true;try{return await fn()}finally{busy=false}},showError:async e=>errors.push(e.code||e.message),showWarning:async e=>{check(!busy,'warning after busy');check(!$('toast').textContent,'warning before notice');warnings.push(e.code)},showWarningNotice:()=>false};
  window.SMD1Errors={rejectedMessage:()=>false};
  function gateEdit(){if(!['admin','duty'].includes(S.actor.role))throw Error('forbidden')}
  function close(id){$(id).close()}
  async function reload(){calls.push('reload');if(readFail)throw Error('actual refresh failure')}
  async function loadLedger(){calls.push('ledger-read')}
  async function prepareReceiptFile_(file){calls.push('prepare');if(decodeFail)throw Error('fictional image failure');return file}
- async function call(path,p){
+ async function call(path,p,phase){
   calls.push(path);
   if(path==='/api/ledger/change'){if(finFail)throw Object.assign(Error('actual finance failure'),{code:'finance_error'});return missingRow?{}:{rowId:p.rowId,version:(p.expectedVersion||0)+1};}
-  if(path==='/api/receipt/upload'){if(mode==='throw')throw Error('fictional upload failure');if(mode==='attached'){oldFile='new-receipt';return {receiptAttached:true,status:'attached'}}return {status:mode};}
+  if(path==='/api/receipt/upload'){if(mode==='throw')throw Error('fictional upload failure');if(mode==='attached'||mode==='not_confirmed')phase?.(2);if(mode==='attached'){oldFile='new-receipt';return {receiptAttached:true,status:'attached'}}return {status:mode};}
   throw Error('unexpected route');
  }
- function clear(){calls=[];errors=[];warnings=[];mode='attached';finFail=false;readFail=false;decodeFail=false;missingRow=false;oldFile='old-receipt';S.receiptPartialWarning='';S.receiptPartialReason='';S.actor.receiptOptionalAvailable=true;S.mode='add';S.ledgerRow=null;$('toast').textContent='';$('toast').className='toast';for(const id of ['ledgerEditDialog','reimbursementDialog'])if($(id).open)$(id).close();for(const id of ['ledgerReimbursementReceipt','reimbursementReceipt','homeReceipt'])$(id).value='';}
+ function clear(){calls=[];errors=[];warnings=[];progress=[];mode='attached';finFail=false;readFail=false;decodeFail=false;missingRow=false;oldFile='old-receipt';S.receiptPartialWarning='';S.receiptPartialReason='';S.actor.receiptOptionalAvailable=true;S.mode='add';S.ledgerRow=null;$('toast').textContent='';$('toast').className='toast';for(const id of ['ledgerEditDialog','reimbursementDialog'])if($(id).open)$(id).close();for(const id of ['ledgerReimbursementReceipt','reimbursementReceipt','homeReceipt'])$(id).value='';}
  function file(id){const data=new DataTransfer();data.items.add(new File(['%PDF-1.4 fictional'],'fixture.pdf',{type:'application/pdf'}));$(id).files=data.files}
  function fill(prefix){const ledger=prefix==='ledger';$(ledger?'ledgerPayoutDate':'payoutDate').value='2026-12-03';$(ledger?'ledgerReimbursementItem':'reimbursementItem').value='架空費目';$(ledger?'ledgerReimbursementPayee':'reimbursementPayee').value='架空担当';$(ledger?'ledgerReimbursementAmount':'reimbursementAmount').value='100';if(ledger)$('ledgerKind').value='reimbursement';}
  const event={preventDefault(){}},count=p=>calls.filter(x=>x===p).length,first=p=>calls.indexOf(p),warning=()=>$('toast').textContent;
@@ -324,6 +325,7 @@ const html='<!doctype html><meta charset="utf-8"><style>'+assets['stage-ui.css']
    else if(scenario==='refresh-error'){check(errors.includes('actual refresh failure')&&yellow(),'real refresh failure preserved')}
    else checkSkip(scenario);
    check(count('/api/receipt/upload')<=1,'no UI retry '+scenario);
+   check(JSON.stringify(progress)===JSON.stringify(scenario==='attached'?[0,1,2,3]:scenario==='decode'?[0,null]:scenario==='not_confirmed'?[0,1,2,null]:[0,1,null]),'truthful header progress '+scenario+' '+JSON.stringify(progress));
   }
   // Ledger add/edit, and receipt-only replacement: finance is not repeated.
   for(const scenario of ['add','edit','receipt-only','receipt-only-ack-loss']){
@@ -334,6 +336,7 @@ const html='<!doctype html><meta charset="utf-8"><style>'+assets['stage-ui.css']
    const only=scenario.startsWith('receipt-only');check(count('/api/ledger/change')===(only?0:1),'ledger finance count '+scenario);
    if(!only)check(first('/api/ledger/change')<first('prepare'),'ledger finance first '+scenario);
    check(count('/api/receipt/upload')===1,'single attach '+scenario);
+   check(JSON.stringify(progress)===JSON.stringify(scenario.endsWith('ack-loss')?[0,1,2,null]:[0,1,null]),'ledger progress '+scenario);
    if(scenario.endsWith('ack-loss'))check(yellow()&&warning().includes('収支表で確認')&&!errors.length,'standalone final ack truthful');
    else checkSkip(scenario);
   }
@@ -345,6 +348,7 @@ const html='<!doctype html><meta charset="utf-8"><style>'+assets['stage-ui.css']
    for(let i=0;i<100&&(busy||!count('reload'));i++)await new Promise(r=>setTimeout(r,10));
    check(count('/api/ledger/change')===0&&count('/api/receipt/upload')===1&&!busy,'home single attachment '+scenario);
    check($('homeReceipt').value==='','home file cleared '+scenario);
+   check(JSON.stringify(progress)===JSON.stringify(scenario==='attached'?[0,1,2,3]:scenario==='not_confirmed'?[0,1,2,null]:[0,1,null]),'home progress '+scenario);
    if(scenario==='skipped')checkSkip(scenario);
    else if(scenario==='not_confirmed')check(yellow()&&!errors.length&&warning().includes('収支表で確認'),'home final ack truthful');
    else check(oldFile==='new-receipt'&&!yellow()&&!errors.length,'home normal attach');
@@ -364,6 +368,7 @@ const html='<!doctype html><meta charset="utf-8"><style>'+assets['stage-ui.css']
  await evaluate('document.open();document.write('+JSON.stringify(warningHtml)+');document.close();true');
  for(const width of [320,390,400]){
   await command('Emulation.setDeviceMetricsOverride',{width,height:800,deviceScaleFactor:1,mobile:false});
+  assert.equal(await evaluate(`(async()=>{const d=document.getElementById('stageBusyDialog'),label=document.getElementById('stageBusyLabel');await SMStageUX.run('通常処理',async()=>{if(d.querySelector('.stage-receipt-progress'))throw Error('unrelated progress');for(const n of [0,1,2,3]){SMStageUX.receiptProgress(n);const p=d.querySelector('.stage-receipt-progress'),steps=[...p.children],r=p.getBoundingClientRect();if(!d.open||!document.querySelector('main').inert||steps.length!==4||steps[n].dataset.state!=='active'||steps.slice(0,n).some(s=>s.dataset.state!=='done')||steps.slice(n+1).some(s=>s.dataset.state!=='waiting')||r.left<0||r.right>innerWidth||steps.some(s=>s.scrollWidth>s.clientWidth+1)||label.getAttribute('aria-live')!=='polite')throw Error('progress layout');}SMStageUX.receiptProgress(null);if(d.querySelector('.stage-receipt-progress')||!d.open)throw Error('failure cleanup');SMStageUX.receiptProgress(0);});return !d.open&&!d.querySelector('.stage-receipt-progress')&&!document.querySelector('main').inert;})()`),true,'real busy progress and lock '+width);
   const visible=await evaluate(`(()=>{const $=id=>document.getElementById(id);$('manageDialog').showModal();$('ledgerDialog').showModal();window.warningDone=false;window.originalPopupBodyClass=$('stageErrorMessage').className;SMStageUX.showWarning({apiPath:'/api/receipt/upload',code:'RECEIPT_SHARING',message:'fictional raw secret'}).then(()=>{SMStageUX.showWarningNotice('今回の領収書を添付せずに登録しました。');window.warningDone=true});const box=$('stageErrorDialog'),r=box.getBoundingClientRect();return box.open&&box.dataset.popupKind==='warning'&&$('stageErrorMessage').classList.contains('stage-system-message--warning')&&$('stageErrorMessage').textContent.includes('共有設定')&&!$('stageErrorMessage').textContent.includes('secret')&&document.activeElement.id==='stageErrorOkay'&&!document.querySelector('.stage-inline-warning')&&r.left>=-1&&r.right<=innerWidth+1;})()`);
   assert.equal(visible,true,'real warning before notice '+width);
   await evaluate('document.getElementById("stageErrorOkay").click();true');

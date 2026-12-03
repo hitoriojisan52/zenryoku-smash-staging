@@ -157,7 +157,7 @@
  const optionalReasons=new Set(['RECEIPT_SHARING','RECEIPT_TARGET','RECEIPT_PERMISSION','RECEIPT_CHECK','RECEIPT_OPTIONAL_RESERVATION','RECEIPT_OPTIONAL_EXPIRED','RECEIPT_OPTIONAL_STORE','RECEIPT_OPTIONAL_VERIFY','RECEIPT_OPTIONAL_ACK','RECEIPT_OPTIONAL_RESPONSE','RECEIPT_OPTIONAL_FINANCE','REQUEST_TIMEOUT','NETWORK_ERROR','invalid_input','unauthorized','forbidden','conflict','not_found','unavailable']);
  const optionalSafe=(v,fallback)=>optionalReasons.has(v)?v:fallback;
  const optionalError=(e,fallback)=>optionalSafe(e?.detail,optionalSafe(e?.code,e?.name==='TimeoutError'||e?.name==='AbortError'?'REQUEST_TIMEOUT':e?.name==='TypeError'?'NETWORK_ERROR':fallback));
- async function receiptCall(path,body){
+ async function receiptCall(path,body,onReceiptProgress){
   await financeTail;const a=await actor(false);
   if(!a.receiptAvailable||!['admin','duty'].includes(a.role)||!a.memberId)throw error('領収書の利用権限を確認できません。','forbidden',403);
   if(path==='receipt/get')return request(path,body);
@@ -171,6 +171,8 @@
    if(staged?.status!=='ready'||staged.operationId!==p.operationId||staged.rowId!==p.rowId||typeof staged.ticket!=='string'||!/^[a-f0-9]{64}$/.test(staged.ticket))return {status:'skipped',reason:'RECEIPT_OPTIONAL_RESPONSE'};
    await financeTail;
    if(financeJournal())return {status:'skipped',reason:'RECEIPT_OPTIONAL_FINANCE'};
+   // Only a validated ready ticket reaches this real phase boundary. UI callbacks cannot alter writes.
+   try{if(typeof onReceiptProgress==='function')onReceiptProgress(2);}catch{}
    let result;try{result=await request('receipt/optional-attach',{operationId:p.operationId,rowId:p.rowId,ticket:staged.ticket});}catch(e){return {status:'not_confirmed',reason:optionalError(e,'RECEIPT_OPTIONAL_ACK')};}
    if(result?.status==='attached'&&validReceipt(result,p))return result;
    return result?.status==='skipped'?{status:'skipped',reason:optionalSafe(result.reason,'RECEIPT_OPTIONAL_RESPONSE')}:{status:'not_confirmed',reason:optionalSafe(result?.reason,'RECEIPT_OPTIONAL_ACK')};
@@ -330,7 +332,7 @@
   catch(e){if([400,401,403,404,409].includes(e?.status)&&['invalid_input','unauthorized','forbidden','forbidden_csrf','forbidden_origin','not_found','conflict'].includes(e?.code)){clearManual(body.operationId);throw e;}throw unknown();}
  }
  /* ENTRY_MEMBER_TRANSPORT */
- async function dispatch(path,body={}){
+ async function dispatch(path,body={},onReceiptProgress){
   const smashRead=['/api/my-smash/activity','/api/my-smash/matches','/api/my-smash/titles'],smashStore=['wallet','profile','draw','exchange','lookup','cancel','settle','admin/read','admin/inventory','admin/change','admin/lookup',...(typeof document!=='undefined'&&document.body?.dataset?.smashManaged==='true'?['managed/read','managed/save','managed/image','managed/lookup']:[]),...(typeof document!=='undefined'&&document.body?.dataset?.smashImage==='true'?['image/read']:[]),...(typeof document!=='undefined'&&document.body?.dataset?.smashMarks==='true'?['mark']:[])].map(x=>'/api/my-smash/'+x),smashPage=location.pathname==='/d1-app/liff/my-smash.html',gachaPage=location.pathname==='/d1-app/liff/my-smash-gacha.html';
   if((smashPage&&!smashRead.includes(path))||(gachaPage&&!(document.body.dataset.smashStore==='true'&&smashStore.includes(path))))throw error('この画面では利用できない操作です。','D1_UNSUPPORTED',403);
   if(smashRead.includes(path)||smashStore.includes(path)){if(!(smashPage&&smashRead.includes(path)||gachaPage&&smashStore.includes(path)))throw error('この画面では利用できない操作です。','D1_UNSUPPORTED',403);const a=await actor(false);if(!a.participationAvailable)throw error('利用権限がありません。','forbidden',403);return request(path.slice(5),body);}
@@ -347,7 +349,7 @@
   if(path==='/api/match/archive-list'||path==='/api/match/restore-preview'){const a=await actor();if(!a.matchAvailable||a.role!=='admin'||a.developerFeaturesEnabled===true&&!a.developerAvailable)throw error('利用権限がありません。','forbidden',403);const p=matchJournal();if(p&&p.path==='match/restore'){const v=await request('match/operation',{practiceId:p.practiceId,operationId:p.operationId});if(v?.applied!==true||v.practiceId!==p.practiceId||v.operationId!==p.operationId)throw unknown();clearMatch(p);}else if(p&&path==='/api/match/restore-preview')throw unknown();return request(path.slice(5),body);}
   if(path==='/api/receipt/local-status')return localReceiptStatus();
   if(path==='/api/finance/local-inspect'||path==='/api/finance/local-close')return financeRecoveryLocal(path.endsWith('close'));
-  if(path==='/api/receipt/upload'||path==='/api/receipt/get')return receiptCall(path.slice(5),body);
+  if(path==='/api/receipt/upload'||path==='/api/receipt/get')return receiptCall(path.slice(5),body,onReceiptProgress);
   if(['/api/receipt/manage-list','/api/receipt/manage-preview','/api/receipt/manage-trash','/api/receipt/manage-reconcile'].includes(path)){const a=await actor();if(!a.receiptManagementAvailable||a.role!=='admin'||a.developerFeaturesEnabled===true&&!a.developerAvailable)throw error('利用権限がありません。','forbidden',403);return request(path.slice(5),body);}
   if(path==='/api/receipt/review-close'){const a=await actor();if(!a.receiptLegacyCloseAvailable||!a.receiptManagementAvailable||a.role!=='admin'||a.developerFeaturesEnabled===true&&!a.developerAvailable)throw error('利用権限がありません。','forbidden',403);if(typeof body?.operationId!=='string'||body.confirm!=='close_legacy_unknown'||Object.keys(body).length!==2)throw error('終了対象を確認してください。','bad_request',400);return request(path.slice(5),body);}
   if(path==='/api/receipt/review-list'||path==='/api/receipt/review-inspect'){const a=await actor();if(!a.receiptAvailable||a.role!=='admin'||a.developerFeaturesEnabled===true&&!a.developerAvailable)throw error('利用権限がありません。','forbidden',403);return request(path.slice(5),body);}
@@ -368,8 +370,8 @@
   if(path==='/api/schedule/delete-preview'){if(pending())throw unknown();const a=await actor();if(!a.scheduleDeleteAvailable)throw error('この機能はD1移行中です。','D1_UNSUPPORTED');return request('schedule/delete-preview',body);}
   throw error('この機能はD1移行中です。','D1_UNSUPPORTED');
  }
- async function call(path,body={}){
-  try{return await dispatch(path,body);}
+ async function call(path,body={},onReceiptProgress){
+  try{return await dispatch(path,body,onReceiptProgress);}
   catch(e){
    // Preserve known-rejected vs unknown write classifications and journal.
    // A safe fixed operation path/action enables help-desk diagnosis.
