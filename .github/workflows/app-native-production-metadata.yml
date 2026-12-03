@@ -8,13 +8,16 @@ permissions:
   actions: read
   issues: read
 concurrency:
-  group: app-native-business-production
+  group: ${{ (github.event_name == 'issue_comment' && github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.event.repository.id == 1459765623 && github.actor_id == '357278270' && github.event.sender.id == 357278270 && github.event.issue.number == 789 && github.event.issue.state == 'open' && !github.event.issue.pull_request && github.event.comment.user.id == 357278270 && github.event.comment.author_association == 'OWNER' && github.run_attempt == '1' && github.ref == 'refs/heads/main' && github.event.comment.body == format('ZS_PROD_METADATA_V1 7367792584 {0}', github.sha)) && 'app-native-business-production' || format('zs-production-metadata-ignored-{0}', github.run_id) }}
   cancel-in-progress: false
 jobs:
   stage:
     if: >-
       github.event_name == 'issue_comment' && github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.event.repository.id == 1459765623 && github.actor_id == '357278270' && github.event.sender.id == 357278270 && github.event.issue.number == 789 && github.event.issue.state == 'open' && !github.event.issue.pull_request && github.event.comment.user.id == 357278270 && github.event.comment.author_association == 'OWNER' && github.run_attempt == '1' && github.ref == 'refs/heads/main' && github.event.comment.body == format('ZS_PROD_METADATA_V1 7367792584 {0}', github.sha)
     environment: app-native-business-stage
+    concurrency:
+      group: app-native-business-stage
+      cancel-in-progress: false
     outputs:
       stage_inventory: ${{ steps.metadata.outputs.stage_inventory }}
     runs-on: ubuntu-latest
@@ -43,6 +46,9 @@ jobs:
     needs: stage
     if: needs.stage.result == 'success' && github.run_attempt == '1'
     environment: staging-gas
+    concurrency:
+      group: connected-staging-gas-deploy
+      cancel-in-progress: false
     outputs:
       legacy_inventory: ${{ steps.metadata.outputs.legacy_inventory }}
     runs-on: ubuntu-latest

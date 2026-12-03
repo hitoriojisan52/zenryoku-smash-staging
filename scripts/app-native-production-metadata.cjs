@@ -58,8 +58,11 @@ async function cfGet(account,token,path,fetcher){
  }catch{fail('CF_READ')}
  if(b?.success!==true||!Object.hasOwn(b,'result'))fail('CF_READ');return b;
 }
+function validateStageConfig(env){
+ if(env.ZS_APP_STAGE_ACCOUNT_ID!==stageAccount||!uuid(env.ZS_APP_STAGE_DB_ID)||env.ZS_APP_STAGE_ORIGIN!==stageOrigin||env.ZS_APP_STAGE_LINE_CHANNEL_ID!=='2012771887'||env.ZS_APP_STAGE_MESSAGING_CHANNEL_ID!=='2012782629')fail('STAGE_TARGET');
+}
 function stageInventory(env,settings,source){
- if(env.ZS_APP_STAGE_ACCOUNT_ID!==stageAccount||!uuid(env.ZS_APP_STAGE_DB_ID)||env.ZS_APP_STAGE_ORIGIN!==stageOrigin||env.ZS_APP_STAGE_LINE_CHANNEL_ID!=='2012771887'||env.ZS_APP_STAGE_MESSAGING_CHANNEL_ID!=='2012782629'||!Array.isArray(settings?.bindings))fail('STAGE_TARGET');
+ validateStageConfig(env);if(!Array.isArray(settings?.bindings))fail('STAGE_TARGET');
  const binding=(name,type,key)=>{
   const a=settings.bindings.filter(b=>b?.name===name);
   if(a.length!==1||a[0].type!==type||typeof a[0][key]!=='string')fail('STAGE_BINDING');return a[0][key];
@@ -73,7 +76,7 @@ function stageInventory(env,settings,source){
  return hashInventory({accountIds:[stageAccount],databaseIds:[env.ZS_APP_STAGE_DB_ID],origins:[stageOrigin,'https://zenryoku-smash-staging-api.hitori-ojisan-52.workers.dev','https://zenryoku-smash-d1-phase41-setup-worker-stage.hitori-ojisan-52.workers.dev'],channelIds:['2012602642','2012771887','2012782629','2012596717'],liffIds:[full,tall,'2012602642-3FKiOTVx','2012602642-XBSkXduO','2012602642-lKuGSb43','2012602642-R0wz2VVM'],receiptDeploymentIds:[url.split('/')[5]],receiptFolderIds:[child,parent]});
 }
 async function readStageMetadata({env,read,fetcher=fetch}){
- if(env.ZS_APP_STAGE_ACCOUNT_ID!==stageAccount||typeof read!=='function')fail('STAGE_TARGET');
+ validateStageConfig(env);if(typeof read!=='function')fail('STAGE_TARGET');
  return stageInventory(env,(await cfGet(stageAccount,env.ZS_APP_STAGE_WORKER_TOKEN,'/workers/scripts/'+spec.stageWorker+'/settings',fetcher)).result,read('gas-native-receipt-stage/Code.gs'));
 }
 function one(b){if(!Array.isArray(b.result)||b.result.length!==1||b.result_info?.page!==1||b.result_info.count!==1||b.result_info.total_count!==1)fail('PROD_INVENTORY');return b.result[0]}
@@ -126,7 +129,7 @@ function compareMetadata(input){
 }
 // Exactly the already-used clasp metadata commands. Ephemeral separate HOME;
 // secrets, raw identifiers and any command output never enter logs/job outputs.
-function withClasp(env,credential,work){
+function withClasp(env,credential,verifyAccount,work){
  const fs=require('node:fs'),path=require('node:path'),{execFileSync}=require('node:child_process');
  if(typeof credential!=='string'||!credential||credential.length>100000||!env.RUNNER_TEMP)fail('GAS_CONFIG');
  try{JSON.parse(credential)}catch{fail('GAS_CONFIG')}
@@ -135,7 +138,8 @@ function withClasp(env,credential,work){
   fs.chmodSync(home,0o700);fs.writeFileSync(path.join(home,'.clasprc.json'),credential,{mode:0o600,flag:'wx'});
   const childEnv={PATH:env.PATH||'',HOME:home,LANG:'C.UTF-8',CI:'true'};
   const call=(args,cwd=home)=>{try{return JSON.parse(execFileSync('clasp',args,{cwd,env:childEnv,encoding:'utf8',stdio:['ignore','pipe','ignore'],timeout:30000,maxBuffer:2*1024*1024}))}catch{fail('GAS_METADATA_READ')}};
-  const account=call(['show-authorized-user','--json']),scripts=call(['--json','list-scripts']);
+  const account=call(['show-authorized-user','--json']);verifyAccount(account);
+  const scripts=call(['--json','list-scripts']);
   const deployments=id=>{
    if(!gasId(id)||!Array.isArray(scripts)||!scripts.some(x=>x.id===id))fail('GAS_PROJECT');
    const cwd=fs.mkdtempSync(path.join(home,'project-'));
@@ -145,15 +149,19 @@ function withClasp(env,credential,work){
   return work({account,scripts,deployments});
  }finally{fs.rmSync(home,{recursive:true,force:true})}
 }
-function readLegacyGas(env){return withClasp(env,env.GAS_STAGE_CLASPRC_JSON,({account,scripts,deployments})=>{
+function verifyLegacyAccount(account){
+ if(account?.loggedIn!==true||typeof account.email!=='string'||!account.email.includes('@')||createHash('sha256').update(account.email.trim().toLowerCase()).digest('hex')===receiptTarget.accountHash)fail('LEGACY_ACCOUNT');
+}
+function readLegacyGas(env){
  const legacyScriptId=env.GAS_STAGE_SCRIPT_ID,legacyId=env.GAS_STAGE_DEPLOYMENT_ID;
  if(!gasId(legacyScriptId)||!gasId(legacyId))fail('LEGACY_CONFIG');
+ return withClasp(env,env.GAS_STAGE_CLASPRC_JSON,verifyLegacyAccount,({account,scripts,deployments})=>{
  const stageScript=findScript(scripts,stageTitle),retiredScript=findScript(scripts,receiptTarget.retiredTitle);
  if(new Set([stageScript,retiredScript,legacyScriptId]).size!==3)fail('LEGACY_PROJECT');
  return legacyInventory({account,scripts,legacy:deployments(legacyScriptId),stage:deployments(stageScript),retired:deployments(retiredScript),legacyId,legacyScriptId});
 })}
-function readProductionGas(env){return withClasp(env,env.ZS_APP_PROD_GAS_CLASPRC_JSON,({account,scripts,deployments})=>{
- assertProductionGoogleAccount(account);return dedicatedDeployment(deployments(findScript(scripts,receiptTarget.title)),receiptTarget.marker);
+function readProductionGas(env){return withClasp(env,env.ZS_APP_PROD_GAS_CLASPRC_JSON,assertProductionGoogleAccount,({scripts,deployments})=>{
+ return dedicatedDeployment(deployments(findScript(scripts,receiptTarget.title)),receiptTarget.marker);
 })}
 async function main(){
  const fs=require('node:fs'),{execFileSync}=require('node:child_process'),env=process.env;
