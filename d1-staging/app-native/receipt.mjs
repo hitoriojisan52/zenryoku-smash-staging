@@ -173,11 +173,20 @@ export async function readReceipt({db,verifiedLineSubject:sub,body:b,store}={}){
  // Stable row IDs survive in immutable operation audit even after a physical
  // ledger deletion. All historical file references must form one linear chain.
  export const receiptCustodySql="SELECT json_group_array(json_object('operation_id',operation_id,'operation',operation,'actor_member_id',actor_member_id,'target_id',target_id,'result_json',result_json,'timestamp_raw',timestamp_raw)) AS payload FROM (SELECT operation_id,operation,actor_member_id,target_id,result_json,timestamp_raw FROM operation_audit WHERE target_id=? AND operation IN ('receipt.claim','receipt.attach','receipt.abort','receipt.trash.claim','receipt.trash.done') ORDER BY operation_id)";
- export async function verifyReceiptCustody(db,ledger,{store,auditHmacKey,external=false}={}){
+ export async function verifyReceiptCustody(db,ledger,{store,auditHmacKey,external=false,pendingClaim=null}={}){
   const raw=(await q(db,receiptCustodySql,ledger.row_id).first())?.payload;
   if(typeof raw!=='string'||raw.length>512000)fail('conflict');
   let all;try{all=JSON.parse(raw);}catch{fail('conflict');}
   if(!Array.isArray(all)||all.length>400)fail('conflict');
+  // For positive recovery only, validate the complete prior chain after
+  // excluding exactly the authenticated, still-pending V2 claim. The
+  // returned raw witness always includes it for the transaction CAS.
+  if(pendingClaim){
+   if(external||pendingClaim.operation!=='receipt.claim'||pendingClaim.target_id!==ledger.row_id||!Number.isFinite(Date.parse(pendingClaim.timestamp_raw)))fail('conflict');
+   const p=json(pendingClaim),same=all.filter(x=>x.operation_id===pendingClaim.operation_id);
+   if(p.protocol!==2||!allowedRow(ledger)||ledger.status!=='open'||p.version!==ledger.version||p.oldFileId!==ledger.receipt_file_id||!await receiptClaimIdentity(auditHmacKey,pendingClaim,p)||same.length!==1||['operation','actor_member_id','target_id','result_json','timestamp_raw'].some(k=>same[0][k]!==pendingClaim[k])||all.some(x=>x.operation_id===p.terminalId||!Number.isFinite(Date.parse(x.timestamp_raw))||Date.parse(x.timestamp_raw)>Date.parse(pendingClaim.timestamp_raw)))fail('conflict');
+   all=all.filter(x=>x.operation_id!==pendingClaim.operation_id);
+  }
   if(!all.length){if(ledger.receipt_file_id)fail('conflict');return {raw,files:[],disposals:[]};}
   await requireReceiptGuards(db);
   const claims=all.filter(x=>x.operation==='receipt.claim'),terminals=all.filter(x=>x.operation==='receipt.attach'),aborts=all.filter(x=>x.operation==='receipt.abort');
@@ -211,6 +220,21 @@ export async function readReceipt({db,verifiedLineSubject:sub,body:b,store}={}){
   }
   return {raw,disposals,files:matched.map(({claim,c,a,v})=>({claimId:claim.operation_id,terminalId:a.operation_id,fileId:v.fileId,oldFileId:c.oldFileId,sha256:c.meta.sha256,mimeType:c.meta.mimeType,size:c.meta.size,version:c.version+1}))};
  }
+// Only the original authenticated V2 operation is completed. This never
+// creates, deletes, replaces, or moves a Drive file. The existing attach
+// terminal is immutable and retains the original actor and request hash.
+async function finishStored({db,sub,member,now,key,store,a,c,proof}){
+ if(a.actor_member_id!==member||c.protocol!==2||!now||!Number.isFinite(Date.parse(a.timestamp_raw))||now.getTime()<Date.parse(a.timestamp_raw)||!await receiptClaimIdentity(key,a,c)||!store?.verifyStoredProof||!await store.verifyStoredProof({marker:c.marker,requestHash:c.requestHash},proof)||!sameMeta(proof.meta,c.meta))fail('result_unknown');
+ const f=await verifyFile(store,c,proof.verifiedFile.fileId,proof.verifiedFile),r=await row(db,a.target_id).first();
+ if(!allowedRow(r)||r.status!=='open'||r.version!==c.version||r.receipt_file_id!==c.oldFileId||f.fileId===c.oldFileId)fail('result_unknown');
+ const history=await verifyReceiptCustody(db,r,{auditHmacKey:key,pendingClaim:a});
+ if(history.disposals.some(x=>x.status==='pending'))fail('result_unknown');
+ const response={rowId:a.target_id,version:c.version+1,receiptAttached:true,replaced:!!c.oldFileId};
+ await batch(db,[auth(db,sub,member),custodyGuard(db,a.target_id,history.raw),guard(db,"EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=? AND operation='receipt.claim' AND actor_member_id=? AND target_id=? AND result_json=?) AND NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=? OR (operation='receipt.attach' AND json_extract(result_json,'$.fileId')=?)) AND NOT EXISTS(SELECT 1 FROM ledger_rows WHERE receipt_file_id=?) AND EXISTS(SELECT 1 FROM ledger_rows WHERE row_id=? AND kind IN ('practice','reimbursement') AND status='open' AND version=? AND receipt_file_id=?) AND "+trashPendingFree,a.operation_id,member,a.target_id,a.result_json,c.terminalId,f.fileId,f.fileId,a.target_id,c.version,c.oldFileId,a.target_id),
+  writeAudit(db,c.terminalId,'receipt.attach',member,now,a.target_id,{claimId:a.operation_id,requestHash:c.requestHash,meta:c.meta,fileId:f.fileId,oldFileId:c.oldFileId,response}),guard(db,'changes()=1'),
+  q(db,"UPDATE ledger_rows SET receipt_file_id=?,version=version+1 WHERE row_id=? AND kind IN ('practice','reimbursement') AND status='open' AND version=? AND receipt_file_id=?",f.fileId,a.target_id,c.version,c.oldFileId),guard(db,'changes()=1')],true);
+ return response;
+}
  export async function lookupReceipt({db,verifiedLineSubject:sub,body:b,auditHmacKey,store,now,receiptRecoveryV2=false}={}){
   exact(b,['operationId','rowId','expectedVersion']);if(!op(b.operationId)||!id(b.rowId)||!version(b.expectedVersion))fail('invalid_input');
   const member=await actor(db,sub);await requireReceiptGuards(db);
@@ -222,6 +246,7 @@ export async function readReceipt({db,verifiedLineSubject:sub,body:b,store}={}){
    if(!receiptRecoveryV2||v.protocol!==2||!store?.observeV2||!now||!await receiptClaimIdentity(auditHmacKey,c,v))return done({status:'unknown'});
    await requireRecoveryGuards(db);
    let proof;try{proof=await store.observeV2({marker:v.marker,requestHash:v.requestHash});}catch{return done({status:'unknown'});}
+   if(proof?.status==='stored')return done({status:'committed',result:await finishStored({db,sub,member,now,key:auditHmacKey,store,a:c,c:v,proof})});
    if(proof?.status!=='not_saved')return done({status:'unknown'});
    return done(await finishNoSave({db,sub,member,now,key:auditHmacKey,store,a:c,c:v,proof}));
   }
