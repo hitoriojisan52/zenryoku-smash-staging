@@ -4,6 +4,8 @@
 
 ## 作業再開
 
+- **FINANCE-RECOVERY-20261203 GEN30 (#872)**: source proof update to successful actual flag-off Worker 47057218094/job144084100845 (#873, SHA57105a6f), current main 39422c386, old 47055372957 no longer eligible. Exact fixed proof module local Node mocked 12/12; candidate CI and latest main/strict quota/forecast/exclusion pending. Keep #874 separate; no remote execution or real closure. See FINANCE_UNKNOWN_RECOVERY_20261203.md and Issue #838.
+
 - **TITLE-UNIFY-20261203 DONE（検証）**：[#833 実機7/7](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/833#issuecomment-7363623167)、CI4/4、#839 Worker/Pages配備成功、2026/12/03 09:48受入。20px/26px・ガチャ/確認popup除外。本番別承認。
 - **ORDINARY-RECOVERY-20261203 GEN9（承認済）**：基準 `51107b52`、[#840](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/840)。祖先版・限定差分・全先行未変異証明。通常90%/NO_DATA/排他/特例保護維持。GEN8 CI3/3、最新版CI・実復旧別判定。#833は受入済み。
 
