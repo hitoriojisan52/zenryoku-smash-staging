@@ -1737,7 +1737,11 @@ const {DatabaseSync}=require('node:sqlite');
     let remoteCalls=0,revokeAfterClose=false;
     const closeCount=()=>sql.prepare("SELECT COUNT(*) n FROM operation_audit WHERE operation='receipt.close'").get().n;
     const stageDb={...db,async batch(stmts){const before=closeCount(),result=await db.batch(stmts);if(revokeAfterClose&&closeCount()>before){revokeAfterClose=false;sql.exec('UPDATE app_liff_sessions SET revoked_at=1 WHERE revoked_at IS NULL');}return result;}};
-    const stageEnv={...closeFlags,APP_NATIVE_BFF_DB:stageDb,APP_NATIVE_BFF_ORIGIN:stageOrigin,LINE_LOGIN_CHANNEL_ID:stageContext.clientId,APP_NATIVE_LIFF_ID:stageContext.clientId+'-TestApp123'};
+    // Route through the actual outer Worker as well as the BFF. A missing outer
+    // route must fail this test even if the inner handler is correct.
+    const {handleBusinessStage}=await import('../d1-staging/app-native/business-stage-worker.mjs');
+    sql.exec("CREATE TABLE IF NOT EXISTS zs_app_business_stage_guard(marker TEXT PRIMARY KEY,auth_only INTEGER NOT NULL); INSERT OR IGNORE INTO zs_app_business_stage_guard(marker,auth_only) VALUES('ZS_APP_NATIVE_BUSINESS_STAGE_20261124',1)");
+    const stageEnv={...closeFlags,APP_NATIVE_BFF_DB:stageDb,APP_NATIVE_BFF_ORIGIN:stageOrigin,LINE_LOGIN_CHANNEL_ID:stageContext.clientId,APP_NATIVE_LIFF_ID:stageContext.clientId+'-TestApp123',APP_NATIVE_BUSINESS_ENABLED:'false',ZS_APP_STAGE_AUTH_ONLY:'true',ZS_APP_STAGE_SETUP_ONLY:'true',APP_NATIVE_SETUP_ENABLED:'true',PHASE39_BOOTSTRAP_KEY:'a'.repeat(64),PHASE39_BOOTSTRAP_SUB_SHA256:'b'.repeat(64),ZS_APP_STAGE_MEMBER_ENABLED:'true',ZS_APP_STAGE_DELETE_ENABLED:'true'};
     const sign=(domain,body)=>createHmac('sha256',stageEnv.APP_NATIVE_RECEIPT_GAS_KEY).update(domain+'\n'+body).digest('hex');
     const fakeReceipt=async(url,opts)=>{
      remoteCalls++;assert.equal(url,stageEnv.APP_NATIVE_RECEIPT_GAS_URL);assert.equal(opts.method,'POST');
@@ -1748,9 +1752,12 @@ const {DatabaseSync}=require('node:sqlite');
      else throw Error('unexpected fictional GAS operation');
      const body=JSON.stringify({v:1,nonce:request.nonce,action:request.action,ok:true,data});return Response.json({body,mac:sign('zs-receipt-response-v1',body)});
     };
-    const stageCall=(route,b,h=stageHeaders,e=stageEnv,method='POST')=>handle(new Request(stageOrigin+P+route,{method,headers:h,...(b===undefined?{}:{body:JSON.stringify(b)})}),e,{clock:()=>now,fetchImpl:async()=>{throw Error('external LINE request forbidden');},receiptFetchImpl:fakeReceipt});
+    const stageCall=(route,b,h=stageHeaders,e=stageEnv,method='POST')=>handleBusinessStage(new Request(stageOrigin+P+route,{method,headers:h,...(b===undefined?{}:{body:JSON.stringify(b)})}),e,{clock:()=>now,fetchImpl:async()=>{throw Error('external LINE request forbidden');},receiptFetchImpl:fakeReceipt});
     const stageSession=await stageCall('auth/session',undefined,stageHeaders,stageEnv,'GET');assert.equal(stageSession.status,200);assert.equal((await stageSession.json()).data.receiptLegacyCloseAvailable,true);
     assert.equal((await stageCall('receipt/review-close',closeBody,{...lh,origin:stageOrigin})).status,401);
+    for(const flag of ['APP_NATIVE_RECEIPT_LEGACY_CLOSE_ENABLED','APP_NATIVE_RECEIPT_MANAGEMENT_ENABLED','APP_NATIVE_RECEIPT_RECOVERY_V2'])assert.equal((await stageCall('receipt/review-close',closeBody,{...lh,origin:stageOrigin},{...stageEnv,[flag]:undefined})).status,404,'outer route must remain closed without '+flag);
+    assert.equal((await stageCall('receipt/review-close',closeBody,{...lh,origin:stageOrigin},{...stageEnv,LINE_LOGIN_CHANNEL_ID:'2012934945',APP_NATIVE_LIFF_ID:'2012934945-TestApp123'})).status,404);
+    assert.equal((await stageCall('receipt/unknown',closeBody,{...lh,origin:stageOrigin})).status,404);
     assert.equal((await stageCall('receipt/review-close',closeBody,{...stageHeaders,'x-csrf-token':'wrong'})).status,403);
     assert.equal((await stageCall('receipt/review-close',closeBody,{...stageHeaders,origin:'https://foreign.invalid'})).status,403);
     assert.equal((await stageCall('receipt/review-close',closeBody,stageHeaders,{...stageEnv,APP_NATIVE_RECEIPT_LEGACY_CLOSE_ENABLED:'false'})).status,404);
@@ -1777,7 +1784,7 @@ const {DatabaseSync}=require('node:sqlite');
     const unknown=await stageCall('receipt/review-close',{operationId:second.operationId,confirm:'close_legacy_unknown'});
     assert.equal(unknown.status,503);assert.equal((await unknown.json()).error,'result_unknown');assert.equal(closeCount(),2);assert.equal(ledgerSnapshot(),beforeSecond);assert.equal(remoteCalls,3);
     assert.equal((await stageCall('receipt/review-close',{operationId:second.operationId,confirm:'close_legacy_unknown'})).status,401);assert.equal(remoteCalls,3);
-    console.log('Legacy receipt closure authenticated stage HTTP: flag, session/CSRF/origin, exact schema, signed close, replay lookup, post-commit revocation and unchanged ledger PASS');
+    console.log('Legacy receipt closure authenticated OUTER Worker HTTP: flag, session/CSRF/origin, exact schema, signed close, replay lookup, post-commit revocation and unchanged ledger PASS');
    }finally{sql.close();sql=original;fs.rmSync(tmp,{recursive:true,force:true});}
   }finally{for(const x of sql.prepare("SELECT name FROM sqlite_master WHERE type='trigger' AND name LIKE 'tr_native_receipt_%'").all())sql.exec('DROP TRIGGER '+x.name);}
   console.log('Receipt management HTTP gate: disabled, anonymous, CSRF, developer, missing guards and authenticated list PASS');
