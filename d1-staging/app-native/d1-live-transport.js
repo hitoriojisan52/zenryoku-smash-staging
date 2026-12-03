@@ -124,6 +124,36 @@
   if(x?.status==='committed'&&validReceipt(x.result,p)){clearReceipt(p,entry.key);return x.result;}
   if(validNoSave(x,p)||a.receiptPreflightAvailable&&validClosed(x,p)){clearReceipt(p,entry.key);return x;}return null;
  }
+ // Only the receipt journal namespace; never expose IDs or payloads.
+ // At most five read-only lookups per review refresh.
+ async function localReceiptStatus(){
+  const a=await actor();
+  if(!a.receiptLegacyCloseAvailable||!a.receiptPreflightAvailable||!a.memberId||a.developerFeaturesEnabled===true&&!a.developerAvailable)throw error('利用権限がありません。','forbidden',403);
+  const result={checked:0,cleared:0,pending:0,noClaim:0,unknown:0,other:0,invalid:0,incomplete:false,finance:'none'};
+  try{result.finance=financeJournal()?'pending':'none';}catch{result.finance='invalid';}
+  const keys=new Set([receiptKey]);
+  try{
+   const count=localStorage.length;
+   if(!Number.isSafeInteger(count)||count<0)throw Error();
+   result.incomplete=count>200;
+   for(let i=0;i<Math.min(count,200);i++){const k=localStorage.key(i);if(typeof k==='string'&&k.startsWith(receiptKey+':row:'))keys.add(k);}
+  }catch{result.incomplete=true;}
+  for(const k of keys){
+   let p;try{p=receiptJournal(k);}catch{result.invalid++;continue;}
+   if(!p)continue;
+   if(p.memberId!==a.memberId){result.other++;continue;}
+   if(result.checked>=5){result.incomplete=true;continue;}
+   result.checked++;
+   try{
+    const v=await request('receipt/lookup',{rowId:p.rowId,operationId:p.operationId,expectedVersion:p.expectedVersion,readOnly:true});
+    if(v?.status==='committed'&&validReceipt(v.result,p)||validNoSave(v,p)||validClosed(v,p)){clearReceipt(p,k);result.cleared++;}
+    else if(v?.status==='pending'&&Object.keys(v).length===1)result.pending++;
+    else if(v?.status==='no_matching_claim'&&Object.keys(v).length===1)result.noClaim++;
+    else result.unknown++;
+   }catch(e){if([401,403].includes(e?.status))throw e;result.unknown++;}
+  }
+  return result;
+ }
  async function receiptCall(path,body){
   await financeTail;const a=await actor(false);
   if(!a.receiptAvailable||!['admin','duty'].includes(a.role)||!a.memberId)throw error('領収書の利用権限を確認できません。','forbidden',403);
@@ -167,11 +197,12 @@
  function clearFinance(p){const current=financeJournal();if(current===null)return;if(JSON.stringify(current)!==JSON.stringify(p))throw unknown();localStorage.removeItem(financeKey);}
  async function financeRead(path,body){
   await financeTail;const a=await actor(false);if(!a.collectionAvailable)throw error('集金管理はD1移行中、または利用権限がありません。','D1_UNSUPPORTED',403);
-  const p=financeJournal();
-  if(p){const x=p.path==='ledger/change'?await request('ledger/lookup',{operationId:p.operationId,rowId:p.rowId}):await request('collection/lookup',{operationId:p.operationId,mode:p.path==='cash/save'?'cash.save':p.path,targetId:p.practiceId+(p.participantId?'|'+p.participantId:'')});if(x?.status!=='committed'||!financeReceipt(x.result,p))throw unknown();}
+  let p;try{p=financeJournal();}catch(e){if(!a.receiptPreflightAvailable)throw e;throw error('端末の会計操作記録を判定できません。','FINANCE_PENDING_INVALID');}
+  if(p){const x=p.path==='ledger/change'?await request('ledger/lookup',{operationId:p.operationId,rowId:p.rowId}):await request('collection/lookup',{operationId:p.operationId,mode:p.path==='cash/save'?'cash.save':p.path,targetId:p.practiceId+(p.participantId?'|'+p.participantId:'')});if(x?.status!=='committed'||!financeReceipt(x.result,p))throw a.receiptPreflightAvailable?error('前回の会計操作の保存結果を確認できません。','FINANCE_PENDING_UNKNOWN'):unknown();}
   if(path==='ledger'&&!a.ledgerAvailable)throw error('全体収支はD1移行中です。','D1_UNSUPPORTED',403);
   if(a.receiptAvailable&&!a.receiptPreflightAvailable)await reconcileReceipt(a).catch(()=>null);
-  const v=await request(path,body);if(!v||path==='ledger'&&(v.month!==body.month||!Array.isArray(v.rows)||!Number.isSafeInteger(v.carried)||!Number.isSafeInteger(v.closingBalance))||path==='overview'&&!Array.isArray(v.practices)||path==='cash/get'&&v.practiceId!==body.practiceId)throw unknown();if(p)clearFinance(p);
+  let v;try{v=await request(path,body);}catch(e){if(a.receiptPreflightAvailable&&e?.code==='D1_OPERATION_UNKNOWN')throw error('会計データの取得結果を確認できません。','D1_READ_INVALID');throw e;}
+  if(!v||path==='ledger'&&(v.month!==body.month||!Array.isArray(v.rows)||!Number.isSafeInteger(v.carried)||!Number.isSafeInteger(v.closingBalance))||path==='overview'&&!Array.isArray(v.practices)||path==='cash/get'&&v.practiceId!==body.practiceId)throw a.receiptPreflightAvailable?error('会計データの取得結果を確認できません。','D1_READ_INVALID'):unknown();if(p)clearFinance(p);
   if(a.receiptAvailable&&a.receiptPreflightAvailable&&path==='ledger'){
    let pending=[];try{pending=v.rows.map(row=>receiptForRow(a,row.rowId)).filter(x=>x?.p.memberId===a.memberId);}catch{/* preserve invalid evidence; allow read */}
    const entry=pending.find(x=>x.key!==receiptKey)??pending[0];
@@ -286,6 +317,7 @@
   if(['/api/developer/manual-member-register','/api/developer/manual-member-lookup'].includes(path))return manualRegister(path,body);
   if(path==='/api/match/share')return shareCall(body);
   if(path==='/api/match/archive-list'||path==='/api/match/restore-preview'){const a=await actor();if(!a.matchAvailable||a.role!=='admin'||a.developerFeaturesEnabled===true&&!a.developerAvailable)throw error('利用権限がありません。','forbidden',403);const p=matchJournal();if(p&&p.path==='match/restore'){const v=await request('match/operation',{practiceId:p.practiceId,operationId:p.operationId});if(v?.applied!==true||v.practiceId!==p.practiceId||v.operationId!==p.operationId)throw unknown();clearMatch(p);}else if(p&&path==='/api/match/restore-preview')throw unknown();return request(path.slice(5),body);}
+  if(path==='/api/receipt/local-status')return localReceiptStatus();
   if(path==='/api/receipt/upload'||path==='/api/receipt/get')return receiptCall(path.slice(5),body);
   if(['/api/receipt/manage-list','/api/receipt/manage-preview','/api/receipt/manage-trash','/api/receipt/manage-reconcile'].includes(path)){const a=await actor();if(!a.receiptManagementAvailable||a.role!=='admin'||a.developerFeaturesEnabled===true&&!a.developerAvailable)throw error('利用権限がありません。','forbidden',403);return request(path.slice(5),body);}
   if(path==='/api/receipt/review-close'){const a=await actor();if(!a.receiptLegacyCloseAvailable||!a.receiptManagementAvailable||a.role!=='admin'||a.developerFeaturesEnabled===true&&!a.developerAvailable)throw error('利用権限がありません。','forbidden',403);if(typeof body?.operationId!=='string'||body.confirm!=='close_legacy_unknown'||Object.keys(body).length!==2)throw error('終了対象を確認してください。','bad_request',400);return request(path.slice(5),body);}

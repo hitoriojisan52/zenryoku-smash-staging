@@ -65,6 +65,24 @@
     card.append(el('strong',w.SMDate.date(x.date)+' '+(x.kind==='practice'?'練習日':'立替精算')),el('p','操作日時：'+w.SMDate.dateTimeJst(x.startedAt)),el('p',x.replacement?'差し替え':'新規添付'),note,actions);list.append(card);
    }
    cursor=v.next;
+   if(closureEnabled&&!append){
+    try{
+     const d=await w.SMD1Transport.call('/api/receipt/local-status',{});
+     if(!currentReview(epoch))return;
+     if(!d||!['checked','cleared','pending','noClaim','unknown','other','invalid'].every(k=>Number.isSafeInteger(d[k])&&d[k]>=0)||typeof d.incomplete!=='boolean'||!['none','pending','invalid'].includes(d.finance))throw Error();
+     const card=el('section','');card.className='native-audit-card native-receipt-record';
+     card.append(el('strong','この端末の保存状況'));
+     if(d.cleared)card.append(el('p','照合済み・端末記録解除：'+d.cleared+'件'));
+     if(d.pending)card.append(el('p','サーバーに開始記録あり・未確定：'+d.pending+'件'));
+     if(d.noClaim)card.append(el('p','一致する開始記録なし・未確定：'+d.noClaim+'件（未保存の証明ではありません）'));
+     if(d.unknown)card.append(el('p','照合結果不明：'+d.unknown+'件'));
+     if(d.other||d.invalid||d.incomplete)card.append(el('p','別の利用者・判定不能・未照合の記録があります。'));
+     if(d.finance!=='none')card.append(el('p',d.finance==='pending'?'領収書とは別の会計操作記録が残っています。':'会計操作記録を判定できません。'));
+     if(d.pending||d.noClaim||d.unknown||d.other||d.invalid||d.incomplete||d.finance!=='none')card.append(el('p','再登録・端末データ消去をせず、管理者に連絡してください。'));
+     else card.append(el('p','未確認の端末記録はありません。'));
+     list.append(card);
+    }catch{if(currentReview(epoch))list.append(el('p','端末の保存状況を確認できませんでした。更新してください。'));}
+   }
   });}catch(e){
    if(currentReview(epoch)){cursor=null;await w.SMStageUX.showError(e);}
   }finally{
