@@ -19,7 +19,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
   const {setPayment,setCategory,setAdjustment,setExpense,saveCash}=await import('../d1-staging/app-native/collection.mjs');
   const snap=()=>JSON.stringify(s.prepare('SELECT * FROM ledger_rows ORDER BY row_id').all()),before=snap();
   const now=new Date('2026-12-03T00:00:00Z'),args={db,verifiedLineSubject:sub,now,auditHmacKey:'b'.repeat(64),financeRecoveryEnabled:true};
-  const journal={path:'ledger/change',operationId:'OP-SYN-FIN-CLOSE-01',rowId:'R-SYN-FIN-NEW',action:'add'};
+  const journal={path:'ledger/change',operationId:'OP-SYN-FIN-CLOSE-01',rowId:'O-SYN-FIN-NEW',action:'add'};
   const inspect=j=>inspectFinanceRecovery({...args,body:{journal:j}});
   await assert.rejects(()=>inspect(journal)); // no immutable guards
   for(const d of financeRecoveryDefinitions)s.exec(d.sql);
@@ -36,16 +36,34 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
   assert.equal(snap(),before);
   assert.throws(()=>s.prepare("DELETE FROM operation_audit WHERE operation_id=?").run(journal.operationId));
   assert.throws(()=>s.prepare("UPDATE operation_audit SET operation='ledger.change' WHERE operation_id=?").run(journal.operationId));
+  assert.throws(()=>s.prepare("INSERT OR REPLACE INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,'ledger.change','M-SYN',?,'O-SYN-FIN-NEW','{}')").run(journal.operationId,now.toISOString()));
+  assert.throws(()=>s.prepare("UPDATE OR REPLACE operation_audit SET operation_id=? WHERE operation_id='OP-SYN-admin'").run(journal.operationId));
   await assert.rejects(()=>changeLedger({...args,body:{operationId:journal.operationId,rowId:journal.rowId,action:'add',kind:'other',date:'2026-12-03',label:'架空',income:1,expense:0}}));
   assert.equal(snap(),before);
-  const j2={...journal,operationId:'OP-SYN-FIN-CLOSE-02',rowId:'R-SYN-FIN-NEW2'},p2=(await inspect(j2)).data;
+  const j2={...journal,operationId:'OP-SYN-FIN-CLOSE-02',rowId:'O-SYN-FIN-NEW2'},p2=(await inspect(j2)).data;
   const v=await changeLedger({...args,body:{operationId:j2.operationId,rowId:j2.rowId,action:'add',kind:'other',date:'2026-12-03',label:'架空',income:1,expense:0}});
   assert.equal(v.ok,true);const committed=snap();
   assert.equal((await closeFinanceRecovery({...args,body:{journal:j2,observedAt:p2.observedAt,proof:p2.proof,confirm:'close_finance_unknown'}})).data.status,'committed');
   assert.equal(snap(),committed);
+  const practiceId='PR-SYN-FIN-0001',participantId='M-SYN',cases=[
+   ['payment',setPayment,{practiceId,participantId,completed:true,expectedVersion:0}],
+   ['category',setCategory,{practiceId,participantId,category:'member',expectedVersion:0}],
+   ['adjustment',setAdjustment,{practiceId,value:1,expectedVersion:0}],
+   ['expense',setExpense,{practiceId,value:1,expectedVersion:0}],
+   ['cash/save',saveCash,{practiceId,counts:Object.fromEntries([10000,5000,1000,500,100,50,10,5,1].map(n=>[n,0])),expectedVersion:0}]
+  ];
+  const fenced=[];
+  for(const [path,writer,body] of cases){
+   const j={path,operationId:'OP-SYN-FIN-'+path.replace('/','-'),practiceId,...(['payment','category'].includes(path)?{participantId}:{})};
+   const p=(await inspect(j)).data;assert.equal(p.status,'no_matching_record');
+   assert.equal((await closeFinanceRecovery({...args,body:{journal:j,observedAt:p.observedAt,proof:p.proof,confirm:'close_finance_unknown'}})).data.status,'closed_unknown');
+   await assert.rejects(()=>writer({...args,body:{...body,operationId:j.operationId}}),e=>e.code==='conflict');fenced.push(j.operationId);
+  }
+  assert.equal(snap(),committed);
   // Test cleanup ONLY in this isolated fictional fixture.
   for(const d of financeRecoveryDefinitions)s.exec('DROP TRIGGER '+d.name);
   s.prepare("DELETE FROM operation_audit WHERE operation_id IN (?,?)").run(journal.operationId,j2.operationId);
+  for(const id of fenced)s.prepare('DELETE FROM operation_audit WHERE operation_id=?').run(id);
   s.prepare("DELETE FROM ledger_rows WHERE row_id=?").run(j2.rowId);
   assert.equal(snap(),before);
   console.log('Finance recovery candidate: exact immutable fence, admin/proof/expiry, same-ID replay refusal, commit wins, unchanged ledger PASS');

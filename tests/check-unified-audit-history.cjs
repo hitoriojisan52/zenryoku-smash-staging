@@ -252,6 +252,8 @@ const {DatabaseSync}=require('node:sqlite');
     "developer/system-status",
     "expense",
     "internal/provision-test",
+    "finance/recovery-close",
+    "finance/recovery-inspect",
     "ledger",
     "ledger/change",
     "ledger/lookup",
