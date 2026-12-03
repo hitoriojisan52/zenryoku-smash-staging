@@ -8,16 +8,16 @@
 import {appNativeHashRequest,appNativeNowJst} from './schedule-add.mjs';
 const dueDate="json_extract(o.result_json,'$.response.autoAbsentOn')";
 const effective="strftime('%Y-%m-%dT%H:%M:%fZ',"+dueDate+"||' 00:00:00','-9 hours')";
-const duePredicate="o.operation IN ('attendance.submit','participant.change') AND o.actor_member_id IS NOT NULL"+
+const duePredicate="o.operation IN ('attendance.submit','attendance.proxy','participant.change') AND o.actor_member_id IS NOT NULL"+
  " AND json_extract(o.result_json,'$.response.attendanceStatus')='undecided'"+
  " AND json_extract(o.result_json,'$.response.attending')=0"+
  " AND json_extract(o.result_json,'$.response.operationId')=o.operation_id"+
- " AND (o.operation='participant.change' AND json_extract(o.result_json,'$.response.action')='edit' OR o.operation='attendance.submit' AND json_extract(o.result_json,'$.response.participantId')=o.actor_member_id)"+
+ " AND (o.operation='participant.change' AND json_extract(o.result_json,'$.response.action')='edit' OR o.operation='attendance.submit' AND json_extract(o.result_json,'$.response.participantId')=o.actor_member_id OR o.operation='attendance.proxy' AND json_extract(o.result_json,'$.response.action')='create' AND json_extract(o.result_json,'$.response.actorMemberId')=o.actor_member_id)"+
  " AND o.target_id=json_extract(o.result_json,'$.response.practiceId')||'|'||json_extract(o.result_json,'$.response.participantId')"+
  " AND json_extract(o.result_json,'$.response.reportedAt')=o.timestamp_raw"+
  " AND "+dueDate+"<=? AND o.timestamp_raw<"+effective+
  " AND NOT EXISTS(SELECT 1 FROM operation_audit newer WHERE newer.target_id=o.target_id"+
- " AND newer.operation IN ('attendance.submit','participant.change') AND newer.rowid>o.rowid"+
+ " AND newer.operation IN ('attendance.submit','attendance.proxy','participant.change') AND newer.rowid>o.rowid"+
  " AND newer.timestamp_raw<"+effective+")"+
  " AND NOT EXISTS(SELECT 1 FROM operation_audit removed WHERE removed.operation='schedule.delete'"+
  " AND removed.target_id=json_extract(o.result_json,'$.response.practiceId') AND removed.timestamp_raw<"+effective+")"+
