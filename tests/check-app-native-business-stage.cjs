@@ -446,6 +446,7 @@ const readReduction=require('./check-stage-witness-read-reduction.cjs');
   'visitor-admin.html':['date-format.js','d1-live-transport.js','stage-ui.js','d1-ui-interaction.js','d1-visitor-admin-review.js','d1-visitor-admin.js'],
   'schedule-master.html':['date-format.js','cash-reconcile.js','d1-live-transport.js','stage-ui.js','d1-ui-interaction.js','d1-schedule-master.js','d1-local-ui.js']
  };
+ for(const page of ['live.html','visitor.html','visitor-admin.html','schedule-master.html','participants.html','participants-tall.html','match.html','match-view.html'])revisionPages[page]=[...(revisionPages[page]||[]),'d1-sky-header-fit.js'];
  for(const [page,names] of Object.entries(revisionPages)){
   const sources=[...assets[page].matchAll(/<script\b[^>]*\bsrc="([^"]+)"[^>]*>/g)].map(m=>m[1]);
   for(const name of names){

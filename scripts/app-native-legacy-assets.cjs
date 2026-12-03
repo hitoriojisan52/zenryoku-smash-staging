@@ -1061,6 +1061,7 @@ function legacyAssets(root){
   'visitor-admin.html':adminScripts,
   'schedule-master.html':[...scheduleScripts,'d1-local-ui.js']
  };
+ for(const page of ['live.html','visitor.html','visitor-admin.html','schedule-master.html','participants.html','participants-tall.html','match.html','match-view.html'])versionedPages[page]=[...(versionedPages[page]||[]),'d1-sky-header-fit.js'];
  const revisions=new Map(),{createHash}=require('node:crypto');
  for(const [page,names] of Object.entries(versionedPages)){
   const required=new Set(names);

@@ -1,6 +1,41 @@
 'use strict';
 // D1-only build-time layout normalization. Keep original IDs, attributes and
 // event handlers; never infer actions from labels or change disabled/hidden state.
+// D1-only title fitting. No business events, storage, or network requests.
+function fitSkyManagementHeaders(){
+ if(!document.body?.hasAttribute('data-sky-theme'))return;
+ const bars=[...document.querySelectorAll('dialog[data-popup-kind="screen"] > .stage-dialog-toolbar,.visitor-page-header,.match-app-titlebar')].filter(bar=>bar.querySelector(':scope > h1,:scope > h2'));
+ const entries=bars.map(bar=>({bar,title:bar.querySelector(':scope > h1,:scope > h2'),actions:[...bar.children].filter(n=>!n.matches('h1,h2'))}));
+ const pending=new Set();let frame=0;
+ function schedule(e){pending.add(e);if(!frame)frame=requestAnimationFrame(()=>{frame=0;for(const v of pending)fit(v);pending.clear();});}
+ function fit({bar,title}){
+  if(!bar.clientWidth)return;
+  // Measure the actual remaining width, including the icon and original
+  // action group. Only the title font is adjusted; never resize controls.
+  bar.dataset.skyFitHeader='line';
+  title.style.setProperty('--sky-fit-font','20px');
+  let size=20;
+  while(size>12&&title.scrollWidth>title.clientWidth+1){size--;title.style.setProperty('--sky-fit-font',size+'px');}
+  if(!title.clientWidth||title.scrollWidth>title.clientWidth+1||bar.scrollWidth>bar.clientWidth+1){
+   bar.dataset.skyFitHeader='fallback';
+   title.style.setProperty('--sky-fit-font','20px');
+  }
+ }
+ // Track inline size only: title height changes cannot cause a resize loop.
+ const owner=new Map(),widths=new WeakMap();
+ const resize=typeof ResizeObserver==='function'?new ResizeObserver(records=>{
+  for(const x of records){const width=x.contentRect.width;if(widths.get(x.target)===width)continue;widths.set(x.target,width);schedule(owner.get(x.target));}
+ }):null;
+ for(const e of entries){
+  e.bar.dataset.skyFitHeader='line';
+  for(const n of [e.bar,...e.actions]){owner.set(n,e);resize?.observe(n);}
+  new MutationObserver(()=>schedule(e)).observe(e.title,{childList:true,characterData:true,subtree:true});
+  schedule(e);
+ }
+ window.addEventListener('resize',()=>entries.forEach(schedule),{passive:true});
+ document.fonts?.ready.then(()=>entries.forEach(schedule));
+}
+
 function normalizeToolbars(assets){
  const edit=(page,fn)=>{assets[page]=fn(assets[page]);};
  function once(s,re,label){const m=[...s.matchAll(new RegExp(re.source,re.flags.includes('g')?re.flags:re.flags+'g'))];if(m.length!==1)throw Error('D1 toolbar contract: '+label+' ('+m.length+')');return m[0][0];}
@@ -40,5 +75,11 @@ function normalizeToolbars(assets){
   const title=once(s,/<h1\b[^>]*>[\s\S]*?<\/h1>/,'registration title');
   return s.replace(row,'').replace(title,'<header class="app-header d1-registration-header">'+title+'<div class="header-btns">'+button(row,'registrationRefresh')+button(row,'registrationClose')+'</div></header>');
  });
+ // Run after dialog-close has built the original screen toolbars.
+ assets['d1-sky-header-fit.js']='('+fitSkyManagementHeaders.toString()+')();';
+ for(const page of ['live.html','visitor.html','visitor-admin.html','schedule-master.html','participants.html','participants-tall.html','match.html','match-view.html']){
+  if(!assets[page].includes('</body>'))throw Error('Sky fitting body contract '+page);
+  edit(page,s=>s.replace('</body>','<script defer src="d1-sky-header-fit.js"></script></body>'));
+ }
 }
 module.exports={normalizeToolbars};
