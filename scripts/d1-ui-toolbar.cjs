@@ -20,6 +20,12 @@ function normalizeToolbars(assets){
   const reload=button(s,'scheduleReload'),close=button(s,'schedulePageClose');
   return s.replace(reload,'').replace(close,'<div class="header-btns">'+reload+close+'</div>');
  });
+ // Month navigation: identical direction glyphs, existing wording/IDs/events.
+ for(const page of ['live.html','schedule-master.html'])edit(page,s=>{
+  const ids=page==='live.html'?['prevMonth','nextMonth','schedulePrevMonth','scheduleNextMonth']:['schedulePrevMonth','scheduleNextMonth'];
+  for(const id of ids){const b=button(s,id),prev=/prevmonth$/i.test(id),label=prev?'前月':'翌月';if(!b.endsWith('>'+label+'</button>'))throw Error('month label contract: '+id);s=s.replace(b,b.replace('>'+label+'</button>','>'+(prev?'‹ '+label:label+' ›')+'</button>'));}
+  return s;
+ });
  edit('registration.html',s=>{
   const row=once(s,/<div class="registration-actions"><button\b[^>]*\bid="registrationRefresh"[\s\S]*?<\/div>/,'registration actions');
   const title=once(s,/<h1\b[^>]*>[\s\S]*?<\/h1>/,'registration title');
