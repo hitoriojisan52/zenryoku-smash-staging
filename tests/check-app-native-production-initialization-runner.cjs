@@ -1,6 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),{DatabaseSync}=require('node:sqlite');
-const {createClosedUploadExecutor,createClosedVersionExecutor,verifyPrivateInputs,buildPrivateManifest,prepareConfirmedPrivateManifest,verifyReceiptSource,verifyRecordedEvidence,readRecordedEvidence}=require('../scripts/app-native-production-initialization-runner.cjs');
+const {createClosedUploadExecutor,createClosedVersionExecutor,createConfirmedClosedVersionExecutor,verifyPrivateInputs,buildPrivateManifest,prepareConfirmedPrivateManifest,verifyReceiptSource,verifyRecordedEvidence,readRecordedEvidence}=require('../scripts/app-native-production-initialization-runner.cjs');
 const {targetCommitment,workflow,environment,job}=require('../scripts/app-native-production-initialization-execution.cjs');
 const {buildPlan}=require('../scripts/app-native-production-schema.cjs');
 const {spec}=require('../scripts/app-native-production-target.cjs');
@@ -19,6 +19,9 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
 (async()=>{
  let n=0;const eq=(a,b)=>{assert.deepEqual(a,b);n++},reject=async(f,r)=>{await assert.rejects(f,r);n++},throws=(f,r)=>{assert.throws(f,r);n++};
  eq(verifyPrivateInputs(inputs),permit.targetHash);
+ const confirmedEvent={...event,inputs:{...event.inputs,operation:'closed-version-create'}};
+ throws(()=>createConfirmedClosedVersionExecutor({env,event:confirmedEvent,read,proveMain:()=>true}),/CONFIRMED_CONFIG/);
+ throws(()=>createConfirmedClosedVersionExecutor({env,event,read,proveMain:()=>true}),/APPROVAL/);
 
  // Fictional IDs only; the real entry point never accepts these test pins.
  const {createHash}=require('node:crypto');

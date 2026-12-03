@@ -34,15 +34,22 @@ const run={id:runId,workflow_id:workflowId,run_number:runNumber,run_attempt:1,ev
   const fetcher=async(url,o)=>{
    assert.equal(o.method,'GET');assert.equal(o.redirect,'manual');assert.equal(o.headers.authorization,'Bearer '+env.GITHUB_TOKEN);calls.push(url);
    const prefix='https://api.github.com/repos/'+repo;
-   if(url===prefix+'/issues/comments/'+id){reads++;if(options.deleted&&reads>1)return {ok:false,redirected:false};return {ok:true,redirected:false,json:async()=>options.edited&&reads>1?{...comment,updated_at:new Date(now).toISOString()}:comment}}
+   if(url===prefix+'/issues/comments/'+id){reads++;if(options.deleted&&reads>1)return {ok:false,redirected:false};return {ok:true,redirected:false,json:async()=>options.edited&&reads>1?{...(options.comment??comment),updated_at:new Date(now).toISOString()}:options.comment??comment}}
    if(url===prefix+'/actions/runs/'+runId){if(options.lost)throw Error('private upstream failure');if(options.expire)clock=now+3600000;return {ok:true,redirected:false,json:async()=>options.run??run}}
    throw Error('unexpected network');
   };
-  const deps={env,event,fetcher,clock:()=>clock,proveMain:async()=>!options.stale||++proofs<2};
+  const deps={env,event:options.event??event,fetcher,clock:()=>clock,proveMain:async()=>!options.stale||++proofs<2};
   return {deps,calls};
  };
  let f=fixture(),g=await createExecutionGuard(f.deps);
  await reject(()=>g.verify({target,operation:versionOperation}),/TARGET_SCOPE/);
+ await reject(()=>g.verifyPreparation({operation:versionOperation,targetHash:permit.targetHash}),/TARGET_SCOPE/);
+ f=fixture({comment:versionComment,event:versionEvent});g=await createExecutionGuard(f.deps);
+ await reject(()=>g.verifyPreparation({operation:versionOperation,targetHash:'d'.repeat(64)}),/TARGET_SCOPE/);
+ eq(await g.verifyPreparation({operation:versionOperation,targetHash:permit.targetHash}),true);
+ eq(await g.verify({target,operation:versionOperation}),true);
+ eq(await g.consume({target,operation:versionOperation}),true);
+ await reject(()=>g.verifyPreparation({operation:versionOperation,targetHash:permit.targetHash}),/PERMIT_CONSUMED/);
  f=fixture();g=await createExecutionGuard(f.deps);
  eq(await g.verify({target,operation}),true);eq(await g.consume({target,operation}),true);
  await reject(()=>g.consume({target,operation}),/PERMIT_CONSUMED/);await reject(()=>g.verify({target,operation}),/PERMIT_CONSUMED/);eq(f.calls.length,4);

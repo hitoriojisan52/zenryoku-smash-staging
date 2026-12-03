@@ -60,6 +60,15 @@ async function createExecutionGuard({env,event,proveMain,fetcher=fetch,clock=Dat
   validateDispatch(env,event,permit,clock());
   return true;
  };
+ // Pre-reads for the confirmed version executor need a real run permit
+ // before the private target can be reconstructed. This does not consume
+ // the permit or authorize an external mutation. The full target is checked
+ // again before any quota/schema query and at consumption.
+ const verifyPreparation=async({operation,targetHash}={})=>{
+  if(consumed)fail('PERMIT_CONSUMED');
+  if(operation!=='closed-version-create'||permit.operation!==operation||!hex(targetHash,64)||targetHash!==permit.targetHash)fail('TARGET_SCOPE');
+  return proof();
+ };
  const verify=async({operation,target}={})=>{
   if(consumed)fail('PERMIT_CONSUMED');
   if(operation!==permit.operation||targetCommitment(target)!==permit.targetHash||target.accountId!==env.ZS_APP_PROD_ACCOUNT_ID)fail('TARGET_SCOPE');
@@ -75,6 +84,6 @@ async function createExecutionGuard({env,event,proveMain,fetcher=fetch,clock=Dat
   if(JSON.stringify(current)!==JSON.stringify(permit))fail('PERMIT_CHANGED');
   return proof();
  };
- return Object.freeze({verify,consume});
+ return Object.freeze({verifyPreparation,verify,consume});
 }
 module.exports={targetCommitment,parsePermit,validateDispatch,verifyRun,createExecutionGuard,workflow,environment,job};

@@ -91,18 +91,40 @@ function verifyPrivateInputs({env,privateTarget,expectedTarget,ownerLineUserId,l
  if(!/^U[0-9a-f]{32}$/i.test(ownerLineUserId||'')||!/^\S{16,128}$/.test(lineSecret||'')||!/^[A-Za-z0-9_-]{43,128}$/.test(seed||'')||seed===lineSecret||!/^\S{20,500}$/.test(env.ZS_APP_PROD_ANALYTICS_TOKEN||''))fail('PRIVATE_CONFIG');
  return commitment;
 }
-function createExecutor(operation,{env,event,privateTarget,expectedTarget,ownerLineUserId,lineSecret,seed,read,proveMain,verifyLine,verifyReceipt,fetcher=fetch,githubFetcher=fetch,clock=Date.now,report=()=>{}}={}){
+function createExecutor(operation,{env,event,privateTarget,expectedTarget,ownerLineUserId,lineSecret,seed,read,proveMain,verifyLine,verifyReceipt,fetcher=fetch,githubFetcher=fetch,clock=Date.now,report=()=>{}}={},confirmed=false){
  const versionOnly=operation==='closed-version-create';
  if(!versionOnly&&operation!=='closed-upload')fail('OPERATION');
- if([read,proveMain,verifyLine,verifyReceipt,fetcher,githubFetcher,clock,report].some(v=>typeof v!=='function'))fail('DEPENDENCIES');
+ if([read,proveMain,fetcher,githubFetcher,clock,report].some(v=>typeof v!=='function')||(!confirmed&&[verifyLine,verifyReceipt].some(v=>typeof v!=='function')))fail('DEPENDENCIES');
+ if(confirmed&&(!versionOnly||[privateTarget,expectedTarget,verifyLine,verifyReceipt].some(v=>v!==undefined)))fail('CONFIRMED_SCOPE');
  if(env?.GITHUB_ACTOR_ID!==ownerId||env.GITHUB_ACTOR!==owner||event?.sender?.id!==Number(ownerId)||event.sender.login!==owner||event?.inputs?.operation!==operation||env.ZS_APP_PROD_INITIALIZATION_APPROVAL!==approval)fail('APPROVAL');
- const targetHash=verifyPrivateInputs({env,privateTarget,expectedTarget,ownerLineUserId,lineSecret,seed});
- // Private parameters are captured; no changes by the caller after creation.
- const target=Object.freeze({...expectedTarget}),input=JSON.parse(JSON.stringify(privateTarget));
+ let targetHash=null,target=null,input=null;
+ const capture=(privateTarget,expectedTarget)=>{
+  targetHash=verifyPrivateInputs({env,privateTarget,expectedTarget,ownerLineUserId,lineSecret,seed});
+  target=Object.freeze({...expectedTarget});input=JSON.parse(JSON.stringify(privateTarget));
+ };
+ if(!confirmed)capture(privateTarget,expectedTarget);
+ else{
+  const status=require('./app-native-production-initialization-config.cjs').configurationStatus(env);
+  // The former manifest Secret is not needed; every other existing
+  // production input must pass its format check before external access.
+  if(Object.entries(status).some(([k,v])=>k!=='ZS_APP_PROD_TARGET_MANIFEST'&&v!=='present')||ownerLineUserId!==env.ZS_APP_PROD_OWNER_LINE_USER_ID||lineSecret!==env.ZS_APP_PROD_LINE_LOGIN_CHANNEL_SECRET||seed!==env.ZS_APP_PROD_KEY_SEED)fail('CONFIRMED_CONFIG');
+ }
  let attempted=false;
  return async()=>{
   if(attempted)fail('REPEAT_NO_RETRY');attempted=true;
   const guard=await createExecutionGuard({env,event,proveMain,fetcher:githubFetcher,clock});
+  if(confirmed){
+   const prepared=await require('./app-native-production-metadata.cjs').supplyVersionInputs({env,read,proveMain,fetcher,githubFetcher,
+    verifyPreparation:()=>guard.verifyPreparation({operation,targetHash:confirmedInfrastructureHash})});
+   if(prepared?.receiptMetadataVerified!==true||prepared.receiptHistoryVerified!==true||prepared.receiptLiveProbePerformed!==false||prepared.lineConsoleEvidenceVerified!==true||prepared.lineAuthenticationVerified!==false)fail('CONFIRMED_METADATA');
+   capture(prepared.privateTarget,prepared.expectedTarget);
+   if(targetHash!==confirmedInfrastructureHash)fail('CONFIRMED_TARGET');
+   const same=t=>JSON.stringify(t)===JSON.stringify(input);
+   const line=structuredClone(prepared.line);
+   verifyLine=async({target:t})=>{if(!same(t))fail('CONFIRMED_TARGET');return structuredClone(line)};
+   verifyReceipt=async({target:t})=>same(t);
+   report('CONFIRMED_METADATA_VERIFIED',{lineAuthenticationVerified:false,receiptLiveProbePerformed:false});
+  }
   const witness={operation,target};
   await guard.verify(witness);
   const plan=buildPlan(),gate=createReadOnlyFetch(input.accountId,fetcher,plan);
@@ -173,4 +195,10 @@ function createExecutor(operation,{env,event,privateTarget,expectedTarget,ownerL
 }
 function createClosedUploadExecutor(args){return createExecutor('closed-upload',args)}
 function createClosedVersionExecutor(args){return createExecutor('closed-version-create',args)}
-module.exports={verifyPrivateInputs,createClosedUploadExecutor,createClosedVersionExecutor,buildPrivateManifest,prepareConfirmedPrivateManifest,verifyReceiptSource,verifyRecordedEvidence,readRecordedEvidence};
+// Production-only adapter: callers cannot inject target, LINE or receipt
+// proof callbacks. A future reviewed workflow must provide its own exact
+// run permit. No CLI and no workflow trigger are introduced in GEN16.
+function createConfirmedClosedVersionExecutor({env,event,read,proveMain,fetcher,githubFetcher,clock,report}={}){
+ return createExecutor('closed-version-create',{env,event,read,proveMain,fetcher,githubFetcher,clock,report,ownerLineUserId:env?.ZS_APP_PROD_OWNER_LINE_USER_ID,lineSecret:env?.ZS_APP_PROD_LINE_LOGIN_CHANNEL_SECRET,seed:env?.ZS_APP_PROD_KEY_SEED},true);
+}
+module.exports={verifyPrivateInputs,createClosedUploadExecutor,createClosedVersionExecutor,createConfirmedClosedVersionExecutor,buildPrivateManifest,prepareConfirmedPrivateManifest,verifyReceiptSource,verifyRecordedEvidence,readRecordedEvidence};
