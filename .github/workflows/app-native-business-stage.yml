@@ -17,6 +17,7 @@ on:
       - 'scripts/app-native-rich-menu-deploy.cjs'
       - 'scripts/app-native-receipt-witness.cjs'
       - 'scripts/receipt-management-deployment.cjs'
+      - 'scripts/receipt-recovery-resume.cjs'
       - 'scripts/native-receipt-deployment-capsule.cjs'
       - 'scripts/native-receipt-helper-discover.sh'
       - 'scripts/native-receipt-pdf-assets.cjs'
@@ -94,6 +95,7 @@ on:
       - 'scripts/app-native-rich-menu-deploy.cjs'
       - 'scripts/app-native-receipt-witness.cjs'
       - 'scripts/receipt-management-deployment.cjs'
+      - 'scripts/receipt-recovery-resume.cjs'
       - 'scripts/native-receipt-deployment-capsule.cjs'
       - 'scripts/native-receipt-helper-discover.sh'
       - 'scripts/native-receipt-pdf-assets.cjs'
@@ -397,7 +399,7 @@ jobs:
       # One-time signed collection schema change, dedicated validation only; no rerun.
       ZS_APP_STAGE_SIGNED_COLLECTION: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-signed-collection-20261128:') && '20261128-signed-collection-approved' || '' }}
       # Explicit one-time schema-only receipt recovery activation, not data repair.
-      ZS_APP_STAGE_RECEIPT_RECOVERY_V2: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-receipt-recovery-v2-20261203:') && '20261203-receipt-recovery-v2-approved' || '' }}
+      ZS_APP_STAGE_RECEIPT_RECOVERY_V2: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-receipt-recovery-v2-resume-20261203:') && '20261203-receipt-recovery-v2-approved' || '' }}
       ZS_APP_STAGE_RECEIPT_MANAGEMENT: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-receipt-management-20261130:') && '20261130-receipt-management-approved' || '' }}
       ZS_APP_STAGE_APPLICATION_NOTICE: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-application-notice-20261128:') && '20261128-application-send-approved' || '' }}
       # Independent recurring private follow requires a separate, explicitly approved activation commit.
@@ -427,6 +429,11 @@ jobs:
           ZS_RECOVERY_RUN_ID: ${{ inputs.recovery_run_id }}
           GH_TOKEN: ${{ github.token }}
         run: node scripts/ordinary-stage-recovery.cjs
+      - name: Prove stopped receipt activation before fresh attempt
+        if: env.ZS_APP_STAGE_RECEIPT_RECOVERY_V2 == '20261203-receipt-recovery-v2-approved'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/receipt-recovery-resume.cjs
       - name: Prepare pinned build-only artwork encoder
         run: |
           python3 -m venv "$RUNNER_TEMP/nr-art-venv"
