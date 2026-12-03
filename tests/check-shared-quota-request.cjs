@@ -20,6 +20,7 @@ function mock(opts={}){
   githubCalls++;assert.equal(o.method,'GET');assert.equal(o.redirect,'manual');
   const path=url.slice(('https://api.github.com/repos/'+repo).length);
   if(opts.readFailure?.path===path)return opts.readFailure.response();
+  if(opts.runPages){const p=opts.runPages.find(x=>x.path===path);if(p)return Response.json(p.data,p.link?{headers:{link:p.link}}:undefined);}
   if(path===commentsPath(req))return Response.json(opts.comments??[comment],opts.link?{headers:{link:'next'}}:undefined);
   if(path===runsPath(req))return Response.json(opts.runs??{total_count:1,workflow_runs:[run]});
   if(path==='/actions/concurrency_groups/app-native-business-stage'){assert.equal(o.headers['x-github-api-version'],'2026-03-10');return opts.queueUnavailable?new Response('',{status:403}):Response.json(opts.queue??queue);}
@@ -52,6 +53,37 @@ function mock(opts={}){
  ck(!JSON.stringify(q).includes(env.ZS_APP_STAGE_ACCOUNT_ID)&&!JSON.stringify(q).includes(env.ZS_APP_STAGE_ANALYTICS_TOKEN)&&!JSON.stringify(q).includes(env.GITHUB_TOKEN));
  f=mock({noData:true});q=await observe(f.args);ck(q.state==='NO_DATA'&&!('rowsRead'in q)&&q.remoteAuthorized===false);assert.deepEqual(f.counts(),[3,1,3]);n++;
  for(const opt of [{main:false},{link:true},{comments:[]},{runs:{total_count:0,workflow_runs:[]}},{env:{ZS_APP_STAGE_ANALYTICS_TOKEN:''}}]){f=mock(opt);await reject(observe(f.args),'ZS_STAGE_QUOTA_REQUEST_');ck(f.counts()[1]===0);}
+ // Real pagination shape: preserve the current request and all earlier quota runs.
+ const filler=Array.from({length:99},(_,i)=>({id:1000+i,display_title:'ZS ignored event'}));
+ const nextLink='<https://api.github.com/repositories/'+repoId+'/actions/workflows/438972933/runs?page=2>; rel="next"';
+ const prevLink='<https://api.github.com/repositories/'+repoId+'/actions/workflows/438972933/runs?page=1>; rel="prev"';
+ const oldRun={id:111,display_title:'ZS ignored event'};
+ const page1={path:runsPath(req),data:{total_count:101,workflow_runs:[run,...filler]},link:nextLink};
+ const page2={path:runsPath(req,2),data:{total_count:101,workflow_runs:[oldRun]},link:prevLink};
+ f=mock({runPages:[page1,page2]});q=await observe(f.args);ck(q.state==='MEASURED'&&q.remoteAuthorized===false);assert.deepEqual(f.counts(),[4,1,3]);n++;
+ // Current request may also be on the second page.
+ f=mock({runPages:[{...page1,data:{total_count:101,workflow_runs:[oldRun,...filler]}},{...page2,data:{total_count:101,workflow_runs:[run]}}]});
+ q=await observe(f.args);ck(q.state==='MEASURED');
+ for(const [a,b,reason] of [
+  [page1,{...page2,data:{total_count:102,workflow_runs:[oldRun]}},'RUN_INVENTORY'],
+  [page1,{...page2,data:{total_count:101,workflow_runs:[run]}},'RUN_INVENTORY'],
+  [page1,{...page2,data:{total_count:101,workflow_runs:[]}},'RUN_INVENTORY'],
+  [{...page1,link:null},page2,'PAGINATION'],
+  [page1,{...page2,link:nextLink},'PAGINATION'],
+  [{...page1,link:'<https://evil.invalid/next>; rel="next"'},page2,'PAGINATION'],
+  [{...page1,data:{...page1.data,total_count:301}},page2,'RUN_INVENTORY'],
+  [page1,{...page2,data:{total_count:101,workflow_runs:[{...run,id:111,status:'completed',display_title:title(111,comment.body)}]}},'RUN_REPEAT']
+ ]){
+  f=mock({runPages:[a,b]});await reject(observe(f.args),reason);ck(f.counts()[1]===0);
+ }
+ // A 200+ inventory uses a third fixed page, never an arbitrary link.
+ const middle=Array.from({length:100},(_,i)=>({id:2000+i,display_title:'ignored event'}));
+ const next3='<https://api.github.com/repositories/'+repoId+'/actions/workflows/438972933/runs?page=3>; rel="next"';
+ const final3={path:runsPath(req,3),data:{total_count:201,workflow_runs:[oldRun]},link:prevLink};
+ f=mock({runPages:[{...page1,data:{...page1.data,total_count:201}},{...page2,link:prevLink+', '+next3,data:{total_count:201,workflow_runs:middle}},final3]});
+ q=await observe(f.args);ck(q.state==='MEASURED');assert.deepEqual(f.counts(),[5,1,3]);n++;
+ f=mock({runPages:[page1,page2],readFailure:{path:runsPath(req,2),response:()=>new Response('',{status:503})}});
+ await reject(observe(f.args),'READ_UNAVAILABLE_RUNS_SERVER_ERROR');ck(f.counts()[1]===0);
  // Classification must never admit Analytics, retry a request, or expose response bodies.
  for(const [path,scope] of [[commentsPath(req),'COMMENTS'],[runsPath(req),'RUNS']]){
   const cases=[

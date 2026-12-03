@@ -25,12 +25,11 @@ function validateEvent(env,event,now=Date.now()){
  return Object.freeze({kind,revision:rev,runId:run,requestId:c.id,body:c.body,created:c.created_at,at,day:new Date(at).toISOString().slice(0,10),slot:slot(at)});
 }
 const commentsPath=req=>'/issues/745/comments?since='+encodeURIComponent(req.day+'T00:00:00Z')+'&per_page=100&page=1';
-const runsPath=req=>'/actions/workflows/ai-approved-actions.yml/runs?event=issue_comment&actor='+owner+'&created='+req.day+'&per_page=100&page=1';
+const runPageSize=100,runPageLimit=3,runInventoryLimit=runPageSize*runPageLimit;
+const runsPath=(req,page=1)=>'/actions/workflows/ai-approved-actions.yml/runs?event=issue_comment&actor='+owner+'&created='+req.day+'&per_page='+runPageSize+'&page='+page;
 function createReader(token,req,fetcher=fetch){
  if(typeof token!=='string'||!/^\S{20,500}$/.test(token))fail('TOKEN');
- return async path=>{
-  if(path!==commentsPath(req)&&path!==runsPath(req))fail('API_SCOPE');
-  const scope=path===commentsPath(req)?'COMMENTS':'RUNS';
+ const readPage=async(path,scope)=>{
   const unavailable=reason=>fail('READ_UNAVAILABLE_'+scope+'_'+reason);
   let r;
   try{
@@ -47,9 +46,43 @@ function createReader(token,req,fetcher=fetch){
    if(status>=500&&status<600)unavailable('SERVER_ERROR');
    unavailable('HTTP_ERROR');
   }
-  // Retain the existing complete single-page inventory gate. Never follow untrusted links.
-  if(r.headers.get('link'))unavailable('PAGINATION');
-  try{return await r.json()}catch{unavailable('INVALID_JSON')}
+  const link=r.headers.get('link');
+  // Comments retain their existing single-page boundary.
+  if(scope==='COMMENTS'&&link)unavailable('PAGINATION');
+  let data;
+  try{data=await r.json()}catch{unavailable('INVALID_JSON')}
+  return {data,link};
+ };
+ // Never follow a response-provided URL. The link is only a completeness hint;
+ // all actual requests use the fixed repository/workflow/day/actor/event path.
+ const links=header=>{
+  const result=new Set();
+  if(!header)return result;
+  for(const part of header.split(',')){
+   const m=part.trim().match(/^<https:\/\/api\.github\.com\/[^>]+>;\s*rel="(next|prev|first|last)"$/);
+   if(!m||result.has(m[1]))fail('READ_UNAVAILABLE_RUNS_PAGINATION');
+   result.add(m[1]);
+  }
+  return result;
+ };
+ return async path=>{
+  if(path===commentsPath(req))return (await readPage(path,'COMMENTS')).data;
+  if(path!==runsPath(req))fail('API_SCOPE');
+  const first=await readPage(path,'RUNS'),firstLinks=links(first.link);
+  const total=first.data?.total_count;
+  if(!Number.isSafeInteger(total)||total<1||total>runInventoryLimit)fail('RUN_INVENTORY');
+  const pages=Math.ceil(total/runPageSize),runs=[];
+  for(let page=1;page<=pages;page++){
+   const p=page===1?first:await readPage(runsPath(req,page),'RUNS');
+   const rel=page===1?firstLinks:links(p.link);
+   const expected=Math.min(runPageSize,total-(page-1)*runPageSize);
+   if(rel.has('next')!==(page<pages)||(page===1&&pages===1&&rel.size))fail('READ_UNAVAILABLE_RUNS_PAGINATION');
+   if(p.data?.total_count!==total||!Array.isArray(p.data?.workflow_runs)||p.data.workflow_runs.length!==expected)fail('RUN_INVENTORY');
+   runs.push(...p.data.workflow_runs);
+  }
+  // verifyRuns checks the complete combined inventory, unique IDs, request proof,
+  // and every earlier matching request (including those on later pages).
+  return {total_count:total,workflow_runs:runs};
  };
 }
 function verifyRequests(comments,req){
@@ -65,7 +98,7 @@ function verifyRequests(comments,req){
 }
 function verifyRuns(b,req){
  const runs=b?.workflow_runs;
- if(!Array.isArray(runs)||b.total_count!==runs.length||runs.length<1||runs.length>100||runs.some(x=>!id(x?.id))||new Set(runs.map(x=>x.id)).size!==runs.length)fail('RUN_INVENTORY');
+ if(!Array.isArray(runs)||b.total_count!==runs.length||runs.length<1||runs.length>runInventoryLimit||runs.some(x=>!id(x?.id))||new Set(runs.map(x=>x.id)).size!==runs.length)fail('RUN_INVENTORY');
  const r=runs.find(x=>x.id===req.runId);
  if(!r||r.display_title!==title(req.requestId,req.body)||r.head_sha!==req.revision||r.event!=='issue_comment'||r.head_branch!=='main'||r.run_attempt!==1||r.status!=='in_progress'||r.conclusion!==null||r.actor?.id!==ownerId||r.repository?.id!==repoId||r.head_repository?.id!==repoId||![workflow,workflow+'@main',workflow+'@refs/heads/main'].includes(r.path))fail('RUN_PROOF');
  for(const x of runs){
