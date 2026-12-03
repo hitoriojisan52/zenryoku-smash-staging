@@ -84,7 +84,8 @@ async function readStageMetadata({env,read,fetcher=fetch}){
  return stageInventory(env,(await cfGet(stageAccount,env.ZS_APP_STAGE_WORKER_TOKEN,'/workers/scripts/'+spec.stageWorker+'/settings',fetcher)).result,read('gas-native-receipt-stage/Code.gs'));
 }
 function one(b){if(!Array.isArray(b.result)||b.result.length!==1||b.result_info?.page!==1||b.result_info.count!==1||b.result_info.total_count!==1)fail('PROD_INVENTORY');return b.result[0]}
-async function readProductionMetadata({env,fetcher=fetch}){
+async function readProductionMetadata({env,fetcher=fetch,state='undeployed'}){
+ if(!['undeployed','closed-deployed'].includes(state))fail('PROD_CONFIG');
  const a=env.ZS_APP_PROD_ACCOUNT_ID,t=env.ZS_APP_PROD_BOOTSTRAP_TOKEN;
  if(!hex32(a)||a===stageAccount||env.ZS_APP_PROD_FREE_CONFIRMED!=='true'||env.ZS_APP_PROD_SCOPE_CONFIRMED!=='true')fail('PROD_CONFIG');
  const w=one(await cfGet(a,t,'/workers/workers?page=1&per_page=100',fetcher)),d=one(await cfGet(a,t,'/d1/database?page=1&per_page=100',fetcher));
@@ -92,7 +93,8 @@ async function readProductionMetadata({env,fetcher=fetch}){
  const target={accountId:a,workerId:w.id,databaseId:d.uuid};
  if(targetCommitment(target)!==targetHash)fail('PROD_TARGET');
  const actual=(await cfGet(a,t,'/workers/workers/'+w.id,fetcher)).result;
- if(actual?.id!==w.id||actual.name!==spec.worker||actual.deployed_on!==null||actual.subdomain?.enabled!==false||actual.subdomain?.previews_enabled!==false)fail('PROD_CLOSURE');
+ const deploymentOk=state==='undeployed'?actual?.deployed_on===null:typeof actual?.deployed_on==='string'&&Number.isFinite(Date.parse(actual.deployed_on))&&actual.observability?.enabled===false&&actual.logpush===false;
+ if(actual?.id!==w.id||actual.name!==spec.worker||!deploymentOk||actual.subdomain?.enabled!==false||actual.subdomain?.previews_enabled!==false)fail('PROD_CLOSURE');
  const status=v=>v===false?'disabled':v===true?'enabled':'unknown';
  return {target,observability:status(actual.observability?.enabled),logpush:status(actual.logpush)};
 }
@@ -253,13 +255,13 @@ function verifyVersionMetadata(result){
  result.observability!=='disabled'||result.logpush!=='disabled'||result.recordedLineEvidence!==true||result.lineAuthenticationVerified!==false||result.receiptMetadataVerified!==true||result.receiptFolderMetadataVerified!==true||result.receiptLiveProbePerformed!==false||result.deploymentAllowed!==false||result.externalWrites!==0||result.d1SqlOperations!==0||result.analyticsOperations!==0)fail('VERSION_METADATA_CHANGED');
  return true;
 }
-async function supplyVersionInputs({env,read,proveMain,verifyPreparation,fetcher=fetch,githubFetcher=fetch}={}){
+async function supplyVersionInputs({env,read,proveMain,verifyPreparation,fetcher=fetch,githubFetcher=fetch,state='undeployed'}={}){
  if(!env||!sha(env.GITHUB_SHA)||env.GITHUB_SHA!==env.ZS_APP_PROD_EXPECTED_SHA||typeof read!=='function'||typeof proveMain!=='function'||typeof verifyPreparation!=='function'||typeof fetcher!=='function'||typeof githubFetcher!=='function'||!/^U[0-9a-f]{32}$/i.test(env.ZS_APP_PROD_OWNER_LINE_USER_ID||''))fail('VERSION_CONFIG');
  if(await verifyPreparation()!==true||await proveMain(env.GITHUB_SHA)!==true)fail('VERSION_PREPARATION');
  const {stage,legacy}=await readPriorSnapshot({token:env.GITHUB_TOKEN,fetcher:githubFetcher});
  const historical=await readRecordedEvidence({token:env.GITHUB_TOKEN,read,fetcher:githubFetcher});
  if(await proveMain(env.GITHUB_SHA)!==true)fail('MAIN_CHANGED');
- const production=await readProductionMetadata({env,fetcher});
+ const production=await readProductionMetadata({env,fetcher,state});
  const receipt=await readProductionGas(env);
  const result=compareMetadata({stage,legacy,production,...receipt,historical});
  verifyVersionMetadata(result);
@@ -268,6 +270,17 @@ async function supplyVersionInputs({env,read,proveMain,verifyPreparation,fetcher
  // Never persist or log this object. Historical signed capability and
  // present metadata are not a live GAS probe or LINE user authentication.
  return {privateTarget,expectedTarget:production.target,line,receiptMetadataVerified:true,receiptHistoryVerified:true,receiptLiveProbePerformed:false,lineConsoleEvidenceVerified:true,lineAuthenticationVerified:false};
+}
+// Protective route closure must not depend on LINE, GAS, analytics or D1 SQL.
+// Resolve only the pinned infrastructure identity; transport rechecks it.
+async function readProductionIdentityForClose({env,fetcher=fetch}={}){
+ const a=env?.ZS_APP_PROD_ACCOUNT_ID,t=env?.ZS_APP_PROD_BOOTSTRAP_TOKEN;
+ if(!hex32(a)||a===stageAccount||env.ZS_APP_PROD_FREE_CONFIRMED!=='true'||env.ZS_APP_PROD_SCOPE_CONFIRMED!=='true')fail('PROD_CONFIG');
+ const w=one(await cfGet(a,t,'/workers/workers?page=1&per_page=100',fetcher)),d=one(await cfGet(a,t,'/d1/database?page=1&per_page=100',fetcher));
+ if(w?.name!==spec.worker||!hex32(w.id)||d?.name!==spec.database||!uuid(d.uuid))fail('PROD_TARGET');
+ const target={accountId:a,workerId:w.id,databaseId:d.uuid};
+ if(targetCommitment(target)!==targetHash)fail('PROD_TARGET');
+ return target;
 }
 async function main(){
  const fs=require('node:fs'),{execFileSync}=require('node:child_process'),env=process.env;
@@ -285,4 +298,4 @@ async function main(){
  console.log('PRODUCTION_METADATA_VERIFIED '+JSON.stringify({revision:req.revision,requestId:req.requestId,runId:req.runId,priorRunId:47039594576,stageMetadataReused:true,legacyMetadataReused:true,...result,...manifest}));
 }
 if(require.main===module)main().catch(e=>{console.error(/^PRODUCTION_(?:METADATA|PROTECTED|INIT_RUNNER|RECEIPT)_NO_GO_[A-Za-z0-9_]+$/.test(e?.message||'')?e.message:'PRODUCTION_METADATA_NO_GO_UNKNOWN');process.exitCode=1});
-module.exports={validateEvent,verifyAuthorization,authorize,stageInventory,readStageMetadata,readProductionMetadata,findScript,deploymentIds,dedicatedDeployment,legacyInventory,compareWithPins,compareMetadata,readClaspAccessToken,verifyFolderMetadataWithPins,readFolderMetadata,readProductionGas,mergeProtectedEvidence,verifyPriorSnapshot,readPriorSnapshot,preparePrivateMetadata,verifyVersionMetadata,supplyVersionInputs,command,title,approvalAt,approvalBody};
+module.exports={validateEvent,verifyAuthorization,authorize,stageInventory,readStageMetadata,readProductionMetadata,findScript,deploymentIds,dedicatedDeployment,legacyInventory,compareWithPins,compareMetadata,readClaspAccessToken,verifyFolderMetadataWithPins,readFolderMetadata,readProductionGas,mergeProtectedEvidence,verifyPriorSnapshot,readPriorSnapshot,preparePrivateMetadata,verifyVersionMetadata,supplyVersionInputs,readProductionIdentityForClose,command,title,approvalAt,approvalBody};

@@ -61,5 +61,10 @@ const fetcher=(body,status=200)=>async(url,init)=>{
   await reject(()=>fn(schemaArgs),/SCHEMA_|READ_UNKNOWN/);
   await reject(()=>fn(schemaArgs),/SCHEMA_REPEAT_NO_RETRY/);
  }
+ const auth={fixture:'opaque'};
+ const authInspector=createSchemaInspector({...bound,publicationAuthorization:auth,runSchema:async(e,mode,opts)=>{
+  eq(opts.publicationAuthorization,auth);eq(opts.expectedDatabaseId,input.databaseId);await opts.quotaCheck({account:input.accountId,now});return {state:'verified',databaseId:input.databaseId};
+ }});
+ eq(await authInspector(schemaArgs),{state:'verified'});
  console.log('Production initialization quota preflight: '+n+' checks PASS');
 })().catch(e=>{console.error(e);process.exitCode=1});

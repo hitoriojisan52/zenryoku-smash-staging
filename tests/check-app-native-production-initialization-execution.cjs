@@ -1,6 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict');
-const {targetCommitment,parsePermit,validateDispatch,verifyRun,createExecutionGuard,parseVersionWitnessRecord,verifyVersionRunEvidence,readVersionWitnessRecord,workflow,environment,job}=require('../scripts/app-native-production-initialization-execution.cjs');
+const {targetCommitment,parsePermit,validateDispatch,verifyRun,createExecutionGuard,parseVersionWitnessRecord,verifyVersionRunEvidence,readVersionWitnessRecord,readActivationWitnessRecord,publicationSchemaTarget,workflow,environment,job}=require('../scripts/app-native-production-initialization-execution.cjs');
 const repo='hitoriojisan52/zenryoku-smash-staging',repoId=1459765623,revision='a'.repeat(40),id=123456789,runId=234567890,workflowId=345678901,runNumber=12,now=Date.parse('2026-12-03T01:00:00Z');
 const target={accountId:'b'.repeat(32),workerId:'c'.repeat(32),databaseId:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'};
 const operation='closed-upload',approval='production-initialization-deploy';
@@ -40,10 +40,11 @@ const run={id:runId,workflow_id:workflowId,run_number:runNumber,run_attempt:1,ev
    assert.equal(o.method,'GET');assert.equal(o.redirect,'manual');assert.equal(o.headers.authorization,'Bearer '+env.GITHUB_TOKEN);calls.push(url);
    const prefix='https://api.github.com/repos/'+repo;
    if(url===prefix+'/issues/comments/'+id){reads++;if(options.deleted&&reads>1)return {ok:false,redirected:false};return {ok:true,redirected:false,json:async()=>options.edited&&reads>1?{...(options.comment??comment),updated_at:new Date(now).toISOString()}:options.comment??comment}}
+   if(url===prefix+'/issues/comments/'+(id+2)&&options.closeRecord)return {ok:true,redirected:false,json:async()=>options.closeRecord};
    if(url===prefix+'/actions/runs/'+runId){if(options.lost)throw Error('private upstream failure');if(options.expire)clock=now+3600000;return {ok:true,redirected:false,json:async()=>options.run??run}}
    throw Error('unexpected network');
   };
-  const deps={env,event:options.event??event,fetcher,clock:()=>clock,proveMain:async()=>!options.stale||++proofs<2};
+  const deps={env:options.env??env,event:options.event??event,fetcher,clock:()=>clock,proveMain:async()=>!options.stale||++proofs<2};
   return {deps,calls};
  };
  let f=fixture(),g=await createExecutionGuard(f.deps);
@@ -81,5 +82,24 @@ const run={id:runId,workflow_id:workflowId,run_number:runNumber,run_attempt:1,ev
  const evidenceArgs={env,event:{...activationEvent,inputs:{...activationEvent.inputs,witness_record:String(id+1)}},targetHash:permit.targetHash,clock:()=>now,fetcher:evidenceFetch};
  eq(await readVersionWitnessRecord(evidenceArgs),versionWitness);eq(evidenceReads.length,3);
  await reject(()=>readVersionWitnessRecord({...evidenceArgs,env:{...env,GITHUB_RUN_ID:String(runId-1)}}),/VERSION_RUN/);
+ const pubApproval='production-initialization-publish',pubOperation='publish-initialization';
+ const pubEnv={...env,ZS_APP_PROD_INITIALIZATION_APPROVAL:pubApproval},pubEvent={...event,inputs:{...event.inputs,operation:pubOperation,approval:pubApproval}};
+ const pubComment={...comment,body:JSON.stringify({...permit,operation:pubOperation,approval:pubApproval})};
+ const closeRecord={...comment,id:id+2,body:JSON.stringify({...permit,runNumber:runNumber+1,operation:'close-route',approval:'production-initialization-close',validUntil:new Date(now+3600000).toISOString()})};
+ f=fixture({comment:pubComment,event:pubEvent,env:pubEnv,closeRecord});g=await createExecutionGuard(f.deps);
+ const schemaProof=await g.verifyPublicationSchema({target});
+ eq(publicationSchemaTarget(pubEnv,schemaProof,target.databaseId),target.workerId);
+ eq(publicationSchemaTarget(pubEnv,{},target.databaseId),null);
+ eq(publicationSchemaTarget({...pubEnv},schemaProof,target.databaseId),null);
+ eq(publicationSchemaTarget(pubEnv,schemaProof,'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'),null);
+ eq(await g.verifyClosureReadiness({recordId:id+2,target,until:now/1000+1800}),true);
+ await reject(()=>g.verifyClosureReadiness({recordId:id+2,target,until:now/1000+3600}),/CLOSURE_READINESS/);
+ f=fixture();g=await createExecutionGuard(f.deps);await reject(()=>g.verifyPublicationSchema({target}),/TARGET_SCOPE/);
+ const activationEvidence={kind:'zs-prod-closed-activation-witness-v1',versionWitness:{...versionWitness,runId:runId-2},deploymentHash:'e'.repeat(64),runId:runId-1,commitment:'f'.repeat(64)};
+ const actComment={...witnessComment,body:JSON.stringify(activationEvidence)};
+ const vRun={...versionRun,id:runId-2,updated_at:new Date(now-3000).toISOString()},aRun={...versionRun,display_title:'ZS production closed-version-deploy'};
+ const jobFor=rid=>({total_count:1,jobs:[{...versionJobs.jobs[0],run_id:rid}]});
+ let actReads=0;const actFetcher=async(url,o)=>{actReads++;assert.equal(o.method,'GET');if(url.includes('/issues/comments/'))return new Response(JSON.stringify(actComment));const prior=url.includes('/'+(runId-2));return new Response(JSON.stringify(url.includes('/jobs?')?jobFor(prior?runId-2:runId-1):prior?vRun:aRun))};
+ eq(await readActivationWitnessRecord({...evidenceArgs,fetcher:actFetcher}),activationEvidence);eq(actReads,5);
  console.log('Production initialization execution permit: '+n+' checks PASS (mock GitHub only)');
 })().catch(e=>{console.error(e);process.exitCode=1});
