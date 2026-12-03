@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),{pathToFileURL}=require('node:url');
 const {spec}=require('../scripts/app-native-production-target.cjs');
-const {packageSources,prepareInitializationPackage,closedPackage,verifyQuota,nextDeploymentAction}=require('../scripts/app-native-production-initialization-package.cjs');
+const {packageSources,prepareInitializationPackage,closedPackage,verifyQuota,nextDeploymentAction,assertInitializationWindow,buildVersionWitness,verifyVersionWitness}=require('../scripts/app-native-production-initialization-package.cjs');
 const root=path.resolve(__dirname,'..'),read=p=>fs.readFileSync(path.join(root,p),'utf8');
 const input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',origin:spec.origin,loginChannelId:'9000000001',messagingChannelId:'9000000002',fullLiffId:'9000000001-AbCd1234',receiptDeploymentId:'fixture-production-gas-deployment',receiptFolderId:'fixture-production-folder',protected:{accountIds:['c'.repeat(32)],databaseIds:['bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'],origins:['https://zenryoku-smash-app-native-business-stage.fictional.workers.dev'],channelIds:['2012602642','2012771887','2012782629','2012596717'],liffIds:['2012771887-50YzlwL5'],receiptDeploymentIds:['fixture-protected-gas-deployment'],receiptFolderIds:['fixture-protected-folder']}};
 const line={loginChannelId:input.loginChannelId,messagingChannelId:input.messagingChannelId,loginProviderId:'9000000003',messagingProviderId:'9000000003',loginAppType:'web',callback:spec.origin+'/d1-app/v1/auth/callback',ownerIdSource:'production-login-channel-basic-settings',protectedProviderIds:['2005805063']};
@@ -34,6 +34,21 @@ const now=Date.parse('2026-12-03T00:00:00Z'),from=now/1000,seed='s'.repeat(64),l
  eq(nextDeploymentAction({...close,observed:{...observed,codeState:'initialization'}}),'upload-closed-only');
  eq(nextDeploymentAction({...close,observed:{...observed,codeState:'closed'}}),'verify-closed');
  reject(()=>nextDeploymentAction({...close,observed:{...observed,codeState:'unknown'}}));
+ // Time-budget checks do not change the runtime's approved 30 minute limit.
+ const vwArgs={pack,revision:input.revision,targetHash:'f'.repeat(64),versionId:'cccccccc-cccc-cccc-cccc-cccccccccccc',seed,runId:123};
+ const witness=buildVersionWitness(vwArgs);
+ eq(witness.window,{from,until:from+1800});eq(witness.commitment.length,64);
+ ok(!JSON.stringify(witness).includes(seed)&&!JSON.stringify(witness).includes(lineSecret)&&!JSON.stringify(witness).includes(ownerLineUserId)&&!JSON.stringify(witness).includes(vwArgs.versionId));
+ eq(verifyVersionWitness(witness,vwArgs),true);
+ for(const change of [{runId:124},{revision:'b'.repeat(40)},{versionId:'dddddddd-dddd-dddd-dddd-dddddddddddd'},{targetHash:'e'.repeat(64)},{seed:'t'.repeat(64)},{pack:{...pack,metadata:{...pack.metadata,bindings:pack.metadata.bindings.map(b=>b.name==='APP_NATIVE_LINE_CHANNEL_SECRET'?{...b,text:'z'.repeat(32)}:b)}}}])reject(()=>verifyVersionWitness(witness,{...vwArgs,...change}));
+ reject(()=>verifyVersionWitness({...witness,window:{...witness.window,extra:true}},vwArgs));
+ for(const [stage,elapsed] of [['create',300],['activate',600],['publish',900]]){
+  eq(assertInitializationWindow(pack,now+elapsed*1000,stage),true);
+  reject(()=>assertInitializationWindow(pack,now+(elapsed+1)*1000,stage));
+ }
+ for(const time of [now-1000,now+1800000,NaN])reject(()=>assertInitializationWindow(pack,time,'activate'));
+ reject(()=>assertInitializationWindow({...pack,window:{from,until:from+1801}},now,'create'));
+ reject(()=>assertInitializationWindow({...pack,metadata:{...pack.metadata,bindings:pack.metadata.bindings.filter(b=>b.name!=='ZS_APP_PROD_INIT_UNTIL')}},now,'activate'));
  const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'prod-init-package-'));
  try{
   for(const [p,s] of Object.entries(pack.modules)){const f=path.join(tmp,p);fs.mkdirSync(path.dirname(f),{recursive:true});fs.writeFileSync(f,s)}

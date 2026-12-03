@@ -4,7 +4,7 @@
 const crypto=require('node:crypto');
 const repo='hitoriojisan52/zenryoku-smash-staging',repoId=1459765623,issue=517;
 const workflow='.github/workflows/app-native-production-initialization.yml',environment='app-native-business-production',job='execute';
-const approvals=Object.freeze({'closed-upload':'production-initialization-deploy','closed-version-create':'production-initialization-deploy','publish-initialization':'production-initialization-publish','close-route':'production-initialization-close','replace-closed':'production-initialization-close'});
+const approvals=Object.freeze({'closed-upload':'production-initialization-deploy','closed-version-create':'production-initialization-deploy','closed-version-deploy':'production-initialization-deploy','publish-initialization':'production-initialization-publish','close-route':'production-initialization-close','replace-closed':'production-initialization-close'});
 const fail=c=>{throw Error('PRODUCTION_INIT_EXECUTION_NO_GO_'+c)};
 const hex=(v,n)=>typeof v==='string'&&v.length===n&&/^[a-f0-9]+$/.test(v);
 const pos=v=>Number.isSafeInteger(v)&&v>0;

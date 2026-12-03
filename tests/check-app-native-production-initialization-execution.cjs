@@ -16,6 +16,11 @@ const run={id:runId,workflow_id:workflowId,run_number:runNumber,run_attempt:1,ev
  const versionComment={...comment,body:JSON.stringify({...permit,operation:versionOperation})};
  const versionEvent={...event,inputs:{...event.inputs,operation:versionOperation}};
  const versionPermit=parsePermit(versionComment,id,now);
+ const activationOperation='closed-version-deploy',activationEvent={...event,inputs:{...event.inputs,operation:activationOperation}};
+ const activationPermit=parsePermit({...comment,body:JSON.stringify({...permit,operation:activationOperation})},id,now);
+ eq(validateDispatch(env,activationEvent,activationPermit,now),runId);
+ throws(()=>validateDispatch(env,activationEvent,versionPermit,now),/EVENT/);
+ throws(()=>validateDispatch(env,versionEvent,activationPermit,now),/EVENT/);
  eq(validateDispatch(env,versionEvent,versionPermit,now),runId);
  throws(()=>validateDispatch(env,event,versionPermit,now),/EVENT/);
  throws(()=>validateDispatch(env,versionEvent,parsed,now),/EVENT/);

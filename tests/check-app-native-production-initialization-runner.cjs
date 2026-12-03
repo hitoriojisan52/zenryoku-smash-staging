@@ -140,6 +140,7 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
    const execute=(versionOnly?createClosedVersionExecutor:createClosedUploadExecutor)({...inputs,event:selectedEvent,read,clock:()=>now,proveMain:async()=>true,githubFetcher,fetcher,verifyLine:async()=>{lines++;return variant==='line'?{...line,loginProviderId:'9000000000'}:line},verifyReceipt:async()=>{receipts++;return variant!=='receipt'}});
    if(variant==='ok'){
     const r=await execute();eq(r.state,versionOnly?'closed-version-verified':'closed-upload-verified');eq(r.targetHash,permit.targetHash);eq(r.publicationAllowed,false);eq(r.deploymentAllowed,false);eq(puts,versionOnly?0:1);eq(versionPosts,versionOnly?1:0);eq(versionReads,versionOnly?1:0);eq(sql,3);eq(analytics,2);eq(lines,1);eq(receipts,1);
+    if(versionOnly){eq(r.versionWitness.runId,runId);eq(r.versionWitness.targetHash,permit.targetHash);eq(r.versionWitness.commitment.length,64);eq(JSON.stringify(r.versionWitness).includes(versionId),false);}
    }else{
     const code={target:/TARGET_CHANGED/,public:/TARGET|SUBDOMAIN/,line:/LINE_TARGET/,receipt:/DEPENDENCY_PROOF/,noData:/NO_DATA/,worker:/WORKER_NO_DATA/,schema:/SCHEMA_MISMATCH/,revoked:/APPROVAL_RECORD/,lost:/RESULT_UNKNOWN_NO_RETRY/,observability:/VERSION_CLOSURE/,'bad-ack':/RESULT_UNKNOWN_NO_RETRY/,'wrong-inventory':/VERSION_INVENTORY_AFTER/,'version-url':/VERSION_CLOSURE/,'wrong-permit':/EVENT/};
     const key=variant==='no-data'?'noData':variant==='worker-missing'?'worker':variant;

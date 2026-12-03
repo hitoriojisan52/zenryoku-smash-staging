@@ -8,6 +8,7 @@ const {createTransport,buildClosedVersionRequest}=require('./app-native-producti
 const {createReadOnlyFetch}=require('./app-native-production-initialization-inspect.cjs');
 const {collectQuota,verifyCombinedQuota,createSchemaInspector,prepareClosedDeployment}=require('./app-native-production-initialization-preflight.cjs');
 const {buildPlan}=require('./app-native-production-schema.cjs');
+const {buildVersionWitness}=require('./app-native-production-initialization-package.cjs');
 const fail=c=>{throw Error('PRODUCTION_INIT_RUNNER_NO_GO_'+c)};
 const ownerId='357278270',owner='hitoriojisan52';
 const approval='production-initialization-deploy';
@@ -129,7 +130,7 @@ function createExecutor(operation,{env,event,privateTarget,expectedTarget,ownerL
   await guard.verify(witness);
   const plan=buildPlan(),gate=createReadOnlyFetch(input.accountId,fetcher,plan);
   gate.bindDatabase(target.databaseId);
-  let authorized=false,putAttempted=false,versionAttempted=false,expectedVersionBody=null,acknowledgedId=null,versionRead=false;
+  let authorized=false,putAttempted=false,versionAttempted=false,expectedVersionBody=null,acknowledgedId=null,versionRead=false,versionPack=null;
   const accountRoot='https://api.cloudflare.com/client/v4/accounts/'+target.accountId;
   const endpoint=accountRoot+'/workers/scripts/'+spec.worker;
   const versions=accountRoot+'/workers/workers/'+target.workerId+'/versions';
@@ -174,6 +175,7 @@ function createExecutor(operation,{env,event,privateTarget,expectedTarget,ownerL
   const result=await prepareClosedDeployment({operation,env,privateTarget:input,ownerLineUserId,lineSecret,seed,read,proveMain,clock,report,
    transport:versionOnly?{surface:checkedSurface,createClosedVersion:async args=>{
     if(expectedVersionBody!==null||versionAttempted)fail('VERSION_REPEAT_NO_RETRY');
+    versionPack=args.pack;
     expectedVersionBody=JSON.stringify(buildClosedVersionRequest(args.pack,target.workerId).body);
     return transport.createClosedVersion(args);
    }}:{surface:checkedSurface,uploadClosed:transport.uploadClosed},
@@ -189,6 +191,8 @@ function createExecutor(operation,{env,event,privateTarget,expectedTarget,ownerL
   });
   if(versionOnly){
    if(!versionAttempted||putAttempted||!authorized||acknowledgedId===null||!versionRead||result?.state!=='closed-version-verified')fail('VERSION_UNCONFIRMED');
+   const witness=buildVersionWitness({pack:versionPack,revision:env.GITHUB_SHA,targetHash,versionId:acknowledgedId,seed,runId:Number(env.GITHUB_RUN_ID)});
+   return {...result,targetHash,versionWitness:witness,deploymentAllowed:false,publicationAllowed:false};
   }else if(!putAttempted||!authorized||result?.state!=='closed-upload-verified')fail('UPLOAD_UNCONFIRMED');
   return {...result,targetHash,deploymentAllowed:false,publicationAllowed:false};
  };

@@ -63,6 +63,39 @@ function verifyQuota(q,now=Date.now()){
  if(q?.withinReserve!==true||!Number.isFinite(at)||at>now||now-at>300000||q.day!==new Date(now).toISOString().slice(0,10)||![q.rowsRead,q.rowsWritten].every(v=>Number.isSafeInteger(v)&&v>=0)||q.rowsRead+50000>=3500000||q.rowsWritten+2000>=70000)stop('QUOTA');
  return true;
 }
+// The existing 30-minute runtime bound is unchanged. Reserve enough of
+// that same immutable window for the next steps; a delay never extends it.
+// These are conservative preparation deadlines, not permission to publish.
+const windowReserve=Object.freeze({create:1500,activate:1200,publish:900});
+function assertInitializationWindow(pack,now,stage){
+ const min=windowReserve[stage],w=pack?.window,bindings=pack?.metadata?.bindings;
+ if(!Object.hasOwn(windowReserve,stage)||!Number.isFinite(now)||!Number.isSafeInteger(w?.from)||!Number.isSafeInteger(w?.until)||w.from<1000000000||w.until>9999999999||w.until<=w.from||w.until-w.from>1800||!Array.isArray(bindings))stop('WINDOW');
+ const exact=(name,text)=>{const found=bindings.filter(b=>b.name===name);return found.length===1&&found[0].type==='plain_text'&&found[0].text===text};
+ if(!exact('ZS_APP_PROD_INIT_FROM',String(w.from))||!exact('ZS_APP_PROD_INIT_UNTIL',String(w.until))||!exact('APP_NATIVE_BUSINESS_ENABLED','false')||!exact('ZS_APP_PRODUCTION_INITIALIZATION_ENABLED','true')||!exact('ZS_APP_PRODUCTION_SETUP_MODE','active'))stop('WINDOW_BINDINGS');
+ const seconds=Math.floor(now/1000);
+ if(seconds<w.from||seconds>=w.until||w.until-seconds<min)stop('WINDOW_TOO_SHORT');
+ return true;
+}
+// A secret-keyed package commitment allows a later run to reconstruct the
+// exact initial package without storing its bindings, LINE data or secrets.
+// Only issue the witness after successful API readback; the later workflow
+// must independently verify its originating run, not accept arbitrary JSON.
+function buildVersionWitness({pack,revision,targetHash,versionId,seed,runId}={}){
+ const hex=(v,n)=>typeof v==='string'&&v.length===n&&/^[a-f0-9]+$/.test(v);
+ if(!hex(revision,40)||!hex(targetHash,64)||!hex(pack?.digest,64)||typeof versionId!=='string'||!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(versionId)||!Number.isSafeInteger(runId)||runId<1||!/^[A-Za-z0-9_-]{43,128}$/.test(seed||''))stop('VERSION_WITNESS');
+ assertInitializationWindow(pack,pack.window.from*1000,'create');
+ if(pack.metadata.bindings.filter(b=>b.name==='ZS_APP_PRODUCTION_REVISION'&&b.type==='plain_text'&&b.text===revision).length!==1||pack.metadata.bindings.filter(b=>b.name==='ZS_APP_PRODUCTION_REVISION').length!==1)stop('VERSION_WITNESS_REVISION');
+ const moduleDigest=hash(JSON.stringify(Object.entries(pack.modules).sort().map(([p,src])=>[p,hash(src)])));
+ if(moduleDigest!==pack.digest)stop('VERSION_WITNESS_PACKAGE');
+ const witness={kind:'zs-prod-closed-version-witness-v1',revision,targetHash,runId,versionHash:hash('zs-prod-version-v1\n'+versionId),packageDigest:pack.digest,window:{from:pack.window.from,until:pack.window.until}};
+ const commitment=crypto.createHmac('sha256',seed).update('zs-prod-version-witness-v1\n'+JSON.stringify(witness)+'\n'+JSON.stringify(pack.metadata)).digest('hex');
+ return Object.freeze({...witness,commitment});
+}
+function verifyVersionWitness(witness,input){
+ const expected=buildVersionWitness(input);
+ if(!witness||Object.keys(witness).length!==Object.keys(expected).length||Object.keys(expected).some(k=>k==='window'?witness.window?.from!==expected.window.from||witness.window?.until!==expected.window.until||Object.keys(witness.window).length!==2:witness[k]!==expected[k]))stop('VERSION_WITNESS_MISMATCH');
+ return true;
+}
 // Pure state decision: never reopen a possibly changed worker; a lost response
 // requires readback. Closure is not a database restore and cannot erase commits.
 function nextDeploymentAction({mode,revision,observed,approval,quota,now=Date.now()}={}){
@@ -76,4 +109,4 @@ function nextDeploymentAction({mode,revision,observed,approval,quota,now=Date.no
  verifyQuota(quota,now);
  return 'upload-initialization-closed-route';
 }
-module.exports={packageSources,prepareInitializationPackage,closedPackage,verifyQuota,nextDeploymentAction};
+module.exports={packageSources,prepareInitializationPackage,closedPackage,verifyQuota,nextDeploymentAction,assertInitializationWindow,buildVersionWitness,verifyVersionWitness};
