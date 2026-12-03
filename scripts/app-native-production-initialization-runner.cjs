@@ -42,6 +42,46 @@ function prepareConfirmedPrivateManifest(input){
  return buildPrivateManifest(input,{targetHash:confirmedInfrastructureHash,receiptFolderHash:receiptTarget.folderHash});
 }
 
+
+// Historical evidence is distinct from current live metadata and LINE OIDC.
+// Exact prior records, not caller-supplied success booleans.
+const receiptProof=Object.freeze({runId:46925184659,jobId:143617978604,workflowId:438450477,revision:'d34bbe51a4d2bb2c48bbdf0fae3ccfbdb49738d1',path:'.github/workflows/app-native-production-receipt.yml',codeHash:'79c2a4a1583d52d767ba159f16ac1771e171548784bdb314ca229d484520860a',manifestHash:'f5ff0d855f5c238b83403278611b2f921acf9e8d9d46766f072b185961d853fd'});
+const lineProof=Object.freeze([
+ Object.freeze({id:7321067414,at:'2026-12-01T18:30:52Z',required:Object.freeze(['Messaging API channel=2012596717','provider「全力☆スマッシュ」=2005805063','bot basic ID=@983lkprz','実画面報告でありAPI読戻しではない'])}),
+ Object.freeze({id:7346180242,at:'2026-12-02T12:59:12Z',required:Object.freeze(['本番Full LIFF 2012934945-MPGHJQwN','endpoint https://zenryoku-smash-app-prd.zensuma.workers.dev/d1-app/liff/','Web app ON、callback一致、旧公式@983lkprz連携'])})
+]);
+const repo='hitoriojisan52/zenryoku-smash-staging',repoId=1459765623;
+function verifyReceiptSource(read){
+ if(typeof read!=='function')fail('RECEIPT_SOURCE');
+ let generated;try{generated=require('./app-native-production-receipt.cjs').prepareProductionReceipt(read('gas-native-receipt-stage/Code.gs'),read('gas-native-receipt-stage/appsscript.json'))}catch{fail('RECEIPT_SOURCE')}
+ const hash=x=>createHash('sha256').update(x,'utf8').digest('hex');
+ if(hash(generated.code)!==receiptProof.codeHash||hash(generated.manifest)!==receiptProof.manifestHash)fail('RECEIPT_SOURCE_DRIFT');
+ return true;
+}
+function verifyRecordedEvidence({run,jobs,comments,read}={}){
+ if(run?.id!==receiptProof.runId||run.workflow_id!==receiptProof.workflowId||run.head_sha!==receiptProof.revision||run.path!==receiptProof.path||run.head_branch!=='main'||run.event!=='workflow_dispatch'||run.run_attempt!==1||run.status!=='completed'||run.conclusion!=='success'||run.repository?.id!==repoId||run.head_repository?.id!==repoId)fail('RECEIPT_HISTORY');
+ if(jobs?.total_count!==2||!Array.isArray(jobs.jobs)||jobs.jobs.length!==2||new Set(jobs.jobs.map(j=>j.id)).size!==2||jobs.jobs.some(j=>j.status!=='completed'||j.conclusion!=='success'||j.run_id!==receiptProof.runId||j.head_sha!==receiptProof.revision))fail('RECEIPT_HISTORY');
+ const connected=jobs.jobs.find(j=>j.id===receiptProof.jobId&&j.name==='connect-existing');
+ if(!connected||!Array.isArray(connected.steps)||connected.steps.filter(s=>s.name==='Verify existing organization deployment and signed capability'&&s.status==='completed'&&s.conclusion==='success').length!==1||jobs.jobs.filter(j=>j.name==='commitment').length!==1)fail('RECEIPT_HISTORY');
+ if(!Array.isArray(comments)||comments.length!==lineProof.length)fail('LINE_HISTORY');
+ for(const p of lineProof){
+  const c=comments.find(x=>x.id===p.id);
+  if(!c||c.issue_url!=='https://api.github.com/repos/'+repo+'/issues/517'||c.author_association!=='OWNER'||c.user?.login!==owner||c.user?.id!==Number(ownerId)||c.created_at!==p.at||c.updated_at!==p.at||c.minimized===true||typeof c.body!=='string'||!p.required.every(x=>c.body.includes(x)))fail('LINE_HISTORY');
+ }
+ verifyReceiptSource(read);
+ return Object.freeze({receiptHistoryVerified:true,receiptCurrentDeploymentVerified:false,lineConsoleEvidenceVerified:true,lineAuthenticationVerified:false,deploymentAllowed:false});
+}
+async function readRecordedEvidence({token,read,fetcher=fetch}={}){
+ if(typeof token!=='string'||!/^\S{20,500}$/.test(token)||typeof fetcher!=='function')fail('EVIDENCE_CONFIG');
+ const get=async p=>{
+  let r,v;try{r=await fetcher('https://api.github.com/repos/'+repo+p,{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+token,accept:'application/vnd.github+json','x-github-api-version':'2022-11-28'},signal:AbortSignal.timeout(15000)});if(r?.ok!==true||r.redirected!==false)fail('EVIDENCE_READ');v=await r.json()}catch{fail('EVIDENCE_READ')}return v;
+ };
+ const run=await get('/actions/runs/'+receiptProof.runId);
+ const jobs=await get('/actions/runs/'+receiptProof.runId+'/jobs?per_page=100');
+ const comments=[];for(const p of lineProof)comments.push(await get('/issues/comments/'+p.id));
+ return verifyRecordedEvidence({run,jobs,comments,read});
+}
+
 // Exact previously confirmed production identifiers. Never accept a different
 // login, LIFF or legacy Messaging API channel as an initialization target.
 function verifyPrivateInputs({env,privateTarget,expectedTarget,ownerLineUserId,lineSecret,seed}){
@@ -105,4 +145,4 @@ function createClosedUploadExecutor({env,event,privateTarget,expectedTarget,owne
   return {...result,targetHash,deploymentAllowed:false,publicationAllowed:false};
  };
 }
-module.exports={verifyPrivateInputs,createClosedUploadExecutor,buildPrivateManifest,prepareConfirmedPrivateManifest};
+module.exports={verifyPrivateInputs,createClosedUploadExecutor,buildPrivateManifest,prepareConfirmedPrivateManifest,verifyReceiptSource,verifyRecordedEvidence,readRecordedEvidence};
