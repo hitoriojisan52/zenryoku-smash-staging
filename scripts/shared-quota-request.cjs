@@ -16,7 +16,6 @@ const integer=v=>typeof v==='string'&&/^[1-9][0-9]*$/.test(v)&&id(Number(v))?Num
 const slot=at=>new Date(Math.floor(at/1800000)*1800000).toISOString().slice(0,16)+'Z';
 const command=(revision,at,kind='d1')=>{if(!['d1','worker'].includes(kind))fail('KIND');return (kind==='d1'?prefix:workerPrefix)+' '+revision+' '+slot(at);};
 const title=(requestId,body)=>'ZS stage quota request '+requestId+' '+body;
-const cmdPattern=/^(?:ZS_STAGE_D1_QUOTA_V1|ZS_STAGE_WORKER_USAGE_V1) [a-f0-9]{40} \d{4}-\d\d-\d\dT\d\d:(?:00|30)Z$/;
 const runPattern=/^ZS stage quota request [1-9][0-9]* (?:ZS_STAGE_D1_QUOTA_V1|ZS_STAGE_WORKER_USAGE_V1) [a-f0-9]{40} \d{4}-\d\d-\d\dT\d\d:(?:00|30)Z$/;
 function validateEvent(env,event,now=Date.now()){
  const rev=env?.GITHUB_SHA,run=integer(env?.GITHUB_RUN_ID),c=event?.comment,i=event?.issue;
