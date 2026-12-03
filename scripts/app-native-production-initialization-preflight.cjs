@@ -87,7 +87,7 @@ async function prepareClosedDeployment({env,privateTarget,ownerLineUserId,lineSe
  const observed={revision,workerId:s.workerId,databaseId:s.databaseId,targetVerified:true,exclusive:true,previewEnabled:false,routesEmpty:true,cronEmpty:true,freePlan:true,publicEnabled:false,codeState:'empty',schemaVerified:true,ownerVerified:true,lineTargetVerified:true,receiptVerified:true};
  // Recheck the execution witness immediately before the one mutation.
  if((await verifyExecution({revision,environment:'app-native-business-production',mode:'deploy'}))!==true)fail('ATTESTATION');
- if(await transport.uploadClosed({pack,observed,quota:q.d1,approval:'production-initialization-deploy'})!==true)fail('UPLOAD_UNCONFIRMED');
+ if(await transport.uploadClosed({pack,observed,quota:q,approval:'production-initialization-deploy'})!==true)fail('UPLOAD_UNCONFIRMED');
  return {state:'closed-upload-verified',revision,packageDigest:pack.digest,window:pack.window};
 }
 module.exports={checkWorkerQuota,verifyCombinedQuota,collectQuota,createSchemaInspector,prepareClosedDeployment};
