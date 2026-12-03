@@ -10,13 +10,13 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
  let acl=[{id:'link',type:'anyone',role:'reader',allowFileDiscovery:false},{id:'owner',type:'user',role:'owner'},{id:'writer',type:'user',role:'writer'}];
  let childAcl=acl.map(x=>x.type==='user'?{...x,role:x.role==='owner'?'writer':'owner'}:x);
  const out=(obj,bytes)=>({getResponseCode:()=>200,getContentText:()=>JSON.stringify(obj),getContent:()=>Array.from(bytes||[])});
- let driveBatches=[],afterMediaMode='',mediaSeen=false;
+ let driveBatches=[],afterMediaMode='',mediaSeen=false,corruptReadback=false,digestTarget='',matchingDigests=0;
  let driveCalls=0,creates=0,trashCalls=0,loseTrash=false,canTrash=true,failAfterCreate=false,badAcl=false,redirectBad=false,responseTamper=false,locked=false;
  const contentService={MimeType:{JSON:'json'},createTextOutput:s=>({s,setMimeType(){return this;}})};
  const sandbox={
   PropertiesService:{getScriptProperties:()=>props},ScriptApp:{getOAuthToken:()=> 'fictional-google-token'},ContentService:contentService,
   LockService:{getScriptLock:()=>({tryLock:()=>{if(locked)return false;locked=true;return true;},releaseLock:()=>{locked=false;}})},
-  Utilities:{Charset:{UTF_8:'UTF-8'},DigestAlgorithm:{SHA_256:'SHA_256'},newBlob:s=>({getBytes:()=>Array.from(Buffer.from(s))}),computeDigest:(_,b)=>Array.from(crypto.createHash('sha256').update(Buffer.from(b)).digest()),computeHmacSha256Signature:(s,k)=>Array.from(crypto.createHmac('sha256',k).update(s).digest()),base64Decode:s=>Array.from(Buffer.from(s,'base64')),base64Encode:b=>Buffer.from(b).toString('base64'),getUuid:()=>crypto.randomUUID()},
+  Utilities:{Charset:{UTF_8:'UTF-8'},DigestAlgorithm:{SHA_256:'SHA_256'},newBlob:s=>({getBytes:()=>Array.from(Buffer.from(s))}),computeDigest:(_,b)=>{const bytes=Buffer.from(b);if(digestTarget&&bytes.toString('base64')===digestTarget)matchingDigests++;return Array.from(crypto.createHash('sha256').update(bytes).digest());},computeHmacSha256Signature:(s,k)=>Array.from(crypto.createHmac('sha256',k).update(s).digest()),base64Decode:s=>Array.from(Buffer.from(s,'base64')),base64Encode:b=>Buffer.from(b).toString('base64'),getUuid:()=>crypto.randomUUID()},
   UrlFetchApp:{fetchAll:requests=>{driveBatches.push(requests.length);return requests.map(({url,...options})=>sandbox.UrlFetchApp.fetch(url,options));},fetch:(url,options)=>{
    driveCalls++;const u=new URL(url);assert.equal(u.origin,'https://www.googleapis.com');assert.equal(options.headers.Authorization,'Bearer fictional-google-token');assert.equal(options.followRedirects,false);
    if(u.pathname==='/upload/drive/v3/files'){
@@ -35,7 +35,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
      return out({permissions});
     }
     if(id===folder||id===parent)return out({id,mimeType:'application/vnd.google-apps.folder',trashed:false,parents:id===folder?[parent]:[],capabilities:{canAddChildren:true}});
-    const f=files.get(id);assert.ok(f);if(u.searchParams.get('alt')==='media'){mediaSeen=true;return out({},f.bytes);}const {bytes,...meta}=f;return out({...meta,capabilities:{canTrash,canDownload:true}});
+    const f=files.get(id);assert.ok(f);if(u.searchParams.get('alt')==='media'){mediaSeen=true;const bytes=Buffer.from(f.bytes);if(corruptReadback)bytes[bytes.length-1]^=1;return out({},bytes);}const {bytes,...meta}=f;return out({...meta,capabilities:{canTrash,canDownload:true}});
    }
    if(u.pathname==='/drive/v3/files'){const marker=/value='((?:RV2-)?[a-f0-9]{64})'/.exec(u.searchParams.get('q'))[1];const q=u.searchParams.get('q'),diagnostic=u.searchParams.get('fields').includes('incompleteSearch');assert.ok(q.includes("'"+folder+"' in parents"));return out({files:[...files.values()].filter(x=>(!q.includes('trashed=false')||!x.trashed)&&x.appProperties.zs_receipt_marker===marker).slice(0,2).map(x=>diagnostic?{id:x.id,trashed:x.trashed,parents:x.parents,appProperties:x.appProperties}:{id:x.id})});}
    throw Error('unexpected path');
@@ -102,7 +102,9 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
  assert.deepEqual(await store.createV2(v2),proof);assert.equal(creates,legacyCount);
  await assert.rejects(()=>store.create({...payload,marker:v2.marker}));
  await assert.rejects(()=>store.createV2({...v2,marker:payload.marker}));
+ digestTarget=initial.base64;matchingDigests=0;
  const successful={...v2,marker:'RV2-'+'2'.repeat(64)},success=await store.createV2(successful);
+ assert.equal(matchingDigests,2);digestTarget=''; // Request + readback; old code hashed the readback twice.
  assert.equal(creates,legacyCount+1);assert.equal(success.verifiedFile.marker,successful.marker);
  // Count actual Drive request waves, not mock wall time. Old read: 4+2+1+1+4, five waves.
  driveBatches=[];mediaSeen=false;const beforeRead=driveCalls;
@@ -141,6 +143,12 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
  const late={...files.get(success.fileId),id:'FICTIONAL_LATE_LEGACY_001',marker:legacyClose.marker,appProperties:{zs_receipt_marker:legacyClose.marker},trashed:false};files.set(late.id,late);
  await assert.rejects(()=>store.closeLegacy(legacyClose));await assert.rejects(()=>store.create({...payload,marker:legacyClose.marker}));files.delete(late.id);
  assert.equal(creates,beforeClose);
+ const corrupt={...v2,marker:'RV2-'+'6'.repeat(64)};corruptReadback=true;
+ await assert.rejects(()=>store.createV2(corrupt));corruptReadback=false;
+ assert.equal(creates,beforeClose+1);
+ assert.equal(JSON.parse(values.get('receipt-claim-v2:'+corrupt.marker)).state,'started');
+ await assert.rejects(()=>store.createV2(corrupt));assert.equal(creates,beforeClose+1);
+ console.log('Receipt create readback: 3 to 2 full-file SHA computations, equal-size corruption rejects, no replay PASS');
  console.log('Receipt legacy explicit close: permanent replay fence, signed distinct terminal, late file remains protected PASS');
  assert.equal(locked,false);
  console.log('Receipt V2 positive stored proof: completed/lost create, signature, duplicate including trash, ACL, reserved/missing/trashed, zero replay PASS');

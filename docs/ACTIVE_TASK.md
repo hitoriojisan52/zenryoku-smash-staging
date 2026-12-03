@@ -4,6 +4,8 @@
 
 ## 作業再開
 
+- **RECEIPT-PERF-20261203 GEN2（承認済・移行前最終確認と分離）** — [Issue #887](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/887)、[Draft PR #888](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/888)、基準 `d4cd497f`（#885統合）、専用 `perf/receipt-upload-20261203`。GEN1 `570509a9` GAS/業務CI成功、継続CIは索引追記漏れで失敗。GEN2で索引修正・同一読戻しの重複SHA省略（3→2）・同サイズ破損拒否/非再送回帰。Drive読戻し12リクエスト維持・5→4波、任意添付全体は34回維持・14→12波（単ページ・コード算出）。#886 UI最終点検と本番担当に競合注意を伝達、共通UI/会計/DB/権限/本番生成物変更なし。候補CI・実時間効果・独立評価・最新main照合・配備排他は別判定。最終確認の対象版を無断変更せず、Draftのままオフライン検証。次はCI結果と独立保全・最終点検との合流確認、安全条件のもと検証GAS反映。実機は成功後。
+
 - **RECEIPT-REGISTRATION-RECOVERY-20261203 GEN3** — Issue #838、承認済。基準 `ddd37d10be0032708f66b6df6c7b8087da59b1a9`、作業 `fix/receipt-registration-recovery-20261203`。任意添付の通信期限不整合修正候補（stage 50秒 / attach 30秒、60秒証跡期限不変）、失敗理由の許可リスト伝達、共通警告→通知、収支ダイアログ内通知。未検証・未配備、実障害原因の確証なし。CI・独立評価・実環境ログ照合・安全条件確認後にのみ統合。#882有効化再実行禁止。GEN1 CI 4系統成功、GEN2追加回帰：共通実警告UI・通信期限・原因伝達・outer Worker正経路。GEN2正経路成功・テスト分離/元スタイルの期待値不備でCI失敗、GEN3修正済・CI未確認。
 
 - **RECEIPT-OPTIONAL GEN20**：#872/#874実配備成功、#882 CI2/2、main `ebe851d8` 初回有効化起動済（結果別判定）。[固定履歴](https://github.com/hitoriojisan52/zenryoku-smash-staging/blob/ebe851d8c5dd61b619f3812d50ad003137fb6bf4/docs/ACTIVE_TASK.md)、Issue #838、独立Drive 1VZRL5s5bTy2dkSbzN8F4jFfhN4vo8fy6GVLNM_0moR0。実機は有効化成功後。
