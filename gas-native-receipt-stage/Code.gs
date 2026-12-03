@@ -85,8 +85,14 @@ function receiptOwnerPin_(p,parent,child,initialize){
  if(!pin||pin.parent!==parentOwner||pin.folder!==folderOwner||!Array.isArray(pin.fileOwners)||pin.fileOwners.length<1||pin.fileOwners.length>2||new Set(pin.fileOwners).size!==pin.fileOwners.length||pin.fileOwners.some(function(x){return typeof x!=='string'||!x;})||pin.fileOwners.indexOf(parentOwner)<0||pin.fileOwners.indexOf(folderOwner)<0)receiptFail_('OWNER_ACCOUNT');
  return pin.fileOwners;
 }
+function receiptFolderPaths_(){
+ return ['drive/v3/files/'+ZS_STAGE_RECEIPT_FOLDER_+'?fields=id,mimeType,parents,trashed,capabilities(canAddChildren)','drive/v3/files/'+ZS_STAGE_RECEIPT_PARENT_+'?fields=id,mimeType,trashed',receiptAclPath_(ZS_STAGE_RECEIPT_FOLDER_),receiptAclPath_(ZS_STAGE_RECEIPT_PARENT_)];
+}
 function receiptFolder_(p,initialize,writeRequired){
- var v=receiptParallel_(['drive/v3/files/'+ZS_STAGE_RECEIPT_FOLDER_+'?fields=id,mimeType,parents,trashed,capabilities(canAddChildren)','drive/v3/files/'+ZS_STAGE_RECEIPT_PARENT_+'?fields=id,mimeType,trashed',receiptAclPath_(ZS_STAGE_RECEIPT_FOLDER_),receiptAclPath_(ZS_STAGE_RECEIPT_PARENT_)]),f=v[0],parent=v[1];
+ return receiptFolderSnapshot_(p,initialize,writeRequired,receiptParallel_(receiptFolderPaths_()));
+}
+function receiptFolderSnapshot_(p,initialize,writeRequired,v){
+ var f=v[0],parent=v[1];
  if(!f||f.id!==ZS_STAGE_RECEIPT_FOLDER_||f.mimeType!=='application/vnd.google-apps.folder'||f.trashed!==false||JSON.stringify(f.parents)!==JSON.stringify([ZS_STAGE_RECEIPT_PARENT_])||!parent||parent.id!==ZS_STAGE_RECEIPT_PARENT_||parent.mimeType!=='application/vnd.google-apps.folder'||parent.trashed!==false)receiptFail_('FOLDER_TARGET');
  if(writeRequired!==false&&f.capabilities?.canAddChildren!==true)receiptFail_('FOLDER_PERMISSION');
  var a=receiptAclPages_(ZS_STAGE_RECEIPT_FOLDER_,v[2]),b=receiptAclPages_(ZS_STAGE_RECEIPT_PARENT_,v[3]),owners=receiptOwnerPin_(p,b,a,initialize);
@@ -174,7 +180,7 @@ function receiptFind_(marker){
  return a.files.length?a.files[0].id:null;
 }
 // BEGIN STAGE READ
-function receiptRead_(p,marker,id,trashed){
+function receiptRead_(p,marker,id,trashed,expected){
  trashed=trashed===true;
  if(!receiptMarkerOk_(marker)||!receiptId_(id))receiptFail_();
  var a=receiptFolder_(p,false,false),v1=receiptParallel_(['drive/v3/files/'+id+'?fields=id,name,mimeType,size,parents,trashed,appProperties,capabilities(canDownload)',receiptAclPath_(id)]),m=v1[0];
@@ -183,7 +189,14 @@ function receiptRead_(p,marker,id,trashed){
  var fileAcl=receiptAclPages_(id,v1[1]);receiptFilePolicy_(a,fileAcl);
  var bytes=receiptDrive_('drive/v3/files/'+id+'?alt=media').getContent(),base64=Utilities.base64Encode(bytes);
  var result={fileId:id,marker:marker,folderVerified:true,fileName:m.name,mimeType:m.mimeType,base64:base64};
- var v=receiptMeta_(result);if(v.size!==Number(m.size)||receiptAcl_(id)!==fileAcl||receiptFolder_(p,false,false).fingerprint!==a.fingerprint)receiptFail_('FILE_OR_FOLDER_CHANGED');
+ var v=receiptMeta_(result);if(v.size!==Number(m.size))receiptFail_('FILE_OR_FOLDER_CHANGED');
+ // Both final ACL snapshots are independent reads after the media download.
+ // Preserve all fields, pagination, ownership and before/after comparisons.
+ var final=receiptParallel_([receiptAclPath_(id)].concat(receiptFolderPaths_()));
+ if(receiptAclPages_(id,final[0])!==fileAcl||receiptFolderSnapshot_(p,false,false,final.slice(1)).fingerprint!==a.fingerprint)receiptFail_('FILE_OR_FOLDER_CHANGED');
+ // Internal create caller supplies the already validated request metadata.
+ // Reuse this readback's SHA rather than decoding and hashing the same bytes again.
+ if(expected&&(v.sha256!==expected.sha256||v.size!==expected.size||result.fileName!==expected.fileName||result.mimeType!==expected.mimeType))receiptFail_();
  return result;
 }
 // END STAGE READ
@@ -196,8 +209,7 @@ function receiptWriteStage_(p,v,m){
   // One create only. No retry, ACL update, deletion or replacement in this route.
   var out=JSON.parse(receiptDrive_('upload/drive/v3/files?uploadType=multipart&fields=id','post',bytes,'multipart/related; boundary='+boundary).getContentText());
   if(!receiptId_(out.id))receiptFail_();
-  var check=receiptRead_(p,v.marker,out.id),actual=receiptMeta_(check);
-  if(actual.sha256!==v.sha256||actual.size!==v.size||check.fileName!==v.fileName||check.mimeType!==v.mimeType)receiptFail_();
+  var check=receiptRead_(p,v.marker,out.id,false,v);
   return {fileId:out.id,verifiedFile:check};
 }
 function receiptCreate_(p,v,at){
