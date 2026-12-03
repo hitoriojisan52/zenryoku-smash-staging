@@ -4,7 +4,7 @@
 
 ## 作業再開
 
-- **ORDINARY-RECOVERY-20261203 GEN7（承認済）**：基準 `1aec7dad`、[#840](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/840)。祖先版・限定差分・全先行未変異証明、通常90%/NO_DATA/排他/特例保護維持。#833検証受入済。GEN6 CI3/3、最終版CI・実復旧別判定。
+- **ORDINARY-RECOVERY-20261203 GEN8（承認済）**：基準 `b6552f01`、[#840](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/840)。祖先版・限定差分・全先行未変異証明、通常90%/NO_DATA/排他/特例保護維持。#833検証受入済。GEN6 CI3/3、最終版CI・実復旧別判定。
 
 - **TITLE-UNIFY-20261203 DONE（検証）**：[#833 実機7/7](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/833#issuecomment-7363623167)、CI4/4、#839 Worker/Pages配備成功、2026/12/03 09:48受入。20px/26px・ガチャ/確認popup除外。本番別承認。
 
@@ -19,7 +19,7 @@
 | 検証領収書ACL恒久対策 [#829](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/829) | STAGE-RECEIPT-ACL-FIX-20261203、GEN3、基準 `15759e5`（#828統合追従）、専用 `fix/stage-receipt-acl-20261203`。ユーザー2026/12/03承認。既存ACL digestから保管所有者のみ移行、現ACLの安全条件と実効権限、ファイル共有の逸脱拒否、署名済み限定理由。既存本番生成物の完全一致を維持。本番/実データ/共有操作禁止。候補CI・無料枠・排他・配備は別判定。詳細Issue #829。 |
 | 領収書保存失敗復旧 [#838](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/838) | GEN6 #839 e9c990d 検証配備成功、旧対象1件 unknown/none/none 保護維持。#842 `1aec7dad` CI6/6、V2署名未保存終端/端末照合/監査・10→13 atomic DDL、検証専用activation・厳格70%/NO_DATA・Time Travel・前後snapshot・署名probe・完全一致。実配備run47009166072確認中。業務行/実ファイル/旧pending変更なし、本番生成物同一/flag無効。保存済未添付復旧別承認。 |
 | 操作履歴統合 [#834](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/834) | #835 `1684db82` 統合、Worker47006142204成功。読取統合・全利用者/個別/自動処理・連続集約、既存監査/権限/本番維持。[詳細](UNIFIED_AUDIT_HISTORY_20261203.md)、[GEN3全証跡](https://github.com/hitoriojisan52/zenryoku-smash-staging/blob/1684db82583ab24a603bf60283f08abdc5522634/docs/ACTIVE_TASK.md)。 |
-| Actions自動起動 [#789](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/789) | GEN2 #841 CI2/2・認可run47003987308成功。Zone Read設定後の自動read-only run47008065178：ROUTES_UNKNOWN通過、VERSIONS_UNVERIFIED停止。GEN3公式Beta inventory pagination整合・明示全体空証拠、既存版/不明/矛盾拒否。旧run再実行禁止、新修正版read-only一回限定。配備/公開/変異/追加権限なし。[詳細索引](https://github.com/hitoriojisan52/zenryoku-smash-staging/blob/1aec7dad4aef2584cf31b232dec6009e0a2bfdeb/docs/ACTIVE_TASK.md)。 |
+| Actions自動起動 [#789](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/789) | #841 認可成功、#843 version空、#844 `b6552f01` never-deployed Beta証拠のinspect対応。既存変異用ゲート・公開/権限・quota/NO_DATA維持。新修正版読取一回限定、旧run再実行禁止。[現行詳細索引](https://github.com/hitoriojisan52/zenryoku-smash-staging/blob/b6552f019f908ad5103672cb6e54c9e69b2ae7ee/docs/ACTIVE_TASK.md)。 |
 | AI自律開発 [#785](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/785) | 開発と独立評価、担当交代、並行作業の方針と実績はPRと[継続ポリシー](DEVELOPMENT_CONTINUITY_POLICY.md)を参照。 |
 | 参加連絡・日程確認 | #807 `a53c7f8` CI4/4・Worker/Pages成功・実機8/8、#809 `bbaac27f` CI4/4・配備成功・実機4/4。DONE（検証）。[確認・完了記録](ATTENDANCE_CALENDAR_20261202.md)。本番別承認。 |
 
