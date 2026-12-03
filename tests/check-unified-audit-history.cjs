@@ -3,7 +3,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const {DatabaseSync}=require('node:sqlite');
 (async()=>{
- const {buildAuditV2Query,projectAuditV2}=await import('../d1-staging/app-native/developer-audit.mjs');
+ const {buildAuditV2Query,projectAuditV2,auditEntrySchemaQuery,auditEntrySchemaState}=await import('../d1-staging/app-native/developer-audit.mjs');
  const db=new DatabaseSync(':memory:');
  const sql=[
  'CREATE TABLE members(member_id TEXT PRIMARY KEY,display_name TEXT,name_kana TEXT,active INTEGER,is_admin INTEGER,line_user_id TEXT)',
@@ -65,6 +65,20 @@ const {DatabaseSync}=require('node:sqlite');
  const registration=run({...request,scope:'all',memberId:null,group:'member'}).map(projectAuditV2);assert.equal(registration.length,1);assert.equal(registration[0].actor,'登録前の申請者');
  assert.throws(()=>buildAuditV2Query({}, {...request,before:{at:'',source:'core',cursor:1}},now));
  assert.throws(()=>buildAuditV2Query({}, {...request,group:'x'},now));
+ const entryTables=db.prepare(auditEntrySchemaQuery()).all();assert.equal(auditEntrySchemaState(entryTables),true);assert.equal(auditEntrySchemaState([]),false);assert.throws(()=>auditEntrySchemaState(entryTables.slice(1)));
+ const smashOnly=buildAuditV2Query({}, {...request,group:'smash'},now);assert(!smashOnly.tables.includes('operation_audit'));assert(!smashOnly.tables.some(x=>x.startsWith('app_entry_')));
+ const sysTournament=buildAuditV2Query({}, {...request,scope:'system',memberId:null,group:'tournament'},now);assert.equal(sysTournament.sql,null);
+ // Use the exact approved empty production definitions offline; no live DB or write credentials.
+ const plan=require('../scripts/app-native-production-schema.cjs').buildPlan(),real=new DatabaseSync(':memory:');
+ for(const type of ['table','index','trigger'])for(const obj of plan.expected.objects.filter(x=>x.type===type))real.exec(obj.sql);
+ assert.equal(auditEntrySchemaState(real.prepare(auditEntrySchemaQuery()).all()),false);
+ for(const scope of ['member','all','system'])for(const group of ['all','smash','tournament','notification','other']){const req={...request,scope,memberId:scope==='member'?'MEM-1':null,group};const query=buildAuditV2Query({},req,now,false);if(query.sql){assert(!query.tables.some(x=>x.startsWith('app_entry_')));assert.equal(real.prepare(query.sql).all(...query.args).length,0);}}
+ // Adding the real entry schema to the same offline DB proves optional stage compatibility.
+ real.exec(fs.readFileSync('d1-staging/app-native/tournament-entry-schema-candidate.sql','utf8'));
+ real.exec(fs.readFileSync('d1-staging/app-native/tournament-entry-guidance-notice-migration-candidate.sql','utf8'));
+ assert.equal(auditEntrySchemaState(real.prepare(auditEntrySchemaQuery()).all()),true);
+ for(const scope of ['member','all','system']){const q=buildAuditV2Query({}, {...request,scope,memberId:scope==='member'?'MEM-1':null},now,true);assert.equal(real.prepare(q.sql).all(...q.args).length,0);}
+ real.close();
  const ui=fs.readFileSync('d1-staging/app-native/d1-audit-ui.js','utf8');
  const body=ui.slice(ui.indexOf(' function jstDay('),ui.indexOf(' function renderHistory('));
  const group=new Function(body+';return groupRecords;')();

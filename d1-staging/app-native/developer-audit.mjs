@@ -26,7 +26,7 @@ async function authority(db,sub){
 async function read(db,sub,stmt){const id=await authority(db,sub);let b;try{b=await db.batch([developerFence(db,sub,id),stmt]);}catch{fail('unavailable');}if(!Array.isArray(b)||b.length!==2||b.some(v=>v?.success!==true)||!Array.isArray(b[1].results))fail('unavailable');return b[1].results;}
 export async function readAuditMembers({db,verifiedLineSubject:sub,body,developerEnabled}={}){
  if(!developerEnabled||!body||Object.keys(body).length)fail(developerEnabled?'invalid_input':'forbidden');
- const members=await read(db,sub,q(db,"SELECT u.member_id,u.display_name,u.name_kana,u.role,u.active,(SELECT MAX(o.timestamp_raw) FROM operation_audit o WHERE o.actor_member_id=u.member_id) AS last_at FROM (" +memberSource(db)+") u ORDER BY u.active DESC,u.name_kana,u.display_name,u.member_id LIMIT 1001"));
+ const members=await read(db,sub,q(db,"SELECT u.member_id,u.display_name,u.name_kana,u.role,u.active,last.last_at FROM (" +memberSource(db)+") u LEFT JOIN (SELECT actor_member_id,MAX(timestamp_raw) AS last_at FROM operation_audit WHERE actor_member_id IS NOT NULL GROUP BY actor_member_id) last ON last.actor_member_id=u.member_id ORDER BY u.active DESC,u.name_kana,u.display_name,u.member_id LIMIT 1001"));
  if(members.length>1000||members.some(x=>!idOk(x.member_id)||!text(x.display_name)))fail('unavailable');
  return {ok:true,data:{members:members.map(x=>({memberId:x.member_id,name:x.display_name,nameKana:x.name_kana||'',role:x.role,active:x.active===1,lastAt:time(x.last_at)||null}))}};
 }
@@ -110,18 +110,25 @@ function validV2(b){
  (b.scope==='member'?idOk(b.memberId):b.memberId===null)&&['30','all'].includes(b.period)&&v2Groups.includes(b.group)&&
  (b.before===null||b.before&&Object.keys(b.before).length===3&&time(b.before.at)===b.before.at&&b.before.at!==''&&sourcesV2.some(s=>s.id===b.before.source)&&Number.isSafeInteger(b.before.cursor)&&b.before.cursor>0);
 }
-export function buildAuditV2Query(db,b,now=new Date()){
+const optionalEntrySourcesV2=sourcesV2.filter(s=>s.table.startsWith('app_entry_'));
+const entryTableNamesV2=[...new Set(optionalEntrySourcesV2.map(s=>s.table))];
+// Discover only the exact optional namespaces. A partial schema is not silently interpreted as empty.
+export function auditEntrySchemaQuery(){return entryTableNamesV2.map(name=>"SELECT name FROM pragma_table_list('"+name+"') WHERE schema='main' AND name='"+name+"' COLLATE BINARY AND type='table'").join(' UNION ALL ');}
+export function auditEntrySchemaState(rows){const names=new Set(rows.map(r=>r.name));if(rows.length!==names.size||[...names].some(n=>!entryTableNamesV2.includes(n)))fail('unavailable');if(names.size===0)return false;if(names.size!==entryTableNamesV2.length)fail('unavailable');return true;}
+export function buildAuditV2Query(db,b,now=new Date(),entryPresent=true){
  if(!validV2(b))fail('invalid_input');
  const cutoff=b.period==='30'?new Date(now.getTime()-30*86400000).toISOString():'';
  const before=b.before||{at:null,source:null,cursor:null};
- const chosen=sourcesV2.filter(s=>(s.group===null||b.group==='all'||s.group===b.group)&&
- (s.actor!=='NULL'||b.scope==='system')&&(s.actor==='NULL'||s.id==='core'||b.scope!=='system'));
  const ops=coreGroupsV2[b.group]||[],allCore=Object.values(coreGroupsV2).flat();
+ const chosen=sourcesV2.filter(s=>(entryPresent||!s.table.startsWith('app_entry_'))&&(s.id==='core'?(b.group==='all'||b.group==='other'||ops.length>0):(b.group==='all'||s.group===b.group))&&
+ (s.actor!=='NULL'||b.scope==='system')&&(s.actor==='NULL'||s.id==='core'||b.scope!=='system'));
+ // A legitimate empty scope (e.g. system+tournament with no auto writer) is not a SQL error.
+ if(!chosen.length)return {sql:null,args:[],tables:[]};
  const quoted=a=>a.map(x=>"'"+x+"'").join(',');
  const select=chosen.map(s=>{
   const actorCondition=s.id==='core'?(b.scope==='system'?"o.actor_member_id IS NULL AND o.operation<>'member.apply'":b.scope==='all'?"(o.actor_member_id IS NOT NULL OR o.operation='member.apply')":"o.actor_member_id=a.member_id"):(b.scope==='system'?s.actor+' IS NULL':b.scope==='member'?s.actor+'=a.member_id':s.actor+' IS NOT NULL');
   const groupCondition=s.id!=='core'||b.group==='all'?'1':b.group==='other'?'o.operation NOT IN ('+quoted(allCore)+')':ops.length?'o.operation IN ('+quoted(ops)+')':'0';
-  const cursorCondition="(a.before_at IS NULL OR "+s.at+"<a.before_at OR ("+s.at+"=a.before_at AND ('"+s.id+"'<a.before_source OR ('"+s.id+"'=a.before_source AND o.rowid<a.before_cursor))))";
+  const cursorCondition=!b.before?'1':s.id===before.source?"("+s.at+",o.rowid)<(a.before_at,a.before_cursor)":s.id<before.source?s.at+"<=a.before_at":s.at+"<a.before_at";
   return "SELECT * FROM (SELECT '"+s.id+"' AS source,o.rowid AS cursor,"+s.at+" AS timestamp_raw,"+s.actor+" AS actor_member_id,"+s.operation+" AS operation,"+s.target+" AS target_id,"+s.json+" AS result_json FROM args a CROSS JOIN "+s.table+" o WHERE "+actorCondition+" AND "+s.at+">=a.cutoff AND "+cursorCondition+" AND ("+s.extra+") AND ("+groupCondition+") ORDER BY "+s.at+" DESC,o.rowid DESC LIMIT 51)";
  });
  const sql="WITH args AS (SELECT ? AS member_id,? AS cutoff,? AS before_at,? AS before_source,? AS before_cursor), feed AS ("+select.join(' UNION ALL ')+"), page AS (SELECT * FROM feed ORDER BY timestamp_raw DESC,source DESC,cursor DESC LIMIT 51) "+
@@ -133,7 +140,7 @@ export function buildAuditV2Query(db,b,now=new Date()){
  "LEFT JOIN attendances att ON o.source='core' AND att.practice_id=json_extract(o.result_json,'$.response.practiceId') AND att.participant_id=json_extract(o.result_json,'$.response.participantId') "+
  "LEFT JOIN ("+memberSource(db)+") target ON o.source IN ('ticket','smashInit','smashAdmin','entryProfile','entryRank') AND target.member_id=o.target_id "+
  "LEFT JOIN ledger_rows l ON o.source='core' AND o.operation='ledger.change' AND l.row_id=o.target_id ORDER BY o.timestamp_raw DESC,o.source DESC,o.cursor DESC";
- return {sql,args:[b.memberId,cutoff,before.at,before.source,before.cursor]};
+ return {sql,args:[b.memberId,cutoff,before.at,before.source,before.cursor],tables:[...new Set(chosen.map(s=>s.table))]};
 }
 export function projectAuditV2(x){
  let v;try{v=JSON.parse(x.result_json);}catch{fail('unavailable');}
@@ -153,7 +160,9 @@ export function projectAuditV2(x){
   else if(op==='participant.change'&&a.action==='edit'&&idOk(a.practiceId))grouping('participant.change|'+a.practiceId);
   else if(op==='match.change'&&a.action==='next'&&idOk(a.practiceId))grouping('match.next|'+a.practiceId);
   if(op==='match.change'&&a.action==='restore')label='対戦表復旧';
-  if(op==='notification.business.claim'||op==='notification.business.result')push('送信状態',status(v?.entry?.status));
+  if(op==='attendance.auto_absent')push('出欠','欠席');
+  if(op==='receipt.claim'||op==='receipt.trash.claim')push('状態','処理開始・完了は別記録');
+  if(op==='notification.business.claim'||op==='notification.business.result'){push('送信状態',status(v?.entry?.status));const k=v?.entry?.kind,kinds={application:'利用申請',visitor:'ビジター申請',decision:'ビジター審査結果'};push('通知区分',Object.hasOwn(kinds,k)?kinds[k]:'');if(Number.isSafeInteger(v?.entry?.count)&&v.entry.count>=0)push('対象',v.entry.count+'名');}
  }else if(source==='smash'){
   label=op==='draw'?'ガチャ実行':op==='exchange'?'カード交換':op==='profile'?'マイカード設定':'マイ☆スマッシュ操作';
   if(v?.cancelled===1||v?.cancelled===true)label+='（取消）';
@@ -170,7 +179,7 @@ export function projectAuditV2(x){
   push('対象',text(x.target_name));
  }else if(source==='tournament'||source==='entryTournament'){
   label=source==='tournament'?'大会当番実績':'大会情報';
-  label+=v?.cancelled===1?'（取消）':v?.deleted===1?'削除':v?.version===1?'登録':'修正';
+  label+=v?.cancelled===1||v?.cancelled===true?'（取消）':v?.deleted===1||v?.deleted===true?'削除':v?.version===1?'登録':'修正';
  }else if(source==='entryApplication'){
   label='大会エントリー';push('状態',category(v?.status));push('操作',category(v?.action));
  }else if(source==='entryProfile'||source==='entryRank'){
@@ -178,14 +187,15 @@ export function projectAuditV2(x){
  }else if(source==='entryNotice'){
   label='大会通知設定';if(v?.enabled===0||v?.enabled===1)push('設定',v.enabled?'ON':'OFF');
  }else if(source==='entryDocument'){
-  label='大会書類管理';
+  label='大会書類管理';const mode=v?.mode;const modes={original:'原本保存',guidance:'案内保存',submission:'申込書保存',submitted:'提出済み',corrected:'訂正'};if(Object.hasOwn(modes,mode))push('操作',modes[mode]);
  }else if(source==='ticket'){
   label=Object.hasOwn(ticketLabelsV2,op)?ticketLabelsV2[op]:'チケット自動調整';push('対象',text(x.target_name));
   if(Number.isSafeInteger(v?.delta))push('増減',(v.delta>0?'+':'')+v.delta+'枚');
  }else if(source==='noticeRun'){
   label='定時LINE通知';push('処理状態',status(v?.state));
   if(Array.isArray(v?.entries)){
-   const countsByState={};for(const entry of v.entries){const k=status(entry?.status);countsByState[k]=(countsByState[k]||0)+1;}
+   const countsByState={};const kinds={group:'受付開始',follow:'個別フォロー',run:'実行'};
+   for(const entry of v.entries){const name=Object.hasOwn(kinds,entry?.kind)?kinds[entry.kind]:'通知';const k=name+'・'+status(entry?.status);countsByState[k]=(countsByState[k]||0)+1;}
    for(const [k,n] of Object.entries(countsByState))push(k,n+'件');
   }
  }else if(source==='entryDelivery'||source==='entryScheduleDelivery'){
@@ -195,10 +205,14 @@ export function projectAuditV2(x){
  return {at:time(x.timestamp_raw),actor,label,details,groupKey,counts};
 }
 async function readAuditHistoryV2({db,sub,b,now}){
- const query=buildAuditV2Query(db,b,now);
- const rows=await read(db,sub,q(db,query.sql,...query.args));
+ if(!validV2(b))fail('invalid_input');
+ // A production initialization schema can intentionally omit every entry table. A paused feature with existing tables still exposes its existing audit records.
+ const needEntry=['all','tournament','notification'].includes(b.group);
+ const entryPresent=needEntry?auditEntrySchemaState(await read(db,sub,q(db,auditEntrySchemaQuery()))):true;
+ const query=buildAuditV2Query(db,b,now,entryPresent);
+ const rows=query.sql?await read(db,sub,q(db,query.sql,...query.args)):await read(db,sub,q(db,'SELECT 1 WHERE 0'));
  if(rows.length>51||rows.some(x=>!Number.isSafeInteger(x.cursor)||x.cursor<=0||!time(x.timestamp_raw)||!sourcesV2.some(s=>s.id===x.source)))fail('unavailable');
  if(new Set(rows.map(x=>x.source+':'+x.cursor)).size!==rows.length)fail('unavailable');
  const page=rows.slice(0,50),last=page.at(-1);
- return {ok:true,data:{version:2,entries:page.map(projectAuditV2),next:rows.length>50?{at:last.timestamp_raw,source:last.source,cursor:last.cursor}:null}};
+ return {ok:true,data:{version:2,entryHistoryAvailable:needEntry?entryPresent:null,entries:page.map(projectAuditV2),next:rows.length>50?{at:last.timestamp_raw,source:last.source,cursor:last.cursor}:null}};
 }
