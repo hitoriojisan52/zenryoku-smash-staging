@@ -8,7 +8,7 @@ const path='.github/workflows/app-native-business-stage.yml';
 const branch='fix/receipt-legacy-close-activation-20261203';
 const flag='20261203-receipt-legacy-close-approved';
 const gas={id:47037902148,sha:'626e227f68ae1a1cdc2f8a7702f57670230c9e7a',workflow:429095272,path:'.github/workflows/native-receipt-helper.yml',jobs:{check:'success',commitment:'success','provision-or-update':'success'},action:'provision-or-update',steps:['Create only the approved standalone receipt helper']};
-const worker={id:47038651579,sha:'35fdae16829e6c177cac34e8aa6084f0969caaf9',workflow:428600337,path,jobs:{'offline-safety':'success','quota-preflight':'skipped','receipt-discovery-key':'skipped','receipt-discovery':'skipped','manual-new-business-stage-only':'success'},action:'manual-new-business-stage-only',steps:['Verify current main before any remote action','Verify current D1 daily reserve before ordinary stage update','Dedicated approved stage action']};
+const worker={id:47041979657,sha:'fddfbfbecba519544498da022c77b60d458e2d9e',workflow:428600337,path,jobs:{'offline-safety':'success','quota-preflight':'skipped','receipt-discovery-key':'skipped','receipt-discovery':'skipped','manual-new-business-stage-only':'success'},action:'manual-new-business-stage-only',steps:['Verify current main before any remote action','Verify current D1 daily reserve before ordinary stage update','Dedicated approved stage action']};
 const fail=()=>{throw Error('ZS_APP_STAGE_RECEIPT_CLOSE_ROLLOUT_NOT_PROVEN');};
 const id=x=>typeof x==='string'&&/^[1-9][0-9]{0,14}$/.test(x);
 const sha=x=>typeof x==='string'&&/^[0-9a-f]{40}$/.test(x);

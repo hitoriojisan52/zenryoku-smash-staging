@@ -19,16 +19,18 @@ const runner=String.raw`(async()=>{
  try{
  SMD1AuditUI.setup({developerAvailable:false});check($('d1AuditOpen').hidden,'hidden without developer');
  SMD1AuditUI.setup({developerAvailable:true});$('d1AuditOpen').click();await wait(()=>!!$('d1AuditMembers').querySelector('button'));
- pick('全利用者');await wait(()=>!!list.querySelector('details'));
+ check($('d1AuditMembers').textContent.includes('最終操作：')&&!$('d1AuditMembers').textContent.includes('基本業務の最終操作'),'latest label');
+ pick('全利用者');await wait(()=>!!list.querySelector('details'));check($('d1AuditPeriod').value==='30'&&[...$('d1AuditPeriod').options].map(x=>x.value).join(',')==='1,7,30,all','period options/default');
  const first=()=>list.querySelector('details');check(!first().open&&first().querySelector('summary').textContent.includes('50件'),'initial collapsed 50');check(first().querySelector('summary').textContent.includes('2026/12/03'),'practice date');
  first().querySelector('summary').click();await wait(()=>first().querySelectorAll('article').length===50);check(calls.length===2,'no expansion API');
  $('d1AuditNext').click();await wait(()=>first().querySelector('summary').textContent.includes('52件'));check(first().open&&first().querySelectorAll('article').length===52,'cross page group and open state');check(list.textContent.includes('ガチャ実行')&&$('d1AuditNext').disabled,'next page');
  $('d1AuditRecordSearch').value='ガチャ';$('d1AuditRecordSearch').dispatchEvent(new Event('input'));check(!list.textContent.includes('集金チェック変更')&&list.textContent.includes('ガチャ実行'),'loaded-only search');check(calls.length===3,'no search API');
  $('d1AuditRecordSearch').value='';$('d1AuditRecordSearch').dispatchEvent(new Event('input'));
  $('d1AuditGroup').value='smash';$('d1AuditGroup').dispatchEvent(new Event('change'));await wait(()=>list.textContent.includes('ガチャ実行')&&!list.textContent.includes('集金チェック変更'));check(calls.at(-1)[1].group==='smash','filter');
+ for(const period of ['1','7','30','all']){$('d1AuditPeriod').value=period;$('d1AuditPeriod').dispatchEvent(new Event('change'));await wait(()=>!$('d1AuditHistoryRefresh').disabled&&list.textContent.includes('ガチャ実行'));check(calls.at(-1)[1].period===period&&calls.at(-1)[1].before===null&&calls.at(-1)[1].group==='smash','period request/reset');}
  mode='fail';$('d1AuditHistoryRefresh').click();await wait(()=>$('d1AuditHistoryStatus').className.includes('--error'));check(!$('d1AuditHistoryRefresh').disabled,'error retry');
  mode='ok';$('d1AuditHistoryRefresh').click();await wait(()=>list.textContent.includes('ガチャ実行'));
- $('d1AuditHistoryClose').click();await wait(()=>!dlg.open&&list.children.length===0);pick('自動処理');await wait(()=>list.textContent.includes('自動欠席処理'));check(calls.at(-1)[1].scope==='system','system scope');
+ $('d1AuditHistoryClose').click();await wait(()=>!dlg.open&&list.children.length===0);pick('自動処理');await wait(()=>list.textContent.includes('自動欠席処理'));check(calls.at(-1)[1].scope==='system'&&calls.at(-1)[1].period==='30','system scope/default period');
  $('d1AuditHistoryClose').click();await wait(()=>!dlg.open);pick('架空太郎');await wait(()=>!!list.querySelector('details'));check(calls.at(-1)[1].memberId==='MEM-1','member scope');
  mode='pending';$('d1AuditHistoryRefresh').click();await wait(()=>typeof releaseAudit==='function');check($('d1AuditHistoryRefresh').disabled&&!$('d1AuditHistoryClose').disabled,'busy and close');SMD1AuditUI.setup({developerAvailable:false});releaseAudit({version:2,entries:[{at,actor:'架空',label:'late',details:[]}],next:null});await tick();check(!dlg.open&&!$('d1AuditDialog').open&&list.children.length===0,'revocation and stale response');
  mode='ok';SMD1AuditUI.setup({developerAvailable:true});$('d1AuditOpen').click();await wait(()=>!!$('d1AuditMembers').querySelector('button'));pick('全利用者');await wait(()=>!!list.querySelector('details'));document.getElementById('testResult').textContent='AUDIT_HISTORY_PASS';

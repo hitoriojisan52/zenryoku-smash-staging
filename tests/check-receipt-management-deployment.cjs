@@ -123,7 +123,7 @@ const rollback=make(),broken=activationPlan(inv(rollback),newProbe);broken.splic
  const env={GITHUB_REPOSITORY:repo,GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'push',GITHUB_RUN_ATTEMPT:'1',GITHUB_WORKFLOW_REF:repo+'/'+path+'@refs/heads/main',GITHUB_SHA:'a'.repeat(40),GITHUB_RUN_ID:'123',ZS_APP_STAGE_MODE:'update-schedule',ZS_APP_STAGE_RECEIPT_LEGACY_CLOSE:'20261203-receipt-legacy-close-approved'};
  const common={repository:{full_name:repo},head_branch:'main',event:'push',run_attempt:1,status:'completed',conclusion:'success',created_at:'2026-12-03T04:53:00Z'};
  const gas={...common,id:47037902148,head_sha:'626e227f68ae1a1cdc2f8a7702f57670230c9e7a',workflow_id:429095272,path:'.github/workflows/native-receipt-helper.yml'};
- const worker={...common,id:47038651579,head_sha:'35fdae16829e6c177cac34e8aa6084f0969caaf9',workflow_id:428600337,path};
+ const worker={...common,id:47041979657,head_sha:'fddfbfbecba519544498da022c77b60d458e2d9e',workflow_id:428600337,path};
  const current={...common,id:123,head_sha:env.GITHUB_SHA,workflow_id:worker.workflow_id,path,status:'in_progress',conclusion:null};
  const makeJobs=(r,names,action,steps)=>({total_count:Object.keys(names).length,jobs:Object.entries(names).map(([name,conclusion])=>({name,conclusion,run_id:r.id,status:'completed',steps:name===action?steps.map((name,i)=>({name,status:'completed',conclusion:'success',number:i+1})):[]}))});
  const gj=makeJobs(gas,{check:'success',commitment:'success','provision-or-update':'success'},'provision-or-update',['Create only the approved standalone receipt helper']);
