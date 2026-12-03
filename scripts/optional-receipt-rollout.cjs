@@ -1,9 +1,9 @@
 'use strict';
 // Read-only predecessor proof for the separate, first-time activation PR.
-// Fill the immutable pin ONLY after the actual #874 flag-off deployment
-// succeeds, with the observed run and merged SHA. Never use env/user input
-// as the pin. This candidate intentionally cannot authorize live activation.
-const pinnedSource=null;
+// Immutable source: actual successful #874 flag-off Worker run 47082973543.
+// Never use env/user input as the pin. The separate first-time activation
+// still requires exact current merge/run, quota and all live witnesses.
+const pinnedSource=Object.freeze({id:47082973543,sha:'d22be35f283c759b06881958e7d28643ed53c428'});
 const repo='hitoriojisan52/zenryoku-smash-staging';
 const path='.github/workflows/app-native-business-stage.yml';
 const workflowId=428600337;
