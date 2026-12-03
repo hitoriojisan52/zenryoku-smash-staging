@@ -496,5 +496,32 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
   console.log('Optional receipt candidate: nonblocking stage, no replay, finance edit, expiry, CAS, immutable stage and atomic attach PASS');
  }
 
+
+ // Predecessor proof is read-only and the real pin is absent until actual
+ // flag-off deployment. Fixtures cannot populate the production pin.
+ {
+  const {verifyOptionalRollout,verifyOptionalRolloutAgainstPin}=require('../scripts/optional-receipt-rollout.cjs');
+  const repo='hitoriojisan52/zenryoku-smash-staging',wf='.github/workflows/app-native-business-stage.yml',pin={id:100,sha:'a'.repeat(40)},rev='b'.repeat(40),repoObj={full_name:repo};
+  const env={GITHUB_REPOSITORY:repo,GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'push',GITHUB_RUN_ATTEMPT:'1',GITHUB_WORKFLOW_REF:repo+'/'+wf+'@refs/heads/main',GITHUB_RUN_ID:'200',GITHUB_SHA:rev,ZS_APP_STAGE_MODE:'update-schedule',ZS_APP_STAGE_SETUP_ACTIVATION:'20261124-schedule-test-approved',ZS_APP_STAGE_OPTIONAL_RECEIPT:'20261203-optional-receipt-approved',GH_TOKEN:'t'.repeat(40)};
+  const pr=(number,branch,sha,at)=>({number,state:'closed',merged_at:at,merge_commit_sha:sha,base:{ref:'main',repo:repoObj},head:{ref:branch,repo:repoObj}});
+  const prior={id:100,head_sha:pin.sha,workflow_id:428600337,path:wf,repository:repoObj,head_branch:'main',event:'push',run_attempt:1,status:'completed',conclusion:'success',created_at:'2026-12-03T08:00:01Z',head_commit:{message:'Merge PR #874: fixture'}};
+  const current={...prior,id:200,head_sha:rev,status:'in_progress',conclusion:null,created_at:'2026-12-03T09:00:01Z',head_commit:{message:'approved-optional-receipt-20261203: fixture'}};
+  const steps=['Verify current main before any remote action','Verify current D1 daily reserve before ordinary stage update','Dedicated approved stage action'].map((name,i)=>({name,number:i+1,status:'completed',conclusion:'success'}));
+  const jobs=Object.entries({'offline-safety':'success','quota-preflight':'skipped','receipt-discovery-key':'skipped','receipt-discovery':'skipped','manual-new-business-stage-only':'success'}).map(([name,conclusion])=>({name,conclusion,run_id:100,status:'completed',...(name==='manual-new-business-stage-only'?{steps}:{})}));
+  const endpoints={'pulls/874':pr(874,'feat/optional-receipt-20261203',pin.sha,'2026-12-03T08:00:00Z'),'pulls?state=closed&head=hitoriojisan52:fix/optional-receipt-activation-20261203&base=main&per_page=10':[pr(999,'fix/optional-receipt-activation-20261203',rev,'2026-12-03T09:00:00Z')],'actions/runs/100':prior,'actions/runs/100/jobs?filter=latest&per_page=100':{total_count:5,jobs},['compare/'+pin.sha+'...'+rev]:{status:'ahead',base_commit:{sha:pin.sha},merge_base_commit:{sha:pin.sha},behind_by:0,ahead_by:1,total_commits:1,commits:[{sha:rev}]},['actions/workflows/428600337/runs?branch=main&created='+encodeURIComponent('>='+prior.created_at)+'&per_page=100']:{total_count:2,workflow_runs:[current,prior]}};
+  const copy=()=>JSON.parse(JSON.stringify(endpoints));let calls=0;
+  const mock=(data=copy(),link=false)=>async(url,opts)=>{calls++;assert.equal(opts.method,'GET');assert.equal(opts.redirect,'manual');const key=url.slice(('https://api.github.com/repos/'+repo+'/').length);assert.ok(Object.hasOwn(data,key));return {ok:true,redirected:false,headers:{get:()=>link?'next':null},json:async()=>data[key]};};
+  await assert.rejects(()=>verifyOptionalRollout(env,{fetcher:mock()}),/ROLLOUT_NOT_PROVEN/);assert.equal(calls,0);
+  assert.equal(await verifyOptionalRolloutAgainstPin(env,pin,{fetcher:mock()}),rev+':200');assert.equal(calls,6);
+  const k=Object.keys(endpoints);
+  for(const mutate of [d=>{d[k[0]].merge_commit_sha=rev;},d=>{d[k[1]][0].head.ref='other';},d=>{d[k[2]].head_commit.message='approved-other: wrong';},d=>{d[k[2]].run_attempt=2;},d=>{d[k[3]].jobs[4].steps[1].conclusion='skipped';},d=>{d[k[3]].jobs[4].steps[2].number=1;},d=>{d[k[4]].behind_by=1;},d=>{d[k[5]].total_count=3;},d=>{d[k[5]].workflow_runs[0].head_commit.message='Merge PR #999';},d=>{d[k[5]].workflow_runs[1].created_at='2026-12-03T08:01:01Z';}]){
+   const d=copy();mutate(d);await assert.rejects(()=>verifyOptionalRolloutAgainstPin(env,pin,{fetcher:mock(d)}),/ROLLOUT_NOT_PROVEN/);
+  }
+  const count=calls;
+  for(const e of [{...env,GITHUB_RUN_ATTEMPT:'2'},{...env,ZS_APP_STAGE_FINANCE_RECOVERY:'other'},{...env,GITHUB_REF:'refs/heads/test'},{...env,GH_TOKEN:''}])await assert.rejects(()=>verifyOptionalRolloutAgainstPin(e,pin,{fetcher:mock()}),/ROLLOUT_NOT_PROVEN/);
+  assert.equal(calls,count);await assert.rejects(()=>verifyOptionalRolloutAgainstPin(env,pin,{fetcher:mock(copy(),true)}),/ROLLOUT_NOT_PROVEN/);
+  console.log('Optional receipt rollout: unpinned refusal, exact prior ordinary run, merge, ancestry, no intervening run, mixed scope and pagination refusal PASS');
+ }
+
  console.log('Native receipt claim / attach / replacement / authenticated read / unknown result: PASS (SQLite + fictional storage)');
 })().catch(e=>{console.error(e);process.exitCode=1;});
