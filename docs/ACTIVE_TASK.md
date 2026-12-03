@@ -4,9 +4,9 @@
 
 ## 作業再開
 
-- **ORDINARY-RECOVERY-20261203 GEN5（承認済）**：基準 `f82ea979`、[#840](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/840)。祖先版・限定差分・全先行未変異の証明、通常90%/NO_DATA/排他/特例保護維持。旧run47000747739の実配備skip、後続#839配備成功。最終CI・独立保全・実復旧実証は別判定。
+- **ORDINARY-RECOVERY-20261203 GEN6（承認済）**：基準 `1684db82`、[#840](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/840)。祖先版・限定差分・全先行未変異証明、通常90%/NO_DATA/排他/特例保護維持。旧停止run47000747739は後続#839で配備成功。GEN5 CI3/3、最終版・独立保全・実復旧は別判定。
 
-- **TITLE-UNIFY-20261203**：[#833](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/833) 統合・CI4/4、#839 `e9c990d5` Worker47002919972/Pages47002918231成功。20px/26px・ガチャ/確認popup除外。実機受入待ち。
+- **TITLE-UNIFY-20261203 DONE（検証）**：[#833 実機7/7](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/833#issuecomment-7363623167)、CI4/4、#839 Worker/Pages配備成功、2026/12/03 09:48受入。20px/26px・ガチャ/確認popup除外。本番別承認。
 
 | タスク | 最新の引継ぎ・次の作業 |
 | --- | --- |
@@ -18,15 +18,16 @@
 | 領収書管理 | #741/#742 検証有効化、画面確認済み。実ファイル整理は個別承認。自律開発の初回試行で、権限失効通知時に領収書管理を閉じ、一括整理の後続送信を止め、ページ追加・一括整理・照合後のキーボードフォーカスを改善。評価・検証証跡は[試行PR #788](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/788)を参照。分類・結果不明時の照合・一括停止を保持。[確定仕様](RECEIPT_MANAGEMENT_SPEC.md) |
 | 検証領収書ACL恒久対策 [#829](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/829) | STAGE-RECEIPT-ACL-FIX-20261203、GEN3、基準 `15759e5`（#828統合追従）、専用 `fix/stage-receipt-acl-20261203`。ユーザー2026/12/03承認。既存ACL digestから保管所有者のみ移行、現ACLの安全条件と実効権限、ファイル共有の逸脱拒否、署名済み限定理由。既存本番生成物の完全一致を維持。本番/実データ/共有操作禁止。候補CI・無料枠・排他・配備は別判定。詳細Issue #829。 |
 | 領収書保存失敗復旧 [#838](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/838) | RECEIPT-SAFE-RECOVERY-20261203 / GEN2、基準 `c6bbdad7`、専用 `fix/receipt-safe-recovery-20261203`、PR #839。第1候補CI6/6、保存前読取preflight・対象限定診断・通常配備内で一回だけ既存incidentの限定読取照合。結果不明保護、現行監査/トリガー、会計・本番維持。第2段階の非保存終端・保存済未添付復旧は未完了。実データ変更別承認。 |
+| 操作履歴統合 [#834](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/834) | #835 `1684db82` 統合、配備run47006142204確認中。読取統合・全利用者/個別/自動処理・連続集約、既存監査/権限/本番維持。[詳細](UNIFIED_AUDIT_HISTORY_20261203.md)、[GEN3全証跡](https://github.com/hitoriojisan52/zenryoku-smash-staging/blob/1684db82583ab24a603bf60283f08abdc5522634/docs/ACTIVE_TASK.md)。 |
 | Actions自動起動 [#789](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/789) | AI-ACTIONS-AUTO-20261203 GEN2、ユーザー承認。GEN1 #837・実run47001193991成功、本人操作0。既存本番read-only preflightへ限定の自動認可候補を追加。実イベント/owner/版/同版要求・実行/期限・process capability/既存read-only SQL・無料枠・排他・Environment維持。Secretなし認可実証を先行、既知ROUTES_UNKNOWN解消まで実本番read再送禁止。変異/公開/権限追加・任意workflow禁止。 |
 | AI自律開発 [#785](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/785) | 開発と独立評価、担当交代、並行作業の方針と実績はPRと[継続ポリシー](DEVELOPMENT_CONTINUITY_POLICY.md)を参照。 |
 | 参加連絡・日程確認 | #807 `a53c7f8` CI4/4・Worker/Pages成功・実機8/8、#809 `bbaac27f` CI4/4・配備成功・実機4/4。DONE（検証）。[確認・完了記録](ATTENDANCE_CALENDAR_20261202.md)。本番別承認。 |
 
 
-| 多人数対応・横断UI改善（2026-12-02承認） | #813を包含した [PR #815](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/815) / `f932fd22` main統合、候補CI4/4、独立保全11+2ファイル照合。Worker/Pages配備は別確認。自主的D1開発消費10%停止目安の解除は本チャットのみ、通常90%/NO_DATA/排他/本番保護維持。[作業記録](MULTIUSER_UI_20261202.md)。 |
+| 多人数対応・横断UI改善 | #815 `f932fd22` CI4/4、独立保全済。[詳細・配備記録](MULTIUSER_UI_20261202.md)。 |
 | 多人数対応 第3段階 | #816 / `0d057afe` main統合、候補CI4/4、Worker 46812678075・Pages 46812675861成功。独立保全10/10。実機FBに基づく後続改修は次行。 |
 
-| 多人数対応 第4段階・実機FB | #817/#818 / `416b3718` 統合、最終候補CI4/4・補正CI2/2、[Worker](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/46820624412)・[Pages](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/46820621754) 成功。2026-12-02 16:37 JST ユーザー実機「修正点は問題ない」受領。最後の軽微修正：集金管理フッターの集金額・支出額を既存残金/当日支出ラベルと同じ14pxに統一、当日補正10.5px維持。CSSのみ、追加実データ操作なし。候補CI/配備は別判定。[記録](MULTIUSER_UI_20261202.md)。 |
+| 多人数対応 第4段階・実機FB | #817/#818 `416b3718` CI・Worker/Pages成功、ユーザー実機OK。集金フッター14pxの軽微修正・当日補正10.5px維持、後続配備別判定。[記録](MULTIUSER_UI_20261202.md)。 |
 
 ## 完了済み（実機済みは再試験不要）
 
