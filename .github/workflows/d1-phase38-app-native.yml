@@ -37,6 +37,10 @@ on:
       - 'scripts/app-native-production-empty-resources.cjs'
       - 'tests/check-app-native-production-empty-resources.cjs'
       - 'scripts/app-native-production-schema.cjs'
+      - 'scripts/app-native-production-schema-once-auth.cjs'
+      - 'scripts/app-native-production-schema-once.cjs'
+      - 'tests/check-app-native-production-schema-once.cjs'
+      - '.github/workflows/app-native-production-schema-once-20261203.yml'
       - 'tests/check-app-native-production-schema.cjs'
       - '.github/workflows/app-native-production-schema.yml'
       - '.github/workflows/d1-phase38-app-native.yml'
@@ -82,6 +86,7 @@ jobs:
           node tests/check-app-native-production-initialization-auto.cjs
           node tests/check-app-native-production-empty-resources.cjs
           node tests/check-app-native-production-schema.cjs
+          node tests/check-app-native-production-schema-once.cjs
           node tests/check-native-receipt-helper-bootstrap.cjs
           node tests/check-app-native-production-receipt.cjs
           bash -n scripts/app-native-production-receipt-provision.sh
