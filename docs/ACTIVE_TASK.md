@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **MENU-PROXY-ATTENDANCE-20261204 GEN1（承認済）** — [Issue #896](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/896)、基準 `5d9f1da9`、専用 `feat/menu-proxy-attendance-896`。メニュー導線統一・開発者限定未回答代理登録・参加連絡名称・管理参加者一覧の共通化。候補バックエンド/画面/回帰/独立保全/安全ゲート/検証配備は別判定。旧原本・実データ・本番不変。承認と次の一手はIssue最新コメント。
+
 - **MATCH-TITLE-20261204 GEN1（承認済・実機不要）** — [Issue #894](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/894)、基準 `a865a052`、専用 `fix/match-title-894-20261204`。対戦表閲覧/操作/QR閲覧「全スマ対戦表」、同行操作群の実ブラウザ検証、通常検証配備成功後クローズ。#892実機5/5受入済み、旧原本/業務/本番不変。
 
 - **FINAL-UI-WIDTH-20261203 GEN1（承認済）** — [Issue #892](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/892)、基準 `65bf2199`、専用 `fix/final-ui-width-892-20261203`。残余幅/月ナビ/回答見出し追加。#886実機5/5維持、承認・CI・独立差分保全・配備・実機はIssue最新証跡、次は候補回帰と通常安全ゲート。旧原本/業務/本番不変。
