@@ -32,3 +32,6 @@ jobs:
           if grep -Eq '^(scripts/(d1-quota-preflight|ordinary-stage-recovery)\.cjs|tests/check-d1-quota-diagnostic\.cjs)$' "$RUNNER_TEMP/changed-files.txt"; then
             node tests/check-d1-quota-diagnostic.cjs
           fi
+          if grep -Eq '^(scripts/shared-quota-continuity\.cjs|\.github/workflows/development-continuity-check\.yml)$' "$RUNNER_TEMP/changed-files.txt"; then
+            node scripts/shared-quota-continuity.cjs --self-test
+          fi
