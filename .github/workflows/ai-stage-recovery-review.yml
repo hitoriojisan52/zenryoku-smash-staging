@@ -1,0 +1,42 @@
+name: AI stage ordinary recovery review
+run-name: "${{ github.event.issue.number == 745 && github.event.comment.user.id == 357278270 && startsWith(github.event.comment.body, format('ZS_STAGE_RECOVERY_REVIEW_V1 {0} ', github.sha)) && format('ZS stage recovery review {0}', github.event.comment.id) || 'ZS ignored recovery review event' }}"
+on:
+  issue_comment:
+    types: [created]
+permissions:
+  contents: read
+  issues: read
+  actions: read
+jobs:
+  review:
+    if: >-
+      github.repository == 'hitoriojisan52/zenryoku-smash-staging' &&
+      github.event.repository.id == 1459765623 &&
+      github.actor_id == '357278270' &&
+      github.event.sender.id == 357278270 &&
+      github.event.issue.number == 745 &&
+      github.event.issue.state == 'open' &&
+      !github.event.issue.pull_request &&
+      github.event.comment.user.id == 357278270 &&
+      github.event.comment.author_association == 'OWNER' &&
+      startsWith(github.event.comment.body, format('ZS_STAGE_RECOVERY_REVIEW_V1 {0} ', github.sha)) &&
+      github.run_attempt == '1' &&
+      github.ref == 'refs/heads/main'
+    concurrency:
+      group: app-native-business-stage
+      cancel-in-progress: false
+      queue: max
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify fixed recovery review without mutation
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/stage-ordinary-recovery-review.cjs
