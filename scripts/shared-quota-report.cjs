@@ -51,10 +51,12 @@ function recoveryReview({failed,latestStageRun,observation,now,currentMain}={}){
  if(!['NO_DATA','UNAVAILABLE','RATE_LIMIT'].includes(f.state))return result('DIAGNOSE_CAUSE','CONTINUE_INDEPENDENT',{reason:f.state});
  const read=verifyQuotaRequestRun({...observation,metric:'d1RowsRead'}),write=verifyQuotaRequestRun({...observation,metric:'d1RowsWritten'});
  const day=new Date(now).toISOString().slice(0,10),fresh=read&&write&&read.state==='MEASURED'&&write.state==='MEASURED'&&read.accountKey===write.accountKey&&read.head===currentMain&&read.observedAt===write.observedAt&&read.day===day&&read.observedAt>f.observedAt&&read.observedAt<=now&&now-read.observedAt<=300000;
- if(!fresh){const nextAt=Math.max(f.observedAt+900000,Math.floor(f.observedAt/1800000)*1800000+1800000);return result(now<nextAt?'COOLDOWN':'RECHECK_DUE',now<nextAt?'CONTINUE_INDEPENDENT':'CHECK_EXISTING_READ_ONLY_OBSERVATION',{notBefore:new Date(nextAt).toISOString()});}
+ // Five-minute freshness is advisory. No clock-based observation cooldown;
+ // existing execution-time quota gates and proven ordinary recovery apply.
+ if(!fresh)return result('RECHECK_DUE','USE_EXISTING_RECOVERY_GATE_OR_OBSERVE_IF_NEEDED');
  if(read.used>=4500000||write.used>=90000)return result('RESERVE_STOP','CONTINUE_INDEPENDENT');
  // Latest verified reading is not a complete forecast or recovery approval.
- return result('OBSERVATION_RECOVERED','RECONCILE_FORECAST_THEN_EXISTING_RECOVERY_GATE',{sourceRunId:f.runId,observationRunId:read.runId});
+ return result('OBSERVATION_RECOVERED','USE_EXISTING_RECOVERY_GATE',{sourceRunId:f.runId,observationRunId:read.runId});
 }
 function compareDeploymentReads(before,after){
  const a=directReadMetrics(before),b=directReadMetrics(after);
@@ -89,7 +91,7 @@ function planningReview({observations=[],deployments=[],now,currentMain}={}){
  const history=reports.some(x=>!x)?{state:"FORECAST_UNKNOWN",reason:"UNVERIFIED_HISTORY",remoteAuthorized:false}:historicalDirectEstimate(reports);
  const unresolved=["UNREFLECTED_ACCOUNT_USAGE","NORMAL_USAGE_RESERVE","COMPLETE_ACCOUNT_PARALLEL_FORECAST","FULL_OPERATION_ESTIMATE"];
  // Even an empty shared workflow queue does not prove the absence of external account activity.
- const next=d.state==="NOT_CHECKED"||d.state==="STALE_EVIDENCE"?"CHECK_APPROVED_READ_ONLY_IF_DUE":d.state!=="MEASURED"?"DIAGNOSE_EXISTING_OBSERVATION":!d.currentRevision?"VERIFY_CURRENT_REVISION":"RECONCILE_FORECAST";
+ const next=d.state==="NOT_CHECKED"||d.state==="STALE_EVIDENCE"?"USE_EXISTING_EXECUTION_GATE_OR_OBSERVE_IF_NEEDED":d.state!=="MEASURED"?"DIAGNOSE_EXISTING_OBSERVATION":!d.currentRevision?"VERIFY_CURRENT_REVISION":"USE_EXISTING_EXECUTION_GATE";
  return result("ADVISORY_REVIEW",{d1:d,worker:w,growth,history,unresolved,next});
 }
 module.exports={directReadMetrics,historicalDirectEstimate,recoveryReview,compareDeploymentReads,planningReview};

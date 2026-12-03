@@ -4,11 +4,8 @@
 
 ## 作業再開
 
-- **RECEIPT-OPTIONAL GEN19 初回有効化準備**：#874 GEN18 CI4/4、main `d22be35f`、通常flag OFF配備47082973543。既存stage排他・実測70%/NO_DATA、実行器を専用markerに結線、他の変異経路に入らない。先行Worker/Pages実配備成功（47082973543/47082971179）、実pin確定。GEN19 CI1/2、再実行は先行scope guardで拒否されるためGEN20で期待コード修正（製品変更なし）。初回有効化・実機は別判定。
-
-- **RECEIPT-OPTIONAL GEN18**：#872 Worker/Pages実配備成功（47080391411/47080387597）。GEN17 CI3/4、job144167615968は混在起動拒否の期待コード相違のみ。先行finance guardの正確な拒否を独立assert、実装/保護不変。再CI成功後にflag OFF配備。新規実有効化は別工程。
-
-- **RECEIPT-OPTIONAL-20261203 GEN17 (#874)**：GEN16 CI4/4、保存済み14操作の合成復元一致、最新main `e6ff405e` の会計復旧変更を保持。#872実配備結果の照合後にのみ通常flag OFF配備へ進む。実pin・有効化・実機は別工程。#881実測中心方針、既存特例reserve/排他・NO_DATA/本番・実データ保護維持。[詳細](OPTIONAL_RECEIPT_20261203.md)、[GEN16固定版](https://github.com/hitoriojisan52/zenryoku-smash-staging/blob/6b6655a9b9c4a9ec494d97062b67b2c0c3811b7a/docs/ACTIVE_TASK.md)。
+- **RECEIPT-OPTIONAL GEN20**：#872/#874実配備成功、#882 CI2/2、main `ebe851d8` 初回有効化起動済（結果別判定）。[固定履歴](https://github.com/hitoriojisan52/zenryoku-smash-staging/blob/ebe851d8c5dd61b619f3812d50ad003137fb6bf4/docs/ACTIVE_TASK.md)、Issue #838、独立Drive 1VZRL5s5bTy2dkSbzN8F4jFfhN4vo8fy6GVLNM_0moR0。実機は有効化成功後。
+- **QUOTA-OBSERVATION-ON-DEMAND**：#745 最新承認7375198736、独立観測30分/15分制限廃止、5分は参考、要求ID単回・排他・配備内実測ゲート維持。CI/統合は別判定。
 
 - **FINANCE-RECOVERY-20261203 GEN31 (#872)**: GEN30 CI2/2成功。実有効化前レビューでcash_auditsを末尾に追加していたためstrict snapshot順序エラーが必ず発生する不具合を発見。共通inventory helperで正順・既存8表保持、9表finance digest/cash変更のSQLite回帰追加。#874 GEN12 CI4/4、共通script統合時に本修正を維持。実配備なし。最新CI別確認。
 

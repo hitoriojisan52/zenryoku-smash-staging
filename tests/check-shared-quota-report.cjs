@@ -37,7 +37,7 @@ function report(){
  const jobs=[failedJob,...['offline-safety','quota-preflight','receipt-discovery-key','receipt-discovery'].map((name,i)=>({id:500+i,name,status:'completed',conclusion:i===0?'success':'skipped'}))];
  const failed={run:failedRun,jobId:456,jobs:{total_count:5,jobs},log:'2026-12-03T06:20:04.500Z ZS_APP_STAGE_QUOTA_PREFLIGHT_NO_DATA'};
  const input={failed,latestStageRun:failedRun,now,currentMain:head};
- ck(recoveryReview(input).state==='COOLDOWN');
+ const advisory=recoveryReview(input);ck(advisory.state==='RECHECK_DUE'&&advisory.next==='USE_EXISTING_RECOVERY_GATE_OR_OBSERVE_IF_NEEDED'&&!('notBefore'in advisory)&&!advisory.remoteAuthorized);
  ck(recoveryReview({...input,now:Date.parse('2026-12-03T07:00:00Z')}).state==='RECHECK_DUE');
  ck(recoveryReview({...input,currentMain:'b'.repeat(40)}).state==='ANCESTOR_PROOF_REQUIRED');
  ck(recoveryReview({...input,latestStageRun:{...failedRun,id:999}}).state==='SUPERSEDED_OR_INVENTORY_UNKNOWN');
@@ -78,7 +78,8 @@ function bundle(){
  const p={observations:[dargs,older],deployments:[before,after],now:Date.parse(t)+1000,currentMain:head};
  const v=planningReview(p);ck(v.state==='ADVISORY_REVIEW'&&v.d1.used===2400945&&v.d1.queue.pendingCount===0&&v.growth.rowsRead===265704&&v.growth.rowsWritten===56&&v.forecast==='UNKNOWN'&&v.unresolved.length===4&&!v.remoteAuthorized);
  ck(v.history.state==='DIRECT_SQL_PLANNING_ESTIMATE'&&v.history.coverage==='PARTIAL_NOT_RESERVATION');
- ck(planningReview({...p,now:Date.parse(t)+300001}).d1.state==='STALE_EVIDENCE');
+ const stale=planningReview({...p,now:Date.parse(t)+300001});ck(stale.d1.state==='STALE_EVIDENCE'&&stale.next==='USE_EXISTING_EXECUTION_GATE_OR_OBSERVE_IF_NEEDED'&&!stale.remoteAuthorized);
+ ck(v.next==='USE_EXISTING_EXECUTION_GATE');
  ck(planningReview({...p,observations:[]}).d1.state==='NOT_CHECKED');
  ck(planningReview({...p,observations:[dargs,dargs]}).state==='UNVERIFIED_INVENTORY');
  ck(planningReview({...p,observations:[dargs,{...older,log:older.log.replace(fingerprint,'c'.repeat(64))}]}).state==='ACCOUNT_MISMATCH');
