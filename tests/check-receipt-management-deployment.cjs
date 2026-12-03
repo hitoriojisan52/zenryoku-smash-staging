@@ -53,6 +53,8 @@ const rollback=make(),broken=activationPlan(inv(rollback),newProbe);broken.splic
  const p=recoveryActivationPlan(initial,probe);
  assert.throws(()=>recoveryActivationPlan(initial,{ready:true,protocol:1}));
  const expected={GITHUB_REPOSITORY:'hitoriojisan52/zenryoku-smash-staging',GITHUB_REF:'refs/heads/main',GITHUB_RUN_ATTEMPT:'1',GITHUB_EVENT_NAME:'push',GITHUB_WORKFLOW_REF:'hitoriojisan52/zenryoku-smash-staging/.github/workflows/app-native-business-stage.yml@refs/heads/main',GITHUB_RUN_ID:'123',GITHUB_SHA:'a'.repeat(40),ZS_APP_STAGE_MODE:'update-schedule',ZS_APP_STAGE_SETUP_ACTIVATION:'20261124-schedule-test-approved',ZS_APP_STAGE_RECEIPT_RECOVERY_V2:'20261203-receipt-recovery-v2-approved'};
+ assert.throws(()=>recoveryActivationRequest(expected,'update-schedule'),/ACTIVATION_SCOPE/);
+ expected.ZS_APP_STAGE_RECEIPT_RESUME_PROOF=expected.GITHUB_SHA+':'+expected.GITHUB_RUN_ID;
  assert.equal(recoveryActivationRequest(expected,'update-schedule'),true);for(const v of [{GITHUB_RUN_ATTEMPT:'2'},{GITHUB_REF:'refs/heads/other'},{ZS_APP_STAGE_RECEIPT_MANAGEMENT:'other'}])assert.throws(()=>recoveryActivationRequest({...expected,...v},'update-schedule'));
  assert.equal(receiptRecoveryFromSurface({settings:{bindings:[binding]}}),false);
  const recoveryBinding={name:'APP_NATIVE_RECEIPT_RECOVERY_V2',type:'plain_text',text:'true'};
@@ -66,4 +68,30 @@ const rollback=make(),broken=activationPlan(inv(rollback),newProbe);broken.splic
  assert.throws(()=>requireRecoveryReady({enabled:true,state,probe:{ready:true,protocol:1}}));requireRecoveryReady({enabled:true,state,probe});
  assert.ok(d.setupWitnessSql(tables,true,true,true,true,true,true,true,true,true,true,true).includes("'receipt.abort'"));
  console.log('Receipt recovery activation: scoped one-time request, exact 10->13, legacy data unchanged, rollback, binding and witness PASS');
+})().catch(e=>{console.error(e);process.exitCode=1;});
+
+// Prior failure evidence is distinct from live D1/Worker permission.
+(async()=>{
+ const {verifiedStop,verifyResume,hasResumeProof}=require('../scripts/receipt-recovery-resume.cjs');
+ const repo='hitoriojisan52/zenryoku-smash-staging',path='.github/workflows/app-native-business-stage.yml';
+ const run={id:47009166072,head_sha:'1aec7dad4aef2584cf31b232dec6009e0a2bfdeb',workflow_id:428600337,path,repository:{full_name:repo},head_branch:'main',event:'push',run_attempt:1,status:'completed',conclusion:'failure'};
+ const names={'offline-safety':'success','quota-preflight':'skipped','receipt-discovery-key':'skipped','receipt-discovery':'skipped','manual-new-business-stage-only':'failure'};
+ const jobs={total_count:5,jobs:Object.entries(names).map(([name,conclusion],i)=>({id:name==='manual-new-business-stage-only'?143922905300:i+1,name,conclusion,run_id:run.id,status:'completed',steps:[{name:'Verify current D1 daily reserve before ordinary stage update',number:9,status:'completed',conclusion:'success'},{name:'Dedicated approved stage action',number:10,status:'completed',conclusion:'failure'}]}))};
+ const q='2026-12-03T01:14:44.9765545Z ZS_APP_STAGE_RECEIPT_RECOVERY_QUOTA: {"rowsRead":352793,"rowsWritten":231,"withinReserve":true}';
+ const stop='2026-12-03T01:14:45.3332368Z ZS_APP_STAGE_NO_GO_RECEIPT_RECOVERY_MAIN_CHANGED';
+ const log=q+'\n'+stop+'\n##[error]Process completed with exit code 1.';
+ assert.equal(verifiedStop(run,jobs,log),true);
+ for(const bad of [q,q+'\n'+stop+'\n'+stop,log+'\nZS_APP_STAGE_RECEIPT_RECOVERY_PREFLIGHT: dispatched',log+'\nZS_APP_STAGE_RECEIPT_RECOVERY_SCHEMA_READY: 13',log.replace('MAIN_CHANGED','DDL_RESULT_UNKNOWN'),log.replace('withinReserve":true','withinReserve":false'),stop+'\n'+q])assert.throws(()=>verifiedStop(run,jobs,bad),/NOT_PROVEN/);
+ for(const altered of [{...run,run_attempt:2},{...run,head_sha:'b'.repeat(40)},{...run,conclusion:'success'}])assert.throws(()=>verifiedStop(altered,jobs,log),/NOT_PROVEN/);
+ assert.throws(()=>verifiedStop(run,{...jobs,total_count:6},log),/NOT_PROVEN/);
+ const env={GITHUB_REPOSITORY:repo,GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'push',GITHUB_RUN_ATTEMPT:'1',GITHUB_WORKFLOW_REF:repo+'/'+path+'@refs/heads/main',GITHUB_SHA:'a'.repeat(40),GITHUB_RUN_ID:'123',ZS_APP_STAGE_MODE:'update-schedule',ZS_APP_STAGE_RECEIPT_RECOVERY_V2:'20261203-receipt-recovery-v2-approved'};
+ const pr={number:845,merged:true,state:'closed',merge_commit_sha:env.GITHUB_SHA,base:{ref:'main',repo:{full_name:repo}},head:{ref:'fix/receipt-v2-activation-resume-20261203',repo:{full_name:repo}}};
+ const fresh={id:123,path,event:'push',workflow_id:run.workflow_id,run_attempt:1,head_sha:env.GITHUB_SHA,repository:{full_name:repo},head_branch:'main',status:'in_progress'};
+ const list={total_count:1,workflow_runs:[fresh]};
+ let count=0;const fetcher=async(url,opts)=>{assert.equal(opts.method,'GET');count++;const value=url.includes('/pulls/')?pr:url.includes('head_sha=')?list:url.includes('/jobs?')?jobs:run;return {ok:true,redirected:false,url:'https://api.github.com/',headers:{get:()=>null},json:async()=>value,text:async()=>log};};
+ const proof=await verifyResume(env,{fetcher,token:'fictional-token-for-test-only'});assert.equal(count,5);assert.ok(hasResumeProof({...env,ZS_APP_STAGE_RECEIPT_RESUME_PROOF:proof}));assert.equal(hasResumeProof({...env,GITHUB_RUN_ID:'124',ZS_APP_STAGE_RECEIPT_RESUME_PROOF:proof}),false);
+ for(const altered of [{...env,GITHUB_RUN_ATTEMPT:'2'},{...env,GITHUB_SHA:run.head_sha},{...env,GITHUB_EVENT_NAME:'workflow_dispatch'},{...env,GITHUB_REF:'refs/heads/other'}])await assert.rejects(()=>verifyResume(altered,{fetcher,token:'fictional-token-for-test-only'}),/NOT_PROVEN/);
+ assert.equal(count,5);
+ list.workflow_runs.push({...fresh,id:124,status:'completed'});list.total_count=2;await assert.rejects(()=>verifyResume(env,{fetcher,token:'fictional-token-for-test-only'}),/NOT_PROVEN/);list.workflow_runs.pop();list.total_count=1;pr.merge_commit_sha='c'.repeat(40);await assert.rejects(()=>verifyResume(env,{fetcher,token:'fictional-token-for-test-only'}),/NOT_PROVEN/);
+ console.log('Receipt activation resume: exact prior run/log, pre-DDL stop, new run proof, fail closed PASS');
 })().catch(e=>{console.error(e);process.exitCode=1;});

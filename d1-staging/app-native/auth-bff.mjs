@@ -693,7 +693,8 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchIm
   const group=errorPath.startsWith(P)?errorPath.slice(P.length).split('/')[0]:'';
   const newReason=['invalid_input','conflict','forbidden'].includes(code)&&Object.hasOwn(reasonByGroup,group)&&reasonByGroup[group].includes(e?.detail);
   const receiptStorageReason=group==='receipt'&&['result_unknown','unavailable'].includes(code)&&['RECEIPT_SHARING','RECEIPT_TARGET','RECEIPT_PERMISSION','RECEIPT_CHECK'].includes(e?.detail);
-  const detail=entryAssociationErrorDetail(tournamentEntryRoutes.get(errorPath),code,e?.detail)??(receiptStorageReason||newReason||['invalid_input','conflict'].includes(code)&&((errorPath.startsWith(P+'ledger')&&ledgerErrorDetails.includes(e?.detail))||(collectionRoutes.has(errorPath)&&collectionErrorDetails.includes(e?.detail))||(matchRoutes.has(errorPath)&&matchErrorDetails.includes(e?.detail))||(tournamentRoutes.has(errorPath)&&tournamentErrorDetails.includes(e?.detail))||(tournamentEntryRoutes.has(errorPath)&&entryErrorDetails.includes(e?.detail)))?e.detail:null);
+  const auditReason=errorPath===P+'developer/audit-history'&&code==='unavailable'&&['AUDIT_SCHEMA_READ','AUDIT_SCHEMA_STATE','AUDIT_HISTORY_READ','AUDIT_ROW_SHAPE','AUDIT_ROW_PROJECTION'].includes(e?.detail);
+  const detail=entryAssociationErrorDetail(tournamentEntryRoutes.get(errorPath),code,e?.detail)??(auditReason||receiptStorageReason||newReason||['invalid_input','conflict'].includes(code)&&((errorPath.startsWith(P+'ledger')&&ledgerErrorDetails.includes(e?.detail))||(collectionRoutes.has(errorPath)&&collectionErrorDetails.includes(e?.detail))||(matchRoutes.has(errorPath)&&matchErrorDetails.includes(e?.detail))||(tournamentRoutes.has(errorPath)&&tournamentErrorDetails.includes(e?.detail))||(tournamentEntryRoutes.has(errorPath)&&entryErrorDetails.includes(e?.detail)))?e.detail:null);
   return json(status,{ok:false,error:code,...(detail?{detail}:{})});
  }
 }

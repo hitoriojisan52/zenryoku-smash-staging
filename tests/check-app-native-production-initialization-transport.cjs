@@ -54,7 +54,8 @@ function mock({publicEnabled=false,previewEnabled=false,installed=null,routeUnkn
  const setup=(mode,opts={},extra={},permit)=>{const m=mock(opts),authorizations=[];const make=(kind=mode,allow=permit)=>createTransport({...env,...extra},kind,{fetcher:m.fetcher,proveMain:async()=>true,now:()=>now,authorizeMutation:async a=>{authorizations.push(a);assert.deepEqual(a.target,{accountId:account,workerId,databaseId});return allow?allow(a):true}});return {...m,authorizations,make,t:make()}};
  throws(()=>createTransport(env,'deploy',{proveMain:async()=>true}));
  throws(()=>createTransport(env,'close',{proveMain:async()=>true}));
- const a={pack,observed,quota,approval:'production-initialization-deploy'};
+ const combined={d1:quota,worker:{day:quota.day,observedAt:quota.observedAt,requests:0,withinReserve:true}};
+ const a={pack,observed,quota:combined,approval:'production-initialization-deploy'};
  let m=setup('deploy');eq(await m.t.uploadClosed(a),true);eq(m.calls.filter(([method])=>method!=='GET').map(x=>x[0]),['PUT']);eq(m.authorizations.map(x=>x.operation),['closed-upload']);
  m=setup('deploy',{loseUpload:true});await reject(()=>m.t.uploadClosed(a),/RESULT_UNKNOWN_NO_RETRY/);eq(m.calls.filter(([method])=>method!=='GET').map(x=>x[0]),['PUT']);eq(m.authorizations.length,1);
  for(const opts of [{routeUnknown:true},{publicEnabled:true},{installed:pack}]){m=setup('deploy',opts);await reject(()=>m.t.uploadClosed(a),/ROUTES_UNKNOWN|TARGET_CHANGED/);eq(m.calls.filter(([method])=>method!=='GET').length,0)}
@@ -63,7 +64,16 @@ function mock({publicEnabled=false,previewEnabled=false,installed=null,routeUnkn
  m=setup('close',{installed:pack,publicEnabled:true});eq(await m.t.closePublic(close),true);eq(m.calls.filter(([method])=>method!=='GET').map(x=>x[0]),['PATCH']);await reject(()=>m.t.replaceClosed(close),/MUTATION_REPEAT_NO_RETRY/);eq(m.calls.filter(([method])=>method!=='GET').map(x=>x[0]),['PATCH']);eq(await m.make('close').replaceClosed(close),true);eq(m.calls.filter(([method])=>method!=='GET').map(x=>x[0]),['PATCH','PUT']);eq(m.authorizations.map(x=>x.operation),['close-route','replace-closed']);
  m=setup('close',{installed:pack,publicEnabled:true,loseClose:true});await reject(()=>m.t.closePublic(close),/RESULT_UNKNOWN_NO_RETRY/);eq(m.calls.filter(([method])=>method!=='GET').length,1);
  m=setup('close',{installed:pack,publicEnabled:true});await reject(()=>m.t.replaceClosed(close),/CLOSE_ROUTE_FIRST/);eq(m.calls.filter(([method])=>method!=='GET').length,0);
- m=setup('deploy');await reject(()=>m.t.uploadClosed({...a,quota:{...quota,rowsRead:3450000}}),/QUOTA/);eq(m.calls.length,0);
+ m=setup('deploy');await reject(()=>m.t.uploadClosed({...a,quota:{...combined,d1:{...quota,rowsRead:3450000}}}),/QUOTA/);eq(m.calls.length,0);
+ for(const q of [quota,{d1:quota},{...combined,worker:{...combined.worker,requests:69000}},{...combined,worker:{...combined.worker,withinReserve:false}},{...combined,worker:{...combined.worker,observedAt:new Date(now-1).toISOString()}}]){
+  m=setup('deploy');await reject(()=>m.t.uploadClosed({...a,quota:q}),/QUOTA|WORKER_RESERVE/);eq(m.calls.length,0);eq(m.authorizations.length,0);
+ }
+ // A permit can take time to verify. Even if it succeeds, stale quota must
+ // stop before the PUT. No second operation may consume the same transport.
+ let time=now,permitCalls=0;const late=mock();
+ const lateTransport=createTransport(env,'deploy',{fetcher:late.fetcher,proveMain:async()=>true,now:()=>time,authorizeMutation:async()=>{permitCalls++;time=now+300001;return true}});
+ await reject(()=>lateTransport.uploadClosed(a),/QUOTA/);eq(permitCalls,1);eq(late.calls.filter(x=>x[0]!=='GET').length,0);
+ time=now;await reject(()=>lateTransport.uploadClosed(a),/MUTATION_REPEAT_NO_RETRY/);eq(permitCalls,1);eq(late.calls.filter(x=>x[0]!=='GET').length,0);
  const zoneScope={ZS_APP_PROD_ZONE_SCOPE_CONFIRMED:'true',ZS_APP_PROD_ZONE_READ_TOKEN:token};
  m=setup('deploy',{missingScript:true},zoneScope);eq(await m.t.uploadClosed(a),true);eq(m.calls.filter(x=>x[0]!=='GET').map(x=>x[0]),['PUT']);
  m=setup('inspect',{routeUnknown:true},zoneScope);eq((await m.t.surface()).routesEmpty,true);

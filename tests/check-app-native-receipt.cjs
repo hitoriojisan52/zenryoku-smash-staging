@@ -187,10 +187,11 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
  await changeLedger({...args,now:recoveryNow,body:{action:'add',kind:'reimbursement',rowId:recoveryRow,operationId:'OP-RECOVERY-ADD-01',date:'2026-12-03',item:'架空復旧',payee:'架空',amount:50}});
  const rejectedBody={...b,rowId:recoveryRow,expectedVersion:row(recoveryRow).version,operationId:'OP-RECOVERY-V2-01'};
  const {createReceiptGasStore}=await import('../d1-staging/app-native/receipt-gas-store.mjs'),crypto=require('node:crypto'),testKey='f'.repeat(64);
- const verify=createReceiptGasStore({url:'https://script.google.com/macros/s/'+'x'.repeat(40)+'/exec',key:testKey,fetcher:()=>{throw Error('network forbidden');}}).verifyNoSaveProof;
+ const verifier=createReceiptGasStore({url:'https://script.google.com/macros/s/'+'x'.repeat(40)+'/exec',key:testKey,fetcher:()=>{throw Error('network forbidden');}}),verify=verifier.verifyNoSaveProof;
  const makeProof=p=>{const reason='RECEIPT_SHARING';return {protocol:2,status:'not_saved',marker:p.marker,requestHash:p.requestHash,reason,proofMac:crypto.createHmac('sha256',testKey).update('zs-receipt-no-save-v2\n'+JSON.stringify([2,p.marker,p.requestHash,reason])).digest('hex')};};
- let mode='reject',lastProof=null,v2Calls=0;
- const v2store={...store,probeV2:async()=>({ready:true,protocol:2}),verifyNoSaveProof:verify,createV2:async p=>{v2Calls++;lastProof=makeProof(p);if(mode==='lost')throw Error('response lost');if(mode==='success')return store.create(p);return lastProof;},observeV2:async()=>mode==='unknown'?{status:'unknown'}:lastProof};
+ const storedProof=(p,f)=>{const meta={fileName:p.fileName,mimeType:p.mimeType,size:p.size,sha256:p.sha256};return {protocol:2,status:'stored',marker:p.marker,requestHash:p.requestHash,meta,verifiedFile:f,proofMac:crypto.createHmac('sha256',testKey).update('zs-receipt-stored-v2\n'+JSON.stringify([2,p.marker,p.requestHash,f.fileId,meta])).digest('hex')};};
+ let mode='reject',lastProof=null,lastStored=null,v2Calls=0;
+ const v2store={...store,probeV2:async()=>({ready:true,protocol:2}),verifyNoSaveProof:verify,verifyStoredProof:verifier.verifyStoredProof,createV2:async p=>{v2Calls++;lastProof=makeProof(p);if(mode==='lost')throw Error('response lost');if(mode==='success')return store.create(p);if(mode==='lost-after-write'){const a=await store.create(p);lastStored=storedProof(p,a.verifiedFile);throw Error('response lost after save');}return lastProof;},observeV2:async()=>mode==='unknown'?{status:'unknown'}:mode==='stored'?lastStored:mode==='tampered-stored'?{...lastStored,proofMac:'0'.repeat(64)}:lastProof};
  const v2args={...args,now:recoveryNow,receiptRecoveryV2:true,store:v2store},beforeV2=row(recoveryRow);
  await assert.rejects(()=>uploadReceipt({...v2args,body:rejectedBody}));assert.equal(v2Calls,0);
  const beforeDDL=inventory();assert.equal(beforeDDL.length,10);s.exec('BEGIN');try{for(const sql of plan(beforeDDL))s.exec(sql);s.exec('COMMIT');}catch(e){s.exec('ROLLBACK');throw e;}
@@ -208,6 +209,27 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
  assert.equal((await readReceipt({...args,body:{rowId:recoveryRow}})).data.base64,b.base64);
  assert.equal((await verifyReceiptCustody(db,row(recoveryRow),{...args,external:true})).files.length,1);
  assert.equal((await lookup(savedBody)).data.status,'committed');
+ // A new V2 replacement's external save succeeds, but response is lost.
+ const pendingStored={...savedBody,expectedVersion:row(recoveryRow).version,operationId:'OP-RECOVERY-V2-04'},previous=row(recoveryRow),oldCount=count;
+ mode='lost-after-write';await assert.rejects(()=>uploadReceipt({...v2args,body:pendingStored}));assert.equal(count,oldCount+1);assert.equal(v2Calls,4);assert.deepEqual(row(recoveryRow),previous);
+ mode='tampered-stored';await assert.rejects(()=>lookup(pendingStored));assert.deepEqual(row(recoveryRow),previous);
+ mode='stored';await assert.rejects(()=>lookupReceipt({...v2args,verifiedLineSubject:ordinary,body:{operationId:pendingStored.operationId,rowId:recoveryRow,expectedVersion:pendingStored.expectedVersion}}));assert.deepEqual(row(recoveryRow),previous);
+ assert.equal((await lookup({...pendingStored,expectedVersion:pendingStored.expectedVersion+1})).data.status,'unknown');
+ const realProof=lastStored;lastStored=storedProof({...realProof.meta,marker:realProof.marker,requestHash:realProof.requestHash},{...realProof.verifiedFile,fileId:previous.receipt_file_id});await assert.rejects(()=>lookup(pendingStored));lastStored=realProof;
+ // A validly signed proof with wrong bytes or another row's attached ID
+ // must not release the pending claim even if the filename matches.
+ lastStored={...realProof,verifiedFile:{...realProof.verifiedFile,base64:Buffer.from('%PDF-1.4\\nwrong bytes').toString('base64')}};await assert.rejects(()=>lookup(pendingStored));lastStored=realProof;
+ lastStored=storedProof({...realProof.meta,marker:realProof.marker,requestHash:realProof.requestHash},{...realProof.verifiedFile,fileId:custody.files[1].fileId});await assert.rejects(()=>lookup(pendingStored));lastStored=realProof;
+ assert.deepEqual(row(recoveryRow),previous);
+ let lostCommit=false;
+ const lostCommitDb={...db,async batch(stmts){const v=await db.batch(stmts);if(!lostCommit&&row(recoveryRow).version===previous.version+1){lostCommit=true;throw Error('fictional D1 commit response lost');}return v;}};
+ await assert.rejects(()=>lookupReceipt({...v2args,db:lostCommitDb,body:{operationId:pendingStored.operationId,rowId:recoveryRow,expectedVersion:pendingStored.expectedVersion}}));assert.ok(lostCommit);
+ assert.equal(row(recoveryRow).version,previous.version+1);assert.equal(count,oldCount+1);
+ const recovered=await lookup(pendingStored);assert.equal(recovered.data.status,'committed');assert.equal(recovered.data.result.replaced,true);assert.equal(row(recoveryRow).version,previous.version+1);assert.equal(row(recoveryRow).balance_yen,previous.balance_yen);assert.equal(row(recoveryRow).expense_yen,previous.expense_yen);assert.equal(count,oldCount+1);
+ assert.deepEqual(await lookup(pendingStored),recovered);assert.deepEqual((await uploadReceipt({...v2args,body:pendingStored})).data,recovered.data.result);assert.equal(v2Calls,4);assert.equal(count,oldCount+1);
+ assert.equal((await verifyReceiptCustody(db,row(recoveryRow),{...args,external:true})).files.length,2);
+ assert.equal((await lookupReceipt({...v2args,body:{operationId:other.operationId,rowId:other.rowId,expectedVersion:other.expectedVersion}})).data.status,'unknown');
+ console.log('Receipt V2 positive recovery: original actor, signed file, atomic attach CAS, no resend, unchanged finance, legacy pending retained PASS');
  assert.throws(()=>s.exec("UPDATE ledger_rows SET version=version+1 WHERE row_id='R-SYN-00000002'"),/RECEIPT_PENDING/);
  const afterAudit=s.prepare("SELECT * FROM operation_audit WHERE operation IN ('receipt.claim','receipt.attach','receipt.abort','receipt.trash.claim','receipt.trash.done','ledger.change')").all(),afterRows=s.prepare('SELECT row_id,kind,status,version,receipt_file_id FROM ledger_rows').all();
  assert.equal((await verifyReceiptWitness({...witnessInput,ledgers:afterRows,audits:afterAudit,trashGuardsInstalled:true})).pending,1);

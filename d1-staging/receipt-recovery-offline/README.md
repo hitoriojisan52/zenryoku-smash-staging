@@ -16,3 +16,9 @@
 
 ## GEN7 統合・配備判定（2026-12-03）
 GEN6 `2b4bc90425ee1e62fa4ce3bfb327887ffd68f125` CI6/6成功、実ソース架空DB/署名GAS/Chromium、原子DDL/rollback、#835履歴整合。実機・実配備とは区別。検証専用の一回限りactivationのみ（最新main、厳格70%/NO_DATA、予約余裕、署名V2 probe、10→13完全一致、Time Travel bookmark、業務snapshot一致、専用binding）。既存データ変更・旧pending解除・本番反映は行わない。保存済未添付は別途厳密な復旧経路と別承認。実配備の成否は実ログで確認する。
+
+## GEN9 pre-DDL stop recovery
+#842 integrated 1aec7dad; GAS/Pages success; Worker run47009166072/job143922905300 failed at RECEIPT_RECOVERY_MAIN_CHANGED before DDL, quota 352793 reads/231 writes within reserve. Retire original activation marker; new resume marker requires exact original run/job/log positive evidence bound to fresh run/SHA before any remote action. Fresh exact 10 triggers, no V2 history, flag absent, signed v2, latest main, quota and transactional checks unchanged. No old-run rerun, actual data repair, or prod. #840 ordinary recovery remains separate.
+
+## GEN10 positive recovery isolated candidate
+Stage V2 only, original actor lookup completes same original intended upload with signed positive file evidence, script lock, complete trash-inclusive search twice, current ACL, independent content digest, exact prior custody and pending claim CAS. No external write, no new authority, no V1 resolution. Actual data changes separately approved; no merge/deploy while #845 result unknown. Normal production GAS bytes identical. Capacity warning/retention remain separate; no expiry of uncertain fences.
