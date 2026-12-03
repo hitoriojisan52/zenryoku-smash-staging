@@ -31,3 +31,6 @@ GEN8 CI4/4（47062401181/01338/01234/01191）成功。実際の生成UIのform/g
 GEN9初回CI3/4、業務47064157665/job144106731637は追加ブラウザfixtureに実関数updateLedgerAmountValidity_の読込漏れ（header立替ループ通過後のledger submitでReferenceError）。GEN10で生成済み実入力検証関数をfixtureに組み込み再検証。本体変更なし。
 
 GEN10 CI3/4、業務47064577015/job144108172372は架空画面で初期表示のupdateEditorKindを呼ばず、非表示一般収支入力のvalidityが残りaddのフォーム送信が止まった。GEN11で実関数をfixtureに組込み、必須項目と非表示入力の状態も検証。アプリ本体変更なし。GEN9/10ともヘッダの立替精算9ケース完走後に停止。最新CI別記録。先行#872へ最新配備証跡の依存連絡 comment-7371963693。
+
+## GEN12 初回切替実行器（独立候補）
+GEN11 CI4/4、job144109229363で生成画面3導線・exact guard/rollback/witness PASS。先行#872 GEN30 CI2/2も成功、未統合。実行器runOptionalActivationは既存stage runnerの検証済adapterのみ利用する候補。main/push/初回/対象channel/origin/既存ordinary scope、先行版証明、共有枠/排他、回復点、既存16+finance3の厳密定義・業務snapshot・旧pendingゼロ→flag単回→旧upload拒否/版確認→atomic DDL単回→exact 3追加・前後照合。結果不明時自動再送なし。実SQLite+架空外部adapterで中断/正常/再実行拒否回帰追加。先行#872の配備実績が未確定のため実workflowからの起動・固定先行run証明・実adapter接続は未実施。実配備・DDL・本番なし。共有予測欠測では起動しない。GEN12 CI別判定。

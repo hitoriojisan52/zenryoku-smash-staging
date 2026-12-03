@@ -352,10 +352,14 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
   const attach=(r,extra={})=>attachOptionalReceipt({...opt,body:{operationId:r.operationId,rowId:r.rowId,ticket:r.ticket},...extra});
   await assert.rejects(()=>stage(body('OP-OPTIONAL-NO-GUARD')));
   const {optionalInventorySql,optionalSchemaState,optionalActivationPlan}=require('../scripts/optional-receipt-deployment.cjs'),optInventory=()=>s.prepare(optionalInventorySql).all();
-  const beforeOptional=inventory(),activationArgs={receipt:beforeOptional,optional:optInventory(),flagOn:true,probeV2:{ready:true,protocol:2},probeClose:{ready:true,protocol:1,permanentFence:true}};
+  const {financeRecoveryDefinitions}=await import('../d1-staging/app-native/finance-recovery.mjs');
+  for(const d of financeRecoveryDefinitions)s.exec(d.sql);
+  const finInventory=()=>s.prepare("SELECT name,sql FROM sqlite_master WHERE type='trigger' AND name LIKE 'tr_native_finance_close_%'").all();
+  const beforeOptional=inventory(),activationArgs={receipt:beforeOptional,finance:finInventory(),optional:optInventory(),flagOn:true,probeV2:{ready:true,protocol:2},probeClose:{ready:true,protocol:1,permanentFence:true}};
   assert.deepEqual(await optionalSchemaState(beforeOptional,optInventory()),{installed:false});
   await assert.rejects(()=>optionalActivationPlan({...activationArgs,receipt:beforeOptional.slice(1)}));
   await assert.rejects(()=>optionalActivationPlan({...activationArgs,flagOn:false}));
+  await assert.rejects(()=>optionalActivationPlan({...activationArgs,finance:[]}));
   await assert.rejects(()=>optionalActivationPlan({...activationArgs,probeV2:{ready:false,protocol:2}}));
   const activation=await optionalActivationPlan(activationArgs);
   const execute=items=>{s.exec('BEGIN');try{for(const x of items){const st=s.prepare(x.sql);if(x.sql.startsWith('SELECT '))assert.equal(st.get(...x.params).authorized,1);else st.run(...x.params);}s.exec('COMMIT');}catch(e){s.exec('ROLLBACK');throw e;}};
@@ -368,7 +372,33 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
    const first=activation[0];assert.throws(()=>s.prepare(first.sql).get(...first.params));
   }finally{s.exec('ROLLBACK TO optional_race; RELEASE optional_race');}
   assert.equal(optInventory().length,0);
-  execute(activation);assert.deepEqual(inventory(),beforeOptional);assert.equal(optInventory().length,3);
+  // Real SQLite plus mocked external actions exercises the one-attempt sequencer.
+  const deployment0=require('../scripts/optional-receipt-deployment.cjs');
+  const env={GITHUB_REPOSITORY:'hitoriojisan52/zenryoku-smash-staging',GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'push',GITHUB_RUN_ATTEMPT:'1',GITHUB_WORKFLOW_REF:'hitoriojisan52/zenryoku-smash-staging/.github/workflows/app-native-business-stage.yml@refs/heads/main',GITHUB_RUN_ID:'123',GITHUB_SHA:'a'.repeat(40),ZS_APP_STAGE_MODE:'update-schedule',ZS_APP_STAGE_SETUP_ACTIVATION:'20261124-schedule-test-approved',ZS_APP_STAGE_OPTIONAL_RECEIPT:'20261203-optional-receipt-approved'};
+  const ctx={account:'a'.repeat(32),id:'12345678-1234-1234-1234-123456789abc',d1Token:'fictional',channel:'2012771887',messaging:{channel:'2012782629'},origin:'https://zenryoku-smash-app-native-business-stage.fictional.workers.dev'};
+  const version0='12345678-1234-1234-1234-123456789abc',version1='12345678-1234-1234-1234-123456789abd';
+  const bflag=name=>({name,type:'plain_text',text:'true'}),priorBindings=['APP_NATIVE_RECEIPT_MANAGEMENT_ENABLED','APP_NATIVE_RECEIPT_RECOVERY_V2','APP_NATIVE_RECEIPT_LEGACY_CLOSE_ENABLED','APP_NATIVE_FINANCE_RECOVERY_ENABLED'].map(bflag);
+  let enabled=false,ddlCalls=0,flagCalls=0,events=[],fault='',quotaChecks=0;
+  const adapters={c:ctx,env,verifyRollout:async()=>env.GITHUB_SHA+':'+env.GITHUB_RUN_ID,assertMain:async()=>{},verifyQuota:async()=>{quotaChecks++;return fault!=='quota'&&!(fault==='late-quota'&&enabled)},observe:async()=>({schema:'ready',targetVerified:true,bindingsVerified:true,surface:{settings:{bindings:enabled?[...priorBindings,bflag(deployment0.flag)]:priorBindings}},receipt:inventory(),finance:finInventory(),optional:optInventory(),custody:{pending:fault==='old-pending'?1:0,trashPending:0},snapshot:fault==='changed'&&enabled?'b'.repeat(64):'a'.repeat(64),version:enabled?version1:version0}),bookmark:async()=>({bookmark:'fictional-bookmark'}),enableFlag:async()=>{flagCalls++;enabled=true;if(fault==='flag-lost')throw Error('flag result lost')},verifyGate:async()=>fault!=='gate',probe:async()=>({v2:activationArgs.probeV2,close:activationArgs.probeClose}),record:x=>events.push(x),fetcher:async(url,options)=>{ddlCalls++;assert.ok(url.endsWith('/d1/database/'+ctx.id+'/query'));const {batch}=JSON.parse(options.body);execute(batch);if(fault==='ddl-lost')throw Error('response lost');return {ok:true,redirected:false,json:async()=>({success:true,result:batch.map(x=>({success:true,results:x.sql.startsWith('SELECT ')?[{authorized:1}]:[]}))})}}};
+  for(const [f,flags] of [['quota',0],['old-pending',0],['flag-lost',1],['changed',1],['gate',1],['late-quota',1]]){
+   enabled=false;flagCalls=ddlCalls=quotaChecks=0;events=[];fault=f;
+   await assert.rejects(()=>deployment0.runOptionalActivation(adapters));assert.equal(flagCalls,flags,f);assert.equal(ddlCalls,0,f);assert.equal(optInventory().length,0,f);
+  }
+  enabled=false;flagCalls=ddlCalls=0;events=[];fault='';
+  await assert.rejects(()=>deployment0.runOptionalActivation({...adapters,env:{...env,GITHUB_RUN_ATTEMPT:'2'}}));
+  await assert.rejects(()=>deployment0.runOptionalActivation({...adapters,verifyRollout:async()=>''}));
+  assert.equal(flagCalls,0);assert.equal(ddlCalls,0);
+  // Commit then lose DDL response: no second dispatch, no blind rollback.
+  fault='ddl-lost';await assert.rejects(()=>deployment0.runOptionalActivation(adapters));
+  assert.equal(flagCalls,1);assert.equal(ddlCalls,1);assert.equal(optInventory().length,3);assert.deepEqual(events,['FLAG_DISPATCH','DDL_DISPATCH']);
+  await assert.rejects(()=>deployment0.runOptionalActivation(adapters));assert.equal(flagCalls,1);assert.equal(ddlCalls,1);
+  // Fixture-only reset to prove a complete normal attempt. Production never drops guards.
+  for(const d of optionalReceiptDefinitions)s.exec('DROP TRIGGER '+d.name);
+  enabled=false;flagCalls=ddlCalls=quotaChecks=0;events=[];fault='';
+  assert.deepEqual(await deployment0.runOptionalActivation(adapters),{ready:true,version:version1});
+  assert.equal(flagCalls,1);assert.equal(ddlCalls,1);assert.deepEqual(events,['FLAG_DISPATCH','DDL_DISPATCH','READY']);
+  assert.deepEqual(inventory(),beforeOptional);assert.deepEqual(finInventory(),activationArgs.finance);assert.equal(optInventory().length,3);
+  console.log('Optional activation sequencer: verified prior rollout, quota, pending, flag-first, atomic DDL, lost response no resend, exact readback PASS');
   assert.deepEqual(await optionalSchemaState(inventory(),optInventory()),{installed:true});
   await assert.rejects(()=>optionalActivationPlan({...activationArgs,optional:optInventory()}));
   await assert.rejects(()=>optionalSchemaState(inventory(),optInventory().slice(1)));
