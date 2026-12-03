@@ -70,17 +70,19 @@ function buildPlan(){
   return {batch,expected,digest:crypto.createHash('sha256').update(stable(batch)).digest('hex')};
  }finally{db.close();replay.close()}
 }
-function validate(env,mode){
- if(!['inspect','apply','probe-apply'].includes(mode)||env.GITHUB_REPOSITORY!==repo||env.GITHUB_REF!=='refs/heads/main'||env.GITHUB_EVENT_NAME!=='workflow_dispatch'||env.GITHUB_RUN_ATTEMPT!=='1'||!/^[a-f0-9]{40}$/.test(env.GITHUB_SHA||'')||env.GITHUB_SHA!==env.ZS_APP_PROD_EXPECTED_SHA)fail('EXACT_MAIN_ONLY');
+const {isReadOnlyAuthorized}=require('./app-native-production-initialization-auto.cjs');
+function validate(env,mode,readOnlyAuthorization){
+ if(!['inspect','apply','probe-apply'].includes(mode)||env.GITHUB_REPOSITORY!==repo||env.GITHUB_REF!=='refs/heads/main'||(env.GITHUB_EVENT_NAME!=='workflow_dispatch'&&!(mode==='inspect'&&isReadOnlyAuthorized(env,readOnlyAuthorization)))||env.GITHUB_RUN_ATTEMPT!=='1'||!/^[a-f0-9]{40}$/.test(env.GITHUB_SHA||'')||env.GITHUB_SHA!==env.ZS_APP_PROD_EXPECTED_SHA)fail('EXACT_MAIN_ONLY');
  if(env.ZS_APP_PROD_FREE_CONFIRMED!=='true'||env.ZS_APP_PROD_SCOPE_CONFIRMED!=='true'||!/^[a-f0-9]{32}$/.test(env.ZS_APP_PROD_ACCOUNT_ID||'')||env.ZS_APP_PROD_ACCOUNT_ID==='5817f07a73dbb56011012074ce1b11c5'||!/^\S{20,500}$/.test(env.ZS_APP_PROD_BOOTSTRAP_TOKEN||''))fail('TARGET_CONFIG');
  if(mode==='apply'&&env.ZS_APP_PROD_SCHEMA_APPROVAL!==approval)fail('APPROVAL');
  if(mode==='probe-apply'&&(env.ZS_APP_PROD_SCHEMA_APPROVAL!==probeApproval||env.GITHUB_RUN_NUMBER!==probeRunNumber||!/^\S{20,500}$/.test(env.ZS_APP_PROD_ANALYTICS_TOKEN||'')))fail('PROBE_SCOPE');
  return {account:env.ZS_APP_PROD_ACCOUNT_ID,token:env.ZS_APP_PROD_BOOTSTRAP_TOKEN};
 }
-async function run(env,mode,{fetcher=fetch,proveMain,quotaCheck=checkQuota,plan=buildPlan(),report=()=>{},now=Date.now,expectedDatabaseId}={}){
+async function run(env,mode,{fetcher=fetch,proveMain,quotaCheck=checkQuota,plan=buildPlan(),report=()=>{},now=Date.now,expectedDatabaseId,readOnlyAuthorization}={}){
  // Initialization-only binding: never authorize apply/probe through this adapter.
  if(expectedDatabaseId!==undefined&&(mode!=='inspect'||!uuid.test(expectedDatabaseId||'')))fail('INSPECT_TARGET_SCOPE');
- const c=validate(env,mode);if(typeof proveMain!=='function'||!await proveMain(env.GITHUB_SHA))fail('MAIN_CHANGED');
+ if(readOnlyAuthorization!==undefined&&(mode!=='inspect'||!uuid.test(expectedDatabaseId||'')||!isReadOnlyAuthorized(env,readOnlyAuthorization)))fail('INSPECT_TARGET_SCOPE');
+ const c=validate(env,mode,readOnlyAuthorization);if(typeof proveMain!=='function'||!await proveMain(env.GITHUB_SHA))fail('MAIN_CHANGED');
  report('PLAN',{digest:plan.digest,tables:plan.expected.tables.length,objects:plan.expected.objects.length,statements:plan.batch.length,budget});
  async function api(method,p,body,{write=false}={}){
   let res,b;try{res=await fetcher('https://api.cloudflare.com/client/v4/accounts/'+c.account+p,{method,redirect:'manual',headers:{authorization:'Bearer '+c.token,'content-type':'application/json'},...(body?{body:stable(body)}:{}),signal:AbortSignal.timeout(write?45000:15000)});b=await res.json()}catch{fail(write?'RESULT_UNKNOWN':'READ_UNAVAILABLE')}
