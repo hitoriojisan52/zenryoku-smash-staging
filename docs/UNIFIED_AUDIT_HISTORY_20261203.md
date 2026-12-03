@@ -26,3 +26,7 @@
 
 ## GEN2 続行（2026-12-03）
 第3候補 d36fb53 CI4/4成功。main c6bbdad7/#836、#840通常配備復旧と#839領収書候補を確認。productionSchemaPartsはoptional entry schemaを意図的に含まない。既存の本番DDL fingerprint・休止設定を変更せず、許可済み名前だけのpragma_table_listで全欠落と完全存在を区別し、部分欠落は失敗扱い。既存記録が残る休止環境でも閲覧可能。取得対象分類以外のテーブルを検索しない、ページcursorの時刻条件を単純化、利用者一覧のactor別MAXを1回の集約へ変更。新規テーブル/索引/履歴二重記録なし。架空DBの既存回帰に正本の空本番schemaとentry候補schemaでの読取検査、schema部分欠落拒否を追加。通知処理状態を分類・成功/失敗/結果不明に分け、receipt claimを完了とみなさない。実D1のrows_read/索引必要性・既存配備復旧、全機能の過去未記録イベントの網羅性は別判定。実配備/本番操作なし。
+
+### GEN2 性能モデル・CI修正
+- ローカルSQLite 3.46.1、50名・週1回52回・1人月25回ガチャ仮定。core 5,200 / draw 15,000 / ticket 2,600。簡略同形SQL（全結合・他source省略）のVM命令100刻み比較: member一覧 1,056,300→95,400（結果同値、約91%削減）。all/all 146,200、all/smash 108,900、member/all 35,700、member/smash 2,800。仮想時刻・actor時刻索引では各5,000/2,800/3,600/1,200（全結果同値）。現行索引なし全件scanが残るため、実D1 rows_readとは区別。通常操作の索引書込増加・既存本番schema固定/検証DDL手順を踏まえ、索引は自動導入しない。利用者一覧単回集計・不要分類scan排除は実候補。
+- 58893169 CI3/4。業務47003547718は新テストがentry schedule migrationを省略したため失敗。既存tournament-entry-deployment-witness.migrationSql()の順序を再利用するよう修正。空本番schemaの読取検査までは通過。修正後CI未確認。別タスク#840の復旧ゲート・実枠・並行本番を確認するまではDraft維持。実環境操作なし。

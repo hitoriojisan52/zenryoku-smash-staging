@@ -75,7 +75,7 @@ const {DatabaseSync}=require('node:sqlite');
  for(const scope of ['member','all','system'])for(const group of ['all','smash','tournament','notification','other']){const req={...request,scope,memberId:scope==='member'?'MEM-1':null,group};const query=buildAuditV2Query({},req,now,false);if(query.sql){assert(!query.tables.some(x=>x.startsWith('app_entry_')));assert.equal(real.prepare(query.sql).all(...query.args).length,0);}}
  // Adding the real entry schema to the same offline DB proves optional stage compatibility.
  real.exec(fs.readFileSync('d1-staging/app-native/tournament-entry-schema-candidate.sql','utf8'));
- real.exec(fs.readFileSync('d1-staging/app-native/tournament-entry-guidance-notice-migration-candidate.sql','utf8'));
+ real.exec('BEGIN');real.exec(require('../scripts/tournament-entry-deployment-witness.cjs').migrationSql());real.exec('COMMIT');
  assert.equal(auditEntrySchemaState(real.prepare(auditEntrySchemaQuery()).all()),true);
  for(const scope of ['member','all','system']){const q=buildAuditV2Query({}, {...request,scope,memberId:scope==='member'?'MEM-1':null},now,true);assert.equal(real.prepare(q.sql).all(...q.args).length,0);}
  real.close();
