@@ -75,8 +75,8 @@ function receiptRecoveryFromSurface(surface){
 }
 function recoveryActivationRequest(env,mode){
  const flag=env.ZS_APP_STAGE_RECEIPT_RECOVERY_V2;if(!flag)return false;
- const scope={...env};delete scope.ZS_APP_STAGE_RECEIPT_RECOVERY_V2;
- if(flag!=='20261203-receipt-recovery-v2-approved'||env.GITHUB_EVENT_NAME!=='push'||!require('./ordinary-stage-recovery.cjs').ordinaryUpdateScopeAllowed(scope,mode)||env.ZS_RECEIPT_RECOVERY_DIAGNOSE)fail('RECEIPT_RECOVERY_ACTIVATION_SCOPE');
+ const scope={...env};delete scope.ZS_APP_STAGE_RECEIPT_RECOVERY_V2;delete scope.ZS_APP_STAGE_RECEIPT_RESUME_PROOF;
+ if(flag!=='20261203-receipt-recovery-v2-approved'||!require('./receipt-recovery-resume.cjs').hasResumeProof(env)||env.GITHUB_EVENT_NAME!=='push'||!require('./ordinary-stage-recovery.cjs').ordinaryUpdateScopeAllowed(scope,mode)||env.ZS_RECEIPT_RECOVERY_DIAGNOSE)fail('RECEIPT_RECOVERY_ACTIVATION_SCOPE');
  return true;
 }
 function requireRecoveryReady({enabled,state,probe}){
