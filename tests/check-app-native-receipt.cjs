@@ -22,7 +22,12 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
   const journal={path:'ledger/change',operationId:'OP-SYN-FIN-CLOSE-01',rowId:'O-SYN-FIN-NEW',action:'add'};
   const inspect=j=>inspectFinanceRecovery({...args,body:{journal:j}});
   await assert.rejects(()=>inspect(journal)); // no immutable guards
-  for(const d of financeRecoveryDefinitions)s.exec(d.sql);
+  const deploy=require('../scripts/finance-recovery-deployment.cjs'),inv=()=>s.prepare(deploy.namespaceSql).all();
+  assert.equal(deploy.financeSchemaState(inv()).installed,false);
+  const plan=deploy.financeActivationPlan(inv());
+  const activate=items=>{s.exec('BEGIN');try{for(const x of items){const st=s.prepare(x.sql);if(x.sql.startsWith('SELECT '))assert.equal(st.get(...x.params).authorized,1);else st.run(...x.params);}s.exec('COMMIT');}catch(e){s.exec('ROLLBACK');throw e;}};
+  const bad=plan.slice();bad.splice(2,0,{sql:"SELECT json_extract('broken','$.x')",params:[]});assert.throws(()=>activate(bad));assert.equal(inv().length,0);
+  activate(plan);assert.equal(inv().length,3);assert.throws(()=>deploy.financeActivationPlan(inv()));
   assert.equal(financeRecoverySchemaMatches(s.prepare("SELECT name,sql FROM sqlite_master WHERE type='trigger' AND name LIKE 'tr_native_finance_close_%'").all()),true);
   const p=(await inspect(journal)).data;assert.equal(p.status,'no_matching_record');
   const b={journal,observedAt:p.observedAt,proof:p.proof,confirm:'close_finance_unknown'};
@@ -33,6 +38,8 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
   assert.equal((await closeFinanceRecovery({...args,body:b})).data.status,'closed_unknown');
   assert.equal((await closeFinanceRecovery({...args,body:b})).data.status,'closed_unknown');
   assert.equal((await inspect(journal)).data.status,'closed_unknown');
+  const {verifyFinanceClosureEvidence}=await import('../d1-staging/app-native/finance-recovery.mjs'),evidence=s.prepare('SELECT * FROM operation_audit WHERE operation_id=?').get(journal.operationId);
+  assert.equal(await verifyFinanceClosureEvidence(evidence,args.auditHmacKey),true);assert.equal(await verifyFinanceClosureEvidence({...evidence,result_json:JSON.stringify({...JSON.parse(evidence.result_json),resultHash:'0'.repeat(64)})},args.auditHmacKey),false);
   assert.equal(snap(),before);
   assert.throws(()=>s.prepare("DELETE FROM operation_audit WHERE operation_id=?").run(journal.operationId));
   assert.throws(()=>s.prepare("UPDATE operation_audit SET operation='ledger.change' WHERE operation_id=?").run(journal.operationId));

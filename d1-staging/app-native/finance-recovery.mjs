@@ -40,7 +40,7 @@ async function classify(key,m,n,a){
  if(!a)return 'no_matching_record';
  let v;try{v=JSON.parse(a.result_json);}catch{return 'unverifiable';}
  if(a.operation==='finance.close'){
-  if(a.actor_member_id!==m||a.target_id!==n.target||v?.protocol!==1||v.status!=='closed_unknown'||v.originalActor!==null||v.operationId!==n.operationId||v.target!==n.target||v.mode!==n.mode||v.action!==n.action||!hex(v.resultHash)||v.resultHash!==await digest(key,m,n,a.timestamp_raw))return 'unverifiable';
+  if(a.actor_member_id!==m||a.operation_id!==n.operationId||a.target_id!==n.target||Object.keys(v||{}).length!==8||!Number.isFinite(Date.parse(a.timestamp_raw))||v?.protocol!==1||v.status!=='closed_unknown'||v.originalActor!==null||v.operationId!==n.operationId||v.target!==n.target||v.mode!==n.mode||v.action!==n.action||!hex(v.resultHash)||v.resultHash!==await digest(key,m,n,a.timestamp_raw))return 'unverifiable';
   return 'closed_unknown';
  }
  if(a.operation!==n.mode||a.actor_member_id!==m||a.target_id!==n.target||!hex(v?.requestHash)||v.response?.operationId!==n.operationId)return 'unverifiable';
@@ -49,24 +49,33 @@ async function classify(key,m,n,a){
  const [p,person]=n.target.split('|');
  return x.practiceId===p&&(!person||x.participantId===person)?'committed':'unverifiable';
 }
+export async function verifyFinanceClosureEvidence(a,key){
+ try{
+  const v=JSON.parse(a.result_json),mode=v?.mode;
+  const [practiceId,participantId]=String(a.target_id||'').split('|');
+  const p=mode==='ledger.change'?{path:'ledger/change',operationId:a.operation_id,rowId:a.target_id,action:v.action}:{path:mode==='cash.save'?'cash/save':mode,operationId:a.operation_id,practiceId,...(['payment','category'].includes(mode)?{participantId}:{})};
+  const n=normalizeFinanceRecovery(p);
+  return typeof a.actor_member_id==='string'&&row(a.actor_member_id)&&await classify(key,a.actor_member_id,n,a)==='closed_unknown';
+ }catch{return false;}
+}
 function exact(b,keys){if(!b||Array.isArray(b)||Object.keys(b).length!==keys.length||keys.some(k=>!Object.hasOwn(b,k)))fail('invalid_input');}
 export async function inspectFinanceRecovery({db,verifiedLineSubject:sub,body,now,auditHmacKey:key,financeRecoveryEnabled=false}={}){
  if(!financeRecoveryEnabled)fail('forbidden');exact(body,['journal']);const n=normalizeFinanceRecovery(body.journal),m=await admin(db,sub);await schema(db);
  const [,a]=await batch(db,[auth(db,sub,m),audit(db,n.operationId)]);if(!Array.isArray(a.results)||a.results.length>1)fail('unavailable');
  const status=await classify(key,m,n,a.results[0]);
  const at=now.toISOString();
- return done({status,...(status==='no_matching_record'?{observedAt:at,proof:await proof(key,m,n,at)}:{})});
+ return done({status,...n,...(status==='no_matching_record'?{observedAt:at,proof:await proof(key,m,n,at)}:{})});
 }
 export async function closeFinanceRecovery({db,verifiedLineSubject:sub,body,now,auditHmacKey:key,financeRecoveryEnabled=false}={}){
  if(!financeRecoveryEnabled)fail('forbidden');exact(body,['journal','observedAt','proof','confirm']);const n=normalizeFinanceRecovery(body.journal),m=await admin(db,sub);await schema(db);
  const observed=Date.parse(body.observedAt);
  if(body.confirm!=='close_finance_unknown'||!Number.isFinite(observed)||observed>now.getTime()||now.getTime()-observed>300000||!hex(body.proof)||body.proof!==await proof(key,m,n,body.observedAt))fail('invalid_input');
  const prior=await audit(db,n.operationId).first(),status=await classify(key,m,n,prior);
- if(prior){await batch(db,[auth(db,sub,m)]);if(!['committed','closed_unknown'].includes(status))fail('conflict');return done({status});}
+ if(prior){await batch(db,[auth(db,sub,m)]);if(!['committed','closed_unknown'].includes(status))fail('conflict');return done({status,...n});}
  const at=now.toISOString(),v={protocol:1,status:'closed_unknown',originalActor:null,operationId:n.operationId,target:n.target,mode:n.mode,action:n.action,resultHash:await digest(key,m,n,at)};
  // Existing business writers require the same operation ID absent inside their
  // transaction; the primary key arbitrates even when a delayed write races us.
  // Never update/delete prior audit or any finance row.
  await batch(db,[auth(db,sub,m),check(db,'NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=?)',n.operationId),q(db,"INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,'finance.close',?,?,?,?)",n.operationId,m,at,n.target,JSON.stringify(v)),check(db,'changes()=1')],true);
- return done({status:'closed_unknown'});
+ return done({status:'closed_unknown',...n});
 }

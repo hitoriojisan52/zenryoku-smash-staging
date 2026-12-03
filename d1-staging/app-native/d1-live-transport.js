@@ -194,13 +194,14 @@
   const raw=localStorage.getItem(financeKey);if(raw===null)return null;
   try{const p=JSON.parse(raw);if(!financeWrites.has(p.path)||!validOp(p.operationId)||(p.path==='ledger/change'?typeof p.rowId!=='string'||!/^[A-Za-z0-9_-]{3,110}$/.test(p.rowId)||!['add','edit','delete','confirm','unlock'].includes(p.action)||Object.keys(p).length!==4:!validId(p.practiceId)||(['payment','category'].includes(p.path)?typeof p.participantId!=='string'||!/^[A-Za-z0-9_-]{3,100}$/.test(p.participantId)||Object.keys(p).length!==4:Object.keys(p).length!==3)))throw Error();return p;}catch{throw unknown();}
  }
+ function financeRecoveryMatches(v,p){const ledger=p.path==='ledger/change',target=ledger?p.rowId:p.practiceId+(p.participantId?'|'+p.participantId:'');return v?.operationId===p.operationId&&v.mode===(ledger?'ledger.change':p.path==='cash/save'?'cash.save':p.path)&&v.target===target&&v.action===(ledger?p.action:null);}
  function financeRecoveryLocal(close){
   const run=financeTail.then(async()=>{
    const a=await actor(),p=financeJournal();if(!a.financeRecoveryAvailable||!p||a.role!=='admin'||a.developerFeaturesEnabled===true&&!a.developerAvailable)throw error('利用権限または対象記録を確認できません。','forbidden',403);
    const saved=financeReview;financeReview=null;const journal=JSON.stringify(p);
    if(close&&(!saved||saved.memberId!==a.memberId||saved.journal!==journal))throw error('対象を再照合してください。','conflict',409);
    const v=await request(close?'finance/recovery-close':'finance/recovery-inspect',close?{journal:p,observedAt:saved.observedAt,proof:saved.proof,confirm:'close_finance_unknown'}:{journal:p});
-   if(JSON.stringify(financeJournal())!==journal||!['committed','closed_unknown','no_matching_record','unverifiable'].includes(v?.status)||close&&!['committed','closed_unknown'].includes(v.status))throw unknown();
+   if(JSON.stringify(financeJournal())!==journal||!financeRecoveryMatches(v,p)||!['committed','closed_unknown','no_matching_record','unverifiable'].includes(v?.status)||close&&!['committed','closed_unknown'].includes(v.status))throw unknown();
    if(!close&&v.status==='no_matching_record'){if(typeof v.observedAt!=='string'||!/^[a-f0-9]{64}$/.test(v.proof||''))throw unknown();financeReview={journal,memberId:a.memberId,observedAt:v.observedAt,proof:v.proof};}
    // Keep the journal until financeRead has a matching terminal and fresh snapshot.
    return {status:v.status,kind:financeKind(p)};
@@ -211,7 +212,7 @@
  async function financeRead(path,body){
   await financeTail;const a=await actor(false);if(!a.collectionAvailable)throw error('集金管理はD1移行中、または利用権限がありません。','D1_UNSUPPORTED',403);
   let p;try{p=financeJournal();}catch(e){if(!a.receiptPreflightAvailable)throw e;throw error('端末の会計操作記録を判定できません。','FINANCE_PENDING_INVALID');}
-  if(p){const x=p.path==='ledger/change'?await request('ledger/lookup',{operationId:p.operationId,rowId:p.rowId}):await request('collection/lookup',{operationId:p.operationId,mode:p.path==='cash/save'?'cash.save':p.path,targetId:p.practiceId+(p.participantId?'|'+p.participantId:'')});if(x?.status!=='committed'||!financeReceipt(x.result,p)){let recovered=false;if(a.financeRecoveryAvailable&&a.role==='admin'){const v=await request('finance/recovery-inspect',{journal:p});recovered=v?.status==='closed_unknown';}if(!recovered)throw a.receiptPreflightAvailable?error('前回の会計操作の保存結果を確認できません。','FINANCE_PENDING_UNKNOWN'):unknown();}}
+  if(p){const x=p.path==='ledger/change'?await request('ledger/lookup',{operationId:p.operationId,rowId:p.rowId}):await request('collection/lookup',{operationId:p.operationId,mode:p.path==='cash/save'?'cash.save':p.path,targetId:p.practiceId+(p.participantId?'|'+p.participantId:'')});if(x?.status!=='committed'||!financeReceipt(x.result,p)){let recovered=false;if(a.financeRecoveryAvailable&&a.role==='admin'){const v=await request('finance/recovery-inspect',{journal:p});recovered=v?.status==='closed_unknown'&&financeRecoveryMatches(v,p);}if(!recovered)throw a.receiptPreflightAvailable?error('前回の会計操作の保存結果を確認できません。','FINANCE_PENDING_UNKNOWN'):unknown();}}
   if(path==='ledger'&&!a.ledgerAvailable)throw error('全体収支はD1移行中です。','D1_UNSUPPORTED',403);
   if(a.receiptAvailable&&!a.receiptPreflightAvailable)await reconcileReceipt(a).catch(()=>null);
   let v;try{v=await request(path,body);}catch(e){if(a.receiptPreflightAvailable&&e?.code==='D1_OPERATION_UNKNOWN')throw error('会計データの取得結果を確認できません。','D1_READ_INVALID');throw e;}
