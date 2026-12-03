@@ -25,10 +25,28 @@ const names=Object.freeze({
 function configurationStatus(env={}){
  return Object.fromEntries(Object.entries(names).map(([name,test])=>[name,status(env[name],test)]));
 }
-if(require.main===module){
+// This operation never reads production resources or prints values. Only
+// three remaining private input names are injected into this isolated job.
+const remaining=Object.freeze(['ZS_APP_PROD_LINE_LOGIN_CHANNEL_SECRET','ZS_APP_PROD_OWNER_LINE_USER_ID','ZS_APP_PROD_TARGET_MANIFEST']);
+async function runConfigOnly({env,event,proveMain,githubFetcher=fetch,clock=Date.now}={}){
+ const {authorizeAutomatic,operations}=require('./app-native-production-initialization-auto.cjs');
+ const req=await authorizeAutomatic({env,event,operation:operations.config,proveMain,fetcher:githubFetcher,clock});
+ const status=Object.fromEntries(remaining.map(k=>[k,names[k]? (typeof env[k]!=='string'||!env[k].length?'missing':names[k](env[k])?'present':'invalid'):'invalid']));
+ return {revision:req.revision,requestId:req.requestId,runId:req.runId,status,externalEnvironmentOperations:0,deploymentAllowed:false};
+}
+async function configMain(){
+ const fs=require('node:fs'),{execFileSync}=require('node:child_process'),{createMainProof}=require('./app-native-production-initialization-inspect.cjs');
+ const env=process.env,p=env.GITHUB_EVENT_PATH;
+ if(!p||fs.statSync(p).size>1024*1024)throw Error('PRODUCTION_INIT_CONFIG_NO_GO_SCOPE');
+ const event=JSON.parse(fs.readFileSync(p,'utf8'));
+ const result=await runConfigOnly({env,event,proveMain:createMainProof(execFileSync)});
+ console.log('PRODUCTION_INIT_CONFIG_ONLY '+JSON.stringify(result));
+}
+if(require.main===module&&process.env.GITHUB_EVENT_NAME==='issue_comment')configMain().catch(e=>{console.error(/^(PRODUCTION_INIT_AUTO_NO_GO_|PRODUCTION_INIT_CONFIG_NO_GO_)[A-Z_]+$/.test(e?.message||'')?e.message:'PRODUCTION_INIT_CONFIG_NO_GO_UNKNOWN');process.exitCode=1});
+else if(require.main===module){
  // The only CLI output is fixed field names and three fixed status strings.
  if(process.env.GITHUB_REPOSITORY!=='hitoriojisan52/zenryoku-smash-staging'||process.env.GITHUB_REF!=='refs/heads/main'||process.env.GITHUB_EVENT_NAME!=='workflow_dispatch'||process.env.GITHUB_RUN_ATTEMPT!=='1'||process.env.GITHUB_JOB!=='preflight'||process.env.ZS_APP_PROD_INITIALIZATION_APPROVAL!=='production-initialization-preflight'||process.env.GITHUB_SHA!==process.env.ZS_APP_PROD_EXPECTED_SHA||!/^[a-f0-9]{40}$/.test(process.env.GITHUB_SHA||'')){
   console.error('PRODUCTION_INIT_CONFIG_NO_GO_SCOPE');process.exitCode=1;
  }else console.log('PRODUCTION_INIT_CONFIG_STATUS '+JSON.stringify(configurationStatus(process.env)));
 }
-module.exports={configurationStatus};
+module.exports={configurationStatus,runConfigOnly};
