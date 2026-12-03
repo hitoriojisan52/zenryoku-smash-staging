@@ -766,14 +766,50 @@ const readReduction=require('./check-stage-witness-read-reduction.cjs');
  const {manualRegisterMember,memberChange,applyMember}=await import('../d1-staging/app-native/member-write.mjs');
  const now=new Date('2026-11-29T08:00:00Z'),opt={db:nativeDb,verifiedLineSubject:subject,session:{source:'liff',sub:subject,memberBinding:devId},auditHmacKey:'b'.repeat(64),now,developerEnabled:true};
  const body={operationId:'TEST-MANUAL-REG-12345',lineUserId:'U'+'e'.repeat(32),displayName:'架空直接登録',nameKana:'カクウトウロク',identityConfirmed:true};
- const witness=d.setupWitnessSql(guestTables,true,true,true,true,true,true),read=()=>readReduction.compareWitness(db,witness),manualRead=()=>db.prepare(d.manualMemberWitnessSql()).all();
+ const witness=d.setupWitnessSql(guestTables,true,true,true,true,true,true),read=()=>readReduction.compareWitness(db,witness),manualRead=()=>db.prepare(d.developerRegistrationWitnessSql()).all();
  const ready=()=>d.verifyMemberSetupWitness(read(),true,manualRead());
  assert.equal(ready(),'ready');
+ assert.throws(()=>d.verifyMemberSetupWitness(read(),true,[{bad:0}]),/PROXY_ATTENDANCE_WITNESS_MISMATCH/);
  assert.throws(()=>d.verifyMemberSetupWitness(read(),true,null),/MANUAL_MEMBER_WITNESS_MISMATCH/);
  const normalSub='U'+'c'.repeat(32);
  await applyMember({...opt,verifiedLineSubject:normalSub,body:{displayName:'架空通常申請',nameKana:'カクウ'}});
  const reqId=db.prepare('SELECT request_id FROM registration_requests WHERE line_user_id=?').get(normalSub).request_id;
  await memberChange('decide')({...opt,body:{requestId:reqId,approve:true,operationId:'TEST-NORMAL-APPROVE-12345'}});assert.equal(ready(),'ready');
+ // Use the actual proxy API and real deployment witness, not a hand-built
+ // receipt alone. Enrollment proof is synthetic but follows the stored format.
+ const enrollOp='DEV-ENROLL-FICTIONAL-001',proxyId='PR-SYN-AUTO-0001';
+ db.prepare("INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,'developer.enroll',?,?,?,?)").run(enrollOp,devId,'2026-11-28T08:00:00.000Z',devId,JSON.stringify({requestHash:'d'.repeat(64),response:{enrolled:true,version:1}}));
+ const normalId=db.prepare('SELECT member_id FROM members WHERE line_user_id=?').get(normalSub).member_id;
+ const {addProxyAttendance,submitAttendance}=await import('../d1-staging/app-native/participation.mjs');
+ const practice=db.prepare('SELECT version,practice_date FROM practices WHERE practice_id=? AND enabled=1').get(proxyId);
+ assert.ok(practice);
+ const proxyBody={operationId:'TEST-PROXY-ATTEND-0001',practiceId:proxyId,practiceVersion:practice.version,participantId:normalId,attendanceStatus:'undecided',category:'member',memo:'架空代理回答'};
+ const proxyResult=await addProxyAttendance({...opt,body:proxyBody});assert.equal(proxyResult.data.actorMemberId,devId);
+ assert.equal(ready(),'ready');assert.equal(db.prepare(d.proxyAttendanceWitnessSql()).get().proxyBad,0);
+ const proof=db.prepare('SELECT * FROM operation_audit WHERE operation_id=?').get(proxyBody.operationId),target=proof.target_id;
+ const invalidProxy=mutate=>{db.exec('SAVEPOINT bad_proxy');try{mutate();assert.throws(ready,/PROXY_ATTENDANCE_WITNESS_MISMATCH|MEMBER_STATE_INCONSISTENT/);}finally{db.exec('ROLLBACK TO bad_proxy; RELEASE bad_proxy');}};
+ const addInvalid=(modify,actor=devId)=>{
+  const v=JSON.parse(proof.result_json);v.response.operationId='TEST-PROXY-FORGED-001';modify(v);
+  db.prepare("INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,'attendance.proxy',?,?,?,?)").run('TEST-PROXY-FORGED-001',actor,proof.timestamp_raw,target,JSON.stringify(v));
+ };
+ invalidProxy(()=>addInvalid(v=>v.response.actorMemberId=normalId));
+ invalidProxy(()=>addInvalid(v=>v.requestHash='z'.repeat(64)));
+ invalidProxy(()=>addInvalid(v=>v.response.version=1));
+ invalidProxy(()=>addInvalid(v=>v.response.category='visitor'));
+ invalidProxy(()=>addInvalid(v=>v.response.participantId='M-MISSING'));
+ invalidProxy(()=>addInvalid(v=>v.response.attending=true));
+ invalidProxy(()=>addInvalid(v=>{v.response.actorMemberId=normalId;},normalId));
+ const demote=()=>db.prepare("INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,'developer.self_role',?,?,?,?)").run('DEV-ROLE-FICTIONAL-001',devId,'2026-11-29T09:00:00.000Z',devId,JSON.stringify({requestHash:'e'.repeat(64),response:{from:'developer',to:'admin',version:2}}));
+ // Historical valid receipt survives a later demotion; another claimed
+ // proxy after that demotion must fail, even if its actor matches.
+ db.exec('SAVEPOINT proxy_role');try{demote();assert.equal(ready(),'ready');invalidProxy(()=>{const v=JSON.parse(proof.result_json);v.response.operationId='TEST-PROXY-DENIED-001';v.response.reportedAt='2026-11-29T10:00:00.000Z';db.prepare("INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,'attendance.proxy',?,?,?,?)").run(v.response.operationId,devId,v.response.reportedAt,target,JSON.stringify(v));});}finally{db.exec('ROLLBACK TO proxy_role; RELEASE proxy_role');}
+ const {runAttendanceAutoAbsent}=await import('../d1-staging/app-native/attendance-auto-absent.mjs');
+ const midnight=new Date(practice.practice_date+'T00:00:01+09:00');const auto=await runAttendanceAutoAbsent({...opt,now:midnight});assert.equal(auto.committed,1);assert.equal(db.prepare(d.attendanceAutoWitnessSql()).get().n,0);assert.equal(ready(),'ready');
+ const edited=await submitAttendance({...opt,now:midnight,verifiedLineSubject:normalSub,body:{operationId:'TEST-PROXY-SELF-EDIT-01',practiceId:proxyId,attendanceStatus:'attend',attending:true,category:'member',memo:'本人修正',expectedVersion:0}});
+ assert.equal(edited.data.version,1);assert.equal(ready(),'ready');
+ assert.equal(db.prepare('SELECT registered_by_member_id FROM attendances WHERE practice_id=? AND participant_id=?').get(proxyId,normalId).registered_by_member_id,devId);
+ console.log('Developer proxy deployment witness: real API/role history/auto absence/self edit, forged receipts rejected PASS');
+
  const result=await manualRegisterMember({...opt,body});const mid=result.data.memberId;
  assert.deepEqual(await manualRegisterMember({...opt,body}),result);
  assert.equal(db.prepare('SELECT COUNT(*) n FROM registration_requests WHERE member_id=?').get(mid).n,0);
