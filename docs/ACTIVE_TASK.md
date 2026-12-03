@@ -77,3 +77,5 @@
 - [2026-12-01 CP88までの索引と履歴の全文](https://github.com/hitoriojisan52/zenryoku-smash-staging/blob/61b741cda25fce2957e991190723054cb14e261a/docs/ACTIVE_TASK.md)にはCP参照、配備結果、未確認点をそのまま保存。ローカルでは `git show 61b741c:docs/ACTIVE_TASK.md` で参照。[SESSION_HANDOFF.md](SESSION_HANDOFF.md)の該当節、[第1〜124工程の保存版](archive/ACTIVE_TASK_through_phase124_20261123.md)も利用できる。
 
 - **リリース前品質改善 RELEASE-QA-20261202**：最小400dp必須・ユーザー承認済み。第1候補/残作業は [点検記録](RELEASE_QA_20261202.md)。統合/CI/検証配備は別確認。画像完成済み・大会休止・本番個別承認維持。
+
+- **GitHub無料枠確認障害 QUOTA-GITHUB-READ-DIAGNOSTIC-20261203 GEN1**：[#745](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/745) / [#838](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/838) / [PR #878](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/878)。基準 `39422c38`、専用ブランチ `fix/quota-github-read-diagnostics-20261203`。12/03 ユーザー障害対応承認。run47065573131のGitHub読取前段エラー、正常権限ログ確認、原因未確定。固定分類のみ追加、100件上限・重複拒否・権限/無料枠/排他/本番保護不変。先行CI47071643011は索引更新不足で失敗、同PRで補正。実差分独立Drive `1jm2dGeE4qzKd04Bm8TgumyywhJZn22q6Ndeo1ka6KRI` 全文読戻し済。次：CI→最新main/競合/安全条件照合→管理コードのみ統合→承認済みread-only観測（新slot/実行条件確認済み時に1回）→復旧または原因別修正。実配備・実データなし。

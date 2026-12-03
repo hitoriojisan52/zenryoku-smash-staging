@@ -19,6 +19,7 @@ function mock(opts={}){
  const args={env:{...env,...opts.env},event:opts.event??event,clock,emitQueue:q=>queues.push(q),proveMain:async()=>{proofCalls++;return opts.main!==false},fetcher:async(url,o)=>{
   githubCalls++;assert.equal(o.method,'GET');assert.equal(o.redirect,'manual');
   const path=url.slice(('https://api.github.com/repos/'+repo).length);
+  if(opts.readFailure?.path===path)return opts.readFailure.response();
   if(path===commentsPath(req))return Response.json(opts.comments??[comment],opts.link?{headers:{link:'next'}}:undefined);
   if(path===runsPath(req))return Response.json(opts.runs??{total_count:1,workflow_runs:[run]});
   if(path==='/actions/concurrency_groups/app-native-business-stage'){assert.equal(o.headers['x-github-api-version'],'2026-03-10');return opts.queueUnavailable?new Response('',{status:403}):Response.json(opts.queue??queue);}
@@ -51,6 +52,30 @@ function mock(opts={}){
  ck(!JSON.stringify(q).includes(env.ZS_APP_STAGE_ACCOUNT_ID)&&!JSON.stringify(q).includes(env.ZS_APP_STAGE_ANALYTICS_TOKEN)&&!JSON.stringify(q).includes(env.GITHUB_TOKEN));
  f=mock({noData:true});q=await observe(f.args);ck(q.state==='NO_DATA'&&!('rowsRead'in q)&&q.remoteAuthorized===false);assert.deepEqual(f.counts(),[3,1,3]);n++;
  for(const opt of [{main:false},{link:true},{comments:[]},{runs:{total_count:0,workflow_runs:[]}},{env:{ZS_APP_STAGE_ANALYTICS_TOKEN:''}}]){f=mock(opt);await reject(observe(f.args),'ZS_STAGE_QUOTA_REQUEST_');ck(f.counts()[1]===0);}
+ // Classification must never admit Analytics, retry a request, or expose response bodies.
+ for(const [path,scope] of [[commentsPath(req),'COMMENTS'],[runsPath(req),'RUNS']]){
+  const cases=[
+   ['RATE_LIMIT',()=>new Response('sensitive test body',{status:429})],
+   ['RATE_LIMIT',()=>new Response('',{status:403,headers:{'x-ratelimit-remaining':'0'}})],
+   ['RATE_LIMIT',()=>new Response('',{status:403,headers:{'retry-after':'30'}})],
+   ['UNAUTHORIZED',()=>new Response('',{status:401})],
+   ['FORBIDDEN',()=>new Response('',{status:403})],
+   ['NOT_FOUND',()=>new Response('',{status:404})],
+   ['SERVER_ERROR',()=>new Response('',{status:503})],
+   ['HTTP_ERROR',()=>new Response('',{status:422})],
+   ['REDIRECT',()=>new Response('',{status:302,headers:{location:'https://example.invalid'}})],
+   ['PAGINATION',()=>Response.json([],{headers:{link:'<https://example.invalid>; rel="next"'}})],
+   ['INVALID_JSON',()=>new Response('sensitive invalid JSON')],
+   ['INVALID_RESPONSE',()=>null],
+   ['TIMEOUT',()=>{throw new DOMException('sensitive timeout','TimeoutError')}],
+   ['TRANSPORT',()=>{throw new Error('sensitive transport detail')}]
+  ];
+  for(const [reason,response] of cases){
+   f=mock({readFailure:{path,response}});
+   await assert.rejects(observe(f.args),e=>e.message==='ZS_STAGE_QUOTA_REQUEST_READ_UNAVAILABLE_'+scope+'_'+reason);n++;
+   assert.deepEqual(f.counts(),[scope==='COMMENTS'?1:2,0,1]);n++;
+  }
+ }
  const workerComment={...comment,body:command(head,at,'worker')},workerEvent={...event,comment:workerComment},workerRun={...run,display_title:title(comment.id,workerComment.body)};
  ck(validateEvent(env,workerEvent,now).kind==='worker');
  bad(()=>validateEvent(env,{...event,comment:{...workerComment,body:workerComment.body+' arbitrary'}},now),'EVENT');

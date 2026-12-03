@@ -30,11 +30,26 @@ function createReader(token,req,fetcher=fetch){
  if(typeof token!=='string'||!/^\S{20,500}$/.test(token))fail('TOKEN');
  return async path=>{
   if(path!==commentsPath(req)&&path!==runsPath(req))fail('API_SCOPE');
+  const scope=path===commentsPath(req)?'COMMENTS':'RUNS';
+  const unavailable=reason=>fail('READ_UNAVAILABLE_'+scope+'_'+reason);
+  let r;
   try{
-   const r=await fetcher('https://api.github.com/repos/'+repo+path,{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+token,accept:'application/vnd.github+json','x-github-api-version':'2022-11-28'},signal:AbortSignal.timeout(15000)});
-   if(r?.ok!==true||r.redirected!==false||r.headers.get('link'))fail('INVENTORY');
-   return await r.json();
-  }catch{fail('READ_UNAVAILABLE')}
+   r=await fetcher('https://api.github.com/repos/'+repo+path,{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+token,accept:'application/vnd.github+json','x-github-api-version':'2022-11-28'},signal:AbortSignal.timeout(15000)});
+  }catch(e){unavailable(e?.name==='TimeoutError'||e?.name==='AbortError'?'TIMEOUT':'TRANSPORT')}
+  if(!r||typeof r.headers?.get!=='function'||typeof r.json!=='function')unavailable('INVALID_RESPONSE');
+  if(r.redirected!==false||(r.status>=300&&r.status<400))unavailable('REDIRECT');
+  if(r.ok!==true){
+   const status=r.status;
+   if(status===429||(status===403&&(r.headers.get('x-ratelimit-remaining')==='0'||r.headers.has('retry-after'))))unavailable('RATE_LIMIT');
+   if(status===401)unavailable('UNAUTHORIZED');
+   if(status===403)unavailable('FORBIDDEN');
+   if(status===404)unavailable('NOT_FOUND');
+   if(status>=500&&status<600)unavailable('SERVER_ERROR');
+   unavailable('HTTP_ERROR');
+  }
+  // Retain the existing complete single-page inventory gate. Never follow untrusted links.
+  if(r.headers.get('link'))unavailable('PAGINATION');
+  try{return await r.json()}catch{unavailable('INVALID_JSON')}
  };
 }
 function verifyRequests(comments,req){
