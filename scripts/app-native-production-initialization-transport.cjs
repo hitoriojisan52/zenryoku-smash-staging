@@ -15,7 +15,7 @@ const isObject=x=>x&&typeof x==='object'&&!Array.isArray(x);
 const {isReadOnlyAuthorized}=require('./app-native-production-initialization-auto.cjs');
 const {isSchemaOnceAuthorized}=require('./app-native-production-schema-once-auth.cjs');
 function validateContext(env,mode,readOnlyAuthorization){
- if(!['inspect','deploy','close'].includes(mode)||env.GITHUB_REPOSITORY!==repo||env.GITHUB_REF!=='refs/heads/main'||(env.GITHUB_EVENT_NAME!=='workflow_dispatch'&&!(mode==='inspect'&&(isReadOnlyAuthorized(env,readOnlyAuthorization)||isSchemaOnceAuthorized(env,readOnlyAuthorization))))||env.GITHUB_RUN_ATTEMPT!=='1'||!sha(env.GITHUB_SHA)||env.GITHUB_SHA!==env.ZS_APP_PROD_EXPECTED_SHA)fail('EXACT_MAIN');
+ if(!['inspect','deploy','close','version'].includes(mode)||env.GITHUB_REPOSITORY!==repo||env.GITHUB_REF!=='refs/heads/main'||(env.GITHUB_EVENT_NAME!=='workflow_dispatch'&&!(mode==='inspect'&&(isReadOnlyAuthorized(env,readOnlyAuthorization)||isSchemaOnceAuthorized(env,readOnlyAuthorization))))||env.GITHUB_RUN_ATTEMPT!=='1'||!sha(env.GITHUB_SHA)||env.GITHUB_SHA!==env.ZS_APP_PROD_EXPECTED_SHA)fail('EXACT_MAIN');
  if(env.ZS_APP_PROD_FREE_CONFIRMED!=='true'||env.ZS_APP_PROD_SCOPE_CONFIRMED!=='true'||!hex32(env.ZS_APP_PROD_ACCOUNT_ID)||env.ZS_APP_PROD_ACCOUNT_ID==='5817f07a73dbb56011012074ce1b11c5'||!/^\S{20,500}$/.test(env.ZS_APP_PROD_BOOTSTRAP_TOKEN||''))fail('TARGET_CONFIG');
  return {account:env.ZS_APP_PROD_ACCOUNT_ID,token:env.ZS_APP_PROD_BOOTSTRAP_TOKEN,revision:env.GITHUB_SHA};
 }
@@ -82,9 +82,18 @@ function inspectVersionInventory(v){
  return Object.freeze({...state,decision});
 }
 
+
+function verifySingleVersionInventory(v,versionId){
+ const i=v?.result_info;
+ if(!uuid(versionId)||v?.success!==true||!Array.isArray(v.result)||v.result.length!==1||v.result[0]?.id!==versionId||!isObject(i))fail('VERSION_INVENTORY_AFTER');
+ const allowed={page:n=>n===1,count:n=>n===1,total_count:n=>n===1,total_pages:n=>n===1,per_page:n=>Number.isSafeInteger(n)&&n>=1&&n<=100};
+ if(Object.entries(allowed).some(([k,ok])=>Object.hasOwn(i,k)&&!ok(i[k]))||!(i.total_count===1||i.total_pages===1&&i.page===1&&i.count===1))fail('VERSION_INVENTORY_AFTER');
+ return true;
+}
+
 // Beta version creation has a separate JSON representation. Never copy
 // undocumented legacy upload fields into it or make a deployment implicitly.
-// This helper is deliberately pure; there is no live POST caller here.
+// This helper is pure. The separate version transport below has no live entrypoint.
 function buildClosedVersionRequest(pack,workerId){
  if(!hex32(workerId)||!isObject(pack?.metadata)||!isObject(pack.modules)||pack.main!==pack.metadata.main_module||!Object.hasOwn(pack.modules,pack.main)||pack.metadata.observability?.enabled!==false||!Array.isArray(pack.metadata.bindings))fail('VERSION_PACKAGE');
  const allowed=['main_module','compatibility_date','observability','bindings'];
@@ -163,8 +172,10 @@ function createTransport(env,mode,{fetcher=fetch,proveMain,authorizeMutation,rea
   if(!isObject(actual.subdomain)||typeof actual.subdomain.enabled!=='boolean'||typeof actual.subdomain.previews_enabled!=='boolean')fail('SUBDOMAIN');
   return {workerId:w.id,databaseId:d.uuid,actual};
  }
- async function surface(){
+ async function surface(expectedVersionId=null){
   const {workerId,databaseId,actual}=await targetIdentity();
+  if(expectedVersionId!==null&&(mode!=='version'||!uuid(expectedVersionId)))fail('VERSION_SCOPE');
+  if(mode==='version'&&(actual.deployed_on!==null||actual.subdomain.enabled!==false||actual.subdomain.previews_enabled!==false||actual.observability?.enabled!==false||actual.logpush!==false))fail('VERSION_CLOSURE');
   if(actual.subdomain.previews_enabled!==false)fail('SUBDOMAIN');
   // This read-only endpoint and existing account-wide list prove separate
   // routing conditions. Unknown route metadata cannot be treated as empty.
@@ -178,8 +189,13 @@ function createTransport(env,mode,{fetcher=fetch,proveMain,authorizeMutation,rea
    if(matching.length===1&&matching[0].routes!=null)fail('ROUTES_UNKNOWN');
    await proveZeroZones(); // independent complete account inventory, never infer [] from null
   }
+  if(mode==='version'&&matching.length!==0)fail('VERSION_LEGACY_PRESENT');
   if(matching.length===0){
    const v=await json('GET','/workers/workers/'+workerId+'/versions?page=1&per_page=100');
+   if(mode==='version'&&expectedVersionId!==null){
+    verifySingleVersionInventory(v,expectedVersionId);
+    return {workerId,databaseId,publicEnabled:false,previewEnabled:false,routesEmpty:true,cronEmpty:true,empty:false,settings:null,secrets:null,worker:actual,evidence:'closed-version-inventory'};
+   }
    const evidence=inspectVersionInventory(v);
    report('VERSION_INVENTORY_STATUS',evidence);
    if(evidence.decision==='present')fail('VERSIONS_PRESENT');
@@ -192,10 +208,10 @@ function createTransport(env,mode,{fetcher=fetch,proveMain,authorizeMutation,rea
    // zone/domain/cron inventory and closed preview have all been checked.
    // This is sufficient for READ-ONLY infrastructure evidence. Do not
    // invent legacy settings or secret results or relax the upload gate.
-   if(mode==='inspect'){
+   if(mode==='inspect'||mode==='version'){
     if(actual.subdomain.enabled!==false)fail('SUBDOMAIN');
     report('NEVER_DEPLOYED_SURFACE_VERIFIED',{legacyScriptPresent:false,versionInventory:'verified-empty',publicEnabled:false,previewEnabled:false,legacySettingsVerified:false,deploymentAllowed:false});
-    return {workerId,databaseId,publicEnabled:false,previewEnabled:false,routesEmpty:true,cronEmpty:true,empty:true,settings:null,secrets:null,evidence:'never-deployed-version-inventory'};
+    return {workerId,databaseId,publicEnabled:false,previewEnabled:false,routesEmpty:true,cronEmpty:true,empty:true,settings:null,secrets:null,...(mode==='version'?{worker:actual}:{}),evidence:'never-deployed-version-inventory'};
    }
   }
   const settings=await read(script+'/settings'),secrets=await read(script+'/secrets'),sub=await read(script+'/subdomain');
@@ -228,6 +244,36 @@ function createTransport(env,mode,{fetcher=fetch,proveMain,authorizeMutation,rea
   report('CLOSED_UPLOAD_VERIFIED');
   return true;
  }
+
+ // A new, non-deploying Beta version, not the legacy PUT and not publication.
+ // Distinct authorization operation. No current Workflow can call this
+ // method with a real permit; do not map it to an existing upload permit.
+ let versionAttempted=false;
+ async function createClosedVersion({pack,observed,quota,approval}={}){
+  if(mode!=='version'||nextDeploymentAction({mode:'deploy',revision:c.revision,observed,approval,quota:quota?.d1,now:now()})!=='upload-initialization-closed-route')fail('VERSION_SCOPE');
+  if(versionAttempted)fail('VERSION_REPEAT_NO_RETRY');versionAttempted=true;
+  verifyCombinedQuota(quota,now());
+  const prior=await surface();
+  if(!prior.empty||prior.evidence!=='never-deployed-version-inventory'||prior.workerId!==observed.workerId||prior.databaseId!==observed.databaseId)fail('TARGET_CHANGED');
+  const d1=pack?.metadata?.bindings?.filter(b=>b.type==='d1');
+  if(!Array.isArray(d1)||d1.length!==1||d1[0].name!=='APP_NATIVE_BFF_DB'||d1[0].id!==prior.databaseId)fail('PACKAGE_TARGET');
+  const candidate=buildClosedVersionRequest(pack,prior.workerId);
+  await assertMain();verifyCombinedQuota(quota,now());
+  await authorize('closed-version-create',prior);await assertMain();verifyCombinedQuota(quota,now());
+  report('VERSION_ONLY_INTENT');
+  const r=await json('POST',candidate.path,candidate.body);
+  const id=r.result?.id;
+  if(!uuid(id))fail('RESULT_UNKNOWN_NO_RETRY');
+  report('VERSION_ONLY_ACK');
+  const after=await surface(id);
+  if(after.workerId!==prior.workerId||after.databaseId!==prior.databaseId||after.evidence!=='closed-version-inventory')fail('VERSION_TARGET_CHANGED');
+  const version=await read('/workers/workers/'+prior.workerId+'/versions/'+id);
+  const verified=verifyClosedVersionReadback({version,versionId:id,pack,worker:after.worker,workerId:prior.workerId});
+  await assertMain();
+  report('CLOSED_VERSION_VERIFIED');
+  return verified;
+ }
+
  // Stop only workers.dev and previews by immutable Worker ID. Code, bindings,
  // D1 and other routes are untouched; no assertion of complete closure here.
  // expectedTarget must be supplied from the approved durable deployment record,
@@ -274,6 +320,6 @@ function createTransport(env,mode,{fetcher=fetch,proveMain,authorizeMutation,rea
   if(after.publicEnabled||after.workerId!==before.workerId||after.databaseId!==before.databaseId)fail('CLOSE_NOT_VERIFIED');
   report('CLOSED_REPLACEMENT_VERIFIED');return true;
  }
- return {surface,exactPackage,uploadClosed,closePublicRouteOnly,closePublic,replaceClosed};
+ return {surface,exactPackage,uploadClosed,createClosedVersion,closePublicRouteOnly,closePublic,replaceClosed};
 }
-module.exports={validateContext,uploadForm,verifyBindings,verifyContent,createTransport,inspectVersionInventory,buildClosedVersionRequest,verifyClosedVersionReadback};
+module.exports={validateContext,uploadForm,verifyBindings,verifyContent,createTransport,inspectVersionInventory,verifySingleVersionInventory,buildClosedVersionRequest,verifyClosedVersionReadback};
