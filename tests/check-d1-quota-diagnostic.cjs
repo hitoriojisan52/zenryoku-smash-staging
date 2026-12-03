@@ -7,7 +7,7 @@ const response=(rowsRead=10,rowsWritten=0)=>new Response(JSON.stringify({data:{v
 (async()=>{
  const logs=[];
  const check=async(fetcher,options={})=>requireOrdinaryQuota({...opts,...options,fetcher},s=>logs.push(s));
- const bad=async(fetcher,code,options={})=>{const before=logs.length;let n=0;await assert.rejects(()=>check(async(...a)=>{n++;return fetcher(...a)},options),e=>ordinaryQuotaFailureCode(e)==='ZS_APP_STAGE_QUOTA_PREFLIGHT_'+code);assert(n<=1);if(code!=='RESERVE')assert.equal(logs.length,before);};
+ const bad=async(fetcher,code,options={})=>{const before=logs.length;let n=0;await assert.rejects(()=>check(async(...a)=>{n++;return fetcher(...a)},options),e=>ordinaryQuotaFailureCode(e)==='ZS_APP_STAGE_QUOTA_PREFLIGHT_'+code);assert(n<=1);if(code==='NO_DATA'){assert.equal(logs.length,before+1);const prefix='ZS_APP_STAGE_ORDINARY_QUOTA_MISSING: ';assert(logs.at(-1).startsWith(prefix));const m=JSON.parse(logs.at(-1).slice(prefix.length));assert.equal(m.state,'NO_DATA');assert.equal(m.decision,'STOP_REMOTE_CONTINUE_INDEPENDENT');const timestamp=options.now===undefined?now:options.now;assert.equal(m.day,new Date(timestamp).toISOString().slice(0,10));assert.equal(m.observedAt,new Date(timestamp).toISOString());assert.equal(m.minutesSinceUtcReset,Math.floor((timestamp-Date.parse(m.day+'T00:00:00Z'))/60000));assert.equal(n,1);}else if(code!=='RESERVE')assert.equal(logs.length,before);};
  const ok=await check(async(url,opt)=>{assert.equal(url,'https://api.cloudflare.com/client/v4/graphql');assert.equal(opt.redirect,'manual');assert.equal(opt.method,'POST');assert.equal(JSON.parse(opt.body).variables.day,day);return response()});assert.equal(ok.withinReserve,true);
  await bad(async()=>{throw Error('fictional-secret-token-123456789')},'UNAVAILABLE');
  for(const status of [401,403])await bad(async()=>new Response('not JSON',{status}),'ACCESS_DENIED');
@@ -23,6 +23,7 @@ const response=(rowsRead=10,rowsWritten=0)=>new Response(JSON.stringify({data:{v
  await bad(async()=>response(4500000),'RESERVE',{env:ordinaryEnv});await bad(async()=>response(0,90000),'RESERVE',{env:ordinaryEnv});
  for(const key of ['ENTRY_UPGRADE','ENTRY_CORE','ENTRY_HEADROOM','SIGNED_COLLECTION','NEW_ACTIVATION'])await bad(async()=>response(3500000), 'RESERVE',{env:{...ordinaryEnv,['ZS_APP_STAGE_'+key]:'marker'}});
  await bad(async()=>Response.json({data:{viewer:{accounts:[{d1AnalyticsAdaptiveGroups:[]}]}}}),'NO_DATA',{env:ordinaryEnv});
+ await bad(async()=>Response.json({data:{viewer:{accounts:[{d1AnalyticsAdaptiveGroups:[]}]}}}),'NO_DATA',{env:ordinaryEnv,now:Date.parse('2026-12-02T00:00:01Z')});
  await bad(async()=>{throw Error('must not call')},'CONFIG',{token:''});
  assert.equal(ordinaryQuotaFailureCode(Error('fictional-secret-token-123456789')),'ZS_APP_STAGE_QUOTA_PREFLIGHT_UNKNOWN');
  assert(!logs.join('\n').includes(opts.token));assert(!logs.join('\n').includes(opts.account));
