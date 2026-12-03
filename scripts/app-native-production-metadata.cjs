@@ -1,5 +1,5 @@
 'use strict';
-// GEN12: approved one-shot, read-only metadata. No SQL, analytics, GAS
+// GEN13: separately approved one-shot recovery, read-only metadata. No SQL, analytics, GAS
 // execution, source pull, signed probe, file content or environment mutation.
 const {createHash}=require('node:crypto'),{spec}=require('./app-native-production-target.cjs');
 const {target:receiptTarget,assertProductionGoogleAccount}=require('./app-native-production-receipt.cjs');
@@ -7,7 +7,7 @@ const {targetCommitment}=require('./app-native-production-initialization-executi
 const {readRecordedEvidence}=require('./app-native-production-initialization-runner.cjs');
 const {digest,hashInventory,validateHashInventory,inventoryCommitment,kind}=require('./app-native-production-protected.cjs');
 const {createMainProof}=require('./ai-approved-actions.cjs');
-const repo='hitoriojisan52/zenryoku-smash-staging',repoId=1459765623,owner='hitoriojisan52',ownerId=357278270,issue=789,approvalId=7367792584;
+const repo='hitoriojisan52/zenryoku-smash-staging',repoId=1459765623,owner='hitoriojisan52',ownerId=357278270,issue=789,approvalId=7368244004;
 const workflow='.github/workflows/app-native-production-metadata.yml';
 const stageAccount='5817f07a73dbb56011012074ce1b11c5',stageOrigin='https://zenryoku-smash-app-native-business-stage.hitori-ojisan-52.workers.dev';
 const stageTitle='全力☆スマッシュ 領収書専用補助GAS（独立検証20261124）';
@@ -15,8 +15,8 @@ const targetHash='de151acae789e817d8b40f764a45d36bd12142b61b1a1e8f2269c69f9d7556
 // Independently checked exact Drive folder and parent; preserve the former
 // case-insensitive collision rule without emitting the folder identifier.
 const folderCollisionHash='88a397115cb7f9db650f732075bbed8fa4d5b1c21aabfdb04fae5416b4e68153';
-const approvalAt="2026-12-03T04:34:08Z";
-const approvalBody="【GEN12 ユーザー明示承認】GEN11 comment-7367657060 の提案された対象資源の限定的なメタデータ取得およびハッシュ値による照合方式を承認。既存の安全条件を維持し、次のユーザー対応が必要な段階まで自律開発。既存認証による本番・検証・旧環境の確定資源metadata GET、GASのscript/deployment metadata、フォルダ照合、隔離した識別子のhash照合に限定。D1 SQL/Analytics、GAS再接続/再bootstrap/署名probe、実データ/権限/Secrets変更、新規費用、実配備・公開は対象外。旧特例消費済み・D1追跡保留・通常NO_DATA/70%維持。基準main 833c35ad1551ffb57335473cd0fcba85d2a1df09。実行は既存scope・対象・排他・exact main・単回条件の確認後。";
+const approvalAt="2026-12-03T04:58:44Z";
+const approvalBody="【GEN13 ユーザー明示承認 2026-12-03 13:58 JST】『環境構築に関係する場合に限り、ユーザー承認不要で作業を継続して下さい。』本番環境構築に必要な可逆・限定作業およびGEN12の失敗原因修正後のmetadata再取得を、既存保護と実行証拠を維持して自律継続する。GEN12 run47038285534は消費済み、旧run/旧承認は再使用しない。新しい限定実行記録の下で、既存認証・GET metadata・hash照合に限り、原因候補修正と回帰成功を条件に一回実施可。D1 SQL/Analytics異常追跡保留、CP111再適用禁止、通常NO_DATA/70%等の保護条件、実管理者・残高・実業務データ、正式公開・旧LINE切替、権限/認証基準変更、追加課金は従来通り別扱い。環境構築という理由で既存ゲートを迂回しない。対象main/排他・結果不明非再送を維持。";
 const fail=c=>{throw Error('PRODUCTION_METADATA_NO_GO_'+c)};
 const sha=v=>typeof v==='string'&&/^[a-f0-9]{40}$/.test(v),hex32=v=>typeof v==='string'&&/^[a-f0-9]{32}$/.test(v),hex=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v),uuid=v=>typeof v==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(v);
 const gasId=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{30,180}$/.test(v),pos=v=>Number.isSafeInteger(v)&&v>0,tokenOk=v=>typeof v==='string'&&/^\S{20,500}$/.test(v);
@@ -35,6 +35,8 @@ function verifyAuthorization({approval,comments,runs,req}){
  if(comments.some(x=>x.id<req.requestId&&typeof x.body==='string'&&x.body.startsWith('ZS_PROD_METADATA_V1 '+approvalId+' ')))fail('REQUEST_REPEAT');
  const all=runs?.workflow_runs;
  if(!Array.isArray(all)||runs.total_count!==all.length||all.length<1||all.length>=100||all.some(x=>!pos(x?.id))||new Set(all.map(x=>x.id)).size!==all.length)fail('RUN_INVENTORY');
+ const previous=all.find(x=>x.id===47038285534);
+ if(!previous||previous.display_title!=='ZS production metadata 7367792584 request 7368112501'||previous.head_sha!=='7260cbf37f99a40df07ae01344d90fd4600c6a73'||previous.status!=='completed'||previous.conclusion!=='failure'||previous.run_attempt!==1||previous.repository?.id!==repoId||previous.head_repository?.id!==repoId||previous.event!=='issue_comment'||previous.head_branch!=='main')fail('PREVIOUS_RUN');
  const r=all.find(x=>x.id===req.runId);
  if(!r||r.display_title!==title(req.requestId)||r.head_sha!==req.revision||r.event!=='issue_comment'||r.head_branch!=='main'||r.run_attempt!==1||r.status!=='in_progress'||r.conclusion!==null||r.actor?.id!==ownerId||r.repository?.id!==repoId||r.head_repository?.id!==repoId||![workflow,workflow+'@main',workflow+'@refs/heads/main'].includes(r.path))fail('RUN_PROOF');
  if(all.some(x=>x.id<req.runId&&typeof x.display_title==='string'&&x.display_title.startsWith('ZS production metadata '+approvalId+' request ')))fail('RUN_REPEAT');
