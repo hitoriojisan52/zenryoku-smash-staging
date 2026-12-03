@@ -96,6 +96,37 @@ function verifyVersionWitness(witness,input){
  if(!witness||Object.keys(witness).length!==Object.keys(expected).length||Object.keys(expected).some(k=>k==='window'?witness.window?.from!==expected.window.from||witness.window?.until!==expected.window.until||Object.keys(witness.window).length!==2:witness[k]!==expected[k]))stop('VERSION_WITNESS_MISMATCH');
  return true;
 }
+// Bind closed activation to its verified deployment and original version.
+// A separate successful-run readback is still required before publication.
+function buildActivationWitness({versionWitness,deploymentHash,seed,runId}={}){
+ const hex=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
+ if(versionWitness?.kind!=='zs-prod-closed-version-witness-v1'||!hex(versionWitness.commitment)||!hex(deploymentHash)||!Number.isSafeInteger(runId)||runId<=versionWitness.runId||!/^[A-Za-z0-9_-]{43,128}$/.test(seed||''))stop('ACTIVATION_WITNESS');
+ const value={kind:'zs-prod-closed-activation-witness-v1',versionWitness:structuredClone(versionWitness),deploymentHash,runId};
+ return Object.freeze({...value,commitment:crypto.createHmac('sha256',seed).update('zs-prod-activation-witness-v1\n'+JSON.stringify(value)).digest('hex')});
+}
+function verifyActivationWitness(value,input){
+ const expected=buildActivationWitness(input);
+ if(!value||JSON.stringify(value)!==JSON.stringify(expected))stop('ACTIVATION_WITNESS_MISMATCH');
+ return true;
+}
+function deploymentCommitment(id){
+ if(typeof id!=='string'||!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id))stop('DEPLOYMENT_ID');
+ return hash('zs-prod-deployment-v1\n'+id);
+}
+// Diagnostic only: no decision here grants a permit, retries an unknown
+// mutation, deletes a version, resets a window or authorizes registration.
+function classifyInitializationRecovery({targetVerified,publicEnabled,previewEnabled,otherRoutesEmpty,cronEmpty,versionState,deploymentState,resultUnknown,window,now}={}){
+ const noGo=reason=>({state:reason,mutationAllowed:false,publicationAllowed:false});
+ if(targetVerified!==true||typeof publicEnabled!=='boolean'||typeof previewEnabled!=='boolean')return noGo('target-unverified');
+ if(publicEnabled||previewEnabled)return noGo('close-route-before-any-other-operation');
+ if(otherRoutesEmpty!==true||cronEmpty!==true)return noGo('route-inventory-unverified');
+ if(resultUnknown!==false||!['empty','exact','unknown'].includes(versionState)||!['none','exact','unknown'].includes(deploymentState)||versionState==='unknown'||deploymentState==='unknown')return noGo('read-only-reconciliation-required');
+ if(versionState==='empty'&&deploymentState==='none')return noGo('never-created');
+ if(versionState!=='exact'||!Number.isFinite(now)||!Number.isSafeInteger(window?.from)||!Number.isSafeInteger(window?.until)||window.until-window.from!==1800||Math.floor(now/1000)<window.from)return noGo('read-only-reconciliation-required');
+ const remaining=window.until-Math.floor(now/1000);
+ if(remaining<=(deploymentState==='none'?1199:899))return noGo('expired-or-insufficient-window-recovery-approval-required');
+ return noGo(deploymentState==='none'?'closed-version-awaits-deployment-permit':'closed-deployment-awaits-publication-permit');
+}
 // Pure state decision: never reopen a possibly changed worker; a lost response
 // requires readback. Closure is not a database restore and cannot erase commits.
 function nextDeploymentAction({mode,revision,observed,approval,quota,now=Date.now()}={}){
@@ -109,4 +140,4 @@ function nextDeploymentAction({mode,revision,observed,approval,quota,now=Date.no
  verifyQuota(quota,now);
  return 'upload-initialization-closed-route';
 }
-module.exports={packageSources,prepareInitializationPackage,closedPackage,verifyQuota,nextDeploymentAction,assertInitializationWindow,buildVersionWitness,verifyVersionWitness};
+module.exports={packageSources,prepareInitializationPackage,closedPackage,verifyQuota,nextDeploymentAction,assertInitializationWindow,buildVersionWitness,verifyVersionWitness,buildActivationWitness,verifyActivationWitness,deploymentCommitment,classifyInitializationRecovery};

@@ -8,7 +8,7 @@ const {createTransport,buildClosedVersionRequest,verifySingleVersionInventory}=r
 const {createReadOnlyFetch}=require('./app-native-production-initialization-inspect.cjs');
 const {collectQuota,verifyCombinedQuota,createSchemaInspector,prepareClosedDeployment}=require('./app-native-production-initialization-preflight.cjs');
 const {buildPlan}=require('./app-native-production-schema.cjs');
-const {buildVersionWitness,verifyVersionWitness,assertInitializationWindow,prepareInitializationPackage}=require('./app-native-production-initialization-package.cjs');
+const {buildVersionWitness,verifyVersionWitness,assertInitializationWindow,prepareInitializationPackage,buildActivationWitness}=require('./app-native-production-initialization-package.cjs');
 const fail=c=>{throw Error('PRODUCTION_INIT_RUNNER_NO_GO_'+c)};
 const ownerId='357278270',owner='hitoriojisan52';
 const approval='production-initialization-deploy';
@@ -281,7 +281,8 @@ function createActivationExecutor({env,event,read,proveMain,fetcher=fetch,github
   }});
   const result=await transport.activateClosedVersion({pack,expectedTarget:target,versionId,witness,seed,quota:q,approval});
   if(!postAttempted||!authorized||!versionRead||!contentRead||!deploymentRead||result?.state!=='closed-deployment-verified'||result.publicationAllowed!==false)fail('ACTIVATION_UNCONFIRMED');
-  return {...result,targetHash,versionWitness:witness,publicationAllowed:false};
+  const activationWitness=buildActivationWitness({versionWitness:witness,deploymentHash:result.deploymentHash,seed,runId:Number(env.GITHUB_RUN_ID)});
+  return {...result,targetHash,versionWitness:witness,activationWitness,publicationAllowed:false};
  };
 }
 function createClosedActivationExecutor(args){return createActivationExecutor(args)}

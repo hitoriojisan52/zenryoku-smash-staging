@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict');
 const {spec}=require('../scripts/app-native-production-target.cjs');
-const {closedPackage,buildVersionWitness}=require('../scripts/app-native-production-initialization-package.cjs');
+const {closedPackage,buildVersionWitness,buildActivationWitness,deploymentCommitment}=require('../scripts/app-native-production-initialization-package.cjs');
 const {targetCommitment}=require('../scripts/app-native-production-initialization-execution.cjs');
 const {createHash}=require('node:crypto');
 const {validateContext,uploadForm,verifyBindings,verifyContent,createTransport,inspectVersionInventory,verifySingleVersionInventory,buildClosedVersionRequest,verifyClosedVersionReadback}=require('../scripts/app-native-production-initialization-transport.cjs');
@@ -12,7 +12,7 @@ const main='d1-staging/app-native/production-initialization-worker.generated.mjs
 const observed={revision,workerId,databaseId,targetVerified:true,exclusive:true,previewEnabled:false,routesEmpty:true,cronEmpty:true,freePlan:true,publicEnabled:false,codeState:'empty',schemaVerified:true,ownerVerified:true,lineTargetVerified:true,receiptVerified:true};
 const json=(result,result_info)=>new Response(JSON.stringify({success:true,result,...(result_info?{result_info}:{})}),{headers:{'content-type':'application/json'}});
 const page={page:1,count:1,total_count:1};
-function mock({publicEnabled=false,previewEnabled=false,installed=null,routeUnknown=false,missingScript=false,zoneCount=0,zoneBadPage=false,zoneDenied=false,versionCount=0,versionInfo,unavailableLegacy=false,loseUpload=false,wrongContent=false,loseClose=false,observability=false,logpush=false,versionAfterPublic=false,versionAfterPreview=false,versionBadInventory=false,versionUnknownId=false,loseActivation=false,badDeployment=false,activationPublic=false,activationDrift=false}={}){
+function mock({publicEnabled=false,previewEnabled=false,installed=null,routeUnknown=false,missingScript=false,zoneCount=0,zoneBadPage=false,zoneDenied=false,versionCount=0,versionInfo,unavailableLegacy=false,loseUpload=false,wrongContent=false,loseClose=false,observability=false,logpush=false,versionAfterPublic=false,versionAfterPreview=false,versionBadInventory=false,versionUnknownId=false,loseActivation=false,badDeployment=false,activationPublic=false,activationDrift=false,losePublish=false,publishPreview=false}={}){
  const calls=[];let current=installed,on=publicEnabled,preview=previewEnabled,createdVersion=null,deployment=null;
  const createdId='aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
  const fetcher=async(url,init)=>{
@@ -25,7 +25,12 @@ function mock({publicEnabled=false,previewEnabled=false,installed=null,routeUnkn
   const p=url.split('/accounts/'+account)[1];calls.push([init.method,p]);const w={id:workerId,name:spec.worker,deployed_on:current?new Date(now).toISOString():null,subdomain:{enabled:on,previews_enabled:preview},observability:{enabled:observability},logpush};
   if(p==='/workers/workers?page=1&per_page=100')return json([w],page);
   if(p==='/workers/workers/'+workerId){
-   if(init.method==='PATCH'){assert.deepEqual(JSON.parse(init.body),{subdomain:{enabled:false,previews_enabled:false}});on=false;preview=false;if(loseClose)throw Error('lost');return json({...w,subdomain:{enabled:false,previews_enabled:false}})}
+   if(init.method==='PATCH'){
+    const body=JSON.parse(init.body);assert.equal(typeof body.subdomain.enabled,'boolean');assert.deepEqual(body,{subdomain:{enabled:body.subdomain.enabled,previews_enabled:false}});
+    on=body.subdomain.enabled;preview=on&&publishPreview;
+    if(on&&losePublish||!on&&loseClose)throw Error('lost');
+    return json({...w,subdomain:{enabled:on,previews_enabled:preview}});
+   }
    return json(w);
   }
   if(p==='/workers/workers/'+workerId+'/versions?page=1&per_page=100'){
@@ -199,7 +204,7 @@ function mock({publicEnabled=false,previewEnabled=false,installed=null,routeUnkn
  const prepareActivation=async opts=>{const mock=setup('version',{missingScript:true,...opts},zoneScope);await mock.t.createClosedVersion(versionArgs);return mock};
  m=await prepareActivation({});
  const activation=m.make('activate');
- eq(await activation.activateClosedVersion(activationArgs),{state:'closed-deployment-verified',deploymentVerified:true,publicationAllowed:false,window:candidate.window});
+ eq(await activation.activateClosedVersion(activationArgs),{state:'closed-deployment-verified',deploymentVerified:true,publicationAllowed:false,window:candidate.window,deploymentHash:deploymentCommitment('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb')});
  eq(onlyWrites(m),[...expectedWrite,'POST:/workers/scripts/'+spec.worker+'/deployments']);
  eq(m.authorizations.map(x=>x.operation),['closed-version-create','closed-version-deploy']);
  await reject(()=>activation.activateClosedVersion(activationArgs),/ACTIVATION_REPEAT_NO_RETRY/);
@@ -220,6 +225,36 @@ function mock({publicEnabled=false,previewEnabled=false,installed=null,routeUnkn
  m=await prepareActivation({});const delayed=now+601000,stamp=new Date(delayed).toISOString(),fresh={d1:{...quota,observedAt:stamp},worker:{...combined.worker,observedAt:stamp}};
  const expired=createTransport({...env,...zoneScope},'activate',{fetcher:m.fetcher,proveMain:()=>true,now:()=>delayed,authorizeMutation:async()=>true});
  await reject(()=>expired.activateClosedVersion({...activationArgs,quota:fresh}),/WINDOW_TOO_SHORT/);eq(onlyWrites(m),expectedWrite);
+ const preparePublication=async opts=>{
+  const p=await prepareActivation(opts);const active=await p.make('activate').activateClosedVersion(activationArgs);
+  const activationWitness=buildActivationWitness({versionWitness:activationWitnessForPublication,deploymentHash:active.deploymentHash,seed,runId:124});
+  return {p,args:{...activationArgs,versionWitness:activationWitnessForPublication,activationWitness,approval:'production-initialization-publish',observed:{revision,schemaVerified:true,exclusive:true,closureReady:true,ownerReady:true}}};
+ };
+ const activationWitnessForPublication=activationWitness;
+ let pub=await preparePublication({});
+ let pubTransport=pub.p.make('publish');
+ eq(await pubTransport.publishInitialization(pub.args),{state:'initialization-route-verified',generalReleaseAllowed:false,registrationVerified:false,window:candidate.window});
+ eq(onlyWrites(pub.p),[...expectedWrite,'POST:/workers/scripts/'+spec.worker+'/deployments','PATCH:/workers/workers/'+workerId]);
+ eq(pub.p.authorizations.map(x=>x.operation),['closed-version-create','closed-version-deploy','publish-initialization']);
+ await reject(()=>pubTransport.publishInitialization(pub.args),/PUBLICATION_REPEAT_NO_RETRY/);
+ // A separate close permit must close the route, then another permit may
+ // replace the exact initialization artifact with the binding-free 503.
+ eq((await pub.p.make('close').closePublicRouteOnly({approval:'production-initialization-close',expectedTarget})).state,'workers-dev-closed');
+ eq(await pub.p.make('close').replaceClosed({approval:'production-initialization-close',expectedPack:candidate}),true);
+ for(const opts of [{losePublish:true},{publishPreview:true}]){
+  pub=await preparePublication(opts);pubTransport=pub.p.make('publish');
+  await reject(()=>pubTransport.publishInitialization(pub.args),/RESULT_UNKNOWN_NO_RETRY/);
+  eq(onlyWrites(pub.p).filter(x=>x.startsWith('PATCH:')).length,1);
+  await reject(()=>pubTransport.publishInitialization(pub.args),/PUBLICATION_REPEAT_NO_RETRY/);
+  eq(onlyWrites(pub.p).filter(x=>x.startsWith('PATCH:')).length,1);
+  eq((await pub.p.make('close').closePublicRouteOnly({approval:'production-initialization-close',expectedTarget})).state,'workers-dev-closed');
+ }
+ for(const change of [{observed:{revision,schemaVerified:true,exclusive:true,closureReady:false,ownerReady:true}},{activationWitness:{commitment:'a'.repeat(64),runId:124}},{approval:'production-initialization-deploy'}]){
+  pub=await preparePublication({});await reject(()=>pub.p.make('publish').publishInitialization({...pub.args,...change}),/PUBLICATION_SCOPE|ACTIVATION_WITNESS/);
+  eq(onlyWrites(pub.p).filter(x=>x.startsWith('PATCH:')).length,0);
+ }
+ pub=await preparePublication({});await reject(()=>pub.p.make('publish',a=>a.operation==='closed-version-deploy').publishInitialization(pub.args),/EXECUTION_PROOF_REQUIRED/);
+ eq(onlyWrites(pub.p).filter(x=>x.startsWith('PATCH:')).length,0);
  const firstId='aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
  for(const i of [{total_count:1},{page:1,count:1,total_pages:1},{page:1,count:1,total_count:1,total_pages:1,per_page:100}])eq(verifySingleVersionInventory({success:true,result:[{id:firstId}],result_info:i},firstId),true);
  for(const i of [undefined,{}, {page:1,count:1},{total_count:1,page:2},{total_count:1,total_pages:2},{total_count:1,count:0}])throws(()=>verifySingleVersionInventory({success:true,result:[{id:firstId}],result_info:i},firstId));

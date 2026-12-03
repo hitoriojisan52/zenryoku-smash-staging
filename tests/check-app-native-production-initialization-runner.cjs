@@ -71,6 +71,7 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
  const exercise=async (variant,versionOnly=false)=>{
   const db=new DatabaseSync(':memory:');let current=null,puts=0,versionPosts=0,versionReads=0,sql=0,analytics=0,permitReads=0,receipts=0,lines=0;
   let activation=false,activationPosts=0,activeDeployment=null,activePack=null;
+  const activationRunId=runId+1,activationRunNumber=runNumber+1;
   const versionId='bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',versionOperation='closed-version-create';
   const selectedOperation=versionOnly?versionOperation:operation;
   const selectedEvent={...event,inputs:{...event.inputs,operation:selectedOperation}};
@@ -82,7 +83,7 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
    const githubFetcher=async(url,o)=>{
     assert.equal(o.method,'GET');
     if(url.endsWith('/issues/comments/'+id)){permitReads++;return new Response(JSON.stringify(variant==='revoked'&&permitReads>1?{...selectedComment,body:'revoked'}:selectedComment))}
-    assert.ok(url.endsWith('/actions/runs/'+runId));return new Response(JSON.stringify(run));
+    assert.ok(url.endsWith('/actions/runs/'+(activation?activationRunId:runId)));return new Response(JSON.stringify(activation?{...run,id:activationRunId,run_number:activationRunNumber}:run));
    };
    const fetcher=async(url,o)=>{
     const method=o.method;assert.equal(o.redirect,'manual');assert.equal(o.headers.authorization,'Bearer '+token);
@@ -151,12 +152,12 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
    if(['ok','activation-lost','activation-wrong-witness'].includes(variant)){
     const r=await execute();eq(r.state,versionOnly?'closed-version-verified':'closed-upload-verified');eq(r.targetHash,permit.targetHash);eq(r.publicationAllowed,false);eq(r.deploymentAllowed,false);eq(puts,versionOnly?0:1);eq(versionPosts,versionOnly?1:0);eq(versionReads,versionOnly?1:0);eq(sql,3);eq(analytics,2);eq(lines,1);eq(receipts,1);
     if(versionOnly){eq(r.versionWitness.runId,runId);eq(r.versionWitness.targetHash,permit.targetHash);eq(r.versionWitness.commitment.length,64);eq(JSON.stringify(r.versionWitness).includes(versionId),false);
-     activation=true;permitReads=0;selectedComment={...comment,body:JSON.stringify({...permit,operation:'closed-version-deploy'})};
+     activation=true;permitReads=0;selectedComment={...comment,body:JSON.stringify({...permit,runNumber:activationRunNumber,operation:'closed-version-deploy'})};
      const actEvent={...event,inputs:{...event.inputs,operation:'closed-version-deploy'}};
-     const act=createClosedActivationExecutor({...inputs,event:actEvent,line,witness:variant==='activation-wrong-witness'?{...r.versionWitness,commitment:'a'.repeat(64)}:r.versionWitness,read,clock:()=>now,proveMain:()=>true,githubFetcher,fetcher});
+     const act=createClosedActivationExecutor({...inputs,env:{...env,GITHUB_RUN_ID:String(activationRunId),GITHUB_RUN_NUMBER:String(activationRunNumber)},event:actEvent,line,witness:variant==='activation-wrong-witness'?{...r.versionWitness,commitment:'a'.repeat(64)}:r.versionWitness,read,clock:()=>now,proveMain:()=>true,githubFetcher,fetcher});
      if(variant==='activation-lost'){await reject(act,/RESULT_UNKNOWN_NO_RETRY/);eq(activationPosts,1)}
      else if(variant==='activation-wrong-witness'){await reject(act,/VERSION_WITNESS/);eq(activationPosts,0)}
-     else{const result=await act();eq(result.state,'closed-deployment-verified');eq(result.publicationAllowed,false);eq(activationPosts,1);eq(sql,6);eq(analytics,4)}
+     else{const result=await act();eq(result.state,'closed-deployment-verified');eq(result.publicationAllowed,false);eq(result.activationWitness.runId,activationRunId);eq(result.activationWitness.versionWitness,r.versionWitness);eq(activationPosts,1);eq(sql,6);eq(analytics,4)}
      const count=activationPosts;await reject(act,/REPEAT_NO_RETRY/);eq(activationPosts,count);
     }
    }else{
