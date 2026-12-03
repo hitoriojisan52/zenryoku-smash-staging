@@ -10,7 +10,7 @@ const main='d1-staging/app-native/production-initialization-worker.generated.mjs
 const observed={revision,workerId,databaseId,targetVerified:true,exclusive:true,previewEnabled:false,routesEmpty:true,cronEmpty:true,freePlan:true,publicEnabled:false,codeState:'empty',schemaVerified:true,ownerVerified:true,lineTargetVerified:true,receiptVerified:true};
 const json=(result,result_info)=>new Response(JSON.stringify({success:true,result,...(result_info?{result_info}:{})}),{headers:{'content-type':'application/json'}});
 const page={page:1,count:1,total_count:1};
-function mock({publicEnabled=false,previewEnabled=false,installed=null,routeUnknown=false,missingScript=false,zoneCount=0,zoneBadPage=false,zoneDenied=false,versionCount=0,versionInfo,loseUpload=false,wrongContent=false,loseClose=false}={}){
+function mock({publicEnabled=false,previewEnabled=false,installed=null,routeUnknown=false,missingScript=false,zoneCount=0,zoneBadPage=false,zoneDenied=false,versionCount=0,versionInfo,unavailableLegacy=false,loseUpload=false,wrongContent=false,loseClose=false}={}){
  const calls=[];let current=installed,on=publicEnabled,preview=previewEnabled;
  const fetcher=async(url,init)=>{
   if(url.startsWith('https://api.cloudflare.com/client/v4/zones?')){
@@ -33,6 +33,7 @@ function mock({publicEnabled=false,previewEnabled=false,installed=null,routeUnkn
   if(p==='/workers/scripts')return json(missingScript&&!current?[]:[{id:spec.worker,...(!routeUnknown?{routes:[]}: {})}]);
   const tail=p.split('/workers/scripts/'+spec.worker)[1];
   if(tail==='/schedules')return json({schedules:[]});
+  if(unavailableLegacy&&['/settings','/secrets','/subdomain'].includes(tail))return new Response('',{status:404});
   if(tail==='/settings')return json({bindings:(current?.metadata.bindings??[]).map(({text,...b})=>b.type==='secret_text'?b:{...b,...(text!==undefined?{text}:{})}),compatibility_date:current?.metadata.compatibility_date});
   if(tail==='/secrets')return json((current?.metadata.bindings??[]).filter(b=>b.type==='secret_text').map(b=>({name:b.name,type:b.type})));
   if(tail==='/subdomain'&&init.method==='GET')return json({enabled:on,previews_enabled:preview});
@@ -87,6 +88,17 @@ function mock({publicEnabled=false,previewEnabled=false,installed=null,routeUnkn
  eq(inspectVersionInventory({success:true,result:[{id:'must-not-log'}],result_info:{total_count:0}}).decision,'present');
  eq(inspectVersionInventory({success:true,result:{items:[]},result_info:{total_count:0}}).decision,'invalid');
  eq(inspectVersionInventory({success:false,result:[],result_info:{total_count:0}}).decision,'invalid');
+ m=setup('inspect',{missingScript:true,unavailableLegacy:true},zoneScope);
+ const neverDeployed=await m.t.surface();
+ eq(neverDeployed.empty,true);eq(neverDeployed.evidence,'never-deployed-version-inventory');eq(neverDeployed.settings,null);eq(neverDeployed.secrets,null);
+ eq(m.calls.filter(x=>/\/(settings|secrets|subdomain)$/.test(x[1])&&x[1].startsWith('/workers/scripts/')).length,0);
+ await reject(()=>m.t.exactPackage(pack),/PACKAGE_NOT_INSTALLED/);
+ m=setup('deploy',{missingScript:true,unavailableLegacy:true},zoneScope);
+ await reject(()=>m.t.uploadClosed(a),/READ_UNAVAILABLE/);eq(m.calls.filter(x=>x[0]!=='GET').length,0);
+ m=setup('inspect',{missingScript:true,publicEnabled:true,unavailableLegacy:true},zoneScope);
+ await reject(()=>m.t.surface(),/SUBDOMAIN/);
+ m=setup('inspect',{installed:pack,unavailableLegacy:true},zoneScope);
+ await reject(()=>m.t.surface(),/READ_UNAVAILABLE/);
  const diagnostic=inspectVersionInventory({success:true,result:[{id:'must-not-log',bindings:[{text:'must-not-log'}]}],result_info:{total_count:'must-not-log'}});
  eq(JSON.stringify(diagnostic).includes('must-not-log'),false);
  m=setup('close',{installed:pack,publicEnabled:true,wrongContent:true});
