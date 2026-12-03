@@ -92,9 +92,9 @@ async function readProductionMetadata({env,fetcher=fetch}){
  const status=v=>v===false?'disabled':v===true?'enabled':'unknown';
  return {target,observability:status(actual.observability?.enabled),logpush:status(actual.logpush)};
 }
-function findScript(list,name){
+function findScript(list,name,category='GAS_PROJECT'){
  if(!Array.isArray(list)||list.length<1||list.length>500||list.some(x=>!gasId(x?.id)||typeof x.name!=='string')||new Set(list.map(x=>x.id)).size!==list.length)fail('GAS_INVENTORY');
- const a=list.filter(x=>x.name===name);if(a.length!==1)fail('GAS_PROJECT');return a[0].id;
+ const a=list.filter(x=>x.name===name);if(a.length!==1)fail(category+(a.length===0?'_MISSING':'_AMBIGUOUS'));return a[0].id;
 }
 function deploymentIds(list){
  if(!Array.isArray(list)||list.length<1||list.length>100||list.some(x=>!gasId(x?.deploymentId))||new Set(list.map(x=>x.deploymentId)).size!==list.length)fail('GAS_DEPLOYMENTS');return list.map(x=>x.deploymentId);
@@ -105,8 +105,11 @@ function dedicatedDeployment(list,description){
 }
 function legacyInventory({account,scripts,legacy,stage,retired,legacyId,legacyScriptId}){
  if(account?.loggedIn!==true||typeof account.email!=='string'||!account.email.includes('@')||createHash('sha256').update(account.email.trim().toLowerCase()).digest('hex')===receiptTarget.accountHash||!gasId(legacyId)||!gasId(legacyScriptId))fail('LEGACY_ACCOUNT');
- const stageScript=findScript(scripts,stageTitle),retiredScript=findScript(scripts,receiptTarget.retiredTitle);
- if(new Set([stageScript,retiredScript,legacyScriptId]).size!==3||!scripts.some(x=>x.id===legacyScriptId))fail('LEGACY_PROJECT');
+ const stageScript=findScript(scripts,stageTitle,'GAS_STAGE_PROJECT'),retiredScript=findScript(scripts,receiptTarget.retiredTitle,'GAS_RETIRED_PROJECT');
+ // A container-bound legacy project need not appear in the standalone
+ // script listing. Its exact configured script AND deployment IDs are
+ // checked against the direct read of that project; never search for it.
+ if(new Set([stageScript,retiredScript,legacyScriptId]).size!==3)fail('LEGACY_PROJECT');
  const old=deploymentIds(legacy),stageId=dedicatedDeployment(stage,'native-stage-receipt-v1'),retiredIds=deploymentIds(retired);
  if(!old.includes(legacyId)||!retired.some(x=>Number.isInteger(x.versionNumber)&&x.versionNumber>0)||old.includes(stageId)||retiredIds.includes(stageId)||retiredIds.some(id=>old.includes(id)))fail('LEGACY_DEPLOYMENT');
  return {hashes:[...new Set([...old,...deploymentIds(stage),...retiredIds].map(v=>digest('receiptDeploymentIds',v)))].sort(),stageHash:digest('receiptDeploymentIds',stageId)};
@@ -124,29 +127,31 @@ function compareWithPins({stage,legacy,production,receiptId,historical},pins){
  return {protectedInventory,inventoryHash:inventoryCommitment(protectedInventory),receiptDeploymentHash:observed.receiptDeploymentIds};
 }
 function compareMetadata(input){
+ if(typeof input.folderId!=='string'||createHash('sha256').update(input.folderId,'utf8').digest('hex')!==receiptTarget.folderHash||digest('receiptFolderIds',input.folderId)!==folderCollisionHash)fail('DRIVE_FOLDER_TARGET');
  const r=compareWithPins(input,{targetHash,folderCollisionHash});
- return {...r,receiptFolderHash:receiptTarget.folderHash,folderCollisionHash,targetHash,observability:input.production.observability,logpush:input.production.logpush,recordedLineEvidence:true,lineAuthenticationVerified:false,receiptMetadataVerified:true,receiptLiveProbePerformed:false,d1SqlOperations:0,analyticsOperations:0,externalWrites:0,deploymentAllowed:false};
+ return {...r,receiptFolderHash:receiptTarget.folderHash,folderCollisionHash,targetHash,observability:input.production.observability,logpush:input.production.logpush,recordedLineEvidence:true,lineAuthenticationVerified:false,receiptMetadataVerified:true,receiptFolderMetadataVerified:true,receiptLiveProbePerformed:false,d1SqlOperations:0,analyticsOperations:0,externalWrites:0,deploymentAllowed:false};
 }
 // Exactly the already-used clasp metadata commands. Ephemeral separate HOME;
 // secrets, raw identifiers and any command output never enter logs/job outputs.
-function withClasp(env,credential,verifyAccount,work){
+async function withClasp(env,credential,verifyAccount,work,exactUnlistedScriptId=null){
  const fs=require('node:fs'),path=require('node:path'),{execFileSync}=require('node:child_process');
  if(typeof credential!=='string'||!credential||credential.length>100000||!env.RUNNER_TEMP)fail('GAS_CONFIG');
  try{JSON.parse(credential)}catch{fail('GAS_CONFIG')}
  const home=fs.mkdtempSync(path.join(env.RUNNER_TEMP,'zs-metadata-'));
  try{
-  fs.chmodSync(home,0o700);fs.writeFileSync(path.join(home,'.clasprc.json'),credential,{mode:0o600,flag:'wx'});
+  const authPath=path.join(home,'.clasprc.json');fs.chmodSync(home,0o700);fs.writeFileSync(authPath,credential,{mode:0o600,flag:'wx'});
   const childEnv={PATH:env.PATH||'',HOME:home,LANG:'C.UTF-8',CI:'true'};
   const call=(args,cwd=home)=>{try{return JSON.parse(execFileSync('clasp',args,{cwd,env:childEnv,encoding:'utf8',stdio:['ignore','pipe','ignore'],timeout:30000,maxBuffer:2*1024*1024}))}catch{fail('GAS_METADATA_READ')}};
   const account=call(['show-authorized-user','--json']);verifyAccount(account);
   const scripts=call(['--json','list-scripts']);
   const deployments=id=>{
-   if(!gasId(id)||!Array.isArray(scripts)||!scripts.some(x=>x.id===id))fail('GAS_PROJECT');
+   if(!gasId(id)||!Array.isArray(scripts)||(!scripts.some(x=>x.id===id)&&id!==exactUnlistedScriptId))fail('GAS_PROJECT_SCOPE');
    const cwd=fs.mkdtempSync(path.join(home,'project-'));
    fs.writeFileSync(path.join(cwd,'.clasp.json'),JSON.stringify({scriptId:id,rootDir:'.'}),{mode:0o600,flag:'wx'});
    return call(['--json','list-deployments'],cwd);
   };
-  return work({account,scripts,deployments});
+  const refreshedCredential=()=>{try{return JSON.parse(fs.readFileSync(authPath,'utf8'))}catch{fail('GAS_CONFIG')}};
+  return await work({account,scripts,deployments,refreshedCredential});
  }finally{fs.rmSync(home,{recursive:true,force:true})}
 }
 function verifyLegacyAccount(account){
@@ -156,12 +161,43 @@ function readLegacyGas(env){
  const legacyScriptId=env.GAS_STAGE_SCRIPT_ID,legacyId=env.GAS_STAGE_DEPLOYMENT_ID;
  if(!gasId(legacyScriptId)||!gasId(legacyId))fail('LEGACY_CONFIG');
  return withClasp(env,env.GAS_STAGE_CLASPRC_JSON,verifyLegacyAccount,({account,scripts,deployments})=>{
- const stageScript=findScript(scripts,stageTitle),retiredScript=findScript(scripts,receiptTarget.retiredTitle);
+ const stageScript=findScript(scripts,stageTitle,'GAS_STAGE_PROJECT'),retiredScript=findScript(scripts,receiptTarget.retiredTitle,'GAS_RETIRED_PROJECT');
  if(new Set([stageScript,retiredScript,legacyScriptId]).size!==3)fail('LEGACY_PROJECT');
  return legacyInventory({account,scripts,legacy:deployments(legacyScriptId),stage:deployments(stageScript),retired:deployments(retiredScript),legacyId,legacyScriptId});
-})}
-function readProductionGas(env){return withClasp(env,env.ZS_APP_PROD_GAS_CLASPRC_JSON,assertProductionGoogleAccount,({scripts,deployments})=>{
- return dedicatedDeployment(deployments(findScript(scripts,receiptTarget.title)),receiptTarget.marker);
+},legacyScriptId)}
+
+// Use the already refreshed credential in the isolated clasp HOME. Do not
+// request new scopes, print a token or attempt a second OAuth login.
+function readClaspAccessToken(store){
+ if(!store||typeof store!=='object'||Array.isArray(store))fail('DRIVE_AUTH_FORMAT');
+ const auth=store.tokens?.default??(store.token&&store.oauth2ClientSettings?store.token:store);
+ if(!auth||typeof auth.access_token!=='string'||!/^\S{20,4096}$/.test(auth.access_token)||auth.token_type!==undefined&&String(auth.token_type).toLowerCase()!=='bearer')fail('DRIVE_AUTH_UNAVAILABLE');
+ return auth.access_token;
+}
+function verifyFolderMetadataWithPins(value,pins){
+ if(!hex(pins?.exactHash)||!hex(pins?.collisionHash))fail('DRIVE_PIN');
+ if(value?.nextPageToken||value?.incompleteSearch===true||value?.incompleteSearch!==undefined&&value.incompleteSearch!==false||!Array.isArray(value?.files)||value.files.length!==1)fail('DRIVE_FOLDER_INVENTORY');
+ const f=value.files[0];
+ if(typeof f?.id!=='string'||!/^[A-Za-z0-9_-]{10,200}$/.test(f.id)||f.name!==receiptTarget.name||f.mimeType!=='application/vnd.google-apps.folder'||f.trashed!==false||!Array.isArray(f.parents)||f.parents.length!==1||f.parents[0]!==receiptTarget.parent||createHash('sha256').update(f.id,'utf8').digest('hex')!==pins.exactHash||digest('receiptFolderIds',f.id)!==pins.collisionHash)fail('DRIVE_FOLDER_TARGET');
+ return f.id;
+}
+async function readFolderMetadata({store,fetcher=fetch}){
+ const token=readClaspAccessToken(store);
+ // Exact parent/name/mime and no file content or permissions read.
+ const q="'"+receiptTarget.parent+"' in parents and name = '"+receiptTarget.name+"' and mimeType = 'application/vnd.google-apps.folder' and trashed = false";
+ const query=new URLSearchParams({q,fields:'nextPageToken,incompleteSearch,files(id,name,mimeType,parents,trashed)',pageSize:'2'});
+ let v;try{
+  const r=await fetcher('https://www.googleapis.com/drive/v3/files?'+query.toString(),{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+token,accept:'application/json'},signal:AbortSignal.timeout(15000)});
+  if(r?.ok!==true||r.redirected!==false)fail('DRIVE_METADATA_READ');
+  v=await r.json();
+ }catch{fail('DRIVE_METADATA_READ')}
+ return verifyFolderMetadataWithPins(v,{exactHash:receiptTarget.folderHash,collisionHash:folderCollisionHash});
+}
+
+function readProductionGas(env){return withClasp(env,env.ZS_APP_PROD_GAS_CLASPRC_JSON,assertProductionGoogleAccount,async({scripts,deployments,refreshedCredential})=>{
+ const receiptId=dedicatedDeployment(deployments(findScript(scripts,receiptTarget.title,'GAS_PROD_PROJECT')),receiptTarget.marker);
+ const folderId=await readFolderMetadata({store:refreshedCredential()});
+ return {receiptId,folderId};
 })}
 async function main(){
  const fs=require('node:fs'),{execFileSync}=require('node:child_process'),env=process.env;
@@ -170,17 +206,17 @@ async function main(){
  const read=p=>fs.readFileSync(p,'utf8'),output=(k,v)=>fs.appendFileSync(env.GITHUB_OUTPUT,k+'='+JSON.stringify(v)+'\n');
  if(env.GITHUB_JOB==='stage'){
   const result=await readStageMetadata({env,read});if(!proveMain(req.revision))fail('MAIN_CHANGED');output('stage_inventory',result);
-  console.log('PRODUCTION_METADATA_STAGE_VERIFIED '+JSON.stringify({revision:req.revision,inventoryHash:inventoryCommitment(result),cloudflareGets:1,d1SqlOperations:0,externalWrites:0}));
+  console.log('PRODUCTION_METADATA_STAGE_VERIFIED '+JSON.stringify({revision:req.revision,inventoryHash:inventoryCommitment(result),protectedInventory:result,cloudflareGets:1,d1SqlOperations:0,externalWrites:0}));
  }else if(env.GITHUB_JOB==='legacy_gas'){
-  const result=readLegacyGas(env);if(!proveMain(req.revision))fail('MAIN_CHANGED');output('legacy_inventory',result);
-  console.log('PRODUCTION_METADATA_LEGACY_GAS_VERIFIED '+JSON.stringify({revision:req.revision,deploymentHashCount:result.hashes.length,externalWrites:0}));
+  const result=await readLegacyGas(env);if(!proveMain(req.revision))fail('MAIN_CHANGED');output('legacy_inventory',result);
+  console.log('PRODUCTION_METADATA_LEGACY_GAS_VERIFIED '+JSON.stringify({revision:req.revision,deploymentHashCount:result.hashes.length,protectedDeploymentHashes:result,externalWrites:0}));
  }else{
   const stage=JSON.parse(env.ZS_META_STAGE_INVENTORY||'null'),legacy=JSON.parse(env.ZS_META_LEGACY_INVENTORY||'null');validateHashInventory(stage);
   const historical=await readRecordedEvidence({token:env.GITHUB_TOKEN,read});if(!proveMain(req.revision))fail('MAIN_CHANGED');
-  const production=await readProductionMetadata({env}),receiptId=readProductionGas(env);
-  const result=compareMetadata({stage,legacy,production,receiptId,historical});if(!proveMain(req.revision))fail('MAIN_CHANGED');
+  const production=await readProductionMetadata({env}),receipt=await readProductionGas(env);
+  const result=compareMetadata({stage,legacy,production,...receipt,historical});if(!proveMain(req.revision))fail('MAIN_CHANGED');
   console.log('PRODUCTION_METADATA_VERIFIED '+JSON.stringify({revision:req.revision,requestId:req.requestId,runId:req.runId,...result}));
  }
 }
 if(require.main===module)main().catch(e=>{console.error(/^PRODUCTION_(?:METADATA|PROTECTED|INIT_RUNNER|RECEIPT)_NO_GO_[A-Za-z0-9_]+$/.test(e?.message||'')?e.message:'PRODUCTION_METADATA_NO_GO_UNKNOWN');process.exitCode=1});
-module.exports={validateEvent,verifyAuthorization,authorize,stageInventory,readStageMetadata,readProductionMetadata,findScript,deploymentIds,dedicatedDeployment,legacyInventory,compareWithPins,compareMetadata,command,title,approvalAt,approvalBody};
+module.exports={validateEvent,verifyAuthorization,authorize,stageInventory,readStageMetadata,readProductionMetadata,findScript,deploymentIds,dedicatedDeployment,legacyInventory,compareWithPins,compareMetadata,readClaspAccessToken,verifyFolderMetadataWithPins,readFolderMetadata,readProductionGas,command,title,approvalAt,approvalBody};

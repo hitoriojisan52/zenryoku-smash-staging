@@ -25,14 +25,26 @@ const scripts=[{id:'A'.repeat(40),name:'全力☆スマッシュ 領収書専用
 const a=m.legacyInventory(legacy);eq(a.hashes.length,3);eq(a.stageHash,p.digest('receiptDeploymentIds',stageId));eq(JSON.stringify(a).includes(legacyId),false);
 throws(()=>m.legacyInventory({...legacy,retired:[]}),/GAS_DEPLOYMENTS/);
 throws(()=>m.legacyInventory({...legacy,stage:[...legacy.stage,{deploymentId:'D'.repeat(40),versionNumber:2}]}),/GAS_DEPLOYMENT_TARGET/);
-throws(()=>m.legacyInventory({...legacy,scripts:scripts.slice(0,1)}),/GAS_PROJECT/);
+throws(()=>m.legacyInventory({...legacy,scripts:scripts.slice(0,1)}),/GAS_RETIRED_PROJECT_MISSING/);
+eq(m.legacyInventory({...legacy,scripts:scripts.slice(0,2)}),a); // exact bound script ID can be absent from standalone list
+throws(()=>m.legacyInventory({...legacy,scripts:[...scripts,{id:'Z'.repeat(40),name:target.retiredTitle}]}),/GAS_RETIRED_PROJECT_AMBIGUOUS/);
 throws(()=>m.legacyInventory({...legacy,legacyId:'X'.repeat(40)}),/LEGACY_DEPLOYMENT/);
 const fixtureTarget={accountId:input.accountId,databaseId:input.databaseId,workerId:'c'.repeat(32)},pins={targetHash:targetCommitment(fixtureTarget),folderCollisionHash:p.digest('receiptFolderIds',input.receiptFolderId)},proofMeta={stage:inv,legacy:a,production:{target:fixtureTarget},receiptId:input.receiptDeploymentId,historical:{receiptHistoryVerified:true,receiptCurrentDeploymentVerified:false,lineConsoleEvidenceVerified:true,lineAuthenticationVerified:false,deploymentAllowed:false}};
 const merged=m.compareWithPins(proofMeta,pins);eq(merged.protectedInventory.hashes.receiptDeploymentIds.length,3);eq(validateProductionTarget({...input,protected:merged.protectedInventory}).releaseAllowed,false);
 throws(()=>m.compareWithPins({...proofMeta,receiptId:retiredId},pins),/TARGET_COLLISION/);
 throws(()=>m.compareWithPins(proofMeta,{...pins,folderCollisionHash:inv.hashes.receiptFolderIds[0]}),/TARGET_COLLISION/);
 throws(()=>m.compareWithPins({...proofMeta,legacy:{...a,stageHash:a.hashes.find(x=>x!==a.stageHash)}},pins),/RECEIPT_STAGE/);
-throws(()=>m.compareMetadata(proofMeta),/PROD_EVIDENCE/);
+throws(()=>m.compareMetadata(proofMeta),/DRIVE_FOLDER_TARGET/);
+
+const fakeFolder='FAKE_FOLDER_PRIVATE_1234',folderPins={exactHash:require('node:crypto').createHash('sha256').update(fakeFolder).digest('hex'),collisionHash:p.digest('receiptFolderIds',fakeFolder)};
+const folderResponse={files:[{id:fakeFolder,name:target.name,mimeType:'application/vnd.google-apps.folder',parents:[target.parent],trashed:false}]};
+eq(m.verifyFolderMetadataWithPins(folderResponse,folderPins),fakeFolder);
+for(const f of [{...folderResponse,nextPageToken:'next'},{...folderResponse,incompleteSearch:true},{files:[]},{files:[...folderResponse.files,...folderResponse.files]},{files:[{...folderResponse.files[0],mimeType:'application/vnd.google-apps.shortcut'}]},{files:[{...folderResponse.files[0],parents:[]}]},{files:[{...folderResponse.files[0],id:'DIFFERENT_FOLDER_1234'}]}])throws(()=>m.verifyFolderMetadataWithPins(f,folderPins),/DRIVE_FOLDER/);
+eq(m.readClaspAccessToken({tokens:{default:{access_token:token,token_type:'Bearer'}}}),token);
+eq(m.readClaspAccessToken({token:{access_token:token},oauth2ClientSettings:{}}),token);
+eq(m.readClaspAccessToken({access_token:token}),token);
+throws(()=>m.readClaspAccessToken({tokens:{other:{access_token:token}}}),/DRIVE_AUTH_UNAVAILABLE/);
+
 const revision='a'.repeat(40),repo='hitoriojisan52/zenryoku-smash-staging',repoId=1459765623,owner={id:357278270,login:'hitoriojisan52'},id=123,now=Date.parse('2026-12-03T05:00:00Z'),created=new Date(now-1000).toISOString(),runId=42,workflow='.github/workflows/app-native-production-metadata.yml';
 const e={GITHUB_SHA:revision,GITHUB_RUN_ID:String(runId),GITHUB_ACTIONS:'true',RUNNER_ENVIRONMENT:'github-hosted',GITHUB_REPOSITORY:repo,GITHUB_REPOSITORY_ID:String(repoId),GITHUB_ACTOR:owner.login,GITHUB_ACTOR_ID:String(owner.id),GITHUB_EVENT_NAME:'issue_comment',GITHUB_REF:'refs/heads/main',GITHUB_RUN_ATTEMPT:'1',GITHUB_JOB:'stage',GITHUB_WORKFLOW_REF:repo+'/'+workflow+'@refs/heads/main',GITHUB_WORKFLOW_SHA:revision,ZS_META_APPROVAL:'7367792584',GITHUB_TOKEN:token};
 const comment={id,user:owner,author_association:'OWNER',body:m.command(revision),created_at:created,updated_at:created,issue_url:'https://api.github.com/repos/'+repo+'/issues/789'};
@@ -58,6 +70,10 @@ throws(()=>m.validateEvent(e,event,now+900001),/EVENT/);
  let gh=[];const fetcher=async(url,o)=>{eq(o.method,'GET');eq(o.redirect,'manual');gh.push(url);return new Response(JSON.stringify(url.endsWith('/7367792584')?approval:url.includes('/comments?')?[comment]:proof.runs))};
  eq(await m.authorize({env:e,event,proveMain:()=>true,fetcher,clock:()=>now}),req);eq(gh.length,3);
  await reject(()=>m.authorize({env:e,event,proveMain:()=>false,fetcher,clock:()=>now}),/MAIN_OR_TOKEN/);eq(gh.length,3);
+ let driveReads=0;
+ await reject(()=>m.readFolderMetadata({store:{tokens:{default:{access_token:token}}},fetcher:async(url,o)=>{
+  driveReads++;const u=new URL(url);eq(u.origin,'https://www.googleapis.com');eq(u.pathname,'/drive/v3/files');eq(u.searchParams.get('pageSize'),'2');eq(u.searchParams.get('fields'),'nextPageToken,incompleteSearch,files(id,name,mimeType,parents,trashed)');eq(u.searchParams.get('q').includes("'"+target.parent+"' in parents"),true);eq(o.method,'GET');eq(o.redirect,'manual');eq(o.body,undefined);return new Response(JSON.stringify(folderResponse));
+ }}),/DRIVE_FOLDER_TARGET/);eq(driveReads,1);
  const wf=fs.readFileSync('.github/workflows/app-native-production-metadata.yml','utf8');
  eq(wf.includes('workflow_dispatch:'),false);eq(wf.includes("&& 'app-native-business-production' || format('zs-production-metadata-ignored-{0}'"),true);eq(wf.includes('group: app-native-business-stage'),true);eq(wf.includes('group: connected-staging-gas-deploy'),true);eq(wf.includes('GAS_STAGE_CLASPRC_JSON:')&&wf.includes('ZS_APP_PROD_GAS_CLASPRC_JSON:'),true);eq(wf.includes('ZS_APP_PROD_ANALYTICS_TOKEN'),false);eq(wf.includes('ZS_APP_PROD_KEY_SEED'),false);
  console.log('Production metadata only: '+n+' checks PASS (mock HTTP; no live operation)');
