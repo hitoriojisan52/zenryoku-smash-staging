@@ -4,6 +4,8 @@ on:
     branches: [main]
     paths:
       - 'd1-staging/phase38/**'
+      - 'd1-staging/receipt-recovery-offline/**'
+      - 'tests/check-receipt-recovery-offline.cjs'
       - 'd1-staging/app-native/**'
       - 'tests/check-d1-phase38-*'
       - 'tests/check-d1-app-native-schedule-*'
@@ -85,6 +87,8 @@ jobs:
           bash -n scripts/app-native-production-receipt-provision.sh
           bash -n scripts/app-native-production-receipt-discover.sh
           node tests/check-app-native-production-receipt-connect.cjs
+      - name: Validate receipt recovery candidate offline
+        run: node tests/check-receipt-recovery-offline.cjs
       - name: Guard existing 47-route GAS_ONLY contract
         run: node tests/check-d1-phase5-route-parity.cjs
       - name: Guard ledger strict confirmation order and balance

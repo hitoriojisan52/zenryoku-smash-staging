@@ -1,0 +1,6 @@
+# #838 第2段階候補（OFFLINE ONLY）
+**実配備・main統合禁止。** #839第1段階検証配備済み。既存1件の署名診断は unknown/none/none、未保存の証明ではない。legacy解除なし。
+- 新しい RV2- + receipt.drive.v2 ドメインHMAC marker と protocol:2 で旧v1の形式から分離。旧routeはRV2を拒否。元claimのrequestHashと元行版・添付を再計算・照合。既存の署名transportと権限を維持。
+- 全体排他、永続予約・読戻し、read-only前確認、確定拒否・読戻し、HMAC証明。POST開始以降の例外、欠測はunknown。拒否の再照合は署名証明のみ。v2 fenceを期限で削除しない。容量枯渇は外部送信前に停止、GC別設計。
+- 新 receipt.abort 終端は元監査と不可分に照合。金額・行版・既存添付を変更しない。10→13 triggerは架空SQLite候補。SQLはHMAC検証の代替ではない。
+- protocol.cjs/migration.cjs は未接続の再利用候補。実GAS/Worker/D1、実DDL・実データ操作なし。既存v1には適用不可。次：実署名route・meta検証・write直前照合・v2 read/find、容量/鍵/ロール、upload/lookup/review/management、同版abortと成功履歴のcustody、archive、端末journal、#835監査統合調整、exact migration gate/配備順/後方互換、既存47 GAS_ONLY・本番生成物同一、全回帰。SQLだけの先行適用禁止。保存済未添付は別の厳密な復旧経路が必要。実業務データ変更は別承認。
