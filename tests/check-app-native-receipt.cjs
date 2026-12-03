@@ -258,6 +258,13 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
  closeMode='valid';const closed=await closeLegacyReceipt(closureArgs);assert.equal(closed.data.status,'closed_unknown');assert.deepEqual(row(other.rowId),beforeCloseRow);assert.equal(closeCalls,2);
  assert.deepEqual(await closeLegacyReceipt(closureArgs),closed);assert.equal(closeCalls,2);
  assert.deepEqual((await lookupReceipt({...v2args,body:{operationId:other.operationId,rowId:other.rowId,expectedVersion:other.expectedVersion}})).data,closed.data);
+ const beforeLocalCheck=s.prepare("SELECT COUNT(*) n FROM operation_audit").get().n;
+ let diagnosticRemoteCalls=0;
+ const diagnostic=body=>lookupReceipt({...v2args,store:{observeV2:async()=>{diagnosticRemoteCalls++;throw Error('read-only diagnosis must not call GAS');}},body:{...body,readOnly:true}});
+ assert.deepEqual((await diagnostic({operationId:other.operationId,rowId:other.rowId,expectedVersion:other.expectedVersion})).data,closed.data);
+ assert.deepEqual((await diagnostic({operationId:'OP-SYN-NO-CLAIM-02',rowId:other.rowId,expectedVersion:other.expectedVersion})).data,{status:'no_matching_claim'});
+ assert.equal((await diagnostic({operationId:other.operationId,rowId:other.rowId,expectedVersion:other.expectedVersion+1})).data.status,'unknown');
+ assert.equal(diagnosticRemoteCalls,0);assert.equal(s.prepare("SELECT COUNT(*) n FROM operation_audit").get().n,beforeLocalCheck);
  assert.throws(()=>s.exec("DELETE FROM operation_audit WHERE operation='receipt.close'"),/RECEIPT_CLOSE_IMMUTABLE/);
  assert.equal((await verifyReceiptCustody(db,row(other.rowId),{...args})).files.length,0);
  const countBeforeRetry=count,redo={...other,operationId:'OP-LEGACY-CLOSE-RETRY',expectedVersion:row(other.rowId).version};mode='success';assert.equal((await uploadReceipt({...v2args,body:redo})).data.receiptAttached,true);assert.equal(count,countBeforeRetry+1);

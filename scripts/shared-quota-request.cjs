@@ -1,0 +1,119 @@
+'use strict';
+// Fixed stage D1 Analytics observation only. No SQL, deployment, recovery,
+// Worker request usage inference, new credentials, or authority to pass a live gate.
+const {createHash}=require('node:crypto');
+const {checkQuota,ordinaryQuotaFailureCode}=require('./d1-quota-preflight.cjs');
+const {createMainProof}=require('./ai-approved-actions.cjs');
+const repo='hitoriojisan52/zenryoku-smash-staging',repoId=1459765623,owner='hitoriojisan52',ownerId=357278270,issue=745;
+const workflow='.github/workflows/ai-approved-actions.yml';
+const prefix='ZS_STAGE_D1_QUOTA_V1';
+const fail=code=>{throw Error('ZS_STAGE_QUOTA_REQUEST_'+code)};
+const sha=v=>typeof v==='string'&&/^[a-f0-9]{40}$/.test(v);
+const id=v=>Number.isSafeInteger(v)&&v>0;
+const integer=v=>typeof v==='string'&&/^[1-9][0-9]*$/.test(v)&&id(Number(v))?Number(v):null;
+const slot=at=>new Date(Math.floor(at/1800000)*1800000).toISOString().slice(0,16)+'Z';
+const command=(revision,at)=>prefix+' '+revision+' '+slot(at);
+const title=(requestId,body)=>'ZS stage quota request '+requestId+' '+body;
+const cmdPattern=/^ZS_STAGE_D1_QUOTA_V1 [a-f0-9]{40} \d{4}-\d\d-\d\dT\d\d:(?:00|30)Z$/;
+const runPattern=/^ZS stage quota request [1-9][0-9]* ZS_STAGE_D1_QUOTA_V1 [a-f0-9]{40} \d{4}-\d\d-\d\dT\d\d:(?:00|30)Z$/;
+function validateEvent(env,event,now=Date.now()){
+ const rev=env?.GITHUB_SHA,run=integer(env?.GITHUB_RUN_ID),c=event?.comment,i=event?.issue;
+ if(!sha(rev)||!run||env.GITHUB_ACTIONS!=='true'||env.RUNNER_ENVIRONMENT!=='github-hosted'||env.GITHUB_REPOSITORY!==repo||env.GITHUB_REPOSITORY_ID!==String(repoId)||env.GITHUB_ACTOR!==owner||env.GITHUB_ACTOR_ID!==String(ownerId)||env.GITHUB_EVENT_NAME!=='issue_comment'||env.GITHUB_REF!=='refs/heads/main'||env.GITHUB_RUN_ATTEMPT!=='1'||env.GITHUB_JOB!=='quota'||env.GITHUB_WORKFLOW_REF!==repo+'/'+workflow+'@refs/heads/main'||env.GITHUB_WORKFLOW_SHA!==rev)fail('EXECUTION');
+ const at=Date.parse(c?.created_at);
+ if(event?.action!=='created'||event.repository?.id!==repoId||event.repository?.full_name!==repo||event.sender?.id!==ownerId||event.sender?.login!==owner||i?.number!==issue||i.state!=='open'||i.pull_request!=null||!id(c?.id)||c.user?.id!==ownerId||c.user?.login!==owner||c.author_association!=='OWNER'||!Number.isFinite(at)||!Number.isFinite(now)||at>now||now-at>600000||new Date(at).toISOString().slice(0,10)!==new Date(now).toISOString().slice(0,10)||c.created_at!==c.updated_at||c.body!==command(rev,at))fail('EVENT');
+ return Object.freeze({revision:rev,runId:run,requestId:c.id,body:c.body,created:c.created_at,at,day:new Date(at).toISOString().slice(0,10),slot:slot(at)});
+}
+const commentsPath=req=>'/issues/745/comments?since='+encodeURIComponent(req.day+'T00:00:00Z')+'&per_page=100&page=1';
+const runsPath=req=>'/actions/workflows/ai-approved-actions.yml/runs?event=issue_comment&actor='+owner+'&created='+req.day+'&per_page=100&page=1';
+function createReader(token,req,fetcher=fetch){
+ if(typeof token!=='string'||!/^\S{20,500}$/.test(token))fail('TOKEN');
+ return async path=>{
+  if(path!==commentsPath(req)&&path!==runsPath(req))fail('API_SCOPE');
+  try{
+   const r=await fetcher('https://api.github.com/repos/'+repo+path,{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+token,accept:'application/vnd.github+json','x-github-api-version':'2022-11-28'},signal:AbortSignal.timeout(15000)});
+   if(r?.ok!==true||r.redirected!==false||r.headers.get('link'))fail('INVENTORY');
+   return await r.json();
+  }catch{fail('READ_UNAVAILABLE')}
+ };
+}
+function verifyRequests(comments,req){
+ if(!Array.isArray(comments)||comments.length>100||comments.some(x=>!id(x?.id))||new Set(comments.map(x=>x.id)).size!==comments.length)fail('REQUEST_INVENTORY');
+ const c=comments.find(x=>x.id===req.requestId);
+ if(!c||c.issue_url!=='https://api.github.com/repos/'+repo+'/issues/'+issue||c.user?.id!==ownerId||c.user?.login!==owner||c.author_association!=='OWNER'||c.body!==req.body||c.created_at!==req.created||c.updated_at!==req.created||c.minimized===true)fail('REQUEST_CHANGED');
+ for(const x of comments){
+  if(x.id>=req.requestId||x.user?.id!==ownerId||!cmdPattern.test(x.body||''))continue;
+  const at=Date.parse(x.created_at);
+  if(!Number.isFinite(at)||x.body.endsWith(' '+req.slot)||req.at-at<900000)fail('REQUEST_REPEAT');
+ }
+ return true;
+}
+function verifyRuns(b,req){
+ const runs=b?.workflow_runs;
+ if(!Array.isArray(runs)||b.total_count!==runs.length||runs.length<1||runs.length>100||runs.some(x=>!id(x?.id))||new Set(runs.map(x=>x.id)).size!==runs.length)fail('RUN_INVENTORY');
+ const r=runs.find(x=>x.id===req.runId);
+ if(!r||r.display_title!==title(req.requestId,req.body)||r.head_sha!==req.revision||r.event!=='issue_comment'||r.head_branch!=='main'||r.run_attempt!==1||r.status!=='in_progress'||r.conclusion!==null||r.actor?.id!==ownerId||r.repository?.id!==repoId||r.head_repository?.id!==repoId||![workflow,workflow+'@main',workflow+'@refs/heads/main'].includes(r.path))fail('RUN_PROOF');
+ for(const x of runs){
+  if(x.id>=req.runId||!runPattern.test(x.display_title||''))continue;
+  const at=Date.parse(x.created_at);
+  if(x.status!=='completed'||!Number.isFinite(at)||x.display_title.endsWith(' '+req.slot)||req.at-at<900000)fail('RUN_REPEAT');
+ }
+ return true;
+}
+async function authorize({env,event,proveMain,fetcher=fetch,clock=Date.now}={}){
+ const req=validateEvent(env,event,clock());
+ if(typeof proveMain!=='function'||await proveMain(req.revision)!==true)fail('MAIN_CHANGED');
+ const read=createReader(env.GITHUB_TOKEN,req,fetcher);
+ verifyRequests(await read(commentsPath(req)),req);
+ verifyRuns(await read(runsPath(req)),req);
+ if(await proveMain(req.revision)!==true)fail('MAIN_CHANGED');
+ validateEvent(env,event,clock());
+ return req;
+}
+
+const queuePath='/actions/concurrency_groups/app-native-business-stage';
+function classifyQueue(b,req,at){
+ const base={scope:'stage',group:'app-native-business-stage',runId:req.runId,observedAt:new Date(at).toISOString(),remoteAuthorized:false};
+ const unknown=()=>({...base,state:'UNKNOWN_INVENTORY',forecast:'UNKNOWN'});
+ if(!b||b.group_name!==base.group||b.group_url!=='https://api.github.com/repos/'+repo+queuePath||!Array.isArray(b.group_members)||!Number.isSafeInteger(b.total_count)||b.total_count!==b.group_members.length||b.total_count<1||b.total_count>101)return unknown();
+ const m=b.group_members;
+ if(m.some(x=>!id(x?.run_id)||(x.job_id!=null&&!id(x.job_id))||!['in_progress','pending'].includes(x.status))||new Set(m.map(x=>x.run_id+':'+(x.job_id??'run'))).size!==m.length)return unknown();
+ const active=m.filter(x=>x.status==='in_progress');
+ if(active.length!==1||active[0].run_id!==req.runId||!id(active[0].job_id)||active[0].job_name!=='quota')return unknown();
+ const pending=m.filter(x=>x.status==='pending').map(x=>({runId:x.run_id,...(x.job_id!=null?{jobId:x.job_id}:{})}));
+ return {...base,state:'OBSERVED',activeRunId:req.runId,pendingCount:pending.length,pending,forecast:'UNKNOWN'};
+}
+async function readQueueSnapshot({token,req,at,fetcher=fetch}){
+ const base={scope:'stage',group:'app-native-business-stage',runId:req.runId,observedAt:new Date(at).toISOString(),remoteAuthorized:false};
+ try{
+  const r=await fetcher('https://api.github.com/repos/'+repo+queuePath,{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+token,accept:'application/vnd.github+json','x-github-api-version':'2026-03-10'},signal:AbortSignal.timeout(15000)});
+  if(r?.ok!==true||r.redirected!==false||r.headers.get('link'))return {...base,state:'UNAVAILABLE',forecast:'UNKNOWN'};
+  return classifyQueue(await r.json(),req,at);
+ }catch{return {...base,state:'UNAVAILABLE',forecast:'UNKNOWN'}}
+}
+
+async function observe({env,event,proveMain,fetcher=fetch,analyticsFetcher=fetch,clock=Date.now,emitQueue=()=>{}}={}){
+ const req=await authorize({env,event,proveMain,fetcher,clock});
+ const account=env.ZS_APP_STAGE_ACCOUNT_ID,token=env.ZS_APP_STAGE_ANALYTICS_TOKEN;
+ if(typeof account!=='string'||!/^[a-f0-9]{32}$/i.test(account)||typeof token!=='string'||!/^\S{20,500}$/.test(token))fail('ANALYTICS_CONFIG');
+ const queue=await readQueueSnapshot({token:env.GITHUB_TOKEN,req,at:clock(),fetcher});
+ emitQueue(queue);
+ const at=clock();
+ validateEvent(env,event,at);
+ if(await proveMain(req.revision)!==true)fail('MAIN_CHANGED');
+ const identity={scope:'stage',accountKey:createHash('sha256').update('ZS-stage-quota-v1:'+account.toLowerCase()).digest('hex'),day:req.day,observedAt:new Date(at).toISOString(),revision:req.revision,requestId:req.requestId,runId:req.runId,remoteAuthorized:false};
+ try{
+  const q=await checkQuota({account,token,fetcher:analyticsFetcher,now:at});
+  return {...identity,state:'MEASURED',rowsRead:q.rowsRead,rowsWritten:q.rowsWritten};
+ }catch(e){return {...identity,state:ordinaryQuotaFailureCode(e).replace('ZS_APP_STAGE_QUOTA_PREFLIGHT_','')};}
+}
+async function main(){
+ const fs=require('node:fs'),{execFileSync}=require('node:child_process'),env=process.env;
+ const p=env.GITHUB_EVENT_PATH;
+ if(!p||fs.statSync(p).size>1024*1024)fail('EVENT');
+ let event;try{event=JSON.parse(fs.readFileSync(p,'utf8'))}catch{fail('EVENT')}
+ const q=await observe({env,event,proveMain:createMainProof(execFileSync),emitQueue:q=>console.log('ZS_STAGE_D1_QUOTA_QUEUE '+JSON.stringify(q))});
+ console.log('ZS_STAGE_D1_QUOTA_OBSERVATION '+JSON.stringify(q));
+ if(q.state!=='MEASURED')process.exitCode=1;
+}
+if(require.main===module)main().catch(e=>{console.error(/^ZS_STAGE_QUOTA_REQUEST_[A-Z_]+$/.test(e?.message||'')?e.message:'ZS_STAGE_QUOTA_REQUEST_UNKNOWN');process.exitCode=1});
+module.exports={validateEvent,verifyRequests,verifyRuns,authorize,observe,command,title,commentsPath,runsPath,classifyQueue,readQueueSnapshot};

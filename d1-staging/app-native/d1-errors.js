@@ -17,6 +17,8 @@
   VERSION_CONFLICT:['CONFLICT','更新条件エラー','他の操作で内容が変わった可能性があります。更新してください。'],
   setup_incomplete:['SETUP','初期設定エラー','管理者に連絡してください。'],
   authentication_state_changed:['SESSION','セッション確認エラー','LINEから開き直してください。'],
+  FINANCE_PENDING_UNKNOWN:['FINANCE-PENDING','会計操作の保存結果不明','領収書とは別の会計操作が未確認です。再登録せず、運用管理の領収書管理で端末の記録を確認してください。'],
+  FINANCE_PENDING_INVALID:['FINANCE-INVALID','端末の会計操作記録エラー','端末の会計操作記録を判定できません。データを消去せず管理者に連絡してください。'],
   D1_OPERATION_UNKNOWN:['UNKNOWN','保存結果不明エラー','再送せず「更新」で結果を確認してください。確認できない場合は管理者に連絡してください。'],
   result_unknown:['UNKNOWN','保存結果不明エラー','再送せず「更新」で結果を確認してください。'],
   OPERATION_UNKNOWN:['UNKNOWN','保存結果不明エラー','再送せず「更新」で結果を確認してください。'],
