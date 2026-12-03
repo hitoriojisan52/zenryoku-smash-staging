@@ -364,8 +364,16 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
   assert.deepEqual(row(recoveryRow),old);
   // Same request never invokes Drive twice, even if its first response vanished.
   assert.deepEqual((await stage(lost)).data,{status:'skipped'});assert.equal(v2Calls,startCalls+1);
+  // A cached pre-upgrade client must not create a fresh legacy pending
+  // claim for the optional operation. The DB guard covers old Workers;
+  // the new active route rejects new legacy uploads before any write.
+  await assert.rejects(()=>uploadReceipt({...opt,body:lost,receiptOptionalEnabled:false,now:new Date(tick)}),e=>e.code==='result_unknown');
+  assert.equal(v2Calls,startCalls+1);assert.equal(pending(),0);assert.deepEqual(row(recoveryRow),old);
+  await assert.rejects(()=>uploadReceipt({...opt,body:body('OP-OPTIONAL-OLD-CLIENT'),now:new Date(tick)}),e=>e.code==='conflict'&&e.detail==='RECEIPT_OPTIONAL_REQUIRED');
+  assert.equal(v2Calls,startCalls+1);assert.equal(pending(),0);
   await changeLedger({...args,now:new Date(tick),body:{action:'edit',kind:'reimbursement',rowId:recoveryRow,expectedVersion:old.version,operationId:'OP-OPTIONAL-FIN-EDIT',date:'2026-12-03',item:'架空復旧',payee:'架空',amount:51}});
   assert.equal(row(recoveryRow).expense_yen,51);assert.equal(row(recoveryRow).receipt_file_id,old.receipt_file_id);assert.equal(pending(),0);
+  assert.throws(()=>s.prepare("UPDATE operation_audit SET operation_id=?,operation='receipt.claim',result_json='{}' WHERE operation_id='OP-OPTIONAL-FIN-EDIT'").run(lost.operationId),/OPTIONAL_RECEIPT_IMMUTABLE/);
   mode='reject';assert.deepEqual((await stage(body('OP-OPTIONAL-ACL-01'))).data,{status:'skipped'});assert.equal(pending(),0);
   mode='success';const stale=(await stage(body('OP-OPTIONAL-STALE-01'))).data;
   assert.equal(stale.status,'ready');assert.equal(Object.hasOwn(stale,'fileId'),false);assert.equal(pending(),0);
@@ -384,6 +392,10 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
   const result=(await attach(fresh)).data;assert.equal(result.status,'attached');assert.equal(result.replaced,true);
   assert.equal(row(recoveryRow).version,preAttach.version+1);assert.equal(row(recoveryRow).expense_yen,preAttach.expense_yen);assert.equal(row(recoveryRow).balance_yen,preAttach.balance_yen);
   assert.equal(pending(),0);await assert.rejects(()=>attach(fresh));
+  const committedClaim=s.prepare("SELECT * FROM operation_audit WHERE operation_id=?").get(fresh.operationId);
+  for(const key of [fresh.operationId,JSON.parse(committedClaim.result_json).terminalId]){
+   assert.throws(()=>s.prepare("INSERT OR REPLACE INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,'ledger.change','M-SYN',?,?,'{}')").run(key,new Date(tick).toISOString(),recoveryRow),/OPTIONAL_RECEIPT_IMMUTABLE/);
+  }
   await verifyReceiptCustody(db,row(recoveryRow),{...args,external:true});
   // Simulate a response lost after the actual atomic DB transaction.
   const last=(await stage(body('OP-OPTIONAL-DB-LOSS-01'))).data;
