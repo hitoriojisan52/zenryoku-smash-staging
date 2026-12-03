@@ -14,10 +14,10 @@ assert.doesNotMatch(err({apiPath:'/api/receipt/get',status:503,detail:'__proto__
 assert.match(err({apiPath:'/api/schedule/add',status:503,detail:'RECEIPT_SHARING',message:'raw secret'}).message,/通信/);
 
 async function preflightClient(){
- const values=new Map(),calls=[];let ready=false,uploadFails=false,flag=true;
+ const values=new Map(),calls=[];let ready=false,uploadFails=false,flag=true,knownNoSave=null;
  const env={window:{},location:{protocol:'https:',hostname:'zenryoku-smash-app-native-business-stage.example.workers.dev',pathname:'/d1-app/liff/live.html'},localStorage:{getItem:k=>values.get(k)??null,setItem:(k,v)=>values.set(k,v),removeItem:k=>values.delete(k)},AbortSignal,fetch:async(url,opts)=>{
   const route=url.split('/v1/')[1],b=opts.body?JSON.parse(opts.body):null;calls.push(route);
-  const data=route==='auth/session'?{authenticated:true,active:true,admin:true,role:'admin',memberId:'M-SYN',csrfToken:'fictional',participationAvailable:true,receiptAvailable:true,receiptPreflightAvailable:flag}:route==='receipt/preflight'?{readOnly:true,ready:true,rowId:b.rowId,version:b.expectedVersion}:route==='receipt/upload'?{rowId:b.rowId,version:b.expectedVersion+1,receiptAttached:true,replaced:false}:route==='receipt/lookup'?{status:'unknown'}:null;
+  const data=route==='auth/session'?{authenticated:true,active:true,admin:true,role:'admin',memberId:'M-SYN',csrfToken:'fictional',participationAvailable:true,receiptAvailable:true,receiptPreflightAvailable:flag}:route==='receipt/preflight'?{readOnly:true,ready:true,rowId:b.rowId,version:b.expectedVersion}:route==='receipt/upload'?{rowId:b.rowId,version:b.expectedVersion+1,receiptAttached:true,replaced:false}:route==='receipt/lookup'?knownNoSave??{status:'unknown'}:null;
   if(route==='receipt/preflight'&&!ready)return {ok:false,status:503,json:async()=>({ok:false,error:'unavailable',detail:'RECEIPT_SHARING'})};
   if(route==='receipt/upload'&&uploadFails)throw Error('lost');
   return {ok:true,status:200,json:async()=>({ok:true,data})};
@@ -28,6 +28,9 @@ async function preflightClient(){
  ready=true;await call('/api/receipt/upload',b);assert.equal(values.size,0);assert.equal(calls.filter(x=>x==='receipt/upload').length,1);
  uploadFails=true;await assert.rejects(()=>call('/api/receipt/upload',{...b,operationId:'OP-SYN-RECEIPT-02'}));assert.ok(values.has('zs-receipt-pending-v1'));const n=calls.filter(x=>x==='receipt/preflight').length;
  await assert.rejects(()=>call('/api/receipt/upload',{...b,operationId:'OP-SYN-RECEIPT-03'}));assert.equal(calls.filter(x=>x==='receipt/preflight').length,n);assert.equal(calls.filter(x=>x==='receipt/upload').length,2);
+ knownNoSave={status:'not_saved',operationId:'OP-SYN-RECEIPT-02',rowId:b.rowId,expectedVersion:1,reason:'RECEIPT_SHARING'};
+ await assert.rejects(()=>call('/api/receipt/upload',{...b,operationId:'OP-SYN-RECEIPT-04'}),e=>e.code==='RECEIPT_NOT_SAVED');assert.equal(values.size,0);assert.equal(calls.filter(x=>x==='receipt/upload').length,2);
+ uploadFails=false;await call('/api/receipt/upload',{...b,operationId:'OP-SYN-RECEIPT-05'});assert.equal(values.size,0);assert.equal(calls.filter(x=>x==='receipt/upload').length,3);
  console.log('Receipt preflight client: safe refusal/no journal, success, unknown and old journal no-resend PASS');
 }
 

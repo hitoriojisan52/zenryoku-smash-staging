@@ -40,6 +40,7 @@
  function errorDetails(e){
   // Receipt diagnostics are fixed enums from the authenticated API. Never render upstream exception text.
   const receiptMessages={RECEIPT_SHARING:'領収書保存先の共有設定を確認してください。',RECEIPT_TARGET:'領収書保存先を確認できません。',RECEIPT_PERMISSION:'領収書保存先への必要なアクセス権限がありません。',RECEIPT_CHECK:'領収書保存先の確認に失敗しました。'};
+  if(e?.apiPath==='/api/receipt/upload'&&e.code==='RECEIPT_NOT_SAVED')return {title:'領収書は保存されませんでした',message:(Object.hasOwn(receiptMessages,e.detail)?receiptMessages[e.detail]:'保存先を確認してください。')+' 確認後に再登録できます。'};
   if(e?.apiPath==='/api/receipt/preflight'&&e.code==='RECEIPT_PREFLIGHT_STOP')return {title:'領収書を保存できませんでした',message:'今回の保存は開始していません。'+(typeof e.detail==='string'&&Object.hasOwn(receiptMessages,e.detail)?receiptMessages[e.detail]:'保存先と前回の保存状況を確認してください。')};
   if(typeof e?.apiPath==='string'&&e.apiPath.startsWith('/api/receipt/')&&typeof e.detail==='string'&&Object.hasOwn(receiptMessages,e.detail)){
    const writing=['/api/receipt/upload','/api/receipt/manage-trash','/api/receipt/manage-reconcile'].includes(e.apiPath);

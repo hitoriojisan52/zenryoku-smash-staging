@@ -1003,7 +1003,7 @@ async function receiptStore(c,url){
 }
 async function verifyReceiptState(c,conf,diagnosticStore=null){
  const ledgers=query(c,conf,"SELECT row_id,kind,status,version,receipt_file_id FROM ledger_rows ORDER BY row_id");
- const audits=query(c,conf,"SELECT operation_id,operation,actor_member_id,target_id,result_json,timestamp_raw FROM operation_audit WHERE operation IN ('receipt.claim','receipt.attach','receipt.trash.claim','receipt.trash.done','ledger.change') ORDER BY operation_id");
+ const audits=query(c,conf,"SELECT operation_id,operation,actor_member_id,target_id,result_json,timestamp_raw FROM operation_audit WHERE operation IN ('receipt.claim','receipt.attach','receipt.abort','receipt.trash.claim','receipt.trash.done','ledger.change') ORDER BY operation_id");
  const archives=query(c,conf,"SELECT a.*,o.actor_member_id,o.target_id,o.result_json,u.operation_id AS auto_operation_id,u.actor_member_id AS auto_actor,u.result_json AS auto_result_json,(SELECT COUNT(*) FROM practices p WHERE p.practice_id=a.practice_id)+(SELECT COUNT(*) FROM ledger_rows l WHERE l.practice_id=a.practice_id OR l.row_id='P-'||a.practice_id) AS remains FROM practice_delete_archive_chunks a JOIN operation_audit o ON o.operation_id=a.operation_id AND o.operation='schedule.delete' LEFT JOIN operation_audit u ON u.target_id=a.practice_id AND u.operation='schedule.auto' ORDER BY a.operation_id,a.chunk_index");
  if(archives.length)verifyScheduleArchiveRows(archives);
  const known=query(c,conf,"SELECT member_id FROM members UNION SELECT member_id FROM withdrawal_history WHERE state='completed'").map(x=>x.member_id);

@@ -180,6 +180,38 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
  await assert.rejects(()=>verifyReceiptWitness(witnessInput));
  const bad=witnessInput.audits.map(a=>a.operation==='receipt.trash.done'?{...a,result_json:a.result_json.replace('trashed','unknown')}:a);
  await assert.rejects(()=>verifyReceiptWitness({...witnessInput,audits:bad,trashGuardsInstalled:true}));
+ // V2 runtime gate and exact migration in this fictional DB only.
+ const {plan}=require('../d1-staging/receipt-recovery-offline/migration.cjs'),{receiptRecoverySchemaMatches}=await import('../d1-staging/app-native/receipt-recovery-policy.mjs');
+ const inventory=()=>s.prepare("SELECT name,sql FROM sqlite_master WHERE type='trigger' AND name LIKE 'tr_native_receipt_%'").all();
+ const recoveryRow='R-SYN-RECOVERY-01';
+ await changeLedger({...args,body:{action:'add',kind:'reimbursement',rowId:recoveryRow,operationId:'OP-RECOVERY-ADD-01',date:'2026-12-03',item:'架空復旧',payee:'架空',amount:50}});
+ const rejectedBody={...b,rowId:recoveryRow,expectedVersion:row(recoveryRow).version,operationId:'OP-RECOVERY-V2-01'};
+ const {createReceiptGasStore}=await import('../d1-staging/app-native/receipt-gas-store.mjs'),crypto=require('node:crypto'),testKey='f'.repeat(64);
+ const verify=createReceiptGasStore({url:'https://script.google.com/macros/s/'+'x'.repeat(40)+'/exec',key:testKey,fetcher:()=>{throw Error('network forbidden');}}).verifyNoSaveProof;
+ const makeProof=p=>{const reason='RECEIPT_SHARING';return {protocol:2,status:'not_saved',marker:p.marker,requestHash:p.requestHash,reason,proofMac:crypto.createHmac('sha256',testKey).update('zs-receipt-no-save-v2\n'+JSON.stringify([2,p.marker,p.requestHash,reason])).digest('hex')};};
+ let mode='reject',lastProof=null,v2Calls=0;
+ const v2store={...store,probeV2:async()=>({ready:true,protocol:2}),verifyNoSaveProof:verify,createV2:async p=>{v2Calls++;lastProof=makeProof(p);if(mode==='lost')throw Error('response lost');if(mode==='success')return store.create(p);return lastProof;},observeV2:async()=>mode==='unknown'?{status:'unknown'}:lastProof};
+ const v2args={...args,receiptRecoveryV2:true,store:v2store},beforeV2=row(recoveryRow);
+ await assert.rejects(()=>uploadReceipt({...v2args,body:rejectedBody}));assert.equal(v2Calls,0);
+ const beforeDDL=inventory();assert.equal(beforeDDL.length,10);s.exec('BEGIN');try{for(const sql of plan(beforeDDL))s.exec(sql);s.exec('COMMIT');}catch(e){s.exec('ROLLBACK');throw e;}
+ assert.ok(receiptRecoverySchemaMatches(inventory()));assert.ok(!receiptRecoverySchemaMatches(inventory().slice(1)));
+ const stopped=await uploadReceipt({...v2args,body:rejectedBody});assert.equal(stopped.data.status,'not_saved');assert.deepEqual(row(recoveryRow),beforeV2);assert.equal(v2Calls,1);
+ const end=s.prepare("SELECT * FROM operation_audit WHERE target_id=? AND operation='receipt.abort'").get(recoveryRow);assert.ok(end);
+ assert.deepEqual(await uploadReceipt({...v2args,body:rejectedBody}),stopped);assert.equal(v2Calls,1);
+ const lookup=body=>lookupReceipt({...v2args,body:{operationId:body.operationId,rowId:body.rowId,expectedVersion:body.expectedVersion}});
+ assert.deepEqual(await lookup(rejectedBody),stopped);
+ const lostBody={...rejectedBody,operationId:'OP-RECOVERY-V2-02'};mode='lost';await assert.rejects(()=>uploadReceipt({...v2args,body:lostBody}));assert.equal(v2Calls,2);
+ mode='unknown';assert.equal((await lookup(lostBody)).data.status,'unknown');assert.deepEqual(row(recoveryRow),beforeV2);
+ mode='reject';assert.equal((await lookup(lostBody)).data.status,'not_saved');assert.equal(v2Calls,2);
+ assert.deepEqual(row(recoveryRow),beforeV2);assert.equal((await verifyReceiptCustody(db,row(recoveryRow),{...args})).files.length,0);
+ mode='success';const savedBody={...rejectedBody,operationId:'OP-RECOVERY-V2-03'};assert.equal((await uploadReceipt({...v2args,body:savedBody})).data.receiptAttached,true);assert.equal(v2Calls,3);
+ assert.equal((await readReceipt({...args,body:{rowId:recoveryRow}})).data.base64,b.base64);
+ assert.equal((await verifyReceiptCustody(db,row(recoveryRow),{...args,external:true})).files.length,1);
+ assert.equal((await lookup(savedBody)).data.status,'committed');
+ assert.throws(()=>s.exec("UPDATE ledger_rows SET version=version+1 WHERE row_id='R-SYN-00000002'"),/RECEIPT_PENDING/);
+ const afterAudit=s.prepare("SELECT * FROM operation_audit WHERE operation IN ('receipt.claim','receipt.attach','receipt.abort','receipt.trash.claim','receipt.trash.done','ledger.change')").all(),afterRows=s.prepare('SELECT row_id,kind,status,version,receipt_file_id FROM ledger_rows').all();
+ assert.equal((await verifyReceiptWitness({...witnessInput,ledgers:afterRows,audits:afterAudit,trashGuardsInstalled:true})).pending,1);
+ console.log('Receipt V2 runtime: exact schema gate, signed abort, lost response lookup, no replay, same-version retry, custody and legacy pending PASS');
  console.log('Native receipt superseded trash / protected current and archived / cross-reference / unknown-result reconciliation: PASS (SQLite + fictional storage)');
  console.log('Native receipt claim / attach / replacement / authenticated read / unknown result: PASS (SQLite + fictional storage)');
 })().catch(e=>{console.error(e);process.exitCode=1;});

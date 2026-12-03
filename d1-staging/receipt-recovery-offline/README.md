@@ -7,3 +7,6 @@
 
 ## GEN4 actual signed adapter candidate
 実GAS sourceのV2専用probe/create/proof actionとWorker署名transportを接続し、共通POST/検証を再利用。本番生成物byte同一を確認。v1 createはRV2 marker拒否、read/find/trashは両方対応。予約・確定拒否・開始・完了は永続保持、300KB安全容量上限、前送信の限定ACL/対象/権限拒否のみ証明。署名応答再取得はread-only。実D1/runtime有効化なし。次はWorker claim/abort・custody・端末journal・正確なDDL/配備ゲート。
+
+## GEN5 runtime wiring candidate
+実Worker upload/lookup・端末journal・監査HMAC・receipt custody・review/management・配備witnessに接続。実行は検証固有の APP_NATIVE_RECEIPT_RECOVERY_V2=true と10→13の正確なschema確認が前提。binding未設定。実DDL/実データ操作なし。配備script migration/activation/allowlist・異常終了時保護・実配備順・並行監査#835の最終整合は残る。統合禁止。
