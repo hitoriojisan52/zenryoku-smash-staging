@@ -88,12 +88,12 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
  eq(await readRecordedEvidence({token,read,fetcher:historicalFetcher}),proof);eq(historicalReads.length,4);
  await reject(()=>readRecordedEvidence({token,read,fetcher:async()=>new Response('',{status:403})}),/EVIDENCE_READ/);
 
- // Recompile only the two modules with the private target pin replaced by
+ // Recompile only the three modules with the private target pin replaced by
  // the fictional target commitment. Keep all authorization, quota, SQL and
  // transport code unchanged. The private metadata supply is a test double.
  // No real IDs, network, secret or production permit is used.
  async function withInitialFixture(fn){
-  const Module=require('node:module'),files=['app-native-production-initialization-evidence.cjs','app-native-production-initialization-runner.cjs'].map(p=>require.resolve('../scripts/'+p)),saved=files.map(p=>require.cache[p]),metadata=require('../scripts/app-native-production-metadata.cjs'),original=metadata.supplyVersionInputs;
+  const Module=require('node:module'),files=['app-native-production-initialization-evidence.cjs','app-native-production-initialization-runner.cjs','app-native-production-metadata.cjs'].map(p=>require.resolve('../scripts/'+p)),saved=files.map(p=>require.cache[p]);
   const pin=require(files[0]).targetHash;
   try{
    for(const p of files){
@@ -102,13 +102,12 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
     const m=new Module(p,module);m.filename=p;m.paths=Module._nodeModulePaths(path.dirname(p));require.cache[p]=m;
     m._compile(source.replace(pin,permit.targetHash),p);
    }
-   metadata.supplyVersionInputs=async({verifyPreparation})=>{
+   require(files[2]).supplyVersionInputs=async({verifyPreparation})=>{
     assert.equal(await verifyPreparation(),true);
     return {privateTarget,expectedTarget:target,line,receiptMetadataVerified:true,receiptHistoryVerified:true,receiptLiveProbePerformed:false,lineConsoleEvidenceVerified:true,lineAuthenticationVerified:false};
    };
    await fn(require(files[1]));
   }finally{
-   metadata.supplyVersionInputs=original;
    for(let i=0;i<files.length;i++){if(saved[i])require.cache[files[i]]=saved[i];else delete require.cache[files[i]]}
   }
  }
