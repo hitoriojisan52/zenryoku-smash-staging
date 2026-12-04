@@ -9,7 +9,7 @@ const sw=(key,label,version)=>({type:'richmenuswitch',label,richMenuAliasId:tabA
 const labels={member:'メンバー',manager:'当番担当',admin:'管理者'};
 function tile(x,y,width,height,label,action,tab=false,selected=false){return {bounds:{x,y,width,height},label,action,tab,selected};}
 export function tabbedTiles(full,tall,version=7){
- if(![7,8,9,10,11].includes(version))throw Error('RICH_MENU_NO_GO');
+ if(![7,8,9,10,11,12].includes(version))throw Error('RICH_MENU_NO_GO');
  const idle={type:'postback',label:'メンバー',data:'zs-v'+version+':idle'};
  if(!/^\d{5,20}-[A-Za-z0-9]{6,40}$/.test(full)||!(/^\d{5,20}-[A-Za-z0-9]{6,40}$/.test(tall))||full===tall||full.split('-')[0]!==tall.split('-')[0])throw Error('RICH_MENU_NO_GO');
  const out={};

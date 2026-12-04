@@ -4,7 +4,7 @@ function prepareFullMenu(target,tabsSource,messagingSource){
  const fail=()=>{throw Error('PRODUCTION_PREPARATION_NO_GO_MENU_SOURCE_DRIFT')};
  const replace=(s,a,b,n=1)=>{if(typeof s!=='string'||s.split(a).length!==n+1)fail();return s.split(a).join(b)};
  const literal=JSON.stringify,full=target.fullLiffId;
- let tabs=replace(tabsSource,"if(![7,8,9,10,11].includes(version))throw Error('RICH_MENU_NO_GO');","if(version!==10||tall!==null||full!=="+literal(full)+")throw Error('RICH_MENU_NO_GO');");
+ let tabs=replace(tabsSource,"if(![7,8,9,10,11,12].includes(version))throw Error('RICH_MENU_NO_GO');","if(version!==10||tall!==null||full!=="+literal(full)+")throw Error('RICH_MENU_NO_GO');");
  const oldGuard=tabs.split('\n').find(l=>l.includes("full===tall||full.split"));
  if(!oldGuard||!oldGuard.includes("RICH_MENU_NO_GO"))fail();
  tabs=replace(tabs,oldGuard," // Exact Full-only target checked above; historical Tall generation is unavailable.");
@@ -69,7 +69,7 @@ function prepareFullMenu(target,tabsSource,messagingSource){
  messaging=messaging.slice(0,a)+"export const messagingReady=productionMessagingReady;\n"+messaging.slice(b);
  messaging=replace(messaging,"2012771887-50YzlwL5",full,4);
  messaging=replace(messaging,"(participantTallId(env)||'"+full+"?entry=participants')","'"+full+"?entry=participants'");
- messaging=replace(messaging,"^zs-v(?:[789]|10|11):","^zs-prd-v10:");
+ messaging=replace(messaging,"^zs-v(?:[789]|10|11|12):","^zs-prd-v10:");
  if(messaging.includes('2012771887-50YzlwL5')||tabs.includes("'https://liff.line.me/'+tall"))fail();
  return Object.freeze({tabs,menus,messaging});
 }
