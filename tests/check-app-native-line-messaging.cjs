@@ -140,8 +140,25 @@ const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite')
  const runN=()=>runNotifications({cron:NOTIFICATION_CRON,scheduledTime:ntime.getTime()},ne,{clock:()=>ntime,fetchImpl:nfetch});
  const result=await runN();assert.equal(result.entries,2);assert.equal(notifications.length,2);
  assert.equal(notifications[0].body.to,group);assert.deepEqual(notifications[0].body.messages[0].substitution,{all:{type:'mention',mentionee:{type:'all'}}});
- assert.match(notifications[0].body.messages[0].text,/11\/28\(土\)/);assert.doesNotMatch(notifications[0].body.messages[0].text,/12\/6|11\/24/);
- assert.match(notifications[0].body.messages[1].template.actions[0].uri,/entry=attendance$/);
+ const gm=notifications[0].body.messages;
+ assert.equal(gm.length,2);assert.equal(gm[0].type,'textV2');assert.equal(gm[0].text,'{all}\n練習参加受付開始のお知らせ');
+ assert.equal(gm[1].type,'flex');assert.equal(gm[1].contents.type,'bubble');
+ const groupCard=JSON.stringify(gm[1].contents);
+ assert.match(groupCard,/11\/28\(土\)/);assert.match(groupCard,/12\/5\(土\)/);assert.doesNotMatch(groupCard,/12\/6|11\/24/);
+ assert.match(groupCard,/2026年11月/);assert.match(groupCard,/2026年12月/);assert.match(groupCard,/9:00～13:00/);assert.match(groupCard,/架空会場/);
+ assert.equal(gm[1].contents.header.backgroundColor,'#102B49');
+ assert.equal(gm[1].contents.footer.contents[0].action.label,'参加予定を回答する');
+ assert.equal(gm[1].contents.footer.contents[0].action.uri,'https://liff.line.me/1234567890-fixtureid?entry=attendance');
+ assert.equal(notifications[1].body.messages[1].type,'template');
+ const {groupMessages}=await import('../d1-staging/app-native/notifications.mjs');
+ const fixtureRows=Array.from({length:120},(_,i)=>({practice_id:'PR-FLEX-'+String(i).padStart(3,'0'),practice_date:new Date(Date.UTC(2027,0,1+i)).toISOString().slice(0,10),place:'会場',start_time:'09:00',end_time:'13:00'}));
+ const many=groupMessages(fixtureRows,ne);assert.equal(many.length,5);assert.equal(many.filter(m=>m.type==='flex').length,4);
+ assert.equal(many.slice(1).reduce((n,m)=>n+m.contents.body.contents.filter(c=>c.type==='box'&&c.contents.some(t=>t.text==='📍 会場')).length,0),120);
+ for(const m of many.slice(1)){assert.ok(Buffer.byteLength(JSON.stringify(m.contents),'utf8')<=30000);assert.equal(m.contents.footer.contents[0].action.uri,gm[1].contents.footer.contents[0].action.uri);}
+ assert.equal(groupMessages(fixtureRows.slice(0,30),ne).length,2);assert.equal(groupMessages(fixtureRows.slice(0,31),ne).length,3);
+ assert.throws(()=>groupMessages([],ne));assert.throws(()=>groupMessages([...fixtureRows,fixtureRows[0]],ne));
+ assert.throws(()=>groupMessages([{...fixtureRows[0],place:''}],ne));assert.throws(()=>groupMessages(fixtureRows.slice(0,1),{...ne,APP_NATIVE_LIFF_ID:'invalid'}));
+ const braceCard=groupMessages([{...fixtureRows[0],place:'{会場}'}],ne);assert.ok(JSON.stringify(braceCard[1]).includes('📍 {会場}'));
  assert.equal(notifications[1].body.to,sub);assert.match(notifications[1].body.messages[0].text,/架空会員0さん/);assert.equal((await runN()).skipped,true);assert.equal(notifications.length,2);
  const record=day=>JSON.parse(nd.prepare('SELECT entries_json FROM app_notification_runs WHERE run_date=?').get(day).entries_json);
  assert.deepEqual(record('2026-11-25').map(x=>[x.kind,x.status,x.estimated]),[['group','accepted',30],['follow','accepted',1]]);

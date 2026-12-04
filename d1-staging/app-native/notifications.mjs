@@ -135,7 +135,43 @@ function list(ps){let last='',out=[];for(const p of ps){const m=p.practice_date.
 const attendanceLink=env=>{if(!/^\d{10}-[A-Za-z0-9]{8,20}$/.test(env.APP_NATIVE_LIFF_ID||''))fail('unavailable');return 'https://liff.line.me/'+env.APP_NATIVE_LIFF_ID+'?entry=attendance';};
 const button=env=>({type:'template',altText:'参加連絡',template:{type:'buttons',text:'出欠登録はこちらから',actions:[{type:'uri',label:'参加連絡',uri:attendanceLink(env)}]}});
 const brace=s=>s.replaceAll('{','{{').replaceAll('}','}}');
-export function groupMessages(ps,env){const text='{all}\n'+brace('🏸 練習参加受付開始のお知らせ\n受付中の練習日程をお知らせします。\n\n'+list(ps));if(text.length>4800)fail('unavailable');return [{type:'textV2',text,substitution:{all:{type:'mention',mentionee:{type:'all'}}}},button(env)];}
+// Preserve the previous text validation and audience/claim limits. Only the
+// monthly group's payload presentation changes; individual notices are untouched.
+const groupText=(text,size,color,extra={})=>({type:'text',text,size,color,wrap:true,...extra});
+function groupScheduleBubble(ps,uri){
+ const contents=[groupText('練習参加受付開始','lg','#20374B',{weight:'bold'}),groupText('練習への参加予定をご回答ください。','sm','#526475')];
+ let month='';
+ for(const p of ps){
+  const key=p.practice_date.slice(0,7),date=new Date(p.practice_date+'T00:00:00Z');
+  if(key!==month){
+   month=key;
+   contents.push({type:'box',layout:'vertical',backgroundColor:'#E8F4FC',cornerRadius:'sm',paddingAll:'8px',contents:[groupText(key.slice(0,4)+'年'+Number(key.slice(5))+'月','sm','#102B49',{weight:'bold'})]});
+  }else contents.push({type:'separator',color:'#E4EAF0'});
+  const day=(date.getUTCMonth()+1)+'/'+date.getUTCDate()+'('+weekdays[date.getUTCDay()]+')';
+  const time=p.start_time.replace(/^0/,'')+'～'+p.end_time.replace(/^0/,'');
+  contents.push({type:'box',layout:'vertical',spacing:'xs',contents:[
+   {type:'box',layout:'horizontal',spacing:'sm',contents:[groupText(day,'sm','#20374B',{weight:'bold',flex:0}),groupText(time,'sm','#20374B',{align:'end',flex:1})]},
+   groupText('📍 '+p.place,'sm','#526475')
+  ]});
+ }
+ return {type:'bubble',size:'mega',
+  header:{type:'box',layout:'vertical',backgroundColor:'#102B49',paddingAll:'16px',contents:[groupText('ZENRYOKU SMASH','xs','#BCE7FF',{weight:'bold'}),groupText('🏸 全力☆スマッシュ','xl','#FFFFFF',{weight:'bold'})]},
+  body:{type:'box',layout:'vertical',spacing:'md',contents},
+  footer:{type:'box',layout:'vertical',spacing:'sm',contents:[{type:'button',style:'primary',color:'#087AB8',action:{type:'uri',label:'参加予定を回答する',uri}}]}};
+}
+export function groupMessages(ps,env){
+ const previous='{all}\n'+brace('🏸 練習参加受付開始のお知らせ\n受付中の練習日程をお知らせします。\n\n'+list(ps));
+ if(!ps.length||ps.length>120||previous.length>4800)fail('unavailable');
+ const uri=attendanceLink(env),messages=[{type:'textV2',text:'{all}\n練習参加受付開始のお知らせ',substitution:{all:{type:'mention',mentionee:{type:'all'}}}}];
+ // LINE allows at most five messages per push and 30 KB per bubble. Up to
+ // four 30-row cards preserve all eligible dates in a single push.
+ for(let i=0;i<ps.length;i+=30){
+  const contents=groupScheduleBubble(ps.slice(i,i+30),uri);
+  if(new TextEncoder().encode(JSON.stringify(contents)).length>30000)fail('unavailable');
+  messages.push({type:'flex',altText:'全力☆スマッシュ 練習参加受付開始',contents});
+ }
+ return messages;
+}
 export function followMessages(ps,env,name){if(!clean(name,100))fail('unavailable');const text='🏸 出欠登録のお願い\n\n'+name+'さん\n\n開催3日前です。以下の練習日程は未回答です。\n\n'+list(ps)+'\n\n参加・未定・欠席のいずれかを登録してください。';if(text.length>4800)fail('unavailable');return [{type:'text',text},button(env)];}
 const eligibleMembers="SELECT m.member_id,m.display_name,m.line_user_id FROM members m WHERE m.active=1 AND COALESCE((SELECT follow_enabled FROM app_notification_preferences f WHERE f.member_id=m.member_id),1)=1 AND NOT EXISTS(SELECT 1 FROM withdrawal_history w WHERE w.member_id=m.member_id) AND NOT EXISTS(SELECT 1 FROM participant_action_archive x WHERE x.participant_id=m.member_id AND x.status<>'completed') ORDER BY m.member_id LIMIT 501";
 // Same selection SQL as the real scheduler. Aggregate counts only; no names or IDs.
