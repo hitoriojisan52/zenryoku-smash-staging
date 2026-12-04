@@ -27,7 +27,7 @@ function fixture(opts={}){
    const id=path.split('/').at(-1);
    assert.equal(path,wp+'/versions/'+id);assert.ok(live.includes(id));
    live=live.filter(x=>x!==id);
-   return {success:true,errors:[]};
+   return {success:true,errors:opts.nullErrors?null:[]};
   }
   if(path==='workers/workers?page=1&per_page=100')return arr([{id:worker,name:spec.worker}]);
   if(path==='d1/database?page=1&per_page=100')return arr([{uuid:db,name:spec.database}]);
@@ -58,18 +58,20 @@ function fixture(opts={}){
 
 async function authorizationTests(){
  const revision='4'.repeat(40),repo='hitoriojisan52/zenryoku-smash-staging',workflow='.github/workflows/app-native-production-version-reset.yml',owner='hitoriojisan52',now=1796100000000;
- const env={GITHUB_ACTIONS:'true',RUNNER_ENVIRONMENT:'github-hosted',GITHUB_REPOSITORY:repo,GITHUB_REPOSITORY_ID:'1459765623',GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_RUN_NUMBER:'1',GITHUB_RUN_ATTEMPT:'1',GITHUB_JOB:'execute',GITHUB_ACTOR_ID:'357278270',GITHUB_ACTOR:owner,GITHUB_WORKFLOW_REF:repo+'/'+workflow+'@refs/heads/main',GITHUB_WORKFLOW_SHA:revision,GITHUB_SHA:revision,GITHUB_RUN_ID:'123',ZS_APP_PROD_FREE_CONFIRMED:'true',ZS_APP_PROD_SCOPE_CONFIRMED:'true',ZS_APP_PROD_ZONE_SCOPE_CONFIRMED:'true',GITHUB_TOKEN:'g'.repeat(24)};
+ const env={GITHUB_ACTIONS:'true',RUNNER_ENVIRONMENT:'github-hosted',GITHUB_REPOSITORY:repo,GITHUB_REPOSITORY_ID:'1459765623',GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_RUN_NUMBER:'2',GITHUB_RUN_ATTEMPT:'1',GITHUB_JOB:'execute',GITHUB_ACTOR_ID:'357278270',GITHUB_ACTOR:owner,GITHUB_WORKFLOW_REF:repo+'/'+workflow+'@refs/heads/main',GITHUB_WORKFLOW_SHA:revision,GITHUB_SHA:revision,GITHUB_RUN_ID:'123',ZS_APP_PROD_FREE_CONFIRMED:'true',ZS_APP_PROD_SCOPE_CONFIRMED:'true',ZS_APP_PROD_ZONE_SCOPE_CONFIRMED:'true',GITHUB_TOKEN:'g'.repeat(24)};
  const event={repository:{id:1459765623},sender:{id:357278270,login:owner},ref:'main',inputs:{expected_sha:revision,permit_record:'456'}};
- const permit={kind:'zs-prod-version-reset-permit-v1',approvalRecord:7418121851,revision,workflowId:789,runNumber:1,targetHash:'de151acae789e817d8b40f764a45d36bd12142b61b1a1e8f2269c69f9d755667',versionHashes:['0874bd2d6e1f342a49ce6b092e2cb9bb01c10529f197d402db9cd0829cfc3d41','b68fd417ef74fa27ef5e5560c5943986d73d166f930925c06cdad4711116be98'],validUntil:new Date(now+120000).toISOString()};
+ const permit={kind:'zs-prod-version-reset-permit-v1',approvalRecord:7418121851,revision,workflowId:441160028,runNumber:2,targetHash:'de151acae789e817d8b40f764a45d36bd12142b61b1a1e8f2269c69f9d755667',versionHashes:['0874bd2d6e1f342a49ce6b092e2cb9bb01c10529f197d402db9cd0829cfc3d41','b68fd417ef74fa27ef5e5560c5943986d73d166f930925c06cdad4711116be98'],validUntil:new Date(now+120000).toISOString()};
  const comment={id:456,issue_url:'https://api.github.com/repos/'+repo+'/issues/517',author_association:'OWNER',user:{id:357278270,login:owner,type:'User'},created_at:new Date(now-1000).toISOString(),updated_at:new Date(now-1000).toISOString(),body:JSON.stringify(permit)};
- const run={id:123,workflow_id:789,run_number:1,run_attempt:1,head_sha:revision,head_branch:'main',event:'workflow_dispatch',path:workflow,status:'in_progress',conclusion:null,actor:{id:357278270},repository:{id:1459765623},head_repository:{id:1459765623}};
+ const run={id:123,workflow_id:441160028,run_number:2,run_attempt:1,head_sha:revision,head_branch:'main',event:'workflow_dispatch',path:workflow,status:'in_progress',conclusion:null,actor:{id:357278270},repository:{id:1459765623},head_repository:{id:1459765623}};
  const response=x=>({ok:true,redirected:false,json:async()=>x});
- let c=comment,r=run,main=true;
- const fetcher=async(url,o)=>{assert.equal(o.method,'GET');assert.equal(o.redirect,'manual');if(url.endsWith('/issues/comments/456'))return response(c);if(url.endsWith('/actions/runs/123'))return response(r);throw Error('unexpected');};
+ const originalPrior={id:47383151026,workflow_id:441160028,run_number:1,run_attempt:1,head_sha:'b7807a81d73b5e0f84fd19f2998c14a961515222',event:'workflow_dispatch',status:'completed',conclusion:'failure',actor:{id:357278270},repository:{id:1459765623}};
+ let c=comment,r=run,main=true,prior=originalPrior;
+ const fetcher=async(url,o)=>{assert.equal(o.method,'GET');assert.equal(o.redirect,'manual');if(url.endsWith('/issues/comments/456'))return response(c);if(url.endsWith('/actions/runs/123'))return response(r);if(url.endsWith('/actions/runs/47383151026'))return response(prior);throw Error('unexpected');};
  const args={env,event,proveMain:async()=>main,fetcher,clock:()=>now};
  const auth=await createAuthorization(args);assert.equal(await auth(),true);
- for(const bad of [{GITHUB_RUN_ATTEMPT:'2'},{GITHUB_RUN_NUMBER:'2'},{GITHUB_ACTOR_ID:'123'},{GITHUB_REF:'refs/heads/other'}])await assert.rejects(()=>createAuthorization({...args,env:{...env,...bad}}));
- for(const changed of [{...permit,runNumber:2},{...permit,versionHashes:['0'.repeat(64),permit.versionHashes[1]]},{...permit,validUntil:new Date(now-1).toISOString()},{...permit,validUntil:new Date(now+7200000).toISOString()},{...permit,revision:'5'.repeat(40)}]){
+ prior={...originalPrior,conclusion:'success'};await assert.rejects(auth,/PRIOR_RUN/);prior=originalPrior;
+ for(const bad of [{GITHUB_RUN_ATTEMPT:'2'},{GITHUB_RUN_NUMBER:'1'},{GITHUB_RUN_NUMBER:'3'},{GITHUB_ACTOR_ID:'123'},{GITHUB_REF:'refs/heads/other'}])await assert.rejects(()=>createAuthorization({...args,env:{...env,...bad}}));
+ for(const changed of [{...permit,runNumber:1},{...permit,versionHashes:['0'.repeat(64),permit.versionHashes[1]]},{...permit,validUntil:new Date(now-1).toISOString()},{...permit,validUntil:new Date(now+7200000).toISOString()},{...permit,revision:'5'.repeat(40)}]){
   c={...comment,body:JSON.stringify(changed)};await assert.rejects(auth);
  }
  c={...comment,updated_at:new Date(now).toISOString()};await assert.rejects(auth);
@@ -83,6 +85,7 @@ async function authorizationTests(){
  const success=fixture();assert.equal((await success.execute()).state,'versions-deleted-initial-surface-candidate');
  assert.deepEqual(success.writes,ids.map(id=>wp+'/versions/'+id));assert.ok(success.getCalls()<=60);
  await assert.rejects(success.execute);assert.equal(success.writes.length,2);
+ const nullAck=fixture({nullErrors:true});assert.equal((await nullAck.execute()).versions,0);assert.equal(nullAck.writes.length,2);
  const legacy=fixture({legacy:true});assert.equal((await legacy.execute()).state,'versions-deleted-legacy-present');
  for(const o of [{active:true},{public:true},{deployed:true},{extra:true},{incomplete:true},{badDigest:true},{badTarget:true},{authFail:1},{authFail:2},{authFalse:1},{authFalse:2}]){
   const f=fixture(o);await assert.rejects(f.execute);assert.equal(f.writes.length,0);
@@ -102,6 +105,13 @@ async function authorizationTests(){
  await client({path:'workers/workers?page=1&per_page=100'});assert.equal(n,1);
  await client({method:'DELETE',path:wp+'/versions/'+ids[0]});assert.equal(n,2);
  await assert.rejects(()=>client({method:'DELETE',path:wp+'/versions/'+ids[0]}));assert.equal(n,2);
+ // Exact live response envelope regression and malformed/error responses.
+ for(const errors of [null,[],[{code:1000}],false,{},undefined]){
+  const response={success:true,errors,result:[]};
+  const c=createClient({account,token:'t'.repeat(24),zoneToken:'z'.repeat(24),fetcher:async()=>({ok:true,status:200,redirected:false,headers:new Headers({ratelimit:'"default";r=100;t=30'}),json:async()=>response})});
+  if(errors===null||Array.isArray(errors)&&errors.length===0)assert.equal((await c({path:'workers/workers?page=1&per_page=100'})).success,true);
+  else await assert.rejects(()=>c({path:'workers/workers?page=1&per_page=100'}),/REST_READ_FAILED/);
+ }
  const limited=createClient({account,token:'t'.repeat(24),zoneToken:'z'.repeat(24),fetcher:async()=>({ok:false,status:429,redirected:false})});
  await assert.rejects(()=>limited({path:'workers/workers?page=1&per_page=100'}),/REST_LIMIT/);
  console.log('GEN62 offline version reset fixture checks PASS');

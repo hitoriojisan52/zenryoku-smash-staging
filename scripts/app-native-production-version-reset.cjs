@@ -13,6 +13,9 @@ const versionHash=id=>hash('zs-prod-version-v1\n'+id);
 const uuid=x=>typeof x==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(x);
 const hex32=x=>typeof x==='string'&&/^[a-f0-9]{32}$/.test(x);
 const empty=x=>Array.isArray(x)&&x.length===0;
+// Live GEN63 worker-list HTTP 200: success=true, errors=null.
+// Only these two explicit empty-error representations are accepted.
+const noErrors=x=>x===null||empty(x);
 const targetHash='de151acae789e817d8b40f764a45d36bd12142b61b1a1e8f2269c69f9d755667';
 const pins=Object.freeze([
  Object.freeze({hash:'0874bd2d6e1f342a49ce6b092e2cb9bb01c10529f197d402db9cd0829cfc3d41',digest:'2ffe99e74900597d88656896b7bf78cc548e6b232abf03cbe1e3b0e44d61a73e',revision:'17522973a01e934fe143b2747b99ef3430579fa8',number:1,from:1796385639,until:1796387439}),
@@ -64,7 +67,7 @@ function remaining(header){
  const values=items.map(s=>{const m=/^"[^"]+";r=(\d+);t=(\d+)$/.exec(s);if(!m||!Number.isSafeInteger(Number(m[1])))fail('REST_LIMIT_UNKNOWN');return Number(m[1]);});
  return Math.min(...values);
 }
-function createClient({account,token,zoneToken,fetcher=fetch,budget=60,expectedPins=pins}){
+function createClient({account,token,zoneToken,fetcher=fetch,budget=60,expectedPins=pins,report=()=>{}}){
  if(!hex32(account)||![token,zoneToken].every(x=>/^\S{20,500}$/.test(x||''))||budget!==60)fail('CONFIG');
  let calls=0;const attempted=new Set(),approved=new Set(expectedPins.map(p=>p.hash));
  const fixedReads=new Set(['workers/workers?page=1&per_page=100','d1/database?page=1&per_page=100','workers/subdomain','workers/domains?service='+encodeURIComponent(spec.worker),'workers/scripts','workers/scripts/'+spec.worker+'/schedules','workers/scripts/'+spec.worker+'/deployments?page=1&per_page=100','pages/projects?page=1&per_page=10']);
@@ -78,11 +81,13 @@ function createClient({account,token,zoneToken,fetcher=fetch,budget=60,expectedP
    if(!h||!approved.has(h)||attempted.has(h))fail('REST_DELETE_SCOPE');
    attempted.add(h);
   }
+  report('REST_'+method+'_REQUEST_'+calls);
   let r,b;try{r=await fetcher((zone?root:base)+path,{method,redirect:'manual',headers:{authorization:'Bearer '+(zone?zoneToken:token),accept:'application/json'},signal:AbortSignal.timeout(15000)});}catch{fail(method==='DELETE'?'DELETE_RESULT_UNKNOWN':'REST_READ_FAILED')}
+  if(Number.isInteger(r?.status)&&r.status>=100&&r.status<=599)report('REST_HTTP_'+r.status+'_CALL_'+calls);
   if(r?.status===429)fail('REST_LIMIT');
   if(r?.ok!==true||r.redirected!==false)fail(method==='DELETE'?'DELETE_NOT_CONFIRMED':'REST_READ_FAILED');
   try{b=await r.json()}catch{fail(method==='DELETE'?'DELETE_RESULT_UNKNOWN':'REST_READ_FAILED')}
-  if(b?.success!==true||!empty(b.errors))fail(method==='DELETE'?'DELETE_NOT_CONFIRMED':'REST_READ_FAILED');
+  if(b?.success!==true||!noErrors(b.errors))fail(method==='DELETE'?'DELETE_NOT_CONFIRMED':'REST_READ_FAILED');
   if(remaining(r.headers.get('ratelimit'))<budget-calls+10)fail('REST_LIMIT');
   return b;
  };
@@ -123,7 +128,7 @@ function createReset({account,request,authorize,clock=Date.now,report=()=>{},exp
    if(await authorize()!==true)fail('AUTHORIZATION');
    report('VERSION_DELETE_INTENT_'+(i+1));
    const ack=await request({method:'DELETE',path:state.workerPath+'/versions/'+id});
-   if(ack?.success!==true||!empty(ack.errors))fail('DELETE_NOT_CONFIRMED');
+   if(ack?.success!==true||!noErrors(ack.errors))fail('DELETE_NOT_CONFIRMED');
    report('VERSION_DELETE_ACK_'+(i+1));
    state=await snapshot({account,request,expected:expectedPins.slice(i+1),expectedTarget,clock});
    report('VERSION_DELETE_READBACK_'+(i+1));
@@ -135,17 +140,19 @@ function createReset({account,request,authorize,clock=Date.now,report=()=>{},exp
 const repo='hitoriojisan52/zenryoku-smash-staging',workflow='.github/workflows/app-native-production-version-reset.yml';
 async function createAuthorization({env,event,proveMain,fetcher=fetch,clock=Date.now}){
  const revision=env.GITHUB_SHA,id=Number(event?.inputs?.permit_record),runId=Number(env.GITHUB_RUN_ID);
- if(env.GITHUB_ACTIONS!=='true'||env.RUNNER_ENVIRONMENT!=='github-hosted'||env.GITHUB_REPOSITORY!==repo||env.GITHUB_REPOSITORY_ID!=='1459765623'||env.GITHUB_REF!=='refs/heads/main'||env.GITHUB_EVENT_NAME!=='workflow_dispatch'||env.GITHUB_RUN_NUMBER!=='1'||env.GITHUB_RUN_ATTEMPT!=='1'||env.GITHUB_JOB!=='execute'||env.GITHUB_ACTOR_ID!=='357278270'||env.GITHUB_ACTOR!=='hitoriojisan52'||env.GITHUB_WORKFLOW_REF!==repo+'/'+workflow+'@refs/heads/main'||env.GITHUB_WORKFLOW_SHA!==revision||!/^[a-f0-9]{40}$/.test(revision||'')||event?.repository?.id!==1459765623||event.sender?.id!==357278270||event.sender.login!=='hitoriojisan52'||event.inputs.expected_sha!==revision||!['main','refs/heads/main'].includes(event.ref)||!Number.isSafeInteger(id)||id<1||!Number.isSafeInteger(runId)||runId<1||env.ZS_APP_PROD_FREE_CONFIRMED!=='true'||env.ZS_APP_PROD_SCOPE_CONFIRMED!=='true'||env.ZS_APP_PROD_ZONE_SCOPE_CONFIRMED!=='true'||!/^\S{20,500}$/.test(env.GITHUB_TOKEN||''))fail('AUTHORIZATION');
+ if(env.GITHUB_ACTIONS!=='true'||env.RUNNER_ENVIRONMENT!=='github-hosted'||env.GITHUB_REPOSITORY!==repo||env.GITHUB_REPOSITORY_ID!=='1459765623'||env.GITHUB_REF!=='refs/heads/main'||env.GITHUB_EVENT_NAME!=='workflow_dispatch'||env.GITHUB_RUN_NUMBER!=='2'||env.GITHUB_RUN_ATTEMPT!=='1'||env.GITHUB_JOB!=='execute'||env.GITHUB_ACTOR_ID!=='357278270'||env.GITHUB_ACTOR!=='hitoriojisan52'||env.GITHUB_WORKFLOW_REF!==repo+'/'+workflow+'@refs/heads/main'||env.GITHUB_WORKFLOW_SHA!==revision||!/^[a-f0-9]{40}$/.test(revision||'')||event?.repository?.id!==1459765623||event.sender?.id!==357278270||event.sender.login!=='hitoriojisan52'||event.inputs.expected_sha!==revision||!['main','refs/heads/main'].includes(event.ref)||!Number.isSafeInteger(id)||id<1||!Number.isSafeInteger(runId)||runId<1||env.ZS_APP_PROD_FREE_CONFIRMED!=='true'||env.ZS_APP_PROD_SCOPE_CONFIRMED!=='true'||env.ZS_APP_PROD_ZONE_SCOPE_CONFIRMED!=='true'||!/^\S{20,500}$/.test(env.GITHUB_TOKEN||''))fail('AUTHORIZATION');
  let original;
  return async()=>{
   if(!await proveMain(revision))fail('MAIN_CHANGED');
   const get=async path=>{let r;try{r=await fetcher('https://api.github.com/repos/'+repo+path,{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+env.GITHUB_TOKEN,accept:'application/vnd.github+json'},signal:AbortSignal.timeout(15000)});if(r?.ok!==true||r.redirected!==false)fail('GITHUB_READ');return await r.json()}catch{fail('GITHUB_READ')}};
   const c=await get('/issues/comments/'+id),r=await get('/actions/runs/'+runId);
+  const prior=await get('/actions/runs/47383151026');
+  if(prior?.id!==47383151026||prior.workflow_id!==441160028||prior.run_number!==1||prior.run_attempt!==1||prior.head_sha!=='b7807a81d73b5e0f84fd19f2998c14a961515222'||prior.event!=='workflow_dispatch'||prior.status!=='completed'||prior.conclusion!=='failure'||prior.actor?.id!==357278270||prior.repository?.id!==1459765623)fail('PRIOR_RUN');
   if(c?.id!==id||c.issue_url!=='https://api.github.com/repos/'+repo+'/issues/517'||c.author_association!=='OWNER'||c.user?.id!==357278270||c.user.login!=='hitoriojisan52'||c.user.type!=='User'||c.created_at!==c.updated_at||c.minimized===true||typeof c.body!=='string'||c.body.length>2048)fail('PERMIT');
   let p;try{p=JSON.parse(c.body)}catch{fail('PERMIT')}
-  const expected={kind:'zs-prod-version-reset-permit-v1',approvalRecord:7418121851,revision,workflowId:r.workflow_id,runNumber:1,targetHash,versionHashes:pins.map(x=>x.hash),validUntil:p.validUntil};
-  if(JSON.stringify(p)!==JSON.stringify(expected)||!Number.isSafeInteger(r.workflow_id)||!Number.isFinite(Date.parse(p.validUntil))||new Date(Date.parse(p.validUntil)).toISOString()!==p.validUntil||!Number.isFinite(Date.parse(c.created_at))||Date.parse(c.created_at)>clock()||Date.parse(p.validUntil)<=clock()||Date.parse(p.validUntil)-Date.parse(c.created_at)>3600000)fail('PERMIT');
-  if(r?.id!==runId||r.run_number!==1||r.run_attempt!==1||r.head_sha!==revision||r.head_branch!=='main'||r.event!=='workflow_dispatch'||![workflow,workflow+'@main',workflow+'@refs/heads/main'].includes(r.path)||r.status!=='in_progress'||r.conclusion!==null||r.actor?.id!==357278270||r.repository?.id!==1459765623||r.head_repository?.id!==1459765623)fail('RUN');
+  const expected={kind:'zs-prod-version-reset-permit-v1',approvalRecord:7418121851,revision,workflowId:r.workflow_id,runNumber:2,targetHash,versionHashes:pins.map(x=>x.hash),validUntil:p.validUntil};
+  if(JSON.stringify(p)!==JSON.stringify(expected)||r.workflow_id!==441160028||!Number.isFinite(Date.parse(p.validUntil))||new Date(Date.parse(p.validUntil)).toISOString()!==p.validUntil||!Number.isFinite(Date.parse(c.created_at))||Date.parse(c.created_at)>clock()||Date.parse(p.validUntil)<=clock()||Date.parse(p.validUntil)-Date.parse(c.created_at)>3600000)fail('PERMIT');
+  if(r?.id!==runId||r.run_number!==2||r.run_attempt!==1||r.head_sha!==revision||r.head_branch!=='main'||r.event!=='workflow_dispatch'||![workflow,workflow+'@main',workflow+'@refs/heads/main'].includes(r.path)||r.status!=='in_progress'||r.conclusion!==null||r.actor?.id!==357278270||r.repository?.id!==1459765623||r.head_repository?.id!==1459765623)fail('RUN');
   if(original!==undefined&&original!==c.body)fail('PERMIT_CHANGED');original=c.body;
   if(!await proveMain(revision)||Date.parse(p.validUntil)<=clock())fail('MAIN_CHANGED');
   return true;
@@ -160,7 +167,7 @@ async function main(){
  const status=configurationStatus(env);
  for(const k of ['ZS_APP_PROD_KEY_SEED','ZS_APP_PROD_LINE_LOGIN_CHANNEL_SECRET','ZS_APP_PROD_OWNER_LINE_USER_ID'])if(status[k]!=='present')fail('RECONSTRUCTION_INPUTS');
  const authorize=await createAuthorization({env,event,proveMain:createMainProof(execFileSync)});
- const request=createClient({account:env.ZS_APP_PROD_ACCOUNT_ID,token:env.ZS_APP_PROD_BOOTSTRAP_TOKEN,zoneToken:env.ZS_APP_PROD_ZONE_READ_TOKEN});
+ const request=createClient({account:env.ZS_APP_PROD_ACCOUNT_ID,token:env.ZS_APP_PROD_BOOTSTRAP_TOKEN,zoneToken:env.ZS_APP_PROD_ZONE_READ_TOKEN,report:n=>console.log('PRODUCTION_VERSION_RESET_PHASE '+n)});
  const result=await createReset({account:env.ZS_APP_PROD_ACCOUNT_ID,request,authorize,report:n=>console.log('PRODUCTION_VERSION_RESET_PHASE '+n)})();
  console.log('PRODUCTION_VERSION_RESET_RESULT '+JSON.stringify(result));
 }
