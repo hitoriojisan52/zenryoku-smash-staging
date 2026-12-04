@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **PROD-RESUME-20261202 GEN27（#921継続候補）** — 基準 `98bedaf7`、前候補 `7a2d46b4` CI2/2、独立保存済。初期化専用のDB応答meta確認・request内256 reads/64 writes/32 statements停止、既存schemaの認証記録上限8・原子拒否、HKDF鍵分離、再送/欠測/超過の追加回帰。実D1日合計の保証でない。全資源照合・計画予算の結線・例外実行器・期限復旧・独立評価が未完、本番変異不可。
+
 - **PROD-RESUME-20261202 GEN26（初回NO_DATA対策・追加承認済）** — [#517 承認](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7404491283)、基準 `98bedaf7`、専用 `fix/prod-init-owner-before-d1-gen26-20261204`。初期化専用OIDCの匿名D1消費を抑える候補（暗号化短期state/PKCE、指定LINE本人確認後の既存schema原子batch、署名相当のsession admission、通常BFF不変）。旧70%/NO_DATA/排他/個別permit維持。本番配備不可、CI/独立評価・D1予算/全資源照合・期限切れ復旧・初回限定例外結線が残る。旧run/特例/permit再送禁止。
 
 - **PROD-RESUME-20261202 GEN24（初回NO_DATA対策・承認済）** — [#517 承認](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7403681240)、基準 `a0c4fa0d`、専用 `fix/prod-bootstrap-no-data-gen24-20261204`。GEN22初版失敗・読取診断NO_DATA、旧run/permit/特例再使用禁止。現行Workflowの固定quota停止コード欠落を修正・漏えい防止回帰追加（ゲート変更なし）。限定公開時の認証前D1読取・拠点別rate limitでは全体1000 requests保証不可、現行30分窓と閉鎖・本人認証を維持した別段階の実行量制約/隔離証拠が未成立。本番変異は停止、候補CI/独立保全・実行方式の検討継続。一般公開/切替/名簿登録/課金/権限拡大なし。

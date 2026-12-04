@@ -14,7 +14,8 @@ function productionWindow(c,clock){
 }
 const productionAad=(c,bh,sh)=>'zs-prod-oidc-attempt-v1:'+c.productionRevision+':'+c.productionFrom+':'+c.productionUntil+':'+bh+':'+sh;
 async function productionSessionToken(c,browser){
- const k=await crypto.subtle.importKey('raw',Uint8Array.from(c.keyHex.match(/../g),s=>parseInt(s,16)),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+ const material=await crypto.subtle.importKey('raw',Uint8Array.from(c.keyHex.match(/../g),s=>parseInt(s,16)),'HKDF',false,['deriveKey']);
+ const k=await crypto.subtle.deriveKey({name:'HKDF',hash:'SHA-256',salt:TE.encode('zs-prod-init-v1'),info:TE.encode('session-admission')},material,{name:'HMAC',hash:'SHA-256',length:256},false,['sign']);
  return b64(new Uint8Array(await crypto.subtle.sign('HMAC',k,TE.encode('zs-prod-oidc-session-v1:'+c.productionRevision+':'+c.productionFrom+':'+c.productionUntil+':'+browser))));
 }
 function productionAttemptCookie(req){
@@ -24,6 +25,57 @@ function productionAttemptCookie(req){
  const v=found.length===1?found[0].slice(PROD_ATTEMPT.length+1):'';
  if(!/^[A-Za-z0-9_-]{16}\.[A-Za-z0-9_-]{40,1800}$/.test(v))deny(401,'callback_state');
  return v.split('.');
+}
+// Only the initialization gateway gets a request-local D1 circuit breaker.
+// A successful statement may already have consumed rows before meta arrives.
+// These counters are NOT account-day analytics and never substitute for them.
+function productionBoundDb(c,clock){
+ const db=c.db,owned=new WeakMap(),used=new WeakSet();
+ let reads=0,writes=0,statements=0,stopped=false;
+ const budget={reads:256,writes:64,statements:32};
+ function before(n){
+  productionWindow(c,clock);
+  if(stopped||!Number.isSafeInteger(n)||n<1||statements+n>budget.statements||reads>=budget.reads||writes>=budget.writes)deny(503,'unavailable');
+  statements+=n;
+ }
+ function record(result,reading){
+  const m=result?.meta;
+  if(result?.success!==true||!Array.isArray(result.results)||![m?.rows_read,m?.rows_written].every(n=>Number.isSafeInteger(n)&&n>=0)||reading&&m.rows_written!==0)throw Error('PRODUCTION_INIT_METRICS_UNKNOWN');
+  reads+=m.rows_read;writes+=m.rows_written;
+  if(!Number.isSafeInteger(reads)||!Number.isSafeInteger(writes)||reads>budget.reads||writes>budget.writes)throw Error('PRODUCTION_INIT_REQUEST_BUDGET');
+ }
+ function take(item){
+  const v=owned.get(item);
+  if(!v||used.has(item))deny(503,'unavailable');
+  used.add(item);return v;
+ }
+ function prepare(sql){
+  if(typeof sql!=='string'||!/^(SELECT|INSERT|UPDATE) /i.test(sql))deny(503,'unavailable');
+  const reading=/^SELECT /i.test(sql);
+  function make(values){
+   const raw=db.prepare(sql).bind(...values);
+   let item;
+   async function query(first){
+    before(1);const v=take(item);
+    if(!v.reading)deny(503,'unavailable'); // writes only in an atomic batch
+    try{const r=await v.raw.all();record(r,true);return first?r.results[0]??null:r}
+    catch{stopped=true;deny(503,'unavailable')}
+   }
+   item=Object.freeze({bind:(...v)=>make(v),first:()=>query(true),all:()=>query(false)});
+   owned.set(item,{raw,reading});return item;
+  }
+  return make([]);
+ }
+ return Object.freeze({prepare,async batch(items){
+  if(!Array.isArray(items)||new Set(items).size!==items.length)deny(503,'unavailable');
+  before(items.length);const v=items.map(take),mutates=v.some(x=>!x.reading);
+  try{
+   const out=await db.batch(v.map(x=>x.raw));
+   if(!Array.isArray(out)||out.length!==v.length)throw Error('PRODUCTION_INIT_METRICS_UNKNOWN');
+   for(let i=0;i<v.length;i++)record(out[i],v[i].reading);
+   return out;
+  }catch{stopped=true;deny(503,mutates?'result_unknown':'unavailable')}
+ }});
 }
 async function productionDb(c,clock){
  productionWindow(c,clock);
@@ -37,6 +89,7 @@ async function productionSessionAdmission(req,c,clock){
  let browser,session;
  try{browser=getCookie(req,B);session=getCookie(req,S)}catch{deny(403,'forbidden')}
  if(!eq(session,await productionSessionToken(c,browser)))deny(403,'forbidden');
+ requireApi(req,c,req.method==='POST');
  await productionDb(c,clock);
 }
 async function start(req,c,clock){
@@ -83,19 +136,21 @@ async function callback(req,c,clock,fetchImpl){
  // Unique browser/state/session and transaction rollback prevent duplicate
  // persistence even if a provider test double returns the same code twice.
  // Keep the existing schema and server-side session/CSRF/revocation checks.
- try{await batch(c,[
+ try{const result=await c.db.batch([
+  stmt(c,"SELECT CASE WHEN (SELECT COUNT(*) FROM app_auth_sessions)<8 AND (SELECT COUNT(*) FROM app_auth_browsers)<8 AND (SELECT COUNT(*) FROM app_auth_attempts)<8 AND (SELECT COUNT(*) FROM app_auth_audit)<16 THEN 1 ELSE json_extract('PROD_AUTH_BUDGET_EXHAUSTED','$.ok') END AS authorized"),
   stmt(c,'INSERT INTO app_auth_browsers(browser_hash,expires_at) VALUES(?,?)',bh,until),
   stmt(c,"INSERT INTO app_auth_attempts(state_hash,browser_hash,nonce_hash,verifier_ciphertext,verifier_iv,expires_at,phase,claim_id,claim_at,completion_id,completed_at) VALUES(?,?,?,?,?,?,'completed',?,?,?,?)",sh,bh,nh,enc.ciphertext,enc.iv,saved.expires,claim,at,complete,at),
   stmt(c,"INSERT INTO app_auth_sessions(session_hash,state_hash,browser_hash,subject_ciphertext,csrf_hash,expires_at) VALUES(?,?,?,?,?,?)",sessionHash,sh,bh,subject.iv+'.'+subject.ciphertext,await digest(csrf),expiry),
   stmt(c,"INSERT INTO app_auth_audit(event_id,state_hash,event,created_at) VALUES(?,?,'claimed',?)",'claim-'+claim,sh,at),
   stmt(c,"INSERT INTO app_auth_audit(event_id,state_hash,event,created_at) VALUES(?,?,'completed',?)",'complete-'+complete,sh,at)
- ])}catch{deny(503,'result_unknown')}
+ ]);if(result[0]?.results?.[0]?.authorized!==1||result.length!==6||!result.slice(1).every(changes))deny(503,'result_unknown')}catch{deny(503,'result_unknown')}
  return redirect(c.origin+'/d1-app/',[cookie(S,session,expiry-at),clear(PROD_ATTEMPT)]);
 }
 `;
  const generated=source.replaceAll('PRODUCTION_MARKER_QUERY',JSON.stringify('SELECT marker FROM '+target.markerTable+' WHERE marker=? AND auth_only=1')).replaceAll('PRODUCTION_MARKER_VALUE',JSON.stringify(target.marker));
  auth=auth.slice(0,a)+generated+auth.slice(b);
  const guard='  if(await one(c,"SELECT name FROM pragma_table_list(\'zs_app_native_integration_guard\') WHERE schema=\'main\' AND name=\'zs_app_native_integration_guard\' COLLATE BINARY AND type IN (\'table\',\'virtual\',\'shadow\')"))\n   deny(503,\'unavailable\');\n  if(path===P+\'auth/start\')return await start(req,c,clock);\n  if(path===CB)return await callback(req,c,clock,fetchImpl);';
+ auth=replaceExact(auth,"  const c=config(env,req),path=c.url.pathname;","  const c=config(env,req),path=c.url.pathname;\n  c.db=productionBoundDb(c,clock);");
  return replaceExact(auth,guard,"  if(path===P+'auth/start')return await start(req,c,clock);\n  if(path===CB)return await callback(req,c,clock,fetchImpl);\n  await productionSessionAdmission(req,c,clock);");
 }
 module.exports={prepareOwnerOidc};
