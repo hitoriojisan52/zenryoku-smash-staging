@@ -3,6 +3,7 @@
 import {developerAuthorized,developerFence} from './developer-authority.mjs';
 import {effectiveDutySql} from './effective-role.mjs';
 import {ScheduleWriteError} from './schedule-add.mjs';
+import {combineLastAccess} from './member-last-access.mjs';
 const fail=(code,detail)=>{throw new ScheduleWriteError(code,detail);};
 const q=(db,s,...v)=>db.prepare(s).bind(...v);
 const idOk=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{3,100}$/.test(x);
@@ -24,18 +25,18 @@ async function authority(db,sub){
  if(!m||!await developerAuthorized(db,sub,m.member_id))fail('forbidden');return m.member_id;
 }
 async function read(db,sub,stmt,detail){const id=await authority(db,sub);let b;try{b=await db.batch([developerFence(db,sub,id),stmt]);}catch(e){if(e?.code==='forbidden'||e?.code==='unauthorized')throw e;fail('unavailable',detail);}if(!Array.isArray(b)||b.length!==2||b.some(v=>v?.success!==true)||!Array.isArray(b[1].results))fail('unavailable',detail);return b[1].results;}
-export async function readAuditMembers({db,verifiedLineSubject:sub,body,developerEnabled}={}){
+export async function readAuditMembers({db,verifiedLineSubject:sub,body,developerEnabled,lastAccessEnabled=false}={}){
  if(!developerEnabled||!body||Object.keys(body).length)fail(developerEnabled?'invalid_input':'forbidden');
  const entryPresent=auditEntrySchemaState(await read(db,sub,q(db,auditEntrySchemaQuery()),'AUDIT_SCHEMA_READ'));
  const sources=buildAuditLastOperationQueries(entryPresent);
- const memberSql="SELECT u.member_id,u.display_name,u.name_kana,u.role,u.active FROM ("+memberSource(db)+") u ORDER BY u.active DESC,u.name_kana,u.display_name,u.member_id LIMIT 1001";
+ const memberSql="SELECT u.member_id,u.display_name,u.name_kana,u.role,u.active"+(lastAccessEnabled?",a.last_access_at":"")+" FROM ("+memberSource(db)+") u"+(lastAccessEnabled?" LEFT JOIN app_member_last_access a ON a.member_id=u.member_id":"")+" ORDER BY u.active DESC,u.name_kana,u.display_name,u.member_id LIMIT 1001";
  const id=await authority(db,sub);let batch;
  try{batch=await db.batch([developerFence(db,sub,id),q(db,memberSql),...sources.map(s=>q(db,s.sql))]);}catch(e){if(e?.code==='forbidden'||e?.code==='unauthorized')throw e;fail('unavailable','AUDIT_HISTORY_READ');}
  if(!Array.isArray(batch)||batch.length!==sources.length+2||batch.some(x=>x?.success!==true||!Array.isArray(x.results))||batch[0].results[0]?.authorized!==1)fail('unavailable','AUDIT_HISTORY_READ');
  const members=batch[1].results;
  if(members.length>1000||members.some(x=>!idOk(x.member_id)||!text(x.display_name))||new Set(members.map(x=>x.member_id)).size!==members.length)fail('unavailable','AUDIT_ROW_SHAPE');
  const latest=mergeAuditLastOperations(sources,batch.slice(2).map(x=>x.results));
- return {ok:true,data:{members:members.map(x=>({memberId:x.member_id,name:x.display_name,nameKana:x.name_kana||'',role:x.role,active:x.active===1,lastAt:latest.get(x.member_id)||null}))}};
+ try{return {ok:true,data:{members:members.map(x=>({memberId:x.member_id,name:x.display_name,nameKana:x.name_kana||'',role:x.role,active:x.active===1,lastAt:latest.get(x.member_id)||null,...(lastAccessEnabled?combineLastAccess(latest.get(x.member_id),x.last_access_at):{})}))}};}catch{fail('unavailable','AUDIT_ROW_SHAPE');}
 }
 function describe(x){
  let v;try{v=JSON.parse(x.result_json);}catch{v={};}

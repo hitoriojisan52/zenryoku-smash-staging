@@ -6,7 +6,7 @@ const dialog=id=>h.match(new RegExp('<dialog id="'+id+'"[\\s\\S]*?<\\/dialog>'))
 const dir=fs.mkdtempSync(path.join(os.tmpdir(),'zs-audit-browser-')),sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const fixture=String.raw`window.calls=[];window.mode='ok';window.SMDate={dateTimeJst:x=>x.slice(0,19).replace('T',' ')};
 const at='2026-12-03T00:00:00.000Z',check=(n)=>({at,actor:'架空太郎',label:'集金チェック変更',details:['開催日・日付：2026/12/03','対象：架空'+n],groupKey:'MEM-1|payment|PR-1',counts:n%2?'完了':'解除'});
-window.SMD1Transport={call:async(path,b)=>{calls.push([path,b]);if(path.endsWith('audit-members'))return {members:[{memberId:'MEM-1',name:'架空太郎',nameKana:'カクウタロウ',role:'admin',lastAt:at}]};if(mode==='fail')throw Error('network');if(mode==='pending')return new Promise(resolve=>window.releaseAudit=resolve);
+window.SMD1Transport={call:async(path,b)=>{calls.push([path,b]);if(path.endsWith('audit-members'))return {members:[{memberId:'MEM-1',name:'架空太郎',nameKana:'カクウタロウ',role:'admin',lastAt:at,lastAccessAt:at,lastAccessSource:'access'}]};if(mode==='fail')throw Error('network');if(mode==='pending')return new Promise(resolve=>window.releaseAudit=resolve);
  const draw={at,actor:'架空次郎',label:'ガチャ実行',details:['獲得：URカード'],groupKey:'MEM-2|smash.draw',counts:'UR'};
  if(b.scope==='system')return {version:2,entries:[{at,actor:'自動処理',label:'自動欠席処理',details:[],groupKey:null,counts:null}],next:null};
  if(b.group==='smash')return {version:2,entries:[draw],next:null};
@@ -19,7 +19,7 @@ const runner=String.raw`(async()=>{
  try{
  SMD1AuditUI.setup({developerAvailable:false});check($('d1AuditOpen').hidden,'hidden without developer');
  SMD1AuditUI.setup({developerAvailable:true});$('d1AuditOpen').click();await wait(()=>!!$('d1AuditMembers').querySelector('button'));
- check($('d1AuditMembers').textContent.includes('最終操作：')&&!$('d1AuditMembers').textContent.includes('基本業務の最終操作'),'latest label');
+ check($('d1AuditMembers').textContent.includes('最終アクセス：')&&!$('d1AuditMembers').textContent.includes('最終操作：'),'latest label');
  pick('全利用者');await wait(()=>!!list.querySelector('details'));check($('d1AuditPeriod').value==='30'&&[...$('d1AuditPeriod').options].map(x=>x.value).join(',')==='1,7,30,all','period options/default');
  const first=()=>list.querySelector('details');check(!first().open&&first().querySelector('summary').textContent.includes('50件'),'initial collapsed 50');check(first().querySelector('summary').textContent.includes('2026/12/03'),'practice date');
  first().querySelector('summary').click();await wait(()=>first().querySelectorAll('article').length===50);check(calls.length===2,'no expansion API');
@@ -37,7 +37,7 @@ const runner=String.raw`(async()=>{
  }catch(e){document.getElementById('testResult').textContent='FAIL: '+e.message;}
 })()
 `;
-const html='<!doctype html><meta charset="utf-8"><style>'+assets['stage-ui.css']+'</style><body class="stage-ui" data-sky-theme="premium-sport"><button id="d1AuditOpen" hidden disabled>操作履歴</button>'+dialog('d1AuditDialog')+dialog('d1AuditHistoryDialog')+'<pre id="testResult">PENDING</pre><script>'+fixture+'</script><script>'+assets['d1-audit-ui.js']+'</script><script>'+runner+'</script>';
+const html='<!doctype html><meta charset="utf-8"><style>'+assets['stage-ui.css']+'\n'+assets['d1-sky-premium.css']+'</style><body class="stage-ui" data-sky-theme="premium-sport"><button id="d1AuditOpen" hidden disabled>操作履歴</button>'+dialog('d1AuditDialog')+dialog('d1AuditHistoryDialog')+'<pre id="testResult">PENDING</pre><script>'+fixture+'</script><script>'+assets['d1-audit-ui.js']+'</script><script>'+runner+'</script>';
 (async()=>{
  let chrome,ws;try{
  const bin=[process.env.CHROME_PATH,process.env.CHROME_BIN,'google-chrome','chromium','chromium-browser'].filter(Boolean).find(x=>cp.spawnSync('which',[x]).status===0);
@@ -54,11 +54,13 @@ const html='<!doctype html><meta charset="utf-8"><style>'+assets['stage-ui.css']
  await evaluate('document.open();document.write('+JSON.stringify(html)+');document.close();true');
  let result;for(let i=0;i<100;i++){result=await evaluate('document.getElementById("testResult")?.textContent');if(result&&result!=='PENDING')break;await sleep(100);}
  assert.equal(result,'AUDIT_HISTORY_PASS');
- for(const width of [320,360,390]){
+ for(const width of [320,360,390,400,650,900,1100]){
   await command('Emulation.setDeviceMetricsOverride',{width,height:800,deviceScaleFactor:1,mobile:false});await sleep(100);
   assert.equal(await evaluate('innerWidth'),width);
   const fit=await evaluate('(()=>{const d=document.querySelector("#d1AuditHistoryDialog");return d.open&&d.scrollWidth<=d.clientWidth+1&&[...d.querySelectorAll(".native-audit-card")].every(x=>x.scrollWidth<=x.clientWidth+1)})()');
   assert.equal(fit,true,'audit cards and controls fit '+width);
+  const sizes=await evaluate('(()=>["d1AuditDialog","d1AuditHistoryDialog"].map(id=>document.getElementById(id).getBoundingClientRect().width))()');
+  for(const size of sizes)assert(Math.abs(size-Math.min(width-16,920))<=2,'audit screen width '+width+' got '+size);
  }
  console.log('Audit history Chromium: 50/50 paging, collapsed summary, cross-page 52 checks, scope/filter/search, refresh/error and permission revocation PASS');
  }finally{if(ws)ws.close();if(chrome)chrome.kill('SIGKILL');await sleep(300);fs.rmSync(dir,{recursive:true,force:true});}

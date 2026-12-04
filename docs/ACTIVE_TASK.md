@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **AUDIT-ACCESS-20261204 GEN1（承認済・候補）** — [#914](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/914)、基準 `1e4bc7f2`、専用 `feat/audit-access-20261204`。操作ログ一覧/詳細の既存全幅CSSへ統合、5分単調集約・本人/現役条件・既存監査MAX fallback・foreground marker・署名LINE候補。新規表/機能flagは未適用・off。実D1/本番/旧47不変。既存CI/ブラウザ/全導線/独立評価、配備ゲート/スキーマ手続き、独立保全は別判定。[作業記録](AUDIT_ACCESS_20261204.md)。
+
 - **FRIENDSHIP-ROSTER-20261204 GEN3（承認済）** — [#906](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/906)、[PR #907](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/907)、基準 `1e6efa27`、GEN2 `a2cfcc8b` CI4/4・Drive差分13件読戻し一致。#898復旧run47242203950成功・V12_READY/全Worker witness確認記録あり。共通LINE処理はV12 postback維持のまま観測独立化、索引両差分維持。大会公開休止、通知手動設定/配信条件、旧原本/本番/DB構造不変。追従後CI・独立保全・通常配備fresh quota/NO_DATA/90%/排他/最新main照合後のみ統合。実機は対象版配備成功後。
 
 - **#898 GEN4 復旧候補 2026/12/04** — main `8fce01d4fea40ed317c374c29d6c077c29a8a87d`、初回run47234140621/job144709616569 09:13:59 JST NO_DATA、Worker/LINE変異step未開始。旧permit退役。固定親・新件名 `approved-attendance-menu-resume-20261204: #898 V12 pre-action recovery`、当日UTC限定、前回job全結果と現run単一性をread-only照合・実行ID束縛。既存厳格70%/NO_DATA/排他/最新main/全Worker witness/旧LINE保護を維持。候補CI・独立保全・実枠回復未確認。自動再開再登録なし、旧実行再送禁止。V12業務実装変更なし。

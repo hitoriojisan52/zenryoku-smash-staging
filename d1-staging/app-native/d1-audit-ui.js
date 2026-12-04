@@ -20,7 +20,7 @@
   const list=$('d1AuditMembers'),norm=value=>String(value??'').normalize('NFKC').replace(/\s/gu,'').replace(/[ァ-ヶ]/g,c=>String.fromCharCode(c.charCodeAt(0)-96)).toLocaleLowerCase('ja');const term=norm($('d1AuditSearch').value);list.replaceChildren();
   const add=(m,description)=>{const b=el('button','','native-audit-card');b.type='button';b.append(el('strong',m.name),el('p',description));b.addEventListener('click',()=>pick(m));list.append(b);};
   if(!term&&!membersLoading){add({scope:'all',name:'全利用者'},'利用者・登録前の申請者の操作');add({scope:'system',name:'自動処理'},'定時処理・通知・自動付与');}
-  for(const m of members.filter(m=>[m.name,m.nameKana].some(v=>norm(v).includes(term))))add({...m,scope:'member'},(roles[m.role]||'利用者')+'　最終操作：'+fmt(m.lastAt));
+  for(const m of members.filter(m=>[m.name,m.nameKana].some(v=>norm(v).includes(term))))add({...m,scope:'member'},(roles[m.role]||'利用者')+(Object.hasOwn(m,'lastAccessAt')?'　最終アクセス：'+(m.lastAccessAt?fmt(m.lastAccessAt)+(m.lastAccessSource==='operation'?'（操作記録から）':''):'記録なし'):'　最終操作：'+fmt(m.lastAt)));
   if(!list.childNodes.length&&!membersLoading)list.append(el('p','該当する利用者はいません。'));
  }
  function jstDay(at){return new Date(Date.parse(at)+9*3600000).toISOString().slice(0,10);}

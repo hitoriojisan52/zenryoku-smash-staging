@@ -22,13 +22,14 @@
  function receipt(v,p){return v&&v.practiceId===p.practiceId&&v.action===p.action&&v.version===(p.action==='add'?1:p.expectedVersion+1)&&(p.action!=='confirm'||v.ledgerCreated===true)&&(p.action!=='delete'||v.archived===true);}
  async function request(path,body){
   const observer=path.startsWith('developer/')?null:performanceObserver,started=observer?performance.now():0;let success=false;
+  const access=path==='auth/session'?w.SMD1AccessSignal?.claim():null;
   try{
-  const headers={'x-zs-request':'1'};if(body!==undefined){headers['content-type']='application/json';headers['x-csrf-token']=csrf;}
+  const headers={'x-zs-request':'1',...(access?{'x-zs-foreground':'1'}:{})};if(body!==undefined){headers['content-type']='application/json';headers['x-csrf-token']=csrf;}
   const res=await fetch('/d1-app/v1/'+path,{method:body===undefined?'GET':'POST',credentials:'same-origin',cache:'no-store',redirect:'error',headers,signal:AbortSignal.timeout(['receipt/upload','receipt/optional-stage'].includes(path)?50000:['receipt/get','receipt/preflight','receipt/optional-attach'].includes(path)?30000:['receipt/review-inspect','receipt/review-close','receipt/manage-preview','receipt/manage-trash','receipt/manage-reconcile'].includes(path)?50000:['visitor/request','visitor/decide'].includes(path)?22000:15000),...(body===undefined?{}:{body:JSON.stringify(body)})});
   let v;try{v=await res.json();}catch{throw unknown();}
   if(!res.ok||v?.ok!==true)throw Object.assign(error(path.startsWith('receipt/')&&receiptStorageMessage(v?.detail)?receiptStorageMessage(v.detail):res.status===401?'LINE本人認証の有効期限を確認してください。認証画面に戻ってください。':'操作を完了できませんでした。最新の状態を確認してください。',v?.error,res.status),{detail:v?.detail,apiPath:'/api/'+path});
   success=true;return v.data;
-  }finally{if(observer&&observer===performanceObserver){try{observer({path,ms:Math.max(0,Math.round(performance.now()-started)),ok:success});}catch{}}}
+  }finally{access?.(success);if(observer&&observer===performanceObserver){try{observer({path,ms:Math.max(0,Math.round(performance.now()-started)),ok:success});}catch{}}}
  }
  // Coalesce only simultaneous session GETs, never cache a completed response.
  // Every caller still checks its own role/capability and every API checks live

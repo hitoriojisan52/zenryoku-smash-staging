@@ -9,9 +9,11 @@
   if(!w.liff.isLoggedIn())throw Error('login');
  })().catch(e=>{ready=null;throw e;}));
  async function post(path,body){
-  const r=await fetch('/d1-app/v1/'+path,{method:'POST',credentials:'same-origin',cache:'no-store',redirect:'error',headers:{'x-zs-request':'1','content-type':'application/json'},signal:AbortSignal.timeout(15000),body:JSON.stringify(body)});
+  const access=path==='participant/view-fast'?w.SMD1AccessSignal?.claim():null;let success=false;
+  try{const r=await fetch('/d1-app/v1/'+path,{method:'POST',credentials:'same-origin',cache:'no-store',redirect:'error',headers:{'x-zs-request':'1','content-type':'application/json',...(access?{'x-zs-foreground':'1'}:{})},signal:AbortSignal.timeout(15000),body:JSON.stringify(body)});
   const v=await r.json();if(!r.ok||v?.ok!==true)throw Object.assign(Error('request'),{status:r.status});
-  return v.data;
+  success=true;return v.data;
+  }finally{access?.(success);}
  }
  async function call(path,body){
   if(path!=='/api/participant/view'||!body||Object.keys(body).length!==1||typeof body.practiceId!=='string')throw Error('unsupported');
