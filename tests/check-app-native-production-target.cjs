@@ -171,6 +171,22 @@ async function runTests(assert,sources){
     const before=metricCalls;
     check((await gatewayCall('auth/session','GET',noBootstrap,undefined,{...initEnv,APP_NATIVE_BFF_DB:metricDb})).status===503&&metricCalls===before+1,'missing/oversize/unexpected write metrics stop before next query');
    }
+   const budget=require('../scripts/app-native-production-init-budget.cjs'),planned=budget.plannedInitialBudget();
+   check(planned.reads===33280&&planned.writes===1152&&planned.workerRequests===226,'initial planned allocations including four inspections');
+   check(planned.readMargin===16720&&planned.writeMargin===848&&planned.workerMargin===774&&!planned.accountQuotaVerified&&!planned.globalCapVerified&&!planned.deploymentAllowed,'plan cannot authorize deployment');
+   check(activeHtml.includes('data-budget-day="2026-12-01"')&&activeHtml.includes('reserveProductionRead(path)')&&activeHtml.includes('navigator.locks.request'),'production screen carries day-scoped read journal');
+   const vm=require('node:vm'),store=new Map(),localStorage={getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v)},document={body:{dataset:{budgetDay:'2026-12-01'}}},navigator={locks:{request:async(k,o,fn)=>{assert.equal(o.mode,'exclusive');return fn()}}};
+   const reserve=vm.runInNewContext(budget.browserReadJournalSource()+'\nreserveProductionRead',{localStorage,document,navigator});
+   for(let i=0;i<24;i++)await reserve('setup/status');
+   await assert.rejects(()=>reserve('setup/status'),/production_budget/);n++;
+   const reloaded=vm.runInNewContext(budget.browserReadJournalSource()+'\nreserveProductionRead',{localStorage,document,navigator});
+   await assert.rejects(()=>reloaded('setup/status'),/production_budget/);n++;
+   await reloaded('setup/lookup');await reloaded('setup/admin');
+   const keyBudget='zs-prod-init-read-budget-v1:2026-12-01';
+   check(JSON.parse(store.get(keyBudget))['setup/status']===24&&JSON.parse(store.get(keyBudget))['setup/lookup']===1&&!Object.hasOwn(JSON.parse(store.get(keyBudget)),'setup/admin'),'read attempts retained; write journal remains separate');
+   store.set(keyBudget,'invalid');await assert.rejects(()=>reserve('auth/session'),/production_budget/);n++;
+   const noLock=vm.runInNewContext(budget.browserReadJournalSource()+'\nreserveProductionRead',{localStorage,document,navigator:{}});
+   await assert.rejects(()=>noLock('auth/session'),/production_budget/);n++;
    const admin={operationId:'PROD-FIXTURE-ADMIN-01',expectedGeneration:0,displayName:'架空管理者',nameKana:'カクウ'};
    const opening={operationId:'PROD-FIXTURE-OPENING-01',expectedGeneration:1,openingDate:'2026-12-01',amountYen:0};
    check((await call('setup/admin','POST',h,admin,{...env,ZS_APP_PRODUCTION_SETUP_MODE:undefined})).status===404,'default-off setup');

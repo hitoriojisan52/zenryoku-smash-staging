@@ -131,8 +131,8 @@ function prepareProductionInitializationSources(input,sources,screenSource){
  // server-only bootstrap credential to the existing setup helper.
  auth=replaceExact(auth,"   const args={db:sessionBoundDb(c,s,clock),env,request:req,subject:s.sub};","   if(req.headers.has('x-setup-authorization'))deny(403,'forbidden');\n   const authorized=new Request(c.origin,{headers:{'x-setup-authorization':env.PHASE39_BOOTSTRAP_KEY}});\n   const args={db:sessionBoundDb(c,s,clock),env,request:authorized,subject:s.sub};");
  auth=require('./app-native-production-init-oidc-source.cjs').prepareOwnerOidc(auth,target,replaceExact);
- let screen=replaceExact(screenSource,"export function renderSetupPage(nonce){","export function renderSetupPage(nonce,mode){\n if(!['active','recovery'].includes(mode))throw Error('INITIALIZATION_MODE');");
- screen=replaceExact(screen,"<body><main><h1>全力☆スマッシュ 初期設定</h1>","<body data-recovery=\"'+(mode==='recovery'?'true':'false')+'\"><main><h1>全力☆スマッシュ 初期設定</h1>");
+ let screen=replaceExact(screenSource,"export function renderSetupPage(nonce){","export function renderSetupPage(nonce,mode,budgetDay){\n if(!['active','recovery'].includes(mode)||!/^\\d{4}-\\d{2}-\\d{2}$/.test(budgetDay||''))throw Error('INITIALIZATION_MODE');");
+ screen=replaceExact(screen,"<body><main><h1>全力☆スマッシュ 初期設定</h1>","<body data-recovery=\"'+(mode==='recovery'?'true':'false')+'\" data-budget-day=\"'+budgetDay+'\"><main><h1>全力☆スマッシュ 初期設定</h1>");
  screen=replaceExact(screen,"const editing=!!state","const editing=document.body.dataset.recovery!=='true'&&!!state");
  screen=replaceExact(screen,"検証専用です。実際のサークル残高は入力しないでください。","本番の初期設定専用です。承認済みの管理者本人のみ操作できます。");
  screen=replaceExact(screen,"認証画面に戻り、VivaldiでLINE本人認証を行ってください。","認証画面に戻り、LINE本人認証を行ってください。");
@@ -144,9 +144,11 @@ function prepareProductionInitializationSources(input,sources,screenSource){
  // Preserve the setup workflow, without a user-entered key.
  screen=replaceExact(screen,",key=by('key')","");
  screen=replaceExact(screen,"fields.disabled=!editing;key.disabled=busy||!!intent||review||!!acknowledged||ticket?.operation==='setup.opening';","fields.disabled=!editing;");
- screen=replaceExact(screen,"async function api(path,body,secret=''){","async function api(path,body){");
+ screen=replaceExact(screen,"async function api(path,body,secret=''){",require("./app-native-production-init-budget.cjs").browserReadJournalSource()+"\n async function api(path,body){\n  await reserveProductionRead(path);");
  screen=replaceExact(screen,"  if(secret)headers['x-setup-authorization']=secret;\n","");
  screen=replaceExact(screen,",key.value","",3);
+ screen=replaceExact(screen,"}catch(e){message('error','状態を確認できません。保存せず、認証画面または状態確認へ戻ってください。');}","}catch(e){message('error',e?.message==='production_budget'?'初期設定の安全な確認回数の上限または記録機能に達しました。再試行せず担当者に連絡してください。':'状態を確認できません。保存せず、認証画面または状態確認へ戻ってください。');}");
+ screen=replaceExact(screen,"}catch{message('error','照合できません。再登録せず、同じ操作を照合するか管理者に確認してください。');}","}catch(e){message('error',e?.message==='production_budget'?'確認予算を超えたか記録を保持できません。再登録せず担当者に連絡してください。':'照合できません。再登録せず、同じ操作を照合するか管理者に確認してください。');}");
  screen=replaceExact(screen,"初期設定の許可を確認できません。登録済みの初期設定許可コードを貼り付けて「状態確認」を押してください。","初期設定の許可を確認できません。LINE本人認証と設定状態を確認してください。");
  screen=replaceExact(screen,"state=v;key.hidden=v.state!=='uninitialized';by('keyLabel').hidden=key.hidden;\n   if(key.hidden)key.value='';","state=v;");
  screen=replaceExact(screen,"ticket=null;intent=null;key.value='';","ticket=null;intent=null;");
@@ -185,7 +187,7 @@ function prepareProductionInitializationSources(input,sources,screenSource){
  "  const clean=Object.freeze(Object.fromEntries(keys.map(k=>[k,env[k]])));",
  "  const nonce=crypto.randomUUID();",
  "  if(u.pathname==='/d1-app/')return html('<!doctype html><html lang=\"ja\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>全力☆スマッシュ 初期設定</title><main><h1>全力☆スマッシュ 初期設定</h1><p>承認済み管理者本人専用。通常機能は利用できません。</p><p><a href=\"/d1-app/v1/auth/start?mode=browser\">LINE本人認証</a></p><p><a href=\"/d1-app/setup/\">初期設定・結果照合</a></p></main></html>',nonce);",
- "  if(u.pathname==='/d1-app/setup/')return html(renderSetupPage(nonce,mode),nonce);",
+ "  if(u.pathname==='/d1-app/setup/')return html(renderSetupPage(nonce,mode,new Date(Number(from)*1000).toISOString().slice(0,10)),nonce);",
  "  return await handleAppNativeWorker(req,clean,{fetchImpl:options.fetchImpl,clock:options.clock});",
  " }catch{return reply(503,'unavailable');}",
  "}",

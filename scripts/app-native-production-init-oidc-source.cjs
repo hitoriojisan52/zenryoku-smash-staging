@@ -7,6 +7,8 @@ function prepareOwnerOidc(auth,target,replaceExact){
  if(a<0||b<=a||auth.split(start).length!==2||auth.split(end).length!==2||!auth.slice(a,b).includes("const attempt=await one(c,")||!auth.slice(a,b).includes("const plan=c.longSessionEnabled?"))throw Error('PRODUCTION_TARGET_NO_GO_OIDC_SOURCE_DRIFT');
  const source=String.raw`
 const PROD_ATTEMPT='__Host-zs_prod_oidc_attempt';
+const PROD_D1_BUDGET=Object.freeze(PRODUCTION_D1_BUDGET);
+const PROD_D1_ROUTES=Object.freeze(PRODUCTION_D1_ROUTES);
 function productionWindow(c,clock){
  const now=time(clock),from=Number(c.productionFrom),until=Number(c.productionUntil);
  if(!/^\d{10}$/.test(c.productionFrom||'')||!/^\d{10}$/.test(c.productionUntil||'')||until<=from||until-from>1800||now<from||now>=until)deny(503,'unavailable');
@@ -29,16 +31,18 @@ function productionAttemptCookie(req){
 // Only the initialization gateway gets a request-local D1 circuit breaker.
 // A successful statement may already have consumed rows before meta arrives.
 // These counters are NOT account-day analytics and never substitute for them.
-function productionBoundDb(c,clock){
+function productionBoundDb(c,clock,path){
  const db=c.db,owned=new WeakMap(),used=new WeakSet();
  let reads=0,writes=0,statements=0,stopped=false,queue=Promise.resolve();
  // Some reused setup reads use Promise.all. Serialize actual D1 operations
  // so a failed or unknown response fences subsequent queued operations.
  function serial(fn){const next=queue.then(fn);queue=next.catch(()=>{stopped=true});return next}
- const budget={reads:256,writes:64,statements:32};
+ const route=path.slice(P.length);
+ const mayWrite=Object.hasOwn(PROD_D1_ROUTES,route)&&PROD_D1_ROUTES[route].mayWrite===true;
+ const budget={reads:PROD_D1_BUDGET.reads,writes:mayWrite?PROD_D1_BUDGET.writes:0,statements:PROD_D1_BUDGET.statements};
  function before(n){
   productionWindow(c,clock);
-  if(stopped||!Number.isSafeInteger(n)||n<1||statements+n>budget.statements||reads>=budget.reads||writes>=budget.writes)deny(503,'unavailable');
+  if(stopped||!Number.isSafeInteger(n)||n<1||statements+n>budget.statements||reads>=budget.reads||(mayWrite&&writes>=budget.writes))deny(503,'unavailable');
   statements+=n;
  }
  function record(result,reading){
@@ -55,6 +59,7 @@ function productionBoundDb(c,clock){
  function prepare(sql){
   if(typeof sql!=='string'||!/^(SELECT|INSERT|UPDATE) /i.test(sql))deny(503,'unavailable');
   const reading=/^SELECT /i.test(sql);
+  if(!reading&&!mayWrite)deny(503,'unavailable');
   function make(values){
    let item;
    function query(first){return serial(async()=>{
@@ -149,10 +154,11 @@ async function callback(req,c,clock,fetchImpl){
  return redirect(c.origin+'/d1-app/',[cookie(S,session,expiry-at),clear(PROD_ATTEMPT)]);
 }
 `;
- const generated=source.replaceAll('PRODUCTION_MARKER_QUERY',JSON.stringify('SELECT marker FROM '+target.markerTable+' WHERE marker=? AND auth_only=1')).replaceAll('PRODUCTION_MARKER_VALUE',JSON.stringify(target.marker));
+ const {perRequest,routePlan}=require('./app-native-production-init-budget.cjs');
+ const generated=source.replace('PRODUCTION_D1_BUDGET',JSON.stringify(perRequest)).replace('PRODUCTION_D1_ROUTES',JSON.stringify(routePlan)).replaceAll('PRODUCTION_MARKER_QUERY',JSON.stringify('SELECT marker FROM '+target.markerTable+' WHERE marker=? AND auth_only=1')).replaceAll('PRODUCTION_MARKER_VALUE',JSON.stringify(target.marker));
  auth=auth.slice(0,a)+generated+auth.slice(b);
  const guard='  if(await one(c,"SELECT name FROM pragma_table_list(\'zs_app_native_integration_guard\') WHERE schema=\'main\' AND name=\'zs_app_native_integration_guard\' COLLATE BINARY AND type IN (\'table\',\'virtual\',\'shadow\')"))\n   deny(503,\'unavailable\');\n  if(path===P+\'auth/start\')return await start(req,c,clock);\n  if(path===CB)return await callback(req,c,clock,fetchImpl);';
- auth=replaceExact(auth,"  const c=config(env,req),path=c.url.pathname;","  const c=config(env,req),path=c.url.pathname;\n  c.db=productionBoundDb(c,clock);");
+ auth=replaceExact(auth,"  const c=config(env,req),path=c.url.pathname;","  const c=config(env,req),path=c.url.pathname;\n  c.db=productionBoundDb(c,clock,path);");
  return replaceExact(auth,guard,"  if(path===P+'auth/start')return await start(req,c,clock);\n  if(path===CB)return await callback(req,c,clock,fetchImpl);\n  await productionSessionAdmission(req,c,clock);");
 }
 module.exports={prepareOwnerOidc};
