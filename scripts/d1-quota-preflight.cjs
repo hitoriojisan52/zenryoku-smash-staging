@@ -68,15 +68,39 @@ function verifyMissingComment(c,source,env,now){
  if(String(source?.id)!==env.ZS_RECOVERY_RUN_ID||source.head_sha!==env.GITHUB_SHA||source.repository?.full_name!==missingRepo||source.path!=='.github/workflows/app-native-business-stage.yml'||source.head_branch!=='main'||source.status!=='completed'||source.conclusion!=='failure'||source.run_attempt!==1||!Number.isFinite(finished)||finished>at)missingFail();
  return {state:'NO_DATA',day,approvedAt:c.created_at,approvalId:env.ZS_QUOTA_APPROVAL_ID,sourceId:env.ZS_RECOVERY_RUN_ID,sha:env.GITHUB_SHA,runId:env.GITHUB_RUN_ID};
 }
+function verifyMissingSourceLog(log,source,env,now){
+ if(typeof log!=='string'||Buffer.byteLength(log)>2000000)missingFail();
+ const day=utcDay(now),lines=log.split(/\r?\n/).map(x=>x.replace(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d+Z /,''));
+ const prefix='ZS_APP_STAGE_QUOTA_USER_REQUIRED: ',missingPrefix='ZS_APP_STAGE_ORDINARY_QUOTA_MISSING: ';
+ const records=lines.filter(x=>x.startsWith(prefix)),missing=lines.filter(x=>x.startsWith(missingPrefix));
+ if(records.length!==1||missing.length!==1||lines.some(x=>x.startsWith('ZS_APP_STAGE_ORDINARY_QUOTA: ')||x.startsWith('ZS_APP_STAGE_QUOTA_USER_APPROVED: ')||x==='ZS_APP_STAGE_QUOTA_PREFLIGHT_RESERVE')||!lines.includes('ZS_APP_STAGE_QUOTA_PREFLIGHT_NO_DATA'))missingFail();
+ let req,obs;try{req=JSON.parse(records[0].slice(prefix.length));obs=JSON.parse(missing[0].slice(missingPrefix.length));}catch{missingFail();}
+ const at=Date.parse(obs.observedAt);
+ if(req.state!=='NO_DATA'||req.day!==day||req.sha!==env.GITHUB_SHA||req.runId!==String(source.id)||req.scope!=='ordinary-code'||obs.state!=='NO_DATA'||obs.day!==day||!Number.isFinite(at)||utcDay(at)!==day||at>now||at>Date.parse(source.updated_at))missingFail();
+ return true;
+}
 async function readMissingApproval(env,{now=Date.now(),fetcher=fetch,token=env.GH_TOKEN}={}){
  if(!missingScope(env)||typeof token!=='string'||!/^\S{20,500}$/.test(token))missingFail();
  const base='https://api.github.com/repos/'+missingRepo+'/';
- async function get(path){
-  try{const r=await fetcher(base+path,{method:'GET',redirect:'error',headers:{authorization:'Bearer '+token,accept:'application/vnd.github+json','x-github-api-version':'2022-11-28'},signal:AbortSignal.timeout(15000)});if(!r?.ok||r.redirected||r.headers?.get('link'))missingFail();return await r.json();}catch{missingFail();}
+ const headers={authorization:'Bearer '+token,accept:'application/vnd.github+json','x-github-api-version':'2022-11-28'};
+ async function get(path,log=false){
+  try{
+   const r=await fetcher(base+path,{method:'GET',redirect:log?'follow':'error',headers,signal:AbortSignal.timeout(15000)});
+   if(!r?.ok||(!log&&r.redirected)||r.headers?.get('link'))missingFail();
+   if(log){if(!r.url||new URL(r.url).protocol!=='https:'||Number(r.headers?.get('content-length')||0)>2000000)missingFail();return await r.text();}
+   return await r.json();
+  }catch{missingFail();}
  }
  const source=await get('actions/runs/'+env.ZS_RECOVERY_RUN_ID);
  const c=await get('issues/comments/'+env.ZS_QUOTA_APPROVAL_ID);
- return verifyMissingComment(c,source,env,now);
+ const approval=verifyMissingComment(c,source,env,now);
+ // A preceding measured reserve failure cannot become an approved NO_DATA
+ // simply because Analytics stops returning results later.
+ const jobs=await get('actions/runs/'+source.id+'/jobs?filter=latest&per_page=100');
+ const stage=jobs?.jobs?.filter(j=>j.name==='manual-new-business-stage-only');
+ if(!Array.isArray(jobs?.jobs)||jobs.total_count!==jobs.jobs.length||stage.length!==1||stage[0].run_id!==source.id||stage[0].status!=='completed'||stage[0].conclusion!=='failure'||!missingId(String(stage[0].id)))missingFail();
+ verifyMissingSourceLog(await get('actions/jobs/'+stage[0].id+'/logs',true),source,env,now);
+ return approval;
 }
 // Call only after the existing stopped-run proof and fresh quota attempt. The
 // earlier observation is never treated as a measurement or a current balance.
@@ -187,4 +211,4 @@ if(require.main===module){
   if(!result.withinReserve)fail('RESERVE');
  })().catch(e=>{console.error(/^ZS_APP_STAGE_QUOTA_PREFLIGHT_[A-Z_]+$/.test(e?.message||'')?e.message:'ZS_APP_STAGE_QUOTA_PREFLIGHT_UNKNOWN');process.exitCode=1;});
 }
-module.exports={checkQuota,requireOrdinaryQuota,ordinaryQuotaFailureCode,stageQuotaAdmission,missingApprovalBody,verifyMissingComment,validMissingAdmission,missingAdmissionFromEnv,createMissingReadBudget,ordinaryHeadroomRequested,createOrdinaryHeadroomBudget,postUploadRecoveryRequested,createPostUploadRecoveryBudget,POST_UPLOAD_RECOVERY_MARKER,repairDeployRequested,createRepairDeployBudget,REPAIR_DEPLOY_MARKER};
+module.exports={checkQuota,requireOrdinaryQuota,ordinaryQuotaFailureCode,stageQuotaAdmission,missingApprovalBody,verifyMissingComment,verifyMissingSourceLog,validMissingAdmission,missingAdmissionFromEnv,createMissingReadBudget,ordinaryHeadroomRequested,createOrdinaryHeadroomBudget,postUploadRecoveryRequested,createPostUploadRecoveryBudget,POST_UPLOAD_RECOVERY_MARKER,repairDeployRequested,createRepairDeployBudget,REPAIR_DEPLOY_MARKER};
