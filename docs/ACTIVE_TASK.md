@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **#745 GEN4 / #898 接続候補 2026/12/04** — #909に#908の固定親・新件名・元run前action停止証跡を再利用。正規pushでfresh strict70%→欠測なら同一SHAのowner承認comment経路を一度だけ、前新runのproof成功・quota失敗/action skip・単一current run/日付/IDを照合。通常commentは共有lock外、既存実測ゲート優先。欠測時SELECT/metadata・単一preserved upload/20万観測予算・3万margin・0 writesとLINE 24定義/6画像/24alias有限操作、旧版/個別同期保持。過去#899実測121SELECT/130701 reads/最大24381/0 writes、単一SQL・間接HTTPの厳密上限未証明。候補段階、個別欠測配備承認なし、実環境未実行。#908独立保全維持・重複統合禁止。最新main/候補CI/保全/実枠/並行排他・必要安全評価完了前は統合禁止。
+
 - **#745 欠測承認 GEN1 候補 2026/12/04** — 明示承認 comment7396825958 / 案7396811886、基準 `8fce01d4`、専用 `feat/stage-quota-approval-745-20261204`。既存fresh取得優先、NO_DATAのみ対象版・先行停止run・当日・owner承認comment・30分・実行ID拘束。普通code-only workflow_dispatch復旧限定の候補、既存前回停止証明/排他/現main/実測基準/本番・実DB保護保持。D1 SELECT/既存metadata・20万観測予算/3万margin/300回・書込0・単一preserved Worker upload制御。個別SQL上限は未証明、実利用前に検証必須。特殊#898/他activation、追加コメント起動・通常時の完全自動化の接続は残工程。#908未統合保護、旧marker再利用・自動予約なし。実枠欠測の個別実行承認はまだ無い。候補CI・独立保全・安全評価を経るまで統合禁止。
 
 - **ATTENDANCE-MENU-IMAGE-20261204 GEN1 (#898)** — ユーザー「LINEリッチメニュー画像を進めて下さい」「後続を進めて下さい」、基準 `5b27dc73`、専用 `feat/attendance-menu-image-898-20261204`。通常閉鎖V12 24定義/6画像/24alias、V10既存動作・参加連絡・Sky・5tap・個別同期維持、V11大会休止/旧版保持。GEN2候補、実LINE未実行。本番生成器は厳格置換点を適応し本番V10契約維持。専用固定親 `5b27dc73`・件名 `approved-attendance-menu-image-20261204: #898 V12 validation menu only`・初回main push/UTC 12/04限定、通常無料枠/排他/最新main・他flag拒否・既存全Worker witness後に実inventory・6画像実描画・24定義/画像ハッシュ/24alias検証、通常個別同期。旧20261130 marker/未知結果再送/一括リンク/default/削除/本番/業務データ禁止。候補CIと独立保全・最新main/実枠を確認するまで統合・配備禁止。期限切れ/親変更は新許可候補を別判定。#894ユーザー実機確認済み。
