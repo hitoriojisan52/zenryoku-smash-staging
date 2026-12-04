@@ -58,7 +58,7 @@ const missingSha=x=>typeof x==='string'&&/^[a-f0-9]{40}$/.test(x);
 const missingFail=()=>{throw Error('ZS_APP_STAGE_MISSING_APPROVAL_NOT_PROVEN');};
 const utcDay=now=>new Date(now).toISOString().slice(0,10);
 function missingScope(env){
- return require('./ordinary-stage-recovery.cjs').ordinaryUpdateScopeAllowed(env)&&env.GITHUB_EVENT_NAME==='workflow_dispatch'&&env.GITHUB_ACTOR_ID===String(missingOwnerId)&&env.GITHUB_REPOSITORY===missingRepo&&missingSha(env.GITHUB_SHA)&&missingId(env.GITHUB_RUN_ID)&&missingId(env.ZS_RECOVERY_RUN_ID)&&env.ZS_RECOVERY_RUN_ID!==env.GITHUB_RUN_ID&&env.ZS_APP_STAGE_ORDINARY_RECOVERY_PROOF===env.GITHUB_SHA&&missingId(env.ZS_QUOTA_APPROVAL_ID);
+ return require('./ordinary-stage-recovery.cjs').ordinaryUpdateScopeAllowed(env)&&(env.GITHUB_EVENT_NAME==='workflow_dispatch'||require('./ordinary-stage-recovery.cjs').commentScope(env))&&env.GITHUB_ACTOR_ID===String(missingOwnerId)&&env.GITHUB_REPOSITORY===missingRepo&&missingSha(env.GITHUB_SHA)&&missingId(env.GITHUB_RUN_ID)&&missingId(env.ZS_RECOVERY_RUN_ID)&&env.ZS_RECOVERY_RUN_ID!==env.GITHUB_RUN_ID&&env.ZS_APP_STAGE_ORDINARY_RECOVERY_PROOF===env.GITHUB_SHA&&missingId(env.ZS_QUOTA_APPROVAL_ID);
 }
 function missingApprovalBody(env,day){return [MISSING_APPROVAL_PREFIX,env.GITHUB_SHA,env.ZS_RECOVERY_RUN_ID,day].join(' ');}
 function verifyMissingComment(c,source,env,now){
