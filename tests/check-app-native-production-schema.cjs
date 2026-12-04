@@ -133,5 +133,46 @@ function fixture({quotaMissing=false,quotaHigh=false,unknown=false,wrongTarget=f
   assert.equal(x.batches.slice(before).flat().filter(b=>b.sql===probeSql).length,0);
   assert.equal(x.writes(),1);
  });
+
+ // GEN35: pinned historical proof and a bounded empty-database inspection
+ // plan. Mock GitHub/GraphQL and real SQLite only; no live NO_DATA bypass.
+ {
+  const e=require('../scripts/app-native-production-initialization-evidence.cjs');
+  const proof={plan,target:e.targetHash,records:e.historical.map(h=>({
+   run:{id:h.id,workflow_id:h.workflow,path:h.path,head_sha:h.sha,head_branch:'main',event:h.event,run_attempt:1,actor:{id:357278270},repository:{id:1459765623},head_repository:{id:1459765623},status:'completed',conclusion:'success'},
+   jobs:{total_count:1,jobs:[{id:h.job,name:h.name,run_id:h.id,head_sha:h.sha,status:'completed',conclusion:'success',steps:[{name:h.step,status:'completed',conclusion:'success'}]}]}
+  }))};
+  assert.equal(plan.digest,e.schemaDigest,'current schema digest matches CP111 exactly');
+  const v=e.verifyHistoricalEvidence(proof);
+  assert.equal(v.historicalSchemaVerified,true);assert.equal(v.currentBusinessRowsVerified,false);assert.equal(v.accountQuotaVerified,false);assert.equal(v.deploymentAllowed,false);
+  for(const change of [{target:'0'.repeat(64)},{plan:{...plan,digest:'0'.repeat(64)}},{records:[]},{records:[{...proof.records[0],run:{...proof.records[0].run,run_attempt:2}},proof.records[1]]},{records:[proof.records[0],{...proof.records[1],jobs:{total_count:0,jobs:[]}}]}])assert.throws(()=>e.verifyHistoricalEvidence({...proof,...change}),/PRODUCTION_INIT_EVIDENCE_NO_GO/);
+  const db=new DatabaseSync(':memory:');try{
+   db.exec('PRAGMA foreign_keys=ON');for(const q of plan.batch)db.prepare(q.sql).all(...q.params);
+   const queries=e.boundedSchemaReadPlan(plan);assert.equal(queries[1].length,59);
+   const snapshot=()=>queries.map(batch=>batch.map(q=>({success:true,results:db.prepare(q.sql).all(...q.params),meta:{rows_read:1,rows_written:0}})));
+   const rows=snapshot();assert.equal(e.verifyBoundedSchemaRead(plan,rows).rowsRead,60);
+   const changed=structuredClone(rows);changed[1][0].results.push({unexpected:1});assert.throws(()=>e.verifyBoundedSchemaRead(plan,changed),/ROW_CHANGED/);
+   const lost=structuredClone(rows);delete lost[1][0].meta.rows_read;assert.throws(()=>e.verifyBoundedSchemaRead(plan,lost),/READ_METRICS/);
+   const over=structuredClone(rows);over[0][0].meta.rows_read=2049;assert.throws(()=>e.verifyBoundedSchemaRead(plan,over),/READ_BUDGET/);
+   db.exec('CREATE TABLE unexpected_table(x)');assert.throws(()=>e.verifyBoundedSchemaRead(plan,snapshot()),/SCHEMA_CHANGED/);
+  }finally{db.close()}
+  const day=new Date(date).toISOString().slice(0,10),d1group={dimensions:{date:day},sum:{rowsRead:0,rowsWritten:0}},workerGroup={sum:{requests:0}};
+  async function quota(d,w){
+   let calls=0;const result=await e.collectInitialQuotaEvidence({account:env.ZS_APP_PROD_ACCOUNT_ID,token:env.ZS_APP_PROD_BOOTSTRAP_TOKEN,clock:()=>date,fetcher:async(url,o)=>{
+    assert.equal(url,'https://api.cloudflare.com/client/v4/graphql');assert.equal(o.method,'POST');
+    const q=JSON.parse(o.body).query;calls++;
+    const group=q.includes('d1AnalyticsAdaptiveGroups')?'d1AnalyticsAdaptiveGroups':'workersInvocationsAdaptive';
+    const value=group==='d1AnalyticsAdaptiveGroups'?d:w;
+    return value==='403'?new Response('',{status:403}):Response.json({data:{viewer:{accounts:[{[group]:value}]}}});
+   }});assert.equal(calls,2);return result;
+  }
+  for(const [d,w] of [[[],[]],[[d1group],[]],[[],[workerGroup]],[[d1group],[workerGroup]]]){
+   const q=await quota(d,w);assert.equal(q.d1.state,d.length?'observed':'NO_DATA');assert.equal(q.worker.state,w.length?'observed':'NO_DATA');assert.equal(q.accountQuotaVerified,!!(d.length&&w.length));assert.equal(q.deploymentAllowed,false);
+   if(!d.length)assert.equal(Object.hasOwn(q.d1,'rowsRead'),false);
+   if(!w.length)assert.equal(Object.hasOwn(q.worker,'requests'),false);
+  }
+  for(const [d,w] of [['403',[]],[[],'403'],[[{...d1group,sum:{rowsRead:3499999,rowsWritten:0}}],[]],[[],[{sum:{requests:69999}}]],[null,[]]])await assert.rejects(()=>quota(d,w),/NO_GO|PREFLIGHT/);
+  console.log('Production initial-only evidence: exact historical runs/schema digest, bounded SQLite row inspection, typed NO_DATA vs observed reserve, no deployment permit PASS');
+ }
  console.log('Production D1 schema: actual SQLite replay and rollback, closed target, quota, one-shot probe, result-unknown recovery and no replay PASS');
 })().catch(e=>{console.error(e);process.exitCode=1});
