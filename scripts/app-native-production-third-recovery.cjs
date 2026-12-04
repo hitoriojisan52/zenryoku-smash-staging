@@ -98,6 +98,7 @@ function createCombinedExecutor({env,event,read,proveMain,fetcher=fetch,githubFe
   const created=await transport1.recoverThirdClosedVersion({pack,history,firstPack,secondPack,firstId,secondId,expectedTarget:target,quota:q1,seed});
   if(!posted||!authorized1||oldReads.size!==2||!newRead||!newId||created?.state!=='closed-version-verified')fail('CREATE_UNCONFIRMED');
   const witness=pkg.buildVersionWitness({pack,revision:env.GITHUB_SHA,targetHash,versionId:newId,seed,runId:Number(env.GITHUB_RUN_ID),predecessorVersionHash:history.second.versionHash,earlierVersionHash:history.first.versionHash});
+  report('THIRD_VERSION_READBACK_DIAGNOSTIC',{revision:witness.revision,runId:witness.runId,versionHash:witness.versionHash,packageDigest:witness.packageDigest,window:witness.window});
   // No second mutation unless the new exact version was completely read back.
   pkg.assertInitializationWindow(pack,clock(),'activate');
   const gate2=newGate();

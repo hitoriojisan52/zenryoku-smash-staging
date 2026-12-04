@@ -30,6 +30,15 @@ function choose(env,event){
 }
 const allowed=new Set(['PLAN','TARGET','QUOTA','QUOTA_STOP','READ_METRICS','VERIFIED','PREFLIGHT_VERIFIED','VERSION_INVENTORY_STATUS','NEVER_DEPLOYED_SURFACE_VERIFIED','VERSION_ONLY_INTENT','VERSION_ONLY_ACK','CLOSED_VERSION_VERIFIED','CONFIRMED_METADATA_VERIFIED','CLOSED_ACTIVATION_INTENT','CLOSED_ACTIVATION_ACK','CLOSED_ACTIVATION_VERIFIED','INITIALIZATION_PUBLICATION_INTENT','INITIALIZATION_PUBLICATION_ACK','INITIALIZATION_PUBLICATION_VERIFIED','INITIALIZATION_PUBLICATION_VERIFIED_CLOSE_REQUIRED','CLOSE_ROUTE_INTENT','WORKERS_DEV_ROUTE_CLOSED','CLOSED_REPLACEMENT_INTENT','CLOSED_REPLACEMENT_VERIFIED']);
 function safePhase(name,data){
+ // Partial completion diagnostic, never an execution or activation witness.
+ // Retain only non-secret commitments and the immutable window.
+ if(name==='THIRD_VERSION_READBACK_DIAGNOSTIC'){
+  const hex=(v,n)=>typeof v==='string'&&v.length===n&&/^[a-f0-9]+$/.test(v);
+  const w=data?.window;
+  if(!hex(data?.revision,40)||!hex(data?.versionHash,64)||!hex(data?.packageDigest,64)||!Number.isSafeInteger(data?.runId)||data.runId<=0||!Number.isSafeInteger(w?.from)||!Number.isSafeInteger(w?.until)||w.from<1000000000||w.until>9999999999||w.until-w.from!==1800)throw Error('PRODUCTION_INIT_WORKFLOW_NO_GO_DIAGNOSTIC');
+  const safe={diagnosticOnly:true,runSuccessVerified:false,activationAllowed:false,publicationAllowed:false,revision:data.revision,runId:data.runId,versionHash:data.versionHash,packageDigest:data.packageDigest,window:{from:w.from,until:w.until}};
+  return 'PRODUCTION_INIT_PHASE '+name+' '+JSON.stringify(safe);
+ }
  if(!allowed.has(name))return null;
  const fields={PLAN:['tables','objects','statements'],TARGET:['numTables'],QUOTA:['rowsRead','rowsWritten'],READ_METRICS:['reads','writes'],VERIFIED:['tables','objects','businessRows','seedRows'],PREFLIGHT_VERIFIED:['d1Reads','d1Writes','workerRequests']};
  const safe={};
@@ -45,7 +54,7 @@ async function main(){
  const env=process.env,p=env.GITHUB_EVENT_PATH;
  if(!p||fs.statSync(p).size>1024*1024)fail();
  const event=JSON.parse(fs.readFileSync(p,'utf8')),factory=choose(env,event);
- // Diagnostics contain fixed phase names and aggregate counters only.
+ // Diagnostics contain fixed phase names, aggregate counters and allowlisted non-secret commitments only.
  // Never print exceptions from upstream HTTP, credentials, private manifest,
  // content, binding values or raw resource IDs.
  const report=(name,data)=>{const line=safePhase(name,data);if(line)console.log(line)};

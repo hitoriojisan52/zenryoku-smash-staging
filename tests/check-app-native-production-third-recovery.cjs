@@ -9,4 +9,13 @@ for(const change of [x=>x.result.pop(),x=>x.result_info.total_count=4,x=>x.resul
 assert.throws(()=>verifyInitialVersionInventory(v,ids[2],versionHash(ids[1])),/RECOVERY_INVENTORY/);
 assert.throws(()=>assertThirdHistory(secondExpected,{},Date.now()),/HISTORY_CAP/);
 assert.throws(()=>createCombinedExecutor({env:{},event:{}}),/SCOPE/);
-console.log('Production third-version inventory and scope checks PASS (offline only)');
+const {safePhase}=require('../scripts/app-native-production-initialization-workflow.cjs');
+const d={revision:'a'.repeat(40),runId:1,versionHash:'b'.repeat(64),packageDigest:'c'.repeat(64),window:{from:1800000000,until:1800001800,extra:'not-logged'},extra:'not-logged'};
+const label='PRODUCTION_INIT_PHASE THIRD_VERSION_READBACK_DIAGNOSTIC ';
+const line=safePhase('THIRD_VERSION_READBACK_DIAGNOSTIC',d);
+assert.ok(line.startsWith(label));
+const recorded=JSON.parse(line.slice(label.length));
+assert.deepEqual(recorded,{diagnosticOnly:true,runSuccessVerified:false,activationAllowed:false,publicationAllowed:false,revision:d.revision,runId:d.runId,versionHash:d.versionHash,packageDigest:d.packageDigest,window:{from:d.window.from,until:d.window.until}});
+assert.ok(!line.includes('not-logged'));
+for(const bad of [{revision:'bad'},{runId:0},{versionHash:'bad'},{packageDigest:'bad'},{window:{from:d.window.from,until:d.window.until+1}}])assert.throws(()=>safePhase('THIRD_VERSION_READBACK_DIAGNOSTIC',{...d,...bad}),/NO_GO_DIAGNOSTIC/);
+console.log('Production third-version inventory, scope and partial-result diagnostic checks PASS (offline only)');
