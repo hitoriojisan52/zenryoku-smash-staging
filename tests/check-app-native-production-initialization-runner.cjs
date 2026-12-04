@@ -182,7 +182,7 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
     if(method==='POST'&&p==='/workers/scripts/'+spec.worker+'/deployments'){
      assert.equal(activation,true);activationPosts++;assert.equal(permitReads,2);
      assert.deepEqual(JSON.parse(o.body),{strategy:'percentage',versions:[{version_id:versionId,percentage:100}]});
-     activeDeployment={id:'cccccccc-cccc-cccc-cccc-cccccccccccc',strategy:'percentage',versions:[{version_id:versionId,percentage:100}],created_on:new Date(now).toISOString()};
+     activeDeployment={id:'cccccccc-cccc-cccc-cccc-cccccccccccc',strategy:'percentage',versions:[{version_id:versionId,percentage:100}],created_on:new Date(clockNow).toISOString()};
      activePack={metadata:{main_module:current.main_module,compatibility_date:current.compatibility_date,bindings:current.bindings},modules:Object.fromEntries(current.modules.map(m=>[m.name,Buffer.from(m.content_base64,'base64').toString('utf8')]))};
      if(variant==='activation-lost')throw Error('unknown');return reply(activeDeployment);
     }
@@ -203,7 +203,7 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
     if(p==='/workers/workers/'+wid+'/versions?page=1&per_page=100'){
      assert.equal(versionOnly,true);
      const entries=current?(previous?[{id:firstVersionId,number:1,urls:[]},{id:versionId,number:2,urls:[]}]:[{id:variant==='wrong-inventory'?'dddddddd-dddd-dddd-dddd-dddddddddddd':versionId,number:1,urls:[]}]):[];
-     return reply(entries,{page:1,count:entries.length,total_count:entries.length,total_pages:entries.length});
+     return reply(entries,{page:1,count:entries.length,total_count:entries.length,total_pages:entries.length?1:0});
     }
     if(p==='/workers/workers/'+wid+'/versions/'+versionId||previous&&p==='/workers/workers/'+wid+'/versions/'+firstVersionId){
      assert.equal(versionOnly,true);versionReads++;const old=previous&&p.endsWith('/'+firstVersionId),body=old?previous:current;
