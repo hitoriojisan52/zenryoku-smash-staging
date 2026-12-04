@@ -117,6 +117,29 @@ function createBoundedSchemaInspector({plan,readBatch,assertScope,clock=Date.now
   await scope();return result;
  };
 }
+// Shared exact two-batch reader; authorization remains with the caller.
+// No general query gate or retry is available, including on unknown I/O.
+function createBoundedTargetInspector({plan,target,token,fetcher=fetch,assertScope,clock=Date.now}={}){
+ const {targetCommitment}=require('./app-native-production-initialization-execution.cjs');
+ if(targetCommitment(target)!==targetHash||!/^\S{20,500}$/.test(token||'')||typeof fetcher!=='function')fail('INITIAL_SCOPE');
+ const fixed=boundedSchemaReadPlan(plan),url='https://api.cloudflare.com/client/v4/accounts/'+target.accountId+'/d1/database/'+target.databaseId+'/query';
+ let phase=0;
+ const inspect=createBoundedSchemaInspector({plan,clock,assertScope,readBatch:async queries=>{
+  if(phase>=fixed.length||!same(queries,fixed[phase]))fail('INITIAL_SQL_SCOPE');phase++;
+  let r,b;try{
+   r=await fetcher(url,{method:'POST',redirect:'manual',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify({batch:queries}),signal:AbortSignal.timeout(15000)});
+   if(r?.ok!==true||r.redirected!==false)fail('INITIAL_SQL_HTTP');b=await r.json();
+  }catch{fail('INITIAL_SQL_UNKNOWN_NO_RETRY')}
+  if(b?.success!==true||!Array.isArray(b.result)||b.errors!=null&&(!Array.isArray(b.errors)||b.errors.length))fail('INITIAL_SQL_UNKNOWN_NO_RETRY');
+  return b.result;
+ }});
+ return async()=>{
+  const result=await inspect();
+  if(phase!==2||result.rowsWritten!==0)fail('INITIAL_READ_UNVERIFIED');
+  return result;
+ };
+}
+
 // The initial-only scoped read adapter. It is deliberately not a mutation
 // permit. Caller must use the existing authenticated run guard (verify)
 // and a closed surface read from the production transport, not cached
@@ -131,8 +154,7 @@ function createInitialReadEvidence({env,target,plan,guard,fetcher=fetch,githubFe
     typeof guard?.verifyInitialRead!=='function'||[fetcher,githubFetcher,proveMain,readSurface,clock].some(x=>typeof x!=='function')||target?.accountId!==account||targetCommitment(target)!==targetHash)fail('INITIAL_SCOPE');
  const scope=Object.freeze({operation:'initial-read-evidence',target:Object.freeze({...target})});
  const quotaGate=createReadOnlyFetch(account,fetcher,plan);
- const fixed=boundedSchemaReadPlan(plan),url='https://api.cloudflare.com/client/v4/accounts/'+account+'/d1/database/'+target.databaseId+'/query';
- let attempted=false,phase=0;
+ let attempted=false;
  return async()=>{
   if(attempted)fail('INITIAL_REPEAT_NO_RETRY');attempted=true;
   const started=clock(),day=iso(started).slice(0,10);
@@ -157,21 +179,8 @@ function createInitialReadEvidence({env,target,plan,guard,fetcher=fetch,githubFe
   const records=[];
   for(const h of historical)records.push({run:await gh('/actions/runs/'+h.id),jobs:await gh('/actions/runs/'+h.id+'/jobs?per_page=100')});
   verifyHistoricalEvidence({plan,target:targetHash,records});
-  // No general query gate is opened; each exact bounded POST is consumed
-  // before I/O. Error/unknown cannot retry or advance to the next batch.
-  const inspect=createBoundedSchemaInspector({plan,clock,assertScope,readBatch:async queries=>{
-   if(phase>=fixed.length||!same(queries,fixed[phase]))fail('INITIAL_SQL_SCOPE');
-   phase++;
-   let r,b;try{
-    r=await fetcher(url,{method:'POST',redirect:'manual',headers:{authorization:'Bearer '+env.ZS_APP_PROD_BOOTSTRAP_TOKEN,'content-type':'application/json'},body:JSON.stringify({batch:queries}),signal:AbortSignal.timeout(15000)});
-    if(r?.ok!==true||r.redirected!==false)fail('INITIAL_SQL_HTTP');
-    b=await r.json();
-   }catch{fail('INITIAL_SQL_UNKNOWN_NO_RETRY')}
-   if(b?.success!==true||!Array.isArray(b.result)||b.errors!=null&&(!Array.isArray(b.errors)||b.errors.length))fail('INITIAL_SQL_UNKNOWN_NO_RETRY');
-   return b.result;
-  }});
+  const inspect=createBoundedTargetInspector({plan,target,token:env.ZS_APP_PROD_BOOTSTRAP_TOKEN,fetcher,assertScope,clock});
   const schema=await inspect();
-  if(phase!==2||schema.rowsWritten!==0)fail('INITIAL_READ_UNVERIFIED');
   await checkSurface();await assertScope();
   return Object.freeze({state:'initial-only-read-evidence',revision,targetHash,schemaDigest,day,quota:q,rowsRead:schema.rowsRead,rowsWritten:0,currentSchemaVerified:true,currentBusinessRowsVerified:true,accountQuotaVerified:false,deploymentAllowed:false});
  };
@@ -211,4 +220,4 @@ function createConfirmedInitialReadEvidenceExecutor({env,event,proveMain,fetcher
   return Object.freeze({state:result.state,targetHash,schemaDigest,day:result.day,rowsRead:result.rowsRead,rowsWritten:0,d1State:result.quota.d1.state,workerState:result.quota.worker.state,currentSchemaVerified:true,currentBusinessRowsVerified:true,accountQuotaVerified:false,deploymentAllowed:false,publicationAllowed:false,generalReleaseAllowed:false,registrationVerified:false,routeMutationPerformed:false});
  };
 }
-module.exports={historical,targetHash,schemaDigest,verifyHistoricalEvidence,collectInitialQuotaEvidence,boundedSchemaReadPlan,verifyBoundedSchemaRead,createBoundedSchemaInspector,createInitialReadEvidence,createConfirmedInitialReadEvidenceExecutor};
+module.exports={historical,targetHash,schemaDigest,verifyHistoricalEvidence,collectInitialQuotaEvidence,boundedSchemaReadPlan,verifyBoundedSchemaRead,createBoundedSchemaInspector,createBoundedTargetInspector,createInitialReadEvidence,createConfirmedInitialReadEvidenceExecutor};

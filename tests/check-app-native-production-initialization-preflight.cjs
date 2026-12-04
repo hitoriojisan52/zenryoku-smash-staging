@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const {spec}=require('../scripts/app-native-production-target.cjs');
-const {checkWorkerQuota,verifyCombinedQuota,verifyOperationQuota,collectQuota,collectInitialWorkerQuota,createSchemaInspector,prepareClosedDeployment}=require('../scripts/app-native-production-initialization-preflight.cjs');
+const {checkWorkerQuota,verifyCombinedQuota,verifyOperationQuota,collectQuota,collectInitialWorkerQuota,createInitialWorkerSchemaInspector,createSchemaInspector,prepareClosedDeployment}=require('../scripts/app-native-production-initialization-preflight.cjs');
 const now=Date.parse('2026-12-03T01:02:03Z'),account='b'.repeat(32),token='t'.repeat(48),day='2026-12-03',observedAt=new Date(now).toISOString(),d1={day,observedAt,rowsRead:10,rowsWritten:2,withinReserve:true},worker={day,observedAt,requests:10,withinReserve:true};
 const root=path.resolve(__dirname,'..'),read=p=>fs.readFileSync(path.join(root,p),'utf8');
 const input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',origin:spec.origin,loginChannelId:'9000000001',messagingChannelId:'9000000002',fullLiffId:'9000000001-AbCd1234',receiptDeploymentId:'fixture-production-gas-deployment',receiptFolderId:'fixture-production-folder',protected:{accountIds:['c'.repeat(32)],databaseIds:['bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'],origins:['https://zenryoku-smash-app-native-business-stage.fictional.workers.dev'],channelIds:['2012602642','2012771887','2012782629','2012596717'],liffIds:['2012771887-50YzlwL5'],receiptDeploymentIds:['fixture-protected-gas-deployment'],receiptFolderIds:['fixture-protected-folder']}};
@@ -92,6 +92,16 @@ const fetcher=(body,status=200)=>async(url,init)=>{
    for(const [opts,re] of [[{dMissing:true},/NO_DATA/],[{wStatus:403},/HTTP/],[{badSurface:true},/INITIAL_WORKER_SURFACE/],[{pages:true},/PAGES_PRESENT/],[{denied:true},/INITIAL_WORKER_SCOPE/],[{wMissing:false,high:true},/WORKER_RESERVE/],[{operation:'closed-upload'},/INITIAL_WORKER_SCOPE/]]){
     const test=invoke(opts);await reject(test.run,re);
    }
+   // Use the same fixed two-batch schema reader as the real read-only run.
+   const q=await invoke().run(),plan=require('../scripts/app-native-production-schema.cjs').buildPlan(),batches=e.boundedSchemaReadPlan(plan);
+   let sqlCalls=0;const schema=createInitialWorkerSchemaInspector({env:testEnv,target,operation:'closed-version-create',plan,clock:()=>now,proveMain:async()=>true,guard:{verify:async()=>true},fetcher:async(url,o)=>{
+    eq(url,'https://api.cloudflare.com/client/v4/accounts/'+target.accountId+'/d1/database/'+target.databaseId+'/query');eq(o.method,'POST');eq(JSON.parse(o.body).batch,batches[sqlCalls]);sqlCalls++;
+    throw Error('test unknown response');
+   }});
+   const schemaArgs={quota:q.d1,databaseId:target.databaseId,initialQuota:q};
+   await reject(()=>schema(schemaArgs),/INITIAL_SQL_UNKNOWN_NO_RETRY/);eq(sqlCalls,1);await reject(()=>schema(schemaArgs),/SCHEMA_REPEAT_NO_RETRY/);eq(sqlCalls,1);
+   const forged=createInitialWorkerSchemaInspector({env:testEnv,target,operation:'closed-version-create',plan,clock:()=>now,proveMain:async()=>true,guard:{verify:async()=>true},fetcher:async()=>{throw Error('unexpected')}});
+   await reject(()=>forged({...schemaArgs,initialQuota:structuredClone(q)}),/INITIAL_WORKER_SCOPE/);
    const normal=invoke({wMissing:false});eq(await normal.run(),{d1,worker});eq(normal.calls,['d1','worker']);
   }finally{execution.targetCommitment=old}
  }

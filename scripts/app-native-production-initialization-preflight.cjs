@@ -80,6 +80,29 @@ async function collectInitialWorkerQuota({env,target,operation,guard,proveMain,r
  const q={d1,worker};verifyCombinedQuota(q,clock());return q;
 }
 
+// Keep the 2048-row plan on the exceptional path instead of using the
+// ordinary inspector's much larger 50k reservation for each phase.
+function createInitialWorkerSchemaInspector({env,target,operation,guard,proveMain,plan,fetcher=fetch,clock=Date.now,report=()=>{}}={}){
+ const {targetCommitment}=require('./app-native-production-initialization-execution.cjs');
+ const {createBoundedTargetInspector}=require('./app-native-production-initialization-evidence.cjs');
+ const targetHash=targetCommitment(target),scope={operation,revision:env.GITHUB_SHA,targetHash};
+ let attempted=false;
+ return async({quota,databaseId,initialQuota}={})=>{
+  if(attempted)fail('SCHEMA_REPEAT_NO_RETRY');attempted=true;
+  if(!initialWorkerProofs.has(initialQuota)||initialQuota.d1!==quota||databaseId!==target.databaseId)fail('INITIAL_WORKER_SCOPE');
+  const assertScope=async()=>{
+   verifyOperationQuota(initialQuota,clock(),scope);
+   if(await proveMain(scope.revision)!==true||await guard.verify({operation,target})!==true)fail('INITIAL_WORKER_SCOPE');
+   verifyOperationQuota(initialQuota,clock(),scope);return true;
+  };
+  const read=createBoundedTargetInspector({plan,target,token:env.ZS_APP_PROD_BOOTSTRAP_TOKEN,fetcher,assertScope,clock});
+  const result=await read();
+  if(result.currentSchemaVerified!==true||result.currentBusinessRowsVerified!==true||result.rowsRead>2048||result.rowsWritten!==0)fail('INITIAL_WORKER_SCHEMA');
+  report('READ_METRICS',{reads:result.rowsRead,writes:0});
+  return {state:'verified'};
+ };
+}
+
 // Reuse CP111's read-only schema verifier, not its one-shot probe or DDL.
 // Bind the immutable DB UUID, reuse the existing quota snapshot, and stop on
 // an unknown result instead of issuing a second attempt.
@@ -129,7 +152,7 @@ async function prepareClosedDeployment({operation='closed-upload',env,privateTar
  const candidate=prepareInitializationPackage({...packInput,from:plannedFrom,until:plannedFrom+1800,now:plannedAt});
  const quotaScope={operation,revision,targetHash:require('./app-native-production-initialization-execution.cjs').targetCommitment({accountId:privateTarget.accountId,workerId:s.workerId,databaseId:s.databaseId})};
  const q=await readQuota();verifyOperationQuota(q,clock(),quotaScope);
- const schema=await inspectSchema({quota:q.d1,databaseId:s.databaseId});
+ const schema=await inspectSchema({quota:q.d1,databaseId:s.databaseId,...(initialWorkerProofs.has(q)?{initialQuota:q}:{})});
  if(schema?.state!=='verified')fail('SCHEMA');
  if(!await proveMain(revision))fail('MAIN_CHANGED');
  const now=clock();verifyOperationQuota(q,now,quotaScope);
@@ -148,4 +171,4 @@ async function prepareClosedDeployment({operation='closed-upload',env,privateTar
  if(await transport.uploadClosed({pack,observed,quota:q,approval:'production-initialization-deploy'})!==true)fail('UPLOAD_UNCONFIRMED');
  return {state:'closed-upload-verified',revision,packageDigest:pack.digest,window:pack.window};
 }
-module.exports={checkWorkerQuota,verifyCombinedQuota,verifyOperationQuota,collectQuota,collectInitialWorkerQuota,createSchemaInspector,prepareClosedDeployment};
+module.exports={checkWorkerQuota,verifyCombinedQuota,verifyOperationQuota,collectQuota,collectInitialWorkerQuota,createInitialWorkerSchemaInspector,createSchemaInspector,prepareClosedDeployment};

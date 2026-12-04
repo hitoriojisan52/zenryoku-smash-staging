@@ -6,7 +6,7 @@ const {createExecutionGuard,targetCommitment,readVersionWitnessRecord,readActiva
 const {validateProductionTarget,spec,prepareInitialIdentity}=require('./app-native-production-target.cjs');
 const {createTransport,buildClosedVersionRequest,verifySingleVersionInventory}=require('./app-native-production-initialization-transport.cjs');
 const {createReadOnlyFetch}=require('./app-native-production-initialization-inspect.cjs');
-const {collectQuota,verifyCombinedQuota,verifyOperationQuota,collectInitialWorkerQuota,createSchemaInspector,prepareClosedDeployment}=require('./app-native-production-initialization-preflight.cjs');
+const {collectQuota,verifyCombinedQuota,verifyOperationQuota,collectInitialWorkerQuota,createInitialWorkerSchemaInspector,createSchemaInspector,prepareClosedDeployment}=require('./app-native-production-initialization-preflight.cjs');
 const {buildPlan}=require('./app-native-production-schema.cjs');
 const {buildVersionWitness,verifyVersionWitness,assertInitializationWindow,prepareInitializationPackage,buildActivationWitness,verifyActivationWitness,deploymentCommitment,closedPackage}=require('./app-native-production-initialization-package.cjs');
 const fail=c=>{throw Error('PRODUCTION_INIT_RUNNER_NO_GO_'+c)};
@@ -187,7 +187,7 @@ function createExecutor(operation,{env,event,privateTarget,expectedTarget,ownerL
    },
    verifyReceipt:async({target:t})=>(await verifyReceipt({target:t}))===true,
    readQuota:()=>confirmed&&versionOnly?collectInitialWorkerQuota({env,target,operation,guard,proveMain,readSurface:checkedSurface,fetcher:gate.read,clock}):collectQuota({account:target.accountId,token:env.ZS_APP_PROD_ANALYTICS_TOKEN,fetcher:gate.read,clock}),
-   inspectSchema:inspector
+   inspectSchema:args=>args.initialQuota?createInitialWorkerSchemaInspector({env,target,operation,guard,proveMain,plan,fetcher,clock,report})(args):inspector(args)
   });
   if(versionOnly){
    if(!versionAttempted||putAttempted||!authorized||acknowledgedId===null||!versionRead||result?.state!=='closed-version-verified')fail('VERSION_UNCONFIRMED');
@@ -269,8 +269,9 @@ function createLaterExecutor(operation,{env,event,read,proveMain,fetcher=fetch,g
    }}):await collectQuota({account:target.accountId,token:env.ZS_APP_PROD_ANALYTICS_TOKEN,fetcher:gate.read,clock});
    verifyOperationQuota(q,clock(),{operation,revision:env.GITHUB_SHA,targetHash});
    const publicationAuthorization=pub?await guard.verifyPublicationSchema({target}):undefined;
-   const inspector=createSchemaInspector({env,fetcher:gate.read,proveMain,clock,report,plan,publicationAuthorization});
-   if((await inspector({quota:q.d1,databaseId:target.databaseId}))?.state!=='verified')fail('SCHEMA');
+   const initial=q.worker.state==='NO_DATA';
+   const inspector=initial?createInitialWorkerSchemaInspector({env,target,operation,guard,proveMain,plan,fetcher,clock,report}):createSchemaInspector({env,fetcher:gate.read,proveMain,clock,report,plan,publicationAuthorization});
+   if((await inspector({quota:q.d1,databaseId:target.databaseId,...(initial?{initialQuota:q}:{})}))?.state!=='verified')fail('SCHEMA');
    report('PREFLIGHT_VERIFIED',{d1Reads:q.d1.rowsRead,d1Writes:q.d1.rowsWritten,workerRequests:q.worker.requests,workerState:q.worker.state||'observed'});
   }
   let authorized=false,mutationAttempted=false,versionRead=false,contentReads=0,deploymentReads=0;
