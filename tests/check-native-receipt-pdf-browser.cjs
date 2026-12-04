@@ -688,11 +688,11 @@ throw Error('unexpected path '+path);}};`;
     const geo=await evalInPage(`(async()=>{const $=id=>document.getElementById(id),d=$("scheduleDialog");if(d.tagName==="DIALOG"){const script=document.createElement("script");script.src="/dialog-close.js";await new Promise((ok,no)=>{script.onload=ok;script.onerror=no;document.head.append(script);});d.showModal();}const a=$("scheduleAdd"),c=$("scheduleCopy"),b=$("scheduleLineShare"),r=$("scheduleReload"),close=$(d.tagName==="DIALOG"?"scheduleClose":"schedulePageClose"),t=b.parentElement.getBoundingClientRect(),buttons=[a,c,b],rects=buttons.map(x=>x.getBoundingClientRect()),rr=r.getBoundingClientRect(),cr=close.getBoundingClientRect();return {order:a.nextElementSibling===c&&c.nextElementSibling===b&&b.nextElementSibling===null,compact:buttons.every((x,i)=>getComputedStyle(x).flexGrow==="0"&&rects[i].width>0&&rects[i].width<t.width-2),right:rects.every((v,i)=>v.left>=t.left-1&&v.right<=t.right+1&&Math.abs(Math.max(...rects.filter(q=>Math.abs(q.top-v.top)<3).map(q=>q.right))-t.right)<=2),header:r.parentElement===close.parentElement&&r.nextElementSibling===close&&rr.width>0&&cr.width>0&&rr.right<=cr.left+1&&Math.abs(rr.top+rr.height/2-cr.top-cr.height/2)<=3&&rr.left>=0&&cr.right<=innerWidth+1,overflow:document.documentElement.scrollWidth>innerWidth};})()`);
     assert.ok(geo.order&&geo.compact&&geo.right&&geo.header&&!geo.overflow,JSON.stringify({url,width,geo}));
     if(width!==360)continue;
-    const result=await evalInPage(`(async()=>{document.body.dataset.liffId="12345678-fictional";let sent=null;window.SMStageUX={isBusy:()=>false};window.liff={init:async()=>{},isInClient:()=>true,isLoggedIn:()=>true,isApiAvailable:()=>true,shareTargetPicker:async m=>{sent=m;return {status:"success"};}};const script=document.createElement("script");script.src="/d1-local-ui.js";await new Promise((ok,no)=>{script.onload=ok;script.onerror=no;document.head.append(script);});window.SMD1LocalUI.bindScheduleShare(()=>true);window.SMD1LocalUI.scheduleShareReady(true);document.getElementById("scheduleLineShare").click();for(let i=0;i<20&&!sent;i++)await new Promise(ok=>setTimeout(ok,10));return {uri:sent?.[0].contents.footer.contents[0].action.uri,disabled:document.getElementById("scheduleLineShare").disabled};})()`);
+    const result=await evalInPage(`(async()=>{document.body.dataset.liffId="12345678-fictional";let sent=null;const d=document.getElementById("scheduleDialog");if(d.tagName==="DIALOG"){const stage=document.createElement("script");stage.src="/stage-ui.js";await new Promise((ok,no)=>{stage.onload=ok;stage.onerror=no;document.head.append(stage);});}else window.SMStageUX={isBusy:()=>false};window.liff={init:async()=>{},isInClient:()=>true,isLoggedIn:()=>true,isApiAvailable:()=>true,shareTargetPicker:async m=>{sent=m;return {status:"success"};}};const script=document.createElement("script");script.src="/d1-local-ui.js";await new Promise((ok,no)=>{script.onload=ok;script.onerror=no;document.head.append(script);});window.SMD1LocalUI.bindScheduleShare(()=>true);window.SMD1LocalUI.scheduleShareReady(true);document.getElementById("scheduleLineShare").click();for(let i=0;i<20&&!sent;i++)await new Promise(ok=>setTimeout(ok,10));return {uri:sent?.[0].contents.footer.contents[0].action.uri,disabled:document.getElementById("scheduleLineShare").disabled};})()`);
     assert.equal(result.uri,'https://liff.line.me/12345678-fictional?entry=attendance');assert.equal(result.disabled,false);
     // Exercise the actual notice-clearing listener with trusted Chromium input.
     // Keep the uncertain share warning, even when the user performs a new action.
-    const noticeCheck=await evalInPage(`(async()=>{const $=id=>document.getElementById(id),d=$("scheduleDialog"),n=$("schedulePageStatus")||$("scheduleCopyStatus"),load=src=>new Promise((ok,no)=>{const s=document.createElement("script");s.src="/"+src;s.onload=ok;s.onerror=no;document.head.append(s);});if(d.tagName==="DIALOG"){await load("stage-ui.js");SMStageUX.messageRegion(d);}await load("d1-ui-interaction.js");const b=document.createElement("button");b.type="button";b.id="qaNoticeAction";b.textContent="検査操作";d.append(b);return {success:n.classList.contains("stage-system-message--success"),region:d.tagName==="DIALOG"?n.parentElement.classList.contains("stage-message-region"):!!(n.compareDocumentPosition($("scheduleMonth"))&Node.DOCUMENT_POSITION_FOLLOWING)};})()`);
+    const noticeCheck=await evalInPage(`(async()=>{const $=id=>document.getElementById(id),d=$("scheduleDialog"),n=$("schedulePageStatus")||$("scheduleCopyStatus"),load=src=>new Promise((ok,no)=>{const s=document.createElement("script");s.src="/"+src;s.onload=ok;s.onerror=no;document.head.append(s);});await load("d1-ui-interaction.js");const b=document.createElement("button");b.type="button";b.id="qaNoticeAction";b.textContent="検査操作";d.append(b);return {success:n.classList.contains("stage-system-message--success"),region:d.tagName==="DIALOG"?n.parentElement.classList.contains("stage-message-region"):!!(n.compareDocumentPosition($("scheduleMonth"))&Node.DOCUMENT_POSITION_FOLLOWING)};})()`);
     assert.deepEqual(noticeCheck,{success:true,region:true});
     const trustedNoticeClick=async()=>{const point=await evalInPage('(()=>{const b=document.getElementById("qaNoticeAction");b.scrollIntoView({block:"center"});const r=b.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};})()');for(const type of ['mousePressed','mouseReleased']){const id=++seq;const response=await new Promise(resolve=>{pending.set(id,resolve);ws.send(JSON.stringify({id,method:'Input.dispatchMouseEvent',params:{type,...point,button:'left',clickCount:1}}));});assert.ok(!response.error);}};
     await trustedNoticeClick();
@@ -701,6 +701,11 @@ throw Error('unexpected path '+path);}};`;
     await until(()=>evalInPage('(document.getElementById("schedulePageStatus")||document.getElementById("scheduleCopyStatus")).textContent.includes("共有結果を確認できません")'));
     await trustedNoticeClick();
     assert.ok(await evalInPage('(document.getElementById("schedulePageStatus")||document.getElementById("scheduleCopyStatus")).textContent.includes("共有結果を確認できません")'));
+    await evalInPage('(()=>{const month=document.getElementById("scheduleMonth");month.replaceChildren(new Option("2099-12","2099-12"));month.value="2099-12";month.disabled=false;Object.defineProperty(navigator,"clipboard",{configurable:true,value:{writeText:async text=>{window.qaCopied=text;}}});SMD1LocalUI.schedule([{date:"2099-12-25",startTime:"09:00",endTime:"13:00",place:"架空体育館"}],"2099-12");document.getElementById("scheduleCopy").click();})()');
+    await until(()=>evalInPage('(document.getElementById("schedulePageStatus")||document.getElementById("scheduleCopyStatus")).textContent.includes("日程をコピーしました")'));
+    assert.ok(await evalInPage('window.qaCopied.includes("架空体育館")'));
+    await trustedNoticeClick();
+    assert.equal(await evalInPage('(document.getElementById("schedulePageStatus")||document.getElementById("scheduleCopyStatus")).textContent'),'');
    }
    }
   }
@@ -753,6 +758,18 @@ throw Error('unexpected path '+path);}};`;
   })()`);
   assert.deepEqual(proxyUI,{denied:true,blank:true,kana:true,filtered:true,explicit:true,noDuty:true,duty:true,confirmation:true,registered:true,uncertain:true,recovered:true,returns:true,sent:true,adds:2});
   console.log('Developer proxy attendance: actual generated browser, blank date, kana/search, explicit answer/category, confirm, success/removal, unknown/lookup, role visibility PASS');
+  // Controller behavior above is retained; trusted-input fixture isolates the
+  // shared notice policy from further API calls and registration state changes.
+  await evalInPage(`(async()=>{const d=document.getElementById("d1ProxyAttendanceDialog"),n=document.getElementById("d1ProxyAttendanceStatus"),s=document.createElement("script");s.src="/d1-ui-interaction.js";await new Promise((ok,no)=>{s.onload=ok;s.onerror=no;document.head.append(s);});d.showModal();const b=document.createElement("button");b.type="button";b.id="qaProxyNoticeAction";b.textContent="検査操作";d.append(b);n.hidden=false;n.className="stage-system-message stage-system-message--success";n.textContent="架空登録完了";})()`);
+  const trustedProxyNoticeClick=async()=>{const point=await evalInPage('(()=>{const b=document.getElementById("qaProxyNoticeAction");b.scrollIntoView({block:"center"});const r=b.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};})()');for(const type of ['mousePressed','mouseReleased']){const id=++seq;const response=await new Promise(resolve=>{pending.set(id,resolve);ws.send(JSON.stringify({id,method:'Input.dispatchMouseEvent',params:{type,...point,button:'left',clickCount:1}}));});assert.ok(!response.error);}};
+  await trustedProxyNoticeClick();
+  assert.equal(await evalInPage('document.getElementById("d1ProxyAttendanceStatus").textContent'),'');
+  await evalInPage('(()=>{const n=document.getElementById("d1ProxyAttendanceStatus");n.className="stage-system-message stage-system-message--warning";n.textContent="架空登録済み・一覧更新失敗";})()');
+  await trustedProxyNoticeClick();
+  assert.equal(await evalInPage('document.getElementById("d1ProxyAttendanceStatus").textContent'),'架空登録済み・一覧更新失敗');
+  await evalInPage('document.getElementById("qaProxyNoticeAction").remove();document.getElementById("d1ProxyAttendanceDialog").close()');
+  // Fixed baseline inventory: the exact 26 screen IDs from #899's browser log.
+  const requiredScreenIds=['manageDialog','stageRegistrationDialog','stageRolePreviewDialog','memberAccessDialog','cashDialog','visitorDialog','visitorAdminDialog','participantDialog','scheduleDialog','ledgerDialog','receiptPreviewDialog','d1ArchiveDialog','d1ReceiptReviewDialog','d1MatchArchiveDialog','d1ArchiveHub','d1AllVisitorDialog','d1ManualMemberDialog','d1ProxyAttendanceDialog','d1AuditDialog','d1AuditHistoryDialog','d1LineQuotaDialog','d1SystemStatusDialog','d1NoticeHistory','d1FollowPlanDialog','d1GroupConfigDialog','d1TournamentDialog'];
   // Shared select availability colors, actual generated markup/styles across all
   // entry routes (including management dialog and standalone pages, and dark gacha).
   for(const width of [360,400]){
@@ -787,8 +804,7 @@ throw Error('unexpected path '+path);}};`;
      const report=await evalInPage(`(()=>{const out=[];for(const d of document.querySelectorAll('dialog[data-popup-kind="screen"]')){const h=d.querySelector('h2'),s=getComputedStyle(h),before=getComputedStyle(h,'::before'),after=getComputedStyle(h,'::after');out.push({id:d.id,icon:h.dataset.skyIcon||'',color:s.color,style:s.fontStyle,weight:s.fontWeight,speed:after.content!=='none'&&after.backgroundImage!=='none',sprite:before.backgroundImage!=='none',toolbar:!!h.closest('.stage-dialog-toolbar')});}return out;})()`);
      // Do not allow a missing screen to pass merely because a minimum count
      // remains. Every existing ordinary screen ID must retain its own heading.
-     const requiredScreenIds=['manageDialog','stageRegistrationDialog','stageRolePreviewDialog','memberAccessDialog','cashDialog','visitorDialog','visitorAdminDialog','participantDialog','scheduleDialog','ledgerDialog','receiptPreviewDialog','d1ArchiveDialog','d1ReceiptReviewDialog','d1MatchArchiveDialog','d1ArchiveHub','d1AllVisitorDialog','d1ManualMemberDialog','d1ProxyAttendanceDialog','d1AuditDialog','d1AuditHistoryDialog','d1LineQuotaDialog','d1SystemStatusDialog','d1NoticeHistory','d1FollowPlanDialog','d1GroupConfigDialog','d1TournamentDialog'];
-     assert.ok(requiredScreenIds.every(id=>report.filter(t=>t.id===id).length===1),JSON.stringify({missing:requiredScreenIds.filter(id=>!report.some(t=>t.id===id)),report}));
+     assert.deepEqual(report.map(t=>t.id).sort(),requiredScreenIds.slice().sort(),JSON.stringify(report));
      assert.ok(report.every(t=>t.icon&&t.color==='rgb(18, 84, 132)'&&t.style==='italic'&&Number(t.weight)>=700&&t.speed&&t.sprite&&t.toolbar),JSON.stringify(report));
      await evalInPage(`new Promise((ok,no)=>{const s=document.createElement('script');s.src='/stage-ui.js';s.onload=ok;s.onerror=no;document.head.append(s);})`);
      const placement=await evalInPage(`(async()=>{const d=document.getElementById('participantDialog'),home=document.getElementById('stageHomeMessageRegion'),h=d.querySelector('.stage-dialog-toolbar'),status=document.getElementById('participantNotice');d.showModal();const region=SMStageUX.messageRegion(d);SMStageUX.showWarningNotice('架空警告');const p=SMStageUX.showError(Error('架空エラー'));document.getElementById('stageErrorOkay').click();await p;const result={same:region===SMStageUX.messageRegion(d),status:status.parentElement===region,warn:!!region.querySelector('.stage-inline-warning'),red:!!region.querySelector('.stage-inline-error'),outside:!h.contains(region)&&h.compareDocumentPosition(region)&Node.DOCUMENT_POSITION_FOLLOWING,buttons:[...h.querySelectorAll('button')].at(-1)?.id==='participantClose'};d.close();SMStageUX.showWarningNotice('架空ホーム警告');result.home=!!home.querySelector('.stage-inline-warning');return result;})()`);
@@ -860,7 +876,7 @@ throw Error('unexpected path '+path);}};`;
      function inspect(bar){
       const h=bar.querySelector(':scope > h1,:scope > h2'),buttons=[...bar.querySelectorAll('button')].filter(b=>b.getBoundingClientRect().width>0&&b.getBoundingClientRect().height>0);
       const r=h.getBoundingClientRect(),p=bar.getBoundingClientRect(),key=bar.closest('dialog')?.id||page;
-      if(!buttons.length)return;
+      if(!buttons.length){issues.push({key,reason:'missing visible toolbar buttons'});return;}
       const f=parseFloat(getComputedStyle(h).fontSize);
       const metrics={key,mode:bar.dataset.skyFitHeader,font:f,titleWidth:h.clientWidth,scrollWidth:h.scrollWidth,barWidth:bar.clientWidth,buttons:buttons.map(b=>({id:b.id,w:b.offsetWidth,h:b.offsetHeight}))};
       if(bar.dataset.skyFitHeader!=='line'||f<12||f>20||h.scrollWidth>h.clientWidth+1||getComputedStyle(h).whiteSpace!=='nowrap'||buttons.some(b=>{const x=b.getBoundingClientRect();return x.left<r.right-1||x.right>p.right+1||Math.abs((x.top+x.bottom-r.top-r.bottom)/2)>4;}))issues.push(metrics);
@@ -868,7 +884,7 @@ throw Error('unexpected path '+path);}};`;
      }
      if(page==='live.html'){
       for(const d of document.querySelectorAll('dialog[data-popup-kind="screen"]')){
-       const bar=d.querySelector(':scope > .stage-dialog-toolbar');if(!bar||d.hidden)continue;
+       const bar=d.querySelector(':scope > .stage-dialog-toolbar');if(!bar||d.hidden){issues.push({key:d.id,reason:'missing or hidden screen toolbar'});continue;}
        if(!d.open)d.showModal();await next();inspect(bar);d.close();
       }
      }else{
@@ -878,6 +894,7 @@ throw Error('unexpected path '+path);}};`;
      return {issues,seen};
     })()`);
     assert.ok(result.seen.length>0,name);assert.deepEqual(result.issues,[],JSON.stringify({width,name,result}));
+    if(name==='live.html')assert.deepEqual(result.seen.map(x=>x.key).sort(),requiredScreenIds.slice().sort(),JSON.stringify(result.seen));
     console.log('Management title one-row '+width+' '+name+' '+result.seen.map(x=>x.key+':'+x.font).join(',')+' PASS');
    }
   }
