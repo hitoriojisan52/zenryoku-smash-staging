@@ -5,7 +5,7 @@
 const {spec}=require('./app-native-production-target.cjs');
 const {closedPackage,nextDeploymentAction,assertInitializationWindow,verifyVersionWitness,verifyActivationWitness,deploymentCommitment}=require('./app-native-production-initialization-package.cjs');
 const {targetCommitment}=require('./app-native-production-initialization-execution.cjs');
-const {verifyCombinedQuota}=require('./app-native-production-initialization-preflight.cjs');
+const {verifyCombinedQuota,verifyOperationQuota}=require('./app-native-production-initialization-preflight.cjs');
 const fail=c=>{throw Error('PRODUCTION_INIT_TRANSPORT_NO_GO_'+c)};
 const hex32=v=>typeof v==='string'&&/^[a-f0-9]{32}$/.test(v);
 const sha=v=>typeof v==='string'&&/^[a-f0-9]{40}$/.test(v);
@@ -256,14 +256,14 @@ function createTransport(env,mode,{fetcher=fetch,proveMain,authorizeMutation,rea
  async function createClosedVersion({pack,observed,quota,approval}={}){
   if(mode!=='version'||nextDeploymentAction({mode:'deploy',revision:c.revision,observed,approval,quota:quota?.d1,now:now()})!=='upload-initialization-closed-route')fail('VERSION_SCOPE');
   if(versionAttempted)fail('VERSION_REPEAT_NO_RETRY');versionAttempted=true;
-  verifyCombinedQuota(quota,now());
+  verifyOperationQuota(quota,now(),{operation:'closed-version-create',revision:c.revision,targetHash:targetCommitment({accountId:c.account,workerId:observed.workerId,databaseId:observed.databaseId})});
   const prior=await surface();
   if(!prior.empty||prior.evidence!=='never-deployed-version-inventory'||prior.workerId!==observed.workerId||prior.databaseId!==observed.databaseId)fail('TARGET_CHANGED');
   const d1=pack?.metadata?.bindings?.filter(b=>b.type==='d1');
   if(!Array.isArray(d1)||d1.length!==1||d1[0].name!=='APP_NATIVE_BFF_DB'||d1[0].id!==prior.databaseId)fail('PACKAGE_TARGET');
   const candidate=buildClosedVersionRequest(pack,prior.workerId);
-  await assertMain();verifyCombinedQuota(quota,now());assertInitializationWindow(pack,now(),'create');
-  await authorize('closed-version-create',prior);await assertMain();verifyCombinedQuota(quota,now());assertInitializationWindow(pack,now(),'create');
+  await assertMain();verifyOperationQuota(quota,now(),{operation:'closed-version-create',revision:c.revision,targetHash:targetCommitment({accountId:c.account,workerId:observed.workerId,databaseId:observed.databaseId})});assertInitializationWindow(pack,now(),'create');
+  await authorize('closed-version-create',prior);await assertMain();verifyOperationQuota(quota,now(),{operation:'closed-version-create',revision:c.revision,targetHash:targetCommitment({accountId:c.account,workerId:observed.workerId,databaseId:observed.databaseId})});assertInitializationWindow(pack,now(),'create');
   report('VERSION_ONLY_INTENT');
   const r=await json('POST',candidate.path,candidate.body);
   const id=r.result?.id;
@@ -287,15 +287,15 @@ function createTransport(env,mode,{fetcher=fetch,proveMain,authorizeMutation,rea
   if(activationAttempted)fail('ACTIVATION_REPEAT_NO_RETRY');activationAttempted=true;
   const targetHash=targetCommitment(expectedTarget);
   verifyVersionWitness(witness,{pack,revision:c.revision,targetHash,versionId,seed,runId:witness?.runId});
-  assertInitializationWindow(pack,now(),'activate');verifyCombinedQuota(quota,now());
+  assertInitializationWindow(pack,now(),'activate');verifyOperationQuota(quota,now(),{operation:'closed-version-deploy',revision:c.revision,targetHash});
   const prior=await surface(versionId);
   if(prior.workerId!==expectedTarget.workerId||prior.databaseId!==expectedTarget.databaseId||prior.evidence!=='closed-version-inventory')fail('TARGET_CHANGED');
   const d1=pack.metadata.bindings.filter(b=>b.type==='d1');
   if(d1.length!==1||d1[0].name!=='APP_NATIVE_BFF_DB'||d1[0].id!==prior.databaseId)fail('PACKAGE_TARGET');
   const version=await read('/workers/workers/'+prior.workerId+'/versions/'+versionId);
   verifyClosedVersionReadback({version,versionId,pack,worker:prior.worker,workerId:prior.workerId});
-  await assertMain();verifyCombinedQuota(quota,now());assertInitializationWindow(pack,now(),'activate');
-  await authorize('closed-version-deploy',prior);await assertMain();verifyCombinedQuota(quota,now());assertInitializationWindow(pack,now(),'activate');
+  await assertMain();verifyOperationQuota(quota,now(),{operation:'closed-version-deploy',revision:c.revision,targetHash});assertInitializationWindow(pack,now(),'activate');
+  await authorize('closed-version-deploy',prior);await assertMain();verifyOperationQuota(quota,now(),{operation:'closed-version-deploy',revision:c.revision,targetHash});assertInitializationWindow(pack,now(),'activate');
   const requestBody={strategy:'percentage',versions:[{version_id:versionId,percentage:100}]};
   const matches=d=>uuid(d?.id)&&d.strategy==='percentage'&&Array.isArray(d.versions)&&d.versions.length===1&&d.versions[0]?.version_id===versionId&&d.versions[0].percentage===100&&typeof d.created_on==='string'&&Number.isFinite(Date.parse(d.created_on))&&Date.parse(d.created_on)>=pack.window.from*1000&&Date.parse(d.created_on)<=now();
   report('CLOSED_ACTIVATION_INTENT');
@@ -324,7 +324,7 @@ function createTransport(env,mode,{fetcher=fetch,proveMain,authorizeMutation,rea
   if(publicationAttempted)fail('PUBLICATION_REPEAT_NO_RETRY');publicationAttempted=true;
   const targetHash=targetCommitment(expectedTarget);
   verifyVersionWitness(versionWitness,{pack,revision:c.revision,targetHash,versionId,seed,runId:versionWitness?.runId});
-  assertInitializationWindow(pack,now(),'publish');verifyCombinedQuota(quota,now());
+  assertInitializationWindow(pack,now(),'publish');verifyOperationQuota(quota,now(),{operation:'publish-initialization',revision:c.revision,targetHash});
   const exact=async expectPublic=>{
    const s=await exactPackage(pack);
    if(s.workerId!==expectedTarget.workerId||s.databaseId!==expectedTarget.databaseId||s.publicEnabled!==expectPublic||s.previewEnabled!==false||s.routesEmpty!==true||s.cronEmpty!==true)fail('PUBLICATION_SURFACE');
@@ -335,9 +335,9 @@ function createTransport(env,mode,{fetcher=fetch,proveMain,authorizeMutation,rea
    return s;
   };
   const before=await exact(false);
-  await assertMain();verifyCombinedQuota(quota,now());assertInitializationWindow(pack,now(),'publish');
+  await assertMain();verifyOperationQuota(quota,now(),{operation:'publish-initialization',revision:c.revision,targetHash});assertInitializationWindow(pack,now(),'publish');
   await authorize('publish-initialization',before);
-  await assertMain();verifyCombinedQuota(quota,now());assertInitializationWindow(pack,now(),'publish');
+  await assertMain();verifyOperationQuota(quota,now(),{operation:'publish-initialization',revision:c.revision,targetHash});assertInitializationWindow(pack,now(),'publish');
   report('INITIALIZATION_PUBLICATION_INTENT');
   const r=await json('PATCH','/workers/workers/'+before.workerId,{subdomain:{enabled:true,previews_enabled:false}});
   if(r.result?.id!==before.workerId||r.result.name!==spec.worker||r.result.subdomain?.enabled!==true||r.result.subdomain.previews_enabled!==false)fail('RESULT_UNKNOWN_NO_RETRY');

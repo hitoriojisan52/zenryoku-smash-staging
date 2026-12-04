@@ -30,6 +30,56 @@ async function collectQuota({account,token,fetcher=fetch,clock=Date.now,readD1=c
  const worker=await readWorker({account,token,fetcher,now:clock()});
  const q={d1,worker};verifyCombinedQuota(q,clock());return q;
 }
+// Initial construction only: D1 MUST have a normal fresh measured reserve.
+// An exact Worker NO_DATA is not a numerical zero. The narrow exception
+// is scoped to one existing permit/operation, exact target, closed surface,
+// complete Pages isolation and the approved planned Worker budget.
+// No exception for D1 NO_DATA, missing permissions, malformed or high usage.
+const initialWorkerProofs=new WeakMap();
+const initialOperations=new Set(['closed-version-create','closed-version-deploy','publish-initialization']);
+function verifyOperationQuota(q,now,scope){
+ const p=q&&initialWorkerProofs.get(q);
+ if(!p)return verifyCombinedQuota(q,now);
+ if(!scope||p.operation!==scope.operation||p.revision!==scope.revision||p.targetHash!==scope.targetHash||!initialOperations.has(scope.operation)||!Number.isFinite(now)||now<p.at||now-p.at>300000||q.worker.day!==new Date(now).toISOString().slice(0,10)||q.worker.state!=='NO_DATA'||Object.hasOwn(q.worker,'requests'))fail('INITIAL_WORKER_SCOPE');
+ verifyQuota(q.d1,now);
+ return true;
+}
+async function collectInitialWorkerQuota({env,target,operation,guard,proveMain,readSurface,fetcher=fetch,clock=Date.now}={}){
+ const {targetCommitment}=require('./app-native-production-initialization-execution.cjs');
+ const {targetHash:confirmedTarget,schemaDigest}=require('./app-native-production-initialization-evidence.cjs');
+ const {plannedInitialBudget}=require('./app-native-production-init-budget.cjs');
+ const {buildPlan}=require('./app-native-production-schema.cjs');
+ const {verifyEmptyPages}=require('./app-native-production-initialization-inspect.cjs');
+ const revision=env?.GITHUB_SHA,account=env?.ZS_APP_PROD_ACCOUNT_ID,approval=operation==='publish-initialization'?'production-initialization-publish':'production-initialization-deploy';
+ if(!initialOperations.has(operation)||env?.ZS_APP_PROD_INITIALIZATION_APPROVAL!==approval||env.GITHUB_ACTOR_ID!=='357278270'||env.GITHUB_ACTOR!=='hitoriojisan52'||env.GITHUB_REPOSITORY!=='hitoriojisan52/zenryoku-smash-staging'||env.GITHUB_EVENT_NAME!=='workflow_dispatch'||env.GITHUB_REF!=='refs/heads/main'||env.GITHUB_RUN_ATTEMPT!=='1'||!/^[a-f0-9]{40}$/.test(revision||'')||revision!==env.ZS_APP_PROD_EXPECTED_SHA||env.ZS_APP_PROD_FREE_CONFIRMED!=='true'||env.ZS_APP_PROD_SCOPE_CONFIRMED!=='true'||target?.accountId!==account||targetCommitment(target)!==confirmedTarget||typeof guard?.verify!=='function'||[proveMain,readSurface,fetcher,clock].some(v=>typeof v!=='function'))fail('INITIAL_WORKER_SCOPE');
+ const scope=Object.freeze({operation,target:Object.freeze({...target})});
+ const token=env.ZS_APP_PROD_ANALYTICS_TOKEN;
+ // Ordinary strict path unchanged when the actual metrics exist.
+ const d1=await checkQuota({account,token,fetcher,now:clock()});
+ verifyQuota(d1,clock());
+ let worker;
+ try{worker=await checkWorkerQuota({account,token,fetcher,now:clock()})}
+ catch(e){
+  if(e?.message!=='PRODUCTION_INIT_PREFLIGHT_NO_GO_WORKER_NO_DATA')throw e;
+  const at=clock();
+  if(await proveMain(revision)!==true||await guard.verify(scope)!==true)fail('INITIAL_WORKER_SCOPE');
+  const s=await readSurface();
+  if(s?.workerId!==target.workerId||s.databaseId!==target.databaseId||s.publicEnabled!==false||s.previewEnabled!==false||s.routesEmpty!==true||s.cronEmpty!==true||
+     operation==='closed-version-create'&&(s.empty!==true||s.evidence!=='never-deployed-version-inventory')||
+     operation==='closed-version-deploy'&&(s.empty!==false||s.evidence!=='closed-version-inventory')||
+     operation==='publish-initialization'&&(s.empty!==false||!s.settings||!Array.isArray(s.secrets)))fail('INITIAL_WORKER_SURFACE');
+  await verifyEmptyPages({account,token:env.ZS_APP_PROD_BOOTSTRAP_TOKEN,fetcher});
+  const budget=plannedInitialBudget();
+  if(buildPlan().digest!==schemaDigest||budget.reads>=50000||budget.writes>=2000||budget.workerRequests>=1000)fail('INITIAL_WORKER_PLAN');
+  if(await proveMain(revision)!==true||await guard.verify(scope)!==true)fail('INITIAL_WORKER_SCOPE');
+  // Keep the actual D1 reserve unchanged. No fabricated worker counter.
+  const q=Object.freeze({d1:Object.freeze({...d1}),worker:Object.freeze({state:'NO_DATA',day:d1.day,observedAt:new Date(at).toISOString(),plannedRequests:budget.workerRequests})});
+  const p=Object.freeze({operation,revision,targetHash:confirmedTarget,at});
+  initialWorkerProofs.set(q,p);verifyOperationQuota(q,clock(),p);return q;
+ }
+ const q={d1,worker};verifyCombinedQuota(q,clock());return q;
+}
+
 // Reuse CP111's read-only schema verifier, not its one-shot probe or DDL.
 // Bind the immutable DB UUID, reuse the existing quota snapshot, and stop on
 // an unknown result instead of issuing a second attempt.
@@ -77,15 +127,16 @@ async function prepareClosedDeployment({operation='closed-upload',env,privateTar
  const packInput={input:privateTarget,line,ownerLineUserId,seed,lineSecret,mode:'active',read};
  // First build verifies the real module graph and private input before SQL reads.
  const candidate=prepareInitializationPackage({...packInput,from:plannedFrom,until:plannedFrom+1800,now:plannedAt});
- const q=await readQuota();verifyCombinedQuota(q,clock());
+ const quotaScope={operation,revision,targetHash:require('./app-native-production-initialization-execution.cjs').targetCommitment({accountId:privateTarget.accountId,workerId:s.workerId,databaseId:s.databaseId})};
+ const q=await readQuota();verifyOperationQuota(q,clock(),quotaScope);
  const schema=await inspectSchema({quota:q.d1,databaseId:s.databaseId});
  if(schema?.state!=='verified')fail('SCHEMA');
  if(!await proveMain(revision))fail('MAIN_CHANGED');
- const now=clock();verifyCombinedQuota(q,now);
+ const now=clock();verifyOperationQuota(q,now,quotaScope);
  const from=Math.floor(now/1000);
  const pack=prepareInitializationPackage({...packInput,from,until:from+1800,now});
  if(pack.digest!==candidate.digest)fail('PACKAGE_CHANGED');
- report('PREFLIGHT_VERIFIED',{revision,d1Reads:q.d1.rowsRead,d1Writes:q.d1.rowsWritten,workerRequests:q.worker.requests});
+ report('PREFLIGHT_VERIFIED',{revision,d1Reads:q.d1.rowsRead,d1Writes:q.d1.rowsWritten,workerRequests:q.worker.requests,workerState:q.worker.state||'observed'});
  const observed={revision,workerId:s.workerId,databaseId:s.databaseId,targetVerified:true,exclusive:true,previewEnabled:false,routesEmpty:true,cronEmpty:true,freePlan:true,publicEnabled:false,codeState:'empty',schemaVerified:true,ownerVerified:true,lineTargetVerified:true,receiptVerified:true};
  // Recheck the execution witness immediately before the one mutation.
  if((await verifyExecution({revision,environment:'app-native-business-production',mode:'deploy'}))!==true)fail('ATTESTATION');
@@ -97,4 +148,4 @@ async function prepareClosedDeployment({operation='closed-upload',env,privateTar
  if(await transport.uploadClosed({pack,observed,quota:q,approval:'production-initialization-deploy'})!==true)fail('UPLOAD_UNCONFIRMED');
  return {state:'closed-upload-verified',revision,packageDigest:pack.digest,window:pack.window};
 }
-module.exports={checkWorkerQuota,verifyCombinedQuota,collectQuota,createSchemaInspector,prepareClosedDeployment};
+module.exports={checkWorkerQuota,verifyCombinedQuota,verifyOperationQuota,collectQuota,collectInitialWorkerQuota,createSchemaInspector,prepareClosedDeployment};

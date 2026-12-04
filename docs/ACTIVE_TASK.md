@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **PROD-RESUME-20261202 GEN40（#921 Worker-only候補）** — 実診断run47305773623でD1通常reserve通過、WorkerだけNO_DATA。承認済み初回限定Worker計画予算を、実D1通常ゲート・固定対象・閉鎖状態・Pages0・既存個別permit・期限/最新mainと結線する候補。通常・D1 NO_DATA・legacy経路を変更しない。欠測を0にしない。版作成/activate/publish候補の実行器に限定、実配備未承認。CI/独立評価・実機・全体予算/期限復旧確認が必要。
+
 - **PROD-RESUME-20261202 GEN40（#921）** — #924統合済みmain `4b35464c` を合流し重複読取処理・試験はmain版を採用。GEN37認証・予算候補4ファイルのblobを維持。実読取run47304121876/job144942698160成功、478read/0write、両NO_DATA、空業務DB・schema一致、未配備維持（#517 comment7407157548）。旧permit/SQL再実行禁止。配備ゲートの結線・日予算保証と期限切れ復旧・独立評価未完。モニタリング停止維持。
 
 - **PROD-RESUME-20261202 GEN38（初回限定読取実行・監視予約停止）** — #921 GEN35/36の読取ライブラリを再利用した独立候補。既存manual Environment workflowに `initial-read-evidence` / `production-initialization-read-evidence` の専用単回permitを追加。真正NO_DATA・隔離・最新main・固定過去run・限定SQL・0write・2048計画/応答制限を満たす場合のみ実読取。通常quotaゲート、既存配備操作、既存schema/認証は変更しない。実行前に個別permit・CI/保全/排他を確認。旧run/特例再使用禁止、結果不明非再送。本番変異不可。ユーザー指示で予約停止、直接チャット継続。

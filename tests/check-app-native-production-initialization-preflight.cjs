@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const {spec}=require('../scripts/app-native-production-target.cjs');
-const {checkWorkerQuota,verifyCombinedQuota,collectQuota,createSchemaInspector,prepareClosedDeployment}=require('../scripts/app-native-production-initialization-preflight.cjs');
+const {checkWorkerQuota,verifyCombinedQuota,verifyOperationQuota,collectQuota,collectInitialWorkerQuota,createSchemaInspector,prepareClosedDeployment}=require('../scripts/app-native-production-initialization-preflight.cjs');
 const now=Date.parse('2026-12-03T01:02:03Z'),account='b'.repeat(32),token='t'.repeat(48),day='2026-12-03',observedAt=new Date(now).toISOString(),d1={day,observedAt,rowsRead:10,rowsWritten:2,withinReserve:true},worker={day,observedAt,requests:10,withinReserve:true};
 const root=path.resolve(__dirname,'..'),read=p=>fs.readFileSync(path.join(root,p),'utf8');
 const input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',origin:spec.origin,loginChannelId:'9000000001',messagingChannelId:'9000000002',fullLiffId:'9000000001-AbCd1234',receiptDeploymentId:'fixture-production-gas-deployment',receiptFolderId:'fixture-production-folder',protected:{accountIds:['c'.repeat(32)],databaseIds:['bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'],origins:['https://zenryoku-smash-app-native-business-stage.fictional.workers.dev'],channelIds:['2012602642','2012771887','2012782629','2012596717'],liffIds:['2012771887-50YzlwL5'],receiptDeploymentIds:['fixture-protected-gas-deployment'],receiptFolderIds:['fixture-protected-folder']}};
@@ -66,5 +66,34 @@ const fetcher=(body,status=200)=>async(url,init)=>{
   eq(opts.publicationAuthorization,auth);eq(opts.expectedDatabaseId,input.databaseId);await opts.quotaCheck({account:input.accountId,now});return {state:'verified',databaseId:input.databaseId};
  }});
  eq(await authInspector(schemaArgs),{state:'verified'});
+ // GEN40: real D1 analytics remains mandatory. Only a confirmed initial
+ // Worker NO_DATA can receive an in-process, operation-bound proof.
+ {
+  const e=require('../scripts/app-native-production-initialization-evidence.cjs'),execution=require('../scripts/app-native-production-initialization-execution.cjs'),old=execution.targetCommitment;
+  const target={accountId:account,workerId:'c'.repeat(32),databaseId:input.databaseId};
+  const testEnv={...env,GITHUB_ACTOR_ID:'357278270',GITHUB_ACTOR:'hitoriojisan52',ZS_APP_PROD_ANALYTICS_TOKEN:token,ZS_APP_PROD_BOOTSTRAP_TOKEN:token};
+  execution.targetCommitment=t=>JSON.stringify(t)===JSON.stringify(target)?e.targetHash:old(t);
+  try{
+   const invoke=({operation='closed-version-create',dMissing=false,wMissing=true,wStatus=200,badSurface=false,pages=false,denied=false,high=false}={})=>{
+    const calls=[];
+    const config={env:{...testEnv,ZS_APP_PROD_INITIALIZATION_APPROVAL:operation==='publish-initialization'?'production-initialization-publish':'production-initialization-deploy'},target,operation,clock:()=>now,proveMain:async()=>true,guard:{verify:async()=>!denied},readSurface:async()=>{calls.push('surface');return {...target,publicEnabled:badSurface,previewEnabled:false,routesEmpty:true,cronEmpty:true,empty:operation==='closed-version-create',evidence:operation==='closed-version-create'?'never-deployed-version-inventory':'closed-version-inventory',settings:{},secrets:[]}},fetcher:async(url,o)=>{
+     if(url.includes('/pages/projects?')){calls.push('pages');return Response.json({success:true,result:pages?[{}]:[],result_info:{page:1,count:0,total_count:0,total_pages:1,per_page:10}})}
+     const q=JSON.parse(o.body).query;
+     if(q.includes('d1AnalyticsAdaptiveGroups')){calls.push('d1');return Response.json({data:{viewer:{accounts:[{d1AnalyticsAdaptiveGroups:dMissing?[]:[{dimensions:{date:day},sum:{rowsRead:10,rowsWritten:2}}]}]}}})}
+     calls.push('worker');return new Response(JSON.stringify(answer(wMissing?[]:[{sum:{requests:high?69000:10}}])),{status:wStatus});
+    }};
+    return {run:()=>collectInitialWorkerQuota(config),calls};
+   };
+   for(const operation of ['closed-version-create','closed-version-deploy','publish-initialization']){
+    const test=invoke({operation}),q=await test.run(),scope={operation,revision:input.revision,targetHash:e.targetHash};
+    eq(q.d1.rowsRead,10);eq(q.worker.state,'NO_DATA');eq(Object.hasOwn(q.worker,'requests'),false);eq(test.calls,['d1','worker','surface','pages']);
+    eq(verifyOperationQuota(q,now,scope),true);throws(()=>verifyCombinedQuota(q,now));throws(()=>verifyOperationQuota(structuredClone(q),now,scope));throws(()=>verifyOperationQuota(q,now,{...scope,operation:'closed-upload'}));throws(()=>verifyOperationQuota(q,now+300001,scope));
+   }
+   for(const [opts,re] of [[{dMissing:true},/NO_DATA/],[{wStatus:403},/HTTP/],[{badSurface:true},/INITIAL_WORKER_SURFACE/],[{pages:true},/PAGES_PRESENT/],[{denied:true},/INITIAL_WORKER_SCOPE/],[{wMissing:false,high:true},/WORKER_RESERVE/],[{operation:'closed-upload'},/INITIAL_WORKER_SCOPE/]]){
+    const test=invoke(opts);await reject(test.run,re);
+   }
+   const normal=invoke({wMissing:false});eq(await normal.run(),{d1,worker});eq(normal.calls,['d1','worker']);
+  }finally{execution.targetCommitment=old}
+ }
  console.log('Production initialization quota preflight: '+n+' checks PASS');
 })().catch(e=>{console.error(e);process.exitCode=1});
