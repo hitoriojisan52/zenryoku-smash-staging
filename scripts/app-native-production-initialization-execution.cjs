@@ -132,7 +132,7 @@ function verifyVersionRunEvidence(w,run,jobs,currentRunId,now,expectedOperation=
  if(j?.name!=='execute'||!pos(j.id)||j.run_id!==w.runId||j.head_sha!==w.revision||j.status!=='completed'||j.conclusion!=='success'||!Array.isArray(j.steps)||j.steps.filter(s=>s.name==='Execute exact approved production operation'&&s.status==='completed'&&s.conclusion==='success').length!==1)fail('VERSION_JOB');
  return true;
 }
-async function readVersionWitnessRecord({env,event,targetHash,fetcher=fetch,clock=Date.now}={}){
+async function readVersionWitnessRecord({env,event,targetHash,fetcher=fetch,clock=Date.now,requireImmediateSuccessor=false}={}){
  const id=number(event?.inputs?.witness_record),currentRunId=number(env?.GITHUB_RUN_ID);
  if(!id||!currentRunId||!hex(env?.GITHUB_SHA,40)||!hex(targetHash,64)||typeof fetcher!=='function'||typeof clock!=='function'||typeof env.GITHUB_TOKEN!=='string'||!/^\S{20,500}$/.test(env.GITHUB_TOKEN))fail('VERSION_RECORD');
  const get=async p=>{
@@ -144,6 +144,10 @@ async function readVersionWitnessRecord({env,event,targetHash,fetcher=fetch,cloc
  if(witness.runId>=currentRunId)fail('VERSION_RUN');
  const run=await get('/actions/runs/'+witness.runId),jobs=await get('/actions/runs/'+witness.runId+'/jobs?per_page=100');
  verifyVersionRunEvidence(witness,run,jobs,currentRunId,clock());
+ // Recovery may follow only the successful original creation directly.
+ // Any intervening manual operation needs separate reconciliation; never
+ // infer that an unknown activation failed merely from a closed surface.
+ if(requireImmediateSuccessor&&(witness.kind!=='zs-prod-closed-version-witness-v1'||!pos(run.run_number)||number(env.GITHUB_RUN_NUMBER)!==run.run_number+1))fail('RECOVERY_HISTORY');
  if(Date.parse(comment.created_at)<Date.parse(run.updated_at))fail('VERSION_RECORD');
  return witness;
 }

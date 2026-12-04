@@ -12,7 +12,7 @@ const routePlan=Object.freeze({
  'setup/opening':Object.freeze({calls:1,mayWrite:true}),
  'auth/logout':Object.freeze({calls:8,mayWrite:true})
 });
-const inspection=Object.freeze({calls:4,reads:2048,writes:0});
+const inspection=Object.freeze({calls:5,reads:2048,writes:0}); // one additional recovery inspection
 const nonDbRequests=128;
 function plannedInitialBudget(){
  const calls=Object.values(routePlan),requests=calls.reduce((n,r)=>n+r.calls,0);
