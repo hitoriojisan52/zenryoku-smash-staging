@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **PROD-RESUME-20261202 GEN72（残存版保持・PR929再利用候補）** — 承認7419487755、成功照合記録7419720192。GEN71 run47392136782/job145248030715成功、旧版削除・残存2番版のみ・閉鎖/配備0・対象同一。PR929既存二独立permit/二quota・空DB確認/非公開単一起動を再利用し、削除済み旧版hashを別証跡、現物1件(#2)→2件(#2/#3)に限定。GEN69/71 run/job exact確認を追加、旧版読取/削除/再送なし、通常ゲート不変。基準bed1dbe7、候補のみ・PR929保全、完全な結合回帰/CI/独立保全・最新main・個別permit成立前は実行不可。監視停止、Worker本体/D1/GAS/LINE削除禁止、本番変更なし。
+
 - **PROD-RESUME-20261202 GEN71（残存1版保持・読取照合）** — #517 comment7419487755承認。GEN69 run47390321741/job145241637299: 83ea84a8… ACK/読戻し成功、dadafe73… DELETE HTTP409、後状態未確認。旧run/permit再送禁止。既存読取診断run3 attempt1でGEN69実証snapshot/管理API再測定を再利用、17GET以内、残存2番版のみ・全内容/対象/閉鎖/配備0を再照合、削除/配備/SQLなし。PR929既存候補は保持（旧2版前提のためそのまま起動不可）、現物証跡確定後に差分だけ検討。通常安全条件・個別permit・無料枠・Worker本体/D1/GAS/LINE削除禁止維持。CI/独立保全後のみ統合、監視停止。
 
 - **PROD-RESUME-20261202 GEN69（管理REST再測定）** — #517 comment7419222187承認。GEN67 run47388237337: r1199/t1, q1200/w300 globalSingle=true、D1両header欠落。固定D1 metadata GETを同一bootstrap tokenのWorker一覧実測前後で挟む。事前実測は送信時消費し失効持越し禁止、後段実測/同一policy不成立は停止。DELETE直前は対象版内容GETと新規残量実測、500ms以内かつt内、余裕10/最大60/429停止/非再送。旧run1/2/3・permit不可、修正版run4 attempt1のみ別permit。通常配備ゲート/Worker本体/D1/GAS/LINE不変、実削除未実施。CI/独立保全・最新main照合後のみ統合、監視停止。

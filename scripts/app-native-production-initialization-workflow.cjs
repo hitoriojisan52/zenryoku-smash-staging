@@ -9,6 +9,7 @@ const operations=Object.freeze({
  'initial-read-evidence':require('./app-native-production-initialization-evidence.cjs').createConfirmedInitialReadEvidenceExecutor,
  'closed-version-create':r.createConfirmedClosedVersionExecutor,
  'recover-closed-version':r.createConfirmedRecoveryVersionExecutor,
+ 'recover-and-deploy-closed-version':require('./app-native-production-third-recovery.cjs').createCombinedExecutor,
  'closed-version-deploy':r.createConfirmedClosedActivationExecutor,
  'publish-initialization':r.createConfirmedPublicationExecutor,
  'close-route':r.createConfirmedRouteCloseExecutor,
@@ -18,15 +19,26 @@ const fail=()=>{throw Error('PRODUCTION_INIT_WORKFLOW_NO_GO_SCOPE')};
 function choose(env,event){
  if(!env||env.GITHUB_ACTIONS!=='true'||env.RUNNER_ENVIRONMENT!=='github-hosted'||env.GITHUB_REPOSITORY!=='hitoriojisan52/zenryoku-smash-staging'||env.GITHUB_REF!=='refs/heads/main'||env.GITHUB_EVENT_NAME!=='workflow_dispatch'||env.GITHUB_JOB!=='execute'||env.GITHUB_RUN_ATTEMPT!=='1'||env.GITHUB_SHA!==env.ZS_APP_PROD_EXPECTED_SHA||!Object.hasOwn(operations,event?.inputs?.operation)||event.inputs.approval!==env.ZS_APP_PROD_INITIALIZATION_APPROVAL)fail();
  const op=event.inputs.operation;
- const approval=op==='initial-read-evidence'?'production-initialization-read-evidence':op==='recover-closed-version'?'production-initialization-recover':op==='publish-initialization'?'production-initialization-publish':(['close-route','replace-closed'].includes(op)?'production-initialization-close':'production-initialization-deploy');
+ const approval=op==='recover-and-deploy-closed-version'?'production-initialization-recover-and-deploy':op==='initial-read-evidence'?'production-initialization-read-evidence':op==='recover-closed-version'?'production-initialization-recover':op==='publish-initialization'?'production-initialization-publish':(['close-route','replace-closed'].includes(op)?'production-initialization-close':'production-initialization-deploy');
  if(!/^[0-9a-f]{40}$/.test(env.GITHUB_SHA||'')||event.inputs.expected_sha!==env.GITHUB_SHA||event.inputs.approval!==approval||env.GITHUB_ACTOR_ID!=='357278270'||env.GITHUB_ACTOR!=='hitoriojisan52'||event.sender?.id!==357278270||event.sender?.login!=='hitoriojisan52'||event.repository?.id!==1459765623||event.repository?.full_name!==env.GITHUB_REPOSITORY||!['main','refs/heads/main'].includes(event.ref))fail();
  if(!/^[1-9][0-9]*$/.test(event.inputs.approval_record||'')||['recover-closed-version','closed-version-deploy','publish-initialization','replace-closed'].includes(op)&&!/^[1-9][0-9]*$/.test(event.inputs.witness_record||'')||op==='publish-initialization'&&(event.inputs.owner_ready!=='true'||!/^[1-9][0-9]*$/.test(event.inputs.closure_record||'')))fail();
  if(op==='initial-read-evidence'&&(event.inputs.witness_record||event.inputs.closure_record||event.inputs.owner_ready==='true'))fail();
  if(op==='recover-closed-version'&&(event.inputs.closure_record||event.inputs.owner_ready==='true'))fail();
+ if(op==='recover-and-deploy-closed-version'){if(!/^[1-9][0-9]*$/.test(event.inputs.activation_record||'')||event.inputs.activation_record===event.inputs.approval_record||event.inputs.witness_record!=='7415019774'||event.inputs.closure_record||event.inputs.owner_ready==='true'||env.GITHUB_RUN_NUMBER!=='6')fail()}
+ else if(event.inputs.activation_record)fail();
  return operations[op];
 }
 const allowed=new Set(['PLAN','TARGET','QUOTA','QUOTA_STOP','READ_METRICS','VERIFIED','PREFLIGHT_VERIFIED','VERSION_INVENTORY_STATUS','NEVER_DEPLOYED_SURFACE_VERIFIED','VERSION_ONLY_INTENT','VERSION_ONLY_ACK','CLOSED_VERSION_VERIFIED','CONFIRMED_METADATA_VERIFIED','CLOSED_ACTIVATION_INTENT','CLOSED_ACTIVATION_ACK','CLOSED_ACTIVATION_VERIFIED','INITIALIZATION_PUBLICATION_INTENT','INITIALIZATION_PUBLICATION_ACK','INITIALIZATION_PUBLICATION_VERIFIED','INITIALIZATION_PUBLICATION_VERIFIED_CLOSE_REQUIRED','CLOSE_ROUTE_INTENT','WORKERS_DEV_ROUTE_CLOSED','CLOSED_REPLACEMENT_INTENT','CLOSED_REPLACEMENT_VERIFIED']);
 function safePhase(name,data){
+ // Partial completion diagnostic, never an execution or activation witness.
+ // Retain only non-secret commitments and the immutable window.
+ if(name==='THIRD_VERSION_READBACK_DIAGNOSTIC'){
+  const hex=(v,n)=>typeof v==='string'&&v.length===n&&/^[a-f0-9]+$/.test(v);
+  const w=data?.window;
+  if(!hex(data?.revision,40)||!hex(data?.versionHash,64)||!hex(data?.packageDigest,64)||!Number.isSafeInteger(data?.runId)||data.runId<=0||!Number.isSafeInteger(w?.from)||!Number.isSafeInteger(w?.until)||w.from<1000000000||w.until>9999999999||w.until-w.from!==1800)throw Error('PRODUCTION_INIT_WORKFLOW_NO_GO_DIAGNOSTIC');
+  const safe={diagnosticOnly:true,runSuccessVerified:false,activationAllowed:false,publicationAllowed:false,revision:data.revision,runId:data.runId,versionHash:data.versionHash,packageDigest:data.packageDigest,window:{from:w.from,until:w.until}};
+  return 'PRODUCTION_INIT_PHASE '+name+' '+JSON.stringify(safe);
+ }
  if(!allowed.has(name))return null;
  const fields={PLAN:['tables','objects','statements'],TARGET:['numTables'],QUOTA:['rowsRead','rowsWritten'],READ_METRICS:['reads','writes'],VERIFIED:['tables','objects','businessRows','seedRows'],PREFLIGHT_VERIFIED:['d1Reads','d1Writes','workerRequests']};
  const safe={};
@@ -42,7 +54,7 @@ async function main(){
  const env=process.env,p=env.GITHUB_EVENT_PATH;
  if(!p||fs.statSync(p).size>1024*1024)fail();
  const event=JSON.parse(fs.readFileSync(p,'utf8')),factory=choose(env,event);
- // Diagnostics contain fixed phase names and aggregate counters only.
+ // Diagnostics contain fixed phase names, aggregate counters and allowlisted non-secret commitments only.
  // Never print exceptions from upstream HTTP, credentials, private manifest,
  // content, binding values or raw resource IDs.
  const report=(name,data)=>{const line=safePhase(name,data);if(line)console.log(line)};

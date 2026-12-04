@@ -9,6 +9,7 @@ on:
           - initial-read-evidence
           - closed-version-create
           - recover-closed-version
+          - recover-and-deploy-closed-version
           - closed-version-deploy
           - publish-initialization
           - close-route
@@ -23,6 +24,9 @@ on:
       approval_record:
         type: string
         required: true
+      activation_record:
+        type: string
+        required: false
       witness_record:
         type: string
         required: false
@@ -43,7 +47,7 @@ concurrency:
 jobs:
   execute:
     if: >-
-      github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.event.repository.id == 1459765623 && github.actor_id == '357278270' && github.event.sender.id == 357278270 && github.ref == 'refs/heads/main' && github.run_attempt == '1' && inputs.expected_sha == github.sha && ((inputs.operation == 'initial-read-evidence' && inputs.approval == 'production-initialization-read-evidence' && !inputs.owner_ready && !inputs.witness_record && !inputs.closure_record) || (inputs.operation == 'recover-closed-version' && inputs.approval == 'production-initialization-recover' && inputs.witness_record && !inputs.owner_ready && !inputs.closure_record) || (inputs.operation == 'closed-version-create' || inputs.operation == 'closed-version-deploy') && inputs.approval == 'production-initialization-deploy' || inputs.operation == 'publish-initialization' && inputs.approval == 'production-initialization-publish' && inputs.owner_ready || (inputs.operation == 'close-route' || inputs.operation == 'replace-closed') && inputs.approval == 'production-initialization-close')
+      github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.event.repository.id == 1459765623 && github.actor_id == '357278270' && github.event.sender.id == 357278270 && github.ref == 'refs/heads/main' && github.run_attempt == '1' && inputs.expected_sha == github.sha && ((inputs.operation == 'initial-read-evidence' && inputs.approval == 'production-initialization-read-evidence' && !inputs.owner_ready && !inputs.witness_record && !inputs.closure_record) || (inputs.operation == 'recover-closed-version' && inputs.approval == 'production-initialization-recover' && inputs.witness_record && !inputs.owner_ready && !inputs.closure_record) || (inputs.operation == 'recover-and-deploy-closed-version' && inputs.approval == 'production-initialization-recover-and-deploy' && inputs.activation_record && inputs.approval_record != inputs.activation_record && inputs.witness_record == '7415019774' && !inputs.owner_ready && !inputs.closure_record && github.run_number == 6) || (inputs.operation == 'closed-version-create' || inputs.operation == 'closed-version-deploy') && inputs.approval == 'production-initialization-deploy' || inputs.operation == 'publish-initialization' && inputs.approval == 'production-initialization-publish' && inputs.owner_ready || (inputs.operation == 'close-route' || inputs.operation == 'replace-closed') && inputs.approval == 'production-initialization-close')
     environment: app-native-business-production
     runs-on: ubuntu-latest
     timeout-minutes: 8

@@ -329,7 +329,7 @@ function createLaterExecutor(operation,{env,event,read,proveMain,fetcher=fetch,g
     // A separate GET-only instance checks the closed target before any
     // exception is minted; actual mutation uses its existing scoped transport.
     const probe=createTransport(env,pub?'publish':'activate',{fetcher:async(url,o)=>{if(o?.method!=='GET'||o.body!==undefined)fail('HTTP_SCOPE');return gate.read(url,o)},proveMain,now:clock,report,authorizeMutation:async()=>false});
-    return probe.surface(pub?null:versionId,pub?undefined:witness.predecessorVersionHash);
+    return probe.surface(pub?null:versionId,pub?undefined:witness.predecessorVersionHash,pub?undefined:witness.deletedVersionHash);
    }}):await collectQuota({account:target.accountId,token:env.ZS_APP_PROD_ANALYTICS_TOKEN,fetcher:gate.read,clock});
    verifyOperationQuota(q,clock(),{operation,revision:env.GITHUB_SHA,targetHash});
    const publicationAuthorization=pub?await guard.verifyPublicationSchema({target}):undefined;
