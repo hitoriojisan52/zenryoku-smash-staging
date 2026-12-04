@@ -101,6 +101,19 @@ async function verifyStoppedRuns(env,{fetcher=fetch,token=env.GH_TOKEN,sourceId=
  return env.GITHUB_SHA;
 }
 if(require.main===module){
- (async()=>{const proof=await verifyStoppedRuns(process.env);const file=process.env.GITHUB_ENV;if(typeof file!=='string'||!file)fail();require('node:fs').appendFileSync(file,'ZS_APP_STAGE_ORDINARY_RECOVERY_PROOF='+proof+'\n');console.log('ZS_APP_STAGE_RECOVERY_PROVEN');})().catch(()=>{console.error('ZS_APP_STAGE_RECOVERY_NOT_PROVEN');process.exitCode=1});
+ (async()=>{
+  const env=process.env,file=env.GITHUB_ENV;if(typeof file!=='string'||!file)fail();
+  if(commentScope(env)){
+   const text=require('node:child_process').execFileSync('git',['cat-file','-p',env.GITHUB_SHA],{encoding:'utf8',timeout:15000,maxBuffer:65536});
+   const rich=require('./app-native-rich-menu-deploy.cjs');
+   if(rich.attendanceCommitMatches(text)){
+    const proof=await rich.verifyAttendanceCommentResume(env,text);
+    require('node:fs').appendFileSync(file,Object.entries(proof).map(([k,v])=>k+'='+v+'\n').join(''));
+    console.log('ZS_APP_STAGE_ATTENDANCE_COMMENT_RECOVERY_PROVEN');return;
+   }
+  }
+  const proof=await verifyStoppedRuns(env);
+  require('node:fs').appendFileSync(file,'ZS_APP_STAGE_ORDINARY_RECOVERY_PROOF='+proof+'\n');console.log('ZS_APP_STAGE_RECOVERY_PROVEN');
+ })().catch(()=>{console.error('ZS_APP_STAGE_RECOVERY_NOT_PROVEN');process.exitCode=1});
 }
 module.exports={ordinaryUpdateScopeAllowed,recoveryScopeAllowed,verifyStoppedRuns,verifyCommentEvent,commentScope};
