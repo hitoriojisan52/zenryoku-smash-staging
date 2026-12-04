@@ -238,13 +238,41 @@ const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite')
  assert.equal(progress.at(-1).accepted,48);assert.equal(records.length,136);assert.equal(aliases.length,121);assert.deepEqual(aliases.slice(73),added);assert.equal(mutations.slice(beforeRecovery).every(x=>x==='alias'),true);
  const finalRecoveryWrites=mutations.length;await assert.rejects(()=>recoverRenameAliases(token,fake,{approved:true}));assert.equal(mutations.length,finalRecoveryWrites);
  // #898 V12: same closed layout, current image labels, old catalogs retained.
- const {prepareAttendanceMenus,attendanceRenameRequest,ATTENDANCE_MENU_MARKER}=require('../scripts/app-native-rich-menu-deploy.cjs');
- const permitEnv={...renameEnv,ZS_APP_STAGE_RICH_MENU_RENAME:'',ZS_APP_STAGE_ATTENDANCE_MENU_V12:ATTENDANCE_MENU_MARKER};
- const permitText='tree '+ 'b'.repeat(40)+'\nparent 5b27dc7327277ff2ca65a212a930698777331a69\n\n'+ATTENDANCE_MENU_MARKER+': #898 V12 validation menu only\n';
- const permitDate=new Date('2026-12-04T00:05:00Z');
- assert.equal(attendanceRenameRequest({},'update-schedule'),false);assert.equal(attendanceRenameRequest(permitEnv,'update-schedule',permitText,permitDate),true);
- for(const x of [{GITHUB_RUN_ATTEMPT:'2'},{GITHUB_REF:'refs/heads/other'},{GITHUB_EVENT_NAME:'workflow_dispatch'},{ZS_APP_STAGE_RICH_MENU_RENAME:'20261130-menu-rename-approved'},{ZS_APP_STAGE_ENTRY_HEADROOM:'old'},{ZS_APP_STAGE_OPTIONAL_RECEIPT:'old'}])assert.throws(()=>attendanceRenameRequest({...permitEnv,...x},'update-schedule',permitText,permitDate));
- assert.throws(()=>attendanceRenameRequest(permitEnv,'update-schedule',permitText.replace('parent 5','parent 6'),permitDate));assert.throws(()=>attendanceRenameRequest(permitEnv,'update-schedule',permitText+'',new Date('2026-12-03T23:59:59Z')));
+ const {prepareAttendanceMenus,attendanceRenameRequest,ATTENDANCE_MENU_MARKER,verifiedAttendanceStop,verifyAttendanceResume,verifyAttendanceCommentResume}=require('../scripts/app-native-rich-menu-deploy.cjs');
+ const recoveryRepo='hitoriojisan52/zenryoku-smash-staging',recoveryWorkflow='.github/workflows/app-native-business-stage.yml',recoverySource=47234140621,recoveryJob=144709616569,recoveryHead='8fce01d4fea40ed317c374c29d6c077c29a8a87d';
+ const permitEnv={...renameEnv,GITHUB_WORKFLOW_REF:recoveryRepo+'/'+recoveryWorkflow+'@refs/heads/main',ZS_APP_STAGE_MODE:'update-schedule',ZS_APP_STAGE_RICH_MENU_RENAME:'',ZS_APP_STAGE_ATTENDANCE_MENU_V12:ATTENDANCE_MENU_MARKER};
+ const permitText='tree '+ 'b'.repeat(40)+'\nparent '+recoveryHead+'\n\n'+ATTENDANCE_MENU_MARKER+': #898 V12 pre-action recovery\n';
+ const permitDate=new Date('2026-12-04T00:25:00Z');
+ const sourceRun={id:recoverySource,head_sha:recoveryHead,workflow_id:428600337,path:recoveryWorkflow,repository:{full_name:recoveryRepo},head_branch:'main',event:'push',run_attempt:1,status:'completed',conclusion:'failure'};
+ const sourceJobs={total_count:5,jobs:Object.entries({'offline-safety':'success','quota-preflight':'skipped','receipt-discovery-key':'skipped','receipt-discovery':'skipped','manual-new-business-stage-only':'failure'}).map(([name,conclusion])=>({id:name==='manual-new-business-stage-only'?recoveryJob:1,name,conclusion,status:'completed',run_id:recoverySource,steps:name==='manual-new-business-stage-only'?[{name:'Verify current main before any remote action',number:4,status:'completed',conclusion:'success'},{name:'Verify current D1 daily reserve before ordinary stage update',number:12,status:'completed',conclusion:'failure'},{name:'Dedicated approved stage action',number:13,status:'completed',conclusion:'skipped'}]:[]}))};
+ assert.equal(verifiedAttendanceStop(sourceRun,sourceJobs),true);
+ assert.throws(()=>verifiedAttendanceStop({...sourceRun,run_attempt:2},sourceJobs));
+ const unsafeJobs=structuredClone(sourceJobs);unsafeJobs.jobs.at(-1).steps.at(-1).conclusion='failure';assert.throws(()=>verifiedAttendanceStop(sourceRun,unsafeJobs));
+ const currentRun={...sourceRun,id:Number(permitEnv.GITHUB_RUN_ID),head_sha:permitEnv.GITHUB_SHA,status:'in_progress',conclusion:null};
+ const recoveryFetch=async(url,o)=>{assert.equal(o.method,'GET');if(url.includes('?branch=main&head_sha='))return Response.json({total_count:1,workflow_runs:[currentRun]});if(url.endsWith('/'+recoverySource))return Response.json(sourceRun);if(url.endsWith('/'+recoverySource+'/jobs?filter=latest&per_page=100'))return Response.json(sourceJobs);throw Error('unexpected recovery GET');};
+ const resumeProof=await verifyAttendanceResume(permitEnv,{fetcher:recoveryFetch,token:'synthetic-token-1234567890'});
+ assert.equal(resumeProof,permitEnv.GITHUB_SHA+':'+permitEnv.GITHUB_RUN_ID+':'+recoverySource);
+ assert.equal(attendanceRenameRequest({},'update-schedule'),false);
+ assert.throws(()=>attendanceRenameRequest(permitEnv,'update-schedule',permitText,permitDate));
+ const provedEnv={...permitEnv,ZS_APP_STAGE_ATTENDANCE_RESUME_PROOF:resumeProof};
+ assert.equal(attendanceRenameRequest(provedEnv,'update-schedule',permitText,permitDate),true);
+ for(const x of [{GITHUB_RUN_ATTEMPT:'2'},{GITHUB_REF:'refs/heads/other'},{GITHUB_EVENT_NAME:'workflow_dispatch'},{ZS_APP_STAGE_RICH_MENU_RENAME:'20261130-menu-rename-approved'},{ZS_APP_STAGE_ENTRY_HEADROOM:'old'},{ZS_APP_STAGE_OPTIONAL_RECEIPT:'old'},{ZS_APP_STAGE_ATTENDANCE_MENU_V12:'approved-attendance-menu-image-20261204'},{ZS_APP_STAGE_ATTENDANCE_RESUME_PROOF:'stale'}])assert.throws(()=>attendanceRenameRequest({...provedEnv,...x},'update-schedule',permitText,permitDate));
+ assert.throws(()=>attendanceRenameRequest(provedEnv,'update-schedule',permitText.replace('parent 8','parent 9'),permitDate));assert.throws(()=>attendanceRenameRequest(provedEnv,'update-schedule',permitText,new Date('2026-12-03T23:59:59Z')));
+ // Same new main, previous special push stopped before action, owner comment
+ // identity and source proof; no ordinary-threshold conversion.
+ const commentEnv={...permitEnv,GITHUB_EVENT_NAME:'issue_comment',GITHUB_ACTOR_ID:'357278270',ZS_APP_STAGE_ATTENDANCE_MENU_V12:'',ZS_RECOVERY_RUN_ID:'900',ZS_QUOTA_APPROVAL_ID:'901'};
+ commentEnv.ZS_QUOTA_COMMENT_PROOF=commentEnv.GITHUB_SHA+':'+commentEnv.GITHUB_RUN_ID+':901:900';
+ const specialPush={...sourceRun,id:900,run_number:11,head_sha:commentEnv.GITHUB_SHA,head_commit:{message:ATTENDANCE_MENU_MARKER+': #898 V12 pre-action recovery'}};
+ const specialCurrent={...currentRun,event:'issue_comment',run_number:12,display_title:'ZS stage missing approval 901'};
+ const specialJobs=structuredClone(sourceJobs);for(const j of specialJobs.jobs)j.run_id=900;
+ specialJobs.jobs.at(-1).steps.splice(1,0,{name:'Prove #898 previous action never started',number:5,status:'completed',conclusion:'success'});
+ const sf=(runs=[specialCurrent,specialPush],jobs=specialJobs)=>async(url,o)=>{assert.equal(o.method,'GET');if(url.includes('?branch=main&head_sha='))return Response.json({total_count:runs.length,workflow_runs:runs});if(url.endsWith('/900/jobs?filter=latest&per_page=100'))return Response.json(jobs);throw Error('unexpected special recovery GET');};
+ const specialProof=await verifyAttendanceCommentResume(commentEnv,permitText,{fetcher:sf(),token:'synthetic-token-1234567890',now:permitDate});
+ assert(attendanceRenameRequest({...commentEnv,...specialProof},'update-schedule',permitText,permitDate));
+ await assert.rejects(()=>verifyAttendanceCommentResume({...commentEnv,ZS_QUOTA_COMMENT_PROOF:'wrong'},permitText,{fetcher:sf(),token:'synthetic-token-1234567890',now:permitDate}));
+ const didAct=structuredClone(specialJobs);didAct.jobs.at(-1).steps.at(-1).conclusion='failure';
+ await assert.rejects(()=>verifyAttendanceCommentResume(commentEnv,permitText,{fetcher:sf(undefined,didAct),token:'synthetic-token-1234567890',now:permitDate}));
+ await assert.rejects(()=>verifyAttendanceCommentResume(commentEnv,permitText,{fetcher:sf([specialCurrent,specialPush,{...specialCurrent,id:999}]),token:'synthetic-token-1234567890',now:permitDate}));
  const t12=m.tabbedTiles(m.STAGE_LIFF,tallId,12),d12=m.tabbedDefinitions(m.STAGE_LIFF,tallId,12);
  assert.deepEqual(JSON.parse(JSON.stringify(t12).replaceAll('zs-v12','zs-v10')),t10);
  assert.equal(Object.keys(d12).length,24);
