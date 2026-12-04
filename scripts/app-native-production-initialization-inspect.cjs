@@ -2,7 +2,8 @@
 // Read-only infrastructure preflight; never deploy or publish, even on success.
 // The remaining LINE, receipt target and production approval are separate gates.
 const {validateContext,createTransport}=require('./app-native-production-initialization-transport.cjs');
-const {collectQuota,verifyCombinedQuota,createSchemaInspector}=require('./app-native-production-initialization-preflight.cjs');
+const {collectQuota,checkWorkerQuota,verifyCombinedQuota,createSchemaInspector}=require('./app-native-production-initialization-preflight.cjs');
+const {checkQuota}=require('./d1-quota-preflight.cjs');
 const {schemaSql,seedCounts,buildPlan}=require('./app-native-production-schema.cjs');
 const {spec}=require('./app-native-production-target.cjs');
 const {targetCommitment}=require('./app-native-production-initialization-execution.cjs');
@@ -55,7 +56,7 @@ function createReadOnlyFetch(account,fetcher=fetch,plan){
   const method=o.method,zone=root+'zones?account.id='+account+'&page=1&per_page=50&type=full,partial,secondary,internal';
   if(method==='GET'&&o.body===undefined){
    const path=url.startsWith(accountRoot)?url.slice(accountRoot.length):null;
-   if(path==='pages/projects?page=1&per_page=100'){
+   if(path==='pages/projects?page=1&per_page=10'){
     if(pagesRead)fail('PAGES_REPEAT_NO_RETRY');pagesRead=true;return fetcher(url,o);
    }
    if(url===zone||path!==null&&(fixedReads.has(path)||/^workers\/workers\/[a-f0-9]{32}(?:\/versions\?page=1&per_page=100)?$/.test(path)||/^d1\/database\/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(path)))return fetcher(url,o);
@@ -90,17 +91,45 @@ function createReadOnlyFetch(account,fetcher=fetch,plan){
 async function verifyEmptyPages({account,token,fetcher}={}){
  if(!hex32(account)||!/^\S{20,500}$/.test(token||'')||typeof fetcher!=='function')fail('PAGES_CONFIG');
  let r,b;
- try{r=await fetcher('https://api.cloudflare.com/client/v4/accounts/'+account+'/pages/projects?page=1&per_page=100',{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+token,accept:'application/json'},signal:AbortSignal.timeout(15000)})}catch{fail('PAGES_UNAVAILABLE')}
+ try{r=await fetcher('https://api.cloudflare.com/client/v4/accounts/'+account+'/pages/projects?page=1&per_page=10',{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+token,accept:'application/json'},signal:AbortSignal.timeout(15000)})}catch{fail('PAGES_UNAVAILABLE')}
  if([401,403].includes(r?.status))fail('PAGES_READ_ACCESS_DENIED');
  if(r?.ok!==true||r.redirected!==false)fail('PAGES_UNAVAILABLE');
  try{b=await r.json()}catch{fail('PAGES_UNAVAILABLE')}
  if(b?.success!==true||!Array.isArray(b.result)||b.errors!=null&&(!Array.isArray(b.errors)||b.errors.length))fail('PAGES_UNVERIFIED');
  if(b.result.length!==0)fail('PAGES_PRESENT');
  const i=b.result_info;
- if(i?.page!==1||i.count!==0||i.total_count!==0||![0,1].includes(i.total_pages)||i.per_page!==undefined&&i.per_page!==100)fail('PAGES_UNVERIFIED');
+ if(i?.page!==1||i.count!==0||i.total_count!==0||![0,1].includes(i.total_pages)||i.per_page!==undefined&&i.per_page!==10)fail('PAGES_UNVERIFIED');
  return true;
 }
-async function runInfrastructurePreflight({env,event,proveMain,fetcher=fetch,clock=Date.now,report=()=>{},transportFactory=createTransport,quotaCollector=collectQuota,schemaFactory=createSchemaInspector,planFactory=buildPlan,githubFetcher=fetch}={}){
+// Read-only diagnostic only. An exact D1 NO_DATA allows one additional
+// metadata-only Worker analytics query; never a D1 SQL query or deployment.
+// Normal collectors/executors and reserve gates remain unchanged.
+async function collectDiagnosticQuota({account,token,fetcher=fetch,clock=Date.now,report=()=>{},readD1=checkQuota,readWorker=checkWorkerQuota}={}){
+ const started=clock(),day=new Date(started).toISOString().slice(0,10);
+ let missing=null;
+ try{return await collectQuota({account,token,fetcher,clock,readWorker,readD1:async o=>{
+  try{return await readD1(o)}catch(e){
+   if(e?.message==='ZS_APP_STAGE_QUOTA_PREFLIGHT_NO_DATA')missing=e;
+   throw e;
+  }
+ }})}catch(e){
+  if(e!==missing||missing===null)throw e;
+ }
+ const at=clock();
+ if(!Number.isFinite(at)||at<started||at-started>300000||new Date(at).toISOString().slice(0,10)!==day)fail('DIAGNOSTIC_WINDOW_CHANGED');
+ report('D1_ANALYTICS_NO_DATA',{day,observedAt:new Date(at).toISOString(),deploymentAllowed:false});
+ try{
+  const w=await readWorker({account,token,fetcher,now:at});
+  const observed=Date.parse(w?.observedAt),finished=clock();
+  if(!Number.isFinite(observed)||!Number.isFinite(finished)||finished<at||observed<at||observed>finished||finished-observed>300000||new Date(finished).toISOString().slice(0,10)!==day||w.day!==day||!Number.isSafeInteger(w.requests)||w.requests<0||w.withinReserve!==(w.requests+1000<70000))fail('WORKER_DIAGNOSTIC_UNKNOWN');
+  report('WORKER_ANALYTICS_OBSERVED',{day,observedAt:w.observedAt,requests:w.requests,withinReserve:w.withinReserve,deploymentAllowed:false});
+ }catch(e){
+  if(e?.message==='PRODUCTION_INIT_PREFLIGHT_NO_GO_WORKER_NO_DATA')report('WORKER_ANALYTICS_NO_DATA',{day,observedAt:new Date(at).toISOString(),deploymentAllowed:false});
+  else throw e;
+ }
+ throw missing;
+}
+async function runInfrastructurePreflight({env,event,proveMain,fetcher=fetch,clock=Date.now,report=()=>{},transportFactory=createTransport,quotaCollector=collectDiagnosticQuota,schemaFactory=createSchemaInspector,planFactory=buildPlan,githubFetcher=fetch}={}){
  const readOnlyAuthorization=env?.GITHUB_EVENT_NAME==='issue_comment'?await authorizeAutomatic({env,event,operation:operations.read,proveMain,fetcher:githubFetcher,clock}):undefined;
  const context=validateExecution(env,event,readOnlyAuthorization);
  // The previous live run stopped at ROUTES_UNKNOWN. Do not repeat remote
@@ -117,7 +146,7 @@ async function runInfrastructurePreflight({env,event,proveMain,fetcher=fetch,clo
  report('TARGET_VERIFIED',{targetHash});
  await verifyEmptyPages({account:context.account,token:env.ZS_APP_PROD_BOOTSTRAP_TOKEN,fetcher:gate.read});
  report('PAGES_EMPTY_VERIFIED',{count:0});
- const quota=await quotaCollector({account:context.account,token:env.ZS_APP_PROD_ANALYTICS_TOKEN,fetcher:gate.read,clock});
+ const quota=await quotaCollector({account:context.account,token:env.ZS_APP_PROD_ANALYTICS_TOKEN,fetcher:gate.read,clock,report});
  verifyCombinedQuota(quota,clock());
  report('QUOTA_VERIFIED',{day:quota.d1.day,rowsRead:quota.d1.rowsRead,rowsWritten:quota.d1.rowsWritten,workerRequests:quota.worker.requests});
  const inspect=schemaFactory({env,fetcher:gate.read,proveMain,clock,report,plan,readOnlyAuthorization});
@@ -137,4 +166,4 @@ async function main(){
  await runInfrastructurePreflight({env,event,proveMain:createMainProof(execFileSync),report:(name,value)=>console.log('PRODUCTION_INIT_INSPECT_'+name+(value?' '+JSON.stringify(value):''))});
 }
 if(require.main===module)main().catch(e=>{const code=e?.message;console.error(/^(PRODUCTION_INIT_(INSPECT|TRANSPORT|PREFLIGHT|PACKAGE|AUTO)_NO_GO_|PRODUCTION_SCHEMA_NO_GO_|ZS_APP_STAGE_QUOTA_PREFLIGHT_)[A-Z_]+$/.test(code||'')?code:'PRODUCTION_INIT_INSPECT_NO_GO_UNKNOWN');process.exitCode=1});
-module.exports={validateExecution,createMainProof,createReadOnlyFetch,verifyEmptyPages,runInfrastructurePreflight,approval,environment,workflow};
+module.exports={validateExecution,createMainProof,createReadOnlyFetch,verifyEmptyPages,collectDiagnosticQuota,runInfrastructurePreflight,approval,environment,workflow};

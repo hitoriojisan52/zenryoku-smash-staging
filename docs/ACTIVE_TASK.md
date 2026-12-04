@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **PROD-RESUME-20261202 GEN33** — Pages Read 設定完了報告 #517 comment7405952518。公式Pages APIのper_page上限10に修正、初回限定NO_DATA検討用の読取診断では真正D1 NO_DATAの時のみWorker analyticsを一度確認して停止。通常collectQuota/SQL/本番変異gateは変更なし。CI・独立保全・main確認後、既存読取経路で新しい診断を一度実証。#921は別候補、日予算/例外結線未完成。
+
 - **PROD-RESUME-20261202 GEN27（独立読取診断）** — 基準 `98bedaf7`、専用 `fix/prod-pages-isolation-preflight-20261204`。初回限定NO_DATA承認7404491283に必要なPages全件0の読取専用照合。既存token、固定GET一回、異常・欠測・権限拒否で停止。通常quota/本番変異/権限変更なし。CI/保全後のみ既存#789承認済読取経路で実確認。#921認証候補とは分離。
 
 - **PROD-RESUME-20261202 GEN24（初回NO_DATA対策・承認済）** — [#517 承認](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7403681240)、基準 `a0c4fa0d`、専用 `fix/prod-bootstrap-no-data-gen24-20261204`。GEN22初版失敗・読取診断NO_DATA、旧run/permit/特例再使用禁止。現行Workflowの固定quota停止コード欠落を修正・漏えい防止回帰追加（ゲート変更なし）。限定公開時の認証前D1読取・拠点別rate limitでは全体1000 requests保証不可、現行30分窓と閉鎖・本人認証を維持した別段階の実行量制約/隔離証拠が未成立。本番変異は停止、候補CI/独立保全・実行方式の検討継続。一般公開/切替/名簿登録/課金/権限拡大なし。
