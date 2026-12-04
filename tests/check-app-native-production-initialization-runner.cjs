@@ -30,6 +30,8 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
  }
  eq(safePhase('PREFLIGHT_VERIFIED',{d1Reads:234,d1Writes:0,workerRequests:8,secret:'private'}),'PRODUCTION_INIT_PHASE PREFLIGHT_VERIFIED {"d1Reads":234,"d1Writes":0,"workerRequests":8}');
  eq(safePhase('READ_METRICS',{reads:3,writes:-1,cumulative:{reads:9,writes:0},token:'private'}),'PRODUCTION_INIT_PHASE READ_METRICS {"reads":3,"cumulative_reads":9,"cumulative_writes":0}');
+ eq(safePhase('PREFLIGHT_VERIFIED',{d1Reads:478,d1Writes:0,workerState:'NO_DATA',workerRequests:0,token:'private'}),'PRODUCTION_INIT_PHASE PREFLIGHT_VERIFIED {"d1Reads":478,"d1Writes":0,"workerState":"NO_DATA"}');
+ eq(safePhase('PREFLIGHT_VERIFIED',{workerState:'unknown-private',workerRequests:8}),'PRODUCTION_INIT_PHASE PREFLIGHT_VERIFIED {"workerRequests":8}');
  eq(safePhase('UNKNOWN',{secret:'private'}),null);
  const candidateWorkflow=read('.github/workflows/app-native-production-initialization.yml');
  eq(candidateWorkflow.includes('  workflow_dispatch:'),true);
@@ -112,7 +114,7 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
  }
  const exercise=async (variant,versionOnly=false,confirmedRunner=null)=>{
   const initial=!!confirmedRunner,missing=initial||variant==='worker-missing';
-  let clockNow=now,readWitness=null;
+  let clockNow=now;
   const liveEnv={...env,ZS_APP_PROD_KEY_SEED:inputs.seed,ZS_APP_PROD_LINE_LOGIN_CHANNEL_SECRET:inputs.lineSecret,ZS_APP_PROD_OWNER_LINE_USER_ID:inputs.ownerLineUserId,ZS_APP_PROD_GAS_CLASPRC_JSON:'{"fixture":true}'};
   const priorRuns=new Map(),priorComments=new Map();
   const db=new DatabaseSync(':memory:');let current=null,puts=0,versionPosts=0,versionReads=0,sql=0,analytics=0,permitReads=0,receipts=0,lines=0;
@@ -244,10 +246,19 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
        select(2,'publish-initialization',pubApproval);
        const pubEvent=runEvent('publish-initialization',pubApproval,{owner_ready:'true',closure_record:String(id+1),...(initial?{witness_record:record(1,result.activationWitness,'closed-version-deploy')}:{})});
        const pub=initial?confirmedRunner.createConfirmedPublicationExecutor(confirmedArgs(pubEvent,runEnv(2,pubApproval))):createPublicationExecutor({...inputs,env:runEnv(2,pubApproval),event:pubEvent,line,witness:r.versionWitness,activationWitness:result.activationWitness,read,clock:()=>now,proveMain:()=>true,githubFetcher,fetcher});
+       if(initial&&variant==='initial-publication-expired'){
+        clockNow=now+901000;await reject(pub,/WINDOW_TOO_SHORT/);eq(publicationPosts,0);eq(routeOn,false);eq(sql,4);await reject(pub,/REPEAT_NO_RETRY/);
+        select(4,'replace-closed',closeApproval);clockNow=now+1801000;
+        const recoverEvent=runEvent('replace-closed',closeApproval,{witness_record:record(1,result.activationWitness,'closed-version-deploy')});
+        const recover=confirmedRunner.createConfirmedReplacementExecutor(confirmedArgs(recoverEvent,runEnv(4,closeApproval)));
+        eq((await recover()).state,'closed-artifact-verified');eq(replacementPosts,1);eq(routeOn,false);eq(activePack.metadata.bindings,[]);eq(sql,4);eq(analytics,4);await reject(recover,/REPEAT_NO_RETRY/);return;
+       }
        eq((await pub()).state,'initialization-route-verified');eq(publicationPosts,1);eq(routeOn,true);eq(sql,initial?6:9);eq(analytics,6);
        await reject(pub,/REPEAT_NO_RETRY/);eq(publicationPosts,1);
        select(3,'close-route',closeApproval);
-       const close=createRouteCloseExecutor({env:runEnv(3,closeApproval),event:runEvent('close-route',closeApproval),expectedTarget:target,clock:()=>now,proveMain:()=>true,githubFetcher,fetcher});
+       if(initial)clockNow=now+1801000; // expired public window must still allow protective closure
+       const closeArgs={env:runEnv(3,closeApproval),event:runEvent('close-route',closeApproval),clock:()=>clockNow,proveMain:()=>true,githubFetcher,fetcher};
+       const close=initial?confirmedRunner.createConfirmedRouteCloseExecutor(closeArgs):createRouteCloseExecutor({...closeArgs,expectedTarget:target});
        eq((await close()).state,'workers-dev-closed');eq(routeOn,false);eq(closurePosts,1);eq(sql,initial?6:9);eq(analytics,6);
        await reject(close,/REPEAT_NO_RETRY/);
        select(4,'replace-closed',closeApproval);
@@ -270,6 +281,6 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
  };
  for(const v of ['ok','target','public','line','receipt','no-data','worker-missing','schema','revoked','lost'])await exercise(v);
  for(const v of ['ok','target','public','line','receipt','no-data','worker-missing','schema','revoked','lost','observability','bad-ack','wrong-inventory','version-url','wrong-permit','activation-lost','activation-wrong-witness'])await exercise(v,true);
- await withInitialFixture(async runner=>{for(const v of ['initial-ok','initial-pages-present','initial-expired'])await exercise(v,true,runner)});
+ await withInitialFixture(async runner=>{for(const v of ['initial-ok','initial-pages-present','initial-expired','initial-publication-expired'])await exercise(v,true,runner)});
  console.log('Production closed upload and version executors: '+n+' checks PASS (real adapters + SQLite, simulated HTTP; no live operation)');
 })().catch(e=>{console.error(e);process.exitCode=1});

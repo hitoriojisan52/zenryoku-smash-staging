@@ -29,6 +29,10 @@ function safePhase(name,data){
  const fields={PLAN:['tables','objects','statements'],TARGET:['numTables'],QUOTA:['rowsRead','rowsWritten'],READ_METRICS:['reads','writes'],VERIFIED:['tables','objects','businessRows','seedRows'],PREFLIGHT_VERIFIED:['d1Reads','d1Writes','workerRequests']};
  const safe={};
  for(const k of fields[name]||[])if(Number.isSafeInteger(data?.[k])&&data[k]>=0)safe[k]=data[k];
+ if(name==='PREFLIGHT_VERIFIED'&&['NO_DATA','observed'].includes(data?.workerState)){
+  safe.workerState=data.workerState;
+  if(data.workerState==='NO_DATA')delete safe.workerRequests; // do not log a fabricated zero
+ }
  if(name==='READ_METRICS')for(const k of ['reads','writes'])if(Number.isSafeInteger(data?.cumulative?.[k])&&data.cumulative[k]>=0)safe['cumulative_'+k]=data.cumulative[k];
  return 'PRODUCTION_INIT_PHASE '+name+(Object.keys(safe).length?' '+JSON.stringify(safe):'');
 }
