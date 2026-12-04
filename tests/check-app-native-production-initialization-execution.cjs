@@ -1,5 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict');
+const {safeFailure}=require('../scripts/app-native-production-initialization-workflow.cjs');
 const {targetCommitment,parsePermit,validateDispatch,verifyRun,createExecutionGuard,parseVersionWitnessRecord,verifyVersionRunEvidence,readVersionWitnessRecord,readActivationWitnessRecord,publicationSchemaTarget,workflow,environment,job}=require('../scripts/app-native-production-initialization-execution.cjs');
 const repo='hitoriojisan52/zenryoku-smash-staging',repoId=1459765623,revision='a'.repeat(40),id=123456789,runId=234567890,workflowId=345678901,runNumber=12,now=Date.parse('2026-12-03T01:00:00Z');
 const target={accountId:'b'.repeat(32),workerId:'c'.repeat(32),databaseId:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'};
@@ -11,6 +12,13 @@ const event={repository:{id:repoId,full_name:repo},ref:'main',inputs:{approval_r
 const run={id:runId,workflow_id:workflowId,run_number:runNumber,run_attempt:1,event:'workflow_dispatch',head_branch:'main',head_sha:revision,path:workflow+'@main',status:'in_progress',conclusion:null,repository:{id:repoId,full_name:repo},head_repository:{id:repoId,full_name:repo}};
 (async()=>{
  let n=0;const eq=(a,b)=>{assert.deepEqual(a,b);n++},throws=(f,re)=>{assert.throws(f,re);n++},reject=async(f,re)=>{await assert.rejects(f,re);n++};
+ // GEN24: the live mutation entrypoint must preserve only fixed quota codes.
+ for(const suffix of ['CONFIG','UNAVAILABLE','ACCESS_DENIED','RATE_LIMIT','HTTP_ERROR','INVALID_RESPONSE','GRAPHQL_ERROR','NO_DATA','UNKNOWN','RESERVE']){
+  const code='ZS_APP_STAGE_QUOTA_PREFLIGHT_'+suffix;
+  eq(safeFailure(new Error(code)),code);
+ }
+ eq(safeFailure(new Error('PRODUCTION_INIT_PREFLIGHT_NO_GO_WORKER_NO_DATA')),'PRODUCTION_INIT_PREFLIGHT_NO_GO_WORKER_NO_DATA');
+ for(const value of [null,{}, {message:42},new Error('private upstream body'),new Error('ZS_APP_STAGE_QUOTA_PREFLIGHT_NO_DATA\nprivate'),new Error('ZS_APP_STAGE_QUOTA_PREFLIGHT_PRIVATE_TOKEN'),new Error('ZS_APP_STAGE_QUOTA_PREFLIGHT_NO_DATA extra')])eq(safeFailure(value),'PRODUCTION_INIT_WORKFLOW_NO_GO_UNKNOWN');
  const parsed=parsePermit(comment,id,now);
  const versionOperation='closed-version-create';
  const versionComment={...comment,body:JSON.stringify({...permit,operation:versionOperation})};
