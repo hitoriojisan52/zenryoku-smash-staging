@@ -31,7 +31,10 @@ function productionAttemptCookie(req){
 // These counters are NOT account-day analytics and never substitute for them.
 function productionBoundDb(c,clock){
  const db=c.db,owned=new WeakMap(),used=new WeakSet();
- let reads=0,writes=0,statements=0,stopped=false;
+ let reads=0,writes=0,statements=0,stopped=false,queue=Promise.resolve();
+ // Some reused setup reads use Promise.all. Serialize actual D1 operations
+ // so a failed or unknown response fences subsequent queued operations.
+ function serial(fn){const next=queue.then(fn);queue=next.catch(()=>{stopped=true});return next}
  const budget={reads:256,writes:64,statements:32};
  function before(n){
   productionWindow(c,clock);
@@ -53,29 +56,28 @@ function productionBoundDb(c,clock){
   if(typeof sql!=='string'||!/^(SELECT|INSERT|UPDATE) /i.test(sql))deny(503,'unavailable');
   const reading=/^SELECT /i.test(sql);
   function make(values){
-   const raw=db.prepare(sql).bind(...values);
    let item;
-   async function query(first){
+   function query(first){return serial(async()=>{
     before(1);const v=take(item);
     if(!v.reading)deny(503,'unavailable'); // writes only in an atomic batch
-    try{const r=await v.raw.all();record(r,true);return first?r.results[0]??null:r}
+    try{const r=await db.prepare(v.sql).bind(...v.values).all();record(r,true);return first?r.results[0]??null:r}
     catch{stopped=true;deny(503,'unavailable')}
-   }
+   })}
    item=Object.freeze({bind:(...v)=>make(v),first:()=>query(true),all:()=>query(false)});
-   owned.set(item,{raw,reading});return item;
+   owned.set(item,{sql,values,reading});return item;
   }
   return make([]);
  }
- return Object.freeze({prepare,async batch(items){
+ return Object.freeze({prepare,batch(items){return serial(async()=>{
   if(!Array.isArray(items)||new Set(items).size!==items.length)deny(503,'unavailable');
   before(items.length);const v=items.map(take),mutates=v.some(x=>!x.reading);
   try{
-   const out=await db.batch(v.map(x=>x.raw));
+   const out=await db.batch(v.map(x=>db.prepare(x.sql).bind(...x.values)));
    if(!Array.isArray(out)||out.length!==v.length)throw Error('PRODUCTION_INIT_METRICS_UNKNOWN');
    for(let i=0;i<v.length;i++)record(out[i],v[i].reading);
    return out;
   }catch{stopped=true;deny(503,mutates?'result_unknown':'unavailable')}
- }});
+ })}});
 }
 async function productionDb(c,clock){
  productionWindow(c,clock);
