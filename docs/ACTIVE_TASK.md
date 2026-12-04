@@ -1,5 +1,15 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **PROD-RESUME-20261202 GEN44（#921最終自己レビュー）** — GEN43承認済候補の計画と実行経路の差を解消。本番初期化の確認済み実行器はWorker実測が存在しても同一の限定2batch（2048read計画/0write、完全schema・seed・空業務DB照合）を使用。通常の実測D1/Worker予算ゲート、NO_DATA専用例外、既存permit/対象/期限/排他を維持。従来の他用途の通常schema経路は不変。実測ありの一貫回帰追加。独立評価未実施、実配備なし、監視停止維持。
+
+- **PROD-RESUME-20261202 GEN43（#921候補）** — GEN42承認 comment7408973608。失効済未配備の同一main初版に対し、新しい個別recover-closed-version permit＋成功済み初版HMAC/完全inventory/期限/DB空・D1実測/Pages0を照合し、deploy=false新規版を1回だけ追加する候補。旧版保持、復旧版v2 witnessは旧版hashを束縛、後続は2件完全inventoryから新版のみ選択。既存1版経路・通常ゲート維持。実配備なし、CI/回帰/独立評価が必要。モニタリング停止維持。
+
+- **PROD-RESUME-20261202 GEN41（#921 統合回帰）** — 実D1通常reserve＋Worker真正NO_DATAの候補を、架空対象pin・metadata境界のfixture、実permit guard・SQLite・模擬HTTPで一貫検証。版作成→非公開配備→公開→期限経過後保護閉鎖→閉鎖コード置換、Pages存在、activate/publish期限不足・再送拒否。欠測を固定状態でログに残す。未配備の失効版から新たな初回版を作り直す処理は現行単一初版条件では不可。既存版/資源の削除・再作成、条件緩和は禁止。将来必要な場合は読取照合と新しい復旧仕様・個別承認が必要。独立AI評価未実施。本番変更なし・監視停止維持。
+
+- **PROD-RESUME-20261202 GEN40（#921 Worker-only候補）** — 実診断run47305773623でD1通常reserve通過、WorkerだけNO_DATA。承認済み初回限定Worker計画予算を、実D1通常ゲート・固定対象・閉鎖状態・Pages0・既存個別permit・期限/最新mainと結線する候補。通常・D1 NO_DATA・legacy経路を変更しない。欠測を0にしない。版作成/activate/publish候補の実行器に限定、実配備未承認。CI/独立評価・実機・全体予算/期限復旧確認が必要。
+
+- **PROD-RESUME-20261202 GEN40（#921）** — #924統合済みmain `4b35464c` を合流し重複読取処理・試験はmain版を採用。GEN37認証・予算候補4ファイルのblobを維持。実読取run47304121876/job144942698160成功、478read/0write、両NO_DATA、空業務DB・schema一致、未配備維持（#517 comment7407157548）。旧permit/SQL再実行禁止。配備ゲートの結線・日予算保証と期限切れ復旧・独立評価未完。モニタリング停止維持。
+
 - **PROD-RESUME-20261202 GEN38（初回限定読取実行・監視予約停止）** — #921 GEN35/36の読取ライブラリを再利用した独立候補。既存manual Environment workflowに `initial-read-evidence` / `production-initialization-read-evidence` の専用単回permitを追加。真正NO_DATA・隔離・最新main・固定過去run・限定SQL・0write・2048計画/応答制限を満たす場合のみ実読取。通常quotaゲート、既存配備操作、既存schema/認証は変更しない。実行前に個別permit・CI/保全/排他を確認。旧run/特例再使用禁止、結果不明非再送。本番変異不可。ユーザー指示で予約停止、直接チャット継続。
 
 - **PROD-RESUME-20261202 GEN33** — Pages Read 設定完了報告 #517 comment7405952518。公式Pages APIのper_page上限10に修正、初回限定NO_DATA検討用の読取診断では真正D1 NO_DATAの時のみWorker analyticsを一度確認して停止。通常collectQuota/SQL/本番変異gateは変更なし。CI・独立保全・main確認後、既存読取経路で新しい診断を一度実証。#921は別候補、日予算/例外結線未完成。

@@ -105,7 +105,7 @@ async function runTests(assert,sources){
    const {handleAppNativeBff:handle}=await import(require('node:url').pathToFileURL(generated).href);
    let revokeAfterWrite=false,subject='U'+'a'.repeat(32),nonce,challenge;
    const owner=subject,now=new Date('2026-12-01T12:00:00Z'),origin=x.origin;
-   const db={prepare(q){const bound=(...v)=>({isRead:/^SELECT /i.test(q),async first(){return empty.prepare(q).get(...v)||null},async all(){return {success:true,results:empty.prepare(q).all(...v)}},async run(){return {success:true,meta:{changes:Number(empty.prepare(q).run(...v).changes)}}}});return {...bound(),bind:bound}},async batch(items){empty.exec('BEGIN IMMEDIATE');try{const out=[];for(const s of items)out.push(s.isRead?await s.all():await s.run());empty.exec('COMMIT');if(revokeAfterWrite){revokeAfterWrite=false;empty.exec('UPDATE app_auth_sessions SET revoked_at=1 WHERE revoked_at IS NULL')}return out}catch(e){empty.exec('ROLLBACK');throw e}}};
+   const db={prepare(q){const bound=(...v)=>({isRead:/^SELECT /i.test(q),async first(){return empty.prepare(q).get(...v)||null},async all(){return {success:true,results:empty.prepare(q).all(...v),meta:{rows_read:1,rows_written:0}}},async run(){return {success:true,results:[],meta:{rows_read:1,rows_written:1,changes:Number(empty.prepare(q).run(...v).changes)}}}});return {...bound(),bind:bound}},async batch(items){empty.exec('BEGIN IMMEDIATE');try{const out=[];for(const s of items)out.push(s.isRead?await s.all():await s.run());empty.exec('COMMIT');if(revokeAfterWrite){revokeAfterWrite=false;empty.exec('UPDATE app_auth_sessions SET revoked_at=1 WHERE revoked_at IS NULL')}return out}catch(e){empty.exec('ROLLBACK');throw e}}};
    const sha=async v=>Buffer.from(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(v))).toString('hex');
    const key='k'.repeat(48);
    const env={APP_NATIVE_BFF_ENABLED:'true',APP_NATIVE_BUSINESS_ENABLED:'false',APP_NATIVE_BFF_DB:db,APP_NATIVE_BFF_ORIGIN:origin,LINE_LOGIN_CHANNEL_ID:x.loginChannelId,APP_NATIVE_LINE_CHANNEL_SECRET:'fictional-secret-only',APP_NATIVE_AUTH_KEY_HEX:'a'.repeat(64),APP_NATIVE_AUDIT_HMAC_KEY:'b'.repeat(64),APP_NATIVE_SETUP_ENABLED:'true',PHASE39_BOOTSTRAP_KEY:key,PHASE39_BOOTSTRAP_SUB_SHA256:await sha(owner),ZS_APP_PRODUCTION_REVISION:x.revision,ZS_APP_PRODUCTION_SETUP_MODE:'active'};
@@ -136,19 +136,59 @@ async function runTests(assert,sources){
    for(const p of ['/d1-app/liff/','/d1-app/live.html','/d1-app/v1/schedule/list','/d1-app/v1/auth/liff/challenge','/d1-app/v1/tournament-entry/lookup','/d1-app/v1/line/webhook','/d1-app/setup/?x=1'])check((await pageCall(p)).status===404,'route refused '+p);
    check((await pageCall('/d1-app/',{...initEnv,APP_NATIVE_MEMBER_ENABLED:'true'})).status===503,'business flag refused');
    check((await pageCall('/d1-app/',{...initEnv,ZS_APP_STAGE_AUTH_ONLY:'true'})).status===503,'stage flag refused');
-   check((await pageCall('/d1-app/',{...initEnv,APP_NATIVE_BFF_DB:{prepare:()=>({bind:()=>({first:async()=>({marker:spec.stageMarker})})}),batch:async()=>[]}})).status===503,'stage marker refused');
+   check((await pageCall('/d1-app/',deniedEnv)).status===200,'anonymous HTML has no D1 access');
+   check((await pageCall('/d1-app/setup/',deniedEnv)).status===200,'anonymous setup HTML has no D1 access');
+   check((await pageCall('/d1-app/v1/auth/start',deniedEnv)).status===303,'anonymous OIDC start has no D1 access');
+   check(forbiddenDbCalls===0,'no anonymous D1 access');
    check((await pageCall('/d1-app/',{...initEnv,ZS_APP_PRODUCTION_REVISION:'f'.repeat(40)})).status===503,'wrong revision refused');
    check((await gateway(new Request('https://wrong.example/d1-app/'),initEnv,{clock:()=>now,fetchImpl})).status===503,'wrong origin refused');
    check(throttleCalls>0,'allowed requests use throttle');
    assert.throws(()=>gatewayExport.scheduled(),/NO_CRON/);n++;
    const cookie=(r,name)=>r.headers.getSetCookie().find(x=>x.startsWith(name+'=')).split(';')[0];
-   async function login(who,doCall=call,expectedCallback=303){subject=who;const start=await doCall('auth/start');assert.equal(start.status,303);const u=new URL(start.headers.get('location'));nonce=u.searchParams.get('nonce');challenge=u.searchParams.get('code_challenge');const browser=cookie(start,'__Host-zs_app_browser');const end=await doCall('auth/callback?code=fictional-code-123456&state='+u.searchParams.get('state'),'GET',{cookie:browser});assert.equal(end.status,expectedCallback);if(expectedCallback!==303)return;const h={cookie:browser+'; '+cookie(end,'__Host-zs_app_session'),'x-zs-request':'1','sec-fetch-site':'same-origin',origin,'content-type':'application/json'};const s=await doCall('auth/session','GET',h);assert.equal(s.status,200);return {...h,'x-csrf-token':(await s.json()).data.csrfToken,'x-setup-authorization':key}}
+   async function login(who,doCall=call,expectedCallback=303){subject=who;const start=await doCall('auth/start');assert.equal(start.status,303);const u=new URL(start.headers.get('location'));nonce=u.searchParams.get('nonce');challenge=u.searchParams.get('code_challenge');const browser=cookie(start,'__Host-zs_app_browser');const attempt=start.headers.getSetCookie().find(x=>x.startsWith('__Host-zs_prod_oidc_attempt='))?.split(';')[0];const end=await doCall('auth/callback?code=fictional-code-123456&state='+u.searchParams.get('state'),'GET',{cookie:browser+(attempt?'; '+attempt:'')});assert.equal(end.status,expectedCallback);if(expectedCallback!==303)return;const h={cookie:browser+'; '+cookie(end,'__Host-zs_app_session'),'x-zs-request':'1','sec-fetch-site':'same-origin',origin,'content-type':'application/json'};const s=await doCall('auth/session','GET',h);assert.equal(s.status,200);return {...h,'x-csrf-token':(await s.json()).data.csrfToken,'x-setup-authorization':key}}
    const outsider=await login('U'+'b'.repeat(32));
-   await login('U'+'b'.repeat(32),gatewayCall,403);n++;
+   const authCounts=()=>['app_auth_browsers','app_auth_attempts','app_auth_sessions','app_auth_audit'].map(table=>empty.prepare('SELECT COUNT(*) AS n FROM '+table).get().n);
+   const beforeOutsider=authCounts();await login('U'+'b'.repeat(32),gatewayCall,403);n++;
+   check(JSON.stringify(authCounts())===JSON.stringify(beforeOutsider),'stranger verified by LINE creates no D1 auth rows');
+   const anonStart=await gatewayCall('auth/start');const anonUrl=new URL(anonStart.headers.get('location'));const anonBrowser=cookie(anonStart,'__Host-zs_app_browser'),anonAttempt=cookie(anonStart,'__Host-zs_prod_oidc_attempt');
+   const badCallback='auth/callback?code=fixture-code&state='+anonUrl.searchParams.get('state');
+   check((await gatewayCall(badCallback,'GET',{cookie:anonBrowser},undefined,deniedEnv)).status===401,'missing encrypted attempt fails before D1');
+   check((await gatewayCall(badCallback,'GET',{cookie:anonBrowser+'; '+anonAttempt+'x'},undefined,deniedEnv)).status===401,'tampered attempt fails before D1');
+   check((await gatewayCall('auth/session','GET',{cookie:anonBrowser+'; __Host-zs_app_session='+'x'.repeat(43),'x-zs-request':'1'},undefined,deniedEnv)).status===403,'forged session fails before D1');
+   check(forbiddenDbCalls===0,'invalid callback or forged cookie has no D1 access');
    const withoutKey=(p,method='GET',headers={},body,e=initEnv)=>{const h={...headers};delete h['x-setup-authorization'];return gatewayCall(p,method,h,body,e)};
    check((await withoutKey('setup/status','GET',{})).status===403,'anonymous setup API rejected');
    check((await gatewayCall('auth/session','GET',outsider)).status===403,'existing nonowner session refused');
    const h=await login(owner,gatewayCall);
+   check((await gatewayCall('auth/session','GET',h,undefined,{...initEnv,APP_NATIVE_BFF_DB:{prepare:()=>({bind:()=>({first:async()=>({marker:spec.stageMarker})})}),batch:async()=>[]}})).status===403,'client bootstrap header remains refused');
+   const noBootstrap={...h};delete noBootstrap['x-setup-authorization'];
+   let wrongMarkerCalls=0;const wrongMarkerDb={prepare(q){wrongMarkerCalls++;return {bind:()=>({all:async()=>({success:true,results:q.includes('pragma_table_list')?[]:[{marker:spec.stageMarker}],meta:{rows_read:1,rows_written:0}})})}},batch(){throw Error('no write')}};
+   check((await gatewayCall('auth/session','GET',noBootstrap,undefined,{...initEnv,APP_NATIVE_BFF_DB:wrongMarkerDb})).status===503&&wrongMarkerCalls===2,'wrong D1 marker fails for authenticated owner');
+   // Synthetic meta only: SQLite proves semantics, not Cloudflare billing.
+   let metricCalls=0;
+   for(const meta of [{}, {rows_read:257,rows_written:0},{rows_read:1,rows_written:1}]){
+    const metricDb={prepare(){return {bind:()=>({all:async()=>{metricCalls++;return {success:true,results:[],meta}}})}},batch(){throw Error('must stop before writes')}};
+    const before=metricCalls;
+    check((await gatewayCall('auth/session','GET',noBootstrap,undefined,{...initEnv,APP_NATIVE_BFF_DB:metricDb})).status===503&&metricCalls===before+1,'missing/oversize/unexpected write metrics stop before next query');
+   }
+   {
+   const budget=require('../scripts/app-native-production-init-budget.cjs'),planned=budget.plannedInitialBudget();
+   check(planned.reads===35328&&planned.writes===1152&&planned.workerRequests===226,'initial planned allocations including one recovery and five inspections');
+   check(planned.readMargin===14672&&planned.writeMargin===848&&planned.workerMargin===774&&!planned.accountQuotaVerified&&!planned.globalCapVerified&&!planned.deploymentAllowed,'plan cannot authorize deployment');
+   check(activeHtml.includes('data-budget-day="2026-12-01"')&&activeHtml.includes('reserveProductionRead(path)')&&activeHtml.includes('navigator.locks.request'),'production screen carries day-scoped read journal');
+   const vm=require('node:vm'),store=new Map(),localStorage={getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v)},document={body:{dataset:{budgetDay:'2026-12-01'}}},navigator={locks:{request:async(k,o,fn)=>{assert.equal(o.mode,'exclusive');return fn()}}};
+   const reserve=vm.runInNewContext(budget.browserReadJournalSource()+'\nreserveProductionRead',{localStorage,document,navigator});
+   for(let i=0;i<24;i++)await reserve('setup/status');
+   await assert.rejects(()=>reserve('setup/status'),/production_budget/);n++;
+   const reloaded=vm.runInNewContext(budget.browserReadJournalSource()+'\nreserveProductionRead',{localStorage,document,navigator});
+   await assert.rejects(()=>reloaded('setup/status'),/production_budget/);n++;
+   await reloaded('setup/lookup');await reloaded('setup/admin');
+   const keyBudget='zs-prod-init-read-budget-v1:2026-12-01';
+   check(JSON.parse(store.get(keyBudget))['setup/status']===24&&JSON.parse(store.get(keyBudget))['setup/lookup']===1&&!Object.hasOwn(JSON.parse(store.get(keyBudget)),'setup/admin'),'read attempts retained; write journal remains separate');
+   store.set(keyBudget,'invalid');await assert.rejects(()=>reserve('auth/session'),/production_budget/);n++;
+   const noLock=vm.runInNewContext(budget.browserReadJournalSource()+'\nreserveProductionRead',{localStorage,document,navigator:{}});
+   await assert.rejects(()=>noLock('auth/session'),/production_budget/);n++;
+   }
    const admin={operationId:'PROD-FIXTURE-ADMIN-01',expectedGeneration:0,displayName:'架空管理者',nameKana:'カクウ'};
    const opening={operationId:'PROD-FIXTURE-OPENING-01',expectedGeneration:1,openingDate:'2026-12-01',amountYen:0};
    check((await call('setup/admin','POST',h,admin,{...env,ZS_APP_PRODUCTION_SETUP_MODE:undefined})).status===404,'default-off setup');
@@ -180,6 +220,19 @@ async function runTests(assert,sources){
    check(empty.prepare('SELECT COUNT(*) AS n FROM ledger_rows WHERE kind=\'opening\' AND balance_yen=0 AND status=\'confirmed\'').get().n===1,'one zero opening');
    check(empty.prepare('SELECT COUNT(*) AS n FROM ledger_rows').get().n===1&&empty.prepare('SELECT COUNT(*) AS n FROM practices').get().n===0,'empty practice master');
    check(empty.prepare("SELECT COUNT(*) AS n FROM operation_audit WHERE operation IN ('setup.admin','setup.opening')").get().n===2,'two setup audit receipts');
+   // State replay: even an intentionally permissive mock provider cannot
+   // duplicate the already committed browser/state/session/audit transaction.
+   subject=owner;const repeatStart=await gatewayCall('auth/start'),repeatUrl=new URL(repeatStart.headers.get('location'));
+   nonce=repeatUrl.searchParams.get('nonce');challenge=repeatUrl.searchParams.get('code_challenge');
+   const repeatHeaders={cookie:cookie(repeatStart,'__Host-zs_app_browser')+'; '+cookie(repeatStart,'__Host-zs_prod_oidc_attempt')};
+   const repeatPath='auth/callback?code=fixture-code&state='+repeatUrl.searchParams.get('state');
+   check((await gatewayCall(repeatPath,'GET',repeatHeaders)).status===303,'owner callback once');
+   const committedCounts=authCounts();
+   check((await gatewayCall(repeatPath,'GET',repeatHeaders)).status===503&&JSON.stringify(authCounts())===JSON.stringify(committedCounts),'replayed callback leaves no additional rows');
+   while(authCounts()[2]<8)await login(owner,gatewayCall);
+   const capCounts=authCounts();
+   await login(owner,gatewayCall,503);n++;
+   check(JSON.stringify(authCounts())===JSON.stringify(capCounts),'global initial auth record cap rolls back');
    // Reserve, never elevate, only the confirmed initial owner with a recent
    // LIFF proof. Synthetic rows here are not production authentication.
    const memberId=empty.prepare('SELECT member_id FROM members WHERE active=1 AND is_admin=1').get().member_id;

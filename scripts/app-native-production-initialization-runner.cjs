@@ -4,9 +4,9 @@
 // caller must acquire the private target and independent LINE/receipt evidence.
 const {createExecutionGuard,targetCommitment,readVersionWitnessRecord,readActivationWitnessRecord}=require('./app-native-production-initialization-execution.cjs');
 const {validateProductionTarget,spec,prepareInitialIdentity}=require('./app-native-production-target.cjs');
-const {createTransport,buildClosedVersionRequest,verifySingleVersionInventory}=require('./app-native-production-initialization-transport.cjs');
+const {createTransport,buildClosedVersionRequest,verifySingleVersionInventory,resolveInitialVersion}=require('./app-native-production-initialization-transport.cjs');
 const {createReadOnlyFetch}=require('./app-native-production-initialization-inspect.cjs');
-const {collectQuota,verifyCombinedQuota,createSchemaInspector,prepareClosedDeployment}=require('./app-native-production-initialization-preflight.cjs');
+const {collectQuota,verifyCombinedQuota,verifyOperationQuota,collectInitialWorkerQuota,createInitialWorkerSchemaInspector,createSchemaInspector,prepareClosedDeployment}=require('./app-native-production-initialization-preflight.cjs');
 const {buildPlan}=require('./app-native-production-schema.cjs');
 const {buildVersionWitness,verifyVersionWitness,assertInitializationWindow,prepareInitializationPackage,buildActivationWitness,verifyActivationWitness,deploymentCommitment,closedPackage}=require('./app-native-production-initialization-package.cjs');
 const fail=c=>{throw Error('PRODUCTION_INIT_RUNNER_NO_GO_'+c)};
@@ -186,8 +186,8 @@ function createExecutor(operation,{env,event,privateTarget,expectedTarget,ownerL
     return line;
    },
    verifyReceipt:async({target:t})=>(await verifyReceipt({target:t}))===true,
-   readQuota:()=>collectQuota({account:target.accountId,token:env.ZS_APP_PROD_ANALYTICS_TOKEN,fetcher:gate.read,clock}),
-   inspectSchema:inspector
+   readQuota:()=>confirmed&&versionOnly?collectInitialWorkerQuota({env,target,operation,guard,proveMain,readSurface:checkedSurface,fetcher:gate.read,clock}):collectQuota({account:target.accountId,token:env.ZS_APP_PROD_ANALYTICS_TOKEN,fetcher:gate.read,clock}),
+   inspectSchema:args=>args.initialQuota?createInitialWorkerSchemaInspector({env,target,operation,guard,proveMain,plan,fetcher,clock,report})(args):inspector(args)
   });
   if(versionOnly){
    if(!versionAttempted||putAttempted||!authorized||acknowledgedId===null||!versionRead||result?.state!=='closed-version-verified')fail('VERSION_UNCONFIRMED');
@@ -205,6 +205,67 @@ function createClosedVersionExecutor(args){return createExecutor('closed-version
 function createConfirmedClosedVersionExecutor({env,event,read,proveMain,fetcher,githubFetcher,clock,report}={}){
  return createExecutor('closed-version-create',{env,event,read,proveMain,fetcher,githubFetcher,clock,report,ownerLineUserId:env?.ZS_APP_PROD_OWNER_LINE_USER_ID,lineSecret:env?.ZS_APP_PROD_LINE_LOGIN_CHANNEL_SECRET,seed:env?.ZS_APP_PROD_KEY_SEED},true);
 }
+
+// Confirmed non-destructive recovery. Distinct permit and first-version
+// witness; never make a second recovery, never activate the predecessor.
+function createConfirmedRecoveryVersionExecutor({env,event,read,proveMain,fetcher=fetch,githubFetcher=fetch,clock=Date.now,report=()=>{}}={}){
+ const operation='recover-closed-version',approval='production-initialization-recover';
+ if(env?.GITHUB_ACTOR_ID!==ownerId||env.GITHUB_ACTOR!==owner||event?.sender?.id!==Number(ownerId)||event.sender.login!==owner||event?.inputs?.operation!==operation||env.ZS_APP_PROD_INITIALIZATION_APPROVAL!==approval||[read,proveMain,fetcher,githubFetcher,clock,report].some(v=>typeof v!=='function'))fail('RECOVERY_SCOPE');
+ const status=require('./app-native-production-initialization-config.cjs').configurationStatus(env);
+ if(Object.entries(status).some(([k,v])=>k!=='ZS_APP_PROD_TARGET_MANIFEST'&&v!=='present'))fail('CONFIRMED_CONFIG');
+ let attempted=false;
+ return async()=>{
+  if(attempted)fail('REPEAT_NO_RETRY');attempted=true;
+  const guard=await createExecutionGuard({env,event,proveMain,fetcher:githubFetcher,clock});
+  await guard.verifyPreparation({operation,targetHash:confirmedInfrastructureHash});
+  const oldWitness=await readVersionWitnessRecord({env,event,targetHash:confirmedInfrastructureHash,fetcher:githubFetcher,clock,requireImmediateSuccessor:true});
+  if(oldWitness.kind!=='zs-prod-closed-version-witness-v1'||oldWitness.predecessorVersionHash!==undefined||clock()<oldWitness.window.until*1000)fail('RECOVERY_WINDOW');
+  const prepared=await require('./app-native-production-metadata.cjs').supplyVersionInputs({env,read,proveMain,fetcher,githubFetcher,verifyPreparation:()=>guard.verifyPreparation({operation,targetHash:confirmedInfrastructureHash})});
+  if(prepared?.receiptMetadataVerified!==true||prepared.receiptHistoryVerified!==true||prepared.receiptLiveProbePerformed!==false||prepared.lineConsoleEvidenceVerified!==true||prepared.lineAuthenticationVerified!==false)fail('CONFIRMED_METADATA');
+  const target=Object.freeze({...prepared.expectedTarget}),input=prepared.privateTarget,seed=env.ZS_APP_PROD_KEY_SEED,ownerLineUserId=env.ZS_APP_PROD_OWNER_LINE_USER_ID,lineSecret=env.ZS_APP_PROD_LINE_LOGIN_CHANNEL_SECRET;
+  const targetHash=verifyPrivateInputs({env,privateTarget:input,expectedTarget:target,ownerLineUserId,lineSecret,seed});
+  if(targetHash!==confirmedInfrastructureHash)fail('CONFIRMED_TARGET');
+  const scope={operation,target};await guard.verify(scope);
+  const plan=buildPlan(),gate=createReadOnlyFetch(target.accountId,fetcher,plan);
+  const prefix='https://api.cloudflare.com/client/v4/accounts/'+target.accountId,versions=prefix+'/workers/workers/'+target.workerId+'/versions';
+  let inventory;try{const resp=await gate.read(versions+'?page=1&per_page=100',{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+env.ZS_APP_PROD_BOOTSTRAP_TOKEN,accept:'application/json'},signal:AbortSignal.timeout(15000)});if(!resp?.ok||resp.redirected!==false)fail('VERSION_INVENTORY');inventory=await resp.json()}catch{fail('VERSION_INVENTORY')}
+  const oldVersionId=resolveInitialVersion(inventory,oldWitness);
+  const args={input,line:prepared.line,ownerLineUserId,seed,lineSecret,mode:'active',read},oldPack=prepareInitializationPackage({...args,from:oldWitness.window.from,until:oldWitness.window.until,now:oldWitness.window.from*1000});
+  verifyVersionWitness(oldWitness,{pack:oldPack,revision:env.GITHUB_SHA,targetHash,versionId:oldVersionId,seed,runId:oldWitness.runId});
+  let authorized=false,posted=false,expectedBody=null,acknowledgedId=null,oldRead=false,newRead=false;
+  const scopedFetch=async(url,o)=>{
+   if(o?.redirect!=='manual')fail('HTTP_SCOPE');
+   if(o.method==='GET'&&o.body===undefined){
+    if(url===versions+'/'+oldVersionId){if(oldRead||posted)fail('HTTP_SCOPE');oldRead=true;return fetcher(url,o)}
+    if(acknowledgedId!==null&&url===versions+'/'+acknowledgedId){if(newRead||!posted)fail('HTTP_SCOPE');newRead=true;return fetcher(url,o)}
+    return gate.read(url,o);
+   }
+   if(o.method!=='POST'||url!==versions+'?deploy=false'||!authorized||!oldRead||posted||expectedBody===null||o.body!==expectedBody)fail('HTTP_SCOPE');
+   posted=true;expectedBody=null;
+   const response=await fetcher(url,o);
+   return {ok:response.ok,redirected:response.redirected,json:async()=>{const b=await response.json(),id=b?.result?.id;if(b?.success===true&&typeof id==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id)&&id!==oldVersionId)acknowledgedId=id;return b}};
+  };
+  const transport=createTransport(env,'version',{fetcher:scopedFetch,proveMain,now:clock,report,authorizeMutation:async a=>{if(a.operation!==operation||targetCommitment(a.target)!==targetHash)fail('MUTATION_SCOPE');await guard.consume(scope);authorized=true;return true}});
+  const checkSurface=async()=>{const s=await transport.surface(oldVersionId);if(s.workerId!==target.workerId||s.databaseId!==target.databaseId||s.publicEnabled!==false||s.previewEnabled!==false||s.routesEmpty!==true||s.cronEmpty!==true||s.evidence!=='closed-version-inventory')fail('RECOVERY_SURFACE');return s};
+  await checkSurface();
+  const q=await collectInitialWorkerQuota({env,target,operation,guard,proveMain,readSurface:checkSurface,fetcher:gate.read,clock});
+  const quotaScope={operation,revision:env.GITHUB_SHA,targetHash};
+  if(q.worker.state!=='NO_DATA')await require('./app-native-production-initialization-inspect.cjs').verifyEmptyPages({account:target.accountId,token:env.ZS_APP_PROD_BOOTSTRAP_TOKEN,fetcher:gate.read});
+  const assertScope=async()=>{verifyOperationQuota(q,clock(),quotaScope);if(await proveMain(env.GITHUB_SHA)!==true||await guard.verify(scope)!==true)fail('RECOVERY_SCOPE');verifyOperationQuota(q,clock(),quotaScope);return true};
+  const inspect=require('./app-native-production-initialization-evidence.cjs').createBoundedTargetInspector({plan,target,token:env.ZS_APP_PROD_BOOTSTRAP_TOKEN,fetcher,assertScope,clock});
+  const schema=await inspect();
+  if(schema.currentSchemaVerified!==true||schema.currentBusinessRowsVerified!==true||schema.rowsWritten!==0||schema.rowsRead>2048)fail('SCHEMA');
+  report('READ_METRICS',{reads:schema.rowsRead,writes:0});
+  await assertScope();
+  const now=clock(),from=Math.floor(now/1000),pack=prepareInitializationPackage({...args,from,until:from+1800,now});
+  if(pack.digest!==oldPack.digest)fail('RECOVERY_PACKAGE_CHANGED');
+  expectedBody=JSON.stringify(buildClosedVersionRequest(pack,target.workerId).body);
+  const result=await transport.recoverClosedVersion({pack,oldPack,oldWitness,oldVersionId,expectedTarget:target,quota:q,approval,seed});
+  if(!posted||!authorized||!oldRead||!newRead||acknowledgedId===null||result?.state!=='closed-version-verified')fail('VERSION_UNCONFIRMED');
+  return {...result,targetHash,window:pack.window,versionWitness:buildVersionWitness({pack,revision:env.GITHUB_SHA,targetHash,versionId:acknowledgedId,seed,runId:Number(env.GITHUB_RUN_ID),predecessorVersionHash:oldWitness.versionHash}),deploymentAllowed:false,publicationAllowed:false};
+ };
+}
+
 // Closed activation uses a different one-shot permit and only a previously
 // verified first version. The production wrapper reconstructs its private
 // manifest and authenticates the durable witness; injected inputs are offline.
@@ -255,18 +316,23 @@ function createLaterExecutor(operation,{env,event,read,proveMain,fetcher=fetch,g
   let response,inventory;
   try{response=await gate.read(versions+'?page=1&per_page=100',{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+env.ZS_APP_PROD_BOOTSTRAP_TOKEN,accept:'application/json'},signal:AbortSignal.timeout(15000)});
    if(!response?.ok||response.redirected!==false)fail('VERSION_INVENTORY');inventory=await response.json()}catch{fail('VERSION_INVENTORY')}
-  const versionId=inventory?.result?.[0]?.id;
-  verifySingleVersionInventory(inventory,versionId);
+  const versionId=resolveInitialVersion(inventory,witness);
   verifyVersionWitness(witness,{pack,revision:env.GITHUB_SHA,targetHash,versionId,seed,runId:witness.runId});
   if(!await proveMain(env.GITHUB_SHA))fail('MAIN_CHANGED');
   let q;
   if(!replace){
-   q=await collectQuota({account:target.accountId,token:env.ZS_APP_PROD_ANALYTICS_TOKEN,fetcher:gate.read,clock});
-   verifyCombinedQuota(q,clock());
+   q=confirmed?await collectInitialWorkerQuota({env,target,operation,guard,proveMain,fetcher:gate.read,clock,readSurface:async()=>{
+    // A separate GET-only instance checks the closed target before any
+    // exception is minted; actual mutation uses its existing scoped transport.
+    const probe=createTransport(env,pub?'publish':'activate',{fetcher:async(url,o)=>{if(o?.method!=='GET'||o.body!==undefined)fail('HTTP_SCOPE');return gate.read(url,o)},proveMain,now:clock,report,authorizeMutation:async()=>false});
+    return probe.surface(pub?null:versionId,pub?undefined:witness.predecessorVersionHash);
+   }}):await collectQuota({account:target.accountId,token:env.ZS_APP_PROD_ANALYTICS_TOKEN,fetcher:gate.read,clock});
+   verifyOperationQuota(q,clock(),{operation,revision:env.GITHUB_SHA,targetHash});
    const publicationAuthorization=pub?await guard.verifyPublicationSchema({target}):undefined;
-   const inspector=createSchemaInspector({env,fetcher:gate.read,proveMain,clock,report,plan,publicationAuthorization});
-   if((await inspector({quota:q.d1,databaseId:target.databaseId}))?.state!=='verified')fail('SCHEMA');
-   report('PREFLIGHT_VERIFIED',{d1Reads:q.d1.rowsRead,d1Writes:q.d1.rowsWritten,workerRequests:q.worker.requests});
+   const initial=confirmed; // both observed and NO_DATA use the same bounded schema plan
+   const inspector=initial?createInitialWorkerSchemaInspector({env,target,operation,guard,proveMain,plan,fetcher,clock,report}):createSchemaInspector({env,fetcher:gate.read,proveMain,clock,report,plan,publicationAuthorization});
+   if((await inspector({quota:q.d1,databaseId:target.databaseId,...(initial?{initialQuota:q}:{})}))?.state!=='verified')fail('SCHEMA');
+   report('PREFLIGHT_VERIFIED',{d1Reads:q.d1.rowsRead,d1Writes:q.d1.rowsWritten,workerRequests:q.worker.requests,workerState:q.worker.state||'observed'});
   }
   let authorized=false,mutationAttempted=false,versionRead=false,contentReads=0,deploymentReads=0;
   const exactBody=JSON.stringify({strategy:'percentage',versions:[{version_id:versionId,percentage:100}]}),patchBody=JSON.stringify({subdomain:{enabled:true,previews_enabled:false}});
@@ -377,4 +443,4 @@ function createRouteCloseExecutor({env,event,proveMain,fetcher=fetch,githubFetch
 function createConfirmedRouteCloseExecutor({env,event,proveMain,fetcher,githubFetcher,clock,report}={}){
  return createRouteCloseExecutor({env,event,proveMain,fetcher,githubFetcher,clock,report},true);
 }
-module.exports={verifyPrivateInputs,createClosedUploadExecutor,createClosedVersionExecutor,createConfirmedClosedVersionExecutor,createClosedActivationExecutor,createConfirmedClosedActivationExecutor,createPublicationExecutor,createConfirmedPublicationExecutor,createReplacementExecutor,createConfirmedReplacementExecutor,createRouteCloseExecutor,createConfirmedRouteCloseExecutor,buildPrivateManifest,prepareConfirmedPrivateManifest,verifyReceiptSource,verifyRecordedEvidence,readRecordedEvidence};
+module.exports={verifyPrivateInputs,createClosedUploadExecutor,createClosedVersionExecutor,createConfirmedClosedVersionExecutor,createConfirmedRecoveryVersionExecutor,createClosedActivationExecutor,createConfirmedClosedActivationExecutor,createPublicationExecutor,createConfirmedPublicationExecutor,createReplacementExecutor,createConfirmedReplacementExecutor,createRouteCloseExecutor,createConfirmedRouteCloseExecutor,buildPrivateManifest,prepareConfirmedPrivateManifest,verifyReceiptSource,verifyRecordedEvidence,readRecordedEvidence};

@@ -123,15 +123,16 @@ function prepareInitialIdentity(input,line,secret){
 function prepareProductionInitializationSources(input,sources,screenSource){
  const c=prepareProductionSources(input,sources),target=c.target;
  let auth=replaceExact(c.auth,"function config(env,request){","function config(env,request){\n if(!/^[a-f0-9]{64}$/.test(env?.PHASE39_BOOTSTRAP_SUB_SHA256||''))deny(503,'unavailable');");
- auth=replaceExact(auth,"return {developerEnabled:developerEnabled(env),","return {productionOwnerHash:env.PHASE39_BOOTSTRAP_SUB_SHA256,developerEnabled:developerEnabled(env),");
+ auth=replaceExact(auth,"return {developerEnabled:developerEnabled(env),","return {productionOwnerHash:env.PHASE39_BOOTSTRAP_SUB_SHA256,productionRevision:env.ZS_APP_PRODUCTION_REVISION,productionFrom:env.ZS_APP_PROD_INIT_FROM,productionUntil:env.ZS_APP_PROD_INIT_UNTIL,developerEnabled:developerEnabled(env),");
  const issue=" const session=random(),sessionHash=await digest(session),csrf=await csrfFor(session);";
  auth=replaceExact(auth,issue," if(!eq(await digest(claims.sub),c.productionOwnerHash))deny(403,'forbidden');\n"+issue);
  auth=replaceExact(auth," if(!SUB.test(sub))deny(401,'unauthorized');"," if(!SUB.test(sub))deny(401,'unauthorized');\n if(source!=='oidc'||!eq(await digest(sub),c.productionOwnerHash))deny(403,'forbidden');");
  // Only after the existing OIDC owner session and CSRF checks, pass the
  // server-only bootstrap credential to the existing setup helper.
  auth=replaceExact(auth,"   const args={db:sessionBoundDb(c,s,clock),env,request:req,subject:s.sub};","   if(req.headers.has('x-setup-authorization'))deny(403,'forbidden');\n   const authorized=new Request(c.origin,{headers:{'x-setup-authorization':env.PHASE39_BOOTSTRAP_KEY}});\n   const args={db:sessionBoundDb(c,s,clock),env,request:authorized,subject:s.sub};");
- let screen=replaceExact(screenSource,"export function renderSetupPage(nonce){","export function renderSetupPage(nonce,mode){\n if(!['active','recovery'].includes(mode))throw Error('INITIALIZATION_MODE');");
- screen=replaceExact(screen,"<body><main><h1>全力☆スマッシュ 初期設定</h1>","<body data-recovery=\"'+(mode==='recovery'?'true':'false')+'\"><main><h1>全力☆スマッシュ 初期設定</h1>");
+ auth=require('./app-native-production-init-oidc-source.cjs').prepareOwnerOidc(auth,target,replaceExact);
+ let screen=replaceExact(screenSource,"export function renderSetupPage(nonce){","export function renderSetupPage(nonce,mode,budgetDay){\n if(!['active','recovery'].includes(mode)||!/^\\d{4}-\\d{2}-\\d{2}$/.test(budgetDay||''))throw Error('INITIALIZATION_MODE');");
+ screen=replaceExact(screen,"<body><main><h1>全力☆スマッシュ 初期設定</h1>","<body data-recovery=\"'+(mode==='recovery'?'true':'false')+'\" data-budget-day=\"'+budgetDay+'\"><main><h1>全力☆スマッシュ 初期設定</h1>");
  screen=replaceExact(screen,"const editing=!!state","const editing=document.body.dataset.recovery!=='true'&&!!state");
  screen=replaceExact(screen,"検証専用です。実際のサークル残高は入力しないでください。","本番の初期設定専用です。承認済みの管理者本人のみ操作できます。");
  screen=replaceExact(screen,"認証画面に戻り、VivaldiでLINE本人認証を行ってください。","認証画面に戻り、LINE本人認証を行ってください。");
@@ -143,9 +144,11 @@ function prepareProductionInitializationSources(input,sources,screenSource){
  // Preserve the setup workflow, without a user-entered key.
  screen=replaceExact(screen,",key=by('key')","");
  screen=replaceExact(screen,"fields.disabled=!editing;key.disabled=busy||!!intent||review||!!acknowledged||ticket?.operation==='setup.opening';","fields.disabled=!editing;");
- screen=replaceExact(screen,"async function api(path,body,secret=''){","async function api(path,body){");
+ screen=replaceExact(screen,"async function api(path,body,secret=''){",require("./app-native-production-init-budget.cjs").browserReadJournalSource()+"\n async function api(path,body){\n  await reserveProductionRead(path);");
  screen=replaceExact(screen,"  if(secret)headers['x-setup-authorization']=secret;\n","");
  screen=replaceExact(screen,",key.value","",3);
+ screen=replaceExact(screen,"}catch(e){message('error','状態を確認できません。保存せず、認証画面または状態確認へ戻ってください。');}","}catch(e){message('error',e?.message==='production_budget'?'初期設定の安全な確認回数の上限または記録機能に達しました。再試行せず担当者に連絡してください。':'状態を確認できません。保存せず、認証画面または状態確認へ戻ってください。');}");
+ screen=replaceExact(screen,"}catch{message('error','照合できません。再登録せず、同じ操作を照合するか管理者に確認してください。');}","}catch(e){message('error',e?.message==='production_budget'?'確認予算を超えたか記録を保持できません。再登録せず担当者に連絡してください。':'照合できません。再登録せず、同じ操作を照合するか管理者に確認してください。');}");
  screen=replaceExact(screen,"初期設定の許可を確認できません。登録済みの初期設定許可コードを貼り付けて「状態確認」を押してください。","初期設定の許可を確認できません。LINE本人認証と設定状態を確認してください。");
  screen=replaceExact(screen,"state=v;key.hidden=v.state!=='uninitialized';by('keyLabel').hidden=key.hidden;\n   if(key.hidden)key.value='';","state=v;");
  screen=replaceExact(screen,"ticket=null;intent=null;key.value='';","ticket=null;intent=null;");
@@ -159,7 +162,7 @@ function prepareProductionInitializationSources(input,sources,screenSource){
  "const safe={'cache-control':'no-store','referrer-policy':'no-referrer','x-content-type-options':'nosniff','x-frame-options':'DENY'};",
  "const reply=(status,error)=>new Response(JSON.stringify({ok:false,error}),{status,headers:{...safe,'content-type':'application/json; charset=utf-8'}});",
  "const allowed=new Map([['/d1-app/','GET'],['/d1-app/setup/','GET'],[P+'auth/start','GET'],[P+'auth/callback','GET'],[P+'auth/session','GET'],[P+'auth/logout','POST'],[P+'setup/status','GET'],[P+'setup/admin','POST'],[P+'setup/opening','POST'],[P+'setup/lookup','POST']]);",
- "const keys=['APP_NATIVE_BFF_ENABLED','APP_NATIVE_BUSINESS_ENABLED','APP_NATIVE_SETUP_ENABLED','APP_NATIVE_BFF_DB','APP_NATIVE_BFF_ORIGIN','LINE_LOGIN_CHANNEL_ID','APP_NATIVE_LINE_CHANNEL_SECRET','APP_NATIVE_AUTH_KEY_HEX','APP_NATIVE_AUDIT_HMAC_KEY','PHASE39_BOOTSTRAP_KEY','PHASE39_BOOTSTRAP_SUB_SHA256','ZS_APP_PRODUCTION_REVISION','ZS_APP_PRODUCTION_SETUP_MODE'];",
+ "const keys=['APP_NATIVE_BFF_ENABLED','APP_NATIVE_BUSINESS_ENABLED','APP_NATIVE_SETUP_ENABLED','APP_NATIVE_BFF_DB','APP_NATIVE_BFF_ORIGIN','LINE_LOGIN_CHANNEL_ID','APP_NATIVE_LINE_CHANNEL_SECRET','APP_NATIVE_AUTH_KEY_HEX','APP_NATIVE_AUDIT_HMAC_KEY','PHASE39_BOOTSTRAP_KEY','PHASE39_BOOTSTRAP_SUB_SHA256','ZS_APP_PRODUCTION_REVISION','ZS_APP_PRODUCTION_SETUP_MODE','ZS_APP_PROD_INIT_FROM','ZS_APP_PROD_INIT_UNTIL'];",
  "const html=(body,nonce)=>new Response(body,{headers:{...safe,'content-type':'text/html; charset=utf-8','content-security-policy':\"default-src 'none'; script-src 'nonce-\"+nonce+\"'; style-src 'nonce-\"+nonce+\"'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'\"}});",
  "export async function handleProductionInitialization(req,env,options={}){",
  " try{",
@@ -180,12 +183,11 @@ function prepareProductionInitializationSources(input,sources,screenSource){
  "  if(rate?.success===false)return reply(429,'rate_limited');if(rate?.success!==true)return reply(503,'unavailable');",
  "  const db=env.APP_NATIVE_BFF_DB;",
  "  if(!db||typeof db.prepare!=='function'||typeof db.batch!=='function')return reply(503,'unavailable');",
- "  const marker=await db.prepare('SELECT marker FROM '+TARGET.markerTable+' WHERE marker=? AND auth_only=1').bind(TARGET.marker).first();",
- "  if(marker?.marker!==TARGET.marker)return reply(503,'unavailable');",
+ "  // Anonymous HTML and OIDC start/callback do not query D1. The generated BFF checks the marker after owner verification.",
  "  const clean=Object.freeze(Object.fromEntries(keys.map(k=>[k,env[k]])));",
  "  const nonce=crypto.randomUUID();",
  "  if(u.pathname==='/d1-app/')return html('<!doctype html><html lang=\"ja\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>全力☆スマッシュ 初期設定</title><main><h1>全力☆スマッシュ 初期設定</h1><p>承認済み管理者本人専用。通常機能は利用できません。</p><p><a href=\"/d1-app/v1/auth/start?mode=browser\">LINE本人認証</a></p><p><a href=\"/d1-app/setup/\">初期設定・結果照合</a></p></main></html>',nonce);",
- "  if(u.pathname==='/d1-app/setup/')return html(renderSetupPage(nonce,mode),nonce);",
+ "  if(u.pathname==='/d1-app/setup/')return html(renderSetupPage(nonce,mode,new Date(Number(from)*1000).toISOString().slice(0,10)),nonce);",
  "  return await handleAppNativeWorker(req,clean,{fetchImpl:options.fetchImpl,clock:options.clock});",
  " }catch{return reply(503,'unavailable');}",
  "}",

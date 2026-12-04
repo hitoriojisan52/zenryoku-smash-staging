@@ -49,6 +49,21 @@ const now=Date.parse('2026-12-03T00:00:00Z'),from=now/1000,seed='s'.repeat(64),l
  for(const time of [now-1000,now+1800000,NaN])reject(()=>assertInitializationWindow(pack,time,'activate'));
  reject(()=>assertInitializationWindow({...pack,window:{from,until:from+1801}},now,'create'));
  reject(()=>assertInitializationWindow({...pack,metadata:{...pack.metadata,bindings:pack.metadata.bindings.filter(b=>b.name!=='ZS_APP_PROD_INIT_UNTIL')}},now,'activate'));
+
+ const recoveredId='dddddddd-dddd-dddd-dddd-dddddddddddd';
+ const recoveredPack=prepareInitializationPackage({...args,from:from+1801,until:from+3601,now:now+1801000});
+ const v2args={...vwArgs,pack:recoveredPack,versionId:recoveredId,runId:124,predecessorVersionHash:witness.versionHash};
+ const v2=buildVersionWitness(v2args);
+ eq(v2.kind,'zs-prod-recovered-version-witness-v2');eq(v2.predecessorVersionHash,witness.versionHash);eq(verifyVersionWitness(v2,v2args),true);
+ reject(()=>verifyVersionWitness({...v2,predecessorVersionHash:'e'.repeat(64)},v2args));
+ reject(()=>buildVersionWitness({...v2args,predecessorVersionHash:v2.versionHash}));
+ const transport=require('../scripts/app-native-production-initialization-transport.cjs');
+ const first={id:vwArgs.versionId,number:1,urls:[]},second={id:recoveredId,number:2,urls:[]},inventory={success:true,result:[first,second],result_info:{page:1,count:2,total_count:2,total_pages:1,per_page:100}};
+ eq(transport.resolveInitialVersion(inventory,v2),recoveredId);
+ eq(transport.resolveInitialVersion({...inventory,result:[second,first]},v2),recoveredId);
+ reject(()=>transport.resolveInitialVersion(inventory,witness));
+ for(const bad of [{...inventory,result:[first]},{...inventory,result:[first,second,{...second,id:'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee'}]},{...inventory,result:[{...first,number:2},second]},{...inventory,result:[{...first,urls:['https://unexpected.invalid']},second]},{...inventory,result_info:{page:1,count:2}},{...inventory,result_info:{...inventory.result_info,total_pages:2}}])reject(()=>transport.resolveInitialVersion(bad,v2));
+ reject(()=>transport.resolveInitialVersion(inventory,{...v2,predecessorVersionHash:'a'.repeat(64)}));
  const awArgs={versionWitness:witness,deploymentHash:deploymentCommitment('eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee'),seed,runId:124};
  const aw=buildActivationWitness(awArgs);
  eq(verifyActivationWitness(aw,awArgs),true);

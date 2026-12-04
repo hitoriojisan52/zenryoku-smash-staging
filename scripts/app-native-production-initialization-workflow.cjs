@@ -8,6 +8,7 @@ const {ordinaryQuotaFailureCode}=require('./d1-quota-preflight.cjs');
 const operations=Object.freeze({
  'initial-read-evidence':require('./app-native-production-initialization-evidence.cjs').createConfirmedInitialReadEvidenceExecutor,
  'closed-version-create':r.createConfirmedClosedVersionExecutor,
+ 'recover-closed-version':r.createConfirmedRecoveryVersionExecutor,
  'closed-version-deploy':r.createConfirmedClosedActivationExecutor,
  'publish-initialization':r.createConfirmedPublicationExecutor,
  'close-route':r.createConfirmedRouteCloseExecutor,
@@ -17,10 +18,11 @@ const fail=()=>{throw Error('PRODUCTION_INIT_WORKFLOW_NO_GO_SCOPE')};
 function choose(env,event){
  if(!env||env.GITHUB_ACTIONS!=='true'||env.RUNNER_ENVIRONMENT!=='github-hosted'||env.GITHUB_REPOSITORY!=='hitoriojisan52/zenryoku-smash-staging'||env.GITHUB_REF!=='refs/heads/main'||env.GITHUB_EVENT_NAME!=='workflow_dispatch'||env.GITHUB_JOB!=='execute'||env.GITHUB_RUN_ATTEMPT!=='1'||env.GITHUB_SHA!==env.ZS_APP_PROD_EXPECTED_SHA||!Object.hasOwn(operations,event?.inputs?.operation)||event.inputs.approval!==env.ZS_APP_PROD_INITIALIZATION_APPROVAL)fail();
  const op=event.inputs.operation;
- const approval=op==='initial-read-evidence'?'production-initialization-read-evidence':op==='publish-initialization'?'production-initialization-publish':(['close-route','replace-closed'].includes(op)?'production-initialization-close':'production-initialization-deploy');
+ const approval=op==='initial-read-evidence'?'production-initialization-read-evidence':op==='recover-closed-version'?'production-initialization-recover':op==='publish-initialization'?'production-initialization-publish':(['close-route','replace-closed'].includes(op)?'production-initialization-close':'production-initialization-deploy');
  if(!/^[0-9a-f]{40}$/.test(env.GITHUB_SHA||'')||event.inputs.expected_sha!==env.GITHUB_SHA||event.inputs.approval!==approval||env.GITHUB_ACTOR_ID!=='357278270'||env.GITHUB_ACTOR!=='hitoriojisan52'||event.sender?.id!==357278270||event.sender?.login!=='hitoriojisan52'||event.repository?.id!==1459765623||event.repository?.full_name!==env.GITHUB_REPOSITORY||!['main','refs/heads/main'].includes(event.ref))fail();
- if(!/^[1-9][0-9]*$/.test(event.inputs.approval_record||'')||['closed-version-deploy','publish-initialization','replace-closed'].includes(op)&&!/^[1-9][0-9]*$/.test(event.inputs.witness_record||'')||op==='publish-initialization'&&(event.inputs.owner_ready!=='true'||!/^[1-9][0-9]*$/.test(event.inputs.closure_record||'')))fail();
+ if(!/^[1-9][0-9]*$/.test(event.inputs.approval_record||'')||['recover-closed-version','closed-version-deploy','publish-initialization','replace-closed'].includes(op)&&!/^[1-9][0-9]*$/.test(event.inputs.witness_record||'')||op==='publish-initialization'&&(event.inputs.owner_ready!=='true'||!/^[1-9][0-9]*$/.test(event.inputs.closure_record||'')))fail();
  if(op==='initial-read-evidence'&&(event.inputs.witness_record||event.inputs.closure_record||event.inputs.owner_ready==='true'))fail();
+ if(op==='recover-closed-version'&&(event.inputs.closure_record||event.inputs.owner_ready==='true'))fail();
  return operations[op];
 }
 const allowed=new Set(['PLAN','TARGET','QUOTA','QUOTA_STOP','READ_METRICS','VERIFIED','PREFLIGHT_VERIFIED','VERSION_INVENTORY_STATUS','NEVER_DEPLOYED_SURFACE_VERIFIED','VERSION_ONLY_INTENT','VERSION_ONLY_ACK','CLOSED_VERSION_VERIFIED','CONFIRMED_METADATA_VERIFIED','CLOSED_ACTIVATION_INTENT','CLOSED_ACTIVATION_ACK','CLOSED_ACTIVATION_VERIFIED','INITIALIZATION_PUBLICATION_INTENT','INITIALIZATION_PUBLICATION_ACK','INITIALIZATION_PUBLICATION_VERIFIED','CLOSE_ROUTE_INTENT','WORKERS_DEV_ROUTE_CLOSED','CLOSED_REPLACEMENT_INTENT','CLOSED_REPLACEMENT_VERIFIED']);
@@ -29,6 +31,10 @@ function safePhase(name,data){
  const fields={PLAN:['tables','objects','statements'],TARGET:['numTables'],QUOTA:['rowsRead','rowsWritten'],READ_METRICS:['reads','writes'],VERIFIED:['tables','objects','businessRows','seedRows'],PREFLIGHT_VERIFIED:['d1Reads','d1Writes','workerRequests']};
  const safe={};
  for(const k of fields[name]||[])if(Number.isSafeInteger(data?.[k])&&data[k]>=0)safe[k]=data[k];
+ if(name==='PREFLIGHT_VERIFIED'&&['NO_DATA','observed'].includes(data?.workerState)){
+  safe.workerState=data.workerState;
+  if(data.workerState==='NO_DATA')delete safe.workerRequests; // do not log a fabricated zero
+ }
  if(name==='READ_METRICS')for(const k of ['reads','writes'])if(Number.isSafeInteger(data?.cumulative?.[k])&&data.cumulative[k]>=0)safe['cumulative_'+k]=data.cumulative[k];
  return 'PRODUCTION_INIT_PHASE '+name+(Object.keys(safe).length?' '+JSON.stringify(safe):'');
 }

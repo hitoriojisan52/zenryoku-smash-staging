@@ -5,7 +5,7 @@
 const {spec}=require('./app-native-production-target.cjs');
 const {closedPackage,nextDeploymentAction,assertInitializationWindow,verifyVersionWitness,verifyActivationWitness,deploymentCommitment}=require('./app-native-production-initialization-package.cjs');
 const {targetCommitment}=require('./app-native-production-initialization-execution.cjs');
-const {verifyCombinedQuota}=require('./app-native-production-initialization-preflight.cjs');
+const {verifyCombinedQuota,verifyOperationQuota}=require('./app-native-production-initialization-preflight.cjs');
 const fail=c=>{throw Error('PRODUCTION_INIT_TRANSPORT_NO_GO_'+c)};
 const hex32=v=>typeof v==='string'&&/^[a-f0-9]{32}$/.test(v);
 const sha=v=>typeof v==='string'&&/^[a-f0-9]{40}$/.test(v);
@@ -92,6 +92,28 @@ function verifySingleVersionInventory(v,versionId){
  return true;
 }
 
+
+// A recovered initial version must coexist with exactly one known expired
+// predecessor. The complete inventory, not API result ordering, selects it.
+// Ordinary first-version checks are unchanged.
+const versionHash=id=>require('node:crypto').createHash('sha256').update('zs-prod-version-v1\n'+id).digest('hex');
+function verifyInitialVersionInventory(v,versionId,predecessorVersionHash){
+ if(predecessorVersionHash===undefined)return verifySingleVersionInventory(v,versionId);
+ const i=v?.result_info;
+ if(!uuid(versionId)||!/^[a-f0-9]{64}$/.test(predecessorVersionHash)||v?.success!==true||!Array.isArray(v.result)||v.result.length!==2||!isObject(i)||new Set(v.result.map(x=>x?.id)).size!==2||v.result.some(x=>!uuid(x?.id)||x.urls!==undefined&&(!Array.isArray(x.urls)||x.urls.length!==0)))fail('RECOVERY_INVENTORY');
+ const allowed={page:n=>n===1,count:n=>n===2,total_count:n=>n===2,total_pages:n=>n===1,per_page:n=>Number.isSafeInteger(n)&&n>=2&&n<=100};
+ if(Object.entries(allowed).some(([k,ok])=>Object.hasOwn(i,k)&&!ok(i[k]))||!(i.total_count===2||i.total_pages===1&&i.page===1&&i.count===2))fail('RECOVERY_INVENTORY');
+ const current=v.result.find(x=>x.id===versionId),previous=v.result.find(x=>x.id!==versionId);
+ if(current?.number!==2||previous?.number!==1||versionHash(previous.id)!==predecessorVersionHash||versionHash(versionId)===predecessorVersionHash)fail('RECOVERY_INVENTORY');
+ return true;
+}
+function resolveInitialVersion(v,witness){
+ if(!Array.isArray(v?.result)||typeof witness?.versionHash!=='string')fail('VERSION_INVENTORY_AFTER');
+ const hits=v.result.filter(x=>uuid(x?.id)&&versionHash(x.id)===witness.versionHash);
+ if(hits.length!==1)fail('VERSION_INVENTORY_AFTER');
+ const id=hits[0].id;verifyInitialVersionInventory(v,id,witness.predecessorVersionHash);return id;
+}
+
 // Beta version creation has a separate JSON representation. Never copy
 // undocumented legacy upload fields into it or make a deployment implicitly.
 // This helper is pure. The separate version transport below has no live entrypoint.
@@ -107,8 +129,8 @@ function buildClosedVersionRequest(pack,workerId){
  });
  return {path:'/workers/workers/'+workerId+'/versions?deploy=false',body:{main_module:pack.main,compatibility_date:pack.metadata.compatibility_date,bindings:structuredClone(pack.metadata.bindings),cache_options:{enabled:false},modules}};
 }
-function verifyClosedVersionReadback({version,versionId,pack,worker,workerId}={}){
- if(!uuid(versionId)||version?.id!==versionId||version.number!==1||!Array.isArray(version.urls)||version.urls.length!==0||worker?.id!==workerId||worker.name!==spec.worker||worker.deployed_on!==null||worker.subdomain?.enabled!==false||worker.subdomain?.previews_enabled!==false)fail('VERSION_CLOSURE');
+function verifyClosedVersionReadback({version,versionId,pack,worker,workerId,number=1}={}){
+ if(!uuid(versionId)||version?.id!==versionId||![1,2].includes(number)||version.number!==number||!Array.isArray(version.urls)||version.urls.length!==0||worker?.id!==workerId||worker.name!==spec.worker||worker.deployed_on!==null||worker.subdomain?.enabled!==false||worker.subdomain?.previews_enabled!==false)fail('VERSION_CLOSURE');
  const req=buildClosedVersionRequest(pack,workerId).body;
  if(version.main_module!==req.main_module||version.compatibility_date!==req.compatibility_date||version.cache_options?.enabled!==false||!Array.isArray(version.modules)||version.modules.length!==req.modules.length||new Set(version.modules.map(m=>m.name)).size!==version.modules.length||version.modules.some(m=>!req.modules.some(e=>e.name===m.name&&e.content_type===m.content_type&&e.content_base64===m.content_base64)))fail('VERSION_CONTENT');
  if(!Array.isArray(version.bindings))fail('VERSION_BINDINGS');
@@ -173,9 +195,10 @@ function createTransport(env,mode,{fetcher=fetch,proveMain,authorizeMutation,rea
   if(!isObject(actual.subdomain)||typeof actual.subdomain.enabled!=='boolean'||typeof actual.subdomain.previews_enabled!=='boolean')fail('SUBDOMAIN');
   return {workerId:w.id,databaseId:d.uuid,actual};
  }
- async function surface(expectedVersionId=null){
+ async function surface(expectedVersionId=null,predecessorVersionHash=undefined){
   const {workerId,databaseId,actual}=await targetIdentity();
   if(expectedVersionId!==null&&(!['version','activate'].includes(mode)||!uuid(expectedVersionId)))fail('VERSION_SCOPE');
+  if(predecessorVersionHash!==undefined&&(expectedVersionId===null||!/^[a-f0-9]{64}$/.test(predecessorVersionHash)))fail('VERSION_SCOPE');
   const beforeVersion=mode==='version'||mode==='activate'&&expectedVersionId!==null;
   if((beforeVersion||mode==='activate')&&(actual.subdomain.enabled!==false||actual.subdomain.previews_enabled!==false||actual.observability?.enabled!==false||actual.logpush!==false)||beforeVersion&&actual.deployed_on!==null)fail('VERSION_CLOSURE');
   if((mode==='activate'&&!beforeVersion||mode==='publish')&&(typeof actual.deployed_on!=='string'||!Number.isFinite(Date.parse(actual.deployed_on))))fail('DEPLOYMENT_UNCONFIRMED');
@@ -197,7 +220,7 @@ function createTransport(env,mode,{fetcher=fetch,proveMain,authorizeMutation,rea
   if(matching.length===0){
    const v=await json('GET','/workers/workers/'+workerId+'/versions?page=1&per_page=100');
    if(beforeVersion&&expectedVersionId!==null){
-    verifySingleVersionInventory(v,expectedVersionId);
+    verifyInitialVersionInventory(v,expectedVersionId,predecessorVersionHash);
     return {workerId,databaseId,publicEnabled:false,previewEnabled:false,routesEmpty:true,cronEmpty:true,empty:false,settings:null,secrets:null,worker:actual,evidence:'closed-version-inventory'};
    }
    const evidence=inspectVersionInventory(v);
@@ -256,14 +279,14 @@ function createTransport(env,mode,{fetcher=fetch,proveMain,authorizeMutation,rea
  async function createClosedVersion({pack,observed,quota,approval}={}){
   if(mode!=='version'||nextDeploymentAction({mode:'deploy',revision:c.revision,observed,approval,quota:quota?.d1,now:now()})!=='upload-initialization-closed-route')fail('VERSION_SCOPE');
   if(versionAttempted)fail('VERSION_REPEAT_NO_RETRY');versionAttempted=true;
-  verifyCombinedQuota(quota,now());
+  verifyOperationQuota(quota,now(),{operation:'closed-version-create',revision:c.revision,targetHash:targetCommitment({accountId:c.account,workerId:observed.workerId,databaseId:observed.databaseId})});
   const prior=await surface();
   if(!prior.empty||prior.evidence!=='never-deployed-version-inventory'||prior.workerId!==observed.workerId||prior.databaseId!==observed.databaseId)fail('TARGET_CHANGED');
   const d1=pack?.metadata?.bindings?.filter(b=>b.type==='d1');
   if(!Array.isArray(d1)||d1.length!==1||d1[0].name!=='APP_NATIVE_BFF_DB'||d1[0].id!==prior.databaseId)fail('PACKAGE_TARGET');
   const candidate=buildClosedVersionRequest(pack,prior.workerId);
-  await assertMain();verifyCombinedQuota(quota,now());assertInitializationWindow(pack,now(),'create');
-  await authorize('closed-version-create',prior);await assertMain();verifyCombinedQuota(quota,now());assertInitializationWindow(pack,now(),'create');
+  await assertMain();verifyOperationQuota(quota,now(),{operation:'closed-version-create',revision:c.revision,targetHash:targetCommitment({accountId:c.account,workerId:observed.workerId,databaseId:observed.databaseId})});assertInitializationWindow(pack,now(),'create');
+  await authorize('closed-version-create',prior);await assertMain();verifyOperationQuota(quota,now(),{operation:'closed-version-create',revision:c.revision,targetHash:targetCommitment({accountId:c.account,workerId:observed.workerId,databaseId:observed.databaseId})});assertInitializationWindow(pack,now(),'create');
   report('VERSION_ONLY_INTENT');
   const r=await json('POST',candidate.path,candidate.body);
   const id=r.result?.id;
@@ -278,6 +301,36 @@ function createTransport(env,mode,{fetcher=fetch,proveMain,authorizeMutation,rea
   return verified;
  }
 
+
+ // Separate recovery: only a proven expired, never-deployed first version
+ // can be followed by one new non-deploying version. No DELETE/PUT/retry.
+ async function recoverClosedVersion({pack,oldPack,oldWitness,oldVersionId,expectedTarget,quota,approval,seed}={}){
+  if(mode!=='version'||approval!=='production-initialization-recover'||oldWitness?.kind!=='zs-prod-closed-version-witness-v1'||oldWitness.predecessorVersionHash!==undefined||!uuid(oldVersionId)||expectedTarget?.accountId!==c.account)fail('RECOVERY_SCOPE');
+  if(versionAttempted)fail('VERSION_REPEAT_NO_RETRY');versionAttempted=true;
+  const targetHash=targetCommitment(expectedTarget),scope={operation:'recover-closed-version',revision:c.revision,targetHash};
+  verifyVersionWitness(oldWitness,{pack:oldPack,revision:c.revision,targetHash,versionId:oldVersionId,seed,runId:oldWitness.runId});
+  if(now()<oldWitness.window.until*1000||pack?.window?.from<oldWitness.window.until||pack.digest!==oldPack.digest)fail('RECOVERY_WINDOW');
+  verifyOperationQuota(quota,now(),scope);assertInitializationWindow(pack,now(),'create');
+  const prior=await surface(oldVersionId);
+  if(prior.workerId!==expectedTarget.workerId||prior.databaseId!==expectedTarget.databaseId||prior.evidence!=='closed-version-inventory')fail('TARGET_CHANGED');
+  const old=await read('/workers/workers/'+prior.workerId+'/versions/'+oldVersionId);
+  verifyClosedVersionReadback({version:old,versionId:oldVersionId,pack:oldPack,worker:prior.worker,workerId:prior.workerId});
+  const d1=pack.metadata.bindings.filter(b=>b.type==='d1');
+  if(d1.length!==1||d1[0].name!=='APP_NATIVE_BFF_DB'||d1[0].id!==prior.databaseId)fail('PACKAGE_TARGET');
+  const candidate=buildClosedVersionRequest(pack,prior.workerId);
+  await assertMain();verifyOperationQuota(quota,now(),scope);assertInitializationWindow(pack,now(),'create');
+  await authorize('recover-closed-version',prior);await assertMain();verifyOperationQuota(quota,now(),scope);assertInitializationWindow(pack,now(),'create');
+  report('VERSION_ONLY_INTENT');
+  const r=await json('POST',candidate.path,candidate.body),id=r.result?.id;
+  if(!uuid(id)||id===oldVersionId)fail('RESULT_UNKNOWN_NO_RETRY');
+  report('VERSION_ONLY_ACK');
+  const after=await surface(id,oldWitness.versionHash);
+  if(after.workerId!==prior.workerId||after.databaseId!==prior.databaseId||after.evidence!=='closed-version-inventory')fail('VERSION_TARGET_CHANGED');
+  const version=await read('/workers/workers/'+prior.workerId+'/versions/'+id);
+  const verified=verifyClosedVersionReadback({version,versionId:id,pack,worker:after.worker,workerId:prior.workerId,number:2});
+  await assertMain();report('CLOSED_VERSION_VERIFIED');return verified;
+ }
+
  // An independently approved activation of the exact first version. This
  // does not enable a public route. Unknown API results require read-only
  // reconciliation; do not fall back to PUT, deploy=true, force, or retry.
@@ -287,15 +340,15 @@ function createTransport(env,mode,{fetcher=fetch,proveMain,authorizeMutation,rea
   if(activationAttempted)fail('ACTIVATION_REPEAT_NO_RETRY');activationAttempted=true;
   const targetHash=targetCommitment(expectedTarget);
   verifyVersionWitness(witness,{pack,revision:c.revision,targetHash,versionId,seed,runId:witness?.runId});
-  assertInitializationWindow(pack,now(),'activate');verifyCombinedQuota(quota,now());
-  const prior=await surface(versionId);
+  assertInitializationWindow(pack,now(),'activate');verifyOperationQuota(quota,now(),{operation:'closed-version-deploy',revision:c.revision,targetHash});
+  const prior=await surface(versionId,witness.predecessorVersionHash);
   if(prior.workerId!==expectedTarget.workerId||prior.databaseId!==expectedTarget.databaseId||prior.evidence!=='closed-version-inventory')fail('TARGET_CHANGED');
   const d1=pack.metadata.bindings.filter(b=>b.type==='d1');
   if(d1.length!==1||d1[0].name!=='APP_NATIVE_BFF_DB'||d1[0].id!==prior.databaseId)fail('PACKAGE_TARGET');
   const version=await read('/workers/workers/'+prior.workerId+'/versions/'+versionId);
-  verifyClosedVersionReadback({version,versionId,pack,worker:prior.worker,workerId:prior.workerId});
-  await assertMain();verifyCombinedQuota(quota,now());assertInitializationWindow(pack,now(),'activate');
-  await authorize('closed-version-deploy',prior);await assertMain();verifyCombinedQuota(quota,now());assertInitializationWindow(pack,now(),'activate');
+  verifyClosedVersionReadback({version,versionId,pack,worker:prior.worker,workerId:prior.workerId,number:witness.predecessorVersionHash===undefined?1:2});
+  await assertMain();verifyOperationQuota(quota,now(),{operation:'closed-version-deploy',revision:c.revision,targetHash});assertInitializationWindow(pack,now(),'activate');
+  await authorize('closed-version-deploy',prior);await assertMain();verifyOperationQuota(quota,now(),{operation:'closed-version-deploy',revision:c.revision,targetHash});assertInitializationWindow(pack,now(),'activate');
   const requestBody={strategy:'percentage',versions:[{version_id:versionId,percentage:100}]};
   const matches=d=>uuid(d?.id)&&d.strategy==='percentage'&&Array.isArray(d.versions)&&d.versions.length===1&&d.versions[0]?.version_id===versionId&&d.versions[0].percentage===100&&typeof d.created_on==='string'&&Number.isFinite(Date.parse(d.created_on))&&Date.parse(d.created_on)>=pack.window.from*1000&&Date.parse(d.created_on)<=now();
   report('CLOSED_ACTIVATION_INTENT');
@@ -304,7 +357,7 @@ function createTransport(env,mode,{fetcher=fetch,proveMain,authorizeMutation,rea
   report('CLOSED_ACTIVATION_ACK');
   const after=await exactPackage(pack);
   if(after.workerId!==prior.workerId||after.databaseId!==prior.databaseId||after.publicEnabled||after.previewEnabled)fail('ACTIVATION_NOT_VERIFIED');
-  verifySingleVersionInventory(await json('GET','/workers/workers/'+prior.workerId+'/versions?page=1&per_page=100'),versionId);
+  verifyInitialVersionInventory(await json('GET','/workers/workers/'+prior.workerId+'/versions?page=1&per_page=100'),versionId,witness.predecessorVersionHash);
   const deployments=await read(script+'/deployments');
   if(!Array.isArray(deployments?.deployments)||deployments.deployments.length!==1||!matches(deployments.deployments[0])||deployments.deployments[0].id!==ack.result.id)fail('ACTIVATION_NOT_VERIFIED');
   await assertMain();
@@ -324,20 +377,20 @@ function createTransport(env,mode,{fetcher=fetch,proveMain,authorizeMutation,rea
   if(publicationAttempted)fail('PUBLICATION_REPEAT_NO_RETRY');publicationAttempted=true;
   const targetHash=targetCommitment(expectedTarget);
   verifyVersionWitness(versionWitness,{pack,revision:c.revision,targetHash,versionId,seed,runId:versionWitness?.runId});
-  assertInitializationWindow(pack,now(),'publish');verifyCombinedQuota(quota,now());
+  assertInitializationWindow(pack,now(),'publish');verifyOperationQuota(quota,now(),{operation:'publish-initialization',revision:c.revision,targetHash});
   const exact=async expectPublic=>{
    const s=await exactPackage(pack);
    if(s.workerId!==expectedTarget.workerId||s.databaseId!==expectedTarget.databaseId||s.publicEnabled!==expectPublic||s.previewEnabled!==false||s.routesEmpty!==true||s.cronEmpty!==true)fail('PUBLICATION_SURFACE');
-   verifySingleVersionInventory(await json('GET','/workers/workers/'+s.workerId+'/versions?page=1&per_page=100'),versionId);
+   verifyInitialVersionInventory(await json('GET','/workers/workers/'+s.workerId+'/versions?page=1&per_page=100'),versionId,versionWitness.predecessorVersionHash);
    const list=await read(script+'/deployments'),d=list?.deployments?.[0];
    if(!Array.isArray(list?.deployments)||list.deployments.length!==1||!uuid(d?.id)||d.strategy!=='percentage'||!Array.isArray(d.versions)||d.versions.length!==1||d.versions[0]?.version_id!==versionId||d.versions[0].percentage!==100)fail('PUBLICATION_DEPLOYMENT');
    verifyActivationWitness(activationWitness,{versionWitness,deploymentHash:deploymentCommitment(d.id),seed,runId:activationWitness?.runId});
    return s;
   };
   const before=await exact(false);
-  await assertMain();verifyCombinedQuota(quota,now());assertInitializationWindow(pack,now(),'publish');
+  await assertMain();verifyOperationQuota(quota,now(),{operation:'publish-initialization',revision:c.revision,targetHash});assertInitializationWindow(pack,now(),'publish');
   await authorize('publish-initialization',before);
-  await assertMain();verifyCombinedQuota(quota,now());assertInitializationWindow(pack,now(),'publish');
+  await assertMain();verifyOperationQuota(quota,now(),{operation:'publish-initialization',revision:c.revision,targetHash});assertInitializationWindow(pack,now(),'publish');
   report('INITIALIZATION_PUBLICATION_INTENT');
   const r=await json('PATCH','/workers/workers/'+before.workerId,{subdomain:{enabled:true,previews_enabled:false}});
   if(r.result?.id!==before.workerId||r.result.name!==spec.worker||r.result.subdomain?.enabled!==true||r.result.subdomain.previews_enabled!==false)fail('RESULT_UNKNOWN_NO_RETRY');
@@ -393,6 +446,6 @@ function createTransport(env,mode,{fetcher=fetch,proveMain,authorizeMutation,rea
   if(after.publicEnabled||after.workerId!==before.workerId||after.databaseId!==before.databaseId)fail('CLOSE_NOT_VERIFIED');
   report('CLOSED_REPLACEMENT_VERIFIED');return true;
  }
- return {surface,exactPackage,uploadClosed,createClosedVersion,activateClosedVersion,publishInitialization,closePublicRouteOnly,closePublic,replaceClosed};
+ return {surface,exactPackage,uploadClosed,createClosedVersion,recoverClosedVersion,activateClosedVersion,publishInitialization,closePublicRouteOnly,closePublic,replaceClosed};
 }
-module.exports={validateContext,uploadForm,verifyBindings,verifyContent,createTransport,inspectVersionInventory,verifySingleVersionInventory,buildClosedVersionRequest,verifyClosedVersionReadback};
+module.exports={validateContext,uploadForm,verifyBindings,verifyContent,createTransport,inspectVersionInventory,verifySingleVersionInventory,verifyInitialVersionInventory,resolveInitialVersion,versionHash,buildClosedVersionRequest,verifyClosedVersionReadback};
