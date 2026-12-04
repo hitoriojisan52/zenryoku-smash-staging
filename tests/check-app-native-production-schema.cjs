@@ -185,6 +185,13 @@ function fixture({quotaMissing=false,quotaHigh=false,unknown=false,wrongTarget=f
    if(!w.length)assert.equal(Object.hasOwn(q.worker,'requests'),false);
   }
   for(const [d,w] of [['403',[]],[[],'403'],[[{...d1group,sum:{rowsRead:3499999,rowsWritten:0}}],[]],[[],[{sum:{requests:69999}}]],[null,[]]])await assert.rejects(()=>quota(d,w),/NO_GO|PREFLIGHT/);
+  // The real adapter refuses arbitrary targets even with a valid-looking
+  // run and fabricated success callbacks. Production identifiers are never
+  // embedded as fixtures to force the positive path.
+  const fixtureEnv={...env,GITHUB_SHA:'a'.repeat(40),ZS_APP_PROD_EXPECTED_SHA:'a'.repeat(40),GITHUB_REPOSITORY:'hitoriojisan52/zenryoku-smash-staging',GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_RUN_ATTEMPT:'1',ZS_APP_PROD_FREE_CONFIRMED:'true',ZS_APP_PROD_SCOPE_CONFIRMED:'true',ZS_APP_PROD_INITIALIZATION_APPROVAL:'production-initialization-deploy',GITHUB_TOKEN:'t'.repeat(48),ZS_APP_PROD_ANALYTICS_TOKEN:'t'.repeat(48)};
+  let unapprovedCalls=0;const never=async()=>{unapprovedCalls++;throw Error('unexpected external call')};
+  assert.throws(()=>e.createInitialReadEvidence({env:fixtureEnv,target:{accountId:fixtureEnv.ZS_APP_PROD_ACCOUNT_ID,workerId:'c'.repeat(32),databaseId:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'},plan,guard:{verify:never},fetcher:never,githubFetcher:never,proveMain:never,readSurface:never,clock:()=>date}),/INITIAL_SCOPE/);
+  assert.equal(unapprovedCalls,0);
   console.log('Production initial-only evidence: exact historical runs/schema digest, bounded SQLite row inspection, typed NO_DATA vs observed reserve, no deployment permit PASS');
  }
  console.log('Production D1 schema: actual SQLite replay and rollback, closed target, quota, one-shot probe, result-unknown recovery and no replay PASS');

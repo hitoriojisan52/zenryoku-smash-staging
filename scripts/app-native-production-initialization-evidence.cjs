@@ -117,4 +117,63 @@ function createBoundedSchemaInspector({plan,readBatch,assertScope,clock=Date.now
   await scope();return result;
  };
 }
-module.exports={historical,targetHash,schemaDigest,verifyHistoricalEvidence,collectInitialQuotaEvidence,boundedSchemaReadPlan,verifyBoundedSchemaRead,createBoundedSchemaInspector};
+// The initial-only scoped read adapter. It is deliberately not a mutation
+// permit. Caller must use the existing authenticated run guard (verify)
+// and a closed surface read from the production transport, not cached
+// booleans. No caller-supplied SQL, paths, token, historical IDs or retries.
+function createInitialReadEvidence({env,target,plan,guard,fetcher=fetch,githubFetcher=fetch,proveMain,readSurface,clock=Date.now}={}){
+ const {targetCommitment}=require('./app-native-production-initialization-execution.cjs');
+ const {createReadOnlyFetch,verifyEmptyPages}=require('./app-native-production-initialization-inspect.cjs');
+ const expected=verifyPlan(plan),account=env?.ZS_APP_PROD_ACCOUNT_ID,revision=env?.GITHUB_SHA;
+ if(!/^[a-f0-9]{32}$/.test(account||'')||!/^([a-f0-9]{40})$/.test(revision||'')||revision!==env.ZS_APP_PROD_EXPECTED_SHA||
+    env.GITHUB_REPOSITORY!==repo||env.GITHUB_REF!=='refs/heads/main'||env.GITHUB_EVENT_NAME!=='workflow_dispatch'||env.GITHUB_RUN_ATTEMPT!=='1'||env.ZS_APP_PROD_FREE_CONFIRMED!=='true'||env.ZS_APP_PROD_SCOPE_CONFIRMED!=='true'||env.ZS_APP_PROD_INITIALIZATION_APPROVAL!=='production-initialization-deploy'||
+    !/^\S{20,500}$/.test(env.ZS_APP_PROD_BOOTSTRAP_TOKEN||'')||!/^\S{20,500}$/.test(env.ZS_APP_PROD_ANALYTICS_TOKEN||'')||!/^\S{20,500}$/.test(env.GITHUB_TOKEN||'')||
+    typeof guard?.verify!=='function'||[fetcher,githubFetcher,proveMain,readSurface,clock].some(x=>typeof x!=='function')||target?.accountId!==account||targetCommitment(target)!==targetHash)fail('INITIAL_SCOPE');
+ const scope=Object.freeze({operation:'closed-version-create',target:Object.freeze({...target})});
+ const quotaGate=createReadOnlyFetch(account,fetcher,plan);
+ const fixed=boundedSchemaReadPlan(plan),url='https://api.cloudflare.com/client/v4/accounts/'+account+'/d1/database/'+target.databaseId+'/query';
+ let attempted=false,phase=0;
+ return async()=>{
+  if(attempted)fail('INITIAL_REPEAT_NO_RETRY');attempted=true;
+  const started=clock(),day=iso(started).slice(0,10);
+  const assertScope=async()=>{
+   const n=clock();
+   if(!Number.isFinite(n)||n<started||n-started>300000||iso(n).slice(0,10)!==day||await proveMain(revision)!==true||(await guard.verify(scope))!==true)fail('INITIAL_SCOPE');
+   return true;
+  };
+  const checkSurface=async()=>{
+   const s=await readSurface();
+   if(s?.workerId!==target.workerId||s.databaseId!==target.databaseId||s.empty!==true||s.evidence!=='never-deployed-version-inventory'||s.publicEnabled!==false||s.previewEnabled!==false||s.routesEmpty!==true||s.cronEmpty!==true)fail('INITIAL_SURFACE');
+  };
+  const gh=async path=>{
+   const r=await githubFetcher('https://api.github.com/repos/'+repo+path,{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+env.GITHUB_TOKEN,accept:'application/vnd.github+json','x-github-api-version':'2022-11-28'},signal:AbortSignal.timeout(15000)});
+   if(r?.ok!==true||r.redirected!==false)fail('HISTORY_READ');
+   return r.json();
+  };
+  await assertScope();await checkSurface();
+  await verifyEmptyPages({account,token:env.ZS_APP_PROD_BOOTSTRAP_TOKEN,fetcher:quotaGate.read});
+  const q=await collectInitialQuotaEvidence({account,token:env.ZS_APP_PROD_ANALYTICS_TOKEN,fetcher:quotaGate.read,clock});
+  if(q.accountQuotaVerified)fail('NORMAL_QUOTA_REQUIRED');
+  const records=[];
+  for(const h of historical)records.push({run:await gh('/actions/runs/'+h.id),jobs:await gh('/actions/runs/'+h.id+'/jobs?per_page=100')});
+  verifyHistoricalEvidence({plan,target:targetHash,records});
+  // No general query gate is opened; each exact bounded POST is consumed
+  // before I/O. Error/unknown cannot retry or advance to the next batch.
+  const inspect=createBoundedSchemaInspector({plan,clock,assertScope,readBatch:async queries=>{
+   if(phase>=fixed.length||!same(queries,fixed[phase]))fail('INITIAL_SQL_SCOPE');
+   phase++;
+   let r,b;try{
+    r=await fetcher(url,{method:'POST',redirect:'manual',headers:{authorization:'Bearer '+env.ZS_APP_PROD_BOOTSTRAP_TOKEN,'content-type':'application/json'},body:JSON.stringify({batch:queries}),signal:AbortSignal.timeout(15000)});
+    if(r?.ok!==true||r.redirected!==false)fail('INITIAL_SQL_HTTP');
+    b=await r.json();
+   }catch{fail('INITIAL_SQL_UNKNOWN_NO_RETRY')}
+   if(b?.success!==true||!Array.isArray(b.result)||b.errors!=null&&(!Array.isArray(b.errors)||b.errors.length))fail('INITIAL_SQL_UNKNOWN_NO_RETRY');
+   return b.result;
+  }});
+  const schema=await inspect();
+  if(phase!==2||schema.rowsWritten!==0)fail('INITIAL_READ_UNVERIFIED');
+  await checkSurface();await assertScope();
+  return Object.freeze({state:'initial-only-read-evidence',revision,targetHash,schemaDigest,day,quota:q,rowsRead:schema.rowsRead,rowsWritten:0,currentSchemaVerified:true,currentBusinessRowsVerified:true,accountQuotaVerified:false,deploymentAllowed:false});
+ };
+}
+module.exports={historical,targetHash,schemaDigest,verifyHistoricalEvidence,collectInitialQuotaEvidence,boundedSchemaReadPlan,verifyBoundedSchemaRead,createBoundedSchemaInspector,createInitialReadEvidence};
