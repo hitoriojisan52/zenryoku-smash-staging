@@ -4,7 +4,7 @@
 const crypto=require('node:crypto');
 const repo='hitoriojisan52/zenryoku-smash-staging',repoId=1459765623,issue=517;
 const workflow='.github/workflows/app-native-production-initialization.yml',environment='app-native-business-production',job='execute';
-const approvals=Object.freeze({'closed-upload':'production-initialization-deploy','closed-version-create':'production-initialization-deploy','closed-version-deploy':'production-initialization-deploy','publish-initialization':'production-initialization-publish','close-route':'production-initialization-close','replace-closed':'production-initialization-close'});
+const approvals=Object.freeze({'initial-read-evidence':'production-initialization-read-evidence','closed-upload':'production-initialization-deploy','closed-version-create':'production-initialization-deploy','closed-version-deploy':'production-initialization-deploy','publish-initialization':'production-initialization-publish','close-route':'production-initialization-close','replace-closed':'production-initialization-close'});
 const fail=c=>{throw Error('PRODUCTION_INIT_EXECUTION_NO_GO_'+c)};
 const publicationSchemaProofs=new WeakMap();
 const hex=(v,n)=>typeof v==='string'&&v.length===n&&/^[a-f0-9]+$/.test(v);
@@ -20,6 +20,7 @@ function parsePermit(comment,id,now){
  const created=Date.parse(comment.created_at);if(!Number.isFinite(created)||created>now)fail('APPROVAL_RECORD');
  let p;try{p=JSON.parse(comment.body)}catch{fail('APPROVAL_RECORD')}
  if(!exact(p,['kind','revision','workflowId','runNumber','operation','approval','targetHash','validUntil'])||p.kind!=='zs-production-initialization-permit-v1'||!hex(p.revision,40)||!pos(p.workflowId)||!pos(p.runNumber)||!Object.hasOwn(approvals,p.operation)||p.approval!==approvals[p.operation]||!hex(p.targetHash,64)||typeof p.validUntil!=='string')fail('PERMIT');
+ if(p.operation==='initial-read-evidence'&&comment.user?.id!==357278270)fail('APPROVAL_RECORD');
  const expires=Date.parse(p.validUntil);
  if(!Number.isFinite(expires)||new Date(expires).toISOString()!==p.validUntil||expires<=now||expires<=created)fail('PERMIT_EXPIRED');
  return Object.freeze({...p,recordId:id,created,expires});
@@ -67,7 +68,7 @@ async function createExecutionGuard({env,event,proveMain,fetcher=fetch,clock=Dat
  // again before any quota/schema query and at consumption.
  const verifyPreparation=async({operation,targetHash}={})=>{
   if(consumed)fail('PERMIT_CONSUMED');
-  if(!['closed-version-create','closed-version-deploy','publish-initialization','close-route','replace-closed'].includes(operation)||permit.operation!==operation||!hex(targetHash,64)||targetHash!==permit.targetHash)fail('TARGET_SCOPE');
+  if(!['initial-read-evidence','closed-version-create','closed-version-deploy','publish-initialization','close-route','replace-closed'].includes(operation)||permit.operation!==operation||!hex(targetHash,64)||targetHash!==permit.targetHash)fail('TARGET_SCOPE');
   return proof();
  };
  const verify=async({operation,target}={})=>{
@@ -78,6 +79,7 @@ async function createExecutionGuard({env,event,proveMain,fetcher=fetch,clock=Dat
  // Only the future, separately reviewed executor may call this immediately
  // before a single mutation. Mark consumed synchronously, even if proof fails.
  const consume=async({operation,target}={})=>{
+  if(permit.operation==='initial-read-evidence')fail('READ_ONLY');
   if(consumed)fail('PERMIT_CONSUMED');consumed=true;
   if(operation!==permit.operation||targetCommitment(target)!==permit.targetHash||target.accountId!==env.ZS_APP_PROD_ACCOUNT_ID)fail('TARGET_SCOPE');
   // Re-read the exact record: edited/revoked/deleted permits fail closed.
@@ -102,7 +104,15 @@ async function createExecutionGuard({env,event,proveMain,fetcher=fetch,clock=Dat
   if(close.operation!=='close-route'||close.targetHash!==permit.targetHash||close.revision!==permit.revision||close.workflowId!==permit.workflowId||close.runNumber!==permit.runNumber+1||close.expires<until*1000+300000)fail('CLOSURE_READINESS');
   return proof();
  };
- return Object.freeze({verifyPreparation,verify,consume,verifyPublicationSchema,verifyClosureReadiness});
+ // Exact read-only permit is never a mutation permit. Re-read its record
+ // before each bounded batch and after result verification, including revocation.
+ const verifyInitialRead=async({operation,target}={})=>{
+  if(permit.operation!=='initial-read-evidence'||operation!==permit.operation)fail('READ_ONLY');
+  const current=parsePermit(await read('/issues/comments/'+recordId),recordId,clock());
+  if(JSON.stringify(current)!==JSON.stringify(permit))fail('PERMIT_CHANGED');
+  return verify({operation,target});
+ };
+ return Object.freeze({verifyPreparation,verify,consume,verifyPublicationSchema,verifyClosureReadiness,verifyInitialRead});
 }
 // The HMAC is verified against the reconstructed live package separately.
 // Bind the non-secret witness to the successful prior exact-main creation run.
