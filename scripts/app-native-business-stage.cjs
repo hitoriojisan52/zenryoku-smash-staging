@@ -1384,14 +1384,18 @@ async function main(){
  const entryUpgradeRequested=entryStageUpgrade.requested(process.env,mode);
  const quotaPolicy=require('./d1-quota-preflight.cjs');
  const postRecovery=process.env.ZS_APP_STAGE_ENTRY_HEADROOM===quotaPolicy.POST_UPLOAD_RECOVERY_MARKER&&quotaPolicy.postUploadRecoveryRequested(process.env,mode,cp.execFileSync('git',['cat-file','-p',process.env.GITHUB_SHA],{cwd:ROOT,encoding:'utf8',timeout:15000,maxBuffer:65536}));
- const repairDeploy=process.env.ZS_APP_STAGE_ENTRY_HEADROOM===quotaPolicy.REPAIR_DEPLOY_MARKER&&quotaPolicy.repairDeployRequested(process.env,mode,cp.execFileSync('git',['cat-file','-p',process.env.GITHUB_SHA],{cwd:ROOT,encoding:'utf8',timeout:15000,maxBuffer:65536}));
+ const missingAdmission=quotaPolicy.missingAdmissionFromEnv(process.env);
+ const repairDeploy=!!missingAdmission||process.env.ZS_APP_STAGE_ENTRY_HEADROOM===quotaPolicy.REPAIR_DEPLOY_MARKER&&quotaPolicy.repairDeployRequested(process.env,mode,cp.execFileSync('git',['cat-file','-p',process.env.GITHUB_SHA],{cwd:ROOT,encoding:'utf8',timeout:15000,maxBuffer:65536}));
  if(repairDeploy){
   if(entryUpgradeRequested||receiptManagementRequested||receiptRecoveryRequested||receiptCloseRequested||financeRecoveryRequested||optionalReceiptRequested||menuRename||attendanceRename)stop('REPAIR_DEPLOY_SCOPE');
   c.repairDeploy=true;
   c.assertRepairMain=async()=>{const latest=cp.execFileSync('git',['ls-remote','origin','refs/heads/main'],{cwd:ROOT,encoding:'utf8',timeout:15000,maxBuffer:65536}).trim().split(/\s+/);if(latest.length!==2||latest[0]!==process.env.GITHUB_SHA||latest[1]!=='refs/heads/main')stop('REPAIR_DEPLOY_MAIN_CHANGED');};
  }
  if(postRecovery){if(entryUpgradeRequested||receiptManagementRequested||receiptRecoveryRequested||receiptCloseRequested||financeRecoveryRequested||optionalReceiptRequested||menuRename||attendanceRename)stop('POST_UPLOAD_RECOVERY_SCOPE');c.postUploadRecovery=true;}
- if(postRecovery||repairDeploy||quotaPolicy.ordinaryHeadroomRequested(process.env,mode,entryUpgradeRequested)){
+ if(missingAdmission){
+  c.entryOrdinaryHeadroomBudget=quotaPolicy.createMissingReadBudget(missingAdmission,process.env);
+  console.log('ZS_APP_STAGE_QUOTA_BOUNDED_ADMISSION: state=NO_DATA; no account balance inferred');
+ }else if(postRecovery||repairDeploy||quotaPolicy.ordinaryHeadroomRequested(process.env,mode,entryUpgradeRequested)){
   let quota;try{quota=await quotaPolicy.checkQuota({account:c.account,token:process.env.ZS_APP_STAGE_ANALYTICS_TOKEN});}catch{stop('ORDINARY_QUOTA_UNKNOWN');}
   c.entryOrdinaryHeadroomBudget=repairDeploy?quotaPolicy.createRepairDeployBudget(quota):postRecovery?quotaPolicy.createPostUploadRecoveryBudget(quota):quotaPolicy.createOrdinaryHeadroomBudget(quota);
   console.log((repairDeploy?'ZS_APP_STAGE_REPAIR_DEPLOY_QUOTA: ':postRecovery?'ZS_APP_STAGE_POST_UPLOAD_RECOVERY_QUOTA: ':'ZS_APP_STAGE_ENTRY_ORDINARY_QUOTA: ')+JSON.stringify(quota));
@@ -2385,7 +2389,7 @@ async function main(){
      const result=await richMenu.provisionRegistrationSky(c,current,liffId,tallId);
      console.log('ZS_APP_STAGE_REGISTRATION_SKY_READY: '+JSON.stringify(result));
     }
-    console.log('ZS_APP_STAGE_SCHEDULE_READY: master menu, unauthenticated page/API refusal, setup closed, initial ledger and members unchanged; '+(notificationRequested?'only approved fictional notification practice added':'no schedule write performed'));if(postRecovery){c.entryOrdinaryHeadroomBudget.assertOpen();await assertPostUploadRecoveryVersion(c,postVersion);c.entryOrdinaryHeadroomBudget.assertOpen();console.log('ZS_APP_STAGE_POST_UPLOAD_RECOVERY_READY: '+JSON.stringify({upload:false,rowsRead:c.entryOrdinaryHeadroomBudget.rowsRead(),versionMatch:true}));}if(repairDeploy){c.entryOrdinaryHeadroomBudget.assertOpen();await c.assertRepairMain();if(!stageUploadAcknowledged||!c.repairUploadAttempted)stop('REPAIR_DEPLOY_ACK_UNKNOWN');console.log('ZS_APP_STAGE_REPAIR_DEPLOY_READY: '+JSON.stringify({rowsRead:c.entryOrdinaryHeadroomBudget.rowsRead(),rowsWritten:0}));}if(stageUploadAcknowledged)console.log('ZS_APP_STAGE_WORKER_WITNESS_COMPLETE');return;}}
+    console.log('ZS_APP_STAGE_SCHEDULE_READY: master menu, unauthenticated page/API refusal, setup closed, initial ledger and members unchanged; '+(notificationRequested?'only approved fictional notification practice added':'no schedule write performed'));if(postRecovery){c.entryOrdinaryHeadroomBudget.assertOpen();await assertPostUploadRecoveryVersion(c,postVersion);c.entryOrdinaryHeadroomBudget.assertOpen();console.log('ZS_APP_STAGE_POST_UPLOAD_RECOVERY_READY: '+JSON.stringify({upload:false,rowsRead:c.entryOrdinaryHeadroomBudget.rowsRead(),versionMatch:true}));}if(repairDeploy){c.entryOrdinaryHeadroomBudget.assertOpen();await c.assertRepairMain();if(!stageUploadAcknowledged||!c.repairUploadAttempted)stop('REPAIR_DEPLOY_ACK_UNKNOWN');console.log((missingAdmission?'ZS_APP_STAGE_MISSING_APPROVAL_READY: ':'ZS_APP_STAGE_REPAIR_DEPLOY_READY: ')+JSON.stringify({rowsRead:c.entryOrdinaryHeadroomBudget.rowsRead(),rowsWritten:0}));}if(stageUploadAcknowledged)console.log('ZS_APP_STAGE_WORKER_WITNESS_COMPLETE');return;}}
    stop('SCHEDULE_PUBLIC_WITNESS_FAILED');
   }
   if(mode==='provision-test'){
