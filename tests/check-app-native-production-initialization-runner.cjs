@@ -102,9 +102,9 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
     const m=new Module(p,module);m.filename=p;m.paths=Module._nodeModulePaths(path.dirname(p));require.cache[p]=m;
     m._compile(source.replace(pin,permit.targetHash),p);
    }
-   require(files[2]).supplyVersionInputs=async({verifyPreparation})=>{
+   require(files[2]).supplyVersionInputs=async({verifyPreparation,env})=>{
     assert.equal(await verifyPreparation(),true);
-    return {privateTarget,expectedTarget:target,line,receiptMetadataVerified:true,receiptHistoryVerified:true,receiptLiveProbePerformed:false,lineConsoleEvidenceVerified:true,lineAuthenticationVerified:false};
+    return {privateTarget:{...privateTarget,revision:env.GITHUB_SHA},expectedTarget:target,line,receiptMetadataVerified:true,receiptHistoryVerified:true,receiptLiveProbePerformed:false,lineConsoleEvidenceVerified:true,lineAuthenticationVerified:false};
    };
    await fn(require(files[1]));
   }finally{
@@ -115,7 +115,7 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
   const initial=!!confirmedRunner,missing=initial&&variant!=='initial-observed'||variant==='worker-missing';
   let clockNow=now;
   const liveEnv={...env,ZS_APP_PROD_KEY_SEED:inputs.seed,ZS_APP_PROD_LINE_LOGIN_CHANNEL_SECRET:inputs.lineSecret,ZS_APP_PROD_OWNER_LINE_USER_ID:inputs.ownerLineUserId,ZS_APP_PROD_GAS_CLASPRC_JSON:'{"fixture":true}'};
-  const priorRuns=new Map(),priorComments=new Map();
+  const priorRuns=new Map(),priorComments=new Map(),ackFixture=new Map();
   const db=new DatabaseSync(':memory:');let current=null,puts=0,versionPosts=0,versionReads=0,sql=0,analytics=0,permitReads=0,receipts=0,lines=0;
   let activation=false,activationPosts=0,activeDeployment=null,activePack=null,phase=0,routeOn=false,publicationPosts=0,closurePosts=0,replacementPosts=0,closeRecord=null;
   const activationRunId=runId+1,activationRunNumber=runNumber+1;
@@ -131,6 +131,7 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
     assert.equal(o.method,'GET');
     if(url.endsWith('/issues/comments/'+id)){permitReads++;return new Response(JSON.stringify(variant==='revoked'&&permitReads>1?{...selectedComment,body:'revoked'}:selectedComment))}
     if(closeRecord&&url.endsWith('/issues/comments/'+(id+1)))return new Response(JSON.stringify(closeRecord));
+    for(const [path,value] of ackFixture)if(url.endsWith(path))return Response.json(value);
     if(initial){
      for(const [i,c] of priorComments)if(url.endsWith('/issues/comments/'+i))return Response.json(c);
      for(const [i,r] of priorRuns){
@@ -213,7 +214,7 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
     if(p==='/workers/workers/'+wid+'/versions/'+versionId+'?include=modules'||previous&&p==='/workers/workers/'+wid+'/versions/'+firstVersionId+'?include=modules'){
      assert.equal(versionOnly,true);versionReads++;const old=previous&&p.endsWith('/'+firstVersionId+'?include=modules'),body=old?previous:current;
      const bindings=body.bindings.map(({text,...b})=>b.type==='secret_text'?b:{...b,...(text!==undefined?{text}:{})});
-     return reply({...body,bindings,id:old?firstVersionId:versionId,number:old||!previous?1:2,urls:variant==='version-url'?['https://unexpected.invalid']:[]});
+     return reply({...body,bindings,id:old?firstVersionId:versionId,number:old||!previous?1:2,created_on:new Date(old?now:clockNow).toISOString(),urls:variant==='version-url'?['https://unexpected.invalid']:[]});
     }
     const tail=p.split('/workers/scripts/'+spec.worker)[1];
     if(tail==='/schedules')return reply({schedules:[]});
@@ -238,6 +239,46 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
    if(['ok','activation-lost','activation-wrong-witness'].includes(variant)||initial){
     const r=await execute();eq(r.state,versionOnly?'closed-version-verified':'closed-upload-verified');eq(r.targetHash,permit.targetHash);eq(r.publicationAllowed,false);eq(r.deploymentAllowed,false);eq(puts,versionOnly?0:1);eq(versionPosts,versionOnly?1:0);eq(versionReads,versionOnly?1:0);eq(sql,initial?2:3);eq(analytics,2);eq(lines,initial?0:1);eq(receipts,initial?0:1);
     if(versionOnly){eq(r.versionWitness.runId,runId);eq(r.versionWitness.targetHash,permit.targetHash);eq(r.versionWitness.commitment.length,64);eq(JSON.stringify(r.versionWitness).includes(versionId),false);
+
+
+     // Incident GEN50/51 recovery: simulate a failed first run with a
+     // confirmed non-deployed version, a separate successful GET-only run,
+     // and a new revision. Recompile only the fixed incident pins in a
+     // test-local module (no real services/credentials); actual proof minting,
+     // guard, SQLite/HTTP transport and new witness remain unchanged.
+     if(initial&&variant==='ack-legacy-list'){
+      const Module=require('node:module'),p=require.resolve('../scripts/app-native-production-ack-reconcile.cjs'),saved=require.cache[p];
+      const original=require(p),old=original.prior,e=original.ackResult,newRevision='f'.repeat(40),newRun=e.reconciliationRun+100,recApproval='production-initialization-recover';
+      const at=(ms)=>new Date(ms).toISOString(),readFinished=at(now+100000),recordAt=at(now+110000);
+      let source=fs.readFileSync(p,'utf8');
+      const replace=(x,y)=>{assert.ok(source.includes(x));source=source.replaceAll(x,y)};
+      replace(String(old.id),String(runId));replace(String(old.workflow),String(workflowId));replace(String(old.job),String(runId+100000));replace(old.revision,revision);replace(old.targetHash,permit.targetHash);
+      replace(e.versionHash,r.versionWitness.versionHash);replace(e.packageDigest,r.versionWitness.packageDigest);
+      replace(String(e.window.from),String(r.versionWitness.window.from));replace(String(e.window.until),String(r.versionWitness.window.until));
+      replace('2026-12-04T11:59:55Z',at(now-1000));replace('2026-12-04T12:00:52Z',at(now+1000));
+      replace('2026-12-04T12:08:28Z',readFinished);replace('2026-12-04T12:11:01Z',recordAt);
+      replace('r.run_number!==4','r.run_number!=='+runNumber);replace("env.GITHUB_RUN_NUMBER!=='5'","env.GITHUB_RUN_NUMBER!=='"+(runNumber+1)+"'");
+      const mod=new Module(p,module);mod.filename=p;mod.paths=Module._nodeModulePaths(path.dirname(p));require.cache[p]=mod;
+      try{
+       mod._compile(source,p);
+       const x=mod.exports,readRun={id:e.reconciliationRun,workflow_id:438950509,run_number:321,run_attempt:1,head_sha:'3786157e10dbeb8ab94629f637685bb8b1319cdd',head_branch:'main',event:'issue_comment',display_title:'ZS preflight reconcile request 7411018613',status:'completed',conclusion:'success',actor:user,repository,head_repository:repository,path:'.github/workflows/app-native-production-initialization-preflight.yml',updated_at:readFinished};
+       const oldRun={...run,actor:user,display_title:'ZS production closed-version-create',status:'completed',conclusion:'failure',created_at:at(now-1000),updated_at:at(now+1000)};
+       ackFixture.set('/actions/runs/'+runId,oldRun);
+       ackFixture.set('/actions/runs/'+runId+'/jobs?per_page=100',{total_count:1,jobs:[{id:runId+100000,run_id:runId,head_sha:revision,conclusion:'failure',steps:[{name:'Execute exact approved production operation',conclusion:'failure'}]}]});
+       ackFixture.set('/issues/comments/'+x.ackRecordId,{...comment,id:x.ackRecordId,created_at:recordAt,updated_at:recordAt,body:JSON.stringify(x.ackResult)});
+       ackFixture.set('/actions/runs/'+readRun.id,readRun);
+       ackFixture.set('/actions/runs/'+readRun.id+'/jobs?per_page=100',{total_count:4,jobs:[{id:145035792562,run_id:readRun.id,head_sha:readRun.head_sha,status:'completed',name:'ack_reconciliation',conclusion:'success',steps:[{name:'Reconcile acknowledged version (GET only)',conclusion:'success'}]},...[1,2,3].map(id=>({id,run_id:readRun.id,status:'completed',conclusion:'skipped'}))]});
+       const recoverEnv={...liveEnv,GITHUB_SHA:newRevision,GITHUB_WORKFLOW_SHA:newRevision,ZS_APP_PROD_EXPECTED_SHA:newRevision,GITHUB_RUN_ID:String(newRun),GITHUB_RUN_NUMBER:String(runNumber+1),ZS_APP_PROD_INITIALIZATION_APPROVAL:recApproval};
+       const recoverEvent={...event,inputs:{...event.inputs,expected_sha:newRevision,operation:'recover-closed-version',approval:recApproval,witness_record:String(x.ackRecordId)}};
+       ackFixture.set('/actions/runs/'+newRun,{...run,id:newRun,run_number:runNumber+1,head_sha:newRevision});
+       phase=1;clockNow=now+1801000;permitReads=0;
+       selectedComment={...comment,created_at:at(clockNow-1000),updated_at:at(clockNow-1000),body:JSON.stringify({...permit,revision:newRevision,operation:'recover-closed-version',approval:recApproval,runNumber:runNumber+1,validUntil:at(clockNow+3600000)})};
+       const executor=confirmedRunner.createConfirmedRecoveryVersionExecutor(confirmedArgs(recoverEvent,recoverEnv));
+       const recovered=await executor();
+       eq(recovered.state,'closed-version-verified');eq(recovered.versionWitness.kind,'zs-prod-recovered-version-witness-v2');eq(recovered.versionWitness.revision,newRevision);eq(recovered.versionWitness.predecessorVersionHash,r.versionWitness.versionHash);eq(recovered.versionWitness.packageDigest===r.versionWitness.packageDigest,false);eq(versionPosts,2);eq(versionReads,3);eq(activationPosts,0);eq(routeOn,false);eq(sql,4);
+       await reject(executor,/REPEAT_NO_RETRY/);eq(versionPosts,2);return;
+      }finally{if(saved)require.cache[p]=saved;else delete require.cache[p]}
+     }
 
      if(initial&&variant.startsWith('recover-')){
       const recApproval='production-initialization-recover',pubApproval='production-initialization-publish',closeApproval='production-initialization-close';
@@ -332,6 +373,6 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
  };
  for(const v of ['ok','target','public','line','receipt','no-data','worker-missing','schema','revoked','lost'])await exercise(v);
  for(const v of ['ok','target','public','line','receipt','no-data','worker-missing','schema','revoked','lost','observability','bad-ack','wrong-inventory','version-url','wrong-permit','activation-lost','activation-wrong-witness'])await exercise(v,true);
- await withInitialFixture(async runner=>{for(const v of ['initial-ok','initial-observed','initial-legacy-list','initial-legacy-list-deployed','initial-pages-present','initial-expired','initial-publication-expired','initial-publication-ack-900','initial-publication-ack-899','initial-publication-ack-expired','recover-ok','recover-legacy-list','recover-early','recover-intervening','recover-lost','recover-twice','recover-late-record','recover-workflow-changed'])await exercise(v,true,runner)});
+ await withInitialFixture(async runner=>{for(const v of ['initial-ok','initial-observed','initial-legacy-list','initial-legacy-list-deployed','initial-pages-present','initial-expired','initial-publication-expired','initial-publication-ack-900','initial-publication-ack-899','initial-publication-ack-expired','recover-ok','recover-legacy-list','ack-legacy-list','recover-early','recover-intervening','recover-lost','recover-twice','recover-late-record','recover-workflow-changed'])await exercise(v,true,runner)});
  console.log('Production closed upload and version executors: '+n+' checks PASS (real adapters + SQLite, simulated HTTP; no live operation)');
 })().catch(e=>{console.error(e);process.exitCode=1});

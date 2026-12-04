@@ -103,11 +103,13 @@ function verifyReconciliationRecord(c,r,j){
  return true;
 }
 async function readAcknowledgedRecoveryEvidence({env,event,guard,proveMain,fetcher=fetch,clock=Date.now}){
- if(event?.inputs?.operation!=='recover-closed-version'||event.inputs.witness_record!==String(ackRecordId)||env.GITHUB_RUN_NUMBER!=='5'||env.ZS_APP_PROD_INITIALIZATION_APPROVAL!=='production-initialization-recover'||!Number.isSafeInteger(Number(env.GITHUB_RUN_ID))||Number(env.GITHUB_RUN_ID)<=prior.id||clock()<ackResult.window.until*1000||!await proveMain(env.GITHUB_SHA))fail('RECOVERY_SCOPE');
+ if(event?.inputs?.operation!=='recover-closed-version'||event.inputs.witness_record!==String(ackRecordId)||env.GITHUB_RUN_NUMBER!=='5'||env.ZS_APP_PROD_INITIALIZATION_APPROVAL!=='production-initialization-recover'||!Number.isSafeInteger(Number(env.GITHUB_RUN_ID))||Number(env.GITHUB_RUN_ID)<=ackResult.reconciliationRun||clock()<ackResult.window.until*1000||!await proveMain(env.GITHUB_SHA))fail('RECOVERY_SCOPE');
  const get=async path=>{const r=await fetcher('https://api.github.com/repos/hitoriojisan52/zenryoku-smash-staging'+path,{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+env.GITHUB_TOKEN,accept:'application/vnd.github+json'},signal:AbortSignal.timeout(15000)});if(!r.ok||r.redirected!==false||r.headers.get('link'))fail('RECOVERY_READ');return r.json()};
  const old=await get('/actions/runs/'+prior.id);
  validatePrior(old,await get('/actions/runs/'+prior.id+'/jobs?per_page=100'));
- verifyReconciliationRecord(await get('/issues/comments/'+ackRecordId),await get('/actions/runs/'+ackResult.reconciliationRun),await get('/actions/runs/'+ackResult.reconciliationRun+'/jobs?per_page=100'));
+ const c=await get('/issues/comments/'+ackRecordId);
+ verifyReconciliationRecord(c,await get('/actions/runs/'+ackResult.reconciliationRun),await get('/actions/runs/'+ackResult.reconciliationRun+'/jobs?per_page=100'));
+ if(clock()<Date.parse(c.created_at))fail('RECOVERY_RECORD');
  if(await guard.verifyRecoveryPredecessor(old)!==true||await proveMain(env.GITHUB_SHA)!==true)fail('RECOVERY_SCOPE');
  const cap=Object.freeze({...ackResult});
  recoveryCaps.set(cap,{env,revision:env.GITHUB_SHA,runId:env.GITHUB_RUN_ID});return cap;
