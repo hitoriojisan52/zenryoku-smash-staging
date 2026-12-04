@@ -121,7 +121,7 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),path=require('n
   const ui=window.SMD1LocalUI;ui.bindScheduleShare(()=>current);
   assert.equal(button.disabled,true);await button.click();assert.equal(calls.length,0);
   ui.scheduleShareReady(true);assert.equal(button.disabled,false);
-  await button.click();assert.equal(calls.length,1);assert.equal(calls[0][0][0].contents.footer.contents[0].action.uri,'https://liff.line.me/12345678-fictional?entry=attendance');assert.equal(calls[0][1].isMultiple,true);assert.match(status.className,/success/);assert.equal(button.disabled,false);
+  await button.click();assert.equal(calls.length,1);assert.equal(calls[0][0][0].contents.footer.contents[0].action.uri,'https://liff.line.me/12345678-fictional?entry=attendance');const card=calls[0][0][0],footer=card.contents.footer.contents;assert.equal(footer.length,1);assert.equal(footer[0].type,'button');assert.equal(footer[0].style,'primary');assert.equal(footer[0].action.label,'参加予定を回答する');assert.equal(footer[0].action.type,'uri');assert.equal(JSON.stringify(card).includes('公式アカウントの友だち追加は不要です'),false);assert.equal(calls[0][1].isMultiple,true);assert.match(status.className,/success/);assert.equal(button.disabled,false);
   mode='cancel';await button.click();assert.match(status.className,/neutral/);mode='error';await button.click();assert.match(status.textContent,/トークを確認/);
   available=false;await button.click();assert.equal(calls.length,3);assert.match(status.className,/warning/);current=false;await button.click();assert.equal(calls.length,3);
   ui.scheduleShareReady(false);assert.equal(button.disabled,true);current=true;await button.click();assert.equal(calls.length,3);
