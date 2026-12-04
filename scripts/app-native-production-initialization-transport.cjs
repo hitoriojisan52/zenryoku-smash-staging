@@ -395,7 +395,14 @@ function createTransport(env,mode,{fetcher=fetch,proveMain,authorizeMutation,rea
   const r=await json('PATCH','/workers/workers/'+before.workerId,{subdomain:{enabled:true,previews_enabled:false}});
   if(r.result?.id!==before.workerId||r.result.name!==spec.worker||r.result.subdomain?.enabled!==true||r.result.subdomain.previews_enabled!==false)fail('RESULT_UNKNOWN_NO_RETRY');
   report('INITIALIZATION_PUBLICATION_ACK');
-  await exact(true);await assertMain();assertInitializationWindow(pack,now(),'publish');
+  await exact(true);await assertMain();
+  // Acknowledged and verified publication is distinct from the time
+  // remaining for registration. Never repeat an already verified PATCH.
+  try{assertInitializationWindow(pack,now(),'publish')}catch(e){
+   if(e?.message!=='PRODUCTION_INIT_PACKAGE_NO_GO_WINDOW_TOO_SHORT')throw e;
+   report('INITIALIZATION_PUBLICATION_VERIFIED_CLOSE_REQUIRED');
+   return {state:'initialization-route-verified-close-required',generalReleaseAllowed:false,registrationVerified:false,window:{...pack.window}};
+  }
   report('INITIALIZATION_PUBLICATION_VERIFIED');
   return {state:'initialization-route-verified',generalReleaseAllowed:false,registrationVerified:false,window:{...pack.window}};
  }

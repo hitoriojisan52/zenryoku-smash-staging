@@ -163,6 +163,10 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
      const body=JSON.parse(o.body);assert.deepEqual(body,{subdomain:{enabled:phase===pubPhase,previews_enabled:false}});
      assert.ok(phase===pubPhase||phase===pubPhase+1);if(phase===pubPhase)publicationPosts++;else closurePosts++;
      routeOn=body.subdomain.enabled;
+     // Advance only after mutation, leaving all pre-PATCH checks unchanged.
+     if(routeOn&&variant==='initial-publication-ack-900')clockNow=now+900000;
+     if(routeOn&&variant==='initial-publication-ack-899')clockNow=now+901000;
+     if(routeOn&&variant==='initial-publication-ack-expired')clockNow=now+1800000;
      return reply({...w,subdomain:{enabled:routeOn,previews_enabled:false}});
     }
     if(method==='PUT'&&phase===4){
@@ -297,7 +301,8 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
         const recover=confirmedRunner.createConfirmedReplacementExecutor(confirmedArgs(recoverEvent,runEnv(4,closeApproval)));
         eq((await recover()).state,'closed-artifact-verified');eq(replacementPosts,1);eq(routeOn,false);eq(activePack.metadata.bindings,[]);eq(sql,4);eq(analytics,4);await reject(recover,/REPEAT_NO_RETRY/);return;
        }
-       eq((await pub()).state,'initialization-route-verified');eq(publicationPosts,1);eq(routeOn,true);eq(sql,initial?6:9);eq(analytics,6);
+       const published=await pub(),closeRequired=['initial-publication-ack-899','initial-publication-ack-expired'].includes(variant);
+       eq(published.state,closeRequired?'initialization-route-verified-close-required':'initialization-route-verified');eq(published.generalReleaseAllowed,false);eq(published.registrationVerified,false);eq(publicationPosts,1);eq(routeOn,true);eq(sql,initial?6:9);eq(analytics,6);
        await reject(pub,/REPEAT_NO_RETRY/);eq(publicationPosts,1);
        select(3,'close-route',closeApproval);
        if(initial)clockNow=now+1801000; // expired public window must still allow protective closure
@@ -325,6 +330,6 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
  };
  for(const v of ['ok','target','public','line','receipt','no-data','worker-missing','schema','revoked','lost'])await exercise(v);
  for(const v of ['ok','target','public','line','receipt','no-data','worker-missing','schema','revoked','lost','observability','bad-ack','wrong-inventory','version-url','wrong-permit','activation-lost','activation-wrong-witness'])await exercise(v,true);
- await withInitialFixture(async runner=>{for(const v of ['initial-ok','initial-observed','initial-pages-present','initial-expired','initial-publication-expired','recover-ok','recover-early','recover-intervening','recover-lost','recover-twice','recover-late-record','recover-workflow-changed'])await exercise(v,true,runner)});
+ await withInitialFixture(async runner=>{for(const v of ['initial-ok','initial-observed','initial-pages-present','initial-expired','initial-publication-expired','initial-publication-ack-900','initial-publication-ack-899','initial-publication-ack-expired','recover-ok','recover-early','recover-intervening','recover-lost','recover-twice','recover-late-record','recover-workflow-changed'])await exercise(v,true,runner)});
  console.log('Production closed upload and version executors: '+n+' checks PASS (real adapters + SQLite, simulated HTTP; no live operation)');
 })().catch(e=>{console.error(e);process.exitCode=1});

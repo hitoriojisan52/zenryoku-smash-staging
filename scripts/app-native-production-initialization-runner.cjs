@@ -374,7 +374,7 @@ function createLaterExecutor(operation,{env,event,read,proveMain,fetcher=fetch,g
   }});
   if(pub){
    const result=await transport.publishInitialization({pack,expectedTarget:target,versionId,versionWitness:witness,activationWitness,seed,quota:q,approval:operationApproval,observed:{schemaVerified:true,exclusive:true,revision:env.GITHUB_SHA,ownerReady:true,closureReady:true}});
-   if(!mutationAttempted||!authorized||contentReads!==2||deploymentReads!==2||result?.state!=='initialization-route-verified'||result.generalReleaseAllowed!==false||result.registrationVerified!==false)fail('PUBLICATION_UNCONFIRMED');
+   if(!mutationAttempted||!authorized||contentReads!==2||deploymentReads!==2||!['initialization-route-verified','initialization-route-verified-close-required'].includes(result?.state)||result.generalReleaseAllowed!==false||result.registrationVerified!==false)fail('PUBLICATION_UNCONFIRMED');
    return {...result,targetHash};
   }
   if(replace){
