@@ -1,6 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict');
-const {ordinaryUpdateScopeAllowed,recoveryScopeAllowed,verifyStoppedRuns}=require('../scripts/ordinary-stage-recovery.cjs');
+const {ordinaryUpdateScopeAllowed,recoveryScopeAllowed,verifyStoppedRuns,verifyCommentEvent,commentScope}=require('../scripts/ordinary-stage-recovery.cjs');
 const repo='hitoriojisan52/zenryoku-smash-staging',path='.github/workflows/app-native-business-stage.yml',sha='a'.repeat(40);
 const env={GITHUB_REPOSITORY:repo,GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_RUN_ATTEMPT:'1',GITHUB_WORKFLOW_REF:`${repo}/${path}@refs/heads/main`,GITHUB_RUN_ID:'102',GITHUB_SHA:sha,ZS_APP_STAGE_MODE:'update-schedule',ZS_APP_STAGE_SETUP_ACTIVATION:'20261124-schedule-test-approved',ZS_RECOVERY_RUN_ID:'101',GH_TOKEN:'fictional-readonly-token-12345'};
 const prior={id:101,run_number:100,workflow_id:1,path,repository:{full_name:repo},head_branch:'main',head_sha:sha,event:'push',head_commit:{message:'Merge PR #833: ordinary title update'},run_attempt:1,status:'completed',conclusion:'failure'};
@@ -50,6 +50,21 @@ const fixture=(runs=[current,prior],js=jobs)=>{const calls=[];return {calls,fetc
  const dispatchPrior={...prior,event:'workflow_dispatch'},dispatchJobs=jobs.map(j=>j.name==='manual-new-business-stage-only'?{...j,steps:[mainGate,{...proofGate,conclusion:'success'},gate,action]}:j);
  assert.equal(await verifyStoppedRuns(env,fixture([current,dispatchPrior],dispatchJobs)),sha);
  await assert.rejects(()=>verifyStoppedRuns(env,fixture([current,dispatchPrior],jobs)),/RECOVERY_NOT_PROVEN/);
+ // Real issue_comment execution identity, no forged workflow_dispatch.
+ const now=Date.parse('2026-12-04T00:45:00Z'),at=new Date(now-60000).toISOString();
+ const commentEnv={...env,GITHUB_EVENT_NAME:'issue_comment',GITHUB_ACTOR_ID:'357278270',ZS_RECOVERY_RUN_ID:''};
+ const event={action:'created',repository:{id:1459765623,full_name:repo},sender:{id:357278270},issue:{number:745,state:'open'},comment:{id:345,user:{id:357278270},author_association:'OWNER',created_at:at,updated_at:at,body:'ZS_STAGE_D1_MISSING_APPROVAL_V1 '+sha+' 101 2026-12-04'}};
+ const proved={...commentEnv,...verifyCommentEvent(commentEnv,event,now)};
+ assert(commentScope(proved));assert(recoveryScopeAllowed(proved,false));assert(!recoveryScopeAllowed(proved));
+ assert(!commentScope({...proved,ZS_QUOTA_COMMENT_PROOF:'invalid'}));
+ for(const e of [{...event,action:'edited'},{...event,sender:{id:9}},{...event,issue:{number:745,state:'closed'}},{...event,comment:{...event.comment,body:event.comment.body+' '}},{...event,comment:{...event.comment,updated_at:new Date(now).toISOString()}}])assert.throws(()=>verifyCommentEvent(commentEnv,e,now));
+ assert.throws(()=>verifyCommentEvent(commentEnv,event,now+1800000));
+ const commentCurrent={...current,event:'issue_comment',display_title:'ZS stage missing approval 345'};
+ const ignored={...prior,id:99,event:'issue_comment',display_title:'ZS stage ignored event',status:'completed',conclusion:'skipped'};
+ assert.equal(await verifyStoppedRuns(proved,fixture([commentCurrent,prior,ignored])),sha);
+ await assert.rejects(()=>verifyStoppedRuns(proved,fixture([{...commentCurrent,display_title:'ZS stage missing approval 346'},prior])));
+ await assert.rejects(()=>verifyStoppedRuns(proved,fixture([commentCurrent,prior,{...ignored,display_title:'ZS stage missing approval 345'}])));
+ await assert.rejects(()=>verifyStoppedRuns(env,fixture([current,prior,commentCurrent])));
  console.log('PASS ancestor recovery: bounded ancestor and allowlisted non-runtime diff; reject later runs, runtime changes, missing evidence, unsafe attempts');
  console.log('PASS ordinary recovery: fresh exact-main dispatch, all prior attempts stopped at quota, no other side effects, no stale or unknown retry');
 })().catch(e=>{console.error(e);process.exitCode=1});
