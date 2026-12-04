@@ -48,13 +48,16 @@ function createReadOnlyFetch(account,fetcher=fetch,plan){
  const exactKeys=(v,keys)=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
  const day=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(Date.parse(v)).toISOString().slice(0,10)===v;
  const iso=v=>typeof v==='string'&&Number.isFinite(Date.parse(v))&&new Date(Date.parse(v)).toISOString()===v;
- let databaseId=null,sqlPhase=0,analyticsPhase=0,analyticsDay=null;
+ let databaseId=null,sqlPhase=0,analyticsPhase=0,analyticsDay=null,pagesRead=false;
  const bindDatabase=id=>{if(!uuid(id)||databaseId!==null)fail('DB_SCOPE');databaseId=id};
  const read=async(url,o={})=>{
   if(typeof url!=='string'||o.redirect!=='manual')fail('FETCH_SCOPE');
   const method=o.method,zone=root+'zones?account.id='+account+'&page=1&per_page=50&type=full,partial,secondary,internal';
   if(method==='GET'&&o.body===undefined){
    const path=url.startsWith(accountRoot)?url.slice(accountRoot.length):null;
+   if(path==='pages/projects?page=1&per_page=100'){
+    if(pagesRead)fail('PAGES_REPEAT_NO_RETRY');pagesRead=true;return fetcher(url,o);
+   }
    if(url===zone||path!==null&&(fixedReads.has(path)||/^workers\/workers\/[a-f0-9]{32}(?:\/versions\?page=1&per_page=100)?$/.test(path)||/^d1\/database\/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(path)))return fetcher(url,o);
    fail('FETCH_SCOPE');
   }
@@ -81,6 +84,22 @@ function createReadOnlyFetch(account,fetcher=fetch,plan){
  };
  return {read,bindDatabase};
 }
+// Pages Functions share the account's Worker quota. A complete empty
+// Pages inventory is necessary for the initial-only isolation claim.
+// Existing scoped token only; no permission expansion, no project data logged.
+async function verifyEmptyPages({account,token,fetcher}={}){
+ if(!hex32(account)||!/^\S{20,500}$/.test(token||'')||typeof fetcher!=='function')fail('PAGES_CONFIG');
+ let r,b;
+ try{r=await fetcher('https://api.cloudflare.com/client/v4/accounts/'+account+'/pages/projects?page=1&per_page=100',{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+token,accept:'application/json'},signal:AbortSignal.timeout(15000)})}catch{fail('PAGES_UNAVAILABLE')}
+ if([401,403].includes(r?.status))fail('PAGES_READ_ACCESS_DENIED');
+ if(r?.ok!==true||r.redirected!==false)fail('PAGES_UNAVAILABLE');
+ try{b=await r.json()}catch{fail('PAGES_UNAVAILABLE')}
+ if(b?.success!==true||!Array.isArray(b.result)||b.errors!=null&&(!Array.isArray(b.errors)||b.errors.length))fail('PAGES_UNVERIFIED');
+ if(b.result.length!==0)fail('PAGES_PRESENT');
+ const i=b.result_info;
+ if(i?.page!==1||i.count!==0||i.total_count!==0||![0,1].includes(i.total_pages)||i.per_page!==undefined&&i.per_page!==100)fail('PAGES_UNVERIFIED');
+ return true;
+}
 async function runInfrastructurePreflight({env,event,proveMain,fetcher=fetch,clock=Date.now,report=()=>{},transportFactory=createTransport,quotaCollector=collectQuota,schemaFactory=createSchemaInspector,planFactory=buildPlan,githubFetcher=fetch}={}){
  const readOnlyAuthorization=env?.GITHUB_EVENT_NAME==='issue_comment'?await authorizeAutomatic({env,event,operation:operations.read,proveMain,fetcher:githubFetcher,clock}):undefined;
  const context=validateExecution(env,event,readOnlyAuthorization);
@@ -96,6 +115,8 @@ async function runInfrastructurePreflight({env,event,proveMain,fetcher=fetch,clo
  gate.bindDatabase(surface.databaseId);
  const targetHash=targetCommitment({accountId:context.account,workerId:surface.workerId,databaseId:surface.databaseId});
  report('TARGET_VERIFIED',{targetHash});
+ await verifyEmptyPages({account:context.account,token:env.ZS_APP_PROD_BOOTSTRAP_TOKEN,fetcher:gate.read});
+ report('PAGES_EMPTY_VERIFIED',{count:0});
  const quota=await quotaCollector({account:context.account,token:env.ZS_APP_PROD_ANALYTICS_TOKEN,fetcher:gate.read,clock});
  verifyCombinedQuota(quota,clock());
  report('QUOTA_VERIFIED',{day:quota.d1.day,rowsRead:quota.d1.rowsRead,rowsWritten:quota.d1.rowsWritten,workerRequests:quota.worker.requests});
@@ -116,4 +137,4 @@ async function main(){
  await runInfrastructurePreflight({env,event,proveMain:createMainProof(execFileSync),report:(name,value)=>console.log('PRODUCTION_INIT_INSPECT_'+name+(value?' '+JSON.stringify(value):''))});
 }
 if(require.main===module)main().catch(e=>{const code=e?.message;console.error(/^(PRODUCTION_INIT_(INSPECT|TRANSPORT|PREFLIGHT|PACKAGE|AUTO)_NO_GO_|PRODUCTION_SCHEMA_NO_GO_|ZS_APP_STAGE_QUOTA_PREFLIGHT_)[A-Z_]+$/.test(code||'')?code:'PRODUCTION_INIT_INSPECT_NO_GO_UNKNOWN');process.exitCode=1});
-module.exports={validateExecution,createMainProof,createReadOnlyFetch,runInfrastructurePreflight,approval,environment,workflow};
+module.exports={validateExecution,createMainProof,createReadOnlyFetch,verifyEmptyPages,runInfrastructurePreflight,approval,environment,workflow};
