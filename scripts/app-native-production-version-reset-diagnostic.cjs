@@ -1,0 +1,68 @@
+'use strict';
+// GEN63 read-only failure localization. The original delete workflow is spent.
+// No authorization to invoke createReset, no mutation, no quota exception
+// beyond the approved management-only reading, no secret values in output.
+const {createClient,snapshot,targetHash,pins,remaining}=require('./app-native-production-version-reset.cjs');
+const {createMainProof}=require('./app-native-production-initialization-inspect.cjs');
+const fail=c=>{throw Error('PRODUCTION_VERSION_DIAGNOSTIC_NO_GO_'+c)};
+const labels=Object.freeze(['worker-list','d1-list','worker-detail','d1-detail','account-subdomain','domains','schedules','legacy-scripts','zones','pages','version-inventory','deployments','old-version-detail','new-version-detail']);
+const repo='hitoriojisan52/zenryoku-smash-staging',workflow='.github/workflows/app-native-production-version-reset-diagnostic.yml';
+function classifyEnvelope(b){
+ if(!b||typeof b!=='object'||Array.isArray(b))return {success:'invalid',errors:'invalid'};
+ return {success:b.success===true?'true':b.success===false?'false':'other',errors:!Object.hasOwn(b,'errors')?'absent':b.errors===null?'null':Array.isArray(b.errors)?b.errors.length?'nonempty':'empty':'invalid',resultPresent:Object.hasOwn(b,'result')};
+}
+function createReadObserver({fetcher=fetch,report=()=>{}}={}){
+ let calls=0;
+ return async(url,o)=>{
+  // Separate transport guard: even a regression in the shared reader cannot
+  // send a write, invoke a Worker, issue SQL or follow a redirect.
+  if(o?.method!=='GET'||o.redirect!=='manual'||o.body!==undefined||typeof url!=='string'||!url.startsWith('https://api.cloudflare.com/client/v4/')||/\/query(?:\?|$)|\/raw(?:\?|$)/.test(url)||calls>=labels.length)fail('READ_SCOPE');
+  const phase=labels[calls++];report('REQUEST',{phase});
+  let r;try{r=await fetcher(url,o)}catch{report('TRANSPORT_FAILURE',{phase});throw Error('read transport failure')}
+  const status=Number.isInteger(r?.status)&&r.status>=100&&r.status<=599?r.status:null;
+  let quota='missing';
+  try{if(r?.headers?.get('ratelimit')!=null){remaining(r.headers.get('ratelimit'));quota='parseable'}}catch{quota='invalid'}
+  report('HTTP',{phase,status,redirected:r?.redirected===true,quota});
+  if(!r)return r;
+  return {status:r.status,ok:r.ok,redirected:r.redirected,headers:r.headers,json:async()=>{
+   let b;try{b=await r.json()}catch{report('JSON_FAILURE',{phase});throw Error('read JSON failure')}
+   report('ENVELOPE',{phase,...classifyEnvelope(b)});return b;
+  }};
+ };
+}
+async function inspectOnly({account,token,zoneToken,fetcher=fetch,report=()=>{},clock=Date.now,authorize}={}){
+ if(typeof authorize!=='function'||await authorize()!==true)fail('AUTHORIZATION');
+ const observed=createReadObserver({fetcher,report});
+ const request=createClient({account,token,zoneToken,fetcher:observed});
+ const read=async p=>{if(p?.method!==undefined&&p.method!=='GET')fail('READ_SCOPE');return request({...p,method:'GET'})};
+ const result=await snapshot({account,request:read,expected:pins,expectedTarget:targetHash,clock});
+ if(await authorize()!==true)fail('AUTHORIZATION');
+ if(result.ids.length!==2)fail('INVENTORY');
+ return {state:'two-expired-versions-read-only-verified',versions:2,deploymentAllowed:false,deleteAllowed:false};
+}
+async function authorization({env,event,proveMain,fetcher=fetch}){
+ const rev=env.GITHUB_SHA,id=Number(env.GITHUB_RUN_ID);
+ if(env.GITHUB_ACTIONS!=='true'||env.RUNNER_ENVIRONMENT!=='github-hosted'||env.GITHUB_REPOSITORY!==repo||env.GITHUB_REPOSITORY_ID!=='1459765623'||env.GITHUB_REF!=='refs/heads/main'||env.GITHUB_EVENT_NAME!=='workflow_dispatch'||env.GITHUB_RUN_NUMBER!=='1'||env.GITHUB_RUN_ATTEMPT!=='1'||env.GITHUB_JOB!=='diagnose'||env.GITHUB_ACTOR_ID!=='357278270'||env.GITHUB_ACTOR!=='hitoriojisan52'||env.GITHUB_WORKFLOW_REF!==repo+'/'+workflow+'@refs/heads/main'||env.GITHUB_WORKFLOW_SHA!==rev||!/^[a-f0-9]{40}$/.test(rev||'')||event?.repository?.id!==1459765623||event.sender?.id!==357278270||event.sender.login!=='hitoriojisan52'||event.inputs?.expected_sha!==rev||!['main','refs/heads/main'].includes(event.ref)||!Number.isSafeInteger(id)||id<1||env.ZS_APP_PROD_FREE_CONFIRMED!=='true'||env.ZS_APP_PROD_SCOPE_CONFIRMED!=='true'||env.ZS_APP_PROD_ZONE_SCOPE_CONFIRMED!=='true'||!/^\S{20,500}$/.test(env.GITHUB_TOKEN||''))fail('AUTHORIZATION');
+ const read=async n=>{
+  const r=await fetcher('https://api.github.com/repos/'+repo+'/actions/runs/'+n,{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+env.GITHUB_TOKEN,accept:'application/vnd.github+json'},signal:AbortSignal.timeout(15000)});
+  if(r?.ok!==true||r.redirected!==false)fail('GITHUB_READ');return r.json();
+ };
+ return async()=>{
+  if(!await proveMain(rev))fail('MAIN_CHANGED');
+  const prior=await read(47383151026);
+  if(prior?.id!==47383151026||prior.workflow_id!==441160028||prior.run_number!==1||prior.run_attempt!==1||prior.head_sha!=='b7807a81d73b5e0f84fd19f2998c14a961515222'||prior.event!=='workflow_dispatch'||prior.status!=='completed'||prior.conclusion!=='failure'||prior.actor?.id!==357278270||prior.repository?.id!==1459765623)fail('PRIOR_RUN');
+  const current=await read(id);
+  if(current?.id!==id||current.run_number!==1||current.run_attempt!==1||current.head_sha!==rev||current.head_branch!=='main'||current.event!=='workflow_dispatch'||! [workflow,workflow+'@main',workflow+'@refs/heads/main'].includes(current.path)||current.status!=='in_progress'||current.conclusion!==null||current.actor?.id!==357278270||current.repository?.id!==1459765623||current.head_repository?.id!==1459765623||!await proveMain(rev))fail('RUN');
+  return true;
+ };
+}
+async function main(){
+ const fs=require('node:fs'),{execFileSync}=require('node:child_process'),env=process.env;
+ if(!env.GITHUB_EVENT_PATH||fs.statSync(env.GITHUB_EVENT_PATH).size>1024*1024)fail('EVENT');
+ const event=JSON.parse(fs.readFileSync(env.GITHUB_EVENT_PATH,'utf8'));
+ const authorize=await authorization({env,event,proveMain:createMainProof(execFileSync)});
+ const result=await inspectOnly({account:env.ZS_APP_PROD_ACCOUNT_ID,token:env.ZS_APP_PROD_BOOTSTRAP_TOKEN,zoneToken:env.ZS_APP_PROD_ZONE_READ_TOKEN,authorize,report:(name,data)=>console.log('PRODUCTION_VERSION_DIAGNOSTIC '+name+' '+JSON.stringify(data))});
+ console.log('PRODUCTION_VERSION_DIAGNOSTIC_RESULT '+JSON.stringify(result));
+}
+if(require.main===module)main().catch(e=>{console.error(/^PRODUCTION_[A-Z_]+_NO_GO_[A-Z_]+$/.test(e?.message||'')?e.message:'PRODUCTION_VERSION_DIAGNOSTIC_NO_GO_UNKNOWN');process.exitCode=1});
+module.exports={createReadObserver,classifyEnvelope,inspectOnly,authorization};
