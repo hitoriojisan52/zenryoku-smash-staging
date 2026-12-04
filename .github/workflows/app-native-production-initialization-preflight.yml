@@ -1,5 +1,5 @@
 name: Production initialization infrastructure preflight (read-only)
-run-name: "${{ github.event_name == 'workflow_dispatch' && 'Production initialization preflight (manual)' || ( github.event_name == 'issue_comment' && github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.event.repository.id == 1459765623 && github.actor_id == '357278270' && github.event.sender.id == 357278270 && github.event.issue.number == 789 && github.event.issue.state == 'open' && !github.event.issue.pull_request && github.event.comment.user.id == 357278270 && github.event.comment.author_association == 'OWNER' && github.run_attempt == '1' && github.ref == 'refs/heads/main' && github.event.comment.body == format('ZS_ACTIONS_READONLY_V1 authorization-check {0}', github.sha) ) && format('ZS preflight authorization request {0}', github.event.comment.id) || ( github.event_name == 'issue_comment' && github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.event.repository.id == 1459765623 && github.actor_id == '357278270' && github.event.sender.id == 357278270 && github.event.issue.number == 789 && github.event.issue.state == 'open' && !github.event.issue.pull_request && github.event.comment.user.id == 357278270 && github.event.comment.author_association == 'OWNER' && github.run_attempt == '1' && github.ref == 'refs/heads/main' && github.event.comment.body == format('ZS_ACTIONS_READONLY_V1 production-initialization-preflight {0}', github.sha) ) && format('ZS preflight read request {0}', github.event.comment.id) || ( github.event_name == 'issue_comment' && github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.event.repository.id == 1459765623 && github.actor_id == '357278270' && github.event.sender.id == 357278270 && github.event.issue.number == 789 && github.event.issue.state == 'open' && !github.event.issue.pull_request && github.event.comment.user.id == 357278270 && github.event.comment.author_association == 'OWNER' && github.run_attempt == '1' && github.ref == 'refs/heads/main' && github.event.comment.body == format('ZS_ACTIONS_READONLY_V1 production-initialization-config-only {0}', github.sha) ) && format('ZS preflight config request {0}', github.event.comment.id) || 'ZS preflight ignored event' }}"
+run-name: "${{ github.event_name == 'workflow_dispatch' && 'Production initialization preflight (manual)' || ( github.event_name == 'issue_comment' && github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.event.repository.id == 1459765623 && github.actor_id == '357278270' && github.event.sender.id == 357278270 && github.event.issue.number == 789 && github.event.issue.state == 'open' && !github.event.issue.pull_request && github.event.comment.user.id == 357278270 && github.event.comment.author_association == 'OWNER' && github.run_attempt == '1' && github.ref == 'refs/heads/main' && github.event.comment.body == format('ZS_ACTIONS_READONLY_V1 authorization-check {0}', github.sha) ) && format('ZS preflight authorization request {0}', github.event.comment.id) || ( github.event_name == 'issue_comment' && github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.event.repository.id == 1459765623 && github.actor_id == '357278270' && github.event.sender.id == 357278270 && github.event.issue.number == 789 && github.event.issue.state == 'open' && !github.event.issue.pull_request && github.event.comment.user.id == 357278270 && github.event.comment.author_association == 'OWNER' && github.run_attempt == '1' && github.ref == 'refs/heads/main' && github.event.comment.body == format('ZS_ACTIONS_READONLY_V1 production-initialization-preflight {0}', github.sha) ) && format('ZS preflight read request {0}', github.event.comment.id) || ( github.event_name == 'issue_comment' && github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.event.repository.id == 1459765623 && github.actor_id == '357278270' && github.event.sender.id == 357278270 && github.event.issue.number == 789 && github.event.issue.state == 'open' && !github.event.issue.pull_request && github.event.comment.user.id == 357278270 && github.event.comment.author_association == 'OWNER' && github.run_attempt == '1' && github.ref == 'refs/heads/main' && github.event.comment.body == format('ZS_ACTIONS_READONLY_V1 production-initialization-config-only {0}', github.sha) ) && format('ZS preflight config request {0}', github.event.comment.id) || ( github.event_name == 'issue_comment' && github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.event.repository.id == 1459765623 && github.actor_id == '357278270' && github.event.sender.id == 357278270 && github.event.issue.number == 789 && github.event.issue.state == 'open' && !github.event.issue.pull_request && github.event.comment.user.id == 357278270 && github.event.comment.author_association == 'OWNER' && github.run_attempt == '1' && github.ref == 'refs/heads/main' && github.event.comment.body == format('ZS_ACTIONS_READONLY_V1 production-initialization-ack-reconcile {0}', github.sha) ) && format('ZS preflight reconcile request {0}', github.event.comment.id) || 'ZS preflight ignored event' }}"
 on:
   issue_comment:
     types: [created]
@@ -132,3 +132,40 @@ jobs:
           ZS_APP_PROD_OWNER_LINE_USER_ID: ${{ secrets.ZS_APP_PROD_OWNER_LINE_USER_ID }}
           ZS_APP_PROD_TARGET_MANIFEST: ${{ secrets.ZS_APP_PROD_TARGET_MANIFEST }}
         run: node scripts/app-native-production-initialization-config.cjs
+
+  ack_reconciliation:
+    if: >-
+      github.event_name == 'issue_comment' && github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.event.repository.id == 1459765623 && github.actor_id == '357278270' && github.event.sender.id == 357278270 && github.event.issue.number == 789 && github.event.issue.state == 'open' && !github.event.issue.pull_request && github.event.comment.user.id == 357278270 && github.event.comment.author_association == 'OWNER' && github.run_attempt == '1' && github.ref == 'refs/heads/main' && github.event.comment.body == format('ZS_ACTIONS_READONLY_V1 production-initialization-ack-reconcile {0}', github.sha)
+    permissions:
+      contents: read
+      issues: read
+      actions: read
+    concurrency:
+      group: app-native-business-production
+      cancel-in-progress: false
+    environment: app-native-business-production
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify read-only regression
+        run: node tests/check-app-native-production-ack-reconcile.cjs
+      - name: Reconcile acknowledged version (GET only)
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ZS_APP_PROD_EXECUTION_ENVIRONMENT: app-native-business-production
+          ZS_APP_PROD_EXPECTED_SHA: ${{ github.sha }}
+          ZS_APP_PROD_INITIALIZATION_APPROVAL: production-initialization-ack-reconcile
+          ZS_APP_PROD_ACCOUNT_ID: ${{ secrets.ZS_APP_PROD_ACCOUNT_ID }}
+          ZS_APP_PROD_BOOTSTRAP_TOKEN: ${{ secrets.ZS_APP_PROD_BOOTSTRAP_TOKEN }}
+          ZS_APP_PROD_ZONE_READ_TOKEN: ${{ secrets.ZS_APP_PROD_ZONE_READ_TOKEN }}
+          ZS_APP_PROD_ZONE_SCOPE_CONFIRMED: ${{ vars.ZS_APP_PROD_ZONE_SCOPE_CONFIRMED }}
+          ZS_APP_PROD_FREE_CONFIRMED: ${{ vars.ZS_APP_PROD_FREE_CONFIRMED }}
+          ZS_APP_PROD_SCOPE_CONFIRMED: ${{ vars.ZS_APP_PROD_SCOPE_CONFIRMED }}
+        run: node scripts/app-native-production-ack-reconcile.cjs

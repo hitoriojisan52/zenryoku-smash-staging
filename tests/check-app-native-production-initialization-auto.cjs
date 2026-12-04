@@ -9,7 +9,7 @@ const workflow='.github/workflows/app-native-production-initialization-preflight
 let nextRun=10000;
 function fixture(operation=operations.read,options={}){
  const runId=++nextRun;
- const env={GITHUB_ACTIONS:'true',RUNNER_ENVIRONMENT:'github-hosted',GITHUB_REPOSITORY:repo,GITHUB_REPOSITORY_ID:String(repoId),GITHUB_ACTOR:owner,GITHUB_ACTOR_ID:String(ownerId),GITHUB_EVENT_NAME:'issue_comment',GITHUB_REF:'refs/heads/main',GITHUB_RUN_ATTEMPT:'1',GITHUB_JOB:operation===operations.proof?'authorization_check':operation===operations.config?'configuration_only':'preflight',GITHUB_WORKFLOW_REF:repo+'/'+workflow+'@refs/heads/main',GITHUB_WORKFLOW_SHA:rev,GITHUB_RUN_ID:String(runId),GITHUB_SHA:rev,GITHUB_TOKEN:token,ZS_APP_PROD_EXECUTION_ENVIRONMENT:'app-native-business-production',ZS_APP_PROD_INITIALIZATION_APPROVAL:operation===operations.config?operations.config:operations.read,ZS_APP_PROD_EXPECTED_SHA:rev,ZS_APP_PROD_ACCOUNT_ID:account,ZS_APP_PROD_BOOTSTRAP_TOKEN:token,ZS_APP_PROD_ANALYTICS_TOKEN:token,ZS_APP_PROD_FREE_CONFIRMED:'true',ZS_APP_PROD_SCOPE_CONFIRMED:'true'};
+ const env={GITHUB_ACTIONS:'true',RUNNER_ENVIRONMENT:'github-hosted',GITHUB_REPOSITORY:repo,GITHUB_REPOSITORY_ID:String(repoId),GITHUB_ACTOR:owner,GITHUB_ACTOR_ID:String(ownerId),GITHUB_EVENT_NAME:'issue_comment',GITHUB_REF:'refs/heads/main',GITHUB_RUN_ATTEMPT:'1',GITHUB_JOB:operation===operations.proof?'authorization_check':operation===operations.config?'configuration_only':operation===operations.reconcile?'ack_reconciliation':'preflight',GITHUB_WORKFLOW_REF:repo+'/'+workflow+'@refs/heads/main',GITHUB_WORKFLOW_SHA:rev,GITHUB_RUN_ID:String(runId),GITHUB_SHA:rev,GITHUB_TOKEN:token,ZS_APP_PROD_EXECUTION_ENVIRONMENT:'app-native-business-production',ZS_APP_PROD_INITIALIZATION_APPROVAL:operation===operations.proof?operations.read:operation,ZS_APP_PROD_EXPECTED_SHA:rev,ZS_APP_PROD_ACCOUNT_ID:account,ZS_APP_PROD_BOOTSTRAP_TOKEN:token,ZS_APP_PROD_ANALYTICS_TOKEN:token,ZS_APP_PROD_FREE_CONFIRMED:'true',ZS_APP_PROD_SCOPE_CONFIRMED:'true'};
  const comment={id,user,author_association:'OWNER',body:command(operation,rev),created_at:created,updated_at:created,issue_url:'https://api.github.com/repos/'+repo+'/issues/789'};
  const event={action:'created',repository,sender:user,issue:{number:789,state:'open'},comment};
  const run={id:runId,display_title:title(operation,id),head_sha:rev,event:'issue_comment',head_branch:'main',run_attempt:1,status:'in_progress',conclusion:null,actor:user,repository,head_repository:repository,path:workflow};
@@ -62,6 +62,13 @@ function fixture(operation=operations.read,options={}){
  eq(isReadOnlyAuthorized(cfg2.env,cfgCap),false);throws(()=>validateContext(cfg2.env,'inspect',cfgCap),/EXACT_MAIN/);throws(()=>validateSchema(cfg2.env,'inspect',cfgCap),/EXACT_MAIN_ONLY/);
  throws(()=>validateEvent({...cfg2.env,GITHUB_JOB:'preflight'},cfg2.event,operations.config,now),/EXECUTION/);
  throws(()=>verifyRuns({total_count:2,workflow_runs:[{...cfg2.run,id:cfg2.run.id-1,display_title:title(operations.config,id-1)},cfg2.run]},cfg2.req),/RUN_REPEAT/);
+ const reconcile=fixture(operations.reconcile),recCap=await authorizeAutomatic(reconcile.args);
+ eq(isReadOnlyAuthorized(reconcile.env,recCap),false);
+ throws(()=>validateContext(reconcile.env,'inspect',recCap),/EXACT_MAIN/);
+ throws(()=>validateContext(reconcile.env,'deploy',recCap),/EXACT_MAIN/);
+ throws(()=>validateEvent({...reconcile.env,GITHUB_JOB:'preflight'},reconcile.event,operations.reconcile,now),/EXECUTION/);
+ throws(()=>verifyRequests([{...reconcile.comment,id:id-1,body:command(operations.reconcile,'b'.repeat(40))},reconcile.comment],reconcile.req),/REQUEST_REPEAT/);
+ throws(()=>verifyRuns({total_count:2,workflow_runs:[{...reconcile.run,id:reconcile.run.id-1,display_title:title(operations.reconcile,id-1)},reconcile.run]},reconcile.req),/RUN_REPEAT/);
  const proof=fixture(operations.proof);const p=await authorizeAutomatic(proof.args);eq(isReadOnlyAuthorized(proof.env,p),false);
  for(const options of [{lost:true},{denied:true},{pagination:true},{stale:true}]){const x=fixture(operations.read,options);await reject(()=>authorizeAutomatic(x.args),/READ_UNAVAILABLE|MAIN_CHANGED/)}
  f=fixture();let external=0;

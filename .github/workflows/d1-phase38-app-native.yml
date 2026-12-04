@@ -29,6 +29,8 @@ on:
       - 'tests/check-app-native-production-initialization-execution.cjs'
       - 'scripts/app-native-production-initialization-config.cjs'
       - 'scripts/app-native-production-initialization-auto.cjs'
+      - 'scripts/app-native-production-ack-reconcile.cjs'
+      - 'tests/check-app-native-production-ack-reconcile.cjs'
       - 'tests/check-app-native-production-initialization-auto.cjs'
       - 'tests/check-app-native-production-initialization-config.cjs'
       - '.github/workflows/app-native-production-initialization-preflight.yml'
@@ -94,6 +96,7 @@ jobs:
           node tests/check-app-native-production-initialization-execution.cjs
           node tests/check-app-native-production-initialization-config.cjs
           node tests/check-app-native-production-initialization-auto.cjs
+          node tests/check-app-native-production-ack-reconcile.cjs
           node tests/check-app-native-production-empty-resources.cjs
           node tests/check-app-native-production-schema.cjs
           node tests/check-app-native-production-schema-once.cjs
