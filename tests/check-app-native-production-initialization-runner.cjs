@@ -86,7 +86,35 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
  eq(await readRecordedEvidence({token,read,fetcher:historicalFetcher}),proof);eq(historicalReads.length,4);
  await reject(()=>readRecordedEvidence({token,read,fetcher:async()=>new Response('',{status:403})}),/EVIDENCE_READ/);
 
- const exercise=async (variant,versionOnly=false)=>{
+ // Recompile only the two modules with the private target pin replaced by
+ // the fictional target commitment. Keep all authorization, quota, SQL and
+ // transport code unchanged. The private metadata supply is a test double.
+ // No real IDs, network, secret or production permit is used.
+ async function withInitialFixture(fn){
+  const Module=require('node:module'),files=['app-native-production-initialization-evidence.cjs','app-native-production-initialization-runner.cjs'].map(p=>require.resolve('../scripts/'+p)),saved=files.map(p=>require.cache[p]),metadata=require('../scripts/app-native-production-metadata.cjs'),original=metadata.supplyVersionInputs;
+  const pin=require(files[0]).targetHash;
+  try{
+   for(const p of files){
+    const source=fs.readFileSync(p,'utf8');
+    assert.equal(source.split(pin).length,2);
+    const m=new Module(p,module);m.filename=p;m.paths=Module._nodeModulePaths(path.dirname(p));require.cache[p]=m;
+    m._compile(source.replace(pin,permit.targetHash),p);
+   }
+   metadata.supplyVersionInputs=async({verifyPreparation})=>{
+    assert.equal(await verifyPreparation(),true);
+    return {privateTarget,expectedTarget:target,line,receiptMetadataVerified:true,receiptHistoryVerified:true,receiptLiveProbePerformed:false,lineConsoleEvidenceVerified:true,lineAuthenticationVerified:false};
+   };
+   await fn(require(files[1]));
+  }finally{
+   metadata.supplyVersionInputs=original;
+   for(let i=0;i<files.length;i++){if(saved[i])require.cache[files[i]]=saved[i];else delete require.cache[files[i]]}
+  }
+ }
+ const exercise=async (variant,versionOnly=false,confirmedRunner=null)=>{
+  const initial=!!confirmedRunner,missing=initial||variant==='worker-missing';
+  let clockNow=now,readWitness=null;
+  const liveEnv={...env,ZS_APP_PROD_KEY_SEED:inputs.seed,ZS_APP_PROD_LINE_LOGIN_CHANNEL_SECRET:inputs.lineSecret,ZS_APP_PROD_OWNER_LINE_USER_ID:inputs.ownerLineUserId,ZS_APP_PROD_GAS_CLASPRC_JSON:'{"fixture":true}'};
+  const priorRuns=new Map(),priorComments=new Map();
   const db=new DatabaseSync(':memory:');let current=null,puts=0,versionPosts=0,versionReads=0,sql=0,analytics=0,permitReads=0,receipts=0,lines=0;
   let activation=false,activationPosts=0,activeDeployment=null,activePack=null,phase=0,routeOn=false,publicationPosts=0,closurePosts=0,replacementPosts=0,closeRecord=null;
   const activationRunId=runId+1,activationRunNumber=runNumber+1;
@@ -102,6 +130,13 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
     assert.equal(o.method,'GET');
     if(url.endsWith('/issues/comments/'+id)){permitReads++;return new Response(JSON.stringify(variant==='revoked'&&permitReads>1?{...selectedComment,body:'revoked'}:selectedComment))}
     if(closeRecord&&url.endsWith('/issues/comments/'+(id+1)))return new Response(JSON.stringify(closeRecord));
+    if(initial){
+     for(const [i,c] of priorComments)if(url.endsWith('/issues/comments/'+i))return Response.json(c);
+     for(const [i,r] of priorRuns){
+      if(url.endsWith('/actions/runs/'+i))return Response.json(r);
+      if(url.endsWith('/actions/runs/'+i+'/jobs?per_page=100'))return Response.json({total_count:1,jobs:[{id:i+100000,name:'execute',run_id:i,head_sha:revision,status:'completed',conclusion:'success',steps:[{name:'Execute exact approved production operation',status:'completed',conclusion:'success'}]}]});
+     }
+    }
     assert.ok(url.endsWith('/actions/runs/'+(runId+phase)));return new Response(JSON.stringify({...run,id:runId+phase,run_number:runNumber+phase}));
    };
    const fetcher=async(url,o)=>{
@@ -110,7 +145,7 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
     if(url===root+'graphql'){
      analytics++;const q=JSON.parse(o.body);
      if(q.query.includes('d1AnalyticsAdaptiveGroups'))return new Response(JSON.stringify({data:{viewer:{accounts:[{d1AnalyticsAdaptiveGroups:variant==='no-data'?[]:[{dimensions:{date:'2026-12-03'},sum:{rowsRead:10,rowsWritten:0}}]}]}}}));
-     return new Response(JSON.stringify({data:{viewer:{accounts:[{workersInvocationsAdaptive:variant==='worker-missing'?[]:[{sum:{requests:10}}]}]}}}));
+     return new Response(JSON.stringify({data:{viewer:{accounts:[{workersInvocationsAdaptive:missing?[]:[{sum:{requests:10}}]}]}}}));
     }
     if(url.startsWith(root+'zones?'))return reply([],{page:1,count:0,total_count:0,total_pages:0});
     const p=url.slice(prefix.length),wid=variant==='target'?'e'.repeat(32):workerId;
@@ -157,6 +192,7 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
     assert.equal(method,'GET');
     if(p==='/workers/workers?page=1&per_page=100')return reply([w],page);
     if(p==='/workers/workers/'+wid)return reply(w);
+    if(p==='/pages/projects?page=1&per_page=10')return reply(variant==='initial-pages-present'?[{name:'fixture'}]:[],{page:1,count:0,total_count:0,total_pages:1,per_page:10});
     if(p==='/workers/subdomain')return reply({subdomain:spec.subdomain});
     if(p==='/d1/database?page=1&per_page=100')return reply([d],page);
     if(p==='/d1/database/'+databaseId)return reply(d);
@@ -181,33 +217,43 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
     if(tail==='/content/v2'){const f=new FormData();for(const [k,v] of Object.entries((activePack??current).modules))f.append(k,new Blob([v]),k.split('/').at(-1));return new Response(f)}
     throw Error('unexpected path');
    };
-   const execute=(versionOnly?createClosedVersionExecutor:createClosedUploadExecutor)({...inputs,event:selectedEvent,read,clock:()=>now,proveMain:async()=>true,githubFetcher,fetcher,verifyLine:async()=>{lines++;return variant==='line'?{...line,loginProviderId:'9000000000'}:line},verifyReceipt:async()=>{receipts++;return variant!=='receipt'}});
-   if(['ok','activation-lost','activation-wrong-witness'].includes(variant)){
-    const r=await execute();eq(r.state,versionOnly?'closed-version-verified':'closed-upload-verified');eq(r.targetHash,permit.targetHash);eq(r.publicationAllowed,false);eq(r.deploymentAllowed,false);eq(puts,versionOnly?0:1);eq(versionPosts,versionOnly?1:0);eq(versionReads,versionOnly?1:0);eq(sql,3);eq(analytics,2);eq(lines,1);eq(receipts,1);
+   const confirmedArgs=(e,en)=>({env:en,event:e,read,clock:()=>clockNow,proveMain:async()=>true,githubFetcher,fetcher});
+   const execute=initial?confirmedRunner.createConfirmedClosedVersionExecutor(confirmedArgs(selectedEvent,liveEnv)):(versionOnly?createClosedVersionExecutor:createClosedUploadExecutor)({...inputs,event:selectedEvent,read,clock:()=>now,proveMain:async()=>true,githubFetcher,fetcher,verifyLine:async()=>{lines++;return variant==='line'?{...line,loginProviderId:'9000000000'}:line},verifyReceipt:async()=>{receipts++;return variant!=='receipt'}});
+   if(initial&&variant==='initial-pages-present'){await reject(execute,/PAGES_PRESENT/);eq(sql,0);eq(versionPosts,0);await reject(execute,/REPEAT_NO_RETRY/);return}
+   const record=(p,w,title)=>{
+    const i=runId+p,r={...run,id:i,run_number:runNumber+p,path:workflow,actor:user,status:'completed',conclusion:'success',display_title:'ZS production '+title,updated_at:new Date(now).toISOString()};
+    priorRuns.set(i,r);
+    const c=id+100+p;priorComments.set(c,{...comment,id:c,created_at:new Date(now).toISOString(),updated_at:new Date(now).toISOString(),body:JSON.stringify(w)});return String(c);
+   };
+   if(['ok','activation-lost','activation-wrong-witness'].includes(variant)||initial){
+    const r=await execute();eq(r.state,versionOnly?'closed-version-verified':'closed-upload-verified');eq(r.targetHash,permit.targetHash);eq(r.publicationAllowed,false);eq(r.deploymentAllowed,false);eq(puts,versionOnly?0:1);eq(versionPosts,versionOnly?1:0);eq(versionReads,versionOnly?1:0);eq(sql,initial?2:3);eq(analytics,2);eq(lines,initial?0:1);eq(receipts,initial?0:1);
     if(versionOnly){eq(r.versionWitness.runId,runId);eq(r.versionWitness.targetHash,permit.targetHash);eq(r.versionWitness.commitment.length,64);eq(JSON.stringify(r.versionWitness).includes(versionId),false);
      activation=true;phase=1;permitReads=0;selectedComment={...comment,body:JSON.stringify({...permit,runNumber:activationRunNumber,operation:'closed-version-deploy'})};
-     const actEvent={...event,inputs:{...event.inputs,operation:'closed-version-deploy'}};
-     const act=createClosedActivationExecutor({...inputs,env:{...env,GITHUB_RUN_ID:String(activationRunId),GITHUB_RUN_NUMBER:String(activationRunNumber)},event:actEvent,line,witness:variant==='activation-wrong-witness'?{...r.versionWitness,commitment:'a'.repeat(64)}:r.versionWitness,read,clock:()=>now,proveMain:()=>true,githubFetcher,fetcher});
+     const actEvent={...event,inputs:{...event.inputs,operation:'closed-version-deploy',...(initial?{witness_record:record(0,r.versionWitness,'closed-version-create')}:{})}};
+     const act=initial?confirmedRunner.createConfirmedClosedActivationExecutor(confirmedArgs(actEvent,{...liveEnv,GITHUB_RUN_ID:String(activationRunId),GITHUB_RUN_NUMBER:String(activationRunNumber)})):createClosedActivationExecutor({...inputs,env:{...env,GITHUB_RUN_ID:String(activationRunId),GITHUB_RUN_NUMBER:String(activationRunNumber)},event:actEvent,line,witness:variant==='activation-wrong-witness'?{...r.versionWitness,commitment:'a'.repeat(64)}:r.versionWitness,read,clock:()=>now,proveMain:()=>true,githubFetcher,fetcher});
+     if(initial&&variant==='initial-expired'){clockNow=now+601000;await reject(act,/WINDOW_TOO_SHORT/);eq(activationPosts,0);eq(sql,2);await reject(act,/REPEAT_NO_RETRY/);return}
      if(variant==='activation-lost'){await reject(act,/RESULT_UNKNOWN_NO_RETRY/);eq(activationPosts,1)}
      else if(variant==='activation-wrong-witness'){await reject(act,/VERSION_WITNESS/);eq(activationPosts,0)}
-     else{const result=await act();eq(result.state,'closed-deployment-verified');eq(result.publicationAllowed,false);eq(result.activationWitness.runId,activationRunId);eq(result.activationWitness.versionWitness,r.versionWitness);eq(activationPosts,1);eq(sql,6);eq(analytics,4);
-      if(variant==='ok'){
-       const runEnv=(p,a)=>({...env,GITHUB_RUN_ID:String(runId+p),GITHUB_RUN_NUMBER:String(runNumber+p),ZS_APP_PROD_INITIALIZATION_APPROVAL:a});
+     else{const result=await act();eq(result.state,'closed-deployment-verified');eq(result.publicationAllowed,false);eq(result.activationWitness.runId,activationRunId);eq(result.activationWitness.versionWitness,r.versionWitness);eq(activationPosts,1);eq(sql,initial?4:6);eq(analytics,4);
+      if(variant==='ok'||initial){
+       const runEnv=(p,a)=>({...(initial?liveEnv:env),GITHUB_RUN_ID:String(runId+p),GITHUB_RUN_NUMBER:String(runNumber+p),ZS_APP_PROD_INITIALIZATION_APPROVAL:a});
        const runEvent=(operation,approval,extra={})=>({...event,inputs:{...event.inputs,operation,approval,...extra}});
        const select=(p,operation,approval)=>{phase=p;permitReads=0;selectedComment={...comment,body:JSON.stringify({...permit,runNumber:runNumber+p,operation,approval})}};
        const closeApproval='production-initialization-close',pubApproval='production-initialization-publish';
        closeRecord={...comment,id:id+1,body:JSON.stringify({...permit,runNumber:runNumber+3,operation:'close-route',approval:closeApproval})};
        select(2,'publish-initialization',pubApproval);
-       const pub=createPublicationExecutor({...inputs,env:runEnv(2,pubApproval),event:runEvent('publish-initialization',pubApproval,{owner_ready:'true',closure_record:String(id+1)}),line,witness:r.versionWitness,activationWitness:result.activationWitness,read,clock:()=>now,proveMain:()=>true,githubFetcher,fetcher});
-       eq((await pub()).state,'initialization-route-verified');eq(publicationPosts,1);eq(routeOn,true);eq(sql,9);eq(analytics,6);
+       const pubEvent=runEvent('publish-initialization',pubApproval,{owner_ready:'true',closure_record:String(id+1),...(initial?{witness_record:record(1,result.activationWitness,'closed-version-deploy')}:{})});
+       const pub=initial?confirmedRunner.createConfirmedPublicationExecutor(confirmedArgs(pubEvent,runEnv(2,pubApproval))):createPublicationExecutor({...inputs,env:runEnv(2,pubApproval),event:pubEvent,line,witness:r.versionWitness,activationWitness:result.activationWitness,read,clock:()=>now,proveMain:()=>true,githubFetcher,fetcher});
+       eq((await pub()).state,'initialization-route-verified');eq(publicationPosts,1);eq(routeOn,true);eq(sql,initial?6:9);eq(analytics,6);
        await reject(pub,/REPEAT_NO_RETRY/);eq(publicationPosts,1);
        select(3,'close-route',closeApproval);
        const close=createRouteCloseExecutor({env:runEnv(3,closeApproval),event:runEvent('close-route',closeApproval),expectedTarget:target,clock:()=>now,proveMain:()=>true,githubFetcher,fetcher});
-       eq((await close()).state,'workers-dev-closed');eq(routeOn,false);eq(closurePosts,1);eq(sql,9);eq(analytics,6);
+       eq((await close()).state,'workers-dev-closed');eq(routeOn,false);eq(closurePosts,1);eq(sql,initial?6:9);eq(analytics,6);
        await reject(close,/REPEAT_NO_RETRY/);
        select(4,'replace-closed',closeApproval);
-       const replace=createReplacementExecutor({...inputs,env:runEnv(4,closeApproval),event:runEvent('replace-closed',closeApproval),line,witness:r.versionWitness,activationWitness:result.activationWitness,read,clock:()=>now,proveMain:()=>true,githubFetcher,fetcher});
-       eq((await replace()).state,'closed-artifact-verified');eq(replacementPosts,1);eq(activePack.metadata.bindings,[]);eq(sql,9);eq(analytics,6);
+       const replaceEvent=runEvent('replace-closed',closeApproval,initial?{witness_record:record(1,result.activationWitness,'closed-version-deploy')}:{});
+       const replace=initial?confirmedRunner.createConfirmedReplacementExecutor(confirmedArgs(replaceEvent,runEnv(4,closeApproval))):createReplacementExecutor({...inputs,env:runEnv(4,closeApproval),event:replaceEvent,line,witness:r.versionWitness,activationWitness:result.activationWitness,read,clock:()=>now,proveMain:()=>true,githubFetcher,fetcher});
+       eq((await replace()).state,'closed-artifact-verified');eq(replacementPosts,1);eq(activePack.metadata.bindings,[]);eq(sql,initial?6:9);eq(analytics,6);
        await reject(replace,/REPEAT_NO_RETRY/);
       }
      }
@@ -224,5 +270,6 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
  };
  for(const v of ['ok','target','public','line','receipt','no-data','worker-missing','schema','revoked','lost'])await exercise(v);
  for(const v of ['ok','target','public','line','receipt','no-data','worker-missing','schema','revoked','lost','observability','bad-ack','wrong-inventory','version-url','wrong-permit','activation-lost','activation-wrong-witness'])await exercise(v,true);
+ await withInitialFixture(async runner=>{for(const v of ['initial-ok','initial-pages-present','initial-expired'])await exercise(v,true,runner)});
  console.log('Production closed upload and version executors: '+n+' checks PASS (real adapters + SQLite, simulated HTTP; no live operation)');
 })().catch(e=>{console.error(e);process.exitCode=1});
