@@ -20,7 +20,7 @@ function parsePermit(comment,id,now){
  const created=Date.parse(comment.created_at);if(!Number.isFinite(created)||created>now)fail('APPROVAL_RECORD');
  let p;try{p=JSON.parse(comment.body)}catch{fail('APPROVAL_RECORD')}
  if(!exact(p,['kind','revision','workflowId','runNumber','operation','approval','targetHash','validUntil'])||p.kind!=='zs-production-initialization-permit-v1'||!hex(p.revision,40)||!pos(p.workflowId)||!pos(p.runNumber)||!Object.hasOwn(approvals,p.operation)||p.approval!==approvals[p.operation]||!hex(p.targetHash,64)||typeof p.validUntil!=='string')fail('PERMIT');
- if(p.operation==='initial-read-evidence'&&comment.user?.id!==357278270)fail('APPROVAL_RECORD');
+ if(['initial-read-evidence','recover-closed-version'].includes(p.operation)&&comment.user?.id!==357278270)fail('APPROVAL_RECORD');
  const expires=Date.parse(p.validUntil);
  if(!Number.isFinite(expires)||new Date(expires).toISOString()!==p.validUntil||expires<=now||expires<=created)fail('PERMIT_EXPIRED');
  return Object.freeze({...p,recordId:id,created,expires});
@@ -112,16 +112,22 @@ async function createExecutionGuard({env,event,proveMain,fetcher=fetch,clock=Dat
   if(JSON.stringify(current)!==JSON.stringify(permit))fail('PERMIT_CHANGED');
   return verify({operation,target});
  };
- return Object.freeze({verifyPreparation,verify,consume,verifyPublicationSchema,verifyClosureReadiness,verifyInitialRead});
+ // The preceding recovery run must belong to the same workflow identity as
+ // the current verified permit, not just have a matching path and run number.
+ const verifyRecoveryPredecessor=async prior=>{
+  if(consumed||permit.operation!=='recover-closed-version'||prior?.workflow_id!==permit.workflowId||!pos(prior.run_number)||prior.run_number+1!==permit.runNumber||prior?.id>=runId||!pos(prior?.id))fail('RECOVERY_HISTORY');
+  return proof();
+ };
+ return Object.freeze({verifyPreparation,verify,consume,verifyPublicationSchema,verifyClosureReadiness,verifyInitialRead,verifyRecoveryPredecessor});
 }
 // The HMAC is verified against the reconstructed live package separately.
 // Bind the non-secret witness to the successful prior exact-main creation run.
-function parseVersionWitnessRecord(comment,id,revision,targetHash,now){
+function parseVersionWitnessRecord(comment,id,revision,targetHash,now,{expiredRecovery=false}={}){
  if(!pos(id)||comment?.id!==id||comment.issue_url!=='https://api.github.com/repos/'+repo+'/issues/'+issue||comment.author_association!=='OWNER'||comment.user?.login!==repo.split('/')[0]||comment.user?.id!==357278270||comment.user?.type!=='User'||comment.created_at!==comment.updated_at||comment.minimized===true||typeof comment.body!=='string'||comment.body.length>2048)fail('VERSION_RECORD');
  const at=Date.parse(comment.created_at);if(!Number.isFinite(at)||at>now)fail('VERSION_RECORD');
  let w;try{w=JSON.parse(comment.body)}catch{fail('VERSION_RECORD')}
  const recovered=w?.kind==='zs-prod-recovered-version-witness-v2';
- if(!exact(w,['kind','revision','targetHash','runId','versionHash','packageDigest','window','commitment',...(recovered?['predecessorVersionHash']:[])])||!['zs-prod-closed-version-witness-v1','zs-prod-recovered-version-witness-v2'].includes(w.kind)||recovered&&(!hex(w.predecessorVersionHash,64)||w.predecessorVersionHash===w.versionHash)||!hex(revision,40)||w.revision!==revision||!hex(targetHash,64)||w.targetHash!==targetHash||!pos(w.runId)||![w.versionHash,w.packageDigest,w.commitment].every(v=>hex(v,64))||!exact(w.window,['from','until'])||!pos(w.window.from)||!pos(w.window.until)||w.window.from<1000000000||w.window.until>9999999999||w.window.until-w.window.from!==1800||at<w.window.from*1000||at>=w.window.until*1000)fail('VERSION_RECORD');
+ if(!exact(w,['kind','revision','targetHash','runId','versionHash','packageDigest','window','commitment',...(recovered?['predecessorVersionHash']:[])])||!['zs-prod-closed-version-witness-v1','zs-prod-recovered-version-witness-v2'].includes(w.kind)||recovered&&(!hex(w.predecessorVersionHash,64)||w.predecessorVersionHash===w.versionHash)||!hex(revision,40)||w.revision!==revision||!hex(targetHash,64)||w.targetHash!==targetHash||!pos(w.runId)||![w.versionHash,w.packageDigest,w.commitment].every(v=>hex(v,64))||!exact(w.window,['from','until'])||!pos(w.window.from)||!pos(w.window.until)||w.window.from<1000000000||w.window.until>9999999999||w.window.until-w.window.from!==1800||at<w.window.from*1000||!expiredRecovery&&at>=w.window.until*1000||expiredRecovery&&(recovered||now<w.window.until*1000))fail('VERSION_RECORD');
  return w;
 }
 function verifyVersionRunEvidence(w,run,jobs,currentRunId,now,expectedOperation=w?.kind==='zs-prod-recovered-version-witness-v2'?'recover-closed-version':'closed-version-create'){
@@ -132,7 +138,7 @@ function verifyVersionRunEvidence(w,run,jobs,currentRunId,now,expectedOperation=
  if(j?.name!=='execute'||!pos(j.id)||j.run_id!==w.runId||j.head_sha!==w.revision||j.status!=='completed'||j.conclusion!=='success'||!Array.isArray(j.steps)||j.steps.filter(s=>s.name==='Execute exact approved production operation'&&s.status==='completed'&&s.conclusion==='success').length!==1)fail('VERSION_JOB');
  return true;
 }
-async function readVersionWitnessRecord({env,event,targetHash,fetcher=fetch,clock=Date.now,requireImmediateSuccessor=false}={}){
+async function readVersionWitnessRecord({env,event,targetHash,fetcher=fetch,clock=Date.now,requireImmediateSuccessor=false,verifyRecoveryPredecessor}={}){
  const id=number(event?.inputs?.witness_record),currentRunId=number(env?.GITHUB_RUN_ID);
  if(!id||!currentRunId||!hex(env?.GITHUB_SHA,40)||!hex(targetHash,64)||typeof fetcher!=='function'||typeof clock!=='function'||typeof env.GITHUB_TOKEN!=='string'||!/^\S{20,500}$/.test(env.GITHUB_TOKEN))fail('VERSION_RECORD');
  const get=async p=>{
@@ -140,14 +146,18 @@ async function readVersionWitnessRecord({env,event,targetHash,fetcher=fetch,cloc
   if(r?.ok!==true||r.redirected!==false||r.headers?.get('link'))fail('VERSION_EVIDENCE');return await r.json()}catch{fail('VERSION_EVIDENCE')}
  };
  const comment=await get('/issues/comments/'+id);
- const witness=parseVersionWitnessRecord(comment,id,env.GITHUB_SHA,targetHash,clock());
+ if(requireImmediateSuccessor&&(event?.inputs?.operation!=='recover-closed-version'||env.ZS_APP_PROD_INITIALIZATION_APPROVAL!=='production-initialization-recover'||typeof verifyRecoveryPredecessor!=='function'))fail('RECOVERY_HISTORY');
+ // The first successful run may be documented after expiry for recovery.
+ // The immutable prior run must still have succeeded within the OLD window.
+ // Normal activation/publication record deadlines remain unchanged.
+ const witness=parseVersionWitnessRecord(comment,id,env.GITHUB_SHA,targetHash,clock(),{expiredRecovery:requireImmediateSuccessor});
  if(witness.runId>=currentRunId)fail('VERSION_RUN');
  const run=await get('/actions/runs/'+witness.runId),jobs=await get('/actions/runs/'+witness.runId+'/jobs?per_page=100');
  verifyVersionRunEvidence(witness,run,jobs,currentRunId,clock());
  // Recovery may follow only the successful original creation directly.
  // Any intervening manual operation needs separate reconciliation; never
  // infer that an unknown activation failed merely from a closed surface.
- if(requireImmediateSuccessor&&(witness.kind!=='zs-prod-closed-version-witness-v1'||!pos(run.run_number)||number(env.GITHUB_RUN_NUMBER)!==run.run_number+1))fail('RECOVERY_HISTORY');
+ if(requireImmediateSuccessor&&(witness.kind!=='zs-prod-closed-version-witness-v1'||!pos(run.run_number)||number(env.GITHUB_RUN_NUMBER)!==run.run_number+1||await verifyRecoveryPredecessor(run)!==true))fail('RECOVERY_HISTORY');
  if(Date.parse(comment.created_at)<Date.parse(run.updated_at))fail('VERSION_RECORD');
  return witness;
 }

@@ -115,6 +115,22 @@ const run={id:runId,workflow_id:workflowId,run_number:runNumber,run_attempt:1,ev
  const evidenceArgs={env,event:{...activationEvent,inputs:{...activationEvent.inputs,witness_record:String(id+1)}},targetHash:permit.targetHash,clock:()=>now,fetcher:evidenceFetch};
  eq(await readVersionWitnessRecord(evidenceArgs),versionWitness);eq(evidenceReads.length,3);
  await reject(()=>readVersionWitnessRecord({...evidenceArgs,env:{...env,GITHUB_RUN_ID:String(runId-1)}}),/VERSION_RUN/);
+ // A late record is accepted only for a truly expired first-version
+ // recovery, with the original success inside its own window.
+ const recoverOp='recover-closed-version',recoverApproval='production-initialization-recover',afterExpiry=now+1800000;
+ const recoverPermit={...permit,operation:recoverOp,approval:recoverApproval};
+ throws(()=>parsePermit({...comment,body:JSON.stringify(recoverPermit)},id,now),/APPROVAL_RECORD/);
+ eq(parsePermit({...comment,user:{...comment.user,id:357278270},body:JSON.stringify(recoverPermit)},id,now).operation,recoverOp);
+ const lateComment={...witnessComment,created_at:new Date(afterExpiry).toISOString(),updated_at:new Date(afterExpiry).toISOString()};
+ throws(()=>parseVersionWitnessRecord(lateComment,id+1,revision,permit.targetHash,afterExpiry),/VERSION_RECORD/);
+ eq(parseVersionWitnessRecord(lateComment,id+1,revision,permit.targetHash,afterExpiry,{expiredRecovery:true}),versionWitness);
+ throws(()=>parseVersionWitnessRecord(witnessComment,id+1,revision,permit.targetHash,now,{expiredRecovery:true}),/VERSION_RECORD/);
+ const lateRun={...versionRun,run_number:runNumber-1};
+ const lateArgs={...evidenceArgs,env:{...env,ZS_APP_PROD_INITIALIZATION_APPROVAL:recoverApproval},event:{...evidenceArgs.event,inputs:{...evidenceArgs.event.inputs,operation:recoverOp,approval:recoverApproval}},clock:()=>afterExpiry,requireImmediateSuccessor:true,verifyRecoveryPredecessor:async x=>x.workflow_id===workflowId,fetcher:async url=>Response.json(url.includes('/issues/comments/')?lateComment:url.includes('/jobs?')?versionJobs:lateRun)};
+ eq(await readVersionWitnessRecord(lateArgs),versionWitness);
+ await reject(()=>readVersionWitnessRecord({...lateArgs,verifyRecoveryPredecessor:undefined}),/RECOVERY_HISTORY/);
+ await reject(()=>readVersionWitnessRecord({...lateArgs,verifyRecoveryPredecessor:async()=>false}),/RECOVERY_HISTORY/);
+ await reject(()=>readVersionWitnessRecord({...lateArgs,fetcher:async url=>Response.json(url.includes('/issues/comments/')?lateComment:url.includes('/jobs?')?versionJobs:{...lateRun,updated_at:new Date(afterExpiry).toISOString()})}),/VERSION_RUN/);
  const pubApproval='production-initialization-publish',pubOperation='publish-initialization';
  const pubEnv={...env,ZS_APP_PROD_INITIALIZATION_APPROVAL:pubApproval},pubEvent={...event,inputs:{...event.inputs,operation:pubOperation,approval:pubApproval}};
  const pubComment={...comment,body:JSON.stringify({...permit,operation:pubOperation,approval:pubApproval})};

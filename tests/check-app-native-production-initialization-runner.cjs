@@ -244,10 +244,14 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
       const ev=(operation,a,extra={})=>({...event,inputs:{...event.inputs,operation,approval:a,...extra}});
       clockNow=now+(variant==='recover-early'?1799000:1801000);
       const n=variant==='recover-intervening'?2:1;
+      if(variant==='recover-late-record'){
+       const c=priorComments.get(Number(oldRecord));priorComments.set(Number(oldRecord),{...c,created_at:new Date(clockNow).toISOString(),updated_at:new Date(clockNow).toISOString()});
+      }
+      if(variant==='recover-workflow-changed')priorRuns.set(runId,{...priorRuns.get(runId),workflow_id:workflowId+1});
       select(n,'recover-closed-version',recApproval);
       const recover=confirmedRunner.createConfirmedRecoveryVersionExecutor(confirmedArgs(ev('recover-closed-version',recApproval,{witness_record:oldRecord}),en(n,recApproval)));
-      if(variant==='recover-early'||variant==='recover-intervening'){
-       await reject(recover,variant==='recover-early'?/RECOVERY_WINDOW/:/RECOVERY_HISTORY/);eq(versionPosts,1);eq(sql,2);await reject(recover,/REPEAT_NO_RETRY/);return;
+      if(['recover-early','recover-intervening','recover-workflow-changed'].includes(variant)){
+       await reject(recover,variant==='recover-early'?/VERSION_RECORD|RECOVERY_WINDOW/:/RECOVERY_HISTORY/);eq(versionPosts,1);eq(sql,2);await reject(recover,/REPEAT_NO_RETRY/);return;
       }
       if(variant==='recover-lost'){await reject(recover,/RESULT_UNKNOWN_NO_RETRY/);eq(versionPosts,2);eq(sql,4);await reject(recover,/REPEAT_NO_RETRY/);eq(versionPosts,2);return}
       const result=await recover();eq(result.state,'closed-version-verified');eq(result.versionWitness.kind,'zs-prod-recovered-version-witness-v2');eq(result.versionWitness.predecessorVersionHash,r.versionWitness.versionHash);eq(result.versionWitness.window.from,Math.floor(clockNow/1000));eq(result.versionWitness.window.until-result.versionWitness.window.from,1800);eq(versionPosts,2);eq(versionReads,3);eq(sql,4);eq(routeOn,false);eq(activationPosts,0);eq(puts,0);
@@ -256,7 +260,7 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
       if(variant==='recover-twice'){
        clockNow+=1801000;select(2,'recover-closed-version',recApproval);
        const again=confirmedRunner.createConfirmedRecoveryVersionExecutor(confirmedArgs(ev('recover-closed-version',recApproval,{witness_record:recRecord}),en(2,recApproval)));
-       await reject(again,/RECOVERY_HISTORY|RECOVERY_WINDOW/);eq(versionPosts,2);eq(sql,4);return;
+       await reject(again,/RECOVERY_HISTORY|RECOVERY_WINDOW|VERSION_RECORD/);eq(versionPosts,2);eq(sql,4);return;
       }
       activation=true;select(2,'closed-version-deploy',approval);
       const act=confirmedRunner.createConfirmedClosedActivationExecutor(confirmedArgs(ev('closed-version-deploy',approval,{witness_record:recRecord}),en(2,approval)));
@@ -321,6 +325,6 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
  };
  for(const v of ['ok','target','public','line','receipt','no-data','worker-missing','schema','revoked','lost'])await exercise(v);
  for(const v of ['ok','target','public','line','receipt','no-data','worker-missing','schema','revoked','lost','observability','bad-ack','wrong-inventory','version-url','wrong-permit','activation-lost','activation-wrong-witness'])await exercise(v,true);
- await withInitialFixture(async runner=>{for(const v of ['initial-ok','initial-observed','initial-pages-present','initial-expired','initial-publication-expired','recover-ok','recover-early','recover-intervening','recover-lost','recover-twice'])await exercise(v,true,runner)});
+ await withInitialFixture(async runner=>{for(const v of ['initial-ok','initial-observed','initial-pages-present','initial-expired','initial-publication-expired','recover-ok','recover-early','recover-intervening','recover-lost','recover-twice','recover-late-record','recover-workflow-changed'])await exercise(v,true,runner)});
  console.log('Production closed upload and version executors: '+n+' checks PASS (real adapters + SQLite, simulated HTTP; no live operation)');
 })().catch(e=>{console.error(e);process.exitCode=1});
