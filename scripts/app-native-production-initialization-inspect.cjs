@@ -36,7 +36,7 @@ function createMainProof(execFileSync){
 }
 // Defense in depth: read-only Cloudflare operations only. Even a downstream
 // regression cannot send PUT/PATCH/DELETE, a probe or arbitrary SQL here.
-function createReadOnlyFetch(account,fetcher=fetch,plan){
+function createReadOnlyFetch(account,fetcher=fetch,plan,allowClosedVersionDeploymentRead=false){
  if(!hex32(account)||typeof fetcher!=='function')fail('FETCH_CONFIG');
  const tables=plan?.expected?.tables,seeds=Object.keys(seedCounts).sort();
  if(!Array.isArray(tables)||tables.length!==59||new Set(tables).size!==59||tables.some(x=>typeof x!=='string'||!/^[A-Za-z_][A-Za-z0-9_]*$/.test(x))||seeds.length!==8||seeds.some(x=>!tables.includes(x)))fail('SCHEMA_PLAN');
@@ -56,6 +56,7 @@ function createReadOnlyFetch(account,fetcher=fetch,plan){
   const method=o.method,zone=root+'zones?account.id='+account+'&page=1&per_page=50&type=full,partial,secondary,internal';
   if(method==='GET'&&o.body===undefined){
    const path=url.startsWith(accountRoot)?url.slice(accountRoot.length):null;
+   if(allowClosedVersionDeploymentRead===true&&path===script+'/deployments?page=1&per_page=100')return fetcher(url,o);
    if(path==='pages/projects?page=1&per_page=10'){
     if(pagesRead)fail('PAGES_REPEAT_NO_RETRY');pagesRead=true;return fetcher(url,o);
    }

@@ -204,20 +204,21 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
     if(p==='/d1/database?page=1&per_page=100')return reply([d],page);
     if(p==='/d1/database/'+databaseId)return reply(d);
     if(p==='/workers/domains?service='+spec.worker)return reply([]);
-    if(p==='/workers/scripts')return reply(versionOnly&&!activeDeployment?[]:[{id:spec.worker,routes:[]}]);
+    if(p==='/workers/scripts')return reply(versionOnly&&!activeDeployment&&!(current&&variant.includes('legacy-list'))?[]:[{id:spec.worker,routes:[]}]);
     if(p==='/workers/workers/'+wid+'/versions?page=1&per_page=100'){
      assert.equal(versionOnly,true);
      const entries=current?(previous?[{id:firstVersionId,number:1,urls:[]},{id:versionId,number:2,urls:[]}]:[{id:variant==='wrong-inventory'?'dddddddd-dddd-dddd-dddd-dddddddddddd':versionId,number:1,urls:[]}]):[];
      return reply(entries,{page:1,count:entries.length,total_count:entries.length,total_pages:entries.length?1:0});
     }
-    if(p==='/workers/workers/'+wid+'/versions/'+versionId||previous&&p==='/workers/workers/'+wid+'/versions/'+firstVersionId){
-     assert.equal(versionOnly,true);versionReads++;const old=previous&&p.endsWith('/'+firstVersionId),body=old?previous:current;
+    if(p==='/workers/workers/'+wid+'/versions/'+versionId+'?include=modules'||previous&&p==='/workers/workers/'+wid+'/versions/'+firstVersionId+'?include=modules'){
+     assert.equal(versionOnly,true);versionReads++;const old=previous&&p.endsWith('/'+firstVersionId+'?include=modules'),body=old?previous:current;
      const bindings=body.bindings.map(({text,...b})=>b.type==='secret_text'?b:{...b,...(text!==undefined?{text}:{})});
      return reply({...body,bindings,id:old?firstVersionId:versionId,number:old||!previous?1:2,urls:variant==='version-url'?['https://unexpected.invalid']:[]});
     }
     const tail=p.split('/workers/scripts/'+spec.worker)[1];
     if(tail==='/schedules')return reply({schedules:[]});
     if(tail==='/deployments')return reply({deployments:activeDeployment?[activeDeployment]:[]});
+    if(tail==='/deployments?page=1&per_page=100')return reply({deployments:variant==='initial-legacy-list-deployed'?[{id:'unexpected'}]:[]},{page:1,count:0,total_count:0,total_pages:0});
     if(tail==='/settings')return reply({bindings:((activePack??current)?.metadata?.bindings??[]).map(({text,...b})=>b.type==='secret_text'?b:{...b,...(text!==undefined?{text}:{})}),compatibility_date:(activePack??current)?.metadata?.compatibility_date});
     if(tail==='/secrets')return reply(((activePack??current)?.metadata?.bindings??[]).filter(b=>b.type==='secret_text').map(b=>({name:b.name,type:b.type})));
     if(tail==='/subdomain')return reply(w.subdomain);
@@ -226,6 +227,7 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
    };
    const confirmedArgs=(e,en)=>({env:en,event:e,read,clock:()=>clockNow,proveMain:async()=>true,githubFetcher,fetcher});
    const execute=initial?confirmedRunner.createConfirmedClosedVersionExecutor(confirmedArgs(selectedEvent,liveEnv)):(versionOnly?createClosedVersionExecutor:createClosedUploadExecutor)({...inputs,event:selectedEvent,read,clock:()=>now,proveMain:async()=>true,githubFetcher,fetcher,verifyLine:async()=>{lines++;return variant==='line'?{...line,loginProviderId:'9000000000'}:line},verifyReceipt:async()=>{receipts++;return variant!=='receipt'}});
+   if(initial&&variant==='initial-legacy-list-deployed'){await reject(execute,/VERSION_DEPLOYMENT_PRESENT/);eq(versionPosts,1);await reject(execute,/REPEAT_NO_RETRY/);return}
    if(initial&&variant==='initial-pages-present'){await reject(execute,/PAGES_PRESENT/);eq(sql,0);eq(versionPosts,0);await reject(execute,/REPEAT_NO_RETRY/);return}
    const record=(p,w,title)=>{
     const at=(w.window?.from??w.versionWitness?.window?.from??now/1000)*1000;
@@ -330,6 +332,6 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
  };
  for(const v of ['ok','target','public','line','receipt','no-data','worker-missing','schema','revoked','lost'])await exercise(v);
  for(const v of ['ok','target','public','line','receipt','no-data','worker-missing','schema','revoked','lost','observability','bad-ack','wrong-inventory','version-url','wrong-permit','activation-lost','activation-wrong-witness'])await exercise(v,true);
- await withInitialFixture(async runner=>{for(const v of ['initial-ok','initial-observed','initial-pages-present','initial-expired','initial-publication-expired','initial-publication-ack-900','initial-publication-ack-899','initial-publication-ack-expired','recover-ok','recover-early','recover-intervening','recover-lost','recover-twice','recover-late-record','recover-workflow-changed'])await exercise(v,true,runner)});
+ await withInitialFixture(async runner=>{for(const v of ['initial-ok','initial-observed','initial-legacy-list','initial-legacy-list-deployed','initial-pages-present','initial-expired','initial-publication-expired','initial-publication-ack-900','initial-publication-ack-899','initial-publication-ack-expired','recover-ok','recover-legacy-list','recover-early','recover-intervening','recover-lost','recover-twice','recover-late-record','recover-workflow-changed'])await exercise(v,true,runner)});
  console.log('Production closed upload and version executors: '+n+' checks PASS (real adapters + SQLite, simulated HTTP; no live operation)');
 })().catch(e=>{console.error(e);process.exitCode=1});

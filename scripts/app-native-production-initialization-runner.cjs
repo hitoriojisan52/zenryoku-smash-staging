@@ -128,7 +128,7 @@ function createExecutor(operation,{env,event,privateTarget,expectedTarget,ownerL
   }
   const witness={operation,target};
   await guard.verify(witness);
-  const plan=buildPlan(),gate=createReadOnlyFetch(input.accountId,fetcher,plan);
+  const plan=buildPlan(),gate=createReadOnlyFetch(input.accountId,fetcher,plan,versionOnly);
   gate.bindDatabase(target.databaseId);
   let authorized=false,putAttempted=false,versionAttempted=false,expectedVersionBody=null,acknowledgedId=null,versionRead=false,versionPack=null;
   const accountRoot='https://api.cloudflare.com/client/v4/accounts/'+target.accountId;
@@ -141,7 +141,7 @@ function createExecutor(operation,{env,event,privateTarget,expectedTarget,ownerL
    if(o?.redirect!=='manual')fail('HTTP_SCOPE');
    if(o.method==='GET'){
     if(!versionOnly&&url===endpoint+'/content/v2'&&putAttempted)return fetcher(url,o);
-    if(versionOnly&&acknowledgedId!==null&&url===versions+'/'+acknowledgedId){
+    if(versionOnly&&acknowledgedId!==null&&url===versions+'/'+acknowledgedId+'?include=modules'){
      if(versionRead||o.body!==undefined)fail('HTTP_SCOPE');versionRead=true;
      return fetcher(url,o);
     }
@@ -218,26 +218,30 @@ function createConfirmedRecoveryVersionExecutor({env,event,read,proveMain,fetche
   if(attempted)fail('REPEAT_NO_RETRY');attempted=true;
   const guard=await createExecutionGuard({env,event,proveMain,fetcher:githubFetcher,clock});
   await guard.verifyPreparation({operation,targetHash:confirmedInfrastructureHash});
-  const oldWitness=await readVersionWitnessRecord({env,event,targetHash:confirmedInfrastructureHash,fetcher:githubFetcher,clock,requireImmediateSuccessor:true,verifyRecoveryPredecessor:guard.verifyRecoveryPredecessor});
-  if(oldWitness.kind!=='zs-prod-closed-version-witness-v1'||oldWitness.predecessorVersionHash!==undefined||clock()<oldWitness.window.until*1000)fail('RECOVERY_WINDOW');
+  const ack=require('./app-native-production-ack-reconcile.cjs');
+  const ackEvidence=event.inputs.witness_record===String(ack.ackRecordId)?await ack.readAcknowledgedRecoveryEvidence({env,event,guard,proveMain,fetcher:githubFetcher,clock}):undefined;
+  const oldWitness=ackEvidence?undefined:await readVersionWitnessRecord({env,event,targetHash:confirmedInfrastructureHash,fetcher:githubFetcher,clock,requireImmediateSuccessor:true,verifyRecoveryPredecessor:guard.verifyRecoveryPredecessor});
+  const predecessor=ackEvidence??oldWitness;
+  if(!ackEvidence&&(oldWitness.kind!=='zs-prod-closed-version-witness-v1'||oldWitness.predecessorVersionHash!==undefined)||clock()<predecessor.window.until*1000)fail('RECOVERY_WINDOW');
   const prepared=await require('./app-native-production-metadata.cjs').supplyVersionInputs({env,read,proveMain,fetcher,githubFetcher,verifyPreparation:()=>guard.verifyPreparation({operation,targetHash:confirmedInfrastructureHash})});
   if(prepared?.receiptMetadataVerified!==true||prepared.receiptHistoryVerified!==true||prepared.receiptLiveProbePerformed!==false||prepared.lineConsoleEvidenceVerified!==true||prepared.lineAuthenticationVerified!==false)fail('CONFIRMED_METADATA');
   const target=Object.freeze({...prepared.expectedTarget}),input=prepared.privateTarget,seed=env.ZS_APP_PROD_KEY_SEED,ownerLineUserId=env.ZS_APP_PROD_OWNER_LINE_USER_ID,lineSecret=env.ZS_APP_PROD_LINE_LOGIN_CHANNEL_SECRET;
   const targetHash=verifyPrivateInputs({env,privateTarget:input,expectedTarget:target,ownerLineUserId,lineSecret,seed});
   if(targetHash!==confirmedInfrastructureHash)fail('CONFIRMED_TARGET');
   const scope={operation,target};await guard.verify(scope);
-  const plan=buildPlan(),gate=createReadOnlyFetch(target.accountId,fetcher,plan);
+  const plan=buildPlan(),gate=createReadOnlyFetch(target.accountId,fetcher,plan,true);
   const prefix='https://api.cloudflare.com/client/v4/accounts/'+target.accountId,versions=prefix+'/workers/workers/'+target.workerId+'/versions';
   let inventory;try{const resp=await gate.read(versions+'?page=1&per_page=100',{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+env.ZS_APP_PROD_BOOTSTRAP_TOKEN,accept:'application/json'},signal:AbortSignal.timeout(15000)});if(!resp?.ok||resp.redirected!==false)fail('VERSION_INVENTORY');inventory=await resp.json()}catch{fail('VERSION_INVENTORY')}
-  const oldVersionId=resolveInitialVersion(inventory,oldWitness);
-  const args={input,line:prepared.line,ownerLineUserId,seed,lineSecret,mode:'active',read},oldPack=prepareInitializationPackage({...args,from:oldWitness.window.from,until:oldWitness.window.until,now:oldWitness.window.from*1000});
-  verifyVersionWitness(oldWitness,{pack:oldPack,revision:env.GITHUB_SHA,targetHash,versionId:oldVersionId,seed,runId:oldWitness.runId});
+  const oldVersionId=resolveInitialVersion(inventory,predecessor);
+  const args={input,line:prepared.line,ownerLineUserId,seed,lineSecret,mode:'active',read},oldPack=prepareInitializationPackage({...args,...(ackEvidence?{input:{...input,revision:ackEvidence.revision}}:{}),from:predecessor.window.from,until:predecessor.window.until,now:predecessor.window.from*1000});
+  if(ackEvidence){if(oldPack.digest!==ackEvidence.packageDigest)fail('ACK_RECOVERY_PACKAGE_CHANGED');}
+  else verifyVersionWitness(oldWitness,{pack:oldPack,revision:env.GITHUB_SHA,targetHash,versionId:oldVersionId,seed,runId:oldWitness.runId});
   let authorized=false,posted=false,expectedBody=null,acknowledgedId=null,oldRead=false,newRead=false;
   const scopedFetch=async(url,o)=>{
    if(o?.redirect!=='manual')fail('HTTP_SCOPE');
    if(o.method==='GET'&&o.body===undefined){
-    if(url===versions+'/'+oldVersionId){if(oldRead||posted)fail('HTTP_SCOPE');oldRead=true;return fetcher(url,o)}
-    if(acknowledgedId!==null&&url===versions+'/'+acknowledgedId){if(newRead||!posted)fail('HTTP_SCOPE');newRead=true;return fetcher(url,o)}
+    if(url===versions+'/'+oldVersionId+'?include=modules'){if(oldRead||posted)fail('HTTP_SCOPE');oldRead=true;return fetcher(url,o)}
+    if(acknowledgedId!==null&&url===versions+'/'+acknowledgedId+'?include=modules'){if(newRead||!posted)fail('HTTP_SCOPE');newRead=true;return fetcher(url,o)}
     return gate.read(url,o);
    }
    if(o.method!=='POST'||url!==versions+'?deploy=false'||!authorized||!oldRead||posted||expectedBody===null||o.body!==expectedBody)fail('HTTP_SCOPE');
@@ -258,11 +262,11 @@ function createConfirmedRecoveryVersionExecutor({env,event,read,proveMain,fetche
   report('READ_METRICS',{reads:schema.rowsRead,writes:0});
   await assertScope();
   const now=clock(),from=Math.floor(now/1000),pack=prepareInitializationPackage({...args,from,until:from+1800,now});
-  if(pack.digest!==oldPack.digest)fail('RECOVERY_PACKAGE_CHANGED');
+  if(!ackEvidence&&pack.digest!==oldPack.digest)fail('RECOVERY_PACKAGE_CHANGED');
   expectedBody=JSON.stringify(buildClosedVersionRequest(pack,target.workerId).body);
-  const result=await transport.recoverClosedVersion({pack,oldPack,oldWitness,oldVersionId,expectedTarget:target,quota:q,approval,seed});
+  const result=await transport.recoverClosedVersion({pack,oldPack,oldWitness,ackEvidence,oldVersionId,expectedTarget:target,quota:q,approval,seed});
   if(!posted||!authorized||!oldRead||!newRead||acknowledgedId===null||result?.state!=='closed-version-verified')fail('VERSION_UNCONFIRMED');
-  return {...result,targetHash,window:pack.window,versionWitness:buildVersionWitness({pack,revision:env.GITHUB_SHA,targetHash,versionId:acknowledgedId,seed,runId:Number(env.GITHUB_RUN_ID),predecessorVersionHash:oldWitness.versionHash}),deploymentAllowed:false,publicationAllowed:false};
+  return {...result,targetHash,window:pack.window,versionWitness:buildVersionWitness({pack,revision:env.GITHUB_SHA,targetHash,versionId:acknowledgedId,seed,runId:Number(env.GITHUB_RUN_ID),predecessorVersionHash:predecessor.versionHash}),deploymentAllowed:false,publicationAllowed:false};
  };
 }
 
@@ -309,7 +313,7 @@ function createLaterExecutor(operation,{env,event,read,proveMain,fetcher=fetch,g
   const pack=prepareInitializationPackage({input:privateTarget,line,ownerLineUserId,lineSecret,seed,mode:'active',from,until,now:from*1000,read});
   if(!replace)assertInitializationWindow(pack,clock(),pub?'publish':'activate');
   if(pub)await guard.verifyClosureReadiness({recordId:closureRecord,target,until});
-  const plan=buildPlan(),gate=createReadOnlyFetch(target.accountId,fetcher,plan);gate.bindDatabase(target.databaseId);
+  const plan=buildPlan(),gate=createReadOnlyFetch(target.accountId,fetcher,plan,!pub&&!replace);gate.bindDatabase(target.databaseId);
   const prefix='https://api.cloudflare.com/client/v4/accounts/'+target.accountId,versions=prefix+'/workers/workers/'+target.workerId+'/versions',script=prefix+'/workers/scripts/'+spec.worker;
   // Resolve the version only from the complete live inventory and match
   // the authenticated witness. Never accept a raw version ID from user input.
@@ -339,7 +343,7 @@ function createLaterExecutor(operation,{env,event,read,proveMain,fetcher=fetch,g
   const workerEndpoint=prefix+'/workers/workers/'+target.workerId;
   const scopedFetch=async(url,o)=>{
    if(o?.redirect!=='manual')fail('HTTP_SCOPE');
-   if(o.method==='GET'&&url===versions+'/'+versionId){
+   if(o.method==='GET'&&url===versions+'/'+versionId+'?include=modules'){
     if(pub||replace||versionRead||mutationAttempted||o.body!==undefined)fail('HTTP_SCOPE');versionRead=true;return fetcher(url,o);
    }
    if(o.method==='GET'&&(url===script+'/content/v2'||url===script+'/deployments')){

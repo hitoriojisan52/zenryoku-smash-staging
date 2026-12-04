@@ -216,11 +216,17 @@ function createTransport(env,mode,{fetcher=fetch,proveMain,authorizeMutation,rea
    if(matching.length===1&&matching[0].routes!=null)fail('ROUTES_UNKNOWN');
    await proveZeroZones(); // independent complete account inventory, never infer [] from null
   }
-  if(beforeVersion&&matching.length!==0)fail('VERSION_LEGACY_PRESENT');
-  if(matching.length===0){
+  if(beforeVersion&&expectedVersionId===null&&matching.length!==0)fail('VERSION_LEGACY_PRESENT');
+  if(matching.length===0||beforeVersion&&expectedVersionId!==null){
    const v=await json('GET','/workers/workers/'+workerId+'/versions?page=1&per_page=100');
    if(beforeVersion&&expectedVersionId!==null){
     verifyInitialVersionInventory(v,expectedVersionId,predecessorVersionHash);
+    // Live GEN51: a non-deployed version may appear in the legacy list.
+    // Require explicit empty deployment list, not just the listing or null.
+    if(matching.length===1){
+     const d=await json('GET',script+'/deployments?page=1&per_page=100'),i=d.result_info;
+     if(!Array.isArray(d.result?.deployments)||d.result.deployments.length!==0||i!==undefined&&(!isObject(i)||i.page!==1||i.count!==0||i.total_count!==0||i.total_pages!==undefined&&![0,1].includes(i.total_pages)))fail('VERSION_DEPLOYMENT_PRESENT');
+    }
     return {workerId,databaseId,publicEnabled:false,previewEnabled:false,routesEmpty:true,cronEmpty:true,empty:false,settings:null,secrets:null,worker:actual,evidence:'closed-version-inventory'};
    }
    const evidence=inspectVersionInventory(v);
@@ -294,7 +300,7 @@ function createTransport(env,mode,{fetcher=fetch,proveMain,authorizeMutation,rea
   report('VERSION_ONLY_ACK');
   const after=await surface(id);
   if(after.workerId!==prior.workerId||after.databaseId!==prior.databaseId||after.evidence!=='closed-version-inventory')fail('VERSION_TARGET_CHANGED');
-  const version=await read('/workers/workers/'+prior.workerId+'/versions/'+id);
+  const version=await read('/workers/workers/'+prior.workerId+'/versions/'+id+'?include=modules');
   const verified=verifyClosedVersionReadback({version,versionId:id,pack,worker:after.worker,workerId:prior.workerId});
   await assertMain();
   report('CLOSED_VERSION_VERIFIED');
@@ -304,16 +310,23 @@ function createTransport(env,mode,{fetcher=fetch,proveMain,authorizeMutation,rea
 
  // Separate recovery: only a proven expired, never-deployed first version
  // can be followed by one new non-deploying version. No DELETE/PUT/retry.
- async function recoverClosedVersion({pack,oldPack,oldWitness,oldVersionId,expectedTarget,quota,approval,seed}={}){
-  if(mode!=='version'||approval!=='production-initialization-recover'||oldWitness?.kind!=='zs-prod-closed-version-witness-v1'||oldWitness.predecessorVersionHash!==undefined||!uuid(oldVersionId)||expectedTarget?.accountId!==c.account)fail('RECOVERY_SCOPE');
+ async function recoverClosedVersion({pack,oldPack,oldWitness,ackEvidence,oldVersionId,expectedTarget,quota,approval,seed}={}){
+  const acknowledged=ackEvidence!==undefined;
+  if(mode!=='version'||approval!=='production-initialization-recover'||(!acknowledged&&(oldWitness?.kind!=='zs-prod-closed-version-witness-v1'||oldWitness.predecessorVersionHash!==undefined))||acknowledged&&oldWitness!==undefined||!uuid(oldVersionId)||expectedTarget?.accountId!==c.account)fail('RECOVERY_SCOPE');
+  if(acknowledged)require('./app-native-production-ack-reconcile.cjs').assertAcknowledgedRecoveryEvidence(ackEvidence,env,now());
+  const predecessor=acknowledged?ackEvidence:oldWitness;
   if(versionAttempted)fail('VERSION_REPEAT_NO_RETRY');versionAttempted=true;
   const targetHash=targetCommitment(expectedTarget),scope={operation:'recover-closed-version',revision:c.revision,targetHash};
-  verifyVersionWitness(oldWitness,{pack:oldPack,revision:c.revision,targetHash,versionId:oldVersionId,seed,runId:oldWitness.runId});
-  if(now()<oldWitness.window.until*1000||pack?.window?.from<oldWitness.window.until||pack.digest!==oldPack.digest)fail('RECOVERY_WINDOW');
+  if(acknowledged){
+   const binding=(p,n)=>p?.metadata?.bindings?.find(b=>b.name===n&&b.type==='plain_text')?.text;
+   if(targetHash!==ackEvidence.targetHash||versionHash(oldVersionId)!==ackEvidence.versionHash||oldPack.digest!==ackEvidence.packageDigest||oldPack.window.from!==ackEvidence.window.from||oldPack.window.until!==ackEvidence.window.until||binding(oldPack,'ZS_APP_PRODUCTION_REVISION')!==ackEvidence.revision||binding(pack,'ZS_APP_PRODUCTION_REVISION')!==c.revision)fail('ACK_RECOVERY_PACKAGE');
+  }else verifyVersionWitness(oldWitness,{pack:oldPack,revision:c.revision,targetHash,versionId:oldVersionId,seed,runId:oldWitness.runId});
+  if(now()<predecessor.window.until*1000||pack?.window?.from<predecessor.window.until||!acknowledged&&pack.digest!==oldPack.digest)fail('RECOVERY_WINDOW');
   verifyOperationQuota(quota,now(),scope);assertInitializationWindow(pack,now(),'create');
   const prior=await surface(oldVersionId);
   if(prior.workerId!==expectedTarget.workerId||prior.databaseId!==expectedTarget.databaseId||prior.evidence!=='closed-version-inventory')fail('TARGET_CHANGED');
-  const old=await read('/workers/workers/'+prior.workerId+'/versions/'+oldVersionId);
+  const old=await read('/workers/workers/'+prior.workerId+'/versions/'+oldVersionId+'?include=modules');
+  if(acknowledged){const at=Date.parse(old.created_on),p=require('./app-native-production-ack-reconcile.cjs').prior;if(!Number.isFinite(at)||at<p.start||at>p.end)fail('ACK_RECOVERY_CREATED_TIME');}
   verifyClosedVersionReadback({version:old,versionId:oldVersionId,pack:oldPack,worker:prior.worker,workerId:prior.workerId});
   const d1=pack.metadata.bindings.filter(b=>b.type==='d1');
   if(d1.length!==1||d1[0].name!=='APP_NATIVE_BFF_DB'||d1[0].id!==prior.databaseId)fail('PACKAGE_TARGET');
@@ -324,9 +337,9 @@ function createTransport(env,mode,{fetcher=fetch,proveMain,authorizeMutation,rea
   const r=await json('POST',candidate.path,candidate.body),id=r.result?.id;
   if(!uuid(id)||id===oldVersionId)fail('RESULT_UNKNOWN_NO_RETRY');
   report('VERSION_ONLY_ACK');
-  const after=await surface(id,oldWitness.versionHash);
+  const after=await surface(id,predecessor.versionHash);
   if(after.workerId!==prior.workerId||after.databaseId!==prior.databaseId||after.evidence!=='closed-version-inventory')fail('VERSION_TARGET_CHANGED');
-  const version=await read('/workers/workers/'+prior.workerId+'/versions/'+id);
+  const version=await read('/workers/workers/'+prior.workerId+'/versions/'+id+'?include=modules');
   const verified=verifyClosedVersionReadback({version,versionId:id,pack,worker:after.worker,workerId:prior.workerId,number:2});
   await assertMain();report('CLOSED_VERSION_VERIFIED');return verified;
  }
@@ -345,7 +358,7 @@ function createTransport(env,mode,{fetcher=fetch,proveMain,authorizeMutation,rea
   if(prior.workerId!==expectedTarget.workerId||prior.databaseId!==expectedTarget.databaseId||prior.evidence!=='closed-version-inventory')fail('TARGET_CHANGED');
   const d1=pack.metadata.bindings.filter(b=>b.type==='d1');
   if(d1.length!==1||d1[0].name!=='APP_NATIVE_BFF_DB'||d1[0].id!==prior.databaseId)fail('PACKAGE_TARGET');
-  const version=await read('/workers/workers/'+prior.workerId+'/versions/'+versionId);
+  const version=await read('/workers/workers/'+prior.workerId+'/versions/'+versionId+'?include=modules');
   verifyClosedVersionReadback({version,versionId,pack,worker:prior.worker,workerId:prior.workerId,number:witness.predecessorVersionHash===undefined?1:2});
   await assertMain();verifyOperationQuota(quota,now(),{operation:'closed-version-deploy',revision:c.revision,targetHash});assertInitializationWindow(pack,now(),'activate');
   await authorize('closed-version-deploy',prior);await assertMain();verifyOperationQuota(quota,now(),{operation:'closed-version-deploy',revision:c.revision,targetHash});assertInitializationWindow(pack,now(),'activate');

@@ -45,7 +45,7 @@ function mock({publicEnabled=false,previewEnabled=false,installed=null,routeUnkn
    if(loseUpload)throw Error('lost');
    return json({id:versionUnknownId?'wrong':createdId});
   }
-  if(p==='/workers/workers/'+workerId+'/versions/'+createdId&&init.method==='GET')return json(wrongContent?{...createdVersion,modules:[]}:createdVersion);
+  if(p==='/workers/workers/'+workerId+'/versions/'+createdId+'?include=modules'&&init.method==='GET')return json(wrongContent?{...createdVersion,modules:[]}:createdVersion);
   if(p==='/d1/database?page=1&per_page=100')return json([{uuid:databaseId,name:spec.database}],page);
   if(p==='/d1/database/'+databaseId)return json({uuid:databaseId,name:spec.database,num_tables:59});
   if(p==='/workers/subdomain')return json({subdomain:spec.subdomain});
