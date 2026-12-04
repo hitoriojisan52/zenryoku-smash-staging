@@ -1,0 +1,52 @@
+name: Production expired versions reset (manual once)
+run-name: Production expired versions reset
+on:
+  workflow_dispatch:
+    inputs:
+      expected_sha:
+        required: true
+        type: string
+      permit_record:
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+  issues: read
+concurrency:
+  group: app-native-business-production
+  cancel-in-progress: false
+jobs:
+  execute:
+    if: >-
+      github.repository == 'hitoriojisan52/zenryoku-smash-staging' &&
+      github.event.repository.id == 1459765623 &&
+      github.actor_id == '357278270' && github.event.sender.id == 357278270 &&
+      github.ref == 'refs/heads/main' && github.run_attempt == '1' &&
+      github.run_number == '1' && inputs.expected_sha == github.sha
+    runs-on: ubuntu-latest
+    environment: app-native-business-production
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Offline version reset regressions
+        run: node tests/check-app-native-production-version-reset.cjs
+      - name: Execute separately approved two-version management operation
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ZS_APP_PROD_ACCOUNT_ID: ${{ secrets.ZS_APP_PROD_ACCOUNT_ID }}
+          ZS_APP_PROD_BOOTSTRAP_TOKEN: ${{ secrets.ZS_APP_PROD_BOOTSTRAP_TOKEN }}
+          ZS_APP_PROD_ZONE_READ_TOKEN: ${{ secrets.ZS_APP_PROD_ZONE_READ_TOKEN }}
+          ZS_APP_PROD_FREE_CONFIRMED: ${{ vars.ZS_APP_PROD_FREE_CONFIRMED }}
+          ZS_APP_PROD_SCOPE_CONFIRMED: ${{ vars.ZS_APP_PROD_SCOPE_CONFIRMED }}
+          ZS_APP_PROD_ZONE_SCOPE_CONFIRMED: ${{ vars.ZS_APP_PROD_ZONE_SCOPE_CONFIRMED }}
+          ZS_APP_PROD_KEY_SEED: ${{ secrets.ZS_APP_PROD_KEY_SEED }}
+          ZS_APP_PROD_LINE_LOGIN_CHANNEL_SECRET: ${{ secrets.ZS_APP_PROD_LINE_LOGIN_CHANNEL_SECRET }}
+          ZS_APP_PROD_OWNER_LINE_USER_ID: ${{ secrets.ZS_APP_PROD_OWNER_LINE_USER_ID }}
+        run: node scripts/app-native-production-version-reset.cjs
