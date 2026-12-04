@@ -895,6 +895,29 @@ const readReduction=require('./check-stage-witness-read-reduction.cjs');
  const witness=d.setupWitnessSql(guestTables,true,true,true,true,true,true),read=()=>readReduction.compareWitness(db,witness),manualRead=()=>db.prepare(d.developerRegistrationWitnessSql()).all();
  const ready=()=>d.verifyMemberSetupWitness(read(),true,manualRead());
  assert.equal(ready(),'ready');
+ // Reproduce #914 post-upload failure with the exact original table inventory.
+ // The fixed witness must allow both an empty and a populated access table,
+ // without allowing unapproved/missing tables or malformed access data.
+ {
+  const accessTable='app_member_last_access',accessTables=[...guestTables,accessTable].sort();
+  const sql=tables=>d.setupWitnessSql(tables,true,true,true,true,true,true,false,false,false,false,false,false,false,false,true);
+  assert.throws(()=>d.setupWitnessSql(accessTables,true,true,true,true,true,true),/SCHEMA_WITNESS_INVALID/);
+  assert.throws(()=>sql(guestTables),/SCHEMA_WITNESS_INVALID/);
+  assert.throws(()=>sql([...accessTables,'unknown_table']),/SCHEMA_WITNESS_INVALID/);
+  assert.throws(()=>d.setupWitnessSql(accessTables,true,true,true,true,false,false,false,false,false,false,false,false,false,false,true),/LAST_ACCESS_WITNESS_SCOPE/);
+  db.exec(require('node:fs').readFileSync(require('node:path').resolve(__dirname,'../d1-staging/app-native/member-last-access-candidate.sql'),'utf8'));
+  const observe=()=>d.verifyMemberSetupWitness(db.prepare(sql(accessTables)).all(),true,manualRead());
+  assert.equal(observe(),'ready');
+  db.prepare('INSERT INTO app_member_last_access VALUES(?,?)').run(devId,1796355000);
+  assert.equal(observe(),'ready');
+  db.prepare('INSERT INTO app_member_last_access VALUES(?,?)').run('bad id',1796355000);
+  assert.throws(observe,/MEMBER_STATE_INCONSISTENT/);
+  db.prepare('DELETE FROM app_member_last_access WHERE member_id=?').run('bad id');
+  assert.equal(observe(),'ready');
+  // Test-only in-memory cleanup; no remote DDL in this regression.
+  db.exec('DROP TABLE app_member_last_access');
+ }
+
  assert.throws(()=>d.verifyMemberSetupWitness(read(),true,[{bad:0}]),/PROXY_ATTENDANCE_WITNESS_MISMATCH/);
  assert.throws(()=>d.verifyMemberSetupWitness(read(),true,null),/MANUAL_MEMBER_WITNESS_MISMATCH/);
  const normalSub='U'+'c'.repeat(32);
