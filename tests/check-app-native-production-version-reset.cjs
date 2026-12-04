@@ -58,22 +58,24 @@ function fixture(opts={}){
 
 async function authorizationTests(){
  const revision='4'.repeat(40),repo='hitoriojisan52/zenryoku-smash-staging',workflow='.github/workflows/app-native-production-version-reset.yml',owner='hitoriojisan52',now=1796100000000;
- const env={GITHUB_ACTIONS:'true',RUNNER_ENVIRONMENT:'github-hosted',GITHUB_REPOSITORY:repo,GITHUB_REPOSITORY_ID:'1459765623',GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_RUN_NUMBER:'3',GITHUB_RUN_ATTEMPT:'1',GITHUB_JOB:'execute',GITHUB_ACTOR_ID:'357278270',GITHUB_ACTOR:owner,GITHUB_WORKFLOW_REF:repo+'/'+workflow+'@refs/heads/main',GITHUB_WORKFLOW_SHA:revision,GITHUB_SHA:revision,GITHUB_RUN_ID:'123',ZS_APP_PROD_FREE_CONFIRMED:'true',ZS_APP_PROD_SCOPE_CONFIRMED:'true',ZS_APP_PROD_ZONE_SCOPE_CONFIRMED:'true',GITHUB_TOKEN:'g'.repeat(24)};
+ const env={GITHUB_ACTIONS:'true',RUNNER_ENVIRONMENT:'github-hosted',GITHUB_REPOSITORY:repo,GITHUB_REPOSITORY_ID:'1459765623',GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_RUN_NUMBER:'4',GITHUB_RUN_ATTEMPT:'1',GITHUB_JOB:'execute',GITHUB_ACTOR_ID:'357278270',GITHUB_ACTOR:owner,GITHUB_WORKFLOW_REF:repo+'/'+workflow+'@refs/heads/main',GITHUB_WORKFLOW_SHA:revision,GITHUB_SHA:revision,GITHUB_RUN_ID:'123',ZS_APP_PROD_FREE_CONFIRMED:'true',ZS_APP_PROD_SCOPE_CONFIRMED:'true',ZS_APP_PROD_ZONE_SCOPE_CONFIRMED:'true',GITHUB_TOKEN:'g'.repeat(24)};
  const event={repository:{id:1459765623},sender:{id:357278270,login:owner},ref:'main',inputs:{expected_sha:revision,permit_record:'456'}};
- const permit={kind:'zs-prod-version-reset-permit-v1',approvalRecord:7418885665,revision,workflowId:441160028,runNumber:3,targetHash:'de151acae789e817d8b40f764a45d36bd12142b61b1a1e8f2269c69f9d755667',versionHashes:['0874bd2d6e1f342a49ce6b092e2cb9bb01c10529f197d402db9cd0829cfc3d41','b68fd417ef74fa27ef5e5560c5943986d73d166f930925c06cdad4711116be98'],validUntil:new Date(now+120000).toISOString()};
+ const permit={kind:'zs-prod-version-reset-permit-v1',approvalRecord:7419222187,revision,workflowId:441160028,runNumber:4,targetHash:'de151acae789e817d8b40f764a45d36bd12142b61b1a1e8f2269c69f9d755667',versionHashes:['0874bd2d6e1f342a49ce6b092e2cb9bb01c10529f197d402db9cd0829cfc3d41','b68fd417ef74fa27ef5e5560c5943986d73d166f930925c06cdad4711116be98'],validUntil:new Date(now+120000).toISOString()};
  const comment={id:456,issue_url:'https://api.github.com/repos/'+repo+'/issues/517',author_association:'OWNER',user:{id:357278270,login:owner,type:'User'},created_at:new Date(now-1000).toISOString(),updated_at:new Date(now-1000).toISOString(),body:JSON.stringify(permit)};
- const run={id:123,workflow_id:441160028,run_number:3,run_attempt:1,head_sha:revision,head_branch:'main',event:'workflow_dispatch',path:workflow,status:'in_progress',conclusion:null,actor:{id:357278270},repository:{id:1459765623},head_repository:{id:1459765623}};
+ const run={id:123,workflow_id:441160028,run_number:4,run_attempt:1,head_sha:revision,head_branch:'main',event:'workflow_dispatch',path:workflow,status:'in_progress',conclusion:null,actor:{id:357278270},repository:{id:1459765623},head_repository:{id:1459765623}};
  const response=x=>({ok:true,redirected:false,json:async()=>x});
  const originalPrior={id:47383151026,workflow_id:441160028,run_number:1,run_attempt:1,head_sha:'b7807a81d73b5e0f84fd19f2998c14a961515222',event:'workflow_dispatch',status:'completed',conclusion:'failure',actor:{id:357278270},repository:{id:1459765623}};
  const originalPrior2={...originalPrior,id:47385502316,run_number:2,head_sha:'b97952640bde9eef5a03b7f42db18cbc5d61fd5a'};
- let c=comment,r=run,main=true,prior=originalPrior,prior2=originalPrior2;
- const fetcher=async(url,o)=>{assert.equal(o.method,'GET');assert.equal(o.redirect,'manual');if(url.endsWith('/issues/comments/456'))return response(c);if(url.endsWith('/actions/runs/123'))return response(r);if(url.endsWith('/actions/runs/47383151026'))return response(prior);if(url.endsWith('/actions/runs/47385502316'))return response(prior2);throw Error('unexpected');};
+ const originalPrior3={...originalPrior,id:47387437471,run_number:3,head_sha:'91fd77c0cb70e9cd8160ccdce122fa8191017d65'};
+ let c=comment,r=run,main=true,prior=originalPrior,prior2=originalPrior2,prior3=originalPrior3;
+ const fetcher=async(url,o)=>{assert.equal(o.method,'GET');assert.equal(o.redirect,'manual');if(url.endsWith('/issues/comments/456'))return response(c);if(url.endsWith('/actions/runs/123'))return response(r);if(url.endsWith('/actions/runs/47383151026'))return response(prior);if(url.endsWith('/actions/runs/47385502316'))return response(prior2);if(url.endsWith('/actions/runs/47387437471'))return response(prior3);throw Error('unexpected');};
  const args={env,event,proveMain:async()=>main,fetcher,clock:()=>now};
  const auth=await createAuthorization(args);assert.equal(await auth(),true);
  prior={...originalPrior,conclusion:'success'};await assert.rejects(auth,/PRIOR_RUN/);prior=originalPrior;
  prior2={...originalPrior2,conclusion:'success'};await assert.rejects(auth,/PRIOR_RUN/);prior2=originalPrior2;
- for(const bad of [{GITHUB_RUN_ATTEMPT:'2'},{GITHUB_RUN_NUMBER:'1'},{GITHUB_RUN_NUMBER:'2'},{GITHUB_RUN_NUMBER:'4'},{GITHUB_ACTOR_ID:'123'},{GITHUB_REF:'refs/heads/other'}])await assert.rejects(()=>createAuthorization({...args,env:{...env,...bad}}));
- for(const changed of [{...permit,runNumber:1},{...permit,runNumber:2},{...permit,versionHashes:['0'.repeat(64),permit.versionHashes[1]]},{...permit,validUntil:new Date(now-1).toISOString()},{...permit,validUntil:new Date(now+7200000).toISOString()},{...permit,revision:'5'.repeat(40)}]){
+ prior3={...originalPrior3,conclusion:'success'};await assert.rejects(auth,/PRIOR_RUN/);prior3=originalPrior3;
+ for(const bad of [{GITHUB_RUN_ATTEMPT:'2'},{GITHUB_RUN_NUMBER:'1'},{GITHUB_RUN_NUMBER:'2'},{GITHUB_RUN_NUMBER:'3'},{GITHUB_RUN_NUMBER:'5'},{GITHUB_ACTOR_ID:'123'},{GITHUB_REF:'refs/heads/other'}])await assert.rejects(()=>createAuthorization({...args,env:{...env,...bad}}));
+ for(const changed of [{...permit,runNumber:1},{...permit,runNumber:2},{...permit,runNumber:3},{...permit,versionHashes:['0'.repeat(64),permit.versionHashes[1]]},{...permit,validUntil:new Date(now-1).toISOString()},{...permit,validUntil:new Date(now+7200000).toISOString()},{...permit,revision:'5'.repeat(40)}]){
   c={...comment,body:JSON.stringify(changed)};await assert.rejects(auth);
  }
  c={...comment,updated_at:new Date(now).toISOString()};await assert.rejects(auth);
@@ -86,26 +88,29 @@ async function authorizationTests(){
 function restBudgetTests(){
  let now=100000,logs=[];
  const mk=(rate,policy)=>new Headers({...rate==null?{}:{ratelimit:rate},...policy==null?{}:{'ratelimit-policy':policy}});
- const header=mk('"default";r=200;t=60','"default";q=1200;w=300');
- const d1='d1/database?page=1&per_page=100',wl='workers/workers?page=1&per_page=100',vr=wp+'/versions/'+ids[0]+'?include=modules';
+ const header=mk('"default";r=1199;t=1','"default";q=1200;w=300');
+ const d1='d1/database?page=1&per_page=100',wl='workers/workers?page=1&per_page=100',path=wp+'/versions/'+ids[0],vr=path+'?include=modules';
  const b=()=>createRestBudget({clock:()=>now,report:n=>logs.push(n)});
  const after=(x,calls,path,headers=header,credential='bootstrap',method='GET')=>x.after({headers,credential,calls,method,path});
- let x=b();after(x,1,wl);after(x,2,d1,mk(null,null));assert.ok(logs.includes('REST_LIMIT_GLOBAL_CARRY_2'));
- assert.throws(()=>after(x,3,d1,mk(null,null)),/REST_LIMIT_UNKNOWN/);
- x=b();after(x,1,wl);assert.throws(()=>after(x,2,d1,mk('bad',null)),/REST_LIMIT_UNKNOWN/);
- x=b();after(x,1,wl,mk('"default";r=200;t=60',null));assert.throws(()=>after(x,2,d1,mk(null,null)),/REST_LIMIT_UNKNOWN/);
- x=b();after(x,1,wl);assert.throws(()=>after(x,2,d1,mk(null,'"other";q=1200;w=300')),/REST_LIMIT_UNKNOWN/);
- x=b();after(x,1,wl);assert.throws(()=>after(x,2,d1,mk(null,null),'zone'),/REST_LIMIT_UNKNOWN/);
+ const before=x=>x.beforeD1({credential:'bootstrap',calls:2,path:d1});
+ const finish=x=>x.finishD1({credential:'bootstrap',calls:3});
+ let x=b();after(x,1,wl);before(x);now+=1100;after(x,2,d1,mk(null,null));after(x,3,wl);finish(x);
+ assert.ok(logs.includes('REST_LIMIT_GLOBAL_BRACKET_VERIFIED_3'));
+ x=b();after(x,1,wl);assert.throws(()=>after(x,2,d1,mk(null,null)),/REST_LIMIT_UNKNOWN/);
+ x=b();after(x,1,wl);before(x);assert.throws(()=>after(x,2,d1,mk('bad',null)),/REST_LIMIT_UNKNOWN/);
+ x=b();after(x,1,wl,mk('"default";r=1199;t=1',null));assert.throws(()=>before(x),/REST_LIMIT_UNKNOWN/);
+ x=b();after(x,1,wl);before(x);assert.throws(()=>after(x,2,d1,mk(null,'"other";q=1200;w=300')),/REST_LIMIT_UNKNOWN/);
+ x=b();after(x,1,wl);assert.throws(()=>x.beforeD1({credential:'zone',calls:2,path:d1}),/REST_LIMIT_UNKNOWN/);
  x=b();after(x,1,wl);assert.throws(()=>after(x,2,wl,mk(null,null)),/REST_LIMIT_UNKNOWN/);
- x=b();after(x,1,wl,mk('"default";r=200;t=60, "local";r=100;t=10','"default";q=1200;w=300, "local";q=100;w=10'));assert.throws(()=>after(x,2,d1,mk(null,null)),/REST_LIMIT_UNKNOWN/);
- x=b();after(x,1,wl);now+=31000;assert.throws(()=>after(x,2,d1,mk(null,null)),/REST_LIMIT_UNKNOWN/);
- x=b();after(x,1,wl,mk('"default";r=200;t=2','"default";q=1200;w=300'));now+=1001;assert.throws(()=>after(x,2,d1,mk(null,null)),/REST_LIMIT_UNKNOWN/);
- x=b();assert.throws(()=>after(x,1,wl,mk('"default";r=68;t=60','"default";q=1200;w=300')),/REST_LIMIT/);
- x=b();after(x,1,vr);x.beforeDelete({credential:'bootstrap',calls:2});assert.ok(logs.includes('REST_DELETE_LIMIT_VERIFIED_2'));
- assert.throws(()=>x.beforeDelete({credential:'zone',calls:2}),/REST_DELETE_LIMIT_UNKNOWN/);
- now+=31000;assert.throws(()=>x.beforeDelete({credential:'bootstrap',calls:2}),/REST_DELETE_LIMIT_UNKNOWN/);
- x=b();after(x,1,wl);assert.throws(()=>x.beforeDelete({credential:'bootstrap',calls:2}),/REST_DELETE_LIMIT_UNKNOWN/);
- x=b();after(x,1,vr);assert.throws(()=>x.beforeDelete({credential:'bootstrap',calls:3}),/REST_DELETE_LIMIT_UNKNOWN/);
+ x=b();after(x,1,wl);now+=1000;assert.throws(()=>before(x),/REST_LIMIT_UNKNOWN/);
+ x=b();after(x,1,wl);before(x);after(x,2,d1,mk(null,null));assert.throws(()=>finish(x),/REST_LIMIT_UNKNOWN/);
+ x=b();after(x,1,wl);before(x);after(x,2,d1,mk(null,null));after(x,3,wl,mk('"other";r=1199;t=1','"other";q=1200;w=300'));assert.throws(()=>finish(x),/REST_LIMIT_UNKNOWN/);
+ x=b();after(x,1,wl);before(x);after(x,2,d1,mk(null,null));assert.throws(()=>after(x,3,wl,mk('"default";r=60;t=1','"default";q=1200;w=300')),/REST_LIMIT/);
+ x=b();after(x,1,vr);x.beforeDelete({credential:'bootstrap',calls:2,path});assert.ok(logs.includes('REST_DELETE_LIMIT_VERIFIED_2'));
+ assert.throws(()=>x.beforeDelete({credential:'bootstrap',calls:2,path}),/REST_DELETE_LIMIT_UNKNOWN/);
+ x=b();after(x,1,vr);now+=1000;assert.throws(()=>x.beforeDelete({credential:'bootstrap',calls:2,path}),/REST_DELETE_LIMIT_UNKNOWN/);
+ x=b();after(x,1,vr);assert.throws(()=>x.beforeDelete({credential:'bootstrap',calls:2,path:wp+'/versions/'+ids[1]}),/REST_DELETE_LIMIT_UNKNOWN/);
+ x=b();after(x,1,wl);assert.throws(()=>x.beforeDelete({credential:'bootstrap',calls:2,path}),/REST_DELETE_LIMIT_UNKNOWN/);
  assert.equal(remaining(' "default" ; t=30 ; r=100 '),100);
  assert.throws(()=>remaining('"default";r=100;t=30,"default";r=100;t=30'));
  assert.throws(()=>remaining('"default";r=100;r=90;t=30'));
@@ -128,17 +133,29 @@ function restBudgetTests(){
  const f=fixture({failDelete:2});await assert.rejects(f.execute);assert.equal(f.writes.length,2);
  assert.equal(remaining('"default";r=100;t=30'),100);assert.equal(remaining('"default";r=100;t=30, "burst";r=90;t=5'),90);
  assert.throws(()=>remaining(null));assert.throws(()=>remaining('bad'));
- let n=0;const fetcher=async()=>{n++;return {ok:true,status:200,redirected:false,headers:new Headers({ratelimit:'"default";r=100;t=30'}),json:async()=>({success:true,errors:[]})}};
- const client=createClient({account,token:'t'.repeat(24),zoneToken:'z'.repeat(24),fetcher,expectedPins:pins});
- await assert.rejects(()=>client({method:'DELETE',path:wp}));assert.equal(n,0);
- await assert.rejects(()=>client({method:'POST',path:'d1/database/'+db+'/query'}));assert.equal(n,0);
- await assert.rejects(()=>client({path:'workers/scripts/unapproved/settings'}));assert.equal(n,0);
- await assert.rejects(()=>client({method:'DELETE',path:wp+'/versions/33333333-3333-4333-8333-333333333333'}));assert.equal(n,0);
- await client({path:'workers/workers?page=1&per_page=100'});assert.equal(n,1);
- await assert.rejects(()=>client({method:'DELETE',path:wp+'/versions/'+ids[0]}),/REST_DELETE_LIMIT_UNKNOWN/);assert.equal(n,1);
- await client({path:wp+'/versions/'+ids[0]+'?include=modules'});assert.equal(n,2);
- await client({method:'DELETE',path:wp+'/versions/'+ids[0]});assert.equal(n,3);
- await assert.rejects(()=>client({method:'DELETE',path:wp+'/versions/'+ids[0]}));assert.equal(n,3);
+ const header=new Headers({ratelimit:'"default";r=1199;t=1','ratelimit-policy':'"default";q=1200;w=300'});
+ const workerList='workers/workers?page=1&per_page=100';
+ const callLog=[];
+ let now=1796100000000,mode='ok';
+ const fetcher=async(url,o)=>{
+  const path=url.split('/accounts/'+account+'/')[1];
+  callLog.push({path,method:o.method});
+  const d1=path==='d1/database?page=1&per_page=100';
+  if(d1)now+=1100;
+  const b=path===workerList?arr([{id:worker,name:spec.worker}]):d1?arr([{uuid:db,name:spec.database}]):{success:true,errors:[]};
+  const h=d1?new Headers():header;
+  return {ok:!(mode==='post429'&&callLog.length===3),status:mode==='post429'&&callLog.length===3?429:200,redirected:false,headers:h,json:async()=>b};
+ };
+ const client=()=>createClient({account,token:'t'.repeat(24),zoneToken:'z'.repeat(24),fetcher,expectedPins:pins,clock:()=>now});
+ for(const p of [{method:'DELETE',path:wp},{method:'POST',path:'d1/database/'+db+'/query'},{path:'workers/scripts/unapproved/settings'},{method:'DELETE',path:wp+'/versions/33333333-3333-4333-8333-333333333333'}]){
+  await assert.rejects(()=>client()(p));assert.equal(callLog.length,0);
+ }
+ let c=client();await c({path:'d1/database?page=1&per_page=100'});assert.deepEqual(callLog.map(x=>x.path),[workerList,'d1/database?page=1&per_page=100',workerList]);
+ await c({path:wp+'/versions/'+ids[0]+'?include=modules'});await c({method:'DELETE',path:wp+'/versions/'+ids[0]});
+ assert.equal(callLog.filter(x=>x.method==='DELETE').length,1);
+ await assert.rejects(()=>c({method:'DELETE',path:wp+'/versions/'+ids[0]}));assert.equal(callLog.filter(x=>x.method==='DELETE').length,1);
+ callLog.length=0;mode='post429';c=client();await assert.rejects(()=>c({path:'d1/database?page=1&per_page=100'}),/REST_LIMIT/);await assert.rejects(()=>c({path:workerList}),/REST_REPEAT/);assert.equal(callLog.length,3);
+ callLog.length=0;mode='ok';c=client();await c({path:workerList});await assert.rejects(()=>c({method:'DELETE',path:wp+'/versions/'+ids[0]}),/REST_DELETE_LIMIT_UNKNOWN/);assert.equal(callLog.length,1);
  // Exact live response envelope regression and malformed/error responses.
  for(const errors of [null,[],[{code:1000}],false,{},undefined]){
   const response={success:true,errors,result:[]};
