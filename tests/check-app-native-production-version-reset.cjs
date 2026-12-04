@@ -52,7 +52,18 @@ function fixture(opts={}){
   }
   throw Error('unexpected fixture path '+path);
  };
- const execute=createReset({account,request,authorize:async()=>{auth++;if(opts.authFail===auth)throw Error('permit');return opts.authFalse!==auth},clock:()=>1796100000*1000,expectedTarget:opts.badTarget?'0'.repeat(64):target,expectedPins:pins});
+ let now=1796100000*1000;
+ const clock=()=>now;
+ const runRequest=opts.transport?createClient({account,token:'t'.repeat(24),zoneToken:'z'.repeat(24),clock,expectedPins:pins,fetcher:async(url,o)=>{
+  const root='https://api.cloudflare.com/client/v4/',prefix=root+'accounts/'+account+'/';
+  const path=url.startsWith(prefix)?url.slice(prefix.length):url.slice(root.length);
+  const isD1=path==='d1/database?page=1&per_page=100'||path==='d1/database/'+db;
+  now+=isD1?1100:50;
+  const result=await request({method:o.method,path});
+  const headers=isD1?new Headers():new Headers({ratelimit:'"default";r=1199;t=1','ratelimit-policy':'"default";q=1200;w=300'});
+  return {ok:true,status:200,redirected:false,headers,json:async()=>result};
+ }}):request;
+ const execute=createReset({account,request:runRequest,authorize:async()=>{auth++;if(opts.authFail===auth)throw Error('permit');return opts.authFalse!==auth},clock,expectedTarget:opts.badTarget?'0'.repeat(64):target,expectedPins:pins});
  return {execute,writes,getCalls:()=>calls};
 }
 
@@ -122,6 +133,10 @@ function restBudgetTests(){
  const success=fixture();assert.equal((await success.execute()).state,'versions-deleted-initial-surface-candidate');
  assert.deepEqual(success.writes,ids.map(id=>wp+'/versions/'+id));assert.ok(success.getCalls()<=60);
  await assert.rejects(success.execute);assert.equal(success.writes.length,2);
+ const integrated=fixture({transport:true});assert.equal((await integrated.execute()).state,'versions-deleted-initial-surface-candidate');assert.equal(integrated.getCalls(),54);assert.equal(integrated.writes.length,2);
+ const integratedLegacy=fixture({transport:true,legacy:true});assert.equal((await integratedLegacy.execute()).state,'versions-deleted-legacy-present');assert.equal(integratedLegacy.getCalls(),55);
+ const integratedUnknown=fixture({transport:true,failDelete:1});await assert.rejects(integratedUnknown.execute,/DELETE_RESULT_UNKNOWN/);assert.equal(integratedUnknown.writes.length,1);await assert.rejects(integratedUnknown.execute);assert.equal(integratedUnknown.writes.length,1);
+ console.log('GEN69 integrated transport/reset: 54/55 REST calls; reset boundary and no resend PASS');
  const nullAck=fixture({nullErrors:true});assert.equal((await nullAck.execute()).versions,0);assert.equal(nullAck.writes.length,2);
  const legacy=fixture({legacy:true});assert.equal((await legacy.execute()).state,'versions-deleted-legacy-present');
  for(const o of [{active:true},{public:true},{deployed:true},{extra:true},{incomplete:true},{badDigest:true},{badTarget:true},{authFail:1},{authFail:2},{authFalse:1},{authFalse:2}]){
