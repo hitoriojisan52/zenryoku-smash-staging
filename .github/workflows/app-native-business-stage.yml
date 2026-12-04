@@ -171,6 +171,11 @@ on:
         required: false
         type: string
         default: ''
+      quota_approval_id:
+        description: 'Optional exact #745 approval comment ID for a stopped ordinary code-only deployment; fresh quota still checked'
+        required: false
+        type: string
+        default: ''
 permissions:
   contents: read
 concurrency:
@@ -363,6 +368,7 @@ jobs:
     permissions:
       contents: read
       actions: read
+      issues: read
     env:
       ZS_APP_STAGE_ACCOUNT_ID: ${{ vars.ZS_APP_STAGE_ACCOUNT_ID }}
       ZS_APP_STAGE_DB_ID: ${{ vars.ZS_APP_STAGE_DB_ID }}
@@ -442,6 +448,8 @@ jobs:
       ZS_APP_STAGE_DEVELOPER_ACTIVATION: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-developer-20261126:') && '20261126-developer-approved' || '' }}
       ZS_APP_STAGE_RICH_MENU_ACTIVATION: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-rich-menu-activation-20261125:') && '20261125-rich-menu-approved' || '' }}
       ZS_APP_STAGE_RECEIPT_CAPSULE: ${{ needs.receipt-discovery.outputs.capsule }}
+      ZS_RECOVERY_RUN_ID: ${{ github.event_name == 'workflow_dispatch' && inputs.recovery_run_id || '' }}
+      ZS_QUOTA_APPROVAL_ID: ${{ github.event_name == 'workflow_dispatch' && inputs.quota_approval_id || '' }}
       ZS_APP_STAGE_MODE: ${{ github.event_name == 'push' && (startsWith(github.event.head_commit.message, 'approved-notification-settings-20261126:') && 'enable-notification-settings' || startsWith(github.event.head_commit.message, 'approved-receipt-activation-20261124:') && 'enable-receipt' || startsWith(github.event.head_commit.message, 'approved-messaging-activation-20261125:') && 'enable-messaging' || startsWith(github.event.head_commit.message, 'approved-rich-menu-activation-20261125:') && 'enable-rich-menu' || startsWith(github.event.head_commit.message, 'approved-rich-menu-v2-20261125:') && 'upgrade-rich-menu' || startsWith(github.event.head_commit.message, 'approved-rich-menu-v3-20261125:') && 'upgrade-rich-menu-v3' || startsWith(github.event.head_commit.message, 'approved-rich-menu-v4-20261126:') && 'upgrade-rich-menu-v4' || startsWith(github.event.head_commit.message, 'approved-participant-tall-20261126:') && 'upgrade-participant-tall' || startsWith(github.event.head_commit.message, 'approved-long-session-20261125:') && 'enable-long-session' || startsWith(github.event.head_commit.message, 'approved-developer-20261126:') && 'enable-developer' || startsWith(github.event.head_commit.message, 'recover-developer-20261126:') && 'recover-developer' || startsWith(github.event.head_commit.message, 'approved-developer-pin-20261126:') && 'enable-developer-pin' || startsWith(github.event.head_commit.message, 'recover-developer-pin-20261126:') && 'recover-developer-pin' || startsWith(github.event.head_commit.message, 'approved-developer-master-20261126:') && 'enable-developer-master' || startsWith(github.event.head_commit.message, 'inspect-match-fixture-20261125:') && 'inspect-match-fixture' || startsWith(github.event.head_commit.message, 'approved-match-fixture-20261125:') && 'provision-match-fixture' || startsWith(github.event.head_commit.message, 'approved-guest-activation-20261124:') && 'enable-guest' || startsWith(github.event.head_commit.message, 'approved-member-activation-20261124:') && 'enable-members' || startsWith(github.event.head_commit.message, 'inspect-schedule-acceptance-20261124:') && 'inspect-schedule-acceptance' || startsWith(github.event.head_commit.message, 'approved-schedule-complete-20261124:') && 'enable-schedule-complete' || startsWith(github.event.head_commit.message, 'approved-liff-activation-20261124:') && 'enable-liff' || 'update-schedule') || inputs.mode }}
     steps:
       - uses: actions/checkout@v4
@@ -488,8 +496,9 @@ jobs:
         if: env.ZS_APP_STAGE_MODE == 'update-schedule' && env.ZS_APP_STAGE_ENTRY_UPGRADE == '' && env.ZS_APP_STAGE_ENTRY_HEADROOM == ''
         env:
           ZS_APP_STAGE_ANALYTICS_TOKEN: ${{ secrets.ZS_APP_STAGE_ANALYTICS_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          node -e 'const {requireOrdinaryQuota,ordinaryQuotaFailureCode}=require("./scripts/d1-quota-preflight.cjs"); requireOrdinaryQuota({account:process.env.ZS_APP_STAGE_ACCOUNT_ID,token:process.env.ZS_APP_STAGE_ANALYTICS_TOKEN,env:process.env}).catch(e=>{console.error(ordinaryQuotaFailureCode(e));process.exitCode=1;});'
+          node -e 'const {stageQuotaAdmission,ordinaryQuotaFailureCode}=require("./scripts/d1-quota-preflight.cjs"); stageQuotaAdmission({account:process.env.ZS_APP_STAGE_ACCOUNT_ID,token:process.env.ZS_APP_STAGE_ANALYTICS_TOKEN,env:process.env}).then(p=>{if(p.state==="NO_DATA")require("node:fs").appendFileSync(process.env.GITHUB_ENV,"ZS_QUOTA_UNKNOWN_ADMISSION="+JSON.stringify(p)+"\n");}).catch(e=>{console.error(e.message==="ZS_APP_STAGE_MISSING_APPROVAL_NOT_PROVEN"?e.message:ordinaryQuotaFailureCode(e));process.exitCode=1;});'
       - name: Dedicated approved stage action
         env:
           # One read-only observation, within the existing ordinary quota/target gate.
