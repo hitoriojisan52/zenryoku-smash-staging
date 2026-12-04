@@ -159,8 +159,9 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
     }
     if(method==='PATCH'){
      assert.equal(p,'/workers/workers/'+wid);assert.equal(permitReads,2);
-     const body=JSON.parse(o.body);assert.deepEqual(body,{subdomain:{enabled:phase===2,previews_enabled:false}});
-     assert.ok(phase===2||phase===3);if(phase===2)publicationPosts++;else closurePosts++;
+     const pubPhase=variant.startsWith('recover-')?3:2;
+     const body=JSON.parse(o.body);assert.deepEqual(body,{subdomain:{enabled:phase===pubPhase,previews_enabled:false}});
+     assert.ok(phase===pubPhase||phase===pubPhase+1);if(phase===pubPhase)publicationPosts++;else closurePosts++;
      routeOn=body.subdomain.enabled;
      return reply({...w,subdomain:{enabled:routeOn,previews_enabled:false}});
     }
