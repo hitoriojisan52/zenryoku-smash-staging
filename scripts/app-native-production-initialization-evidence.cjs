@@ -67,25 +67,54 @@ async function collectInitialQuotaEvidence({account,token,fetcher=fetch,clock=Da
 // This is a candidate plan, not authorization to execute SQL on production.
 function boundedSchemaReadPlan(plan){
  const e=verifyPlan(plan);
- const seeds=e.tables.map(n=>Object.freeze({sql:'SELECT * FROM "'+n+'" LIMIT '+((seedCounts[n]||0)+1),params:Object.freeze([])}));
+ // Only nonpersonal seed tables need their values. An unexpected business
+ // row must stop initialization without reading any of its fields.
+ const seeds=e.tables.map(n=>Object.freeze({sql:Object.hasOwn(seedCounts,n)?'SELECT * FROM "'+n+'" LIMIT '+(seedCounts[n]+1):'SELECT 1 AS occupied FROM "'+n+'" LIMIT 1',params:Object.freeze([])}));
  return Object.freeze([Object.freeze([{sql:schemaSql+' LIMIT 163',params:Object.freeze([])}].map(Object.freeze)),Object.freeze(seeds)]);
+}
+function verifySchemaCatalog(plan,results){
+ const e=verifyPlan(plan);
+ const actual=results.map(o=>({type:o.type,name:o.name,tbl_name:o.tbl_name,sql:o.sql}));
+ if(!same(actual,e.objects))fail('SCHEMA_CHANGED');
+}
+function recordBatch(batch,expected,used){
+ if(!Array.isArray(batch)||batch.length!==expected.length)fail('READ_SHAPE');
+ for(const r of batch){
+  if(r?.success!==true||!Array.isArray(r.results)||!validInt(r.meta?.rows_read)||r.meta?.rows_written!==0)fail('READ_METRICS');
+  used.reads+=r.meta.rows_read;if(!validInt(used.reads)||used.reads>2048)fail('READ_BUDGET');
+ }
 }
 function verifyBoundedSchemaRead(plan,responses){
  const e=verifyPlan(plan),queries=boundedSchemaReadPlan(plan);
  if(!Array.isArray(responses)||responses.length!==queries.length)fail('READ_SHAPE');
- const used={reads:0,writes:0};
- for(let i=0;i<queries.length;i++){
-  const batch=responses[i];
-  if(!Array.isArray(batch)||batch.length!==queries[i].length)fail('READ_SHAPE');
-  for(const r of batch){
-   if(r?.success!==true||!Array.isArray(r.results)||!validInt(r.meta?.rows_read)||r.meta?.rows_written!==0)fail('READ_METRICS');
-   used.reads+=r.meta.rows_read;if(!validInt(used.reads)||used.reads>2048)fail('READ_BUDGET');
-  }
- }
- const actual=responses[0][0].results.map(o=>({type:o.type,name:o.name,tbl_name:o.tbl_name,sql:o.sql}));
- if(!same(actual,e.objects))fail('SCHEMA_CHANGED');
+ const used={reads:0};
+ recordBatch(responses[0],queries[0],used);verifySchemaCatalog(plan,responses[0][0].results);
+ recordBatch(responses[1],queries[1],used);
  const canonical=rows=>rows.map(r=>JSON.stringify(Object.fromEntries(Object.keys(r).sort().map(k=>[k,r[k]])))).sort();
  if(e.tables.some((n,i)=>!same(canonical(responses[1][i].results),canonical(e.rows[n]))))fail('ROW_CHANGED');
  return Object.freeze({currentSchemaVerified:true,currentBusinessRowsVerified:true,rowsRead:used.reads,rowsWritten:0,accountQuotaVerified:false,deploymentAllowed:false});
 }
-module.exports={historical,targetHash,schemaDigest,verifyHistoricalEvidence,collectInitialQuotaEvidence,boundedSchemaReadPlan,verifyBoundedSchemaRead};
+// One-shot library, no production credentials or authority. A future
+// reviewed execution adapter must supply the exact target-scoped read
+// transport and check current main, permit, exclusivity and quota evidence.
+function createBoundedSchemaInspector({plan,readBatch,assertScope,clock=Date.now}={}){
+ const queries=boundedSchemaReadPlan(plan);
+ if([readBatch,assertScope,clock].some(f=>typeof f!=='function'))fail('READ_SCOPE');
+ let attempted=false;
+ return async()=>{
+  if(attempted)fail('READ_REPEAT_NO_RETRY');attempted=true;
+  const start=clock();if(!Number.isFinite(start))fail('READ_WINDOW');
+  const scope=async()=>{
+   const n=clock();if(!Number.isFinite(n)||n<start||n-start>300000||iso(n).slice(0,10)!==iso(start).slice(0,10)||(await assertScope())!==true)fail('READ_SCOPE');
+  };
+  const used={reads:0};await scope();
+  const first=await readBatch(queries[0]);
+  recordBatch(first,queries[0],used);verifySchemaCatalog(plan,first[0].results);
+  if(used.reads>1024)fail('READ_BUDGET'); // preserve planned margin for remaining bounded reads
+  await scope();
+  const second=await readBatch(queries[1]);
+  const result=verifyBoundedSchemaRead(plan,[first,second]);
+  await scope();return result;
+ };
+}
+module.exports={historical,targetHash,schemaDigest,verifyHistoricalEvidence,collectInitialQuotaEvidence,boundedSchemaReadPlan,verifyBoundedSchemaRead,createBoundedSchemaInspector};

@@ -151,6 +151,19 @@ function fixture({quotaMissing=false,quotaHigh=false,unknown=false,wrongTarget=f
    const queries=e.boundedSchemaReadPlan(plan);assert.equal(queries[1].length,59);
    const snapshot=()=>queries.map(batch=>batch.map(q=>({success:true,results:db.prepare(q.sql).all(...q.params),meta:{rows_read:1,rows_written:0}})));
    const rows=snapshot();assert.equal(e.verifyBoundedSchemaRead(plan,rows).rowsRead,60);
+   assert.ok(queries[1].filter(q=>q.sql.startsWith('SELECT 1 AS occupied')).length===51);
+   const invoke=({response=rows,scope=async()=>true}={})=>{
+    let calls=0;const inspect=e.createBoundedSchemaInspector({plan,assertScope:scope,clock:()=>date,readBatch:async q=>{assert.deepEqual(q,queries[calls]);return response[calls++]}});
+    return {inspect,calls:()=>calls};
+   };
+   const ok=invoke();assert.equal((await ok.inspect()).rowsRead,60);assert.equal(ok.calls(),2);await assert.rejects(()=>ok.inspect(),/READ_REPEAT_NO_RETRY/);
+   const malformed=structuredClone(rows);malformed[0][0].results.pop();
+   const bad=invoke({response:malformed});await assert.rejects(()=>bad.inspect(),/SCHEMA_CHANGED/);assert.equal(bad.calls(),1);
+   const missing=structuredClone(rows);delete missing[0][0].meta.rows_read;
+   const noMeta=invoke({response:missing});await assert.rejects(()=>noMeta.inspect(),/READ_METRICS/);assert.equal(noMeta.calls(),1);
+   const margin=structuredClone(rows);margin[0][0].meta.rows_read=1025;
+   const tooHigh=invoke({response:margin});await assert.rejects(()=>tooHigh.inspect(),/READ_BUDGET/);assert.equal(tooHigh.calls(),1);
+   let scopeCalls=0;const stopped=invoke({scope:async()=>++scopeCalls===1});await assert.rejects(()=>stopped.inspect(),/READ_SCOPE/);assert.equal(stopped.calls(),1);
    const changed=structuredClone(rows);changed[1][0].results.push({unexpected:1});assert.throws(()=>e.verifyBoundedSchemaRead(plan,changed),/ROW_CHANGED/);
    const lost=structuredClone(rows);delete lost[1][0].meta.rows_read;assert.throws(()=>e.verifyBoundedSchemaRead(plan,lost),/READ_METRICS/);
    const over=structuredClone(rows);over[0][0].meta.rows_read=2049;assert.throws(()=>e.verifyBoundedSchemaRead(plan,over),/READ_BUDGET/);
