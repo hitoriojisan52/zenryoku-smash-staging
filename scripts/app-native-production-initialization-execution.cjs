@@ -4,7 +4,7 @@
 const crypto=require('node:crypto');
 const repo='hitoriojisan52/zenryoku-smash-staging',repoId=1459765623,issue=517;
 const workflow='.github/workflows/app-native-production-initialization.yml',environment='app-native-business-production',job='execute';
-const approvals=Object.freeze({'initial-read-evidence':'production-initialization-read-evidence','closed-upload':'production-initialization-deploy','closed-version-create':'production-initialization-deploy','recover-closed-version':'production-initialization-recover','closed-version-deploy':'production-initialization-deploy','publish-initialization':'production-initialization-publish','close-route':'production-initialization-close','replace-closed':'production-initialization-close'});
+const approvals=Object.freeze({'initial-read-evidence':'production-initialization-read-evidence','closed-upload':'production-initialization-deploy','closed-version-create':'production-initialization-deploy','recover-closed-version':'production-initialization-recover','recover-and-deploy-closed-version':'production-initialization-recover-and-deploy','activate-recovered-third-version':'production-initialization-recover-and-deploy','closed-version-deploy':'production-initialization-deploy','publish-initialization':'production-initialization-publish','close-route':'production-initialization-close','replace-closed':'production-initialization-close'});
 const fail=c=>{throw Error('PRODUCTION_INIT_EXECUTION_NO_GO_'+c)};
 const publicationSchemaProofs=new WeakMap();
 const hex=(v,n)=>typeof v==='string'&&v.length===n&&/^[a-f0-9]+$/.test(v);
@@ -20,18 +20,22 @@ function parsePermit(comment,id,now){
  const created=Date.parse(comment.created_at);if(!Number.isFinite(created)||created>now)fail('APPROVAL_RECORD');
  let p;try{p=JSON.parse(comment.body)}catch{fail('APPROVAL_RECORD')}
  if(!exact(p,['kind','revision','workflowId','runNumber','operation','approval','targetHash','validUntil'])||p.kind!=='zs-production-initialization-permit-v1'||!hex(p.revision,40)||!pos(p.workflowId)||!pos(p.runNumber)||!Object.hasOwn(approvals,p.operation)||p.approval!==approvals[p.operation]||!hex(p.targetHash,64)||typeof p.validUntil!=='string')fail('PERMIT');
- if(['initial-read-evidence','recover-closed-version'].includes(p.operation)&&comment.user?.id!==357278270)fail('APPROVAL_RECORD');
+ if(['initial-read-evidence','recover-closed-version','recover-and-deploy-closed-version','activate-recovered-third-version'].includes(p.operation)&&comment.user?.id!==357278270)fail('APPROVAL_RECORD');
  const expires=Date.parse(p.validUntil);
  if(!Number.isFinite(expires)||new Date(expires).toISOString()!==p.validUntil||expires<=now||expires<=created)fail('PERMIT_EXPIRED');
  return Object.freeze({...p,recordId:id,created,expires});
 }
 function validateDispatch(env,event,permit,now){
- const runId=number(env?.GITHUB_RUN_ID),recordId=number(event?.inputs?.approval_record);
+ const combined=permit?.operation==='recover-and-deploy-closed-version'||permit?.operation==='activate-recovered-third-version',secondary=permit?.operation==='activate-recovered-third-version';
+ const runId=number(env?.GITHUB_RUN_ID),recordId=number(secondary?event?.inputs?.activation_record:event?.inputs?.approval_record);
+ if(combined&&(event?.inputs?.operation!=='recover-and-deploy-closed-version'||!number(event.inputs.approval_record)||!number(event.inputs.activation_record)||event.inputs.approval_record===event.inputs.activation_record||event.inputs.witness_record!=='7415019774'||event.inputs.closure_record||event.inputs.owner_ready==='true'||env.GITHUB_RUN_NUMBER!=='6'||permit.workflowId!==439260421||env.GITHUB_ACTOR_ID!=='357278270'||env.GITHUB_ACTOR!=='hitoriojisan52'||event.sender?.id!==357278270||event.sender?.login!=='hitoriojisan52'))fail('COMBINED_SCOPE');
+ if(!combined&&event?.inputs?.activation_record)fail('COMBINED_SCOPE');
  if(!permit||!Number.isFinite(now)||now<permit.created||now>=permit.expires||env?.GITHUB_ACTIONS!=='true'||env.RUNNER_ENVIRONMENT!=='github-hosted'||env.GITHUB_REPOSITORY!==repo||env.GITHUB_REPOSITORY_ID!==String(repoId)||env.GITHUB_REF!=='refs/heads/main'||env.GITHUB_EVENT_NAME!=='workflow_dispatch'||env.GITHUB_RUN_ATTEMPT!=='1'||env.GITHUB_JOB!==job||!runId||number(env.GITHUB_RUN_NUMBER)!==permit.runNumber||env.GITHUB_WORKFLOW_REF!==repo+'/'+workflow+'@refs/heads/main'||env.GITHUB_SHA!==permit.revision||env.GITHUB_WORKFLOW_SHA!==permit.revision||env.ZS_APP_PROD_EXPECTED_SHA!==permit.revision||env.ZS_APP_PROD_EXECUTION_ENVIRONMENT!==environment||env.ZS_APP_PROD_FREE_CONFIRMED!=='true'||env.ZS_APP_PROD_SCOPE_CONFIRMED!=='true'||env.ZS_APP_PROD_INITIALIZATION_APPROVAL!==permit.approval)fail('EXECUTION');
- if(event?.repository?.id!==repoId||event.repository.full_name!==repo||!['main','refs/heads/main'].includes(event.ref)||recordId!==permit.recordId||event.inputs.expected_sha!==permit.revision||event.inputs.approval!==permit.approval||event.inputs.operation!==permit.operation)fail('EVENT');
+ if(event?.repository?.id!==repoId||event.repository.full_name!==repo||!['main','refs/heads/main'].includes(event.ref)||recordId!==permit.recordId||event.inputs.expected_sha!==permit.revision||event.inputs.approval!==permit.approval||event.inputs.operation!==(combined?'recover-and-deploy-closed-version':permit.operation))fail('EVENT');
  return runId;
 }
 function verifyRun(r,runId,p){
+ if(['recover-and-deploy-closed-version','activate-recovered-third-version'].includes(p?.operation)&&(r?.display_title!=='ZS production recover-and-deploy-closed-version'||r.actor?.id!==357278270||r.actor?.login!==repo.split('/')[0]))fail('RUN_PROOF');
  if(!r||r.id!==runId||r.workflow_id!==p.workflowId||r.run_number!==p.runNumber||r.run_attempt!==1||r.event!=='workflow_dispatch'||r.head_branch!=='main'||r.head_sha!==p.revision||![workflow,workflow+'@main',workflow+'@refs/heads/main'].includes(r.path)||r.status!=='in_progress'||r.conclusion!==null||r.repository?.id!==repoId||r.repository.full_name!==repo||r.head_repository?.id!==repoId||r.head_repository.full_name!==repo)fail('RUN_PROOF');
  return true;
 }
@@ -46,11 +50,13 @@ function githubReader(token,fetcher=fetch){
   }catch{fail('GITHUB_UNAVAILABLE')}
  };
 }
-async function createExecutionGuard({env,event,proveMain,fetcher=fetch,clock=Date.now}={}){
+async function createExecutionGuard({env,event,proveMain,fetcher=fetch,clock=Date.now,recordRole='primary'}={}){
  if(typeof proveMain!=='function'||typeof clock!=='function'||env?.GITHUB_REPOSITORY!==repo||env.GITHUB_REF!=='refs/heads/main'||env.GITHUB_EVENT_NAME!=='workflow_dispatch'||env.GITHUB_RUN_ATTEMPT!=='1')fail('EXECUTION');
- const recordId=number(event?.inputs?.approval_record);if(!recordId)fail('APPROVAL_RECORD');
+ if(!['primary','activation'].includes(recordRole)||recordRole==='activation'&&event?.inputs?.operation!=='recover-and-deploy-closed-version')fail('COMBINED_SCOPE');
+ const recordId=number(recordRole==='activation'?event?.inputs?.activation_record:event?.inputs?.approval_record);if(!recordId)fail('APPROVAL_RECORD');
  const read=githubReader(env.GITHUB_TOKEN,fetcher);
  const permit=parsePermit(await read('/issues/comments/'+recordId),recordId,clock());
+ if((recordRole==='activation')!==(permit.operation==='activate-recovered-third-version'))fail('COMBINED_SCOPE');
  const runId=validateDispatch(env,event,permit,clock());
  let consumed=false;
  const proof=async()=>{
@@ -68,7 +74,7 @@ async function createExecutionGuard({env,event,proveMain,fetcher=fetch,clock=Dat
  // again before any quota/schema query and at consumption.
  const verifyPreparation=async({operation,targetHash}={})=>{
   if(consumed)fail('PERMIT_CONSUMED');
-  if(!['initial-read-evidence','closed-version-create','recover-closed-version','closed-version-deploy','publish-initialization','close-route','replace-closed'].includes(operation)||permit.operation!==operation||!hex(targetHash,64)||targetHash!==permit.targetHash)fail('TARGET_SCOPE');
+  if(!['initial-read-evidence','closed-version-create','recover-closed-version','recover-and-deploy-closed-version','activate-recovered-third-version','closed-version-deploy','publish-initialization','close-route','replace-closed'].includes(operation)||permit.operation!==operation||!hex(targetHash,64)||targetHash!==permit.targetHash)fail('TARGET_SCOPE');
   return proof();
  };
  const verify=async({operation,target}={})=>{
@@ -115,23 +121,31 @@ async function createExecutionGuard({env,event,proveMain,fetcher=fetch,clock=Dat
  // The preceding recovery run must belong to the same workflow identity as
  // the current verified permit, not just have a matching path and run number.
  const verifyRecoveryPredecessor=async prior=>{
-  if(consumed||permit.operation!=='recover-closed-version'||prior?.workflow_id!==permit.workflowId||!pos(prior.run_number)||prior.run_number+1!==permit.runNumber||prior?.id>=runId||!pos(prior?.id))fail('RECOVERY_HISTORY');
+  if(consumed||!['recover-closed-version','recover-and-deploy-closed-version'].includes(permit.operation)||prior?.workflow_id!==permit.workflowId||!pos(prior.run_number)||prior.run_number+1!==permit.runNumber||prior?.id>=runId||!pos(prior?.id))fail('RECOVERY_HISTORY');
   return proof();
  };
- return Object.freeze({verifyPreparation,verify,consume,verifyPublicationSchema,verifyClosureReadiness,verifyInitialRead,verifyRecoveryPredecessor});
+ const verifyPending=async scope=>{
+  if(consumed||!['recover-and-deploy-closed-version','activate-recovered-third-version'].includes(permit.operation))fail('COMBINED_SCOPE');
+  const current=parsePermit(await read('/issues/comments/'+recordId),recordId,clock());
+  if(JSON.stringify(current)!==JSON.stringify(permit))fail('PERMIT_CHANGED');
+  return verify(scope);
+ };
+ return Object.freeze({verifyPreparation,verify,consume,verifyPublicationSchema,verifyClosureReadiness,verifyInitialRead,verifyRecoveryPredecessor,verifyPending});
 }
 // The HMAC is verified against the reconstructed live package separately.
 // Bind the non-secret witness to the successful prior exact-main creation run.
-function parseVersionWitnessRecord(comment,id,revision,targetHash,now,{expiredRecovery=false}={}){
+function parseVersionWitnessRecord(comment,id,revision,targetHash,now,{expiredRecovery=false,combined=false}={}){
  if(!pos(id)||comment?.id!==id||comment.issue_url!=='https://api.github.com/repos/'+repo+'/issues/'+issue||comment.author_association!=='OWNER'||comment.user?.login!==repo.split('/')[0]||comment.user?.id!==357278270||comment.user?.type!=='User'||comment.created_at!==comment.updated_at||comment.minimized===true||typeof comment.body!=='string'||comment.body.length>2048)fail('VERSION_RECORD');
  const at=Date.parse(comment.created_at);if(!Number.isFinite(at)||at>now)fail('VERSION_RECORD');
  let w;try{w=JSON.parse(comment.body)}catch{fail('VERSION_RECORD')}
- const recovered=w?.kind==='zs-prod-recovered-version-witness-v2';
- if(!exact(w,['kind','revision','targetHash','runId','versionHash','packageDigest','window','commitment',...(recovered?['predecessorVersionHash']:[])])||!['zs-prod-closed-version-witness-v1','zs-prod-recovered-version-witness-v2'].includes(w.kind)||recovered&&(!hex(w.predecessorVersionHash,64)||w.predecessorVersionHash===w.versionHash)||!hex(revision,40)||w.revision!==revision||!hex(targetHash,64)||w.targetHash!==targetHash||!pos(w.runId)||![w.versionHash,w.packageDigest,w.commitment].every(v=>hex(v,64))||!exact(w.window,['from','until'])||!pos(w.window.from)||!pos(w.window.until)||w.window.from<1000000000||w.window.until>9999999999||w.window.until-w.window.from!==1800||at<w.window.from*1000||!expiredRecovery&&at>=w.window.until*1000||expiredRecovery&&(recovered||now<w.window.until*1000))fail('VERSION_RECORD');
+ const third=w?.kind==='zs-prod-retained-recovery-version-witness-v1',recovered=w?.kind==='zs-prod-recovered-version-witness-v2'||third;
+ if(third&&(!combined||expiredRecovery||!hex(w.deletedVersionHash,64)||w.deletedVersionHash===w.versionHash||w.deletedVersionHash===w.predecessorVersionHash))fail('VERSION_RECORD');
+ if(!exact(w,['kind','revision','targetHash','runId','versionHash','packageDigest','window','commitment',...(recovered?['predecessorVersionHash']:[]),...(third?['deletedVersionHash']:[])])||!['zs-prod-closed-version-witness-v1','zs-prod-recovered-version-witness-v2','zs-prod-retained-recovery-version-witness-v1'].includes(w.kind)||recovered&&(!hex(w.predecessorVersionHash,64)||w.predecessorVersionHash===w.versionHash)||!hex(revision,40)||w.revision!==revision||!hex(targetHash,64)||w.targetHash!==targetHash||!pos(w.runId)||![w.versionHash,w.packageDigest,w.commitment].every(v=>hex(v,64))||!exact(w.window,['from','until'])||!pos(w.window.from)||!pos(w.window.until)||w.window.from<1000000000||w.window.until>9999999999||w.window.until-w.window.from!==1800||at<w.window.from*1000||!expiredRecovery&&at>=w.window.until*1000||expiredRecovery&&(recovered||now<w.window.until*1000))fail('VERSION_RECORD');
  return w;
 }
-function verifyVersionRunEvidence(w,run,jobs,currentRunId,now,expectedOperation=w?.kind==='zs-prod-recovered-version-witness-v2'?'recover-closed-version':'closed-version-create'){
- if(!['closed-version-create','recover-closed-version','closed-version-deploy'].includes(expectedOperation)||expectedOperation!=='closed-version-deploy'&&(expectedOperation==='recover-closed-version')!==(w?.kind==='zs-prod-recovered-version-witness-v2'))fail('VERSION_RUN');
+function verifyVersionRunEvidence(w,run,jobs,currentRunId,now,expectedOperation=w?.kind==='zs-prod-retained-recovery-version-witness-v1'?'recover-and-deploy-closed-version':w?.kind==='zs-prod-recovered-version-witness-v2'?'recover-closed-version':'closed-version-create'){
+ const third=w?.kind==='zs-prod-retained-recovery-version-witness-v1';
+ if(third?expectedOperation!=='recover-and-deploy-closed-version':(!['closed-version-create','recover-closed-version','closed-version-deploy'].includes(expectedOperation)||expectedOperation!=='closed-version-deploy'&&(expectedOperation==='recover-closed-version')!==(w?.kind==='zs-prod-recovered-version-witness-v2')))fail('VERSION_RUN');
  if(!pos(currentRunId)||!w||w.runId>=currentRunId||run?.id!==w.runId||!pos(run.workflow_id)||run.event!=='workflow_dispatch'||run.head_branch!=='main'||run.head_sha!==w.revision||![workflow,workflow+'@main',workflow+'@refs/heads/main'].includes(run.path)||run.status!=='completed'||run.conclusion!=='success'||run.run_attempt!==1||run.actor?.id!==357278270||run.actor?.login!==repo.split('/')[0]||run.repository?.id!==repoId||run.repository?.full_name!==repo||run.head_repository?.id!==repoId||run.head_repository?.full_name!==repo||run.display_title!=='ZS production '+expectedOperation||!Number.isFinite(Date.parse(run.updated_at))||Date.parse(run.updated_at)>now||Date.parse(run.updated_at)<w.window.from*1000||Date.parse(run.updated_at)>=w.window.until*1000)fail('VERSION_RUN');
  if(jobs?.total_count!==1||!Array.isArray(jobs.jobs)||jobs.jobs.length!==1)fail('VERSION_JOB');
  const j=jobs.jobs[0];
@@ -175,8 +189,16 @@ async function readActivationWitnessRecord({env,event,targetHash,fetcher=fetch,c
  }catch{fail('ACTIVATION_EVIDENCE')}};
  const comment=await get('/issues/comments/'+id);
  let a;try{if(typeof comment?.body!=='string'||comment.body.length>4096)fail('ACTIVATION_RECORD');a=JSON.parse(comment.body)}catch{fail('ACTIVATION_RECORD')}
- if(!exact(a,['kind','versionWitness','deploymentHash','runId','commitment'])||a.kind!=='zs-prod-closed-activation-witness-v1'||!hex(a.deploymentHash,64)||!hex(a.commitment,64)||!pos(a.runId)||a.runId>=currentRunId)fail('ACTIVATION_RECORD');
- const w=parseVersionWitnessRecord({...comment,body:JSON.stringify(a.versionWitness)},id,env.GITHUB_SHA,targetHash,clock());
+ if(!exact(a,['kind','versionWitness','deploymentHash','runId','commitment'])||!['zs-prod-closed-activation-witness-v1','zs-prod-closed-activation-witness-v2'].includes(a.kind)||!hex(a.deploymentHash,64)||!hex(a.commitment,64)||!pos(a.runId)||a.runId>=currentRunId)fail('ACTIVATION_RECORD');
+ const combined=a.kind==='zs-prod-closed-activation-witness-v2';
+ const w=parseVersionWitnessRecord({...comment,body:JSON.stringify(a.versionWitness)},id,env.GITHUB_SHA,targetHash,clock(),{combined});
+ if(combined){
+  if(w.kind!=='zs-prod-retained-recovery-version-witness-v1'||w.runId!==a.runId)fail('ACTIVATION_RECORD');
+  const r=await get('/actions/runs/'+a.runId),j=await get('/actions/runs/'+a.runId+'/jobs?per_page=100');
+  verifyVersionRunEvidence(w,r,j,currentRunId,clock(),'recover-and-deploy-closed-version');
+  if(r.workflow_id!==439260421||r.run_number!==6||Date.parse(comment.created_at)<Date.parse(r.updated_at))fail('ACTIVATION_RECORD');
+  return a;
+ }
  if(w.runId>=a.runId)fail('ACTIVATION_RECORD');
  const vr=await get('/actions/runs/'+w.runId),vj=await get('/actions/runs/'+w.runId+'/jobs?per_page=100');
  verifyVersionRunEvidence(w,vr,vj,a.runId,clock());

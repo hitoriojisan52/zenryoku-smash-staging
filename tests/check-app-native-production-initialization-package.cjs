@@ -70,6 +70,34 @@ const now=Date.parse('2026-12-03T00:00:00Z'),from=now/1000,seed='s'.repeat(64),l
  reject(()=>buildActivationWitness({...awArgs,runId:123}));
  reject(()=>verifyActivationWitness(aw,{...awArgs,deploymentHash:'f'.repeat(64)}));
  reject(()=>verifyActivationWitness({...aw,commitment:'a'.repeat(64)},awArgs));
+
+ // GEN57: pure, offline package and commitment checks using existing fictional
+ // fixtures only. No execution guard, external service or production evidence.
+ const thirdId='ffffffff-ffff-ffff-ffff-ffffffffffff';
+ const thirdPack=prepareInitializationPackage({...args,from:from+3602,until:from+5402,now:now+3602000});
+ const thirdArgs={...vwArgs,pack:thirdPack,versionId:thirdId,runId:125,predecessorVersionHash:v2.versionHash,deletedVersionHash:witness.versionHash};
+ const third=buildVersionWitness(thirdArgs);
+ eq(third.kind,'zs-prod-retained-recovery-version-witness-v1');
+ eq(third.deletedVersionHash,witness.versionHash);
+ eq(third.predecessorVersionHash,v2.versionHash);
+ eq(third.window,thirdPack.window);
+ eq(verifyVersionWitness(third,thirdArgs),true);
+ ok(!JSON.stringify(third).includes(seed)&&!JSON.stringify(third).includes(thirdId));
+ for(const altered of [{deletedVersionHash:'e'.repeat(64)},{predecessorVersionHash:'e'.repeat(64)},{commitment:'a'.repeat(64)},{runId:126},{window:{...third.window,until:third.window.until+1}}])reject(()=>verifyVersionWitness({...third,...altered},thirdArgs));
+ for(const altered of [{deletedVersionHash:third.versionHash},{deletedVersionHash:v2.versionHash},{predecessorVersionHash:undefined},{deletedVersionHash:'invalid'}])reject(()=>buildVersionWitness({...thirdArgs,...altered}));
+ const thirdActivationArgs={versionWitness:third,deploymentHash:awArgs.deploymentHash,seed,runId:third.runId};
+ const thirdActivation=buildActivationWitness(thirdActivationArgs);
+ eq(thirdActivation.kind,'zs-prod-closed-activation-witness-v2');
+ eq(thirdActivation.runId,third.runId);
+ eq(verifyActivationWitness(thirdActivation,thirdActivationArgs),true);
+ reject(()=>buildActivationWitness({...thirdActivationArgs,runId:126}));
+ reject(()=>buildActivationWitness({...thirdActivationArgs,runId:124}));
+ reject(()=>verifyActivationWitness({...thirdActivation,kind:'zs-prod-closed-activation-witness-v1'},thirdActivationArgs));
+ reject(()=>verifyActivationWitness({...thirdActivation,deploymentHash:'a'.repeat(64)},thirdActivationArgs));
+ for(const [stage,elapsed] of [['activate',600],['publish',900]]){
+  eq(assertInitializationWindow(thirdPack,(third.window.from+elapsed)*1000,stage),true);
+  reject(()=>assertInitializationWindow(thirdPack,(third.window.from+elapsed+1)*1000,stage));
+ }
  const recovery={targetVerified:true,publicEnabled:false,previewEnabled:false,otherRoutesEmpty:true,cronEmpty:true,versionState:'exact',deploymentState:'none',resultUnknown:false,window:pack.window,now};
  const recoveryState=(changes,state)=>{const r=classifyInitializationRecovery({...recovery,...changes});eq(r.state,state);eq(r.mutationAllowed,false);eq(r.publicationAllowed,false)};
  recoveryState({},'closed-version-awaits-deployment-permit');
