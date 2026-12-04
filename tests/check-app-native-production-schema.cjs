@@ -69,6 +69,7 @@ function fixture({quotaMissing=false,quotaHigh=false,unknown=false,wrongTarget=f
     const path=url.slice(accountRoot.length);
     if(o.method==='GET'){
      if(path==='/workers/workers?page=1&per_page=100')return ok([worker],page);
+     if(path==='/pages/projects?page=1&per_page=100')return ok([],{page:1,count:0,total_count:0,total_pages:0,per_page:100});
      if(path==='/workers/workers/'+wid)return ok(worker);
      if(path==='/workers/subdomain')return ok({subdomain:spec.subdomain});
      if(path==='/d1/database?page=1&per_page=100')return ok([meta],page);
