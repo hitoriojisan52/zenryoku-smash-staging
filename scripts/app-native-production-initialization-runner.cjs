@@ -218,7 +218,7 @@ function createConfirmedRecoveryVersionExecutor({env,event,read,proveMain,fetche
   if(attempted)fail('REPEAT_NO_RETRY');attempted=true;
   const guard=await createExecutionGuard({env,event,proveMain,fetcher:githubFetcher,clock});
   await guard.verifyPreparation({operation,targetHash:confirmedInfrastructureHash});
-  const oldWitness=await readVersionWitnessRecord({env,event,targetHash:confirmedInfrastructureHash,fetcher:githubFetcher,clock,requireImmediateSuccessor:true});
+  const oldWitness=await readVersionWitnessRecord({env,event,targetHash:confirmedInfrastructureHash,fetcher:githubFetcher,clock,requireImmediateSuccessor:true,verifyRecoveryPredecessor:guard.verifyRecoveryPredecessor});
   if(oldWitness.kind!=='zs-prod-closed-version-witness-v1'||oldWitness.predecessorVersionHash!==undefined||clock()<oldWitness.window.until*1000)fail('RECOVERY_WINDOW');
   const prepared=await require('./app-native-production-metadata.cjs').supplyVersionInputs({env,read,proveMain,fetcher,githubFetcher,verifyPreparation:()=>guard.verifyPreparation({operation,targetHash:confirmedInfrastructureHash})});
   if(prepared?.receiptMetadataVerified!==true||prepared.receiptHistoryVerified!==true||prepared.receiptLiveProbePerformed!==false||prepared.lineConsoleEvidenceVerified!==true||prepared.lineAuthenticationVerified!==false)fail('CONFIRMED_METADATA');

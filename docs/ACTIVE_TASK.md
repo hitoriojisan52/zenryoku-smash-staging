@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **PROD-RESUME-20261202 GEN45（#921自己レビュー改善）** — GEN43候補を再利用。期限経過後に初版成功証跡を記録する場合、復旧だけに限定して受付、元run成功時刻は元の30分窓内、同一workflow ID/直後run番号/同一main/対象/HMAC/本人permitを厳格照合。通常activate/publishの証跡期限は緩和しない。旧版を再活性化しない。実環境変更なし。独立AI起動不可は未評価と明記。
+
 - **PROD-RESUME-20261202 GEN44（#921最終自己レビュー）** — GEN43承認済候補の計画と実行経路の差を解消。本番初期化の確認済み実行器はWorker実測が存在しても同一の限定2batch（2048read計画/0write、完全schema・seed・空業務DB照合）を使用。通常の実測D1/Worker予算ゲート、NO_DATA専用例外、既存permit/対象/期限/排他を維持。従来の他用途の通常schema経路は不変。実測ありの一貫回帰追加。独立評価未実施、実配備なし、監視停止維持。
 
 - **PROD-RESUME-20261202 GEN43（#921候補）** — GEN42承認 comment7408973608。失効済未配備の同一main初版に対し、新しい個別recover-closed-version permit＋成功済み初版HMAC/完全inventory/期限/DB空・D1実測/Pages0を照合し、deploy=false新規版を1回だけ追加する候補。旧版保持、復旧版v2 witnessは旧版hashを束縛、後続は2件完全inventoryから新版のみ選択。既存1版経路・通常ゲート維持。実配備なし、CI/回帰/独立評価が必要。モニタリング停止維持。
