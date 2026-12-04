@@ -329,7 +329,7 @@ function createLaterExecutor(operation,{env,event,read,proveMain,fetcher=fetch,g
    }}):await collectQuota({account:target.accountId,token:env.ZS_APP_PROD_ANALYTICS_TOKEN,fetcher:gate.read,clock});
    verifyOperationQuota(q,clock(),{operation,revision:env.GITHUB_SHA,targetHash});
    const publicationAuthorization=pub?await guard.verifyPublicationSchema({target}):undefined;
-   const initial=q.worker.state==='NO_DATA';
+   const initial=confirmed; // both observed and NO_DATA use the same bounded schema plan
    const inspector=initial?createInitialWorkerSchemaInspector({env,target,operation,guard,proveMain,plan,fetcher,clock,report}):createSchemaInspector({env,fetcher:gate.read,proveMain,clock,report,plan,publicationAuthorization});
    if((await inspector({quota:q.d1,databaseId:target.databaseId,...(initial?{initialQuota:q}:{})}))?.state!=='verified')fail('SCHEMA');
    report('PREFLIGHT_VERIFIED',{d1Reads:q.d1.rowsRead,d1Writes:q.d1.rowsWritten,workerRequests:q.worker.requests,workerState:q.worker.state||'observed'});

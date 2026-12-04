@@ -36,6 +36,7 @@ async function collectQuota({account,token,fetcher=fetch,clock=Date.now,readD1=c
 // complete Pages isolation and the approved planned Worker budget.
 // No exception for D1 NO_DATA, missing permissions, malformed or high usage.
 const initialWorkerProofs=new WeakMap();
+const confirmedInspectionProofs=new WeakMap();
 const initialOperations=new Set(['closed-version-create','recover-closed-version','closed-version-deploy','publish-initialization']);
 function verifyOperationQuota(q,now,scope){
  const p=q&&initialWorkerProofs.get(q);
@@ -75,13 +76,17 @@ async function collectInitialWorkerQuota({env,target,operation,guard,proveMain,r
   // Keep the actual D1 reserve unchanged. No fabricated worker counter.
   const q=Object.freeze({d1:Object.freeze({...d1}),worker:Object.freeze({state:'NO_DATA',day:d1.day,observedAt:new Date(at).toISOString(),plannedRequests:budget.workerRequests})});
   const p=Object.freeze({operation,revision,targetHash:confirmedTarget,at});
-  initialWorkerProofs.set(q,p);verifyOperationQuota(q,clock(),p);return q;
+  initialWorkerProofs.set(q,p);confirmedInspectionProofs.set(q,p);verifyOperationQuota(q,clock(),p);return q;
  }
- const q={d1,worker};verifyCombinedQuota(q,clock());return q;
+ const q=Object.freeze({d1:Object.freeze({...d1}),worker:Object.freeze({...worker})});verifyCombinedQuota(q,clock());
+ if(await proveMain(revision)!==true||await guard.verify(scope)!==true)fail('INITIAL_WORKER_SCOPE');
+ verifyCombinedQuota(q,clock());
+ confirmedInspectionProofs.set(q,Object.freeze({operation,revision,targetHash:confirmedTarget,at:clock()}));return q;
 }
 
-// Keep the 2048-row plan on the exceptional path instead of using the
-// ordinary inspector's much larger 50k reservation for each phase.
+// Keep the 2048-row plan on every confirmed initial setup operation,
+// including when Worker analytics are observed. Normal strict account
+// reserves and all non-initial inspectors remain unchanged.
 function createInitialWorkerSchemaInspector({env,target,operation,guard,proveMain,plan,fetcher=fetch,clock=Date.now,report=()=>{}}={}){
  const {targetCommitment}=require('./app-native-production-initialization-execution.cjs');
  const {createBoundedTargetInspector}=require('./app-native-production-initialization-evidence.cjs');
@@ -89,9 +94,12 @@ function createInitialWorkerSchemaInspector({env,target,operation,guard,proveMai
  let attempted=false;
  return async({quota,databaseId,initialQuota}={})=>{
   if(attempted)fail('SCHEMA_REPEAT_NO_RETRY');attempted=true;
-  if(!initialWorkerProofs.has(initialQuota)||initialQuota.d1!==quota||databaseId!==target.databaseId)fail('INITIAL_WORKER_SCOPE');
+  const proof=initialQuota&&confirmedInspectionProofs.get(initialQuota);
+  if(!proof||proof.operation!==operation||proof.revision!==scope.revision||proof.targetHash!==targetHash||initialQuota.d1!==quota||databaseId!==target.databaseId)fail('INITIAL_WORKER_SCOPE');
   const assertScope=async()=>{
-   verifyOperationQuota(initialQuota,clock(),scope);
+   const at=clock();
+   if(!Number.isFinite(at)||at<proof.at||at-proof.at>300000)fail('INITIAL_WORKER_SCOPE');
+   verifyOperationQuota(initialQuota,at,scope);
    if(await proveMain(scope.revision)!==true||await guard.verify({operation,target})!==true)fail('INITIAL_WORKER_SCOPE');
    verifyOperationQuota(initialQuota,clock(),scope);return true;
   };
@@ -152,7 +160,7 @@ async function prepareClosedDeployment({operation='closed-upload',env,privateTar
  const candidate=prepareInitializationPackage({...packInput,from:plannedFrom,until:plannedFrom+1800,now:plannedAt});
  const quotaScope={operation,revision,targetHash:require('./app-native-production-initialization-execution.cjs').targetCommitment({accountId:privateTarget.accountId,workerId:s.workerId,databaseId:s.databaseId})};
  const q=await readQuota();verifyOperationQuota(q,clock(),quotaScope);
- const schema=await inspectSchema({quota:q.d1,databaseId:s.databaseId,...(initialWorkerProofs.has(q)?{initialQuota:q}:{})});
+ const schema=await inspectSchema({quota:q.d1,databaseId:s.databaseId,...(confirmedInspectionProofs.has(q)?{initialQuota:q}:{})});
  if(schema?.state!=='verified')fail('SCHEMA');
  if(!await proveMain(revision))fail('MAIN_CHANGED');
  const now=clock();verifyOperationQuota(q,now,quotaScope);

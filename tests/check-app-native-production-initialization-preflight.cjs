@@ -102,7 +102,11 @@ const fetcher=(body,status=200)=>async(url,init)=>{
    await reject(()=>schema(schemaArgs),/INITIAL_SQL_UNKNOWN_NO_RETRY/);eq(sqlCalls,1);await reject(()=>schema(schemaArgs),/SCHEMA_REPEAT_NO_RETRY/);eq(sqlCalls,1);
    const forged=createInitialWorkerSchemaInspector({env:testEnv,target,operation:'closed-version-create',plan,clock:()=>now,proveMain:async()=>true,guard:{verify:async()=>true},fetcher:async()=>{throw Error('unexpected')}});
    await reject(()=>forged({...schemaArgs,initialQuota:structuredClone(q)}),/INITIAL_WORKER_SCOPE/);
-   const normal=invoke({wMissing:false});eq(await normal.run(),{d1,worker});eq(normal.calls,['d1','worker']);
+   const normal=invoke({wMissing:false}),measured=await normal.run();eq(measured,{d1,worker});eq(normal.calls,['d1','worker']);eq(verifyCombinedQuota(measured,now),true);
+   let measuredReads=0;const measuredInspector=createInitialWorkerSchemaInspector({env:testEnv,target,operation:'closed-version-create',plan,clock:()=>now,proveMain:async()=>true,guard:{verify:async()=>true},fetcher:async(url,o)=>{eq(JSON.parse(o.body).batch,batches[measuredReads++]);throw Error('test unknown response')}});
+   await reject(()=>measuredInspector({quota:measured.d1,databaseId:target.databaseId,initialQuota:measured}),/INITIAL_SQL_UNKNOWN_NO_RETRY/);eq(measuredReads,1);
+   const wrongOperation=createInitialWorkerSchemaInspector({env:testEnv,target,operation:'closed-version-deploy',plan,clock:()=>now,proveMain:async()=>true,guard:{verify:async()=>true},fetcher:async()=>{throw Error('unexpected')}});
+   await reject(()=>wrongOperation({quota:measured.d1,databaseId:target.databaseId,initialQuota:measured}),/INITIAL_WORKER_SCOPE/);
   }finally{execution.targetCommitment=old}
  }
  console.log('Production initialization quota preflight: '+n+' checks PASS');
