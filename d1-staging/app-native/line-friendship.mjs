@@ -4,6 +4,9 @@ const validMs=x=>Number.isSafeInteger(x)&&x>=0;
 const q=(db,sql,...v)=>db.prepare(sql).bind(...v);
 // Fail closed if a follow observation is old; no indefinite claim of friendship.
 export const ENTRY_FRIENDSHIP_MAX_AGE=30*86400000;
+export const MEMBER_FRIENDSHIP_REFRESH_AGE=7*86400000;
+export const MEMBER_FRIENDSHIP_UNKNOWN_BACKOFF=15*60000;
+const pendingRefresh=new Set();
 const ready="EXISTS(SELECT 1 FROM app_setup_state WHERE singleton_key='app' AND state='ready' AND generation>=2)";
 async function fingerprint(key,bot,subject){
  if(typeof key!=='string'||key.length<32||!subjectOk(bot)||!subjectOk(subject))throw Error('ENTRY_FRIENDSHIP_SCOPE');
@@ -28,16 +31,41 @@ export async function observeEntryWebhook(env,event,now=new Date()){
 }
 // The binding asserts that the linked LINE Login bot was separately verified
 // to be the SAME bot as APP_NATIVE_MESSAGING_BOT_ID. Never trust a browser flag.
-export async function observeEntryLiff(env,subject,verifiedAccessToken,{fetchImpl=fetch,clock=()=>new Date()}={}){
- if(!friendshipObservationEnabled(env)||env.APP_NATIVE_TOURNAMENT_ENTRY_FRIENDSHIP_BOT_ID!==env.APP_NATIVE_MESSAGING_BOT_ID||!subjectOk(env.APP_NATIVE_MESSAGING_BOT_ID)||!subjectOk(subject)||typeof verifiedAccessToken!=='string'||!verifiedAccessToken)return false;
- // Do not request a provider status for an unregistered/inactive person.
- if(!await q(env.APP_NATIVE_BFF_DB,`SELECT member_id FROM members WHERE line_user_id=? AND active=1 AND ${ready}`,subject).first())return false;
- const observed=clock().getTime();let following=null;
+export function friendshipLinkState(env){
+ const bot=env?.APP_NATIVE_MESSAGING_BOT_ID,independent=env?.APP_NATIVE_LINE_FRIENDSHIP_BOT_ID,legacy=env?.APP_NATIVE_TOURNAMENT_ENTRY_FRIENDSHIP_BOT_ID;
+ if(independent===undefined&&legacy===undefined)return 'unverified';
+ if(!subjectOk(bot)||(independent!==undefined&&independent!==bot)||(legacy!==undefined&&legacy!==bot))return 'mismatch';
+ return 'linked';
+}
+export async function observeEntryLiff(env,subject,verifiedAccessToken,{fetchImpl=fetch,clock=()=>new Date(),refresh=false}={}){
+ if(!friendshipObservationEnabled(env)||friendshipLinkState(env)!=='linked'||!subjectOk(subject)||typeof verifiedAccessToken!=='string'||!verifiedAccessToken)return false;
+ const db=env.APP_NATIVE_BFF_DB,scope={key:env.APP_NATIVE_AUDIT_HMAC_KEY,bot:env.APP_NATIVE_MESSAGING_BOT_ID};
+ // No provider query for an unregistered/inactive person. Only read the current
+ // observation for this one verified subject, never enumerate the roster.
+ const row=await q(db,`SELECT m.member_id,m.active,m.line_user_id${friendshipColumns} FROM members m${friendshipJoin} WHERE m.line_user_id=? AND m.active=1 AND ${ready}`,subject).first();
+ if(!row)return false;
+ const observed=clock().getTime();
+ const key=refresh?await fingerprint(scope.key,scope.bot,subject):null;
+ if(refresh){
+  if(pendingRefresh.has(key))return false;
+  const state=await lineFriendshipView(row,scope,new Date(observed));
+  if(state.checkedAt){
+   const age=observed-Date.parse(state.checkedAt);
+   if(age>=0&&age<(state.status==='unknown'?MEMBER_FRIENDSHIP_UNKNOWN_BACKOFF:MEMBER_FRIENDSHIP_REFRESH_AGE))return false;
+  }
+  // Recheck after the asynchronous projection. This is isolate-local dedupe;
+  // the existing monotonic database write protects cross-isolate event order.
+  if(pendingRefresh.has(key))return false;
+  pendingRefresh.add(key);
+ }
  try{
-  const r=await fetchImpl('https://api.line.me/friendship/v1/status',{method:'GET',redirect:'manual',cache:'no-store',headers:{authorization:'Bearer '+verifiedAccessToken},signal:AbortSignal.timeout(4000)});
-  if(r.status===200&&!r.redirected){const j=await r.json();if(typeof j?.friendFlag==='boolean')following=j.friendFlag;}
- }catch{/* unavailable is not positive evidence */}
- return record(env.APP_NATIVE_BFF_DB,env,subject,following,observed,clock().getTime(),following===null?'unknown':'liff');
+  let following=null;
+  try{
+   const r=await fetchImpl('https://api.line.me/friendship/v1/status',{method:'GET',redirect:'manual',cache:'no-store',headers:{authorization:'Bearer '+verifiedAccessToken},signal:AbortSignal.timeout(4000)});
+   if(r.status===200&&!r.redirected){const j=await r.json();if(typeof j?.friendFlag==='boolean')following=j.friendFlag;}
+  }catch{/* unavailable is not positive evidence; next eligible launch only */}
+  return await record(db,env,subject,following,observed,clock().getTime(),following===null?'unknown':'liff');
+ }finally{if(refresh)pendingRefresh.delete(key);}
 }
 export async function entryFollowerConfirmed(env,subject,now=new Date()){
  if(!enabled(env)||!subjectOk(subject))return false;
@@ -54,15 +82,20 @@ export async function entryFollowerConfirmed(env,subject,now=new Date()){
 export const friendshipColumns=',f.subject_hash AS friendship_hash,f.observed_ms AS friendship_observed_ms,f.following AS friendship_following,f.source AS friendship_source';
 export const friendshipJoin=' LEFT JOIN app_entry_friendship f ON f.member_id=m.member_id';
 export async function lineFriendshipView(row,scope,now=new Date()){
- const unknown={status:'unknown',checkedAt:null};
+ const explain=reason=>scope?.linkState===undefined?{}:{reason};
+ const unknown=(reason,checkedAt=null)=>({status:'unknown',checkedAt,...explain(reason)});
+ const linkReason=scope?.linkState==='unverified'?'link_unverified':scope?.linkState==='mismatch'?'link_mismatch':null;
  const ms=now.getTime(),at=row?.friendship_observed_ms,source=row?.friendship_source;
- if(row?.active!==1||!subjectOk(row.line_user_id)||!validMs(ms)||!validMs(at)||at>ms||ms-at>ENTRY_FRIENDSHIP_MAX_AGE)return unknown;
- try{if(await fingerprint(scope?.key,scope?.bot,row.line_user_id)!==row.friendship_hash)return unknown;}catch{return unknown;}
+ if(row?.active!==1||!subjectOk(row.line_user_id)||!validMs(ms))return unknown('identity_unverified');
+ if(!validMs(at))return unknown(linkReason||'not_observed');
+ if(at>ms)return unknown('invalid_time');
+ if(ms-at>ENTRY_FRIENDSHIP_MAX_AGE)return unknown(linkReason||'expired');
+ try{if(await fingerprint(scope?.key,scope?.bot,row.line_user_id)!==row.friendship_hash)return unknown('identity_unverified');}catch{return unknown('identity_unverified');}
  const checkedAt=new Date(at).toISOString();
  if(row.friendship_following===1&&['follow','liff'].includes(source))return {status:'following',checkedAt};
  if(row.friendship_following===0&&source==='unfollow')return {status:'blocked',checkedAt};
  if(row.friendship_following===0&&source==='liff')return {status:'not_following_or_blocked',checkedAt};
- return {status:'unknown',checkedAt};
+ return unknown(linkReason||'provider_unavailable',checkedAt);
 }
 // Bounded server-side batch for schedule-change notices. Same evidence and
 // identity checks as the existing individual projection; no provider calls.
