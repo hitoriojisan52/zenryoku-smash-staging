@@ -92,7 +92,14 @@
   });
   sdkPromise=task;return task.finally(()=>{if(sdkPromise===task)sdkPromise=null;});
  }
- function shareStatus(kind,text){const n=$('schedulePageStatus')||$('scheduleCopyStatus');if(n){n.className='stage-system-message stage-system-message--'+kind;n.hidden=false;n.textContent=text;}}
+ function shareStatus(kind,text){
+  const n=$('schedulePageStatus')||$('scheduleCopyStatus');if(!n)return;
+  // The management copy/share notice is a screen-level notice. Reuse the
+  // owner's common region, including when a read/error notice already exists.
+  const owner=n.closest?.('dialog[data-popup-kind="screen"]');
+  if(owner)w.SMStageUX?.messageRegion?.(owner);
+  n.className='stage-system-message stage-system-message--'+kind;n.hidden=false;n.textContent=text;
+ }
  function bindScheduleShare(isCurrent){
   const button=$('scheduleLineShare');if(!button)return;
   syncShare();
@@ -116,8 +123,8 @@
  function bind(){
   const b=$('scheduleCopy'),month=$('scheduleMonth');if(b&&month){
    b.addEventListener('click',async()=>{if(b.disabled||month.disabled||month.value!==snapshotMonth||!snapshot)return;
-    try{await navigator.clipboard.writeText(snapshot);const n=$('schedulePageStatus')||$('scheduleCopyStatus');if(n){n.className='stage-system-message stage-system-message--success';n.textContent='✅ 日程をコピーしました。';}}
-    catch{const n=$('schedulePageStatus')||$('scheduleCopyStatus');if(n){n.className='stage-system-message stage-system-message--error';n.textContent='❌ コピーできませんでした。';}}
+    try{await navigator.clipboard.writeText(snapshot);shareStatus('success','✅ 日程をコピーしました。');}
+    catch{shareStatus('error','❌ コピーできませんでした。');}
    });
    if(!$('schedulePageStatus')&&!$('scheduleCopyStatus')){const n=document.createElement('p');n.id='scheduleCopyStatus';n.className='stage-system-message stage-system-message--neutral';n.setAttribute('role','status');month.closest('.ledger-controls').before(n);}
   }

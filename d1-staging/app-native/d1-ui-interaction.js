@@ -24,7 +24,7 @@
  const errorOrBusy='[data-popup-kind="error"],[data-popup-kind="busy"],[role="alertdialog"],#matchBusyOverlay';
  const inline='.stage-system-message.stage-system-message--error';
  // Only reviewed one-shot emitters, never infer transience from color alone.
- const transient=':is(#attendanceStatus,#visitorPageStatus,#schedulePageStatus,#d1TournamentStatus,#d1ManualMemberStatus,#smashGachaStatus,#smashAdminStatus,#smashManagedUrStatus,#smashManagedFixedStatus).stage-system-message--success,#matchCourtWarning.stage-system-message--warning,[data-sky-transient="true"]:is(.stage-system-message--info,.stage-system-message--success,.stage-system-message--warning)';
+ const transient=':is(#attendanceStatus,#visitorPageStatus,#schedulePageStatus,#scheduleCopyStatus,#d1TournamentStatus,#d1ManualMemberStatus,#d1ProxyAttendanceStatus,#smashGachaStatus,#smashAdminStatus,#smashManagedUrStatus,#smashManagedFixedStatus).stage-system-message--success,#matchCourtWarning.stage-system-message--warning,[data-sky-transient="true"]:is(.stage-system-message--info,.stage-system-message--success,.stage-system-message--warning)';
  // Kana errors use the same browser-native constraint bubble as required names.
  const kanaFields=new Set(['visitorKana','visitorMineEditKana','participantKana','stageRegistrationKana','registrationKana','memberAccessEditKanaV1657']);
  function clearKanaValidity(event){
