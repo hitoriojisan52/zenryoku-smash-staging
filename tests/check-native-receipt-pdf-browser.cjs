@@ -167,7 +167,7 @@ throw Error('unexpected path '+path);}};`;
    res.setHeader('content-type','text/html');return res.end(generated[name].replace(/<script\b[^>]*>[\s\S]*?<\/script>/g,'').replace(/(href|src)="(?!https?:|\/)([^"]+)"/g,'$1="/$2"'));
   }
   if(req.url==='/sky-schedule-layout-test'){res.setHeader('content-type','text/html');return res.end(generated['schedule-master.html'].replace(/<script\b[^>]*>[\s\S]*?<\/script>/g,''));}
-  if(req.url==='/sky-layout-test'){res.setHeader('content-type','text/html');return res.end(generated['live.html'].replace(/<script\b[^>]*>[\s\S]*?<\/script>/g,''));}
+  if(req.url==='/sky-layout-test'||/^\/sky-layout-test\?fixture=[1-9][0-9]*$/.test(req.url)){res.setHeader('content-type','text/html');return res.end(generated['live.html'].replace(/<script\b[^>]*>[\s\S]*?<\/script>/g,''));}
   if(req.url==='/ledger-list-test'){res.setHeader('content-type','text/html');return res.end(ledgerListHtml);}
   if(req.url==='/ledger-list-test.js'){res.setHeader('content-type','text/javascript');return res.end(ledgerListRunner);}
   if(req.url==='/'){res.setHeader('content-type','text/html');return res.end(html);}
@@ -217,6 +217,16 @@ throw Error('unexpected path '+path);}};`;
   ws=new WebSocket(targets.find(x=>x.type==='page').webSocketDebuggerUrl);await new Promise((r,j)=>{ws.onopen=r;ws.onerror=j;});
   let seq=0;const pending=new Map();ws.onmessage=e=>{const v=JSON.parse(e.data);if(v.id&&pending.has(v.id)){pending.get(v.id)(v);pending.delete(v.id);}};
   async function evalInPage(expression){const id=++seq;const result=await new Promise(r=>{pending.set(id,r);ws.send(JSON.stringify({id,method:'Runtime.evaluate',params:{expression,returnByValue:true,awaitPromise:true}}));});if(result.error||result.result?.exceptionDetails)throw Error('BROWSER_EVALUATION');return result.result.result.value;}
+  // A repeated navigation to the same URL can satisfy readyState on the
+  // previous document just before Chromium replaces its execution context.
+  // Use a unique URL and wait for the actual new fixture, without retrying
+  // any test assertions or accepting an absent required element.
+  let skyFixtureSequence=0;
+  async function navigateSkyFixture(){
+   const url='/sky-layout-test?fixture='+String(++skyFixtureSequence);
+   await evalInPage('location.href='+JSON.stringify(url)+';true');
+   await until(async()=>{try{return await evalInPage('location.pathname+location.search==='+JSON.stringify(url)+'&&document.readyState==="complete"');}catch{return false;}});
+  }
   await until(()=>evalInPage('window.testState==="done"||window.testState==="failed"'));
   const state=()=>evalInPage('(()=>{const c=document.querySelector("#receiptPdfCanvas canvas");return {label:document.querySelector("#receiptPdfPage").textContent,status:document.querySelector("#receiptPdfStatus").textContent,pixel:c?Array.from(c.getContext("2d").getImageData(Math.floor(c.width/2),Math.floor(c.height/2),1,1).data):null};})()');
   const a=await state();assert.equal(a.label,'1 / 2',JSON.stringify(a));assert.ok(a.pixel[0]>240&&a.pixel[2]<20);assert.equal(a.status,'');
@@ -624,8 +634,7 @@ throw Error('unexpected path '+path);}};`;
   console.log('Actual Chromium roster and notification history layouts: 360/400/420/800px, widened shell, adjacent right refresh, no overflow PASS');
   for(const width of [400,420,800,1100]){
    const id=++seq;const response=await new Promise(resolve=>{pending.set(id,resolve);ws.send(JSON.stringify({id,method:'Emulation.setDeviceMetricsOverride',params:{width,height:740,deviceScaleFactor:1,mobile:false}}));});assert.ok(!response.error);
-   await evalInPage('location.href="/sky-layout-test";true');
-   await until(async()=>{try{return await evalInPage('location.pathname==="/sky-layout-test"&&document.readyState==="complete"');}catch{return false;}});
+   await navigateSkyFixture();
    const single=await evalInPage('(()=>{const list=document.getElementById("list"),c=document.createElement("div");c.className="participant-card";c.textContent="架空参加者1人";list.replaceChildren(c);const full=Math.abs(list.getBoundingClientRect().width-c.getBoundingClientRect().width)<=1;c.remove();return full;})()');
    assert.equal(single,true,"single collection card fills the same column at "+width+"px");
    const g=await evalInPage('(()=>{const list=document.getElementById("list");for(let i=0;i<4;i++){const c=document.createElement("div");c.className="participant-card";c.textContent="架空参加者"+i;list.append(c);}const r=[...list.children].slice(-4).map(e=>e.getBoundingClientRect());const d=document.getElementById("cashDialog");d.showModal();const a=d.querySelector(".cash-summary").getBoundingClientRect(),b=d.querySelector(".cash-denominations").getBoundingClientRect();return {w:innerWidth,rosterSide:r[1].left>r[0].left+10&&Math.abs(r[0].top-r[1].top)<2,cashSide:b.left>=a.right&&Math.abs(a.top-b.top)<3,dialogRight:d.getBoundingClientRect().right,scroll:document.documentElement.scrollWidth};})()');
@@ -642,8 +651,7 @@ throw Error('unexpected path '+path);}};`;
   // Exercise the real generated dialogs, including narrow phones.
   for(const width of [360,400,420,800,1100]){
    const id=++seq;const response=await new Promise(resolve=>{pending.set(id,resolve);ws.send(JSON.stringify({id,method:'Emulation.setDeviceMetricsOverride',params:{width,height:740,deviceScaleFactor:1,mobile:false}}));});assert.ok(!response.error);
-   await evalInPage('location.href="/sky-layout-test";true');
-   await until(async()=>{try{return await evalInPage('location.pathname==="/sky-layout-test"&&document.readyState==="complete"');}catch{return false;}});
+   await navigateSkyFixture();
    for(const dialogId of ['d1SystemStatusDialog','d1NoticeHistory']){
     const mask=await evalInPage(`(()=>{const d=document.getElementById("${dialogId}"),h=d.querySelector(".stage-dialog-toolbar"),close=h.querySelector(".stage-dialog-top-close");const filler=document.createElement("div");filler.id="stickyMaskFixture";filler.style.cssText="height:1600px;min-height:1600px;background:#b50050";h.after(filler);d.showModal();const initial=h.getBoundingClientRect().top;d.scrollTop=200;const a=h.getBoundingClientRect(),b=d.getBoundingClientRect(),c=close.getBoundingClientRect(),s=getComputedStyle(h),pad=parseFloat(getComputedStyle(d).paddingTop);return {scroll:d.scrollTop,fixed:Math.abs(a.top-initial)<=1,gap:a.top-b.top,pad,bg:s.backgroundColor,shadow:s.boxShadow,close:document.elementFromPoint((c.left+c.right)/2,(c.top+c.bottom)/2)===close,x:Math.round((a.left+a.right)/2),y:Math.round((a.top+b.top)/2)};})()`);
     assert.ok(mask.scroll>=190&&mask.fixed&&mask.gap>2&&mask.gap<=32&&mask.pad<=31&&mask.close,JSON.stringify(mask));
@@ -692,8 +700,7 @@ throw Error('unexpected path '+path);}};`;
   }
   console.log('Schedule: actual management and standalone DOM, compact actions/header at 320/360/680/920px and mocked SDK send PASS');
   // Real generated developer menu and form, with mock transport only.
-  await evalInPage('location.href="/sky-layout-test";true');
-  await until(async()=>{try{return await evalInPage('location.pathname==="/sky-layout-test"&&document.readyState==="complete"');}catch{return false;}});
+  await navigateSkyFixture();
   const manualUI=await evalInPage(`(async()=>{
    const $=id=>document.getElementById(id),open=$("d1ManualMemberOpen"),d=$("d1ManualMemberDialog"),f=$("d1ManualMemberForm"),save=$("d1ManualMemberSave"),status=$("d1ManualMemberStatus"),calls=[];
    let mode="success";
@@ -914,8 +921,7 @@ throw Error('unexpected path '+path);}};`;
    console.log('Release QA gacha reveal actual controller at 400x'+height+' CSS px: five rarities waiting/result/close, long names, private image fail/retry, no draw or fallback art PASS');
   }
   // Both application sprite delivery and all six distinct V8 image layouts.
-  await evalInPage('location.href="/sky-layout-test";true');
-  await until(async()=>{try{return await evalInPage('location.pathname==="/sky-layout-test"&&document.readyState==="complete"');}catch{return false;}});
+  await navigateSkyFixture();
   const appArt=await evalInPage('new Promise(resolve=>{const image=new Image();image.onload=()=>{const c=document.createElement("canvas");c.width=image.naturalWidth;c.height=image.naturalHeight;const ctx=c.getContext("2d");ctx.drawImage(image,0,0);const transparent=Array.from({length:12},(_,i)=>ctx.getImageData((i%4)*192+1,Math.floor(i/4)*192+1,1,1).data[3]);const pixels=ctx.getImageData(0,0,c.width,c.height).data;let opaque=0;for(let j=3;j<pixels.length;j+=4)if(pixels[j]===255)opaque++;const icon=getComputedStyle(document.querySelector("h1"),"::before"),button=getComputedStyle(document.querySelector("#cashCounter"),"::before");resolve({w:image.naturalWidth,h:image.naturalHeight,icon:icon.backgroundImage,bg:icon.backgroundColor,buttonBg:button.backgroundColor,transparent,opaque,menu:document.querySelector("#cashCounter").textContent});};image.onerror=()=>resolve(null);image.src="/sky-premium-icons.webp"})');
   assert.ok(appArt&&appArt.w===768&&appArt.h===576&&appArt.icon.includes("sky-premium-icons.webp")&&appArt.menu.includes("現金確認")&&appArt.bg==="rgba(0, 0, 0, 0)"&&appArt.buttonBg==="rgba(0, 0, 0, 0)"&&appArt.transparent.every(a=>a===0)&&appArt.opaque>50000,JSON.stringify(appArt));
   {
