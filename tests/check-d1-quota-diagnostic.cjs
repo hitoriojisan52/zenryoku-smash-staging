@@ -1,6 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict');
-const {requireOrdinaryQuota,ordinaryQuotaFailureCode,stageQuotaAdmission,missingApprovalBody,verifyMissingComment,missingAdmissionFromEnv,createMissingReadBudget}=require('../scripts/d1-quota-preflight.cjs');
+const {requireOrdinaryQuota,ordinaryQuotaFailureCode,stageQuotaAdmission,missingApprovalBody,verifyMissingComment,verifyMissingSourceLog,missingAdmissionFromEnv,createMissingReadBudget}=require('../scripts/d1-quota-preflight.cjs');
 const now=Date.parse('2026-12-01T01:50:00Z'),day='2026-12-01';
 const opts={account:'a'.repeat(32),token:'fictional-secret-token-123456789',now};
 const response=(rowsRead=10,rowsWritten=0)=>new Response(JSON.stringify({data:{viewer:{accounts:[{d1AnalyticsAdaptiveGroups:[{dimensions:{date:day},sum:{rowsRead,rowsWritten}}]}]}}}));
@@ -33,6 +33,10 @@ const response=(rowsRead=10,rowsWritten=0)=>new Response(JSON.stringify({data:{v
  const comment={id:987,issue_url:'https://api.github.com/repos/hitoriojisan52/zenryoku-smash-staging/issues/745',user:{id:357278270},author_association:'OWNER',created_at:new Date(now-60000).toISOString(),updated_at:new Date(now-60000).toISOString(),body:missingApprovalBody(e,day)};
  const source={id:456,head_sha:e.GITHUB_SHA,repository:{full_name:e.GITHUB_REPOSITORY},path:'.github/workflows/app-native-business-stage.yml',head_branch:'main',status:'completed',conclusion:'failure',run_attempt:1,updated_at:new Date(now-120000).toISOString()};
  const p=verifyMissingComment(comment,source,e,now);
+ const priorLog=['ZS_APP_STAGE_ORDINARY_QUOTA_MISSING: '+JSON.stringify({state:'NO_DATA',day,observedAt:new Date(now-180000).toISOString()}),'ZS_APP_STAGE_QUOTA_USER_REQUIRED: '+JSON.stringify({state:'NO_DATA',day,sha:e.GITHUB_SHA,runId:'456',scope:'ordinary-code'}),'ZS_APP_STAGE_QUOTA_PREFLIGHT_NO_DATA'].join('\n');
+ assert.equal(verifyMissingSourceLog(priorLog,source,e,now),true);
+ for(const badLog of [priorLog+'\nZS_APP_STAGE_QUOTA_PREFLIGHT_RESERVE',priorLog+'\nZS_APP_STAGE_ORDINARY_QUOTA: {"rowsRead":4500000}',priorLog.replace('"runId":"456"','"runId":"444"'),priorLog.replace('ordinary-code','special-not-admitted'),priorLog.replace('ZS_APP_STAGE_QUOTA_PREFLIGHT_NO_DATA','ZS_APP_STAGE_QUOTA_PREFLIGHT_HTTP_ERROR'),''])assert.throws(()=>verifyMissingSourceLog(badLog,source,e,now));
+
  const admit=(fetcher,env=e,reader=async()=>p)=>stageQuotaAdmission({...opts,fetcher,env},()=>{},reader);
  assert.equal((await admit(async()=>response(1))).state,'MEASURED');
  await assert.rejects(()=>admit(async()=>response(4500000),e,async()=>{throw Error('must not override measured reserve')}));
