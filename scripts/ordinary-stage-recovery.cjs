@@ -8,8 +8,21 @@ const allowed=new Set(['ACCOUNT_ID','DB_ID','ORIGIN','LINE_CHANNEL_ID','READY','
 function ordinaryScopeCommon(env){
  return env.GITHUB_REPOSITORY===repo&&env.GITHUB_REF==='refs/heads/main'&&env.GITHUB_RUN_ATTEMPT==='1'&&env.GITHUB_WORKFLOW_REF===`${repo}/${path}@refs/heads/main`&&id(env.GITHUB_RUN_ID)&&sha(env.GITHUB_SHA)&&env.ZS_APP_STAGE_MODE==='update-schedule'&&env.ZS_APP_STAGE_SETUP_ACTIVATION==='20261124-schedule-test-approved'&&!Object.entries(env).some(([k,v])=>k.startsWith('ZS_APP_STAGE_')&&v&&!allowed.has(k));
 }
+// Exact user-approved issue-comment lane. No dispatch impersonation; normal
+// issue comments must neither authorize remote action nor hold the shared lock.
+const ownerId=357278270,approvalPrefix='ZS_STAGE_D1_MISSING_APPROVAL_V1';
+const approvalTitle=id=>'ZS stage missing approval '+id;
+function commentProof(env){return env.GITHUB_SHA+':'+env.GITHUB_RUN_ID+':'+env.ZS_QUOTA_APPROVAL_ID+':'+env.ZS_RECOVERY_RUN_ID;}
+function commentHost(env){return env.GITHUB_ACTIONS==='true'&&env.RUNNER_ENVIRONMENT==='github-hosted'&&env.GITHUB_REPOSITORY_ID==='1459765623'&&env.GITHUB_ACTOR==='hitoriojisan52'&&env.GITHUB_ACTOR_ID===String(ownerId)&&env.GITHUB_JOB==='manual-new-business-stage-only';}
+function commentScope(env){return env.GITHUB_EVENT_NAME==='issue_comment'&&commentHost(env)&&id(env.ZS_QUOTA_APPROVAL_ID)&&id(env.ZS_RECOVERY_RUN_ID)&&env.ZS_QUOTA_COMMENT_PROOF===commentProof(env);}
+function verifyCommentEvent(env,event,now=Date.now()){
+ const c=event?.comment,at=Date.parse(c?.created_at),parts=typeof c?.body==='string'?c.body.split(' '):[];
+ if(!ordinaryScopeCommon(env)||env.GITHUB_EVENT_NAME!=='issue_comment'||!commentHost(env)||env.ZS_QUOTA_COMMENT_PROOF||env.ZS_QUOTA_APPROVAL_ID||env.ZS_RECOVERY_RUN_ID||event.action!=='created'||event.repository?.full_name!==repo||event.repository?.id!==1459765623||event.sender?.id!==ownerId||event.sender?.login!=='hitoriojisan52'||event.issue?.number!==745||event.issue.state!=='open'||event.issue.pull_request!=null||c?.user?.id!==ownerId||c.user?.login!=='hitoriojisan52'||c.author_association!=='OWNER'||c.created_at!==c.updated_at||c.minimized===true||!id(String(c.id))||parts.length!==4||parts[0]!==approvalPrefix||parts[1]!==env.GITHUB_SHA||!id(parts[2])||parts[2]===env.GITHUB_RUN_ID||!Number.isFinite(at)||!Number.isFinite(now)||at>now||now-at>1800000||parts[3]!==new Date(now).toISOString().slice(0,10)||new Date(at).toISOString().slice(0,10)!==parts[3])fail();
+ const result={ZS_QUOTA_APPROVAL_ID:String(c.id),ZS_RECOVERY_RUN_ID:parts[2]};
+ return {...result,ZS_QUOTA_COMMENT_PROOF:commentProof({...env,...result})};
+}
 function recoveryScopeAllowed(env,proofRequired=true){
- return ordinaryScopeCommon(env)&&env.GITHUB_EVENT_NAME==='workflow_dispatch'&&(!proofRequired||env.ZS_APP_STAGE_ORDINARY_RECOVERY_PROOF===env.GITHUB_SHA);
+ return ordinaryScopeCommon(env)&&(env.GITHUB_EVENT_NAME==='workflow_dispatch'||commentScope(env))&&(!proofRequired||env.ZS_APP_STAGE_ORDINARY_RECOVERY_PROOF===env.GITHUB_SHA);
 }
 // A normal code-only push or already-proven recovery, never a special activation.
 // The quota-check step alone receives the Analytics token; it does not change scope.
@@ -27,17 +40,22 @@ async function verifyStoppedRuns(env,{fetcher=fetch,token=env.GH_TOKEN,sourceId=
  // The existing exact-SHA proof remains mandatory for every prior attempt at
  // the stopped revision. Cross-version recovery additionally requires the
  // latest relevant workflow history and an explicit non-runtime diff.
- const same=(r,rev)=>r?.repository?.full_name===repo&&r.path===path&&r.head_sha===rev&&r.head_branch==='main'&&['push','workflow_dispatch'].includes(r.event)&&r.run_attempt===1&&Number.isSafeInteger(r.id)&&r.id>0&&Number.isSafeInteger(r.run_number)&&r.run_number>0&&Number.isSafeInteger(r.workflow_id)&&r.workflow_id>0;
+ const commentRun=r=>r?.event==='issue_comment'&&/^ZS stage missing approval [1-9][0-9]{0,14}$/.test(r.display_title||'');
+ const recoveryRun=r=>['push','workflow_dispatch'].includes(r.event)||commentRun(r);
+ const same=(r,rev)=>r?.repository?.full_name===repo&&r.path===path&&r.head_sha===rev&&r.head_branch==='main'&&recoveryRun(r)&&r.run_attempt===1&&Number.isSafeInteger(r.id)&&r.id>0&&Number.isSafeInteger(r.run_number)&&r.run_number>0&&Number.isSafeInteger(r.workflow_id)&&r.workflow_id>0;
  function inventory(b){
   if(!Array.isArray(b?.workflow_runs)||!Number.isSafeInteger(b.total_count)||b.total_count!==b.workflow_runs.length||b.total_count>100||new Set(b.workflow_runs.map(r=>r?.id)).size!==b.workflow_runs.length)fail();
   return b.workflow_runs;
  }
- const exact=async rev=>inventory(await get(base+'?branch=main&head_sha='+rev+'&per_page=100')).filter(r=>r?.path===path&&['push','workflow_dispatch'].includes(r.event));
+ const exact=async rev=>inventory(await get(base+'?branch=main&head_sha='+rev+'&per_page=100')).filter(r=>r?.path===path&&recoveryRun(r));
  const currentRuns=await exact(env.GITHUB_SHA);
  if(currentRuns.some(r=>!same(r,env.GITHUB_SHA)))fail();
  const current=currentRuns.find(r=>String(r.id)===env.GITHUB_RUN_ID);
- if(!current||current.event!=='workflow_dispatch'||current.status!=='in_progress'||current.conclusion!==null)fail();
+ if(!current||current.event!==env.GITHUB_EVENT_NAME||(commentScope(env)&&current.display_title!==approvalTitle(env.ZS_QUOTA_APPROVAL_ID))||current.status!=='in_progress'||current.conclusion!==null)fail();
  let prior=currentRuns.filter(r=>r!==current).sort((a,b)=>b.run_number-a.run_number);
+ // Do not replay a comment or ignore an earlier comment-driven mutation.
+ if(prior.some(commentRun))fail();
+ if(commentScope(env)&&!prior.length)fail();
  if(!prior.length){
   const source=await get(base+'/'+sourceId);
   if(!sha(source?.head_sha)||source.head_sha===env.GITHUB_SHA||!same(source,source.head_sha)||String(source.id)!==sourceId||source.workflow_id!==current.workflow_id||source.run_number>=current.run_number||source.status!=='completed'||source.conclusion!=='failure'||typeof source.created_at!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(source.created_at)||!Number.isFinite(Date.parse(source.created_at)))fail();
@@ -63,6 +81,10 @@ async function verifyStoppedRuns(env,{fetcher=fetch,token=env.GH_TOKEN,sourceId=
   // stage deployment workflow, asset, rename or unknown path may pass.
   if(diff?.status!=='ahead'||diff.base_commit?.sha!==source.head_sha||diff.merge_base_commit?.sha!==source.head_sha||diff.behind_by!==0||!Number.isSafeInteger(diff.ahead_by)||diff.ahead_by<1||diff.ahead_by>50||diff.total_commits!==diff.ahead_by||!Array.isArray(diff.commits)||diff.commits.length!==diff.ahead_by||diff.commits.at(-1)?.sha!==env.GITHUB_SHA||!Array.isArray(diff.files)||diff.files.length>=300||diff.files.some(f=>!safeFile(f))||new Set(diff.files.map(f=>f.filename)).size!==diff.files.length)fail();
  }
+ // An individual missing-data approval cannot skip a prior measured stop.
+ // Use exactly one preceding deployment attempt; the ordinary non-override
+ // recovery path retains its existing history checks.
+ if(env.ZS_QUOTA_APPROVAL_ID&&prior.length!==1)fail();
  if(!prior.length||String(prior[0].id)!==sourceId||prior.some(r=>r.workflow_id!==current.workflow_id||r.run_number>=current.run_number||r.status!=='completed'||r.conclusion!=='failure'))fail();
  // Do not treat a failed special activation as an ordinary deployment.
  // Only conventional merge titles are accepted for prior pushes; reserved
@@ -86,4 +108,4 @@ async function verifyStoppedRuns(env,{fetcher=fetch,token=env.GH_TOKEN,sourceId=
 if(require.main===module){
  (async()=>{const proof=await verifyStoppedRuns(process.env);const file=process.env.GITHUB_ENV;if(typeof file!=='string'||!file)fail();require('node:fs').appendFileSync(file,'ZS_APP_STAGE_ORDINARY_RECOVERY_PROOF='+proof+'\n');console.log('ZS_APP_STAGE_RECOVERY_PROVEN');})().catch(()=>{console.error('ZS_APP_STAGE_RECOVERY_NOT_PROVEN');process.exitCode=1});
 }
-module.exports={ordinaryUpdateScopeAllowed,recoveryScopeAllowed,verifyStoppedRuns};
+module.exports={ordinaryUpdateScopeAllowed,recoveryScopeAllowed,verifyStoppedRuns,verifyCommentEvent,commentScope};
