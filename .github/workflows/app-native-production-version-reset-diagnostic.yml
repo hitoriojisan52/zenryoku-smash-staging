@@ -19,7 +19,7 @@ jobs:
       github.event.repository.id == 1459765623 &&
       github.actor_id == '357278270' && github.event.sender.id == 357278270 &&
       github.ref == 'refs/heads/main' && github.run_attempt == '1' &&
-      github.run_number == '2' && inputs.expected_sha == github.sha
+      github.run_number == '3' && inputs.expected_sha == github.sha
     runs-on: ubuntu-latest
     environment: app-native-business-production
     timeout-minutes: 4
@@ -33,7 +33,7 @@ jobs:
           node-version: '22'
       - name: Offline read-only safety regressions
         run: node tests/check-app-native-production-version-reset-diagnostic.cjs
-      - name: Diagnose failed precheck (management GET only)
+      - name: Reconcile retained version after partial deletion (management GET only)
         env:
           GITHUB_TOKEN: ${{ github.token }}
           ZS_APP_PROD_ACCOUNT_ID: ${{ secrets.ZS_APP_PROD_ACCOUNT_ID }}
