@@ -3,6 +3,27 @@ const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite')
 const d=require('../scripts/app-native-business-stage.cjs');
 const readReduction=require('./check-stage-witness-read-reduction.cjs');
 (async()=>{
+ // #906: one-time linked validation bot proof; no other activation or quota exception.
+ {
+  const f=require('../scripts/member-friendship-deploy.cjs'),bot='U'+'b'.repeat(32),c={channel:'2012771887',messaging:{channel:'2012782629'},origin:'https://example.invalid'};
+  const env={GITHUB_REPOSITORY:'hitoriojisan52/zenryoku-smash-staging',GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'push',GITHUB_RUN_ATTEMPT:'1',GITHUB_RUN_ID:'1234',GITHUB_SHA:'a'.repeat(40),GITHUB_WORKFLOW_REF:'hitoriojisan52/zenryoku-smash-staging/.github/workflows/app-native-business-stage.yml@refs/heads/main',ZS_APP_STAGE_MODE:'update-schedule',ZS_APP_STAGE_SETUP_ACTIVATION:'20261124-schedule-test-approved'};
+  const raw='tree '+'a'.repeat(40)+'\nparent '+f.parent+'\n\n'+f.title+'\n',now=Date.parse('2026-12-04T03:00:00Z');
+  assert.equal(f.activationRequested(env,'update-schedule',raw,now),true);
+  assert.equal(f.activationRequested(env,'update-schedule',raw.replace(f.title,'ordinary update'),now),false);
+  for(const e of [{...env,GITHUB_RUN_ATTEMPT:'2'},{...env,GITHUB_EVENT_NAME:'workflow_dispatch'},{...env,GITHUB_REF:'refs/heads/staging'},{...env,ZS_APP_STAGE_ENTRY_HEADROOM:'other'},{...env,ZS_RECEIPT_RECOVERY_DIAGNOSE:'other'}])assert.throws(()=>f.activationRequested(e,'update-schedule',raw,now),/APPROVAL/);
+  assert.throws(()=>f.activationRequested(env,'update-schedule',raw.replace(f.parent,'c'.repeat(40)),now),/APPROVAL/);
+  assert.throws(()=>f.activationRequested(env,'update-schedule',raw,now+86400000),/APPROVAL/);
+  const surface=bindings=>({settings:{bindings}});
+  assert.equal(f.fromSurface(c,surface([]),bot),false);
+  const b=f.bindings(c,bot);assert.deepEqual(b,[{name:f.binding,type:'plain_text',text:bot}]);
+  assert.equal(f.fromSurface(c,surface(b),bot),true);
+  for(const list of [[...b,...b],[{...b[0],text:'U'+'c'.repeat(32)}],[{...b[0],type:'secret_text'}]])assert.throws(()=>f.fromSurface(c,surface(list),bot),/SURFACE/);
+  assert.throws(()=>f.bindings({...c,channel:'1234567890'},bot),/SCOPE/);
+  const proof={bot,basicId:'@657ovvkn',prior:{active:true},endpoint:c.origin+'/d1-app/v1/line/webhook'};
+  assert.equal(f.verifyProof(c,bot,proof),bot);
+  for(const p of [{...proof,basicId:'@other'},{...proof,bot:'U'+'c'.repeat(32)},{...proof,prior:{active:false}},{...proof,endpoint:'https://wrong.invalid'}])assert.throws(()=>f.verifyProof(c,bot,p),/LINK_PROOF/);
+  console.log('Member friendship linked validation bot / exact single activation / binding readback / wrong bot and wrong environment refusal PASS');
+ }
  // #899: fixed public GET retry only; error classification is deliberately redacted.
  {
   const origin='https://example.invalid',asset=origin+'/d1-app/liff/d1-tournament-ui.js';
