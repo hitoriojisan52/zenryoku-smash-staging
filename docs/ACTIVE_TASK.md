@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **PROD-RESUME-20261202 GEN38（初回限定読取実行・監視予約停止）** — #921 GEN35/36の読取ライブラリを再利用した独立候補。既存manual Environment workflowに `initial-read-evidence` / `production-initialization-read-evidence` の専用単回permitを追加。真正NO_DATA・隔離・最新main・固定過去run・限定SQL・0write・2048計画/応答制限を満たす場合のみ実読取。通常quotaゲート、既存配備操作、既存schema/認証は変更しない。実行前に個別permit・CI/保全/排他を確認。旧run/特例再使用禁止、結果不明非再送。本番変異不可。ユーザー指示で予約停止、直接チャット継続。
+
 - **PROD-RESUME-20261202 GEN33** — Pages Read 設定完了報告 #517 comment7405952518。公式Pages APIのper_page上限10に修正、初回限定NO_DATA検討用の読取診断では真正D1 NO_DATAの時のみWorker analyticsを一度確認して停止。通常collectQuota/SQL/本番変異gateは変更なし。CI・独立保全・main確認後、既存読取経路で新しい診断を一度実証。#921は別候補、日予算/例外結線未完成。
 
 - **PROD-RESUME-20261202 GEN27（独立読取診断）** — 基準 `98bedaf7`、専用 `fix/prod-pages-isolation-preflight-20261204`。初回限定NO_DATA承認7404491283に必要なPages全件0の読取専用照合。既存token、固定GET一回、異常・欠測・権限拒否で停止。通常quota/本番変異/権限変更なし。CI/保全後のみ既存#789承認済読取経路で実確認。#921認証候補とは分離。

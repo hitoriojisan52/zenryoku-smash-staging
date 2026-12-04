@@ -6,6 +6,7 @@ const {createMainProof}=require('./app-native-production-initialization-inspect.
 const r=require('./app-native-production-initialization-runner.cjs');
 const {ordinaryQuotaFailureCode}=require('./d1-quota-preflight.cjs');
 const operations=Object.freeze({
+ 'initial-read-evidence':require('./app-native-production-initialization-evidence.cjs').createConfirmedInitialReadEvidenceExecutor,
  'closed-version-create':r.createConfirmedClosedVersionExecutor,
  'closed-version-deploy':r.createConfirmedClosedActivationExecutor,
  'publish-initialization':r.createConfirmedPublicationExecutor,
@@ -16,9 +17,10 @@ const fail=()=>{throw Error('PRODUCTION_INIT_WORKFLOW_NO_GO_SCOPE')};
 function choose(env,event){
  if(!env||env.GITHUB_ACTIONS!=='true'||env.RUNNER_ENVIRONMENT!=='github-hosted'||env.GITHUB_REPOSITORY!=='hitoriojisan52/zenryoku-smash-staging'||env.GITHUB_REF!=='refs/heads/main'||env.GITHUB_EVENT_NAME!=='workflow_dispatch'||env.GITHUB_JOB!=='execute'||env.GITHUB_RUN_ATTEMPT!=='1'||env.GITHUB_SHA!==env.ZS_APP_PROD_EXPECTED_SHA||!Object.hasOwn(operations,event?.inputs?.operation)||event.inputs.approval!==env.ZS_APP_PROD_INITIALIZATION_APPROVAL)fail();
  const op=event.inputs.operation;
- const approval=op==='publish-initialization'?'production-initialization-publish':(['close-route','replace-closed'].includes(op)?'production-initialization-close':'production-initialization-deploy');
+ const approval=op==='initial-read-evidence'?'production-initialization-read-evidence':op==='publish-initialization'?'production-initialization-publish':(['close-route','replace-closed'].includes(op)?'production-initialization-close':'production-initialization-deploy');
  if(!/^[0-9a-f]{40}$/.test(env.GITHUB_SHA||'')||event.inputs.expected_sha!==env.GITHUB_SHA||event.inputs.approval!==approval||env.GITHUB_ACTOR_ID!=='357278270'||env.GITHUB_ACTOR!=='hitoriojisan52'||event.sender?.id!==357278270||event.sender?.login!=='hitoriojisan52'||event.repository?.id!==1459765623||event.repository?.full_name!==env.GITHUB_REPOSITORY||!['main','refs/heads/main'].includes(event.ref))fail();
  if(!/^[1-9][0-9]*$/.test(event.inputs.approval_record||'')||['closed-version-deploy','publish-initialization','replace-closed'].includes(op)&&!/^[1-9][0-9]*$/.test(event.inputs.witness_record||'')||op==='publish-initialization'&&(event.inputs.owner_ready!=='true'||!/^[1-9][0-9]*$/.test(event.inputs.closure_record||'')))fail();
+ if(op==='initial-read-evidence'&&(event.inputs.witness_record||event.inputs.closure_record||event.inputs.owner_ready==='true'))fail();
  return operations[op];
 }
 const allowed=new Set(['PLAN','TARGET','QUOTA','QUOTA_STOP','READ_METRICS','VERIFIED','PREFLIGHT_VERIFIED','VERSION_INVENTORY_STATUS','NEVER_DEPLOYED_SURFACE_VERIFIED','VERSION_ONLY_INTENT','VERSION_ONLY_ACK','CLOSED_VERSION_VERIFIED','CONFIRMED_METADATA_VERIFIED','CLOSED_ACTIVATION_INTENT','CLOSED_ACTIVATION_ACK','CLOSED_ACTIVATION_VERIFIED','INITIALIZATION_PUBLICATION_INTENT','INITIALIZATION_PUBLICATION_ACK','INITIALIZATION_PUBLICATION_VERIFIED','CLOSE_ROUTE_INTENT','WORKERS_DEV_ROUTE_CLOSED','CLOSED_REPLACEMENT_INTENT','CLOSED_REPLACEMENT_VERIFIED']);
@@ -42,6 +44,10 @@ async function main(){
  // All runner returns are deliberately non-secret commitments or fixed
  // state flags. Only creation/activation outputs are needed as witnesses.
  const safe={state:result.state,targetHash:result.targetHash,window:result.window,versionWitness:result.versionWitness,activationWitness:result.activationWitness,publicationAllowed:result.publicationAllowed,generalReleaseAllowed:result.generalReleaseAllowed,registrationVerified:result.registrationVerified,routeMutationPerformed:result.routeMutationPerformed};
+ if(event.inputs.operation==='initial-read-evidence'){
+  if(result.state!=='initial-only-read-evidence'||result.deploymentAllowed!==false||result.rowsWritten!==0||!Number.isSafeInteger(result.rowsRead)||result.rowsRead<0||result.rowsRead>2048||!['NO_DATA','observed'].includes(result.d1State)||!['NO_DATA','observed'].includes(result.workerState)||result.d1State==='observed'&&result.workerState==='observed')fail();
+  Object.assign(safe,{schemaDigest:result.schemaDigest,day:result.day,rowsRead:result.rowsRead,rowsWritten:0,d1State:result.d1State,workerState:result.workerState,currentSchemaVerified:true,currentBusinessRowsVerified:true,accountQuotaVerified:false,deploymentAllowed:false});
+ }
  console.log('PRODUCTION_INITIALIZATION_RESULT '+JSON.stringify(safe));
 }
 // Preserve the shared quota reader's exact fixed codes, never raw upstream

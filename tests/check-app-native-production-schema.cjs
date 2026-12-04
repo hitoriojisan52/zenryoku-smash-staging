@@ -133,5 +133,104 @@ function fixture({quotaMissing=false,quotaHigh=false,unknown=false,wrongTarget=f
   assert.equal(x.batches.slice(before).flat().filter(b=>b.sql===probeSql).length,0);
   assert.equal(x.writes(),1);
  });
+ // GEN35: pinned historical proof and a bounded empty-database inspection
+ // plan. Mock GitHub/GraphQL and real SQLite only; no live NO_DATA bypass.
+ {
+  const e=require('../scripts/app-native-production-initialization-evidence.cjs');
+  const proof={plan,target:e.targetHash,records:e.historical.map(h=>({
+   run:{id:h.id,workflow_id:h.workflow,path:h.path,head_sha:h.sha,head_branch:'main',event:h.event,run_attempt:1,actor:{id:357278270},repository:{id:1459765623},head_repository:{id:1459765623},status:'completed',conclusion:'success'},
+   jobs:{total_count:1,jobs:[{id:h.job,name:h.name,run_id:h.id,head_sha:h.sha,status:'completed',conclusion:'success',steps:[{name:h.step,status:'completed',conclusion:'success'}]}]}
+  }))};
+  assert.equal(plan.digest,e.schemaDigest,'current schema digest matches CP111 exactly');
+  const v=e.verifyHistoricalEvidence(proof);
+  assert.equal(v.historicalSchemaVerified,true);assert.equal(v.currentBusinessRowsVerified,false);assert.equal(v.accountQuotaVerified,false);assert.equal(v.deploymentAllowed,false);
+  for(const change of [{target:'0'.repeat(64)},{plan:{...plan,digest:'0'.repeat(64)}},{records:[]},{records:[{...proof.records[0],run:{...proof.records[0].run,run_attempt:2}},proof.records[1]]},{records:[proof.records[0],{...proof.records[1],jobs:{total_count:0,jobs:[]}}]}])assert.throws(()=>e.verifyHistoricalEvidence({...proof,...change}),/PRODUCTION_INIT_EVIDENCE_NO_GO/);
+  const db=new DatabaseSync(':memory:');try{
+   db.exec('PRAGMA foreign_keys=ON');for(const q of plan.batch)db.prepare(q.sql).all(...q.params);
+   const queries=e.boundedSchemaReadPlan(plan);assert.equal(queries[1].length,59);
+   const snapshot=()=>queries.map(batch=>batch.map(q=>({success:true,results:db.prepare(q.sql).all(...q.params),meta:{rows_read:1,rows_written:0}})));
+   const rows=snapshot();assert.equal(e.verifyBoundedSchemaRead(plan,rows).rowsRead,60);
+   assert.ok(queries[1].filter(q=>q.sql.startsWith('SELECT 1 AS occupied')).length===51);
+   const invoke=({response=rows,scope=async()=>true}={})=>{
+    let calls=0;const inspect=e.createBoundedSchemaInspector({plan,assertScope:scope,clock:()=>date,readBatch:async q=>{assert.deepEqual(q,queries[calls]);return response[calls++]}});
+    return {inspect,calls:()=>calls};
+   };
+   const ok=invoke();assert.equal((await ok.inspect()).rowsRead,60);assert.equal(ok.calls(),2);await assert.rejects(()=>ok.inspect(),/READ_REPEAT_NO_RETRY/);
+   const malformed=structuredClone(rows);malformed[0][0].results.pop();
+   const bad=invoke({response:malformed});await assert.rejects(()=>bad.inspect(),/SCHEMA_CHANGED/);assert.equal(bad.calls(),1);
+   const missing=structuredClone(rows);delete missing[0][0].meta.rows_read;
+   const noMeta=invoke({response:missing});await assert.rejects(()=>noMeta.inspect(),/READ_METRICS/);assert.equal(noMeta.calls(),1);
+   const margin=structuredClone(rows);margin[0][0].meta.rows_read=1025;
+   const tooHigh=invoke({response:margin});await assert.rejects(()=>tooHigh.inspect(),/READ_BUDGET/);assert.equal(tooHigh.calls(),1);
+   let scopeCalls=0;const stopped=invoke({scope:async()=>++scopeCalls===1});await assert.rejects(()=>stopped.inspect(),/READ_SCOPE/);assert.equal(stopped.calls(),1);
+   const changed=structuredClone(rows);changed[1][0].results.push({unexpected:1});assert.throws(()=>e.verifyBoundedSchemaRead(plan,changed),/ROW_CHANGED/);
+   const lost=structuredClone(rows);delete lost[1][0].meta.rows_read;assert.throws(()=>e.verifyBoundedSchemaRead(plan,lost),/READ_METRICS/);
+   const over=structuredClone(rows);over[0][0].meta.rows_read=2049;assert.throws(()=>e.verifyBoundedSchemaRead(plan,over),/READ_BUDGET/);
+   db.exec('CREATE TABLE unexpected_table(x)');assert.throws(()=>e.verifyBoundedSchemaRead(plan,snapshot()),/SCHEMA_CHANGED/);
+  }finally{db.close()}
+  const day=new Date(date).toISOString().slice(0,10),d1group={dimensions:{date:day},sum:{rowsRead:0,rowsWritten:0}},workerGroup={sum:{requests:0}};
+  async function quota(d,w){
+   let calls=0;const result=await e.collectInitialQuotaEvidence({account:env.ZS_APP_PROD_ACCOUNT_ID,token:env.ZS_APP_PROD_BOOTSTRAP_TOKEN,clock:()=>date,fetcher:async(url,o)=>{
+    assert.equal(url,'https://api.cloudflare.com/client/v4/graphql');assert.equal(o.method,'POST');
+    const q=JSON.parse(o.body).query;calls++;
+    const group=q.includes('d1AnalyticsAdaptiveGroups')?'d1AnalyticsAdaptiveGroups':'workersInvocationsAdaptive';
+    const value=group==='d1AnalyticsAdaptiveGroups'?d:w;
+    return value==='403'?new Response('',{status:403}):Response.json({data:{viewer:{accounts:[{[group]:value}]}}});
+   }});assert.equal(calls,2);return result;
+  }
+  for(const [d,w] of [[[],[]],[[d1group],[]],[[],[workerGroup]],[[d1group],[workerGroup]]]){
+   const q=await quota(d,w);assert.equal(q.d1.state,d.length?'observed':'NO_DATA');assert.equal(q.worker.state,w.length?'observed':'NO_DATA');assert.equal(q.accountQuotaVerified,!!(d.length&&w.length));assert.equal(q.deploymentAllowed,false);
+   if(!d.length)assert.equal(Object.hasOwn(q.d1,'rowsRead'),false);
+   if(!w.length)assert.equal(Object.hasOwn(q.worker,'requests'),false);
+  }
+  for(const [d,w] of [['403',[]],[[],'403'],[[{...d1group,sum:{rowsRead:3499999,rowsWritten:0}}],[]],[[],[{sum:{requests:69999}}]],[null,[]]])await assert.rejects(()=>quota(d,w),/NO_GO|PREFLIGHT/);
+  // The real adapter refuses arbitrary targets even with a valid-looking
+  // run and fabricated success callbacks. Production identifiers are never
+  // embedded as fixtures to force the positive path.
+  const fixtureEnv={...env,GITHUB_SHA:'a'.repeat(40),ZS_APP_PROD_EXPECTED_SHA:'a'.repeat(40),GITHUB_REPOSITORY:'hitoriojisan52/zenryoku-smash-staging',GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_RUN_ATTEMPT:'1',ZS_APP_PROD_FREE_CONFIRMED:'true',ZS_APP_PROD_SCOPE_CONFIRMED:'true',ZS_APP_PROD_INITIALIZATION_APPROVAL:'production-initialization-read-evidence',GITHUB_TOKEN:'t'.repeat(48),ZS_APP_PROD_ANALYTICS_TOKEN:'t'.repeat(48)};
+  let unapprovedCalls=0;const never=async()=>{unapprovedCalls++;throw Error('unexpected external call')};
+  assert.throws(()=>e.createInitialReadEvidence({env:fixtureEnv,target:{accountId:fixtureEnv.ZS_APP_PROD_ACCOUNT_ID,workerId:'c'.repeat(32),databaseId:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'},plan,guard:{verifyInitialRead:never},fetcher:never,githubFetcher:never,proveMain:never,readSurface:never,clock:()=>date}),/INITIAL_SCOPE/);
+  assert.equal(unapprovedCalls,0);
+  // Mock only the private target commitment, never actual production IDs
+  // or a live permit. Exercise the real exact-path read adapter with SQLite
+  // and the same historical/GraphQL response shapes used above.
+  const execution=require('../scripts/app-native-production-initialization-execution.cjs');
+  const originalCommitment=execution.targetCommitment;
+  const fixtureTarget={accountId:fixtureEnv.ZS_APP_PROD_ACCOUNT_ID,workerId:'c'.repeat(32),databaseId:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'};
+  const fixtureDb=new DatabaseSync(':memory:');
+  try{
+   fixtureDb.exec('PRAGMA foreign_keys=ON');for(const q of plan.batch)fixtureDb.prepare(q.sql).all(...q.params);
+   execution.targetCommitment=t=>JSON.stringify(t)===JSON.stringify(fixtureTarget)?e.targetHash:originalCommitment(t);
+   const invoke=({bad='',bothObserved=false}={})=>{
+    const calls=[];let scopeCount=0,sqlCount=0,surfaceCount=0;
+    const inspect=e.createInitialReadEvidence({env:fixtureEnv,target:fixtureTarget,plan,clock:()=>date,
+     proveMain:async rev=>rev===fixtureEnv.GITHUB_SHA,
+     guard:{verifyInitialRead:async scope=>{assert.equal(scope.operation,'initial-read-evidence');assert.deepEqual(scope.target,fixtureTarget);scopeCount++;return bad!=='scope'||scopeCount<3}},
+     readSurface:async()=>{calls.push('surface');surfaceCount++;return {...fixtureTarget,evidence:'never-deployed-version-inventory',empty:true,publicEnabled:bad==='surface'||bad==='postsurface'&&surfaceCount>1,previewEnabled:false,routesEmpty:true,cronEmpty:true}},
+     githubFetcher:async(url,o)=>{assert.equal(o.method,'GET');assert.equal(o.redirect,'manual');
+      const i=e.historical.findIndex(h=>url.endsWith('/actions/runs/'+h.id)||url.endsWith('/actions/runs/'+h.id+'/jobs?per_page=100'));
+      assert.ok(i>=0);calls.push('history');const record=proof.records[i],jobs=url.endsWith('/jobs?per_page=100');
+      return Response.json(bad==='history'?{}:jobs?record.jobs:record.run);
+     },
+     fetcher:async(url,o)=>{assert.equal(o.redirect,'manual');const root='https://api.cloudflare.com/client/v4/accounts/'+fixtureTarget.accountId;
+      if(url===root+'/pages/projects?page=1&per_page=10'){assert.equal(o.method,'GET');calls.push('pages');return Response.json({success:true,result:bad==='pages'?[{name:'fixture'}]:[],result_info:{page:1,count:0,total_count:0,total_pages:1,per_page:10}})}
+      if(url==='https://api.cloudflare.com/client/v4/graphql'){assert.equal(o.method,'POST');calls.push('analytics');const query=JSON.parse(o.body).query,group=query.includes('d1AnalyticsAdaptiveGroups')?'d1AnalyticsAdaptiveGroups':'workersInvocationsAdaptive';
+       return bad==='analytics'?new Response('',{status:403}):Response.json({data:{viewer:{accounts:[{[group]:bothObserved?[group==='d1AnalyticsAdaptiveGroups'?d1group:workerGroup]:[]}]}}});
+      }
+      assert.equal(url,root+'/d1/database/'+fixtureTarget.databaseId+'/query');assert.equal(o.method,'POST');calls.push('sql');const body=JSON.parse(o.body),qs=e.boundedSchemaReadPlan(plan);assert.deepEqual(body.batch,qs[sqlCount++]);
+      if(bad==='lost')throw Error('lost');
+      return Response.json({success:true,result:body.batch.map(q=>({success:true,results:fixtureDb.prepare(q.sql).all(...q.params),meta:{rows_read:1,rows_written:bad==='metrics'?1:0}}))});
+     }});
+    return {inspect,calls};
+   };
+   const good=invoke();const out=await good.inspect();assert.equal(out.state,'initial-only-read-evidence');assert.equal(out.rowsRead,60);assert.equal(out.rowsWritten,0);assert.equal(out.accountQuotaVerified,false);assert.equal(out.deploymentAllowed,false);assert.deepEqual(good.calls,['surface','pages','analytics','analytics','history','history','history','history','sql','sql','surface']);await assert.rejects(()=>good.inspect(),/INITIAL_REPEAT_NO_RETRY/);
+   for(const [bad,expectedReads] of [['surface',0],['pages',0],['analytics',0],['history',0],['scope',1],['lost',1],['metrics',1],['postsurface',2]]){
+    const test=invoke({bad});await assert.rejects(()=>test.inspect(),/NO_GO|PREFLIGHT/);assert.equal(test.calls.filter(x=>x==='sql').length,expectedReads,bad);
+    await assert.rejects(()=>test.inspect(),/INITIAL_REPEAT_NO_RETRY/);
+   }
+   const normal=invoke({bothObserved:true});await assert.rejects(()=>normal.inspect(),/NORMAL_QUOTA_REQUIRED/);assert.equal(normal.calls.filter(x=>x==='sql').length,0);
+  }finally{execution.targetCommitment=originalCommitment;fixtureDb.close()}
+  console.log('Production initial-only evidence: exact historical runs/schema digest, bounded SQLite row inspection, typed NO_DATA vs observed reserve, no deployment permit PASS');
+ }
  console.log('Production D1 schema: actual SQLite replay and rollback, closed target, quota, one-shot probe, result-unknown recovery and no replay PASS');
 })().catch(e=>{console.error(e);process.exitCode=1});

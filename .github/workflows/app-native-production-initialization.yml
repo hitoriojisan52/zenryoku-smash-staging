@@ -6,6 +6,7 @@ on:
       operation:
         type: choice
         options:
+          - initial-read-evidence
           - closed-version-create
           - closed-version-deploy
           - publish-initialization
@@ -41,7 +42,7 @@ concurrency:
 jobs:
   execute:
     if: >-
-      github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.event.repository.id == 1459765623 && github.actor_id == '357278270' && github.event.sender.id == 357278270 && github.ref == 'refs/heads/main' && github.run_attempt == '1' && inputs.expected_sha == github.sha && ((inputs.operation == 'closed-version-create' || inputs.operation == 'closed-version-deploy') && inputs.approval == 'production-initialization-deploy' || inputs.operation == 'publish-initialization' && inputs.approval == 'production-initialization-publish' && inputs.owner_ready || (inputs.operation == 'close-route' || inputs.operation == 'replace-closed') && inputs.approval == 'production-initialization-close')
+      github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.event.repository.id == 1459765623 && github.actor_id == '357278270' && github.event.sender.id == 357278270 && github.ref == 'refs/heads/main' && github.run_attempt == '1' && inputs.expected_sha == github.sha && ((inputs.operation == 'initial-read-evidence' && inputs.approval == 'production-initialization-read-evidence' && !inputs.owner_ready && !inputs.witness_record && !inputs.closure_record) || (inputs.operation == 'closed-version-create' || inputs.operation == 'closed-version-deploy') && inputs.approval == 'production-initialization-deploy' || inputs.operation == 'publish-initialization' && inputs.approval == 'production-initialization-publish' && inputs.owner_ready || (inputs.operation == 'close-route' || inputs.operation == 'replace-closed') && inputs.approval == 'production-initialization-close')
     environment: app-native-business-production
     runs-on: ubuntu-latest
     timeout-minutes: 8
@@ -56,7 +57,7 @@ jobs:
       - name: Syntax check exact entrypoint
         run: node --check scripts/app-native-production-initialization-workflow.cjs
       - name: Install existing pinned metadata client
-        if: inputs.operation != 'close-route'
+        if: inputs.operation != 'close-route' && inputs.operation != 'initial-read-evidence'
         run: npm install --global --no-fund --no-audit --ignore-scripts @google/clasp@3.4.1
       - name: Execute exact approved production operation
         env:
@@ -71,8 +72,8 @@ jobs:
           ZS_APP_PROD_ZONE_SCOPE_CONFIRMED: ${{ inputs.operation != 'close-route' && vars.ZS_APP_PROD_ZONE_SCOPE_CONFIRMED || '' }}
           ZS_APP_PROD_ZONE_READ_TOKEN: ${{ inputs.operation != 'close-route' && secrets.ZS_APP_PROD_ZONE_READ_TOKEN || '' }}
           ZS_APP_PROD_ANALYTICS_TOKEN: ${{ inputs.operation != 'close-route' && secrets.ZS_APP_PROD_ANALYTICS_TOKEN || '' }}
-          ZS_APP_PROD_KEY_SEED: ${{ inputs.operation != 'close-route' && secrets.ZS_APP_PROD_KEY_SEED || '' }}
-          ZS_APP_PROD_GAS_CLASPRC_JSON: ${{ inputs.operation != 'close-route' && secrets.ZS_APP_PROD_GAS_CLASPRC_JSON || '' }}
-          ZS_APP_PROD_LINE_LOGIN_CHANNEL_SECRET: ${{ inputs.operation != 'close-route' && secrets.ZS_APP_PROD_LINE_LOGIN_CHANNEL_SECRET || '' }}
-          ZS_APP_PROD_OWNER_LINE_USER_ID: ${{ inputs.operation != 'close-route' && secrets.ZS_APP_PROD_OWNER_LINE_USER_ID || '' }}
+          ZS_APP_PROD_KEY_SEED: ${{ inputs.operation != 'close-route' && inputs.operation != 'initial-read-evidence' && secrets.ZS_APP_PROD_KEY_SEED || '' }}
+          ZS_APP_PROD_GAS_CLASPRC_JSON: ${{ inputs.operation != 'close-route' && inputs.operation != 'initial-read-evidence' && secrets.ZS_APP_PROD_GAS_CLASPRC_JSON || '' }}
+          ZS_APP_PROD_LINE_LOGIN_CHANNEL_SECRET: ${{ inputs.operation != 'close-route' && inputs.operation != 'initial-read-evidence' && secrets.ZS_APP_PROD_LINE_LOGIN_CHANNEL_SECRET || '' }}
+          ZS_APP_PROD_OWNER_LINE_USER_ID: ${{ inputs.operation != 'close-route' && inputs.operation != 'initial-read-evidence' && secrets.ZS_APP_PROD_OWNER_LINE_USER_ID || '' }}
         run: node scripts/app-native-production-initialization-workflow.cjs
