@@ -24,6 +24,11 @@ const dialogIcons=Object.freeze({"manageDialog":"settings","stageRegistrationDia
 function decorate(name,html){
  const screen=screenIcons[name];if(!screen)return html;
  html=html.replace(/(<h1\b[^>]*>)([\s\S]*?)(<\/h1>)/u,(_,tag,body,end)=>mark(tag,body,screen)+end);
+ // Attendance contains a second independent screen, using the same roster
+ // markup as the standalone Full/Tall entry. Decorate by screen identity.
+ if(name==='attendance.html'){
+  html=html.replace(/(<main\b[^>]*\bid="participantViewShell"[^>]*>[\s\S]*?)(<h1\b[^>]*>)([\s\S]*?)(<\/h1>)/u,(_,prefix,tag,body,end)=>prefix+mark(tag,body,'participants')+end);
+ }
  if(name==='live.html'){
   // Screen identity is independent of title wording; preserve label fallback for existing other headings.
   html=html.replace(/<dialog\b[^>]*>[\s\S]*?<\/dialog>/gu,dialog=>{const id=/^<dialog\b[^>]*\bid="([^"]+)"/.exec(dialog)?.[1];const key=Object.hasOwn(dialogIcons,id)?dialogIcons[id]:null;if(!key)return dialog;return dialog.replace(/(<h2\b[^>]*>)([\s\S]*?)(<\/h2>)/u,(_,tag,body,end)=>mark(tag,body,key)+end);});

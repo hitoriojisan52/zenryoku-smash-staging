@@ -73,7 +73,7 @@
   return {type:'flex',altText:'全力☆スマッシュ 参加連絡',contents:{type:'bubble',size:'mega',
    header:{type:'box',layout:'vertical',backgroundColor:'#102B49',paddingAll:'16px',contents:[{type:'text',text:'ZENRYOKU SMASH',size:'xs',weight:'bold',color:'#BCE7FF'},{type:'text',text:'🏸 全力☆スマッシュ',size:'xl',weight:'bold',color:'#FFFFFF',wrap:true}]},
    body:{type:'box',layout:'vertical',spacing:'md',contents:[{type:'text',text:'参加連絡',size:'lg',weight:'bold',color:'#20374B',wrap:true},{type:'text',text:'練習への参加予定をご回答ください。',size:'sm',color:'#526475',wrap:true}]},
-   footer:{type:'box',layout:'vertical',spacing:'sm',contents:[{type:'button',style:'primary',color:'#087AB8',action:{type:'uri',label,uri}},{type:'text',text:'公式アカウントの友だち追加は不要です',size:'xs',color:'#667583',wrap:true,align:'center'}]}}};
+   footer:{type:'box',layout:'vertical',spacing:'sm',contents:[{type:'button',style:'primary',color:'#087AB8',action:{type:'uri',label,uri}}]}}};
  }
  let shareReady=false,sharing=false,shareEpoch=0,sdkPromise=null;
  const sdkUrl='https://static.line-scdn.net/liff/edge/2/sdk.js';
@@ -92,7 +92,14 @@
   });
   sdkPromise=task;return task.finally(()=>{if(sdkPromise===task)sdkPromise=null;});
  }
- function shareStatus(kind,text){const n=$('schedulePageStatus')||$('scheduleCopyStatus');if(n){n.className='stage-system-message stage-system-message--'+kind;n.hidden=false;n.textContent=text;}}
+ function shareStatus(kind,text){
+  const n=$('schedulePageStatus')||$('scheduleCopyStatus');if(!n)return;
+  // The management copy/share notice is a screen-level notice. Reuse the
+  // owner's common region, including when a read/error notice already exists.
+  const owner=n.closest?.('dialog[data-popup-kind="screen"]');
+  if(owner)w.SMStageUX?.messageRegion?.(owner);
+  n.className='stage-system-message stage-system-message--'+kind;n.hidden=false;n.textContent=text;
+ }
  function bindScheduleShare(isCurrent){
   const button=$('scheduleLineShare');if(!button)return;
   syncShare();
@@ -116,8 +123,8 @@
  function bind(){
   const b=$('scheduleCopy'),month=$('scheduleMonth');if(b&&month){
    b.addEventListener('click',async()=>{if(b.disabled||month.disabled||month.value!==snapshotMonth||!snapshot)return;
-    try{await navigator.clipboard.writeText(snapshot);const n=$('schedulePageStatus')||$('scheduleCopyStatus');if(n){n.className='stage-system-message stage-system-message--success';n.textContent='✅ 日程をコピーしました。';}}
-    catch{const n=$('schedulePageStatus')||$('scheduleCopyStatus');if(n){n.className='stage-system-message stage-system-message--error';n.textContent='❌ コピーできませんでした。';}}
+    try{await navigator.clipboard.writeText(snapshot);shareStatus('success','✅ 日程をコピーしました。');}
+    catch{shareStatus('error','❌ コピーできませんでした。');}
    });
    if(!$('schedulePageStatus')&&!$('scheduleCopyStatus')){const n=document.createElement('p');n.id='scheduleCopyStatus';n.className='stage-system-message stage-system-message--neutral';n.setAttribute('role','status');month.closest('.ledger-controls').before(n);}
   }
