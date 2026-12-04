@@ -1,6 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict');
-const {verifyVersion,validatePrior,inspect,prior}=require('../scripts/app-native-production-ack-reconcile.cjs');
+const {verifyVersion,validatePrior,inspect,prior,ackRecordId,ackResult,verifyReconciliationRecord,assertAcknowledgedRecoveryEvidence}=require('../scripts/app-native-production-ack-reconcile.cjs');
 const {spec}=require('../scripts/app-native-production-target.cjs');
 const id='12345678-1234-1234-1234-123456789012',db='87654321-1234-1234-1234-123456789012',from=Math.floor(prior.start/1000);
 const plain={APP_NATIVE_BFF_ENABLED:'true',APP_NATIVE_BUSINESS_ENABLED:'false',APP_NATIVE_SETUP_ENABLED:'true',APP_NATIVE_BFF_ORIGIN:spec.origin,LINE_LOGIN_CHANNEL_ID:'1234567890',ZS_APP_PRODUCTION_REVISION:prior.revision,ZS_APP_PRODUCTION_SETUP_MODE:'active',ZS_APP_PRODUCTION_INITIALIZATION_ENABLED:'true',ZS_APP_PROD_INIT_FROM:String(from),ZS_APP_PROD_INIT_UNTIL:String(from+1800)};
@@ -12,4 +12,12 @@ for(const change of [x=>x.urls.push('x'),x=>x.number=2,x=>x.created_on='2020-01-
  const x=structuredClone(v);change(x);assert.throws(()=>verifyVersion(x,id,db,()=> 'example'));
 }
 assert.throws(()=>validatePrior({},{}),/PRIOR_RUN/);
+const c={id:ackRecordId,issue_url:'https://api.github.com/repos/hitoriojisan52/zenryoku-smash-staging/issues/517',author_association:'OWNER',user:{id:357278270,login:'hitoriojisan52',type:'User'},created_at:'2026-12-04T12:11:01Z',updated_at:'2026-12-04T12:11:01Z',body:JSON.stringify(ackResult)};
+const r={id:ackResult.reconciliationRun,workflow_id:438950509,run_number:321,run_attempt:1,head_sha:'3786157e10dbeb8ab94629f637685bb8b1319cdd',head_branch:'main',event:'issue_comment',display_title:'ZS preflight reconcile request 7411018613',status:'completed',conclusion:'success',actor:{id:357278270},repository:{id:1459765623},head_repository:{id:1459765623},path:'.github/workflows/app-native-production-initialization-preflight.yml',updated_at:'2026-12-04T12:08:28Z'};
+const jobs={total_count:4,jobs:[{id:145035792562,name:'ack_reconciliation',run_id:r.id,head_sha:r.head_sha,status:'completed',conclusion:'success',steps:[{name:'Reconcile acknowledged version (GET only)',conclusion:'success'}]},...[1,2,3].map(id=>({id,run_id:r.id,status:'completed',conclusion:'skipped'}))]};
+assert.equal(verifyReconciliationRecord(c,r,jobs),true);
+assert.throws(()=>verifyReconciliationRecord({...c,body:'changed'},r,jobs),/RECOVERY_RECORD/);
+assert.throws(()=>verifyReconciliationRecord(c,{...r,conclusion:'failure'},jobs),/RECOVERY_READ_RUN/);
+assert.throws(()=>verifyReconciliationRecord(c,r,{...jobs,total_count:1}),/RECOVERY_READ_JOB/);
+assert.throws(()=>assertAcknowledgedRecoveryEvidence(ackResult,{},Date.now()),/RECOVERY_PROOF/);
 (async()=>{let calls=0;await assert.rejects(inspect({env:{},req:{},proveMain:async()=>true,fetcher:async()=>{calls++}}),/CONFIG/);assert.equal(calls,0);console.log('Production ACK reconciliation: fixed binding, source, window, redaction and refusal checks PASS (offline only)')})().catch(e=>{console.error(e);process.exitCode=1});

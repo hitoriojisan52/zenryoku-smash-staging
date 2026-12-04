@@ -89,4 +89,35 @@ if(require.main===module)(async()=>{
  const result=await run({env,event:JSON.parse(fs.readFileSync(env.GITHUB_EVENT_PATH,'utf8')),proveMain:createMainProof(execFileSync),readSource:p=>execFileSync('git',['show',prior.revision+':'+p],{encoding:'utf8',stdio:['ignore','pipe','ignore'],maxBuffer:4*1024*1024}),report:(n,v)=>console.log('PRODUCTION_ACK_RECONCILE_'+n+' '+JSON.stringify(v))});
  console.log('PRODUCTION_ACK_RECONCILE_RESULT '+JSON.stringify(result));
 })().catch(e=>{console.error(/^PRODUCTION_(ACK_RECONCILE|INIT_(AUTO|TRANSPORT|INSPECT))_NO_GO_[A-Z_]+$/.test(e?.message||'')?e.message:'PRODUCTION_ACK_RECONCILE_NO_GO_UNKNOWN');process.exitCode=1});
-module.exports={validatePrior,verifyVersion,inspect,prior};
+
+ // Exact GEN51 read-only result; never represent the failed creation run as success.
+const ackRecordId=7411084479;
+const ackResult=Object.freeze({kind:'zs-prod-ack-reconciliation-evidence-v1',priorRun:prior.id,reconciliationRun:47331439530,revision:prior.revision,targetHash:prior.targetHash,versionHash:'0874bd2d6e1f342a49ce6b092e2cb9bb01c10529f197d402db9cd0829cfc3d41',packageDigest:'2ffe99e74900597d88656896b7bf78cc548e6b232abf03cbe1e3b0e44d61a73e',window:Object.freeze({from:1796385639,until:1796387439}),moduleCount:74,originalModulesMatched:68,deploymentAllowed:false,publicationAllowed:false,versionWitnessIssued:false});
+const recoveryCaps=new WeakMap();
+function verifyReconciliationRecord(c,r,j){
+ const repo='hitoriojisan52/zenryoku-smash-staging';
+ if(c?.id!==ackRecordId||c.issue_url!=='https://api.github.com/repos/'+repo+'/issues/517'||c.author_association!=='OWNER'||c.user?.id!==357278270||c.user?.login!=='hitoriojisan52'||c.user?.type!=='User'||c.created_at!==c.updated_at||c.minimized===true||c.body!==JSON.stringify(ackResult)||Date.parse(c.created_at)!==Date.parse('2026-12-04T12:11:01Z'))fail('RECOVERY_RECORD');
+ if(r?.id!==ackResult.reconciliationRun||r.workflow_id!==438950509||r.run_number!==321||r.run_attempt!==1||r.head_sha!=='3786157e10dbeb8ab94629f637685bb8b1319cdd'||r.head_branch!=='main'||r.event!=='issue_comment'||r.display_title!=='ZS preflight reconcile request 7411018613'||r.status!=='completed'||r.conclusion!=='success'||r.actor?.id!==357278270||r.repository?.id!==1459765623||r.head_repository?.id!==1459765623||r.path!=='.github/workflows/app-native-production-initialization-preflight.yml'||Date.parse(r.updated_at)!==Date.parse('2026-12-04T12:08:28Z')||Date.parse(c.created_at)<Date.parse(r.updated_at))fail('RECOVERY_READ_RUN');
+ const jobs=j?.jobs,x=jobs?.find(q=>q.id===145035792562);
+ if(j?.total_count!==4||jobs?.length!==4||new Set(jobs.map(q=>q.id)).size!==4||jobs.some(q=>q.run_id!==r.id||q.status!=='completed')||jobs.filter(q=>q.conclusion==='success').length!==1||jobs.filter(q=>q.conclusion==='skipped').length!==3||x?.name!=='ack_reconciliation'||x.head_sha!==r.head_sha||x.conclusion!=='success'||!x.steps?.some(s=>s.name==='Reconcile acknowledged version (GET only)'&&s.conclusion==='success'))fail('RECOVERY_READ_JOB');
+ return true;
+}
+async function readAcknowledgedRecoveryEvidence({env,event,guard,proveMain,fetcher=fetch,clock=Date.now}){
+ if(event?.inputs?.operation!=='recover-closed-version'||event.inputs.witness_record!==String(ackRecordId)||env.GITHUB_RUN_NUMBER!=='5'||env.ZS_APP_PROD_INITIALIZATION_APPROVAL!=='production-initialization-recover'||!Number.isSafeInteger(Number(env.GITHUB_RUN_ID))||Number(env.GITHUB_RUN_ID)<=ackResult.reconciliationRun||clock()<ackResult.window.until*1000||!await proveMain(env.GITHUB_SHA))fail('RECOVERY_SCOPE');
+ const get=async path=>{const r=await fetcher('https://api.github.com/repos/hitoriojisan52/zenryoku-smash-staging'+path,{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+env.GITHUB_TOKEN,accept:'application/vnd.github+json'},signal:AbortSignal.timeout(15000)});if(!r.ok||r.redirected!==false||r.headers.get('link'))fail('RECOVERY_READ');return r.json()};
+ const old=await get('/actions/runs/'+prior.id);
+ validatePrior(old,await get('/actions/runs/'+prior.id+'/jobs?per_page=100'));
+ const c=await get('/issues/comments/'+ackRecordId);
+ verifyReconciliationRecord(c,await get('/actions/runs/'+ackResult.reconciliationRun),await get('/actions/runs/'+ackResult.reconciliationRun+'/jobs?per_page=100'));
+ if(clock()<Date.parse(c.created_at))fail('RECOVERY_RECORD');
+ if(await guard.verifyRecoveryPredecessor(old)!==true||await proveMain(env.GITHUB_SHA)!==true)fail('RECOVERY_SCOPE');
+ const cap=Object.freeze({...ackResult});
+ recoveryCaps.set(cap,{env,revision:env.GITHUB_SHA,runId:env.GITHUB_RUN_ID});return cap;
+}
+function assertAcknowledgedRecoveryEvidence(cap,env,now){
+ const p=cap&&recoveryCaps.get(cap);
+ if(!p||p.env!==env||p.revision!==env.GITHUB_SHA||p.runId!==env.GITHUB_RUN_ID||!Number.isFinite(now)||now<ackResult.window.until*1000)fail('RECOVERY_PROOF');
+ return true;
+}
+
+module.exports={validatePrior,verifyVersion,inspect,prior,ackRecordId,ackResult,verifyReconciliationRecord,readAcknowledgedRecoveryEvidence,assertAcknowledgedRecoveryEvidence};
