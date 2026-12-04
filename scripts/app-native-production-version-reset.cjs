@@ -64,13 +64,20 @@ function remaining(header){
  const values=items.map(s=>{const m=/^"[^"]+";r=(\d+);t=(\d+)$/.exec(s);if(!m||!Number.isSafeInteger(Number(m[1])))fail('REST_LIMIT_UNKNOWN');return Number(m[1]);});
  return Math.min(...values);
 }
-function createClient({account,token,zoneToken,fetcher=fetch,budget=60}){
+function createClient({account,token,zoneToken,fetcher=fetch,budget=60,expectedPins=pins}){
  if(!hex32(account)||![token,zoneToken].every(x=>/^\S{20,500}$/.test(x||''))||budget!==60)fail('CONFIG');
- let calls=0;
+ let calls=0;const attempted=new Set(),approved=new Set(expectedPins.map(p=>p.hash));
+ const fixedReads=new Set(['workers/workers?page=1&per_page=100','d1/database?page=1&per_page=100','workers/subdomain','workers/domains?service='+encodeURIComponent(spec.worker),'workers/scripts','workers/scripts/'+spec.worker+'/schedules','workers/scripts/'+spec.worker+'/deployments?page=1&per_page=100','pages/projects?page=1&per_page=10']);
  const root='https://api.cloudflare.com/client/v4/';
  const base=root+'accounts/'+account+'/';
  return async({method='GET',path,zone=false})=>{
   if(!['GET','DELETE'].includes(method)||typeof path!=='string'||path.startsWith('/')||path.includes('..')||zone&&(method!=='GET'||path!=='zones?account.id='+account+'&page=1&per_page=50&type=full,partial,secondary,internal')||method==='DELETE'&&!/^workers\/workers\/[a-f0-9]{32}\/versions\/[a-f0-9-]{36}$/.test(path)||++calls>budget)fail('REST_SCOPE');
+  if(!zone&&method==='GET'&&!fixedReads.has(path)&&!/^workers\/workers\/[a-f0-9]{32}(?:\/versions\?page=1&per_page=100|\/versions\/[a-f0-9-]{36}\?include=modules)?$/.test(path)&&!/^d1\/database\/[a-f0-9-]{36}$/.test(path))fail('REST_READ_SCOPE');
+  if(method==='DELETE'){
+   const id=path.split('/').at(-1),h=uuid(id)?versionHash(id):null;
+   if(!h||!approved.has(h)||attempted.has(h))fail('REST_DELETE_SCOPE');
+   attempted.add(h);
+  }
   let r,b;try{r=await fetcher((zone?root:base)+path,{method,redirect:'manual',headers:{authorization:'Bearer '+(zone?zoneToken:token),accept:'application/json'},signal:AbortSignal.timeout(15000)});}catch{fail(method==='DELETE'?'DELETE_RESULT_UNKNOWN':'REST_READ_FAILED')}
   if(r?.status===429)fail('REST_LIMIT');
   if(r?.ok!==true||r.redirected!==false)fail(method==='DELETE'?'DELETE_NOT_CONFIRMED':'REST_READ_FAILED');
@@ -107,20 +114,21 @@ function createReset({account,request,authorize,clock=Date.now,report=()=>{},exp
  return async()=>{
   if(attempted)fail('REPEAT');attempted=true;
   if(expectedPins.length!==2||expectedPins.some(p=>clock()<p.until*1000))fail('WINDOW');
-  await authorize();
+  if(await authorize()!==true)fail('AUTHORIZATION');
   let state=await snapshot({account,request,expected:expectedPins,expectedTarget,clock});
   report('PRECHECK_VERIFIED');
   for(let i=0;i<2;i++){
    const id=state.ids[0];
    if(!uuid(id)||versionHash(id)!==expectedPins[i].hash)fail('VERSIONS');
-   await authorize();
+   if(await authorize()!==true)fail('AUTHORIZATION');
    report('VERSION_DELETE_INTENT_'+(i+1));
-   await request({method:'DELETE',path:state.workerPath+'/versions/'+id});
+   const ack=await request({method:'DELETE',path:state.workerPath+'/versions/'+id});
+   if(ack?.success!==true||!empty(ack.errors))fail('DELETE_NOT_CONFIRMED');
    report('VERSION_DELETE_ACK_'+(i+1));
    state=await snapshot({account,request,expected:expectedPins.slice(i+1),expectedTarget,clock});
    report('VERSION_DELETE_READBACK_'+(i+1));
   }
-  await authorize();
+  if(await authorize()!==true)fail('AUTHORIZATION');
   return {state:state.legacyListed?'versions-deleted-legacy-present':'versions-deleted-initial-surface-candidate',versions:0,deployments:0,publicEnabled:false,initializationAuthorized:false};
  };
 }
@@ -137,7 +145,7 @@ async function createAuthorization({env,event,proveMain,fetcher=fetch,clock=Date
   let p;try{p=JSON.parse(c.body)}catch{fail('PERMIT')}
   const expected={kind:'zs-prod-version-reset-permit-v1',approvalRecord:7418121851,revision,workflowId:r.workflow_id,runNumber:1,targetHash,versionHashes:pins.map(x=>x.hash),validUntil:p.validUntil};
   if(JSON.stringify(p)!==JSON.stringify(expected)||!Number.isSafeInteger(r.workflow_id)||!Number.isFinite(Date.parse(p.validUntil))||new Date(Date.parse(p.validUntil)).toISOString()!==p.validUntil||!Number.isFinite(Date.parse(c.created_at))||Date.parse(c.created_at)>clock()||Date.parse(p.validUntil)<=clock()||Date.parse(p.validUntil)-Date.parse(c.created_at)>3600000)fail('PERMIT');
-  if(r?.id!==runId||r.run_number!==1||r.run_attempt!==1||r.head_sha!==revision||r.head_branch!=='main'||r.event!=='workflow_dispatch'||r.path!==workflow||r.status!=='in_progress'||r.conclusion!==null||r.actor?.id!==357278270||r.repository?.id!==1459765623||r.head_repository?.id!==1459765623)fail('RUN');
+  if(r?.id!==runId||r.run_number!==1||r.run_attempt!==1||r.head_sha!==revision||r.head_branch!=='main'||r.event!=='workflow_dispatch'||![workflow,workflow+'@main',workflow+'@refs/heads/main'].includes(r.path)||r.status!=='in_progress'||r.conclusion!==null||r.actor?.id!==357278270||r.repository?.id!==1459765623||r.head_repository?.id!==1459765623)fail('RUN');
   if(original!==undefined&&original!==c.body)fail('PERMIT_CHANGED');original=c.body;
   if(!await proveMain(revision)||Date.parse(p.validUntil)<=clock())fail('MAIN_CHANGED');
   return true;
