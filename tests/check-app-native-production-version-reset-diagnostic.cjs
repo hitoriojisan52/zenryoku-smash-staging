@@ -1,9 +1,19 @@
 'use strict';
 const assert=require('node:assert/strict');
-const {createReadObserver,classifyEnvelope,inspectOnly}=require('../scripts/app-native-production-version-reset-diagnostic.cjs');
+const {createReadObserver,classifyEnvelope,inspectOnly,summarizeLimits}=require('../scripts/app-native-production-version-reset-diagnostic.cjs');
 const url='https://api.cloudflare.com/client/v4/accounts/'+'1'.repeat(32)+'/workers/workers?page=1&per_page=100';
 const options={method:'GET',redirect:'manual'};
 (async()=>{
+ const headers=(rate,policy)=>new Headers({...rate==null?{}:{ratelimit:rate},...policy==null?{}:{'ratelimit-policy':policy}});
+ const good=summarizeLimits(headers('"private-label";r=1000;t=200','"private-label";q=1200;w=300'));
+ assert.equal(good.globalSingle,true);assert.equal(good.namesMatch,true);assert.deepEqual(good.rate,[{r:1000,t:200}]);assert.deepEqual(good.policy,[{q:1200,w:300}]);assert.ok(!JSON.stringify(good).includes('private-label'));
+ assert.equal(summarizeLimits(headers('"a";r=1000;t=200',null)).policyState,'missing');
+ assert.equal(summarizeLimits(headers(null,'"a";q=1200;w=300')).rateState,'missing');
+ assert.equal(summarizeLimits(headers('"a";r=1000;t=200','"b";q=1200;w=300')).namesMatch,false);
+ assert.equal(summarizeLimits(headers('"a";r=1000;t=200','"a";q=2000;w=300')).globalSingle,false);
+ assert.equal(summarizeLimits(headers('"a";r=1000;t=200,"b";r=100;t=20','"a";q=1200;w=300,"b";q=100;w=60')).globalSingle,false);
+ assert.equal(summarizeLimits(headers('private-malformed',null)).rateState,'invalid');
+ assert.ok(!JSON.stringify(summarizeLimits(headers('private-malformed',null))).includes('private-malformed'));
  let n=0,logs=[];
  const fetcher=async()=>{n++;return {status:403,ok:false,redirected:false,headers:new Headers(),json:async()=>({success:false,errors:[{message:'private'}]})}};
  const get=createReadObserver({fetcher,report:(...args)=>logs.push(args)});
