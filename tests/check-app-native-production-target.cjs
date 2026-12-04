@@ -173,8 +173,8 @@ async function runTests(assert,sources){
    }
    {
    const budget=require('../scripts/app-native-production-init-budget.cjs'),planned=budget.plannedInitialBudget();
-   check(planned.reads===35328&&planned.writes===1152&&planned.workerRequests===226,'initial planned allocations including one recovery and five inspections');
-   check(planned.readMargin===14672&&planned.writeMargin===848&&planned.workerMargin===774&&!planned.accountQuotaVerified&&!planned.globalCapVerified&&!planned.deploymentAllowed,'plan cannot authorize deployment');
+   check(planned.reads===39424&&planned.writes===1152&&planned.workerRequests===226,'initial planned allocations including bounded third-version recovery and seven inspections');
+   check(planned.readMargin===10576&&planned.writeMargin===848&&planned.workerMargin===774&&!planned.accountQuotaVerified&&!planned.globalCapVerified&&!planned.deploymentAllowed,'plan cannot authorize deployment');
    check(activeHtml.includes('data-budget-day="2026-12-01"')&&activeHtml.includes('reserveProductionRead(path)')&&activeHtml.includes('navigator.locks.request'),'production screen carries day-scoped read journal');
    const vm=require('node:vm'),store=new Map(),localStorage={getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v)},document={body:{dataset:{budgetDay:'2026-12-01'}}},navigator={locks:{request:async(k,o,fn)=>{assert.equal(o.mode,'exclusive');return fn()}}};
    const reserve=vm.runInNewContext(budget.browserReadJournalSource()+'\nreserveProductionRead',{localStorage,document,navigator});
