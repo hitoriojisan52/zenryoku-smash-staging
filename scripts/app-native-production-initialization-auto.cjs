@@ -5,16 +5,16 @@
 const {createMainProof}=require('./ai-approved-actions.cjs');
 const repo='hitoriojisan52/zenryoku-smash-staging',repoId=1459765623,owner='hitoriojisan52',ownerId=357278270,issue=789;
 const workflow='.github/workflows/app-native-production-initialization-preflight.yml',environment='app-native-business-production',approval='production-initialization-preflight';
-const operations=Object.freeze({proof:'authorization-check',read:approval,config:'production-initialization-config-only'});
+const operations=Object.freeze({proof:'authorization-check',read:approval,config:'production-initialization-config-only',reconcile:'production-initialization-ack-reconcile'});
 const fail=c=>{throw Error('PRODUCTION_INIT_AUTO_NO_GO_'+c)};
 const sha=v=>typeof v==='string'&&/^[a-f0-9]{40}$/.test(v);
 const pos=v=>Number.isSafeInteger(v)&&v>0;
 const number=v=>typeof v==='string'&&/^[1-9][0-9]*$/.test(v)&&pos(Number(v))?Number(v):null;
 const command=(operation,revision)=>'ZS_ACTIONS_READONLY_V1 '+operation+' '+revision;
-const title=(operation,id)=>'ZS preflight '+(operation===operations.proof?'authorization':operation===operations.config?'config':'read')+' request '+id;
+const title=(operation,id)=>'ZS preflight '+(operation===operations.proof?'authorization':operation===operations.config?'config':operation===operations.reconcile?'reconcile':'read')+' request '+id;
 const fresh=(created,now)=>Number.isFinite(now)&&typeof created==='string'&&Number.isFinite(Date.parse(created))&&now>=Date.parse(created)&&now-Date.parse(created)<=600000;
 function validateEvent(env,event,operation,now){
- const rev=env?.GITHUB_SHA,id=event?.comment?.id,run=number(env?.GITHUB_RUN_ID),job=operation===operations.proof?'authorization_check':operation===operations.config?'configuration_only':'preflight';
+ const rev=env?.GITHUB_SHA,id=event?.comment?.id,run=number(env?.GITHUB_RUN_ID),job=operation===operations.proof?'authorization_check':operation===operations.config?'configuration_only':operation===operations.reconcile?'ack_reconciliation':'preflight';
  if(!Object.values(operations).includes(operation)||!sha(rev)||!run||env.GITHUB_ACTIONS!=='true'||env.RUNNER_ENVIRONMENT!=='github-hosted'||env.GITHUB_REPOSITORY!==repo||env.GITHUB_REPOSITORY_ID!==String(repoId)||env.GITHUB_ACTOR!==owner||env.GITHUB_ACTOR_ID!==String(ownerId)||env.GITHUB_EVENT_NAME!=='issue_comment'||env.GITHUB_REF!=='refs/heads/main'||env.GITHUB_RUN_ATTEMPT!=='1'||env.GITHUB_JOB!==job||env.GITHUB_WORKFLOW_REF!==repo+'/'+workflow+'@refs/heads/main'||env.GITHUB_WORKFLOW_SHA!==rev)fail('EXECUTION');
  if(operation!==operations.proof&&(env.ZS_APP_PROD_EXECUTION_ENVIRONMENT!==environment||env.ZS_APP_PROD_INITIALIZATION_APPROVAL!==operation||env.ZS_APP_PROD_EXPECTED_SHA!==rev))fail('READ_SCOPE');
  const c=event?.comment,i=event?.issue;
@@ -33,7 +33,7 @@ function verifyRuns(b,req){
  if(!Array.isArray(runs)||!Number.isSafeInteger(b.total_count)||b.total_count!==runs.length||runs.length<1||runs.length>=100||runs.some(x=>!pos(x?.id))||new Set(runs.map(x=>x.id)).size!==runs.length)fail('RUN_INVENTORY');
  const r=runs.find(x=>x.id===req.runId);
  if(!r||r.display_title!==title(req.operation,req.requestId)||r.head_sha!==req.revision||r.event!=='issue_comment'||r.head_branch!=='main'||r.run_attempt!==1||r.status!=='in_progress'||r.conclusion!==null||r.actor?.id!==ownerId||r.repository?.id!==repoId||r.head_repository?.id!==repoId||![workflow,workflow+'@main',workflow+'@refs/heads/main'].includes(r.path))fail('RUN_PROOF');
- const pattern=req.operation===operations.proof?/^ZS preflight authorization request [1-9][0-9]*$/:req.operation===operations.config?/^ZS preflight config request [1-9][0-9]*$/:/^ZS preflight read request [1-9][0-9]*$/;
+ const pattern=req.operation===operations.proof?/^ZS preflight authorization request [1-9][0-9]*$/:req.operation===operations.config?/^ZS preflight config request [1-9][0-9]*$/:req.operation===operations.reconcile?/^ZS preflight reconcile request [1-9][0-9]*$/:/^ZS preflight read request [1-9][0-9]*$/;
  // A previous actual read on this SHA (including manual runs, even failed)
  // must be inspected, not automatically repeated. Proof runs do not count.
  if(runs.some(x=>x.id<req.runId&&(pattern.test(x.display_title||'')||req.operation===operations.read&&x.event==='workflow_dispatch')))fail('RUN_REPEAT');
