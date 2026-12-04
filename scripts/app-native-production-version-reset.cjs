@@ -4,7 +4,7 @@
 const crypto=require('node:crypto');
 const {spec}=require('./app-native-production-target.cjs');
 const {targetCommitment}=require('./app-native-production-initialization-execution.cjs');
-const {verifyBindings,inspectVersionInventory}=require('./app-native-production-initialization-transport.cjs');
+const {verifyBindings,inspectVersionInventory,verifySingleVersionInventory,verifyInitialVersionInventory}=require('./app-native-production-initialization-transport.cjs');
 const {createMainProof}=require('./app-native-production-initialization-inspect.cjs');
 const {configurationStatus}=require('./app-native-production-initialization-config.cjs');
 const fail=c=>{throw Error('PRODUCTION_VERSION_RESET_NO_GO_'+c)};
@@ -32,13 +32,18 @@ function inventory(b,expected){
   if(inspectVersionInventory(b).decision!=='verified-empty')fail('VERSIONS');
   return [];
  }
- const list=complete(b,expected.length);
- if(list.some(x=>!uuid(x?.id))||new Set(list.map(x=>x.id)).size!==list.length)fail('VERSIONS');
- return expected.map(p=>{
+ const list=b?.result;
+ if(!Array.isArray(list)||list.length!==expected.length||list.some(x=>!uuid(x?.id))||new Set(list.map(x=>x.id)).size!==list.length)fail('VERSIONS');
+ const ids=expected.map(p=>{
   const m=list.filter(v=>versionHash(v.id)===p.hash&&v.number===p.number);
   if(m.length!==1)fail('VERSIONS');
   return m[0].id;
  });
+ // Reuse the complete-inventory proof already exercised in GEN51/57.
+ if(ids.length===2)verifyInitialVersionInventory(b,ids[1],expected[0].hash);
+ else if(ids.length===1)verifySingleVersionInventory(b,ids[0]);
+ else fail('VERSIONS');
+ return ids;
 }
 function validateVersion(v,id,p,db,now){
  if(v?.id!==id||!uuid(id)||versionHash(id)!==p.hash||v.number!==p.number||!empty(v.urls)||v.main_module!=='d1-staging/app-native/production-initialization-worker.generated.mjs'||v.compatibility_date!=='2026-11-24'||v.cache_options?.enabled!==false||now<p.until*1000)fail('VERSION');
@@ -59,17 +64,80 @@ function validateVersion(v,id,p,db,now){
  if(hash(JSON.stringify(entries.sort()))!==p.digest)fail('DIGEST');
  return true;
 }
-// REST management budget is independent of the Worker/D1 invocation quotas.
-// Missing/invalid REST limit headers or any HTTP error stop, with no retries.
-function remaining(header){
+// GEN66: Cloudflare REST global limit: 1200/300s per user/account token.
+// The D1 REST management docs explicitly apply that same global limit.
+// Only a missing header on the two fixed D1 metadata GET paths may use
+// a recent, explicitly identified single global policy on the SAME token.
+// No borrowing between credentials, no assumption that an invalid header
+// is missing, and no substitution for Worker/D1 invocation analytics.
+function parseLimits(header,fields){
  if(typeof header!=='string'||!header.trim())fail('REST_LIMIT_UNKNOWN');
- const items=header.split(',').map(s=>s.trim());
- const values=items.map(s=>{const m=/^"[^"]+";r=(\d+);t=(\d+)$/.exec(s);if(!m||!Number.isSafeInteger(Number(m[1])))fail('REST_LIMIT_UNKNOWN');return Number(m[1]);});
- return Math.min(...values);
+ const out=new Map();
+ for(const item of header.split(',')){
+  const m=/^\s*"([^"\\]+)"\s*;(.*)$/.exec(item.trim());
+  if(!m||out.has(m[1]))fail('REST_LIMIT_UNKNOWN');
+  const v={};
+  for(const p of m[2].split(';')){
+   const a=/^\s*([a-z])\s*=\s*(\d+)\s*$/.exec(p);
+   if(!a||!fields.includes(a[1])||Object.hasOwn(v,a[1])||!Number.isSafeInteger(Number(a[2])))fail('REST_LIMIT_UNKNOWN');
+   v[a[1]]=Number(a[2]);
+  }
+  if(fields.some(k=>!Object.hasOwn(v,k)))fail('REST_LIMIT_UNKNOWN');
+  out.set(m[1],v);
+ }
+ return out;
 }
-function createClient({account,token,zoneToken,fetcher=fetch,budget=60,expectedPins=pins,report=()=>{}}){
+function remaining(header){return Math.min(...[...parseLimits(header,['r','t']).values()].map(x=>x.r))}
+function createRestBudget({clock=Date.now,budget=60,report=()=>{}}={}){
+ if(budget!==60||typeof clock!=='function')fail('CONFIG');
+ const observed=new Map();
+ const fresh=(p,now)=>!!p&&Number.isFinite(now)&&now>=p.at&&now-p.at<=30000&&[...p.limits.values()].every(x=>now-p.at+1000<x.t*1000);
+ const room=(p,calls)=>Math.min(...[...p.limits.values()].map(x=>x.r))-(calls-p.calls);
+ const globalOnly=(limits,policy)=>{
+  if(!policy||limits.size!==1||policy.size!==1)return false;
+  const [name,v]=[...limits][0],p=policy.get(name);
+  return p?.q===1200&&p.w===300&&v.r<=1200&&v.t<=300;
+ };
+ const enough=(r,calls)=>{if(r<budget-calls+10)fail('REST_LIMIT')};
+ const beforeDelete=({credential,calls})=>{
+  const p=observed.get(credential),now=clock();
+  // Actual Worker-version GET measurement, not an inferred D1 value.
+  if(!fresh(p,now)||p.method!=='GET'||!p.versionRead||p.calls!==calls-1)fail('REST_DELETE_LIMIT_UNKNOWN');
+  enough(room(p,calls),calls);
+  report('REST_DELETE_LIMIT_VERIFIED_'+calls);
+ };
+ const after=({headers,credential,calls,method,path})=>{
+  const now=clock(),raw=headers?.get('ratelimit'),policyRaw=headers?.get('ratelimit-policy');
+  if(!Number.isFinite(now))fail('REST_LIMIT_UNKNOWN');
+  const prior=observed.get(credential);
+  let policy=null;
+  if(policyRaw!=null){
+   try{policy=parseLimits(policyRaw,['q','w'])}catch{report('REST_POLICY_INVALID_'+calls);fail('REST_LIMIT_UNKNOWN')}
+   if([...policy.values()].some(p=>p.q<=0||p.w<=0))fail('REST_LIMIT_UNKNOWN');
+  }
+  if(raw==null){
+   report('REST_LIMIT_MISSING_'+calls);
+   const d1Metadata=method==='GET'&&credential==='bootstrap'&&(path==='d1/database?page=1&per_page=100'||/^d1\/database\/[a-f0-9-]{36}$/.test(path));
+   if(!d1Metadata||!fresh(prior,now)||!prior.global||prior.calls!==calls-1||policy&&!globalOnly(prior.limits,policy))fail('REST_LIMIT_UNKNOWN');
+   enough(room(prior,calls),calls);
+   // Keep the actual observation, never convert missing data into a new sample.
+   report('REST_LIMIT_GLOBAL_CARRY_'+calls);
+   return;
+  }
+  let limits;
+  try{limits=parseLimits(raw,['r','t'])}catch{report('REST_LIMIT_INVALID_'+calls);fail('REST_LIMIT_UNKNOWN')}
+  if(policy&&(limits.size!==policy.size||[...limits].some(([name,v])=>!policy.has(name)||v.r>policy.get(name).q||v.t>policy.get(name).w)))fail('REST_LIMIT_UNKNOWN');
+  const p={at:now,calls,limits,global:globalOnly(limits,policy),method,versionRead:method==='GET'&&/^workers\/workers\/[a-f0-9]{32}\/versions\/[a-f0-9-]{36}\?include=modules$/.test(path)};
+  enough(room(p,calls),calls);
+  observed.set(credential,p);
+  report('REST_LIMIT_MEASURED_'+calls);
+ };
+ return {beforeDelete,after};
+}
+function createClient({account,token,zoneToken,fetcher=fetch,budget=60,expectedPins=pins,report=()=>{},clock=Date.now}){
  if(!hex32(account)||![token,zoneToken].every(x=>/^\S{20,500}$/.test(x||''))||budget!==60)fail('CONFIG');
  let calls=0;const attempted=new Set(),approved=new Set(expectedPins.map(p=>p.hash));
+ const rate=createRestBudget({clock,budget,report});
  const fixedReads=new Set(['workers/workers?page=1&per_page=100','d1/database?page=1&per_page=100','workers/subdomain','workers/domains?service='+encodeURIComponent(spec.worker),'workers/scripts','workers/scripts/'+spec.worker+'/schedules','workers/scripts/'+spec.worker+'/deployments?page=1&per_page=100','pages/projects?page=1&per_page=10']);
  const root='https://api.cloudflare.com/client/v4/';
  const base=root+'accounts/'+account+'/';
@@ -79,6 +147,7 @@ function createClient({account,token,zoneToken,fetcher=fetch,budget=60,expectedP
   if(method==='DELETE'){
    const id=path.split('/').at(-1),h=uuid(id)?versionHash(id):null;
    if(!h||!approved.has(h)||attempted.has(h))fail('REST_DELETE_SCOPE');
+   rate.beforeDelete({credential:'bootstrap',calls});
    attempted.add(h);
   }
   report('REST_'+method+'_REQUEST_'+calls);
@@ -88,7 +157,7 @@ function createClient({account,token,zoneToken,fetcher=fetch,budget=60,expectedP
   if(r?.ok!==true||r.redirected!==false)fail(method==='DELETE'?'DELETE_NOT_CONFIRMED':'REST_READ_FAILED');
   try{b=await r.json()}catch{fail(method==='DELETE'?'DELETE_RESULT_UNKNOWN':'REST_READ_FAILED')}
   if(b?.success!==true||!noErrors(b.errors))fail(method==='DELETE'?'DELETE_NOT_CONFIRMED':'REST_READ_FAILED');
-  if(remaining(r.headers.get('ratelimit'))<budget-calls+10)fail('REST_LIMIT');
+  rate.after({headers:r.headers,credential:zone?'zone':'bootstrap',calls,method,path});
   return b;
  };
 }
@@ -140,7 +209,7 @@ function createReset({account,request,authorize,clock=Date.now,report=()=>{},exp
 const repo='hitoriojisan52/zenryoku-smash-staging',workflow='.github/workflows/app-native-production-version-reset.yml';
 async function createAuthorization({env,event,proveMain,fetcher=fetch,clock=Date.now}){
  const revision=env.GITHUB_SHA,id=Number(event?.inputs?.permit_record),runId=Number(env.GITHUB_RUN_ID);
- if(env.GITHUB_ACTIONS!=='true'||env.RUNNER_ENVIRONMENT!=='github-hosted'||env.GITHUB_REPOSITORY!==repo||env.GITHUB_REPOSITORY_ID!=='1459765623'||env.GITHUB_REF!=='refs/heads/main'||env.GITHUB_EVENT_NAME!=='workflow_dispatch'||env.GITHUB_RUN_NUMBER!=='2'||env.GITHUB_RUN_ATTEMPT!=='1'||env.GITHUB_JOB!=='execute'||env.GITHUB_ACTOR_ID!=='357278270'||env.GITHUB_ACTOR!=='hitoriojisan52'||env.GITHUB_WORKFLOW_REF!==repo+'/'+workflow+'@refs/heads/main'||env.GITHUB_WORKFLOW_SHA!==revision||!/^[a-f0-9]{40}$/.test(revision||'')||event?.repository?.id!==1459765623||event.sender?.id!==357278270||event.sender.login!=='hitoriojisan52'||event.inputs.expected_sha!==revision||!['main','refs/heads/main'].includes(event.ref)||!Number.isSafeInteger(id)||id<1||!Number.isSafeInteger(runId)||runId<1||env.ZS_APP_PROD_FREE_CONFIRMED!=='true'||env.ZS_APP_PROD_SCOPE_CONFIRMED!=='true'||env.ZS_APP_PROD_ZONE_SCOPE_CONFIRMED!=='true'||!/^\S{20,500}$/.test(env.GITHUB_TOKEN||''))fail('AUTHORIZATION');
+ if(env.GITHUB_ACTIONS!=='true'||env.RUNNER_ENVIRONMENT!=='github-hosted'||env.GITHUB_REPOSITORY!==repo||env.GITHUB_REPOSITORY_ID!=='1459765623'||env.GITHUB_REF!=='refs/heads/main'||env.GITHUB_EVENT_NAME!=='workflow_dispatch'||env.GITHUB_RUN_NUMBER!=='3'||env.GITHUB_RUN_ATTEMPT!=='1'||env.GITHUB_JOB!=='execute'||env.GITHUB_ACTOR_ID!=='357278270'||env.GITHUB_ACTOR!=='hitoriojisan52'||env.GITHUB_WORKFLOW_REF!==repo+'/'+workflow+'@refs/heads/main'||env.GITHUB_WORKFLOW_SHA!==revision||!/^[a-f0-9]{40}$/.test(revision||'')||event?.repository?.id!==1459765623||event.sender?.id!==357278270||event.sender.login!=='hitoriojisan52'||event.inputs.expected_sha!==revision||!['main','refs/heads/main'].includes(event.ref)||!Number.isSafeInteger(id)||id<1||!Number.isSafeInteger(runId)||runId<1||env.ZS_APP_PROD_FREE_CONFIRMED!=='true'||env.ZS_APP_PROD_SCOPE_CONFIRMED!=='true'||env.ZS_APP_PROD_ZONE_SCOPE_CONFIRMED!=='true'||!/^\S{20,500}$/.test(env.GITHUB_TOKEN||''))fail('AUTHORIZATION');
  let original;
  return async()=>{
   if(!await proveMain(revision))fail('MAIN_CHANGED');
@@ -148,11 +217,13 @@ async function createAuthorization({env,event,proveMain,fetcher=fetch,clock=Date
   const c=await get('/issues/comments/'+id),r=await get('/actions/runs/'+runId);
   const prior=await get('/actions/runs/47383151026');
   if(prior?.id!==47383151026||prior.workflow_id!==441160028||prior.run_number!==1||prior.run_attempt!==1||prior.head_sha!=='b7807a81d73b5e0f84fd19f2998c14a961515222'||prior.event!=='workflow_dispatch'||prior.status!=='completed'||prior.conclusion!=='failure'||prior.actor?.id!==357278270||prior.repository?.id!==1459765623)fail('PRIOR_RUN');
+  const prior2=await get('/actions/runs/47385502316');
+  if(prior2?.id!==47385502316||prior2.workflow_id!==441160028||prior2.run_number!==2||prior2.run_attempt!==1||prior2.head_sha!=='b97952640bde9eef5a03b7f42db18cbc5d61fd5a'||prior2.event!=='workflow_dispatch'||prior2.status!=='completed'||prior2.conclusion!=='failure'||prior2.actor?.id!==357278270||prior2.repository?.id!==1459765623)fail('PRIOR_RUN');
   if(c?.id!==id||c.issue_url!=='https://api.github.com/repos/'+repo+'/issues/517'||c.author_association!=='OWNER'||c.user?.id!==357278270||c.user.login!=='hitoriojisan52'||c.user.type!=='User'||c.created_at!==c.updated_at||c.minimized===true||typeof c.body!=='string'||c.body.length>2048)fail('PERMIT');
   let p;try{p=JSON.parse(c.body)}catch{fail('PERMIT')}
-  const expected={kind:'zs-prod-version-reset-permit-v1',approvalRecord:7418121851,revision,workflowId:r.workflow_id,runNumber:2,targetHash,versionHashes:pins.map(x=>x.hash),validUntil:p.validUntil};
+  const expected={kind:'zs-prod-version-reset-permit-v1',approvalRecord:7418885665,revision,workflowId:r.workflow_id,runNumber:3,targetHash,versionHashes:pins.map(x=>x.hash),validUntil:p.validUntil};
   if(JSON.stringify(p)!==JSON.stringify(expected)||r.workflow_id!==441160028||!Number.isFinite(Date.parse(p.validUntil))||new Date(Date.parse(p.validUntil)).toISOString()!==p.validUntil||!Number.isFinite(Date.parse(c.created_at))||Date.parse(c.created_at)>clock()||Date.parse(p.validUntil)<=clock()||Date.parse(p.validUntil)-Date.parse(c.created_at)>3600000)fail('PERMIT');
-  if(r?.id!==runId||r.run_number!==2||r.run_attempt!==1||r.head_sha!==revision||r.head_branch!=='main'||r.event!=='workflow_dispatch'||![workflow,workflow+'@main',workflow+'@refs/heads/main'].includes(r.path)||r.status!=='in_progress'||r.conclusion!==null||r.actor?.id!==357278270||r.repository?.id!==1459765623||r.head_repository?.id!==1459765623)fail('RUN');
+  if(r?.id!==runId||r.run_number!==3||r.run_attempt!==1||r.head_sha!==revision||r.head_branch!=='main'||r.event!=='workflow_dispatch'||![workflow,workflow+'@main',workflow+'@refs/heads/main'].includes(r.path)||r.status!=='in_progress'||r.conclusion!==null||r.actor?.id!==357278270||r.repository?.id!==1459765623||r.head_repository?.id!==1459765623)fail('RUN');
   if(original!==undefined&&original!==c.body)fail('PERMIT_CHANGED');original=c.body;
   if(!await proveMain(revision)||Date.parse(p.validUntil)<=clock())fail('MAIN_CHANGED');
   return true;
@@ -172,4 +243,4 @@ async function main(){
  console.log('PRODUCTION_VERSION_RESET_RESULT '+JSON.stringify(result));
 }
 if(require.main===module)main().catch(e=>{console.error(/^PRODUCTION_[A-Z_]+_NO_GO_[A-Z_]+$/.test(e?.message||'')?e.message:'PRODUCTION_VERSION_RESET_NO_GO_UNKNOWN');process.exitCode=1});
-module.exports={createReset,createClient,createAuthorization,validateVersion,inventory,remaining,versionHash,snapshot,targetHash,pins};
+module.exports={createReset,createClient,createAuthorization,validateVersion,inventory,remaining,createRestBudget,versionHash,snapshot,targetHash,pins};

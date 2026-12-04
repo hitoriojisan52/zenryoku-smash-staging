@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **PROD-RESUME-20261202 GEN66（同一管理REST枠）** — #517 comment7418885665承認。GEN64 run47385502316はGET2でREST_LIMIT_UNKNOWN、削除前停止。公式D1管理REST共通制限に従い、同一bootstrap tokenの実測1200/300単一policy・直前/30秒以内/リセット前・固定D1 metadata GETのみ欠測の保守控除を許容。異常書式/個別枠/別token/期限切れ/429は停止。DELETE前は直前Worker版GET実測を再確認。既存GEN51/57版inventory verifierを再利用。最大60/余裕10/対象/排他/通常配備ゲート維持。旧run1/2とpermitは使用不可、修正版run3 attempt1だけを新規permitに束縛。実削除未実施、CI/保全/自己レビュー後のみ統合。監視停止、Worker本体削除禁止。
+
 - **PROD-RESUME-20261202 GEN64（GEN63実診断修正）** — run47384411214/job145220821848: 最初のworker-list HTTP200、success=true、errors=null、REST rate header解析可。GEN62のerrors=[]限定判定が原因、run47383151026はDELETE_INTENT前停止。nullと空配列のみ明示的正常扱い、その他異常拒否・全対象検証は不変。固定段階ログ追加。既存削除workflowの旧run1/permitは使用不可、修正版のrun2 attempt1だけを新規permit/旧失敗run照合・現物完全確認の下で候補化。CI/独立保全/自己レビュー必須。対象2版以外・Worker本体・通常ゲート・D1/GAS/LINE/旧運用変更禁止。監視停止。削除未実施。
 
 - **PROD-RESUME-20261202 GEN63（#931・読取専用原因切分け）** — GEN62 run47383151026は事前確認REST_READ_FAILED、削除intentなし。旧単回run再送禁止。基準b7807a81、専用 `fix/prod-version-reset-readonly-gen63-20261205`。同一snapshotと既存対象pinを再利用、管理GET最大14・固定段階名/HTTP status/JSON envelope/rate header分類のみ記録。Worker/D1実行・SQL・削除・配備・公開なし。本人main初回manual・共有排他・旧失敗run照合。CI/独立差分保全/自己レビュー後のみ統合。診断結果により原因を確定し、旧runは再送しない。PR929保留、監視停止、既存通常安全ゲート維持。
