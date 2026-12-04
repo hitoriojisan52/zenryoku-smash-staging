@@ -214,7 +214,7 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
     if(p==='/workers/workers/'+wid+'/versions/'+versionId+'?include=modules'||previous&&p==='/workers/workers/'+wid+'/versions/'+firstVersionId+'?include=modules'){
      assert.equal(versionOnly,true);versionReads++;const old=previous&&p.endsWith('/'+firstVersionId+'?include=modules'),body=old?previous:current;
      const bindings=body.bindings.map(({text,...b})=>b.type==='secret_text'?b:{...b,...(text!==undefined?{text}:{})});
-     return reply({...body,bindings,id:old?firstVersionId:versionId,number:old||!previous?1:2,created_on:new Date(old?now:clockNow).toISOString(),urls:variant==='version-url'?['https://unexpected.invalid']:[]});
+     return reply({...body,bindings,id:old?firstVersionId:versionId,number:old||!previous?1:2,created_on:new Date(old||!previous?now:clockNow).toISOString(),urls:variant==='version-url'?['https://unexpected.invalid']:[]});
     }
     const tail=p.split('/workers/scripts/'+spec.worker)[1];
     if(tail==='/schedules')return reply({schedules:[]});
