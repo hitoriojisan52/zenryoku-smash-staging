@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **PROD-RESUME-20261202 GEN26（初回NO_DATA対策・追加承認済）** — [#517 承認](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7404491283)、基準 `98bedaf7`、専用 `fix/prod-init-owner-before-d1-gen26-20261204`。初期化専用OIDCの匿名D1消費を抑える候補（暗号化短期state/PKCE、指定LINE本人確認後の既存schema原子batch、署名相当のsession admission、通常BFF不変）。旧70%/NO_DATA/排他/個別permit維持。本番配備不可、CI/独立評価・D1予算/全資源照合・期限切れ復旧・初回限定例外結線が残る。旧run/特例/permit再送禁止。
+
 - **PROD-RESUME-20261202 GEN24（初回NO_DATA対策・承認済）** — [#517 承認](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7403681240)、基準 `a0c4fa0d`、専用 `fix/prod-bootstrap-no-data-gen24-20261204`。GEN22初版失敗・読取診断NO_DATA、旧run/permit/特例再使用禁止。現行Workflowの固定quota停止コード欠落を修正・漏えい防止回帰追加（ゲート変更なし）。限定公開時の認証前D1読取・拠点別rate limitでは全体1000 requests保証不可、現行30分窓と閉鎖・本人認証を維持した別段階の実行量制約/隔離証拠が未成立。本番変異は停止、候補CI/独立保全・実行方式の検討継続。一般公開/切替/名簿登録/課金/権限拡大なし。
 
 - **MONTHLY-GROUP-FLEX-20261204 GEN1（承認済・25日グループ配信カード化）** — [PR #919](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/919)、基準 `f245a7b7`、専用 `fix/monthly-group-flex-20261204`。既存LINE共有のSkyカード＋短い全員メンション、月別日程/参加連絡CTA、30件ごと分割・単一push。個別通知・配信条件/無料枠/監査・旧原本/本番/実データ不変。候補実装とmock回帰保存、初回継続CI索引不足を本追記で補正。残りCI・独立保全/読戻し・最新main/排他・通常fresh quota/NO_DATA/90%/reserve・配備結果、25日定時実機受入を別判定。任意送信・時刻操作なし。詳細はPR最新証跡。

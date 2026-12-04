@@ -136,19 +136,34 @@ async function runTests(assert,sources){
    for(const p of ['/d1-app/liff/','/d1-app/live.html','/d1-app/v1/schedule/list','/d1-app/v1/auth/liff/challenge','/d1-app/v1/tournament-entry/lookup','/d1-app/v1/line/webhook','/d1-app/setup/?x=1'])check((await pageCall(p)).status===404,'route refused '+p);
    check((await pageCall('/d1-app/',{...initEnv,APP_NATIVE_MEMBER_ENABLED:'true'})).status===503,'business flag refused');
    check((await pageCall('/d1-app/',{...initEnv,ZS_APP_STAGE_AUTH_ONLY:'true'})).status===503,'stage flag refused');
-   check((await pageCall('/d1-app/',{...initEnv,APP_NATIVE_BFF_DB:{prepare:()=>({bind:()=>({first:async()=>({marker:spec.stageMarker})})}),batch:async()=>[]}})).status===503,'stage marker refused');
+   check((await pageCall('/d1-app/',deniedEnv)).status===200,'anonymous HTML has no D1 access');
+   check((await pageCall('/d1-app/setup/',deniedEnv)).status===200,'anonymous setup HTML has no D1 access');
+   check((await pageCall('/d1-app/v1/auth/start',deniedEnv)).status===303,'anonymous OIDC start has no D1 access');
+   check(forbiddenDbCalls===0,'no anonymous D1 access');
    check((await pageCall('/d1-app/',{...initEnv,ZS_APP_PRODUCTION_REVISION:'f'.repeat(40)})).status===503,'wrong revision refused');
    check((await gateway(new Request('https://wrong.example/d1-app/'),initEnv,{clock:()=>now,fetchImpl})).status===503,'wrong origin refused');
    check(throttleCalls>0,'allowed requests use throttle');
    assert.throws(()=>gatewayExport.scheduled(),/NO_CRON/);n++;
    const cookie=(r,name)=>r.headers.getSetCookie().find(x=>x.startsWith(name+'=')).split(';')[0];
-   async function login(who,doCall=call,expectedCallback=303){subject=who;const start=await doCall('auth/start');assert.equal(start.status,303);const u=new URL(start.headers.get('location'));nonce=u.searchParams.get('nonce');challenge=u.searchParams.get('code_challenge');const browser=cookie(start,'__Host-zs_app_browser');const end=await doCall('auth/callback?code=fictional-code-123456&state='+u.searchParams.get('state'),'GET',{cookie:browser});assert.equal(end.status,expectedCallback);if(expectedCallback!==303)return;const h={cookie:browser+'; '+cookie(end,'__Host-zs_app_session'),'x-zs-request':'1','sec-fetch-site':'same-origin',origin,'content-type':'application/json'};const s=await doCall('auth/session','GET',h);assert.equal(s.status,200);return {...h,'x-csrf-token':(await s.json()).data.csrfToken,'x-setup-authorization':key}}
+   async function login(who,doCall=call,expectedCallback=303){subject=who;const start=await doCall('auth/start');assert.equal(start.status,303);const u=new URL(start.headers.get('location'));nonce=u.searchParams.get('nonce');challenge=u.searchParams.get('code_challenge');const browser=cookie(start,'__Host-zs_app_browser');const attempt=start.headers.getSetCookie().find(x=>x.startsWith('__Host-zs_prod_oidc_attempt='))?.split(';')[0];const end=await doCall('auth/callback?code=fictional-code-123456&state='+u.searchParams.get('state'),'GET',{cookie:browser+(attempt?'; '+attempt:'')});assert.equal(end.status,expectedCallback);if(expectedCallback!==303)return;const h={cookie:browser+'; '+cookie(end,'__Host-zs_app_session'),'x-zs-request':'1','sec-fetch-site':'same-origin',origin,'content-type':'application/json'};const s=await doCall('auth/session','GET',h);assert.equal(s.status,200);return {...h,'x-csrf-token':(await s.json()).data.csrfToken,'x-setup-authorization':key}}
    const outsider=await login('U'+'b'.repeat(32));
-   await login('U'+'b'.repeat(32),gatewayCall,403);n++;
+   const authCounts=()=>['app_auth_browsers','app_auth_attempts','app_auth_sessions','app_auth_audit'].map(table=>empty.prepare('SELECT COUNT(*) AS n FROM '+table).get().n);
+   const beforeOutsider=authCounts();await login('U'+'b'.repeat(32),gatewayCall,403);n++;
+   check(JSON.stringify(authCounts())===JSON.stringify(beforeOutsider),'stranger verified by LINE creates no D1 auth rows');
+   const anonStart=await gatewayCall('auth/start');const anonUrl=new URL(anonStart.headers.get('location'));const anonBrowser=cookie(anonStart,'__Host-zs_app_browser'),anonAttempt=cookie(anonStart,'__Host-zs_prod_oidc_attempt');
+   const badCallback='auth/callback?code=fixture-code&state='+anonUrl.searchParams.get('state');
+   check((await gatewayCall(badCallback,'GET',{cookie:anonBrowser},undefined,deniedEnv)).status===401,'missing encrypted attempt fails before D1');
+   check((await gatewayCall(badCallback,'GET',{cookie:anonBrowser+'; '+anonAttempt+'x'},undefined,deniedEnv)).status===401,'tampered attempt fails before D1');
+   check((await gatewayCall('auth/session','GET',{cookie:anonBrowser+'; __Host-zs_app_session='+'x'.repeat(43),'x-zs-request':'1'},undefined,deniedEnv)).status===403,'forged session fails before D1');
+   check(forbiddenDbCalls===0,'invalid callback or forged cookie has no D1 access');
    const withoutKey=(p,method='GET',headers={},body,e=initEnv)=>{const h={...headers};delete h['x-setup-authorization'];return gatewayCall(p,method,h,body,e)};
    check((await withoutKey('setup/status','GET',{})).status===403,'anonymous setup API rejected');
    check((await gatewayCall('auth/session','GET',outsider)).status===403,'existing nonowner session refused');
    const h=await login(owner,gatewayCall);
+   check((await gatewayCall('auth/session','GET',h,undefined,{...initEnv,APP_NATIVE_BFF_DB:{prepare:()=>({bind:()=>({first:async()=>({marker:spec.stageMarker})})}),batch:async()=>[]}})).status===403,'client bootstrap header remains refused');
+   const noBootstrap={...h};delete noBootstrap['x-setup-authorization'];
+   let wrongMarkerCalls=0;const wrongMarkerDb={prepare(q){wrongMarkerCalls++;return {bind:()=>({first:async()=>q.includes('pragma_table_list')?null:{marker:spec.stageMarker}})}},batch(){throw Error('no write')}};
+   check((await gatewayCall('auth/session','GET',noBootstrap,undefined,{...initEnv,APP_NATIVE_BFF_DB:wrongMarkerDb})).status===503&&wrongMarkerCalls===2,'wrong D1 marker fails for authenticated owner');
    const admin={operationId:'PROD-FIXTURE-ADMIN-01',expectedGeneration:0,displayName:'架空管理者',nameKana:'カクウ'};
    const opening={operationId:'PROD-FIXTURE-OPENING-01',expectedGeneration:1,openingDate:'2026-12-01',amountYen:0};
    check((await call('setup/admin','POST',h,admin,{...env,ZS_APP_PRODUCTION_SETUP_MODE:undefined})).status===404,'default-off setup');
