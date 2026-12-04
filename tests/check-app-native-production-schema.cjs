@@ -133,7 +133,6 @@ function fixture({quotaMissing=false,quotaHigh=false,unknown=false,wrongTarget=f
   assert.equal(x.batches.slice(before).flat().filter(b=>b.sql===probeSql).length,0);
   assert.equal(x.writes(),1);
  });
-
  // GEN35: pinned historical proof and a bounded empty-database inspection
  // plan. Mock GitHub/GraphQL and real SQLite only; no live NO_DATA bypass.
  {
@@ -188,9 +187,9 @@ function fixture({quotaMissing=false,quotaHigh=false,unknown=false,wrongTarget=f
   // The real adapter refuses arbitrary targets even with a valid-looking
   // run and fabricated success callbacks. Production identifiers are never
   // embedded as fixtures to force the positive path.
-  const fixtureEnv={...env,GITHUB_SHA:'a'.repeat(40),ZS_APP_PROD_EXPECTED_SHA:'a'.repeat(40),GITHUB_REPOSITORY:'hitoriojisan52/zenryoku-smash-staging',GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_RUN_ATTEMPT:'1',ZS_APP_PROD_FREE_CONFIRMED:'true',ZS_APP_PROD_SCOPE_CONFIRMED:'true',ZS_APP_PROD_INITIALIZATION_APPROVAL:'production-initialization-deploy',GITHUB_TOKEN:'t'.repeat(48),ZS_APP_PROD_ANALYTICS_TOKEN:'t'.repeat(48)};
+  const fixtureEnv={...env,GITHUB_SHA:'a'.repeat(40),ZS_APP_PROD_EXPECTED_SHA:'a'.repeat(40),GITHUB_REPOSITORY:'hitoriojisan52/zenryoku-smash-staging',GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_RUN_ATTEMPT:'1',ZS_APP_PROD_FREE_CONFIRMED:'true',ZS_APP_PROD_SCOPE_CONFIRMED:'true',ZS_APP_PROD_INITIALIZATION_APPROVAL:'production-initialization-read-evidence',GITHUB_TOKEN:'t'.repeat(48),ZS_APP_PROD_ANALYTICS_TOKEN:'t'.repeat(48)};
   let unapprovedCalls=0;const never=async()=>{unapprovedCalls++;throw Error('unexpected external call')};
-  assert.throws(()=>e.createInitialReadEvidence({env:fixtureEnv,target:{accountId:fixtureEnv.ZS_APP_PROD_ACCOUNT_ID,workerId:'c'.repeat(32),databaseId:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'},plan,guard:{verify:never},fetcher:never,githubFetcher:never,proveMain:never,readSurface:never,clock:()=>date}),/INITIAL_SCOPE/);
+  assert.throws(()=>e.createInitialReadEvidence({env:fixtureEnv,target:{accountId:fixtureEnv.ZS_APP_PROD_ACCOUNT_ID,workerId:'c'.repeat(32),databaseId:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'},plan,guard:{verifyInitialRead:never},fetcher:never,githubFetcher:never,proveMain:never,readSurface:never,clock:()=>date}),/INITIAL_SCOPE/);
   assert.equal(unapprovedCalls,0);
   // Mock only the private target commitment, never actual production IDs
   // or a live permit. Exercise the real exact-path read adapter with SQLite
@@ -206,7 +205,7 @@ function fixture({quotaMissing=false,quotaHigh=false,unknown=false,wrongTarget=f
     const calls=[];let scopeCount=0,sqlCount=0,surfaceCount=0;
     const inspect=e.createInitialReadEvidence({env:fixtureEnv,target:fixtureTarget,plan,clock:()=>date,
      proveMain:async rev=>rev===fixtureEnv.GITHUB_SHA,
-     guard:{verify:async scope=>{assert.equal(scope.operation,'closed-version-create');assert.deepEqual(scope.target,fixtureTarget);scopeCount++;return bad!=='scope'||scopeCount<3}},
+     guard:{verifyInitialRead:async scope=>{assert.equal(scope.operation,'initial-read-evidence');assert.deepEqual(scope.target,fixtureTarget);scopeCount++;return bad!=='scope'||scopeCount<3}},
      readSurface:async()=>{calls.push('surface');surfaceCount++;return {...fixtureTarget,evidence:'never-deployed-version-inventory',empty:true,publicEnabled:bad==='surface'||bad==='postsurface'&&surfaceCount>1,previewEnabled:false,routesEmpty:true,cronEmpty:true}},
      githubFetcher:async(url,o)=>{assert.equal(o.method,'GET');assert.equal(o.redirect,'manual');
       const i=e.historical.findIndex(h=>url.endsWith('/actions/runs/'+h.id)||url.endsWith('/actions/runs/'+h.id+'/jobs?per_page=100'));

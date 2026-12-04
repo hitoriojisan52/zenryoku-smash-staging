@@ -55,6 +55,31 @@ const run={id:runId,workflow_id:workflowId,run_number:runNumber,run_attempt:1,ev
   const deps={env:options.env??env,event:options.event??event,fetcher,clock:()=>clock,proveMain:async()=>!options.stale||++proofs<2};
   return {deps,calls};
  };
+ {
+  const readOp='initial-read-evidence',readApproval='production-initialization-read-evidence';
+  const readPermit={...permit,operation:readOp,approval:readApproval};
+  const readComment={...comment,user:{...comment.user,id:357278270},body:JSON.stringify(readPermit)};
+  const readEnv={...env,ZS_APP_PROD_INITIALIZATION_APPROVAL:readApproval};
+  const readEvent={...event,inputs:{...event.inputs,operation:readOp,approval:readApproval}};
+  const args={env:readEnv,event:readEvent,comment:readComment};
+  throws(()=>parsePermit({...readComment,user:comment.user},id,now),/APPROVAL_RECORD/);
+  throws(()=>parsePermit({...readComment,body:JSON.stringify({...readPermit,approval})},id,now),/PERMIT/);
+  const gRead=await createExecutionGuard(fixture(args).deps),scope={operation:readOp,target};
+  eq(await gRead.verifyPreparation({operation:readOp,targetHash:permit.targetHash}),true);
+  eq(await gRead.verifyInitialRead(scope),true);
+  await reject(()=>gRead.consume(scope),/READ_ONLY/);
+  await reject(()=>gRead.verify({operation:versionOperation,target}),/TARGET_SCOPE/);
+  await reject(()=>gRead.verifyPublicationSchema({target}),/TARGET_SCOPE/);
+  await reject(()=>gRead.verifyInitialRead({operation:readOp,target:{...target,workerId:'d'.repeat(32)}}),/TARGET_SCOPE/);
+  const edited=await createExecutionGuard(fixture({...args,edited:true}).deps);
+  await reject(()=>edited.verifyInitialRead(scope),/APPROVAL_RECORD/);
+  const regular=await createExecutionGuard(fixture().deps);
+  await reject(()=>regular.verifyInitialRead(scope),/READ_ONLY/);
+  const {choose}=require('../scripts/app-native-production-initialization-workflow.cjs');
+  const actorEnv={...readEnv,GITHUB_ACTOR_ID:'357278270',GITHUB_ACTOR:'hitoriojisan52'},actorEvent={...readEvent,sender:{id:357278270,login:'hitoriojisan52'}};
+  eq(choose(actorEnv,actorEvent),require('../scripts/app-native-production-initialization-evidence.cjs').createConfirmedInitialReadEvidenceExecutor);
+  for(const inputs of [{owner_ready:'true'},{witness_record:'1'},{closure_record:'2'}])throws(()=>choose(actorEnv,{...actorEvent,inputs:{...actorEvent.inputs,...inputs}}),/WORKFLOW_NO_GO_SCOPE/);
+ }
  let f=fixture(),g=await createExecutionGuard(f.deps);
  await reject(()=>g.verify({target,operation:versionOperation}),/TARGET_SCOPE/);
  await reject(()=>g.verifyPreparation({operation:versionOperation,targetHash:permit.targetHash}),/TARGET_SCOPE/);

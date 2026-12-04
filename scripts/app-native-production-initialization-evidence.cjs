@@ -126,10 +126,10 @@ function createInitialReadEvidence({env,target,plan,guard,fetcher=fetch,githubFe
  const {createReadOnlyFetch,verifyEmptyPages}=require('./app-native-production-initialization-inspect.cjs');
  const expected=verifyPlan(plan),account=env?.ZS_APP_PROD_ACCOUNT_ID,revision=env?.GITHUB_SHA;
  if(!/^[a-f0-9]{32}$/.test(account||'')||!/^([a-f0-9]{40})$/.test(revision||'')||revision!==env.ZS_APP_PROD_EXPECTED_SHA||
-    env.GITHUB_REPOSITORY!==repo||env.GITHUB_REF!=='refs/heads/main'||env.GITHUB_EVENT_NAME!=='workflow_dispatch'||env.GITHUB_RUN_ATTEMPT!=='1'||env.ZS_APP_PROD_FREE_CONFIRMED!=='true'||env.ZS_APP_PROD_SCOPE_CONFIRMED!=='true'||env.ZS_APP_PROD_INITIALIZATION_APPROVAL!=='production-initialization-deploy'||
+    env.GITHUB_REPOSITORY!==repo||env.GITHUB_REF!=='refs/heads/main'||env.GITHUB_EVENT_NAME!=='workflow_dispatch'||env.GITHUB_RUN_ATTEMPT!=='1'||env.ZS_APP_PROD_FREE_CONFIRMED!=='true'||env.ZS_APP_PROD_SCOPE_CONFIRMED!=='true'||env.ZS_APP_PROD_INITIALIZATION_APPROVAL!=='production-initialization-read-evidence'||
     !/^\S{20,500}$/.test(env.ZS_APP_PROD_BOOTSTRAP_TOKEN||'')||!/^\S{20,500}$/.test(env.ZS_APP_PROD_ANALYTICS_TOKEN||'')||!/^\S{20,500}$/.test(env.GITHUB_TOKEN||'')||
-    typeof guard?.verify!=='function'||[fetcher,githubFetcher,proveMain,readSurface,clock].some(x=>typeof x!=='function')||target?.accountId!==account||targetCommitment(target)!==targetHash)fail('INITIAL_SCOPE');
- const scope=Object.freeze({operation:'closed-version-create',target:Object.freeze({...target})});
+    typeof guard?.verifyInitialRead!=='function'||[fetcher,githubFetcher,proveMain,readSurface,clock].some(x=>typeof x!=='function')||target?.accountId!==account||targetCommitment(target)!==targetHash)fail('INITIAL_SCOPE');
+ const scope=Object.freeze({operation:'initial-read-evidence',target:Object.freeze({...target})});
  const quotaGate=createReadOnlyFetch(account,fetcher,plan);
  const fixed=boundedSchemaReadPlan(plan),url='https://api.cloudflare.com/client/v4/accounts/'+account+'/d1/database/'+target.databaseId+'/query';
  let attempted=false,phase=0;
@@ -138,7 +138,7 @@ function createInitialReadEvidence({env,target,plan,guard,fetcher=fetch,githubFe
   const started=clock(),day=iso(started).slice(0,10);
   const assertScope=async()=>{
    const n=clock();
-   if(!Number.isFinite(n)||n<started||n-started>300000||iso(n).slice(0,10)!==day||await proveMain(revision)!==true||(await guard.verify(scope))!==true)fail('INITIAL_SCOPE');
+   if(!Number.isFinite(n)||n<started||n-started>300000||iso(n).slice(0,10)!==day||await proveMain(revision)!==true||(await guard.verifyInitialRead(scope))!==true)fail('INITIAL_SCOPE');
    return true;
   };
   const checkSurface=async()=>{
@@ -147,7 +147,7 @@ function createInitialReadEvidence({env,target,plan,guard,fetcher=fetch,githubFe
   };
   const gh=async path=>{
    const r=await githubFetcher('https://api.github.com/repos/'+repo+path,{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+env.GITHUB_TOKEN,accept:'application/vnd.github+json','x-github-api-version':'2022-11-28'},signal:AbortSignal.timeout(15000)});
-   if(r?.ok!==true||r.redirected!==false)fail('HISTORY_READ');
+   if(r?.ok!==true||r.redirected!==false||r.headers?.get?.('link'))fail('HISTORY_READ');
    return r.json();
   };
   await assertScope();await checkSurface();
@@ -176,4 +176,39 @@ function createInitialReadEvidence({env,target,plan,guard,fetcher=fetch,githubFe
   return Object.freeze({state:'initial-only-read-evidence',revision,targetHash,schemaDigest,day,quota:q,rowsRead:schema.rowsRead,rowsWritten:0,currentSchemaVerified:true,currentBusinessRowsVerified:true,accountQuotaVerified:false,deploymentAllowed:false});
  };
 }
-module.exports={historical,targetHash,schemaDigest,verifyHistoricalEvidence,collectInitialQuotaEvidence,boundedSchemaReadPlan,verifyBoundedSchemaRead,createBoundedSchemaInspector,createInitialReadEvidence};
+// Actual read-only entrypoint. This operation cannot reach any version,
+// deployment, publication or DDL executor. No LINE/GAS secrets required.
+function createConfirmedInitialReadEvidenceExecutor({env,event,proveMain,fetcher=fetch,githubFetcher=fetch,clock=Date.now,report=()=>{}}={}){
+ if(env?.GITHUB_ACTOR_ID!=='357278270'||env.GITHUB_ACTOR!=='hitoriojisan52'||event?.sender?.id!==357278270||event.sender.login!=='hitoriojisan52'||event?.inputs?.operation!=='initial-read-evidence'||env.ZS_APP_PROD_INITIALIZATION_APPROVAL!=='production-initialization-read-evidence'||[proveMain,fetcher,githubFetcher,clock,report].some(x=>typeof x!=='function'))fail('INITIAL_SCOPE');
+ let attempted=false;
+ return async()=>{
+  if(attempted)fail('INITIAL_REPEAT_NO_RETRY');attempted=true;
+  const {createExecutionGuard,targetCommitment}=require('./app-native-production-initialization-execution.cjs');
+  const {createTransport}=require('./app-native-production-initialization-transport.cjs');
+  const {createReadOnlyFetch}=require('./app-native-production-initialization-inspect.cjs');
+  const {buildPlan}=require('./app-native-production-schema.cjs');
+  const guard=await createExecutionGuard({env,event,proveMain,fetcher:githubFetcher,clock});
+  const scope={operation:'initial-read-evidence',targetHash};
+  await guard.verifyPreparation(scope);
+  const plan=buildPlan();verifyPlan(plan);
+  const account=env.ZS_APP_PROD_ACCOUNT_ID;
+  const gate=createReadOnlyFetch(account,fetcher,plan);
+  // Transport can only issue GET requests here. SQL and GraphQL are only
+  // available to the separately fixed bounded read adapter.
+  const transport=createTransport(env,'inspect',{fetcher:async(url,o)=>{
+   if(o?.method!=='GET'||o.body!==undefined)fail('INITIAL_HTTP_SCOPE');
+   return gate.read(url,o);
+  },proveMain,now:clock,report});
+  const first=await transport.surface();
+  const target={accountId:account,workerId:first.workerId,databaseId:first.databaseId};
+  if(targetCommitment(target)!==targetHash)fail('TARGET');
+  let used=false;
+  const run=createInitialReadEvidence({env,target,plan,guard,fetcher,githubFetcher,proveMain,clock,
+   readSurface:async()=>{if(!used){used=true;return first}return transport.surface()}});
+  const result=await run();
+  if(result.state!=='initial-only-read-evidence'||result.rowsWritten!==0||result.deploymentAllowed!==false)fail('INITIAL_READ_UNVERIFIED');
+  // Only aggregate consumption and fixed state, no raw schema or IDs.
+  return Object.freeze({state:result.state,targetHash,schemaDigest,day:result.day,rowsRead:result.rowsRead,rowsWritten:0,d1State:result.quota.d1.state,workerState:result.quota.worker.state,currentSchemaVerified:true,currentBusinessRowsVerified:true,accountQuotaVerified:false,deploymentAllowed:false,publicationAllowed:false,generalReleaseAllowed:false,registrationVerified:false,routeMutationPerformed:false});
+ };
+}
+module.exports={historical,targetHash,schemaDigest,verifyHistoricalEvidence,collectInitialQuotaEvidence,boundedSchemaReadPlan,verifyBoundedSchemaRead,createBoundedSchemaInspector,createInitialReadEvidence,createConfirmedInitialReadEvidenceExecutor};

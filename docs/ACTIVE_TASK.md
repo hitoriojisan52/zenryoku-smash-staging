@@ -1,18 +1,8 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
-- **PROD-RESUME-20261202 GEN37（#921候補）** — GEN36 `1f071283` の後続。初回限定の通常操作回数別D1計画予算、読取経路の書込拒否、初期設定UIのUTC日別読取回数記録/再読込・同一originタブ排他。サーバーのrequest-local meta監視を再利用。実測/アカウント全体の厳密上限ではない。Web Locks非対応時は停止、実機互換性未確認。全体D1予算の厳密保証、実行器結線、期限切れ復旧、独立評価は未完。実本番操作なし。
+- **PROD-RESUME-20261202 GEN40（#921）** — #924統合済みmain `4b35464c` を合流し重複読取処理・試験はmain版を採用。GEN37認証・予算候補4ファイルのblobを維持。実読取run47304121876/job144942698160成功、478read/0write、両NO_DATA、空業務DB・schema一致、未配備維持（#517 comment7407157548）。旧permit/SQL再実行禁止。配備ゲートの結線・日予算保証と期限切れ復旧・独立評価未完。モニタリング停止維持。
 
-- **PROD-RESUME-20261202 GEN36（#921候補）** — GEN35 head `512aebff` を再利用。初回専用の対象固定・既存個別permit検証・隔離確認・真正NO_DATA・過去run/job照合・限定SQLの一貫読取アダプター（変異許可なし）。通常経路未変更、日累積予算・期限切れ復旧・実行器への結線と独立評価は未完。未承認対象拒否回帰追加。実環境アクセス/本番変更なし。
-
-- **PROD-RESUME-20261202 GEN35（#921 初回証拠の実装候補）** — 基準 `d5098d7c`、前候補 `4ce7bae4`、GEN34実Pages0・両Analytics真正NO_DATA確認済み、旧要求再送禁止。CP111/GEN6固定run/job・schema digest照合、過去証拠と現在証拠を分離、現在確認は上限付きSQL候補と2048read/0write応答計測、厳密なNO_DATA/実測型を導入。通常ゲート変更なし、実行器未結線、日合計予算/単回permit/期限復旧/独立評価が残る。本番SQL/変異なし。
-
-- **PROD-RESUME-20261202 GEN34（#921最新main追従）** — 基準 `d5098d7c`、前候補 `c913c3ac` CI2/2・GEN32独立保全済。#923の読取診断修正を維持し#921の認証・D1制御候補3実ファイルを合流。#789読取要求7406047164/run47298281994は結果待ち、再送禁止。通常ゲート/権限/30分/排他/個別permit維持。日予算/NO_DATA例外結線/独立評価未完、本番変異不可。
-
-- **PROD-RESUME-20261202 GEN31（#921追従）** — 最新main `9ac0879e` の #922 読取専用診断を維持し、認証候補 `996e6ced` と合流。GEN30実Pages読取は権限不足で停止、旧run再送禁止。最小読取権限の別承認が必要。通常ゲート/実本番/公開/権限不変。残：最新CI/独立保存・認証独立評価・日予算の実行計画とNO_DATA例外結線。
-
-- **PROD-RESUME-20261202 GEN27（#921継続候補）** — 基準 `98bedaf7`、前候補 `7a2d46b4` CI2/2、独立保存済。初期化専用のDB応答meta確認・request内256 reads/64 writes/32 statements停止、既存schemaの認証記録上限8・原子拒否、HKDF鍵分離、再送/欠測/超過の追加回帰。実D1日合計の保証でない。全資源照合・計画予算の結線・例外実行器・期限復旧・独立評価が未完、本番変異不可。
-
-- **PROD-RESUME-20261202 GEN26（初回NO_DATA対策・追加承認済）** — [#517 承認](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7404491283)、基準 `98bedaf7`、専用 `fix/prod-init-owner-before-d1-gen26-20261204`。初期化専用OIDCの匿名D1消費を抑える候補（暗号化短期state/PKCE、指定LINE本人確認後の既存schema原子batch、署名相当のsession admission、通常BFF不変）。旧70%/NO_DATA/排他/個別permit維持。本番配備不可、CI/独立評価・D1予算/全資源照合・期限切れ復旧・初回限定例外結線が残る。旧run/特例/permit再送禁止。
+- **PROD-RESUME-20261202 GEN38（初回限定読取実行・監視予約停止）** — #921 GEN35/36の読取ライブラリを再利用した独立候補。既存manual Environment workflowに `initial-read-evidence` / `production-initialization-read-evidence` の専用単回permitを追加。真正NO_DATA・隔離・最新main・固定過去run・限定SQL・0write・2048計画/応答制限を満たす場合のみ実読取。通常quotaゲート、既存配備操作、既存schema/認証は変更しない。実行前に個別permit・CI/保全/排他を確認。旧run/特例再使用禁止、結果不明非再送。本番変異不可。ユーザー指示で予約停止、直接チャット継続。
 
 - **PROD-RESUME-20261202 GEN33** — Pages Read 設定完了報告 #517 comment7405952518。公式Pages APIのper_page上限10に修正、初回限定NO_DATA検討用の読取診断では真正D1 NO_DATAの時のみWorker analyticsを一度確認して停止。通常collectQuota/SQL/本番変異gateは変更なし。CI・独立保全・main確認後、既存読取経路で新しい診断を一度実証。#921は別候補、日予算/例外結線未完成。
 
