@@ -25,7 +25,7 @@ function verifyRequests(comments,req){
  if(!Array.isArray(comments)||comments.length>=100||comments.some(x=>!pos(x?.id))||new Set(comments.map(x=>x.id)).size!==comments.length)fail('REQUEST_INVENTORY');
  const current=comments.find(x=>x.id===req.requestId);
  if(!current||current.issue_url!=='https://api.github.com/repos/'+repo+'/issues/'+issue||current.user?.id!==ownerId||current.user?.login!==owner||current.author_association!=='OWNER'||current.body!==command(req.operation,req.revision)||current.created_at!==req.created||current.updated_at!==req.created||current.minimized===true)fail('REQUEST_CHANGED');
- if(comments.some(x=>x.id<req.requestId&&x.user?.id===ownerId&&x.body===command(req.operation,req.revision)))fail('REQUEST_REPEAT');
+ if(comments.some(x=>x.id<req.requestId&&x.user?.id===ownerId&&(x.body===command(req.operation,req.revision)||req.operation===operations.reconcile&&/^ZS_ACTIONS_READONLY_V1 production-initialization-ack-reconcile [0-9a-f]{40}$/.test(x.body||''))))fail('REQUEST_REPEAT');
  return true;
 }
 function verifyRuns(b,req){
