@@ -69,7 +69,7 @@ function fixture({quotaMissing=false,quotaHigh=false,unknown=false,wrongTarget=f
     const path=url.slice(accountRoot.length);
     if(o.method==='GET'){
      if(path==='/workers/workers?page=1&per_page=100')return ok([worker],page);
-     if(path==='/pages/projects?page=1&per_page=100')return ok([],{page:1,count:0,total_count:0,total_pages:0,per_page:100});
+     if(path==='/pages/projects?page=1&per_page=10')return ok([],{page:1,count:0,total_count:0,total_pages:0,per_page:10});
      if(path==='/workers/workers/'+wid)return ok(worker);
      if(path==='/workers/subdomain')return ok({subdomain:spec.subdomain});
      if(path==='/d1/database?page=1&per_page=100')return ok([meta],page);
@@ -95,7 +95,8 @@ function fixture({quotaMissing=false,quotaHigh=false,unknown=false,wrongTarget=f
    }else{
     const code={'d1-missing':/NO_DATA/,'d1-high':/QUOTA/,'worker-missing':/WORKER_NO_DATA/,'worker-high':/WORKER_RESERVE/,schema:/SCHEMA_MISMATCH/,lost:/READ_UNAVAILABLE/}[variant];
     await assert.rejects(run(),code);
-    assert.deepEqual(analytics,variant.startsWith('d1')?['d1']:['d1','worker']);
+    assert.deepEqual(analytics,variant==='d1-high'?['d1']:['d1','worker']);
+    if(variant==='d1-missing'){assert.ok(events.some(([e])=>e==='D1_ANALYTICS_NO_DATA'));assert.ok(events.some(([e])=>e==='WORKER_ANALYTICS_OBSERVED'));}
     assert.equal(batches.length,['schema','lost'].includes(variant)?1:0);
     assert.ok(!events.some(([e])=>e==='INFRASTRUCTURE_VERIFIED_ONLY'));
    }
