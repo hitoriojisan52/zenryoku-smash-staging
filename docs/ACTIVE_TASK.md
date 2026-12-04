@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **PROD-RESUME-20261202 GEN43（#921候補）** — GEN42承認 comment7408973608。失効済未配備の同一main初版に対し、新しい個別recover-closed-version permit＋成功済み初版HMAC/完全inventory/期限/DB空・D1実測/Pages0を照合し、deploy=false新規版を1回だけ追加する候補。旧版保持、復旧版v2 witnessは旧版hashを束縛、後続は2件完全inventoryから新版のみ選択。既存1版経路・通常ゲート維持。実配備なし、CI/回帰/独立評価が必要。モニタリング停止維持。
+
 - **PROD-RESUME-20261202 GEN41（#921 統合回帰）** — 実D1通常reserve＋Worker真正NO_DATAの候補を、架空対象pin・metadata境界のfixture、実permit guard・SQLite・模擬HTTPで一貫検証。版作成→非公開配備→公開→期限経過後保護閉鎖→閉鎖コード置換、Pages存在、activate/publish期限不足・再送拒否。欠測を固定状態でログに残す。未配備の失効版から新たな初回版を作り直す処理は現行単一初版条件では不可。既存版/資源の削除・再作成、条件緩和は禁止。将来必要な場合は読取照合と新しい復旧仕様・個別承認が必要。独立AI評価未実施。本番変更なし・監視停止維持。
 
 - **PROD-RESUME-20261202 GEN40（#921 Worker-only候補）** — 実診断run47305773623でD1通常reserve通過、WorkerだけNO_DATA。承認済み初回限定Worker計画予算を、実D1通常ゲート・固定対象・閉鎖状態・Pages0・既存個別permit・期限/最新mainと結線する候補。通常・D1 NO_DATA・legacy経路を変更しない。欠測を0にしない。版作成/activate/publish候補の実行器に限定、実配備未承認。CI/独立評価・実機・全体予算/期限復旧確認が必要。

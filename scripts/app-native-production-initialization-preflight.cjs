@@ -36,7 +36,7 @@ async function collectQuota({account,token,fetcher=fetch,clock=Date.now,readD1=c
 // complete Pages isolation and the approved planned Worker budget.
 // No exception for D1 NO_DATA, missing permissions, malformed or high usage.
 const initialWorkerProofs=new WeakMap();
-const initialOperations=new Set(['closed-version-create','closed-version-deploy','publish-initialization']);
+const initialOperations=new Set(['closed-version-create','recover-closed-version','closed-version-deploy','publish-initialization']);
 function verifyOperationQuota(q,now,scope){
  const p=q&&initialWorkerProofs.get(q);
  if(!p)return verifyCombinedQuota(q,now);
@@ -50,7 +50,7 @@ async function collectInitialWorkerQuota({env,target,operation,guard,proveMain,r
  const {plannedInitialBudget}=require('./app-native-production-init-budget.cjs');
  const {buildPlan}=require('./app-native-production-schema.cjs');
  const {verifyEmptyPages}=require('./app-native-production-initialization-inspect.cjs');
- const revision=env?.GITHUB_SHA,account=env?.ZS_APP_PROD_ACCOUNT_ID,approval=operation==='publish-initialization'?'production-initialization-publish':'production-initialization-deploy';
+ const revision=env?.GITHUB_SHA,account=env?.ZS_APP_PROD_ACCOUNT_ID,approval=operation==='publish-initialization'?'production-initialization-publish':operation==='recover-closed-version'?'production-initialization-recover':'production-initialization-deploy';
  if(!initialOperations.has(operation)||env?.ZS_APP_PROD_INITIALIZATION_APPROVAL!==approval||env.GITHUB_ACTOR_ID!=='357278270'||env.GITHUB_ACTOR!=='hitoriojisan52'||env.GITHUB_REPOSITORY!=='hitoriojisan52/zenryoku-smash-staging'||env.GITHUB_EVENT_NAME!=='workflow_dispatch'||env.GITHUB_REF!=='refs/heads/main'||env.GITHUB_RUN_ATTEMPT!=='1'||!/^[a-f0-9]{40}$/.test(revision||'')||revision!==env.ZS_APP_PROD_EXPECTED_SHA||env.ZS_APP_PROD_FREE_CONFIRMED!=='true'||env.ZS_APP_PROD_SCOPE_CONFIRMED!=='true'||target?.accountId!==account||targetCommitment(target)!==confirmedTarget||typeof guard?.verify!=='function'||[proveMain,readSurface,fetcher,clock].some(v=>typeof v!=='function'))fail('INITIAL_WORKER_SCOPE');
  const scope=Object.freeze({operation,target:Object.freeze({...target})});
  const token=env.ZS_APP_PROD_ANALYTICS_TOKEN;
@@ -66,7 +66,7 @@ async function collectInitialWorkerQuota({env,target,operation,guard,proveMain,r
   const s=await readSurface();
   if(s?.workerId!==target.workerId||s.databaseId!==target.databaseId||s.publicEnabled!==false||s.previewEnabled!==false||s.routesEmpty!==true||s.cronEmpty!==true||
      operation==='closed-version-create'&&(s.empty!==true||s.evidence!=='never-deployed-version-inventory')||
-     operation==='closed-version-deploy'&&(s.empty!==false||s.evidence!=='closed-version-inventory')||
+     ['closed-version-deploy','recover-closed-version'].includes(operation)&&(s.empty!==false||s.evidence!=='closed-version-inventory')||
      operation==='publish-initialization'&&(s.empty!==false||!s.settings||!Array.isArray(s.secrets)))fail('INITIAL_WORKER_SURFACE');
   await verifyEmptyPages({account,token:env.ZS_APP_PROD_BOOTSTRAP_TOKEN,fetcher});
   const budget=plannedInitialBudget();
