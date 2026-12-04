@@ -1,5 +1,6 @@
 /** Dedicated new business validation Worker. Auth-only until separate approval. */
 import {handleAppNativeWorker,receiptLegacyCloseStage,financeRecoveryStage,receiptOptionalStage} from './auth-bff.mjs';
+import {lineLastAccessEnabled} from './member-last-access.mjs';
 import releasePolicy from './tournament-entry-release-policy.cjs';
 import {entryLaunchTarget,entryPageSelection,entryRegistrationSelection} from './tournament-entry-navigation.mjs';
 const {entryReleasePaused,entryReleaseEnvironment,ENTRY_PAUSED_HTML}=releasePolicy;
@@ -48,7 +49,8 @@ export async function handleBusinessStage(req,env,options={}){
    if(devEnabled){const tables=await env.APP_NATIVE_BFF_DB.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type='table' AND name IN ('app_developer_accounts','app_developer_switches')").first();if(tables?.n!==2)return reply(503,{ok:false,error:'unavailable'});}
    if(pinEnabled){const t=await env.APP_NATIVE_BFF_DB.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type='table' AND name IN ('app_developer_pin_state','app_developer_pin_events')").first();if(t?.n!==2)return reply(503,{ok:false,error:'unavailable'});}
    if(masterEnabled){const k=await env.APP_NATIVE_BFF_DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='app_developer_master_credentials'").first();if(k?.name!=='app_developer_master_credentials')return reply(503,{ok:false,error:'unavailable'});}
-   return reply(200,{ok:true,service:scheduleOnly?'business-stage-schedule':setupOnly?'business-stage-setup-only':'business-stage-auth-only',d1:true,businessEnabled:false,setupEnabled:false,scheduleEnabled:scheduleOnly,...(longEnabled?{longSessionEnabled:true}:{}),...(devEnabled?{developerEnabled:true}:{}),...(pinEnabled?{developerPinEnabled:true}:{}),...(masterEnabled?{developerMasterEnabled:true}:{})});
+   const lastAccess=!!(scheduleOnly&&lineLastAccessEnabled(env)&&(await env.APP_NATIVE_BFF_DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='app_member_last_access'").first())?.name==='app_member_last_access');
+   return reply(200,{ok:true,...(lastAccess?{lastAccessEnabled:true}:{}),service:scheduleOnly?'business-stage-schedule':setupOnly?'business-stage-setup-only':'business-stage-auth-only',d1:true,businessEnabled:false,setupEnabled:false,scheduleEnabled:scheduleOnly,...(longEnabled?{longSessionEnabled:true}:{}),...(devEnabled?{developerEnabled:true}:{}),...(pinEnabled?{developerPinEnabled:true}:{}),...(masterEnabled?{developerMasterEnabled:true}:{})});
   }
   // Initial provisioning is retired. No HTTP path to it is mounted.
   // Strip exactly the known ChatGPT attribution, only on the public GET entry.

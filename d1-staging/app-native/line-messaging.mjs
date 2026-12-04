@@ -1,3 +1,4 @@
+import {queueLastAccess} from './member-last-access.mjs';
 /** LINE Messaging API read-only B/C replies. Disabled until the dedicated bot
  * is attested to be in the same provider as the existing validation LIFF.
  * Separate Messaging API credentials; no browser token or caller role accepted.
@@ -205,6 +206,7 @@ export async function handleLineWebhook(req,env,{fetchImpl=fetch,clock=()=>new D
     const m=await env.APP_NATIVE_BFF_DB.prepare('SELECT active FROM members WHERE line_user_id=? AND active=1').bind(sub).first();if(!m)throw Error('forbidden');text='👥 参加者一覧はこちら\nhttps://liff.line.me/'+(participantTallId(env)||'2012771887-50YzlwL5?entry=participants');
    }else text=await readLineParticipants(env.APP_NATIVE_BFF_DB,sub,now);
    if(!validText(text))text=ERROR;
+   else if((normal||smash||entry||dev)&&text!==ERROR&&text!==DENIED)queueLastAccess(env,{db:env.APP_NATIVE_BFF_DB,subject:sub,memberBinding:null,now,waitUntil,line:true});
   }catch(err){text=['forbidden','schedule_read_forbidden','schedule_read_unauthenticated'].includes(err?.code||err?.message)?DENIED:ERROR;}
   // A provider reply token is single-use. Never retry an ambiguous send or
   // fall back to push. Unknown/expired deliveries can be requested again by user.

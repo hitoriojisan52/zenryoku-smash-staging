@@ -225,6 +225,7 @@ jobs:
           node tests/check-receipt-management-deployment.cjs
           node tests/check-app-native-business-stage.cjs
           node tests/check-unified-audit-history.cjs
+          node tests/check-member-last-access.cjs
           node tests/check-native-attendance-ui.cjs
           node tests/check-native-error-ui.cjs
           node tests/check-app-native-match-fixture.cjs
@@ -501,7 +502,7 @@ jobs:
           # One read-only observation, within the existing ordinary quota/target gate.
           ZS_RECEIPT_RECOVERY_DIAGNOSE: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'receipt-safe-recovery-20261203:') && 'receipt-safe-recovery-20261203' || '' }}
           GH_TOKEN: ${{ env.ZS_APP_STAGE_OPTIONAL_RECEIPT == '20261203-optional-receipt-approved' && github.token || '' }}
-          ZS_APP_STAGE_ANALYTICS_TOKEN: ${{ (env.ZS_APP_STAGE_ENTRY_UPGRADE == '20261130-entry-upgrade-approved' || env.ZS_APP_STAGE_ENTRY_HEADROOM == 'approved-smash-pool-fix-deploy-20261201' || env.ZS_APP_STAGE_ENTRY_HEADROOM == 'approved-post-upload-witness-recovery-20261204' || env.ZS_APP_STAGE_ENTRY_HEADROOM == 'approved-899-repair-deploy-20261204' || env.ZS_APP_STAGE_RECEIPT_RECOVERY_V2 == '20261203-receipt-recovery-v2-approved' || env.ZS_APP_STAGE_RECEIPT_LEGACY_CLOSE == '20261203-receipt-legacy-close-approved' || env.ZS_APP_STAGE_FINANCE_RECOVERY == '20261203-finance-recovery-approved' || env.ZS_APP_STAGE_OPTIONAL_RECEIPT == '20261203-optional-receipt-approved') && secrets.ZS_APP_STAGE_ANALYTICS_TOKEN || '' }}
+          ZS_APP_STAGE_ANALYTICS_TOKEN: ${{ (env.ZS_APP_STAGE_ENTRY_UPGRADE == '20261130-entry-upgrade-approved' || env.ZS_APP_STAGE_ENTRY_HEADROOM == 'approved-smash-pool-fix-deploy-20261201' || env.ZS_APP_STAGE_ENTRY_HEADROOM == 'approved-post-upload-witness-recovery-20261204' || env.ZS_APP_STAGE_ENTRY_HEADROOM == 'approved-899-repair-deploy-20261204' || env.ZS_APP_STAGE_RECEIPT_RECOVERY_V2 == '20261203-receipt-recovery-v2-approved' || env.ZS_APP_STAGE_RECEIPT_LEGACY_CLOSE == '20261203-receipt-legacy-close-approved' || env.ZS_APP_STAGE_FINANCE_RECOVERY == '20261203-finance-recovery-approved' || env.ZS_APP_STAGE_OPTIONAL_RECEIPT == '20261203-optional-receipt-approved' || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-member-last-access-20261204:'))) && secrets.ZS_APP_STAGE_ANALYTICS_TOKEN || '' }}
         run: |
           if [ -n "$ZS_APP_STAGE_ENTRY_HEADROOM" ] || { [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ "$ZS_APP_STAGE_MODE" = update-schedule ]; }; then test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"; fi
           node scripts/app-native-business-stage.cjs "$ZS_APP_STAGE_MODE"
