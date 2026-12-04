@@ -80,7 +80,7 @@ function assertInitializationWindow(pack,now,stage){
 // exact initial package without storing its bindings, LINE data or secrets.
 // Only issue the witness after successful API readback; the later workflow
 // must independently verify its originating run, not accept arbitrary JSON.
-function buildVersionWitness({pack,revision,targetHash,versionId,seed,runId,predecessorVersionHash}={}){
+function buildVersionWitness({pack,revision,targetHash,versionId,seed,runId,predecessorVersionHash,earlierVersionHash}={}){
  const hex=(v,n)=>typeof v==='string'&&v.length===n&&/^[a-f0-9]+$/.test(v);
  if(!hex(revision,40)||!hex(targetHash,64)||!hex(pack?.digest,64)||typeof versionId!=='string'||!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(versionId)||!Number.isSafeInteger(runId)||runId<1||!/^[A-Za-z0-9_-]{43,128}$/.test(seed||''))stop('VERSION_WITNESS');
  assertInitializationWindow(pack,pack.window.from*1000,'create');
@@ -89,12 +89,13 @@ function buildVersionWitness({pack,revision,targetHash,versionId,seed,runId,pred
  if(moduleDigest!==pack.digest)stop('VERSION_WITNESS_PACKAGE');
  const versionHash=hash('zs-prod-version-v1\n'+versionId);
  if(predecessorVersionHash!==undefined&&(!hex(predecessorVersionHash,64)||predecessorVersionHash===versionHash))stop('VERSION_WITNESS_PREDECESSOR');
- const witness={kind:predecessorVersionHash===undefined?'zs-prod-closed-version-witness-v1':'zs-prod-recovered-version-witness-v2',revision,targetHash,runId,versionHash,packageDigest:pack.digest,window:{from:pack.window.from,until:pack.window.until},...(predecessorVersionHash===undefined?{}:{predecessorVersionHash})};
+ if(earlierVersionHash!==undefined&&(!hex(earlierVersionHash,64)||!hex(predecessorVersionHash,64)||earlierVersionHash===versionHash||earlierVersionHash===predecessorVersionHash))stop('VERSION_WITNESS_PREDECESSOR');
+ const witness={kind:earlierVersionHash!==undefined?'zs-prod-recovered-version-witness-v3':predecessorVersionHash===undefined?'zs-prod-closed-version-witness-v1':'zs-prod-recovered-version-witness-v2',revision,targetHash,runId,versionHash,packageDigest:pack.digest,window:{from:pack.window.from,until:pack.window.until},...(predecessorVersionHash===undefined?{}:{predecessorVersionHash}),...(earlierVersionHash===undefined?{}:{earlierVersionHash})};
  const commitment=crypto.createHmac('sha256',seed).update('zs-prod-version-witness-v1\n'+JSON.stringify(witness)+'\n'+JSON.stringify(pack.metadata)).digest('hex');
  return Object.freeze({...witness,commitment});
 }
 function verifyVersionWitness(witness,input){
- const expected=buildVersionWitness({...input,predecessorVersionHash:witness?.predecessorVersionHash});
+ const expected=buildVersionWitness({...input,predecessorVersionHash:witness?.predecessorVersionHash,earlierVersionHash:witness?.earlierVersionHash});
  if(!witness||Object.keys(witness).length!==Object.keys(expected).length||Object.keys(expected).some(k=>k==='window'?witness.window?.from!==expected.window.from||witness.window?.until!==expected.window.until||Object.keys(witness.window).length!==2:witness[k]!==expected[k]))stop('VERSION_WITNESS_MISMATCH');
  return true;
 }
@@ -102,8 +103,9 @@ function verifyVersionWitness(witness,input){
 // A separate successful-run readback is still required before publication.
 function buildActivationWitness({versionWitness,deploymentHash,seed,runId}={}){
  const hex=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
- if(!['zs-prod-closed-version-witness-v1','zs-prod-recovered-version-witness-v2'].includes(versionWitness?.kind)||!hex(versionWitness.commitment)||!hex(deploymentHash)||!Number.isSafeInteger(runId)||runId<=versionWitness.runId||!/^[A-Za-z0-9_-]{43,128}$/.test(seed||''))stop('ACTIVATION_WITNESS');
- const value={kind:'zs-prod-closed-activation-witness-v1',versionWitness:structuredClone(versionWitness),deploymentHash,runId};
+ const third=versionWitness?.kind==='zs-prod-recovered-version-witness-v3';
+ if(!['zs-prod-closed-version-witness-v1','zs-prod-recovered-version-witness-v2','zs-prod-recovered-version-witness-v3'].includes(versionWitness?.kind)||!hex(versionWitness.commitment)||!hex(deploymentHash)||!Number.isSafeInteger(runId)||(third?runId!==versionWitness.runId:runId<=versionWitness.runId)||!/^[A-Za-z0-9_-]{43,128}$/.test(seed||''))stop('ACTIVATION_WITNESS');
+ const value={kind:third?'zs-prod-closed-activation-witness-v2':'zs-prod-closed-activation-witness-v1',versionWitness:structuredClone(versionWitness),deploymentHash,runId};
  return Object.freeze({...value,commitment:crypto.createHmac('sha256',seed).update('zs-prod-activation-witness-v1\n'+JSON.stringify(value)).digest('hex')});
 }
 function verifyActivationWitness(value,input){
