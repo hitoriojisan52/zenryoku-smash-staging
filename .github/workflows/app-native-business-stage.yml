@@ -1,5 +1,8 @@
 name: New app business-stage (schedule integration)
+run-name: ${{ (github.event_name == 'issue_comment' && github.event.action == 'created' && github.event.issue.number == 745 && github.event.issue.state == 'open' && !github.event.issue.pull_request && github.event.comment.user.id == 357278270 && github.event.comment.author_association == 'OWNER' && startsWith(github.event.comment.body, format('ZS_STAGE_D1_MISSING_APPROVAL_V1 {0} ', github.sha))) && format('ZS stage missing approval {0}', github.event.comment.id) || (github.event_name == 'issue_comment' && 'ZS stage ignored event') || 'New app business-stage (schedule integration)' }}
 on:
+  issue_comment:
+    types: [created]
   # Keep runtime inputs symmetric; PR-only tests and historical schema inputs need no new remote write.
   pull_request:
     branches: [main]
@@ -171,18 +174,23 @@ on:
         required: false
         type: string
         default: ''
+      quota_approval_id:
+        description: 'Optional exact #745 approval comment ID for a stopped ordinary code-only deployment; fresh quota still checked'
+        required: false
+        type: string
+        default: ''
 permissions:
   contents: read
 concurrency:
   # PR checks are read-only; keep the existing shared lock for main deployments.
-  group: ${{ github.event_name == 'pull_request' && format('app-native-business-stage-pr-{0}', github.event.pull_request.number) || 'app-native-business-stage' }}
+  group: ${{ github.event_name == 'pull_request' && format('app-native-business-stage-pr-{0}', github.event.pull_request.number) || (github.event_name == 'issue_comment' && !(github.event_name == 'issue_comment' && github.event.action == 'created' && github.event.issue.number == 745 && github.event.issue.state == 'open' && !github.event.issue.pull_request && github.event.comment.user.id == 357278270 && github.event.comment.author_association == 'OWNER' && startsWith(github.event.comment.body, format('ZS_STAGE_D1_MISSING_APPROVAL_V1 {0} ', github.sha))) && format('app-native-business-stage-ignored-{0}', github.run_id)) || 'app-native-business-stage' }}
   cancel-in-progress: false
   queue: max
 jobs:
   offline-safety:
     outputs:
       quota_queue_only: ${{ steps.quota_queue_only.outputs.queue_only }}
-    if: github.event_name != 'push' || (!startsWith(github.event.head_commit.message, 'approved-d1-quota-preflight-20261130:') && !startsWith(github.event.head_commit.message, 'approved-d1-quota-preflight-20261130-analytics:') && !startsWith(github.event.head_commit.message, 'approved-cron-inspect-20261130:') && !startsWith(github.event.head_commit.message, 'approved-menu-rename-inspect-20261130:') && !startsWith(github.event.head_commit.message, 'approved-menu-rename-alias-recovery-20261130:') && !startsWith(github.event.head_commit.message, 'approved-smash-admin-pool-fix-inspect-20261201:') && !startsWith(github.event.head_commit.message, 'approved-entry-tka-row-headroom-20261201:') && !startsWith(github.event.head_commit.message, 'approved-smash-admin-state-exact-20261130:') && !startsWith(github.event.head_commit.message, 'approved-smash-admin-read-headroom-20261130:') && !startsWith(github.event.head_commit.message, 'approved-smash-admin-read-inspect-20261130:') && !startsWith(github.event.head_commit.message, 'approved-smash-runtime-inspect-20261130:'))
+    if: (github.event_name != 'issue_comment' || (github.event_name == 'issue_comment' && github.event.action == 'created' && github.event.issue.number == 745 && github.event.issue.state == 'open' && !github.event.issue.pull_request && github.event.comment.user.id == 357278270 && github.event.comment.author_association == 'OWNER' && startsWith(github.event.comment.body, format('ZS_STAGE_D1_MISSING_APPROVAL_V1 {0} ', github.sha)))) && (github.event_name != 'push' || (!startsWith(github.event.head_commit.message, 'approved-d1-quota-preflight-20261130:') && !startsWith(github.event.head_commit.message, 'approved-d1-quota-preflight-20261130-analytics:') && !startsWith(github.event.head_commit.message, 'approved-cron-inspect-20261130:') && !startsWith(github.event.head_commit.message, 'approved-menu-rename-inspect-20261130:') && !startsWith(github.event.head_commit.message, 'approved-menu-rename-alias-recovery-20261130:') && !startsWith(github.event.head_commit.message, 'approved-smash-admin-pool-fix-inspect-20261201:') && !startsWith(github.event.head_commit.message, 'approved-entry-tka-row-headroom-20261201:') && !startsWith(github.event.head_commit.message, 'approved-smash-admin-state-exact-20261130:') && !startsWith(github.event.head_commit.message, 'approved-smash-admin-read-headroom-20261130:') && !startsWith(github.event.head_commit.message, 'approved-smash-admin-read-inspect-20261130:') && !startsWith(github.event.head_commit.message, 'approved-smash-runtime-inspect-20261130:')))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -355,7 +363,7 @@ jobs:
           RECEIPT_PUBLIC_KEY: ${{ needs.receipt-discovery-key.outputs.public_key }}
         run: bash scripts/native-receipt-helper-discover.sh
   manual-new-business-stage-only:
-    if: always() && github.ref == 'refs/heads/main' && github.run_attempt == 1 && (github.event_name == 'workflow_dispatch' || github.event_name == 'push') && !startsWith(github.event.head_commit.message, 'approved-d1-quota-preflight-20261130:') && !startsWith(github.event.head_commit.message, 'approved-d1-quota-preflight-20261130-analytics:') && !startsWith(github.event.head_commit.message, 'approved-cron-inspect-20261130:') && !startsWith(github.event.head_commit.message, 'approved-menu-rename-inspect-20261130:') && !startsWith(github.event.head_commit.message, 'approved-menu-rename-alias-recovery-20261130:') && !startsWith(github.event.head_commit.message, 'approved-smash-admin-pool-fix-inspect-20261201:') && !startsWith(github.event.head_commit.message, 'approved-entry-tka-row-headroom-20261201:') && !startsWith(github.event.head_commit.message, 'approved-smash-admin-state-exact-20261130:') && !startsWith(github.event.head_commit.message, 'approved-smash-admin-read-headroom-20261130:') && !startsWith(github.event.head_commit.message, 'approved-smash-admin-read-inspect-20261130:') && !startsWith(github.event.head_commit.message, 'approved-smash-runtime-inspect-20261130:') && needs.offline-safety.result == 'success' && (github.event_name != 'push' || needs.offline-safety.outputs.quota_queue_only == 'false') && ((startsWith(github.event.head_commit.message, 'approved-receipt-activation-20261124:') && needs.receipt-discovery.result == 'success') || (!startsWith(github.event.head_commit.message, 'approved-receipt-activation-20261124:') && needs.receipt-discovery.result == 'skipped'))
+    if: always() && github.ref == 'refs/heads/main' && github.run_attempt == 1 && (github.event_name == 'workflow_dispatch' || github.event_name == 'push' || (github.event_name == 'issue_comment' && github.event.action == 'created' && github.event.issue.number == 745 && github.event.issue.state == 'open' && !github.event.issue.pull_request && github.event.comment.user.id == 357278270 && github.event.comment.author_association == 'OWNER' && startsWith(github.event.comment.body, format('ZS_STAGE_D1_MISSING_APPROVAL_V1 {0} ', github.sha)))) && !startsWith(github.event.head_commit.message, 'approved-d1-quota-preflight-20261130:') && !startsWith(github.event.head_commit.message, 'approved-d1-quota-preflight-20261130-analytics:') && !startsWith(github.event.head_commit.message, 'approved-cron-inspect-20261130:') && !startsWith(github.event.head_commit.message, 'approved-menu-rename-inspect-20261130:') && !startsWith(github.event.head_commit.message, 'approved-menu-rename-alias-recovery-20261130:') && !startsWith(github.event.head_commit.message, 'approved-smash-admin-pool-fix-inspect-20261201:') && !startsWith(github.event.head_commit.message, 'approved-entry-tka-row-headroom-20261201:') && !startsWith(github.event.head_commit.message, 'approved-smash-admin-state-exact-20261130:') && !startsWith(github.event.head_commit.message, 'approved-smash-admin-read-headroom-20261130:') && !startsWith(github.event.head_commit.message, 'approved-smash-admin-read-inspect-20261130:') && !startsWith(github.event.head_commit.message, 'approved-smash-runtime-inspect-20261130:') && needs.offline-safety.result == 'success' && (github.event_name != 'push' || needs.offline-safety.outputs.quota_queue_only == 'false') && ((startsWith(github.event.head_commit.message, 'approved-receipt-activation-20261124:') && needs.receipt-discovery.result == 'success') || (!startsWith(github.event.head_commit.message, 'approved-receipt-activation-20261124:') && needs.receipt-discovery.result == 'skipped'))
     needs: [offline-safety, receipt-discovery]
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -363,6 +371,7 @@ jobs:
     permissions:
       contents: read
       actions: read
+      issues: read
     env:
       ZS_APP_STAGE_ACCOUNT_ID: ${{ vars.ZS_APP_STAGE_ACCOUNT_ID }}
       ZS_APP_STAGE_DB_ID: ${{ vars.ZS_APP_STAGE_DB_ID }}
@@ -442,7 +451,9 @@ jobs:
       ZS_APP_STAGE_DEVELOPER_ACTIVATION: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-developer-20261126:') && '20261126-developer-approved' || '' }}
       ZS_APP_STAGE_RICH_MENU_ACTIVATION: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-rich-menu-activation-20261125:') && '20261125-rich-menu-approved' || '' }}
       ZS_APP_STAGE_RECEIPT_CAPSULE: ${{ needs.receipt-discovery.outputs.capsule }}
-      ZS_APP_STAGE_MODE: ${{ github.event_name == 'push' && (startsWith(github.event.head_commit.message, 'approved-notification-settings-20261126:') && 'enable-notification-settings' || startsWith(github.event.head_commit.message, 'approved-receipt-activation-20261124:') && 'enable-receipt' || startsWith(github.event.head_commit.message, 'approved-messaging-activation-20261125:') && 'enable-messaging' || startsWith(github.event.head_commit.message, 'approved-rich-menu-activation-20261125:') && 'enable-rich-menu' || startsWith(github.event.head_commit.message, 'approved-rich-menu-v2-20261125:') && 'upgrade-rich-menu' || startsWith(github.event.head_commit.message, 'approved-rich-menu-v3-20261125:') && 'upgrade-rich-menu-v3' || startsWith(github.event.head_commit.message, 'approved-rich-menu-v4-20261126:') && 'upgrade-rich-menu-v4' || startsWith(github.event.head_commit.message, 'approved-participant-tall-20261126:') && 'upgrade-participant-tall' || startsWith(github.event.head_commit.message, 'approved-long-session-20261125:') && 'enable-long-session' || startsWith(github.event.head_commit.message, 'approved-developer-20261126:') && 'enable-developer' || startsWith(github.event.head_commit.message, 'recover-developer-20261126:') && 'recover-developer' || startsWith(github.event.head_commit.message, 'approved-developer-pin-20261126:') && 'enable-developer-pin' || startsWith(github.event.head_commit.message, 'recover-developer-pin-20261126:') && 'recover-developer-pin' || startsWith(github.event.head_commit.message, 'approved-developer-master-20261126:') && 'enable-developer-master' || startsWith(github.event.head_commit.message, 'inspect-match-fixture-20261125:') && 'inspect-match-fixture' || startsWith(github.event.head_commit.message, 'approved-match-fixture-20261125:') && 'provision-match-fixture' || startsWith(github.event.head_commit.message, 'approved-guest-activation-20261124:') && 'enable-guest' || startsWith(github.event.head_commit.message, 'approved-member-activation-20261124:') && 'enable-members' || startsWith(github.event.head_commit.message, 'inspect-schedule-acceptance-20261124:') && 'inspect-schedule-acceptance' || startsWith(github.event.head_commit.message, 'approved-schedule-complete-20261124:') && 'enable-schedule-complete' || startsWith(github.event.head_commit.message, 'approved-liff-activation-20261124:') && 'enable-liff' || 'update-schedule') || inputs.mode }}
+      ZS_RECOVERY_RUN_ID: ${{ github.event_name == 'workflow_dispatch' && inputs.recovery_run_id || '' }}
+      ZS_QUOTA_APPROVAL_ID: ${{ github.event_name == 'workflow_dispatch' && inputs.quota_approval_id || '' }}
+      ZS_APP_STAGE_MODE: ${{ github.event_name == 'push' && (startsWith(github.event.head_commit.message, 'approved-notification-settings-20261126:') && 'enable-notification-settings' || startsWith(github.event.head_commit.message, 'approved-receipt-activation-20261124:') && 'enable-receipt' || startsWith(github.event.head_commit.message, 'approved-messaging-activation-20261125:') && 'enable-messaging' || startsWith(github.event.head_commit.message, 'approved-rich-menu-activation-20261125:') && 'enable-rich-menu' || startsWith(github.event.head_commit.message, 'approved-rich-menu-v2-20261125:') && 'upgrade-rich-menu' || startsWith(github.event.head_commit.message, 'approved-rich-menu-v3-20261125:') && 'upgrade-rich-menu-v3' || startsWith(github.event.head_commit.message, 'approved-rich-menu-v4-20261126:') && 'upgrade-rich-menu-v4' || startsWith(github.event.head_commit.message, 'approved-participant-tall-20261126:') && 'upgrade-participant-tall' || startsWith(github.event.head_commit.message, 'approved-long-session-20261125:') && 'enable-long-session' || startsWith(github.event.head_commit.message, 'approved-developer-20261126:') && 'enable-developer' || startsWith(github.event.head_commit.message, 'recover-developer-20261126:') && 'recover-developer' || startsWith(github.event.head_commit.message, 'approved-developer-pin-20261126:') && 'enable-developer-pin' || startsWith(github.event.head_commit.message, 'recover-developer-pin-20261126:') && 'recover-developer-pin' || startsWith(github.event.head_commit.message, 'approved-developer-master-20261126:') && 'enable-developer-master' || startsWith(github.event.head_commit.message, 'inspect-match-fixture-20261125:') && 'inspect-match-fixture' || startsWith(github.event.head_commit.message, 'approved-match-fixture-20261125:') && 'provision-match-fixture' || startsWith(github.event.head_commit.message, 'approved-guest-activation-20261124:') && 'enable-guest' || startsWith(github.event.head_commit.message, 'approved-member-activation-20261124:') && 'enable-members' || startsWith(github.event.head_commit.message, 'inspect-schedule-acceptance-20261124:') && 'inspect-schedule-acceptance' || startsWith(github.event.head_commit.message, 'approved-schedule-complete-20261124:') && 'enable-schedule-complete' || startsWith(github.event.head_commit.message, 'approved-liff-activation-20261124:') && 'enable-liff' || 'update-schedule') || (github.event_name == 'issue_comment' && 'update-schedule') || inputs.mode }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -452,10 +463,13 @@ jobs:
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
+      - name: Verify exact user-approved missing quota comment
+        if: github.event_name == 'issue_comment'
+        run: |
+          node -e 'const fs=require("node:fs");const p=process.env.GITHUB_EVENT_PATH;if(!p||fs.statSync(p).size>1048576)throw Error("COMMENT_EVENT");const v=require("./scripts/ordinary-stage-recovery.cjs").verifyCommentEvent(process.env,JSON.parse(fs.readFileSync(p,"utf8")));fs.appendFileSync(process.env.GITHUB_ENV,Object.entries(v).map(([k,v])=>k+"="+v+"\n").join(""));'
       - name: Verify prior stopped ordinary deployments
-        if: github.event_name == 'workflow_dispatch' && inputs.mode == 'update-schedule'
+        if: (github.event_name == 'workflow_dispatch' && inputs.mode == 'update-schedule') || github.event_name == 'issue_comment'
         env:
-          ZS_RECOVERY_RUN_ID: ${{ inputs.recovery_run_id }}
           GH_TOKEN: ${{ github.token }}
         run: node scripts/ordinary-stage-recovery.cjs
       - name: Prove #898 previous action never started
@@ -494,8 +508,9 @@ jobs:
         if: env.ZS_APP_STAGE_MODE == 'update-schedule' && env.ZS_APP_STAGE_ENTRY_UPGRADE == '' && env.ZS_APP_STAGE_ENTRY_HEADROOM == ''
         env:
           ZS_APP_STAGE_ANALYTICS_TOKEN: ${{ secrets.ZS_APP_STAGE_ANALYTICS_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          node -e 'const {requireOrdinaryQuota,ordinaryQuotaFailureCode}=require("./scripts/d1-quota-preflight.cjs"); requireOrdinaryQuota({account:process.env.ZS_APP_STAGE_ACCOUNT_ID,token:process.env.ZS_APP_STAGE_ANALYTICS_TOKEN,env:process.env}).catch(e=>{console.error(ordinaryQuotaFailureCode(e));process.exitCode=1;});'
+          node -e 'const {stageQuotaAdmission,ordinaryQuotaFailureCode}=require("./scripts/d1-quota-preflight.cjs"); stageQuotaAdmission({account:process.env.ZS_APP_STAGE_ACCOUNT_ID,token:process.env.ZS_APP_STAGE_ANALYTICS_TOKEN,env:process.env}).then(p=>{if(p.state==="NO_DATA")require("node:fs").appendFileSync(process.env.GITHUB_ENV,"ZS_QUOTA_UNKNOWN_ADMISSION="+JSON.stringify(p)+"\n");}).catch(e=>{console.error(e.message==="ZS_APP_STAGE_MISSING_APPROVAL_NOT_PROVEN"?e.message:ordinaryQuotaFailureCode(e));process.exitCode=1;});'
       - name: Dedicated approved stage action
         env:
           # One read-only observation, within the existing ordinary quota/target gate.
@@ -503,5 +518,5 @@ jobs:
           GH_TOKEN: ${{ env.ZS_APP_STAGE_OPTIONAL_RECEIPT == '20261203-optional-receipt-approved' && github.token || '' }}
           ZS_APP_STAGE_ANALYTICS_TOKEN: ${{ (env.ZS_APP_STAGE_ENTRY_UPGRADE == '20261130-entry-upgrade-approved' || env.ZS_APP_STAGE_ENTRY_HEADROOM == 'approved-smash-pool-fix-deploy-20261201' || env.ZS_APP_STAGE_ENTRY_HEADROOM == 'approved-post-upload-witness-recovery-20261204' || env.ZS_APP_STAGE_ENTRY_HEADROOM == 'approved-899-repair-deploy-20261204' || env.ZS_APP_STAGE_RECEIPT_RECOVERY_V2 == '20261203-receipt-recovery-v2-approved' || env.ZS_APP_STAGE_RECEIPT_LEGACY_CLOSE == '20261203-receipt-legacy-close-approved' || env.ZS_APP_STAGE_FINANCE_RECOVERY == '20261203-finance-recovery-approved' || env.ZS_APP_STAGE_OPTIONAL_RECEIPT == '20261203-optional-receipt-approved') && secrets.ZS_APP_STAGE_ANALYTICS_TOKEN || '' }}
         run: |
-          if [ -n "$ZS_APP_STAGE_ENTRY_HEADROOM" ] || { [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ "$ZS_APP_STAGE_MODE" = update-schedule ]; }; then test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"; fi
+          if [ -n "$ZS_APP_STAGE_ENTRY_HEADROOM" ] || { { [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || [ "$GITHUB_EVENT_NAME" = issue_comment ]; } && [ "$ZS_APP_STAGE_MODE" = update-schedule ]; }; then test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"; fi
           node scripts/app-native-business-stage.cjs "$ZS_APP_STAGE_MODE"
