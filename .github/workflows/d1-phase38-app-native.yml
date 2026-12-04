@@ -15,6 +15,9 @@ on:
       - 'scripts/app-native-production-protected.cjs'
       - 'tests/check-app-native-production-metadata.cjs'
       - '.github/workflows/app-native-production-metadata.yml'
+      - 'scripts/app-native-production-version-reset.cjs'
+      - 'tests/check-app-native-production-version-reset.cjs'
+      - '.github/workflows/app-native-production-version-reset.yml'
       - 'scripts/app-native-production-initialization-package.cjs'
       - 'scripts/app-native-production-initialization-transport.cjs'
       - 'scripts/app-native-production-initialization-preflight.cjs'
@@ -88,6 +91,7 @@ jobs:
         run: |
           node tests/check-app-native-production-target.cjs
           node tests/check-app-native-production-metadata.cjs
+          node tests/check-app-native-production-version-reset.cjs
           node tests/check-app-native-production-initialization-package.cjs
           node tests/check-app-native-production-initialization-transport.cjs
           node tests/check-app-native-production-initialization-preflight.cjs

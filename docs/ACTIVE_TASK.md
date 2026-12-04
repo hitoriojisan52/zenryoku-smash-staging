@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **PROD-RESUME-20261202 GEN62（単回管理API・候補）** — #517 comment7418121851の承認済み2版のみ。基準99646f27、専用 `fix/prod-version-reset-gen62-20261205`。旧PR929保留。既存対象pin、両version commitment/digest/窓、閉鎖/未配備/全inventory、管理REST実残量、単回owner手動/個別permit/最新main/共有排他、各ACK/読戻しを維持する候補。Worker実行・D1 SQL・Worker本体削除・配備・公開・旧run再送なし。CI/独立保全/レビュー/実行時照合は別判定。削除後legacyが残れば初回配備不可。現物削除未実施、通常ゲート不変、監視停止維持。
+
 - **PROD-RESUME-20261202 GEN52** — GEN51実読取成功 comment7411039403・read-only evidence7411084479。未配備1版/配備0/閉鎖、元run4失敗を成功扱いせず、専用認証済み証跡・旧版期限完全終了・直後run5・旧版全生成内容digest/全binding・fresh D1・Worker限定例外・空DB・個別permitを条件とする非破壊版追加。旧版保持/活性化禁止、新版の通常v2 witnessで後続。legacy一覧掲載後の配備0確認と公式include=modulesを適用。既存通常復旧/公開/本番個別承認不変。CI/保全/統合後にのみ実行、監視停止。
 
 - **PROD-RESUME-20261202 GEN51** — #517 GEN50 run47330156965 ACK後停止、承認7410912408。固定失敗runに限るGET専用照合を作成、現行初版/配備/公開/復旧permit条件は変更しない。旧版再送禁止。単一版/時刻/閉鎖/配備0/対象/全zone/Pages/固定binding/原本モジュールとdigestの確認。生成コード・秘密の同一性と成功witnessは未確定、活性化不可。CI・保全後に読取のみ1回、復旧方法は実証拠から決定。監視停止。

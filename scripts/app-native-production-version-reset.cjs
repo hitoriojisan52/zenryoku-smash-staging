@@ -1,0 +1,168 @@
+'use strict';
+// GEN62: offline candidate for a separately approved, one-time management
+// operation. No Worker invocation, D1 SQL, deployment or route changes.
+const crypto=require('node:crypto');
+const {spec}=require('./app-native-production-target.cjs');
+const {targetCommitment}=require('./app-native-production-initialization-execution.cjs');
+const {verifyBindings,inspectVersionInventory}=require('./app-native-production-initialization-transport.cjs');
+const {createMainProof}=require('./app-native-production-initialization-inspect.cjs');
+const {configurationStatus}=require('./app-native-production-initialization-config.cjs');
+const fail=c=>{throw Error('PRODUCTION_VERSION_RESET_NO_GO_'+c)};
+const hash=x=>crypto.createHash('sha256').update(x).digest('hex');
+const versionHash=id=>hash('zs-prod-version-v1\n'+id);
+const uuid=x=>typeof x==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(x);
+const hex32=x=>typeof x==='string'&&/^[a-f0-9]{32}$/.test(x);
+const empty=x=>Array.isArray(x)&&x.length===0;
+const targetHash='de151acae789e817d8b40f764a45d36bd12142b61b1a1e8f2269c69f9d755667';
+const pins=Object.freeze([
+ Object.freeze({hash:'0874bd2d6e1f342a49ce6b092e2cb9bb01c10529f197d402db9cd0829cfc3d41',digest:'2ffe99e74900597d88656896b7bf78cc548e6b232abf03cbe1e3b0e44d61a73e',revision:'17522973a01e934fe143b2747b99ef3430579fa8',number:1,from:1796385639,until:1796387439}),
+ Object.freeze({hash:'b68fd417ef74fa27ef5e5560c5943986d73d166f930925c06cdad4711116be98',digest:'505cd08df811078e189be6b3bb6b08b4722c29e33a70a6048fcdf38d295b6636',revision:'99646f27884741f2120463cafc51927be29b98c0',number:2,from:1796395988,until:1796397788})
+]);
+function complete(b,n){
+ const i=b?.result_info;
+ if(!i||!Number.isSafeInteger(n)||n<0||!Array.isArray(b.result)||b.result.length!==n)fail('INVENTORY');
+ if(i.page!==1||i.count!==n||i.total_count!==n||i.total_pages!==undefined&&!(i.total_pages===1||n===0&&i.total_pages===0))fail('INVENTORY');
+ return b.result;
+}
+function inventory(b,expected){
+ if(expected.length===0){
+  if(inspectVersionInventory(b).decision!=='verified-empty')fail('VERSIONS');
+  return [];
+ }
+ const list=complete(b,expected.length);
+ if(list.some(x=>!uuid(x?.id))||new Set(list.map(x=>x.id)).size!==list.length)fail('VERSIONS');
+ return expected.map(p=>{
+  const m=list.filter(v=>versionHash(v.id)===p.hash&&v.number===p.number);
+  if(m.length!==1)fail('VERSIONS');
+  return m[0].id;
+ });
+}
+function validateVersion(v,id,p,db,now){
+ if(v?.id!==id||!uuid(id)||versionHash(id)!==p.hash||v.number!==p.number||!empty(v.urls)||v.main_module!=='d1-staging/app-native/production-initialization-worker.generated.mjs'||v.compatibility_date!=='2026-11-24'||v.cache_options?.enabled!==false||now<p.until*1000)fail('VERSION');
+ const created=Date.parse(v.created_on);
+ if(!Number.isFinite(created)||created<p.from*1000||created>=p.until*1000)fail('VERSION_TIME');
+ const plain={APP_NATIVE_BFF_ENABLED:'true',APP_NATIVE_BUSINESS_ENABLED:'false',APP_NATIVE_SETUP_ENABLED:'true',APP_NATIVE_BFF_ORIGIN:spec.origin,LINE_LOGIN_CHANNEL_ID:'2012934945',ZS_APP_PRODUCTION_REVISION:p.revision,ZS_APP_PRODUCTION_SETUP_MODE:'active',ZS_APP_PRODUCTION_INITIALIZATION_ENABLED:'true',ZS_APP_PROD_INIT_FROM:String(p.from),ZS_APP_PROD_INIT_UNTIL:String(p.until)};
+ const names=['APP_NATIVE_LINE_CHANNEL_SECRET','APP_NATIVE_AUTH_KEY_HEX','APP_NATIVE_AUDIT_HMAC_KEY','PHASE39_BOOTSTRAP_KEY','PHASE39_BOOTSTRAP_SUB_SHA256'];
+ if(!Array.isArray(v.bindings))fail('BINDINGS');
+ verifyBindings([{name:'APP_NATIVE_BFF_DB',type:'d1',id:db},...Object.entries(plain).map(([name,text])=>({name,type:'plain_text',text})),...names.map(name=>({name,type:'secret_text'})),{name:'ZS_APP_PROD_INIT_RATE',type:'ratelimit',namespace_id:'51701',simple:{limit:20,period:60}}],v.bindings,v.bindings.filter(b=>b.type==='secret_text').map(({name,type})=>({name,type})));
+ if(!Array.isArray(v.modules)||v.modules.length<1||v.modules.length>160||new Set(v.modules.map(m=>m.name)).size!==v.modules.length)fail('MODULES');
+ let bytes=0;
+ const entries=v.modules.map(m=>{
+  if(!/^d1-staging\/[A-Za-z0-9_./-]+\.mjs$/.test(m.name||'')||m.name.includes('..')||m.content_type!=='application/javascript+module'||typeof m.content_base64!=='string'||m.content_base64.length>4*1024*1024)fail('MODULES');
+  const buf=Buffer.from(m.content_base64,'base64');bytes+=buf.length;
+  if(!buf.length||buf.toString('base64')!==m.content_base64||bytes>3*1024*1024)fail('MODULES');
+  return [m.name,hash(buf)];
+ });
+ if(hash(JSON.stringify(entries.sort()))!==p.digest)fail('DIGEST');
+ return true;
+}
+// REST management budget is independent of the Worker/D1 invocation quotas.
+// Missing/invalid REST limit headers or any HTTP error stop, with no retries.
+function remaining(header){
+ if(typeof header!=='string'||!header.trim())fail('REST_LIMIT_UNKNOWN');
+ const items=header.split(',').map(s=>s.trim());
+ const values=items.map(s=>{const m=/^"[^"]+";r=(\d+);t=(\d+)$/.exec(s);if(!m||!Number.isSafeInteger(Number(m[1])))fail('REST_LIMIT_UNKNOWN');return Number(m[1]);});
+ return Math.min(...values);
+}
+function createClient({account,token,zoneToken,fetcher=fetch,budget=60,expectedPins=pins}){
+ if(!hex32(account)||![token,zoneToken].every(x=>/^\S{20,500}$/.test(x||''))||budget!==60)fail('CONFIG');
+ let calls=0;const attempted=new Set(),approved=new Set(expectedPins.map(p=>p.hash));
+ const fixedReads=new Set(['workers/workers?page=1&per_page=100','d1/database?page=1&per_page=100','workers/subdomain','workers/domains?service='+encodeURIComponent(spec.worker),'workers/scripts','workers/scripts/'+spec.worker+'/schedules','workers/scripts/'+spec.worker+'/deployments?page=1&per_page=100','pages/projects?page=1&per_page=10']);
+ const root='https://api.cloudflare.com/client/v4/';
+ const base=root+'accounts/'+account+'/';
+ return async({method='GET',path,zone=false})=>{
+  if(!['GET','DELETE'].includes(method)||typeof path!=='string'||path.startsWith('/')||path.includes('..')||zone&&(method!=='GET'||path!=='zones?account.id='+account+'&page=1&per_page=50&type=full,partial,secondary,internal')||method==='DELETE'&&!/^workers\/workers\/[a-f0-9]{32}\/versions\/[a-f0-9-]{36}$/.test(path)||++calls>budget)fail('REST_SCOPE');
+  if(!zone&&method==='GET'&&!fixedReads.has(path)&&!/^workers\/workers\/[a-f0-9]{32}(?:\/versions\?page=1&per_page=100|\/versions\/[a-f0-9-]{36}\?include=modules)?$/.test(path)&&!/^d1\/database\/[a-f0-9-]{36}$/.test(path))fail('REST_READ_SCOPE');
+  if(method==='DELETE'){
+   const id=path.split('/').at(-1),h=uuid(id)?versionHash(id):null;
+   if(!h||!approved.has(h)||attempted.has(h))fail('REST_DELETE_SCOPE');
+   attempted.add(h);
+  }
+  let r,b;try{r=await fetcher((zone?root:base)+path,{method,redirect:'manual',headers:{authorization:'Bearer '+(zone?zoneToken:token),accept:'application/json'},signal:AbortSignal.timeout(15000)});}catch{fail(method==='DELETE'?'DELETE_RESULT_UNKNOWN':'REST_READ_FAILED')}
+  if(r?.status===429)fail('REST_LIMIT');
+  if(r?.ok!==true||r.redirected!==false)fail(method==='DELETE'?'DELETE_NOT_CONFIRMED':'REST_READ_FAILED');
+  try{b=await r.json()}catch{fail(method==='DELETE'?'DELETE_RESULT_UNKNOWN':'REST_READ_FAILED')}
+  if(b?.success!==true||!empty(b.errors))fail(method==='DELETE'?'DELETE_NOT_CONFIRMED':'REST_READ_FAILED');
+  if(remaining(r.headers.get('ratelimit'))<budget-calls+10)fail('REST_LIMIT');
+  return b;
+ };
+}
+async function snapshot({account,request,expected,expectedTarget,clock}){
+ const get=async(path,zone=false)=>request({path,zone});
+ const w=complete(await get('workers/workers?page=1&per_page=100'),1)[0],d=complete(await get('d1/database?page=1&per_page=100'),1)[0];
+ if(w?.name!==spec.worker||!hex32(w.id)||d?.name!==spec.database||!uuid(d.uuid)||targetCommitment({accountId:account,workerId:w.id,databaseId:d.uuid})!==expectedTarget)fail('TARGET');
+ const wp='workers/workers/'+w.id,sp='workers/scripts/'+spec.worker;
+ const worker=(await get(wp)).result,db=(await get('d1/database/'+d.uuid)).result,brand=(await get('workers/subdomain')).result;
+ if(worker?.id!==w.id||worker.name!==spec.worker||worker.deployed_on!==null||worker.subdomain?.enabled!==false||worker.subdomain?.previews_enabled!==false||worker.observability?.enabled!==false||worker.logpush!==false||db?.uuid!==d.uuid||db.name!==spec.database||db.num_tables!==59||brand?.subdomain!==spec.subdomain)fail('CLOSURE_TARGET');
+ if(!empty((await get('workers/domains?service='+encodeURIComponent(spec.worker))).result)||!empty((await get(sp+'/schedules')).result?.schedules))fail('ROUTES');
+ const scripts=(await get('workers/scripts')).result;
+ if(!Array.isArray(scripts)||scripts.length>1||scripts.some(s=>s.id!==spec.worker||s.routes!=null&&!empty(s.routes)))fail('LEGACY');
+ complete(await get('zones?account.id='+account+'&page=1&per_page=50&type=full,partial,secondary,internal',true),0);
+ complete(await get('pages/projects?page=1&per_page=10'),0);
+ const ids=inventory(await get(wp+'/versions?page=1&per_page=100'),expected);
+ if(expected.length>0||scripts.length===1){
+  const b=await get(sp+'/deployments?page=1&per_page=100');
+  if(!empty(b.result?.deployments)||b.result_info!==undefined&&(![0,1,undefined].includes(b.result_info.total_pages)||b.result_info.page!==1||b.result_info.count!==0||b.result_info.total_count!==0))fail('DEPLOYMENTS');
+ }
+ for(let i=0;i<ids.length;i++)validateVersion((await get(wp+'/versions/'+ids[i]+'?include=modules')).result,ids[i],expected[i],d.uuid,clock());
+ return {workerPath:wp,ids,legacyListed:scripts.length!==0};
+}
+// The only mutation paths are the two verified IDs. A failed response or
+// readback is terminal; this executor never retries or resumes a partial run.
+function createReset({account,request,authorize,clock=Date.now,report=()=>{},expectedTarget=targetHash,expectedPins=pins}){
+ let attempted=false;
+ return async()=>{
+  if(attempted)fail('REPEAT');attempted=true;
+  if(expectedPins.length!==2||expectedPins.some(p=>clock()<p.until*1000))fail('WINDOW');
+  if(await authorize()!==true)fail('AUTHORIZATION');
+  let state=await snapshot({account,request,expected:expectedPins,expectedTarget,clock});
+  report('PRECHECK_VERIFIED');
+  for(let i=0;i<2;i++){
+   const id=state.ids[0];
+   if(!uuid(id)||versionHash(id)!==expectedPins[i].hash)fail('VERSIONS');
+   if(await authorize()!==true)fail('AUTHORIZATION');
+   report('VERSION_DELETE_INTENT_'+(i+1));
+   const ack=await request({method:'DELETE',path:state.workerPath+'/versions/'+id});
+   if(ack?.success!==true||!empty(ack.errors))fail('DELETE_NOT_CONFIRMED');
+   report('VERSION_DELETE_ACK_'+(i+1));
+   state=await snapshot({account,request,expected:expectedPins.slice(i+1),expectedTarget,clock});
+   report('VERSION_DELETE_READBACK_'+(i+1));
+  }
+  if(await authorize()!==true)fail('AUTHORIZATION');
+  return {state:state.legacyListed?'versions-deleted-legacy-present':'versions-deleted-initial-surface-candidate',versions:0,deployments:0,publicEnabled:false,initializationAuthorized:false};
+ };
+}
+const repo='hitoriojisan52/zenryoku-smash-staging',workflow='.github/workflows/app-native-production-version-reset.yml';
+async function createAuthorization({env,event,proveMain,fetcher=fetch,clock=Date.now}){
+ const revision=env.GITHUB_SHA,id=Number(event?.inputs?.permit_record),runId=Number(env.GITHUB_RUN_ID);
+ if(env.GITHUB_ACTIONS!=='true'||env.RUNNER_ENVIRONMENT!=='github-hosted'||env.GITHUB_REPOSITORY!==repo||env.GITHUB_REPOSITORY_ID!=='1459765623'||env.GITHUB_REF!=='refs/heads/main'||env.GITHUB_EVENT_NAME!=='workflow_dispatch'||env.GITHUB_RUN_NUMBER!=='1'||env.GITHUB_RUN_ATTEMPT!=='1'||env.GITHUB_JOB!=='execute'||env.GITHUB_ACTOR_ID!=='357278270'||env.GITHUB_ACTOR!=='hitoriojisan52'||env.GITHUB_WORKFLOW_REF!==repo+'/'+workflow+'@refs/heads/main'||env.GITHUB_WORKFLOW_SHA!==revision||!/^[a-f0-9]{40}$/.test(revision||'')||event?.repository?.id!==1459765623||event.sender?.id!==357278270||event.sender.login!=='hitoriojisan52'||event.inputs.expected_sha!==revision||!['main','refs/heads/main'].includes(event.ref)||!Number.isSafeInteger(id)||id<1||!Number.isSafeInteger(runId)||runId<1||env.ZS_APP_PROD_FREE_CONFIRMED!=='true'||env.ZS_APP_PROD_SCOPE_CONFIRMED!=='true'||env.ZS_APP_PROD_ZONE_SCOPE_CONFIRMED!=='true'||!/^\S{20,500}$/.test(env.GITHUB_TOKEN||''))fail('AUTHORIZATION');
+ let original;
+ return async()=>{
+  if(!await proveMain(revision))fail('MAIN_CHANGED');
+  const get=async path=>{let r;try{r=await fetcher('https://api.github.com/repos/'+repo+path,{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+env.GITHUB_TOKEN,accept:'application/vnd.github+json'},signal:AbortSignal.timeout(15000)});if(r?.ok!==true||r.redirected!==false)fail('GITHUB_READ');return await r.json()}catch{fail('GITHUB_READ')}};
+  const c=await get('/issues/comments/'+id),r=await get('/actions/runs/'+runId);
+  if(c?.id!==id||c.issue_url!=='https://api.github.com/repos/'+repo+'/issues/517'||c.author_association!=='OWNER'||c.user?.id!==357278270||c.user.login!=='hitoriojisan52'||c.user.type!=='User'||c.created_at!==c.updated_at||c.minimized===true||typeof c.body!=='string'||c.body.length>2048)fail('PERMIT');
+  let p;try{p=JSON.parse(c.body)}catch{fail('PERMIT')}
+  const expected={kind:'zs-prod-version-reset-permit-v1',approvalRecord:7418121851,revision,workflowId:r.workflow_id,runNumber:1,targetHash,versionHashes:pins.map(x=>x.hash),validUntil:p.validUntil};
+  if(JSON.stringify(p)!==JSON.stringify(expected)||!Number.isSafeInteger(r.workflow_id)||!Number.isFinite(Date.parse(p.validUntil))||new Date(Date.parse(p.validUntil)).toISOString()!==p.validUntil||!Number.isFinite(Date.parse(c.created_at))||Date.parse(c.created_at)>clock()||Date.parse(p.validUntil)<=clock()||Date.parse(p.validUntil)-Date.parse(c.created_at)>3600000)fail('PERMIT');
+  if(r?.id!==runId||r.run_number!==1||r.run_attempt!==1||r.head_sha!==revision||r.head_branch!=='main'||r.event!=='workflow_dispatch'||![workflow,workflow+'@main',workflow+'@refs/heads/main'].includes(r.path)||r.status!=='in_progress'||r.conclusion!==null||r.actor?.id!==357278270||r.repository?.id!==1459765623||r.head_repository?.id!==1459765623)fail('RUN');
+  if(original!==undefined&&original!==c.body)fail('PERMIT_CHANGED');original=c.body;
+  if(!await proveMain(revision)||Date.parse(p.validUntil)<=clock())fail('MAIN_CHANGED');
+  return true;
+ };
+}
+async function main(){
+ const fs=require('node:fs'),{execFileSync}=require('node:child_process'),env=process.env;
+ if(!env.GITHUB_EVENT_PATH||fs.statSync(env.GITHUB_EVENT_PATH).size>1024*1024)fail('EVENT');
+ const event=JSON.parse(fs.readFileSync(env.GITHUB_EVENT_PATH,'utf8'));
+ // Existing reconstruction inputs must still be present and well formed.
+ // This does not read, print, rotate or modify any secret.
+ const status=configurationStatus(env);
+ for(const k of ['ZS_APP_PROD_KEY_SEED','ZS_APP_PROD_LINE_LOGIN_CHANNEL_SECRET','ZS_APP_PROD_OWNER_LINE_USER_ID'])if(status[k]!=='present')fail('RECONSTRUCTION_INPUTS');
+ const authorize=await createAuthorization({env,event,proveMain:createMainProof(execFileSync)});
+ const request=createClient({account:env.ZS_APP_PROD_ACCOUNT_ID,token:env.ZS_APP_PROD_BOOTSTRAP_TOKEN,zoneToken:env.ZS_APP_PROD_ZONE_READ_TOKEN});
+ const result=await createReset({account:env.ZS_APP_PROD_ACCOUNT_ID,request,authorize,report:n=>console.log('PRODUCTION_VERSION_RESET_PHASE '+n)})();
+ console.log('PRODUCTION_VERSION_RESET_RESULT '+JSON.stringify(result));
+}
+if(require.main===module)main().catch(e=>{console.error(/^PRODUCTION_[A-Z_]+_NO_GO_[A-Z_]+$/.test(e?.message||'')?e.message:'PRODUCTION_VERSION_RESET_NO_GO_UNKNOWN');process.exitCode=1});
+module.exports={createReset,createClient,createAuthorization,validateVersion,inventory,remaining,versionHash};
