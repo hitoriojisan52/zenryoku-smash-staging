@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **FRIENDSHIP-ROSTER-20261204 GEN3（承認済）** — [#906](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/906)、[PR #907](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/907)、基準 `1e6efa27`、GEN2 `a2cfcc8b` CI4/4・Drive差分13件読戻し一致。#898復旧run47242203950成功・V12_READY/全Worker witness確認記録あり。共通LINE処理はV12 postback維持のまま観測独立化、索引両差分維持。大会公開休止、通知手動設定/配信条件、旧原本/本番/DB構造不変。追従後CI・独立保全・通常配備fresh quota/NO_DATA/90%/排他/最新main照合後のみ統合。実機は対象版配備成功後。
+
 - **#898 GEN4 復旧候補 2026/12/04** — main `8fce01d4fea40ed317c374c29d6c077c29a8a87d`、初回run47234140621/job144709616569 09:13:59 JST NO_DATA、Worker/LINE変異step未開始。旧permit退役。固定親・新件名 `approved-attendance-menu-resume-20261204: #898 V12 pre-action recovery`、当日UTC限定、前回job全結果と現run単一性をread-only照合・実行ID束縛。既存厳格70%/NO_DATA/排他/最新main/全Worker witness/旧LINE保護を維持。候補CI・独立保全・実枠回復未確認。自動再開再登録なし、旧実行再送禁止。V12業務実装変更なし。
 
 - **ATTENDANCE-MENU-IMAGE-20261204 GEN1 (#898)** — ユーザー「LINEリッチメニュー画像を進めて下さい」「後続を進めて下さい」、基準 `5b27dc73`、専用 `feat/attendance-menu-image-898-20261204`。通常閉鎖V12 24定義/6画像/24alias、V10既存動作・参加連絡・Sky・5tap・個別同期維持、V11大会休止/旧版保持。GEN2候補、実LINE未実行。本番生成器は厳格置換点を適応し本番V10契約維持。専用固定親 `5b27dc73`・件名 `approved-attendance-menu-image-20261204: #898 V12 validation menu only`・初回main push/UTC 12/04限定、通常無料枠/排他/最新main・他flag拒否・既存全Worker witness後に実inventory・6画像実描画・24定義/画像ハッシュ/24alias検証、通常個別同期。旧20261130 marker/未知結果再送/一括リンク/default/削除/本番/業務データ禁止。候補CIと独立保全・最新main/実枠を確認するまで統合・配備禁止。期限切れ/親変更は新許可候補を別判定。#894ユーザー実機確認済み。

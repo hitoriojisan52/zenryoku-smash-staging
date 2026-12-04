@@ -972,7 +972,7 @@ function legacyAssets(root){
  assets['d1-tournament-entry-export.js']=fs.readFileSync(path.join(root,'d1-staging/app-native/d1-tournament-entry-export.js'),'utf8');
  assets['d1-tournament-entry-documents.js']=fs.readFileSync(path.join(root,'d1-staging/app-native/d1-tournament-entry-documents.js'),'utf8');
  const {lineFriendshipLabel}=require('./line-friendship-ui.cjs');
- replaceAsset('live-access-v2.js',"   frame.details.append(cardLine('🔤 氏名カナ：'+(m.nameKana||'未登録')));","   frame.details.append(cardLine('🔤 氏名カナ：'+(m.nameKana||'未登録')));\n   if(m.lineFriendship)frame.details.append(cardLine(("+lineFriendshipLabel.toString()+")(m.lineFriendship,window.SMDate?.dateTimeJst)));");
+ replaceAsset('live-access-v2.js',"   frame.details.append(cardLine('🔤 氏名カナ：'+(m.nameKana||'未登録')));","   frame.details.append(cardLine('🔤 氏名カナ：'+(m.nameKana||'未登録')));\n   frame.details.append(cardLine(("+lineFriendshipLabel.toString()+")(m.lineFriendship,window.SMDate?.dateTimeJst)));");
  // Native-only static dialog markup; insert at the same anchor before theme decoration.
  replaceAsset('live.html','<dialog id="d1ArchiveHub"',fs.readFileSync(path.join(root,'d1-staging/app-native/d1-management-dialogs.html'),'utf8')+'<dialog id="d1ArchiveHub"');
  assets['d1-notification-ui.js']=fs.readFileSync(path.join(root,'d1-staging/app-native/d1-notification-ui.js'),'utf8');
@@ -1017,7 +1017,7 @@ function legacyAssets(root){
  replaceAsset('live-access-v2.js','  const adminCount=snapshot.members.filter(m=>m.active&&m.role===\'admin\').length;','  const pendingSearch=$("memberAccessPendingSearch");if(pendingSearch){pendingSearch.oninput=filterPendingApplications_;filterPendingApplications_();}\n  const adminCount=snapshot.members.filter(m=>m.active&&m.role===\'admin\').length;');
  replaceAsset('live-access-v2.js'," dialog.addEventListener('close',()=>{readVersion++;});"," dialog.addEventListener('close',()=>{readVersion++;const input=$('memberAccessPendingSearch'),count=$('memberAccessPendingCount');if(input){input.value='';input.disabled=true;input.oninput=null;}if(count)count.textContent='';});");
  assets['stage-ui.css']+='\n.stage-ui #memberAccessPending [data-pending-name][hidden]{display:none!important}';
- replaceAsset('live-access-v2.js',' function render(snapshot){',' const entryMemberUI=('+createEntryMemberUI.toString()+')();\n function render(snapshot){');
+ replaceAsset('live-access-v2.js',' function render(snapshot){',' const entryMemberUI=('+createEntryMemberUI.toString()+')(('+lineFriendshipLabel.toString()+'));\n function render(snapshot){');
  replaceAsset('live-access-v2.js',"  const pending=$('memberAccessPending'),members=$('memberAccessMembers');","  const pending=$('memberAccessPending'),members=$('memberAccessMembers');\n  entryMemberUI.start(snapshot,members,mutate,refresh,api);");
  replaceAsset('live-access-v2.js','   members.append(frame.card);','   members.append(entryMemberUI.card(m,frame));');
  replaceAsset('live-access-v2.js','  renderHistory(snapshot.withdrawn);','  entryMemberUI.finish();\n  renderHistory(snapshot.withdrawn);');
@@ -1032,6 +1032,10 @@ function legacyAssets(root){
  const sky=require('./sky-premium-art.cjs');
  assets['sky-premium-icons.webp']=sky.art(root).toString('base64');
  assets['d1-sky-premium.css']=fs.readFileSync(path.join(root,'d1-staging/app-native/d1-sky-premium.css'),'utf8')+'\n'+sky.spriteCss;
+ // Reuse the actual attendance badge rules, not copied color values.
+ const friendshipBadgeRules=assets['d1-attendance.css'].match(/^\.attendance-badge(?:\.(?:attend|undecided|absent))?\{[^}]+\}$/gm)||[];
+ if(friendshipBadgeRules.length!==4)throw Error('FRIENDSHIP_BADGE_STYLE_DRIFT');
+ assets['d1-sky-premium.css']+='\n'+friendshipBadgeRules.map(rule=>'body[data-sky-theme] #memberAccessDialog '+rule).join('\n')+'\nbody[data-sky-theme] #memberAccessDialog .entry-member-meta{display:grid;justify-items:end;gap:3px;flex:none;}';
  for(const name of ['live.html','registration.html','attendance.html','visitor.html','visitor-admin.html','schedule-master.html','participants.html','participants-tall.html','match.html','match-view.html','guest.html','my-smash.html','my-smash-gacha.html']){
   if(!assets[name]||!/<body\b/.test(assets[name])||!assets[name].includes('</head>'))throw Error('Sky UI asset contract: '+name);
   assets[name]=sky.decorate(name,assets[name].replace(/<body\b/,'<body data-sky-theme="premium-sport"').replace('</head>','<link rel="stylesheet" href="d1-sky-premium.css"></head>'));

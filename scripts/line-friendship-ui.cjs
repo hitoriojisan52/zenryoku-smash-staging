@@ -1,7 +1,7 @@
-function lineFriendshipLabel(f,formatDate){
- if(!f)return null;
- const labels={following:'フォロー済み',not_following_or_blocked:'未フォロー・ブロック',blocked:'ブロック（イベント確認）',unknown:'未確認'};
- const label=Object.hasOwn(labels,f.status)?labels[f.status]:labels.unknown;
- return 'LINE公式：'+label+(f.checkedAt?'（確認：'+(formatDate?.(f.checkedAt,false)||f.checkedAt)+'）':'');
+function lineFriendshipLabel(f,formatDate,chip=false){
+ const status=f?.status;
+ const state=status==='following'?{label:'公式フォロー済',cls:'attend'}:status==='blocked'||status==='not_following_or_blocked'?{label:'公式未フォロー',cls:'absent'}:{label:'不明',cls:'undecided'};
+ if(chip)return state;
+ return 'LINE公式：'+state.label+(f?.checkedAt?'（確認：'+(formatDate?.(f.checkedAt,false)||f.checkedAt)+'）':'');
 }
 module.exports={lineFriendshipLabel};

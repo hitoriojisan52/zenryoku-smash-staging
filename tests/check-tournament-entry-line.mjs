@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
 import {observeEntryWebhook,observeEntryLiff,entryFollowerConfirmed,entryFreeQuota,entryReplyText,sendFreeEntryNotice,ENTRY_FRIENDSHIP_MAX_AGE} from '../d1-staging/app-native/tournament-entry-line.mjs';
-import {lineFriendshipView,friendshipColumns,friendshipJoin} from '../d1-staging/app-native/line-friendship.mjs';
+import {lineFriendshipView,friendshipColumns,friendshipJoin,friendshipObservationEnabled} from '../d1-staging/app-native/line-friendship.mjs';
+import releasePolicy from '../d1-staging/app-native/tournament-entry-release-policy.cjs';
 const raw=new DatabaseSync(':memory:');
 raw.exec("PRAGMA foreign_keys=ON;CREATE TABLE members(member_id TEXT PRIMARY KEY,line_user_id TEXT UNIQUE,active INTEGER,is_admin INTEGER,display_name TEXT,name_kana TEXT);CREATE TABLE app_setup_state(singleton_key TEXT,state TEXT,generation INTEGER);INSERT INTO app_setup_state VALUES('app','ready',2)");
 raw.exec(readFileSync(new URL('../d1-staging/app-native/tournament-entry-schema-candidate.sql',import.meta.url),'utf8'));
@@ -53,7 +54,16 @@ ms+=1000;await observeEntryWebhook(env,e('follow',manual),clock());assert.equal(
 raw.prepare('UPDATE members SET line_user_id=? WHERE member_id=?').run(unknown,'manual1');assert.deepEqual(await view('manual1'),{status:'unknown',checkedAt:null});
 assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM app_entry_friendship WHERE member_id=?').get('manual1').n,0);
 assert.equal(await entryFollowerConfirmed(env,manual,clock()),false);
-console.log('PASS: manual registration, first ordinary LIFF access, explicit negative versus unknown, admin roster projection, stale/wrong bot and changed identity');
+// Publication pause must not stop independent roster observation or enable entry sends.
+const paused=releasePolicy.entryReleaseEnvironment(linked,true);
+assert.equal(paused.APP_NATIVE_TOURNAMENT_ENTRY_ENABLED,'false');assert.equal(friendshipObservationEnabled(paused),true);
+assert.equal(friendshipObservationEnabled(releasePolicy.entryReleaseEnvironment(linked)),false);
+assert.equal(friendshipObservationEnabled(releasePolicy.entryReleaseEnvironment({...linked,APP_NATIVE_TOURNAMENT_ENTRY_ENABLED:'false'},true)),false);
+ms+=1000;await observeEntryWebhook(paused,e('follow'),clock());assert.equal((await view('member1')).status,'following');assert.equal(await entryFollowerConfirmed(paused,subject,clock()),false);
+ms+=1000;await observeEntryWebhook(paused,e('unfollow'),clock());assert.equal((await view('member1')).status,'blocked');
+ms+=1000;await observeEntryLiff(paused,subject,'verified-fixture-token',{fetchImpl:friendFetch,clock});assert.equal((await view('member1')).status,'following');
+assert.equal(entryReplyText(paused,'大会エントリー'),null);
+console.log('PASS: manual registration, first ordinary LIFF access, explicit negative versus unknown, admin roster projection, stale/wrong bot and changed identity; pause preserves independent observation');
 assert.deepEqual(entryFreeQuota({limit:200,used:199}),{limit:200,used:199});for(const bad of [null,{limit:null,used:0},{limit:5000,used:0},{limit:200,used:-1}])assert.deepEqual(entryFreeQuota(bad),{limit:0,used:0});
 assert.equal(entryReplyText(env,'大会エントリー'),'🏸 大会エントリーはこちら\nhttps://liff.line.me/1234567890-Abcd1234?entry=tournamentEntry');assert.equal(entryReplyText({...env,APP_NATIVE_TOURNAMENT_ENTRY_ENABLED:'false'},'大会エントリー'),null);assert.equal(entryReplyText(env,'大会当番'),null);
 assert.equal(await sendFreeEntryNotice(env,{}, {messagingReady:()=>true,fetchImpl:()=>{throw Error('must not call')}}),'skipped');

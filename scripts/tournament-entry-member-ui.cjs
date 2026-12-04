@@ -1,6 +1,6 @@
 // The generated D1 member screen calls this closure. No new public asset or
 // standalone roster: retain the existing cards, rights and notification actions.
-function createEntryMemberUI(){
+function createEntryMemberUI(friendshipLabel){
  const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n};
  const add=(p,...ns)=>(p.append(...ns),p),field=(label,n)=>{n.setAttribute('aria-label',label);return add(el('label',label,'dialog-label'),n)};
  const input=(type,value='')=>{const n=el('input',undefined,'dialog-input');n.type=type;n.value=value??'';return n};
@@ -29,7 +29,10 @@ function createEntryMemberUI(){
   const wrapper=el('details',undefined,'sky-access-section');wrapper.dataset.entryMember=m.memberId;wrapper.dataset.entryName=normalize(m.name);wrapper.dataset.entryKana=normalize(m.nameKana);wrapper.dataset.entryGroup=kanaGroup(m.nameKana);wrapper.open=c.keep?.open.has(m.memberId)??false;
   const summary=el('summary',undefined,'entry-member-summary'),name=el('span',undefined,'entry-member-name');
   name.append(el('strong',m.name||'名前なし'),el('small',m.nameKana||'カナ未登録','entry-member-kana'));
-  summary.append(name,el('span',(role[m.role]??m.role??'')+(m.active?'':'（停止中）'),'entry-member-role'));
+  const roleLabel=el('span',(role[m.role]??m.role??'')+(m.active?'':'（停止中）'),'entry-member-role');
+  const meta=el('span',undefined,'entry-member-meta');meta.append(roleLabel);
+  if(typeof friendshipLabel==='function'){const state=friendshipLabel(m.lineFriendship,null,true);meta.append(el('span',state.label,'attendance-badge '+state.cls));}
+  summary.append(name,meta);
   const edit=frame.actions&&[...frame.actions.querySelectorAll('button')].find(b=>b.textContent.trim()==='修正');if(edit&&c.snapshot.entryNotice){edit.addEventListener('click',ev=>{ev.preventDefault();ev.stopPropagation()});summary.append(edit)}
   add(wrapper,summary,frame.card);
   if(!c.snapshot.entryNotice)return wrapper;
