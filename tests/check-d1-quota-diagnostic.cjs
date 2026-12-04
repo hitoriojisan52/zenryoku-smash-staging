@@ -1,6 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict');
-const {requireOrdinaryQuota,ordinaryQuotaFailureCode}=require('../scripts/d1-quota-preflight.cjs');
+const {requireOrdinaryQuota,ordinaryQuotaFailureCode,stageQuotaAdmission,missingApprovalBody,verifyMissingComment,missingAdmissionFromEnv,createMissingReadBudget}=require('../scripts/d1-quota-preflight.cjs');
 const now=Date.parse('2026-12-01T01:50:00Z'),day='2026-12-01';
 const opts={account:'a'.repeat(32),token:'fictional-secret-token-123456789',now};
 const response=(rowsRead=10,rowsWritten=0)=>new Response(JSON.stringify({data:{viewer:{accounts:[{d1AnalyticsAdaptiveGroups:[{dimensions:{date:day},sum:{rowsRead,rowsWritten}}]}]}}}));
@@ -27,5 +27,32 @@ const response=(rowsRead=10,rowsWritten=0)=>new Response(JSON.stringify({data:{v
  await bad(async()=>{throw Error('must not call')},'CONFIG',{token:''});
  assert.equal(ordinaryQuotaFailureCode(Error('fictional-secret-token-123456789')),'ZS_APP_STAGE_QUOTA_PREFLIGHT_UNKNOWN');
  assert(!logs.join('\n').includes(opts.token));assert(!logs.join('\n').includes(opts.account));
+ // #745: ordinary workflow_dispatch, exact stopped run and owner approval only.
+ const missing=()=>Response.json({data:{viewer:{accounts:[{d1AnalyticsAdaptiveGroups:[]}]}}});
+ const e={...ordinaryEnv,GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_ACTOR_ID:'357278270',GITHUB_RUN_ID:'789',ZS_RECOVERY_RUN_ID:'456',ZS_QUOTA_APPROVAL_ID:'987',ZS_APP_STAGE_ORDINARY_RECOVERY_PROOF:ordinaryEnv.GITHUB_SHA};
+ const comment={id:987,issue_url:'https://api.github.com/repos/hitoriojisan52/zenryoku-smash-staging/issues/745',user:{id:357278270},author_association:'OWNER',created_at:new Date(now-60000).toISOString(),updated_at:new Date(now-60000).toISOString(),body:missingApprovalBody(e,day)};
+ const source={id:456,head_sha:e.GITHUB_SHA,repository:{full_name:e.GITHUB_REPOSITORY},path:'.github/workflows/app-native-business-stage.yml',head_branch:'main',status:'completed',conclusion:'failure',run_attempt:1,updated_at:new Date(now-120000).toISOString()};
+ const p=verifyMissingComment(comment,source,e,now);
+ const admit=(fetcher,env=e,reader=async()=>p)=>stageQuotaAdmission({...opts,fetcher,env},()=>{},reader);
+ assert.equal((await admit(async()=>response(1))).state,'MEASURED');
+ await assert.rejects(()=>admit(async()=>response(4500000),e,async()=>{throw Error('must not override measured reserve')}));
+ await assert.rejects(()=>admit(async()=>new Response('',{status:403})));
+ await assert.rejects(()=>admit(async()=>missing(),{...e,ZS_QUOTA_APPROVAL_ID:''}));
+ for(const k of ['GITHUB_SHA','GITHUB_RUN_ID','GITHUB_ACTOR_ID','GITHUB_EVENT_NAME','ZS_APP_STAGE_ORDINARY_RECOVERY_PROOF','ZS_RECOVERY_RUN_ID','ZS_QUOTA_APPROVAL_ID'])await assert.rejects(()=>admit(async()=>missing(),{...e,[k]:'other'}));
+ await assert.rejects(()=>admit(async()=>missing(),{...e,ZS_APP_STAGE_ATTENDANCE_MENU_V12:'other'}));
+ assert.equal((await admit(async()=>missing())).state,'NO_DATA');
+ for(const c of [{...comment,user:{id:1}},{...comment,body:comment.body+' '},{...comment,updated_at:new Date(now).toISOString()},{...comment,created_at:new Date(now-1800001).toISOString(),updated_at:new Date(now-1800001).toISOString()}])assert.throws(()=>verifyMissingComment(c,source,e,now));
+ assert.throws(()=>verifyMissingComment(comment,{...source,conclusion:'success'},e,now));
+ assert.throws(()=>verifyMissingComment(comment,{...source,head_sha:'b'.repeat(40)},e,now));
+ assert.equal(missingAdmissionFromEnv(e,now),null);
+ assert.deepEqual(missingAdmissionFromEnv({...e,ZS_QUOTA_UNKNOWN_ADMISSION:JSON.stringify(p)},now),p);
+ assert.throws(()=>missingAdmissionFromEnv({...e,ZS_QUOTA_UNKNOWN_ADMISSION:JSON.stringify({...p,runId:'other'})},now));
+ const readArgs=['d1','execute','APP_NATIVE_BFF_DB','--remote','--command','SELECT 1','--json'];
+ const b=createMissingReadBudget(p,e,()=>now);b.assertReadOnly(readArgs);b.note({rowsRead:170000,rowsWritten:0});assert.throws(()=>b.assertReadOnly(readArgs));
+ for(const m of [{rowsRead:null,rowsWritten:0},{rowsRead:0,rowsWritten:1},{rowsRead:200000,rowsWritten:0}]){const v=createMissingReadBudget(p,e,()=>now);v.assertReadOnly(readArgs);assert.throws(()=>v.note(m));assert.throws(()=>v.assertOpen());}
+ const v=createMissingReadBudget(p,e,()=>now);assert.throws(()=>v.assertReadOnly([...readArgs.slice(0,-2),'DELETE FROM members','--json']));
+ const w=createMissingReadBudget(p,e,()=>now);for(let i=0;i<300;i++){w.assertReadOnly(readArgs);w.note({rowsRead:0,rowsWritten:0});}assert.throws(()=>w.assertReadOnly(readArgs));
+ assert.throws(()=>createMissingReadBudget(p,e,()=>now+1800000));
+ console.log('PASS #745 ordinary missing admission candidate: measured wins, owner/revision/source/day/run binding, missing-only, read telemetry budget, wrong scope and replay-proof rejection');
  console.log('PASS ordinary quota: fixed diagnostic codes, no secret/body logging, no blind retries, empty data not zero, scoped 90% threshold, existing 70% otherwise');
 })().catch(e=>{console.error(e);process.exitCode=1});
