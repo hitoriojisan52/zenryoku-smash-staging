@@ -57,8 +57,13 @@ const missingId=x=>typeof x==='string'&&/^[1-9][0-9]{0,14}$/.test(x);
 const missingSha=x=>typeof x==='string'&&/^[a-f0-9]{40}$/.test(x);
 const missingFail=()=>{throw Error('ZS_APP_STAGE_MISSING_APPROVAL_NOT_PROVEN');};
 const utcDay=now=>new Date(now).toISOString().slice(0,10);
+function missingProfile(env){
+ if(require('./ordinary-stage-recovery.cjs').ordinaryUpdateScopeAllowed(env))return 'ordinary-code';
+ if(env.ZS_APP_STAGE_ATTENDANCE_MENU_V12&&require('./app-native-rich-menu-deploy.cjs').attendanceQuotaScope(env))return 'attendance-v12';
+ return null;
+}
 function missingScope(env){
- return require('./ordinary-stage-recovery.cjs').ordinaryUpdateScopeAllowed(env)&&(env.GITHUB_EVENT_NAME==='workflow_dispatch'||require('./ordinary-stage-recovery.cjs').commentScope(env))&&env.GITHUB_ACTOR_ID===String(missingOwnerId)&&env.GITHUB_REPOSITORY===missingRepo&&missingSha(env.GITHUB_SHA)&&missingId(env.GITHUB_RUN_ID)&&missingId(env.ZS_RECOVERY_RUN_ID)&&env.ZS_RECOVERY_RUN_ID!==env.GITHUB_RUN_ID&&env.ZS_APP_STAGE_ORDINARY_RECOVERY_PROOF===env.GITHUB_SHA&&missingId(env.ZS_QUOTA_APPROVAL_ID);
+ return !!missingProfile(env)&&(env.GITHUB_EVENT_NAME==='workflow_dispatch'||require('./ordinary-stage-recovery.cjs').commentScope(env))&&env.GITHUB_ACTOR_ID===String(missingOwnerId)&&env.GITHUB_REPOSITORY===missingRepo&&missingSha(env.GITHUB_SHA)&&missingId(env.GITHUB_RUN_ID)&&missingId(env.ZS_RECOVERY_RUN_ID)&&env.ZS_RECOVERY_RUN_ID!==env.GITHUB_RUN_ID&&missingId(env.ZS_QUOTA_APPROVAL_ID);
 }
 function missingApprovalBody(env,day){return [MISSING_APPROVAL_PREFIX,env.GITHUB_SHA,env.ZS_RECOVERY_RUN_ID,day].join(' ');}
 function verifyMissingComment(c,source,env,now){
@@ -66,7 +71,7 @@ function verifyMissingComment(c,source,env,now){
  const day=utcDay(now),at=Date.parse(c?.created_at),finished=Date.parse(source?.updated_at);
  if(String(c?.id)!==env.ZS_QUOTA_APPROVAL_ID||c.issue_url!=='https://api.github.com/repos/'+missingRepo+'/issues/745'||c.user?.id!==missingOwnerId||c.author_association!=='OWNER'||c.minimized===true||c.created_at!==c.updated_at||c.body!==missingApprovalBody(env,day)||!Number.isFinite(at)||at>now||now-at>1800000||utcDay(at)!==day)missingFail();
  if(String(source?.id)!==env.ZS_RECOVERY_RUN_ID||source.head_sha!==env.GITHUB_SHA||source.repository?.full_name!==missingRepo||source.path!=='.github/workflows/app-native-business-stage.yml'||source.head_branch!=='main'||source.status!=='completed'||source.conclusion!=='failure'||source.run_attempt!==1||!Number.isFinite(finished)||finished>at)missingFail();
- return {state:'NO_DATA',day,approvedAt:c.created_at,approvalId:env.ZS_QUOTA_APPROVAL_ID,sourceId:env.ZS_RECOVERY_RUN_ID,sha:env.GITHUB_SHA,runId:env.GITHUB_RUN_ID};
+ return {state:'NO_DATA',scope:missingProfile(env),day,approvedAt:c.created_at,approvalId:env.ZS_QUOTA_APPROVAL_ID,sourceId:env.ZS_RECOVERY_RUN_ID,sha:env.GITHUB_SHA,runId:env.GITHUB_RUN_ID};
 }
 function verifyMissingSourceLog(log,source,env,now){
  if(typeof log!=='string'||Buffer.byteLength(log)>2000000)missingFail();
@@ -76,7 +81,7 @@ function verifyMissingSourceLog(log,source,env,now){
  if(records.length!==1||missing.length!==1||lines.some(x=>x.startsWith('ZS_APP_STAGE_ORDINARY_QUOTA: ')||x.startsWith('ZS_APP_STAGE_QUOTA_USER_APPROVED: ')||x==='ZS_APP_STAGE_QUOTA_PREFLIGHT_RESERVE')||!lines.includes('ZS_APP_STAGE_QUOTA_PREFLIGHT_NO_DATA'))missingFail();
  let req,obs;try{req=JSON.parse(records[0].slice(prefix.length));obs=JSON.parse(missing[0].slice(missingPrefix.length));}catch{missingFail();}
  const at=Date.parse(obs.observedAt);
- if(req.state!=='NO_DATA'||req.day!==day||req.sha!==env.GITHUB_SHA||req.runId!==String(source.id)||req.scope!=='ordinary-code'||obs.state!=='NO_DATA'||obs.day!==day||!Number.isFinite(at)||utcDay(at)!==day||at>now||at>Date.parse(source.updated_at))missingFail();
+ if(req.state!=='NO_DATA'||req.day!==day||req.sha!==env.GITHUB_SHA||req.runId!==String(source.id)||req.scope!==missingProfile(env)||obs.state!=='NO_DATA'||obs.day!==day||!Number.isFinite(at)||utcDay(at)!==day||at>now||at>Date.parse(source.updated_at))missingFail();
  return true;
 }
 async function readMissingApproval(env,{now=Date.now(),fetcher=fetch,token=env.GH_TOKEN}={}){
@@ -109,7 +114,7 @@ async function stageQuotaAdmission(options,log=console.log,approvalReader=readMi
  try{return {state:'MEASURED',quota:await requireOrdinaryQuota(options,log)};}
  catch(e){
   if(ordinaryQuotaFailureCode(e)!=='ZS_APP_STAGE_QUOTA_PREFLIGHT_NO_DATA')throw e;
-  if(!env.ZS_QUOTA_APPROVAL_ID){log('ZS_APP_STAGE_QUOTA_USER_REQUIRED: '+JSON.stringify({state:'NO_DATA',day:utcDay(now),sha:env.GITHUB_SHA,runId:env.GITHUB_RUN_ID,scope:require('./ordinary-stage-recovery.cjs').ordinaryUpdateScopeAllowed(env)?'ordinary-code':'special-not-admitted'}));throw e;}
+  if(!env.ZS_QUOTA_APPROVAL_ID){log('ZS_APP_STAGE_QUOTA_USER_REQUIRED: '+JSON.stringify({state:'NO_DATA',day:utcDay(now),sha:env.GITHUB_SHA,runId:env.GITHUB_RUN_ID,scope:missingProfile(env)||'special-not-admitted'}));throw e;}
   if(!missingScope(env))missingFail();
   const approval=await approvalReader(env,{now});
   if(!validMissingAdmission(approval,env,now))missingFail();
@@ -120,7 +125,7 @@ async function stageQuotaAdmission(options,log=console.log,approvalReader=readMi
 function validMissingAdmission(p,env,now=Date.now()){
  if(!p||!missingScope(env)||!Number.isFinite(now))return false;
  const at=Date.parse(p.approvedAt);
- return p.state==='NO_DATA'&&p.day===utcDay(now)&&p.approvalId===env.ZS_QUOTA_APPROVAL_ID&&p.sourceId===env.ZS_RECOVERY_RUN_ID&&p.sha===env.GITHUB_SHA&&p.runId===env.GITHUB_RUN_ID&&Number.isFinite(at)&&at<=now&&now-at<=1800000&&utcDay(at)===p.day;
+ return p.state==='NO_DATA'&&p.scope===missingProfile(env)&&p.day===utcDay(now)&&p.approvalId===env.ZS_QUOTA_APPROVAL_ID&&p.sourceId===env.ZS_RECOVERY_RUN_ID&&p.sha===env.GITHUB_SHA&&p.runId===env.GITHUB_RUN_ID&&Number.isFinite(at)&&at<=now&&now-at<=1800000&&utcDay(at)===p.day;
 }
 function missingAdmissionFromEnv(env,now=Date.now()){
  if(!env.ZS_QUOTA_UNKNOWN_ADMISSION)return null;
