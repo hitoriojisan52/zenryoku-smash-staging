@@ -18,8 +18,10 @@ async function record(db,env,subject,following,observed,now,source){
  if(r?.length!==1||r[0]?.success!==true)throw Error('ENTRY_FRIENDSHIP_DB');return true;
 }
 const enabled=env=>env?.APP_NATIVE_TOURNAMENT_ENTRY_ENABLED==='true';
+// Keep the entry notification eligibility gate separate from the observation gate.
+export const friendshipObservationEnabled=env=>enabled(env)||env?.APP_NATIVE_TOURNAMENT_ENTRY_RELEASE_PAUSED==='true'&&env?.APP_NATIVE_LINE_FRIENDSHIP_OBSERVATION_ENABLED==='true';
 export async function observeEntryWebhook(env,event,now=new Date()){
- if(!enabled(env)||event?.mode!=='active'||event.source?.type!=='user'||!['follow','unfollow'].includes(event.type))return false;
+ if(!friendshipObservationEnabled(env)||event?.mode!=='active'||event.source?.type!=='user'||!['follow','unfollow'].includes(event.type))return false;
  // Do not create new positive evidence from a long-delayed/redelivered event.
  if(event.type==='follow'&&now.getTime()-event.timestamp>120000)return false;
  return record(env.APP_NATIVE_BFF_DB,env,event.source.userId,event.type==='follow',event.timestamp,now.getTime(),event.type);
@@ -27,7 +29,7 @@ export async function observeEntryWebhook(env,event,now=new Date()){
 // The binding asserts that the linked LINE Login bot was separately verified
 // to be the SAME bot as APP_NATIVE_MESSAGING_BOT_ID. Never trust a browser flag.
 export async function observeEntryLiff(env,subject,verifiedAccessToken,{fetchImpl=fetch,clock=()=>new Date()}={}){
- if(!enabled(env)||env.APP_NATIVE_TOURNAMENT_ENTRY_FRIENDSHIP_BOT_ID!==env.APP_NATIVE_MESSAGING_BOT_ID||!subjectOk(env.APP_NATIVE_MESSAGING_BOT_ID)||!subjectOk(subject)||typeof verifiedAccessToken!=='string'||!verifiedAccessToken)return false;
+ if(!friendshipObservationEnabled(env)||env.APP_NATIVE_TOURNAMENT_ENTRY_FRIENDSHIP_BOT_ID!==env.APP_NATIVE_MESSAGING_BOT_ID||!subjectOk(env.APP_NATIVE_MESSAGING_BOT_ID)||!subjectOk(subject)||typeof verifiedAccessToken!=='string'||!verifiedAccessToken)return false;
  // Do not request a provider status for an unregistered/inactive person.
  if(!await q(env.APP_NATIVE_BFF_DB,`SELECT member_id FROM members WHERE line_user_id=? AND active=1 AND ${ready}`,subject).first())return false;
  const observed=clock().getTime();let following=null;

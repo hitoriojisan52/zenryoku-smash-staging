@@ -66,7 +66,7 @@ function prepareProductionSources(input,sources){
  worker=replaceExact(worker,tail,"export default {fetch:()=>reply(503,{ok:false,error:'production_not_approved'}),scheduled:()=>{throw Error('PRODUCTION_NOT_APPROVED');}};");
  // Production candidate must keep entry disabled even if a wrong flag is supplied.
  worker=replaceExact(worker,"if(entryReleasePaused(env,options)){","{");
- worker=replaceExact(worker,"if(!(req.method==='POST'&&u.pathname===P+'tournament-entry/lookup'&&!u.search))env=entryReleaseEnvironment(env);","env=entryReleaseEnvironment(env);");
+ worker=replaceExact(worker,"if(!(req.method==='POST'&&u.pathname===P+'tournament-entry/lookup'&&!u.search))env=entryReleaseEnvironment(env,true);","env=entryReleaseEnvironment(env);");
  worker=replaceExact(worker,"export async function handleBusinessStage(","async function handleBusinessStage(");
  worker=replaceExact(worker,"export async function handleBusinessStageScheduled(","async function handleBusinessStageScheduled(");
  worker=replaceExact(worker,"if(entryReleasePaused(env,options))env=entryReleaseEnvironment(env);","env=entryReleaseEnvironment(env);");

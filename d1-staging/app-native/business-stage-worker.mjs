@@ -65,7 +65,7 @@ export async function handleBusinessStage(req,env,options={}){
       u.pathname==='/d1-app/liff/registration.html'&&entryRegistrationSelection(u.search))){
     return new Response(ENTRY_PAUSED_HTML,{status:200,headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer','x-robots-tag':'noindex, nofollow','content-security-policy':"default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"}});
    }
-   if(!(req.method==='POST'&&u.pathname===P+'tournament-entry/lookup'&&!u.search))env=entryReleaseEnvironment(env);
+   if(!(req.method==='POST'&&u.pathname===P+'tournament-entry/lookup'&&!u.search))env=entryReleaseEnvironment(env,true);
   }
   if(u.pathname===LINE_WEBHOOK_PATH){
    if(!liffOnly||env.ZS_APP_STAGE_MEMBER_ENABLED!=='true'||!messagingReady(env))return reply(404,{ok:false,error:'not_found'});

@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **FRIENDSHIP-ROSTER-20261204 GEN1（承認済）** — [#906](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/906)、基準 `5b27dc73`、専用 `fix/friendship-roster-906`。大会公開停止のまま検証coreのフォロー観測と管理者表示を独立化、一覧の公式フォロー済/公式未フォロー/不明を既存出欠バッジで表示。手動通知設定・送信条件・本番・旧原本・DB構造維持。候補CI/ブラウザ/独立保全/最新main/通常配備ゲート・実機は別判定。次は候補の回帰/競合照合と通常配備判断。
+
 - **#899 GEN7（新規一回限り90%超過・通常コード更新承認）** — ユーザー「では今回もリセットを待たずに実行してください」。#903 GEN6 CI2/2・独立保存済を再利用。基準main `fb52c361`、候補 `d4d9ce75` を更新。旧#902 read-only特例は消費済、再送禁止。今回固定親/固定件名/初回main push/UTC12/03限定/通常コードのみ、fresh quota/NO_DATA/共有排他、20万読取予算・30k終盤余裕・490万上限/70k writes、D1 SELECT/metricsのみ、既存全witness保持。既存PDF asset準備とWorker PUTを一回のみ、最新main照合/特別flag拒否/ACKと全検査分離。新CI・独立実差分・最新main/排他確認後に統合、実行時fresh gate不通過なら停止。追加特例なし、本番/業務データ不変、ユーザー実機は全成功と対象版一致後のみ。09:10予約pausedで重複防止。
 
 - **#899 GEN6（復旧版証明失敗・特例消費済）** — [Issue #899](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/899)、main `fb52c361`。GEN5 run47168265273/job144475383455 02:59:44 JST `POST_UPLOAD_VERSION_NOT_PROVEN`、fresh read4,629,809/write3,238、D1追加233 reads/0 writes、PUT/PDF upload未到達。config()がGITHUB_SHAとnew Date().toISOString()をbundleへ埋込むため再ビルドの完全一致は原理的に不適切（実際のAPI個別失敗条件は旧ログで未分類）。旧90%特例消費済・再送/再発行禁止。候補は固定失敗分類と原本upload bytes SHA256 request/ACKを保存、架空回帰。通常90%・既存全witness・公式上限・実データ保護は維持。次は日次枠リセット後のfresh gateで候補を通常配備する方針、同一旧runの再送ではない。候補CI/独立保全/最新main・排他・対象版確認後のみ統合。実機は全配備成功後に既定4項目。原本digestによる将来の再配備不要復旧は別途未実証。

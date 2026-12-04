@@ -22,6 +22,7 @@ const clean=(s,max)=>typeof s==='string'&&s.length<=max?s.replace(/[\u0000-\u001
 const dateOk=s=>typeof s==='string'&&/^\d{4}-\d\d-\d\d$/.test(s)&&Number.isFinite(Date.parse(s+'T00:00:00Z'))&&new Date(s+'T00:00:00Z').toISOString().slice(0,10)===s;
 const validText=x=>typeof x==='string'&&x.length>0&&x.length<=4900;
 import {observeEntryWebhook,entryReplyText} from './tournament-entry-line.mjs';
+import {friendshipObservationEnabled} from './line-friendship.mjs';
 export const LINE_WEBHOOK_PATH='/d1-app/v1/line/webhook';
 const response=status=>new Response(null,{status,headers:{'cache-control':'no-store','x-content-type-options':'nosniff'}});
 export function messagingReady(env){
@@ -174,7 +175,7 @@ export async function handleLineWebhook(req,env,{fetchImpl=fetch,clock=()=>new D
  const used=new Set(),menuUsers=new Set(),tabUsers=new Set();let token;
  for(const e of data.events){
   // Already authenticated by the existing signature and destination checks.
-  if(env.APP_NATIVE_TOURNAMENT_ENTRY_ENABLED==='true')try{await observeEntryWebhook(env,e,now);}catch{/* preserve existing webhook behavior */}
+  if(friendshipObservationEnabled(env))try{await observeEntryWebhook(env,e,now);}catch{/* preserve existing webhook behavior */}
   if(e?.source?.type==='group'&&e?.type==='message'&&e.message?.type==='text'&&e.message.text===GROUP_REGISTER_COMMAND){
    try{await registerApprovedGroupEvent(env,e,now,{getToken:async()=>token||(token=await issueMessagingToken(env.APP_NATIVE_MESSAGING_CHANNEL_ID,env.APP_NATIVE_MESSAGING_SECRET,fetchImpl)),fetchImpl});}catch{}
    continue;
