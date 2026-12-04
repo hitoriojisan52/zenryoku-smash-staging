@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **PROD-RESUME-20261202 GEN63（#931・読取専用原因切分け）** — GEN62 run47383151026は事前確認REST_READ_FAILED、削除intentなし。旧単回run再送禁止。基準b7807a81、専用 `fix/prod-version-reset-readonly-gen63-20261205`。同一snapshotと既存対象pinを再利用、管理GET最大14・固定段階名/HTTP status/JSON envelope/rate header分類のみ記録。Worker/D1実行・SQL・削除・配備・公開なし。本人main初回manual・共有排他・旧失敗run照合。CI/独立差分保全/自己レビュー後のみ統合。診断結果により原因を確定し、旧runは再送しない。PR929保留、監視停止、既存通常安全ゲート維持。
+
 - **PROD-RESUME-20261202 GEN62（単回管理API・候補）** — #517 comment7418121851の承認済み2版のみ。基準99646f27、専用 `fix/prod-version-reset-gen62-20261205`。旧PR929保留。既存対象pin、両version commitment/digest/窓、閉鎖/未配備/全inventory、管理REST実残量、単回owner手動/個別permit/最新main/共有排他、各ACK/読戻しを維持する候補。Worker実行・D1 SQL・Worker本体削除・配備・公開・旧run再送なし。CI/独立保全/レビュー/実行時照合は別判定。削除後legacyが残れば初回配備不可。現物削除未実施、通常ゲート不変、監視停止維持。
 
 - **PROD-RESUME-20261202 GEN52** — GEN51実読取成功 comment7411039403・read-only evidence7411084479。未配備1版/配備0/閉鎖、元run4失敗を成功扱いせず、専用認証済み証跡・旧版期限完全終了・直後run5・旧版全生成内容digest/全binding・fresh D1・Worker限定例外・空DB・個別permitを条件とする非破壊版追加。旧版保持/活性化禁止、新版の通常v2 witnessで後続。legacy一覧掲載後の配備0確認と公式include=modulesを適用。既存通常復旧/公開/本番個別承認不変。CI/保全/統合後にのみ実行、監視停止。
