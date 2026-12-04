@@ -301,11 +301,21 @@ async function provisionRegistrationSky(c,proof,full,tallId,fetcher=fetch,render
  if(!Array.isArray(actual)||actual.length!==aliases.length+1||!m.same(actual.filter(a=>a.richMenuAliasId!==m.registrationSkyAlias),aliases)||!actual.some(a=>a.richMenuAliasId===m.registrationSkyAlias&&a.richMenuId===id)||await m.menuApi(token,'/user/all/richmenu',{fetcher,missing:true})!==null)noGo();
  return {created:1,images:1,aliases:1,legacyRetained:true,defaultSet:false,linked:0,imageSha:sha(bytes)};
 }
-function renameRequest(env,mode){
- if(!env.ZS_APP_STAGE_RICH_MENU_RENAME)return false;
- if(env.ZS_APP_STAGE_RICH_MENU_RENAME!=='20261130-menu-rename-approved'||env.GITHUB_REPOSITORY!=='hitoriojisan52/zenryoku-smash-staging'||env.GITHUB_REF!=='refs/heads/main'||env.GITHUB_EVENT_NAME!=='push'||env.GITHUB_RUN_ATTEMPT!=='1'||mode!=='update-schedule'||!/^[0-9a-f]{40}$/.test(env.GITHUB_SHA||'')||!/^\d+$/.test(env.GITHUB_RUN_ID||''))noGo();
- const config=new Set(['ZS_APP_STAGE_RICH_MENU_RENAME','ZS_APP_STAGE_MODE','ZS_APP_STAGE_ACCOUNT_ID','ZS_APP_STAGE_DB_ID','ZS_APP_STAGE_ORIGIN','ZS_APP_STAGE_LINE_CHANNEL_ID','ZS_APP_STAGE_READY','ZS_APP_STAGE_WORKER_TOKEN','ZS_APP_STAGE_D1_TOKEN','ZS_APP_STAGE_ANALYTICS_TOKEN','ZS_APP_STAGE_LINE_SECRET','ZS_APP_STAGE_KEY_SEED','ZS_APP_STAGE_SETUP_APPROVAL','ZS_APP_STAGE_MESSAGING_CHANNEL_ID','ZS_APP_STAGE_MESSAGING_SECRET']);
+function menuRenameGuard(env,mode,key,value){
+ if(!env[key])return false;
+ if(env[key]!==value||env.GITHUB_REPOSITORY!=='hitoriojisan52/zenryoku-smash-staging'||env.GITHUB_REF!=='refs/heads/main'||env.GITHUB_EVENT_NAME!=='push'||env.GITHUB_RUN_ATTEMPT!=='1'||mode!=='update-schedule'||!/^[0-9a-f]{40}$/.test(env.GITHUB_SHA||'')||!/^\d+$/.test(env.GITHUB_RUN_ID||''))noGo();
+ const config=new Set([key,'ZS_APP_STAGE_MODE','ZS_APP_STAGE_ACCOUNT_ID','ZS_APP_STAGE_DB_ID','ZS_APP_STAGE_ORIGIN','ZS_APP_STAGE_LINE_CHANNEL_ID','ZS_APP_STAGE_READY','ZS_APP_STAGE_WORKER_TOKEN','ZS_APP_STAGE_D1_TOKEN','ZS_APP_STAGE_ANALYTICS_TOKEN','ZS_APP_STAGE_LINE_SECRET','ZS_APP_STAGE_KEY_SEED','ZS_APP_STAGE_SETUP_APPROVAL','ZS_APP_STAGE_MESSAGING_CHANNEL_ID','ZS_APP_STAGE_MESSAGING_SECRET']);
  for(const [k,v] of Object.entries(env))if(k.startsWith('ZS_APP_STAGE_')&&v&&!config.has(k)&&!(k==='ZS_APP_STAGE_SETUP_ACTIVATION'&&v==='20261124-schedule-test-approved'))noGo();
+ return true;
+}
+function renameRequest(env,mode){return menuRenameGuard(env,mode,'ZS_APP_STAGE_RICH_MENU_RENAME','20261130-menu-rename-approved');}
+const ATTENDANCE_MENU_MARKER='approved-attendance-menu-image-20261204';
+const ATTENDANCE_MENU_PARENT='5b27dc7327277ff2ca65a212a930698777331a69';
+const ATTENDANCE_MENU_SUBJECT=ATTENDANCE_MENU_MARKER+': #898 V12 validation menu only';
+function attendanceRenameRequest(env,mode,commitText='',now=new Date()){
+ if(!menuRenameGuard(env,mode,'ZS_APP_STAGE_ATTENDANCE_MENU_V12',ATTENDANCE_MENU_MARKER))return false;
+ const split=commitText.indexOf('\n\n'),header=split>=0?commitText.slice(0,split):'',subject=split>=0?commitText.slice(split+2).split('\n')[0]:'';
+ if(header.split('\n').filter(l=>l.startsWith('parent ')).join('\n')!=='parent '+ATTENDANCE_MENU_PARENT||subject!==ATTENDANCE_MENU_SUBJECT||now.toISOString().slice(0,10)!=='2026-12-04')noGo();
  return true;
 }
 // Preparation only, separately approved. Do not relink users or modify old
@@ -433,4 +443,44 @@ if(require.main===module){
  const recovery=!!process.env.ZS_MENU_RENAME_RECOVERY,tag=recovery?'ZS_MENU_RENAME_ALIAS_RECOVERY':'ZS_MENU_RENAME_INSPECT';
  inspectRenameMain(process.env,fetch,p=>console.log(tag+'_PROGRESS: '+JSON.stringify(p))).then(r=>console.log(tag+'_RESULT: '+JSON.stringify(r))).catch(()=>{console.error(tag+'_UNCONFIRMED');process.exitCode=1;});
 }
-module.exports={recoverRenameAliases,inspectRenameCatalog,inspectRenameMain,renameRequest,prepareEntryMenus,provisionRegistrationSky,renderSky,prepareV9,linkV9,prepareV8,linkV8,prepareV7,linkV7,prepareV6,linkV6,render,provision,prepareV2,linkV2,prepareV3,linkV3,prepareV4,linkV4,prepareV5,linkV5,checkPng};
+// #898: closed catalog only. Caller must hold the new one-use main permit,
+// ordinary quota gate and existing shared stage lock. Never replay a partial write.
+async function prepareAttendanceMenus(c,proof,full,tallId,{approved=false,fetcher=fetch,renderMenu=renderSky,assertMain}={}){
+ const m=await import('../d1-staging/app-native/rich-menu.mjs');
+ if(!approved||typeof assertMain!=='function'||c.messaging?.channel!==m.STAGE_CHANNEL||full!==m.STAGE_LIFF||!m.tallIdOk(tallId)||!/^https:\/\/zenryoku-smash-app-native-business-stage\.[a-z0-9.-]+\.workers\.dev$/.test(c.origin||'')||proof?.prior?.active!==true||proof.prior.endpoint!==c.origin+'/d1-app/v1/line/webhook')noGo();
+ const token=proof.token,opts={fetcher},prior=await m.discoverCatalog(token,fetcher,{exclusive:true,tallId});
+ const aliases=(await m.menuApi(token,'/richmenu/alias/list',opts))?.aliases;
+ const ordered=(rows,key)=>rows.slice().sort((a,b)=>a[key].localeCompare(b[key]));
+ if(Object.keys(prior.tabbedV10).length!==24||Object.keys(prior.tabbedV11).length!==24||Object.keys(prior.tabbedV12).length||!m.tabbedAliasMatches(prior.tabbedV10,aliases,10)||!m.tabbedAliasMatches(prior.tabbedV11,aliases,11)||prior.ids.length+24>1000||aliases.length+24>1000||aliases.some(a=>a.richMenuAliasId.startsWith('zs-v12-'))||await m.menuApi(token,'/user/all/richmenu',{...opts,missing:true})!==null)noGo();
+ const tiles=m.tabbedTiles(full,tallId,12),defs=m.tabbedDefinitions(full,tallId,12),images={},created={};
+ if(Object.keys(defs).length!==24)noGo();
+ for(const key of Object.keys(defs)){
+  const group=m.tabbedImageKey(key);
+  if(!images[group]){images[group]=renderMenu(tiles[key]);checkPng(images[group]);}
+ }
+ if(Object.keys(images).length!==6)noGo();
+ // Verify the unchanged provider inventory again immediately before any write.
+ const sameCatalog=(a,b)=>m.same({...a,ids:a.ids.slice().sort()},{...b,ids:b.ids.slice().sort()});
+ const readAliases=async()=>{const rows=(await m.menuApi(token,'/richmenu/alias/list',opts))?.aliases;if(!Array.isArray(rows)||rows.some(a=>typeof a?.richMenuAliasId!=='string')||new Set(rows.map(a=>a.richMenuAliasId)).size!==rows.length)noGo();return rows;};
+ if(!sameCatalog(await m.discoverCatalog(token,fetcher,{exclusive:true,tallId}),prior)||!m.same(ordered(await readAliases(),'richMenuAliasId'),ordered(aliases,'richMenuAliasId'))||await m.menuApi(token,'/user/all/richmenu',{...opts,missing:true})!==null)noGo();
+ await assertMain();
+ for(const [key,def] of Object.entries(defs)){
+  const v=await m.menuApi(token,'/richmenu',{...opts,method:'POST',body:def});
+  if(!/^richmenu-[0-9a-f]{32}$/.test(v?.richMenuId||'')||prior.ids.includes(v.richMenuId)||Object.values(created).includes(v.richMenuId))noGo();
+  created[key]=v.richMenuId;
+  const bytes=images[m.tabbedImageKey(key)];
+  await m.menuApi(token,'/richmenu/'+v.richMenuId+'/content',{...opts,method:'POST',bytes});
+  if(sha(await m.menuApi(token,'/richmenu/'+v.richMenuId+'/content',opts))!==sha(bytes))noGo();
+ }
+ const found=await m.discoverCatalog(token,fetcher,{exclusive:true,tallId});
+ if(!m.same(found.tabbedV12,created)||found.ids.length!==prior.ids.length+24||!sameCatalog({...found,tabbedV12:{},ids:found.ids.filter(id=>prior.ids.includes(id))},prior)||!m.same(ordered(await readAliases(),'richMenuAliasId'),ordered(aliases,'richMenuAliasId'))||await m.menuApi(token,'/user/all/richmenu',{...opts,missing:true})!==null)noGo();
+ // Only create absent aliases, one attempt each. No retry, default or user links.
+ const added=Object.entries(created).map(([key,id])=>({richMenuAliasId:m.tabAlias(key,12),richMenuId:id}));
+ if(added.some(a=>!/^[a-z0-9_-]{1,32}$/.test(a.richMenuAliasId)))noGo();
+ await assertMain();
+ for(const alias of added)await m.menuApi(token,'/richmenu/alias',{...opts,method:'POST',body:alias});
+ const actual=await readAliases();
+ if(!m.same(ordered(actual,'richMenuAliasId'),ordered([...aliases,...added],'richMenuAliasId'))||!m.tabbedAliasMatches(created,actual,12)||await m.menuApi(token,'/user/all/richmenu',{...opts,missing:true})!==null)noGo();
+ return {created:24,images:6,aliases:24,linked:0,defaultSet:false};
+}
+module.exports={ATTENDANCE_MENU_MARKER,attendanceRenameRequest,prepareAttendanceMenus,recoverRenameAliases,inspectRenameCatalog,inspectRenameMain,renameRequest,prepareEntryMenus,provisionRegistrationSky,renderSky,prepareV9,linkV9,prepareV8,linkV8,prepareV7,linkV7,prepareV6,linkV6,render,provision,prepareV2,linkV2,prepareV3,linkV3,prepareV4,linkV4,prepareV5,linkV5,checkPng};

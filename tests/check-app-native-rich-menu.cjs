@@ -237,6 +237,39 @@ const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite')
  assert.deepEqual(await recoverRenameAliases(token,shuffled,{approved:true,report:p=>progress.push(p)}),{createdAliases:48,menusReused:48,imagesReused:48,oldAliasesRetained:73,defaultSet:false,linked:0});
  assert.equal(progress.at(-1).accepted,48);assert.equal(records.length,136);assert.equal(aliases.length,121);assert.deepEqual(aliases.slice(73),added);assert.equal(mutations.slice(beforeRecovery).every(x=>x==='alias'),true);
  const finalRecoveryWrites=mutations.length;await assert.rejects(()=>recoverRenameAliases(token,fake,{approved:true}));assert.equal(mutations.length,finalRecoveryWrites);
+ // #898 V12: same closed layout, current image labels, old catalogs retained.
+ const {prepareAttendanceMenus,attendanceRenameRequest,ATTENDANCE_MENU_MARKER}=require('../scripts/app-native-rich-menu-deploy.cjs');
+ const permitEnv={...renameEnv,ZS_APP_STAGE_RICH_MENU_RENAME:'',ZS_APP_STAGE_ATTENDANCE_MENU_V12:ATTENDANCE_MENU_MARKER};
+ const permitText='tree '+ 'b'.repeat(40)+'\nparent 5b27dc7327277ff2ca65a212a930698777331a69\n\n'+ATTENDANCE_MENU_MARKER+': #898 V12 validation menu only\n';
+ const permitDate=new Date('2026-12-04T00:05:00Z');
+ assert.equal(attendanceRenameRequest({},'update-schedule'),false);assert.equal(attendanceRenameRequest(permitEnv,'update-schedule',permitText,permitDate),true);
+ for(const x of [{GITHUB_RUN_ATTEMPT:'2'},{GITHUB_REF:'refs/heads/other'},{GITHUB_EVENT_NAME:'workflow_dispatch'},{ZS_APP_STAGE_RICH_MENU_RENAME:'20261130-menu-rename-approved'},{ZS_APP_STAGE_ENTRY_HEADROOM:'old'},{ZS_APP_STAGE_OPTIONAL_RECEIPT:'old'}])assert.throws(()=>attendanceRenameRequest({...permitEnv,...x},'update-schedule',permitText,permitDate));
+ assert.throws(()=>attendanceRenameRequest(permitEnv,'update-schedule',permitText.replace('parent 5','parent 6'),permitDate));assert.throws(()=>attendanceRenameRequest(permitEnv,'update-schedule',permitText+'',new Date('2026-12-03T23:59:59Z')));
+ const t12=m.tabbedTiles(m.STAGE_LIFF,tallId,12),d12=m.tabbedDefinitions(m.STAGE_LIFF,tallId,12);
+ assert.deepEqual(JSON.parse(JSON.stringify(t12).replaceAll('zs-v12','zs-v10')),t10);
+ assert.equal(Object.keys(d12).length,24);
+ for(const [key,tiles] of Object.entries(t12)){
+  assert.equal(tiles.some(t=>t.label==='大会エントリー'),false);
+  if(key.includes('-member-')){const html=sky.skyMenuHtml(tiles);assert.match(html,/class="label">参加連絡</);assert.doesNotMatch(html,/参加連絡・予定修正/);}
+ }
+ const before12=mutations.length,links12=JSON.stringify([...links]),aliases12=JSON.stringify(aliases),images12=new Map(images);
+ // The fixture uses the exact validation origin; no real LINE access.
+ const c12={...c,origin:'https://zenryoku-smash-app-native-business-stage.example.workers.dev'};
+ const proof12={...proof,prior:{...proof.prior,endpoint:c12.origin+'/d1-app/v1/line/webhook'}};
+ await assert.rejects(()=>prepareAttendanceMenus(c12,proof12,m.STAGE_LIFF,tallId,{fetcher:fake,renderMenu:skyFake}));
+ assert.equal(mutations.length,before12);
+ const ready12=await prepareAttendanceMenus(c12,proof12,m.STAGE_LIFF,tallId,{approved:true,fetcher:fake,renderMenu:skyFake,assertMain:()=>{}});
+ assert.deepEqual(ready12,{created:24,images:6,aliases:24,linked:0,defaultSet:false});
+ assert.equal(records.length,160);assert.equal(aliases.length,145);assert.equal(JSON.stringify(aliases.slice(0,121)),aliases12);assert.equal(JSON.stringify([...links]),links12);
+ for(const [id,bytes] of images12)assert.deepEqual(images.get(id),bytes);
+ const cat12=await m.discoverCatalog(token,fake,{tallId});openEntry=false;
+ links.set(sub,cat12.tabbedV10['admin-n-admin']);
+ assert.equal(await m.syncMenu(token,db,sub,fake,null,false,tallId,entryOptions),'linked');assert.equal(links.get(sub),cat12.tabbedV12['admin-n-admin']);
+ const bad12=aliases.pop();await m.syncMenu(token,db,sub,fake,null,false,tallId,entryOptions);assert.equal(links.get(sub),cat12.tabbedV10['admin-n-admin']);aliases.push(bad12);
+ openEntry=true;await m.syncMenu(token,db,sub,fake,null,false,tallId,entryOptions);assert.equal(links.get(sub),cat12.tabbedV11['admin-n-admin']);openEntry=false;
+ await m.syncMenu(token,db,sub,fake,null,false,tallId,entryOptions);assert.equal(links.get(sub),cat12.tabbedV12['admin-n-admin']);
+ const end12=mutations.length;await assert.rejects(()=>prepareAttendanceMenus(c12,proof12,m.STAGE_LIFF,tallId,{approved:true,fetcher:fake,renderMenu:skyFake,assertMain:()=>{}}));assert.equal(mutations.length,end12);
+ console.log('V12: six refreshed Sky images, 24 closed menus and aliases, old catalog and role/tab preservation, partial fallback, open V11 unchanged PASS');
  console.log('Entry menu: 48 isolated definitions, old images/aliases preserved, open/close, stale state, incomplete fallback, no relink on prepare PASS');
  console.log('Sky registration: one full-size entry, image verified before alias, incomplete fallback, role switching, no default or bulk PASS');
  console.log('Sky V9: identical V8 interactions, six new images, old aliases retained, single validation user, incomplete fallback PASS');

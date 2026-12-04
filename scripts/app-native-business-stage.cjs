@@ -1380,16 +1380,17 @@ function developerRecoveryMode(flag,actual,old,full){
 async function main(){
  let mode=process.argv[2];manual(process.env,mode);const receiptManagementRequested=activationRequest(process.env,mode),receiptRecoveryRequested=recoveryActivationRequest(process.env,mode),receiptCloseRequested=closeActivationRequest(process.env,mode),financeRecoveryRequested=financeDeployment.financeActivationRequest(process.env,mode),optionalReceiptRequested=optionalDeployment.optionalActivationRequest(process.env,mode);const c=readConfig(process.env);
  const menuRename=richMenu.renameRequest(process.env,mode);
+ const attendanceRename=richMenu.attendanceRenameRequest(process.env,mode,process.env.ZS_APP_STAGE_ATTENDANCE_MENU_V12?cp.execFileSync('git',['cat-file','-p',process.env.GITHUB_SHA],{cwd:ROOT,encoding:'utf8',timeout:15000,maxBuffer:65536}):'');
  const entryUpgradeRequested=entryStageUpgrade.requested(process.env,mode);
  const quotaPolicy=require('./d1-quota-preflight.cjs');
  const postRecovery=process.env.ZS_APP_STAGE_ENTRY_HEADROOM===quotaPolicy.POST_UPLOAD_RECOVERY_MARKER&&quotaPolicy.postUploadRecoveryRequested(process.env,mode,cp.execFileSync('git',['cat-file','-p',process.env.GITHUB_SHA],{cwd:ROOT,encoding:'utf8',timeout:15000,maxBuffer:65536}));
  const repairDeploy=process.env.ZS_APP_STAGE_ENTRY_HEADROOM===quotaPolicy.REPAIR_DEPLOY_MARKER&&quotaPolicy.repairDeployRequested(process.env,mode,cp.execFileSync('git',['cat-file','-p',process.env.GITHUB_SHA],{cwd:ROOT,encoding:'utf8',timeout:15000,maxBuffer:65536}));
  if(repairDeploy){
-  if(entryUpgradeRequested||receiptManagementRequested||receiptRecoveryRequested||receiptCloseRequested||financeRecoveryRequested||optionalReceiptRequested||menuRename)stop('REPAIR_DEPLOY_SCOPE');
+  if(entryUpgradeRequested||receiptManagementRequested||receiptRecoveryRequested||receiptCloseRequested||financeRecoveryRequested||optionalReceiptRequested||menuRename||attendanceRename)stop('REPAIR_DEPLOY_SCOPE');
   c.repairDeploy=true;
   c.assertRepairMain=async()=>{const latest=cp.execFileSync('git',['ls-remote','origin','refs/heads/main'],{cwd:ROOT,encoding:'utf8',timeout:15000,maxBuffer:65536}).trim().split(/\s+/);if(latest.length!==2||latest[0]!==process.env.GITHUB_SHA||latest[1]!=='refs/heads/main')stop('REPAIR_DEPLOY_MAIN_CHANGED');};
  }
- if(postRecovery){if(entryUpgradeRequested||receiptManagementRequested||receiptRecoveryRequested||receiptCloseRequested||financeRecoveryRequested||optionalReceiptRequested||menuRename)stop('POST_UPLOAD_RECOVERY_SCOPE');c.postUploadRecovery=true;}
+ if(postRecovery){if(entryUpgradeRequested||receiptManagementRequested||receiptRecoveryRequested||receiptCloseRequested||financeRecoveryRequested||optionalReceiptRequested||menuRename||attendanceRename)stop('POST_UPLOAD_RECOVERY_SCOPE');c.postUploadRecovery=true;}
  if(postRecovery||repairDeploy||quotaPolicy.ordinaryHeadroomRequested(process.env,mode,entryUpgradeRequested)){
   let quota;try{quota=await quotaPolicy.checkQuota({account:c.account,token:process.env.ZS_APP_STAGE_ANALYTICS_TOKEN});}catch{stop('ORDINARY_QUOTA_UNKNOWN');}
   c.entryOrdinaryHeadroomBudget=repairDeploy?quotaPolicy.createRepairDeployBudget(quota):postRecovery?quotaPolicy.createPostUploadRecoveryBudget(quota):quotaPolicy.createOrdinaryHeadroomBudget(quota);
@@ -1684,7 +1685,7 @@ async function main(){
    const messagingProof=activating?await messaging.preflight(c):null;
    const richTall=mode==='upgrade-participant-tall',priorTall=tallFromSurface(c,surface,liffId);let tallId=priorTall;
    const richReg=process.env.ZS_APP_STAGE_REGISTRATION_SKY==='20261128-registration-sky-approved';
-   if(menuRename&&(!entryState||!priorTall||!oldBot||!complete||!memberState||!guestState||!receiptUrl||!masterState||!pinState||!longState||!notificationFollowState||!notificationCronPair(surface.cron)||!smashSamplesState||!smashMemberPublicState||liffId!=='2012771887-50YzlwL5'||c.channel!=='2012771887'||c.messaging?.channel!=='2012782629'))stop('RICH_MENU_RENAME_SCOPE');
+   if((menuRename||attendanceRename)&&(!entryState||!priorTall||!oldBot||!complete||!memberState||!guestState||!receiptUrl||!masterState||!pinState||!longState||!notificationFollowState||!notificationCronPair(surface.cron)||!smashSamplesState||!smashMemberPublicState||liffId!=='2012771887-50YzlwL5'||c.channel!=='2012771887'||c.messaging?.channel!=='2012782629'))stop('RICH_MENU_RENAME_SCOPE');
    const richV9=process.env.ZS_APP_STAGE_RICH_MENU_V9==='20261127-sky-approved';
    if(richV9&&(process.env.GITHUB_RUN_ATTEMPT!=='1'||notificationRequested||tournamentRequested||smashReadRequested||smashStoreRequested||smashExtraRequested||smashMutationRequested||dailyUpgrade||notificationActivating))stop('RICH_MENU_SKY_COMBINED_OR_RETRY');
    const richV8=process.env.ZS_APP_STAGE_RICH_MENU_V8==='20261127-v8-approved';
@@ -2365,11 +2366,18 @@ async function main(){
      const current=await messaging.preflight(c,oldBot),prepared=await (richV9?richMenu.prepareV9:richV8?richMenu.prepareV8:richMenu.prepareV7)(c,current,liffId,tallId,readV7Rows());
      const result=await (richV9?richMenu.linkV9:richV8?richMenu.linkV8:richMenu.linkV7)(current,prepared,readV7Rows);console.log('ZS_APP_STAGE_RICH_MENU_'+(richV9?'V9':richV8?'V8':'V7')+'_READY: '+JSON.stringify(result));
     }
-    if(menuRename){
-     // Reuse the existing provider preparation; no bulk/default assignment.
+    if(menuRename||attendanceRename){
+     // All preceding Worker witnesses passed. Existing shared lock and ordinary
+     // quota gate apply; #898 never uses the retired November write marker.
      const current=await messaging.preflight(c,oldBot);
-     const result=await richMenu.prepareEntryMenus(c,current,liffId,tallId,{approved:true});
-     console.log('ZS_APP_STAGE_RICH_MENU_RENAME_READY: '+JSON.stringify(result));
+     if(attendanceRename){
+      const assertMain=()=>{const latest=cp.execFileSync('git',['ls-remote','origin','refs/heads/main'],{cwd:ROOT,encoding:'utf8',timeout:15000,maxBuffer:65536}).trim().split(/\s+/);if(latest.length!==2||latest[0]!==process.env.GITHUB_SHA||latest[1]!=='refs/heads/main')stop('ATTENDANCE_MENU_MAIN_CHANGED');};
+      const result=await richMenu.prepareAttendanceMenus(c,current,liffId,tallId,{approved:true,assertMain});
+      console.log('ZS_APP_STAGE_ATTENDANCE_MENU_V12_READY: '+JSON.stringify(result));
+     }else{
+      const result=await richMenu.prepareEntryMenus(c,current,liffId,tallId,{approved:true});
+      console.log('ZS_APP_STAGE_RICH_MENU_RENAME_READY: '+JSON.stringify(result));
+     }
     }
     if(richReg){
      if(!await inspectMembers(c))stop('REGISTRATION_SKY_ENTRY_WITNESS');
