@@ -4,6 +4,7 @@
 const fs=require('node:fs'),{execFileSync}=require('node:child_process');
 const {createMainProof}=require('./app-native-production-initialization-inspect.cjs');
 const r=require('./app-native-production-initialization-runner.cjs');
+const {ordinaryQuotaFailureCode}=require('./d1-quota-preflight.cjs');
 const operations=Object.freeze({
  'closed-version-create':r.createConfirmedClosedVersionExecutor,
  'closed-version-deploy':r.createConfirmedClosedActivationExecutor,
@@ -43,5 +44,14 @@ async function main(){
  const safe={state:result.state,targetHash:result.targetHash,window:result.window,versionWitness:result.versionWitness,activationWitness:result.activationWitness,publicationAllowed:result.publicationAllowed,generalReleaseAllowed:result.generalReleaseAllowed,registrationVerified:result.registrationVerified,routeMutationPerformed:result.routeMutationPerformed};
  console.log('PRODUCTION_INITIALIZATION_RESULT '+JSON.stringify(safe));
 }
-if(require.main===module)main().catch(e=>{console.error(/^PRODUCTION_[A-Z_]+_NO_GO_[A-Z_]+$/.test(e?.message||'')?e.message:'PRODUCTION_INIT_WORKFLOW_NO_GO_UNKNOWN');process.exitCode=1});
-module.exports={choose,safePhase};
+// Preserve the shared quota reader's exact fixed codes, never raw upstream
+// messages. Classification is diagnostic only; all failures still stop.
+function safeFailure(error){
+ const code=error?.message;
+ if(typeof code!=='string')return 'PRODUCTION_INIT_WORKFLOW_NO_GO_UNKNOWN';
+ if(/^PRODUCTION_[A-Z_]+_NO_GO_[A-Z_]+$/.test(code))return code;
+ if(code.startsWith('ZS_APP_STAGE_QUOTA_PREFLIGHT_')&&ordinaryQuotaFailureCode(error)===code)return code;
+ return 'PRODUCTION_INIT_WORKFLOW_NO_GO_UNKNOWN';
+}
+if(require.main===module)main().catch(e=>{console.error(safeFailure(e));process.exitCode=1});
+module.exports={choose,safePhase,safeFailure};
