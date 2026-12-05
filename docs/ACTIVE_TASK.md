@@ -2,7 +2,7 @@
 
 - **PROD-RESUME-20261202 GEN129** — [#517](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517)、初期登録成功7439324403（#4閉鎖、24read/0write）、通常版承認7439382763、PR #958 未統合、head c5983b7、独立保全済。最終アクセス用追加1表の個別承認7439858828、PR #959。旧59表・初期登録保持、追加前後照合、通常quota/NO_DATA停止・最新main・排他・単回permit。実DDL未実施。通常版配備は別工程、公開/LINE切替/実業務書込/secret削除禁止。旧permit再送禁止。
 
-## 索引の利用
+## 作業再開・索引の利用
 最新main・関連Issue/PR・CI/配備・独立保全を照合。状態は固定版時点であり完了扱いしない。肥大化した旧索引（全33,161文字・全作業の詳細・GEN24〜128等）は[変更前mainの固定版](https://github.com/hitoriojisan52/zenryoku-smash-staging/blob/60aec42399da0e7cbf5dd19047f96561f3885519/docs/ACTIVE_TASK.md)に完全保持。以下は再開用の名称/関連番号索引のみ。各案件の詳細は固定版から復元し、最新承認を確認。
 
 - MONTHLY-GROUP-FLEX-20261204 GEN1（承認済・25日グループ配信カード化） — #919。詳細は固定版・関連Issue/PRを照合。
@@ -53,5 +53,11 @@
 - QUOTA-GITHUB-READ-DIAGNOSTIC-20261203 GEN3 DONE — #878 #872 #874。詳細は固定版・関連Issue/PRを照合。
 - MANAGEMENT-HEADER-ROSTER-20261204 GEN3（承認済・配備復旧） — #899 #900。詳細は固定版・関連Issue/PRを照合。
 
-## 保護条件・参照
+## 懸念（No-Go）・保護条件・参照
 [仕様優先順位](SPEC_PRIORITY_POLICY.md)・[継続](DEVELOPMENT_CONTINUITY_POLICY.md)・[配備とユーザー作業](DEPLOYMENT_AND_USER_ACTIONS.md)・[機能完成計画](FEATURE_DELIVERY_PLAN.md)・[本番構成](APP_NATIVE_PRODUCTION_PREPARATION.md)・[SESSION_HANDOFF](SESSION_HANDOFF.md)。旧47 GAS_ONLY、旧Sheets/Form非移行、認証・権限・監査・会計・無料枠/NO_DATA/排他、個別本番承認、結果不明非再送、独立保全。大会entry休止、旧Draft #753/#685/#700/#662/#624/#42/#96/#100/#102保護。過去履歴を勝手に再実行しない。
+
+## 完了済み
+初期登録独立照合（#517 7439324403）。その他の検証実機済み履歴は固定版と該当Issueの受入証跡を参照し、完了済み作業を再実行しない。
+
+## 未完了
+PR #959 本番追加schema、PR #958 通常稼働版の非公開配備機構・総合検証。ユーザーの既存承認・個別承認条件を保持する。その他は上記名称索引から最新状態を照合。
