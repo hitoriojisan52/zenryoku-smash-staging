@@ -1,5 +1,5 @@
 'use strict';
-// Management-only reconciliation of GEN110. No mutation, no SQL, no Worker
+// GEN116: Management-only reconciliation of failed run 11. No mutation, no SQL, no Worker
 // invocation, no reconstructed successful deployment witness.
 const {createClient,targetHash,pins,validateVersion,versionHash}=require('./app-native-production-version-reset.cjs');
 const {targetCommitment}=require('./app-native-production-initialization-execution.cjs');
@@ -8,7 +8,7 @@ const {spec}=require('./app-native-production-target.cjs');
 const {createMainProof}=require('./app-native-production-initialization-inspect.cjs');
 const {deploymentCommitment}=require('./app-native-production-initialization-package.cjs');
 const repo='hitoriojisan52/zenryoku-smash-staging',workflow='.github/workflows/app-native-production-upload-diagnostic.yml',owner=repo.split('/')[0],ownerId=357278270,repositoryId=1459765623;
-const priorRun=47496201417,priorRevision='67be4a571f017bce42098648b0565d6ecdaf28b7',approvalRecord=7434499974;
+const priorRun=47499890319,priorRevision='fc2fcf30f975fcdf0f931dd1a6de402f671b79f7',approvalRecord=7435542734;
 const fail=c=>{throw Error('PRODUCTION_UPLOAD_DIAGNOSTIC_NO_GO_'+c)};
 const pos=n=>Number.isSafeInteger(n)&&n>0;
 const hex32=s=>typeof s==='string'&&/^[a-f0-9]{32}$/.test(s);
@@ -82,8 +82,8 @@ async function authorization({env,event,proveMain,fetcher=fetch,clock=Date.now}=
  return async()=>{
   if(await proveMain(revision)!==true)fail('MAIN_CHANGED');
   const c=await get('/issues/comments/'+id),r=await get('/actions/runs/'+runId),p=await get('/actions/runs/'+priorRun);
-  if(p?.id!==priorRun||p.workflow_id!==439260421||p.run_number!==10||p.run_attempt!==1||p.head_sha!==priorRevision||p.head_branch!=='main'||p.event!=='workflow_dispatch'||p.status!=='completed'||p.conclusion!=='failure'||p.actor?.id!==ownerId||p.repository?.id!==repositoryId)fail('PRIOR_RUN');
-  if(r?.id!==runId||!pos(r.workflow_id)||r.run_number!==runNumber||r.run_attempt!==1||r.head_sha!==revision||r.head_branch!=='main'||r.event!=='workflow_dispatch'||![workflow,workflow+'@main',workflow+'@refs/heads/main'].includes(r.path)||r.status!=='in_progress'||r.conclusion!==null||r.actor?.id!==ownerId||r.repository?.id!==repositoryId||r.head_repository?.id!==repositoryId)fail('RUN');
+  if(p?.id!==priorRun||p.workflow_id!==439260421||p.run_number!==11||p.run_attempt!==1||p.head_sha!==priorRevision||p.head_branch!=='main'||p.event!=='workflow_dispatch'||p.status!=='completed'||p.conclusion!=='failure'||p.actor?.id!==ownerId||p.repository?.id!==repositoryId)fail('PRIOR_RUN');
+  if(r?.id!==runId||r.workflow_id!==441800248||r.run_number!==runNumber||r.run_attempt!==1||r.head_sha!==revision||r.head_branch!=='main'||r.event!=='workflow_dispatch'||![workflow,workflow+'@main',workflow+'@refs/heads/main'].includes(r.path)||r.status!=='in_progress'||r.conclusion!==null||r.actor?.id!==ownerId||r.repository?.id!==repositoryId||r.head_repository?.id!==repositoryId)fail('RUN');
   if(c?.id!==id||c.issue_url!=='https://api.github.com/repos/'+repo+'/issues/517'||c.author_association!=='OWNER'||c.user?.id!==ownerId||c.user.login!==owner||c.user.type!=='User'||c.created_at!==c.updated_at||c.minimized===true||typeof c.body!=='string'||c.body.length>2048)fail('PERMIT');
   let permit;try{permit=JSON.parse(c.body)}catch{fail('PERMIT')}
   const expected={kind:'zs-prod-upload-diagnostic-permit-v1',approvalRecord,priorRun,revision,workflowId:r.workflow_id,runNumber,targetHash,validUntil:permit?.validUntil};
