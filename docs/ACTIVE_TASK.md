@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **PROD-RESUME-20261202 GEN102（初回限定読取の結果不明・診断改善）** — #517 7432677328、run47484034160 failure、基準edef9051、専用 `fix/prod-initial-read-diagnostics-gen102`。実送信有無未確定・再送禁止。初回限定SQL前の同token明示REST測定/対象再照合と非機密段階ログ、未知結果・通常条件・固定SQL/予算/事後確認維持。オフライン候補、実環境操作未承認、標準mutation無効、#945後段候補保全。[仕様](APP_NATIVE_PRODUCTION_STANDARD_GEN97.md)。
+
 - **PROD-RESUME-20261202 GEN101（初回限定NO_DATA読取候補）** — #517 GEN100 7432352926、ユーザー承認7432438681。基準 `6cf13565`、専用 `fix/prod-standard-initial-read-gen101`。両NO_DATAの実証run47481753652を再利用、固定残存#2/閉鎖/既存metadata/Pages/実測部分reserve・新規単回read-only permit・管理REST予算・2batch/2048read/0write、初回限定計画を維持。通常read/通常quota/既存例外は不変。時限窓開始なし・標準mutation未解禁。CI/独立保全/現物読取/実配備は別判定。[仕様](APP_NATIVE_PRODUCTION_STANDARD_GEN97.md)。
 
 - **PROD-RESUME-20261202 GEN99（#943 非時限の現況確認候補）** — GEN98 head `1dce322f`、同一専用branch。既存retained GET・通常quota/NO_DATA・bounded schemaの読取専用化。ユーザー即時対応可能報告あり（現在の会話限定、実本番個別承認とは別）。時限permit/初期化窓を開始せず、現況読取の新個別permit/実行は未承認・未実施。新標準mutationのmanual選択肢を未公開に戻し、新規公開は読取専用経路のみ。CI/独立保全/統合判断は別判定。旧空Worker前提preflight再送なし。[仕様](APP_NATIVE_PRODUCTION_STANDARD_GEN97.md)。

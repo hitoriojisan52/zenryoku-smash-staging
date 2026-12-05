@@ -119,13 +119,16 @@ function createBoundedSchemaInspector({plan,readBatch,assertScope,clock=Date.now
 }
 // Shared exact two-batch reader; authorization remains with the caller.
 // No general query gate or retry is available, including on unknown I/O.
-function createBoundedTargetInspector({plan,target,token,fetcher=fetch,assertScope,clock=Date.now}={}){
+function createBoundedTargetInspector({plan,target,token,fetcher=fetch,assertScope,clock=Date.now,beforeRead}={}){
  const {targetCommitment}=require('./app-native-production-initialization-execution.cjs');
- if(targetCommitment(target)!==targetHash||!/^\S{20,500}$/.test(token||'')||typeof fetcher!=='function')fail('INITIAL_SCOPE');
+ if(targetCommitment(target)!==targetHash||!/^\S{20,500}$/.test(token||'')||typeof fetcher!=='function'||beforeRead!==undefined&&typeof beforeRead!=='function')fail('INITIAL_SCOPE');
  const fixed=boundedSchemaReadPlan(plan),url='https://api.cloudflare.com/client/v4/accounts/'+target.accountId+'/d1/database/'+target.databaseId+'/query';
  let phase=0;
  const inspect=createBoundedSchemaInspector({plan,clock,assertScope,readBatch:async queries=>{
   if(phase>=fixed.length||!same(queries,fixed[phase]))fail('INITIAL_SQL_SCOPE');phase++;
+  // Optional, operation-local pre-dispatch proof; its failure is distinct
+  // from a dispatched SQL result of unknown status. No retry in either case.
+  if(beforeRead!==undefined&&await beforeRead(phase)!==true)fail('INITIAL_SQL_PRECHECK');
   let r,b;try{
    r=await fetcher(url,{method:'POST',redirect:'manual',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify({batch:queries}),signal:AbortSignal.timeout(15000)});
    if(r?.ok!==true||r.redirected!==false)fail('INITIAL_SQL_HTTP');b=await r.json();
