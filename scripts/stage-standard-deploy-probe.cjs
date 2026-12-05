@@ -17,9 +17,16 @@ function pack(label){
  const code='// isolated compatibility '+label+'\nexport default {fetch(){return new Response("closed",{status:503,headers:{"cache-control":"no-store"}})},scheduled(){throw Error("closed")}};\n';
  return {main:MODULE,modules:{[MODULE]:code},metadata:{main_module:MODULE,compatibility_date:'2026-11-24',observability:{enabled:false},bindings:[]}};
 }
+// Cloudflare's pagination fields are optional. Accept only positive evidence
+// that this first page is complete, never contradictory or wholly missing metadata.
+function completePage(i,n){
+ if(!i||typeof i!=='object'||Array.isArray(i))return false;
+ const checks={page:v=>v===1,count:v=>v===n,total_count:v=>v===n,total_pages:v=>v===1||n===0&&v===0,per_page:v=>Number.isSafeInteger(v)&&v>=Math.max(1,n)&&v<=100};
+ return Object.entries(checks).every(([k,ok])=>!Object.hasOwn(i,k)||ok(i[k]))&&(i.total_count===n||i.page===1&&i.count===n&&(i.total_pages===1||n===0&&i.total_pages===0));
+}
 function complete(b){
- const a=b?.result,i=b?.result_info;
- requireTrue(Array.isArray(a)&&i?.page===1&&i.count===a.length&&i.total_count===a.length&&[0,1].includes(i.total_pages??1),'INVENTORY');
+ const a=b?.result;
+ requireTrue(Array.isArray(a)&&completePage(b.result_info,a.length),'INVENTORY');
  return a;
 }
 function checkWorker(w,id,deployed){
@@ -38,7 +45,7 @@ function standardForm(p){
 }
 function deployments(b){
  const a=b?.result?.deployments,i=b?.result_info;
- requireTrue(Array.isArray(a)&&(!i||i.page===1&&i.count===a.length&&i.total_count===a.length&&[0,1].includes(i.total_pages??1)),'DEPLOYMENT_INVENTORY');
+ requireTrue(Array.isArray(a)&&(i===undefined||completePage(i,a.length)),'DEPLOYMENT_INVENTORY');
  return a;
 }
 // The test procedure has only three fixed mutations. No arbitrary target input.
@@ -50,7 +57,11 @@ async function probe({json,content,beforeWrite,report=()=>{}}){
   report(method==='PUT'?'STANDARD_UPLOAD_INTENT':path===workers?'CREATE_FIXTURE_INTENT':'SEED_VERSION_INTENT');
   return json(method,path,data,form);
  };
- const list=()=>json('GET',workers+page).then(complete);
+ const list=async()=>{
+  const a=complete(await json('GET',workers+page));
+  requireTrue(a.every(w=>typeof w?.name==='string'&&w.name.length>0&&/^[a-f0-9]{32}$/.test(w.id||''))&&new Set(a.map(w=>w.id)).size===a.length&&new Set(a.map(w=>w.name)).size===a.length,'WORKER_INVENTORY');
+  return a;
+ };
  const before=await list();
  requireTrue(!before.some(w=>w?.name===NAME),'FIXTURE_EXISTS_NO_RETRY');
  const original=JSON.stringify(before.map(w=>[w.id,w.name]).sort());

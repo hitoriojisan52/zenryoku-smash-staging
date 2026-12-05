@@ -1,6 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict');
-const {probe,pack,NAME}=require('../scripts/stage-standard-deploy-probe.cjs');
+const {probe,pack,NAME,complete}=require('../scripts/stage-standard-deploy-probe.cjs');
 const id='a'.repeat(32),v1='11111111-1111-4111-8111-111111111111',v2='22222222-2222-4222-8222-222222222222';
 const wp='/workers/workers',sp='/workers/scripts/'+NAME,vp=wp+'/'+id+'/versions';
 const page='?page=1&per_page=100',other={id:'b'.repeat(32),name:'unrelated-test'};
@@ -42,5 +42,10 @@ async function fixture(fault=''){
   const v=await fixture(fault);assert(v.error,fault);assert.equal(v.writes.length,expected,fault);assert(!v.reports.includes('STANDARD_DEPLOYMENT_VERIFIED'),fault);
  }
  for(const label of ['seed','standard']){const p=pack(label);assert.deepEqual(p.metadata.bindings,[]);const m=await import('data:text/javascript;base64,'+Buffer.from(p.modules[p.main]).toString('base64'));assert.equal(m.default.fetch().status,503);assert.throws(()=>m.default.scheduled())}
- console.log('STANDARD_DEPLOY_PROBE_OFFLINE_PASS: 11 cases');
+ // Complete inventory may be established by total_count alone or explicit first/only page.
+ assert.deepEqual(complete({result:[],result_info:{total_count:0}}),[]);
+ assert.deepEqual(complete({result:[other],result_info:{page:1,count:1,total_pages:1}}),[other]);
+ for(const info of [{},{total_count:1},{page:2,total_count:0},{total_count:0,count:1}])assert.throws(()=>complete({result:[],result_info:info}));
+ assert.throws(()=>complete({result:[other],result_info:{total_count:1,total_pages:0}}));
+ console.log('STANDARD_DEPLOY_PROBE_OFFLINE_PASS: 11 scenario/runtime cases + 7 pagination assertions');
 })().catch(e=>{console.error(e);process.exitCode=1});
