@@ -64,7 +64,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Classify extra module with immutable active version fence
+      - name: Verify exact static headers with immutable active version fence
         env:
           GITHUB_TOKEN: ${{ github.token }}
           ZS_APP_PROD_EXPECTED_SHA: ${{ inputs.expected_sha }}
