@@ -1,0 +1,20 @@
+'use strict';
+const assert=require('node:assert/strict');
+const {createReadFence,inspectOnly,authorization,complete}=require('../scripts/app-native-production-upload-diagnostic.cjs');
+const account='1'.repeat(32),url='https://api.cloudflare.com/client/v4/accounts/'+account+'/workers/workers?page=1&per_page=100';
+(async()=>{
+ let calls=0,logs=[];
+ const f=createReadFence({account,fetcher:async()=>{calls++;return {status:200}},report:(...args)=>logs.push(args)});
+ const o={method:'GET',redirect:'manual'};
+ for(const bad of [{...o,method:'PUT'},{...o,method:'POST'},{...o,method:'DELETE'},{...o,redirect:'follow'},{...o,body:'x'}])await assert.rejects(()=>f(url,bad),/READ_SCOPE/);
+ for(const bad of ['https://example.com',url+'/query',url.replace(account,'2'.repeat(32))])await assert.rejects(()=>f(bad,o),/READ_SCOPE/);
+ assert.equal(calls,0);
+ for(let i=0;i<20;i++)await f(url,o);
+ await assert.rejects(()=>f(url,o),/READ_SCOPE/);assert.equal(calls,20);
+ await assert.rejects(()=>inspectOnly({authorize:async()=>false,fetcher:async()=>{throw Error('unreachable')}}),/AUTHORIZATION/);
+ await assert.rejects(()=>authorization({env:{},event:{}}),/AUTHORIZATION/);
+ const page={success:true,result:[],result_info:{page:1,count:0,total_count:0,total_pages:0}};
+ assert.deepEqual(complete(page,0),[]);
+ for(const bad of [{...page,result_info:{page:1,count:0,total_count:1}},{...page,result_info:null},{...page,success:false}])assert.throws(()=>complete(bad,0),/INVENTORY/);
+ console.log('GEN111 upload diagnostic GET-only fences PASS');
+})().catch(e=>{console.error(e);process.exitCode=1});
