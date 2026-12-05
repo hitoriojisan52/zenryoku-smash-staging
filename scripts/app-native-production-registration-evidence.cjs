@@ -1,5 +1,5 @@
 'use strict';
-// GEN127: initial registration verification only. A single fixed SELECT,
+// GEN128: newly approved single read after GEN127 postcheck failure. A single fixed SELECT,
 // no personal fields in the returned result, no Worker invocation or mutation.
 const {createClient,parseLimits,targetHash}=require('./app-native-production-version-reset.cjs');
 const {targetCommitment}=require('./app-native-production-initialization-execution.cjs');
@@ -10,7 +10,7 @@ const {buildPlan}=require('./app-native-production-schema.cjs');
 const {complete}=require('./app-native-production-upload-diagnostic.cjs');
 const {spec}=require('./app-native-production-target.cjs');
 const repo='hitoriojisan52/zenryoku-smash-staging',workflow='.github/workflows/app-native-production-registration-evidence.yml',owner=repo.split('/')[0],ownerId=357278270,repositoryId=1459765623;
-const priorRun=47525230071,priorRevision='7b3abec7ddad751bbb2201b7ae547b4ee52d1ceb',approvalRecord=7437364241;
+const priorRun=47526153377,priorRevision='6bff92150503519ad03aa1ecc1b77534f33aa0ac',approvalRecord=7439016802;
 const fail=c=>{throw Error('PRODUCTION_REGISTRATION_EVIDENCE_NO_GO_'+c)};
 const pos=n=>Number.isSafeInteger(n)&&n>0;
 const exact=(o,k)=>o&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).length===k.length&&k.every(x=>Object.hasOwn(o,x));
@@ -57,7 +57,7 @@ async function observedRead({fetcher,url,options,phase,clock,report,check}){
 function recordSqlObservation(result,report){
  // Result is already reduced by verifyResult; explicitly prevent this
  // provisional evidence from being interpreted as completion or authority.
- report('SQL_OBSERVED_NOT_FINAL',{state:result.state,setupCount:result.setupCount,memberCount:result.memberCount,ledgerCount:result.ledgerCount,auditCount:result.auditCount,setupReady:result.setupReady,ownerAdmin:result.ownerAdmin,openingVerified:result.openingVerified,auditVerified:result.auditVerified,rowsRead:result.rowsRead,rowsWritten:0,registrationVerified:false,sqlMatched:result.registrationVerified,postconditionsVerified:false,deploymentAllowed:false,publicationAllowed:false});
+ report('SQL_OBSERVED_NOT_FINAL',{state:'sql-observed-not-final',setupCount:result.setupCount,memberCount:result.memberCount,ledgerCount:result.ledgerCount,auditCount:result.auditCount,setupReady:result.setupReady,ownerAdmin:result.ownerAdmin,openingVerified:result.openingVerified,auditVerified:result.auditVerified,rowsRead:result.rowsRead,rowsWritten:0,registrationVerified:false,sqlMatched:result.registrationVerified,postconditionsVerified:false,deploymentAllowed:false,publicationAllowed:false});
 }
 function validateClosure(v){
  const names=['APP_NATIVE_AUDIT_HMAC_KEY','APP_NATIVE_AUTH_KEY_HEX','APP_NATIVE_LINE_CHANNEL_SECRET','PHASE39_BOOTSTRAP_KEY','PHASE39_BOOTSTRAP_SUB_SHA256'];
@@ -143,14 +143,15 @@ async function authorization({env,event,proveMain,fetcher=fetch,clock=Date.now}=
  const authorize=async()=>{
   lastProof=null;
   if(await proveMain(revision)!==true)fail('MAIN_CHANGED');
-  const c=await get('/issues/comments/'+id),r=await get('/actions/runs/'+runId),p=await get('/actions/runs/'+priorRun),w=await get('/actions/workflows/app-native-production-registration-evidence.yml');
-  if(p?.id!==priorRun||p.workflow_id!==441948386||p.run_number!==3||p.run_attempt!==1||p.head_sha!==priorRevision||p.head_branch!=='main'||p.event!=='workflow_dispatch'||p.status!=='completed'||p.conclusion!=='success'||p.actor?.id!==ownerId||p.repository?.id!==repositoryId)fail('PRIOR_RUN');
+  const c=await get('/issues/comments/'+id),r=await get('/actions/runs/'+runId),p=await get('/actions/runs/'+priorRun),w=await get('/actions/workflows/app-native-production-registration-evidence.yml'),a=await get('/issues/comments/'+approvalRecord);
+  if(a?.id!==approvalRecord||a.issue_url!=='https://api.github.com/repos/'+repo+'/issues/517'||a.author_association!=='OWNER'||a.user?.id!==ownerId||a.user.login!==owner||a.user.type!=='User'||a.created_at!==a.updated_at||a.minimized===true||!Number.isFinite(Date.parse(a.created_at))||Date.parse(a.created_at)<Date.parse(p?.updated_at)||typeof a.body!=='string'||!a.body.includes('GEN128の改善済み診断コードの統合、本番D1初期登録結果の読み取り専用再照合を承認します。'))fail('APPROVAL');
+  if(p?.id!==priorRun||p.workflow_id!==442029755||p.run_number!==2||p.run_attempt!==1||p.head_sha!==priorRevision||p.head_branch!=='main'||p.event!=='workflow_dispatch'||p.status!=='completed'||p.conclusion!=='failure'||p.actor?.id!==ownerId||p.repository?.id!==repositoryId)fail('PRIOR_RUN');
   if(r?.id!==runId||!pos(w?.id)||w.path!==workflow||w.state!=='active'||r.workflow_id!==w.id||r.run_number!==runNumber||r.run_attempt!==1||r.head_sha!==revision||r.head_branch!=='main'||r.event!=='workflow_dispatch'||![workflow,workflow+'@main',workflow+'@refs/heads/main'].includes(r.path)||r.status!=='in_progress'||r.conclusion!==null||r.actor?.id!==ownerId||r.repository?.id!==repositoryId||r.head_repository?.id!==repositoryId)fail('RUN');
   if(c?.id!==id||c.issue_url!=='https://api.github.com/repos/'+repo+'/issues/517'||c.author_association!=='OWNER'||c.user?.id!==ownerId||c.user.login!==owner||c.user.type!=='User'||c.created_at!==c.updated_at||c.minimized===true||typeof c.body!=='string'||c.body.length>2048)fail('PERMIT');
   let permit;try{permit=JSON.parse(c.body)}catch{fail('PERMIT')}
-  const expected={kind:'zs-prod-registration-evidence-permit-v1',approvalRecord,priorRun,revision,workflowId:r.workflow_id,runNumber,targetHash,validUntil:permit?.validUntil};
+  const expected={kind:'zs-prod-registration-evidence-permit-v2',approvalRecord,priorRun,revision,workflowId:r.workflow_id,runNumber,targetHash,validUntil:permit?.validUntil};
   const until=Date.parse(permit?.validUntil),created=Date.parse(c.created_at),now=clock();
-  if(!exact(permit,Object.keys(expected))||Object.keys(expected).some(k=>permit[k]!==expected[k])||!Number.isFinite(until)||new Date(until).toISOString()!==permit.validUntil||!Number.isFinite(created)||created<Date.parse(p.updated_at)||created>now||until<=now||until-created>86400000)fail('PERMIT');
+  if(!exact(permit,Object.keys(expected))||Object.keys(expected).some(k=>permit[k]!==expected[k])||!Number.isFinite(until)||new Date(until).toISOString()!==permit.validUntil||!Number.isFinite(created)||created<Date.parse(p.updated_at)||created<Date.parse(a.created_at)||created>now||until<=now||until-created>86400000)fail('PERMIT');
   if(original!==undefined&&original!==c.body)fail('PERMIT_CHANGED');original=c.body;
   if(await proveMain(revision)!==true||clock()>=until)fail('MAIN_CHANGED');
   lastProof=clock();deadline=until;return true;

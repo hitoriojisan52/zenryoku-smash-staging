@@ -1,6 +1,6 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
-- **PROD-RESUME-20261202 GEN128（事後GET停止・オフライン改善）** — #517 7438945372、run47526153377/run2 failure、基準6bff9215。管理GET19/19・通常quota 2905/34/42、SQL送信・応答/metrics形通過後REST_READ_FAILED。登録一致/実read数未記録、旧permit退役・再送禁止。専用 `fix/prod-registration-postcheck-gen128` で固定SQL検証済み集計を暫定証跡として出力、後段GETのphase/HTTP/transport/rate/停止を非機密分類。既存ゲート不変、最終成功と区別。新規実環境操作は個別承認待ち、Draft未統合。残存5secret削除/配備/公開/書込禁止。
+- **PROD-RESUME-20261202 GEN128（事後GET停止・オフライン改善）** — #517 7438945372、run47526153377/run2 failure、基準6bff9215。管理GET19/19・通常quota 2905/34/42、SQL送信・応答/metrics形通過後REST_READ_FAILED。登録一致/実read数未記録、旧permit退役・再送禁止。専用 `fix/prod-registration-postcheck-gen128` で固定SQL検証済み集計を暫定証跡として出力、後段GETのphase/HTTP/transport/rate/停止を非機密分類。既存ゲート不変、最終成功と区別。新規個別承認7439016802受領、前回失敗run2と新承認recordに束縛するv2単回permit、旧v1拒否。CI・独立保全・main照合後のみ統合、本人manual待ち。残存5secret削除/配備/公開/書込禁止。
 
 - **PROD-RESUME-20261202 GEN127（初期登録独立照合候補）** — #517 GEN126実証7438794545・承認7437364241、基準7b3abec7、専用 `fix/prod-registration-evidence-gen127`。run47525230071 success、#4閉鎖コード稼働/外部閉鎖/残存secret5確定、旧run再送禁止。既存GET閉鎖/target証拠再利用、正常実測D1/Worker quota・同一token REST直前/事後測定、固定SELECT 1batch/2048read/0write、本人一致・setup ready・開始日2026-12-05/0円・監査を集計のみ出力。個人値/秘密非出力、単回新permit/本人manual/共有排他。CI・独立保全・最新main別判定。残存secret削除・再配備・公開・書込禁止。
 
