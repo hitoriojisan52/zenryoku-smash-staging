@@ -24,7 +24,7 @@ assert.equal(checkBindings(input,expected,settings,secrets.slice(1)).versionBind
 assert.equal(checkBindings(input,undefined,settings,secrets).versionBindings,'missing');
 assert.doesNotMatch(JSON.stringify(ok),/fixture|content_base64/);
 (async()=>{
- const repo='hitoriojisan52/zenryoku-smash-staging',owner='hitoriojisan52',ownerId=357278270,repositoryId=1459765623,revision='a'.repeat(40),priorRun=47555261014,runId=90000001,runNumber=1,permitId=90000002,workflowId=441800248,workflow='.github/workflows/app-native-production-normal-readback.yml';
+ const repo='hitoriojisan52/zenryoku-smash-staging',owner='hitoriojisan52',ownerId=357278270,repositoryId=1459765623,revision='a'.repeat(40),priorRun=47555261014,runId=90000001,runNumber=3,permitId=90000002,workflowId=441800248,workflow='.github/workflows/app-native-production-normal-readback.yml';
  const now=Date.parse('2026-12-05T18:55:00Z'),created='2026-12-05T18:54:00Z';
  const env={GITHUB_ACTIONS:'true',RUNNER_ENVIRONMENT:'github-hosted',GITHUB_REPOSITORY:repo,GITHUB_REPOSITORY_ID:String(repositoryId),GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_RUN_ATTEMPT:'1',GITHUB_JOB:'diagnose',GITHUB_ACTOR_ID:String(ownerId),GITHUB_ACTOR:owner,GITHUB_WORKFLOW_REF:repo+'/'+workflow+'@refs/heads/main',GITHUB_SHA:revision,GITHUB_WORKFLOW_SHA:revision,GITHUB_RUN_ID:String(runId),GITHUB_RUN_NUMBER:String(runNumber),ZS_APP_PROD_FREE_CONFIRMED:'true',ZS_APP_PROD_SCOPE_CONFIRMED:'true',ZS_APP_PROD_ZONE_SCOPE_CONFIRMED:'true',GITHUB_TOKEN:'x'.repeat(32)};
  const event={repository:{id:repositoryId},sender:{id:ownerId,login:owner},inputs:{expected_sha:revision,permit_record:String(permitId)},ref:'main'};
