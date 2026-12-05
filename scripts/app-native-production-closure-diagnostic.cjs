@@ -29,8 +29,12 @@ function summarizeBindings(a){
 function inventoryState(v,d,clock=Date.now,retainedHash=pins[1].hash,initHash=init.hash,priorDeployment=originalDeployment){
  const n=v?.result?.length;
  if(![2,3].includes(n))fail('VERSION_INVENTORY');
- const a=complete(v,n);
- if(a.some(x=>!uuid(x?.id)||!empty(x.urls))||new Set(a.map(x=>x.id)).size!==n)fail('VERSION_INVENTORY');
+ const a=v.result,i=v.result_info;
+ // Same positive pagination evidence as the already verified standard closure
+ // transport. A list may omit urls; every individual version must prove [].
+ if(v.success!==true||!i||typeof i!=='object'||Array.isArray(i)||a.some(x=>!uuid(x?.id)||x.urls!==undefined&&!empty(x.urls))||new Set(a.map(x=>x.id)).size!==n)fail('VERSION_INVENTORY');
+ const allowed={page:x=>x===1,count:x=>x===n,total_count:x=>x===n,total_pages:x=>x===1,per_page:x=>Number.isSafeInteger(x)&&x>=n&&x<=100};
+ if(Object.entries(allowed).some(([k,ok])=>Object.hasOwn(i,k)&&!ok(i[k]))||!(i.total_count===n||i.total_pages===1&&i.page===1&&i.count===n))fail('VERSION_INVENTORY');
  const old=a.find(x=>versionHash(x.id)===retainedHash),initial=a.find(x=>versionHash(x.id)===initHash),fresh=a.find(x=>x!==old&&x!==initial);
  if(old?.number!==2||initial?.number!==3||n===3&&fresh?.number!==4||n===2&&fresh!==undefined)fail('VERSION_PINS');
  const ds=d?.result?.deployments;
@@ -72,14 +76,25 @@ async function inspectOnly({account,token,zoneToken,authorize,fetcher=fetch,cloc
  const getVersion=async id=>(await get(wp+'/versions/'+id+'?include=modules')).result;
  const retained=await getVersion(inv.old),initial=await getVersion(inv.initial);
  validateVersion({...retained,bindings:standardBindings(retained.bindings)},inv.old,pins[1],d.uuid,clock());
- validateVersion({...initial,bindings:standardBindings(initial.bindings)},inv.initial,init,d.uuid,clock());
+ // Only explicit omission allows the same immutable version's documented
+ // alternative GET, not null, malformed or conflicting values. At most one
+ // alternate request keeps the existing 20-GET fence even with #4 present.
+ let alternativeUsed=false;
+ const bindingsFor=async(v,id,number)=>{
+  if(!v||Object.hasOwn(v,'bindings')||alternativeUsed)return v?.bindings;
+  alternativeUsed=true;
+  const alt=(await get(sp+'/versions/'+id)).result;
+  if(alt?.id!==id||alt.number!==number||!Array.isArray(alt.resources?.bindings))fail('VERSION_BINDINGS_UNVERIFIED');
+  return alt.resources.bindings;
+ };
+ validateVersion({...initial,bindings:standardBindings(await bindingsFor(initial,inv.initial,3))},inv.initial,init,d.uuid,clock());
  const fresh=inv.fresh?await getVersion(inv.fresh):null;
  const codeMatches=fresh?closedContent(fresh,inv.fresh,clock):false;
- const versionBindings=summarizeBindings(fresh?.bindings);
+ const versionBindings=summarizeBindings(fresh?await bindingsFor(fresh,inv.fresh,4):undefined);
  const settings=(await get(sp+'/settings')).result,secrets=(await get(sp+'/secrets')).result,sub=(await get(sp+'/subdomain')).result;
  if(sub?.enabled!==false||sub?.previews_enabled!==false)fail('CLOSURE_UNCONFIRMED');
  const settingBindings=summarizeBindings(settings?.bindings),secretBindings=summarizeBindings(secrets);
- const bindingNamesMatch=settingBindings.state==='empty'&&secretBindings.state==='empty'||settingBindings.state==='nonempty'&&secretBindings.state==='nonempty'&&settingBindings.unknownCount===0&&secretBindings.unknownCount===0&&secretBindings.known.every(b=>b.type==='secret_text')&&JSON.stringify(settingBindings.known.filter(b=>b.type==='secret_text').map(b=>b.name))===JSON.stringify(secretBindings.known.map(b=>b.name));
+ const bindingNamesMatch=['empty','nonempty'].includes(settingBindings.state)&&['empty','nonempty'].includes(secretBindings.state)&&settingBindings.unknownCount===0&&secretBindings.unknownCount===0&&settingBindings.known.every(b=>knownTypes.has(b.type))&&secretBindings.known.every(b=>b.type==='secret_text')&&JSON.stringify(settingBindings.known.filter(b=>b.type==='secret_text').map(b=>b.name))===JSON.stringify(secretBindings.known.map(b=>b.name));
  const compatibilityMatches=settings?.compatibility_date===closedPackage().metadata.compatibility_date;
  if(await authorize()!==true)fail('AUTHORIZATION');
  const fullyClosed=inv.activeVersion===4&&codeMatches&&versionBindings.state==='empty'&&settingBindings.state==='empty'&&secretBindings.state==='empty'&&compatibilityMatches;

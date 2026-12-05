@@ -22,6 +22,11 @@ const {closedPackage,deploymentCommitment}=require('../scripts/app-native-produc
  assert.equal(obs(inv([old,initial]),[p]).activeVersion,3);
  assert.equal(obs(inv([old,initial,fresh]),[p]).activeVersion,3);
  assert.equal(obs(inv([old,initial,fresh]),[f,p]).activeVersion,4);
+ const listed=inv([old,initial,fresh]);
+ const omitted={...listed,result:listed.result.map(({urls,...v})=>v),result_info:{total_count:3}};
+ assert.equal(obs(omitted,[f,p]).activeVersion,4);
+ assert.throws(()=>obs({...omitted,result_info:{total_count:4}},[f,p]));
+ assert.throws(()=>obs({...listed,result:[{...listed.result[0],urls:null},...listed.result.slice(1)]},[f,p]));
  assert.throws(()=>obs(inv([old,initial]),[f,p]));
  assert.throws(()=>obs(inv([old,initial,fresh]),[p,f]));
  assert.throws(()=>obs(inv([old,fresh]),[p]));

@@ -169,7 +169,7 @@ function createClient({account,token,zoneToken,fetcher=fetch,budget=60,expectedP
  const perform=async({method='GET',path,zone=false})=>{
   if(closureReadOnly&&method!=='GET')fail('REST_READ_SCOPE');
   if(!['GET','DELETE'].includes(method)||typeof path!=='string'||path.startsWith('/')||path.includes('..')||zone&&(method!=='GET'||path!=='zones?account.id='+account+'&page=1&per_page=50&type=full,partial,secondary,internal')||method==='DELETE'&&!/^workers\/workers\/[a-f0-9]{32}\/versions\/[a-f0-9-]{36}$/.test(path)||++calls>budget)fail('REST_SCOPE');
-  if(!zone&&method==='GET'&&!fixedReads.has(path)&&!/^workers\/workers\/[a-f0-9]{32}(?:\/versions\?page=1&per_page=100|\/versions\/[a-f0-9-]{36}\?include=modules)?$/.test(path)&&!/^d1\/database\/[a-f0-9-]{36}$/.test(path))fail('REST_READ_SCOPE');
+  if(!zone&&method==='GET'&&!fixedReads.has(path)&&!(closureReadOnly&&path.startsWith('workers/scripts/'+spec.worker+'/versions/')&&uuid(path.slice(('workers/scripts/'+spec.worker+'/versions/').length)))&&!/^workers\/workers\/[a-f0-9]{32}(?:\/versions\?page=1&per_page=100|\/versions\/[a-f0-9-]{36}\?include=modules)?$/.test(path)&&!/^d1\/database\/[a-f0-9-]{36}$/.test(path))fail('REST_READ_SCOPE');
   if(method==='DELETE'){
    const id=path.split('/').at(-1),h=uuid(id)?versionHash(id):null;
    if(!h||!approved.has(h)||attempted.has(h))fail('REST_DELETE_SCOPE');
