@@ -23,11 +23,11 @@ function bindingPlan(input,{seed,lineSecret}={}){
  // Never rotate the audit or encryption keys: exact initialization derivation.
  // This is a closed candidate; no Messaging, Cron, notification sends, entry,
  // setup/initialization secret bindings or public-release activation.
- const plain={APP_NATIVE_BFF_ENABLED:'true',APP_NATIVE_BUSINESS_ENABLED:'true',APP_NATIVE_SETUP_ENABLED:'false',APP_NATIVE_BFF_ORIGIN:t.origin,LINE_LOGIN_CHANNEL_ID:t.loginChannelId,ZS_APP_PRODUCTION_REVISION:t.revision,[closedFlag]:'false',APP_NATIVE_LIFF_ENABLED:'true',APP_NATIVE_LIFF_ID:t.fullLiffId,ZS_APP_STAGE_MEMBER_ENABLED:'true',ZS_APP_STAGE_DELETE_ENABLED:'true',ZS_APP_STAGE_GUEST_ENABLED:'true',ZS_APP_STAGE_RECEIPT_ENABLED:'true',APP_NATIVE_RECEIPT_GAS_URL:t.receiptUrl,APP_NATIVE_RECEIPT_MANAGEMENT_ENABLED:'true',APP_NATIVE_RECEIPT_RECOVERY_V2:'true',APP_NATIVE_RECEIPT_LEGACY_CLOSE_ENABLED:'true',APP_NATIVE_RECEIPT_OPTIONAL_ENABLED:'true',APP_NATIVE_FINANCE_RECOVERY_ENABLED:'true',APP_NATIVE_LONG_SESSION_ENABLED:'true',APP_NATIVE_NOTIFICATION_ENABLED:'true',APP_NATIVE_TOURNAMENT_ENABLED:'true'};
+ const plain={APP_NATIVE_BFF_ENABLED:'true',APP_NATIVE_BUSINESS_ENABLED:'true',APP_NATIVE_SETUP_ENABLED:'false',APP_NATIVE_BFF_ORIGIN:t.origin,LINE_LOGIN_CHANNEL_ID:t.loginChannelId,ZS_APP_PRODUCTION_REVISION:t.revision,[closedFlag]:'false',APP_NATIVE_LIFF_ENABLED:'true',APP_NATIVE_LIFF_ID:t.fullLiffId,ZS_APP_STAGE_MEMBER_ENABLED:'true',ZS_APP_STAGE_DELETE_ENABLED:'true',ZS_APP_STAGE_GUEST_ENABLED:'true',ZS_APP_STAGE_RECEIPT_ENABLED:'true',APP_NATIVE_RECEIPT_GAS_URL:t.receiptUrl,APP_NATIVE_RECEIPT_MANAGEMENT_ENABLED:'true',APP_NATIVE_RECEIPT_RECOVERY_V2:'true',APP_NATIVE_RECEIPT_LEGACY_CLOSE_ENABLED:'true',APP_NATIVE_RECEIPT_OPTIONAL_ENABLED:'true',APP_NATIVE_FINANCE_RECOVERY_ENABLED:'true',APP_NATIVE_LONG_SESSION_ENABLED:'true',APP_NATIVE_DEVELOPER_ENABLED:'true',APP_NATIVE_DEVELOPER_PIN_ENABLED:'true',APP_NATIVE_DEVELOPER_MASTER_ENABLED:'true',APP_NATIVE_LAST_ACCESS_ENABLED:'true',APP_NATIVE_NOTIFICATION_ENABLED:'true',APP_NATIVE_TOURNAMENT_ENABLED:'true'};
  const secrets={APP_NATIVE_LINE_CHANNEL_SECRET:lineSecret,APP_NATIVE_AUTH_KEY_HEX:derive('auth-encryption'),APP_NATIVE_AUDIT_HMAC_KEY:derive('audit'),APP_NATIVE_RECEIPT_GAS_KEY:receiptKey(seed)};
  const bindings=[{name:'APP_NATIVE_BFF_DB',type:'d1',id:t.databaseId},{name:assetBinding,type:'assets'},...Object.entries(plain).map(([name,text])=>({name,type:'plain_text',text})),...Object.entries(secrets).map(([name,text])=>({name,type:'secret_text',text}))];
  if(bindings.length+expectedRetained.length>64||new Set(bindings.map(b=>b.name)).size!==bindings.length||bindings.some(b=>expectedRetained.includes(b.name)))fail('BINDINGS');
- return {bindings,expectedRetained,releaseAllowed:false,deploymentAllowed:false,missingActivationScope:['developer','my-smash','messaging-cutover','notification-send','cron','tournament-entry']};
+ return {bindings,expectedRetained,releaseAllowed:false,deploymentAllowed:false,missingActivationScope:['developer-enrollment','my-smash','messaging-cutover','notification-send','cron','tournament-entry']};
 }
 // The known PDF library keeps the existing Workers Static Assets architecture.
 // No session token or upload is created here. Public assets contain only
@@ -51,7 +51,7 @@ function materializeBundle({input,root,dir,runtimeDir,builtAt,pdfDist}){
  const read=p=>fs.readFileSync(path.join(root,p),'utf8'),g=prepareNormalSources(input,read),t=g.target;
  const sourceRoot=path.join(dir,'src'),out=path.join(dir,'out');
  fs.mkdirSync(sourceRoot,{recursive:false});fs.cpSync(path.join(root,'d1-staging'),path.join(sourceRoot,'d1-staging'),{recursive:true});
- const gen={'production-normal.generated.mjs':g.worker,'production-auth.generated.mjs':g.auth,'production-rich-menu-tabs.generated.mjs':g.tabs,'production-rich-menu.generated.mjs':g.menus,'production-line-messaging.generated.mjs':g.messaging};
+ const gen={'production-normal.generated.mjs':g.worker,'production-auth.generated.mjs':g.auth,'production-rich-menu-tabs.generated.mjs':g.tabs,'production-rich-menu.generated.mjs':g.menus,'production-line-messaging.generated.mjs':g.messaging,'member-last-access.mjs':g.lastAccess};
  for(const [p,s] of Object.entries(gen))fs.writeFileSync(path.join(sourceRoot,base,p),s);
  const nr=prepareNrDelivery(root,legacyAssets(root)),assets=prepareNormalAssets(input,read,nr.assets),tags=nrDeliveryEtags(assets);
  const pdf=pdfPlan(loadPdfAssets(pdfDist));

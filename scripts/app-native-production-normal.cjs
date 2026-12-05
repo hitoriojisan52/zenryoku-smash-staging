@@ -28,6 +28,19 @@ function prepareNormalSources(input,read){
  // Remove the two stage setup-only response fields as a unit, without
  // changing session binding, membership, or CSRF fields.
  auth=replace(auth,"...\n    ...(env.ZS_APP_STAGE_SETUP_ONLY==='true'&&env.ZS_APP_STAGE_AUTOMATED_PROVISION!=='true'&&setupEnabled(env)?{setupAvailable:(m?.active===1&&m?.is_admin===1)||(m==null&&eq(await digest(s.sub),env.PHASE39_BOOTSTRAP_SUB_SHA256))}:{})","...{}");
+ // Production's verified DB-backed developer authority is independent of
+ // the still-disabled LINE messaging cutover. Require the final authority
+ // mode (including master/PIN) rather than falling back to admin-only checks.
+ worker=replace(worker,"  if(env.APP_NATIVE_DEVELOPER_ENABLED!==undefined&&(!devEnabled||!longEnabled||!scheduleOnly||!messagingReady(env)))","  if(!devEnabled||!pinEnabled||!masterEnabled||!longEnabled||!scheduleOnly)");
+ auth=replace(auth,"if(developerEnabled(env)&&(env.APP_NATIVE_MEMBER_ENABLED!=='true'||env.APP_NATIVE_LIFF_ENABLED!=='true'||env.ZS_APP_STAGE_MESSAGING_ENABLED!=='true'))","if(!developerEnabled(env)||env.APP_NATIVE_MEMBER_ENABLED!=='true'||env.APP_NATIVE_LIFF_ENABLED!=='true'||env.APP_NATIVE_DEVELOPER_PIN_ENABLED!=='true'||env.APP_NATIVE_DEVELOPER_MASTER_ENABLED!=='true')");
+ // Access observation keeps the existing session-fenced, throttled write.
+ // LINE events remain unavailable until the separately approved cutover.
+ const lastAccessSource=read(base+'member-last-access.mjs');
+ const oldGate=lastAccessSource.split('\n').find(l=>l.startsWith('const stageGate='));
+ const oldLineGate=lastAccessSource.split('\n').find(l=>l.startsWith('export const lineLastAccessEnabled='));
+ if(!oldGate||!oldLineGate)fail('SOURCE_DRIFT');
+ const lastAccess=replace(replace(lastAccessSource,oldGate,"const stageGate=env=>env?.APP_NATIVE_LAST_ACCESS_ENABLED==='true'&&env.APP_NATIVE_BFF_ENABLED==='true'&&env.APP_NATIVE_DEVELOPER_ENABLED==='true'&&env.LINE_LOGIN_CHANNEL_ID==="+JSON.stringify(target.loginChannelId)+"&&env.APP_NATIVE_BFF_ORIGIN==="+JSON.stringify(target.origin)+"&&env.ZS_APP_PRODUCTION_REVISION==="+JSON.stringify(target.revision)+";"),oldLineGate,"export const lineLastAccessEnabled=()=>false;");
+ worker=replace(worker,"scheduleOnly&&lineLastAccessEnabled(env)&&","scheduleOnly&&devEnabled&&env.APP_NATIVE_LAST_ACCESS_ENABLED==='true'&&");
  // Use the exact production origin/login scope for the previously stage-only
  // optional receipt recovery. Actual GAS configuration remains separately pinned.
  const stageReceipt=src.auth.split('\n').find(l=>l.startsWith('const receiptRecoveryStage='));
@@ -42,7 +55,7 @@ function prepareNormalSources(input,read){
  auth=replace(auth,bootIf,'');
  auth=cut(auth,'document.getElementById("copyFingerprint").addEventListener','logout.addEventListener','');
  if(!worker.includes("fetch:()=>reply(503")||!worker.includes("scheduled:()=>{throw Error('PRODUCTION_NOT_APPROVED')")||auth.includes('id="bootstrapIdentity"')||auth.includes('bootstrapFingerprint:'))fail('CLOSED_CANDIDATE');
- return Object.freeze({...g,worker,auth,releaseAllowed:false,deploymentAllowed:false});
+ return Object.freeze({...g,worker,auth,lastAccess,releaseAllowed:false,deploymentAllowed:false});
 }
 function prepareNormalAssets(input,read,assets){
  const g=prepareNormalSources(input,read),out={...assets};
