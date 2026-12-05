@@ -38,3 +38,6 @@ GEN100実行47481753652は対象・残存#2・閉鎖/metadata確認成功、両N
 
 ## GEN106 — 現物読取成功・後段候補への順序改善
 run47490898528/job145583149713 exact main46e6c128、#517 7433671103、2026/12/05 15:49 JST。第1 396/0・第2 82/0、合計478/0、schema/empty business/retained #2/closed surface事後確認成功、D1 observed/Worker NO_DATA、accountQuotaVerified=false。実配備/公開許可ではない。#947後段候補を#948の成功済reader/guard/証跡/固定body fenceに追従。標準専用のSQL remote proof→直前REST GET→local scope/期限/quota→固定SQL、PUT/PATCHは全remote消費proof・最新main・exact form/body照合後のREST GETと同期local/期限/quota/windowを必須にする。通常経路/旧例外/保護閉鎖/無料枠/60call/2batch/2048/0write/47 GAS_ONLY不変。短いtと時刻進行の後段結合回帰を追加。標準mutation dispatchは引き続き無効、個別本番承認・本人ready前停止。実読取成功を配備成功扱いしない。実環境の追加SQL/配備/公開なし。
+
+## GEN107 — 標準非公開配備の手動入口候補
+#517 comment7433775067、基準8e328bb6。GEN106 run9を再実行せず、既存標準実行器を manual workflow の standard-closed-upload に結線。publication_record追加、owner_ready、相互に異なる単回配備/公開/閉鎖の3記録、witness_recordなし、owner/対象main/attempt1/Environment/排他を入口でも確認。実行器の個別permit、予定run順、期限、直前quota/固定SQL/REST/閉鎖照合は不変。出力は既存HMAC証跡の固定キーと型、run/版/期限/許可ID・result一致を検査して非機密項目だけ返す。HMACは既存runnerが生成、後段が実packと照合する。旧経路にpublication_recordを流用不可。回帰候補追加、CI/保全/品質評価/統合は別判定。本番操作/時限permit発行なし。実非公開配備・限定公開・閉鎖・実管理者/残高には別個の承認、本人対応可能性の確認が先。旧47 GAS_ONLY・非移行維持。
