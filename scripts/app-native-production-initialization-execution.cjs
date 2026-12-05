@@ -54,7 +54,7 @@ async function createExecutionGuard({env,event,proveMain,fetcher=fetch,clock=Dat
  const read=githubReader(env.GITHUB_TOKEN,fetcher);
  const permit=parsePermit(await read('/issues/comments/'+recordId),recordId,clock());
  const runId=validateDispatch(env,event,permit,clock());
- let consumed=false;
+ let consumed=false,lastStandardSqlProof=null,lastStandardMutationProof=null;
  const proof=async()=>{
   validateDispatch(env,event,permit,clock());
   if(await proveMain(permit.revision)!==true)fail('MAIN_CHANGED');
@@ -87,7 +87,9 @@ async function createExecutionGuard({env,event,proveMain,fetcher=fetch,clock=Dat
   // Re-read the exact record: edited/revoked/deleted permits fail closed.
   const current=parsePermit(await read('/issues/comments/'+recordId),recordId,clock());
   if(JSON.stringify(current)!==JSON.stringify(permit))fail('PERMIT_CHANGED');
-  return proof();
+  const ok=await proof();
+  if(ok===true&&['standard-closed-upload','publish-initialization'].includes(operation))lastStandardMutationProof=clock();
+  return ok;
  };
  // Only the actual publish permit can authorize the existing read-only
  // schema checker on a deployed-but-closed, immutable target. This
@@ -141,13 +143,29 @@ async function createExecutionGuard({env,event,proveMain,fetcher=fetch,clock=Dat
   validateDispatch(env,event,permit,now);
   return true;
  };
+ // Separate standard-only SQL proof. No authority to perform arbitrary SQL,
+ // issue a permit or consume one. The caller still fences the exact body.
+ const verifyStandardSql=async({operation,target}={})=>{
+  lastStandardSqlProof=null;
+  if(consumed||!['standard-closed-upload','publish-initialization'].includes(permit.operation)||operation!==permit.operation)fail('STANDARD_LOCAL_PROOF');
+  const current=parsePermit(await read('/issues/comments/'+recordId),recordId,clock());
+  if(JSON.stringify(current)!==JSON.stringify(permit))fail('PERMIT_CHANGED');
+  const ok=await verify({operation,target});
+  if(ok===true)lastStandardSqlProof=clock();
+  return ok;
+ };
+ const assertStandardLocal=({operation,target,mutation=false}={})=>{
+  const now=clock(),at=mutation===true?lastStandardMutationProof:lastStandardSqlProof;
+  if(typeof mutation!=='boolean'||consumed!==mutation||!['standard-closed-upload','publish-initialization'].includes(permit.operation)||operation!==permit.operation||targetCommitment(target)!==permit.targetHash||target.accountId!==env.ZS_APP_PROD_ACCOUNT_ID||!Number.isFinite(at)||!Number.isFinite(now)||now<at||now-at>15000)fail('STANDARD_LOCAL_PROOF');
+  validateDispatch(env,event,permit,now);return true;
+ };
  // The preceding recovery run must belong to the same workflow identity as
  // the current verified permit, not just have a matching path and run number.
  const verifyRecoveryPredecessor=async prior=>{
   if(consumed||permit.operation!=='recover-closed-version'||prior?.workflow_id!==permit.workflowId||!pos(prior.run_number)||prior.run_number+1!==permit.runNumber||prior?.id>=runId||!pos(prior?.id))fail('RECOVERY_HISTORY');
   return proof();
  };
- return Object.freeze({verifyPreparation,verify,consume,verifyPublicationSchema,verifyClosureReadiness,verifyStandardReadiness,verifyInitialRead,assertInitialReadLocal,verifyRecoveryPredecessor});
+ return Object.freeze({verifyPreparation,verify,consume,verifyPublicationSchema,verifyClosureReadiness,verifyStandardReadiness,verifyInitialRead,assertInitialReadLocal,verifyStandardSql,assertStandardLocal,verifyRecoveryPredecessor});
 }
 // The HMAC is verified against the reconstructed live package separately.
 // Bind the non-secret witness to the successful prior exact-main creation run.
