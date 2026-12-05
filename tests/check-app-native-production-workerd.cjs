@@ -15,7 +15,8 @@ const now=Date.parse('2026-12-03T00:00:00Z'),from=now/1000,seed='s'.repeat(64),l
  const deps=process.env.ZS_OFFLINE_RUNTIME_DIR;
  assert.ok(deps&&path.isAbsolute(deps));
  const req=createRequire(path.join(deps,'package.json'));
- const {Miniflare,createFetchMock}=req('miniflare');
+ const {Miniflare}=req('miniflare');
+ const {MockAgent}=createRequire(req.resolve('miniflare'))('undici');
  const pack=prepareInitializationPackage(args),tmp=fs.mkdtempSync(path.join(os.tmpdir(),'zs-workerd-'));
  let mf;
  try{
@@ -36,7 +37,7 @@ const now=Date.parse('2026-12-03T00:00:00Z'),from=now/1000,seed='s'.repeat(64),l
   }
   const raw=Buffer.concat(paths.map(p=>Buffer.from(pack.modules[p])));
   console.log('GEN114 exact multipart graph modules='+modules.length+' bytes='+raw.length+' gzip='+gzipSync(raw).length);
-  const mock=createFetchMock();mock.disableNetConnect();
+  const mock=new MockAgent();mock.disableNetConnect();
   // Use exact module names and compatibility date. No actual remote bindings;
   // fictitious data / disabled runtime gate deliberately return 503.
   mf=new Miniflare({modules,modulesRoot:tmp,compatibilityDate:meta.compatibility_date,cf:false,fetchMock:mock,host:'127.0.0.1',port:0});
