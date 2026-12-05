@@ -18,7 +18,7 @@ const run={id:runId,workflow_id:workflowId,run_number:runNumber,run_attempt:1,ev
 const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLineUserId:'U'+'1'.repeat(32),lineSecret:'l'.repeat(32),seed:'s'.repeat(64)};
 (async()=>{
  let n=0;const eq=(a,b)=>{assert.deepEqual(a,b);n++},reject=async(f,r)=>{await assert.rejects(f,r);n++},throws=(f,r)=>{assert.throws(f,r);n++};
- const {choose,safePhase}=require('../scripts/app-native-production-initialization-workflow.cjs');
+ const {choose,safePhase,safeStandardResult}=require('../scripts/app-native-production-initialization-workflow.cjs');
  for(const op of ['closed-version-create','closed-version-deploy','publish-initialization','close-route','replace-closed']){
   const a=op==='publish-initialization'?'production-initialization-publish':(['close-route','replace-closed'].includes(op)?'production-initialization-close':approval);
   const e={...event,inputs:{...event.inputs,operation:op,approval:a,witness_record:'9',closure_record:'10',owner_ready:'true'}},en={...env,ZS_APP_PROD_INITIALIZATION_APPROVAL:a};
@@ -40,8 +40,18 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
  eq(safePhase('STANDARD_INITIAL_SQL_PRECHECK_STOP',{batch:1,reason:'private'}),'PRODUCTION_INIT_PHASE STANDARD_INITIAL_SQL_PRECHECK_STOP {"batch":1}');
  eq(safePhase('STANDARD_INITIAL_SQL_BATCH_VERIFIED',{batch:1,rowsRead:396,rowsWritten:0,body:'private'}),'PRODUCTION_INIT_PHASE STANDARD_INITIAL_SQL_BATCH_VERIFIED {"batch":1,"rowsRead":396,"rowsWritten":0}');
  const standardDispatch={...event,inputs:{...event.inputs,operation:'standard-closed-upload',owner_ready:'true',publication_record:String(id+1),closure_record:String(id+2)}};
- throws(()=>choose(env,standardDispatch),/WORKFLOW_NO_GO_SCOPE/);
- for(const change of [{owner_ready:'false'},{publication_record:''},{closure_record:String(id)},{witness_record:'123'}])throws(()=>choose(env,{...standardDispatch,inputs:{...standardDispatch.inputs,...change}}),/WORKFLOW_NO_GO_SCOPE/);
+ eq(choose(env,standardDispatch),require('../scripts/app-native-production-initialization-runner.cjs').createConfirmedStandardClosedExecutor);
+ for(const change of [{owner_ready:'false'},{owner_ready:'TRUE'},{publication_record:''},{publication_record:'01'},{publication_record:'9007199254740992'},{closure_record:String(id)},{closure_record:String(id+1)},{publication_record:String(id)},{witness_record:'123'},{approval:'production-initialization-publish'}])throws(()=>choose(env,{...standardDispatch,inputs:{...standardDispatch.inputs,...change}}),/WORKFLOW_NO_GO_SCOPE/);
+ for(const op of ['closed-version-create','closed-version-deploy','publish-initialization','close-route','replace-closed']){
+  const a=op==='publish-initialization'?'production-initialization-publish':(['close-route','replace-closed'].includes(op)?'production-initialization-close':approval);
+  throws(()=>choose({...env,ZS_APP_PROD_INITIALIZATION_APPROVAL:a},{...standardDispatch,inputs:{...standardDispatch.inputs,operation:op,approval:a,witness_record:'9'}}),/WORKFLOW_NO_GO_SCOPE/);
+ }
+ const stdWindow={from:Math.floor(now/1000),until:Math.floor(now/1000)+1800},stdHashes={targetHash:'1'.repeat(64),versionHash:'2'.repeat(64),retainedVersionHash:'3'.repeat(64),deploymentHash:'4'.repeat(64),packageDigest:'5'.repeat(64)};
+ const stdWitness={kind:'zs-prod-standard-closed-deployment-witness-v1',revision,runId,publicationRecordId:id+1,closureRecordId:id+2,...stdHashes,window:stdWindow,commitment:'6'.repeat(64)};
+ const stdResult={state:'standard-closed-deployment-verified',revision,...stdHashes,window:stdWindow,standardWitness:stdWitness,deploymentAllowed:false,publicationAllowed:false,registrationVerified:false};
+ eq(safeStandardResult({...stdResult,secret:'private'},env,standardDispatch),{state:stdResult.state,targetHash:stdHashes.targetHash,window:stdWindow,standardWitness:stdWitness,deploymentAllowed:false,publicationAllowed:false,generalReleaseAllowed:false,registrationVerified:false});
+ for(const change of [{state:'unknown'},{deploymentAllowed:true},{publicationAllowed:true},{registrationVerified:true},{versionHash:'7'.repeat(64)},{window:{...stdWindow,until:stdWindow.until+1}}])throws(()=>safeStandardResult({...stdResult,...change},env,standardDispatch),/WORKFLOW_NO_GO_SCOPE/);
+ for(const change of [{commitment:'private'},{runId:runId+1},{publicationRecordId:id+3},{closureRecordId:id+1},{revision:'e'.repeat(40)},{secret:'private'},{window:{...stdWindow,secret:'private'}}])throws(()=>safeStandardResult({...stdResult,standardWitness:{...stdWitness,...change}},env,standardDispatch),/WORKFLOW_NO_GO_SCOPE/);
  for(const srOp of ['standard-read-evidence','standard-initial-read-evidence']){
  const srApproval='production-initialization-read-evidence',srDispatch={...event,inputs:{...event.inputs,operation:srOp,approval:srApproval}},srEnv={...env,ZS_APP_PROD_INITIALIZATION_APPROVAL:srApproval};
  eq(typeof choose(srEnv,srDispatch),'function');
@@ -52,6 +62,9 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
  eq(/^  (push|issue_comment|workflow_run|schedule):/m.test(candidateWorkflow),false);
  eq(candidateWorkflow.includes('group: app-native-business-production'),true);
  eq(candidateWorkflow.includes('cancel-in-progress: false'),true);
+ eq(candidateWorkflow.includes('          - standard-closed-upload\n'),true);
+ eq(candidateWorkflow.includes('      publication_record:\n        type: string\n        required: false'),true);
+ eq(candidateWorkflow.includes("inputs.operation == 'standard-closed-upload' && inputs.approval == 'production-initialization-deploy' && inputs.owner_ready && inputs.publication_record && inputs.closure_record && !inputs.witness_record"),true);
  eq(verifyPrivateInputs(inputs),permit.targetHash);
  const confirmedEvent={...event,inputs:{...event.inputs,operation:'closed-version-create'}};
  throws(()=>createConfirmedClosedVersionExecutor({env,event:confirmedEvent,read,proveMain:()=>true}),/CONFIRMED_CONFIG/);

@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **PROD-RESUME-20261202 GEN107（標準非公開配備の手動入口候補）** — 基準8e328bb6、専用 `fix/prod-standard-dispatch-gen107`、#517 7433775067。既存標準実行器・個別permit/owner_ready/次回公開と閉鎖permit・証跡を手動Environment workflowへ結線。通常NO_DATA・初回限定例外・60call/期限/排他・旧47 GAS_ONLY維持。候補CI・独立保全・品質評価・最新main照合後のみ統合判断。実本番配備/permit発行/初期化窓開始なし、本人準備と個別承認前停止。[仕様](APP_NATIVE_PRODUCTION_STANDARD_GEN97.md)。
+
 - **PROD-RESUME-20261202 GEN106（実読取成功・後段候補追従）** — #517 7433671103、run47490898528成功478/0、schema/空業務/残存#2/閉鎖事後確認、D1 observed/Worker NO_DATA。基準46e6c128、専用 `fix/prod-standard-proof-order-gen106`。#947後段候補と#948順序改善を選別結合、標準mutation dispatch無効維持。本番個別承認/本人ready前停止。CI/保全は別判定。[仕様](APP_NATIVE_PRODUCTION_STANDARD_GEN97.md)。
 
 - **PROD-RESUME-20261202 GEN105（第2読取の送信前停止・証明順序改善）** — #517 7433398748、run47489040886 failure、batch1 HTTP200/schema確認通過、batch2未送信。基準f8e20d56、専用 `fix/prod-initial-read-proof-order-gen105`。短期REST計測をremote proofの後に取得、同期local/期限/残量・固定SQL条件維持、時間経過回帰と限定診断。旧run再送不可、実環境再確認/個別承認待ち、#947未統合・標準mutation無効。[仕様](APP_NATIVE_PRODUCTION_STANDARD_GEN97.md)。

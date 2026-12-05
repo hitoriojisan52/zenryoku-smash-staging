@@ -8,7 +8,7 @@ const {ordinaryQuotaFailureCode}=require('./d1-quota-preflight.cjs');
 const operations=Object.freeze({
  'initial-read-evidence':require('./app-native-production-initialization-evidence.cjs').createConfirmedInitialReadEvidenceExecutor,
  'closed-version-create':r.createConfirmedClosedVersionExecutor,
- // GEN99: new standard mutation is intentionally not dispatchable yet.
+ 'standard-closed-upload':r.createConfirmedStandardClosedExecutor,
  'standard-read-evidence':r.createConfirmedStandardReadExecutor,
  'standard-initial-read-evidence':r.createConfirmedStandardInitialReadExecutor,
  'recover-closed-version':r.createConfirmedRecoveryVersionExecutor,
@@ -26,7 +26,10 @@ function choose(env,event){
  if(!/^[1-9][0-9]*$/.test(event.inputs.approval_record||'')||['recover-closed-version','closed-version-deploy','publish-initialization','replace-closed'].includes(op)&&!/^[1-9][0-9]*$/.test(event.inputs.witness_record||'')||op==='publish-initialization'&&(event.inputs.owner_ready!=='true'||!/^[1-9][0-9]*$/.test(event.inputs.closure_record||'')))fail();
  if(['initial-read-evidence','standard-read-evidence','standard-initial-read-evidence'].includes(op)&&(event.inputs.witness_record||event.inputs.closure_record||event.inputs.owner_ready==='true'))fail();
  if(op==='recover-closed-version'&&(event.inputs.closure_record||event.inputs.owner_ready==='true'))fail();
- if(event.inputs.publication_record)fail();
+ if(op==='standard-closed-upload'){
+  const records=[event.inputs.approval_record,event.inputs.publication_record,event.inputs.closure_record];
+  if(event.inputs.owner_ready!=='true'||event.inputs.witness_record||!records.every(v=>typeof v==='string'&&/^[1-9][0-9]*$/.test(v)&&Number.isSafeInteger(Number(v)))||new Set(records).size!==3)fail();
+ }else if(event.inputs.publication_record)fail();
  return operations[op];
 }
 const allowed=new Set(['PLAN','TARGET','QUOTA','QUOTA_STOP','READ_METRICS','VERIFIED','PREFLIGHT_VERIFIED','VERSION_INVENTORY_STATUS','NEVER_DEPLOYED_SURFACE_VERIFIED','VERSION_ONLY_INTENT','VERSION_ONLY_ACK','CLOSED_VERSION_VERIFIED','STANDARD_UPLOAD_INTENT','STANDARD_UPLOAD_ACK','STANDARD_CLOSED_DEPLOYMENT_VERIFIED','CONFIRMED_METADATA_VERIFIED','STANDARD_INITIAL_SQL_RESERVE_VERIFIED','STANDARD_INITIAL_SQL_PRECHECK_STOP','STANDARD_INITIAL_SQL_DISPATCH','STANDARD_INITIAL_SQL_HTTP_RESULT','STANDARD_INITIAL_SQL_BATCH_VERIFIED','CLOSED_ACTIVATION_INTENT','CLOSED_ACTIVATION_ACK','CLOSED_ACTIVATION_VERIFIED','INITIALIZATION_PUBLICATION_INTENT','INITIALIZATION_PUBLICATION_ACK','INITIALIZATION_PUBLICATION_VERIFIED','INITIALIZATION_PUBLICATION_VERIFIED_CLOSE_REQUIRED','CLOSE_ROUTE_INTENT','WORKERS_DEV_ROUTE_CLOSED','CLOSED_REPLACEMENT_INTENT','CLOSED_REPLACEMENT_VERIFIED']);
@@ -51,6 +54,16 @@ function safePhase(name,data){
  if(name==='READ_METRICS')for(const k of ['reads','writes'])if(Number.isSafeInteger(data?.cumulative?.[k])&&data.cumulative[k]>=0)safe['cumulative_'+k]=data.cumulative[k];
  return 'PRODUCTION_INIT_PHASE '+name+(Object.keys(safe).length?' '+JSON.stringify(safe):'');
 }
+// The runner creates the HMAC from the verified package; downstream verifies it.
+function safeStandardResult(result,env,event){
+ const witness=result?.standardWitness, window=witness?.window;
+ const keys=['kind','revision','targetHash','runId','publicationRecordId','closureRecordId','versionHash','retainedVersionHash','deploymentHash','packageDigest','window','commitment'];
+ const exact=(obj,ks)=>obj&&typeof obj==='object'&&!Array.isArray(obj)&&Object.keys(obj).length===ks.length&&ks.every(k=>Object.hasOwn(obj,k));
+ const hex=v=>typeof v==='string'&&/^[0-9a-f]{64}$/.test(v);
+ if(result?.state!=='standard-closed-deployment-verified'||result.deploymentAllowed!==false||result.publicationAllowed!==false||result.registrationVerified!==false||!exact(witness,keys)||witness.kind!=='zs-prod-standard-closed-deployment-witness-v1'||witness.revision!==env.GITHUB_SHA||result.revision!==witness.revision||!Number.isSafeInteger(witness.runId)||witness.runId<1||witness.runId!==Number(env.GITHUB_RUN_ID)||witness.publicationRecordId!==Number(event.inputs.publication_record)||witness.closureRecordId!==Number(event.inputs.closure_record)||![witness.publicationRecordId,witness.closureRecordId].every(v=>Number.isSafeInteger(v)&&v>0)||witness.publicationRecordId===witness.closureRecordId||!['targetHash','versionHash','retainedVersionHash','deploymentHash','packageDigest'].every(k=>hex(witness[k])&&witness[k]===result[k])||!hex(witness.commitment)||witness.versionHash===witness.retainedVersionHash||!exact(window,['from','until'])||!exact(result.window,['from','until'])||!Number.isSafeInteger(window.from)||!Number.isSafeInteger(window.until)||window.from<1000000000||window.until>9999999999||window.until-window.from!==1800||window.from!==result.window.from||window.until!==result.window.until)fail();
+ const standardWitness=Object.fromEntries(keys.map(k=>[k,k==='window'?{from:window.from,until:window.until}:witness[k]]));
+ return {state:result.state,targetHash:witness.targetHash,window:{from:window.from,until:window.until},standardWitness,deploymentAllowed:false,publicationAllowed:false,generalReleaseAllowed:false,registrationVerified:false};
+}
 async function main(){
  const env=process.env,p=env.GITHUB_EVENT_PATH;
  if(!p||fs.statSync(p).size>1024*1024)fail();
@@ -62,7 +75,7 @@ async function main(){
  const result=await factory({env,event,read:p=>fs.readFileSync(p,'utf8'),proveMain:createMainProof(execFileSync),report})();
  // All runner returns are deliberately non-secret commitments or fixed
  // state flags. Only creation/activation outputs are needed as witnesses.
- const safe={state:result.state,targetHash:result.targetHash,window:result.window,versionWitness:result.versionWitness,activationWitness:result.activationWitness,standardWitness:result.standardWitness,publicationAllowed:result.publicationAllowed,generalReleaseAllowed:result.generalReleaseAllowed,registrationVerified:result.registrationVerified,routeMutationPerformed:result.routeMutationPerformed};
+ const safe=event.inputs.operation==='standard-closed-upload'?safeStandardResult(result,env,event):{state:result.state,targetHash:result.targetHash,window:result.window,versionWitness:result.versionWitness,activationWitness:result.activationWitness,standardWitness:result.standardWitness,publicationAllowed:result.publicationAllowed,generalReleaseAllowed:result.generalReleaseAllowed,registrationVerified:result.registrationVerified,routeMutationPerformed:result.routeMutationPerformed};
  if(event.inputs.operation==='standard-initial-read-evidence'){
   if(result.state!=='standard-initial-read-evidence-verified'||result.deploymentAllowed!==false||result.publicationAllowed!==false||result.windowStarted!==false||result.rowsWritten!==0||!Number.isSafeInteger(result.rowsRead)||result.rowsRead<0||result.rowsRead>2048||result.retainedVersionVerified!==true||result.closedSurfaceVerified!==true||result.currentSchemaVerified!==true||result.currentBusinessRowsVerified!==true||!['observed','NO_DATA'].includes(result.d1State)||!['observed','NO_DATA'].includes(result.workerState)||result.accountQuotaVerified!==(result.d1State==='observed'&&result.workerState==='observed')||!/^([0-9a-f]{64})$/.test(result.schemaDigest||''))fail();
   const budget=result.plannedInitialBudget;
@@ -90,4 +103,4 @@ function safeFailure(error){
  return 'PRODUCTION_INIT_WORKFLOW_NO_GO_UNKNOWN';
 }
 if(require.main===module)main().catch(e=>{console.error(safeFailure(e));process.exitCode=1});
-module.exports={choose,safePhase,safeFailure};
+module.exports={choose,safePhase,safeFailure,safeStandardResult};
