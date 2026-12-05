@@ -1,0 +1,78 @@
+name: Production initial registration evidence (read only)
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/app-native-production-registration-evidence.yml'
+      - 'scripts/app-native-production-registration-evidence.cjs'
+      - 'tests/check-app-native-production-registration-evidence.cjs'
+      - 'scripts/app-native-production-closure-diagnostic.cjs'
+  workflow_dispatch:
+    inputs:
+      expected_sha:
+        required: true
+        type: string
+      permit_record:
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+  issues: read
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('prod-registration-evidence-pr-{0}', github.event.pull_request.number) || 'app-native-business-production' }}
+  cancel-in-progress: false
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Read-only safety and existing regressions
+        run: |
+          node --check scripts/app-native-production-registration-evidence.cjs
+          node tests/check-app-native-production-registration-evidence.cjs
+          node tests/check-app-native-production-closure-diagnostic.cjs
+          node tests/check-app-native-production-upload-diagnostic.cjs
+          node tests/check-app-native-production-version-reset-diagnostic.cjs
+          node tests/check-app-native-production-version-reset.cjs
+          node tests/check-app-native-production-initialization-runner.cjs
+          node tests/check-d1-phase38-route-contract.cjs
+  diagnose:
+    needs: offline
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.repository == 'hitoriojisan52/zenryoku-smash-staging' &&
+      github.event.repository.id == 1459765623 &&
+      github.actor_id == '357278270' && github.event.sender.id == 357278270 &&
+      github.ref == 'refs/heads/main' && github.run_attempt == '1' &&
+      inputs.expected_sha == github.sha
+    runs-on: ubuntu-latest
+    environment: app-native-business-production
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify initial registration (one fixed SELECT only)
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ZS_APP_PROD_ACCOUNT_ID: ${{ secrets.ZS_APP_PROD_ACCOUNT_ID }}
+          ZS_APP_PROD_BOOTSTRAP_TOKEN: ${{ secrets.ZS_APP_PROD_BOOTSTRAP_TOKEN }}
+          ZS_APP_PROD_ZONE_READ_TOKEN: ${{ secrets.ZS_APP_PROD_ZONE_READ_TOKEN }}
+          ZS_APP_PROD_ANALYTICS_TOKEN: ${{ secrets.ZS_APP_PROD_ANALYTICS_TOKEN }}
+          ZS_APP_PROD_OWNER_LINE_USER_ID: ${{ secrets.ZS_APP_PROD_OWNER_LINE_USER_ID }}
+          ZS_APP_PROD_FREE_CONFIRMED: ${{ vars.ZS_APP_PROD_FREE_CONFIRMED }}
+          ZS_APP_PROD_SCOPE_CONFIRMED: ${{ vars.ZS_APP_PROD_SCOPE_CONFIRMED }}
+          ZS_APP_PROD_ZONE_SCOPE_CONFIRMED: ${{ vars.ZS_APP_PROD_ZONE_SCOPE_CONFIRMED }}
+        run: node scripts/app-native-production-registration-evidence.cjs

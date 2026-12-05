@@ -54,8 +54,8 @@ function closedContent(v,id,clock=Date.now){
  const validTime=Number.isFinite(Date.parse(v?.created_on))&&Date.parse(v.created_on)>=Date.parse('2026-12-05T11:34:32Z')&&Date.parse(v.created_on)<=clock();
  return v?.id===id&&v?.number===4&&empty(v.urls)&&validTime&&v.main_module===pack.main&&v.compatibility_date===pack.metadata.compatibility_date&&(v.compatibility_flags===undefined||empty(v.compatibility_flags))&&Array.isArray(m)&&m.length===1&&m[0].name===pack.main&&m[0].content_type==='application/javascript+module'&&m[0].content_base64===Buffer.from(pack.modules[pack.main],'utf8').toString('base64');
 }
-async function inspectOnly({account,token,zoneToken,authorize,fetcher=fetch,clock=Date.now,report=()=>{}}={}){
- if(typeof authorize!=='function'||await authorize()!==true)fail('AUTHORIZATION');
+async function inspectOnly({account,token,zoneToken,authorize,fetcher=fetch,clock=Date.now,report=()=>{},onTarget}={}){
+ if(typeof authorize!=='function'||onTarget!==undefined&&typeof onTarget!=='function'||await authorize()!==true)fail('AUTHORIZATION');
  const request=createClient({account,token,zoneToken,closureReadOnly:true,clock,fetcher:createReadFence({account,fetcher,report}),report:name=>{if(/^REST_[A-Z0-9_]+$/.test(name))report(name,{})}});
  const get=(path,zone=false)=>request({method:'GET',path,zone});
  const w=complete(await get('workers/workers?page=1&per_page=100'),1)[0],d=complete(await get('d1/database?page=1&per_page=100'),1)[0];
@@ -97,6 +97,7 @@ async function inspectOnly({account,token,zoneToken,authorize,fetcher=fetch,cloc
  const bindingNamesMatch=['empty','nonempty'].includes(settingBindings.state)&&['empty','nonempty'].includes(secretBindings.state)&&settingBindings.unknownCount===0&&secretBindings.unknownCount===0&&settingBindings.known.every(b=>knownTypes.has(b.type))&&secretBindings.known.every(b=>b.type==='secret_text')&&JSON.stringify(settingBindings.known.filter(b=>b.type==='secret_text').map(b=>b.name))===JSON.stringify(secretBindings.known.map(b=>b.name));
  const compatibilityMatches=settings?.compatibility_date===closedPackage().metadata.compatibility_date;
  if(await authorize()!==true)fail('AUTHORIZATION');
+ if(onTarget)onTarget(Object.freeze({accountId:account,workerId:w.id,databaseId:d.uuid,activeVersionId:inv.activeVersion===4?inv.fresh:inv.initial}));
  const fullyClosed=inv.activeVersion===4&&codeMatches&&versionBindings.state==='empty'&&settingBindings.state==='empty'&&secretBindings.state==='empty'&&compatibilityMatches;
  return {state:fullyClosed?'closed-artifact-and-surface-verified':'read-only-observation-needs-review',targetHash,priorRun,versions:inv.versions,deployments:inv.deployments,activeVersion:inv.activeVersion,retainedContentVerified:true,initialContentVerified:true,closedCodeMatches:codeMatches,versionBindings,settingBindings,secretBindings,bindingNamesMatch,compatibilityMatches,publicEnabled:false,previewEnabled:false,rowsRead:0,rowsWritten:0,publicationAllowed:false,deploymentAllowed:false,registrationVerified:false};
 }
