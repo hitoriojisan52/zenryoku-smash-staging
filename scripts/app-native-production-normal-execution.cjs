@@ -80,7 +80,7 @@ async function run({env,authorize,proveMain,fetcher=fetch,githubFetcher=fetch,cl
  const apiRoot='https://api.cloudflare.com/client/v4/',prefix=apiRoot+'accounts/'+account+'/',workerList=prefix+'workers/workers?page=1&per_page=100',zone=apiRoot+'zones?account.id='+account+'&page=1&per_page=50&type=full,partial,secondary,internal',sp='workers/scripts/'+spec.worker;
  const started=clock(),day=new Date(started).toISOString().slice(0,10);
  const window=()=>{const n=clock();if(!Number.isFinite(n)||n<started||n-started>540000||new Date(n).toISOString().slice(0,10)!==day)fail('WINDOW');return n};
- let calls=0,target=null,quota=null,rate=null,bracket=false,analyticsCount=0,sqlCalls=0,sessionSent=false,putSent=false,assetCount=0,allowedBucket=null,allowedPut=null,expectedSql=null;
+ let calls=0,target=null,quota=null,rate=null,bracket=false,analyticsCount=0,sqlCalls=0,sessionSent=false,putSent=false,assetCount=0;
  // Capture already authenticated pre-inspection list responses. No duplicate
  // remote reads solely to get their raw IDs.
  let beforeVersions=null,beforeDeployments=null,capture=true;
@@ -101,7 +101,7 @@ async function run({env,authorize,proveMain,fetcher=fetch,githubFetcher=fetch,cl
  };
  const closure=await inspectOnly({account,token,zoneToken,authorize,fetcher:readScope,clock,report,onTarget:t=>{if(target)fail('TARGET');target=t}});
  capture=false;validateClosure(closure);
- if(!target||targetCommitment(target)!==targetHash||!validUuid(target.activeVersionId)||inventoryState(beforeVersions,beforeDeployments,clock).fresh!==target.activeVersionId)fail('TARGET');
+ if(!target||targetCommitment({accountId:target.accountId,workerId:target.workerId,databaseId:target.databaseId})!==targetHash||!validUuid(target.activeVersionId)||inventoryState(beforeVersions,beforeDeployments,clock).fresh!==target.activeVersionId)fail('TARGET');
  const wp='workers/workers/'+target.workerId,priorId=target.activeVersionId,priorBindings=closure.versionBindings.known;
  verifyPriorSecrets(priorBindings);
  const get=createClient({account,token,zoneToken,closureReadOnly:true,fetcher:readScope,clock,report:name=>{if(/^REST_[A-Z0-9_]+$/.test(name))report(name,{})}});
