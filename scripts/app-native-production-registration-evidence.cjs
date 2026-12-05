@@ -42,6 +42,23 @@ function requireFresh(sample,now){
  if(!sample||!Number.isFinite(now)||now<sample.at||now-sample.at>500||now-sample.at>=sample.seconds*1000)fail('REST_RATE_STALE');
  return true;
 }
+// Report only bounded status/phase codes, never provider error text or a URL.
+async function observedRead({fetcher,url,options,phase,clock,report,check}){
+ let response;
+ try{response=await fetcher(url,options)}catch{report('MANAGEMENT_READ_FAILED',{phase,reason:'transport'});throw Error('PRODUCTION_REGISTRATION_EVIDENCE_NO_GO_MANAGEMENT_TRANSPORT')}
+ const status=response?.status;
+ report('MANAGEMENT_HTTP',{phase,status:Number.isInteger(status)&&status>=100&&status<=599?status:null});
+ if(check){
+  if(response?.ok!==true||response.redirected!==false){report('MANAGEMENT_READ_FAILED',{phase,reason:'http'});fail('REST_RATE_HTTP')}
+  try{check(response,clock());}catch{report('MANAGEMENT_READ_FAILED',{phase,reason:'rate-sample'});fail('REST_RATE')}
+ }
+ return response;
+}
+function recordSqlObservation(result,report){
+ // Result is already reduced by verifyResult; explicitly prevent this
+ // provisional evidence from being interpreted as completion or authority.
+ report('SQL_OBSERVED_NOT_FINAL',{state:result.state,setupCount:result.setupCount,memberCount:result.memberCount,ledgerCount:result.ledgerCount,auditCount:result.auditCount,setupReady:result.setupReady,ownerAdmin:result.ownerAdmin,openingVerified:result.openingVerified,auditVerified:result.auditVerified,rowsRead:result.rowsRead,rowsWritten:0,registrationVerified:false,sqlMatched:result.registrationVerified,postconditionsVerified:false,deploymentAllowed:false,publicationAllowed:false});
+}
 function validateClosure(v){
  const names=['APP_NATIVE_AUDIT_HMAC_KEY','APP_NATIVE_AUTH_KEY_HEX','APP_NATIVE_LINE_CHANNEL_SECRET','PHASE39_BOOTSTRAP_KEY','PHASE39_BOOTSTRAP_SUB_SHA256'];
  const same=b=>b?.state==='nonempty'&&b.count===5&&b.unknownCount===0&&Array.isArray(b.known)&&b.known.length===5&&b.known.every((x,i)=>x.name===names[i]&&x.type==='secret_text');
@@ -54,18 +71,17 @@ async function runRegistrationRead({env,authorize,fetcher=fetch,clock=Date.now,r
  const root='https://api.cloudflare.com/client/v4/',prefix=root+'accounts/'+account+'/',workerList=prefix+'workers/workers?page=1&per_page=100';
  const started=clock(),day=new Date(started).toISOString().slice(0,10);
  const window=()=>{const n=clock();if(!Number.isFinite(n)||n<started||n-started>300000||new Date(n).toISOString().slice(0,10)!==day)fail('WINDOW');return n};
- let calls=0,querySent=false,sqlReady=false,target=null,rate=null,quota=null;
+ let calls=0,querySent=false,sqlReady=false,target=null,rate=null,quota=null,managementPhase=null;
  const body=fixedBody(subject);
  const scoped=async(url,o)=>{
   if(o?.redirect!=='manual'||++calls>32)fail('HTTP_SCOPE');
   const zone=root+'zones?account.id='+account+'&page=1&per_page=50&type=full,partial,secondary,internal';
   if(o.method==='GET'&&o.body===undefined&&(url.startsWith(prefix)||url===zone)){
-   const r=await fetcher(url,o);
-   if(url===workerList&&o.headers?.authorization==='Bearer '+token&&sqlReady){
-    if(r?.ok!==true||r.redirected!==false)fail('REST_RATE_HTTP');
-    rate=rateSample(r.headers,clock());
+   if(managementPhase!==null){
+    const check=url===workerList&&o.headers?.authorization==='Bearer '+token&&sqlReady?(r,at)=>{rate=rateSample(r.headers,at)}:undefined;
+    return observedRead({fetcher,url,options:o,phase:managementPhase,clock,report,check});
    }
-   return r;
+   return fetcher(url,o);
   }
   if(o.method==='POST'&&url===root+'graphql'&&o.headers?.authorization==='Bearer '+analytics&&!sqlReady&&!querySent)return fetcher(url,o); // further exact fence: createReadOnlyFetch
   if(o.method==='POST'&&target&&url===prefix+'d1/database/'+target.databaseId+'/query'&&o.headers?.authorization==='Bearer '+token&&o.body===body&&sqlReady&&!querySent){
@@ -84,15 +100,22 @@ async function runRegistrationRead({env,authorize,fetcher=fetch,clock=Date.now,r
  quota=await collectQuota({account,token:analytics,fetcher:gate.read,clock});
  verifyCombinedQuota(quota,window());
  report('QUOTA_VERIFIED',{day,rowsRead:quota.d1.rowsRead,rowsWritten:quota.d1.rowsWritten,workerRequests:quota.worker.requests});
- const request=createClient({account,token,zoneToken,closureReadOnly:true,fetcher:scoped,clock});
- const get=(path,zone=false)=>request({method:'GET',path,zone});
- const workerFresh=async()=>{const w=complete(await get('workers/workers?page=1&per_page=100'),1)[0];if(w?.id!==target.workerId||w.name!==spec.worker||!Number.isFinite(Date.parse(w.deployed_on))||w.subdomain?.enabled!==false||w.subdomain?.previews_enabled!==false)fail('TARGET_CHANGED');return true;};
+ const request=createClient({account,token,zoneToken,closureReadOnly:true,fetcher:scoped,clock,report:name=>{if(/^REST_[A-Z0-9_]+$/.test(name))report('MANAGEMENT_RESERVE',{phase:managementPhase,code:name})}});
+ const get=async(path,zone=false,phase)=>{
+  if(typeof phase!=='string'||managementPhase!==null)fail('MANAGEMENT_PHASE');
+  managementPhase=phase;
+  try{return await request({method:'GET',path,zone})}
+  catch{report('MANAGEMENT_PHASE_STOP',{phase});fail('MANAGEMENT_POSTCHECK')}
+  finally{managementPhase=null}
+ };
+ const workerFresh=async phase=>{const w=complete(await get('workers/workers?page=1&per_page=100',false,phase),1)[0];if(w?.id!==target.workerId||w.name!==spec.worker||!Number.isFinite(Date.parse(w.deployed_on))||w.subdomain?.enabled!==false||w.subdomain?.previews_enabled!==false)fail('TARGET_CHANGED');return true;};
  await authorize();verifyCombinedQuota(quota,window());
- sqlReady=true;await workerFresh();requireFresh(rate,window());authorize.assertLocal();
+ sqlReady=true;await workerFresh('pre-sql-worker');requireFresh(rate,window());authorize.assertLocal();
  const pre=rate;
  let response,json;
  try{response=await scoped(prefix+'d1/database/'+target.databaseId+'/query',{method:'POST',redirect:'manual',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body,signal:AbortSignal.timeout(15000)});if(response?.ok!==true||response.redirected!==false)fail('SQL_HTTP');json=await response.json();}catch{fail(querySent?'SQL_UNKNOWN_NO_RETRY':'SQL_PRECHECK');}
  const result=verifyResult(json);
+ recordSqlObservation(result,report);
  // An explicit SQL response header must not contradict the same global policy.
  if(response.headers?.get('ratelimit')!==null){
   const l=parseLimits(response.headers?.get('ratelimit'),['r','t']);
@@ -102,13 +125,13 @@ async function runRegistrationRead({env,authorize,fetcher=fetch,clock=Date.now,r
   const p=parseLimits(response.headers?.get('ratelimit-policy'),['q','w']);
   if(p.size!==1||p.get(pre.name)?.q!==1200||p.get(pre.name)?.w!==300)fail('REST_RATE');
  }
- await workerFresh();requireFresh(rate,window());if(rate.name!==pre.name)fail('REST_RATE_CHANGED');
+ await workerFresh('post-sql-worker');requireFresh(rate,window());if(rate.name!==pre.name)fail('REST_RATE_CHANGED');
  sqlReady=false;
  const wp='workers/workers/'+target.workerId,sp='workers/scripts/'+spec.worker;
- const inv=inventoryState(await get(wp+'/versions?page=1&per_page=100'),await get(sp+'/deployments?page=1&per_page=100'),clock);
+ const inv=inventoryState(await get(wp+'/versions?page=1&per_page=100',false,'post-sql-versions'),await get(sp+'/deployments?page=1&per_page=100',false,'post-sql-deployments'),clock);
  if(inv.activeVersion!==4||inv.fresh!==target.activeVersionId||inv.versions!==3||inv.deployments!==2)fail('TARGET_CHANGED');
- const sub=(await get(sp+'/subdomain')).result;
- if(sub?.enabled!==false||sub?.previews_enabled!==false||!empty((await get('workers/domains?service='+encodeURIComponent(spec.worker))).result)||!empty((await get(sp+'/schedules')).result?.schedules))fail('CLOSURE_CHANGED');
+ const sub=(await get(sp+'/subdomain',false,'post-sql-subdomain')).result;
+ if(sub?.enabled!==false||sub?.previews_enabled!==false||!empty((await get('workers/domains?service='+encodeURIComponent(spec.worker),false,'post-sql-domains')).result)||!empty((await get(sp+'/schedules',false,'post-sql-schedules')).result?.schedules))fail('CLOSURE_CHANGED');
  await authorize();verifyCombinedQuota(quota,window());
  return {...result,targetHash,priorRun,openingDateExpected:openingDate,openingBalanceExpected:0,publicEnabled:false,previewEnabled:false,activeVersion:4,sqlBatches:1,apiCalls:calls,publicationAllowed:false,deploymentAllowed:false};
 }
@@ -145,4 +168,4 @@ async function main(){
  if(!result.registrationVerified)process.exitCode=1;
 }
 if(require.main===module)main().catch(e=>{console.error(/^(?:PRODUCTION_[A-Z_]+_NO_GO_|ZS_APP_STAGE_QUOTA_PREFLIGHT_)[A-Z_]+$/.test(e?.message||'')?e.message:'PRODUCTION_REGISTRATION_EVIDENCE_NO_GO_UNKNOWN');process.exitCode=1});
-module.exports={sql,fixedBody,verifyResult,rateSample,requireFresh,validateClosure,authorization,runRegistrationRead};
+module.exports={sql,fixedBody,verifyResult,rateSample,requireFresh,validateClosure,authorization,runRegistrationRead,observedRead,recordSqlObservation};

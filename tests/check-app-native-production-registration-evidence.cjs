@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict');
 const {DatabaseSync}=require('node:sqlite');
 const {buildPlan}=require('../scripts/app-native-production-schema.cjs');
-const {sql,fixedBody,verifyResult,rateSample,requireFresh,authorization,runRegistrationRead}=require('../scripts/app-native-production-registration-evidence.cjs');
+const {sql,fixedBody,verifyResult,rateSample,requireFresh,authorization,runRegistrationRead,observedRead,recordSqlObservation}=require('../scripts/app-native-production-registration-evidence.cjs');
 const subject='U'+'a'.repeat(32),other='U'+'b'.repeat(32);
 const envelope=(row,meta={rows_read:12,rows_written:0})=>({success:true,errors:[],result:[{success:true,results:[row],meta}]});
 function fixture(amount=0,date='2026-12-05',adminSubject=subject){
@@ -23,6 +23,25 @@ function fixture(amount=0,date='2026-12-05',adminSubject=subject){
  assert.throws(()=>fixedBody("bad"),/IDENTITY_CONFIG/);
  const row=fixture();
  assert.equal(verifyResult(envelope(row)).registrationVerified,true);
+ const events=[],report=(name,value)=>events.push({name,value});
+ recordSqlObservation(verifyResult(envelope(row)),report);
+ assert.equal(events[0].value.sqlMatched,true);
+ assert.equal(events[0].value.registrationVerified,false);
+ assert.equal(events[0].value.postconditionsVerified,false);
+ assert.equal(events[0].value.deploymentAllowed,false);
+ assert.equal(events[0].value.rowsWritten,0);
+ assert.doesNotMatch(JSON.stringify(events),/M-TEST|架空|OPEN-TEST|ADMIN-TEST|U[a-f]{32}/);
+ events.length=0;
+ const opts={url:'private-url',options:{},phase:'post-sql-worker',clock:()=>1000,report};
+ await assert.rejects(()=>observedRead({...opts,fetcher:async()=>{throw Error('PRIVATE_PROVIDER_BODY')}}),/MANAGEMENT_TRANSPORT/);
+ assert.deepEqual(events,[{name:'MANAGEMENT_READ_FAILED',value:{phase:'post-sql-worker',reason:'transport'}}]);
+ events.length=0;
+ await assert.rejects(()=>observedRead({...opts,fetcher:async()=>new Response('PRIVATE_PROVIDER_BODY',{status:503}),check:()=>{}}),/REST_RATE_HTTP/);
+ assert.equal(events[0].value.status,503);assert.equal(events[1].value.reason,'http');
+ events.length=0;
+ await assert.rejects(()=>observedRead({...opts,fetcher:async()=>new Response('PRIVATE_PROVIDER_BODY',{status:200}),check:()=>{throw Error('PRIVATE_RATE')}}),/REST_RATE/);
+ assert.equal(events[0].value.status,200);assert.equal(events[1].value.reason,'rate-sample');
+ assert.doesNotMatch(JSON.stringify(events),/PRIVATE_|private-url/);
  assert.doesNotMatch(JSON.stringify(row),/M-TEST|架空|OPEN-TEST|ADMIN-TEST|U[a-f]{32}/);
  for(const x of [fixture(1),fixture(0,'2026-12-04'),fixture(0,'2026-12-05',other),{...row,memberCount:2},{...row,auditVerified:0}])assert.equal(verifyResult(envelope(x)).registrationVerified,false);
  assert.throws(()=>verifyResult(envelope({...row,unexpected:subject})),/SHAPE/);
