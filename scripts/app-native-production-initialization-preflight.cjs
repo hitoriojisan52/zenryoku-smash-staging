@@ -139,16 +139,18 @@ function createSchemaInspector({env,fetcher=fetch,proveMain,report=()=>{},clock=
 // One-shot closed deployment orchestration. This library has no command-line
 // entrypoint: a separately reviewed manual Environment workflow must supply
 // authenticated live witnesses and explicit user approval. No release route.
-async function prepareClosedDeployment({operation='closed-upload',env,privateTarget,ownerLineUserId,lineSecret,seed,read,proveMain,transport,inspectSchema,readQuota,verifyReceipt,verifyLine,verifyExecution,clock=Date.now,report=()=>{}}={}){
+async function prepareClosedDeployment({operation='closed-upload',env,privateTarget,ownerLineUserId,lineSecret,seed,read,proveMain,transport,inspectSchema,readQuota,verifyReceipt,verifyLine,verifyExecution,expectedTarget,expectedRetainedVersionHash,clock=Date.now,report=()=>{}}={}){
  if(env?.ZS_APP_PROD_INITIALIZATION_APPROVAL!=='production-initialization-deploy'||env.GITHUB_REPOSITORY!=='hitoriojisan52/zenryoku-smash-staging'||env.GITHUB_EVENT_NAME!=='workflow_dispatch'||env.GITHUB_RUN_ATTEMPT!=='1'||env.GITHUB_REF!=='refs/heads/main'||env.GITHUB_SHA!==env.ZS_APP_PROD_EXPECTED_SHA)fail('APPROVAL');
- const versionOnly=operation==='closed-version-create';
- if(!versionOnly&&operation!=='closed-upload')fail('OPERATION');
- if([proveMain,inspectSchema,readQuota,verifyReceipt,verifyLine,verifyExecution,read].some(f=>typeof f!=='function')||typeof transport?.surface!=='function'||typeof transport?.[versionOnly?'createClosedVersion':'uploadClosed']!=='function')fail('DEPENDENCIES');
+ const versionOnly=operation==='closed-version-create',standard=operation==='standard-closed-upload';
+ if(!versionOnly&&!standard&&operation!=='closed-upload')fail('OPERATION');
+ if([proveMain,inspectSchema,readQuota,verifyReceipt,verifyLine,verifyExecution,read].some(f=>typeof f!=='function')||typeof transport?.surface!=='function'||typeof transport?.[standard?'uploadRetainedClosed':versionOnly?'createClosedVersion':'uploadClosed']!=='function')fail('DEPENDENCIES');
  const revision=env.GITHUB_SHA;
- if(env.ZS_APP_PROD_FREE_CONFIRMED!=='true'||env.ZS_APP_PROD_SCOPE_CONFIRMED!=='true'||(await verifyExecution({revision,environment:'app-native-business-production',mode:'deploy'}))!==true)fail('ATTESTATION');
+ const execution={revision,environment:'app-native-business-production',mode:'deploy',...(standard?{operation}:{})};
+ if(standard&&(!/^[a-f0-9]{64}$/.test(expectedRetainedVersionHash||'')||expectedTarget?.accountId!==privateTarget?.accountId||expectedTarget?.databaseId!==privateTarget?.databaseId||!/^[a-f0-9]{32}$/.test(expectedTarget?.workerId||'')))fail('STANDARD_TARGET');
+ if(env.ZS_APP_PROD_FREE_CONFIRMED!=='true'||env.ZS_APP_PROD_SCOPE_CONFIRMED!=='true'||(await verifyExecution(execution))!==true)fail('ATTESTATION');
  if(!await proveMain(revision))fail('MAIN_CHANGED');
  const s=await transport.surface();
- if(!s.empty||s.publicEnabled!==false||s.previewEnabled!==false||s.routesEmpty!==true||s.cronEmpty!==true||privateTarget?.accountId!==env.ZS_APP_PROD_ACCOUNT_ID||privateTarget?.databaseId!==s.databaseId||privateTarget?.revision!==revision)fail('TARGET');
+ if((standard?s.empty!==false||s.evidence!=='standard-retained-candidate'||s.worker?.deployed_on!==null||s.workerId!==expectedTarget.workerId:!s.empty)||s.publicEnabled!==false||s.previewEnabled!==false||s.routesEmpty!==true||s.cronEmpty!==true||privateTarget?.accountId!==env.ZS_APP_PROD_ACCOUNT_ID||privateTarget?.databaseId!==s.databaseId||privateTarget?.revision!==revision)fail('TARGET');
  // Validate private inputs before D1 reads or a partial deployment.
  const {prepareInitializationPackage}=require('./app-native-production-initialization-package.cjs');
  const line=await verifyLine({target:privateTarget});
@@ -164,6 +166,17 @@ async function prepareClosedDeployment({operation='closed-upload',env,privateTar
  if(schema?.state!=='verified')fail('SCHEMA');
  if(!await proveMain(revision))fail('MAIN_CHANGED');
  const now=clock();verifyOperationQuota(q,now,quotaScope);
+ if(standard){
+  // No new NO_DATA exception or live workflow operation. The existing
+  // execution guard still refuses this operation until separately wired.
+  verifyCombinedQuota(q,now);
+  const observed={revision,workerId:s.workerId,databaseId:s.databaseId,targetVerified:true,exclusive:true,previewEnabled:false,routesEmpty:true,cronEmpty:true,freePlan:true,publicEnabled:false,codeState:'retained-undeployed',schemaVerified:true,ownerVerified:true,lineTargetVerified:true,receiptVerified:true};
+  report('PREFLIGHT_VERIFIED',{revision,d1Reads:q.d1.rowsRead,d1Writes:q.d1.rowsWritten,workerRequests:q.worker.requests,workerState:'observed'});
+  if(await verifyExecution(execution)!==true)fail('ATTESTATION');
+  const result=await transport.uploadRetainedClosed({expectedTarget,expectedRetainedVersionHash,expectedPackageDigest:candidate.digest,observed,quota:q,approval:'production-initialization-deploy',preparePackage:time=>prepareInitializationPackage({...packInput,...time})});
+  if(result?.state!=='standard-closed-deployment-verified'||result.revision!==revision||result.targetHash!==quotaScope.targetHash||result.packageDigest!==candidate.digest||result.retainedVersionHash!==expectedRetainedVersionHash||result.publicationAllowed!==false||result.registrationVerified!==false||!['versionHash','deploymentHash'].every(k=>/^[a-f0-9]{64}$/.test(result[k]||''))||!Number.isSafeInteger(result.window?.from)||result.window.until-result.window.from!==1800)fail('STANDARD_UPLOAD_UNCONFIRMED');
+  return result;
+ }
  const from=Math.floor(now/1000);
  const pack=prepareInitializationPackage({...packInput,from,until:from+1800,now});
  if(pack.digest!==candidate.digest)fail('PACKAGE_CHANGED');

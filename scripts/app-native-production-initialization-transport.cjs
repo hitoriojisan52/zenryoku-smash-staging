@@ -187,7 +187,7 @@ function verifyStandardDeploymentList(b,versionId=null){
  if(i!==undefined&&(!isObject(i)||Object.hasOwn(i,'page')&&i.page!==1||Object.hasOwn(i,'count')&&i.count!==n||Object.hasOwn(i,'total_count')&&i.total_count!==n||Object.hasOwn(i,'total_pages')&&!(n===0?[0,1]:[1]).includes(i.total_pages)||!(i.total_count===n||i.page===1&&i.count===n&&(n===0?[0,1]:[1]).includes(i.total_pages))))fail('STANDARD_DEPLOYMENT');
  if(n===0)return null;
  const d=a[0];
- if(!uuid(d?.id)||d.strategy!=='percentage'||!Array.isArray(d.versions)||d.versions.length!==1||d.versions[0]?.version_id!==versionId||d.versions[0].percentage!==100||!Number.isFinite(Date.parse(d.created_on)))fail('STANDARD_DEPLOYMENT');
+ if(!uuid(d?.id)||d.strategy!=='percentage'||!Array.isArray(d.versions)||d.versions.length!==1||d.versions[0]?.version_id!==versionId||d.versions[0].percentage!==100||typeof d.created_on!=='string'||!Number.isFinite(Date.parse(d.created_on)))fail('STANDARD_DEPLOYMENT');
  return d;
 }
 
@@ -272,7 +272,7 @@ function createTransport(env,mode,{fetcher=fetch,proveMain,authorizeMutation,rea
   // The new standard candidate is deliberately not a workflow operation.
   // Reuse the existing target, routing and account isolation checks.
   if(mode==='standard'){
-   if(actual.subdomain.enabled!==false||actual.observability?.enabled!==false||actual.logpush!==false||actual.deployed_on!==null&&!Number.isFinite(Date.parse(actual.deployed_on)))fail('STANDARD_SURFACE');
+   if(actual.subdomain.enabled!==false||actual.observability?.enabled!==false||actual.logpush!==false||actual.deployed_on!==null&&(typeof actual.deployed_on!=='string'||!Number.isFinite(Date.parse(actual.deployed_on))))fail('STANDARD_SURFACE');
    if(actual.deployed_on===null){
     const sub=await read(script+'/subdomain');
     if(sub?.enabled!==false||sub.previews_enabled!==false)fail('STANDARD_SURFACE');
@@ -381,7 +381,7 @@ function createTransport(env,mode,{fetcher=fetch,proveMain,authorizeMutation,rea
   const post=verifyRetainedStandardInventory(await json('GET',versions+page),expectedRetainedVersionHash,true);
   if(post.retained!==pre.retained)fail('STANDARD_INVENTORY');
   const deployment=verifyStandardDeploymentList(await json('GET',script+'/deployments'+page),post.fresh);
-  if(Date.parse(deployment.created_on)<at||Date.parse(deployment.created_on)>now())fail('STANDARD_DEPLOYMENT');
+  if(Date.parse(deployment.created_on)<from*1000||Date.parse(deployment.created_on)>now())fail('STANDARD_DEPLOYMENT');
   if(JSON.stringify(await snapshot(post.retained,2))!==JSON.stringify(old))fail('STANDARD_RETAINED_CHANGED');
   const fresh=await snapshot(post.fresh,3);
   const modules=expected.modules.map(({name,content_type,content_base64})=>({name,content_type,content_base64})).sort((a,b)=>a.name.localeCompare(b.name));

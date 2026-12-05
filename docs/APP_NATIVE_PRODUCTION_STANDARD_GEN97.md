@@ -4,5 +4,7 @@
 ## 候補と未完
 - 現行の標準uploadForm、対象・route・zone・cron照合、verifyContent、verifyBindings、assertInitializationWindowを利用する新しいstandard transport。残存#2のversion hashと番号、完全なinventory、配備0、閉鎖を直前確認。標準PUT一回で#3を追加配備、旧版を保持し内容・binding・全公開面・100% deploymentを読戻す。同一版のbindingが欠落した場合はGEN95の別公式APIの正証拠のみを許容し、null/不一致は拒否。D1 id/database_idの矛盾を拒否。Secret値は読めないため名前/typeのみ。旧版再構築・削除・再DDL・公開なし。
 - 事前準備と残存版の読取を済ませた後でpackの30分窓を開始する。既存25分create/15分publish等を維持。期限の延長、公開承認の省略なし。現行の通常quotaを適用する。旧操作専用NO_DATA例外を転用しない。
-- 本候補はtransport/模擬HTTP回帰のみ。実行器・個別permit・本番固有の実preflight（CP111 schema/空業務、LINE本人・receipt、quota、対象、排他、最新main、管理REST上限）との結線、同一版の公開・閉鎖witness、実際の初期化窓開始/失効/回復の一貫検証、独立評価、CI/保全、実行時現物照合と個別承認が残る。未接続の新候補を呼ぶworkflowを作らない。従来の実行器/例外/旧PRは変更しない。
+- 本候補はtransport/模擬HTTP回帰のみ。既存のprepareClosedDeploymentに標準候補を結線し、実パッケージ生成と既存schema/LINE/receipt/quota callbackを再利用する回帰を追加。実行器・個別permit・実環境preflight adapter（CP111 schema/空業務、LINE本人・receipt、quota、対象、排他、最新main、管理REST上限）との結線、同一版の公開・閉鎖witness、実際の初期化窓開始/失効/回復の一貫検証、独立評価、CI/保全、実行時現物照合と個別承認が残る。未接続の新候補を呼ぶworkflowを作らない。従来の実行器/例外/旧PRは変更しない。
 - GEN95成功はbinding0の専用検証のみ。本番の非空D1/ratelimit/Secret bindingとLINE/会計・実利用導線を保証しない。本番実行No-Go。旧47 GAS_ONLY・旧Sheets/Form非移行・実資源/既存版/CP111保護・非再送・共有排他・通常NO_DATA停止・追加費用なしを維持。
+
+自己レビュー1回：既存テストの同名変数を除去、配備時刻の秒精度を既存窓に整合、deployed_on/created_onの型を明示。通常quotaの独立確認、既存preflight実pack生成・準備後窓の回帰追加。

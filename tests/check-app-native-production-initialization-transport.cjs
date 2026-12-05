@@ -286,7 +286,7 @@ function mock({publicEnabled=false,previewEnabled=false,installed=null,routeUnkn
  // GEN97: existing retained #2, standard PUT #3, never publish. The
  // fabricated inputs are not a substitute for actual application preflight.
  const retainedId='bbbbbbbb-aaaa-bbbb-cccc-dddddddddddd',retainedVersion={...version,id:retainedId,number:2};
- const retainedHash=versionHash(retainedId),expectedTarget={accountId:account,workerId,databaseId};
+ const retainedHash=versionHash(retainedId);
  const args={expectedRetainedVersionHash:retainedHash,expectedPackageDigest:candidate.digest,expectedTarget,observed:{...observed,codeState:'retained-undeployed'},quota:combined,approval:'production-initialization-deploy',preparePackage:async w=>{assert.deepEqual(w,{from,until:from+1800,now});return candidate}};
  const standard=opts=>setup('standard',{retainedVersion,...opts},zoneScope);
  for(const opts of [{},{standardAlternate:true},{missingScript:true}]){

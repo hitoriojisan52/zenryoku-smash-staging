@@ -109,5 +109,20 @@ const fetcher=(body,status=200)=>async(url,init)=>{
    await reject(()=>wrongOperation({quota:measured.d1,databaseId:target.databaseId,initialQuota:measured}),/INITIAL_WORKER_SCOPE/);
   }finally{execution.targetCommitment=old}
  }
+ // GEN97 standard preflight reuses real package generation and the
+ // existing LINE/receipt/schema/quota callbacks. No production dispatch.
+ const stdTarget={accountId:input.accountId,workerId:'c'.repeat(32),databaseId:input.databaseId},stdHash='d'.repeat(64);
+ const targetHash=require('../scripts/app-native-production-initialization-execution.cjs').targetCommitment(stdTarget);
+ let stdTime=now;
+ const stdDeps={...deps,operation:'standard-closed-upload',expectedTarget:stdTarget,expectedRetainedVersionHash:stdHash,clock:()=>stdTime,verifyExecution:async a=>{events.push('standard-execution');assert.equal(a.operation,'standard-closed-upload');return true;},
+  inspectSchema:async()=>{events.push('schema');stdTime=now+120000;return {state:'verified'}},
+  transport:{surface:async()=>{events.push('surface');return {empty:false,evidence:'standard-retained-candidate',worker:{deployed_on:null},publicEnabled:false,previewEnabled:false,routesEmpty:true,cronEmpty:true,databaseId:input.databaseId,workerId:stdTarget.workerId}},
+   uploadRetainedClosed:async a=>{events.push('standard-upload');assert.equal(a.observed.codeState,'retained-undeployed');assert.deepEqual(a.expectedTarget,stdTarget);assert.equal(a.expectedRetainedVersionHash,stdHash);assert.deepEqual(a.quota,{d1,worker});const from=Math.floor(stdTime/1000),pack=a.preparePackage({from,until:from+1800,now:stdTime});assert.equal(pack.digest,a.expectedPackageDigest);assert.equal(pack.window.from,(now+120000)/1000);return {state:'standard-closed-deployment-verified',revision:input.revision,targetHash,packageDigest:pack.digest,window:pack.window,retainedVersionHash:stdHash,versionHash:'e'.repeat(64),deploymentHash:'f'.repeat(64),publicationAllowed:false,registrationVerified:false}}}};
+ events=[];stdTime=now;eq((await prepareClosedDeployment(stdDeps)).state,'standard-closed-deployment-verified');eq(events,['standard-execution','surface','line','receipt','quota','schema','standard-execution','standard-upload']);
+ for(const change of [{expectedRetainedVersionHash:'bad'},{expectedTarget:{...stdTarget,workerId:'d'.repeat(32)}},{readQuota:async()=>({d1,worker:{state:'NO_DATA',day,observedAt}})},{inspectSchema:async()=>({state:'unknown'})},{verifyReceipt:async()=>false}]){
+  events=[];stdTime=now;await reject(()=>prepareClosedDeployment({...stdDeps,...change}),/STANDARD_TARGET|TARGET|WORKER_RESERVE|SCHEMA|DEPENDENCY_PROOF/);eq(events.includes('standard-upload'),false);
+ }
+ events=[];stdTime=now;await reject(()=>prepareClosedDeployment({...stdDeps,transport:{...stdDeps.transport,uploadRetainedClosed:async()=>({state:'standard-closed-deployment-verified',publicationAllowed:true})}}),/STANDARD_UPLOAD_UNCONFIRMED/);
+
  console.log('Production initialization quota preflight: '+n+' checks PASS');
 })().catch(e=>{console.error(e);process.exitCode=1});
