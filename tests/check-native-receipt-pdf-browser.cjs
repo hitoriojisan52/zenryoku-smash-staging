@@ -753,18 +753,21 @@ throw Error('unexpected path '+path);}};`;
    const sent=calls.find(x=>x[0].endsWith('-add'))?.[1];list.querySelector('button').click();form.querySelector('[data-proxy-choice="attend"]').click();const duty=Array.from($(prefix+'Category').options).some(o=>o.value==='duty');
    mode='unknown';save.click();$(prefix+'ConfirmOk').click();await new Promise(r=>setTimeout(r,0));const uncertain=save.disabled&&status.className.includes('error')&&list.children.length===0;
    mode='recovered';members=[];$(prefix+'Refresh').click();await new Promise(r=>setTimeout(r,0));const recovered=status.className.includes('success')&&$(prefix+'Count').textContent==='0名';
-   $(prefix+'Close').click();const returns=!d.open&&$('manageDialog').open;
+   // close events are queued by the browser. Drain the real controller close
+   // before the following independent notice fixture opens the same dialog.
+   const closed=new Promise(resolve=>d.addEventListener('close',resolve,{once:true}));
+   $(prefix+'Close').click();await closed;const returns=!d.open&&$('manageDialog').open;
    return {denied,blank,kana,filtered,explicit,noDuty,duty,confirmation,registered,uncertain,recovered,returns,sent:sent?.attendanceStatus==='undecided'&&sent?.participantId==='M-proxy-one'&&sent?.practiceVersion===2,adds:calls.filter(x=>x[0].endsWith('-add')).length};
   })()`);
   assert.deepEqual(proxyUI,{denied:true,blank:true,kana:true,filtered:true,explicit:true,noDuty:true,duty:true,confirmation:true,registered:true,uncertain:true,recovered:true,returns:true,sent:true,adds:2});
   console.log('Developer proxy attendance: actual generated browser, blank date, kana/search, explicit answer/category, confirm, success/removal, unknown/lookup, role visibility PASS');
   // Controller behavior above is retained; trusted-input fixture isolates the
   // shared notice policy from further API calls and registration state changes.
-  await evalInPage(`(async()=>{const d=document.getElementById("d1ProxyAttendanceDialog"),n=document.getElementById("d1ProxyAttendanceStatus"),s=document.createElement("script");s.src="/d1-ui-interaction.js";await new Promise((ok,no)=>{s.onload=ok;s.onerror=no;document.head.append(s);});d.showModal();const b=document.createElement("button");b.type="button";b.id="qaProxyNoticeAction";b.textContent="検査操作";d.append(b);n.hidden=false;n.className="stage-system-message stage-system-message--success";n.textContent="架空登録完了";})()`);
+  await evalInPage(`(async()=>{const d=document.getElementById("d1ProxyAttendanceDialog"),n=document.getElementById("d1ProxyAttendanceStatus"),s=document.createElement("script");s.src="/d1-ui-interaction.js";await new Promise((ok,no)=>{s.onload=ok;s.onerror=no;document.head.append(s);});d.showModal();const b=document.createElement("button");b.type="button";b.id="qaProxyNoticeAction";b.textContent="検査操作";d.append(b);n.hidden=false;n.removeAttribute("data-sky-transient");n.className="stage-system-message stage-system-message--success";n.textContent="架空登録完了";})()`);
   const trustedProxyNoticeClick=async()=>{const point=await evalInPage('(()=>{const b=document.getElementById("qaProxyNoticeAction");b.scrollIntoView({block:"center"});const r=b.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};})()');for(const type of ['mousePressed','mouseReleased']){const id=++seq;const response=await new Promise(resolve=>{pending.set(id,resolve);ws.send(JSON.stringify({id,method:'Input.dispatchMouseEvent',params:{type,...point,button:'left',clickCount:1}}));});assert.ok(!response.error);}};
   await trustedProxyNoticeClick();
   assert.equal(await evalInPage('document.getElementById("d1ProxyAttendanceStatus").textContent'),'');
-  await evalInPage('(()=>{const n=document.getElementById("d1ProxyAttendanceStatus");n.className="stage-system-message stage-system-message--warning";n.textContent="架空登録済み・一覧更新失敗";})()');
+  await evalInPage('(()=>{const n=document.getElementById("d1ProxyAttendanceStatus");n.removeAttribute("data-sky-transient");n.className="stage-system-message stage-system-message--warning";n.textContent="架空登録済み・一覧更新失敗";})()');
   await trustedProxyNoticeClick();
   assert.equal(await evalInPage('document.getElementById("d1ProxyAttendanceStatus").textContent'),'架空登録済み・一覧更新失敗');
   await evalInPage('document.getElementById("qaProxyNoticeAction").remove();document.getElementById("d1ProxyAttendanceDialog").close()');
