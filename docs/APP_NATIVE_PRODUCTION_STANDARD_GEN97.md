@@ -26,3 +26,6 @@ GEN98までの実装は本番の固定残存版/配備0/通常quota実測を時�
 
 ### GEN99 統合範囲の限定
 本番現況をまだ取得できない状態で新標準配備を実行可能にしない。既存標準mutation実装とオフライン回帰は保存したまま、manual workflow/chooseの新規追加はstandard-read-evidenceだけに限定する。standard-closed-uploadは選択肢にも実行器選択mapにも存在しないことを回帰確認。現況確認後に必要な改善・個別本番承認を別判断し、標準実行の解禁は別差分とする。既存legacy選択肢/実行条件は変更しない。統合は開発成果・読取経路のみ、Cloudflare/GAS/LINE/DB実操作なし。新しい読取実行にも個別の承認済permitが必要で、自動dispatchしない。
+
+## GEN101 — 承認済み初回限定欠測対策の第1段階
+GEN100実行47481753652は対象・残存#2・閉鎖/metadata確認成功、両NO_DATAでSQL0。ユーザー承認 #517 comment7432438681。新規 `standard-initial-read-evidence` は同じ固定対象のconfirmed adapter、単回owner read-only permit、正常部分の70%/reserve、真正NO_DATAのみ、実測なしを数値0扱いせず、同一日/5分以内と既存初回計画予算の確認、既存の固定2batch/2048read/0write、事後の残存版/閉鎖/Pages再確認。管理REST60回上限・同一bootstrapの実測reserveと期限をSQL直前に照合し、不明/超過/失敗は停止する。既存通常standard-read-evidenceは従来のNO_DATA停止を維持。新標準配備のdispatch無効、旧例外・通常ゲート・旧47 GAS_ONLY不変。時限初期化window/Worker invoke/DB書込なし。次は実読取の個別許可、現物結果を受けて標準非公開配備・公開の限定予算経路を完成・検証する。実際の初回配備・公開の許可は別にする。
