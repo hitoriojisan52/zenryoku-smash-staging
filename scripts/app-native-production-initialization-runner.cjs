@@ -441,7 +441,7 @@ function createLaterExecutor(operation,{env,event,read,proveMain,fetcher=fetch,g
     if(url.endsWith('/content/v2')){
      if(contentReads>=(pub||replace?2:1)||!mutationAttempted&&contentReads!==0)fail('HTTP_SCOPE');contentReads++;
     }else{
-     if(deploymentReads>=(pub?2:1)||!mutationAttempted&&deploymentReads!==0)fail('HTTP_SCOPE');deploymentReads++;
+     if(deploymentReads>=(pub||standard&&replace?2:1)||!mutationAttempted&&deploymentReads!==0)fail('HTTP_SCOPE');deploymentReads++;
     }
     return fetcher(url,o);
    }
@@ -483,7 +483,7 @@ function createLaterExecutor(operation,{env,event,read,proveMain,fetcher=fetch,g
    if(!Array.isArray(deployments)||deployments.length!==1||d?.strategy!=='percentage'||!Array.isArray(d.versions)||d.versions.length!==1||d.versions[0]?.version_id!==versionId||d.versions[0].percentage!==100)fail('DEPLOYMENT_PROOF');
    if(standard)verifyStandardDeploymentWitness(witness,standardProof(deploymentCommitment(d.id)));
    else verifyActivationWitness(activationWitness,{versionWitness:witness,deploymentHash:deploymentCommitment(d.id),seed,runId:activationWitness?.runId});
-   if(await transport.replaceClosed({approval:operationApproval,expectedPack:pack,standard})!==true||!mutationAttempted||!authorized||contentReads!==2||deploymentReads!==1)fail('CLOSURE_UNCONFIRMED');
+   if(await transport.replaceClosed({approval:operationApproval,expectedPack:pack,...(standard?{standardWitness:witness}:{})})!==true||!mutationAttempted||!authorized||contentReads!==2||deploymentReads!==(standard?2:1))fail('CLOSURE_UNCONFIRMED');
    return {state:'closed-artifact-verified',targetHash,publicationAllowed:false};
   }
   const result=await transport.activateClosedVersion({pack,expectedTarget:target,versionId,witness,seed,quota:q,approval:operationApproval});

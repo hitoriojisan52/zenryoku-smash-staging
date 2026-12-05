@@ -176,6 +176,13 @@ const run={id:runId,workflow_id:workflowId,run_number:runNumber,run_attempt:1,ev
  const argsStd={env:standardEnv,event:{...standardEvent,inputs:{...standardEvent.inputs,operation:'publish-initialization',approval_record:String(pubId),witness_record:String(recordStd.id),closure_record:String(closeId)}},targetHash:wStd.targetHash,clock:()=>now,fetcher:async url=>Response.json(url.includes('/issues/comments/')?recordStd:url.includes('/jobs?')?jobFor(runId-1):runStd)};
  eq(parseStandardWitnessRecord(recordStd,recordStd.id,revision,wStd.targetHash,now),wStd);
  eq(await readActivationWitnessRecord(argsStd),wStd);
+ // The original successful run must have finished inside its original window,
+ // but a later witness record may support protective replacement only.
+ const lateAt=(wStd.window.until+1)*1000,lateRecord={...recordStd,created_at:new Date(lateAt).toISOString(),updated_at:new Date(lateAt).toISOString()};
+ throws(()=>parseStandardWitnessRecord(lateRecord,recordStd.id,revision,wStd.targetHash,lateAt),/STANDARD_WITNESS_RECORD/);
+ const lateArgs={...argsStd,clock:()=>lateAt,event:{...argsStd.event,inputs:{...argsStd.event.inputs,operation:'replace-closed'}},fetcher:async url=>Response.json(url.includes('/issues/comments/')?lateRecord:url.includes('/jobs?')?jobFor(runId-1):runStd)};
+ eq(await readActivationWitnessRecord(lateArgs),wStd);
+ await reject(()=>readActivationWitnessRecord({...lateArgs,event:argsStd.event}),/STANDARD_WITNESS_RECORD/);
  await reject(()=>readActivationWitnessRecord({...argsStd,event:{...argsStd.event,inputs:{...argsStd.event.inputs,approval_record:String(id)}}}),/STANDARD_WITNESS_RECORD/);
  await reject(()=>readActivationWitnessRecord({...argsStd,event:{...argsStd.event,inputs:{...argsStd.event.inputs,closure_record:String(id)}}}),/STANDARD_WITNESS_RECORD/);
  throws(()=>parseStandardWitnessRecord({...recordStd,body:JSON.stringify({...wStd,retainedVersionHash:wStd.versionHash})},recordStd.id,revision,wStd.targetHash,now),/STANDARD_WITNESS_RECORD/);

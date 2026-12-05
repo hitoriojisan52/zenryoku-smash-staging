@@ -121,9 +121,9 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
   const priorRuns=new Map(),priorComments=new Map(),ackFixture=new Map();
   let currentPermitId=id;
   const db=new DatabaseSync(':memory:');let current=null,puts=0,versionPosts=0,versionReads=0,sql=0,analytics=0,permitReads=0,receipts=0,lines=0;
-  let activation=false,activationPosts=0,activeDeployment=null,activePack=null,phase=0,routeOn=false,publicationPosts=0,closurePosts=0,replacementPosts=0,closeRecord=null;
+  let activation=false,activationPosts=0,activeDeployment=null,activePack=null,phase=0,routeOn=false,publicationPosts=0,closurePosts=0,replacementPosts=0,closeRecord=null,closedDeployment=null;
   const activationRunId=runId+1,activationRunNumber=runNumber+1;
-  const firstVersionId='bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',secondVersionId='dddddddd-dddd-dddd-dddd-dddddddddddd',versionOperation='closed-version-create';let versionId=firstVersionId,previous=null;
+  const firstVersionId='bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',secondVersionId='dddddddd-dddd-dddd-dddd-dddddddddddd',closedVersionId='eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee',versionOperation='closed-version-create';let versionId=firstVersionId,previous=null;
   const selectedOperation=standard?'standard-closed-upload':versionOnly?versionOperation:operation;
   const selectedEvent={...event,inputs:{...event.inputs,operation:selectedOperation,...(standard?{owner_ready:variant==='standard-not-ready'?'false':'true',publication_record:String(id+11),closure_record:String(id+12)}:{})}};
   let selectedComment=standard?{...comment,body:JSON.stringify({...permit,operation:selectedOperation})}:versionOnly&&variant!=='wrong-permit'?{...comment,body:JSON.stringify({...permit,operation:versionOperation})}:comment;
@@ -190,6 +190,7 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
      const metadata=JSON.parse(await o.body.get('metadata').text());
      assert.deepEqual(metadata.bindings,[]);
      activePack={metadata,modules:{[metadata.main_module]:await o.body.get(metadata.main_module).text()}};
+     if(standard)closedDeployment={id:'ffffffff-ffff-ffff-ffff-ffffffffffff',strategy:'percentage',versions:[{version_id:closedVersionId,percentage:100}],created_on:new Date(clockNow).toISOString()};
      return reply({id:spec.worker});
     }
     if(method==='PUT'){
@@ -224,7 +225,7 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
     if(p==='/workers/domains?service='+spec.worker)return reply([]);
     if(p==='/workers/scripts')return reply(versionOnly&&!activeDeployment&&!(current&&variant.includes('legacy-list'))?[]:[{id:spec.worker,routes:[]}]);
     if(p==='/workers/workers/'+wid+'/versions?page=1&per_page=100'){
-     if(standard){const entries=[{id:firstVersionId,number:2},...(current?[{id:versionId,number:3}]:[])];return reply(entries,{page:1,count:entries.length,total_count:entries.length,total_pages:1})}
+     if(standard){const entries=[{id:firstVersionId,number:2},...(current?[{id:versionId,number:3}]:[]),...(closedDeployment?[{id:closedVersionId,number:4}]:[])];return reply(entries,{page:1,count:entries.length,total_count:entries.length,total_pages:1})}
      assert.equal(versionOnly,true);
      const entries=current?(previous?[{id:firstVersionId,number:1,urls:[]},{id:versionId,number:2,urls:[]}]:[{id:variant==='wrong-inventory'?'dddddddd-dddd-dddd-dddd-dddddddddddd':versionId,number:1,urls:[]}]):[];
      return reply(entries,{page:1,count:entries.length,total_count:entries.length,total_pages:entries.length?1:0});
@@ -242,7 +243,7 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
     }
     const tail=p.split('/workers/scripts/'+spec.worker)[1];
     if(tail==='/schedules')return reply({schedules:[]});
-    if(tail==='/deployments')return reply({deployments:activeDeployment?[activeDeployment]:[]});
+    if(tail==='/deployments')return reply({deployments:closedDeployment?[closedDeployment,activeDeployment]:activeDeployment?[activeDeployment]:[]});
     if(tail==='/deployments?page=1&per_page=100'){const list=standard&&activeDeployment?[activeDeployment]:variant==='initial-legacy-list-deployed'?[{id:'unexpected'}]:[];return reply({deployments:list},{page:1,count:standard?list.length:0,total_count:standard?list.length:0,total_pages:standard&&list.length?1:0})}
     if(tail==='/settings')return reply({bindings:((activePack??current)?.metadata?.bindings??[]).map(({text,...b})=>b.type==='secret_text'?b:{...b,...(text!==undefined?{text}:{})}),compatibility_date:(activePack??current)?.metadata?.compatibility_date});
     if(tail==='/secrets')return reply(((activePack??current)?.metadata?.bindings??[]).filter(b=>b.type==='secret_text').map(b=>({name:b.name,type:b.type})));

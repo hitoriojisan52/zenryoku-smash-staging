@@ -182,11 +182,11 @@ function publicationSchemaTarget(env,authorization,expectedDatabaseId){
  if(!p||p.env!==env||p.revision!==env.GITHUB_SHA||p.target.accountId!==env.ZS_APP_PROD_ACCOUNT_ID||p.target.databaseId!==expectedDatabaseId||env.ZS_APP_PROD_INITIALIZATION_APPROVAL!=='production-initialization-publish')return null;
  return p.target.workerId;
 }
-function parseStandardWitnessRecord(comment,id,revision,targetHash,now){
+function parseStandardWitnessRecord(comment,id,revision,targetHash,now,{closureOnly=false}={}){
  if(!pos(id)||comment?.id!==id||comment.issue_url!=='https://api.github.com/repos/'+repo+'/issues/'+issue||comment.author_association!=='OWNER'||comment.user?.id!==357278270||comment.user?.login!==repo.split('/')[0]||comment.user?.type!=='User'||comment.created_at!==comment.updated_at||comment.minimized===true||typeof comment.body!=='string'||comment.body.length>4096)fail('STANDARD_WITNESS_RECORD');
  const at=Date.parse(comment.created_at);if(!Number.isFinite(at)||at>now)fail('STANDARD_WITNESS_RECORD');
  let w;try{w=JSON.parse(comment.body)}catch{fail('STANDARD_WITNESS_RECORD')}
- if(!exact(w,['kind','revision','targetHash','runId','publicationRecordId','closureRecordId','versionHash','retainedVersionHash','deploymentHash','packageDigest','window','commitment'])||w.kind!=='zs-prod-standard-closed-deployment-witness-v1'||!hex(revision,40)||w.revision!==revision||!hex(targetHash,64)||w.targetHash!==targetHash||!pos(w.runId)||!pos(w.publicationRecordId)||!pos(w.closureRecordId)||new Set([id,w.publicationRecordId,w.closureRecordId]).size!==3||!['versionHash','retainedVersionHash','deploymentHash','packageDigest','commitment'].every(k=>hex(w[k],64))||w.versionHash===w.retainedVersionHash||!exact(w.window,['from','until'])||!pos(w.window.from)||!pos(w.window.until)||w.window.from<1000000000||w.window.until>9999999999||w.window.until-w.window.from!==1800||at<w.window.from*1000||at>=w.window.until*1000)fail('STANDARD_WITNESS_RECORD');
+ if(!exact(w,['kind','revision','targetHash','runId','publicationRecordId','closureRecordId','versionHash','retainedVersionHash','deploymentHash','packageDigest','window','commitment'])||w.kind!=='zs-prod-standard-closed-deployment-witness-v1'||!hex(revision,40)||w.revision!==revision||!hex(targetHash,64)||w.targetHash!==targetHash||!pos(w.runId)||!pos(w.publicationRecordId)||!pos(w.closureRecordId)||new Set([id,w.publicationRecordId,w.closureRecordId]).size!==3||!['versionHash','retainedVersionHash','deploymentHash','packageDigest','commitment'].every(k=>hex(w[k],64))||w.versionHash===w.retainedVersionHash||!exact(w.window,['from','until'])||!pos(w.window.from)||!pos(w.window.until)||w.window.from<1000000000||w.window.until>9999999999||w.window.until-w.window.from!==1800||at<w.window.from*1000||at>=w.window.until*1000&&!closureOnly)fail('STANDARD_WITNESS_RECORD');
  return w;
 }
 async function readActivationWitnessRecord({env,event,targetHash,fetcher=fetch,clock=Date.now}={}){
@@ -199,7 +199,7 @@ async function readActivationWitnessRecord({env,event,targetHash,fetcher=fetch,c
  const comment=await get('/issues/comments/'+id);
  let a;try{if(typeof comment?.body!=='string'||comment.body.length>4096)fail('ACTIVATION_RECORD');a=JSON.parse(comment.body)}catch{fail('ACTIVATION_RECORD')}
  if(a?.kind==='zs-prod-standard-closed-deployment-witness-v1'){
-  const w=parseStandardWitnessRecord(comment,id,env.GITHUB_SHA,targetHash,clock());
+  const w=parseStandardWitnessRecord(comment,id,env.GITHUB_SHA,targetHash,clock(),{closureOnly:event.inputs.operation==='replace-closed'});
   if(w.runId>=currentRunId||!['publish-initialization','replace-closed'].includes(event.inputs.operation))fail('STANDARD_WITNESS_RECORD');
   const r=await get('/actions/runs/'+w.runId),j=await get('/actions/runs/'+w.runId+'/jobs?per_page=100');
   verifyVersionRunEvidence(w,r,j,currentRunId,clock(),'standard-closed-upload');

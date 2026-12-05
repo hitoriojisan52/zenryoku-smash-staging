@@ -16,3 +16,6 @@
 
 ### GEN98 後段接続候補
 標準配備の同一run証跡を別型として認証、事前承認済公開/閉鎖record IDをHMACに含め、公開時は予定runと両recordの一致・最新main・同一版/配備/設定・通常quota・本人ready・閉鎖readinessを確認。既存publish/close-route/replace-closedを再利用し、標準inventory(#2/#3)と既存15分残条件を結線。閉鎖は期限後にも可能。手動専用workflowに標準候補を追加するがDraft未統合のため本番で起動不可。実行permitを発行しない。期限切れ後の新規初期化窓開始は再承認/読取照合が別途必要、非破壊復旧の実行器は未完成。旧操作専用NO_DATA例外を標準配備/標準公開へ流用しない。
+
+### 最終自己レビュー（GEN98）
+期限失効後の保護閉鎖を妨げないよう、標準配備成功runが元の時間窓内に完了したことを照合した場合に限り、元HMAC証跡の事後記録を保護用replace-closedだけで許容する。公開・再初期化には使えない。閉鎖artifactの標準PUT後、#2/#3保持・新#4・最新100%配備・過去deployment ID保持も明示確認。公式配備一覧の先頭がactive（https://developers.cloudflare.com/api/resources/workers/subresources/scripts/subresources/deployments/methods/list/）。Worker版の自動保持期限に注意、独立Drive実ソース保全は別。今回のユーザー追加指示：即時の本人作業が必要な場合は、時間制限付きpermit発行/初期化窓開始より前に停止して準備と操作手順を提示。自動予約起動なし。新規初期化窓の再発行・再配備は別途現物確認と個別承認が必要。

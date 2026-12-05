@@ -191,6 +191,27 @@ function verifyStandardDeploymentList(b,versionId=null){
  return d;
 }
 
+// After protective closed-artifact replacement the two prior versions
+// must still exist. Cloudflare documents the first deployment as active.
+// Retain the original deployment record; never treat history as active.
+function verifyStandardClosureInventory(v,deployments,witness){
+ const i=v?.result_info,a=v?.result,n=3;
+ if(v?.success!==true||!Array.isArray(a)||a.length!==n||!isObject(i)||new Set(a.map(x=>x?.id)).size!==n||a.some(x=>!uuid(x?.id)||x.urls!==undefined&&(!Array.isArray(x.urls)||x.urls.length!==0)))fail('STANDARD_CLOSURE_INVENTORY');
+ const allowed={page:x=>x===1,count:x=>x===n,total_count:x=>x===n,total_pages:x=>x===1,per_page:x=>Number.isSafeInteger(x)&&x>=n&&x<=100};
+ if(Object.entries(allowed).some(([k,ok])=>Object.hasOwn(i,k)&&!ok(i[k]))||!(i.total_count===n||i.total_pages===1&&i.page===1&&i.count===n))fail('STANDARD_CLOSURE_INVENTORY');
+ const old=a.find(x=>versionHash(x.id)===witness.retainedVersionHash),initial=a.find(x=>versionHash(x.id)===witness.versionHash),fresh=a.find(x=>x!==old&&x!==initial);
+ if(old?.number!==2||initial?.number!==3||fresh?.number!==4)fail('STANDARD_CLOSURE_INVENTORY');
+ const ds=deployments?.result?.deployments;
+ if(deployments?.success!==true||!Array.isArray(ds)||ds.length!==2||ds[0]?.id===ds[1]?.id)fail('STANDARD_CLOSURE_DEPLOYMENT');
+ if(deployments.result_info!==undefined){
+  const p=deployments.result_info;
+  if(!isObject(p)||Object.hasOwn(p,'page')&&p.page!==1||Object.hasOwn(p,'count')&&p.count!==2||Object.hasOwn(p,'total_count')&&p.total_count!==2||Object.hasOwn(p,'total_pages')&&p.total_pages!==1||!(p.total_count===2||p.page===1&&p.count===2&&p.total_pages===1))fail('STANDARD_CLOSURE_DEPLOYMENT');
+ }
+ const latest=verifyStandardDeploymentList({success:true,result:{deployments:[ds[0]]}},fresh.id);
+ const prior=verifyStandardDeploymentList({success:true,result:{deployments:[ds[1]]}},initial.id);
+ if(deploymentCommitment(prior.id)!==witness.deploymentHash||Date.parse(latest.created_on)<Date.parse(prior.created_on))fail('STANDARD_CLOSURE_DEPLOYMENT');
+ return true;
+}
 function createTransport(env,mode,{fetcher=fetch,proveMain,authorizeMutation,readOnlyAuthorization,report=()=>{},now=Date.now}={}){
  const c=validateContext(env,mode,readOnlyAuthorization);
  if(typeof proveMain!=='function')fail('MAIN_PROOF');
@@ -582,8 +603,10 @@ function createTransport(env,mode,{fetcher=fetch,proveMain,authorizeMutation,rea
   report('PUBLIC_ROUTE_CLOSED');
   return true;
  }
- async function replaceClosed({approval,expectedPack,standard=false}){
+ async function replaceClosed({approval,expectedPack,standardWitness}){
   if(mode!=='close'||approval!=='production-initialization-close')fail('CLOSE_SCOPE');
+  const standard=standardWitness!==undefined;
+  if(standard&&standardWitness?.kind!=='zs-prod-standard-closed-deployment-witness-v1')fail('STANDARD_CLOSURE_SCOPE');
   const before=await exactPackage(expectedPack,standard);
   if(before.publicEnabled)fail('CLOSE_ROUTE_FIRST');
   await assertMain();
@@ -592,6 +615,7 @@ function createTransport(env,mode,{fetcher=fetch,proveMain,authorizeMutation,rea
   await json('PUT',script,form,true);
   const after=await exactPackage(pack,standard);
   if(after.publicEnabled||after.workerId!==before.workerId||after.databaseId!==before.databaseId)fail('CLOSE_NOT_VERIFIED');
+  if(standard)verifyStandardClosureInventory(await json('GET','/workers/workers/'+after.workerId+'/versions?page=1&per_page=100'),await json('GET',script+'/deployments'),standardWitness);
   report('CLOSED_REPLACEMENT_VERIFIED');return true;
  }
  return {surface,exactPackage,uploadClosed,uploadRetainedClosed,createClosedVersion,recoverClosedVersion,activateClosedVersion,publishInitialization,closePublicRouteOnly,closePublic,replaceClosed};
