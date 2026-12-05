@@ -1,6 +1,6 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
-- **PROD-RESUME-20261202 GEN129** — [#517](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517)、初期登録成功7439324403（#4閉鎖、24read/0write）、通常版承認7439382763、PR #958 未統合、head c5983b7、独立保全済。最終アクセス用追加1表の個別承認7439858828、PR #959 統合、本番追加 run47533653066 成功・証跡7440067197（60表/163定義、初期登録維持、追加空表、1921read/3DDLwrite、#4閉鎖）。再送禁止。通常版は現行60表の再確認で最終アクセスflag有効、非公開配備の専用実行器候補・資材単回転送・全事後照合を追加。実workflow/全体回帰/独立保存完了前は本番起動不可。通常版配備は別工程、公開/LINE切替/実業務書込/secret削除禁止。旧permit再送禁止。
+- **PROD-RESUME-20261202 GEN130** — #517。GEN129 PR #958/#959統合・初期登録成功7439324403、60表追加成功7440067197。非公開配備run47535664319停止（asset session HTTP成功経路後REST_RATE、bucket/PUT未到達、事後実環境未照合）、証跡7440375075、旧permit7440305090退役。通常版承認7439382763継承、旧session失効2026-12-06 01:24 JST以降・閉鎖#4/旧版/60表/初期登録の再照合・通常quota/NO_DATA・同token global前後1200/300 r>=70・返却全policy検証・単回新permit。公開/LINE切替/実業務書込/secret削除禁止。PR候補のCI/独立保全・事後照合必須。
 
 ## 作業再開・索引の利用
 GitHubを正本とし、最新main・関連Issue/PR・CI/配備・独立保全を照合。状態は固定版時点であり完了扱いしない。肥大化した旧索引（全33,161文字・全作業の詳細・GEN24〜128等）は[変更前mainの固定版](https://github.com/hitoriojisan52/zenryoku-smash-staging/blob/60aec42399da0e7cbf5dd19047f96561f3885519/docs/ACTIVE_TASK.md)に完全保持。以下は再開用の名称/関連番号索引のみ。各案件の詳細は固定版から復元し、最新承認を確認。
