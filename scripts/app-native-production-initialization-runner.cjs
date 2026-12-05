@@ -123,7 +123,7 @@ function createExecutor(operation,{env,event,privateTarget,expectedTarget,ownerL
   if(attempted)fail('REPEAT_NO_RETRY');attempted=true;
   const guard=await createExecutionGuard({env,event,proveMain,fetcher:githubFetcher,clock});
   const rawFetch=fetcher;
-  let managementCalls=0,lastRate=null,initialSqlCalls=0,initialSqlAuthorized=false;
+  let managementCalls=0,lastRate=null,initialSqlCalls=0,initialSqlAuthorized=false,initialSqlBodies=null;
   const bootstrap=env.ZS_APP_PROD_BOOTSTRAP_TOKEN;
   if(standard){
    const {parseLimits}=require('./app-native-production-version-reset.cjs');
@@ -135,7 +135,8 @@ function createExecutor(operation,{env,event,privateTarget,expectedTarget,ownerL
     if(standardInitialRead&&o.method!=='GET'){
      // No Worker calls, deployment, or arbitrary SQL. A separately checked
      // two-batch reader below may make these two exact D1 requests only.
-     if(!initialSqlAuthorized||o.method!=='POST'||url!=='https://api.cloudflare.com/client/v4/accounts/'+target?.accountId+'/d1/database/'+target?.databaseId+'/query'||credential!=='Bearer '+bootstrap||++initialSqlCalls>2)fail('STANDARD_INITIAL_SQL_SCOPE');
+     if(!initialSqlAuthorized||o.method!=='POST'||url!=='https://api.cloudflare.com/client/v4/accounts/'+target?.accountId+'/d1/database/'+target?.databaseId+'/query'||credential!=='Bearer '+bootstrap||!initialSqlBodies||initialSqlCalls>=2||o.body!==initialSqlBodies[initialSqlCalls])fail('STANDARD_INITIAL_SQL_SCOPE');
+     initialSqlCalls++;
      const age=clock()-(lastRate?.at??-Infinity);
      if(!lastRate||age<0||age>30000||[...lastRate.limits.values()].some(v=>v.t*1000<=age||v.r-(managementCalls-lastRate.calls)<60-managementCalls+10))fail('STANDARD_MANAGEMENT_RESERVE');
     }else if(o.method==='PUT'){
@@ -282,6 +283,7 @@ function createExecutor(operation,{env,event,privateTarget,expectedTarget,ownerL
     };
     const assertScope=async()=>{verifyInitialQuota();if(await verifyScope()!==true||await proveMain(env.GITHUB_SHA)!==true)fail('STANDARD_INITIAL_READ_SCOPE');return verifyInitialQuota()};
     await assertScope();
+    initialSqlBodies=evidence.boundedSchemaReadPlan(plan).map(batch=>JSON.stringify({batch}));
     initialSqlAuthorized=true;
     const inspected=await evidence.createBoundedTargetInspector({plan,target,token:bootstrap,fetcher,clock,assertScope})();
     initialSqlAuthorized=false;
@@ -289,7 +291,10 @@ function createExecutor(operation,{env,event,privateTarget,expectedTarget,ownerL
     // Recheck the same retained artifact and isolation after the bounded SQL.
     const after=await transport.inspectRetainedClosed({expectedTarget:target,expectedRetainedVersionHash:retainedPin.hash,verifyRetainedVersion:(v,id,db)=>require('./app-native-production-version-reset.cjs').validateVersion(v,id,retainedPin,db,clock())});
     if(after.pre.retained!==retained.pre.retained||JSON.stringify(after.old)!==JSON.stringify(retained.old))fail('STANDARD_RETAINED_CHANGED');
-    await verifyEmptyPages({account:target.accountId,token:bootstrap,fetcher:gate.read});
+    // This is the separately planned postcondition, not a retry of the
+    // successful precondition. The original one-shot gate is unchanged.
+    const postGate=createReadOnlyFetch(target.accountId,fetcher,plan);
+    await verifyEmptyPages({account:target.accountId,token:bootstrap,fetcher:postGate.read});
     await assertScope();
     report('READ_METRICS',{reads:inspected.rowsRead,writes:0});
     return {...common,state:'standard-initial-read-evidence-verified',currentSchemaVerified:true,currentBusinessRowsVerified:true,rowsRead:inspected.rowsRead,schemaDigest:evidence.schemaDigest,plannedInitialBudget:{reads:budget.reads,writes:budget.writes,workerRequests:budget.workerRequests}};
