@@ -1,7 +1,7 @@
 'use strict';
-// GEN135: classify the sole extra beta module after GEN134 proved exact code.
+// GEN136: exact static headers proof after GEN134 code and GEN135 classification.
 // Read-only; never re-fetch content/v2, upload, invoke a Worker, or query D1/GAS.
-// Preserve the strict completion gate until the extra module is resolved.
+// Require exact pinned code and static header bytes, not merely a recognized name.
 const fs=require('node:fs'),crypto=require('node:crypto');
 const {spec}=require('./app-native-production-target.cjs');
 const {createClient,targetHash,versionHash}=require('./app-native-production-version-reset.cjs');
@@ -15,7 +15,7 @@ const {deploymentCommitment}=require('./app-native-production-initialization-pac
 const {priorSuffix,versionChecks,packageDigest,packageBytes,assetDigest}=require('./app-native-production-normal-readback.cjs');
 const {moduleName}=require('./app-native-production-normal-package.cjs');
 const repo='hitoriojisan52/zenryoku-smash-staging',owner=repo.split('/')[0],ownerId=357278270,repositoryId=1459765623;
-const workflow='.github/workflows/app-native-production-normal-code-proof.yml',approvalRecord=7439382763,priorRun=47557647602,priorRevision='1a9bbd8e85e16c7f75513dae9e3dc8daa6695ab1',failureRecord=7443725166;
+const workflow='.github/workflows/app-native-production-normal-code-proof.yml',approvalRecord=7439382763,priorRun=47558716626,priorRevision='1ea77dd1c5ad3eb5a47c4cf79ec16d0f2528ca8c',failureRecord=7443875878;
 const expectedVersionHash='9d715f5b892ed3710b7e91ccec886593998d147b52b7a4796d2db12370e75448',expectedDeploymentHash='29204c5e1c1d29eced69fa5217e533d5d110386b546fe6616946f3f69fbb8e04';
 const fail=c=>{throw Error('PRODUCTION_NORMAL_CODE_PROOF_NO_GO_'+c)},pos=n=>Number.isSafeInteger(n)&&n>0,empty=a=>Array.isArray(a)&&a.length===0;
 const hash=b=>crypto.createHash('sha256').update(b).digest('hex');
@@ -98,6 +98,17 @@ function extraModuleObservation(v){
  }
  return {count:1,items:[{nameKind,typeKind,base64Valid,bytes,empty,metadataMatches,sourceMapShape,assetManifestMatches}]};
 }
+// Exact approved PDF static headers, pinned to the original deployment revision
+// ca139eefffd46684d16ec16eea7ea3161577e142 (native-receipt-pdf-assets.cjs).
+// No normalization, partial matching, or other extra modules.
+const expectedStaticHeaders="/d1-app/receipt-pdf-6.5.438/*\n  Cache-Control: public, max-age=31536000, immutable\n  X-Content-Type-Options: nosniff\n  Cross-Origin-Resource-Policy: same-origin\n  Referrer-Policy: no-referrer\n  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; worker-src 'self'\n";
+function exactStaticHeaders(v,beta){
+ if(beta?.moduleCount!==2||beta.mainCount!==1||beta.mainType!=='match'||beta.mainDigest!=='match'||beta.extraCount!==1||!Array.isArray(v?.modules)||v.modules.length!==2)return false;
+ const extra=v.modules.filter(m=>m?.name!==moduleName);
+ if(extra.length!==1)return false;
+ const m=extra[0],expected=Buffer.from(expectedStaticHeaders,'utf8');
+ return expected.length===315&&m?.name==='_headers'&&m.content_type==='text/plain'&&typeof m.content_base64==='string'&&m.content_base64===expected.toString('base64');
+}
 function reconcileCode(beta,content){
  return content.exactModule===true&&content.digestMatches===true&&beta.mainCount<=1&&beta.mainType!=='mismatch'&&beta.mainDigest!=='mismatch'&&(beta.extraCount===null||beta.extraCount===0);
 }
@@ -110,13 +121,13 @@ async function authorization({env,event,proveMain,fetcher=fetch,clock=Date.now}=
  const authorize=async()=>{
   at=null;if(await proveMain(rev)!==true)fail('MAIN_CHANGED');
   const a=await get('/issues/comments/'+approvalRecord),e=await get('/issues/comments/'+failureRecord),c=await get('/issues/comments/'+id),p=await get('/actions/runs/'+priorRun),r=await get('/actions/runs/'+runId),w=await get('/actions/workflows/app-native-production-normal-code-proof.yml');
-  if(!ownerComment(a,approvalRecord)||!a.body.includes('GEN129の通常稼働版の開発・検証・品質改善・成果保存、および安全条件成立後の本番非公開配備を承認します。')||!ownerComment(e,failureRecord)||!e.body.includes('state=normal-code-needs-review/codeVerified=false')||!e.body.includes('digestMatches=true')||!e.body.includes('extraCount1')||!e.body.includes(expectedVersionHash)||!e.body.includes(expectedDeploymentHash)||!ownerComment(c,id)||c.body.length>2048)fail('APPROVAL');
-  if(p?.id!==priorRun||p.workflow_id!==442294144||p.run_number!==2||p.run_attempt!==1||p.head_sha!==priorRevision||p.head_branch!=='main'||p.event!=='workflow_dispatch'||p.status!=='completed'||p.conclusion!=='success'||p.actor?.id!==ownerId||p.repository?.id!==repositoryId)fail('PRIOR_RUN');
+  if(!ownerComment(a,approvalRecord)||!a.body.includes('GEN129の通常稼働版の開発・検証・品質改善・成果保存、および安全条件成立後の本番非公開配備を承認します。')||!ownerComment(e,failureRecord)||!e.body.includes('state=normal-extra-module-diagnosed')||!e.body.includes('nameKind=headers/typeKind=text/base64Valid=true/bytes315/empty=false')||!e.body.includes('priorContentDigestMatched=true')||!e.body.includes('extraCount1')||!e.body.includes(expectedVersionHash)||!e.body.includes(expectedDeploymentHash)||!ownerComment(c,id)||c.body.length>2048)fail('APPROVAL');
+  if(p?.id!==priorRun||p.workflow_id!==442294144||p.run_number!==4||p.run_attempt!==1||p.head_sha!==priorRevision||p.head_branch!=='main'||p.event!=='workflow_dispatch'||p.status!=='completed'||p.conclusion!=='success'||p.actor?.id!==ownerId||p.repository?.id!==repositoryId)fail('PRIOR_RUN');
   // PR checks share the workflow run counter. The immutable owner permit
   // pins the single next manual run; a PR's ordinal is not an authorization.
   if(!pos(w?.id)||w.path!==workflow||w.state!=='active'||r?.id!==runId||r.workflow_id!==w.id||r.run_number!==runNumber||r.run_attempt!==1||r.head_sha!==rev||r.head_branch!=='main'||r.event!=='workflow_dispatch'||![workflow,workflow+'@main',workflow+'@refs/heads/main'].includes(r.path)||r.status!=='in_progress'||r.conclusion!==null||r.actor?.id!==ownerId||r.repository?.id!==repositoryId||r.head_repository?.id!==repositoryId)fail('RUN');
   let permit;try{permit=JSON.parse(c.body)}catch{fail('PERMIT')}
-  const expected={kind:'zs-prod-normal-extra-module-permit-v1',approvalRecord,priorRun,failureRecord,packageDigest,expectedVersionHash,expectedDeploymentHash,revision:rev,workflowId:w.id,runNumber,targetHash,validUntil:permit?.validUntil};
+  const expected={kind:'zs-prod-normal-static-headers-permit-v1',approvalRecord,priorRun,failureRecord,packageDigest,expectedVersionHash,expectedDeploymentHash,revision:rev,workflowId:w.id,runNumber,targetHash,validUntil:permit?.validUntil};
   const until=Date.parse(permit?.validUntil),created=Date.parse(c.created_at),now=clock(),approved=Date.parse(a.created_at);
   if(!permit||Object.keys(permit).length!==Object.keys(expected).length||Object.keys(expected).some(k=>permit[k]!==expected[k])||!Number.isFinite(until)||new Date(until).toISOString()!==permit.validUntil||!Number.isFinite(created)||!Number.isFinite(approved)||!Number.isFinite(Date.parse(e.created_at))||Date.parse(e.created_at)<Date.parse(p.updated_at)||created<Date.parse(e.created_at)||created<approved||created>now||until<=now||until-created>86400000||original!==undefined&&original!==c.body)fail('PERMIT');
   original=c.body;if(await proveMain(rev)!==true||clock()>=until)fail('MAIN_CHANGED');
@@ -176,12 +187,14 @@ async function run({env,authorize,fetcher=fetch,clock=Date.now,report=()=>{}}={}
  const beta=betaObservation(v);
  if(beta.moduleCount!==2||beta.mainCount!==1||beta.mainType!=='match'||beta.mainDigest!=='match'||beta.extraCount!==1)fail('MODULE_WITNESS_CHANGED');
  const extra=extraModuleObservation(v);report('BETA_EXTRA_MODULE_CLASSIFICATION',extra);
+ const headersExactMatch=exactStaticHeaders(v,beta);report('STATIC_HEADERS_EXACT_PROOF',{headersExactMatch,expectedBytes:315});
  if((await fresh()).name!==pre.name)fail('REST_RATE');
  const after=await readInv();if(JSON.stringify(after)!==JSON.stringify(inv))fail('PIN_CHANGED');await verifyClosed();
  await authorize();verifyCombinedQuota(quota,window());
- // Prior content/v2 proof remains evidence; this run only classifies.
- // Never allow a newly recognized but unverified extra module automatically.
- return {state:'normal-extra-module-diagnosed',priorRun,targetHash,versionHash:expectedVersionHash,deploymentHash:expectedDeploymentHash,packageDigest,assetDigest,activeVersion:5,beta,extra,priorContentDigestMatched:true,codeVerified:false,rowsRead:0,rowsWritten:0,apiCalls:calls,publicEnabled:false,previewEnabled:false,publicationAllowed:false,deploymentAllowed:false,releaseAllowed:false};
+ // The existing main/deployment fence, prior content/v2 proof and current
+ // matching main digest plus exact sole static headers establish code proof.
+ // This never grants publication, deployment or release authority.
+ return {state:headersExactMatch?'normal-closed-code-verified':'normal-code-needs-review',priorRun,targetHash,versionHash:expectedVersionHash,deploymentHash:expectedDeploymentHash,packageDigest,assetDigest,activeVersion:5,beta,extra,priorContentDigestMatched:true,headersExactMatch,codeVerified:headersExactMatch,rowsRead:0,rowsWritten:0,apiCalls:calls,publicEnabled:false,previewEnabled:false,publicationAllowed:false,deploymentAllowed:false,releaseAllowed:false};
 }
 async function main(){
  const env=process.env,{execFileSync}=require('node:child_process');
@@ -191,4 +204,4 @@ async function main(){
  console.log('PRODUCTION_NORMAL_CODE_PROOF_RESULT '+JSON.stringify(result));
 }
 if(require.main===module)main().catch(e=>{console.error(/^(?:PRODUCTION_[A-Z_]+_NO_GO_|ZS_APP_STAGE_QUOTA_PREFLIGHT_)[A-Z_]+$/.test(e?.message||'')?e.message:'PRODUCTION_NORMAL_CODE_PROOF_NO_GO_UNKNOWN');process.exitCode=1});
-module.exports={contentProof,betaObservation,extraModuleObservation,reconcileCode,authorization,run,expectedVersionHash,expectedDeploymentHash};
+module.exports={contentProof,betaObservation,extraModuleObservation,exactStaticHeaders,reconcileCode,authorization,run,expectedVersionHash,expectedDeploymentHash};

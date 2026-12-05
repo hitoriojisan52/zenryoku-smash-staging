@@ -1,6 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict'),crypto=require('node:crypto');
-const {contentProof,betaObservation,extraModuleObservation,reconcileCode,authorization,run,expectedVersionHash,expectedDeploymentHash}=require('../scripts/app-native-production-normal-code-proof.cjs');
+const {contentProof,betaObservation,extraModuleObservation,exactStaticHeaders,reconcileCode,authorization,run,expectedVersionHash,expectedDeploymentHash}=require('../scripts/app-native-production-normal-code-proof.cjs');
 const {packageDigest}=require('../scripts/app-native-production-normal-readback.cjs');
 const {moduleName}=require('../scripts/app-native-production-normal-package.cjs');
 (async()=>{
@@ -38,21 +38,35 @@ const {moduleName}=require('../scripts/app-native-production-normal-package.cjs'
  assert.equal(reconcileCode({mainCount:1,mainType:'match',mainDigest:'match',extraCount:1},good),false);
  const source=require('node:fs').readFileSync(require.resolve('../scripts/app-native-production-normal-code-proof.cjs'),'utf8');
  assert.doesNotMatch(source,/fetcher\(contentUrl/);
- assert.match(source,/codeVerified:false,rowsRead:0,rowsWritten:0/);
- const repo='hitoriojisan52/zenryoku-smash-staging',owner='hitoriojisan52',ownerId=357278270,repositoryId=1459765623,revision='a'.repeat(40),priorRun=47557647602,runId=90000001,runNumber=3,permitId=90000002,workflowId=441800248,workflow='.github/workflows/app-native-production-normal-code-proof.yml';
- const now=Date.parse('2026-12-05T19:10:00Z'),created='2026-12-05T19:09:00Z';
+ assert.match(source,/codeVerified:headersExactMatch,rowsRead:0,rowsWritten:0/);
+ const expectedHeaders=require('../scripts/native-receipt-pdf-assets.cjs').assetConfig._headers;
+ assert.equal(Buffer.byteLength(expectedHeaders),315);
+ const beta={moduleCount:2,mainCount:1,mainType:'match',mainDigest:'match',extraCount:1};
+ const main={name:moduleName,content_type:'application/javascript+module'};
+ const h={name:'_headers',content_type:'text/plain',content_base64:b64(expectedHeaders)};
+ const check=(item=h,witness=beta,modules=[main,item])=>exactStaticHeaders({modules},witness);
+ assert.equal(check(),true);
+ for(const item of [{...h,content_base64:b64(expectedHeaders.replace('31536000','31536001'))},{...h,content_base64:b64(expectedHeaders.trimEnd())},{...h,content_base64:b64('')},{...h,content_base64:h.content_base64+'='},{...h,name:'unknown'},{...h,content_type:'application/javascript+module'},{...h,content_type:'text/plain; charset=utf-8'}])assert.equal(check(item),false);
+ for(const witness of [{...beta,mainDigest:'missing'},{...beta,mainDigest:'mismatch'},{...beta,extraCount:2},{...beta,mainCount:2},{...beta,moduleCount:3}])assert.equal(check(h,witness),false);
+ assert.equal(check(h,beta,[main,h,{name:'extra'}]),false);
+ assert.equal(check(h,beta,[main,main]),false);
+ assert.equal(check(h,beta,[h,main]),true);
+ assert.match(source,/releaseAllowed:false/);
+ assert.match(source,/publicationAllowed:false/);
+ const repo='hitoriojisan52/zenryoku-smash-staging',owner='hitoriojisan52',ownerId=357278270,repositoryId=1459765623,revision='a'.repeat(40),priorRun=47558716626,runId=90000001,runNumber=3,permitId=90000002,workflowId=441800248,workflow='.github/workflows/app-native-production-normal-code-proof.yml';
+ const now=Date.parse('2026-12-05T19:20:00Z'),created='2026-12-05T19:19:00Z';
  const env={GITHUB_ACTIONS:'true',RUNNER_ENVIRONMENT:'github-hosted',GITHUB_REPOSITORY:repo,GITHUB_REPOSITORY_ID:String(repositoryId),GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_RUN_ATTEMPT:'1',GITHUB_JOB:'diagnose',GITHUB_ACTOR_ID:String(ownerId),GITHUB_ACTOR:owner,GITHUB_WORKFLOW_REF:repo+'/'+workflow+'@refs/heads/main',GITHUB_SHA:revision,GITHUB_WORKFLOW_SHA:revision,GITHUB_RUN_ID:String(runId),GITHUB_RUN_NUMBER:String(runNumber),ZS_APP_PROD_FREE_CONFIRMED:'true',ZS_APP_PROD_SCOPE_CONFIRMED:'true',ZS_APP_PROD_ZONE_SCOPE_CONFIRMED:'true',GITHUB_TOKEN:'x'.repeat(32)};
  const event={repository:{id:repositoryId},sender:{id:ownerId,login:owner},inputs:{expected_sha:revision,permit_record:String(permitId)},ref:'main'};
- const p={id:priorRun,workflow_id:442294144,run_number:2,run_attempt:1,head_sha:'1a9bbd8e85e16c7f75513dae9e3dc8daa6695ab1',head_branch:'main',event:'workflow_dispatch',status:'completed',conclusion:'success',actor:{id:ownerId},repository:{id:repositoryId},updated_at:'2026-12-05T19:07:05Z'};
+ const p={id:priorRun,workflow_id:442294144,run_number:4,run_attempt:1,head_sha:'1ea77dd1c5ad3eb5a47c4cf79ec16d0f2528ca8c',head_branch:'main',event:'workflow_dispatch',status:'completed',conclusion:'success',actor:{id:ownerId},repository:{id:repositoryId},updated_at:'2026-12-05T19:17:49Z'};
  const r={id:runId,workflow_id:workflowId,run_number:runNumber,run_attempt:1,head_sha:revision,head_branch:'main',event:'workflow_dispatch',path:workflow,status:'in_progress',conclusion:null,actor:{id:ownerId},repository:{id:repositoryId},head_repository:{id:repositoryId}};
- const permit={kind:'zs-prod-normal-extra-module-permit-v1',approvalRecord:7439382763,priorRun,failureRecord:7443725166,packageDigest,expectedVersionHash,expectedDeploymentHash,revision,workflowId,runNumber,targetHash:require('../scripts/app-native-production-version-reset.cjs').targetHash,validUntil:'2026-12-05T19:30:00.000Z'};
+ const permit={kind:'zs-prod-normal-static-headers-permit-v1',approvalRecord:7439382763,priorRun,failureRecord:7443875878,packageDigest,expectedVersionHash,expectedDeploymentHash,revision,workflowId,runNumber,targetHash:require('../scripts/app-native-production-version-reset.cjs').targetHash,validUntil:'2026-12-05T19:30:00.000Z'};
  const c={id:permitId,issue_url:'https://api.github.com/repos/'+repo+'/issues/517',author_association:'OWNER',user:{id:ownerId,login:owner,type:'User'},created_at:created,updated_at:created,body:JSON.stringify(permit)};
  const a={...c,id:7439382763,created_at:'2026-12-05T14:15:00Z',updated_at:'2026-12-05T14:15:00Z',body:'GEN129の通常稼働版の開発・検証・品質改善・成果保存、および安全条件成立後の本番非公開配備を承認します。'};
- const e={...c,id:7443725166,created_at:'2026-12-05T19:08:00Z',updated_at:'2026-12-05T19:08:00Z',body:'state=normal-code-needs-review/codeVerified=false digestMatches=true extraCount1 '+expectedVersionHash+' '+expectedDeploymentHash};
+ const e={...c,id:7443875878,created_at:'2026-12-05T19:18:00Z',updated_at:'2026-12-05T19:18:00Z',body:'state=normal-extra-module-diagnosed nameKind=headers/typeKind=text/base64Valid=true/bytes315/empty=false priorContentDigestMatched=true extraCount1 '+expectedVersionHash+' '+expectedDeploymentHash};
  let prior=p,current=r,record=c,approval=a;
  const fetcher=async(u,o)=>{
   assert.equal(o.method,'GET');assert.equal(o.redirect,'manual');
-  const v=u.endsWith('/issues/comments/'+permitId)?record:u.endsWith('/issues/comments/7439382763')?approval:u.endsWith('/issues/comments/7443725166')?e:u.endsWith('/actions/runs/'+runId)?current:u.endsWith('/actions/runs/'+priorRun)?prior:u.endsWith('/actions/workflows/app-native-production-normal-code-proof.yml')?{id:workflowId,path:workflow,state:'active'}:null;
+  const v=u.endsWith('/issues/comments/'+permitId)?record:u.endsWith('/issues/comments/7439382763')?approval:u.endsWith('/issues/comments/7443875878')?e:u.endsWith('/actions/runs/'+runId)?current:u.endsWith('/actions/runs/'+priorRun)?prior:u.endsWith('/actions/workflows/app-native-production-normal-code-proof.yml')?{id:workflowId,path:workflow,state:'active'}:null;
   assert.ok(v);return new Response(JSON.stringify(v),{status:200});
  };
  const make=()=>authorization({env,event,proveMain:async()=>true,fetcher,clock:()=>now});
@@ -74,5 +88,5 @@ const {moduleName}=require('../scripts/app-native-production-normal-package.cjs'
 
 
  await assert.rejects(()=>run({env:{},authorize:async()=>true,fetcher:async()=>{throw Error('unreachable')}}),/CONFIG/);
- console.log('GEN135 extra module classification, redaction, unchanged strict gate and single-use read permit PASS');
+ console.log('GEN136 exact pinned static headers, reject changed bytes or extra code, single-use read permit PASS');
 })().catch(e=>{console.error(e);process.exitCode=1});

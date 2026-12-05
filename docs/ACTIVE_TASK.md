@@ -1,6 +1,6 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
-- **PROD-RESUME-20261202 GEN135** — #517。GEN133本番版5/旧3版/全設定・閉鎖・60表/初期登録保全、GEN134 run47557647602 success/7443725166、content/v2正規単一module 7520515 bytes・digest完全一致、beta main一致/extra1でcodeVerified=false。GEN135候補は追加1件の種類/既知形式/一致を限定診断（生名称・本文・未知hash・秘密を出さず、未知/追加moduleを自動許容しない）。版/配備pin、通常quota/NO_DATA/60call/排他/最新main/新単回permit維持。SQL/GAS/content/v2再読取・資材/PUT再送・公開/LINE切替/実業務書込/secret変更禁止。旧permit退役。
+- **PROD-RESUME-20261202 GEN136** — #517。GEN133本番版5/旧3版/設定・閉鎖・60表/初期登録保全、GEN134実コード7520515 bytes/digest完全一致、GEN135 run47558716626 success/7443875878、追加は公式 `_headers` text/plain 315B、元配備ca139eef…のPDF専用headersも315B。GEN136は元固定版の全315 bytesと厳密一致（主module/digest/追加1件/型/閉鎖/pin前後固定）でのみ非公開コード証明完成、不一致拒否。通常quota/NO_DATA/REST/60call/排他/最新main/新単回permit維持。SQL/GAS/content/v2再読取・資材/PUT再送・公開/LINE切替/実業務書込/secret変更禁止。旧permit退役。
 
 ## 作業再開・索引の利用
 GitHubを正本とし、最新main・関連Issue/PR・CI/配備・独立保全を照合。状態は固定版時点であり完了扱いしない。肥大化した旧索引（全33,161文字・全作業の詳細・GEN24〜128等）は[変更前mainの固定版](https://github.com/hitoriojisan52/zenryoku-smash-staging/blob/60aec42399da0e7cbf5dd19047f96561f3885519/docs/ACTIVE_TASK.md)に完全保持。以下は再開用の名称/関連番号索引のみ。各案件の詳細は固定版から復元し、最新承認を確認。
