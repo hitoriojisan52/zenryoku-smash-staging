@@ -35,3 +35,6 @@ GEN100実行47481753652は対象・残存#2・閉鎖/metadata確認成功、両N
 
 ## GEN105 — run8 第2固定SQL送信前停止・証明順序改善
 実run47489040886/job145577320743 #517 7433398748、batch1 HTTP200/schema検証通過、batch2 reserve確認後precheck stop・未送信。旧run/permit退役、業務空行/事後照合未成立、実第1行数未報告、原因はreset期限経過が有力だが断定不可。#946でGET後のremote owner/最新main/run確認が計測鮮度を失わせ得る。remote proofを最終固定Worker inventory GET直前に完了、同じread-only guardのlocal proof（15秒以内、期限/operation/target/dispatch identityを再検証、remote証明の代替不可）とquotaをGET後・SQL直前に同期検証。既存REST 30秒/reset/残量/60calls/同token/直前1件/2batch/body fence/2048/0write/最新main/事後閉鎖の条件を緩和しない。短いtと実時計経過を再現する回帰、実際に失効なら送信前停止、固定reason、検証済みbatch集計のみを出力。再測定/再送/待機ループなし。通常経路/旧例外/標準mutation dispatch無効維持。#947候補への同順序改善は別途選別・回帰。新規実本番操作/permitなし、実環境読取成功は未証明。
+
+## GEN106 — 現物読取成功・後段候補への順序改善
+run47490898528/job145583149713 exact main46e6c128、#517 7433671103、2026/12/05 15:49 JST。第1 396/0・第2 82/0、合計478/0、schema/empty business/retained #2/closed surface事後確認成功、D1 observed/Worker NO_DATA、accountQuotaVerified=false。実配備/公開許可ではない。#947後段候補を#948の成功済reader/guard/証跡/固定body fenceに追従。標準専用のSQL remote proof→直前REST GET→local scope/期限/quota→固定SQL、PUT/PATCHは全remote消費proof・最新main・exact form/body照合後のREST GETと同期local/期限/quota/windowを必須にする。通常経路/旧例外/保護閉鎖/無料枠/60call/2batch/2048/0write/47 GAS_ONLY不変。短いtと時刻進行の後段結合回帰を追加。標準mutation dispatchは引き続き無効、個別本番承認・本人ready前停止。実読取成功を配備成功扱いしない。実環境の追加SQL/配備/公開なし。
