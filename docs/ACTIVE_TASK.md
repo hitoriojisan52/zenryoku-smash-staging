@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **GEN89（標準配備検証の設定参照修正）** — GEN88の本人Secret登録画面を確認。既存stage workflowと同じ `vars.ZS_APP_STAGE_ACCOUNT_ID` を利用し、誤ったsecrets参照を修正。既存設定や権限変更なし。専用PR939、回帰CI/独立保全/最新main照合後のみ統合。旧SHAでの手動実行は不可、実環境未実行。
+
 - **PROD-RESUME-20261202 GEN88（標準配備の独立検証候補）** — #517 GEN85/87承認。基準 bed1dbe7、専用 test/stage-standard-deployment-compatibility-gen88。検証用固定新規Workerのみ、閉鎖/無データ、通常quota、共有排他、既存資源/本番/旧PR保護。標準API挙動の確認のみ、旧拒否結合試験の代用不可。候補CI/独立保全/最新main確認後に本人短期Token設定、manual一回。実配備未実施。 [仕様](STAGE_STANDARD_DEPLOY_PROBE.md)。
 
 - **PROD-RESUME-20261202 GEN71（残存1版保持・読取照合）** — #517 comment7419487755承認。GEN69 run47390321741/job145241637299: 83ea84a8… ACK/読戻し成功、dadafe73… DELETE HTTP409、後状態未確認。旧run/permit再送禁止。既存読取診断run3 attempt1でGEN69実証snapshot/管理API再測定を再利用、17GET以内、残存2番版のみ・全内容/対象/閉鎖/配備0を再照合、削除/配備/SQLなし。PR929既存候補は保持（旧2版前提のためそのまま起動不可）、現物証跡確定後に差分だけ検討。通常安全条件・個別permit・無料枠・Worker本体/D1/GAS/LINE削除禁止維持。CI/独立保全後のみ統合、監視停止。
