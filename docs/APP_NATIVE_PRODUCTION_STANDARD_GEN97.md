@@ -32,3 +32,6 @@ GEN100実行47481753652は対象・残存#2・閉鎖/metadata確認成功、両N
 
 ## GEN102 — run7結果不明の切り分け・予算証明の鮮度改善
 実結果run47484034160/job145561420472 #517 7432677328。metadata確認後 INITIAL_SQL_UNKNOWN_NO_RETRY、旧ログはSQL実送信前の管理REST停止とHTTP/通信/応答失敗を区別しない。実送信有無/実読取量/現況未確定、原因断定不可、run7/permit再使用・未知結果再送禁止。本候補では初回限定readだけ、固定Worker一覧GETで対象/閉鎖/完全inventoryと同一bootstrapの明示測定を各固定SQLの直前に確認し、既存60回上限・reserve・時刻・policy整合・同一日・固定body fence・2batch/2048/0write/事後照合を維持。直前測定が欠測ならSQL送信前停止、測定値を0としない。送信前証明・停止・送信意図・HTTP status（許可された数値のみ）を分離し、通信例外や非成功応答では従来同様結果不明/非再送。旧通常経路・旧例外・新標準mutation dispatch無効を維持。これはrun7の実結果を解明したものではない。新規実環境の読取・再確認は不明結果の安全な整理と個別承認に基づく。配備/公開/時限permitなし。#945後段候補は未統合保全、現物確認なしに解禁しない。
+
+## GEN105 — run8 第2固定SQL送信前停止・証明順序改善
+実run47489040886/job145577320743 #517 7433398748、batch1 HTTP200/schema検証通過、batch2 reserve確認後precheck stop・未送信。旧run/permit退役、業務空行/事後照合未成立、実第1行数未報告、原因はreset期限経過が有力だが断定不可。#946でGET後のremote owner/最新main/run確認が計測鮮度を失わせ得る。remote proofを最終固定Worker inventory GET直前に完了、同じread-only guardのlocal proof（15秒以内、期限/operation/target/dispatch identityを再検証、remote証明の代替不可）とquotaをGET後・SQL直前に同期検証。既存REST 30秒/reset/残量/60calls/同token/直前1件/2batch/body fence/2048/0write/最新main/事後閉鎖の条件を緩和しない。短いtと実時計経過を再現する回帰、実際に失効なら送信前停止、固定reason、検証済みbatch集計のみを出力。再測定/再送/待機ループなし。通常経路/旧例外/標準mutation dispatch無効維持。#947候補への同順序改善は別途選別・回帰。新規実本番操作/permitなし、実環境読取成功は未証明。

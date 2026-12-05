@@ -36,6 +36,9 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
  eq(safePhase('STANDARD_INITIAL_SQL_DISPATCH',{batch:1,token:'private'}),'PRODUCTION_INIT_PHASE STANDARD_INITIAL_SQL_DISPATCH {"batch":1}');
  eq(safePhase('STANDARD_INITIAL_SQL_HTTP_RESULT',{batch:2,status:403,body:'private'}),'PRODUCTION_INIT_PHASE STANDARD_INITIAL_SQL_HTTP_RESULT {"batch":2,"status":403}');
  eq(safePhase('STANDARD_INITIAL_SQL_HTTP_RESULT',{batch:3,status:'private',body:'private'}),'PRODUCTION_INIT_PHASE STANDARD_INITIAL_SQL_HTTP_RESULT');
+ eq(safePhase('STANDARD_INITIAL_SQL_PRECHECK_STOP',{batch:2,reason:'reset_elapsed',secret:'private'}),'PRODUCTION_INIT_PHASE STANDARD_INITIAL_SQL_PRECHECK_STOP {"batch":2,"reason":"reset_elapsed"}');
+ eq(safePhase('STANDARD_INITIAL_SQL_PRECHECK_STOP',{batch:1,reason:'private'}),'PRODUCTION_INIT_PHASE STANDARD_INITIAL_SQL_PRECHECK_STOP {"batch":1}');
+ eq(safePhase('STANDARD_INITIAL_SQL_BATCH_VERIFIED',{batch:1,rowsRead:396,rowsWritten:0,body:'private'}),'PRODUCTION_INIT_PHASE STANDARD_INITIAL_SQL_BATCH_VERIFIED {"batch":1,"rowsRead":396,"rowsWritten":0}');
  const standardDispatch={...event,inputs:{...event.inputs,operation:'standard-closed-upload',owner_ready:'true',publication_record:String(id+1),closure_record:String(id+2)}};
  throws(()=>choose(env,standardDispatch),/WORKFLOW_NO_GO_SCOPE/);
  for(const change of [{owner_ready:'false'},{publication_record:''},{closure_record:String(id)},{witness_record:'123'}])throws(()=>choose(env,{...standardDispatch,inputs:{...standardDispatch.inputs,...change}}),/WORKFLOW_NO_GO_SCOPE/);
@@ -129,6 +132,7 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
   const priorRuns=new Map(),priorComments=new Map(),ackFixture=new Map();
   let currentPermitId=id;
   const readPhases=[];
+  const shortRate=variant==='standard-initial-read-short-rate'||variant==='standard-initial-read-short-rate-expired';
   const db=new DatabaseSync(':memory:');let current=null,puts=0,versionPosts=0,versionReads=0,sql=0,analytics=0,permitReads=0,receipts=0,lines=0;
   let activation=false,activationPosts=0,activeDeployment=null,activePack=null,phase=0,routeOn=false,publicationPosts=0,closurePosts=0,replacementPosts=0,closeRecord=null,closedDeployment=null;
   const activationRunId=runId+1,activationRunNumber=runNumber+1;
@@ -150,6 +154,7 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
    const reply=(result,result_info,noRate=false)=>new Response(JSON.stringify({success:true,result,...(result_info?{result_info}:{})}),standard&&!noRate&&!['standard-rest-missing','standard-initial-read-rest-missing'].includes(variant)?{headers:{'ratelimit':'"default";r=1100;t=299'}}:undefined);
    const githubFetcher=async(url,o)=>{
     assert.equal(o.method,'GET');
+    if(shortRate&&analytics===2)clockNow+=1100; // remote proof takes > one second
     if(url.endsWith('/issues/comments/'+currentPermitId)){permitReads++;return new Response(JSON.stringify(variant==='revoked'&&permitReads>1?{...selectedComment,body:'revoked'}:selectedComment))}
     if(standard&&(url.endsWith('/issues/comments/'+(id+11))||url.endsWith('/issues/comments/'+(id+12)))){
      const pub=url.endsWith('/'+(id+11)),rec={...comment,id:id+(pub?11:12),body:JSON.stringify({...permit,operation:pub?'publish-initialization':'close-route',approval:pub?'production-initialization-publish':'production-initialization-close',runNumber:runNumber+(pub?1:2),validUntil:new Date(now+(variant==='standard-expired-ready'?1000:3600000)).toISOString()})};
@@ -232,7 +237,13 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
      return reply(batch.map((x,i)=>({success:true,results:variant==='standard-initial-read-row'&&sql===2&&x.sql.startsWith('SELECT 1 AS occupied')&&i===batch.findIndex(v=>v.sql.startsWith('SELECT 1 AS occupied'))?[{occupied:1}]:db.prepare(x.sql).all(...x.params),meta:{rows_read:1,rows_written:0}})),undefined,variant==='standard-initial-read-headerless');
     }
     assert.equal(method,'GET');
-    if(p==='/workers/workers?page=1&per_page=100')return reply([w],page,variant==='standard-initial-read-refresh-missing'&&analytics===2&&sql<2);
+    if(p==='/workers/workers?page=1&per_page=100'){
+     if(shortRate&&analytics===2&&sql<2){
+      clockNow+=variant==='standard-initial-read-short-rate-expired'&&sql===1?1100:50;
+      return new Response(JSON.stringify({success:true,result:[w],result_info:page}),{headers:{ratelimit:'"default";r=1100;t=1','ratelimit-policy':'"default";q=1200;w=300'}});
+     }
+     return reply([w],page,variant==='standard-initial-read-refresh-missing'&&analytics===2&&sql<2);
+    }
     if(p==='/workers/workers/'+wid)return reply(w);
     if(p==='/pages/projects?page=1&per_page=10')return reply(variant==='initial-pages-present'?[{name:'fixture'}]:[],{page:1,count:0,total_count:0,total_pages:1,per_page:10});
     if(p==='/workers/subdomain')return reply({subdomain:spec.subdomain});
@@ -280,10 +291,10 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
       const readEnv={...(initial?liveEnv:env),ZS_APP_PROD_INITIALIZATION_APPROVAL:selectedApproval};
       const exec=standardInitialRead?confirmedRunner.createConfirmedStandardInitialReadExecutor(confirmedArgs(selectedEvent,readEnv)):initial?confirmedRunner.createConfirmedStandardReadExecutor(confirmedArgs(selectedEvent,readEnv)):createStandardReadExecutor({...args,env:readEnv});
       if(standardInitialRead){
-       const stops={'standard-initial-read-schema':[/SCHEMA_CHANGED/,1],'standard-initial-read-rest-missing':[/STANDARD_MANAGEMENT_RESERVE|INITIAL_SQL_UNKNOWN_NO_RETRY/,0],'standard-initial-read-denied':[/ACCESS_DENIED/,0],'standard-initial-read-high':[/QUOTA/,0],'standard-initial-read-row':[/ROW_CHANGED/,2],'standard-initial-read-post-drift':[/STANDARD_SURFACE/,2],'standard-initial-read-refresh-missing':[/STANDARD_MANAGEMENT_RESERVE/,0],'standard-initial-read-http-403':[/INITIAL_SQL_UNKNOWN_NO_RETRY/,1],'standard-initial-read-unknown':[/INITIAL_SQL_UNKNOWN_NO_RETRY/,1],'standard-initial-read-second-unknown':[/INITIAL_SQL_UNKNOWN_NO_RETRY/,2]};
+       const stops={'standard-initial-read-schema':[/SCHEMA_CHANGED/,1],'standard-initial-read-rest-missing':[/STANDARD_MANAGEMENT_RESERVE|INITIAL_SQL_UNKNOWN_NO_RETRY/,0],'standard-initial-read-denied':[/ACCESS_DENIED/,0],'standard-initial-read-high':[/QUOTA/,0],'standard-initial-read-row':[/ROW_CHANGED/,2],'standard-initial-read-post-drift':[/STANDARD_SURFACE/,2],'standard-initial-read-refresh-missing':[/STANDARD_MANAGEMENT_RESERVE/,0],'standard-initial-read-http-403':[/INITIAL_SQL_UNKNOWN_NO_RETRY/,1],'standard-initial-read-unknown':[/INITIAL_SQL_UNKNOWN_NO_RETRY/,1],'standard-initial-read-second-unknown':[/INITIAL_SQL_UNKNOWN_NO_RETRY/,2],'standard-initial-read-short-rate-expired':[/STANDARD_MANAGEMENT_RESERVE/,1]};
        if(stops[variant]){await reject(exec,stops[variant][0]);eq(sql,stops[variant][1]);}
        else{
-        const result=await exec(),observed=['standard-initial-read-ok','standard-initial-read-headerless'].includes(variant);
+        const result=await exec(),observed=['standard-initial-read-ok','standard-initial-read-headerless','standard-initial-read-short-rate'].includes(variant);
         eq(result.state,'standard-initial-read-evidence-verified');eq(result.accountQuotaVerified,observed);eq(result.currentSchemaVerified,true);eq(result.currentBusinessRowsVerified,true);eq(result.rowsWritten,0);eq(result.rowsRead,60);eq(result.windowStarted,false);eq(Object.hasOwn(result,'window'),false);eq(result.deploymentAllowed,false);eq(result.publicationAllowed,false);eq(result.d1State,['standard-initial-read-both','standard-initial-read-d1'].includes(variant)?'NO_DATA':'observed');eq(result.workerState,['standard-initial-read-both','standard-initial-read-worker'].includes(variant)?'NO_DATA':'observed');eq(sql,2);eq(analytics,2);
        }
        eq(readPhases.filter(x=>x.name==='STANDARD_INITIAL_SQL_DISPATCH').length,sql);
@@ -291,6 +302,8 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
        if(variant==='standard-initial-read-http-403')eq(readPhases.filter(x=>x.name==='STANDARD_INITIAL_SQL_HTTP_RESULT').map(x=>x.data),[{batch:1,status:403}]);
        if(variant==='standard-initial-read-unknown')eq(readPhases.filter(x=>x.name==='STANDARD_INITIAL_SQL_HTTP_RESULT').length,0);
        if(variant==='standard-initial-read-second-unknown')eq(readPhases.filter(x=>x.name==='STANDARD_INITIAL_SQL_HTTP_RESULT').map(x=>x.data),[{batch:1,status:200}]);
+       if(variant==='standard-initial-read-short-rate-expired'){eq(readPhases.filter(x=>x.name==='STANDARD_INITIAL_SQL_PRECHECK_STOP').map(x=>x.data),[{batch:2,reason:'reset_elapsed'}]);eq(readPhases.filter(x=>x.name==='STANDARD_INITIAL_SQL_BATCH_VERIFIED').map(x=>x.data),[{batch:1,rowsRead:1,rowsWritten:0}]);}
+       if(variant==='standard-initial-read-short-rate')eq(readPhases.filter(x=>x.name==='STANDARD_INITIAL_SQL_BATCH_VERIFIED').map(x=>x.data),[{batch:1,rowsRead:1,rowsWritten:0},{batch:2,rowsRead:59,rowsWritten:0}]);
       }else if(variant==='standard-read-schema')await reject(exec,/SCHEMA_CHANGED|SCHEMA_MISMATCH/);
       else{
        const r=await exec(),observed=variant==='standard-read-ok';
@@ -476,6 +489,6 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
  for(const v of ['ok','target','public','line','receipt','no-data','worker-missing','schema','revoked','lost','observability','bad-ack','wrong-inventory','version-url','wrong-permit','activation-lost','activation-wrong-witness'])await exercise(v,true);
  await withInitialFixture(async runner=>{for(const v of ['initial-ok','initial-observed','initial-legacy-list','initial-legacy-list-deployed','initial-pages-present','initial-expired','initial-publication-expired','initial-publication-ack-900','initial-publication-ack-899','initial-publication-ack-expired','recover-ok','recover-legacy-list','ack-legacy-list','recover-early','recover-intervening','recover-lost','recover-twice','recover-late-record','recover-workflow-changed'])await exercise(v,true,runner)});
  for(const v of ['standard-ok','standard-not-ready','standard-expired-ready','standard-no-data','standard-retained-drift','standard-lost','standard-rest-missing','standard-read-ok','standard-read-worker-no-data','standard-read-d1-no-data','standard-read-schema'])await exercise(v);
- await withInitialFixture(async runner=>{for(const v of ['standard-read-ok','standard-read-worker-no-data','standard-read-d1-no-data','standard-read-schema','standard-initial-read-ok','standard-initial-read-both','standard-initial-read-d1','standard-initial-read-worker','standard-initial-read-schema','standard-initial-read-rest-missing','standard-initial-read-denied','standard-initial-read-high','standard-initial-read-row','standard-initial-read-post-drift','standard-initial-read-headerless','standard-initial-read-refresh-missing','standard-initial-read-http-403','standard-initial-read-unknown','standard-initial-read-second-unknown'])await exercise(v,false,runner)});
+ await withInitialFixture(async runner=>{for(const v of ['standard-read-ok','standard-read-worker-no-data','standard-read-d1-no-data','standard-read-schema','standard-initial-read-ok','standard-initial-read-both','standard-initial-read-d1','standard-initial-read-worker','standard-initial-read-schema','standard-initial-read-rest-missing','standard-initial-read-denied','standard-initial-read-high','standard-initial-read-row','standard-initial-read-post-drift','standard-initial-read-headerless','standard-initial-read-refresh-missing','standard-initial-read-http-403','standard-initial-read-unknown','standard-initial-read-second-unknown','standard-initial-read-short-rate','standard-initial-read-short-rate-expired'])await exercise(v,false,runner)});
  console.log('Production closed upload and version executors: '+n+' checks PASS (real adapters + SQLite, simulated HTTP; no live operation)');
 })().catch(e=>{console.error(e);process.exitCode=1});

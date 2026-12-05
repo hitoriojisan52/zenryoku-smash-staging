@@ -122,11 +122,24 @@ async function createExecutionGuard({env,event,proveMain,fetcher=fetch,clock=Dat
  };
  // Exact read-only permit is never a mutation permit. Re-read its record
  // before each bounded batch and after result verification, including revocation.
+ let lastInitialReadProof=null;
  const verifyInitialRead=async({operation,target}={})=>{
+  lastInitialReadProof=null;
   if(!['initial-read-evidence','standard-read-evidence','standard-initial-read-evidence'].includes(permit.operation)||operation!==permit.operation)fail('READ_ONLY');
   const current=parsePermit(await read('/issues/comments/'+recordId),recordId,clock());
   if(JSON.stringify(current)!==JSON.stringify(permit))fail('PERMIT_CHANGED');
-  return verify({operation,target});
+  const ok=await verify({operation,target});
+  if(ok===true&&operation==='standard-initial-read-evidence')lastInitialReadProof=clock();
+  return ok;
+ };
+ // Local expiry/identity recheck after the final Cloudflare reserve sample.
+ // This never establishes a remote proof or replaces verifyInitialRead.
+ // No API call may intervene between that reserve sample and fixed SQL.
+ const assertInitialReadLocal=({operation,target}={})=>{
+  const now=clock();
+  if(consumed||permit.operation!=='standard-initial-read-evidence'||operation!==permit.operation||targetCommitment(target)!==permit.targetHash||target.accountId!==env.ZS_APP_PROD_ACCOUNT_ID||!Number.isFinite(lastInitialReadProof)||!Number.isFinite(now)||now<lastInitialReadProof||now-lastInitialReadProof>15000)fail('INITIAL_READ_LOCAL_PROOF');
+  validateDispatch(env,event,permit,now);
+  return true;
  };
  // The preceding recovery run must belong to the same workflow identity as
  // the current verified permit, not just have a matching path and run number.
@@ -134,7 +147,7 @@ async function createExecutionGuard({env,event,proveMain,fetcher=fetch,clock=Dat
   if(consumed||permit.operation!=='recover-closed-version'||prior?.workflow_id!==permit.workflowId||!pos(prior.run_number)||prior.run_number+1!==permit.runNumber||prior?.id>=runId||!pos(prior?.id))fail('RECOVERY_HISTORY');
   return proof();
  };
- return Object.freeze({verifyPreparation,verify,consume,verifyPublicationSchema,verifyClosureReadiness,verifyStandardReadiness,verifyInitialRead,verifyRecoveryPredecessor});
+ return Object.freeze({verifyPreparation,verify,consume,verifyPublicationSchema,verifyClosureReadiness,verifyStandardReadiness,verifyInitialRead,assertInitialReadLocal,verifyRecoveryPredecessor});
 }
 // The HMAC is verified against the reconstructed live package separately.
 // Bind the non-secret witness to the successful prior exact-main creation run.
