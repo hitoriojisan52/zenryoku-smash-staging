@@ -33,6 +33,10 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
  eq(safePhase('PREFLIGHT_VERIFIED',{d1Reads:478,d1Writes:0,workerState:'NO_DATA',workerRequests:0,token:'private'}),'PRODUCTION_INIT_PHASE PREFLIGHT_VERIFIED {"d1Reads":478,"d1Writes":0,"workerState":"NO_DATA"}');
  eq(safePhase('PREFLIGHT_VERIFIED',{workerState:'unknown-private',workerRequests:8}),'PRODUCTION_INIT_PHASE PREFLIGHT_VERIFIED {"workerRequests":8}');
  eq(safePhase('UNKNOWN',{secret:'private'}),null);
+ eq(safePhase('STANDARD_UPLOAD_PRECHECK_STOP',{reason:'rate_refresh',secret:'private'}),'PRODUCTION_INIT_PHASE STANDARD_UPLOAD_PRECHECK_STOP {"reason":"rate_refresh"}');
+ eq(safePhase('STANDARD_UPLOAD_PRECHECK_STOP',{reason:'private'}),'PRODUCTION_INIT_PHASE STANDARD_UPLOAD_PRECHECK_STOP');
+ eq(safePhase('STANDARD_UPLOAD_HTTP_RESULT',{status:403,body:'private'}),'PRODUCTION_INIT_PHASE STANDARD_UPLOAD_HTTP_RESULT {"status":403}');
+ eq(safePhase('STANDARD_UPLOAD_HTTP_DISPATCH',{secret:'private'}),'PRODUCTION_INIT_PHASE STANDARD_UPLOAD_HTTP_DISPATCH');
  eq(safePhase('STANDARD_INITIAL_SQL_DISPATCH',{batch:1,token:'private'}),'PRODUCTION_INIT_PHASE STANDARD_INITIAL_SQL_DISPATCH {"batch":1}');
  eq(safePhase('STANDARD_INITIAL_SQL_HTTP_RESULT',{batch:2,status:403,body:'private'}),'PRODUCTION_INIT_PHASE STANDARD_INITIAL_SQL_HTTP_RESULT {"batch":2,"status":403}');
  eq(safePhase('STANDARD_INITIAL_SQL_HTTP_RESULT',{batch:3,status:'private',body:'private'}),'PRODUCTION_INIT_PHASE STANDARD_INITIAL_SQL_HTTP_RESULT');

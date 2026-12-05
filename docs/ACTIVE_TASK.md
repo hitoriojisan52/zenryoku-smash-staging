@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **PROD-RESUME-20261202 GEN111（run10結果不明・管理GET診断）** — #517 7434485031、個別承認7434499974、基準67be4a57、専用 `fix/prod-upload-unknown-gen111`。run47496201417失敗、D1 478/0、PUT intent後ACKなし。送信前停止/HTTP/応答不明の区別未確定、再送禁止。既存REST budget/対象pin/旧#2照合・完全版/配備/route/zone/Pages inventory、GETのみ20回以内。#2のみ/#3未配備/#3配備の分類、公開・成功witness生成なし、最新main/owner/個別permit/共有排他。CI・独立保全後のみ統合、現物診断まで配備/公開停止。旧47 GAS_ONLY、監視停止維持。
+
 - **PROD-RESUME-20261202 GEN107（標準非公開配備の手動入口候補）** — 基準8e328bb6、専用 `fix/prod-standard-dispatch-gen107`、#517 7433775067。既存標準実行器・個別permit/owner_ready/次回公開と閉鎖permit・証跡を手動Environment workflowへ結線。通常NO_DATA・初回限定例外・60call/期限/排他・旧47 GAS_ONLY維持。候補CI・独立保全・品質評価・最新main照合後のみ統合判断。実本番配備/permit発行/初期化窓開始なし、本人準備と個別承認前停止。[仕様](APP_NATIVE_PRODUCTION_STANDARD_GEN97.md)。
 
 - **PROD-RESUME-20261202 GEN106（実読取成功・後段候補追従）** — #517 7433671103、run47490898528成功478/0、schema/空業務/残存#2/閉鎖事後確認、D1 observed/Worker NO_DATA。基準46e6c128、専用 `fix/prod-standard-proof-order-gen106`。#947後段候補と#948順序改善を選別結合、標準mutation dispatch無効維持。本番個別承認/本人ready前停止。CI/保全は別判定。[仕様](APP_NATIVE_PRODUCTION_STANDARD_GEN97.md)。
