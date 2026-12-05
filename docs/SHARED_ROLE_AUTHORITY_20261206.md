@@ -35,3 +35,8 @@ https://developers.cloudflare.com/workers/platform/limits/
 4. 本番は現Version5/60表/既存初期登録を保護したまま、通常版更新として計画する。新方式に必要な本番schema/配備/初回設定/公開は従来の個別承認・安全条件に従う。旧限定登録の実行機構を再起動しない。旧47 GAS_ONLY、旧運用・通知・LINE切替・実データ・秘密の保護は不変。
 
 状態：GEN141の設計/オフライン状態分離候補。実装・検証・配備完成ではない。安全停止中の旧本番操作とは独立の開発であり、公開許可や回避措置ではない。
+
+## GEN142 — 共通秘密の検証部品と実行環境評価
+- 現行仕様の通常8桁/固定マスターを維持した候補。PBKDF2-HMAC-SHA256 600,000回、ランダムsalt、環境別サーバー専用pepper、目的/環境/種類/版を結合したHMAC verifier、Web Crypto verify。KDF未対応は拒否、弱い自動fallbackなし。平文・pepper・中間値をDBやログに返さない。既存通常PINの表示機能に必要な暗号化は別部品、マスター表示なし。新pepper設定・本番/検証DB・ルート接続なし。
+- OWASP推奨とCloudflare FreeのHTTP CPU 10msの衝突を確認。ローカルNode22のPBKDF2同期処理（5回、架空値）10,000回2.09–2.59ms、100,000回21.72–25.92ms、600,000回123.59–142.82ms。ローカル値はCloudflareのCPU実測ではない。workerdの歴史的100,000回上限報告 https://github.com/cloudflare/workerd/issues/1346 を踏まえ、既存の固定Wrangler依存を用いたUnix socket・外部通信禁止の実workerd診断を追加。診断成功とKDF対応/無料枠成立を区別し、activationAllowed=falseを維持。
+- 次：診断結果を基に無料枠で成立する標準的な認証設計を決定。8桁の共通秘密の低エントロピー・広い漏えい影響・旧PIN表示/変更仕様・初回設定/退会/最終管理者保護を同時に評価。KDFを黙って弱めない。追加費用・秘密仕様変更が必要ならユーザー判断、実権限切替API/全導線結線/実DDL/配備は未完。旧安全停止・本番版5保護維持。
