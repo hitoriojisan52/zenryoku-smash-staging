@@ -42,6 +42,7 @@ on:
       - '.github/workflows/app-native-production-initialization-preflight.yml'
       - 'tests/check-app-native-production-initialization-transport.cjs'
       - 'tests/check-app-native-production-initialization-package.cjs'
+      - 'tests/check-app-native-production-workerd.cjs'
       - 'scripts/app-native-production-receipt.cjs'
       - 'scripts/app-native-production-receipt-provision.sh'
       - 'scripts/app-native-production-receipt-discover.sh'
@@ -113,6 +114,14 @@ jobs:
           bash -n scripts/app-native-production-receipt-provision.sh
           bash -n scripts/app-native-production-receipt-discover.sh
           node tests/check-app-native-production-receipt-connect.cjs
+      - name: Validate exact production multipart in local workerd (no cloud credentials)
+        env:
+          WRANGLER_SEND_METRICS: 'false'
+          CI: 'true'
+          ZS_OFFLINE_RUNTIME_DIR: ${{ runner.temp }}/zs-offline-runtime
+        run: |
+          npm install --prefix "$ZS_OFFLINE_RUNTIME_DIR" --no-audit --no-fund wrangler@4.166.0
+          node tests/check-app-native-production-workerd.cjs
       - name: Validate receipt recovery candidate offline
         run: node tests/check-receipt-recovery-offline.cjs
       - name: Guard existing 47-route GAS_ONLY contract
