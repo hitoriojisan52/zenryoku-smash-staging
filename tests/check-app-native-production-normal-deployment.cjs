@@ -2,6 +2,7 @@
 const assert=require('node:assert/strict'),crypto=require('node:crypto');
 const {pdfPlan,pdfConfig,moduleName}=require('../scripts/app-native-production-normal-package.cjs');
 const {prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyInventoryTransition,verifyPriorSecrets,priorSecrets}=require('../scripts/app-native-production-normal-deployment.cjs');
+const {createAssetTransfer,authorization,run}=require('../scripts/app-native-production-normal-execution.cjs');
 const {spec}=require('../scripts/app-native-production-target.cjs');
 const input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',origin:spec.origin,loginChannelId:'9000000001',messagingChannelId:'9000000002',fullLiffId:'9000000001-AbCd1234',receiptDeploymentId:'fixture-production-gas-deployment',receiptFolderId:'fixture-production-folder',protected:{accountIds:['c'.repeat(32)],databaseIds:['bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'],origins:['https://zenryoku-smash-app-native-business-stage.fictional.workers.dev'],channelIds:['2012602642','2012771887','2012782629','2012596717'],liffIds:['2012771887-50YzlwL5'],receiptDeploymentIds:['fixture-protected-gas-deployment'],receiptFolderIds:['fixture-protected-folder']}};
 const hash=v=>crypto.createHash('sha256').update(v).digest('hex'),id=n=>String(n).repeat(8)+'-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
@@ -45,5 +46,19 @@ const token='fixture.session.token',seed='s'.repeat(64),lineSecret='l'.repeat(32
  assert.throws(()=>verifyInventoryTransition({...transition,afterVersions:inv([5,4,3])}),/INVENTORY/);
  assert.throws(()=>verifyInventoryTransition({...transition,afterDeployments:deps([next[0],old[1]])}),/DEPLOYMENTS/);
  assert.throws(()=>verifyInventoryTransition({...transition,afterDeployments:deps([{...next[0],versions:[{version_id:id(5),percentage:99}]},...old])}));
+ const sent=[],reports=[],calls=[];
+ const target={accountId:input.accountId},args={account:input.accountId,token:'x'.repeat(32),target,pack,assets,assertScope:async()=>true,reserve:n=>calls.push(n),report:(n,d)=>reports.push([n,d])};
+ const envelope=(status,result)=>({ok:true,redirected:false,status,body:{success:true,errors:[],result}});
+ const runner=createAssetTransfer({...args,request:async x=>{sent.push(x);return x.kind==='asset-session'?envelope(200,{jwt:token,buckets:[[k]]}):envelope(201,{jwt:'fixture.complete.token'})}});
+ assert.equal(await runner(),'fixture.complete.token');
+ assert.deepEqual(sent.map(x=>[x.kind,x.method,x.url.split('/').at(-1)]),[['asset-session','POST','assets-upload-session'],['asset-bucket','POST','upload?base64=true']]);
+ assert.equal(sent[1].credential,token);assert.equal(sent[1].body.get(k).name,k);
+ assert.doesNotMatch(JSON.stringify(reports),/fixture\.session\.token|fixture\.complete\.token/);
+ await assert.rejects(()=>runner(),/REPEAT_NO_RETRY/);
+ let count=0;const unknown=createAssetTransfer({...args,request:async x=>{count++;if(x.kind==='asset-session')return envelope(200,{jwt:token,buckets:[[k]]});throw Error('unknown')}});
+ await assert.rejects(()=>unknown());await assert.rejects(()=>unknown(),/REPEAT_NO_RETRY/);assert.equal(count,2);
+ const emptyRun=createAssetTransfer({...args,request:async x=>{assert.equal(x.kind,'asset-session');return envelope(200,{jwt:token,buckets:[]})}});
+ assert.equal(await emptyRun(),token);
+ await assert.rejects(()=>run({env:{},authorize:async()=>true,fetcher:async()=>{throw Error('unreachable')}}),/CONFIG/);
  console.log('GEN129 offline closed deployment contract: exact assets, inherited secrets, new version and retained deployments PASS');
 })().catch(e=>{console.error(e);process.exitCode=1});

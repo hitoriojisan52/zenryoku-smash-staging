@@ -8,6 +8,7 @@ on:
       - 'scripts/app-native-production-normal-package.cjs'
       - 'tests/check-app-native-production-normal-workerd.cjs'
       - 'scripts/app-native-production-normal-deployment.cjs'
+      - 'scripts/app-native-production-normal-execution.cjs'
       - 'tests/check-app-native-production-normal-deployment.cjs'
       - '.github/workflows/app-native-production-normal-offline.yml'
 permissions:
