@@ -287,7 +287,10 @@ function createExecutor(operation,{env,event,privateTarget,expectedTarget,ownerL
     const expected=require('./app-native-production-initialization-transport.cjs').uploadForm({...standardPack,metadata:{...standardPack.metadata,cache_options:{enabled:false},logpush:false}});
     const keys=[...expected.keys()],actual=[...o.body.keys()];
     if(JSON.stringify(keys)!==JSON.stringify(actual))fail('STANDARD_PACKAGE');
-    for(const k of keys)if(await o.body.get(k).text()!==await expected.get(k).text())fail('STANDARD_PACKAGE');
+    for(const k of keys){
+     const a=o.body.get(k),e=expected.get(k);
+     if(!(a instanceof File)||!(e instanceof File)||a.name!==e.name||a.type!==e.type||a.size!==e.size||await a.text()!==await e.text())fail('STANDARD_PACKAGE');
+    }
    }
    if(standardInitialUpload){
     let reason='rate_refresh';

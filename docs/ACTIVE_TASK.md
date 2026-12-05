@@ -1,5 +1,11 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **PROD-RESUME-20261202 GEN115（multipartの公式SDK整合）** — 直接workerd架空pack74modules/1154333bytes/292952gzip・CI47502171394/job145618414560 success（変更前のpart名に基づく実runtime起動）。公式Wrangler公開create-worker-upload-formはpart名/filenameとも完全module path、本番uploadFormはfilenameのみbasename。階層保持・名前一致へ変更、標準送信guardもname/type/size/本文照合、wire roundtrip回帰。原因候補の具体的差異解消であり10021根本原因確定・cloud配備成功ではない。業務/秘密/権限/予算/閉鎖・保持#2 pin変更なし。PR953継続、再検証/独立保全後統合、実環境診断は別承認。旧permit再利用不可。
+
+- **PROD-RESUME-20261202 GEN115（10021・直接workerd検証）** — #517 GEN114引継ぎ7435128629を再利用、PR953継続・基準fc2fcf30。Miniflare設定API変更を公開changelogで確認。既存multipart架空pack検証を公開workerd Cap’n Proto schemaの直接起動（unix socket・internet allow=[]・子環境資格情報なし）に置換。モジュール名/bytes/compatibility date保持。実cloud validationとは区別、配備/SQL/LINE/外部呼出なし。実環境事後照合・新規配備は別承認。CI/独立保全後判断。
+
+- **PROD-RESUME-20261202 GEN114（run11 validation 10021・実runtime検証）** — #517 7435019714、run47499890319/job145611295575 failure、D1 478/0、HTTP400/10021（実送信・拒否確認）、事後inventory未確認。基準fc2fcf30、専用 `test/prod-runtime-validation-gen114`。旧run/permit退役、一般公開停止。検証環境はbundle単一module、本番は複数module multipart、保持版#2の生成ソースと現main差分はwitnessのみ。既存架空入力から正確なmultipartを作り直し、同じWrangler toolchainのlocal workerdでmodule graph起動・閉鎖を検証。Cloudflare実配備とは区別、外部認証/SQL/Worker実呼出/本番操作なし。CI/独立保全後のみ判断、実環境診断・新規配備は別承認。監視停止。
+
 - **PROD-RESUME-20261202 GEN112（実診断成功・非配備確定）** — #517 7434756985、run47498167600 success、17GET、残存#2のみ/配備0/公開・preview false、D1書込0。旧run10/許可退役。基準05412e3c、専用 `fix/prod-upload-outcome-gen112`。安全ゲートは維持し標準PUTの拒否・応答不正の非秘密数値コードと送信直前停止/HTTP403/HTTP200拒否/通信例外回帰を追加。旧ログでは根本原因確定不能、新時間窓・配備/公開は別承認/本人ready前停止。CI・独立保全後統合判断。監視停止維持。
 
 - **PROD-RESUME-20261202 GEN111（run10結果不明・管理GET診断）** — #517 7434485031、個別承認7434499974、基準67be4a57、専用 `fix/prod-upload-unknown-gen111`。run47496201417失敗、D1 478/0、PUT intent後ACKなし。送信前停止/HTTP/応答不明の区別未確定、再送禁止。既存REST budget/対象pin/旧#2照合・完全版/配備/route/zone/Pages inventory、GETのみ20回以内。#2のみ/#3未配備/#3配備の分類、公開・成功witness生成なし、最新main/owner/個別permit/共有排他。CI・独立保全後のみ統合、現物診断まで配備/公開停止。旧47 GAS_ONLY、監視停止維持。

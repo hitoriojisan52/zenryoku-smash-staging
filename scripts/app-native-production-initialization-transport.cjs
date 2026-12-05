@@ -26,7 +26,9 @@ function uploadForm(pack){
  const form=new FormData();form.append('metadata',new Blob([JSON.stringify(pack.metadata)],{type:'application/json'}),'metadata.json');
  for(const [name,source] of Object.entries(pack.modules)){
   if(!/^(?:d1-staging\/[A-Za-z0-9_./-]+|production-closed)\.mjs$/.test(name)||name.includes('..')||typeof source!=='string'||!source.length)fail('MODULE');
-  form.append(name,new Blob([source],{type:'application/javascript+module'}),name.split('/').at(-1));
+  // Match Wrangler's upload contract: both part name and filename carry
+  // the same complete virtual module path, including nested directories.
+  form.append(name,new Blob([source],{type:'application/javascript+module'}),name);
  }
  return form;
 }
