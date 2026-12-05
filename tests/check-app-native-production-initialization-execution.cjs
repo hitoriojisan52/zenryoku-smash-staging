@@ -194,7 +194,17 @@ const run={id:runId,workflow_id:workflowId,run_number:runNumber,run_attempt:1,ev
  const stdReadEnv={...standardEnv,ZS_APP_PROD_INITIALIZATION_APPROVAL:stdReadApproval};
  const stdReadComment={...standardComment,body:JSON.stringify({...permit,operation:stdReadOp,approval:stdReadApproval})};
  const stdReadGuard=async(e=stdReadEvent)=>createExecutionGuard({env:stdReadEnv,event:e,clock:()=>now,proveMain:async()=>true,fetcher:async url=>Response.json(url.includes('/issues/comments/')?stdReadComment:run)});
- const rg=await stdReadGuard();eq(await rg.verifyInitialRead({operation:stdReadOp,target}),true);
+ const rg=await stdReadGuard();
+ throws(()=>rg.assertInitialReadLocal({operation:stdReadOp,target}),/INITIAL_READ_LOCAL_PROOF/);
+ eq(await rg.verifyInitialRead({operation:stdReadOp,target}),true);
+ if(stdReadOp==='standard-initial-read-evidence'){
+  eq(rg.assertInitialReadLocal({operation:stdReadOp,target}),true);
+  throws(()=>rg.assertInitialReadLocal({operation:stdReadOp,target:{...target,workerId:'d'.repeat(32)}}),/INITIAL_READ_LOCAL_PROOF/);
+  let t=now;
+  const local=await createExecutionGuard({env:stdReadEnv,event:stdReadEvent,clock:()=>t,proveMain:async()=>true,fetcher:async url=>Response.json(url.includes('/issues/comments/')?stdReadComment:run)});
+  eq(await local.verifyInitialRead({operation:stdReadOp,target}),true);t+=15001;
+  throws(()=>local.assertInitialReadLocal({operation:stdReadOp,target}),/INITIAL_READ_LOCAL_PROOF/);
+ }else throws(()=>rg.assertInitialReadLocal({operation:stdReadOp,target}),/INITIAL_READ_LOCAL_PROOF/);
  await reject(()=>rg.consume({operation:stdReadOp,target}),/READ_ONLY/);
  await reject(()=>rg.verifyStandardReadiness({target}),/STANDARD_READINESS/);
  for(const change of [{owner_ready:'true'},{publication_record:String(pubId)},{closure_record:String(closeId)},{witness_record:'1'}])await reject(()=>stdReadGuard({...stdReadEvent,inputs:{...stdReadEvent.inputs,...change}}),/STANDARD_READ_SCOPE/);

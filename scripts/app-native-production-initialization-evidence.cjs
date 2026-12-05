@@ -97,9 +97,9 @@ function verifyBoundedSchemaRead(plan,responses){
 // One-shot library, no production credentials or authority. A future
 // reviewed execution adapter must supply the exact target-scoped read
 // transport and check current main, permit, exclusivity and quota evidence.
-function createBoundedSchemaInspector({plan,readBatch,assertScope,clock=Date.now}={}){
+function createBoundedSchemaInspector({plan,readBatch,assertScope,clock=Date.now,onBatchVerified}={}){
  const queries=boundedSchemaReadPlan(plan);
- if([readBatch,assertScope,clock].some(f=>typeof f!=='function'))fail('READ_SCOPE');
+ if([readBatch,assertScope,clock].some(f=>typeof f!=='function')||onBatchVerified!==undefined&&typeof onBatchVerified!=='function')fail('READ_SCOPE');
  let attempted=false;
  return async()=>{
   if(attempted)fail('READ_REPEAT_NO_RETRY');attempted=true;
@@ -111,20 +111,22 @@ function createBoundedSchemaInspector({plan,readBatch,assertScope,clock=Date.now
   const first=await readBatch(queries[0]);
   recordBatch(first,queries[0],used);verifySchemaCatalog(plan,first[0].results);
   if(used.reads>1024)fail('READ_BUDGET'); // preserve planned margin for remaining bounded reads
+  if(onBatchVerified)onBatchVerified({batch:1,rowsRead:used.reads,rowsWritten:0});
   await scope();
   const second=await readBatch(queries[1]);
   const result=verifyBoundedSchemaRead(plan,[first,second]);
+  if(onBatchVerified)onBatchVerified({batch:2,rowsRead:result.rowsRead-used.reads,rowsWritten:0});
   await scope();return result;
  };
 }
 // Shared exact two-batch reader; authorization remains with the caller.
 // No general query gate or retry is available, including on unknown I/O.
-function createBoundedTargetInspector({plan,target,token,fetcher=fetch,assertScope,clock=Date.now,beforeRead}={}){
+function createBoundedTargetInspector({plan,target,token,fetcher=fetch,assertScope,clock=Date.now,beforeRead,onBatchVerified}={}){
  const {targetCommitment}=require('./app-native-production-initialization-execution.cjs');
  if(targetCommitment(target)!==targetHash||!/^\S{20,500}$/.test(token||'')||typeof fetcher!=='function'||beforeRead!==undefined&&typeof beforeRead!=='function')fail('INITIAL_SCOPE');
  const fixed=boundedSchemaReadPlan(plan),url='https://api.cloudflare.com/client/v4/accounts/'+target.accountId+'/d1/database/'+target.databaseId+'/query';
  let phase=0;
- const inspect=createBoundedSchemaInspector({plan,clock,assertScope,readBatch:async queries=>{
+ const inspect=createBoundedSchemaInspector({plan,clock,assertScope,onBatchVerified,readBatch:async queries=>{
   if(phase>=fixed.length||!same(queries,fixed[phase]))fail('INITIAL_SQL_SCOPE');phase++;
   // Optional, operation-local pre-dispatch proof; its failure is distinct
   // from a dispatched SQL result of unknown status. No retry in either case.
