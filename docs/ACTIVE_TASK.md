@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **GEN93（標準配備・残存検証資源限定候補）** — #517 GEN92 7429788861のユーザー承認。固定main eeed12a6、専用 test/stage-standard-retained-gen93、旧run47463925793のseed e35dc951-f3bf-4a14-bb03-4e653471ce4f保持。新規作成/seed再実行/削除なし。全Worker metadata読取、全zone/route読取、固定Worker Editorを分離。旧実行再送不可、専用初回manual、全閉鎖/版/配備照合、fresh quota・排他・最新main・一回PUT・事後照合候補。CI/独立保全/権限仕様確認後にのみ統合・本人設定案内。実環境未実行・本番不変。
+
 - **GEN89（標準配備検証の設定参照修正）** — GEN88の本人Secret登録画面を確認。既存stage workflowと同じ `vars.ZS_APP_STAGE_ACCOUNT_ID` を利用し、誤ったsecrets参照を修正。既存設定や権限変更なし。専用PR939、回帰CI/独立保全/最新main照合後のみ統合。旧SHAでの手動実行は不可、実環境未実行。
 
 - **PROD-RESUME-20261202 GEN88（標準配備の独立検証候補）** — #517 GEN85/87承認。基準 bed1dbe7、専用 test/stage-standard-deployment-compatibility-gen88。検証用固定新規Workerのみ、閉鎖/無データ、通常quota、共有排他、既存資源/本番/旧PR保護。標準API挙動の確認のみ、旧拒否結合試験の代用不可。候補CI/独立保全/最新main確認後に本人短期Token設定、manual一回。実配備未実施。 [仕様](STAGE_STANDARD_DEPLOY_PROBE.md)。
