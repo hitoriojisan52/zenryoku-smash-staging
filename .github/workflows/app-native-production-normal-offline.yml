@@ -9,6 +9,8 @@ on:
       - 'tests/check-app-native-production-normal-workerd.cjs'
       - 'scripts/app-native-production-normal-deployment.cjs'
       - 'scripts/app-native-production-normal-execution.cjs'
+      - 'tests/check-app-native-production-normal-execution.cjs'
+      - '.github/workflows/app-native-production-normal-closed.yml'
       - 'tests/check-app-native-production-normal-deployment.cjs'
       - '.github/workflows/app-native-production-normal-offline.yml'
 permissions:
@@ -33,6 +35,7 @@ jobs:
           node --check scripts/app-native-production-normal.cjs
           node tests/check-app-native-production-normal.cjs
           node tests/check-app-native-production-normal-deployment.cjs
+          node tests/check-app-native-production-normal-execution.cjs
           node tests/check-app-native-production-target.cjs
           node tests/check-app-native-production-registration-evidence.cjs
           node tests/check-d1-phase38-route-contract.cjs
