@@ -39,5 +39,10 @@ async function fixture(fault){
  await assert.rejects(routeProof([{id:zone,account:{id:other}}],async()=>res([])));
  await assert.rejects(routeProof([{id:zone,account:{id:ACCOUNT}}],async()=>res([{}])));
  assert.equal(await routeProof([],async()=>{throw Error('unexpected')}),'');
+ const fs=require('node:fs'),path=require('node:path');
+ const source=fs.readFileSync(path.join(__dirname,'../scripts/stage-standard-retained-gen93.cjs'),'utf8');
+ const workflow=fs.readFileSync(path.join(__dirname,'../.github/workflows/stage-standard-retained-gen93.yml'),'utf8');
+ assert(!workflow.includes('github.run_number'));assert(source.includes('b.total_count===1&&b.workflow_runs?.length===1'));
+ assert(source.includes("path===W+P||path==='/workers/domains?service='+NAME?meta:editor"));
  console.log('STANDARD_RETAINED_OFFLINE_PASS');
 })().catch(e=>{console.error(e);process.exitCode=1});

@@ -6,7 +6,7 @@ const {collectQuota,verifyCombinedQuota}=require('./app-native-production-initia
 const ACCOUNT='5817f07a73dbb56011012074ce1b11c5';
 const SEED='e35dc951-f3bf-4a14-bb03-4e653471ce4f';
 const W='/workers/workers', S='/workers/scripts/'+NAME, P='?page=1&per_page=100';
-const Z='/zones?account.id='+ACCOUNT+'&page=1&per_page=50';
+const Z='/zones?account.id='+ACCOUNT+'&page=1&per_page=50&type=full,partial,secondary,internal';
 const stop=c=>{throw Error('STANDARD_RETAINED_'+c)};
 const need=(ok,c)=>{if(!ok)stop(c)};
 const hex=x=>typeof x==='string'&&/^[a-f0-9]{32}$/.test(x);
@@ -14,7 +14,7 @@ const uuid=x=>typeof x==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}
 const empty=x=>Array.isArray(x)&&x.length===0;
 const unique=(a,key)=>new Set(a.map(x=>x[key])).size===a.length;
 const sorted=a=>JSON.stringify(a.map(x=>[x.id,x.name]).sort());
-function routeProof(zones, routes){
+async function routeProof(zones, routes){
  need(Array.isArray(zones)&&zones.length<=50&&zones.every(z=>hex(z?.id)&&z.account?.id===ACCOUNT)&&unique(zones,'id'),'ZONE_INVENTORY');
  return (async()=>{
   for(const z of zones){
@@ -82,7 +82,7 @@ async function retained({read,zoneRead,upload,content,authorize,report=()=>{}}){
 async function main(){
  const e=process.env, repo='hitoriojisan52/zenryoku-smash-staging', sha=e.GITHUB_SHA;
  const validToken=x=>/^\S{20,500}$/.test(x||'');
- need(e.GITHUB_ACTIONS==='true'&&e.GITHUB_REPOSITORY===repo&&e.GITHUB_REF==='refs/heads/main'&&e.GITHUB_EVENT_NAME==='workflow_dispatch'&&e.GITHUB_ACTOR_ID==='357278270'&&e.GITHUB_RUN_NUMBER==='1'&&e.GITHUB_RUN_ATTEMPT==='1'&&/^[a-f0-9]{40}$/.test(sha||'')&&e.ZS_STANDARD_EXPECTED_SHA===sha&&e.ZS_STANDARD_FREE_CONFIRMED==='true'&&e.ZS_STANDARD_SCOPE_CONFIRMED==='true'&&e.ZS_APP_STAGE_ACCOUNT_ID===ACCOUNT,'AUTHORIZATION');
+ need(e.GITHUB_ACTIONS==='true'&&e.GITHUB_REPOSITORY===repo&&e.GITHUB_REF==='refs/heads/main'&&e.GITHUB_EVENT_NAME==='workflow_dispatch'&&e.GITHUB_ACTOR_ID==='357278270'&&e.GITHUB_RUN_ATTEMPT==='1'&&/^[a-f0-9]{40}$/.test(sha||'')&&e.ZS_STANDARD_EXPECTED_SHA===sha&&e.ZS_STANDARD_FREE_CONFIRMED==='true'&&e.ZS_STANDARD_SCOPE_CONFIRMED==='true'&&e.ZS_APP_STAGE_ACCOUNT_ID===ACCOUNT,'AUTHORIZATION');
  const meta=e.ZS_STAGE_STANDARD_METADATA_TOKEN, editor=e.ZS_STAGE_STANDARD_EDITOR_TOKEN, zone=e.ZS_STAGE_STANDARD_ZONE_TOKEN;
  need([meta,editor,zone,e.ZS_APP_STAGE_ANALYTICS_TOKEN,e.GITHUB_TOKEN].every(validToken)&&new Set([meta,editor,zone]).size===3,'CONFIG');
  const {execFileSync}=require('node:child_process');
@@ -92,6 +92,14 @@ async function main(){
  need(prior.ok,'PRIOR_RUN');
  const jobs=await prior.json();
  need(jobs.total_count===2&&jobs.jobs?.length===2&&jobs.jobs.some(j=>j.id===145495896172&&j.conclusion==='success')&&jobs.jobs.some(j=>j.id===145495941414&&j.conclusion==='failure'),'PRIOR_RUN');
+ const runId=Number(e.GITHUB_RUN_ID);
+ need(Number.isSafeInteger(runId)&&runId>0,'RUN_ID');
+ const oneManual=async()=>{
+  const r=await fetch('https://api.github.com/repos/'+repo+'/actions/workflows/stage-standard-retained-gen93.yml/runs?event=workflow_dispatch&per_page=100',{headers:{authorization:'Bearer '+e.GITHUB_TOKEN,accept:'application/vnd.github+json'},redirect:'error',signal:AbortSignal.timeout(15000)});
+  need(r.ok,'RUN_HISTORY');const b=await r.json();
+  need(b.total_count===1&&b.workflow_runs?.length===1&&b.workflow_runs[0].id===runId&&b.workflow_runs[0].head_sha===sha&&b.workflow_runs[0].run_attempt===1,'RUN_HISTORY');
+ };
+ await oneManual();
  let calls=0, attempted=false, zonesCount=0;
  const request=async(method,path,token,body)=>{
   need(++calls<=32,'MANAGEMENT_BUDGET');
@@ -106,10 +114,10 @@ async function main(){
   const r=await request(method,path,token,body);let b;try{b=await r.json()}catch{stop(method==='PUT'?'RESULT_UNKNOWN_NO_RETRY':'READ_FAILED')}
   need(b?.success===true&&Object.hasOwn(b,'result'),'API_RESULT');return b;
  };
- const read=path=>json('GET',path,meta);
+ const read=path=>json('GET',path,path===W+P||path==='/workers/domains?service='+NAME?meta:editor);
  const zoneRead=async path=>{const b=await json('GET',path,zone);if(path===Z)zonesCount=b.result?.length??99;return b};
  const result=await retained({read,zoneRead,
-  authorize:async()=>{need(!attempted&&proveMain(),'MAIN_CHANGED');const q=await collectQuota({account:ACCOUNT,token:e.ZS_APP_STAGE_ANALYTICS_TOKEN});verifyCombinedQuota(q);need(calls+14+zonesCount<=32&&proveMain(),'MANAGEMENT_BUDGET_OR_MAIN');},
+  authorize:async()=>{need(!attempted&&proveMain(),'MAIN_CHANGED');await oneManual();const q=await collectQuota({account:ACCOUNT,token:e.ZS_APP_STAGE_ANALYTICS_TOKEN});verifyCombinedQuota(q);need(calls+14+zonesCount<=32&&proveMain(),'MANAGEMENT_BUDGET_OR_MAIN');},
   upload:async(path,body)=>{need(!attempted&&path===S&&proveMain(),'UPLOAD_SCOPE');attempted=true;return json('PUT',S,editor,body)},
   content:path=>request('GET',path,editor),
   report:s=>console.log('STANDARD_RETAINED_'+s)});

@@ -39,7 +39,7 @@ jobs:
       - run: node tests/check-stage-standard-deploy-probe.cjs
   stage-only:
     needs: offline
-    if: github.event_name == 'workflow_dispatch' && github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.ref == 'refs/heads/main' && github.actor_id == '357278270' && github.run_attempt == '1' && github.run_number == '1' && inputs.expected_sha == github.sha && inputs.free_confirmed && inputs.scope_confirmed
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.ref == 'refs/heads/main' && github.actor_id == '357278270' && github.run_attempt == '1' && inputs.expected_sha == github.sha && inputs.free_confirmed && inputs.scope_confirmed
     runs-on: ubuntu-latest
     timeout-minutes: 5
     environment: app-native-business-stage
