@@ -184,7 +184,7 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
     }
     if(url.startsWith(root+'zones?'))return reply([],{page:1,count:0,total_count:0,total_pages:0});
     const p=url.slice(prefix.length),wid=variant==='target'?'e'.repeat(32):workerId;
-    const w={name:spec.worker,id:wid,deployed_on:activeDeployment?new Date(now).toISOString():current&&!versionOnly?'deployed':null,subdomain:{enabled:variant==='public'||routeOn||variant==='standard-initial-read-post-drift'&&sql===2,previews_enabled:false},observability:{enabled:variant==='observability'},logpush:false},d={name:spec.database,uuid:databaseId,num_tables:59},page={page:1,count:1,total_count:1};
+    const w={name:spec.worker,id:wid,deployed_on:activeDeployment?activeDeployment.created_on:current&&!versionOnly?'deployed':null,subdomain:{enabled:variant==='public'||routeOn||variant==='standard-initial-read-post-drift'&&sql===2,previews_enabled:false},observability:{enabled:variant==='observability'},logpush:false},d={name:spec.database,uuid:databaseId,num_tables:59},page={page:1,count:1,total_count:1};
     if(method==='POST'&&p==='/workers/workers/'+wid+'/versions?deploy=false'){
      assert.equal(versionOnly,true);versionPosts++;assert.equal(permitReads,2);
      const body=JSON.parse(o.body);assert.equal(body.cache_options.enabled,false);assert.equal(body.bindings.find(b=>b.name==='APP_NATIVE_BUSINESS_ENABLED').text,'false');
@@ -192,7 +192,7 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
      current=body;if(variant==='lost'||variant==='recover-lost'&&phase>0)throw Error('unknown');return reply({id:variant==='bad-ack'?'invalid':versionId});
     }
     if(method==='PATCH'){
-     assert.equal(p,'/workers/workers/'+wid);assert.equal(permitReads,2);
+     assert.equal(p,'/workers/workers/'+wid);assert.equal(permitReads,standard&&initial&&phase===1?7:2);
      const pubPhase=standard?1:variant.startsWith('recover-')?3:2;
      const body=JSON.parse(o.body);assert.deepEqual(body,{subdomain:{enabled:phase===pubPhase,previews_enabled:false}});
      assert.ok(phase===pubPhase||phase===pubPhase+1);if(phase===pubPhase)publicationPosts++;else closurePosts++;
@@ -213,7 +213,7 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
     }
     if(method==='PUT'){
      assert.equal(versionOnly,false);
-     puts++;assert.equal(p,'/workers/scripts/'+spec.worker);assert.equal(permitReads,2);
+     puts++;assert.equal(p,'/workers/scripts/'+spec.worker);assert.equal(permitReads,standard&&initial?7:2);
      const metadata=JSON.parse(await o.body.get('metadata').text()),modules={};
      for(const [k,v] of o.body.entries())if(k!=='metadata')modules[k]=await v.text();
      assert.equal(metadata.bindings.find(x=>x.name==='APP_NATIVE_BUSINESS_ENABLED').text,'false');
@@ -261,7 +261,7 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
      const old=p.includes('/'+firstVersionId+'?'),pack=old?oldPack:{...current,main:current.metadata.main_module};
      const meta=pack.metadata,bindings=meta.bindings.map(({text,...b})=>b.type==='secret_text'?b:{...b,...(text!==undefined?{text}:{})});
      if(old&&variant==='standard-retained-drift')bindings.find(b=>b.name==='APP_NATIVE_BUSINESS_ENABLED').text='true';
-     return reply({id:old?firstVersionId:versionId,number:old?2:3,urls:[],created_on:new Date(old?retainedPin.from*1000:now).toISOString(),main_module:meta.main_module,compatibility_date:meta.compatibility_date,cache_options:{enabled:false},bindings,modules:Object.entries(pack.modules).map(([name,source])=>({name,content_type:'application/javascript+module',content_base64:Buffer.from(source).toString('base64')}))});
+     return reply({id:old?firstVersionId:versionId,number:old?2:3,urls:[],created_on:old?new Date(retainedPin.from*1000).toISOString():activeDeployment.created_on,main_module:meta.main_module,compatibility_date:meta.compatibility_date,cache_options:{enabled:false},bindings,modules:Object.entries(pack.modules).map(([name,source])=>({name,content_type:'application/javascript+module',content_base64:Buffer.from(source).toString('base64')}))});
     }
     if(p==='/workers/workers/'+wid+'/versions/'+versionId+'?include=modules'||previous&&p==='/workers/workers/'+wid+'/versions/'+firstVersionId+'?include=modules'){
      assert.equal(versionOnly,true);versionReads++;const old=previous&&p.endsWith('/'+firstVersionId+'?include=modules'),body=old?previous:current;
@@ -326,8 +326,8 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
       const r=await exec();eq(r.state,'standard-closed-deployment-verified');eq(r.publicationAllowed,false);eq(r.standardWitness.retainedVersionHash,retainedPin.hash);eq(puts,1);eq(sql,2);eq(analytics,2);eq(routeOn,false);
       await reject(exec,/REPEAT_NO_RETRY/);
       const witnessRecord=id+20;
-      priorRuns.set(runId,{...run,actor:user,status:'completed',conclusion:'success',display_title:'ZS production standard-closed-upload',updated_at:new Date(now).toISOString()});
-      priorComments.set(witnessRecord,{...comment,id:witnessRecord,created_at:new Date(now+1000).toISOString(),updated_at:new Date(now+1000).toISOString(),body:JSON.stringify(r.standardWitness)});
+      priorRuns.set(runId,{...run,actor:user,status:'completed',conclusion:'success',display_title:'ZS production standard-closed-upload',updated_at:new Date(clockNow).toISOString()});
+      priorComments.set(witnessRecord,{...comment,id:witnessRecord,created_at:new Date(clockNow+1000).toISOString(),updated_at:new Date(clockNow+1000).toISOString(),body:JSON.stringify(r.standardWitness)});
       const argsFor=(p,op,a,recordId,extra={})=>{
        phase=p;currentPermitId=recordId;permitReads=0;
        selectedComment={...comment,id:recordId,body:JSON.stringify({...permit,operation:op,approval:a,runNumber:runNumber+p})};
