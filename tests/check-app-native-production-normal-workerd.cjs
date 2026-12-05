@@ -1,0 +1,43 @@
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),http=require('node:http'),{spawn}=require('node:child_process'),{once}=require('node:events'),{setTimeout:delay}=require('node:timers/promises');
+const {spec}=require('../scripts/app-native-production-target.cjs');
+const {bindingPlan,materializeBundle,expectedRetained,closedFlag}=require('../scripts/app-native-production-normal-package.cjs');
+const {uploadForm}=require('../scripts/app-native-production-initialization-transport.cjs');
+const root=path.resolve(__dirname,'..'),input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',origin:spec.origin,loginChannelId:'9000000001',messagingChannelId:'9000000002',fullLiffId:'9000000001-AbCd1234',receiptDeploymentId:'fixture-production-gas-deployment',receiptFolderId:'fixture-production-folder',protected:{accountIds:['c'.repeat(32)],databaseIds:['bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'],origins:['https://zenryoku-smash-app-native-business-stage.fictional.workers.dev'],channelIds:['2012602642','2012771887','2012782629','2012596717'],liffIds:['2012771887-50YzlwL5'],receiptDeploymentIds:['fixture-protected-gas-deployment'],receiptFolderIds:['fixture-protected-folder']}};
+const secret={seed:'s'.repeat(64),lineSecret:'l'.repeat(32)};
+function request(socketPath,p,method='GET'){return new Promise((resolve,reject)=>{const req=http.request({socketPath,path:p,method,headers:{host:new URL(spec.origin).host},timeout:5000},res=>{let body='';res.setEncoding('utf8');res.on('data',s=>{body+=s;if(body.length>16384)req.destroy(Error('response too large'))});res.on('end',()=>resolve({status:res.statusCode,body}));res.on('error',reject)});req.on('timeout',()=>req.destroy(Error('local timeout')));req.on('error',reject);req.end(method==='POST'?'{}':undefined)})}
+(async()=>{
+ const deps=process.env.ZS_OFFLINE_RUNTIME_DIR,tmp=fs.mkdtempSync(path.join(os.tmpdir(),'zs-normal-runtime-'));let child,exited,stderr='';
+ try{
+  const plan=bindingPlan(input,secret),init=require('../scripts/app-native-production-initialization-package.cjs').prepareInitializationPackage({input,line:{loginChannelId:input.loginChannelId,messagingChannelId:input.messagingChannelId,loginProviderId:'9000000003',messagingProviderId:'9000000003',loginAppType:'web',callback:spec.origin+'/d1-app/v1/auth/callback',ownerIdSource:'production-login-channel-basic-settings',protectedProviderIds:['2005805063']},ownerLineUserId:'U'+'1'.repeat(32),...secret,mode:'active',from:1796428800,until:1796430600,now:1796428800000,read:p=>fs.readFileSync(path.join(root,p),'utf8')});
+  for(const name of ['APP_NATIVE_AUTH_KEY_HEX','APP_NATIVE_AUDIT_HMAC_KEY','APP_NATIVE_LINE_CHANNEL_SECRET'])assert.equal(plan.bindings.find(b=>b.name===name).text,init.metadata.bindings.find(b=>b.name===name).text);
+  assert.ok(!plan.bindings.some(b=>expectedRetained.includes(b.name)));assert.equal(plan.bindings.find(b=>b.name===closedFlag).text,'false');assert.equal(plan.deploymentAllowed,false);
+  const pack=materializeBundle({input,root,dir:tmp,runtimeDir:deps,builtAt:'2026-12-05T00:00:00.000Z',pdfDist:process.env.ZS_RECEIPT_PDF_DIST});
+  assert.ok(pack.bytes<64*1024*1024&&pack.pdf.count>=100&&pack.assets>=180&&!pack.pdf.uploadAllowed);
+  assert.equal(pack.pdf.config.run_worker_first,true);
+  assert.equal(plan.bindings.filter(b=>b.type==='assets'&&b.name==='APP_NATIVE_PDF_ASSETS').length,1);
+  const metadata={main_module:pack.main,compatibility_date:'2026-11-24',observability:{enabled:false},bindings:plan.bindings};
+  const body=await new Response(uploadForm({...pack,metadata})).formData();
+  assert.deepEqual(JSON.parse(await body.get('metadata').text()),metadata);assert.equal(body.get(pack.main).name,pack.main);assert.equal(await body.get(pack.main).text(),pack.modules[pack.main]);
+  const file=path.join(tmp,pack.main);fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,pack.modules[pack.main]);
+  // Execute the exact bundled module with a trap asset service. A closed
+  // request must never call it, even when the path exactly matches the manifest.
+  const actual=(await import(require('node:url').pathToFileURL(file).href)).default;
+  const assetPath='/d1-app/receipt-pdf-6.5.438/build/pdf.mjs';
+  let calls=0;const asset={fetch:async()=>{calls++;return new Response('fixture-pdf')}};
+  const baseEnv={APP_NATIVE_PDF_ASSETS:asset,APP_NATIVE_BFF_ORIGIN:input.origin,ZS_APP_PRODUCTION_REVISION:input.revision,LINE_LOGIN_CHANNEL_ID:input.loginChannelId,APP_NATIVE_SETUP_ENABLED:'false'};
+  const pdfRequest=new Request(input.origin+assetPath);
+  assert.equal((await actual.fetch(pdfRequest,{...baseEnv,[closedFlag]:'false'},{})).status,503);
+  assert.equal((await actual.fetch(pdfRequest,{...baseEnv,[closedFlag]:'true',LINE_LOGIN_CHANNEL_ID:'wrong'},{})).status,503);
+  assert.equal((await actual.fetch(new Request(input.origin+assetPath,{method:'POST'}),{...baseEnv,[closedFlag]:'true'},{})).status,503);
+  assert.equal(calls,0);
+  assert.equal(await (await actual.fetch(pdfRequest,{...baseEnv,[closedFlag]:'true'},{})).text(),'fixture-pdf');assert.equal(calls,1);
+  const socketPath=path.join(tmp,'runtime.sock'),conf=path.join(tmp,'runtime.capnp');
+  fs.writeFileSync(conf,'using Workerd = import "/workerd/workerd.capnp";\nconst config :Workerd.Config = (services = [(name = "main", worker = (modules = [(name = '+JSON.stringify(pack.main)+', esModule = embed '+JSON.stringify(pack.main)+')], compatibilityDate = "2026-11-24", globalOutbound = "internet")), (name = "internet", network = (allow = []))], sockets = [(name = "http", address = '+JSON.stringify('unix:'+socketPath)+', http = (), service = "main")]);\n');
+  child=spawn(path.join(deps,'node_modules','.bin','workerd'),['serve',conf,'config'],{cwd:tmp,env:{PATH:process.env.PATH,HOME:tmp,LANG:'C.UTF-8'},stdio:['ignore','ignore','pipe']});child.stderr.setEncoding('utf8');child.stderr.on('data',s=>{stderr=(stderr+s).slice(-6000)});exited=once(child,'exit');exited.catch(()=>{});
+  const started=Date.now();while(!fs.existsSync(socketPath)){if(child.exitCode!==null||child.signalCode!==null||Date.now()-started>15000)throw Error('workerd startup failed');await delay(50)}
+  for(const p of ['/d1-app/','/d1-app/liff/','/d1-app/v1/health','/d1-app/v1/setup/admin','/d1-app/v1/line/webhook','/d1-app/receipt-pdf-6.5.438/build/pdf.mjs']){const r=await request(socketPath,p,p.includes('/setup/')||p.includes('/line/')?'POST':'GET');assert.equal(r.status,503);assert.equal(JSON.parse(r.body).error,'production_not_approved')}
+  console.log('GEN129 exact single-module Wrangler dry-run + workerd closed HTTP PASS bytes='+pack.bytes+' gzip='+pack.gzipBytes+' UI-assets='+pack.assets+' PDF-assets='+pack.pdf.count+' bindings='+plan.bindings.length+' retained-bootstrap-inert=2');
+ }catch(e){if(stderr)console.error(stderr);throw e}
+ finally{if(child&&child.exitCode===null&&child.signalCode===null){child.kill('SIGTERM');await Promise.race([exited.catch(()=>{}),delay(1000)]);if(child.exitCode===null&&child.signalCode===null){child.kill('SIGKILL');await exited.catch(()=>{})}}fs.rmSync(tmp,{recursive:true,force:true})}
+})().catch(e=>{console.error(e);process.exitCode=1});
