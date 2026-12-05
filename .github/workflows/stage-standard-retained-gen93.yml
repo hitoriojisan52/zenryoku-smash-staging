@@ -1,0 +1,65 @@
+name: Retained isolated stage standard deployment (GEN93)
+on:
+  pull_request:
+    paths:
+      - 'scripts/stage-standard-retained-gen93.cjs'
+      - 'tests/check-stage-standard-retained-gen93.cjs'
+      - '.github/workflows/stage-standard-retained-gen93.yml'
+  workflow_dispatch:
+    inputs:
+      expected_sha:
+        description: Exact current main SHA
+        required: true
+        type: string
+      free_confirmed:
+        description: Confirm free stage account
+        required: true
+        type: boolean
+        default: false
+      scope_confirmed:
+        description: Confirm fixed Worker Editor and account-wide read-only metadata / all zone read scopes only
+        required: true
+        type: boolean
+        default: false
+permissions:
+  contents: read
+  actions: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node tests/check-stage-standard-retained-gen93.cjs
+      - run: node tests/check-stage-standard-deploy-probe.cjs
+  stage-only:
+    needs: offline
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.ref == 'refs/heads/main' && github.actor_id == '357278270' && github.run_attempt == '1' && github.run_number == '1' && inputs.expected_sha == github.sha && inputs.free_confirmed && inputs.scope_confirmed
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: app-native-business-stage
+    concurrency:
+      group: app-native-business-stage
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Retained fixture only
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ZS_STANDARD_EXPECTED_SHA: ${{ inputs.expected_sha }}
+          ZS_STANDARD_FREE_CONFIRMED: ${{ inputs.free_confirmed }}
+          ZS_STANDARD_SCOPE_CONFIRMED: ${{ inputs.scope_confirmed }}
+          ZS_APP_STAGE_ACCOUNT_ID: ${{ vars.ZS_APP_STAGE_ACCOUNT_ID }}
+          ZS_APP_STAGE_ANALYTICS_TOKEN: ${{ secrets.ZS_APP_STAGE_ANALYTICS_TOKEN }}
+          ZS_STAGE_STANDARD_METADATA_TOKEN: ${{ secrets.ZS_STAGE_STANDARD_METADATA_TOKEN }}
+          ZS_STAGE_STANDARD_EDITOR_TOKEN: ${{ secrets.ZS_STAGE_STANDARD_EDITOR_TOKEN }}
+          ZS_STAGE_STANDARD_ZONE_TOKEN: ${{ secrets.ZS_STAGE_STANDARD_ZONE_TOKEN }}
+        run: node scripts/stage-standard-retained-gen93.cjs
