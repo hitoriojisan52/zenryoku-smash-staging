@@ -78,6 +78,29 @@
   }
   controls();
  }
+ function googleCalendarUrl(p){
+  const utc=t=>new Date(p.date+'T'+t+':00+09:00').toISOString().replace(/[-:]/g,'').replace('.000','');
+  const params={action:'TEMPLATE',text:'全力☆スマッシュ 練習',dates:utc(p.startTime)+'/'+utc(p.endTime),stz:'Asia/Tokyo',etz:'Asia/Tokyo',location:p.place,details:p.remark};
+  return 'https://calendar.google.com/calendar/r/eventedit?'+Object.entries(params).map(([k,v])=>k+'='+encodeURIComponent(v)).join('&');
+ }
+ function calendarFinalRow(card,detail,p,ended){
+  if(ended){card.append(detail);return;}
+  const row=node('div','attendance-calendar-final-row'),link=node('a','attendance-calendar-link','📅 スケジュール連携'),snapshot=calendar;
+  const url=googleCalendarUrl(p);
+  link.setAttribute('href',url);link.setAttribute('target','_blank');link.setAttribute('rel','noopener noreferrer');link.setAttribute('referrerpolicy','no-referrer');
+  link.setAttribute('aria-label',window.SMDate.date(p.date)+' スケジュール連携（Googleカレンダー）');
+  link.addEventListener('click',e=>{
+   if(closed||busy||!calendarMode||calendar!==snapshot){e.preventDefault();return;}
+   const now=Date.parse(calendar.asOf)+Math.max(0,Date.now()-calendarReceivedAt);
+   if(Date.parse(p.date+'T'+p.endTime+':00+09:00')<=now){e.preventDefault();renderCalendar();return;}
+   const sdk=window.liff;
+   if(sdk?.isInClient?.()&&typeof sdk.openWindow==='function'){
+    e.preventDefault();
+    try{sdk.openWindow({url,external:true});}catch{setStatus('warning','Googleカレンダーを開けませんでした。もう一度お試しください。');}
+   }
+  });
+  row.append(detail,link);card.append(row);
+ }
  function renderCalendar(){
   form.append(editor);editor.hidden=true;cards.replaceChildren();headers.length=0;openCard=null;
   $('attendanceSummary').textContent='📅 日程確認';calendarToggle.textContent='↩ 戻る';$('attendanceCalendarMonths').hidden=false;
@@ -96,7 +119,11 @@
    const top=node('div','attendance-card-top');top.append(node('strong','attendance-date','📅 '+window.SMDate.date(p.date)));
    if(ended)top.append(node('span','attendance-badge ended','終了'));
    top.append(node('span','attendance-detail attendance-time','🕒 '+p.startTime.replace(/^0/,'')+'～'+p.endTime.replace(/^0/,'')+'('+p.hours+'h)'));
-   card.append(top,node('span','attendance-detail','📍 '+p.place));if(p.remark)card.append(node('span','attendance-detail','📝 '+p.remark));cards.append(card);
+   card.append(top);
+   const place=node('span','attendance-detail','📍 '+p.place);
+   if(p.remark){card.append(place);calendarFinalRow(card,node('span','attendance-detail','📝 '+p.remark),p,ended);}
+   else calendarFinalRow(card,place,p,ended);
+   cards.append(card);
   }
   if(!rows.length)cards.append(node('p','attendance-hint','対象月の練習日程はありません。'));
   controls();

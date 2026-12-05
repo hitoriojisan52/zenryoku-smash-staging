@@ -80,3 +80,11 @@
 .attendance-badge.ended{background:#dce4eb;color:#4b5f6d;border:1px solid #c4d0da}
 body[data-sky-theme] .attendance-header .attendance-header-actions{flex-wrap:nowrap}
 @media(max-width:380px){.attendance-summary-heading{gap:5px}.attendance-summary-heading #attendanceSummary{font-size:14px}.attendance-summary-heading #attendanceCalendarToggle{font-size:13px;padding-inline:7px}.attendance-calendar-months button{font-size:12px;padding-inline:5px}}
+
+/* Calendar navigation is a link styled as a compact button, not a new card row. */
+.attendance-calendar-final-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:4px 8px;min-width:0}
+.attendance-calendar-final-row .attendance-detail{min-width:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.attendance-shell .attendance-calendar-link{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;min-height:30px;padding:3px 7px;border:1px solid #aac8dc;border-radius:8px;background:#eaf8ff;color:var(--sky-blue,#1565a8);font-size:12px;font-weight:700;line-height:1.35;text-decoration:none;white-space:nowrap}
+.attendance-shell .attendance-calendar-link:focus-visible{outline:3px solid var(--ui-blue,#1976d2);outline-offset:2px}
+.attendance-shell .attendance-calendar-link:active{background:#d6edfc}
+@media(max-width:340px){.attendance-calendar-final-row{column-gap:5px}.attendance-shell .attendance-calendar-link{font-size:11px;padding-inline:5px}}
