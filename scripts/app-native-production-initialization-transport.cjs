@@ -225,16 +225,28 @@ function createTransport(env,mode,{fetcher=fetch,proveMain,authorizeMutation,rea
  };
  const url='https://api.cloudflare.com/client/v4/accounts/'+c.account;
  const assertMain=async()=>{if(!await proveMain(c.revision))fail('MAIN_CHANGED')};
+ // Only bounded, non-secret provider error codes are emitted; never error
+ // messages, response bodies, request content or credential values.
+ const standardUploadResponse=(method,p)=>mode==='standard'&&method==='PUT'&&p===script;
+ const reportUploadEnvelope=v=>{
+  const success=v?.success===true?'true':v?.success===false?'false':'invalid';
+  const errorCodes=Array.isArray(v?.errors)?v.errors.slice(0,8).map(e=>e?.code).filter(n=>Number.isSafeInteger(n)&&n>=1&&n<=9999999):[];
+  report('STANDARD_UPLOAD_API_ENVELOPE',{success,errorCodes});
+ };
  async function request(method,p,body,form=false){
   const write=method!=='GET';let r;
   try{r=await fetcher(url+p,{method,redirect:'manual',headers:{authorization:'Bearer '+c.token,...(form?{}:{accept:'application/json',...(body?{'content-type':'application/json'}:{})})},...(body?{body:form?body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(write?60000:15000)})}
   catch{fail(write?'RESULT_UNKNOWN_NO_RETRY':'READ_UNAVAILABLE')}
-  if(!r.ok||r.redirected)fail(write?'RESULT_UNKNOWN_NO_RETRY':'READ_UNAVAILABLE');
+  if(!r.ok||r.redirected){
+   if(standardUploadResponse(method,p)&&r.redirected===false){try{reportUploadEnvelope(await r.json())}catch{report('STANDARD_UPLOAD_API_RESPONSE_INVALID');}}
+   fail(write?'RESULT_UNKNOWN_NO_RETRY':'READ_UNAVAILABLE');
+  }
   return r;
  }
  async function json(method,p,body,form=false){
   const r=await request(method,p,body,form);let v;
-  try{v=await r.json()}catch{fail(method==='GET'?'READ_UNAVAILABLE':'RESULT_UNKNOWN_NO_RETRY')}
+  try{v=await r.json()}catch{if(standardUploadResponse(method,p))report('STANDARD_UPLOAD_API_RESPONSE_INVALID');fail(method==='GET'?'READ_UNAVAILABLE':'RESULT_UNKNOWN_NO_RETRY')}
+  if(standardUploadResponse(method,p))reportUploadEnvelope(v);
   if(v?.success!==true||!Object.hasOwn(v,'result'))fail(method==='GET'?'READ_UNAVAILABLE':'RESULT_UNKNOWN_NO_RETRY');
   return v;
  }

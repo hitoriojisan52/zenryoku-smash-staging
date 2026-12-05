@@ -37,6 +37,7 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
  eq(safePhase('STANDARD_UPLOAD_PRECHECK_STOP',{reason:'private'}),'PRODUCTION_INIT_PHASE STANDARD_UPLOAD_PRECHECK_STOP');
  eq(safePhase('STANDARD_UPLOAD_HTTP_RESULT',{status:403,body:'private'}),'PRODUCTION_INIT_PHASE STANDARD_UPLOAD_HTTP_RESULT {"status":403}');
  eq(safePhase('STANDARD_UPLOAD_HTTP_DISPATCH',{secret:'private'}),'PRODUCTION_INIT_PHASE STANDARD_UPLOAD_HTTP_DISPATCH');
+ eq(safePhase('STANDARD_UPLOAD_API_ENVELOPE',{success:'false',errorCodes:[10000,'secret',-1,10021],message:'private'}),'PRODUCTION_INIT_PHASE STANDARD_UPLOAD_API_ENVELOPE {"success":"false","errorCodes":[10000,10021]}');
  eq(safePhase('STANDARD_INITIAL_SQL_DISPATCH',{batch:1,token:'private'}),'PRODUCTION_INIT_PHASE STANDARD_INITIAL_SQL_DISPATCH {"batch":1}');
  eq(safePhase('STANDARD_INITIAL_SQL_HTTP_RESULT',{batch:2,status:403,body:'private'}),'PRODUCTION_INIT_PHASE STANDARD_INITIAL_SQL_HTTP_RESULT {"batch":2,"status":403}');
  eq(safePhase('STANDARD_INITIAL_SQL_HTTP_RESULT',{batch:3,status:'private',body:'private'}),'PRODUCTION_INIT_PHASE STANDARD_INITIAL_SQL_HTTP_RESULT');
@@ -235,7 +236,9 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
      for(const [k,v] of o.body.entries())if(k!=='metadata')modules[k]=await v.text();
      assert.equal(metadata.bindings.find(x=>x.name==='APP_NATIVE_BUSINESS_ENABLED').text,'false');
      current={metadata,modules};
-     if(standard){activeDeployment={id:'cccccccc-cccc-cccc-cccc-cccccccccccc',strategy:'percentage',versions:[{version_id:versionId,percentage:100}],created_on:new Date(clockNow).toISOString()};if(['standard-lost','standard-initial-upload-lost'].includes(variant))throw Error('unknown')}
+     if(standard){
+      if(variant==='standard-initial-upload-http-403'||variant==='standard-initial-upload-error-envelope'){current=null;return new Response(JSON.stringify({success:false,errors:[{code:10000,message:'private diagnostic'}]}),{status:variant.endsWith('403')?403:200});}
+      activeDeployment={id:'cccccccc-cccc-cccc-cccc-cccccccccccc',strategy:'percentage',versions:[{version_id:versionId,percentage:100}],created_on:new Date(clockNow).toISOString()};if(['standard-lost','standard-initial-upload-lost'].includes(variant))throw Error('unknown')}
      if(variant==='lost')throw Error('unknown');return reply({id:spec.worker});
     }
     if(method==='POST'&&p==='/workers/scripts/'+spec.worker+'/deployments'){
@@ -259,7 +262,7 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
       clockNow+=variant==='standard-initial-read-short-rate-expired'&&sql===1?1100:50;
       return new Response(JSON.stringify({success:true,result:[w],result_info:page}),{headers:{ratelimit:'"default";r=1100;t=1','ratelimit-policy':'"default";q=1200;w=300'}});
      }
-      return reply([w],page,(variant==='standard-initial-read-refresh-missing'||variant==='standard-initial-upload-rest-missing')&&analytics===2&&sql<2);
+      return reply([w],page,((variant==='standard-initial-read-refresh-missing'||variant==='standard-initial-upload-rest-missing')&&analytics===2&&sql<2)||(variant==='standard-initial-upload-final-rate-missing'&&readPhases.some(x=>x.name==='STANDARD_UPLOAD_INTENT')));
     }
     if(p==='/workers/workers/'+wid)return reply(w);
     if(p==='/pages/projects?page=1&per_page=10')return reply(variant==='initial-pages-present'?[{name:'fixture'}]:[],{page:1,count:0,total_count:0,total_pages:1,per_page:10});
@@ -337,8 +340,21 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
      try{
       const exec=confirmedRunner.createConfirmedStandardClosedExecutor(confirmedArgs(selectedEvent,liveEnv));
       if(variant==='standard-initial-upload-rest-missing'){await reject(exec,/STANDARD_MANAGEMENT_RESERVE/);eq(sql,0);eq(puts,0);eq(publicationPosts,0);await reject(exec,/REPEAT_NO_RETRY/);return;}
-      if(variant==='standard-initial-upload-lost'){
-       await reject(exec,/RESULT_UNKNOWN_NO_RETRY/);eq(puts,1);eq(publicationPosts,0);await reject(exec,/REPEAT_NO_RETRY/);eq(puts,1);return;
+      if(variant==='standard-initial-upload-final-rate-missing'){
+       await reject(exec,/RESULT_UNKNOWN_NO_RETRY/);eq(sql,2);eq(puts,0);eq(publicationPosts,0);
+       eq(readPhases.filter(x=>x.name==='STANDARD_UPLOAD_PRECHECK_STOP').map(x=>x.data),[{reason:'rate_refresh'}]);
+       eq(readPhases.filter(x=>x.name==='STANDARD_UPLOAD_HTTP_DISPATCH').length,0);await reject(exec,/REPEAT_NO_RETRY/);return;
+      }
+      if(['standard-initial-upload-http-403','standard-initial-upload-error-envelope','standard-initial-upload-lost'].includes(variant)){
+       await reject(exec,/RESULT_UNKNOWN_NO_RETRY/);eq(puts,1);eq(publicationPosts,0);
+       eq(readPhases.filter(x=>x.name==='STANDARD_UPLOAD_HTTP_DISPATCH').length,1);
+       if(variant.endsWith('lost')){eq(readPhases.filter(x=>x.name==='STANDARD_UPLOAD_TRANSPORT_FAILURE').length,1);eq(readPhases.filter(x=>x.name==='STANDARD_UPLOAD_HTTP_RESULT').length,0);}
+       else{
+        eq(readPhases.filter(x=>x.name==='STANDARD_UPLOAD_HTTP_RESULT').map(x=>x.data),[{status:variant.endsWith('403')?403:200}]);
+        eq(readPhases.filter(x=>x.name==='STANDARD_UPLOAD_API_ENVELOPE').map(x=>x.data),[{success:'false',errorCodes:[10000]}]);
+       }
+       eq(readPhases.filter(x=>x.name==='STANDARD_UPLOAD_ACK').length,0);
+       await reject(exec,/REPEAT_NO_RETRY/);eq(puts,1);return;
       }
       const r=await exec();eq(r.state,'standard-closed-deployment-verified');eq(r.publicationAllowed,false);eq(r.standardWitness.retainedVersionHash,retainedPin.hash);eq(puts,1);eq(sql,2);eq(analytics,2);eq(routeOn,false);
       await reject(exec,/REPEAT_NO_RETRY/);
@@ -539,6 +555,6 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
  for(const v of ['ok','target','public','line','receipt','no-data','worker-missing','schema','revoked','lost','observability','bad-ack','wrong-inventory','version-url','wrong-permit','activation-lost','activation-wrong-witness'])await exercise(v,true);
  await withInitialFixture(async runner=>{for(const v of ['initial-ok','initial-observed','initial-legacy-list','initial-legacy-list-deployed','initial-pages-present','initial-expired','initial-publication-expired','initial-publication-ack-900','initial-publication-ack-899','initial-publication-ack-expired','recover-ok','recover-legacy-list','ack-legacy-list','recover-early','recover-intervening','recover-lost','recover-twice','recover-late-record','recover-workflow-changed'])await exercise(v,true,runner)});
  for(const v of ['standard-ok','standard-not-ready','standard-expired-ready','standard-no-data','standard-retained-drift','standard-lost','standard-rest-missing','standard-read-ok','standard-read-worker-no-data','standard-read-d1-no-data','standard-read-schema'])await exercise(v);
- await withInitialFixture(async runner=>{for(const v of ['standard-read-ok','standard-read-worker-no-data','standard-read-d1-no-data','standard-read-schema','standard-initial-read-ok','standard-initial-read-both','standard-initial-read-d1','standard-initial-read-worker','standard-initial-read-schema','standard-initial-read-rest-missing','standard-initial-read-denied','standard-initial-read-high','standard-initial-read-row','standard-initial-read-post-drift','standard-initial-read-headerless','standard-initial-read-refresh-missing','standard-initial-read-http-403','standard-initial-read-unknown','standard-initial-read-second-unknown','standard-initial-upload-no-data','standard-initial-upload-observed','standard-initial-upload-lost','standard-initial-upload-publication-high','standard-initial-upload-publication-expired','standard-initial-upload-rest-missing','standard-initial-upload-short-rate','standard-initial-read-short-rate','standard-initial-read-short-rate-expired'])await exercise(v,false,runner)});
+ await withInitialFixture(async runner=>{for(const v of ['standard-read-ok','standard-read-worker-no-data','standard-read-d1-no-data','standard-read-schema','standard-initial-read-ok','standard-initial-read-both','standard-initial-read-d1','standard-initial-read-worker','standard-initial-read-schema','standard-initial-read-rest-missing','standard-initial-read-denied','standard-initial-read-high','standard-initial-read-row','standard-initial-read-post-drift','standard-initial-read-headerless','standard-initial-read-refresh-missing','standard-initial-read-http-403','standard-initial-read-unknown','standard-initial-read-second-unknown','standard-initial-upload-no-data','standard-initial-upload-observed','standard-initial-upload-lost','standard-initial-upload-publication-high','standard-initial-upload-publication-expired','standard-initial-upload-rest-missing','standard-initial-upload-final-rate-missing','standard-initial-upload-http-403','standard-initial-upload-error-envelope','standard-initial-upload-short-rate','standard-initial-read-short-rate','standard-initial-read-short-rate-expired'])await exercise(v,false,runner)});
  console.log('Production closed upload and version executors: '+n+' checks PASS (real adapters + SQLite, simulated HTTP; no live operation)');
 })().catch(e=>{console.error(e);process.exitCode=1});

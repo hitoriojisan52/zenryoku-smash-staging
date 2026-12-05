@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **PROD-RESUME-20261202 GEN112（実診断成功・非配備確定）** — #517 7434756985、run47498167600 success、17GET、残存#2のみ/配備0/公開・preview false、D1書込0。旧run10/許可退役。基準05412e3c、専用 `fix/prod-upload-outcome-gen112`。安全ゲートは維持し標準PUTの拒否・応答不正の非秘密数値コードと送信直前停止/HTTP403/HTTP200拒否/通信例外回帰を追加。旧ログでは根本原因確定不能、新時間窓・配備/公開は別承認/本人ready前停止。CI・独立保全後統合判断。監視停止維持。
+
 - **PROD-RESUME-20261202 GEN111（run10結果不明・管理GET診断）** — #517 7434485031、個別承認7434499974、基準67be4a57、専用 `fix/prod-upload-unknown-gen111`。run47496201417失敗、D1 478/0、PUT intent後ACKなし。送信前停止/HTTP/応答不明の区別未確定、再送禁止。既存REST budget/対象pin/旧#2照合・完全版/配備/route/zone/Pages inventory、GETのみ20回以内。#2のみ/#3未配備/#3配備の分類、公開・成功witness生成なし、最新main/owner/個別permit/共有排他。CI・独立保全後のみ統合、現物診断まで配備/公開停止。旧47 GAS_ONLY、監視停止維持。
 
 - **PROD-RESUME-20261202 GEN107（標準非公開配備の手動入口候補）** — 基準8e328bb6、専用 `fix/prod-standard-dispatch-gen107`、#517 7433775067。既存標準実行器・個別permit/owner_ready/次回公開と閉鎖permit・証跡を手動Environment workflowへ結線。通常NO_DATA・初回限定例外・60call/期限/排他・旧47 GAS_ONLY維持。候補CI・独立保全・品質評価・最新main照合後のみ統合判断。実本番配備/permit発行/初期化窓開始なし、本人準備と個別承認前停止。[仕様](APP_NATIVE_PRODUCTION_STANDARD_GEN97.md)。
