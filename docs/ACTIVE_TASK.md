@@ -1,5 +1,6 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **PROD-RESUME-20261202 GEN97（標準配備候補・残存#2保持）** — GEN85 A/B/C承認7428431833、GEN96成功7430628084/引継ぎ7431136339。基準 `232717bf`、専用 `fix/prod-standard-retained-gen97`。既存transportの標準PUT/対象・route・binding/内容照合を再利用し、残存#2→#2/#3・閉鎖・単回・通常quota・準備後30分窓を追加。候補模擬回帰、実行器/permit/公開閉鎖witness結線・CI/独立評価/保全は別判定。本番実行不可、旧Draft929/937保全、旧47 GAS_ONLY・非移行、監視paused維持。[候補](APP_NATIVE_PRODUCTION_STANDARD_GEN97.md)。
 - **GEN95（固定初期版のbindings明示証拠候補）** — GEN94 run47469607662成功、bindingsのみ欠落、コード完全一致・配備/secret空。#517 GEN95 7430575530。基準432ddcfe、専用 test/stage-standard-binding-proof-gen95。欠落は空扱いせず、同一版ID/番号の公式別GET resources.bindings明示空配列のみ代替証拠。その他既存条件維持、最大32管理call・fresh quota・排他・最新main・固定資源・旧run再送なし。標準PUT未実施、候補CI/保全/最新main確認後のみ統合、実環境未実行、本番不変。
 
 - **GEN94（固定初期版の読取分類・承認済）** — #517 comment7430398943、GEN93 run47468446882 は全zone/routes照合通過後 VERSION_READBACK 停止、標準PUT未開始。基準4b992e5e、専用 test/stage-standard-version-read-gen94。既存固定seedのみ、既存2資格情報、管理GET最大6、旧失敗run/初回manual/最新main/共有排他、固定項目の一致/欠落/null/型不正/不一致のみ、原文非出力。配備/SQL/Worker実行/削除/権限変更なし。CI/独立保全/最新main後のみ統合し本人手動診断を一回。診断成功≠配備成功。旧run再送禁止・本番保護。

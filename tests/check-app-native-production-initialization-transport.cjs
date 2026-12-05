@@ -4,7 +4,7 @@ const {spec}=require('../scripts/app-native-production-target.cjs');
 const {closedPackage,buildVersionWitness,buildActivationWitness,deploymentCommitment}=require('../scripts/app-native-production-initialization-package.cjs');
 const {targetCommitment}=require('../scripts/app-native-production-initialization-execution.cjs');
 const {createHash}=require('node:crypto');
-const {validateContext,uploadForm,verifyBindings,verifyContent,createTransport,inspectVersionInventory,verifySingleVersionInventory,buildClosedVersionRequest,verifyClosedVersionReadback}=require('../scripts/app-native-production-initialization-transport.cjs');
+const {validateContext,uploadForm,verifyBindings,verifyContent,createTransport,inspectVersionInventory,verifySingleVersionInventory,buildClosedVersionRequest,verifyClosedVersionReadback,versionHash,verifyRetainedStandardInventory,standardBindings,standardVersionSnapshot,verifyStandardDeploymentList}=require('../scripts/app-native-production-initialization-transport.cjs');
 const revision='a'.repeat(40),account='b'.repeat(32),workerId='c'.repeat(32),databaseId='aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',token='t'.repeat(48);
 const env={GITHUB_REPOSITORY:'hitoriojisan52/zenryoku-smash-staging',GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_RUN_ATTEMPT:'1',GITHUB_SHA:revision,ZS_APP_PROD_EXPECTED_SHA:revision,ZS_APP_PROD_FREE_CONFIRMED:'true',ZS_APP_PROD_SCOPE_CONFIRMED:'true',ZS_APP_PROD_ACCOUNT_ID:account,ZS_APP_PROD_BOOTSTRAP_TOKEN:token};
 const now=Date.parse('2026-12-03T00:00:00Z'),quota={withinReserve:true,day:'2026-12-03',observedAt:new Date(now).toISOString(),rowsRead:0,rowsWritten:0};
@@ -12,7 +12,7 @@ const main='d1-staging/app-native/production-initialization-worker.generated.mjs
 const observed={revision,workerId,databaseId,targetVerified:true,exclusive:true,previewEnabled:false,routesEmpty:true,cronEmpty:true,freePlan:true,publicEnabled:false,codeState:'empty',schemaVerified:true,ownerVerified:true,lineTargetVerified:true,receiptVerified:true};
 const json=(result,result_info)=>new Response(JSON.stringify({success:true,result,...(result_info?{result_info}:{})}),{headers:{'content-type':'application/json'}});
 const page={page:1,count:1,total_count:1};
-function mock({publicEnabled=false,previewEnabled=false,installed=null,routeUnknown=false,missingScript=false,zoneCount=0,zoneBadPage=false,zoneDenied=false,versionCount=0,versionInfo,unavailableLegacy=false,loseUpload=false,wrongContent=false,loseClose=false,observability=false,logpush=false,versionAfterPublic=false,versionAfterPreview=false,versionBadInventory=false,versionUnknownId=false,loseActivation=false,badDeployment=false,activationPublic=false,activationDrift=false,losePublish=false,publishPreview=false}={}){
+function mock({publicEnabled=false,previewEnabled=false,installed=null,routeUnknown=false,missingScript=false,zoneCount=0,zoneBadPage=false,zoneDenied=false,versionCount=0,versionInfo,unavailableLegacy=false,loseUpload=false,wrongContent=false,loseClose=false,observability=false,logpush=false,versionAfterPublic=false,versionAfterPreview=false,versionBadInventory=false,versionUnknownId=false,loseActivation=false,badDeployment=false,activationPublic=false,activationDrift=false,losePublish=false,publishPreview=false,retainedVersion=null,standardAlternate=false,standardBadAlternate=false,standardBadBindings=false,standardBadRetained=false,standardBadDeployment=false,standardPublic=false,standardIncomplete=false}={}){
  const calls=[];let current=installed,on=publicEnabled,preview=previewEnabled,createdVersion=null,deployment=null;
  const createdId='aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
  const fetcher=async(url,init)=>{
@@ -34,6 +34,7 @@ function mock({publicEnabled=false,previewEnabled=false,installed=null,routeUnkn
    return json(w);
   }
   if(p==='/workers/workers/'+workerId+'/versions?page=1&per_page=100'){
+   if(retainedVersion){const vs=[{id:retainedVersion.id,number:2},...(createdVersion?[{id:createdId,number:3}]:[])];return json(vs,standardIncomplete?{page:1,count:vs.length}:{page:1,count:vs.length,total_count:vs.length,total_pages:1});}
    if(createdVersion)return json([{id:createdId}],versionBadInventory?{page:1,count:1}:{page:1,count:1,total_count:1,total_pages:1});
    return json(Array.from({length:versionCount},()=>({id:'d'.repeat(32)})),versionInfo===undefined?{page:1,count:versionCount,total_count:versionCount,total_pages:versionCount?1:0}:versionInfo);
   }
@@ -45,7 +46,17 @@ function mock({publicEnabled=false,previewEnabled=false,installed=null,routeUnkn
    if(loseUpload)throw Error('lost');
    return json({id:versionUnknownId?'wrong':createdId});
   }
-  if(p==='/workers/workers/'+workerId+'/versions/'+createdId+'?include=modules'&&init.method==='GET')return json(wrongContent?{...createdVersion,modules:[]}:createdVersion);
+  if(retainedVersion&&init.method==='GET'&&p==='/workers/workers/'+workerId+'/versions/'+retainedVersion.id+'?include=modules'){
+   const v=structuredClone(retainedVersion);
+   if(standardBadRetained&&current)v.modules[0].content_base64=Buffer.from('changed').toString('base64');
+   if(standardAlternate)delete v.bindings;return json(v);
+  }
+  if(p==='/workers/workers/'+workerId+'/versions/'+createdId+'?include=modules'&&init.method==='GET'){
+   const v=wrongContent?{...createdVersion,modules:[]}:structuredClone(createdVersion);
+   if(retainedVersion&&standardBadBindings)v.bindings=v.bindings.filter(b=>b.type!=='d1');
+   if(retainedVersion&&standardAlternate)delete v.bindings;
+   return json(v);
+  }
   if(p==='/d1/database?page=1&per_page=100')return json([{uuid:databaseId,name:spec.database}],page);
   if(p==='/d1/database/'+databaseId)return json({uuid:databaseId,name:spec.database,num_tables:59});
   if(p==='/workers/subdomain')return json({subdomain:spec.subdomain});
@@ -62,13 +73,26 @@ function mock({publicEnabled=false,previewEnabled=false,installed=null,routeUnkn
    if(loseActivation)throw Error('lost');
    return json(deployment);
   }
-  if(tail==='/deployments'&&init.method==='GET')return json({deployments:deployment?[badDeployment?{...deployment,versions:[{version_id:createdId,percentage:50}]}:deployment]:[]});
+  if(tail==='/deployments'&&init.method==='GET'||tail==='/deployments?page=1&per_page=100'&&init.method==='GET')return json({deployments:deployment?[badDeployment||standardBadDeployment?{...deployment,versions:[{version_id:createdId,percentage:50}]}:deployment]:[]});
+  if(retainedVersion&&tail?.startsWith('/versions/')&&init.method==='GET'){
+   const id=tail.split('/').at(-1),v=id===retainedVersion.id?retainedVersion:createdVersion;
+   return json({id:standardBadAlternate?'bad-id':id,number:v.number,resources:{bindings:v.bindings.map(b=>b.type==='d1'?{name:b.name,type:b.type,database_id:b.id}:b)}});
+  }
   if(unavailableLegacy&&['/settings','/secrets','/subdomain'].includes(tail))return new Response('',{status:404});
   if(tail==='/settings')return json({bindings:(current?.metadata.bindings??[]).map(({text,...b})=>b.type==='secret_text'?b:{...b,...(text!==undefined?{text}:{})}),compatibility_date:current?.metadata.compatibility_date});
   if(tail==='/secrets')return json((current?.metadata.bindings??[]).filter(b=>b.type==='secret_text').map(b=>({name:b.name,type:b.type})));
   if(tail==='/subdomain'&&init.method==='GET')return json({enabled:on,previews_enabled:preview});
   if(tail==='/content/v2')return new Response(wrongContent?'wrong':Object.values(current.modules)[0],{headers:{'content-type':'application/javascript'}});
-  if(tail===''&&init.method==='PUT'){const m=JSON.parse(await init.body.get('metadata').text());current={metadata:m,main:m.main_module,modules:{[m.main_module]:await init.body.get(m.main_module).text()}};if(loseUpload)throw Error('lost');return json({id:spec.worker})}
+  if(tail===''&&init.method==='PUT'){
+   const m=JSON.parse(await init.body.get('metadata').text());current={metadata:m,main:m.main_module,modules:{[m.main_module]:await init.body.get(m.main_module).text()}};
+   if(retainedVersion){
+    assert.deepEqual(m.cache_options,{enabled:false});assert.equal(m.logpush,false);
+    createdVersion={id:createdId,number:3,urls:[],main_module:m.main_module,compatibility_date:m.compatibility_date,cache_options:m.cache_options,modules:Object.entries(current.modules).map(([name,source])=>({name,content_type:'application/javascript+module',content_base64:Buffer.from(source).toString('base64')})),bindings:m.bindings.map(({text,...b})=>b.type==='secret_text'?b:{...b,...(text!==undefined?{text}:{})})};
+    deployment={id:'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',created_on:new Date(now).toISOString(),strategy:'percentage',versions:[{version_id:createdId,percentage:100}]};
+    if(standardPublic)on=true;
+   }
+   if(loseUpload)throw Error('lost');return json({id:spec.worker})
+  }
   throw Error('unexpected API');
  };
  return {fetcher,calls};
@@ -258,6 +282,32 @@ function mock({publicEnabled=false,previewEnabled=false,installed=null,routeUnkn
  const firstId='aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
  for(const i of [{total_count:1},{page:1,count:1,total_pages:1},{page:1,count:1,total_count:1,total_pages:1,per_page:100}])eq(verifySingleVersionInventory({success:true,result:[{id:firstId}],result_info:i},firstId),true);
  for(const i of [undefined,{}, {page:1,count:1},{total_count:1,page:2},{total_count:1,total_pages:2},{total_count:1,count:0}])throws(()=>verifySingleVersionInventory({success:true,result:[{id:firstId}],result_info:i},firstId));
+
+ // GEN97: existing retained #2, standard PUT #3, never publish. The
+ // fabricated inputs are not a substitute for actual application preflight.
+ const retainedId='bbbbbbbb-aaaa-bbbb-cccc-dddddddddddd',retainedVersion={...version,id:retainedId,number:2};
+ const retainedHash=versionHash(retainedId),expectedTarget={accountId:account,workerId,databaseId};
+ const args={expectedRetainedVersionHash:retainedHash,expectedPackageDigest:candidate.digest,expectedTarget,observed:{...observed,codeState:'retained-undeployed'},quota:combined,approval:'production-initialization-deploy',preparePackage:async w=>{assert.deepEqual(w,{from,until:from+1800,now});return candidate}};
+ const standard=opts=>setup('standard',{retainedVersion,...opts},zoneScope);
+ for(const opts of [{},{standardAlternate:true},{missingScript:true}]){
+  const x=standard(opts);const done=await x.t.uploadRetainedClosed(args);
+  eq(done.state,'standard-closed-deployment-verified');eq(done.publicationAllowed,false);eq(done.registrationVerified,false);eq(done.retainedVersionHash,retainedHash);eq(done.versionHash,versionHash(versionId));eq(x.calls.filter(([method])=>method!=='GET').map(x=>x[0]),['PUT']);eq(x.authorizations.map(a=>a.operation),['standard-closed-upload']);
+  await reject(()=>x.t.uploadRetainedClosed(args),/STANDARD_SCOPE/);eq(x.calls.filter(([method])=>method!=='GET').length,1);
+ }
+ for(const opts of [{standardIncomplete:true},{publicEnabled:true},{previewEnabled:true},{observability:true},{standardAlternate:true,standardBadAlternate:true}]){
+  const x=standard(opts);await reject(()=>x.t.uploadRetainedClosed(args),/STANDARD_|SUBDOMAIN/);eq(x.calls.filter(([method])=>method!=='GET').length,0);
+ }
+ for(const opts of [{standardPublic:true},{standardBadRetained:true},{standardBadBindings:true},{standardBadDeployment:true},{loseUpload:true}]){
+  const x=standard(opts);await reject(()=>x.t.uploadRetainedClosed(args),/STANDARD_|BINDINGS|RESULT_UNKNOWN_NO_RETRY/);eq(x.calls.filter(([method])=>method!=='GET').length,1);
+  await reject(()=>x.t.uploadRetainedClosed(args),/STANDARD_SCOPE/);eq(x.calls.filter(([method])=>method!=='GET').length,1);
+ }
+ for(const change of [{expectedRetainedVersionHash:'f'.repeat(64)},{expectedTarget:{...expectedTarget,databaseId:'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'}},{observed:{...args.observed,schemaVerified:false}},{quota:{...combined,worker:{state:'NO_DATA',day:quota.day,observedAt:quota.observedAt}}},{preparePackage:async()=>({...candidate,digest:'f'.repeat(64)})}]){
+  const x=standard({});await reject(()=>x.t.uploadRetainedClosed({...args,...change}),/STANDARD_|QUOTA|WORKER_RESERVE/);eq(x.calls.filter(([method])=>method!=='GET').length,0);
+ }
+ // No substitution for explicitly malformed primary evidence.
+ await reject(()=>standardVersionSnapshot({version:{...retainedVersion,bindings:null},id:retainedId,number:2,readAlternative:async()=>{throw Error('unexpected alternative')}}),/STANDARD_BINDINGS/);
+ throws(()=>standardBindings([{name:'DB',type:'d1',id:databaseId,database_id:'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'}]));
+ eq(standardBindings([{name:'DB',type:'d1',database_id:databaseId}]),[{name:'DB',type:'d1',id:databaseId}]);
 
  console.log('Production initialization transport: '+n+' checks PASS (mock Cloudflare only)');
 })().catch(e=>{console.error(e);process.exitCode=1});
