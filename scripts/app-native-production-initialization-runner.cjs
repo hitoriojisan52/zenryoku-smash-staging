@@ -136,15 +136,19 @@ function createExecutor(operation,{env,event,privateTarget,expectedTarget,ownerL
      // No Worker calls, deployment, or arbitrary SQL. A separately checked
      // two-batch reader below may make these two exact D1 requests only.
      if(!initialSqlAuthorized||o.method!=='POST'||url!=='https://api.cloudflare.com/client/v4/accounts/'+target?.accountId+'/d1/database/'+target?.databaseId+'/query'||credential!=='Bearer '+bootstrap||!initialSqlBodies||initialSqlCalls>=2||o.body!==initialSqlBodies[initialSqlCalls])fail('STANDARD_INITIAL_SQL_SCOPE');
-     initialSqlCalls++;
      const age=clock()-(lastRate?.at??-Infinity);
-     if(!lastRate||age<0||age>30000||[...lastRate.limits.values()].some(v=>v.t*1000<=age||v.r-(managementCalls-lastRate.calls)<60-managementCalls+10))fail('STANDARD_MANAGEMENT_RESERVE');
+     if(!lastRate||lastRate.calls!==managementCalls-1||age<0||age>30000||[...lastRate.limits.values()].some(v=>v.t*1000<=age||v.r-(managementCalls-lastRate.calls)<60-managementCalls+10)){
+      report('STANDARD_INITIAL_SQL_PRECHECK_STOP',{batch:initialSqlCalls+1});fail('STANDARD_MANAGEMENT_RESERVE');
+     }
+     initialSqlCalls++;lastRate=null;
+     report('STANDARD_INITIAL_SQL_DISPATCH',{batch:initialSqlCalls});
     }else if(o.method==='PUT'){
      const age=clock()-(lastRate?.at??-Infinity);
      if(credential!=='Bearer '+bootstrap||!lastRate||age<0||age>30000||[...lastRate.limits.values()].some(v=>v.t*1000<=age||v.r<60-managementCalls+11))fail('STANDARD_MANAGEMENT_RESERVE');
      lastRate=null;
     }else if(credential==='Bearer '+bootstrap)lastRate=null;
     const at=clock(),res=await rawFetch(url,o);
+    if(standardInitialRead&&o.method==='POST')report('STANDARD_INITIAL_SQL_HTTP_RESULT',{batch:initialSqlCalls,status:res?.status});
     const raw=res?.headers?.get('ratelimit');
     if(raw!=null){
      const limits=parseLimits(raw,['r','t']);
@@ -156,7 +160,7 @@ function createExecutor(operation,{env,event,privateTarget,expectedTarget,ownerL
        if(policies.size!==limits.size||[...limits].some(([name,v])=>!policies.has(name)||policies.get(name).q<=0||policies.get(name).w<=0||v.r>policies.get(name).q||v.t>policies.get(name).w))fail('STANDARD_MANAGEMENT_RESERVE');
       }
      }
-     if(credential==='Bearer '+bootstrap&&(o.method==='GET'||standardInitialRead&&o.method==='POST'))lastRate={at,limits,calls:managementCalls};
+     if(credential==='Bearer '+bootstrap&&o.method==='GET'&&res?.ok===true&&res.redirected===false)lastRate={at,limits,calls:managementCalls};
     }
     return res;
    };
@@ -284,9 +288,29 @@ function createExecutor(operation,{env,event,privateTarget,expectedTarget,ownerL
     const assertScope=async()=>{verifyInitialQuota();if(await verifyScope()!==true||await proveMain(env.GITHUB_SHA)!==true)fail('STANDARD_INITIAL_READ_SCOPE');return verifyInitialQuota()};
     await assertScope();
     initialSqlBodies=evidence.boundedSchemaReadPlan(plan).map(batch=>JSON.stringify({batch}));
+    // Refresh the same bootstrap credential's measured reserve from the
+    // fixed Worker inventory GET immediately before each SQL batch. No
+    // inferred rate sample from a headerless deployment list or D1 response.
+    const beforeRead=async batch=>{
+     if(batch!==initialSqlCalls+1||batch<1||batch>2)fail('STANDARD_INITIAL_SQL_SCOPE');
+     await assertScope();
+     const r=await gate.read(accountRoot+'/workers/workers?page=1&per_page=100',{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+bootstrap,accept:'application/json'},signal:AbortSignal.timeout(15000)});
+     if(r?.ok!==true||r.redirected!==false)fail('STANDARD_INITIAL_RATE_HTTP');
+     let b;try{b=await r.json()}catch{fail('STANDARD_INITIAL_RATE_RESPONSE')}
+     const w=b?.result?.[0],i=b?.result_info;
+     if(b?.success!==true||b.errors!=null&&(!Array.isArray(b.errors)||b.errors.length)||!Array.isArray(b.result)||b.result.length!==1||i?.page!==1||i.count!==1||i.total_count!==1||i.total_pages!==undefined&&i.total_pages!==1||w?.id!==target.workerId||w.name!==spec.worker||w.deployed_on!==null||w.subdomain?.enabled!==false||w.subdomain?.previews_enabled!==false)fail('STANDARD_INITIAL_RATE_TARGET');
+     const age=clock()-(lastRate?.at??-Infinity);
+     if(!lastRate||lastRate.calls!==managementCalls||age<0||age>30000||[...lastRate.limits.values()].some(v=>v.t*1000<=age||v.r<60-managementCalls+10)){
+      report('STANDARD_INITIAL_SQL_PRECHECK_STOP',{batch});fail('STANDARD_MANAGEMENT_RESERVE');
+     }
+     await assertScope();
+     report('STANDARD_INITIAL_SQL_RESERVE_VERIFIED',{batch});
+     return true;
+    };
     initialSqlAuthorized=true;
-    const inspected=await evidence.createBoundedTargetInspector({plan,target,token:bootstrap,fetcher,clock,assertScope})();
-    initialSqlAuthorized=false;
+    let inspected;
+    try{inspected=await evidence.createBoundedTargetInspector({plan,target,token:bootstrap,fetcher,clock,assertScope,beforeRead})()}
+    finally{initialSqlAuthorized=false;lastRate=null;}
     if(initialSqlCalls!==2||inspected.rowsWritten!==0||inspected.rowsRead>2048||inspected.currentSchemaVerified!==true||inspected.currentBusinessRowsVerified!==true)fail('STANDARD_INITIAL_READ_UNVERIFIED');
     // Recheck the same retained artifact and isolation after the bounded SQL.
     const after=await transport.inspectRetainedClosed({expectedTarget:target,expectedRetainedVersionHash:retainedPin.hash,verifyRetainedVersion:(v,id,db)=>require('./app-native-production-version-reset.cjs').validateVersion(v,id,retainedPin,db,clock())});

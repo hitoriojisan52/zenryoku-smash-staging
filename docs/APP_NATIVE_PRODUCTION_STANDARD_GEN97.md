@@ -29,3 +29,6 @@ GEN98までの実装は本番の固定残存版/配備0/通常quota実測を時�
 
 ## GEN101 — 承認済み初回限定欠測対策の第1段階
 GEN100実行47481753652は対象・残存#2・閉鎖/metadata確認成功、両NO_DATAでSQL0。ユーザー承認 #517 comment7432438681。新規 `standard-initial-read-evidence` は同じ固定対象のconfirmed adapter、単回owner read-only permit、正常部分の70%/reserve、真正NO_DATAのみ、実測なしを数値0扱いせず、同一日/5分以内と既存初回計画予算の確認、既存の固定2batch/2048read/0write、事後の残存版/閉鎖/Pages再確認。管理REST60回上限・同一bootstrapの実測reserveと期限をSQL直前に照合し、不明/超過/失敗は停止する。既存通常standard-read-evidenceは従来のNO_DATA停止を維持。新標準配備のdispatch無効、旧例外・通常ゲート・旧47 GAS_ONLY不変。時限初期化window/Worker invoke/DB書込なし。次は実読取の個別許可、現物結果を受けて標準非公開配備・公開の限定予算経路を完成・検証する。実際の初回配備・公開の許可は別にする。
+
+## GEN102 — run7結果不明の切り分け・予算証明の鮮度改善
+実結果run47484034160/job145561420472 #517 7432677328。metadata確認後 INITIAL_SQL_UNKNOWN_NO_RETRY、旧ログはSQL実送信前の管理REST停止とHTTP/通信/応答失敗を区別しない。実送信有無/実読取量/現況未確定、原因断定不可、run7/permit再使用・未知結果再送禁止。本候補では初回限定readだけ、固定Worker一覧GETで対象/閉鎖/完全inventoryと同一bootstrapの明示測定を各固定SQLの直前に確認し、既存60回上限・reserve・時刻・policy整合・同一日・固定body fence・2batch/2048/0write/事後照合を維持。直前測定が欠測ならSQL送信前停止、測定値を0としない。送信前証明・停止・送信意図・HTTP status（許可された数値のみ）を分離し、通信例外や非成功応答では従来同様結果不明/非再送。旧通常経路・旧例外・新標準mutation dispatch無効を維持。これはrun7の実結果を解明したものではない。新規実環境の読取・再確認は不明結果の安全な整理と個別承認に基づく。配備/公開/時限permitなし。#945後段候補は未統合保全、現物確認なしに解禁しない。
