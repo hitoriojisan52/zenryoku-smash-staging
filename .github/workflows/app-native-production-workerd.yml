@@ -1,0 +1,37 @@
+name: Production exact package local runtime validation
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'tests/check-app-native-production-workerd.cjs'
+      - '.github/workflows/app-native-production-workerd.yml'
+      - 'scripts/app-native-production-initialization-package.cjs'
+      - 'scripts/app-native-production-initialization-transport.cjs'
+      - 'scripts/app-native-production-target.cjs'
+      - 'd1-staging/app-native/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  local-runtime:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    env:
+      WRANGLER_SEND_METRICS: 'false'
+      CI: 'true'
+      ZS_OFFLINE_RUNTIME_DIR: ${{ runner.temp }}/zs-offline-runtime
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install same pinned runtime toolchain as staging (no Cloudflare credentials)
+        run: npm install --prefix "$ZS_OFFLINE_RUNTIME_DIR" --no-audit --no-fund wrangler@4.166.0
+      - name: Validate exact production multipart bytes and start real local workerd
+        run: |
+          node tests/check-app-native-production-workerd.cjs
+          node tests/check-app-native-production-initialization-package.cjs
+          node tests/check-app-native-production-initialization-transport.cjs
+          node tests/check-d1-phase38-route-contract.cjs
