@@ -2898,3 +2898,7 @@
 - **本nativeの限定目標**：3表だけの架空`D1DatabaseSession.batch()` CAS競合/故障rollbackと`withSession("first-primary")`・bookmarkのREAD ONLY確認。新WorkerはHTTPキーがないと503。新run-ID D1だけへBinding。成功時はWorkerを所有検査後に削除＋公開404二回確認したのち、元native DB export→新restore DB import/同値→2新DBだけ削除、元2 D1前後同値・一覧2件を実証。Cloudflare read replication遅延の実測や本人認証/Phase121〜123の7表完全ネイティブ移植は**今回の3表結果から推論しない**。発行未使用ticket履歴は不変台帳欠如でcleanup/新opId自動発行No-Go継続。
 - **新Worker作成/Token接続が可能なツールの限界**：今回ChatGPTが使用できるGitHub連携はソース・PR・CI管理で、Cloudflareダッシュボードの新Worker/Token発行およびGitHub Environment Secret値の設定は直接操作できない。ユーザーからの[手順書](D1_PHASE124_NEW_ISOLATED_NATIVE_SETUP.md)どおりの初回設定と専用Actions`preflight`手動起動を待つ。**最初のUser操作は必要な理由/リンク/新Worker名/Secret・Variable設定値/成功結果まで提示済み**。トークンや秘密値をチャットへ要求しない。操作報告後も今回の同一チャットで続行する。
 - **維持・後続**：旧Sheets/Form→D1移行0件、現47 API`GAS_ONLY`、元2実D1/業務Worker/GAS/LINE/LIFF/Secrets・実LINE/実管理者/実opening金額/本番不変更。退役95〜99 live workflowを起動しない。[Issue #514](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/514)は実native未実施としてopen継続、親Issues #219/#227/#419もopen。後続はユーザーpreflight結果→権限再照合→明示native gate→個別実測→資格情報失効・新Secret/Variables清掃報告。CIや現行業務APIの将来切替を先取りしない。
+
+
+## GEN129 本番最終アクセス用追加schema（2026-12-05）
+- 個別承認 [#517 7439858828](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7439858828)、通常版PR #958とは分離した [PR #959](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/959)。初期登録成功証跡を保護。既存59表/162定義から正本DDL 1空表のみ追加、前後照合と原子的ガード、単回許可、通常quota/NO_DATA停止/REST/排他。旧schema再実行・実業務書込・公開禁止。実行前は未配備。初回CIの架空fixture初期化順を既存成功順へ修正、回帰再検証。

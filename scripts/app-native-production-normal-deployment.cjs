@@ -62,12 +62,14 @@ function completionToken(response,last){
 }
 // Preserve all five existing secret bindings by exact name and immutable #4
 // version. No raw secret values from the active worker are fetched or replaced.
-function prepareClosedUpload({input,seed,lineSecret,pack,priorVersionId,priorBindings,assetJwt}={}){
+function prepareClosedUpload({input,seed,lineSecret,pack,priorVersionId,priorBindings,assetJwt,lastAccessSchemaVerified}={}){
  verifyPack(pack);verifyPriorSecrets(priorBindings);
- if(!uuid(priorVersionId)||!jwt(assetJwt))fail('UPLOAD_SCOPE');
- const plan=bindingPlan(input,{seed,lineSecret});
+ if(!uuid(priorVersionId)||!jwt(assetJwt)||lastAccessSchemaVerified!==true)fail('UPLOAD_SCOPE');
+ const plan=bindingPlan(input,{seed,lineSecret,lastAccessSchemaVerified});
  const ordinary=plan.bindings.filter(b=>b.type!=='secret_text'||b.name===receiptSecret);
- const inherited=priorSecrets.map(name=>({name,type:'inherit',old_name:name,version_id:priorVersionId}));
+ // The script PUT strict-inherit API resolves the previous version. The executor
+ // must prove that #4 is both latest and deployed immediately before PUT.
+ const inherited=priorSecrets.map(name=>({name,type:'inherit',old_name:name}));
  const bindings=ordinary.concat(inherited);
  if(bindings.some(b=>b.type==='secret_text'&&b.name!==receiptSecret)||bindings.filter(b=>b.name===closedFlag&&b.type==='plain_text'&&b.text==='false').length!==1||new Set(bindings.map(b=>b.name)).size!==bindings.length)fail('UPLOAD_SCOPE');
  const tag='zs-normal-closed-'+hash(pack.digest+'\n'+pack.pdf.digest).slice(0,40);

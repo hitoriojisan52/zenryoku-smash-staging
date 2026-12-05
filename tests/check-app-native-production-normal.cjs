@@ -30,7 +30,7 @@ const input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaa
   db.prepare("UPDATE app_setup_state SET state='ready',opening_row_id='OPEN-TEST',generation=2,operation_id='OPEN-OP',updated_at='2026-12-05T10:01:00Z' WHERE singleton_key='app'").run();
   const health=await call('/d1-app/v1/health');assert.equal(health.status,200);const h=await health.json();assert.equal(h.scheduleEnabled,true);assert.equal(h.developerEnabled,true);assert.equal(h.developerMasterEnabled,true);assert.equal(h.lastAccessEnabled,undefined);
   assert.equal(db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='app_member_last_access'").get(),undefined);
-  // The deployed 59-table schema lacks this accepted stage-only addition.
+  // The historical 59-table schema must not enable the new access flag.
   // Exercise the optional feature only after an explicit fictional DDL step.
   db.exec(read(base+'member-last-access-candidate.sql'));
   const accessHealth=await call('/d1-app/v1/health',{...env,APP_NATIVE_LAST_ACCESS_ENABLED:'true'});assert.equal((await accessHealth.json()).lastAccessEnabled,true);
