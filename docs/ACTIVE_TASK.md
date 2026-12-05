@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **PROD-RESUME-20261202 GEN126（run15事後GET診断候補）** — #517 個別承認7437364241、GEN125 7437310180、基準f8a26550、専用 `fix/prod-closure-diagnostic-gen126`。run47515119335/run15 attempt1 failure、旧permit再送禁止。固定対象・#2/#3版pin・元配備pin・#4内容/稼働版・全閉鎖・settings/secret名型件数（既知名のみ、値非出力）を既存管理REST実測と最大20 GETで照合。新workflow本人初回manual/別permit/最新main/共有排他、旧run11経路退役のまま。CI/独立保全/実行時照合は別判定。D1初期登録結果は承認済み、閉鎖確認後に固定SELECT・予算・0writeの別候補。再配備/公開/削除/業務書込禁止。
+
 - **PROD-RESUME-20261202 GEN116（run11事後GET診断）** — #517 個別承認7435542734、GEN115 7435402569、対象run47499890319/run11/基準fc2fcf30。現main22633391、専用 `fix/prod-run11-read-diagnostic-gen116`。既存診断の固定prior/approvalを今回へ更新、workflow ID固定、旧run/旧permit/別run/期限切れ/改変拒否回帰。#2 pin/閉鎖/全inventory/GET上限20・共有排他不変。#3作成時刻下限は過去不明結果も検出するため維持。CI・独立保全・main照合後の新permitで本人手動起動のみ。本番配備/公開/削除/SQL/実データ書込禁止。
 
 - **PROD-RESUME-20261202 GEN115（multipartの公式SDK整合）** — 直接workerd架空pack74modules/1154333bytes/292952gzip・CI47502171394/job145618414560 success（変更前のpart名に基づく実runtime起動）。公式Wrangler公開create-worker-upload-formはpart名/filenameとも完全module path、本番uploadFormはfilenameのみbasename。階層保持・名前一致へ変更、標準送信guardもname/type/size/本文照合、wire roundtrip回帰。原因候補の具体的差異解消であり10021根本原因確定・cloud配備成功ではない。業務/秘密/権限/予算/閉鎖・保持#2 pin変更なし。PR953継続、再検証/独立保全後統合、実環境診断は別承認。旧permit再利用不可。
