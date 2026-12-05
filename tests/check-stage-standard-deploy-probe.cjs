@@ -47,5 +47,14 @@ async function fixture(fault=''){
  assert.deepEqual(complete({result:[other],result_info:{page:1,count:1,total_pages:1}}),[other]);
  for(const info of [{},{total_count:1},{page:2,total_count:0},{total_count:0,count:1}])assert.throws(()=>complete({result:[],result_info:info}));
  assert.throws(()=>complete({result:[other],result_info:{total_count:1,total_pages:0}}));
+ // Prevent drift from the existing environment variable/secret contract.
+ const fs=require('node:fs'),path=require('node:path');
+ const workflow=name=>fs.readFileSync(path.join(__dirname,'../.github/workflows',name),'utf8');
+ const main=workflow('app-native-business-stage.yml'),probeWf=workflow('stage-standard-deploy-probe.yml');
+ const entry='ZS_APP_STAGE_ACCOUNT_ID: '+ ' 11 scenario/runtime cases + 7 pagination assertions + environment wiring');
+})().catch(e=>{console.error(e);process.exitCode=1});
++'{{ vars.ZS_APP_STAGE_ACCOUNT_ID }}';
+ assert(main.includes(entry));assert(probeWf.includes(entry));
+ assert(!probeWf.includes('secrets.ZS_APP_STAGE_ACCOUNT_ID'));
  console.log('STANDARD_DEPLOY_PROBE_OFFLINE_PASS: 11 scenario/runtime cases + 7 pagination assertions');
 })().catch(e=>{console.error(e);process.exitCode=1});

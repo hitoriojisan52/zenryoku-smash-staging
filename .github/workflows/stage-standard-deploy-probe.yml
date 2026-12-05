@@ -48,7 +48,7 @@ jobs:
         env:
           ZS_STANDARD_EXPECTED_SHA: ${{ inputs.expected_sha }}
           ZS_STANDARD_FREE_CONFIRMED: ${{ inputs.free_confirmed }}
-          ZS_APP_STAGE_ACCOUNT_ID: ${{ secrets.ZS_APP_STAGE_ACCOUNT_ID }}
+          ZS_APP_STAGE_ACCOUNT_ID: ${{ vars.ZS_APP_STAGE_ACCOUNT_ID }}
           ZS_APP_STAGE_ANALYTICS_TOKEN: ${{ secrets.ZS_APP_STAGE_ANALYTICS_TOKEN }}
           ZS_STAGE_STANDARD_DEPLOY_PROBE_TOKEN: ${{ secrets.ZS_STAGE_STANDARD_DEPLOY_PROBE_TOKEN }}
         run: node scripts/stage-standard-deploy-probe.cjs
