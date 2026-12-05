@@ -3,7 +3,7 @@
 - **PROD-RESUME-20261202 GEN129** — [#517](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517)、初期登録成功7439324403（#4閉鎖、24read/0write）、通常版承認7439382763、PR #958 未統合、head c5983b7、独立保全済。最終アクセス用追加1表の個別承認7439858828、PR #959。旧59表・初期登録保持、追加前後照合、通常quota/NO_DATA停止・最新main・排他・単回permit。実DDL未実施。通常版配備は別工程、公開/LINE切替/実業務書込/secret削除禁止。旧permit再送禁止。
 
 ## 作業再開・索引の利用
-最新main・関連Issue/PR・CI/配備・独立保全を照合。状態は固定版時点であり完了扱いしない。肥大化した旧索引（全33,161文字・全作業の詳細・GEN24〜128等）は[変更前mainの固定版](https://github.com/hitoriojisan52/zenryoku-smash-staging/blob/60aec42399da0e7cbf5dd19047f96561f3885519/docs/ACTIVE_TASK.md)に完全保持。以下は再開用の名称/関連番号索引のみ。各案件の詳細は固定版から復元し、最新承認を確認。
+GitHubを正本とし、最新main・関連Issue/PR・CI/配備・独立保全を照合。状態は固定版時点であり完了扱いしない。肥大化した旧索引（全33,161文字・全作業の詳細・GEN24〜128等）は[変更前mainの固定版](https://github.com/hitoriojisan52/zenryoku-smash-staging/blob/60aec42399da0e7cbf5dd19047f96561f3885519/docs/ACTIVE_TASK.md)に完全保持。以下は再開用の名称/関連番号索引のみ。各案件の詳細は固定版から復元し、最新承認を確認。
 
 - MONTHLY-GROUP-FLEX-20261204 GEN1（承認済・25日グループ配信カード化） — #919。詳細は固定版・関連Issue/PRを照合。
 - FINAL-UI-RESIDUAL-20261204 GEN3（承認済・合流候補） — #910 #911 #916 #914。詳細は固定版・関連Issue/PRを照合。
