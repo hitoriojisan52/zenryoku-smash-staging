@@ -47,7 +47,12 @@ function prepareNormalSources(input,read){
 function prepareNormalAssets(input,read,assets){
  const g=prepareNormalSources(input,read),out={...assets};
  for(const [key,source] of [['d1-live-transport.js','live'],['d1-registration-transport.js','registration']]){
-  out[key]=replace(out[key],read(base+paths[source]),g[source]);
+  // legacyAssets adds the access signal and entry transport to these files.
+  // Preserve those transformations; replace only the exact origin guard.
+  const old="!location.hostname.startsWith('"+spec.stageWorker+".')||!location.hostname.endsWith('.workers.dev')";
+  const next="location.origin!=="+JSON.stringify(g.target.origin);
+  if(!g[source].includes(next)||g[source].includes(old))fail('SOURCE_DRIFT');
+  out[key]=replace(out[key],old,next);
  }
  return out;
 }
