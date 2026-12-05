@@ -123,7 +123,7 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
   }
  }
  const exercise=async (variant,versionOnly=false,confirmedRunner=null)=>{
-  const standard=variant.startsWith('standard-'),standardInitialRead=variant.startsWith('standard-initial-read-'),standardRead=standardInitialRead||variant.startsWith('standard-read-'),initial=!!confirmedRunner,missing=initial&&!standard&&variant!=='initial-observed'||variant==='worker-missing'||variant==='standard-no-data'||variant==='standard-read-worker-no-data'||['standard-initial-read-both','standard-initial-read-worker','standard-initial-read-schema','standard-initial-read-rest-missing','standard-initial-read-row','standard-initial-read-post-drift'].includes(variant);
+  const standard=variant.startsWith('standard-'),standardInitialRead=variant.startsWith('standard-initial-read-'),standardRead=standardInitialRead||variant.startsWith('standard-read-'),initial=!!confirmedRunner,missing=initial&&!standard&&variant!=='initial-observed'||variant==='worker-missing'||variant==='standard-no-data'||variant==='standard-read-worker-no-data'||['standard-initial-read-both','standard-initial-read-worker','standard-initial-read-schema','standard-initial-read-rest-missing','standard-initial-read-row','standard-initial-read-post-drift','standard-initial-upload-no-data','standard-initial-upload-lost','standard-initial-upload-publication-high','standard-initial-upload-publication-expired','standard-initial-upload-rest-missing'].includes(variant);
   let clockNow=now;
   const liveEnv={...env,ZS_APP_PROD_KEY_SEED:inputs.seed,ZS_APP_PROD_LINE_LOGIN_CHANNEL_SECRET:inputs.lineSecret,ZS_APP_PROD_OWNER_LINE_USER_ID:inputs.ownerLineUserId,ZS_APP_PROD_GAS_CLASPRC_JSON:'{"fixture":true}'};
   const priorRuns=new Map(),priorComments=new Map(),ackFixture=new Map();
@@ -173,7 +173,7 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
      analytics++;const q=JSON.parse(o.body);
      if(q.query.includes('d1AnalyticsAdaptiveGroups')){
       if(variant==='standard-initial-read-denied')return new Response('',{status:403});
-      return new Response(JSON.stringify({data:{viewer:{accounts:[{d1AnalyticsAdaptiveGroups:['no-data','standard-read-d1-no-data','standard-initial-read-both','standard-initial-read-d1','standard-initial-read-schema','standard-initial-read-rest-missing','standard-initial-read-row','standard-initial-read-post-drift'].includes(variant)?[]:[{dimensions:{date:'2026-12-03'},sum:{rowsRead:variant==='standard-initial-read-high'?3499999:10,rowsWritten:0}}]}]}}}));
+      return new Response(JSON.stringify({data:{viewer:{accounts:[{d1AnalyticsAdaptiveGroups:['no-data','standard-read-d1-no-data','standard-initial-read-both','standard-initial-read-d1','standard-initial-read-schema','standard-initial-read-rest-missing','standard-initial-read-row','standard-initial-read-post-drift','standard-initial-upload-no-data','standard-initial-upload-lost','standard-initial-upload-publication-high','standard-initial-upload-publication-expired','standard-initial-upload-rest-missing'].includes(variant)&&!(variant==='standard-initial-upload-publication-high'&&phase===1)?[]:[{dimensions:{date:'2026-12-03'},sum:{rowsRead:variant==='standard-initial-read-high'||variant==='standard-initial-upload-publication-high'&&phase===1?3499999:10,rowsWritten:0}}]}]}}}));
      }
      return new Response(JSON.stringify({data:{viewer:{accounts:[{workersInvocationsAdaptive:missing?[]:[{sum:{requests:10}}]}]}}}));
     }
@@ -213,7 +213,7 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
      for(const [k,v] of o.body.entries())if(k!=='metadata')modules[k]=await v.text();
      assert.equal(metadata.bindings.find(x=>x.name==='APP_NATIVE_BUSINESS_ENABLED').text,'false');
      current={metadata,modules};
-     if(standard){activeDeployment={id:'cccccccc-cccc-cccc-cccc-cccccccccccc',strategy:'percentage',versions:[{version_id:versionId,percentage:100}],created_on:new Date(clockNow).toISOString()};if(variant==='standard-lost')throw Error('unknown')}
+     if(standard){activeDeployment={id:'cccccccc-cccc-cccc-cccc-cccccccccccc',strategy:'percentage',versions:[{version_id:versionId,percentage:100}],created_on:new Date(clockNow).toISOString()};if(['standard-lost','standard-initial-upload-lost'].includes(variant))throw Error('unknown')}
      if(variant==='lost')throw Error('unknown');return reply({id:spec.worker});
     }
     if(method==='POST'&&p==='/workers/scripts/'+spec.worker+'/deployments'){
@@ -232,7 +232,7 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
      return reply(batch.map((x,i)=>({success:true,results:variant==='standard-initial-read-row'&&sql===2&&x.sql.startsWith('SELECT 1 AS occupied')&&i===batch.findIndex(v=>v.sql.startsWith('SELECT 1 AS occupied'))?[{occupied:1}]:db.prepare(x.sql).all(...x.params),meta:{rows_read:1,rows_written:0}})),undefined,variant==='standard-initial-read-headerless');
     }
     assert.equal(method,'GET');
-    if(p==='/workers/workers?page=1&per_page=100')return reply([w],page,variant==='standard-initial-read-refresh-missing'&&analytics===2&&sql<2);
+    if(p==='/workers/workers?page=1&per_page=100')return reply([w],page,(variant==='standard-initial-read-refresh-missing'||variant==='standard-initial-upload-rest-missing')&&analytics===2&&sql<2);
     if(p==='/workers/workers/'+wid)return reply(w);
     if(p==='/pages/projects?page=1&per_page=10')return reply(variant==='initial-pages-present'?[{name:'fixture'}]:[],{page:1,count:0,total_count:0,total_pages:1,per_page:10});
     if(p==='/workers/subdomain')return reply({subdomain:spec.subdomain});
@@ -299,6 +299,39 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
       }
       eq(puts,0);eq(versionPosts,0);eq(activationPosts,0);eq(publicationPosts,0);eq(closurePosts,0);await reject(exec,/REPEAT_NO_RETRY/);
      }finally{if(initial)pinModule.pins=savedPins}
+     return;
+    }
+    if(initial){
+     const pinModule=require('../scripts/app-native-production-version-reset.cjs'),savedPins=pinModule.pins;
+     pinModule.pins=Object.freeze([savedPins[0],Object.freeze(retainedPin)]);
+     try{
+      const exec=confirmedRunner.createConfirmedStandardClosedExecutor(confirmedArgs(selectedEvent,liveEnv));
+      if(variant==='standard-initial-upload-rest-missing'){await reject(exec,/STANDARD_MANAGEMENT_RESERVE/);eq(sql,0);eq(puts,0);eq(publicationPosts,0);await reject(exec,/REPEAT_NO_RETRY/);return;}
+      if(variant==='standard-initial-upload-lost'){
+       await reject(exec,/RESULT_UNKNOWN_NO_RETRY/);eq(puts,1);eq(publicationPosts,0);await reject(exec,/REPEAT_NO_RETRY/);eq(puts,1);return;
+      }
+      const r=await exec();eq(r.state,'standard-closed-deployment-verified');eq(r.publicationAllowed,false);eq(r.standardWitness.retainedVersionHash,retainedPin.hash);eq(puts,1);eq(sql,2);eq(analytics,2);eq(routeOn,false);
+      await reject(exec,/REPEAT_NO_RETRY/);
+      const witnessRecord=id+20;
+      priorRuns.set(runId,{...run,actor:user,status:'completed',conclusion:'success',display_title:'ZS production standard-closed-upload',updated_at:new Date(now).toISOString()});
+      priorComments.set(witnessRecord,{...comment,id:witnessRecord,created_at:new Date(now+1000).toISOString(),updated_at:new Date(now+1000).toISOString(),body:JSON.stringify(r.standardWitness)});
+      const argsFor=(p,op,a,recordId,extra={})=>{
+       phase=p;currentPermitId=recordId;permitReads=0;
+       selectedComment={...comment,id:recordId,body:JSON.stringify({...permit,operation:op,approval:a,runNumber:runNumber+p})};
+       return confirmedArgs({...event,inputs:{...event.inputs,operation:op,approval:a,approval_record:String(recordId),...extra}},{...liveEnv,GITHUB_RUN_ID:String(runId+p),GITHUB_RUN_NUMBER:String(runNumber+p),ZS_APP_PROD_INITIALIZATION_APPROVAL:a});
+      };
+      clockNow=now+(variant==='standard-initial-upload-publication-expired'?901000:60000);
+      const pub=confirmedRunner.createConfirmedPublicationExecutor(argsFor(1,'publish-initialization','production-initialization-publish',id+11,{owner_ready:'true',closure_record:String(id+12),witness_record:String(witnessRecord)}));
+      if(['standard-initial-upload-publication-high','standard-initial-upload-publication-expired'].includes(variant)){
+       await reject(pub,variant.endsWith('high')?/QUOTA/:/WINDOW_TOO_SHORT/);eq(publicationPosts,0);eq(routeOn,false);eq(sql,2);await reject(pub,/REPEAT_NO_RETRY/);return;
+      }
+      eq((await pub()).state,'initialization-route-verified');eq(publicationPosts,1);eq(routeOn,true);eq(sql,4);eq(analytics,4);await reject(pub,/REPEAT_NO_RETRY/);
+      clockNow=now+1801000;
+      const close=confirmedRunner.createConfirmedRouteCloseExecutor(argsFor(2,'close-route','production-initialization-close',id+12));
+      eq((await close()).state,'workers-dev-closed');eq(closurePosts,1);eq(routeOn,false);eq(sql,4);
+      const replace=confirmedRunner.createConfirmedReplacementExecutor(argsFor(3,'replace-closed','production-initialization-close',id+13,{witness_record:String(witnessRecord)}));
+      eq((await replace()).state,'closed-artifact-verified');eq(replacementPosts,1);eq(puts,1);eq(sql,4);eq(analytics,4);
+     }finally{pinModule.pins=savedPins}
      return;
     }
     const exec=createStandardClosedExecutor(args);
@@ -476,6 +509,6 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
  for(const v of ['ok','target','public','line','receipt','no-data','worker-missing','schema','revoked','lost','observability','bad-ack','wrong-inventory','version-url','wrong-permit','activation-lost','activation-wrong-witness'])await exercise(v,true);
  await withInitialFixture(async runner=>{for(const v of ['initial-ok','initial-observed','initial-legacy-list','initial-legacy-list-deployed','initial-pages-present','initial-expired','initial-publication-expired','initial-publication-ack-900','initial-publication-ack-899','initial-publication-ack-expired','recover-ok','recover-legacy-list','ack-legacy-list','recover-early','recover-intervening','recover-lost','recover-twice','recover-late-record','recover-workflow-changed'])await exercise(v,true,runner)});
  for(const v of ['standard-ok','standard-not-ready','standard-expired-ready','standard-no-data','standard-retained-drift','standard-lost','standard-rest-missing','standard-read-ok','standard-read-worker-no-data','standard-read-d1-no-data','standard-read-schema'])await exercise(v);
- await withInitialFixture(async runner=>{for(const v of ['standard-read-ok','standard-read-worker-no-data','standard-read-d1-no-data','standard-read-schema','standard-initial-read-ok','standard-initial-read-both','standard-initial-read-d1','standard-initial-read-worker','standard-initial-read-schema','standard-initial-read-rest-missing','standard-initial-read-denied','standard-initial-read-high','standard-initial-read-row','standard-initial-read-post-drift','standard-initial-read-headerless','standard-initial-read-refresh-missing','standard-initial-read-http-403','standard-initial-read-unknown','standard-initial-read-second-unknown'])await exercise(v,false,runner)});
+ await withInitialFixture(async runner=>{for(const v of ['standard-read-ok','standard-read-worker-no-data','standard-read-d1-no-data','standard-read-schema','standard-initial-read-ok','standard-initial-read-both','standard-initial-read-d1','standard-initial-read-worker','standard-initial-read-schema','standard-initial-read-rest-missing','standard-initial-read-denied','standard-initial-read-high','standard-initial-read-row','standard-initial-read-post-drift','standard-initial-read-headerless','standard-initial-read-refresh-missing','standard-initial-read-http-403','standard-initial-read-unknown','standard-initial-read-second-unknown','standard-initial-upload-no-data','standard-initial-upload-observed','standard-initial-upload-lost','standard-initial-upload-publication-high','standard-initial-upload-publication-expired','standard-initial-upload-rest-missing'])await exercise(v,false,runner)});
  console.log('Production closed upload and version executors: '+n+' checks PASS (real adapters + SQLite, simulated HTTP; no live operation)');
 })().catch(e=>{console.error(e);process.exitCode=1});
