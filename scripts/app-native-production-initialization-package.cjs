@@ -111,6 +111,21 @@ function verifyActivationWitness(value,input){
  if(!value||JSON.stringify(value)!==JSON.stringify(expected))stop('ACTIVATION_WITNESS_MISMATCH');
  return true;
 }
+// A standard PUT creates and deploys one version in the same successful
+// run. Preserve a distinct HMAC witness, never forge a second activation.
+function buildStandardDeploymentWitness({pack,result,seed,runId}={}){
+ const hex=(v,n)=>typeof v==='string'&&v.length===n&&/^[a-f0-9]+$/.test(v);
+ if(result?.state!=='standard-closed-deployment-verified'||result.publicationAllowed!==false||result.registrationVerified!==false||!hex(result.revision,40)||!['targetHash','packageDigest','retainedVersionHash','versionHash','deploymentHash'].every(k=>hex(result[k],64))||result.retainedVersionHash===result.versionHash||!Number.isSafeInteger(runId)||runId<1||!/^[A-Za-z0-9_-]{43,128}$/.test(seed||'')||pack?.digest!==result.packageDigest||result.window?.from!==pack.window?.from||result.window?.until!==pack.window?.until||pack.window.until-pack.window.from!==1800)stop('STANDARD_WITNESS');
+ assertInitializationWindow(pack,pack.window.from*1000,'create');
+ if(hash(JSON.stringify(Object.entries(pack.modules).sort().map(([p,src])=>[p,hash(src)])))!==pack.digest||pack.metadata.bindings.filter(b=>b.name==='ZS_APP_PRODUCTION_REVISION'&&b.type==='plain_text'&&b.text===result.revision).length!==1)stop('STANDARD_WITNESS_PACKAGE');
+ const value={kind:'zs-prod-standard-closed-deployment-witness-v1',revision:result.revision,targetHash:result.targetHash,runId,versionHash:result.versionHash,retainedVersionHash:result.retainedVersionHash,deploymentHash:result.deploymentHash,packageDigest:result.packageDigest,window:{from:pack.window.from,until:pack.window.until}};
+ return Object.freeze({...value,commitment:crypto.createHmac('sha256',seed).update('zs-prod-standard-deployment-witness-v1\n'+JSON.stringify(value)+'\n'+JSON.stringify(pack.metadata)).digest('hex')});
+}
+function verifyStandardDeploymentWitness(witness,{pack,seed,revision,targetHash,versionHash,retainedVersionHash,deploymentHash,runId}={}){
+ const value=buildStandardDeploymentWitness({pack,seed,runId,result:{state:'standard-closed-deployment-verified',publicationAllowed:false,registrationVerified:false,revision,targetHash,versionHash,retainedVersionHash,deploymentHash,packageDigest:pack?.digest,window:pack?.window}});
+ if(!witness||JSON.stringify(witness)!==JSON.stringify(value))stop('STANDARD_WITNESS_MISMATCH');
+ return true;
+}
 function deploymentCommitment(id){
  if(typeof id!=='string'||!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id))stop('DEPLOYMENT_ID');
  return hash('zs-prod-deployment-v1\n'+id);
@@ -142,4 +157,4 @@ function nextDeploymentAction({mode,revision,observed,approval,quota,now=Date.no
  verifyQuota(quota,now);
  return 'upload-initialization-closed-route';
 }
-module.exports={packageSources,prepareInitializationPackage,closedPackage,verifyQuota,nextDeploymentAction,assertInitializationWindow,buildVersionWitness,verifyVersionWitness,buildActivationWitness,verifyActivationWitness,deploymentCommitment,classifyInitializationRecovery};
+module.exports={packageSources,prepareInitializationPackage,closedPackage,verifyQuota,nextDeploymentAction,assertInitializationWindow,buildVersionWitness,verifyVersionWitness,buildActivationWitness,verifyActivationWitness,deploymentCommitment,classifyInitializationRecovery,buildStandardDeploymentWitness,verifyStandardDeploymentWitness};

@@ -179,7 +179,7 @@ async function standardVersionSnapshot({version,id,number,readAlternative}){
   bindings=alt.resources.bindings;
  }
  if(version.compatibility_flags!==undefined&&(!Array.isArray(version.compatibility_flags)||version.compatibility_flags.some(f=>typeof f!=='string')))fail('STANDARD_VERSION_CONTENT');
- return {main_module:version.main_module,compatibility_date:version.compatibility_date,compatibility_flags:[...(version.compatibility_flags??[])].sort(),cache_options:{enabled:false},modules:version.modules.map(({name,content_type,content_base64})=>({name,content_type,content_base64})).sort((a,b)=>a.name.localeCompare(b.name)),bindings:standardBindings(bindings)};
+ return {id,number,urls:[],created_on:version.created_on,main_module:version.main_module,compatibility_date:version.compatibility_date,compatibility_flags:[...(version.compatibility_flags??[])].sort(),cache_options:{enabled:false},modules:version.modules.map(({name,content_type,content_base64})=>({name,content_type,content_base64})).sort((a,b)=>a.name.localeCompare(b.name)),bindings:standardBindings(bindings)};
 }
 function verifyStandardDeploymentList(b,versionId=null){
  const a=b?.result?.deployments,n=versionId===null?0:1,i=b?.result_info;
@@ -344,7 +344,7 @@ function createTransport(env,mode,{fetcher=fetch,proveMain,authorizeMutation,rea
  // Approved design candidate only: no runner, permit parser or workflow
  // dispatch is wired to this method. A future separately authorized standard
  // operation must supply actual preflight evidence, not synthetic booleans.
- async function uploadRetainedClosed({preparePackage,expectedPackageDigest,expectedRetainedVersionHash,expectedTarget,observed,quota,approval}={}){
+ async function uploadRetainedClosed({preparePackage,expectedPackageDigest,expectedRetainedVersionHash,expectedTarget,observed,quota,approval,beforeWindow,verifyRetainedVersion}={}){
   if(mode!=='standard'||mutationAttempted||approval!=='production-initialization-deploy'||typeof preparePackage!=='function'||!/^[a-f0-9]{64}$/.test(expectedPackageDigest||'')||!/^[a-f0-9]{64}$/.test(expectedRetainedVersionHash||'')||expectedTarget?.accountId!==c.account||!hex32(expectedTarget?.workerId)||!uuid(expectedTarget?.databaseId)||observed?.revision!==c.revision||observed.workerId!==expectedTarget.workerId||observed.databaseId!==expectedTarget.databaseId||observed.codeState!=='retained-undeployed'||observed.publicEnabled!==false||observed.previewEnabled!==false||!['targetVerified','exclusive','routesEmpty','cronEmpty','freePlan','schemaVerified','ownerVerified','lineTargetVerified','receiptVerified'].every(k=>observed[k]===true))fail('STANDARD_SCOPE');
   // Normal quota only. The old operation-bound NO_DATA exception is NOT
   // transferred to this new operation.
@@ -356,7 +356,9 @@ function createTransport(env,mode,{fetcher=fetch,proveMain,authorizeMutation,rea
   const snapshot=async(id,number)=>standardVersionSnapshot({version:await read(versions+'/'+id+'?include=modules'),id,number,readAlternative:v=>read(script+'/versions/'+v)});
   const old=await snapshot(pre.retained,2);
   if(old.bindings.filter(b=>b.type==='d1'&&b.name==='APP_NATIVE_BFF_DB'&&b.id===before.databaseId).length!==1||old.bindings.some(b=>b.type==='d1'&&b.id!==before.databaseId))fail('STANDARD_OLD_TARGET');
+  if(verifyRetainedVersion!==undefined&&(typeof verifyRetainedVersion!=='function'||await verifyRetainedVersion(old,pre.retained,before.databaseId)!==true))fail('STANDARD_RETAINED_PROOF');
   verifyStandardDeploymentList(await json('GET',script+'/deployments'+page));
+  if(beforeWindow!==undefined&&(typeof beforeWindow!=='function'||await beforeWindow()!==true))fail('STANDARD_READINESS');
   await assertMain();verifyCombinedQuota(quota,now());
   // All external preparation and the retained-version reads precede the
   // immutable 30-minute runtime window. No extension or reset after upload.
@@ -382,7 +384,8 @@ function createTransport(env,mode,{fetcher=fetch,proveMain,authorizeMutation,rea
   if(post.retained!==pre.retained)fail('STANDARD_INVENTORY');
   const deployment=verifyStandardDeploymentList(await json('GET',script+'/deployments'+page),post.fresh);
   if(Date.parse(deployment.created_on)<from*1000||Date.parse(deployment.created_on)>now())fail('STANDARD_DEPLOYMENT');
-  if(JSON.stringify(await snapshot(post.retained,2))!==JSON.stringify(old))fail('STANDARD_RETAINED_CHANGED');
+  const retainedAfter=await snapshot(post.retained,2);
+  if(JSON.stringify(retainedAfter)!==JSON.stringify(old)||verifyRetainedVersion!==undefined&&await verifyRetainedVersion(retainedAfter,post.retained,before.databaseId)!==true)fail('STANDARD_RETAINED_CHANGED');
   const fresh=await snapshot(post.fresh,3);
   const modules=expected.modules.map(({name,content_type,content_base64})=>({name,content_type,content_base64})).sort((a,b)=>a.name.localeCompare(b.name));
   if(fresh.main_module!==expected.main_module||fresh.compatibility_date!==expected.compatibility_date||fresh.compatibility_flags.length!==0||JSON.stringify(fresh.modules)!==JSON.stringify(modules))fail('STANDARD_VERSION_CONTENT');

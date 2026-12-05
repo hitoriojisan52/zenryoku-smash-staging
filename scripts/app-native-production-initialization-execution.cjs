@@ -4,7 +4,7 @@
 const crypto=require('node:crypto');
 const repo='hitoriojisan52/zenryoku-smash-staging',repoId=1459765623,issue=517;
 const workflow='.github/workflows/app-native-production-initialization.yml',environment='app-native-business-production',job='execute';
-const approvals=Object.freeze({'initial-read-evidence':'production-initialization-read-evidence','closed-upload':'production-initialization-deploy','closed-version-create':'production-initialization-deploy','recover-closed-version':'production-initialization-recover','closed-version-deploy':'production-initialization-deploy','publish-initialization':'production-initialization-publish','close-route':'production-initialization-close','replace-closed':'production-initialization-close'});
+const approvals=Object.freeze({'initial-read-evidence':'production-initialization-read-evidence','closed-upload':'production-initialization-deploy','standard-closed-upload':'production-initialization-deploy','closed-version-create':'production-initialization-deploy','recover-closed-version':'production-initialization-recover','closed-version-deploy':'production-initialization-deploy','publish-initialization':'production-initialization-publish','close-route':'production-initialization-close','replace-closed':'production-initialization-close'});
 const fail=c=>{throw Error('PRODUCTION_INIT_EXECUTION_NO_GO_'+c)};
 const publicationSchemaProofs=new WeakMap();
 const hex=(v,n)=>typeof v==='string'&&v.length===n&&/^[a-f0-9]+$/.test(v);
@@ -20,7 +20,7 @@ function parsePermit(comment,id,now){
  const created=Date.parse(comment.created_at);if(!Number.isFinite(created)||created>now)fail('APPROVAL_RECORD');
  let p;try{p=JSON.parse(comment.body)}catch{fail('APPROVAL_RECORD')}
  if(!exact(p,['kind','revision','workflowId','runNumber','operation','approval','targetHash','validUntil'])||p.kind!=='zs-production-initialization-permit-v1'||!hex(p.revision,40)||!pos(p.workflowId)||!pos(p.runNumber)||!Object.hasOwn(approvals,p.operation)||p.approval!==approvals[p.operation]||!hex(p.targetHash,64)||typeof p.validUntil!=='string')fail('PERMIT');
- if(['initial-read-evidence','recover-closed-version'].includes(p.operation)&&comment.user?.id!==357278270)fail('APPROVAL_RECORD');
+ if(['initial-read-evidence','recover-closed-version','standard-closed-upload'].includes(p.operation)&&comment.user?.id!==357278270)fail('APPROVAL_RECORD');
  const expires=Date.parse(p.validUntil);
  if(!Number.isFinite(expires)||new Date(expires).toISOString()!==p.validUntil||expires<=now||expires<=created)fail('PERMIT_EXPIRED');
  return Object.freeze({...p,recordId:id,created,expires});
@@ -28,6 +28,7 @@ function parsePermit(comment,id,now){
 function validateDispatch(env,event,permit,now){
  const runId=number(env?.GITHUB_RUN_ID),recordId=number(event?.inputs?.approval_record);
  if(!permit||!Number.isFinite(now)||now<permit.created||now>=permit.expires||env?.GITHUB_ACTIONS!=='true'||env.RUNNER_ENVIRONMENT!=='github-hosted'||env.GITHUB_REPOSITORY!==repo||env.GITHUB_REPOSITORY_ID!==String(repoId)||env.GITHUB_REF!=='refs/heads/main'||env.GITHUB_EVENT_NAME!=='workflow_dispatch'||env.GITHUB_RUN_ATTEMPT!=='1'||env.GITHUB_JOB!==job||!runId||number(env.GITHUB_RUN_NUMBER)!==permit.runNumber||env.GITHUB_WORKFLOW_REF!==repo+'/'+workflow+'@refs/heads/main'||env.GITHUB_SHA!==permit.revision||env.GITHUB_WORKFLOW_SHA!==permit.revision||env.ZS_APP_PROD_EXPECTED_SHA!==permit.revision||env.ZS_APP_PROD_EXECUTION_ENVIRONMENT!==environment||env.ZS_APP_PROD_FREE_CONFIRMED!=='true'||env.ZS_APP_PROD_SCOPE_CONFIRMED!=='true'||env.ZS_APP_PROD_INITIALIZATION_APPROVAL!==permit.approval)fail('EXECUTION');
+ if(permit.operation==='standard-closed-upload'&&(event?.inputs?.owner_ready!=='true'||!number(event.inputs.publication_record)||!number(event.inputs.closure_record)||new Set([recordId,number(event.inputs.publication_record),number(event.inputs.closure_record)]).size!==3||event.inputs.witness_record||env.GITHUB_ACTOR_ID!=='357278270'||env.GITHUB_ACTOR!=='hitoriojisan52'||event.sender?.id!==357278270||event.sender?.login!=='hitoriojisan52'))fail('STANDARD_READINESS');
  if(event?.repository?.id!==repoId||event.repository.full_name!==repo||!['main','refs/heads/main'].includes(event.ref)||recordId!==permit.recordId||event.inputs.expected_sha!==permit.revision||event.inputs.approval!==permit.approval||event.inputs.operation!==permit.operation)fail('EVENT');
  return runId;
 }
@@ -68,7 +69,7 @@ async function createExecutionGuard({env,event,proveMain,fetcher=fetch,clock=Dat
  // again before any quota/schema query and at consumption.
  const verifyPreparation=async({operation,targetHash}={})=>{
   if(consumed)fail('PERMIT_CONSUMED');
-  if(!['initial-read-evidence','closed-version-create','recover-closed-version','closed-version-deploy','publish-initialization','close-route','replace-closed'].includes(operation)||permit.operation!==operation||!hex(targetHash,64)||targetHash!==permit.targetHash)fail('TARGET_SCOPE');
+  if(!['initial-read-evidence','closed-version-create','recover-closed-version','closed-version-deploy','publish-initialization','close-route','replace-closed','standard-closed-upload'].includes(operation)||permit.operation!==operation||!hex(targetHash,64)||targetHash!==permit.targetHash)fail('TARGET_SCOPE');
   return proof();
  };
  const verify=async({operation,target}={})=>{
@@ -104,6 +105,18 @@ async function createExecutionGuard({env,event,proveMain,fetcher=fetch,clock=Dat
   if(close.operation!=='close-route'||close.targetHash!==permit.targetHash||close.revision!==permit.revision||close.workflowId!==permit.workflowId||close.runNumber!==permit.runNumber+1||close.expires<until*1000+300000)fail('CLOSURE_READINESS');
   return proof();
  };
+ // Confirm readiness before the non-renewable runtime window starts.
+ const verifyStandardReadiness=async({target}={})=>{
+  if(consumed||permit.operation!=='standard-closed-upload'||targetCommitment(target)!==permit.targetHash||target.accountId!==env.ZS_APP_PROD_ACCOUNT_ID||event.inputs.owner_ready!=='true')fail('STANDARD_READINESS');
+  const pubId=number(event.inputs.publication_record),closeId=number(event.inputs.closure_record);
+  if(!pubId||!closeId||new Set([permit.recordId,pubId,closeId]).size!==3)fail('STANDARD_READINESS');
+  const pub=parsePermit(await read('/issues/comments/'+pubId),pubId,clock()),close=parsePermit(await read('/issues/comments/'+closeId),closeId,clock());
+  const valid=(p,op,offset)=>p.operation===op&&p.targetHash===permit.targetHash&&p.revision===permit.revision&&p.workflowId===permit.workflowId&&p.runNumber===permit.runNumber+offset;
+  if(!valid(pub,'publish-initialization',1)||!valid(close,'close-route',2)||pub.expires<clock()+1800000||close.expires<clock()+2100000)fail('STANDARD_READINESS');
+  await proof();
+  if(pub.expires<clock()+1800000||close.expires<clock()+2100000)fail('STANDARD_READINESS');
+  return true;
+ };
  // Exact read-only permit is never a mutation permit. Re-read its record
  // before each bounded batch and after result verification, including revocation.
  const verifyInitialRead=async({operation,target}={})=>{
@@ -118,7 +131,7 @@ async function createExecutionGuard({env,event,proveMain,fetcher=fetch,clock=Dat
   if(consumed||permit.operation!=='recover-closed-version'||prior?.workflow_id!==permit.workflowId||!pos(prior.run_number)||prior.run_number+1!==permit.runNumber||prior?.id>=runId||!pos(prior?.id))fail('RECOVERY_HISTORY');
   return proof();
  };
- return Object.freeze({verifyPreparation,verify,consume,verifyPublicationSchema,verifyClosureReadiness,verifyInitialRead,verifyRecoveryPredecessor});
+ return Object.freeze({verifyPreparation,verify,consume,verifyPublicationSchema,verifyClosureReadiness,verifyStandardReadiness,verifyInitialRead,verifyRecoveryPredecessor});
 }
 // The HMAC is verified against the reconstructed live package separately.
 // Bind the non-secret witness to the successful prior exact-main creation run.

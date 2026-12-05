@@ -150,5 +150,24 @@ const run={id:runId,workflow_id:workflowId,run_number:runNumber,run_attempt:1,ev
  const jobFor=rid=>({total_count:1,jobs:[{...versionJobs.jobs[0],run_id:rid}]});
  let actReads=0;const actFetcher=async(url,o)=>{actReads++;assert.equal(o.method,'GET');if(url.includes('/issues/comments/'))return new Response(JSON.stringify(actComment));const prior=url.includes('/'+(runId-2));return new Response(JSON.stringify(url.includes('/jobs?')?jobFor(prior?runId-2:runId-1):prior?vRun:aRun))};
  eq(await readActivationWitnessRecord({...evidenceArgs,fetcher:actFetcher}),activationEvidence);eq(actReads,5);
+ // GEN98 standard operation: owner ready and distinct publication/closure permits.
+ const standardOp='standard-closed-upload',pubId=id+10,closeId=id+11;
+ const stdOwner={...comment.user,id:357278270};
+ const standardEnv={...env,GITHUB_ACTOR_ID:'357278270',GITHUB_ACTOR:'hitoriojisan52'};
+ const standardEvent={...event,sender:stdOwner,inputs:{...event.inputs,operation:standardOp,owner_ready:'true',publication_record:String(pubId),closure_record:String(closeId)}};
+ const standardComment={...comment,user:stdOwner,body:JSON.stringify({...permit,operation:standardOp})};
+ const makeFuture=(rid,op,a,offset,expires)=>({...comment,id:rid,user:stdOwner,body:JSON.stringify({...permit,operation:op,approval:a,runNumber:runNumber+offset,validUntil:new Date(expires).toISOString()})});
+ const pubRecord=makeFuture(pubId,'publish-initialization','production-initialization-publish',1,now+1800000),stdCloseRecord=makeFuture(closeId,'close-route','production-initialization-close',2,now+2100000);
+ const standardFixture=async({e=standardEvent,p=pubRecord,c=stdCloseRecord,commentValue=standardComment}={})=>createExecutionGuard({env:standardEnv,event:e,clock:()=>now,proveMain:async()=>true,fetcher:async url=>{
+  const hit=url.endsWith('/issues/comments/'+id)?commentValue:url.endsWith('/issues/comments/'+pubId)?p:url.endsWith('/issues/comments/'+closeId)?c:run;
+  return Response.json(hit);
+ }});
+ let sg=await standardFixture();eq(await sg.verifyStandardReadiness({target}),true);eq(await sg.consume({operation:standardOp,target}),true);await reject(()=>sg.verifyStandardReadiness({target}),/STANDARD_READINESS/);
+ for(const change of [{owner_ready:'false'},{publication_record:String(id)},{closure_record:''},{witness_record:'7'}])await reject(()=>standardFixture({e:{...standardEvent,inputs:{...standardEvent.inputs,...change}}}),/STANDARD_READINESS/);
+ for(const records of [{p:makeFuture(pubId,'publish-initialization','production-initialization-publish',1,now+1799999)},{c:makeFuture(closeId,'close-route','production-initialization-close',2,now+2099999)},{p:makeFuture(pubId,'publish-initialization','production-initialization-publish',2,now+3600000)}]){
+  sg=await standardFixture(records);await reject(()=>sg.verifyStandardReadiness({target}),/STANDARD_READINESS/);
+ }
+ await reject(()=>standardFixture({commentValue:{...standardComment,user:{...stdOwner,id:1}}}),/APPROVAL_RECORD/);
+
  console.log('Production initialization execution permit: '+n+' checks PASS (mock GitHub only)');
 })().catch(e=>{console.error(e);process.exitCode=1});

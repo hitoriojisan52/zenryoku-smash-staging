@@ -8,3 +8,8 @@
 - GEN95成功はbinding0の専用検証のみ。本番の非空D1/ratelimit/Secret bindingとLINE/会計・実利用導線を保証しない。本番実行No-Go。旧47 GAS_ONLY・旧Sheets/Form非移行・実資源/既存版/CP111保護・非再送・共有排他・通常NO_DATA停止・追加費用なしを維持。
 
 自己レビュー1回：既存テストの同名変数を除去、配備時刻の秒精度を既存窓に整合、deployed_on/created_onの型を明示。通常quotaの独立確認、既存preflight実pack生成・準備後窓の回帰追加。
+
+## GEN98 — 本人準備の先行確認・実行器候補（未dispatch）
+- 既存createExecutorにstandard-closed-upload候補を接続。確認済みtarget/残存#2 pin、receipt/LINE準備、空Pages、通常D1/Worker quota、既存本番限定2batch schema inspector、標準transport、単回consumeを再利用。旧例外/旧実行器変更なし。RESTは固定60回以内、PUT前同credential明示実測reserve。
+- 最新ユーザー指示：即時操作が必要な時間制限付き工程は開始前停止。owner_readyと、次回公開・その次回閉鎖の同target/版/workflow/run番号の別個のpermitを事前照合。30分窓・閉鎖35分以上の許可有効期間を事前確認。今回はpermit発行・実行・初期化窓開始なし。
+- 同一標準配備runのHMAC証跡を生成。旧版作成/activationの二run証跡を捏造しない。後段公開・閉鎖証跡読取/実行器、期限失効後の非破壊再開、workflow選択肢は未接続。既存dispatch可能操作は不変。架空SQLite/HTTP回帰、CI・独立保全・独立評価は別判定。
