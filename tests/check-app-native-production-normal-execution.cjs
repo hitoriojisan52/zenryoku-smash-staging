@@ -7,7 +7,7 @@ const {targetHash,versionHash}=require('../scripts/app-native-production-version
 const {inventoryState}=require('../scripts/app-native-production-closure-diagnostic.cjs');
 const {deploymentCommitment}=require('../scripts/app-native-production-initialization-package.cjs');
 const {makePlan}=require('../scripts/app-native-production-last-access-schema.cjs');
-const {authorization,mutationRate,confirmBracket,recoveryNotBefore}=require('../scripts/app-native-production-normal-execution.cjs');
+const {authorization,mutationRate,serviceBudget,confirmBracket,recoveryNotBefore}=require('../scripts/app-native-production-normal-execution.cjs');
 const input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',origin:spec.origin,loginChannelId:'9000000001',messagingChannelId:'9000000002',fullLiffId:'9000000001-AbCd1234',receiptDeploymentId:'fixture-production-gas-deployment',receiptFolderId:'fixture-production-folder',protected:{accountIds:['c'.repeat(32)],databaseIds:['bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'],origins:['https://zenryoku-smash-app-native-business-stage.fictional.workers.dev'],channelIds:['2012602642','2012771887','2012782629','2012596717'],liffIds:['2012771887-50YzlwL5'],receiptDeploymentIds:['fixture-protected-gas-deployment'],receiptFolderIds:['fixture-protected-folder']}};
 Object.assign(input,{loginChannelId:'2012934945',messagingChannelId:'2012596717',fullLiffId:'2012934945-MPGHJQwN',legacyLine:{messagingChannelId:'2012596717',providerId:'2005805063',botBasicId:'@983lkprz',source:'confirmed-old-gas-official-account',approval:'20261202-legacy-official-account-only'}});
 const {accountId:account,databaseId,revision}=input,workerId='d'.repeat(32),target={accountId:account,workerId,databaseId};
@@ -15,7 +15,7 @@ const hash=v=>crypto.createHash('sha256').update(v).digest('hex'),id=n=>String(n
 const assets=Object.fromEntries(Array.from({length:100},(_,i)=>['receipt-pdf-6.5.438/web/cmaps/fixture-'+i+'.bcmap',{type:'application/octet-stream',base64:Buffer.from('fixture-'+i).toString('base64')}]));
 const source='export default {fetch:()=>new Response(null,{status:503})}';
 const pack={main:moduleName,modules:{[moduleName]:source},bytes:Buffer.byteLength(source),digest:hash(source),pdf:pdfPlan(assets),releaseAllowed:false,deploymentAllowed:false};
-const subject='U'+'a'.repeat(32),plan=makePlan(subject),now=Date.parse('2026-12-05T16:30:00Z'),date=new Date(now).toISOString(),day=date.slice(0,10);
+const subject='U'+'a'.repeat(32),plan=makePlan(subject),now=Date.parse('2026-12-05T17:40:00Z'),date=new Date(now).toISOString(),day=date.slice(0,10);
 function fixture(){
  const db=new DatabaseSync(':memory:');
  for(const q of plan.original.batch)db.prepare(q.sql).all(...q.params);
@@ -93,13 +93,13 @@ async function simulate(mode){
   mutations.push([o.method,p]);
   if(p===sp+'/assets-upload-session'){
    const body=JSON.parse(o.body);assert.equal(Object.keys(body.manifest).length,100);
-   const service={ratelimit:'"asset";r=100;t=30','ratelimit-policy':'"asset";q=200;w=60'};
-   const hs=mode==='service-only'?service:mode==='multi-policy'?{ratelimit:headers.ratelimit+', '+service.ratelimit,'ratelimit-policy':headers['ratelimit-policy']+', '+service['ratelimit-policy']}:mode==='low-rate'?{...service,ratelimit:'"asset";r=69;t=30'}:mode==='partial-rate'?{ratelimit:service.ratelimit}:mode==='conflict-rate'?{ratelimit:'"default";r=100;t=30','ratelimit-policy':'"default";q=200;w=60'}:headers;
+   const service={ratelimit:'"asset";r=3;t=30','ratelimit-policy':'"asset";q=5;w=60'};
+   const hs=mode==='service-only'?service:mode==='multi-policy'?{ratelimit:headers.ratelimit+', '+service.ratelimit,'ratelimit-policy':headers['ratelimit-policy']+', '+service['ratelimit-policy']}:mode==='low-rate'?{...service,ratelimit:'"asset";r=2;t=30'}:mode==='global-low'?{ratelimit:'"default";r=69;t=30','ratelimit-policy':headers['ratelimit-policy']}:mode==='bucket-low'?service:mode==='partial-rate'?{ratelimit:service.ratelimit}:mode==='conflict-rate'?{ratelimit:'"default";r=100;t=30','ratelimit-policy':'"default";q=200;w=60'}:headers;
    return response(envelope({jwt:'fixture.session.token',buckets:[[Object.values(body.manifest)[0].hash]]}),200,hs);
   }
   if(p==='workers/assets/upload?base64=true'){
    assert.equal(o.headers.authorization,'Bearer fixture.session.token');assert.equal([...o.body.keys()].length,1);
-   if(mode==='asset-unknown')throw Error('connection lost');return response(envelope({jwt:'fixture.complete.token'}),201);
+   if(mode==='asset-unknown')throw Error('connection lost');return response(envelope({jwt:'fixture.complete.token'}),201,mode==='bucket-low'?{ratelimit:'"asset";r=1;t=30','ratelimit-policy':'"asset";q=5;w=60'}:mode==='service-only'?{}:headers);
   }
   if(p===sp+'?bindings_inherit=strict'){
    assert.equal(o.method,'PUT');assert.equal(o.headers.authorization,'Bearer '+env.ZS_APP_PROD_BOOTSTRAP_TOKEN);
@@ -116,29 +116,32 @@ async function simulate(mode){
  if(['ok','service-only','multi-policy'].includes(mode)){
   const result=await promise;assert.equal(result.state,'normal-closed-deployment-verified');assert.equal(result.activeVersion,5);assert.equal(result.rowsWritten,0);assert.equal(result.publicEnabled,false);assert.equal(result.lastAccessSchemaVerified,true);assert.equal(sql,2);assert.ok(result.apiCalls<=60);assert.equal(mutations.length,3);
  }else{
-  await assert.rejects(()=>promise,mode==='no-data'?/NO_DATA/:mode==='schema-drift'?/CATALOG/:mode==='asset-unknown'?/ASSET_RESULT_UNKNOWN_NO_RETRY/:mode==='put-unknown'?/UPLOAD_RESULT_UNKNOWN_NO_RETRY/:mode==='low-rate'?/REST_POLICY_RESERVE/:mode==='partial-rate'?/REST_POLICY_PARTIAL/:mode==='conflict-rate'?/REST_POLICY_GLOBAL_CONFLICT/:/VERSION_READBACK/);
-  assert.equal(mutations.length,mode==='no-data'||mode==='schema-drift'?0:mode==='asset-unknown'?2:['low-rate','partial-rate','conflict-rate'].includes(mode)?1:3);
+  await assert.rejects(()=>promise,mode==='no-data'?/NO_DATA/:mode==='schema-drift'?/CATALOG/:mode==='asset-unknown'?/ASSET_RESULT_UNKNOWN_NO_RETRY/:mode==='put-unknown'?/UPLOAD_RESULT_UNKNOWN_NO_RETRY/:['low-rate','global-low','bucket-low'].includes(mode)?/REST_POLICY_RESERVE/:mode==='partial-rate'?/REST_POLICY_PARTIAL/:mode==='conflict-rate'?/REST_POLICY_GLOBAL_CONFLICT/:/VERSION_READBACK/);
+  assert.equal(mutations.length,mode==='no-data'||mode==='schema-drift'?0:['asset-unknown','bucket-low'].includes(mode)?2:['low-rate','global-low','partial-rate','conflict-rate'].includes(mode)?1:3);
  }
  assert.doesNotMatch(JSON.stringify(events),/fixture\.session\.token|fixture\.complete\.token|U[a-f]{32}|M-TEST/);
  }finally{db.close()}
 }
 (async()=>{
- for(const mode of ['ok','no-data','schema-drift','asset-unknown','put-unknown','post-drift','service-only','multi-policy','low-rate','partial-rate','conflict-rate'])await simulate(mode);
-  const repo='hitoriojisan52/zenryoku-smash-staging',owner='hitoriojisan52',ownerId=357278270,repositoryId=1459765623,revision='a'.repeat(40),priorRun=47533653066,runId=90000001,runNumber=2,permitId=90000002,workflowId=442113753,workflow='.github/workflows/app-native-production-normal-closed.yml';
- const now=Date.parse('2026-12-05T16:30:00Z'),created='2026-12-05T16:29:00Z';
+ for(const mode of ['ok','no-data','schema-drift','asset-unknown','put-unknown','post-drift','service-only','multi-policy','low-rate','global-low','bucket-low','partial-rate','conflict-rate'])await simulate(mode);
+  const repo='hitoriojisan52/zenryoku-smash-staging',owner='hitoriojisan52',ownerId=357278270,repositoryId=1459765623,revision='a'.repeat(40),priorRun=47533653066,runId=90000001,runNumber=3,permitId=90000002,workflowId=442113753,workflow='.github/workflows/app-native-production-normal-closed.yml';
+ const now=Date.parse('2026-12-05T17:40:00Z'),created='2026-12-05T17:39:00Z';
  const env={GITHUB_ACTIONS:'true',RUNNER_ENVIRONMENT:'github-hosted',GITHUB_REPOSITORY:repo,GITHUB_REPOSITORY_ID:String(repositoryId),GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_RUN_ATTEMPT:'1',GITHUB_JOB:'deploy_closed',GITHUB_ACTOR_ID:String(ownerId),GITHUB_ACTOR:owner,GITHUB_WORKFLOW_REF:repo+'/'+workflow+'@refs/heads/main',GITHUB_SHA:revision,GITHUB_WORKFLOW_SHA:revision,GITHUB_RUN_ID:String(runId),GITHUB_RUN_NUMBER:String(runNumber),ZS_APP_PROD_FREE_CONFIRMED:'true',ZS_APP_PROD_SCOPE_CONFIRMED:'true',ZS_APP_PROD_ZONE_SCOPE_CONFIRMED:'true',GITHUB_TOKEN:'x'.repeat(32)};
  const event={repository:{id:repositoryId},sender:{id:ownerId,login:owner},inputs:{expected_sha:revision,permit_record:String(permitId)},ref:'main'};
  const p={id:priorRun,workflow_id:442091881,run_number:6,run_attempt:1,head_sha:'6d545249c0d176e7394c924c704aafd06191eff2',head_branch:'main',event:'workflow_dispatch',status:'completed',conclusion:'success',actor:{id:ownerId},repository:{id:repositoryId},updated_at:'2026-12-05T15:01:16Z'};
  const r={id:runId,workflow_id:workflowId,run_number:runNumber,run_attempt:1,head_sha:revision,head_branch:'main',event:'workflow_dispatch',path:workflow,status:'in_progress',conclusion:null,actor:{id:ownerId},repository:{id:repositoryId},head_repository:{id:repositoryId}};
- const permit={kind:'zs-prod-normal-closed-recovery-permit-v2',approvalRecord:7439382763,priorRun,failedRun:47535664319,failureRecord:7440375075,notBefore:recoveryNotBefore,revision,workflowId,runNumber,targetHash:require('../scripts/app-native-production-version-reset.cjs').targetHash,validUntil:'2026-12-05T17:00:00.000Z'};
+ const permit={kind:'zs-prod-normal-closed-recovery-permit-v3',approvalRecord:7439382763,policyApprovalRecord:7441419524,priorRun,failedRun:47535664319,failureRecord:7440375075,secondFailedRun:47542058670,secondFailureRecord:7441355383,notBefore:recoveryNotBefore,revision,workflowId,runNumber,targetHash:require('../scripts/app-native-production-version-reset.cjs').targetHash,validUntil:'2026-12-05T18:00:00.000Z'};
  const c={id:permitId,issue_url:'https://api.github.com/repos/'+repo+'/issues/517',author_association:'OWNER',user:{id:ownerId,login:owner,type:'User'},created_at:created,updated_at:created,body:JSON.stringify(permit)};
  const a={...c,id:7439382763,created_at:'2026-12-05T14:15:00Z',updated_at:'2026-12-05T14:15:00Z',body:'GEN129の通常稼働版の開発・検証・品質改善・成果保存、および安全条件成立後の本番非公開配備を承認します。'};
  const f={...p,id:47535664319,workflow_id:442113753,run_number:1,head_sha:'7dfed42a399d9a664bfb9900d4c3e4960c15f487',conclusion:'failure',updated_at:'2026-12-05T15:22:34Z'};
  const e={...a,id:7440375075,body:'PRODUCTION_REGISTRATION_EVIDENCE_NO_GO_REST_RATE ASSET_SESSION_ACK/BUCKET_INTENT/CLOSED_UPLOAD_INTENTなし'};
- let prior=p,current=r,record=c,approval=a,failed=f;
+ const f2={...f,id:47542058670,run_number:2,head_sha:'dd824019ea756c9744ff739697fd7665b2853e9a',updated_at:'2026-12-05T16:28:17Z'};
+ const e2={...e,id:7441355383,body:'PRODUCTION_NORMAL_EXECUTION_NO_GO_REST_POLICY_RESERVE ASSET_SESSION_ACK/BUCKET_INTENT/CLOSED_UPLOAD_INTENTなし'};
+ const a2record={...a,id:7441419524,created_at:'2026-12-05T16:34:00Z',updated_at:'2026-12-05T16:34:00Z',body:'GEN131の個別サービスAPIの安全判定の適正化を承認します。全体API・D1・Worker無料枠の既存安全基準を維持し、非公開配備まで自律的に進めてください。'};
+ let prior=p,current=r,record=c,approval=a,failed=f,secondFailed=f2,policyApproval=a2record;
  const fetcher=async(u,o)=>{
   assert.equal(o.method,'GET');assert.equal(o.redirect,'manual');
-  const v=u.endsWith('/issues/comments/'+permitId)?record:u.endsWith('/issues/comments/7439382763')?approval:u.endsWith('/actions/runs/'+runId)?current:u.endsWith('/actions/runs/'+priorRun)?prior:u.endsWith('/actions/runs/47535664319')?failed:u.endsWith('/issues/comments/7440375075')?e:u.endsWith('/actions/workflows/app-native-production-normal-closed.yml')?{id:workflowId,path:workflow,state:'active'}:null;
+  const v=u.endsWith('/issues/comments/'+permitId)?record:u.endsWith('/issues/comments/7439382763')?approval:u.endsWith('/actions/runs/'+runId)?current:u.endsWith('/actions/runs/'+priorRun)?prior:u.endsWith('/actions/runs/47535664319')?failed:u.endsWith('/issues/comments/7440375075')?e:u.endsWith('/actions/runs/47542058670')?secondFailed:u.endsWith('/issues/comments/7441355383')?e2:u.endsWith('/issues/comments/7441419524')?policyApproval:u.endsWith('/actions/workflows/app-native-production-normal-closed.yml')?{id:workflowId,path:workflow,state:'active'}:null;
   assert.ok(v);return new Response(JSON.stringify(v),{status:200});
  };
  const make=()=>authorization({env,event,proveMain:async()=>true,fetcher,clock:()=>now});
@@ -146,12 +149,40 @@ async function simulate(mode){
  const early=await authorization({env,event,proveMain:async()=>true,fetcher,clock:()=>Date.parse(recoveryNotBefore)-1});
  await assert.rejects(()=>early(),/OLD_SESSION_NOT_EXPIRED/);
  failed={...f,conclusion:'success'};await assert.rejects(async()=> (await make())(),/FAILED_RUN_PROOF/);failed=f;
+ secondFailed={...f2,conclusion:'success'};await assert.rejects(async()=> (await make())(),/SECOND_FAILED_RUN_OR_APPROVAL/);secondFailed=f2;
+ policyApproval={...a2record,updated_at:'2026-12-05T16:35:00Z'};await assert.rejects(async()=> (await make())(),/SECOND_FAILED_RUN_OR_APPROVAL/);policyApproval=a2record;
  const sample={name:'default',remaining:100},h=(r,p)=>new Headers({ratelimit:r,'ratelimit-policy':p});
  assert.equal(mutationRate(h('"asset";r=100;t=30','"asset";q=200;w=60'),sample),'service-only');
  assert.throws(()=>mutationRate(h('"asset";r=69;t=30','"asset";q=200;w=60'),sample),/REST_POLICY_RESERVE/);
  assert.throws(()=>mutationRate(h('"asset";r=100;t=70','"asset";q=200;w=60'),sample),/REST_POLICY_RESERVE/);
  assert.throws(()=>mutationRate(h('"asset";r=100;t=30','"asset";q=1200;w=300'),sample),/REST_POLICY_GLOBAL_CONFLICT/);
- assert.throws(()=>confirmBracket(sample,{name:'different',remaining:100}),/REST_RATE/);
+ const budget=serviceBudget(6);assert.equal(budget.remaining(),7);
+ budget.observe([{name:'fixture',remaining:8,quota:8,window:60}]);
+ for(let i=0;i<6;i++){budget.consume('asset-bucket');budget.observe([{name:'fixture',remaining:8,quota:8,window:60}]);}
+ assert.equal(budget.remaining(),1);budget.consume('worker-put');assert.equal(budget.remaining(),0);assert.throws(()=>budget.consume('worker-put'),/REST_PLAN/);
+ const zero=serviceBudget(0);zero.observe([{name:'fixture',remaining:2,quota:5,window:60}]);zero.consume('worker-put');assert.equal(zero.remaining(),0);
+ const short=serviceBudget(6);assert.throws(()=>short.observe([{name:'fixture',remaining:7,quota:8,window:60}]),/REST_POLICY_RESERVE/);
+ const drift=serviceBudget(1);drift.observe([{name:'fixture',remaining:3,quota:5,window:60}]);assert.throws(()=>drift.observe([{name:'fixture',remaining:3,quota:6,window:60}]),/REST_POLICY_SERVICE_CONFLICT/);
+ const debit=serviceBudget(1);debit.observe([{name:'fixture',remaining:3,quota:5,window:60}]);debit.consume('asset-bucket');assert.throws(()=>debit.observe([{name:'fixture',remaining:1,quota:5,window:60}]),/REST_POLICY_RESERVE/);
+ assert.equal(mutationRate(h('"asset";r=3;t=30','"asset";q=5;w=60'),sample,()=>{},2),'service-only');
+ assert.throws(()=>mutationRate(h('"default";r=69;t=30','"default";q=1200;w=300'),sample,()=>{},2),/REST_POLICY_RESERVE/);
+ // GEN131: diagnose actual bounded numeric policy shape without changing
+ // reserve or logging the raw provider policy name.
+ const observed=[];const observe=(n,d)=>observed.push({n,d});
+ assert.throws(()=>mutationRate(h('"private-service-name";r=4;t=25','"private-service-name";q=5;w=60'),sample,observe),/REST_POLICY_RESERVE/);
+ assert.deepEqual(observed.at(-1).d.checks,[{scope:'service',remaining:4,resetSeconds:25,quota:5,windowSeconds:60,requiredReserve:70,reasons:['remaining-below-reserve']}]);
+ assert.throws(()=>mutationRate(h('"private-service-name";r=100;t=70','"private-service-name";q=80;w=60'),sample,observe),/REST_POLICY_RESERVE/);
+ assert.deepEqual(observed.at(-1).d.checks[0].reasons,['remaining-exceeds-quota','reset-exceeds-window']);
+ assert.throws(()=>mutationRate(h('"private-service-name";r=100;t=0','"private-service-name";q=200;w=60'),sample,observe),/REST_POLICY_RESERVE/);
+ assert.deepEqual(observed.at(-1).d.checks[0].reasons,['reset-not-positive']);
+ assert.throws(()=>mutationRate(h('"private-service-name";r=100;t=30','"another-private-name";q=200;w=60'),sample,observe),/REST_POLICY_RESERVE/);
+ assert.equal(observed.at(-1).d.checks[0].reasons[0],'policy-name-unmatched');
+ assert.throws(()=>mutationRate(new Headers({ratelimit:'"private-service-name";r=100;t=30'}),sample,observe),/REST_POLICY_PARTIAL/);
+ assert.equal(observed.at(-1).d.reason,'policy-header-missing');
+ assert.throws(()=>mutationRate(new Headers({'retry-after':'10'}),sample,observe),/REST_RETRY_AFTER/);
+ assert.equal(observed.at(-1).d.reason,'retry-after-present');
+ assert.doesNotMatch(JSON.stringify(observed),/private-service-name|another-private-name/);
+  assert.throws(()=>confirmBracket(sample,{name:'different',remaining:100}),/REST_RATE/);
  assert.throws(()=>confirmBracket(sample,{name:'default',remaining:69}),/REST_RATE/);
  approval={...a,updated_at:'2026-12-05T14:16:00Z'};await assert.rejects(async()=> (await make())(),/APPROVAL/);approval=a;
  prior={...p,conclusion:'failure'};await assert.rejects(async()=> (await make())(),/PRIOR_RUN/);prior=p;
@@ -162,7 +193,7 @@ async function simulate(mode){
   record={...c,body:JSON.stringify({...permit,...change})};await assert.rejects(async()=> (await make())(),/PERMIT/);
  }
  record=c;const authorize=await make();assert.equal(await authorize(),true);
- record={...c,body:JSON.stringify({...permit,validUntil:'2026-12-05T17:01:00.000Z'})};await assert.rejects(()=>authorize(),/PERMIT/);
+ record={...c,body:JSON.stringify({...permit,validUntil:'2026-12-05T18:01:00.000Z'})};await assert.rejects(()=>authorize(),/PERMIT/);
 
   record={...c,body:JSON.stringify({...permit,kind:'zs-prod-upload-diagnostic-permit-v1'})};await assert.rejects(async()=> (await make())(),/PERMIT/);
  record=c;const a2=await make();assert.throws(()=>a2.assertLocal(),/LOCAL_PROOF/);await a2();assert.equal(a2.assertLocal(),true);
