@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **GEN95（固定初期版のbindings明示証拠候補）** — GEN94 run47469607662成功、bindingsのみ欠落、コード完全一致・配備/secret空。#517 GEN95 7430575530。基準432ddcfe、専用 test/stage-standard-binding-proof-gen95。欠落は空扱いせず、同一版ID/番号の公式別GET resources.bindings明示空配列のみ代替証拠。その他既存条件維持、最大32管理call・fresh quota・排他・最新main・固定資源・旧run再送なし。標準PUT未実施、候補CI/保全/最新main確認後のみ統合、実環境未実行、本番不変。
+
 - **GEN94（固定初期版の読取分類・承認済）** — #517 comment7430398943、GEN93 run47468446882 は全zone/routes照合通過後 VERSION_READBACK 停止、標準PUT未開始。基準4b992e5e、専用 test/stage-standard-version-read-gen94。既存固定seedのみ、既存2資格情報、管理GET最大6、旧失敗run/初回manual/最新main/共有排他、固定項目の一致/欠落/null/型不正/不一致のみ、原文非出力。配備/SQL/Worker実行/削除/権限変更なし。CI/独立保全/最新main後のみ統合し本人手動診断を一回。診断成功≠配備成功。旧run再送禁止・本番保護。
 
 - **GEN93（標準配備・残存検証資源限定候補）** — #517 GEN92 7429788861のユーザー承認。固定main eeed12a6、専用 test/stage-standard-retained-gen93、旧run47463925793のseed e35dc951-f3bf-4a14-bb03-4e653471ce4f保持。新規作成/seed再実行/削除なし。全Worker metadata読取、全zone/route読取、固定Worker Editorを分離。旧実行再送不可、専用初回manual、全閉鎖/版/配備照合、fresh quota・排他・最新main・一回PUT・事後照合候補。CI/独立保全/権限仕様確認後にのみ統合・本人設定案内。実環境未実行・本番不変。
