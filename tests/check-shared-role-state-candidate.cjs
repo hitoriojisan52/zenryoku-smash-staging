@@ -10,7 +10,8 @@ try{
  member('a',1,1);member('b');member('c',0);member('d');member('e',1,1);
  // Existing special developer history remains protected and is not cloned.
  db.prepare('INSERT INTO app_developer_accounts(member_id,phrase_hash,elevated,role_version) VALUES(?,?,1,1)').run('M-a','f'.repeat(64));
- assert.throws(()=>db.prepare('DELETE FROM members WHERE member_id=?').run('M-a'),/DEVELOPER_IDENTITY_PROTECTED|FOREIGN KEY/);
+ assert.throws(()=>db.prepare('UPDATE members SET active=0 WHERE member_id=?').run('M-a'),/DEVELOPER_IDENTITY_PROTECTED/);
+ assert.throws(()=>db.prepare('DELETE FROM members WHERE member_id=?').run('M-a'),/MEMBER_DELETE_GUARD|DEVELOPER_IDENTITY_PROTECTED|FOREIGN KEY/);
  db.exec(fs.readFileSync(path.join(__dirname,'../d1-staging/app-native/shared-role-state-candidate.sql'),'utf8'));
  const after=catalog();assert.deepEqual(after.filter(x=>!x.name.includes('shared_role_state')),before);
  // An ordinary user has no prior developer account and remains withdrawable.
@@ -26,10 +27,24 @@ try{
  assert.throws(()=>db.prepare('UPDATE members SET is_admin=0 WHERE member_id=?').run('M-e'),/INCONSISTENT/);
  assert.throws(()=>db.prepare('UPDATE members SET active=0 WHERE member_id=?').run('M-e'),/INCONSISTENT/);
  assert.throws(()=>db.prepare('UPDATE app_shared_role_state SET member_id=?,role_version=1 WHERE member_id=?').run('M-d','M-e'),/INCONSISTENT/);
- db.prepare('DELETE FROM members WHERE member_id=?').run('M-b');
+ // Preserve the actual ordered withdrawal guards; no direct active-row delete.
+ assert.throws(()=>db.prepare('DELETE FROM members WHERE member_id=?').run('M-b'),/MEMBER_DELETE_GUARD/);
+ const at='2026-12-06T00:00:00.000Z',op='OP-SYN-withdraw-b';
+ db.exec('BEGIN');
+ try{
+  db.prepare("INSERT INTO withdrawal_history(member_id,display_name,withdrawn_at_raw,withdrawn_by_member_id,state,operation_id) VALUES(?,?,?,?, 'processing',?)").run('M-b','架空',at,'M-a',op);
+  db.prepare('UPDATE members SET active=0 WHERE member_id=? AND active=1 AND is_admin=0').run('M-b');
+  db.prepare("UPDATE withdrawal_history SET state='completed' WHERE operation_id=? AND state='processing'").run(op);
+  db.prepare('DELETE FROM members WHERE member_id=? AND active=0 AND is_admin=0').run('M-b');
+  db.prepare("INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,'member.manage.withdraw',?,?,?,?)").run(op,'M-a',at,'M-b',JSON.stringify({response:{memberId:'M-b',state:'completed'}}));
+  db.exec('COMMIT');
+ }catch(e){db.exec('ROLLBACK');throw e;}
+ assert.equal(db.prepare('SELECT state FROM withdrawal_history WHERE operation_id=?').get(op).state,'completed');
+ assert.throws(()=>db.prepare('DELETE FROM operation_audit WHERE operation_id=?').run(op),/MEMBER_AUDIT_IMMUTABLE/);
  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM app_shared_role_state WHERE member_id=?').get('M-b').n,0);
- assert.throws(()=>db.prepare('DELETE FROM members WHERE member_id=?').run('M-a'),/DEVELOPER_IDENTITY_PROTECTED|FOREIGN KEY/);
+ assert.throws(()=>db.prepare('UPDATE members SET active=0 WHERE member_id=?').run('M-a'),/DEVELOPER_IDENTITY_PROTECTED/);
+ assert.throws(()=>db.prepare('DELETE FROM members WHERE member_id=?').run('M-a'),/MEMBER_DELETE_GUARD|DEVELOPER_IDENTITY_PROTECTED|FOREIGN KEY/);
  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM app_developer_accounts').get().n,1);
- assert.equal(db.prepare('SELECT COUNT(*) AS n FROM operation_audit').get().n,0);
+ assert.equal(db.prepare('SELECT COUNT(*) AS n FROM operation_audit').get().n,1);
  console.log('GEN141 fictional SQLite: additive shared-role state, no legacy account cloning, legacy protection retained, inactive/non-admin inconsistency rejected, ordinary withdrawal cascade PASS');
 }finally{db.close()}
