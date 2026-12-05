@@ -19,3 +19,7 @@
 
 ### 最終自己レビュー（GEN98）
 期限失効後の保護閉鎖を妨げないよう、標準配備成功runが元の時間窓内に完了したことを照合した場合に限り、元HMAC証跡の事後記録を保護用replace-closedだけで許容する。公開・再初期化には使えない。閉鎖artifactの標準PUT後、#2/#3保持・新#4・最新100%配備・過去deployment ID保持も明示確認。公式配備一覧の先頭がactive（https://developers.cloudflare.com/api/resources/workers/subresources/scripts/subresources/deployments/methods/list/）。Worker版の自動保持期限に注意、独立Drive実ソース保全は別。今回のユーザー追加指示：即時の本人作業が必要な場合は、時間制限付きpermit発行/初期化窓開始より前に停止して準備と操作手順を提示。自動予約起動なし。新規初期化窓の再発行・再配備は別途現物確認と個別承認が必要。
+
+## GEN99 — 時間窓なしの現況確認候補
+GEN98までの実装は本番の固定残存版/配備0/通常quota実測を時限mutation permitの実行開始時にしか再確認できなかった。旧read-only preflightはempty Workerを要求するため既存#2に適用不可。本人対応可能の報告と本番変更個別承認は区別する。
+新設候補 standard-read-evidence は既存manual Environment/共有排他/最新main/別個の読取permit、既存metadata/standard retained GET検証/空Pages/同一残存版pin/通常quotaに限定。ローカルpackage検査のみ、初期化窓を開始/公開/Worker invokeしない。既存collectInitialQuotaEvidenceでD1/Workerの真正NO_DATAを型別報告し、どちらか欠測時はSQLも行わずblocked（成功runは診断成功のみ、配備許可なし）。両方実測かつ通常reserve成立時だけ既存本番限定2batch/2048read/0write schema/空業務行検査を行う。read-only permit消費不可、mutation不可、readiness ownerフラグ不要、後続の実配備ではfresh同条件を再照合。既存秘密/権限/無料枠ゲート変更なし。実行はまだ未承認・未実施。Cloudflare公式Upload Worker API、deployment list先頭active、global API rate 1200/5minも確認。独立AI起動不可時は自己レビューとCIに限定。

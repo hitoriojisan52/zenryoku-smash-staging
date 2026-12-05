@@ -362,15 +362,12 @@ function createTransport(env,mode,{fetcher=fetch,proveMain,authorizeMutation,rea
   return true;
  }
 
- // Approved design candidate only: no runner, permit parser or workflow
- // dispatch is wired to this method. A future separately authorized standard
- // operation must supply actual preflight evidence, not synthetic booleans.
- async function uploadRetainedClosed({preparePackage,expectedPackageDigest,expectedRetainedVersionHash,expectedTarget,observed,quota,approval,beforeWindow,verifyRetainedVersion}={}){
-  if(mode!=='standard'||mutationAttempted||approval!=='production-initialization-deploy'||typeof preparePackage!=='function'||!/^[a-f0-9]{64}$/.test(expectedPackageDigest||'')||!/^[a-f0-9]{64}$/.test(expectedRetainedVersionHash||'')||expectedTarget?.accountId!==c.account||!hex32(expectedTarget?.workerId)||!uuid(expectedTarget?.databaseId)||observed?.revision!==c.revision||observed.workerId!==expectedTarget.workerId||observed.databaseId!==expectedTarget.databaseId||observed.codeState!=='retained-undeployed'||observed.publicEnabled!==false||observed.previewEnabled!==false||!['targetVerified','exclusive','routesEmpty','cronEmpty','freePlan','schemaVerified','ownerVerified','lineTargetVerified','receiptVerified'].every(k=>observed[k]===true))fail('STANDARD_SCOPE');
-  // Normal quota only. The old operation-bound NO_DATA exception is NOT
-  // transferred to this new operation.
-  verifyCombinedQuota(quota,now());
-  const before=await surface(),sameTarget=s=>s.workerId===expectedTarget.workerId&&s.databaseId===expectedTarget.databaseId&&s.publicEnabled===false&&s.previewEnabled===false&&s.routesEmpty===true&&s.cronEmpty===true;
+ // Shared exact GET-only retained-version inspection. The diagnostic uses
+ // this same function, without authorization to upload or create a window.
+ async function inspectRetainedClosed({expectedTarget,expectedRetainedVersionHash,verifyRetainedVersion}={}){
+  if(mode!=='standard'||expectedTarget?.accountId!==c.account||!hex32(expectedTarget?.workerId)||!uuid(expectedTarget?.databaseId)||!/^[a-f0-9]{64}$/.test(expectedRetainedVersionHash||''))fail('STANDARD_SCOPE');
+  const before=await surface();
+  const sameTarget=s=>s.workerId===expectedTarget.workerId&&s.databaseId===expectedTarget.databaseId&&s.publicEnabled===false&&s.previewEnabled===false&&s.routesEmpty===true&&s.cronEmpty===true;
   if(!sameTarget(before)||before.worker?.deployed_on!==null||before.evidence!=='standard-retained-candidate')fail('STANDARD_TARGET');
   const versions='/workers/workers/'+before.workerId+'/versions',page='?page=1&per_page=100';
   const pre=verifyRetainedStandardInventory(await json('GET',versions+page),expectedRetainedVersionHash);
@@ -379,6 +376,20 @@ function createTransport(env,mode,{fetcher=fetch,proveMain,authorizeMutation,rea
   if(old.bindings.filter(b=>b.type==='d1'&&b.name==='APP_NATIVE_BFF_DB'&&b.id===before.databaseId).length!==1||old.bindings.some(b=>b.type==='d1'&&b.id!==before.databaseId))fail('STANDARD_OLD_TARGET');
   if(verifyRetainedVersion!==undefined&&(typeof verifyRetainedVersion!=='function'||await verifyRetainedVersion(old,pre.retained,before.databaseId)!==true))fail('STANDARD_RETAINED_PROOF');
   verifyStandardDeploymentList(await json('GET',script+'/deployments'+page));
+  await assertMain();
+  return {before,pre,old};
+ }
+ // The production mutation remains a separate exact permit, with fresh
+ // preflight and the owner's readiness verified before the runtime window.
+ async function uploadRetainedClosed({preparePackage,expectedPackageDigest,expectedRetainedVersionHash,expectedTarget,observed,quota,approval,beforeWindow,verifyRetainedVersion}={}){
+  if(mode!=='standard'||mutationAttempted||approval!=='production-initialization-deploy'||typeof preparePackage!=='function'||!/^[a-f0-9]{64}$/.test(expectedPackageDigest||'')||!/^[a-f0-9]{64}$/.test(expectedRetainedVersionHash||'')||expectedTarget?.accountId!==c.account||!hex32(expectedTarget?.workerId)||!uuid(expectedTarget?.databaseId)||observed?.revision!==c.revision||observed.workerId!==expectedTarget.workerId||observed.databaseId!==expectedTarget.databaseId||observed.codeState!=='retained-undeployed'||observed.publicEnabled!==false||observed.previewEnabled!==false||!['targetVerified','exclusive','routesEmpty','cronEmpty','freePlan','schemaVerified','ownerVerified','lineTargetVerified','receiptVerified'].every(k=>observed[k]===true))fail('STANDARD_SCOPE');
+  // Normal quota only. The old operation-bound NO_DATA exception is NOT
+  // transferred to this new operation.
+  verifyCombinedQuota(quota,now());
+  const {before,pre,old}=await inspectRetainedClosed({expectedTarget,expectedRetainedVersionHash,verifyRetainedVersion});
+  const sameTarget=s=>s.workerId===expectedTarget.workerId&&s.databaseId===expectedTarget.databaseId&&s.publicEnabled===false&&s.previewEnabled===false&&s.routesEmpty===true&&s.cronEmpty===true;
+  const versions='/workers/workers/'+before.workerId+'/versions',page='?page=1&per_page=100';
+  const snapshot=async(id,number)=>standardVersionSnapshot({version:await read(versions+'/'+id+'?include=modules'),id,number,readAlternative:v=>read(script+'/versions/'+v)});
   if(beforeWindow!==undefined&&(typeof beforeWindow!=='function'||await beforeWindow()!==true))fail('STANDARD_READINESS');
   await assertMain();verifyCombinedQuota(quota,now());
   // All external preparation and the retained-version reads precede the
@@ -618,6 +629,6 @@ function createTransport(env,mode,{fetcher=fetch,proveMain,authorizeMutation,rea
   if(standard)verifyStandardClosureInventory(await json('GET','/workers/workers/'+after.workerId+'/versions?page=1&per_page=100'),await json('GET',script+'/deployments'),standardWitness);
   report('CLOSED_REPLACEMENT_VERIFIED');return true;
  }
- return {surface,exactPackage,uploadClosed,uploadRetainedClosed,createClosedVersion,recoverClosedVersion,activateClosedVersion,publishInitialization,closePublicRouteOnly,closePublic,replaceClosed};
+ return {surface,exactPackage,inspectRetainedClosed,uploadClosed,uploadRetainedClosed,createClosedVersion,recoverClosedVersion,activateClosedVersion,publishInitialization,closePublicRouteOnly,closePublic,replaceClosed};
 }
 module.exports={validateContext,uploadForm,verifyBindings,verifyContent,createTransport,inspectVersionInventory,verifySingleVersionInventory,verifyInitialVersionInventory,resolveInitialVersion,versionHash,buildClosedVersionRequest,verifyClosedVersionReadback,verifyRetainedStandardInventory,standardBindings,standardVersionSnapshot,verifyStandardDeploymentList};

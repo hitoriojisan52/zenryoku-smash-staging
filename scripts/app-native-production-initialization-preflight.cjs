@@ -167,8 +167,8 @@ async function prepareClosedDeployment({operation='closed-upload',env,privateTar
  if(!await proveMain(revision))fail('MAIN_CHANGED');
  const now=clock();verifyOperationQuota(q,now,quotaScope);
  if(standard){
-  // No new NO_DATA exception or live workflow operation. The existing
-  // execution guard still refuses this operation until separately wired.
+  // No new NO_DATA exception. The standard mutation requires the distinct
+  // authenticated permit and actual measured reserves.
   verifyCombinedQuota(q,now);
   const observed={revision,workerId:s.workerId,databaseId:s.databaseId,targetVerified:true,exclusive:true,previewEnabled:false,routesEmpty:true,cronEmpty:true,freePlan:true,publicEnabled:false,codeState:'retained-undeployed',schemaVerified:true,ownerVerified:true,lineTargetVerified:true,receiptVerified:true};
   report('PREFLIGHT_VERIFIED',{revision,d1Reads:q.d1.rowsRead,d1Writes:q.d1.rowsWritten,workerRequests:q.worker.requests,workerState:'observed'});

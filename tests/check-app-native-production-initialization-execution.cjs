@@ -187,5 +187,15 @@ const run={id:runId,workflow_id:workflowId,run_number:runNumber,run_attempt:1,ev
  await reject(()=>readActivationWitnessRecord({...argsStd,event:{...argsStd.event,inputs:{...argsStd.event.inputs,closure_record:String(id)}}}),/STANDARD_WITNESS_RECORD/);
  throws(()=>parseStandardWitnessRecord({...recordStd,body:JSON.stringify({...wStd,retainedVersionHash:wStd.versionHash})},recordStd.id,revision,wStd.targetHash,now),/STANDARD_WITNESS_RECORD/);
 
+ // Readiness evidence can never consume a mutation permit or start the window.
+ const stdReadOp='standard-read-evidence',stdReadApproval='production-initialization-read-evidence';
+ const stdReadEvent={...standardEvent,inputs:{...event.inputs,operation:stdReadOp,approval:stdReadApproval}};
+ const stdReadEnv={...standardEnv,ZS_APP_PROD_INITIALIZATION_APPROVAL:stdReadApproval};
+ const stdReadComment={...standardComment,body:JSON.stringify({...permit,operation:stdReadOp,approval:stdReadApproval})};
+ const stdReadGuard=async(e=stdReadEvent)=>createExecutionGuard({env:stdReadEnv,event:e,clock:()=>now,proveMain:async()=>true,fetcher:async url=>Response.json(url.includes('/issues/comments/')?stdReadComment:run)});
+ const rg=await stdReadGuard();eq(await rg.verifyInitialRead({operation:stdReadOp,target}),true);
+ await reject(()=>rg.consume({operation:stdReadOp,target}),/READ_ONLY/);
+ await reject(()=>rg.verifyStandardReadiness({target}),/STANDARD_READINESS/);
+ for(const change of [{owner_ready:'true'},{publication_record:String(pubId)},{closure_record:String(closeId)},{witness_record:'1'}])await reject(()=>stdReadGuard({...stdReadEvent,inputs:{...stdReadEvent.inputs,...change}}),/STANDARD_READ_SCOPE/);
  console.log('Production initialization execution permit: '+n+' checks PASS (mock GitHub only)');
 })().catch(e=>{console.error(e);process.exitCode=1});
