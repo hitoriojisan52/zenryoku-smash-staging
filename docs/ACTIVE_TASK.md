@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **PROD-RESUME-20261202 GEN88（標準配備の独立検証候補）** — #517 GEN85/87承認。基準 bed1dbe7、専用 test/stage-standard-deployment-compatibility-gen88。検証用固定新規Workerのみ、閉鎖/無データ、通常quota、共有排他、既存資源/本番/旧PR保護。標準API挙動の確認のみ、旧拒否結合試験の代用不可。候補CI/独立保全/最新main確認後に本人短期Token設定、manual一回。実配備未実施。 [仕様](STAGE_STANDARD_DEPLOY_PROBE.md)。
+
 - **PROD-RESUME-20261202 GEN71（残存1版保持・読取照合）** — #517 comment7419487755承認。GEN69 run47390321741/job145241637299: 83ea84a8… ACK/読戻し成功、dadafe73… DELETE HTTP409、後状態未確認。旧run/permit再送禁止。既存読取診断run3 attempt1でGEN69実証snapshot/管理API再測定を再利用、17GET以内、残存2番版のみ・全内容/対象/閉鎖/配備0を再照合、削除/配備/SQLなし。PR929既存候補は保持（旧2版前提のためそのまま起動不可）、現物証跡確定後に差分だけ検討。通常安全条件・個別permit・無料枠・Worker本体/D1/GAS/LINE削除禁止維持。CI/独立保全後のみ統合、監視停止。
 
 - **PROD-RESUME-20261202 GEN69（管理REST再測定）** — #517 comment7419222187承認。GEN67 run47388237337: r1199/t1, q1200/w300 globalSingle=true、D1両header欠落。固定D1 metadata GETを同一bootstrap tokenのWorker一覧実測前後で挟む。事前実測は送信時消費し失効持越し禁止、後段実測/同一policy不成立は停止。DELETE直前は対象版内容GETと新規残量実測、500ms以内かつt内、余裕10/最大60/429停止/非再送。旧run1/2/3・permit不可、修正版run4 attempt1のみ別permit。通常配備ゲート/Worker本体/D1/GAS/LINE不変、実削除未実施。CI/独立保全・最新main照合後のみ統合、監視停止。
