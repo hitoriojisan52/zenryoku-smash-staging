@@ -1,0 +1,76 @@
+'use strict';
+const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite');
+const {makePlan,verifyBatch,authorization,run}=require('../scripts/app-native-production-last-access-schema.cjs');
+const subject='U'+'a'.repeat(32),plan=makePlan(subject);
+function fixture(){
+ const db=new DatabaseSync(':memory:');
+ for(const q of plan.original.batch)db.prepare(q.sql).all(...q.params);
+ db.prepare("INSERT INTO members(member_id,display_name,line_user_id,active,is_admin,name_kana) VALUES(?,?,?,1,1,?)").run('M-TEST','架空',subject,'カクウ');
+ db.prepare("INSERT INTO app_setup_state(singleton_key,state,bootstrap_admin_member_id,generation,operation_id,updated_at) VALUES('app','admin_ready',?,1,?,?)").run('M-TEST','ADMIN-OP','2026-12-05T10:00:00Z');
+ db.prepare("INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,?,?,?,?,?)").run('ADMIN-OP','setup.admin','M-TEST','2026-12-05T10:00:00Z','app','{}');
+ db.prepare("INSERT INTO ledger_rows(row_id,ledger_date,label,income_yen,expense_yen,balance_yen,kind,status,version,created_by_member_id) VALUES('OPEN-TEST','2026-12-05','初期残高',0,0,0,'opening','confirmed',1,'M-TEST')").run();
+ db.prepare("UPDATE app_setup_state SET state='ready',opening_row_id='OPEN-TEST',generation=2,operation_id='OPEN-OP',updated_at='2026-12-05T10:01:00Z' WHERE singleton_key='app'").run();
+ db.prepare("INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,?,?,?,?,?)").run('OPEN-OP','setup.opening','M-TEST','2026-12-05T10:01:00Z','OPEN-TEST','{}');
+ return db;
+}
+function batch(db,queries){
+ db.exec('BEGIN IMMEDIATE');
+ try{const result=queries.map(q=>({success:true,results:db.prepare(q.sql).all(...q.params).map(r=>({...r})),meta:{rows_read:0,rows_written:0}}));db.exec('COMMIT');return {success:true,result}}
+ catch(e){db.exec('ROLLBACK');throw e}
+}
+const db=fixture();
+try{
+ const snapshot=()=>Object.fromEntries(plan.original.expected.tables.map(n=>[n,db.prepare('SELECT * FROM "'+n+'" ORDER BY rowid').all()]));
+ const before=snapshot();
+ assert.equal(plan.batches[1].length,3);
+ verifyBatch(plan,0,batch(db,plan.batches[0]));
+ verifyBatch(plan,1,batch(db,plan.batches[1]));
+ verifyBatch(plan,2,batch(db,plan.batches[2]));
+ assert.deepEqual(snapshot(),before);
+ assert.throws(()=>batch(db,plan.batches[1]));
+ assert.deepEqual(snapshot(),before);
+ const bad=batch(db,plan.batches[2]);bad.result[1].meta.rows_written=1;assert.throws(()=>verifyBatch(plan,2,bad),/SQL_METRICS/);
+ db.prepare("INSERT INTO app_member_last_access VALUES('M-TEST',123)").run();
+ assert.throws(()=>verifyBatch(plan,2,batch(db,plan.batches[2])),/NOT_EMPTY/);
+}finally{db.close()}
+for(const change of [d=>d.exec('CREATE TABLE unrelated(x)'),d=>d.exec("CREATE INDEX unrelated_index ON members(display_name)"),d=>d.exec('CREATE TABLE app_member_last_access(x)')]){
+ const d=fixture();try{change(d);assert.throws(()=>batch(d,plan.batches[1]));assert.equal(d.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE name='app_member_last_access' AND sql LIKE '%last_access_at%'").get().n,0)}finally{d.close()}
+}
+const rollback=fixture();try{assert.throws(()=>batch(rollback,[...plan.batches[1],{sql:"SELECT json_extract('FAIL','$.x')",params:[]}]));assert.equal(rollback.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE name='app_member_last_access'").get().n,0)}finally{rollback.close()}
+console.log('GEN129 last access: exact 59→60 catalog, atomic single DDL, registration/rows preserved, replay and drift denied PASS');
+
+(async()=>{
+ const repo='hitoriojisan52/zenryoku-smash-staging',owner='hitoriojisan52',ownerId=357278270,repositoryId=1459765623,revision='a'.repeat(40),priorRun=47528682163,runId=90000001,runNumber=6,permitId=90000002,workflowId=441800248,workflow='.github/workflows/app-native-production-last-access-schema.yml';
+ const now=Date.parse('2026-12-05T14:55:00Z'),created='2026-12-05T14:54:00Z';
+ const env={GITHUB_ACTIONS:'true',RUNNER_ENVIRONMENT:'github-hosted',GITHUB_REPOSITORY:repo,GITHUB_REPOSITORY_ID:String(repositoryId),GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_RUN_ATTEMPT:'1',GITHUB_JOB:'add_schema',GITHUB_ACTOR_ID:String(ownerId),GITHUB_ACTOR:owner,GITHUB_WORKFLOW_REF:repo+'/'+workflow+'@refs/heads/main',GITHUB_SHA:revision,GITHUB_WORKFLOW_SHA:revision,GITHUB_RUN_ID:String(runId),GITHUB_RUN_NUMBER:String(runNumber),ZS_APP_PROD_FREE_CONFIRMED:'true',ZS_APP_PROD_SCOPE_CONFIRMED:'true',ZS_APP_PROD_ZONE_SCOPE_CONFIRMED:'true',GITHUB_TOKEN:'x'.repeat(32)};
+ const event={repository:{id:repositoryId},sender:{id:ownerId,login:owner},inputs:{expected_sha:revision,permit_record:String(permitId)},ref:'main'};
+ const p={id:priorRun,workflow_id:442029755,run_number:5,run_attempt:1,head_sha:'60aec42399da0e7cbf5dd19047f96561f3885519',head_branch:'main',event:'workflow_dispatch',status:'completed',conclusion:'success',actor:{id:ownerId},repository:{id:repositoryId},updated_at:'2026-12-05T14:08:05Z'};
+ const r={id:runId,workflow_id:workflowId,run_number:runNumber,run_attempt:1,head_sha:revision,head_branch:'main',event:'workflow_dispatch',path:workflow,status:'in_progress',conclusion:null,actor:{id:ownerId},repository:{id:repositoryId},head_repository:{id:repositoryId}};
+ const permit={kind:'zs-prod-last-access-schema-permit-v1',approvalRecord:7439858828,priorRun,revision,workflowId,runNumber,targetHash:require('../scripts/app-native-production-version-reset.cjs').targetHash,validUntil:'2026-12-05T15:30:00.000Z'};
+ const c={id:permitId,issue_url:'https://api.github.com/repos/'+repo+'/issues/517',author_association:'OWNER',user:{id:ownerId,login:owner,type:'User'},created_at:created,updated_at:created,body:JSON.stringify(permit)};
+ const a={...c,id:7439858828,created_at:'2026-12-05T14:47:00Z',updated_at:'2026-12-05T14:47:00Z',body:'本番D1への最終アクセス記録用テーブル1件の追加を承認します。'};
+ let prior=p,current=r,record=c,approval=a;
+ const fetcher=async(u,o)=>{
+  assert.equal(o.method,'GET');assert.equal(o.redirect,'manual');
+  const v=u.endsWith('/issues/comments/'+permitId)?record:u.endsWith('/issues/comments/7439858828')?approval:u.endsWith('/actions/runs/'+runId)?current:u.endsWith('/actions/runs/'+priorRun)?prior:u.endsWith('/actions/workflows/app-native-production-last-access-schema.yml')?{id:workflowId,path:workflow,state:'active'}:null;
+  assert.ok(v);return new Response(JSON.stringify(v),{status:200});
+ };
+ const make=()=>authorization({env,event,proveMain:async()=>true,fetcher,clock:()=>now});
+ assert.equal(await (await make())(),true);
+ approval={...a,updated_at:'2026-12-05T14:48:00Z'};await assert.rejects(async()=> (await make())(),/APPROVAL/);approval=a;
+ prior={...p,conclusion:'failure'};await assert.rejects(async()=> (await make())(),/PRIOR_RUN/);prior=p;
+ record={...c,body:JSON.stringify({...permit,kind:'zs-prod-registration-evidence-permit-v1',approvalRecord:7437364241,priorRun:47525230071})};await assert.rejects(async()=> (await make())(),/PERMIT/);record=c;
+ prior={...p,run_number:10};await assert.rejects(async()=> (await make())(),/PRIOR_RUN/);prior=p;
+ current={...r,workflow_id:441800249};await assert.rejects(async()=> (await make())(),/NO_GO_RUN/);current=r;
+ for(const change of [{approvalRecord:7434499974},{priorRun:47496201417},{runNumber:runNumber-1},{revision:'b'.repeat(40)},{validUntil:'2026-12-05T13:49:00.000Z'}]){
+  record={...c,body:JSON.stringify({...permit,...change})};await assert.rejects(async()=> (await make())(),/PERMIT/);
+ }
+ record=c;const authorize=await make();assert.equal(await authorize(),true);
+ record={...c,body:JSON.stringify({...permit,validUntil:'2026-12-05T15:31:00.000Z'})};await assert.rejects(()=>authorize(),/PERMIT/);
+
+  record={...c,body:JSON.stringify({...permit,kind:'zs-prod-upload-diagnostic-permit-v1'})};await assert.rejects(async()=> (await make())(),/PERMIT/);
+ record=c;const a2=await make();assert.throws(()=>a2.assertLocal(),/LOCAL_PROOF/);await a2();assert.equal(a2.assertLocal(),true);
+ 
+ await assert.rejects(()=>run({env:{},authorize:async()=>true,fetcher:async()=>{throw Error('unreachable')}}),/CONFIG/);
+ console.log('GEN129 owner permit, prior successful run, expiry, no replay PASS');
+})().catch(e=>{console.error(e);process.exitCode=1});
