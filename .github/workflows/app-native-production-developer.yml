@@ -4,6 +4,8 @@ on:
     branches: [main]
     paths:
       - 'scripts/app-native-production-developer.cjs'
+      - 'scripts/app-native-production-developer-package.cjs'
+      - 'tests/check-app-native-production-developer-package.cjs'
       - 'scripts/app-native-production-developer-handler.txt'
       - 'd1-staging/app-native/production-developer-bootstrap.mjs'
       - 'tests/check-app-native-production-developer.cjs'
@@ -28,3 +30,9 @@ jobs:
           node tests/check-app-native-production-target.cjs
           node tests/check-app-native-production-normal-code-proof.cjs
           node tests/check-d1-app-native-auth-bff.cjs
+      - name: Pinned offline bundle toolchain
+        run: npm install --prefix "$RUNNER_TEMP/zs-dev-offline-runtime" --no-audit --no-fund wrangler@4.166.0
+      - name: Exact limited version package and restore contract
+        env:
+          ZS_OFFLINE_RUNTIME_DIR: ${{ runner.temp }}/zs-dev-offline-runtime
+        run: node tests/check-app-native-production-developer-package.cjs

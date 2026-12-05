@@ -1,0 +1,43 @@
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),os=require('node:os'),crypto=require('node:crypto');
+const {pathToFileURL}=require('node:url');
+const {spec}=require('../scripts/app-native-production-target.cjs');
+const {bindingPlan,expectedRetained,pdfConfig}=require('../scripts/app-native-production-normal-package.cjs');
+const {assetConfig}=require('../scripts/native-receipt-pdf-assets.cjs');
+const {versionHash}=require('../scripts/app-native-production-version-reset.cjs');
+const {deploymentCommitment}=require('../scripts/app-native-production-initialization-package.cjs');
+const {materializeDeveloperBundle,prepareLimitedVersion,verifyLimitedVersion,deploymentRequest,moduleName,secretNames}=require('../scripts/app-native-production-developer-package.cjs');
+const root=path.resolve(__dirname,'..'),input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',origin:spec.origin,loginChannelId:'9000000001',messagingChannelId:'9000000002',fullLiffId:'9000000001-AbCd1234',receiptDeploymentId:'fixture-production-gas-deployment',receiptFolderId:'fixture-production-folder',protected:{accountIds:['c'.repeat(32)],databaseIds:['bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'],origins:['https://zenryoku-smash-app-native-business-stage.fictional.workers.dev'],channelIds:['2012602642','2012771887','2012782629','2012596717'],liffIds:['2012771887-50YzlwL5'],receiptDeploymentIds:['fixture-protected-gas-deployment'],receiptFolderIds:['fixture-protected-folder']}};
+(async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'zs-dev-pack-'));
+ try{
+  const now=Math.floor(Date.now()/1000)*1000,clock=()=>now;
+  const pack=materializeDeveloperBundle({input,root,dir,runtimeDir:process.env.ZS_OFFLINE_RUNTIME_DIR});
+  const old=bindingPlan({...input,revision:'ca139eefffd46684d16ec16eea7ea3161577e142'},{seed:'s'.repeat(64),lineSecret:'l'.repeat(32),lastAccessSchemaVerified:true}).bindings.map(b=>b.type==='secret_text'?{name:b.name,type:b.type}:b).concat(expectedRetained.map(name=>({name,type:'secret_text'})));
+  const prior={id:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaab',deploymentId:'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',number:5,latest:true,active:true,publicEnabled:false,previewEnabled:false,otherRoutesEmpty:true,cronEmpty:true,codeVerified:true,headersExactMatch:true,registrationPreserved:true,observedAt:now,versionBindings:old,settings:{bindings:old,compatibility_date:'2026-11-24'},secrets:old.filter(x=>x.type==='secret_text')};
+  const ctx={input,prior,pack,from:now,until:now+1800000,clock,versionPin:versionHash(prior.id),deploymentPin:deploymentCommitment(prior.deploymentId)};
+  const req=prepareLimitedVersion(ctx),id='cccccccc-cccc-cccc-cccc-cccccccccccc';
+  assert.equal(req.method,'POST');assert.match(req.path,/\/versions\?bindings_inherit=strict$/);assert.equal(req.metadata.keep_assets,true);assert.deepEqual(req.metadata.assets.config,pdfConfig);
+  assert.deepEqual(req.metadata.bindings.filter(b=>b.type==='inherit').map(b=>b.name).sort(),secretNames);
+  assert.equal(req.metadata.bindings.filter(b=>b.type==='secret_text').length,0);assert.equal(req.metadata.bindings.find(b=>b.name==='ZS_APP_PRODUCTION_RELEASE_ENABLED').text,'false');
+  const form=await new Response(req.form).formData();assert.deepEqual(JSON.parse(await form.get('metadata').text()),req.metadata);assert.equal(await form.get(moduleName).text(),pack.modules[moduleName]);
+  for(const patch of [{latest:false},{active:false},{publicEnabled:true},{previewEnabled:true},{otherRoutesEmpty:false},{cronEmpty:false},{codeVerified:false},{headersExactMatch:false},{registrationPreserved:false},{observedAt:now-120001},{secrets:[]},{id:id}])assert.throws(()=>prepareLimitedVersion({...ctx,prior:{...prior,...patch}}),/NO_GO/);
+  assert.throws(()=>prepareLimitedVersion({...ctx,until:now+1801000}),/WINDOW/);
+  assert.throws(()=>prepareLimitedVersion({...ctx,pack:{...pack,digest:'0'.repeat(64)}}),/PACKAGE/);
+  const version={id,number:6,urls:[],created_on:new Date(now).toISOString(),main_module:moduleName,compatibility_date:'2026-11-24',compatibility_flags:[],cache_options:{enabled:false},annotations:{'workers/tag':req.tag},assets:{config:pdfConfig},modules:[{name:moduleName,content_type:'application/javascript+module',content_base64:Buffer.from(pack.modules[moduleName]).toString('base64')},{name:'_headers',content_type:'text/plain',content_base64:Buffer.from(assetConfig._headers).toString('base64')}]};
+  const proof={request:req,pack,version,bindings:req.expected,now};
+  assert.equal(verifyLimitedVersion(proof).codeVerified,true);
+  for(const patch of [{number:5},{urls:['https://example.invalid']},{assets:{config:{...pdfConfig,run_worker_first:false}}},{modules:version.modules.slice(0,1)},{modules:[...version.modules,{name:'unexpected'}]},{modules:[version.modules[0],{...version.modules[1],content_base64:'YQ=='}]},{modules:[{...version.modules[0],content_base64:'YQ=='},version.modules[1]]}])assert.throws(()=>verifyLimitedVersion({...proof,version:{...version,...patch}}),/NO_GO/);
+  assert.throws(()=>verifyLimitedVersion({...proof,bindings:req.expected.slice(1)}),/BINDINGS/);
+  const dep={priorId:prior.id,limitedId:id,activeId:prior.id,publicEnabled:false,previewEnabled:false,verified:true};
+  assert.deepEqual(deploymentRequest({...dep,phase:'activate'}).body,{strategy:'percentage',versions:[{version_id:id,percentage:100}]});
+  assert.deepEqual(deploymentRequest({...dep,phase:'restore',activeId:id}).body,{strategy:'percentage',versions:[{version_id:prior.id,percentage:100}]});
+  assert.throws(()=>deploymentRequest({...dep,phase:'restore',activeId:id,publicEnabled:true}),/DEPLOYMENT/);
+  assert.throws(()=>deploymentRequest({...dep,phase:'activate',verified:false}),/DEPLOYMENT/);
+  const file=path.join(dir,'bundle.mjs');fs.writeFileSync(file,pack.modules[moduleName]);const actual=(await import(pathToFileURL(file).href)).default;
+  let touched=0;const trap={fetch:async()=>{touched++;throw Error('ASSET')},prepare:()=>{touched++;throw Error('DB')},batch:()=>{touched++;throw Error('DB')}};
+  for(const p of ['/d1-app/','/d1-app/liff/','/d1-app/v1/developer/bootstrap/reserve','/d1-app/receipt-pdf-6.5.438/build/pdf.mjs'])assert.equal((await actual.fetch(new Request(input.origin+p),{APP_NATIVE_BFF_DB:trap,APP_NATIVE_PDF_ASSETS:trap})).status,503);
+  assert.equal(touched,0);assert.throws(()=>actual.scheduled(),/PRODUCTION_NOT_APPROVED/);
+  console.log('GEN138 exact single-module Wrangler dry-run, strict inherited secret names, keep_assets worker-first, version-only upload/readback + closed restore request PASS bytes='+pack.bytes+' gzip='+pack.gzipBytes);
+ }finally{fs.rmSync(dir,{recursive:true,force:true})}
+})().catch(e=>{console.error(e);process.exitCode=1});
