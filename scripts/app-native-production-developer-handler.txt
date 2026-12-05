@@ -55,6 +55,8 @@ export async function handleProductionDeveloperEnrollment(req,env,{clock=()=>new
   // changes. The generic BFF/worker routes are never called here.
   const c=config({...env,APP_NATIVE_MEMBER_ENABLED:'true',APP_NATIVE_LONG_SESSION_ENABLED:'false'},req);
   c.limitedOwnerHash=env.PHASE39_BOOTSTRAP_SUB_SHA256;c.assertEnrollmentWindow=assertWindow;
+  c.db=enrollmentDb(c.db,LIMITED_TARGET,g,assertWindow);
+  c.assertEnrollmentTarget=()=>assertEnrollmentTarget(c.db,LIMITED_TARGET);
   if(c.liffId!==LIMITED_TARGET.fullLiffId||c.longSessionEnabled||!c.membersEnabled||!c.developerEnabled)deny(503,'unavailable');
   if(g.route==='page'){
    const n=random();
@@ -64,12 +66,13 @@ export async function handleProductionDeveloperEnrollment(req,env,{clock=()=>new
   if(g.route==='challenge'){
    requireApi(req,c,true);
    const tokens=await readBody(req,20000),proof=await verifyEnrollmentOwner({tokens,channelId:c.clientId,ownerHash:c.limitedOwnerHash,fetchImpl,clock});
+   await c.assertEnrollmentTarget();
    if(await enrollmentState({db:c.db,subject:proof.subject,ownerHash:c.limitedOwnerHash,now:time(clock)})==='enrolled')deny(409,'already_enrolled');
    assertWindow();const headers=new Headers(req.headers);headers.delete('content-length');
    return await startLiff(new Request(req.url,{method:'POST',headers,body:'{}'}),c,clock);
   }
   if(g.route==='exchange')return await exchangeLiff(req,c,clock,fetchImpl,{},undefined);
-  requireApi(req,c,true);
+  requireApi(req,c,true);await c.assertEnrollmentTarget();
   const writing=g.route!=='status',s=await session(req,c,clock,writing),body=await readBody(req,256);
   const now=time(clock),state=await enrollmentState({db:c.db,subject:s.sub,ownerHash:c.limitedOwnerHash,session:s,now});
   assertWindow();

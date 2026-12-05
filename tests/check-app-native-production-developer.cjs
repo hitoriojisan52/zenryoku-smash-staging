@@ -14,12 +14,13 @@ const input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaa
   const base=path.join(dir,'d1-staging/app-native');
   fs.writeFileSync(path.join(base,'production-developer-auth.generated.mjs'),g.auth);
   fs.writeFileSync(path.join(base,'production-developer-entry.generated.mjs'),g.worker);
+  for(const [p,s] of Object.entries({'production-rich-menu-tabs.generated.mjs':g.tabs,'production-rich-menu.generated.mjs':g.menus,'production-line-messaging.generated.mjs':g.messaging,'member-last-access.mjs':g.lastAccess}))fs.writeFileSync(path.join(base,p),s);
   const mod=await import(pathToFileURL(path.join(base,'production-developer-entry.generated.mjs')).href);
   const normal=await import(pathToFileURL(path.join(base,'production-developer-bootstrap.mjs')).href);
   const subject='U'+'a'.repeat(32),other='U'+'b'.repeat(32),ownerHash=createHash('sha256').update(subject).digest('hex'),id='M-aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
   const proofSql=initialDeveloperPlan({subject,ownerHash,memberId:id,sessionHash:'a'.repeat(64),browserHash:'b'.repeat(64),now:1000});
   assert.equal(normal.reservationSql,proofSql[0].sql);
-  const now=Date.parse('2026-12-06T00:15:00.000Z');let ms=now,reads=0,writes=0,network=0,rate=true,failAudit=false;
+  const now=Math.floor(Date.now()/1000)*1000;let ms=now,reads=0,writes=0,network=0,rate=true,failAudit=false;
   const clock=()=>new Date(ms),at=Math.floor(now/1000);
   db.prepare("INSERT INTO members(member_id,display_name,line_user_id,active,is_admin,name_kana) VALUES(?,?,?,1,1,?)").run(id,'架空',subject,'カクウ');
   db.prepare("INSERT INTO app_setup_state(singleton_key,state,bootstrap_admin_member_id,generation,operation_id,updated_at) VALUES('app','admin_ready',?,1,?,?)").run(id,'ADMIN-TEST','2026-12-05T10:00:00Z');
@@ -52,7 +53,9 @@ const input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaa
   rate=false;assert.equal((await call('challenge')).status,429);rate=true;assert.deepEqual([reads,writes,network],noTouch);
   const tokens={idToken:'aaa.bbb.ccc',accessToken:'fictional-access-token-123'};
   lineSubject=other;assert.equal((await call('challenge',tokens)).status,403);assert.equal(writes,0);assert.equal(reads,0);
-  lineSubject=subject;const ch=await call('challenge',tokens);assert.equal(ch.status,200);const challenge=(await ch.json()).data.challenge;
+  lineSubject=subject;
+  db.exec('CREATE TABLE zs_app_native_integration_guard (marker TEXT)');assert.equal((await call('challenge',tokens)).status,503);assert.equal(writes,0);db.exec('DROP TABLE zs_app_native_integration_guard');
+  const ch=await call('challenge',tokens);assert.equal(ch.status,200);const challenge=(await ch.json()).data.challenge;
   assert.ok(cookies.__Host_zs_dev_enroll_browser===undefined);assert.ok(cookies['__Host-zs_dev_enroll_browser']);assert.ok(!cookies['__Host-zs_app_browser']);
   const beforeBad=writes;lineSubject=other;assert.equal((await call('exchange',{challenge,...tokens})).status,403);assert.equal(writes,beforeBad);
   lineSubject=subject;const ex=await call('exchange',{challenge,...tokens});assert.equal(ex.status,200);assert.ok(cookies['__Host-zs_dev_enroll_session']);assert.ok(!cookies['__Host-zs_app_session']);assert.equal(db.prepare('SELECT COUNT(*) AS n FROM app_session_windows').get().n,0);

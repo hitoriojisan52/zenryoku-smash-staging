@@ -22,11 +22,42 @@ export function scopeEnrollment(req,env,target,clock=()=>new Date()){
     env.ZS_APP_PRODUCTION_RELEASE_ENABLED!=='false'||env.ZS_APP_PROD_DEV_ENROLLMENT_ENABLED!=='true'||env.APP_NATIVE_SETUP_ENABLED!=='false'||env.APP_NATIVE_BFF_ENABLED!=='true'||env.APP_NATIVE_BUSINESS_ENABLED!=='true'||env.APP_NATIVE_LIFF_ENABLED!=='true'||env.APP_NATIVE_DEVELOPER_ENABLED!=='true'||
     !sha(env.PHASE39_BOOTSTRAP_SUB_SHA256)||!env.APP_NATIVE_BFF_DB||env.APP_NATIVE_DB!==undefined||env.ZS_APP_NATIVE_SYNTHETIC_ONLY!==undefined||typeof env.ZS_APP_PROD_DEV_RATE?.limit!=='function')throw closed();
  if(Object.keys(env).some(k=>/^(?:ZS_APP_STAGE_SETUP_ONLY|ZS_APP_STAGE_AUTOMATED_PROVISION|ZS_APP_PRODUCTION_INITIALIZATION_ENABLED|ZS_APP_PRODUCTION_SETUP_MODE|ZS_APP_PROD_INIT_(?:FROM|UNTIL)|ZS_APP_STAGE_CRON_ENABLED|ZS_APP_PRODUCTION_(?:MESSAGING|MENU)_ENABLED|ZS_APP_STAGE_MESSAGING_ENABLED|APP_NATIVE_NOTIFICATION_.*SEND_ENABLED|APP_NATIVE_TOURNAMENT_ENTRY.*ENABLED)$/.test(k)&&env[k]!==undefined&&env[k]!=='false'))throw closed();
- if(u.pathname==='/d1-app/liff/'&&req.method==='GET'&&u.search.length<=4096)return Object.freeze({route:'page',until});
+ if(u.pathname==='/d1-app/liff/'&&req.method==='GET'&&u.search.length<=4096)return Object.freeze({route:'page',from,until});
  const route=u.pathname.startsWith(enrollmentPrefix)?u.pathname.slice(enrollmentPrefix.length):'';
  if(!enrollmentPaths.includes(route)||req.method!=='POST'||u.search||req.headers.get('origin')!==target.origin||req.headers.get('x-zs-request')!=='1'||(req.headers.get('sec-fetch-site')&&req.headers.get('sec-fetch-site')!=='same-origin')||!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(req.headers.get('content-type')||''))throw denied();
- return Object.freeze({route,until});
+ return Object.freeze({route,from,until});
 }
+
+// Target/expiry are checked again in the very transaction performing each
+// mutation. No trust in the caller's URL, JS clock, or binding name alone.
+const markerTable='zs_app_business_production_guard';
+const markerValue='ZS_APP_NATIVE_BUSINESS_PRODUCTION_V1';
+function targetContract(target){
+ if(target?.markerTable!==markerTable||target?.marker!==markerValue)throw closed();
+}
+export async function assertEnrollmentTarget(db,target){
+ targetContract(target);
+ const r=await db.prepare('SELECT marker FROM '+markerTable+' WHERE marker=? AND auth_only=1').bind(markerValue).first();
+ const s=await db.prepare("SELECT name FROM sqlite_master WHERE name IN ('zs_app_native_integration_guard','zs_app_business_stage_guard') LIMIT 1").first();
+ if(r?.marker!==markerValue||s)throw closed();
+}
+export function enrollmentDb(db,target,window,assertWindow){
+ targetContract(target);
+ if(!Number.isFinite(window?.from)||!Number.isFinite(window?.until)||typeof assertWindow!=='function')throw closed();
+ const start=Math.ceil(window.from/1000),end=Math.floor(window.until/1000);
+ if(end<=start)throw closed();
+ const sql="SELECT CASE WHEN unixepoch('now')>=? AND unixepoch('now')<? AND EXISTS(SELECT 1 FROM "+markerTable+" WHERE marker=? AND auth_only=1) AND NOT EXISTS(SELECT 1 FROM sqlite_master WHERE name IN ('zs_app_native_integration_guard','zs_app_business_stage_guard')) THEN 1 ELSE json_extract('DEVELOPER_WINDOW_TARGET_DENIED','$.ok') END AS authorized";
+ return Object.freeze({
+  prepare:q=>db.prepare(q),
+  async batch(statements){
+   if(assertWindow()!==true||!Array.isArray(statements)||!statements.length)throw closed();
+   const r=await db.batch([db.prepare(sql).bind(start,end,markerValue),...statements]);
+   if(!Array.isArray(r)||r.length!==statements.length+1||r[0]?.success!==true||r[0]?.results?.[0]?.authorized!==1)throw unknown();
+   return r.slice(1);
+  }
+ });
+}
+
 export async function rateEnrollment(env){
  let result;try{result=await env.ZS_APP_PROD_DEV_RATE.limit({key:'production-initial-developer'})}catch{throw closed()}
  if(result?.success!==true)throw Object.assign(Error('rate_limited'),{status:429,code:'rate_limited'});
