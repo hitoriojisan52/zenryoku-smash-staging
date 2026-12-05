@@ -1,0 +1,52 @@
+name: Production normal candidate (offline only)
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'scripts/app-native-production-normal.cjs'
+      - 'tests/check-app-native-production-normal.cjs'
+      - 'scripts/app-native-production-normal-package.cjs'
+      - 'tests/check-app-native-production-normal-workerd.cjs'
+      - 'scripts/app-native-production-normal-deployment.cjs'
+      - 'scripts/app-native-production-normal-execution.cjs'
+      - 'tests/check-app-native-production-normal-execution.cjs'
+      - '.github/workflows/app-native-production-normal-closed.yml'
+      - 'tests/check-app-native-production-normal-deployment.cjs'
+      - '.github/workflows/app-native-production-normal-offline.yml'
+permissions:
+  contents: read
+concurrency:
+  group: prod-normal-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Fictional ready state, closed entry, existing source and UI regressions
+        run: |
+          node --check scripts/app-native-production-normal.cjs
+          node tests/check-app-native-production-normal.cjs
+          node tests/check-app-native-production-normal-deployment.cjs
+          node tests/check-app-native-production-normal-execution.cjs
+          node tests/check-app-native-production-target.cjs
+          node tests/check-app-native-production-registration-evidence.cjs
+          node tests/check-d1-phase38-route-contract.cjs
+      - name: Prepare existing pinned build and PDF toolchain
+        run: |
+          python3 -m venv "$RUNNER_TEMP/nr-art-venv"
+          "$RUNNER_TEMP/nr-art-venv/bin/python" -m pip install --disable-pip-version-check --only-binary=:all: --no-deps Pillow==12.3.0
+          echo "ZS_NR_ART_PYTHON=$RUNNER_TEMP/nr-art-venv/bin/python" >> "$GITHUB_ENV"
+          bash scripts/native-receipt-pdf-fetch.sh
+          npm install --prefix "$RUNNER_TEMP/zs-offline-runtime" --no-audit --no-fund wrangler@4.166.0
+      - name: Exact bundled multipart and real local workerd (closed)
+        env:
+          ZS_OFFLINE_RUNTIME_DIR: ${{ runner.temp }}/zs-offline-runtime
+        run: node tests/check-app-native-production-normal-workerd.cjs

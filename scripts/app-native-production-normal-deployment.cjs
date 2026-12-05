@@ -1,0 +1,123 @@
+'use strict';
+// GEN129 offline deployment contract. No network client or CLI entrypoint.
+// The future one-shot executor must bind every call to the verified closed
+// target and owner permit, then use this exact request/readback contract.
+const crypto=require('node:crypto'),path=require('node:path');
+const {spec}=require('./app-native-production-target.cjs');
+const {bindingPlan,pdfPlan,pdfConfig,assetBinding,expectedRetained,closedFlag,moduleName}=require('./app-native-production-normal-package.cjs');
+const {verifyStandardDeploymentList}=require('./app-native-production-initialization-transport.cjs');
+const fail=c=>{throw Error('PRODUCTION_NORMAL_DEPLOYMENT_NO_GO_'+c)};
+const hash=v=>crypto.createHash('sha256').update(v).digest('hex');
+const uuid=v=>typeof v==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(v);
+const hex=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
+const jwt=v=>typeof v==='string'&&v.length<10000&&/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(v);
+const eq=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+const sorted=a=>a.slice().sort((x,y)=>x.name.localeCompare(y.name));
+const plainObject=v=>v&&typeof v==='object'&&!Array.isArray(v);
+const noErrors=v=>v===null||Array.isArray(v)&&v.length===0;
+const priorSecrets=Object.freeze(['APP_NATIVE_AUDIT_HMAC_KEY','APP_NATIVE_AUTH_KEY_HEX','APP_NATIVE_LINE_CHANNEL_SECRET',...expectedRetained].sort());
+const receiptSecret='APP_NATIVE_RECEIPT_GAS_KEY';
+function verifyPriorSecrets(bindings){
+ if(!Array.isArray(bindings)||bindings.length!==priorSecrets.length||bindings.some(b=>b?.type!=='secret_text')||!eq(bindings.map(b=>b.name).sort(),priorSecrets))fail('PRIOR_SECRETS');
+ return true;
+}
+function verifyPack(pack){
+ if(pack?.main!==moduleName||!plainObject(pack.modules)||Object.keys(pack.modules).length!==1||typeof pack.modules[moduleName]!=='string'||Buffer.byteLength(pack.modules[moduleName])!==pack.bytes||pack.bytes<1||pack.bytes>64*1024*1024||hash(pack.modules[moduleName])!==pack.digest||pack.releaseAllowed!==false||pack.deploymentAllowed!==false||!eq(pack.pdf?.config,pdfConfig)||pack.pdf?.uploadAllowed!==false||!plainObject(pack.pdf.manifest)||pack.pdf.count!==Object.keys(pack.pdf.manifest).length||pack.pdf.count<100||pack.pdf.count>1000||hash(JSON.stringify(Object.entries(pack.pdf.manifest).sort()))!==pack.pdf.digest)fail('PACKAGE');
+ return true;
+}
+// Provider gets only the path/hash/size manifest; MIME is checked locally and
+// supplied on each file part, not included in the session request.
+function prepareAssets(pack,assets){
+ verifyPack(pack);
+ const current=pdfPlan(assets);
+ if(current.digest!==pack.pdf.digest||!eq(current.manifest,pack.pdf.manifest))fail('ASSET_DRIFT');
+ const manifest={},byHash=new Map();
+ for(const [name,v] of Object.entries(assets)){
+  const p='/d1-app/'+name,e=current.manifest[p];
+  const bytes=typeof v==='string'?Buffer.from(v):Buffer.from(v.base64,'base64');
+  const data=bytes.toString('base64'),m=byHash.get(e.hash);
+  if(bytes.length!==e.size||hash(data+path.extname(name).slice(1)).slice(0,32)!==e.hash||m&&(m.data!==data||m.type!==e.type))fail('ASSET_BYTES');
+  manifest[p]={hash:e.hash,size:e.size};byHash.set(e.hash,{data,type:e.type});
+ }
+ // No arbitrary upload path, no external token acquisition.
+ const body=JSON.stringify({manifest});
+ function batches(session){
+  if(!jwt(session?.jwt)||!Array.isArray(session.buckets)||session.buckets.length>6)fail('ASSET_SESSION');
+  const seen=new Set(),forms=[];
+  for(const bucket of session.buckets){
+   if(!Array.isArray(bucket)||bucket.length<1||bucket.length>byHash.size)fail('ASSET_BUCKET');
+   const form=new FormData();
+   for(const h of bucket){const item=byHash.get(h);if(!item||seen.has(h))fail('ASSET_BUCKET');seen.add(h);form.append(h,new Blob([item.data],{type:item.type}),h)}
+   forms.push(form);
+  }
+  return {forms,requested:seen.size};
+ }
+ return {body,batches,count:current.count,digest:current.digest,uploadAllowed:false};
+}
+function completionToken(response,last){
+ if(!response||response.redirected!==false||response.ok!==true||response.body?.success!==true||!noErrors(response.body.errors)||!plainObject(response.body.result))fail('ASSET_ACK');
+ if(last){if(response.status!==201||!jwt(response.body.result.jwt))fail('ASSET_COMPLETION');return response.body.result.jwt}
+ if(response.status!==200||Object.hasOwn(response.body.result,'jwt'))fail('ASSET_ACK');
+ return null;
+}
+// Preserve all five existing secret bindings by exact name and immutable #4
+// version. No raw secret values from the active worker are fetched or replaced.
+function prepareClosedUpload({input,seed,lineSecret,pack,priorVersionId,priorBindings,assetJwt,lastAccessSchemaVerified}={}){
+ verifyPack(pack);verifyPriorSecrets(priorBindings);
+ if(!uuid(priorVersionId)||!jwt(assetJwt)||lastAccessSchemaVerified!==true)fail('UPLOAD_SCOPE');
+ const plan=bindingPlan(input,{seed,lineSecret,lastAccessSchemaVerified});
+ const ordinary=plan.bindings.filter(b=>b.type!=='secret_text'||b.name===receiptSecret);
+ // The script PUT strict-inherit API resolves the previous version. The executor
+ // must prove that #4 is both latest and deployed immediately before PUT.
+ const inherited=priorSecrets.map(name=>({name,type:'inherit',old_name:name}));
+ const bindings=ordinary.concat(inherited);
+ if(bindings.some(b=>b.type==='secret_text'&&b.name!==receiptSecret)||bindings.filter(b=>b.name===closedFlag&&b.type==='plain_text'&&b.text==='false').length!==1||new Set(bindings.map(b=>b.name)).size!==bindings.length)fail('UPLOAD_SCOPE');
+ const tag='zs-normal-closed-'+hash(pack.digest+'\n'+pack.pdf.digest).slice(0,40);
+ const metadata={main_module:pack.main,compatibility_date:'2026-11-24',compatibility_flags:[],observability:{enabled:false},logpush:false,cache_options:{enabled:false},bindings,assets:{jwt:assetJwt,config:pdfConfig},annotations:{'workers/tag':tag}};
+ const form=new FormData();form.append('metadata',new Blob([JSON.stringify(metadata)],{type:'application/json'}),'metadata.json');
+ form.append(pack.main,new Blob([pack.modules[pack.main]],{type:'application/javascript+module'}),pack.main);
+ const expected=sorted(bindings.map(b=>b.type==='inherit'||b.type==='secret_text'?{name:b.name,type:'secret_text'}:b));
+ return {path:'workers/scripts/'+spec.worker+'?bindings_inherit=strict',form,expected,tag,priorVersionId,packageDigest:pack.digest,assetDigest:pack.pdf.digest,publicationAllowed:false,deploymentAllowed:false};
+}
+function normalizeBindings(list){
+ if(!Array.isArray(list)||list.some(b=>!plainObject(b)||typeof b.name!=='string')||new Set(list.map(b=>b.name)).size!==list.length)fail('BINDINGS');
+ return sorted(list.map(b=>{
+  if(b.type==='plain_text'&&typeof b.text==='string')return {name:b.name,type:b.type,text:b.text};
+  if(b.type==='d1'&&uuid(b.id??b.database_id)&&(!Object.hasOwn(b,'id')||b.id===(b.id??b.database_id))&&(!Object.hasOwn(b,'database_id')||b.database_id===(b.id??b.database_id)))return {name:b.name,type:b.type,id:b.id??b.database_id};
+  if(b.type==='secret_text'||b.type==='assets'&&b.name===assetBinding)return {name:b.name,type:b.type};
+  fail('BINDINGS');
+ }));
+}
+function verifyBindings(upload,actual,secrets){
+ const expected=upload?.expected;
+ if(!Array.isArray(expected)||!eq(normalizeBindings(actual),expected)||!Array.isArray(secrets)||secrets.some(b=>b?.type!=='secret_text')||!eq(secrets.map(b=>b.name).sort(),[...priorSecrets,receiptSecret].sort()))fail('BINDINGS');
+ return true;
+}
+// A successful PUT by itself is not completion. Require exact module bytes,
+// the new immutable #5, closed asset routing, and all retained binding names.
+function verifyNewVersion({upload,pack,version,id,bindings,secrets,notBefore,now}={}){
+ verifyPack(pack);
+ const v=version,m=v?.modules,at=Date.parse(v?.created_on),cfg=v?.assets?.config;
+ if(!uuid(id)||id===upload?.priorVersionId||v?.id!==id||v.number!==5||!Array.isArray(v.urls)||v.urls.length!==0||!Number.isFinite(notBefore)||!Number.isFinite(now)||!Number.isFinite(at)||at<notBefore||at>now||v.main_module!==pack.main||v.compatibility_date!=='2026-11-24'||v.compatibility_flags!==undefined&&(!Array.isArray(v.compatibility_flags)||v.compatibility_flags.length!==0)||v.cache_options?.enabled!==false||v.annotations?.['workers/tag']!==upload.tag||!Array.isArray(m)||m.length!==1||m[0].name!==pack.main||m[0].content_type!=='application/javascript+module'||m[0].content_base64!==Buffer.from(pack.modules[pack.main]).toString('base64')||!cfg||!(cfg.run_worker_first===true||eq(cfg.run_worker_first,['/*']))||cfg.html_handling!=='none'||cfg.not_found_handling!=='none'||cfg.base_path!==undefined&&cfg.base_path!=='/')fail('VERSION_READBACK');
+ if(upload.packageDigest!==pack.digest||upload.assetDigest!==pack.pdf.digest)fail('PACKAGE_DRIFT');
+ verifyBindings(upload,bindings,secrets);return true;
+}
+function inventory(v,n){
+ const a=v?.result,i=v?.result_info;
+ if(v?.success!==true||!Array.isArray(a)||a.length!==n||!plainObject(i)||a.some(x=>!uuid(x?.id)||!Number.isSafeInteger(x.number)||x.urls!==undefined&&(!Array.isArray(x.urls)||x.urls.length!==0))||new Set(a.map(x=>x.id)).size!==n||new Set(a.map(x=>x.number)).size!==n||!(i.total_count===n||i.page===1&&i.count===n&&i.total_pages===1)||Object.hasOwn(i,'total_count')&&i.total_count!==n||Object.hasOwn(i,'page')&&i.page!==1||Object.hasOwn(i,'count')&&i.count!==n||Object.hasOwn(i,'total_pages')&&i.total_pages!==1)fail('INVENTORY');
+ return a;
+}
+function deployList(b,ids){
+ const ds=b?.result?.deployments,i=b?.result_info;
+ if(b?.success!==true||!Array.isArray(ds)||ds.length!==ids.length||new Set(ds.map(d=>d?.id)).size!==ids.length||i!==undefined&&(!plainObject(i)||!(i.total_count===ids.length||i.page===1&&i.count===ids.length&&i.total_pages===1)||Object.hasOwn(i,'total_count')&&i.total_count!==ids.length||Object.hasOwn(i,'count')&&i.count!==ids.length||Object.hasOwn(i,'page')&&i.page!==1||Object.hasOwn(i,'total_pages')&&i.total_pages!==1))fail('DEPLOYMENTS');
+ return ds.map((d,i)=>verifyStandardDeploymentList({success:true,result:{deployments:[d]}},ids[i]));
+}
+function verifyInventoryTransition({beforeVersions,beforeDeployments,afterVersions,afterDeployments,priorId,newId,notBefore,now}={}){
+ const old=inventory(beforeVersions,3),next=inventory(afterVersions,4),oldByNumber=n=>old.find(v=>v.number===n)?.id;
+ if(!uuid(priorId)||priorId!==oldByNumber(4)||!uuid(oldByNumber(2))||!uuid(oldByNumber(3))||!uuid(newId)||old.some(v=>v.id===newId)||next.find(v=>v.number===5)?.id!==newId||old.some(v=>next.find(x=>x.number===v.number)?.id!==v.id))fail('VERSION_HISTORY');
+ const before=deployList(beforeDeployments,[priorId,oldByNumber(3)]),after=deployList(afterDeployments,[newId,priorId,oldByNumber(3)]);
+ const at=Date.parse(after[0].created_on);
+ if(!Number.isFinite(notBefore)||!Number.isFinite(now)||at<notBefore||at>now||before.some((v,i)=>!eq(v,after[i+1]))||after[0].id===before[0].id||at<Date.parse(before[0].created_on))fail('DEPLOYMENT_HISTORY');
+ return true;
+}
+module.exports={prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyBindings,verifyInventoryTransition,verifyPriorSecrets,priorSecrets};
