@@ -93,7 +93,8 @@ function verifyPrivateInputs({env,privateTarget,expectedTarget,ownerLineUserId,l
  return commitment;
 }
 function createExecutor(operation,{env,event,privateTarget,expectedTarget,ownerLineUserId,lineSecret,seed,read,proveMain,verifyLine,verifyReceipt,retainedPin,fetcher=fetch,githubFetcher=fetch,clock=Date.now,report=()=>{}}={},confirmed=false){
- const versionOnly=operation==='closed-version-create',standardRead=operation==='standard-read-evidence',standard=standardRead||operation==='standard-closed-upload';
+ const versionOnly=operation==='closed-version-create',standardInitialRead=operation==='standard-initial-read-evidence',standardRead=standardInitialRead||operation==='standard-read-evidence',standard=standardRead||operation==='standard-closed-upload';
+ if(standardInitialRead&&!confirmed)fail('STANDARD_INITIAL_READ_SCOPE');
  const operationApproval=standardRead?'production-initialization-read-evidence':approval;
  if(!versionOnly&&!standard&&operation!=='closed-upload')fail('OPERATION');
  if([read,proveMain,fetcher,githubFetcher,clock,report].some(v=>typeof v!=='function')||(!confirmed&&[verifyLine,verifyReceipt].some(v=>typeof v!=='function')))fail('DEPENDENCIES');
@@ -122,7 +123,7 @@ function createExecutor(operation,{env,event,privateTarget,expectedTarget,ownerL
   if(attempted)fail('REPEAT_NO_RETRY');attempted=true;
   const guard=await createExecutionGuard({env,event,proveMain,fetcher:githubFetcher,clock});
   const rawFetch=fetcher;
-  let managementCalls=0,lastRate=null;
+  let managementCalls=0,lastRate=null,initialSqlCalls=0,initialSqlAuthorized=false,initialSqlBodies=null;
   const bootstrap=env.ZS_APP_PROD_BOOTSTRAP_TOKEN;
   if(standard){
    const {parseLimits}=require('./app-native-production-version-reset.cjs');
@@ -131,7 +132,14 @@ function createExecutor(operation,{env,event,privateTarget,expectedTarget,ownerL
     if(url.endsWith('/graphql'))return rawFetch(url,o);
     if(++managementCalls>60)fail('STANDARD_MANAGEMENT_BUDGET');
     const credential=o.headers?.authorization;
-    if(o.method==='PUT'){
+    if(standardInitialRead&&o.method!=='GET'){
+     // No Worker calls, deployment, or arbitrary SQL. A separately checked
+     // two-batch reader below may make these two exact D1 requests only.
+     if(!initialSqlAuthorized||o.method!=='POST'||url!=='https://api.cloudflare.com/client/v4/accounts/'+target?.accountId+'/d1/database/'+target?.databaseId+'/query'||credential!=='Bearer '+bootstrap||!initialSqlBodies||initialSqlCalls>=2||o.body!==initialSqlBodies[initialSqlCalls])fail('STANDARD_INITIAL_SQL_SCOPE');
+     initialSqlCalls++;
+     const age=clock()-(lastRate?.at??-Infinity);
+     if(!lastRate||age<0||age>30000||[...lastRate.limits.values()].some(v=>v.t*1000<=age||v.r-(managementCalls-lastRate.calls)<60-managementCalls+10))fail('STANDARD_MANAGEMENT_RESERVE');
+    }else if(o.method==='PUT'){
      const age=clock()-(lastRate?.at??-Infinity);
      if(credential!=='Bearer '+bootstrap||!lastRate||age<0||age>30000||[...lastRate.limits.values()].some(v=>v.t*1000<=age||v.r<60-managementCalls+11))fail('STANDARD_MANAGEMENT_RESERVE');
      lastRate=null;
@@ -141,7 +149,14 @@ function createExecutor(operation,{env,event,privateTarget,expectedTarget,ownerL
     if(raw!=null){
      const limits=parseLimits(raw,['r','t']);
      if([...limits.values()].some(v=>v.r<60-managementCalls+10))fail('STANDARD_MANAGEMENT_RESERVE');
-     if(credential==='Bearer '+bootstrap&&o.method==='GET')lastRate={at,limits};
+     if(standardInitialRead){
+      const policyRaw=res.headers.get('ratelimit-policy');
+      if(policyRaw!=null){
+       const policies=parseLimits(policyRaw,['q','w']);
+       if(policies.size!==limits.size||[...limits].some(([name,v])=>!policies.has(name)||policies.get(name).q<=0||policies.get(name).w<=0||v.r>policies.get(name).q||v.t>policies.get(name).w))fail('STANDARD_MANAGEMENT_RESERVE');
+      }
+     }
+     if(credential==='Bearer '+bootstrap&&(o.method==='GET'||standardInitialRead&&o.method==='POST'))lastRate={at,limits,calls:managementCalls};
     }
     return res;
    };
@@ -250,6 +265,40 @@ function createExecutor(operation,{env,event,privateTarget,expectedTarget,ownerL
    await verifyScope();
    const q=await require('./app-native-production-initialization-evidence.cjs').collectInitialQuotaEvidence({account:target.accountId,token:env.ZS_APP_PROD_ANALYTICS_TOKEN,fetcher:gate.read,clock});
    const common={targetHash,retainedVersionVerified:true,closedSurfaceVerified:true,day:q.day,d1State:q.d1.state,workerState:q.worker.state,accountQuotaVerified:q.accountQuotaVerified,publicationAllowed:false,deploymentAllowed:false,registrationVerified:false,windowStarted:false,rowsWritten:0};
+   if(standardInitialRead){
+    // GEN101: distinct owner-approved, run-bound read-only operation.
+    // Do not convert missing account totals to zero or authorize any mutation.
+    const {verifyQuota}=require('./app-native-production-initialization-package.cjs');
+    const evidence=require('./app-native-production-initialization-evidence.cjs');
+    const budget=require('./app-native-production-init-budget.cjs').plannedInitialBudget();
+    if(plan.digest!==evidence.schemaDigest||budget.reads>=50000||budget.writes>=2000||budget.workerRequests>=1000||targetHash!==confirmedInfrastructureHash)fail('STANDARD_INITIAL_READ_SCOPE');
+    const started=clock(),day=q.day;
+    const verifyInitialQuota=()=>{
+     const at=clock(),valid=x=>x?.day===day&&Number.isFinite(Date.parse(x.observedAt))&&Date.parse(x.observedAt)<=at&&at-Date.parse(x.observedAt)<=300000;
+     if(at<started||at-started>300000||new Date(at).toISOString().slice(0,10)!==day||!valid(q.d1)||!valid(q.worker)||!['observed','NO_DATA'].includes(q.d1.state)||!['observed','NO_DATA'].includes(q.worker.state)||q.d1.state==='NO_DATA'&&('rowsRead'in q.d1||'rowsWritten'in q.d1)||q.worker.state==='NO_DATA'&&'requests'in q.worker)fail('STANDARD_INITIAL_QUOTA_SCOPE');
+     if(q.d1.state==='observed')verifyQuota(q.d1,at);
+     if(q.worker.state==='observed'&&(!Number.isSafeInteger(q.worker.requests)||q.worker.requests<0||q.worker.withinReserve!==true||q.worker.requests+1000>=70000))fail('STANDARD_INITIAL_QUOTA_SCOPE');
+     if(q.accountQuotaVerified)verifyCombinedQuota({d1:q.d1,worker:q.worker},at);
+     return true;
+    };
+    const assertScope=async()=>{verifyInitialQuota();if(await verifyScope()!==true||await proveMain(env.GITHUB_SHA)!==true)fail('STANDARD_INITIAL_READ_SCOPE');return verifyInitialQuota()};
+    await assertScope();
+    initialSqlBodies=evidence.boundedSchemaReadPlan(plan).map(batch=>JSON.stringify({batch}));
+    initialSqlAuthorized=true;
+    const inspected=await evidence.createBoundedTargetInspector({plan,target,token:bootstrap,fetcher,clock,assertScope})();
+    initialSqlAuthorized=false;
+    if(initialSqlCalls!==2||inspected.rowsWritten!==0||inspected.rowsRead>2048||inspected.currentSchemaVerified!==true||inspected.currentBusinessRowsVerified!==true)fail('STANDARD_INITIAL_READ_UNVERIFIED');
+    // Recheck the same retained artifact and isolation after the bounded SQL.
+    const after=await transport.inspectRetainedClosed({expectedTarget:target,expectedRetainedVersionHash:retainedPin.hash,verifyRetainedVersion:(v,id,db)=>require('./app-native-production-version-reset.cjs').validateVersion(v,id,retainedPin,db,clock())});
+    if(after.pre.retained!==retained.pre.retained||JSON.stringify(after.old)!==JSON.stringify(retained.old))fail('STANDARD_RETAINED_CHANGED');
+    // This is the separately planned postcondition, not a retry of the
+    // successful precondition. The original one-shot gate is unchanged.
+    const postGate=createReadOnlyFetch(target.accountId,fetcher,plan);
+    await verifyEmptyPages({account:target.accountId,token:bootstrap,fetcher:postGate.read});
+    await assertScope();
+    report('READ_METRICS',{reads:inspected.rowsRead,writes:0});
+    return {...common,state:'standard-initial-read-evidence-verified',currentSchemaVerified:true,currentBusinessRowsVerified:true,rowsRead:inspected.rowsRead,schemaDigest:evidence.schemaDigest,plannedInitialBudget:{reads:budget.reads,writes:budget.writes,workerRequests:budget.workerRequests}};
+   }
    if(!q.accountQuotaVerified){await verifyScope();return {...common,state:'standard-read-evidence-blocked',currentSchemaVerified:false,currentBusinessRowsVerified:false};}
    standardQuota={d1:q.d1,worker:q.worker};verifyCombinedQuota(standardQuota,clock());
    if((await standardInspect({quota:q.d1,databaseId:target.databaseId}))?.state!=='verified')fail('SCHEMA_TARGET_UNVERIFIED');
@@ -294,6 +343,9 @@ function createClosedUploadExecutor(args){return createExecutor('closed-upload',
 function createClosedVersionExecutor(args){return createExecutor('closed-version-create',args)}
 function createStandardClosedExecutor(args){return createExecutor('standard-closed-upload',args)}
 function createStandardReadExecutor(args){return createExecutor('standard-read-evidence',args)}
+function createConfirmedStandardInitialReadExecutor({env,event,read,proveMain,fetcher,githubFetcher,clock,report}={}){
+ return createExecutor('standard-initial-read-evidence',{env,event,read,proveMain,fetcher,githubFetcher,clock,report,ownerLineUserId:env?.ZS_APP_PROD_OWNER_LINE_USER_ID,lineSecret:env?.ZS_APP_PROD_LINE_LOGIN_CHANNEL_SECRET,seed:env?.ZS_APP_PROD_KEY_SEED},true);
+}
 function createConfirmedStandardReadExecutor({env,event,read,proveMain,fetcher,githubFetcher,clock,report}={}){
  return createExecutor('standard-read-evidence',{env,event,read,proveMain,fetcher,githubFetcher,clock,report,ownerLineUserId:env?.ZS_APP_PROD_OWNER_LINE_USER_ID,lineSecret:env?.ZS_APP_PROD_LINE_LOGIN_CHANNEL_SECRET,seed:env?.ZS_APP_PROD_KEY_SEED},true);
 }
@@ -565,4 +617,4 @@ function createRouteCloseExecutor({env,event,proveMain,fetcher=fetch,githubFetch
 function createConfirmedRouteCloseExecutor({env,event,proveMain,fetcher,githubFetcher,clock,report}={}){
  return createRouteCloseExecutor({env,event,proveMain,fetcher,githubFetcher,clock,report},true);
 }
-module.exports={verifyPrivateInputs,createClosedUploadExecutor,createClosedVersionExecutor,createStandardClosedExecutor,createStandardReadExecutor,createConfirmedStandardReadExecutor,createConfirmedStandardClosedExecutor,createConfirmedClosedVersionExecutor,createConfirmedRecoveryVersionExecutor,createClosedActivationExecutor,createConfirmedClosedActivationExecutor,createPublicationExecutor,createConfirmedPublicationExecutor,createReplacementExecutor,createConfirmedReplacementExecutor,createRouteCloseExecutor,createConfirmedRouteCloseExecutor,buildPrivateManifest,prepareConfirmedPrivateManifest,verifyReceiptSource,verifyRecordedEvidence,readRecordedEvidence};
+module.exports={verifyPrivateInputs,createClosedUploadExecutor,createClosedVersionExecutor,createStandardClosedExecutor,createStandardReadExecutor,createConfirmedStandardInitialReadExecutor,createConfirmedStandardReadExecutor,createConfirmedStandardClosedExecutor,createConfirmedClosedVersionExecutor,createConfirmedRecoveryVersionExecutor,createClosedActivationExecutor,createConfirmedClosedActivationExecutor,createPublicationExecutor,createConfirmedPublicationExecutor,createReplacementExecutor,createConfirmedReplacementExecutor,createRouteCloseExecutor,createConfirmedRouteCloseExecutor,buildPrivateManifest,prepareConfirmedPrivateManifest,verifyReceiptSource,verifyRecordedEvidence,readRecordedEvidence};
