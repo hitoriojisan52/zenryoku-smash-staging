@@ -84,6 +84,51 @@ async function collectInitialWorkerQuota({env,target,operation,guard,proveMain,r
  confirmedInspectionProofs.set(q,Object.freeze({operation,revision,targetHash:confirmedTarget,at:clock()}));return q;
 }
 
+// GEN101: separate initial-standard proof, not a normal quota result and
+// never accepted by verifyCombinedQuota or the older operation exception.
+const standardInitialProofs=new WeakMap();
+const standardInitialScopes=new Set(['standard-initial-read-evidence','standard-closed-upload']);
+function verifyStandardInitialQuota(q,now,scope){
+ const p=q&&standardInitialProofs.get(q);
+ if(!p)return verifyCombinedQuota(q,now);
+ if(!scope||p.operation!==scope.operation||p.revision!==scope.revision||p.targetHash!==scope.targetHash||!standardInitialScopes.has(p.operation)||!Number.isFinite(now)||now<p.at||now-p.at>300000||q.day!==new Date(now).toISOString().slice(0,10))fail('STANDARD_INITIAL_SCOPE');
+ for(const [kind,v,keys] of [['d1',q.d1,['rowsRead','rowsWritten']],['worker',q.worker,['requests']]]){
+  const at=Date.parse(v?.observedAt);
+  if(!Number.isFinite(at)||at>now||now-at>300000||v.day!==q.day||!['observed','NO_DATA'].includes(v.state))fail('STANDARD_INITIAL_SCOPE');
+  if(v.state==='NO_DATA'){
+   if(keys.some(k=>Object.hasOwn(v,k))||Object.hasOwn(v,'withinReserve'))fail('STANDARD_INITIAL_SCOPE');
+  }else if(kind==='d1')verifyQuota(v,now);
+  else if(v.withinReserve!==true||!Number.isSafeInteger(v.requests)||v.requests<0||v.requests+requestReserve>=workerCeiling)fail('WORKER_RESERVE');
+ }
+ if(Date.parse(q.worker.observedAt)<Date.parse(q.d1.observedAt)||q.accountQuotaVerified!==(q.d1.state==='observed'&&q.worker.state==='observed')||q.deploymentAllowed!==false)fail('STANDARD_INITIAL_SCOPE');
+ return true;
+}
+async function collectStandardInitialQuota({env,target,operation,guard,proveMain,inspectIsolation,fetcher=fetch,clock=Date.now,plan}={}){
+ const {targetCommitment}=require('./app-native-production-initialization-execution.cjs');
+ const {targetHash:confirmedTarget,schemaDigest,collectInitialQuotaEvidence}=require('./app-native-production-initialization-evidence.cjs');
+ const {plannedInitialBudget}=require('./app-native-production-init-budget.cjs');
+ const revision=env?.GITHUB_SHA,account=env?.ZS_APP_PROD_ACCOUNT_ID;
+ const permitOperation=operation;
+ const approval=operation==='standard-initial-read-evidence'?'production-initialization-read-evidence':'production-initialization-deploy';
+ const verify=operation==='standard-initial-read-evidence'?guard?.verifyInitialRead:guard?.verify;
+ if(!standardInitialScopes.has(operation)||env?.ZS_APP_PROD_INITIALIZATION_APPROVAL!==approval||env.GITHUB_ACTOR_ID!=='357278270'||env.GITHUB_ACTOR!=='hitoriojisan52'||env.GITHUB_REPOSITORY!=='hitoriojisan52/zenryoku-smash-staging'||env.GITHUB_EVENT_NAME!=='workflow_dispatch'||env.GITHUB_REF!=='refs/heads/main'||env.GITHUB_RUN_ATTEMPT!=='1'||!/^[a-f0-9]{40}$/.test(revision||'')||revision!==env.ZS_APP_PROD_EXPECTED_SHA||env.ZS_APP_PROD_FREE_CONFIRMED!=='true'||env.ZS_APP_PROD_SCOPE_CONFIRMED!=='true'||target?.accountId!==account||targetCommitment(target)!==confirmedTarget||plan?.digest!==schemaDigest||[verify,proveMain,inspectIsolation,fetcher,clock].some(f=>typeof f!=='function'))fail('STANDARD_INITIAL_SCOPE');
+ const budget=plannedInitialBudget();
+ if(budget.reads>=50000||budget.writes>=2000||budget.workerRequests>=1000||budget.accountQuotaVerified!==false||budget.globalCapVerified!==false)fail('STANDARD_INITIAL_PLAN');
+ const assertScope=async()=>{if(await proveMain(revision)!==true||await verify({operation:permitOperation,target})!==true)fail('STANDARD_INITIAL_SCOPE')};
+ await assertScope();
+ // The runner supplies its exact closed inventory/code verification, with
+ // the complete empty Pages check performed by the same one-shot adapter.
+ const s=await inspectIsolation();
+ if(s?.workerId!==target.workerId||s.databaseId!==target.databaseId||s.publicEnabled!==false||s.previewEnabled!==false||s.routesEmpty!==true||s.cronEmpty!==true||s.empty!==false||
+    (s.evidence!=='standard-retained-candidate'||s.worker?.deployed_on!==null))fail('STANDARD_INITIAL_SURFACE');
+ await assertScope();
+ const q=await collectInitialQuotaEvidence({account,token:env.ZS_APP_PROD_ANALYTICS_TOKEN,fetcher,clock});
+ await assertScope();
+ const p=Object.freeze({operation,revision,targetHash:confirmedTarget,at:clock()});
+ standardInitialProofs.set(q,p);verifyStandardInitialQuota(q,clock(),p);
+ return q;
+}
+
 // Keep the 2048-row plan on every confirmed initial setup operation,
 // including when Worker analytics are observed. Normal strict account
 // reserves and all non-initial inspectors remain unchanged.
@@ -161,17 +206,16 @@ async function prepareClosedDeployment({operation='closed-upload',env,privateTar
  // First build verifies the real module graph and private input before SQL reads.
  const candidate=prepareInitializationPackage({...packInput,from:plannedFrom,until:plannedFrom+1800,now:plannedAt});
  const quotaScope={operation,revision,targetHash:require('./app-native-production-initialization-execution.cjs').targetCommitment({accountId:privateTarget.accountId,workerId:s.workerId,databaseId:s.databaseId})};
- const q=await readQuota();verifyOperationQuota(q,clock(),quotaScope);
+ const q=await readQuota();const verifyQ=()=>standard?verifyStandardInitialQuota(q,clock(),quotaScope):verifyOperationQuota(q,clock(),quotaScope);verifyQ();
  const schema=await inspectSchema({quota:q.d1,databaseId:s.databaseId,...(confirmedInspectionProofs.has(q)?{initialQuota:q}:{})});
  if(schema?.state!=='verified')fail('SCHEMA');
  if(!await proveMain(revision))fail('MAIN_CHANGED');
- const now=clock();verifyOperationQuota(q,now,quotaScope);
+ const now=clock();verifyQ();
  if(standard){
-  // No new NO_DATA exception. The standard mutation requires the distinct
-  // authenticated permit and actual measured reserves.
-  verifyCombinedQuota(q,now);
+  // Ordinary reserves or an authenticated, exact initial-standard proof.
+  verifyStandardInitialQuota(q,now,quotaScope);
   const observed={revision,workerId:s.workerId,databaseId:s.databaseId,targetVerified:true,exclusive:true,previewEnabled:false,routesEmpty:true,cronEmpty:true,freePlan:true,publicEnabled:false,codeState:'retained-undeployed',schemaVerified:true,ownerVerified:true,lineTargetVerified:true,receiptVerified:true};
-  report('PREFLIGHT_VERIFIED',{revision,d1Reads:q.d1.rowsRead,d1Writes:q.d1.rowsWritten,workerRequests:q.worker.requests,workerState:'observed'});
+  report('PREFLIGHT_VERIFIED',{revision,d1Reads:q.d1.rowsRead,d1Writes:q.d1.rowsWritten,workerRequests:q.worker.requests,workerState:q.worker.state||'observed',d1State:q.d1.state||'observed'});
   if(await verifyExecution(execution)!==true)fail('ATTESTATION');
   const result=await transport.uploadRetainedClosed({expectedTarget,expectedRetainedVersionHash,expectedPackageDigest:candidate.digest,observed,quota:q,approval:'production-initialization-deploy',preparePackage:time=>prepareInitializationPackage({...packInput,...time})});
   if(result?.state!=='standard-closed-deployment-verified'||result.revision!==revision||result.targetHash!==quotaScope.targetHash||result.packageDigest!==candidate.digest||result.retainedVersionHash!==expectedRetainedVersionHash||result.publicationAllowed!==false||result.registrationVerified!==false||!['versionHash','deploymentHash'].every(k=>/^[a-f0-9]{64}$/.test(result[k]||''))||!Number.isSafeInteger(result.window?.from)||result.window.until-result.window.from!==1800)fail('STANDARD_UPLOAD_UNCONFIRMED');
@@ -192,4 +236,4 @@ async function prepareClosedDeployment({operation='closed-upload',env,privateTar
  if(await transport.uploadClosed({pack,observed,quota:q,approval:'production-initialization-deploy'})!==true)fail('UPLOAD_UNCONFIRMED');
  return {state:'closed-upload-verified',revision,packageDigest:pack.digest,window:pack.window};
 }
-module.exports={checkWorkerQuota,verifyCombinedQuota,verifyOperationQuota,collectQuota,collectInitialWorkerQuota,createInitialWorkerSchemaInspector,createSchemaInspector,prepareClosedDeployment};
+module.exports={checkWorkerQuota,verifyCombinedQuota,verifyOperationQuota,verifyStandardInitialQuota,collectStandardInitialQuota,collectQuota,collectInitialWorkerQuota,createInitialWorkerSchemaInspector,createSchemaInspector,prepareClosedDeployment};
