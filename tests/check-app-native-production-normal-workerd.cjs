@@ -14,10 +14,24 @@ function request(socketPath,p,method='GET'){return new Promise((resolve,reject)=
   assert.ok(!plan.bindings.some(b=>expectedRetained.includes(b.name)));assert.equal(plan.bindings.find(b=>b.name===closedFlag).text,'false');assert.equal(plan.deploymentAllowed,false);
   const pack=materializeBundle({input,root,dir:tmp,runtimeDir:deps,builtAt:'2026-12-05T00:00:00.000Z',pdfDist:process.env.ZS_RECEIPT_PDF_DIST});
   assert.ok(pack.bytes<64*1024*1024&&pack.pdf.count>=100&&pack.assets>=180&&!pack.pdf.uploadAllowed);
+  assert.equal(pack.pdf.config.run_worker_first,true);
+  assert.equal(plan.bindings.filter(b=>b.type==='assets'&&b.name==='APP_NATIVE_PDF_ASSETS').length,1);
   const metadata={main_module:pack.main,compatibility_date:'2026-11-24',observability:{enabled:false},bindings:plan.bindings};
   const body=await new Response(uploadForm({...pack,metadata})).formData();
   assert.deepEqual(JSON.parse(await body.get('metadata').text()),metadata);assert.equal(body.get(pack.main).name,pack.main);assert.equal(await body.get(pack.main).text(),pack.modules[pack.main]);
   const file=path.join(tmp,pack.main);fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,pack.modules[pack.main]);
+  // Execute the exact bundled module with a trap asset service. A closed
+  // request must never call it, even when the path exactly matches the manifest.
+  const actual=(await import(require('node:url').pathToFileURL(file).href)).default;
+  const assetPath='/d1-app/receipt-pdf-6.5.438/build/pdf.mjs';
+  let calls=0;const asset={fetch:async()=>{calls++;return new Response('fixture-pdf')}};
+  const baseEnv={APP_NATIVE_PDF_ASSETS:asset,APP_NATIVE_BFF_ORIGIN:input.origin,ZS_APP_PRODUCTION_REVISION:input.revision,LINE_LOGIN_CHANNEL_ID:input.loginChannelId,APP_NATIVE_SETUP_ENABLED:'false'};
+  const pdfRequest=new Request(input.origin+assetPath);
+  assert.equal((await actual.fetch(pdfRequest,{...baseEnv,[closedFlag]:'false'},{})).status,503);
+  assert.equal((await actual.fetch(pdfRequest,{...baseEnv,[closedFlag]:'true',LINE_LOGIN_CHANNEL_ID:'wrong'},{})).status,503);
+  assert.equal((await actual.fetch(new Request(input.origin+assetPath,{method:'POST'}),{...baseEnv,[closedFlag]:'true'},{})).status,503);
+  assert.equal(calls,0);
+  assert.equal(await (await actual.fetch(pdfRequest,{...baseEnv,[closedFlag]:'true'},{})).text(),'fixture-pdf');assert.equal(calls,1);
   const socketPath=path.join(tmp,'runtime.sock'),conf=path.join(tmp,'runtime.capnp');
   fs.writeFileSync(conf,'using Workerd = import "/workerd/workerd.capnp";\nconst config :Workerd.Config = (services = [(name = "main", worker = (modules = [(name = '+JSON.stringify(pack.main)+', esModule = embed '+JSON.stringify(pack.main)+')], compatibilityDate = "2026-11-24", globalOutbound = "internet")), (name = "internet", network = (allow = []))], sockets = [(name = "http", address = '+JSON.stringify('unix:'+socketPath)+', http = (), service = "main")]);\n');
   child=spawn(path.join(deps,'node_modules','.bin','workerd'),['serve',conf,'config'],{cwd:tmp,env:{PATH:process.env.PATH,HOME:tmp,LANG:'C.UTF-8'},stdio:['ignore','ignore','pipe']});child.stderr.setEncoding('utf8');child.stderr.on('data',s=>{stderr=(stderr+s).slice(-6000)});exited=once(child,'exit');exited.catch(()=>{});
