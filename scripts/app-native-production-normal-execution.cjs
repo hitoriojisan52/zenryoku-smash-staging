@@ -21,7 +21,8 @@ const repo='hitoriojisan52/zenryoku-smash-staging',owner=repo.split('/')[0],owne
 const workflow='.github/workflows/app-native-production-normal-closed.yml',approvalRecord=7439382763,priorRun=47533653066,priorRevision='6d545249c0d176e7394c924c704aafd06191eff2';
 const failedRun=47535664319,failedRevision='7dfed42a399d9a664bfb9900d4c3e4960c15f487',failureRecord=7440375075;
 const secondFailedRun=47542058670,secondFailedRevision='dd824019ea756c9744ff739697fd7665b2853e9a',secondFailureRecord=7441355383,policyApprovalRecord=7441419524;
-const recoveryNotBefore='2026-12-05T17:30:00.000Z';
+const thirdFailedRun=47548607284,thirdFailedRevision='e23c8606bd1f75255ddb2c5a74d2eac0fa20680f',thirdFailureRecord=7442341796;
+const recoveryNotBefore='2026-12-05T18:38:00.000Z';
 const fail=c=>{throw Error('PRODUCTION_NORMAL_EXECUTION_NO_GO_'+c)};
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b),empty=x=>Array.isArray(x)&&x.length===0;
 const pos=n=>Number.isSafeInteger(n)&&n>0;
@@ -44,13 +45,15 @@ async function authorization({env,event,proveMain,fetcher=fetch,clock=Date.now}=
    if(f?.id!==failedRun||f.workflow_id!==442113753||f.run_number!==1||f.run_attempt!==1||f.head_sha!==failedRevision||f.head_branch!=='main'||f.status!=='completed'||f.conclusion!=='failure'||f.event!=='workflow_dispatch'||f.actor?.id!==ownerId||f.repository?.id!==repositoryId||!Number.isFinite(Date.parse(f.updated_at))||Date.parse(f.updated_at)+3660000>Date.parse(recoveryNotBefore)||!ownerComment(e,failureRecord)||!e.body.includes('ASSET_SESSION_ACK/BUCKET_INTENT/CLOSED_UPLOAD_INTENTなし')||!e.body.includes('PRODUCTION_REGISTRATION_EVIDENCE_NO_GO_REST_RATE'))fail('FAILED_RUN_PROOF');
    const f2=await get('/actions/runs/'+secondFailedRun),e2=await get('/issues/comments/'+secondFailureRecord),a2=await get('/issues/comments/'+policyApprovalRecord);
    if(f2?.id!==secondFailedRun||f2.workflow_id!==442113753||f2.run_number!==2||f2.run_attempt!==1||f2.head_sha!==secondFailedRevision||f2.head_branch!=='main'||f2.status!=='completed'||f2.conclusion!=='failure'||f2.event!=='workflow_dispatch'||f2.actor?.id!==ownerId||f2.repository?.id!==repositoryId||!Number.isFinite(Date.parse(f2.updated_at))||Date.parse(f2.updated_at)+3660000>Date.parse(recoveryNotBefore)||!ownerComment(e2,secondFailureRecord)||!e2.body.includes('ASSET_SESSION_ACK/BUCKET_INTENT/CLOSED_UPLOAD_INTENTなし')||!e2.body.includes('PRODUCTION_NORMAL_EXECUTION_NO_GO_REST_POLICY_RESERVE')||!ownerComment(a2,policyApprovalRecord)||!a2.body.includes('GEN131の個別サービスAPIの安全判定の適正化を承認します。全体API・D1・Worker無料枠の既存安全基準を維持し、非公開配備まで自律的に進めてください。')||!Number.isFinite(Date.parse(a2.created_at))||Date.parse(a2.created_at)<Date.parse(f2.updated_at)||Date.parse(c.created_at)<Date.parse(a2.created_at))fail('SECOND_FAILED_RUN_OR_APPROVAL');
+   const f3=await get('/actions/runs/'+thirdFailedRun),e3=await get('/issues/comments/'+thirdFailureRecord);
+   if(f3?.id!==thirdFailedRun||f3.workflow_id!==442113753||f3.run_number!==3||f3.run_attempt!==1||f3.head_sha!==thirdFailedRevision||f3.head_branch!=='main'||f3.status!=='completed'||f3.conclusion!=='failure'||f3.event!=='workflow_dispatch'||f3.actor?.id!==ownerId||f3.repository?.id!==repositoryId||!Number.isFinite(Date.parse(f3.updated_at))||Date.parse(f3.updated_at)+3660000>Date.parse(recoveryNotBefore)||!ownerComment(e3,thirdFailureRecord)||!e3.body.includes('PRODUCTION_NORMAL_DEPLOYMENT_NO_GO_ASSET_ACK')||!e3.body.includes('bucket2/3 INTENTなし、CLOSED_UPLOAD_INTENTなし')||!Number.isFinite(Date.parse(e3.created_at))||Date.parse(e3.created_at)<Date.parse(f3.updated_at)||Date.parse(c.created_at)<Date.parse(e3.created_at))fail('THIRD_FAILED_RUN_PROOF');
    failedVerified=true;
   }
-  if(runNumber!==3||!pos(w?.id)||w.path!==workflow||w.state!=='active'||r?.id!==runId||r.workflow_id!==w.id||r.run_number!==runNumber||r.run_attempt!==1||r.head_sha!==rev||r.head_branch!=='main'||r.event!=='workflow_dispatch'||![workflow,workflow+'@main',workflow+'@refs/heads/main'].includes(r.path)||r.status!=='in_progress'||r.conclusion!==null||r.actor?.id!==ownerId||r.repository?.id!==repositoryId||r.head_repository?.id!==repositoryId)fail('RUN');
+  if(runNumber!==4||!pos(w?.id)||w.path!==workflow||w.state!=='active'||r?.id!==runId||r.workflow_id!==w.id||r.run_number!==runNumber||r.run_attempt!==1||r.head_sha!==rev||r.head_branch!=='main'||r.event!=='workflow_dispatch'||![workflow,workflow+'@main',workflow+'@refs/heads/main'].includes(r.path)||r.status!=='in_progress'||r.conclusion!==null||r.actor?.id!==ownerId||r.repository?.id!==repositoryId||r.head_repository?.id!==repositoryId)fail('RUN');
   let permit;try{permit=JSON.parse(c.body)}catch{fail('PERMIT')}
-  const expected={kind:'zs-prod-normal-closed-recovery-permit-v3',approvalRecord,policyApprovalRecord,priorRun,failedRun,failureRecord,secondFailedRun,secondFailureRecord,notBefore:recoveryNotBefore,revision:rev,workflowId:w.id,runNumber,targetHash,validUntil:permit?.validUntil};
+  const expected={kind:'zs-prod-normal-closed-recovery-permit-v4',approvalRecord,policyApprovalRecord,priorRun,failedRun,failureRecord,secondFailedRun,secondFailureRecord,thirdFailedRun,thirdFailureRecord,notBefore:recoveryNotBefore,revision:rev,workflowId:w.id,runNumber,targetHash,validUntil:permit?.validUntil};
   const until=Date.parse(permit?.validUntil),created=Date.parse(c.created_at),now=clock(),approved=Date.parse(a.created_at);
-  if(!permit||Object.keys(permit).length!==Object.keys(expected).length||Object.keys(expected).some(k=>permit[k]!==expected[k])||!Number.isFinite(until)||new Date(until).toISOString()!==permit.validUntil||!Number.isFinite(created)||!Number.isFinite(approved)||created<Date.parse(p.updated_at)||created<Date.parse('2026-12-05T16:28:17Z')||created<approved||created>now||until<=now||until-created>86400000||original!==undefined&&original!==c.body)fail('PERMIT');
+  if(!permit||Object.keys(permit).length!==Object.keys(expected).length||Object.keys(expected).some(k=>permit[k]!==expected[k])||!Number.isFinite(until)||new Date(until).toISOString()!==permit.validUntil||!Number.isFinite(created)||!Number.isFinite(approved)||created<Date.parse(p.updated_at)||created<Date.parse('2026-12-05T17:36:17Z')||created<approved||created>now||until<=now||until-created>86400000||original!==undefined&&original!==c.body)fail('PERMIT');
   original=c.body;if(await proveMain(rev)!==true||clock()>=until)fail('MAIN_CHANGED');
   at=clock();deadline=until;return true;
  };
@@ -74,7 +77,7 @@ function mutationRate(headers,pre,report=()=>{},remainingMutations=69,observe=()
  let limits,policies;try{limits=parseLimits(raw,['r','t']);policies=parseLimits(policy,['q','w']);}catch{report('MUTATION_RATE_SHAPE',{state:'malformed',reason:'invalid-header-syntax'});fail('REST_POLICY_INVALID');}
  const global=policies.get(pre.name);
  const shapes={state:global?'global-present':'service-only',policies:policies.size,globalPresent:!!global,withinReserve:false};
- // Exactly the existing reserve rule. Report bounded numeric fields and
+ // Preserve the approved reserve rule. Report bounded numeric fields and
  // enumerated reason codes only, never the raw headers or provider names.
  if(limits.size!==policies.size||limits.size<1||limits.size>8){report('MUTATION_RATE_SHAPE',{...shapes,reason:'policy-count-mismatch-or-out-of-range'});fail('REST_POLICY_RESERVE');}
  const checks=[...limits].map(([n,v])=>{
@@ -143,6 +146,8 @@ function createAssetTransfer({account,token,target,pack,assets,request,assertSco
   for(let i=0;i<batches.forms.length;i++){
    await assertScope();report('ASSET_BUCKET_INTENT',{bucket:i+1,total:batches.forms.length});
    const b=await request({kind:'asset-bucket',url:root+'workers/assets/upload?base64=true',method:'POST',credential:s.jwt,body:batches.forms[i]});
+   const result=b.body?.result;
+   report('ASSET_BUCKET_HTTP_ACK_NOT_FINAL',{bucket:i+1,total:batches.forms.length,status:b.status,resultShape:result===undefined?'missing':result===null?'null':Array.isArray(result)?'array':typeof result,completionTokenPresent:!!(result&&typeof result==='object'&&Object.hasOwn(result,'jwt'))});
    const done=completionToken(b,i===batches.forms.length-1);
    if(done)jwt=done;
    report('ASSET_BUCKET_ACK',{bucket:i+1,total:batches.forms.length});
@@ -206,7 +211,7 @@ async function run({env,authorize,proveMain,fetcher=fetch,githubFetcher=fetch,cl
   quota=await collectQuota({account,token:analytics,fetcher:createReadOnlyFetch(account,readScope,plan.original).read,clock});
   const scope=async()=>{await authorize();verifyCombinedQuota(quota,window());return true};
   await scope();report('QUOTA_VERIFIED',{day,rowsRead:quota.d1.rowsRead,rowsWritten:quota.d1.rowsWritten,workerRequests:quota.worker.requests});
-  const parse=async(r,kind)=>{let b;try{if(r?.ok!==true||r.redirected!==false)fail('HTTP');b=await r.json()}catch{fail(kind+'_RESULT_UNKNOWN_NO_RETRY')}if(!okEnvelope(b))fail(kind+'_NOT_CONFIRMED_NO_RETRY');return {ok:true,redirected:false,status:r.status,body:b}};
+  const parse=async(r,kind,optionalAssetResult=false)=>{let b;try{if(r?.ok!==true||r.redirected!==false)fail('HTTP');b=await r.json()}catch{fail(kind+'_RESULT_UNKNOWN_NO_RETRY')}if(!okEnvelope(b)&&!(optionalAssetResult===true&&b?.success===true&&(b.errors===null||empty(b.errors))))fail(kind+'_NOT_CONFIRMED_NO_RETRY');return {ok:true,redirected:false,status:r.status,body:b}};
   let service=null;
   const sampleResponse=(r,pre)=>{if(!service)fail('REST_PLAN');return mutationRate(r.headers,pre,report,service.remaining(),items=>service.observe(items));};
   const schemaRead=async()=>{
@@ -233,7 +238,7 @@ async function run({env,authorize,proveMain,fetcher=fetch,githubFetcher=fetch,cl
     authorize.assertLocal();verifyCombinedQuota(quota,window());if(!service)fail('REST_PLAN');service.consume('asset-bucket');
    }else fail('ASSET_SCOPE');
    take();let r;try{r=await fetcher(url,{method,redirect:'manual',headers:{authorization:'Bearer '+credential,...(json?{'content-type':'application/json'}:{})},body,signal:AbortSignal.timeout(60000)})}catch{fail('ASSET_RESULT_UNKNOWN_NO_RETRY')}
-   const v=await parse(r,'ASSET');
+   const v=await parse(r,'ASSET',kind==='asset-bucket');
    if(kind==='asset-session'){
     report('ASSET_SESSION_HTTP_ACK_NOT_FINAL',{status:r.status,bodySuccess:true});
     // Validate the exact server-selected plan before applying its reserve.
