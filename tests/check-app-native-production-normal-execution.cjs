@@ -15,7 +15,7 @@ const hash=v=>crypto.createHash('sha256').update(v).digest('hex'),id=n=>String(n
 const assets=Object.fromEntries(Array.from({length:100},(_,i)=>['receipt-pdf-6.5.438/web/cmaps/fixture-'+i+'.bcmap',{type:'application/octet-stream',base64:Buffer.from('fixture-'+i).toString('base64')}]));
 const source='export default {fetch:()=>new Response(null,{status:503})}';
 const pack={main:moduleName,modules:{[moduleName]:source},bytes:Buffer.byteLength(source),digest:hash(source),pdf:pdfPlan(assets),releaseAllowed:false,deploymentAllowed:false};
-const subject='U'+'a'.repeat(32),plan=makePlan(subject),now=Date.parse('2026-12-05T17:40:00Z'),date=new Date(now).toISOString(),day=date.slice(0,10);
+const subject='U'+'a'.repeat(32),plan=makePlan(subject),now=Date.parse('2026-12-05T18:45:00Z'),date=new Date(now).toISOString(),day=date.slice(0,10);
 function fixture(){
  const db=new DatabaseSync(':memory:');
  for(const q of plan.original.batch)db.prepare(q.sql).all(...q.params);
@@ -57,7 +57,7 @@ mod.require=p=>{
  return r;
 };mod._compile(fs.readFileSync(filename,'utf8'),filename);
 async function simulate(mode){
- const db=fixture();let deployed=false,bindings=null,version=null,sql=0;const mutations=[],events=[];
+ const db=fixture();let deployed=false,bindings=null,version=null,sql=0,bucketCount=0;const mutations=[],events=[];
  const w={id:workerId,name:spec.worker,deployed_on:'2026-12-05T11:34:33Z',subdomain:{enabled:false,previews_enabled:false},observability:{enabled:false},logpush:false};
  try{
  const fetcher=async(url,o)=>{
@@ -95,10 +95,22 @@ async function simulate(mode){
    const body=JSON.parse(o.body);assert.equal(Object.keys(body.manifest).length,100);
    const service={ratelimit:'"asset";r=3;t=30','ratelimit-policy':'"asset";q=5;w=60'};
    const hs=mode==='service-only'?service:mode==='multi-policy'?{ratelimit:headers.ratelimit+', '+service.ratelimit,'ratelimit-policy':headers['ratelimit-policy']+', '+service['ratelimit-policy']}:mode==='low-rate'?{...service,ratelimit:'"asset";r=2;t=30'}:mode==='global-low'?{ratelimit:'"default";r=69;t=30','ratelimit-policy':headers['ratelimit-policy']}:mode==='bucket-low'?service:mode==='partial-rate'?{ratelimit:service.ratelimit}:mode==='conflict-rate'?{ratelimit:'"default";r=100;t=30','ratelimit-policy':'"default";q=200;w=60'}:headers;
-   return response(envelope({jwt:'fixture.session.token',buckets:[[Object.values(body.manifest)[0].hash]]}),200,hs);
+   const multi=['three-buckets','early-completion','last-incomplete','interim-unknown','interim-malformed'].includes(mode);
+   const hashes=Object.values(body.manifest).slice(0,multi?3:1).map(x=>[x.hash]);
+   return response(envelope({jwt:'fixture.session.token',buckets:hashes}),200,multi?{ratelimit:'"asset";r=179999;t=1','ratelimit-policy':'"asset";q=180000;w=300'}:hs);
   }
   if(p==='workers/assets/upload?base64=true'){
    assert.equal(o.headers.authorization,'Bearer fixture.session.token');assert.equal([...o.body.keys()].length,1);
+   bucketCount++;
+   if(['three-buckets','early-completion','last-incomplete','interim-unknown','interim-malformed'].includes(mode)){
+    if(mode==='early-completion'&&bucketCount===1)return response(envelope({jwt:'fixture.complete.token'}),201,{});
+    if(mode==='interim-unknown'&&bucketCount===2)throw Error('connection lost');
+    if(mode==='interim-malformed'&&bucketCount===1)return response(envelope({unexpected:true}),202,{});
+    if(bucketCount===1)return response(envelope(null),202,{});
+    if(bucketCount===2)return response({success:true,errors:[]},202,{});
+    if(mode==='last-incomplete')return response(envelope({}),202,{});
+    return response(envelope({jwt:'fixture.complete.token'}),201,{});
+   }
    if(mode==='asset-unknown')throw Error('connection lost');return response(envelope({jwt:'fixture.complete.token'}),201,mode==='bucket-low'?{ratelimit:'"asset";r=1;t=30','ratelimit-policy':'"asset";q=5;w=60'}:mode==='service-only'?{}:headers);
   }
   if(p===sp+'?bindings_inherit=strict'){
@@ -113,24 +125,24 @@ async function simulate(mode){
   throw Error('unexpected mutation');
  };
  const promise=mod.exports.run({env,authorize,proveMain:async()=>true,fetcher,clock:()=>now,report:(n,d)=>events.push([n,d])});
- if(['ok','service-only','multi-policy'].includes(mode)){
-  const result=await promise;assert.equal(result.state,'normal-closed-deployment-verified');assert.equal(result.activeVersion,5);assert.equal(result.rowsWritten,0);assert.equal(result.publicEnabled,false);assert.equal(result.lastAccessSchemaVerified,true);assert.equal(sql,2);assert.ok(result.apiCalls<=60);assert.equal(mutations.length,3);
+ if(['ok','service-only','multi-policy','three-buckets'].includes(mode)){
+  const result=await promise;assert.equal(result.state,'normal-closed-deployment-verified');assert.equal(result.activeVersion,5);assert.equal(result.rowsWritten,0);assert.equal(result.publicEnabled,false);assert.equal(result.lastAccessSchemaVerified,true);assert.equal(sql,2);assert.ok(result.apiCalls<=60);assert.equal(mutations.length,mode==='three-buckets'?5:3);
  }else{
-  await assert.rejects(()=>promise,mode==='no-data'?/NO_DATA/:mode==='schema-drift'?/CATALOG/:mode==='asset-unknown'?/ASSET_RESULT_UNKNOWN_NO_RETRY/:mode==='put-unknown'?/UPLOAD_RESULT_UNKNOWN_NO_RETRY/:['low-rate','global-low','bucket-low'].includes(mode)?/REST_POLICY_RESERVE/:mode==='partial-rate'?/REST_POLICY_PARTIAL/:mode==='conflict-rate'?/REST_POLICY_GLOBAL_CONFLICT/:/VERSION_READBACK/);
-  assert.equal(mutations.length,mode==='no-data'||mode==='schema-drift'?0:['asset-unknown','bucket-low'].includes(mode)?2:['low-rate','global-low','partial-rate','conflict-rate'].includes(mode)?1:3);
+  await assert.rejects(()=>promise,mode==='no-data'?/NO_DATA/:mode==='schema-drift'?/CATALOG/:['asset-unknown','interim-unknown'].includes(mode)?/ASSET_RESULT_UNKNOWN_NO_RETRY/:['early-completion','interim-malformed'].includes(mode)?/ASSET_ACK/:mode==='last-incomplete'?/ASSET_COMPLETION/:mode==='put-unknown'?/UPLOAD_RESULT_UNKNOWN_NO_RETRY/:['low-rate','global-low','bucket-low'].includes(mode)?/REST_POLICY_RESERVE/:mode==='partial-rate'?/REST_POLICY_PARTIAL/:mode==='conflict-rate'?/REST_POLICY_GLOBAL_CONFLICT/:/VERSION_READBACK/);
+  assert.equal(mutations.length,mode==='no-data'||mode==='schema-drift'?0:mode==='last-incomplete'?4:mode==='interim-unknown'?3:['asset-unknown','bucket-low','early-completion','interim-malformed'].includes(mode)?2:['low-rate','global-low','partial-rate','conflict-rate'].includes(mode)?1:3);
  }
  assert.doesNotMatch(JSON.stringify(events),/fixture\.session\.token|fixture\.complete\.token|U[a-f]{32}|M-TEST/);
  }finally{db.close()}
 }
 (async()=>{
- for(const mode of ['ok','no-data','schema-drift','asset-unknown','put-unknown','post-drift','service-only','multi-policy','low-rate','global-low','bucket-low','partial-rate','conflict-rate'])await simulate(mode);
-  const repo='hitoriojisan52/zenryoku-smash-staging',owner='hitoriojisan52',ownerId=357278270,repositoryId=1459765623,revision='a'.repeat(40),priorRun=47533653066,runId=90000001,runNumber=3,permitId=90000002,workflowId=442113753,workflow='.github/workflows/app-native-production-normal-closed.yml';
- const now=Date.parse('2026-12-05T17:40:00Z'),created='2026-12-05T17:39:00Z';
+ for(const mode of ['ok','no-data','schema-drift','asset-unknown','put-unknown','post-drift','service-only','multi-policy','low-rate','global-low','bucket-low','partial-rate','conflict-rate','three-buckets','early-completion','last-incomplete','interim-unknown','interim-malformed'])await simulate(mode);
+  const repo='hitoriojisan52/zenryoku-smash-staging',owner='hitoriojisan52',ownerId=357278270,repositoryId=1459765623,revision='a'.repeat(40),priorRun=47533653066,runId=90000001,runNumber=4,permitId=90000002,workflowId=442113753,workflow='.github/workflows/app-native-production-normal-closed.yml';
+ const now=Date.parse('2026-12-05T18:45:00Z'),created='2026-12-05T18:44:00Z';
  const env={GITHUB_ACTIONS:'true',RUNNER_ENVIRONMENT:'github-hosted',GITHUB_REPOSITORY:repo,GITHUB_REPOSITORY_ID:String(repositoryId),GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_RUN_ATTEMPT:'1',GITHUB_JOB:'deploy_closed',GITHUB_ACTOR_ID:String(ownerId),GITHUB_ACTOR:owner,GITHUB_WORKFLOW_REF:repo+'/'+workflow+'@refs/heads/main',GITHUB_SHA:revision,GITHUB_WORKFLOW_SHA:revision,GITHUB_RUN_ID:String(runId),GITHUB_RUN_NUMBER:String(runNumber),ZS_APP_PROD_FREE_CONFIRMED:'true',ZS_APP_PROD_SCOPE_CONFIRMED:'true',ZS_APP_PROD_ZONE_SCOPE_CONFIRMED:'true',GITHUB_TOKEN:'x'.repeat(32)};
  const event={repository:{id:repositoryId},sender:{id:ownerId,login:owner},inputs:{expected_sha:revision,permit_record:String(permitId)},ref:'main'};
  const p={id:priorRun,workflow_id:442091881,run_number:6,run_attempt:1,head_sha:'6d545249c0d176e7394c924c704aafd06191eff2',head_branch:'main',event:'workflow_dispatch',status:'completed',conclusion:'success',actor:{id:ownerId},repository:{id:repositoryId},updated_at:'2026-12-05T15:01:16Z'};
  const r={id:runId,workflow_id:workflowId,run_number:runNumber,run_attempt:1,head_sha:revision,head_branch:'main',event:'workflow_dispatch',path:workflow,status:'in_progress',conclusion:null,actor:{id:ownerId},repository:{id:repositoryId},head_repository:{id:repositoryId}};
- const permit={kind:'zs-prod-normal-closed-recovery-permit-v3',approvalRecord:7439382763,policyApprovalRecord:7441419524,priorRun,failedRun:47535664319,failureRecord:7440375075,secondFailedRun:47542058670,secondFailureRecord:7441355383,notBefore:recoveryNotBefore,revision,workflowId,runNumber,targetHash:require('../scripts/app-native-production-version-reset.cjs').targetHash,validUntil:'2026-12-05T18:00:00.000Z'};
+ const permit={kind:'zs-prod-normal-closed-recovery-permit-v4',approvalRecord:7439382763,policyApprovalRecord:7441419524,priorRun,failedRun:47535664319,failureRecord:7440375075,secondFailedRun:47542058670,secondFailureRecord:7441355383,thirdFailedRun:47548607284,thirdFailureRecord:7442341796,notBefore:recoveryNotBefore,revision,workflowId,runNumber,targetHash:require('../scripts/app-native-production-version-reset.cjs').targetHash,validUntil:'2026-12-05T19:00:00.000Z'};
  const c={id:permitId,issue_url:'https://api.github.com/repos/'+repo+'/issues/517',author_association:'OWNER',user:{id:ownerId,login:owner,type:'User'},created_at:created,updated_at:created,body:JSON.stringify(permit)};
  const a={...c,id:7439382763,created_at:'2026-12-05T14:15:00Z',updated_at:'2026-12-05T14:15:00Z',body:'GEN129の通常稼働版の開発・検証・品質改善・成果保存、および安全条件成立後の本番非公開配備を承認します。'};
  const f={...p,id:47535664319,workflow_id:442113753,run_number:1,head_sha:'7dfed42a399d9a664bfb9900d4c3e4960c15f487',conclusion:'failure',updated_at:'2026-12-05T15:22:34Z'};
@@ -138,10 +150,12 @@ async function simulate(mode){
  const f2={...f,id:47542058670,run_number:2,head_sha:'dd824019ea756c9744ff739697fd7665b2853e9a',updated_at:'2026-12-05T16:28:17Z'};
  const e2={...e,id:7441355383,body:'PRODUCTION_NORMAL_EXECUTION_NO_GO_REST_POLICY_RESERVE ASSET_SESSION_ACK/BUCKET_INTENT/CLOSED_UPLOAD_INTENTなし'};
  const a2record={...a,id:7441419524,created_at:'2026-12-05T16:34:00Z',updated_at:'2026-12-05T16:34:00Z',body:'GEN131の個別サービスAPIの安全判定の適正化を承認します。全体API・D1・Worker無料枠の既存安全基準を維持し、非公開配備まで自律的に進めてください。'};
- let prior=p,current=r,record=c,approval=a,failed=f,secondFailed=f2,policyApproval=a2record;
+ const f3={...f,id:47548607284,run_number:3,head_sha:'e23c8606bd1f75255ddb2c5a74d2eac0fa20680f',updated_at:'2026-12-05T17:36:17Z'};
+ const e3={...e,id:7442341796,created_at:'2026-12-05T17:37:00Z',updated_at:'2026-12-05T17:37:00Z',body:'PRODUCTION_NORMAL_DEPLOYMENT_NO_GO_ASSET_ACK bucket2/3 INTENTなし、CLOSED_UPLOAD_INTENTなし'};
+ let prior=p,current=r,record=c,approval=a,failed=f,secondFailed=f2,policyApproval=a2record,thirdFailed=f3;
  const fetcher=async(u,o)=>{
   assert.equal(o.method,'GET');assert.equal(o.redirect,'manual');
-  const v=u.endsWith('/issues/comments/'+permitId)?record:u.endsWith('/issues/comments/7439382763')?approval:u.endsWith('/actions/runs/'+runId)?current:u.endsWith('/actions/runs/'+priorRun)?prior:u.endsWith('/actions/runs/47535664319')?failed:u.endsWith('/issues/comments/7440375075')?e:u.endsWith('/actions/runs/47542058670')?secondFailed:u.endsWith('/issues/comments/7441355383')?e2:u.endsWith('/issues/comments/7441419524')?policyApproval:u.endsWith('/actions/workflows/app-native-production-normal-closed.yml')?{id:workflowId,path:workflow,state:'active'}:null;
+  const v=u.endsWith('/issues/comments/'+permitId)?record:u.endsWith('/issues/comments/7439382763')?approval:u.endsWith('/actions/runs/'+runId)?current:u.endsWith('/actions/runs/'+priorRun)?prior:u.endsWith('/actions/runs/47535664319')?failed:u.endsWith('/issues/comments/7440375075')?e:u.endsWith('/actions/runs/47542058670')?secondFailed:u.endsWith('/issues/comments/7441355383')?e2:u.endsWith('/issues/comments/7441419524')?policyApproval:u.endsWith('/actions/runs/47548607284')?thirdFailed:u.endsWith('/issues/comments/7442341796')?e3:u.endsWith('/actions/workflows/app-native-production-normal-closed.yml')?{id:workflowId,path:workflow,state:'active'}:null;
   assert.ok(v);return new Response(JSON.stringify(v),{status:200});
  };
  const make=()=>authorization({env,event,proveMain:async()=>true,fetcher,clock:()=>now});
@@ -151,6 +165,7 @@ async function simulate(mode){
  failed={...f,conclusion:'success'};await assert.rejects(async()=> (await make())(),/FAILED_RUN_PROOF/);failed=f;
  secondFailed={...f2,conclusion:'success'};await assert.rejects(async()=> (await make())(),/SECOND_FAILED_RUN_OR_APPROVAL/);secondFailed=f2;
  policyApproval={...a2record,updated_at:'2026-12-05T16:35:00Z'};await assert.rejects(async()=> (await make())(),/SECOND_FAILED_RUN_OR_APPROVAL/);policyApproval=a2record;
+ thirdFailed={...f3,conclusion:'success'};await assert.rejects(async()=> (await make())(),/THIRD_FAILED_RUN_PROOF/);thirdFailed=f3;
  const sample={name:'default',remaining:100},h=(r,p)=>new Headers({ratelimit:r,'ratelimit-policy':p});
  assert.equal(mutationRate(h('"asset";r=100;t=30','"asset";q=200;w=60'),sample),'service-only');
  assert.throws(()=>mutationRate(h('"asset";r=69;t=30','"asset";q=200;w=60'),sample),/REST_POLICY_RESERVE/);
@@ -193,7 +208,7 @@ async function simulate(mode){
   record={...c,body:JSON.stringify({...permit,...change})};await assert.rejects(async()=> (await make())(),/PERMIT/);
  }
  record=c;const authorize=await make();assert.equal(await authorize(),true);
- record={...c,body:JSON.stringify({...permit,validUntil:'2026-12-05T18:01:00.000Z'})};await assert.rejects(()=>authorize(),/PERMIT/);
+ record={...c,body:JSON.stringify({...permit,validUntil:'2026-12-05T19:01:00.000Z'})};await assert.rejects(()=>authorize(),/PERMIT/);
 
   record={...c,body:JSON.stringify({...permit,kind:'zs-prod-upload-diagnostic-permit-v1'})};await assert.rejects(async()=> (await make())(),/PERMIT/);
  record=c;const a2=await make();assert.throws(()=>a2.assertLocal(),/LOCAL_PROOF/);await a2();assert.equal(a2.assertLocal(),true);

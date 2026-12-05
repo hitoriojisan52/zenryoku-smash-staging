@@ -20,6 +20,14 @@ const token='fixture.session.token',seed='s'.repeat(64),lineSecret='l'.repeat(32
  for(const buckets of [[['unknown']],[[k],[k]],Array.from({length:7},()=>[k]),[[]]])assert.throws(()=>a.batches({jwt:token,buckets}),/ASSET_/);
  assert.throws(()=>prepareAssets(pack,{...assets,[Object.keys(assets)[0]]:{type:'application/octet-stream',base64:'YQ=='}}),/ASSET_DRIFT/);
  const response={ok:true,redirected:false,status:201,body:{success:true,errors:[],result:{jwt:token}}};assert.equal(completionToken(response,true),token);assert.throws(()=>completionToken({...response,status:200},true),/ASSET_COMPLETION/);assert.throws(()=>completionToken(response,false),/ASSET_ACK/);
+ for(const status of [200,202])for(const result of [undefined,null,{}])assert.equal(completionToken({...response,status,body:{success:true,errors:[],...(result===undefined?{}:{result})}},false),null);
+ for(const result of [null,{},[],{jwt:null},{jwt:token},{other:true}]){
+  if(result===null||Object.keys(result).length===0&&!Array.isArray(result))continue;
+  assert.throws(()=>completionToken({...response,status:202,body:{success:true,errors:[],result}},false),/ASSET_ACK/);
+ }
+ for(const result of [null,{},undefined])assert.throws(()=>completionToken({...response,body:{success:true,errors:[],result}},true),/ASSET_COMPLETION/);
+ assert.throws(()=>completionToken({...response,status:202},true),/ASSET_COMPLETION/);
+ assert.throws(()=>completionToken({...response,status:202,body:{success:true,errors:[{}],result:null}},false),/ASSET_ACK/);
  const upload=prepareClosedUpload({input,seed,lineSecret,pack,priorVersionId:id(4),priorBindings:prior,assetJwt:token,lastAccessSchemaVerified:true});
  const meta=JSON.parse(await upload.form.get('metadata').text());
  assert.equal(upload.path,'workers/scripts/'+spec.worker+'?bindings_inherit=strict');assert.equal(meta.assets.config.run_worker_first,true);assert.equal(meta.assets.jwt,token);assert.equal(meta.bindings.filter(b=>b.type==='inherit').length,5);

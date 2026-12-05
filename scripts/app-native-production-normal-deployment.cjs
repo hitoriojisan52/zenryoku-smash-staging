@@ -55,9 +55,13 @@ function prepareAssets(pack,assets){
  return {body,batches,count:current.count,digest:current.digest,uploadAllowed:false};
 }
 function completionToken(response,last){
- if(!response||response.redirected!==false||response.ok!==true||response.body?.success!==true||!noErrors(response.body.errors)||!plainObject(response.body.result))fail('ASSET_ACK');
- if(last){if(response.status!==201||!jwt(response.body.result.jwt))fail('ASSET_COMPLETION');return response.body.result.jwt}
- if(response.status!==200||Object.hasOwn(response.body.result,'jwt'))fail('ASSET_ACK');
+ if(!response||response.redirected!==false||response.ok!==true||response.body?.success!==true||!noErrors(response.body.errors)||typeof last!=='boolean')fail('ASSET_ACK');
+ const result=response.body.result;
+ // Cloudflare's asset-upload contract: interim accepted buckets do not
+ // authorize a deployment. 202 Accepted (and documented 200 success)
+ // may omit the optional result. The final 201 must return the JWT.
+ if(last){if(response.status!==201||!plainObject(result)||!jwt(result.jwt))fail('ASSET_COMPLETION');return result.jwt}
+ if(![200,202].includes(response.status)||!(result==null||plainObject(result)&&Object.keys(result).length===0))fail('ASSET_ACK');
  return null;
 }
 // Preserve all five existing secret bindings by exact name and immutable #4
