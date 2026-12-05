@@ -32,3 +32,6 @@ GEN100実行47481753652は対象・残存#2・閉鎖/metadata確認成功、両N
 
 ## GEN102 — run7結果不明の切り分け・予算証明の鮮度改善
 実結果run47484034160/job145561420472 #517 7432677328。metadata確認後 INITIAL_SQL_UNKNOWN_NO_RETRY、旧ログはSQL実送信前の管理REST停止とHTTP/通信/応答失敗を区別しない。実送信有無/実読取量/現況未確定、原因断定不可、run7/permit再使用・未知結果再送禁止。本候補では初回限定readだけ、固定Worker一覧GETで対象/閉鎖/完全inventoryと同一bootstrapの明示測定を各固定SQLの直前に確認し、既存60回上限・reserve・時刻・policy整合・同一日・固定body fence・2batch/2048/0write/事後照合を維持。直前測定が欠測ならSQL送信前停止、測定値を0としない。送信前証明・停止・送信意図・HTTP status（許可された数値のみ）を分離し、通信例外や非成功応答では従来同様結果不明/非再送。旧通常経路・旧例外・新標準mutation dispatch無効を維持。これはrun7の実結果を解明したものではない。新規実環境の読取・再確認は不明結果の安全な整理と個別承認に基づく。配備/公開/時限permitなし。#945後段候補は未統合保全、現物確認なしに解禁しない。
+
+## GEN103 — #945後段候補を#944/#946上に選別再利用（オフラインのみ）
+run7の結果不明を成功とみなさず、旧permit/同run再送禁止。現物の結果整理/個別承認を待つ間に独立した開発のみ進める。#945のpreflight/transport（基準から変更なし）と標準限定公開のHMAC証跡・同一operation/target/revision/UTC day/5分のWeakMap proof、通常実測reserve/真正NO_DATA、予算検証を再利用し、初回限定read自体は#944/#946を維持。非公開配備前の固定残存#2/完全inventory/空Pages/固定target/2batch/2048/0writeを確認、各SQL前の明示同token REST余裕・固定body fence・60管理callを維持、PUT前の再確認。限定公開前の別permit/本人準備/閉鎖permit/15分残/標準配備HMACと先行run/現行内容/設定/単一100%deployment照合、同じ固定SQLとREST制限・PATCH単回。保護閉鎖は従来どおり。既存通常quota/旧例外/厳密read・診断・旧47 GAS_ONLY/費用/権限不変。標準mutation選択肢/choose mapは追加しない。候補のみ、実配備/初期化窓/permitなし。GEN102実読取の結果不明は未解消。実環境前提・実機・独立評価・CI・保全・別承認を別判定する。

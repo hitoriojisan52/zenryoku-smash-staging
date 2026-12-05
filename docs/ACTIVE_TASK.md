@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **PROD-RESUME-20261202 GEN103（#945後段候補の選別再利用）** — 基準f8e20d56、専用 `fix/prod-standard-initial-mutation-gen103`。#944/#946のread・SQL fence/診断を維持し、初回標準非公開/限定公開の別scope証明・予算・HMAC/閉鎖readinessを候補化。run7結果不明の解消と個別実本番承認が前提、標準mutation未解禁、実操作/時限permitなし。CI/保全は別判定。[仕様](APP_NATIVE_PRODUCTION_STANDARD_GEN97.md)。
+
 - **PROD-RESUME-20261202 GEN102（初回限定読取の結果不明・診断改善）** — #517 7432677328、run47484034160 failure、基準edef9051、専用 `fix/prod-initial-read-diagnostics-gen102`。実送信有無未確定・再送禁止。初回限定SQL前の同token明示REST測定/対象再照合と非機密段階ログ、未知結果・通常条件・固定SQL/予算/事後確認維持。オフライン候補、実環境操作未承認、標準mutation無効、#945後段候補保全。[仕様](APP_NATIVE_PRODUCTION_STANDARD_GEN97.md)。
 
 - **PROD-RESUME-20261202 GEN101（初回限定NO_DATA読取候補）** — #517 GEN100 7432352926、ユーザー承認7432438681。基準 `6cf13565`、専用 `fix/prod-standard-initial-read-gen101`。両NO_DATAの実証run47481753652を再利用、固定残存#2/閉鎖/既存metadata/Pages/実測部分reserve・新規単回read-only permit・管理REST予算・2batch/2048read/0write、初回限定計画を維持。通常read/通常quota/既存例外は不変。時限窓開始なし・標準mutation未解禁。CI/独立保全/現物読取/実配備は別判定。[仕様](APP_NATIVE_PRODUCTION_STANDARD_GEN97.md)。

@@ -43,6 +43,9 @@ function safePhase(name,data){
   safe.workerState=data.workerState;
   if(data.workerState==='NO_DATA')delete safe.workerRequests; // do not log a fabricated zero
  }
+ if(name==='PREFLIGHT_VERIFIED'&&['NO_DATA','observed'].includes(data?.d1State)){
+  safe.d1State=data.d1State;if(data.d1State==='NO_DATA'){delete safe.d1Reads;delete safe.d1Writes;}
+ }
  if(name==='READ_METRICS')for(const k of ['reads','writes'])if(Number.isSafeInteger(data?.cumulative?.[k])&&data.cumulative[k]>=0)safe['cumulative_'+k]=data.cumulative[k];
  return 'PRODUCTION_INIT_PHASE '+name+(Object.keys(safe).length?' '+JSON.stringify(safe):'');
 }
