@@ -4,11 +4,11 @@
 // caller must acquire the private target and independent LINE/receipt evidence.
 const {createExecutionGuard,targetCommitment,readVersionWitnessRecord,readActivationWitnessRecord}=require('./app-native-production-initialization-execution.cjs');
 const {validateProductionTarget,spec,prepareInitialIdentity}=require('./app-native-production-target.cjs');
-const {createTransport,buildClosedVersionRequest,verifySingleVersionInventory,resolveInitialVersion,verifyRetainedStandardInventory}=require('./app-native-production-initialization-transport.cjs');
+const {createTransport,buildClosedVersionRequest,verifySingleVersionInventory,resolveInitialVersion,verifyRetainedStandardInventory,versionHash}=require('./app-native-production-initialization-transport.cjs');
 const {createReadOnlyFetch,verifyEmptyPages}=require('./app-native-production-initialization-inspect.cjs');
 const {collectQuota,verifyCombinedQuota,verifyOperationQuota,collectInitialWorkerQuota,createInitialWorkerSchemaInspector,createSchemaInspector,prepareClosedDeployment}=require('./app-native-production-initialization-preflight.cjs');
 const {buildPlan}=require('./app-native-production-schema.cjs');
-const {buildVersionWitness,verifyVersionWitness,assertInitializationWindow,prepareInitializationPackage,buildActivationWitness,verifyActivationWitness,deploymentCommitment,closedPackage,buildStandardDeploymentWitness}=require('./app-native-production-initialization-package.cjs');
+const {buildVersionWitness,verifyVersionWitness,assertInitializationWindow,prepareInitializationPackage,buildActivationWitness,verifyActivationWitness,deploymentCommitment,closedPackage,buildStandardDeploymentWitness,verifyStandardDeploymentWitness}=require('./app-native-production-initialization-package.cjs');
 const fail=c=>{throw Error('PRODUCTION_INIT_RUNNER_NO_GO_'+c)};
 const ownerId='357278270',owner='hitoriojisan52';
 const approval='production-initialization-deploy';
@@ -256,7 +256,7 @@ function createExecutor(operation,{env,event,privateTarget,expectedTarget,ownerL
   });
   if(standard){
    if(!putAttempted||!authorized||versionAttempted||!standardPack||result?.state!=='standard-closed-deployment-verified')fail('STANDARD_UNCONFIRMED');
-   const standardWitness=buildStandardDeploymentWitness({pack:standardPack,result,seed,runId:Number(env.GITHUB_RUN_ID)});
+   const standardWitness=buildStandardDeploymentWitness({pack:standardPack,result,seed,runId:Number(env.GITHUB_RUN_ID),publicationRecordId:Number(event.inputs.publication_record),closureRecordId:Number(event.inputs.closure_record)});
    return {...result,standardWitness,deploymentAllowed:false,publicationAllowed:false};
   }
   if(versionOnly){
@@ -270,7 +270,7 @@ function createExecutor(operation,{env,event,privateTarget,expectedTarget,ownerL
 function createClosedUploadExecutor(args){return createExecutor('closed-upload',args)}
 function createClosedVersionExecutor(args){return createExecutor('closed-version-create',args)}
 function createStandardClosedExecutor(args){return createExecutor('standard-closed-upload',args)}
-// Candidate only: not selectable in the existing manual workflow.
+// Confirmed standard operation: exact manual permit and readiness only.
 function createConfirmedStandardClosedExecutor({env,event,read,proveMain,fetcher,githubFetcher,clock,report}={}){
  return createExecutor('standard-closed-upload',{env,event,read,proveMain,fetcher,githubFetcher,clock,report,ownerLineUserId:env?.ZS_APP_PROD_OWNER_LINE_USER_ID,lineSecret:env?.ZS_APP_PROD_LINE_LOGIN_CHANNEL_SECRET,seed:env?.ZS_APP_PROD_KEY_SEED},true);
 }
@@ -370,7 +370,7 @@ function createLaterExecutor(operation,{env,event,read,proveMain,fetcher=fetch,g
   if(confirmed){
    await guard.verifyPreparation({operation,targetHash:confirmedInfrastructureHash});
    const args={env,event,targetHash:confirmedInfrastructureHash,fetcher:githubFetcher,clock};
-   if(pub||replace){activationWitness=await readActivationWitnessRecord(args);witness=activationWitness.versionWitness}
+   if(pub||replace){activationWitness=await readActivationWitnessRecord(args);witness=activationWitness.kind==='zs-prod-standard-closed-deployment-witness-v1'?activationWitness:activationWitness.versionWitness}
    else witness=await readVersionWitnessRecord(args);
    const remaining=witness.window.until-Math.floor(clock()/1000);
    if(!replace&&(remaining<(pub?900:1200)||Math.floor(clock()/1000)<witness.window.from))fail('WINDOW_TOO_SHORT');
@@ -382,6 +382,11 @@ function createLaterExecutor(operation,{env,event,read,proveMain,fetcher=fetch,g
   const target=Object.freeze({...expectedTarget}),targetHash=verifyPrivateInputs({env,privateTarget,expectedTarget,ownerLineUserId,lineSecret,seed});
   if(confirmed&&targetHash!==confirmedInfrastructureHash)fail('CONFIRMED_TARGET');
   const scope={operation,target};await guard.verify(scope);
+  const standard=(pub||replace)&&activationWitness?.kind==='zs-prod-standard-closed-deployment-witness-v1';
+  if(standard){
+   witness=activationWitness;
+   if(confirmed&&witness.retainedVersionHash!==require('./app-native-production-version-reset.cjs').pins[1].hash||pub&&(Number(event.inputs.approval_record)!==witness.publicationRecordId||closureRecord!==witness.closureRecordId))fail('STANDARD_WITNESS_RECORD');
+  }
   // Reconstruct the original binding window exactly; never restart it.
   const from=witness?.window?.from,until=witness?.window?.until;
   if(!Number.isSafeInteger(from)||!Number.isSafeInteger(until)||from>=until||until-from!==1800)fail('VERSION_RECORD');
@@ -395,12 +400,15 @@ function createLaterExecutor(operation,{env,event,read,proveMain,fetcher=fetch,g
   let response,inventory;
   try{response=await gate.read(versions+'?page=1&per_page=100',{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+env.ZS_APP_PROD_BOOTSTRAP_TOKEN,accept:'application/json'},signal:AbortSignal.timeout(15000)});
    if(!response?.ok||response.redirected!==false)fail('VERSION_INVENTORY');inventory=await response.json()}catch{fail('VERSION_INVENTORY')}
-  const versionId=resolveInitialVersion(inventory,witness);
-  verifyVersionWitness(witness,{pack,revision:env.GITHUB_SHA,targetHash,versionId,seed,runId:witness.runId});
+  const versionId=standard?verifyRetainedStandardInventory(inventory,witness.retainedVersionHash,true).fresh:resolveInitialVersion(inventory,witness);
+  const standardProof=deploymentHash=>({pack,seed,revision:env.GITHUB_SHA,targetHash,versionHash:versionHash(versionId),retainedVersionHash:witness.retainedVersionHash,deploymentHash,runId:witness.runId,publicationRecordId:witness.publicationRecordId,closureRecordId:witness.closureRecordId});
+  if(standard)verifyStandardDeploymentWitness(witness,standardProof(witness.deploymentHash));
+  else verifyVersionWitness(witness,{pack,revision:env.GITHUB_SHA,targetHash,versionId,seed,runId:witness.runId});
   if(!await proveMain(env.GITHUB_SHA))fail('MAIN_CHANGED');
   let q;
   if(!replace){
-   q=confirmed?await collectInitialWorkerQuota({env,target,operation,guard,proveMain,fetcher:gate.read,clock,readSurface:async()=>{
+   if(standard)await verifyEmptyPages({account:target.accountId,token:env.ZS_APP_PROD_BOOTSTRAP_TOKEN,fetcher:gate.read});
+   q=confirmed&&!standard?await collectInitialWorkerQuota({env,target,operation,guard,proveMain,fetcher:gate.read,clock,readSurface:async()=>{
     // A separate GET-only instance checks the closed target before any
     // exception is minted; actual mutation uses its existing scoped transport.
     const probe=createTransport(env,pub?'publish':'activate',{fetcher:async(url,o)=>{if(o?.method!=='GET'||o.body!==undefined)fail('HTTP_SCOPE');return gate.read(url,o)},proveMain,now:clock,report,authorizeMutation:async()=>false});
@@ -408,9 +416,16 @@ function createLaterExecutor(operation,{env,event,read,proveMain,fetcher=fetch,g
    }}):await collectQuota({account:target.accountId,token:env.ZS_APP_PROD_ANALYTICS_TOKEN,fetcher:gate.read,clock});
    verifyOperationQuota(q,clock(),{operation,revision:env.GITHUB_SHA,targetHash});
    const publicationAuthorization=pub?await guard.verifyPublicationSchema({target}):undefined;
-   const initial=confirmed; // both observed and NO_DATA use the same bounded schema plan
-   const inspector=initial?createInitialWorkerSchemaInspector({env,target,operation,guard,proveMain,plan,fetcher,clock,report}):createSchemaInspector({env,fetcher:gate.read,proveMain,clock,report,plan,publicationAuthorization});
-   if((await inspector({quota:q.d1,databaseId:target.databaseId,...(initial?{initialQuota:q}:{})}))?.state!=='verified')fail('SCHEMA');
+   const initial=confirmed&&!standard; // existing special operation remains unchanged
+   if(standard&&confirmed){
+    const assertScope=async()=>{verifyCombinedQuota(q,clock());await guard.verify(scope);verifyCombinedQuota(q,clock());return true};
+    const r=await require('./app-native-production-initialization-evidence.cjs').createBoundedTargetInspector({plan,target,token:env.ZS_APP_PROD_BOOTSTRAP_TOKEN,fetcher,clock,assertScope})();
+    if(r.currentSchemaVerified!==true||r.currentBusinessRowsVerified!==true||r.rowsWritten!==0||r.rowsRead>2048)fail('SCHEMA');
+    report('READ_METRICS',{reads:r.rowsRead,writes:0});
+   }else{
+    const inspector=initial?createInitialWorkerSchemaInspector({env,target,operation,guard,proveMain,plan,fetcher,clock,report}):createSchemaInspector({env,fetcher:gate.read,proveMain,clock,report,plan,publicationAuthorization});
+    if((await inspector({quota:q.d1,databaseId:target.databaseId,...(initial?{initialQuota:q}:{})}))?.state!=='verified')fail('SCHEMA');
+   }
    report('PREFLIGHT_VERIFIED',{d1Reads:q.d1.rowsRead,d1Writes:q.d1.rowsWritten,workerRequests:q.worker.requests,workerState:q.worker.state||'observed'});
   }
   let authorized=false,mutationAttempted=false,versionRead=false,contentReads=0,deploymentReads=0;
@@ -452,7 +467,7 @@ function createLaterExecutor(operation,{env,event,read,proveMain,fetcher=fetch,g
    await guard.consume(scope);authorized=true;return true;
   }});
   if(pub){
-   const result=await transport.publishInitialization({pack,expectedTarget:target,versionId,versionWitness:witness,activationWitness,seed,quota:q,approval:operationApproval,observed:{schemaVerified:true,exclusive:true,revision:env.GITHUB_SHA,ownerReady:true,closureReady:true}});
+   const result=await transport.publishInitialization({pack,expectedTarget:target,versionId,...(standard?{standardWitness:witness}:{versionWitness:witness,activationWitness}),seed,quota:q,approval:operationApproval,observed:{schemaVerified:true,exclusive:true,revision:env.GITHUB_SHA,ownerReady:true,closureReady:true}});
    if(!mutationAttempted||!authorized||contentReads!==2||deploymentReads!==2||!['initialization-route-verified','initialization-route-verified-close-required'].includes(result?.state)||result.generalReleaseAllowed!==false||result.registrationVerified!==false)fail('PUBLICATION_UNCONFIRMED');
    return {...result,targetHash};
   }
@@ -466,8 +481,9 @@ function createLaterExecutor(operation,{env,event,read,proveMain,fetcher=fetch,g
    }catch{fail('DEPLOYMENT_PROOF')}
    const d=deployments?.[0];
    if(!Array.isArray(deployments)||deployments.length!==1||d?.strategy!=='percentage'||!Array.isArray(d.versions)||d.versions.length!==1||d.versions[0]?.version_id!==versionId||d.versions[0].percentage!==100)fail('DEPLOYMENT_PROOF');
-   verifyActivationWitness(activationWitness,{versionWitness:witness,deploymentHash:deploymentCommitment(d.id),seed,runId:activationWitness?.runId});
-   if(await transport.replaceClosed({approval:operationApproval,expectedPack:pack})!==true||!mutationAttempted||!authorized||contentReads!==2||deploymentReads!==1)fail('CLOSURE_UNCONFIRMED');
+   if(standard)verifyStandardDeploymentWitness(witness,standardProof(deploymentCommitment(d.id)));
+   else verifyActivationWitness(activationWitness,{versionWitness:witness,deploymentHash:deploymentCommitment(d.id),seed,runId:activationWitness?.runId});
+   if(await transport.replaceClosed({approval:operationApproval,expectedPack:pack,standard})!==true||!mutationAttempted||!authorized||contentReads!==2||deploymentReads!==1)fail('CLOSURE_UNCONFIRMED');
    return {state:'closed-artifact-verified',targetHash,publicationAllowed:false};
   }
   const result=await transport.activateClosedVersion({pack,expectedTarget:target,versionId,witness,seed,quota:q,approval:operationApproval});

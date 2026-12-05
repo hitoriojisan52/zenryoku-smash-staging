@@ -13,3 +13,6 @@
 - 既存createExecutorにstandard-closed-upload候補を接続。確認済みtarget/残存#2 pin、receipt/LINE準備、空Pages、通常D1/Worker quota、既存本番限定2batch schema inspector、標準transport、単回consumeを再利用。旧例外/旧実行器変更なし。RESTは固定60回以内、PUT前同credential明示実測reserve。
 - 最新ユーザー指示：即時操作が必要な時間制限付き工程は開始前停止。owner_readyと、次回公開・その次回閉鎖の同target/版/workflow/run番号の別個のpermitを事前照合。30分窓・閉鎖35分以上の許可有効期間を事前確認。今回はpermit発行・実行・初期化窓開始なし。
 - 同一標準配備runのHMAC証跡を生成。旧版作成/activationの二run証跡を捏造しない。後段公開・閉鎖証跡読取/実行器、期限失効後の非破壊再開、workflow選択肢は未接続。既存dispatch可能操作は不変。架空SQLite/HTTP回帰、CI・独立保全・独立評価は別判定。
+
+### GEN98 後段接続候補
+標準配備の同一run証跡を別型として認証、事前承認済公開/閉鎖record IDをHMACに含め、公開時は予定runと両recordの一致・最新main・同一版/配備/設定・通常quota・本人ready・閉鎖readinessを確認。既存publish/close-route/replace-closedを再利用し、標準inventory(#2/#3)と既存15分残条件を結線。閉鎖は期限後にも可能。手動専用workflowに標準候補を追加するがDraft未統合のため本番で起動不可。実行permitを発行しない。期限切れ後の新規初期化窓開始は再承認/読取照合が別途必要、非破壊復旧の実行器は未完成。旧操作専用NO_DATA例外を標準配備/標準公開へ流用しない。

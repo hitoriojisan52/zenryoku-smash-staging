@@ -8,6 +8,7 @@ const {ordinaryQuotaFailureCode}=require('./d1-quota-preflight.cjs');
 const operations=Object.freeze({
  'initial-read-evidence':require('./app-native-production-initialization-evidence.cjs').createConfirmedInitialReadEvidenceExecutor,
  'closed-version-create':r.createConfirmedClosedVersionExecutor,
+ 'standard-closed-upload':r.createConfirmedStandardClosedExecutor,
  'recover-closed-version':r.createConfirmedRecoveryVersionExecutor,
  'closed-version-deploy':r.createConfirmedClosedActivationExecutor,
  'publish-initialization':r.createConfirmedPublicationExecutor,
@@ -23,9 +24,11 @@ function choose(env,event){
  if(!/^[1-9][0-9]*$/.test(event.inputs.approval_record||'')||['recover-closed-version','closed-version-deploy','publish-initialization','replace-closed'].includes(op)&&!/^[1-9][0-9]*$/.test(event.inputs.witness_record||'')||op==='publish-initialization'&&(event.inputs.owner_ready!=='true'||!/^[1-9][0-9]*$/.test(event.inputs.closure_record||'')))fail();
  if(op==='initial-read-evidence'&&(event.inputs.witness_record||event.inputs.closure_record||event.inputs.owner_ready==='true'))fail();
  if(op==='recover-closed-version'&&(event.inputs.closure_record||event.inputs.owner_ready==='true'))fail();
+ if(op==='standard-closed-upload'&&(event.inputs.owner_ready!=='true'||event.inputs.witness_record||!['publication_record','closure_record'].every(k=>/^[1-9][0-9]*$/.test(event.inputs[k]||''))||new Set([event.inputs.approval_record,event.inputs.publication_record,event.inputs.closure_record]).size!==3))fail();
+ if(op!=='standard-closed-upload'&&event.inputs.publication_record)fail();
  return operations[op];
 }
-const allowed=new Set(['PLAN','TARGET','QUOTA','QUOTA_STOP','READ_METRICS','VERIFIED','PREFLIGHT_VERIFIED','VERSION_INVENTORY_STATUS','NEVER_DEPLOYED_SURFACE_VERIFIED','VERSION_ONLY_INTENT','VERSION_ONLY_ACK','CLOSED_VERSION_VERIFIED','CONFIRMED_METADATA_VERIFIED','CLOSED_ACTIVATION_INTENT','CLOSED_ACTIVATION_ACK','CLOSED_ACTIVATION_VERIFIED','INITIALIZATION_PUBLICATION_INTENT','INITIALIZATION_PUBLICATION_ACK','INITIALIZATION_PUBLICATION_VERIFIED','INITIALIZATION_PUBLICATION_VERIFIED_CLOSE_REQUIRED','CLOSE_ROUTE_INTENT','WORKERS_DEV_ROUTE_CLOSED','CLOSED_REPLACEMENT_INTENT','CLOSED_REPLACEMENT_VERIFIED']);
+const allowed=new Set(['PLAN','TARGET','QUOTA','QUOTA_STOP','READ_METRICS','VERIFIED','PREFLIGHT_VERIFIED','VERSION_INVENTORY_STATUS','NEVER_DEPLOYED_SURFACE_VERIFIED','VERSION_ONLY_INTENT','VERSION_ONLY_ACK','CLOSED_VERSION_VERIFIED','STANDARD_UPLOAD_INTENT','STANDARD_UPLOAD_ACK','STANDARD_CLOSED_DEPLOYMENT_VERIFIED','CONFIRMED_METADATA_VERIFIED','CLOSED_ACTIVATION_INTENT','CLOSED_ACTIVATION_ACK','CLOSED_ACTIVATION_VERIFIED','INITIALIZATION_PUBLICATION_INTENT','INITIALIZATION_PUBLICATION_ACK','INITIALIZATION_PUBLICATION_VERIFIED','INITIALIZATION_PUBLICATION_VERIFIED_CLOSE_REQUIRED','CLOSE_ROUTE_INTENT','WORKERS_DEV_ROUTE_CLOSED','CLOSED_REPLACEMENT_INTENT','CLOSED_REPLACEMENT_VERIFIED']);
 function safePhase(name,data){
  if(!allowed.has(name))return null;
  const fields={PLAN:['tables','objects','statements'],TARGET:['numTables'],QUOTA:['rowsRead','rowsWritten'],READ_METRICS:['reads','writes'],VERIFIED:['tables','objects','businessRows','seedRows'],PREFLIGHT_VERIFIED:['d1Reads','d1Writes','workerRequests']};
@@ -49,7 +52,7 @@ async function main(){
  const result=await factory({env,event,read:p=>fs.readFileSync(p,'utf8'),proveMain:createMainProof(execFileSync),report})();
  // All runner returns are deliberately non-secret commitments or fixed
  // state flags. Only creation/activation outputs are needed as witnesses.
- const safe={state:result.state,targetHash:result.targetHash,window:result.window,versionWitness:result.versionWitness,activationWitness:result.activationWitness,publicationAllowed:result.publicationAllowed,generalReleaseAllowed:result.generalReleaseAllowed,registrationVerified:result.registrationVerified,routeMutationPerformed:result.routeMutationPerformed};
+ const safe={state:result.state,targetHash:result.targetHash,window:result.window,versionWitness:result.versionWitness,activationWitness:result.activationWitness,standardWitness:result.standardWitness,publicationAllowed:result.publicationAllowed,generalReleaseAllowed:result.generalReleaseAllowed,registrationVerified:result.registrationVerified,routeMutationPerformed:result.routeMutationPerformed};
  if(event.inputs.operation==='initial-read-evidence'){
   if(result.state!=='initial-only-read-evidence'||result.deploymentAllowed!==false||result.rowsWritten!==0||!Number.isSafeInteger(result.rowsRead)||result.rowsRead<0||result.rowsRead>2048||!['NO_DATA','observed'].includes(result.d1State)||!['NO_DATA','observed'].includes(result.workerState)||result.d1State==='observed'&&result.workerState==='observed')fail();
   Object.assign(safe,{schemaDigest:result.schemaDigest,day:result.day,rowsRead:result.rowsRead,rowsWritten:0,d1State:result.d1State,workerState:result.workerState,currentSchemaVerified:true,currentBusinessRowsVerified:true,accountQuotaVerified:false,deploymentAllowed:false});

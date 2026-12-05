@@ -33,6 +33,9 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
  eq(safePhase('PREFLIGHT_VERIFIED',{d1Reads:478,d1Writes:0,workerState:'NO_DATA',workerRequests:0,token:'private'}),'PRODUCTION_INIT_PHASE PREFLIGHT_VERIFIED {"d1Reads":478,"d1Writes":0,"workerState":"NO_DATA"}');
  eq(safePhase('PREFLIGHT_VERIFIED',{workerState:'unknown-private',workerRequests:8}),'PRODUCTION_INIT_PHASE PREFLIGHT_VERIFIED {"workerRequests":8}');
  eq(safePhase('UNKNOWN',{secret:'private'}),null);
+ const standardDispatch={...event,inputs:{...event.inputs,operation:'standard-closed-upload',owner_ready:'true',publication_record:String(id+1),closure_record:String(id+2)}};
+ eq(typeof choose(env,standardDispatch),'function');
+ for(const change of [{owner_ready:'false'},{publication_record:''},{closure_record:String(id)},{witness_record:'123'}])throws(()=>choose(env,{...standardDispatch,inputs:{...standardDispatch.inputs,...change}}),/WORKFLOW_NO_GO_SCOPE/);
  const candidateWorkflow=read('.github/workflows/app-native-production-initialization.yml');
  eq(candidateWorkflow.includes('  workflow_dispatch:'),true);
  eq(/^  (push|issue_comment|workflow_run|schedule):/m.test(candidateWorkflow),false);
@@ -116,6 +119,7 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
   let clockNow=now;
   const liveEnv={...env,ZS_APP_PROD_KEY_SEED:inputs.seed,ZS_APP_PROD_LINE_LOGIN_CHANNEL_SECRET:inputs.lineSecret,ZS_APP_PROD_OWNER_LINE_USER_ID:inputs.ownerLineUserId,ZS_APP_PROD_GAS_CLASPRC_JSON:'{"fixture":true}'};
   const priorRuns=new Map(),priorComments=new Map(),ackFixture=new Map();
+  let currentPermitId=id;
   const db=new DatabaseSync(':memory:');let current=null,puts=0,versionPosts=0,versionReads=0,sql=0,analytics=0,permitReads=0,receipts=0,lines=0;
   let activation=false,activationPosts=0,activeDeployment=null,activePack=null,phase=0,routeOn=false,publicationPosts=0,closurePosts=0,replacementPosts=0,closeRecord=null;
   const activationRunId=runId+1,activationRunNumber=runNumber+1;
@@ -136,7 +140,7 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
    const reply=(result,result_info)=>new Response(JSON.stringify({success:true,result,...(result_info?{result_info}:{})}),standard&&variant!=='standard-rest-missing'?{headers:{'ratelimit':'"default";r=1100;t=299'}}:undefined);
    const githubFetcher=async(url,o)=>{
     assert.equal(o.method,'GET');
-    if(url.endsWith('/issues/comments/'+id)){permitReads++;return new Response(JSON.stringify(variant==='revoked'&&permitReads>1?{...selectedComment,body:'revoked'}:selectedComment))}
+    if(url.endsWith('/issues/comments/'+currentPermitId)){permitReads++;return new Response(JSON.stringify(variant==='revoked'&&permitReads>1?{...selectedComment,body:'revoked'}:selectedComment))}
     if(standard&&(url.endsWith('/issues/comments/'+(id+11))||url.endsWith('/issues/comments/'+(id+12)))){
      const pub=url.endsWith('/'+(id+11)),rec={...comment,id:id+(pub?11:12),body:JSON.stringify({...permit,operation:pub?'publish-initialization':'close-route',approval:pub?'production-initialization-publish':'production-initialization-close',runNumber:runNumber+(pub?1:2),validUntil:new Date(now+(variant==='standard-expired-ready'?1000:3600000)).toISOString()})};
      return Response.json(rec);
@@ -171,7 +175,7 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
     }
     if(method==='PATCH'){
      assert.equal(p,'/workers/workers/'+wid);assert.equal(permitReads,2);
-     const pubPhase=variant.startsWith('recover-')?3:2;
+     const pubPhase=standard?1:variant.startsWith('recover-')?3:2;
      const body=JSON.parse(o.body);assert.deepEqual(body,{subdomain:{enabled:phase===pubPhase,previews_enabled:false}});
      assert.ok(phase===pubPhase||phase===pubPhase+1);if(phase===pubPhase)publicationPosts++;else closurePosts++;
      routeOn=body.subdomain.enabled;
@@ -181,7 +185,7 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
      if(routeOn&&variant==='initial-publication-ack-expired')clockNow=now+1800000;
      return reply({...w,subdomain:{enabled:routeOn,previews_enabled:false}});
     }
-    if(method==='PUT'&&phase===4){
+    if(method==='PUT'&&(phase===4||standard&&phase===3)){
      replacementPosts++;assert.equal(p,'/workers/scripts/'+spec.worker);assert.equal(permitReads,2);assert.equal(routeOn,false);
      const metadata=JSON.parse(await o.body.get('metadata').text());
      assert.deepEqual(metadata.bindings,[]);
@@ -254,9 +258,23 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
     if(variant==='standard-ok'){
      const result=await exec();eq(result.state,'standard-closed-deployment-verified');eq(result.publicationAllowed,false);eq(result.standardWitness.kind,'zs-prod-standard-closed-deployment-witness-v1');eq(result.standardWitness.runId,runId);eq(result.standardWitness.retainedVersionHash,retainedPin.hash);eq(puts,1);eq(versionPosts,0);eq(activationPosts,0);eq(publicationPosts,0);eq(sql,3);eq(analytics,2);
      const pack=require('../scripts/app-native-production-initialization-package.cjs').prepareInitializationPackage({input:privateTarget,line,ownerLineUserId:inputs.ownerLineUserId,lineSecret:inputs.lineSecret,seed:inputs.seed,mode:'active',from:result.window.from,until:result.window.until,now:result.window.from*1000,read});
-     const proof={pack,seed:inputs.seed,revision,targetHash:permit.targetHash,versionHash:result.versionHash,retainedVersionHash:retainedPin.hash,deploymentHash:result.deploymentHash,runId};
+     const proof={pack,seed:inputs.seed,revision,targetHash:permit.targetHash,versionHash:result.versionHash,retainedVersionHash:retainedPin.hash,deploymentHash:result.deploymentHash,runId,publicationRecordId:id+11,closureRecordId:id+12};
      eq(require('../scripts/app-native-production-initialization-package.cjs').verifyStandardDeploymentWitness(result.standardWitness,proof),true);
      throws(()=>require('../scripts/app-native-production-initialization-package.cjs').verifyStandardDeploymentWitness({...result.standardWitness,deploymentHash:'e'.repeat(64)},proof),/STANDARD_WITNESS_MISMATCH/);
+     const opArgs=(op,approvalValue,recordId,step)=>{
+      phase=step;permitReads=0;currentPermitId=recordId;
+      selectedComment={...comment,id:recordId,body:JSON.stringify({...permit,operation:op,approval:approvalValue,runNumber:runNumber+step})};
+      return {...inputs,env:{...env,GITHUB_RUN_ID:String(runId+step),GITHUB_RUN_NUMBER:String(runNumber+step),ZS_APP_PROD_INITIALIZATION_APPROVAL:approvalValue},event:{...event,inputs:{...event.inputs,operation:op,approval:approvalValue,approval_record:String(recordId),owner_ready:'true',closure_record:String(id+12),witness_record:String(id+20)}},read,clock:()=>clockNow,proveMain:async()=>true,githubFetcher,fetcher,line,witness:result.standardWitness,activationWitness:result.standardWitness};
+     };
+     const pubArgs=opArgs('publish-initialization','production-initialization-publish',id+11,1);
+     clockNow=now+899000;const pub=await createPublicationExecutor(pubArgs)();
+     eq(pub.state,'initialization-route-verified');eq(routeOn,true);eq(publicationPosts,1);eq(pub.registrationVerified,false);eq(pub.generalReleaseAllowed,false);eq(puts,1);
+     // Closure remains possible after the runtime authorization has expired.
+     clockNow=now+1800000;const closeArgs=opArgs('close-route','production-initialization-close',id+12,2);
+     const closed=await createRouteCloseExecutor({env:closeArgs.env,event:closeArgs.event,proveMain:closeArgs.proveMain,clock:closeArgs.clock,githubFetcher,fetcher,expectedTarget:target})();
+     eq(closed.state,'workers-dev-closed');eq(routeOn,false);eq(closurePosts,1);
+     const replaceArgs=opArgs('replace-closed','production-initialization-close',id+13,3);
+     const replaced=await createReplacementExecutor(replaceArgs)();eq(replaced.state,'closed-artifact-verified');eq(routeOn,false);eq(replacementPosts,1);eq(puts,1);
     }else{
      const code={'standard-no-data':/WORKER_NO_DATA/,'standard-expired-ready':/STANDARD_READINESS/,'standard-retained-drift':/BINDINGS|VERSION/,'standard-lost':/RESULT_UNKNOWN_NO_RETRY/,'standard-rest-missing':/RESULT_UNKNOWN_NO_RETRY|STANDARD_MANAGEMENT_RESERVE/}[variant];
      await reject(exec,code);eq(puts,variant==='standard-lost'?1:0);eq(publicationPosts,0);

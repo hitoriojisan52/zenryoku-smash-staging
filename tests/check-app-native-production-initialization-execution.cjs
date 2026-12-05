@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict');
 const {safeFailure}=require('../scripts/app-native-production-initialization-workflow.cjs');
-const {targetCommitment,parsePermit,validateDispatch,verifyRun,createExecutionGuard,parseVersionWitnessRecord,verifyVersionRunEvidence,readVersionWitnessRecord,readActivationWitnessRecord,publicationSchemaTarget,workflow,environment,job}=require('../scripts/app-native-production-initialization-execution.cjs');
+const {targetCommitment,parsePermit,validateDispatch,verifyRun,createExecutionGuard,parseVersionWitnessRecord,verifyVersionRunEvidence,readVersionWitnessRecord,readActivationWitnessRecord,parseStandardWitnessRecord,publicationSchemaTarget,workflow,environment,job}=require('../scripts/app-native-production-initialization-execution.cjs');
 const repo='hitoriojisan52/zenryoku-smash-staging',repoId=1459765623,revision='a'.repeat(40),id=123456789,runId=234567890,workflowId=345678901,runNumber=12,now=Date.parse('2026-12-03T01:00:00Z');
 const target={accountId:'b'.repeat(32),workerId:'c'.repeat(32),databaseId:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'};
 const operation='closed-upload',approval='production-initialization-deploy';
@@ -168,6 +168,17 @@ const run={id:runId,workflow_id:workflowId,run_number:runNumber,run_attempt:1,ev
   sg=await standardFixture(records);await reject(()=>sg.verifyStandardReadiness({target}),/STANDARD_READINESS/);
  }
  await reject(()=>standardFixture({commentValue:{...standardComment,user:{...stdOwner,id:1}}}),/APPROVAL_RECORD/);
+
+ // Single-run standard evidence; legacy dual-run evidence remains unchanged.
+ const wStd={kind:'zs-prod-standard-closed-deployment-witness-v1',revision,targetHash:targetCommitment(target),runId:runId-1,publicationRecordId:pubId,closureRecordId:closeId,versionHash:'a'.repeat(64),retainedVersionHash:'b'.repeat(64),deploymentHash:'c'.repeat(64),packageDigest:'d'.repeat(64),window:{from:now/1000-60,until:now/1000+1740},commitment:'e'.repeat(64)};
+ const recordStd={...comment,id:id+20,user:stdOwner,created_at:new Date(now-1000).toISOString(),updated_at:new Date(now-1000).toISOString(),body:JSON.stringify(wStd)};
+ const runStd={...run,id:runId-1,run_number:runNumber-1,actor:stdOwner,status:'completed',conclusion:'success',display_title:'ZS production standard-closed-upload',updated_at:new Date(now-2000).toISOString()};
+ const argsStd={env:standardEnv,event:{...standardEvent,inputs:{...standardEvent.inputs,operation:'publish-initialization',approval_record:String(pubId),witness_record:String(recordStd.id),closure_record:String(closeId)}},targetHash:wStd.targetHash,clock:()=>now,fetcher:async url=>Response.json(url.includes('/issues/comments/')?recordStd:url.includes('/jobs?')?jobFor(runId-1):runStd)};
+ eq(parseStandardWitnessRecord(recordStd,recordStd.id,revision,wStd.targetHash,now),wStd);
+ eq(await readActivationWitnessRecord(argsStd),wStd);
+ await reject(()=>readActivationWitnessRecord({...argsStd,event:{...argsStd.event,inputs:{...argsStd.event.inputs,approval_record:String(id)}}}),/STANDARD_WITNESS_RECORD/);
+ await reject(()=>readActivationWitnessRecord({...argsStd,event:{...argsStd.event,inputs:{...argsStd.event.inputs,closure_record:String(id)}}}),/STANDARD_WITNESS_RECORD/);
+ throws(()=>parseStandardWitnessRecord({...recordStd,body:JSON.stringify({...wStd,retainedVersionHash:wStd.versionHash})},recordStd.id,revision,wStd.targetHash,now),/STANDARD_WITNESS_RECORD/);
 
  console.log('Production initialization execution permit: '+n+' checks PASS (mock GitHub only)');
 })().catch(e=>{console.error(e);process.exitCode=1});
