@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict');
 const {safeFailure}=require('../scripts/app-native-production-initialization-workflow.cjs');
-const {targetCommitment,parsePermit,validateDispatch,verifyRun,createExecutionGuard,parseVersionWitnessRecord,verifyVersionRunEvidence,readVersionWitnessRecord,readActivationWitnessRecord,publicationSchemaTarget,workflow,environment,job}=require('../scripts/app-native-production-initialization-execution.cjs');
+const {targetCommitment,parsePermit,validateDispatch,verifyRun,createExecutionGuard,parseVersionWitnessRecord,verifyVersionRunEvidence,readVersionWitnessRecord,readActivationWitnessRecord,parseStandardWitnessRecord,publicationSchemaTarget,workflow,environment,job}=require('../scripts/app-native-production-initialization-execution.cjs');
 const repo='hitoriojisan52/zenryoku-smash-staging',repoId=1459765623,revision='a'.repeat(40),id=123456789,runId=234567890,workflowId=345678901,runNumber=12,now=Date.parse('2026-12-03T01:00:00Z');
 const target={accountId:'b'.repeat(32),workerId:'c'.repeat(32),databaseId:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'};
 const operation='closed-upload',approval='production-initialization-deploy';
@@ -150,5 +150,52 @@ const run={id:runId,workflow_id:workflowId,run_number:runNumber,run_attempt:1,ev
  const jobFor=rid=>({total_count:1,jobs:[{...versionJobs.jobs[0],run_id:rid}]});
  let actReads=0;const actFetcher=async(url,o)=>{actReads++;assert.equal(o.method,'GET');if(url.includes('/issues/comments/'))return new Response(JSON.stringify(actComment));const prior=url.includes('/'+(runId-2));return new Response(JSON.stringify(url.includes('/jobs?')?jobFor(prior?runId-2:runId-1):prior?vRun:aRun))};
  eq(await readActivationWitnessRecord({...evidenceArgs,fetcher:actFetcher}),activationEvidence);eq(actReads,5);
+ // GEN98 standard operation: owner ready and distinct publication/closure permits.
+ const standardOp='standard-closed-upload',pubId=id+10,closeId=id+11;
+ const stdOwner={...comment.user,id:357278270};
+ const standardEnv={...env,GITHUB_ACTOR_ID:'357278270',GITHUB_ACTOR:'hitoriojisan52'};
+ const standardEvent={...event,sender:stdOwner,inputs:{...event.inputs,operation:standardOp,owner_ready:'true',publication_record:String(pubId),closure_record:String(closeId)}};
+ const standardComment={...comment,user:stdOwner,body:JSON.stringify({...permit,operation:standardOp})};
+ const makeFuture=(rid,op,a,offset,expires)=>({...comment,id:rid,user:stdOwner,body:JSON.stringify({...permit,operation:op,approval:a,runNumber:runNumber+offset,validUntil:new Date(expires).toISOString()})});
+ const pubRecord=makeFuture(pubId,'publish-initialization','production-initialization-publish',1,now+1800000),stdCloseRecord=makeFuture(closeId,'close-route','production-initialization-close',2,now+2100000);
+ const standardFixture=async({e=standardEvent,p=pubRecord,c=stdCloseRecord,commentValue=standardComment}={})=>createExecutionGuard({env:standardEnv,event:e,clock:()=>now,proveMain:async()=>true,fetcher:async url=>{
+  const hit=url.endsWith('/issues/comments/'+id)?commentValue:url.endsWith('/issues/comments/'+pubId)?p:url.endsWith('/issues/comments/'+closeId)?c:run;
+  return Response.json(hit);
+ }});
+ let sg=await standardFixture();eq(await sg.verifyStandardReadiness({target}),true);eq(await sg.consume({operation:standardOp,target}),true);await reject(()=>sg.verifyStandardReadiness({target}),/STANDARD_READINESS/);
+ for(const change of [{owner_ready:'false'},{publication_record:String(id)},{closure_record:''},{witness_record:'7'}])await reject(()=>standardFixture({e:{...standardEvent,inputs:{...standardEvent.inputs,...change}}}),/STANDARD_READINESS/);
+ for(const records of [{p:makeFuture(pubId,'publish-initialization','production-initialization-publish',1,now+1799999)},{c:makeFuture(closeId,'close-route','production-initialization-close',2,now+2099999)},{p:makeFuture(pubId,'publish-initialization','production-initialization-publish',2,now+3600000)}]){
+  sg=await standardFixture(records);await reject(()=>sg.verifyStandardReadiness({target}),/STANDARD_READINESS/);
+ }
+ await reject(()=>standardFixture({commentValue:{...standardComment,user:{...stdOwner,id:1}}}),/APPROVAL_RECORD/);
+
+ // Single-run standard evidence; legacy dual-run evidence remains unchanged.
+ const wStd={kind:'zs-prod-standard-closed-deployment-witness-v1',revision,targetHash:targetCommitment(target),runId:runId-1,publicationRecordId:pubId,closureRecordId:closeId,versionHash:'a'.repeat(64),retainedVersionHash:'b'.repeat(64),deploymentHash:'c'.repeat(64),packageDigest:'d'.repeat(64),window:{from:now/1000-60,until:now/1000+1740},commitment:'e'.repeat(64)};
+ const recordStd={...comment,id:id+20,user:stdOwner,created_at:new Date(now-1000).toISOString(),updated_at:new Date(now-1000).toISOString(),body:JSON.stringify(wStd)};
+ const runStd={...run,id:runId-1,run_number:runNumber-1,actor:stdOwner,status:'completed',conclusion:'success',display_title:'ZS production standard-closed-upload',updated_at:new Date(now-2000).toISOString()};
+ const argsStd={env:standardEnv,event:{...standardEvent,inputs:{...standardEvent.inputs,operation:'publish-initialization',approval_record:String(pubId),witness_record:String(recordStd.id),closure_record:String(closeId)}},targetHash:wStd.targetHash,clock:()=>now,fetcher:async url=>Response.json(url.includes('/issues/comments/')?recordStd:url.includes('/jobs?')?jobFor(runId-1):runStd)};
+ eq(parseStandardWitnessRecord(recordStd,recordStd.id,revision,wStd.targetHash,now),wStd);
+ eq(await readActivationWitnessRecord(argsStd),wStd);
+ // The original successful run must have finished inside its original window,
+ // but a later witness record may support protective replacement only.
+ const lateAt=(wStd.window.until+1)*1000,lateRecord={...recordStd,created_at:new Date(lateAt).toISOString(),updated_at:new Date(lateAt).toISOString()};
+ throws(()=>parseStandardWitnessRecord(lateRecord,recordStd.id,revision,wStd.targetHash,lateAt),/STANDARD_WITNESS_RECORD/);
+ const standardLateArgs={...argsStd,clock:()=>lateAt,event:{...argsStd.event,inputs:{...argsStd.event.inputs,operation:'replace-closed'}},fetcher:async url=>Response.json(url.includes('/issues/comments/')?lateRecord:url.includes('/jobs?')?jobFor(runId-1):runStd)};
+ eq(await readActivationWitnessRecord(standardLateArgs),wStd);
+ await reject(()=>readActivationWitnessRecord({...standardLateArgs,event:argsStd.event}),/STANDARD_WITNESS_RECORD/);
+ await reject(()=>readActivationWitnessRecord({...argsStd,event:{...argsStd.event,inputs:{...argsStd.event.inputs,approval_record:String(id)}}}),/STANDARD_WITNESS_RECORD/);
+ await reject(()=>readActivationWitnessRecord({...argsStd,event:{...argsStd.event,inputs:{...argsStd.event.inputs,closure_record:String(id)}}}),/STANDARD_WITNESS_RECORD/);
+ throws(()=>parseStandardWitnessRecord({...recordStd,body:JSON.stringify({...wStd,retainedVersionHash:wStd.versionHash})},recordStd.id,revision,wStd.targetHash,now),/STANDARD_WITNESS_RECORD/);
+
+ // Readiness evidence can never consume a mutation permit or start the window.
+ const stdReadOp='standard-read-evidence',stdReadApproval='production-initialization-read-evidence';
+ const stdReadEvent={...standardEvent,inputs:{...event.inputs,operation:stdReadOp,approval:stdReadApproval}};
+ const stdReadEnv={...standardEnv,ZS_APP_PROD_INITIALIZATION_APPROVAL:stdReadApproval};
+ const stdReadComment={...standardComment,body:JSON.stringify({...permit,operation:stdReadOp,approval:stdReadApproval})};
+ const stdReadGuard=async(e=stdReadEvent)=>createExecutionGuard({env:stdReadEnv,event:e,clock:()=>now,proveMain:async()=>true,fetcher:async url=>Response.json(url.includes('/issues/comments/')?stdReadComment:run)});
+ const rg=await stdReadGuard();eq(await rg.verifyInitialRead({operation:stdReadOp,target}),true);
+ await reject(()=>rg.consume({operation:stdReadOp,target}),/READ_ONLY/);
+ await reject(()=>rg.verifyStandardReadiness({target}),/STANDARD_READINESS/);
+ for(const change of [{owner_ready:'true'},{publication_record:String(pubId)},{closure_record:String(closeId)},{witness_record:'1'}])await reject(()=>stdReadGuard({...stdReadEvent,inputs:{...stdReadEvent.inputs,...change}}),/STANDARD_READ_SCOPE/);
  console.log('Production initialization execution permit: '+n+' checks PASS (mock GitHub only)');
 })().catch(e=>{console.error(e);process.exitCode=1});

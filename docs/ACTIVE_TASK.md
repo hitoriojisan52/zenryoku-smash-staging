@@ -1,5 +1,9 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **PROD-RESUME-20261202 GEN99（#943 非時限の現況確認候補）** — GEN98 head `1dce322f`、同一専用branch。既存retained GET・通常quota/NO_DATA・bounded schemaの読取専用化。ユーザー即時対応可能報告あり（現在の会話限定、実本番個別承認とは別）。時限permit/初期化窓を開始せず、現況読取の新個別permit/実行は未承認・未実施。新標準mutationのmanual選択肢を未公開に戻し、新規公開は読取専用経路のみ。CI/独立保全/統合判断は別判定。旧空Worker前提preflight再送なし。[仕様](APP_NATIVE_PRODUCTION_STANDARD_GEN97.md)。
+
+- **PROD-RESUME-20261202 GEN98（#943 標準実行器・公開/閉鎖候補）** — 基準GEN97 head `bc2fa637`、同一専用branch。標準操作の既存認可/metadata/通常quota/CP111 schema・残存版pin・管理REST・HMAC一体証跡、既存公開/閉鎖処理へ接続。即時対応の時間制限付き操作は開始前停止、owner_readyと公開/閉鎖個別permit先行照合。手動workflow候補のみ、Draft未統合。保護閉鎖は期限後も可、新規初期化窓の再発行/再配備は別途現物/個別承認。CI/保全/独立評価は別判定。本番変更/許可発行/旧実証再送なし、監視paused。[仕様](APP_NATIVE_PRODUCTION_STANDARD_GEN97.md)。
+- **PROD-RESUME-20261202 GEN97（標準配備候補・残存#2保持）** — GEN85 A/B/C承認7428431833、GEN96成功7430628084/引継ぎ7431136339。基準 `232717bf`、専用 `fix/prod-standard-retained-gen97`。既存transportの標準PUT/対象・route・binding/内容照合を再利用し、残存#2→#2/#3・閉鎖・単回・通常quota・準備後30分窓を追加。候補模擬回帰、実行器/permit/公開閉鎖witness結線・CI/独立評価/保全は別判定。本番実行不可、旧Draft929/937保全、旧47 GAS_ONLY・非移行、監視paused維持。[候補](APP_NATIVE_PRODUCTION_STANDARD_GEN97.md)。
 - **GEN95（固定初期版のbindings明示証拠候補）** — GEN94 run47469607662成功、bindingsのみ欠落、コード完全一致・配備/secret空。#517 GEN95 7430575530。基準432ddcfe、専用 test/stage-standard-binding-proof-gen95。欠落は空扱いせず、同一版ID/番号の公式別GET resources.bindings明示空配列のみ代替証拠。その他既存条件維持、最大32管理call・fresh quota・排他・最新main・固定資源・旧run再送なし。標準PUT未実施、候補CI/保全/最新main確認後のみ統合、実環境未実行、本番不変。
 
 - **GEN94（固定初期版の読取分類・承認済）** — #517 comment7430398943、GEN93 run47468446882 は全zone/routes照合通過後 VERSION_READBACK 停止、標準PUT未開始。基準4b992e5e、専用 test/stage-standard-version-read-gen94。既存固定seedのみ、既存2資格情報、管理GET最大6、旧失敗run/初回manual/最新main/共有排他、固定項目の一致/欠落/null/型不正/不一致のみ、原文非出力。配備/SQL/Worker実行/削除/権限変更なし。CI/独立保全/最新main後のみ統合し本人手動診断を一回。診断成功≠配備成功。旧run再送禁止・本番保護。

@@ -291,4 +291,4 @@ async function main(){
  console.log('PRODUCTION_VERSION_RESET_RESULT '+JSON.stringify(result));
 }
 if(require.main===module)main().catch(e=>{console.error(/^PRODUCTION_[A-Z_]+_NO_GO_[A-Z_]+$/.test(e?.message||'')?e.message:'PRODUCTION_VERSION_RESET_NO_GO_UNKNOWN');process.exitCode=1});
-module.exports={createReset,createClient,createAuthorization,validateVersion,inventory,remaining,createRestBudget,versionHash,snapshot,targetHash,pins};
+module.exports={createReset,createClient,createAuthorization,validateVersion,inventory,remaining,parseLimits,createRestBudget,versionHash,snapshot,targetHash,pins};

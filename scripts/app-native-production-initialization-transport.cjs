@@ -3,7 +3,7 @@
 // The caller must establish the live target, exact current main and exclusive
 // approved execution. Upload leaves workers.dev closed; publication is separate.
 const {spec}=require('./app-native-production-target.cjs');
-const {closedPackage,nextDeploymentAction,assertInitializationWindow,verifyVersionWitness,verifyActivationWitness,deploymentCommitment}=require('./app-native-production-initialization-package.cjs');
+const {closedPackage,nextDeploymentAction,assertInitializationWindow,verifyVersionWitness,verifyActivationWitness,deploymentCommitment,verifyStandardDeploymentWitness}=require('./app-native-production-initialization-package.cjs');
 const {targetCommitment}=require('./app-native-production-initialization-execution.cjs');
 const {verifyCombinedQuota,verifyOperationQuota}=require('./app-native-production-initialization-preflight.cjs');
 const fail=c=>{throw Error('PRODUCTION_INIT_TRANSPORT_NO_GO_'+c)};
@@ -16,7 +16,7 @@ const isObject=x=>x&&typeof x==='object'&&!Array.isArray(x);
 const {isReadOnlyAuthorized}=require('./app-native-production-initialization-auto.cjs');
 const {isSchemaOnceAuthorized}=require('./app-native-production-schema-once-auth.cjs');
 function validateContext(env,mode,readOnlyAuthorization){
- if(!['inspect','deploy','close','version','activate','publish'].includes(mode)||env.GITHUB_REPOSITORY!==repo||env.GITHUB_REF!=='refs/heads/main'||(env.GITHUB_EVENT_NAME!=='workflow_dispatch'&&!(mode==='inspect'&&(isReadOnlyAuthorized(env,readOnlyAuthorization)||isSchemaOnceAuthorized(env,readOnlyAuthorization))))||env.GITHUB_RUN_ATTEMPT!=='1'||!sha(env.GITHUB_SHA)||env.GITHUB_SHA!==env.ZS_APP_PROD_EXPECTED_SHA)fail('EXACT_MAIN');
+ if(!['inspect','deploy','close','version','activate','publish','standard'].includes(mode)||env.GITHUB_REPOSITORY!==repo||env.GITHUB_REF!=='refs/heads/main'||(env.GITHUB_EVENT_NAME!=='workflow_dispatch'&&!(mode==='inspect'&&(isReadOnlyAuthorized(env,readOnlyAuthorization)||isSchemaOnceAuthorized(env,readOnlyAuthorization))))||env.GITHUB_RUN_ATTEMPT!=='1'||!sha(env.GITHUB_SHA)||env.GITHUB_SHA!==env.ZS_APP_PROD_EXPECTED_SHA)fail('EXACT_MAIN');
  if(env.ZS_APP_PROD_FREE_CONFIRMED!=='true'||env.ZS_APP_PROD_SCOPE_CONFIRMED!=='true'||!hex32(env.ZS_APP_PROD_ACCOUNT_ID)||env.ZS_APP_PROD_ACCOUNT_ID==='5817f07a73dbb56011012074ce1b11c5'||!/^\S{20,500}$/.test(env.ZS_APP_PROD_BOOTSTRAP_TOKEN||''))fail('TARGET_CONFIG');
  return {account:env.ZS_APP_PROD_ACCOUNT_ID,token:env.ZS_APP_PROD_BOOTSTRAP_TOKEN,revision:env.GITHUB_SHA};
 }
@@ -138,6 +138,80 @@ function verifyClosedVersionReadback({version,versionId,pack,worker,workerId,num
  return Object.freeze({state:'closed-version-verified',deploymentAllowed:false,publicationAllowed:false});
 }
 
+// Standard retained deployment candidate. Unlike the older recovery path,
+// the known immutable retained version is not reconstructed from an expired
+// package. Only an exact, complete before/after inventory is accepted.
+function verifyRetainedStandardInventory(v,retainedHash,deployed=false){
+ const n=deployed?2:1,i=v?.result_info;
+ if(!/^[a-f0-9]{64}$/.test(retainedHash||'')||v?.success!==true||!Array.isArray(v.result)||v.result.length!==n||!isObject(i)||new Set(v.result.map(x=>x?.id)).size!==n||v.result.some(x=>!uuid(x?.id)||x.urls!==undefined&&(!Array.isArray(x.urls)||x.urls.length!==0)))fail('STANDARD_INVENTORY');
+ const allowed={page:x=>x===1,count:x=>x===n,total_count:x=>x===n,total_pages:x=>x===1,per_page:x=>Number.isSafeInteger(x)&&x>=n&&x<=100};
+ if(Object.entries(allowed).some(([k,ok])=>Object.hasOwn(i,k)&&!ok(i[k]))||!(i.total_count===n||i.total_pages===1&&i.page===1&&i.count===n))fail('STANDARD_INVENTORY');
+ const retained=v.result.find(x=>versionHash(x.id)===retainedHash),fresh=v.result.find(x=>x!==retained);
+ if(retained?.number!==2||deployed&&fresh?.number!==3||!deployed&&fresh!==undefined)fail('STANDARD_INVENTORY');
+ return {retained:retained.id,fresh:fresh?.id??null};
+}
+// The documented script-version endpoint names the D1 field database_id;
+// legacy responses may use id. Reject conflicting aliases, not just missing
+// values. Secrets are compared by type/name only; their values are not readable.
+function standardBindings(a){
+ if(!Array.isArray(a)||a.some(b=>!isObject(b)||typeof b.name!=='string'||!/^[A-Za-z_][A-Za-z0-9_]*$/.test(b.name))||new Set(a.map(b=>b.name)).size!==a.length)fail('STANDARD_BINDINGS');
+ return a.map(b=>{
+  const {name,type}=b;
+  if(type==='secret_text')return {name,type};
+  if(type==='plain_text'&&typeof b.text==='string')return {name,type,text:b.text};
+  if(type==='d1'){
+   const id=b.database_id??b.id;
+   if(!uuid(id)||Object.hasOwn(b,'id')&&b.id!==id||Object.hasOwn(b,'database_id')&&b.database_id!==id)fail('STANDARD_BINDINGS');
+   return {name,type,id};
+  }
+  if(type==='ratelimit'&&/^[0-9]+$/.test(String(b.namespace_id??''))&&Number.isSafeInteger(b.simple?.limit)&&b.simple.limit>0&&[10,60].includes(b.simple?.period))return {name,type,namespace_id:String(b.namespace_id),simple:{limit:b.simple.limit,period:b.simple.period}};
+  fail('STANDARD_BINDINGS');
+ }).sort((a,b)=>a.name.localeCompare(b.name));
+}
+async function standardVersionSnapshot({version,id,number,readAlternative}){
+ if(!uuid(id)||version?.id!==id||version.number!==number||!Array.isArray(version.urls)||version.urls.length!==0||typeof version.main_module!=='string'||!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(version.compatibility_date||'')||version.cache_options?.enabled!==false||!Array.isArray(version.modules)||version.modules.length===0||version.modules.some(m=>typeof m?.name!=='string'||m.content_type!=='application/javascript+module'||typeof m.content_base64!=='string'||m.content_base64.length===0||Buffer.from(m.content_base64,'base64').toString('base64')!==m.content_base64)||new Set(version.modules.map(m=>m.name)).size!==version.modules.length||!version.modules.some(m=>m.name===version.main_module))fail('STANDARD_VERSION_CONTENT');
+ let bindings=version.bindings;
+ // GEN95: only absence (not null/malformed/mismatch) permits positive
+ // evidence from the exact same immutable version in the second API.
+ if(!Object.hasOwn(version,'bindings')){
+  const alt=await readAlternative(id);
+  if(alt?.id!==id||alt.number!==number||!Array.isArray(alt.resources?.bindings))fail('STANDARD_BINDINGS_UNVERIFIED');
+  bindings=alt.resources.bindings;
+ }
+ if(version.compatibility_flags!==undefined&&(!Array.isArray(version.compatibility_flags)||version.compatibility_flags.some(f=>typeof f!=='string')))fail('STANDARD_VERSION_CONTENT');
+ return {id,number,urls:[],created_on:version.created_on,main_module:version.main_module,compatibility_date:version.compatibility_date,compatibility_flags:[...(version.compatibility_flags??[])].sort(),cache_options:{enabled:false},modules:version.modules.map(({name,content_type,content_base64})=>({name,content_type,content_base64})).sort((a,b)=>a.name.localeCompare(b.name)),bindings:standardBindings(bindings)};
+}
+function verifyStandardDeploymentList(b,versionId=null){
+ const a=b?.result?.deployments,n=versionId===null?0:1,i=b?.result_info;
+ if(b?.success!==true||!Array.isArray(a)||a.length!==n)fail('STANDARD_DEPLOYMENT');
+ if(i!==undefined&&(!isObject(i)||Object.hasOwn(i,'page')&&i.page!==1||Object.hasOwn(i,'count')&&i.count!==n||Object.hasOwn(i,'total_count')&&i.total_count!==n||Object.hasOwn(i,'total_pages')&&!(n===0?[0,1]:[1]).includes(i.total_pages)||!(i.total_count===n||i.page===1&&i.count===n&&(n===0?[0,1]:[1]).includes(i.total_pages))))fail('STANDARD_DEPLOYMENT');
+ if(n===0)return null;
+ const d=a[0];
+ if(!uuid(d?.id)||d.strategy!=='percentage'||!Array.isArray(d.versions)||d.versions.length!==1||d.versions[0]?.version_id!==versionId||d.versions[0].percentage!==100||typeof d.created_on!=='string'||!Number.isFinite(Date.parse(d.created_on)))fail('STANDARD_DEPLOYMENT');
+ return d;
+}
+
+// After protective closed-artifact replacement the two prior versions
+// must still exist. Cloudflare documents the first deployment as active.
+// Retain the original deployment record; never treat history as active.
+function verifyStandardClosureInventory(v,deployments,witness){
+ const i=v?.result_info,a=v?.result,n=3;
+ if(v?.success!==true||!Array.isArray(a)||a.length!==n||!isObject(i)||new Set(a.map(x=>x?.id)).size!==n||a.some(x=>!uuid(x?.id)||x.urls!==undefined&&(!Array.isArray(x.urls)||x.urls.length!==0)))fail('STANDARD_CLOSURE_INVENTORY');
+ const allowed={page:x=>x===1,count:x=>x===n,total_count:x=>x===n,total_pages:x=>x===1,per_page:x=>Number.isSafeInteger(x)&&x>=n&&x<=100};
+ if(Object.entries(allowed).some(([k,ok])=>Object.hasOwn(i,k)&&!ok(i[k]))||!(i.total_count===n||i.total_pages===1&&i.page===1&&i.count===n))fail('STANDARD_CLOSURE_INVENTORY');
+ const old=a.find(x=>versionHash(x.id)===witness.retainedVersionHash),initial=a.find(x=>versionHash(x.id)===witness.versionHash),fresh=a.find(x=>x!==old&&x!==initial);
+ if(old?.number!==2||initial?.number!==3||fresh?.number!==4)fail('STANDARD_CLOSURE_INVENTORY');
+ const ds=deployments?.result?.deployments;
+ if(deployments?.success!==true||!Array.isArray(ds)||ds.length!==2||ds[0]?.id===ds[1]?.id)fail('STANDARD_CLOSURE_DEPLOYMENT');
+ if(deployments.result_info!==undefined){
+  const p=deployments.result_info;
+  if(!isObject(p)||Object.hasOwn(p,'page')&&p.page!==1||Object.hasOwn(p,'count')&&p.count!==2||Object.hasOwn(p,'total_count')&&p.total_count!==2||Object.hasOwn(p,'total_pages')&&p.total_pages!==1||!(p.total_count===2||p.page===1&&p.count===2&&p.total_pages===1))fail('STANDARD_CLOSURE_DEPLOYMENT');
+ }
+ const latest=verifyStandardDeploymentList({success:true,result:{deployments:[ds[0]]}},fresh.id);
+ const prior=verifyStandardDeploymentList({success:true,result:{deployments:[ds[1]]}},initial.id);
+ if(deploymentCommitment(prior.id)!==witness.deploymentHash||Date.parse(latest.created_on)<Date.parse(prior.created_on))fail('STANDARD_CLOSURE_DEPLOYMENT');
+ return true;
+}
 function createTransport(env,mode,{fetcher=fetch,proveMain,authorizeMutation,readOnlyAuthorization,report=()=>{},now=Date.now}={}){
  const c=validateContext(env,mode,readOnlyAuthorization);
  if(typeof proveMain!=='function')fail('MAIN_PROOF');
@@ -216,6 +290,16 @@ function createTransport(env,mode,{fetcher=fetch,proveMain,authorizeMutation,rea
    if(matching.length===1&&matching[0].routes!=null)fail('ROUTES_UNKNOWN');
    await proveZeroZones(); // independent complete account inventory, never infer [] from null
   }
+  // The new standard candidate is deliberately not a workflow operation.
+  // Reuse the existing target, routing and account isolation checks.
+  if(mode==='standard'){
+   if(actual.subdomain.enabled!==false||actual.observability?.enabled!==false||actual.logpush!==false||actual.deployed_on!==null&&(typeof actual.deployed_on!=='string'||!Number.isFinite(Date.parse(actual.deployed_on))))fail('STANDARD_SURFACE');
+   if(actual.deployed_on===null){
+    const sub=await read(script+'/subdomain');
+    if(sub?.enabled!==false||sub.previews_enabled!==false)fail('STANDARD_SURFACE');
+    return {workerId,databaseId,publicEnabled:false,previewEnabled:false,routesEmpty:true,cronEmpty:true,empty:false,settings:null,secrets:null,worker:actual,evidence:'standard-retained-candidate'};
+   }
+  }
   if(beforeVersion&&expectedVersionId===null&&matching.length!==0)fail('VERSION_LEGACY_PRESENT');
   if(matching.length===0||beforeVersion&&expectedVersionId!==null){
    const v=await json('GET','/workers/workers/'+workerId+'/versions?page=1&per_page=100');
@@ -249,10 +333,10 @@ function createTransport(env,mode,{fetcher=fetch,proveMain,authorizeMutation,rea
   }
   const settings=await read(script+'/settings'),secrets=await read(script+'/secrets'),sub=await read(script+'/subdomain');
   if(!Array.isArray(settings?.bindings)||!Array.isArray(secrets)||sub?.enabled!==actual.subdomain.enabled||sub?.previews_enabled!==false)fail('SURFACE');
-  return {workerId,databaseId,publicEnabled:sub.enabled,previewEnabled:false,routesEmpty:true,cronEmpty:true,empty:actual.deployed_on===null&&settings.bindings.length===0&&secrets.length===0,settings,secrets};
+  return {workerId,databaseId,publicEnabled:sub.enabled,previewEnabled:false,routesEmpty:true,cronEmpty:true,empty:actual.deployed_on===null&&settings.bindings.length===0&&secrets.length===0,settings,secrets,...(mode==='standard'?{worker:actual}:{})};
  }
- async function exactPackage(pack){
-  const s=await surface();if(!isObject(s.settings)||!Array.isArray(s.secrets))fail('PACKAGE_NOT_INSTALLED');verifyBindings(pack.metadata.bindings,s.settings.bindings,s.secrets);
+ async function exactPackage(pack,standard=false){
+  const s=await surface();if(!isObject(s.settings)||!Array.isArray(s.secrets))fail('PACKAGE_NOT_INSTALLED');verifyBindings(standard?standardBindings(pack.metadata.bindings):pack.metadata.bindings,standard?standardBindings(s.settings.bindings):s.settings.bindings,s.secrets);
   await verifyContent(await request('GET',script+'/content/v2'),pack);
   if(s.settings.compatibility_date!==pack.metadata.compatibility_date)fail('COMPATIBILITY');
   return s;
@@ -276,6 +360,75 @@ function createTransport(env,mode,{fetcher=fetch,proveMain,authorizeMutation,rea
   if(after.publicEnabled||after.workerId!==prior.workerId||after.databaseId!==prior.databaseId)fail('POST_UPLOAD_NO_GO');
   report('CLOSED_UPLOAD_VERIFIED');
   return true;
+ }
+
+ // Shared exact GET-only retained-version inspection. The diagnostic uses
+ // this same function, without authorization to upload or create a window.
+ async function inspectRetainedClosed({expectedTarget,expectedRetainedVersionHash,verifyRetainedVersion}={}){
+  if(mode!=='standard'||expectedTarget?.accountId!==c.account||!hex32(expectedTarget?.workerId)||!uuid(expectedTarget?.databaseId)||!/^[a-f0-9]{64}$/.test(expectedRetainedVersionHash||''))fail('STANDARD_SCOPE');
+  const before=await surface();
+  const sameTarget=s=>s.workerId===expectedTarget.workerId&&s.databaseId===expectedTarget.databaseId&&s.publicEnabled===false&&s.previewEnabled===false&&s.routesEmpty===true&&s.cronEmpty===true;
+  if(!sameTarget(before)||before.worker?.deployed_on!==null||before.evidence!=='standard-retained-candidate')fail('STANDARD_TARGET');
+  const versions='/workers/workers/'+before.workerId+'/versions',page='?page=1&per_page=100';
+  const pre=verifyRetainedStandardInventory(await json('GET',versions+page),expectedRetainedVersionHash);
+  const snapshot=async(id,number)=>standardVersionSnapshot({version:await read(versions+'/'+id+'?include=modules'),id,number,readAlternative:v=>read(script+'/versions/'+v)});
+  const old=await snapshot(pre.retained,2);
+  if(old.bindings.filter(b=>b.type==='d1'&&b.name==='APP_NATIVE_BFF_DB'&&b.id===before.databaseId).length!==1||old.bindings.some(b=>b.type==='d1'&&b.id!==before.databaseId))fail('STANDARD_OLD_TARGET');
+  if(verifyRetainedVersion!==undefined&&(typeof verifyRetainedVersion!=='function'||await verifyRetainedVersion(old,pre.retained,before.databaseId)!==true))fail('STANDARD_RETAINED_PROOF');
+  verifyStandardDeploymentList(await json('GET',script+'/deployments'+page));
+  await assertMain();
+  return {before,pre,old};
+ }
+ // The production mutation remains a separate exact permit, with fresh
+ // preflight and the owner's readiness verified before the runtime window.
+ async function uploadRetainedClosed({preparePackage,expectedPackageDigest,expectedRetainedVersionHash,expectedTarget,observed,quota,approval,beforeWindow,verifyRetainedVersion}={}){
+  if(mode!=='standard'||mutationAttempted||approval!=='production-initialization-deploy'||typeof preparePackage!=='function'||!/^[a-f0-9]{64}$/.test(expectedPackageDigest||'')||!/^[a-f0-9]{64}$/.test(expectedRetainedVersionHash||'')||expectedTarget?.accountId!==c.account||!hex32(expectedTarget?.workerId)||!uuid(expectedTarget?.databaseId)||observed?.revision!==c.revision||observed.workerId!==expectedTarget.workerId||observed.databaseId!==expectedTarget.databaseId||observed.codeState!=='retained-undeployed'||observed.publicEnabled!==false||observed.previewEnabled!==false||!['targetVerified','exclusive','routesEmpty','cronEmpty','freePlan','schemaVerified','ownerVerified','lineTargetVerified','receiptVerified'].every(k=>observed[k]===true))fail('STANDARD_SCOPE');
+  // Normal quota only. The old operation-bound NO_DATA exception is NOT
+  // transferred to this new operation.
+  verifyCombinedQuota(quota,now());
+  const {before,pre,old}=await inspectRetainedClosed({expectedTarget,expectedRetainedVersionHash,verifyRetainedVersion});
+  const sameTarget=s=>s.workerId===expectedTarget.workerId&&s.databaseId===expectedTarget.databaseId&&s.publicEnabled===false&&s.previewEnabled===false&&s.routesEmpty===true&&s.cronEmpty===true;
+  const versions='/workers/workers/'+before.workerId+'/versions',page='?page=1&per_page=100';
+  const snapshot=async(id,number)=>standardVersionSnapshot({version:await read(versions+'/'+id+'?include=modules'),id,number,readAlternative:v=>read(script+'/versions/'+v)});
+  if(beforeWindow!==undefined&&(typeof beforeWindow!=='function'||await beforeWindow()!==true))fail('STANDARD_READINESS');
+  await assertMain();verifyCombinedQuota(quota,now());
+  // All external preparation and the retained-version reads precede the
+  // immutable 30-minute runtime window. No extension or reset after upload.
+  const at=now(),from=Math.floor(at/1000);
+  const pack=await preparePackage({from,until:from+1800,now:at});
+  if(pack?.digest!==expectedPackageDigest||pack.window?.from!==from||pack.window.until!==from+1800)fail('STANDARD_PACKAGE');
+  const digest=require('node:crypto').createHash('sha256').update(JSON.stringify(Object.entries(pack.modules||{}).sort().map(([p,v])=>[p,require('node:crypto').createHash('sha256').update(v).digest('hex')]))).digest('hex');
+  if(digest!==expectedPackageDigest)fail('STANDARD_PACKAGE');
+  assertInitializationWindow(pack,now(),'create');
+  const expected=buildClosedVersionRequest(pack,before.workerId).body;
+  const required=standardBindings(expected.bindings);
+  if(required.filter(b=>b.type==='d1').length!==1||!required.some(b=>b.name==='APP_NATIVE_BFF_DB'&&b.type==='d1'&&b.id===before.databaseId)||!required.some(b=>b.name==='ZS_APP_PRODUCTION_REVISION'&&b.type==='plain_text'&&b.text===c.revision))fail('STANDARD_PACKAGE_TARGET');
+  const form=uploadForm({...pack,metadata:{...pack.metadata,cache_options:{enabled:false},logpush:false}});
+  await authorize('standard-closed-upload',before);
+  await assertMain();verifyCombinedQuota(quota,now());assertInitializationWindow(pack,now(),'create');
+  report('STANDARD_UPLOAD_INTENT');
+  await json('PUT',script,form,true);
+  report('STANDARD_UPLOAD_ACK');
+  // No fallback write, no publication, no deletion, no old permit reuse.
+  const after=await surface();
+  if(!sameTarget(after)||!Number.isFinite(Date.parse(after.worker?.deployed_on)))fail('STANDARD_POST_SURFACE');
+  const post=verifyRetainedStandardInventory(await json('GET',versions+page),expectedRetainedVersionHash,true);
+  if(post.retained!==pre.retained)fail('STANDARD_INVENTORY');
+  const deployment=verifyStandardDeploymentList(await json('GET',script+'/deployments'+page),post.fresh);
+  if(Date.parse(deployment.created_on)<from*1000||Date.parse(deployment.created_on)>now())fail('STANDARD_DEPLOYMENT');
+  const retainedAfter=await snapshot(post.retained,2);
+  if(JSON.stringify(retainedAfter)!==JSON.stringify(old)||verifyRetainedVersion!==undefined&&await verifyRetainedVersion(retainedAfter,post.retained,before.databaseId)!==true)fail('STANDARD_RETAINED_CHANGED');
+  const fresh=await snapshot(post.fresh,3);
+  const modules=expected.modules.map(({name,content_type,content_base64})=>({name,content_type,content_base64})).sort((a,b)=>a.name.localeCompare(b.name));
+  if(fresh.main_module!==expected.main_module||fresh.compatibility_date!==expected.compatibility_date||fresh.compatibility_flags.length!==0||JSON.stringify(fresh.modules)!==JSON.stringify(modules))fail('STANDARD_VERSION_CONTENT');
+  const secretNames=required.filter(b=>b.type==='secret_text');
+  verifyBindings(required,fresh.bindings,secretNames);
+  if(!isObject(after.settings)||after.settings.compatibility_date!==expected.compatibility_date)fail('STANDARD_SETTINGS');
+  verifyBindings(required,standardBindings(after.settings.bindings),after.secrets);
+  await verifyContent(await request('GET',script+'/content/v2'),pack);
+  await assertMain();
+  report('STANDARD_CLOSED_DEPLOYMENT_VERIFIED');
+  return {state:'standard-closed-deployment-verified',revision:c.revision,targetHash:targetCommitment(expectedTarget),packageDigest:pack.digest,window:{...pack.window},retainedVersionHash:expectedRetainedVersionHash,versionHash:versionHash(post.fresh),deploymentHash:deploymentCommitment(deployment.id),publicationAllowed:false,registrationVerified:false};
  }
 
  // A new, non-deploying Beta version, not the legacy PUT and not publication.
@@ -385,19 +538,26 @@ function createTransport(env,mode,{fetcher=fetch,proveMain,authorizeMutation,rea
  // The production runner/Workflow must independently validate the prior
  // run and readiness evidence; this candidate exposes no live entrypoint.
  let publicationAttempted=false;
- async function publishInitialization({pack,expectedTarget,versionId,versionWitness,activationWitness,seed,quota,approval,observed}={}){
+ async function publishInitialization({pack,expectedTarget,versionId,versionWitness,activationWitness,standardWitness,seed,quota,approval,observed}={}){
   if(mode!=='publish'||approval!=='production-initialization-publish'||expectedTarget?.accountId!==c.account||!uuid(versionId)||!hex32(expectedTarget?.workerId)||!uuid(expectedTarget?.databaseId)||observed?.schemaVerified!==true||observed?.exclusive!==true||observed?.revision!==c.revision||observed?.closureReady!==true||observed?.ownerReady!==true)fail('PUBLICATION_SCOPE');
   if(publicationAttempted)fail('PUBLICATION_REPEAT_NO_RETRY');publicationAttempted=true;
   const targetHash=targetCommitment(expectedTarget);
-  verifyVersionWitness(versionWitness,{pack,revision:c.revision,targetHash,versionId,seed,runId:versionWitness?.runId});
+  const standard=standardWitness!==undefined;
+  if(standard&&(versionWitness!==undefined||activationWitness!==undefined))fail('PUBLICATION_SCOPE');
+  const standardProof=deploymentHash=>({pack,seed,revision:c.revision,targetHash,versionHash:versionHash(versionId),retainedVersionHash:standardWitness?.retainedVersionHash,deploymentHash,runId:standardWitness?.runId,publicationRecordId:standardWitness?.publicationRecordId,closureRecordId:standardWitness?.closureRecordId});
+  if(standard){verifyStandardDeploymentWitness(standardWitness,standardProof(standardWitness.deploymentHash));verifyCombinedQuota(quota,now());}
+  else verifyVersionWitness(versionWitness,{pack,revision:c.revision,targetHash,versionId,seed,runId:versionWitness?.runId});
   assertInitializationWindow(pack,now(),'publish');verifyOperationQuota(quota,now(),{operation:'publish-initialization',revision:c.revision,targetHash});
   const exact=async expectPublic=>{
-   const s=await exactPackage(pack);
+   const s=await exactPackage(pack,standard);
    if(s.workerId!==expectedTarget.workerId||s.databaseId!==expectedTarget.databaseId||s.publicEnabled!==expectPublic||s.previewEnabled!==false||s.routesEmpty!==true||s.cronEmpty!==true)fail('PUBLICATION_SURFACE');
-   verifyInitialVersionInventory(await json('GET','/workers/workers/'+s.workerId+'/versions?page=1&per_page=100'),versionId,versionWitness.predecessorVersionHash);
+   const inv=await json('GET','/workers/workers/'+s.workerId+'/versions?page=1&per_page=100');
+   if(standard){if(verifyRetainedStandardInventory(inv,standardWitness.retainedVersionHash,true).fresh!==versionId)fail('PUBLICATION_DEPLOYMENT');}
+   else verifyInitialVersionInventory(inv,versionId,versionWitness.predecessorVersionHash);
    const list=await read(script+'/deployments'),d=list?.deployments?.[0];
    if(!Array.isArray(list?.deployments)||list.deployments.length!==1||!uuid(d?.id)||d.strategy!=='percentage'||!Array.isArray(d.versions)||d.versions.length!==1||d.versions[0]?.version_id!==versionId||d.versions[0].percentage!==100)fail('PUBLICATION_DEPLOYMENT');
-   verifyActivationWitness(activationWitness,{versionWitness,deploymentHash:deploymentCommitment(d.id),seed,runId:activationWitness?.runId});
+   if(standard)verifyStandardDeploymentWitness(standardWitness,standardProof(deploymentCommitment(d.id)));
+   else verifyActivationWitness(activationWitness,{versionWitness,deploymentHash:deploymentCommitment(d.id),seed,runId:activationWitness?.runId});
    return s;
   };
   const before=await exact(false);
@@ -454,18 +614,21 @@ function createTransport(env,mode,{fetcher=fetch,proveMain,authorizeMutation,rea
   report('PUBLIC_ROUTE_CLOSED');
   return true;
  }
- async function replaceClosed({approval,expectedPack}){
+ async function replaceClosed({approval,expectedPack,standardWitness}){
   if(mode!=='close'||approval!=='production-initialization-close')fail('CLOSE_SCOPE');
-  const before=await exactPackage(expectedPack);
+  const standard=standardWitness!==undefined;
+  if(standard&&standardWitness?.kind!=='zs-prod-standard-closed-deployment-witness-v1')fail('STANDARD_CLOSURE_SCOPE');
+  const before=await exactPackage(expectedPack,standard);
   if(before.publicEnabled)fail('CLOSE_ROUTE_FIRST');
   await assertMain();
   const pack=closedPackage(),form=uploadForm(pack);
   await authorize('replace-closed',before);await assertMain();report('CLOSED_REPLACEMENT_INTENT');
   await json('PUT',script,form,true);
-  const after=await exactPackage(pack);
+  const after=await exactPackage(pack,standard);
   if(after.publicEnabled||after.workerId!==before.workerId||after.databaseId!==before.databaseId)fail('CLOSE_NOT_VERIFIED');
+  if(standard)verifyStandardClosureInventory(await json('GET','/workers/workers/'+after.workerId+'/versions?page=1&per_page=100'),await json('GET',script+'/deployments'),standardWitness);
   report('CLOSED_REPLACEMENT_VERIFIED');return true;
  }
- return {surface,exactPackage,uploadClosed,createClosedVersion,recoverClosedVersion,activateClosedVersion,publishInitialization,closePublicRouteOnly,closePublic,replaceClosed};
+ return {surface,exactPackage,inspectRetainedClosed,uploadClosed,uploadRetainedClosed,createClosedVersion,recoverClosedVersion,activateClosedVersion,publishInitialization,closePublicRouteOnly,closePublic,replaceClosed};
 }
-module.exports={validateContext,uploadForm,verifyBindings,verifyContent,createTransport,inspectVersionInventory,verifySingleVersionInventory,verifyInitialVersionInventory,resolveInitialVersion,versionHash,buildClosedVersionRequest,verifyClosedVersionReadback};
+module.exports={validateContext,uploadForm,verifyBindings,verifyContent,createTransport,inspectVersionInventory,verifySingleVersionInventory,verifyInitialVersionInventory,resolveInitialVersion,versionHash,buildClosedVersionRequest,verifyClosedVersionReadback,verifyRetainedStandardInventory,standardBindings,standardVersionSnapshot,verifyStandardDeploymentList};
