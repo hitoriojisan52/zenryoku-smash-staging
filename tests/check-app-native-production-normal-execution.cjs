@@ -151,7 +151,23 @@ async function simulate(mode){
  assert.throws(()=>mutationRate(h('"asset";r=69;t=30','"asset";q=200;w=60'),sample),/REST_POLICY_RESERVE/);
  assert.throws(()=>mutationRate(h('"asset";r=100;t=70','"asset";q=200;w=60'),sample),/REST_POLICY_RESERVE/);
  assert.throws(()=>mutationRate(h('"asset";r=100;t=30','"asset";q=1200;w=300'),sample),/REST_POLICY_GLOBAL_CONFLICT/);
- assert.throws(()=>confirmBracket(sample,{name:'different',remaining:100}),/REST_RATE/);
+ // GEN131: diagnose actual bounded numeric policy shape without changing
+ // reserve or logging the raw provider policy name.
+ const observed=[];const observe=(n,d)=>observed.push({n,d});
+ assert.throws(()=>mutationRate(h('"private-service-name";r=4;t=25','"private-service-name";q=5;w=60'),sample,observe),/REST_POLICY_RESERVE/);
+ assert.deepEqual(observed.at(-1).d.checks,[{scope:'service',remaining:4,resetSeconds:25,quota:5,windowSeconds:60,requiredReserve:70,reasons:['remaining-below-reserve']}]);
+ assert.throws(()=>mutationRate(h('"private-service-name";r=100;t=70','"private-service-name";q=80;w=60'),sample,observe),/REST_POLICY_RESERVE/);
+ assert.deepEqual(observed.at(-1).d.checks[0].reasons,['remaining-exceeds-quota','reset-exceeds-window']);
+ assert.throws(()=>mutationRate(h('"private-service-name";r=100;t=0','"private-service-name";q=200;w=60'),sample,observe),/REST_POLICY_RESERVE/);
+ assert.deepEqual(observed.at(-1).d.checks[0].reasons,['reset-not-positive']);
+ assert.throws(()=>mutationRate(h('"private-service-name";r=100;t=30','"another-private-name";q=200;w=60'),sample,observe),/REST_POLICY_RESERVE/);
+ assert.equal(observed.at(-1).d.checks[0].reasons[0],'policy-name-unmatched');
+ assert.throws(()=>mutationRate(new Headers({ratelimit:'"private-service-name";r=100;t=30'}),sample,observe),/REST_POLICY_PARTIAL/);
+ assert.equal(observed.at(-1).d.reason,'policy-header-missing');
+ assert.throws(()=>mutationRate(new Headers({'retry-after':'10'}),sample,observe),/REST_RETRY_AFTER/);
+ assert.equal(observed.at(-1).d.reason,'retry-after-present');
+ assert.doesNotMatch(JSON.stringify(observed),/private-service-name|another-private-name/);
+  assert.throws(()=>confirmBracket(sample,{name:'different',remaining:100}),/REST_RATE/);
  assert.throws(()=>confirmBracket(sample,{name:'default',remaining:69}),/REST_RATE/);
  approval={...a,updated_at:'2026-12-05T14:16:00Z'};await assert.rejects(async()=> (await make())(),/APPROVAL/);approval=a;
  prior={...p,conclusion:'failure'};await assert.rejects(async()=> (await make())(),/PRIOR_RUN/);prior=p;

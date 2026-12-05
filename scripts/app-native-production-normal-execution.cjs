@@ -63,15 +63,30 @@ async function authorization({env,event,proveMain,fetcher=fetch,clock=Date.now}=
 // tokens are never emitted. Do not accept partial/malformed policy data.
 function mutationRate(headers,pre,report=()=>{}){
  const raw=headers?.get('ratelimit'),policy=headers?.get('ratelimit-policy');
- if(headers?.get('retry-after')!==null&&headers?.get('retry-after')!==undefined)fail('REST_RETRY_AFTER');
+ if(headers?.get('retry-after')!==null&&headers?.get('retry-after')!==undefined){report('MUTATION_RATE_SHAPE',{state:'rejected',reason:'retry-after-present'});fail('REST_RETRY_AFTER');}
  if(raw==null&&policy==null){report('MUTATION_RATE_SHAPE',{state:'absent',policies:0});return 'absent';}
- if(raw==null||policy==null)fail('REST_POLICY_PARTIAL');
- let limits,policies;try{limits=parseLimits(raw,['r','t']);policies=parseLimits(policy,['q','w']);}catch{report('MUTATION_RATE_SHAPE',{state:'malformed'});fail('REST_POLICY_INVALID');}
+ if(raw==null||policy==null){report('MUTATION_RATE_SHAPE',{state:'partial',reason:raw==null?'remaining-header-missing':'policy-header-missing'});fail('REST_POLICY_PARTIAL');}
+ let limits,policies;try{limits=parseLimits(raw,['r','t']);policies=parseLimits(policy,['q','w']);}catch{report('MUTATION_RATE_SHAPE',{state:'malformed',reason:'invalid-header-syntax'});fail('REST_POLICY_INVALID');}
  const global=policies.get(pre.name);
  const shapes={state:global?'global-present':'service-only',policies:policies.size,globalPresent:!!global,withinReserve:false};
- if(limits.size!==policies.size||limits.size<1||limits.size>8||[...limits].some(([n,v])=>{const p=policies.get(n);return !p||p.q<=0||p.w<=0||v.r>p.q||v.r<70||v.t<=0||v.t>p.w;})){report('MUTATION_RATE_SHAPE',shapes);fail('REST_POLICY_RESERVE');}
- if(global&&(global.q!==1200||global.w!==300)||[...policies].some(([n,p])=>n!==pre.name&&p.q===1200&&p.w===300)){report('MUTATION_RATE_SHAPE',shapes);fail('REST_POLICY_GLOBAL_CONFLICT');}
- report('MUTATION_RATE_SHAPE',{...shapes,withinReserve:true});return shapes.state;
+ // Exactly the existing reserve rule. Report bounded numeric fields and
+ // enumerated reason codes only, never the raw headers or provider names.
+ if(limits.size!==policies.size||limits.size<1||limits.size>8){report('MUTATION_RATE_SHAPE',{...shapes,reason:'policy-count-mismatch-or-out-of-range'});fail('REST_POLICY_RESERVE');}
+ const checks=[...limits].map(([n,v])=>{
+  const p=policies.get(n),reasons=[];
+  if(!p)reasons.push('policy-name-unmatched');
+  else{
+   if(p.q<=0||p.w<=0)reasons.push('quota-or-window-invalid');
+   if(v.r>p.q)reasons.push('remaining-exceeds-quota');
+   if(v.t>p.w)reasons.push('reset-exceeds-window');
+  }
+  if(v.r<70)reasons.push('remaining-below-reserve');
+  if(v.t<=0)reasons.push('reset-not-positive');
+  return {scope:n===pre.name?'global':'service',remaining:v.r,resetSeconds:v.t,quota:p?.q??null,windowSeconds:p?.w??null,requiredReserve:70,reasons};
+ });
+ if(checks.some(c=>c.reasons.length)){report('MUTATION_RATE_SHAPE',{...shapes,reason:'policy-validation-failed',checks});fail('REST_POLICY_RESERVE');}
+ if(global&&(global.q!==1200||global.w!==300)||[...policies].some(([n,p])=>n!==pre.name&&p.q===1200&&p.w===300)){report('MUTATION_RATE_SHAPE',{...shapes,reason:'global-policy-conflict',checks});fail('REST_POLICY_GLOBAL_CONFLICT');}
+ report('MUTATION_RATE_SHAPE',{...shapes,withinReserve:true,checks});return shapes.state;
 }
 function confirmBracket(pre,post,report=()=>{}){
  if(!pre||!post||pre.name!==post.name||pre.remaining<70||post.remaining<70)fail('REST_RATE');
