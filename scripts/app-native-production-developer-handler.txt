@@ -1,0 +1,102 @@
+// Generated limited entry: no generic business dispatcher.
+const LIMITED_TARGET=__LIMITED_TARGET__;
+const enrollmentReply=(status,code)=>json(status,{ok:false,error:code});
+function renderDeveloperEnrollment(n,liffId){
+ const client=async id=>{
+  const el=x=>document.getElementById(x),status=el('status'),action=el('action'),phraseBox=el('phraseBox'),phrase=el('phrase'),saved=el('saved');
+  let csrf='',state='',busy=false;
+  const show=(s)=>{status.textContent=s};
+  const post=async(p,b,write=false)=>{
+   const r=await fetch('/d1-app/v1/developer/bootstrap/'+p,{method:'POST',credentials:'same-origin',cache:'no-store',redirect:'error',headers:{'x-zs-request':'1','content-type':'application/json',...(write?{'x-csrf-token':csrf}:{})},signal:AbortSignal.timeout(15000),body:JSON.stringify(b)});
+   let j;try{j=await r.json()}catch{throw Error('result_unknown')}
+   if(!r.ok||j.ok!==true)throw Error(j.error||'result_unknown');
+   return j.data||{};
+  };
+  const update=v=>{
+   csrf=v.csrfToken||csrf;state=v.state;
+   action.hidden=state!=='ready'&&state!=='pending';
+   phraseBox.hidden=state!=='pending';
+   if(state==='ready'){action.textContent='開発者候補を登録する';show('LINE本人認証を確認しました。開発者候補を登録できます。')}
+   else if(state==='pending'){
+    if(!phrase.value)phrase.value=Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,'0')).join('');
+    action.textContent='保存したパスフレーズで開発者登録を完了する';show('候補登録済みです。パスフレーズを安全な場所へ保存してください。');
+   }else if(state==='enrolled'){phrase.value='';show('開発者登録が完了しました。この画面を閉じてください。')}
+   action.disabled=busy||state==='pending'&&!saved.checked;
+  };
+  const current=async()=>update(await post('status',{}));
+  el('check').addEventListener('click',async()=>{try{await current()}catch{show('状態を確認できませんでした。再送せず、登録状況を確認してください。')}});
+  saved.addEventListener('change',()=>{action.disabled=busy||state==='pending'&&!saved.checked});
+  el('copy').addEventListener('click',async()=>{try{await navigator.clipboard.writeText(phrase.value);show('コピーしました。第三者に共有せず、安全な場所に保存してください。')}catch{show('パスフレーズを選択して手動でコピーしてください。')}});
+  action.addEventListener('click',async()=>{
+   if(busy||!['ready','pending'].includes(state)||state==='pending'&&!saved.checked)return;
+   busy=true;action.disabled=true;
+   try{await post(state==='ready'?'reserve':'enroll',state==='ready'?{}:{phrase:phrase.value},true);await current()}
+   catch{show('処理結果を確認できません。再送せず、「登録状況を確認」を押してください。');action.hidden=true}
+   finally{busy=false;if(!action.hidden)action.disabled=state==='pending'&&!saved.checked}
+  });
+  try{
+   if(!window.liff)throw Error();
+   await Promise.race([liff.init({liffId:id,withLoginOnExternalBrowser:true}),new Promise((_,reject)=>setTimeout(reject,15000))]);
+   if(!liff.isLoggedIn())throw Error();
+   const idToken=liff.getIDToken(),accessToken=liff.getAccessToken();
+   if(!idToken||!accessToken)throw Error();
+   const c=await post('challenge',{idToken,accessToken});
+   await post('exchange',{challenge:c.challenge,idToken,accessToken});
+   await current();
+  }catch(e){show(e?.message==='already_enrolled'?'開発者登録は既に完了しています。この画面を閉じてください。':'本人認証を確認できませんでした。期限・対象本人・LINEからの起動を確認してください。');action.hidden=true}
+ };
+ return '<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>初期開発者登録｜全力☆スマッシュ</title><style nonce="'+n+'">body{font-family:system-ui,sans-serif;margin:16px;color:#182334}h1{font-size:20px}button{font:inherit;padding:10px;margin:6px 0;border:1px solid #9bb2cc;border-radius:8px}#action{background:#1767c4;color:white}#action:disabled{opacity:.55}#status{padding:12px;background:#eef4ff;border-radius:8px}input{max-width:100%;font:inherit}#phrase{width:100%;box-sizing:border-box}</style><main><h1>全力☆スマッシュ｜初期開発者登録</h1><p id="status" role="status" aria-live="polite">LINE本人認証を確認しています…</p><section id="phraseBox" hidden><label for="phrase">初期パスフレーズ（他人に共有しないでください）</label><input id="phrase" type="text" readonly autocomplete="off"><button id="copy" type="button">コピー</button><label><input id="saved" type="checkbox">安全な場所に保存しました</label></section><button id="action" type="button" hidden disabled>登録</button><button id="check" type="button">登録状況を確認</button></main><script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script><script nonce="'+n+'">('+client.toString()+')('+JSON.stringify(liffId)+');</script></html>';
+}
+export async function handleProductionDeveloperEnrollment(req,env,{clock=()=>new Date(),fetchImpl=fetch}={}){
+ try{
+  const g=scopeEnrollment(req,env,LIMITED_TARGET,clock);
+  const assertWindow=()=>scopeEnrollment(req,env,LIMITED_TARGET,clock).route===g.route;
+  // These are internal, short-session compatibility flags, not deployment
+  // changes. The generic BFF/worker routes are never called here.
+  const c=config({...env,APP_NATIVE_MEMBER_ENABLED:'true',APP_NATIVE_LONG_SESSION_ENABLED:'false'},req);
+  c.limitedOwnerHash=env.PHASE39_BOOTSTRAP_SUB_SHA256;c.assertEnrollmentWindow=assertWindow;
+  c.db=enrollmentDb(c.db,LIMITED_TARGET,g,assertWindow);
+  c.assertEnrollmentTarget=()=>assertEnrollmentTarget(c.db,LIMITED_TARGET);
+  if(c.liffId!==LIMITED_TARGET.fullLiffId||c.longSessionEnabled||!c.membersEnabled||!c.developerEnabled)deny(503,'unavailable');
+  if(g.route==='page'){
+   const n=random();
+   return new Response(renderDeveloperEnrollment(n,c.liffId),{headers:{...safe,'content-type':'text/html; charset=utf-8','x-robots-tag':'noindex, nofollow','content-security-policy':"default-src 'none'; script-src 'nonce-"+n+"' https://static.line-scdn.net; style-src 'nonce-"+n+"'; connect-src 'self' https://api.line.me https://access.line.me https://liff.line.me https://static.line-scdn.net; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"}});
+  }
+  await rateEnrollment(env);assertWindow();
+  if(g.route==='challenge'){
+   requireApi(req,c,true);
+   const tokens=await readBody(req,20000),proof=await verifyEnrollmentOwner({tokens,channelId:c.clientId,ownerHash:c.limitedOwnerHash,fetchImpl,clock});
+   await c.assertEnrollmentTarget();
+   if(await enrollmentState({db:c.db,subject:proof.subject,ownerHash:c.limitedOwnerHash,now:time(clock)})==='enrolled')deny(409,'already_enrolled');
+   assertWindow();const headers=new Headers(req.headers);headers.delete('content-length');
+   return await startLiff(new Request(req.url,{method:'POST',headers,body:'{}'}),c,clock);
+  }
+  if(g.route==='exchange')return await exchangeLiff(req,c,clock,fetchImpl,{},undefined);
+  requireApi(req,c,true);await c.assertEnrollmentTarget();
+  const writing=g.route!=='status',s=await session(req,c,clock,writing),body=await readBody(req,256);
+  const now=time(clock),state=await enrollmentState({db:c.db,subject:s.sub,ownerHash:c.limitedOwnerHash,session:s,now});
+  assertWindow();
+  if(g.route==='status'){
+   if(Object.keys(body).length)deny(400,'invalid_input');
+   return json(200,{ok:true,data:{state,csrfToken:s.csrf}});
+  }
+  if(g.route==='reserve'){
+   if(Object.keys(body).length)deny(400,'invalid_input');
+   if(state!=='ready')deny(409,'conflict');
+   const data=await reserveEnrollment({db:sessionBoundDb(c,s,clock),session:s,ownerHash:c.limitedOwnerHash,now,at:new Date(now*1000).toISOString(),key:c.auditKey,assertWindow});
+   return json(200,{ok:true,data});
+  }
+  if(g.route==='enroll'){
+   if(state!=='pending')deny(409,'conflict');
+   // Existing LIFF/CSRF/atomic role promotion and immutable audit.
+   await enrollDeveloper({db:sessionBoundDb(c,s,clock),session:s,body,now:clock(),key:c.auditKey});
+   try{if(await enrollmentState({db:c.db,subject:s.sub,ownerHash:c.limitedOwnerHash,session:s,now:time(clock)})!=='enrolled')deny(503,'result_unknown')}catch{deny(503,'result_unknown')}
+   return json(200,{ok:true,data:{state:'enrolled'}});
+  }
+  return enrollmentReply(403,'forbidden');
+ }catch(e){
+  const codes=new Set(['production_not_approved','unavailable','forbidden','forbidden_origin','forbidden_csrf','unauthorized','rate_limited','invalid_input','json_required','authentication_state_changed','conflict','result_unknown','already_enrolled']);
+  const status=Number.isInteger(e?.status)&&e.status>=400&&e.status<=599?e.status:503;
+  return enrollmentReply(status,codes.has(e?.code)?e.code:'unavailable');
+ }
+}
