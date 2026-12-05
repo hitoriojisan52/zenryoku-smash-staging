@@ -34,7 +34,7 @@ const plan=buildPlan(),inputs={env,privateTarget,expectedTarget:target,ownerLine
  eq(safePhase('PREFLIGHT_VERIFIED',{workerState:'unknown-private',workerRequests:8}),'PRODUCTION_INIT_PHASE PREFLIGHT_VERIFIED {"workerRequests":8}');
  eq(safePhase('UNKNOWN',{secret:'private'}),null);
  const standardDispatch={...event,inputs:{...event.inputs,operation:'standard-closed-upload',owner_ready:'true',publication_record:String(id+1),closure_record:String(id+2)}};
- eq(typeof choose(env,standardDispatch),'function');
+ throws(()=>choose(env,standardDispatch),/WORKFLOW_NO_GO_SCOPE/);
  for(const change of [{owner_ready:'false'},{publication_record:''},{closure_record:String(id)},{witness_record:'123'}])throws(()=>choose(env,{...standardDispatch,inputs:{...standardDispatch.inputs,...change}}),/WORKFLOW_NO_GO_SCOPE/);
  const srApproval='production-initialization-read-evidence',srDispatch={...event,inputs:{...event.inputs,operation:'standard-read-evidence',approval:srApproval}},srEnv={...env,ZS_APP_PROD_INITIALIZATION_APPROVAL:srApproval};
  eq(typeof choose(srEnv,srDispatch),'function');

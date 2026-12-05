@@ -8,7 +8,7 @@ const {ordinaryQuotaFailureCode}=require('./d1-quota-preflight.cjs');
 const operations=Object.freeze({
  'initial-read-evidence':require('./app-native-production-initialization-evidence.cjs').createConfirmedInitialReadEvidenceExecutor,
  'closed-version-create':r.createConfirmedClosedVersionExecutor,
- 'standard-closed-upload':r.createConfirmedStandardClosedExecutor,
+ // GEN99: new standard mutation is intentionally not dispatchable yet.
  'standard-read-evidence':r.createConfirmedStandardReadExecutor,
  'recover-closed-version':r.createConfirmedRecoveryVersionExecutor,
  'closed-version-deploy':r.createConfirmedClosedActivationExecutor,
@@ -25,8 +25,7 @@ function choose(env,event){
  if(!/^[1-9][0-9]*$/.test(event.inputs.approval_record||'')||['recover-closed-version','closed-version-deploy','publish-initialization','replace-closed'].includes(op)&&!/^[1-9][0-9]*$/.test(event.inputs.witness_record||'')||op==='publish-initialization'&&(event.inputs.owner_ready!=='true'||!/^[1-9][0-9]*$/.test(event.inputs.closure_record||'')))fail();
  if(['initial-read-evidence','standard-read-evidence'].includes(op)&&(event.inputs.witness_record||event.inputs.closure_record||event.inputs.owner_ready==='true'))fail();
  if(op==='recover-closed-version'&&(event.inputs.closure_record||event.inputs.owner_ready==='true'))fail();
- if(op==='standard-closed-upload'&&(event.inputs.owner_ready!=='true'||event.inputs.witness_record||!['publication_record','closure_record'].every(k=>/^[1-9][0-9]*$/.test(event.inputs[k]||''))||new Set([event.inputs.approval_record,event.inputs.publication_record,event.inputs.closure_record]).size!==3))fail();
- if(op!=='standard-closed-upload'&&event.inputs.publication_record)fail();
+ if(event.inputs.publication_record)fail();
  return operations[op];
 }
 const allowed=new Set(['PLAN','TARGET','QUOTA','QUOTA_STOP','READ_METRICS','VERIFIED','PREFLIGHT_VERIFIED','VERSION_INVENTORY_STATUS','NEVER_DEPLOYED_SURFACE_VERIFIED','VERSION_ONLY_INTENT','VERSION_ONLY_ACK','CLOSED_VERSION_VERIFIED','STANDARD_UPLOAD_INTENT','STANDARD_UPLOAD_ACK','STANDARD_CLOSED_DEPLOYMENT_VERIFIED','CONFIRMED_METADATA_VERIFIED','CLOSED_ACTIVATION_INTENT','CLOSED_ACTIVATION_ACK','CLOSED_ACTIVATION_VERIFIED','INITIALIZATION_PUBLICATION_INTENT','INITIALIZATION_PUBLICATION_ACK','INITIALIZATION_PUBLICATION_VERIFIED','INITIALIZATION_PUBLICATION_VERIFIED_CLOSE_REQUIRED','CLOSE_ROUTE_INTENT','WORKERS_DEV_ROUTE_CLOSED','CLOSED_REPLACEMENT_INTENT','CLOSED_REPLACEMENT_VERIFIED']);

@@ -1,6 +1,6 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
-- **PROD-RESUME-20261202 GEN99（#943 非時限の現況確認候補）** — GEN98 head `1dce322f`、同一専用branch。既存retained GET・通常quota/NO_DATA・bounded schemaの読取専用化。ユーザー即時対応可能報告あり（現在の会話限定、実本番個別承認とは別）。時限permit/初期化窓を開始せず、現況読取の新個別permit/実行は未承認・未実施。CI/独立保全/統合判断は別判定。旧空Worker前提preflight再送なし。[仕様](APP_NATIVE_PRODUCTION_STANDARD_GEN97.md)。
+- **PROD-RESUME-20261202 GEN99（#943 非時限の現況確認候補）** — GEN98 head `1dce322f`、同一専用branch。既存retained GET・通常quota/NO_DATA・bounded schemaの読取専用化。ユーザー即時対応可能報告あり（現在の会話限定、実本番個別承認とは別）。時限permit/初期化窓を開始せず、現況読取の新個別permit/実行は未承認・未実施。新標準mutationのmanual選択肢を未公開に戻し、新規公開は読取専用経路のみ。CI/独立保全/統合判断は別判定。旧空Worker前提preflight再送なし。[仕様](APP_NATIVE_PRODUCTION_STANDARD_GEN97.md)。
 
 - **PROD-RESUME-20261202 GEN98（#943 標準実行器・公開/閉鎖候補）** — 基準GEN97 head `bc2fa637`、同一専用branch。標準操作の既存認可/metadata/通常quota/CP111 schema・残存版pin・管理REST・HMAC一体証跡、既存公開/閉鎖処理へ接続。即時対応の時間制限付き操作は開始前停止、owner_readyと公開/閉鎖個別permit先行照合。手動workflow候補のみ、Draft未統合。保護閉鎖は期限後も可、新規初期化窓の再発行/再配備は別途現物/個別承認。CI/保全/独立評価は別判定。本番変更/許可発行/旧実証再送なし、監視paused。[仕様](APP_NATIVE_PRODUCTION_STANDARD_GEN97.md)。
 - **PROD-RESUME-20261202 GEN97（標準配備候補・残存#2保持）** — GEN85 A/B/C承認7428431833、GEN96成功7430628084/引継ぎ7431136339。基準 `232717bf`、専用 `fix/prod-standard-retained-gen97`。既存transportの標準PUT/対象・route・binding/内容照合を再利用し、残存#2→#2/#3・閉鎖・単回・通常quota・準備後30分窓を追加。候補模擬回帰、実行器/permit/公開閉鎖witness結線・CI/独立評価/保全は別判定。本番実行不可、旧Draft929/937保全、旧47 GAS_ONLY・非移行、監視paused維持。[候補](APP_NATIVE_PRODUCTION_STANDARD_GEN97.md)。

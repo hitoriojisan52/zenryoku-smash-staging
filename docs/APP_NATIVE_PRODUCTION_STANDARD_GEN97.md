@@ -23,3 +23,6 @@
 ## GEN99 — 時間窓なしの現況確認候補
 GEN98までの実装は本番の固定残存版/配備0/通常quota実測を時限mutation permitの実行開始時にしか再確認できなかった。旧read-only preflightはempty Workerを要求するため既存#2に適用不可。本人対応可能の報告と本番変更個別承認は区別する。
 新設候補 standard-read-evidence は既存manual Environment/共有排他/最新main/別個の読取permit、既存metadata/standard retained GET検証/空Pages/同一残存版pin/通常quotaに限定。ローカルpackage検査のみ、初期化窓を開始/公開/Worker invokeしない。既存collectInitialQuotaEvidenceでD1/Workerの真正NO_DATAを型別報告し、どちらか欠測時はSQLも行わずblocked（成功runは診断成功のみ、配備許可なし）。両方実測かつ通常reserve成立時だけ既存本番限定2batch/2048read/0write schema/空業務行検査を行う。read-only permit消費不可、mutation不可、readiness ownerフラグ不要、後続の実配備ではfresh同条件を再照合。既存秘密/権限/無料枠ゲート変更なし。実行はまだ未承認・未実施。Cloudflare公式Upload Worker API、deployment list先頭active、global API rate 1200/5minも確認。独立AI起動不可時は自己レビューとCIに限定。
+
+### GEN99 統合範囲の限定
+本番現況をまだ取得できない状態で新標準配備を実行可能にしない。既存標準mutation実装とオフライン回帰は保存したまま、manual workflow/chooseの新規追加はstandard-read-evidenceだけに限定する。standard-closed-uploadは選択肢にも実行器選択mapにも存在しないことを回帰確認。現況確認後に必要な改善・個別本番承認を別判断し、標準実行の解禁は別差分とする。既存legacy選択肢/実行条件は変更しない。統合は開発成果・読取経路のみ、Cloudflare/GAS/LINE/DB実操作なし。新しい読取実行にも個別の承認済permitが必要で、自動dispatchしない。
