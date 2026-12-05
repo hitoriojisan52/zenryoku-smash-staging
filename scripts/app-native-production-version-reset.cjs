@@ -157,14 +157,17 @@ function createRestBudget({clock=Date.now,budget=60,report=()=>{}}={}){
 function d1Metadata(path){
  return path==='d1/database?page=1&per_page=100'||/^d1\/database\/[a-f0-9-]{36}$/.test(path);
 }
-function createClient({account,token,zoneToken,fetcher=fetch,budget=60,expectedPins=pins,report=()=>{},clock=Date.now}){
+function createClient({account,token,zoneToken,fetcher=fetch,budget=60,expectedPins=pins,report=()=>{},clock=Date.now,closureReadOnly=false}){
  if(!hex32(account)||![token,zoneToken].every(x=>/^\S{20,500}$/.test(x||''))||budget!==60)fail('CONFIG');
  let calls=0;const attempted=new Set(),approved=new Set(expectedPins.map(p=>p.hash));
  const rate=createRestBudget({clock,budget,report});
  const fixedReads=new Set(['workers/workers?page=1&per_page=100','d1/database?page=1&per_page=100','workers/subdomain','workers/domains?service='+encodeURIComponent(spec.worker),'workers/scripts','workers/scripts/'+spec.worker+'/schedules','workers/scripts/'+spec.worker+'/deployments?page=1&per_page=100','pages/projects?page=1&per_page=10']);
+ if(typeof closureReadOnly!=='boolean')fail('CONFIG');
+ if(closureReadOnly)for(const suffix of ['settings','secrets','subdomain'])fixedReads.add('workers/scripts/'+spec.worker+'/'+suffix);
  const root='https://api.cloudflare.com/client/v4/';
  const base=root+'accounts/'+account+'/';
  const perform=async({method='GET',path,zone=false})=>{
+  if(closureReadOnly&&method!=='GET')fail('REST_READ_SCOPE');
   if(!['GET','DELETE'].includes(method)||typeof path!=='string'||path.startsWith('/')||path.includes('..')||zone&&(method!=='GET'||path!=='zones?account.id='+account+'&page=1&per_page=50&type=full,partial,secondary,internal')||method==='DELETE'&&!/^workers\/workers\/[a-f0-9]{32}\/versions\/[a-f0-9-]{36}$/.test(path)||++calls>budget)fail('REST_SCOPE');
   if(!zone&&method==='GET'&&!fixedReads.has(path)&&!/^workers\/workers\/[a-f0-9]{32}(?:\/versions\?page=1&per_page=100|\/versions\/[a-f0-9-]{36}\?include=modules)?$/.test(path)&&!/^d1\/database\/[a-f0-9-]{36}$/.test(path))fail('REST_READ_SCOPE');
   if(method==='DELETE'){
