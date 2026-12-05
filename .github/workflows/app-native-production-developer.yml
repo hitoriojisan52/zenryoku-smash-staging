@@ -6,6 +6,8 @@ on:
       - 'scripts/app-native-production-developer.cjs'
       - 'scripts/app-native-production-developer-package.cjs'
       - 'scripts/app-native-production-developer-lifecycle.cjs'
+      - 'scripts/app-native-production-developer-registration.cjs'
+      - 'tests/check-app-native-production-developer-registration.cjs'
       - 'tests/check-app-native-production-developer-lifecycle.cjs'
       - 'tests/check-app-native-production-developer-package.cjs'
       - 'scripts/app-native-production-developer-handler.txt'
@@ -29,6 +31,7 @@ jobs:
         run: |
           node tests/check-app-native-production-developer.cjs
           node tests/check-app-native-production-developer-lifecycle.cjs
+          node tests/check-app-native-production-developer-registration.cjs
           node tests/check-app-native-production-normal.cjs
           node tests/check-app-native-production-target.cjs
           node tests/check-app-native-production-normal-code-proof.cjs

@@ -23,7 +23,7 @@ const bindings=secretNames.map(name=>({name,type:'secret_text'})).concat([{name:
 const secrets=bindings.filter(x=>x.type==='secret_text'),digest=bindingDigest(bindings,secrets);
 assert.equal(bindingDigest(bindings.slice().reverse(),secrets.slice().reverse()),digest);assert.notEqual(bindingDigest(bindings.map(x=>x.type==='plain_text'?{...x,text:'true'}:x),secrets),digest);
 assert.throws(()=>bindingDigest(bindings,secrets.slice(1)),/SECRETS/);
-const w=createWitness({revision:'a'.repeat(40),runId:123,expected,inv:c,priorBindingDigest:digest,packageDigest:'d'.repeat(64),from,until:from+1800000,seed});
+const w=createWitness({revision:'a'.repeat(40),runId:123,expected,inv:c,priorBindingDigest:digest,limitedBindingDigest:digest,packageDigest:'d'.repeat(64),packageBytes:100,from,until:from+1800000,seed});
 assert.equal(verifyWitness(w,seed,expected),true);assert.equal(verifyWitness(Object.fromEntries(Object.entries(w).reverse()),seed,expected),true);
 for(const patch of [{until:w.until+1},{targetHash:'e'.repeat(64)},{packageDigest:'e'.repeat(64)},{activationDeploymentHash:'e'.repeat(64)},{priorBindingDigest:'e'.repeat(64)},{extra:true}])assert.throws(()=>verifyWitness({...w,...patch},seed,expected),/WITNESS/);
 assert.throws(()=>verifyWitness(w,'z'.repeat(64),expected),/WITNESS/);
