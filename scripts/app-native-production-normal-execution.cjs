@@ -104,9 +104,9 @@ function createAssetTransfer({account,token,target,pack,assets,request,assertSco
  };
 }
 async function run({env,authorize,proveMain,fetcher=fetch,githubFetcher=fetch,clock=Date.now,report=()=>{},root=path.resolve(__dirname,'..'),runtimeDir=env?.ZS_OFFLINE_RUNTIME_DIR,pdfDist=env?.ZS_RECEIPT_PDF_DIST}={}){
- if(clock()<Date.parse(recoveryNotBefore))fail('OLD_SESSION_NOT_EXPIRED');
  const status=configurationStatus(env);
  if(Object.entries(status).some(([k,v])=>k!=='ZS_APP_PROD_TARGET_MANIFEST'&&v!=='present')||typeof authorize!=='function'||typeof authorize.assertLocal!=='function'||typeof proveMain!=='function'||await authorize()!==true||env.GITHUB_SHA!==env.ZS_APP_PROD_EXPECTED_SHA)fail('CONFIG');
+ if(clock()<Date.parse(recoveryNotBefore))fail('OLD_SESSION_NOT_EXPIRED');
  const account=env.ZS_APP_PROD_ACCOUNT_ID,token=env.ZS_APP_PROD_BOOTSTRAP_TOKEN,zoneToken=env.ZS_APP_PROD_ZONE_READ_TOKEN,analytics=env.ZS_APP_PROD_ANALYTICS_TOKEN;
  const apiRoot='https://api.cloudflare.com/client/v4/',prefix=apiRoot+'accounts/'+account+'/',workerList=prefix+'workers/workers?page=1&per_page=100',zone=apiRoot+'zones?account.id='+account+'&page=1&per_page=50&type=full,partial,secondary,internal',sp='workers/scripts/'+spec.worker;
  const started=clock(),day=new Date(started).toISOString().slice(0,10);
@@ -165,7 +165,8 @@ async function run({env,authorize,proveMain,fetcher=fetch,githubFetcher=fetch,cl
    if(sqlCalls>=2)fail('SQL_SCOPE');await scope();const pre=await fresh();requireFresh(pre,window());authorize.assertLocal();
    const body=JSON.stringify({batch:plan.batches[2]});sqlCalls++;take();report('SCHEMA_READ_INTENT',{batch:sqlCalls});
    let r;try{r=await fetcher(prefix+'d1/database/'+target.databaseId+'/query',{method:'POST',redirect:'manual',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body,signal:AbortSignal.timeout(20000)})}catch{fail('SQL_RESULT_UNKNOWN_NO_RETRY')}
-   const v=await parse(r,'SQL'),verified=verifyBatch(plan,2,v.body);sampleResponse(r,pre);
+   const v=await parse(r,'SQL'),verified=verifyBatch(plan,2,v.body);
+   if(r.headers?.get('ratelimit')!=null){const sample=rateSample(r.headers,window());if(sample.name!==pre.name)fail('REST_RATE');}
    const post=await fresh();confirmBracket(pre,post,report);
    report('SCHEMA_VERIFIED',{batch:sqlCalls,...verified,tables:60,registrationPreserved:true,newTableEmpty:true});return verified;
   };
