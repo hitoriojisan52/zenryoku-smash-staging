@@ -1,6 +1,6 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
-- **PROD-RESUME-20261202 GEN138** — #517。GEN136非公開通常版5コード/headers完成7443951137、限定初期開発者登録承認7443992603/7320670924。GEN137 PR969/main b8f3ba30…・専用登録/架空CI5/5・Drive保全、統合後ブラウザ既存警告fixture失敗2回（7444193407）。GEN138はcloseイベント完了を待つfixture修正と限定版単一bundle/strict inherit既存6secret/keep_assets worker-first/版のみPOST・厳密readback/閉鎖状態のみ元版復元contractをoffline検証。live実行器・通常quota/NO_DATA/排他/単回permit・独立評価/配備/本人実機/再閉鎖未完。既存5/旧3版・60表/初期登録保護、初期化/一般公開/通常業務/旧LINE/外部送信/Cron/実残高/secret削除禁止。
+- **PROD-RESUME-20261202 GEN139** — #517。GEN136通常非公開版5厳密証明7443951137・限定登録承認7443992603/7320670924。GEN137/138 PR969/970、main a6306b0c…統合後Chromium回帰成功・Pages成功。GEN139 lifecycle候補: Version5/旧履歴pin、Version6非deploy作成→完全readback→閉鎖中100%activate→全bindings・署名済write-ahead復元証跡→限定routeのみ開放、close先行→元版復元/読戻し/登録集計、unknown非再送。version API非対応logpush metadata除外（worker側false照合維持）。offlineのみ、実際の認可・quota/NO_DATA・REST/排他・D1集計・provider adapter/実workerd・独立評価/配備未完。一般公開/通常業務/初期化/旧LINE/Cron/通知/secret削除禁止。
 
 ## 作業再開・索引の利用
 GitHubを正本とし、最新main・関連Issue/PR・CI/配備・独立保全を照合。状態は固定版時点であり完了扱いしない。肥大化した旧索引（全33,161文字・全作業の詳細・GEN24〜128等）は[変更前mainの固定版](https://github.com/hitoriojisan52/zenryoku-smash-staging/blob/60aec42399da0e7cbf5dd19047f96561f3885519/docs/ACTIVE_TASK.md)に完全保持。以下は再開用の名称/関連番号索引のみ。各案件の詳細は固定版から復元し、最新承認を確認。
