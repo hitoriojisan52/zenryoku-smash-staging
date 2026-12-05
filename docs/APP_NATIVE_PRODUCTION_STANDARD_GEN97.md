@@ -26,3 +26,6 @@ GEN98までの実装は本番の固定残存版/配備0/通常quota実測を時�
 
 ### GEN99 統合範囲の限定
 本番現況をまだ取得できない状態で新標準配備を実行可能にしない。既存標準mutation実装とオフライン回帰は保存したまま、manual workflow/chooseの新規追加はstandard-read-evidenceだけに限定する。standard-closed-uploadは選択肢にも実行器選択mapにも存在しないことを回帰確認。現況確認後に必要な改善・個別本番承認を別判断し、標準実行の解禁は別差分とする。既存legacy選択肢/実行条件は変更しない。統合は開発成果・読取経路のみ、Cloudflare/GAS/LINE/DB実操作なし。新しい読取実行にも個別の承認済permitが必要で、自動dispatchしない。
+
+## GEN101 — 初回標準方式専用NO_DATA対策 第1段階
+承認 #517 7432425907 / GEN100 run47481753652: retained #2・閉鎖・空Pages・metadata確認成功、両NO_DATA、SQL未実行。新規 `standard-initial-read-evidence` は旧run6の再送ではなく別個の操作/permit。通常 `standard-read-evidence`、legacy例外、通常運用gateを変更しない。真正NO_DATAを別型・同一UTC日・5分鮮度のoperation/target/revision-bound WeakMap proofに限定、計画予算（50k read/2k write/1k Worker requests未満）・隔離/最新main/本人単回guardを再確認、実測のある側は従来reserveを維持。欠測を0扱いしない。既存固定二batch/2048read以内/0write schema/空業務行のみ、実測REST余裕を同tokenで各SQL前に確認。read-only permitでmutation禁止。初期化窓/Worker invoke/配備/公開なし、診断結果は実行承認にならない。候補の非公開標準配備にも別scope proofを結線し、標準mutation dispatchは無効のまま。公開の新規NO_DATA scope/実運用の予算結合・独立評価・本番操作承認は現物読取結果を踏まえて別途完成させる。旧例外/旧run/permit再使用なし。個人情報・費用・権限・旧運用保護維持。

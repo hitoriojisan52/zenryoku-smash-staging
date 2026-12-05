@@ -5,7 +5,7 @@
 const {spec}=require('./app-native-production-target.cjs');
 const {closedPackage,nextDeploymentAction,assertInitializationWindow,verifyVersionWitness,verifyActivationWitness,deploymentCommitment,verifyStandardDeploymentWitness}=require('./app-native-production-initialization-package.cjs');
 const {targetCommitment}=require('./app-native-production-initialization-execution.cjs');
-const {verifyCombinedQuota,verifyOperationQuota}=require('./app-native-production-initialization-preflight.cjs');
+const {verifyCombinedQuota,verifyOperationQuota,verifyStandardInitialQuota}=require('./app-native-production-initialization-preflight.cjs');
 const fail=c=>{throw Error('PRODUCTION_INIT_TRANSPORT_NO_GO_'+c)};
 const hex32=v=>typeof v==='string'&&/^[a-f0-9]{32}$/.test(v);
 const sha=v=>typeof v==='string'&&/^[a-f0-9]{40}$/.test(v);
@@ -383,15 +383,16 @@ function createTransport(env,mode,{fetcher=fetch,proveMain,authorizeMutation,rea
  // preflight and the owner's readiness verified before the runtime window.
  async function uploadRetainedClosed({preparePackage,expectedPackageDigest,expectedRetainedVersionHash,expectedTarget,observed,quota,approval,beforeWindow,verifyRetainedVersion}={}){
   if(mode!=='standard'||mutationAttempted||approval!=='production-initialization-deploy'||typeof preparePackage!=='function'||!/^[a-f0-9]{64}$/.test(expectedPackageDigest||'')||!/^[a-f0-9]{64}$/.test(expectedRetainedVersionHash||'')||expectedTarget?.accountId!==c.account||!hex32(expectedTarget?.workerId)||!uuid(expectedTarget?.databaseId)||observed?.revision!==c.revision||observed.workerId!==expectedTarget.workerId||observed.databaseId!==expectedTarget.databaseId||observed.codeState!=='retained-undeployed'||observed.publicEnabled!==false||observed.previewEnabled!==false||!['targetVerified','exclusive','routesEmpty','cronEmpty','freePlan','schemaVerified','ownerVerified','lineTargetVerified','receiptVerified'].every(k=>observed[k]===true))fail('STANDARD_SCOPE');
-  // Normal quota only. The old operation-bound NO_DATA exception is NOT
-  // transferred to this new operation.
-  verifyCombinedQuota(quota,now());
+  // Only the separate, authenticated initial-standard proof may carry
+  // typed NO_DATA. The older operation-bound exception is not accepted.
+  const verifyQ=()=>verifyStandardInitialQuota(quota,now(),{operation:'standard-closed-upload',revision:c.revision,targetHash:targetCommitment(expectedTarget)});
+  verifyQ();
   const {before,pre,old}=await inspectRetainedClosed({expectedTarget,expectedRetainedVersionHash,verifyRetainedVersion});
   const sameTarget=s=>s.workerId===expectedTarget.workerId&&s.databaseId===expectedTarget.databaseId&&s.publicEnabled===false&&s.previewEnabled===false&&s.routesEmpty===true&&s.cronEmpty===true;
   const versions='/workers/workers/'+before.workerId+'/versions',page='?page=1&per_page=100';
   const snapshot=async(id,number)=>standardVersionSnapshot({version:await read(versions+'/'+id+'?include=modules'),id,number,readAlternative:v=>read(script+'/versions/'+v)});
   if(beforeWindow!==undefined&&(typeof beforeWindow!=='function'||await beforeWindow()!==true))fail('STANDARD_READINESS');
-  await assertMain();verifyCombinedQuota(quota,now());
+  await assertMain();verifyQ();
   // All external preparation and the retained-version reads precede the
   // immutable 30-minute runtime window. No extension or reset after upload.
   const at=now(),from=Math.floor(at/1000);
@@ -405,7 +406,7 @@ function createTransport(env,mode,{fetcher=fetch,proveMain,authorizeMutation,rea
   if(required.filter(b=>b.type==='d1').length!==1||!required.some(b=>b.name==='APP_NATIVE_BFF_DB'&&b.type==='d1'&&b.id===before.databaseId)||!required.some(b=>b.name==='ZS_APP_PRODUCTION_REVISION'&&b.type==='plain_text'&&b.text===c.revision))fail('STANDARD_PACKAGE_TARGET');
   const form=uploadForm({...pack,metadata:{...pack.metadata,cache_options:{enabled:false},logpush:false}});
   await authorize('standard-closed-upload',before);
-  await assertMain();verifyCombinedQuota(quota,now());assertInitializationWindow(pack,now(),'create');
+  await assertMain();verifyQ();assertInitializationWindow(pack,now(),'create');
   report('STANDARD_UPLOAD_INTENT');
   await json('PUT',script,form,true);
   report('STANDARD_UPLOAD_ACK');
@@ -547,7 +548,8 @@ function createTransport(env,mode,{fetcher=fetch,proveMain,authorizeMutation,rea
   const standardProof=deploymentHash=>({pack,seed,revision:c.revision,targetHash,versionHash:versionHash(versionId),retainedVersionHash:standardWitness?.retainedVersionHash,deploymentHash,runId:standardWitness?.runId,publicationRecordId:standardWitness?.publicationRecordId,closureRecordId:standardWitness?.closureRecordId});
   if(standard){verifyStandardDeploymentWitness(standardWitness,standardProof(standardWitness.deploymentHash));verifyCombinedQuota(quota,now());}
   else verifyVersionWitness(versionWitness,{pack,revision:c.revision,targetHash,versionId,seed,runId:versionWitness?.runId});
-  assertInitializationWindow(pack,now(),'publish');verifyOperationQuota(quota,now(),{operation:'publish-initialization',revision:c.revision,targetHash});
+  const verifyQ=()=>verifyOperationQuota(quota,now(),{operation:'publish-initialization',revision:c.revision,targetHash});
+  assertInitializationWindow(pack,now(),'publish');verifyQ();
   const exact=async expectPublic=>{
    const s=await exactPackage(pack,standard);
    if(s.workerId!==expectedTarget.workerId||s.databaseId!==expectedTarget.databaseId||s.publicEnabled!==expectPublic||s.previewEnabled!==false||s.routesEmpty!==true||s.cronEmpty!==true)fail('PUBLICATION_SURFACE');
@@ -561,9 +563,9 @@ function createTransport(env,mode,{fetcher=fetch,proveMain,authorizeMutation,rea
    return s;
   };
   const before=await exact(false);
-  await assertMain();verifyOperationQuota(quota,now(),{operation:'publish-initialization',revision:c.revision,targetHash});assertInitializationWindow(pack,now(),'publish');
+  await assertMain();verifyQ();assertInitializationWindow(pack,now(),'publish');
   await authorize('publish-initialization',before);
-  await assertMain();verifyOperationQuota(quota,now(),{operation:'publish-initialization',revision:c.revision,targetHash});assertInitializationWindow(pack,now(),'publish');
+  await assertMain();verifyQ();assertInitializationWindow(pack,now(),'publish');
   report('INITIALIZATION_PUBLICATION_INTENT');
   const r=await json('PATCH','/workers/workers/'+before.workerId,{subdomain:{enabled:true,previews_enabled:false}});
   if(r.result?.id!==before.workerId||r.result.name!==spec.worker||r.result.subdomain?.enabled!==true||r.result.subdomain.previews_enabled!==false)fail('RESULT_UNKNOWN_NO_RETRY');
