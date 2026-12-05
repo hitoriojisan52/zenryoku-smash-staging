@@ -183,7 +183,7 @@ function createExecutor(operation,{env,event,privateTarget,expectedTarget,ownerL
    fetcher=async(url,o)=>{
     if(typeof url!=='string'||!url.startsWith('https://api.cloudflare.com/client/v4/'))return rawFetch(url,o);
     if(url.endsWith('/graphql'))return rawFetch(url,o);
-    if(++managementCalls>60)fail('STANDARD_MANAGEMENT_BUDGET');
+    if(++managementCalls>60){if(standardInitialUpload&&o.method==='PUT')report('STANDARD_UPLOAD_PRECHECK_STOP',{reason:'management_budget'});fail('STANDARD_MANAGEMENT_BUDGET');}
     const credential=o.headers?.authorization;
     if(standardBounded&&o.method==='POST'||standardInitialRead&&o.method!=='GET'){
      // No Worker calls, deployment, or arbitrary SQL. A separately checked
@@ -198,10 +198,13 @@ function createExecutor(operation,{env,event,privateTarget,expectedTarget,ownerL
      report('STANDARD_INITIAL_SQL_DISPATCH',{batch:initialSqlCalls});
     }else if(o.method==='PUT'){
      const age=clock()-(lastRate?.at??-Infinity);
-     if(credential!=='Bearer '+bootstrap||!lastRate||standardInitialUpload&&lastRate.calls!==managementCalls-1||age<0||age>30000||[...lastRate.limits.values()].some(v=>v.t*1000<=age||v.r<60-managementCalls+11))fail('STANDARD_MANAGEMENT_RESERVE');
+     if(credential!=='Bearer '+bootstrap||!lastRate||standardInitialUpload&&lastRate.calls!==managementCalls-1||age<0||age>30000||[...lastRate.limits.values()].some(v=>v.t*1000<=age||v.r<60-managementCalls+11)){if(standardInitialUpload)report('STANDARD_UPLOAD_PRECHECK_STOP',{reason:'management_reserve'});fail('STANDARD_MANAGEMENT_RESERVE');}
      lastRate=null;
     }else if(credential==='Bearer '+bootstrap)lastRate=null;
-    const at=clock(),res=await rawFetch(url,o);
+    const at=clock(),upload=standardInitialUpload&&o.method==='PUT';let res;
+    if(upload)report('STANDARD_UPLOAD_HTTP_DISPATCH');
+    try{res=await rawFetch(url,o)}catch(e){if(upload)report('STANDARD_UPLOAD_TRANSPORT_FAILURE');throw e;}
+    if(upload)report('STANDARD_UPLOAD_HTTP_RESULT',{status:res?.status});
     if(standardBounded&&o.method==='POST')report('STANDARD_INITIAL_SQL_HTTP_RESULT',{batch:initialSqlCalls,status:res?.status});
     const raw=res?.headers?.get('ratelimit');
     if(raw!=null){
@@ -287,8 +290,10 @@ function createExecutor(operation,{env,event,privateTarget,expectedTarget,ownerL
     for(const k of keys)if(await o.body.get(k).text()!==await expected.get(k).text())fail('STANDARD_PACKAGE');
    }
    if(standardInitialUpload){
-    await refreshRate(false);guard.assertStandardLocal({...witness,mutation:true});
-    verifyStandardInitialQuota(standardQuota,clock(),quotaScope);assertInitializationWindow(standardPack,clock(),'create');
+    let reason='rate_refresh';
+    try{await refreshRate(false);reason='local_proof';guard.assertStandardLocal({...witness,mutation:true});
+     reason='quota';verifyStandardInitialQuota(standardQuota,clock(),quotaScope);reason='window';assertInitializationWindow(standardPack,clock(),'create');
+    }catch(e){report('STANDARD_UPLOAD_PRECHECK_STOP',{reason});throw e;}
    }
    putAttempted=true;
    return fetcher(url,o);

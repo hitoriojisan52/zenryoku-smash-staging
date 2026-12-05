@@ -32,6 +32,14 @@ function createReadFence({account,fetcher=fetch,report=()=>{}}={}){
   return r;
  };
 }
+function classifyInventory(inventory,deployments,deployed,retainedHash){
+ const n=inventory?.result?.length;
+ if(![1,2].includes(n)||typeof deployed!=='boolean')fail('VERSION_INVENTORY');
+ const ids=verifyRetainedStandardInventory(inventory,retainedHash,n===2);
+ if(deployed&&!ids.fresh)fail('DEPLOYMENT_MISMATCH');
+ const deployment=verifyStandardDeploymentList(deployments,deployed?ids.fresh:null);
+ return {ids,deployment,n,state:deployed?'closed-version-3-deployed':ids.fresh?'closed-version-3-present-undeployed':'retained-version-2-only'};
+}
 async function inspectOnly({account,token,zoneToken,authorize,fetcher=fetch,clock=Date.now,report=()=>{}}={}){
  if(typeof authorize!=='function'||await authorize()!==true)fail('AUTHORIZATION');
  const request=createClient({account,token,zoneToken,clock,fetcher:createReadFence({account,fetcher,report}),report:name=>{if(/^REST_[A-Z0-9_]+$/.test(name))report(name,{})}});
@@ -51,12 +59,9 @@ async function inspectOnly({account,token,zoneToken,authorize,fetcher=fetch,cloc
  complete(await get('zones?account.id='+account+'&page=1&per_page=50&type=full,partial,secondary,internal',true),0);
  complete(await get('pages/projects?page=1&per_page=10'),0);
  const inventory=await get(wp+'/versions?page=1&per_page=100');
- const n=inventory?.result?.length;
- if(![1,2].includes(n))fail('VERSION_INVENTORY');
- const ids=verifyRetainedStandardInventory(inventory,pins[1].hash,n===2);
  const deployments=await get(sp+'/deployments?page=1&per_page=100');
- const deployment=verifyStandardDeploymentList(deployments,deployed?ids.fresh:null);
- if(deployed&&!ids.fresh)fail('DEPLOYMENT_MISMATCH');
+ const {ids,deployment,n,state}=classifyInventory(inventory,deployments,deployed,pins[1].hash);
+ report('INVENTORY_VERIFIED',{state,versions:n,deployments:deployed?1:0,retainedContentVerified:false});
  validateVersion((await get(wp+'/versions/'+ids.retained+'?include=modules')).result,ids.retained,pins[1],d.uuid,clock());
  let freshVersionHash=null,freshCreatedOn=null;
  if(ids.fresh){
@@ -67,7 +72,7 @@ async function inspectOnly({account,token,zoneToken,authorize,fetcher=fetch,cloc
   if(deployed&&(Date.parse(deployment.created_on)<at||Date.parse(deployment.created_on)>clock()))fail('DEPLOYMENT_TIME');
  }
  if(await authorize()!==true)fail('AUTHORIZATION');
- return {state:deployed?'closed-version-3-deployed':ids.fresh?'closed-version-3-present-undeployed':'retained-version-2-only',targetHash,priorRun,versions:n,deployments:deployed?1:0,retainedVersionHash:pins[1].hash,freshVersionHash,freshCreatedOn,deploymentHash:deployment?deploymentCommitment(deployment.id):null,publicEnabled:false,previewEnabled:false,rowsRead:0,rowsWritten:0,publicationAllowed:false,deploymentAllowed:false,witnessVerified:false};
+ return {state,targetHash,priorRun,versions:n,deployments:deployed?1:0,retainedVersionHash:pins[1].hash,freshVersionHash,freshCreatedOn,deploymentHash:deployment?deploymentCommitment(deployment.id):null,publicEnabled:false,previewEnabled:false,rowsRead:0,rowsWritten:0,publicationAllowed:false,deploymentAllowed:false,witnessVerified:false};
 }
 async function authorization({env,event,proveMain,fetcher=fetch,clock=Date.now}={}){
  const revision=env.GITHUB_SHA,id=Number(event?.inputs?.permit_record),runId=Number(env.GITHUB_RUN_ID),runNumber=Number(env.GITHUB_RUN_NUMBER);
@@ -98,4 +103,4 @@ async function main(){
  console.log('PRODUCTION_UPLOAD_DIAGNOSTIC_RESULT '+JSON.stringify(result));
 }
 if(require.main===module)main().catch(e=>{console.error(/^PRODUCTION_[A-Z_]+_NO_GO_[A-Z_]+$/.test(e?.message||'')?e.message:'PRODUCTION_UPLOAD_DIAGNOSTIC_NO_GO_UNKNOWN');process.exitCode=1});
-module.exports={createReadFence,inspectOnly,authorization,complete};
+module.exports={createReadFence,inspectOnly,authorization,complete,classifyInventory};
