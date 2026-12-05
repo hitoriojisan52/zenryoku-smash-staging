@@ -8,10 +8,11 @@ try{
  db.exec('CREATE TABLE app_member_last_access (\n member_id TEXT PRIMARY KEY NOT NULL,\n last_access_at INTEGER NOT NULL CHECK(typeof(last_access_at)=\'integer\' AND last_access_at>0)\n);');
  db.prepare("INSERT INTO members(member_id,display_name,line_user_id,active,is_admin,name_kana) VALUES(?,?,?,1,1,?)").run(id,'架空',subject,'カクウ');
  db.prepare("INSERT INTO app_setup_state(singleton_key,state,bootstrap_admin_member_id,generation,operation_id,updated_at) VALUES('app','admin_ready',?,1,?,?)").run(id,'ADMIN-TEST',time);
+ const audit=(op,kind,target,result)=>db.prepare("INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,?,?,?,?,?)").run(op,kind,id,time,target,JSON.stringify(result));
+ audit('ADMIN-TEST','setup.admin','app',{});
  db.prepare("INSERT INTO ledger_rows(row_id,ledger_date,label,income_yen,expense_yen,balance_yen,kind,status,version,created_by_member_id) VALUES('OPEN-TEST','2026-12-05','初期残高',0,0,0,'opening','confirmed',1,?)").run(id);
  db.prepare("UPDATE app_setup_state SET state='ready',opening_row_id='OPEN-TEST',generation=2,operation_id='OPEN-OP',updated_at=? WHERE singleton_key='app'").run(time);
- const audit=(op,kind,target,result)=>db.prepare("INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,?,?,?,?,?)").run(op,kind,id,time,target,JSON.stringify(result));
- audit('ADMIN-TEST','setup.admin','app',{});audit('OPEN-OP','setup.opening','OPEN-TEST',{});
+ audit('OPEN-OP','setup.opening','OPEN-TEST',{});
  const p=registrationBatch(subject),read=()=>({success:true,result:p.batch.map(x=>({success:true,results:db.prepare(x.sql).all(...x.params),meta:{rows_read:20,rows_written:0}}))}),check=()=>verifyRegistrationBatch(p,read());
  assert.equal(check().state,'ready');
  db.prepare("INSERT INTO app_developer_accounts(member_id,phrase_hash,elevated,role_version) VALUES(?,NULL,0,0)").run(id);
