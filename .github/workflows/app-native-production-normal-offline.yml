@@ -1,0 +1,32 @@
+name: Production normal candidate (offline only)
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'scripts/app-native-production-normal.cjs'
+      - 'tests/check-app-native-production-normal.cjs'
+      - '.github/workflows/app-native-production-normal-offline.yml'
+permissions:
+  contents: read
+concurrency:
+  group: prod-normal-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Fictional ready state, closed entry, existing source and UI regressions
+        run: |
+          node --check scripts/app-native-production-normal.cjs
+          node tests/check-app-native-production-normal.cjs
+          node tests/check-app-native-production-target.cjs
+          node tests/check-app-native-production-registration-evidence.cjs
+          node tests/check-d1-phase38-route-contract.cjs
