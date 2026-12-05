@@ -46,6 +46,7 @@ jobs:
     concurrency:
       group: app-native-business-stage
       cancel-in-progress: false
+      queue: max
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

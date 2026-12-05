@@ -84,7 +84,7 @@ async function main(){
  const validToken=x=>/^\S{20,500}$/.test(x||'');
  need(e.GITHUB_ACTIONS==='true'&&e.GITHUB_REPOSITORY===repo&&e.GITHUB_REF==='refs/heads/main'&&e.GITHUB_EVENT_NAME==='workflow_dispatch'&&e.GITHUB_ACTOR_ID==='357278270'&&e.GITHUB_RUN_ATTEMPT==='1'&&/^[a-f0-9]{40}$/.test(sha||'')&&e.ZS_STANDARD_EXPECTED_SHA===sha&&e.ZS_STANDARD_FREE_CONFIRMED==='true'&&e.ZS_STANDARD_SCOPE_CONFIRMED==='true'&&e.ZS_APP_STAGE_ACCOUNT_ID===ACCOUNT,'AUTHORIZATION');
  const meta=e.ZS_STAGE_STANDARD_METADATA_TOKEN, editor=e.ZS_STAGE_STANDARD_EDITOR_TOKEN, zone=e.ZS_STAGE_STANDARD_ZONE_TOKEN;
- need([meta,editor,zone,e.ZS_APP_STAGE_ANALYTICS_TOKEN,e.GITHUB_TOKEN].every(validToken)&&new Set([meta,editor,zone]).size===3,'CONFIG');
+ need([meta,editor,zone,e.ZS_APP_STAGE_ANALYTICS_TOKEN,e.GITHUB_TOKEN].every(validToken)&&editor!==meta&&editor!==zone,'CONFIG');
  const {execFileSync}=require('node:child_process');
  const proveMain=()=>{try{return execFileSync('git',['ls-remote','origin','refs/heads/main'],{encoding:'utf8',timeout:10000,stdio:['ignore','pipe','ignore']}).trim()===sha+'\trefs/heads/main'}catch{return false}};
  need(proveMain(),'MAIN_CHANGED');
@@ -97,7 +97,7 @@ async function main(){
  const oneManual=async()=>{
   const r=await fetch('https://api.github.com/repos/'+repo+'/actions/workflows/stage-standard-retained-gen93.yml/runs?event=workflow_dispatch&per_page=100',{headers:{authorization:'Bearer '+e.GITHUB_TOKEN,accept:'application/vnd.github+json'},redirect:'error',signal:AbortSignal.timeout(15000)});
   need(r.ok,'RUN_HISTORY');const b=await r.json();
-  need(b.total_count===1&&b.workflow_runs?.length===1&&b.workflow_runs[0].id===runId&&b.workflow_runs[0].head_sha===sha&&b.workflow_runs[0].run_attempt===1,'RUN_HISTORY');
+  need(b.total_count===1&&b.workflow_runs?.length===1&&b.workflow_runs[0].id===runId&&b.workflow_runs[0].head_sha===sha&&b.workflow_runs[0].run_attempt===1&&b.workflow_runs[0].head_branch==='main'&&b.workflow_runs[0].event==='workflow_dispatch','RUN_HISTORY');
  };
  await oneManual();
  let calls=0, attempted=false, zonesCount=0;
@@ -124,4 +124,4 @@ async function main(){
  console.log('STANDARD_RETAINED_RESULT '+JSON.stringify({...result,managementCalls:calls}));
 }
 module.exports={retained,routeProof,ACCOUNT,SEED,Z};
-if(require.main===module)main().catch(e=>{console.error(/^STANDARD_RETAINED_[A-Z_]+$/.test(e?.message||'')?e.message:'STANDARD_RETAINED_STOP');process.exitCode=1});
+if(require.main===module)main().catch(e=>{console.error(/^(?:STANDARD_RETAINED|STANDARD_DEPLOY_PROBE|ZS_APP_STAGE_QUOTA_PREFLIGHT|PRODUCTION_INIT_PREFLIGHT_NO_GO|PRODUCTION_INIT_PACKAGE_NO_GO|PRODUCTION_INIT_TRANSPORT_NO_GO)_[A-Z_]+$/.test(e?.message||'')?e.message:'STANDARD_RETAINED_STOP');process.exitCode=1});
