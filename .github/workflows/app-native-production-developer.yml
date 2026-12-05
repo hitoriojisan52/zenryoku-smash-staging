@@ -3,6 +3,8 @@ on:
   pull_request:
     branches: [main]
     paths:
+      - 'd1-staging/app-native/shared-role-state-candidate.sql'
+      - 'tests/check-shared-role-state-candidate.cjs'
       - 'scripts/app-native-production-developer.cjs'
       - 'scripts/app-native-production-developer-package.cjs'
       - 'tests/check-app-native-production-developer-package.cjs'
@@ -25,6 +27,7 @@ jobs:
           node-version: '22'
       - name: Isolated owner enrollment and existing production protections
         run: |
+          node tests/check-shared-role-state-candidate.cjs
           node tests/check-app-native-production-developer.cjs
           node tests/check-app-native-production-normal.cjs
           node tests/check-app-native-production-target.cjs

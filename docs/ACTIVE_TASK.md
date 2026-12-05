@@ -1,6 +1,6 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
-- **PROD-RESUME-20261202 GEN138** — #517。GEN136非公開通常版5コード/headers完成7443951137、限定初期開発者登録承認7443992603/7320670924。GEN137 PR969/main b8f3ba30…・専用登録/架空CI5/5・Drive保全、統合後ブラウザ既存警告fixture失敗2回（7444193407）。GEN138はcloseイベント完了を待つfixture修正と限定版単一bundle/strict inherit既存6secret/keep_assets worker-first/版のみPOST・厳密readback/閉鎖状態のみ元版復元contractをoffline検証。live実行器・通常quota/NO_DATA/排他/単回permit・独立評価/配備/本人実機/再閉鎖未完。既存5/旧3版・60表/初期登録保護、初期化/一般公開/通常業務/旧LINE/外部送信/Cron/実残高/secret削除禁止。
+- **PROD-RESUME-20261202 GEN141 / 共通パスフレーズ権限切替** — #517 最新承認7444837096。GEN136本番非公開Version5/初期登録/60表保護、GEN137–140専用登録方式/draft PR971保留（7444567091、旧実行器安全停止維持）。共通方式の設計とoffline状態分離候補は [SHARED_ROLE_AUTHORITY_20261206.md](SHARED_ROLE_AUTHORITY_20261206.md)。通常アプリの本人認証・共通秘密・監査/最終管理者/退会・MySmash等の保護を維持し、全導線実装/検証後に通常版移行を計画。本番公開・実データ操作・旧LINE/47 API切替・秘密変更は未承認。
 
 ## 作業再開・索引の利用
 GitHubを正本とし、最新main・関連Issue/PR・CI/配備・独立保全を照合。状態は固定版時点であり完了扱いしない。肥大化した旧索引（全33,161文字・全作業の詳細・GEN24〜128等）は[変更前mainの固定版](https://github.com/hitoriojisan52/zenryoku-smash-staging/blob/60aec42399da0e7cbf5dd19047f96561f3885519/docs/ACTIVE_TASK.md)に完全保持。以下は再開用の名称/関連番号索引のみ。各案件の詳細は固定版から復元し、最新承認を確認。
