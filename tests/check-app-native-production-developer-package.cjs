@@ -17,7 +17,7 @@ const root=path.resolve(__dirname,'..'),input={revision:'a'.repeat(40),accountId
   const prior={id:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaab',deploymentId:'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',number:5,latest:true,active:true,publicEnabled:false,previewEnabled:false,otherRoutesEmpty:true,cronEmpty:true,codeVerified:true,headersExactMatch:true,registrationPreserved:true,observedAt:now,versionBindings:old,settings:{bindings:old,compatibility_date:'2026-11-24'},secrets:old.filter(x=>x.type==='secret_text')};
   const ctx={input,prior,pack,from:now,until:now+1800000,clock,versionPin:versionHash(prior.id),deploymentPin:deploymentCommitment(prior.deploymentId)};
   const req=prepareLimitedVersion(ctx),id='cccccccc-cccc-cccc-cccc-cccccccccccc';
-  assert.equal(req.method,'POST');assert.match(req.path,/\/versions\?bindings_inherit=strict$/);assert.equal(req.metadata.keep_assets,true);assert.deepEqual(req.metadata.assets.config,pdfConfig);
+  assert.equal(req.method,'POST');assert.match(req.path,/\/versions\?bindings_inherit=strict$/);assert.equal(req.metadata.keep_assets,true);assert.equal(Object.hasOwn(req.metadata,'logpush'),false);assert.deepEqual(req.metadata.assets.config,pdfConfig);
   assert.deepEqual(req.metadata.bindings.filter(b=>b.type==='inherit').map(b=>b.name).sort(),secretNames);
   assert.equal(req.metadata.bindings.filter(b=>b.type==='secret_text').length,0);assert.equal(req.metadata.bindings.find(b=>b.name==='ZS_APP_PRODUCTION_RELEASE_ENABLED').text,'false');
   const form=await new Response(req.form).formData();assert.deepEqual(JSON.parse(await form.get('metadata').text()),req.metadata);assert.equal(await form.get(moduleName).text(),pack.modules[moduleName]);

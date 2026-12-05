@@ -54,7 +54,7 @@ function prepareLimitedVersion({input,prior,pack,from,until,clock=Date.now,versi
  const bindings=[{name:'APP_NATIVE_BFF_DB',type:'d1',id:t.databaseId},{name:'APP_NATIVE_PDF_ASSETS',type:'assets'},...Object.entries(plain).map(([name,text])=>({name,type:'plain_text',text})),...secretNames.map(name=>({name,type:'inherit',old_name:name})),{name:'ZS_APP_PROD_DEV_RATE',type:'ratelimit',namespace_id:'51702',simple:{limit:20,period:60}}];
  if(new Set(bindings.map(b=>b.name)).size!==bindings.length||bindings.some(b=>b.type==='secret_text'))stop('BINDING_SCOPE');
  const tag='zs-developer-closed-'+sha(pack.digest+'\n'+from+'\n'+until).slice(0,40);
- const metadata={main_module:moduleName,compatibility_date:'2026-11-24',compatibility_flags:[],observability:{enabled:false},logpush:false,cache_options:{enabled:false},keep_assets:true,assets:{config:pdfConfig},bindings,annotations:{'workers/tag':tag}};
+ const metadata={main_module:moduleName,compatibility_date:'2026-11-24',compatibility_flags:[],observability:{enabled:false},cache_options:{enabled:false},keep_assets:true,assets:{config:pdfConfig},bindings,annotations:{'workers/tag':tag}};
  const form=new FormData();form.append('metadata',new Blob([JSON.stringify(metadata)],{type:'application/json'}),'metadata.json');form.append(moduleName,new Blob([pack.modules[moduleName]],{type:'application/javascript+module'}),moduleName);
  return {method:'POST',path:'workers/scripts/'+spec.worker+'/versions?bindings_inherit=strict',form,metadata,tag,expected:bindings.map(b=>b.type==='inherit'?{name:b.name,type:'secret_text'}:b),from,until,priorId:prior.id,priorDeploymentId:prior.deploymentId,packageDigest:pack.digest,revision:t.revision,releaseAllowed:false,deploymentAllowed:false};
 }
@@ -86,4 +86,4 @@ function deploymentRequest({phase,priorId,limitedId,activeId,publicEnabled,previ
  if(phase==='restore'&&activeId===limitedId)return {method:'POST',path:'workers/scripts/'+spec.worker+'/deployments',body:{strategy:'percentage',versions:[{version_id:priorId,percentage:100}]}};
  stop('DEPLOYMENT');
 }
-module.exports={materializeDeveloperBundle,prepareLimitedVersion,verifyLimitedVersion,deploymentRequest,moduleName,secretNames};
+module.exports={materializeDeveloperBundle,prepareLimitedVersion,verifyLimitedVersion,deploymentRequest,moduleName,secretNames,normalized};
