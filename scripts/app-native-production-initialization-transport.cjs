@@ -546,9 +546,9 @@ function createTransport(env,mode,{fetcher=fetch,proveMain,authorizeMutation,rea
   const standard=standardWitness!==undefined;
   if(standard&&(versionWitness!==undefined||activationWitness!==undefined))fail('PUBLICATION_SCOPE');
   const standardProof=deploymentHash=>({pack,seed,revision:c.revision,targetHash,versionHash:versionHash(versionId),retainedVersionHash:standardWitness?.retainedVersionHash,deploymentHash,runId:standardWitness?.runId,publicationRecordId:standardWitness?.publicationRecordId,closureRecordId:standardWitness?.closureRecordId});
-  if(standard){verifyStandardDeploymentWitness(standardWitness,standardProof(standardWitness.deploymentHash));verifyCombinedQuota(quota,now());}
+  if(standard)verifyStandardDeploymentWitness(standardWitness,standardProof(standardWitness.deploymentHash));
   else verifyVersionWitness(versionWitness,{pack,revision:c.revision,targetHash,versionId,seed,runId:versionWitness?.runId});
-  const verifyQ=()=>verifyOperationQuota(quota,now(),{operation:'publish-initialization',revision:c.revision,targetHash});
+  const verifyQ=()=>standard?verifyStandardInitialQuota(quota,now(),{operation:'standard-publication',revision:c.revision,targetHash}):verifyOperationQuota(quota,now(),{operation:'publish-initialization',revision:c.revision,targetHash});
   assertInitializationWindow(pack,now(),'publish');verifyQ();
   const exact=async expectPublic=>{
    const s=await exactPackage(pack,standard);

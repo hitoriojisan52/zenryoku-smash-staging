@@ -1,6 +1,6 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
-- **PROD-RESUME-20261202 GEN101（初回標準NO_DATA専用読取・非公開候補）** — #517 承認7432425907、基準6cf13565、専用 `fix/prod-standard-initial-quota-gen101`。GEN100 run47481753652の実読取成功/両NO_DATA、旧permit退役。別operationの初回限定proof、既存閉鎖・残存#2/空Pages/通常実測/固定bounded schema/REST余裕/排他/最新main/単回permit、NO_DATAを0扱いしない。新規選択肢は読取専用のみ、標準mutation dispatch未解禁、公開NO_DATA結合は未完成、実行未実施。初期化窓前停止、既存通常/旧例外不変。[仕様](APP_NATIVE_PRODUCTION_STANDARD_GEN97.md)。
+- **PROD-RESUME-20261202 GEN101（初回標準NO_DATA専用読取・非公開候補）** — #517 承認7432425907、基準6cf13565、専用 `fix/prod-standard-initial-quota-gen101`。GEN100 run47481753652の実読取成功/両NO_DATA、旧permit退役。別operationの初回限定proof、既存閉鎖・残存#2/空Pages/通常実測/固定bounded schema/REST余裕/排他/最新main/単回permit、NO_DATAを0扱いしない。新規選択肢は読取専用のみ、標準mutation dispatch未解禁、限定公開の標準専用proof候補も追加、保護閉鎖不変、実行未実施。初期化窓前停止、既存通常/旧例外不変。[仕様](APP_NATIVE_PRODUCTION_STANDARD_GEN97.md)。
 
 - **PROD-RESUME-20261202 GEN99（#943 非時限の現況確認候補）** — GEN98 head `1dce322f`、同一専用branch。既存retained GET・通常quota/NO_DATA・bounded schemaの読取専用化。ユーザー即時対応可能報告あり（現在の会話限定、実本番個別承認とは別）。時限permit/初期化窓を開始せず、現況読取の新個別permit/実行は未承認・未実施。新標準mutationのmanual選択肢を未公開に戻し、新規公開は読取専用経路のみ。CI/独立保全/統合判断は別判定。旧空Worker前提preflight再送なし。[仕様](APP_NATIVE_PRODUCTION_STANDARD_GEN97.md)。
 

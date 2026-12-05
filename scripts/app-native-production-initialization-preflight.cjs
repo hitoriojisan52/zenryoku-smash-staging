@@ -87,7 +87,7 @@ async function collectInitialWorkerQuota({env,target,operation,guard,proveMain,r
 // GEN101: separate initial-standard proof, not a normal quota result and
 // never accepted by verifyCombinedQuota or the older operation exception.
 const standardInitialProofs=new WeakMap();
-const standardInitialScopes=new Set(['standard-initial-read-evidence','standard-closed-upload']);
+const standardInitialScopes=new Set(['standard-initial-read-evidence','standard-closed-upload','standard-publication']);
 function verifyStandardInitialQuota(q,now,scope){
  const p=q&&standardInitialProofs.get(q);
  if(!p)return verifyCombinedQuota(q,now);
@@ -108,8 +108,8 @@ async function collectStandardInitialQuota({env,target,operation,guard,proveMain
  const {targetHash:confirmedTarget,schemaDigest,collectInitialQuotaEvidence}=require('./app-native-production-initialization-evidence.cjs');
  const {plannedInitialBudget}=require('./app-native-production-init-budget.cjs');
  const revision=env?.GITHUB_SHA,account=env?.ZS_APP_PROD_ACCOUNT_ID;
- const permitOperation=operation;
- const approval=operation==='standard-initial-read-evidence'?'production-initialization-read-evidence':'production-initialization-deploy';
+ const permitOperation=operation==='standard-publication'?'publish-initialization':operation;
+ const approval=operation==='standard-initial-read-evidence'?'production-initialization-read-evidence':operation==='standard-publication'?'production-initialization-publish':'production-initialization-deploy';
  const verify=operation==='standard-initial-read-evidence'?guard?.verifyInitialRead:guard?.verify;
  if(!standardInitialScopes.has(operation)||env?.ZS_APP_PROD_INITIALIZATION_APPROVAL!==approval||env.GITHUB_ACTOR_ID!=='357278270'||env.GITHUB_ACTOR!=='hitoriojisan52'||env.GITHUB_REPOSITORY!=='hitoriojisan52/zenryoku-smash-staging'||env.GITHUB_EVENT_NAME!=='workflow_dispatch'||env.GITHUB_REF!=='refs/heads/main'||env.GITHUB_RUN_ATTEMPT!=='1'||!/^[a-f0-9]{40}$/.test(revision||'')||revision!==env.ZS_APP_PROD_EXPECTED_SHA||env.ZS_APP_PROD_FREE_CONFIRMED!=='true'||env.ZS_APP_PROD_SCOPE_CONFIRMED!=='true'||target?.accountId!==account||targetCommitment(target)!==confirmedTarget||plan?.digest!==schemaDigest||[verify,proveMain,inspectIsolation,fetcher,clock].some(f=>typeof f!=='function'))fail('STANDARD_INITIAL_SCOPE');
  const budget=plannedInitialBudget();
@@ -120,7 +120,7 @@ async function collectStandardInitialQuota({env,target,operation,guard,proveMain
  // the complete empty Pages check performed by the same one-shot adapter.
  const s=await inspectIsolation();
  if(s?.workerId!==target.workerId||s.databaseId!==target.databaseId||s.publicEnabled!==false||s.previewEnabled!==false||s.routesEmpty!==true||s.cronEmpty!==true||s.empty!==false||
-    (s.evidence!=='standard-retained-candidate'||s.worker?.deployed_on!==null))fail('STANDARD_INITIAL_SURFACE');
+    (operation==='standard-publication'?(!s.settings||!Array.isArray(s.secrets)):s.evidence!=='standard-retained-candidate'||s.worker?.deployed_on!==null))fail('STANDARD_INITIAL_SURFACE');
  await assertScope();
  const q=await collectInitialQuotaEvidence({account,token:env.ZS_APP_PROD_ANALYTICS_TOKEN,fetcher,clock});
  await assertScope();

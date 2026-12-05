@@ -4,7 +4,7 @@
 // caller must acquire the private target and independent LINE/receipt evidence.
 const {createExecutionGuard,targetCommitment,readVersionWitnessRecord,readActivationWitnessRecord}=require('./app-native-production-initialization-execution.cjs');
 const {validateProductionTarget,spec,prepareInitialIdentity}=require('./app-native-production-target.cjs');
-const {createTransport,buildClosedVersionRequest,verifySingleVersionInventory,resolveInitialVersion,verifyRetainedStandardInventory,versionHash}=require('./app-native-production-initialization-transport.cjs');
+const {createTransport,buildClosedVersionRequest,verifySingleVersionInventory,resolveInitialVersion,verifyRetainedStandardInventory,verifyStandardDeploymentList,versionHash}=require('./app-native-production-initialization-transport.cjs');
 const {createReadOnlyFetch,verifyEmptyPages}=require('./app-native-production-initialization-inspect.cjs');
 const {collectQuota,verifyCombinedQuota,verifyOperationQuota,verifyStandardInitialQuota,collectStandardInitialQuota,collectInitialWorkerQuota,createInitialWorkerSchemaInspector,createSchemaInspector,prepareClosedDeployment}=require('./app-native-production-initialization-preflight.cjs');
 const {buildPlan}=require('./app-native-production-schema.cjs');
@@ -92,6 +92,43 @@ function verifyPrivateInputs({env,privateTarget,expectedTarget,ownerLineUserId,l
  if(!/^U[0-9a-f]{32}$/i.test(ownerLineUserId||'')||!/^\S{16,128}$/.test(lineSecret||'')||!/^[A-Za-z0-9_-]{43,128}$/.test(seed||'')||seed===lineSecret||!/^\S{20,500}$/.test(env.ZS_APP_PROD_ANALYTICS_TOKEN||''))fail('PRIVATE_CONFIG');
  return commitment;
 }
+// Shared standard-only management cap. Ordinary and protective closure
+// operations are unaffected. A missing rate sample cannot authorize SQL
+// or the single mutation. Never infer a D1 or Worker daily usage counter.
+function createStandardManagementFetch({fetcher,bootstrap,clock,requireSqlReserve}){
+ const {parseLimits}=require('./app-native-production-version-reset.cjs');
+ let managementCalls=0,lastRate=null;
+ return async(url,o)=>{
+  if(typeof url!=='string'||!url.startsWith('https://api.cloudflare.com/client/v4/'))return fetcher(url,o);
+  if(url.endsWith('/graphql'))return fetcher(url,o);
+  if(++managementCalls>60)fail('STANDARD_MANAGEMENT_BUDGET');
+  const credential=o.headers?.authorization;
+  if(o.method==='PUT'||o.method==='PATCH'||o.method==='POST'&&url.endsWith('/query')&&requireSqlReserve){
+   const age=clock()-(lastRate?.at??-Infinity);
+   if(credential!=='Bearer '+bootstrap||!lastRate||age<0||age>30000||[...lastRate.limits.values()].some(v=>v.t*1000<=age||v.r<60-managementCalls+11))fail('STANDARD_MANAGEMENT_RESERVE');
+   lastRate=null;
+  }else if(credential==='Bearer '+bootstrap)lastRate=null;
+  const at=clock(),res=await fetcher(url,o),raw=res?.headers?.get('ratelimit'),policyRaw=res?.headers?.get('ratelimit-policy');
+  if(raw!=null){
+   const limits=parseLimits(raw,['r','t']);
+   if([...limits.values()].some(v=>v.r<60-managementCalls+10))fail('STANDARD_MANAGEMENT_RESERVE');
+   if(policyRaw!=null){
+    const policy=parseLimits(policyRaw,['q','w']);
+    if(policy.size!==limits.size||[...limits].some(([k,v])=>!policy.has(k)||policy.get(k).q<=0||policy.get(k).w<=0||v.r>policy.get(k).q||v.t>policy.get(k).w))fail('STANDARD_MANAGEMENT_RESERVE');
+   }
+   if(credential==='Bearer '+bootstrap&&o.method==='GET'&&res.ok===true&&res.redirected===false)lastRate={at,limits};
+  }
+  return res;
+ };
+}
+async function refreshStandardRateTarget({gate,target,token,deployed}){
+ const url='https://api.cloudflare.com/client/v4/accounts/'+target.accountId+'/workers/workers?page=1&per_page=100';
+ const r=await gate.read(url,{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+token,accept:'application/json'},signal:AbortSignal.timeout(15000)});
+ const b=await r.json(),w=b?.result?.[0],i=b?.result_info;
+ if(r.ok!==true||r.redirected!==false||b?.success!==true||b.result?.length!==1||i?.page!==1||i.count!==1||i.total_count!==1||w?.id!==target.workerId||w.name!==spec.worker||(deployed?typeof w.deployed_on!=='string'||!Number.isFinite(Date.parse(w.deployed_on)):w.deployed_on!==null)||w.subdomain?.enabled!==false||w.subdomain?.previews_enabled!==false)fail('STANDARD_TARGET');
+ if(typeof r.headers?.get('ratelimit')!=='string')fail('STANDARD_MANAGEMENT_RESERVE');
+ return true;
+}
 function createExecutor(operation,{env,event,privateTarget,expectedTarget,ownerLineUserId,lineSecret,seed,read,proveMain,verifyLine,verifyReceipt,retainedPin,fetcher=fetch,githubFetcher=fetch,clock=Date.now,report=()=>{}}={},confirmed=false){
  const versionOnly=operation==='closed-version-create',initialStandardRead=operation==='standard-initial-read-evidence',standardRead=initialStandardRead||operation==='standard-read-evidence',standard=standardRead||operation==='standard-closed-upload';
  if(initialStandardRead&&!confirmed)fail('CONFIRMED_SCOPE');
@@ -122,31 +159,8 @@ function createExecutor(operation,{env,event,privateTarget,expectedTarget,ownerL
  return async()=>{
   if(attempted)fail('REPEAT_NO_RETRY');attempted=true;
   const guard=await createExecutionGuard({env,event,proveMain,fetcher:githubFetcher,clock});
-  const rawFetch=fetcher;
-  let managementCalls=0,lastRate=null;
   const bootstrap=env.ZS_APP_PROD_BOOTSTRAP_TOKEN;
-  if(standard){
-   const {parseLimits}=require('./app-native-production-version-reset.cjs');
-   fetcher=async(url,o)=>{
-    if(typeof url!=='string'||!url.startsWith('https://api.cloudflare.com/client/v4/'))return rawFetch(url,o);
-    if(url.endsWith('/graphql'))return rawFetch(url,o);
-    if(++managementCalls>60)fail('STANDARD_MANAGEMENT_BUDGET');
-    const credential=o.headers?.authorization;
-    if(o.method==='PUT'||o.method==='POST'&&url.endsWith('/query')&&confirmed&&standard){
-     const age=clock()-(lastRate?.at??-Infinity);
-     if(credential!=='Bearer '+bootstrap||!lastRate||age<0||age>30000||[...lastRate.limits.values()].some(v=>v.t*1000<=age||v.r<60-managementCalls+11))fail('STANDARD_MANAGEMENT_RESERVE');
-     lastRate=null;
-    }else if(credential==='Bearer '+bootstrap)lastRate=null;
-    const at=clock(),res=await rawFetch(url,o);
-    const raw=res?.headers?.get('ratelimit');
-    if(raw!=null){
-     const limits=parseLimits(raw,['r','t']);
-     if([...limits.values()].some(v=>v.r<60-managementCalls+10))fail('STANDARD_MANAGEMENT_RESERVE');
-     if(credential==='Bearer '+bootstrap&&o.method==='GET')lastRate={at,limits};
-    }
-    return res;
-   };
-  }
+  if(standard)fetcher=createStandardManagementFetch({fetcher,bootstrap,clock,requireSqlReserve:confirmed});
   if(confirmed){
    const prepared=await require('./app-native-production-metadata.cjs').supplyVersionInputs({env,read,proveMain,fetcher,githubFetcher,
     verifyPreparation:()=>guard.verifyPreparation({operation,targetHash:confirmedInfrastructureHash})});
@@ -218,7 +232,7 @@ function createExecutor(operation,{env,event,privateTarget,expectedTarget,ownerL
   };
   const transport=createTransport(env,standard?'standard':versionOnly?'version':'deploy',{fetcher:scopedFetch,proveMain,now:clock,report,authorizeMutation:async a=>{
    if(standardRead||a.operation!==operation||targetCommitment(a.target)!==targetHash)fail('MUTATION_SCOPE');
-   if(standard)await guard.verifyStandardReadiness({target});
+   if(standard){await guard.verifyStandardReadiness({target});if(confirmed)await refreshStandardRateTarget({gate,target,token:bootstrap,deployed:false});}
    await guard.consume(witness);authorized=true;return true;
   }});
   const checkedSurface=async()=>{
@@ -236,9 +250,8 @@ function createExecutor(operation,{env,event,privateTarget,expectedTarget,ownerL
    const readBatch=async(url,o)=>{
     // Refresh an explicit same-token management-rate sample immediately
     // before each fixed SQL batch. Missing headers never authorize SQL.
-    const r=await gate.read(accountRoot+'/workers/workers?page=1&per_page=100',{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+bootstrap,accept:'application/json'},signal:AbortSignal.timeout(15000)});
-    const b=await r.json(),w=b?.result?.[0],i=b?.result_info;
-    if(r.ok!==true||r.redirected!==false||b?.success!==true||b.result?.length!==1||i?.page!==1||i.count!==1||i.total_count!==1||w?.id!==target.workerId||w.name!==spec.worker||w.deployed_on!==null||w.subdomain?.enabled!==false||w.subdomain?.previews_enabled!==false)fail('STANDARD_TARGET');
+    await refreshStandardRateTarget({gate,target,token:bootstrap,deployed:false});
+    verifyStandardInitialQuota(standardQuota,clock(),quotaScope);
     return fetcher(url,o);
    };
    const result=await require('./app-native-production-initialization-evidence.cjs').createBoundedTargetInspector({plan,target,token:bootstrap,fetcher:readBatch,clock,assertScope})();
@@ -249,7 +262,8 @@ function createExecutor(operation,{env,event,privateTarget,expectedTarget,ownerL
   if(standardRead){
    // No mutation permit, owner readiness, publication record or deployed
    // initialization window. Same target/package/retained evidence, fresh
-   // strict metrics; NO_DATA is reported but does not authorize even SQL.
+   // strict metrics by default; only the new initial-read permit enables
+   // the explicitly scoped bounded inspection with typed NO_DATA.
    const retained=await retainedInspection();
    if(retained.before.workerId!==target.workerId||retained.before.databaseId!==target.databaseId)fail('STANDARD_TARGET');
    const line=await verifyLine({target:input});
@@ -265,6 +279,7 @@ function createExecutor(operation,{env,event,privateTarget,expectedTarget,ownerL
    standardQuota=initialStandardRead?q:{d1:q.d1,worker:q.worker};verifyStandardInitialQuota(standardQuota,clock(),quotaScope);
    const schema=await standardInspect({quota:q.d1,databaseId:target.databaseId});
    if(schema?.state!=='verified')fail('SCHEMA_TARGET_UNVERIFIED');
+   if(initialStandardRead)await retainedInspection();
    await verifyScope();verifyStandardInitialQuota(standardQuota,clock(),quotaScope);
    return {...common,state:initialStandardRead?'standard-initial-read-evidence-verified':'standard-read-evidence-verified',currentSchemaVerified:true,currentBusinessRowsVerified:true,...(initialStandardRead?{rowsRead:schema.rowsRead,initialBudgetVerified:true}:{})};
   }
@@ -414,6 +429,7 @@ function createLaterExecutor(operation,{env,event,read,proveMain,fetcher=fetch,g
    const args={env,event,targetHash:confirmedInfrastructureHash,fetcher:githubFetcher,clock};
    if(pub||replace){activationWitness=await readActivationWitnessRecord(args);witness=activationWitness.kind==='zs-prod-standard-closed-deployment-witness-v1'?activationWitness:activationWitness.versionWitness}
    else witness=await readVersionWitnessRecord(args);
+   if(pub&&activationWitness?.kind==='zs-prod-standard-closed-deployment-witness-v1')fetcher=createStandardManagementFetch({fetcher,bootstrap:env.ZS_APP_PROD_BOOTSTRAP_TOKEN,clock,requireSqlReserve:true});
    const remaining=witness.window.until-Math.floor(clock()/1000);
    if(!replace&&(remaining<(pub?900:1200)||Math.floor(clock()/1000)<witness.window.from))fail('WINDOW_TOO_SHORT');
    const prepared=await require('./app-native-production-metadata.cjs').supplyVersionInputs({env,read,proveMain,fetcher,githubFetcher,state:pub||replace?'closed-deployed':'undeployed',
@@ -448,6 +464,8 @@ function createLaterExecutor(operation,{env,event,read,proveMain,fetcher=fetch,g
   else verifyVersionWitness(witness,{pack,revision:env.GITHUB_SHA,targetHash,versionId,seed,runId:witness.runId});
   if(!await proveMain(env.GITHUB_SHA))fail('MAIN_CHANGED');
   let q;
+  const quotaScope={operation:standard?'standard-publication':operation,revision:env.GITHUB_SHA,targetHash};
+  const verifyQ=()=>standard?verifyStandardInitialQuota(q,clock(),quotaScope):verifyOperationQuota(q,clock(),quotaScope);
   if(!replace){
    if(standard)await verifyEmptyPages({account:target.accountId,token:env.ZS_APP_PROD_BOOTSTRAP_TOKEN,fetcher:gate.read});
    q=confirmed&&!standard?await collectInitialWorkerQuota({env,target,operation,guard,proveMain,fetcher:gate.read,clock,readSurface:async()=>{
@@ -455,20 +473,41 @@ function createLaterExecutor(operation,{env,event,read,proveMain,fetcher=fetch,g
     // exception is minted; actual mutation uses its existing scoped transport.
     const probe=createTransport(env,pub?'publish':'activate',{fetcher:async(url,o)=>{if(o?.method!=='GET'||o.body!==undefined)fail('HTTP_SCOPE');return gate.read(url,o)},proveMain,now:clock,report,authorizeMutation:async()=>false});
     return probe.surface(pub?null:versionId,pub?undefined:witness.predecessorVersionHash);
+   }}):standard&&confirmed?await collectStandardInitialQuota({env,target,operation:'standard-publication',guard,proveMain,fetcher:gate.read,clock,plan,inspectIsolation:async()=>{
+    // Authenticate and read the deployed artifact, exact two-version
+    // inventory and sole active deployment before any exceptional SQL.
+    const readOptions={method:'GET',redirect:'manual',headers:{authorization:'Bearer '+env.ZS_APP_PROD_BOOTSTRAP_TOKEN,accept:'application/json'},signal:AbortSignal.timeout(15000)};
+    const probe=createTransport(env,'publish',{fetcher:async(url,o)=>{
+     if(o?.method!=='GET'||o.body!==undefined)fail('HTTP_SCOPE');
+     if(url===script+'/content/v2')return fetcher(url,o);
+     return gate.read(url,o);
+    },proveMain,now:clock,report,authorizeMutation:async()=>false});
+    const s=await probe.exactPackage(pack,true);
+    const inv=await gate.read(versions+'?page=1&per_page=100',readOptions);
+    if(inv?.ok!==true||inv.redirected!==false||verifyRetainedStandardInventory(await inv.json(),witness.retainedVersionHash,true).fresh!==versionId)fail('VERSION_INVENTORY');
+    const resp=await fetcher(script+'/deployments',readOptions);
+    if(resp?.ok!==true||resp.redirected!==false)fail('DEPLOYMENT_PROOF');
+    const d=verifyStandardDeploymentList(await resp.json(),versionId);
+    verifyStandardDeploymentWitness(witness,standardProof(deploymentCommitment(d.id)));
+    return s;
    }}):await collectQuota({account:target.accountId,token:env.ZS_APP_PROD_ANALYTICS_TOKEN,fetcher:gate.read,clock});
-   verifyOperationQuota(q,clock(),{operation,revision:env.GITHUB_SHA,targetHash});
+   verifyQ();
    const publicationAuthorization=pub?await guard.verifyPublicationSchema({target}):undefined;
    const initial=confirmed&&!standard; // existing special operation remains unchanged
    if(standard&&confirmed){
-    const assertScope=async()=>{verifyCombinedQuota(q,clock());await guard.verify(scope);verifyCombinedQuota(q,clock());return true};
-    const r=await require('./app-native-production-initialization-evidence.cjs').createBoundedTargetInspector({plan,target,token:env.ZS_APP_PROD_BOOTSTRAP_TOKEN,fetcher,clock,assertScope})();
+    const assertScope=async()=>{verifyQ();await guard.verify(scope);verifyQ();assertInitializationWindow(pack,clock(),'publish');return true};
+    const readBatch=async(url,o)=>{
+     await refreshStandardRateTarget({gate,target,token:env.ZS_APP_PROD_BOOTSTRAP_TOKEN,deployed:true});
+     verifyQ();assertInitializationWindow(pack,clock(),'publish');return fetcher(url,o);
+    };
+    const r=await require('./app-native-production-initialization-evidence.cjs').createBoundedTargetInspector({plan,target,token:env.ZS_APP_PROD_BOOTSTRAP_TOKEN,fetcher:readBatch,clock,assertScope})();
     if(r.currentSchemaVerified!==true||r.currentBusinessRowsVerified!==true||r.rowsWritten!==0||r.rowsRead>2048)fail('SCHEMA');
     report('READ_METRICS',{reads:r.rowsRead,writes:0});
    }else{
     const inspector=initial?createInitialWorkerSchemaInspector({env,target,operation,guard,proveMain,plan,fetcher,clock,report}):createSchemaInspector({env,fetcher:gate.read,proveMain,clock,report,plan,publicationAuthorization});
     if((await inspector({quota:q.d1,databaseId:target.databaseId,...(initial?{initialQuota:q}:{})}))?.state!=='verified')fail('SCHEMA');
    }
-   report('PREFLIGHT_VERIFIED',{d1Reads:q.d1.rowsRead,d1Writes:q.d1.rowsWritten,workerRequests:q.worker.requests,workerState:q.worker.state||'observed'});
+   report('PREFLIGHT_VERIFIED',{d1Reads:q.d1.rowsRead,d1Writes:q.d1.rowsWritten,workerRequests:q.worker.requests,workerState:q.worker.state||'observed',...(standard?{d1State:q.d1.state||'observed'}:{})});
   }
   let authorized=false,mutationAttempted=false,versionRead=false,contentReads=0,deploymentReads=0;
   const exactBody=JSON.stringify({strategy:'percentage',versions:[{version_id:versionId,percentage:100}]}),patchBody=JSON.stringify({subdomain:{enabled:true,previews_enabled:false}});
@@ -505,7 +544,7 @@ function createLaterExecutor(operation,{env,event,read,proveMain,fetcher=fetch,g
   };
   const transport=createTransport(env,pub?'publish':replace?'close':'activate',{fetcher:scopedFetch,proveMain,now:clock,report,authorizeMutation:async a=>{
    if(a.operation!==operation||targetCommitment(a.target)!==targetHash)fail('MUTATION_SCOPE');
-   if(pub)await guard.verifyClosureReadiness({recordId:closureRecord,target,until});
+   if(pub){await guard.verifyClosureReadiness({recordId:closureRecord,target,until});if(standard&&confirmed)await refreshStandardRateTarget({gate,target,token:env.ZS_APP_PROD_BOOTSTRAP_TOKEN,deployed:true});}
    await guard.consume(scope);authorized=true;return true;
   }});
   if(pub){

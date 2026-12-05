@@ -29,3 +29,6 @@ GEN98までの実装は本番の固定残存版/配備0/通常quota実測を時�
 
 ## GEN101 — 初回標準方式専用NO_DATA対策 第1段階
 承認 #517 7432425907 / GEN100 run47481753652: retained #2・閉鎖・空Pages・metadata確認成功、両NO_DATA、SQL未実行。新規 `standard-initial-read-evidence` は旧run6の再送ではなく別個の操作/permit。通常 `standard-read-evidence`、legacy例外、通常運用gateを変更しない。真正NO_DATAを別型・同一UTC日・5分鮮度のoperation/target/revision-bound WeakMap proofに限定、計画予算（50k read/2k write/1k Worker requests未満）・隔離/最新main/本人単回guardを再確認、実測のある側は従来reserveを維持。欠測を0扱いしない。既存固定二batch/2048read以内/0write schema/空業務行のみ、実測REST余裕を同tokenで各SQL前に確認。read-only permitでmutation禁止。初期化窓/Worker invoke/配備/公開なし、診断結果は実行承認にならない。候補の非公開標準配備にも別scope proofを結線し、標準mutation dispatchは無効のまま。公開の新規NO_DATA scope/実運用の予算結合・独立評価・本番操作承認は現物読取結果を踏まえて別途完成させる。旧例外/旧run/permit再使用なし。個人情報・費用・権限・旧運用保護維持。
+
+### GEN101 第2段階 — 限定公開候補への結線
+新規 proof の `standard-publication` 内部scopeは既存 `publish-initialization` 個別permitのうち標準HMAC証跡/先行成功run/固定残存#2/公開・閉鎖record/閉鎖状態/完全2版inventory/単一100%配備/現行module/binding/設定照合に限定。実測と欠測を別扱い、通常旧公開経路のquota不変。公開前にも限定2batch現物確認・管理REST同token実測・15分残条件・本人ready・保護閉鎖準備。初回read/closed/upload/publishで管理REST最大60/各SQL・単回PUT/PATCH前fresh reserve、policyがある場合数値整合、欠測はゼロでなく停止。初回read後に残存/閉鎖状態を再確認。予算は正規操作計画（5 inspections/各2048、D1 read 35328/write 1152/Worker 226）、実日計・第三者を含む強制上限ではない。閉鎖は期限・quotaから独立、未知結果非再送。標準mutation dispatch未解禁、現物読取成功と別個の本番承認・本人準備後に判断。模擬確認のみで実配備・LINE本人認証成功とは扱わない。
