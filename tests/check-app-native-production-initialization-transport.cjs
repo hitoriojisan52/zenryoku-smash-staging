@@ -101,6 +101,11 @@ function mock({publicEnabled=false,previewEnabled=false,installed=null,routeUnkn
  let n=0;const eq=(a,b)=>{assert.deepEqual(a,b);n++},reject=async(f,re)=>{await assert.rejects(f,re);n++},throws=f=>{assert.throws(f);n++};
  eq(validateContext(env,'deploy').account,account);for(const change of [{GITHUB_REF:'refs/heads/other'},{GITHUB_RUN_ATTEMPT:'2'},{ZS_APP_PROD_EXPECTED_SHA:'wrong'},{ZS_APP_PROD_ACCOUNT_ID:'5817f07a73dbb56011012074ce1b11c5'}])throws(()=>validateContext({...env,...change},'deploy'));
  const form=uploadForm(pack);eq(await form.get(main).text(),pack.modules[main]);eq(JSON.parse(await form.get('metadata').text()),pack.metadata);
+ const nested='d1-staging/app-native/deep/test.mjs',multipartPack={...pack,modules:{...pack.modules,[nested]:'export const nested=1;'}};
+ const roundtrip=await new Response(uploadForm(multipartPack)).formData();
+ for(const [name,source] of Object.entries(multipartPack.modules)){
+  const part=roundtrip.get(name);eq(part.name,name);eq(part.type,'application/javascript+module');eq(await part.text(),source);
+ }
  throws(()=>uploadForm({...pack,metadata:{...pack.metadata,keep_bindings:['secret_text']}}));
  eq(verifyBindings(pack.metadata.bindings,pack.metadata.bindings,[{name:'KEY',type:'secret_text'}]),true);
  throws(()=>verifyBindings(pack.metadata.bindings,pack.metadata.bindings,[]));throws(()=>verifyBindings(pack.metadata.bindings,[...pack.metadata.bindings,{name:'other',type:'plain_text'}],[{name:'KEY',type:'secret_text'}]));

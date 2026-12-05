@@ -35,7 +35,7 @@ async function localRequest(socketPath,pathname,method='GET'){
   const paths=[meta.main_module,...Object.keys(pack.modules).filter(p=>p!==meta.main_module)];
   const entries=[];
   for(const p of paths){
-   const item=body.get(p);assert.equal(item.type,'application/javascript+module');
+   const item=body.get(p);assert.equal(item.type,'application/javascript+module');assert.equal(item.name,p);
    const text=await item.text();assert.equal(text,pack.modules[p]);
    const file=path.join(tmp,p);fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,text);
    entries.push('(name = '+JSON.stringify(p)+', esModule = embed '+JSON.stringify(p)+')');
