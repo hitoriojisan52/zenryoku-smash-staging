@@ -1,7 +1,7 @@
 /** Developer-only read projection. No configuration mutation or provider calls. */
 import {notificationEnabled,notificationSendEnabled,notificationFollowSendEnabled,applicationNotificationSendEnabled,readAdminNoticeSetting,adminRecipientEnabledSql,notificationGroupTarget} from './notifications.mjs';
 import {messagingReady} from './line-messaging.mjs';
-import {mySmashPoolReady,mySmashPoolQuery} from './my-smash-store.mjs';
+import {mySmashRoleQueries} from './my-smash-store.mjs';
 import {autoMemberPendingSql} from './my-smash-member-init.mjs';
 const first=async(db,sql,...args)=>{const q=db.prepare(sql);const r=await (args.length?q.bind(...args):q).first();if(!r)throw Error('unavailable');return r;};
 const bool=v=>v===0||v===1;
@@ -101,12 +101,12 @@ export async function readSystemStatus({db,env,features,now,buildInfo}){
  if(!features.smash||!features.smashStore||!features.smashWrites){
   add('gacha','ガチャ','stopped','ガチャの書込機能が無効です。');add('tickets','チケット新規獲得','stopped','チケットの書込機能が無効です。');
  }else try{
-  const row=await first(db,"SELECT d.state AS draw,d.reason AS reason,p.state AS program,CASE WHEN "+mySmashPoolReady+" THEN 1 ELSE 0 END AS pool FROM app_smash_draw_control d JOIN app_smash_ticket_program p USING(singleton_key) WHERE d.singleton_key='smash'");
+  const row=await first(db,"SELECT d.state AS draw,d.reason AS reason,p.state AS program,CASE WHEN "+mySmashRoleQueries(db).ready+" THEN 1 ELSE 0 END AS pool FROM app_smash_draw_control d JOIN app_smash_ticket_program p USING(singleton_key) WHERE d.singleton_key='smash'");
   if(!['running','paused'].includes(row.draw)||!['active','inactive','retired'].includes(row.program)||!bool(row.pool))throw Error('unavailable');
   const running=row.program==='active'&&row.draw==='running'&&row.pool===1;
   add('gacha','ガチャ',running?'configured':row.program==='active'&&!row.pool&&row.reason!=='manual'?'warning':'stopped',row.program!=='active'?(row.program==='inactive'?'チケット制度は未開始です。':'チケット制度は廃止済みです。'):row.draw==='paused'&&row.reason==='manual'?'開発者による一時停止中です。':!row.pool?'排出対象・配分条件が成立していません。':row.draw==='paused'?(row.reason==='manual'?'開発者による一時停止中です。':'一時停止中です。開発者による再開が必要です。'):'抽選条件成立。本人の排出資格・残高を抽選時に確認します。');
   add('tickets','チケット新規獲得',row.program==='active'?'configured':'stopped',row.program==='active'?'制度稼働中。本人の排出資格等を付与時に確認します。':row.program==='inactive'?'制度未開始。':'制度廃止済み。');
-  try{const p=await first(db,"SELECT COUNT(*) AS total,COALESCE(SUM(rarity='N'),0) AS n,COALESCE(SUM(rarity='R'),0) AS r,COALESCE(SUM(rarity='SR'),0) AS sr,COALESCE(SUM(rarity='UR'),0) AS ur,COALESCE(SUM(rarity='LR'),0) AS lr,COALESCE(SUM(CASE WHEN rarity='LR' THEN weight ELSE 0 END),0) AS weight FROM ("+mySmashPoolQuery+")");
+  try{const p=await first(db,"SELECT COUNT(*) AS total,COALESCE(SUM(rarity='N'),0) AS n,COALESCE(SUM(rarity='R'),0) AS r,COALESCE(SUM(rarity='SR'),0) AS sr,COALESCE(SUM(rarity='UR'),0) AS ur,COALESCE(SUM(rarity='LR'),0) AS lr,COALESCE(SUM(CASE WHEN rarity='LR' THEN weight ELSE 0 END),0) AS weight FROM ("+mySmashRoleQueries(db).poolQuery+")");
    if(![p.total,p.n,p.r,p.sr,p.ur,p.lr].every(count)||p.total!==p.n+p.r+p.sr+p.ur+p.lr)throw Error();
    add('pool','排出カード・配分条件',row.pool?'configured':'warning','N '+p.n+' / R '+p.r+' / SR '+p.sr+' / UR '+p.ur+' / LR '+p.lr+'。LR内配分合計 '+(Number.isFinite(p.weight)?p.weight:'不明')+'。'+(row.pool?'既存抽選条件成立。':'既存抽選条件不成立。'));
   }catch{add('pool','排出カード・配分条件','unknown','排出対象数を確認できません。');}

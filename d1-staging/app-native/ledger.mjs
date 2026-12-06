@@ -1,4 +1,4 @@
-import {effectiveDutySql} from './effective-role.mjs';
+import {effectiveDutySqlForDb} from './effective-role.mjs';
 /** Native ledger. Current identity and D1 preimage guard are mandatory.
  * Reuses the existing schema; no Drive or schema changes. */
 import {ScheduleWriteError,appNativeNowJst,appNativeHashRequest,appNativeLookupOperation} from './schedule-add.mjs';
@@ -10,7 +10,7 @@ export const ledgerErrorDetails=Object.freeze(['LEDGER_FIELDS','LEDGER_DATE_FORM
 const fail=(c,detail)=>{const e=new ScheduleWriteError(c);if(ledgerErrorDetails.includes(detail))e.detail=detail;throw e;};
 const q=(db,s,...v)=>db.prepare(s).bind(...v);
 const guard=(db,s,...v)=>q(db,"SELECT CASE WHEN ("+s+") THEN 1 ELSE json_extract('LEDGER_GUARD_FAILED','$.ok') END AS authorized",...v);
-const roles=db=>"(m.is_admin=1 OR "+effectiveDutySql(db.pinAuthorityEnabled===true)+")";
+const roles=db=>"(m.is_admin=1 OR "+effectiveDutySqlForDb(db)+")";
 const ver=x=>Number.isSafeInteger(x)&&x>=0&&x<Number.MAX_SAFE_INTEGER;
 const opOk=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{12,80}$/.test(x);
 const rowOk=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{3,110}$/.test(x);

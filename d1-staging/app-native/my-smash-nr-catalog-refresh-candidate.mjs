@@ -3,10 +3,11 @@
 // Call only after developer authorization, verified 80-file artifact set and audit snapshot.
 // D1 batch must be atomic. The existing draw control remains paused; never auto-resume.
 import {NR_CATALOG, NR_COUNTS, planNrCatalogV2} from './my-smash-nr-catalog-v2.mjs';
+import {sharedDeveloperSql} from './effective-role.mjs';
 const guard=(condition,...params)=>({sql:"SELECT CASE WHEN ("+condition+") THEN 1 ELSE json_extract('SMASH_ATOMIC_GUARD','$.ok') END AS authorized",params});
 const stmt=(sql,...params)=>({sql,params});
 const changed=()=>guard("changes()=1");
-export function buildNrCatalogRefreshStatements({rows,verifiedAssets,adminVersion,drawVersion,operationId,actorMemberId,requestHash,at}={}){
+export function buildNrCatalogRefreshStatements({rows,verifiedAssets,adminVersion,drawVersion,operationId,actorMemberId,requestHash,at,authorityDb=null}={}){
  if(!Number.isSafeInteger(adminVersion)||adminVersion<1||!Number.isSafeInteger(drawVersion)||drawVersion<1||typeof operationId!=='string'||!operationId.trim()||typeof actorMemberId!=='string'||!actorMemberId.trim()||!/^[0-9a-f]{64}$/.test(requestHash||'')||typeof at!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(at))throw Error('invalid authorized context');
  // This manifest must come from independently checked bytes, not client input.
  if(!Array.isArray(verifiedAssets)||verifiedAssets.length!==80)throw Error('complete verified assets required');
@@ -16,7 +17,7 @@ export function buildNrCatalogRefreshStatements({rows,verifiedAssets,adminVersio
  if(plan.state!=='ready')throw Error('already applied; use audited readback instead');
  const ss=[
   guard("EXISTS(SELECT 1 FROM app_smash_draw_control WHERE singleton_key='smash' AND state='paused' AND version=?) AND EXISTS(SELECT 1 FROM app_smash_admin_control WHERE singleton_key='smash' AND version=?) AND NOT EXISTS(SELECT 1 FROM app_smash_admin_operations WHERE operation_id=?)",drawVersion,adminVersion,operationId),
-  guard("EXISTS(SELECT 1 FROM members m JOIN app_developer_accounts d USING(member_id) WHERE m.member_id=? AND m.active=1 AND m.is_admin=1 AND d.elevated=1 AND d.phrase_hash IS NOT NULL)",actorMemberId),
+  guard(authorityDb?.sharedAuthorityEnabled===true?"EXISTS(SELECT 1 FROM members m WHERE m.member_id=? AND "+sharedDeveloperSql(authorityDb)+")":"EXISTS(SELECT 1 FROM members m JOIN app_developer_accounts d USING(member_id) WHERE m.member_id=? AND m.active=1 AND m.is_admin=1 AND d.elevated=1 AND d.phrase_hash IS NOT NULL)",actorMemberId),
   guard("(SELECT COUNT(*) FROM app_smash_admin_operations WHERE kind='nrCatalogRefresh' AND COALESCE(json_extract(response_json,'$.cancelled'),0)=0)=0"),
   guard("(SELECT COUNT(*) FROM app_smash_cards WHERE rarity IN ('N','R'))=36 AND NOT EXISTS(SELECT 1 FROM app_smash_managed_card_content m JOIN app_smash_cards c USING(card_id) WHERE c.rarity IN ('N','R'))")
  ];

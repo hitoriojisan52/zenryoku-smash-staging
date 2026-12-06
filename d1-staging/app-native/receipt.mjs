@@ -1,4 +1,4 @@
-import {effectiveDutySql} from './effective-role.mjs';
+import {effectiveDutySqlForDb} from './effective-role.mjs';
 import {receiptRecoveryPendingFree,receiptRecoveryTerminalSql,receiptRecoverySchemaMatches,receiptCloseSchemaMatches} from './receipt-recovery-policy.mjs';
 /** Candidate only: native D1 + separately authenticated approved Drive adapter.
  * No routes mounted; no external write until D1 claim commits.
@@ -8,7 +8,7 @@ const fail=(c,detail)=>{throw new ScheduleWriteError(c,detail);};
 const receiptReason=e=>['RECEIPT_SHARING','RECEIPT_TARGET','RECEIPT_PERMISSION','RECEIPT_CHECK'].includes(e?.receiptReason)?e.receiptReason:undefined;
 const q=(db,s,...v)=>db.prepare(s).bind(...v);
 const guard=(db,s,...v)=>q(db,"SELECT CASE WHEN ("+s+") THEN 1 ELSE json_extract('RECEIPT_GUARD_FAILED','$.ok') END AS authorized",...v);
-const roles=db=>"(m.is_admin=1 OR "+effectiveDutySql(db.pinAuthorityEnabled===true)+")";
+const roles=db=>"(m.is_admin=1 OR "+effectiveDutySqlForDb(db)+")";
 const exact=(b,keys)=>{if(!b||Array.isArray(b)||Object.keys(b).length!==keys.length||keys.some(k=>!Object.hasOwn(b,k)))fail('invalid_input');};
 const id=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{3,110}$/.test(x);
 const op=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{12,80}$/.test(x);

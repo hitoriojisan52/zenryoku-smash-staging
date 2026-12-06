@@ -1,5 +1,17 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **PROD-RESUME-20261202 GEN207 / 最終独立確認受領・限定B対応** — PR980 review6211659194、GEN206 A解消/新Aなし。実診断47669345038 HTTP200 SERVICE_UNAVAILABLE再現、D1 2399/5 Worker11推計、Workflow/DO空、書込不可、再診断連打終了。GEN206確定SHAを維持して限定B差分を検証：復旧IDの別HMAC、内部監査キーの専用namespaceを候補SQLで保護、降格後の読取/確定権限の案内。追加監査3行+索引・資格前受付/取消のD1実消費を次候補の予算/実測に含める（固定PR972/976は変更しない）。実DB/本番/LINE不変、PR980 draft、独立確認済みAと今回の自己回帰を区別。Cloudflare原因未確定、通常欠測停止維持。
+
+- **PROD-RESUME-20261202 GEN206 / 画面をまたぐPIN結果不明対策候補** — PR980独立再評価6211473684。GEN205 A2解消、新A1（新文書で結果不明消失）に対し既存監査を使用した本人別受付→一回claim→同一terminal IDの確定/取消の原子排他、statusで新文書も保留を復元、明示結果確定で未適用を原子確定。秘密保存なし、通常更新は読取のみ、実DB未変更。前景復帰再照会・通知/フォーカス改善。初回CI変数名重複修正、新認証セッションからの照合・claim競合・遅延commit対取消の実SQLite試験、監査日本語ラベル追加。固定PR972/976不変、GEN203 No-Go、PR980 draft、CIと独立確認・実配備条件未成立。
+
+- **PROD-RESUME-20261202 GEN205 / 独立評価指摘修正候補** — PR980 Codex review6211301622（A2/B3/C1）。固定PR972/976不変、GEN203 SERVICE_UNAVAILABLE No-Go維持。既存5分証明の排他期限をstatusで通知・専用失効403、一般期限とのmin、画面世代と復帰予約・秘密消去、確定/不明案内を保持、PIN変更の既存監査IDによる本人限定読取照合（同一画面内の非秘密UUIDのみ、DB/権限変更なし）、現資格/権限の再読取、確定したcredential拒否の区別、右上更新案内/フォーカス。架空HTTP/DOM/Chromium追加回帰。旧legacy retirement厳密レスポンス比較も期限含め検証、HTTP status/エラー整合拒否、他権限変更後もPIN未確定案内を別保持。PR980 draft/実配備禁止、CIと修正差分独立評価・実環境条件を確認する。
+
+- **PROD-RESUME-20261202 GEN204 / 再認証UX改善候補** — #517 独立評価7458701094、GEN203実診断47660724489 offline/audit成功、D1 62/5・Worker 10推計・Workflow/DO空、STEP_START SERVICE_UNAVAILABLE（原因未確定）で書込不可、billing/Settings未実行。PR972固定 b32284049b6507fe6909f29d224b99ca45aed1c6 とPR976を変更せず別候補。セッション失効・403原因区別・秘密消去・既存LIFF再認証・成功後読込失敗/再送禁止、当番/管理者切替画面の模擬回帰追加。実LINE/実権限・本番・安全条件不変。実環境検証は安全停止、受入未完。
+
+- **PROD-RESUME-20261202 GEN184 / 隔離新規資源作成成功・初期化候補** — #517 comment7455512445。run47635757300 offline/create-empty成功、非公開WorkerとD1の新規ID取得・独立GET一致。再作成禁止。D1空schema未証明、実初期化/DO/配備未実施。固定IDの初期化候補はfresh quota・対象metadata・empty schema・非公開Workerを照合し、REST文字列パラメータ化とローカル再現、単回batch・ACK/metadata/postimage確認を行う。mainへの実行workflow接続は未実施。PR972 draft維持、既存環境/本番変更なし。
+
+- **PROD-RESUME-20261202 GEN165 / 共通パスフレーズ権限切替** — #517 承認7444837096・追加7450423567。旧限定登録PR971保留・旧安全停止、Version5/初期登録/60表保護。draft PR972、GEN141–144架空DB/KDF/DO/4権限/正式資格分離、GEN145 master限定の最後の管理者本人自己降格/復帰・PIN変更のoffline候補。詳細 [SHARED_ROLE_AUTHORITY_20261206.md](SHARED_ROLE_AUTHORITY_20261206.md)。GEN149認可fail-closed・GEN150隔離BFF候補・GEN151監査回帰全CI5/5、GEN152旧登録保全/原子的投影/旧書込停止、GEN153保全済旧登録と共通本人切替のoffline候補。GEN154通常BFF trusted mode全CI5/5、GEN155専用UI/fresh LIFF固定entry全CI5/5、GEN156共通Sky/LINE返信全CI5/5、GEN157外Worker/署名済LINE/rich menu全CI5/5、GEN158設定入口/閉じる/実Chromium全CI5/5、GEN159定期処理/通知共有認可全CI5/5、GEN160厳密DDL batch・SQLite DO export/実Wrangler stage package全CI5/5、GEN161確定拒否監査全CI5/5、GEN162検証専用schema照合全CI5/5、GEN163既存stage read-only観測全CI5/5、GEN164単回REST移行要求/結果不明照合全CI5/5、GEN165旧binding保全・厳密版inherit/DO/asset metadata候補・inspect接続。実観測/旧Worker drain・実移行器接続/Free実証/独立評価/配備未完。旧47 GAS_ONLY/本番/LINE切替/実データ保護維持。
+
 - **PROD-RESUME-20261202 GEN203 / 独立評価後の読取専用診断** — #517 独立品質・UX評価7458701094、PR976修正版43384e7579b5cee415b736c22b7fff98fb2c4e66はdraft・実行job if:false維持。PR979は診断のみ分離し401/403・不正/部分応答・固定原因分類・公式Settings.enabledを判別、必要時1追加読取。欠測を0にせずapprovedCauseVerified=false、実配備不可。CI成功後mainからownerの新規読取dispatch1回、観測後に例外適合を再判定。通常基準・本番保護・権限・固定候補は不変。実機受入は別途。
 
 - **PROD-RESUME-20261202 GEN198 / Workflow単回検証の実行条件確認** — #517 承認7457038499、PR976 GEN197 72931687995815bf1857a7060d69bfa6ed3c4e7f、実ローカルWorkflows 34呼出/36ステップ/17集計/外部0・公開fetch閉鎖。既存の読取診断に完全なWorkflow/DO一覧、step-start推計、既存tokenの公式billable/usage読取を追加。欠測・拒否・不完全・storage未証明で停止、測定値ゼロ推定や新規権限なし。main owner初回dispatch/共有排他、GET・固定GraphQLのみ。本体/配備/実資源変更なし。残: 実枠観測、固定REST起動・結果照合結合、独立評価、単回実配備。

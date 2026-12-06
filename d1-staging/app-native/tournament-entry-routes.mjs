@@ -23,7 +23,7 @@ export async function entryRole(db,s,route){
 }
 export function entryRoleBoundDb(db,s,role){
  if(![0,1].includes(role))fail('forbidden');
- return {prepare:sql=>db.prepare(sql),async batch(statements){
+ return {...(db.sharedAuthorityEnabled===true?{sharedAuthorityEnabled:true}:{}),prepare:sql=>db.prepare(sql),async batch(statements){
   const fence=db.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM members WHERE member_id=? AND line_user_id=? AND active=1 AND is_admin=?) THEN 1 ELSE json_extract('ENTRY_ROLE_CHANGED','$.ok') END AS authorized").bind(s.memberBinding,s.sub,role);
   const res=await db.batch([fence,...statements]);
   if(!Array.isArray(res)||res.length!==statements.length+1||res[0]?.success!==true||res[0]?.results?.[0]?.authorized!==1)fail('result_unknown');
