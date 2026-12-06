@@ -90,9 +90,19 @@ jobs:
           if-no-files-found: error
   initialize:
     needs: artifact
-    # Main-only secret job is intentionally disabled pending deployment runner
-    # review. Never dispatch an initialization-only operation by accident.
-    if: false
+    # GEN214: user-approved one-shot isolated verification only (not production).
+    # The runner independently verifies first dispatch, exact main, fixed resources,
+    # fresh budgets and the approved error before any Cloudflare mutation.
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.repository == 'hitoriojisan52/zenryoku-smash-staging' &&
+      github.repository_id == '1459765623' &&
+      github.actor_id == '357278270' &&
+      github.ref == 'refs/heads/main' &&
+      github.run_attempt == 1 &&
+      github.workflow_sha == github.sha &&
+      inputs.confirm_free_plan == true &&
+      needs.artifact.result == 'success'
     permissions:
       contents: read
       actions: read
