@@ -74,12 +74,24 @@ export function createSharedRoleServiceCandidate({db,session:s,clock=Date.now,ke
  const rpc=async(method,{kind,secret,version,record,nonce=random(),expiresAt=time()+180000})=>{
   let r;try{r=await verifier[method]({actor:await actor(),nonce,expiresAt,kind,secret,version,...(method==='verify'?{record}:{})})}catch{deny(503,'result_unknown')}
   if(r?.state==='person_locked'||r?.state==='global_limited')deny(429,'pin_locked');
+  // Only a reserved, definite verifier rejection may produce a denial receipt.
+  // Invalid, duplicate, limited, unavailable and transport failures never do.
+  if(method==='verify'&&exact(r,['state'])&&r.state==='rejected')return false;
   if(r?.state==='rejected'||r?.state==='invalid')deny(403,'forbidden');
   if(r?.state==='duplicate'||r?.state==='expired')deny(409,'conflict');
   if(method==='verify'&&exact(r,['state','version'])&&r.state==='verified'&&r.version===version)return true;
   if(method==='derive'&&exact(r,['state','record'])&&r.state==='derived'&&recordValid(r.record,kind,scope,version))return r.record;
   deny(503,'result_unknown');
  };
+ async function rejected(a,c,nonce,action,to,reason){
+  // Called only after a definitive budgeted verification outcome. A fixed
+  // HMAC receipt ID prevents exposing the challenge nonce or double logging.
+  const at=Math.floor(time()/1000),op='DS-DENY-'+await hash(key,'denial',[scope,s.memberBinding,nonce]);
+  const response={action,from:a.role,...(to?{to}:{}),version:a.version,reason};
+  try{await batch(db,[baseFence(db,s,at),memberFence(db,s,a),configFence(db,c),auditAbsent(db,op),audit(db,op,'developer.shared_denied',s,at,response),changed(db)])}
+  catch{deny(503,'unavailable')}
+  deny(403,reason==='last_admin'?'last_admin':'forbidden');
+ }
  async function status(){
   const {a,c}=await context();
   const b=await one(db,"SELECT EXISTS(SELECT 1 FROM app_setup_state WHERE singleton_key='app' AND bootstrap_admin_member_id=?) AS ok",s.memberBinding);
@@ -115,11 +127,12 @@ export function createSharedRoleServiceCandidate({db,session:s,clock=Date.now,ke
   const admin=['admin','developer'].includes(p.to)?1:0,dev=p.to==='developer'?1:0,duty=admin?null:p.to==='duty'?1:0;
   const kind=pinOk(body.secret)?'pin':'master';
   const demotion=a.is_admin===1&&!admin;
-  if(demotion&&kind!=='master'&&!(await one(db,"SELECT EXISTS(SELECT 1 FROM members WHERE active=1 AND is_admin=1 AND member_id<>?) AS ok",s.memberBinding))?.ok)deny(403,'last_admin');
   const op='DS-ROLE-'+p.nonce;
   if(await one(db,'SELECT operation_id FROM operation_audit WHERE operation_id=?',op))deny(409,'conflict');
-  await rpc('verify',{kind,secret:body.secret,version:kind==='pin'?c.pin_version:1,record:kind==='pin'?c.pin:c.master,nonce:p.nonce,expiresAt:p.expiresAt});
+  const verified=await rpc('verify',{kind,secret:body.secret,version:kind==='pin'?c.pin_version:1,record:kind==='pin'?c.pin:c.master,nonce:p.nonce,expiresAt:p.expiresAt});
   const ms=time(),at=Math.floor(ms/1000);if(ms>=p.expiresAt)deny(409,'conflict');
+  if(!verified)await rejected(a,c,p.nonce,'role',p.to,'credential');
+  if(demotion&&kind!=='master'&&!(await one(db,"SELECT EXISTS(SELECT 1 FROM members WHERE active=1 AND is_admin=1 AND member_id<>?) AS ok",s.memberBinding))?.ok)await rejected(a,c,p.nonce,'role',p.to,'last_admin');
   const st=[baseFence(db,s,at),memberFence(db,s,a),configFence(db,c),auditAbsent(db,op)];
   st.push(guard(db,'NOT EXISTS(SELECT 1 FROM app_shared_role_demotion_witness)'));
   if(demotion&&kind!=='master')st.push(guard(db,"EXISTS(SELECT 1 FROM members WHERE active=1 AND is_admin=1 AND member_id<>?)",s.memberBinding));
@@ -150,7 +163,8 @@ export function createSharedRoleServiceCandidate({db,session:s,clock=Date.now,ke
  async function rotatePin(body){
   if(!exact(body,['next','confirm','master'])||!pinOk(body.next)||body.next!==body.confirm||!masterOk(body.master))deny(400,'invalid_input');
   const {a,c}=await context();if(!c||a.role!=='developer')deny(403,'forbidden');
-  await rpc('verify',{kind:'master',secret:body.master,version:1,record:c.master});
+  const nonce=random();
+  if(!await rpc('verify',{kind:'master',secret:body.master,version:1,record:c.master,nonce}))await rejected(a,c,nonce,'pin_change',null,'credential');
   const v=c.pin_version+1,pin=await rpc('derive',{kind:'pin',secret:body.next,version:v});
   const encrypted=await seal(body.next,'shared-role:'+scope+':'+v);if(!sealedOk(encrypted))deny(503,'unavailable');
   const at=Math.floor(time()/1000),op='DS-PIN-'+crypto.randomUUID();

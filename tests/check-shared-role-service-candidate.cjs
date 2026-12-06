@@ -5,7 +5,7 @@ const load=n=>import(pathToFileURL(path.resolve(__dirname,'../d1-staging/app-nat
 (async()=>{
  const {createSharedRoleServiceCandidate}=await load('shared-role-service-candidate.mjs'),{createCredential,verifyCredential}=await load('shared-role-credential-candidate.mjs');
  const db=new DatabaseSync(':memory:'),now=Math.floor(Date.now()/1000),scope='fictional-stage',key='c'.repeat(64),pepper='b'.repeat(64),pin='01020304',master='fictional-master-only';
- let ms=now*1000,failAudit=false,rpcCalls=0,afterVerify=null;
+ let ms=now*1000,failAudit=false,rpcCalls=0,afterVerify=null,forcedVerify=null;
  const nonceSeen=new Set(),clock=()=>ms;
  const oldFetch=global.fetch;global.fetch=async()=>{throw Error('OFFLINE_NETWORK_FORBIDDEN')};
  try{
@@ -27,7 +27,7 @@ const load=n=>import(pathToFileURL(path.resolve(__dirname,'../d1-staging/app-nat
    db.prepare('INSERT INTO app_liff_sessions(session_hash,challenge_hash,browser_hash,access_hash,subject_ciphertext,csrf_hash,expires_at,member_binding) VALUES(?,?,?,?,?,?,?,?)').run(s.sh,ch,s.bh,access,'fictional-cipher','f'.repeat(64),now+3600,s.memberBinding);
   }
   const dbAdapter={prepare(sql){const make=args=>({sql,args,bind:(...a)=>make(a),first:async()=>db.prepare(sql).get(...args)??null,all:async()=>({success:true,results:db.prepare(sql).all(...args)})});return make([])},async batch(ss){db.exec('BEGIN');try{const out=ss.map(({sql,args})=>{if(failAudit&&sql.includes('INSERT INTO operation_audit'))throw Error('fixture audit failure');const st=db.prepare(sql);return {success:true,results:st.columns().length?st.all(...args):(st.run(...args),[])}});db.exec('COMMIT');return out}catch(e){db.exec('ROLLBACK');throw e}}};
-  const verifier={async derive(v){rpcCalls++;const {actor,nonce,expiresAt,...args}=v;if(nonceSeen.has(nonce))return {state:'duplicate'};nonceSeen.add(nonce);return {state:'derived',record:await createCredential({...args,scope,pepper})}},async verify(v){rpcCalls++;const {actor,nonce,expiresAt,...args}=v;if(nonceSeen.has(nonce))return {state:'duplicate'};nonceSeen.add(nonce);const ok=await verifyCredential({...args,scope,pepper});if(afterVerify){const fn=afterVerify;afterVerify=null;fn()}return ok?{state:'verified',version:v.version}:{state:'rejected'}}};
+  const verifier={async derive(v){rpcCalls++;const {actor,nonce,expiresAt,...args}=v;if(nonceSeen.has(nonce))return {state:'duplicate'};nonceSeen.add(nonce);return {state:'derived',record:await createCredential({...args,scope,pepper})}},async verify(v){rpcCalls++;if(forcedVerify){const f=forcedVerify;forcedVerify=null;return {state:f}}const {actor,nonce,expiresAt,...args}=v;if(nonceSeen.has(nonce))return {state:'duplicate'};nonceSeen.add(nonce);const ok=await verifyCredential({...args,scope,pepper});if(afterVerify){const fn=afterVerify;afterVerify=null;fn()}return ok?{state:'verified',version:v.version}:{state:'rejected'}}};
   // Actual AES-GCM with fictional fixture key; equivalent to the BFF format.
   const enc=new TextEncoder(),dec=new TextDecoder('utf-8',{fatal:true}),aes=await crypto.subtle.importKey('raw',Buffer.from('de'.repeat(32),'hex'),'AES-GCM',false,['encrypt','decrypt']);
   const seal=async(v,aad)=>{const iv=crypto.getRandomValues(new Uint8Array(12)),ciphertext=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:enc.encode(aad)},aes,enc.encode(v));return {iv:Buffer.from(iv).toString('base64url'),ciphertext:Buffer.from(ciphertext).toString('base64url')}};
@@ -140,9 +140,12 @@ const load=n=>import(pathToFileURL(path.resolve(__dirname,'../d1-staging/app-nat
   db.prepare('UPDATE app_liff_sessions SET revoked_at=NULL WHERE session_hash=?').run(httpSh);
   console.log('GEN150 isolated HTTP candidate: cookie/CSRF/origin/LIFF freshness/fixed binding/transaction fence/route isolation PASS');
   const start=async(s,to,secret=pin)=>({...await svc(s).begin({to}),secret});
+  const denials=()=>db.prepare("SELECT operation_id,actor_member_id,result_json FROM operation_audit WHERE operation='developer.shared_denied' ORDER BY rowid").all();
   let p=await start(other,'developer');
-  await reject(()=>svc(third).confirm(p),'conflict');await reject(()=>svc(other).confirm({...p,request:{...p.request,to:'admin'}}),'conflict');
-  await reject(()=>svc(other).confirm({...p,secret:'01020305'}),'forbidden');await reject(()=>svc(other).confirm(p),'conflict');
+  await reject(()=>svc(third).confirm(p),'conflict');await reject(()=>svc(other).confirm({...p,request:{...p.request,to:'admin'}}),'conflict');assert.equal(denials().length,0);
+  for(const [state,code] of [['person_locked','pin_locked'],['global_limited','pin_locked'],['invalid','forbidden'],['duplicate','conflict'],['expired','conflict'],['unavailable','result_unknown']]){forcedVerify=state;await reject(()=>svc(other).confirm(p),code);assert.equal(denials().length,0)}
+  await reject(()=>svc(other).confirm({...p,secret:'01020305'}),'forbidden');assert.equal(denials().length,1);assert.equal(denials()[0].actor_member_id,other.memberBinding);assert.deepEqual(JSON.parse(denials()[0].result_json).response,{action:'role',from:'member',to:'developer',version:2,reason:'credential'});assert.ok(!denials()[0].operation_id.includes(p.request.nonce));await reject(()=>svc(other).confirm(p),'conflict');assert.equal(denials().length,1);
+  p=await start(other,'developer');failAudit=true;await reject(()=>svc(other).confirm({...p,secret:'01020305'}),'unavailable');failAudit=false;assert.equal(denials().length,1);assert.equal((await svc(other).status()).role,'member');
   p=await start(other,'developer');failAudit=true;await reject(()=>svc(other).confirm(p),'result_unknown');failAudit=false;assert.equal((await svc(other).status()).role,'member');
   assert.deepEqual(await svc(other).confirm(await start(other,'developer')),{changed:true,role:'developer'});
   assert.equal(await hasDeveloper(other),true);assert.equal(await authority.developerAuthorized(dbAdapter,other.sub,other.memberBinding),false);
@@ -155,7 +158,7 @@ const load=n=>import(pathToFileURL(path.resolve(__dirname,'../d1-staging/app-nat
   const stale=await start(third,'developer',master);
   await reject(()=>svc(third).rotatePin({next:'12345678',confirm:'12345678',master}),'forbidden');
   await reject(()=>svc(other).rotatePin({next:'12345678',confirm:'12345678'}),'invalid_input');
-  await reject(()=>svc(other).rotatePin({next:'12345678',confirm:'12345678',master:'incorrect-master'}),'forbidden');
+  await reject(()=>svc(other).rotatePin({next:'12345678',confirm:'12345678',master:'incorrect-master'}),'forbidden');assert.equal(denials().length,2);assert.equal(JSON.parse(denials()[1].result_json).response.action,'pin_change');
   assert.equal((await svc(other).rotatePin({next:'12345678',confirm:'12345678',master})).version,2);await reject(()=>svc(third).confirm(stale),'conflict');
   await reject(async()=>svc(third).confirm(await start(third,'developer',pin)),'forbidden');
   assert.equal((await svc(third).confirm(await start(third,'developer',master))).role,'developer');
@@ -176,7 +179,7 @@ const load=n=>import(pathToFileURL(path.resolve(__dirname,'../d1-staging/app-nat
   assert.throws(()=>db.prepare('UPDATE members SET is_admin=0 WHERE member_id=?').run(owner.memberBinding),/P39_LAST_ADMIN_PROTECTED/);
   assert.throws(()=>db.prepare('UPDATE members SET active=0 WHERE member_id=?').run(owner.memberBinding),/P39_LAST_ADMIN_PROTECTED/);
   assert.throws(()=>db.prepare('DELETE FROM members WHERE member_id=?').run(owner.memberBinding),/P39_LAST_ADMIN_PROTECTED|MEMBER_DELETE_GUARD/);
-  await reject(async()=>svc(owner).confirm(await start(owner,'member','12345678')),'last_admin');
+  await reject(async()=>svc(owner).confirm(await start(owner,'member','12345678')),'last_admin');assert.equal(JSON.parse(denials().at(-1).result_json).response.reason,'last_admin');
   await reject(async()=>svc(owner).confirm(await start(owner,'member','incorrect-master')),'forbidden');
   const drop=await start(owner,'member',master);
   failAudit=true;await reject(()=>svc(owner).confirm(drop),'result_unknown');failAudit=false;
@@ -251,10 +254,12 @@ const load=n=>import(pathToFileURL(path.resolve(__dirname,'../d1-staging/app-nat
   assert.equal(sharedOps[0].n,1);assert.ok(sharedOps[1].n>=2);assert.equal(sharedOps[2].n,1);
   const history=await auditApi.readAuditHistory({db:sharedDb,verifiedLineSubject:third.sub,body:{memberId:owner.memberBinding,period:'all',group:'developer',before:null},developerEnabled:true,now:new Date(ms)});
   assert.ok(history.data.entries.some(x=>x.label==='共通パスフレーズ初回設定'));assert.ok(history.data.entries.some(x=>x.label==='自身の権限切替'&&x.details.some(v=>v.includes(' → '))));
-  assert.ok(!JSON.stringify(history).includes(master));
+  assert.ok(history.data.entries.some(x=>x.label==='共通権限操作の拒否'&&x.details.includes('最後の管理者保護')));assert.ok(!JSON.stringify(history).includes(master));
+  assert.throws(()=>db.prepare("UPDATE operation_audit SET result_json='{}' WHERE operation='developer.shared_denied'").run(),/SHARED_ROLE_AUDIT_IMMUTABLE/);
+  assert.throws(()=>db.prepare("DELETE FROM operation_audit WHERE operation='developer.shared_denied'").run(),/SHARED_ROLE_AUDIT_IMMUTABLE/);
   assert.throws(()=>db.prepare("DELETE FROM operation_audit WHERE operation='developer.shared_role'").run(),/SHARED_ROLE_AUDIT_IMMUTABLE/);
   assert.throws(()=>db.prepare("UPDATE app_shared_role_config SET master_record='{}',pin_version=3").run(),/SHARED_ROLE_CONFIG_IMMUTABLE|CHECK/);
-  const audit=JSON.stringify(db.prepare('SELECT result_json FROM operation_audit').all());for(const secret of [pin,master,'12345678',pepper])assert.ok(!audit.includes(secret));
+  const audit=JSON.stringify(db.prepare('SELECT result_json FROM operation_audit').all());for(const secret of [pin,master,'12345678',pepper,'01020305','incorrect-master'])assert.ok(!audit.includes(secret));
   db.prepare('INSERT INTO app_developer_accounts(member_id,phrase_hash,elevated,role_version) VALUES(?,?,1,1)').run(owner.memberBinding,'f'.repeat(64));await reject(()=>svc(owner).status(),'forbidden');assert.equal(await hasDeveloper(owner),false);
   assert.equal(db.prepare('SELECT balance_yen FROM ledger_rows').get().balance_yen,0);
   console.log('GEN145 offline SQLite: GEN144 cases + real AES-GCM, master-only final-admin self-demotion/zero-admin recovery, direct demotion/withdrawal refusal, witness consumption/rollback, master-required rotation PASS');

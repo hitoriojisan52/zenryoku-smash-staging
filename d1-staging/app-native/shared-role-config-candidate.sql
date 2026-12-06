@@ -14,8 +14,8 @@ BEGIN SELECT RAISE(ABORT,'SHARED_ROLE_CONFIG_IMMUTABLE'); END;
 CREATE TRIGGER tr_shared_role_config_no_delete BEFORE DELETE ON app_shared_role_config
 BEGIN SELECT RAISE(ABORT,'SHARED_ROLE_CONFIG_IMMUTABLE'); END;
 CREATE TRIGGER tr_shared_role_audit_update BEFORE UPDATE ON operation_audit
-WHEN OLD.operation IN ('developer.shared_setup','developer.shared_role','developer.shared_pin_change')
+WHEN OLD.operation IN ('developer.shared_setup','developer.shared_role','developer.shared_pin_change','developer.shared_denied')
 BEGIN SELECT RAISE(ABORT,'SHARED_ROLE_AUDIT_IMMUTABLE'); END;
 CREATE TRIGGER tr_shared_role_audit_delete BEFORE DELETE ON operation_audit
-WHEN OLD.operation IN ('developer.shared_setup','developer.shared_role','developer.shared_pin_change')
+WHEN OLD.operation IN ('developer.shared_setup','developer.shared_role','developer.shared_pin_change','developer.shared_denied')
 BEGIN SELECT RAISE(ABORT,'SHARED_ROLE_AUDIT_IMMUTABLE'); END;

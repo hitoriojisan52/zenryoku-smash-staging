@@ -181,6 +181,7 @@ const {DatabaseSync}=require('node:sqlite');
  ['core','developer.shared_setup',{},'共通パスフレーズ初回設定'],
  ['core','developer.shared_role',{from:'member',to:'duty'},'自身の権限切替'],
  ['core','developer.shared_pin_change',{},'共通パスフレーズ変更'],
+ ['core','developer.shared_denied',{action:'role',from:'member',to:'duty',reason:'credential'},'共通権限操作の拒否'],
  ['core','receipt.optional.stage',{fileId:'secret-optional-file',ticket:'secret-ticket'},'任意領収書の保存準備'],
  ['core','receipt.optional.ready',{fileId:'secret-optional-file',ticket:'secret-ticket'},'任意領収書の保存準備完了（未添付）'],
  ['smashAdmin','managedUrAll',{},'URカード一括設定'],
