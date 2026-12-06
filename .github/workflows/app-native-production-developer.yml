@@ -29,6 +29,8 @@ on:
       - 'tests/check-shared-role-isolated-worker.cjs'
       - 'scripts/shared-role-isolated-package.cjs'
       - 'tests/check-shared-role-isolated-runtime.cjs'
+      - 'scripts/shared-role-isolated-provision.cjs'
+      - 'tests/check-shared-role-isolated-provision.cjs'
       - 'd1-staging/app-native/shared-role-config-candidate.sql'
       - 'd1-staging/app-native/shared-role-last-admin-candidate.sql'
       - 'd1-staging/app-native/shared-role-service-candidate.mjs'
@@ -95,3 +97,4 @@ jobs:
           node tests/check-shared-role-isolated-fixture.cjs
           node tests/check-shared-role-isolated-worker.cjs
           node tests/check-shared-role-isolated-runtime.cjs
+          node tests/check-shared-role-isolated-provision.cjs

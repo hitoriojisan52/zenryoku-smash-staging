@@ -1,0 +1,18 @@
+'use strict';
+const assert=require('node:assert/strict');
+const {preflight,verifyCreated,budget}=require('../scripts/shared-role-isolated-provision.cjs');
+const {NAME,DBNAME}=require('../scripts/shared-role-isolated-fixture.cjs');
+const now=Date.parse('2026-12-06T08:00:00Z'),account='a'.repeat(32),revision='b'.repeat(40);
+const quota={day:'2026-12-06',observedAt:new Date(now).toISOString(),rowsRead:1000,rowsWritten:200,withinReserve:true};
+const existingWorker='c'.repeat(32),existingDb='cccccccc-cccc-cccc-cccc-cccccccccccc';
+const cfg={account,revision,now,quota,workers:{complete:true,rows:[{id:existingWorker,name:'existing-worker'}]},databases:{complete:true,rows:[{uuid:existingDb,name:'existing-db'}]}};
+const p=preflight(cfg);
+assert.equal(p.deploymentAllowed,false);assert.equal(p.worker.method,'POST');assert.equal(p.database.method,'POST');assert.deepEqual(p.worker.body.subdomain,{enabled:false,previews_enabled:false});assert.equal(p.worker.body.name,NAME);assert.equal(p.database.body.name,DBNAME);assert.equal(p.worker.body.observability.enabled,false);
+for(const change of [{quota:null},{quota:{...quota,observedAt:'2026-12-06T07:54:00Z'}},{quota:{...quota,rowsRead:3500000-budget.reads}},{quota:{...quota,rowsWritten:70000-budget.writes}},{workers:{...cfg.workers,complete:false}},{workers:{complete:true,rows:[{id:existingWorker,name:NAME}]}},{databases:{complete:true,rows:[{uuid:existingDb,name:DBNAME}]}}])assert.throws(()=>preflight({...cfg,...change}),/NO_GO/);
+const worker={id:'d'.repeat(32),name:NAME,deployed_on:null,logpush:false,observability:{enabled:false,logs:{enabled:false},traces:{enabled:false}},subdomain:{enabled:false,previews_enabled:false},tail_consumers:[],tags:p.worker.body.tags,references:{dispatch_namespace_outbounds:[],domains:[],durable_objects:[],queues:[],workers:[]}};
+const db={uuid:'dddddddd-dddd-dddd-dddd-dddddddddddd',name:DBNAME};
+assert.deepEqual(verifyCreated(p,worker,db),{workerId:worker.id,databaseId:db.uuid,revision,createdSurfaceMatched:true,emptySchemaProven:false,deploymentAllowed:false});
+for(const bad of [{...worker,id:existingWorker},{...worker,subdomain:{enabled:false,previews_enabled:true}},{...worker,references:{...worker.references,workers:[{}]}},{...worker,deployed_on:undefined},{...worker,observability:{enabled:true}}])assert.throws(()=>verifyCreated(p,bad,db),/NO_GO/);
+assert.throws(()=>verifyCreated(p,worker,{...db,uuid:existingDb}),/NO_GO/);
+assert.throws(()=>verifyCreated({...p,expected:{...p.expected,revision:'c'.repeat(40)}},worker,db),/NO_GO/);
+console.log('GEN177 private creation-only contract, no existing resource reuse, fresh shared quota with fixed reserve, external reference/preview rejection PASS (no live call)');

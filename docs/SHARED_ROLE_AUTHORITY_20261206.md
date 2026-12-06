@@ -175,3 +175,7 @@ GEN174全CI5/5再取得（47624596989/993/985/992/978）。承認7453754223。�
 
 ## GEN176 — Miniflare v5 統合起動設定修正
 GEN175 CI4/5、専用47625259920失敗。job146005174470のログでGEN174 mock DO、GEN172 fixture、GEN143実DO単体は成功、GEN175 Miniflare constructor ERR_VALIDATION（旧flat options）で未起動と確認。固定Wrangler 4.166.0同梱Miniflareの公式v4-convert.ts/CHANGELOGに基づきconvertV4MiniflareOptions、resourcePersistencePath、専用upstream/registry無効/CF metadata無取得へ修正。変換後の単一module bytes、D1型、SQLite DO storage、外部遮断handler、永続rootをassert。既存の認証/lock/restart/監査/残高テストは緩めない。新CI未確定、実CF資源・既存環境・本番未変更。次はCI不備修正または独立品質評価・隔離実配備機構/実行能力/無料枠/非公開条件へ進む。承認7453754223継続、in-place No-Go維持。
+
+
+## GEN177 — 隔離環境の新規資源作成契約
+GEN176 全CI5/5成功、専用47625999072。既存承認7453754223維持。公式 beta Create Worker は名前・subdomain.enabled=false/previews_enabled=false・observability/logpush停止を作成時に指定可能。D1 createも新規名のみ。immutable ID/完全inventory/名前重複拒否/新規応答の外部参照ゼロ・未配備・非公開確認、fresh 70% quotaから固定50k reads/2k writes候補余裕を確保する純粋request builderを追加。既存名なら再送せずreconcile。実API/plan/排他/全inventory取得・独立GET・空schema・private invocationは未証明、deploymentAllowed=false。既存の専用workflow/権限に隔離用実行手段を安全に接続可能か確認し、秘密/本番/費用/既存環境保護を維持。新規API利用可否未確認のまま本番権限や旧runで代替しない。独立QA未実施。CI結果は別確認。公式 https://developers.cloudflare.com/api/resources/workers/subresources/beta/subresources/workers/methods/create/ および https://developers.cloudflare.com/api/resources/d1/subresources/database/methods/create/ 。
