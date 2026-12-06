@@ -66,3 +66,6 @@ GEN147最終CI5/5成功。信頼済みshared adapterに限り、既存リッチ�
 
 ## GEN149 — 共通モード認可のfail-closed補正
 GEN148全CI5/5成功（47604049803/49852/49842/49826/49798）。BFF結合前の確認で、sharedのready条件を状態行サブクエリ内に置くと、共通設定未作成・旧登録混在・残留降格証跡時にCOALESCEが従来の当番所属へfallbackする問題を発見。ready条件を全体に適用し、準備済み時だけ従来当番所属へのfallbackまたは本人overrideを認める。legacy mode不変。独立架空SQLite回帰に未設定/混在/残留証跡/正常/override/legacyの比較を追加。実BFF/LINE/DB/配備は未変更。次はBFF全ルート・固定内部binding・長期sessionとfresh LIFFの整合、旧登録保全付き移行、UI、回帰・独立評価・配備ゲート。実機不可。
+
+## GEN150 — 既存BFFのHTTP接続候補（未公開）
+GEN149の全5 CI成功。既存config/origin/Cookie/CSRF/LINE本人session/同一取引内session fence/AES-GCMを再利用し、候補HTTP関数で状態/初回設定/切替開始・確定/PIN参照・変更を固定のprivate DO bindingへ接続。旧開発者feature有効時は候補を拒否、通常routerからは未dispatch。架空SQLite上に真正形式のCookie/暗号化subject/CSRFを生成するHTTP回帰を追加し、同一origin/鮮度/別人入力拒否/権限変更/再送/検証後session失効/通常router非公開を確認する。実Worker/DO/D1/secret/LINE/本番変更なし。残：実BFF通常routeと全権限参照/旧feature flag分離、長期session fresh再認証UI、旧LINE秘密経路停止、旧登録の保全付き移行、全画面/独立評価/実Free条件・検証配備。

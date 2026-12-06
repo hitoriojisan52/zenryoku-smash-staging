@@ -66,6 +66,50 @@ const load=n=>import(pathToFileURL(path.resolve(__dirname,'../d1-staging/app-nat
   failAudit=true;await reject(()=>svc(owner).setup(setup),'result_unknown');failAudit=false;assert.equal(db.prepare('SELECT COUNT(*) AS n FROM app_shared_role_config').get().n,0);
   assert.deepEqual(await svc(owner).setup(setup),{configured:true});await reject(()=>svc(owner).setup(setup),'forbidden');
   assert.equal((await svc(owner).status()).role,'admin');
+  // Exercise actual existing BFF cookie, CSRF, origin, encrypted subject
+  // and transaction-fence primitives over the same fictional SQLite DB.
+  // The candidate endpoint is not mounted in the ordinary router.
+  const {handleSharedRoleBffCandidate,handleAppNativeBff}=await load('auth-bff.mjs');
+  const rawToken=()=>Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url');
+  const digest=async v=>Buffer.from(await crypto.subtle.digest('SHA-256',enc.encode(v))).toString('hex');
+  const rawS=rawToken(),rawB=rawToken(),httpSh=await digest(rawS),httpBh=await digest(rawB),httpCh=await digest(rawToken()),httpAccess=await digest(rawToken());
+  const csrf=Buffer.from(await crypto.subtle.digest('SHA-256',enc.encode('zs-app-csrf-v1:'+rawS))).toString('base64url');
+  const subject=await seal(other.sub,'session:'+httpSh+':'+httpBh);
+  db.prepare('INSERT INTO app_auth_browsers(browser_hash,expires_at) VALUES(?,?)').run(httpBh,now+3600);
+  db.prepare('INSERT INTO app_liff_challenges(challenge_hash,browser_hash,expires_at,claimed_at,completed_at) VALUES(?,?,?,?,?)').run(httpCh,httpBh,now+300,now-2,now-1);
+  db.prepare('INSERT INTO app_liff_sessions(session_hash,challenge_hash,browser_hash,access_hash,subject_ciphertext,csrf_hash,expires_at,member_binding) VALUES(?,?,?,?,?,?,?,?)').run(httpSh,httpCh,httpBh,httpAccess,subject.iv+'.'+subject.ciphertext,await digest(csrf),now+3600,other.memberBinding);
+  const httpOrigin='https://fictional.example',httpEnv={APP_NATIVE_BFF_ENABLED:'true',APP_NATIVE_BFF_DB:dbAdapter,APP_NATIVE_BFF_ORIGIN:httpOrigin,LINE_LOGIN_CHANNEL_ID:'1234567890',APP_NATIVE_LINE_CHANNEL_SECRET:'fictional-secret-only',APP_NATIVE_AUTH_KEY_HEX:'de'.repeat(32),APP_NATIVE_AUDIT_HMAC_KEY:key,APP_NATIVE_MEMBER_ENABLED:'true',APP_NATIVE_LIFF_ENABLED:'true',APP_NATIVE_LIFF_ID:'1234567890-Fictional',APP_NATIVE_BUSINESS_ENABLED:'true',APP_NATIVE_SHARED_ROLE_ENABLED:'true',SHARED_CREDENTIAL_SCOPE:scope,SHARED_ROLE_SERVICE_KEY:key,SHARED_CREDENTIAL_OBJECT:{idFromName(name){assert.equal(name,'shared-credential-v1:'+scope);return name},get(name){assert.equal(name,'shared-credential-v1:'+scope);return verifier}}};
+  const httpHeaders={'origin':httpOrigin,'sec-fetch-site':'same-origin','x-zs-request':'1','x-csrf-token':csrf,'content-type':'application/json','cookie':'__Host-zs_app_browser='+rawB+'; __Host-zs_app_session='+rawS};
+  const makeRequest=(route,body={},headers={},method='POST')=>new Request(httpOrigin+'/d1-app/v1/shared-role/'+route,{method,headers:{...httpHeaders,...headers},...(method==='POST'?{body:JSON.stringify(body)}:{})});
+  const http=(route,body={},headers={},env=httpEnv,method='POST')=>handleSharedRoleBffCandidate(makeRequest(route,body,headers,method),env,{clock:()=>new Date(ms)});
+  const error=async(p,status,code)=>{const r=await p;assert.equal(r.status,status);assert.equal((await r.json()).error,code);assert.equal(r.headers.get('cache-control'),'no-store')};
+  const good=async p=>{const r=await p;assert.equal(r.status,200);assert.equal(r.headers.get('cache-control'),'no-store');return (await r.json()).data};
+  const beforeHttpRpc=rpcCalls;
+  await error(http('status',{}, {},{...httpEnv,APP_NATIVE_SHARED_ROLE_ENABLED:'false'}),404,'not_found');
+  await error(http('status',{}, {},{...httpEnv,APP_NATIVE_DEVELOPER_ENABLED:'true'}),503,'unavailable');
+  await error(http('status',{}, {},httpEnv,'GET'),405,'method_not_allowed');
+  await error(http('begin',{to:'developer'},{origin:'https://cross.example'}),403,'forbidden_origin');
+  await error(http('begin',{to:'developer'},{'x-csrf-token':'invalid'}),403,'forbidden_csrf');
+  await error(http('begin',{to:'developer'},{cookie:''}),401,'unauthorized');
+  await error(http('begin',{to:'developer',memberId:owner.memberBinding}),400,'invalid_input');
+  await error(http('setup',setup),403,'forbidden');
+  await error(http('pin-status'),403,'forbidden');
+  assert.equal(rpcCalls,beforeHttpRpc);
+  assert.notEqual((await handleAppNativeBff(makeRequest('status'),httpEnv,{clock:()=>new Date(ms)})).status,200);
+  assert.deepEqual(await good(http('status')),{configured:true,role:'member',setupAvailable:false});
+  ms+=301000;await error(http('status'),403,'forbidden');ms=now*1000;
+  const httpDuty=await good(http('begin',{to:'duty'}));
+  assert.deepEqual(await good(http('confirm',{...httpDuty,secret:pin})),{changed:true,role:'duty'});
+  await error(http('confirm',{...httpDuty,secret:pin}),409,'conflict');
+  assert.deepEqual(await good(http('confirm',{...await good(http('begin',{to:'member'})),secret:pin})),{changed:true,role:'member'});
+  assert.equal(await hasDeveloper(other),false);assert.equal(hasDuty(other),false);
+  // Exercise a post-verification revoked session. No role change may commit.
+  const httpRevoked=await good(http('begin',{to:'developer'}));
+  afterVerify=()=>db.prepare('UPDATE app_liff_sessions SET revoked_at=? WHERE session_hash=?').run(now,httpSh);
+  await error(http('confirm',{...httpRevoked,secret:pin}),503,'result_unknown');
+  assert.equal(await hasDeveloper(other),false);
+  db.prepare('UPDATE app_liff_sessions SET revoked_at=NULL WHERE session_hash=?').run(httpSh);
+  console.log('GEN150 isolated HTTP candidate: cookie/CSRF/origin/LIFF freshness/fixed binding/transaction fence/route isolation PASS');
   const start=async(s,to,secret=pin)=>({...await svc(s).begin({to}),secret});
   let p=await start(other,'developer');
   await reject(()=>svc(third).confirm(p),'conflict');await reject(()=>svc(other).confirm({...p,request:{...p.request,to:'admin'}}),'conflict');

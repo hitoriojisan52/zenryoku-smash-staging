@@ -4,6 +4,7 @@ import {readAuditMembers,readAuditHistory} from './developer-audit.mjs';
 import {lastAccessEnabled,queueLastAccess} from './member-last-access.mjs';
 import {notificationEnabled,notificationSendEnabled,applicationNotificationSendEnabled,changeNotificationSetting,readNotificationHistory,readNotificationFollowPlan,notificationFollowSendEnabled,notificationGroupTarget,sendMemberApplicationNotification,sendCommittedBusinessNotice} from './notifications.mjs';
 import {effectiveDutySql} from './effective-role.mjs';
+import {createSharedRoleServiceCandidate} from './shared-role-service-candidate.mjs';
 import {readMatchPractices,readMatch,createMatch,updateMatch,deleteMatch,lookupMatch,issueMatchGuest,revokeMatchGuest,readMatchGuest,listDeletedMatchArchives,previewMatchRestore,restoreMatch,matchErrorDetails} from './match-native.mjs';
 import {readLedger,changeLedger,lookupLedger,ledgerErrorDetails} from './ledger.mjs';
 import {preflightReceipt,uploadReceipt,stageOptionalReceipt,attachOptionalReceipt,readReceipt,lookupReceipt,listReceiptReview,inspectReceiptReview,closeLegacyReceipt,listReceiptManagement,previewSupersededReceipt,trashSupersededReceipt,reconcileReceiptTrash} from './receipt.mjs';
@@ -425,6 +426,52 @@ export async function provisionApprovedStage(req,env,{clock=()=>new Date()}={}){
   if(opening.status!==201)deny(503,'result_unknown');
   return json(201,{ok:true,state:'ready'});
  }catch(e){return json([403,404,409].includes(e?.status)?e.status:503,{ok:false,error:[403,404,409].includes(e?.status)?e.code:'result_unknown'});}
+}
+
+// GEN150: offline HTTP connection candidate. It is deliberately NOT dispatched
+// by handleAppNativeBff/handleAppNativeWorker. Do not register these paths until
+// old authority entry points, shared mode projection and migration are ready.
+const sharedRoleActions=new Map([
+ [P+'shared-role/status',['status',false]],
+ [P+'shared-role/setup',['setup',true]],
+ [P+'shared-role/begin',['begin',false]],
+ [P+'shared-role/confirm',['confirm',true]],
+ [P+'shared-role/pin-status',['readPin',false]],
+ [P+'shared-role/pin-change',['rotatePin',true]]
+]);
+export async function handleSharedRoleBffCandidate(req,env,{clock=()=>new Date()}={}){
+ try{
+  if(env?.APP_NATIVE_SHARED_ROLE_ENABLED!=='true'||env.APP_NATIVE_BUSINESS_ENABLED!=='true')deny(404,'not_found');
+  const c=config(env,req),action=sharedRoleActions.get(c.url.pathname);
+  if(!action)deny(404,'not_found');
+  // Candidate is isolated from all legacy developer entry points. The live
+  // feature-flag split (developer features vs old enrollment) remains a
+  // separate integration task; never weaken this guard to activate partially.
+  if(!c.membersEnabled||!c.liffId||env.APP_NATIVE_DEVELOPER_ENABLED==='true'||env.APP_NATIVE_DEVELOPER_PIN_ENABLED==='true'||env.APP_NATIVE_DEVELOPER_MASTER_ENABLED==='true')deny(503,'unavailable');
+  if(req.method!=='POST')deny(405,'method_not_allowed');
+  requireApi(req,c,true);
+  if(await one(c,"SELECT name FROM pragma_table_list('zs_app_native_integration_guard') WHERE schema='main' AND name='zs_app_native_integration_guard' COLLATE BINARY AND type IN ('table','virtual','shadow')"))deny(503,'unavailable');
+  const s=await session(req,c,clock,true);
+  if(s.source!=='liff'||!s.memberBinding)deny(403,'forbidden');
+  const body=await readBody(req,2048),[method,writing]=action;
+  if(['status','readPin'].includes(method)&&Object.keys(body).length)deny(400,'invalid_input');
+  const scope=env.SHARED_CREDENTIAL_SCOPE,serviceKey=env.SHARED_ROLE_SERVICE_KEY,ns=env.SHARED_CREDENTIAL_OBJECT;
+  if(!/^[a-z0-9][a-z0-9-]{2,63}$/.test(scope||'')||!/^[a-f0-9]{64}$/.test(serviceKey||'')||serviceKey===c.keyHex.toLowerCase()||typeof ns?.idFromName!=='function'||typeof ns?.get!=='function')deny(503,'unavailable');
+  // Fixed environment-specific private binding. No object name, identity or
+  // authority is taken from the request. No public HTTP verifier route.
+  const verifier=ns.get(ns.idFromName('shared-credential-v1:'+scope));
+  const service=createSharedRoleServiceCandidate({db:sessionBoundDb(c,s,clock),session:s,clock:()=>clock().getTime(),key:serviceKey,scope,verifier,seal:(value,aad)=>encrypt(c,value,aad),unseal:(iv,value,aad)=>decrypt(c,iv,value,aad),notificationEnabled:notificationEnabled(env)});
+  const data=await service[method](body);
+  try{
+   const after=await session(req,c,clock,true);
+   if(after.sh!==s.sh||after.bh!==s.bh||after.sub!==s.sub||after.memberBinding!==s.memberBinding||after.source!=='liff')deny(403,'forbidden');
+  }catch{deny(writing?503:403,writing?'result_unknown':'forbidden')}
+  return json(200,{ok:true,data});
+ }catch(e){
+  const errors={invalid_input:400,unauthorized:401,forbidden:403,forbidden_origin:403,forbidden_csrf:403,last_admin:403,not_found:404,method_not_allowed:405,conflict:409,json_required:415,pin_locked:429,result_unknown:503,unavailable:503};
+  const code=Object.hasOwn(errors,e?.code)?e.code:'unavailable';
+  return json(errors[code],{ok:false,error:code});
+ }
 }
 
 export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchImpl=fetch,clock=()=>new Date(),waitUntil,legacyAssets,nrInitialAssetOverrides,buildInfo}={}){
