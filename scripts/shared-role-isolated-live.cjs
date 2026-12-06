@@ -14,6 +14,7 @@ const account='5817f07a73dbb56011012074ce1b11c5',workerId='5d5a776ed15e45bdbff8d
 const endpoint='https://api.cloudflare.com/client/v4/accounts/'+account;
 const stop=x=>{throw Error('ISOLATED_INIT_'+x)};
 const dispatchPermits=new WeakSet();
+const RECOVERY_APPROVAL='7462365924',FAILED_RUN=47680486976,FAILED_REVISION='1866ed1a1b3159f938e9d3450c69bb5f6fd63b73';
 const hash=x=>crypto.createHash('sha256').update(JSON.stringify(x)).digest('hex');
 const ident=x=>{if(!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(x))stop('IDENTIFIER');return '"'+x+'"'};
 const q=(sql,...params)=>({sql,params});
@@ -104,7 +105,8 @@ async function run({artifact,artifactDigest,raw,mainRevision,token,accountId,fre
  // are required for real transport. Existing offline mocks may omit them.
  const workflowMode=workflowRaw!==undefined;
  if((!workflowMode||runtime)&&fetcher===fetch)stop('RUNTIME_UNAVAILABLE');
- if(fetcher===fetch&&(!dispatchPermit||!dispatchPermits.delete(dispatchPermit)))stop('DISPATCH_PROOF');
+ const recoveryFirstUse=!!dispatchPermit&&dispatchPermits.delete(dispatchPermit)&&dispatchPermit.recoveryApproval===RECOVERY_APPROVAL&&dispatchPermit.revision===mainRevision;
+ if(fetcher===fetch&&!recoveryFirstUse)stop('DISPATCH_PROOF');
  if(workflowMode&&runtime)stop('RUNTIME_SCOPE');
  if(runtime&&(!exact(runtime,'getPlatformProxy,proveBudget')||typeof runtime.getPlatformProxy!=='function'||typeof runtime.proveBudget!=='function'))stop('RUNTIME_SCOPE');
  const budget=async phase=>{if(runtime&&await runtime.proveBudget({phase,account,workerId,databaseId,maxCalls:40})!==true)stop('RUNTIME_BUDGET');};
@@ -141,8 +143,11 @@ async function run({artifact,artifactDigest,raw,mainRevision,token,accountId,fre
   const {observeWorkflow}=require('./shared-role-isolated-workflow-readiness.cjs');
   const {createPermit}=require('./shared-role-isolated-workflow-first-use.cjs');
   const options={account,token,fetcher,clock};
-  baseline=await audit(options);const observation=await observeWorkflow({...options,firstUseServiceUnavailable:true});
-  permit=createPermit({clock})({account,freeConfirmed,baseline,workflow:observation});
+  baseline=await audit(options);
+  emit({kind:'PREFLIGHT_AUDIT',targetPrivateUndeployed:baseline.targetPrivateUndeployed,d1:baseline.d1?.state??(baseline.d1?.withinReserve===true?'WITHIN_RESERVE':'NOT_PROVEN'),worker:baseline.worker?.state,doInvocations:baseline.doInvocations?.state,doPeriodic:baseline.doPeriodic?.state,doStorage:baseline.doStorage?.state});
+  const observation=await observeWorkflow({...options,firstUseServiceUnavailable:true,recoveryFirstUse});
+  emit({kind:'PREFLIGHT_MEASUREMENT',recoveryFirstUse,stepsState:observation.steps?.state,causes:observation.steps?.causes,providerCodes:observation.steps?.providerCodes,measurementMissingAccepted:observation.steps?.measurementMissingAccepted===true,billingState:observation.billing?.state,workflowInventory:observation.workflows?.state,namespaceInventory:observation.namespaces?.state});
+  permit=createPermit({clock,recoveryFirstUse})({account,freeConfirmed,baseline,workflow:observation});
   emit({kind:'WORKFLOW_FIRST_USE_PROOF',...permit});await current();
  }
  const w=await request('GET',workerUrl,null,'WORKER'),d=await request('GET',dbUrl,null,'D1');verifyTarget(w,d);
@@ -290,10 +295,14 @@ async function verifySingleDispatch(e,fetcher=fetch){
   if(r?.ok!==true||r.redirected!==false||/rel="next"/.test(r.headers.get('link')||''))stop('DISPATCH_HISTORY');
   b=await r.json();
  }catch{stop('DISPATCH_HISTORY')}
- if(b?.total_count!==1||!Array.isArray(b.workflow_runs)||b.workflow_runs.length!==1)stop('DISPATCH_HISTORY');
- const x=b.workflow_runs[0];
+ // Only the specifically approved recovery after the known failed run.
+ if(b?.total_count!==2||!Array.isArray(b.workflow_runs)||b.workflow_runs.length!==2||runId===FAILED_RUN)stop('DISPATCH_HISTORY');
+ const prior=b.workflow_runs.find(x=>x?.id===FAILED_RUN),x=b.workflow_runs.find(x=>x?.id===runId);
+ if(!prior||prior.event!=='workflow_dispatch'||prior.run_attempt!==1||prior.status!=='completed'||prior.conclusion!=='failure'||prior.head_branch!=='main'||prior.head_sha!==FAILED_REVISION||prior.path!==WORKFLOW||prior.repository?.id!==1459765623||prior.repository?.full_name!==REPO||prior.head_repository?.id!==1459765623||prior.actor?.id!==357278270||prior.triggering_actor?.id!==357278270)stop('DISPATCH_HISTORY');
+ // Prior no-mutation-intent log and unused-target observation are pinned in #517 GEN217.
+ // Fresh version/empty schema/namespace checks below still precede every mutation.
  if(x?.id!==runId||x.event!=='workflow_dispatch'||x.run_attempt!==1||x.status!=='in_progress'||x.head_branch!=='main'||x.head_sha!==e.GITHUB_SHA||x.path!==WORKFLOW||x.repository?.id!==1459765623||x.repository?.full_name!==REPO||x.head_repository?.id!==1459765623||x.actor?.id!==357278270||x.triggering_actor?.id!==357278270)stop('DISPATCH_IDENTITY');
- const proof=Object.freeze({runId,revision:e.GITHUB_SHA});dispatchPermits.add(proof);
+ const proof=Object.freeze({runId,revision:e.GITHUB_SHA,recoveryApproval:RECOVERY_APPROVAL,priorRun:FAILED_RUN});dispatchPermits.add(proof);
  return proof;
 }
 if(require.main===module){

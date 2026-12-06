@@ -18,7 +18,7 @@ assert.doesNotThrow(()=>validateWorkflowBundle(workflowRaw,workflowDigest,artifa
 assert.throws(()=>validateWorkflowBundle(workflowRaw,'0'.repeat(64),artifact.bundle),/WORKFLOW_ARTIFACT/);
 assert.throws(()=>validateWorkflowBundle(workflowRaw,workflowDigest,{digest:'0'.repeat(64)}),/WORKFLOW_ARTIFACT/);
 assert.throws(()=>assertExecution({}),/EXECUTION/);
-async function simulate(mode){
+async function simulate(mode,dispatchPermit){
  const db=new DatabaseSync(':memory:');db.exec('PRAGMA foreign_keys=ON');if(mode==='nonempty')db.exec('CREATE TABLE unrelated(x)');
  const calls=[];let deployed=false,versionBody,proxyOpens=0,workflowStarted=false;
  const workflowMode=mode.startsWith('workflow');
@@ -78,15 +78,16 @@ async function simulate(mode){
   if(batch.length===2&&mode==='badPost')result[1].results[0].opening=0;
   return res(result);
  };
- try{return {result:await run({artifact,raw,artifactDigest:digest,mainRevision,token,accountId:account,freeConfirmed:true,proveCurrent:async()=>true,runtime,...(workflowMode?{workflowRaw,workflowDigest}:{}),fetcher,clock:()=>now}),calls,proxyOpens}}catch(error){return {error,calls,proxyOpens}}finally{db.close()}
+ try{return {result:await run({artifact,raw,artifactDigest:digest,mainRevision,token,accountId:account,freeConfirmed:true,proveCurrent:async()=>true,runtime,dispatchPermit,...(workflowMode?{workflowRaw,workflowDigest}:{}),fetcher,clock:()=>now}),calls,proxyOpens}}catch(error){return {error,calls,proxyOpens}}finally{db.close()}
 }
 (async()=>{
  const workflowPath='.github/workflows/shared-role-isolated-initialize-deploy.yml',repo='hitoriojisan52/zenryoku-smash-staging',repoId=1459765623,actorId=357278270;
  const env={GITHUB_ACTIONS:'true',GITHUB_REPOSITORY:repo,GITHUB_REPOSITORY_ID:String(repoId),GITHUB_ACTOR_ID:String(actorId),GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_REF:'refs/heads/main',GITHUB_RUN_ATTEMPT:'1',GITHUB_JOB:'initialize',GITHUB_WORKFLOW_REF:repo+'/'+workflowPath+'@refs/heads/main',GITHUB_WORKFLOW_SHA:mainRevision,GITHUB_SHA:mainRevision,ZS_ISOLATED_ACCOUNT_ID:account,ZS_ISOLATED_FREE_CONFIRMED:'true',GITHUB_RUN_ID:'12345',GITHUB_TOKEN:token,ZS_ISOLATED_ARTIFACT_DIGEST:digest,ZS_ISOLATED_WORKFLOW_ARTIFACT_DIGEST:workflowDigest};
  const runRecord={id:12345,event:'workflow_dispatch',run_attempt:1,status:'in_progress',head_branch:'main',head_sha:mainRevision,path:workflowPath,repository:{id:repoId,full_name:repo},head_repository:{id:repoId},actor:{id:actorId},triggering_actor:{id:actorId}};
- const fetchHistory=async(url,o)=>{assert.equal(url,'https://api.github.com/repos/'+repo+'/actions/workflows/shared-role-isolated-initialize-deploy.yml/runs?event=workflow_dispatch&per_page=100');assert.equal(o.method,'GET');assert.equal(o.headers.authorization,'Bearer '+token);return Response.json({total_count:1,workflow_runs:[runRecord]})};
+ const failedRecord={...runRecord,id:47680486976,head_sha:'1866ed1a1b3159f938e9d3450c69bb5f6fd63b73',status:'completed',conclusion:'failure'};
+ const fetchHistory=async(url,o)=>{assert.equal(url,'https://api.github.com/repos/'+repo+'/actions/workflows/shared-role-isolated-initialize-deploy.yml/runs?event=workflow_dispatch&per_page=100');assert.equal(o.method,'GET');assert.equal(o.headers.authorization,'Bearer '+token);return Response.json({total_count:2,workflow_runs:[runRecord,failedRecord]})};
  assert.equal((await verifySingleDispatch(env,fetchHistory)).runId,12345);
- for(const body of [{total_count:2,workflow_runs:[runRecord,{...runRecord,id:12344}]},{total_count:2,workflow_runs:[runRecord]},{total_count:0,workflow_runs:[]},{total_count:1,workflow_runs:[{...runRecord,id:12344}]},{total_count:1,workflow_runs:[{...runRecord,run_attempt:2}]},{total_count:1,workflow_runs:[{...runRecord,head_sha:'c'.repeat(40)}]},{total_count:1,workflow_runs:[{...runRecord,actor:{id:1}}]}])await assert.rejects(verifySingleDispatch(env,async()=>Response.json(body)),/DISPATCH/);
+ for(const body of [{total_count:1,workflow_runs:[runRecord]},{total_count:3,workflow_runs:[runRecord,failedRecord,{...runRecord,id:12344}]},{total_count:2,workflow_runs:[runRecord,{...failedRecord,conclusion:'success'}]},{total_count:2,workflow_runs:[runRecord,{...failedRecord,run_attempt:2}]},{total_count:2,workflow_runs:[runRecord,{...failedRecord,head_sha:'c'.repeat(40)}]},{total_count:2,workflow_runs:[runRecord,{...runRecord,id:12344}]},{total_count:2,workflow_runs:[runRecord]},{total_count:0,workflow_runs:[]},{total_count:1,workflow_runs:[{...runRecord,id:12344}]},{total_count:1,workflow_runs:[{...runRecord,run_attempt:2}]},{total_count:1,workflow_runs:[{...runRecord,head_sha:'c'.repeat(40)}]},{total_count:1,workflow_runs:[{...runRecord,actor:{id:1}}]}])await assert.rejects(verifySingleDispatch(env,async()=>Response.json(body)),/DISPATCH/);
  await assert.rejects(verifySingleDispatch(env,async()=>new Response(null,{status:403})),/DISPATCH/);
  await assert.rejects(verifySingleDispatch({...env,GITHUB_RUN_ATTEMPT:'2'},fetchHistory),/EXECUTION/);
  await assert.rejects(run({artifact,raw,artifactDigest:digest,mainRevision,token,accountId:account,freeConfirmed:true,proveCurrent:async()=>true,workflowRaw,workflowDigest}),/DISPATCH_PROOF/);
@@ -102,6 +103,10 @@ async function simulate(mode){
  // GEN213: exercise the real observer -> permit -> live runner wiring without modifying evidence.
  for(const mode of ['workflowUnknown','workflowPartial','workflowMixed','workflowConcurrency','workflowGenericInternal','workflowBillingAuth','workflowBillingRate']){
   const blocked=await simulate(mode);assert.match(blocked.error?.message||'',/METRIC_STATE/);assert.ok(blocked.calls.every(([url,method])=>method==='GET'||url.endsWith('/graphql')),mode);
+ }
+ const recovery=await simulate('workflowGenericInternal',await verifySingleDispatch(env,fetchHistory));assert.ifError(recovery.error);assert.equal(recovery.result.runtimeInvocationVerified,true);assert.equal(recovery.result.workflowSteps,36);
+ for(const mode of ['workflowUnknown','workflowPartial','workflowMixed','workflowConcurrency','workflowBillingAuth','workflowBillingRate','workflowExists']){
+  const rejected=await simulate(mode,await verifySingleDispatch(env,fetchHistory));assert.ok(rejected.error,mode);assert.ok(rejected.calls.every(([url,method])=>method==='GET'||url.endsWith('/graphql')),mode);
  }
  const wf=await simulate('workflowOk');assert.ifError(wf.error);assert.equal(wf.result.runtimeInvocationVerified,true);assert.equal(wf.result.runtimeCalls,34);assert.equal(wf.result.workflowSteps,36);assert.equal(wf.result.additionalUseAllowed,false);
  for(const [mode,puts,starts,deploys] of [['workflowMetricDenied',0,0,0],['workflowExists',0,0,0],['workflowLostPut',1,0,1],['workflowLostStart',1,1,1],['workflowPostimageBad',1,1,1]]){

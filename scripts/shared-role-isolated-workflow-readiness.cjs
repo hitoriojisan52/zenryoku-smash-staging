@@ -39,6 +39,24 @@ function approvedServiceUnavailable(b,httpStatus){
   return true;
  });
 }
+// GEN218: the additional approval is measurement-missing risk, not an outage proof.
+// Single full error only, no unknown code/path, no competing error categories.
+function recoveryMeasurementMissing(b,httpStatus){
+ if(httpStatus!==200||!b||typeof b!=='object'||Array.isArray(b)||b.data!=null||!Array.isArray(b.errors)||b.errors.length!==1)return false;
+ const e=b.errors[0];
+ if(!e||typeof e!=='object'||Array.isArray(e)||typeof e.message!=='string'||e.message.length>500||errorCause(e)!=='SERVICE_UNAVAILABLE')return false;
+ if(e.extensions!=null&&(typeof e.extensions!=='object'||Array.isArray(e.extensions)))return false;
+ const codes=[e.code,e.extensions?.code].filter(c=>c!=null);
+ const known=new Set([500,503,'500','503','INTERNAL_SERVER_ERROR','SERVICE_UNAVAILABLE']);
+ if(codes.some(c=>!known.has(c))||codes.length===2&&String(codes[0])!==String(codes[1]))return false;
+ if(e.path!=null&&!(Array.isArray(e.path)&&e.path.length===4&&e.path[0]==='viewer'&&e.path[1]==='accounts'&&(e.path[2]===0||e.path[2]==='0')&&e.path[3]==='workflowsAdaptiveGroups'))return false;
+ const m=e.message.trim().toLowerCase();
+ // Reject explicit competing signals even when a service phrase is present.
+ if(/auth|permission|forbidden|denied|token|credential|api[ -]?key|rate|limit|budget|quota|too many|excessive|schema|syntax|unknown|invalid|malformed|not found|unsupported|access|cannot query|query contains error|error parsing|must have|cannot request/.test(m))return false;
+ // Recognize bounded service wording rather than the exact old four strings.
+ // Arbitrary additional text is not accepted as proof or as a missing-metric case.
+ return /^(?:(?:internal (?:server )?error|(?:service )?(?:temporarily )?unavailable|(?:request |query |upstream |service )?(?:timeout|timed out)|unable to execute query)(?:[.,:; -]+(?:please )?try again later)?|(?:please )?try again later)[.!]?$/.test(m);
+}
 function parseSettings(b){
  if(b?.errors!=null&&(!Array.isArray(b.errors)||b.errors.length))return {state:'GRAPHQL_ERROR'};
  const a=b?.data?.viewer?.accounts;
@@ -76,8 +94,8 @@ function parseBilling(b,day){
  }
  return {state:'METERED_RECORDS',metrics,currentStorageProven:false};
 }
-async function observeWorkflow({account,token,fetcher=fetch,clock=Date.now,firstUseServiceUnavailable=false,reconcileOnly=false}={}){
- if(account!==ACCOUNT||typeof token!=='string'||!/^\S{20,500}$/.test(token)||reconcileOnly===true&&firstUseServiceUnavailable===true)stop('CONFIG');
+async function observeWorkflow({account,token,fetcher=fetch,clock=Date.now,firstUseServiceUnavailable=false,reconcileOnly=false,recoveryFirstUse=false}={}){
+ if(account!==ACCOUNT||typeof token!=='string'||!/^\S{20,500}$/.test(token)||reconcileOnly===true&&firstUseServiceUnavailable===true||recoveryFirstUse===true&&firstUseServiceUnavailable!==true)stop('CONFIG');
  const now=clock();if(!uint(now)||now>8640000000000000)stop('CLOCK');
  const end=new Date(now).toISOString(),day=end.slice(0,10),start=day+'T00:00:00.000Z';
  const request=async(path,query)=>{
@@ -112,8 +130,11 @@ async function observeWorkflow({account,token,fetcher=fetch,clock=Date.now,first
   return {day,observedAt:end,workflows,namespaces,steps,serviceUnavailableMatches,readOnly:true,deploymentAllowed:false};
  }
  if(blocked(steps)||steps.state==='PARTIAL_RESPONSE')return {day,observedAt:end,workflows,namespaces,steps,readOnly:true,deploymentAllowed:false};
- const firstUseApproved=firstUseServiceUnavailable===true&&workflows.state==='COMPLETE'&&workflows.count===0&&workflows.fixedNameAbsent===true&&workflows.isolatedWorkerAbsent===true&&namespaces.state==='COMPLETE'&&namespaces.count===0&&steps.state==='GRAPHQL_ERROR'&&steps.causes?.length===1&&steps.causes[0]==='SERVICE_UNAVAILABLE'&&approvedServiceUnavailable(a.body,a.httpStatus);
- if(firstUseApproved){steps.approvedCauseVerified=true;steps.firstUseApproval='7461350109'}
+ const emptyInventory=workflows.state==='COMPLETE'&&workflows.count===0&&workflows.fixedNameAbsent===true&&workflows.isolatedWorkerAbsent===true&&namespaces.state==='COMPLETE'&&namespaces.count===0;
+ const strict=emptyInventory&&steps.state==='GRAPHQL_ERROR'&&steps.causes?.length===1&&steps.causes[0]==='SERVICE_UNAVAILABLE'&&approvedServiceUnavailable(a.body,a.httpStatus);
+ const recovery=emptyInventory&&recoveryFirstUse===true&&steps.state==='GRAPHQL_ERROR'&&recoveryMeasurementMissing(a.body,a.httpStatus);
+ const firstUseApproved=firstUseServiceUnavailable===true&&(recoveryFirstUse===true?recovery:strict);
+ if(firstUseApproved){if(recoveryFirstUse===true){steps.measurementMissingAccepted=true;steps.recoveryApproval='7462365924'}else{steps.approvedCauseVerified=true;steps.firstUseApproval='7461350109'}}
  if(steps.state==='GRAPHQL_ERROR'&&!firstUseApproved&&steps.causes.some(c=>['AUTH_OR_PERMISSION','RATE_OR_RESOURCE_LIMIT','SERVICE_UNAVAILABLE'].includes(c)))return {day,observedAt:end,workflows,namespaces,steps,readOnly:true,deploymentAllowed:false};
  // A rejected first-use observation cannot trigger further diagnostic queries.
  if(firstUseServiceUnavailable===true&&!firstUseApproved)return {day,observedAt:end,workflows,namespaces,steps,readOnly:true,deploymentAllowed:false};

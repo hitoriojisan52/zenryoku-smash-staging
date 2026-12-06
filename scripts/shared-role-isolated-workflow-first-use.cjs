@@ -2,7 +2,7 @@
 // GEN200: offline candidate. The live job remains disabled.
 // Approved exception never represents missing measurements as zero.
 const {NAME,INSTANCE,REVISION,WINDOW_MS}=require('./shared-role-isolated-workflow-engine.cjs');
-const ACCOUNT='5817f07a73dbb56011012074ce1b11c5',APPROVAL='7458316307',SERVICE_APPROVAL='7461350109';
+const ACCOUNT='5817f07a73dbb56011012074ce1b11c5',APPROVAL='7458316307',SERVICE_APPROVAL='7461350109',RECOVERY_APPROVAL='7462365924';
 const WORKER='zenryoku-smash-shared-role-isolated',CLASS='SharedRoleIsolatedWorkflow';
 const BASE='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/workflows',PATH=BASE+'/'+NAME;
 const MAX_STEPS=100,MAX_CALLS=40;
@@ -11,7 +11,7 @@ const stop=x=>{throw Error('ISOLATED_WORKFLOW_FIRST_USE_'+x)};
 const uint=x=>Number.isSafeInteger(x)&&x>=0;
 const uuid=x=>typeof x==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(x);
 const exact=(x,k)=>x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).sort().join(',')===k.split(',').sort().join(',');
-function createPermit({clock=Date.now}={}){
+function createPermit({clock=Date.now,recoveryFirstUse=false}={}){
  let used=false;
  return ({account,freeConfirmed,baseline:b,workflow:w}={})=>{
   if(used)stop('REUSE');used=true;
@@ -25,8 +25,9 @@ function createPermit({clock=Date.now}={}){
   if(k?.state!=='MEASURED_ESTIMATE'||!uint(k.requests)||k.requests+100>=70000||!fresh({day,observedAt:k.periodEnd})||k.periodStart!==day+'T00:00:00.000Z')stop('WORKER_RESERVE');
   if([b.doInvocations,b.doPeriodic,b.doStorage].some(x=>x?.state!=='NO_DATA'))stop('DO');
   if(w.workflows?.state!=='COMPLETE'||w.workflows.count!==0||w.workflows.fixedNameAbsent!==true||w.workflows.isolatedWorkerAbsent!==true||w.namespaces?.state!=='COMPLETE'||w.namespaces.count!==0)stop('INVENTORY');
-  if(w.steps?.state!=='GRAPHQL_ERROR'||w.steps.approvedCauseVerified!==true||w.steps.firstUseApproval!==SERVICE_APPROVAL||w.steps.httpStatus!==200||!Array.isArray(w.steps.causes)||w.steps.causes.length!==1||w.steps.causes[0]!=='SERVICE_UNAVAILABLE'||w.billing?.state!=='ACCESS_DENIED'||w.billing.httpStatus!==403||w.billing.currentStorageProven!==false)stop('METRIC_STATE');
-  const permit=Object.freeze({approval:APPROVAL,serviceUnavailableApproval:SERVICE_APPROVAL,mode:'WORKFLOW_FIRST_USE_ONLY',day,observedAt:w.observedAt,usageZeroProven:false,storageHeadroomProven:false,maxSteps:MAX_STEPS,maxCalls:MAX_CALLS,additionalUseAllowed:false});issued.add(permit);return permit;
+  const metricAccepted=recoveryFirstUse===true?w.steps?.measurementMissingAccepted===true&&w.steps.recoveryApproval===RECOVERY_APPROVAL&&w.steps.errorCount===1&&w.steps.approvedCauseVerified===false:w.steps?.approvedCauseVerified===true&&w.steps.firstUseApproval===SERVICE_APPROVAL;
+  if(w.steps?.state!=='GRAPHQL_ERROR'||!metricAccepted||w.steps.httpStatus!==200||!Array.isArray(w.steps.causes)||w.steps.causes.length!==1||w.steps.causes[0]!=='SERVICE_UNAVAILABLE'||w.billing?.state!=='ACCESS_DENIED'||w.billing.httpStatus!==403||w.billing.currentStorageProven!==false)stop('METRIC_STATE');
+  const permit=Object.freeze({approval:APPROVAL,serviceUnavailableApproval:SERVICE_APPROVAL,...(recoveryFirstUse===true?{recoveryApproval:RECOVERY_APPROVAL,measurementMissingRiskAccepted:true}:{}),mode:'WORKFLOW_FIRST_USE_ONLY',day,observedAt:w.observedAt,usageZeroProven:false,storageHeadroomProven:false,maxSteps:MAX_STEPS,maxCalls:MAX_CALLS,additionalUseAllowed:false});issued.add(permit);return permit;
  };
 }
 function verifyOutput(raw){
@@ -42,7 +43,7 @@ function createDriver({request,proveTarget,arm,readPostimage,clock=Date.now,wait
  return async permit=>{
   if(used)stop('REUSE');used=true;
   if(!permit||!issued.delete(permit))stop('PERMIT_OR_REUSE');
-  if(![request,proveTarget,arm,readPostimage,clock,wait].every(x=>typeof x==='function')||permit?.approval!==APPROVAL||permit.serviceUnavailableApproval!==SERVICE_APPROVAL||permit.mode!=='WORKFLOW_FIRST_USE_ONLY'||permit.maxSteps!==MAX_STEPS||permit.maxCalls!==MAX_CALLS||permit.usageZeroProven!==false||permit.additionalUseAllowed!==false)stop('PERMIT');
+  if(![request,proveTarget,arm,readPostimage,clock,wait].every(x=>typeof x==='function')||permit?.approval!==APPROVAL||permit.serviceUnavailableApproval!==SERVICE_APPROVAL||(permit.recoveryApproval!==undefined&&(permit.recoveryApproval!==RECOVERY_APPROVAL||permit.measurementMissingRiskAccepted!==true))||permit.mode!=='WORKFLOW_FIRST_USE_ONLY'||permit.maxSteps!==MAX_STEPS||permit.maxCalls!==MAX_CALLS||permit.usageZeroProven!==false||permit.additionalUseAllowed!==false)stop('PERMIT');
   const start=clock(),observed=Date.parse(permit.observedAt);
   const fresh=()=>{const t=clock();if(!uint(t)||!uint(start)||!Number.isFinite(observed)||observed>start||t<start||t-start>=WINDOW_MS||t-observed>300000||new Date(t).toISOString().slice(0,10)!==permit.day)stop('DEADLINE')};
   const target=async()=>{fresh();if(await proveTarget()!==true)stop('TARGET');fresh()};

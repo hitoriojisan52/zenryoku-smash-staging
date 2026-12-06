@@ -8,7 +8,7 @@ const service={message:'unable to execute query, please try again later'};
 const eq=(a,b,label)=>{if(a!==b)throw Error(label+': '+JSON.stringify(a)+' != '+JSON.stringify(b))};
 async function tests(){
  let n=0;
- async function check({label='case',body={data:null,errors:[service]},http=200,bill=403,mode=true,inventory='empty',adjust,expected=false,billingCalls=0,clock=()=>now}={}){
+ async function check({label='case',body={data:null,errors:[service]},http=200,bill=403,mode=true,recovery=false,inventory='empty',adjust,expected=false,billingCalls=0,clock=()=>now}={}){
   const calls=[];
   const response=(status,b)=>({status,ok:status>=200&&status<300,redirected:false,json:async()=>b});
   const fetcher=async(url,o)=>{
@@ -20,12 +20,12 @@ async function tests(){
    throw Error('unexpected URL');
   };
   let x;
-  try{x=await observeWorkflow({account:ACCOUNT,token:'a'.repeat(40),fetcher,clock,firstUseServiceUnavailable:mode})}catch(e){if(label==='rollover'){eq(e.message,'ISOLATED_WORKFLOW_READINESS_STALE',label);n++;return}throw e}
+  try{x=await observeWorkflow({account:ACCOUNT,token:'a'.repeat(40),fetcher,clock,firstUseServiceUnavailable:mode,recoveryFirstUse:recovery})}catch(e){if(label==='rollover'){eq(e.message,'ISOLATED_WORKFLOW_READINESS_STALE',label);n++;return}throw e}
   eq(x.deploymentAllowed,false,label+' observer no deployment');
   eq(calls.filter(c=>c.url.includes('/billable/usage?')).length,billingCalls,label+' billing count');
   eq(calls.every(c=>c.method==='GET'||c.url.endsWith('/graphql')),true,label+' read only');
   const arg={account:ACCOUNT,freeConfirmed:true,baseline:baseline(),workflow:x};if(adjust)adjust(arg);
-  let permit,accepted=false;try{permit=createPermit({clock:()=>now})(arg);accepted=true}catch(e){if(!String(e.message).startsWith('ISOLATED_WORKFLOW_FIRST_USE_'))throw e}
+  let permit,accepted=false;try{permit=createPermit({clock:()=>now,recoveryFirstUse:recovery})(arg);accepted=true}catch(e){if(!String(e.message).startsWith('ISOLATED_WORKFLOW_FIRST_USE_'))throw e}
   eq(accepted,expected,label);
   if(permit){eq(permit.usageZeroProven,false,label);eq(permit.storageHeadroomProven,false,label);eq(permit.additionalUseAllowed,false,label);eq(permit.maxSteps,100,label);eq(permit.maxCalls,40,label)}
   n++;
@@ -49,8 +49,15 @@ async function tests(){
  for(const [label,adjust] of [
  ['Free not confirmed',a=>a.freeConfirmed=false],['D1 reserve',a=>a.baseline.d1.rowsRead=3450000],['Worker reserve',a=>a.baseline.worker.requests=69900],['DO not NO_DATA',a=>a.baseline.doStorage.state='ACCESS_DENIED'],['target deployed',a=>a.baseline.targetPrivateUndeployed=false],['stale',a=>a.workflow.observedAt=new Date(now-300001).toISOString()],['marker missing',a=>delete a.workflow.steps.firstUseApproval],['cause mismatch',a=>a.workflow.steps.causes=['UNKNOWN']],['not HTTP200',a=>a.workflow.steps.httpStatus=503],['billing missing',a=>delete a.workflow.billing],['fake zero',a=>a.workflow.steps.approvedCauseVerified=false]
  ])await check({label,adjust,billingCalls:1});
+ for(const message of ['Internal server error','Internal server error, please try again later','Service unavailable','Query timed out','timeout','unable to execute query, please try again later'])await check({label:'recovery '+message,recovery:true,body:{data:null,errors:[{message}]},expected:true,billingCalls:1});
+ await check({label:'recovery known 500',recovery:true,body:{data:null,errors:[{message:'Internal server error',extensions:{code:500}}]},expected:true,billingCalls:1});
+ for(const [label,errors] of [['multiple',[service,service]],['auth',[{message:'Internal server error: invalid token'}]],['unknown code',[{...service,code:'UNKNOWN'}]],['conflict',[{...service,code:503,extensions:{code:500}}]],['path',[{...service,path:['other']}]],['rate',[{message:'too many queries, please try again later'}]],['unknown text',[{message:'internal server error: unexpected problem'}]]])await check({label:'recovery '+label,recovery:true,body:{data:null,errors}});
+ await check({label:'recovery partial',recovery:true,body:{data:{viewer:{}},errors:[service]}});
+ await check({label:'recovery Billing 401',recovery:true,bill:401,billingCalls:1});
+ await check({label:'recovery approval missing',recovery:true,adjust:a=>delete a.workflow.steps.recoveryApproval,billingCalls:1});
+ await check({label:'recovery inventory',recovery:true,inventory:'existing'});
  let reads=0;await check({label:'rollover',clock:()=>reads++===0?now:now+86400000});
  return n;
 }
 module.exports={tests};
-if(require.main===module)tests().then(n=>console.log('GEN214 observer -> permit '+n+'/'+n+' PASS (mock provider only)')).catch(e=>{console.error(e);process.exitCode=1});
+if(require.main===module)tests().then(n=>console.log('GEN218 observer -> permit '+n+'/'+n+' PASS (mock provider only)')).catch(e=>{console.error(e);process.exitCode=1});

@@ -93,16 +93,7 @@ jobs:
     # GEN214: user-approved one-shot isolated verification only (not production).
     # The runner independently verifies first dispatch, exact main, fixed resources,
     # fresh budgets and the approved error before any Cloudflare mutation.
-    if: >-
-      github.event_name == 'workflow_dispatch' &&
-      github.repository == 'hitoriojisan52/zenryoku-smash-staging' &&
-      github.repository_id == '1459765623' &&
-      github.actor_id == '357278270' &&
-      github.ref == 'refs/heads/main' &&
-      github.run_attempt == 1 &&
-      github.workflow_sha == github.sha &&
-      inputs.confirm_free_plan == true &&
-      needs.artifact.result == 'success'
+    if: false # GEN218 recovery candidate: disabled pending independent review
     permissions:
       contents: read
       actions: read
