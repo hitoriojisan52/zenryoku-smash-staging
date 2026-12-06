@@ -58,7 +58,7 @@ const load=n=>import(pathToFileURL(path.resolve(__dirname,'../d1-staging/app-nat
   const svc=s=>createSharedRoleServiceCandidate({db:dbAdapter,session:s,clock,key,scope,verifier,seal,unseal,notificationEnabled:true});
   const reject=(f,code)=>assert.rejects(f,e=>e.code===code);
   const setup={pin,confirm:pin,master};
-  assert.deepEqual(await svc(owner).status(),{configured:false,role:'admin',setupAvailable:true});
+  assert.deepEqual(await svc(owner).status(),{configured:false,role:'admin',setupAvailable:true,proofExpiresAt:now+300});
   await reject(()=>svc(other).setup(setup),'forbidden');await reject(()=>svc(admin).setup(setup),'forbidden');
   await reject(()=>svc(inactive).status(),'forbidden');await reject(()=>svc({...other,source:'oidc'}).status(),'forbidden');await reject(()=>svc({...other,sub:third.sub}).status(),'forbidden');
   await reject(()=>svc(other).begin({to:'developer'}),'forbidden');assert.equal(rpcCalls,0);
@@ -95,8 +95,8 @@ const load=n=>import(pathToFileURL(path.resolve(__dirname,'../d1-staging/app-nat
   await error(http('setup',setup),403,'forbidden');
   await error(http('pin-status'),403,'forbidden');
   assert.equal(rpcCalls,beforeHttpRpc);
-  assert.deepEqual(await good(handleAppNativeBff(makeRequest('status'),httpEnv,{clock:()=>new Date(ms)})),{configured:true,role:'member',setupAvailable:false});
-  assert.deepEqual(await good(http('status')),{configured:true,role:'member',setupAvailable:false});
+  assert.deepEqual(await good(handleAppNativeBff(makeRequest('status'),httpEnv,{clock:()=>new Date(ms)})),{configured:true,role:'member',setupAvailable:false,proofExpiresAt:now+300});
+  assert.deepEqual(await good(http('status')),{configured:true,role:'member',setupAvailable:false,proofExpiresAt:now+300});
   const ordinaryReq=(route,method='GET',body)=>new Request(httpOrigin+'/d1-app/v1/'+route,{method,headers:httpHeaders,...(body===undefined?{}:{body:JSON.stringify(body)})});
   const ordinary=(route,env=httpEnv,method='GET',body)=>handleAppNativeBff(ordinaryReq(route,method,body),env,{clock:()=>new Date(ms)});
   const activeEnv={...httpEnv,APP_NATIVE_PARTICIPATION_ENABLED:'true',APP_NATIVE_COLLECTION_ENABLED:'true'};
@@ -124,7 +124,7 @@ const load=n=>import(pathToFileURL(path.resolve(__dirname,'../d1-staging/app-nat
   const invalidQuery=await handleAppNativeWorker(new Request(httpOrigin+'/d1-app/liff/shared-role.html?secret=fictional',{headers:httpHeaders}),activeEnv,{clock:()=>new Date(ms)});assert.equal(invalidQuery.status,404);
 
 
-  ms+=301000;await error(http('status'),403,'forbidden');ms=now*1000;
+  ms+=299000;assert.equal((await good(http('status'))).proofExpiresAt,now+300);ms+=1000;assert.equal((await good(ordinary('auth/session',activeEnv))).authenticated,true);await error(http('status'),403,'shared_role_reauth_required');await error(http('begin',{to:'developer'}),403,'shared_role_reauth_required');ms=now*1000;
   const httpDuty=await good(http('begin',{to:'duty'}));
   assert.deepEqual(await good(http('confirm',{...httpDuty,secret:pin})),{changed:true,role:'duty'});
   normal=await good(ordinary('auth/session',activeEnv));assert.equal(normal.role,'duty');assert.equal(normal.collectionAvailable,true);assert.equal(normal.developerAvailable,false);
@@ -144,7 +144,7 @@ const load=n=>import(pathToFileURL(path.resolve(__dirname,'../d1-staging/app-nat
   let p=await start(other,'developer');
   await reject(()=>svc(third).confirm(p),'conflict');await reject(()=>svc(other).confirm({...p,request:{...p.request,to:'admin'}}),'conflict');assert.equal(denials().length,0);
   for(const [state,code] of [['person_locked','pin_locked'],['global_limited','pin_locked'],['invalid','forbidden'],['duplicate','conflict'],['expired','conflict'],['unavailable','result_unknown']]){forcedVerify=state;await reject(()=>svc(other).confirm(p),code);assert.equal(denials().length,0)}
-  await reject(()=>svc(other).confirm({...p,secret:'01020305'}),'forbidden');assert.equal(denials().length,1);assert.equal(denials()[0].actor_member_id,other.memberBinding);assert.deepEqual(JSON.parse(denials()[0].result_json).response,{action:'role',from:'member',to:'developer',version:2,reason:'credential'});assert.ok(!denials()[0].operation_id.includes(p.request.nonce));await reject(()=>svc(other).confirm(p),'conflict');assert.equal(denials().length,1);
+  await reject(()=>svc(other).confirm({...p,secret:'01020305'}),'credential_mismatch');assert.equal(denials().length,1);assert.equal(denials()[0].actor_member_id,other.memberBinding);assert.deepEqual(JSON.parse(denials()[0].result_json).response,{action:'role',from:'member',to:'developer',version:2,reason:'credential'});assert.ok(!denials()[0].operation_id.includes(p.request.nonce));await reject(()=>svc(other).confirm(p),'conflict');assert.equal(denials().length,1);
   p=await start(other,'developer');failAudit=true;await reject(()=>svc(other).confirm({...p,secret:'01020305'}),'unavailable');failAudit=false;assert.equal(denials().length,1);assert.equal((await svc(other).status()).role,'member');
   p=await start(other,'developer');failAudit=true;await reject(()=>svc(other).confirm(p),'result_unknown');failAudit=false;assert.equal((await svc(other).status()).role,'member');
   assert.deepEqual(await svc(other).confirm(await start(other,'developer')),{changed:true,role:'developer'});
@@ -158,9 +158,14 @@ const load=n=>import(pathToFileURL(path.resolve(__dirname,'../d1-staging/app-nat
   const stale=await start(third,'developer',master);
   await reject(()=>svc(third).rotatePin({next:'12345678',confirm:'12345678',master}),'forbidden');
   await reject(()=>svc(other).rotatePin({next:'12345678',confirm:'12345678'}),'invalid_input');
-  await reject(()=>svc(other).rotatePin({next:'12345678',confirm:'12345678',master:'incorrect-master'}),'forbidden');assert.equal(denials().length,2);assert.equal(JSON.parse(denials()[1].result_json).response.action,'pin_change');
-  assert.equal((await svc(other).rotatePin({next:'12345678',confirm:'12345678',master})).version,2);await reject(()=>svc(third).confirm(stale),'conflict');
-  await reject(async()=>svc(third).confirm(await start(third,'developer',pin)),'forbidden');
+  await reject(()=>svc(other).rotatePin({next:'12345678',confirm:'12345678',master:'incorrect-master'}),'credential_mismatch');assert.equal(denials().length,2);assert.equal(JSON.parse(denials()[1].result_json).response.action,'pin_change');
+  const pinOperation='00000000-0000-4000-8000-000000000001',pinBody={next:'12345678',confirm:'12345678',master,operationId:pinOperation};
+  assert.equal((await svc(other).status({pinOperationId:pinOperation})).pinChangeState,'unknown');
+  assert.equal((await svc(other).rotatePin(pinBody)).version,2);
+  const pinReceipt=await svc(other).status({pinOperationId:pinOperation});assert.equal(pinReceipt.pinChangeState,'committed');assert.equal(pinReceipt.pinChangeVersion,2);assert.equal((await svc(third).status({pinOperationId:pinOperation})).pinChangeState,'unknown');
+  const beforeDuplicate=rpcCalls;await reject(()=>svc(other).rotatePin(pinBody),'conflict');assert.equal(rpcCalls,beforeDuplicate);
+  assert.ok(!JSON.stringify(pinReceipt).includes('12345678'));await reject(()=>svc(third).confirm(stale),'conflict');
+  await reject(async()=>svc(third).confirm(await start(third,'developer',pin)),'credential_mismatch');
   assert.equal((await svc(third).confirm(await start(third,'developer',master))).role,'developer');
   const prior=await start(other,'duty','12345678');
   assert.equal((await svc(other).confirm(prior)).role,'duty');await reject(()=>svc(other).confirm(prior),'conflict');
@@ -180,7 +185,7 @@ const load=n=>import(pathToFileURL(path.resolve(__dirname,'../d1-staging/app-nat
   assert.throws(()=>db.prepare('UPDATE members SET active=0 WHERE member_id=?').run(owner.memberBinding),/P39_LAST_ADMIN_PROTECTED/);
   assert.throws(()=>db.prepare('DELETE FROM members WHERE member_id=?').run(owner.memberBinding),/P39_LAST_ADMIN_PROTECTED|MEMBER_DELETE_GUARD/);
   await reject(async()=>svc(owner).confirm(await start(owner,'member','12345678')),'last_admin');assert.equal(JSON.parse(denials().at(-1).result_json).response.reason,'last_admin');
-  await reject(async()=>svc(owner).confirm(await start(owner,'member','incorrect-master')),'forbidden');
+  await reject(async()=>svc(owner).confirm(await start(owner,'member','incorrect-master')),'credential_mismatch');
   const drop=await start(owner,'member',master);
   failAudit=true;await reject(()=>svc(owner).confirm(drop),'result_unknown');failAudit=false;
   assert.equal(countAdmins(),1);assert.equal(witnesses(),0);assert.equal((await svc(owner).status()).role,'admin');

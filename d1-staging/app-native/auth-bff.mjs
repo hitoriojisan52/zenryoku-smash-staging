@@ -469,7 +469,7 @@ export async function handleSharedRoleBffCandidate(req,env,{clock=()=>new Date()
   const s=await session(req,c,clock,true);
   if(s.source!=='liff'||!s.memberBinding)deny(403,'forbidden');
   const body=await readBody(req,2048),[method,writing]=action;
-  if(['status','readPin'].includes(method)&&Object.keys(body).length)deny(400,'invalid_input');
+  if(method==='readPin'&&Object.keys(body).length)deny(400,'invalid_input');
   const {scope,serviceKey,ns}=sharedCredentialBinding(env,c.keyHex);
   // Fixed environment-specific private binding. No object name, identity or
   // authority is taken from the request. No public HTTP verifier route.
@@ -483,7 +483,7 @@ export async function handleSharedRoleBffCandidate(req,env,{clock=()=>new Date()
   if(method==='confirm'&&data?.changed===true)queueRichMenu(env,s.sub,{fetchImpl,waitUntil});
   return json(200,{ok:true,data});
  }catch(e){
-  const errors={invalid_input:400,unauthorized:401,forbidden:403,forbidden_origin:403,forbidden_csrf:403,last_admin:403,not_found:404,method_not_allowed:405,conflict:409,json_required:415,pin_locked:429,result_unknown:503,unavailable:503};
+  const errors={invalid_input:400,unauthorized:401,forbidden:403,forbidden_origin:403,forbidden_csrf:403,shared_role_reauth_required:403,credential_mismatch:403,last_admin:403,not_found:404,method_not_allowed:405,conflict:409,json_required:415,pin_locked:429,result_unknown:503,unavailable:503};
   const code=Object.hasOwn(errors,e?.code)?e.code:'unavailable';
   return json(errors[code],{ok:false,error:code});
  }

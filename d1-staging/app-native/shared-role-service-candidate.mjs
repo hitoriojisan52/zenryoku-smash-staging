@@ -17,7 +17,10 @@ const int=v=>Number.isSafeInteger(v)&&v>=0;
 const deny=(status,code)=>{throw Object.assign(Error(code),{status,code})};
 const ready="EXISTS(SELECT 1 FROM app_setup_state WHERE singleton_key='app' AND state='ready' AND generation>=2)";
 const legacyReady=sharedLegacyReadySql+' AND '+sharedNoWitnessSql;
-const recent="EXISTS(SELECT 1 FROM app_liff_sessions s JOIN app_liff_challenges h ON h.challenge_hash=s.challenge_hash AND h.browser_hash=s.browser_hash JOIN app_auth_browsers b ON b.browser_hash=s.browser_hash WHERE s.session_hash=? AND s.browser_hash=? AND s.member_binding=? AND s.revoked_at IS NULL AND s.expires_at>? AND b.revoked_at IS NULL AND b.expires_at>? AND h.completed_at BETWEEN ? AND ?)";
+const proofFrom=" FROM app_liff_sessions s JOIN app_liff_challenges h ON h.challenge_hash=s.challenge_hash AND h.browser_hash=s.browser_hash JOIN app_auth_browsers b ON b.browser_hash=s.browser_hash WHERE s.session_hash=? AND s.browser_hash=? AND s.member_binding=? AND s.revoked_at IS NULL AND s.expires_at>? AND b.revoked_at IS NULL AND b.expires_at>? AND h.completed_at BETWEEN ? AND ?";
+const recent="EXISTS(SELECT 1"+proofFrom+")";
+const proofDeadline="(SELECT MIN(h.completed_at+301,s.expires_at,b.expires_at)"+proofFrom+")";
+const operationIdOk=v=>typeof v==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(v);
 const team="EXISTS(SELECT 1 FROM team_memberships tm JOIN duty_teams t ON t.team_id=tm.team_id WHERE tm.member_id=m.member_id AND tm.active=1 AND t.active=1)";
 const roleSql="CASE WHEN m.is_admin=1 AND r.elevated=1 THEN 'developer' WHEN m.is_admin=1 THEN 'admin' WHEN COALESCE(r.duty_override,"+team+")=1 THEN 'duty' ELSE 'member' END";
 const memberSql="SELECT m.member_id,m.is_admin,COALESCE(r.role_version,0) AS version,COALESCE(r.formal_admin,m.is_admin) AS formal_admin,CASE WHEN r.member_id IS NULL THEN 0 ELSE 1 END AS state_exists,EXISTS(SELECT 1 FROM app_developer_accounts d WHERE d.member_id=m.member_id) AS legacy_protected,"+roleSql+" AS role FROM members m LEFT JOIN app_shared_role_state r ON r.member_id=m.member_id WHERE m.member_id=? AND m.line_user_id=? AND m.active=1 AND NOT EXISTS(SELECT 1 FROM withdrawal_history h WHERE h.member_id=m.member_id)";
@@ -63,12 +66,14 @@ export function createSharedRoleServiceCandidate({db,session:s,clock=Date.now,ke
  const context=async()=>{
   if(s?.source!=='liff'||!hex(s.sh,64)||!hex(s.bh,64)||typeof s.memberBinding!=='string'||!s.memberBinding||!/^U[0-9a-f]{32}$/i.test(s.sub||''))deny(403,'forbidden');
   const at=Math.floor(time()/1000);
-  if(!(await one(db,'SELECT '+ready+' AND '+legacyReady+' AND '+recent+' AS ok',...authArgs(s,at)))?.ok)deny(403,'forbidden');
+  const proof=await one(db,'SELECT '+ready+' AND '+legacyReady+' AS ok,'+proofDeadline+' AS proofExpiresAt',...authArgs(s,at));
+  if(proof?.ok!==1)deny(403,'forbidden');
   const a=await one(db,memberSql,...boundArgs(s));
   if(!a||!int(a.version)||!roleOk(a.role)||![0,1].includes(a.is_admin)||![0,1].includes(a.formal_admin)||![0,1].includes(a.state_exists)||![0,1].includes(a.legacy_protected)||a.legacy_protected===1&&a.state_exists!==1)deny(403,'forbidden');
+  if(!int(proof.proofExpiresAt)||proof.proofExpiresAt<=at)deny(403,'shared_role_reauth_required');
   const c=parsed(await one(db,cfgSql),scope);
   if(!c&&a.state_exists===1&&a.legacy_protected!==1)deny(403,'forbidden');
-  return {at,a,c};
+  return {at,a,c,proofExpiresAt:proof.proofExpiresAt};
  };
  const actor=()=>hash(key,'actor',[scope,s.memberBinding]);
  const rpc=async(method,{kind,secret,version,record,nonce=random(),expiresAt=time()+180000})=>{
@@ -90,12 +95,28 @@ export function createSharedRoleServiceCandidate({db,session:s,clock=Date.now,ke
   const response={action,from:a.role,...(to?{to}:{}),version:a.version,reason};
   try{await batch(db,[baseFence(db,s,at),memberFence(db,s,a),configFence(db,c),auditAbsent(db,op),audit(db,op,'developer.shared_denied',s,at,response),changed(db)])}
   catch{deny(503,'unavailable')}
-  deny(403,reason==='last_admin'?'last_admin':'forbidden');
+  deny(403,reason==='last_admin'?'last_admin':'credential_mismatch');
  }
- async function status(){
-  const {a,c}=await context();
+ const pinOp=operationId=>hash(key,'pin-operation',[scope,s.memberBinding,operationId]).then(x=>'DS-PIN-'+x);
+ async function status(body={}){
+  if(!exact(body,[])&&(!exact(body,['pinOperationId'])||!operationIdOk(body.pinOperationId)))deny(400,'invalid_input');
+  const {a,c,proofExpiresAt}=await context();
   const b=await one(db,"SELECT EXISTS(SELECT 1 FROM app_setup_state WHERE singleton_key='app' AND bootstrap_admin_member_id=?) AS ok",s.memberBinding);
-  return {configured:!!c,role:a.role,setupAvailable:!c&&['admin','developer'].includes(a.role)&&b?.ok===1};
+  const result={configured:!!c,role:a.role,setupAvailable:!c&&['admin','developer'].includes(a.role)&&b?.ok===1,proofExpiresAt};
+  if(body.pinOperationId){
+   result.pinChangeState='unknown';
+   // A version change alone is not evidence of this operation. Only its
+   // exact actor-scoped, atomically committed audit receipt can resolve it.
+   if(a.role==='developer'&&c){
+    const op=await pinOp(body.pinOperationId);
+    const row=await one(db,"SELECT result_json FROM operation_audit WHERE operation_id=? AND operation='developer.shared_pin_change' AND actor_member_id=? AND target_id=?",op,s.memberBinding,s.memberBinding);
+    if(row){let response;try{response=JSON.parse(row.result_json).response}catch{deny(503,'unavailable')}
+     if(!exact(response,['changed','version'])||response.changed!==true||!int(response.version)||response.version<2||response.version>c.pin_version)deny(503,'unavailable');
+     result.pinChangeState='committed';result.pinChangeVersion=response.version;
+    }
+   }
+  }
+  return result;
  }
  async function setup(body){
   if(!exact(body,['pin','confirm','master'])||!pinOk(body.pin)||body.pin!==body.confirm||!masterOk(body.master))deny(400,'invalid_input');
@@ -161,13 +182,15 @@ export function createSharedRoleServiceCandidate({db,session:s,clock=Date.now,ke
  }
  // GEN145 approved: current developer and master reauthentication required.
  async function rotatePin(body){
-  if(!exact(body,['next','confirm','master'])||!pinOk(body.next)||body.next!==body.confirm||!masterOk(body.master))deny(400,'invalid_input');
+  if((!exact(body,['next','confirm','master'])&&!exact(body,['next','confirm','master','operationId']))||!pinOk(body.next)||body.next!==body.confirm||!masterOk(body.master)||Object.hasOwn(body,'operationId')&&!operationIdOk(body.operationId))deny(400,'invalid_input');
   const {a,c}=await context();if(!c||a.role!=='developer')deny(403,'forbidden');
+  const op=body.operationId?await pinOp(body.operationId):'DS-PIN-'+crypto.randomUUID();
+  if(await one(db,'SELECT operation_id FROM operation_audit WHERE operation_id=?',op))deny(409,'conflict');
   const nonce=random();
   if(!await rpc('verify',{kind:'master',secret:body.master,version:1,record:c.master,nonce}))await rejected(a,c,nonce,'pin_change',null,'credential');
   const v=c.pin_version+1,pin=await rpc('derive',{kind:'pin',secret:body.next,version:v});
   const encrypted=await seal(body.next,'shared-role:'+scope+':'+v);if(!sealedOk(encrypted))deny(503,'unavailable');
-  const at=Math.floor(time()/1000),op='DS-PIN-'+crypto.randomUUID();
+  const at=Math.floor(time()/1000);
   await batch(db,[baseFence(db,s,at),memberFence(db,s,a),configFence(db,c),auditAbsent(db,op),q(db,"UPDATE app_shared_role_config SET pin_version=?,pin_record=?,pin_iv=?,pin_ciphertext=? WHERE singleton_key='shared-role' AND pin_version=?",v,JSON.stringify(pin),encrypted.iv,encrypted.ciphertext,c.pin_version),changed(db),audit(db,op,'developer.shared_pin_change',s,at,{changed:true,version:v}),changed(db)]);
   return {changed:true,version:v};
  }

@@ -2,100 +2,156 @@
 function client(){
  const by=id=>document.getElementById(id),names={member:'メンバー',duty:'当番担当',admin:'管理者',developer:'開発者'};
  const ids=['secret','pin','pinConfirm','master','masterConfirm','newPin','newConfirm','rotateMaster','currentPin'];
- let csrf='',state=null,ticket=null,busy=false,unknown=false,reauth=false,expiresAt=0,expiryTimer,visibilityEpoch=0;
- const message=(kind,text,persistent=false)=>{const node=by('message');node.className='message '+kind+(kind==='success'||kind==='warning'?' stage-system-message stage-system-message--'+kind:'');node.dataset.skyTransient=String(!persistent&&(kind==='success'||kind==='warning'));node.textContent=text};
+ const updateGuide='画面右上の「更新」で最新状態を確認してください。';
+ let csrf='',state=null,ticket=null,busy=false,unknown=false,reauth=false,expiresAt=0,expiryTimer,visibilityEpoch=0,restorePending=false;
+ // Only in-memory, non-secret receipt identity. Never keep input or tokens in storage/URL.
+ let pinPending=null,outcome=null;
+ const message=(kind,text,persistent=false)=>{
+  const note=outcome?.text;
+  if(note&&!text.includes(note)){text=note+(text?' '+text:'');persistent=true;if(outcome.kind==='unknown'&&kind!=='busy')kind='error'}
+  const node=by('message');node.className='message '+kind+(kind==='success'||kind==='warning'?' stage-system-message stage-system-message--'+kind:'');node.dataset.skyTransient=String(!persistent&&(kind==='success'||kind==='warning'));node.textContent=text
+ };
  const clear=()=>{ids.forEach(id=>by(id).value='');by('currentPin').hidden=true};
- const invalidate=()=>{visibilityEpoch++;clearTimeout(expiryTimer);expiryTimer=undefined;expiresAt=0;csrf='';state=null;ticket=null;unknown=true;reauth=true;by('target').value='';by('role').textContent='本人認証が必要';clear()};
+ const invalidate=(auth=true)=>{
+  const focused=document.activeElement?.id;
+  visibilityEpoch++;clearTimeout(expiryTimer);expiryTimer=undefined;expiresAt=0;csrf='';state=null;ticket=null;unknown=true;reauth=auth;by('target').value='';by('role').textContent=auth?'本人認証が必要':'利用資格を確認できません';clear();
+  if(auth&&!document.hidden&&[...ids,'target','begin','confirm','cancel','setupSave','showPin','pinSave'].includes(focused))by('reauth').focus?.();
+ };
  const authMessage=()=>message('error','本人認証の有効期限が切れたか、認証状態が変わりました。「本人認証を更新」から再認証してください。再送は行いません。',true);
  const expired=()=>expiresAt>0&&Date.now()>=expiresAt;
- const scheduleExpiry=()=>{clearTimeout(expiryTimer);expiryTimer=setTimeout(()=>{if(expired()){invalidate();paint();if(!busy)authMessage()}else if(expiresAt>0)scheduleExpiry()},Math.min(2147483647,Math.max(0,expiresAt-Date.now())))};
+ const scheduleExpiry=()=>{clearTimeout(expiryTimer);expiryTimer=setTimeout(()=>{if(expired()){invalidate();paint();authMessage()}else if(expiresAt>0)scheduleExpiry()},Math.min(2147483647,Math.max(0,expiresAt-Date.now())))};
  const paint=()=>{
   by('setup').hidden=!state?.setupAvailable||unknown;by('switcher').hidden=!state?.configured||unknown;
   by('pinManager').hidden=!state?.configured||state.role!=='developer'||unknown;by('challenge').hidden=!ticket||unknown;
   by('reauth').className='button'+(reauth?' primary':'');
   by('refresh').textContent=busy?'更新中…':'🔄 更新';
   for(const id of ['refresh','begin','confirm','cancel','setupSave','showPin','pinSave'])by(id).disabled=busy||id!=='refresh'&&(unknown||reauth);
+  by('pinSave').disabled=busy||unknown||reauth||!!pinPending;
   by('begin').disabled=busy||unknown||reauth||!state?.configured||!!ticket||!Object.hasOwn(names,by('target').value)||by('target').value===state?.role;
   by('target').disabled=busy||unknown||reauth||!!ticket;
  };
  const api=async(path,body)=>{
   let r,j;try{r=await fetch('/d1-app/v1/'+path,{method:body===undefined?'GET':'POST',credentials:'same-origin',cache:'no-store',redirect:'error',headers:{'x-zs-request':'1',...(body===undefined?{}:{'content-type':'application/json','x-csrf-token':csrf})},signal:AbortSignal.timeout(15000),...(body===undefined?{}:{body:JSON.stringify(body)})});j=await r.json()}catch{throw Error('result_unknown')}
   if(!r.ok||j?.ok!==true){
-   if(r.status===401&&j?.ok===false&&j.error==='unauthorized'||r.status===403&&j?.ok===false&&j.error==='forbidden_csrf')throw Error('reauth_required');
-   throw Error(typeof j?.error==='string'&&j.error!=='unauthorized'&&j.error!=='forbidden_csrf'?j.error:'result_unknown');
+   if(r.status===401&&j?.ok===false&&j.error==='unauthorized'||r.status===403&&j?.ok===false&&['forbidden_csrf','shared_role_reauth_required'].includes(j.error))throw Error('reauth_required');
+   if(r.status===403&&j?.ok===false&&j.error==='credential_mismatch')throw Error('credential_mismatch');
+   throw Error(typeof j?.error==='string'&&!['unauthorized','forbidden_csrf','shared_role_reauth_required','credential_mismatch'].includes(j.error)?j.error:'result_unknown');
   }return j.data;
  };
  const rpc=(name,body={})=>{if(reauth||expired()||!csrf)throw Error('reauth_required');return api('shared-role/'+name,body)};
+ const deadline=v=>Number.isSafeInteger(v)&&v>0&&v<=Math.floor(Number.MAX_SAFE_INTEGER/1000);
+ const currentEpoch=epoch=>{if(epoch!==visibilityEpoch||document.hidden)throw Error('stale_view');if(reauth||expired())throw Error('reauth_required')};
  const readSession=async()=>{
   const a=await api('auth/session');
-  if(a?.authenticated===false||a?.active===false||a?.sharedRoleAvailable===false)throw Error('reauth_required');
-  if(a?.authenticated!==true||a.active!==true||a.sharedRoleAvailable!==true||typeof a.csrfToken!=='string'||!a.csrfToken||!Number.isSafeInteger(a.expiresAt)||a.expiresAt<=0||a.expiresAt>Math.floor(Number.MAX_SAFE_INTEGER/1000))throw Error('unavailable');
+  if(a?.authenticated===false)throw Error('reauth_required');
+  if(a?.authenticated===true&&a.active===false)throw Error('ineligible');
+  if(a?.sharedRoleAvailable===false)throw Error('reauth_required');
+  if(a?.authenticated!==true||a.active!==true||a.sharedRoleAvailable!==true||typeof a.csrfToken!=='string'||!a.csrfToken||!deadline(a.expiresAt))throw Error('unavailable');
   if(a.expiresAt*1000<=Date.now())throw Error('reauth_required');
   return a;
  };
- const postRefreshFailure=(error,prefix)=>{
-  if(error?.message==='reauth_required'){invalidate();message('error',prefix+'本人認証を更新して最新状態を確認してください。再送は行わないでください。',true)}
-  else{unknown=true;message('error',prefix+'再送せず状態確認を行ってください。',true)}
- };
  const pinOk=v=>/^[0-9]{8}$/.test(v),masterOk=v=>/^[A-Za-z0-9_-]{12,128}$/.test(v);
  const refresh=async()=>{
+  const epoch=visibilityEpoch;
   clearTimeout(expiryTimer);expiryTimer=undefined;expiresAt=0;csrf='';state=null;ticket=null;clear();unknown=false;reauth=false;by('target').value='';by('role').textContent='確認中';paint();
-  const a=await readSession();csrf=a.csrfToken;expiresAt=a.expiresAt*1000;scheduleExpiry();
-  const v=await rpc('status');if(typeof v?.configured!=='boolean'||typeof v.setupAvailable!=='boolean'||!Object.hasOwn(names,v.role))throw Error('unavailable');
-  if(reauth||expired())throw Error('reauth_required');
+  const a=await readSession();currentEpoch(epoch);csrf=a.csrfToken;expiresAt=a.expiresAt*1000;scheduleExpiry();
+  const v=await rpc('status',pinPending?{pinOperationId:pinPending}:{});currentEpoch(epoch);
+  if(typeof v?.configured!=='boolean'||typeof v.setupAvailable!=='boolean'||!Object.hasOwn(names,v.role)||!deadline(v.proofExpiresAt))throw Error('unavailable');
+  expiresAt=Math.min(expiresAt,v.proofExpiresAt*1000);if(expired())throw Error('reauth_required');scheduleExpiry();
+  if(pinPending){
+   if(v.pinChangeState==='committed'&&Number.isSafeInteger(v.pinChangeVersion)&&v.pinChangeVersion>=2){pinPending=null;outcome={kind:'confirmed',text:'通常パスフレーズの変更完了を確認しました。'}}
+   else if(v.pinChangeState!=='unknown')throw Error('unavailable');
+  }
   state=v;by('role').textContent=names[v.role];message(v.configured?'neutral':'warning',v.configured?'変更する権限を選択してください。':v.setupAvailable?'初回設定を行ってください。':'初期管理者の設定完了後に利用できます。',true);
  };
+ const restore=()=>{restorePending=true;if(!busy&&!document.hidden){restorePending=false;return run(refresh)}};
+ const postRefreshFailure=(error,prefix)=>{
+  outcome={kind:'confirmed',text:prefix};
+  if(error?.message==='stale_view'){return}
+  if(error?.message==='reauth_required'){invalidate();message('error','本人認証を更新して最新状態を確認してください。再送は行わないでください。',true)}
+  else if(error?.message==='ineligible'){invalidate(false);message('error','現在の利用資格を確認できません。再送は行わないでください。',true)}
+  else{unknown=true;message('error','再送せず、'+updateGuide,true)}
+ };
+ const afterWrite=async(epoch,success,prefix)=>{
+  outcome={kind:'confirmed',text:success};
+  if(epoch!==visibilityEpoch||document.hidden){message('success','',true);return}
+  try{await refresh()}catch(e){postRefreshFailure(e,prefix);return}
+  message('success','',true);
+ };
  const run=async(fn,writing=false)=>{
-  if(busy)return;busy=true;paint();message('busy','処理中…',true);
+  if(busy)return;const epoch=visibilityEpoch;busy=true;paint();message('busy','処理中…',true);
   try{await fn()}catch(e){
    ticket=null;clear();const code=e?.message;
-   if(code==='reauth_required'){invalidate();authMessage()}
-   else if(code==='result_unknown'||code==='unavailable'){unknown=true;message('error',writing?'結果を確認できません。再送せず、状態確認で現在の設定・権限を確認してください。':'状態を確認できません。本人認証を更新するか状態確認を行ってください。')}
+   if(writing&&['result_unknown','unavailable'].includes(code)){
+    outcome={kind:'unknown',text:pinPending?'通常パスフレーズ変更の結果を確認できません。再送せず、変更完了が確認できるまで変更操作を停止します。':'結果を確認できません。再送せず、現在の設定・権限を確認してください。'};
+   }
+   if(code==='stale_view'){}
+   else if(code==='reauth_required'){invalidate();authMessage()}
+   else if(code==='ineligible'){invalidate(false);message('error','現在の利用資格を確認できません。管理者にご確認ください。',true)}
+   else if(code==='result_unknown'||code==='unavailable'){unknown=true;message('error',updateGuide,true)}
    else if(code==='last_admin')message('warning','最後の管理者の自己降格にはマスターパスフレーズが必要です。');
    else if(code==='pin_locked')message('warning','認証試行が制限されています。時間をおいてからご確認ください。');
-   else if(code==='conflict'){unknown=true;message('warning','有効期限または権限が変わりました。状態確認からやり直してください。')}
-   else if(code==='forbidden'){
-    // 403 may mean a bad passphrase, revoked membership or a session
-    // lost during a read. Never infer the cause from 403 alone.
-    try{const a=await readSession();if(a.csrfToken!==csrf||expired()||reauth)throw Error('reauth_required');message('warning','パスフレーズまたは利用権限を確認してください。')}
-    catch(e){if(e?.message==='reauth_required'){invalidate();authMessage()}else{unknown=true;message('error','本人認証の状態を確認できません。再送せず、状態確認または本人認証の更新を行ってください。',true)}}
+   else if(code==='conflict'){unknown=true;message('warning','有効期限または権限が変わりました。'+updateGuide,true)}
+   else if(code==='credential_mismatch'||code==='forbidden'){
+    if(epoch!==visibilityEpoch||document.hidden){return}
+    const previous=state?.role,previousSetup=state?.setupAvailable;
+    try{await refresh();
+     if(state?.role!==previous||state?.setupAvailable!==previousSetup)message('warning','現在の権限または利用資格が変わりました。最新状態を表示しています。',true);
+     else message('warning',code==='credential_mismatch'?'パスフレーズが一致しません。入力内容を確認してください。':'利用権限を確認してください。',true)
+    }catch(e){if(e?.message==='stale_view'){}else if(e?.message==='reauth_required'){invalidate();authMessage()}else if(e?.message==='ineligible'){invalidate(false);message('error','現在の利用資格を確認できません。管理者にご確認ください。',true)}else{unknown=true;message('error','本人認証の状態を確認できません。再送せず、'+updateGuide,true)}}
    }
    else message('error','入力内容または利用権限を確認してください。');
-  }finally{busy=false;paint()}
+  }finally{busy=false;paint();if(restorePending&&!document.hidden){restorePending=false;void run(refresh)}}
  };
  by('refresh').addEventListener('click',()=>run(refresh));by('target').addEventListener('change',paint);
  by('begin').addEventListener('click',()=>run(async()=>{
   const to=by('target').value;if(!state?.configured||!Object.hasOwn(names,to)||to===state.role)return;
-  const epoch=visibilityEpoch,v=await rpc('begin',{to});if(reauth||expired())throw Error('reauth_required');if(epoch!==visibilityEpoch||document.hidden){message('neutral','');return}if(v?.unchanged===true){await refresh();return}
+  const epoch=visibilityEpoch,v=await rpc('begin',{to});currentEpoch(epoch);if(v?.unchanged===true){await refresh();return}
   if(v?.request?.from!==state.role||v.request.to!==to||typeof v.tag!=='string'||!Number.isSafeInteger(v.request.expiresAt))throw Error('unavailable');
-  ticket=v;by('summary').textContent=names[state.role]+' → '+names[to];message('neutral','3分以内にパスフレーズを入力してください。',true);
+  ticket=v;by('summary').textContent=names[state.role]+' → '+names[to];message('neutral','3分以内かつ本人証明の有効期限内にパスフレーズを入力してください。',true);
  }));
  by('cancel').addEventListener('click',()=>{if(!busy){ticket=null;clear();paint();message('neutral','権限切替を取り消しました。')}});
  by('confirm').addEventListener('click',()=>run(async()=>{
   const secret=by('secret').value;if(!ticket)return;if(!pinOk(secret)&&!masterOk(secret)){message('warning','入力形式を確認してください。');return}
-  const t=ticket;ticket=null;clear();if(Date.now()>=t.request.expiresAt)throw Error('conflict');
+  const t=ticket,epoch=visibilityEpoch;ticket=null;clear();if(Date.now()>=t.request.expiresAt)throw Error('conflict');
+  if(!pinPending)outcome=null;
   const v=await rpc('confirm',{...t,secret});if(v?.changed!==true||v.role!==t.request.to)throw Error('result_unknown');
-  try{await refresh()}catch(e){postRefreshFailure(e,'権限切替は完了しましたが、最新状態を取得できません。');return}message('success',names[v.role]+'に権限を変更しました。閉じて画面を開き直してください。');
+  await afterWrite(epoch,names[v.role]+'に権限を変更しました。閉じて画面を開き直してください。','権限切替は完了しましたが、最新状態を取得できません。');
  },true));
  by('setupSave').addEventListener('click',()=>run(async()=>{
   if(!state?.setupAvailable)return;const pin=by('pin').value,confirm=by('pinConfirm').value,master=by('master').value;
   if(!pinOk(pin)||pin!==confirm||!masterOk(master)||master!==by('masterConfirm').value){message('warning','パスフレーズと確認入力を確認してください。');return}
-  clear();if((await rpc('setup',{pin,confirm,master}))?.configured!==true)throw Error('result_unknown');try{await refresh()}catch(e){postRefreshFailure(e,'初回設定は完了しましたが、最新状態を取得できません。');return}message('success','共通パスフレーズを設定しました。');
+  const epoch=visibilityEpoch;clear();if(!pinPending)outcome=null;
+  if((await rpc('setup',{pin,confirm,master}))?.configured!==true)throw Error('result_unknown');
+  await afterWrite(epoch,'共通パスフレーズを設定しました。','初回設定は完了しましたが、最新状態を取得できません。');
  },true));
  by('showPin').addEventListener('click',()=>run(async()=>{
   if(state?.role!=='developer')return;
   if(!by('currentPin').hidden){by('currentPin').value='';by('currentPin').hidden=true;message('neutral','');return}
-  const epoch=visibilityEpoch,v=await rpc('pin-status');if(reauth||expired())throw Error('reauth_required');if(!pinOk(v?.current))throw Error('unavailable');if(!document.hidden&&epoch===visibilityEpoch){by('currentPin').value=v.current;by('currentPin').hidden=false}message('neutral','');
+  const epoch=visibilityEpoch,v=await rpc('pin-status');currentEpoch(epoch);if(!pinOk(v?.current))throw Error('unavailable');by('currentPin').value=v.current;by('currentPin').hidden=false;message('neutral','');
  }));
  by('pinSave').addEventListener('click',()=>run(async()=>{
-  if(state?.role!=='developer')return;const next=by('newPin').value,confirm=by('newConfirm').value,master=by('rotateMaster').value;
+  if(state?.role!=='developer'||pinPending)return;const next=by('newPin').value,confirm=by('newConfirm').value,master=by('rotateMaster').value;
   if(!pinOk(next)||next!==confirm||!masterOk(master)){message('warning','新しい通常パスフレーズとマスターを確認してください。');return}
-  clear();if((await rpc('pin-change',{next,confirm,master}))?.changed!==true)throw Error('result_unknown');try{await refresh()}catch(e){postRefreshFailure(e,'パスフレーズ変更は完了しましたが、最新状態を取得できません。');return}message('success','通常パスフレーズを変更しました。');
+  const epoch=visibilityEpoch,operationId=crypto.randomUUID();clear();outcome=null;pinPending=operationId;
+  let v;try{v=await rpc('pin-change',{next,confirm,master,operationId})}catch(e){
+   // Only explicit pre-write/definite rejection codes release the local lock.
+   if(['credential_mismatch','last_admin','pin_locked','reauth_required','forbidden','invalid_input'].includes(e?.message))pinPending=null;
+   else if(e?.message==='conflict')throw Error('result_unknown');
+   throw e;
+  }
+  if(v?.changed!==true||!Number.isSafeInteger(v.version)||v.version<2)throw Error('result_unknown');
+  pinPending=null;
+  await afterWrite(epoch,'通常パスフレーズを変更しました。','パスフレーズ変更は完了しましたが、最新状態を取得できません。');
  },true));
- by('close').addEventListener('click',()=>{visibilityEpoch++;invalidate();paint()});
- document.addEventListener('visibilitychange',()=>{if(document.hidden){visibilityEpoch++;ticket=null;clear();paint()}else if(expired()){invalidate();paint();if(!busy)authMessage()}});
- window.addEventListener('pagehide',()=>{visibilityEpoch++;invalidate();paint()});
- window.addEventListener('pageshow',e=>{if(e.persisted)run(refresh)});
+ by('close').addEventListener('click',()=>{invalidate();paint()});
+ document.addEventListener('visibilitychange',()=>{
+  if(document.hidden){visibilityEpoch++;ticket=null;clear();if(busy)restorePending=true;else message('neutral','切替先を選択し直してください。',true);paint()}
+  else if(expired()){invalidate();paint();authMessage()}
+  else if(restorePending)restore();
+ });
+ window.addEventListener('pagehide',()=>{invalidate();paint()});
+ window.addEventListener('pageshow',e=>{if(e.persisted)restore()});
  run(refresh);
 }
 export function renderSharedRolePage(nonce){
