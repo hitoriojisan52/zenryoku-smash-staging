@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **WORKFLOW-QUOTA-RECOVERY-20261207 GEN17（#981/#517）** — GEN16 #987統合 main 1fb07bae、CI3/3。通常閉鎖候補の実API形read-only readerを既存GET/厳密D1+Worker計測/同token REST bracket/固定catalog SELECTへ結線。固定対象commitment、準備観測の単回再利用、直前/後再取得、完全履歴、欠測/通信不明停止、最大60 read calls・3 catalog queries。Workflow/DO観測・業務データ・書込なし。9 provider模擬ケース追加、CI待ち。通常CLI/権威ある承認・排他/全体HTTP予算(資産転送・PUT含む)/理論上界証拠は未接続、実配備なし。GEN224消費済み隔離は再送禁止。
+
 - **WORKFLOW-QUOTA-RECOVERY-20261207 GEN16（#981/#517）** — #987 GEN15 Codex review6212728094（条件付き合格、通常本番NO-GO）。通常版/配備履歴の完全ページ明示必須（省略時停止、初回固定判定不変）。前/PUT直前/後の対象・閉鎖面・設定・binding/秘密名・正確な固定catalog SELECT結果/書込0の検査を候補に接続。初期件数制約を通常更新に持ち込まない。21拒否回帰追加、CI待ち。実読取アダプター・共有排他/永続消費/承認・理論上界・公開更新は未完成、fixtureは実証明でない。実行/権限変更なし。
 
 - **WORKFLOW-QUOTA-RECOVERY-20261207 GEN15（#981/#517）** — GEN14共通単回配備シーケンスCI2/2成功（47691620017/47691619976）。GEN136実証済みprovider _headers形を通常の版読戻しに追加し、共通PDF設定との完全一致のみ許容。未知追加module、設定競合、コード/headers不一致・証拠欠落拒否。初回#5判定維持。追加正常2/異常7、CI待ち。#987未統合・通常実行器の本番認証/対象読取/理論上界・独立評価未完。実配備/権限変更なし。

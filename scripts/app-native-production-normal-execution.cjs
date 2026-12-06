@@ -9,13 +9,13 @@ const {createMainProof,createReadOnlyFetch}=require('./app-native-production-ini
 const {collectQuota,verifyCombinedQuota}=require('./app-native-production-initialization-preflight.cjs');
 const {inspectOnly,inventoryState}=require('./app-native-production-closure-diagnostic.cjs');
 const {validateClosure,rateSample,requireFresh}=require('./app-native-production-registration-evidence.cjs');
-const {makePlan,verifyBatch,verifyOrdinarySchema}=require('./app-native-production-last-access-schema.cjs');
+const {makePlan,verifyBatch,ordinarySchemaPlan,verifyOrdinarySchema}=require('./app-native-production-last-access-schema.cjs');
 const {complete}=require('./app-native-production-upload-diagnostic.cjs');
 const {supplyVersionInputs}=require('./app-native-production-metadata.cjs');
 const {configurationStatus}=require('./app-native-production-initialization-config.cjs');
 const {loadPdfAssets}=require('./native-receipt-pdf-assets.cjs');
 const {materializeBundle}=require('./app-native-production-normal-package.cjs');
-const {verifyOrdinaryPriorUnchanged,ordinaryBindingPlan,prepareOrdinaryClosedUpload,verifyOrdinaryClosedReadback,prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyBindings,verifyInventoryTransition,verifyPriorSecrets}=require('./app-native-production-normal-deployment.cjs');
+const {verifyOrdinaryPrior,verifyOrdinaryPriorUnchanged,ordinaryBindingPlan,prepareOrdinaryClosedUpload,verifyOrdinaryClosedReadback,prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyBindings,verifyInventoryTransition,verifyPriorSecrets}=require('./app-native-production-normal-deployment.cjs');
 const {deploymentCommitment}=require('./app-native-production-initialization-package.cjs');
 const repo='hitoriojisan52/zenryoku-smash-staging',owner=repo.split('/')[0],ownerId=357278270,repositoryId=1459765623;
 const workflow='.github/workflows/app-native-production-normal-closed.yml',approvalRecord=7439382763,priorRun=47533653066,priorRevision='6d545249c0d176e7394c924c704aafd06191eff2';
@@ -216,6 +216,109 @@ function createOrdinaryClosedUpdateSequence({input,workerId,pack,prior,readPrior
   }
  });
 }
+// Ordinary closed code-only observation adapter. Reuses the existing scoped
+// GET client, strict account quota and same-token SQL brackets. No public
+// invocation, business SELECT, Workflow/DO analytics, asset transfer or PUT.
+// The caller must provide actual per-run authorization and shared exclusion;
+// this adapter is not exposed by the historical CLI and grants no authority.
+function createOrdinaryObservationReader({input,workerId,priorId,priorRevision,token,zoneToken,analytics,authorize,fetcher=fetch,clock=Date.now,report=()=>{}}={}){
+ const target=validateProductionTarget(input),account=target.accountId,databaseId=target.databaseId;
+ if(!validUuid(priorId)||!/^[a-f0-9]{40}$/.test(priorRevision||'')||!/^[a-f0-9]{32}$/.test(workerId||'')||targetCommitment({accountId:account,workerId,databaseId})!==targetHash||![token,zoneToken,analytics].every(x=>typeof x==='string'&&/^\S{20,500}$/.test(x))||typeof authorize!=='function'||typeof authorize.assertLocal!=='function'||typeof fetcher!=='function'||typeof clock!=='function')fail('ORDINARY_READER_SCOPE');
+ const root='https://api.cloudflare.com/client/v4/',prefix=root+'accounts/'+account+'/',workerList=prefix+'workers/workers?page=1&per_page=100',wp='workers/workers/'+workerId,sp='workers/scripts/'+spec.worker,zone='zones?account.id='+account+'&page=1&per_page=50&type=full,partial,secondary,internal';
+ const start=clock(),day=new Date(start).toISOString().slice(0,10);
+ let calls=0,reads=0,phase=0,busy=false,failed=false,quota=null,database=null,initial=null,rate=null,bracket=false;
+ const window=()=>{const n=clock();if(!Number.isFinite(n)||n<start||n-start>300000||new Date(n).toISOString().slice(0,10)!==day)fail('ORDINARY_READER_WINDOW');return n};
+ const take=()=>{window();if(++calls>60)fail('HTTP_BUDGET')};
+ const scope=async()=>{if(await authorize()!==true)fail('AUTHORIZATION');if(quota)verifyCombinedQuota(quota,window());return true};
+ const request=async(url,o)=>{
+  take();
+  let r;try{r=await fetcher(url,o)}catch{fail('ORDINARY_READ_RESULT_UNKNOWN_NO_RETRY')}
+  if(r?.headers?.get('retry-after')!=null||r?.status===429)fail('REST_RETRY_AFTER');
+  return r;
+ };
+ const get=createClient({account,token,zoneToken,closureReadOnly:true,clock,fetcher:async(url,o)=>{
+  if(o?.method!=='GET'||o.redirect!=='manual'||o.body!==undefined||!(url.startsWith(prefix)||url===root+zone)||o.headers?.authorization!=='Bearer '+(url===root+zone?zoneToken:token))fail('HTTP_SCOPE');
+  const r=await request(url,o);
+  if(bracket&&url===workerList){if(r?.ok!==true||r.redirected!==false)fail('REST_READ');rate=rateSample(r.headers,window())}
+  return r;
+ },report:n=>{if(/^REST_[A-Z0-9_]+$/.test(n))report(n,{})}});
+ const read=async path=>(await get({path})).result;
+ const fresh=async()=>{rate=null;bracket=true;try{
+  const w=complete(await get({path:'workers/workers?page=1&per_page=100'}),1)[0];
+  if(w?.id!==workerId||w.name!==spec.worker||w.subdomain?.enabled!==false||w.subdomain?.previews_enabled!==false)fail('ORDINARY_TARGET_CHANGED');
+  requireFresh(rate,window());return rate;
+ }finally{bracket=false}};
+ const schema=async()=>{
+  if(reads>=3)fail('SQL_SCOPE');
+  await scope();const pre=await fresh();requireFresh(pre,window());authorize.assertLocal();
+  const body=JSON.stringify({batch:[ordinarySchemaPlan().query]});reads++;
+  const r=await request(prefix+'d1/database/'+databaseId+'/query',{method:'POST',redirect:'manual',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body,signal:AbortSignal.timeout(20000)});
+  if(r?.ok!==true||r.redirected!==false)fail('SQL_RESULT_UNKNOWN_NO_RETRY');
+  let b;try{b=await r.json()}catch{fail('SQL_RESULT_UNKNOWN_NO_RETRY')}
+  const verified=verifyOrdinarySchema(b);
+  if(r.headers?.get('ratelimit')!=null||r.headers?.get('ratelimit-policy')!=null)mutationRate(r.headers,pre,report);
+  confirmBracket(pre,await fresh(),report);
+  report('ORDINARY_SCHEMA_VERIFIED',{rowsRead:verified.rowsRead,rowsWritten:0});
+  return b;
+ };
+ const snapshot=async(post)=>{
+  await scope();
+  // Exact target ID verified once from the complete database inventory. Each
+  // snapshot reads the schema from that same fixed ID; never resolve by name.
+  if(!database){
+   database=complete(await get({path:'d1/database?page=1&per_page=100'}),1)[0];
+   if(database?.uuid!==databaseId||database.name!==spec.database)fail('ORDINARY_TARGET');
+  }
+  const versions=await get({path:wp+'/versions?page=1&per_page=100'}),deployments=await get({path:sp+'/deployments?page=1&per_page=100'});
+  const nextId=post?versions.result?.find(v=>v.number===initial.prior.priorNumber+1)?.id:priorId;
+  if(!validUuid(nextId))fail('ORDINARY_ACTIVE_VERSION');
+  // Refuse unproven or incomplete inventory before downloading modules.
+  const proof=verifyOrdinaryPrior({versions,deployments,priorId:nextId,priorRevision:post?target.revision:priorRevision,now:window()});
+  const version=post?await read(wp+'/versions/'+nextId+'?include=modules'):await read(sp+'/versions/'+nextId);
+  if(version?.id!==nextId||version.number!==proof.priorNumber)fail('ORDINARY_VERSION');
+  let bindings=post?version.bindings:version.resources?.bindings;
+  if(post&&!Object.hasOwn(version,'bindings')){
+   const alternative=await read(sp+'/versions/'+nextId);
+   if(alternative?.id!==nextId||alternative.number!==proof.priorNumber)fail('ORDINARY_VERSION');
+   bindings=alternative.resources?.bindings;
+  }
+  if(!Array.isArray(bindings))fail('VERSION_BINDINGS');
+  const worker=await read(wp),subdomain=await read(sp+'/subdomain'),domains=await read('workers/domains?service='+encodeURIComponent(spec.worker)),schedules=(await read(sp+'/schedules'))?.schedules,scripts=await read('workers/scripts');
+  const zones=complete(await get({path:zone,zone:true}),0),pages=complete(await get({path:'pages/projects?page=1&per_page=10'}),0);
+  const settings=await read(sp+'/settings'),secrets=await read(sp+'/secrets');
+  const x={accountId:account,database,worker,subdomain,domains,schedules,scripts,zones,pages,settings,secrets,bindings,schema:await schema(),...(post?{version,afterVersions:versions,afterDeployments:deployments}:{versions,deployments})};
+  verifyOrdinaryClosedSurface({input,workerId,observation:x});await scope();
+  return {x,proof};
+ };
+ const once=async(expected,next,fn)=>{
+  if(busy||failed||phase!==expected)fail('ORDINARY_READER_REPEAT');
+  busy=true;phase=next;
+  try{return await fn()}catch(e){failed=true;throw e}finally{busy=false}
+ };
+ return Object.freeze({
+  prepare:()=>once(0,1,async()=>{
+   await scope();
+   // Only existing exact analytics query bodies are allowed. Workflow/DO
+   // accounting is unrelated to this code-only, closed target.
+   const {buildPlan}=require('./app-native-production-schema.cjs');
+   const fence=createReadOnlyFetch(account,async(url,o)=>{
+    if(url!==root+'graphql'||o.method!=='POST'||o.headers?.authorization!=='Bearer '+analytics)fail('GRAPHQL_SCOPE');
+    return request(url,o);
+   },buildPlan());
+   quota=await collectQuota({account,token:analytics,fetcher:fence.read,clock});
+   const s=await snapshot(false);
+   initial={prior:s.proof,x:s.x};return s.proof;
+  }),
+  // No extra first snapshot: the prepare observation is reused once, within
+  // the same run and freshness window. Subsequent phases re-read from provider.
+  readPrior:async()=>{
+   if(phase===1)return once(1,2,async()=>{await scope();verifyOrdinaryPriorUnchanged({prior:initial.prior,versions:initial.x.versions,deployments:initial.x.deployments,now:window()});return initial.x});
+   return once(2,3,async()=>(await snapshot(false)).x);
+  },
+  readAfter:()=>once(3,4,async()=>(await snapshot(true)).x),
+  stats:()=>Object.freeze({calls,catalogReads:reads,phase,failed,remoteAuthorized:false})
+ });
+}
 async function run({env,authorize,proveMain,fetcher=fetch,githubFetcher=fetch,clock=Date.now,report=()=>{},root=path.resolve(__dirname,'..'),runtimeDir=env?.ZS_OFFLINE_RUNTIME_DIR,pdfDist=env?.ZS_RECEIPT_PDF_DIST}={}){
  const status=configurationStatus(env);
  if(Object.entries(status).some(([k,v])=>k!=='ZS_APP_PROD_TARGET_MANIFEST'&&v!=='present')||typeof authorize!=='function'||typeof authorize.assertLocal!=='function'||typeof proveMain!=='function'||await authorize()!==true||env.GITHUB_SHA!==env.ZS_APP_PROD_EXPECTED_SHA)fail('CONFIG');
@@ -379,4 +482,4 @@ async function main(){
  console.log('PRODUCTION_NORMAL_EXECUTION_RESULT '+JSON.stringify(result));
 }
 if(require.main===module)main().catch(e=>{console.error(/^(?:PRODUCTION_[A-Z_]+_NO_GO_|ZS_APP_STAGE_QUOTA_PREFLIGHT_)[A-Z_]+$/.test(e?.message||'')?e.message:'PRODUCTION_NORMAL_EXECUTION_NO_GO_UNKNOWN');process.exitCode=1});
-module.exports={verifyOrdinaryClosedSurface,createClosedUpdateSequence,createOrdinaryClosedUpdateSequence,authorization,createAssetTransfer,mutationRate,serviceBudget,confirmBracket,recoveryNotBefore,run};
+module.exports={createOrdinaryObservationReader,verifyOrdinaryClosedSurface,createClosedUpdateSequence,createOrdinaryClosedUpdateSequence,authorization,createAssetTransfer,mutationRate,serviceBudget,confirmBracket,recoveryNotBefore,run};

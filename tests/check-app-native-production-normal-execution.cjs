@@ -134,7 +134,68 @@ async function simulate(mode){
  assert.doesNotMatch(JSON.stringify(events),/fixture\.session\.token|fixture\.complete\.token|U[a-f]{32}|M-TEST/);
  }finally{db.close()}
 }
+// GEN17: actual read adapter against fictional provider. No live I/O.
+async function observeOrdinary(mode){
+ const {ordinarySchemaPlan}=require('../scripts/app-native-production-last-access-schema.cjs');
+ const {publicBindingPlan}=require('../scripts/app-native-production-normal-package.cjs');
+ const {pdfConfig}=require('../scripts/app-native-production-normal-package.cjs');
+ const priorRevision='c'.repeat(40), priorId=id(4), schema=ordinarySchemaPlan();
+ const expected=rev=>publicBindingPlan({...input,revision:rev},{lastAccessSchemaVerified:true}).bindings.concat([...priorSecrets,'APP_NATIVE_RECEIPT_GAS_KEY'].map(name=>({name,type:'secret_text'})));
+ const w={id:workerId,name:spec.worker,deployed_on:'2026-12-05T11:34:33Z',subdomain:{enabled:false,previews_enabled:false},observability:{enabled:false},logpush:false};
+ const ds=items=>({...envelope({deployments:items}),result_info:{page:1,count:items.length,total_count:items.length,total_pages:1}});
+ let post=false,at=now,calls=0,sql=0,graph=0,versionReads=0,workerReads=0,authorizations=0;
+ const auth=async()=>{authorizations++;return true};auth.assertLocal=()=>true;
+ const fetcher=async(url,o)=>{
+  calls++;
+  if(url==='https://api.cloudflare.com/client/v4/graphql'){
+   assert.equal(o.method,'POST');assert.equal(o.headers.authorization,'Bearer '+env.ZS_APP_PROD_ANALYTICS_TOKEN);graph++;
+   const q=JSON.parse(o.body).query;
+   assert.ok(q.includes('EntryQuota')||q.includes('ProductionWorkerQuota'));
+   return response({data:{viewer:{accounts:[q.includes('EntryQuota')?{d1AnalyticsAdaptiveGroups:mode==='no-data'?[]:[{dimensions:{date:day},sum:{rowsRead:2953,rowsWritten:37}}]}:{workersInvocationsAdaptive:[{sum:{requests:42}}]}]}}});
+  }
+  if(o.method==='POST'){
+   assert.equal(url,root+'d1/database/'+databaseId+'/query');assert.deepEqual(JSON.parse(o.body),{batch:[schema.query]});assert.equal(o.headers.authorization,'Bearer '+env.ZS_APP_PROD_BOOTSTRAP_TOKEN);sql++;
+   if(mode==='unknown-sql')throw Error('connection lost');
+   return response(envelope([{success:true,results:mode==='bad-schema'?schema.objects.slice(1):schema.objects,meta:{rows_read:163,rows_written:0}}]));
+  }
+  assert.equal(o.method,'GET');assert.equal(o.redirect,'manual');assert.equal(o.body,undefined);
+  if(url.includes('/zones?')){assert.equal(o.headers.authorization,'Bearer '+env.ZS_APP_PROD_ZONE_READ_TOKEN);return response(page([]))}
+  assert.ok(url.startsWith(root));assert.equal(o.headers.authorization,'Bearer '+env.ZS_APP_PROD_BOOTSTRAP_TOKEN);
+  const p=url.slice(root.length),bindings=expected(post?revision:priorRevision);
+  if(p==='workers/workers?page=1&per_page=100'){workerReads++;return response(page([w]))}
+  if(p==='d1/database?page=1&per_page=100')return response(page([{name:spec.database,uuid:mode==='bad-target'?id(9):databaseId}]));
+  if(p===wp)return response(envelope(mode==='open-surface'?{...w,logpush:true}:w));
+  if(p===sp+'/subdomain')return response(envelope(w.subdomain));
+  if(p==='workers/domains?service='+encodeURIComponent(spec.worker))return response(envelope([]));
+  if(p===sp+'/schedules')return response(envelope({schedules:[]}));
+  if(p==='workers/scripts')return response(envelope([{id:spec.worker,routes:[]}]));
+  if(p==='pages/projects?page=1&per_page=10')return response(page([]));
+  if(p===wp+'/versions?page=1&per_page=100')return response(post?inv([5,4,3,2]):beforeV);
+  if(p===sp+'/deployments?page=1&per_page=100')return response(mode==='missing-page'?envelope({deployments:old}):ds(post?next:old));
+  if(p===sp+'/versions/'+(post?id(5):priorId)){versionReads++;return response(envelope({id:post?id(5):priorId,number:post?5:4,resources:{bindings}}))}
+  if(p===wp+'/versions/'+id(5)+'?include=modules'){versionReads++;return response(envelope({id:id(5),number:5,modules:[],...(mode==='alternative'?{}:{bindings})}))}
+  if(p===sp+'/settings')return response(envelope({compatibility_date:'2026-11-24',compatibility_flags:[],cache_options:{enabled:false},observability:{enabled:false},logpush:false,bindings}));
+  if(p===sp+'/secrets')return response(envelope(bindings.filter(b=>b.type==='secret_text')));
+  throw Error('unexpected read');
+ };
+ const reader=mod.exports.createOrdinaryObservationReader({input,workerId,priorId,priorRevision,token:env.ZS_APP_PROD_BOOTSTRAP_TOKEN,zoneToken:env.ZS_APP_PROD_ZONE_READ_TOKEN,analytics:env.ZS_APP_PROD_ANALYTICS_TOKEN,authorize:auth,fetcher,clock:()=>at});
+ if(['ok','alternative','stale'].includes(mode)){
+  const proof=await reader.prepare();assert.equal(proof.priorNumber,4);const first=calls;
+  if(mode==='stale'){at+=300001;await assert.rejects(reader.readPrior);assert.equal(calls,first);return}
+  const x=await reader.readPrior();assert.equal(calls,first);assert.equal(x.database.uuid,databaseId);
+  await reader.readPrior();post=true;const y=await reader.readAfter();assert.equal(y.version.number,5);assert.ok(Array.isArray(y.bindings));
+  assert.equal(sql,3);assert.equal(graph,2);assert.ok(workerReads>=6);assert.equal(versionReads,mode==='alternative'?4:3);
+  assert.equal(reader.stats().calls,calls);assert.equal(reader.stats().remoteAuthorized,false);assert.ok(calls<=51);assert.ok(authorizations>0);
+  const end=calls;await assert.rejects(reader.readAfter,/ORDINARY_READER_REPEAT/);assert.equal(calls,end);
+ }else{
+  await assert.rejects(reader.prepare);const end=calls;await assert.rejects(reader.prepare,/ORDINARY_READER_REPEAT/);assert.equal(calls,end);
+  if(mode==='no-data'){assert.equal(graph,1);assert.equal(sql,0)}
+  if(mode==='bad-target'||mode==='missing-page')assert.equal(sql,0);
+ }
+}
 (async()=>{
+ for(const mode of ['ok','alternative','stale','no-data','bad-target','missing-page','bad-schema','open-surface','unknown-sql'])await observeOrdinary(mode);
+ console.log('GEN17 fixed-target ordinary reader: 9/9, exact SELECT, no Workflow/DO queries, non-resend PASS');
  for(const mode of ['ok','no-data','schema-drift','asset-unknown','put-unknown','post-drift','service-only','multi-policy','low-rate','global-low','bucket-low','partial-rate','conflict-rate','three-buckets','early-completion','last-incomplete','interim-unknown','interim-malformed'])await simulate(mode);
   const repo='hitoriojisan52/zenryoku-smash-staging',owner='hitoriojisan52',ownerId=357278270,repositoryId=1459765623,revision='a'.repeat(40),priorRun=47533653066,runId=90000001,runNumber=4,permitId=90000002,workflowId=442113753,workflow='.github/workflows/app-native-production-normal-closed.yml';
  const now=Date.parse('2026-12-05T18:45:00Z'),created='2026-12-05T18:44:00Z';
