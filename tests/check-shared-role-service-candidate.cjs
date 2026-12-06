@@ -166,6 +166,11 @@ const load=n=>import(pathToFileURL(path.resolve(__dirname,'../d1-staging/app-nat
   assert.equal(pinPendingStatus.pinChangeState,'pending');assert.equal((await svc(third).status()).pinChangeState,'idle');
   await reject(()=>svc(other).rotatePin({prepare:true}),'conflict');
   const beforeCancel=rpcCalls;
+  const internalPin=JSON.parse(db.prepare("SELECT result_json FROM operation_audit WHERE actor_member_id=? AND operation='developer.shared_pin_prepare' ORDER BY rowid DESC LIMIT 1").get(other.memberBinding).result_json).response.operation;
+  assert.match(internalPin,/^ZS-SRP-T-[a-f0-9]{64}$/);assert.match(pinPendingStatus.pinRecoveryId,/^SR-REC-[a-f0-9]{64}$/);assert.notEqual(pinPendingStatus.pinRecoveryId,internalPin);await reject(()=>svc(other).rotatePin({reconcile:internalPin}),'invalid_input');
+  const inject=(id,kind,actorId=other.memberBinding,target=other.memberBinding)=>db.prepare("INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,?,?,?,?,'{}')").run(id,kind,actorId,at,target);
+  assert.throws(()=>inject(internalPin,'member.manage.edit'),/SHARED_ROLE_PIN_AUDIT_NAMESPACE/);assert.throws(()=>inject('FICTIONAL-FAKE','developer.shared_pin_cancel'),/SHARED_ROLE_PIN_AUDIT_NAMESPACE/);assert.throws(()=>inject('ZS-SRP-T-'+'z'.repeat(64),'developer.shared_pin_cancel'),/SHARED_ROLE_PIN_AUDIT_NAMESPACE/);assert.throws(()=>inject('ZS-SRP-T-'+'a'.repeat(64),'developer.shared_pin_cancel',other.memberBinding,third.memberBinding),/SHARED_ROLE_PIN_AUDIT_NAMESPACE/);assert.throws(()=>db.prepare("UPDATE operation_audit SET operation_id=? WHERE operation_id='ADMIN-TEST'").run(internalPin),/SHARED_ROLE_PIN_AUDIT_NAMESPACE/);
+  console.log('GEN207 recovery HMAC separated from protected internal audit namespace PASS');
   assert.equal((await svc(other).rotatePin({reconcile:pinPendingStatus.pinRecoveryId})).pinChangeState,'cancelled');
   await reject(()=>svc(other).rotatePin({next:'12345678',confirm:'12345678',master,operationId:cancelledPrep.operationId}),'conflict');assert.equal(rpcCalls,beforeCancel);
   const racing=await svc(other).rotatePin({prepare:true}),raceBody={next:'12345678',confirm:'12345678',master,operationId:racing.operationId};

@@ -63,8 +63,9 @@ function client(){
   if(!['idle','pending','committed','cancelled'].includes(v.pinChangeState))throw Error('unavailable');
   const wasPending=!!pinPending;
   if(v.pinChangeState==='pending'){
-   if(typeof v.pinRecoveryId!=='string'||!/^DS-PIN-[a-f0-9]{64}$/.test(v.pinRecoveryId))throw Error('unavailable');
-   pinPending=true;recoveryId=v.pinRecoveryId;pinNotice={kind:'unknown',text:'通常パスフレーズ変更の結果を確認できません。再送せず、結果の確認または未適用の確定を行ってください。'};
+   const canRecover=v.role==='developer';
+   if(canRecover?(typeof v.pinRecoveryId!=='string'||!/^SR-REC-[a-f0-9]{64}$/.test(v.pinRecoveryId)):v.pinRecoveryId!==undefined)throw Error('unavailable');
+   pinPending=true;recoveryId=canRecover?v.pinRecoveryId:null;pinNotice={kind:'unknown',text:canRecover?'通常パスフレーズ変更の結果を確認できません。再送せず、結果の確認または未適用の確定を行ってください。':'通常パスフレーズ変更の結果を確認できません。再送せず、右上の「更新」で状態を確認してください。未適用の確定には現在の開発者権限が必要です。'};
   }else{
    if(v.pinChangeState==='committed'&&(!Number.isSafeInteger(v.pinChangeVersion)||v.pinChangeVersion<2))throw Error('unavailable');
    if(wasPending&&v.pinChangeState==='idle'&&recoveryId)throw Error('unavailable');

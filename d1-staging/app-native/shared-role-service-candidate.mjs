@@ -97,9 +97,10 @@ export function createSharedRoleServiceCandidate({db,session:s,clock=Date.now,ke
   catch{deny(503,'unavailable')}
   deny(403,reason==='last_admin'?'last_admin':'credential_mismatch');
  }
- const pinOp=operationId=>hash(key,'pin-operation',[scope,s.memberBinding,operationId]).then(x=>'DS-PIN-'+x);
- const prepId=op=>'DS-PREP-'+op.slice(7),claimId=op=>'DS-CLAIM-'+op.slice(7);
- const validOp=op=>typeof op==='string'&&/^DS-PIN-[a-f0-9]{64}$/.test(op);
+ const pinOp=operationId=>hash(key,'pin-operation',[scope,s.memberBinding,operationId]).then(x=>'ZS-SRP-T-'+x);
+ const prepId=op=>'ZS-SRP-P-'+op.slice(9),claimId=op=>'ZS-SRP-C-'+op.slice(9);
+ const validOp=op=>typeof op==='string'&&/^ZS-SRP-T-[a-f0-9]{64}$/.test(op);
+ const recoveryId=op=>hash(key,'pin-recovery',[scope,s.memberBinding,op]).then(x=>'SR-REC-'+x);
  const latestSql="SELECT operation_id,result_json FROM operation_audit WHERE actor_member_id=? AND operation='developer.shared_pin_prepare' ORDER BY rowid DESC LIMIT 1";
  const latestFence=(p)=>guard(db,p?"COALESCE(("+latestSql.replace('operation_id,result_json','operation_id')+"),'')=?":"NOT EXISTS("+latestSql+")",...p?[s.memberBinding,p.prep]:[s.memberBinding]);
  const readLatest=async(c)=>{
@@ -116,12 +117,12 @@ export function createSharedRoleServiceCandidate({db,session:s,clock=Date.now,ke
   }
   return {prep:p.operation_id,op:r.operation,state,version,baseVersion:r.version};
  };
- const pendingView=p=>p?{pinChangeState:p.state,...(p.state==='pending'?{pinRecoveryId:p.op}:{}),...(p.state==='committed'?{pinChangeVersion:p.version}:{})}:{pinChangeState:'idle'};
+ const pendingView=async(p,canRecover=false)=>p?{pinChangeState:p.state,...(p.state==='pending'&&canRecover?{pinRecoveryId:await recoveryId(p.op)}:{}),...(p.state==='committed'?{pinChangeVersion:p.version}:{})}:{pinChangeState:'idle'};
  async function status(body={}){
   if(!exact(body,[]))deny(400,'invalid_input');
   const {a,c,proofExpiresAt}=await context();
   const b=await one(db,"SELECT EXISTS(SELECT 1 FROM app_setup_state WHERE singleton_key='app' AND bootstrap_admin_member_id=?) AS ok",s.memberBinding);
-  return {configured:!!c,role:a.role,setupAvailable:!c&&['admin','developer'].includes(a.role)&&b?.ok===1,proofExpiresAt,...pendingView(await readLatest(c))};
+  return {configured:!!c,role:a.role,setupAvailable:!c&&['admin','developer'].includes(a.role)&&b?.ok===1,proofExpiresAt,...await pendingView(await readLatest(c),a.role==='developer')};
  }
  async function preparePin(){
   const {a,c}=await context();if(!c||a.role!=='developer')deny(403,'forbidden');
@@ -130,11 +131,12 @@ export function createSharedRoleServiceCandidate({db,session:s,clock=Date.now,ke
   await batch(db,[baseFence(db,s,at),memberFence(db,s,a),configFence(db,c),latestFence(p),...(p?[guard(db,'EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=?)',p.op)]:[]),auditAbsent(db,prepId(op)),auditAbsent(db,op),audit(db,prepId(op),'developer.shared_pin_prepare',s,at,{operation:op,version:c.pin_version}),changed(db)]);
   return {prepared:true,operationId};
  }
- async function cancelPin(op){
-  if(!validOp(op))deny(400,'invalid_input');
+ async function cancelPin(recovery){
+  if(typeof recovery!=='string'||!/^SR-REC-[a-f0-9]{64}$/.test(recovery))deny(400,'invalid_input');
   const {a,c}=await context();if(!c||a.role!=='developer')deny(403,'forbidden');
-  const p=await readLatest(c);if(!p||p.op!==op)deny(409,'conflict');
-  if(p.state!=='pending')return pendingView(p);
+  const p=await readLatest(c);if(!p||await recoveryId(p.op)!==recovery)deny(409,'conflict');
+  const op=p.op;
+  if(p.state!=='pending')return pendingView(p,true);
   const at=Math.floor(time()/1000);
   // A commit and a cancellation use the same terminal primary key and
   // both are fenced inside the atomic D1 batch. A delayed commit cannot
@@ -229,7 +231,7 @@ export function createSharedRoleServiceCandidate({db,session:s,clock=Date.now,ke
    // A definite pre-commit rejection may close the reservation. An
    // uncertain final batch is never retried or declared not applied.
    if(!finalAttempt&&['credential_mismatch','pin_locked','forbidden','conflict'].includes(e?.code)){
-    try{const r=await cancelPin(op);if(r.pinChangeState!=='cancelled')deny(503,'result_unknown')}catch{deny(503,'result_unknown')}
+    try{const r=await cancelPin(await recoveryId(op));if(r.pinChangeState!=='cancelled')deny(503,'result_unknown')}catch{deny(503,'result_unknown')}
     throw e;
    }
    deny(503,'result_unknown');
