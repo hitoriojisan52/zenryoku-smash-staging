@@ -124,4 +124,31 @@ function verifyInventoryTransition({beforeVersions,beforeDeployments,afterVersio
  if(!Number.isFinite(notBefore)||!Number.isFinite(now)||at<notBefore||at>now||before.some((v,i)=>!eq(v,after[i+1]))||after[0].id===before[0].id||at<Date.parse(before[0].created_on))fail('DEPLOYMENT_HISTORY');
  return true;
 }
-module.exports={prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyBindings,verifyInventoryTransition,verifyPriorSecrets,priorSecrets};
+// Reusable ordinary closed-update inventory contract. No mutation authority.
+// The caller must separately prove current main, exact account/target, shared
+// exclusion, approval, quota and code/bindings/surface readback.
+// Keep the historical first construction verifyInventoryTransition unchanged.
+function verifyOrdinaryInventoryTransition({beforeVersions,beforeDeployments,afterVersions,afterDeployments,priorId,newId,notBefore,now}={}){
+ const n=beforeVersions?.result?.length,d=beforeDeployments?.result?.deployments?.length;
+ // A partial page or retention rollover is not evidence of an exact transition.
+ if(!Number.isSafeInteger(n)||n<1||n>=100||!Number.isSafeInteger(d)||d<1||d>=100||
+    !uuid(priorId)||!uuid(newId)||priorId===newId||!Number.isFinite(notBefore)||!Number.isFinite(now)||notBefore>now)fail('ORDINARY_SCOPE');
+ for(const b of [beforeVersions,afterVersions,beforeDeployments,afterDeployments]){
+  if(b?.errors!=null&&(!Array.isArray(b.errors)||b.errors.length))fail('ORDINARY_RESPONSE');
+ }
+ const old=inventory(beforeVersions,n),next=inventory(afterVersions,n+1);
+ if(old.some(v=>v.number<1)||next.some(v=>v.number<1))fail('ORDINARY_VERSION_HISTORY');
+ const latest=old.reduce((a,b)=>a.number>b.number?a:b);
+ const fresh=next.find(v=>v.id===newId);
+ if(latest.id!==priorId||!Number.isSafeInteger(latest.number+1)||fresh?.number!==latest.number+1||
+    old.some(v=>v.id===newId)||old.some(v=>next.find(x=>x.number===v.number)?.id!==v.id))fail('ORDINARY_VERSION_HISTORY');
+ const ids=beforeDeployments.result.deployments.map(v=>v?.versions?.[0]?.version_id);
+ if(ids[0]!==priorId||ids.some(id=>!uuid(id)||!old.some(v=>v.id===id)))fail('ORDINARY_ACTIVE_VERSION');
+ const before=deployList(beforeDeployments,ids),after=deployList(afterDeployments,[newId,...ids]);
+ const at=Date.parse(after[0].created_on);
+ if(at<notBefore||at>now||before.some((v,i)=>!eq(v,after[i+1]))||
+    before.some((v,i)=>i>0&&Date.parse(v.created_on)>Date.parse(before[i-1].created_on))||
+    after[0].id===before[0].id||at<Date.parse(before[0].created_on))fail('ORDINARY_DEPLOYMENT_HISTORY');
+ return Object.freeze({priorNumber:latest.number,newNumber:fresh.number,versionCount:n+1,deploymentCount:d+1,remoteAuthorized:false});
+}
+module.exports={verifyOrdinaryInventoryTransition,prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyBindings,verifyInventoryTransition,verifyPriorSecrets,priorSecrets};
