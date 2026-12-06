@@ -6,6 +6,7 @@ on:
       - '.github/workflows/shared-role-isolated-initialize-deploy.yml'
       - 'scripts/shared-role-isolated-artifact.cjs'
       - 'scripts/shared-role-isolated-live.cjs'
+      - 'scripts/shared-role-isolated-private-transport.cjs'
       - 'tests/check-shared-role-isolated-live.cjs'
   workflow_dispatch:
     inputs:
@@ -45,6 +46,8 @@ jobs:
         run: node scripts/shared-role-isolated-artifact.cjs "$GITHUB_WORKSPACE/candidate" "$RUNNER_TEMP/zs-isolated-build" "$RUNNER_TEMP/zs-isolated-runtime" "$RUNNER_TEMP/isolated.json"
       - name: Verify exact artifact and mock transport
         run: node tests/check-shared-role-isolated-live.cjs "$RUNNER_TEMP/isolated.json"
+      - name: Verify private service binding transport without remote access
+        run: node scripts/shared-role-isolated-private-transport.cjs
       - uses: actions/upload-artifact@v4
         with:
           name: isolated-reviewed-artifact
