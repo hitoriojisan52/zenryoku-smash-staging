@@ -6,6 +6,12 @@ on:
       - '.github/workflows/shared-role-isolated-workflow-readiness.yml'
       - 'scripts/shared-role-isolated-workflow-readiness.cjs'
   workflow_dispatch:
+    inputs:
+      first_use_diagnosis:
+        description: 'Read-only diagnosis of the existing first-use criteria (does not authorize another run)'
+        type: boolean
+        required: true
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -43,6 +49,7 @@ jobs:
           test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
       - name: Read fixed target, namespaces, Workflow inventory and usage
         env:
+          ZS_ISOLATED_FIRST_USE_DIAGNOSIS: ${{ inputs.first_use_diagnosis }}
           ZS_ISOLATED_ACCOUNT_ID: ${{ vars.ZS_ISOLATED_ACCOUNT_ID }}
           ZS_ISOLATED_PROVISION_TOKEN: ${{ secrets.ZS_ISOLATED_PROVISION_TOKEN }}
         run: node scripts/shared-role-isolated-workflow-readiness.cjs

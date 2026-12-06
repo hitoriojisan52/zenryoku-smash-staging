@@ -39,6 +39,13 @@ function approvedServiceUnavailable(b,httpStatus){
   return true;
  });
 }
+// Fixed categories for read-only first-use diagnosis. Never output provider text.
+function firstUseDiagnostic(b,status){
+ if(approvedServiceUnavailable(b,status))return 'APPROVED_SERVICE_CAUSE';
+ if(status!==200||!b||b.data!=null||!Array.isArray(b.errors)||!b.errors.length)return 'NOT_COMPLETE_GRAPHQL_ERROR';
+ if(b.errors.some(e=>typeof e?.message==='string'&&e.message.trim().toLowerCase().replace(/\.$/,'')==='internal server error'||[e?.code,e?.extensions?.code].some(c=>[500,'500','INTERNAL_SERVER_ERROR'].includes(c))))return 'GENERIC_INTERNAL_ERROR_PRESENT';
+ return 'CAUSE_NOT_VERIFIED';
+}
 function parseSettings(b){
  if(b?.errors!=null&&(!Array.isArray(b.errors)||b.errors.length))return {state:'GRAPHQL_ERROR'};
  const a=b?.data?.viewer?.accounts;
@@ -108,6 +115,7 @@ async function observeWorkflow({account,token,fetcher=fetch,clock=Date.now,first
  const steps=a.state==='OK'?{...parseSteps(a.body),httpStatus:a.httpStatus}:a;
  if(blocked(steps)||steps.state==='PARTIAL_RESPONSE')return {day,observedAt:end,workflows,namespaces,steps,readOnly:true,deploymentAllowed:false};
  const firstUseApproved=firstUseServiceUnavailable===true&&workflows.state==='COMPLETE'&&workflows.count===0&&workflows.fixedNameAbsent===true&&workflows.isolatedWorkerAbsent===true&&namespaces.state==='COMPLETE'&&namespaces.count===0&&steps.state==='GRAPHQL_ERROR'&&steps.causes?.length===1&&steps.causes[0]==='SERVICE_UNAVAILABLE'&&approvedServiceUnavailable(a.body,a.httpStatus);
+ if(firstUseServiceUnavailable===true&&a.state==='OK')steps.firstUseDiagnostic=firstUseDiagnostic(a.body,a.httpStatus);
  if(firstUseApproved){steps.approvedCauseVerified=true;steps.firstUseApproval='7461350109'}
  if(steps.state==='GRAPHQL_ERROR'&&!firstUseApproved&&steps.causes.some(c=>['AUTH_OR_PERMISSION','RATE_OR_RESOURCE_LIMIT','SERVICE_UNAVAILABLE'].includes(c)))return {day,observedAt:end,workflows,namespaces,steps,readOnly:true,deploymentAllowed:false};
  // A rejected first-use observation cannot trigger further diagnostic queries.
@@ -135,6 +143,12 @@ if(require.main===module){
   (async()=>{
    const assert=require('node:assert/strict'),now=Date.parse('2026-12-06T12:00:00Z'),day='2026-12-06',token='a'.repeat(40);
    assert.throws(()=>assertExecution({}),/EXECUTION/);
+   assert.equal(firstUseDiagnostic({data:null,errors:[{message:'Internal server error'}]},200),'GENERIC_INTERNAL_ERROR_PRESENT');
+   assert.equal(firstUseDiagnostic({data:null,errors:[{message:'service unavailable',extensions:{code:500}}]},200),'GENERIC_INTERNAL_ERROR_PRESENT');
+   assert.equal(firstUseDiagnostic({data:null,errors:[{message:'service unavailable'}]},200),'APPROVED_SERVICE_CAUSE');
+   assert.equal(firstUseDiagnostic({data:null,errors:[{message:'service unavailable',extensions:{code:401}}]},200),'CAUSE_NOT_VERIFIED');
+   assert.equal(firstUseDiagnostic({data:null,errors:[{message:'unrelated private text'}]},200),'CAUSE_NOT_VERIFIED');
+   assert.equal(firstUseDiagnostic({data:{},errors:[{message:'service unavailable'}]},200),'NOT_COMPLETE_GRAPHQL_ERROR');
    assert.deepEqual(parseSteps({errors:{message:'unexpected'}}),{state:'INVALID_RESPONSE'});
    assert.equal(parseSteps({data:{},errors:[{message:'partial'}]}).state,'PARTIAL_RESPONSE');
    const graphFailure=parseSteps({errors:[{message:'private provider message',extensions:{code:123}},{message:'another error',code:'UNAUTHENTICATED'}]});
@@ -196,7 +210,7 @@ if(require.main===module){
    const e=process.env;assertExecution(e);
    const options={account:e.ZS_ISOLATED_ACCOUNT_ID,token:e.ZS_ISOLATED_PROVISION_TOKEN};
    const baseline=await audit(options);console.log('ISOLATED_RUNTIME_AUDIT_RESULT '+JSON.stringify(baseline));
-   const x=await observeWorkflow(options);console.log('ISOLATED_WORKFLOW_READINESS_RESULT '+JSON.stringify(x));
+   const x=await observeWorkflow({...options,firstUseServiceUnavailable:e.ZS_ISOLATED_FIRST_USE_DIAGNOSIS==='true'});console.log('ISOLATED_WORKFLOW_READINESS_RESULT '+JSON.stringify(x));
   })().catch(e=>{const s=String(e?.message||'');console.error(/^ISOLATED_(?:WORKFLOW_READINESS|RUNTIME_AUDIT)_[A-Z0-9_]+$/.test(s)?s:'ISOLATED_WORKFLOW_READINESS_UNKNOWN');process.exitCode=1});
  }
 }
