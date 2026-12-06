@@ -72,6 +72,6 @@ if(require.main===module){
   };
   const result=await createEmpty({account:e.ZS_ISOLATED_ACCOUNT_ID,revision:e.GITHUB_SHA,token:e.ZS_ISOLATED_PROVISION_TOKEN,freeConfirmed:e.ZS_ISOLATED_FREE_CONFIRMED==='true',proveCurrent,emit:x=>console.log('ISOLATED_CREATE_EVENT '+JSON.stringify(x))});
   console.log('ISOLATED_CREATE_RESULT '+JSON.stringify(result));
- })().catch(e=>{const s=String(e?.message||'');console.error(/^(ISOLATED_CREATE_|ISOLATED_PREFLIGHT_|SHARED_ISOLATED_PROVISION_NO_GO_|ZS_APP_STAGE_QUOTA_PREFLIGHT_)[A-Z_]+$/.test(s)?s:'ISOLATED_CREATE_UNKNOWN_RECONCILE');process.exitCode=1});
+ })().catch(e=>{const s=String(e?.message||'');console.error(/^(ISOLATED_CREATE_|ISOLATED_PREFLIGHT_|SHARED_ISOLATED_PROVISION_NO_GO_|ZS_APP_STAGE_QUOTA_PREFLIGHT_)[A-Z0-9_]+$/.test(s)?s:'ISOLATED_CREATE_UNKNOWN_RECONCILE');process.exitCode=1});
 }
 module.exports={createEmpty,assertExecution,ACCOUNT,WORKFLOW};

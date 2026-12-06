@@ -52,7 +52,7 @@ async function inspect({account,revision,token,fetcher=fetch,clock=Date.now,diag
   try{return await f()}catch(e){
    const msg=String(e?.message||'');
    if(/ACCESS_DENIED|RATE_LIMIT|UNAVAILABLE|_HTTP|_CONFIG/.test(msg))throw e;
-   const code=/^(ISOLATED_PREFLIGHT_|ZS_APP_STAGE_QUOTA_PREFLIGHT_)[A-Z_]+$/.test(msg)?msg:'ISOLATED_PREFLIGHT_UNKNOWN';
+   const code=/^(ISOLATED_PREFLIGHT_|ZS_APP_STAGE_QUOTA_PREFLIGHT_)[A-Z0-9_]+$/.test(msg)?msg:'ISOLATED_PREFLIGHT_UNKNOWN';
    diagnostic({kind,outcome:code});failures.push(code);return null;
   }
  }
@@ -82,6 +82,6 @@ if(require.main===module){
  const env=process.env;
  if(env.GITHUB_REPOSITORY!=='hitoriojisan52/zenryoku-smash-staging'||env.GITHUB_REF!=='refs/heads/main'||env.GITHUB_EVENT_NAME!=='workflow_dispatch'||env.GITHUB_RUN_ATTEMPT!=='1'||env.ZS_ISOLATED_ACCOUNT_ID!=='5817f07a73dbb56011012074ce1b11c5'){
   console.error('ISOLATED_PREFLIGHT_SCOPE');process.exitCode=1;
- }else observe({account:env.ZS_ISOLATED_ACCOUNT_ID,revision:env.GITHUB_SHA,token:env.ZS_ISOLATED_PROVISION_TOKEN,diagnostic:x=>console.log('ISOLATED_PREFLIGHT_DIAGNOSTIC '+JSON.stringify(x))}).then(x=>console.log('ISOLATED_PREFLIGHT_RESULT '+JSON.stringify(x))).catch(e=>{const msg=String(e?.message||'');console.error(/^(ISOLATED_PREFLIGHT_|SHARED_ISOLATED_PROVISION_NO_GO_|ZS_APP_STAGE_QUOTA_PREFLIGHT_)[A-Z_]+$/.test(msg)?msg:'ISOLATED_PREFLIGHT_UNKNOWN');process.exitCode=1});
+ }else observe({account:env.ZS_ISOLATED_ACCOUNT_ID,revision:env.GITHUB_SHA,token:env.ZS_ISOLATED_PROVISION_TOKEN,diagnostic:x=>console.log('ISOLATED_PREFLIGHT_DIAGNOSTIC '+JSON.stringify(x))}).then(x=>console.log('ISOLATED_PREFLIGHT_RESULT '+JSON.stringify(x))).catch(e=>{const msg=String(e?.message||'');console.error(/^(ISOLATED_PREFLIGHT_|SHARED_ISOLATED_PROVISION_NO_GO_|ZS_APP_STAGE_QUOTA_PREFLIGHT_)[A-Z0-9_]+$/.test(msg)?msg:'ISOLATED_PREFLIGHT_UNKNOWN');process.exitCode=1});
 }
 module.exports={observe,inspect,NAME,DBNAME};
