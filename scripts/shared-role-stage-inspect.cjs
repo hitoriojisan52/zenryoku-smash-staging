@@ -81,8 +81,33 @@ async function observeWorker(c,fetcher){
  if(sub?.url!==c.origin||sub.enabled!==true||typeof sub.previews_enabled!=='boolean'||typeof w.observability?.enabled!=='boolean')stop('BETA_WORKER_SURFACE');
  const keys=['dispatch_namespace_outbounds','domains','durable_objects','queues','workers'];
  if(!refs||Object.keys(refs).sort().join(',')!==keys.join(',')||keys.some(k=>!Array.isArray(refs[k])))stop('BETA_WORKER_REFERENCES');
- // No mutation or drain decision. Counts only, no other account identities.
+ // Existing stage must have no inbound service/queue/domain/dispatch/DO
+ // references. Counts alone would not detect a same-count substitution.
+ if(keys.some(k=>refs[k].length!==0))stop('BETA_WORKER_EXTERNAL_REFERENCE');
  return {id:w.id,versionUrlsEnabled:sub.previews_enabled,observabilityEnabled:w.observability.enabled,referenceCounts:Object.fromEntries(keys.map(k=>[k,refs[k].length]))};
+}
+// Read-only check of exact active version and account namespace inventory.
+// A missing tag on an unrelated or undeployed version proves nothing. A
+// partial/unknown list cannot prove that the target has no existing class.
+// No code, secret values, namespace identifiers or unrelated rows are logged.
+async function observeLegacyDo(c,worker,active,fetcher){
+ assertTarget(c);
+ const get=async(path,code)=>{
+  try{
+   const r=await fetcher('https://api.cloudflare.com/client/v4/accounts/'+c.account+path,{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+c.workerToken,accept:'application/json'},signal:AbortSignal.timeout(15000)});
+   if(r?.ok!==true||r.redirected!==false)stop(code);
+   const b=await r.json();if(b?.success!==true)stop(code);return b;
+  }catch{stop(code)}
+ };
+ if(!/^[a-f0-9]{32}$/.test(worker?.id||'')||!(/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(active?.version||'')))stop('DO_TARGET');
+ const {result:v}=await get('/workers/workers/'+worker.id+'/versions/'+active.version,'DO_VERSION_UNKNOWN');
+ if(v?.id!==active.version||!Array.isArray(v.bindings)||!v.bindings.length||v.bindings.length>200||v.bindings.some(b=>typeof b?.type!=='string'||typeof b.name!=='string')||!Array.isArray(v.urls)||v.urls.some(u=>typeof u!=='string'))stop('DO_VERSION_UNKNOWN');
+ if(v.migration_tag!=null||v.migrations!=null||v.bindings.some(b=>b.type==='durable_object_namespace')||(v.exports!=null&&(typeof v.exports!=='object'||Array.isArray(v.exports)||Object.keys(v.exports).length!==0)))stop('DO_VERSION_EXISTING');
+ if(!worker.versionUrlsEnabled&&v.urls.length)stop('DO_VERSION_URL_CONFLICT');
+ const ns=await get('/workers/durable_objects/namespaces?page=1&per_page=100','DO_NAMESPACE_UNKNOWN'),rows=ns.result,i=ns.result_info;
+ if(!Array.isArray(rows)||rows.length>100||i?.page!==1||i.per_page!==100||i.count!==rows.length||i.total_count!==rows.length||!(i.total_pages===1||(!rows.length&&i.total_pages===0))||rows.some(x=>typeof x?.id!=='string'||!x.id||typeof x.script!=='string'||!x.script||typeof x.class!=='string'||!x.class)||new Set(rows.map(x=>x.id)).size!==rows.length)stop('DO_NAMESPACE_UNKNOWN');
+ if(rows.some(x=>x.script===stage.NAME))stop('DO_NAMESPACE_EXISTING');
+ return {activeVersion:active.version,namespaceAbsent:true,migrationAbsent:true,versionUrlCount:v.urls.length,drainProven:false};
 }
 async function runInspect(env,mode,{fetcher=fetch,clock=Date.now,assertMain=()=>strictMain(env),log=console.log}={}){
  requestScope(env,mode);await assertMain();
@@ -99,6 +124,7 @@ async function runInspect(env,mode,{fetcher=fetch,clock=Date.now,assertMain=()=>
  const workerBefore=await observeWorker(c,fetcher);
  const surface=await stage.proveWorker(c,{fresh:false,allowCron:true,fetcher});
  const bindingPlan=planStageBindings(c,surface,stage.parseSetupApproval(env.ZS_APP_STAGE_SETUP_APPROVAL),before.version,env.GITHUB_SHA,workerBefore.id);
+ const doBefore=await observeLegacyDo(c,workerBefore,before,fetcher);
  const observed=await fixedInventory(c,fetcher,budget);
  const plan=await stageMigrationPlan(ROOT,observed.inventory);
  await assertMain();
@@ -106,8 +132,10 @@ async function runInspect(env,mode,{fetcher=fetch,clock=Date.now,assertMain=()=>
  const after=await getActive(c,fetcher);
  if(JSON.stringify(workerBefore)!==JSON.stringify(workerAfter))stop('BETA_WORKER_CHANGED');
  if(before.version!==after.version||before.deployment!==after.deployment)stop('VERSION_CHANGED');
+ const doAfter=await observeLegacyDo(c,workerAfter,after,fetcher);
+ if(JSON.stringify(doBefore)!==JSON.stringify(doAfter))stop('DO_OBSERVATION_CHANGED');
  requireQuota(q,clock());budget.assertOpen();
- const result={revision:env.GITHUB_SHA,runId:env.GITHUB_RUN_ID,requestId:env.ZS_SHARED_ROLE_INSPECT_REQUEST,observedAt:new Date(clock()).toISOString(),schemaDigest:plan.beforeDigest,plannedSchemaDigest:plan.afterDigest,planDigest:plan.digest,schemaObjects:observed.inventory.length,batchStatements:plan.batch.length,entry:plan.entry,legacyAccounts:observed.legacyAccounts,legacyPending:observed.pending,legacyLocked:observed.locked,quota:q,readMetrics:observed.metrics,active:after,workerIdentityDigest:require('node:crypto').createHash('sha256').update(workerAfter.id).digest('hex'),versionUrlsEnabled:workerAfter.versionUrlsEnabled,observabilityEnabled:workerAfter.observabilityEnabled,referenceCounts:workerAfter.referenceCounts,closureVerified:false,bindingPlanDigest:bindingPlan.digest,preservedBindings:bindingPlan.preserved.length,addedBindings:bindingPlan.added.length,deploymentAllowed:false};
+ const result={revision:env.GITHUB_SHA,runId:env.GITHUB_RUN_ID,requestId:env.ZS_SHARED_ROLE_INSPECT_REQUEST,observedAt:new Date(clock()).toISOString(),schemaDigest:plan.beforeDigest,plannedSchemaDigest:plan.afterDigest,planDigest:plan.digest,schemaObjects:observed.inventory.length,batchStatements:plan.batch.length,entry:plan.entry,legacyAccounts:observed.legacyAccounts,legacyPending:observed.pending,legacyLocked:observed.locked,quota:q,readMetrics:observed.metrics,active:after,workerIdentityDigest:require('node:crypto').createHash('sha256').update(workerAfter.id).digest('hex'),versionUrlsEnabled:workerAfter.versionUrlsEnabled,observabilityEnabled:workerAfter.observabilityEnabled,referenceCounts:workerAfter.referenceCounts,legacyDo:doAfter,closureVerified:false,bindingPlanDigest:bindingPlan.digest,preservedBindings:bindingPlan.preserved.length,addedBindings:bindingPlan.added.length,deploymentAllowed:false};
  log('ZS_APP_STAGE_SHARED_ROLE_INSPECT: '+JSON.stringify(result));
  return result;
 }
