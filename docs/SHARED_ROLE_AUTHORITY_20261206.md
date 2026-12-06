@@ -63,3 +63,6 @@ GEN146の全CI5/5成功。信頼済みshared adapter下のみ、管理画面の�
 
 ## GEN148 — 残る業務認可・メニュー選択の結合
 GEN147最終CI5/5成功。信頼済みshared adapterに限り、既存リッチメニューの当番判定、通知グループ設定の本人確認/取引fence、N/Rカタログ更新の認可planを共通判定に接続。通常公開/検証環境/外部サービス設定は未変更。架空DBで表示先・MySmash discovery・通知設定の認可と誤本人拒否・N/R読み取り認可を検証。旧LINEトークでの秘密入力停止と安全なLIFF導線、BFF/実DO binding、旧登録からの保全付き移行はまだ未完。既存のLINE承認範囲・外部送信条件は一切変更しない。
+
+## GEN149 — 共通モード認可のfail-closed補正
+GEN148全CI5/5成功（47604049803/49852/49842/49826/49798）。BFF結合前の確認で、sharedのready条件を状態行サブクエリ内に置くと、共通設定未作成・旧登録混在・残留降格証跡時にCOALESCEが従来の当番所属へfallbackする問題を発見。ready条件を全体に適用し、準備済み時だけ従来当番所属へのfallbackまたは本人overrideを認める。legacy mode不変。独立架空SQLite回帰に未設定/混在/残留証跡/正常/override/legacyの比較を追加。実BFF/LINE/DB/配備は未変更。次はBFF全ルート・固定内部binding・長期sessionとfresh LIFFの整合、旧登録保全付き移行、UI、回帰・独立評価・配備ゲート。実機不可。

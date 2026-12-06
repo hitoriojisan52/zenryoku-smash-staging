@@ -36,6 +36,25 @@ const load=n=>import(pathToFileURL(path.resolve(__dirname,'../d1-staging/app-nat
   const sharedDb={...dbAdapter,sharedAuthorityEnabled:true};
   const hasDeveloper=s=>authority.developerAuthorized(sharedDb,s.sub,s.memberBinding);
   const hasDuty=s=>db.prepare('SELECT '+role.effectiveDutySqlForDb(sharedDb)+' AS ok FROM members m WHERE m.member_id=?').get(s.memberBinding).ok===1;
+  // Isolate the shared-mode readiness predicate from existing fixture rows:
+  // a valid team membership is not a fallback authority in a mixed or
+  // unconfigured shared mode. Legacy mode remains unchanged.
+  const dutyDb=new DatabaseSync(':memory:');
+  try{
+   dutyDb.exec("CREATE TABLE members(member_id TEXT); INSERT INTO members VALUES('M-fixture'); CREATE TABLE team_memberships(member_id TEXT,team_id TEXT,active INTEGER); INSERT INTO team_memberships VALUES('M-fixture','T-fixture',1); CREATE TABLE duty_teams(team_id TEXT,active INTEGER); INSERT INTO duty_teams VALUES('T-fixture',1); CREATE TABLE app_shared_role_state(member_id TEXT,duty_override INTEGER); CREATE TABLE app_shared_role_config(singleton_key TEXT); CREATE TABLE app_developer_accounts(member_id TEXT); CREATE TABLE app_shared_role_demotion_witness(member_id TEXT);");
+   const duty=mode=>dutyDb.prepare('SELECT '+role.effectiveDutySql(mode)+' AS ok FROM members m').get().ok;
+   assert.equal(duty(false),1);assert.equal(duty('shared'),0);
+   dutyDb.exec("INSERT INTO app_shared_role_config VALUES('shared-role')");
+   assert.equal(duty('shared'),1);
+   dutyDb.exec("INSERT INTO app_shared_role_state VALUES('M-fixture',0)");
+   assert.equal(duty('shared'),0);
+   dutyDb.exec("UPDATE app_shared_role_state SET duty_override=1; INSERT INTO app_developer_accounts VALUES('M-fixture')");
+   assert.equal(duty('shared'),0);assert.equal(duty(false),1);
+   dutyDb.exec("DELETE FROM app_developer_accounts; INSERT INTO app_shared_role_demotion_witness VALUES('M-fixture')");
+   assert.equal(duty('shared'),0);
+   dutyDb.exec("DELETE FROM app_shared_role_demotion_witness");
+   assert.equal(duty('shared'),1);
+  }finally{dutyDb.close()}
   const svc=s=>createSharedRoleServiceCandidate({db:dbAdapter,session:s,clock,key,scope,verifier,seal,unseal,notificationEnabled:true});
   const reject=(f,code)=>assert.rejects(f,e=>e.code===code);
   const setup={pin,confirm:pin,master};
