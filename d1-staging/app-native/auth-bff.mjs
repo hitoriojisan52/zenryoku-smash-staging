@@ -3,7 +3,7 @@ import {readSystemStatus} from './developer-system-status.mjs';
 import {readAuditMembers,readAuditHistory} from './developer-audit.mjs';
 import {lastAccessEnabled,queueLastAccess} from './member-last-access.mjs';
 import {notificationEnabled,notificationSendEnabled,applicationNotificationSendEnabled,changeNotificationSetting,readNotificationHistory,readNotificationFollowPlan,notificationFollowSendEnabled,notificationGroupTarget,sendMemberApplicationNotification,sendCommittedBusinessNotice} from './notifications.mjs';
-import {effectiveDutySqlForDb,sharedAuthorityReadySql,sharedLegacyReadySql,sharedNoWitnessSql} from './effective-role.mjs';
+import {effectiveDutySql,sharedAuthorityReadySql,sharedLegacyReadySql,sharedNoWitnessSql} from './effective-role.mjs';
 import {createSharedRoleServiceCandidate} from './shared-role-service-candidate.mjs';
 import {readMatchPractices,readMatch,createMatch,updateMatch,deleteMatch,lookupMatch,issueMatchGuest,revokeMatchGuest,readMatchGuest,listDeletedMatchArchives,previewMatchRestore,restoreMatch,matchErrorDetails} from './match-native.mjs';
 import {readLedger,changeLedger,lookupLedger,ledgerErrorDetails} from './ledger.mjs';
@@ -546,7 +546,7 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchIm
     // Never publish legacy admin/duty/developer or business capabilities.
     return json(200,{ok:true,data:{authenticated:true,active,admin:false,csrfToken:s.csrf,expiresAt:s.expiresAt,sharedRoleAvailable:active&&s.source==='liff',sharedRoleConfigured:false}});
    }
-   const m=await one(c,"SELECT m.member_id,m.active,m.is_admin,CASE WHEN "+effectiveDutySqlForDb(c.db)+" THEN 1 ELSE 0 END AS duty FROM members m WHERE m.line_user_id=?",s.sub);
+   const m=await one(c,"SELECT m.member_id,m.active,m.is_admin,CASE WHEN "+effectiveDutySql(c.sharedAuthorityEnabled?'shared':c.pinAuthorityEnabled===true)+" THEN 1 ELSE 0 END AS duty FROM members m WHERE m.line_user_id=?",s.sub);
    const bound=!c.membersEnabled||s.memberBinding===m?.member_id;
    const capabilities=c.developerEnabled&&bound&&m?.active===1&&m?.is_admin===1?await developerCapabilities(c.db,s.sub,s.memberBinding):null;
    const developerAvailable=capabilities?.authorized===true;
@@ -735,7 +735,7 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchIm
   if(financeRecoveryPaths.has(path)&&!await one(c,'SELECT member_id FROM members WHERE member_id=? AND line_user_id=? AND active=1 AND is_admin=1',s.memberBinding,s.sub))deny(403,'forbidden');
   // Authenticate and check the current role before accepting a large receipt.
   if(receiptRoutes.has(path)){
-   const roleSql=path===P+'receipt/review-close'?'m.is_admin=1':"(m.is_admin=1 OR "+effectiveDutySqlForDb(c.db)+")";
+   const roleSql=path===P+'receipt/review-close'?'m.is_admin=1':"(m.is_admin=1 OR "+effectiveDutySql(c.sharedAuthorityEnabled?'shared':c.pinAuthorityEnabled===true)+")";
    const m=await one(c,"SELECT m.member_id FROM members m WHERE m.line_user_id=? AND m.active=1 AND "+roleSql,s.sub);
    if(!m||m.member_id!==s.memberBinding)deny(403,'forbidden');
   }
@@ -861,7 +861,7 @@ export async function handleAppNativeWorker(req,env,options={}){
    const m=await one(c,'SELECT active,is_admin FROM members WHERE line_user_id=?',s.sub);
    if(noticeAccess&&(!c.membersEnabled||m?.active!==1||m.is_admin!==1))deny(403,'forbidden');
    if(m?.active!==1||(!c.participationEnabled&&m?.is_admin!==1)){if(c.membersEnabled&&liffPage)return redirect('/d1-app/liff/registration.html');deny(403,'forbidden');}
-   if(screen){const role=await one(c,'SELECT m.member_id,m.active,m.is_admin,CASE WHEN '+effectiveDutySqlForDb(c.db)+' THEN 1 ELSE 0 END AS duty FROM members m WHERE m.line_user_id=?',s.sub);if(!c.participationEnabled||role?.active!==1||role.member_id!==s.memberBinding||!(role.is_admin===1||role.duty===1)||['tournament','adminManagement'].includes(screen)&&role.is_admin!==1||screen==='tournament'&&!tournamentEnabled(env,c)||['cash','ledger','reimbursement'].includes(screen)&&!c.collectionEnabled||['ledger','reimbursement'].includes(screen)&&!c.ledgerEnabled)deny(403,'forbidden');}
+   if(screen){const role=await one(c,'SELECT m.member_id,m.active,m.is_admin,CASE WHEN '+effectiveDutySql(c.sharedAuthorityEnabled?'shared':c.pinAuthorityEnabled===true)+' THEN 1 ELSE 0 END AS duty FROM members m WHERE m.line_user_id=?',s.sub);if(!c.participationEnabled||role?.active!==1||role.member_id!==s.memberBinding||!(role.is_admin===1||role.duty===1)||['tournament','adminManagement'].includes(screen)&&role.is_admin!==1||screen==='tournament'&&!tournamentEnabled(env,c)||['cash','ledger','reimbursement'].includes(screen)&&!c.collectionEnabled||['ledger','reimbursement'].includes(screen)&&!c.ledgerEnabled)deny(403,'forbidden');}
    const shareLiff=liffPage&&s.source==='liff'&&m?.is_admin===1&&c.liffId;
    let html=liffPage?options.legacyAssets['live.html'].replaceAll('href="/d1-app/"','href="/d1-app/liff/"').replace('<body','<body data-liff-id="'+(shareLiff?c.liffId:'')+'"'):options.legacyAssets['live.html'];
    if(liffPage&&m.is_admin===1&&entryEnabled(env,c))html=entryManagementHtml(html);
@@ -969,7 +969,7 @@ export async function handleAppNativeWorker(req,env,options={}){
    const s=await session(req,c,options.clock||(()=>new Date()),false);
    if(s.source!=='liff')deny(401,'unauthorized');
    const m=await one(c,'SELECT active FROM members WHERE line_user_id=?',s.sub);if(m?.active!==1)deny(403,'forbidden');
-   if(!viewOnly){const manager=await one(c,"SELECT m.member_id FROM members m WHERE m.line_user_id=? AND m.active=1 AND (m.is_admin=1 OR "+effectiveDutySqlForDb(c.db)+")",s.sub);if(!manager||manager.member_id!==s.memberBinding)return redirect('/d1-app/liff/match-view.html');}
+   if(!viewOnly){const manager=await one(c,"SELECT m.member_id FROM members m WHERE m.line_user_id=? AND m.active=1 AND (m.is_admin=1 OR "+effectiveDutySql(c.sharedAuthorityEnabled?'shared':c.pinAuthorityEnabled===true)+")",s.sub);if(!manager||manager.member_id!==s.memberBinding)return redirect('/d1-app/liff/match-view.html');}
    return new Response(options.legacyAssets[asset],{headers:{...safe,'content-type':'text/html; charset=utf-8','content-security-policy':"default-src 'none'; script-src 'self' https://static.line-scdn.net; style-src 'self' 'unsafe-inline'; connect-src 'self' https://api.line.me https://access.line.me https://liff.line.me https://static.line-scdn.net; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"}});
   }catch(e){if(e?.status===401)return redirect(viewOnly?'/d1-app/liff/?entry=match':url.search==='?from=line'?'/d1-app/liff/?entry=matchManage':'/d1-app/liff/?entry=matchManageMenu');return json(e?.status===403?403:404,{ok:false,error:e?.status===403?'forbidden':'not_found'});}
  }

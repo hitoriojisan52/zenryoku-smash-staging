@@ -109,7 +109,7 @@ const load=n=>import(pathToFileURL(path.resolve(__dirname,'../d1-staging/app-nat
   // or dropping immutable guards. Intercept only readiness lookup.
   const unconfiguredAdapter={...dbAdapter,prepare(sql){if(sql.startsWith('SELECT EXISTS(SELECT 1 FROM app_shared_role_config')&&sql.endsWith(' AS ok'))return {bind:()=>({first:async()=>({ok:0})})};return dbAdapter.prepare(sql)}};
   const unconfigured={...activeEnv,APP_NATIVE_BFF_DB:unconfiguredAdapter};
-  const pending=await good(ordinary('auth/session',unconfigured));assert.equal(pending.sharedRoleConfigured,false);assert.equal(pending.sharedRoleAvailable,true);assert.equal(pending.admin,false);assert.equal(pending.role,undefined);assert.equal(pending.developerAvailable,undefined);assert.equal(pending.collectionAvailable,undefined);
+  const pendingSession=await good(ordinary('auth/session',unconfigured));assert.equal(pendingSession.sharedRoleConfigured,false);assert.equal(pendingSession.sharedRoleAvailable,true);assert.equal(pendingSession.admin,false);assert.equal(pendingSession.role,undefined);assert.equal(pendingSession.developerAvailable,undefined);assert.equal(pendingSession.collectionAvailable,undefined);
   await error(ordinary('member/manage/list',unconfigured,'POST',{}),503,'unavailable');
   const {handleAppNativeWorker}=await load('auth-bff.mjs');
   await error(handleAppNativeWorker(new Request(httpOrigin+'/d1-app/liff/live.html',{headers:httpHeaders}),unconfigured,{clock:()=>new Date(ms)}),503,'unavailable');

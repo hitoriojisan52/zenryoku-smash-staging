@@ -83,3 +83,5 @@ GEN153検証補正：実時刻のミリ秒端数を含む短期要求の秒単�
 
 ## GEN154 — 通常BFFのtrusted shared mode結線候補
 GEN153最終5/5 CI成功。既存APP_NATIVE_SHARED_ROLE_ENABLEDがtrueのときだけ、通常BFFとsessionBoundDbの信頼済みアダプタへ共有認可を伝播。開発者業務機能フラグは旧登録/旧PIN/旧masterとは分離し、混在や不正なprivate DO binding/LIFF設定は拒否。共有6 APIを通常routerから呼出可能にし、旧4認証APIは404、旧LINE切替関数はshared flag時拒否。初期設定未完は既存本人認証・共有制御・logout・必要最小限のsession表示以外の業務APIと直接HTMLを503で拒否、通常業務batchにready fence、設定batchは既存厳格fresh session/CSRF/credential/ready guard維持。既存role文字列はUI互換のためadmin表示（developerAvailable別）、sharedRoleAvailable/Configuredを追加。旧フラグの環境・本番・Secrets/LINE設定は未変更。実際のLINE webhook/rich menuの共有モード伝播、退役済みWorkerアクセス証明、初期設定UI/長期セッション再認証、全導線・独立評価・実CPU/Free/検証配備は未完。未設定を模擬したHTTP拒否テストは架空SQLiteのreadiness fault injectionであり実配備ではない。
+
+GEN154初回CIで旧PINモードの直接参照がraw D1 adapterへ変わり当番overrideが失われる回帰を検出。直接SQL参照はserver configからshared/旧PIN/通常の3値を明示し、既存sessionBoundDb伝播は維持。新fixtureの変数名衝突も修正。旧モード既存実装・テストを緩めない。
