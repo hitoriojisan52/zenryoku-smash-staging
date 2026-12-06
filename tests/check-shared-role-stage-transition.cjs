@@ -15,6 +15,36 @@ function seed(db,n){
  db.prepare("INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES('OPEN-OP','setup.opening','M-s',?,'OPEN-STAGE','{}')").run(at);
  if(n)db.prepare("INSERT INTO app_developer_accounts(member_id,phrase_hash,elevated,role_version) VALUES('M-s',?,1,3)").run('a'.repeat(64));
 }
+// Negative proof: a DB migration or even complete loss of the old request's
+// DB access cannot recall an already-admitted outbound notification. The
+// unchanged legacy send block is exercised with a controlled fake provider.
+async function legacyInFlight(db){
+ const {sendVisitorNotification}=await import('../d1-staging/app-native/line-messaging.mjs');
+ const {developerAuthorized}=await import('../d1-staging/app-native/developer-authority.mjs');
+ let blocked=false,reads=0,sends=0,entered,release;
+ const tokenStarted=new Promise(r=>{entered=r}),tokenReply=new Promise(r=>{release=r});
+ const adapter={prepare(sql){if(blocked)throw Error('FIXTURE_DB_REVOKED');reads++;return {bind:(...args)=>({first:async()=>db.prepare(sql).get(...args)??null})}}};
+ const subject='U'+'a'.repeat(32);
+ assert.equal(await developerAuthorized(adapter,subject,'M-s'),true);
+ const env={APP_NATIVE_BFF_DB:adapter,ZS_APP_STAGE_MESSAGING_ENABLED:'true',APP_NATIVE_MESSAGING_BOT_ID:'U'+'b'.repeat(32),APP_NATIVE_MESSAGING_SECRET:'c'.repeat(32),APP_NATIVE_LINE_CHANNEL_SECRET:'d'.repeat(32),APP_NATIVE_MESSAGING_CHANNEL_ID:'1234567890',LINE_LOGIN_CHANNEL_ID:'1234567891'};
+ const fetchImpl=async(url,options)=>{
+  assert.equal(options.redirect,'manual');
+  if(url==='https://api.line.me/oauth2/v3/token'){assert.equal(blocked,false);entered();return tokenReply}
+  assert.equal(url,'https://api.line.me/v2/bot/message/push');assert.equal(blocked,true);
+  assert.equal(JSON.parse(options.body).to,subject);sends++;return new Response(null,{status:200});
+ };
+ const pending=sendVisitorNotification(env,{kind:'decision',status:'approved',ownerMemberId:'M-s',date:'2026-12-07',name:'架空',kana:'カクウ',memo:'',place:'架空会場',contactNote:''},{fetchImpl});
+ await Promise.race([tokenStarted,pending.then(()=>{throw Error('FIXTURE_NEVER_REACHED_PROVIDER')})]);
+ return {async finish(){
+  // Old credentials/authority rows intentionally survive the migration.
+  assert.equal(await developerAuthorized(adapter,subject,'M-s'),true);
+  assert.equal(await developerAuthorized({...adapter,sharedAuthorityEnabled:true},subject,'M-s'),false);
+  blocked=true;const before=reads;
+  assert.throws(()=>adapter.prepare('SELECT 1'),/FIXTURE_DB_REVOKED/);
+  release(Response.json({access_token:'f'.repeat(64),token_type:'Bearer',expires_in:600}));
+  assert.equal(await pending,'accepted');assert.equal(sends,1);assert.equal(reads,before);
+ }};
+}
 (async()=>{
  for(const n of [0,1]){
   const db=await stageReference(root,{entry:true});try{
@@ -28,7 +58,8 @@ function seed(db,n){
    const wrong=await prepareMigration(root,inv,{...o,legacyAccounts:1-n});assert.throws(()=>apply(db,JSON.parse(wrong.body).batch));assert.equal(state().state,'preimage_present');
    assert.throws(()=>apply(db,[...batch,{sql:"SELECT json_extract('FAIL','$.x')",params:[]}]));
    assert.equal(state().state,'preimage_present');
-   const ack=apply(db,batch);assert.equal(acknowledge(ack,e).state,'acknowledged');assert.equal(acknowledge(null,e).state,'unknown');assert.equal(acknowledge({...ack,result:ack.result.slice(1)},e).state,'unknown');
+   const inFlight=n?await legacyInFlight(db):null;
+   const ack=apply(db,batch);if(inFlight)await inFlight.finish();assert.equal(acknowledge(ack,e).state,'acknowledged');assert.equal(acknowledge(null,e).state,'unknown');assert.equal(acknowledge({...ack,result:ack.result.slice(1)},e).state,'unknown');
    assert.equal(acknowledge({...ack,result:ack.result.map((r,i)=>i? r:{...r,meta:{}})},e).state,'ack_metadata_unknown');
    assert.deepEqual(state(),{state:'migration_present',retryAllowed:false,oldWorkerRestoreAllowed:false,activationAllowed:false});
    assert.throws(()=>apply(db,batch));assert.equal(state().state,'migration_present');
@@ -45,5 +76,6 @@ function seed(db,n){
  const v='aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',detail={id:v,main_module:art.main,modules:[{name:art.main,content_type:'application/javascript+module',content_base64:Buffer.from(art.source).toString('base64')}],bindings:[],exports:{}};
  const readback=verifyClosureVersion(v,detail);assert.deepEqual(readback,{version:v,sourceDigest:art.digest,artifactMatched:true,drainProven:false,deploymentAllowed:false});
  for(const bad of [{...detail,id:'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'},{...detail,modules:[]},{...detail,modules:[...detail.modules,...detail.modules]},{...detail,modules:[{...detail.modules[0],content_base64:Buffer.from(art.source+' ').toString('base64')}]},{...detail,bindings:undefined},{...detail,bindings:[{name:'DB',type:'d1'}]},{...detail,assets:{config:{run_worker_first:false}}},{...detail,exports:{Another:{type:'worker'}}},{...detail,migration_tag:'old'},{...detail,migrations:{new_tag:'unexpected'}}])assert.throws(()=>verifyClosureVersion(v,bad),/CLOSURE_/);
+ console.log('GEN170 legacy authority and already-admitted fake LINE send survive migration/DB denial: NOT a drain proof');
  console.log('GEN164 REST string binds, atomic legacy count/lock fence, postimage projection, lost ACK/no replay, closure artifact with no bindings PASS');
 })().catch(e=>{console.error(e);process.exitCode=1});
