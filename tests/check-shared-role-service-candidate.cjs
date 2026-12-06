@@ -27,7 +27,7 @@ const load=n=>import(pathToFileURL(path.resolve(__dirname,'../d1-staging/app-nat
    db.prepare('INSERT INTO app_liff_sessions(session_hash,challenge_hash,browser_hash,access_hash,subject_ciphertext,csrf_hash,expires_at,member_binding) VALUES(?,?,?,?,?,?,?,?)').run(s.sh,ch,s.bh,access,'fictional-cipher','f'.repeat(64),now+3600,s.memberBinding);
   }
   const dbAdapter={prepare(sql){const make=args=>({sql,args,bind:(...a)=>make(a),first:async()=>db.prepare(sql).get(...args)??null,all:async()=>({success:true,results:db.prepare(sql).all(...args)})});return make([])},async batch(ss){db.exec('BEGIN');try{const out=ss.map(({sql,args})=>{if(failAudit&&sql.includes('INSERT INTO operation_audit'))throw Error('fixture audit failure');const st=db.prepare(sql);return {success:true,results:st.columns().length?st.all(...args):(st.run(...args),[])}});db.exec('COMMIT');return out}catch(e){db.exec('ROLLBACK');throw e}}};
-  const verifier={async derive(v){rpcCalls++;const {actor,nonce,expiresAt,...args}=v;if(nonceSeen.has(nonce))return {state:'duplicate'};nonceSeen.add(nonce);return {state:'derived',record:await createCredential({...args,scope,pepper})}},async verify(v){rpcCalls++;if(forcedVerify){const f=forcedVerify;forcedVerify=null;return {state:f}}const {actor,nonce,expiresAt,...args}=v;if(nonceSeen.has(nonce))return {state:'duplicate'};nonceSeen.add(nonce);const ok=await verifyCredential({...args,scope,pepper});if(afterVerify){const fn=afterVerify;afterVerify=null;fn()}return ok?{state:'verified',version:v.version}:{state:'rejected'}}};
+  const verifier={async derive(v){rpcCalls++;const {actor,nonce,expiresAt,...args}=v;if(nonceSeen.has(nonce))return {state:'duplicate'};nonceSeen.add(nonce);return {state:'derived',record:await createCredential({...args,scope,pepper})}},async verify(v){rpcCalls++;if(forcedVerify){const f=forcedVerify;forcedVerify=null;return {state:f}}const {actor,nonce,expiresAt,...args}=v;if(nonceSeen.has(nonce))return {state:'duplicate'};nonceSeen.add(nonce);const ok=await verifyCredential({...args,scope,pepper});if(afterVerify){const fn=afterVerify;afterVerify=null;await fn()}return ok?{state:'verified',version:v.version}:{state:'rejected'}}};
   // Actual AES-GCM with fictional fixture key; equivalent to the BFF format.
   const enc=new TextEncoder(),dec=new TextDecoder('utf-8',{fatal:true}),aes=await crypto.subtle.importKey('raw',Buffer.from('de'.repeat(32),'hex'),'AES-GCM',false,['encrypt','decrypt']);
   const seal=async(v,aad)=>{const iv=crypto.getRandomValues(new Uint8Array(12)),ciphertext=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:enc.encode(aad)},aes,enc.encode(v));return {iv:Buffer.from(iv).toString('base64url'),ciphertext:Buffer.from(ciphertext).toString('base64url')}};
@@ -162,16 +162,27 @@ const load=n=>import(pathToFileURL(path.resolve(__dirname,'../d1-staging/app-nat
   await reject(()=>svc(third).rotatePin({prepare:true}),'forbidden');
   await reject(()=>svc(other).rotatePin({next:'12345678',confirm:'12345678'}),'invalid_input');
   const badPrep=await svc(other).rotatePin({prepare:true});await reject(()=>svc(other).rotatePin({next:'12345678',confirm:'12345678',master:'incorrect-master',operationId:badPrep.operationId}),'credential_mismatch');assert.equal((await svc(other).status()).pinChangeState,'cancelled');assert.equal(denials().length,2);assert.equal(JSON.parse(denials()[1].result_json).response.action,'pin_change');
-  const cancelledPrep=await svc(other).rotatePin({prepare:true}),pending=await svc(other).status();
-  assert.equal(pending.pinChangeState,'pending');assert.equal((await svc(third).status()).pinChangeState,'idle');
+  const cancelledPrep=await svc(other).rotatePin({prepare:true}),pinPendingStatus=await good(http('status'));
+  assert.equal(pinPendingStatus.pinChangeState,'pending');assert.equal((await svc(third).status()).pinChangeState,'idle');
   await reject(()=>svc(other).rotatePin({prepare:true}),'conflict');
   const beforeCancel=rpcCalls;
-  assert.equal((await svc(other).rotatePin({reconcile:pending.pinRecoveryId})).pinChangeState,'cancelled');
+  assert.equal((await svc(other).rotatePin({reconcile:pinPendingStatus.pinRecoveryId})).pinChangeState,'cancelled');
   await reject(()=>svc(other).rotatePin({next:'12345678',confirm:'12345678',master,operationId:cancelledPrep.operationId}),'conflict');assert.equal(rpcCalls,beforeCancel);
+  const racing=await svc(other).rotatePin({prepare:true}),raceBody={next:'12345678',confirm:'12345678',master,operationId:racing.operationId};
+  const racePending=await good(http('status'));
+  assert.equal(racePending.pinChangeState,'pending');assert.equal((await svc(third).status()).pinChangeState,'idle');
+  afterVerify=async()=>{
+   const calls=rpcCalls;await reject(()=>svc(other).rotatePin(raceBody),'result_unknown');assert.equal(rpcCalls,calls);
+   assert.equal((await good(http('pin-change',{reconcile:racePending.pinRecoveryId}))).pinChangeState,'cancelled');
+  };
+  await reject(()=>svc(other).rotatePin(raceBody),'result_unknown');
+  assert.equal((await good(http('status'))).pinChangeState,'cancelled');assert.equal((await svc(other).readPin()).current,pin);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM operation_audit WHERE operation='developer.shared_pin_change'").get().n,0);
+  console.log('GEN206 actual SQLite: new verified session, durable preparation, duplicate claim before verifier, atomic cancel beats late commit PASS');
   const prepared=await svc(other).rotatePin({prepare:true}),pinBody={next:'12345678',confirm:'12345678',master,operationId:prepared.operationId};
   assert.equal((await svc(other).status()).pinChangeState,'pending');
   assert.equal((await svc(other).rotatePin(pinBody)).version,2);
-  const pinReceipt=await svc(other).status();assert.equal(pinReceipt.pinChangeState,'committed');assert.equal(pinReceipt.pinChangeVersion,2);assert.equal((await svc(third).status()).pinChangeState,'idle');
+  const pinReceipt=await good(http('status'));assert.equal(pinReceipt.pinChangeState,'committed');assert.equal(pinReceipt.pinChangeVersion,2);assert.equal((await svc(third).status()).pinChangeState,'idle');
   const beforeDuplicate=rpcCalls;await reject(()=>svc(other).rotatePin(pinBody),'conflict');assert.equal(rpcCalls,beforeDuplicate);
   assert.ok(!JSON.stringify(pinReceipt).includes('12345678'));await reject(()=>svc(third).confirm(stale),'conflict');
   await reject(async()=>svc(third).confirm(await start(third,'developer',pin)),'credential_mismatch');

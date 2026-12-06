@@ -5,7 +5,7 @@ function client(){
  const updateGuide='画面右上の「更新」で最新状態を確認してください。';
  let csrf='',state=null,ticket=null,busy=false,unknown=false,reauth=false,expiresAt=0,expiryTimer,visibilityEpoch=0,restorePending=false;
  // Only in-memory, non-secret receipt identity. Never keep input or tokens in storage/URL.
- let pinPending=null,pinNotice=null,outcome=null,focusOrigin='',recoveryId=null;
+ let pinPending=null,pinNotice=null,outcome=null,focusOrigin='',recoveryId=null,pinSeen=false;
  const message=(kind,text,persistent=false)=>{
   for(const note of [outcome,pinNotice])if(note){if(!text.includes(note.text))text=note.text+(text?' '+text:'');persistent=true;if(note.kind==='unknown'&&kind!=='busy')kind='error'}
   if(reauth&&kind!=='busy'&&!text.includes('本人認証を更新')){text+=(text?' ':'')+'「本人認証を更新」から再認証してください。';kind='error';persistent=true}
@@ -69,12 +69,12 @@ function client(){
    if(v.pinChangeState==='committed'&&(!Number.isSafeInteger(v.pinChangeVersion)||v.pinChangeVersion<2))throw Error('unavailable');
    if(wasPending&&v.pinChangeState==='idle'&&recoveryId)throw Error('unavailable');
    pinPending=null;recoveryId=null;pinNotice=null;
-   if(wasPending||!state){
+   if(wasPending||!pinSeen){
     if(v.pinChangeState==='committed')pinNotice={kind:'confirmed',text:'直近の通常パスフレーズの変更完了を確認しました。'};
     if(v.pinChangeState==='cancelled')pinNotice={kind:'confirmed',text:'直近の通常パスフレーズ変更は未適用と確定しました。'};
    }
   }
-  state=v;by('role').textContent=names[v.role];
+  pinSeen=true;state=v;by('role').textContent=names[v.role];
   const success=outcome?.kind==='confirmed'?outcome.success||outcome.text:pinNotice?.kind==='confirmed'?pinNotice.text:null;
   if(outcome?.kind==='confirmed')outcome=null;if(pinNotice?.kind==='confirmed')pinNotice=null;
   message(success?'success':v.configured?'neutral':'warning',success|| (v.configured?'変更する権限を選択してください。':v.setupAvailable?'初回設定を行ってください。':'初期管理者の設定完了後に利用できます。'),!success);
