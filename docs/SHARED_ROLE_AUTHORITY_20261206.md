@@ -159,3 +159,7 @@ GEN169全CI5/5成功（47622212412/439/466/409/426）、main a6306b0c78af7a5d0ba
 
 ## GEN172 — 隔離検証環境承認・新規空DB構築候補
 承認 #517 comment7453754223。GEN170 CI5/5再取得。既存DBを一切読まず、review済みstageReferenceと共通権限DDLをメモリSQLiteで再構成。固定架空管理者・会員各1名・0円残高・初期設定監査のみ追加、静的seedの件数allowlist、旧stage markerを除去し独立markerとrevisionへ置換。空DBからの完全schema/data replay、FK/integrity検査、既存DB/再実行拒否を専用offline CIへ接続。新規資源名候補 zenryoku-smash-shared-role-isolated / 同-d1。まだ実CF API/資源作成/実secret/実配備なし。次は private worker/DO・模擬本人認証（実LINE無効・外部fetch遮断）・実対象/無料枠/排他・実行手段の成立、独立品質評価。既存環境/本番/実データ/LINE/Secrets・in-place No-Goを維持。候補DDLをそのまま実D1へ送信しない。CI結果別確認。相対単発予約連鎖ルール維持。
+
+
+## GEN173 — 隔離初期化順序の修正
+GEN172 CI4/5、専用47623710552 job146000296931でP39_UNSAFE_INITIAL_ADMIN。一般会員が初期管理者確定より先に登録されていた。既存triggerを変更せず、初期管理者1名→admin_ready/監査→0円残高/ready/監査→一般会員の順序へ修正。空DB replayも静的既定値のみをtrigger作成前に挿入し、架空業務行は全trigger有効後に同じseed操作を実行する。一般会員の先行挿入時の全batch rollback、初期残高/監査の変更拒否を回帰追加。実環境未変更、CI未確定。隔離Worker/DO・模擬認証/外部遮断は次工程。承認7453754223および単発予約連鎖を維持。

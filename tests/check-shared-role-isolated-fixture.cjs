@@ -15,6 +15,11 @@ const {inventorySql,inventoryDigest}=require('../scripts/shared-role-stage-packa
   assert.deepEqual(db.prepare('SELECT member_id,is_admin FROM members ORDER BY member_id').all().map(x=>({...x})),[{member_id:'M-iso-member',is_admin:0},{member_id:'M-iso-owner',is_admin:1}]);
   assert.equal(db.prepare('SELECT balance_yen FROM ledger_rows').get().balance_yen,0);
   for(const n of ['app_shared_role_config','app_shared_role_state','app_developer_accounts','app_liff_sessions'])assert.equal(db.prepare('SELECT COUNT(*) AS n FROM '+n).get().n,0);
+  assert.throws(()=>db.prepare("UPDATE ledger_rows SET balance_yen=100 WHERE kind='opening'").run(),/P39_OPENING_IMMUTABLE|CHECK/);
+  assert.throws(()=>db.prepare("DELETE FROM operation_audit WHERE operation='setup.admin'").run(),/P39_SETUP_AUDIT_IMMUTABLE/);
+  const wrongOrder=p.batch.slice(),owner=wrongOrder.findIndex(x=>x.sql.startsWith('INSERT INTO members')&&x.params[0]==='M-iso-owner'),member=wrongOrder.findIndex(x=>x.sql.startsWith('INSERT INTO members')&&x.params[0]==='M-iso-member');
+  assert.ok(owner>=0&&member>owner);wrongOrder.splice(owner+1,0,wrongOrder.splice(member,1)[0]);
+  const fresh=new DatabaseSync(':memory:');try{fresh.exec('PRAGMA foreign_keys=ON');assert.throws(()=>localBatch(fresh,wrongOrder),/P39_UNSAFE_INITIAL_ADMIN/);assert.equal(fresh.prepare("SELECT COUNT(*) AS n FROM sqlite_master").get().n,0)}finally{fresh.close()}
   assert.throws(()=>localBatch(db,p.batch));
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM members').get().n,2);
  }finally{db.close()}
