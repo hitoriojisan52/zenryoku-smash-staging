@@ -7,6 +7,7 @@ on:
       - 'scripts/shared-role-isolated-artifact.cjs'
       - 'scripts/shared-role-isolated-live.cjs'
       - 'scripts/shared-role-isolated-private-transport.cjs'
+      - 'scripts/shared-role-isolated-fixed-scenario.cjs'
       - 'tests/check-shared-role-isolated-live.cjs'
   workflow_dispatch:
     inputs:
@@ -48,6 +49,8 @@ jobs:
         run: node tests/check-shared-role-isolated-live.cjs "$RUNNER_TEMP/isolated.json"
       - name: Verify private service binding transport without remote access
         run: node scripts/shared-role-isolated-private-transport.cjs
+      - name: Verify fixed scenario against local workerd, D1 and SQLite DO
+        run: node scripts/shared-role-isolated-fixed-scenario.cjs "$RUNNER_TEMP/isolated.json" "$RUNNER_TEMP/zs-isolated-runtime"
       - uses: actions/upload-artifact@v4
         with:
           name: isolated-reviewed-artifact
