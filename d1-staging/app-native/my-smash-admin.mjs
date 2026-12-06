@@ -128,7 +128,7 @@ async function refreshNrCatalog({db,session:s,body:b,auditHmacKey,now,mySmashMan
  const replay=project(previous,actor,hash);if(replay)return replay;
  const old=state[0];if(state.length!==1||old.version!==b.expectedVersion||old.drawVersion!==b.expectedDrawVersion||old.drawState!=='paused'||old.program==='retired'||old.nrVersion!==1||overrides.length!==1||overrides[0].n!==0||rows.length!==36||rows.some(x=>x.owner_member_id!==null))fail('conflict','SMASH_REFRESH_CONDITIONS');
  let plan;
- try{plan=buildNrCatalogRefreshStatements({rows:rows.map(x=>({cardId:x.card_id,rarity:x.rarity,name:x.display_name,artKey:x.art_key,enabled:x.enabled===1})),verifiedAssets,adminVersion:b.expectedVersion,drawVersion:b.expectedDrawVersion,operationId:op,actorMemberId:actor,requestHash:hash,at});}catch{fail('conflict');}
+ try{plan=buildNrCatalogRefreshStatements({rows:rows.map(x=>({cardId:x.card_id,rarity:x.rarity,name:x.display_name,artKey:x.art_key,enabled:x.enabled===1})),verifiedAssets,adminVersion:b.expectedVersion,drawVersion:b.expectedDrawVersion,operationId:op,actorMemberId:actor,requestHash:hash,at,authorityDb:db});}catch{fail('conflict');}
  try{
   await batch(db,[auth(db,s,true),...plan.statements.map(x=>q(db,x.sql,...x.params))]);
   return plan.response;

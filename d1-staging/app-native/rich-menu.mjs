@@ -1,4 +1,4 @@
-import {effectiveDutySql} from './effective-role.mjs';
+import {effectiveDutySql,effectiveDutySqlForDb} from './effective-role.mjs';
 import {mayDiscoverMySmash} from './my-smash-read.mjs';
 import {tabbedDefinitions,tabbedTiles,tabbedAliasMatches,tabKey,tabbedAllowed} from './rich-menu-tabs.mjs';
 export {tabbedDefinitions,tabbedTiles,tabbedAliasMatches,tabKey,tabAlias,tabbedImageKey} from './rich-menu-tabs.mjs';
@@ -120,7 +120,7 @@ export async function discoverMenus(token,fetcher=fetch,{exclusive=false,allowPa
 }
 export async function desiredMenu(db,sub,pinAuthorityEnabled=false){
  if(!subject(sub))fail();
- const row=await db.prepare("SELECT CASE WHEN m.active<>1 THEN 'registration' WHEN m.is_admin=1 THEN 'admin' WHEN "+effectiveDutySql(pinAuthorityEnabled)+" THEN 'manager' ELSE 'member' END AS role FROM members m WHERE m.line_user_id=?").bind(sub).first();
+ const row=await db.prepare("SELECT CASE WHEN m.active<>1 THEN 'registration' WHEN m.is_admin=1 THEN 'admin' WHEN "+ (db.sharedAuthorityEnabled===true?effectiveDutySqlForDb(db):effectiveDutySql(pinAuthorityEnabled))+" THEN 'manager' ELSE 'member' END AS role FROM members m WHERE m.line_user_id=?").bind(sub).first();
  const role=row?.role||'registration';
  if(role!=='admin'&&!Object.hasOwn(menuTiles,role))fail();
  return role;

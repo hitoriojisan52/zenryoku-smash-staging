@@ -26,7 +26,7 @@ const load=n=>import(pathToFileURL(path.resolve(__dirname,'../d1-staging/app-nat
    db.prepare('INSERT INTO app_liff_challenges(challenge_hash,browser_hash,expires_at,claimed_at,completed_at) VALUES(?,?,?,?,?)').run(ch,s.bh,now+300,now-2,now-1);
    db.prepare('INSERT INTO app_liff_sessions(session_hash,challenge_hash,browser_hash,access_hash,subject_ciphertext,csrf_hash,expires_at,member_binding) VALUES(?,?,?,?,?,?,?,?)').run(s.sh,ch,s.bh,access,'fictional-cipher','f'.repeat(64),now+3600,s.memberBinding);
   }
-  const dbAdapter={prepare(sql){const make=args=>({sql,args,bind:(...a)=>make(a),first:async()=>db.prepare(sql).get(...args)??null});return make([])},async batch(ss){db.exec('BEGIN');try{const out=ss.map(({sql,args})=>{if(failAudit&&sql.includes('INSERT INTO operation_audit'))throw Error('fixture audit failure');const st=db.prepare(sql);return {success:true,results:st.columns().length?st.all(...args):(st.run(...args),[])}});db.exec('COMMIT');return out}catch(e){db.exec('ROLLBACK');throw e}}};
+  const dbAdapter={prepare(sql){const make=args=>({sql,args,bind:(...a)=>make(a),first:async()=>db.prepare(sql).get(...args)??null,all:async()=>({success:true,results:db.prepare(sql).all(...args)})});return make([])},async batch(ss){db.exec('BEGIN');try{const out=ss.map(({sql,args})=>{if(failAudit&&sql.includes('INSERT INTO operation_audit'))throw Error('fixture audit failure');const st=db.prepare(sql);return {success:true,results:st.columns().length?st.all(...args):(st.run(...args),[])}});db.exec('COMMIT');return out}catch(e){db.exec('ROLLBACK');throw e}}};
   const verifier={async derive(v){rpcCalls++;const {actor,nonce,expiresAt,...args}=v;if(nonceSeen.has(nonce))return {state:'duplicate'};nonceSeen.add(nonce);return {state:'derived',record:await createCredential({...args,scope,pepper})}},async verify(v){rpcCalls++;const {actor,nonce,expiresAt,...args}=v;if(nonceSeen.has(nonce))return {state:'duplicate'};nonceSeen.add(nonce);const ok=await verifyCredential({...args,scope,pepper});if(afterVerify){const fn=afterVerify;afterVerify=null;fn()}return ok?{state:'verified',version:v.version}:{state:'rejected'}}};
   // Actual AES-GCM with fictional fixture key; equivalent to the BFF format.
   const enc=new TextEncoder(),dec=new TextDecoder('utf-8',{fatal:true}),aes=await crypto.subtle.importKey('raw',Buffer.from('de'.repeat(32),'hex'),'AES-GCM',false,['encrypt','decrypt']);
@@ -126,6 +126,34 @@ const load=n=>import(pathToFileURL(path.resolve(__dirname,'../d1-staging/app-nat
   const cards=await managed.readManagedCard({db:sharedDb,session:third,body:{mode:'all'},auditHmacKey:key});assert.ok(Array.isArray(cards.cards));
   await assert.rejects(()=>managed.readManagedCard({db:sharedDb,session:third,body:{mode:'ur'},auditHmacKey:key}),e=>e.code==='forbidden');
   await assert.rejects(()=>managed.readManagedCard({db:sharedDb,session:other,body:{mode:'all'},auditHmacKey:key}));
+  // Existing menu discovery and group-setting authorization in an entirely
+  // fictional database. No LINE calls, group registration or message sends.
+  const menus=await load('rich-menu.mjs'),smashRead=await load('my-smash-read.mjs'),notice=await load('notification-group-binding.mjs');
+  assert.equal(await menus.desiredMenu(sharedDb,third.sub),'admin');
+  assert.equal(await menus.desiredMenu(sharedDb,other.sub),'manager');
+  assert.equal(await menus.desiredMenu(sharedDb,inactive.sub),'registration');
+  assert.equal(await menus.desiredMenu(sharedDb,'U'+'9'.repeat(32)),'registration');
+  assert.equal(await smashRead.mayDiscoverMySmash(sharedDb,third.sub),true);
+  assert.equal(await smashRead.mayDiscoverMySmash(sharedDb,other.sub),false);
+  assert.equal(await smashRead.mayDiscoverMySmash(dbAdapter,third.sub),false);
+  // Exercise the actual fixed N/R catalog planner's read-only authority
+  // statement. Do not apply any catalog writes.
+  const nr=await load('my-smash-nr-catalog-v2.mjs'),refresh=await load('my-smash-nr-catalog-refresh-candidate.mjs');
+  const nrRows=nr.NR_CATALOG.filter(x=>x.legacyCardId).map(x=>({cardId:x.cardId,rarity:x.rarity,name:'fictional '+x.cardId,artKey:'old-'+x.cardId,enabled:true}));
+  const assets=nr.NR_CATALOG.map((x,i)=>({artKey:x.artKey,sha256:(i+1).toString(16).padStart(64,'0'),bytes:100,width:320,height:320}));
+  const authorityPlan=s=>refresh.buildNrCatalogRefreshStatements({rows:nrRows,verifiedAssets:assets,adminVersion:1,drawVersion:1,operationId:'fictional-nr-refresh',actorMemberId:s.memberBinding,requestHash:key,at:new Date(ms).toISOString(),authorityDb:sharedDb}).statements[1];
+  const pAllowed=authorityPlan(third),pDenied=authorityPlan(other);
+  assert.equal(db.prepare(pAllowed.sql).get(...pAllowed.params).authorized,1);
+  assert.throws(()=>db.prepare(pDenied.sql).get(...pDenied.params));
+  // Group setting guard in the existing approved scope, without invoking
+  // any external provider. No actual group ID, token, message or secret.
+  const groupEnv={APP_NATIVE_NOTIFICATION_ENABLED:'true',APP_NATIVE_NOTIFICATION_FOLLOW_SEND_ENABLED:'true',ZS_APP_STAGE_MEMBER_ENABLED:'true',ZS_APP_STAGE_CRON_ENABLED:'true',ZS_APP_STAGE_SETUP_ONLY:'true',ZS_APP_STAGE_AUTH_ONLY:'true',APP_NATIVE_BUSINESS_ENABLED:'false',LINE_LOGIN_CHANNEL_ID:'2012771887',APP_NATIVE_MESSAGING_CHANNEL_ID:'2012782629',APP_NATIVE_LIFF_ID:'2012771887-50YzlwL5',APP_NATIVE_AUDIT_HMAC_KEY:key};
+  const groupBefore=await notice.readGroupConfig(sharedDb,groupEnv);
+  const body={name:'架空グループ',operationId:'FICTIONAL-GROUP-NAME',expectedVersion:groupBefore.version};
+  await assert.rejects(()=>notice.changeGroupConfig({db:sharedDb,env:groupEnv,subject:other.sub,actor:other.memberBinding,body,now:new Date(ms)}),e=>e.code==='forbidden');
+  const groupAfter=await notice.changeGroupConfig({db:sharedDb,env:groupEnv,subject:third.sub,actor:third.memberBinding,body,now:new Date(ms)});
+  assert.equal(groupAfter.name,body.name);assert.equal(groupAfter.enabled,false);assert.equal(groupAfter.registered,false);
+  await assert.rejects(()=>notice.changeGroupConfig({db:sharedDb,env:groupEnv,subject:other.sub,actor:third.memberBinding,body,now:new Date(ms)}),e=>e.code==='forbidden');
   const history=await auditApi.readAuditHistory({db:sharedDb,verifiedLineSubject:third.sub,body:{memberId:owner.memberBinding,period:'all',group:'developer',before:null},developerEnabled:true,now:new Date(ms)});
   assert.ok(history.data.entries.some(x=>x.label==='共通パスフレーズ初回設定'));assert.ok(history.data.entries.some(x=>x.label==='自身の権限切替'&&x.details.some(v=>v.includes(' → '))));
   assert.ok(!JSON.stringify(history).includes(master));
