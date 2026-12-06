@@ -12,6 +12,7 @@ on:
       - 'scripts/shared-role-isolated-workflow-engine.cjs'
       - 'scripts/shared-role-isolated-workflow-entry.mjs'
       - 'scripts/shared-role-isolated-workflow-package.cjs'
+      - 'scripts/shared-role-isolated-workflow-first-use.cjs'
       - 'tests/check-shared-role-isolated-workflow-runtime.cjs'
       - 'tests/check-shared-role-isolated-workflow.cjs'
       - 'scripts/shared-role-isolated-first-use.cjs'
@@ -65,6 +66,8 @@ jobs:
         run: node tests/check-shared-role-isolated-workflow.cjs "$RUNNER_TEMP/isolated.json" "$RUNNER_TEMP/zs-isolated-runtime"
       - name: Build exact Workflow wrapper without credentials
         run: node scripts/shared-role-isolated-workflow-package.cjs "$RUNNER_TEMP/isolated.json" "$RUNNER_TEMP/zs-isolated-runtime" "$RUNNER_TEMP/isolated-workflow.json"
+      - name: Verify approved first-use permit and fixed REST contract (mock only)
+        run: node scripts/shared-role-isolated-workflow-first-use.cjs
       - name: Verify actual local Workflow runtime, D1 and SQLite DO
         run: node tests/check-shared-role-isolated-workflow-runtime.cjs "$RUNNER_TEMP/isolated.json" "$RUNNER_TEMP/zs-isolated-runtime" "$RUNNER_TEMP/isolated-workflow.json"
       - uses: actions/upload-artifact@v4

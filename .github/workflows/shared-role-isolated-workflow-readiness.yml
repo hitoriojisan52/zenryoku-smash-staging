@@ -1,0 +1,48 @@
+name: Shared role isolated - Workflow readiness (read only)
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/shared-role-isolated-workflow-readiness.yml'
+      - 'scripts/shared-role-isolated-workflow-readiness.cjs'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('shared-role-workflow-readiness-pr-{0}', github.event.pull_request.number) || 'app-native-business-stage' }}
+  cancel-in-progress: false
+  queue: max
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node scripts/shared-role-isolated-workflow-readiness.cjs --offline-test
+  audit:
+    needs: offline
+    if: github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.actor_id == '357278270' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.run_attempt == 1
+    environment: app-native-shared-role-isolated
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check exact current main
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
+      - name: Read fixed target, namespaces, Workflow inventory and usage
+        env:
+          ZS_ISOLATED_ACCOUNT_ID: ${{ vars.ZS_ISOLATED_ACCOUNT_ID }}
+          ZS_ISOLATED_PROVISION_TOKEN: ${{ secrets.ZS_ISOLATED_PROVISION_TOKEN }}
+        run: node scripts/shared-role-isolated-workflow-readiness.cjs
