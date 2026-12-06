@@ -13,6 +13,8 @@ on:
       - 'scripts/shared-role-isolated-workflow-entry.mjs'
       - 'scripts/shared-role-isolated-workflow-package.cjs'
       - 'scripts/shared-role-isolated-workflow-first-use.cjs'
+      - 'scripts/shared-role-isolated-workflow-readiness.cjs'
+      - 'tests/check-shared-role-isolated-service-unavailable.cjs'
       - 'tests/check-shared-role-isolated-workflow-runtime.cjs'
       - 'tests/check-shared-role-isolated-workflow.cjs'
       - 'scripts/shared-role-isolated-first-use.cjs'
@@ -50,6 +52,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Verify approved first-use service unavailability (read-only provider mock)
+        run: node tests/check-shared-role-isolated-service-unavailable.cjs
       - name: Pinned local build toolchain (no Cloudflare credentials)
         run: npm install --prefix "$RUNNER_TEMP/zs-isolated-runtime" --no-audit --no-fund wrangler@4.166.0
       - name: Build exact fictional fixture and Worker bundle
@@ -75,6 +79,8 @@ jobs:
       - name: Verify actual local Workflow runtime, D1 and SQLite DO
         run: node tests/check-shared-role-isolated-workflow-runtime.cjs "$RUNNER_TEMP/isolated.json" "$RUNNER_TEMP/zs-isolated-runtime" "$RUNNER_TEMP/isolated-workflow.json"
       - uses: actions/upload-artifact@v4
+        # PR tests use the same local artifacts; only the disabled live job needs transfer.
+        if: github.event_name == 'workflow_dispatch'
         with:
           name: isolated-reviewed-artifact
           path: |

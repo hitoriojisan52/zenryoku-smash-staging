@@ -141,7 +141,7 @@ async function run({artifact,artifactDigest,raw,mainRevision,token,accountId,fre
   const {observeWorkflow}=require('./shared-role-isolated-workflow-readiness.cjs');
   const {createPermit}=require('./shared-role-isolated-workflow-first-use.cjs');
   const options={account,token,fetcher,clock};
-  baseline=await audit(options);const observation=await observeWorkflow(options);
+  baseline=await audit(options);const observation=await observeWorkflow({...options,firstUseServiceUnavailable:true});
   permit=createPermit({clock})({account,freeConfirmed,baseline,workflow:observation});
   emit({kind:'WORKFLOW_FIRST_USE_PROOF',...permit});await current();
  }

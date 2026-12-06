@@ -2,7 +2,7 @@
 // GEN200: offline candidate. The live job remains disabled.
 // Approved exception never represents missing measurements as zero.
 const {NAME,INSTANCE,REVISION,WINDOW_MS}=require('./shared-role-isolated-workflow-engine.cjs');
-const ACCOUNT='5817f07a73dbb56011012074ce1b11c5',APPROVAL='7458316307';
+const ACCOUNT='5817f07a73dbb56011012074ce1b11c5',APPROVAL='7458316307',SERVICE_APPROVAL='7461350109';
 const WORKER='zenryoku-smash-shared-role-isolated',CLASS='SharedRoleIsolatedWorkflow';
 const BASE='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/workflows',PATH=BASE+'/'+NAME;
 const MAX_STEPS=100,MAX_CALLS=40;
@@ -25,8 +25,8 @@ function createPermit({clock=Date.now}={}){
   if(k?.state!=='MEASURED_ESTIMATE'||!uint(k.requests)||k.requests+100>=70000||!fresh({day,observedAt:k.periodEnd})||k.periodStart!==day+'T00:00:00.000Z')stop('WORKER_RESERVE');
   if([b.doInvocations,b.doPeriodic,b.doStorage].some(x=>x?.state!=='NO_DATA'))stop('DO');
   if(w.workflows?.state!=='COMPLETE'||w.workflows.count!==0||w.workflows.fixedNameAbsent!==true||w.workflows.isolatedWorkerAbsent!==true||w.namespaces?.state!=='COMPLETE'||w.namespaces.count!==0)stop('INVENTORY');
-  if(w.steps?.state!=='GRAPHQL_ERROR'||w.steps.approvedCauseVerified!==true||w.billing?.state!=='ACCESS_DENIED'||w.billing.httpStatus!==403||w.billing.currentStorageProven!==false)stop('METRIC_STATE');
-  const permit=Object.freeze({approval:APPROVAL,mode:'WORKFLOW_FIRST_USE_ONLY',day,observedAt:w.observedAt,usageZeroProven:false,storageHeadroomProven:false,maxSteps:MAX_STEPS,maxCalls:MAX_CALLS,additionalUseAllowed:false});issued.add(permit);return permit;
+  if(w.steps?.state!=='GRAPHQL_ERROR'||w.steps.approvedCauseVerified!==true||w.steps.firstUseApproval!==SERVICE_APPROVAL||w.steps.httpStatus!==200||!Array.isArray(w.steps.causes)||w.steps.causes.length!==1||w.steps.causes[0]!=='SERVICE_UNAVAILABLE'||w.billing?.state!=='ACCESS_DENIED'||w.billing.httpStatus!==403||w.billing.currentStorageProven!==false)stop('METRIC_STATE');
+  const permit=Object.freeze({approval:APPROVAL,serviceUnavailableApproval:SERVICE_APPROVAL,mode:'WORKFLOW_FIRST_USE_ONLY',day,observedAt:w.observedAt,usageZeroProven:false,storageHeadroomProven:false,maxSteps:MAX_STEPS,maxCalls:MAX_CALLS,additionalUseAllowed:false});issued.add(permit);return permit;
  };
 }
 function verifyOutput(raw){
@@ -42,7 +42,7 @@ function createDriver({request,proveTarget,arm,readPostimage,clock=Date.now,wait
  return async permit=>{
   if(used)stop('REUSE');used=true;
   if(!permit||!issued.delete(permit))stop('PERMIT_OR_REUSE');
-  if(![request,proveTarget,arm,readPostimage,clock,wait].every(x=>typeof x==='function')||permit?.approval!==APPROVAL||permit.mode!=='WORKFLOW_FIRST_USE_ONLY'||permit.maxSteps!==MAX_STEPS||permit.maxCalls!==MAX_CALLS||permit.usageZeroProven!==false||permit.additionalUseAllowed!==false)stop('PERMIT');
+  if(![request,proveTarget,arm,readPostimage,clock,wait].every(x=>typeof x==='function')||permit?.approval!==APPROVAL||permit.serviceUnavailableApproval!==SERVICE_APPROVAL||permit.mode!=='WORKFLOW_FIRST_USE_ONLY'||permit.maxSteps!==MAX_STEPS||permit.maxCalls!==MAX_CALLS||permit.usageZeroProven!==false||permit.additionalUseAllowed!==false)stop('PERMIT');
   const start=clock(),observed=Date.parse(permit.observedAt);
   const fresh=()=>{const t=clock();if(!uint(t)||!uint(start)||!Number.isFinite(observed)||observed>start||t<start||t-start>=WINDOW_MS||t-observed>300000||new Date(t).toISOString().slice(0,10)!==permit.day)stop('DEADLINE')};
   const target=async()=>{fresh();if(await proveTarget()!==true)stop('TARGET');fresh()};
@@ -86,7 +86,7 @@ function createDriver({request,proveTarget,arm,readPostimage,clock=Date.now,wait
 module.exports={createPermit,createDriver,verifyOutput};
 if(require.main===module){(async()=>{
  const a=require('node:assert/strict'),t=Date.parse('2026-12-06T13:31:40Z'),day='2026-12-06',at=new Date(t-2000).toISOString();
- const fixture=()=>({account:ACCOUNT,freeConfirmed:true,baseline:{day,observedAt:at,readOnly:true,targetPrivateUndeployed:true,d1:{day,observedAt:at,rowsRead:62,rowsWritten:5,withinReserve:true},worker:{state:'MEASURED_ESTIMATE',requests:10,periodStart:day+'T00:00:00.000Z',periodEnd:at},doInvocations:{state:'NO_DATA'},doPeriodic:{state:'NO_DATA'},doStorage:{state:'NO_DATA'}},workflow:{day,observedAt:new Date(t-1000).toISOString(),readOnly:true,workflows:{state:'COMPLETE',count:0,fixedNameAbsent:true,isolatedWorkerAbsent:true},namespaces:{state:'COMPLETE',count:0},steps:{state:'GRAPHQL_ERROR',approvedCauseVerified:true},billing:{state:'ACCESS_DENIED',httpStatus:403,currentStorageProven:false}}});
+ const fixture=()=>({account:ACCOUNT,freeConfirmed:true,baseline:{day,observedAt:at,readOnly:true,targetPrivateUndeployed:true,d1:{day,observedAt:at,rowsRead:62,rowsWritten:5,withinReserve:true},worker:{state:'MEASURED_ESTIMATE',requests:10,periodStart:day+'T00:00:00.000Z',periodEnd:at},doInvocations:{state:'NO_DATA'},doPeriodic:{state:'NO_DATA'},doStorage:{state:'NO_DATA'}},workflow:{day,observedAt:new Date(t-1000).toISOString(),readOnly:true,workflows:{state:'COMPLETE',count:0,fixedNameAbsent:true,isolatedWorkerAbsent:true},namespaces:{state:'COMPLETE',count:0},steps:{state:'GRAPHQL_ERROR',approvedCauseVerified:true,firstUseApproval:'7461350109',httpStatus:200,causes:['SERVICE_UNAVAILABLE']},billing:{state:'ACCESS_DENIED',httpStatus:403,currentStorageProven:false}}});
  const make=()=>createPermit({clock:()=>t});
  for(const change of [
   x=>delete x.workflow.steps.approvedCauseVerified,
