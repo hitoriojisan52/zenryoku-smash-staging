@@ -178,6 +178,9 @@ const {DatabaseSync}=require('node:sqlite');
  // All source projections and claims: fabricated data only; raw IDs/hash/file contents never returned.
  const project=(source,operation,result_json,actor_member_id='MEM-1',extra={})=>projectAuditV2({source,operation,result_json:JSON.stringify(result_json),actor_member_id,actor_name:'架空太郎',timestamp_raw:at,...extra});
  const projections=[
+ ['core','developer.shared_setup',{},'共通パスフレーズ初回設定'],
+ ['core','developer.shared_role',{from:'member',to:'duty'},'自身の権限切替'],
+ ['core','developer.shared_pin_change',{},'共通パスフレーズ変更'],
  ['core','receipt.optional.stage',{fileId:'secret-optional-file',ticket:'secret-ticket'},'任意領収書の保存準備'],
  ['core','receipt.optional.ready',{fileId:'secret-optional-file',ticket:'secret-ticket'},'任意領収書の保存準備完了（未添付）'],
  ['smashAdmin','managedUrAll',{},'URカード一括設定'],
@@ -361,6 +364,12 @@ const {DatabaseSync}=require('node:sqlite');
     "setup/lookup",
     "setup/opening",
     "setup/status",
+    "shared-role/begin",
+    "shared-role/confirm",
+    "shared-role/pin-change",
+    "shared-role/pin-status",
+    "shared-role/setup",
+    "shared-role/status",
     "tournament/change",
     "tournament/list",
     "tournament/lookup",

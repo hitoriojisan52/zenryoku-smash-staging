@@ -69,3 +69,6 @@ GEN148全CI5/5成功（47604049803/49852/49842/49826/49798）。BFF結合前の�
 
 ## GEN150 — 既存BFFのHTTP接続候補（未公開）
 GEN149の全5 CI成功。既存config/origin/Cookie/CSRF/LINE本人session/同一取引内session fence/AES-GCMを再利用し、候補HTTP関数で状態/初回設定/切替開始・確定/PIN参照・変更を固定のprivate DO bindingへ接続。旧開発者feature有効時は候補を拒否、通常routerからは未dispatch。架空SQLite上に真正形式のCookie/暗号化subject/CSRFを生成するHTTP回帰を追加し、同一origin/鮮度/別人入力拒否/権限変更/再送/検証後session失効/通常router非公開を確認する。実Worker/DO/D1/secret/LINE/本番変更なし。残：実BFF通常routeと全権限参照/旧feature flag分離、長期session fresh再認証UI、旧LINE秘密経路停止、旧登録の保全付き移行、全画面/独立評価/実Free条件・検証配備。
+
+## GEN151 — 監査対象の明示・全回帰の修正
+GEN150専用CI成功、全体CIの固定ルート監査inventoryが追加6候補APIを検知し失敗。監査仕様として分類：setupはdeveloper.shared_setup、confirmの実変更はdeveloper.shared_role、pin-changeの実変更はdeveloper.shared_pin_change。3件はサービス内で業務変更と同一batchに監査記録。status/pin-statusは読取（認証済み本人/開発者のみ）、beginは短期署名要求発行で業務状態変更なしのため成功操作履歴への追加なし。秘密値・署名要求内容を操作履歴へ記録しない。認証失敗/試行制限の検証と業務成功監査を区別する。固定inventoryには6件すべて追加し検知を維持、3種の表示/秘密非表示と架空DBの実監査行を回帰追加。通常公開router非接続・既存保護不変。全CI結果は別途確認し、未成功の状態で配備しない。

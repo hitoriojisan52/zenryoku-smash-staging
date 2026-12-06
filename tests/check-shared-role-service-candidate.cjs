@@ -217,6 +217,9 @@ const load=n=>import(pathToFileURL(path.resolve(__dirname,'../d1-staging/app-nat
   const groupAfter=await notice.changeGroupConfig({db:sharedDb,env:groupEnv,subject:third.sub,actor:third.memberBinding,body,now:new Date(ms)});
   assert.equal(groupAfter.name,body.name);assert.equal(groupAfter.enabled,false);assert.equal(groupAfter.registered,false);
   await assert.rejects(()=>notice.changeGroupConfig({db:sharedDb,env:groupEnv,subject:other.sub,actor:third.memberBinding,body,now:new Date(ms)}),e=>e.code==='forbidden');
+  const sharedOps=db.prepare("SELECT operation,COUNT(*) AS n FROM operation_audit WHERE operation IN ('developer.shared_setup','developer.shared_role','developer.shared_pin_change') GROUP BY operation ORDER BY operation").all();
+  assert.deepEqual(sharedOps.map(x=>x.operation),['developer.shared_pin_change','developer.shared_role','developer.shared_setup']);
+  assert.equal(sharedOps[0].n,1);assert.ok(sharedOps[1].n>=2);assert.equal(sharedOps[2].n,1);
   const history=await auditApi.readAuditHistory({db:sharedDb,verifiedLineSubject:third.sub,body:{memberId:owner.memberBinding,period:'all',group:'developer',before:null},developerEnabled:true,now:new Date(ms)});
   assert.ok(history.data.entries.some(x=>x.label==='共通パスフレーズ初回設定'));assert.ok(history.data.entries.some(x=>x.label==='自身の権限切替'&&x.details.some(v=>v.includes(' → '))));
   assert.ok(!JSON.stringify(history).includes(master));
