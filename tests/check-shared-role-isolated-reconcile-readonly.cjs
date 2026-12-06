@@ -33,6 +33,33 @@ async function tests(){
    if(url.endsWith('/graphql'))return response(body);throw Error('unexpected provider request')
   }});eq(calls,3,label);eq(x.serviceUnavailableMatches,match,label);eq(x.billing,undefined,label);eq(x.deploymentAllowed,false,label);eq(x.steps.approvedCauseVerified===true,false,label);n++;
  }
+ // GEN222: identify which unchanged predicate rejected the measurement, never
+ // output raw upstream fields, and never produce a live permit in reconcile mode.
+ const service={message:'Service unavailable'};
+ for(const [label,body,status,reason] of [
+  ['eligible',{data:null,errors:[service]},200,'ELIGIBLE'],
+  ['partial',{data:{viewer:{}},errors:[service]},200,'PARTIAL_DATA'],
+  ['multiple',{data:null,errors:[service,service]},200,'ERROR_COUNT'],
+  ['empty',{data:{viewer:{accounts:[{workflowsAdaptiveGroups:[]}]}}},200,'PARTIAL_DATA'],
+  ['malformed envelope',null,200,'HTTP_OR_ENVELOPE'],
+  ['message shape',{errors:[{message:'timeout '+'x'.repeat(501)}]},200,'MESSAGE_SHAPE'],
+  ['category',{errors:[{message:'permission denied'}]},200,'ERROR_CATEGORY'],
+  ['extension shape',{errors:[{...service,extensions:[]}]},200,'EXTENSIONS_SHAPE'],
+  ['unknown string code',{errors:[{...service,code:'PRIVATE_TEST_CODE'}]},200,'CODE'],
+  ['conflicting code',{errors:[{...service,code:500,extensions:{code:503}}]},200,'CODE'],
+  ['wrong path',{errors:[{...service,path:['PRIVATE_TEST_PATH']}]},200,'PATH'],
+  ['competing',{errors:[{message:'service unavailable: invalid schema'}]},200,'COMPETING_SIGNAL'],
+  ['wording',{errors:[{message:'PRIVATE_TEST_MESSAGE, try again later'}]},200,'WORDING'],
+  ['transport',{},403,'TRANSPORT']
+ ]){
+  let calls=0;const x=await observeWorkflow({account,token:'a'.repeat(40),clock:()=>now,reconcileOnly:true,fetcher:async(url,o)=>{
+   calls++;if(url.includes('/workflows?page=')||url.includes('/namespaces?'))return response({success:true,errors:[],result:[],result_info:{page:1,per_page:100,count:0,total_count:0}});
+   if(url.endsWith('/graphql'))return response(body,status);throw Error('unexpected provider request')
+  }});
+  eq(calls,3,label);eq(x.recoveryMeasurementDiagnostic,reason,label);eq(x.billing,undefined,label);
+  eq(x.deploymentAllowed,false,label);eq(x.steps.measurementMissingAccepted===true,false,label);
+  eq(JSON.stringify(x).includes('PRIVATE_TEST_'),false,label);n++;
+ }
  return n;
 }
 module.exports={tests};

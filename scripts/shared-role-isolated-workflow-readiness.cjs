@@ -41,22 +41,26 @@ function approvedServiceUnavailable(b,httpStatus){
 }
 // GEN218: the additional approval is measurement-missing risk, not an outage proof.
 // Single full error only, no unknown code/path, no competing error categories.
-function recoveryMeasurementMissing(b,httpStatus){
- if(httpStatus!==200||!b||typeof b!=='object'||Array.isArray(b)||b.data!=null||!Array.isArray(b.errors)||b.errors.length!==1)return false;
+function recoveryMeasurementReason(b,httpStatus){
+ if(httpStatus!==200||!b||typeof b!=='object'||Array.isArray(b))return 'HTTP_OR_ENVELOPE';
+ if(b.data!=null)return 'PARTIAL_DATA';
+ if(!Array.isArray(b.errors)||b.errors.length!==1)return 'ERROR_COUNT';
  const e=b.errors[0];
- if(!e||typeof e!=='object'||Array.isArray(e)||typeof e.message!=='string'||e.message.length>500||errorCause(e)!=='SERVICE_UNAVAILABLE')return false;
- if(e.extensions!=null&&(typeof e.extensions!=='object'||Array.isArray(e.extensions)))return false;
+ if(!e||typeof e!=='object'||Array.isArray(e)||typeof e.message!=='string'||e.message.length>500)return 'MESSAGE_SHAPE';
+ if(errorCause(e)!=='SERVICE_UNAVAILABLE')return 'ERROR_CATEGORY';
+ if(e.extensions!=null&&(typeof e.extensions!=='object'||Array.isArray(e.extensions)))return 'EXTENSIONS_SHAPE';
  const codes=[e.code,e.extensions?.code].filter(c=>c!=null);
  const known=new Set([500,503,'500','503','INTERNAL_SERVER_ERROR','SERVICE_UNAVAILABLE']);
- if(codes.some(c=>!known.has(c))||codes.length===2&&String(codes[0])!==String(codes[1]))return false;
- if(e.path!=null&&!(Array.isArray(e.path)&&e.path.length===4&&e.path[0]==='viewer'&&e.path[1]==='accounts'&&(e.path[2]===0||e.path[2]==='0')&&e.path[3]==='workflowsAdaptiveGroups'))return false;
+ if(codes.some(c=>!known.has(c))||codes.length===2&&String(codes[0])!==String(codes[1]))return 'CODE';
+ if(e.path!=null&&!(Array.isArray(e.path)&&e.path.length===4&&e.path[0]==='viewer'&&e.path[1]==='accounts'&&(e.path[2]===0||e.path[2]==='0')&&e.path[3]==='workflowsAdaptiveGroups'))return 'PATH';
  const m=e.message.trim().toLowerCase();
  // Reject explicit competing signals even when a service phrase is present.
- if(/auth|permission|forbidden|denied|token|credential|api[ -]?key|rate|limit|budget|quota|too many|excessive|schema|syntax|unknown|invalid|malformed|not found|unsupported|access|cannot query|query contains error|error parsing|must have|cannot request/.test(m))return false;
+ if(/auth|permission|forbidden|denied|token|credential|api[ -]?key|rate|limit|budget|quota|too many|excessive|schema|syntax|unknown|invalid|malformed|not found|unsupported|access|cannot query|query contains error|error parsing|must have|cannot request/.test(m))return 'COMPETING_SIGNAL';
  // Recognize bounded service wording rather than the exact old four strings.
  // Arbitrary additional text is not accepted as proof or as a missing-metric case.
- return /^(?:(?:internal (?:server )?error|(?:service )?(?:temporarily )?unavailable|(?:request |query |upstream |service )?(?:timeout|timed out)|unable to execute query)(?:[.,:; -]+(?:please )?try again later)?|(?:please )?try again later)[.!]?$/.test(m);
+ return /^(?:(?:internal (?:server )?error|(?:service )?(?:temporarily )?unavailable|(?:request |query |upstream |service )?(?:timeout|timed out)|unable to execute query)(?:[.,:; -]+(?:please )?try again later)?|(?:please )?try again later)[.!]?$/.test(m)?'ELIGIBLE':'WORDING';
 }
+function recoveryMeasurementMissing(b,httpStatus){return recoveryMeasurementReason(b,httpStatus)==='ELIGIBLE'}
 function parseSettings(b){
  if(b?.errors!=null&&(!Array.isArray(b.errors)||b.errors.length))return {state:'GRAPHQL_ERROR'};
  const a=b?.data?.viewer?.accounts;
@@ -127,7 +131,9 @@ async function observeWorkflow({account,token,fetcher=fetch,clock=Date.now,first
  if(reconcileOnly===true){
   // Diagnostic evidence only, not a permit. No additional Billing request.
   const serviceUnavailableMatches=steps.state==='GRAPHQL_ERROR'&&steps.causes?.length===1&&steps.causes[0]==='SERVICE_UNAVAILABLE'&&approvedServiceUnavailable(a.body,a.httpStatus);
-  return {day,observedAt:end,workflows,namespaces,steps,serviceUnavailableMatches,readOnly:true,deploymentAllowed:false};
+  // Diagnostic enum only. No raw provider message, path, code or new permission.
+  const recoveryMeasurementDiagnostic=a.state==='OK'?recoveryMeasurementReason(a.body,a.httpStatus):'TRANSPORT';
+  return {day,observedAt:end,workflows,namespaces,steps,serviceUnavailableMatches,recoveryMeasurementDiagnostic,readOnly:true,deploymentAllowed:false};
  }
  if(blocked(steps)||steps.state==='PARTIAL_RESPONSE')return {day,observedAt:end,workflows,namespaces,steps,readOnly:true,deploymentAllowed:false};
  const emptyInventory=workflows.state==='COMPLETE'&&workflows.count===0&&workflows.fixedNameAbsent===true&&workflows.isolatedWorkerAbsent===true&&namespaces.state==='COMPLETE'&&namespaces.count===0;
