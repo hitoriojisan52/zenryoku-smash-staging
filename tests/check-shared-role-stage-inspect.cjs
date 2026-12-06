@@ -1,0 +1,42 @@
+'use strict';
+const assert=require('node:assert/strict'),path=require('node:path');
+const d=require('../scripts/app-native-business-stage.cjs'),m=require('../scripts/app-native-messaging-deploy.cjs');
+const {stageReference,inventorySql}=require('../scripts/shared-role-stage-package.cjs');
+const {runInspect,MODE,readySql}=require('../scripts/shared-role-stage-inspect.cjs');
+const root=path.resolve(__dirname,'..'),now=Date.parse('2026-12-06T06:00:00.000Z'),id='aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',version='bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',deployment='cccccccc-cccc-cccc-cccc-cccccccccccc';
+const env={GITHUB_REPOSITORY:'hitoriojisan52/zenryoku-smash-staging',GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_RUN_ATTEMPT:'1',GITHUB_SHA:'a'.repeat(40),GITHUB_RUN_ID:'123',ZS_APP_STAGE_MODE:MODE,ZS_APP_STAGE_ACCOUNT_ID:'a'.repeat(32),ZS_APP_STAGE_DB_ID:id,ZS_APP_STAGE_ORIGIN:'https://zenryoku-smash-app-native-business-stage.fixture.workers.dev',ZS_APP_STAGE_LINE_CHANNEL_ID:'2012771887',ZS_APP_STAGE_READY:'true',ZS_APP_STAGE_WORKER_TOKEN:'w'.repeat(43),ZS_APP_STAGE_D1_TOKEN:'d'.repeat(43),ZS_APP_STAGE_ANALYTICS_TOKEN:'q'.repeat(43),ZS_APP_STAGE_LINE_SECRET:'a'.repeat(32),ZS_APP_STAGE_KEY_SEED:'s'.repeat(64),ZS_APP_STAGE_SETUP_APPROVAL:'a'.repeat(64)+':'+('0123456789abcdef'.repeat(4)),ZS_APP_STAGE_MESSAGING_CHANNEL_ID:'2012782629',ZS_APP_STAGE_MESSAGING_SECRET:'b'.repeat(32),ZS_APP_STAGE_SETUP_ACTIVATION:'20261124-schedule-test-approved'};
+const c=d.readConfig(env),approval=d.parseSetupApproval(env.ZS_APP_STAGE_SETUP_APPROVAL),liff='2012771887-50YzlwL5',receipt='https://script.google.com/macros/s/'+'A'.repeat(50)+'/exec';
+const bindings=d.metadata(c).bindings.concat(d.setupBindings(approval),d.liffBindings(c,liff),d.scheduleBindings(),d.memberBindings(),d.guestBindings(),d.receiptBindings(c,receipt),d.longBindings(),d.developerBindings(),d.pinBindings(),d.masterBindings(),m.bindings(c,'U'+'f'.repeat(32))).map(x=>x.type==='secret_text'?{name:x.name,type:x.type}:x);
+const settings={bindings},secrets=bindings.filter(x=>x.type==='secret_text');
+(async()=>{
+ const db=await stageReference(root,{entry:true});const inventory=db.prepare(inventorySql).all();db.close();
+ const counts={stage:1,ready:1,legacy:3,pending:0,locked:0};
+ const ok=result=>Response.json({success:true,result});
+ const mock=(opts={})=>{let calls=[],reads=0,deploys=0,main=0,logs=[];
+ const fetcher=async(url,o)=>{calls.push({url,method:o.method});assert.equal(o.redirect,'manual');
+  if(url.endsWith('/graphql')){assert.equal(o.method,'POST');assert.equal(o.headers.authorization,'Bearer '+env.ZS_APP_STAGE_ANALYTICS_TOKEN);return Response.json({data:{viewer:{accounts:[{d1AnalyticsAdaptiveGroups:opts.noData?[]:[{dimensions:{date:'2026-12-06'},sum:{rowsRead:opts.over?3500000:1000,rowsWritten:10}}]}]}}});}
+  if(url.endsWith('/query')){reads++;assert.equal(o.method,'POST');assert.equal(o.headers.authorization,'Bearer '+env.ZS_APP_STAGE_D1_TOKEN);assert.deepEqual(JSON.parse(o.body),{batch:[{sql:inventorySql,params:[]},{sql:readySql,params:[]}]});if(opts.readFailure)throw Error('connection closed');
+   return ok([{success:true,results:opts.tamper?inventory.slice(1):inventory,meta:{rows_read:inventory.length,rows_written:0}},{success:true,results:[{...counts,...opts.counts}],meta:{rows_read:5,rows_written:opts.writes?1:0}}]);}
+  assert.equal(o.method,'GET');
+  if(url.endsWith('/d1/database/'+id))return ok({name:opts.wrongDb?'production':d.DBNAME,uuid:id});
+  if(url.endsWith('/settings'))return ok(opts.settings||settings);
+  if(url.endsWith('/secrets'))return ok(secrets);
+  if(url.endsWith('/schedules'))return ok({schedules:[{cron:d.CRON}]});
+  if(url.endsWith('/subdomain'))return ok({enabled:true,previews_enabled:false});
+  if(url.includes('/workers/domains?'))return ok([]);
+  if(url.endsWith('/workers/scripts'))return ok([{id:d.NAME,routes:[]}]);
+  if(url.endsWith('/deployments')){deploys++;return ok({deployments:[{id:deployment,versions:[{version_id:opts.changed&&deploys>1?id:version,percentage:100}]}]});}
+  throw Error('unexpected request');
+ };
+ return {fetcher,clock:()=>now,assertMain:()=>{main++;if(opts.stale&&main>1)throw Error('MAIN_CHANGED')},log:s=>logs.push(s),calls,logs,reads:()=>reads};
+ };
+ let f=mock();const result=await runInspect(env,MODE,f);assert.equal(result.deploymentAllowed,false);assert.equal(result.closureVerified,false);assert.equal(result.legacyAccounts,3);assert.equal(result.entry,true);assert.equal(f.reads(),1);assert.equal(f.logs.length,1);assert.ok(!f.logs[0].includes('CREATE TABLE'));assert.ok(!f.logs[0].includes(env.ZS_APP_STAGE_D1_TOKEN));assert.ok(result.schemaDigest!==result.plannedSchemaDigest);
+ for(const [opts,pattern,reads] of [[{noData:true},/NO_DATA/,0],[{over:true},/QUOTA_RESERVE/,0],[{wrongDb:true},/DB_NAME_UUID_MISMATCH/,0],[{settings:{bindings:[]}},/LEGACY_SURFACE/,0],[{tamper:true},/STAGE_PREIMAGE/,1],[{writes:true},/READ_METRICS/,1],[{readFailure:true},/READ_UNKNOWN_NO_RETRY/,1],[{changed:true},/VERSION_CHANGED/,1],[{stale:true},/MAIN_CHANGED/,1],[{counts:{legacy:1001}},/TARGET_STATE/,1]]){
+  f=mock(opts);await assert.rejects(()=>runInspect(env,MODE,f),pattern);assert.equal(f.reads(),reads);assert.equal(f.logs.length,0);
+ }
+ f=mock({counts:{locked:1}});assert.equal((await runInspect(env,MODE,f)).legacyLocked,true);
+ for(const patch of [{GITHUB_REF:'refs/heads/shared-role-authority-gen141'},{GITHUB_RUN_ATTEMPT:'2'},{GITHUB_EVENT_NAME:'push'},{ZS_APP_STAGE_DEVELOPER_ACTIVATION:'true'},{ZS_APP_STAGE_LINE_CHANNEL_ID:'9000000001'},{ZS_APP_STAGE_ANALYTICS_TOKEN:env.ZS_APP_STAGE_D1_TOKEN}]){
+  f=mock();await assert.rejects(()=>runInspect({...env,...patch},MODE,f));assert.equal(f.calls.length,0);
+ }
+ console.log('GEN163 exact stage read-only preflight: real SQLite schema, main-only, separate quota, fixed two SELECT, active version fence, no mutation, no retry PASS');
+})().catch(e=>{console.error(e);process.exitCode=1});
