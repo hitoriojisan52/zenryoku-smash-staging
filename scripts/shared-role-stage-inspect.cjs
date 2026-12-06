@@ -64,6 +64,26 @@ async function getActive(c,fetcher){
  if(r?.ok!==true||r.redirected!==false||b?.success!==true)stop('VERSION_UNKNOWN');
  return activeVersion(b.result);
 }
+// A bounded full account list is required: do not guess a beta Worker ID
+// from the legacy script name, or accept missing/partial inventory.
+async function observeWorker(c,fetcher){
+ assertTarget(c);
+ let r,b;
+ try{
+  r=await fetcher('https://api.cloudflare.com/client/v4/accounts/'+c.account+'/workers/workers?page=1&per_page=100',{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+c.workerToken,accept:'application/json'},signal:AbortSignal.timeout(15000)});
+  b=await r.json();
+ }catch{stop('BETA_WORKER_UNKNOWN')}
+ const list=b?.result,info=b?.result_info;
+ if(r?.ok!==true||r.redirected!==false||b?.success!==true||!Array.isArray(list)||!list.length||list.length>100||info?.page!==1||info?.per_page!==100||info?.total_pages!==1||info?.count!==list.length||info?.total_count!==list.length||list.some(x=>typeof x?.name!=='string'||!/^[a-f0-9]{32}$/.test(x?.id||''))||new Set(list.map(x=>x.id)).size!==list.length)stop('BETA_WORKER_UNKNOWN');
+ const matches=list.filter(x=>x.name===stage.NAME);
+ if(matches.length!==1)stop('BETA_WORKER_IDENTITY');
+ const w=matches[0],sub=w.subdomain,refs=w.references;
+ if(sub?.url!==c.origin||sub.enabled!==true||typeof sub.previews_enabled!=='boolean'||typeof w.observability?.enabled!=='boolean')stop('BETA_WORKER_SURFACE');
+ const keys=['dispatch_namespace_outbounds','domains','durable_objects','queues','workers'];
+ if(!refs||Object.keys(refs).sort().join(',')!==keys.join(',')||keys.some(k=>!Array.isArray(refs[k])))stop('BETA_WORKER_REFERENCES');
+ // No mutation or drain decision. Counts only, no other account identities.
+ return {id:w.id,versionUrlsEnabled:sub.previews_enabled,observabilityEnabled:w.observability.enabled,referenceCounts:Object.fromEntries(keys.map(k=>[k,refs[k].length]))};
+}
 async function runInspect(env,mode,{fetcher=fetch,clock=Date.now,assertMain=()=>strictMain(env),log=console.log}={}){
  requestScope(env,mode);await assertMain();
  const c=stage.readConfig(env);assertTarget(c);
@@ -76,15 +96,18 @@ async function runInspect(env,mode,{fetcher=fetch,clock=Date.now,assertMain=()=>
  await stage.proveDb(c,fetcher);
  // Bind the settings read to the same active version as the schema read.
  const before=await getActive(c,fetcher);
+ const workerBefore=await observeWorker(c,fetcher);
  const surface=await stage.proveWorker(c,{fresh:false,allowCron:true,fetcher});
- const bindingPlan=planStageBindings(c,surface,stage.parseSetupApproval(env.ZS_APP_STAGE_SETUP_APPROVAL),before.version,env.GITHUB_SHA);
+ const bindingPlan=planStageBindings(c,surface,stage.parseSetupApproval(env.ZS_APP_STAGE_SETUP_APPROVAL),before.version,env.GITHUB_SHA,workerBefore.id);
  const observed=await fixedInventory(c,fetcher,budget);
  const plan=await stageMigrationPlan(ROOT,observed.inventory);
  await assertMain();
+ const workerAfter=await observeWorker(c,fetcher);
  const after=await getActive(c,fetcher);
+ if(JSON.stringify(workerBefore)!==JSON.stringify(workerAfter))stop('BETA_WORKER_CHANGED');
  if(before.version!==after.version||before.deployment!==after.deployment)stop('VERSION_CHANGED');
  requireQuota(q,clock());budget.assertOpen();
- const result={revision:env.GITHUB_SHA,runId:env.GITHUB_RUN_ID,requestId:env.ZS_SHARED_ROLE_INSPECT_REQUEST,observedAt:new Date(clock()).toISOString(),schemaDigest:plan.beforeDigest,plannedSchemaDigest:plan.afterDigest,planDigest:plan.digest,schemaObjects:observed.inventory.length,batchStatements:plan.batch.length,entry:plan.entry,legacyAccounts:observed.legacyAccounts,legacyPending:observed.pending,legacyLocked:observed.locked,quota:q,readMetrics:observed.metrics,active:after,closureVerified:false,bindingPlanDigest:bindingPlan.digest,preservedBindings:bindingPlan.preserved.length,addedBindings:bindingPlan.added.length,deploymentAllowed:false};
+ const result={revision:env.GITHUB_SHA,runId:env.GITHUB_RUN_ID,requestId:env.ZS_SHARED_ROLE_INSPECT_REQUEST,observedAt:new Date(clock()).toISOString(),schemaDigest:plan.beforeDigest,plannedSchemaDigest:plan.afterDigest,planDigest:plan.digest,schemaObjects:observed.inventory.length,batchStatements:plan.batch.length,entry:plan.entry,legacyAccounts:observed.legacyAccounts,legacyPending:observed.pending,legacyLocked:observed.locked,quota:q,readMetrics:observed.metrics,active:after,workerIdentityDigest:require('node:crypto').createHash('sha256').update(workerAfter.id).digest('hex'),versionUrlsEnabled:workerAfter.versionUrlsEnabled,observabilityEnabled:workerAfter.observabilityEnabled,referenceCounts:workerAfter.referenceCounts,closureVerified:false,bindingPlanDigest:bindingPlan.digest,preservedBindings:bindingPlan.preserved.length,addedBindings:bindingPlan.added.length,deploymentAllowed:false};
  log('ZS_APP_STAGE_SHARED_ROLE_INSPECT: '+JSON.stringify(result));
  return result;
 }
