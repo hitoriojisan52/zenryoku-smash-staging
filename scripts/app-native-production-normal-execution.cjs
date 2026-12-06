@@ -15,7 +15,7 @@ const {supplyVersionInputs}=require('./app-native-production-metadata.cjs');
 const {configurationStatus}=require('./app-native-production-initialization-config.cjs');
 const {loadPdfAssets}=require('./native-receipt-pdf-assets.cjs');
 const {materializeBundle}=require('./app-native-production-normal-package.cjs');
-const {verifyOrdinaryPrior,verifyOrdinaryPriorUnchanged,ordinaryBindingPlan,prepareOrdinaryClosedUpload,verifyOrdinaryClosedReadback,prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyBindings,verifyInventoryTransition,verifyPriorSecrets}=require('./app-native-production-normal-deployment.cjs');
+const {verifyOrdinaryInventoryObservation,ordinaryRecoveryWitness,verifyOrdinaryPrior,verifyOrdinaryPriorUnchanged,ordinaryBindingPlan,prepareOrdinaryClosedUpload,verifyOrdinaryClosedReadback,prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyBindings,verifyInventoryTransition,verifyPriorSecrets}=require('./app-native-production-normal-deployment.cjs');
 const {deploymentCommitment}=require('./app-native-production-initialization-package.cjs');
 const repo='hitoriojisan52/zenryoku-smash-staging',owner=repo.split('/')[0],ownerId=357278270,repositoryId=1459765623;
 const workflow='.github/workflows/app-native-production-normal-closed.yml',approvalRecord=7439382763,priorRun=47533653066,priorRevision='6d545249c0d176e7394c924c704aafd06191eff2';
@@ -249,7 +249,7 @@ function createOrdinaryClosedUpdateSequence({input,workerId,pack,prior,readPrior
   beforeTransfer:async()=>{await check();return true},
   transfer,
   prepare:async assetJwt=>prepareOrdinaryClosedUpload({...await check(),pack,assetJwt}),
-  put,
+  put:upload=>put(upload,schemaDigest),
   verify:async(upload,notBefore)=>{
    const x=await readAfter(),now=clock();
    const schema=verifyOrdinaryClosedSurface({input,workerId,observation:x});
@@ -329,7 +329,7 @@ function createOrdinaryContext({input,workerId,priorId,priorRevision,priorVersio
   const nextId=post?versions.result?.find(v=>v.number===initial.prior.priorNumber+1)?.id:priorId;
   if(!validUuid(nextId))fail('ORDINARY_ACTIVE_VERSION');
   // Refuse unproven or incomplete inventory before downloading modules.
-  const proof=verifyOrdinaryPrior({versions,deployments,priorId:nextId,priorRevision:post?target.revision:priorRevision,now:window()});
+  const proof=(post?verifyOrdinaryInventoryObservation:verifyOrdinaryPrior)({versions,deployments,priorId:nextId,priorRevision:post?target.revision:priorRevision,now:window()});
   const version=post?await read(wp+'/versions/'+nextId+'?include=modules'):await read(sp+'/versions/'+nextId);
   if(version?.id!==nextId||version.number!==proof.priorNumber)fail('ORDINARY_VERSION');
   let bindings=post?version.bindings:version.resources?.bindings;
@@ -428,11 +428,12 @@ async function runOrdinaryClosedCandidate({input,workerId,priorId,priorRevision,
  const transfer=createAssetTransfer({account,token,target:{accountId:account},pack,assets,request:assetRequest,assertScope,reserve,report});
  const sequence=createOrdinaryClosedUpdateSequence({input,workerId,pack,prior,readPrior:reader.readPrior,readAfter:reader.readAfter,clock,
   transfer:async()=>{const jwt=await transfer();confirmBracket(preAsset,await ctx.fresh(),report);return jwt},
-  put:async upload=>{
+  put:async(upload,schemaDigest)=>{
    if(ctx.phase()!==3||!sessionSent||putSent||!service||upload.path!==sp+'?bindings_inherit=strict'||!(upload.form instanceof FormData))fail('UPLOAD_SCOPE');
    room(1,1+1+postRead);
    const pre=await bracket();room(1,1+postRead);service.consume('worker-put');authorize.assertLocal();
-   const at=ctx.window();putSent=true;report('ORDINARY_CLOSED_UPLOAD_INTENT',{packageDigest:pack.digest,assetDigest:pack.pdf.digest});
+   const at=ctx.window();const witness=ordinaryRecoveryWitness({upload,pack,targetHash,revision:input.revision,schemaDigest,notBefore:at});
+   report('ORDINARY_CLOSED_UPLOAD_INTENT',witness);putSent=true;
    const r=await ctx.request(root+upload.path,{method:'PUT',redirect:'manual',headers:{authorization:'Bearer '+token},body:upload.form,signal:AbortSignal.timeout(60000)},'UPLOAD');
    const ack=await parse(r,'UPLOAD');
    if(r.status!==200||ack.body.result?.id!==spec.worker||ack.body.result?.has_assets!==true||ack.body.result?.cache_options?.enabled!==false)fail('UPLOAD_ACK_UNVERIFIED_NO_RETRY');

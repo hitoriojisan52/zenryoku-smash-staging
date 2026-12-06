@@ -176,9 +176,9 @@ function verifyOrdinaryInventoryTransition({beforeVersions,beforeDeployments,aft
 // the receipt key. No secret derivation, readback of values, or secret rotation.
 const ordinaryPriorProofs=new WeakMap();
 const ordinaryUploads=new WeakMap();
-function verifyOrdinaryPrior({versions,deployments,priorId,priorRevision,now}={}){
+function verifyOrdinaryInventoryObservation({versions,deployments,priorId,priorRevision,now}={}){
  const n=versions?.result?.length,d=deployments?.result?.deployments?.length;
- if(!Number.isSafeInteger(n)||n<1||n>=100||!Number.isSafeInteger(d)||d<1||d>=100||!uuid(priorId)||typeof priorRevision!=='string'||!/^[a-f0-9]{40}$/.test(priorRevision)||!Number.isFinite(now))fail('ORDINARY_SCOPE');
+ if(!Number.isSafeInteger(n)||n<1||n>100||!Number.isSafeInteger(d)||d<1||d>100||!uuid(priorId)||typeof priorRevision!=='string'||!/^[a-f0-9]{40}$/.test(priorRevision)||!Number.isFinite(now))fail('ORDINARY_SCOPE');
  for(const b of [versions,deployments])if(b?.errors!=null&&(!Array.isArray(b.errors)||b.errors.length))fail('ORDINARY_RESPONSE');
  ordinaryPage(versions,n);ordinaryPage(deployments,d);
  const v=inventory(versions,n);
@@ -188,7 +188,11 @@ function verifyOrdinaryPrior({versions,deployments,priorId,priorRevision,now}={}
  if(latest.id!==priorId||!Number.isSafeInteger(latest.number+1)||ids[0]!==priorId||ids.some(id=>!uuid(id)||!v.some(x=>x.id===id)))fail('ORDINARY_ACTIVE_VERSION');
  const ds=deployList(deployments,ids);
  if(ds.some((x,i)=>Date.parse(x.created_on)>now||i>0&&Date.parse(x.created_on)>Date.parse(ds[i-1].created_on)))fail('ORDINARY_DEPLOYMENT_HISTORY');
- const proof=Object.freeze({priorId,priorNumber:latest.number,priorRevision,remoteAuthorized:false});
+ return Object.freeze({priorId,priorNumber:latest.number,priorRevision,remoteAuthorized:false});
+}
+function verifyOrdinaryPrior(args={}){
+ if(args.versions?.result?.length>=100||args.deployments?.result?.deployments?.length>=100)fail('ORDINARY_SCOPE');
+ const proof=verifyOrdinaryInventoryObservation(args),{versions,deployments,now}=args;
  ordinaryPriorProofs.set(proof,{versions:JSON.parse(JSON.stringify(versions)),deployments:JSON.parse(JSON.stringify(deployments)),observedAt:now});
  return proof;
 }
@@ -232,4 +236,52 @@ function verifyOrdinaryClosedReadback({upload,pack,version,id,bindings,secrets,a
  verifyVersionAtNumber({upload,pack,version,id,bindings,secrets,notBefore,now},transition.newNumber,true);
  return transition;
 }
-module.exports={verifyOrdinaryPriorUnchanged,ordinaryBindingPlan,verifyOrdinaryPrior,prepareOrdinaryClosedUpload,verifyOrdinaryClosedReadback,verifyOrdinaryInventoryTransition,prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyBindings,verifyInventoryTransition,verifyPriorSecrets,priorSecrets};
+// Durable, privacy-minimised evidence emitted BEFORE the sole PUT. Only
+// commitments and counts are persisted. No ID, binding value, token or body.
+const canonical=x=>Array.isArray(x)?x.map(canonical):plainObject(x)?Object.fromEntries(Object.keys(x).sort().map(k=>[k,canonical(x[k])])):x;
+const commitment=x=>hash(JSON.stringify(canonical(x)));
+const versionPin=id=>hash('zs-prod-version-v1\n'+id);
+const deploymentPin=require('./app-native-production-initialization-package.cjs').deploymentCommitment;
+const versionHistory=v=>commitment(v.map(x=>({id:x.id,number:x.number})).sort((a,b)=>a.number-b.number));
+const deploymentHistory=d=>commitment(d);
+const bindingHash=b=>commitment(normalizeBindings(b));
+const witnessFields=['kind','targetHash','revision','priorRevision','priorVersionHash','priorDeploymentHash','priorNumber','versionCount','deploymentCount','versionHistory','deploymentHistory','priorBindingsHash','bindingsHash','packageDigest','packageBytes','assetDigest','schemaDigest','notBefore'];
+function verifyOrdinaryRecoveryWitness(w){
+ if(!plainObject(w)||Object.keys(w).length!==witnessFields.length||witnessFields.some(k=>!Object.hasOwn(w,k))||w.kind!=='zs-ordinary-put-witness-v1'||!['targetHash','priorVersionHash','priorDeploymentHash','versionHistory','deploymentHistory','priorBindingsHash','bindingsHash','packageDigest','assetDigest','schemaDigest'].every(k=>hex(w[k]))||!['revision','priorRevision'].every(k=>/^[a-f0-9]{40}$/.test(w[k]||''))||w.revision===w.priorRevision||!Number.isSafeInteger(w.priorNumber)||w.priorNumber<1||!Number.isSafeInteger(w.priorNumber+1)||!['versionCount','deploymentCount'].every(k=>Number.isSafeInteger(w[k])&&w[k]>=1&&w[k]<100)||!Number.isSafeInteger(w.packageBytes)||w.packageBytes<1||w.packageBytes>64*1024*1024||!Number.isSafeInteger(w.notBefore)||w.notBefore<1)fail('RECOVERY_WITNESS');
+ return Object.freeze(Object.fromEntries(witnessFields.map(k=>[k,w[k]])));
+}
+function ordinaryRecoveryWitness({upload,pack,targetHash,revision,schemaDigest,notBefore}={}){
+ const prior=ordinaryUploads.get(upload),p=ordinaryPriorProofs.get(prior);
+ verifyPack(pack);
+ if(!p||upload.packageDigest!==pack.digest||upload.assetDigest!==pack.pdf.digest||!Number.isSafeInteger(notBefore)||notBefore<p.observedAt||notBefore-p.observedAt>300000||upload.expected.find(b=>b.name==='ZS_APP_PRODUCTION_REVISION')?.text!==revision)fail('RECOVERY_WITNESS');
+ const vs=p.versions.result,ds=p.deployments.result.deployments;
+ const w={kind:'zs-ordinary-put-witness-v1',targetHash,revision,priorRevision:prior.priorRevision,priorVersionHash:versionPin(prior.priorId),priorDeploymentHash:deploymentPin(ds[0].id),priorNumber:prior.priorNumber,versionCount:vs.length,deploymentCount:ds.length,versionHistory:versionHistory(vs),deploymentHistory:deploymentHistory(ds),priorBindingsHash:bindingHash(upload.expected.map(b=>b.name==='ZS_APP_PRODUCTION_REVISION'?{...b,text:prior.priorRevision}:b)),bindingsHash:bindingHash(upload.expected),packageDigest:pack.digest,packageBytes:pack.bytes,assetDigest:pack.pdf.digest,schemaDigest,notBefore};
+ return verifyOrdinaryRecoveryWitness(w);
+}
+// Recover only a verified present state. An unchanged state is not proof
+// that a pending/late PUT will never take effect, and NEVER grants retry.
+function ordinaryRecoveryInventory({witness,versions,deployments,now}={}){
+ const w=verifyOrdinaryRecoveryWitness(witness),a=versions?.result,ds=deployments?.result?.deployments;
+ if(!Array.isArray(a)||!Array.isArray(ds)||!Number.isFinite(now)||now<w.notBefore)fail('RECOVERY_HISTORY');
+ const increment=a.length-w.versionCount;
+ if(![0,1].includes(increment)||ds.length!==w.deploymentCount+increment)fail('RECOVERY_HISTORY');
+ const id=ds[0]?.versions?.[0]?.version_id;
+ const v=verifyOrdinaryInventoryObservation({versions,deployments,priorId:id,priorRevision:increment?w.revision:w.priorRevision,now});
+ if(v.priorNumber!==w.priorNumber+increment)fail('RECOVERY_HISTORY');
+ const old=a.filter(x=>!increment||x.id!==id),prior=old.find(x=>x.number===w.priorNumber),oldDs=ds.slice(increment);
+ if(!prior||versionPin(prior.id)!==w.priorVersionHash||deploymentPin(oldDs[0].id)!==w.priorDeploymentHash||oldDs[0].versions[0].version_id!==prior.id||versionHistory(old)!==w.versionHistory||deploymentHistory(oldDs)!==w.deploymentHistory||increment&&(Date.parse(ds[0].created_on)<w.notBefore||Date.parse(ds[0].created_on)<Date.parse(oldDs[0].created_on)))fail('RECOVERY_HISTORY');
+ return Object.freeze({id,number:v.priorNumber,updated:increment===1,versionHash:versionPin(id),deploymentHash:deploymentPin(ds[0].id),remoteAuthorized:false});
+}
+function verifyOrdinaryRecovery({witness,versions,deployments,version,bindings,secrets,settings,schemaDigest,now}={}){
+ const w=verifyOrdinaryRecoveryWitness(witness),current=ordinaryRecoveryInventory({witness:w,versions,deployments,now});
+ const expectedHash=current.updated?w.bindingsHash:w.priorBindingsHash,actual=normalizeBindings(bindings);
+ if(schemaDigest!==w.schemaDigest||version?.id!==current.id||version.number!==current.number||bindingHash(actual)!==expectedHash||bindingHash(settings?.bindings)!==expectedHash||actual.find(b=>b.name===closedFlag)?.text!=='false'||actual.find(b=>b.name==='ZS_APP_PRODUCTION_REVISION')?.text!==(current.updated?w.revision:w.priorRevision)||!Array.isArray(secrets)||secrets.some(b=>b?.type!=='secret_text')||!eq(secrets.map(b=>b.name).sort(),[...priorSecrets,receiptSecret].sort()))fail('RECOVERY_BINDINGS');
+ if(current.updated){
+  const m=version.modules,main=Array.isArray(m)?m.filter(x=>x?.name===moduleName):[],cfg=version.assets?.config,raw=main[0]?.content_base64,at=Date.parse(version.created_on);
+  if(main.length!==1||typeof raw!=='string'||raw.length!==Math.ceil(w.packageBytes/3)*4)fail('RECOVERY_CODE');
+  const code=Buffer.from(raw,'base64');
+  if(code.length!==w.packageBytes||code.toString('base64')!==raw||hash(code)!==w.packageDigest||!ordinaryModulesMatch(m,cfg,{main:moduleName,modules:{[moduleName]:code},pdf:{config:pdfConfig}})||!Array.isArray(version.urls)||version.urls.length!==0||version.main_module!==moduleName||version.compatibility_date!=='2026-11-24'||version.compatibility_flags!==undefined&&(!Array.isArray(version.compatibility_flags)||version.compatibility_flags.length!==0)||version.cache_options?.enabled!==false||version.annotations?.['workers/tag']!=='zs-normal-closed-'+hash(w.packageDigest+'\n'+w.assetDigest).slice(0,40)||!Number.isFinite(at)||at<w.notBefore||at>now||!(cfg?.run_worker_first===true||eq(cfg?.run_worker_first,['/*']))||cfg?.html_handling!=='none'||cfg?.not_found_handling!=='none'||cfg.base_path!==undefined&&cfg.base_path!=='/')fail('RECOVERY_CODE');
+ }
+ return Object.freeze({state:current.updated?'updated-state-observed':'prior-state-observed-no-retry',activeVersion:current.number,versionHash:current.versionHash,deploymentHash:current.deploymentHash,sourceRevision:w.revision,packageDigest:w.packageDigest,assetDigest:w.assetDigest,readOnly:true,rowsWritten:0,retryAllowed:false,deploymentAllowed:false,publicationAllowed:false,remoteAuthorized:false});
+}
+module.exports={verifyOrdinaryInventoryObservation,ordinaryRecoveryWitness,verifyOrdinaryRecoveryWitness,ordinaryRecoveryInventory,verifyOrdinaryRecovery,verifyOrdinaryPriorUnchanged,ordinaryBindingPlan,verifyOrdinaryPrior,prepareOrdinaryClosedUpload,verifyOrdinaryClosedReadback,verifyOrdinaryInventoryTransition,prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyBindings,verifyInventoryTransition,verifyPriorSecrets,priorSecrets};
