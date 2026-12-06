@@ -1,6 +1,6 @@
 import {autoMemberCards} from './my-smash-member-init.mjs';
 import {pauseMySmashIfPoolInvalid} from './my-smash-store.mjs';
-import {effectiveDutySql} from './effective-role.mjs';
+import {effectiveDutySqlForDb,sharedAuthorityReadySql,protectedRoleSqlForDb,developerSubjectSqlForDb} from './effective-role.mjs';
 import {revokeAdminNotices} from './admin-notice-role.mjs';
 /** Dedicated app-native membership lifecycle. Default-off until schema/activation approval.
  * All writes use the server-verified subject and the session-fenced D1 batch.
@@ -18,7 +18,7 @@ function nameFields(b,allowBlank=false){
  if(typeof b.nameKana!=='string'||(!kana&&!allowBlank)||kana.length>60||(kana&&!/^[ァ-ヶー・]+$/.test(kana)))fail('invalid_input',allowBlank?'MEMBER_KANA_OPTIONAL':'MEMBER_KANA');
  return {name,kana};
 }
-const roleSql=db=>"CASE WHEN m.is_admin=1 THEN 'admin' WHEN "+effectiveDutySql(db.pinAuthorityEnabled===true)+" THEN 'duty' ELSE 'member' END";
+const roleSql=db=>"CASE WHEN m.is_admin=1 THEN 'admin' WHEN "+effectiveDutySqlForDb(db)+" THEN 'duty' ELSE 'member' END";
 const ready="EXISTS(SELECT 1 FROM app_setup_state WHERE singleton_key='app' AND state='ready' AND generation>=2)";
 const q=(db,s,...v)=>db.prepare(s).bind(...v);
 const guard=(db,s,...v)=>q(db,"SELECT CASE WHEN ("+s+") THEN 1 ELSE json_extract('MEMBER_GUARD_FAILED','$.ok') END AS authorized",...v);
@@ -114,8 +114,14 @@ export const memberChange=action=>async({db,verifiedLineSubject:sub,body:b,audit
   if(!t||t.active!==1||!subOk(t.line_user_id))fail('not_found');
   check("EXISTS(SELECT 1 FROM members m WHERE m.member_id=? AND m.line_user_id=? AND m.active=1 AND "+roleSql(db)+"=?) AND NOT EXISTS(SELECT 1 FROM withdrawal_history WHERE member_id=?)",target,t.line_user_id,t.role,target);
   if(developerEnabled&&['role','withdraw'].includes(action)){
-   if(await q(db,'SELECT member_id FROM app_developer_accounts WHERE member_id=?',target).first())fail('forbidden','MEMBER_DEVELOPER_PROTECTED');
-   check('NOT EXISTS(SELECT 1 FROM app_developer_accounts WHERE member_id=?)',target);
+   if(db.sharedAuthorityEnabled===true){
+    const p=await q(db,'SELECT '+sharedAuthorityReadySql+' AS ready,EXISTS(SELECT 1 FROM members m WHERE m.member_id=? AND '+protectedRoleSqlForDb(db)+') AS protected',target).first();
+    if(p?.ready!==1||p.protected!==0)fail('forbidden','MEMBER_DEVELOPER_PROTECTED');
+    check(sharedAuthorityReadySql+' AND NOT EXISTS(SELECT 1 FROM members m WHERE m.member_id=? AND '+protectedRoleSqlForDb(db)+')',target);
+   }else{
+    if(await q(db,'SELECT member_id FROM app_developer_accounts WHERE member_id=?',target).first())fail('forbidden','MEMBER_DEVELOPER_PROTECTED');
+    check('NOT EXISTS(SELECT 1 FROM app_developer_accounts WHERE member_id=?)',target);
+   }
   }
   if(action==='edit'){
    if(t.display_name!==b.expectedName||t.name_kana!==b.expectedKana)fail('conflict','VERSION_CHANGED');
@@ -139,6 +145,12 @@ export const memberChange=action=>async({db,verifiedLineSubject:sub,body:b,audit
    if(b.role==='duty'){
     add("INSERT INTO duty_teams(team_id,team_name,active) SELECT 'T-ROLE-DUTY','権限管理用・当番担当',1 WHERE NOT EXISTS(SELECT 1 FROM duty_teams WHERE team_id='T-ROLE-DUTY') AND NOT EXISTS(SELECT 1 FROM team_memberships tm JOIN duty_teams t ON t.team_id=tm.team_id WHERE tm.member_id=? AND tm.active=1 AND t.active=1)",target);
     add("INSERT INTO team_memberships(team_id,member_id,active) SELECT 'T-ROLE-DUTY',?,1 WHERE EXISTS(SELECT 1 FROM duty_teams WHERE team_id='T-ROLE-DUTY' AND active=1) AND NOT EXISTS(SELECT 1 FROM team_memberships tm JOIN duty_teams t ON t.team_id=tm.team_id WHERE tm.member_id=? AND tm.active=1 AND t.active=1) ON CONFLICT(team_id,member_id) DO UPDATE SET active=1",target,target);
+   }
+   // A formal appointment clears an existing temporary override and advances
+   // its version. Never create a temporary-role record for an ordinary member.
+   if(db.sharedAuthorityEnabled===true){
+    check(sharedAuthorityReadySql+' AND NOT EXISTS(SELECT 1 FROM members m WHERE m.member_id=? AND '+protectedRoleSqlForDb(db)+')',target);
+    add('UPDATE app_shared_role_state SET formal_admin=?,duty_override=NULL,role_version=role_version+1 WHERE member_id=? AND elevated=0',b.role==='admin'?1:0,target);
    }
    add('UPDATE members SET is_admin=? WHERE member_id=? AND active=1',b.role==='admin'?1:0,target);one();
    check('EXISTS(SELECT 1 FROM members m WHERE m.member_id=? AND m.active=1 AND '+roleSql(db)+'=?)',target,b.role);
@@ -194,7 +206,7 @@ export async function manualRegisterMember({db,session:s,body:b,auditHmacKey,now
  if(await q(db,'SELECT request_id FROM registration_requests WHERE line_user_id=? LIMIT 1',sub).first())fail('conflict','MANUAL_REQUEST_EXISTS');
  const mid='M-'+crypto.randomUUID(),response={operationId:op,action:manualOperation,memberId:mid,status:'approved',role:'member'};
  await batch(db,[
-  guard(db,ready+" AND EXISTS(SELECT 1 FROM members m JOIN app_developer_accounts d ON d.member_id=m.member_id WHERE m.member_id=? AND m.line_user_id=? AND m.active=1 AND m.is_admin=1 AND d.elevated=1) AND NOT EXISTS(SELECT 1 FROM members WHERE line_user_id=?) AND NOT EXISTS(SELECT 1 FROM registration_requests WHERE line_user_id=?) AND NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=?)",actor,s.sub,sub,sub,op),
+  guard(db,ready+" AND "+developerSubjectSqlForDb(db,"EXISTS(SELECT 1 FROM members m JOIN app_developer_accounts d ON d.member_id=m.member_id WHERE m.member_id=? AND m.line_user_id=? AND m.active=1 AND m.is_admin=1 AND d.elevated=1)")+" AND NOT EXISTS(SELECT 1 FROM members WHERE line_user_id=?) AND NOT EXISTS(SELECT 1 FROM registration_requests WHERE line_user_id=?) AND NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=?)",actor,s.sub,sub,sub,op),
   q(db,'INSERT INTO members(member_id,display_name,line_user_id,active,is_admin,name_kana) VALUES(?,?,?,1,0,?)',mid,name,sub,kana),changed(db),
   ...(mySmashAutoInitEnabled?await autoMemberCards(db,{memberId:mid,actor,at,auditHmacKey,samples:mySmashSamplesEnabled}):[]),
   q(db,'INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,?,?,?,?,?)',op,manualOperation,actor,at,mid,JSON.stringify({requestHash:hash,response})),changed(db)

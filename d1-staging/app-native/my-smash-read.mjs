@@ -5,6 +5,7 @@
 import {readMyActivity} from './my-smash-activity.mjs';
 import {readMyMatches} from './my-smash-matches.mjs';
 import {ScheduleWriteError} from './schedule-add.mjs';
+import {sharedDeveloperSql} from './effective-role.mjs';
 const fail=code=>{throw new ScheduleWriteError(code);};
 export const mySmashPublicationScopeSql="(p.scope='all' OR (p.scope IN ('developer','limited') AND m.is_admin=1 AND EXISTS(SELECT 1 FROM app_developer_accounts d WHERE d.member_id=m.member_id AND d.elevated=1 AND d.phrase_hash IS NOT NULL)) OR (p.scope='limited' AND EXISTS(SELECT 1 FROM app_smash_publication_members x WHERE x.member_id=m.member_id)))";
 // New member policy is deployment-controlled; the frozen legacy row is a fail-closed witness.
@@ -12,12 +13,12 @@ export const mySmashMemberScopeSql="(p.scope='developer' AND p.version=1 AND NOT
 export function mySmashMemberPublicEnabled(env){
  return env?.APP_NATIVE_LIFF_ID==='2012771887-50YzlwL5'&&env?.APP_NATIVE_MESSAGING_CHANNEL_ID==='2012782629'&&['APP_NATIVE_MY_SMASH_MEMBER_PUBLIC_ENABLED','APP_NATIVE_MY_SMASH_ENABLED','APP_NATIVE_MY_SMASH_STORE_ENABLED','APP_NATIVE_MY_SMASH_IMAGE_ENABLED','APP_NATIVE_MY_SMASH_MANAGED_ENABLED','APP_NATIVE_MY_SMASH_MUTATIONS_ENABLED','APP_NATIVE_MY_SMASH_VALIDATION_ONLY'].every(k=>env[k]==='true');
 }
-const access=memberPublic=>"EXISTS(SELECT 1 FROM members m JOIN app_smash_publication p ON p.singleton_key='smash' WHERE m.member_id=? AND m.line_user_id=? AND m.active=1 AND "+(memberPublic?mySmashMemberScopeSql:mySmashPublicationScopeSql)+")";
+const access=(memberPublic,db)=>"EXISTS(SELECT 1 FROM members m JOIN app_smash_publication p ON p.singleton_key='smash' WHERE m.member_id=? AND m.line_user_id=? AND m.active=1 AND "+(memberPublic?mySmashMemberScopeSql:sharedDeveloperSql(db)?mySmashPublicationScopeSql.replace("m.is_admin=1 AND EXISTS(SELECT 1 FROM app_developer_accounts d WHERE d.member_id=m.member_id AND d.elevated=1 AND d.phrase_hash IS NOT NULL)",sharedDeveloperSql(db)):mySmashPublicationScopeSql)+")";
 function checkIdentity(s){
  if(s?.source!=='liff'||typeof s.memberBinding!=='string'||!s.memberBinding||typeof s.sub!=='string'||!/^U[0-9a-f]{32}$/i.test(s.sub))fail('forbidden');
 }
 function gate(db,s,strict=false){
- const rule=access(s.mySmashMemberPublic===true),expr=strict?"CASE WHEN "+rule+" THEN 1 ELSE json_extract('MY_SMASH_SCOPE_CHANGED','$.ok') END":rule;
+ const rule=access(s.mySmashMemberPublic===true,db),expr=strict?"CASE WHEN "+rule+" THEN 1 ELSE json_extract('MY_SMASH_SCOPE_CHANGED','$.ok') END":rule;
  return db.prepare('SELECT '+expr+' AS authorized').bind(s.memberBinding,s.sub);
 }
 function resultOk(r){return r?.success===true&&Array.isArray(r.results)&&r.results.length===1&&r.results[0].authorized===1;}
@@ -37,7 +38,7 @@ export async function mayDiscoverMySmash(db,sub,memberPublic=false){
  }catch{return false;}
 }
 export function scopedMySmashDb(db,s){
- return {prepare:sql=>db.prepare(sql),async batch(statements){
+ return {sharedAuthorityEnabled:db.sharedAuthorityEnabled===true,pinAuthorityEnabled:db.pinAuthorityEnabled===true,prepare:sql=>db.prepare(sql),async batch(statements){
   const r=await db.batch([gate(db,s,true),...statements]);
   if(!Array.isArray(r)||r.length!==statements.length+1||!resultOk(r[0]))fail('unavailable');
   return r.slice(1);
