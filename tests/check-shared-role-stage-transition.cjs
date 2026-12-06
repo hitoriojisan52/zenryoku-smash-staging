@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict'),path=require('node:path'),fs=require('node:fs');
 const {stageReference,stageMigrationPlan,inventorySql}=require('../scripts/shared-role-stage-package.cjs');
-const {prepareMigration,acknowledge,reconciliationQuery,reconcile,closureArtifact}=require('../scripts/shared-role-stage-transition.cjs');
+const {prepareMigration,acknowledge,reconciliationQuery,reconcile,closureArtifact,verifyClosureVersion}=require('../scripts/shared-role-stage-transition.cjs');
 const root=path.resolve(__dirname,'..');
 const snapshot=db=>db.prepare(inventorySql).all();
 const apply=(db,batch)=>{db.exec('BEGIN');try{const result=batch.map(b=>({success:true,results:db.prepare(b.sql).all(...b.params),meta:{rows_read:1,rows_written:0}}));db.exec('COMMIT');return {success:true,result}}catch(e){db.exec('ROLLBACK');throw e}};
@@ -42,5 +42,8 @@ function seed(db,n){
   const r=worker.fetch(new Request('https://fictional.invalid'+route,{method}),trap,trap);assert.equal(r.status,503);assert.equal(r.headers.get('cache-control'),'no-store');assert.equal(await r.text(),'');
  }
  assert.equal(worker.scheduled({},trap,trap),undefined);assert.equal(art.deploymentAllowed,false);assert.equal(art.drainProven,false);
+ const v='aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',detail={id:v,main_module:art.main,modules:[{name:art.main,content_type:'application/javascript+module',content_base64:Buffer.from(art.source).toString('base64')}],bindings:[],exports:{}};
+ const readback=verifyClosureVersion(v,detail);assert.deepEqual(readback,{version:v,sourceDigest:art.digest,artifactMatched:true,drainProven:false,deploymentAllowed:false});
+ for(const bad of [{...detail,id:'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'},{...detail,modules:[]},{...detail,modules:[...detail.modules,...detail.modules]},{...detail,modules:[{...detail.modules[0],content_base64:Buffer.from(art.source+' ').toString('base64')}]},{...detail,bindings:undefined},{...detail,bindings:[{name:'DB',type:'d1'}]},{...detail,assets:{config:{run_worker_first:false}}},{...detail,exports:{Another:{type:'worker'}}},{...detail,migration_tag:'old'},{...detail,migrations:{new_tag:'unexpected'}}])assert.throws(()=>verifyClosureVersion(v,bad),/CLOSURE_/);
  console.log('GEN164 REST string binds, atomic legacy count/lock fence, postimage projection, lost ACK/no replay, closure artifact with no bindings PASS');
 })().catch(e=>{console.error(e);process.exitCode=1});

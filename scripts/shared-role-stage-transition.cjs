@@ -63,4 +63,14 @@ function reconcile(inventory,summary,expected){
 // writes. A version readback can prove its bytes, but not traffic drainage.
 const closedSource="export default {fetch(){return new Response(null,{status:503,headers:{'cache-control':'no-store','retry-after':'120','x-content-type-options':'nosniff'}})},scheduled(){}};\n";
 const closureArtifact=()=>({source:closedSource,digest:sha(closedSource),main:'worker.mjs',deploymentAllowed:false,drainProven:false});
-module.exports={prepareMigration,acknowledge,reconciliationQuery,reconcile,postSql,closureArtifact,inventorySql};
+// Verify an immutable version from the exact-version GET response with
+// include=modules. This is byte/config verification, never a drain permit.
+// Missing fields or unexpected resources stop rather than imply emptiness.
+function verifyClosureVersion(version,detail){
+ if(typeof version!=='string'||!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(version)||detail?.id!==version)stop('CLOSURE_VERSION');
+ const art=closureArtifact(),m=detail.modules;
+ if(detail.main_module!==art.main||!Array.isArray(m)||m.length!==1||m[0]?.name!==art.main||m[0]?.content_type!=='application/javascript+module'||m[0]?.content_base64!==Buffer.from(art.source).toString('base64'))stop('CLOSURE_BYTES');
+ if(!Array.isArray(detail.bindings)||detail.bindings.length!==0||detail.assets!=null||detail.migrations!=null||detail.migration_tag!=null||!plain(detail.exports)||Object.keys(detail.exports).length!==0)stop('CLOSURE_RESOURCES');
+ return Object.freeze({version,sourceDigest:art.digest,artifactMatched:true,drainProven:false,deploymentAllowed:false});
+}
+module.exports={prepareMigration,acknowledge,reconciliationQuery,reconcile,postSql,closureArtifact,verifyClosureVersion,inventorySql};

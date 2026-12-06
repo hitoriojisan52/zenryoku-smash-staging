@@ -59,10 +59,12 @@ function uploadMetadata(c,plan,pdfAssets){
  const bindings=plan.preserved.map(x=>x.type==='secret_text'?{name:x.name,type:'inherit',version_id:plan.originalVersion}:x);
  bindings.push(...plan.added.map(x=>x.type==='secret_text'?{...x,text:secrets[x.name]}:x));
  if(oldFlags.some(k=>bindings.some(x=>x.name===k)))stop('LEGACY_FLAGS');
- // The caller must use ?bindings_inherit=strict, prove original version and
- // absent DO migration state, and restage pinned PDF assets. No keep_bindings
- // or keep_assets: those could restore obsolete configuration from closure.
- return {metadata:{main_module:'worker.mjs',compatibility_date:'2026-11-24',observability:{enabled:false},bindings,assets:pdfAssets,migrations:{new_tag:tag,new_sqlite_classes:[cls]}},query:'bindings_inherit=strict',deploymentAllowed:false};
+ // The legacy scripts upload endpoints accept "latest" only, even in
+ // strict mode. Exact historical version inheritance requires the documented
+ // Workers version JSON endpoint. Do not switch to latest after closure.
+ // No auto-deploy. Actual access, observability, strict inheritance semantics,
+ // absent migration state and drain still need independent verification.
+ return {metadata:{main_module:'worker.mjs',compatibility_date:'2026-11-24',bindings,assets:pdfAssets,migrations:{new_tag:tag,new_sqlite_classes:[cls]}},path:'/accounts/'+c.account+'/workers/workers/'+stage.NAME+'/versions',query:'deploy=false',apiContract:'exact-version-json-only',requiredObservability:{enabled:false},deploymentAllowed:false};
 }
 function verifySharedBindingSurface(plan,surface,expectedNamespace=null){
  if(!plan||!Array.isArray(plan.expected)||plan.deploymentAllowed!==false)stop('PLAN');
