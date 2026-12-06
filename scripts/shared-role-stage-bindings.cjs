@@ -25,6 +25,7 @@ function normalized(rows){if(!Array.isArray(rows)||!rows.length||rows.length>200
 function same(a,b){return JSON.stringify(a)===JSON.stringify(b)}
 function secretNames(rows){return rows.filter(x=>x.type==='secret_text').map(x=>x.name).sort()}
 function verifySecrets(rows,secrets){if(!Array.isArray(secrets)||!same(secrets.map(x=>x?.name).sort(),secretNames(rows)))stop('SECRET_NAMES')}
+function additions(revision,scope){return [{name:'APP_NATIVE_SHARED_ROLE_ENABLED',type:'plain_text',text:'true'},{name:'ZS_APP_STAGE_SHARED_ROLE_REVISION',type:'plain_text',text:revision},{name:'SHARED_CREDENTIAL_SCOPE',type:'plain_text',text:scope},...requiredSecrets.map(name=>({name,type:'secret_text'})),{name,type:'durable_object_namespace',class_name:cls}];}
 function planStageBindings(c,surface,approval,originalVersion,revision){
  assertTarget(c);
  if(!uuid(originalVersion)||!revisionOk(revision)||!uuid(c.id)||!/^[a-f0-9]{32}$/i.test(c.account||''))stop('TARGET_VERSION');
@@ -36,7 +37,7 @@ function planStageBindings(c,surface,approval,originalVersion,revision){
  if(oldFlags.some(k=>!before.some(x=>x.name===k&&x.type==='plain_text'&&x.text==='true'))||before.some(x=>x.type==='durable_object_namespace'||x.name.startsWith('SHARED_')||x.name==='APP_NATIVE_SHARED_ROLE_ENABLED'||x.name==='ZS_APP_STAGE_SHARED_ROLE_REVISION'))stop('LEGACY_ONLY');
  const scope='zs-stage-'+sha(c.account+':'+c.id).slice(0,32);
  const preserved=before.filter(x=>!oldFlags.includes(x.name));
- const added=[{name:'APP_NATIVE_SHARED_ROLE_ENABLED',type:'plain_text',text:'true'},{name:'ZS_APP_STAGE_SHARED_ROLE_REVISION',type:'plain_text',text:revision},{name:'SHARED_CREDENTIAL_SCOPE',type:'plain_text',text:scope},...requiredSecrets.map(name=>({name,type:'secret_text'})),{name,type:'durable_object_namespace',class_name:cls}];
+ const added=additions(revision,scope);
  // Keep all existing validated feature flags and D1. Only the three retired
  // auth switches disappear. The new DO namespace is allocated by CF, not
  // chosen by the client or pointed at another script.
@@ -47,6 +48,7 @@ function planStageBindings(c,surface,approval,originalVersion,revision){
 function uploadMetadata(c,plan,pdfAssets){
  assertTarget(c);
  if(!plan||plan.deploymentAllowed!==false||!uuid(plan.originalVersion)||!revisionOk(plan.revision)||!Array.isArray(plan.before)||!Array.isArray(plan.preserved)||!Array.isArray(plan.added)||!Array.isArray(plan.expected)||!same(plan.preserved,plan.before.filter(x=>!oldFlags.includes(x.name)))||!same(order([...plan.preserved,...plan.added]),plan.expected)||plan.digest!==sha(JSON.stringify({originalVersion:plan.originalVersion,revision:plan.revision,before:plan.before,expected:plan.expected}))||plan.scope!=='zs-stage-'+sha(c.account+':'+c.id).slice(0,32)||!plan.before.some(x=>x.type==='d1'&&x.name==='APP_NATIVE_BFF_DB'&&x.id===c.id))stop('PLAN');
+ if(!same(normalized(plan.before),plan.before)||!same(plan.added,additions(plan.revision,plan.scope))||oldFlags.some(k=>!plan.before.some(x=>x.name===k&&x.type==='plain_text'&&x.text==='true')))stop('PLAN_SHAPE');
  if(!pdfAssets||typeof pdfAssets.jwt!=='string'||pdfAssets.jwt.length>=10000||!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(pdfAssets.jwt)||!same(pdfAssets.config,assetConfig))stop('PDF_ASSETS');
  if(typeof c.seed!=='string'||!/^[A-Za-z0-9_-]{43,128}$/.test(c.seed))stop('SEED');
  // Existing isolated stage seed, domain-separated and target-bound. Stable

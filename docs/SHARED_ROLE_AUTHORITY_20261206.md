@@ -132,3 +132,5 @@ GEN163最終CI5/5成功（47616724395/24456/24429/24427/24407）。既存stage p
 
 ## GEN165 — 既存検証配備設定の厳密保全・単発予約の連鎖
 GEN164全CI5/5成功。既存read-only inspectに旧全bindingの厳密照合済み設定から生成したbinding plan digest/件数を接続。旧3認証flagのみ除去、他の既存plain/D1設定を保持、秘密は元の厳密版IDからinherit（Cloudflare公式bindings_inherit=strict必須）、private SQLite DO class/migration、既存stage seedから環境固定・ドメイン分離した2新秘密を生成する候補。秘密値はログ・planに含めず、復旧時にpepper変更禁止。既存PDF assetsは固定配備器のassetConfig/完了tokenを再利用し、keep_bindings/keep_assetsで旧フラグや不明素材を暗黙継承しない。DO namespace/全binding/secret名の厳密readbackと混在拒否を回帰。候補metadataは実送信せず、旧版停止/drain・実quota・migration tag/namespace未作成証明・実配備器接続/実機・独立評価が残る。参照 https://developers.cloudflare.com/api/resources/workers/subresources/scripts/methods/update/ 。ユーザー追加指示：単発予約から開始した担当も実装/検証/保全後、必要な待機・後続があるなら適切な時刻の次回単発予約を設定、peekで有効/時刻/非周期を確認。手動指示・他担当との競合を照合、完了/不可欠ユーザー作業/解消不能制約で終了。過去15:18/15:26予約は新規実装・後続予約未実施、実効性未証明。定期予約禁止を維持。
+
+GEN165自己レビュー補正：旧Worker active版の取得をsettings/secret/cron照合より前に移動し、schema読取後まで同版を確認。重複していた旧binding検査をplanStageBindingsに一本化。metadata作成時の固定追加binding形状を再確認し、digestを再計算した改変候補でも許可しない回帰。実環境未接続。

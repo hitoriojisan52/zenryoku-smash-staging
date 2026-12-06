@@ -74,11 +74,9 @@ async function runInspect(env,mode,{fetcher=fetch,clock=Date.now,assertMain=()=>
  const q=await checkQuota({account:c.account,token,fetcher,now:clock()});requireQuota(q,clock());
  const budget=createReadBudget(q,clock());
  await stage.proveDb(c,fetcher);
- const surface=await stage.proveWorker(c,{fresh:false,allowCron:true,fetcher});
- const liff=stage.liffIdFromSurface(c,surface),receipt=stage.receiptFromSurface(surface);
- if(liff!=='2012771887-50YzlwL5'||!receipt||!stage.masterFromSurface(surface)||!stage.longFromSurface(surface)||!stage.completeFromSurface(surface)||!stage.memberFromSurface(surface)||!stage.guestFromSurface(surface)||stage.notificationValidationFromSurface(surface))stop('LEGACY_SURFACE');
- stage.assertBindings(c,surface,stage.parseSetupApproval(env.ZS_APP_STAGE_SETUP_APPROVAL),liff,true,true,true,receipt,true,true,true,true);
+ // Bind the settings read to the same active version as the schema read.
  const before=await getActive(c,fetcher);
+ const surface=await stage.proveWorker(c,{fresh:false,allowCron:true,fetcher});
  const bindingPlan=planStageBindings(c,surface,stage.parseSetupApproval(env.ZS_APP_STAGE_SETUP_APPROVAL),before.version,env.GITHUB_SHA);
  const observed=await fixedInventory(c,fetcher,budget);
  const plan=await stageMigrationPlan(ROOT,observed.inventory);
