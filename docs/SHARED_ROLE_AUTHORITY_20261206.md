@@ -124,3 +124,5 @@ GEN162初回専用CI47615598064は検証stageの大会entry既存viewをinventor
 
 ## GEN163 — 検証環境の移行前read-only観測を既存実行器へ接続
 GEN162最終CI全5/5成功。既存stage workflowのmain-only/初回dispatch/共有排他/Environment/最新main照合を保持したinspect-shared-roleを追加。専用既存stageのDB名/UUID・LINE/LIFF/既存全binding/secret名/cronを照合し、独立Analyticsの既存DDL70% gate、固定2 SELECT（schema inventory・準備/旧登録数上限/処理中/ロック集計）、D1読取メタデータ、前後active100%版を確認。GEN162計画の厳密schema照合に実観測を接続し、結果はdigest/集計/版/消費のみ、秘密・実会員行・生DDL非出力。欠測・対象不一致・版変更・失敗・繰返しを拒否。候補branchのoffline fixtureで回帰、実観測はmain統合・既存ゲート成立後の単回dispatchのみ。旧Worker停止は別工程：公式workers.dev/Version URLsは独立、Cron変更伝播最大15分/実行最大15分、HTTP継続は固定待ちのみでは証明不可。閉鎖・実行完了・旧版直接経路の証拠なしにDDL開始不可。参考 https://developers.cloudflare.com/workers/configuration/routing/workers-dev/ https://developers.cloudflare.com/workers/configuration/cron-triggers/ https://developers.cloudflare.com/workers/platform/limits/ 。実配備/実データ/本番変更なし。単発15:05予約は手動開始前に停止。
+
+GEN163補正：既存main CLIのmodule.exports確定後にmainを起動し、読取専用moduleの循環requireで未初期化exportsを取得しない。明示要求ID SR-YYYYMMDD-識別子（UTC日付）を実行名に固定、main・当日・初回dispatch・既存actions:read・run履歴完全性・同一ID再実行・先行実行中をCF通信前に検証。GitHub履歴削除/結果不明/非原子的な履歴確認の限界を残し、既存共有排他を維持。実環境変更なし。
