@@ -38,6 +38,13 @@ async function simulate(mode){
    return Response.json({data:{viewer:{accounts:[{d1AnalyticsAdaptiveGroups:mode==='noData'?[]:[{dimensions:{date:'2026-12-06'},sum:{rowsRead:62,rowsWritten:5}}]}]}}});
   }
   assert.equal(url,base+'/d1/database/'+databaseId+'/query');assert.equal(o.method,'POST');const body=JSON.parse(o.body),batch=body.batch||[body],result=[];
+  if(batch[0]?.sql?.startsWith('CREATE TABLE zs_isolated_rollback_probe ')){
+   if(mode==='runtimeProbeLost')throw Error('lost ACK');
+   if(mode==='runtimeProbeUnexpected')return Response.json({success:false,errors:[{code:7500,message:'other error'}]},{status:400});
+   db.exec('BEGIN');let error;try{for(const x of batch)db.prepare(x.sql).all(...x.params);db.exec('COMMIT')}catch(e){error=e;if(mode==='runtimeProbePartial')db.exec('COMMIT');else db.exec('ROLLBACK')}
+   assert.match(error?.message||'',/CHECK constraint failed: zs_isolated_rollback_guard/);
+   return Response.json({success:false,errors:[{code:7500,message:'CHECK constraint failed: zs_isolated_rollback_guard: SQLITE_CONSTRAINT'}]},{status:400});
+  }
   db.exec('BEGIN');try{for(const x of batch)result.push({success:true,results:db.prepare(x.sql).all(...x.params),meta:{rows_read:1,rows_written:0}});db.exec('COMMIT')}catch(e){db.exec('ROLLBACK');throw e}
   if(batch.length===artifact.fixture.statements&&mode==='lost')throw Error('lost ACK');
   if(batch.length===2&&mode==='badPost')result[1].results[0].opening=0;
@@ -47,7 +54,7 @@ async function simulate(mode){
 }
 (async()=>{
  await assert.rejects(run({artifact,raw,artifactDigest:digest,mainRevision,token,accountId:account,freeConfirmed:true,proveCurrent:async()=>true}),/RUNTIME_UNAVAILABLE/);
- for(const [mode,pattern,queries,deploys,opens] of [['runtimeBudgetDenied',/RUNTIME_BUDGET/,0,0,0],['runtimeExistingDO',/NOT_FIRST_USE/,1,0,0],['runtimePartialDO',/NOT_FIRST_USE/,1,0,0],['runtimeInvocationBudgetDenied',/RUNTIME_BUDGET/,3,1,0],['runtimeProxyFailure',/RUNTIME_RECONCILE/,3,1,1]]){
+ for(const [mode,pattern,queries,deploys,opens] of [['runtimeBudgetDenied',/RUNTIME_BUDGET/,0,0,0],['runtimeExistingDO',/NOT_FIRST_USE/,1,0,0],['runtimePartialDO',/NOT_FIRST_USE/,1,0,0],['runtimeProbeLost',/ROLLBACK_PROBE_RECONCILE/,2,0,0],['runtimeProbeUnexpected',/ROLLBACK_PROBE_RECONCILE/,2,0,0],['runtimeProbePartial',/ROLLBACK_POSTIMAGE_RECONCILE/,3,0,0],['runtimeInvocationBudgetDenied',/RUNTIME_BUDGET/,5,1,0],['runtimeProxyFailure',/RUNTIME_RECONCILE/,5,1,1]]){
   const x=await simulate(mode);assert.match(x.error?.message||'',pattern);assert.equal(x.calls.filter(c=>c[0].endsWith('/query')).length,queries);assert.equal(x.calls.filter(c=>c[0].endsWith('?deploy=true')).length,deploys);assert.equal(x.proxyOpens,opens);
  }
  const ok=await simulate('ok');assert.ifError(ok.error);assert.equal(ok.result.initialized,true);assert.equal(ok.result.deploymentAllowed,false);assert.equal(ok.result.deployed,true);assert.equal(ok.result.activeVersionVerified,true);assert.equal(ok.result.sqliteNamespaceVerified,true);assert.equal(ok.result.runtimeInvocationVerified,false);

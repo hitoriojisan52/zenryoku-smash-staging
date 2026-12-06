@@ -134,8 +134,29 @@ async function run({artifact,artifactDigest,raw,mainRevision,token,accountId,fre
  await current();
  if(firstUse){const observation=await observe();const rows=await namespacesNow();const permit=firstUse.begin(observation,rows);emit({kind:'FIRST_USE_PROOF',...permit});}
  await current();fresh();
+ if(firstUse){
+  // REST batch rollback is not independently established by the Worker binding
+  // guarantee. Prove on the fixed, empty fictional D1 before loading its schema.
+  // Deliberate CHECK failure must be acknowledged and the entire schema still empty.
+  const probeName='zs_isolated_rollback_probe',guardName='zs_isolated_rollback_guard';
+  const probe={batch:[q('CREATE TABLE '+probeName+' (n INTEGER NOT NULL CONSTRAINT '+guardName+' CHECK(n=1))'),q('INSERT INTO '+probeName+' (n) VALUES (1)'),q('INSERT INTO '+probeName+' (n) VALUES (0)')]};
+  emit({kind:'ROLLBACK_PROBE_INTENT',revision});
+  let r,b;try{
+   r=await fetcher(sqlUrl,{method:'POST',redirect:'manual',headers:{authorization:'Bearer '+token,accept:'application/json','content-type':'application/json'},body:JSON.stringify(probe),signal:AbortSignal.timeout(25000)});
+   if(r.redirected!==false||![200,400].includes(r.status))stop('ROLLBACK_PROBE_RECONCILE');
+   b=await r.json();
+  }catch{stop('ROLLBACK_PROBE_RECONCILE')}
+  // No generic transport failure may be mistaken for the intended constraint.
+  if(b?.success!==false||!Array.isArray(b.errors)||b.errors.length!==1||b.errors[0]?.code!==7500||typeof b.errors[0]?.message!=='string'||!b.errors[0].message.includes('CHECK constraint failed: '+guardName))stop('ROLLBACK_PROBE_RECONCILE');
+  const emptyAfter=await queries(q(inventorySql),'ROLLBACK_POSTIMAGE',1);
+  if(emptyAfter[0].results.length||usedWrite!==0)stop('ROLLBACK_POSTIMAGE_RECONCILE');
+  // Even rolled-back writes can consume quota. Retain the existing 2,000-row
+  // estimate for the full operation and the 50,000-row read reserve.
+  emit({kind:'ROLLBACK_PROBE_VERIFIED',revision,emptySchema:true});
+  await current();fresh();
+ }
  emit({kind:'INITIALIZE_INTENT',revision,bodyDigest:p.bodyDigest,inventoryDigest:p.inventoryDigest,statements:p.statements});
- // Exactly one mutation. The first and last SQL guards run inside the
+ // Exactly one fixture initialization. The first and last SQL guards run inside the
  // batch. Any lost/partial acknowledgment stops; do not repeat this call.
  const ack=await queries(p.body,'INITIALIZE',p.statements);
  if(ack.at(-1).results.length!==1||ack.at(-1).results[0]?.authorized!==1)stop('INITIALIZE_GUARD_RECONCILE');
