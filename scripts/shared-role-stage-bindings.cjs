@@ -56,7 +56,7 @@ function uploadMetadata(c,plan,pdfAssets){
  const derive=label=>crypto.createHmac('sha256',c.seed).update('zs-shared-role-stage-v1:'+plan.scope+':'+label).digest('hex');
  const secrets=Object.fromEntries(requiredSecrets.map(k=>[k,derive(k)]));
  if(new Set(Object.values(secrets)).size!==requiredSecrets.length||stage.metadata(c).bindings.some(x=>x.type==='secret_text'&&Object.values(secrets).includes(x.text)))stop('SECRET_SEPARATION');
- const bindings=plan.preserved.map(x=>x.type==='secret_text'?{name:x.name,type:'inherit',version_id:plan.originalVersion}:x);
+ const bindings=plan.preserved.map(x=>x.type==='secret_text'?{name:x.name,type:'inherit',version_id:plan.originalVersion}:x.type==='d1'?{name:x.name,type:x.type,database_id:x.id}:x);
  bindings.push(...plan.added.map(x=>x.type==='secret_text'?{...x,text:secrets[x.name]}:x));
  if(oldFlags.some(k=>bindings.some(x=>x.name===k)))stop('LEGACY_FLAGS');
  // The legacy scripts upload endpoints accept "latest" only, even in
@@ -64,7 +64,8 @@ function uploadMetadata(c,plan,pdfAssets){
  // Workers version JSON endpoint. Do not switch to latest after closure.
  // No auto-deploy. Actual access, observability, strict inheritance semantics,
  // absent migration state and drain still need independent verification.
- return {metadata:{main_module:'worker.mjs',compatibility_date:'2026-11-24',bindings,assets:pdfAssets,migrations:{new_tag:tag,new_sqlite_classes:[cls]}},path:'/accounts/'+c.account+'/workers/workers/'+stage.NAME+'/versions',query:'deploy=false',apiContract:'exact-version-json-only',requiredObservability:{enabled:false},deploymentAllowed:false};
+ const {_headers,...config}=assetConfig;
+ return {metadata:{main_module:'worker.mjs',compatibility_date:'2026-11-24',bindings,assets:{jwt:pdfAssets.jwt,config},migrations:{new_tag:tag,new_sqlite_classes:[cls]}},headersModule:{name:'_headers',content_type:'text/plain',content_base64:Buffer.from(_headers,'utf8').toString('base64')},path:'/accounts/'+c.account+'/workers/workers/'+stage.NAME+'/versions',query:'deploy=false',apiContract:'exact-version-json-only',requiredObservability:{enabled:false},deploymentAllowed:false};
 }
 function verifySharedBindingSurface(plan,surface,expectedNamespace=null){
  if(!plan||!Array.isArray(plan.expected)||plan.deploymentAllowed!==false)stop('PLAN');
@@ -75,4 +76,37 @@ function verifySharedBindingSurface(plan,surface,expectedNamespace=null){
  verifySecrets(actual,surface.secrets);
  return {namespaceDigest:sha(ns.namespace_id),bindingsDigest:plan.digest,matched:true,activationAllowed:false};
 }
-module.exports={planStageBindings,uploadMetadata,verifySharedBindingSurface};
+// Build the JSON request from the exact offline stage artifact. The returned
+// body holds secret values in memory: never log, persist, or stringify this
+// envelope for diagnostics. This helper does not perform any network call.
+function prepareVersionRequest(c,plan,pdfAssets,bundle){
+ const candidate=uploadMetadata(c,plan,pdfAssets);
+ if(!bundle||bundle.releaseAllowed!==false||bundle.deploymentAllowed!==false||bundle.revision!==plan.revision||typeof bundle.source!=='string'||!bundle.source.length||bundle.bytes!==Buffer.byteLength(bundle.source)||bundle.bytes>64*1024*1024||bundle.digest!==sha(bundle.source)||!bundle.source.includes(cls)||!bundle.source.includes('ZS_APP_STAGE_SHARED_ROLE_REVISION')||bundle.config?.name!==stage.NAME||bundle.config?.workers_dev!==false||bundle.config?.preview_urls!==false||bundle.config?.compatibility_date!==candidate.metadata.compatibility_date||!same(bundle.config?.observability,candidate.requiredObservability)||!same(bundle.config?.migrations,[{tag,new_sqlite_classes:[cls]}])||!same(bundle.config?.durable_objects?.bindings,[{name,class_name:cls}]))stop('BUNDLE');
+ const modules=[{name:candidate.metadata.main_module,content_type:'application/javascript+module',content_base64:Buffer.from(bundle.source,'utf8').toString('base64')},candidate.headersModule];
+ const body=JSON.stringify({...candidate.metadata,modules});
+ const expected=Object.freeze({originalVersion:plan.originalVersion,revision:plan.revision,bindingsDigest:plan.digest,moduleDigests:modules.map(m=>({name:m.name,content_type:m.content_type,digest:sha(Buffer.from(m.content_base64,'base64'))}))});
+ return {url:'https://api.cloudflare.com/client/v4'+candidate.path+'?'+candidate.query,method:'POST',contentType:'application/json',body,expected,deploymentAllowed:false};
+}
+// Exact immutable version metadata/code readback, before any activation.
+// A DO namespace may not exist until deploy; do not accept a prebound one.
+// This compares names/metadata, NOT secret values, route closure, or drain.
+function verifyPreparedVersion(plan,expected,version,detail){
+ if(!uuid(version)||version===plan?.originalVersion||detail?.id!==version||expected?.originalVersion!==plan?.originalVersion||expected?.revision!==plan?.revision||expected?.bindingsDigest!==plan?.digest||!Array.isArray(expected.moduleDigests)||expected.moduleDigests.length!==2||!Array.isArray(detail.modules)||detail.modules.length!==2||detail.main_module!=='worker.mjs'||detail.compatibility_date!=='2026-11-24')stop('VERSION_READBACK');
+ const modules=detail.modules.map(m=>{
+  if(typeof m?.content_base64!=='string'||m.content_base64.length>90*1024*1024)stop('MODULE_READBACK');
+  const b=Buffer.from(m.content_base64,'base64');if(b.toString('base64')!==m.content_base64)stop('MODULE_READBACK');
+  return {name:m.name,content_type:m.content_type,digest:sha(b)};
+ });
+ const sortModules=ms=>ms.slice().sort((a,b)=>a.name<b.name?-1:a.name>b.name?1:0);
+ if(!same(sortModules(modules),sortModules(expected.moduleDigests)))stop('MODULE_READBACK');
+ const {_headers,...config}=assetConfig;
+ if(!same(detail.assets?.config,config)||!same(detail.migrations,{new_tag:tag,new_sqlite_classes:[cls]})||detail.migration_tag!=null||!Array.isArray(detail.urls)||detail.urls.length!==0)stop('VERSION_RESOURCES');
+ if(!Array.isArray(detail.bindings))stop('VERSION_BINDINGS');
+ const rows=detail.bindings.map(b=>{
+  if(b?.name===name){if(b.type!=='durable_object_namespace'||b.class_name!==cls||b.namespace_id!=null||b.script_name!=null||b.environment!=null||b.dispatch_namespace!=null)stop('VERSION_DO');return {name,type:'durable_object_namespace',class_name:cls};}
+  return normalize(b);
+ });
+ if(!same(order(rows),plan.expected))stop('VERSION_BINDINGS');
+ return {version,artifactMatched:true,bindingNamesMatched:true,secretValuesVerified:false,drainProven:false,activationAllowed:false};
+}
+module.exports={planStageBindings,uploadMetadata,verifySharedBindingSurface,prepareVersionRequest,verifyPreparedVersion};
