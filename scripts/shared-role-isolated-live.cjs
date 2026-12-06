@@ -9,6 +9,7 @@ const inventorySql="SELECT type,name,tbl_name,sql FROM sqlite_master WHERE subst
 const CANDIDATE='b32284049b6507fe6909f29d224b99ca45aed1c6';
 const REPO='hitoriojisan52/zenryoku-smash-staging',WORKFLOW='.github/workflows/shared-role-isolated-initialize-deploy.yml';
 const {checkQuota}=require('./d1-quota-preflight.cjs');
+const {checkWorkerAnalytics}=require('./shared-worker-analytics.cjs');
 const account='5817f07a73dbb56011012074ce1b11c5',workerId='5d5a776ed15e45bdbff8d7c4ad6d5ca7',databaseId='d8155e91-46bc-4399-9a40-4a4b01065df8';
 const endpoint='https://api.cloudflare.com/client/v4/accounts/'+account;
 const stop=x=>{throw Error('ISOLATED_INIT_'+x)};
@@ -47,10 +48,44 @@ function validateArtifact(a,expectedFileDigest,raw){
  if(!exact(b,'source,digest,revision')||b.revision!==CANDIDATE||typeof b.source!=='string'||!b.source.includes(CANDIDATE)||!b.source.includes(cls)||!b.source.includes(MARK)||sha(b.source)!==b.digest||require('node:zlib').gzipSync(b.source).length>=3*1024*1024)stop('BUNDLE');
  return a;
 }
-function verifyTarget(w,d){
- if(w?.id!==workerId||w.name!==NAME||w.deployed_on!==null||w.logpush!==false||w.observability?.enabled!==false||w.observability?.logs?.enabled!==false||w.observability?.traces?.enabled!==false||w.subdomain?.enabled!==false||w.subdomain?.previews_enabled!==false||!Array.isArray(w.tail_consumers)||w.tail_consumers.length||JSON.stringify(w.tags)!==JSON.stringify(['zs-shared-role-isolated-20261206']))stop('WORKER_TARGET');
+function verifyTarget(w,d,deployed=false){
+ if(w?.id!==workerId||w.name!==NAME||(deployed?!Number.isFinite(Date.parse(w.deployed_on)):w.deployed_on!==null)||w.logpush!==false||w.observability?.enabled!==false||w.observability?.logs?.enabled!==false||w.observability?.traces?.enabled!==false||w.subdomain?.enabled!==false||w.subdomain?.previews_enabled!==false||!Array.isArray(w.tail_consumers)||w.tail_consumers.length||JSON.stringify(w.tags)!==JSON.stringify(['zs-shared-role-isolated-20261206']))stop('WORKER_TARGET');
  const refs=w.references;if(!refs||Object.keys(refs).sort().join(',')!=='dispatch_namespace_outbounds,domains,durable_objects,queues,workers'||Object.values(refs).some(x=>!Array.isArray(x)||x.length))stop('WORKER_REFERENCES');
  if(d?.uuid!==databaseId||d.name!==DBNAME)stop('D1_TARGET');
+}
+const versionUrl=endpoint+'/workers/workers/'+workerId+'/versions';
+const workerUrl=endpoint+'/workers/workers/'+workerId;
+const dbUrl=endpoint+'/d1/database/'+databaseId;
+const deploymentUrl=endpoint+'/workers/scripts/'+NAME+'/deployments';
+const uuid=x=>typeof x==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(x);
+const namespaceOk=x=>typeof x==='string'&&(/^[a-f0-9]{32}$/.test(x)||uuid(x));
+function makeVersion(bundle,secrets){
+ if(!exact(secrets,secretNames.join(','))||secretNames.some(k=>!hex64(secrets[k]))||new Set(Object.values(secrets)).size!==secretNames.length)stop('SECRET_SCOPE');
+ return {main_module:'worker.mjs',compatibility_date:'2026-11-24',annotations:{'workers/tag':'isolated-'+CANDIDATE,'workers/message':'Private fictional role validation '+CANDIDATE},modules:[{name:'worker.mjs',content_type:'application/javascript+module',content_base64:Buffer.from(bundle.source,'utf8').toString('base64')}],bindings:[{name:'ISOLATED_DB',type:'d1',database_id:databaseId},{name:'ISOLATED_REVISION',type:'plain_text',text:CANDIDATE},{name:'SHARED_CREDENTIAL_SCOPE',type:'plain_text',text:scope},{name:'SHARED_CREDENTIAL_OBJECT',type:'durable_object_namespace',class_name:cls},...secretNames.map(name=>({name,type:'secret_text',text:secrets[name]}))],migrations:{new_tag:tag,new_sqlite_classes:[cls]}};
+}
+function verifyVersion(v,id,bundle){
+ if(!uuid(id)||v?.id!==id||v.number!==1||v.main_module!=='worker.mjs'||v.compatibility_date!=='2026-11-24'||v.migration_tag!==tag||!Array.isArray(v.urls)||v.urls.length||v.assets!=null||v.containers!=null&&(!Array.isArray(v.containers)||v.containers.length)||!Array.isArray(v.modules)||v.modules.length!==1||v.modules[0]?.name!=='worker.mjs'||v.modules[0]?.content_type!=='application/javascript+module'||v.modules[0]?.content_base64!==Buffer.from(bundle.source,'utf8').toString('base64'))stop('VERSION_READBACK_RECONCILE');
+ const b=v.bindings;
+ const names=['ISOLATED_DB','ISOLATED_REVISION','SHARED_CREDENTIAL_SCOPE','SHARED_CREDENTIAL_OBJECT',...secretNames];
+ if(!Array.isArray(b)||b.length!==names.length||new Set(b.map(x=>x?.name)).size!==names.length||names.some(n=>!b.some(x=>x?.name===n)))stop('BINDINGS_RECONCILE');
+ for(const x of b){
+  if(x.name==='ISOLATED_DB'){if(x.type!=='d1'||x.database_id!==databaseId||(x.id!=null&&x.id!==databaseId))stop('D1_BINDING_RECONCILE');}
+  else if(x.name==='ISOLATED_REVISION'||x.name==='SHARED_CREDENTIAL_SCOPE'){if(x.type!=='plain_text'||x.text!==(x.name==='ISOLATED_REVISION'?CANDIDATE:scope))stop('TEXT_BINDING_RECONCILE');}
+  else if(x.name==='SHARED_CREDENTIAL_OBJECT'){if(x.type!=='durable_object_namespace'||x.class_name!==cls||x.script_name!=null&&x.script_name!==NAME||x.environment!=null||x.dispatch_namespace!=null)stop('DO_BINDING_RECONCILE');}
+  else if(x.type!=='secret_text')stop('SECRET_BINDING_RECONCILE');
+ }
+ return {version:id,bundleDigest:bundle.digest,bindingNamesMatched:true,secretValuesVerified:false};
+}
+function verifyDeployment(rows,id){
+ // The legacy GET is read-only and is tied to the immutable worker ID
+ // by verified name/ID metadata on both sides. No name-addressed writes.
+ if(!rows||!Array.isArray(rows.deployments)||rows.deployments.length!==1||!Array.isArray(rows.deployments[0]?.versions)||rows.deployments[0].versions.length!==1||rows.deployments[0].versions[0]?.version_id!==id||rows.deployments[0].versions[0]?.percentage!==100)stop('ACTIVE_VERSION_RECONCILE');
+}
+function verifyNamespace(rows){
+ if(!Array.isArray(rows)||rows.length>1000)stop('DO_INVENTORY_RECONCILE');
+ const own=rows.filter(x=>x?.script===NAME);
+ if(own.length!==1||own[0].class!==cls||own[0].use_sqlite!==true||!namespaceOk(own[0].id))stop('DO_NAMESPACE_RECONCILE');
+ return own[0].id;
 }
 async function run({artifact,artifactDigest,raw,mainRevision,token,accountId,freeConfirmed,proveCurrent,fetcher=fetch,clock=Date.now,emit=()=>{}}={}){
  if(accountId!==account||freeConfirmed!==true||typeof proveCurrent!=='function'||!/^[a-f0-9]{40}$/.test(mainRevision||'')||!/^\S{20,500}$/.test(token||''))stop('SCOPE');
@@ -71,13 +106,18 @@ async function run({artifact,artifactDigest,raw,mainRevision,token,accountId,fre
   return r;
  };
  await current();
- const w=await request('GET',endpoint+'/workers/workers/'+workerId,null,'WORKER'),d=await request('GET',endpoint+'/d1/database/'+databaseId,null,'D1');verifyTarget(w,d);
+ const w=await request('GET',workerUrl,null,'WORKER'),d=await request('GET',dbUrl,null,'D1');verifyTarget(w,d);
+ const versions=await request('GET',versionUrl+'?page=1&per_page=100',null,'WORKER');
+ if(!Array.isArray(versions)||versions.length!==0)stop('VERSION_EXISTS_RECONCILE');
  const quota=await checkQuota({account,token,fetcher,now:clock()});
  if(!quota.withinReserve||quota.rowsRead+50000>=3500000||quota.rowsWritten+2000>=70000)stop('QUOTA_RESERVE');
+ const wq=await checkWorkerAnalytics({account,token,fetcher,now:clock()});
+ if(wq.state!=='MEASURED_ESTIMATE'||!Number.isSafeInteger(wq.requests)||wq.requests<0||wq.requests+100>=70000)stop('WORKER_QUOTA');
+ const fresh=()=>{const now=clock(),at=Date.parse(quota.observedAt),wt=Date.parse(wq.periodEnd);if(!Number.isFinite(at)||!Number.isFinite(wt)||now<at||now<wt||now-at>300000||now-wt>300000||new Date(now).toISOString().slice(0,10)!==quota.day||new Date(wt).toISOString().slice(0,10)!==quota.day)stop('STALE_QUOTA')};
  const empty=await queries({sql:inventorySql,params:[]},'EMPTY',1);
  if(empty[0].results.length||usedWrite!==0)stop('NOT_EMPTY_RECONCILE');
  await current();
- const now=clock(),at=Date.parse(quota.observedAt);if(!Number.isFinite(at)||now<at||now-at>300000||new Date(now).toISOString().slice(0,10)!==quota.day)stop('STALE_QUOTA');
+ fresh();
  emit({kind:'INITIALIZE_INTENT',revision,bodyDigest:p.bodyDigest,inventoryDigest:p.inventoryDigest,statements:p.statements});
  // Exactly one mutation. The first and last SQL guards run inside the
  // batch. Any lost/partial acknowledgment stops; do not repeat this call.
@@ -89,9 +129,30 @@ async function run({artifact,artifactDigest,raw,mainRevision,token,accountId,fre
  await current();
  const result={revision,mainRevision,workerId,databaseId,bodyDigest:p.bodyDigest,inventoryDigest:p.inventoryDigest,statements:p.statements,rowsRead:usedRead,rowsWritten:usedWrite,initialized:true,readbackVerified:true,retryAllowed:false,deploymentAllowed:false};
  emit({kind:'INITIALIZED',...result});
- // Separate deployment step is intentionally not enabled until the exact
- // version/DO migration and post-deploy verification contract is reviewed.
- return result;
+ // After the independently verified initial state, check again that the
+ // target has never been deployed. A partial success never repeats SQL.
+ fresh();const before=await request('GET',workerUrl,null,'WORKER');verifyTarget(before,d);
+ const again=await request('GET',versionUrl+'?page=1&per_page=100',null,'WORKER');
+ if(!Array.isArray(again)||again.length)stop('VERSION_EXISTS_RECONCILE');
+ // New, independent, fixture-only secrets. Values stay in memory, never
+ // logged, persisted to artifact, or reused from the provisioning token.
+ const secrets=Object.fromEntries(secretNames.map(k=>[k,crypto.randomBytes(32).toString('hex')]));
+ const body=makeVersion(bundle,secrets);
+ await current();fresh();
+ emit({kind:'DEPLOY_INTENT',revision,bundleDigest:bundle.digest,workerId,databaseId});
+ // Official Workers ID endpoint with deploy=true applies the new SQLite
+ // migration and first 100% version in one call; no staged inherit/retry.
+ const ack=await request('POST',versionUrl+'?deploy=true',body,'WORKER');
+ if(!uuid(ack?.id))stop('DEPLOY_ACK_RECONCILE');
+ const id=ack.id;emit({kind:'VERSION_ACK',version:id});
+ const v=await request('GET',versionUrl+'/'+id+'?include=modules',null,'WORKER');
+ const proof=verifyVersion(v,id,bundle);
+ const active=await request('GET',deploymentUrl,null,'WORKER');verifyDeployment(active,id);
+ const namespaces=await request('GET',endpoint+'/workers/durable_objects/namespaces?page=1&per_page=100',null,'WORKER');
+ const namespaceId=verifyNamespace(namespaces);
+ const after=await request('GET',workerUrl,null,'WORKER');verifyTarget(after,d,true);
+ await current();
+ return {...result,...proof,namespaceId,privateSurfaceVerified:true,activeVersionVerified:true,sqliteNamespaceVerified:true,deployed:true,runtimeInvocationVerified:false,deploymentAllowed:false};
 }
 function assertExecution(e){
  if(e.GITHUB_ACTIONS!=='true'||e.GITHUB_REPOSITORY!==REPO||e.GITHUB_REPOSITORY_ID!=='1459765623'||e.GITHUB_ACTOR_ID!=='357278270'||e.GITHUB_EVENT_NAME!=='workflow_dispatch'||e.GITHUB_REF!=='refs/heads/main'||e.GITHUB_RUN_ATTEMPT!=='1'||e.GITHUB_JOB!=='initialize'||e.GITHUB_WORKFLOW_REF!==REPO+'/'+WORKFLOW+'@refs/heads/main'||e.GITHUB_WORKFLOW_SHA!==e.GITHUB_SHA||e.ZS_ISOLATED_ACCOUNT_ID!==account||e.ZS_ISOLATED_FREE_CONFIRMED!=='true')stop('EXECUTION');
@@ -105,4 +166,4 @@ if(require.main===module){
   console.log('ISOLATED_INIT_RESULT '+JSON.stringify(result));
  })().catch(e=>{const s=String(e?.message||'');console.error(/^(ISOLATED_INIT_|ZS_APP_STAGE_QUOTA_PREFLIGHT_)[A-Z0-9_]+$/.test(s)?s:'ISOLATED_INIT_UNKNOWN_RECONCILE');process.exitCode=1});
 }
-module.exports={run,validateArtifact,assertExecution,verifyTarget,CANDIDATE,account,workerId,databaseId,stateSql,expectedState};
+module.exports={run,validateArtifact,assertExecution,verifyTarget,makeVersion,verifyVersion,verifyDeployment,verifyNamespace,CANDIDATE,account,workerId,databaseId,stateSql,expectedState};

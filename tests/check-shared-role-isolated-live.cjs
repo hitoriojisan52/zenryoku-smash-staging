@@ -11,13 +11,30 @@ assert.throws(()=>validateArtifact(artifact,'0'.repeat(64),raw),/ARTIFACT/);
 assert.throws(()=>assertExecution({}),/EXECUTION/);
 async function simulate(mode){
  const db=new DatabaseSync(':memory:');db.exec('PRAGMA foreign_keys=ON');if(mode==='nonempty')db.exec('CREATE TABLE unrelated(x)');
- const calls=[];
+ const calls=[];let deployed=false,versionBody;
  const fetcher=async(url,o)=>{
   calls.push([url,o.method]);assert.equal(o.headers.authorization,'Bearer '+token);
   const res=(result,errors=[])=>Response.json({success:true,errors,result});
-  if(url===base+'/workers/workers/'+workerId)return res(mode==='public'?{...worker,subdomain:{enabled:true,previews_enabled:false}}:worker,null);
+  if(url===base+'/workers/workers/'+workerId)return res(mode==='public'?{...worker,subdomain:{enabled:true,previews_enabled:false}}:deployed?{...worker,deployed_on:new Date(now).toISOString()}:worker,null);
+  const versions=base+'/workers/workers/'+workerId+'/versions',version='cccccccc-cccc-cccc-cccc-cccccccccccc';
+  if(url===versions+'?page=1&per_page=100')return res(mode==='versionExists'?[{id:version}]:[],null);
+  if(url===versions+'?deploy=true'){
+   assert.equal(o.method,'POST');versionBody=JSON.parse(o.body);assert.equal(versionBody.bindings.length,9);assert.equal(versionBody.bindings.find(x=>x.name==='ISOLATED_DB').database_id,databaseId);assert.deepEqual(versionBody.migrations,{new_tag:'isolated-shared-role-sqlite-v1',new_sqlite_classes:['SharedCredentialObjectCandidate']});
+   const values=versionBody.bindings.filter(x=>x.type==='secret_text').map(x=>x.text);assert.equal(new Set(values).size,5);assert.ok(values.every(x=>/^[a-f0-9]{64}$/.test(x)&&x!==token));
+   deployed=true;if(mode==='lostDeploy')throw Error('lost version ACK');return res({id:version},null);
+  }
+  if(url===versions+'/'+version+'?include=modules'){
+   const bindings=versionBody.bindings.map(x=>x.type==='secret_text'?{name:x.name,type:x.type}:x);
+   return res({...versionBody,bindings,id:version,number:1,urls:mode==='publicVersion'?['unexpected']:[],migration_tag:'isolated-shared-role-sqlite-v1'},null);
+  }
+  if(url===base+'/workers/scripts/zenryoku-smash-shared-role-isolated/deployments')return res({deployments:[{versions:[{version_id:version,percentage:mode==='badActive'?50:100}]}]},null);
+  if(url===base+'/workers/durable_objects/namespaces?page=1&per_page=100')return res([{id:'d'.repeat(32),script:'zenryoku-smash-shared-role-isolated',class:'SharedCredentialObjectCandidate',use_sqlite:mode!=='badDO'}],null);
   if(url===base+'/d1/database/'+databaseId)return res(database);
-  if(url.endsWith('/graphql'))return Response.json({data:{viewer:{accounts:[{d1AnalyticsAdaptiveGroups:mode==='noData'?[]:[{dimensions:{date:'2026-12-06'},sum:{rowsRead:62,rowsWritten:5}}]}]}}});
+  if(url.endsWith('/graphql')){
+   const query=JSON.parse(o.body).query;
+   if(query.includes('workersInvocationsAdaptive'))return Response.json({data:{viewer:{accounts:[{workersInvocationsAdaptive:mode==='workerNoData'?[]:[{sum:{requests:10}}]}]}}});
+   return Response.json({data:{viewer:{accounts:[{d1AnalyticsAdaptiveGroups:mode==='noData'?[]:[{dimensions:{date:'2026-12-06'},sum:{rowsRead:62,rowsWritten:5}}]}]}}});
+  }
   assert.equal(url,base+'/d1/database/'+databaseId+'/query');assert.equal(o.method,'POST');const body=JSON.parse(o.body),batch=body.batch||[body],result=[];
   db.exec('BEGIN');try{for(const x of batch)result.push({success:true,results:db.prepare(x.sql).all(...x.params),meta:{rows_read:1,rows_written:0}});db.exec('COMMIT')}catch(e){db.exec('ROLLBACK');throw e}
   if(batch.length===artifact.fixture.statements&&mode==='lost')throw Error('lost ACK');
@@ -27,9 +44,9 @@ async function simulate(mode){
  try{return {result:await run({artifact,raw,artifactDigest:digest,mainRevision,token,accountId:account,freeConfirmed:true,proveCurrent:async()=>true,fetcher,clock:()=>now}),calls}}catch(error){return {error,calls}}finally{db.close()}
 }
 (async()=>{
- const ok=await simulate('ok');assert.ifError(ok.error);assert.equal(ok.result.initialized,true);assert.equal(ok.result.deploymentAllowed,false);
- for(const [mode,pattern,n] of [['public',/WORKER_TARGET/,0],['noData',/NO_DATA/,0],['nonempty',/NOT_EMPTY/,1],['lost',/RECONCILE/,2],['badPost',/POSTIMAGE/,3]]){
-  const x=await simulate(mode);assert.match(x.error?.message||'',pattern);assert.equal(x.calls.filter(c=>c[0].endsWith('/query')).length,n);
+ const ok=await simulate('ok');assert.ifError(ok.error);assert.equal(ok.result.initialized,true);assert.equal(ok.result.deploymentAllowed,false);assert.equal(ok.result.deployed,true);assert.equal(ok.result.activeVersionVerified,true);assert.equal(ok.result.sqliteNamespaceVerified,true);assert.equal(ok.result.runtimeInvocationVerified,false);
+ for(const [mode,pattern,n] of [['public',/WORKER_TARGET/,0],['noData',/NO_DATA/,0],['nonempty',/NOT_EMPTY/,1],['lost',/RECONCILE/,2],['badPost',/POSTIMAGE/,3],['versionExists',/VERSION_EXISTS/,0],['workerNoData',/WORKER_QUOTA/,0],['lostDeploy',/RECONCILE/,3],['publicVersion',/VERSION_READBACK/,3],['badActive',/ACTIVE_VERSION/,3],['badDO',/DO_NAMESPACE/,3]]){
+  const x=await simulate(mode);assert.match(x.error?.message||'',pattern);assert.equal(x.calls.filter(c=>c[0].endsWith('/query')).length,n);assert.equal(x.calls.filter(c=>c[0].endsWith('?deploy=true')).length,['lostDeploy','publicVersion','badActive','badDO'].includes(mode)?1:0);
  }
- console.log('GEN185 pinned candidate artifact + trusted main-only initializer + no retry PASS');
+ console.log('GEN185 pinned candidate artifact + fixed ID initialization and deployment + strict metadata readback + no retry PASS');
 })().catch(e=>{console.error(e);process.exitCode=1});
