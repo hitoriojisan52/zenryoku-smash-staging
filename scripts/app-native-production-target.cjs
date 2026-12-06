@@ -91,6 +91,10 @@ function prepareProductionSources(input,sources){
  auth=replaceExact(auth,"from './line-messaging.mjs'","from './production-line-messaging.generated.mjs'");
  auth=replaceExact(auth,"from './rich-menu.mjs'","from './production-rich-menu.generated.mjs'");
  auth=replaceExact(auth,"from './rich-menu-tabs.mjs'","from './production-rich-menu-tabs.generated.mjs'");
+ // Existing production generation is NOT an approval for the new shared-role
+ // runtime. Keep the exact old candidate closed until a separately approved
+ // migration/activation package verifies schema, private binding and cutover.
+ auth=replaceExact(auth,"function config(env,request){","function config(env,request){\n if(env?.APP_NATIVE_SHARED_ROLE_ENABLED==='true')deny(503,'unavailable');");
  auth=replaceExact(auth,"function config(env,request){","function config(env,request){\n if(env?.APP_NATIVE_PARTICIPANT_TALL_LIFF_ID!==undefined||env?.APP_NATIVE_LIFF_ID!==undefined&&env.APP_NATIVE_LIFF_ID!=="+JSON.stringify(target.fullLiffId)+"||env?.APP_NATIVE_LIFF_ENABLED==='true'&&env.APP_NATIVE_LIFF_ID!=="+JSON.stringify(target.fullLiffId)+")deny(503,'unavailable');");
  if([worker,live,registration,marker].some(s=>s.includes(spec.stageWorker)||s.includes(spec.stageMarker)||s.includes(spec.stageTable))||auth.includes("STAGE-PROVISION-OPENING-V1"))fail("STAGE_RESIDUE");
  return Object.freeze({worker,auth,live,registration,marker,...menu,target});
@@ -123,7 +127,7 @@ function prepareInitialIdentity(input,line,secret){
 function prepareProductionInitializationSources(input,sources,screenSource){
  const c=prepareProductionSources(input,sources),target=c.target;
  let auth=replaceExact(c.auth,"function config(env,request){","function config(env,request){\n if(!/^[a-f0-9]{64}$/.test(env?.PHASE39_BOOTSTRAP_SUB_SHA256||''))deny(503,'unavailable');");
- auth=replaceExact(auth,"return {developerEnabled:developerEnabled(env),","return {productionOwnerHash:env.PHASE39_BOOTSTRAP_SUB_SHA256,productionRevision:env.ZS_APP_PRODUCTION_REVISION,productionFrom:env.ZS_APP_PROD_INIT_FROM,productionUntil:env.ZS_APP_PROD_INIT_UNTIL,developerEnabled:developerEnabled(env),");
+ auth=replaceExact(auth,"return {sharedAuthorityEnabled:shared,developerEnabled:shared||developerEnabled(env),","return {productionOwnerHash:env.PHASE39_BOOTSTRAP_SUB_SHA256,productionRevision:env.ZS_APP_PRODUCTION_REVISION,productionFrom:env.ZS_APP_PROD_INIT_FROM,productionUntil:env.ZS_APP_PROD_INIT_UNTIL,sharedAuthorityEnabled:shared,developerEnabled:shared||developerEnabled(env),");
  const issue=" const session=random(),sessionHash=await digest(session),csrf=await csrfFor(session);";
  auth=replaceExact(auth,issue," if(!eq(await digest(claims.sub),c.productionOwnerHash))deny(403,'forbidden');\n"+issue);
  auth=replaceExact(auth," if(!SUB.test(sub))deny(401,'unauthorized');"," if(!SUB.test(sub))deny(401,'unauthorized');\n if(source!=='oidc'||!eq(await digest(sub),c.productionOwnerHash))deny(403,'forbidden');");
