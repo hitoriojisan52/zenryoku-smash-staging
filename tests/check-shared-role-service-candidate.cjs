@@ -32,6 +32,10 @@ const load=n=>import(pathToFileURL(path.resolve(__dirname,'../d1-staging/app-nat
   const enc=new TextEncoder(),dec=new TextDecoder('utf-8',{fatal:true}),aes=await crypto.subtle.importKey('raw',Buffer.from('de'.repeat(32),'hex'),'AES-GCM',false,['encrypt','decrypt']);
   const seal=async(v,aad)=>{const iv=crypto.getRandomValues(new Uint8Array(12)),ciphertext=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:enc.encode(aad)},aes,enc.encode(v));return {iv:Buffer.from(iv).toString('base64url'),ciphertext:Buffer.from(ciphertext).toString('base64url')}};
   const unseal=async(iv,c,aad)=>dec.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:Buffer.from(iv,'base64url'),additionalData:enc.encode(aad)},aes,Buffer.from(c,'base64url')));
+  const authority=await load('developer-authority.mjs'),role=await load('effective-role.mjs');
+  const sharedDb={...dbAdapter,sharedAuthorityEnabled:true};
+  const hasDeveloper=s=>authority.developerAuthorized(sharedDb,s.sub,s.memberBinding);
+  const hasDuty=s=>db.prepare('SELECT '+role.effectiveDutySqlForDb(sharedDb)+' AS ok FROM members m WHERE m.member_id=?').get(s.memberBinding).ok===1;
   const svc=s=>createSharedRoleServiceCandidate({db:dbAdapter,session:s,clock,key,scope,verifier,seal,unseal,notificationEnabled:true});
   const reject=(f,code)=>assert.rejects(f,e=>e.code===code);
   const setup={pin,confirm:pin,master};
@@ -39,6 +43,7 @@ const load=n=>import(pathToFileURL(path.resolve(__dirname,'../d1-staging/app-nat
   await reject(()=>svc(other).setup(setup),'forbidden');await reject(()=>svc(admin).setup(setup),'forbidden');
   await reject(()=>svc(inactive).status(),'forbidden');await reject(()=>svc({...other,source:'oidc'}).status(),'forbidden');await reject(()=>svc({...other,sub:third.sub}).status(),'forbidden');
   await reject(()=>svc(other).begin({to:'developer'}),'forbidden');assert.equal(rpcCalls,0);
+  assert.equal(await hasDeveloper(owner),false);assert.equal(await hasDeveloper(other),false);
   failAudit=true;await reject(()=>svc(owner).setup(setup),'result_unknown');failAudit=false;assert.equal(db.prepare('SELECT COUNT(*) AS n FROM app_shared_role_config').get().n,0);
   assert.deepEqual(await svc(owner).setup(setup),{configured:true});await reject(()=>svc(owner).setup(setup),'forbidden');
   assert.equal((await svc(owner).status()).role,'admin');
@@ -48,6 +53,12 @@ const load=n=>import(pathToFileURL(path.resolve(__dirname,'../d1-staging/app-nat
   await reject(()=>svc(other).confirm({...p,secret:'01020305'}),'forbidden');await reject(()=>svc(other).confirm(p),'conflict');
   p=await start(other,'developer');failAudit=true;await reject(()=>svc(other).confirm(p),'result_unknown');failAudit=false;assert.equal((await svc(other).status()).role,'member');
   assert.deepEqual(await svc(other).confirm(await start(other,'developer')),{changed:true,role:'developer'});
+  assert.equal(await hasDeveloper(other),true);assert.equal(await authority.developerAuthorized(dbAdapter,other.sub,other.memberBinding),false);
+  assert.equal(await authority.developerEnrollmentPending(sharedDb,other.sub,other.memberBinding),false);
+  assert.equal(await authority.developerAuthorized(sharedDb,third.sub,other.memberBinding),false);
+  assert.deepEqual(await authority.developerCapabilities(sharedDb,other.sub,other.memberBinding),{authorized:true,enrollmentPending:false});
+  await sharedDb.batch([authority.developerFence(sharedDb,other.sub,other.memberBinding)]);
+  await assert.rejects(()=>sharedDb.batch([authority.developerFence(sharedDb,third.sub,other.memberBinding)]));
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM app_developer_accounts').get().n,0);assert.equal(db.prepare('SELECT formal_admin FROM app_shared_role_state WHERE member_id=?').get(other.memberBinding).formal_admin,0);assert.equal(await svc(other).readPin().then(x=>x.current),pin);await reject(()=>svc(third).readPin(),'forbidden');
   const stale=await start(third,'developer',master);
   await reject(()=>svc(third).rotatePin({next:'12345678',confirm:'12345678',master}),'forbidden');
@@ -58,7 +69,8 @@ const load=n=>import(pathToFileURL(path.resolve(__dirname,'../d1-staging/app-nat
   assert.equal((await svc(third).confirm(await start(third,'developer',master))).role,'developer');
   const prior=await start(other,'duty','12345678');
   assert.equal((await svc(other).confirm(prior)).role,'duty');await reject(()=>svc(other).confirm(prior),'conflict');
-  assert.equal((await svc(other).confirm(await start(other,'member',master))).role,'member');
+  assert.equal(await hasDeveloper(other),false);assert.equal(hasDuty(other),true);await assert.rejects(()=>sharedDb.batch([authority.developerFence(sharedDb,other.sub,other.memberBinding)]));
+  assert.equal((await svc(other).confirm(await start(other,'member',master))).role,'member');assert.equal(hasDuty(other),false);
   assert.equal((await svc(other).confirm(await start(other,'admin',master))).role,'admin');
   const expired=await start(other,'developer',master);ms+=180001;await reject(()=>svc(other).confirm(expired),'conflict');ms=now*1000;
   const revoke=await start(other,'developer',master);afterVerify=()=>db.prepare('UPDATE app_liff_sessions SET revoked_at=? WHERE session_hash=?').run(now,other.sh);
@@ -96,7 +108,7 @@ const load=n=>import(pathToFileURL(path.resolve(__dirname,'../d1-staging/app-nat
   assert.throws(()=>db.prepare("DELETE FROM operation_audit WHERE operation='developer.shared_role'").run(),/SHARED_ROLE_AUDIT_IMMUTABLE/);
   assert.throws(()=>db.prepare("UPDATE app_shared_role_config SET master_record='{}',pin_version=3").run(),/SHARED_ROLE_CONFIG_IMMUTABLE|CHECK/);
   const audit=JSON.stringify(db.prepare('SELECT result_json FROM operation_audit').all());for(const secret of [pin,master,'12345678',pepper])assert.ok(!audit.includes(secret));
-  db.prepare('INSERT INTO app_developer_accounts(member_id,phrase_hash,elevated,role_version) VALUES(?,?,1,1)').run(owner.memberBinding,'f'.repeat(64));await reject(()=>svc(owner).status(),'forbidden');
+  db.prepare('INSERT INTO app_developer_accounts(member_id,phrase_hash,elevated,role_version) VALUES(?,?,1,1)').run(owner.memberBinding,'f'.repeat(64));await reject(()=>svc(owner).status(),'forbidden');assert.equal(await hasDeveloper(owner),false);
   assert.equal(db.prepare('SELECT balance_yen FROM ledger_rows').get().balance_yen,0);
   console.log('GEN145 offline SQLite: GEN144 cases + real AES-GCM, master-only final-admin self-demotion/zero-admin recovery, direct demotion/withdrawal refusal, witness consumption/rollback, master-required rotation PASS');
  }finally{global.fetch=oldFetch;db.close()}

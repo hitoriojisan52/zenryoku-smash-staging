@@ -1,6 +1,6 @@
 import {autoMemberCards} from './my-smash-member-init.mjs';
 import {pauseMySmashIfPoolInvalid} from './my-smash-store.mjs';
-import {effectiveDutySql} from './effective-role.mjs';
+import {effectiveDutySqlForDb} from './effective-role.mjs';
 import {revokeAdminNotices} from './admin-notice-role.mjs';
 /** Dedicated app-native membership lifecycle. Default-off until schema/activation approval.
  * All writes use the server-verified subject and the session-fenced D1 batch.
@@ -18,7 +18,7 @@ function nameFields(b,allowBlank=false){
  if(typeof b.nameKana!=='string'||(!kana&&!allowBlank)||kana.length>60||(kana&&!/^[ァ-ヶー・]+$/.test(kana)))fail('invalid_input',allowBlank?'MEMBER_KANA_OPTIONAL':'MEMBER_KANA');
  return {name,kana};
 }
-const roleSql=db=>"CASE WHEN m.is_admin=1 THEN 'admin' WHEN "+effectiveDutySql(db.pinAuthorityEnabled===true)+" THEN 'duty' ELSE 'member' END";
+const roleSql=db=>"CASE WHEN m.is_admin=1 THEN 'admin' WHEN "+effectiveDutySqlForDb(db)+" THEN 'duty' ELSE 'member' END";
 const ready="EXISTS(SELECT 1 FROM app_setup_state WHERE singleton_key='app' AND state='ready' AND generation>=2)";
 const q=(db,s,...v)=>db.prepare(s).bind(...v);
 const guard=(db,s,...v)=>q(db,"SELECT CASE WHEN ("+s+") THEN 1 ELSE json_extract('MEMBER_GUARD_FAILED','$.ok') END AS authorized",...v);
