@@ -1,0 +1,28 @@
+'use strict';
+const assert=require('node:assert/strict');
+(async()=>{
+ const {sharedRoleCommandReply,handleLineWebhook}=await import('../d1-staging/app-native/line-messaging.mjs');
+ const {handleBusinessStage,handleBusinessStageScheduled}=await import('../d1-staging/app-native/business-stage-worker.mjs');
+ let reads=0,prepared=1,active=1;
+ const db={prepare(sql){reads++;if(sql.startsWith('SELECT active FROM members'))return {bind(sub){assert.equal(sub,'U'+'a'.repeat(32));return {first:async()=>active?{active}:null}}};assert.match(sql,/app_shared_role_legacy_retirement/);return {first:async()=>({ok:prepared})}}};
+ const env={APP_NATIVE_SHARED_ROLE_ENABLED:'true',ZS_APP_STAGE_MESSAGING_ENABLED:'true',APP_NATIVE_MESSAGING_BOT_ID:'U'+'b'.repeat(32),APP_NATIVE_MESSAGING_SECRET:'c'.repeat(32),APP_NATIVE_MESSAGING_CHANNEL_ID:'1234567890',LINE_LOGIN_CHANNEL_ID:'1234567891',APP_NATIVE_LIFF_ENABLED:'true',APP_NATIVE_LIFF_ID:'1234567891-AbCd1234',APP_NATIVE_BFF_DB:db};
+ const now=new Date(),event={type:'message',mode:'active',source:{type:'user',userId:'U'+'a'.repeat(32)},message:{type:'text',text:'権限切替'},deliveryContext:{isRedelivery:false},timestamp:now.getTime(),webhookEventId:'0'.repeat(26)};
+ assert.equal(event.message.text.length,4);
+ const link='https://liff.line.me/1234567891-AbCd1234?entry=sharedRole';
+ const reply=await sharedRoleCommandReply(env,event,now);assert.equal(reply.changed,false);assert.ok(reply.text.endsWith(link));assert.equal(reads,2);
+ for(const text of ['権限切替 メンバー','権限切替 当番担当','権限切替 管理者','権限切替 開発者'])assert.equal((await sharedRoleCommandReply(env,{...event,message:{type:'text',text}},now)).text,reply.text);
+ const before=reads;
+ for(const text of ['01234567','fictional-master','権限切替 開発者 01234567','権限切替確認 00000000-0000-0000-0000-000000000000'])assert.equal(await sharedRoleCommandReply(env,{...event,message:{type:'text',text}},now),null);
+ assert.equal(await sharedRoleCommandReply(env,{...event,source:{type:'group'}},now),null);
+ assert.equal(await sharedRoleCommandReply(env,{...event,deliveryContext:{isRedelivery:true}},now),null);
+ assert.equal(await sharedRoleCommandReply({...env,APP_NATIVE_DEVELOPER_PIN_ENABLED:'true'},event,now),null);
+ assert.equal(await sharedRoleCommandReply({...env,APP_NATIVE_LIFF_ID:'1234567892-AbCd1234'},event,now),null);
+ assert.equal(reads,before);
+ active=0;assert.doesNotMatch((await sharedRoleCommandReply(env,event,now)).text,/https:/);active=1;
+ prepared=0;assert.doesNotMatch((await sharedRoleCommandReply(env,event,now)).text,/https:/);
+ const stopped=reads,req=new Request('https://candidate.invalid/d1-app/v1/line/webhook');
+ assert.equal((await handleLineWebhook(req,env)).status,503);
+ assert.equal((await handleBusinessStage(req,env)).status,503);
+ await assert.rejects(()=>handleBusinessStageScheduled({},env),/NO_GO/);assert.equal(reads,stopped);
+ console.log('GEN156 fixed LINE launch candidate: 4 characters, existing role commands link only, active member, no secret, no writes, external routes remain closed PASS');
+})().catch(e=>{console.error(e);process.exitCode=1});

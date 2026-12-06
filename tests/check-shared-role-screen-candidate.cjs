@@ -8,7 +8,7 @@ const assert=require('node:assert/strict'),vm=require('node:vm');
  const script=html.match(/<script nonce="[^"]+">([\s\S]+)<\/script>/)[1];
  assert.doesNotMatch(script,/localStorage|sessionStorage|document\.cookie|console\./);
  const run=async(initial)=>{
-  let role=initial.role,configured=initial.configured,fail=false,setupAvailable=initial.setupAvailable;const requests=[],els={},docHandlers={},windowHandlers={};
+  let role=initial.role,configured=initial.configured,fail=false,readFail=false,setupAvailable=initial.setupAvailable;const requests=[],els={},docHandlers={},windowHandlers={};
   for(const m of html.matchAll(/id="([^"]+)"/g))els[m[1]]={value:'',hidden:true,disabled:false,textContent:'',className:'',dataset:{},events:{},addEventListener(name,fn){this.events[name]=fn}};
   const fixtureFetch=async(url,options)=>{
    assert.match(url,/^\/d1-app\/v1\/(auth\/session|shared-role\/[a-z-]+)$/);assert.equal(options.cache,'no-store');assert.equal(options.credentials,'same-origin');
@@ -17,7 +17,7 @@ const assert=require('node:assert/strict'),vm=require('node:vm');
    const op=url.split('/').pop();
    if(op==='session')return answer({authenticated:true,active:true,sharedRoleAvailable:true,csrfToken:'fixture-csrf'});
    assert.equal(options.method,'POST');assert.equal(options.headers['x-csrf-token'],'fixture-csrf');
-   if(op==='status')return answer({configured,role,setupAvailable});
+   if(op==='status')return readFail?answer(null,'unavailable'):answer({configured,role,setupAvailable});
    if(op==='begin')return answer({request:{from:role,to:body.to,expiresAt:Date.now()+180000},tag:'fixture-tag'});
    if(op==='confirm'){if(fail)return answer(null,'result_unknown');role=body.request.to;return answer({changed:true,role})}
    if(op==='setup'){configured=true;setupAvailable=false;return answer({configured:true})}
@@ -30,7 +30,7 @@ const assert=require('node:assert/strict'),vm=require('node:vm');
   const idle=()=>new Promise(resolve=>setImmediate(resolve));await idle();
   const click=async id=>{await els[id].events.click();await idle()};
   const target=async value=>{els.target.value=value;els.target.events.change();await click('begin')};
-  return {els,requests,click,target,fail:()=>{fail=true},doc,docHandlers,windowHandlers};
+  return {els,requests,click,target,fail:()=>{fail=true},readFail:()=>{readFail=true},doc,docHandlers,windowHandlers};
  };
  let f=await run({configured:true,setupAvailable:false,role:'member'});
  assert.equal(f.els.role.textContent,'メンバー');assert.equal(f.els.message.className,'message neutral');assert.equal(f.els.switcher.hidden,false);assert.equal(f.els.begin.disabled,true);assert.equal(f.els.pinManager.hidden,true);
@@ -40,6 +40,7 @@ const assert=require('node:assert/strict'),vm=require('node:vm');
  f.doc.hidden=false;f.els.newPin.value='12345678';f.els.newConfirm.value='12345678';f.els.rotateMaster.value='fictional-master';await f.click('pinSave');assert.equal(f.els.rotateMaster.value,'');
  await f.target('member');f.els.secret.value='01020304';f.fail();await f.click('confirm');assert.equal(f.els.switcher.hidden,true);assert.match(f.els.message.textContent,/再送せず/);
  const before=f.requests.filter(x=>x.url.endsWith('/confirm')).length;await f.click('refresh');assert.equal(f.requests.filter(x=>x.url.endsWith('/confirm')).length,before);
+ f=await run({configured:true,setupAvailable:false,role:'member'});await f.target('developer');f.els.secret.value='01020304';f.readFail();await f.click('confirm');assert.match(f.els.message.textContent,/権限切替は完了しましたが/);assert.equal(f.els.switcher.hidden,true);assert.equal(f.requests.filter(x=>x.url.endsWith('/confirm')).length,1);
  f=await run({configured:false,setupAvailable:true,role:'admin'});assert.equal(f.els.setup.hidden,false);assert.equal(f.els.switcher.hidden,true);f.els.pin.value='01020304';f.els.pinConfirm.value='01020304';f.els.master.value='fictional-master';f.els.masterConfirm.value='wrong';await f.click('setupSave');assert.equal(f.requests.filter(x=>x.url.endsWith('/setup')).length,0);f.els.masterConfirm.value='fictional-master';await f.click('setupSave');assert.equal(f.els.setup.hidden,true);assert.equal(f.els.master.value,'');
  console.log('GEN155 role screen offline DOM fixture: setup/4-role selection/fresh LIFF link/PIN display and clear/no secret URL/no retry on unknown PASS');
 })().catch(e=>{console.error(e);process.exitCode=1});
