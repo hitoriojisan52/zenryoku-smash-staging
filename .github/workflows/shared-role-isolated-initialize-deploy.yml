@@ -79,7 +79,7 @@ jobs:
       - name: Verify actual local Workflow runtime, D1 and SQLite DO
         run: node tests/check-shared-role-isolated-workflow-runtime.cjs "$RUNNER_TEMP/isolated.json" "$RUNNER_TEMP/zs-isolated-runtime" "$RUNNER_TEMP/isolated-workflow.json"
       - name: Confirm fixed recovery record before credentialed job
-        if: github.event_name == 'workflow_dispatch' && github.actor_id == '357278270' && github.ref == 'refs/heads/main' && github.run_attempt == '1' && inputs.confirm_free_plan == true
+        if: github.event_name == 'workflow_dispatch' && github.actor_id == '357278270' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && inputs.confirm_free_plan == true
         run: node -e "require('./scripts/shared-role-isolated-live.cjs').verifyRecoveryRecord(process.env,fetch,{wait:()=>new Promise(resolve=>setTimeout(resolve,60000))}).catch(e=>{console.error(require('./scripts/shared-role-isolated-safe-error.cjs').safeInitError(e));process.exitCode=1})"
       - uses: actions/upload-artifact@v4
         # PR tests use the same local artifacts; only the disabled live job needs transfer.
@@ -93,10 +93,19 @@ jobs:
           if-no-files-found: error
   initialize:
     needs: artifact
-    # GEN214: user-approved one-shot isolated verification only (not production).
-    # The runner independently verifies first dispatch, exact main, fixed resources,
+    # GEN219: one approved recovery, fixed issue receipt required before provider access.
+    # The runner verifies bound receipt, exact dispatch history, main and fixed resources,
     # fresh budgets and the approved error before any Cloudflare mutation.
-    if: false # GEN219 recovery candidate: disabled pending regression/activation review
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.repository == 'hitoriojisan52/zenryoku-smash-staging' &&
+      github.repository_id == '1459765623' &&
+      github.actor_id == '357278270' &&
+      github.ref == 'refs/heads/main' &&
+      github.run_attempt == 1 &&
+      github.workflow_sha == github.sha &&
+      inputs.confirm_free_plan == true &&
+      needs.artifact.result == 'success'
     permissions:
       contents: read
       actions: read
