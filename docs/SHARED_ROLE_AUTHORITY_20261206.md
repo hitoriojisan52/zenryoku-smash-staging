@@ -179,3 +179,7 @@ GEN175 CI4/5、専用47625259920失敗。job146005174470のログでGEN174 mock 
 
 ## GEN177 — 隔離環境の新規資源作成契約
 GEN176 全CI5/5成功、専用47625999072。既存承認7453754223維持。公式 beta Create Worker は名前・subdomain.enabled=false/previews_enabled=false・observability/logpush停止を作成時に指定可能。D1 createも新規名のみ。immutable ID/完全inventory/名前重複拒否/新規応答の外部参照ゼロ・未配備・非公開確認、fresh 70% quotaから固定50k reads/2k writes候補余裕を確保する純粋request builderを追加。既存名なら再送せずreconcile。実API/plan/排他/全inventory取得・独立GET・空schema・private invocationは未証明、deploymentAllowed=false。既存の専用workflow/権限に隔離用実行手段を安全に接続可能か確認し、秘密/本番/費用/既存環境保護を維持。新規API利用可否未確認のまま本番権限や旧runで代替しない。独立QA未実施。CI結果は別確認。公式 https://developers.cloudflare.com/api/resources/workers/subresources/beta/subresources/workers/methods/create/ および https://developers.cloudflare.com/api/resources/d1/subresources/database/methods/create/ 。
+
+
+## GEN179 — 実配備権限・読取接続
+GEN177全CI5/5、17:21自動予約は実行済だが開発不能・連鎖なし。ユーザーは移行優先、必要権限の作業指示を希望。新規作成専用の短期account token（Workers Scripts Write/Workers Admin相当、D1 Write、Account Analytics Read。必要ならBilling Read）を既存tokenと分離し、対象accountのみ。チャットやrepoに値を記録しない。専用GitHub Environment/secret候補 ZS_ISOLATED_PROVISION_TOKEN、account var ZS_ISOLATED_ACCOUNT_ID。既存トークン変更なし。読取接続スクリプトは実GET inventoryの厳密page、既存quota GraphQL、衝突、NO_DATA拒否、固定診断のみ。成功しても作成権限・Free plan・共有排他・配備許可を証明しない。専用CIへ接続。実行経路未確立、既存main deploy triggerや旧安全停止を迂回しない。次は隔離専用の認証済み実行経路を確立し、読取検証・独立QA、正式な作成/初期化/配備・private invocationを接続。実資源未作成、本番変更なし。
