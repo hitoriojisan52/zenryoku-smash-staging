@@ -8,6 +8,8 @@ on:
       - 'scripts/shared-role-isolated-live.cjs'
       - 'scripts/shared-role-isolated-private-transport.cjs'
       - 'scripts/shared-role-isolated-fixed-scenario.cjs'
+      - 'scripts/shared-role-isolated-first-use.cjs'
+      - 'scripts/shared-role-isolated-runtime-audit.cjs'
       - 'tests/check-shared-role-isolated-live.cjs'
   workflow_dispatch:
     inputs:
@@ -47,6 +49,8 @@ jobs:
         run: node scripts/shared-role-isolated-artifact.cjs "$GITHUB_WORKSPACE/candidate" "$RUNNER_TEMP/zs-isolated-build" "$RUNNER_TEMP/zs-isolated-runtime" "$RUNNER_TEMP/isolated.json"
       - name: Verify exact artifact and mock transport
         run: node tests/check-shared-role-isolated-live.cjs "$RUNNER_TEMP/isolated.json"
+      - name: Verify first-use DO exception without remote access
+        run: node scripts/shared-role-isolated-first-use.cjs
       - name: Verify private service binding transport without remote access
         run: node scripts/shared-role-isolated-private-transport.cjs
       - name: Verify fixed scenario against local workerd, D1 and SQLite DO
