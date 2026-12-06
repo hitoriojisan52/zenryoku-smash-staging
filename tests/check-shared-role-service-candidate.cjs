@@ -47,7 +47,7 @@ const load=n=>import(pathToFileURL(path.resolve(__dirname,'../d1-staging/app-nat
   await reject(()=>svc(other).confirm({...p,secret:'01020305'}),'forbidden');await reject(()=>svc(other).confirm(p),'conflict');
   p=await start(other,'developer');failAudit=true;await reject(()=>svc(other).confirm(p),'result_unknown');failAudit=false;assert.equal((await svc(other).status()).role,'member');
   assert.deepEqual(await svc(other).confirm(await start(other,'developer')),{changed:true,role:'developer'});
-  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM app_developer_accounts').get().n,0);assert.equal(await svc(other).readPin().then(x=>x.current),pin);await reject(()=>svc(third).readPin(),'forbidden');
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM app_developer_accounts').get().n,0);assert.equal(db.prepare('SELECT formal_admin FROM app_shared_role_state WHERE member_id=?').get(other.memberBinding).formal_admin,0);assert.equal(await svc(other).readPin().then(x=>x.current),pin);await reject(()=>svc(third).readPin(),'forbidden');
   const stale=await start(third,'developer',master);
   await reject(()=>svc(other).rotatePin({next:'12345678',confirm:'12345678',master:'incorrect-master'}),'forbidden');
   assert.equal((await svc(other).rotatePin({next:'12345678',confirm:'12345678',master})).version,2);await reject(()=>svc(third).confirm(stale),'conflict');
@@ -64,6 +64,10 @@ const load=n=>import(pathToFileURL(path.resolve(__dirname,'../d1-staging/app-nat
   for(const s of [third,other,admin])assert.equal((await svc(s).confirm(await start(s,'member',master))).role,'member');
   await reject(async()=>svc(owner).confirm(await start(owner,'member',master)),'last_admin');
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM members WHERE active=1 AND is_admin=1').get().n,1);
+  // Formal appointments must not be inferred from the temporary role.
+  // This projection is a candidate until member management and MySmash use it.
+  const formal=id=>db.prepare('SELECT COALESCE(r.formal_admin,m.is_admin) AS formal FROM members m LEFT JOIN app_shared_role_state r ON r.member_id=m.member_id WHERE m.member_id=?').get(id).formal;
+  assert.equal(formal(owner.memberBinding),1);assert.equal(formal(admin.memberBinding),1);assert.equal(formal(other.memberBinding),0);assert.equal(formal(third.memberBinding),0);
   assert.throws(()=>db.prepare("DELETE FROM operation_audit WHERE operation='developer.shared_role'").run(),/SHARED_ROLE_AUDIT_IMMUTABLE/);
   assert.throws(()=>db.prepare("UPDATE app_shared_role_config SET master_record='{}',pin_version=3").run(),/SHARED_ROLE_CONFIG_IMMUTABLE|CHECK/);
   const audit=JSON.stringify(db.prepare('SELECT result_json FROM operation_audit').all());for(const secret of [pin,master,'12345678',pepper])assert.ok(!audit.includes(secret));

@@ -5,6 +5,7 @@ CREATE TABLE app_shared_role_state (
  member_id TEXT PRIMARY KEY NOT NULL REFERENCES members(member_id) ON DELETE CASCADE,
  role_version INTEGER NOT NULL DEFAULT 0 CHECK(typeof(role_version)='integer' AND role_version>=0),
  elevated INTEGER NOT NULL DEFAULT 0 CHECK(elevated IN (0,1)),
+ formal_admin INTEGER NOT NULL DEFAULT 0 CHECK(formal_admin IN (0,1)),
  duty_override INTEGER CHECK(duty_override IS NULL OR duty_override IN (0,1)),
  CHECK(elevated=0 OR duty_override IS NULL)
 );
