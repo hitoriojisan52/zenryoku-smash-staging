@@ -8,6 +8,11 @@ on:
       permit_record:
         required: true
         type: string
+      ordinary_closed_update:
+        description: 'One separately approved ordinary closed code update (not public release).'
+        required: false
+        type: boolean
+        default: false
 permissions:
   contents: read
   actions: read

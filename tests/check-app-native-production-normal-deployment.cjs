@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict'),crypto=require('node:crypto');
 const {pdfPlan,pdfConfig,moduleName}=require('../scripts/app-native-production-normal-package.cjs');
-const {verifyOrdinaryPrior,prepareOrdinaryClosedUpload,verifyOrdinaryClosedReadback,verifyOrdinaryInventoryTransition,prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyInventoryTransition,verifyPriorSecrets,priorSecrets}=require('../scripts/app-native-production-normal-deployment.cjs');
+const {verifyOrdinaryInventoryObservation,ordinaryRecoveryWitness,ordinaryRecoveryInventory,verifyOrdinaryRecovery,verifyOrdinaryRecoveryWitness,verifyOrdinaryPrior,prepareOrdinaryClosedUpload,verifyOrdinaryClosedReadback,verifyOrdinaryInventoryTransition,prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyInventoryTransition,verifyPriorSecrets,priorSecrets}=require('../scripts/app-native-production-normal-deployment.cjs');
 const {createOrdinaryClosedUpdateSequence,createAssetTransfer,authorization,run}=require('../scripts/app-native-production-normal-execution.cjs');
 const {spec}=require('../scripts/app-native-production-target.cjs');
 const {ordinarySchemaPlan}=require('../scripts/app-native-production-last-access-schema.cjs');
@@ -131,6 +131,38 @@ const token='fixture.session.token',seed='s'.repeat(64),lineSecret='l'.repeat(32
   {...providerVersion,modules:[{...ordinaryVersion.modules[0],content_base64:'YQ=='},headerModule]}
  ])assert.throws(()=>verifyOrdinaryClosedReadback({...readback,version:v}),/VERSION_READBACK/);
  console.log('GEN15 provider static headers: 2 accepted, 7 rejected');
+ // GEN21: observation at 100 is valid; authorizing another update is not.
+ for(const [vCount,dCount] of [[99,2],[3,99],[99,99]]){
+  const ns=Array.from({length:vCount},(_,i)=>200-i);
+  const bd=Array.from({length:dCount},(_,i)=>di(ns[Math.min(i,vCount-1)],now-10000-i*100,2000+i));
+  const beforeVersions=vi(ns),beforeDeployments=ordinaryDeps(bd),afterVersions=vi([201,...ns]),afterDeployments=ordinaryDeps([di(201,now,3000),...bd]);
+  const p=verifyOrdinaryPrior({versions:beforeVersions,deployments:beforeDeployments,priorId:vId(200),priorRevision,now:start});
+  assert.equal(p.priorNumber,200);
+  const observed=verifyOrdinaryInventoryObservation({versions:afterVersions,deployments:afterDeployments,priorId:vId(201),priorRevision:input.revision,now});
+  assert.equal(observed.priorNumber,201);
+  assert.equal(verifyOrdinaryInventoryTransition({beforeVersions,beforeDeployments,afterVersions,afterDeployments,priorId:vId(200),newId:vId(201),notBefore:start,now}).newNumber,201);
+  assert.throws(()=>verifyOrdinaryPrior({versions:afterVersions,deployments:afterDeployments,priorId:vId(201),priorRevision:input.revision,now}),/ORDINARY_SCOPE/);
+ }
+ const witness=ordinaryRecoveryWitness({upload:ordinaryUpload,pack,targetHash:'a'.repeat(64),revision:input.revision,schemaDigest:'b'.repeat(64),notBefore:start});
+ const recover={witness,versions:ordinary.afterVersions,deployments:ordinary.afterDeployments,version:ordinaryVersion,bindings:ordinaryUpload.expected,secrets:priorSecretList,settings:{bindings:ordinaryUpload.expected},schemaDigest:'b'.repeat(64),now};
+ assert.equal(verifyOrdinaryRecovery(recover).state,'updated-state-observed');
+ const priorObserved=verifyOrdinaryRecovery({...recover,versions:ordinary.beforeVersions,deployments:ordinary.beforeDeployments,version:{id:vId(18),number:18},bindings:priorFull,settings:{bindings:priorFull}});
+ assert.equal(priorObserved.state,'prior-state-observed-no-retry');assert.equal(priorObserved.retryAllowed,false);
+ assert.equal(verifyOrdinaryRecovery({...recover,version:providerVersion}).state,'updated-state-observed');
+ assert.equal(verifyOrdinaryRecoveryWitness(JSON.parse(JSON.stringify(witness))).packageDigest,pack.digest);
+ assert.ok(!JSON.stringify(witness).includes(vId(18))&&!JSON.stringify(witness).includes('fixture-production'));
+ for(const patch of [
+  {witness:{...witness,extra:true}}, {witness:{...witness,priorNumber:17}},
+  {witness:{...witness,packageDigest:'f'.repeat(64)}},{witness:{...witness,priorVersionHash:'f'.repeat(64)}},
+  {witness:{...witness,deploymentHistory:'f'.repeat(64)}},{witness:{...witness,bindingsHash:'f'.repeat(64)}},
+  {schemaDigest:'f'.repeat(64)},{versions:vi([19,18,17])},
+  {deployments:ordinaryDeps([after[0],before[1],before[0]])},{deployments:deps(after)},
+  {settings:{bindings:priorFull}},{secrets:priorSecretList.slice(1)},
+  {version:{...ordinaryVersion,modules:[]}},{version:{...ordinaryVersion,urls:['public']}},
+  {version:{...ordinaryVersion,created_on:new Date(start-1).toISOString()}},
+  {version:{...ordinaryVersion,annotations:{}}}
+ ])assert.throws(()=>verifyOrdinaryRecovery({...recover,...patch}));
+ console.log('GEN21 recovery witness and 99→100 inventory boundary: 3 boundary pairs, 3 observed states, 16 rejections PASS');
  // GEN14: real shared sequence with fixture callbacks. Fail closed before
  // transfer or PUT if prior history/settings changed, never retry a phase.
  const workerId='d'.repeat(32),schemaRows=ordinarySchemaPlan().objects;

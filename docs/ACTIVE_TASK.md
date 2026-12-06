@@ -1,5 +1,17 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **WORKFLOW-QUOTA-RECOVERY-20261207 GEN22（#981/#517）** — GEN21 witness/100件境界から既存readback Workflowの明示ordinary_readback(既定false)・同じ共有queue/Environmentへ別個の未編集owner読取permitを結線。終端source run/旧permit/旧approval/intent時刻・hash pinsを照合、原本ログから唯一witnessを転記照合する責任は統括。原本ログ自動検証は未実施。旧permit期限切れ・main更新後も新読取認証、固定GET/計測/catalog SELECTのみ・mutation拒否、旧/新状態と再照合、retryAllowed=false。5回帰追加、実読取wrapper全経路/別認証の更新流用拒否/再claim拒否/既存readback Workflow fence検査へ補強。CI待ち。未統合・実行許可未発行・実環境未操作。理論上界/実応答完全性は別残課題。
+
+- **WORKFLOW-QUOTA-RECOVERY-20261207 GEN21（#981/#517）** — #988 GEN20 Codex review6213896554 P2×2、実行認証/排他/既存保護合格、live NO-GO。更新前の99上限は維持、事後専用観測で100完全履歴を許容、事前proofを発行しない。単回PUT直前に対象/版/配備/全履歴/秘密値除外binding/コード/資産/schema/時刻のhash witnessを記録、独立readback用のpresent-state検証（旧状態/新状態、再送不可）実装。別承認読取transport結線は次、実配備・許可発行なし。追加境界/復旧回帰CI待ち。
+
+- **WORKFLOW-QUOTA-RECOVERY-20261207 GEN20（#981/#517）** — #988 GEN19 CI2/2 success、26/26追加ケース。通常候補を既存normal-closed Workflowの明示boolean入力（既定false）と同一deploy_closed job/Environment/共有排他/owner/main/attempt1/権限に接続するPR候補。旧run4/旧permitは既存検査を維持、通常は独立した未編集approval+permit/固定runNumber/target/prior pin必須。PR draft・未統合、owner許可未発行・本番実行なし。追加mode/Workflow gateテスト、CI待ち。実測不能時の理論上界はGEN2-4既存方式維持、全account消費・並行/通常・固定reserve・原子的消費の証拠不足のため既存欠測停止を維持。通常閉鎖更新の既存実測経路は特殊Workflow/DO観測非依存。独立評価最大中、実環境未確認。
+
+- **WORKFLOW-QUOTA-RECOVERY-20261207 GEN19（#981/#517）** — #988 GEN18 CI2/2成功。既存workflow ID442113753の単調固有runNumber/attempt1/実run/owner/main/固定対象、別個の未編集owner approval+permit（期限1h・prior版/配備hash+revision一致、旧permit拒否）を通常候補に追加。全実行履歴の再取得/削除依存なし。既存private metadata供給・bundleを結線、実5CFメタデータ呼出を60上限に合算しDB一覧を再利用。通常CLIは未有効化・承認発行なし、実環境無操作。追加26ケース、CI待ち。理論上界の完全アカウント証明・共有排他実行との結線・公開更新/独立評価は未完。過去消費済み隔離再送禁止。
+
+- **WORKFLOW-QUOTA-RECOVERY-20261207 GEN18（#981/#517）** — GEN17 #988 CI2/2、実Node 9/9 provider模擬・旧回帰/workerd成功。既存資産転送/REST bracket/単回閉鎖PUT/GEN16前後照合を実HTTP形readerと結合、全analytics/GET/SQL/asset/PUT/前後照合で同一60-call上限。公式List Workers同型のpost-SQL完全Worker一覧を再利用し3重複GET削減。全post予算を先に確保、server bucket数が不足枠なら転送・PUT前停止。7全経路mock追加、CI待ち。通常CLI未接続、承認・共有排他・永続単回消費・理論上界証拠未完成。実Cloudflare操作なし。配備履歴result_info省略は引続き停止、証明なしに緩和しない。
+
+- **WORKFLOW-QUOTA-RECOVERY-20261207 GEN17（#981/#517）** — GEN16 #987統合 main 1fb07bae、CI3/3。通常閉鎖候補の実API形read-only readerを既存GET/厳密D1+Worker計測/同token REST bracket/固定catalog SELECTへ結線。固定対象commitment、準備観測の単回再利用、直前/後再取得、完全履歴、欠測/通信不明停止、最大60 read calls・3 catalog queries。Workflow/DO観測・業務データ・書込なし。9 provider模擬ケース追加、CI待ち。通常CLI/権威ある承認・排他/全体HTTP予算(資産転送・PUT含む)/理論上界証拠は未接続、実配備なし。GEN224消費済み隔離は再送禁止。
+
 - **WORKFLOW-QUOTA-RECOVERY-20261207 GEN16（#981/#517）** — #987 GEN15 Codex review6212728094（条件付き合格、通常本番NO-GO）。通常版/配備履歴の完全ページ明示必須（省略時停止、初回固定判定不変）。前/PUT直前/後の対象・閉鎖面・設定・binding/秘密名・正確な固定catalog SELECT結果/書込0の検査を候補に接続。初期件数制約を通常更新に持ち込まない。21拒否回帰追加、CI待ち。実読取アダプター・共有排他/永続消費/承認・理論上界・公開更新は未完成、fixtureは実証明でない。実行/権限変更なし。
 
 - **WORKFLOW-QUOTA-RECOVERY-20261207 GEN15（#981/#517）** — GEN14共通単回配備シーケンスCI2/2成功（47691620017/47691619976）。GEN136実証済みprovider _headers形を通常の版読戻しに追加し、共通PDF設定との完全一致のみ許容。未知追加module、設定競合、コード/headers不一致・証拠欠落拒否。初回#5判定維持。追加正常2/異常7、CI待ち。#987未統合・通常実行器の本番認証/対象読取/理論上界・独立評価未完。実配備/権限変更なし。
