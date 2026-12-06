@@ -1,6 +1,6 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
-- **PROD-RESUME-20261202 GEN205 / 独立評価指摘修正候補** — PR980 Codex review6211301622（A2/B3/C1）。固定PR972/976不変、GEN203 SERVICE_UNAVAILABLE No-Go維持。既存5分証明の排他期限をstatusで通知・専用失効403、一般期限とのmin、画面世代と復帰予約・秘密消去、確定/不明案内を保持、PIN変更の既存監査IDによる本人限定読取照合（同一画面内の非秘密UUIDのみ、DB/権限変更なし）、現資格/権限の再読取、確定したcredential拒否の区別、右上更新案内/フォーカス。架空HTTP/DOM/Chromium追加回帰。PR980 draft/実配備禁止、CIと修正差分独立評価・実環境条件を確認する。
+- **PROD-RESUME-20261202 GEN205 / 独立評価指摘修正候補** — PR980 Codex review6211301622（A2/B3/C1）。固定PR972/976不変、GEN203 SERVICE_UNAVAILABLE No-Go維持。既存5分証明の排他期限をstatusで通知・専用失効403、一般期限とのmin、画面世代と復帰予約・秘密消去、確定/不明案内を保持、PIN変更の既存監査IDによる本人限定読取照合（同一画面内の非秘密UUIDのみ、DB/権限変更なし）、現資格/権限の再読取、確定したcredential拒否の区別、右上更新案内/フォーカス。架空HTTP/DOM/Chromium追加回帰。旧legacy retirement厳密レスポンス比較も期限含め検証、HTTP status/エラー整合拒否、他権限変更後もPIN未確定案内を別保持。PR980 draft/実配備禁止、CIと修正差分独立評価・実環境条件を確認する。
 
 - **PROD-RESUME-20261202 GEN204 / 再認証UX改善候補** — #517 独立評価7458701094、GEN203実診断47660724489 offline/audit成功、D1 62/5・Worker 10推計・Workflow/DO空、STEP_START SERVICE_UNAVAILABLE（原因未確定）で書込不可、billing/Settings未実行。PR972固定 b32284049b6507fe6909f29d224b99ca45aed1c6 とPR976を変更せず別候補。セッション失効・403原因区別・秘密消去・既存LIFF再認証・成功後読込失敗/再送禁止、当番/管理者切替画面の模擬回帰追加。実LINE/実権限・本番・安全条件不変。実環境検証は安全停止、受入未完。
 

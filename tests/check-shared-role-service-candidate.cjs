@@ -124,6 +124,9 @@ const load=n=>import(pathToFileURL(path.resolve(__dirname,'../d1-staging/app-nat
   const invalidQuery=await handleAppNativeWorker(new Request(httpOrigin+'/d1-app/liff/shared-role.html?secret=fictional',{headers:httpHeaders}),activeEnv,{clock:()=>new Date(ms)});assert.equal(invalidQuery.status,404);
 
 
+  db.prepare('UPDATE app_auth_browsers SET expires_at=? WHERE browser_hash=?').run(now+120,httpBh);
+  assert.equal((await good(http('status'))).proofExpiresAt,now+120);
+  db.prepare('UPDATE app_auth_browsers SET expires_at=? WHERE browser_hash=?').run(now+3600,httpBh);
   ms+=299000;assert.equal((await good(http('status'))).proofExpiresAt,now+300);ms+=1000;assert.equal((await good(ordinary('auth/session',activeEnv))).authenticated,true);await error(http('status'),403,'shared_role_reauth_required');await error(http('begin',{to:'developer'}),403,'shared_role_reauth_required');ms=now*1000;
   const httpDuty=await good(http('begin',{to:'duty'}));
   assert.deepEqual(await good(http('confirm',{...httpDuty,secret:pin})),{changed:true,role:'duty'});

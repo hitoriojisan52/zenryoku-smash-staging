@@ -82,7 +82,7 @@ const db=fixture();try{
   const svc=s=>createSharedRoleServiceCandidate({db:adapter,session:s,clock:()=>Math.floor(Date.now()/1000)*1000+999,key,scope,verifier,seal,unseal,notificationEnabled:false});
   const setup={pin,confirm:pin,master},deny=(p,code)=>assert.rejects(p,e=>e.code===code);
   await deny(svc(owner).status(),'forbidden');prepare(db);
-  assert.deepEqual(await svc(owner).status(),{configured:false,role:'developer',setupAvailable:true});
+  assert.deepEqual(await svc(owner).status(),{configured:false,role:'developer',setupAvailable:true,proofExpiresAt:now+300});
   await deny(svc(reserve).setup(setup),'forbidden');
   assert.equal(await authority.developerAuthorized(sharedDb,owner.sub,owner.memberBinding),false);
   assert.deepEqual(await svc(owner).setup(setup),{configured:true});

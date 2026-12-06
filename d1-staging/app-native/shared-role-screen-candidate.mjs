@@ -5,10 +5,9 @@ function client(){
  const updateGuide='画面右上の「更新」で最新状態を確認してください。';
  let csrf='',state=null,ticket=null,busy=false,unknown=false,reauth=false,expiresAt=0,expiryTimer,visibilityEpoch=0,restorePending=false;
  // Only in-memory, non-secret receipt identity. Never keep input or tokens in storage/URL.
- let pinPending=null,outcome=null;
+ let pinPending=null,pinNotice=null,outcome=null;
  const message=(kind,text,persistent=false)=>{
-  const note=outcome?.text;
-  if(note&&!text.includes(note)){text=note+(text?' '+text:'');persistent=true;if(outcome.kind==='unknown'&&kind!=='busy')kind='error'}
+  for(const note of [outcome,pinNotice])if(note){if(!text.includes(note.text))text=note.text+(text?' '+text:'');persistent=true;if(note.kind==='unknown'&&kind!=='busy')kind='error'}
   const node=by('message');node.className='message '+kind+(kind==='success'||kind==='warning'?' stage-system-message stage-system-message--'+kind:'');node.dataset.skyTransient=String(!persistent&&(kind==='success'||kind==='warning'));node.textContent=text
  };
  const clear=()=>{ids.forEach(id=>by(id).value='');by('currentPin').hidden=true};
@@ -33,9 +32,10 @@ function client(){
  const api=async(path,body)=>{
   let r,j;try{r=await fetch('/d1-app/v1/'+path,{method:body===undefined?'GET':'POST',credentials:'same-origin',cache:'no-store',redirect:'error',headers:{'x-zs-request':'1',...(body===undefined?{}:{'content-type':'application/json','x-csrf-token':csrf})},signal:AbortSignal.timeout(15000),...(body===undefined?{}:{body:JSON.stringify(body)})});j=await r.json()}catch{throw Error('result_unknown')}
   if(!r.ok||j?.ok!==true){
-   if(r.status===401&&j?.ok===false&&j.error==='unauthorized'||r.status===403&&j?.ok===false&&['forbidden_csrf','shared_role_reauth_required'].includes(j.error))throw Error('reauth_required');
-   if(r.status===403&&j?.ok===false&&j.error==='credential_mismatch')throw Error('credential_mismatch');
-   throw Error(typeof j?.error==='string'&&!['unauthorized','forbidden_csrf','shared_role_reauth_required','credential_mismatch'].includes(j.error)?j.error:'result_unknown');
+   const expected={invalid_input:400,unauthorized:401,forbidden:403,forbidden_origin:403,forbidden_csrf:403,shared_role_reauth_required:403,credential_mismatch:403,last_admin:403,not_found:404,method_not_allowed:405,conflict:409,json_required:415,pin_locked:429,result_unknown:503,unavailable:503};
+   const code=j?.ok===false&&typeof j.error==='string'&&Object.hasOwn(expected,j.error)&&expected[j.error]===r.status?j.error:'result_unknown';
+   if(['unauthorized','forbidden_csrf','shared_role_reauth_required'].includes(code))throw Error('reauth_required');
+   throw Error(code);
   }return j.data;
  };
  const rpc=(name,body={})=>{if(reauth||expired()||!csrf)throw Error('reauth_required');return api('shared-role/'+name,body)};
@@ -59,7 +59,7 @@ function client(){
   if(typeof v?.configured!=='boolean'||typeof v.setupAvailable!=='boolean'||!Object.hasOwn(names,v.role)||!deadline(v.proofExpiresAt))throw Error('unavailable');
   expiresAt=Math.min(expiresAt,v.proofExpiresAt*1000);if(expired())throw Error('reauth_required');scheduleExpiry();
   if(pinPending){
-   if(v.pinChangeState==='committed'&&Number.isSafeInteger(v.pinChangeVersion)&&v.pinChangeVersion>=2){pinPending=null;outcome={kind:'confirmed',text:'通常パスフレーズの変更完了を確認しました。'}}
+   if(v.pinChangeState==='committed'&&Number.isSafeInteger(v.pinChangeVersion)&&v.pinChangeVersion>=2){pinPending=null;pinNotice={kind:'confirmed',text:'通常パスフレーズの変更完了を確認しました。'}}
    else if(v.pinChangeState!=='unknown')throw Error('unavailable');
   }
   state=v;by('role').textContent=names[v.role];message(v.configured?'neutral':'warning',v.configured?'変更する権限を選択してください。':v.setupAvailable?'初回設定を行ってください。':'初期管理者の設定完了後に利用できます。',true);
@@ -83,7 +83,8 @@ function client(){
   try{await fn()}catch(e){
    ticket=null;clear();const code=e?.message;
    if(writing&&['result_unknown','unavailable'].includes(code)){
-    outcome={kind:'unknown',text:pinPending?'通常パスフレーズ変更の結果を確認できません。再送せず、変更完了が確認できるまで変更操作を停止します。':'結果を確認できません。再送せず、現在の設定・権限を確認してください。'};
+    if(pinPending&&!pinNotice)pinNotice={kind:'unknown',text:'通常パスフレーズ変更の結果を確認できません。再送せず、変更完了が確認できるまで変更操作を停止します。'};
+    else outcome={kind:'unknown',text:'結果を確認できません。再送せず、現在の設定・権限を確認してください。'};
    }
    if(code==='stale_view'){}
    else if(code==='reauth_required'){invalidate();authMessage()}
@@ -94,6 +95,7 @@ function client(){
    else if(code==='conflict'){unknown=true;message('warning','有効期限または権限が変わりました。'+updateGuide,true)}
    else if(code==='credential_mismatch'||code==='forbidden'){
     if(epoch!==visibilityEpoch||document.hidden){return}
+    if(!state){unknown=true;message('error','利用資格または現在の状態を確認できません。'+updateGuide,true);return}
     const previous=state?.role,previousSetup=state?.setupAvailable;
     try{await refresh();
      if(state?.role!==previous||state?.setupAvailable!==previousSetup)message('warning','現在の権限または利用資格が変わりました。最新状態を表示しています。',true);
@@ -133,15 +135,14 @@ function client(){
  by('pinSave').addEventListener('click',()=>run(async()=>{
   if(state?.role!=='developer'||pinPending)return;const next=by('newPin').value,confirm=by('newConfirm').value,master=by('rotateMaster').value;
   if(!pinOk(next)||next!==confirm||!masterOk(master)){message('warning','新しい通常パスフレーズとマスターを確認してください。');return}
-  const epoch=visibilityEpoch,operationId=crypto.randomUUID();clear();outcome=null;pinPending=operationId;
+  const epoch=visibilityEpoch,operationId=crypto.randomUUID();clear();outcome=null;pinNotice=null;pinPending=operationId;
   let v;try{v=await rpc('pin-change',{next,confirm,master,operationId})}catch(e){
    // Only explicit pre-write/definite rejection codes release the local lock.
-   if(['credential_mismatch','last_admin','pin_locked','reauth_required','forbidden','invalid_input'].includes(e?.message))pinPending=null;
-   else if(e?.message==='conflict')throw Error('result_unknown');
-   throw e;
+   if(['credential_mismatch','last_admin','pin_locked','reauth_required','forbidden','forbidden_origin','invalid_input','not_found','method_not_allowed','json_required'].includes(e?.message)){pinPending=null;throw e}
+   throw Error('result_unknown');
   }
   if(v?.changed!==true||!Number.isSafeInteger(v.version)||v.version<2)throw Error('result_unknown');
-  pinPending=null;
+  pinPending=null;pinNotice=null;
   await afterWrite(epoch,'通常パスフレーズを変更しました。','パスフレーズ変更は完了しましたが、最新状態を取得できません。');
  },true));
  by('close').addEventListener('click',()=>{invalidate();paint()});
