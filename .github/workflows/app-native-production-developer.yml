@@ -3,6 +3,8 @@ on:
   pull_request:
     branches: [main]
     paths:
+      - 'd1-staging/app-native/shared-role-legacy-retirement-candidate.sql'
+      - 'tests/check-shared-role-legacy-retirement.cjs'
       - 'd1-staging/app-native/shared-role-state-candidate.sql'
       - 'tests/check-shared-role-state-candidate.cjs'
       - 'd1-staging/app-native/shared-role-credential-candidate.mjs'
@@ -37,6 +39,7 @@ jobs:
       - name: Isolated owner enrollment and existing production protections
         run: |
           node tests/check-shared-role-state-candidate.cjs
+          node tests/check-shared-role-legacy-retirement.cjs
           node tests/check-shared-role-service-candidate.cjs
           node tests/check-shared-role-credential-candidate.cjs
           node tests/check-app-native-production-developer.cjs
