@@ -87,8 +87,14 @@ function verifyNamespace(rows){
  if(own.length!==1||own[0].class!==cls||own[0].use_sqlite!==true||!namespaceOk(own[0].id))stop('DO_NAMESPACE_RECONCILE');
  return own[0].id;
 }
-async function run({artifact,artifactDigest,raw,mainRevision,token,accountId,freeConfirmed,proveCurrent,fetcher=fetch,clock=Date.now,emit=()=>{}}={}){
+async function run({artifact,artifactDigest,raw,mainRevision,token,accountId,freeConfirmed,proveCurrent,runtime,fetcher=fetch,clock=Date.now,emit=()=>{}}={}){
  if(accountId!==account||freeConfirmed!==true||typeof proveCurrent!=='function'||!/^[a-f0-9]{40}$/.test(mainRevision||'')||!/^\S{20,500}$/.test(token||''))stop('SCOPE');
+ // The CLI must not perform initialization/deployment alone. A trusted
+ // reviewed same-run remote driver and a positive resource-budget proof
+ // are required for real transport. Existing offline mocks may omit them.
+ if(!runtime&&fetcher===fetch)stop('RUNTIME_UNAVAILABLE');
+ if(runtime&&(!exact(runtime,'getPlatformProxy,proveBudget')||typeof runtime.getPlatformProxy!=='function'||typeof runtime.proveBudget!=='function'))stop('RUNTIME_SCOPE');
+ const budget=async phase=>{if(runtime&&await runtime.proveBudget({phase,account,workerId,databaseId,maxCalls:40})!==true)stop('RUNTIME_BUDGET');};
  const {fixture:p,bundle}=validateArtifact(artifact,artifactDigest,raw),revision=CANDIDATE;
  const current=async()=>{if(await proveCurrent(mainRevision)!==true)stop('MAIN_CHANGED')};
  const request=async(method,url,body,kind)=>{
@@ -109,7 +115,7 @@ async function run({artifact,artifactDigest,raw,mainRevision,token,accountId,fre
   if(usedRead>50000||usedWrite>2000)stop('BUDGET_RECONCILE');
   return r;
  };
- await current();
+ await current();await budget('before-mutation');
  const w=await request('GET',workerUrl,null,'WORKER'),d=await request('GET',dbUrl,null,'D1');verifyTarget(w,d);
  const versions=await request('GET',versionUrl+'?page=1&per_page=100',null,'WORKER');
  if(!Array.isArray(versions)||versions.length!==0)stop('VERSION_EXISTS_RECONCILE');
@@ -158,7 +164,34 @@ async function run({artifact,artifactDigest,raw,mainRevision,token,accountId,fre
  if(nsBinding.namespace_id!=null&&nsBinding.namespace_id!==namespaceId)stop('DO_ID_RECONCILE');
  const after=await request('GET',workerUrl,null,'WORKER');verifyTarget(after,d,true);
  await current();
- return {...result,...proof,namespaceId,privateSurfaceVerified:true,activeVersionVerified:true,sqliteNamespaceVerified:true,deployed:true,runtimeInvocationVerified:false,deploymentAllowed:false};
+ // The only secret transferred to the fixed scenario is the newly
+ // generated fixture gate. The other four secrets stay inside this run.
+ const deployedProof={...result,...proof,namespaceId,privateSurfaceVerified:true,activeVersionVerified:true,sqliteNamespaceVerified:true,deployed:true,runtimeInvocationVerified:false,deploymentAllowed:false};
+ if(!runtime)return deployedProof; // offline transport regression only
+ await budget('before-invocation');fresh();
+ const {runFixedAndVerify,runtimePostimageSql}=require('./shared-role-isolated-fixed-scenario.cjs');
+ const proveTarget=async()=>{
+  await current();fresh();
+  const target=await request('GET',workerUrl,null,'WORKER'),database=await request('GET',dbUrl,null,'D1');
+  verifyTarget(target,database,true);
+  verifyDeployment(await request('GET',deploymentUrl,null,'WORKER'),id);
+  return true;
+ };
+ const readPostimage=async sql=>{
+  if(sql!==runtimePostimageSql)stop('RUNTIME_SQL_SCOPE');
+  const before=usedWrite;
+  const rows=await queries(q(sql),'RUNTIME_POSTIMAGE',1);
+  if(usedWrite!==before||rows[0].results.length!==1)stop('RUNTIME_POSTIMAGE_RECONCILE');
+  return rows[0].results[0];
+ };
+ emit({kind:'RUNTIME_INTENT',revision,version:id,maxCalls:40});
+ let validated;
+ try{
+  validated=await runFixedAndVerify({getPlatformProxy:runtime.getPlatformProxy,gate:secrets.ISOLATED_GATE_KEY,proveTarget,readPostimage});
+ }catch{stop('RUNTIME_RECONCILE');}
+ await current();fresh();
+ emit({kind:'RUNTIME_VERIFIED',calls:validated.calls,checks:validated.checks.length,postimageVerified:true});
+ return {...deployedProof,runtimeInvocationVerified:true,runtimePostimageVerified:true,runtimeCalls:validated.calls,rowsRead:usedRead,rowsWritten:usedWrite};
 }
 function assertExecution(e){
  if(e.GITHUB_ACTIONS!=='true'||e.GITHUB_REPOSITORY!==REPO||e.GITHUB_REPOSITORY_ID!=='1459765623'||e.GITHUB_ACTOR_ID!=='357278270'||e.GITHUB_EVENT_NAME!=='workflow_dispatch'||e.GITHUB_REF!=='refs/heads/main'||e.GITHUB_RUN_ATTEMPT!=='1'||e.GITHUB_JOB!=='initialize'||e.GITHUB_WORKFLOW_REF!==REPO+'/'+WORKFLOW+'@refs/heads/main'||e.GITHUB_WORKFLOW_SHA!==e.GITHUB_SHA||e.ZS_ISOLATED_ACCOUNT_ID!==account||e.ZS_ISOLATED_FREE_CONFIRMED!=='true')stop('EXECUTION');
