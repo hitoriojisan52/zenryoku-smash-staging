@@ -35,9 +35,9 @@ export async function handleBusinessStage(req,env,options={}){
   if(setupOnly&&!setupEnabled(env))return reply(503,{ok:false,error:'unavailable'});
   if(!setupOnly&&env.ZS_APP_STAGE_SETUP_ONLY!==undefined)return reply(503,{ok:false,error:'unavailable'});
   const scheduleOnly=setupOnly&&!!(await env.APP_NATIVE_BFF_DB.prepare("SELECT generation FROM app_setup_state WHERE singleton_key='app' AND state='ready' AND generation=2").first());
+  const devEnabled=env.APP_NATIVE_DEVELOPER_ENABLED==='true';
   const shared=env.APP_NATIVE_SHARED_ROLE_ENABLED==='true';
   if(shared&&(!scheduleOnly||env.ZS_APP_STAGE_MEMBER_ENABLED!=='true'||!sharedRuntimeBindingValid(env)||!messagingReady(env)||(await env.APP_NATIVE_BFF_DB.prepare('SELECT '+sharedLegacyReadySql+' AND '+sharedNoWitnessSql+' AS ok').first())?.ok!==1))return reply(503,{ok:false,error:'unavailable'});
-  const devEnabled=env.APP_NATIVE_DEVELOPER_ENABLED==='true';
   const longEnabled=env.APP_NATIVE_LONG_SESSION_ENABLED==='true',pinEnabled=env.APP_NATIVE_DEVELOPER_PIN_ENABLED==='true',masterEnabled=env.APP_NATIVE_DEVELOPER_MASTER_ENABLED==='true';
   if(env.APP_NATIVE_DEVELOPER_MASTER_ENABLED!==undefined&&(!masterEnabled||!pinEnabled||!devEnabled))return reply(503,{ok:false,error:'unavailable'});
   if(pinEnabled&&!masterEnabled){const k=await env.APP_NATIVE_BFF_DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='app_developer_master_credentials'").first();if(k?.name==='app_developer_master_credentials')return reply(503,{ok:false,error:'unavailable'});}
