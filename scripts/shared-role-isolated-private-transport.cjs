@@ -9,6 +9,8 @@ const ACCOUNT = '5817f07a73dbb56011012074ce1b11c5';
 const ORIGIN = 'https://shared-role-isolated.invalid';
 const BINDING = 'ISOLATED_TARGET';
 const MAX_CALLS = 40;
+const MAX_RESPONSE_BYTES=16384,MAX_HEADERS_BYTES=8192;
+const START_MS=30000,CALL_MS=15000,STOP_MS=10000,SESSION_MS=120000;
 const ROUTES = new Map([
   ['auth/liff/challenge','POST'], ['auth/liff/exchange','POST'],
   ['auth/session','GET'], ['auth/logout','POST'],
@@ -17,6 +19,38 @@ const ROUTES = new Map([
   ['shared-role/pin-status','POST'], ['shared-role/pin-change','POST']
 ]);
 const fail = code => { throw Error('ISOLATED_PRIVATE_' + code); };
+// Bound both headers and body; a response that never finishes must not
+// permit subsequent mutations. No response contents are emitted to logs.
+async function bounded(work,ms,onLate){
+  if(!Number.isFinite(ms)||ms<=0)fail('DEADLINE');
+  let timer,timedOut=false;
+  const pending=Promise.resolve().then(work);
+  pending.then(v=>{if(timedOut&&onLate)Promise.resolve().then(()=>onLate(v)).catch(()=>{});},()=>{});
+  try{return await Promise.race([pending,new Promise((_,reject)=>{timer=setTimeout(()=>{timedOut=true;reject(Error('ISOLATED_PRIVATE_DEADLINE'));},ms);})]);}
+  finally{clearTimeout(timer);}
+}
+async function captureResponse(res){
+  if(!res||!Number.isInteger(res.status)||res.status<200||res.status>=500||res.status>=300&&res.status<400||!(res.headers instanceof Headers))fail('RECONCILE');
+  let headerBytes=0;
+  for(const [k,v] of res.headers){headerBytes+=Buffer.byteLength(k)+Buffer.byteLength(v);if(headerBytes>MAX_HEADERS_BYTES)fail('RESPONSE_HEADERS');}
+  const declared=res.headers.get('content-length');
+  if(declared!==null&&(!/^\d+$/.test(declared)||Number(declared)>MAX_RESPONSE_BYTES))fail('RESPONSE_SIZE');
+  let bytes=0,chunks=[];
+  if(res.body){
+    const reader=res.body.getReader();
+    try{
+      for(;;){const {value,done}=await reader.read();if(done)break;
+        if(!(value instanceof Uint8Array)||!Number.isSafeInteger(bytes+value.byteLength)||bytes+value.byteLength>MAX_RESPONSE_BYTES)fail('RESPONSE_SIZE');
+        bytes+=value.byteLength;chunks.push(Buffer.from(value));
+      }
+    }catch(e){void reader.cancel().catch(()=>{});throw e;}finally{reader.releaseLock();}
+  }
+  // Preserve multiple Set-Cookie headers for the fictional session only.
+  const headers=new Headers();
+  for(const k of ['content-type','cache-control'])if(res.headers.has(k))headers.set(k,res.headers.get(k));
+  for(const v of res.headers.getSetCookie())headers.append('set-cookie',v);
+  return new Response([204,205,304].includes(res.status)?null:Buffer.concat(chunks),{status:res.status,headers});
+}
 function config() {
   return {name:'zs-shared-role-local-proxy',account_id:ACCOUNT,compatibility_date:'2026-11-24',
     workers_dev:false,preview_urls:false,
@@ -25,7 +59,10 @@ function config() {
 async function withPrivateTransport({getPlatformProxy,gate,proveTarget,scenario}) {
   if (typeof getPlatformProxy!=='function'||typeof proveTarget!=='function'||
       typeof scenario!=='function'||typeof gate!=='string'||!/^[a-f0-9]{64}$/.test(gate)) fail('SCOPE');
-  if (await proveTarget()!==true) fail('TARGET');
+  const started=performance.now();
+  const left=()=>SESSION_MS-(performance.now()-started);
+  const proof=()=>bounded(proveTarget,Math.min(30000,left()));
+  if (await proof()!==true) fail('TARGET');
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'zs-isolated-proxy-'));
   let proxy, count=0, stopped=false, result, failed=false, busy=false;
   try {
@@ -33,15 +70,17 @@ async function withPrivateTransport({getPlatformProxy,gate,proveTarget,scenario}
     fs.writeFileSync(configPath,JSON.stringify(config()),{mode:0o600,flag:'wx'});
     // Wrangler's authenticated remote binding proxy only; no public URL,
     // no deployment, no D1 binding directly, and no secret in the config.
-    proxy=await getPlatformProxy({configPath,persist:false,remoteBindings:true});
+    // A late successful startup is disposed best-effort, but a timeout is
+    // still an indeterminate remote session: never retry or claim remote cleanup.
+    proxy=await bounded(()=>getPlatformProxy({configPath,persist:false,remoteBindings:true}),Math.min(START_MS,left()),p=>p?.dispose?.());
     const target=proxy?.env?.[BINDING];
     if(typeof target?.fetch!=='function'||typeof proxy?.dispose!=='function') fail('BINDING');
     const call=async(route,{body,headers={},wrongGate=false}={})=>{
-      if(stopped||busy||!ROUTES.has(route)||count>=MAX_CALLS) fail('REQUEST_SCOPE');
+      if(stopped||busy||!ROUTES.has(route)||count>=MAX_CALLS||left()<=0) fail('REQUEST_SCOPE');
       const method=ROUTES.get(route);
       if(method==='GET'&&body!==undefined) fail('METHOD');
       const h=new Headers(headers);
-      if([...h.keys()].some(k=>!['cookie','x-csrf-token'].includes(k))) fail('HEADER_SCOPE');
+      if([...h.keys()].some(k=>!['cookie','x-csrf-token'].includes(k))||[...h.values()].some(v=>Buffer.byteLength(v)>2048)) fail('HEADER_SCOPE');
       h.set('authorization','Bearer '+(wrongGate?(gate[0]==='0'?'1':'0')+gate.slice(1):gate));
       h.set('origin',ORIGIN);h.set('sec-fetch-site','same-origin');h.set('x-zs-request','1');
       let encoded;
@@ -51,21 +90,20 @@ async function withPrivateTransport({getPlatformProxy,gate,proveTarget,scenario}
         h.set('content-type','application/json');
       }
       count++;busy=true;
-      let timer;
       try {
-        const res=await Promise.race([target.fetch(ORIGIN+'/d1-app/v1/'+route,{method,headers:h,redirect:'manual',...(method==='POST'?{body:encoded}:{})}),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('deadline')),15000);})]);
-        if(!res||!Number.isInteger(res.status)||res.status<200||res.status>=500||res.status>=300&&res.status<400){stopped=true;fail('RECONCILE');}
-        return res;
-      } catch { stopped=true;failed=true;fail('RECONCILE'); } finally { clearTimeout(timer);busy=false; }
+        return await bounded(async()=>captureResponse(await target.fetch(ORIGIN+'/d1-app/v1/'+route,{method,headers:h,redirect:'manual',...(method==='POST'?{body:encoded}:{})})),Math.min(CALL_MS,left()));
+      } catch { stopped=true;failed=true;fail('RECONCILE'); } finally { busy=false; }
     };
-    if(await proveTarget()!==true) fail('TARGET');
-    await scenario(call);
+    if(await proof()!==true) fail('TARGET');
+    await bounded(()=>scenario(call),left());
     stopped=true;
-    if(failed||busy||count<1||await proveTarget()!==true) fail('TARGET');
+    if(failed||busy||count<1||await proof()!==true) fail('TARGET');
     result={calls:count,scenarioCompleted:true};
   } catch {failed=true;} finally {
     stopped=true;
-    try{if(proxy) await proxy.dispose();}catch{failed=true;}
+    // dispose proves local cleanup only; actual remote preview lifetime remains
+    // a separate release gate and is never inferred from this return value.
+    try{if(proxy) await bounded(()=>proxy.dispose(),STOP_MS);}catch{failed=true;}
     try{fs.rmSync(dir,{recursive:true,force:true});}catch{failed=true;}
   }
   if(failed) fail('RECONCILE');
@@ -83,10 +121,10 @@ if(require.main===module){(async()=>{
     return {env:{[BINDING]:{fetch:async(url,o)=>{
       calls++;assert.ok(url.startsWith(ORIGIN+'/d1-app/v1/'));
       assert.equal(o.redirect,'manual');assert.equal(o.headers.get('origin'),ORIGIN);
-      if(o.headers.get('authorization')==='Bearer '+'0'+gate.slice(1))return {status:404};
+      if(o.headers.get('authorization')==='Bearer '+'0'+gate.slice(1))return new Response(null,{status:404});
       assert.equal(o.headers.get('authorization'),'Bearer '+gate);
       if(url.endsWith('/auth/logout'))throw Error('lost response');
-      return {status:200};
+      return new Response('{}',{status:200,headers:{'content-type':'application/json'}});
     }}},dispose:async()=>{disposed++;}};
   };
   const options={getPlatformProxy,gate,proveTarget:async()=>true};
@@ -110,5 +148,22 @@ if(require.main===module){(async()=>{
     await call('auth/session');
   }}),/RECONCILE/);
   assert.equal(calls,3+MAX_CALLS);assert.equal(disposed,3);
-  console.log('GEN186 private service-binding transport mock PASS (no remote calls)');
+  const huge=new Response(new Uint8Array(MAX_RESPONSE_BYTES+1));
+  await assert.rejects(captureResponse(huge),/RESPONSE_SIZE/);
+  await assert.rejects(captureResponse(new Response('x',{headers:{'content-length':String(MAX_RESPONSE_BYTES+1)}})),/RESPONSE_SIZE/);
+  await assert.rejects(captureResponse(new Response('x',{headers:{'x-large':'a'.repeat(MAX_HEADERS_BYTES)}})),/RESPONSE_HEADERS/);
+  const cookies=new Headers({'content-type':'application/json','x-not-forwarded':'x'});
+  cookies.append('set-cookie','a=b');cookies.append('set-cookie','c=d');
+  const captured=await captureResponse(new Response('{}',{headers:cookies}));
+  assert.deepEqual(captured.headers.getSetCookie(),['a=b','c=d']);assert.equal(captured.headers.has('x-not-forwarded'),false);
+  await assert.rejects(bounded(()=>new Promise(()=>{}),5),/DEADLINE/);
+  let late=0;await assert.rejects(bounded(()=>new Promise(resolve=>setTimeout(()=>resolve(1),20)),5,v=>{late=v}),/DEADLINE/);
+  await new Promise(resolve=>setTimeout(resolve,40));assert.equal(late,1);
+  let oversizedCalls=0,oversizedDispose=0;
+  await assert.rejects(withPrivateTransport({...options,getPlatformProxy:async()=>({env:{[BINDING]:{fetch:async()=>{oversizedCalls++;return new Response(new Uint8Array(MAX_RESPONSE_BYTES+1));}}},dispose:async()=>{oversizedDispose++;}}),scenario:async call=>{
+    await assert.rejects(call('auth/session'),/RECONCILE/);
+    await assert.rejects(call('auth/session'),/REQUEST_SCOPE/);
+  }}),/RECONCILE/);
+  assert.equal(oversizedCalls,1);assert.equal(oversizedDispose,1);
+  console.log('GEN194 bounded transport: startup/call/body/dispose, no resend, cookie preservation PASS (no remote calls)');
 })().catch(()=>{console.error('GEN186 private transport mock FAIL');process.exitCode=1;});}
